@@ -77,3 +77,7 @@ manifest/shim、按 stamp+SHA 校验 prepared cdylib 并映射 967 冻结 callab
 `c-header-item` 规则）识别。provider 的物理签名（ViewText (data,len) 等）经
 resource sig 进入 AV stub 表；非冻结形状具名拒绝。manifest 不入内置字典，
 随 provider 闭包（`ACE_AV_PROVIDER_ROOT/<provider>.descriptor.json`）分发。
+
+## PLAN-987 退役闭合（SD-04，2026-12-07）
+
+- 中立 `auto-bindgen` 与 `ace-abi` 保持独立于已退役的 `crates/auto-vm`；`ace-abi` `f0_t16_mix07`（MIX-07 FFI + Rust 解析 + SQLite + 取消）在无旧引擎构建上 2/2 PASS。详见 [m2-retirement.md](../ace-migration/m2-retirement.md)。

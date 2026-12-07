@@ -31,7 +31,9 @@ suite { schema: "autolang.suite/2", id: "language", include: [
   "language/16_comptime/evaluation-macros.case.ad",
   "language/17_async/tasks-actors.case.ad",
   "language/18_metadata/attributes.case.ad",
+  "language/18_metadata/legacy-permission-values.case.ad",
   "language/19_ffi/imports-callbacks.case.ad",
+  "language/19_ffi/legacy-foreign-imports.case.ad",
   "language/20_script/python-context.case.ad",
   "language/20_script/python-libraries.case.ad",
   "language/20_script/python-slicing.case.ad",
@@ -45,5 +47,6 @@ suite { schema: "autolang.suite/2", id: "language", include: [
   "language/13_errors/uncaught.case.ad",
   "language/22_domain/node-values.case.ad",
   "language/23_stdlib/json-csv.case.ad",
+  "language/23_stdlib/legacy-native-library.case.ad",
 ] }
 ```

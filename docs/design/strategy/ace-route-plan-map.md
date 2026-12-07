@@ -1,8 +1,10 @@
 # ACE 各路线计划总览与执行顺序
 
+**2026-12-07 当前状态。** ACE M2 已在 Windows 生产范围完成签章，985、986、987 的归档及交付见 [§8](#8-m2测试出口-产品替换与最终收口)。后续以 [ACE M2 签章与后续顺序](ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next) 和 [v0.6 联验顺序](../../roadmap-v0.6.md#v06-joint-acceptance) 为准。下面按日期记录的 A/B 启动条件属于实施历史。
+
 2026-11-26，AutoUI U04–U06 的 17 项中已归档 16 项，剩余 1 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。110、111、115、121 已双端交付归档，只剩 120 Auto Edit。120 的 AV/Iced 阶段收据已落主，A2Vue 浏览器仍待收口。W1 的 AV 矩阵可独立对账。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
-[983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。982 整包继续执行，图形 CLI 按所用宿主和工程接口联验。
+[983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。[982](../../plans/archive/982-ace-m2-man-gen.md) 后续也已完成并归档。
 
 ## 配置文档求值的B承接与第二批顺序（2026-11-17，当前）
 
@@ -40,11 +42,11 @@
 
 2026-11-16 最新全计划状态/A-B顺序以§17为准，六计划清空视角见§11/§16，Godot/TS目标范围以Design55 §5.1为准；本轮读取主线`40bec290abe315ae79fabed07f314afa122ae9e4`及相关原Plan任务/正式收据，核对后更新规划。旧状态快照保留日期；源码/未提交探针不计正式完成。范围为ACE/AGE M2及已有相关支线，原Plan/正式收据仍是状态与验收权威。
 
-**主顺序只有一条：M2-A语言与标准库完善 → 985/A稳定出口 → M2-B产品替换、AC补齐与AAC实证。** 测试贯穿两阶段；Python和ROS2按实际接口切片消费上游，不必等整个M2。AAC在A出口之后与B并行，独立验收、完整AAC代际签章非M2硬门；三端能力闭合仍为M2最终门。AGE拥有独立里程碑，语言接入与图形/内容增强分属不同owner。
+**原实施顺序为 M2-A 语言与标准库完善 → 985/A 稳定出口 → M2-B 产品替换、AC 补齐与 AAC 实证 → 986 发行 → 987 退役与签章。** Python 和 ROS2 按实际接口切片消费上游。AAC 继续独立代际认证，AGE 按独立里程碑交付。
 
 独立验收不等于可以省略：ROS2是v0.6已追加专项，整版发布仍按各专项合同核其必需结果；ACE M2通过不能替代ROS2或AGE通过。AAC沿独立后续版本路线，明确不加为M2硬门；Python1026的CPU AV训练不自动扩成GPU、全部Python库或所有后端都必须同步完成。
 
-当前状态摘要：975/976/979/1034/1065已归档；971/A、977/PY、980/NATIVE MIN-A-UI已正式阶段交付。1033/1035/1064也已归档交付；A相关尚12个原计划的整包/子面/收尾，最新见§23与路线§40。事件边界沿§22，M2A-08尚未产生。
+2026-11-17 状态快照见 §23 与路线 §40，事件边界见 §22。A 正式出口和 B 最终结果已随 985 归档。
 
 **2026-11-16阶段优先规则**：M2最终AV/AC/A2R公共能力一致，A2C完整对齐增强；M2-A要求AC真实基础可用，但允许剩余AC差额具名移B。新增1067原生异步和1068三端收口，B期间以AAC实际模块推动补齐，完整AAC代际签章仍独立。A2PY标准库/AV三provider/Linux延期保持。下方历史“四端/A全齐”按此解释，不将差额移交计PASS。
 
@@ -114,6 +116,8 @@ flowchart TD
 当前骨架：964–970、972、973、974和978已归档；971/A、977/PY和980/DIALECT正式切片可用。1064/1065承接973未交部分；新增975B1独立交付→1064MODULE独立交付→975完整消费，1065只阻1064所用AC最终验收；985 r19保完整A义务，不以阶段切片绿归档整包。
 
 ## 3 标准库与原生平台底座
+
+**2026-12-02 扩充入口。** 已归档的 [1147](../../plans/archive/1147-m2-byte-buffers-stream-io-file-transfer.md) 与 [1180](../../plans/archive/1180-m2-ac-network-and-transfer-completion.md) 提供文件传输、TCP 和期限底座。首批草案为 [1184 URL/HTTP](../../plans/1184-m2-url-and-http-client.md)、[1185 文件系统](../../plans/1185-m2-filesystem-path-and-temp.md)、[1186 流式摘要](../../plans/1186-m2-streaming-digests-and-checksums.md)。待建方向覆盖流式 HTTPS、泛型集合、Unicode 文本、正则、流式 JSON／CSV、压缩归档和脚本常用库。启动条件见 [M2 执行路线 §43](ace-m2-delivery-roadmap.md#43-字节流交付后的标准库扩充2026-12-02)，接口分工见 [Design56 §4.5](../56-ace-m2-ffi-and-native-stdlib.md#45-字节流交付后的标准库扩充2026-12-02)。下表保留原底座阶段的历史进度快照。
 
 默认库是Auto算法加受检OS适配，C/Rust是显式provider。AV只一个执行器；native/C/Rust是实现来源，不是三套VM。新增公共能力按AV三provider、AC、A2R、A2PY及原A2C义务验证。 当前普通math/io/net/JSON等由Auto实现；高级数据库/TLS等引擎可暂显式FFI。Windows系统DLL接入允许PE导入自动加载或复用受检动态加载器，不依赖CRT实现默认库。
 
@@ -245,7 +249,7 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 | [UI080 AGE正式Node方向光阴影与AV A2R公共端口](../../../../auto-ui/docs/plans/080-age-node3d-directional-light-and-shadow.md) | 实施中 3/10 | 中立实现已有3/10记录；Node作者整链等979/981所需A来源，不等全部M2-A出口才接线 |
 | [AG029 AGE国风种田第一可玩切片与同源AV A2R交付](../../../../age-examples/docs/plans/029-age-farming-first-playable-slice.md) | 实施中 2/10；用户暂停 | UI058/AG023及973/978/980/981所需输入；正式产品实现还须M2A-08，用户暂停保持 |
 | [AG030 AGE正式方向光阴影内容与独立首批能力验收](../../../../age-examples/docs/plans/030-age-directional-light-content-and-oracles.md) | 草案 0/10 | UI080、978/981及M2A-08对应产品门；独立光影内容/oracle/同源双端包 |
-| [AG031 AGE M2四线真实OS与增强同源联合验收签章](../../../../age-examples/docs/plans/031-age-m2-joint-acceptance-and-signoff.md) | 草案 0/10 | 2D/国风/光影、980/981、OS064真实OS相关切片；增强混合与AGE M2独立签章，不当上游前置 |
+| [AG-031 AGE M2 四线真实 OS 与增强同源联合验收](../../../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) | 已归档 10/10 | 2026-12-06 冻结候选 21/21 门通过，独立复审通过并交付 AGE M2-ready。 |
 | [AG020 AGE内容仓更名与目录迁移](../../../../age-examples/docs/plans/020-age-examples-repository-rename.md) | 草案 0/10 | 仓更名/目录迁移维护；按原冻结与窗口，不是图形能力前置，不据物理目录名认领完成 |
 
 早期Hello：`967/F0→969/E0→978/B0`，并行`979/H0`，四个正式接口齐才`980/HELLO`。同源A2R腿按967/978/980原批次并行。**979通用Schema不需要先等完整FFI/SDK**，其完整机制直接依966等自己的语言合同。
@@ -260,22 +264,22 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 
 ## 8 M2测试出口 产品替换与最终收口
 
-这一组是主线交付收口；不是每条专项各做一遍全应用迁移。
+本组已完成主线交付收口。状态按 2026-12-07 的归档和正式收据更新。
 
 | 计划与职责 | 当前状态 | 主要进入条件或交接 |
 |---|---|---|
-| [985 M2两阶段验收与完整义务联合认证](../../plans/985-ace-m2-certification.md) | 实施中 4/14 | 4/14 r16；T-01/T-A01/T-A02及T-09已交来源部分在推进，T-A03..A05仍等其余required能力/RG与973 File组合；M2A-08未签，不放行B |
-| [982 AutoMan配置任务模板与生成器迁移](../../plans/982-ace-m2-man-gen.md) | 草案 0/37 | r7：Godot三任务用户后置，0完成保持；A/CONFIG取960/964/969/973，A/PROOF再取970/978；当前重点缺973，不要求971/977的B整包先完 |
-| [983 Web服务嵌入与实际后端迁移](../../plans/983-ace-m2-web.md) | 草案 0/19 | 0/19；A真实Web证明仍需974/975、982与适用980/SDK来源，B全迁移保M2A-08；不因978已交直接判整包就绪 |
-| [984 AutoOS全部应用与系统宿主迁移](../../plans/984-ace-m2-os-apps.md) | 草案 0/25 | 0/25；A/EMBED与OS064 HOST/PROOF按实际A接口交接，B全App/CLOSURE后置；不把OS全部App归档作为985/A前置 |
-| [986 独立发行安装升级与默认切换](../../plans/986-ace-m2-release.md) | 草案 0/9 | 消费985候选及构建/Man接口，核仓外安装、升级/回滚、默认切换；不能把候选预认证当最终安装已验 |
-| [987 旧AutoVM A2X退役及M2终验](../../plans/987-ace-m2-retirement.md) | 草案 0/9 | 986相应正式结果→旧实现不可达→冻结重建/实际产品安装再核→M2终验；退役使受影响旧收据失效 |
+| [982 AutoMan 配置任务模板与生成器迁移](../../plans/archive/982-ace-m2-man-gen.md) | 已归档 37/37 | 配置求值、公开 CLI、模板和生成交付已进入候选与安装链。 |
+| [983 Web 服务嵌入与实际后端迁移](../../plans/archive/983-ace-m2-web.md) | 已归档 | 四仓产品迁移交付。装后验证及 Web 打包由 986 收口。 |
+| [984 AutoOS 全部应用与系统宿主迁移](../../plans/archive/984-ace-m2-os-apps.md) | 已归档 25/25 | 产品迁移与配置消费者验收交 985。桌面 AC 装配及旧链余项分别由 986、987 收口。 |
+| [985 M2 两阶段验收与完整义务联合认证](../../plans/archive/985-ace-m2-certification.md) | 已归档 14/14 | M2A-08 及 B 六仓同版候选已交付。 |
+| [986 独立发行安装升级与默认切换](../../plans/archive/986-ace-m2-release.md) | 已归档 9/9 | 仓外安装、升级、回滚、默认切换完成，发行义务全部落地。 |
+| [987 旧 AutoVM/A2X 退役及 M2 终验](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 无旧链冻结重建、实际重装与终验通过，关闭 Windows 本版必验义务。 |
 
 | 仓与计划 | 当前状态 | 主要依赖和交付 |
 |---|---|---|
-| [OS064 ACE桌面宿主与全应用分批迁移](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | 草案 0/97 | A HOST+PROOF；B真实桌面/所有App/安装ASSEMBLY；直接消费969/970/978/980等，984最终汇总它，OS064不反等984整包 |
+| [OS-064 ACE 桌面宿主与全应用分批迁移](../../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md) | 已归档 103/103 | 桌面与应用交付由 984/985 接收，986 完成装配验证。 |
 
-出口顺序：`A能力+新版库+RG-A+测试守恒 → 985/A正式稳定收据 → B全部迁移 → 985/B候选预认证 → 986安装/默认 → 987退役后重建与复验 → M2最终签章`。其中“985候选”不代表其所有最终发布义务已经通过，更不能用退役前包hash签退役后产物。
+已签章的出口顺序为 `985/A 稳定出口 → B 全产品迁移 → 985/B 候选认证 → 986 安装与默认切换 → 987 退役后重建与复验`。后续批量回归、版本候选及支持范围见 [ACE M2 签章与后续顺序](ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)。
 
 971/980/981/982/983/984都有阶段或批次交接，985/A核其A能力/具名PROOF，不等待这些Plan全部B任务归档。不得按frontmatter的整包最终并集把这个顺序误读成循环。
 
@@ -443,7 +447,7 @@ AGE现状仍为UI058/AG023/AG030/AG031各0/10、UI080 3/10、AG029 2/10且用户
 | [981 AGE](../../plans/archive/981-ace-m2-age.md) | executing0/34；SOURCE接口已正式落主e352e462b | SOURCE剩余原A义务、SESSION、RUST、LANGUAGE、PROOF；最终原PROOF取980 PARITY及适用正式接口 | CONTENT、RUST2D/RUST3D、FUSION、AUDIT＋最终review/merge；M2A-08后，完整两游戏/生产融合不提前 |
 | [982 AutoMan](../../plans/982-ace-m2-man-gen.md) | drafting0/37 | CONFIG＋PROOF，不等全部CLI目标 | EXEC/TEMPLATE/RUST/C/生产WEBTARGET/PY/REVERSE/EXPORT/DEVSDK；按971/977相应来源等真实前置，最后全包收口 |
 | [983 Web](../../plans/983-ace-m2-web.md) | drafting0/19 | PORT＋PROOF，真实AV/生成服务接缝，消费974/975/978 | AVSERVICE、GENERATED、CONSUMERS完整生产链；CONSUMERS取982 EXEC与980 WEB，不等别的B整包无关项 |
-| [984 嵌入/生态](../../plans/984-ace-m2-os-apps.md) | drafting0/25 | EMBED，仓外真实候选SDK消费 | SHELL/AI/CODER/CODERS/EDIT＋CLOSURE；CLOSURE最终汇合OS064/981/982/983及其他原生态来源 |
+| [984 嵌入/生态](../../plans/archive/984-ace-m2-os-apps.md) | drafting0/25 | EMBED，仓外真实候选SDK消费 | SHELL/AI/CODER/CODERS/EDIT＋CLOSURE；CLOSURE最终汇合OS064/981/982/983及其他原生态来源 |
 | [OS064 桌面/App](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | drafting0/97 | HOST＋PROOF，真实桌面宿主与Notes/Clock等规定见证 | A01–A28/ASSEMBLY及原桌面Node根/双Host/全业务；消费各App实际输入，不在A先开全28App |
 | [985 联合验收](../../plans/985-ace-m2-certification.md) | executing4/14 | T-01/T-A01/T-A02/T-09已交既有来源部分；T-08[A]＋全部required A/RG→T-A03→A04→A05正式交M2A-08 | T-02/03/04、T-08[B]及全包T-05/06/07；原完整产品/组合候选齐，不能拿A/RG代B |
 

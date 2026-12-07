@@ -630,8 +630,9 @@ fn p1100_original_dialect_is_named_rejected() {
     match try_compile(&legacy, HERO, Vec::new()) {
         Ok(_) => panic!("legacy `var` model must be rejected"),
         Err(ds) => assert!(
-            ds.iter().any(|d| d.code.contains("syntax")),
-            "具名语法诊断: {}",
+            ds.iter()
+                .any(|d| d.code == "source.undefined" && (d.message.contains("state") || d.message.contains("coins"))),
+            "具名绑定拒绝: {}",
             diags(&ds)
         ),
     }

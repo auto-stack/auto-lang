@@ -259,7 +259,9 @@ pub fn coll_c_value_ty(view: &SemanticView<'_>, ty: Ty) -> Result<String, A2xRej
 pub(crate) fn seed_ty_of(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject> {
     match ty {
         Ty::I32 => Ok(SeedCollTy::I32),
+        Ty::I64 => Ok(SeedCollTy::I64),
         Ty::Bool => Ok(SeedCollTy::Bool),
+        Ty::F64 => Ok(SeedCollTy::F64),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),
         Ty::Record(i) => view
             .record(i)
@@ -1127,8 +1129,9 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             return self.fall_res(id, chan, format!("{f}({l}, {r})"));
                         }
                         let t = crate::lower::builtin_ty_of(bty)?;
-                        let chan = crate::lower::c_result_ty(t)?;
+                        let chan = crate::lower::c_typed_int_op_result_ty(t)?;
                         let dom = crate::lower::c_dom_ty(t)?;
+                        let cast = crate::lower::c_ty(t)?;
                         let f = match op {
                             K::Add => format!("a2x_add_{name}"),
                             K::Sub => format!("a2x_sub_{name}"),
@@ -1142,7 +1145,9 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             K::Shr => format!("a2x_shr_{name}"),
                             _ => unreachable!(),
                         };
-                        self.fall_res(id, chan, format!("{f}(({dom})({l}), ({dom})({r}))"))
+                        let val =
+                            self.fall_res(id, chan, format!("{f}(({dom})({l}), ({dom})({r}))"))?;
+                        Ok(format!("(({cast})({val}))"))
                     }
                 }
             }
@@ -1711,7 +1716,10 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
     }
 
     fn is_copy(&self, ty: Ty) -> bool {
-        matches!(ty, Ty::I32 | Ty::Bool)
+        matches!(
+            ty,
+            Ty::I32 | Ty::Bool | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 | Ty::F32 | Ty::F64
+        )
     }
 
     /// Whether this node's lowered value is a checked-view POINTER temp
@@ -1798,7 +1806,7 @@ fn main() int {
     return 0
 }
 "#;
-        let compiled = ace_core::source::compile_collections_source(src, "t.at", &[]).unwrap();
+        let compiled = ace_core::source::compile_aggregates_source(src, "t.at", &[]).unwrap();
         let view = SemanticView::from_checked(&compiled.checked).unwrap();
         let helper = view.functions().iter().find(|f| f.source_name.ends_with("helper")).unwrap();
         let cfn = lower_coll_fn_c(&view, helper).unwrap();
@@ -1819,5 +1827,30 @@ fn main() int {
                 }
             }
         }
+    }
+
+    #[test]
+    fn i32_bitwise_and_uses_i64_helper_result_channel() {
+        let src = r#"
+fn mask_byte(x int) int {
+    return x & 255
+}
+fn main() int {
+    return mask_byte(300)
+}
+"#;
+        let compiled = ace_core::source::compile_aggregates_source(src, "t.at", &[]).unwrap();
+        let view = SemanticView::from_checked(&compiled.checked).unwrap();
+        let f = view
+            .functions()
+            .iter()
+            .find(|f| f.source_name.ends_with("mask_byte"))
+            .unwrap();
+        let cfn = lower_coll_fn_c(&view, f).unwrap();
+        let body = cfn.body.join("\n");
+        assert!(
+            body.contains("a2x_result_i64 ") && body.contains("a2x_and_i32("),
+            "expected a2x_result_i64 channel for a2x_and_i32 in:\n{body}"
+        );
     }
 }

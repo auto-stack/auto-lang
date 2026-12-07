@@ -65,8 +65,44 @@
   `clock_gettime`/`openat` 实现，补齐 Linux LLVM 所需的 `bcmp` 与 `panic=abort` 下的 `rust_eh_personality` 桩）。
   产物经 `audit_elf_dependencies` 核验零 `PT_INTERP`/动态段/未解析符号；前端拒绝沿 `mn.source-diagnostic/1` 返回。
   当前首批已核实 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查（15 通用 + 4 集合/语言错误 + 2 解析诊断）；
-  `closures_lower`（闭包车道）与 `sched-runtime`（调度器语言路由）的 Linux 臂**尚未适配**，
-  其适用模块（`05_calls`、`06_functions`、`17_async` 等）归后续批次。
+  `sched-runtime`（调度器语言路由）的 Linux 臂**尚未适配**，其适用模块（`17_async` 等）归后续批次。
+- **普通语言直接 AC Linux 车道的闭包臂与运行期传输（PLAN-1251）**：`linux_lang.rs` 的 `build_module_elf` 按
+  Windows 语言臂 `driver::run_arm` 的同一顺序选路——含闭包指令的模块走 `build_closures_elf`
+  （`units_from_checked_with_platform`，`is_language`，链接 Linux `ace-collections-runtime`，复用 PLAN-1063
+  标准库构建器已在 Linux 使用的 `closures_lower` ELF 单元与包装器），其余按集合/动态值或通用臂。集合臂与闭包臂
+  安装语言 lane 的 nonce（条件同 `collections_driver.rs` 的 `use_lang_nonce`：`admit_lang_error_channel` 通过），
+  因此 collections 运行时在 Linux 上会写出认证的 `MN-LANG-TRAP <nonce> <mn.trap.*>`，Dyn 入口走 `DynAuto`
+  （标量出口不变，Str/List/Object 结果以 `MN-LANG-RESULT` 帧发布）。nonce 为 0 或通道未获准时行为与此前相同。
+  多文件源经 `build_direct_ac_linux_project` 走与 Windows `mn-worker` 相同的 `request_language_project` 前门。
+  本批在 Aunix 核实：集合臂 13 行、闭包臂 2 行（`av.parity.1122.legacy-neighbors`、`av.parity.1124.graft-local-names`）、
+  通用臂 12 行与前端诊断 3 行；`sched-runtime` 的 Linux 臂仍未适配。
+  已知未交：lowering 的适配器拒绝（如 `lower.entry`）在 Linux 构建器记为构建错误，而 Windows 父侧将其判为
+  `typecheck/mn.unsupported.adapter` 诊断——`lang.02_basics_200_entry_missing` 因此在 Linux 为 `FAIL`，见
+  [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md)。
+  - **2026-12-07 PLAN-1258 已关闭 `D-1251-01`（SD-03）**：`linux_lang::adapter_error` 通过
+    `source_diagnostics::source_diagnostic_for_adapter_error` 发射绑定源码 SHA-256 的
+    `mn.source-diagnostic/1` 信封（`stage: "verify"` → 语料 `"typecheck"`，`code: "mn.unsupported.adapter"`），
+    仅用于 `lower_checked_auto_language` 的适配器拒绝；非源码构建/链接/运行时库缺失错误仍保持 `Error`（不伪作诊断）。
+    同时 `console::emit_lang_exit_shim_elf`（`mn_lang_exit_report`）与 `emit_language_wrapper_elf_with` /
+    `emit_wrapper_elf_with_wide_exit` 为 `generic`、`collections`、`closures` 三臂提供认证 32 位 `MN-LANG-EXIT` 报告。
+  - **2026-12-07 PLAN-1261 补齐 `.as`（`auto-script`）单文件方言转发（SD-02）**：`linux_lang::build_direct_ac_linux_with_path`、
+    `examples/ace-linux-ac-lang.rs` 与 `scripts/prepare_ace_linux.py` 透传单文件 `virtual_path`（缺省回退 `"mn.at"`），
+    使 `syntax: "auto-script"`（`*.as`）在直接 AC Linux 构建器中与 Windows `mn-worker` 一致走脚本方言与 `try/catch` 路径
+    （`build_direct_ac_linux` 保持 `"mn.at"` 默认入口）。
+  - **2026-12-07 PLAN-1263 对齐 `verify_mir` 诊断与 `Arm::Owned` lowering（SD-02）**：`linux_lang::build_module_elf`
+    在 `lower_checked_*` 之后、三臂分发前调用共享 `verify_mir(&module)`，并将 `MirVerifyError::Invalid` 与
+    `MnError::MirVerify` / `MnError::Source` 经 `sd::mn_error_from_mir_verify` 转为可校验的 `mn.source-diagnostic/1`
+    （对齐 Windows `driver.rs:1258-1271`）；同时 `ac/mir-native-scalar-v1` 在 `driver::arm_of_domain` 为
+    `Arm::Owned`（`Text` / `TextRecord`）时改走 `ace_lowering::lower_checked_owned`。
+  - **2026-12-08 PLAN-1267 补齐 Linux `no_std` `ace-sched-runtime` 与 `sched` ELF 臂，关闭 `D-1181-01`（SD-02）**：
+    `experimental/ace/crates/sched-runtime/src/lib.rs` 在 `#[cfg(all(target_os = "linux", target_arch = "x86_64"))]`
+    下实现零 libc 裸 syscall 原语层（`SYS_MMAP`/`SYS_MUNMAP`、`FUTEX_WAIT_PRIVATE`/`FUTEX_WAKE_PRIVATE` `SrwLock`/`CondVar`、
+    `SYS_CLONE` + `CLONE_CHILD_CLEARTID` 线程与 `WaitForSingleObject` 共享 futex join、`SYS_NANOSLEEP`、
+    `SYS_GETTID` 键控 TLS 槽位及退出清理、`SYS_WRITE` stderr、`SYS_EXIT_GROUP`、`mn_sched_net_drain`）。
+    `emit::emit_language_sched_unit_elf_with`、`sched::sched_callees_for_target`（按 `MnOsTarget::LinuxGnu`
+    选择 `CallConv::SystemV`）、`sched::emit_sched_language_wrapper_elf`（导出 `START_SYMBOL` 并串联 `mn_sched_lang_nonce_set`、
+    `mn_sched_lang_report`、`mn_sched_drain`、`mn_lang_exit_report` 与 `mn_exit`）与 `linux_lang::build_module_elf` /
+    `build_generic_elf` 打通 `sched` 臂（连接 `libac_sched_runtime.a` 并通过零动态依赖审计）。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。

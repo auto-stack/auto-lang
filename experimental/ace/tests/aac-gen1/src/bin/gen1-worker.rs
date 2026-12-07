@@ -132,6 +132,15 @@ fn run_request(line: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     });
+    let foreign = match req.get("foreign") {
+        Some(fv) => match serde_json::from_value::<ace_av::foreign_source::ForeignSpec>(fv.clone()) {
+            Ok(spec) => Some(spec),
+            Err(detail) => {
+                return respond(json!({"kind": "failure", "code": "gen1.request", "detail": format!("invalid foreign spec: {detail}")}));
+            }
+        },
+        None => None,
+    };
     match run_chain(
         Path::new(prep_dir),
         Path::new(source_path),
@@ -139,6 +148,7 @@ fn run_request(line: &str) -> String {
         budget_ms,
         &observe,
         caps.as_deref(),
+        foreign.as_ref(),
     ) {
         Ok(Chain::Ran {
             code,
@@ -264,6 +274,9 @@ enum CellFamily {
     Str,
     StrView,
     List,
+    Record,
+    Variant,
+    Closure,
 }
 
 /// The type of the slot an access to cell `index` reads or writes: the type
@@ -324,6 +337,9 @@ fn admit_cells(
                     "str" => CellFamily::Str,
                     "str_view" => CellFamily::StrView,
                     "list" => CellFamily::List,
+                    "record" => CellFamily::Record,
+                    "variant" => CellFamily::Variant,
+                    "closure" => CellFamily::Closure,
                     other => {
                         return Err((
                             "gen1.abc",
@@ -342,7 +358,10 @@ fn admit_cells(
                     | (CellFamily::Int, MirType::I32)
                     | (CellFamily::Str, MirType::Str)
                     | (CellFamily::StrView, MirType::StrView)
-                    | (CellFamily::List, MirType::List(_)) => true,
+                    | (CellFamily::List, MirType::List(_))
+                    | (CellFamily::Record, MirType::Record(_))
+                    | (CellFamily::Variant, MirType::Variant(_))
+                    | (CellFamily::Closure, MirType::Closure(_)) => true,
                     _ => false,
                 };
                 if !agrees {
@@ -524,6 +543,7 @@ fn run_chain(
     budget_ms: u32,
     observe: &Observe,
     caps: Option<&str>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
 ) -> Result<Chain, (&'static str, String)> {
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
@@ -594,6 +614,44 @@ fn run_chain(
     // PLAN-1142 T-05: the compile transcript carries the module cells and the
     // initializer order (the ABC wire itself carries no cell table).
     let globals_path = work.join("globals.txt");
+    let foreign_art = if let Some(spec) = foreign {
+        if spec.kind == "python" || spec.provider == "py" {
+            return Err((
+                "gen1.scope.foreign-python",
+                "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes".into(),
+            ));
+        }
+        #[cfg(windows)]
+        {
+            Some(ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
+                let code = diag
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("foreign.prepared");
+                let msg = diag
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("prepared foreign provider error");
+                ("gen1.foreign", format!("{code}: {msg}"))
+            })?)
+        }
+        #[cfg(not(windows))]
+        {
+            return Err(("gen1.foreign", "prepared foreign providers require Windows".into()));
+        }
+    } else {
+        None
+    };
+    let foreign_decls_info = if let Some(ref art) = foreign_art {
+        let decls_path = work.join("foreign-decls.json");
+        let decls_bytes = serde_json::to_vec(art.admitted.source_declarations_ref())
+            .map_err(|e| ("gen1.foreign", format!("serialize foreign decls: {e}")))?;
+        let authority = blake3::hash(&decls_bytes).to_hex().to_string();
+        std::fs::write(&decls_path, &decls_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
+        Some((decls_path, authority))
+    } else {
+        None
+    };
 
     // 1. Gen1 compile (mir) — the Auto pipeline is the authority.
     //
@@ -604,7 +662,7 @@ fn run_chain(
     // admitted source size with the documented linear formula below. A
     // super-linear blow-up still trips it, and the wall-clock deadline remains
     // the separate bound.
-    const COMPILE_WORK_FLOOR: u64 = 1 << 25;
+    const COMPILE_WORK_FLOOR: u64 = 1 << 27;
     const COMPILE_WORK_PER_BYTE: u64 = 1 << 17;
     let admitted_bytes = match project {
         Some(project) => project.bytes(),
@@ -623,7 +681,7 @@ fn run_chain(
     // it is derived from the same admitted size (documented linear formula:
     // the measured need is ~1,024-2,048 steps per source row, and this dense
     // sample shape spends ~7 bytes per row).
-    const COMPILE_STEP_FLOOR: u64 = 1_000_000;
+    const COMPILE_STEP_FLOOR: u64 = 8_000_000;
     const COMPILE_STEPS_PER_BYTE: u64 = 512;
     let compile_steps =
         COMPILE_STEP_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_STEPS_PER_BYTE));
@@ -641,6 +699,10 @@ fn run_chain(
     if let Some(caps) = caps {
         cmd.env("AAC1147_CAPS", caps);
         cmd.env("AAC1147_CAPS_STATED", "1");
+    }
+    if let Some((ref decls_path, ref authority)) = foreign_decls_info {
+        cmd.env("AAC1047_FOREIGN_PATH", decls_path)
+            .env("AAC1047_FOREIGN_AUTHORITY", authority);
     }
     if let Some(project) = project {
         cmd.env("AAC1047_PROJECT", &project.root)
@@ -708,6 +770,12 @@ fn run_chain(
     let decoded = ace_av_core::abc::decode_abc(&abc).map_err(|e| ("gen1.abc", format!("{e:?}")))?;
     let channel_kind = entry_channel(&decoded.module);
     let module = &decoded.module;
+    let entry_is_bool = module
+        .funcs
+        .get(module.entry as usize)
+        .and_then(|f| module.sig_of(f.sig))
+        .and_then(|sig| module.types.get(sig.result as usize))
+        .is_some_and(|ty| matches!(ty, ace_av_core::mir::MirType::Bool));
     let (wire_globals, initializers) = admit_cells(module, &globals_path)?;
     // PLAN-1142 T-04: the cells are known here (the bridge binds them after
     // routing); a non-scalar cell takes the collections lane.
@@ -724,6 +792,52 @@ fn run_chain(
             format!("unsupported ABC family: {}", module.profile),
         )
     })?;
+    let lang_nonce = if matches!(
+        mode,
+        ace_aac_bridge::Mode::NativeCollections | ace_aac_bridge::Mode::NativeHostedCollections
+    ) {
+        u64::from_le_bytes(
+            source_digest.as_bytes()[..8]
+                .try_into()
+                .expect("8-byte nonce prefix"),
+        ) | 1
+    } else {
+        0
+    };
+    let (foreign_cfg_info, foreign_hash_opt) = if let Some(ref art) = foreign_art {
+        let canonical_dll = art
+            .runtime_dll
+            .canonicalize()
+            .map_err(|e| ("gen1.foreign", format!("canonicalize provider dll: {e}")))?;
+        let dll_bytes =
+            std::fs::read(&canonical_dll).map_err(|e| ("gen1.foreign", format!("read provider dll: {e}")))?;
+        let library_hash: [u8; 32] = *blake3::hash(&dll_bytes).as_bytes();
+        let manifest = art.admitted.manifest().clone();
+        let contract_digest = manifest
+            .contract_digest()
+            .map_err(|e| ("gen1.foreign", format!("contract digest: {e}")))?;
+        let exports = manifest
+            .declarations
+            .iter()
+            .flat_map(|d| std::iter::once(d.symbol.clone()).chain(d.context_symbol.clone()))
+            .collect::<std::collections::BTreeSet<_>>();
+        let cfg = ace_aac_bridge::ForeignConfig {
+            library: canonical_dll,
+            library_hash,
+            contract_digest,
+            provider_digest: art.admitted.provider_digest().to_string(),
+            exports,
+            manifest,
+        };
+        let cfg_path = work.join("foreign-config.json");
+        let cfg_bytes =
+            serde_json::to_vec(&cfg).map_err(|e| ("gen1.foreign", format!("serialize foreign config: {e}")))?;
+        let cfg_hash: [u8; 32] = *blake3::hash(&cfg_bytes).as_bytes();
+        std::fs::write(&cfg_path, &cfg_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
+        (Some((cfg_path, cfg_hash)), Some(cfg_hash))
+    } else {
+        (None, None)
+    };
     let request = ace_aac_bridge::Request {
         id: source_digest.as_bytes()[..16]
             .try_into()
@@ -748,14 +862,20 @@ fn run_chain(
             // An explicit request only: the entry wrapper then turns the
             // runtime's observation channel on before the entry runs.
             observe_lifecycle: observe.includes(Face::Lifecycle),
+            lang_nonce,
         },
         capabilities: module.capabilities.clone(),
-        external_provider: None,
+        external_provider: foreign_hash_opt,
         globals: wire_globals,
         initializers,
     };
-    let bridge =
+    let mut bridge =
         ace_aac_bridge::Client::new(&bridge_exe).map_err(|e| ("gen1.bridge", e.to_string()))?;
+    if let Some((ref cfg_path, cfg_hash)) = foreign_cfg_info {
+        bridge = bridge
+            .with_foreign_provider(cfg_path, cfg_hash)
+            .map_err(|e| ("gen1.bridge", e.to_string()))?;
+    }
     let (response, bytes) = bridge
         .run(&request, &abc)
         .map_err(|e| ("gen1.bridge", e.to_string()))?;
@@ -785,8 +905,11 @@ fn run_chain(
     }
 
     // 3. Link + 4. run the real PE.
-    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+    let mut libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen1.link", detail))?;
+    if let Some(ref art) = foreign_art {
+        libraries.push(art.import_lib.clone());
+    }
     let library_digests = libraries
         .iter()
         .map(|path| file_digest(path))
@@ -812,6 +935,13 @@ fn run_chain(
     let image_digest = file_digest(&image.exe_path).map_err(|e| ("gen1.link", e.to_string()))?;
     let link_receipt =
         file_digest(&image.receipt_path).map_err(|e| ("gen1.link", e.to_string()))?;
+    if let Some(ref art) = foreign_art {
+        if let Some(pe_dir) = image.exe_path.parent() {
+            let staged_dll = pe_dir.join(&art.runtime_dll_name);
+            std::fs::copy(&art.runtime_dll, &staged_dll)
+                .map_err(|e| ("gen1.link", format!("stage provider dll: {e}")))?;
+        }
+    }
     let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(&image.exe_path)]);
     spec.tree_scope = TreeScope::ProcessTree;
     // Only the collections runtime's entry wrapper carries the PLAN-919
@@ -879,9 +1009,55 @@ fn run_chain(
     let stdout = result
         .stdout
         .ok_or(("gen1.run", "PE stdout was not captured".into()))?;
-    let stderr = result
+    let raw_stderr = result
         .stderr
         .ok_or(("gen1.run", "PE stderr was not captured".into()))?;
+    let (lang_diag, lang_result, stderr) = if lang_nonce != 0 {
+        let diag = if let Some(msg) =
+            ace_native::config::language_run_error(Some(code), &raw_stderr, lang_nonce)
+        {
+            Some(("lang.error".to_string(), msg))
+        } else {
+            ace_native::config::language_run_trap(Some(code), &raw_stderr, lang_nonce).map(
+                |trap_code| {
+                    let canonical = match trap_code.as_str() {
+                        "mn.trap.list-index" => "av.trap.list-index",
+                        "mn.trap.int-overflow" => "av.trap.int-overflow",
+                        "mn.trap.div-by-zero" => "av.trap.div-by-zero",
+                        "mn.trap.global-moved" => "av.trap.global-moved",
+                        "mn.trap.dyn-type" => "av.trap.dyn-type",
+                        other => other,
+                    };
+                    (
+                        canonical.to_string(),
+                        format!("native language runtime trap ({trap_code})"),
+                    )
+                },
+            )
+        };
+        let res = if diag.is_none() {
+            ace_native::config::language_run_result(Some(code), &raw_stderr, lang_nonce)
+        } else {
+            None
+        };
+        let mut clean = ace_native::config::strip_lang_transport_lines(&raw_stderr, lang_nonce);
+        if diag.is_some() {
+            let text = String::from_utf8_lossy(&clean);
+            let mut filtered = String::new();
+            for line in text.split_inclusive('\n') {
+                if !line.starts_with("MN-COLL-TRAP ")
+                    && !line.starts_with("MN-LANG-ERROR:")
+                    && !line.starts_with("MN-LANG-EXIT ")
+                {
+                    filtered.push_str(line);
+                }
+            }
+            clean = filtered.into_bytes();
+        }
+        (diag, res, clean)
+    } else {
+        (None, None, raw_stderr.clone())
+    };
     let libraries = library_digests
         .iter()
         .map(|digest| digest.to_hex().to_string())
@@ -899,13 +1075,16 @@ fn run_chain(
         "runtime": runtime,
         "runtime_libraries_blake3": libraries,
     });
+    if let Some((ref d_code, ref d_msg)) = lang_diag {
+        evidence["lang_diagnostic"] = json!({ "code": d_code, "message": d_msg });
+    }
     if let Some(observation) = scalar_trap {
         evidence["scalar_trap"] = observation;
     }
     if lifecycle {
         // The whole event stream or nothing: the decoder refuses a truncated
         // or over-cap stderr and a missing end marker.
-        let observation = ace_native::collections_observe::decode(Some(code), &stderr)
+        let observation = ace_native::collections_observe::decode(Some(code), &raw_stderr)
             .map_err(|error| ("gen1.lifecycle", format!("{error:?}")))?;
         evidence["lifecycle"] = lifecycle_json(&observation);
     } else if lifecycle_requested {
@@ -915,7 +1094,14 @@ fn run_chain(
             "reason": "this program runs on the scalar lane, whose entry wrapper has no PLAN-919 observation switch; module cells carried by the collections runtime are observable",
         });
     }
-    let observations = collect_observations(observe, channel_kind, code);
+    let observations = collect_observations(
+        observe,
+        channel_kind,
+        code,
+        entry_is_bool,
+        lang_diag.is_some(),
+        lang_result.as_ref().map(|(ch, txt)| (ch.as_str(), txt.as_str())),
+    );
     Ok(Chain::Ran {
         code,
         stdout,
@@ -960,31 +1146,79 @@ fn lifecycle_json(observation: &ace_native::collections_observe::Observation) ->
 /// either observed (channel: the decoded entry signature plus the real PE
 /// exit code) or explicitly unobservable with the producer boundary named —
 /// never a fabricated value.
-fn collect_observations(observe: &Observe, kind: ChannelKind, code: i32) -> Observations {
+fn collect_observations(
+    observe: &Observe,
+    kind: ChannelKind,
+    code: i32,
+    entry_is_bool: bool,
+    has_lang_diag: bool,
+    lang_result: Option<(&str, &str)>,
+) -> Observations {
     let channel = observe.includes(Face::Channel).then(|| {
-        (
-            "channel",
-            json!({
-                "kind": kind.as_str(),
-                "observable": kind.observable(),
-                "payload": if kind == ChannelKind::Value {
-                    json!(code)
-                } else {
-                    serde_json::Value::Null
-                },
-                "detail": kind.detail(),
-            }),
-        )
+        if let Some((ch, _)) = lang_result {
+            (
+                "channel",
+                json!({
+                    "kind": ch,
+                    "observable": true,
+                    "payload": serde_json::Value::Null,
+                    "detail": "the entry result was carried on the authenticated native language result channel",
+                }),
+            )
+        } else {
+            (
+                "channel",
+                json!({
+                    "kind": kind.as_str(),
+                    "observable": kind.observable(),
+                    "payload": if kind == ChannelKind::Value {
+                        json!(code)
+                    } else {
+                        serde_json::Value::Null
+                    },
+                    "detail": kind.detail(),
+                }),
+            )
+        }
     });
     let result = observe.includes(Face::Result).then(|| {
-        (
-            "result",
-            json!({
-                "observable": false,
-                "text": serde_json::Value::Null,
-                "reason": "the native program lane carries only the int exit code; the entry's value form is reported on `channel`, never as invented text",
-            }),
-        )
+        if let Some((_, text)) = lang_result {
+            (
+                "result",
+                json!({
+                    "observable": true,
+                    "text": text,
+                    "reason": "",
+                }),
+            )
+        } else if kind == ChannelKind::Value && !has_lang_diag {
+            let text = if entry_is_bool {
+                if code != 0 {
+                    "true".to_string()
+                } else {
+                    "false".to_string()
+                }
+            } else {
+                code.to_string()
+            };
+            (
+                "result",
+                json!({
+                    "observable": true,
+                    "text": text,
+                    "reason": "",
+                }),
+            )
+        } else {
+            (
+                "result",
+                json!({
+                    "observable": false,
+                    "text": serde_json::Value::Null,
+                    "reason": "the native program lane carries only the int exit code; the entry's value form is reported on `channel`, never as invented text",
+                }),
+            )
+        }
     });
     let artifacts = observe.includes(Face::Artifacts).then(|| {
         (

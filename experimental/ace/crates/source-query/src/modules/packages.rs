@@ -105,6 +105,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.syscommon",
             "std.sysplat_win",
             "std.sysplat_lnx",
+            "std.sysplat_mac",
+            "std.sysplat_mac_proc",
             "std.path",
             "std.file",
             "std.env",
@@ -168,6 +170,37 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.binenc",
             "std.jsonwriter",
             "std.db",
+            "std.specs",
+            "std.yaml",
+            "std.xml",
+            "std.toml",
+            "std.mime",
+            "std.bigint",
+            "std.decimal",
+            "std.stats",
+            "std.linalg",
+            "std.protobuf",
+            "std.hpack",
+            "std.http2",
+            "std.lz4",
+            "std.zstd",
+            "std.jwt",
+            "std.totp",
+            "std.mcu",
+            "std.noalloc",
+            "std.crc",
+            "std.cobs",
+            "std.slip",
+            "std.mqtt",
+            "std.modbus",
+            "std.hal_specs",
+            "std.glob",
+            "std.diff",
+            "std.template",
+            "std.wcwidth",
+            "std.metrics",
+            "std.trace",
+            "std.pgwire",
         ]
         .iter()
         .any(|m| mentions(m));
@@ -199,6 +232,11 @@ pub fn assemble_auto_package_stdlib_inputs(
     }
     if uses_any_sys {
         for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+            if matches!(name.as_str(), "sysplat_mac.at" | "sysplat_mac_proc.at")
+                && !mentions("std.sysplat_mac")
+            {
+                continue;
+            }
             push(&mut out, &name, content);
         }
     }
@@ -909,10 +947,16 @@ pub fn assemble_stdlib_sys_inputs(
             provider: None,
         });
     };
+    let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
     for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+        if matches!(name.as_str(), "sysplat_mac.at" | "sysplat_mac_proc.at")
+            && ctx.target != ace_core::source::packages::TargetOs::Macos
+            && !mentions("std.sysplat_mac")
+        {
+            continue;
+        }
         push(&name, &content);
     }
-    let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
     if mentions("std.signal") {
         for (name, content) in ace_core::source::packages::stdlib_signal_files() {
             push(&name, &content);
@@ -1103,6 +1147,82 @@ pub fn compile_assembled_aggregates_inputs(
     compile_bound_packages_aggregates(bound, &lane_caps)
 }
 
+/// PLAN-1247 T-03: opt-in package-level `use.rs` / `use.c` compilation with an
+/// explicitly admitted `AdmittedForeign` provider.
+pub fn compile_assembled_aggregates_inputs_with_foreign(
+    inputs: &[AsmInput],
+    entry: &str,
+    budget: FrontBudget,
+    ctx: &PackageAssemblyContext,
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<PackageProduct, Vec<PackageDiagnostic>> {
+    let mut lane_caps = assembled_aggregates_caps();
+    for cap in [
+        ace_foreign_contract::manual::SOURCE_CAP,
+        ace_foreign_contract::resource::RESOURCE_CAP,
+    ] {
+        if !lane_caps.iter().any(|c| c == cap) {
+            lane_caps.push(cap.to_string());
+        }
+    }
+    let bound = ace_core::source::packages::bind_packages_assembled_aggregates_with_foreign(
+        inputs, entry, &lane_caps, budget, ctx, foreign,
+    )
+    .map_err(|e| vec![convert_asm_diag(e)])?;
+    let resolved = ace_core::source::resolve::resolve_aggregates_with_foreign(
+        &bound.program,
+        &lane_caps,
+        foreign,
+    )
+    .map_err(|ds| locate_all(&bound, ds))?;
+    typecheck_with(&resolved, SourceProfile::Aggregates).map_err(|ds| locate_all(&bound, ds))?;
+    let parts = emit_resolved_packages_parts_profile(
+        &resolved,
+        &bound,
+        "packages",
+        SourceProfile::Aggregates,
+    )
+    .map_err(|ds| locate_all(&bound, ds))?;
+    let checked = ace_core::verify::verify_foreign_closures(parts.bundle, foreign)
+        .map_err(|ds| locate_all(&bound, ds))?;
+    Ok(PackageProduct {
+        compiled: CompiledSource {
+            profile: parts.profile,
+            input_hash: parts.input_hash,
+            atom_text: parts.atom_text,
+            checked,
+        },
+        bound,
+    })
+}
+
 fn convert_asm_diag(d: AsmPackageDiagnostic) -> PackageDiagnostic {
     d
+}
+
+/// PLAN-1282 (Wave 10-C): Declarative CAP-driven stdlib assembly entry point.
+/// Solves capability constraints against `profile` (failing closed with
+/// `cap.profile-forbidden`) and selects the minimal legal stdlib module closure.
+pub fn assemble_stdlib_for_cap_profile(
+    profile: ace_core::source::packages::CapProfile,
+    app_files: &[(String, String)],
+    entry: &str,
+    ctx: &mut PackageAssemblyContext,
+) -> Result<(Vec<AsmInput>, ace_core::source::packages::CapSolveOutcome), String> {
+    let outcome = ace_core::source::packages::solve_stdlib_for_profile(profile, app_files)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let spec = profile.spec();
+    let mut inputs = if spec.allows_os_sys {
+        assemble_stdlib_sys_inputs(app_files, entry, ctx)?
+    } else {
+        assemble_stdlib_aggregates_inputs(app_files, entry, ctx)?
+    };
+    inputs.retain(|m| {
+        if m.package != ace_core::source::packages::STDLIB_PACKAGE {
+            return true;
+        }
+        let req = ace_core::source::packages::module_required_cap(&m.id);
+        !spec.forbidden_caps.contains(req) && spec.allowed_caps.contains(req)
+    });
+    Ok((inputs, outcome))
 }

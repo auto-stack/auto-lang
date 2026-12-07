@@ -1,0 +1,242 @@
+// std.trace — Pure Auto W3C traceparent & Span tree (PLAN-1284 Wave 11-B)
+// Compatible with `std.log` structured log correlation.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn SPAN_STATUS_UNSET() int { return 0 }
+pub fn SPAN_STATUS_OK() int { return 1 }
+pub fn SPAN_STATUS_ERR() int { return 2 }
+
+fn is_lower_hex(cp int) bool {
+    if (cp >= 48 && cp <= 57) { return true }
+    if (cp >= 97 && cp <= 102) { return true }
+    return false
+}
+
+fn push_str_utf8(bs List<int>, s Str) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_dec_utf8(bs List<int>, v_in int) int {
+    if (v_in == 0) {
+        bs.push(48)
+        return 0
+    }
+    var v = v_in
+    if (v < 0) {
+        bs.push(45)
+        v = -v
+    }
+    var rev = List<int>.new()
+    for (v > 0) {
+        rev.push(48 + (v % 10))
+        v = v / 10
+    }
+    var i = rev.len() - 1
+    for (i >= 0) {
+        bs.push(rev.get(i))
+        i = i - 1
+    }
+    return 0
+}
+
+fn str_slice_cps(s Str, lo int, hi int) Str {
+    var bs = List<int>.new()
+    var i = lo
+    for (i < hi && i < s.len()) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}
+
+// W3C traceparent format: `00-<32hex>-<16hex>-<2hex>` (55 chars)
+pub fn traceparent_valid(tp Str) bool {
+    if (tp.len() != 55) {
+        return false
+    }
+    if (tp.char_at(0).to_codepoint() != 48 || tp.char_at(1).to_codepoint() != 48) {
+        return false
+    }
+    if (tp.char_at(2).to_codepoint() != 45 || tp.char_at(35).to_codepoint() != 45 || tp.char_at(52).to_codepoint() != 45) {
+        return false
+    }
+    var tid_nonzero = false
+    var i = 3
+    for (i < 35) {
+        let c = tp.char_at(i).to_codepoint()
+        if (!is_lower_hex(c)) { return false }
+        if (c != 48) { tid_nonzero = true }
+        i = i + 1
+    }
+    if (!tid_nonzero) { return false }
+    var sid_nonzero = false
+    var j = 36
+    for (j < 52) {
+        let c = tp.char_at(j).to_codepoint()
+        if (!is_lower_hex(c)) { return false }
+        if (c != 48) { sid_nonzero = true }
+        j = j + 1
+    }
+    if (!sid_nonzero) { return false }
+    if (!is_lower_hex(tp.char_at(53).to_codepoint()) || !is_lower_hex(tp.char_at(54).to_codepoint())) {
+        return false
+    }
+    return true
+}
+
+pub fn traceparent_format(trace_id Str, span_id Str, sampled bool) Str {
+    if (trace_id.len() != 32 || span_id.len() != 16) {
+        return ""
+    }
+    var bs = List<int>.new()
+    let _1 = push_str_utf8(bs, "00-")
+    let _2 = push_str_utf8(bs, trace_id)
+    bs.push(45)
+    let _3 = push_str_utf8(bs, span_id)
+    if (sampled) {
+        let _4 = push_str_utf8(bs, "-01")
+    } else {
+        let _4 = push_str_utf8(bs, "-00")
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn traceparent_trace_id(tp Str) Str {
+    if (!traceparent_valid(tp + "")) {
+        return ""
+    }
+    return str_slice_cps(tp, 3, 35)
+}
+
+pub fn traceparent_span_id(tp Str) Str {
+    if (!traceparent_valid(tp + "")) {
+        return ""
+    }
+    return str_slice_cps(tp, 36, 52)
+}
+
+pub fn traceparent_sampled(tp Str) bool {
+    if (!traceparent_valid(tp + "")) {
+        return false
+    }
+    let b54 = tp.char_at(54).to_codepoint()
+    return b54 == 49
+}
+
+// Span tree buffer: fixed 6-int stride per span
+//   [parent_id, start_ms, end_ms, status, name_len, ...name_cps]
+//   tree[0] = span_count, tree[1..] = packed span records.
+//   span handle = offset in `tree`.
+pub fn span_tree_new() List<int> {
+    var tree = List<int>.new()
+    tree.push(0)
+    return tree
+}
+
+pub fn span_start(tree List<int>, parent_handle int, name Str, start_ms int) int {
+    let h = tree.len()
+    tree.push(parent_handle)
+    tree.push(start_ms)
+    tree.push(-1)
+    tree.push(0)
+    let n = name.len()
+    tree.push(n)
+    var i = 0
+    for (i < n) {
+        tree.push(name.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    tree.set(0, tree.get(0) + 1)
+    return h
+}
+
+pub fn span_end(tree List<int>, h int, end_ms int, status int) int {
+    tree.set(h + 2, end_ms)
+    tree.set(h + 3, status)
+    return 0
+}
+
+pub fn span_duration(tree List<int>, h int) int {
+    let s = tree.get(h + 1)
+    let e = tree.get(h + 2)
+    if (e < s) {
+        return -1
+    }
+    return e - s
+}
+
+pub fn span_parent(tree List<int>, h int) int {
+    return tree.get(h)
+}
+
+pub fn span_status(tree List<int>, h int) int {
+    return tree.get(h + 3)
+}
+
+pub fn span_count(tree List<int>) int {
+    return tree.get(0)
+}
+
+pub fn span_format_log_line(tree List<int>, h int, trace_id Str, span_id Str, msg Str) Str {
+    var bs = List<int>.new()
+    let _1 = push_str_utf8(bs, "trace_id=")
+    let _2 = push_str_utf8(bs, trace_id)
+    let _3 = push_str_utf8(bs, " span_id=")
+    let _4 = push_str_utf8(bs, span_id)
+    let _5 = push_str_utf8(bs, " span=")
+    let nlen = tree.get(h + 4)
+    var i = 0
+    for (i < nlen) {
+        let cp = tree.get(h + 5 + i)
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let _6 = push_str_utf8(bs, " dur_ms=")
+    let _7 = push_dec_utf8(bs, span_duration(tree, h))
+    let _8 = push_str_utf8(bs, " status=")
+    let _9 = push_dec_utf8(bs, tree.get(h + 3))
+    let _10 = push_str_utf8(bs, " msg=")
+    let _11 = push_str_utf8(bs, msg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}

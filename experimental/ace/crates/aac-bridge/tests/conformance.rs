@@ -448,3 +448,80 @@ fn native_objects_respects_short_outer_deadline_and_cancellation() {
     );
 }
 
+#[test]
+fn native_collections_admits_text_case_and_lang_nonce_str_entry() {
+    let client = client();
+    let mut mir = MirModule::new(OwnerScope {
+        schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+        module: "aac.test.str_entry".into(),
+    });
+    mir.profile = ace_av_core::contract::AV_CLOSURES_PROFILE.into();
+    mir.capabilities = vec![
+        ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.into(),
+        ace_av_core::contract::TEXT_CASE_CAPABILITY.into(),
+    ];
+    let t_str = mir.intern_type(MirType::Str);
+    let t_sv = mir.intern_type(MirType::StrView);
+    let sig = mir.intern_type(MirType::Fn(FnSig {
+        params: vec![],
+        result: t_str,
+    }));
+    let c_hi = mir.consts.len() as u32;
+    mir.consts.push(MirConst::Str(b"hi".to_vec().into_boxed_slice()));
+    mir.funcs.push(MirFunction {
+        owner: mir.owner.clone(),
+        name: "d_main".into(),
+        sig,
+        slots: vec![
+            MirSlot {
+                kind: SlotKind::Local,
+                ty: t_sv,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Local,
+                ty: t_str,
+                name: None,
+            },
+        ],
+        blocks: vec![MirBlock {
+            instrs: vec![
+                MirInstr::Const { dst: 0, value: c_hi },
+                MirInstr::StrUpper { dst: 1, view: 0 },
+            ],
+            term: Terminator::Return { value: 1 },
+        }],
+        entry: 0,
+        source_snapshot: 0,
+        spans: vec![],
+        env: None,
+    });
+    mir.entry = 0;
+
+    // Without lang_nonce, Str entry is rejected at bridge.native-entry.
+    let no_nonce = request(Mode::NativeCollections, &mir, 201);
+    let (outcome_no, _) = execute(&client, &no_nonce, &mir);
+    let Outcome::Failure { error } = outcome_no else {
+        panic!("expected Str entry without lang_nonce to fail, got {outcome_no:?}");
+    };
+    assert_eq!(error.code, "bridge.native-entry");
+
+    // With non-zero lang_nonce, av.text.case/1 + Str entry emits COFF objects.
+    let mut with_nonce = request(Mode::NativeCollections, &mir, 202);
+    with_nonce.options.lang_nonce = 0x1234_5678_9abc_def1;
+    let (outcome_ok, payload) = execute(&client, &with_nonce, &mir);
+    let Outcome::Objects {
+        units,
+        wrapper,
+        runtime,
+        ..
+    } = outcome_ok
+    else {
+        panic!("expected NativeCollections Objects with lang_nonce, got {outcome_ok:?}");
+    };
+    assert_eq!(runtime, ace_aac_bridge::NativeRuntime::Collections);
+    assert_eq!(units.len(), 1);
+    assert!(wrapper.len > 0);
+    assert!(!payload.is_empty());
+}
+

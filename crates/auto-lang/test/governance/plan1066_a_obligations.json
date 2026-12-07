@@ -14415,7 +14415,7 @@
       "family": "vm",
       "id": "24_generics/001_list_struct",
       "doc_rel": "crates/auto-lang/test/vm/24_generics/001_list_struct/list_struct.case.ad",
-      "doc_sha256": "bc7693bea3f099f2cac234b1ff01806e6c82e9f669ae6b123ab413c0b8d1b4e8",
+      "doc_sha256": "476b5d1c1a3e33412df6568e32a378f342a93bedd06d6552cebdba16931cb398",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -14424,13 +14424,23 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "6adacccc13da06203704e6c2a9e4023b23312fa6993c75f893b3365befc749ed"
+      "source_sha256": "6adacccc13da06203704e6c2a9e4023b23312fa6993c75f893b3365befc749ed",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad",
+        "case": "legacy.24_generics.001_list_struct",
+        "path": "list_struct.at",
+        "entry": "program",
+        "source_sha256": "6adacccc13da06203704e6c2a9e4023b23312fa6993c75f893b3365befc749ed",
+        "stdout_sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
       "id": "24_generics/002_to_array",
       "doc_rel": "crates/auto-lang/test/vm/24_generics/002_to_array/to_array.case.ad",
-      "doc_sha256": "34fb70e491bc86c088feb4e5b1600fb624f6fd84ffdec7543b1202d77fd63638",
+      "doc_sha256": "a076d1058665a8a5d3784091b89ac2ca7630148d9ebe6c5c22520a0d076c6929",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -14439,13 +14449,23 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "e93454327dee43f716e608a279bed612bc97ece3b9d8cf427fb89f13c8047297"
+      "source_sha256": "e93454327dee43f716e608a279bed612bc97ece3b9d8cf427fb89f13c8047297",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/list-methods.case.ad",
+        "case": "legacy.24_generics.002_to_array",
+        "path": "to_array.at",
+        "entry": "program",
+        "source_sha256": "e93454327dee43f716e608a279bed612bc97ece3b9d8cf427fb89f13c8047297",
+        "stdout_sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
       "id": "24_generics/003_filter",
       "doc_rel": "crates/auto-lang/test/vm/24_generics/003_filter/filter.case.ad",
-      "doc_sha256": "46c0ec16a899c49bc31ca5302d915bfc0bcaf11bbb7d35ca8c4e61d0f57f4e56",
+      "doc_sha256": "43d4999d1633f33a5684bd97b25cd685998c00f50f8e1a4bd2b6c2b6b9a6a941",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -14454,7 +14474,17 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "ae058008d5937f5d0a39c20179837dd097e42b3c3052e6ae128c0faadd75e9ef"
+      "source_sha256": "ae058008d5937f5d0a39c20179837dd097e42b3c3052e6ae128c0faadd75e9ef",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/list-methods.case.ad",
+        "case": "legacy.24_generics.003_filter",
+        "path": "filter.at",
+        "entry": "program",
+        "source_sha256": "ae058008d5937f5d0a39c20179837dd097e42b3c3052e6ae128c0faadd75e9ef",
+        "stdout_sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
@@ -14775,7 +14805,7 @@
       "family": "vm",
       "id": "28_enum_methods/005_generic_enum_method",
       "doc_rel": "crates/auto-lang/test/vm/28_enum_methods/005_generic_enum_method/generic_enum_method.case.ad",
-      "doc_sha256": "0ab31a035c4243e25fc6967e48d633c2143cd641e7d227865ef8337b2a8c9779",
+      "doc_sha256": "4e49dba4311d3f22aba553de63322bf1944412517900513f9beec8e00330f207",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -14784,7 +14814,17 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "39161e08f33a1c8d8129dd0bdc9b3a8a9fbf26de03dca6ab8a0e1a1e5d61baeb"
+      "source_sha256": "39161e08f33a1c8d8129dd0bdc9b3a8a9fbf26de03dca6ab8a0e1a1e5d61baeb",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad",
+        "case": "legacy.28_enum_methods.005_generic_enum_method",
+        "path": "generic_enum_method.at",
+        "entry": "program",
+        "source_sha256": "39161e08f33a1c8d8129dd0bdc9b3a8a9fbf26de03dca6ab8a0e1a1e5d61baeb",
+        "stdout_sha256": "5d90ef7fc0d040fd56a1e48697cfa99e0dfaf4fd803aefefc3b5053ec1d36aea",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
@@ -16584,7 +16624,7 @@
       "family": "vm",
       "id": "99_idiom2/m07_ext_method",
       "doc_rel": "crates/auto-lang/test/vm/99_idiom2/m07_ext_method/ext_method.case.ad",
-      "doc_sha256": "85d9591c0c907cf02e35c95e00a446105d4d7ec96310bbe38e69dfb9d575a5b9",
+      "doc_sha256": "a3ff20d78daa6a45ea42c4639f5d202354482cc7db2fb5aeda1f360e8af953b5",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -16593,7 +16633,17 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "5398477de3dceb345dd6bc0c770cd1e86f8f9f7b3a19b8b7efbf48025d6e207e"
+      "source_sha256": "5398477de3dceb345dd6bc0c770cd1e86f8f9f7b3a19b8b7efbf48025d6e207e",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/spec-methods.case.ad",
+        "case": "legacy.99_idiom2.m07_ext_method",
+        "path": "ext_method.at",
+        "entry": "program",
+        "source_sha256": "5398477de3dceb345dd6bc0c770cd1e86f8f9f7b3a19b8b7efbf48025d6e207e",
+        "stdout_sha256": "2913ef89cbebbe3ce20460998325251835113cc041f0e770b52daddc401c46b6",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
@@ -17289,7 +17339,7 @@
       "family": "vm",
       "id": "99_spec_dispatch/000_spec_basic",
       "doc_rel": "crates/auto-lang/test/vm/99_spec_dispatch/000_spec_basic/spec_basic.case.ad",
-      "doc_sha256": "fcb3d477fa99ee2dad7b3404b5f054abf45de12298621aea058affd37455bd46",
+      "doc_sha256": "28978c213b13a3ef4abe60b2f6c3bcfd7faaf5d908648c586e6b67dc1abf399d",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -17298,13 +17348,23 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "33f65b770780ae1a9e012ae0bf6fcc39fb6079135b819559877a7703aec8600b"
+      "source_sha256": "33f65b770780ae1a9e012ae0bf6fcc39fb6079135b819559877a7703aec8600b",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/spec-dispatch.case.ad",
+        "case": "legacy.99_spec_dispatch.000_spec_basic",
+        "path": "spec_basic.at",
+        "entry": "program",
+        "source_sha256": "33f65b770780ae1a9e012ae0bf6fcc39fb6079135b819559877a7703aec8600b",
+        "stdout_sha256": "d4391a94fe2279a57e10a2e60558fcef7dad23b5f37aae8ee30a6a1d6ba89515",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
       "id": "99_spec_dispatch/20_tool_registry",
       "doc_rel": "crates/auto-lang/test/vm/99_spec_dispatch/20_tool_registry/tool_registry.case.ad",
-      "doc_sha256": "bf98eefb421fb6bbac4856f0eadcb0d6cc742c7490d6e7a6b828767c2dbae929",
+      "doc_sha256": "a7a0144f9673fefea47a3429ce46e0af409818ab62051706152bca071a6e182d",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -17313,13 +17373,23 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "75f52931259acfc9c0b2fddc5205b28ce5a2156a81a5f4f149eae68ab8bc0874"
+      "source_sha256": "75f52931259acfc9c0b2fddc5205b28ce5a2156a81a5f4f149eae68ab8bc0874",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/spec-dispatch.case.ad",
+        "case": "legacy.99_spec_dispatch.20_tool_registry",
+        "path": "tool_registry.at",
+        "entry": "program",
+        "source_sha256": "75f52931259acfc9c0b2fddc5205b28ce5a2156a81a5f4f149eae68ab8bc0874",
+        "stdout_sha256": "8fc5a0d068be50934dd111413475fb663be7f2a6457d75244c9a08d957678f03",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",
       "id": "99_spec_dispatch/31_tool_exec_with_perm",
       "doc_rel": "crates/auto-lang/test/vm/99_spec_dispatch/31_tool_exec_with_perm/tool_exec_with_perm.case.ad",
-      "doc_sha256": "2c369e63929ca5834b6b24b7bea2ff7ddd29ebf831eef84497be98470554f080",
+      "doc_sha256": "51a23a573ce2663aea4254030c01c6b211e23871e2ff8f638d416aa475fdd07a",
       "doc_checks": [
         "vm-stdout"
       ],
@@ -17328,7 +17398,17 @@
         "out"
       ],
       "source_kind": "at",
-      "source_sha256": "43f5e78ecda064330f5157dd3ed40d2163197f9e41d9a58cf65f3d5b319d704a"
+      "source_sha256": "43f5e78ecda064330f5157dd3ed40d2163197f9e41d9a58cf65f3d5b319d704a",
+      "vm_redirect": {
+        "document": "crates/auto-lang/test/cases/language/15_generics/spec-dispatch.case.ad",
+        "case": "legacy.99_spec_dispatch.31_tool_exec_with_perm",
+        "path": "tool_exec_with_perm.at",
+        "entry": "program",
+        "source_sha256": "43f5e78ecda064330f5157dd3ed40d2163197f9e41d9a58cf65f3d5b319d704a",
+        "stdout_sha256": "3c352feb0737fa1e7f6976853a870e5c942378501a39cc38f7e9404ad48be11b",
+        "result_sha256": null,
+        "error": false
+      }
     },
     {
       "family": "vm",

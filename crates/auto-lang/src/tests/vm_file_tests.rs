@@ -274,6 +274,13 @@ fn inventory_vm_cache_read_only() {
             data.source.as_bytes(),
             "cache source differs from its document"
         );
+        let check_lines: std::collections::BTreeMap<_, _> = doc
+            .case
+            .check_spans
+            .iter()
+            .filter(|span| doc.case.spec.checks.iter().any(|check| check.id == span.id))
+            .map(|span| (span.id.as_str(), span.section_line))
+            .collect();
         let oracle = serde_json::json!({"stdout":data.expected_out,"result":data.expected_result,
                                       "error_presence":data.expected_error});
         rows.push(serde_json::json!({"id":key,"source_path":document,
@@ -282,6 +289,8 @@ fn inventory_vm_cache_read_only() {
             // governance identity of the author document.
             "source_sha256":hex(&sha256(data.source.as_bytes())),
             "document_sha256":hex(&sha256(&doc_bytes)),
+            "document_case":{"heading_line":doc.case.heading_line,"end_line":doc.case.end_line,
+                             "check_lines":check_lines},
             "declared_source":doc.source_path(),
             "is_script":data.is_script,"oracle_sha256":hex(&sha256(&serde_json::to_vec(&oracle).unwrap())),
             "oracle":oracle,"error_assertion":"presence-only, unchanged legacy semantics"}));

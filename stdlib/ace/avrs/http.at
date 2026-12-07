@@ -1,0 +1,2 @@
+// PLAN-1291 T-02: AV/Rust stdlib `http` contract face.
+pub spec fn avrs_http_loopback_get_status(path str) int

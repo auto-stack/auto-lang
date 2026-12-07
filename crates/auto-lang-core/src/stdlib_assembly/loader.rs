@@ -75,9 +75,19 @@ pub fn repo_stdlib_root() -> AutoResult<std::path::PathBuf> {
     if cwd_rel.is_dir() {
         return Ok(cwd_rel.canonicalize().unwrap_or(cwd_rel));
     }
-    let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stdlib/auto");
-    if bundled.is_dir() {
-        return Ok(bundled.canonicalize().unwrap_or(bundled));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let exe_rel = parent.join("stdlib/auto");
+            if exe_rel.is_dir() {
+                return Ok(exe_rel.canonicalize().unwrap_or(exe_rel));
+            }
+        }
+    }
+    if std::env::var_os("AUTO_STDLIB_NO_DEV_FALLBACK").is_none() {
+        let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stdlib/auto");
+        if bundled.is_dir() {
+            return Ok(bundled.canonicalize().unwrap_or(bundled));
+        }
     }
     let installed = dirs::home_dir()
         .into_iter()
@@ -729,6 +739,7 @@ mod selection_tests {
                 .env_remove("AUTO_LANG_ROOT")
                 .env_remove("AUTO_LANG_CRATE")
                 .env_remove("AUTO_DELIVERY_SOURCE_ROOT")
+                .env_remove("AUTO_STDLIB_NO_DEV_FALLBACK")
                 .env("PLAN890_EXPECT_STDLIB", if adjacent { install.join("sdk/stdlib/auto") } else { selected.join("stdlib/auto") });
             if !adjacent {
                 let key = match mode {

@@ -1,0 +1,34 @@
+// PLAN-1247 T-02: AV/Rust `process` provider fragment (std::process / std::env).
+// Composed under `avrs/1`.
+// auto-ffi fn process_pid symbol=avrs.process.pid.v1 form=pure ret=i32
+pub fn process_pid(_tag: &str) -> i32 {
+    std::process::id() as i32
+}
+
+// auto-ffi fn process_cwd_len symbol=avrs.process.cwd_len.v1 form=pure ret=i32
+pub fn process_cwd_len(_tag: &str) -> i32 {
+    match std::env::current_dir() {
+        Ok(p) => p.to_string_lossy().as_bytes().len() as i32,
+        Err(_) => -8,
+    }
+}
+
+// auto-ffi fn process_cwd_byte symbol=avrs.process.cwd_byte.v1 form=pure ret=i32
+pub fn process_cwd_byte(_tag: &str, idx: i32) -> i32 {
+    if idx < 0 {
+        return -1;
+    }
+    match std::env::current_dir() {
+        Ok(p) => {
+            let s = p.to_string_lossy();
+            let bs = s.as_bytes();
+            let i = idx as usize;
+            if i >= bs.len() {
+                -1
+            } else {
+                bs[i] as i32
+            }
+        }
+        Err(_) => -8,
+    }
+}

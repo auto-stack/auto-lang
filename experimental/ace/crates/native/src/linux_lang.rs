@@ -15,7 +15,7 @@ use ace_av_core::mir::{MirInstr, MirModule, MirType};
 use ace_av_core::mir_verify::MirVerifyError;
 use ace_av_core::verify_mir;
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -50,93 +50,114 @@ pub fn build_direct_ac_linux(
     collections_lib_linux: &Path,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_direct_ac_linux_with_path(
+        recipe,
+        src,
+        "mn.at",
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        lang_nonce,
+    )
+}
+
+/// PLAN-1261: `build_direct_ac_linux` with explicit module virtual path
+/// (preserving `.as` auto-script dialect vs `.at`, matching Windows `mn-worker`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_with_path(
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    build_direct_ac_linux_with_sched(
+        recipe,
+        src,
+        module_path,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        None,
+        lang_nonce,
+    )
+}
+
+/// PLAN-1267: `build_direct_ac_linux_with_path` with optional Linux scheduler
+/// static library (`libac_sched_runtime.a`) for `17_async` tasks/actors.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_with_sched(
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
-        return LinuxAcBuildOutcome::Error {
-            code: "mn.unsupported.input-size".into(),
-            message: format!("source is {} bytes, above the frozen input cap", src.len()),
-        };
+        return oversized(src.len());
     }
     match recipe {
         "ac/mir-native-scalar-v1" => {
             let compiled = match driver::compile_escalating(src, caps) {
                 Ok(c) => c,
-                Err(failure) => {
-                    let err = sd::mn_error_from_compile_failure(
-                        src,
-                        "mn.at",
-                        failure,
-                        sd::Operation::cold(src),
-                    );
-                    return LinuxAcBuildOutcome::Diagnosed {
-                        code: err.code().to_string(),
-                        message: err.message().to_string(),
-                        source_error: err.source_diagnostic().cloned(),
-                    };
-                }
+                Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
-            let module = match ace_lowering::lower_checked_auto_language(
-                compiled.checked(),
-                entry,
-                snapshot,
-            ) {
-                Ok(m) => m,
-                Err(e) => {
-                    return LinuxAcBuildOutcome::Error {
-                        code: "mn.unsupported.adapter".into(),
-                        message: format!("{e:?}"),
-                    };
-                }
-            };
+            let scalar_owned = matches!(
+                driver::arm_of_domain(compiled.checked().bundle().domain),
+                Some(driver::Arm::Owned)
+            );
             build_module_elf(
-                module,
+                compiled.checked(),
+                src,
+                module_path,
+                snapshot,
                 entry,
                 workdir,
                 out_elf,
                 text_lib_linux,
                 collections_lib_linux,
+                sched_lib_linux,
                 lang_nonce,
+                scalar_owned,
             )
         }
         "ac/mir-native-language-v1" => {
-            let compiled = match driver::compile_language(src, "mn.at", caps) {
+            let compiled = match driver::compile_language(src, module_path, caps) {
                 Ok(c) => c,
-                Err(failure) => {
-                    let err = sd::mn_error_from_compile_failure(
-                        src,
-                        "mn.at",
-                        failure,
-                        sd::Operation::cold(src),
-                    );
-                    return LinuxAcBuildOutcome::Diagnosed {
-                        code: err.code().to_string(),
-                        message: err.message().to_string(),
-                        source_error: err.source_diagnostic().cloned(),
-                    };
-                }
+                Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
-            let module = match ace_lowering::lower_checked_auto_language(
-                compiled.checked(),
-                entry,
-                snapshot,
-            ) {
-                Ok(m) => m,
-                Err(e) => {
-                    return LinuxAcBuildOutcome::Error {
-                        code: "mn.unsupported.adapter".into(),
-                        message: format!("{e:?}"),
-                    };
-                }
-            };
             build_module_elf(
-                module,
+                compiled.checked(),
+                src,
+                module_path,
+                snapshot,
                 entry,
                 workdir,
                 out_elf,
                 text_lib_linux,
                 collections_lib_linux,
+                sched_lib_linux,
                 lang_nonce,
+                false,
             )
         }
         other => LinuxAcBuildOutcome::Error {
@@ -146,23 +167,195 @@ pub fn build_direct_ac_linux(
     }
 }
 
-fn build_module_elf(
-    module: MirModule,
+/// PLAN-1251: the multi-file twin of `build_direct_ac_linux`. The entry
+/// source and its sibling modules ride exactly the `project` map the Windows
+/// parent hands `mn-worker` (`request_language_project`): the same project
+/// front door, language lowering, ELF emission and link as the single-file
+/// path.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_project(
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
     entry: &str,
+    caps: &[String],
     workdir: &Path,
     out_elf: &Path,
     text_lib_linux: &Path,
     collections_lib_linux: &Path,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    let res = if collections::module_has_collections_instructions(&module)
-        || collections::module_has_dynamic_value_face(&module)
-    {
-        build_collections_elf(&module, entry, workdir, out_elf, collections_lib_linux, lang_nonce)
-            .map(|lang_err| ("collections", lang_err))
+    build_direct_ac_linux_project_with_sched(
+        entry_path,
+        files,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        None,
+        lang_nonce,
+    )
+}
+
+/// PLAN-1267: multi-file twin with optional Linux scheduler runtime staticlib.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_project_with_sched(
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let total_bytes: usize = files.values().map(|s| s.len()).sum();
+    if total_bytes > config::MAX_INPUT_BYTES {
+        return oversized(total_bytes);
+    }
+    let Some(entry_src) = files.get(entry_path).cloned() else {
+        return LinuxAcBuildOutcome::Error {
+            code: "mn.worker.request".into(),
+            message: format!("project entry path `{entry_path}` is not among the project files"),
+        };
+    };
+    let snapshot = fnv1a64(entry_src.as_bytes());
+    let compiled = match driver::compile_language_project(entry_path, files, caps) {
+        Ok(c) => c,
+        Err((failing_path, failing_src, failure)) => {
+            return diagnosed(&failing_src, &failing_path, failure)
+        }
+    };
+    build_module_elf(
+        compiled.checked(),
+        &entry_src,
+        entry_path,
+        snapshot,
+        entry,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        lang_nonce,
+        false,
+    )
+}
+
+fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
+    LinuxAcBuildOutcome::Error {
+        code: "mn.unsupported.input-size".into(),
+        message: format!("source is {bytes} bytes, above the frozen input cap"),
+    }
+}
+
+fn adapter_error(src: &str, path: &str, e: &ace_lowering::AdapterError) -> LinuxAcBuildOutcome {
+    let msg = format!("{e:?}");
+    LinuxAcBuildOutcome::Diagnosed {
+        code: "mn.unsupported.adapter".into(),
+        message: msg.clone(),
+        source_error: Some(sd::source_diagnostic_for_adapter_error(src, path, msg)),
+    }
+}
+
+fn diagnosed(src: &str, path: &str, failure: sd::CompileFailure) -> LinuxAcBuildOutcome {
+    let err = sd::mn_error_from_compile_failure(src, path, failure, sd::Operation::cold(src));
+    LinuxAcBuildOutcome::Diagnosed {
+        code: err.code().to_string(),
+        message: err.message().to_string(),
+        source_error: err.source_diagnostic().cloned(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_module_elf(
+    checked: &ace_core::verify::CheckedModule,
+    src: &str,
+    path: &str,
+    snapshot: u64,
+    entry: &str,
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    lang_nonce: u64,
+    use_owned_lowering: bool,
+) -> LinuxAcBuildOutcome {
+    let lowered = if use_owned_lowering {
+        ace_lowering::lower_checked_owned(checked, entry, snapshot)
     } else {
-        build_generic_elf(&module, entry, workdir, out_elf, text_lib_linux, lang_nonce)
-            .map(|lang_err| ("generic", lang_err))
+        ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+    };
+    let module = match lowered {
+        Ok(m) => m,
+        Err(e) => return adapter_error(src, path, &e),
+    };
+    if let Err(MirVerifyError::Invalid {
+        code,
+        message,
+        span,
+    }) = verify_mir(&module)
+    {
+        if let MnError::Source(snap) = sd::mn_error_from_mir_verify(
+            src,
+            path,
+            &code,
+            message,
+            span.map(|s| (s.start as usize, s.end as usize)),
+            sd::Operation::cold(src),
+        ) {
+            let primary = snap.causes.get(snap.primary);
+            return LinuxAcBuildOutcome::Diagnosed {
+                code: primary.map(|c| c.code.clone()).unwrap_or(code),
+                message: primary.map(|c| c.message.clone()).unwrap_or_default(),
+                source_error: Some(*snap),
+            };
+        }
+    }
+    // The same routes the Windows language arm picks (`driver.rs` `run_arm`):
+    // closures, collections/dynamic-value (excluding scheduler+error modules),
+    // and generic/scheduler.
+    let nonce = lang_nonce;
+    let sched_lane_module = crate::sched::module_has_sched_instructions(&module)
+        && collections_lower::module_has_error_edges(&module);
+    let res = if driver::closures::module_has_closure_instructions(&module) {
+        build_closures_elf(
+            checked,
+            snapshot,
+            entry,
+            workdir,
+            out_elf,
+            collections_lib_linux,
+            nonce,
+        )
+        .map(|lang_err| ("closures", lang_err))
+    } else if !sched_lane_module
+        && (collections::module_has_collections_instructions(&module)
+            || collections::module_has_dynamic_value_face(&module))
+    {
+        build_collections_elf(
+            &module,
+            entry,
+            workdir,
+            out_elf,
+            collections_lib_linux,
+            nonce,
+        )
+        .map(|lang_err| ("collections", lang_err))
+    } else {
+        build_generic_elf(
+            &module,
+            entry,
+            workdir,
+            out_elf,
+            text_lib_linux,
+            sched_lib_linux,
+            nonce,
+        )
     };
     match res {
         Ok((arm, lang_error)) => LinuxAcBuildOutcome::Ready {
@@ -173,6 +366,41 @@ fn build_module_elf(
             target: MnOsTarget::LinuxGnu.triple().to_string(),
             abi: MnOsTarget::LinuxGnu.abi_tag().to_string(),
         },
+        Err(MnError::MirVerify {
+            code,
+            message,
+            span,
+        }) => match sd::mn_error_from_mir_verify(
+            src,
+            path,
+            &code,
+            message,
+            span,
+            sd::Operation::cold(src),
+        ) {
+            MnError::Source(snap) => {
+                let primary = snap.causes.get(snap.primary);
+                LinuxAcBuildOutcome::Diagnosed {
+                    code: primary.map(|c| c.code.clone()).unwrap_or(code),
+                    message: primary.map(|c| c.message.clone()).unwrap_or_default(),
+                    source_error: Some(*snap),
+                }
+            }
+            other => LinuxAcBuildOutcome::Error {
+                code: other.code().to_string(),
+                message: other.message().to_string(),
+            },
+        },
+        Err(MnError::Source(snap)) => {
+            let primary = snap.causes.get(snap.primary);
+            LinuxAcBuildOutcome::Diagnosed {
+                code: primary
+                    .map(|c| c.code.clone())
+                    .unwrap_or_else(|| "mn.source".into()),
+                message: primary.map(|c| c.message.clone()).unwrap_or_default(),
+                source_error: Some(*snap),
+            }
+        }
         Err(err) => LinuxAcBuildOutcome::Error {
             code: err.code().to_string(),
             message: err.message().to_string(),
@@ -180,14 +408,101 @@ fn build_module_elf(
     }
 }
 
+/// PLAN-1251: the closures route of the ordinary language arm — the twin of
+/// the Windows `run_arm` closures branch (`units_from_checked_with_platform`
+/// with `is_language`, linked through the collections runtime). The same ELF
+/// unit/wrapper emitters the PLAN-1063 stdlib builder already uses on Linux.
+fn build_closures_elf(
+    checked: &ace_core::verify::CheckedModule,
+    snapshot: u64,
+    entry: &str,
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    lang_nonce: u64,
+) -> Result<bool, MnError> {
+    let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+    let units = driver::closures::units_from_checked_with_platform(
+        checked, snapshot, &caps, true, false, entry,
+    )?;
+    let entry_meta = driver::closures::check_closures_interfaces(&units, entry, true, true, false)?;
+    let lang_err = units.iter().any(collections_lower::module_has_error_edges);
+    if lang_err {
+        console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )?;
+    }
+    let lang_nonce = if lang_nonce != 0
+        && console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )
+        .is_ok()
+    {
+        lang_nonce
+    } else {
+        0
+    };
+    let mut objects = Vec::with_capacity(units.len() + 3);
+    for (i, unit) in units.iter().enumerate() {
+        let obj = crate::closures_lower::emit_unit_elf_language_with(unit, lang_err)?;
+        objects.push(ObjectInput {
+            name: format!("mn-closures-unit-{i}"),
+            bytes: obj.bytes,
+        });
+    }
+    objects.push(ObjectInput {
+        name: "mn-linux-support".into(),
+        bytes: linux_support::emit_linux_support_object()?,
+    });
+    if lang_err {
+        objects.push(ObjectInput {
+            name: "mn-lang-error-shim-elf".into(),
+            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+        });
+    }
+    let report_wide_exit = lang_nonce != 0;
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
+    let knobs = WrapperKnobs {
+        lang_error: lang_err,
+        lang_nonce,
+        ..WrapperKnobs::default()
+    };
+    let wrapper = collections_lower::emit_wrapper_elf_with_wide_exit(
+        &entry_meta.symbol,
+        &knobs,
+        report_wide_exit,
+    )?;
+    let linked = link_driver::link_elf_with_libs(
+        &objects,
+        &wrapper,
+        MnOsTarget::LinuxGnu.link_entry(),
+        workdir,
+        &[collections_lib_linux.to_path_buf()],
+        "plan1251-linux-language-closures",
+    )?;
+    publish_and_audit(&linked.exe_path, out_elf)?;
+    Ok(lang_err)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_generic_elf(
     module: &MirModule,
     entry: &str,
     workdir: &Path,
     out_elf: &Path,
     text_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
     lang_nonce: u64,
-) -> Result<bool, MnError> {
+) -> Result<(&'static str, bool), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
         let code = match &e {
             MirVerifyError::Unsupported { code, .. } => format!("mir.{code}"),
@@ -196,10 +511,25 @@ fn build_generic_elf(
         };
         MnError::Unsupported("mir", format!("{code}: {e:?}"))
     })?;
+    let sched_lane = crate::sched::module_has_sched_instructions(checked_mir.module());
+    let sched_ctx = if sched_lane {
+        Some(
+            crate::sched::sched_callees_for_target(
+                checked_mir.module(),
+                true,
+                MnOsTarget::LinuxGnu,
+            )
+            .map_err(|d| {
+                MnError::Unsupported("sched.value", format!("{}: {}", d.code, d.message))
+            })?,
+        )
+    } else {
+        None
+    };
     let units = ace_av::cache::split_units(checked_mir.module())
         .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
     let lang_err = collections_lower::module_has_error_edges(checked_mir.module());
-    if lang_err {
+    if lang_err || sched_lane {
         console::admit_lang_error_channel(
             checked_mir
                 .module()
@@ -210,7 +540,10 @@ fn build_generic_elf(
     }
     let mut objects = Vec::with_capacity(units.len() + 4);
     for (i, unit) in units.iter().enumerate() {
-        let obj = emit::emit_language_unit_elf_with(unit, lang_err)?;
+        let obj = match &sched_ctx {
+            Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
+            None => emit::emit_language_unit_elf_with(unit, lang_err)?,
+        };
         objects.push(ObjectInput {
             name: format!("mn-lang-unit-{i}"),
             bytes: obj.bytes,
@@ -247,7 +580,7 @@ fn build_generic_elf(
     if lang_err {
         objects.push(ObjectInput {
             name: "mn-lang-error-shim-elf".into(),
-            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+            bytes: console::emit_lang_error_shim_elf(sched_lane, lang_nonce)?,
         });
     }
     let entry_unit = units
@@ -274,19 +607,47 @@ fn build_generic_elf(
             "entry must be zero-param with an i32-family or unit result".into(),
         ));
     }
+    let report_wide_exit = lang_nonce != 0 && !unit_entry;
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let entry_symbol = symbols::function_symbol(&checked_mir.module().owner, entry);
-    let wrapper = emit::emit_language_wrapper_elf(&entry_symbol, unit_entry, lang_err)?;
-    let support_libs: Vec<PathBuf> = vec![text_lib_linux.to_path_buf()];
+    let wrapper = if sched_lane {
+        crate::sched::emit_sched_language_wrapper_elf(
+            &entry_symbol,
+            uses_platform,
+            unit_entry,
+            lang_err,
+            lang_nonce,
+            report_wide_exit,
+        )?
+    } else {
+        emit::emit_language_wrapper_elf_with(&entry_symbol, unit_entry, lang_err, report_wide_exit)?
+    };
+    let support_lib = if sched_lane {
+        sched_lib_linux
+            .ok_or_else(|| MnError::Infra("missing prepared Linux scheduler runtime".into()))?
+            .to_path_buf()
+    } else {
+        text_lib_linux.to_path_buf()
+    };
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
         MnOsTarget::LinuxGnu.link_entry(),
         workdir,
-        &support_libs,
-        "plan1181-linux-language-generic",
+        &[support_lib],
+        if sched_lane {
+            "plan1267-linux-language-sched"
+        } else {
+            "plan1181-linux-language-generic"
+        },
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
-    Ok(lang_err)
+    Ok((if sched_lane { "sched" } else { "generic" }, lang_err))
 }
 
 fn build_collections_elf(
@@ -308,7 +669,21 @@ fn build_collections_elf(
     let sig = entry_unit
         .sig_of(entry_unit.funcs[0].sig)
         .ok_or_else(|| MnError::Unsupported("entry", format!("entry `{entry}` has no signature")))?;
+    // PLAN-1251: mirror the Windows language lane (`collections_driver.rs`
+    // `use_lang_nonce`). A language-lane nonce lets the collections runtime
+    // report an authenticated runtime trap (`MN-LANG-TRAP <nonce> …`) and
+    // lets a Dyn entry publish Str/List/Object result frames through
+    // `DynAuto`; without it a trap is only the bare exit 70.
+    let lang_nonce_active = lang_nonce != 0
+        && console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )
+        .is_ok();
+    let lang_nonce = if lang_nonce_active { lang_nonce } else { 0 };
     let exit_mode = match entry_unit.types.get(sig.result as usize) {
+        Some(MirType::Dyn) if lang_nonce_active => ExitMode::DynAuto,
         Some(MirType::Dyn) => {
             let layouts = crate::collections_layout::descriptors(entry_unit)?;
             let idx = entry_unit
@@ -352,16 +727,29 @@ fn build_collections_elf(
             bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
         });
     }
+    let report_wide_exit = lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let entry_symbol = symbols::function_symbol(&entry_unit.owner, entry);
     let knobs = WrapperKnobs {
         lang_error: lang_err,
+        lang_nonce,
         ..WrapperKnobs::default()
     };
     let wrapper = match exit_mode {
-        ExitMode::Cell => collections_lower::emit_wrapper_elf(&entry_symbol, &knobs)?,
-        ExitMode::DynI32(words) => {
-            collections_lower::emit_wrapper_elf_dyn_entry(&entry_symbol, &knobs, words)?
+        ExitMode::Cell => {
+            collections_lower::emit_wrapper_elf_with_wide_exit(&entry_symbol, &knobs, report_wide_exit)?
         }
+        ExitMode::DynI32(words) => collections_lower::emit_wrapper_elf_dyn_entry_with_wide_exit(
+            &entry_symbol,
+            &knobs,
+            words,
+            report_wide_exit,
+        )?,
         ExitMode::DynAuto => collections_lower::emit_wrapper_elf_dyn_auto(&entry_symbol, &knobs)?,
     };
     let linked = link_driver::link_elf_with_libs(
@@ -548,4 +936,225 @@ fn build_stdlib_ac_linux_inner(
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
     Ok(lang_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn test_workdir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("plan1258-linux-lang-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn d1251_01_adapter_error_emits_verifiable_source_diagnostic() {
+        let src = "fn helper() int { return 1 }";
+        let dir = test_workdir("adapter");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            src,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        match outcome {
+            LinuxAcBuildOutcome::Diagnosed {
+                code,
+                source_error,
+                ..
+            } => {
+                assert_eq!(code, "mn.unsupported.adapter");
+                let se = source_error.expect("must carry mn.source-diagnostic/1");
+                assert_eq!(se.schema, "mn.source-diagnostic/1");
+                assert_eq!(se.source_sha256, sd::sha256_hex(src.as_bytes()));
+                assert_eq!(se.causes[0].stage, "verify");
+                assert_eq!(se.causes[0].code, "mn.unsupported.adapter");
+            }
+            other => panic!("expected Diagnosed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn d1251_01_non_source_build_failure_remains_error_not_diagnosed() {
+        let src = "fn main() int { return 1 }";
+        let dir = test_workdir("missing-lib");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            src,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected Error for missing runtime lib, got {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn oversized_source_remains_error_not_diagnosed() {
+        let big = "a".repeat(config::MAX_INPUT_BYTES + 1);
+        let dir = test_workdir("oversized");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            &big,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        match outcome {
+            LinuxAcBuildOutcome::Error { code, .. } => {
+                assert_eq!(code, "mn.unsupported.input-size");
+            }
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn wide_exit_shim_emits_valid_elf64_symbol() {
+        let bytes = console::emit_lang_exit_shim_elf(0x0123456789abcdef).unwrap();
+        assert!(bytes.starts_with(b"\x7fELF"), "expected ELF object");
+        let parsed = cranelift_object::object::File::parse(&*bytes).unwrap();
+        use cranelift_object::object::Object as _;
+        use cranelift_object::object::ObjectSymbol as _;
+        assert!(parsed
+            .symbols()
+            .any(|s| s.name() == Ok(console::LANG_EXIT_REPORT_SYMBOL)));
+    }
+
+    #[test]
+    fn auto_script_virtual_path_enables_script_dialect_and_preserves_path() {
+        let src = "fn main() int {\n    let values = { missing: null }\n    try {\n        return values.missing + 1\n    } catch err {\n        return 42\n    }\n    return 0\n}\n";
+        let dir = test_workdir("auto-script-path");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux_with_path(
+            "ac/mir-native-language-v1",
+            src,
+            "errors.as",
+            "d_main",
+            &["ac.source.language.av/v1".into()],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        // Script dialect compiles past Bind/lowering and reaches link step (missing_lib Error),
+        // NOT Diagnosed(Bind/source.nil-op).
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected link Error after auto-script compilation succeeded, got {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn mir_verify_use_after_move_emits_verifiable_source_diagnostic() {
+        let src = "fn main() int {\n    let a = List<int>.new()\n    let b = a.move\n    return a.len()\n}\n";
+        let dir = test_workdir("mir-verify-uam");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            src,
+            "d_main",
+            &["ac.source.language.av/v1".into()],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        match outcome {
+            LinuxAcBuildOutcome::Diagnosed {
+                code,
+                source_error,
+                ..
+            } => {
+                assert_eq!(code, "mir.use-after-move");
+                let se = source_error.expect("must carry mn.source-diagnostic/1");
+                assert_eq!(se.causes[0].stage, "verify");
+                assert_eq!(se.causes[0].code, "mir.use-after-move");
+            }
+            other => panic!("expected Diagnosed mir.use-after-move, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scalar_escalating_text_record_domain_uses_closures_lowering() {
+        let src = "type P { text Str }\nfn consume(move p P) int { if p.text == \"ok\" { return 42 }; return 0 }\nfn main() int { let p = P(\"ok\".clone()); return consume(p.move) }\n";
+        let dir = test_workdir("scalar-text-record");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-scalar-v1",
+            src,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        // Reaches link step (missing_lib Error), NOT Diagnosed(lower.domain).
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected link Error after text-record lowering succeeded, got {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn scheduler_task_routes_to_sched_arm_instead_of_native_unsupported() {
+        let src = "task Q { on { n int -> { reply(n + 1) } } }\nfn main() int { let h = Task.spawn(\"Q\", 1); let n = await h.ask(41); h.stop(); return n }\n";
+        let dir = test_workdir("sched-arm");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent-sched.a");
+        let outcome = build_direct_ac_linux_with_sched(
+            "ac/mir-native-language-v1",
+            src,
+            "mn.at",
+            "d_main",
+            &["ac.source.language.av/v1".into()],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            Some(&missing_lib),
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected link Error after scheduler ELF emission succeeded, got {outcome:?}"
+        );
+    }
 }

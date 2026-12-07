@@ -1,0 +1,4 @@
+// PLAN-1290 T-02: AV/Rust stdlib `signal` contract face.
+pub spec fn avrs_signal_pending(tag str) int
+pub spec fn avrs_signal_raise_soft(tag str, sig int) int
+pub spec fn avrs_signal_reset(tag str) int

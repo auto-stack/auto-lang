@@ -152,6 +152,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/instances/instances_types.at").into(),
         ),
         (
+            "instances_methods.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_methods.at").into(),
+        ),
+        (
             "meta.at".into(),
             include_str!("../../../aac/semantics/meta/meta.at").into(),
         ),
@@ -170,6 +174,18 @@ pub fn semantic_modules() -> Vec<(String, String)> {
         (
             "domains.at".into(),
             include_str!("../../../aac/semantics/domains/domains.at").into(),
+        ),
+        (
+            "desugar_gen.at".into(),
+            include_str!("../../../aac/semantics/desugar_gen.at").into(),
+        ),
+        (
+            "desugar_sched.at".into(),
+            include_str!("../../../aac/semantics/desugar_sched.at").into(),
+        ),
+        (
+            "desugar_source.at".into(),
+            include_str!("../../../aac/semantics/desugar_source.at").into(),
         ),
         (
             "core_atom_bound.at".into(),

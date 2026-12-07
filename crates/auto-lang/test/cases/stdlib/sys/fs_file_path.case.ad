@@ -1,0 +1,46 @@
+## Case: ace.stdlib.sys.fs_file_path
+id: ace.stdlib.sys.fs_file_path
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: ["platform.io.stdout", "platform.io.stderr", "platform.io.stdin", "platform.io.write", "platform.mem", "platform.file", "platform.file.path", "platform.file.advanced", "platform.env", "platform.clock", "platform.entropy", "platform.process", "platform.process.argv", "platform.signal", "platform.thread", "platform.atomic", "platform.sys.info", "platform.dl", "platform.net.connect", "platform.net.write", "platform.net.read", "platform.net.close", "platform.net.listen", "platform.net.udp", "platform.net.ipc", "platform.net.dns", "platform.net.tls_server"]
+covers: ["std.path", "std.file", "std.fs", "std.fsx"]
+modules: []
+exit: 0
+
+```auto
+use std.path.join
+use std.path.filename
+use std.path.extension
+use std.file.write_text
+use std.file.read_text
+use std.file.exists
+use std.file.delete
+use std.fs.fs_temp_base_dir
+use std.fsx.lstat_kind
+use std.fsx.LSTAT_MISSING
+use std.fsx.LSTAT_FILE
+
+fn main() int {
+    let joined = join("dir", "hello.txt")
+    if (filename(joined + "") != "hello.txt") { return 1 }
+    if (extension(joined) != "txt") { return 2 }
+
+    let tmp_dir = fs_temp_base_dir()
+    if (tmp_dir.len() == 0) { return 3 }
+    let p = join(tmp_dir, "ace_autodown_1288_fs_test.txt")
+    let wr = write_text(p + "", "wave12c")
+    if (wr != 0) { return 4 }
+    if (!exists(p + "")) { return 5 }
+    if (lstat_kind(p + "") != LSTAT_FILE()) { return 6 }
+    let body = read_text(p + "")
+    if (body != "wave12c") { return 7 }
+    let rm = delete(p + "")
+    if (rm != 0) { return 8 }
+    if (lstat_kind(p) != LSTAT_MISSING()) { return 9 }
+    return 0
+}
+```

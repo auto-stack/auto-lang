@@ -1,0 +1,425 @@
+// ACE assembled stdlib L3 module: std.toml (PLAN-1276, Wave 9-A).
+// TOML v1.0 parser and emitter: tables `[sec]`, array-of-tables `[[arr]]`,
+// quoted/literal strings, ints/floats/booleans/datetimes, duplicate-key detection.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.to_int
+use std.conv.from_int
+
+pub fn TOML_OK() int { return 0 }
+pub fn TOML_ERR_SYNTAX() int { return -1 }
+pub fn TOML_ERR_DUPLICATE() int { return -2 }
+pub fn TOML_ERR_UNTERMINATED() int { return -3 }
+
+pub fn TOML_STR() int { return 1 }
+pub fn TOML_INT() int { return 2 }
+pub fn TOML_FLOAT() int { return 3 }
+pub fn TOML_BOOL() int { return 4 }
+pub fn TOML_DATETIME() int { return 5 }
+pub fn TOML_ARRAY() int { return 6 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn push_str_bytes(tbl List<int>, s Str) int {
+    let bs = str_to_bytes(s)
+    tbl.push(bs.len())
+    var i = 0
+    for (i < bs.len()) {
+        tbl.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn tbl_find(tbl List<int>, path Str) int {
+    if (tbl.len() < 1) { return -1 }
+    let count = tbl.get(0)
+    let pbs = str_to_bytes(path)
+    var pos = 1
+    var idx = 0
+    for (idx < count && pos < tbl.len()) {
+        let klen = tbl.get(pos + 1)
+        let kstart = pos + 2
+        let vpos = kstart + klen
+        if (vpos >= tbl.len()) { return -1 }
+        let vlen = tbl.get(vpos)
+        if (klen == pbs.len()) {
+            var eq = true
+            var j = 0
+            for (j < klen) {
+                if (tbl.get(kstart + j) != pbs.get(j)) {
+                    eq = false
+                    break
+                }
+                j = j + 1
+            }
+            if (eq) { return vpos }
+        }
+        pos = vpos + 1 + vlen
+        idx = idx + 1
+    }
+    return -1
+}
+
+fn trim_bounds(bs List<int>, start int, end int) List<int> {
+    var a = start
+    var b = end
+    for (a < b && (bs.get(a) == 32 || bs.get(a) == 9 || bs.get(a) == 13)) { a = a + 1 }
+    for (b > a && (bs.get(b - 1) == 32 || bs.get(b - 1) == 9 || bs.get(b - 1) == 13)) { b = b - 1 }
+    var r = List<int>.new()
+    r.push(a)
+    r.push(b)
+    return r
+}
+
+fn strip_comment(bs List<int>, start int, end int) int {
+    var i = start
+    var in_dq = false
+    var in_sq = false
+    var esc = false
+    for (i < end) {
+        let b = bs.get(i)
+        if (esc) {
+            esc = false
+        } else {
+            if (in_dq) {
+                if (b == 92) { esc = true } else { if (b == 34) { in_dq = false } }
+            } else {
+                if (in_sq) {
+                    if (b == 39) { in_sq = false }
+                } else {
+                    if (b == 34) { in_dq = true } else {
+                        if (b == 39) { in_sq = true } else {
+                            if (b == 35) { return i }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return end
+}
+
+fn parse_value(bs List<int>, a int, b int, out_val List<Str>, out_ty List<int>) int {
+    if (a >= b) { return TOML_ERR_SYNTAX() }
+    let first = bs.get(a)
+    if (first == 34) {
+        if (b - a < 2 || bs.get(b - 1) != 34) { return TOML_ERR_UNTERMINATED() }
+        var res = List<int>.new()
+        var i = a + 1
+        let lim = b - 1
+        for (i < lim) {
+            let ch = bs.get(i)
+            if (ch == 92) {
+                i = i + 1
+                if (i >= lim) { return TOML_ERR_UNTERMINATED() }
+                let e = bs.get(i)
+                var pushed = false
+                if (e == 110) { res.push(10); pushed = true }
+                if (!pushed && e == 114) { res.push(13); pushed = true }
+                if (!pushed && e == 116) { res.push(9); pushed = true }
+                if (!pushed) { res.push(e) }
+            } else {
+                res.push(ch)
+            }
+            i = i + 1
+        }
+        out_val.push(decode_slice(res, 0, res.len()))
+        out_ty.push(TOML_STR())
+        return TOML_OK()
+    }
+    if (first == 39) {
+        if (b - a < 2 || bs.get(b - 1) != 39) { return TOML_ERR_UNTERMINATED() }
+        out_val.push(decode_slice(bs, a + 1, b - a - 2))
+        out_ty.push(TOML_STR())
+        return TOML_OK()
+    }
+    if (first == 91) {
+        if (bs.get(b - 1) != 93) { return TOML_ERR_UNTERMINATED() }
+        out_val.push(decode_slice(bs, a, b - a))
+        out_ty.push(TOML_ARRAY())
+        return TOML_OK()
+    }
+    let raw = decode_slice(bs, a, b - a)
+    if (raw == "true" || raw == "false") {
+        out_val.push(raw + "")
+        out_ty.push(TOML_BOOL())
+        return TOML_OK()
+    }
+    var has_t_or_colon = false
+    var has_dot = false
+    var clean = List<int>.new()
+    var i = a
+    for (i < b) {
+        let c = bs.get(i)
+        if (c == 84 || c == 58) { has_t_or_colon = true }
+        if (c == 46) { has_dot = true }
+        if (c != 95) { clean.push(c) }
+        i = i + 1
+    }
+    if (has_t_or_colon) {
+        out_val.push(raw.move)
+        out_ty.push(TOML_DATETIME())
+        return TOML_OK()
+    }
+    if (has_dot) {
+        out_val.push(decode_slice(clean, 0, clean.len()))
+        out_ty.push(TOML_FLOAT())
+        return TOML_OK()
+    }
+    let cleaned = decode_slice(clean, 0, clean.len())
+    let pi = to_int(cleaned + "")
+    is pi {
+        Some(_) -> {
+            out_val.push(cleaned.move)
+            out_ty.push(TOML_INT())
+            return TOML_OK()
+        }
+        None -> { return TOML_ERR_SYNTAX() }
+    }
+}
+
+fn find_aot(abuf List<int>, aoffs List<int>, alens List<int>, base Str) int {
+    let bbs = str_to_bytes(base)
+    var i = 0
+    for (i < aoffs.len()) {
+        if (alens.get(i) == bbs.len()) {
+            var eq = true
+            var j = 0
+            for (j < bbs.len()) {
+                if (abuf.get(aoffs.get(i) + j) != bbs.get(j)) {
+                    eq = false
+                    break
+                }
+                j = j + 1
+            }
+            if (eq) { return i }
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn toml_parse_line(
+    bs List<int>,
+    a int,
+    b int,
+    sec_out List<Str>,
+    abuf List<int>,
+    aoffs List<int>,
+    alens List<int>,
+    aot_counts List<int>,
+    out_tbl List<int>
+) int {
+    if (b - a >= 4 && bs.get(a) == 91 && bs.get(a + 1) == 91) {
+        if (bs.get(b - 1) != 93 || bs.get(b - 2) != 93) { return TOML_ERR_SYNTAX() }
+        let nt = trim_bounds(bs, a + 2, b - 2)
+        if (nt.get(0) >= nt.get(1)) { return TOML_ERR_SYNTAX() }
+        let base = decode_slice(bs, nt.get(0), nt.get(1) - nt.get(0))
+        var idx = 0
+        let found = find_aot(abuf, aoffs, alens, base + "")
+        if (found >= 0) {
+            idx = aot_counts.get(found)
+            aot_counts.set(found, idx + 1)
+        } else {
+            let bbs = str_to_bytes(base + "")
+            aoffs.push(abuf.len())
+            alens.push(bbs.len())
+            var bi = 0
+            for (bi < bbs.len()) {
+                abuf.push(bbs.get(bi))
+                bi = bi + 1
+            }
+            aot_counts.push(1)
+        }
+        sec_out.push(base + "." + from_int(idx))
+        return TOML_OK()
+    }
+
+    if (bs.get(a) == 91) {
+        if (bs.get(b - 1) != 93) { return TOML_ERR_SYNTAX() }
+        let nt = trim_bounds(bs, a + 1, b - 1)
+        if (nt.get(0) >= nt.get(1)) { return TOML_ERR_SYNTAX() }
+        sec_out.push(decode_slice(bs, nt.get(0), nt.get(1) - nt.get(0)))
+        return TOML_OK()
+    }
+
+    var eq = -1
+    var ci = a
+    var in_dq = false
+    var in_sq = false
+    for (ci < b) {
+        let ch = bs.get(ci)
+        if (ch == 34 && !in_sq) {
+            in_dq = !in_dq
+        } else {
+            if (ch == 39 && !in_dq) {
+                in_sq = !in_sq
+            } else {
+                if (ch == 61 && !in_dq && !in_sq) {
+                    eq = ci
+                    break
+                }
+            }
+        }
+        ci = ci + 1
+    }
+    if (eq < 0) { return TOML_ERR_SYNTAX() }
+    let kt = trim_bounds(bs, a, eq)
+    let vt = trim_bounds(bs, eq + 1, b)
+    if (kt.get(0) >= kt.get(1)) { return TOML_ERR_SYNTAX() }
+    let raw_key = decode_slice(bs, kt.get(0), kt.get(1) - kt.get(0))
+    var cur_sec = ""
+    if (sec_out.len() > 0) { cur_sec = sec_out.remove(0) }
+    var full_key = ""
+    if (cur_sec != "") { full_key = cur_sec + "." + raw_key } else { full_key = raw_key + "" }
+    sec_out.push(cur_sec.move)
+    if (toml_has(out_tbl, full_key + "")) { return TOML_ERR_DUPLICATE() }
+
+    var vtmp = List<Str>.new()
+    var ttmp = List<int>.new()
+    let vrc = parse_value(bs, vt.get(0), vt.get(1), vtmp, ttmp)
+    if (vrc != TOML_OK()) { return vrc }
+    out_tbl.push(ttmp.get(0))
+    push_str_bytes(out_tbl, full_key)
+    push_str_bytes(out_tbl, vtmp.remove(0))
+    out_tbl.set(0, out_tbl.get(0) + 1)
+    return TOML_OK()
+}
+
+pub fn toml_parse(src Str, out_tbl List<int>) int {
+    out_tbl.clear()
+    out_tbl.push(0)
+    let bs = str_to_bytes(src)
+    let n = bs.len()
+    var pos = 0
+    var sec_out = List<Str>.new()
+    var abuf = List<int>.new()
+    var aoffs = List<int>.new()
+    var alens = List<int>.new()
+    var aot_counts = List<int>.new()
+
+    for (pos < n) {
+        var line_end = pos
+        for (line_end < n && bs.get(line_end) != 10) {
+            line_end = line_end + 1
+        }
+        let line_start = pos
+        pos = line_end + 1
+
+        let content_end = strip_comment(bs, line_start, line_end)
+        let tb = trim_bounds(bs, line_start, content_end)
+        let a = tb.get(0)
+        let b = tb.get(1)
+        if (a < b) {
+            let rc = toml_parse_line(bs, a, b, sec_out, abuf, aoffs, alens, aot_counts, out_tbl)
+            if (rc != TOML_OK()) { return rc }
+            if (sec_out.len() > 1) {
+                let _old = sec_out.remove(0)
+            }
+        }
+    }
+    return TOML_OK()
+}
+
+pub fn toml_count(tbl List<int>) int {
+    if (tbl.len() < 1) { return 0 }
+    return tbl.get(0)
+}
+
+pub fn toml_has(tbl List<int>, path Str) bool {
+    return tbl_find(tbl, path) >= 0
+}
+
+pub fn toml_get(tbl List<int>, path Str) Str {
+    let vpos = tbl_find(tbl, path)
+    if (vpos < 0) { return "" }
+    return decode_slice(tbl, vpos + 1, tbl.get(vpos))
+}
+
+pub fn toml_get_int(tbl List<int>, path Str, fallback int) int {
+    let vpos = tbl_find(tbl, path)
+    if (vpos < 0) { return fallback }
+    let parsed = to_int(decode_slice(tbl, vpos + 1, tbl.get(vpos)))
+    is parsed {
+        Some(v) -> { return v }
+        None -> { return fallback }
+    }
+}
+
+pub fn toml_encode_str(s Str) Str {
+    let bs = str_to_bytes(s)
+    var out = "\""
+    var i = 0
+    for (i < bs.len()) {
+        let b = bs.get(i)
+        var handled = false
+        if (b == 34) { out = out + "\\\""; handled = true }
+        if (!handled && b == 92) { out = out + "\\\\"; handled = true }
+        if (!handled && b == 10) { out = out + "\\n"; handled = true }
+        if (!handled && b == 13) { out = out + "\\r"; handled = true }
+        if (!handled && b == 9) { out = out + "\\t"; handled = true }
+        if (!handled) { out = out + decode_slice(bs, i, 1) }
+        i = i + 1
+    }
+    return out + "\""
+}
+
+pub fn toml_emit(tbl List<int>) Str {
+    if (tbl.len() < 1) { return "" }
+    let count = tbl.get(0)
+    var out = ""
+    var pos = 1
+    var idx = 0
+    for (idx < count && pos < tbl.len()) {
+        let ty = tbl.get(pos)
+        let klen = tbl.get(pos + 1)
+        let k = decode_slice(tbl, pos + 2, klen)
+        let vpos = pos + 2 + klen
+        if (vpos >= tbl.len()) { break }
+        let vlen = tbl.get(vpos)
+        var v = decode_slice(tbl, vpos + 1, vlen)
+        if (ty == TOML_STR()) { v = toml_encode_str(v + "") }
+        if (idx > 0) { out = out + "\n" }
+        out = out + k + " = " + v
+        pos = vpos + 1 + vlen
+        idx = idx + 1
+    }
+    return out
+}

@@ -1,0 +1,911 @@
+// AAC template method monomorphization (PLAN-1252 T-02b3):
+// Collects `fn`/`mut fn`/`static fn` templates inside concrete `type-item`,
+// `enum-item`, and `ext-item` declarations, solves explicit and inferred
+// receiver/argument/result-context calls, materializes concrete `ext <Owner>`
+// methods, rewrites call sites, and deletes template method declarations.
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.binding.bind_budget
+use app.binding.call_args
+use app.binding.call_parameter_slots
+use app.binding.call_postfix
+use app.binding.take_step
+use app.digest.utf8_bytes
+use app.instances_core.annotation_code
+use app.instances_core.collect_type_decls
+use app.instances_core.concrete_type_spelling
+use app.instances_core.instance_arg_kind
+use app.instances_core.instance_arity
+use app.instances_core.instance_arity_mismatch
+use app.instances_core.instance_not_callable
+use app.instances_core.instance_unsupported
+use app.instances_core.nominal_decl_code
+use app.instances_core.resolve_type_code
+use app.instances_core.solve_arg_type
+use app.instances_core.suffix_of
+use app.instances_core.tp_const
+use app.instances_core.tp_type
+use app.instances_core.ty_owned_text
+use app.instances_core.ty_suffix
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.end_of
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
+use app.semantic_tree.row_count
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+use std.conv.from_int
+use std.conv.to_int
+
+fn mtpl_stride() int { return 11 }
+fn edit_stride() int { return 4 }
+
+fn push_bytes(arena List<List<int>>, text Str) int {
+    let ofs = paged_len(arena)
+    let bytes = utf8_bytes(text)
+    var b = 0
+    for (b < bytes.len()) {
+        paged_push(arena, bytes.get(b))
+        b = b + 1
+    }
+    return ofs
+}
+
+fn insert_edit(edits List<List<int>>, start int, end int, ofs int, len int, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at < paged_len(edits)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (paged_get(edits, at) > start) { break }
+        at = at + edit_stride()
+    }
+    var i = 0
+    for (i < edit_stride()) {
+        paged_push(edits, 0)
+        i = i + 1
+    }
+    var move_at = paged_len(edits) - edit_stride()
+    for (move_at > at) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var f = 0
+        for (f < edit_stride()) {
+            paged_set(edits, move_at + f, paged_get(edits, move_at - edit_stride() + f))
+            f = f + 1
+        }
+        move_at = move_at - edit_stride()
+    }
+    paged_set(edits, at, start)
+    paged_set(edits, at + 1, end)
+    paged_set(edits, at + 2, ofs)
+    paged_set(edits, at + 3, len)
+    return 0
+}
+
+fn assemble(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>) Str {
+    var out = ""
+    var cursor = lo
+    var i = 0
+    for (i < paged_len(edits) / edit_stride()) {
+        let start = paged_get(edits, i * edit_stride())
+        let end = paged_get(edits, i * edit_stride() + 1)
+        let ofs = paged_get(edits, i * edit_stride() + 2)
+        let len = paged_get(edits, i * edit_stride() + 3)
+        if (start < cursor || end < start || end > hi) { return "" }
+        out = out + span_text(src, cursor, start)
+        if (len > 0) { out = out + span_text(arena, ofs, ofs + len) }
+        cursor = end
+        i = i + 1
+    }
+    out = out + span_text(src, cursor, hi)
+    return out
+}
+
+fn enclosing_owner_decl(pg List<int>, ast List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "type-item" || k == "enum-item" || k == "ext-item") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+fn type_has_params_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, owner_name Str) bool {
+    var row = 0
+    for (row < row_count(ast)) {
+        let k = kind(pg, ast, row)
+        if ((k == "type-item" || k == "enum-item") && child_with_role(pg, ast, links, row, "type_params") >= 0) {
+            let nm = child_with_role(pg, ast, links, row, "name")
+            if (nm >= 0 && spelling(src, ast, nm) == owner_name) { return true }
+        }
+        row = row + 1
+    }
+    return false
+}
+
+fn collect_method_templates(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, mtpls List<List<int>>, m_order List<List<int>>, m_names List<List<int>>, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let rk = kind(pg, ast, row)
+        if (rk == "view-method" || rk == "static-method") {
+            let tail = child_with_kind(pg, ast, links, row, "fn-tail")
+            if (tail >= 0) {
+                let tp_node = child_with_role(pg, ast, links, tail, "type_params")
+                if (tp_node >= 0) {
+                    let owner = enclosing_owner_decl(pg, ast, row)
+                    if (owner >= 0) {
+                        let okind = kind(pg, ast, owner)
+                        var owner_tok = -1
+                        if (okind == "ext-item") {
+                            owner_tok = child_with_role(pg, ast, links, owner, "ty")
+                        } else {
+                            owner_tok = child_with_role(pg, ast, links, owner, "name")
+                        }
+                        if (owner_tok >= 0) {
+                            let skip_generic = child_with_role(pg, ast, links, owner, "type_params") >= 0 || (okind == "ext-item" && type_has_params_named(pg, ast, links, src, spelling(src, ast, owner_tok)))
+                            if (!skip_generic) {
+                                let name = child_with_role(pg, ast, links, tail, "name")
+                                if (name < 0) { return instance_arity() }
+                                var child = first_child(links, tp_node)
+                                var decl_count = 0
+                                for (child >= 0) {
+                                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                                    var param = child
+                                    if (kind(pg, ast, child) == "type-param-tail") {
+                                        param = child_with_kind(pg, ast, links, child, "type-param")
+                                    }
+                                    if (param >= 0 && kind(pg, ast, param) == "type-param") {
+                                        let pname = child_with_role(pg, ast, links, param, "name")
+                                        if (pname < 0) { return instance_arity() }
+                                        let const_kw = child_with_role(pg, ast, links, param, "const_kw")
+                                        if (const_kw >= 0) {
+                                            paged_push(m_order, tp_const())
+                                        } else {
+                                            paged_push(m_order, tp_type())
+                                        }
+                                        paged_push(m_names, pname)
+                                        decl_count = decl_count + 1
+                                    }
+                                    child = next_sibling(links, child)
+                                }
+                                if (decl_count == 0) { return instance_arity() }
+                                paged_push(m_order, -1)
+                                paged_push(m_names, -1)
+                                var is_static = 0
+                                if (rk == "static-method") { is_static = 1 }
+                                var is_mut = 0
+                                if (child_with_role(pg, ast, links, row, "mut_receiver") >= 0) { is_mut = 1 }
+                                paged_push(mtpls, row)
+                                paged_push(mtpls, tail)
+                                paged_push(mtpls, name)
+                                paged_push(mtpls, owner_tok)
+                                paged_push(mtpls, is_static)
+                                paged_push(mtpls, is_mut)
+                                paged_push(mtpls, tp_node)
+                                paged_push(mtpls, decl_count)
+                                paged_push(mtpls, source_id(ast, row))
+                                paged_push(mtpls, start_of(ast, row))
+                                paged_push(mtpls, end_of(ast, row))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+fn mtpl_count(mtpls List<List<int>>) int {
+    return paged_len(mtpls) / mtpl_stride()
+}
+
+fn mtpl_field(mtpls List<List<int>>, at int, field int) int {
+    return paged_get(mtpls, at * mtpl_stride() + field)
+}
+
+fn mseg_at(arr List<List<int>>, at int) int {
+    var seg = 0
+    var i = 0
+    for (i < paged_len(arr)) {
+        if (paged_get(arr, i) == -1) {
+            seg = seg + 1
+            if (seg == at) { return i + 1 }
+        }
+        i = i + 1
+    }
+    if (at == 0) { return 0 }
+    return -1
+}
+
+fn mdecl_kind(m_order List<List<int>>, mtpl int, pos int) int {
+    return paged_get(m_order, mseg_at(m_order, mtpl) + pos)
+}
+
+fn mdecl_name(m_names List<List<int>>, mtpl int, pos int) int {
+    return paged_get(m_names, mseg_at(m_names, mtpl) + pos)
+}
+
+fn find_method_tpl(mtpls List<List<int>>, src List<List<int>>, ast List<List<int>>, owner_name Str, member_name Str) int {
+    var at = 0
+    for (at < mtpl_count(mtpls)) {
+        if (spelling(src, ast, mtpl_field(mtpls, at, 3)) == owner_name && spelling(src, ast, mtpl_field(mtpls, at, 2)) == member_name) {
+            return at
+        }
+        at = at + 1
+    }
+    return -1
+}
+
+fn is_declared_type_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str) bool {
+    var row = 0
+    for (row < row_count(ast)) {
+        let k = kind(pg, ast, row)
+        if (k == "type-item" || k == "enum-item") {
+            let nm = child_with_role(pg, ast, links, row, "name")
+            if (nm >= 0 && spelling(src, ast, nm) == name) { return true }
+        }
+        row = row + 1
+    }
+    return false
+}
+
+fn resolve_type_name_from_ann(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ann int) Str {
+    var inner = ann
+    if (kind(pg, ast, inner) == "ann-ty" || kind(pg, ast, inner) == "ret-ty") {
+        let gen = child_with_role(pg, ast, links, inner, "generic")
+        if (gen >= 0) { inner = gen } else {
+            let word = child_with_role(pg, ast, links, inner, "word")
+            if (word >= 0) { inner = word } else {
+                let sub = first_child(links, inner)
+                if (sub >= 0) { inner = sub }
+            }
+        }
+    }
+    if (kind(pg, ast, inner) == "generic-ty") {
+        let ghead = child_with_role(pg, ast, links, inner, "name")
+        if (ghead >= 0) { return spelling(src, ast, ghead) }
+        return ""
+    }
+    return spelling(src, ast, inner)
+}
+
+fn resolve_receiver_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, depth int, fuel List<int>, deadline i64) Str {
+    if (depth > 8) { return "" }
+    var cur = node
+    var unwrap = 0
+    for (unwrap < 8) {
+        if (!take_step(fuel, deadline)) { return "" }
+        let ck = kind(pg, ast, cur)
+        if (ck == "atom-expr" || ck == "condition-atom" || ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "condition-postfix" || ck == "condition-expr") {
+            let fc = first_child(links, cur)
+            if (fc < 0) { return "" }
+            if (kind(pg, ast, fc) == "lparen") {
+                let inner = next_sibling(links, fc)
+                if (inner >= 0) { cur = inner; unwrap = unwrap + 1; continue }
+            }
+            cur = fc
+            unwrap = unwrap + 1
+            continue
+        }
+        break
+    }
+    let nk = kind(pg, ast, cur)
+    if (nk == "ctor-expr" || nk == "typed-ctor-expr") {
+        let ty = child_with_role(pg, ast, links, cur, "ty")
+        if (ty >= 0) { return spelling(src, ast, ty) }
+    }
+    if (nk == "call") {
+        let pf = call_postfix(pg, ast, links, cur)
+        if (pf >= 0) {
+            let atom = first_child(links, pf)
+            if (atom >= 0) {
+                var head = atom
+                if (kind(pg, ast, head) == "atom-expr" || kind(pg, ast, head) == "condition-atom") { head = first_child(links, head) }
+                if (head >= 0 && kind(pg, ast, head) == "ident") {
+                    let hname = spelling(src, ast, head)
+                    if (is_declared_type_name(pg, ast, links, src, hname.clone())) { return hname }
+                }
+            }
+        }
+    }
+    if (nk == "ident") {
+        let nm = spelling(src, ast, cur)
+        if (nm == "self") {
+            let owner = enclosing_owner_decl(pg, ast, cur)
+            if (owner >= 0) {
+                if (kind(pg, ast, owner) == "ext-item") {
+                    let ty = child_with_role(pg, ast, links, owner, "ty")
+                    if (ty >= 0) { return spelling(src, ast, ty) }
+                } else {
+                    let onm = child_with_role(pg, ast, links, owner, "name")
+                    if (onm >= 0) { return spelling(src, ast, onm) }
+                }
+            }
+            return ""
+        }
+        // Look up local let/var or enclosing fn param.
+        let pos = start_of(ast, cur)
+        var at = parent(ast, cur)
+        for (at >= 0) {
+            if (!take_step(fuel, deadline)) { return "" }
+            let ak = kind(pg, ast, at)
+            if (ak == "block") {
+                var matched = -1
+                var stmt = first_child(links, at)
+                for (stmt >= 0) {
+                    if (start_of(ast, stmt) >= pos) { break }
+                    var decl = stmt
+                    if (kind(pg, ast, stmt) == "stmt") {
+                        let inner = first_child(links, stmt)
+                        if (inner >= 0) { decl = inner }
+                    }
+                    let dk = kind(pg, ast, decl)
+                    if (dk == "let-stmt" || dk == "var-stmt") {
+                        let dnm = child_with_role(pg, ast, links, decl, "name")
+                        if (dnm >= 0 && spelling(src, ast, dnm) == nm) { matched = decl }
+                    }
+                    stmt = next_sibling(links, stmt)
+                }
+                if (matched >= 0) {
+                    let ann = child_with_role(pg, ast, links, matched, "ann")
+                    if (ann >= 0) { return resolve_type_name_from_ann(pg, ast, links, src, ann) }
+                    let val = child_with_role(pg, ast, links, matched, "value")
+                    if (val >= 0) { return resolve_receiver_expr(pg, ast, links, src, val, depth + 1, fuel, deadline) }
+                    return ""
+                }
+            }
+            if (ak == "fn-item" || ak == "view-method" || ak == "static-method") {
+                var sig = at
+                let tail = child_with_kind(pg, ast, links, at, "fn-tail")
+                if (tail >= 0) { sig = tail }
+                let params = call_parameter_slots(pg, ast, links, sig)
+                var pi = 0
+                for (pi < paged_len(params)) {
+                    let pnm = child_with_role(pg, ast, links, paged_get(params, pi), "name")
+                    if (pnm >= 0 && spelling(src, ast, pnm) == nm) {
+                        let pann = child_with_role(pg, ast, links, paged_get(params, pi), "ty")
+                        if (pann >= 0) { return resolve_type_name_from_ann(pg, ast, links, src, pann) }
+                    }
+                    pi = pi + 1
+                }
+                return ""
+            }
+            at = parent(ast, at)
+        }
+    }
+    return ""
+}
+
+fn inside_any_template(pg List<int>, ast List<List<int>>, links List<List<int>>, tpls List<List<int>>, tpl_stride int, mtpls List<List<int>>, row int) bool {
+    let sid = source_id(ast, row)
+    let pos = start_of(ast, row)
+    var t = 0
+    for (t < paged_len(tpls) / tpl_stride) {
+        let base = t * tpl_stride
+        let fn_row = paged_get(tpls, base)
+        if (source_id(ast, fn_row) == sid && pos >= start_of(ast, fn_row) && pos < paged_get(tpls, base + 5)) { return true }
+        t = t + 1
+    }
+    var m = 0
+    for (m < mtpl_count(mtpls)) {
+        if (mtpl_field(mtpls, m, 8) == sid && pos >= mtpl_field(mtpls, m, 9) && pos < mtpl_field(mtpls, m, 10)) { return true }
+        m = m + 1
+    }
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let ak = kind(pg, ast, at)
+        if ((ak == "type-item" || ak == "enum-item") && child_with_role(pg, ast, links, at, "type_params") >= 0) { return true }
+        at = parent(ast, at)
+    }
+    return false
+}
+
+fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, iargs int, kinds List<List<int>>, values List<List<int>>, tpls List<List<int>>, tpl_stride int, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var child = first_child(links, iargs)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var entry = child
+        if (kind(pg, ast, child) == "instance-arg-tail" || kind(pg, ast, child) == "const-arg-tail") {
+            entry = child_with_kind(pg, ast, links, child, "instance-arg")
+        }
+        if (entry >= 0) {
+            let lit = child_with_kind(pg, ast, links, entry, "int-lit")
+            if (lit >= 0) {
+                let parsed = to_int(spelling(src, ast, lit))
+                is parsed {
+                    Some(v) -> {
+                        paged_push(kinds, tp_const())
+                        paged_push(values, v)
+                    }
+                    None -> { return instance_arity() }
+                }
+            } else {
+                let ann = child_with_kind(pg, ast, links, entry, "ann-ty")
+                if (ann >= 0) {
+                    var ev = paged_new()
+                    let code = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    if (code < 0) { return instance_arity() }
+                    paged_push(kinds, tp_type())
+                    paged_push(values, code)
+                } else {
+                    return instance_arity()
+                }
+            }
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
+fn method_result_context_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, row int, tpls List<List<int>>, tpl_stride int, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var at = parent(ast, row)
+    var depth = 0
+    for (at >= 0 && depth < 10) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let ak = kind(pg, ast, at)
+        if (ak == "let-stmt" || ak == "var-stmt") {
+            let ann = child_with_role(pg, ast, links, at, "ann")
+            if (ann < 0) { return -1 }
+            var ev = paged_new()
+            return resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+        }
+        if (ak == "return-stmt") {
+            var fn_at = parent(ast, at)
+            for (fn_at >= 0) {
+                let fk = kind(pg, ast, fn_at)
+                if (fk == "fn-item" || fk == "fn-tail" || fk == "view-method" || fk == "static-method") {
+                    var sig = fn_at
+                    if (fk != "fn-tail") {
+                        let tail = child_with_kind(pg, ast, links, fn_at, "fn-tail")
+                        if (tail >= 0) { sig = tail }
+                    }
+                    let ret = child_with_role(pg, ast, links, sig, "ty")
+                    if (ret < 0) { return -1 }
+                    var ev = paged_new()
+                    return resolve_type_code(pg, ast, links, src, dir, ret, tpls, tpl_stride, -1, decl_order, decl_names, ev, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                }
+                fn_at = parent(ast, fn_at)
+            }
+            return -1
+        }
+        if (ak == "expr" || ak == "unary-expr" || ak == "atom-expr" || ak == "postfix-expr" || ak == "postfix" || ak == "postfix-tail" || ak == "condition-expr" || ak == "condition-unary" || ak == "condition-postfix" || ak == "condition-atom") {
+            at = parent(ast, at)
+            depth = depth + 1
+            continue
+        }
+        break
+    }
+    return -1
+}
+
+fn infer_method_arg_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, val int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let basic = solve_arg_type(pg, ast, links, src, val, fuel, deadline)
+    if (basic != -1) { return basic }
+    var node = val
+    var unwrap = 0
+    for (unwrap < 8) {
+        let w = kind(pg, ast, node)
+        if (w == "expr" || w == "unary-expr" || w == "atom-expr" || w == "postfix-expr" || w == "condition-expr" || w == "condition-unary" || w == "condition-postfix" || w == "condition-atom" || w == "int-literal") {
+            let c = first_child(links, node)
+            if (c < 0) { return -1 }
+            node = c
+            unwrap = unwrap + 1
+            continue
+        }
+        break
+    }
+    let nk = kind(pg, ast, node)
+    if (nk == "ctor-expr") {
+        let ty = child_with_role(pg, ast, links, node, "ty")
+        if (ty >= 0) { return nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, ty), rec_dir, rec_args, rec_arena, fuel, deadline) }
+    }
+    if (nk == "call") {
+        let pf = call_postfix(pg, ast, links, node)
+        if (pf >= 0) {
+            let head = first_child(links, pf)
+            if (head >= 0) {
+                let inner = first_child(links, head)
+                let step = next_sibling(links, head)
+                if (inner >= 0 && kind(pg, ast, inner) == "str-lit" && step >= 0 && kind(pg, ast, step) == "postfix-step") {
+                    let m = child_with_role(pg, ast, links, step, "member")
+                    if (m >= 0 && spelling(src, ast, m) == "clone") { return ty_owned_text() }
+                }
+            }
+        }
+    }
+    return -1
+}
+
+fn method_concrete_name(src List<List<int>>, ast List<List<int>>, mtpls List<List<int>>, m_order List<List<int>>, mtpl int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>) Str {
+    var out = spelling(src, ast, mtpl_field(mtpls, mtpl, 2))
+    let count = mtpl_field(mtpls, mtpl, 7)
+    var p = 0
+    for (p < count) {
+        if (mdecl_kind(m_order, mtpl, p) == tp_const()) {
+            out = out + "_u32_" + from_int(paged_get(values, p))
+        } else {
+            out = out + "_" + ty_suffix(rec_dir, rec_arena, paged_get(values, p))
+        }
+        p = p + 1
+    }
+    return out
+}
+
+fn materialize_method_ext(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, mtpls List<List<int>>, m_order List<List<int>>, m_names List<List<int>>, mtpl int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) Str {
+    let lo = mtpl_field(mtpls, mtpl, 9)
+    let hi = mtpl_field(mtpls, mtpl, 10)
+    let tp_node = mtpl_field(mtpls, mtpl, 6)
+    let name_tok = mtpl_field(mtpls, mtpl, 2)
+    let orig_name = spelling(src, ast, name_tok)
+    let concrete = method_concrete_name(src, ast, mtpls, m_order, mtpl, values, rec_dir, rec_arena)
+    let owner_name = spelling(src, ast, mtpl_field(mtpls, mtpl, 3))
+    let count = mtpl_field(mtpls, mtpl, 7)
+    var edits = paged_new()
+    var arena = paged_new()
+    let nm_ofs = push_bytes(arena, concrete)
+    if (insert_edit(edits, start_of(ast, name_tok), end_of(ast, name_tok), nm_ofs, concrete.len(), fuel, deadline) != 0) { return "" }
+    if (insert_edit(edits, start_of(ast, tp_node), end_of(ast, tp_node), 0, 0, fuel, deadline) != 0) { return "" }
+    let tail = mtpl_field(mtpls, mtpl, 1)
+    let body = child_with_role(pg, ast, links, tail, "body")
+    var body_lo = hi
+    if (body >= 0) { body_lo = start_of(ast, body) }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return "" }
+        let rs = start_of(ast, row)
+        let re = end_of(ast, row)
+        if (rs >= lo && re <= hi) {
+            let rk = kind(pg, ast, row)
+            if (rk == "ann-ty" || rk == "ret-ty" || rk == "type-arg") {
+                let text = spelling(src, ast, row)
+                var p = 0
+                for (p < count) {
+                    if (mdecl_kind(m_order, mtpl, p) == tp_type() && text == spelling(src, ast, mdecl_name(m_names, mtpl, p))) {
+                        let ctype = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, p))
+                        let cofs = push_bytes(arena, ctype)
+                        if (insert_edit(edits, rs, re, cofs, ctype.len(), fuel, deadline) != 0) { return "" }
+                    }
+                    p = p + 1
+                }
+            }
+            if (rs >= body_lo && rk == "ident") {
+                let text = spelling(src, ast, row)
+                var p = 0
+                for (p < count) {
+                    if (mdecl_kind(m_order, mtpl, p) == tp_const() && text == spelling(src, ast, mdecl_name(m_names, mtpl, p))) {
+                        let cval = from_int(paged_get(values, p))
+                        let cofs = push_bytes(arena, cval)
+                        if (insert_edit(edits, rs, re, cofs, cval.len(), fuel, deadline) != 0) { return "" }
+                    }
+                    p = p + 1
+                }
+            }
+            if (rs >= body_lo && rk == "postfix-step") {
+                let member = child_with_role(pg, ast, links, row, "member")
+                if (member >= 0 && spelling(src, ast, member) == orig_name) {
+                    let cofs = push_bytes(arena, concrete)
+                    if (insert_edit(edits, start_of(ast, member), end_of(ast, member), cofs, concrete.len(), fuel, deadline) != 0) { return "" }
+                    let iargs = child_with_role(pg, ast, links, row, "iargs")
+                    if (iargs >= 0) {
+                        let lp = child_with_kind(pg, ast, links, row, "lparen")
+                        if (lp >= 0 && start_of(ast, lp) > end_of(ast, member)) {
+                            if (insert_edit(edits, end_of(ast, member), start_of(ast, lp), 0, 0, fuel, deadline) != 0) { return "" }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    let body_text = assemble(src, lo, hi, edits, arena)
+    if (body_text.len() == 0) { return "" }
+    return "ext " + owner_name + " { " + body_text + " }"
+}
+
+pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, decl_order List<List<int>>, decl_names List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var mtpls = paged_new()
+    var m_order = paged_new()
+    var m_names = paged_new()
+    let collected = collect_method_templates(pg, ast, links, src, mtpls, m_order, m_names, fuel, deadline)
+    if (collected != 0) { return collected }
+    let mcount = mtpl_count(mtpls)
+    if (mcount == 0) { return 0 }
+    var dir = paged_new()
+    let cataloged = collect_type_decls(pg, ast, links, src, dir, fuel, deadline)
+    if (cataloged != 0) { return cataloged }
+    // Demands: [member_tok, mtpl, is_explicit, lparen_tok, decl_count, values...]
+    var mdemands = paged_new()
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let rk = kind(pg, ast, row)
+        if (rk == "postfix-step" && !inside_any_template(pg, ast, links, tpls, tpl_stride, mtpls, row)) {
+            let member = child_with_role(pg, ast, links, row, "member")
+            var iargs = child_with_role(pg, ast, links, row, "iargs")
+            if (iargs < 0) { iargs = child_with_role(pg, ast, links, row, "cargs") }
+            let step_args = child_with_role(pg, ast, links, row, "args")
+            let pf = parent(ast, row)
+            if (member >= 0 && pf >= 0) {
+                let pfk = kind(pg, ast, pf)
+                var recv_node = -1
+                var outer_pf = -1
+                var call_row = -1
+                if (pfk == "postfix-tail") {
+                    if (row == first_child(links, pf)) {
+                        outer_pf = parent(ast, pf)
+                        if (outer_pf >= 0 && kind(pg, ast, outer_pf) == "postfix") { recv_node = first_child(links, outer_pf) }
+                    } else {
+                        var scan = first_child(links, pf)
+                        for (scan >= 0 && scan != row) {
+                            recv_node = scan
+                            scan = next_sibling(links, scan)
+                        }
+                    }
+                    if (iargs < 0 && next_sibling(links, row) < 0 && outer_pf >= 0 && next_sibling(links, pf) < 0) {
+                        let up = parent(ast, outer_pf)
+                        if (up >= 0 && kind(pg, ast, up) == "call") { call_row = up }
+                    }
+                } else {
+                    var scan = first_child(links, pf)
+                    for (scan >= 0 && scan != row) {
+                        recv_node = scan
+                        scan = next_sibling(links, scan)
+                    }
+                    if (iargs < 0 && next_sibling(links, row) < 0) {
+                        var up = parent(ast, pf)
+                        for (up >= 0 && (kind(pg, ast, up) == "unary-expr" || kind(pg, ast, up) == "condition-unary")) {
+                            up = parent(ast, up)
+                        }
+                        if (up >= 0 && kind(pg, ast, up) == "call") { call_row = up }
+                    }
+                }
+                if (recv_node >= 0 && recv_node != row) {
+                    var static_recv = false
+                    var owner_name = ""
+                    var inner = recv_node
+                    if (kind(pg, ast, inner) == "atom-expr" || kind(pg, ast, inner) == "condition-atom") {
+                        let fc = first_child(links, inner)
+                        if (fc >= 0) { inner = fc }
+                    }
+                    if (kind(pg, ast, inner) == "ident") {
+                        let nm = spelling(src, ast, inner)
+                        if (is_declared_type_name(pg, ast, links, src, nm.clone())) {
+                            static_recv = true
+                            owner_name = nm
+                        } else {
+                            owner_name = resolve_receiver_expr(pg, ast, links, src, recv_node, 0, fuel, deadline)
+                        }
+                    } else {
+                        owner_name = resolve_receiver_expr(pg, ast, links, src, recv_node, 0, fuel, deadline)
+                    }
+                    if (owner_name.len() > 0) {
+                        let mtpl = find_method_tpl(mtpls, src, ast, owner_name, spelling(src, ast, member))
+                        if (mtpl >= 0) {
+                            let is_static = mtpl_field(mtpls, mtpl, 4) == 1
+                            if (iargs >= 0 && step_args >= 0) {
+                                if (is_static != static_recv) { return instance_not_callable() }
+                                var ikinds = paged_new()
+                                var ivals = paged_new()
+                                let es = solve_method_explicit_iargs(pg, ast, links, src, dir, iargs, ikinds, ivals, tpls, tpl_stride, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
+                                if (es != 0) { return es }
+                                let dc = mtpl_field(mtpls, mtpl, 7)
+                                if (paged_len(ikinds) != dc) { return instance_arity_mismatch() }
+                                var p = 0
+                                for (p < dc) {
+                                    if (paged_get(ikinds, p) != mdecl_kind(m_order, mtpl, p)) { return instance_arg_kind() }
+                                    p = p + 1
+                                }
+                                let lp = child_with_kind(pg, ast, links, row, "lparen")
+                                paged_push(mdemands, member)
+                                paged_push(mdemands, mtpl)
+                                paged_push(mdemands, 1)
+                                paged_push(mdemands, lp)
+                                paged_push(mdemands, dc)
+                                p = 0
+                                for (p < dc) {
+                                    paged_push(mdemands, paged_get(ivals, p))
+                                    p = p + 1
+                                }
+                            } else {
+                                if (iargs < 0 && call_row >= 0) {
+                                    if (is_static != static_recv) { return instance_not_callable() }
+                                    let dc = mtpl_field(mtpls, mtpl, 7)
+                                    let tail = mtpl_field(mtpls, mtpl, 1)
+                                    let fparams = call_parameter_slots(pg, ast, links, tail)
+                                    var arg_vals = paged_new()
+                                    let cargs = call_args(pg, ast, links, call_row)
+                                    if (cargs >= 0) {
+                                        var ac = first_child(links, cargs)
+                                        for (ac >= 0) {
+                                            var anode = -1
+                                            if (kind(pg, ast, ac) == "arg") { anode = ac }
+                                            if (kind(pg, ast, ac) == "arg-tail") { anode = child_with_kind(pg, ast, links, ac, "arg") }
+                                            if (anode >= 0) {
+                                                var av = first_child(links, anode)
+                                                if (av >= 0 && kind(pg, ast, av) == "named-arg") { av = child_with_role(pg, ast, links, av, "value") }
+                                                if (av >= 0) { paged_push(arg_vals, av) }
+                                            }
+                                            ac = next_sibling(links, ac)
+                                        }
+                                    }
+                                    var values = paged_new()
+                                    var p = 0
+                                    for (p < dc) {
+                                        if (mdecl_kind(m_order, mtpl, p) != tp_type()) { return instance_arity() }
+                                        let tp_nm = spelling(src, ast, mdecl_name(m_names, mtpl, p))
+                                        var slot = -1
+                                        var si = 0
+                                        for (si < paged_len(fparams)) {
+                                            let ann = child_with_role(pg, ast, links, paged_get(fparams, si), "ty")
+                                            if (ann >= 0 && spelling(src, ast, ann) == tp_nm) { slot = si; break }
+                                            si = si + 1
+                                        }
+                                        var solved = -1
+                                        if (slot >= 0 && slot < paged_len(arg_vals)) {
+                                            solved = infer_method_arg_code(pg, ast, links, src, dir, paged_get(arg_vals, slot), rec_dir, rec_args, rec_arena, fuel, deadline)
+                                        } else {
+                                            let ret = child_with_role(pg, ast, links, tail, "ty")
+                                            if (ret >= 0 && spelling(src, ast, ret) == tp_nm) {
+                                                solved = method_result_context_code(pg, ast, links, src, dir, call_row, tpls, tpl_stride, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
+                                            }
+                                        }
+                                        if (solved == -100) { return bind_budget() }
+                                        if (solved < 0) { return instance_arity() }
+                                        paged_push(values, solved)
+                                        p = p + 1
+                                    }
+                                    paged_push(mdemands, member)
+                                    paged_push(mdemands, mtpl)
+                                    paged_push(mdemands, 0)
+                                    paged_push(mdemands, -1)
+                                    paged_push(mdemands, dc)
+                                    p = 0
+                                    for (p < dc) {
+                                        paged_push(mdemands, paged_get(values, p))
+                                        p = p + 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    // Deduplicate demanded method instances and materialize as `ext <Owner> { ... }`.
+    var uniq_names = paged_new()
+    var uniq_arena = paged_new()
+    var inst_mod = paged_new()
+    let first_index = paged_len(inst_meta) / 2
+    var d = 0
+    for (d < paged_len(mdemands)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let member = paged_get(mdemands, d)
+        let mtpl = paged_get(mdemands, d + 1)
+        let is_exp = paged_get(mdemands, d + 2)
+        let lp = paged_get(mdemands, d + 3)
+        let dc = paged_get(mdemands, d + 4)
+        var vals = paged_new()
+        var p = 0
+        for (p < dc) {
+            paged_push(vals, paged_get(mdemands, d + 5 + p))
+            p = p + 1
+        }
+        let cname = method_concrete_name(src, ast, mtpls, m_order, mtpl, vals, rec_dir, rec_arena)
+        let owner_nm = spelling(src, ast, mtpl_field(mtpls, mtpl, 3))
+        let full_key = owner_nm + "." + cname
+        var seen = false
+        var ui = 0
+        for (ui < paged_len(uniq_names)) {
+            if (span_text(uniq_arena, paged_get(uniq_names, ui), paged_get(uniq_names, ui) + paged_get(uniq_names, ui + 1)) == full_key) {
+                seen = true
+                break
+            }
+            ui = ui + 2
+        }
+        if (!seen) {
+            let uofs = push_bytes(uniq_arena, full_key)
+            paged_push(uniq_names, uofs)
+            paged_push(uniq_names, full_key.len())
+            let ext_text = materialize_method_ext(pg, ast, links, src, mtpls, m_order, m_names, mtpl, vals, rec_dir, rec_arena, fuel, deadline)
+            if (ext_text.len() == 0) { return instance_arity() }
+            let ofs = push_bytes(inst_texts, ext_text)
+            paged_push(inst_meta, ofs)
+            paged_push(inst_meta, ext_text.len())
+            paged_push(inst_mod, mtpl_field(mtpls, mtpl, 8))
+            lines.push("METHOD " + full_key)
+        }
+        let cofs = push_bytes(arena, cname)
+        let ins = insert_edit(edits, start_of(ast, member), end_of(ast, member), cofs, cname.len(), fuel, deadline)
+        if (ins != 0) { return ins }
+        if (is_exp == 1 && lp >= 0 && start_of(ast, lp) > end_of(ast, member)) {
+            let drop = insert_edit(edits, end_of(ast, member), start_of(ast, lp), 0, 0, fuel, deadline)
+            if (drop != 0) { return drop }
+        }
+        d = d + 5 + dc
+    }
+    let any_demands = paged_len(mdemands) > 0
+    var m = 0
+    for (m < mcount) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var demanded = false
+        d = 0
+        for (d < paged_len(mdemands)) {
+            if (paged_get(mdemands, d + 1) == m) { demanded = true; break }
+            d = d + 5 + paged_get(mdemands, d + 4)
+        }
+        if (demanded || !any_demands) {
+            let rlo = mtpl_field(mtpls, m, 9)
+            var rhi = mtpl_field(mtpls, m, 10)
+            for (rhi < paged_len(src) && paged_get(src, rhi) == 32) { rhi = rhi + 1 }
+            if (rhi < paged_len(src) && paged_get(src, rhi) == 59) { rhi = rhi + 1 }
+            let del = insert_edit(edits, rlo, rhi, 0, 0, fuel, deadline)
+            if (del != 0) { return del }
+            if (!any_demands) { lines.push("METHOD-UNUSED " + spelling(src, ast, mtpl_field(mtpls, m, 2))) }
+        }
+        m = m + 1
+    }
+    if (paged_len(inst_mod) > 0) {
+        var old = paged_new()
+        var oi = 0
+        for (oi < paged_len(mod_insts)) {
+            paged_push(old, paged_get(mod_insts, oi))
+            oi = oi + 1
+        }
+        var old_cursor = 0
+        var write = 0
+        var mod_i = 0
+        for (mod_i < module_total) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            var prev_count = 0
+            if (old_cursor < paged_len(old)) { prev_count = paged_get(old, old_cursor) }
+            var extra = 0
+            var im = 0
+            for (im < paged_len(inst_mod)) {
+                if (paged_get(inst_mod, im) == mod_i) { extra = extra + 1 }
+                im = im + 1
+            }
+            if (write < paged_len(mod_insts)) { paged_set(mod_insts, write, prev_count + extra) } else { paged_push(mod_insts, prev_count + extra) }
+            write = write + 1
+            var i = 0
+            for (i < prev_count) {
+                let v = paged_get(old, old_cursor + 1 + i)
+                if (write < paged_len(mod_insts)) { paged_set(mod_insts, write, v) } else { paged_push(mod_insts, v) }
+                write = write + 1
+                i = i + 1
+            }
+            if (old_cursor < paged_len(old)) { old_cursor = old_cursor + 1 + prev_count }
+            im = 0
+            for (im < paged_len(inst_mod)) {
+                if (paged_get(inst_mod, im) == mod_i) {
+                    let v = first_index + im
+                    if (write < paged_len(mod_insts)) { paged_set(mod_insts, write, v) } else { paged_push(mod_insts, v) }
+                    write = write + 1
+                }
+                im = im + 1
+            }
+            mod_i = mod_i + 1
+        }
+    } else {
+        if (paged_len(mod_insts) == 0 && lines.len() > 0) {
+            var mi0 = 0
+            for (mi0 < module_total) {
+                paged_push(mod_insts, 0)
+                mi0 = mi0 + 1
+            }
+        }
+    }
+    return 0
+}

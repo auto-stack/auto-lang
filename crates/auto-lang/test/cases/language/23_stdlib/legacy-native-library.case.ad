@@ -1,0 +1,1143 @@
+# Legacy VM native standard library
+
+These cases retain the VM checks in the migration map. The VM file wrappers
+consume the original checks through the canonical suite.
+
+## Case: 100-legacy-18-ffi-001-file-exists
+id: "legacy.18_ffi.001_file_exists"
+entry-mode: "program"
+
+### Auto
+path: "file_exists.at"
+```auto
+File.exists("nonexistent_file_xyz_12345.txt")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+0
+```
+
+## Case: 110-legacy-18-ffi-003-file-is-dir
+id: "legacy.18_ffi.003_file_is_dir"
+entry-mode: "program"
+
+### Auto
+path: "file_is_dir.at"
+```auto
+File.is_dir("nonexistent_dir_xyz_12345")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+0
+```
+
+## Case: 120-legacy-18-ffi-006-string-len
+id: "legacy.18_ffi.006_string_len"
+entry-mode: "program"
+
+### Auto
+path: "string_len.at"
+```auto
+Str.len("hello")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+5
+```
+
+## Case: 130-legacy-18-ffi-007-string-is-empty
+id: "legacy.18_ffi.007_string_is_empty"
+entry-mode: "program"
+
+### Auto
+path: "string_is_empty.at"
+```auto
+Str.is_empty("")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 140-legacy-18-ffi-008-string-contains
+id: "legacy.18_ffi.008_string_contains"
+entry-mode: "program"
+
+### Auto
+path: "string_contains.at"
+```auto
+Str.contains("hello", "ell")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 150-legacy-18-ffi-009-string-starts-with
+id: "legacy.18_ffi.009_string_starts_with"
+entry-mode: "program"
+
+### Auto
+path: "string_starts_with.at"
+```auto
+Str.starts_with("hello", "hel")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 160-legacy-18-ffi-010-string-ends-with
+id: "legacy.18_ffi.010_string_ends_with"
+entry-mode: "program"
+
+### Auto
+path: "string_ends_with.at"
+```auto
+Str.ends_with("hello", "llo")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 170-legacy-18-ffi-012-char-is-alpha
+id: "legacy.18_ffi.012_char_is_alpha"
+entry-mode: "program"
+
+### Auto
+path: "char_is_alpha.at"
+```auto
+Char.is_alpha(65)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 180-legacy-18-ffi-013-char-is-digit
+id: "legacy.18_ffi.013_char_is_digit"
+entry-mode: "program"
+
+### Auto
+path: "char_is_digit.at"
+```auto
+Char.is_digit(48)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 190-legacy-18-ffi-014-json-is-valid
+id: "legacy.18_ffi.014_json_is_valid"
+entry-mode: "program"
+
+### Auto
+path: "json_is_valid.at"
+```auto
+Json.is_valid("{}")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 200-legacy-18-ffi-015-json-len
+id: "legacy.18_ffi.015_json_len"
+entry-mode: "program"
+
+### Auto
+path: "json_len.at"
+```auto
+Json.len("[1,2,3]")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+3
+```
+
+## Case: 210-legacy-18-ffi-016-json-is-null
+id: "legacy.18_ffi.016_json_is_null"
+entry-mode: "program"
+
+### Auto
+path: "json_is_null.as"
+syntax: "auto-script"
+```auto
+Json.is_null("null")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 220-legacy-18-ffi-017-json-as-bool
+id: "legacy.18_ffi.017_json_as_bool"
+entry-mode: "program"
+
+### Auto
+path: "json_as_bool.at"
+```auto
+Json.as_bool("true")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 230-legacy-18-ffi-018-json-has-key
+id: "legacy.18_ffi.018_json_has_key"
+entry-mode: "program"
+
+### Auto
+path: "json_has_key.at"
+```auto
+Json.has_key("{\"name\":\"auto\"}", "name")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 240-legacy-18-ffi-019-math-abs-f
+id: "legacy.18_ffi.019_math_abs_f"
+entry-mode: "program"
+
+### Auto
+path: "math_abs_f.at"
+```auto
+Math.abs_f(-3.14)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+3.14
+```
+
+## Case: 250-legacy-18-ffi-020-str-char-at
+id: "legacy.18_ffi.020_str_char_at"
+entry-mode: "program"
+
+### Auto
+path: "str_char_at.at"
+```auto
+Str.char_at("hello", 0)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+104
+```
+
+## Case: 260-legacy-18-ffi-021-str-substr
+id: "legacy.18_ffi.021_str_substr"
+entry-mode: "program"
+
+### Auto
+path: "str_substr.at"
+```auto
+Str.substr("hello world", 0, 5)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+## Case: 270-legacy-18-ffi-022-str-trim
+id: "legacy.18_ffi.022_str_trim"
+entry-mode: "program"
+
+### Auto
+path: "str_trim.at"
+```auto
+Str.trim("  hello  ")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+## Case: 280-legacy-18-ffi-023-str-repeat
+id: "legacy.18_ffi.023_str_repeat"
+entry-mode: "program"
+
+### Auto
+path: "str_repeat.at"
+```auto
+Str.repeat("ab", 3)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+ababab
+```
+
+## Case: 290-legacy-18-ffi-024-str-replace
+id: "legacy.18_ffi.024_str_replace"
+entry-mode: "program"
+
+### Auto
+path: "str_replace.at"
+```auto
+Str.replace("hello world", "world", "auto")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello auto
+```
+
+## Case: 300-legacy-18-ffi-025-str-case
+id: "legacy.18_ffi.025_str_case"
+entry-mode: "program"
+
+### Auto
+path: "str_case.at"
+```auto
+Str.to_upper("hello")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+HELLO
+```
+
+## Case: 310-legacy-18-ffi-026-str-reverse-find
+id: "legacy.18_ffi.026_str_reverse_find"
+entry-mode: "program"
+
+### Auto
+path: "str_reverse_find.at"
+```auto
+Str.reverse("hello")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+olleh
+```
+
+## Case: 320-legacy-18-ffi-027-str-find
+id: "legacy.18_ffi.027_str_find"
+entry-mode: "program"
+
+### Auto
+path: "str_find.at"
+```auto
+Str.find("hello world", "world")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+6
+```
+
+## Case: 330-legacy-18-ffi-028-str-replace-first
+id: "legacy.18_ffi.028_str_replace_first"
+entry-mode: "program"
+
+### Auto
+path: "str_replace_first.at"
+```auto
+Str.replace_first("hello hello", "hello", "hi")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hi hello
+```
+
+## Case: 340-legacy-18-ffi-029-str-match-count
+id: "legacy.18_ffi.029_str_match_count"
+entry-mode: "program"
+
+### Auto
+path: "str_match_count.at"
+```auto
+Str.match_count("hello hello hello", "hello")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+3
+```
+
+## Case: 350-legacy-18-ffi-030-str-contains
+id: "legacy.18_ffi.030_str_contains"
+entry-mode: "program"
+
+### Auto
+path: "str_contains.at"
+```auto
+Str.contains("hello", "ell")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 360-legacy-18-ffi-031-str-starts-ends
+id: "legacy.18_ffi.031_str_starts_ends"
+entry-mode: "program"
+
+### Auto
+path: "str_starts_ends.at"
+```auto
+Str.starts_with("hello", "hel")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 370-legacy-18-ffi-032-char-is-alpha
+id: "legacy.18_ffi.032_char_is_alpha"
+entry-mode: "program"
+
+### Auto
+path: "char_is_alpha.at"
+```auto
+Char.is_alpha(65)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 380-legacy-18-ffi-033-char-is-digit
+id: "legacy.18_ffi.033_char_is_digit"
+entry-mode: "program"
+
+### Auto
+path: "char_is_digit.at"
+```auto
+Char.is_digit(48)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 390-legacy-18-ffi-034-char-is-alphanum
+id: "legacy.18_ffi.034_char_is_alphanum"
+entry-mode: "program"
+
+### Auto
+path: "char_is_alphanum.at"
+```auto
+Char.is_alphanum(65)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 400-legacy-18-ffi-035-char-is-whitespace
+id: "legacy.18_ffi.035_char_is_whitespace"
+entry-mode: "program"
+
+### Auto
+path: "char_is_whitespace.at"
+```auto
+Char.is_whitespace(32)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+1
+```
+
+## Case: 410-legacy-18-ffi-036-char-to-lower
+id: "legacy.18_ffi.036_char_to_lower"
+entry-mode: "program"
+
+### Auto
+path: "char_to_lower.at"
+```auto
+Char.to_lower(65)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+97
+```
+
+## Case: 420-legacy-18-ffi-037-char-to-upper
+id: "legacy.18_ffi.037_char_to_upper"
+entry-mode: "program"
+
+### Auto
+path: "char_to_upper.at"
+```auto
+Char.to_upper(97)
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+65
+```
+
+## Case: 430-legacy-18-ffi-038-json-encode-parse
+id: "legacy.18_ffi.038_json_encode_parse"
+entry-mode: "program"
+
+### Auto
+path: "json_encode_parse.at"
+```auto
+let encoded = Json.encode("hello")
+print(encoded)
+let parsed = Json.parse("{\"x\":1}")
+print(Json.type_of(parsed))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+"hello"
+object
+```
+
+## Case: 440-legacy-18-ffi-039-json-get
+id: "legacy.18_ffi.039_json_get"
+entry-mode: "program"
+
+### Auto
+path: "json_get.at"
+```auto
+let obj = Json.parse("{\"name\":\"auto\",\"ver\":1}")
+print(Json.get(obj, "name"))
+print(Json.type_of(Json.get(obj, "ver")))
+print(Json.has_key(obj, "name"))
+print(Json.has_key(obj, "missing"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+"auto"
+number
+1
+0
+```
+
+## Case: 450-legacy-18-ffi-040-json-array
+id: "legacy.18_ffi.040_json_array"
+entry-mode: "program"
+
+### Auto
+path: "json_array.at"
+```auto
+let arr = Json.parse("[10,20,30]")
+print(Json.len(arr))
+print(Json.is_valid(arr))
+let obj = Json.parse("{\"x\":1,\"y\":2}")
+print(Json.len(obj))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+3
+1
+2
+```
+
+## Case: 460-legacy-18-ffi-041-json-keys
+id: "legacy.18_ffi.041_json_keys"
+entry-mode: "program"
+
+### Auto
+path: "json_keys.at"
+```auto
+let obj = Json.parse("{\"a\":1,\"b\":2}")
+print(Json.has_key(obj, "a"))
+print(Json.has_key(obj, "b"))
+print(Json.has_key(obj, "c"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+1
+1
+0
+```
+
+## Case: 470-legacy-18-ffi-042-json-type-as
+id: "legacy.18_ffi.042_json_type_as"
+entry-mode: "program"
+
+### Auto
+path: "json_type_as.at"
+```auto
+let s = Json.parse("\"hello\"")
+print(Json.type_of(s))
+print(Json.as_string(s))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+string
+hello
+```
+
+## Case: 480-legacy-18-ffi-043-path-parent
+id: "legacy.18_ffi.043_path_parent"
+entry-mode: "program"
+
+### Auto
+path: "path_parent.at"
+```auto
+print(Path.parent("/usr/local/bin"))
+print(Path.parent("/usr/local"))
+print(Path.parent("/usr"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+/usr/local
+/usr
+/
+```
+
+## Case: 490-legacy-18-ffi-044-path-ext-filename
+id: "legacy.18_ffi.044_path_ext_filename"
+entry-mode: "program"
+
+### Auto
+path: "path_ext_filename.at"
+```auto
+print(Path.extension("file.tar.gz"))
+print(Path.filename("/usr/local/file.txt"))
+print(Path.extension("noext"))
+print(Path.filename("/path/to/"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+gz
+file.txt
+
+to
+```
+
+## Case: 500-legacy-18-ffi-045-path-join
+id: "legacy.18_ffi.045_path_join"
+entry-mode: "program"
+
+### Auto
+path: "path_join.at"
+```auto
+print(Path.extension("archive.tar.gz"))
+print(Path.filename("/home/user/docs/readme.md"))
+print(Path.parent("/home/user/docs"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+gz
+readme.md
+/home/user
+```
+
+## Case: 510-legacy-18-ffi-046-env-get-set
+id: "legacy.18_ffi.046_env_get_set"
+entry-mode: "program"
+
+### Auto
+path: "env_get_set.at"
+```auto
+Env.set("AUTO_TEST_VAR", "hello")
+let val = Env.get("AUTO_TEST_VAR")
+print(val)
+Env.remove("AUTO_TEST_VAR")
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+hello
+```
+
+## Case: 520-legacy-18-ffi-047-time-now-time-now
+id: "legacy.18_ffi.047_time_now.time_now"
+entry-mode: "program"
+
+### Auto
+path: "time_now.at"
+```auto
+let ms = Time.now_ms()
+let sec = Time.now_sec()
+print(ms)
+print(sec)
+```
+
+### VM result
+#ignore
+check-id: "vm-smoke"
+
+## Case: 530-legacy-18-ffi-048-url-encode-decode
+id: "legacy.18_ffi.048_url_encode_decode"
+entry-mode: "program"
+
+### Auto
+path: "url_encode_decode.at"
+```auto
+print(Url.encode("hello world"))
+print(Url.decode("hello%20world"))
+print(Url.encode("a=b&c=d"))
+print(Url.decode("a%3Db%26c%3Dd"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+hello%20world
+hello world
+a%3Db%26c%3Dd
+a=b&c=d
+```
+
+## Case: 540-legacy-18-ffi-049-url-parts
+id: "legacy.18_ffi.049_url_parts"
+entry-mode: "program"
+
+### Auto
+path: "url_parts.at"
+```auto
+let url = "https://example.com:8080/path/to/page?name=test#section"
+print(Url.scheme(url))
+print(Url.host(url))
+print(Url.port(url))
+print(Url.path(url))
+print(Url.query(url))
+print(Url.fragment(url))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+https
+example.com
+8080
+/path/to/page
+name=test
+section
+```
+
+## Case: 550-legacy-18-ffi-050-regex-is-match
+id: "legacy.18_ffi.050_regex_is_match"
+entry-mode: "program"
+
+### Auto
+path: "regex_is_match.at"
+```auto
+print(Regex.is_match("\\d+", "abc123"))
+print(Regex.is_match("\\d+", "abcdef"))
+print(Regex.is_match("hello\\s+world", "hello world"))
+print(Regex.is_match("^abc", "abcdef"))
+print(Regex.is_match("xyz$", "abcdef"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+1
+0
+1
+1
+0
+```
+
+## Case: 560-legacy-18-ffi-051-file-write-read
+id: "legacy.18_ffi.051_file_write_read"
+entry-mode: "program"
+
+### Auto
+path: "file_write_read.at"
+```auto
+File.write_text("tmp_test_vm_wr.txt", "hello auto")
+let content = File.read_text("tmp_test_vm_wr.txt")
+print(content)
+File.delete("tmp_test_vm_wr.txt")
+print(File.exists("tmp_test_vm_wr.txt"))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+hello auto
+0
+```
+
+## Case: 570-legacy-18-ffi-052-file-copy-append
+id: "legacy.18_ffi.052_file_copy_append"
+entry-mode: "program"
+
+### Auto
+path: "file_copy_append.at"
+```auto
+File.write_text("tmp_test_vm_append.txt", "hello")
+File.append_text("tmp_test_vm_append.txt", " world")
+let content = File.read_text("tmp_test_vm_append.txt")
+print(content)
+File.delete("tmp_test_vm_append.txt")
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+hello world
+```
+
+## Case: 580-legacy-18-ffi-053-file-dir-ops
+id: "legacy.18_ffi.053_file_dir_ops"
+entry-mode: "program"
+
+### Auto
+path: "file_dir_ops.at"
+```auto
+File.create_dir("tmp_test_vm_dir")
+print(File.is_dir("tmp_test_vm_dir"))
+print(File.exists("tmp_test_vm_dir"))
+File.write_text("tmp_test_vm_dir/test.txt", "in dir")
+let content = File.read_text("tmp_test_vm_dir/test.txt")
+print(content)
+File.delete("tmp_test_vm_dir/test.txt")
+File.delete("tmp_test_vm_dir")
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+1
+1
+in dir
+```
+
+## Case: 590-legacy-18-ffi-054-process-current-dir
+id: "legacy.18_ffi.054_process_current_dir"
+entry-mode: "program"
+
+### Auto
+path: "process_current_dir.at"
+```auto
+let cwd = Process.current_dir()
+if Str.len(cwd) > 0 {
+    print("ok")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+ok
+```
+
+## Case: 600-legacy-18-ffi-055-process-args-process-args
+id: "legacy.18_ffi.055_process_args.process_args"
+entry-mode: "program"
+
+### Auto
+path: "process_args.at"
+```auto
+let args = Process.args()
+print(args)
+```
+
+### VM result
+#ignore
+check-id: "vm-smoke"
+
+## Case: 610-legacy-18-ffi-056-math-pow
+id: "legacy.18_ffi.056_math_pow"
+entry-mode: "program"
+
+### Auto
+path: "math_pow.at"
+final-newline: false
+```auto
+Math.pow(2.0, 10.0) == 1024.0
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+true
+```
+
+## Case: 620-legacy-18-ffi-057-str-is-digit
+id: "legacy.18_ffi.057_str_is_digit"
+entry-mode: "program"
+
+### Auto
+path: "str_is_digit.at"
+```auto
+Str.is_digit("7")
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+true
+```
+
+## Case: 630-legacy-18-ffi-058-read-text-range
+id: "legacy.18_ffi.058_read_text_range"
+entry-mode: "program"
+
+### Auto
+path: "read_text_range.at"
+```auto
+// Plan 673 T-03: chunked read boundary matrix (design §5 shapes).
+File.write_text("tmp_test_vm_rtr.txt", "abcdefghij")
+// Normal mid-file read.
+let r1 = File.read_text_range("tmp_test_vm_rtr.txt", 2, 4)
+print(r1)
+// Limit runs past EOF: null next_offset only at true EOF.
+let r2 = File.read_text_range("tmp_test_vm_rtr.txt", 6, 10)
+print(r2)
+// Offset past end: EOF shape, real total.
+let r3 = File.read_text_range("tmp_test_vm_rtr.txt", 100, 4)
+print(r3)
+// Parameter error: limit <= 0.
+let r4 = File.read_text_range("tmp_test_vm_rtr.txt", 0, 0)
+print(r4)
+// IO error: missing file.
+let r5 = File.read_text_range("tmp_test_vm_rtr_no_such.txt", 0, 4)
+print(r5)
+File.delete("tmp_test_vm_rtr.txt")
+// UTF-8: chunk edges never split a char (3-byte CJK chars).
+File.write_text("tmp_test_vm_rtr_cjk.txt", "你好世界")
+// offset 2 walks back to 0; end 6 is a boundary.
+let u1 = File.read_text_range("tmp_test_vm_rtr_cjk.txt", 2, 4)
+print(u1)
+// limit 4 from 0 backs off to the 3-byte boundary.
+let u2 = File.read_text_range("tmp_test_vm_rtr_cjk.txt", 0, 4)
+print(u2)
+// Aligned mid-file CJK read.
+let u3 = File.read_text_range("tmp_test_vm_rtr_cjk.txt", 3, 3)
+print(u3)
+// CJK EOF: null next_offset at true EOF.
+let u4 = File.read_text_range("tmp_test_vm_rtr_cjk.txt", 9, 10)
+print(u4)
+File.delete("tmp_test_vm_rtr_cjk.txt")
+// Empty file: EOF shape with total 0.
+File.write_text("tmp_test_vm_rtr_empty.txt", "")
+let e1 = File.read_text_range("tmp_test_vm_rtr_empty.txt", 0, 10)
+print(e1)
+File.delete("tmp_test_vm_rtr_empty.txt")
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+{"text":"cdef","total":10,"next_offset":6}
+{"text":"ghij","total":10,"next_offset":null}
+{"text":"","total":10,"next_offset":null}
+{"text":"","total":-1,"next_offset":null}
+{"text":"","total":-1,"next_offset":null}
+{"text":"你","total":12,"next_offset":3}
+{"text":"你","total":12,"next_offset":3}
+{"text":"好","total":12,"next_offset":6}
+{"text":"界","total":12,"next_offset":null}
+{"text":"","total":0,"next_offset":null}
+```

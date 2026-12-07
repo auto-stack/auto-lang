@@ -62,15 +62,15 @@ fn p982_rust_package_multifile_cold_builds_and_runs() {
         "the file set carries its main.rs wrapper"
     );
     let exe = dir.join("app.exe");
-    let build = std::process::Command::new("rustc")
+    let mut rustc = std::process::Command::new("rustc");
+    rustc
         .arg("--edition")
         .arg("2021")
         .arg("-O")
         .arg(&entry_path)
         .arg("-o")
-        .arg(&exe)
-        .output()
-        .expect("rustc");
+        .arg(&exe);
+    let build = ace_core::link::run_contained_output(&mut rustc).expect("rustc");
     assert!(
         build.status.success(),
         "the generated project cold-builds alone:\n{}",

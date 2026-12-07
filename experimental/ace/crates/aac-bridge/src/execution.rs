@@ -158,6 +158,7 @@ pub(crate) fn run(
             Mode::NativeObjects,
             Some(&authority),
             false,
+            0,
         );
     }
     let (loaded, provider) = if let Some(permit) = foreign {
@@ -203,6 +204,7 @@ pub(crate) fn run(
                 request.mode,
                 None,
                 request.options.observe_lifecycle,
+                request.options.lang_nonce,
             )
         }
         Mode::NativeScheduler => native_scheduler(loaded.module()),
@@ -215,6 +217,7 @@ fn pure_capability(capability: &str) -> bool {
         capability,
         TEXT_RUNTIME_CAPABILITY
             | "av.aggregates/1"
+            | ace_av_core::contract::TEXT_CASE_CAPABILITY
             | ace_av_core::contract::GLOBAL_TAKE_CAPABILITY
             | ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY
     )
@@ -414,6 +417,7 @@ fn native_objects(
     mode: Mode,
     foreign: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     observe_lifecycle: bool,
+    lang_nonce: u64,
 ) -> Result<(Outcome, Vec<u8>), Failure> {
     let collections = matches!(
         mode,
@@ -426,8 +430,15 @@ fn native_objects(
     let entry = &module.funcs[module.entry as usize];
     let sig = module.sig_of(entry.sig).expect("verified entry signature");
     let unit_entry = collections && matches!(module.types[sig.result as usize], MirType::Unit);
+    let lang_result_entry = collections
+        && lang_nonce != 0
+        && matches!(
+            module.types[sig.result as usize],
+            MirType::Str | MirType::List(_)
+        );
     if !sig.params.is_empty()
         || (!unit_entry
+            && !lang_result_entry
             && !matches!(
                 module.types[sig.result as usize],
                 MirType::I32 | MirType::Bool | MirType::Char
@@ -446,22 +457,56 @@ fn native_objects(
             (if mode == Mode::NativeHostedCollections {
                 ace_native::collections_lower::admit_hosted_unit(unit)
             } else if collections {
-                ace_native::collections_lower::admit_unit(unit)
+                ace_native::collections_lower::admit_unit_language(unit)
             } else {
                 emit::admit_unit(unit)
             })
             .map_err(native_failure)?;
         }
     }
+    let has_sched = ace_native::sched::module_has_sched_instructions(module);
+    let has_lang_err = has_sched
+        || units.iter().any(|u| {
+            u.funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    matches!(
+                        b.term,
+                        ace_av_core::mir::Terminator::LangFail { .. }
+                            | ace_av_core::mir::Terminator::Raise { .. }
+                            | ace_av_core::mir::Terminator::Invoke { .. }
+                    )
+                })
+            })
+        });
+    let sched_callees: Vec<ace_native::collections_lower::CollSchedCallee> = if has_sched {
+        module
+            .funcs
+            .iter()
+            .map(|f| ace_native::collections_lower::CollSchedCallee {
+                symbol: ace_native::symbols::function_symbol(&module.owner, &f.name),
+                arity: module.sig_of(f.sig).map_or(0, |s| s.params.len()),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut payload = Vec::new();
     let mut objects = Vec::with_capacity(units.len());
     for unit in &units {
         let object = if let Some(foreign) = foreign {
             emit::emit_foreign_unit_coff(unit, foreign)
         } else if mode == Mode::NativeHostedCollections {
-            ace_native::collections_lower::emit_hosted_unit_coff(unit)
+            ace_native::collections_lower::emit_hosted_unit_coff_language_with_sched(
+                unit,
+                has_lang_err,
+                &sched_callees,
+            )
         } else if collections {
-            ace_native::collections_lower::emit_unit_coff(unit)
+            ace_native::collections_lower::emit_unit_coff_language_with_sched(
+                unit,
+                has_lang_err,
+                &sched_callees,
+            )
         } else if stateful {
             emit::emit_program_unit_coff(unit)
         } else {
@@ -482,12 +527,32 @@ fn native_objects(
             &mut payload,
         )?);
     }
+    if collections && has_lang_err {
+        let shim = ace_native::console::emit_lang_error_shim_coff(false, lang_nonce)
+            .map_err(native_failure)?;
+        objects.push(append_object(
+            emit::UnitObject {
+                symbol: "mn-lang-error-shim".into(),
+                imports: Vec::new(),
+                bytes: shim,
+            },
+            &mut payload,
+        )?);
+    }
     let knobs = ace_native::collections_lower::WrapperKnobs {
         observe: observe_lifecycle,
         // The resource summary the PLAN-919 decoder reads is text tracing.
         quiet_text: !observe_lifecycle,
         bind_platform_ledger: mode == Mode::NativeHostedCollections && !module.host_imports.is_empty(),
+        lang_error: collections && has_lang_err,
+        lang_nonce,
+        sched_drain: collections && has_sched,
         ..Default::default()
+    };
+    let exit_mode = if lang_result_entry {
+        ace_native::collections_lower::ExitMode::DynAuto
+    } else {
+        ace_native::collections_lower::ExitMode::Cell
     };
     let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((1536 << 20, 2048 << 20));
     let wrapper = append_object(
@@ -495,13 +560,19 @@ fn native_objects(
             symbol: ace_native::config::START_SYMBOL.into(),
             imports: Vec::new(),
             bytes: if collections && stateful {
-                ace_native::collections_lower::emit_program_wrapper_coff_hosted(
+                ace_native::collections_lower::emit_program_wrapper_coff_hosted_mode(
                     module,
                     &knobs,
                     hosted_caps,
+                    exit_mode,
                 )
             } else if collections {
-                ace_native::collections_lower::emit_wrapper_coff_hosted(&entry, &knobs, hosted_caps)
+                ace_native::collections_lower::emit_wrapper_coff_hosted_mode(
+                    &entry,
+                    &knobs,
+                    hosted_caps,
+                    exit_mode,
+                )
             } else if stateful {
                 emit::emit_program_wrapper_coff(module)
             } else {

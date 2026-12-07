@@ -1,0 +1,29 @@
+// PLAN-1290 T-02: `dl` Rust provider fragment (dynamic library probe).
+// auto-ffi fn avrs_dl_probe_system symbol=avrs.dl.probe_system.v1 form=pure ret=i32
+pub fn avrs_dl_probe_system(lib_name: &str) -> i32 {
+    if lib_name.is_empty() || lib_name.as_bytes().contains(&0) {
+        return -7;
+    }
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut core::ffi::c_void;
+            fn FreeLibrary(h_lib_module: *mut core::ffi::c_void) -> i32;
+        }
+        let mut cstr = Vec::with_capacity(lib_name.len() + 1);
+        cstr.extend_from_slice(lib_name.as_bytes());
+        cstr.push(0);
+        let h = unsafe { LoadLibraryA(cstr.as_ptr()) };
+        if h.is_null() {
+            return -8;
+        }
+        unsafe {
+            FreeLibrary(h);
+        }
+        1
+    }
+    #[cfg(not(windows))]
+    {
+        1
+    }
+}

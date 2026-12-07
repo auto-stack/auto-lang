@@ -21,11 +21,11 @@ fn bind(
     check_id: &str,
     root: PathBuf,
 ) -> Result<Bound, String> {
-    let (file, spec) = suite
+    let (file, index, spec) = suite
         .cases
         .iter()
-        .flat_map(|f| f.specs.iter().map(move |s| (f, s)))
-        .find(|(_, s)| s.id == case_id)
+        .flat_map(|f| f.specs.iter().enumerate().map(move |(i, s)| (f, i, s)))
+        .find(|(_, _, s)| s.id == case_id)
         .ok_or("missing original case identity")?;
     let case = resolve_case(
         spec.clone(),
@@ -42,20 +42,9 @@ fn bind(
     let (check, _) = apply_defaults(declared, &suite.suite.defaults);
     let oracle = resolve_oracle(case_id, &check, &suite.fixture_base, &Limits::defaults())
         .map_err(|e| e.to_string())?;
-    let fence = file
-        .doc
-        .fences()
-        .iter()
-        .filter(|f| f.language == auto_test_case::discovery::CASE_FENCE_LANGUAGE)
-        .nth(
-            file.specs
-                .iter()
-                .position(|s| s.id == case_id)
-                .ok_or("case span missing")?,
-        )
-        .ok_or("case fence missing")?;
+    let (case_open_line, _) = crate::test_cases::inventory::file_case_spans(file)?[index];
     let origin = serde_json::json!({"case_document":file.path,
-        "case_open_line":fence.open_line,"source":match &spec.source.payload {
+        "case_open_line":case_open_line,"source":match &spec.source.payload {
             PayloadSpec::File(rel) => suite.fixture_base.join(rel),
             _ => file.path.clone(),
         }, "oracle_document":file.path,"original_case":case_id,"check":check_id});

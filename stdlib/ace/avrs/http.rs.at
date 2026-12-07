@@ -1,0 +1,41 @@
+// PLAN-1291 T-02: `http` Rust provider fragment (loopback HTTP/1.1 Server + Client).
+// auto-ffi fn avrs_http_loopback_get_status symbol=avrs.http.loopback_get_status.v1 form=pure ret=i32
+pub fn avrs_http_loopback_get_status(path: &str) -> i32 {
+    use std::io::{Read, Write};
+    if path.is_empty() || path.as_bytes().contains(&0) {
+        return -7;
+    }
+    let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+        return -8;
+    };
+    let Ok(addr) = listener.local_addr() else {
+        return -8;
+    };
+    let srv = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut req_buf = [0u8; 512];
+            let _ = stream.read(&mut req_buf);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            );
+        }
+    });
+    let Ok(mut cli) = std::net::TcpStream::connect(addr) else {
+        let _ = srv.join();
+        return -8;
+    };
+    let _ = cli.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    if cli.write_all(req.as_bytes()).is_err() {
+        let _ = srv.join();
+        return -8;
+    }
+    let mut resp = [0u8; 512];
+    let n = cli.read(&mut resp).unwrap_or(0);
+    let _ = srv.join();
+    let s = std::str::from_utf8(&resp[..n]).unwrap_or("");
+    s.split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<i32>().ok())
+        .unwrap_or(-8)
+}

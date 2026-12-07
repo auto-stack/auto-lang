@@ -60,3 +60,16 @@ unchecked 对象。机器 ABI/layout 映射（Cranelift/COFF/PE）属 Rust 后�
 
 - **HIR Builtin Callee 闭集**：`core_hir.at` 新增 `callee: "b:<name>"` 形态及 verify 白名单，覆盖迭代与原语内建调用；未知 builtin 在 verify 阶段具名拒绝，既有 HIR 文本逐字节不变。
 - **文本原语与借用配平**：`base_ir` / `lower_base` / `verify_base` / `base_abc.at` 落地 `Str ==`/`!=`（`STR_CMP` `0x19`）、`Str + Str`（`STR_CONCAT` `0x17`）、`.slice`（`STR_SLICE` `0x16`）与迭代/原语 MIR/ABC lowering；owned 操作数经 `VIEW` 借用并在每条指令读后配平 `BORROW_END`，owned 位置新鲜字面量显式 clone，多实参内建调用登记全部实参。
+
+## 5. PLAN-1252 更新（效果、调度、外部调用与 Native Lowering，2026-12-07）
+
+- **效果与异常控制流**：`try/catch/finally/rethrow` 与生成器 `yield`/`close`/错误路径通过
+  `TERM_INVOKE` / `TERM_RAISE` / `TERM_LANG_FAIL` 降低到共享 Typed MIR 与 ABC（零新增线格式 tag，
+  复用 `AV_CLOSURES_PROFILE`）。
+- **异步调度与捕获闭包**：`async/await`、`task` 与 actor 通过 `OP_SCHED_*` 与捕获闭包降低；
+  Rust `collections_lower.rs` 增加 `may_be_sched_empty` native lowering 守卫。
+- **精确窄整数常量**：`core_hir.at` 补齐 `u32` `int-lit` 精确类型降低。
+- **外部调用指令（`OP_FOREIGN_CALL`）**：`core_ops.at`（`foreign_call_op = 85`）、`base_ir.at`
+  （`foreign_call_instruction = 0x36` on `AVOD`）、`core_hir.at`（`checked_core_atom_with_foreign`）、
+  `lower_base.at`、`verify_base.at` 与 `base_abc.at`（`encode_base_abc_with_foreign`）实现受检
+  C/Rust 外部调用降低，保持零新增线格式 tag。

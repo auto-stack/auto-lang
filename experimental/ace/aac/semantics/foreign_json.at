@@ -138,3 +138,15 @@ pub fn foreign_field_true(page List<List<int>>, path Str) bool {
     let at = field_position(page, path)
     return at >= 0 && at < paged_len(page) && paged_get(page, at) == 116
 }
+
+pub fn foreign_entry_span(page List<List<int>>, index int, out List<int>) bool {
+    let root = first_byte(page, 0)
+    if (root < 0 || root >= paged_len(page) || paged_get(page, root) != 91) { return false }
+    let start = array_member(page, root, index)
+    if (start < 0) { return false }
+    let end = after_value(page, start)
+    if (end < 0) { return false }
+    out.push(start)
+    out.push(end)
+    return true
+}

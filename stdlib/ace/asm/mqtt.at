@@ -1,0 +1,243 @@
+// ACE assembled stdlib L3 module: std.mqtt (PLAN-1281, Wave 10-B).
+// MQTT 3.1.1 wire packet encoder/decoder (CONNECT, CONNACK, PUBLISH,
+// SUBSCRIBE, PINGREQ, DISCONNECT) + variable-length remaining-length codec.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn MQTT_OK() int { return 0 }
+pub fn MQTT_ERR_TRUNCATED() int { return -1 }
+pub fn MQTT_ERR_PROTOCOL() int { return -2 }
+pub fn MQTT_ERR_OVERFLOW() int { return -3 }
+
+pub fn MQTT_CONNECT() int { return 1 }
+pub fn MQTT_CONNACK() int { return 2 }
+pub fn MQTT_PUBLISH() int { return 3 }
+pub fn MQTT_PUBACK() int { return 4 }
+pub fn MQTT_SUBSCRIBE() int { return 8 }
+pub fn MQTT_SUBACK() int { return 9 }
+pub fn MQTT_PINGREQ() int { return 12 }
+pub fn MQTT_PINGRESP() int { return 13 }
+pub fn MQTT_DISCONNECT() int { return 14 }
+
+fn str_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn push_utf8_field(out List<int>, s Str) int {
+    let bs = str_bytes(s)
+    let n = bs.len()
+    if (n > 65535) { return MQTT_ERR_OVERFLOW() }
+    out.push(n / 256)
+    out.push(n % 256)
+    var i = 0
+    for (i < n) {
+        out.push(bs.get(i))
+        i = i + 1
+    }
+    return MQTT_OK()
+}
+
+pub fn mqtt_encode_varlen(val int, out List<int>) int {
+    if (val < 0 || val > 268435455) { return MQTT_ERR_OVERFLOW() }
+    var v = val
+    var done = false
+    for (!done) {
+        var enc = v % 128
+        v = v / 128
+        if (v > 0) { enc = enc + 128 }
+        out.push(enc)
+        if (v == 0) { done = true }
+    }
+    return MQTT_OK()
+}
+
+pub fn mqtt_decode_varlen(buf List<int>, pos int, out_val List<int>, out_next List<int>) int {
+    out_val.clear()
+    out_next.clear()
+    let n = buf.len()
+    var mult = 1
+    var val = 0
+    var cur = pos
+    var steps = 0
+    for (steps < 4) {
+        if (cur >= n) { return MQTT_ERR_TRUNCATED() }
+        let eb = buf.get(cur)
+        cur = cur + 1
+        val = val + (eb % 128) * mult
+        if (eb < 128) {
+            out_val.push(val)
+            out_next.push(cur)
+            return MQTT_OK()
+        }
+        mult = mult * 128
+        steps = steps + 1
+    }
+    return MQTT_ERR_PROTOCOL()
+}
+
+fn finish_packet(first_byte int, body List<int>, out List<int>) int {
+    out.clear()
+    out.push(first_byte)
+    let rc = mqtt_encode_varlen(body.len(), out)
+    if (rc != 0) { return rc }
+    var i = 0
+    let n = body.len()
+    for (i < n) {
+        out.push(body.get(i))
+        i = i + 1
+    }
+    return MQTT_OK()
+}
+
+pub fn mqtt_build_connect(client_id Str, keep_alive int, clean_session bool, out List<int>) int {
+    if (keep_alive < 0 || keep_alive > 65535) { return MQTT_ERR_PROTOCOL() }
+    var body = List<int>.new()
+    let rc1 = push_utf8_field(body, "MQTT")
+    if (rc1 != 0) { return rc1 }
+    body.push(4)
+    var flags = 0
+    if (clean_session) { flags = 2 }
+    body.push(flags)
+    body.push(keep_alive / 256)
+    body.push(keep_alive % 256)
+    let rc2 = push_utf8_field(body, client_id)
+    if (rc2 != 0) { return rc2 }
+    return finish_packet(16, body, out)
+}
+
+pub fn mqtt_build_connack(session_present bool, return_code int, out List<int>) int {
+    out.clear()
+    out.push(32)
+    out.push(2)
+    if (session_present) { out.push(1) } else { out.push(0) }
+    out.push(((return_code % 256) + 256) % 256)
+    return MQTT_OK()
+}
+
+pub fn mqtt_build_publish(topic Str, payload List<int>, qos int, pkt_id int, retain bool, out List<int>) int {
+    if (qos < 0 || qos > 1) { return MQTT_ERR_PROTOCOL() }
+    var body = List<int>.new()
+    let rc1 = push_utf8_field(body, topic)
+    if (rc1 != 0) { return rc1 }
+    if (qos == 1) {
+        body.push((pkt_id / 256) % 256)
+        body.push(pkt_id % 256)
+    }
+    var i = 0
+    let pn = payload.len()
+    for (i < pn) {
+        body.push(((payload.get(i) % 256) + 256) % 256)
+        i = i + 1
+    }
+    var first = 48 + qos * 2
+    if (retain) { first = first + 1 }
+    return finish_packet(first, body, out)
+}
+
+pub fn mqtt_build_subscribe(pkt_id int, topic Str, qos int, out List<int>) int {
+    if (qos < 0 || qos > 1) { return MQTT_ERR_PROTOCOL() }
+    var body = List<int>.new()
+    body.push((pkt_id / 256) % 256)
+    body.push(pkt_id % 256)
+    let rc1 = push_utf8_field(body, topic)
+    if (rc1 != 0) { return rc1 }
+    body.push(qos)
+    return finish_packet(130, body, out)
+}
+
+pub fn mqtt_build_pingreq(out List<int>) int {
+    out.clear()
+    out.push(192)
+    out.push(0)
+    return MQTT_OK()
+}
+
+pub fn mqtt_build_disconnect(out List<int>) int {
+    out.clear()
+    out.push(224)
+    out.push(0)
+    return MQTT_OK()
+}
+
+// out_hdr receives [pkt_type, flags, rem_len, body_off]
+pub fn mqtt_parse_header(buf List<int>, pos int, out_hdr List<int>) int {
+    out_hdr.clear()
+    if (pos < 0 || pos >= buf.len()) { return MQTT_ERR_TRUNCATED() }
+    let b0 = buf.get(pos)
+    let ptype = b0 / 16
+    let flags = b0 % 16
+    var rv = List<int>.new()
+    var rn = List<int>.new()
+    let rc = mqtt_decode_varlen(buf, pos + 1, rv, rn)
+    if (rc != 0) { return rc }
+    let rlen = rv.get(0)
+    let boff = rn.get(0)
+    if (boff + rlen > buf.len()) { return MQTT_ERR_TRUNCATED() }
+    out_hdr.push(ptype)
+    out_hdr.push(flags)
+    out_hdr.push(rlen)
+    out_hdr.push(boff)
+    return MQTT_OK()
+}
+
+pub fn mqtt_parse_publish(buf List<int>, pos int, out_topic List<Str>, out_payload List<int>) int {
+    out_topic.clear()
+    out_payload.clear()
+    var hdr = List<int>.new()
+    let rc = mqtt_parse_header(buf, pos, hdr)
+    if (rc != 0) { return rc }
+    if (hdr.get(0) != MQTT_PUBLISH()) { return MQTT_ERR_PROTOCOL() }
+    let flags = hdr.get(1)
+    let qos = (flags / 2) % 4
+    let rlen = hdr.get(2)
+    let boff = hdr.get(3)
+    let bend = boff + rlen
+    if (boff + 2 > bend) { return MQTT_ERR_TRUNCATED() }
+    let tlen = buf.get(boff) * 256 + buf.get(boff + 1)
+    var cur = boff + 2
+    if (cur + tlen > bend) { return MQTT_ERR_TRUNCATED() }
+    out_topic.push(decode_slice(buf, cur, tlen))
+    cur = cur + tlen
+    if (qos > 0) {
+        if (cur + 2 > bend) { return MQTT_ERR_TRUNCATED() }
+        cur = cur + 2
+    }
+    for (cur < bend) {
+        out_payload.push(buf.get(cur))
+        cur = cur + 1
+    }
+    return MQTT_OK()
+}

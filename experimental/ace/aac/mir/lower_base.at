@@ -15,6 +15,7 @@ use app.base_ir.add_function
 use app.base_ir.add_instruction
 use app.base_ir.add_slot
 use app.base_ir.aggregate_instruction
+use app.base_ir.clone_instruction
 use app.base_ir.binary_instruction
 use app.base_ir.list_len_instruction
 use app.base_ir.list_get_instruction
@@ -22,8 +23,10 @@ use app.base_ir.list_new_instruction
 use app.base_ir.list_place_instruction
 use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
+use app.base_ir.foreign_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
+use app.base_ir.global_take_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
@@ -35,16 +38,20 @@ use app.base_ir.not_detail
 use app.base_ir.unary_instruction
 use app.base_ir.list_remove_instruction
 use app.base_ir.list_push_instruction
+use app.base_ir.list_insert_instruction
 use app.base_ir.list_set_instruction
+use app.core_ops.list_insert_op
 use app.core_ops.list_set_op
 use app.base_ir.field_set_instruction
 use app.core_ops.field_set_op
+use app.core_ops.global_take_op
 use app.core_ops.list_len_op
 use app.core_ops.list_new_op
 use app.core_ops.list_get_op
 use app.core_ops.list_push_op
 use app.core_ops.list_remove_op
 use app.core_ops.platform_call_op
+use app.core_ops.foreign_call_op
 use app.core_ops.create_closure_op
 use app.core_ops.env_get_op
 use app.core_ops.call_closure_op
@@ -62,6 +69,34 @@ use app.base_ir.char_to_codepoint_instruction
 use app.base_ir.char_from_codepoint_instruction
 use app.base_ir.str_from_char_instruction
 use app.base_ir.text_display_instruction
+use app.base_ir.sched_spawn_instruction
+use app.base_ir.sched_send_instruction
+use app.base_ir.sched_ask_instruction
+use app.base_ir.sched_reply_instruction
+use app.base_ir.sched_stop_instruction
+use app.base_ir.sched_sleep_instruction
+use app.base_ir.sched_await_instruction
+use app.base_ir.sched_go_instruction
+use app.base_ir.sched_recv_instruction
+use app.base_ir.sched_port_instruction
+use app.base_ir.sched_stopping_instruction
+use app.base_ir.sched_future_instruction
+use app.base_ir.sched_detach_instruction
+use app.base_ir.sched_singleton_instruction
+use app.core_ops.sched_spawn_op
+use app.core_ops.sched_singleton_op
+use app.core_ops.sched_go_op
+use app.core_ops.sched_send_op
+use app.core_ops.sched_ask_op
+use app.core_ops.sched_reply_op
+use app.core_ops.sched_stop_op
+use app.core_ops.sched_sleep_op
+use app.core_ops.sched_future_op
+use app.core_ops.sched_detach_op
+use app.core_ops.sched_await_op
+use app.core_ops.sched_recv_op
+use app.core_ops.sched_port_op
+use app.core_ops.sched_stopping_op
 use app.core_ops.char_from_codepoint_op
 use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
@@ -104,13 +139,19 @@ use app.base_ir.local_slot
 use app.base_ir.outside_base_profile
 use app.base_ir.move_instruction
 use app.base_ir.parameter_slot
+use app.base_ir.owned_parameter_slot
 use app.base_ir.return_terminator
+use app.base_ir.lang_fail_terminator
+use app.base_ir.invoke_terminator
+use app.base_ir.raise_terminator
 use app.base_ir.slot_stride
 use app.base_ir.view_instruction
 use app.base_ir.str_char_at_instruction
 use app.base_ir.str_len_bytes_instruction
 use app.base_ir.str_to_owned_instruction
 use app.base_ir.str_len_instruction
+use app.base_ir.str_upper_instruction
+use app.base_ir.str_lower_instruction
 use app.base_ir.temporary_slot
 use app.binding.bind_budget
 use app.core_ops.binary_op
@@ -122,16 +163,21 @@ use app.core_ops.continue_exit
 use app.core_ops.exact_constant_op
 use app.core_ops.fallthrough_exit
 use app.core_ops.if_statement
+use app.core_ops.try_statement
 use app.core_ops.logical_op
 use app.core_ops.loop_statement
 use app.core_ops.read_op
 use app.core_ops.text_binary
 use app.core_ops.return_exit
+use app.core_ops.lang_fail_exit
+use app.core_ops.str_upper_op
+use app.core_ops.str_lower_op
 use app.core_ops.statement_stride
 use app.core_records.record_at
 use app.core_records.record_next
 use app.core_records.record_owns_resources
 use app.core_records.closure_shape_at
+use app.core_records.is_list
 use app.core_records.list_element_uses_place
 use app.numeric_literal.exact_literal_stride
 use app.numeric_literal.exact_scalar_word
@@ -224,12 +270,14 @@ fn declared_slot(views List<List<int>>, slots List<List<int>>, owner int, local 
     return invalid_mir_reference()
 }
 
+fn is_any_param_slot(role int) bool { return role == parameter_slot() || role == owned_parameter_slot() }
+
 // The k-th declared parameter lane of `target` (parameters precede locals).
 fn parameter_lane(views List<List<int>>, slots List<List<int>>, target int, k int) int {
     let first = index_first(views, slots_by_function(), target)
     if (first < 0) { return 0 }
     let row = first + k * slot_stride()
-    if (row >= paged_len(slots) || paged_get(slots, row) != target || paged_get(slots, row + 2) != parameter_slot()) { return 0 }
+    if (row >= paged_len(slots) || paged_get(slots, row) != target || !is_any_param_slot(paged_get(slots, row + 2))) { return 0 }
     return paged_get(slots, row + 1)
 }
 
@@ -251,6 +299,8 @@ fn borrow_text(slots List<List<int>>, instrs List<List<int>>, block int, owner i
 
 // A slice result is an expression-local view until stored in a binding.
 fn borrow_temporary_origin() int { return -2 }
+// A PLACE_GET result is a borrowed temp; storing/returning it materializes an owned copy.
+fn place_borrow_origin() int { return -3 }
 
 fn temporary_borrow(slots List<List<int>>, index int) bool {
     if (index < 0 || index >= paged_len(slots) / slot_stride()) { return false }
@@ -317,15 +367,82 @@ fn push_expr(work List<List<int>>, id int, stage int, first int, second int) int
 // Each expression produces one typed temporary. The stack records postfix
 // work explicitly, including the two continuations of a lazy expression.
 // The current block can change even while evaluating a call argument.
-// PLAN-1143 T-02B: the call-shaped tail of `lower_expression` (platform and
-// closure calls, closure creation, direct calls, and the slot every result
-// lands in), as its own function: the ownership analysis budget (16 MiB) is
-// bound by a function's CFG size times its slot count. Returns 0 when the
-// caller goes on, 1 to continue its work loop, like the `continue` it replaces.
-fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, instrs List<List<int>>, operands List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, fuel List<int>, deadline i64, results List<List<int>>, range List<int>, first int, expr int, op int, lane int, data int, block int, dst int) int {
-        if (op == platform_call_op() || op == call_closure_op()) {
+fn block_has_view_locals(view_locals List<List<int>>, block_id int) bool {
+    var i = 0
+    for (i + 2 < paged_len(view_locals)) {
+        if (paged_get(view_locals, i) == block_id) { return true }
+        i = i + 3
+    }
+    return false
+}
+
+fn emit_invoke_if_guarded(owner int, current List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, try_ctx List<List<int>>, active_hir int, block_parents List<List<int>>, view_locals List<List<int>>, borrowed List<List<int>>, expr int) int {
+    let n = paged_len(try_ctx)
+    if (n < 6) { return 0 }
+    let unwind_bb = paged_get(try_ctx, n - 6)
+    if (unwind_bb < 0) { return 0 }
+    let err_slot = paged_get(try_ctx, n - 5)
+    let try_hir = paged_get(try_ctx, n - 2)
+    let cont_bb = add_block(blocks, owner, active_hir)
+    var need_tramp = paged_len(borrowed) > 0
+    var cur_b = active_hir
+    for (cur_b >= 0 && cur_b != try_hir) {
+        if (block_has_view_locals(view_locals, cur_b)) { need_tramp = true; break }
+        cur_b = parent_of_block(block_parents, cur_b)
+    }
+    var edge_unwind = unwind_bb
+    if (need_tramp) {
+        let tramp_bb = add_block(blocks, owner, active_hir)
+        var bi = paged_len(borrowed)
+        for (bi >= 2) {
+            let b_held = paged_get(borrowed, bi - 1)
+            let b_src = paged_get(borrowed, bi - 2)
+            release_borrow(slots, instrs, tramp_bb, b_held, b_src, expr)
+            bi = bi - 2
+        }
+        var cb2 = active_hir
+        for (cb2 >= 0 && cb2 != try_hir) {
+            emit_block_view_ends(view_locals, cb2, tramp_bb, instrs, -1)
+            cb2 = parent_of_block(block_parents, cb2)
+        }
+        let st2 = finish_block(blocks, tramp_bb, jump_terminator(), -1, unwind_bb, -1)
+        if (st2 != 0) { return st2 }
+        edge_unwind = tramp_bb
+    }
+    let st = finish_block(blocks, paged_get(current, 0), invoke_terminator(), err_slot, cont_bb, edge_unwind)
+    if (st != 0) { return st }
+    paged_set(current, 0, cont_bb)
+    return 0
+}
+
+fn find_catch_slot(views List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, owner int, catch_blk int, local_rows List<int>, fuel List<int>, deadline i64) int {
+    let owner_def = paged_get(functions, owner * function_stride())
+    var best_ast = -1
+    var i = 0
+    for (i + 3 < paged_len(locals)) {
+        if (paged_get(locals, i) == owner_def && paged_get(locals, i + 3) == -3) {
+            let ast_row = paged_get(locals, i + 1)
+            if (ast_row < catch_blk && catch_blk - ast_row <= 8 && ast_row > best_ast) {
+                best_ast = ast_row
+            }
+        }
+        i = i + 4
+    }
+    if (best_ast < 0) { return -1 }
+    return declared_slot(views, slots, owner, best_ast, local_rows, fuel, deadline)
+}
+
+// PLAN-1143 T-02B: the call-shaped tail of `lower_expression` (platform,
+// foreign and closure calls, closure creation, direct calls, and the slot
+// every result lands in), as its own function: the ownership analysis budget
+// (16 MiB) is bound by a function's CFG size times its slot count. Returns 0
+// when the caller goes on, 1 to continue its work loop, like `continue`.
+fn lower_call_instruction(owner int, current List<List<int>>, views List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, try_ctx List<List<int>>, active_hir int, block_parents List<List<int>>, view_locals List<List<int>>, fuel List<int>, deadline i64, results List<List<int>>, range List<int>, first int, expr int, op int, lane int, data int, block_in int, dst int) int {
+    var block = block_in
+        if (op == platform_call_op() || op == call_closure_op() || op == foreign_call_op()) {
             let begin = paged_len(operands)
             var operation = platform_call_instruction()
+            if (op == foreign_call_op()) { operation = foreign_call_instruction() }
             var base = data
             var first_arg = first
             if (op == call_closure_op()) {
@@ -335,12 +452,33 @@ fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>
                 first_arg = first + 1
             }
             let count = paged_len(results) - first_arg
+            var shape = -1
+            if (op == call_closure_op()) { shape = closure_shape_at(recs, slot_lane(slots, base)) }
             var at = 0
             for (at < count) {
-                paged_push(operands, paged_get(results, first_arg + at))
+                var arg_slot = paged_get(results, first_arg + at)
+                if (shape >= 0) {
+                    let wanted = paged_get(recs, shape + 6 + at * 2)
+                    let actual = lane_of(slots, arg_slot)
+                    if (wanted == text_view_type() && (actual == owned_text_type() || temporary_borrow(slots, arg_slot))) {
+                        arg_slot = borrow_text(slots, instrs, block, owner, arg_slot, expr)
+                    }
+                }
+                if (op == foreign_call_op()) {
+                    let actual = lane_of(slots, arg_slot)
+                    if (actual == owned_text_type() || temporary_borrow(slots, arg_slot)) {
+                        arg_slot = borrow_text(slots, instrs, block, owner, arg_slot, expr)
+                    }
+                }
+                paged_push(operands, arg_slot)
                 at = at + 1
             }
             add_instruction(instrs, block, operation, dst, base, begin, count, expr)
+            if (op == call_closure_op()) {
+                let inv_st = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, paged_new(), expr)
+                if (inv_st != 0) { return inv_st }
+                block = paged_get(current, 0)
+            }
             at = 0
             for (at < count) {
                 let value = paged_get(operands, begin + at)
@@ -349,7 +487,7 @@ fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>
             }
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
-        return 1
+            return 1
         }
         if (op == create_closure_op()) {
             // PLAN-1142 T-06: the capture arguments were evaluated through
@@ -370,7 +508,17 @@ fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>
             add_instruction(instrs, block, create_closure_instruction(), dst, target, begin, count, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
-        return 1
+            return 1
+        }
+        if (op == global_take_op()) {
+            let access = global_access_of(globals, data)
+            if (access < 0 || access + 1 >= paged_len(globals)) { return invalid_mir_reference() }
+            let cell = paged_get(globals, access + 1)
+            let cell_dst = temp_slot(slots, owner, lane, spare, bound)
+            add_instruction(instrs, block, global_take_instruction(), cell_dst, cell, -1, -1, expr)
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, cell_dst)
+            return 1
         }
         if (op == call_op()) {
             // PLAN-1142 T-05: a getter/setter intrinsic is a module cell
@@ -389,7 +537,7 @@ fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>
                 }
                 for (paged_len(results) > first) { paged_pop(results) }
                 paged_push(results, cell_dst)
-        return 1
+                return 1
             }
             let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
             if (target < 0) { return target }
@@ -432,6 +580,9 @@ fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>
                 k = k + 1
             }
             add_instruction(instrs, block, call_instruction(), dst, target, begin, count, expr)
+            let inv_st = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, borrowed, expr)
+            if (inv_st != 0) { return inv_st }
+            block = paged_get(current, 0)
             for (paged_len(borrowed) > 0) {
                 let held = paged_pop(borrowed)
                 let source = paged_pop(borrowed)
@@ -502,7 +653,7 @@ fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>
     return 0
 }
 
-fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, fuel List<int>, deadline i64) int {
+fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, try_ctx List<List<int>>, active_hir int, block_parents List<List<int>>, view_locals List<List<int>>, fuel List<int>, deadline i64) int {
     var work = paged_new()
     var results = paged_new()
     var range = List<int>.new()
@@ -523,7 +674,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         let op = paged_get(exprs, row + 2)
         let lane = paged_get(exprs, row + 3)
         let data = paged_get(exprs, row + 4)
-        let block = paged_get(current, 0)
+        var block = paged_get(current, 0)
         if (stage == 0) {
             if (op == constant_op() || op == char_literal_op() || op == exact_constant_op() || op == read_op()) {
                 if (op == read_op()) {
@@ -533,7 +684,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                     // A scalar is copied by value, so a temporary copy of it
                     // before every use added a slot and an instruction per
                     // read without changing what the instruction sees.
-                    if (record_at(recs, lane) >= 0 || lane == owned_text_type() || scalar(lane)) {
+                    if (record_at(recs, lane) >= 0 || lane == owned_text_type() || scalar(lane) || lane == text_view_type()) {
                         // Record and owned-text reads fold to the local slot:
                         // copies of owned values are moves (AV rejects COPY of
                         // owned types), and a read must not consume the local.
@@ -582,16 +733,16 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, lhs, 0, 0, 0)
                 continue
             }
-            if (op != create_closure_op() && op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != console_eprint_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
+            if (op != create_closure_op() && op != call_op() && op != global_take_op() && op != call_closure_op() && op != platform_call_op() && op != foreign_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != str_upper_op() && op != str_lower_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != list_insert_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != console_eprint_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op) && !(op >= sched_spawn_op() && op <= sched_stopping_op())) { return outside_base_profile() }
             push_expr(work, expr, 1, paged_len(results), 0)
-            if (op == list_new_op() || op == option_none_op()) { continue }
+            if (op == list_new_op() || op == option_none_op() || op == global_take_op() || op == sched_recv_op() || op == sched_port_op() || op == sched_stopping_op()) { continue }
             if (op == record_view_op()) {
                 // Borrow views fold to their base expression (the owned
                 // value satisfies the borrowed-view position directly).
                 push_expr(work, data, 0, 0, 0)
                 continue
             }
-            if (op == text_length_op() || op == char_to_codepoint_op() || op == len_bytes_op() || op == clone_op() || op == list_len_op() || op == option_some_op() || op == result_ok_pack_op() || op == result_err_pack_op() || op == not_op() || op == neg_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_to_owned_op() || op == text_display_op() || op == console_print_op() || op == console_eprint_op()) {
+            if (op == text_length_op() || op == char_to_codepoint_op() || op == len_bytes_op() || op == clone_op() || op == str_upper_op() || op == str_lower_op() || op == list_len_op() || op == option_some_op() || op == result_ok_pack_op() || op == result_err_pack_op() || op == not_op() || op == neg_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_to_owned_op() || op == text_display_op() || op == console_print_op() || op == console_eprint_op()) {
                 push_expr(work, data, 0, 0, 0)
                 continue
             }
@@ -613,8 +764,10 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             index_range(views, argument_index(), expr, range)
             let count = range.get(1)
             if (!account(fuel, deadline, count)) { return bind_budget() }
+            var min_k = 0
+            if (op == sched_go_op() || op == sched_spawn_op() || op == sched_singleton_op()) { min_k = 1 }
             var k = count
-            for (k > 0) {
+            for (k > min_k) {
                 k = k - 1
                 let at = paged_get(views, range.get(0) + k)
                 push_expr(work, paged_get(args, at + 1), 0, 0, 0)
@@ -789,9 +942,11 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             // the returned slot reference.
             let root = paged_get(results, first)
             let supplied = paged_len(results) - first
-            if (op == list_set_op()) {
+            if (op == list_set_op() || op == list_insert_op()) {
                 if (supplied != 3) { return invalid_mir_reference() }
-                add_instruction(instrs, block, list_set_instruction(), root, root, paged_get(results, first + 1), paged_get(results, first + 2), expr)
+                var ins_op = list_set_instruction()
+                if (op == list_insert_op()) { ins_op = list_insert_instruction() }
+                add_instruction(instrs, block, ins_op, root, root, paged_get(results, first + 1), paged_get(results, first + 2), expr)
             } else {
                 if (supplied != 2) { return invalid_mir_reference() }
                 add_instruction(instrs, block, list_push_instruction(), root, root, paged_get(results, first + 1), -1, expr)
@@ -809,21 +964,29 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == list_get_op()) {
-            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 2) { return invalid_mir_reference() }
             let base = paged_get(results, first)
             let index = paged_get(results, first + 1)
+            var dst = -1
             if (list_element_uses_place(recs, lane)) {
                 // The aggregates wire reads owned elements through a
                 // validated place into a temporary.
+                dst = add_slot(slots, owner, lane, temporary_slot(), place_borrow_origin())
                 let place = add_slot(slots, owner, slot_lane(slots, base), list_place_slot(), -1)
                 add_instruction(instrs, block, list_place_instruction(), place, base, index, -1, expr)
+                let inv_lp = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, paged_new(), expr)
+                if (inv_lp != 0) { return inv_lp }
+                block = paged_get(current, 0)
                 add_instruction(instrs, block, place_get_instruction(), dst, place, -1, -1, expr)
             } else {
+                dst = temp_slot(slots, owner, lane, spare, bound)
                 let owned = record_owns_resources(recs, lane, fuel, deadline)
                 if (owned < 0) { return owned }
                 if (owned > 0) { return outside_base_profile() }
                 add_instruction(instrs, block, list_get_instruction(), dst, base, index, -1, expr)
+                let inv_st = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, paged_new(), expr)
+                if (inv_st != 0) { return inv_st }
+                block = paged_get(current, 0)
             }
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
@@ -858,12 +1021,34 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             paged_push(results, dst)
             continue
         }
+        if (op == str_upper_op() || op == str_lower_op()) {
+            let dst = temp_slot(slots, owner, owned_text_type(), spare, bound)
+            if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+            let source_slot = paged_get(results, first)
+            let source_view = borrow_text(slots, instrs, block, owner, source_slot, expr)
+            var instr_code = str_upper_instruction()
+            if (op == str_lower_op()) { instr_code = str_lower_instruction() }
+            add_instruction(instrs, block, instr_code, dst, source_view, -1, -1, expr)
+            release_borrow(slots, instrs, block, source_view, source_slot, expr)
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, dst)
+            continue
+        }
         if (op == clone_op() || op == text_to_owned_op()) {
             let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
-            let source_view = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
-            add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
-            release_borrow(slots, instrs, block, source_view, paged_get(results, first), expr)
+            let source_slot = paged_get(results, first)
+            if (op == text_to_owned_op() || lane == owned_text_type() || lane == text_view_type()) {
+                let source_view = borrow_text(slots, instrs, block, owner, source_slot, expr)
+                add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
+                release_borrow(slots, instrs, block, source_view, source_slot, expr)
+            } else {
+                if (list_element_uses_place(recs, lane)) {
+                    add_instruction(instrs, block, clone_instruction(), dst, source_slot, -1, -1, expr)
+                } else {
+                    add_instruction(instrs, block, copy_instruction(), dst, source_slot, -1, -1, expr)
+                }
+            }
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
             continue
@@ -958,6 +1143,98 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             paged_push(results, written)
             continue
         }
+        if (op >= sched_spawn_op() && op <= sched_stopping_op()) {
+            if (op == sched_spawn_op() || op == sched_singleton_op()) {
+                let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+                if (target < 0) { return target }
+                if (paged_len(results) - first < 1) { return invalid_mir_reference() }
+                let cap_slot = paged_get(results, first)
+                let count = paged_len(results) - first - 1
+                let begin = paged_len(operands)
+                paged_push(operands, cap_slot)
+                var i = 0
+                for (i < count) {
+                    paged_push(operands, paged_get(results, first + 1 + i))
+                    i = i + 1
+                }
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                var instr = sched_spawn_instruction()
+                if (op == sched_singleton_op()) { instr = sched_singleton_instruction() }
+                add_instruction(instrs, block, instr, dst, target, begin, count, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_go_op()) {
+                let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+                if (target < 0) { return target }
+                let count = paged_len(results) - first
+                var begin = -1
+                if (count > 0) {
+                    begin = paged_len(operands)
+                    var i = 0
+                    for (i < count) {
+                        paged_push(operands, paged_get(results, first + i))
+                        i = i + 1
+                    }
+                }
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                add_instruction(instrs, block, sched_go_instruction(), dst, target, begin, count, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_send_op() || op == sched_ask_op()) {
+                if (paged_len(results) - first != 2) { return invalid_mir_reference() }
+                let handle = paged_get(results, first)
+                let msg = paged_get(results, first + 1)
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                var instr = sched_send_instruction()
+                if (op == sched_ask_op()) { instr = sched_ask_instruction() }
+                add_instruction(instrs, block, instr, dst, handle, msg, -1, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_reply_op() || op == sched_stop_op() || op == sched_sleep_op() || op == sched_detach_op() || op == sched_future_op()) {
+                if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                let val = paged_get(results, first)
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                var instr = sched_reply_instruction()
+                if (op == sched_stop_op()) { instr = sched_stop_instruction() }
+                if (op == sched_sleep_op()) { instr = sched_sleep_instruction() }
+                if (op == sched_detach_op()) { instr = sched_detach_instruction() }
+                if (op == sched_future_op()) { instr = sched_future_instruction() }
+                add_instruction(instrs, block, instr, dst, val, -1, -1, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_await_op()) {
+                if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                let future = paged_get(results, first)
+                var dst_lane = lane
+                if (dst_lane == unit_type()) { dst_lane = integer_type() }
+                let dst = temp_slot(slots, owner, dst_lane, spare, bound)
+                add_instruction(instrs, block, sched_await_instruction(), dst, future, -1, -1, expr)
+                let inv_st = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, paged_new(), expr)
+                if (inv_st != 0) { return inv_st }
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_recv_op() || op == sched_port_op() || op == sched_stopping_op()) {
+                if (paged_len(results) != first) { return invalid_mir_reference() }
+                let dst = temp_slot(slots, owner, lane, spare, bound)
+                var instr = sched_recv_instruction()
+                if (op == sched_port_op()) { instr = sched_port_instruction() }
+                if (op == sched_stopping_op()) { instr = sched_stopping_instruction() }
+                add_instruction(instrs, block, instr, dst, -1, -1, -1, expr)
+                paged_push(results, dst)
+                continue
+            }
+            return outside_base_profile()
+        }
         if (op == char_to_codepoint_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_display_op()) {
             let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
@@ -988,13 +1265,47 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             slot_origin = borrow_temporary_origin()
         }
         let dst = add_slot(slots, owner, destination_lane, temporary_slot(), slot_origin)
-        let lower_call_instruction_status = lower_call_instruction(owner, views, args, recs, functions, slots, instrs, operands, globals, spare, bound, fuel, deadline, results, range, first, expr, op, lane, data, block, dst)
+        let lower_call_instruction_status = lower_call_instruction(owner, current, views, args, recs, functions, slots, blocks, instrs, operands, globals, spare, bound, try_ctx, active_hir, block_parents, view_locals, fuel, deadline, results, range, first, expr, op, lane, data, block, dst)
         if (lower_call_instruction_status == 1) { continue }
+        if (lower_call_instruction_status < 0) { return lower_call_instruction_status }
         for (paged_len(results) > first) { paged_pop(results) }
         paged_push(results, dst)
     }
     if (paged_len(results) != 1) { return invalid_mir_reference() }
     return paged_get(results, 0)
+}
+
+fn emit_block_view_ends(view_locals List<List<int>>, hir_block int, mir_block int, instrs List<List<int>>, exclude_slot int) int {
+    var i = paged_len(view_locals) - 3
+    for (i >= 0) {
+        if (paged_get(view_locals, i) == hir_block) {
+            let vslot = paged_get(view_locals, i + 1)
+            let expr_id = paged_get(view_locals, i + 2)
+            if (vslot != exclude_slot) {
+                add_instruction(instrs, mir_block, borrow_end_instruction(), vslot, -1, -1, -1, expr_id)
+            }
+        }
+        i = i - 3
+    }
+    return 0
+}
+
+fn parent_of_block(block_parents List<List<int>>, hir_block int) int {
+    var i = paged_len(block_parents) - 3
+    for (i >= 0) {
+        if (paged_get(block_parents, i) == hir_block) { return paged_get(block_parents, i + 1) }
+        i = i - 3
+    }
+    return -1
+}
+
+fn is_loop_block(block_parents List<List<int>>, hir_block int) bool {
+    var i = paged_len(block_parents) - 3
+    for (i >= 0) {
+        if (paged_get(block_parents, i) == hir_block) { return paged_get(block_parents, i + 2) != 0 }
+        i = i - 3
+    }
+    return false
 }
 
 fn push_body(work List<List<int>>, source int, entry int, next int, stop int, repeat int) int {
@@ -1006,49 +1317,126 @@ fn push_body(work List<List<int>>, source int, entry int, next int, stop int, re
     return 0
 }
 
-fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
-    var work = paged_new()
+fn lower_hir_block(source int, owner int, entry_bb int, next int, stop int, repeat int, loop_depth int, try_ctx List<List<int>>, block_parents List<List<int>>, view_locals List<List<int>>, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, local_rows List<int>, fuel List<int>, deadline i64) int {
     var current = paged_new()
+    paged_push(current, entry_bb)
+    let block = indexed_id(views, hir_block_index(), source, 6, fuel, deadline)
+    if (block < 0) { return block }
     var range = List<int>.new()
     range.push(0)
     range.push(0)
-    var local_rows = List<int>.new()
-    local_rows.push(0)
-    local_rows.push(0)
-    var spare = paged_new()
-    var bound = List<int>.new()
-    bound.push(0)
-    paged_push(current, entry)
-    push_body(work, hir_entry, entry, -1, -1, -1)
-    for (paged_len(work) > 0) {
-        let repeat = paged_pop(work)
-        let stop = paged_pop(work)
-        let next = paged_pop(work)
-        paged_set(current, 0, paged_pop(work))
-        let source = paged_pop(work)
-        let block = indexed_id(views, hir_block_index(), source, 6, fuel, deadline)
-        if (block < 0) { return block }
-        index_range(views, statement_index(), source, range)
-        let count = range.get(1)
-        if (!account(fuel, deadline, count)) { return bind_budget() }
-        var k = 0
-        for (k < count) {
-            // Every temporary of the previous statement is dead here.
-            bound.set(0, paged_len(spare))
-            let at = paged_get(views, range.get(0) + k)
-            let op = paged_get(statements, at + 1)
-            let first = paged_get(statements, at + 2)
-            let second = paged_get(statements, at + 3)
-            let other = paged_get(statements, at + 4)
-            if (op == loop_statement()) {
-                let body = add_block(blocks, owner, second)
-                let after = add_block(blocks, owner, source)
-                let status = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, body, -1)
-                if (status != 0) { return status }
-                push_body(work, second, body, body, after, body)
-                paged_set(current, 0, after)
+    index_range(views, statement_index(), source, range)
+    let st_base = range.get(0)
+    let count = range.get(1)
+    if (!account(fuel, deadline, count)) { return bind_budget() }
+    var k = 0
+    for (k < count) {
+        bound.set(0, paged_len(spare))
+        let at = paged_get(views, st_base + k)
+        let op = paged_get(statements, at + 1)
+        let first = paged_get(statements, at + 2)
+        let second = paged_get(statements, at + 3)
+        let other = paged_get(statements, at + 4)
+        if (op == loop_statement()) {
+            let body = add_block(blocks, owner, second)
+            let after = add_block(blocks, owner, source)
+            let status = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, body, -1)
+            if (status != 0) { return status }
+            paged_push(block_parents, second)
+            paged_push(block_parents, source)
+            paged_push(block_parents, 1)
+            let l_st = lower_hir_block(second, owner, body, body, after, body, loop_depth + 1, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+            if (l_st != 0) { return l_st }
+            paged_set(current, 0, after)
+        } else {
+            if (op == try_statement()) {
+                let try_blk = first
+                let catch_blk = second
+                let fin_blk = other
+                let after_bb = add_block(blocks, owner, source)
+                var outer_unwind = -1
+                var outer_err = -1
+                var outer_rethrow = -1
+                let tn = paged_len(try_ctx)
+                if (tn >= 6) {
+                    outer_unwind = paged_get(try_ctx, tn - 6)
+                    outer_err = paged_get(try_ctx, tn - 5)
+                    outer_rethrow = paged_get(try_ctx, tn - 4)
+                }
+                var fin_normal_bb = after_bb
+                var fin_unwind_bb = outer_unwind
+                var fin_err_slot = outer_err
+                if (fin_blk >= 0) {
+                    fin_normal_bb = add_block(blocks, owner, fin_blk)
+                    fin_unwind_bb = add_block(blocks, owner, fin_blk)
+                    fin_err_slot = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                }
+                var catch_bb = -1
+                var catch_err_slot = -1
+                if (catch_blk >= 0) {
+                    catch_bb = add_block(blocks, owner, catch_blk)
+                    catch_err_slot = find_catch_slot(views, functions, slots, locals, owner, catch_blk, local_rows, fuel, deadline)
+                    if (catch_err_slot < 0) {
+                        catch_err_slot = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                    }
+                }
+                var try_unwind_bb = fin_unwind_bb
+                var try_err_slot = fin_err_slot
+                if (catch_bb >= 0) {
+                    try_unwind_bb = catch_bb
+                    try_err_slot = catch_err_slot
+                }
+                let try_bb = add_block(blocks, owner, try_blk)
+                let st_t0 = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, try_bb, -1)
+                if (st_t0 != 0) { return st_t0 }
+                paged_push(block_parents, try_blk)
+                paged_push(block_parents, source)
+                paged_push(block_parents, 0)
+                paged_push(try_ctx, try_unwind_bb)
+                paged_push(try_ctx, try_err_slot)
+                paged_push(try_ctx, outer_rethrow)
+                paged_push(try_ctx, fin_blk)
+                paged_push(try_ctx, source)
+                paged_push(try_ctx, loop_depth)
+                let st_try = lower_hir_block(try_blk, owner, try_bb, fin_normal_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                var pop_i = 0
+                for (pop_i < 6) { paged_pop(try_ctx); pop_i = pop_i + 1 }
+                if (st_try != 0) { return st_try }
+                if (catch_blk >= 0) {
+                    paged_push(block_parents, catch_blk)
+                    paged_push(block_parents, source)
+                    paged_push(block_parents, 0)
+                    paged_push(try_ctx, fin_unwind_bb)
+                    paged_push(try_ctx, fin_err_slot)
+                    paged_push(try_ctx, catch_err_slot)
+                    paged_push(try_ctx, fin_blk)
+                    paged_push(try_ctx, source)
+                    paged_push(try_ctx, loop_depth)
+                    let st_c = lower_hir_block(catch_blk, owner, catch_bb, fin_normal_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    pop_i = 0
+                    for (pop_i < 6) { paged_pop(try_ctx); pop_i = pop_i + 1 }
+                    if (st_c != 0) { return st_c }
+                }
+                if (fin_blk >= 0) {
+                    paged_push(block_parents, fin_blk)
+                    paged_push(block_parents, source)
+                    paged_push(block_parents, 0)
+                    let st_fn = lower_hir_block(fin_blk, owner, fin_normal_bb, after_bb, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    if (st_fn != 0) { return st_fn }
+                    let fin_unw_exit = add_block(blocks, owner, fin_blk)
+                    let st_fu = lower_hir_block(fin_blk, owner, fin_unwind_bb, fin_unw_exit, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    if (st_fu != 0) { return st_fu }
+                    if (outer_unwind >= 0) {
+                        let st_r = finish_block(blocks, fin_unw_exit, raise_terminator(), fin_err_slot, outer_unwind, outer_err)
+                        if (st_r != 0) { return st_r }
+                    } else {
+                        let st_f = finish_block(blocks, fin_unw_exit, lang_fail_terminator(), fin_err_slot, -1, -1)
+                        if (st_f != 0) { return st_f }
+                    }
+                }
+                paged_set(current, 0, after_bb)
             } else {
-                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, fuel, deadline)
+                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
                 if (value < 0) { return value }
                 if (op == if_statement()) {
                     let join = add_block(blocks, owner, source)
@@ -1056,9 +1444,17 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                     var no = join
                     if (other >= 0) {
                         no = add_block(blocks, owner, other)
-                        push_body(work, other, no, join, stop, repeat)
+                        paged_push(block_parents, other)
+                        paged_push(block_parents, source)
+                        paged_push(block_parents, 0)
+                        let st_no = lower_hir_block(other, owner, no, join, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                        if (st_no != 0) { return st_no }
                     }
-                    push_body(work, first, yes, join, stop, repeat)
+                    paged_push(block_parents, first)
+                    paged_push(block_parents, source)
+                    paged_push(block_parents, 0)
+                    let st_yes = lower_hir_block(first, owner, yes, join, stop, repeat, loop_depth, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    if (st_yes != 0) { return st_yes }
                     let status = finish_block(blocks, paged_get(current, 0), branch_terminator(), value, yes, no)
                     if (status != 0) { return status }
                     paged_set(current, 0, join)
@@ -1066,39 +1462,218 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                     if (op != eval_statement()) {
                         let dst = declared_slot(views, slots, owner, first, local_rows, fuel, deadline)
                         if (dst < 0) { return dst }
-                        let transfer = transfer_op(recs, slots, value, fuel, deadline)
-                        if (transfer < 0) { return transfer }
-                        add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
-                        release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                        let val_lane = slot_lane(slots, value)
+                        let dst_lane = slot_lane(slots, dst)
+                        if (dst_lane == text_view_type() && val_lane == owned_text_type()) {
+                            add_instruction(instrs, paged_get(current, 0), view_instruction(), dst, value, -1, -1, second)
+                            paged_push(view_locals, source)
+                            paged_push(view_locals, dst)
+                            paged_push(view_locals, second)
+                        } else {
+                            if (!is_list(recs, val_lane) && paged_get(slots, value * slot_stride() + 3) == place_borrow_origin()) {
+                                if (val_lane == owned_text_type()) {
+                                    let held = borrow_text(slots, instrs, paged_get(current, 0), owner, value, second)
+                                    add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), dst, held, -1, -1, second)
+                                    release_borrow(slots, instrs, paged_get(current, 0), held, value, second)
+                                } else {
+                                    add_instruction(instrs, paged_get(current, 0), clone_instruction(), dst, value, -1, -1, second)
+                                }
+                            } else {
+                                let transfer = transfer_op(recs, slots, value, fuel, deadline)
+                                if (transfer < 0) { return transfer }
+                                add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
+                                release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                            }
+                        }
                     }
                 }
             }
-            k = k + 1
         }
-        let exit = paged_get(hir_blocks, block * 6 + 2)
-        if (exit == return_exit()) {
-            let result = paged_get(hir_blocks, block * 6 + 5)
-            var value = -1
+        k = k + 1
+    }
+    let exit = paged_get(hir_blocks, block * 6 + 2)
+    if (exit == return_exit() || exit == lang_fail_exit()) {
+        let result = paged_get(hir_blocks, block * 6 + 5)
+        var value = -1
+        if (result == -2 && exit == lang_fail_exit()) {
+            let tn_r = paged_len(try_ctx)
+            var rethrow_src = -1
+            if (tn_r >= 6) { rethrow_src = paged_get(try_ctx, tn_r - 4) }
+            if (rethrow_src < 0) { return invalid_mir_reference() }
+            let rt_tmp = temp_slot(slots, owner, owned_text_type(), spare, bound)
+            let held_r = borrow_text(slots, instrs, paged_get(current, 0), owner, rethrow_src, source)
+            add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), rt_tmp, held_r, -1, -1, source)
+            release_borrow(slots, instrs, paged_get(current, 0), held_r, rethrow_src, source)
+            value = rt_tmp
+        } else {
             if (result < 0) {
                 value = temp_slot(slots, owner, unit_type(), spare, bound)
             } else {
-                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, fuel, deadline)
+                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, try_ctx, source, block_parents, view_locals, fuel, deadline)
                 if (value < 0) { return value }
+                if (paged_get(slots, value * slot_stride() + 3) == place_borrow_origin() && !is_list(recs, slot_lane(slots, value))) {
+                    let val_lane = slot_lane(slots, value)
+                    let owned = temp_slot(slots, owner, val_lane, spare, bound)
+                    if (val_lane == owned_text_type()) {
+                        let held = borrow_text(slots, instrs, paged_get(current, 0), owner, value, result)
+                        add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), owned, held, -1, -1, result)
+                        release_borrow(slots, instrs, paged_get(current, 0), held, value, result)
+                    } else {
+                        add_instruction(instrs, paged_get(current, 0), clone_instruction(), owned, value, -1, -1, result)
+                    }
+                    value = owned
+                }
             }
-            let status = finish_block(blocks, paged_get(current, 0), return_terminator(), value, -1, -1)
-            if (status != 0) { return status }
+        }
+        if (exit == lang_fail_exit()) {
+            let tn_f = paged_len(try_ctx)
+            var active_unw = -1
+            var active_err = -1
+            var active_try_src = -1
+            if (tn_f >= 6) {
+                active_unw = paged_get(try_ctx, tn_f - 6)
+                active_err = paged_get(try_ctx, tn_f - 5)
+                active_try_src = paged_get(try_ctx, tn_f - 2)
+            }
+            if (active_unw >= 0) {
+                var cb_f = source
+                for (cb_f >= 0 && cb_f != active_try_src) {
+                    emit_block_view_ends(view_locals, cb_f, paged_get(current, 0), instrs, -1)
+                    cb_f = parent_of_block(block_parents, cb_f)
+                }
+                let st_ra = finish_block(blocks, paged_get(current, 0), raise_terminator(), value, active_unw, active_err)
+                if (st_ra != 0) { return st_ra }
+                return 0
+            }
+        }
+        if (exit == return_exit() && paged_len(try_ctx) >= 6) {
+            if (result >= 0 && slot_lane(slots, value) != unit_type() && slot_lane(slots, value) != text_view_type()) {
+                let ret_save = add_slot(slots, owner, slot_lane(slots, value), temporary_slot(), -1)
+                let save_op = transfer_op(recs, slots, value, fuel, deadline)
+                if (save_op < 0) { return save_op }
+                add_instruction(instrs, paged_get(current, 0), save_op, ret_save, value, -1, 0, result)
+                value = ret_save
+            }
+            var saved = paged_new()
+            for (paged_len(try_ctx) >= 6) {
+                let s_ld = paged_pop(try_ctx)
+                let s_ts = paged_pop(try_ctx)
+                let s_fb = paged_pop(try_ctx)
+                let s_rt = paged_pop(try_ctx)
+                let s_es = paged_pop(try_ctx)
+                let s_uw = paged_pop(try_ctx)
+                paged_push(saved, s_uw)
+                paged_push(saved, s_es)
+                paged_push(saved, s_rt)
+                paged_push(saved, s_fb)
+                paged_push(saved, s_ts)
+                paged_push(saved, s_ld)
+                if (s_fb >= 0) {
+                    let fin_ret_bb = add_block(blocks, owner, s_fb)
+                    let st_fr = lower_hir_block(s_fb, owner, paged_get(current, 0), fin_ret_bb, stop, repeat, s_ld, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                    if (st_fr != 0) { return st_fr }
+                    paged_set(current, 0, fin_ret_bb)
+                }
+            }
+            for (paged_len(saved) >= 6) {
+                let r_ld = paged_pop(saved)
+                let r_ts = paged_pop(saved)
+                let r_fb = paged_pop(saved)
+                let r_rt = paged_pop(saved)
+                let r_es = paged_pop(saved)
+                let r_uw = paged_pop(saved)
+                paged_push(try_ctx, r_uw)
+                paged_push(try_ctx, r_es)
+                paged_push(try_ctx, r_rt)
+                paged_push(try_ctx, r_fb)
+                paged_push(try_ctx, r_ts)
+                paged_push(try_ctx, r_ld)
+            }
+        }
+        var excl = -1
+        if (result >= 0 && slot_lane(slots, value) == text_view_type()) { excl = value }
+        var cur_b = source
+        for (cur_b >= 0) {
+            emit_block_view_ends(view_locals, cur_b, paged_get(current, 0), instrs, excl)
+            cur_b = parent_of_block(block_parents, cur_b)
+        }
+        var term_code = return_terminator()
+        if (exit == lang_fail_exit()) { term_code = lang_fail_terminator() }
+        let status = finish_block(blocks, paged_get(current, 0), term_code, value, -1, -1)
+        if (status != 0) { return status }
+    } else {
+        var target = next
+        if (exit == break_exit()) { target = stop }
+        if (exit == continue_exit()) { target = repeat }
+        if (exit != fallthrough_exit() && target < 0) { return invalid_mir_reference() }
+        if (exit == break_exit() || exit == continue_exit()) {
+            if (paged_len(try_ctx) >= 6) {
+                var saved_lp = paged_new()
+                for (paged_len(try_ctx) >= 6) {
+                    let top_ld = paged_get(try_ctx, paged_len(try_ctx) - 1)
+                    if (top_ld < loop_depth) { break }
+                    let s_ld = paged_pop(try_ctx)
+                    let s_ts = paged_pop(try_ctx)
+                    let s_fb = paged_pop(try_ctx)
+                    let s_rt = paged_pop(try_ctx)
+                    let s_es = paged_pop(try_ctx)
+                    let s_uw = paged_pop(try_ctx)
+                    paged_push(saved_lp, s_uw)
+                    paged_push(saved_lp, s_es)
+                    paged_push(saved_lp, s_rt)
+                    paged_push(saved_lp, s_fb)
+                    paged_push(saved_lp, s_ts)
+                    paged_push(saved_lp, s_ld)
+                    if (s_fb >= 0) {
+                        let fin_lp_bb = add_block(blocks, owner, s_fb)
+                        let st_fl = lower_hir_block(s_fb, owner, paged_get(current, 0), fin_lp_bb, stop, repeat, s_ld, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
+                        if (st_fl != 0) { return st_fl }
+                        paged_set(current, 0, fin_lp_bb)
+                    }
+                }
+                for (paged_len(saved_lp) >= 6) {
+                    let r_ld = paged_pop(saved_lp)
+                    let r_ts = paged_pop(saved_lp)
+                    let r_fb = paged_pop(saved_lp)
+                    let r_rt = paged_pop(saved_lp)
+                    let r_es = paged_pop(saved_lp)
+                    let r_uw = paged_pop(saved_lp)
+                    paged_push(try_ctx, r_uw)
+                    paged_push(try_ctx, r_es)
+                    paged_push(try_ctx, r_rt)
+                    paged_push(try_ctx, r_fb)
+                    paged_push(try_ctx, r_ts)
+                    paged_push(try_ctx, r_ld)
+                }
+            }
+            var cur_b = source
+            for (cur_b >= 0) {
+                emit_block_view_ends(view_locals, cur_b, paged_get(current, 0), instrs, -1)
+                if (is_loop_block(block_parents, cur_b)) { break }
+                cur_b = parent_of_block(block_parents, cur_b)
+            }
         } else {
-            var target = next
-            if (exit == break_exit()) { target = stop }
-            if (exit == continue_exit()) { target = repeat }
-            if (exit != fallthrough_exit() && target < 0) { return invalid_mir_reference() }
-            if (target >= 0) {
-                let status = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, target, -1)
-                if (status != 0) { return status }
-            }
+            emit_block_view_ends(view_locals, source, paged_get(current, 0), instrs, -1)
+        }
+        if (target >= 0) {
+            let status = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, target, -1)
+            if (status != 0) { return status }
         }
     }
     return 0
+}
+
+fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, locals List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
+    var block_parents = paged_new()
+    var view_locals = paged_new()
+    var try_ctx = paged_new()
+    var local_rows = List<int>.new()
+    local_rows.push(0)
+    local_rows.push(0)
+    var spare = paged_new()
+    var bound = List<int>.new()
+    bound.push(0)
+    return lower_hir_block(hir_entry, owner, entry, -1, -1, -1, 0, try_ctx, block_parents, view_locals, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, spare, bound, local_rows, fuel, deadline)
 }
 
 pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
@@ -1141,8 +1716,15 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
             row = 0
             for (row < count) {
                 let at = paged_get(views, begin + row)
-                if (paged_get(locals, at + 3) == formal) {
-                    add_slot(slots, function, paged_get(locals, at + 2), parameter_slot(), paged_get(locals, at + 1))
+                let raw_formal = paged_get(locals, at + 3)
+                var formal_idx = raw_formal
+                var slot_role = parameter_slot()
+                if (raw_formal >= 1000000) {
+                    formal_idx = raw_formal - 1000000
+                    slot_role = owned_parameter_slot()
+                }
+                if (formal_idx == formal) {
+                    add_slot(slots, function, paged_get(locals, at + 2), slot_role, paged_get(locals, at + 1))
                     break
                 }
                 row = row + 1
@@ -1179,7 +1761,7 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
         let hir_entry = paged_get(defs, definition + 3)
         let entry = add_block(blocks, function, hir_entry)
         paged_set(functions, function * function_stride() + 3, entry)
-        let status = lower_body(hir_entry, function, entry, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
+        let status = lower_body(hir_entry, function, entry, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, locals, blocks, instrs, operands, constants, globals, fuel, deadline)
         if (status != 0) { return status }
         definition = definition + 4
     }

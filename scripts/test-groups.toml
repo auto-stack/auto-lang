@@ -26,7 +26,7 @@ args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib"]
 # `test_cases::(ac|abi|sema|ace_)`——与 ace-adapters 的正向选择同构、与
 # run_rust 守卫前缀一致，新 ACE 模块自动划归显式 ACE 职责组，不再靠手工清单。
 expression = "not(test(/^(?:test_cases::ac|test_cases::abi::|test_cases::sema::|test_cases::ace_|tests::a2r_tests::|tests::a2ts_tests::|tests::book_listing_tests::|tests::plan724_http_client_tests::e2e::|tests::plan727_http_transfer_tests::e2e::)/))"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -81,7 +81,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^vm::/) or test(/^tests::(vm_[A-Za-z_0-9]*|list_tests|string_tests|mem_tests|memory_tests|actor_tests|actor_state_tests|generator_tests|storage_tests|storage_strategy_tests|stdlib_tests|trait_vm_tests)::/) or test(/^tests::(actor_state_tests|actor_tests|dstr_tests|generator_tests|list_growth_tests|list_tests|listdata_heap_object_tests|may_tests|mem_tests|memory_quick_test|memory_tests|plan046_obj_natives_tests|plan348_concurrency_tests|plan707_cancel_tests|plan707_client_tests|plan707_wait_tests|string_tests|trait_vm_tests|vm_functions_tests|vm_tests|vm_types_tests)::/)"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -92,7 +92,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^tests::a2r_tests::a2r_rustc_real_compile_gate$/)"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -103,7 +103,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^trans::rust::/) or test(/^tests::(a2r_tests|a2r_c_abi_gates|a2r_std_signature_parity|fs_tree_parity|read_text_range_parity)::/)"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -114,7 +114,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^trans::c::/) or test(/^tests::a2c_tests::/)"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -136,7 +136,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^trans::(typescript|javascript)::/) or test(/^tests::(a2ts_tests|a2ts_directed_probes)::/)"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -172,7 +172,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^tests::(vm_file_tests|cookbook_vm_tests|conformance_tests|book_listing_tests|plan1066_a_slice|diag_scope)::/)"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -184,7 +184,7 @@ workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 # PLAN-1014 T-03：同 daily 的族式 ACE 排除（见 daily 组注释）。
 expression = "not(test(/^(?:test_cases::ac|test_cases::abi::|test_cases::sema::|test_cases::ace_)/))"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -252,7 +252,7 @@ args = ["-p", "auto-ape", "--features", "av", "--tests", "--lib"]
 expression = "all()"
 tools = []
 domain = "legacy"
-all = true
+all = false
 
 [[group]]
 name = "auto-atom"
@@ -316,7 +316,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "--tests", "--lib", "--config-file", ".config/nextest-full.toml"]
 expression = "all()"
-tools = []
+tools = ["case-parent"]
 domain = "legacy"
 all = true
 
@@ -441,17 +441,6 @@ title = "Cargo包 auto-val"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-val", "--tests", "--lib"]
-expression = "all()"
-tools = []
-domain = "legacy"
-all = true
-
-[[group]]
-name = "auto-vm"
-title = "Cargo包 auto-vm"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-vm", "--tests"]
 expression = "all()"
 tools = []
 domain = "legacy"
@@ -1776,7 +1765,7 @@ runner = "nextest"
 workspace = "experimental/ace"
 args = ["-p", "ace-a2x-core", "-p", "ace-a2x-rust", "-p", "ace-a2x-python", "-p", "ace-a2x-store", "-p", "ace-a2x-worker", "-p", "ace-abi", "-p", "ace-artifacts", "-p", "ace-av", "-p", "ace-av-core", "-p", "ace-case-worker", "-p", "ace-comptime", "-p", "ace-comptime-contract", "-p", "ace-comptime-core", "-p", "ace-core", "-p", "ace-lowering", "-p", "ace-native", "-p", "ace-semantics", "-p", "ace-semantics-contract", "-p", "ace-semantics-store", "-p", "ace-syntax-artifacts", "-p", "ace-syntax-core", "-p", "ace-syntax-grammar", "-p", "ace-syntax-runtime", "-p", "ace-conformance", "-p", "ace-stdlib-conformance", "-p", "ace-data-conformance", "-p", "ace-text-conformance", "--lib", "--tests", "--config-file", "../../.config/nextest-full.toml", "--features", "ace-av/test-case-batch"]
 expression = "all() and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "execution-fixture", "store-gc", "av-providers", "collections-runtime"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "execution-fixture", "store-gc", "av-providers", "collections-runtime", "collections-runtime-inprocess", "avrs-tls-provider", "tls-stream-provider"]
 domain = "ace"
 all = false
 

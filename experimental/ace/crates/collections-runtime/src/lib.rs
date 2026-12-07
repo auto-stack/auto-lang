@@ -11,6 +11,8 @@ extern crate ac_text_runtime;
 mod arena;
 mod json;
 mod physical;
+#[cfg(windows)]
+mod sched;
 #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 mod pio_1147;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2144,14 +2146,75 @@ pub unsafe extern "system" fn mn_coll_str_from_char(dst: *mut Cell, ch: i32) -> 
     })())
 }
 
+struct DisplayBuf {
+    bytes: [u8; 64],
+    len: usize,
+}
+
+impl core::fmt::Write for DisplayBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let src = s.as_bytes();
+        let avail = self.bytes.len().saturating_sub(self.len);
+        let take = src.len().min(avail);
+        self.bytes[self.len..self.len + take].copy_from_slice(&src[..take]);
+        self.len += take;
+        if take < src.len() {
+            Err(core::fmt::Error)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_display(dst: *mut Cell, bits: u64, signed: i32) -> i32 {
     status((|| {
         let mut out = 0i32;
-        let data = if signed != 0 {
-            ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out)
-        } else {
-            ac_text_runtime::ac_rt_own_display_u64(bits, &mut out)
+        let data = match signed {
+            0 => ac_text_runtime::ac_rt_own_display_u64(bits, &mut out),
+            1 => ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out),
+            2 => ac_text_runtime::ac_rt_own_display_bool(i32::from(bits != 0), &mut out),
+            3 => ac_text_runtime::ac_rt_own_display_f32(bits as u32 as i32, &mut out),
+            4 => {
+                let f = f64::from_bits(bits);
+                if f.is_nan() {
+                    ac_text_runtime::ac_rt_own_clone(b"NaN".as_ptr(), 3, &mut out)
+                } else if f.is_infinite() {
+                    if f > 0.0 {
+                        ac_text_runtime::ac_rt_own_clone(b"Infinity".as_ptr(), 8, &mut out)
+                    } else {
+                        ac_text_runtime::ac_rt_own_clone(b"-Infinity".as_ptr(), 9, &mut out)
+                    }
+                } else {
+                    let abs_f = if f < 0.0 { -f } else { f };
+                    let rounded = if abs_f < 1e15 {
+                        if f >= 0.0 {
+                            ((f + 0.5) as i64) as f64
+                        } else {
+                            ((f - 0.5) as i64) as f64
+                        }
+                    } else {
+                        f
+                    };
+                    let diff = if f >= rounded { f - rounded } else { rounded - f };
+                    if abs_f < 1e15 && diff < 1e-9 {
+                        ac_text_runtime::ac_rt_own_display_i64(rounded as i64, &mut out)
+                    } else {
+                        use core::fmt::Write;
+                        let mut buf = DisplayBuf {
+                            bytes: [0u8; 64],
+                            len: 0,
+                        };
+                        let _ = write!(&mut buf, "{f}");
+                        ac_text_runtime::ac_rt_own_clone(
+                            buf.bytes.as_ptr(),
+                            buf.len as i32,
+                            &mut out,
+                        )
+                    }
+                }
+            }
+            _ => ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out),
         };
         if data.is_null() {
             return Err(if out == ac_text_runtime::ERR_CANCELLED {
@@ -4391,4 +4454,77 @@ pub unsafe extern "system" fn mn_coll_dyn_result(
         mn_coll_abort(RESOURCE);
     }
     0
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1252: Capturing closure enter/leave + cooperative scheduler helpers
+// ---------------------------------------------------------------------------
+
+static mut CURRENT_ENV: u64 = 0;
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_closure_enter(
+    closure: *const Cell,
+    prev_env_out: *mut u64,
+) -> u64 {
+    let cur = *core::ptr::addr_of!(CURRENT_ENV);
+    write(prev_env_out, cur);
+    let c = read(closure);
+    if c.owned == 1 {
+        let Ok(p) = of_kind(c.bits, CLOSURE) else {
+            return 0;
+        };
+        if mn_coll_env_pin(c.bits) != 0 {
+            return 0;
+        }
+        *core::ptr::addr_of_mut!(CURRENT_ENV) = c.bits;
+        (*p).type_fp[0]
+    } else {
+        c.bits
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_closure_leave(closure: *const Cell, prev_env: u64) {
+    *core::ptr::addr_of_mut!(CURRENT_ENV) = prev_env;
+    let c = read(closure);
+    if c.owned == 1 {
+        let _ = mn_coll_env_unpin(c.bits);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_cur_env_get(dst: *mut Cell, field: u64) -> i32 {
+    let cur = *core::ptr::addr_of!(CURRENT_ENV);
+    mn_coll_env_get(dst, cur, field)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_frame_ptr_mut() -> *mut *mut Frame {
+    core::ptr::addr_of_mut!(STATE.frame)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_current_env_ptr_mut() -> *mut u64 {
+    core::ptr::addr_of_mut!(CURRENT_ENV)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_cell_clone_into(dst: *mut Cell, src: *const Cell) -> i32 {
+    mn_coll_clone(dst, src)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_cell_drop_slot(slot: *mut Cell) {
+    mn_coll_drop(slot);
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_write_out(buf: &[u8]) {
+    write_out(buf);
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_abort_exit(code: u32) -> ! {
+    ExitProcess(code)
 }

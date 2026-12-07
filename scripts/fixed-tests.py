@@ -55,8 +55,10 @@ def configuration(path=None):
         workspace = (ROOT / g['workspace']).resolve()
         if not workspace.is_relative_to(ROOT):
             raise ValueError('workspace escapes repository')
-        if g['domain'] != 'ace' and (g['workspace'].startswith('experimental/') or g['tools']):
-            raise ValueError('ACE tools/workspace in a legacy group')
+        if g['domain'] == 'legacy':
+            allowed = {'case-parent'} if g['runner'] == 'nextest' else set()
+            if g['workspace'].startswith('experimental/') or set(g['tools']) - allowed:
+                raise ValueError('ACE tools/workspace in a legacy group')
     linux = next((g for g in groups if g['name'] == 'ace-linux'), None)
     if linux is not None and (
             linux['domain'] != 'ace' or linux['runner'] != 'nextest'
@@ -85,11 +87,13 @@ def select(names, value, groups):
 def invocations(groups, test_name=None):
     merged = {}
     for g in groups:
-        key = (g['runner'], g['workspace'], tuple(g['args']), g['domain'], tuple(g['tools']),
+        distinct_tools = tuple(g['tools']) if g['domain'] == 'ace' else ()
+        key = (g['runner'], g['workspace'], tuple(g['args']), g['domain'], distinct_tools,
                g.get('file'), g.get('suite'), g.get('check'), g.get('target'),
                bool(g.get('respect_default_filter')), g.get('timeout_seconds'), g['name'] == 'ace-linux')
         if key not in merged:
-            merged[key] = {**g, 'groups': [], 'expressions': [], 'config_file': config_file(g)}
+            merged[key] = {**g, 'tools': [], 'groups': [], 'expressions': [], 'config_file': config_file(g)}
+        merged[key]['tools'] = list(dict.fromkeys(merged[key]['tools'] + g['tools']))
         merged[key]['groups'].append(g['name'])
         merged[key]['expressions'].append(g['expression'])
     for g in merged.values():
@@ -232,7 +236,7 @@ def invoke(argv, cwd, env, output, label, timeout=1800, preparation=False):
     return result, record
 
 
-def source_bindings(document, expected, output, inventory_runner=None):
+def source_bindings(document, expected, output, inventory_runner=None, *, tool_receipts=()):
     """Current selected wrappers' original input/check contract, shared by admission."""
     bound = [dict(r, recipe='language') for r in expected.values()]
     wrapper_names = ('tests::vm_file_tests::', 'tests::a2r_tests::', 'tests::a2c_tests::',
@@ -240,8 +244,19 @@ def source_bindings(document, expected, output, inventory_runner=None):
     needs_bindings = any(r['binary'] == 'auto-lang' and r['test'].startswith(wrapper_names) for r in bound)
     if needs_bindings:
         from input_inventory import discover_inputs, attach_inputs, verify_inputs
+        executable = 'auto-case.exe' if os.name == 'nt' else 'auto-case'
+        parents = [row for row in tool_receipts if row.get('tool') == 'case-parent'
+                   and row.get('path') and Path(row['path']).name == executable]
+        if len(parents) != 1:
+            raise ValueError('PREPARATION_REQUIRED: legacy wrapper selection needs one case-parent receipt')
+        parent = Path(parents[0]['path'])
+        if (not parent.is_absolute()
+                or not parent.resolve().is_relative_to((ROOT / 'target/test-groups/prepared').resolve())
+                or parent.parent.name != 'case-parent' or not parent.is_file()
+                or hashlib.sha256(parent.read_bytes()).hexdigest() != parents[0].get('sha256')):
+            raise ValueError('PREPARATION_REQUIRED: legacy input inventory case-parent artifact missing or changed')
         inventories = output / 'inputs'; inventories.mkdir(parents=True)
-        records = discover_inputs(inventories, document, inventory_runner)
+        records = discover_inputs(inventories, document, inventory_runner, case_parent=parent)
         binding_set = {'obligations': bound}
         attach_inputs(binding_set, {'inputs': records}, inventories)
         # PLAN-1066 T-08: the document-identity cross-check is an ACTIVE gate
@@ -252,7 +267,7 @@ def source_bindings(document, expected, output, inventory_runner=None):
     return bound
 
 
-def run_rust(group, output, env, ignored=False, discover_only=False, archive=None):
+def run_rust(group, output, env, ignored=False, discover_only=False, archive=None, *, tool_receipts=()):
     env = dict(env)
     env.pop('CARGO_TARGET_DIR', None)
     cwd = ROOT / group['workspace']
@@ -302,7 +317,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         raise ValueError('fixed group selected zero actual tests')
     # Preserve original wrapper child identities using their existing read-only
     # inventories, only when selected tests actually consume those wrappers.
-    bound = source_bindings(document, expected, output, inventory_runner)
+    bound = source_bindings(document, expected, output, inventory_runner, tool_receipts=tool_receipts)
     trace = output / 'trace'; trace.mkdir()
     trace_id = 'fixed-invocation'
     env = {**env, 'AUTO_TEST_TRACE_DIR': str(trace.resolve()), 'AUTO_TEST_TRACE_MODULE': trace_id}
@@ -948,7 +963,8 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
             print('Running ' + ', '.join(group['groups']), flush=True)
             archive = (entry or {}).get('archive')
             if group['runner'] == 'nextest':
-                result = run_rust(group, destination, env, args.ignored, args.discover_only, archive=archive)
+                result = run_rust(group, destination, env, args.ignored, args.discover_only,
+                                  archive=archive, tool_receipts=receipts)
             elif group['runner'] == 'python':
                 result = run_python(group, destination, env, args.discover_only)
             else:

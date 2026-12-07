@@ -1,0 +1,100 @@
+// PLAN-1247 T-02: AV/C `net` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_net_parse_ipv4_ok form=pure ret=bool
+bool avc_net_parse_ipv4_ok(const uint8_t* data, uint64_t len);
+bool __avc_net_parse_ipv4_ok_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_net_ipv4_octet form=pure ret=i32
+int avc_net_ipv4_octet(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_net_ipv4_octet_impl(const uint8_t* data, uint64_t len, int32_t idx);
+
+// auto-ffi-c fn avc_net_tcp_probe_closed form=pure ret=i32
+int avc_net_tcp_probe_closed(const uint8_t* data, uint64_t len, int32_t port);
+int __avc_net_tcp_probe_closed_impl(const uint8_t* data, uint64_t len, int32_t port);
+
+// --- IMPL ---
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+
+static int avc_parse_ipv4_parts(const char* s, uint8_t out[4]) {
+    int part = 0;
+    const char* p = s;
+    while (part < 4) {
+        if (*p < '0' || *p > '9') return -1;
+        if (p[0] == '0' && p[1] >= '0' && p[1] <= '9') return -1;
+        int val = 0;
+        int digits = 0;
+        while (*p >= '0' && *p <= '9') {
+            val = val * 10 + (*p - '0');
+            if (val > 255) return -1;
+            p++;
+            digits++;
+        }
+        if (digits == 0) return -1;
+        out[part++] = (uint8_t)val;
+        if (part < 4) {
+            if (*p != '.') return -1;
+            p++;
+        }
+    }
+    return (*p == '\0') ? 0 : -1;
+}
+
+bool __avc_net_parse_ipv4_ok_impl(const uint8_t* data, uint64_t len) {
+    char buf[4096];
+    if (avc_copy_cstr(data, len, buf, sizeof(buf)) != 0) return 0;
+    uint8_t octets[4];
+    return avc_parse_ipv4_parts(buf, octets) == 0 ? 1 : 0;
+}
+
+int __avc_net_ipv4_octet_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    if (idx < 0 || idx > 3) return -1;
+    char buf[4096];
+    int rc = avc_copy_cstr(data, len, buf, sizeof(buf));
+    if (rc != 0) return rc;
+    uint8_t octets[4];
+    if (avc_parse_ipv4_parts(buf, octets) != 0) return -2;
+    return (int)octets[idx];
+}
+
+int __avc_net_tcp_probe_closed_impl(const uint8_t* data, uint64_t len, int32_t port) {
+    if (port <= 0 || port > 65535) return -2;
+    char host[4096];
+    int rc = avc_copy_cstr(data, len, host, sizeof(host));
+    if (rc != 0) return rc;
+    uint8_t octets[4];
+    if (avc_parse_ipv4_parts(host, octets) != 0) return -2;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -8;
+    SOCKET fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd == INVALID_SOCKET) { WSACleanup(); return -8; }
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons((uint16_t)port);
+    memcpy(&sa.sin_addr, octets, 4);
+    int crc = connect(fd, (struct sockaddr*)&sa, (int)sizeof(sa));
+    closesocket(fd);
+    WSACleanup();
+    return (crc == 0) ? 0 : -8;
+#else
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -8;
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons((uint16_t)port);
+    memcpy(&sa.sin_addr, octets, 4);
+    int crc = connect(fd, (struct sockaddr*)&sa, (socklen_t)sizeof(sa));
+    close(fd);
+    return (crc == 0) ? 0 : -8;
+#endif
+}

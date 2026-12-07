@@ -208,6 +208,7 @@ pub fn unwired_reason(unit_key: &str, name: &str) -> Option<String> {
 const SYS_SYSCOMMON: &str = include_str!("../../../../../../../stdlib/ace/sys/syscommon.at");
 const SYS_SYSPLAT_WIN: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_win.at");
 const SYS_SYSPLAT_LNX: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx.at");
+const SYS_SYSPLAT_MAC: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_mac.at");
 const SYS_PATH: &str = include_str!("../../../../../../../stdlib/ace/sys/path.at");
 const SYS_FILE: &str = include_str!("../../../../../../../stdlib/ace/sys/file.at");
 const SYS_IO: &str = include_str!("../../../../../../../stdlib/ace/sys/io.at");
@@ -250,6 +251,8 @@ const SYS_SYSPLAT_WIN_PROC: &str =
     include_str!("../../../../../../../stdlib/ace/sys/sysplat_win_proc.at");
 const SYS_SYSPLAT_LNX_PROC: &str =
     include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx_proc.at");
+const SYS_SYSPLAT_MAC_PROC: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_mac_proc.at");
 /// PLAN-1233: TTY inspection & raw-mode control.
 const SYS_TTY: &str = include_str!("../../../../../../../stdlib/ace/sys/tty.at");
 /// PLAN-1233: opt-in signal platform shim (CAP_SIGNAL = "platform.signal").
@@ -383,6 +386,42 @@ const ASM_BINENC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/as
 const ASM_JSONWRITER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jsonwriter.at");
 /// PLAN-1246: pure-Auto zero-OS database contract & in-memory SQL engine.
 const ASM_DB_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/db.at");
+/// PLAN-1247: pure-Auto zero-OS standard spec adapters & contract helpers.
+const ASM_SPECS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/specs.at");
+/// PLAN-1276: pure-Auto zero-OS YAML 1.2 core subset parser/emitter.
+const ASM_YAML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/yaml.at");
+/// PLAN-1276: pure-Auto zero-OS streaming XML 1.0 + namespace parser/escaper.
+const ASM_XML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/xml.at");
+/// PLAN-1276: pure-Auto zero-OS TOML v1.0 parser/emitter.
+const ASM_TOML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/toml.at");
+/// PLAN-1276: pure-Auto zero-OS MIME & multipart/form-data codec.
+const ASM_MIME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mime.at");
+const ASM_BIGINT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/bigint.at");
+const ASM_DECIMAL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/decimal.at");
+const ASM_STATS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/stats.at");
+const ASM_LINALG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/linalg.at");
+const ASM_PROTOBUF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/protobuf.at");
+const ASM_HPACK_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/hpack.at");
+const ASM_HTTP2_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/http2.at");
+const ASM_LZ4_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/lz4.at");
+const ASM_ZSTD_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/zstd.at");
+const ASM_JWT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jwt.at");
+const ASM_TOTP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/totp.at");
+const ASM_MCU_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mcu.at");
+const ASM_NOALLOC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/noalloc.at");
+const ASM_CRC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/crc.at");
+const ASM_COBS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cobs.at");
+const ASM_SLIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/slip.at");
+const ASM_MQTT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mqtt.at");
+const ASM_MODBUS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/modbus.at");
+const ASM_HAL_SPECS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/hal_specs.at");
+const ASM_GLOB_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/glob.at");
+const ASM_DIFF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/diff.at");
+const ASM_TEMPLATE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/template.at");
+const ASM_WCWIDTH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/wcwidth.at");
+const ASM_METRICS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/metrics.at");
+const ASM_TRACE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/trace.at");
+const ASM_PGWIRE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/pgwire.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -442,6 +481,37 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("binenc.at".to_string(), ASM_BINENC_PUBLIC.to_string()),
         ("jsonwriter.at".to_string(), ASM_JSONWRITER_PUBLIC.to_string()),
         ("db.at".to_string(), ASM_DB_PUBLIC.to_string()),
+        ("specs.at".to_string(), ASM_SPECS_PUBLIC.to_string()),
+        ("yaml.at".to_string(), ASM_YAML_PUBLIC.to_string()),
+        ("xml.at".to_string(), ASM_XML_PUBLIC.to_string()),
+        ("toml.at".to_string(), ASM_TOML_PUBLIC.to_string()),
+        ("mime.at".to_string(), ASM_MIME_PUBLIC.to_string()),
+        ("bigint.at".to_string(), ASM_BIGINT_PUBLIC.to_string()),
+        ("decimal.at".to_string(), ASM_DECIMAL_PUBLIC.to_string()),
+        ("stats.at".to_string(), ASM_STATS_PUBLIC.to_string()),
+        ("linalg.at".to_string(), ASM_LINALG_PUBLIC.to_string()),
+        ("protobuf.at".to_string(), ASM_PROTOBUF_PUBLIC.to_string()),
+        ("hpack.at".to_string(), ASM_HPACK_PUBLIC.to_string()),
+        ("http2.at".to_string(), ASM_HTTP2_PUBLIC.to_string()),
+        ("lz4.at".to_string(), ASM_LZ4_PUBLIC.to_string()),
+        ("zstd.at".to_string(), ASM_ZSTD_PUBLIC.to_string()),
+        ("jwt.at".to_string(), ASM_JWT_PUBLIC.to_string()),
+        ("totp.at".to_string(), ASM_TOTP_PUBLIC.to_string()),
+        ("mcu.at".to_string(), ASM_MCU_PUBLIC.to_string()),
+        ("noalloc.at".to_string(), ASM_NOALLOC_PUBLIC.to_string()),
+        ("crc.at".to_string(), ASM_CRC_PUBLIC.to_string()),
+        ("cobs.at".to_string(), ASM_COBS_PUBLIC.to_string()),
+        ("slip.at".to_string(), ASM_SLIP_PUBLIC.to_string()),
+        ("mqtt.at".to_string(), ASM_MQTT_PUBLIC.to_string()),
+        ("modbus.at".to_string(), ASM_MODBUS_PUBLIC.to_string()),
+        ("hal_specs.at".to_string(), ASM_HAL_SPECS_PUBLIC.to_string()),
+        ("glob.at".to_string(), ASM_GLOB_PUBLIC.to_string()),
+        ("diff.at".to_string(), ASM_DIFF_PUBLIC.to_string()),
+        ("template.at".to_string(), ASM_TEMPLATE_PUBLIC.to_string()),
+        ("wcwidth.at".to_string(), ASM_WCWIDTH_PUBLIC.to_string()),
+        ("metrics.at".to_string(), ASM_METRICS_PUBLIC.to_string()),
+        ("trace.at".to_string(), ASM_TRACE_PUBLIC.to_string()),
+        ("pgwire.at".to_string(), ASM_PGWIRE_PUBLIC.to_string()),
     ]
 }
 
@@ -455,6 +525,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("syscommon.at".to_string(), SYS_SYSCOMMON.to_string()),
         ("sysplat_win.at".to_string(), SYS_SYSPLAT_WIN.to_string()),
         ("sysplat_lnx.at".to_string(), SYS_SYSPLAT_LNX.to_string()),
+        ("sysplat_mac.at".to_string(), SYS_SYSPLAT_MAC.to_string()),
         ("path.at".to_string(), SYS_PATH.to_string()),
         ("file.at".to_string(), SYS_FILE.to_string()),
         ("io.at".to_string(), SYS_IO.to_string()),
@@ -471,6 +542,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
         ("sysplat_win_proc.at".to_string(), SYS_SYSPLAT_WIN_PROC.to_string()),
         ("sysplat_lnx_proc.at".to_string(), SYS_SYSPLAT_LNX_PROC.to_string()),
+        ("sysplat_mac_proc.at".to_string(), SYS_SYSPLAT_MAC_PROC.to_string()),
         ("tty.at".to_string(), SYS_TTY.to_string()),
     ]
 }
@@ -560,6 +632,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
         && (matches!(id, "syscommon" if source == SYS_SYSCOMMON)
             || matches!(id, "sysplat_win" if source == SYS_SYSPLAT_WIN)
             || matches!(id, "sysplat_lnx" if source == SYS_SYSPLAT_LNX)
+            || matches!(id, "sysplat_mac" if source == SYS_SYSPLAT_MAC)
             || matches!(id, "path" if source == SYS_PATH)
             || matches!(id, "file" if source == SYS_FILE)
             || matches!(id, "io" if source == SYS_IO)
@@ -576,6 +649,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
             || matches!(id, "sysplat_win_proc" if source == SYS_SYSPLAT_WIN_PROC)
             || matches!(id, "sysplat_lnx_proc" if source == SYS_SYSPLAT_LNX_PROC)
+            || matches!(id, "sysplat_mac_proc" if source == SYS_SYSPLAT_MAC_PROC)
             || matches!(id, "tty" if source == SYS_TTY)
             || matches!(id, "sysplat_sig" if source == SYS_SYSPLAT_SIG)
             || matches!(id, "signal" if source == SYS_SIGNAL)
@@ -678,6 +752,37 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "binenc" if source == ASM_BINENC_PUBLIC)
         || matches!(id, "jsonwriter" if source == ASM_JSONWRITER_PUBLIC)
         || matches!(id, "db" if source == ASM_DB_PUBLIC)
+        || matches!(id, "specs" if source == ASM_SPECS_PUBLIC)
+        || matches!(id, "yaml" if source == ASM_YAML_PUBLIC)
+        || matches!(id, "xml" if source == ASM_XML_PUBLIC)
+        || matches!(id, "toml" if source == ASM_TOML_PUBLIC)
+        || matches!(id, "mime" if source == ASM_MIME_PUBLIC)
+        || matches!(id, "bigint" if source == ASM_BIGINT_PUBLIC)
+        || matches!(id, "decimal" if source == ASM_DECIMAL_PUBLIC)
+        || matches!(id, "stats" if source == ASM_STATS_PUBLIC)
+        || matches!(id, "linalg" if source == ASM_LINALG_PUBLIC)
+        || matches!(id, "protobuf" if source == ASM_PROTOBUF_PUBLIC)
+        || matches!(id, "hpack" if source == ASM_HPACK_PUBLIC)
+        || matches!(id, "http2" if source == ASM_HTTP2_PUBLIC)
+        || matches!(id, "lz4" if source == ASM_LZ4_PUBLIC)
+        || matches!(id, "zstd" if source == ASM_ZSTD_PUBLIC)
+        || matches!(id, "jwt" if source == ASM_JWT_PUBLIC)
+        || matches!(id, "totp" if source == ASM_TOTP_PUBLIC)
+        || matches!(id, "mcu" if source == ASM_MCU_PUBLIC)
+        || matches!(id, "noalloc" if source == ASM_NOALLOC_PUBLIC)
+        || matches!(id, "crc" if source == ASM_CRC_PUBLIC)
+        || matches!(id, "cobs" if source == ASM_COBS_PUBLIC)
+        || matches!(id, "slip" if source == ASM_SLIP_PUBLIC)
+        || matches!(id, "mqtt" if source == ASM_MQTT_PUBLIC)
+        || matches!(id, "modbus" if source == ASM_MODBUS_PUBLIC)
+        || matches!(id, "hal_specs" if source == ASM_HAL_SPECS_PUBLIC)
+        || matches!(id, "glob" if source == ASM_GLOB_PUBLIC)
+        || matches!(id, "diff" if source == ASM_DIFF_PUBLIC)
+        || matches!(id, "template" if source == ASM_TEMPLATE_PUBLIC)
+        || matches!(id, "wcwidth" if source == ASM_WCWIDTH_PUBLIC)
+        || matches!(id, "metrics" if source == ASM_METRICS_PUBLIC)
+        || matches!(id, "trace" if source == ASM_TRACE_PUBLIC)
+        || matches!(id, "pgwire" if source == ASM_PGWIRE_PUBLIC)
 }
 
 #[cfg(test)]

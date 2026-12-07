@@ -1,0 +1,2 @@
+// PLAN-1291 T-02: AV/C stdlib `http` contract face.
+pub spec fn avc_http_loopback_get_status(path str) int

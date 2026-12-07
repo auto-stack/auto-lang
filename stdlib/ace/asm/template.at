@@ -1,0 +1,314 @@
+// std.template — Pure Auto template engine (PLAN-1283 Wave 11-A)
+// Supports HTML escaping, `{{key}}`, `{{{raw}}}`, `{{#if key}}...{{/if}}`,
+// `{{#unless key}}...{{/unless}}`, and `{{#each key}}...{{/each}}`.
+// KV pairs are passed as newline-separated `key=val` lines (`kv_lines`).
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+fn str_to_cps(s Str) List<int> {
+    var out = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        out.push(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return out
+}
+
+fn cps_to_str(cps List<int>, lo int, hi int) Str {
+    var bs = List<int>.new()
+    var i = lo
+    for (i < hi && i < cps.len()) {
+        let cp = cps.get(i)
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+fn push_str_utf8(bs List<int>, s Str) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_cp_utf8(bs List<int>, cp int) int {
+    let nb = utf8_len(cp)
+    var k = 0
+    for (k < nb) {
+        bs.push(byte_of(cp, k))
+        k = k + 1
+    }
+    return 0
+}
+
+pub fn tpl_escape_html(s Str) Str {
+    let cps = str_to_cps(s)
+    let n = cps.len()
+    var out_bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        let c = cps.get(i)
+        if (c == 38) {
+            let _p = push_str_utf8(out_bs, "&amp;")
+        } else {
+            if (c == 60) {
+                let _p = push_str_utf8(out_bs, "&lt;")
+            } else {
+                if (c == 62) {
+                    let _p = push_str_utf8(out_bs, "&gt;")
+                } else {
+                    if (c == 34) {
+                        let _p = push_str_utf8(out_bs, "&quot;")
+                    } else {
+                        if (c == 39) {
+                            let _p = push_str_utf8(out_bs, "&#39;")
+                        } else {
+                            let _p = push_cp_utf8(out_bs, c)
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(out_bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}
+
+fn find_kv_lines(kv_lines Str, key Str) Str {
+    let cps = str_to_cps(kv_lines)
+    let kcps = str_to_cps(key)
+    let n = cps.len()
+    let kn = kcps.len()
+    var start = 0
+    var i = 0
+    for (i <= n) {
+        var at_end = false
+        if (i == n) {
+            at_end = true
+        } else {
+            if (cps.get(i) == 10) {
+                at_end = true
+            }
+        }
+        if (at_end) {
+            var hi = i
+            if (hi > start && cps.get(hi - 1) == 13) {
+                hi = hi - 1
+            }
+            if (start + kn < hi && cps.get(start + kn) == 61) {
+                var ok = true
+                var j = 0
+                for (j < kn) {
+                    if (cps.get(start + j) != kcps.get(j)) {
+                        ok = false
+                        break
+                    }
+                    j = j + 1
+                }
+                if (ok) {
+                    return cps_to_str(cps, start + kn + 1, hi)
+                }
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn has_truthy_kv(kv_lines Str, k Str) bool {
+    let v = find_kv_lines(kv_lines + "", k + "")
+    return v.len() > 0 && v != "0" && v != "false"
+}
+
+fn trim_cps(cps List<int>) Str {
+    var lo = 0
+    var hi = cps.len()
+    for (lo < hi && (cps.get(lo) == 32 || cps.get(lo) == 9 || cps.get(lo) == 10 || cps.get(lo) == 13)) {
+        lo = lo + 1
+    }
+    for (hi > lo && (cps.get(hi - 1) == 32 || cps.get(hi - 1) == 9 || cps.get(hi - 1) == 10 || cps.get(hi - 1) == 13)) {
+        hi = hi - 1
+    }
+    return cps_to_str(cps, lo, hi)
+}
+
+fn find_sub_cps(cps List<int>, start int, pat List<int>) int {
+    let cn = cps.len()
+    let pn = pat.len()
+    if (pn == 0) {
+        return start
+    }
+    var i = start
+    for (i + pn <= cn) {
+        var ok = true
+        var j = 0
+        for (j < pn) {
+            if (cps.get(i + j) != pat.get(j)) {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if (ok) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn tpl_render_kv(tpl Str, kv_lines Str) Str {
+    let cps = str_to_cps(tpl)
+    let n = cps.len()
+    var out_bs = List<int>.new()
+    let open2 = str_to_cps("{{")
+    let close2 = str_to_cps("}}")
+    let close3 = str_to_cps("}}}")
+    var pos = 0
+    for (pos < n) {
+        let idx = find_sub_cps(cps, pos, open2)
+        if (idx < 0) {
+            var j = pos
+            for (j < n) {
+                let _p = push_cp_utf8(out_bs, cps.get(j))
+                j = j + 1
+            }
+            break
+        }
+        var j = pos
+        for (j < idx) {
+            let _p = push_cp_utf8(out_bs, cps.get(j))
+            j = j + 1
+        }
+        if (idx + 2 < n && cps.get(idx + 2) == 123) {
+            let end3 = find_sub_cps(cps, idx + 3, close3)
+            if (end3 < 0) {
+                var r = idx
+                for (r < n) {
+                    let _p = push_cp_utf8(out_bs, cps.get(r))
+                    r = r + 1
+                }
+                break
+            }
+            let k = trim_cps(str_to_cps(cps_to_str(cps, idx + 3, end3)))
+            let _p = push_str_utf8(out_bs, find_kv_lines(kv_lines + "", k + ""))
+            pos = end3 + 3
+        } else {
+            let end2 = find_sub_cps(cps, idx + 2, close2)
+            if (end2 < 0) {
+                var r = idx
+                for (r < n) {
+                    let _p = push_cp_utf8(out_bs, cps.get(r))
+                    r = r + 1
+                }
+                break
+            }
+            let expr = trim_cps(str_to_cps(cps_to_str(cps, idx + 2, end2)))
+            let eb = str_to_cps(expr + "")
+            if (eb.len() >= 4 && eb.get(0) == 35 && eb.get(1) == 105 && eb.get(2) == 102 && eb.get(3) == 32) {
+                let cond_k = trim_cps(str_to_cps(cps_to_str(eb, 4, eb.len())))
+                let end_tag = str_to_cps("{{/if}}")
+                let close_blk = find_sub_cps(cps, end2 + 2, end_tag)
+                if (close_blk < 0) {
+                    pos = end2 + 2
+                } else {
+                    if (has_truthy_kv(kv_lines + "", cond_k + "")) {
+                        let inner = cps_to_str(cps, end2 + 2, close_blk)
+                        let _p = push_str_utf8(out_bs, tpl_render_kv(inner, kv_lines + ""))
+                    }
+                    pos = close_blk + end_tag.len()
+                }
+            } else {
+                if (eb.len() >= 8 && eb.get(0) == 35 && eb.get(1) == 117 && eb.get(2) == 110 && eb.get(3) == 108 && eb.get(4) == 101 && eb.get(5) == 115 && eb.get(6) == 115 && eb.get(7) == 32) {
+                    let cond_k = trim_cps(str_to_cps(cps_to_str(eb, 8, eb.len())))
+                    let end_tag = str_to_cps("{{/unless}}")
+                    let close_blk = find_sub_cps(cps, end2 + 2, end_tag)
+                    if (close_blk < 0) {
+                        pos = end2 + 2
+                    } else {
+                        if (!has_truthy_kv(kv_lines + "", cond_k + "")) {
+                            let inner = cps_to_str(cps, end2 + 2, close_blk)
+                            let _p = push_str_utf8(out_bs, tpl_render_kv(inner, kv_lines + ""))
+                        }
+                        pos = close_blk + end_tag.len()
+                    }
+                } else {
+                    if (eb.len() >= 6 && eb.get(0) == 35 && eb.get(1) == 101 && eb.get(2) == 97 && eb.get(3) == 99 && eb.get(4) == 104 && eb.get(5) == 32) {
+                        let list_k = trim_cps(str_to_cps(cps_to_str(eb, 6, eb.len())))
+                        let end_tag = str_to_cps("{{/each}}")
+                        let close_blk = find_sub_cps(cps, end2 + 2, end_tag)
+                        if (close_blk < 0) {
+                            pos = end2 + 2
+                        } else {
+                            let inner = cps_to_str(cps, end2 + 2, close_blk)
+                            let raw_csv = find_kv_lines(kv_lines + "", list_k + "")
+                            let icps = str_to_cps(raw_csv)
+                            let in_n = icps.len()
+                            if (in_n > 0) {
+                                var start = 0
+                                var ii = 0
+                                for (ii <= in_n) {
+                                    var at_comma = false
+                                    if (ii == in_n) {
+                                        at_comma = true
+                                    } else {
+                                        if (icps.get(ii) == 44) {
+                                            at_comma = true
+                                        }
+                                    }
+                                    if (at_comma) {
+                                        let item = cps_to_str(icps, start, ii)
+                                        let sub_kv = ".=" + item + "\n" + kv_lines
+                                        let _p = push_str_utf8(out_bs, tpl_render_kv(inner + "", sub_kv))
+                                        start = ii + 1
+                                    }
+                                    ii = ii + 1
+                                }
+                            }
+                            pos = close_blk + end_tag.len()
+                        }
+                    } else {
+                        let _p = push_str_utf8(out_bs, tpl_escape_html(find_kv_lines(kv_lines + "", expr + "")))
+                        pos = end2 + 2
+                    }
+                }
+            }
+        }
+    }
+    let dec = decode_utf8(out_bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}

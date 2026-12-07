@@ -28,6 +28,8 @@ mod f0_load1043;
 mod avrs_stdlib_1114;
 #[path = "cases/avrs_tls_1123.rs"]
 mod avrs_tls_1123;
+#[path = "cases/avrs_l1_1290.rs"]
+mod avrs_l1_1290;
 #[path = "cases/f0_rich.rs"]
 mod f0_rich;
 #[path = "cases/f0_t13.rs"]
@@ -94,6 +96,9 @@ mod http_listen_1195;
 #[cfg(windows)]
 #[path = "cases/avc_1219.rs"]
 mod avc_1219;
+
+#[path = "cases/project_ffi_avc_avrs_1247.rs"]
+mod project_ffi_avc_avrs_1247;
 #[cfg(windows)]
 #[path = "cases/netpoll_1234.rs"]
 mod netpoll_1234;

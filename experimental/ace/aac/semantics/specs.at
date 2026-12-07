@@ -5,6 +5,7 @@
 // resolve-stage source.instances-bound and verify-stage source.type-mismatch.
 use app.paged.paged_get
 use app.paged.paged_len
+use app.paged.paged_new
 use app.paged.paged_push
 use app.binding.bind_budget
 use app.binding.direct_callee
@@ -45,32 +46,56 @@ pub fn spec_name_row(pg List<int>, ast List<List<int>>, links List<List<int>>, w
     return child_with_role(pg, ast, links, wanted_spec, "name")
 }
 
-// `type X as S { .. }`: the tail's `specs` list names X's claims. The first
-// reference sits on the list itself, each follower under an `as-spec-tail`.
-pub fn declaration_claims(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, claimed_type int, wanted_spec int, fuel List<int>, deadline i64) bool {
-    let wanted = spec_name_row(pg, ast, links, wanted_spec)
-    if (wanted < 0) { return false }
-    let text = spelling(src, ast, wanted)
-    let tail = child_with_role(pg, ast, links, claimed_type, "tail")
-    if (tail < 0) { return false }
-    let specs = child_with_role(pg, ast, links, tail, "specs")
-    if (specs < 0) { return false }
-    var child = first_child(links, specs)
-    for (child >= 0) {
-        if (!take_step(fuel, deadline)) { return false }
-        var reference = child
-        if (kind(pg, ast, child) == "as-spec-tail") { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
-        if (reference >= 0 && kind(pg, ast, reference) == "spec-ref") {
-            let claim = child_with_role(pg, ast, links, reference, "spec")
-            if (claim >= 0 && spelling(src, ast, claim) == text) { return true }
-        }
-        child = next_sibling(links, child)
+fn has_spec_name(ast List<List<int>>, src List<List<int>>, out List<List<int>>, name Str) bool {
+    var i = 0
+    for (i < paged_len(out)) {
+        if (spelling(src, ast, paged_get(out, i)) == name) { return true }
+        i = i + 1
     }
     return false
 }
 
-// The spec declarations a type claims (`type X as A, B`), as ident rows.
-pub fn claimed_specs(pg List<int>, ast List<List<int>>, links List<List<int>>, type_row int, out List<List<int>>, fuel List<int>, deadline i64) int {
+fn append_super_specs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, spec_row int, out List<List<int>>, depth int, fuel List<int>, deadline i64) int {
+    if (depth >= 8 || spec_row < 0) { return 0 }
+    let supers = child_with_role(pg, ast, links, spec_row, "supers")
+    if (supers < 0) { return 0 }
+    var child = first_child(links, supers)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var head = -1
+        let ck = kind(pg, ast, child)
+        if (ck == "ident") { head = child }
+        if (ck == "super-spec-tail") { head = child_with_role(pg, ast, links, child, "head") }
+        if (head >= 0) {
+            let sname = spelling(src, ast, head)
+            if (!has_spec_name(ast, src, out, sname)) {
+                paged_push(out, head)
+                let parent_spec = spec_row_by_name(pg, ast, links, src, head, fuel, deadline)
+                if (parent_spec >= 0) {
+                    let st = append_super_specs(pg, ast, links, src, parent_spec, out, depth + 1, fuel, deadline)
+                    if (st != 0) { return st }
+                }
+            }
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
+// `type X as S { .. }`: the tail's `specs` list names X's claims (and their
+// transitive super-specs).
+pub fn declaration_claims(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, claimed_type int, wanted_spec int, fuel List<int>, deadline i64) bool {
+    let wanted = spec_name_row(pg, ast, links, wanted_spec)
+    if (wanted < 0) { return false }
+    let text = spelling(src, ast, wanted)
+    var claims = paged_new()
+    if (claimed_specs(pg, ast, links, src, claimed_type, claims, fuel, deadline) != 0) { return false }
+    return has_spec_name(ast, src, claims, text)
+}
+
+// The spec declarations a type claims (`type X as A, B`) plus inherited
+// super-specs, as ident rows.
+pub fn claimed_specs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, type_row int, out List<List<int>>, fuel List<int>, deadline i64) int {
     let tail = child_with_role(pg, ast, links, type_row, "tail")
     if (tail < 0) { return 0 }
     let specs = child_with_role(pg, ast, links, tail, "specs")
@@ -82,9 +107,19 @@ pub fn claimed_specs(pg List<int>, ast List<List<int>>, links List<List<int>>, t
         if (kind(pg, ast, child) == "as-spec-tail") { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
         if (reference >= 0 && kind(pg, ast, reference) == "spec-ref") {
             let name = child_with_role(pg, ast, links, reference, "spec")
-            if (name >= 0) { paged_push(out, name) }
+            if (name >= 0 && !has_spec_name(ast, src, out, spelling(src, ast, name))) { paged_push(out, name) }
         }
         child = next_sibling(links, child)
+    }
+    let direct_count = paged_len(out)
+    var i = 0
+    for (i < direct_count) {
+        let spec_row = spec_row_by_name(pg, ast, links, src, paged_get(out, i), fuel, deadline)
+        if (spec_row >= 0) {
+            let st = append_super_specs(pg, ast, links, src, spec_row, out, 0, fuel, deadline)
+            if (st != 0) { return st }
+        }
+        i = i + 1
     }
     return 0
 }

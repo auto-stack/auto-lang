@@ -1,0 +1,249 @@
+// ACE assembled stdlib L3 module: std.lz4 (PLAN-1279, Wave 9-C).
+// Standard LZ4 block format + LZ4 Frame format (`0x184D2204`) compression/decompression
+// with exact overlapping match copy and bounds checking.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bits.bit_and16
+
+pub fn LZ4_OK() int { return 0 }
+pub fn LZ4_ERR_CORRUPT() int { return -1 }
+pub fn LZ4_ERR_OVERFLOW() int { return -2 }
+
+fn push_u32_le(out List<int>, v int) int {
+    out.push(bit_and16(v, 255))
+    out.push(bit_and16(v / 256, 255))
+    out.push(bit_and16(v / 65536, 255))
+    out.push(bit_and16(v / 16777216, 255))
+    return 0
+}
+
+fn read_u32_le(buf List<int>, pos int) int {
+    return buf.get(pos) + buf.get(pos + 1) * 256 + buf.get(pos + 2) * 65536 + buf.get(pos + 3) * 16777216
+}
+
+fn emit_ext_len(out List<int>, rem int) int {
+    var r = rem
+    for (r >= 255) {
+        out.push(255)
+        r = r - 255
+    }
+    out.push(r)
+    return 0
+}
+
+pub fn lz4_compress_block(src List<int>, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    if (n == 0) { return LZ4_OK() }
+    if (n < 12) {
+        var lit_tok = n * 16
+        if (n >= 15) { lit_tok = 15 * 16 }
+        out.push(lit_tok)
+        if (n >= 15) { emit_ext_len(out, n - 15) }
+        var k = 0
+        for (k < n) {
+            out.push(src.get(k))
+            k = k + 1
+        }
+        return LZ4_OK()
+    }
+
+    var anchor = 0
+    var pos = 0
+    let mflimit = n - 5
+    for (pos < mflimit) {
+        // Greedy backward search in 64-byte recent window for >=4 byte match
+        var best_len = 0
+        var best_off = 0
+        var look = 1
+        for (look <= 64 && look <= pos) {
+            let ref_p = pos - look
+            if (src.get(ref_p) == src.get(pos) && src.get(ref_p + 1) == src.get(pos + 1) && src.get(ref_p + 2) == src.get(pos + 2) && src.get(ref_p + 3) == src.get(pos + 3)) {
+                var ml = 4
+                for (pos + ml < n && src.get(ref_p + ml) == src.get(pos + ml)) {
+                    ml = ml + 1
+                }
+                if (ml > best_len) {
+                    best_len = ml
+                    best_off = look
+                }
+            }
+            look = look + 1
+        }
+        if (best_len >= 4) {
+            let lit_len = pos - anchor
+            let m_enc = best_len - 4
+            var tok_hi = lit_len
+            if (tok_hi >= 15) { tok_hi = 15 }
+            var tok_lo = m_enc
+            if (tok_lo >= 15) { tok_lo = 15 }
+            out.push(tok_hi * 16 + tok_lo)
+            if (lit_len >= 15) { emit_ext_len(out, lit_len - 15) }
+            var li = 0
+            for (li < lit_len) {
+                out.push(src.get(anchor + li))
+                li = li + 1
+            }
+            out.push(bit_and16(best_off, 255))
+            out.push(bit_and16(best_off / 256, 255))
+            if (m_enc >= 15) { emit_ext_len(out, m_enc - 15) }
+            pos = pos + best_len
+            anchor = pos
+        } else {
+            pos = pos + 1
+        }
+    }
+
+    let tail_len = n - anchor
+    var t_tok = tail_len
+    if (t_tok >= 15) { t_tok = 15 }
+    out.push(t_tok * 16)
+    if (tail_len >= 15) { emit_ext_len(out, tail_len - 15) }
+    var ti = 0
+    for (ti < tail_len) {
+        out.push(src.get(anchor + ti))
+        ti = ti + 1
+    }
+    return LZ4_OK()
+}
+
+pub fn lz4_decompress_block(src List<int>, max_out int, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    var pos = 0
+    for (pos < n) {
+        let tok = src.get(pos)
+        pos = pos + 1
+        var lit_len = tok / 16
+        if (lit_len == 15) {
+            for (pos < n) {
+                let b = src.get(pos)
+                pos = pos + 1
+                lit_len = lit_len + b
+                if (b != 255) { break }
+            }
+        }
+        if (pos + lit_len > n) { return LZ4_ERR_CORRUPT() }
+        if (out.len() + lit_len > max_out) { return LZ4_ERR_OVERFLOW() }
+        var li = 0
+        for (li < lit_len) {
+            out.push(src.get(pos + li))
+            li = li + 1
+        }
+        pos = pos + lit_len
+        if (pos >= n) { break }
+        if (pos + 2 > n) { return LZ4_ERR_CORRUPT() }
+        let offset = src.get(pos) + src.get(pos + 1) * 256
+        pos = pos + 2
+        if (offset <= 0 || offset > out.len()) { return LZ4_ERR_CORRUPT() }
+        var match_len = (tok % 16) + 4
+        if (tok % 16 == 15) {
+            for (pos < n) {
+                let b = src.get(pos)
+                pos = pos + 1
+                match_len = match_len + b
+                if (b != 255) { break }
+            }
+        }
+        if (out.len() + match_len > max_out) { return LZ4_ERR_OVERFLOW() }
+        var mi = 0
+        for (mi < match_len) {
+            let b = out.get(out.len() - offset)
+            out.push(b)
+            mi = mi + 1
+        }
+    }
+    return LZ4_OK()
+}
+
+pub fn lz4_compress_frame(src List<int>, out List<int>) int {
+    out.clear()
+    // Standard LZ4 Frame Magic 0x184D2204 (LE: 04 22 4D 18)
+    out.push(0x04)
+    out.push(0x22)
+    out.push(0x4D)
+    out.push(0x18)
+    // FLG = 0x60 (version 01, B.Indep=1), BD = 0x40 (64KB max), HC = 0x82
+    out.push(0x60)
+    out.push(0x40)
+    out.push(0x82)
+
+    var blk = List<int>.new()
+    let rc = lz4_compress_block(src, blk)
+    if (rc != LZ4_OK()) { return rc }
+    if (blk.len() < src.len()) {
+        push_u32_le(out, blk.len())
+        var i = 0
+        for (i < blk.len()) {
+            out.push(blk.get(i))
+            i = i + 1
+        }
+    } else {
+        // Store uncompressed block (highest bit 0x80000000 set)
+        out.push(bit_and16(src.len(), 255))
+        out.push(bit_and16(src.len() / 256, 255))
+        out.push(bit_and16(src.len() / 65536, 255))
+        out.push(128 + bit_and16(src.len() / 16777216, 127))
+        var i = 0
+        for (i < src.len()) {
+            out.push(src.get(i))
+            i = i + 1
+        }
+    }
+    // EndMark 0x00000000
+    push_u32_le(out, 0)
+    return LZ4_OK()
+}
+
+pub fn lz4_decompress_frame(src List<int>, max_out int, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    if (n < 11) { return LZ4_ERR_CORRUPT() }
+    if (src.get(0) != 0x04 || src.get(1) != 0x22 || src.get(2) != 0x4D || src.get(3) != 0x18) {
+        return LZ4_ERR_CORRUPT()
+    }
+    let flg = src.get(4)
+    var pos = 7
+    if (bit_and16(flg, 8) != 0) {
+        if (pos + 8 > n) { return LZ4_ERR_CORRUPT() }
+        pos = pos + 8
+    }
+    if (pos >= n) { return LZ4_ERR_CORRUPT() }
+    // Skip header checksum if we read C.Size; pos=7 already includes HC when C.Size=0
+    for (pos + 4 <= n) {
+        let b0 = src.get(pos)
+        let b1 = src.get(pos + 1)
+        let b2 = src.get(pos + 2)
+        let b3 = src.get(pos + 3)
+        pos = pos + 4
+        if (b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0) { return LZ4_OK() }
+        let uncomp = b3 >= 128
+        let blen = b0 + b1 * 256 + b2 * 65536 + (b3 % 128) * 16777216
+        if (pos + blen > n) { return LZ4_ERR_CORRUPT() }
+        if (uncomp) {
+            if (out.len() + blen > max_out) { return LZ4_ERR_OVERFLOW() }
+            var i = 0
+            for (i < blen) {
+                out.push(src.get(pos + i))
+                i = i + 1
+            }
+        } else {
+            var blk = List<int>.new()
+            var i = 0
+            for (i < blen) {
+                blk.push(src.get(pos + i))
+                i = i + 1
+            }
+            var dec = List<int>.new()
+            let rc = lz4_decompress_block(blk, max_out - out.len(), dec)
+            if (rc != LZ4_OK()) { return rc }
+            var j = 0
+            for (j < dec.len()) {
+                out.push(dec.get(j))
+                j = j + 1
+            }
+        }
+        pos = pos + blen
+    }
+    return LZ4_ERR_CORRUPT()
+}

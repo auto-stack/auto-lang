@@ -1,0 +1,150 @@
+// PLAN-1289 T-02: AV/C `atomic` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_atomic_new form=pure ret=i32
+int avc_atomic_new(const uint8_t* data, uint64_t len, int32_t init);
+int __avc_atomic_new_impl(const uint8_t* data, uint64_t len, int32_t init);
+
+// auto-ffi-c fn avc_atomic_load form=pure ret=i32
+int avc_atomic_load(const uint8_t* data, uint64_t len, int32_t slot);
+int __avc_atomic_load_impl(const uint8_t* data, uint64_t len, int32_t slot);
+
+// auto-ffi-c fn avc_atomic_store form=pure ret=i32
+int avc_atomic_store(const uint8_t* data, uint64_t len, int32_t val);
+int __avc_atomic_store_impl(const uint8_t* data, uint64_t len, int32_t val);
+
+// auto-ffi-c fn avc_atomic_fetch_add form=pure ret=i32
+int avc_atomic_fetch_add(const uint8_t* data, uint64_t len, int32_t delta);
+int __avc_atomic_fetch_add_impl(const uint8_t* data, uint64_t len, int32_t delta);
+
+// auto-ffi-c fn avc_atomic_cas form=pure ret=i32
+int avc_atomic_cas(const uint8_t* data, uint64_t len, int32_t desired);
+int __avc_atomic_cas_impl(const uint8_t* data, uint64_t len, int32_t desired);
+
+// auto-ffi-c fn avc_atomic_release form=pure ret=i32
+int avc_atomic_release(const uint8_t* data, uint64_t len, int32_t slot);
+int __avc_atomic_release_impl(const uint8_t* data, uint64_t len, int32_t slot);
+
+// --- IMPL ---
+#define AVC_ATOMIC_SLOTS 64
+#ifdef _WIN32
+static volatile LONG avc_atomic_vals[AVC_ATOMIC_SLOTS];
+static volatile LONG avc_atomic_used[AVC_ATOMIC_SLOTS];
+#else
+static int32_t avc_atomic_vals[AVC_ATOMIC_SLOTS];
+static int32_t avc_atomic_used[AVC_ATOMIC_SLOTS];
+#endif
+
+static int avc_parse_i32(const char* s, int32_t* out) {
+    if (!s || !*s) return -1;
+    int neg = 0;
+    if (*s == '-') { neg = 1; s++; }
+    if (*s < '0' || *s > '9') return -1;
+    long long acc = 0;
+    while (*s >= '0' && *s <= '9') {
+        acc = acc * 10 + (*s - '0');
+        s++;
+    }
+    if (*s != '\0') return -1;
+    *out = (int32_t)(neg ? -acc : acc);
+    return 0;
+}
+
+int __avc_atomic_new_impl(const uint8_t* data, uint64_t len, int32_t init) {
+    (void)data;
+    (void)len;
+    for (int i = 0; i < AVC_ATOMIC_SLOTS; ++i) {
+#ifdef _WIN32
+        if (InterlockedCompareExchange(&avc_atomic_used[i], 1, 0) == 0) {
+            InterlockedExchange(&avc_atomic_vals[i], (LONG)init);
+            return i + 1;
+        }
+#else
+        int32_t expected = 0;
+        if (__atomic_compare_exchange_n(&avc_atomic_used[i], &expected, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+            __atomic_store_n(&avc_atomic_vals[i], init, __ATOMIC_SEQ_CST);
+            return i + 1;
+        }
+#endif
+    }
+    return -8;
+}
+
+int __avc_atomic_load_impl(const uint8_t* data, uint64_t len, int32_t slot) {
+    (void)data;
+    (void)len;
+    if (slot < 1 || slot > AVC_ATOMIC_SLOTS) return -2;
+    int idx = slot - 1;
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&avc_atomic_used[idx], 1, 1) == 0) return -8;
+    return (int)InterlockedCompareExchange(&avc_atomic_vals[idx], 0, 0);
+#else
+    if (__atomic_load_n(&avc_atomic_used[idx], __ATOMIC_SEQ_CST) == 0) return -8;
+    return (int)__atomic_load_n(&avc_atomic_vals[idx], __ATOMIC_SEQ_CST);
+#endif
+}
+
+int __avc_atomic_store_impl(const uint8_t* data, uint64_t len, int32_t val) {
+    char buf[64];
+    int rc = avc_copy_cstr(data, len, buf, sizeof(buf));
+    if (rc != 0) return rc;
+    int32_t slot = 0;
+    if (avc_parse_i32(buf, &slot) != 0 || slot < 1 || slot > AVC_ATOMIC_SLOTS) return -2;
+    int idx = slot - 1;
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&avc_atomic_used[idx], 1, 1) == 0) return -8;
+    InterlockedExchange(&avc_atomic_vals[idx], (LONG)val);
+#else
+    if (__atomic_load_n(&avc_atomic_used[idx], __ATOMIC_SEQ_CST) == 0) return -8;
+    __atomic_store_n(&avc_atomic_vals[idx], val, __ATOMIC_SEQ_CST);
+#endif
+    return 0;
+}
+
+int __avc_atomic_fetch_add_impl(const uint8_t* data, uint64_t len, int32_t delta) {
+    char buf[64];
+    int rc = avc_copy_cstr(data, len, buf, sizeof(buf));
+    if (rc != 0) return rc;
+    int32_t slot = 0;
+    if (avc_parse_i32(buf, &slot) != 0 || slot < 1 || slot > AVC_ATOMIC_SLOTS) return -2;
+    int idx = slot - 1;
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&avc_atomic_used[idx], 1, 1) == 0) return -8;
+    return (int)InterlockedExchangeAdd(&avc_atomic_vals[idx], (LONG)delta);
+#else
+    if (__atomic_load_n(&avc_atomic_used[idx], __ATOMIC_SEQ_CST) == 0) return -8;
+    return (int)__atomic_fetch_add(&avc_atomic_vals[idx], delta, __ATOMIC_SEQ_CST);
+#endif
+}
+
+int __avc_atomic_cas_impl(const uint8_t* data, uint64_t len, int32_t desired) {
+    char buf[64];
+    int rc = avc_copy_cstr(data, len, buf, sizeof(buf));
+    if (rc != 0) return rc;
+    char* colon = strchr(buf, ':');
+    if (!colon || colon == buf || colon[1] == '\0') return -7;
+    *colon = '\0';
+    int32_t slot = 0;
+    int32_t expected = 0;
+    if (avc_parse_i32(buf, &slot) != 0 || avc_parse_i32(colon + 1, &expected) != 0) return -7;
+    if (slot < 1 || slot > AVC_ATOMIC_SLOTS) return -2;
+    int idx = slot - 1;
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&avc_atomic_used[idx], 1, 1) == 0) return -8;
+    return (InterlockedCompareExchange(&avc_atomic_vals[idx], (LONG)desired, (LONG)expected) == (LONG)expected) ? 1 : 0;
+#else
+    if (__atomic_load_n(&avc_atomic_used[idx], __ATOMIC_SEQ_CST) == 0) return -8;
+    return __atomic_compare_exchange_n(&avc_atomic_vals[idx], &expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 1 : 0;
+#endif
+}
+
+int __avc_atomic_release_impl(const uint8_t* data, uint64_t len, int32_t slot) {
+    (void)data;
+    (void)len;
+    if (slot < 1 || slot > AVC_ATOMIC_SLOTS) return -2;
+    int idx = slot - 1;
+#ifdef _WIN32
+    return (InterlockedExchange(&avc_atomic_used[idx], 0) == 1) ? 0 : -8;
+#else
+    return (__atomic_exchange_n(&avc_atomic_used[idx], 0, __ATOMIC_SEQ_CST) == 1) ? 0 : -8;
+#endif
+}

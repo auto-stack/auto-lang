@@ -5,7 +5,7 @@
 # Lives in gitignored auto/gen/. Usage: bash auto/gen/regen.sh
 set -e
 cd "$(dirname "$0")/.."   # -> auto/
-AUTO=${AUTO:-D:/autostack/auto-lang/target/debug/auto.exe}
+AUTO=${AUTO:-$(command -v auto 2>/dev/null || echo D:/autostack/auto-man/target/debug/auto.exe)}
 shopt -s nullglob
 
 mkdir -p gen

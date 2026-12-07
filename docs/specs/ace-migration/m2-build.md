@@ -4,6 +4,17 @@
 [978](../../plans/978-ace-m2-build.md)（r14 合同）。本文件是该包的规范落点
 （SD-01/SD-PHASE/SD-HELLO/SD-NATIVE/SD-DETAIL/SD-ID-BOUNDARY/SD-PLATFORM-IO
 共同目标；SD-LINUX-PHASE 见 §7）。
+- 清单文件名与 stdlib loader 的探测合同（PLAN-986 裁定，2026-12-06，按设计）：候选 SDK 的
+  清单**有意**沿用 `install-manifest.json`。语言侧 loader（`crates/auto-lang-core/src/
+  stdlib_assembly/loader.rs`，`repo_stdlib_root`）在未设任何显式 SDK 环境变量时，凭可执行文件
+  目录下的 `sdk/` **或** `install-manifest.json` 认定"相邻受管安装"（只看存在性，不读内容与
+  schema），随后固定读 `<exe 目录>/sdk/stdlib/auto`（`PORTABLE_ROOT = "stdlib/auto"`）；缺则具名报
+  `selected SDK stdlib missing`，不回退开发检出或用户目录。因此：候选 SDK 应作为该 `sdk/`
+  目录安装（而不是把可执行文件放进包根）；包内 stdlib 须声明在 `stdlib/auto/` 下——这是**约定，
+  m2-build 不强制该前缀**，声明在别处的包会被 loader 判为缺 stdlib。布局对照：
+  `sdk_identity.rs::p986_packed_stdlib_matches_the_loader_probe_layout`（单向：ACE 工作区不能
+  依赖 auto-lang-core，loader 侧 `PORTABLE_ROOT` 变更不会使该例变红）。不带 stdlib 的候选包
+  没有 `stdlib/` 目录，不得充当 `auto` 系可执行文件的已选 SDK。
 
 ## 1. 能力边界（已实现并验证）
 

@@ -125,11 +125,12 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 55 | [ACE M2完整语言、标准库与产品替换](55-ace-m2-complete-language-and-product-replacement.md) | 全语言四端、Schema/AutoUI/AGE、全库/全应用迁移及退役；[执行路线](strategy/ace-m2-delivery-roadmap.md) | target-state r4（2026-11-09）；§1.1规定标准库准备的M1-TAG门；完整FFI/新库增补见Design56 |
 | 56 | [ACE M2完整FFI与新版标准库](56-ace-m2-ffi-and-native-stdlib.md) | 自动C/Rust binding/shim、四端适配、默认Auto标准库、#if/#is平台选择、组织装配/加载与最终安装门 | proposed r13（2026-11-16）；1039–1043已归档；§0.7明确Linux延期与普通库自有实现，完整库在建 |
 | 57 | [Auto ROS2 SDK](57-auto-ros2-sdk.md) | 实际工作SDK、类型/运行语义、ACE/AGE/Autonix依赖、v0.6必做与扩面；[R0–R5路线](strategy/ros2-sdk-delivery-roadmap.md) | proposed（2026-11-12）；1007 r5的A批执行中，官方首组1018/1019及其余计划仍drafting |
-| 59 | [AAC编译器主体与原生自举](59-aac-native-bootstrap-and-compiler-subject.md) | 主体范围、CS/CL两轴、语言/模块化库需求审计、显式后端/AV桥、代际验收；[执行路线](strategy/aac-delivery-roadmap.md) | proposed r4（2026-11-16）；1044–1056仅规划，M2-A稳定后可与M2-B并行，独立验收且非M2硬门 |
+| 59 | [AAC编译器主体与原生自举](59-aac-native-bootstrap-and-compiler-subject.md) | 主体范围、CS/CL两轴、语言与库、显式后端/AV桥、代际验收；[执行路线](strategy/aac-delivery-roadmap.md) | 2026-12-06 补 §10，1252 承接 1142 语言差额，1143 独立认证 |
 | 60 | [ACE Rust 路线](60-ace-rust-route.md) | AV/RS 普通工程、`*.rs.at` 标准库、纯 Rust A2R 和 v0.5 接管 | 2026-11-20 规划，1113–1117 按 AV/RS → A2R 推进 |
 | 62 | [ACE 宿主回调车道](62-ace-host-callback-lane.md) | Shell 宿主回调走平台操作车道、脚本侧动态记录、会话文本 | 2026-11-28 规划，1150 交付阶段 1；承接 auto-shell PLAN-084 |
 | 72 | [ACE 模块化标准库演进与全能积木体系](72-ace-modular-stdlib-evolution.md) | Wave 1–4（`PLAN-1218..1235`）五层正交积木体系、61 模块矩阵与零开销裁剪审计 | `archived`（11/11 已全部落主） |
-| 74 | [ACE 标准库二期演进（Wave 5 – Wave 7）](74-ace-stdlib-phase2-wave5-to-wave7.md) | 对标 C/Go/Zig/Rust 补强 L0 数值/位运算/格式化/PRNG、L0/L2 错误与测试框架、L2 有序容器/Iter、L1 线程/网络全家桶与六端全绿闭环 | `active`（Wave 5 `PLAN-1236..1238` 已建档；Wave 6–7 待取号） |
+| 74 | [ACE 标准库二期演进（Wave 5 – Wave 7）](74-ace-stdlib-phase2-wave5-to-wave7.md) | 对标 C/Go/Zig/Rust 补强 L0 数值/位运算/格式化/PRNG、L0/L2 错误与测试框架、L2 有序容器/Iter、L1 线程/网络全家桶与六端全绿闭环 | `completed`（Wave 5–7 + `PLAN-1248`/`PLAN-1250` 已全部 `archived` 落主，冻结 97 模块） |
+| 75 | [ACE 标准库三期演进（Wave 8 – Wave 11）](75-ace-stdlib-phase3-wave8-to-wave11.md) · [M2 路线 §45](strategy/ace-m2-delivery-roadmap.md#45-三期标准库演进wave-8--wave-11design-752026-12-07) | 优先推进 Wave 8 全后端 L1 对齐（`A2PY` 157/157、`A2C`/`A2TS` 纳入与清债、`macOS`/`AV-C` 扩展），后续规划 Wave 9 高阶格式/数值/协议、Wave 10 MCU/CAP 与 Wave 11 工具/可观测性/真实 DB 发行闭环 | `active`（2026-12-07 建档；Wave 8 优先待取号） |
 | 63 | [AC 组件宿主接缝](63-ac-autoui-native-host-seam.md) | AutoUI 源到 AC 机器码的可加载模块、状态根与宿主派发面；AV 侧已有面复用、三件接缝取舍 | 2026-11-29 规划，1160（编译器侧）/1161（宿主侧）承接；1097 保留收据签发 |
 | 64 | [ACE 语言源直达原生 PE](64-cst-language-native-bridge.md) | 复用 AV 语言前端与共享 Typed MIR，把同一 Auto 源编到 ace-native 真实 PE；族覆盖矩阵与分阶段收口，面域（脚本入口/文本返回值/FFI）另立 | 2026-11-29 规划，由 PLAN-1144 的 604 条具名缺口与用户裁定驱动；1163（桥接）/1164（语料扩容）承接 |
 | 66 | [AC 状态根的 `List` 状态载体](66-ac-list-state-carrier.md) | 根车道 `List` 模型字段：handle cell、epoch 释放、宿主长度/逐元素读回协议、元素形状准入 | 2026-11-30 设计草案（L2，待评审；承接 PLAN-1097 T-03 与 D-1166-01，实施见 PLAN-1167） |

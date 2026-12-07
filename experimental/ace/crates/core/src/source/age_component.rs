@@ -222,6 +222,22 @@ pub(crate) fn is_http_host_call(e: &Expr) -> bool {
 }
 
 fn is_foreign_call_expr(call: &Expr) -> bool {
+    is_foreign_call_expr_in(call, &[])
+}
+
+/// PLAN-1273：`declared` 是本单元声明的顶层 `fn` 名。调用已声明函数不是域外
+/// 效果——函数体内的 `Http` 宿主调用由它在位挂起/恢复（PLAN-108）；未声明的
+/// 裸名照旧是域外（handler 缺席）。`f(x).await` 按对 `f` 的调用看。
+fn is_foreign_call_expr_in(call: &Expr, declared: &[String]) -> bool {
+    let awaited = match &call.kind {
+        ExprKind::Await(inner) => inner.as_ref(),
+        _ => call,
+    };
+    if let ExprKind::Call { callee, .. } = &awaited.kind {
+        if declared.iter().any(|name| name == &callee.name) {
+            return false;
+        }
+    }
     match &call.kind {
         ExprKind::MethodCall { recv, name, .. } => {
             let list_or_conv = matches!(
@@ -253,14 +269,84 @@ fn is_foreign_call_expr(call: &Expr) -> bool {
     }
 }
 
-pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
-    stmts.iter().any(|stmt| match stmt {
-        ComponentStmt::Call { call, .. } => is_foreign_call_expr(call),
-        ComponentStmt::If { then, els, .. } => {
-            has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
+thread_local! {
+    /// PLAN-1273：当前单源编译的本单元顶层 `fn` 名（`compile_component_event_program_inner`
+    /// 进入时置、离开时清）。所有 `body_foreign` 判定点共用同一份，store 调用展开
+    /// 前后口径一致；包面绑定入口不置表，行为不变。
+    static DECLARED_FNS: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+}
+
+struct DeclaredFnsGuard;
+
+impl DeclaredFnsGuard {
+    fn set(names: Vec<String>) -> Self {
+        DECLARED_FNS.with(|slot| *slot.borrow_mut() = names);
+        Self
+    }
+}
+
+impl Drop for DeclaredFnsGuard {
+    fn drop(&mut self) {
+        DECLARED_FNS.with(|slot| *slot.borrow_mut() = Vec::new());
+    }
+}
+
+/// PLAN-1273：handler 作用域里绑定的名字（形参 / `let` 局部量 / 循环变量）。
+/// `If` 两支各自以进入块时的表为底；`For` 的循环变量只在循环体内。
+fn collect_bound_names(bound: &[String], stmts: &[ComponentStmt], out: &mut Vec<String>) {
+    let mut bound = bound.to_vec();
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Let { name, .. } => {
+                bound.push(name.name.clone());
+                out.push(name.name.clone());
+            }
+            ComponentStmt::If { then, els, .. } => {
+                collect_bound_names(&bound, then, out);
+                if let Some(els) = els {
+                    collect_bound_names(&bound, els, out);
+                }
+            }
+            ComponentStmt::For { name, body, .. } => {
+                bound.push(name.name.clone());
+                out.push(name.name.clone());
+                collect_bound_names(&bound, body, out);
+            }
+            ComponentStmt::While { body, .. } | ComponentStmt::Try { body, .. } => {
+                collect_bound_names(&bound, body, out);
+            }
+            _ => {}
         }
-        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => has_foreign_handler_calls(body),
-        ComponentStmt::Try { body, catch, .. } => has_foreign_handler_calls(body) || has_foreign_handler_calls(catch),
+    }
+}
+
+/// `text` 里是否有对 `name` 的裸调用（标识符边界；前面不是 `.`——那是对成员的调用）。
+fn text_calls_bare(text: &str, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&needle) {
+        let at = from + i;
+        let is_ident = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+        let before_ok = text[..at].chars().next_back().is_none_or(|c| !is_ident(c));
+        if before_ok {
+            return true;
+        }
+        from = at + needle.len();
+    }
+    false
+}
+
+pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
+    DECLARED_FNS.with(|declared| has_foreign_handler_calls_in(stmts, &declared.borrow()))
+}
+
+fn has_foreign_handler_calls_in(stmts: &[ComponentStmt], declared: &[String]) -> bool {
+    let foreign = |stmts: &[ComponentStmt]| has_foreign_handler_calls_in(stmts, declared);
+    stmts.iter().any(|stmt| match stmt {
+        ComponentStmt::Call { call, .. } => is_foreign_call_expr_in(call, declared),
+        ComponentStmt::If { then, els, .. } => foreign(then) || els.as_deref().is_some_and(foreign),
+        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => foreign(body),
+        ComponentStmt::Try { body, catch, .. } => foreign(body) || foreign(catch),
         _ => false,
     })
 }
@@ -873,6 +959,9 @@ pub struct ComponentNode {
     /// several (PLAN-111: 023 keeps auth and article state in two Stores);
     /// each entry lists the checked-model fields that mirror that Store.
     pub(crate) imported_stores: Vec<ImportedStore>,
+    /// PLAN-1273：本单元声明的顶层 `fn` 名（单源编译入口填；包面绑定入口
+    /// 留空=不认已声明函数）。调用它们的 handler 不算域外效果。
+    pub declared_fns: Vec<String>,
     pub span: Span,
 }
 
@@ -1492,6 +1581,76 @@ fn tag_qualified_store_calls(stmts: &mut [ComponentStmt], store: &str, tag: Opti
             ComponentStmt::Try { body, catch, .. } => {
                 tag_qualified_store_calls(body, store, tag);
                 tag_qualified_store_calls(catch, store, tag);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// PLAN-1254（墙③）：store handler 体里**不带限定**的自调用 `.Msg(…)` /
+/// `Msg(…)`——`Msg` 是本 store 声明的消息（非 helper 函数）——归一成限定拼写
+/// `<Store>.<Msg>(…)`，随后与作者手写的 `Store.<Msg>(…)`（PLAN-116）走同一条
+/// 内联展开。只认本 store 的消息名；同名的局部绑定/形参遮蔽时不改写
+///（那是作者在调局部量），其它名字原样留给各自的具名拒。
+fn normalize_store_self_calls(
+    stmts: &mut [ComponentStmt],
+    store_name: &str,
+    store_msgs: &std::collections::BTreeSet<String>,
+    bound: &[String],
+) {
+    fn is_bound(name: &str, bound: &[String]) -> bool {
+        bound.iter().any(|b| b == name)
+    }
+    let mut bound = bound.to_vec();
+    for stmt in stmts.iter_mut() {
+        match stmt {
+            ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                // 只认语句位的自由调用 `Msg(…)`（位置/具名实参原样保留）。
+                if let ExprKind::Call { callee, .. } = &call.kind {
+                    // 与宿主裸调用同名时宿主优先：`console_log(…)` 这类调用在施工前就按
+                    // 宿主调用放行，不因 store 恰好有同名 handler 而被改写成自调用。
+                    if store_msgs.contains(&callee.name)
+                        && !is_bound(&callee.name, &bound)
+                        && !super::widget_host_ops::is_bare_callee(&callee.name)
+                    {
+                        let span = call.span;
+                        let ExprKind::Call { callee, args, .. } =
+                            std::mem::replace(&mut call.kind, ExprKind::BoolLit(false))
+                        else {
+                            unreachable!("matched Call above")
+                        };
+                        call.kind = ExprKind::MethodCall {
+                            // 接收者写成本 store 的名字：随后的限定自调用归一会按
+                            // 单/多 Store 决定是否给方法名带 Store 名。
+                            recv: Box::new(Expr {
+                                span,
+                                kind: ExprKind::Var(Ident { name: store_name.to_string(), span }),
+                            }),
+                            name: callee,
+                            args,
+                            instance: None,
+                        };
+                    }
+                }
+            }
+            ComponentStmt::Let { name, .. } => bound.push(name.name.clone()),
+            ComponentStmt::If { then, els, .. } => {
+                normalize_store_self_calls(then, store_name, store_msgs, &bound);
+                if let Some(els) = els {
+                    normalize_store_self_calls(els, store_name, store_msgs, &bound);
+                }
+            }
+            ComponentStmt::For { name, body, .. } => {
+                let mut inner = bound.clone();
+                inner.push(name.name.clone());
+                normalize_store_self_calls(body, store_name, store_msgs, &inner);
+            }
+            ComponentStmt::While { body, .. } => {
+                normalize_store_self_calls(body, store_name, store_msgs, &bound);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                normalize_store_self_calls(body, store_name, store_msgs, &bound);
+                normalize_store_self_calls(catch, store_name, store_msgs, &bound);
             }
             _ => {}
         }
@@ -3032,6 +3191,16 @@ pub(crate) fn inline_store_decl_with_helpers(
                 continue;
             }
             let mut nh = h.clone();
+            // PLAN-1254（墙③）：先归一不带限定的自调用 `.Msg(…)`，再与限定拼写
+            // 同走 PLAN-116 的接收者归一（多 Store 时方法名同样带上 Store 名）。
+            let self_msgs: std::collections::BTreeSet<String> = store
+                .handlers
+                .iter()
+                .filter(|sh| !helper_names.contains(&sh.msg))
+                .map(|sh| sh.msg.clone())
+                .collect();
+            let bound: Vec<String> = h.params.iter().map(|(p, _)| p.clone()).collect();
+            normalize_store_self_calls(&mut nh.stmts, &store_name, &self_msgs, &bound);
             // The Store's own qualified self-calls (`PlayerStore.SelectIndex(…)`).
             tag_qualified_store_calls(&mut nh.stmts, &store_name, multi.then_some(&store_name));
             let key = key_of(&store_name, &h.msg);
@@ -7030,6 +7199,22 @@ fn hook_stmts_lower(
                         *span,
                     )]);
                 }
+                // PLAN-1273：调用本单元声明的 `fn`（含丢弃返回值的语句位
+                // 调用与其 `.await` 拼写）放行；被局部量/形参/字段遮蔽的名字不算。
+                let declared_fn_call = match &value.kind {
+                    ExprKind::Call { callee, .. } => Some(callee.name.as_str()),
+                    ExprKind::Await(inner) => match &inner.kind {
+                        ExprKind::Call { callee, .. } => Some(callee.name.as_str()),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+                .is_some_and(|name| {
+                    node.declared_fns.iter().any(|declared| declared == name)
+                        && !scope.iter().any(|(bound, _, _)| bound == name)
+                        && !node.fields.iter().any(|field| field.name == name)
+                        && !node.params.iter().any(|param| param.name == name)
+                });
                 if matches!(st, ComponentStmt::Call { .. }) {
                     let list_method = matches!(&value.kind,
                         ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
@@ -7047,7 +7232,7 @@ fn hook_stmts_lower(
                             if super::widget_host_ops::is_bare_callee(&callee.name));
                     // PLAN-110: 受检 handler 允许宿主 HTTP 调用（live 道 uses_http 承载）。
                     let http_host = is_http_host_call(&value);
-                    if !(list_method || host_dotted || host_bare || http_host) {
+                    if !(list_method || host_dotted || host_bare || http_host || declared_fn_call) {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             "handler calls require a declared widget message, same-unit store method, or checked list operation",
@@ -7108,6 +7293,19 @@ fn hook_stmts_lower(
                             continue;
                         }
                     }
+                }
+                if declared_fn_call {
+                    // PLAN-1273：丢弃返回值的语句位函数调用——显式死 let
+                    // （AGE 表达式语句必须是 unit 效果）。
+                    out.push(Stmt::Let {
+                        kw: *span,
+                        name: Ident { name: "_".to_string(), span: *span },
+                        ann: None,
+                        mutable: false,
+                        value,
+                        span: *span,
+                    });
+                    continue;
                 }
                 out.push(Stmt::ExprStmt { value, span: *span });
             }
@@ -11214,6 +11412,16 @@ fn derive_event_items(
     emit_texts: bool,
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
+    // PLAN-1273：本单元声明的顶层 `fn`。调用它们的 handler 不再整段缺席
+    // ——函数体里的 `Http` 宿主调用在位挂起/恢复。空表时与施工前逐位相同。
+    let declared_fns: Vec<String> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(f) => Some(f.name.name.clone()),
+            _ => None,
+        })
+        .collect();
+    node.declared_fns = declared_fns.clone();
     let queue_lanes = root_record_fields() || allow_stateless;
     // PLAN-1165 B-4: the declared record names the root lane admits as
     // model fields (empty outside that lane). The package lane passes the
@@ -11328,6 +11536,42 @@ fn derive_event_items(
     let scalar_lists = scalar_lists_for_node(node);
     let view_data = &node.view_data;
     let mut pre_absent_handlers: Vec<(String, String)> = Vec::new();
+    // PLAN-1273：被遮蔽的函数名调用按施工前处理——域外效果，handler 缺席；而不是
+    // 放行后在 lowering 里报错（那会让原本能装载的程序变成编译失败）。判据取保守侧：
+    // handler 作用域里有绑定遮蔽了某个已声明函数名，且 handler 的源文本里出现了对
+    // 这个名字的裸调用（嵌在赋值右值、实参里的调用都算）。
+    if !node.declared_fns.is_empty() {
+        let shadow_roots: Vec<String> = node
+            .fields
+            .iter()
+            .map(|field| field.name.clone())
+            .chain(node.params.iter().map(|param| param.name.clone()))
+            .collect();
+        let shadowed: Vec<bool> = node
+            .handlers
+            .iter()
+            .map(|handler| {
+                let roots: Vec<String> = shadow_roots
+                    .iter()
+                    .cloned()
+                    .chain(handler.params.iter().map(|(name, _)| name.clone()))
+                    .collect();
+                let mut bound = roots.clone();
+                collect_bound_names(&roots, &handler.stmts, &mut bound);
+                let text = src
+                    .get(handler.span.start..handler.span.end)
+                    .unwrap_or("");
+                bound
+                    .iter()
+                    .any(|name| node.declared_fns.contains(name) && text_calls_bare(text, name))
+            })
+            .collect();
+        for (handler, shadowed) in node.handlers.iter_mut().zip(shadowed) {
+            if shadowed {
+                handler.body_foreign = true;
+            }
+        }
+    }
     node.handlers.retain(|handler| {
         if handler.body_foreign {
             pre_absent_handlers.push((
@@ -12601,6 +12845,19 @@ fn compile_component_event_program_inner(
     allow_stateless: bool,
 ) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
     let src = &desugar_widget_src(src)?;
+    // PLAN-1273：投影之前先登记本单元声明的顶层 `fn` 名——`body_foreign` 在投影
+    // 与 store 调用展开里判定，必须与后面的 lowering 看到同一份表。解析失败时
+    // 留空表，由下方的正式解析报错。
+    let _declared_fns_guard = DeclaredFnsGuard::set(
+        parse_program_items(src)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Fn(f) => Some(f.name.name.clone()),
+                _ => None,
+            })
+            .collect(),
+    );
     let mut candidates = project_component_candidates(src)?;
     if !alias.is_accept() {
         if let Some(n) = candidates.iter().find(|n| n.legacy_widget) {

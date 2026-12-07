@@ -1,0 +1,52 @@
+// PLAN-1289 T-02: AV/C `info` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_info_cpu_count form=pure ret=i32
+int avc_info_cpu_count(const uint8_t* data, uint64_t len);
+int __avc_info_cpu_count_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_info_page_size form=pure ret=i32
+int avc_info_page_size(const uint8_t* data, uint64_t len);
+int __avc_info_page_size_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_info_os_kind form=pure ret=i32
+int avc_info_os_kind(const uint8_t* data, uint64_t len);
+int __avc_info_os_kind_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+int __avc_info_cpu_count_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return (si.dwNumberOfProcessors > 0) ? (int)si.dwNumberOfProcessors : 1;
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return (n > 0) ? (int)n : 1;
+#endif
+}
+
+int __avc_info_page_size_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return (si.dwPageSize > 0) ? (int)si.dwPageSize : 4096;
+#else
+    long p = sysconf(_SC_PAGESIZE);
+    return (p > 0) ? (int)p : 4096;
+#endif
+}
+
+int __avc_info_os_kind_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    return 1;
+#elif defined(__APPLE__)
+    return 3;
+#else
+    return 2;
+#endif
+}

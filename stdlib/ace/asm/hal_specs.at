@@ -1,0 +1,271 @@
+// ACE assembled stdlib L0 module: std.hal_specs (PLAN-1281, Wave 10-B).
+// Pure-Auto HAL contracts and virtual loopback adapters for embedded peripherals:
+//   Gpio, Uart, Spi, I2c, Pwm, Timer.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+pub fn HAL_SPEC_VERSION() int { return 1 }
+pub fn HAL_OK() int { return 0 }
+pub fn HAL_ERR_PIN() int { return -1 }
+pub fn HAL_ERR_MODE() int { return -2 }
+pub fn HAL_ERR_FULL() int { return -3 }
+pub fn HAL_ERR_EMPTY() int { return -4 }
+pub fn HAL_ERR_NACK() int { return -5 }
+pub fn HAL_ERR_INVALID() int { return -6 }
+
+pub fn HAL_GPIO_INPUT() int { return 0 }
+pub fn HAL_GPIO_OUTPUT() int { return 1 }
+pub fn HAL_GPIO_PULLUP() int { return 2 }
+
+// ---- 1. Gpio: [pin, mode, level] -------------------------------------------
+
+pub fn gpio_new(pin int, mode int) List<int> {
+    var g = List<int>.new()
+    g.push(pin)
+    g.push(mode)
+    if (mode == HAL_GPIO_PULLUP()) { g.push(1) } else { g.push(0) }
+    return g
+}
+
+pub fn gpio_set_mode(g List<int>, mode int) int {
+    if (g.len() < 3 || mode < 0 || mode > 2) { return HAL_ERR_INVALID() }
+    g.set(1, mode)
+    if (mode == HAL_GPIO_PULLUP()) { g.set(2, 1) }
+    return HAL_OK()
+}
+
+pub fn gpio_write(g List<int>, high bool) int {
+    if (g.len() < 3) { return HAL_ERR_INVALID() }
+    if (g.get(1) != HAL_GPIO_OUTPUT()) { return HAL_ERR_MODE() }
+    if (high) { g.set(2, 1) } else { g.set(2, 0) }
+    return HAL_OK()
+}
+
+pub fn gpio_read(g List<int>) int {
+    if (g.len() < 3) { return HAL_ERR_INVALID() }
+    return g.get(2)
+}
+
+pub fn gpio_toggle(g List<int>) int {
+    if (g.len() < 3) { return HAL_ERR_INVALID() }
+    if (g.get(1) != HAL_GPIO_OUTPUT()) { return HAL_ERR_MODE() }
+    if (g.get(2) == 0) { g.set(2, 1) } else { g.set(2, 0) }
+    return HAL_OK()
+}
+
+// ---- 2. Uart: [baud, cap, tx_len, rx_len, tx[0..cap], rx[0..cap]] ----------
+
+pub fn uart_new(baud int, cap int) List<int> {
+    var u = List<int>.new()
+    if (baud <= 0 || cap <= 0) { return u }
+    u.push(baud)
+    u.push(cap)
+    u.push(0)
+    u.push(0)
+    var i = 0
+    for (i < cap * 2) {
+        u.push(0)
+        i = i + 1
+    }
+    return u
+}
+
+pub fn uart_baud(u List<int>) int {
+    if (u.len() < 4) { return HAL_ERR_INVALID() }
+    return u.get(0)
+}
+
+pub fn uart_tx_push(u List<int>, b int) int {
+    if (u.len() < 4 || b < 0 || b > 255) { return HAL_ERR_INVALID() }
+    let cap = u.get(1)
+    let tx_len = u.get(2)
+    if (tx_len >= cap) { return HAL_ERR_FULL() }
+    u.set(4 + tx_len, b)
+    u.set(2, tx_len + 1)
+    return HAL_OK()
+}
+
+pub fn uart_loopback_step(u List<int>) int {
+    if (u.len() < 4) { return HAL_ERR_INVALID() }
+    let cap = u.get(1)
+    let tx_len = u.get(2)
+    var rx_len = u.get(3)
+    var moved = 0
+    var i = 0
+    for (i < tx_len) {
+        if (rx_len >= cap) { break }
+        u.set(4 + cap + rx_len, u.get(4 + i))
+        rx_len = rx_len + 1
+        moved = moved + 1
+        i = i + 1
+    }
+    let rem = tx_len - moved
+    var j = 0
+    for (j < rem) {
+        u.set(4 + j, u.get(4 + moved + j))
+        j = j + 1
+    }
+    u.set(2, rem)
+    u.set(3, rx_len)
+    return moved
+}
+
+pub fn uart_rx_pop(u List<int>, out_byte List<int>) int {
+    out_byte.clear()
+    if (u.len() < 4) { return HAL_ERR_INVALID() }
+    let cap = u.get(1)
+    let rx_len = u.get(3)
+    if (rx_len == 0) { return HAL_ERR_EMPTY() }
+    out_byte.push(u.get(4 + cap))
+    var i = 1
+    for (i < rx_len) {
+        u.set(4 + cap + i - 1, u.get(4 + cap + i))
+        i = i + 1
+    }
+    u.set(3, rx_len - 1)
+    return HAL_OK()
+}
+
+// ---- 3. Spi: [hz, mode, cs_active] -----------------------------------------
+
+pub fn spi_new(hz int, mode int) List<int> {
+    var s = List<int>.new()
+    s.push(hz)
+    s.push(mode)
+    s.push(0)
+    return s
+}
+
+pub fn spi_set_cs(s List<int>, active bool) int {
+    if (s.len() < 3) { return HAL_ERR_INVALID() }
+    if (active) { s.set(2, 1) } else { s.set(2, 0) }
+    return HAL_OK()
+}
+
+pub fn spi_transfer_loopback(s List<int>, tx List<int>, rx List<int>) int {
+    rx.clear()
+    if (s.len() < 3) { return HAL_ERR_INVALID() }
+    if (s.get(2) == 0) { return HAL_ERR_MODE() }
+    var i = 0
+    for (i < tx.len()) {
+        rx.push(((tx.get(i) % 256) + 256) % 256)
+        i = i + 1
+    }
+    return HAL_OK()
+}
+
+// ---- 4. I2c: [num_devs, dev0_addr, dev0_regs[0..8], ...] -------------------
+
+pub fn i2c_bus_new() List<int> {
+    var b = List<int>.new()
+    b.push(0)
+    return b
+}
+
+pub fn i2c_register_dev(b List<int>, addr int) int {
+    if (b.len() < 1 || addr < 0 || addr > 127) { return HAL_ERR_INVALID() }
+    let nd = b.get(0)
+    b.set(0, nd + 1)
+    b.push(addr)
+    var i = 0
+    for (i < 8) {
+        b.push(0)
+        i = i + 1
+    }
+    return HAL_OK()
+}
+
+fn i2c_find_dev(b List<int>, addr int) int {
+    if (b.len() < 1) { return -1 }
+    let nd = b.get(0)
+    var i = 0
+    for (i < nd) {
+        let base = 1 + i * 9
+        if (b.get(base) == addr) { return base }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn i2c_write_reg(b List<int>, addr int, reg int, val int) int {
+    if (reg < 0 || reg >= 8 || val < 0 || val > 255) { return HAL_ERR_INVALID() }
+    let base = i2c_find_dev(b, addr)
+    if (base < 0) { return HAL_ERR_NACK() }
+    b.set(base + 1 + reg, val)
+    return HAL_OK()
+}
+
+pub fn i2c_read_reg(b List<int>, addr int, reg int, out_val List<int>) int {
+    out_val.clear()
+    if (reg < 0 || reg >= 8) { return HAL_ERR_INVALID() }
+    let base = i2c_find_dev(b, addr)
+    if (base < 0) { return HAL_ERR_NACK() }
+    out_val.push(b.get(base + 1 + reg))
+    return HAL_OK()
+}
+
+// ---- 5. Pwm: [freq_hz, duty_permille(0..1000), enabled] --------------------
+
+pub fn pwm_new(freq_hz int) List<int> {
+    var p = List<int>.new()
+    p.push(freq_hz)
+    p.push(0)
+    p.push(0)
+    return p
+}
+
+pub fn pwm_set_duty(p List<int>, duty_permille int) int {
+    if (p.len() < 3 || duty_permille < 0 || duty_permille > 1000) { return HAL_ERR_INVALID() }
+    p.set(1, duty_permille)
+    return HAL_OK()
+}
+
+pub fn pwm_duty_permille(p List<int>) int {
+    if (p.len() < 3) { return HAL_ERR_INVALID() }
+    return p.get(1)
+}
+
+pub fn pwm_enable(p List<int>, on bool) int {
+    if (p.len() < 3) { return HAL_ERR_INVALID() }
+    if (on) { p.set(2, 1) } else { p.set(2, 0) }
+    return HAL_OK()
+}
+
+pub fn pwm_is_enabled(p List<int>) bool {
+    if (p.len() < 3) { return false }
+    return p.get(2) == 1
+}
+
+// ---- 6. Timer: [period_us, elapsed_us, fired] ------------------------------
+
+pub fn timer_new(period_us int) List<int> {
+    var t = List<int>.new()
+    t.push(period_us)
+    t.push(0)
+    t.push(0)
+    return t
+}
+
+pub fn timer_tick(t List<int>, delta_us int) bool {
+    if (t.len() < 3 || delta_us < 0) { return false }
+    let period = t.get(0)
+    if (period <= 0) { return false }
+    let next_el = t.get(1) + delta_us
+    t.set(1, next_el)
+    if (next_el >= period) {
+        t.set(2, 1)
+        return true
+    }
+    return false
+}
+
+pub fn timer_elapsed(t List<int>) int {
+    if (t.len() < 3) { return HAL_ERR_INVALID() }
+    return t.get(1)
+}
+
+pub fn timer_reset(t List<int>) int {
+    if (t.len() < 3) { return HAL_ERR_INVALID() }
+    t.set(1, 0)
+    t.set(2, 0)
+    return HAL_OK()
+}

@@ -31,7 +31,7 @@
 
 在以下硬阻塞清除并完成洁净仓外实跑前，**禁止签署发行通过**：
 
-1. **开发仓绝对路径与本机耦合**：`crates/auto-lang-core/src/stdlib_assembly/loader.rs:68,78` 仍含 `env!("CARGO_MANIFEST_DIR")` 回退；`~/.auto/libs/stdlib` 为指向活仓的 Junction；`PATH` 上 `auto` 指向陈旧 `auto-man/target/debug/auto.exe` 且 `auto-lang/target/{debug,release}/auto.exe` 缺失（归 `978`/`986`/`OS064`）。
-2. **跨仓安装器漂移**：`web-install.py` 滞后 `man-install.py`（`cb4ab3dd`）；`auto-musk/install.sh` 无 manifest/hash/回滚；`auto-ui` 两冻结 SDK 钉不一致（`983`/`981`/`OS064`）。
-3. **未闭合的 CTE 与 CAP 前置**：`sys.arch`/`env`/`ABI` 缺失、read-set 缓存未完；`experimental/ace/crates/*/src` 中 `ContextProfile`/`Capability` 求解器零实现，Design46 §10 Gate A（`978`+`985`）与 Gate B（`980`/`830`）未闭。
-4. **未执行场景（全部 `pending`）**：洁净 `SCRUB` 仓外 CWD 实跑、`man-install.py --install-root` clean install/升级/回滚、安装目录重定位、`web-install.py` 主题校验实跑、完整 CAP profile 矩阵（交 `978`/`986`/`983`/Design46 后继执行）。
+1. **开发仓绝对路径与本机耦合（部分缓解，PLAN-1285）**：`crates/auto-lang-core/src/stdlib_assembly/loader.rs` 已新增 `exe` 同级 `stdlib/auto` 优先查找与 `AUTO_STDLIB_NO_DEV_FALLBACK` 禁用开发仓 `env!("CARGO_MANIFEST_DIR")` 回退门控（仓外 `SCRUB` CWD 重定位单测已通过）；`~/.auto/libs/stdlib` 与 `PATH` 上旧 `auto.exe` 仍属外部发行打包环境范围（`978`/`986`/`OS064`）。
+2. **跨仓安装器漂移（外部仓边界）**：`web-install.py`、`auto-musk/install.sh`、`auto-ui` SDK 钉属外部仓发布范围（`983`/`981`/`OS064`）。
+3. **CTE 与 CAP 状态（CAP 已落地，PLAN-1282）**：声明式 `CapProfile` 求解器（`mcu-static@1`/`bare-metal@1`/`wasm-sandbox@1`/`cli-tool@1`/`server@1`）与 `assemble_stdlib_for_cap_profile` 已在 `PLAN-1282` 交付并接入 `stdlib_matrix_audit_1235` V-02 门禁；`sys.arch`/`env`/`ABI` read-set 缓存与 Design46 Gate B 仍由 `978`/`980`/`830` 追踪。
+4. **仓外安装与重定位验证**：`stdlib_assembly::loader::selection_tests` 已实跑通过仓外 CWD + `AUTO_STDLIB_ROOT`/`AUTO_LANG_ROOT`/`AUTO_LANG_CRATE`/`AUTO_DELIVERY_SOURCE_ROOT`/邻接 `sdk/` 重定位；完整 `man-install.py --install-root` 与 `web-install.py` 跨仓安装器实跑仍待外部发行流水线完成。

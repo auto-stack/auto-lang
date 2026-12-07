@@ -64,7 +64,7 @@ fn compile_and_measure_bare_metal_pe(
                     "file" | "fs" | "path" | "env" | "process" | "time" | "io" | "storage" | "http"
                         | "httpwire" | "httpfile" | "httpclient" | "httpserver" | "tty" | "signal"
                         | "netpoll" | "sysplat_thread" | "sysplat_atomic" | "atomic" | "thread"
-                        | "sysplat_win" | "sysplat_lnx" | "syscommon"
+                        | "sysplat_win" | "sysplat_lnx" | "sysplat_mac" | "syscommon"
                 ),
                 "{tag} bare-metal pulled sys.{}",
                 m.id
@@ -298,6 +298,65 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         assert!(
             api_ref.contains(&format!("`std.{id}`")),
             "ace-stdlib-api-reference.md missing module `std.{id}`"
+        );
+    }
+
+    // PLAN-1247 T-05 + PLAN-1256 T-05: Section 1 must include A2PY, A2C, A2TS columns
+    // and every stdlib_assembled_files() module must have "supported" for all three.
+    assert!(
+        matrix.contains("| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | A2C | A2TS | 说明 |"),
+        "ace-six-backend-matrix.md Section 1 missing A2PY/A2C/A2TS column header"
+    );
+    for (name, _) in stdlib_assembled_files() {
+        let id = name.trim_end_matches(".at");
+        let needle = format!("| `std.{id}` |");
+        let line = matrix
+            .lines()
+            .find(|l| l.starts_with(&needle))
+            .unwrap_or_else(|| panic!("missing Section 1 row for `std.{id}`"));
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        // Leading/trailing '|' produce empty outer elements:
+        // ["", 模块, 层级, AV/native, AV/C, AV/Rust, AC/Win32, AC/Linux, A2R, A2PY, A2C, A2TS, 说明, ""]
+        assert!(
+            cols.len() >= 14 && cols[9] == "supported" && cols[10] == "supported" && cols[11] == "supported",
+            "Section 1 row for `std.{id}` missing A2PY/A2C/A2TS=supported: {line}"
+        );
+    }
+
+    // PLAN-1255 T-05: Section 2 L1 matrix must include A2PY column and every non-Linux-only
+    // L1 module must have A2PY == "supported".
+    assert!(
+        matrix.contains("| 模块 | 装配集合 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 能力门 |"),
+        "ace-six-backend-matrix.md Section 2 missing A2PY column header"
+    );
+    for (name, _) in stdlib_sys_files()
+        .into_iter()
+        .chain(stdlib_http_files())
+        .chain(stdlib_signal_files())
+        .chain(stdlib_netpoll_files())
+        .chain(stdlib_thread_files())
+        .chain(stdlib_netx_files())
+        .chain(stdlib_sysx_files())
+        .chain(stdlib_dl_files())
+    {
+        let id = name.trim_end_matches(".at");
+        let needle = format!("| `std.{id}` |");
+        let line = matrix
+            .lines()
+            .find(|l| l.starts_with(&needle))
+            .unwrap_or_else(|| panic!("missing Section 2 row for `std.{id}`"));
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        let expected = if matches!(
+            id,
+            "sysplat_lnx" | "sysplat_lnx_proc" | "sysplat_mac" | "sysplat_mac_proc"
+        ) {
+            "—"
+        } else {
+            "supported"
+        };
+        assert!(
+            cols.len() >= 12 && cols[9] == expected,
+            "Section 2 row for `std.{id}` expected A2PY={expected}: {line}"
         );
     }
 

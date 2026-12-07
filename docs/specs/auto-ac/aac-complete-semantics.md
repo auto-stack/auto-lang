@@ -72,3 +72,21 @@ Spec 归 PLAN-1049 (SD-01) 交付。描述已落地的 Auto 侧控制效果分�
   `yield`/调度，MIR 与 ABC 尚无对应指令）、FFI 入口（worker 未接 provider）、
   运算符重载正向路径、列表 HOF 的 lowering。
 
+## 6. PLAN-1252 更新（CL 语言完备性、效果、调度与 FFI，2026-12-07）
+
+- **语言语义补齐**：落地 `ext` 块运算符方法正向分派、列表高阶函数（HOF）、借用与切片
+  语义、非标量/移动全局对象、静态对象，以及 `desugar_source.at` 顶层 `.?` 传播守卫
+  （`007_propagate_some` / `008_propagate_none` 通过）。
+- **效果与并发调度**：落地 `try/catch/finally/rethrow`、`~Iter<T>` 生成器
+  （`yield`/`close`）、捕获闭包、`async/await`、`task`、actor 与协作式调度器；
+  CL 语料库 `pending-work/effects` 降为 `0`。
+- **受检 C/Rust FFI**：通过 `source.foreign-capability`、`source.use-rs.provider`、
+  `admit_foreign_provider_with_spans` 及预处理 provider（`f0_text`、`parity1093_c`）
+  打通 `use.rs` / `use.c` 端到端 FFI 准入与执行；`pending-work/foreign` 降为 `0`。
+- **Python 边界**：`use.py` 按 `PLAN-1164`（`AC-SCOPE-PYTHON`，归属 AV 与 A2PY 车道）
+  在 CL 624 required 分母中保持为具名范围边界（`named_gap`，67 行，`0 adapter_error`）。
+- **CL Gen1 语料现状**：在 `d6bf647b95`（合并 `master` 后 44 文件 / 715 行，
+  `language.suite.ad` SHA-256 `4c051302...`）与冻结 41 文件 / 645 行（`d86ae77e30`）均达成
+  **506 PASS / 8 FAIL / 110 named_gap / 0 adapter_error**（required 分母 624，较基线
+  208 PASS 净增 **+298 PASS**；`no_paired_av_check` 41 文件为 21、44 文件为 91）。
+

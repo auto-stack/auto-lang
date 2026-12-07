@@ -1,0 +1,25 @@
+// PLAN-1247 T-02: AV/Rust `entropy` provider fragment (OS-seeded RandomState).
+// Composed under `avrs/1`.
+fn avrs_entropy_mix(tag: &str, idx: i32) -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let rs = RandomState::new();
+    let mut h = rs.build_hasher();
+    h.write(tag.as_bytes());
+    h.write_i32(idx);
+    h.write_u32(std::process::id());
+    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        h.write_u128(d.as_nanos());
+    }
+    h.finish()
+}
+
+// auto-ffi fn entropy_u31 symbol=avrs.entropy.u31.v1 form=pure ret=i32
+pub fn entropy_u31(tag: &str) -> i32 {
+    (avrs_entropy_mix(tag, 0) & 0x7FFF_FFFF) as i32
+}
+
+// auto-ffi fn entropy_byte symbol=avrs.entropy.byte.v1 form=pure ret=i32
+pub fn entropy_byte(tag: &str, idx: i32) -> i32 {
+    (avrs_entropy_mix(tag, idx) & 0xFF) as i32
+}

@@ -1,0 +1,22 @@
+// PLAN-1290 T-02: `udp` Rust provider fragment (std::net::UdpSocket).
+// auto-ffi fn avrs_udp_loopback_roundtrip symbol=avrs.udp.loopback_roundtrip.v1 form=pure ret=i32
+pub fn avrs_udp_loopback_roundtrip(payload: &str) -> i32 {
+    if payload.is_empty() || payload.len() > 4096 {
+        return -2;
+    }
+    let Ok(sock) = std::net::UdpSocket::bind("127.0.0.1:0") else {
+        return -8;
+    };
+    let Ok(addr) = sock.local_addr() else {
+        return -8;
+    };
+    let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let Ok(sent) = sock.send_to(payload.as_bytes(), addr) else {
+        return -8;
+    };
+    let mut buf = [0u8; 4096];
+    match sock.recv_from(&mut buf) {
+        Ok((n, _)) if n == sent => n as i32,
+        _ => -8,
+    }
+}

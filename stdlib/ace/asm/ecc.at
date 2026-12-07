@@ -78,7 +78,7 @@ fn fe_carry(r List<int>) List<int> {
         c2 = q
         i = i + 1
     }
-    return r
+    return fe_copy(r)
 }
 
 fn fe_reduce(a List<int>) List<int> {
@@ -564,7 +564,7 @@ fn pt_decode(bs List<int>) List<int> {
     exp.push(0x0f)
 
     var r = fe_one()
-    var base = uv7
+    var base = fe_copy(uv7)
     i = 0
     for (i < 252) {
         let eb = exp.get(i / 8)

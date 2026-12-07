@@ -200,7 +200,9 @@ fn conversions_are_checked_and_mixed_widths_are_source_rejections() {
     assert_eq!(
         compile_code(
             "fn main() i64 {
-    let a = 1i64 + 1
+    let x = 1i64
+    let y = 1i32
+    let a = x + y
     return a
 }"
         ),

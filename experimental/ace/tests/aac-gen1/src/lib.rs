@@ -106,7 +106,20 @@ pub fn native_bridge_route_module_with_cells(
     let (schema, mut mode) =
         native_bridge_route(&module.profile, &module.capabilities, &module.types)?;
     if mode == NativeObjects && module.profile == AV_CLOSURES_PROFILE {
-        let needs_collections = module.funcs.iter().any(|f| {
+        let entry_is_nonscalar = module
+            .funcs
+            .get(module.entry as usize)
+            .and_then(|f| module.sig_of(f.sig))
+            .and_then(|sig| module.types.get(sig.result as usize))
+            .is_some_and(|ty| matches!(ty, MirType::Str | MirType::List(_)));
+        let cap_needs_collections = module.capabilities.iter().any(|cap| {
+            cap == ace_av_core::contract::TEXT_CASE_CAPABILITY
+                || cap == ace_av_core::contract::GLOBAL_TAKE_CAPABILITY
+        });
+        let needs_collections = entry_is_nonscalar
+            || cap_needs_collections
+            || ace_native::sched::module_has_sched_instructions(module)
+            || module.funcs.iter().any(|f| {
             f.slots.iter().any(|s| {
                 matches!(
                     module.types.get(s.ty as usize),
@@ -125,6 +138,7 @@ pub fn native_bridge_route_module_with_cells(
                             i,
                             MirInstr::CreateClosure { .. }
                                 | MirInstr::CallClosure { .. }
+                                | MirInstr::EnvGet { .. }
                                 | MirInstr::ListNew { .. }
                                 | MirInstr::VariantPack { .. }
                                 | MirInstr::VariantSwitch { .. }
@@ -261,10 +275,14 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("control.at".into(), include_str!("../../../aac/semantics/control/control.at").into()),
         ("cte.at".into(), include_str!("../../../aac/semantics/cte/cte.at").into()),
         ("domains.at".into(), include_str!("../../../aac/semantics/domains/domains.at").into()),
+        ("desugar_gen.at".into(), include_str!("../../../aac/semantics/desugar_gen.at").into()),
+        ("desugar_sched.at".into(), include_str!("../../../aac/semantics/desugar_sched.at").into()),
+        ("desugar_source.at".into(), include_str!("../../../aac/semantics/desugar_source.at").into()),
         ("instances_core.at".into(), include_str!("../../../aac/semantics/instances/instances_core.at").into()),
         ("instances_solve.at".into(), include_str!("../../../aac/semantics/instances/instances_solve.at").into()),
         ("instances_expand.at".into(), include_str!("../../../aac/semantics/instances/instances_expand.at").into()),
         ("instances_types.at".into(), include_str!("../../../aac/semantics/instances/instances_types.at").into()),
+        ("instances_methods.at".into(), include_str!("../../../aac/semantics/instances/instances_methods.at").into()),
         ("meta.at".into(), include_str!("../../../aac/semantics/meta/meta.at").into()),
         ("resources.at".into(), include_str!("../../../aac/semantics/resources/resources.at").into()),
         ("core_atom_bound.at".into(), include_str!("../../../aac/hir/core_atom_bound.at").into()),

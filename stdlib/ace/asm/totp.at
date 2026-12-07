@@ -1,0 +1,311 @@
+// ACE assembled stdlib L3 module: std.totp (PLAN-1279, Wave 9-C).
+// Pure-Auto SHA-1 (RFC 3174), HMAC-SHA1, RFC 4226 HOTP, and RFC 6238 TOTP (SHA-1 & SHA-256).
+// Uses (hi16, lo16) unsigned 32-bit pairs via std.bits for 100% overflow-free 6-backend execution.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bits.bit_and16
+use std.bits.bit_or16
+use std.bits.bit_xor16
+use std.bits.bit_not16
+use std.bits.rotl_u32_hi
+use std.bits.rotl_u32_lo
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.conv.from_int
+use std.crypto.hmac_sha256_bytes
+
+pub fn TOTP_OK() int { return 0 }
+pub fn TOTP_ERR_INVALID() int { return -1 }
+
+fn add_u32_lo(al int, bl int) int {
+    return (al + bl) % 65536
+}
+
+fn add_u32_hi(ah int, al int, bh int, bl int) int {
+    let carry = (al + bl) / 65536
+    return (ah + bh + carry) % 65536
+}
+
+fn push_u16_be(out List<int>, v int) int {
+    out.push(v / 256)
+    out.push(v % 256)
+    return 0
+}
+
+pub fn sha1_bytes(msg List<int>) List<int> {
+    var padded = List<int>.new()
+    var i = 0
+    for (i < msg.len()) {
+        padded.push(msg.get(i))
+        i = i + 1
+    }
+    let bit_len = msg.len().to(i64) * 8i64
+    padded.push(0x80)
+    for (padded.len() % 64 != 56) {
+        padded.push(0)
+    }
+    var bl_bytes = List<int>.new()
+    var k = 0
+    var tmp_bl = bit_len
+    for (k < 8) {
+        bl_bytes.push((tmp_bl % 256i64).to(i32))
+        tmp_bl = tmp_bl / 256i64
+        k = k + 1
+    }
+    k = 7
+    for (k >= 0) {
+        padded.push(bl_bytes.get(k))
+        k = k - 1
+    }
+
+    var h0_hi = 0x6745
+    var h0_lo = 0x2301
+    var h1_hi = 0xEFCD
+    var h1_lo = 0xAB89
+    var h2_hi = 0x98BA
+    var h2_lo = 0xDCFE
+    var h3_hi = 0x1032
+    var h3_lo = 0x5476
+    var h4_hi = 0xC3D2
+    var h4_lo = 0xE1F0
+
+    var w_hi = List<int>.new()
+    var w_lo = List<int>.new()
+    i = 0
+    for (i < 80) {
+        w_hi.push(0)
+        w_lo.push(0)
+        i = i + 1
+    }
+
+    var off = 0
+    for (off < padded.len()) {
+        var t = 0
+        for (t < 16) {
+            let p = off + t * 4
+            w_hi.set(t, padded.get(p) * 256 + padded.get(p + 1))
+            w_lo.set(t, padded.get(p + 2) * 256 + padded.get(p + 3))
+            t = t + 1
+        }
+        for (t < 80) {
+            let xh = bit_xor16(bit_xor16(w_hi.get(t - 3), w_hi.get(t - 8)), bit_xor16(w_hi.get(t - 14), w_hi.get(t - 16)))
+            let xl = bit_xor16(bit_xor16(w_lo.get(t - 3), w_lo.get(t - 8)), bit_xor16(w_lo.get(t - 14), w_lo.get(t - 16)))
+            w_hi.set(t, rotl_u32_hi(xh, xl, 1))
+            w_lo.set(t, rotl_u32_lo(xh, xl, 1))
+            t = t + 1
+        }
+
+        var a_hi = h0_hi
+        var a_lo = h0_lo
+        var b_hi = h1_hi
+        var b_lo = h1_lo
+        var c_hi = h2_hi
+        var c_lo = h2_lo
+        var d_hi = h3_hi
+        var d_lo = h3_lo
+        var e_hi = h4_hi
+        var e_lo = h4_lo
+
+        t = 0
+        for (t < 80) {
+            var f_hi = 0
+            var f_lo = 0
+            var k_hi = 0
+            var k_lo = 0
+            if (t < 20) {
+                f_hi = bit_or16(bit_and16(b_hi, c_hi), bit_and16(bit_not16(b_hi), d_hi))
+                f_lo = bit_or16(bit_and16(b_lo, c_lo), bit_and16(bit_not16(b_lo), d_lo))
+                k_hi = 0x5A82
+                k_lo = 0x7999
+            } else {
+                if (t < 40) {
+                    f_hi = bit_xor16(bit_xor16(b_hi, c_hi), d_hi)
+                    f_lo = bit_xor16(bit_xor16(b_lo, c_lo), d_lo)
+                    k_hi = 0x6ED9
+                    k_lo = 0xEBA1
+                } else {
+                    if (t < 60) {
+                        f_hi = bit_or16(bit_or16(bit_and16(b_hi, c_hi), bit_and16(b_hi, d_hi)), bit_and16(c_hi, d_hi))
+                        f_lo = bit_or16(bit_or16(bit_and16(b_lo, c_lo), bit_and16(b_lo, d_lo)), bit_and16(c_lo, d_lo))
+                        k_hi = 0x8F1B
+                        k_lo = 0xBCDC
+                    } else {
+                        f_hi = bit_xor16(bit_xor16(b_hi, c_hi), d_hi)
+                        f_lo = bit_xor16(bit_xor16(b_lo, c_lo), d_lo)
+                        k_hi = 0xCA62
+                        k_lo = 0xC1D6
+                    }
+                }
+            }
+            let r5_hi = rotl_u32_hi(a_hi, a_lo, 5)
+            let r5_lo = rotl_u32_lo(a_hi, a_lo, 5)
+            var s_hi = add_u32_hi(r5_hi, r5_lo, f_hi, f_lo)
+            var s_lo = add_u32_lo(r5_lo, f_lo)
+            s_hi = add_u32_hi(s_hi, s_lo, e_hi, e_lo)
+            s_lo = add_u32_lo(s_lo, e_lo)
+            s_hi = add_u32_hi(s_hi, s_lo, k_hi, k_lo)
+            s_lo = add_u32_lo(s_lo, k_lo)
+            s_hi = add_u32_hi(s_hi, s_lo, w_hi.get(t), w_lo.get(t))
+            s_lo = add_u32_lo(s_lo, w_lo.get(t))
+
+            e_hi = d_hi
+            e_lo = d_lo
+            d_hi = c_hi
+            d_lo = c_lo
+            c_hi = rotl_u32_hi(b_hi, b_lo, 30)
+            c_lo = rotl_u32_lo(b_hi, b_lo, 30)
+            b_hi = a_hi
+            b_lo = a_lo
+            a_hi = s_hi
+            a_lo = s_lo
+            t = t + 1
+        }
+
+        h0_hi = add_u32_hi(h0_hi, h0_lo, a_hi, a_lo)
+        h0_lo = add_u32_lo(h0_lo, a_lo)
+        h1_hi = add_u32_hi(h1_hi, h1_lo, b_hi, b_lo)
+        h1_lo = add_u32_lo(h1_lo, b_lo)
+        h2_hi = add_u32_hi(h2_hi, h2_lo, c_hi, c_lo)
+        h2_lo = add_u32_lo(h2_lo, c_lo)
+        h3_hi = add_u32_hi(h3_hi, h3_lo, d_hi, d_lo)
+        h3_lo = add_u32_lo(h3_lo, d_lo)
+        h4_hi = add_u32_hi(h4_hi, h4_lo, e_hi, e_lo)
+        h4_lo = add_u32_lo(h4_lo, e_lo)
+        off = off + 64
+    }
+
+    var out = List<int>.new()
+    push_u16_be(out, h0_hi)
+    push_u16_be(out, h0_lo)
+    push_u16_be(out, h1_hi)
+    push_u16_be(out, h1_lo)
+    push_u16_be(out, h2_hi)
+    push_u16_be(out, h2_lo)
+    push_u16_be(out, h3_hi)
+    push_u16_be(out, h3_lo)
+    push_u16_be(out, h4_hi)
+    push_u16_be(out, h4_lo)
+    return out
+}
+
+pub fn hmac_sha1_bytes(key List<int>, msg List<int>) List<int> {
+    var k0 = List<int>.new()
+    if (key.len() > 64) {
+        let kh = sha1_bytes(key)
+        var i = 0
+        for (i < kh.len()) {
+            k0.push(kh.get(i))
+            i = i + 1
+        }
+    } else {
+        var i = 0
+        for (i < key.len()) {
+            k0.push(key.get(i))
+            i = i + 1
+        }
+    }
+    for (k0.len() < 64) { k0.push(0) }
+
+    var inner = List<int>.new()
+    var i = 0
+    for (i < 64) {
+        inner.push(bit_xor16(k0.get(i), 0x36))
+        i = i + 1
+    }
+    i = 0
+    for (i < msg.len()) {
+        inner.push(msg.get(i))
+        i = i + 1
+    }
+    let ih = sha1_bytes(inner)
+
+    var outer = List<int>.new()
+    i = 0
+    for (i < 64) {
+        outer.push(bit_xor16(k0.get(i), 0x5C))
+        i = i + 1
+    }
+    i = 0
+    for (i < ih.len()) {
+        outer.push(ih.get(i))
+        i = i + 1
+    }
+    return sha1_bytes(outer)
+}
+
+fn counter_be8(counter i64) List<int> {
+    var rev = List<int>.new()
+    var v = counter
+    var i = 0
+    for (i < 8) {
+        rev.push((v % 256i64).to(i32))
+        v = v / 256i64
+        i = i + 1
+    }
+    var out = List<int>.new()
+    i = 7
+    for (i >= 0) {
+        out.push(rev.get(i))
+        i = i - 1
+    }
+    return out
+}
+
+fn truncate_digest(mac List<int>, digits int) Str {
+    let off = mac.get(mac.len() - 1) % 16
+    let b0 = mac.get(off) % 128
+    let b1 = mac.get(off + 1)
+    let b2 = mac.get(off + 2)
+    let b3 = mac.get(off + 3)
+    let bin_code = b0.to(i64) * 16777216i64 + b1.to(i64) * 65536i64 + b2.to(i64) * 256i64 + b3.to(i64)
+    var modv = 1i64
+    var d = digits
+    if (d < 1) { d = 6 }
+    if (d > 9) { d = 9 }
+    var i = 0
+    for (i < d) {
+        modv = modv * 10i64
+        i = i + 1
+    }
+    let otp = (bin_code % modv).to(i32)
+    var s = from_int(otp)
+    for (s.len() < d) {
+        s = "0" + s
+    }
+    return s
+}
+
+pub fn hotp_code(secret List<int>, counter i64, digits int) Str {
+    let mac = hmac_sha1_bytes(secret, counter_be8(counter))
+    return truncate_digest(mac, digits)
+}
+
+pub fn totp_code_sha1(secret List<int>, unix_sec i64, step_sec int, digits int) Str {
+    var st = step_sec
+    if (st <= 0) { st = 30 }
+    let counter = unix_sec / st.to(i64)
+    return hotp_code(secret, counter, digits)
+}
+
+pub fn totp_code_sha256(secret List<int>, unix_sec i64, step_sec int, digits int) Str {
+    var st = step_sec
+    if (st <= 0) { st = 30 }
+    let counter = unix_sec / st.to(i64)
+    let mac = hmac_sha256_bytes(secret, counter_be8(counter))
+    return truncate_digest(mac, digits)
+}
+
+pub fn totp_verify_window(secret List<int>, code Str, unix_sec i64, step_sec int, digits int, window int) bool {
+    var st = step_sec
+    if (st <= 0) { st = 30 }
+    let base_c = unix_sec / st.to(i64)
+    var d = -window
+    for (d <= window) {
+        let c = base_c + d.to(i64)
+        if (c >= 0i64) {
+            if (hotp_code(secret, c, digits) == code) { return true }
+        }
+        d = d + 1
+    }
+    return false
+}

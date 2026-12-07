@@ -128,6 +128,22 @@ pub(crate) struct NRow {
     pub roles: Vec<String>,
     pub source_kind: String,
     pub source_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vm_redirect: Option<VmRedirect>,
+}
+
+/// The legacy VM still judges these channels when its author moves into a
+/// shared Case. Bind that projection as well as the bytes of the alias.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct VmRedirect {
+    document: String,
+    case: String,
+    path: String,
+    entry: String,
+    source_sha256: String,
+    stdout_sha256: Option<String>,
+    result_sha256: Option<String>,
+    error: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -382,6 +398,31 @@ fn derive_n_rows() -> Result<Vec<NRow>, String> {
         let doc = dir.join(format!("{stem}.case.ad"));
         let entry = crate::tests::legacy_doc::load_case(&dir, &stem)?;
         let oracle = vm_doc_oracle(&entry);
+        let doc_bytes = std::fs::read(&doc).map_err(|e| format!("{}: {e}", doc.display()))?;
+        let vm_redirect = if doc_bytes.starts_with(b"# Canonical VM case\n")
+            || doc_bytes.starts_with(b"# Canonical VM case\r\n")
+        {
+            use auto_test_case::contract::EntryMode;
+            let digest = |value: &str| hex(&sha256(value.as_bytes()));
+            Some(VmRedirect {
+                document: rel(&entry.document_path),
+                case: entry.case.spec.id.clone(),
+                path: entry.source_path().to_owned(),
+                entry: match entry.case.spec.entry {
+                    EntryMode::Script => "script",
+                    EntryMode::Expression => "expression",
+                    EntryMode::Program => "program",
+                    EntryMode::Module => "module",
+                }
+                .into(),
+                source_sha256: digest(entry.source_text()),
+                stdout_sha256: oracle.stdout.as_deref().map(digest),
+                result_sha256: oracle.result.as_deref().map(digest),
+                error: oracle.error,
+            })
+        } else {
+            None
+        };
         let mut doc_checks: Vec<String> = entry
             .case
             .spec
@@ -426,7 +467,7 @@ fn derive_n_rows() -> Result<Vec<NRow>, String> {
             family: "vm".into(),
             id: case.name.clone(),
             doc_rel: rel(&doc),
-            doc_sha256: sha256_file(&doc)?,
+            doc_sha256: hex(&sha256(&doc_bytes)),
             doc_checks,
             doc_artifacts: Vec::new(),
             roles,
@@ -436,6 +477,7 @@ fn derive_n_rows() -> Result<Vec<NRow>, String> {
                 "at".into()
             },
             source_sha256: sha256_file(&case.source_file)?,
+            vm_redirect,
         });
     }
 
@@ -459,6 +501,7 @@ fn derive_n_rows() -> Result<Vec<NRow>, String> {
                 roles: vec!["rs".into()],
                 source_kind: "at".into(),
                 source_sha256: sha256_file(&case.source_file)?,
+                vm_redirect: None,
             });
         }
     }
@@ -487,6 +530,7 @@ fn derive_n_rows() -> Result<Vec<NRow>, String> {
             roles,
             source_kind: "at".into(),
             source_sha256: sha256_file(&case.source_file)?,
+            vm_redirect: None,
         });
     }
 
@@ -505,6 +549,7 @@ fn derive_n_rows() -> Result<Vec<NRow>, String> {
             roles: vec!["ts".into()],
             source_kind: "at".into(),
             source_sha256: sha256_file(&case.source_file)?,
+            vm_redirect: None,
         });
     }
 
@@ -1081,6 +1126,12 @@ pub(crate) fn compare_frozen(frozen: &Frozen, actual: &Frozen) -> Vec<String> {
                             row.doc_checks, a.doc_checks
                         ));
                     }
+                    if row.vm_redirect != a.vm_redirect {
+                        errs.push(format!(
+                            "n[{family}] {id}: canonical VM binding changed (frozen {:?} != actual {:?})",
+                            row.vm_redirect, a.vm_redirect
+                        ));
+                    }
                     if row.doc_artifacts != a.doc_artifacts {
                         errs.push(format!(
                             "n[{family}] {id}: doc artifacts {:?} != actual {:?}",
@@ -1591,6 +1642,20 @@ fn plan1066_nc_a1_denominator_tamper_rejected() {
         compare_frozen(&frozen, &actual).is_empty(),
         "honest map must be green"
     );
+
+    // Keep the alias and all original roles intact while changing the mapped
+    // VM oracle. This must fail independently of the alias byte hash.
+    let id = "24_generics/001_list_struct";
+    let mut m = actual.clone();
+    let row = m
+        .n_rows
+        .iter_mut()
+        .find(|r| r.family == "vm" && r.id == id)
+        .unwrap();
+    row.vm_redirect.as_mut().unwrap().stdout_sha256 = Some(hex(&sha256(b"3\n")));
+    assert!(compare_frozen(&frozen, &m)
+        .iter()
+        .any(|e| { e.contains(id) && e.contains("canonical VM binding changed") }));
 
     let mut m = frozen.clone();
     let last_pos = m

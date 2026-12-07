@@ -90,6 +90,7 @@ pub enum SeedCollTy {
     U64,
     Bool,
     F32,
+    F64,
     Str,
     StrOwned,
     Nil,
@@ -108,6 +109,7 @@ impl SeedCollTy {
             SeedCollTy::U64 => "u64".into(),
             SeedCollTy::Bool => "bool".into(),
             SeedCollTy::F32 => "f32".into(),
+            SeedCollTy::F64 => "f64".into(),
             SeedCollTy::Str => "str".into(),
             SeedCollTy::StrOwned => "Str".into(),
             SeedCollTy::Nil => "nil".into(),
@@ -126,6 +128,7 @@ impl SeedCollTy {
             "u64" => Ok(SeedCollTy::U64),
             "bool" => Ok(SeedCollTy::Bool),
             "f32" => Ok(SeedCollTy::F32),
+            "f64" => Ok(SeedCollTy::F64),
             "str" => Ok(SeedCollTy::Str),
             "Str" => Ok(SeedCollTy::StrOwned),
             "nil" => Ok(SeedCollTy::Nil),
@@ -168,6 +171,7 @@ impl SeedCollTy {
             SeedCollTy::U64 => "u64".into(),
             SeedCollTy::Bool => "bool".into(),
             SeedCollTy::F32 => "f32".into(),
+            SeedCollTy::F64 => "f64".into(),
             SeedCollTy::Str | SeedCollTy::StrOwned => "str".into(),
             SeedCollTy::Nil => "nil".into(),
             SeedCollTy::Dyn => "dyn".into(),
@@ -251,6 +255,7 @@ fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject
         Ty::U64 => Ok(SeedCollTy::U64),
         Ty::Bool => Ok(SeedCollTy::Bool),
         Ty::F32 => Ok(SeedCollTy::F32),
+        Ty::F64 => Ok(SeedCollTy::F64),
         Ty::Str if view.is_age_package() => Ok(SeedCollTy::Str),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),
         Ty::Nil if view.is_age_package() => Ok(SeedCollTy::Nil),
@@ -619,7 +624,7 @@ impl RecordPlan {
                 .map(|(name, ty)| {
                     let kind = match ty {
                         SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::U64 | SeedCollTy::Bool
-                        | SeedCollTy::F32 | SeedCollTy::Nil => FieldKind::Scalar,
+                        | SeedCollTy::F32 | SeedCollTy::F64 | SeedCollTy::Nil => FieldKind::Scalar,
                         SeedCollTy::Str => FieldKind::StrBorrowed,
                         SeedCollTy::StrOwned => FieldKind::StrOwned,
                         SeedCollTy::Record(inner) => FieldKind::Record(inner.clone()),
@@ -863,7 +868,7 @@ mod tests {
             "{}",
             err.detail
         );
-        let err = decode_coll_seed("a2ts-coll-seed/1\nR P 0 1\nF s f64\n")
+        let err = decode_coll_seed("a2ts-coll-seed/1\nR P 0 1\nF s bad_ty\n")
             .expect_err("unknown coll field type must be rejected");
         assert_eq!(err.code, "a2ts.seed");
         assert!(

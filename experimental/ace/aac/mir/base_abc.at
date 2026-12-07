@@ -15,11 +15,28 @@ use app.base_ir.list_get_instruction
 use app.base_ir.list_place_instruction
 use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
+use app.base_ir.foreign_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
+use app.base_ir.global_take_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
+use app.base_ir.sched_spawn_instruction
+use app.base_ir.sched_send_instruction
+use app.base_ir.sched_ask_instruction
+use app.base_ir.sched_reply_instruction
+use app.base_ir.sched_stop_instruction
+use app.base_ir.sched_sleep_instruction
+use app.base_ir.sched_await_instruction
+use app.base_ir.sched_go_instruction
+use app.base_ir.sched_recv_instruction
+use app.base_ir.sched_port_instruction
+use app.base_ir.sched_stopping_instruction
+use app.base_ir.sched_future_instruction
+use app.base_ir.sched_detach_instruction
+use app.base_ir.sched_singleton_instruction
+use app.base_ir.is_sched_instruction
 use app.base_ir.platform_capability_operations
 use app.base_ir.place_get_instruction
 use app.base_ir.temporary_slot
@@ -29,12 +46,14 @@ use app.base_ir.unary_instruction
 use app.base_ir.typed_neg_detail
 use app.base_ir.list_remove_instruction
 use app.base_ir.list_push_instruction
+use app.base_ir.list_insert_instruction
 use app.base_ir.list_set_instruction
 use app.base_ir.borrow_end_instruction
 use app.base_ir.block_stride
 use app.base_ir.branch_terminator
 use app.base_ir.call_instruction
 use app.base_ir.constant_instruction
+use app.base_ir.clone_instruction
 use app.base_ir.move_instruction
 use app.base_ir.view_instruction
 use app.base_ir.char_to_codepoint_instruction
@@ -56,14 +75,20 @@ use app.base_ir.instruction_stride
 use app.base_ir.invalid_mir_reference
 use app.base_ir.jump_terminator
 use app.base_ir.parameter_slot
+use app.base_ir.owned_parameter_slot
 use app.base_ir.record_view_wire_tag
 use app.base_ir.record_wire_tag
 use app.base_ir.return_terminator
+use app.base_ir.lang_fail_terminator
+use app.base_ir.invoke_terminator
+use app.base_ir.raise_terminator
 use app.base_ir.slot_stride
 use app.base_ir.str_char_at_instruction
 use app.base_ir.str_cmp_instruction
 use app.base_ir.str_concat_instruction
 use app.base_ir.str_slice_instruction
+use app.base_ir.str_upper_instruction
+use app.base_ir.str_lower_instruction
 use app.base_ir.str_len_instruction
 use app.binding.bind_budget
 use app.binding.decl_name
@@ -521,11 +546,15 @@ fn build_indices(functions List<List<int>>, slots List<List<int>>, blocks List<L
             paged_set(block_map, block, 0)
             let row = block * block_stride()
             let term = paged_get(blocks, row + 1)
-            if (term == jump_terminator() || term == branch_terminator()) {
-                paged_push(pending,  paged_get(blocks, row + 3))
-                if (term == branch_terminator()) { paged_push(pending,  paged_get(blocks, row + 4)) }
+            if (term == jump_terminator() || term == branch_terminator() || term == invoke_terminator()) {
+                paged_push(pending, paged_get(blocks, row + 3))
+                if (term == branch_terminator() || term == invoke_terminator()) { paged_push(pending, paged_get(blocks, row + 4)) }
             } else {
-                if (term != return_terminator()) { return invalid_mir_reference() }
+                if (term == raise_terminator()) {
+                    paged_push(pending, paged_get(blocks, row + 3))
+                } else {
+                    if (term != return_terminator() && term != lang_fail_terminator()) { return invalid_mir_reference() }
+                }
             }
         }
         var row = 0
@@ -578,7 +607,7 @@ fn has_wide_display(instrs List<List<int>>, slots List<List<int>>, block_map Lis
     return false
 }
 
-fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<List<int>>, slot_map List<List<int>>, operands List<List<int>>, recs List<List<int>>, texts List<List<int>>, exact List<List<int>>, extra int, platform List<int>) int {
+fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<List<int>>, slot_map List<List<int>>, operands List<List<int>>, recs List<List<int>>, texts List<List<int>>, exact List<List<int>>, extra int, platform List<int>, foreign_page List<List<int>>, foreign_decls List<List<int>>) int {
     let op = paged_get(instrs, at + 1)
     let dst = paged_get(slot_map, paged_get(instrs, at + 2))
     let first = paged_get(instrs, at + 3)
@@ -613,6 +642,52 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         paged_push(out, first / 256)
         return 0
     }
+    if (op == sched_spawn_instruction() || op == sched_singleton_instruction()) {
+        word(out, first, 4)
+        word(out, paged_get(slot_map, paged_get(operands, second)), 4)
+        paged_push(out, detail)
+        var i = 0
+        for (i < detail) {
+            word(out, paged_get(slot_map, paged_get(operands, second + 1 + i)), 4)
+            i = i + 1
+        }
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == sched_send_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == sched_ask_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == sched_reply_instruction() || op == sched_stop_instruction() || op == sched_sleep_instruction() || op == sched_detach_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == sched_await_instruction() || op == sched_future_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == sched_go_instruction()) {
+        word(out, first, 4)
+        paged_push(out, detail)
+        var i = 0
+        for (i < detail) {
+            word(out, paged_get(slot_map, paged_get(operands, second + i)), 4)
+            i = i + 1
+        }
+        return 0
+    }
+    if (op == sched_recv_instruction() || op == sched_port_instruction() || op == sched_stopping_instruction()) {
+        word(out, dst, 4)
+        return 0
+    }
     if (op == platform_call_instruction() || op == call_closure_instruction()) {
         var base = -1
         if (op == platform_call_instruction()) {
@@ -631,6 +706,35 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         }
         return 0
     }
+    if (op == foreign_call_instruction()) {
+        if (detail < 0 || detail > 255) { return invalid_mir_reference() }
+        var d_at = 0
+        var span_start = -1
+        var span_end = -1
+        for (d_at < paged_len(foreign_decls)) {
+            if (paged_get(foreign_decls, d_at) == first) {
+                span_start = paged_get(foreign_decls, d_at + 1)
+                span_end = paged_get(foreign_decls, d_at + 2)
+                break
+            }
+            d_at = d_at + 4
+        }
+        if (span_start < 0 || span_end <= span_start) { return invalid_mir_reference() }
+        word(out, dst, 4)
+        paged_push(out, detail)
+        var argument = 0
+        for (argument < detail) {
+            word(out, paged_get(slot_map, paged_get(operands, second + argument)), 4)
+            argument = argument + 1
+        }
+        word(out, span_end - span_start, 4)
+        var byte_at = span_start
+        for (byte_at < span_end) {
+            paged_push(out, paged_get(foreign_page, byte_at))
+            byte_at = byte_at + 1
+        }
+        return 0
+    }
     if (op == move_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, first), 4)
@@ -639,7 +743,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
     // PLAN-1142 T-05: module cell access (PLAN-960 wire opcodes 0x38/0x39).
     // The cell index rides the first operand word; the stored slot follows it
     // for a write.
-    if (op == global_get_instruction()) {
+    if (op == global_get_instruction() || op == global_take_instruction()) {
         word(out, dst, 4)
         word(out, first, 4)
         return 0
@@ -675,7 +779,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, paged_get(slot_map, second), 4)
         return 0
     }
-    if (op == list_set_instruction()) {
+    if (op == list_set_instruction() || op == list_insert_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, second), 4)
         word(out, paged_get(slot_map, detail), 4)
@@ -727,7 +831,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, first, 4)
         return 0
     }
-    if (op == copy_instruction() || op == numeric_conversion_instruction()) {
+    if (op == copy_instruction() || op == clone_instruction() || op == numeric_conversion_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, first), 4)
         return 0
@@ -777,6 +881,11 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, paged_get(slot_map, first), 4)
         word(out, paged_get(slot_map, second), 4)
         word(out, paged_get(slot_map, detail), 4)
+        return 0
+    }
+    if (op == str_upper_instruction() || op == str_lower_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
         return 0
     }
     if (op == field_get_instruction()) {
@@ -875,7 +984,7 @@ fn source_row(ast List<List<int>>, origin int) int {
     return 0
 }
 
-fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int, env_wire List<List<int>>, env_ofs int, env_count int) int {
+fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int, env_wire List<List<int>>, env_ofs int, env_count int, foreign_page List<List<int>>, foreign_decls List<List<int>>) int {
     var slot_rows = List<int>.new()
     slot_rows.push(0)
     slot_rows.push(0)
@@ -898,8 +1007,13 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             paged_push(out, temporary_slot())
             word(out, record_index(recs, lane, extra) + 1, 4)
         } else {
-            paged_push(out, role)
-            word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra, true), 4)
+            if (role == owned_parameter_slot()) {
+                paged_push(out, parameter_slot())
+                word(out, wire_type_of(recs, lane, false, text_types, extra, true), 4)
+            } else {
+                paged_push(out, role)
+                word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra, true), 4)
+            }
         }
         row_index = row_index + 1
     }
@@ -929,7 +1043,7 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             for (instruction < instr_count) {
                 let index = paged_get(views, instruction_rows.get(0) + instruction)
                 if (paged_len(out) > 8388608 - 1032 || !account(fuel, deadline, 0)) { return bind_budget() }
-                let status = write_instr(out, instrs, index, slots, slot_map, operands, recs, texts, exact, extra, platform)
+                let status = write_instr(out, instrs, index, slots, slot_map, operands, recs, texts, exact, extra, platform, foreign_page, foreign_decls)
                 if (status != 0) { return status }
                 let row = source_row(ast, paged_get(instrs, index + 6))
                 word(spans, ordinal, 4)
@@ -941,9 +1055,23 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             }
             let term = paged_get(blocks, at + 1)
             paged_push(out, term)
-            if (term != jump_terminator()) { word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4) }
-            if (term != return_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
-            if (term == branch_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4) }
+            if (term == invoke_terminator()) {
+                word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4)
+                word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4)
+                word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4)
+            } else {
+                if (term == raise_terminator()) {
+                    word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4)
+                    word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4)
+                    word(out, paged_get(slot_map, paged_get(blocks, at + 4)), 4)
+                    word(out, 0, 4)
+                    word(out, 0, 4)
+                } else {
+                    if (term != jump_terminator()) { word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4) }
+                    if (term != return_terminator() && term != lang_fail_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
+                    if (term == branch_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4) }
+                }
+            }
         }
         row_index = row_index + 1
     }
@@ -1010,14 +1138,27 @@ fn checksum(out List<List<int>>, fuel List<int>, deadline i64, extra int) int {
 // aggregates capability on the existing collections wire family.
 fn needs_aggregate_elements(recs List<List<int>>) bool {
     var at = 0
+    var needed = false
     for (at < paged_len(recs)) {
-        if (paged_get(recs, at + 2) < 0) {
+        let count = paged_get(recs, at + 2)
+        if (count < 0) {
             let elem = paged_get(recs, at + 4)
-            if (list_element_uses_place(recs, elem) || elem == i8_type() || elem == u8_type() || elem == u32_type()) { return true }
+            if (list_element_uses_place(recs, elem) || elem == i8_type() || elem == u8_type() || elem == u32_type()) { needed = true }
+        }
+        if (count >= 0) {
+            if (paged_get(recs, at + 1) == 0) { needed = true }
+            var field = at + 3
+            let stop = record_next(recs, at)
+            for (field < stop) {
+                let flane = paged_get(recs, field + 1)
+                let fat = record_at(recs, flane)
+                if (fat >= 0 && paged_get(recs, fat + 2) < 0) { needed = true }
+                field = field + 2
+            }
         }
         at = record_next(recs, at)
     }
-    return false
+    return needed
 }
 
 fn has_closure_types(recs List<List<int>>) bool {
@@ -1029,19 +1170,27 @@ fn has_closure_types(recs List<List<int>>) bool {
     return false
 }
 
-fn write_capabilities(out List<List<int>>, platform List<int>, text bool, aggregates bool) int {
+fn write_capabilities(out List<List<int>>, platform List<int>, text bool, aggregates bool, text_case bool, global_take bool, has_foreign bool, has_foreign_resource bool) int {
     let operations = platform_capability_operations(platform)
     var count = operations.len()
     if (text) { count = count + 1 }
     if (aggregates) { count = count + 1 }
+    if (text_case) { count = count + 1 }
+    if (global_take) { count = count + 1 }
+    if (has_foreign) { count = count + 1 }
+    if (has_foreign_resource) { count = count + 1 }
     word(out, count, 2)
     if (text) { append_string(out, "ac.runtime.text.v1") }
     if (aggregates) { append_string(out, "av.aggregates/1") }
+    if (text_case) { append_string(out, "av.text.case/1") }
+    if (global_take) { append_string(out, "av.globals.take/1") }
+    if (has_foreign) { append_string(out, "foreign.scalar") }
+    if (has_foreign_resource) { append_string(out, "foreign.resource") }
     for operation in operations { append_string(out, platform_capability(operation)) }
     return 0
 }
 
-pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64, cell_family int) int {
+pub fn encode_base_abc_with_foreign(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, cell_family int) int {
     let count = paged_len(functions) / function_stride()
     let literals = paged_len(exact) / exact_literal_stride()
     let rec_count = record_count(recs)
@@ -1068,7 +1217,42 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     let unit_types = closure_types || has_wire_lane(functions, slots, recs, unit_type(), unit_type())
     // PLAN-1142 T-04: a module with a non-scalar cell is carried by the
     // closures wire family, like a program with a console effect.
-    var closures = platform.len() > 0 || unit_types || cell_family == 1
+    var has_text_case = false
+    var has_global_take = false
+    var has_sched = false
+    var has_foreign = false
+    var has_foreign_resource = false
+    var ii_case = 0
+    for (ii_case < paged_len(instrs)) {
+        let iop = paged_get(instrs, ii_case + 1)
+        if (iop == str_upper_instruction() || iop == str_lower_instruction()) { has_text_case = true }
+        if (iop == global_take_instruction()) { has_global_take = true }
+        if (is_sched_instruction(iop)) { has_sched = true }
+        if (iop == foreign_call_instruction()) {
+            has_foreign = true
+            let fsig = paged_get(instrs, ii_case + 3)
+            var d_at = 0
+            for (d_at < paged_len(foreign_decls)) {
+                if (paged_get(foreign_decls, d_at) == fsig && paged_get(foreign_decls, d_at + 3) == 1) {
+                    has_foreign_resource = true
+                    break
+                }
+                d_at = d_at + 4
+            }
+        }
+        ii_case = ii_case + instruction_stride()
+    }
+    var has_lang_fail = false
+    var bi_fail = 0
+    for (bi_fail < paged_len(blocks)) {
+        let bt = paged_get(blocks, bi_fail + 1)
+        if (bt == lang_fail_terminator() || bt == invoke_terminator() || bt == raise_terminator()) { has_lang_fail = true; break }
+        bi_fail = bi_fail + block_stride()
+    }
+    let entry_ret_lane = paged_get(functions, entry * function_stride() + 1)
+    let entry_ret_rec = record_at(recs, entry_ret_lane)
+    let has_nonscalar_entry = entry_ret_lane == 3 || entry_ret_lane == 4 || (entry_ret_rec >= 0 && paged_get(recs, entry_ret_rec + 2) == list_marker())
+    var closures = platform.len() > 0 || unit_types || cell_family == 1 || has_text_case || has_lang_fail || has_global_take || has_nonscalar_entry || has_sched
     if (!closures) {
         if (!account(fuel, deadline, paged_len(instrs) / instruction_stride())) { return bind_budget() }
         closures = has_wide_display(instrs, slots, block_indices)
@@ -1135,7 +1319,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     word(out, 2, 2)
     word(out, 1, 2)
     word(out, 0, 2)
-    let needs_owned_family = rec_count > 0 || text_types > 0 || extra > 0
+    let needs_owned_family = rec_count > 0 || text_types > 0 || extra > 0 || has_foreign
     if (needs_owned_family) {
         paged_set(out, 4, 2)
         paged_set(out, 6, 3)
@@ -1162,7 +1346,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     word(out, count, 4)
     word(out, entry, 4)
     let markers = marker_row_count(recs)
-    write_capabilities(out, platform, text_types > 0 && markers == 0, needs_aggregate_elements(recs) || (closures && markers > 0))
+    write_capabilities(out, platform, text_types > 0 && markers == 0, needs_aggregate_elements(recs) || (closures && markers > 0), has_text_case, has_global_take, has_foreign, has_foreign_resource)
     // PLAN-1068 T-15: the owned wire family (records/text) always carries a
     // HOST section after the capabilities, even with zero host imports
     // (av-core WireFamily::carries_host_section). The collections
@@ -1226,8 +1410,9 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         var index = 0
         for (index < slot_rows.get(1)) {
             let at = paged_get(views, slot_rows.get(0) + index)
-            if (paged_get(slots, at + 2) == parameter_slot()) {
-                word(out, wire_type_of(recs, paged_get(slots, at + 1), true, text_types, extra, unit_types), 4)
+            let p_role = paged_get(slots, at + 2)
+            if (p_role == parameter_slot() || p_role == owned_parameter_slot()) {
+                word(out, wire_type_of(recs, paged_get(slots, at + 1), p_role == parameter_slot(), text_types, extra, unit_types), 4)
             }
             index = index + 1
         }
@@ -1268,7 +1453,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         var environment = -1
         if (closures) { environment = 0 }
         if (closure_types) { environment = paged_get(environments, func) }
-        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment, env_wire, paged_get(env_span, func * 2), paged_get(env_span, func * 2 + 1))
+        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment, env_wire, paged_get(env_span, func * 2), paged_get(env_span, func * 2 + 1), foreign_page, foreign_decls)
         if (status != 0) { return status }
         func = func + 1
     }
@@ -1280,4 +1465,10 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         at = at + 1
     }
     return checksum(out, fuel, deadline, extra)
+}
+
+pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64, cell_family int) int {
+    var empty_page = paged_new()
+    var empty_decls = paged_new()
+    return encode_base_abc_with_foreign(out, ast, src, declarations, recs, texts, entry, functions, slots, blocks, instrs, operands, exact, empty_page, empty_decls, fuel, deadline, cell_family)
 }

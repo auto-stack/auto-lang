@@ -1,0 +1,37 @@
+## Case: ace.stdlib.sys.env_time_rand_info
+id: ace.stdlib.sys.env_time_rand_info
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: ["platform.io.stdout", "platform.io.stderr", "platform.io.stdin", "platform.io.write", "platform.mem", "platform.file", "platform.file.path", "platform.file.advanced", "platform.env", "platform.clock", "platform.entropy", "platform.process", "platform.process.argv", "platform.signal", "platform.thread", "platform.atomic", "platform.sys.info", "platform.dl", "platform.net.connect", "platform.net.write", "platform.net.read", "platform.net.close", "platform.net.listen", "platform.net.udp", "platform.net.ipc", "platform.net.dns", "platform.net.tls_server"]
+covers: ["std.env", "std.time", "std.rand", "std.info"]
+modules: []
+exit: 0
+
+```auto
+use std.env.set
+use std.env.get
+use std.env.remove
+use std.time.now_ms
+use std.time.mono_ms
+use std.rand.secure_hex
+use std.info.sys_cpu_count
+use std.info.sys_page_size
+
+fn main() int {
+    if (set("ACE_AUTODOWN_1288", "ok12c") != 0) { return 1 }
+    if (get("ACE_AUTODOWN_1288") != "ok12c") { return 2 }
+    if (remove("ACE_AUTODOWN_1288") != 0) { return 3 }
+    let z i64 = 0
+    if (now_ms() <= z) { return 4 }
+    if (mono_ms() < z) { return 5 }
+    let hx = secure_hex(8)
+    if (hx.len() != 16) { return 6 }
+    if (sys_cpu_count() < 1) { return 7 }
+    if (sys_page_size() < 4096) { return 8 }
+    return 0
+}
+```

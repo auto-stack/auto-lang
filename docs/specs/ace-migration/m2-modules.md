@@ -111,7 +111,7 @@ API → DB 的模块依赖和 DB → API 的类型依赖。普通 Auto 的命名
 
 ## 层级模块身份、相对导入与反引号 FStr（PLAN-1188 P1–P3 完整沉淀）
 
-> 来源：[PLAN-1188](../../plans/archive/1188-ace-a2r-coder-project-frontdoor.md)（P1+P2 于 2026-12-03 阶段合入，P3 于 2026-12-04 终审合入并归档；共覆盖 `auto-code-rs/auto` 17 模块与 `auto-coder/coder` 38 模块 + `pac.at` 的共用 ACE A2R 前门，两工程产品级业务验收继续归 [PLAN-984](../../plans/984-ace-m2-os-apps.md)）。
+> 来源：[PLAN-1188](../../plans/archive/1188-ace-a2r-coder-project-frontdoor.md)（P1+P2 于 2026-12-03 阶段合入，P3 于 2026-12-04 终审合入并归档；共覆盖 `auto-code-rs/auto` 17 模块与 `auto-coder/coder` 38 模块 + `pac.at` 的共用 ACE A2R 前门，两工程产品级业务验收继续归 [PLAN-984](../../plans/archive/984-ace-m2-os-apps.md)）。
 
 - **点分层级模块 ID 与平铺兼容**：非 AGE 包面（`auto-packages` 等）接受由合法 ASCII 标识符段组成的点分模块 ID（`<dir>/<file>.at` → `<dir>.<file>`，`<dir>/mod.at` → `<dir>`；拒空段与 `..`）。平铺 ID 符号保持 `m{len}_{mod}` 逐字节不变；含 `.`/`-` 的模块 ID 走无冲突十六进制编码 `mh{len}_{hex}`。`input_hash` 与产物按规范排序模块 ID 计算，不随输入顺序或工程目录重定位漂移。
 - **相对导入 `super` 与跨包/本包消歧**：`auto-packages` 裁剪支持 `use super.<path> [as alias]`、`use super.<path>: Item, …` 与 `pub use super.<path>`（其余冻结 profile 的 grammar ID 逐字节不变）。目录入口（无圆点 ID）的 `super.<x>` 指向同目录兄弟 `<dir>.<x>`，子模块（含圆点 ID）的 `super.<x>` 先上溯父目录再试同级兄弟；根模块无匹配 `super` 与 `super.super` 越层均具名拒 `source.module-path`。3 段及以上导入/限定访问中 `std.*` 保留给冻结标准库，其余同时命中跨包与本包层级模块（或同时命中本包模块与另一模块成员）时具名拒 `source.module-path-ambiguous`。

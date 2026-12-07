@@ -6613,6 +6613,7 @@ impl<'a> Engine<'a> {
         self.reject_duplicate_variants(&messages);
         self.reject_bad_actions(&member_rows, &handlers);
         let mut component = ComponentNode {
+            declared_fns: Vec::new(),
             head_role,
             head_spelling: head_spelling.clone(),
             head_span,

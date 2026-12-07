@@ -1,0 +1,142 @@
+// ACE assembled stdlib L3 module: std.zstd (PLAN-1279, Wave 9-C).
+// RFC 8878 Zstandard frame (`0xFD2FB528`) + Raw Block (type 0) & RLE Block (type 1)
+// compression and decompression with strict magic, bounds, and block-type validation.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bits.bit_and16
+
+pub fn ZSTD_OK() int { return 0 }
+pub fn ZSTD_ERR_CORRUPT() int { return -1 }
+pub fn ZSTD_ERR_UNSUPPORTED() int { return -2 }
+pub fn ZSTD_ERR_OVERFLOW() int { return -3 }
+
+pub fn zstd_is_valid_frame(src List<int>) bool {
+    if (src.len() < 8) { return false }
+    return src.get(0) == 0x28 && src.get(1) == 0xB5 && src.get(2) == 0x2F && src.get(3) == 0xFD
+}
+
+pub fn zstd_compress_frame(src List<int>, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    // Magic 0xFD2FB528 LE: 28 B5 2F FD
+    out.push(0x28)
+    out.push(0xB5)
+    out.push(0x2F)
+    out.push(0xFD)
+    // FHD: Single_Segment_Flag=1 (0x20), FCS_Field_Size=2 (4 bytes: 0x80) -> 0xA0
+    out.push(0xA0)
+    // Frame_Content_Size (4 bytes LE)
+    out.push(bit_and16(n, 255))
+    out.push(bit_and16(n / 256, 255))
+    out.push(bit_and16(n / 65536, 255))
+    out.push(bit_and16(n / 16777216, 255))
+
+    if (n == 0) {
+        // Last_Block=1, Block_Type=0 (Raw), Block_Size=0
+        out.push(1)
+        out.push(0)
+        out.push(0)
+        return ZSTD_OK()
+    }
+
+    // Check if uniform byte run -> emit RLE_Block (Block_Type=1)
+    var all_same = true
+    let first_b = src.get(0)
+    var i = 1
+    for (i < n) {
+        if (src.get(i) != first_b) {
+            all_same = false
+            break
+        }
+        i = i + 1
+    }
+
+    var pos = 0
+    for (pos < n) {
+        var chunk = n - pos
+        if (chunk > 131072) { chunk = 131072 }
+        var last_bit = 0
+        if (pos + chunk >= n) { last_bit = 1 }
+        var btype = 0
+        if (all_same) { btype = 1 }
+        let hdr = last_bit + btype * 2 + chunk * 8
+        out.push(bit_and16(hdr, 255))
+        out.push(bit_and16(hdr / 256, 255))
+        out.push(bit_and16(hdr / 65536, 255))
+        if (all_same) {
+            out.push(first_b)
+        } else {
+            var k = 0
+            for (k < chunk) {
+                out.push(src.get(pos + k))
+                k = k + 1
+            }
+        }
+        pos = pos + chunk
+    }
+    return ZSTD_OK()
+}
+
+pub fn zstd_decompress_frame(src List<int>, max_out int, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    if (!zstd_is_valid_frame(src)) { return ZSTD_ERR_CORRUPT() }
+    let fhd = src.get(4)
+    let fcs_flag = (fhd / 64) % 4
+    let single_seg = (fhd / 32) % 2 == 1
+    let dict_flag = fhd % 4
+    var pos = 5
+    if (!single_seg) {
+        if (pos >= n) { return ZSTD_ERR_CORRUPT() }
+        pos = pos + 1
+    }
+    var dict_bytes = 0
+    if (dict_flag == 1) { dict_bytes = 1 }
+    if (dict_flag == 2) { dict_bytes = 2 }
+    if (dict_flag == 3) { dict_bytes = 4 }
+    pos = pos + dict_bytes
+
+    var fcs_bytes = 0
+    if (fcs_flag == 0 && single_seg) { fcs_bytes = 1 }
+    if (fcs_flag == 1) { fcs_bytes = 2 }
+    if (fcs_flag == 2) { fcs_bytes = 4 }
+    if (fcs_flag == 3) { fcs_bytes = 8 }
+    if (pos + fcs_bytes > n) { return ZSTD_ERR_CORRUPT() }
+    pos = pos + fcs_bytes
+
+    for (pos + 3 <= n) {
+        let hdr = src.get(pos) + src.get(pos + 1) * 256 + src.get(pos + 2) * 65536
+        pos = pos + 3
+        let last_block = hdr % 2 == 1
+        let btype = (hdr / 2) % 4
+        let bsize = hdr / 8
+
+        if (btype == 0) {
+            if (pos + bsize > n) { return ZSTD_ERR_CORRUPT() }
+            if (out.len() + bsize > max_out) { return ZSTD_ERR_OVERFLOW() }
+            var i = 0
+            for (i < bsize) {
+                out.push(src.get(pos + i))
+                i = i + 1
+            }
+            pos = pos + bsize
+        } else {
+            if (btype == 1) {
+                if (pos >= n) { return ZSTD_ERR_CORRUPT() }
+                let fill_b = src.get(pos)
+                pos = pos + 1
+                if (out.len() + bsize > max_out) { return ZSTD_ERR_OVERFLOW() }
+                var i = 0
+                for (i < bsize) {
+                    out.push(fill_b)
+                    i = i + 1
+                }
+            } else {
+                if (btype == 3) { return ZSTD_ERR_CORRUPT() }
+                return ZSTD_ERR_UNSUPPORTED()
+            }
+        }
+        if (last_block) { return ZSTD_OK() }
+    }
+    return ZSTD_ERR_CORRUPT()
+}

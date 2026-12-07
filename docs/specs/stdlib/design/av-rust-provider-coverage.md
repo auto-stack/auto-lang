@@ -136,3 +136,7 @@
   - `ace-abi::rust_provider::compose_delivered_avrs_for_target` 支持按目标三元组组合已交付 `avrs` 片段（Windows `AVRS_PROVIDER_HEADER` 与 `auto-bindgen` 冻结目标门禁保持不变）。
   - `scripts/verify_linux_1219.py` 将 `str`/`math`/`console`/`file`/`env`/`time`/`net`/`rand` 8 个无外库依赖模块交叉编译为 `avrs_linux_1219.elf` 并在 `visus@192.168.29.131`（Linux `6.18.57` NixOS）实跑通过（`AVRS_LINUX_1219 PASS`，含真实 Linux TCP loopback）。
   - 对应 AV/C 骨架与 L0 `FFI Frame` 契约见 [av-c-provider-coverage](av-c-provider-coverage.md)。
+
+## PLAN-1247 增量：`process` 与 `entropy` 模块（2026-12-06）
+
+- 新增 `stdlib/ace/avrs/process.{at,rs.at}`（`process_pid(tag str)`、`process_cwd_len(tag str)`、`process_cwd_byte(tag str, idx int)`）与 `stdlib/ace/avrs/entropy.{at,rs.at}`（`entropy_u31(tag str)`、`entropy_byte(tag str, idx int)`，基于 OS 种子 `RandomState` + `SystemTime`）。

@@ -1,0 +1,126 @@
+// std.wcwidth — Pure Auto Unicode terminal display width (PLAN-1283 Wave 11-A)
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+fn is_combining_cp(cp int) bool {
+    if (cp >= 768 && cp <= 879) { return true }
+    if (cp >= 6832 && cp <= 6911) { return true }
+    if (cp >= 7616 && cp <= 7679) { return true }
+    if (cp >= 8400 && cp <= 8447) { return true }
+    if (cp >= 65024 && cp <= 65039) { return true }
+    if (cp >= 65056 && cp <= 65071) { return true }
+    if (cp == 8205 || cp == 8203) { return true }
+    return false
+}
+
+fn is_wide_cp(cp int) bool {
+    if (cp >= 4352 && cp <= 4447) { return true }
+    if (cp == 9001 || cp == 9002) { return true }
+    if (cp >= 11904 && cp <= 12245) { return true }
+    if (cp >= 12272 && cp <= 42191) { return true }
+    if (cp >= 44032 && cp <= 55203) { return true }
+    if (cp >= 63744 && cp <= 64255) { return true }
+    if (cp >= 65040 && cp <= 65131) { return true }
+    if (cp >= 65281 && cp <= 65376) { return true }
+    if (cp >= 65504 && cp <= 65510) { return true }
+    if (cp >= 126976 && cp <= 131071) { return true }
+    if (cp >= 131072 && cp <= 196605) { return true }
+    return false
+}
+
+pub fn wcwidth_cp(cp int) int {
+    if (cp == 0) {
+        return 0
+    }
+    if (cp < 32 || (cp >= 127 && cp < 160)) {
+        return -1
+    }
+    if (is_combining_cp(cp)) {
+        return 0
+    }
+    if (is_wide_cp(cp)) {
+        return 2
+    }
+    return 1
+}
+
+pub fn wcswidth_str(s Str) int {
+    let n = s.len()
+    var i = 0
+    var total = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let w = wcwidth_cp(cp)
+        if (w < 0) {
+            return -1
+        }
+        total = total + w
+        i = i + 1
+    }
+    return total
+}
+
+pub fn wcs_truncate(s Str, max_cols int) Str {
+    let n = s.len()
+    var bs = List<int>.new()
+    var i = 0
+    var cols = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let w = wcwidth_cp(cp)
+        var add_w = w
+        if (w < 0) {
+            add_w = 0
+        }
+        if (cols + add_w > max_cols) {
+            break
+        }
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        cols = cols + add_w
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn wcs_pad_right(s Str, target_cols int) Str {
+    let w = wcswidth_str(s + "")
+    if (w < 0 || w >= target_cols) {
+        return s + ""
+    }
+    var bs = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    var rem = target_cols - w
+    for (rem > 0) {
+        bs.push(32)
+        rem = rem - 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return ""
+}

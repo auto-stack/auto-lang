@@ -1,0 +1,151 @@
+// ACE assembled stdlib L3 module: std.modbus (PLAN-1281, Wave 10-B).
+// Modbus RTU (CRC-16/MODBUS via std.crc) and Modbus TCP (MBAP header) framing.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.crc.crc16_modbus
+
+pub fn MODBUS_OK() int { return 0 }
+pub fn MODBUS_ERR_CRC() int { return -1 }
+pub fn MODBUS_ERR_LEN() int { return -2 }
+pub fn MODBUS_ERR_EXCEPTION() int { return -3 }
+pub fn MODBUS_ERR_INVALID() int { return -4 }
+
+pub fn MODBUS_FC_READ_COILS() int { return 1 }
+pub fn MODBUS_FC_READ_HOLDING() int { return 3 }
+pub fn MODBUS_FC_WRITE_SINGLE_COIL() int { return 5 }
+pub fn MODBUS_FC_WRITE_SINGLE_REG() int { return 6 }
+pub fn MODBUS_FC_WRITE_MULTI_REGS() int { return 16 }
+
+fn append_crc(frame List<int>) int {
+    let crc = crc16_modbus(frame)
+    frame.push(crc % 256)
+    frame.push(crc / 256)
+    return MODBUS_OK()
+}
+
+pub fn modbus_rtu_read_holding_req(unit_id int, start_addr int, qty int, out List<int>) int {
+    if (unit_id < 0 || unit_id > 247 || start_addr < 0 || start_addr > 65535 || qty <= 0 || qty > 125) {
+        return MODBUS_ERR_INVALID()
+    }
+    out.clear()
+    out.push(unit_id)
+    out.push(MODBUS_FC_READ_HOLDING())
+    out.push(start_addr / 256)
+    out.push(start_addr % 256)
+    out.push(qty / 256)
+    out.push(qty % 256)
+    return append_crc(out)
+}
+
+pub fn modbus_rtu_write_reg_req(unit_id int, reg_addr int, value int, out List<int>) int {
+    if (unit_id < 0 || unit_id > 247 || reg_addr < 0 || reg_addr > 65535 || value < 0 || value > 65535) {
+        return MODBUS_ERR_INVALID()
+    }
+    out.clear()
+    out.push(unit_id)
+    out.push(MODBUS_FC_WRITE_SINGLE_REG())
+    out.push(reg_addr / 256)
+    out.push(reg_addr % 256)
+    out.push(value / 256)
+    out.push(value % 256)
+    return append_crc(out)
+}
+
+pub fn modbus_rtu_read_holding_resp(unit_id int, regs List<int>, out List<int>) int {
+    let n = regs.len()
+    if (unit_id < 0 || unit_id > 247 || n <= 0 || n > 125) {
+        return MODBUS_ERR_INVALID()
+    }
+    out.clear()
+    out.push(unit_id)
+    out.push(MODBUS_FC_READ_HOLDING())
+    out.push(n * 2)
+    var i = 0
+    for (i < n) {
+        let v = ((regs.get(i) % 65536) + 65536) % 65536
+        out.push(v / 256)
+        out.push(v % 256)
+        i = i + 1
+    }
+    return append_crc(out)
+}
+
+pub fn modbus_rtu_verify_crc(frame List<int>) bool {
+    let n = frame.len()
+    if (n < 4) { return false }
+    var body = List<int>.new()
+    var i = 0
+    for (i < n - 2) {
+        body.push(frame.get(i))
+        i = i + 1
+    }
+    let expected = crc16_modbus(body)
+    let got = frame.get(n - 2) + frame.get(n - 1) * 256
+    return expected == got
+}
+
+// out_meta receives [unit_id, func_code], out_data receives PDU data bytes (after fc)
+pub fn modbus_rtu_parse(frame List<int>, out_meta List<int>, out_data List<int>) int {
+    out_meta.clear()
+    out_data.clear()
+    let n = frame.len()
+    if (n < 4) { return MODBUS_ERR_LEN() }
+    if (!modbus_rtu_verify_crc(frame)) { return MODBUS_ERR_CRC() }
+    let uid = frame.get(0)
+    let fc = frame.get(1)
+    out_meta.push(uid)
+    out_meta.push(fc)
+    var i = 2
+    for (i < n - 2) {
+        out_data.push(frame.get(i))
+        i = i + 1
+    }
+    if (fc >= 128) { return MODBUS_ERR_EXCEPTION() }
+    return MODBUS_OK()
+}
+
+pub fn modbus_tcp_wrap(tx_id int, unit_id int, pdu List<int>, out List<int>) int {
+    if (tx_id < 0 || tx_id > 65535 || unit_id < 0 || unit_id > 255 || pdu.len() == 0) {
+        return MODBUS_ERR_INVALID()
+    }
+    out.clear()
+    let mlen = 1 + pdu.len()
+    out.push(tx_id / 256)
+    out.push(tx_id % 256)
+    out.push(0)
+    out.push(0)
+    out.push(mlen / 256)
+    out.push(mlen % 256)
+    out.push(unit_id)
+    var i = 0
+    for (i < pdu.len()) {
+        out.push(pdu.get(i))
+        i = i + 1
+    }
+    return MODBUS_OK()
+}
+
+// out_meta receives [tx_id, unit_id, func_code], out_pdu receives full PDU
+pub fn modbus_tcp_parse(frame List<int>, out_meta List<int>, out_pdu List<int>) int {
+    out_meta.clear()
+    out_pdu.clear()
+    let n = frame.len()
+    if (n < 8) { return MODBUS_ERR_LEN() }
+    let tx_id = frame.get(0) * 256 + frame.get(1)
+    let proto = frame.get(2) * 256 + frame.get(3)
+    if (proto != 0) { return MODBUS_ERR_INVALID() }
+    let mlen = frame.get(4) * 256 + frame.get(5)
+    if (mlen < 2 || 6 + mlen > n) { return MODBUS_ERR_LEN() }
+    let uid = frame.get(6)
+    let fc = frame.get(7)
+    out_meta.push(tx_id)
+    out_meta.push(uid)
+    out_meta.push(fc)
+    var i = 7
+    let stop = 6 + mlen
+    for (i < stop) {
+        out_pdu.push(frame.get(i))
+        i = i + 1
+    }
+    return MODBUS_OK()
+}

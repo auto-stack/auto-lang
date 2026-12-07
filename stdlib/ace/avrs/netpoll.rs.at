@@ -1,0 +1,43 @@
+// PLAN-1291 T-02: `netpoll` Rust provider fragment (loopback TCP readiness).
+// auto-ffi fn avrs_netpoll_flag_read symbol=avrs.netpoll.flag_read.v1 form=pure ret=i32
+pub fn avrs_netpoll_flag_read(_tag: &str) -> i32 {
+    1
+}
+
+// auto-ffi fn avrs_netpoll_flag_write symbol=avrs.netpoll.flag_write.v1 form=pure ret=i32
+pub fn avrs_netpoll_flag_write(_tag: &str) -> i32 {
+    2
+}
+
+// auto-ffi fn avrs_netpoll_loopback_ready symbol=avrs.netpoll.loopback_ready.v1 form=pure ret=i32
+pub fn avrs_netpoll_loopback_ready(_tag: &str, timeout_ms: i32) -> i32 {
+    use std::io::{Read, Write};
+    if timeout_ms < 0 {
+        return -2;
+    }
+    let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+        return -8;
+    };
+    let Ok(addr) = listener.local_addr() else {
+        return -8;
+    };
+    let Ok(mut cli) = std::net::TcpStream::connect(addr) else {
+        return -8;
+    };
+    let Ok((mut acc, _)) = listener.accept() else {
+        return -8;
+    };
+    if cli.write_all(b"P").is_err() {
+        return -8;
+    }
+    let _ = acc.set_read_timeout(Some(std::time::Duration::from_millis(timeout_ms as u64)));
+    let mut b = [0u8; 1];
+    let mut mask = 0;
+    if acc.read_exact(&mut b).is_ok() {
+        mask |= 1;
+    }
+    if acc.write_all(b"Q").is_ok() {
+        mask |= 2;
+    }
+    mask
+}

@@ -1,0 +1,225 @@
+// ACE assembled stdlib L3 module: std.protobuf (PLAN-1279, Wave 9-C).
+// Protobuf v3 wire-format encoder/decoder: varints, zigzag sint, fixed32/fixed64,
+// length-delimited bytes/strings, and bounds-checked field scanner.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.bits.bit_and16
+use std.bits.bit_or16
+
+pub fn PB_OK() int { return 0 }
+pub fn PB_ERR_TRUNCATED() int { return -1 }
+pub fn PB_ERR_WIRE() int { return -2 }
+pub fn PB_ERR_OVERFLOW() int { return -3 }
+
+pub fn PB_WIRE_VARINT() int { return 0 }
+pub fn PB_WIRE_I64() int { return 1 }
+pub fn PB_WIRE_LEN() int { return 2 }
+pub fn PB_WIRE_I32() int { return 5 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+pub fn pb_zigzag_enc(n int) int {
+    if (n >= 0) { return n * 2 }
+    return (-n) * 2 - 1
+}
+
+pub fn pb_zigzag_dec(u int) int {
+    if (u % 2 == 0) { return u / 2 }
+    return -((u + 1) / 2)
+}
+
+pub fn pb_enc_varint(out List<int>, v i64) int {
+    var uv = v
+    if (uv < 0i64) { return PB_ERR_WIRE() }
+    for (uv >= 128i64) {
+        let lo = (uv % 128i64).to(i32)
+        out.push(lo + 128)
+        uv = uv / 128i64
+    }
+    out.push(uv.to(i32))
+    return PB_OK()
+}
+
+pub fn pb_dec_varint(buf List<int>, pos int, out_val List<i64>, out_next List<int>) int {
+    out_val.clear()
+    out_next.clear()
+    var res = 0i64
+    var mult = 1i64
+    var cur = pos
+    var count = 0
+    for (cur < buf.len() && count < 10) {
+        let b = buf.get(cur)
+        cur = cur + 1
+        let lo = b % 128
+        res = res + lo.to(i64) * mult
+        if (b < 128) {
+            out_val.push(res)
+            out_next.push(cur)
+            return PB_OK()
+        }
+        mult = mult * 128i64
+        count = count + 1
+    }
+    if (count >= 10) { return PB_ERR_OVERFLOW() }
+    return PB_ERR_TRUNCATED()
+}
+
+pub fn pb_enc_tag(out List<int>, field_num int, wire_type int) int {
+    if (field_num <= 0 || wire_type < 0 || wire_type > 5) { return PB_ERR_WIRE() }
+    let tag_v = field_num.to(i64) * 8i64 + wire_type.to(i64)
+    return pb_enc_varint(out, tag_v)
+}
+
+pub fn pb_enc_varint_field(out List<int>, field_num int, v i64) int {
+    let rc = pb_enc_tag(out, field_num, PB_WIRE_VARINT())
+    if (rc != PB_OK()) { return rc }
+    return pb_enc_varint(out, v)
+}
+
+pub fn pb_enc_sint_field(out List<int>, field_num int, v int) int {
+    let rc = pb_enc_tag(out, field_num, PB_WIRE_VARINT())
+    if (rc != PB_OK()) { return rc }
+    return pb_enc_varint(out, pb_zigzag_enc(v).to(i64))
+}
+
+pub fn pb_enc_fixed32_field(out List<int>, field_num int, v int) int {
+    let rc = pb_enc_tag(out, field_num, PB_WIRE_I32())
+    if (rc != PB_OK()) { return rc }
+    var uv = v
+    var i = 0
+    for (i < 4) {
+        out.push(bit_and16(uv, 255))
+        uv = uv / 256
+        i = i + 1
+    }
+    return PB_OK()
+}
+
+pub fn pb_enc_bytes_field(out List<int>, field_num int, data List<int>) int {
+    let rc = pb_enc_tag(out, field_num, PB_WIRE_LEN())
+    if (rc != PB_OK()) { return rc }
+    let lrc = pb_enc_varint(out, data.len().to(i64))
+    if (lrc != PB_OK()) { return lrc }
+    var i = 0
+    for (i < data.len()) {
+        out.push(data.get(i))
+        i = i + 1
+    }
+    return PB_OK()
+}
+
+pub fn pb_enc_str_field(out List<int>, field_num int, s Str) int {
+    let bs = str_to_bytes(s)
+    return pb_enc_bytes_field(out, field_num, bs)
+}
+
+pub fn pb_decode_str(buf List<int>, off int, blen int) Str {
+    return decode_slice(buf, off, blen)
+}
+
+pub fn pb_parse_fields(
+    buf List<int>,
+    out_field_nums List<int>,
+    out_wire_types List<int>,
+    out_val_offsets List<int>,
+    out_val_lens List<int>
+) int {
+    out_field_nums.clear()
+    out_wire_types.clear()
+    out_val_offsets.clear()
+    out_val_lens.clear()
+    let n = buf.len()
+    var pos = 0
+    var dv = List<i64>.new()
+    var dn = List<int>.new()
+    for (pos < n) {
+        let trc = pb_dec_varint(buf, pos, dv, dn)
+        if (trc != PB_OK()) { return trc }
+        let tag_v = dv.get(0)
+        pos = dn.get(0)
+        let wt = (tag_v % 8i64).to(i32)
+        let fnum = (tag_v / 8i64).to(i32)
+        if (fnum <= 0) { return PB_ERR_WIRE() }
+
+        var handled = false
+        if (wt == PB_WIRE_VARINT()) {
+            let vstart = pos
+            let vrc = pb_dec_varint(buf, pos, dv, dn)
+            if (vrc != PB_OK()) { return vrc }
+            pos = dn.get(0)
+            out_field_nums.push(fnum)
+            out_wire_types.push(wt)
+            out_val_offsets.push(vstart)
+            out_val_lens.push(pos - vstart)
+            handled = true
+        }
+        if (!handled && wt == PB_WIRE_I64()) {
+            if (pos + 8 > n) { return PB_ERR_TRUNCATED() }
+            out_field_nums.push(fnum)
+            out_wire_types.push(wt)
+            out_val_offsets.push(pos)
+            out_val_lens.push(8)
+            pos = pos + 8
+            handled = true
+        }
+        if (!handled && wt == PB_WIRE_LEN()) {
+            let lrc = pb_dec_varint(buf, pos, dv, dn)
+            if (lrc != PB_OK()) { return lrc }
+            let blen = dv.get(0).to(i32)
+            pos = dn.get(0)
+            if (blen < 0 || pos + blen > n) { return PB_ERR_TRUNCATED() }
+            out_field_nums.push(fnum)
+            out_wire_types.push(wt)
+            out_val_offsets.push(pos)
+            out_val_lens.push(blen)
+            pos = pos + blen
+            handled = true
+        }
+        if (!handled && wt == PB_WIRE_I32()) {
+            if (pos + 4 > n) { return PB_ERR_TRUNCATED() }
+            out_field_nums.push(fnum)
+            out_wire_types.push(wt)
+            out_val_offsets.push(pos)
+            out_val_lens.push(4)
+            pos = pos + 4
+            handled = true
+        }
+        if (!handled) { return PB_ERR_WIRE() }
+    }
+    return PB_OK()
+}

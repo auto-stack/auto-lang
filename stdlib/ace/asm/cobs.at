@@ -1,0 +1,83 @@
+// ACE assembled stdlib L0 module: std.cobs (PLAN-1281, Wave 10-B).
+// Consistent Overhead Byte Stuffing (COBS) encoder/decoder and 0x00-delimited
+// framing. Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+pub fn COBS_OK() int { return 0 }
+pub fn COBS_ERR_INVALID() int { return -1 }
+pub fn COBS_ERR_TRUNCATED() int { return -2 }
+
+pub fn cobs_encode(src List<int>, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    out.push(0)
+    var code_idx = 0
+    var code = 1
+    var i = 0
+    for (i < n) {
+        let b = ((src.get(i) % 256) + 256) % 256
+        if (b == 0) {
+            out.set(code_idx, code)
+            code_idx = out.len()
+            out.push(0)
+            code = 1
+        } else {
+            out.push(b)
+            code = code + 1
+            if (code == 255) {
+                out.set(code_idx, code)
+                code_idx = out.len()
+                out.push(0)
+                code = 1
+            }
+        }
+        i = i + 1
+    }
+    out.set(code_idx, code)
+    return COBS_OK()
+}
+
+pub fn cobs_decode(src List<int>, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    if (n == 0) { return COBS_ERR_TRUNCATED() }
+    var pos = 0
+    for (pos < n) {
+        let code = src.get(pos)
+        if (code <= 0 || code > 255) { return COBS_ERR_INVALID() }
+        pos = pos + 1
+        let need = code - 1
+        if (pos + need > n) { return COBS_ERR_TRUNCATED() }
+        var j = 0
+        for (j < need) {
+            let b = src.get(pos + j)
+            if (b <= 0 || b > 255) { return COBS_ERR_INVALID() }
+            out.push(b)
+            j = j + 1
+        }
+        pos = pos + need
+        if (code < 255 && pos < n) {
+            out.push(0)
+        }
+    }
+    return COBS_OK()
+}
+
+pub fn cobs_encode_framed(src List<int>, out List<int>) int {
+    let rc = cobs_encode(src, out)
+    if (rc != 0) { return rc }
+    out.push(0)
+    return COBS_OK()
+}
+
+pub fn cobs_decode_framed(src List<int>, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    if (n == 0 || src.get(n - 1) != 0) { return COBS_ERR_INVALID() }
+    var body = List<int>.new()
+    var i = 0
+    for (i < n - 1) {
+        body.push(src.get(i))
+        i = i + 1
+    }
+    return cobs_decode(body, out)
+}

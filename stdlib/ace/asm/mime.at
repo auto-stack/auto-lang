@@ -1,0 +1,307 @@
+// ACE assembled stdlib L3 module: std.mime (PLAN-1276, Wave 9-A).
+// MIME Content-Type parser, extension-to-MIME lookup, and multipart/form-data builder/parser.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn MIME_OK() int { return 0 }
+pub fn MIME_ERR_SYNTAX() int { return -1 }
+pub fn MIME_ERR_BOUNDARY() int { return -2 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn push_str_bytes(buf List<int>, s Str) int {
+    let bs = str_to_bytes(s)
+    buf.push(bs.len())
+    var i = 0
+    for (i < bs.len()) {
+        buf.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn to_lower_ascii(s Str) Str {
+    let bs = str_to_bytes(s)
+    var out = List<int>.new()
+    var i = 0
+    for (i < bs.len()) {
+        let b = bs.get(i)
+        if (b >= 65 && b <= 90) { out.push(b + 32) } else { out.push(b) }
+        i = i + 1
+    }
+    return decode_slice(out, 0, out.len())
+}
+
+fn trim_bounds(bs List<int>, start int, end int) List<int> {
+    var a = start
+    var b = end
+    for (a < b && (bs.get(a) == 32 || bs.get(a) == 9 || bs.get(a) == 13 || bs.get(a) == 10)) { a = a + 1 }
+    for (b > a && (bs.get(b - 1) == 32 || bs.get(b - 1) == 9 || bs.get(b - 1) == 13 || bs.get(b - 1) == 10)) { b = b - 1 }
+    var r = List<int>.new()
+    r.push(a)
+    r.push(b)
+    return r
+}
+
+pub fn mime_parse_type(header Str, out_parts List<Str>) int {
+    let bs = str_to_bytes(header)
+    let n = bs.len()
+    var semi = n
+    var i = 0
+    for (i < n) {
+        if (bs.get(i) == 59) {
+            semi = i
+            break
+        }
+        i = i + 1
+    }
+    let tb = trim_bounds(bs, 0, semi)
+    if (tb.get(0) >= tb.get(1)) { return MIME_ERR_SYNTAX() }
+    let media = to_lower_ascii(decode_slice(bs, tb.get(0), tb.get(1) - tb.get(0)))
+    let mbs = str_to_bytes(media + "")
+    var slash = -1
+    var si = 0
+    for (si < mbs.len()) {
+        if (mbs.get(si) == 47) {
+            slash = si
+            break
+        }
+        si = si + 1
+    }
+    if (slash <= 0 || slash + 1 >= mbs.len()) { return MIME_ERR_SYNTAX() }
+    out_parts.push(media.move)
+    out_parts.push(decode_slice(mbs, 0, slash))
+    out_parts.push(decode_slice(mbs, slash + 1, mbs.len() - slash - 1))
+    if (semi < n) {
+        let pb = trim_bounds(bs, semi + 1, n)
+        if (pb.get(0) < pb.get(1)) {
+            out_parts.push(decode_slice(bs, pb.get(0), pb.get(1) - pb.get(0)))
+        }
+    }
+    return MIME_OK()
+}
+
+pub fn mime_by_ext(file_ext Str) Str {
+    let e = to_lower_ascii(file_ext)
+    if (e == ".html" || e == "html" || e == ".htm" || e == "htm") { return "text/html; charset=utf-8" }
+    if (e == ".css" || e == "css") { return "text/css; charset=utf-8" }
+    if (e == ".js" || e == "js" || e == ".mjs" || e == "mjs") { return "application/javascript; charset=utf-8" }
+    if (e == ".json" || e == "json") { return "application/json" }
+    if (e == ".xml" || e == "xml") { return "application/xml" }
+    if (e == ".yaml" || e == "yaml" || e == ".yml" || e == "yml") { return "application/yaml" }
+    if (e == ".toml" || e == "toml") { return "application/toml" }
+    if (e == ".txt" || e == "txt") { return "text/plain; charset=utf-8" }
+    if (e == ".csv" || e == "csv") { return "text/csv; charset=utf-8" }
+    if (e == ".png" || e == "png") { return "image/png" }
+    if (e == ".jpg" || e == "jpg" || e == ".jpeg" || e == "jpeg") { return "image/jpeg" }
+    if (e == ".svg" || e == "svg") { return "image/svg+xml" }
+    if (e == ".wasm" || e == "wasm") { return "application/wasm" }
+    if (e == ".pdf" || e == "pdf") { return "application/pdf" }
+    if (e == ".zip" || e == "zip") { return "application/zip" }
+    return "application/octet-stream"
+}
+
+pub fn mime_is_text(media_type Str) bool {
+    let m = to_lower_ascii(media_type)
+    let bs = str_to_bytes(m + "")
+    if (bs.len() >= 5 && decode_slice(bs, 0, 5) == "text/") { return true }
+    if (m == "application/json" || m == "application/xml" || m == "application/yaml" || m == "application/toml") { return true }
+    return false
+}
+
+pub fn mime_part_add(parts List<int>, name Str, filename Str, ctype Str, body Str) int {
+    if (parts.len() == 0) { parts.push(0) }
+    push_str_bytes(parts, name)
+    push_str_bytes(parts, filename)
+    push_str_bytes(parts, ctype)
+    push_str_bytes(parts, body)
+    parts.set(0, parts.get(0) + 1)
+    return 0
+}
+
+pub fn mime_part_count(parts List<int>) int {
+    if (parts.len() < 1) { return 0 }
+    return parts.get(0)
+}
+
+fn part_field_offset(parts List<int>, idx int, field int) int {
+    if (parts.len() < 1 || idx < 0 || idx >= parts.get(0)) { return -1 }
+    var pos = 1
+    var i = 0
+    for (i <= idx && pos < parts.len()) {
+        var f = 0
+        for (f < 4 && pos < parts.len()) {
+            if (i == idx && f == field) { return pos }
+            let flen = parts.get(pos)
+            pos = pos + 1 + flen
+            f = f + 1
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn mime_part_name(parts List<int>, idx int) Str {
+    let p = part_field_offset(parts, idx, 0)
+    if (p < 0) { return "" }
+    return decode_slice(parts, p + 1, parts.get(p))
+}
+
+pub fn mime_part_filename(parts List<int>, idx int) Str {
+    let p = part_field_offset(parts, idx, 1)
+    if (p < 0) { return "" }
+    return decode_slice(parts, p + 1, parts.get(p))
+}
+
+pub fn mime_part_ctype(parts List<int>, idx int) Str {
+    let p = part_field_offset(parts, idx, 2)
+    if (p < 0) { return "" }
+    return decode_slice(parts, p + 1, parts.get(p))
+}
+
+pub fn mime_part_body(parts List<int>, idx int) Str {
+    let p = part_field_offset(parts, idx, 3)
+    if (p < 0) { return "" }
+    return decode_slice(parts, p + 1, parts.get(p))
+}
+
+pub fn mime_multipart_build(boundary Str, parts List<int>) Str {
+    let n = mime_part_count(parts)
+    var out = ""
+    var i = 0
+    for (i < n) {
+        let nm = mime_part_name(parts, i)
+        let fn_s = mime_part_filename(parts, i)
+        let ct = mime_part_ctype(parts, i)
+        let bd = mime_part_body(parts, i)
+        out = out + "--" + boundary + "\r\n"
+        out = out + "Content-Disposition: form-data; name=\"" + nm + "\""
+        if (fn_s != "") {
+            out = out + "; filename=\"" + fn_s + "\""
+        }
+        out = out + "\r\n"
+        if (ct != "") {
+            out = out + "Content-Type: " + ct + "\r\n"
+        }
+        out = out + "\r\n" + bd + "\r\n"
+        i = i + 1
+    }
+    return out + "--" + boundary + "--\r\n"
+}
+
+fn find_bytes(hay List<int>, from int, needle List<int>) int {
+    let n = hay.len()
+    let m = needle.len()
+    if (m == 0) { return from }
+    var i = from
+    for (i + m <= n) {
+        var ok = true
+        var j = 0
+        for (j < m) {
+            if (hay.get(i + j) != needle.get(j)) {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if (ok) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn extract_quoted_param(s Str, key Str) Str {
+    let bs = str_to_bytes(s)
+    let pat = str_to_bytes(key + "=\"")
+    let idx = find_bytes(bs, 0, pat)
+    if (idx < 0) { return "" }
+    let vs = idx + pat.len()
+    var ve = vs
+    for (ve < bs.len() && bs.get(ve) != 34) { ve = ve + 1 }
+    if (ve >= bs.len()) { return "" }
+    return decode_slice(bs, vs, ve - vs)
+}
+
+pub fn mime_multipart_parse(boundary Str, payload Str, out_parts List<int>) int {
+    out_parts.clear()
+    out_parts.push(0)
+    if (boundary == "") { return MIME_ERR_BOUNDARY() }
+    let bs = str_to_bytes(payload)
+    let delim = str_to_bytes("--" + boundary)
+    let close_delim = str_to_bytes("--" + boundary + "--")
+    let crlfcrlf = str_to_bytes("\r\n\r\n")
+
+    let close_pos = find_bytes(bs, 0, close_delim)
+    if (close_pos < 0) { return MIME_ERR_BOUNDARY() }
+
+    var pos = find_bytes(bs, 0, delim)
+    if (pos < 0) { return MIME_ERR_BOUNDARY() }
+
+    for (pos < close_pos) {
+        let after = pos + delim.len()
+        if (after + 1 < bs.len() && bs.get(after) == 45 && bs.get(after + 1) == 45) { break }
+        var hdr_start = after
+        if (hdr_start + 1 < bs.len() && bs.get(hdr_start) == 13 && bs.get(hdr_start + 1) == 10) {
+            hdr_start = hdr_start + 2
+        } else {
+            if (hdr_start < bs.len() && bs.get(hdr_start) == 10) {
+                hdr_start = hdr_start + 1
+            }
+        }
+        let sep = find_bytes(bs, hdr_start, crlfcrlf)
+        if (sep < 0) { return MIME_ERR_SYNTAX() }
+        let hdr = decode_slice(bs, hdr_start, sep - hdr_start)
+        let body_start = sep + 4
+        let next = find_bytes(bs, body_start, delim)
+        if (next < 0) { return MIME_ERR_BOUNDARY() }
+        var body_end = next
+        if (body_end >= 2 && bs.get(body_end - 2) == 13 && bs.get(body_end - 1) == 10) {
+            body_end = body_end - 2
+        } else {
+            if (body_end >= 1 && bs.get(body_end - 1) == 10) {
+                body_end = body_end - 1
+            }
+        }
+        let pname = extract_quoted_param(hdr + "", "name")
+        let pfile = extract_quoted_param(hdr, "filename")
+        let pbody = decode_slice(bs, body_start, body_end - body_start)
+        mime_part_add(out_parts, pname, pfile, "", pbody)
+        pos = next
+    }
+    return MIME_OK()
+}

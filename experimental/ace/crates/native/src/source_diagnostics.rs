@@ -375,6 +375,36 @@ pub fn mn_error_from_mir_verify(
     MnError::Source(Box::new(snap))
 }
 
+/// Build a verifiable `mn.source-diagnostic/1` snapshot for an `ace-lowering`
+/// `AdapterError` on `Arm::Language` (`stage: "verify"` -> corpus `"typecheck"`,
+/// `code: "mn.unsupported.adapter"`), bound to the exact source bytes.
+pub fn source_diagnostic_for_adapter_error(
+    src: &str,
+    path: &str,
+    message: String,
+) -> SourceDiagnosticSnapshot {
+    SourceDiagnosticSnapshot {
+        schema: SD_SCHEMA.to_string(),
+        mode: SD_MODE.to_string(),
+        producer: SD_PRODUCER.to_string(),
+        profile: SourceProfile::Language,
+        attempted: vec![SourceProfile::Language],
+        surface_rejections: vec![],
+        path: path.to_string(),
+        source_sha256: sha256_hex(src.as_bytes()),
+        source_len: src.len(),
+        span_basis: SD_SPAN_BASIS.to_string(),
+        causes: vec![RawCause {
+            stage: "verify".to_string(),
+            code: "mn.unsupported.adapter".to_string(),
+            message,
+            span: RawSpan { start: 0, end: 0 },
+        }],
+        primary: 0,
+        operation: Operation::cold(src),
+    }
+}
+
 /// Why a warm edit was refused — the Rust enum, serialized directly;
 /// never derived from the rendered reason text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

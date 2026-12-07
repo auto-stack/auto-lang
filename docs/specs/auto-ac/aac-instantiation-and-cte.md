@@ -71,3 +71,15 @@ Spec 归 PLAN-1048 (SD-01) 交付。描述已落地的 Auto 侧实例化/身份�
   日志宏（经 `eprint` 内建写 stderr）、`#in sys` 块的目标投影、宿主目标属性
   裁剪。`16_comptime`（1091）21/21 通过。
 
+## 5. PLAN-1252 更新（泛型模板、枚举、方法与约束，2026-12-07）
+
+- **泛型 record 别名、泛型与多载荷 enum、模板方法**：通过
+  `aac/semantics/instances/{instances_core,instances_expand,instances_methods,instances_solve,instances_types}.at`
+  与 `desugar_source.at` 落地泛型 record 别名（`type Pair<T, U>` 等）、泛型及多载荷
+  `enum` 实例化、类型上的模板方法及 `mut` 接收者写回；在用点展开与单态化复用既有
+  `instances_expand.at` 驱动写回与重新解析链路。
+- **跨模块身份与遮蔽保持**：跨模块模板实例身份与本地作用域遮蔽在展开与重写后保持
+  确定性，不发生跨模块名冲突或错误消解。
+- **约束与负控诊断**：补齐模板元数/约束错配及列表元素类型错配诊断
+  （`mismatch_list_element` 等），CL 语料库 `pending-work/templates` 降为 `0`。
+

@@ -1,0 +1,323 @@
+// std.pgwire — Pure Auto PostgreSQL v3 wire codec & SCRAM-SHA-256 auth (PLAN-1285 Wave 11-C)
+// Zero OS imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.bytes.to_base64
+use std.bytes.decode_base64
+use std.digest.sha256_bytes
+use std.crypto.hmac_sha256_bytes
+use std.kdf.pbkdf2_sha256_bytes
+
+pub fn PG_OK() int { return 0 }
+pub fn PG_ERR_INVALID() int { return -1 }
+
+fn push_str_bytes(out List<int>, s Str) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            out.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_be32(out List<int>, v int) int {
+    out.push((v / 16777216) & 255)
+    out.push((v / 65536) & 255)
+    out.push((v / 256) & 255)
+    out.push(v & 255)
+    return 0
+}
+
+fn read_be32(buf List<int>, off int) int {
+    if (off + 4 > buf.len()) { return -1 }
+    let b0 = buf.get(off) & 255
+    let b1 = buf.get(off + 1) & 255
+    let b2 = buf.get(off + 2) & 255
+    let b3 = buf.get(off + 3) & 255
+    return b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+}
+
+fn xor8(a int, b int) int {
+    var out = 0
+    var p = 1
+    var i = 0
+    for (i < 8) {
+        let ba = (a / p) % 2
+        let bb = (b / p) % 2
+        if (ba != bb) { out = out + p }
+        p = p * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn b64_encode_bytes(bs List<int>) Str {
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return to_base64(s) }
+        None -> {}
+    }
+    return ""
+}
+
+// Base64 encode arbitrary raw bytes (even non-UTF8 SHA-256 digests).
+fn raw_bytes_to_base64(bs List<int>) Str {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let n = bs.len()
+    var out = List<int>.new()
+    var i = 0
+    for (i < n) {
+        let b0 = bs.get(i) & 255
+        var b1 = 0
+        var has1 = false
+        if (i + 1 < n) {
+            b1 = bs.get(i + 1) & 255
+            has1 = true
+        }
+        var b2 = 0
+        var has2 = false
+        if (i + 2 < n) {
+            b2 = bs.get(i + 2) & 255
+            has2 = true
+        }
+        let triple = b0 * 65536 + b1 * 256 + b2
+        out.push(alpha.char_at((triple / 262144) & 63).to_codepoint())
+        out.push(alpha.char_at((triple / 4096) & 63).to_codepoint())
+        if (has1) {
+            out.push(alpha.char_at((triple / 64) & 63).to_codepoint())
+        } else {
+            out.push(61)
+        }
+        if (has2) {
+            out.push(alpha.char_at(triple & 63).to_codepoint())
+        } else {
+            out.push(61)
+        }
+        i = i + 3
+    }
+    let dec = decode_utf8(out)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+// Encode PostgreSQL v3 StartupMessage: [len:be32][196608:be32]["user\0" user "\0" "database\0" db "\0\0"]
+pub fn pg_encode_startup(user Str, database Str) List<int> {
+    var body = List<int>.new()
+    let _v = push_be32(body, 196608)
+    let _1 = push_str_bytes(body, "user")
+    body.push(0)
+    let _2 = push_str_bytes(body, user)
+    body.push(0)
+    let _3 = push_str_bytes(body, "database")
+    body.push(0)
+    let _4 = push_str_bytes(body, database)
+    body.push(0)
+    body.push(0)
+    var msg = List<int>.new()
+    let _l = push_be32(msg, body.len() + 4)
+    var i = 0
+    for (i < body.len()) {
+        msg.push(body.get(i))
+        i = i + 1
+    }
+    return msg
+}
+
+// Encode Simple Query ('Q'): ['Q'][len:be32][sql\0]
+pub fn pg_encode_query(sql Str) List<int> {
+    var sbs = List<int>.new()
+    let _1 = push_str_bytes(sbs, sql)
+    sbs.push(0)
+    var msg = List<int>.new()
+    msg.push(81) // 'Q'
+    let _l = push_be32(msg, sbs.len() + 4)
+    var i = 0
+    for (i < sbs.len()) {
+        msg.push(sbs.get(i))
+        i = i + 1
+    }
+    return msg
+}
+
+// Encode Terminate ('X'): ['X'][4:be32]
+pub fn pg_encode_terminate() List<int> {
+    var msg = List<int>.new()
+    msg.push(88) // 'X'
+    let _l = push_be32(msg, 4)
+    return msg
+}
+
+// Build SCRAM-SHA-256 client-first-message-bare: `n=<user>,r=<nonce>`
+pub fn pg_scram_client_first_bare(user Str, nonce Str) Str {
+    return "n=" + user + ",r=" + nonce
+}
+
+// Build SCRAM-SHA-256 client-first-message: `n,,n=<user>,r=<nonce>`
+pub fn pg_scram_client_first(user Str, nonce Str) Str {
+    return "n,,n=" + user + ",r=" + nonce
+}
+
+fn find_attr_in_csv(msg Str, prefix_ch int) Str {
+    let n = msg.len()
+    var i = 0
+    for (i + 1 < n) {
+        var at_start = false
+        if (i == 0) {
+            at_start = true
+        } else {
+            if (msg.char_at(i - 1).to_codepoint() == 44) {
+                at_start = true
+            }
+        }
+        if (at_start && msg.char_at(i).to_codepoint() == prefix_ch && msg.char_at(i + 1).to_codepoint() == 61) {
+            var j = i + 2
+            var bs = List<int>.new()
+            for (j < n) {
+                let c = msg.char_at(j).to_codepoint()
+                if (c == 44) { break }
+                let nb = utf8_len(c)
+                var k = 0
+                for (k < nb) {
+                    bs.push(byte_of(c, k))
+                    k = k + 1
+                }
+                j = j + 1
+            }
+            let dec = decode_utf8(bs)
+            is dec {
+                Some(s) -> { return s }
+                None -> {}
+            }
+            return ""
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn parse_dec_int(s Str) int {
+    let n = s.len()
+    if (n == 0) { return -1 }
+    var v = 0
+    var i = 0
+    for (i < n) {
+        let c = s.char_at(i).to_codepoint()
+        if (c < 48 || c > 57) { return -1 }
+        v = v * 10 + (c - 48)
+        i = i + 1
+    }
+    return v
+}
+
+pub fn pg_scram_server_nonce(server_first Str) Str {
+    return find_attr_in_csv(server_first, 114) // 'r'
+}
+
+pub fn pg_scram_server_salt_b64(server_first Str) Str {
+    return find_attr_in_csv(server_first, 115) // 's'
+}
+
+pub fn pg_scram_server_iters(server_first Str) int {
+    return parse_dec_int(find_attr_in_csv(server_first, 105)) // 'i'
+}
+
+// Compute SCRAM-SHA-256 client-final-message: `c=biws,r=<srv_nonce>,p=<b64(ClientProof)>`
+pub fn pg_scram_client_final(password Str, client_first_bare Str, server_first Str) Str {
+    let srv_nonce = pg_scram_server_nonce(server_first + "")
+    let salt_b64 = pg_scram_server_salt_b64(server_first + "")
+    let iters = pg_scram_server_iters(server_first + "")
+    if (srv_nonce.len() == 0 || salt_b64.len() == 0 || iters <= 0) {
+        return ""
+    }
+    var salt_bytes = List<int>.new()
+    let dec_salt = decode_base64(salt_b64)
+    var ok_salt = false
+    is dec_salt {
+        Some(sb) -> {
+            var si = 0
+            for (si < sb.len()) {
+                salt_bytes.push(sb.get(si))
+                si = si + 1
+            }
+            ok_salt = true
+        }
+        None -> {}
+    }
+    if (!ok_salt) { return "" }
+
+    var pw_bytes = List<int>.new()
+    let _pw = push_str_bytes(pw_bytes, password)
+    var salted_pw = List<int>.new()
+    let _kdf = pbkdf2_sha256_bytes(pw_bytes, salt_bytes, iters, 32, salted_pw)
+
+    var ck_msg = List<int>.new()
+    let _ck = push_str_bytes(ck_msg, "Client Key")
+    let client_key = hmac_sha256_bytes(salted_pw, ck_msg)
+    let stored_key = sha256_bytes(client_key)
+
+    let without_proof = "c=biws,r=" + srv_nonce
+    let auth_msg_str = client_first_bare + "," + server_first + "," + without_proof
+    var auth_msg = List<int>.new()
+    let _am = push_str_bytes(auth_msg, auth_msg_str)
+    let client_sig = hmac_sha256_bytes(stored_key, auth_msg)
+
+    var proof = List<int>.new()
+    var pi = 0
+    for (pi < 32) {
+        proof.push(xor8(client_key.get(pi) & 255, client_sig.get(pi) & 255))
+        pi = pi + 1
+    }
+    let proof_b64 = raw_bytes_to_base64(proof)
+    return without_proof + ",p=" + proof_b64
+}
+
+// Parse ReadyForQuery ('Z') status byte: 'I'(73), 'T'(84), 'E'(69), or -1 on invalid.
+pub fn pg_parse_ready_for_query(frame List<int>) int {
+    if (frame.len() < 6 || frame.get(0) != 90) {
+        return -1
+    }
+    let len = read_be32(frame, 1)
+    if (len != 5) { return -1 }
+    return frame.get(5)
+}
+
+// Parse DataRow ('D') column count, or -1 on invalid.
+pub fn pg_parse_data_row_cols(frame List<int>) int {
+    if (frame.len() < 7 || frame.get(0) != 68) {
+        return -1
+    }
+    return ((frame.get(5) & 255) * 256) + (frame.get(6) & 255)
+}
+
+// Parse CommandComplete ('C') tag string.
+pub fn pg_parse_cmd_complete(frame List<int>) Str {
+    if (frame.len() < 6 || frame.get(0) != 67) {
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 5
+    for (i < frame.len()) {
+        let b = frame.get(i)
+        if (b == 0) { break }
+        bs.push(b)
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

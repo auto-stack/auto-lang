@@ -1,0 +1,329 @@
+# Legacy VM C and Rust imports
+
+These cases retain the VM checks in the migration map. The VM file wrappers
+consume the original checks through the canonical suite.
+
+## Case: 060-legacy-17-cffi-001-strlen-strlen
+id: "legacy.17_cffi.001_strlen.strlen"
+entry-mode: "program"
+
+### Auto
+path: "strlen.at"
+```auto
+// Plan 216 Phase 2: strlen test
+// Tests C FFI strlen function via use.c <string.h>
+use.c <string.h>
+
+fn main() {
+    let len = strlen(c"hello")
+    print(len)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-smoke"
+
+## Case: 070-legacy-17-cffi-002-math-math
+id: "legacy.17_cffi.002_math.math"
+entry-mode: "program"
+
+### Auto
+path: "math.at"
+```auto
+// Plan 216 Phase 2: math test
+// Tests C FFI math functions via use.c <math.h>
+use.c <math.h>
+
+fn main() {
+    let x = sqrt(4.0)
+    let y = abs(-10)
+    print(x)
+    print(y)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-smoke"
+
+## Case: 080-legacy-17-cffi-003-string-string
+id: "legacy.17_cffi.003_string.string"
+entry-mode: "program"
+
+### Auto
+path: "string.at"
+```auto
+// Plan 216 Phase 2: string comparison test
+// Tests C FFI strcmp function via use.c <string.h>
+use.c <string.h>
+
+fn main() {
+    let result = strcmp(c"abc", c"abc")
+    print(result)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-smoke"
+
+## Case: 090-legacy-19-rust-std-001-time
+id: "legacy.19_rust_std.001_time"
+entry-mode: "program"
+
+### Auto
+path: "time.at"
+```auto
+use.rs std::time::Instant
+fn main() {
+    let t = Instant.now()
+    print("ok")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+ok
+```
+
+## Case: 100-legacy-19-rust-std-002-duration
+id: "legacy.19_rust_std.002_duration"
+entry-mode: "program"
+
+### Auto
+path: "duration.at"
+```auto
+use.rs std::time::Duration
+fn main() {
+    let d = Duration.from_secs(5)
+    print("ok")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+ok
+```
+
+## Case: 110-legacy-19-rust-std-003-pathbuf
+id: "legacy.19_rust_std.003_pathbuf"
+entry-mode: "program"
+
+### Auto
+path: "pathbuf.at"
+```auto
+use.rs std::path::PathBuf
+fn main() {
+    let p = PathBuf.from("src/main.rs")
+    print("ok")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+ok
+```
+
+## Case: 120-legacy-19-rust-std-004-duration-print
+id: "legacy.19_rust_std.004_duration_print"
+entry-mode: "program"
+
+### Auto
+path: "duration_print.at"
+```auto
+use.rs std::time::Duration
+fn main() {
+    let d = Duration.from_millis(500)
+    print(d)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+500ms
+```
+
+## Case: 130-legacy-19-rust-std-005-instant-duration
+id: "legacy.19_rust_std.005_instant_duration"
+entry-mode: "program"
+
+### Auto
+path: "instant_duration.at"
+```auto
+use.rs std::time::{Instant, Duration}
+fn main() {
+    let start = Instant.now()
+    print(start)
+    let d = Duration.from_secs(5)
+    print(d)
+    let d2 = Duration.from_millis(500)
+    print(d2)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+<Instant>
+5000ms
+500ms
+```
+
+## Case: 140-legacy-19-rust-std-006-sync
+id: "legacy.19_rust_std.006_sync"
+entry-mode: "program"
+
+### Auto
+path: "sync.at"
+```auto
+use.rs std::sync::{Arc, Mutex}
+fn main() {
+    let data = Arc.new(Mutex.new(0))
+    print(data)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+<Arc>
+```
+
+## Case: 150-legacy-19-rust-std-007-pathbuf
+id: "legacy.19_rust_std.007_pathbuf"
+entry-mode: "program"
+
+### Auto
+path: "pathbuf.at"
+```auto
+use.rs std::path::PathBuf
+fn main() {
+    let p = PathBuf.from("src/main.rs")
+    print(p)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+src/main.rs
+```
+
+## Case: 160-legacy-19-rust-std-008-box-cell
+id: "legacy.19_rust_std.008_box_cell"
+entry-mode: "program"
+
+### Auto
+path: "box_cell.at"
+```auto
+use.rs std::boxed::Box
+use.rs std::cell::RefCell
+fn main() {
+    let b = Box.new(42)
+    print(b)
+    let cell = RefCell.new(0)
+    print(cell)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+<Box>
+<RefCell>
+```
+
+## Case: 170-legacy-19-rust-std-009-duration-f64
+id: "legacy.19_rust_std.009_duration_f64"
+entry-mode: "program"
+
+### Auto
+path: "duration_f64.at"
+```auto
+use.rs std::time::Duration
+fn main() {
+    let d = Duration.from_secs_f64(1.5)
+    print(d)
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+1500ms
+```
+
+## Case: 180-legacy-19-rust-std-010-process-command
+id: "legacy.19_rust_std.010_process_command"
+entry-mode: "program"
+
+### Auto
+path: "process_command.at"
+```auto
+// VM 测试:std::process::Command 执行系统命令并拿 stdout。
+// 验证 VM 模式支持 Rust FFI 调用 std::process(为 shell.at 真实执行命令铺路)。
+use.rs std::process::Command
+
+fn main() {
+    // 用 hostname(跨平台,输出简单,无副作用)
+    let output = Command.new("hostname").output().unwrap()
+    let stdout = String.from_utf8(output.stdout).unwrap()
+    if stdout.len() > 0 {
+        print("ok")
+    } else {
+        print("empty")
+    }
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+ok
+```
+
+## Case: 190-legacy-20-rust-ffi-001-serde-json
+id: "legacy.20_rust_ffi.001_serde_json"
+entry-mode: "program"
+
+### Auto
+path: "serde_json.at"
+```auto
+dep serde_json
+use.rs serde_json::{from_str, to_string}
+
+let json = "{\"name\":\"auto\",\"ver\":1}"
+let data = from_str(json)
+print(data)
+```
+
+### VM diagnostic
+#ignore
+check-id: "vm-error"
+stage: "run"
+code: "legacy.error-presence"

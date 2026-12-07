@@ -23,7 +23,6 @@ use crate::{emit, lower, symbols, MnError};
 use ace_av_core::mir::{MirInstr, MirModule, MirType};
 use ace_core::link::CaptureCaps;
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature};
-use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
@@ -136,6 +135,16 @@ pub fn sched_callees(module: &MirModule) -> Result<lower::SchedCtx, SchedDiag> {
 /// for every callee's own unit signature (the Unit no-return shape), so a
 /// script `fn main()` entry and Unit-returning helpers sit in the table.
 pub fn sched_callees_for(module: &MirModule, language: bool) -> Result<lower::SchedCtx, SchedDiag> {
+    sched_callees_for_target(module, language, crate::mn_target::MnOsTarget::WinMsvc)
+}
+
+/// PLAN-1267: target-aware `sched_callees_for` so System V ELF builds use
+/// `CallConv::SystemV` for scheduler callee signatures (`rcx` vs `rdi`).
+pub fn sched_callees_for_target(
+    module: &MirModule,
+    language: bool,
+    target: crate::mn_target::MnOsTarget,
+) -> Result<lower::SchedCtx, SchedDiag> {
     let mut callees = Vec::with_capacity(module.funcs.len());
     for f in &module.funcs {
         let symbol = symbols::function_symbol(&module.owner, &f.name);
@@ -172,7 +181,7 @@ pub fn sched_callees_for(module: &MirModule, language: bool) -> Result<lower::Sc
         }
         // PLAN-1067 review3 T-1067-1: carry the callee own unit signature so
         // the spawn thunk declares exactly the same shape (see `SchedCallee`).
-        let conv = cranelift_codegen::isa::CallConv::WindowsFastcall;
+        let conv = target.call_conv();
         let full = if language {
             emit::cranelift_sig_of_language(module, f.sig, conv)
         } else {
@@ -215,7 +224,16 @@ fn has_host_call(module: &MirModule) -> bool {
 /// the wrapper (never guest code), so every scheduler program exits through
 /// the orderly close exactly once.
 pub fn emit_sched_wrapper_coff(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, false, false, false, false, 0)
+    emit_wrapper(
+        entry_symbol,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        false,
+        false,
+        false,
+        false,
+        0,
+        false,
+    )
 }
 
 /// PLAN-1170 (T-02): the same drain-bearing startup wrapper for the
@@ -238,27 +256,53 @@ pub fn emit_sched_language_wrapper_coff(
     // drain and its state symbol ride the same link.
     emit_wrapper(
         entry_symbol,
+        crate::mn_target::MnOsTarget::WinMsvc,
         uses_platform,
         true,
         unit_entry,
         lang_error,
         lang_nonce,
+        false,
     )
 }
 
+/// PLAN-1267: System V ELF twin of `emit_sched_language_wrapper_coff`.
+pub fn emit_sched_language_wrapper_elf(
+    entry_symbol: &str,
+    uses_platform: bool,
+    unit_entry: bool,
+    lang_error: bool,
+    lang_nonce: u64,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(
+        entry_symbol,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        uses_platform,
+        true,
+        unit_entry,
+        lang_error,
+        lang_nonce,
+        report_wide_exit,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn emit_wrapper(
     entry_symbol: &str,
+    target: crate::mn_target::MnOsTarget,
     uses_platform: bool,
     uses_net: bool,
     unit_entry: bool,
     lang_error: bool,
     lang_nonce: u64,
+    report_wide_exit: bool,
 ) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa()?;
+    let isa = emit::make_isa_for(target)?;
     let builder = ObjectBuilder::new(isa, "mn8-sched-start", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
-    let conv = CallConv::WindowsFastcall;
+    let conv = target.call_conv();
     let entry_sig = Signature {
         call_conv: conv,
         params: vec![],
@@ -298,7 +342,7 @@ fn emit_wrapper(
     } else {
         None
     };
-    let platform_audit = if uses_platform {
+    let platform_audit = if uses_platform && target == crate::mn_target::MnOsTarget::WinMsvc {
         Some(
             om.declare_function(
                 crate::platform_io::LIVE_RESOURCES,
@@ -315,9 +359,29 @@ fn emit_wrapper(
         params: vec![AbiParam::new(cranelift_codegen::ir::types::I32)],
         returns: vec![],
     };
+    let exit_symbol = if target == crate::mn_target::MnOsTarget::LinuxGnu {
+        crate::config::LINUX_EXIT_SYMBOL
+    } else {
+        "ExitProcess"
+    };
     let exit_id = om
-        .declare_function("ExitProcess", Linkage::Import, &exit_sig)
-        .map_err(|e| MnError::Backend(format!("declare ExitProcess: {e}")))?;
+        .declare_function(exit_symbol, Linkage::Import, &exit_sig)
+        .map_err(|e| MnError::Backend(format!("declare {exit_symbol}: {e}")))?;
+    let wide_exit_id = if target == crate::mn_target::MnOsTarget::LinuxGnu
+        && report_wide_exit
+        && !unit_entry
+    {
+        Some(
+            om.declare_function(
+                crate::console::LANG_EXIT_REPORT_SYMBOL,
+                Linkage::Import,
+                &exit_sig,
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_lang_exit_report: {e}")))?,
+        )
+    } else {
+        None
+    };
     let start_sig = Signature {
         call_conv: conv,
         params: vec![],
@@ -432,6 +496,10 @@ fn emit_wrapper(
             SCHED_LEAK_EXIT_CODE as i64,
         );
         let exit_code = fb.ins().select(leaked, leak_code, result);
+        if let Some(wide_id) = wide_exit_id {
+            let wide_ref = om.declare_func_in_func(wide_id, fb.func);
+            fb.ins().call(wide_ref, &[exit_code]);
+        }
         fb.ins().call(exit_ref, &[exit_code]);
         fb.ins().return_(&[]);
         fb.finalize();
@@ -607,7 +675,16 @@ fn emit_objects(
             bytes: crate::platform_io::emit_sched_ledger_stub_coff()?,
         });
     }
-    let wrapper = emit_wrapper(&entry_symbol, uses_platform, uses_net, false, false, 0)?;
+    let wrapper = emit_wrapper(
+        &entry_symbol,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        uses_platform,
+        uses_net,
+        false,
+        false,
+        0,
+        false,
+    )?;
     Ok(SchedProgramObjects {
         entry_symbol,
         units: objects,

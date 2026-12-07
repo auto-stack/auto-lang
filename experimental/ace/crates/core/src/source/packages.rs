@@ -635,6 +635,7 @@ pub use binding::{
     bind_package_syntax, bind_package_syntax_aggregates, bind_package_syntax_assembled,
     bind_package_syntax_assembled_aggregates, bind_packages, bind_packages_age,
     bind_packages_aggregates, bind_packages_assembled, bind_packages_assembled_aggregates,
+    bind_packages_assembled_aggregates_with_foreign,
     bind_generated_world, bind_generated_world_with_locals, bind_packages_auto,
     bind_packages_auto_with_context, fn_symbol, global_symbol, init_symbol,
     type_symbol, unit_key, BoundPackages, GlobalDecl, PackagedAge, PackageDiagnostic, PackageImplLayer,
@@ -648,6 +649,11 @@ pub use provider_sources::{
     ProviderSourceError, TargetOs, PROVIDER_SOURCE_SCHEMA,
 };
 pub(crate) mod stdlib;
+pub mod cap_profile;
+pub use cap_profile::{
+    compose_profiles, module_required_cap, solve_stdlib_for_profile, CapProfile, CapProfileSpec,
+    CapSolveError, CapSolveOutcome,
+};
 pub use stdlib::{
     is_frozen_std_assembled_module, is_frozen_std_module, is_frozen_std_sys_module,
     auto_csv_input, auto_json_input, stdlib_aggregates_inputs, stdlib_assembled_files,
@@ -883,8 +889,8 @@ widget Probe {
         use crate::source::age_package::widget_prop_type;
         use crate::source::ast::{TypeRef, TypeWord};
 
-        let parse_default = |default: &str| {
-            let source = format!("widget Pager (sizes: List = {default}) {{ view {{ text \"pages\" {{}} }} }}");
+        let parse_param = |initializer: &str| {
+            let source = format!("widget Pager (sizes: List{initializer}) {{ view {{ text \"pages\" {{}} }} }}");
             parse_package_source_age(
                 &source,
                 &[PACKAGES_CAPABILITY.into()],
@@ -893,12 +899,11 @@ widget Probe {
                 0,
             )
         };
-        for (default, element) in [
-            ("[10, 25, 50]", TypeWord::I32),
-            (r#"["small", "large"]"#, TypeWord::StrOwned),
-            ("[]", TypeWord::StrOwned),
+        for (initializer, element) in [
+            (" = [10, 25, 50]", TypeWord::I32),
+            (r#" = ["small", "large"]"#, TypeWord::StrOwned),
         ] {
-            let syntax = parse_default(default).expect("homogeneous list default");
+            let syntax = parse_param(initializer).expect("homogeneous list default");
             let (node, _, _) = &syntax.age_components[0];
             assert!(matches!(
                 widget_prop_type(&node.params[0]).map(|ty| ty.kind),
@@ -906,7 +911,16 @@ widget Probe {
                     if args.len() == 1 && args[0].kind == TypeRef::Builtin(element)
             ));
         }
-        let diagnostics = parse_default(r#"[10, "large"]"#).expect_err("mixed list default");
+        // PLAN-1151 made the empty and absent defaults share the bare List type.
+        for initializer in [" = []", ""] {
+            let syntax = parse_param(initializer).expect("legacy bare list parameter");
+            let (node, _, _) = &syntax.age_components[0];
+            assert!(matches!(
+                widget_prop_type(&node.params[0]).map(|ty| ty.kind),
+                Some(TypeRef::Record(name)) if name.name == "List"
+            ));
+        }
+        let diagnostics = parse_param(r#" = [10, "large"]"#).expect_err("mixed list default");
         assert_eq!(diagnostics[0].code, "source.age.widget-param-default");
     }
 

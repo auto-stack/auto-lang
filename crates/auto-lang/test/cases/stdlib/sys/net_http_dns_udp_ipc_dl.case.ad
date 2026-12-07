@@ -1,0 +1,51 @@
+## Case: ace.stdlib.sys.net_http_dns_udp_ipc_dl
+id: ace.stdlib.sys.net_http_dns_udp_ipc_dl
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: ["platform.io.stdout", "platform.io.stderr", "platform.io.stdin", "platform.io.write", "platform.mem", "platform.file", "platform.file.path", "platform.file.advanced", "platform.env", "platform.clock", "platform.entropy", "platform.process", "platform.process.argv", "platform.signal", "platform.thread", "platform.atomic", "platform.sys.info", "platform.dl", "platform.net.connect", "platform.net.write", "platform.net.read", "platform.net.close", "platform.net.listen", "platform.net.udp", "platform.net.ipc", "platform.net.dns", "platform.net.tls_server"]
+covers: ["std.http", "std.netpoll", "std.udp", "std.ipc", "std.dns", "std.dl"]
+modules: []
+exit: 0
+
+```auto
+use std.netpoll.POLL_READ
+use std.netpoll.POLL_WRITE
+use std.dns.DNS_IPV4
+use std.dns.dns_resolve
+use std.udp.udp_bind
+use std.udp.udp_local_port
+use std.udp.udp_close
+use std.ipc.ipc_listen
+use std.ipc.ipc_close
+use std.dl.dl_open_lib
+use std.dl.dl_close_lib
+use std.httpwire.ERR_STATUS
+
+fn main() int {
+    if (POLL_READ() != 1 || POLL_WRITE() != 2) { return 1 }
+    if (ERR_STATUS() != -21) { return 2 }
+
+    let ip = dns_resolve("localhost", DNS_IPV4())
+    if (ip.len() == 0) { return 3 }
+
+    let uh = udp_bind("127.0.0.1", 0)
+    if (uh <= 0) { return 4 }
+    if (udp_local_port(uh) <= 0) { return 5 }
+    if (udp_close(uh) != 0) { return 6 }
+
+    let ih = ipc_listen("ace_autodown_1288_pipe")
+    if (ih > 0) {
+        let _c = ipc_close(ih)
+    }
+
+    let dh = dl_open_lib("kernel32.dll")
+    if (dh > 0) {
+        let _dc = dl_close_lib(dh)
+    }
+    return 0
+}
+```

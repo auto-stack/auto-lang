@@ -1198,3 +1198,139 @@ fn gen1_lifecycle_is_observed_only_when_requested() {
     assert!(outcome.get("lifecycle").is_none(), "{outcome}");
     assert!(outcome["evidence"].get("lifecycle").is_none(), "{outcome}");
 }
+
+#[test]
+fn plan1252_t06_foreign_providers_and_controls() {
+    use auto_tool_execution::{
+        run_bounded, BoundedPolicy, ExecutionSpec, ExitKind, StdioPolicy, TreeScope,
+    };
+
+    let worker = prepared_worker().expect("prepared worker");
+    let prep_dir = worker.parent().expect("prep dir").to_path_buf();
+    let prov_root = std::env::var("ACE_AV_PROVIDER_ROOT").expect("ACE_AV_PROVIDER_ROOT");
+
+    let run_case = |tag: &str, src: &str, caps: &[&str], foreign: serde_json::Value| -> serde_json::Value {
+        let dir = scratch(&format!("t06-ffi-{tag}"));
+        let src_path = dir.join("main.at");
+        std::fs::write(&src_path, src).expect("write source");
+        let req = serde_json::json!({
+            "schema": "gen1worker/1",
+            "nonce": format!("t06-{tag}"),
+            "prep_dir": prep_dir,
+            "source_path": src_path,
+            "entry": "d_main",
+            "budget_ms": 8000,
+            "observe": ["channel"],
+            "caps": caps,
+            "foreign": foreign,
+        });
+        let mut spec = ExecutionSpec::new([worker.as_os_str()]);
+        spec.tree_scope = TreeScope::ProcessTree;
+        spec.stdin = StdioPolicy::Piped;
+        spec.stdin_data = Some(format!("{req}\n").into_bytes());
+        let out = run_bounded(
+            &spec,
+            &BoundedPolicy {
+                exec_deadline: std::time::Duration::from_secs(10),
+                cleanup_deadline: std::time::Duration::from_secs(1),
+                stdout_cap: Some(65536),
+                stderr_cap: Some(4096),
+            },
+        )
+        .expect("run gen1-worker");
+        assert_eq!(out.kind, ExitKind::Success, "{tag} worker exited {:?}", out.kind);
+        let stdout = out.stdout.expect("stdout");
+        serde_json::from_slice(stdout.as_slice().trim_ascii()).expect("worker json")
+    };
+
+    let base_caps = ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"];
+    // 1. Positive Rust f0_text
+    let r1 = run_case(
+        "rust-len",
+        "use.rs f0_text\nfn main() int { return text_byte_len(\"A中😀\\0\") }\n",
+        &base_caps,
+        serde_json::json!({"kind": "rust", "provider": "f0_text", "artifact_root": prov_root}),
+    );
+    assert_eq!(r1["outcome"]["kind"], "exit", "{r1}");
+    assert_eq!(r1["outcome"]["code"], 9, "{r1}");
+
+    let r2 = run_case(
+        "rust-empty",
+        "use.rs f0_text\nfn main() int { return text_byte_len(\"\") }\n",
+        &base_caps,
+        serde_json::json!({"kind": "rust", "provider": "f0_text", "artifact_root": prov_root}),
+    );
+    assert_eq!(r2["outcome"]["kind"], "exit", "{r2}");
+    assert_eq!(r2["outcome"]["code"], 0, "{r2}");
+
+    // 2. Positive C parity1093_c
+    let c1 = run_case(
+        "c-strlen",
+        "use.c parity1093_c\nfn main() int { return c_strlen(\"hello\") }\n",
+        &base_caps,
+        serde_json::json!({"kind": "c", "provider": "parity1093_c", "artifact_root": prov_root}),
+    );
+    assert_eq!(c1["outcome"]["kind"], "exit", "{c1}");
+    assert_eq!(c1["outcome"]["code"], 5, "{c1}");
+
+    // 3. Negative: missing foreign.scalar capability
+    let n_cap = run_case(
+        "missing-cap",
+        "use.rs f0_text\nfn main() int { return text_byte_len(\"hi\") }\n",
+        &["ac.source.language.av/v1"],
+        serde_json::json!({"kind": "rust", "provider": "f0_text", "artifact_root": prov_root}),
+    );
+    assert_eq!(n_cap["outcome"]["kind"], "refused", "{n_cap}");
+    assert!(
+        n_cap["outcome"]["report_head"]
+            .as_str()
+            .unwrap_or("")
+            .contains("source.foreign-capability"),
+        "{n_cap}"
+    );
+
+    // 4. Negative: unadmitted header spelling use.c <string.h>
+    let n_hdr = run_case(
+        "c-header",
+        "use.c <string.h>\nfn main() int { return c_strlen(\"hello\") }\n",
+        &base_caps,
+        serde_json::json!({"kind": "c", "provider": "parity1093_c", "artifact_root": prov_root}),
+    );
+    assert_eq!(n_hdr["outcome"]["kind"], "refused", "{n_hdr}");
+    assert!(
+        n_hdr["outcome"]["report_head"]
+            .as_str()
+            .unwrap_or("")
+            .contains("source.use-rs.provider"),
+        "{n_hdr}"
+    );
+
+    // 5. Negative: missing provider root
+    let missing_root = scratch("t06-missing-prov");
+    let n_miss = run_case(
+        "missing-prov",
+        "use.rs f0_text\nfn main() int { return text_byte_len(\"hi\") }\n",
+        &base_caps,
+        serde_json::json!({"kind": "rust", "provider": "f0_text", "artifact_root": missing_root}),
+    );
+    assert_eq!(n_miss["outcome"]["kind"], "failure", "{n_miss}");
+    assert_eq!(n_miss["outcome"]["code"], "gen1.foreign", "{n_miss}");
+
+    // 6. Negative: tampered provider DLL digest
+    let tampered_prov = scratch("t06-tampered-prov");
+    std::fs::copy(
+        std::path::Path::new(&prov_root).join("parity1093_c.descriptor.json"),
+        tampered_prov.join("parity1093_c.descriptor.json"),
+    )
+    .expect("copy descriptor");
+    std::fs::write(tampered_prov.join("parity1093_c.dll"), b"tampered dll bytes")
+        .expect("write tampered dll");
+    let n_tamper = run_case(
+        "tamper-dll",
+        "use.c parity1093_c\nfn main() int { return c_strlen(\"hello\") }\n",
+        &base_caps,
+        serde_json::json!({"kind": "c", "provider": "parity1093_c", "artifact_root": tampered_prov}),
+    );
+    assert_eq!(n_tamper["outcome"]["kind"], "failure", "{n_tamper}");
+    assert_eq!(n_tamper["outcome"]["code"], "gen1.foreign", "{n_tamper}");
+}

@@ -12,6 +12,10 @@ use std.sysplat_netpoll.pf_net_poll_ready
         use std.sysplat_lnx.buf_alloc
         use std.sysplat_lnx.buf_free
     }
+    Mac -> {
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+    }
 }
 
 pub fn POLL_READ() int { return 1 }

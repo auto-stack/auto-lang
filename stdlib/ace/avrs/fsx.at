@@ -1,0 +1,4 @@
+// PLAN-1290 T-02: AV/Rust stdlib `fsx` contract face.
+pub spec fn avrs_fsx_lstat_kind(path str) int
+pub spec fn avrs_fsx_set_readonly(path str, ro int) int
+pub spec fn avrs_fsx_hard_link(pair str) int

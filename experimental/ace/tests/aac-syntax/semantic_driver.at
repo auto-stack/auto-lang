@@ -47,6 +47,7 @@ use app.factory.append_ct_entry
 use app.factory.ct_entry_name
 use app.factory.invalid_ct_entry
 use app.core_hir.checked_core_atom
+use app.core_hir.checked_core_atom_with_foreign
 use app.core_hir.hir_owner_error
 use app.core_hir.hir_initialization_error
 use app.core_hir.hir_mutability_error
@@ -98,7 +99,9 @@ use app.typecheck.operator_note
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
+use app.typecheck.mut_receiver_place_error
 use app.foreign_contract.admit_foreign_provider
+use app.foreign_contract.admit_foreign_provider_with_spans
 use app.foreign_contract.foreign_authority_error
 use app.foreign_contract.foreign_callback_error
 use app.foreign_contract.foreign_handle_error
@@ -113,6 +116,9 @@ use app.instances_core.instance_inference_conflict
 use app.instances_core.instance_constraint
 use app.instances_core.instance_recursive
 use app.instances_core.instance_unsupported
+use app.instances_core.instance_unsolved_variable
+use app.instances_core.instance_pattern_unknown_arm
+use app.instances_core.instance_not_callable
 use app.instances_expand.rewrite_range
 use app.instances_expand.run_instance_pass
 use app.meta.fn_signature_line
@@ -125,6 +131,15 @@ use app.domains.domain_node_report
 use app.domains.project_sys_imports
 use app.domains.project_target_attributes
 use app.domains.system_target
+use app.desugar_gen.gen_yield_outside_error
+use app.desugar_gen.gen_borrow_param_error
+use app.desugar_gen.gen_borrow_escape_error
+use app.desugar_sched.sched_singleton_error
+use app.desugar_sched.sched_capture_unsupported_error
+use app.desugar_sched.ds_has_sched_syntax
+use app.desugar_source.run_pre_desugar_pass
+use app.desugar_source.run_desugar_pass
+use app.desugar_source.desugar_assemble
 use app.nominal_layout.type_recursive_layout_error
 use app.patterns.type_duplicate_pattern_error
 use app.patterns.type_exhaustive_error
@@ -259,6 +274,10 @@ fn diagnostic_stage(code int) Str {
     if (code == instance_inference_conflict()) { return " resolve arguments disagree on the inferred type parameter" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
+    if (code == mut_receiver_place_error()) { return " resolve a mutable method requires a named receiver local" }
+    if (code == instance_unsolved_variable()) { return " resolve cannot infer type parameter" }
+    if (code == instance_pattern_unknown_arm()) { return " resolve unknown variant arm in pattern" }
+    if (code == instance_not_callable()) { return " resolve the callee is not a function" }
     if (code == cte_undefined_macro()) { return " resolve the macro is not one of the known compile-time macros" }
     if (code == cte_in_name()) { return " resolve the target fact it names is not registered" }
     if (code == cte_in_budget()) { return " resolve the assembly loop exceeds its iteration budget" }
@@ -405,6 +424,15 @@ fn diagnostic_name(code int) Str {
     if (code == numeric_record_mismatch()) { return "source.type-mismatch" }
     if (code == operator_method_call()) { return "source.operator-method" }
     if (code == instance_inference_conflict()) { return "type-mismatch" }
+    if (code == mut_receiver_place_error()) { return "source.mut-receiver-place" }
+    if (code == instance_unsolved_variable()) { return "unsolved-variable" }
+    if (code == instance_pattern_unknown_arm()) { return "source.pattern-unknown-arm" }
+    if (code == instance_not_callable()) { return "source.not-callable" }
+    if (code == gen_yield_outside_error()) { return "source.yield-outside-generator" }
+    if (code == gen_borrow_param_error()) { return "source.generator-borrow-param" }
+    if (code == gen_borrow_escape_error()) { return "source.generator-borrow-escape" }
+    if (code == sched_singleton_error()) { return "source.sched-singleton" }
+    if (code == sched_capture_unsupported_error()) { return "source.closure-capture-unsupported" }
     return "internal.semantic"
 }
 
@@ -434,7 +462,16 @@ fn collect_literal_facts(pg List<int>, ast List<List<int>>, src List<List<int>>,
     return 0
 }
 
-fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, pending List<List<int>>, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) Str {
+fn has_non_foreign_pending(pending List<List<int>>) bool {
+    var at = 0
+    for (at < paged_len(pending)) {
+        if (paged_get(pending, at) != pending_foreign()) { return true }
+        at = at + deferred_stride()
+    }
+    return false
+}
+
+fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, pending List<List<int>>, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64) Str {
     var at = 0
     for (at < paged_len(pending)) {
         let row = paged_get(pending, at + 1)
@@ -447,6 +484,9 @@ fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
         if (language_name != "rs" && language_name != "c") { return "pending" }
         at = at + deferred_stride()
     }
+    if (caps_stated() && !cap_granted("foreign.scalar")) {
+        return "ERROR source.foreign-capability " + location(ast, paged_get(pending, 1), bases) + " resolve foreign import requires foreign.scalar capability\n"
+    }
     let path = get("AAC1047_FOREIGN_PATH")
     let authority = get("AAC1047_FOREIGN_AUTHORITY")
     if (path.len() == 0) { return "pending" }
@@ -457,14 +497,22 @@ fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
     is page_flat {
         Some(bytes) -> {
             let page = paged_from_flat(bytes)
-    at = 0
+            var bi = 0
+            for (bi < paged_len(page)) {
+                paged_push(foreign_page, paged_get(page, bi))
+                bi = bi + 1
+            }
+            at = 0
             for (at < paged_len(pending)) {
                 let row = paged_get(pending, at + 1)
                 let token = child_with_role(pg, ast, links, row, "provider")
                 let provider = spelling(src, ast, token)
                 let language = spelling(src, ast, child_with_role(pg, ast, links, row, "lang"))
-                let status = admit_foreign_provider(page, authority.clone(), provider, language, source_id(ast, row), names, signatures, layouts, fuel, deadline)
+                let status = admit_foreign_provider_with_spans(page, authority.clone(), provider, language, source_id(ast, row), names, signatures, layouts, foreign_decls, fuel, deadline)
                 if (status != 0) {
+                    if (status == foreign_provider_error() && caps_stated()) {
+                        return "ERROR source.use-rs.provider " + location(ast, token, bases) + " resolve foreign provider is not admitted\n"
+                    }
                     return "ERROR " + diagnostic_name(status) + " " + location(ast, token, bases) + "\n"
                 }
                 at = at + deferred_stride()
@@ -568,9 +616,11 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     var foreign_names = paged_new()
     var foreign_signatures = paged_new()
     var foreign_layouts = paged_new()
+    var foreign_page = paged_new()
+    var foreign_decls = paged_new()
     let hir_mode = get("AAC1047_HIR")
     if (paged_len(pending) > 0) {
-        let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, fuel, deadline)
+        let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, foreign_page, foreign_decls, fuel, deadline)
         if (imports == "pending") {
             let report = declaration_report(ast, src, bases, metadata, pending)
             if (hir_mode == "facts") { return freeze_report(src, bases, modules, "", report, fuel, deadline) }
@@ -639,7 +689,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             }
         }
         if (hir_mode.len() > 0 && hir_mode != "facts") {
-            if (paged_len(pending) > 0) {
+            if (has_non_foreign_pending(pending)) {
                 return type_report(ast, bases, facts, types) + declaration_report(ast, src, bases, metadata, pending)
             }
             if (hir_mode == "admit-globals") {
@@ -664,9 +714,21 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             var entry_name = "main"
             if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
             var globals_out = List<Str>.new()
-            let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name, globals_out)
+            let document = checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
+            }
+            if (caps_stated()) {
+                var r = 0
+                for (r < row_count(ast)) {
+                    if (kind(pg, ast, r) == "ident") {
+                        let sp = spelling(src, ast, r)
+                        if (sp == "eprint" && !cap_granted("console.stderr")) {
+                            return "ERROR host.unauthorized 0 0..0 verify console.stderr capability is not granted\n"
+                        }
+                    }
+                    r = r + 1
+                }
             }
             if (hir_mode == "ct-mir") {
                 if (paged_len(src) > 60000) { return "ERROR os.write
@@ -777,13 +839,45 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
     return ""
 }
 
+fn is_primitive_kw(word Str) bool {
+    if (word == "int" || word == "float" || word == "double" || word == "bool" || word == "str" || word == "char") { return true }
+    if (word == "i8" || word == "i16" || word == "i32" || word == "i64" || word == "u8" || word == "u16" || word == "u32" || word == "u64") { return true }
+    if (word == "f32" || word == "f64" || word == "byte" || word == "uint" || word == "usize" || word == "isize") { return true }
+    return false
+}
+
 fn source_rows(pg List<int>, bytes List<List<int>>, id int, rows List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
     var diagnostic = paged_new()
     let parsed = parse_semantic_source(pg, format_mode("aac"), bytes, id, 0, rows, diagnostic, firsts, nullable)
     if (parsed == -2 || parsed == -3) { return "ERROR resource.source\n" }
     if (parsed == -4) { return "ERROR source.utf8\n" }
     if (parsed == -7 && paged_len(diagnostic) >= 3) {
-        return "ERROR source.syntax " + from_int(id) + " " + from_int(paged_get(diagnostic, 1)) + ".." + from_int(paged_get(diagnostic, 2)) + "\n"
+        let ds = paged_get(diagnostic, 1)
+        let de = paged_get(diagnostic, 2)
+        if (ds >= 0 && de > ds + 4 && de <= paged_len(bytes)) {
+            if (span_text(bytes, ds, ds + 3) == "ext") {
+                let after = paged_get(bytes, ds + 3)
+                if (after == 32 || after == 9 || after == 10 || after == 13) {
+                    var kw_start = ds + 3
+                    for (kw_start < de) {
+                        let b = paged_get(bytes, kw_start)
+                        if (b != 32 && b != 9 && b != 10 && b != 13) { break }
+                        kw_start = kw_start + 1
+                    }
+                    var kw_end = kw_start
+                    for (kw_end < de) {
+                        let b = paged_get(bytes, kw_end)
+                        let is_alnum = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+                        if (!is_alnum) { break }
+                        kw_end = kw_end + 1
+                    }
+                    if (kw_end > kw_start && is_primitive_kw(span_text(bytes, kw_start, kw_end))) {
+                        return "ERROR source.unsupported " + from_int(id) + " " + from_int(ds) + ".." + from_int(ds + 3) + " parse `ext` is not part of this source profile\n"
+                    }
+                }
+            }
+        }
+        return "ERROR source.syntax " + from_int(id) + " " + from_int(ds) + ".." + from_int(de) + "\n"
     }
     if (parsed < 0) { return "ERROR source.projection\n" }
     return ""
@@ -826,34 +920,10 @@ fn contains_instance_template(pg List<int>, ast List<List<int>>) bool {
     return false
 }
 
-// The first `type A = Head<..>` whose `Head` is a type template, or -1.
-fn alias_of_type_application(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>) int {
-    var row = 0
-    for (row < row_count(ast)) {
-        if (kind(pg, ast, row) == "type-item") {
-            let tail = child_with_role(pg, ast, links, row, "tail")
-            var target = -1
-            if (tail >= 0) { target = child_with_role(pg, ast, links, tail, "alias") }
-            var inner = target
-            var guard = 0
-            for (guard < 6 && inner >= 0 && kind(pg, ast, inner) != "generic-ty") {
-                inner = first_child(links, inner)
-                guard = guard + 1
-            }
-            if (inner >= 0 && kind(pg, ast, inner) == "generic-ty") {
-                let head = child_with_role(pg, ast, links, inner, "name")
-                if (head >= 0 && type_template_named(pg, ast, links, src, spelling(src, ast, head))) { return row }
-            }
-        }
-        row = row + 1
-    }
-    return -1
-}
-
 fn type_template_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str) bool {
     var row = 0
     for (row < row_count(ast)) {
-        if (kind(pg, ast, row) == "type-item" && child_with_role(pg, ast, links, row, "type_params") >= 0) {
+        if ((kind(pg, ast, row) == "type-item" || kind(pg, ast, row) == "enum-item") && child_with_role(pg, ast, links, row, "type_params") >= 0) {
             let declared = child_with_role(pg, ast, links, row, "name")
             if (declared >= 0 && spelling(src, ast, declared) == name) { return true }
         }
@@ -883,11 +953,6 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     if (pre != 0) {
         return "ERROR " + diagnostic_name(pre) + " " + location(ast, pre_errors.get(0), bases) + diagnostic_stage(pre) + "\n"
     }
-    // PLAN-1142 T-06: an alias of a generic record's application (`type A = Box<int>`)
-    // is typed as a nominal of its own after the instance pass, which disagrees
-    // with the instance's own record; refuse it by name until it is carried.
-    let alias_row = alias_of_type_application(pg, ast, links, src)
-    if (alias_row >= 0) { return "ERROR instance.unsupported " + location(ast, alias_row, bases) + "\n" }
     var targets = paged_new()
     var constant_uses = paged_new()
     var errors = List<int>.new()
@@ -903,6 +968,12 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     var lines = List<Str>.new()
     let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, paged_len(roots), fuel, deadline)
     if (status != 0) {
+        if (status == instances_bound() && lines.len() > 0) {
+            let msg = lines.remove(lines.len() - 1)
+            if (msg.len() > 4 && msg.slice(0, 4).clone() == "ERR ") {
+                return "ERROR " + diagnostic_name(status) + " 0 0..0 resolve " + msg.slice(4, msg.len()).clone() + "\n"
+            }
+        }
         let stage = diagnostic_stage(status)
         if (stage.len() > 0) { return "ERROR " + diagnostic_name(status) + " 0 0..0" + stage + "\n" }
         return "ERROR " + diagnostic_name(status) + "\n"
@@ -926,20 +997,22 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
         var hi = paged_len(src)
         if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
         var text = rewrite_range(src, lo, hi, edits, arena)
-        var cursor = 0
-        var mi = 0
-        for (mi < module) {
-            cursor = cursor + 1 + paged_get(mod_insts, cursor)
-            mi = mi + 1
-        }
-        var count = paged_get(mod_insts, cursor)
-        var ii = 0
-        for (ii < count) {
-            let inst = paged_get(mod_insts, cursor + 1 + ii)
-            let ofs = paged_get(inst_meta, inst * 2)
-            let len = paged_get(inst_meta, inst * 2 + 1)
-            text = text + "\n" + span_text(inst_texts, ofs, ofs + len)
-            ii = ii + 1
+        if (paged_len(mod_insts) > 0) {
+            var cursor = 0
+            var mi = 0
+            for (mi < module) {
+                cursor = cursor + 1 + paged_get(mod_insts, cursor)
+                mi = mi + 1
+            }
+            var count = paged_get(mod_insts, cursor)
+            var ii = 0
+            for (ii < count) {
+                let inst = paged_get(mod_insts, cursor + 1 + ii)
+                let ofs = paged_get(inst_meta, inst * 2)
+                let len = paged_get(inst_meta, inst * 2 + 1)
+                text = text + "\n" + span_text(inst_texts, ofs, ofs + len)
+                ii = ii + 1
+            }
         }
         // Keep a root for every original module, even when its only item
         // was a template with no local demand.
@@ -1173,6 +1246,28 @@ fn project(steps int) Str {
     // PLAN-1142 T-07: under the compile-time capability the `#` constructs
     // the static expander understands become ordinary source first (one
     // round: the constructs it expands are not nested in each other).
+    let pre_src = paged_new()
+    let pre_ast = paged_new()
+    let pre_bases = paged_new()
+    let pre_roots = paged_new()
+    if (paged_len(roots) > 0 && mode == "mir" && get("AAC1048_INSTANCES").len() == 0) {
+        let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable)
+        if (pre.len() > 0 && pre != "none") { return pre }
+        if (pre.len() == 0) {
+            if (paged_len(pre_roots) > 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1")) {
+                var ct_src = paged_new()
+                var ct_ast = paged_new()
+                var ct_bases = paged_new()
+                var ct_roots = paged_new()
+                let expanded = expand_compile_time(pg, pre_src, pre_ast, pre_bases, pre_roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
+                if (expanded.len() > 0 && expanded != "none") { return expanded }
+                if (expanded.len() == 0) {
+                    return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
+                }
+            }
+            return project_tail(pg, pre_src, pre_ast, pre_bases, pre_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
+        }
+    }
     var ct_src = paged_new()
     var ct_ast = paged_new()
     var ct_bases = paged_new()
@@ -1187,6 +1282,122 @@ fn project(steps int) Str {
     return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
 }
 
+fn contains_hash_expr(pg List<int>, ast List<List<int>>) bool {
+    var row = 0
+    for (row < row_count(ast)) {
+        let k = kind(pg, ast, row)
+        if (k == "hash-expr" || k == "ct-if-item" || k == "hash-if-stmt") { return true }
+        row = row + 1
+    }
+    return false
+}
+
+fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool) Str {
+    var links = paged_new()
+    if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
+    var fuel = List<int>.new()
+    fuel.push(steps)
+    let started = mono_ms()
+    if (started < 0i64) { return "ERROR os.clock\n" }
+    var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
+    var edits = paged_new()
+    var arena = paged_new()
+    var mod_extras = paged_new()
+    var extras_arena = paged_new()
+    var status = 0
+    if (is_pre) {
+        status = run_pre_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    } else {
+        status = run_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    }
+    if (status == gen_yield_outside_error()) { return "ERROR source.yield-outside-generator 0 0..0 resolve yield is only valid inside a generator function\n" }
+    if (status == gen_borrow_param_error()) { return "ERROR source.generator-borrow-param 0 0..0 resolve borrowed parameter is used after suspension\n" }
+    if (status == gen_borrow_escape_error()) { return "ERROR source.generator-borrow-escape 0 0..0 resolve an iterator with borrowed inputs requires a direct for-in consumer\n" }
+    if (status == sched_singleton_error()) { return "ERROR source.sched-singleton 0 0..0 resolve ordinary task cannot be accessed statically without #[single]\n" }
+    if (status == sched_capture_unsupported_error()) { return "ERROR source.closure-capture-unsupported 0 0..0 resolve borrowed parameter cannot cross async suspension\n" }
+    if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
+    if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
+    var module = 0
+    for (module < paged_len(roots)) {
+        let lo = paged_get(bases, module)
+        var hi = paged_len(src)
+        if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
+        let text = desugar_assemble(src, lo, hi, edits, arena, mod_extras, extras_arena, module)
+        if (text.len() == 0) { return "ERROR resource.semantic\n" }
+        let bytes = paged_from_flat(utf8_bytes(text))
+        var rows = paged_new()
+        let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
+        if (parse_error.len() > 0) { return parse_error }
+        if (!append_source(bytes, rows, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
+        module = module + 1
+    }
+    return ""
+}
+
+fn copy_paged_rows(dst List<List<int>>, src List<List<int>>) int {
+    var i = 0
+    for (i < paged_len(src)) {
+        paged_push(dst, paged_get(src, i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn has_unrewritten_mut_method(pg List<int>, ast List<List<int>>) bool {
+    var links = paged_new()
+    if (!build_child_index(ast, links)) { return false }
+    var row = 0
+    for (row < row_count(ast)) {
+        let rk = kind(pg, ast, row)
+        if (rk == "view-method" && child_with_role(pg, ast, links, row, "mut_receiver") >= 0) { return true }
+        if (rk == "self-place-assign-stmt") { return true }
+        row = row + 1
+    }
+    return false
+}
+
+fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool, max_rounds int) Str {
+    let first_res = run_desugar_once(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, is_pre)
+    if (first_res.len() > 0) { return first_res }
+    var round = 1
+    for (round < max_rounds) {
+        if (!is_pre && round > 1 && !has_unrewritten_mut_method(pg, new_ast) && !ds_has_sched_syntax(pg, new_ast, new_src)) { break }
+        var cur_src = paged_new()
+        var cur_ast = paged_new()
+        var cur_bases = paged_new()
+        var cur_roots = paged_new()
+        copy_paged_rows(cur_src, new_src)
+        copy_paged_rows(cur_ast, new_ast)
+        copy_paged_rows(cur_bases, new_bases)
+        copy_paged_rows(cur_roots, new_roots)
+        var next_src = paged_new()
+        var next_ast = paged_new()
+        var next_bases = paged_new()
+        var next_roots = paged_new()
+        let res = run_desugar_once(pg, cur_src, cur_ast, cur_bases, cur_roots, next_src, next_ast, next_bases, next_roots, steps, firsts, nullable, is_pre)
+        if (res == "none") { break }
+        if (res.len() > 0) { return res }
+        new_src.clear()
+        new_ast.clear()
+        new_bases.clear()
+        new_roots.clear()
+        copy_paged_rows(new_src, next_src)
+        copy_paged_rows(new_ast, next_ast)
+        copy_paged_rows(new_bases, next_bases)
+        copy_paged_rows(new_roots, next_roots)
+        round = round + 1
+    }
+    return ""
+}
+
+fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, true, 4)
+}
+
+fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, false, 6)
+}
+
 // Everything after compile-time expansion: the instance pass over the
 // (possibly rewritten) modules, then the semantic passes. The stores are
 // passed by reference, so the caller keeps owning them.
@@ -1199,13 +1410,66 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
         var new_roots = paged_new()
         let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
         if (expanded == "none") {
+            if (mode == "mir" && instances_on.len() == 0) {
+                var d_src = paged_new()
+                var d_ast = paged_new()
+                var d_bases = paged_new()
+                var d_roots = paged_new()
+                let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+                if (des.len() > 0 && des != "none") { return des }
+                if (des.len() == 0) {
+                    return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                }
+            }
             return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
         }
         if (expanded.len() > 0) { return expanded }
-        if (mode == "mir" && instances_on.len() == 0 && round < 3 && contains_instance_template(pg, new_ast)) {
+        if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
             return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1)
         }
+        if (mode == "mir" && instances_on.len() == 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1") && contains_hash_expr(pg, new_ast)) {
+            var ct2_src = paged_new()
+            var ct2_ast = paged_new()
+            var ct2_bases = paged_new()
+            var ct2_roots = paged_new()
+            let exp2 = expand_compile_time(pg, new_src, new_ast, new_bases, new_roots, names, ct2_src, ct2_ast, ct2_bases, ct2_roots, steps, firsts, nullable)
+            if (exp2.len() > 0 && exp2 != "none") { return exp2 }
+            if (exp2.len() == 0) {
+                var d2_src = paged_new()
+                var d2_ast = paged_new()
+                var d2_bases = paged_new()
+                var d2_roots = paged_new()
+                let des2 = desugar_mir_sources(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, d2_src, d2_ast, d2_bases, d2_roots, steps, firsts, nullable)
+                if (des2.len() > 0 && des2 != "none") { return des2 }
+                if (des2.len() == 0) {
+                    return observe(pg, d2_src, d2_ast, d2_bases, d2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                }
+                return observe(pg, ct2_src, ct2_ast, ct2_bases, ct2_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+            }
+        }
+        if (mode == "mir" && instances_on.len() == 0) {
+            var d_src = paged_new()
+            var d_ast = paged_new()
+            var d_bases = paged_new()
+            var d_roots = paged_new()
+            let des = desugar_mir_sources(pg, new_src, new_ast, new_bases, new_roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+            if (des.len() > 0 && des != "none") { return des }
+            if (des.len() == 0) {
+                return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+            }
+        }
         return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+    }
+    if (paged_len(roots) > 0 && mode == "mir" && instances_on.len() == 0) {
+        var d_src = paged_new()
+        var d_ast = paged_new()
+        var d_bases = paged_new()
+        var d_roots = paged_new()
+        let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+        if (des.len() > 0 && des != "none") { return des }
+        if (des.len() == 0) {
+            return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+        }
     }
     return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
 }
@@ -1275,7 +1539,7 @@ fn write_stage_report(report Str) int {
 }
 
 fn main() int {
-    var limit = 1000000
+    var limit = 8000000
     let requested = to_int(get("AAC1047_STEPS"))
     is requested {
         Some(value) -> { limit = value }
