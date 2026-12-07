@@ -33,7 +33,7 @@
 | 波次 | 方向 | 核心交付物 | 主要解锁目标 | 状态与优先级 |
 |---|---|---|---|---|
 | **Wave 8** | **[PLAN-1255 · 8-A `A2PY` L1 157/157 齐平](../plans/archive/1255-m2-a2py-l1-157-platform-ops-parity.md)** | 补齐 `ace-a2x-python` 运行时全部 157 个 `PLATFORM_SOURCE_OPS`（映射 Python 标准库 `threading`/`socket`/`ctypes`/`os`/`select`），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列并同步 `stdlib_matrix_audit_1235` | 让 `A2PY` 覆盖全部 97 个标准库模块 | **`archived（7/7 已完成，157/157 全绿）`** |
-| **Wave 8** | **[PLAN-1256 · 8-B `A2C` & `A2TS` 纳入矩阵与清债](../plans/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md)** | 清理 `ace-a2x-c` `CERTIFICATION_C_RUNTIME_SHA256` 与 `a2ts` `D-1066-A2TS-GOLDEN` 既有债；把 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node）并升级矩阵 | 扩展六端矩阵为全后端无死角 | **`drafting（0/7 已建档，首推优先）`** |
+| **Wave 8** | **[PLAN-1256 · 8-B `A2C` & `A2TS` 纳入矩阵与清债](../plans/archive/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md)** | 清理 `ace-a2x-c` `CERTIFICATION_C_RUNTIME_SHA256` 与 `a2ts` `D-1066-A2TS-GOLDEN` 既有债；把 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node）并升级矩阵 | 扩展六端矩阵为全后端无死角 | **`archived（7/7 已完成，54/54 纯 Auto 模块 A2C+A2TS 全绿）`** |
 | **Wave 8** | **[PLAN-1257 · 8-C `macOS` 平台腿与 `AV/C` 扩展](../plans/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md)** | 新增 `std.sysplat_mac`（Darwin 平台腿）并将 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | 补齐 Darwin 平台与 C Provider L1 全量对称 | **`drafting（0/7 已建档，优先）`** |
 | **Wave 9** | **9-A · 主流文本与文档格式** | `std.yaml`（YAML 1.2 核心子集）、`std.xml`（流式 XML 1.0 + 命名空间）、`std.toml`（完整 TOML v1.0 读写）、`std.mime`（MIME / `multipart/form-data`） | 补齐配置文件、Web 与文档交换格式 | `planned` |
 | **Wave 9** | **9-B · 精确数值与科学计算** | `std.bigint`（任意精度整数 + 模幂）、`std.decimal`（精确十进制小数）、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | 金融计费、RSA 自举与数值计算 | `planned` |

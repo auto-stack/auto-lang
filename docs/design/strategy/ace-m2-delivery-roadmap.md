@@ -1218,7 +1218,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | 波次 / 方向 | 范围与核心交付物 | 状态 |
 |---|---|---|
 | **Wave 8-A** · [PLAN-1255](../../plans/archive/1255-m2-a2py-l1-157-platform-ops-parity.md) | 补齐 `ace-a2x-python` 全部 157 项 `PLATFORM_SOURCE_OPS`（覆盖 43 个 L1 系统/线程/网络/FSX/DL 模块），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列与 `stdlib_matrix_audit_1235` | `archived（7/7 已完成，157/157 全绿）` |
-| **Wave 8-B** · [PLAN-1256](../../plans/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md) | 清理 `CERTIFICATION_C_RUNTIME_SHA256`（`ace-a2x-c`）与 `D-1066-A2TS-GOLDEN`（`a2ts`），将 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node） | `drafting（0/7 已建档，首推优先）` |
+| **Wave 8-B** · [PLAN-1256](../../plans/archive/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md) | 清理 `CERTIFICATION_C_RUNTIME_SHA256`（`ace-a2x-c`）与 `D-1066-A2TS-GOLDEN`（`a2ts`），将 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node） | `archived（7/7 已完成，54/54 纯 Auto 模块 A2C+A2TS 全绿）` |
 | **Wave 8-C** · [PLAN-1257](../../plans/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md) | 新增 `std.sysplat_mac`（Darwin 平台腿）与 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | `drafting（0/7 已建档，优先）` |
 | **Wave 9-A** · 主流文本/文档格式 | `std.yaml`、`std.xml`、`std.toml`（完整 v1.0）、`std.mime`（MIME / `multipart/form-data`） | `planned` |
 | **Wave 9-B** · 精确数值与科学计算 | `std.bigint`、`std.decimal`、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | `planned` |
