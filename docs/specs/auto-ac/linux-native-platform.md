@@ -85,6 +85,10 @@
     仅用于 `lower_checked_auto_language` 的适配器拒绝；非源码构建/链接/运行时库缺失错误仍保持 `Error`（不伪作诊断）。
     同时 `console::emit_lang_exit_shim_elf`（`mn_lang_exit_report`）与 `emit_language_wrapper_elf_with` /
     `emit_wrapper_elf_with_wide_exit` 为 `generic`、`collections`、`closures` 三臂提供认证 32 位 `MN-LANG-EXIT` 报告。
+  - **2026-12-07 PLAN-1261 补齐 `.as`（`auto-script`）单文件方言转发（SD-02）**：`linux_lang::build_direct_ac_linux_with_path`、
+    `examples/ace-linux-ac-lang.rs` 与 `scripts/prepare_ace_linux.py` 透传单文件 `virtual_path`（缺省回退 `"mn.at"`），
+    使 `syntax: "auto-script"`（`*.as`）在直接 AC Linux 构建器中与 Windows `mn-worker` 一致走脚本方言与 `try/catch` 路径
+    （`build_direct_ac_linux` 保持 `"mn.at"` 默认入口）。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。
