@@ -186,6 +186,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md#8-执行步骤) | 数值、文本、Node、JSON/CSV，33 个 Case，91 项检查 | 88 PASS、3 SKIP。包约 596 MiB，SCP 约 15–31 秒，Aunix 约 9–12 秒 |
 | [PLAN-1258](../../plans/archive/1258-ace-linux-language-calls-functions-patterns.md#8-执行步骤) | 调用、函数与模式匹配，51 个 Case，151 项启用 | 151 PASS / 0 FAIL / 0 SKIP；兼容 `01_controls`+`02_basics` 87/87 PASS 关闭 `D-1251-01`；分两包 579.4+483.6 MiB、`tar\|ssh` 88.2+47.5s、Aunix 2.9+1.1s |
 | [PLAN-1259](../../plans/archive/1259-ace-linux-language-collections-places.md#8-执行步骤) | 集合与可写位置，26 个 Case，77 项启用 | 77 PASS / 0 FAIL / 0 SKIP；单包 574.8 MiB、`tar\|ssh` 51.4s、Aunix 2.6s |
+| [PLAN-1260](../../plans/archive/1260-ace-linux-language-types-operators.md#8-执行步骤) | 类型、变体与运算符方法，43 个 Case，129 项启用 | 129 PASS / 0 FAIL / 0 SKIP；分两包 638.2+431.3 MiB、`tar\|ssh` 56.7+41.8s、Aunix 2.6+1.0s |
 
 本轮用现行 `auto-case migration-inventory --schema-version 2` 对 `language.suite.ad` 做只读投影。全量 715 个 Case、1812 项已声明三端检查，包含 115 项具名跳过。过去两批触达的当前作者范围含 72 个 Case，现行检查数 178。其余 **643 个 Case、1522 项已启用三端检查、112 项具名跳过**。其中 70 个 Case 只有旧 VM 检查，纳入权限、旧标准库及 FFI 专项。各 Plan 在开工时按冻结修订重算，不能以历史分母覆盖新增义务。
 
@@ -199,7 +200,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | --- | --- | ---: | --- | ---: | ---: |
 | [PLAN-1258](../../plans/archive/1258-ace-linux-language-calls-functions-patterns.md) | 调用、函数与模式匹配（已归档） | 51 | 50 / 51 / 50 | 0 | 0 |
 | [PLAN-1259](../../plans/archive/1259-ace-linux-language-collections-places.md) | 集合与可写位置（已归档） | 26 | 26 / 25 / 26 | 0 | 0 |
-| [PLAN-1260](../../plans/1260-ace-linux-language-types-operators.md) | 类型、变体与运算符方法 | 43 | 43 / 43 / 43 | 0 | 0 |
+| [PLAN-1260](../../plans/archive/1260-ace-linux-language-types-operators.md) | 类型、变体与运算符方法（已归档） | 43 | 43 / 43 / 43 | 0 | 0 |
 | [PLAN-1261](../../plans/1261-ace-linux-language-dynamic-null.md) | 动态对象、别名与空值 | 42 | 42 / 38 / 42 | 4 | 0 |
 | [PLAN-1262](../../plans/1262-ace-linux-language-modules-globals.md) | 模块、导入与全局初始化 | 23 | 23 / 10 / 14 | 13 | 0 |
 | [PLAN-1263](../../plans/1263-ace-linux-language-ownership.md) | 借用、移动与资源所有权 | 64 | 64 / 63 / 63 | 1 | 0 |
