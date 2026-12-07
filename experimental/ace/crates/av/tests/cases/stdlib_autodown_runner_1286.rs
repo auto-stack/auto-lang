@@ -38,6 +38,7 @@ pub struct StdlibAdCase {
     pub exit: i32,
     pub max_pe_bytes: Option<usize>,
     pub zero_os_dlls: bool,
+    pub expect_error: Option<String>,
 }
 
 fn corpus_root() -> PathBuf {
@@ -106,6 +107,7 @@ pub fn load_stdlib_suite_cases() -> Vec<StdlibAdCase> {
         let mut cur_exit = 0i32;
         let mut cur_max_pe: Option<usize> = Some(512 * 1024);
         let mut cur_zero_os = true;
+        let mut cur_expect_error: Option<String> = None;
         let mut in_auto = false;
         let mut in_probe = false;
 
@@ -119,7 +121,8 @@ pub fn load_stdlib_suite_cases() -> Vec<StdlibAdCase> {
                      profile: &mut String,
                      exit: &mut i32,
                      max_pe: &mut Option<usize>,
-                     zero_os: &mut bool| {
+                     zero_os: &mut bool,
+                     expect_error: &mut Option<String>| {
             if !id.is_empty() {
                 assert!(!src.is_empty(), "case {id} missing ```auto block");
                 assert!(!backends.is_empty(), "case {id} missing backends");
@@ -134,10 +137,12 @@ pub fn load_stdlib_suite_cases() -> Vec<StdlibAdCase> {
                     exit: *exit,
                     max_pe_bytes: *max_pe,
                     zero_os_dlls: *zero_os,
+                    expect_error: expect_error.take(),
                 });
                 *exit = 0;
                 *max_pe = Some(512 * 1024);
                 *zero_os = true;
+                *expect_error = None;
             }
         };
 
@@ -165,6 +170,7 @@ pub fn load_stdlib_suite_cases() -> Vec<StdlibAdCase> {
                     &mut cur_exit,
                     &mut cur_max_pe,
                     &mut cur_zero_os,
+                    &mut cur_expect_error,
                 );
                 in_probe = false;
                 continue;
@@ -203,6 +209,13 @@ pub fn load_stdlib_suite_cases() -> Vec<StdlibAdCase> {
                     cur_max_pe = if s == "none" { None } else { Some(s.parse().expect("max_pe_bytes")) };
                 } else if let Some(v) = t.strip_prefix("zero_os_dlls:") {
                     cur_zero_os = v.trim() == "true";
+                } else if let Some(v) = t.strip_prefix("expect_error:") {
+                    let s = v.trim().trim_matches('"');
+                    cur_expect_error = if s.is_empty() || s == "none" {
+                        None
+                    } else {
+                        Some(s.to_string())
+                    };
                 }
             }
         }
@@ -218,6 +231,7 @@ pub fn load_stdlib_suite_cases() -> Vec<StdlibAdCase> {
             &mut cur_exit,
             &mut cur_max_pe,
             &mut cur_zero_os,
+            &mut cur_expect_error,
         );
     }
     cases
@@ -393,25 +407,60 @@ pub fn run_case(case: &StdlibAdCase) {
                     wall: std::time::Duration::from_secs(60),
                     ..ExecLimits::default()
                 };
-                let (out, _) = tgt
-                    .run_platform_value_with(&limits, &CancelFlag::default(), None, &case.grants, &mut pio)
-                    .expect("av run");
-                let _ = std::fs::remove_dir_all(&store);
-                assert!(
-                    matches!(out, ExecOutcome::Success { value: Value::I32(n), .. } if n == case.exit),
-                    "{} AV mismatch: expected {}, got {out:?}",
-                    case.id,
-                    case.exit
+                let res = tgt.run_platform_value_with(
+                    &limits,
+                    &CancelFlag::default(),
+                    None,
+                    &case.grants,
+                    &mut pio,
                 );
+                let _ = std::fs::remove_dir_all(&store);
+                if let Some(ref needle) = case.expect_error {
+                    let err = res.expect_err(&format!(
+                        "{} AV expected error containing '{needle}', got Ok",
+                        case.id
+                    ));
+                    let msg = format!("{err:?}");
+                    assert!(
+                        msg.contains(needle),
+                        "{} AV error mismatch: expected '{needle}', got '{msg}'",
+                        case.id
+                    );
+                } else {
+                    let (out, _) = res.expect("av run");
+                    assert!(
+                        matches!(out, ExecOutcome::Success { value: Value::I32(n), .. } if n == case.exit),
+                        "{} AV mismatch: expected {}, got {out:?}",
+                        case.id,
+                        case.exit
+                    );
+                }
             }
             "ac" => {
                 let prod = assemble_case(AssemblyBackend::Ac, case);
                 let store = scratch(&format!("{tag}_ac"));
                 let mut driver = MnDriver::ephemeral();
-                let linked = driver
-                    .build_collections_checked(&prod.compiled.checked, "main", &store, &tag, 1286)
-                    .expect("ac build");
-                let pe_bytes = std::fs::read(&linked.exe_path).expect("read pe");
+                let (exe_path, pe_bytes) = if case.profile == "sys" || !case.grants.is_empty() {
+                    let linked = driver
+                        .build_checked_with_capabilities(
+                            &prod.compiled.checked,
+                            "d_main",
+                            &store,
+                            None,
+                            None,
+                            1286,
+                            &case.grants,
+                        )
+                        .expect("ac sys build");
+                    let pe = std::fs::read(&linked.exe_path).expect("read pe");
+                    (linked.exe_path, pe)
+                } else {
+                    let linked = driver
+                        .build_collections_checked(&prod.compiled.checked, "main", &store, &tag, 1286)
+                        .expect("ac build");
+                    let pe = std::fs::read(&linked.exe_path).expect("read pe");
+                    (linked.exe_path, pe)
+                };
                 if case.zero_os_dlls {
                     let report = audit_ordinary_pe_imports(&pe_bytes).expect("pe audit");
                     for (dll, sym) in &report.symbols {
@@ -424,7 +473,7 @@ pub fn run_case(case: &StdlibAdCase) {
                         );
                     }
                 }
-                let run = Command::new(&linked.exe_path).output().unwrap();
+                let run = Command::new(&exe_path).output().unwrap();
                 assert_eq!(run.status.code(), Some(case.exit), "{} AC exit", case.id);
                 if let Some(max_pe) = case.max_pe_bytes {
                     assert!(
@@ -646,7 +695,7 @@ fn stdlib_autodown_1288_sys_coverage_exact() {
     let cases = load_stdlib_suite_cases();
     let covered: BTreeSet<String> = cases
         .iter()
-        .filter(|c| c.id.starts_with("ace.stdlib.sys."))
+        .filter(|c| c.id.starts_with("ace.stdlib.sys.") && c.expect_error.is_none())
         .flat_map(|c| c.covers.iter().cloned())
         .collect();
     let expected: BTreeSet<String> = [
@@ -677,10 +726,16 @@ fn stdlib_autodown_1288_sys_coverage_exact() {
         covered, expected,
         "AutoDown sys/*.case.ad covers must match all 19 L1 system modules"
     );
+    let neg_count = cases.iter().filter(|c| c.expect_error.is_some()).count();
+    assert!(
+        neg_count >= 3,
+        "expected >= 3 fail-closed negative capability cases, got {neg_count}"
+    );
     eprintln!(
-        "[stdlib_autodown_1288] sys AutoDown corpus covers {}/{} L1 system modules",
+        "[stdlib_autodown_1288] sys AutoDown corpus covers {}/{} L1 system modules (+{} negative)",
         covered.len(),
-        expected.len()
+        expected.len(),
+        neg_count
     );
 }
 
@@ -712,7 +767,11 @@ fn stdlib_autodown_1291_ffi_parity_coverage() {
     }
     assert!(avc.contains("fs") && avc.contains("sqlite_c"));
     assert!(avrs.contains("file") && avrs.contains("tls"));
-    let parity_case = corpus_root().join("ffi/avc_avrs_l1_parity.case.ad");
+    let root = corpus_root();
+    assert!(root.join("ffi/ffi.suite.ad").is_file(), "missing ffi/ffi.suite.ad");
+    assert!(root.join("ffi/avc_l1_full.case.ad").is_file(), "missing ffi/avc_l1_full.case.ad");
+    assert!(root.join("ffi/avrs_l1_full.case.ad").is_file(), "missing ffi/avrs_l1_full.case.ad");
+    let parity_case = root.join("ffi/avc_avrs_l1_parity.case.ad");
     assert!(parity_case.is_file(), "missing {}", parity_case.display());
     eprintln!(
         "[stdlib_autodown_1291] FFI L1 parity PASS: avc={} modules, avrs={} modules",
