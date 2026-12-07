@@ -1208,3 +1208,24 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 7-A** · [PLAN-1245](../../plans/archive/1245-m2-advanced-crypto-kdf-ecc-and-x509.md) | SHA-512/BLAKE3/AES-GCM/PBKDF2/Argon2id/Ed25519/X25519/PEM-DER-X.509 | `archived（7/7 已完成，10/10 三端全绿）` |
 | **Wave 7-B** · [PLAN-1246](../../plans/archive/1246-m2-tar-zipwrite-binenc-jsonwriter-and-db.md) | `std.tar`/`std.zipwrite`（Stored+Deflated）/`std.binenc`（Base32/Base64URL/CBOR/MsgPack）/`std.jsonwriter`/`std.db` | `archived（7/7 已完成，5/5 三端全绿）` |
 | **Wave 7-C** · [PLAN-1247](../../plans/archive/1247-m2-six-backend-closure-project-ffi-and-generic-specs.md) | `AV/C` 与 `AV/Rust` 扩充、项目级 `use.c`/`use.rs`、`std.specs` 与 `A2R`/`A2PY` 六端全绿闭环 | `archived（7/7 已完成，Design 74 closed）` |
+
+---
+
+## 45. 三期标准库演进（Wave 8 – Wave 11，Design 75，2026-12-07）
+
+在 [Design 74](../74-ace-stdlib-phase2-wave5-to-wave7.md) 完成 Wave 5–7（冻结 **97 个标准库模块**）后，三期演进设计归 [Design 75: ACE 标准库三期演进（Wave 8 – Wave 11）](../75-ace-stdlib-phase3-wave8-to-wave11.md)。按用户裁定，近期优先推进 **Wave 8（全后端 L1 对齐与跨平台闭环）**，Wave 9–11 依次跟进：
+
+| 波次 / 方向 | 范围与核心交付物 | 状态 |
+|---|---|---|
+| **Wave 8-A** · `A2PY` L1 157/157 齐平 | 补齐 `ace-a2x-python` 全部 157 项 `PLATFORM_SOURCE_OPS`（覆盖 43 个 L1 系统/线程/网络/FSX/DL 模块），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列与 `stdlib_matrix_audit_1235` | `planned（首推优先，待取号）` |
+| **Wave 8-B** · `A2C` & `A2TS` 纳入矩阵与清债 | 清理 `CERTIFICATION_C_RUNTIME_SHA256`（`ace-a2x-c`）与 `D-1066-A2TS-GOLDEN`（`a2ts`），将 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node） | `planned（首推优先，待取号）` |
+| **Wave 8-C** · `macOS` 与 `AV/C` 扩展 | 新增 `std.sysplat_mac`（`kqueue`/Mach 时钟/POSIX 扩展）与 `AV/C` 扩展（`thread`/`udp`/`ipc`/`dns`/`dl`） | `planned（优先，待取号）` |
+| **Wave 9-A** · 主流文本/文档格式 | `std.yaml`、`std.xml`、`std.toml`（完整 v1.0）、`std.mime`（MIME / `multipart/form-data`） | `planned` |
+| **Wave 9-B** · 精确数值与科学计算 | `std.bigint`、`std.decimal`、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | `planned` |
+| **Wave 9-C** · 现代传输与认证协议 | `std.protobuf` v3、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | `planned` |
+| **Wave 10-A** · MCU 零堆子集 | `FixedVec`/`FixedRing`/`FixedStr`/`StaticPool` 真 `no_alloc` 集合与 `< 64 KiB` 微体积门禁 | `planned` |
+| **Wave 10-B** · 嵌入式协议与 HAL Spec | `std.crc`、`std.cobs`/`std.slip`、`std.mqtt`/`std.modbus`、`std.hal_specs`（`Gpio`/`Uart`/`Spi`/`I2c`/`Pwm`/`Timer`） | `planned` |
+| **Wave 10-C** · CAP 驱动弹性装配 | 对接 [Design 46](../46-context-profile-capability-cross-ecosystem.md)，按 `mcu`/`bare-metal`/`cli`/`server`/`wasm` 自动求解实现层 | `planned` |
+| **Wave 11-A** · 开发者与文本工具箱 | `std.glob`、`std.diff`（Myers/unified patch）、`std.template`、`std.wcwidth` | `planned` |
+| **Wave 11-B** · 原生可观测性 | `std.metrics`（Counter/Gauge/Histogram + Prometheus 导出）与 `std.trace`（W3C `traceparent` + Span 树） | `planned` |
+| **Wave 11-C** · 真实 DB 与仓外发行 | SQLite `use.c` 实装 + 纯 Auto PostgreSQL v3 客户端（SCRAM-SHA-256），清零仓外安装/重定位阻塞 | `planned` |

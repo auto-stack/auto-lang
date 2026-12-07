@@ -1,0 +1,54 @@
+# Design 75: ACE 标准库三期演进——全后端 L1 对齐、高阶协议与 MCU/CAP 弹性体系（Wave 8 – Wave 11）
+
+- **状态**: `active`（2026-12-07 建档；按用户裁定优先推进 **Wave 8 全后端 L1 对齐与 A2PY/A2C/A2TS 闭环**，Wave 9–11 依次规划）
+- **日期**: 2026-12-07
+- **前置基线**:
+  - [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4）](72-ace-modular-stdlib-evolution.md)（`archived`，11/11 计划落主，61 模块基线）
+  - [Design 74: ACE 标准库二期演进（Wave 5 – Wave 7）](74-ace-stdlib-phase2-wave5-to-wave7.md)（`completed`，Wave 5–7 + `PLAN-1248`/`PLAN-1250` 全部 `archived` 落主，97 模块闭环）
+- **关联文档**:
+  - [Design 00: 设计索引](00-intro.md)
+  - [Design 46: CAP 跨生态编程架构](46-context-profile-capability-cross-ecosystem.md)
+  - [ACE M2 交付路线 §45](strategy/ace-m2-delivery-roadmap.md#45-三期标准库演进wave-8--wave-11design-752026-12-07)
+  - [六端支持矩阵与裸机体积基线](../specs/stdlib/design/ace-six-backend-matrix.md)
+  - [六端闭环与 `std.specs` 规范](../specs/stdlib/design/ace-six-backend-closure.md)
+  - [领域迁移差额与发行就绪合同](../specs/stdlib/design/ace-domain-migration-readiness.md)
+  - [已知债与风险台账](../plans/KNOWN-DEBT-AND-RISKS.md)
+
+---
+
+## 0. 当前基线与三期定位
+
+截至 2026-12-07，Design 72 与 Design 74 已完成 **97 个冻结模块**（54 个 `stdlib_assembled_files` 纯 Auto 零 OS 模块 + 43 个 L1 系统/宿主模块）：
+- **A2R**：已通过 `PLAN-1248` 完成 `157/157 PLATFORM_SOURCE_OPS` 覆盖与 `use.c` C Provider 接线；`PLAN-1250` 完成富 `ResourceSig` 外语桥与 A2PY `use.c` 动态加载。
+- **A2PY**：已通过 `PLAN-1247` 完成 54/54 纯 Auto 模块闭环，但 [ace-a2x-python/src/runtime.rs](../../experimental/ace/crates/a2x-python/src/runtime.rs) 尚缺 Wave 6 `thread`/`atomic`/`udp`/`ipc`/`dns`/`fsx`/`info`/`dl` 等 L1 平台原语，[ace-six-backend-matrix.md §2](../specs/stdlib/design/ace-six-backend-matrix.md#2-l1-系统与宿主服务模块stdlib_sys_files--按需-opt-in-集合) 43 个 L1 模块尚未纳入 `A2PY` 列。
+- **A2C / A2TS**：尚未纳入标准库矩阵，且存在既知回归债（`ace-a2x-c` `CERTIFICATION_C_RUNTIME_SHA256`、`a2ts` `D-1066-A2TS-GOLDEN`）。
+- **跨平台与外语覆盖**：`sysplat_*` 当前仅覆盖 Windows / Linux（缺 macOS Darwin）；`AV/C` 当前覆盖 7 模块（`env`/`fs`/`io`/`net`/`process`/`rand`/`time`）。
+
+基于上述现状，三期规划 **Wave 8 – Wave 11 共 4 个 Wave（12 个方向）**，并按“先让现有 97 模块全端无死角，再做高阶协议/MCU/工程化闭环”的节奏推进。
+
+---
+
+## 1. 四波演进总览与优先级（Wave 8 – Wave 11）
+
+| 波次 | 方向 | 核心交付物 | 主要解锁目标 | 状态与优先级 |
+|---|---|---|---|---|
+| **Wave 8** | **8-A · `A2PY` L1 157/157 齐平** | 补齐 `ace-a2x-python` 运行时全部 157 个 `PLATFORM_SOURCE_OPS`（映射 Python 标准库 `threading`/`socket`/`ctypes`/`os`/`select`），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列并同步 `stdlib_matrix_audit_1235` | 让 `A2PY` 覆盖全部 97 个标准库模块 | **`planned`（首推优先，待取号）** |
+| **Wave 8** | **8-B · `A2C` & `A2TS` 纳入矩阵与清债** | 清理 `ace-a2x-c` `CERTIFICATION_C_RUNTIME_SHA256` 与 `a2ts` `D-1066-A2TS-GOLDEN` 既有债；把 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node）并升级矩阵 | 扩展六端矩阵为全后端无死角 | **`planned`（首推优先，待取号）** |
+| **Wave 8** | **8-C · `macOS` 平台腿与 `AV/C` 扩展** | 新增 `std.sysplat_mac`（`kqueue`/Mach 时钟/POSIX 扩展）并将 `AV/C` 扩展至 `thread`/`udp`/`ipc`/`dns`/`dl` | 补齐 Darwin 平台与 C Provider L1 全量对称 | **`planned`（优先，待取号）** |
+| **Wave 9** | **9-A · 主流文本与文档格式** | `std.yaml`（YAML 1.2 核心子集）、`std.xml`（流式 XML 1.0 + 命名空间）、`std.toml`（完整 TOML v1.0 读写）、`std.mime`（MIME / `multipart/form-data`） | 补齐配置文件、Web 与文档交换格式 | `planned` |
+| **Wave 9** | **9-B · 精确数值与科学计算** | `std.bigint`（任意精度整数 + 模幂）、`std.decimal`（精确十进制小数）、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | 金融计费、RSA 自举与数值计算 | `planned` |
+| **Wave 9** | **9-C · 现代传输与认证协议** | `std.protobuf`（Protobuf v3 线编码）、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | 现代 RPC、高吞吐压缩与身份令牌 | `planned` |
+| **Wave 10** | **10-A · MCU 零堆子集与微体积门禁** | 纯静态零堆分配集合（`FixedVec`/`FixedRing`/`FixedStr`/`StaticPool`）与 `< 64 KiB` 裸机门禁 | 面向 MCU/RTOS 的真 `no_alloc` 能力 | `planned` |
+| **Wave 10** | **10-B · 嵌入式协议与 HAL Spec 契约** | `std.crc`（CRC-8/16/32C/Modbus）、`std.cobs`/`std.slip`、`std.mqtt`/`std.modbus`、`std.hal_specs`（`Gpio`/`Uart`/`Spi`/`I2c`/`Pwm`/`Timer`） | 嵌入式通信与硬件外设统一抽象 | `planned` |
+| **Wave 10** | **10-C · CAP 驱动的弹性装配** | 对接 [Design 46](46-context-profile-capability-cross-ecosystem.md)，按 `Context/Profile/Capability`（`mcu`/`bare-metal`/`cli`/`server`/`wasm`）自动求解实现层与能力门 | 从手工模块清单升级为声明式 CAP 求解 | `planned` |
+| **Wave 11** | **11-A · 开发者与文本工具箱** | `std.glob`、`std.diff`（Myers diff / unified patch）、`std.template`、`std.wcwidth`（终端宽字符对齐） | CLI/AI coding 工具与终端渲染基础设施 | `planned` |
+| **Wave 11** | **11-B · 原生可观测性** | `std.metrics`（Counter/Gauge/Histogram + Prometheus 文本导出）与 `std.trace`（W3C `traceparent` + Span 树，联动 `std.log`） | 服务自监控与分布式链路追踪 | `planned` |
+| **Wave 11** | **11-C · 真实数据库驱动与仓外独立发行** | 在 `std.db` 之上实装 SQLite `use.c` 绑定与纯 Auto PostgreSQL v3 客户端（SCRAM-SHA-256）；清零 [ace-domain-migration-readiness.md §4](../specs/stdlib/design/ace-domain-migration-readiness.md#4-cte-cap-与发行接管阻塞v-04) 仓外安装/重定位阻塞 | 生产数据库直连与独立 SDK 发行闭环 | `planned` |
+
+---
+
+## 2. 工程纪律与门禁
+
+1. **零退化与向后冻结**：Wave 8–11 任何运行时齐平与新模块扩展不得破坏现有 97 个冻结模块的签名字节与纯 Auto 裸机 PE `<= 512 KiB`（零额外 OS DLL）门禁。
+2. **四位一体接线**：每个新增/扩展模块同步登记 `stdlib.rs`、`ace-six-backend-matrix.md`、`gen_ace_stdlib_api_docs.py --check` 与 `docs/specs/stdlib/design/` 规范文档。
+3. **真实目标端实跑**：`A2PY`、`A2R`、`A2C`、`A2TS` 均须通过真实解释器/编译器执行验证（CPython / `rustc --edition 2021` / `cl` or `clang` / Node or `tsc`），禁止仅以 emit 成功代替运行验收。
