@@ -301,19 +301,75 @@ fn plan1254_host_channel_calls_stay_absent_with_zero_effect() {
     }
 }
 
-/// ④f：形参遮蔽消息名时不改写——`Bump` 是形参，不是对消息 `Bump` 的调用。
+/// ④f：形参、`let` 局部量、循环变量遮蔽消息名时不改写——`Bump` 是绑定，不是对消息
+/// `Bump` 的调用。
 #[test]
-fn plan1254_a_parameter_shadowing_a_message_name_is_not_rewritten() {
-    let load = concat!(
+fn plan1254_bindings_shadowing_a_message_name_are_not_rewritten() {
+    // 形参：`Bump` 是 `Run` 的形参，`.count = Bump` 读形参，不调用消息 `Bump`。
+    let param = concat!(
+        "        .Load -> { .Run(3) }\n",
+        "        .Run(Bump) -> { .count = Bump }\n",
+    );
+    // 局部量：`Bump` 先 let 绑定再读；绑定只在块内有效，块之后的 `.Bump(2)` 仍展开。
+    let local = concat!(
         "        .Load -> {\n",
-        "            .Run(3)\n",
-        "        }\n",
-        "        .Run(Bump) -> {\n",
-        "            .count = Bump\n",
+        "            if .items.len() > 0 {\n",
+        "                var Bump int = 40\n",
+        "                .count = Bump\n",
+        "            }\n",
+        "            .Bump(2)\n",
         "        }\n",
     );
-    let program = compile(&single_store(load, "")).unwrap_or_else(|e| panic!("compile: {e}"));
+    // 循环变量：`Bump` 是循环变量，`.count = Bump` 读的是元素（最后一个为 4）。
+    let loop_var = concat!(
+        "        .Load -> {\n",
+        "            for Bump in .items { .count = Bump }\n",
+        "        }\n",
+    );
+    for (body, expected) in [(param, "3"), (local, "42"), (loop_var, "4")] {
+        let program = compile(&single_store(body, "")).unwrap_or_else(|e| panic!("compile: {e}"));
+        let mut session = program.open_session(&[]).unwrap();
+        session.dispatch("Go", &[]).unwrap();
+        assert_eq!(texts(&mut session), [expected], "a shadowing binding is not a self-call");
+    }
+}
+
+/// ④g：`try` 的 catch 块里同样展开；宿主裸调用与 store handler 同名时宿主优先。
+#[test]
+fn plan1254_self_calls_expand_in_catch_and_host_bare_calls_win() {
+    let catch = concat!(
+        "        .Load -> {\n",
+        "            try { .Helper() } catch { .Bump(2) }\n",
+        "        }\n",
+    );
+    let program = compile(&single_store(catch, "")).unwrap_or_else(|e| panic!("compile: {e}"));
     let mut session = program.open_session(&[]).unwrap();
     session.dispatch("Go", &[]).unwrap();
-    assert_eq!(texts(&mut session), ["3"], "the parameter is read, the message `Bump` is not invoked");
+    assert_eq!(texts(&mut session), ["5"], "self-calls inside try and catch both expand");
+
+    // 宿主优先：`console_log` 仍按宿主调用求值（无窗口会话没有宿主 provider，
+    // 具名拒并回滚），没有被当成自调用展开——展开的话会成功且置 99。
+    let host_src = r#"
+store S {
+    msg { Load, console_log }
+    model { var count int = 0 }
+    on {
+        .Load -> {
+            console_log("x")
+            .count = 1
+        }
+        .console_log -> { .count = 99 }
+    }
+}
+widget App {
+    msg { Go }
+    on { .Go -> { store.Load() } }
+    view { text .store.count {} }
+}
+"#;
+    let program = compile(host_src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let mut session = program.open_session(&[]).unwrap();
+    let err = session.dispatch("Go", &[]).expect_err("the host call is evaluated as a host call");
+    assert!(format!("{err:?}").contains("no host provider attached for `auto.widget.console.log.v1`"), "{err}");
+    assert_eq!(int(&mut session, "st_count"), 0, "rolled back; the same-named handler was not inlined");
 }

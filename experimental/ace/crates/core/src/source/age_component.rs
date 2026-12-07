@@ -1518,7 +1518,12 @@ fn normalize_store_self_calls(
             ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
                 // 只认语句位的自由调用 `Msg(…)`（位置/具名实参原样保留）。
                 if let ExprKind::Call { callee, .. } = &call.kind {
-                    if store_msgs.contains(&callee.name) && !is_bound(&callee.name, &bound) {
+                    // 与宿主裸调用同名时宿主优先：`console_log(…)` 这类调用在施工前就按
+                    // 宿主调用放行，不因 store 恰好有同名 handler 而被改写成自调用。
+                    if store_msgs.contains(&callee.name)
+                        && !is_bound(&callee.name, &bound)
+                        && !super::widget_host_ops::is_bare_callee(&callee.name)
+                    {
                         let span = call.span;
                         let ExprKind::Call { callee, args, .. } =
                             std::mem::replace(&mut call.kind, ExprKind::BoolLit(false))
@@ -1551,8 +1556,12 @@ fn normalize_store_self_calls(
                 inner.push(name.name.clone());
                 normalize_store_self_calls(body, store_name, store_msgs, &inner);
             }
-            ComponentStmt::While { body, .. } | ComponentStmt::Try { body, .. } => {
+            ComponentStmt::While { body, .. } => {
                 normalize_store_self_calls(body, store_name, store_msgs, &bound);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                normalize_store_self_calls(body, store_name, store_msgs, &bound);
+                normalize_store_self_calls(catch, store_name, store_msgs, &bound);
             }
             _ => {}
         }
