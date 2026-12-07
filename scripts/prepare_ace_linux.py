@@ -574,9 +574,10 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
                     'artifact_root': str(output / 'providers' / f_spec['provider']),
                 }
                 sysroot = prep.checked(['rustc', '--print', 'sysroot']).strip()
-                musl_libc = Path(sysroot) / 'lib' / 'rustlib' / TARGET / 'lib' / 'self-contained' / 'libc.a'
-                if musl_libc.is_file():
-                    ac_req['extra_libs'] = [str(musl_libc)]
+                sc_dir = Path(sysroot) / 'lib' / 'rustlib' / TARGET / 'lib' / 'self-contained'
+                extra_libs = [str(p) for p in (sc_dir / 'libc.a', sc_dir / 'libunwind.a') if p.is_file()]
+                if extra_libs:
+                    ac_req['extra_libs'] = extra_libs
             proc = prep.run([ac_lang_builder], env=ac_env, payload=json.dumps(ac_req))
             dt = time.monotonic() - t0
             phase_timings['ac_build_seconds'] += dt
