@@ -118,8 +118,8 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     assert_eq!(
         mods,
         vec![
-            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "sqlite_c",
-            "thread", "time", "udp"
+            "atomic", "dl", "dns", "env", "fs", "fsx", "info", "io", "ipc", "net", "process",
+            "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp"
         ]
     );
 
@@ -127,8 +127,8 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     let mut session = open_delivered_avc_session(
         &root,
         &[
-            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "sqlite_c",
-            "thread", "time", "udp",
+            "atomic", "dl", "dns", "env", "fs", "fsx", "info", "io", "ipc", "net", "process",
+            "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp",
         ],
         1,
     )
@@ -340,4 +340,81 @@ fn main() int {{
     let elapsed = t0.elapsed().as_secs_f64();
     eprintln!("[avc_1219] V-02 AV/RS hardening PASS elapsed={elapsed:.3}s");
     assert!(elapsed <= 10.0, "avc_1219_v02 exceeded 10s: {elapsed:.3}s");
+}
+
+#[test]
+fn wave13a_avc_l1_1289() {
+    let t0 = Instant::now();
+    let root = scope("wave13a-avc-l1");
+    let mut session = open_delivered_avc_session(
+        &root,
+        &["atomic", "fsx", "info", "process", "signal", "tty"],
+        1,
+    )
+    .expect("open_delivered_avc_session wave13a");
+
+    let target_file = root.join("wave13a-orig.txt").to_string_lossy().replace('\\', "/");
+    let hard_link = root.join("wave13a-link.txt").to_string_lossy().replace('\\', "/");
+    std::fs::write(&target_file, b"hello-wave13a").expect("seed file");
+
+    let src = format!(
+        r#"use.c avc
+fn main() int {{
+    let f = "{target_file}"
+    let hl_pair = "{target_file}\n{hard_link}"
+    let k1 = avc_fsx_lstat_kind(f)
+    let k_miss = avc_fsx_lstat_kind("{target_file}.missing")
+    let hl_rc = avc_fsx_hard_link(hl_pair)
+    let k_link = avc_fsx_lstat_kind("{hard_link}")
+    let ro_on = avc_fsx_set_readonly(f, 1)
+    let ro_off = avc_fsx_set_readonly(f, 0)
+
+    let cpus = avc_info_cpu_count("k")
+    let page = avc_info_page_size("k")
+    let os = avc_info_os_kind("k")
+
+    let _tty_rc = avc_tty_is_tty("k", 1)
+    let _tty_cols = avc_tty_cols("k", 1)
+
+    let sig_inst = avc_signal_install_sigint("k")
+    let sig_pend = avc_signal_pending_sigint("k")
+    let sig_rst = avc_signal_reset_sigint("k")
+
+    let slot = avc_atomic_new("k", 10)
+    let a1 = avc_atomic_load("k", slot)
+    let st_rc = avc_atomic_store("1", 20)
+    let prev = avc_atomic_fetch_add("1", 5)
+    let cas_ok = avc_atomic_cas("1:25", 99)
+    let a2 = avc_atomic_load("k", slot)
+    let rel = avc_atomic_release("k", slot)
+
+    let plen = avc_proc_pipe_capture_len("cmd /c echo wave13a")
+
+    if k1 != 1 || k_miss != 0 || hl_rc != 0 || k_link != 1 || ro_on != 0 || ro_off != 0 {{
+        return -10
+    }}
+    if cpus < 1 || page < 4096 || os != 1 {{
+        return -20
+    }}
+    if sig_inst != 0 || sig_pend != 0 || sig_rst != 0 {{
+        return -30
+    }}
+    if slot != 1 || a1 != 10 || st_rc != 0 || prev != 20 || cas_ok != 1 || a2 != 99 || rel != 0 {{
+        return -40
+    }}
+    if plen <= 0 {{
+        return -50
+    }}
+    return 1289
+}}"#
+    );
+    let out = run_avc(&src, &mut session);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(1289), .. }),
+        "wave13a_avc_l1_1289 got {out:?}"
+    );
+    eprintln!(
+        "[wave13a_avc_l1_1289] PASS (18 AV/C modules) elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
+    );
 }

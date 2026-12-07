@@ -1,0 +1,7 @@
+// PLAN-1289 T-02: AV/C stdlib `atomic` contract face (public API record).
+pub spec fn avc_atomic_new(tag str, init int) int
+pub spec fn avc_atomic_load(tag str, slot int) int
+pub spec fn avc_atomic_store(slot_str str, val int) int
+pub spec fn avc_atomic_fetch_add(slot_str str, delta int) int
+pub spec fn avc_atomic_cas(slot_exp str, desired int) int
+pub spec fn avc_atomic_release(tag str, slot int) int

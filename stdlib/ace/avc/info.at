@@ -1,0 +1,4 @@
+// PLAN-1289 T-02: AV/C stdlib `info` contract face (public API record).
+pub spec fn avc_info_cpu_count(tag str) int
+pub spec fn avc_info_page_size(tag str) int
+pub spec fn avc_info_os_kind(tag str) int

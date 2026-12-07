@@ -20,6 +20,10 @@ int __avc_proc_cwd_len_impl(const uint8_t* data, uint64_t len);
 int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code);
 int __avc_proc_exit_normalize_impl(const uint8_t* data, uint64_t len, int32_t code);
 
+// auto-ffi-c fn avc_proc_pipe_capture_len form=pure ret=i32
+int avc_proc_pipe_capture_len(const uint8_t* data, uint64_t len);
+int __avc_proc_pipe_capture_len_impl(const uint8_t* data, uint64_t len);
+
 // --- IMPL ---
 int __avc_proc_pid_impl(const uint8_t* data, uint64_t len) {
     (void)data;
@@ -77,4 +81,29 @@ int __avc_proc_exit_normalize_impl(const uint8_t* data, uint64_t len, int32_t co
     (void)data;
     (void)len;
     return (int)((unsigned int)code & 0xFFu);
+}
+
+int __avc_proc_pipe_capture_len_impl(const uint8_t* data, uint64_t len) {
+    char cmd[4096];
+    int rc = avc_copy_cstr(data, len, cmd, sizeof(cmd));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    FILE* fp = _popen(cmd, "rb");
+#else
+    FILE* fp = popen(cmd, "r");
+#endif
+    if (!fp) return -8;
+    int total = 0;
+    char buf[512];
+    size_t n = 0;
+    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        total += (int)n;
+    }
+#ifdef _WIN32
+    int status = _pclose(fp);
+#else
+    int status = pclose(fp);
+#endif
+    if (status < 0) return -8;
+    return total;
 }

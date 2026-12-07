@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **157** 个模块文件、**2302** 个公开导出函数/原型。
+> 统计：共 **167** 个模块文件、**2320** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -3183,6 +3183,25 @@ pub fn zip_writer_write_file(w List<int>, dest_path Str) int
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 
+### `avc/atomic` (`stdlib/ace/avc/atomic.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `atomic` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/atomic` (`stdlib/ace/avc/atomic.c.at`)
+
+> PLAN-1289 T-02: AV/C `atomic` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_atomic_new(const uint8_t* data, uint64_t len, int32_t init)
+int avc_atomic_load(const uint8_t* data, uint64_t len, int32_t slot)
+int avc_atomic_store(const uint8_t* data, uint64_t len, int32_t val)
+int avc_atomic_fetch_add(const uint8_t* data, uint64_t len, int32_t delta)
+int avc_atomic_cas(const uint8_t* data, uint64_t len, int32_t desired)
+int avc_atomic_release(const uint8_t* data, uint64_t len, int32_t slot)
+```
+
 ### `avc/dl` (`stdlib/ace/avc/dl.at`)
 
 > PLAN-1257 T-03: AV/C `dl` contract face (self dynamic library handle probe).
@@ -3244,6 +3263,38 @@ int avc_file_read_len(const uint8_t* data, uint64_t len)
 int avc_file_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
 bool avc_file_exists(const uint8_t* data, uint64_t len)
 int avc_file_remove(const uint8_t* data, uint64_t len)
+```
+
+### `avc/fsx` (`stdlib/ace/avc/fsx.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `fsx` contract face (public API record). Sentinels: 0=missing, 1=file, 2=dir, 3=symlink; -2=empty, -7=NUL, -8=OS error, -9=overlong.
+
+_（无公开导出函数）_
+
+### `avc/fsx` (`stdlib/ace/avc/fsx.c.at`)
+
+> PLAN-1289 T-02: AV/C `fsx` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_fsx_lstat_kind(const uint8_t* data, uint64_t len)
+int avc_fsx_set_readonly(const uint8_t* data, uint64_t len, int32_t ro)
+int avc_fsx_hard_link(const uint8_t* data, uint64_t len)
+```
+
+### `avc/info` (`stdlib/ace/avc/info.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `info` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/info` (`stdlib/ace/avc/info.c.at`)
+
+> PLAN-1289 T-02: AV/C `info` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_info_cpu_count(const uint8_t* data, uint64_t len)
+int avc_info_page_size(const uint8_t* data, uint64_t len)
+int avc_info_os_kind(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/io` (`stdlib/ace/avc/io.at`)
@@ -3308,6 +3359,7 @@ int avc_proc_env_len(const uint8_t* data, uint64_t len)
 bool avc_proc_env_has(const uint8_t* data, uint64_t len)
 int avc_proc_cwd_len(const uint8_t* data, uint64_t len)
 int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code)
+int avc_proc_pipe_capture_len(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/rand` (`stdlib/ace/avc/rand.at`)
@@ -3323,6 +3375,22 @@ _（无公开导出函数）_
 ```auto
 int avc_rand_u31(const uint8_t* data, uint64_t len)
 int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound)
+```
+
+### `avc/signal` (`stdlib/ace/avc/signal.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `signal` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/signal` (`stdlib/ace/avc/signal.c.at`)
+
+> PLAN-1289 T-02: AV/C `signal` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_signal_install_sigint(const uint8_t* data, uint64_t len)
+int avc_signal_pending_sigint(const uint8_t* data, uint64_t len)
+int avc_signal_reset_sigint(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.at`)
@@ -3373,6 +3441,21 @@ int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len)
+```
+
+### `avc/tty` (`stdlib/ace/avc/tty.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `tty` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/tty` (`stdlib/ace/avc/tty.c.at`)
+
+> PLAN-1289 T-02: AV/C `tty` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_tty_is_tty(const uint8_t* data, uint64_t len, int32_t fd)
+int avc_tty_cols(const uint8_t* data, uint64_t len, int32_t fd)
 ```
 
 ### `avc/udp` (`stdlib/ace/avc/udp.at`)

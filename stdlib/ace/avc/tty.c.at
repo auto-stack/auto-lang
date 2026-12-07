@@ -1,0 +1,46 @@
+// PLAN-1289 T-02: AV/C `tty` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_tty_is_tty form=pure ret=i32
+int avc_tty_is_tty(const uint8_t* data, uint64_t len, int32_t fd);
+int __avc_tty_is_tty_impl(const uint8_t* data, uint64_t len, int32_t fd);
+
+// auto-ffi-c fn avc_tty_cols form=pure ret=i32
+int avc_tty_cols(const uint8_t* data, uint64_t len, int32_t fd);
+int __avc_tty_cols_impl(const uint8_t* data, uint64_t len, int32_t fd);
+
+// --- IMPL ---
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <sys/ioctl.h>
+#endif
+
+int __avc_tty_is_tty_impl(const uint8_t* data, uint64_t len, int32_t fd) {
+    (void)data;
+    (void)len;
+    if (fd < 0 || fd > 2) return -2;
+#ifdef _WIN32
+    return _isatty(fd) ? 1 : 0;
+#else
+    return isatty(fd) ? 1 : 0;
+#endif
+}
+
+int __avc_tty_cols_impl(const uint8_t* data, uint64_t len, int32_t fd) {
+    (void)data;
+    (void)len;
+    if (fd < 0 || fd > 2) return -2;
+#ifdef _WIN32
+    if (!_isatty(fd)) return -1;
+    DWORD std_id = (fd == 0) ? STD_INPUT_HANDLE : ((fd == 2) ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    HANDLE h = GetStdHandle(std_id);
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (h == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(h, &csbi)) return -1;
+    return (int)(csbi.srWindow.Right - csbi.srWindow.Left + 1);
+#else
+    if (!isatty(fd)) return -1;
+    struct winsize ws;
+    if (ioctl(fd, TIOCGWINSZ, &ws) != 0) return -1;
+    return (int)ws.ws_col;
+#endif
+}

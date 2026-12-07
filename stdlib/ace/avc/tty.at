@@ -1,0 +1,3 @@
+// PLAN-1289 T-02: AV/C stdlib `tty` contract face (public API record).
+pub spec fn avc_tty_is_tty(tag str, fd int) int
+pub spec fn avc_tty_cols(tag str, fd int) int

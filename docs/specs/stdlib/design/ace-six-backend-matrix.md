@@ -116,19 +116,19 @@
 | `std.gzipfile` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file` |
 | `std.buffer` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.mem` |
 | `std.bytestream` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.io.*` |
-| `std.tty` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.io.*` |
+| `std.tty` | `sys` | supported | `avc/tty` | — | supported | supported | supported | supported | `platform.io.*` |
 | `std.httpwire` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.httpfile` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.httpclient` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.httpserver` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.http` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.sysplat_sig` | `signal` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.signal` |
-| `std.signal` | `signal` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.signal` |
+| `std.signal` | `signal` (opt-in) | supported | `avc/signal` | — | supported | supported | supported | supported | `platform.signal` |
 | `std.sysplat_netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.read` |
 | `std.netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.read` |
 | `std.sysplat_thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.thread` |
 | `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
-| `std.atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
+| `std.atomic` | `thread` (opt-in) | supported | `avc/atomic` | — | supported | supported | supported | supported | `platform.atomic` |
 | `std.thread` | `thread` (opt-in) | supported | `avc/thread` | — | supported | supported | supported | supported | `platform.thread` |
 | `std.sysplat_netx` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.udp` | `netx` (opt-in) | supported | `avc/udp` | — | supported | supported | supported | supported | `platform.net.*` |
@@ -136,8 +136,8 @@
 | `std.dns` | `netx` (opt-in) | supported | `avc/dns` | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.sysplat_fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.file.advanced` |
 | `std.sysplat_info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sys.info` |
-| `std.fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.file.advanced` |
-| `std.info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sys.info` |
+| `std.fsx` | `sysx` (opt-in) | supported | `avc/fsx` | — | supported | supported | supported | supported | `platform.file.advanced` |
+| `std.info` | `sysx` (opt-in) | supported | `avc/info` | — | supported | supported | supported | supported | `platform.sys.info` |
 | `std.sysplat_dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.dl` |
 | `std.dl` | `dl` (opt-in) | supported | `avc/dl` | — | supported | supported | supported | supported | `platform.dl` |
 
@@ -157,6 +157,7 @@
 | `stdlib/ace/avc/ipc.c.at` | 匿名管道写读回环（`CreatePipe` / `pipe`） | `avc_1219` + Linux VM (`192.168.29.131`) |
 | `stdlib/ace/avc/dns.c.at` | `getaddrinfo` `AF_INET` 本地解析校验 | `avc_1219` + Linux VM (`192.168.29.131`) |
 | `stdlib/ace/avc/dl.c.at` | `GetModuleHandleA(NULL)` / `dlopen(NULL)` 自句柄探测 | `avc_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/{fsx,info,tty,signal,atomic}.c.at` | `lstat_kind`/`set_readonly`/`hard_link`/`cpu_count`/`page_size`/`isatty`/`cols`/`SIGINT`/`Interlocked*` + `process` `popen` 管道 | `wave13a_avc_l1_1289` |
 | `stdlib/ace/avrs/{str,math,file,env,time,process,entropy}.rs.at` | AV/Rust 核心/系统/进程/熵原语（Windows + Linux musl） | `avrs_stdlib_1114` + `project_ffi_1247` + Linux VM |
 
 ## 4. L4 场景装配 Profile 与裸机体积基线（`stdlib_matrix_audit_1235` 实测）
