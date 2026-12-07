@@ -531,6 +531,56 @@ pub fn link_only_with_net(
     link_receipt_extra: &str,
     link_ws2_32: bool,
 ) -> Result<PeLink, MnError> {
+    link_only_impl(
+        objects,
+        entry_wrapper,
+        entry_symbol,
+        workdir,
+        support_libs,
+        link_receipt_extra,
+        link_ws2_32,
+        None,
+    )
+}
+
+/// PE stack reserve of the self-hosted compiler image (PLAN-1143): the same
+/// 16 MiB the rustc-built stage driver links with. The default 1 MiB reserve
+/// overflowed when the Gen2 compiler (native code, deeper frames) compiled
+/// the whole subject S.
+pub const COMPILER_STACK_RESERVE: u64 = 16 * 1024 * 1024;
+
+/// [`link_only`] with an explicit `/stack:<reserve>` (bytes) on the link line.
+pub fn link_only_with_stack(
+    objects: &[ObjectInput],
+    entry_wrapper: &[u8],
+    entry_symbol: &str,
+    workdir: &Path,
+    support_libs: &[PathBuf],
+    link_receipt_extra: &str,
+    stack_reserve: u64,
+) -> Result<PeLink, MnError> {
+    link_only_impl(
+        objects,
+        entry_wrapper,
+        entry_symbol,
+        workdir,
+        support_libs,
+        &format!("{link_receipt_extra}stack-reserve-bytes: {stack_reserve}"),
+        false,
+        Some(stack_reserve),
+    )
+}
+
+fn link_only_impl(
+    objects: &[ObjectInput],
+    entry_wrapper: &[u8],
+    entry_symbol: &str,
+    workdir: &Path,
+    support_libs: &[PathBuf],
+    link_receipt_extra: &str,
+    link_ws2_32: bool,
+    stack_reserve: Option<u64>,
+) -> Result<PeLink, MnError> {
     let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
     if total > MAX_LINK_INPUT_BYTES {
         return Err(MnError::Resource(
@@ -643,6 +693,9 @@ pub fn link_only_with_net(
     cmd.arg(format!("/entry:{entry_symbol}"));
     cmd.arg("/subsystem:console");
     cmd.arg(format!("/out:{}", tmp_exe.display()));
+    if let Some(bytes) = stack_reserve {
+        cmd.arg(format!("/stack:{bytes}"));
+    }
     for obj in &stage {
         cmd.arg(obj.display().to_string());
     }

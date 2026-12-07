@@ -286,13 +286,14 @@ fn run(
         }
         None => "none".to_owned(),
     };
-    let image = ace_native::link_driver::link_only(
+    let image = ace_native::link_driver::link_only_with_stack(
         &objects,
         remaining,
         &wrapper.symbol,
         &child.join("link"),
         &libraries,
         "aac1054-gen-next",
+        ace_native::link_driver::COMPILER_STACK_RESERVE,
     )
     .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
     // Validate the entry before making its image and identity manifest visible.
