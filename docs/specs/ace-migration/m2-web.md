@@ -257,3 +257,9 @@ jade-garden `POST /api/workspace/open` 的可执行 AV 业务源
   shell.at/switcher.at/notification_center.at 四件与 auto-os `5928a11:shell/*`
   逐字节一致；sync 脚本落点陈旧（PLAN-814 退役）归 os/ui owner
   （D-983-01，关闭条件见 KNOWN-DEBT）。
+
+## Windows 默认切换与服务/Shell 宿主退役（PLAN-1274 `SD-SERVICE`）
+
+- **`auto service` 旧 VM 轨退役（`auto-man` `659ac25`）**：`serve_project_with_api` 显式拒绝 `--server vm`（`ace.service/vm-retired`），默认支持 `--server av` / `av-direct` / `rust`；`serve_vm` 物理删除交 PLAN-1275。
+- **AutoWeb A2R 默认与 `code_region_mask` 解耦（`auto-web` `9f2f1d4`）**：`ace_a2r_lane::validate_engine()` 拒绝 `AUTO_WEB_A2R_ENGINE=legacy|vm`（`ace.web/legacy-retired`）及未知取值（`ace.web/unknown-engine`）；默认对 A-slice（`{int,str,bool}` JSON 且无 `db.at`/伴生模块）自动启用 ACE A2R，并将 `code_region_mask` 从 `RustTrans` 抽离为独立词法辅助；`api_gen.rs` 非 A-slice handler 发射边交 PLAN-1275。
+- **AutoShell AV 默认与 `AutovmReplSession` 剥离（`auto-shell` `e5aea62`）**：`ScriptEngine::default()` 切为 `Av`，`Shell` 结构体与 `pipeline.rs` 移除 `AutovmReplSession` 持有着陆，CLI `--script-engine autovm`、`ash-server` `AUTO_SHELL_SCRIPT_ENGINE=autovm` 与 HTTP `run_command` 均具名拒绝 `ash.engine/autovm-retired`；`ash-server/src/backend.rs` 的 `backend_abi` 依赖剥离交 PLAN-1275。

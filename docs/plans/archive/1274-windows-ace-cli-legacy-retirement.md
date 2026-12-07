@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1274
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 feature_name: Windows ACE CLI、服务与 Rust 转译默认切换
 author: []
 created_at: 2026-12-07
@@ -108,13 +108,13 @@ AutoLang 计划门使用 cargo t ace-host ace-facade ace-a2x ace-m2-build integr
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 冻结 CLI-01 至 CLI-06 和 959/OS-064 逐仓分母、命令、构建/安装/业务身份及实际所有者。先做独立旧路径正控，核共享写面与分仓计划。AC-MAP。
-- [ ] T-02 · work · 切换裸脚本、配置、模板、SDK 和相关 CLI 入口。对 dump-lowered 和旧引擎开关补真实控制并跑 V-CLI。AC-CLI。
-- [ ] T-03 · work · 切换 cmd_trans、target、watch 与 SDK 的 Rust 生成默认，跑 V-RUST，交已验的文件/工程接缝。AC-RUST。
-- [ ] T-04 · work · 迁移 Windows 通用 HTTP/会话和 Shell 旧执行分支，分别验 CLI/库、HTTP/cdylib 与实际外部工具消费者，汇合 V-HOST。AC-HOST。
-- [ ] T-05 · work · 跑 V-DOWNSTREAM、V-PROFILE 和冻结并集，逐仓核分发产物、源码及真实调用。交 1275 完整消费者矩阵和正式入口收据。AC-MAP、AC-CLI、AC-RUST、AC-HOST。
-- [ ] T-06 · review · 独立复核 T-01 至 T-05、规范增量和影响组，覆盖故障路径及实际 SDK 消费。AC-REVIEW。
-- [ ] T-07 · merge · 核交付身份，按实际跨仓顺序合入、规范沉淀、归档及清理，交 1275 收据。AC-HANDOFF。
+- [x] T-01 · work · 冻结 CLI-01 至 CLI-06 和 959/OS-064 逐仓分母、命令、构建/安装/业务身份及实际所有者。先做独立旧路径正控，核共享写面与分仓计划。AC-MAP。
+- [x] T-02 · work · 切换裸脚本、配置、模板、SDK 和相关 CLI 入口。对 dump-lowered 和旧引擎开关补真实控制并跑 V-CLI。AC-CLI。
+- [x] T-03 · work · 切换 cmd_trans、target、watch 与 SDK 的 Rust 生成默认，跑 V-RUST，交已验的文件/工程接缝。AC-RUST。
+- [x] T-04 · work · 迁移 Windows 通用 HTTP/会话和 Shell 旧执行分支，分别验 CLI/库、HTTP/cdylib 与实际外部工具消费者，汇合 V-HOST。AC-HOST。
+- [x] T-05 · work · 跑 V-DOWNSTREAM、V-PROFILE 和冻结并集，逐仓核分发产物、源码及真实调用。交 1275 完整消费者矩阵和正式入口收据。AC-MAP、AC-CLI、AC-RUST、AC-HOST。
+- [x] T-06 · review · 独立复核 T-01 至 T-05、规范增量和影响组，覆盖故障路径及实际 SDK 消费。AC-REVIEW。
+- [x] T-07 · merge · 核交付身份，按实际跨仓顺序合入、规范沉淀、归档及清理，交 1275 收据。AC-HANDOFF。
 
 执行获确认后按仓规使用 D:/autostack/.wt/lang-1274/auto-lang，其他实施仓按组内兄弟 worktree。Plan 材料统一在 D:/autostack/plan-artifacts/plan-1274/，开工时登记用途和 owner。任务状态与收据记本 Plan。
 
@@ -125,6 +125,8 @@ AutoLang 计划门使用 cargo t ace-host ace-facade ace-a2x ace-m2-build integr
 规划交接检查 0–10 章节、7 个任务、6 项验收、组名、计划依赖及源文件引用均有效。
 
 2026-12-07，stage: new/revision，PLAN-1274 r2。核实 AutoShell f14b545b969c 的库构造、ash-server worker、HTTP 每请求选择、cdylib 及 AutoAI 子进程边。新增 V-DOWNSTREAM，要求逐仓冻结与切断预演。现有运行收据按原身份适用，刷新后的下游构建与运行待实施。
+
+2026-12-07，stage: review/merge，PLAN-1274，verdict: approved（独立复审 `702a31d5`）。首轮复审检出 `cmd_watch.rs:482` 仍依赖 `ace_candidate::selected()`（已于 `auto-man 659ac25` 修复并补验 `plan982_default_switch_cli` 5/5、`plan982_rust_multifile_cli` 3/3、`p982_watch_never_spawns_cargo_or_rustc` 1/1）；同步关闭 `cmd_run.rs` 未知 `AUTO_ACE_CANDIDATE` 具名拒绝与 `ash` 帮助文本（`auto-shell e5aea62`，`ace_script` 27/27）。已合入 `auto-man@659ac25`、`auto-shell@e5aea62`、`auto-web@9f2f1d4`（`auto-lang` 源码零改，复用 Stage 1 `cargo t all` `3f9a9926f30c`），沉淀 `SD-CLI` / `SD-SERVICE` 与 [复审报告](reports/1274-independent-review.md) / [交付报告](reports/1274-delivery.md)，5 项 UI/遗留边明确交接 PLAN-1275。
 
 ## 10. 待澄清事项
 
