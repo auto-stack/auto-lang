@@ -1715,7 +1715,10 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
     }
 
     fn is_copy(&self, ty: Ty) -> bool {
-        matches!(ty, Ty::I32 | Ty::Bool)
+        matches!(
+            ty,
+            Ty::I32 | Ty::Bool | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 | Ty::F32 | Ty::F64
+        )
     }
 
     /// Whether this node's lowered value is a checked-view POINTER temp

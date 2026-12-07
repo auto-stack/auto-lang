@@ -1,0 +1,323 @@
+// ACE assembled stdlib L3 module: std.linalg (PLAN-1278, Wave 9-B).
+// Complex arithmetic (`[re, im]`), vector dot/norm2, row-major matrix mul/transpose/det/solve,
+// and in-place Cooley-Tukey radix-2 FFT / IFFT.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.math.sqrt
+use std.math.abs_f
+use std.math.sin
+use std.math.cos
+use std.mathx.MATH_TAU
+
+pub fn LA_OK() int { return 0 }
+pub fn LA_ERR_DIM() int { return -1 }
+pub fn LA_ERR_SINGULAR() int { return -2 }
+pub fn LA_ERR_NOT_POW2() int { return -3 }
+
+pub fn c_new(re double, im double) List<double> {
+    var c = List<double>.new()
+    c.push(re)
+    c.push(im)
+    return c
+}
+
+pub fn c_add(a List<double>, b List<double>) List<double> {
+    return c_new(a.get(0) + b.get(0), a.get(1) + b.get(1))
+}
+
+pub fn c_sub(a List<double>, b List<double>) List<double> {
+    return c_new(a.get(0) - b.get(0), a.get(1) - b.get(1))
+}
+
+pub fn c_mul(a List<double>, b List<double>) List<double> {
+    let ar = a.get(0)
+    let ai = a.get(1)
+    let br = b.get(0)
+    let bi = b.get(1)
+    return c_new(ar * br - ai * bi, ar * bi + ai * br)
+}
+
+pub fn c_abs(a List<double>) double {
+    let ar = a.get(0)
+    let ai = a.get(1)
+    return sqrt(ar * ar + ai * ai)
+}
+
+pub fn c_conj(a List<double>) List<double> {
+    return c_new(a.get(0), -a.get(1))
+}
+
+pub fn vec_dot(a List<double>, b List<double>) double {
+    var n = a.len()
+    if (b.len() < n) { n = b.len() }
+    var acc = 0.0d
+    var i = 0
+    for (i < n) {
+        acc = acc + a.get(i) * b.get(i)
+        i = i + 1
+    }
+    return acc
+}
+
+pub fn vec_norm2(a List<double>) double {
+    var acc = 0.0d
+    var i = 0
+    for (i < a.len()) {
+        let v = a.get(i)
+        acc = acc + v * v
+        i = i + 1
+    }
+    return sqrt(acc)
+}
+
+pub fn mat_mul(a List<double>, ar int, ac int, b List<double>, bc int, out List<double>) int {
+    out.clear()
+    if (ar <= 0 || ac <= 0 || bc <= 0 || a.len() != ar * ac || b.len() != ac * bc) {
+        return LA_ERR_DIM()
+    }
+    var i = 0
+    for (i < ar) {
+        var j = 0
+        for (j < bc) {
+            var acc = 0.0d
+            var k = 0
+            for (k < ac) {
+                acc = acc + a.get(i * ac + k) * b.get(k * bc + j)
+                k = k + 1
+            }
+            out.push(acc)
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return LA_OK()
+}
+
+pub fn mat_transpose(a List<double>, r int, c int, out List<double>) int {
+    out.clear()
+    if (r <= 0 || c <= 0 || a.len() != r * c) {
+        return LA_ERR_DIM()
+    }
+    var j = 0
+    for (j < c) {
+        var i = 0
+        for (i < r) {
+            out.push(a.get(i * c + j))
+            i = i + 1
+        }
+        j = j + 1
+    }
+    return LA_OK()
+}
+
+pub fn mat_det(a List<double>, n int, out List<double>) int {
+    out.clear()
+    if (n <= 0 || a.len() != n * n) {
+        out.push(0.0d)
+        return LA_ERR_DIM()
+    }
+    var m = List<double>.new()
+    var idx = 0
+    for (idx < n * n) {
+        m.push(a.get(idx))
+        idx = idx + 1
+    }
+    var det = 1.0d
+    var k = 0
+    for (k < n) {
+        var piv = k
+        var max_v = abs_f(m.get(k * n + k))
+        var r = k + 1
+        for (r < n) {
+            let v = abs_f(m.get(r * n + k))
+            if (v > max_v) {
+                max_v = v
+                piv = r
+            }
+            r = r + 1
+        }
+        if (max_v < 0.000000000001d) {
+            out.push(0.0d)
+            return LA_OK()
+        }
+        if (piv != k) {
+            var c = k
+            for (c < n) {
+                let tmp = m.get(k * n + c)
+                m.set(k * n + c, m.get(piv * n + c))
+                m.set(piv * n + c, tmp)
+                c = c + 1
+            }
+            det = -det
+        }
+        let diag = m.get(k * n + k)
+        det = det * diag
+        r = k + 1
+        for (r < n) {
+            let factor = m.get(r * n + k) / diag
+            var c = k
+            for (c < n) {
+                m.set(r * n + c, m.get(r * n + c) - factor * m.get(k * n + c))
+                c = c + 1
+            }
+            r = r + 1
+        }
+        k = k + 1
+    }
+    out.push(det)
+    return LA_OK()
+}
+
+pub fn mat_solve(a List<double>, b List<double>, n int, out_x List<double>) int {
+    out_x.clear()
+    if (n <= 0 || a.len() != n * n || b.len() != n) {
+        return LA_ERR_DIM()
+    }
+    var m = List<double>.new()
+    var rhs = List<double>.new()
+    var i = 0
+    for (i < n * n) {
+        m.push(a.get(i))
+        i = i + 1
+    }
+    i = 0
+    for (i < n) {
+        rhs.push(b.get(i))
+        i = i + 1
+    }
+
+    var k = 0
+    for (k < n) {
+        var piv = k
+        var max_v = abs_f(m.get(k * n + k))
+        var r = k + 1
+        for (r < n) {
+            let v = abs_f(m.get(r * n + k))
+            if (v > max_v) {
+                max_v = v
+                piv = r
+            }
+            r = r + 1
+        }
+        if (max_v < 0.000000000001d) { return LA_ERR_SINGULAR() }
+        if (piv != k) {
+            var c = k
+            for (c < n) {
+                let tmp = m.get(k * n + c)
+                m.set(k * n + c, m.get(piv * n + c))
+                m.set(piv * n + c, tmp)
+                c = c + 1
+            }
+            let tb = rhs.get(k)
+            rhs.set(k, rhs.get(piv))
+            rhs.set(piv, tb)
+        }
+        let diag = m.get(k * n + k)
+        r = k + 1
+        for (r < n) {
+            let factor = m.get(r * n + k) / diag
+            var c = k
+            for (c < n) {
+                m.set(r * n + c, m.get(r * n + c) - factor * m.get(k * n + c))
+                c = c + 1
+            }
+            rhs.set(r, rhs.get(r) - factor * rhs.get(k))
+            r = r + 1
+        }
+        k = k + 1
+    }
+
+    i = 0
+    for (i < n) {
+        out_x.push(0.0d)
+        i = i + 1
+    }
+    var bi = n - 1
+    for (bi >= 0) {
+        var s = rhs.get(bi)
+        var c = bi + 1
+        for (c < n) {
+            s = s - m.get(bi * n + c) * out_x.get(c)
+            c = c + 1
+        }
+        out_x.set(bi, s / m.get(bi * n + bi))
+        bi = bi - 1
+    }
+    return LA_OK()
+}
+
+pub fn fft_radix2(re List<double>, im List<double>, inverse bool) int {
+    let n = re.len()
+    if (n <= 0 || im.len() != n) { return LA_ERR_DIM() }
+    var p = n
+    for (p > 1) {
+        if (p % 2 != 0) { return LA_ERR_NOT_POW2() }
+        p = p / 2
+    }
+
+    // Bit-reversal permutation
+    var j = 0
+    var i = 1
+    for (i < n) {
+        var bit = n / 2
+        for (j >= bit) {
+            j = j - bit
+            bit = bit / 2
+        }
+        j = j + bit
+        if (i < j) {
+            let tr = re.get(i)
+            re.set(i, re.get(j))
+            re.set(j, tr)
+            let ti = im.get(i)
+            im.set(i, im.get(j))
+            im.set(j, ti)
+        }
+        i = i + 1
+    }
+
+    var len_s = 2
+    for (len_s <= n) {
+        let half = len_s / 2
+        var ang = -MATH_TAU() / len_s.to(double)
+        if (inverse) { ang = MATH_TAU() / len_s.to(double) }
+        let wlen_re = cos(ang)
+        let wlen_im = sin(ang)
+        var start = 0
+        for (start < n) {
+            var w_re = 1.0d
+            var w_im = 0.0d
+            var k = 0
+            for (k < half) {
+                let u_re = re.get(start + k)
+                let u_im = im.get(start + k)
+                let v_re_raw = re.get(start + k + half)
+                let v_im_raw = im.get(start + k + half)
+                let v_re = v_re_raw * w_re - v_im_raw * w_im
+                let v_im = v_re_raw * w_im + v_im_raw * w_re
+                re.set(start + k, u_re + v_re)
+                im.set(start + k, u_im + v_im)
+                re.set(start + k + half, u_re - v_re)
+                im.set(start + k + half, u_im - v_im)
+                let nw_re = w_re * wlen_re - w_im * wlen_im
+                let nw_im = w_re * wlen_im + w_im * wlen_re
+                w_re = nw_re
+                w_im = nw_im
+                k = k + 1
+            }
+            start = start + len_s
+        }
+        len_s = len_s * 2
+    }
+
+    if (inverse) {
+        let nf = n.to(double)
+        i = 0
+        for (i < n) {
+            re.set(i, re.get(i) / nf)
+            im.set(i, im.get(i) / nf)
+            i = i + 1
+        }
+    }
+    return LA_OK()
+}

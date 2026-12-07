@@ -175,6 +175,10 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.xml",
             "std.toml",
             "std.mime",
+            "std.bigint",
+            "std.decimal",
+            "std.stats",
+            "std.linalg",
         ]
         .iter()
         .any(|m| mentions(m));

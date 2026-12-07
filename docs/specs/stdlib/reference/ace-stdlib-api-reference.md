@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **129** 个模块文件、**1901** 个公开导出函数/原型。
+> 统计：共 **133** 个模块文件、**1968** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -80,6 +80,32 @@ pub fn zip_reader_entry_uncomp_size(zr List<int>, idx int) int
 pub fn zip_reader_find_entry(zr List<int>, name Str) int
 pub fn zip_reader_read_entry_bytes(zr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int
 pub fn zip_reader_extract_to_writer(zr List<int>, src_store List<int>, idx int, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int
+```
+
+### `std.bigint` (`stdlib/ace/asm/bigint.at`)
+
+> ACE assembled stdlib L3 module: std.bigint (PLAN-1278, Wave 9-B). Arbitrary-precision signed integers using base-10000 little-endian limbs (`[0]=sign`, `[1..]=limbs`).
+
+```auto
+pub fn BI_OK() int
+pub fn BI_ERR_SYNTAX() int
+pub fn BI_ERR_DIV_ZERO() int
+pub fn BI_ERR_NEG_EXP() int
+pub fn bi_zero() List<int>
+pub fn bi_from_int(v int) List<int>
+pub fn bi_is_zero(a List<int>) bool
+pub fn bi_cmp(a List<int>, b List<int>) int
+pub fn bi_neg(a List<int>) List<int>
+pub fn bi_add(a List<int>, b List<int>) List<int>
+pub fn bi_sub(a List<int>, b List<int>) List<int>
+pub fn bi_mul(a List<int>, b List<int>) List<int>
+pub fn bi_divmod(a List<int>, b List<int>, out_q List<int>, out_r List<int>) int
+pub fn bi_mod(a List<int>, m List<int>, out_r List<int>) int
+pub fn bi_pow(base List<int>, exp int) List<int>
+pub fn bi_mod_pow(base List<int>, exp List<int>, modulus List<int>, out List<int>) int
+pub fn bi_gcd(a List<int>, b List<int>) List<int>
+pub fn bi_from_str(s Str, out List<int>) int
+pub fn bi_to_str(a List<int>) Str
 ```
 
 ### `std.binenc` (`stdlib/ace/asm/binenc.at`)
@@ -562,6 +588,30 @@ pub fn db_row_get_bool(rows List<int>, row_idx int, col_idx int) bool
 pub fn db_row_get_str(rows List<int>, row_idx int, col_idx int) Str
 ```
 
+### `std.decimal` (`stdlib/ace/asm/decimal.at`)
+
+> ACE assembled stdlib L3 module: std.decimal (PLAN-1278, Wave 9-B). Exact arbitrary-precision decimal arithmetic (`[0]=scale`, `[1]=sign`, `[2..]=base-10000 limbs`).
+
+```auto
+pub fn DEC_OK() int
+pub fn DEC_ERR_SYNTAX() int
+pub fn DEC_ERR_DIV_ZERO() int
+pub fn DEC_ROUND_HALF_UP() int
+pub fn DEC_ROUND_HALF_EVEN() int
+pub fn DEC_ROUND_DOWN() int
+pub fn dec_from_int(v int) List<int>
+pub fn dec_scale(d List<int>) int
+pub fn dec_from_str(s Str, out List<int>) int
+pub fn dec_normalize(d List<int>) List<int>
+pub fn dec_to_str(d List<int>) Str
+pub fn dec_cmp(a List<int>, b List<int>) int
+pub fn dec_add(a List<int>, b List<int>) List<int>
+pub fn dec_sub(a List<int>, b List<int>) List<int>
+pub fn dec_mul(a List<int>, b List<int>) List<int>
+pub fn dec_round(d List<int>, new_scale int, mode int) List<int>
+pub fn dec_div(a List<int>, b List<int>, scale int, mode int, out List<int>) int
+```
+
 ### `std.digest` (`stdlib/ace/asm/digest.at`)
 
 > ACE assembled stdlib digest module (PLAN-1186): Single-source pure-Auto FIPS 180-4 SHA-256 and IEEE CRC-32 (`0xEDB88320`)
@@ -833,6 +883,30 @@ pub fn pbkdf2_sha256_hex(password List<int>, salt List<int>, iters int, dk_len i
 pub fn pbkdf2_sha512_bytes(password List<int>, salt List<int>, iters int, dk_len int, out List<int>) int
 pub fn pbkdf2_sha512_hex(password List<int>, salt List<int>, iters int, dk_len int) Str
 pub fn argon2id_hash(password List<int>, salt List<int>, t_cost int, m_cost_kib int, tag_len int, out_tag List<int>) int
+```
+
+### `std.linalg` (`stdlib/ace/asm/linalg.at`)
+
+> ACE assembled stdlib L3 module: std.linalg (PLAN-1278, Wave 9-B). Complex arithmetic (`[re, im]`), vector dot/norm2, row-major matrix mul/transpose/det/solve,
+
+```auto
+pub fn LA_OK() int
+pub fn LA_ERR_DIM() int
+pub fn LA_ERR_SINGULAR() int
+pub fn LA_ERR_NOT_POW2() int
+pub fn c_new(re double, im double) List<double>
+pub fn c_add(a List<double>, b List<double>) List<double>
+pub fn c_sub(a List<double>, b List<double>) List<double>
+pub fn c_mul(a List<double>, b List<double>) List<double>
+pub fn c_abs(a List<double>) double
+pub fn c_conj(a List<double>) List<double>
+pub fn vec_dot(a List<double>, b List<double>) double
+pub fn vec_norm2(a List<double>) double
+pub fn mat_mul(a List<double>, ar int, ac int, b List<double>, bc int, out List<double>) int
+pub fn mat_transpose(a List<double>, r int, c int, out List<double>) int
+pub fn mat_det(a List<double>, n int, out List<double>) int
+pub fn mat_solve(a List<double>, b List<double>, n int, out_x List<double>) int
+pub fn fft_radix2(re List<double>, im List<double>, inverse bool) int
 ```
 
 ### `std.list` (`stdlib/ace/asm/list.at`)
@@ -1166,6 +1240,27 @@ pub fn kv_box_has(kv List<int>, key Str) bool
 pub fn kv_box_get(kv List<int>, key Str, fallback int) int
 pub fn kv_box_set(kv List<int>, key Str, val int) int
 pub fn kv_box_remove(kv List<int>, key Str) bool
+```
+
+### `std.stats` (`stdlib/ace/asm/stats.at`)
+
+> ACE assembled stdlib L3 module: std.stats (PLAN-1278, Wave 9-B). Descriptive statistics, quantiles, covariance, Pearson correlation, and linear regression.
+
+```auto
+pub fn STATS_OK() int
+pub fn STATS_ERR_EMPTY() int
+pub fn STATS_ERR_DOMAIN() int
+pub fn stats_sum(xs List<double>) double
+pub fn stats_mean(xs List<double>) double
+pub fn stats_min(xs List<double>) double
+pub fn stats_max(xs List<double>) double
+pub fn stats_variance(xs List<double>, sample bool) double
+pub fn stats_stddev(xs List<double>, sample bool) double
+pub fn stats_quantile(xs List<double>, q double) double
+pub fn stats_median(xs List<double>) double
+pub fn stats_covariance(xs List<double>, ys List<double>, sample bool) double
+pub fn stats_pearson_r(xs List<double>, ys List<double>) double
+pub fn stats_linreg(xs List<double>, ys List<double>, out_params List<double>) int
 ```
 
 ### `std.streamio` (`stdlib/ace/asm/streamio.at`)

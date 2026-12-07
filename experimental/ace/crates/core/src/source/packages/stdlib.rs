@@ -396,6 +396,10 @@ const ASM_XML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/x
 const ASM_TOML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/toml.at");
 /// PLAN-1276: pure-Auto zero-OS MIME & multipart/form-data codec.
 const ASM_MIME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mime.at");
+const ASM_BIGINT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/bigint.at");
+const ASM_DECIMAL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/decimal.at");
+const ASM_STATS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/stats.at");
+const ASM_LINALG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/linalg.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -460,6 +464,10 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("xml.at".to_string(), ASM_XML_PUBLIC.to_string()),
         ("toml.at".to_string(), ASM_TOML_PUBLIC.to_string()),
         ("mime.at".to_string(), ASM_MIME_PUBLIC.to_string()),
+        ("bigint.at".to_string(), ASM_BIGINT_PUBLIC.to_string()),
+        ("decimal.at".to_string(), ASM_DECIMAL_PUBLIC.to_string()),
+        ("stats.at".to_string(), ASM_STATS_PUBLIC.to_string()),
+        ("linalg.at".to_string(), ASM_LINALG_PUBLIC.to_string()),
     ]
 }
 
@@ -705,6 +713,10 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "xml" if source == ASM_XML_PUBLIC)
         || matches!(id, "toml" if source == ASM_TOML_PUBLIC)
         || matches!(id, "mime" if source == ASM_MIME_PUBLIC)
+        || matches!(id, "bigint" if source == ASM_BIGINT_PUBLIC)
+        || matches!(id, "decimal" if source == ASM_DECIMAL_PUBLIC)
+        || matches!(id, "stats" if source == ASM_STATS_PUBLIC)
+        || matches!(id, "linalg" if source == ASM_LINALG_PUBLIC)
 }
 
 #[cfg(test)]
