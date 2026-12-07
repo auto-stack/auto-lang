@@ -228,6 +228,13 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 **正式 Gen3（2026-12-07，未成）**：`gen-next prep/gen2-cap8 prep/gen3-cap8 4200 --compiler-entry`（05:47–06:57，exit 1）报 `gen-next.compile: compiler exited Timeout { after: 4200.0s }`——**Gen2 编译器自编译 S 超过 4200 s 未完成**，而 Gen1（rustc 构建）编译同一输入只用 742 s。手工复跑（`tools/run-compile.sh`，`probe/gen2-self/`）：CPU 时间线性增长、工作集 4.5 分钟内 14→43 MB，到 **10,555 s CPU / 242 MB 仍无报告**（进程随会话中断被结束，未得到完成时间）。即不是挂死，而是 Gen2（Gen1 编译出的原生代码）执行 S 比 rustc 构建的 Gen1 慢 **14 倍以上**。Gen2 原生映像不产生 A2X 运行时事件（`heartbeat.py` 90 s 采到 0 个事件，对照 Gen1 同期每 10 s 5–13 万次 `charge:call`），PE 无符号表，心跳法不可用；改用驱动分档环境变量做阶段计时（见下）。
 
+**更正与定位（2026-12-07 10:50–13:20）**：
+
+- **「14 倍」这个数字撤回**：手工 harness 的对照不可用。三路并行（Gen1 全量 + Gen1/Gen2「仅前端」）在 1200 s 内三路都没跑完；随后机器空载单独跑 Gen1 全量（同一 `prep/gen1-cap8` 编译器、同一 `s-project`、inventory 与 gen-next 逐项一致，130 项）**1500 s 封顶仍未完成**（CPU 约 340 s 到 697 MB 平台后一直停在平台，`logs/full-gen1-cap8.log`），而 gen-next 里同一 exe 是 742 s。原因未定位（并行会话的其他 `aac1053-compile` 进程、采样器、调用方式三者未分离）。所以只能引用**正式调用方式**的数字。
+- **正式方式重跑 Gen3**：`gen-next prep/gen2-cap8 prep/gen3-cap8 21600 --compiler-entry`，11:38 起跑（起跑时机器负载约 37%，有其他会话的编译进程），脱离会话运行，5 s 采样 `probe/ws-gen3c.txt`。Gen2 编译器自编译的 pace：CPU 42 s → 15 MB、548 s → 55 MB、1118 s → 61 MB、3391 s → 109 MB、5096 s → 191 MB（约 11–12 s/MB）；对照同一采样器下 Gen1 为 194 s → 153 MB、337 s → 487 MB（约 1 s/MB）。**同一调用方式下约 10 倍慢**，匀速推进、无卡死。
+- **指令指针采样定位（`tools/ippoll.py`，1500 次，`prof/ip-gen3c.txt`）**：全部样本落在 `.text` 末尾约 48 KB（偏移 `0xbc4940`–`0xbce060`），`dumpbin /disasm` 反汇编（`prof/hot-a.txt`、`prof/hot-b.txt`）显示这是标准库的内存访问支撑例程——每个基本读取/写入先 `call` 一个按位做 2 的幂对齐检查的例程（`0x140BCEF60`，乘法求余 + 逐位与），失败走 `trap`。即**没有单一算法热点**：原生后端以未优化形态生成这些被到处调用的例程（每次访问多层调用 + 对齐检查），整体均匀变慢。这是 AV 原生后端的代码生成质量特性，不是本计划改动引入的回归，也不是死循环。
+- **含义**：Gen2 编译器编 S 预计需约 2–3 小时（Gen1 742 s × 约 10），4200 s 的旧预算不够，21600 s 内应能完成；结果见下条。三代自举在当前后端下**可行但慢**，是否优化后端属另一个计划（债务候选）。
+
 - **现象**：`gen1-split2` 编译 `split2-project`（拆分一 + 平台表拆分 + clone），1059.0 s 后 `ERROR resource.semantic 0 0..11172`（`logs/split2-self.log`），与 r4 那次上限拒绝同签名。此前余量只有几百字节：`gen1-r3` 产物 4,192,980 B、拆分一之后 4,193,311 B，都贴线通过。
 - **实际大小（仅取数的诊断构建，不是候选）**：`aac/mir/base_abc.at` 第 931 行与第 1275 行两处 `4194304` **临时**改为 `16777216`（只改第一处仍被第二处拒），出具 `prep/gen1-diag-cap2`，自编译同一输入：1050.0 s，**`MIR aac.base-mir/1 4195576`**（`prep/cap2-self/out/s.abc`）。**`base_abc.at` 已还原，未进入任何提交。**
 - **上限是两侧的冻结合同**：编码器 `base_abc.at:931`（`4194304 - 1032`）与 `:1275`（`4194304 - paged_len(sidecar) - 12`）；Rust 侧解码器同样拒绝——对这个 4,195,576 B 的产物跑逐单元校验直接报 `Resource { kind: InputTooLarge, message: "ABC input 4195576 exceeds 4194304" }`。即超出 **1,272 B**（对 4,194,304），相对编码器的检查点超出更多。
