@@ -337,6 +337,8 @@ mod plan981_event_b_av;
 mod plan981_f32_surface;
 #[path = "cases/plan131_f64_state.rs"]
 mod plan131_f64_state;
+#[path = "cases/plan1254_wall3_self_calls.rs"]
+mod plan1254_wall3_self_calls;
 #[path = "cases/plan131_event_lists.rs"]
 mod plan131_event_lists;
 #[path = "cases/plan131_math_round.rs"]
