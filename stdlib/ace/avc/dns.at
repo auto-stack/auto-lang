@@ -1,0 +1,2 @@
+// PLAN-1257 T-03: AV/C `dns` contract face (getaddrinfo localhost probe).
+pub spec fn avc_dns_localhost_ok(host str) int

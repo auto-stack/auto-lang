@@ -28,6 +28,7 @@ pub mod ports;
 pub mod print;
 pub mod provider;
 pub mod py_contract;
+pub mod rt_sys_ext;
 pub mod runtime;
 pub mod sched;
 pub mod seed;

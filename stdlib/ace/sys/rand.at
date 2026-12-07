@@ -19,6 +19,11 @@
         use std.sysplat_lnx.buf_alloc
         use std.sysplat_lnx.buf_free
     }
+    Mac -> {
+        use std.sysplat_mac.pf_rand_fill
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+    }
 }
 
 use std.syscommon.from_i64

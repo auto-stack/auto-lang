@@ -1,0 +1,60 @@
+// PLAN-1257 T-03: AV/C `thread` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_thread_cpu_count form=pure ret=i32
+int avc_thread_cpu_count(const uint8_t* data, uint64_t len);
+int __avc_thread_cpu_count_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_thread_yield_now form=pure ret=i32
+int avc_thread_yield_now(const uint8_t* data, uint64_t len);
+int __avc_thread_yield_now_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_thread_sleep_ms form=pure ret=i32
+int avc_thread_sleep_ms(const uint8_t* data, uint64_t len, int32_t ms);
+int __avc_thread_sleep_ms_impl(const uint8_t* data, uint64_t len, int32_t ms);
+
+// --- IMPL ---
+#ifndef _WIN32
+#include <sched.h>
+#endif
+
+int __avc_thread_cpu_count_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return (si.dwNumberOfProcessors > 0) ? (int)si.dwNumberOfProcessors : 1;
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return (n > 0) ? (int)n : 1;
+#endif
+}
+
+int __avc_thread_yield_now_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    (void)SwitchToThread();
+    return 0;
+#else
+    return (sched_yield() == 0) ? 0 : -8;
+#endif
+}
+
+int __avc_thread_sleep_ms_impl(const uint8_t* data, uint64_t len, int32_t ms) {
+    (void)data;
+    (void)len;
+    if (ms < 0) return -22;
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+    return 0;
+#else
+    struct timespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&ts, &ts) != 0) {
+        if (errno != EINTR) return -8;
+    }
+    return 0;
+#endif
+}

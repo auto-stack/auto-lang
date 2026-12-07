@@ -1,0 +1,2 @@
+// PLAN-1257 T-03: AV/C `ipc` contract face (anonymous pipe roundtrip).
+pub spec fn avc_ipc_pipe_roundtrip(tag str, val int) int

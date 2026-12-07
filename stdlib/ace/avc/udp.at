@@ -1,0 +1,2 @@
+// PLAN-1257 T-03: AV/C `udp` contract face (loopback datagram probe).
+pub spec fn avc_udp_loopback_probe(tag str, port int) int

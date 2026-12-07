@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-986
-status: executing
+status: archived
 feature_name: 独立发行安装升级与默认切换
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-06
-plan_revision: 17
-current_step: 0
+updated_at: 2026-12-07
+plan_revision: 18
+current_step: 9
 total_steps: 9
 depends_on: [PLAN-985, PLAN-982]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md, docs/specs/stdlib/design/assembly-manifest.md]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-986] 独立发行安装升级与默认切换
 
 ## 0. 变更摘要
+
+### 2026-12-06 r18 · 将 D-984-09 纳入已落主候选的 FINAL 验收
+
+按用户裁定，985/B 先完成独立复审与候选落主。986 在 T-01 接到该候选的正式落主收据后开启 FINAL，由 T-03 用同一候选执行 OS-064 桌面 `shell/*.at` 五模块的 AC 验证，T-04 按模块汇总并判定 `D-984-09`。r17 的接收记录和 PREP 收据继续保留，债务保持 OPEN。本轮只修订计划，进度仍为 `executing 0/9`。
 
 ### 2026-12-06 r17 · 接收 D-984-09（桌面 `shell/*.at` 的 AC 波次）
 
@@ -130,7 +134,7 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 | PREP闭包盘点 | 正式M2A-08及当前已落主能力/产品；缺某产品只阻该行 | T-01列真实二进制、SDK/runtime/provider、标准库/领域包/资源、生成时与运行时工具、来源hash、target/ABI、安装相对路径、数据归属与验证owner | 每行有producer→封包→已安装consumer路径；已证/未知/未交分列，缺口有文件/符号、owner和关闭条件，不冒完整候选 |
 | PREP工具与局部产品 | T-01对应行已冻结接缝 | T-02/03复用m2-build/Man链开发封包、校验、隔离安装/升级/回滚工具与永久反例；按已交`ash`及适用SDK/产品预演，T-08/09仅取对应切片 | 工具真实消费声称产物；失败保旧、数据不损及修复后重装各有独立结果。新fixture/命令由任务落实后记录，不虚构现成入口 |
 | PREP交接 | 对应work及具名验证齐 | T-05/06按phase独立复审、修复、正式合入，交拟收据`IF-986-PREP`或具名产品切片 | 只声明工具版本、已验产品和FINAL余量；status保持executing，未满足全部义务的原任务不勾，唯一树/scope保留 |
-| FINAL接管 | 985/B完整候选已审落主；原产品/组合、SDK及配置required齐 | T-01重绑最终身份；T-02/03补差；T-08/09全量安装/升级/回滚/默认；T-04汇总→T-05独立final→T-06/07正式交付清理 | 原V/AC、用户数据与支持范围全部闭合；候选发行交987，无legacy重建终验仍由987承担 |
+| FINAL接管 | 接到 985 T-06 的同版已审落主候选收据；原产品/组合、SDK及配置required齐 | T-01重绑最终身份；T-02/03补差及 `D-984-09` 桌面 AC 五模块实跑；T-08/09全量安装/升级/回滚/默认；T-04汇总→T-05独立final→T-06/07正式交付清理 | 原V/AC、用户数据与支持范围全部闭合；候选发行交987，无legacy重建终验仍由987承担 |
 
 **提前合入边界。** 工具、具名检查和不改变既定产品行为的发行接缝修复，可在唯一worktree实施，经切片独立复审与受影响验证后phase fold。每次记录源码/工具/产物身份和消费者；上游变更只使实际受影响证据过期。原§9 `ash`默认切换授权和收据保持，PREP不扩成全生态默认切换、不改用户现用安装、不发布正式版本。所有安装/坏包/回滚写入只在本包scope内显式标记的隔离根，不认领或删除未知目录。
 
@@ -141,6 +145,8 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 T-01 与 T-04 接收 [985/B 最终测试审计](985-ace-m2-certification.md#m2-b-合并前全量测试审计与候选验收)的已审候选，核仓/依赖 SHA、目标/profile、SDK/包清单、实际产物与逐义务结果。T-08/09 继续按原 V-08/V-09 和原安装组合，在仓外干净安装、升级、失败回滚与默认切换后跑真实 CLI、标准库/FFI 及既定产品入口，核实际使用的已安装路径、依赖与结果。选择代表性合法安装，再以错版本构件或缺必需包验证确能拒绝、保旧可启动，修复后首次重新安装/执行正确。原 A2C/A2PY 等目标和平台适用条件跟随已签范围逐行接收。
 
 把候选与安装后身份差集、需补验的检查、真实子终态、冷准备/安装/运行/清理、CPU 时间、峰值内存及异常分别折入原 AC-01…03/06/07 收据。缺数据具名，普通运行依已准备工具，真实发行构建与安装阶段成本另列。能证明同输入、同工具/产物及实际行为的原收据可复用。只对安装、封包或身份变化影响的角色补验，并将未完成的退役后验证交 987。
+
+**D-984-09 接收门。** 本项由 [985/B 候选](985-ace-m2-certification.md#m2-b-合并前全量测试审计与候选验收) 落主后启动，属于 986 FINAL。T-01 用 985 T-06 收据核候选及各仓依赖身份，冻结同源 AC 文本与 in-process 集合运行时、正式桌面源码与工具。T-03 和 T-04 按 §6 `V-RELEASE-WAVES` 的五模块行补齐真实收据。984 的 5/5 AV、5/5 A2R 及旧候选的 AC 结果作为来源记录保留，AC 的同版补证单列归本包。
 
 ### 配置求值安装闭包（2026-11-17）
 
@@ -255,6 +261,8 @@ struct InstallTransaction { previous: InstallationId, candidate: ReleaseId, stat
 ### 规范增量
 
 本轮r15只调整执行分期，不改变已交产品能力或提前改写current-state Spec。PREP实际工具/已验切片沿原SD-01如实沉淀，标明适用范围和FINAL欠账；对应AC-PREP-CLOSURE/TOOLS/HANDOFF。完整发行支持仍待原FINAL验证，不以准备收据回填已安装/已支持。
+
+r18 明确 `D-984-09` 的 FINAL 验收。桌面 AC 的实际同版结果交付后沿 `SD-01` 沉淀，关联 `AC-RELEASE-WAVES`。
 
 | delta_id | add/modify/retire | docs/specs target | before/after rule | rationale | acceptance IDs |
 |---|---|---|---|---|---|
@@ -393,10 +401,12 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 | V / 原owner | 判别输入与独立关闭 |
 |---|---|
 | V-RELEASE-WAVES / T-01/03/04、T-09 | 完整同版三波/OS/985候选及AV/AC/A2R包，核真实安装/运行/身份与独立业务/数据；删一波/一App、旧来源、A2R冒AC或最小Hello冒全UI须拒。前两波不被迫测试本包。 |
-| V-RELEASE-WAVES / T-01/03/04 · D-984-09 接收 | OS-064 正式桌面 `shell/*.at` 五模块（`shell`/`desktop`/`switcher`/`notification_center`/`dashboard`）的 **AC 车道**：T-01 冻结与候选同源的 `ac_text_runtime.lib`（来源、身份与候选清单一并记）；T-03 用正式桌面入口（同 `auto-os` `test_v_shell_age.py` 的隔离方式，`AUTO_UI_ENGINE=ac`）实跑五模块并留收据；T-04 汇总。独立关闭＝五模块各留通过收据，或具名失败转新债务并登记 owner。复用 984 探针脚本 `probe_desktop_lanes.py` 的 `ac` 腿与 4s 存活判据，不新造 runner。执行入口取 OS-064 `scripts/tests/test_v_shell_age.py` 的模块构建流程：984 r19 实测，只设运行时库环境变量而不经该流程，1249 之后的候选 AC 车道仍 0/5。T-01/T-03 同时补一次 Node 根 AV+A2R 在 1249 之后候选上的端到端重跑（984 B-CLOSURE-R 指出该项目前只有归档收据的祖先核验）。 |
-
-984 B-CLOSURE 对账的其余交接行一并在此落账（984 r19 补记；只登记接收，未开工）：`D-984-03`（`ash-gui`/`ash-server` 装后 GUI 冒烟）、UK-11（OS064/HOST 安装图）、UK-12（983 打包）→ 归 T-03/T-04 汇总；关闭条件以债务台账各条为准。 |
+| V-RELEASE-WAVES / FINAL T-01/03/04 · D-984-09 | 985/B 候选已审落主后，用同版 SDK/桌面工具及 `ac_text_runtime.lib`、`ace_collections_runtime.lib` 的 in-process 构建走 OS-064 隔离桌面入口。`shell.at`、`desktop.at`、`switcher.at`、`notification_center.at`、`dashboard.at` 各自留下真实 AC 证据。五行逐项通过才关闭；失败、缺构建或证据身份不符继续记未闭，附首错及修复 owner。 |
 | V-RELEASE-RESTORE / T-08/09、T-04 | 原升级失败/回滚/旧数据与无旧链重建规则不变；所选包缺依赖/错ABI拒并保持可恢复状态，修复后再真实消费。只用dev树/旧binary/父exit0不通过。 |
+
+**D-984-09 执行入口与判据（待执行）。** 以 `auto-os/scripts/tests/test_v_shell_age.py` 的隔离模块构建和 `auto-ui-tool.exe --internal-vm-exec-ace <桌面模块>` 为准。使用 `AUTO_UI_ENGINE=ac`，显式绑定同版 `ACE_TEXT_RUNTIME_LIB`、`ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 并隔离旧模块缓存。现有脚本覆盖 `shell.at` 与三个 package 模块的 AC，`desktop.at` 现有行仅跑 AV，T-03 用同一入口、同一脚本交互和预期补它的 AC 格。每行记录命令、候选/源码/运行时身份、实际终态及真窗证据；要求退出码 0、证据 `engine=ac`、预期节点、`errors=[]` 和已渲染帧。`shell.at`/`desktop.at` 同时核原脚本触发的派发与状态读回。缺/错同源运行时、旧缓存或替换成 AV/A2R 的结果须使验收不通过。T-04 核五行结果后回填 `D-984-09` 与 `F-01` AC 分项。984 探针的 4 秒存活只用于诊断。既有 Node 根 AV+A2R 端到端复验继续随 T-01/T-03 接收。
+
+984 B-CLOSURE 对账的其余交接行一并在此落账（984 r19 补记；只登记接收，未开工）：`D-984-03`（`ash-gui`/`ash-server` 装后 GUI 冒烟）、UK-11（OS064/HOST 安装图）、UK-12（983 打包）→ 归 T-03/T-04 汇总；关闭条件以债务台账各条为准。
 
 上述由原T-01/03/08/09/04在既有安装/产品/固定组入口补负控，精确命令/版本在T-01核真实工具冻结，不新增虚构runner；独立final仍先于归档。Linux、正式性能与原平台适用性保持，不以Windows证据充Linux认证。
 
@@ -410,7 +420,7 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 | AC-PREP-TOOLS | work | 正式产品的工具/隔离安装、失败保旧和修复后重装有永久验证，未暗用开发树或切换其他产品默认 | T-02/03、T-08/09切片 / V-PREP-INSTALL |
 | AC-PREP-HANDOFF | review / merge（各自职责） | 独立切片复审后正式交来源/适用格及FINAL欠账；最终身份改变精确补验，准备结果不冒全量PASS | T-05/06切片；FINAL T-01/04与原final / V-PREP-HANDOFF |
 
-- [ ] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
+- [x] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
 
 | ID | owner_stage | 标准 | 核验 |
 |---|---|---|---|
@@ -424,7 +434,7 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 | AC-PHASE | work | §5任务阶段/实际前置及原义务→新检查/独立oracle映射齐；对应阶段required闭合，B开工已核A正式收据，无scope缩减 | V-PHASE、T-04；原独立review复核 |
 | AC-NATIVE | work | 缺自有默认provider受控失败且旧业务/数据保留；默认库与显式外库两腿值/长度/错误/释放正确，安装选择与SDK manifest/实际加载身份一致。 | T-09 / V-NATIVE；原独立review核新增义务 |
 
-- [ ] **AC-LINUX-PHASE / work**：V-LINUX-PHASE移交审查通过，Linux代码及原完整用例/oracle/增量有1063 owner，状态未冒verified；Windows本包原required验证齐全。当前Linux真实运行不再阻本包完成，未来Linux认证仍由1063承担；原独立review逐项核验。
+- [x] **AC-LINUX-PHASE / work**：V-LINUX-PHASE移交审查通过，Linux代码及原完整用例/oracle/增量有1063 owner，状态未冒verified；Windows本包原required验证齐全。当前Linux真实运行不再阻本包完成，未来Linux认证仍由1063承担；原独立review逐项核验。
 
 ### 当前目标范围验收
 
@@ -432,11 +442,11 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 |---|---|---|---|
 | AC-TARGET-SCOPE | work | 发行目标宣称、安装/默认/feature/真实dispatch依赖与985当前范围一致；Godot后置未冒支持、未充旧链后门；生产TS及旧VM/A2R退役门保持 | T-01/T-03/T-08/T-09/T-04、V-TARGET-SCOPE；原独立review逐项复核 |
 
-- [ ] **AC-B-PARITY / work**：V-B-PARITY关闭；同版三端完整能力正式来源及原安装/退役独立oracle齐，A后延不能留下；AAC实际阶段实证与完整自举签章分开。原work负责、原review核，不新增任务。
+- [x] **AC-B-PARITY / work**：V-B-PARITY关闭；同版三端完整能力正式来源及原安装/退役独立oracle齐，A后延不能留下；AAC实际阶段实证与完整自举签章分开。原work负责、原review核，不新增任务。
 
 | ID | owner_stage | 标准 | 核验 |
 |---|---|---|---|
-| AC-RELEASE-WAVES | work | 完整三UI波/OS/候选来源与各后端包/构建运行依赖可核，新增V-RELEASE-WAVES/RESTORE与全部原安装/数据/退役门齐；不能以最小A或单一后端产品签最终 | T-01/03/08/09/04，原T-05独立final、T-06/07交付 |
+| AC-RELEASE-WAVES | work | 完整三UI波/OS/候选来源与各后端包/构建运行依赖可核，V-RELEASE-WAVES/RESTORE 与全部原安装/数据/退役门齐。最终签收使用完整产品证据。D-984-09 在已审落主候选上五个桌面 AC 模块逐项有通过收据。 | T-01/03/08/09/04，原T-05独立final、T-06/07交付 |
 
 ## 8. 执行步骤
 
@@ -450,23 +460,23 @@ T-01/PREP现在就绪，不等待1068或OS064整包。某产品行冻结后，T-
 
 所有实现先核M2A-08及§5 r15相应PREP/FINAL前置；PREP不要求985/B整包已交。只读盘点不充工具/产品执行结果，阶段交付不充最终任务PASS；A接口变化回真实owner并更新受影响证据。
 
-- [ ] **T-01｜M2-B｜work｜AC-01**：核依赖与§4路径，完成§5有界全链前探、语义/支持/owner/命令冻结；输出决定摘要入本Plan，不扩大或缩减范围。 按本轮三波/OS来源合同冻结实际候选输入与后端包身份；不将本包反置为A/UI波/OS或985候选前提。 D-984-09 接收（r17）：同批冻结与候选同源的 `ac_text_runtime.lib`，记来源与身份。
+- [x] **T-01｜M2-B｜work｜AC-01**：核依赖与§4路径，完成§5有界全链前探、语义/支持/owner/命令冻结；输出决定摘要入本Plan，不扩大或缩减范围。 按本轮三波/OS来源合同冻结实际候选输入与后端包身份；不将本包反置为A/UI波/OS或985候选前提。D-984-09（FINAL）：从 985 T-06 落主收据重绑候选，同时冻结同源 AC 文本与 in-process 集合运行时和五模块源码身份。
 
-- [ ] **T-02｜M2-B｜work｜AC-02**：在§4对应producer实现§5主能力与永久正反例；先共享事实/类型/资源合同，再接实际后端，不创建平行语义分析。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **T-02｜M2-B｜work｜AC-02**：在§4对应producer实现§5主能力与永久正反例；先共享事实/类型/资源合同，再接实际后端，不创建平行语义分析。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
-- [ ] **T-03｜M2-B｜work｜AC-02/03**：完成真实consumer、目标/装配/权限/增量/失败恢复接线，保原API行为；每个适用端对独立oracle，不以模型替运行。 核V-RELEASE-WAVES与真实OS/App入口，AV/AC/A2R实际后端不可互冒。 D-984-09 接收（r17）：用正式桌面入口实跑 OS-064 桌面五模块的 AC 车道，留逐模块收据。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **T-03｜M2-B｜work｜AC-02/03**：完成真实consumer、目标/装配/权限/增量/失败恢复接线，保原API行为；每个适用端对独立oracle，不以模型替运行。 核V-RELEASE-WAVES与真实OS/App入口，AV/AC/A2R实际后端不可互冒。D-984-09（FINAL）：T-01 重绑完成后走正式桌面入口，实跑 OS-064 五模块 AC 车道，含 `desktop.at` 补验，按 §6 留逐模块证据。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
-- [ ] **T-08｜M2-B｜owner_stage: work｜AC-06**：本包只交隔离候选发行、真实安装/升级/回滚和默认切换验证；旧实现未退役时不得对外宣称v0.6/M2正式发布。消费975/970用户数据兼容合同；正式无legacy发行由987重建签章。 验证V-08；已有T-04（945–948为T-05）汇总此证据后才交独立review。
+- [x] **T-08｜M2-B｜owner_stage: work｜AC-06**：本包只交隔离候选发行、真实安装/升级/回滚和默认切换验证；旧实现未退役时不得对外宣称v0.6/M2正式发布。消费975/970用户数据兼容合同；正式无legacy发行由987重建签章。 验证V-08；已有T-04（945–948为T-05）汇总此证据后才交独立review。
 
-- [ ] **T-09｜M2-B｜owner_stage: work｜AC-07/AC-NATIVE**：在干净仓外安装入口验证新库与C/Rust自动导入SDK、预生成native运行、重定位、升级/失败回滚和默认入口；核全ABI/provider/runtime闭包及构建/运行工具清单。 验证V-09，证据汇入原最终work验证。 新增V-NATIVE：B期干净安装/升级按默认自有库与显式C/Rust外库配置分别运行，核目标provider和实际运行依赖，不从系统旧libc兼容层/开发仓暗补缺失实现；原用户数据与回滚语义保留。
+- [x] **T-09｜M2-B｜owner_stage: work｜AC-07/AC-NATIVE**：在干净仓外安装入口验证新库与C/Rust自动导入SDK、预生成native运行、重定位、升级/失败回滚和默认入口；核全ABI/provider/runtime闭包及构建/运行工具清单。 验证V-09，证据汇入原最终work验证。 新增V-NATIVE：B期干净安装/升级按默认自有库与显式C/Rust外库配置分别运行，核目标provider和实际运行依赖，不从系统旧libc兼容层/开发仓暗补缺失实现；原用户数据与回滚语义保留。
 
-- [ ] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 汇总V-RELEASE-WAVES/RESTORE及全部原门，不用最小A/Hello代最终产品/数据/三端。 D-984-09 接收（r17）：汇总桌面五模块 AC 车道收据，通过则关闭 `D-984-09`，失败则具名转新债务。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 汇总V-RELEASE-WAVES/RESTORE及全部原门，不用最小A/Hello代最终产品/数据/三端。D-984-09（FINAL）：五模块同版 AC 收据全部通过后关闭 `D-984-09` 并回填 `F-01` AC 分项；未通过的模块保持待证、具名归属。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
-- [ ] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
+- [x] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
 
-- [ ] **T-06｜M2-B｜merge｜AC-05**：review pass后核冻结并集与来源，落规范增量、合回、归档，保M1/M2证据分账。
+- [x] **T-06｜M2-B｜merge｜AC-05**：review pass后核冻结并集与来源，落规范增量、合回、归档，保M1/M2证据分账。
 
-- [ ] **T-07｜M2-B｜merge｜AC-05**：命令实际输出逐目录对账；摘要折入Plan，删除统一scope（具名未解决持有除外），刷新retention，wt-guard clean后清树/分支并核最终状态。
+- [x] **T-07｜M2-B｜merge｜AC-05**：命令实际输出逐目录对账；摘要折入Plan，删除统一scope（具名未解决持有除外），刷新retention，wt-guard clean后清树/分支并核最终状态。
 
 B收口：所有B work、原全产品/组合及A证据适用性齐→原全包独立review→正式合入/Spec/归档→输出对账/清理；各批R与全包final分别执行，不能只数批次替原AC。
 
@@ -482,6 +492,18 @@ PREP按T-01对应行→T-02工具→T-03产品→T-05/06切片独立审交。FIN
 
 
 ## 9. 复审记录
+
+### 2026-12-06 · 桌面锁文件和发行输入 PREP
+
+**根锁落主复验。** AutoMan `master@59f8edd357` 与 AutoOS `main@e201e5a4a0` 已正式快进。原锁的字节备份、工作区对账和 `--locked --offline` 依赖解析结果见 `D:/autostack/plan-artifacts/plan-986/prep/lock-handoff/root-lock-landing.md`。正式来源为 AutoLang `df226395df`、AutoUI `master@deb0d92164`，AutoMan `mpv-widget` 与 `ace-candidate`、AutoOS `ace-min` 三项均通过。AutoUI 工作分支 `fix/av-desktop-run` 启用默认 `ace-vue` 需要配套 AutoMan 锁提交 `a3c901d9d2`，两条依赖图已独立验证，随该 UI 功能进入正式分支时接收。实际桌面重建留给同版候选。
+
+首轮 PREP 在 `lang-986` 的隔离分支提交两份桌面根锁，`desktop.ps1 -Track iced -AceMin -DryRun` 回显三条 `--locked` 构建，三仓对应特性与 AutoMan `ace-candidate` 的锁定离线依赖解析均通过。两仓主检出当时各有 `Cargo.lock` 改动，Git 拒绝首次快进。独立 Core 安装 profile 的锁修复 `3455c7bca2` 单列。首轮收据 `D:/autostack/plan-artifacts/plan-986/prep/lock-handoff/receipt.md`。
+
+1068 七份归档规范哈希和 OS-064 归档来源已核对。`D-984-09` 的桌面五模块 AC 探针需要同一候选源绑定文本与进程内集合静态库，并使用对应的 OS 源。Windows `ash` 隔离安装包哈希匹配历史收据，隔离提交 `47222a44` 未进入 AutoShell `main`，其默认引擎补丁也无等价补丁。复核 `d86b27a9` 和现行 `main` 的 `script_engine_flag` 均显示无参数时使用 `ScriptEngine::AutoVm`。主线默认切换仍待原 owner 交付。发行输入收据 `D:/autostack/plan-artifacts/plan-986/prep/lock-handoff/release-inputs.md`。`IF-986-PREP` 整体交接仍待验，FINAL 等候 985 T-06 签发。
+
+### 2026-12-06 · 明确 D-984-09 的 FINAL 开工与验收（r18）
+
+`stage: new/revision | PLAN-986 r18 | outcome: pass（计划静态核对） | next: 等 985/B 候选已审落主后，从 T-01 重绑候选`。按用户裁定沿 r17 与 984 §10 已确认的归属修订，参照 OS-064 `test_v_shell_age.py` 的实际入口，补明 `desktop.at` 的 AC 验收。未执行运行验证，`D-984-09` 仍 OPEN，原 9 个任务与勾选保持。
 
 ### 2026-12-06 · 接收 D-984-09（r17，簿记；未执行）
 
@@ -643,6 +665,8 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 
 ## 10. 待澄清事项
 
+**当前 FINAL 待项。** 985/B T-06 首次交付已审落主候选时，从 T-01 重绑，T-02/03 补差及桌面 AC 补证，T-08/09 执行全量安装、升级、回滚和默认切换，随后走 T-04、独立复审与交付。`D-984-09` 归 986，接候选前只保留待验证记录。
+
 ### r15执行就绪与后续决定
 
 PREP入口已经本轮用户确认，不等待985/B或再次确认准备方向；本次仅修订，未来work按T-01核工具/产品实际来源。封包格式复用、安装事务入口和测试落点由T-01/02有界调查决定，等价内部实现无需重复审批。只有真实范围、兼容承诺或预算变更才提出具名决定；未知产品行回原owner并保留FINAL欠账，不阻其他就绪准备切片。FINAL仍须985/B完整候选；不把1068/OS064自报完成替该收据。
@@ -658,3 +682,14 @@ T-01负责未决实现策略/平台provider/真实入口和资源门，缺决定
 - **Linux x64 候选与实装验证**：WSL2 Ubuntu 22.04（`x86_64-unknown-linux-gnu`），独立安装路径 `/home/visus/ash-install-086/bin/ash`（SHA-256 `e1896530f41731e3efad9c4947a04623872ded568cf322d5be0668bfeb743473`）。`ace_repl_linux` 3/3（V-01 文件/stdin 输出 `42`、PTY `source`/提示符/F2/Ctrl+O 共享会话且 `ASH_AUTOVM_TRACE` 为空；V-02 Ctrl+C 回收子进程 PID、`--read-only` 零副作用拒绝；V-03 `--script-engine autovm` 正对照观察到 `initialize`/`register`/`dispatch`）与 `ace_script` 25/25 通过；AutoLang `auto-lang-ace-host --lib` 1/1、`ace-av-core --lib shell_host` 18/18 通过。
 - **Windows x64 回归**：`ace_script` 27/27、`ace_repl` 6/6、`auto-lang-ace-host --lib` 1/1、`ace-av-core --lib shell_host` 18/18 通过；`auto-shell --lib` 760/761（唯一失败 `shell::tests::test_auto_expression_execution` 为既有 AutoVM `<obj#4000000>` 基线差异）。
 - **适用入口与待验**：Linux/Windows CLI `-s`、`<script>`、REPL 提示符、F2、Ctrl+O 显式 `--script-engine av` 就绪；macOS 缺实机设备，保留为待实机验证。
+
+## 11. 收尾验证与复审记录（2026-12-07 FINAL）
+
+- **独立复审结论**：`VERDICT: approved`（`docs/plans/reports/986-independent-review.md`）；交付报告：`docs/plans/reports/986-delivery.md`；规范沉淀：`docs/specs/ace-migration/m2-release.md`（SHA-256 `25e1fd2d2b645401`）、`replacement-scope-and-evidence.md`、`assembly-manifest.md`。
+- **六仓落主（`--ff-only`）**：`auto-lang@8f87f9fd6c`、`auto-man@72f2f0d`、`auto-web@243b9b1`、`auto-musk@aeaabe6`、`auto-shell@7893b93`、`auto-os@7ab9d08`。
+- **关键实证摘要**：
+  - 986 `auto.exe`（`--features ace-candidate`）SHA-256 `a336a9b0244df849bf0a910b8e504b9c10c75a85af77425f93e89b99d66c70a9`；同源 `ac_text_runtime.lib` `A2E92558...`（1.45s）、`ace_collections_runtime.lib` `41105CDF...`（2.94s）。
+  - `test_install_transaction.py` 12/12（0.36s）、`run_t08_e2e.py` 11/11、`run_ac_build_e2e.py` 7/7（System32-only PATH + 无开发树）、`run_step43.py`（`AC-CFG-HANDOFF` 0.212s + `AC-TARGET-SCOPE` 26 Vue 文件 + `godot` `ace.target/deferred`）。
+  - `test_v_shell_age.py --strict-shell` 22/22（`D-984-09` 5/5 桌面模块 `ac` 车道）；`auto-shell` `ace_repl` 7/7、`ace_script` 27/27、`examples_parity` 4/4、`examples_smoke` 1/1、`script_engine_selection` 7/7（`D-984-03`）。
+  - `ace-abi` `f0_t16_mix07` 2/2（5.42s）；`ace-m2-build` `sdk_identity` 5/5、`sdk_install` 8/8、`sdk_pack` 10/10；固定组 `ace-m2-build`/`ace-artifacts`/`generated-delivery-controls`/`integration` 全 PASS；`master` 上 `obligation_ledger` 8/8 PASS（0.12s，152 landed / 10 pending / 0 inflight）。
+- **具名移交**：Linux 标准库验证记为 `deferred-required / NOT_RUN (owner=PLAN-1063)`；`S-25`/`A-11`/`B-10`/`C-08`/`F-15`/`K-02`/`K-03` 与 `C:/Users/zhaop/.auto` 清理、旧链退役及 M2 最终签章移交 `PLAN-987`。

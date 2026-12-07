@@ -20,8 +20,8 @@
 //! - `stage-test-contract.tsv` — stage-driver / cross-repo handoff rules.
 //!
 //! Admission families (frozen by PLAN-1044 §6, V-01..V-06):
-//! - identity: every pinned file must exist at its sha16 prefix; a stale
-//!   or forged receipt is RED;
+//! - identity: the frozen M2-A receipt bytes and the whole-file source/spec
+//!   pins must match their digests; a stale or forged receipt is RED;
 //! - completeness: dropping any CS/CL/supply/stage/subject/bridge row is
 //!   RED with the missing row id named — the denominator cannot shrink;
 //! - vocabulary: disposition/phase/kind/authority values are frozen; a
@@ -33,6 +33,7 @@
 //!   MIR-machine backend retention still admits;
 //! - evidence honesty: a pending/inflight row citing a receipt is RED.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Contract schema identity (wire/format version).
@@ -60,11 +61,18 @@ pub const SUBJECT_AUTHORITIES: [&str; 4] =
     ["auto", "auto-driver", "rust-retained", "rust-reference"];
 pub const RECEIPT_ROOTS: [&str; 2] = ["docs/specs/", "docs/plans/archive/"];
 
+const A_RECEIPT_ROW: &str = "profile.identity.a-receipt";
+const A_RECEIPT_PATH: &str = "docs/specs/ace-migration/m2-certification.md";
+// The complete blob at 95c7fbad85 is the M2-A receipt. Later records can
+// follow it in the same spec without changing the identity of the A receipt.
+const A_RECEIPT_BYTE_COUNT: usize = 6217;
+const A_RECEIPT_SHA256: &str = "045340642830E6B0941B7B743B7410F3E61680CC6901661F10BBD7593E767665";
+
 /// The frozen identity row set (V-01/V-02: deleting an A-merged identity
 /// row is RED).
 pub fn identity_rows() -> Vec<String> {
     [
-        "profile.identity.a-receipt",
+        A_RECEIPT_ROW,
         "profile.identity.design59",
         "profile.identity.roadmap",
         "profile.identity.source-mod",
@@ -272,8 +280,37 @@ pub struct AdmissionReport {
     pub stage_rows: usize,
 }
 
-fn sha16_hex(bytes: &[u8]) -> String {
+fn sha256_hex(bytes: &[u8]) -> String {
     auto_test_case::sha256::hex(&auto_test_case::sha256::sha256(bytes))
+}
+
+fn check_frozen_a_receipt(mut source: impl Read) -> Result<(), String> {
+    let mut bytes = [0; A_RECEIPT_BYTE_COUNT];
+    source.read_exact(&mut bytes).map_err(|e| {
+        format!("{A_RECEIPT_ROW}: cannot read {A_RECEIPT_BYTE_COUNT} M2-A receipt bytes: {e}")
+    })?;
+    let actual = sha256_hex(&bytes);
+    if !actual.eq_ignore_ascii_case(A_RECEIPT_SHA256) {
+        return Err(format!(
+            "{A_RECEIPT_ROW}: frozen M2-A receipt sha256 mismatch: pinned `{A_RECEIPT_SHA256}` actual `{actual}`"
+        ));
+    }
+    Ok(())
+}
+
+fn check_a_receipt_pin(value: &str, root: &Path) -> Result<(), String> {
+    let (path, pinned) = value
+        .rsplit_once(':')
+        .ok_or_else(|| format!("{A_RECEIPT_ROW}: identity `{value}` is not `path:sha16`"))?;
+    if path != A_RECEIPT_PATH || !pinned.eq_ignore_ascii_case(&A_RECEIPT_SHA256[..16]) {
+        return Err(format!(
+            "{A_RECEIPT_ROW}: expected frozen identity `{A_RECEIPT_PATH}:{}`, got `{value}`",
+            &A_RECEIPT_SHA256[..16]
+        ));
+    }
+    let source = std::fs::File::open(root.join(path))
+        .map_err(|e| format!("{A_RECEIPT_ROW}: identity `{path}` unreadable: {e}"))?;
+    check_frozen_a_receipt(source)
 }
 
 /// A `path:sha16` pin whose file must exist at the pinned hash prefix.
@@ -294,7 +331,7 @@ fn check_path_pin(
     let full = workspace_root.join(path);
     let bytes =
         std::fs::read(&full).map_err(|e| format!("{row_id}: identity `{path}` unreadable: {e}"))?;
-    let actual = sha16_hex(&bytes);
+    let actual = sha256_hex(&bytes);
     // Hex pins are case-insensitive (PowerShell/lowercase tooling differ).
     if !actual
         .to_ascii_lowercase()
@@ -369,12 +406,16 @@ fn validate_profile(text: &str, root: &Path) -> Result<AdmissionReport, String> 
                     ));
                 }
                 seen_identity.push(row_id.clone());
-                check_path_pin(
-                    &value,
-                    root,
-                    &row_id,
-                    &["docs/specs/", "docs/design/", "experimental/"],
-                )?;
+                if row_id == A_RECEIPT_ROW {
+                    check_a_receipt_pin(value, root)?;
+                } else {
+                    check_path_pin(
+                        value,
+                        root,
+                        &row_id,
+                        &["docs/specs/", "docs/design/", "experimental/"],
+                    )?;
+                }
                 report.identity_rows += 1;
             }
             "profile" => {
@@ -901,7 +942,7 @@ fn read_contract(root: &Path, file: &str) -> Result<String, String> {
 }
 
 /// Validate the whole frozen contract set. All identity pins must resolve
-/// at their pinned sha16; every denominator row must be present exactly
+/// to their pinned contents; every denominator row must be present exactly
 /// once; vocabulary/ownership/trust rules must hold. This is contract
 /// admission (V-01..V-06), not a bootstrap PASS.
 pub fn validate_all(workspace_root: &Path) -> Result<AdmissionReport, String> {
@@ -990,6 +1031,51 @@ mod tests {
             .iter()
             .map(|f| (f.to_string(), real_text(f)))
             .collect()
+    }
+
+    #[test]
+    fn a_receipt_admits_original_bytes_and_appended_records() {
+        let root = root();
+        let profile = real_text("contract-profile.tsv");
+        let row = profile
+            .lines()
+            .find(|line| line.split('\t').next() == Some(A_RECEIPT_ROW))
+            .expect("A receipt identity row");
+        let partial_profile = format!("{PROFILE_HEADER}\n{row}");
+        let err = validate_profile(&partial_profile, &root).expect_err("only the A identity row");
+        assert!(
+            err.starts_with("contract-profile missing identity row(s): profile.identity.design59"),
+            "{err}"
+        );
+
+        let spec = std::fs::read(root.join(A_RECEIPT_PATH)).expect("certification spec");
+        let original = &spec[..A_RECEIPT_BYTE_COUNT];
+        check_frozen_a_receipt(original).expect("historical A receipt");
+        let appended = [original, b"\n## PLAN-985 B candidate\n"].concat();
+        check_frozen_a_receipt(appended.as_slice()).expect("A receipt with a B record");
+    }
+
+    #[test]
+    fn a_receipt_rejects_tampered_bytes_or_rebound_identity() {
+        let root = root();
+        let spec = std::fs::read(root.join(A_RECEIPT_PATH)).expect("certification spec");
+        let truncated = &spec[..A_RECEIPT_BYTE_COUNT - 1];
+        let err = check_frozen_a_receipt(truncated).expect_err("truncated A receipt");
+        assert!(err.contains("cannot read 6217 M2-A receipt bytes"), "{err}");
+
+        let mut edited = spec;
+        edited[A_RECEIPT_BYTE_COUNT - 1] ^= 1;
+        let err = check_frozen_a_receipt(edited.as_slice()).expect_err("edited A receipt");
+        assert!(err.contains("frozen M2-A receipt sha256 mismatch"), "{err}");
+
+        let forged = sha256_hex(&edited[..A_RECEIPT_BYTE_COUNT]);
+        let identity = format!("{A_RECEIPT_PATH}:{}", &forged[..16]);
+        let err = check_a_receipt_pin(&identity, &root).expect_err("re-pinned A receipt");
+        assert!(err.contains("expected frozen identity"), "{err}");
+
+        let identity = format!("docs/specs/alternate.md:{}", &A_RECEIPT_SHA256[..16]);
+        let err = check_a_receipt_pin(&identity, &root).expect_err("redirected A receipt");
+        assert!(err.contains("expected frozen identity"), "{err}");
     }
 
     /// V-01: the complete legal contract set admits — every identity pin

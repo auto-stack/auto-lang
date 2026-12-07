@@ -11,6 +11,12 @@
         use std.sysplat_lnx.pf_read_some_deadline
         use std.sysplat_lnx.pf_write_some_deadline
     }
+    Mac -> {
+        use std.sysplat_mac.pf_read_some
+        use std.sysplat_mac.pf_write_some
+        use std.sysplat_mac.pf_read_some_deadline
+        use std.sysplat_mac.pf_write_some_deadline
+    }
 }
 use std.time.sleep_ms
 

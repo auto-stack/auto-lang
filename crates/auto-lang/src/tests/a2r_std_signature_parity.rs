@@ -193,7 +193,8 @@ fn pairs() -> Vec<(&'static str, PairOpt)> {
                 qualified_methods: true,
                 renames: &[],
                 allow_only_at: &[],
-                allow_only_rs: &[],
+                // PLAN-113: The Rust host bridge resets sticky diagnostics per operation.
+                allow_only_rs: &["clear_error"],
             },
         ),
         (

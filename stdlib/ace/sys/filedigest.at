@@ -21,6 +21,14 @@
         use std.sysplat_lnx.buf_free
         use std.sysplat_lnx.OPEN_READ
     }
+    Mac -> {
+        use std.sysplat_mac.pf_open
+        use std.sysplat_mac.pf_read_some
+        use std.sysplat_mac.pf_close
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+        use std.sysplat_mac.OPEN_READ
+    }
 }
 
 use std.digest.sha256_new

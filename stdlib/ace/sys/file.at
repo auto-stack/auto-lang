@@ -62,6 +62,32 @@
         use std.sysplat_lnx.OPEN_EXCLUSIVE
         use std.sysplat_lnx.OPEN_APPEND
     }
+    Mac -> {
+        use std.sysplat_mac.pf_open
+        use std.sysplat_mac.pf_read_some
+        use std.sysplat_mac.pf_write_some
+        use std.sysplat_mac.pf_seek_set
+        use std.sysplat_mac.pf_tell
+        use std.sysplat_mac.pf_size
+        use std.sysplat_mac.pf_mtime_ms
+        use std.sysplat_mac.pf_flush
+        use std.sysplat_mac.pf_close
+        use std.sysplat_mac.pf_attrs
+        use std.sysplat_mac.pf_delete
+        use std.sysplat_mac.pf_mkdir
+        use std.sysplat_mac.pf_rmdir
+        use std.sysplat_mac.pf_replace
+        use std.sysplat_mac.pf_publish
+        use std.sysplat_mac.pf_dir_names
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+        use std.sysplat_mac.OPEN_READ
+        use std.sysplat_mac.OPEN_WRITE
+        use std.sysplat_mac.OPEN_CREATE
+        use std.sysplat_mac.OPEN_TRUNCATE
+        use std.sysplat_mac.OPEN_EXCLUSIVE
+        use std.sysplat_mac.OPEN_APPEND
+    }
 }
 
 use std.bytes.decode_utf8

@@ -51,45 +51,18 @@ pub fn build_direct_ac_linux(
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
-        return LinuxAcBuildOutcome::Error {
-            code: "mn.unsupported.input-size".into(),
-            message: format!("source is {} bytes, above the frozen input cap", src.len()),
-        };
+        return oversized(src.len());
     }
     match recipe {
         "ac/mir-native-scalar-v1" => {
             let compiled = match driver::compile_escalating(src, caps) {
                 Ok(c) => c,
-                Err(failure) => {
-                    let err = sd::mn_error_from_compile_failure(
-                        src,
-                        "mn.at",
-                        failure,
-                        sd::Operation::cold(src),
-                    );
-                    return LinuxAcBuildOutcome::Diagnosed {
-                        code: err.code().to_string(),
-                        message: err.message().to_string(),
-                        source_error: err.source_diagnostic().cloned(),
-                    };
-                }
+                Err(failure) => return diagnosed(src, "mn.at", failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
-            let module = match ace_lowering::lower_checked_auto_language(
-                compiled.checked(),
-                entry,
-                snapshot,
-            ) {
-                Ok(m) => m,
-                Err(e) => {
-                    return LinuxAcBuildOutcome::Error {
-                        code: "mn.unsupported.adapter".into(),
-                        message: format!("{e:?}"),
-                    };
-                }
-            };
             build_module_elf(
-                module,
+                compiled.checked(),
+                snapshot,
                 entry,
                 workdir,
                 out_elf,
@@ -101,36 +74,12 @@ pub fn build_direct_ac_linux(
         "ac/mir-native-language-v1" => {
             let compiled = match driver::compile_language(src, "mn.at", caps) {
                 Ok(c) => c,
-                Err(failure) => {
-                    let err = sd::mn_error_from_compile_failure(
-                        src,
-                        "mn.at",
-                        failure,
-                        sd::Operation::cold(src),
-                    );
-                    return LinuxAcBuildOutcome::Diagnosed {
-                        code: err.code().to_string(),
-                        message: err.message().to_string(),
-                        source_error: err.source_diagnostic().cloned(),
-                    };
-                }
+                Err(failure) => return diagnosed(src, "mn.at", failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
-            let module = match ace_lowering::lower_checked_auto_language(
-                compiled.checked(),
-                entry,
-                snapshot,
-            ) {
-                Ok(m) => m,
-                Err(e) => {
-                    return LinuxAcBuildOutcome::Error {
-                        code: "mn.unsupported.adapter".into(),
-                        message: format!("{e:?}"),
-                    };
-                }
-            };
             build_module_elf(
-                module,
+                compiled.checked(),
+                snapshot,
                 entry,
                 workdir,
                 out_elf,
@@ -146,8 +95,78 @@ pub fn build_direct_ac_linux(
     }
 }
 
+/// PLAN-1251: the multi-file twin of `build_direct_ac_linux`. The entry
+/// source and its sibling modules ride exactly the `project` map the Windows
+/// parent hands `mn-worker` (`request_language_project`): the same project
+/// front door, language lowering, ELF emission and link as the single-file
+/// path.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_project(
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let total_bytes: usize = files.values().map(|s| s.len()).sum();
+    if total_bytes > config::MAX_INPUT_BYTES {
+        return oversized(total_bytes);
+    }
+    let Some(entry_src) = files.get(entry_path) else {
+        return LinuxAcBuildOutcome::Error {
+            code: "mn.worker.request".into(),
+            message: format!("project entry path `{entry_path}` is not among the project files"),
+        };
+    };
+    let snapshot = fnv1a64(entry_src.as_bytes());
+    let compiled = match driver::compile_language_project(entry_path, files, caps) {
+        Ok(c) => c,
+        Err((failing_path, failing_src, failure)) => {
+            return diagnosed(&failing_src, &failing_path, failure)
+        }
+    };
+    build_module_elf(
+        compiled.checked(),
+        snapshot,
+        entry,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        lang_nonce,
+    )
+}
+
+fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
+    LinuxAcBuildOutcome::Error {
+        code: "mn.unsupported.input-size".into(),
+        message: format!("source is {bytes} bytes, above the frozen input cap"),
+    }
+}
+
+fn adapter_error(e: &ace_lowering::AdapterError) -> LinuxAcBuildOutcome {
+    LinuxAcBuildOutcome::Error {
+        code: "mn.unsupported.adapter".into(),
+        message: format!("{e:?}"),
+    }
+}
+
+fn diagnosed(src: &str, path: &str, failure: sd::CompileFailure) -> LinuxAcBuildOutcome {
+    let err = sd::mn_error_from_compile_failure(src, path, failure, sd::Operation::cold(src));
+    LinuxAcBuildOutcome::Diagnosed {
+        code: err.code().to_string(),
+        message: err.message().to_string(),
+        source_error: err.source_diagnostic().cloned(),
+    }
+}
+
 fn build_module_elf(
-    module: MirModule,
+    checked: &ace_core::verify::CheckedModule,
+    snapshot: u64,
     entry: &str,
     workdir: &Path,
     out_elf: &Path,
@@ -155,13 +174,38 @@ fn build_module_elf(
     collections_lib_linux: &Path,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    let res = if collections::module_has_collections_instructions(&module)
+    let module = match ace_lowering::lower_checked_auto_language(checked, entry, snapshot) {
+        Ok(m) => m,
+        Err(e) => return adapter_error(&e),
+    };
+    // The same three routes the Windows language arm picks, in its order
+    // (`driver.rs` `run_arm`): closures, collections/dynamic-value, generic.
+    let nonce = lang_nonce;
+    let res = if driver::closures::module_has_closure_instructions(&module) {
+        build_closures_elf(
+            checked,
+            snapshot,
+            entry,
+            workdir,
+            out_elf,
+            collections_lib_linux,
+            nonce,
+        )
+        .map(|lang_err| ("closures", lang_err))
+    } else if collections::module_has_collections_instructions(&module)
         || collections::module_has_dynamic_value_face(&module)
     {
-        build_collections_elf(&module, entry, workdir, out_elf, collections_lib_linux, lang_nonce)
-            .map(|lang_err| ("collections", lang_err))
+        build_collections_elf(
+            &module,
+            entry,
+            workdir,
+            out_elf,
+            collections_lib_linux,
+            nonce,
+        )
+        .map(|lang_err| ("collections", lang_err))
     } else {
-        build_generic_elf(&module, entry, workdir, out_elf, text_lib_linux, lang_nonce)
+        build_generic_elf(&module, entry, workdir, out_elf, text_lib_linux, nonce)
             .map(|lang_err| ("generic", lang_err))
     };
     match res {
@@ -178,6 +222,80 @@ fn build_module_elf(
             message: err.message().to_string(),
         },
     }
+}
+
+/// PLAN-1251: the closures route of the ordinary language arm — the twin of
+/// the Windows `run_arm` closures branch (`units_from_checked_with_platform`
+/// with `is_language`, linked through the collections runtime). The same ELF
+/// unit/wrapper emitters the PLAN-1063 stdlib builder already uses on Linux.
+fn build_closures_elf(
+    checked: &ace_core::verify::CheckedModule,
+    snapshot: u64,
+    entry: &str,
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    lang_nonce: u64,
+) -> Result<bool, MnError> {
+    let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+    let units = driver::closures::units_from_checked_with_platform(
+        checked, snapshot, &caps, true, false, entry,
+    )?;
+    let entry_meta = driver::closures::check_closures_interfaces(&units, entry, true, true, false)?;
+    let lang_err = units.iter().any(collections_lower::module_has_error_edges);
+    if lang_err {
+        console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )?;
+    }
+    let lang_nonce = if lang_nonce != 0
+        && console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )
+        .is_ok()
+    {
+        lang_nonce
+    } else {
+        0
+    };
+    let mut objects = Vec::with_capacity(units.len() + 3);
+    for (i, unit) in units.iter().enumerate() {
+        let obj = crate::closures_lower::emit_unit_elf_language_with(unit, lang_err)?;
+        objects.push(ObjectInput {
+            name: format!("mn-closures-unit-{i}"),
+            bytes: obj.bytes,
+        });
+    }
+    objects.push(ObjectInput {
+        name: "mn-linux-support".into(),
+        bytes: linux_support::emit_linux_support_object()?,
+    });
+    if lang_err {
+        objects.push(ObjectInput {
+            name: "mn-lang-error-shim-elf".into(),
+            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+        });
+    }
+    let knobs = WrapperKnobs {
+        lang_error: lang_err,
+        lang_nonce,
+        ..WrapperKnobs::default()
+    };
+    let wrapper = collections_lower::emit_wrapper_elf(&entry_meta.symbol, &knobs)?;
+    let linked = link_driver::link_elf_with_libs(
+        &objects,
+        &wrapper,
+        MnOsTarget::LinuxGnu.link_entry(),
+        workdir,
+        &[collections_lib_linux.to_path_buf()],
+        "plan1251-linux-language-closures",
+    )?;
+    publish_and_audit(&linked.exe_path, out_elf)?;
+    Ok(lang_err)
 }
 
 fn build_generic_elf(
@@ -308,7 +426,21 @@ fn build_collections_elf(
     let sig = entry_unit
         .sig_of(entry_unit.funcs[0].sig)
         .ok_or_else(|| MnError::Unsupported("entry", format!("entry `{entry}` has no signature")))?;
+    // PLAN-1251: mirror the Windows language lane (`collections_driver.rs`
+    // `use_lang_nonce`). A language-lane nonce lets the collections runtime
+    // report an authenticated runtime trap (`MN-LANG-TRAP <nonce> …`) and
+    // lets a Dyn entry publish Str/List/Object result frames through
+    // `DynAuto`; without it a trap is only the bare exit 70.
+    let lang_nonce_active = lang_nonce != 0
+        && console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )
+        .is_ok();
+    let lang_nonce = if lang_nonce_active { lang_nonce } else { 0 };
     let exit_mode = match entry_unit.types.get(sig.result as usize) {
+        Some(MirType::Dyn) if lang_nonce_active => ExitMode::DynAuto,
         Some(MirType::Dyn) => {
             let layouts = crate::collections_layout::descriptors(entry_unit)?;
             let idx = entry_unit
@@ -355,6 +487,7 @@ fn build_collections_elf(
     let entry_symbol = symbols::function_symbol(&entry_unit.owner, entry);
     let knobs = WrapperKnobs {
         lang_error: lang_err,
+        lang_nonce,
         ..WrapperKnobs::default()
     };
     let wrapper = match exit_mode {

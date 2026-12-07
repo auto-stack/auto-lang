@@ -100,6 +100,10 @@ path = "tests/a2r_language_lane_1117.rs"
 name = "a2r_replacement_receipt_1117"
 path = "tests/a2r_replacement_receipt_1117.rs"
 
+[[test]]
+name = "retirement_gate_987"
+path = "tests/retirement_gate_987.rs"
+
 [dev-dependencies]
 # PLAN-1123: the test peers' real loopback TLS server (test-only; the
 # provider's own TLS comes from its pinned `dep` annotations).

@@ -976,7 +976,7 @@ pub fn sqlite_version_of(sqlite_dir: &Path) -> Result<String, String> {
 pub fn locate_pinned_sqlite(expected: &str) -> Result<PathBuf, String> {
     let home = std::env::var("USERPROFILE")
         .map_err(|_| "f0.sqlite-missing: no USERPROFILE".to_string())?;
-    let src_root = PathBuf::from(home).join(".cargo/registry/src");
+    let src_root = PathBuf::from(&home).join(".cargo/registry/src");
     let mut candidates = Vec::new();
     if let Ok(mirrors) = std::fs::read_dir(&src_root) {
         for mirror in mirrors.flatten() {
@@ -998,10 +998,82 @@ pub fn locate_pinned_sqlite(expected: &str) -> Result<PathBuf, String> {
             return Ok(dir.clone());
         }
     }
+    // Offline fallback: if only the .crate archive is present in
+    // `.cargo/registry/cache`, extract `sqlite3.c` + `sqlite3.h` from the
+    // matching archive into a deterministic temp staging directory so
+    // `verify_sqlite_pin` still validates content unchanged.
+    let cache_root = PathBuf::from(&home).join(".cargo/registry/cache");
+    let stage_dir = std::env::temp_dir().join(format!("ace-sqlite-pin-{expected}"));
+    if sqlite_version_of(&stage_dir).as_deref() == Ok(expected)
+        && stage_dir.join("sqlite3.c").is_file()
+    {
+        return Ok(stage_dir);
+    }
+    let mut cache_crates = Vec::new();
+    if let Ok(mirrors) = std::fs::read_dir(&cache_root) {
+        for mirror in mirrors.flatten() {
+            if let Ok(entries) = std::fs::read_dir(mirror.path()) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.starts_with("libsqlite3-sys-") && name.ends_with(".crate") {
+                        cache_crates.push(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    for crate_path in &cache_crates {
+        let Some(stem) = crate_path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+        else {
+            continue;
+        };
+        let header_member = format!("{stem}/sqlite3/sqlite3.h");
+        let Ok(out) = std::process::Command::new("tar")
+            .arg("-xOf")
+            .arg(crate_path)
+            .arg(&header_member)
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        let header_text = String::from_utf8_lossy(&out.stdout);
+        let matches_pin = header_text.lines().any(|line| {
+            let trimmed = line.trim();
+            trimmed.starts_with("#define")
+                && trimmed.contains("SQLITE_VERSION")
+                && trimmed.contains(&format!("\"{expected}\""))
+        });
+        if !matches_pin {
+            continue;
+        }
+        let _ = std::fs::create_dir_all(&stage_dir);
+        let source_member = format!("{stem}/sqlite3/sqlite3.c");
+        let Ok(src_out) = std::process::Command::new("tar")
+            .arg("-xOf")
+            .arg(crate_path)
+            .arg(&source_member)
+            .output()
+        else {
+            continue;
+        };
+        if src_out.status.success()
+            && std::fs::write(stage_dir.join("sqlite3.h"), &out.stdout).is_ok()
+            && std::fs::write(stage_dir.join("sqlite3.c"), &src_out.stdout).is_ok()
+            && sqlite_version_of(&stage_dir).as_deref() == Ok(expected)
+        {
+            return Ok(stage_dir);
+        }
+    }
     Err(format!(
-        "f0.sqlite-missing: no SQLite {expected} under {} ({} registry candidates scanned)",
+        "f0.sqlite-missing: no SQLite {expected} under {} ({} registry candidates, {} cached crates scanned)",
         src_root.display(),
-        candidates.len()
+        candidates.len(),
+        cache_crates.len()
     ))
 }
 

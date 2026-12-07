@@ -737,7 +737,7 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 ### PLAN-1146 的 W1 U03 接收（Windows AV/Iced，015-notes）
 
-原入口为 `examples/ui/015-notes/src/front/app.at`，经 `ace_node_desktop_window --project … --back-origin http://127.0.0.1:8080` 进入受检 AGE 包面；后端是应用自己的生成 Rust 服务（`auto service --server rust`，自示例目录启动）。原入口、回放命令与两仓交付身份见 [PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md) §9 round 7；适配清单见下文「015 Notes 原样装载的包面适配」。
+原入口为 `examples/ui/015-notes/src/front/app.at`，经 `ace_node_desktop_window --project … --back-origin http://127.0.0.1:8080` 进入受检 AGE 包面；后端是应用自己的生成 Rust 服务（`auto service --server rust`，自示例目录启动）。原入口、回放命令与两仓交付身份见 [PLAN-1146](../../plans/archive/1146-age-component-notes-015-av-replay.md) §9 round 7；适配清单见下文「015 Notes 原样装载的包面适配」。
 
 | W1 原入口 | 验证结果 |
 |---|---|
@@ -1295,7 +1295,7 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 
 ## 015 Notes 原样装载的包面适配（PLAN-1146，2026-11-27）
 
-> 来源：[PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md)。
+> 来源：[PLAN-1146](../../plans/archive/1146-age-component-notes-015-av-replay.md)。
 > 本节只写**已验行为与边界**。原源零改动，下列适配全部发生在宿主 prep、宿主入口与
 > 三处编译器规则上。
 >
@@ -1306,6 +1306,7 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 > 后端是应用自己的生成 Rust 服务（`auto service --server rust`，自 `examples/ui/015-notes`
 > 启动）。进程内的旧 VM 后端替身对记录列表回 `[null, …]`，不可用于本例；
 > `auto service --server av` 不接受 `api.at` 的 `pub` 项，本例未用。
+> **入口已变（2026-12-07 复核）**：`ace_node_desktop_window` 此后移除了 `--back-origin`，默认拓扑是「合并」（进程内受检后端、零 TCP）。当前入口为 `--project …/015-notes/src/front/app.at`，复核结果：退出 0、`frames_rendered=6`、`errors=[]`（装载级；六类 handler 链的交互收据仍取自上面的 `--back-origin` 入口）。
 
 ### 宿主 prep（auto-ui `ace_source_prep` / `ace_widget_packages`）
 
@@ -1349,8 +1350,10 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 - `view fn` 内联：实参表达式按出现次数重复内联（无一次性求值）；无逗号换行的对象条目不加引号。
 - 字符串字面量拼整数按字段名并集匹配，另一记录的同名字符串字段会被误加 `.to_string()`；`var f str = .field` 的声明即初始化写法不在克隆规则内。
 - GET/DELETE 查询值没有 URL 编码；记录同一性共享与 `Dyn` 列表在 `set`/`insert` 处的拷贝没有端到端用例。
+- 以上几条 prep 适配的限制连同 `view fn` 实参无一次性求值、`var f str = .field` 不在克隆规则内，在册为 [D-1146-02](../../plans/KNOWN-DEBT-AND-RISKS.md)（遇到实际语料触发时连同用例一并修）。
 - 存入后仍要读的局部列表的边界：只看 handler 顶层语句，嵌套块里的存入不改写；「之后再出现」按名字匹配——存入之后对该局部的 `push` 也会触发拷贝，此时模型字段里是存入当时的快照，看不到后续 `push`（与 VM 的引用别名语义不同）；改写发生时会丢失 handler 臂之间的注释与空行。
 - 赋值位置的只读槽拷贝只接顶层赋值（对象键赋值 `obj["k"] = .tags` 另经容器写入规则拷贝）；可选记录成员赋值（`x.f = .tags`）走另一条路径，不做拷贝。
+- **只对包面 `--project` 有效**。组件面 `--source` 装载 015 没有收据：场景重放车道对没有受检承载的 handler 调用报 `handler calls require a declared widget message, same-unit store method, or checked list operation`，回放车道不展开同组件的 handler 调用（PLAN-1146 T-04，按 2026-11-27 裁定不做，触发条件「有页的 handler 无法靠点击触达」未出现）。**2026-12-07 PLAN-1254 更新**：单元源组件面上 store handler 体内不带限定的自调用 `.Msg(…)` 现已归一成 `Store.<Msg>(…)` 并按 store 内联展开（`normalize_store_self_calls`，走 PLAN-116/105 既有通道；形参/局部量/循环变量遮蔽与宿主裸调用同名时不改写；未声明调用名、递归、实参数不符仍具名拒）。015 的 `--source` **仍未装载**（退出 4、同一句诊断）：实测其自调用抵达内联时已是 `store.<Msg>()`，首错是 store handler 体内对 `use back.api` 后端函数的调用 `update_note(…).await`——回放车道没有后端提供方，属另一类缺口（曾记 KNOWN-DEBT D-1254-01）。**2026-12-07 PLAN-1273 关闭**：`--source` 入口现在识别「依赖应用自己后端」的源——最近的 `pac.at` 工程里有 `src/back/api.at`，且源导入 `back.api`，或调用了合同里声明、源里没有本地定义的端点——并把它装到包面的 merged 拓扑上（`back::api` 合同单元 + 进程内后端会话，零 TCP，即 `--project` 同一路径）。015 经 `--source` 退出 0、`frames_rendered=42`、`errors=[]`；022 同样由失败变装载；013 由组件面的内存后端改走真实后端。源导入 `back.api` 而工程没有合同时具名拒（`source.age.back-api: missing back/api.at`）；不依赖后端的源行为不变（012、016 收据逐字相同）。**边界**：这不是让组件面承载后端调用——组件面在记录列表所有权读写与顶层函数列表类型上的缺口仍在（D-1273-01），启动器车道标签仍记 `single_file`（D-1273-02）。事件车道一侧另有独立的正确性改进：调用本单元已声明函数的 handler 不再整段缺席（在被调帧挂起/恢复），带类型化列表字段的组件放行 `Http`/`json`，挂起快照按字段名对齐（修掉列表字段在末尾时的越界 panic）。列表 model 字段本身已由 AutoUI PLAN-131 承载（`plan131_event_lists`）。
 - 脚本回放的动作序号随状态变化（键入、筛选后动作表会变），六类 handler 链是分多次回放逐项验证的，没有一条脚本跑完六类。
 
 ## 14. W1 类型与所有权补证（PLAN-1154，2026-11-29）

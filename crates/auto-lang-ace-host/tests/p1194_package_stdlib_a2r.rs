@@ -33,14 +33,14 @@ fn write_and_build_exe(tag: &str, fileset: &AceRustFileSet) -> (PathBuf, PathBuf
         std::fs::write(src_dir.join(&f.name), &f.text).expect("write generated");
     }
     let exe = dir.join(if cfg!(windows) { "app.exe" } else { "app" });
-    let out = Command::new("rustc")
+    let mut rustc = Command::new("rustc");
+    rustc
         .arg("--edition")
         .arg("2021")
         .arg(src_dir.join("main.rs"))
         .arg("-o")
-        .arg(&exe)
-        .output()
-        .expect("invoke rustc");
+        .arg(&exe);
+    let out = ace_core::link::run_contained_output(&mut rustc).expect("invoke rustc");
     assert!(
         out.status.success(),
         "rustc failed:\nstdout:\n{}\nstderr:\n{}",

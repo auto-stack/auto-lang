@@ -2,10 +2,11 @@
 """Cross-build the ACE Linux debug/test bundle from a clean Windows checkout."""
 
 import argparse
+import collections
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -148,6 +149,53 @@ def _module_of(case_file):
     return match.group(1) if match else ''
 
 
+PACKAGES_CAP = 'ac.source.modules.packages/v1'
+
+
+def _a2r_package_modules(project_files, uses):
+    """Port of `package_closure` (auto-lang-core `ac_a2r_lang.rs`): every
+    non-entry module rides the a2x request with the PACKAGE its own `use`
+    lines name; the entry module stays in `app`."""
+    modules = []
+    for file in project_files:
+        path = PurePosixPath(file['path'])
+        stem, parent = path.stem, path.parent.name
+        package = None
+        if parent and any(pkg == parent and module == stem for pkg, module in uses):
+            package = parent
+        if package is None:
+            candidates = sorted({pkg for pkg, module in uses if module == stem})
+            if len(candidates) == 1:
+                package = candidates[0] or 'app'
+        modules.append({'path': file['path'], 'text': file['text'],
+                        'package': package or 'app'})
+    return modules
+
+
+def _source_uses(sources):
+    uses = []
+    for text in sources:
+        for line in text.splitlines():
+            trimmed = line.lstrip()
+            if trimmed.startswith('pub '):
+                trimmed = trimmed[4:]
+            if not trimmed.startswith('use '):
+                continue
+            rest = trimmed[4:]
+            head, sep, _ = rest.partition(':')
+            path_part = head.strip() if sep else (rest.split()[0] if rest.split() else '')
+            segs = [seg for seg in path_part.split('.') if seg]
+            if len(segs) >= 3 or (len(segs) == 2 and sep):
+                pkg_module = (segs[0], segs[1])
+            elif len(segs) == 2:
+                pkg_module = ('', segs[0])
+            else:
+                pkg_module = None
+            if pkg_module:
+                uses.append(pkg_module)
+    return uses
+
+
 def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, cc, env):
     t_start = time.monotonic()
     auto_case = prep.cargo(
@@ -160,19 +208,30 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     )
     inv = json.loads(inv_text)
     selected_raw = []
+    # per-step counters for a named, diagnosable empty selection
+    seen = {'checks': len(inv['checks']), 'backend': collections.Counter(),
+            'in_modules': collections.Counter(), 'first_case_file': None}
     for row in inv['checks']:
         check_id = row['semantic']['check']['id']
         if check_id not in LANGUAGE_BACKENDS:
             continue
+        seen['backend'][check_id] += 1
         mod = _module_of(row['origin']['case_file'])
+        if seen['first_case_file'] is None:
+            seen['first_case_file'] = row['origin']['case_file']
         cid = row['semantic']['case']['id']
         if modules and mod not in modules:
             continue
+        seen['in_modules'][mod] += 1
         if cases and cid not in cases:
             continue
         selected_raw.append((mod, row))
     if not selected_raw:
-        raise ValueError('language corpus selection matched zero checks')
+        raise ValueError('language corpus selection matched zero checks: '
+                         f'{seen["checks"]} checks, by backend {dict(seen["backend"])}, '
+                         f'in selected modules {dict(seen["in_modules"])}, '
+                         f'filter modules={modules!r} cases={cases!r}, '
+                         f'first backend row file={seen["first_case_file"]!r}')
 
     av_worker = prep.cargo(
         ['build', '--target', TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
@@ -180,7 +239,6 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     )
     shutil.copyfile(av_worker, output / AV_WORKER_BINARY)
     check_elf(output / AV_WORKER_BINARY)
-
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
          '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ACE / 'target'],
@@ -247,8 +305,24 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
 
         cdir = lang_work / f'{idx:03d}-{backend}'
         cdir.mkdir(parents=True, exist_ok=True)
-        src_path = cdir / case['source']['virtual_path']
+        entry_path = case['source']['virtual_path']
+        src_path = cdir / entry_path
         src_path.write_bytes(case['source']['text'].encode('utf-8'))
+        # PLAN-1251: a multi-file case keeps its sibling modules. The Windows
+        # parents hand them to every worker as the case `project`
+        # (`ac_av.rs`/`ac_mn.rs` `project`, `ac_a2r_lang.rs` `package_closure`).
+        extra_files = [f for f in case.get('files') or [] if f['virtual_path'] != entry_path]
+        project = None
+        if extra_files or PACKAGES_CAP in caps:
+            project_files = []
+            for extra in extra_files:
+                extra_path = cdir / extra['virtual_path']
+                extra_path.parent.mkdir(parents=True, exist_ok=True)
+                extra_path.write_bytes(extra['text'].encode('utf-8'))
+                project_files.append({'path': extra['virtual_path'], 'text': extra['text'],
+                                      'sha256': extra['sha256']})
+            project = {'entry_path': entry_path, 'files': project_files}
+            row_entry['project'] = project
 
         if backend == 'av':
             row_entry['prepared'] = {'status': 'native_worker', 'worker': AV_WORKER_BINARY}
@@ -271,6 +345,10 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                 'collections_lib_linux': str(coll_lib_linux),
                 'lang_nonce': nonce_int,
             }
+            if project is not None:
+                ac_req['project'] = {'entry_path': project['entry_path'],
+                                     'files': [{'path': f['path'], 'text': f['text']}
+                                               for f in project['files']]}
             proc = prep.run([ac_lang_builder], env=ac_env, payload=json.dumps(ac_req))
             dt = time.monotonic() - t0
             phase_timings['ac_build_seconds'] += dt
@@ -322,6 +400,14 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                 'source_path': str(src_path),
                 'out_dir': str(emit_dir),
             }
+            if project is not None:
+                uses = _source_uses([case['source']['text'], *(f['text'] for f in project['files'])])
+                # as `package_closure`: `files` rides the request only when
+                # sibling modules exist; the entry stays in `app`
+                package_modules = _a2r_package_modules(project['files'], uses)
+                if package_modules:
+                    req['files'] = package_modules
+                req['package'] = 'app'
             proc = prep.run([worker], payload=json.dumps(req))
             t_emit = time.monotonic() - t0
             phase_timings['a2r_emit_seconds'] += t_emit

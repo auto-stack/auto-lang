@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **113** 个模块文件、**1728** 个公开导出函数/原型。
+> 统计：共 **133** 个模块文件、**1968** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -80,6 +80,32 @@ pub fn zip_reader_entry_uncomp_size(zr List<int>, idx int) int
 pub fn zip_reader_find_entry(zr List<int>, name Str) int
 pub fn zip_reader_read_entry_bytes(zr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int
 pub fn zip_reader_extract_to_writer(zr List<int>, src_store List<int>, idx int, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int
+```
+
+### `std.bigint` (`stdlib/ace/asm/bigint.at`)
+
+> ACE assembled stdlib L3 module: std.bigint (PLAN-1278, Wave 9-B). Arbitrary-precision signed integers using base-10000 little-endian limbs (`[0]=sign`, `[1..]=limbs`).
+
+```auto
+pub fn BI_OK() int
+pub fn BI_ERR_SYNTAX() int
+pub fn BI_ERR_DIV_ZERO() int
+pub fn BI_ERR_NEG_EXP() int
+pub fn bi_zero() List<int>
+pub fn bi_from_int(v int) List<int>
+pub fn bi_is_zero(a List<int>) bool
+pub fn bi_cmp(a List<int>, b List<int>) int
+pub fn bi_neg(a List<int>) List<int>
+pub fn bi_add(a List<int>, b List<int>) List<int>
+pub fn bi_sub(a List<int>, b List<int>) List<int>
+pub fn bi_mul(a List<int>, b List<int>) List<int>
+pub fn bi_divmod(a List<int>, b List<int>, out_q List<int>, out_r List<int>) int
+pub fn bi_mod(a List<int>, m List<int>, out_r List<int>) int
+pub fn bi_pow(base List<int>, exp int) List<int>
+pub fn bi_mod_pow(base List<int>, exp List<int>, modulus List<int>, out List<int>) int
+pub fn bi_gcd(a List<int>, b List<int>) List<int>
+pub fn bi_from_str(s Str, out List<int>) int
+pub fn bi_to_str(a List<int>) Str
 ```
 
 ### `std.binenc` (`stdlib/ace/asm/binenc.at`)
@@ -562,6 +588,30 @@ pub fn db_row_get_bool(rows List<int>, row_idx int, col_idx int) bool
 pub fn db_row_get_str(rows List<int>, row_idx int, col_idx int) Str
 ```
 
+### `std.decimal` (`stdlib/ace/asm/decimal.at`)
+
+> ACE assembled stdlib L3 module: std.decimal (PLAN-1278, Wave 9-B). Exact arbitrary-precision decimal arithmetic (`[0]=scale`, `[1]=sign`, `[2..]=base-10000 limbs`).
+
+```auto
+pub fn DEC_OK() int
+pub fn DEC_ERR_SYNTAX() int
+pub fn DEC_ERR_DIV_ZERO() int
+pub fn DEC_ROUND_HALF_UP() int
+pub fn DEC_ROUND_HALF_EVEN() int
+pub fn DEC_ROUND_DOWN() int
+pub fn dec_from_int(v int) List<int>
+pub fn dec_scale(d List<int>) int
+pub fn dec_from_str(s Str, out List<int>) int
+pub fn dec_normalize(d List<int>) List<int>
+pub fn dec_to_str(d List<int>) Str
+pub fn dec_cmp(a List<int>, b List<int>) int
+pub fn dec_add(a List<int>, b List<int>) List<int>
+pub fn dec_sub(a List<int>, b List<int>) List<int>
+pub fn dec_mul(a List<int>, b List<int>) List<int>
+pub fn dec_round(d List<int>, new_scale int, mode int) List<int>
+pub fn dec_div(a List<int>, b List<int>, scale int, mode int, out List<int>) int
+```
+
 ### `std.digest` (`stdlib/ace/asm/digest.at`)
 
 > ACE assembled stdlib digest module (PLAN-1186): Single-source pure-Auto FIPS 180-4 SHA-256 and IEEE CRC-32 (`0xEDB88320`)
@@ -835,6 +885,30 @@ pub fn pbkdf2_sha512_hex(password List<int>, salt List<int>, iters int, dk_len i
 pub fn argon2id_hash(password List<int>, salt List<int>, t_cost int, m_cost_kib int, tag_len int, out_tag List<int>) int
 ```
 
+### `std.linalg` (`stdlib/ace/asm/linalg.at`)
+
+> ACE assembled stdlib L3 module: std.linalg (PLAN-1278, Wave 9-B). Complex arithmetic (`[re, im]`), vector dot/norm2, row-major matrix mul/transpose/det/solve,
+
+```auto
+pub fn LA_OK() int
+pub fn LA_ERR_DIM() int
+pub fn LA_ERR_SINGULAR() int
+pub fn LA_ERR_NOT_POW2() int
+pub fn c_new(re double, im double) List<double>
+pub fn c_add(a List<double>, b List<double>) List<double>
+pub fn c_sub(a List<double>, b List<double>) List<double>
+pub fn c_mul(a List<double>, b List<double>) List<double>
+pub fn c_abs(a List<double>) double
+pub fn c_conj(a List<double>) List<double>
+pub fn vec_dot(a List<double>, b List<double>) double
+pub fn vec_norm2(a List<double>) double
+pub fn mat_mul(a List<double>, ar int, ac int, b List<double>, bc int, out List<double>) int
+pub fn mat_transpose(a List<double>, r int, c int, out List<double>) int
+pub fn mat_det(a List<double>, n int, out List<double>) int
+pub fn mat_solve(a List<double>, b List<double>, n int, out_x List<double>) int
+pub fn fft_radix2(re List<double>, im List<double>, inverse bool) int
+```
+
 ### `std.list` (`stdlib/ace/asm/list.at`)
 
 > ACE assembled stdlib list module (PLAN-972 T-02): the PLAN-946 frozen slice superset (sum/find_first_gt/pop/total_len over the frozen collections
@@ -1028,6 +1102,27 @@ pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int
 pub fn storage_clear(st List<int>) int
 ```
 
+### `std.mime` (`stdlib/ace/asm/mime.at`)
+
+> ACE assembled stdlib L3 module: std.mime (PLAN-1276, Wave 9-A). MIME Content-Type parser, extension-to-MIME lookup, and multipart/form-data builder/parser.
+
+```auto
+pub fn MIME_OK() int
+pub fn MIME_ERR_SYNTAX() int
+pub fn MIME_ERR_BOUNDARY() int
+pub fn mime_parse_type(header Str, out_parts List<Str>) int
+pub fn mime_by_ext(file_ext Str) Str
+pub fn mime_is_text(media_type Str) bool
+pub fn mime_part_add(parts List<int>, name Str, filename Str, ctype Str, body Str) int
+pub fn mime_part_count(parts List<int>) int
+pub fn mime_part_name(parts List<int>, idx int) Str
+pub fn mime_part_filename(parts List<int>, idx int) Str
+pub fn mime_part_ctype(parts List<int>, idx int) Str
+pub fn mime_part_body(parts List<int>, idx int) Str
+pub fn mime_multipart_build(boundary Str, parts List<int>) Str
+pub fn mime_multipart_parse(boundary Str, payload Str, out_parts List<int>) int
+```
+
 ### `std.netaddr` (`stdlib/ace/asm/netaddr.at`)
 
 > ACE standard library — pure-Auto zero-OS IPv4/IPv6, SocketAddr & CIDR (PLAN-1242).
@@ -1145,6 +1240,27 @@ pub fn kv_box_has(kv List<int>, key Str) bool
 pub fn kv_box_get(kv List<int>, key Str, fallback int) int
 pub fn kv_box_set(kv List<int>, key Str, val int) int
 pub fn kv_box_remove(kv List<int>, key Str) bool
+```
+
+### `std.stats` (`stdlib/ace/asm/stats.at`)
+
+> ACE assembled stdlib L3 module: std.stats (PLAN-1278, Wave 9-B). Descriptive statistics, quantiles, covariance, Pearson correlation, and linear regression.
+
+```auto
+pub fn STATS_OK() int
+pub fn STATS_ERR_EMPTY() int
+pub fn STATS_ERR_DOMAIN() int
+pub fn stats_sum(xs List<double>) double
+pub fn stats_mean(xs List<double>) double
+pub fn stats_min(xs List<double>) double
+pub fn stats_max(xs List<double>) double
+pub fn stats_variance(xs List<double>, sample bool) double
+pub fn stats_stddev(xs List<double>, sample bool) double
+pub fn stats_quantile(xs List<double>, q double) double
+pub fn stats_median(xs List<double>) double
+pub fn stats_covariance(xs List<double>, ys List<double>, sample bool) double
+pub fn stats_pearson_r(xs List<double>, ys List<double>) double
+pub fn stats_linreg(xs List<double>, ys List<double>, out_params List<double>) int
 ```
 
 ### `std.streamio` (`stdlib/ace/asm/streamio.at`)
@@ -1370,6 +1486,30 @@ pub fn split(s Str, sep Str) List<Str>
 pub fn lines(s Str) List<Str>
 ```
 
+### `std.toml` (`stdlib/ace/asm/toml.at`)
+
+> ACE assembled stdlib L3 module: std.toml (PLAN-1276, Wave 9-A). TOML v1.0 parser and emitter: tables `[sec]`, array-of-tables `[[arr]]`,
+
+```auto
+pub fn TOML_OK() int
+pub fn TOML_ERR_SYNTAX() int
+pub fn TOML_ERR_DUPLICATE() int
+pub fn TOML_ERR_UNTERMINATED() int
+pub fn TOML_STR() int
+pub fn TOML_INT() int
+pub fn TOML_FLOAT() int
+pub fn TOML_BOOL() int
+pub fn TOML_DATETIME() int
+pub fn TOML_ARRAY() int
+pub fn toml_parse(src Str, out_tbl List<int>) int
+pub fn toml_count(tbl List<int>) int
+pub fn toml_has(tbl List<int>, path Str) bool
+pub fn toml_get(tbl List<int>, path Str) Str
+pub fn toml_get_int(tbl List<int>, path Str, fallback int) int
+pub fn toml_encode_str(s Str) Str
+pub fn toml_emit(tbl List<int>) Str
+```
+
 ### `std.tz` (`stdlib/ace/asm/tz.at`)
 
 > ACE standard library — pure-Auto zero-OS timezone, POSIX TZ DST, IANA aliases & strftime/strptime (PLAN-1243).
@@ -1496,6 +1636,51 @@ pub fn der_read_str(buf List<int>, val_off int, val_len int) Str
 pub fn x509_parse_der(der List<int>, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
 pub fn x509_parse_pem(pem_text Str, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
 pub fn x509_verify_ed25519_self_signed(der List<int>) int
+```
+
+### `std.xml` (`stdlib/ace/asm/xml.at`)
+
+> ACE assembled stdlib L3 module: std.xml (PLAN-1276, Wave 9-A). Streaming XML 1.0 event parser with namespace splitting, entity escape/unescape,
+
+```auto
+pub fn XML_OK() int
+pub fn XML_ERR_SYNTAX() int
+pub fn XML_ERR_UNCLOSED() int
+pub fn XML_ERR_MISMATCH() int
+pub fn XML_ERR_DEPTH() int
+pub fn XML_EV_START() int
+pub fn XML_EV_END() int
+pub fn XML_EV_TEXT() int
+pub fn XML_EV_COMMENT() int
+pub fn XML_EV_PI() int
+pub fn xml_parse_events(src Str, out_ev List<int>) int
+pub fn xml_event_count(ev List<int>) int
+pub fn xml_event_kind(ev List<int>, idx int) int
+pub fn xml_event_name(ev List<int>, idx int) Str
+pub fn xml_event_val(ev List<int>, idx int) Str
+pub fn xml_ns_prefix(qname Str) Str
+pub fn xml_local_name(qname Str) Str
+pub fn xml_escape(s Str) Str
+pub fn xml_unescape(s Str) Str
+pub fn xml_attr_add(attrs_tbl List<int>, key Str, val Str) int
+pub fn xml_format_element(tag_name Str, attrs_tbl List<int>, text Str) Str
+```
+
+### `std.yaml` (`stdlib/ace/asm/yaml.at`)
+
+> ACE assembled stdlib L3 module: std.yaml (PLAN-1276, Wave 9-A). YAML 1.2 core subset parser/emitter: mappings, sequences, nested indentation,
+
+```auto
+pub fn YAML_OK() int
+pub fn YAML_ERR_SYNTAX() int
+pub fn YAML_ERR_INDENT() int
+pub fn yaml_parse(src Str, out_tbl List<int>) int
+pub fn yaml_count(tbl List<int>) int
+pub fn yaml_has(tbl List<int>, path Str) bool
+pub fn yaml_get(tbl List<int>, path Str) Str
+pub fn yaml_get_int(tbl List<int>, path Str, fallback int) int
+pub fn yaml_get_bool(tbl List<int>, path Str, fallback bool) bool
+pub fn yaml_emit(tbl List<int>) Str
 ```
 
 ### `std.zipwrite` (`stdlib/ace/asm/zipwrite.at`)
@@ -2177,6 +2362,124 @@ pub fn pf_temp_base_dir() Str
 pub fn pf_spawn_piped_cps(cps List<int>) int
 ```
 
+### `std.sysplat_mac` (`stdlib/ace/sys/sysplat_mac.at`)
+
+> ACE system library — macOS (Darwin) platform module (PLAN-1257 T-02). Selected by `#in sys is current { Mac -> ... }` at assembly time.
+
+```auto
+pub fn buf_alloc(bytes int) int
+pub fn buf_free(region int) int
+pub fn OPEN_READ() int
+pub fn OPEN_WRITE() int
+pub fn OPEN_CREATE() int
+pub fn OPEN_TRUNCATE() int
+pub fn OPEN_EXCLUSIVE() int
+pub fn OPEN_APPEND() int
+pub fn pf_open(path Str, flags int) int
+pub fn pf_read_some(h int, region int, off int, len int) int
+pub fn pf_write_some(h int, region int, off int, len int) int
+pub fn pf_read_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_write_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_deadline_add_lo(lo int, delta_ms int) int
+pub fn pf_deadline_add_hi(lo int, hi int, delta_ms int) int
+pub fn pf_seek_set(h int, pos i64) int
+pub fn pf_seek_cur(h int, delta i64) int
+pub fn pf_seek_end(h int, delta i64) int
+pub fn pf_tell(h int) i64
+pub fn pf_size(h int) i64
+pub fn pf_size32(h int) int
+pub fn pf_mtime_ms(h int) i64
+pub fn pf_size_lo(h int) int
+pub fn pf_size_hi(h int) int
+pub fn pf_mtime_lo(h int) int
+pub fn pf_mtime_hi(h int) int
+pub fn pf_flush(h int) int
+pub fn pf_close(h int) int
+pub fn pf_stdin() int
+pub fn pf_stdin_read_some(region int, off int, len int) int
+pub fn pf_shell_prog() Str
+pub fn pf_shell_flag() Str
+pub fn pf_attrs(path Str) int
+pub fn pf_delete(path Str) int
+pub fn pf_mkdir(path Str) int
+pub fn pf_rmdir(path Str) int
+pub fn pf_replace(src Str, dst Str) int
+pub fn utf16_len(cp int) int
+pub fn stage_w16(s Str, region int, off int) int
+pub fn pf_stage_register(path Str) int
+pub fn pf_publish(src Str, dst Str, mode int) int
+pub fn pf_env_set(name Str, value Str) int
+pub fn pf_env_remove(name Str) int
+pub fn pf_now_ms() i64
+pub fn pf_mono_ms() i64
+pub fn pf_sleep_ms(ms int) int
+pub fn pf_rand_fill(region int, off int, len int) int
+pub fn cps_to_argv_blob(cps List<int>) ?Str
+pub fn pf_spawn_cps(cps List<int>, capture int) int
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int
+pub fn pf_spawn(argv_blob Str, capture int) int
+pub fn pf_pipe_read(ph int, which int, region int, off int, cap int, timeout_ms int) int
+pub fn pf_wait(ph int, timeout_ms int) int
+pub fn pf_release(ph int) int
+pub fn pf_exit(code int) int
+pub fn pf_chdir(path Str) int
+pub fn pf_dir_names(path Str) List<Str>
+pub fn pf_env_get_opt(key Str) ?Str
+pub fn pf_home_dir() Str
+pub fn pf_local_data_dir() Str
+pub fn pf_canonical(path Str) Str
+pub fn pf_current_dir() Str
+pub fn pf_args() List<Str>
+pub fn pf_dir_open(path Str) int
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int
+pub fn pf_dir_close(dh int) int
+pub fn decode_w16_region(region int, off int, n_units int) ?Str
+pub fn pf_decode_w16(reg int, off int, n int) ?Str
+pub fn pf_temp_base_dir() Str
+pub fn MAC_ERRNO_EINTR() int
+pub fn MAC_ERRNO_EAGAIN() int
+pub fn MAC_ERRNO_EPIPE() int
+pub fn MAC_ERRNO_ECONNRESET() int
+pub fn MAC_ERRNO_ETIMEDOUT() int
+pub fn MAC_O_CREAT() int
+pub fn MAC_O_TRUNC() int
+pub fn MAC_O_APPEND() int
+pub fn MAC_O_NONBLOCK() int
+pub fn MAC_CLOCK_REALTIME() int
+pub fn MAC_CLOCK_MONOTONIC() int
+pub fn MAC_AF_INET() int
+pub fn MAC_AF_INET6() int
+pub fn MAC_SOCK_STREAM() int
+pub fn MAC_SOCK_DGRAM() int
+pub fn MAC_SOL_SOCKET() int
+pub fn MAC_SO_REUSEADDR() int
+pub fn MAC_EVFILT_READ() int
+pub fn MAC_EVFILT_WRITE() int
+pub fn MAC_EV_ADD() int
+pub fn MAC_EV_DELETE() int
+```
+
+### `std.sysplat_mac_proc` (`stdlib/ace/sys/sysplat_mac_proc.at`)
+
+> ACE system library — macOS (Darwin) piped-process & signal helper (PLAN-1257 T-02). Kept separate from sysplat_mac.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+```auto
+pub fn pf_spawn_piped_cps(cps List<int>) int
+pub fn MAC_SIGHUP() int
+pub fn MAC_SIGINT() int
+pub fn MAC_SIGQUIT() int
+pub fn MAC_SIGKILL() int
+pub fn MAC_SIGPIPE() int
+pub fn MAC_SIGTERM() int
+pub fn MAC_SIGCHLD() int
+pub fn MAC_SIGUSR1() int
+pub fn MAC_SIGUSR2() int
+pub fn mac_wifexited(status int) bool
+pub fn mac_wexitstatus(status int) int
+pub fn mac_wifsignaled(status int) bool
+pub fn mac_wtermsig(status int) int
+```
+
 ### `std.sysplat_netpoll` (`stdlib/ace/sys/sysplat_netpoll.at`)
 
 > ACE system library — opt-in network poll platform shim (PLAN-1234). Kept in stdlib_netpoll_files() so CAP_NET_READ ("platform.net.read") is
@@ -2396,6 +2699,34 @@ pub fn zip_writer_write_file(w List<int>, dest_path Str) int
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 
+### `avc/dl` (`stdlib/ace/avc/dl.at`)
+
+> PLAN-1257 T-03: AV/C `dl` contract face (self dynamic library handle probe).
+
+_（无公开导出函数）_
+
+### `avc/dl` (`stdlib/ace/avc/dl.c.at`)
+
+> PLAN-1257 T-03: AV/C `dl` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_dl_self_open_ok(const uint8_t* data, uint64_t len)
+```
+
+### `avc/dns` (`stdlib/ace/avc/dns.at`)
+
+> PLAN-1257 T-03: AV/C `dns` contract face (getaddrinfo localhost probe).
+
+_（无公开导出函数）_
+
+### `avc/dns` (`stdlib/ace/avc/dns.c.at`)
+
+> PLAN-1257 T-03: AV/C `dns` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_dns_localhost_ok(const uint8_t* data, uint64_t len)
+```
+
 ### `avc/env` (`stdlib/ace/avc/env.at`)
 
 > PLAN-1247 T-02: AV/C `env` contract face. Sentinels match `stdlib/ace/avrs/env.at`:
@@ -2447,6 +2778,20 @@ int avc_io_rmdir(const uint8_t* data, uint64_t len)
 bool avc_io_is_dir(const uint8_t* data, uint64_t len)
 ```
 
+### `avc/ipc` (`stdlib/ace/avc/ipc.at`)
+
+> PLAN-1257 T-03: AV/C `ipc` contract face (anonymous pipe roundtrip).
+
+_（无公开导出函数）_
+
+### `avc/ipc` (`stdlib/ace/avc/ipc.c.at`)
+
+> PLAN-1257 T-03: AV/C `ipc` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_ipc_pipe_roundtrip(const uint8_t* data, uint64_t len, int32_t val)
+```
+
 ### `avc/net` (`stdlib/ace/avc/net.at`)
 
 > PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe).
@@ -2496,6 +2841,22 @@ int avc_rand_u31(const uint8_t* data, uint64_t len)
 int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound)
 ```
 
+### `avc/thread` (`stdlib/ace/avc/thread.at`)
+
+> PLAN-1257 T-03: AV/C `thread` contract face (CPU count, yield, sleep).
+
+_（无公开导出函数）_
+
+### `avc/thread` (`stdlib/ace/avc/thread.c.at`)
+
+> PLAN-1257 T-03: AV/C `thread` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_thread_cpu_count(const uint8_t* data, uint64_t len)
+int avc_thread_yield_now(const uint8_t* data, uint64_t len)
+int avc_thread_sleep_ms(const uint8_t* data, uint64_t len, int32_t ms)
+```
+
 ### `avc/time` (`stdlib/ace/avc/time.at`)
 
 > PLAN-1219 T-03: the AV/C stdlib `time` contract face (public API record). Monotonic and Unix-epoch millisecond timestamps split into (lo, hi) 32-bit
@@ -2511,4 +2872,18 @@ int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len)
+```
+
+### `avc/udp` (`stdlib/ace/avc/udp.at`)
+
+> PLAN-1257 T-03: AV/C `udp` contract face (loopback datagram probe).
+
+_（无公开导出函数）_
+
+### `avc/udp` (`stdlib/ace/avc/udp.c.at`)
+
+> PLAN-1257 T-03: AV/C `udp` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_udp_loopback_probe(const uint8_t* data, uint64_t len, int32_t port)
 ```

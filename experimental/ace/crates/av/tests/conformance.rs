@@ -337,6 +337,8 @@ mod plan981_event_b_av;
 mod plan981_f32_surface;
 #[path = "cases/plan131_f64_state.rs"]
 mod plan131_f64_state;
+#[path = "cases/plan1254_wall3_self_calls.rs"]
+mod plan1254_wall3_self_calls;
 #[path = "cases/plan131_event_lists.rs"]
 mod plan131_event_lists;
 #[path = "cases/plan131_math_round.rs"]
@@ -545,3 +547,13 @@ mod crypto_x509_1245;
 mod archive_binenc_db_1246;
 #[path = "cases/six_backend_closure_1247.rs"]
 mod six_backend_closure_1247;
+#[path = "cases/mac_sysplat_1257.rs"]
+mod mac_sysplat_1257;
+#[path = "cases/wave9a_formats_1276.rs"]
+mod wave9a_formats_1276;
+#[path = "cases/wave9b_numerics_1278.rs"]
+mod wave9b_numerics_1278;
+#[path = "cases/stdlib_a2c_a2ts_1256.rs"]
+mod stdlib_a2c_a2ts_1256;
+#[path = "cases/plan1273_called_fn_http.rs"]
+mod plan1273_called_fn_http;

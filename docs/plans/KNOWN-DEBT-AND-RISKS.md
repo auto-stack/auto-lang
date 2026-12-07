@@ -5610,7 +5610,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **现象**：原样 `auto-ui/examples/ui/015-notes/src/front/app.at` 在 `ace_node_desktop_window.exe` 上四个入口全部退出 4。组件面 `--source`（含 `P105_MEM_BACKEND=1`）：`source.age.component-unsupported: the component slice supports int/i32/bool/str/f32 model fields; field st_notes is []Note`；包面 `--project`（含同开关）：`source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`）。
 - **与 PLAN-105 记录的关系**：105 §9（2026-11-21）记的首个阻断是 `.Init` 体内的 `.SeedVocab()` handler 间调用被场景重放车道具名拒。本轮实测首个阻断已前移到列表 model 字段与可选返回签名；`experimental/ace/crates/core/src/source/age_component.rs` 场景重放车道的通道调用 fail-closed 分支仍在，前两处放行后它仍是墙。105 浏览器腿与 028 Launcher 读回 Notes 启动请求不受影响。
-- **owner**：AGE 组件面/包面的列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力的 owner（AutoLang）；补证后由 AutoUI 按 105 附录命令复验 015 六 handler 链。**用户裁定（2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母，不带债务签发 `UI-W1-AV`。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（drafting）。
+- **owner**：AGE 组件面/包面的列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力的 owner（AutoLang）；补证后由 AutoUI 按 105 附录命令复验 015 六 handler 链。**用户裁定（2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母，不带债务签发 `UI-W1-AV`。实现刀=[PLAN-1146](archive/1146-age-component-notes-015-av-replay.md)（2026-12-07 归档；015 收据取自包面，墙③按裁定不做）。
 - **进展（2026-11-26，PLAN-1146 round 3）**：已过四道墙（详见 1146 §9），`--project` 回放现卡在 `packages/tag-input/tag_input.at`：发 `."changed"(json.stringify({ … }))`（带引号子事件派发、多行 `json.stringify` 记录字面量载荷）解析不过，报 `source.syntax: module tag_input::tag_input: expected fn, found widget`。根因是对象字面量的键名 `tag`（AGE 保留字，不能作裸键）；此前记的「带引号子事件派发」「以局部变量为值的字段」是探针误判（1146 round 5 已更正）。该包之后的 view-escape 是「借来的列表元素存进未定型列表」，同样已修。以上及后续共十处修复已于 2026-11-27 阶段复审 pass 后快进合入两仓 master（auto-lang `4844f0fca` / auto-ui `353b099f`，详见 1146 §9）。**当前阻断**：015 的源码级检查已全部通过，卡在 MIR 校验——`tag_input` 的 handler 内 `for tg in .tags`（handler 里遍历 widget 的列表型输入）报 `mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)`；视图里的同一写法已修（auto-lang `a8d49696a`/`274ae8993`），handler 里的 move 点未定位。
 - **关闭条件**：015 原样源在 `--source` 或 `--project` 入口装载并回放 Init/新建/编辑/筛选/置顶/删除链，frames≥1、errors=0；收据入 985 §5「W1 AV 收据对账」。
 - **证据**：`plan-artifacts/plan-985/w1-reconcile/015-*.log`（按 2026-10-31 裁定随 985 收尾删除，要点已在上文）。
@@ -5819,6 +5819,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：一条在关掉输入参数槽规则时会红的永久用例进入 ACE 固定组。
 - **边界**：当前唯一的判别证据是 015 的实跑推进（`tag_input` 视图片段的 use-after-move 消失）。
 - **关闭记录（2026-11-27，PLAN-1146 阶段二）**：AV 用例 `plan1146_stored_list_reads::p1146_a_view_may_iterate_its_list_input_more_than_once`（auto-lang `339de86a1`）从根初始化函数降低可达闭包后直接 `verify_mir`；关掉输入参数槽规则时该例失败，报 `read of moved slot __age_p_hidden_input_tags (move source)`。同文件另 3 例固定「输入参数存入模型字段后可再读」与「局部列表存入模型字段仍是转移」的边界。
+
+## D-1273-01 — 组件面（回放车道）不承载记录列表的所有权读写，顶层函数不能返回/收列表（OPEN，2026-12-07 PLAN-1273 登记）
+
+- **现象**：单源组件面上，带类型化记录列表字段（`var notes []Note`）的组件走 Auto profile，`for n in .notes`、`.notes[i].pinned = …`、把元素的 `tags` 赋给字段等语句报 `source.view-escape` / `source.move-required` / `source.place-elem-field`；顶层 `fn` 的返回值位置与形参位置不接受 `[]T` / `List<T>`（`List<..> is not part of this source profile`）。同样的源在包面车道合法（015 经 `--project` 装载）。
+- **与 PLAN-1273 的关系**：PLAN-1273 原打算为组件面生成后端合同方言，实测被这两条挡住，改为把依赖应用后端的 `--source` 源分流到包面 merged 拓扑——015 因此能装载，但组件面自身的缺口没有补。
+- **owner**：AutoLang ACE 组件面（`age_component.rs` / `resolve.rs` 的 Auto profile 所有权检查；`parser.rs` 的函数签名类型文法）。属于两条车道的语义对齐，规模未知，需单独立项。
+- **关闭条件**：带记录列表字段与后端调用的 store 在组件面上经永久测试可装载并读写；或规范里明确组件面不支持这类形状。
+
+## D-1273-02 — 启动器对被分流的 `--source` 入口仍记 `single_file` 车道（OPEN，2026-12-07 PLAN-1273 复审登记）
+
+- **现象**：`crates/auto-ui-tools/src/run_vm.rs` 的 `record_ace_entry_trace` 对 `--source` 入口固定记 `single_file`；PLAN-1273 之后，依赖应用后端的源在 `NodeDesktopBridge::load_source` 里被分流到包面车道，追踪元数据与实际车道不符。
+- **owner**：auto-ui 启动器。影响面仅追踪元数据，不影响装载与收据。
+- **关闭条件**：追踪记录能反映实际车道（或在分流点回填）。
+
+## D-1254-01 — 组件面 `--source` 不承载 store handler 体内的后端 API 调用（**已关闭 2026-12-07**，2026-12-07 PLAN-1254 登记）
+
+- **现象**：015 经 `ace_node_desktop_window.exe --source …/app.at`（不带 `--back-origin`）装载退出 4，`source.age.component-unsupported: handler calls require a declared widget message, same-unit store method, or checked list operation`。首错是 `notes_store.at` 的 `St_SelectNote` 体内第一条语句 `update_note(.draft_id, …).await`——对 `use back.api` 后端函数的语句位调用。master 二进制（SHA `210275e9…`）与含 PLAN-1254 的二进制（SHA `b087c6db…`）同入口同参结果相同。
+- **与 PLAN-1146 T-04 的关系**：1146 把这条诊断记为墙③「回放车道不展开同组件 handler 调用」。PLAN-1254 实测表明 015 的同组件自调用（`.SeedVocab()` 等）抵达 store 内联时已是 `store.<Msg>()`，本就能展开；真正拦住 015 的是后端 API 调用这一类。PLAN-1254 只交付了单元源上不带限定自调用的展开，没有解锁 015。
+- **owner**：AutoLang ACE 回放车道（`age_component.rs` `hook_stmts_lower` 的调用语句位检查）；需要设计裁定——回放车道如何获得后端提供方（接 `--back-origin`/包面 merged 拓扑，或把这类 handler 判为「需真实后端」而整段缺席）。
+- **关闭条件**：015 `--source` 装载退出 0、`errors=[]`，且有带后端调用的 store handler 的永久正反例。
+- **关闭记录（2026-12-07，PLAN-1273）**：auto-ui `c69d3f02` + auto-lang `506a5c940c`。015 `--source` 退出 0、`frames_rendered=42`、`errors=[]`、merged 拓扑零 TCP。做法是分流到包面 merged 拓扑，不是让组件面承载后端调用——后者撞上的组件面缺口另记 D-1273-01；分流带来的车道标签不符记 D-1273-02。依赖应用后端的源车道统一改变是本计划的预期行为（022 由失败变装载，013 由内存后端改走真实后端）。判定的永久测试：auto-ui `ace_back_api::tests::plan1273_*` 7 例；auto-lang `plan1273_called_fn_http` 12 例覆盖事件车道一侧的放行与边界。
 
 ## D-1146-02 — 1146 阶段一 prep 适配的已知窄缺口（OPEN，2026-11-27 PLAN-1146 阶段复审登记）
 
@@ -7406,7 +7427,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1181-01 — 直接 AC Linux 普通语言车道尚未适配 `closures_lower` 与 `sched-runtime` 臂（OPEN，2026-12-02 PLAN-1181 交付边界）
 
 - **现象**：PLAN-1181 在 `native/src/linux_lang.rs` 与 `no_std` Linux 运行时中交付了直接 AC 普通语言的通用臂与集合/动态值臂（覆盖 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查），但 `closures_lower`（闭包车道）与 `sched-runtime`（调度器语言路由）仍仅实现 Windows COFF/Win32 腿。
-- **owner**：ACE Linux 后续语言批次（建议 Batch B `05_calls`+`06_functions`+`09_patterns` 与 `17_async` 独立批次，待立项）。
+- **进展（2026-12-06 PLAN-1251）**：`closures_lower` 部分关闭——直接 AC Linux 车道已按 `closures → collections → generic` 路由闭包车道并安装语言 nonce 与 `DynAuto`；本批 8 条闭包/字符串/映射检查在 Aunix 直接 AC 通过。`sched-runtime` 仍仅 Windows，保持 OPEN。
+- **owner**：ACE Linux 后续语言批次（Batch B `05_calls`+`06_functions`+`09_patterns`，51 Case / 152 检查，待立项；`17_async` 独立批次）。
 - **关闭条件**：`closures_lower` 参数化 `MnOsTarget::LinuxGnu` 且 `sched-runtime` 具备 Linux 静态运行时，对应模块活跃直接 AC 检查在 Aunix 原生通过。
 
 ## D-1181-02 — 固定组 `--prepare-only --debug-tools` 与默认档准备共用工具钉住目录导致哈希冲突及 `runtime-dev` 身份戳不符（OPEN，2026-12-02 PLAN-1181 merge 门观测）
@@ -7857,3 +7879,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **背景**：PLAN-1216 的原始阻塞（`assigns undeclared model field meta`）已消失；auto-os PLAN-064 已将该 App 记为"退役核销"。
 
 - **owner**：auto-kanban（已退役）/ auto-ui `global.shared-store` 跨组件字段类型校验。**关闭条件**：随退役处置具名关闭，或修复后入口进入运行期。
+
+## D-1251-01 — 直接 AC Linux 把 lowering 适配器拒绝记成构建错误，与 Windows 父侧诊断不同（OPEN，2026-12-06 PLAN-1251 首批兼容回放）
+
+- **现象**：首批（`01_controls`+`02_basics`）兼容交付包 87 条检查中 86 PASS、1 FAIL：`lang.02_basics_200_entry_missing` 在 AV 与 A2R 通过，直接 AC 判 `FAIL`。Windows 父侧对同一源给出 `typecheck / mn.unsupported.adapter` 前端诊断；`linux_lang.rs::build_direct_ac_linux` 的适配器返回拒绝时走构建错误出口，没有产出可绑定阶段与 code 的 `mn.source-diagnostic/1` 信封，判定器读不到预期诊断。本批四模块（`03_numbers`+`04_text`+`22_domain`+`23_stdlib`）不含该形状，88 PASS / 0 FAIL / 3 SKIP 不受影响。
+
+- **owner**：ACE Linux 后续语言批次（与 D-1181-01 同批）。
+
+- **关闭条件**：`build_direct_ac_linux` 对 lowering 适配器拒绝产出带 `stage`/`code` 的源诊断信封（与 `ac_mn.rs` 的映射一致），`lang.02_basics_200_entry_missing` 在 Aunix 直接 AC 通过，首批兼容回放 87 PASS / 0 FAIL。

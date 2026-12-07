@@ -1,0 +1,210 @@
+// ACE assembled stdlib L3 module: std.stats (PLAN-1278, Wave 9-B).
+// Descriptive statistics, quantiles, covariance, Pearson correlation, and linear regression.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.math.sqrt
+use std.math.abs_f
+
+pub fn STATS_OK() int { return 0 }
+pub fn STATS_ERR_EMPTY() int { return -1 }
+pub fn STATS_ERR_DOMAIN() int { return -2 }
+
+fn copy_sorted(xs List<double>) List<double> {
+    var s = List<double>.new()
+    var i = 0
+    for (i < xs.len()) {
+        s.push(xs.get(i))
+        i = i + 1
+    }
+    let n = s.len()
+    var a = 1
+    for (a < n) {
+        let key = s.get(a)
+        var b = a - 1
+        for (b >= 0 && s.get(b) > key) {
+            s.set(b + 1, s.get(b))
+            b = b - 1
+        }
+        s.set(b + 1, key)
+        a = a + 1
+    }
+    return s
+}
+
+pub fn stats_sum(xs List<double>) double {
+    var acc = 0.0d
+    var i = 0
+    for (i < xs.len()) {
+        acc = acc + xs.get(i)
+        i = i + 1
+    }
+    return acc
+}
+
+pub fn stats_mean(xs List<double>) double {
+    let n = xs.len()
+    if (n <= 0) { return 0.0d }
+    return stats_sum(xs) / n.to(double)
+}
+
+pub fn stats_min(xs List<double>) double {
+    if (xs.len() <= 0) { return 0.0d }
+    var m = xs.get(0)
+    var i = 1
+    for (i < xs.len()) {
+        let v = xs.get(i)
+        if (v < m) { m = v }
+        i = i + 1
+    }
+    return m
+}
+
+pub fn stats_max(xs List<double>) double {
+    if (xs.len() <= 0) { return 0.0d }
+    var m = xs.get(0)
+    var i = 1
+    for (i < xs.len()) {
+        let v = xs.get(i)
+        if (v > m) { m = v }
+        i = i + 1
+    }
+    return m
+}
+
+pub fn stats_variance(xs List<double>, sample bool) double {
+    let n = xs.len()
+    if (n <= 0) { return 0.0d }
+    if (sample && n < 2) { return 0.0d }
+    let mu = stats_mean(xs)
+    var acc = 0.0d
+    var i = 0
+    for (i < n) {
+        let d = xs.get(i) - mu
+        acc = acc + d * d
+        i = i + 1
+    }
+    var denom = n.to(double)
+    if (sample) { denom = (n - 1).to(double) }
+    return acc / denom
+}
+
+pub fn stats_stddev(xs List<double>, sample bool) double {
+    return sqrt(stats_variance(xs, sample))
+}
+
+pub fn stats_quantile(xs List<double>, q double) double {
+    let n = xs.len()
+    if (n <= 0) { return 0.0d }
+    if (n == 1) { return xs.get(0) }
+    let s = copy_sorted(xs)
+    var qq = q
+    if (qq < 0.0d) { qq = 0.0d }
+    if (qq > 1.0d) { qq = 1.0d }
+    let pos = qq * (n - 1).to(double)
+    let lo = pos.to(i32)
+    var hi = lo + 1
+    if (hi >= n) { hi = n - 1 }
+    let frac = pos - lo.to(double)
+    return s.get(lo) * (1.0d - frac) + s.get(hi) * frac
+}
+
+pub fn stats_median(xs List<double>) double {
+    return stats_quantile(xs, 0.5d)
+}
+
+pub fn stats_covariance(xs List<double>, ys List<double>, sample bool) double {
+    var n = xs.len()
+    if (ys.len() < n) { n = ys.len() }
+    if (n <= 0) { return 0.0d }
+    if (sample && n < 2) { return 0.0d }
+    var sx = 0.0d
+    var sy = 0.0d
+    var i = 0
+    for (i < n) {
+        sx = sx + xs.get(i)
+        sy = sy + ys.get(i)
+        i = i + 1
+    }
+    let mx = sx / n.to(double)
+    let my = sy / n.to(double)
+    var acc = 0.0d
+    i = 0
+    for (i < n) {
+        acc = acc + (xs.get(i) - mx) * (ys.get(i) - my)
+        i = i + 1
+    }
+    var denom = n.to(double)
+    if (sample) { denom = (n - 1).to(double) }
+    return acc / denom
+}
+
+pub fn stats_pearson_r(xs List<double>, ys List<double>) double {
+    var n = xs.len()
+    if (ys.len() < n) { n = ys.len() }
+    if (n < 2) { return 0.0d }
+    var sx = 0.0d
+    var sy = 0.0d
+    var i = 0
+    for (i < n) {
+        sx = sx + xs.get(i)
+        sy = sy + ys.get(i)
+        i = i + 1
+    }
+    let mx = sx / n.to(double)
+    let my = sy / n.to(double)
+    var sxx = 0.0d
+    var syy = 0.0d
+    var sxy = 0.0d
+    i = 0
+    for (i < n) {
+        let dx = xs.get(i) - mx
+        let dy = ys.get(i) - my
+        sxx = sxx + dx * dx
+        syy = syy + dy * dy
+        sxy = sxy + dx * dy
+        i = i + 1
+    }
+    if (sxx <= 0.0d || syy <= 0.0d) { return 0.0d }
+    return sxy / sqrt(sxx * syy)
+}
+
+pub fn stats_linreg(xs List<double>, ys List<double>, out_params List<double>) int {
+    out_params.clear()
+    let n = xs.len()
+    if (n < 2 || ys.len() != n) {
+        out_params.push(0.0d)
+        out_params.push(0.0d)
+        out_params.push(0.0d)
+        return STATS_ERR_DOMAIN()
+    }
+    let mx = stats_mean(xs)
+    let my = stats_mean(ys)
+    var sxx = 0.0d
+    var syy = 0.0d
+    var sxy = 0.0d
+    var i = 0
+    for (i < n) {
+        let dx = xs.get(i) - mx
+        let dy = ys.get(i) - my
+        sxx = sxx + dx * dx
+        syy = syy + dy * dy
+        sxy = sxy + dx * dy
+        i = i + 1
+    }
+    if (abs_f(sxx) < 0.000000000001d) {
+        out_params.push(0.0d)
+        out_params.push(0.0d)
+        out_params.push(0.0d)
+        return STATS_ERR_DOMAIN()
+    }
+    let slope = sxy / sxx
+    let intercept = my - slope * mx
+    var r2 = 0.0d
+    if (syy > 0.0d) {
+        r2 = (sxy * sxy) / (sxx * syy)
+    }
+    out_params.push(slope)
+    out_params.push(intercept)
+    out_params.push(r2)
+    return STATS_OK()
+}

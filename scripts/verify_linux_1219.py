@@ -98,7 +98,7 @@ def build_avc_linux(work: Path, out_dir: Path) -> Path:
         "",
     ]
 
-    for mod in ("fs", "process", "time"):
+    for mod in ("env", "fs", "io", "net", "process", "rand", "time", "thread", "udp", "ipc", "dns", "dl"):
         raw = (AVC_DIR / f"{mod}.c.at").read_text(encoding="utf-8")
         _, after_hdr = raw.split("// --- HEADER ---", 1)
         hdr_part, impl_part = after_hdr.split("// --- IMPL ---", 1)
@@ -171,6 +171,20 @@ int main(void) {
     int m2 = avc_time_mono_ms_lo((const uint8_t*)"t", 1);
     int uhi = avc_time_unix_ms_hi((const uint8_t*)"t", 1);
     if (m1 == -8 || m2 == -8 || uhi <= 0) return 22;
+
+    if (avc_thread_cpu_count((const uint8_t*)"t", 1) < 1) return 23;
+    if (avc_thread_yield_now((const uint8_t*)"t", 1) != 0) return 24;
+    if (avc_thread_sleep_ms((const uint8_t*)"t", 1, 1) != 0) return 25;
+    if (avc_thread_sleep_ms((const uint8_t*)"t", 1, -1) != -22) return 26;
+    if (avc_udp_loopback_probe((const uint8_t*)"t", 1, 0) != 4) return 27;
+    if (avc_udp_loopback_probe((const uint8_t*)"t", 1, -1) != -2) return 28;
+    if (avc_ipc_pipe_roundtrip((const uint8_t*)"t", 1, 1257) != 1257) return 29;
+    if (avc_dns_localhost_ok((const uint8_t*)"127.0.0.1", 9) != 1) return 30;
+    if (avc_dns_localhost_ok((const uint8_t*)"", 0) != -2) return 31;
+    const uint8_t dns_nul[] = {'a', '\0', 'b'};
+    if (avc_dns_localhost_ok(dns_nul, 3) != -7) return 32;
+    int dl_rc = avc_dl_self_open_ok((const uint8_t*)"t", 1);
+    if (dl_rc != 1 && dl_rc != -8) return 33;
 
     printf("AVC_LINUX_1219 PASS\n");
     return 0;

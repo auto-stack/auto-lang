@@ -13,6 +13,11 @@
         use std.sysplat_lnx.pf_mono_ms
         use std.sysplat_lnx.pf_sleep_ms
     }
+    Mac -> {
+        use std.sysplat_mac.pf_now_ms
+        use std.sysplat_mac.pf_mono_ms
+        use std.sysplat_mac.pf_sleep_ms
+    }
 }
 
 use std.syscommon.from_i64

@@ -1,23 +1,25 @@
 """Real read-only input discovery, separate from executed test obligations."""
 import hashlib
+import json
 import os
+import re
 from pathlib import Path
 import subprocess
 
 from governance_io import ROOT,load
 
 
-def discover_inputs(output,language,inventory_runner=None):
+def discover_inputs(output, language, inventory_runner=None, *, case_parent=None):
     """Read-only input inventories of the Auto VM wrapper families.
 
     `inventory_runner` is `(argv, cwd)` for the VM cache inventory of a prepared
     run: its listing names the lib test binary inside nextest's short-lived
     archive extraction, so the same source-bound binary is run out of the
     verified archive instead (nextest extracts, runs and removes it)."""
-    from prepare_tools import prepare
-    prepare(ROOT.resolve(),["case-parent"],output/"tools",set())
+    if case_parent is None or not case_parent.is_file():
+        raise ValueError('PREPARATION_REQUIRED: legacy input inventory needs the prepared case-parent executable')
     output=output.resolve()
-    legacy=[str(ROOT/"target/debug"/("auto-case.exe" if os.name=="nt" else "auto-case")),
+    legacy=[str(case_parent),
             "legacy-inventory","--test-root",str(ROOT/"crates/auto-lang/test")]
     binary=language["rust-suites"]["auto-lang"]["binary-path"]
     vm=[binary,"--exact","tests::vm_file_tests::inventory_vm_cache_read_only","--ignored"]
@@ -30,7 +32,6 @@ def discover_inputs(output,language,inventory_runner=None):
     for name,command,schema,run_cwd in commands:
         path=output/(name+".json")
         from process_capture import capture
-        import json
         env = dict(os.environ)
         if name != "legacy-inputs":
             env["AUTO_TEST_INVENTORY_OUT"] = str(path)
@@ -108,15 +109,56 @@ def _document_channel(text, check_id):
     if index < 0:
         return None
     tail = text[index:]
-    fence = tail.find("```")
-    if fence < 0:
+    opening = re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[^\n]*\n", tail)
+    next_heading = re.search(r"(?m)^[ \t]*#{2,4} ", tail)
+    if opening is None or (next_heading is not None and next_heading.start() < opening.start()):
         return None
-    body_start = tail.find(chr(10), fence) + 1
-    closing = tail.find(chr(10) + "```", body_start)
-    body = tail[body_start:closing] if closing >= 0 else ""
-    if "final-newline: false" in tail[:fence]:
-        return body
-    return body + chr(10)
+    marker = opening.group(1)
+    payload = tail[opening.end():]
+    closing = re.search(rf"(?m)^[ \t]*{marker[0]}{{{len(marker)},}}[ \t]*$", payload)
+    if closing is None:
+        raise ValueError(f"VM input check fence is unclosed: {check_id}")
+    body = payload[:closing.start()]
+    if "final-newline: false" in tail[:opening.start()]:
+        return body.removesuffix("\n")
+    return body
+
+def _document_oracle(text, document_case):
+    if document_case is None:
+        # Older inventories of single-case migration documents.
+        stdout = _document_channel(text, "vm-stdout")
+        result = _document_channel(text, "vm-result")
+        return {"stdout": stdout, "result": result,
+                "error_presence": 'check-id: "vm-error"' in text}
+
+    lines = text.split("\n")
+    start = document_case["heading_line"]
+    end = document_case["end_line"]
+    if not 1 <= start < end <= len(lines) + 1 or not lines[start - 1].startswith("## Case: "):
+        raise ValueError("VM input case span differs")
+
+    sections = {}
+    for check_id in ("vm-stdout", "vm-result", "vm-error"):
+        line = document_case["check_lines"].get(check_id)
+        if line is None:
+            continue
+        if not start < line < end or not lines[line - 1].startswith("### VM "):
+            raise ValueError(f"VM input check span differs: {check_id}")
+        marker = f'check-id: "{check_id}"'
+        for raw_field in lines[line:end - 1]:
+            field = raw_field.strip()
+            if field.startswith(("### ", "```", "~~~")):
+                break
+            if field == marker:
+                sections[check_id] = "\n".join(lines[line:end - 1])
+                break
+        if check_id not in sections:
+            raise ValueError(f"VM input check declaration differs: {check_id}")
+
+    return {"stdout": _document_channel(sections.get("vm-stdout", ""), "vm-stdout"),
+            "result": _document_channel(sections.get("vm-result", ""), "vm-result"),
+            "error_presence": "vm-error" in sections}
+
 
 def verify_inputs(catalog):
     # Reconstruct bindings from the source-bound discovered metadata so a
@@ -135,7 +177,6 @@ def verify_inputs(catalog):
         raise ValueError("input wrapper source stale")
     lookup={r["test"]:r for r in catalog["obligations"] if r["recipe"]=="language" and r["binary"]=="auto-lang"}
     cases={r["id"]:r for r in vm["cases"]}
-    import re
     for case in cases.values():
         # PLAN-1066 T-08: the entry identity is its migration document. The
         # frozen `.at`/`.as`/`.expected.*` sidecars are history and are never
@@ -147,13 +188,9 @@ def verify_inputs(catalog):
         if digest!=case.get("document_sha256"):
             raise ValueError("VM input document hash differs")
         text=document.read_text(encoding="utf-8")
-        stdout=_document_channel(text,"vm-stdout")
-        result=_document_channel(text,"vm-result")
-        oracle={"stdout":stdout,"result":result,
-                "error_presence":'check-id: "vm-error"' in text}
-        import json
+        oracle = _document_oracle(text, case.get("document_case"))
         if oracle!=case['oracle'] or hashlib.sha256(json.dumps(case['oracle'],separators=(',',':'),ensure_ascii=False).encode()).hexdigest()!=case["oracle_sha256"]:
-            raise ValueError("VM input oracle hash differs")
+            raise ValueError(f"VM input oracle hash differs: {case['id']}")
     for binding in vm["declared_wrapper_bindings"]:
         row=lookup.get(binding["test"])
         case=cases[binding["cache_id"]]

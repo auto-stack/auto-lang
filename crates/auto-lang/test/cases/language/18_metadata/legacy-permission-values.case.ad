@@ -1,0 +1,96 @@
+# Legacy VM permission values
+
+These cases retain the VM checks in the migration map. The VM file wrappers
+consume the original checks through the canonical suite.
+
+## Case: 190-legacy-20-permission-001-scalar-mode
+id: "legacy.20_permission.001_scalar_mode"
+entry-mode: "program"
+
+### Auto
+path: "scalar_mode.at"
+```auto
+enum PermissionMode { Allow = 1, Ask = 2, ReadOnly = 3 }
+
+type PermissionPolicy {
+    mode int
+}
+
+fn check(policy_mode int, is_read_only bool) int {
+    is policy_mode {
+        1 -> 1
+        3 -> {
+            if is_read_only { 1 } else { 0 }
+        }
+        2 -> 1
+        else -> 0
+    }
+}
+
+let allow = PermissionPolicy { mode: 1 }
+assert_eq(check(allow.mode, false), 1)
+
+let ro = PermissionPolicy { mode: 3 }
+assert_eq(check(ro.mode, true), 1)
+assert_eq(check(ro.mode, false), 0)
+
+print("permission scalar mode: ok")
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+permission scalar mode: ok
+```
+
+## Case: 200-legacy-20-permission-002-ext-policy
+id: "legacy.20_permission.002_ext_policy"
+entry-mode: "program"
+
+### Auto
+path: "ext_policy.at"
+```auto
+type PermissionPolicy {
+    mode int
+}
+
+fn new_policy(mode int) PermissionPolicy {
+    PermissionPolicy { mode: mode }
+}
+
+fn check(mode int, is_read_only bool) int {
+    is mode {
+        1 -> 1
+        3 -> {
+            if is_read_only { 1 } else { 0 }
+        }
+        2 -> 1
+        else -> 0
+    }
+}
+
+let allow = new_policy(1)
+print(check(allow.mode, false))
+print(check(allow.mode, true))
+
+let ro = new_policy(3)
+print(check(ro.mode, true))
+print(check(ro.mode, false))
+
+let ask = new_policy(2)
+print(check(ask.mode, false))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+1
+1
+1
+0
+1
+```

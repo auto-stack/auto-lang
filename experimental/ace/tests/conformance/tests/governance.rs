@@ -34,18 +34,30 @@ const SHA_ARITH: &str = "cb898749d76e51fdaf6c6636920ccdb4f415fc1cffd1e2497636b38
 const SHA_UNARY: &str = "c85ac4c786ef797783df4b2c58840ad717b70022fe78ff4f7753826ea929e405";
 const SHA_GROUP: &str = "5a7e0aea55b602ab4ec4826bec6026efb6a4a22891a6a1176b8a58b31eb56ed2";
 
-fn auto_case(args: &[&str]) -> Output {
-    // Use the pre-built worker binaries directly (AC_*_CASE_WORKER overrides)
-    // so concurrent tests never contend on the bounded worker auto-build.
+fn resolve_worker_bin(env_key: &str, exe_name: &str) -> PathBuf {
+    if let Some(existing) = std::env::var_os(env_key) {
+        return PathBuf::from(existing);
+    }
     let root = Path::new(env!("AUTO_LANG_HOST_DIR")).join("..").join("..");
+    let debug = root.join("experimental/ace/target/debug").join(exe_name);
+    if debug.is_file() {
+        return debug;
+    }
+    root.join("experimental/ace/target/release").join(exe_name)
+}
+
+fn auto_case(args: &[&str]) -> Output {
+    // Prefer the prepared/caller-injected worker binaries so `cargo t`
+    // isolated runs and local debug runs never point at a missing release
+    // worker.
     Command::new(env!("AUTO_LANG_CASE_BIN"))
         .env(
             "AC_AV_CASE_WORKER",
-            root.join("experimental/ace/target/release/av-worker.exe"),
+            resolve_worker_bin("AC_AV_CASE_WORKER", "av-worker.exe"),
         )
         .env(
             "AC_MN_CASE_WORKER",
-            root.join("experimental/ace/target/release/mn-worker.exe"),
+            resolve_worker_bin("AC_MN_CASE_WORKER", "mn-worker.exe"),
         )
         .args(args)
         .output()
@@ -694,8 +706,8 @@ fn document_base_cli_list_and_migration_inventory_complete() {
         .collect();
     assert_eq!(
         document_rows.len(),
-        68,
-        "24 document cases (10 scalar x 4 + 14 composite x 2) must be document rows"
+        97,
+        "all 97 active BASE checks must now be document rows"
     );
     for row in &document_rows {
         assert_eq!(row["origin"]["suite"], "ace-document-base");
@@ -736,15 +748,15 @@ fn document_base_cli_list_and_migration_inventory_complete() {
             );
         }
     }
-    // The remaining 29 rows keep the legacy fence representation.
+    // All active BASE rows have completed migration to documents (0 fence rows left).
     let legacy_rows: Vec<&serde_json::Value> = checks
         .iter()
         .filter(|row| row["origin"]["format"] == "fences")
         .collect();
     assert_eq!(
         legacy_rows.len(),
-        29,
-        "the four remaining legacy case files must contribute 29 fence rows"
+        0,
+        "no legacy fence rows should remain once all 97 checks are document rows"
     );
     for row in &legacy_rows {
         let cid = row["semantic"]["case"]["id"].as_str().unwrap_or_default();

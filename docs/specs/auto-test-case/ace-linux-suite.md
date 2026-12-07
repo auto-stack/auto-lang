@@ -68,6 +68,38 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
 - **兼容承诺**：`ace_linux_suite.py` 保持接收 `ace-linux-bundle/1`、`/2` 与 `/3`；对 `/2` 包调用 `--stage language`
   以 `PREPARATION_REQUIRED` 拒绝，`--stage hello`、`--stage repl`、`--stage tests` 行为不变。
 
+## 普通语言车道的项目、运行期观测与节点 oracle（PLAN-1251）
+
+`ace-linux-bundle/3` 的语言计划与判定在 PLAN-1251 起补齐下列与 Windows 父侧对等的义务；包 schema 不变
+（仍为 `/3`），下列能力以计划行与判定器版本体现：
+
+- **多文件 Case（项目）**：`migration-inventory --schema-version 2` 的 `semantic.case.files` 是入口源之外的
+  兄弟模块。准备端把它们与入口源一并落到工作目录，在计划行写 `project: {entry_path, files: [{path, text, sha256}]}`，
+  并按 Windows 父侧的同一形状投递：AV `case-serve` 请求带 `project`（`{entry_path, files: [{path, source_b64}]}`），
+  `ace-linux-ac-lang` 请求带 `project`（经 `build_direct_ac_linux_project` → `request_language_project` 前门），
+  `a2x-worker` `daily-emit` 请求带 `package: "app"`，有兄弟模块时另带 `files: [{path, text, package}]`（包名按
+  `ac_a2r_lang.rs` `package_closure` 的 `use` 推导）。声明 `ac.source.modules.packages/v1` 的单文件行同样走项目入口。
+- **准入**：兄弟模块的 `sha256` 漂移、项目内重复路径在执行前以 exit 2 拒绝。前端诊断的信封按 Windows 父侧
+  （`ac_mn.rs`）的同一规则绑定：取信封 `path` 所指文件的源哈希——入口或任一兄弟模块；`path` 不对应任何项目文件时回落到入口。
+  其余哈希判 `source_sha256 mismatch`。单文件 Case 始终绑定其唯一源。
+- **运行期传输（直接 AC）**：判定器移植原生父侧的三个读取器（`config::language_run_trap`、
+  `language_run_result`、`strip_lang_transport_lines`）。`MN-LANG-TRAP <nonce> <mn.trap.*>` 与 exit 70 配对，
+  作为 run 阶段的 `mn.trap.*` 诊断按原预期判定；`MN-LANG-RESULT <nonce> <text|object> <hex>` 与 exit 0 配对，
+  作为 `av_channel`/`result` 预期的观测，声明标量出口的行拒绝结果帧；两类传输行从 guest stderr 剥离后再比较
+  声明的 stderr。与原生读取器一致，遇到一条不合规定的行即整个流“无观测”：nonce 不符、种类不在白名单、重复的传输行、
+  畸形帧（缺通道、通道名不符、奇数位或非十六进制）；行按 LF 切分，匹配前去掉行尾 ASCII 空白。陷阱只在 `completion` 为 error 的
+  预期下充当诊断。未捕获的语言错误（exit 73 加认证尾行）在 error 预期下是 `lang.error` 诊断，在成功预期下判该行 `FAIL`。
+- **运行期陷阱（AV）**：step 的 `outcome: "trap"` 以其独立的 `trap` 种类在 run 阶段判定，与 `ac_av.rs` 一致。
+- **阶段词表**：直接 AC 的原生 `verify` 阶段映射为探针词表的 `typecheck`，但 code 为 `mir.*` 的 cause 保持 `verify`
+  （`ac_mn.rs` 的 `mapped_stage`）；AV 与 A2R 的预期保留各自生产者的阶段名。
+- **节点 oracle**：计划行的 `expect.nodes` 非空时，AV 取 step 的 `nodes`，直接 AC 以
+  `av-worker node-observe`（stdin `{"source_b64","source_path"}`，stdout 一行
+  `{"schema":"avworker/1","op":"node-observe","nodes":[…]|null}`）取得同一 979 生产者对同源的观测。
+  每个声明的 `name → [视图文本]` 须找到同名节点且文本逐项、按序相等；无节点报告（含旧包的 `av-worker`
+  不识别该操作）是该行的具名 `FAIL`。A2R 的预期不带 `nodes`，不判定。
+- **兼容承诺**：不带 `project`、`nodes` 或传输行的计划行判定与此前相同；`--stage hello`、`--stage repl`、
+  `--stage tests` 不变。
+
 ## 首批迁移义务
 
 | 来源 | 用例或 oracle |

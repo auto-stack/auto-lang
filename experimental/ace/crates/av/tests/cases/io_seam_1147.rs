@@ -1019,18 +1019,29 @@ fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_roundtrip() {
     assert_eq!(keep.get(299).copied(), Some((299u32 % 251) as u8), "payload tail byte");
 }
 
-/// Control (ruling 7b): a DECLARED but unused i64 signature does not block —
-/// that is the success case above, whose program type table carries the
-/// stdlib's i64 file queries. An ACTUALLY USED wide value is still refused by
-/// name before any PE exists.
+/// Control (PLAN-1224): used `i64` arithmetic is now admitted on the AC
+/// platform lane and runs cleanly, while a genuinely unsupported used wide
+/// float (`f64`) is still refused by name before any PE exists.
 #[test]
 fn io_seam_1147_ac_used_wide_type_still_rejected() {
     let dir = scratch("wide_ac_data");
-    let src = "fn widen() int { return 0 }
+    let i64_src = "fn widen() int { return 0 }
 fn main() int { let v = 40i64 + 2i64
  return 0 }
 ";
-    let observed = compile_sys(src, AssemblyBackend::Ac)
+    let i64_observed = compile_sys(i64_src, AssemblyBackend::Ac)
+        .map(|p| run_ac_detailed(&p, &ac_file_grants(), "wide_ac_i64_build"))
+        .expect("AC assemble+compile i64");
+    assert!(
+        i64_observed.result.is_ok(),
+        "PLAN-1224 admits used i64 on AC: {:?}",
+        i64_observed.result
+    );
+
+    let f64_src = "fn take_f64(x f64) int { return 0 }
+fn main() int { return take_f64(1.5f64) }
+";
+    let observed = compile_sys(f64_src, AssemblyBackend::Ac)
         .map(|p| run_ac_detailed(&p, &ac_file_grants(), "wide_ac_build"));
     eprintln!(
         "[io_seam_1147] wide AC observed={:?}",
@@ -1040,12 +1051,12 @@ fn main() int { let v = 40i64 + 2i64
     let observed = observed.expect("AC assemble+compile");
     match &observed.result {
         Err(e) => assert!(
-            e.contains("i64") || e.contains("I64"),
-            "a used wide type is refused by name: {e}"
+            e.contains("f64") || e.contains("F64") || e.contains("float"),
+            "a used unsupported wide type is refused by name: {e}"
         ),
-        Ok(run) => panic!("a used i64 must not build: {run}"),
+        Ok(run) => panic!("a used f64 must not build on AC: {run}"),
     }
-    assert!(!observed.exe_emitted(), "no PE for a used wide type");
+    assert!(!observed.exe_emitted(), "no PE for a used unsupported wide type");
 }
 
 #[cfg(feature = "test-toolchain")]

@@ -1380,17 +1380,39 @@ pub fn legacy_auto_imports(sources: &[&str]) -> (bool, bool) {
 pub fn graft_package_migration_types(
     bound: &mut super::packages::BoundPackages,
 ) -> Result<(), Diagnostic> {
-    let mentions = |name: &str| {
-        bound
-            .segments
-            .iter()
-            .any(|segment| segment.source.contains(name))
+    let mentions = |names: &[&str]| {
+        bound.segments.iter().any(|segment| {
+            let source = &segment.source;
+            if !names.iter().any(|name| source.contains(name)) {
+                return false;
+            }
+            // Package segments also include assembled library sources. A
+            // migration name in a comment or literal is no type use.
+            let Ok((source, _)) = super::fstr::desugar_fstrings_auto(source) else {
+                return false;
+            };
+            let Ok(grammar) = super::cst::profile_grammar(SourceProfile::Auto) else {
+                return false;
+            };
+            let pages = std::rc::Rc::new(ace_syntax_runtime::snapshot::PageStore::new());
+            let snapshot = ace_syntax_runtime::snapshot::Snapshot::from_text(&pages, &source);
+            ace_syntax_runtime::lexer::lex_all(grammar.program(), grammar.scanner(), &snapshot)
+                .is_ok_and(|scan| {
+                    scan.tokens.iter().any(|token| {
+                        !token.error
+                            && grammar.program().token_name(token.token) == "ident"
+                            && source
+                                .get(token.start as usize..token.end as usize)
+                                .is_some_and(|word| names.contains(&word))
+                    })
+                })
+        })
     };
     let mut source = String::new();
-    if mentions("HashMap") || mentions("HashSet") {
+    if mentions(&["HashMap", "HashSet"]) {
         source.push_str(STDLIB_ASM_MAP_STR_AT);
     }
-    if mentions("StringBuilder") {
+    if mentions(&["StringBuilder"]) {
         source.push('\n');
         source.push_str(STDLIB_ASM_BUILDER_AT);
     }
@@ -3684,6 +3706,9 @@ fn compile_program_observed_inner(
     let mut em = Emitter::new(&resolved, eff_len, profile);
     em.plan_module();
     let atom_text = em.render(module_path);
+    if let Some(o) = observer.as_deref_mut() {
+        o.stage(SourceStage::Emit, &[]);
+    }
     let descriptor = profile_descriptor(profile);
     let mut bundle = match crate::descriptor::bind(descriptor, &atom_text) {
         Ok(b) => b,

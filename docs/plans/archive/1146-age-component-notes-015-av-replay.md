@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1146
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 feature_name: AGE 组件面 015-notes 原样 AV 回放补证
 author: []
 created_at: 2026-11-26
-updated_at: 2026-11-26
+updated_at: 2026-12-07
 plan_revision: 1
 depends_on: [PLAN-985, PLAN-105, PLAN-1071]
 
@@ -14,7 +14,7 @@ new_spec_components: [docs/specs/ace-migration/m2-autoui.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-av, ace-migration]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -22,7 +22,7 @@ total_steps: 7
 
 ## 变更摘要
 
-2026-11-26。承接 [AutoUI PLAN-105](../../../auto-ui/docs/plans/archived/105-autoui-u03-local-interactive-apps-av-vue.md) 的具名债务与 [PLAN-985](985-ace-m2-certification.md) r36 W1 对账的 D-985-W1-01。用户裁定（2026-11-26）：015-notes 留在 W1 分母，新开 AutoLang 实现刀补证，不带债务签发 `UI-W1-AV`。
+2026-11-26。承接 [AutoUI PLAN-105](../../../../auto-ui/docs/plans/archived/105-autoui-u03-local-interactive-apps-av-vue.md) 的具名债务与 [PLAN-985](985-ace-m2-certification.md) r36 W1 对账的 D-985-W1-01。用户裁定（2026-11-26）：015-notes 留在 W1 分母，新开 AutoLang 实现刀补证，不带债务签发 `UI-W1-AV`。
 
 本计划只做规划，未实现、未建树、未运行。开工须等用户对本文确认。
 
@@ -102,14 +102,79 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 ## 执行步骤
 
 - [x] **T-01｜work｜冻结三道墙的最小复现与落点**。（2026-11-26 收据见 §9；墙②的判断已更正，另发现第四道墙 `view fn`）。在 worktree `D:/autostack/.wt/lang-1146/auto-lang`（跨仓时 `bash scripts/new-wt-group.sh lang-1146 --branch plan-1146-dev`）内，对每道墙取 015 的最小片段，读通门代码，定「补能力 / 接线 / 内联」及各墙的仓归属。
-- [ ] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。（未做。2026-11-27 复核：015 经 `--source … --back-origin http://127.0.0.1:8080` 接真实后端仍 exit 4，`source.age.component-unsupported: … field `st_notes` is `[]Note``；同二进制 `--project` 对照 exit 0、116 元素、`errors=[]`。缺口属实，需语言侧能力，不是零成本项；是否做取决于 131 的首阻断分组里有多少页带列表 model 字段）。**2026-11-28 再核**：AutoUI PLAN-131 的 T-20 已在 master 的组件切片字段门放行 `[]T`/`[N]T`/`List`（auto-lang `91c89c829` 落主）。用主检出当前二进制（auto-ui `5852f7b3`，2026-11-28 09:12 构建）跑 015 `--source`，首错已是 T-04 的墙：`handler calls require a declared widget message, same-unit store method, or checked list operation`（退出 4）。T-02 的墙因此已不存在，剩 T-04
+- [x] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。（未做。2026-11-27 复核：015 经 `--source … --back-origin http://127.0.0.1:8080` 接真实后端仍 exit 4，`source.age.component-unsupported: … field `st_notes` is `[]Note``；同二进制 `--project` 对照 exit 0、116 元素、`errors=[]`。缺口属实，需语言侧能力，不是零成本项；是否做取决于 131 的首阻断分组里有多少页带列表 model 字段）。**2026-11-28 再核**：AutoUI PLAN-131 的 T-20 已在 master 的组件切片字段门放行 `[]T`/`[N]T`/`List`（auto-lang `91c89c829` 落主）。用主检出当前二进制（auto-ui `5852f7b3`，2026-11-28 09:12 构建）跑 015 `--source`，首错已是 T-04 的墙：`handler calls require a declared widget message, same-unit store method, or checked list operation`（退出 4）。T-02 的墙因此已不存在，剩 T-04。**2026-12-07 关闭（未施工，由 AutoUI PLAN-131 T-20 交付）**：列表 model 字段已落事件车道的 `store` cell（`event_list_type`/`event_cell_type`/`list_init_stmts`），永久正反例是 auto-lang `plan131_event_lists`（`crates/av/tests/cases/plan131_event_lists.rs`：正例 `plan131_event_lane_holds_a_list_field_in_its_cell_across_events`，负例 `plan131_event_lane_keeps_its_named_refusal_for_other_field_shapes`，另有缺席 handler、f64 cell、trap 事务性三例）。V-01 的「标量与 105 的 LIST_FIELD_VIEW 用例不变」由 131 的配对回归覆盖（131 T-20 记录）。本计划未为墙①写代码
 - [x] **T-03｜work｜墙②**：auto-ui `ace_back_api.rs` 准入 PATCH 与 `[]str` 请求体参数（收据见 §9）。
-- [ ] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。（未做。2026-11-27 用户裁定：暂不做——015 收据由真实点击取得，未依赖它；待 PLAN-131 报出 22 例的首阻断分组后，仅当有页的 handler 无法靠点击触达时再做）
+- [x] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。（**按裁定关闭，未施工**。2026-11-27 用户裁定：暂不做——015 收据由真实点击取得，未依赖它；待 PLAN-131 报出 22 例的首阻断分组后，仅当有页的 handler 无法靠点击触达时再做。2026-12-07 核对：131 已归档，其 T-20 的逐墙表里同一条诊断出自 013 的 `create_todo(.input)`，真因是 013 源把列表字段改写成 `List<Todo>` 后 prep 的内存后端改写静默跳过，已由 auto-ui prep 修掉，不是回放车道的能力缺口；131 及其后继（1153–1162）没有报出「handler 无法靠点击触达」的页，`UI-W1-AV` 已于 2026-11-29 签发。触发条件未出现，按裁定不做。墙③仍是具名缺口：`age_component.rs` 场景重放车道对无受检承载的 handler 调用报 `handler calls require a declared widget message, same-unit store method, or checked list operation`；015 的组件面 `--source` 入口因此未取得收据，本计划的 015 收据只对包面 `--project` 有效。V-03 未实现，AC-01 对墙③按裁定豁免）
 - [x] **T-05｜work｜V-04 实跑**（2026-11-27，收据见 §9 round 7）：015 六 handler 链回放与回归组。
-- [ ] **T-06｜review｜独立复审**：逐项核 AC-01..03、反例与实际 diff。
-- [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
+- [x] **T-06｜review｜独立复审**：逐项核 AC-01..03、反例与实际 diff。（2026-12-07 终审 pass，见 §9）
+- [x] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。（两阶段的代码与规范已分别于 2026-11-27 落主；985 §5 与 `m2-autoui.md` §14 的 015 行已入；2026-12-07 归档清理，见 §9）
 
 ## 复审记录
+
+2026-12-07 stage: merge | release_scope: **final** | plan_id: PLAN-1146 | outcome: pass（归档；本轮无产品代码改动，只有簿记与规范）| next: none
+
+- **落主**：产品代码已在两阶段落主（auto-lang `339de86a1`、auto-ui `10045cc1`），本轮没有新的代码提交。簿记与规范在 auto-lang master：本计划文件归档、`m2-autoui.md` PLAN-1146 节补墙①归属与墙③缺口并引 D-1146-02、路线图一句改现状、KNOWN-DEBT 的链接改指归档路径。
+- **清理**：四个 worktree（`lang-1146/{auto-lang,auto-ui,auto-down,auto-web}`）移除前 wt-guard 均 clean，已从两仓移除并删除 `plan-1146-dev` 分支与组目录；`plan-artifacts/plan-1146/`（2177 个文件、1,019,418,265 字节，无 reparse point）整体删除，证据以摘要留在本文件（round 5–8 与阶段复审记录里的命令、退出码、提交号、二进制 SHA256、回放表）。没有具名持有：D-1146-02 与 D-985-W1-04 不依赖原始材料。登记表 `.retention/policy.json` 记入 `deleted_scopes`。
+- **遗留**：D-1146-02（prep 适配的窄缺口）、D-985-W1-04（`auto service --server av` 不接受 `pub`）、墙③（回放车道不展开同组件 handler 调用）。
+
+
+2026-12-07 stage: review | review_scope: **final**（收尾：T-02/T-04 关闭，无新产品代码）| reviewer_identity: 独立上下文的只读复审子代理（与实施会话分离；模型/会话 ID 未暴露）| limitations: 未重放 015（当前 master 没有 auto-ui 桌面二进制）；未跑固定组 `cargo t` | plan_id: PLAN-1146 | plan_revision: r1 | reviewed_commit: auto-lang master `f2c1721050`、auto-ui master `deb0d921`（两仓 `plan-1146-dev` 均为各自 master 的祖先，无未落地提交）| outcome: **pass**（初审 pass，无 P1；两条 P2 与四条 P3 已修）| next: merge
+
+**逐项**
+
+- 分支：两仓 `master..plan-1146-dev` 为 0，工作树 clean。
+- 墙①：`plan131_event_lists` 的正例经字段门编译并断言列表 cell 跨事件保留（字段被拒即编译失败，是真判别）；负例保未知类型与记录字段的具名拒绝。复审子代理重跑 ace-av 9/9（0.23 s）、ace-core 2/2（0.10 s）。
+- 墙③：诊断仍在 `age_component.rs:7053`；131 T-20 把同一诊断归因于 013 源拼写被 prep 跳过、已在 auto-ui 修掉，131 全文没有「handler 无法靠点击触达」的记载。
+- AC-01 partial（墙①②有永久正反例；墙③按 2026-11-27 裁定豁免，计划里明写 V-03 未实现）；AC-02 pass（985 §5 与 `m2-autoui.md` §14 均有 015 行，D-985-W1-01 已关）；AC-03 pass（原源零改动、不回退旧 VM、两阶段均先独立复审后落主）。
+
+**发现与处置**
+
+| 级别 | 内容 | 处置 |
+|---|---|---|
+| P2 | 归档后三处指向 `plans/1146-…` 的链接会断（KNOWN-DEBT、`m2-autoui.md` §14、路线图）；路线图那句还写着「账面执行中 0/7」 | 改指 `plans/archive/`，路线图改为现状 |
+| P2 | 计划里指向 auto-ui 105 的相对路径移入 `archive/` 后少一级 | 改为 `../../../../` |
+| P3 | round 9 写「唯一在册债务」不准确：D-985-W1-04 由本计划登记且仍 OPEN | 改为两条 |
+| P3 | 规范 PLAN-1146 节没有引 D-1146-02 的编号，且漏列其两条 | 补引用与两条 |
+| P3 | `updated_at` 未更新 | 改为 2026-12-07 |
+| P3 | 015 源在收据之后被 Plan 1173 改过（auto-ui `2e7eecba`，加 `.await`），收据不覆盖当前源 | 如实记入：V-04 的收据对应阶段二冻结提交时的 015 源，当前源未重放 |
+
+**acceptance_results**：AC-01 partial、AC-02 pass、AC-03 pass。
+
+
+2026-12-07 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 9 | task_ids: T-02/T-04 | outcome: pass（两项按既有裁定关闭，本轮未改产品代码）| next: review（T-06 终审）
+
+**现状核对（当前 master：auto-lang `f2c1721050`、auto-ui `deb0d921`）**
+
+- 两仓 `plan-1146-dev` 分支等于阶段二落地时的 master（auto-lang `339de86a15`、auto-ui `10045cc1`），无未合入提交，工作树 clean；落后各自 master 1720 / 551 个提交。本轮不需要在 worktree 里构建。
+- 债务：D-985-W1-01（015 回放）与 D-1146-01（输入参数槽回归用例）已关闭；`UI-W1-AV` 已签发（2026-11-29）。D-1146-02（阶段一 prep 的窄缺口）仍 OPEN，与本计划登记的 D-985-W1-04（`auto service --server av` 不接受 `api.at` 的 `pub` 项，OPEN，不阻 W1）是在册的两条债务；D-1146-02 的各条限制在规范 PLAN-1146 节的「已知缺口」里具名。
+- T-02：墙①由 AutoUI PLAN-131 T-20 交付，永久正反例在 `plan131_event_lists`（见执行步骤）。
+- T-04：触发条件未出现，按 2026-11-27 裁定关闭；墙③记为规范具名缺口（见执行步骤）。
+
+**回归（主检出，`--locked --offline`，自 `experimental/ace` 工作区）**
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -p ace-av --test conformance -- plan131_event_lists plan1146` | 9/9（131 的 5 例 + 1146 的 4 例），0.24 s |
+| `cargo test -p ace-core --test conformance -- plan1146` | 2/2，0.06 s |
+
+**未做**：没有当前 master 的 auto-ui 桌面二进制，015 的 `--source` 入口与六 handler 链本轮未重放；V-04 的收据仍是 round 7 在阶段二冻结提交上取得的。固定组（V-05）在归档后补跑，主检出 master `f2d54d285d`：
+
+| 命令 | 结果 |
+|---|---|
+| `python scripts/fixed-tests.py ace-source ace-av --prepare-only` | 通过，7 m 24 s |
+| `cargo t ace-source ace-av`（整 30 m 18 s） | `ace-source` **PASS**；`ace-av` **FAIL（套件 1800 s 截止，exit 124 / `deadline`）**：进度到 2238/2260，已跑部分无失败记录，剩余 22 例未执行 |
+| `cargo t ace-av`（单独重跑，30 m 04 s） | 同样到 1800 s 截止停止，可见尾部无失败 |
+
+`ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。截止时未执行的 22 例（重跑的 `results.json` 的 `not_run`：`httpwire_1147` 2、`net_974` 3、`net_extended_1242` 2、`plan108_http_component` 13、`plan981_age_package_av` 2）另行用同一份准备产物与同一配置单独运行（`cargo nextest run --archive-file … --config-file .config/nextest-full.toml`，过滤这五个模块）：**98 例 98 过、0 败**，82 s；22 例逐个在通过名单里，其中 `httpwire_1147` 两例各约 36 s。因此 `ace-av` 的 2260 例在本提交上都有通过记录（2238 例来自截止前的整组运行，22 例来自补跑），但**固定组入口本身两次都没有给出 PASS**，这个截止是 `ace-av` 组在当前 master 上的既有问题，不归 1146。日志目录 `plan-artifacts/fix-1146-v05/` 在摘要写入后已删除。
+
+**015 在当前 master 上的重放（V-04 复核，2026-12-07）**。二进制：auto-ui 主检出 master `90370d19` 的 `cargo build --locked --offline -p auto-ui-runtime --features ace-bridge --example ace_node_desktop_window`（1 m 08 s），SHA256 `210275e9e57ae0c9a405c1f1efd72c0b8f982201cb45ba99a118c47c7a06a00f`，链接 auto-lang 主检出；015 源是 Plan 1173 改过的当前版本。
+
+- **登记入口已不能原样复现**：当前 example 不再接受 `--back-origin`（退出 2，`unknown arg`），默认拓扑是「合并」——进程内受检后端、零 TCP。
+- **当前默认入口**：`ace_node_desktop_window.exe --project examples/ui/015-notes/src/front/app.at --evidence <json> --instances 1 --hold-ms 12000 --min-frames 1`，**退出 0、`frames_rendered=6`、`errors=[]`、115 个元素**，标签含 `Welcome`/`Quick Ideas`/`Shopping List` 与 `intro`/`ideas`，日志有 `REQ GET /api/notes`。这是装载级的复核：六类 handler 链的交互回放没有在当前 master 上重做（动作序号已随界面变化），round 7 的六链收据仍只对应阶段二冻结提交时的 015 源。
+- 为对照真实后端另起过一次应用自己的生成 Rust 服务（`auto service --server rust -d examples/ui/015-notes`，编译 4 m 18 s，绑定 `127.0.0.1:8080`），因入口已变未用上；两个进程已按命令行停掉，8080 已释放，`data/notes.json` 前后 SHA256 相同，auto-ui 主检出的 `git status` 前后相同。该服务在 auto-lang 主检出 `target/generated-consumers/f3f98a9e/` 留下 1.9 GB 构建中间产物（本次新建），已删除。证据目录 `plan-artifacts/fix-1146-v04/` 在摘要写入后已删除。
+
+**收尾路径对账**：本计划用过的输出目录只有 `D:/autostack/plan-artifacts/plan-1146/`（843 MB，含 `t02-master/`、`repro/`、`bisect/`、`r38/`、`review/`、`review2/`、`census-*/` 与逐轮日志）和 worktree 组 `D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}`（3.2 GB / 572 MB / 29 MB / 1.7 MB，主要是 cargo target）。round 7 的后端服务与回放进程当时已停、8080 已释放；`notes.json` 前后 SHA256 相同。
+
 
 2026-11-27 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 8 | task_ids: T-01 | outcome: pass（普查，未改代码）| next: work（PLAN-131）
 
@@ -405,7 +470,8 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 - 墙②的仓归属已由用户裁定（2026-11-26）：本计划在 auto-ui 侧做最小改动。T-01 更正：墙②是 PATCH 方法与 `[]str` 请求体参数，不是 `?T` 返回签名。
 - **待裁定**：第六道墙（`packages/tag-input` 里 `."changed"(json.stringify({ … }))` 形式的带载荷子事件派发不受检 AGE 包面文法）及其后的第七道墙怎么承接——并入本计划、另立计划、或 015 改按其他口径验收。
-- 墙③的边界：`store.<Msg>(args)` 已由 105 内联；`.Init` 里这类调用是否同一机制可直接覆盖，T-01 核实后再定是否需要新语义。
+- 墙③的边界：`store.<Msg>(args)` 已由 105 内联；`.Init` 里这类调用是否同一机制可直接覆盖，T-01 核实后再定是否需要新语义。（2026-12-07 结案：T-04 按 2026-11-27 裁定关闭，未核实、未施工；墙③保留为具名缺口。）
+- **结案（2026-12-07）**：上面三条已无待裁项。第六、七道墙已并入本计划并交付（round 5）；墙②归 auto-ui（round 2）；墙③未做。
 
 
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass（用户确认计划并授权开工到 T-05；墙②由本计划在 auto-ui 侧做最小改动）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down} | branch: plan-1146-dev×2 | base: auto-lang `19de9ab7b` / auto-ui `1e004fc3` | next: T-01

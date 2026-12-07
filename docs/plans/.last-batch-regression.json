@@ -1,52 +1,45 @@
 {
-  "last_covered_plan_id": 1180,
-  "timestamp": "2026-12-02T02:51:00Z",
-  "covered_commit": "b267cf959bb5075cb48fb4fe000b0c276f93ae07",
-  "command": "cargo t all --prepare-only --out <prep>; cargo t all --run-prepared <prep>/prepared.json --out <run>",
+  "last_covered_plan_id": 1255,
+  "timestamp": "2026-12-07T06:40:46Z",
+  "covered_commit": "3f9a9926f30c9dfabb7336ef70ba24b4363f217d",
+  "command": "python scripts/fixed-tests.py all --prepare-only --out <TEMP>/ace-m2-batch-regress/prep; python scripts/fixed-tests.py all --run-prepared <TEMP>/ace-m2-batch-regress/prep/prepared.json --out <TEMP>/ace-m2-batch-regress/run",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
-    "PASS": 29,
-    "FAIL": 4,
-    "NOT_APPLICABLE": 3,
-    "executed_atomic_items": 3026,
+    "PASS": 32,
+    "FAIL": 2,
+    "NOT_APPLICABLE": 2,
+    "executed_atomic_items": 4861,
     "invocations": 36
   },
   "preparation": {
-    "command": "cargo t all --prepare-only --out <TEMP>/plan1180-gates/batch-prep",
+    "command": "python scripts/fixed-tests.py all --prepare-only --out <TEMP>/ace-m2-batch-regress/prep",
     "exit": 0,
-    "wall_seconds": 294,
+    "wall_seconds": 296.2,
     "invocations": 36,
-    "first_attempt": "first attempt failed at 253 s with OS error 112 (D: drive 0 bytes free); retried after D: freed to 51.71 GB -> exit 0 in 294 s",
-    "occupancy": "waited 1 s until 0 cargo/rustc/nextest/link/cl processes before starting."
+    "occupancy": "checked via Get-Process before starting; single-instance main checkout."
   },
   "execution": {
     "exit": 1,
-    "wall_seconds": 286,
-    "driver_wall_seconds": 283.96,
-    "results": "<TEMP>/plan1180-gates/batch-run/results.json (temporary, deleted after folding)",
-    "results_sha256": "6b3906b1d9ff69f12c94c4cd71db6c36009bc1a11ff29ac86e11ae682f93659b",
-    "source_state": "30a86d4e3aa42c69932c51d2e0ae562a3be0cd3c0b837d1dc539695102cfc1e7",
-    "prepared_source_state": "30a86d4e3aa42c69932c51d2e0ae562a3be0cd3c0b837d1dc539695102cfc1e7",
-    "config_sha256": "919593e26765e9203fd7ae2025a71ae3fa58ba4ad1a6d8f1765b753c5c37b721",
+    "wall_seconds": 564.1,
+    "results": "<TEMP>/ace-m2-batch-regress/run/results.json (temporary, deleted after folding)",
+    "results_sha256": "2a0a736c01927626ba63374f37d022e9fd5a254a222de464acac60c120a53f58",
+    "source_state": "bfae46e2be385fe2a338d88a98b7655b99b28531de5896a5433eac589e0af7c5",
+    "prepared_source_state": "bfae46e2be385fe2a338d88a98b7655b99b28531de5896a5433eac589e0af7c5",
+    "config_sha256": "9edd68da8f7b6d8f7778d4ba67de7baff38de4479528ea3a1d87805bd028b24e",
     "discovery_complete": false,
-    "peak_job_bytes": 2659266560
+    "peak_job_bytes": 7895764992
   },
-  "trigger": "PLAN-1180 delivered (1180 % 10 == 0, due periodic batch regression on main checkout after covered_commit e0b30945bc).",
-  "new_reds": [
-    "auto-lang-core::stdlib_assembly::manifest::plan814_build_input_boundary::declared_path_deps_all_in_identity_sources — path deps missing from IDENTITY_SOURCE_CRATES (update build.rs): [\"auto-ace-session\"]. Unrelated to PLAN-1180; route to auto-ace-session / stdlib_assembly build.rs owner.",
-    "auto-tool-execution::exec_lifecycle::deadline_covers_blocked_stdin_with_unowned_holder — grandchild heartbeat never started within 2s under concurrent batch load; zero changes to auto-tool-execution in window e0b30945bc..b267cf959b."
-  ],
+  "trigger": "ACE M2 milestone delivery (PLAN-985, PLAN-986, PLAN-987) and periodic batch regression after covered_commit b267cf959b (covers through PLAN-1255 & PLAN-987).",
+  "new_reds": [],
   "known_reds_seen": [
-    "auto-lang: read-only input discovery failed: vm-cache-inputs (D-1148-02, same as 1108 receipt).",
-    "auto-lang-core: same 11 atomic pin failures as 1108 receipt (D-1108-03: aac_baseline v01-v06 + obligation_ledger p985_* x5).",
-    "auto-generation-core: same 5 plan988_byte_consumers failures as 1108 receipt (plan988_bytes_json_values / push_mutation / replace_assignment / typed_context / write_paths)."
+    "auto-lang-core: 6 known atomic pin failures (D-1108-03: test_cases::aac_baseline::tests::v01..v06). Note: obligation_ledger p985_* (5) and stdlib_assembly IDENTITY_SOURCE_CRATES (auto-ace-session) now PASS.",
+    "auto-tool-execution::exec_lifecycle::deadline_covers_blocked_stdin_with_unowned_holder — concurrent batch-load 2s heartbeat timing flake (same as PLAN-1180 receipt); isolated replay passed (1/1 ok in 5.07s)."
   ],
   "notes": [
-    "NOT_APPLICABLE: aavm (130 excluded), a2r-actor-tests (17 excluded), auto-vm (original ignore/platform conditions).",
-    "Linux/WSL legs excluded by 2026-11-14 Windows-host ruling; UI/Man legs remain under their owners.",
-    "Companion PLAN-1180 affected ACE+stdlib fixed-group union (8 groups: ace-native, ace-stdlib, ace-av, ace-runtime, ace-a2x, ace-toolchain, stdlib, ace-abi) was run separately in the same closeout (results_sha256 cd18b1d5...; 34/34 PLAN-1180 cases ok; 1 fix-forward regression logged as D-1180-01 in KNOWN-DEBT-AND-RISKS.md)."
-  ],
-  "verdict": "new-reds-attributed-unrelated-to-1180"
+    "NOT_APPLICABLE (2): aavm, a2r-actor-tests (original ignore/platform conditions). auto-vm group retired by PLAN-987.",
+    "auto-lang (including vm-cache-inputs) and auto-generation-core (plan988_byte_consumers) now PASS.",
+    "Linux/WSL legs excluded by 2026-11-14 Windows-host ruling (deferred to Aunix / PLAN-1063 / PLAN-1258..1272); UI/Man legs remain under their owners."
+  ]
 }

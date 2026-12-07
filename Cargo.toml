@@ -75,7 +75,7 @@ members = [
     "crates/auto-terminal-core",
     # PLAN-900：auto-lsp 迁 auto-ui 仓（crates/auto-lsp）。
     "crates/auto-val",
-    "crates/auto-vm",
+    # PLAN-987: `crates/auto-vm` retired from workspace (M2-B retirement).
     # Plan 330: auto-shell + ash-core moved to separate repo (../auto-shell)
     # "crates/auto-shell",
     # "crates/ash-core",

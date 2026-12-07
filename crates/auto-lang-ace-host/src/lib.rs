@@ -958,8 +958,8 @@ impl HostExecutor {
             Ok(compiled) => compiled,
             Err(diags) => return diag_list_report(&diags),
         };
-        // The console front door enforces the main-only entry policy; a
-        // wrong entry surfaces the adapter's own named code (`lower.entry`).
+        // Named console entries must exist and satisfy the console signature.
+        // A missing entry surfaces the adapter's `lower.entry` diagnostic.
         let mir = match ace_lowering::hir_adapter::lower_checked_owned(
             &compiled.checked,
             request.entry_def_id,

@@ -324,6 +324,41 @@ impl ProbeCx {
             self.define_aux(name, def)?;
         }
         self.define_main(main)?;
+        // `ac_text_runtime.lib` references `_fltused` from float codegen;
+        // provide the zeroinit CRT stub symbol in the probe object (matching
+        // `ace-native`'s `emit_crt_stub_coff`, without CRT DLLs).
+        let fltused = self
+            .om
+            .declare_data("_fltused", Linkage::Export, true, false)
+            .map_err(|e| format!("declare _fltused: {e}"))?;
+        let mut flt = DataDescription::new();
+        flt.define_zeroinit(4);
+        self.om
+            .define_data(fltused, &flt)
+            .map_err(|e| format!("define _fltused: {e}"))?;
+        let eh_sig = Signature {
+            call_conv: WINCALL,
+            params: vec![],
+            returns: vec![],
+        };
+        let eh = self
+            .om
+            .declare_function("__CxxFrameHandler3", Linkage::Export, &eh_sig)
+            .map_err(|e| format!("declare __CxxFrameHandler3: {e}"))?;
+        let mut ctx = self.om.make_context();
+        ctx.func.signature = eh_sig;
+        {
+            let mut fb_ctx = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            fb.seal_block(blk);
+            fb.ins().return_(&[]);
+            fb.finalize();
+        }
+        self.om
+            .define_function(eh, &mut ctx)
+            .map_err(|e| format!("define __CxxFrameHandler3: {e}"))?;
         self.om
             .finish()
             .emit()

@@ -7,6 +7,9 @@
     Linux -> {
         use std.sysplat_lnx.pf_canonical
     }
+    Mac -> {
+        use std.sysplat_mac.pf_canonical
+    }
 }
 
 pub fn is_sep(c char) bool {

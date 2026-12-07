@@ -10766,7 +10766,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                 | SourceProfile::AgeComponent
                 | SourceProfile::AgePackage
                 | SourceProfile::AgeH0
-        ) || (self.coll.age_package && self.profile.is_auto_language())
+        ) || ((self.coll.age_package || self.coll.elem_view_admission)
+            && self.profile.is_auto_language())
     }
 
     fn is_checked_age_execution(&self) -> bool {
@@ -10774,11 +10775,15 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     /// the same push admission; desugars to ListNew + push (hoisted via
-    /// the statement sink). Zero args is a NAMED rejection (no element
-    /// type is inferable; the explicit `List<T>.new()` carries the empty
-    /// list). NOT a general varargs surface: only the bare `List` receiver
-    /// with the `new` member; a shadowing local/record/variant wins.
-    fn try_resolve_legacy_list_new(&mut self, e: &ast::Expr, _expect: Option<VT>) -> Option<ResolvedExpr> {
+    /// the statement sink). Zero args uses a local binding's list annotation,
+    /// such as `var xs List<T> = List.new()`, or reports `source.list-new-empty`.
+    /// Only the bare `List` receiver is eligible. A shadowing local,
+    /// record, or variant wins.
+    fn try_resolve_legacy_list_new(
+        &mut self,
+        e: &ast::Expr,
+        binding_annotation: Option<VT>,
+    ) -> Option<ResolvedExpr> {
         if !self.profile.is_auto_language() {
             return None;
         }
@@ -10807,6 +10812,13 @@ impl<'a, 's> FnResolver<'a, 's> {
             return None;
         }
         if args.is_empty() {
+            if let Some(VT::List(list)) = binding_annotation {
+                return Some(ResolvedExpr {
+                    span: e.span,
+                    vt: VT::List(list),
+                    kind: RExprKind::ListNew { list },
+                });
+            }
             self.bind_err(
                 "source.list-new-empty",
                 "`List.new()` cannot infer an element type; write `List<T>.new()` for an empty list"
@@ -15137,7 +15149,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         // PLAN-1082 (T-03): the legacy List.new varargs sugar rides the
         // same bare-ctor interception shape as May.
-        if let Some(list) = self.try_resolve_legacy_list_new(v, expect) {
+        if let Some(list) = self.try_resolve_legacy_list_new(v, None) {
             return list;
         }
         // PLAN-108（T-03b M1）：组件面 Http 效应族拦截（`Http.<verb>(…)`）。
@@ -18963,7 +18975,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                         ann_vt = Some(VT::StrOwned);
                     }
 
-                    let mut value = self.expr_with_expect(value, ann_vt);
+                    let list_annotation = match (&value.kind, ann_vt) {
+                        (ExprKind::MethodCall { args, .. }, Some(ty @ VT::List(_)))
+                            if args.is_empty() => Some(ty),
+                        _ => None,
+                    };
+                    let mut value = list_annotation
+                        .and_then(|ty| {
+                            self.expr_diverged = false;
+                            self.try_resolve_legacy_list_new(value, Some(ty))
+                        })
+                        .unwrap_or_else(|| self.expr_with_expect(value, ann_vt));
                     if self.coll.age_package && name.name == super::age_package::WIDGET_PROPERTY_VALUE {
                         if let Some(target) = ann_vt {
                             value = self.coerce_widget_record_list(value, target);

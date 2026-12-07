@@ -64,17 +64,14 @@ fn build_a2r_exe(tag: &str, src: &str, keep: &[&str]) -> (PathBuf, PathBuf, Path
     }
     let exe = bdir.join("v03.exe");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let out = std::process::Command::new(rustc)
-        .args(["--edition", "2021", "main.rs", "-o"])
+    let mut cmd = std::process::Command::new(rustc);
+    cmd.args(["--edition", "2021", "main.rs", "-o"])
         .arg(&exe)
-        .current_dir(&bdir)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "rustc failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+        .current_dir(&bdir);
+    let (code, _out, err) =
+        ace_core::link::run_deadlined_split(&mut cmd, std::time::Duration::from_secs(120))
+            .expect("rustc spawn");
+    assert_eq!(code, Some(0), "rustc failed: {err}");
     (exe, store, bdir)
 }
 

@@ -232,6 +232,7 @@ class FixedGroups(unittest.TestCase):
         calls = fixed.invocations(groups)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]['groups'], ['parser', 'vm'])
+        self.assertEqual(calls[0]['tools'], ['case-parent'])
         self.assertIn('parser::', calls[0]['expression'])
         self.assertIn('vm::', calls[0]['expression'])
 
@@ -602,6 +603,313 @@ class FixedGroups(unittest.TestCase):
                 self.assertEqual(bad_av['result'], 'FAIL')
                 self.assertTrue(any('result mismatch' in m for m in bad_av['mismatches']))
 
+    def test_linux_language_multifile_project_rides_all_three_backends(self):
+        """PLAN-1251: a case with sibling modules reaches the workers as the
+        same `project` the Windows parents send; a drifting or duplicated
+        sibling is rejected before execution and a sibling-bound diagnostic
+        is judged against the sibling's own source hash."""
+        import base64
+        import hashlib
+        import importlib
+        import ace_linux_suite as suite
+
+        spec = importlib.util.spec_from_file_location('prepare_ace_linux', ROOT / 'scripts' / 'prepare_ace_linux.py')
+        prep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prep)
+        entry = 'use model.Item\nuse std.json: encode\nuse pkg.util.run\nfn main() int { return 42 }\n'
+        model = 'pub type Item { code Str }\n'
+        util = 'pub fn run() int { return 1 }\n'
+        sha = lambda text: hashlib.sha256(text.encode('utf-8')).hexdigest()  # noqa: E731
+        files = [{'path': 'model.at', 'text': model, 'sha256': sha(model)},
+                 {'path': 'util.at', 'text': util, 'sha256': sha(util)},
+                 {'path': 'pkg/lib.at', 'text': util, 'sha256': sha(util)},
+                 {'path': 'other/leaf.at', 'text': util, 'sha256': sha(util)}]
+        uses = prep._source_uses([entry, *(f['text'] for f in files)])
+        modules = prep._a2r_package_modules(files, uses)
+        # `use model.Item` names the entry package; `use std.json:` a foreign
+        # package; `use pkg.util.run` package `pkg`; an unimported sibling stays `app`.
+        self.assertEqual([(m['path'], m['package']) for m in modules],
+                         [('model.at', 'app'), ('util.at', 'pkg'), ('pkg/lib.at', 'app'), ('other/leaf.at', 'app')])
+        self.assertEqual(sorted(set(uses)), [('', 'model'), ('pkg', 'util'), ('std', 'json')])
+
+        project = {'entry_path': 'main.at', 'files': files}
+        src_sha = sha(entry)
+        row = {
+            'case': 'av.parity.1124.json-csv-packages', 'check': 'av', 'backend': 'av',
+            'recipe': 'ac-av/language-source-run-v1', 'entry': 'd_main',
+            'caps': ['ac.source.language.av/v1'], 'state': 'RUN', 'skip': None,
+            'virtual_path': 'main.at', 'source_text': entry, 'source_sha256': src_sha,
+            'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': {'text': ''}, 'stderr': {'text': ''}},
+            'project': project,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            seen = {}
+
+            def fake_av(argv, cwd, env, timeout, *, input_bytes=None):
+                req = json.loads(input_bytes.decode('utf-8'))
+                seen['project'] = req.get('project')
+                resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                        'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                               'steps': [{'outcome': 'exit', 'value': 42,
+                                          'console': {'stdout_b64': '', 'stderr_b64': ''}}]}}
+                return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+            with mock.patch.object(suite, 'invoke', side_effect=fake_av):
+                self.assertEqual(suite.judge_language_av(row, out, out, out, {}, 'p0')['result'], 'PASS')
+            self.assertEqual(seen['project'], {
+                'entry_path': 'main.at',
+                'files': [{'path': f['path'], 'source_b64': base64.b64encode(f['text'].encode('utf-8')).decode('ascii')}
+                          for f in files]})
+            single = copy.deepcopy(row)
+            single.pop('project')
+            with mock.patch.object(suite, 'invoke', side_effect=fake_av):
+                suite.judge_language_av(single, out, out, out, {}, 'p1')
+            self.assertIsNone(seen['project'])
+
+            # A diagnostic bound to the FAILING sibling file is the same verdict
+            # as one bound to the entry; an unrelated hash is not.
+            ac_row = copy.deepcopy(row)
+            ac_row['backend'] = ac_row['check'] = 'ac-direct'
+            ac_row['expect'] = {'completion': {'kind': 'error', 'stage': 'typecheck', 'code': 'source.type'}}
+            ac_row['prepared'] = {'status': 'diagnosed', 'source_error': {
+                'schema': 'mn.source-diagnostic/1', 'path': 'model.at',
+                'source_sha256': sha(model), 'primary': 0,
+                'causes': [{'stage': 'typecheck', 'code': 'source.type', 'message': 'bad'}]}}
+            self.assertEqual(suite.judge_language_ac(ac_row, out, out, out, {}, 'p2')['result'], 'PASS')
+            ac_row['prepared']['source_error']['source_sha256'] = sha('unrelated')
+            self.assertTrue(any('source_sha256 mismatch' in m for m in
+                                suite.judge_language_ac(ac_row, out, out, out, {}, 'p3')['mismatches']))
+            # the envelope is bound to the file its path NAMES (as the Windows
+            # parent binds it): the sibling's hash under another path, or under
+            # the entry path, is a mismatch
+            ac_row['prepared']['source_error']['source_sha256'] = sha(model)
+            for named in ('util.at', 'main.at'):
+                ac_row['prepared']['source_error']['path'] = named
+                self.assertTrue(any('source_sha256 mismatch' in m for m in
+                                    suite.judge_language_ac(ac_row, out, out, out, {}, f'p-{named}')['mismatches']))
+
+            # Admission: the intact project passes; a drifting sibling hash and
+            # a duplicate sibling path are refused before any execution.
+            bundle = out / 'bundle'
+            bundle.mkdir()
+            plan = {'schema': 'ace-linux-language-plan/1', 'rows': [row],
+                    'expected_cells': [[row['case'], row['check'], row['backend']]]}
+            plan_file = bundle / suite.LANGUAGE_PLAN
+            plan_file.write_text(json.dumps(plan), encoding='utf-8')
+            self.assertEqual(len(suite.admit_language_plan(bundle, {'files': {}})['rows']), 1)
+            drift = copy.deepcopy(plan)
+            drift['rows'][0]['project']['files'][0]['text'] = model + '// drift\n'
+            plan_file.write_text(json.dumps(drift), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'project file SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+            dup = copy.deepcopy(plan)
+            dup['rows'][0]['project']['files'].append(dict(files[0]))
+            plan_file.write_text(json.dumps(dup), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'duplicate project path'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
+    def test_linux_language_judges_authenticated_trap_and_result_frames(self):
+        """PLAN-1251: the Linux AC judge reads the language lane's run-stage
+        transport the way the Windows parent does — an authenticated trap
+        line is a run-stage `mn.trap.*` diagnosis, a result frame is the
+        text/object channel, guest stderr never carries either, and a line
+        without THIS link's nonce (or the wrong exit) is no observation."""
+        import hashlib
+        import ace_linux_suite as suite
+
+        nonce = '0123456789abcdef'
+        trap_line = f'MN-LANG-TRAP {nonce} mn.trap.int-overflow\n'
+        result_line = f'MN-LANG-RESULT {nonce} text ' + b'42'.hex() + '\n'
+        # trap + exit 70 -> the trap code; the line is stripped from guest stderr
+        self.assertEqual(suite._language_transport(70, b'guest\n' + trap_line.encode(), nonce),
+                         ('mn.trap.int-overflow', None, b'guest\n'))
+        # result frame + exit 0 -> the channel pair
+        self.assertEqual(suite._language_transport(0, result_line.encode(), nonce),
+                         (None, ('text', '42'), b''))
+        # wrong exit for the line, a foreign nonce, an unknown kind, a forged
+        # duplicate and a malformed frame are all "no observation"
+        self.assertEqual(suite._language_transport(0, trap_line.encode(), nonce)[0], None)
+        self.assertEqual(suite._language_transport(70, trap_line.encode(), 'f' * 16)[0], None)
+        forged = f'MN-LANG-TRAP {nonce} mn.trap.bogus\n'.encode()
+        self.assertEqual(suite._language_transport(70, forged, nonce)[0], None)
+        twice = (trap_line + trap_line).encode()
+        self.assertEqual(suite._language_transport(70, twice, nonce)[0], None)
+        bad_frame = f'MN-LANG-RESULT {nonce} text zz\n'.encode()
+        self.assertEqual(suite._language_transport(0, bad_frame, nonce)[1], None)
+        # as the native readers: one bad line voids the whole observation,
+        # whatever valid line precedes or follows it
+        bad_then_good = bad_frame + result_line.encode()
+        self.assertEqual(suite._language_transport(0, bad_then_good, nonce)[1], None)
+        good_then_bad = result_line.encode() + bad_frame
+        self.assertEqual(suite._language_transport(0, good_then_bad, nonce)[1], None)
+        bogus_then_good = forged + trap_line.encode()
+        self.assertEqual(suite._language_transport(70, bogus_then_good, nonce)[0], None)
+        not_hex = (f'MN-LANG-RESULT {nonce} text 4x\n').encode()
+        self.assertEqual(suite._language_transport(0, not_hex, nonce)[1], None)
+        # well-formed hex whose bytes are not UTF-8 voids the frame instead of
+        # raising (the native reader's `String::from_utf8(...).ok()?`)
+        not_utf8 = (f'MN-LANG-RESULT {nonce} text ff\n').encode()
+        self.assertEqual(suite._language_transport(0, not_utf8, nonce)[1], None)
+        # trailing ASCII whitespace is trimmed before a line is matched
+        padded = (trap_line.rstrip('\n') + ' \t ').encode()
+        self.assertEqual(suite._language_transport(70, padded, nonce),
+                         ('mn.trap.int-overflow', None, b''))
+        # a lone CR inside guest bytes is not a line break for the native reader
+        cr_guest = b'a\rb\n' + trap_line.encode()
+        self.assertEqual(suite._language_transport(70, cr_guest, nonce)[2], b'a\rb\n')
+
+        src_sha = hashlib.sha256(b'x').hexdigest()
+        base = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct', 'source_sha256': src_sha,
+                'prepared': {'status': 'ready', 'artifact': 'a.elf', 'arm': 'collections',
+                             'lang_error': False, 'lang_nonce_hex': nonce}}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+
+            def run(row, code, stderr):
+                with mock.patch.object(suite, 'invoke', return_value=(code, b'', stderr, 0.01)):
+                    return suite.judge_language_ac(row, out, out, out, {}, 'k')
+
+            trap_row = {**copy.deepcopy(base),
+                        'expect': {'completion': {'kind': 'error', 'stage': 'run', 'code': 'mn.trap.int-overflow'},
+                                   'exit': None, 'stdout': None, 'stderr': {'text': 'guest\n'}}}
+            good = run(trap_row, 70, b'guest\n' + trap_line.encode())
+            self.assertEqual((good['result'], good['trap']), ('PASS', 'mn.trap.int-overflow'))
+            # the bare exit 70 without the authenticated line stays unobserved
+            self.assertEqual(run(trap_row, 70, b'guest\n')['result'], 'FAIL')
+            other = copy.deepcopy(trap_row)
+            other['expect']['completion']['code'] = 'mn.trap.div-by-zero'
+            self.assertTrue(any('code mismatch' in m for m in run(other, 70, trap_line.encode())['mismatches']))
+            # a success oracle rejects a program that trapped
+            success_trap = {**copy.deepcopy(base),
+                            'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}}
+            self.assertEqual(run(success_trap, 70, trap_line.encode())['result'], 'FAIL')
+            # the result frame serves the channel oracle; a scalar-exit oracle refuses it
+            channel_row = {**copy.deepcopy(base),
+                           'expect': {'completion': {'kind': 'success'}, 'exit': None, 'av_channel': 'text',
+                                      'result': '42', 'stdout': None, 'stderr': None}}
+            self.assertEqual(run(channel_row, 0, result_line.encode())['result'], 'PASS')
+            scalar = {**copy.deepcopy(base),
+                      'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}}
+            self.assertTrue(any('no text/object result frame' in m
+                                for m in run(scalar, 0, result_line.encode())['mismatches']))
+            # an uncaught language error (exit 73 + authenticated trailer) is the
+            # run-stage `lang.error` diagnosis for an error oracle, and a FAILURE
+            # for a success oracle — never a vacuous pass
+            lang_err_row = {**copy.deepcopy(base), 'prepared': {**base['prepared'], 'lang_error': True}}
+            uncaught = f'MN-LANG-ERROR: uncaught lang failure\nMN-LANG-EXIT {nonce}\n'.encode()
+            lang_err_row['expect'] = {'completion': {'kind': 'error', 'stage': 'run', 'code': 'lang.error',
+                                                     'message': {'contains': 'uncaught'}}}
+            self.assertEqual(run(lang_err_row, 73, uncaught)['result'], 'PASS')
+            lang_err_row['expect'] = {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}
+            died = run(lang_err_row, 73, uncaught)
+            self.assertEqual(died['result'], 'FAIL')
+            self.assertTrue(any('unexpected lang.error' in m for m in died['mismatches']))
+
+        # the native `verify` producer stage is the direct AC probe `typecheck`
+        # stage (a `mir.*` cause keeps Verify); the AV/A2R oracles keep the
+        # producer's own name
+        self.assertEqual(suite._mn_corpus_stage('verify', 'source.type-mismatch'), 'typecheck')
+        self.assertEqual(suite._mn_corpus_stage('verify', 'mir.profile-type'), 'verify')
+        self.assertEqual(suite._mn_corpus_stage('text', 'source.syntax'), 'parse')
+        self.assertEqual(suite._corpus_stage('verify'), 'verify')
+        with tempfile.TemporaryDirectory() as tmp2:
+            mn_diag = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct',
+                       'source_sha256': src_sha,
+                       'expect': {'completion': {'kind': 'error', 'stage': 'typecheck',
+                                                 'code': 'source.type-mismatch'}},
+                       'prepared': {'status': 'diagnosed', 'source_error': {
+                           'schema': 'mn.source-diagnostic/1', 'source_sha256': src_sha, 'primary': 0,
+                           'causes': [{'stage': 'verify', 'code': 'source.type-mismatch',
+                                       'message': 'bad'}]}}}
+            self.assertEqual(suite.judge_language_ac(mn_diag, Path(tmp2), Path(tmp2), Path(tmp2), {},
+                                                     'k9')['result'], 'PASS')
+        av_src_sha = hashlib.sha256(b'y').hexdigest()
+        av_row = {'case': 'c', 'check': 'av', 'backend': 'av', 'recipe': 'ac-av/language-source-run-v1',
+                  'virtual_path': 'main.at', 'entry': 'd_main', 'caps': [], 'source_text': 'y',
+                  'source_sha256': av_src_sha,
+                  'expect': {'completion': {'kind': 'error', 'stage': 'run', 'code': 'av.trap.int-overflow'}}}
+
+        def fake_trap(argv, cwd, env, timeout, *, input_bytes=None):
+            req = json.loads(input_bytes.decode('utf-8'))
+            resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                    'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                           'steps': [{'outcome': 'trap', 'trap': 'av.trap.int-overflow',
+                                      'console': {'stdout_b64': '', 'stderr_b64': ''}}]}}
+            return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, 'invoke', side_effect=fake_trap):
+            out = Path(tmp)
+            judged = suite.judge_language_av(av_row, out, out, out, {}, 'a0')
+            self.assertEqual((judged['result'], judged['trap']), ('PASS', 'av.trap.int-overflow'))
+            av_row['expect']['completion']['code'] = 'av.trap.div-by-zero'
+            self.assertTrue(any('code mismatch' in m for m in
+                                suite.judge_language_av(av_row, out, out, out, {}, 'a1')['mismatches']))
+
+    def test_linux_language_judges_the_node_cpu_oracle_on_av_and_direct_ac(self):
+        """PLAN-1251: the PLAN-1095 `nodes` oracle — the AV step's own node
+        report and, on direct AC, the shipped 979 observer run on the exact
+        source, served by `av-worker node-observe` — is judged by exact,
+        order-sensitive view texts per node name."""
+        import base64
+        import hashlib
+        import ace_linux_suite as suite
+
+        nodes = [{'name': 'Hello', 'head_role': 'leaf', 'view': {'role': 'view',
+                                                                'texts': [{'role': 'text', 'value': '你好'}]}}]
+        self.assertEqual(suite._check_nodes_oracle([['Hello', ['你好']]], nodes), [])
+        self.assertTrue(any('expected Hello' in m for m in
+                            suite._check_nodes_oracle([['Hello', ['你好', 'x']]], nodes)))
+        self.assertTrue(any('<missing>' in m for m in
+                            suite._check_nodes_oracle([['Other', ['你好']]], nodes)))
+        self.assertEqual(suite._check_nodes_oracle(None, []), [])
+
+        src_sha = hashlib.sha256(b'n').hexdigest()
+        common = {'case': 'av.parity.1095.node-ordinary-coexist', 'source_sha256': src_sha, 'source_text': 'n',
+                  'virtual_path': 'main.at', 'state': 'RUN', 'skip': None, 'project': None, 'expect': {'completion': {'kind': 'success'}, 'exit': 42,
+                                                        'stdout': {'text': ''}, 'stderr': {'text': ''},
+                                                        'nodes': [['Hello', ['你好']]]}}
+        av_row = {**common, 'check': 'av', 'backend': 'av', 'recipe': 'ac-av/language-source-run-v1',
+                  'entry': 'd_main', 'caps': []}
+        ac_row = {**common, 'check': 'ac-direct', 'backend': 'ac-direct',
+                  'prepared': {'status': 'ready', 'artifact': 'n.elf', 'arm': 'generic',
+                               'lang_error': False, 'lang_nonce_hex': '0011223344556677'}}
+
+        def fake(argv, cwd, env, timeout, *, input_bytes=None):
+            if argv[0].name == 'n.elf':
+                return (42, b'', b'', 0.01)
+            if argv[1:] == ['node-observe']:
+                req = json.loads(input_bytes.decode('utf-8'))
+                self.assertEqual((base64.b64decode(req['source_b64']), req['source_path']), (b'n', 'main.at'))
+                return (0, json.dumps({'schema': 'avworker/1', 'op': 'node-observe',
+                                          'nodes': nodes if observer_ok[0] else None}).encode('utf-8') + b'\n',
+                        b'', 0.01)
+            req = json.loads(input_bytes.decode('utf-8'))
+            resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                    'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                           'steps': [{'outcome': 'exit', 'value': 42, 'nodes': nodes if av_nodes[0] else [],
+                                      'console': {'stdout_b64': '', 'stderr_b64': ''}}]}}
+            return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+
+        observer_ok, av_nodes = [True], [True]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, 'invoke', side_effect=fake):
+            out = Path(tmp)
+            self.assertEqual(suite.judge_language_av(av_row, out, out, out, {}, 'n0')['result'], 'PASS')
+            judged = suite.judge_language_ac(ac_row, out, out, out, {}, 'n1')
+            self.assertEqual((judged['result'], judged['nodes']), ('PASS', nodes))
+            # an AV step without the node report, or an observer that saw nothing, fails the row
+            av_nodes[0] = False
+            self.assertTrue(any('nodes texts mismatch' in m for m in
+                                suite.judge_language_av(av_row, out, out, out, {}, 'n2')['mismatches']))
+            av_nodes[0] = True
+            observer_ok[0] = False
+            self.assertTrue(any('nodes texts mismatch' in m for m in
+                                suite.judge_language_ac(ac_row, out, out, out, {}, 'n3')['mismatches']))
+            # a worker without the operation (an older bundle) is a named failure
+            with mock.patch.object(suite, 'invoke', side_effect=[
+                    (42, b'', b'', 0.01), (2, b'', b'unknown request', 0.01)]):
+                stale = suite.judge_language_ac(ac_row, out, out, out, {}, 'n4')
+            self.assertEqual(stale['result'], 'FAIL')
+            self.assertTrue(any('no node report' in m for m in stale['mismatches']))
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
@@ -736,10 +1044,11 @@ class FixedGroups(unittest.TestCase):
         self.assertIn('--ignore-default-filter', fixed.nextest_args(parser))
 
     def test_non_ace_scope_has_no_experimental_target_or_tools(self):
-        for name in ('daily', 'parser', 'vm', 'a2r', 'lexer'):
+        for name, tools in {'daily': ['case-parent'], 'parser': [], 'vm': ['case-parent'],
+                            'a2r': ['case-parent'], 'lexer': []}.items():
             group = self.groups[name]
             self.assertEqual(group['domain'], 'legacy')
-            self.assertEqual(group['tools'], [])
+            self.assertEqual(group['tools'], tools)
             self.assertNotIn('test-ace', ','.join(group['args']))
 
     @staticmethod
@@ -1409,7 +1718,7 @@ class ExplicitCompileGate(unittest.TestCase):
         self.assertIsNotNone(group, 'a2r-compile group must be registered')
         self.assertFalse(group['all'])
         self.assertEqual(group['domain'], 'legacy')
-        self.assertEqual(group['tools'], [])
+        self.assertEqual(group['tools'], ['case-parent'])
         self.assertEqual(group['expression'],
                          'test(/^tests::a2r_tests::a2r_rustc_real_compile_gate$/)')
         sets = self.document.get('sets', {})
@@ -1602,12 +1911,17 @@ class PreparedRunGate(unittest.TestCase):
                    '--run-ignored', 'only', '-E', 'test(=tests::vm_file_tests::inventory_vm_cache_read_only)'],
                   ROOT)
         with tempfile.TemporaryDirectory() as temp, \
-                mock.patch.object(prepare_tools, 'prepare', return_value=({}, [])), \
+                mock.patch.object(prepare_tools, 'prepare', side_effect=AssertionError('inventory must not build')), \
                 mock.patch.object(process_capture, 'capture', side_effect=capture):
+            parent = Path(temp) / 'prepared-auto-case.exe'
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED.*case-parent'):
+                input_inventory.discover_inputs(Path(temp), language, runner, case_parent=parent)
+            self.assertFalse(seen, 'missing prepared input must launch no discovery process')
+            parent.write_bytes(b'fixture executable')
             for case, directory in ((runner, 'prepared'), (None, 'ordinary')):
                 output = Path(temp) / directory
                 output.mkdir()
-                records = input_inventory.discover_inputs(output, language, case)
+                records = input_inventory.discover_inputs(output, language, case, case_parent=parent)
                 self.assertEqual([r['name'] for r in records], ['legacy-inputs', 'vm-cache-inputs'])
                 self.assertEqual({r['path'] for r in records}, {p.name for p in output.glob('*.json')})
                 command, cwd = seen['vm']
@@ -1616,6 +1930,68 @@ class PreparedRunGate(unittest.TestCase):
                 if case is not None:
                     self.assertEqual(command, runner[0])
                 self.assertEqual(seen['legacy'][1], ROOT)
+                self.assertEqual(seen['legacy'][0][0], str(parent))
+
+    def test_wrapper_inventory_rejects_unbound_case_parent_before_discovery(self):
+        import input_inventory
+        selected = {'wrapper': {'binary': 'auto-lang', 'test': 'tests::vm_file_tests::example'}}
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(fixed, 'ROOT', Path(temp)), \
+                mock.patch.object(input_inventory, 'discover_inputs') as discover:
+            root = Path(temp)
+            name = 'auto-case.exe' if os.name == 'nt' else 'auto-case'
+            parent = root / 'target/test-groups/prepared/key/tools/case-parent' / name
+            parent.parent.mkdir(parents=True)
+            parent.write_bytes(b'tampered')
+            output = root / 'out'
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED.*one case-parent receipt'):
+                fixed.source_bindings({}, selected, output)
+            stale = {'tool': 'case-parent', 'path': str(parent), 'sha256': hashlib.sha256(b'original').hexdigest()}
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED.*missing or changed'):
+                fixed.source_bindings({}, selected, output, tool_receipts=[stale])
+            discover.assert_not_called()
+            self.assertFalse(output.exists())
+
+    def test_vm_cache_oracle_is_scoped_to_its_mapped_check(self):
+        from input_inventory import _document_oracle
+
+        text = '\n'.join([
+            '## Case: first',
+            '### VM result', 'check-id: "vm-result"', 'final-newline: false',
+            '```text', 'first', '```',
+            '### VM diagnostic', 'check-id: "vm-error"',
+            '## Case: second',
+            '### VM result', 'check-id: "vm-result"', 'final-newline: false',
+            '```text', 'second', '```',
+            '### VM diagnostic', 'check-id: "vm-error"',
+        ])
+        mapped = {'heading_line': 10, 'end_line': 19,
+                  'check_lines': {'vm-result': 11}}
+        self.assertEqual(_document_oracle(text, mapped),
+                         {'stdout': None, 'result': 'second', 'error_presence': False})
+        with self.assertRaisesRegex(ValueError, 'check span differs: vm-result'):
+            _document_oracle(text, dict(mapped, check_lines={'vm-result': 2}))
+        with self.assertRaisesRegex(ValueError, 'check declaration differs: vm-result'):
+            _document_oracle(text, dict(mapped, check_lines={'vm-result': 17}))
+
+        no_result = '\n'.join([
+            '## Case: fence-free',
+            '### VM result', 'check-id: "vm-result"',
+            '### VM result', 'check-id: "vm-stdout"',
+            '````text', '```', '#### part of the output', '````',
+        ])
+        self.assertEqual(_document_oracle(no_result, {
+            'heading_line': 1, 'end_line': 10,
+            'check_lines': {'vm-result': 2, 'vm-stdout': 4},
+        }), {'stdout': '```\n#### part of the output\n', 'result': None, 'error_presence': False})
+        stream_only = '\n'.join([
+            '## Case: stream-only',
+            '### VM result', 'check-id: "vm-result"',
+            '#### stdout', '```text', 'stream', '```',
+        ])
+        self.assertEqual(_document_oracle(stream_only, {
+            'heading_line': 1, 'end_line': 8, 'check_lines': {'vm-result': 2},
+        }), {'stdout': None, 'result': None, 'error_presence': False})
 
     def test_verified_manifest_passes(self):
         with tempfile.TemporaryDirectory() as temp:

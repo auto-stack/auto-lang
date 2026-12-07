@@ -87,7 +87,13 @@ fn legacy_inventory_uses_real_discovery_and_preserves_distinct_engine_obligation
     assert!(rows.iter().any(|r| r["family"] == "a2ts"));
     for row in rows {
         assert_eq!(row["source"]["sha256"].as_str().unwrap().len(), 64);
-        assert!(!row["oracles"].as_array().unwrap().is_empty());
+        assert!(
+            !row["oracles"].as_array().unwrap().is_empty(),
+            "missing oracle for {} {} ({})",
+            row["family"],
+            row["id"],
+            row["source"]["path"],
+        );
     }
 }
 
@@ -135,7 +141,9 @@ fn inventory_binds_changed_source_without_following_its_oracle() {
     copy_tree(&fixture(), &root);
     let suite = root.join("first-wave.suite.ad");
     let before = suite_inventory(&suite, &Limits::defaults()).unwrap();
-    let source = root.join("src/arithmetic.wrapper.at");
+    // The suite now consumes the document's inline source. Mutating its
+    // retired wrapper would leave both the input and oracle unchanged.
+    let source = root.join("d-arithmetic.document.case.ad");
     let text = std::fs::read_to_string(&source).unwrap();
     let changed = text.replace("1 + 2", "1 + 3");
     assert_ne!(changed, text);
@@ -154,6 +162,12 @@ fn inventory_binds_changed_source_without_following_its_oracle() {
     assert_ne!(before["source_sha256"], after["source_sha256"]);
     assert_eq!(before["oracle_sha256"], after["oracle_sha256"]);
     assert_eq!(after["expected_exit"], 3);
+    std::fs::write(&source, text.replace("exit: 3", "exit: 4")).unwrap();
+    let oracle_only = suite_inventory(&suite, &Limits::defaults()).unwrap();
+    let (before, oracle_only) = (before, pick(&oracle_only));
+    assert_eq!(before["source_sha256"], oracle_only["source_sha256"]);
+    assert_ne!(before["oracle_sha256"], oracle_only["oracle_sha256"]);
+    assert_eq!(oracle_only["expected_exit"], 4);
     std::fs::remove_file(&source).unwrap();
     assert!(suite_inventory(&suite, &Limits::defaults()).is_err());
     std::fs::remove_dir_all(&root).unwrap();

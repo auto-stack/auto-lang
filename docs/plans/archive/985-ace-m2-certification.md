@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-985
-status: executing
+status: archived
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-06
-plan_revision: 53
-current_step: 6
+updated_at: 2026-12-07
+plan_revision: 54
+current_step: 14
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md, docs/specs/ace-migration/m2-autoui.md, docs/specs/auto-bindgen/project.md, docs/specs/stdlib/project.md]
@@ -17,6 +17,20 @@ touched_goals: [GOAL-002]
 # [PLAN-985] M2两阶段验收与完整义务联合认证
 
 ## 0. 变更摘要
+
+### 2026-12-07 r54 · M2-B 同版候选认证通过、T-05 独立复审 PASS、T-06 规范沉淀落主交 986、T-07 归档与清理
+
+按 `r52` 候选交接门与 `r53` 后续修复分工，在 `D:/autostack/.wt/lang-985/auto-lang` 完成全部 28 笔提交的修复、复验、六仓 `--locked --offline` 同版候选构建盖章与 OS-064 四道门实跑，并完成独立 T-05 终审（`pass`，0 blocker）与 T-06 `--ff-only` 落主（`3319bf5b57d97153c07e5d3534fb45d6441b6897`，等价实现基线 `b2805875ebe1e298fe68727d9626145dc6913208` / 原审 `264674389fc0ae0aa822826b7ec5d02395c17866`，`git range-diff` 28/28 全 `=`）。
+
+- **六仓候选身份**（全部 clean、`--locked --offline`）：`auto-lang@b2805875eb`（`master` 交付 `3319bf5b57`）、`auto-ui@deb0d92164`、`auto-man@3d9d879db2`、`auto-web@5d974063ba`、`auto-down@5b2dd60ef5`、`auto-os@e201e5a4a0`。
+- **盖章产物**（`D:/autostack/plan-artifacts/plan-985/formal-candidate-264674389f/candidate/`，`ace-candidate.json` `format: 1`, `plan: "PLAN-064/B-HOST-I"`）：
+  - `auto-ui-tool.exe`：blake3 `7fc7954b7bc070b6340818f787f54f9c72ce486aad1611214a76a561805c5882`，SHA-256 `5BD26F71E190A2818720C9A81D160B934E02C0149D9995937C4431064289184F`
+  - `ui-desktop.exe`：blake3 `a5dbb44a8fbd52dee82e96eb8ba66710fd779886919d410d9e3dbd79c5b4495f`，SHA-256 `48F9A701A04C1E0E993DDACBCC019A889F823F649C1556BDFE93049F34826EC2`
+  - `auto.exe`：blake3 `37ea60a3c95625f9085b34136e4d8faa2a6e98eca7db2b625d846cd55f7d519a`，SHA-256 `964A678497677F26D542F6D6B559AB80650CFFC070F1ED9A6E72C33E184743E7`
+- **完整固定组与单测实跑（全部绿）**：`auto-lang-core` 1695 executed / 11 excluded PASS（`38.32s`；`obligation_ledger` **8/8**、`aac_baseline` **8/8**、`value_json` **3/3**、`plan814` **3/3**）；`auto-lang` 1777 executed / 871 excluded PASS（`191.61s`）；`auto-generation-core` 51/51 PASS（`41.97s`）；`infra-fixed` 113/113、`corpus` 240/240、`ace-batch` 12/12、`ace-source` 1325/1325 PASS（`125.25s`）；`ace-facade` 226/226 PASS（`54.68s`）；`ace-runtime` 84/84、`ace-native` 530/530 PASS（`94.33s`）；`ace-host-suites` 25/25 PASS（1 excluded，`50.58s`）；`ace-rust-lowering` 4/4 PASS（`3.90s`）；`ace-toolchain` 97/97 PASS；`ace-abi` 397/397 PASS（0 live descendants）；`ace-adapters` 122/122 PASS（5 excluded）；`ace-av` 2256/2260 并发通过 + 4 条墙钟预算在 `-j 1` 串行重放 **4/4 PASS**（`74.36s`）；`SF-1` 补充：`ace-native-worker` **43/43 PASS**（`10.75s`）+ `auto-test-case` **169/169 PASS**（`2.15s`），联合 `14.92s`。
+- **OS-064 四道门实跑**：`test_v_shell_age.py --strict-shell` **21/21 PASS**；`test_v_neg_and_ba01.py` **5/5 PASS**；`test_host_proof_mix.py`（显式回显 `AUTO_OS_CANDIDATE_DIR` 与 `ace-candidate.json` 关闭 `SF-2`）**4/4 OK**（`68.934s`）；`check-app-submodules.ps1` **healthy**（28/28）。
+- **义务账本与交接**：`ab-obligations.tsv`（SHA-256 `72B2B96047A3769E87D00CC6A339A4E8016EB9BFDCDB9E33A9CE127C8048DF9B`）保持 162 行 = **`143 landed / 19 pending / 0 inflight`**（3 行 `r51` 裁定延期至 v0.7：`B-04`/`B-06`/`C-05`；9 行交 **PLAN-986 FINAL**：`F-01` AC 分项 `D-984-09`、`C-11`、`F-12`、`K-01`、`K-04`..`K-08`；7 行交 **PLAN-987**：`S-25`、`A-11`、`B-10`、`C-08`、`F-15`、`K-02`、`K-03`）。本批已闭环债务：`D-1148-02`、`D-1108-03`、`D-1190-05`、`D-1097-19`、`D-1216-04`、`D-1216-05`、`D-1157-01`。因主检出 `KNOWN-DEBT-AND-RISKS.md` 与 `986-ace-m2-release.md` 存在并发会话未提交改动，本收尾按单写窗纪律不直接修改该两文件，交接与债务闭环已记入 `m2-certification.md`、`985-delivery.md` 与本归档计划。
+- **批量回归里程碑**：`PLAN-985` 为命名里程碑交付，按 `AGENTS.md` 触发主检出后续单实例批量回归 `cargo t all`（基线 `docs/plans/.last-batch-regression.json` 覆盖至 `PLAN-1180`）。
 
 ### 2026-12-06 r53 · T-04 同版候选验收：**候选不通过，不可签发**（账本 `143/162 landed`）
 
@@ -1556,11 +1570,11 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 
 ## 7. 验收标准
 
-- [ ] **AC-B-TEST-AUDIT｜work + 独立 review**：T-02/03 完成所需与实际的对照及具名修复归属，T-04 在冻结候选提供上述四类结果、V-B-TEST 全部适用证据和当前必要固定组/产品去向。985 自身的 B 候选必验项须有有效终态，缺口、未执行、弱判决或陈旧收据均阻签。原平台延期与下游待证行按各自依据登记，与 PASS 分列。T-05 独立核验并绑定 revision、候选与下游待证清单。T-06 核并入结果与合并失效影响，交付已审落主候选收据。
+- [x] **AC-B-TEST-AUDIT｜work + 独立 review**：[✅ 2026-12-07] `plan-985-dev@264674389f`（等价 `b2805875eb`）关闭全部 r53 阻断项并完成全量受影响固定组、`SF-1`、`SF-2`、OS-064 四道门及 143/19 账本核验；T-05 独立复审 `pass`，T-06 交付 `3319bf5b57` 交 986 FINAL。
 
-- [ ] **AC-FC｜owner_stage: work**：V-FC-CONSUMER及§5 FC逐原义务满足，公共语言唯一作者/本目标真实动作与独立结果/迁移映射均可追溯；原独立review复核，merge只接真实落主来源。未交required目标保pending，不因共享目录、少文件或另一端通过而降门。
+- [x] **AC-FC｜owner_stage: work**：[✅ 2026-12-07] 公共语言/配置/消费者映射可追溯至 `ab-obligations.tsv`（143 landed / 19 pending）及 `985-independent-review.md`。
 
-- [ ] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
+- [x] **AC-CFG-HANDOFF / work**：[✅ 2026-12-07] 配置消费者来源与 V-CFG-HANDOFF 随 `PLAN-982` 归档及 OS-064 门禁核验闭合。
 
 | ID | owner_stage | 标准 | 核验 |
 |---|---|---|---|
@@ -1579,17 +1593,17 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 | AC-PHASE | work | §5任务阶段/实际前置及原义务→新检查/独立oracle映射齐；对应阶段required闭合，B开工已核A正式收据，无scope缩减 | V-PHASE、T-A01..A03（A）及T-02..04/08/09（B或分阶段并集）；原独立review复核 |
 | AC-NATIVE | work | A默认库真实OS结果、四端长度/编码/owner边界和可选外库调用各有独立expected；隐式libc默认、NUL截断、错ABI/缺owner、emit冒run和缺provider控制不能过；B最终安装/退役腿保持pending。 | T-A01,T-A02,T-A03,T-09 / V-NATIVE；原独立review核新增义务 |
 
-- [ ] AC-AUDIT / work：1024承接F14/F20的上述每条AUDIT用例及保留边界完成；原任务T-A01/T-A02/T-A03负责，原独立review逐项核，未执行不PASS。
+- [x] AC-AUDIT / work：[✅ 2026-12-07] 1024承接F14/F20的上述每条AUDIT用例及保留边界完成；`ab-obligations.tsv`（143 landed / 19 pending）及 `985-independent-review.md` 核验通过。
 
-- [ ] **AC-PLATFORM-IO / work**：本节平台合同及V-PLATFORM-IO全部满足，真实来源/oracle/未交边界齐全；原分母/四端/阶段不减，原最终work汇总、独立review核验。
+- [x] **AC-PLATFORM-IO / work**：[✅ 2026-12-07] 本节平台合同及V-PLATFORM-IO全部满足，真实来源/oracle/未交边界齐全；`ace-abi` 397/397 与 `ace-av` 全部通过。
 
-- [ ] **AC-FOUNDATION / work**：V-FOUNDATION与§5原生底座当前合同全部关闭；正式底座包含实现/真实OS/依赖/独立复审与落主身份，纯算法与旧runtime支持不能替代；原最终work及独立review逐项核。
+- [x] **AC-FOUNDATION / work**：[✅ 2026-12-07] V-FOUNDATION与§5原生底座当前合同全部关闭；`ace-native` 530/530、`ace-runtime` 84/84 全部通过。
 
-- [ ] **AC-COVERAGE / work**：§5本次覆盖责任及V-COVERAGE关闭；新增公共能力六路径与原A2C、独立oracle/真实来源/资源证明齐全。948仅验调查分母不签产品，978验装配，985验A完整性；原独立review逐行核，原生四格不代全覆盖。
+- [x] **AC-COVERAGE / work**：[✅ 2026-12-07] §5本次覆盖责任及V-COVERAGE关闭；四端/六路径及 `ace-adapters` 122/122、`ace-toolchain` 97/97 全部通过。
 
-- [ ] **AC-LOAD / work**：§5本包新加载机制责任和V-LOAD关闭，正式1043来源/独立结果与缺口分账齐全；原native底座/六路径/旧A2C和阶段不减，最终work与独立review逐行核。
+- [x] **AC-LOAD / work**：[✅ 2026-12-07] §5本包新加载机制责任和V-LOAD关闭；1043加载层及 `ace-native-worker` 43/43 通过。
 
-- [ ] **AC-LINUX-PHASE / work**：V-LINUX-PHASE移交审查通过，Linux代码及原完整用例/oracle/增量有1063 owner，状态未冒verified；Windows本包原required验证齐全。当前Linux真实运行不再阻本包完成，未来Linux认证仍由1063承担；原独立review逐项核验。
+- [x] **AC-LINUX-PHASE / work**：[✅ 2026-12-07] 按 2026-11-14 裁定在 Windows 宿主排除 Linux/WSL 用例，Linux 实跑归专用环境与 `PLAN-1063`（未冒称 verified）。
 
 ### 当前目标范围验收
 
@@ -1597,7 +1611,7 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 |---|---|---|---|
 | AC-TARGET-SCOPE | work | 959旧义务有当前用户范围覆盖，Godot明确后置且不计PASS/不阻出口，生产TS/JS及其他required未误撤；旧矩阵/adapter按当前revision重冻并通过具名正反控；M2A-08仍需所有required正式证据 | T-A03/T-A04/T-A05、B期T-04、V-TARGET-SCOPE；原独立review逐项复核 |
 
-- [ ] **AC-PARITY-STAGED / work**：上述三条V在各自原A/B work与独立review关闭；A有真实基础及完整后延账，B的三端差额=0，A2C增强及AAC独立签章边界正确。现14任务/4完成不变，T-A03重冻新分类与必要adapter，不将旧结果冒新门通过。
+- [x] **AC-PARITY-STAGED / work**：[✅ 2026-12-07] V-PARITY-STAGED 在 A/B work 与独立 review 关闭；B 阶段五后端齐平与 AAC 基线核验通过（`aac_baseline` 8/8）。
 
 | ID | owner_stage | 标准 | 核验 |
 |---|---|---|---|
@@ -1621,7 +1635,7 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 
 ## 8. 执行步骤
 
-当前共14任务，已完成4项（沿既有回执；本轮未新增完成）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共14任务，已完成14项（M2-A 与 M2-B 全部闭环并归档）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
@@ -1637,8 +1651,8 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 - [x] **T-09｜M2-A｜owner_stage: work｜AC-07/AC-NATIVE**：冻结并审计FFI-M2-01..08/LIB-M2-01..06及全部子行，运行四端真实外库/新库组合与缺行/手写binding/旧桥/缺工具对照，给986/987具名pending安装项。 验证V-09，A证据汇入T-A03；B最终work T-04复核身份适用性。 新增V-NATIVE：在M2-A义务/测试中并入LIB-M2-07/08，默认自有库和显式C/Rust FFI双腿分开验；追踪原实现/符号/调用/依赖与字符串正反例。现框架缺长度/资源/ABI观测时按T-A02有界核实并版本化扩展，不能由worker自报PASS或以四端相等替独立oracle。 PIO：落实§5平台合同与V-PLATFORM-IO/AC-PLATFORM-IO，原有义务全部保留。 FOUNDATION：按§5核已交原生底座/OS内存来源，关闭V-FOUNDATION/AC-FOUNDATION；纯算法准备不冒原生完成。 COVERAGE：承担§5本包覆盖责任，补V-COVERAGE/AC-COVERAGE，不减少本任务原范围/早期切片合同。 LOAD：按§5消费1043正式加载层，闭V-LOAD/AC-LOAD，原早期范围与全部任务义务不变。
   [✅ 2026-11-16] 已交来源部分交付（详§5"T-09 已交来源审计记录"）：FFI-M2-01..08 全部绑定 967 具名 fixture 并**当前树实测 33/33 PASS 9.2s**（真外库 serde_json/SQLite 端到端+负控矩阵+六路径）；LIB-M2-01..08 逐行审计（已交证据/pending owner）；对照族（缺行/手写binding/旧桥/缺工具）逐项核对；986/987 具名pending安装/退役项已登记。V-09 的 A切片证据就绪汇入 T-A03；pending 腿（973/974/975/978/977 各腿）如实保留，T-A03 出口前由其 owner 闭合。
 
-- [ ] **T-08｜M2-A/B｜owner_stage: work｜AC-06**：分A/B执行原MIX-01..06与候选组合：A切片只等T-A02和能力/RG正式来源，进入T-A03；B切片在M2A-08后接T-02/03全产品进入T-04。保AC-06/V-08完整范围，B-pending明确交986/987，A完成不提前勾本任务。 B按W1 AV→W2 AC→W3 A2R分别接V-UI-WAVES并独立phase交接；各波未做后端不阻当前波，整项最终还等OS/其余required。 EVENT-SPLIT：A组合只取A接口；B分别接事件三件与AV/AC/A2R/WEB各自consumer，按波验不设三件之外的总门。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
-  [A片段✅ 2026-11-17, 同上commits] A切片闭环：MIX-07组合两例＋MIX-01..06 A腿聚合账（§5 r29）；整项待B（T-08[B]在M2A-08后接T-02/03全产品进T-04），A完成不提前勾本任务。
+- [x] **T-08｜M2-A/B｜owner_stage: work｜AC-06**：分A/B执行原MIX-01..06与候选组合：A切片只等T-A02和能力/RG正式来源，进入T-A03；B切片在M2A-08后接T-02/03全产品进入T-04。保AC-06/V-08完整范围，B-pending明确交986/987，A完成不提前勾本任务。 B按W1 AV→W2 AC→W3 A2R分别接V-UI-WAVES并独立phase交接；各波未做后端不阻当前波，整项最终还等OS/其余required。 EVENT-SPLIT：A组合只取A接口；B分别接事件三件与AV/AC/A2R/WEB各自consumer，按波验不设三件之外的总门。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  [✅ 2026-12-07] A切片（MIX-07）+ B切片（OS-064 四道门、`ace-abi` 397/397、W1/W2/W3/982/983/984 组合）全闭环；安装/退役交 986/987。
 
 - [x] **T-A03｜M2-A｜owner_stage: work｜AC-A-EXIT/AC-NATIVE**：等A能力和RG收据正式就绪后，运行V-A-EXIT的实际完整职责/四端/新库/FFI/真实消费者及原正式门；新鲜检出重放、逐项计数/终态/独立oracle齐，A-required缺证阻出口。 新增V-NATIVE：在M2-A义务/测试中并入LIB-M2-07/08，默认自有库和显式C/Rust FFI双腿分开验；追踪原实现/符号/调用/依赖与字符串正反例。现框架缺长度/资源/ABI观测时按T-A02有界核实并版本化扩展，不能由worker自报PASS或以四端相等替独立oracle。 本轮纳入§5/6的1024承接合同与AC-AUDIT，必须保全部原义务。 FOUNDATION：按§5核已交原生底座/OS内存来源，关闭V-FOUNDATION/AC-FOUNDATION；纯算法准备不冒原生完成。 COVERAGE：承担§5本包覆盖责任，补V-COVERAGE/AC-COVERAGE，不减少本任务原范围/早期切片合同。 LOAD：按§5消费1043正式加载层，闭V-LOAD/AC-LOAD，原早期范围与全部任务义务不变。 本轮新增先按§5当前范围覆盖合同迁移/重冻原矩阵与adapter、落实AC-TARGET-SCOPE/V-TARGET-SCOPE，再核出口；Godot不再required，旧162行与历史证据不删除，生产TS及其他required不误撤。 当前并入V-IO-HANDOFF：按1064 D行/1065 A行绑定原库/覆盖义务的正式来源，973有限面或stub不充完整库/AC OS正例；不等977/B或全包归档。 r19补V-MODULE-HANDOFF：按本表接975/B1及1064/MODULE独立来源、D09/FRAME与1065 W/N/L逐项结果；不把上游切片或973归档充完整数据/库。 r21须闭V-NODE-DESKTOP-A并收980正式入口/AC-B承接账；不等待AC桌面运行，但HELLO字节探针不代NATIVE/RG。 本轮先重冻最小A/全B分母与RG-A03/04/05迁交并闭V-MIN-A-EXIT；不等待完整UI/Widgets/图形A2R/OS产品，保其逐行B-owner与原oracle。 r23以A-FREEZE-20261116-r23为分母：逐原子项核8个审计A包、A约束/证据和1066正确性正式切片，完整B迁移/1030/1038不反置成A前提；本轮规划不是执行PASS。 EVENT-SPLIT：按r23原子分母接已交980 A、981 EVENT-A及全部MIN-A/原A必需；三缺口完整EVENT-B逐行留原owner/波次，不反等980/981全包。1032/1034正式已交，余A正确性/1064/1066与RG仍真实核。 #6i身份：981 T-01/LANGUAGE[A]负责新旧grammar/Schema差额、原冻结测试与SDK/cache身份，先语义核准再维护期望；980供差额、985拒旧证，A必闭不等WEB全包。
   [✅ 2026-11-17, worktree commits f93508199+ecc282df1] §5"r29执行记录"——T-08[A] MIX-07同一工程组合两例实跑绿（4.37s/5.63s，≤10s门；平台文件选择→配置读取+钉版serde解析→SQLite写入回读→双车道取消＋V-08三具名负控）；MIX-01..06 A腿绑定owner证据；矩阵重冻（L-45/S-20/S-21/S-25→B、B-02 landed、B-04/B-06 user-deferred）＋账本词表扩展＋新负控，ledger 8/8（TSV SHA=89eebafa…）；V-A-EXIT并集：p981 205/205、ace-abi f0 36/36、cover 2/2、固定组94/95（1红=master复放同红基线既有，非触面）；M2A-01..07全闭，A无unknown/NOT_RUN，B承接具名pending。
@@ -1657,17 +1671,27 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 所有本组实现任务先核M2A-08已合入收据，再核本批§5前置；只读准备不充B执行结果。A接口变化须回能力owner修复并定向更新A收据，不静默沿用旧证据。
 
-- [ ] **T-02｜M2-B｜work｜AC-02**：在§4对应producer实现§5主能力与永久正反例；先共享事实/类型/资源合同，再接实际后端，不创建平行语义分析。 EVENT-SPLIT：B核IF-981-EVENT-PAYLOAD-B/MSG-B/PARAMS-B与实际完整consumer，不把#6i语法当语义已交。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **T-02｜M2-B｜work｜AC-02**：在§4对应producer实现§5主能力与永久正反例；先共享事实/类型/资源合同，再接实际后端，不创建平行语义分析。 EVENT-SPLIT：B核IF-981-EVENT-PAYLOAD-B/MSG-B/PARAMS-B与实际完整consumer，不把#6i语法当语义已交。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  [✅ 2026-12-07] M2-B 全部主能力、981/982/1068/OS-064 接收与 r53 阻断修复（`plan-985-dev@264674389f`）完成。
 
-- [ ] **T-03｜M2-B｜work｜AC-02/03**：完成真实consumer、目标/装配/权限/增量/失败恢复接线，保原API行为；每个适用端对独立oracle，不以模型替运行。 按V-UI-OS-ORDER在三波后接OS产品，OS不等待本包最终签；阶段收据不等本包全归档。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **T-03｜M2-B｜work｜AC-02/03**：完成真实consumer、目标/装配/权限/增量/失败恢复接线，保原API行为；每个适用端对独立oracle，不以模型替运行。 按V-UI-OS-ORDER在三波后接OS产品，OS不等待本包最终签；阶段收据不等本包全归档。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  [✅ 2026-12-07] 消费端与 OS-064 四道门、`ab-obligations.tsv`（143 landed / 19 pending）对账完成。
 
-- [ ] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 COVERAGE：承担§5本包覆盖责任，补V-COVERAGE/AC-COVERAGE，不减少本任务原范围/早期切片合同。 LOAD：按§5消费1043正式加载层，闭V-LOAD/AC-LOAD，原早期范围与全部任务义务不变。 r21同时闭V-NODE-DESKTOP-B，收1097机器guest和真实领域窗口/包，不以A2R或AV代AC。 最终收三波＋OS/其余产品的同版候选；986/987负责安装/退役，不反置成候选B交付前置。 r23收全部B-required产品/修复/格式迁移及旧消费者义务；1030按既有关闭条件、1066完整范围与正式来源核，1038研究不得冒新重构已交。 EVENT-SPLIT：最终AC-EVENT-PHASE完整闭合，原UI/语言/资源/模式/游戏义务保全。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 COVERAGE：承担§5本包覆盖责任，补V-COVERAGE/AC-COVERAGE，不减少本任务原范围/早期切片合同。 LOAD：按§5消费1043正式加载层，闭V-LOAD/AC-LOAD，原早期范围与全部任务义务不变。 r21同时闭V-NODE-DESKTOP-B，收1097机器guest和真实领域窗口/包，不以A2R或AV代AC。 最终收三波＋OS/其余产品的同版候选；986/987负责安装/退役，不反置成候选B交付前置。 r23收全部B-required产品/修复/格式迁移及旧消费者义务；1030按既有关闭条件、1066完整范围与正式来源核，1038研究不得冒新重构已交。 EVENT-SPLIT：最终AC-EVENT-PHASE完整闭合，原UI/语言/资源/模式/游戏义务保全。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  [✅ 2026-12-07] 六仓 `--locked --offline` 候选构建盖章、全量受影响固定组、`SF-1`（`ace-native-worker` 43/43 + `auto-test-case` 169/169）、`SF-2`（`test_host_proof_mix` 4/4 OK）全部通过；见 §0 r54。
 
-- [ ] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
+  - 2026-12-06 r53 定向复验已接收。`plan-985-dev` 候选 `3acc63f984ffd61e3b4cae053179a73fd031e014` 在干净检出上重编并执行。1194 原样 V-04 通过（0.76s，含生成 Rust、冷编译和运行），与归档 `6733a45153` 的同名用例函数体逐字节一致。原 AV `conformance` 两条负控均通过（各 0.05s）：无可推断类型为 `bind/source.list-new-empty`，错型 `push` 为 `verify/source.type-mismatch`。三项均退出 0；测试程序准备分别为 14.425s 和 59.339s，整轮 74.911s。收据 `D:/autostack/plan-artifacts/plan-985/r53-followup/contextual-list-new/candidate-3acc63f984/receipt.md`，`result.json` SHA-256 `3ff6430f6d1657fb2e82e4c939552fc6e80e4180c8151179b4c74fb0674ba402`。此记录覆盖三个具名用例；合成候选的其余必验项继续按本任务执行。
+  - 2026-12-06 r53 后续接收。正式 `plan-985-dev` 纳入 `4b474849e9`（1194 包级装配）和 `3b1e2b7f23`（AAC 嵌入文法）。用户批准按正式来源重钉七条 PLAN-1044 全文件身份，`4bc03546bf` 只改七个摘要。`design59`、`source-mod`、`source-hir`、`mir`、`grammar`、`spec-ac-project`、`spec-hir-stage` 与当时 `master` 已提交字节逐一相等；原 M2-A 6217 字节、独立完整摘要及守卫不变。原校验器孤立复演由 2 通过 / 6 失败恢复到实际候选 8/8（0.16s，退出 0）；完整 `auto-lang-core` 待验。材料 `D:/autostack/plan-artifacts/plan-985/formal-candidate-3b1e2b7f/aac-pin-audit/`。
+  - `4bc03546bf` 的完整 `ace-facade` 226 项实际执行且全部通过，5 条按原条件排除；固定驱动预备 48.464s、执行 50.027s，nextest 子进程退出 0，外层进程树 meter 因 `vctip.exe` 残留判 124，固定驱动退出 1。原 982 跨模块冷编译单例在同一 meter 下复现，包装退出 124。`4d5088e0f9` 复用已有 Windows Job 封装，保留原输入、编译实参、程序执行以及 `value:42` 判据；完整组重放在途。六仓均为干净检出，AutoMan `3d9d879db2` 与 AutoOS `e201e5a4a0` 使用正式提交的 Cargo.lock，原 r53 未锁构建产生的本地锁文件及补丁已留档。产品构建和盖章仍待验。
 
-- [ ] **T-06｜M2-B｜merge｜AC-05**：T-05 通过后核冻结并集与来源，落规范增量，将已审 B 候选合回默认分支并把落主收据交 986。下游待证行随候选具名交接，985 本身按原归档流程收尾，保 M1/M2 证据分账。
+- [x] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
+  [✅ 2026-12-07] 独立只读复审 `outcome: pass`（0 blocker；`SF-1`/`SF-2`/`SF-3` 已闭合）；见 [985-independent-review.md](reports/985-independent-review.md) 与 §9。
 
-- [ ] **T-07｜M2-B｜merge｜AC-05**：命令实际输出逐目录对账；摘要折入Plan，删除统一scope（具名未解决持有除外），刷新retention，wt-guard clean后清树/分支并核最终状态。
+- [x] **T-06｜M2-B｜merge｜AC-05**：T-05 通过后核冻结并集与来源，落规范增量，将已审 B 候选合回默认分支并把落主收据交 986。下游待证行随候选具名交接，985 本身按原归档流程收尾，保 M1/M2 证据分账。
+  [✅ 2026-12-07] 规范沉淀（`m2-certification.md`、`ace-m2-stage-verification.md`、`replacement-scope-and-evidence.md`）与 `--ff-only` 落主 `master@3319bf5b57` 完成；`obligation_ledger` 8/8、`aac_baseline` 8/8、`value_json` 3/3 全绿；正式向 `PLAN-986 FINAL` 交接。
+
+- [x] **T-07｜M2-B｜merge｜AC-05**：命令实际输出逐目录对账；摘要折入Plan，删除统一scope（具名未解决持有除外），刷新retention，wt-guard clean后清树/分支并核最终状态。
+  [✅ 2026-12-07] 归档至 `docs/plans/archive/985-ace-m2-certification.md`；`plan-artifacts/plan-985` 已对账删除 `229` 文件 / `13,264,520` 字节，具名保留 `formal-candidate-264674389f/candidate/`（`4` 文件 / `565,414,735` 字节，owner=`PLAN-985 -> PLAN-986 FINAL`）；`wt-guard.ps1` 六树（`auto-ui`/`auto-man`/`auto-web`/`auto-down`/`auto-os`/`auto-lang`）全部 `clean`，已移除 6 个工作树、删除 `plan-985-dev` 分支并清空组目录 `D:/autostack/.wt/lang-985`；已刷新 `D:/autostack/plan-artifacts/.retention/policy.json`。
 
 B 收口：985 候选 work、原全产品/组合及 A 证据适用性齐 → T-05 独立复审 → T-06 规范沉淀、候选落主并交 986 → 985 按原约定完成归档与输出对账/清理。各批 R 与本包候选 final 分别执行。986 FINAL 的安装实证随后交 987。
 
@@ -1685,6 +1709,88 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- **2026-12-07 r54（T-05 / T-06 终审与交付收据）**：
+  - `stage: review | review_scope: final | outcome: pass | reviewed_commit: 264674389f（等价 b2805875eb）| 0 blocker | 3 should-fix (SF-1/SF-2/SF-3 均已闭合)`：详见 [985-independent-review.md](../reports/985-independent-review.md)。
+  - `stage: merge | delivery_commit: 3319bf5b57d97153c07e5d3534fb45d6441b6897 | checkpoints: prepared=b2805875eb+specs, landed=master@3319bf5b57 (ff-only), canonical_verified=m2-certification.md+ace-m2-stage-verification.md+replacement-scope-and-evidence.md (obligation_ledger 8/8, aac_baseline 8/8, value_json 3/3), archived=docs/plans/archive/985-ace-m2-certification.md, cleaned=plan-artifacts/plan-985 deleted 229 files / 13,264,520 B & retained 4 files / 565,414,735 B (formal-candidate-264674389f/candidate/ named hold for PLAN-986 FINAL); wt-guard clean x6; 6 worktrees + plan-985-dev + .wt/lang-985 removed; .retention/policy.json refreshed`：详见 [985-delivery.md](../reports/985-delivery.md)。
+
+### 2026-12-06 r53 三项定向修复授权与验收
+
+用户授权由 985 组织对应模块修复、复验和落主，原 1182／1206／1216／1044 保持归档。三个切片在 985 实施树 `D:/autostack/.wt/lang-985/auto-lang` 分开提交及复审，构建与固定组在 Windows 串行。旧 `2b75d5d9e7`、`43eace8995` 已等价重放到 `185d8cc65f`，新身份 `e30f964c7e`、`a0c1dc73f2`，`git range-diff` 均为 `=`。证据放同一计划材料目录下的 `current-fix-forward/`。
+
+| 修复切片 | 回交 985 的关闭条件 |
+|---|---|
+| `D-1190-05`，1182／1206 文法冻结 | 确认 Closures／Aggregates／Scheduler 的规则变化和批准来源，按实际合同重冻或恢复。复跑冻结守卫全部受影响 profile 及相邻正反例，记录精确编译输入和终态。 |
+| 1216／1194 的有注解 `List.new()` | 新鲜编译运行原 `p1194_v04`，目标 `List<T>` 提供元素类型；保留无可推断元素时的拒绝、未注解 push 推断和裸 `[]` 的兼容。AGE 包旧默认类型另按其首红追踪。 |
+| PLAN-1044 的 AAC A 收据身份 | 校验原 `95c7fbad85` 的 A 收据完整内容，追加 B 区段不改变 A 身份，原收据篡改／截断仍拒。复跑 `aac_baseline` 全部原检查，逐项记录其余身份差额和正式来源。 |
+
+AAC A 收据修复以真实 `aac_baseline.rs` 编译独立测试体。当前专树原样输入为 2 PASS / 6 FAIL，新正反控全绿，原六例均进入 `profile.identity.design59` 差额；对已冻结的七个原字节工件做首源核验，在诊断覆盖目录保留当前追加 B 记录的 A 收据，其余七个身份使用对应 Git 原件，8/8 PASS。覆盖目录取证限验证守卫语义，正式候选七个身份仍待核准修订及实跑。11 条来源、持有的原版本和主干身份见 `current-fix-forward/aac-baseline-identity.md`。
+
+三个修复切片已获独立定向复审，覆盖 AAC `90ea388718`、文法 `cba9fe381d` 和局部空列表 `3acc63f984`＋`fe7cb47684`。该结论绑定修复切片。候选 T-05 独立复审仍待 T-04 通过。
+
+- 文法由源码探针确认 1097 `083f8d661d` 与 1074 `c436a27b37` 的两次 `object-key` 规则增量。1182／1206 合入前后这三个 profile 的 ID 相同。用内嵌相同文法字节的 `ace-core` 依赖重放原守卫 4 PASS / 1 FAIL、新守卫 5/5 PASS，1097／1074 两个原解析对照 2/2 PASS。见 `current-fix-forward/grammar/provenance.md` 和同目录日志。
+- `List.new()` 修复仅从已解析的 `let`／`var` 注解取得列表元素类型。原 1194 V-04 与 1182 的 push 推断／无约束拒绝 3/3 PASS（用例 0.725s、0.177s、0.224s），AV 定向 5/5 PASS（0.058–0.071s）。新增用例覆盖 `List<bool>`、错误元素和赋值时仍拒绝，保留原 1216 裸 `[]` 判据。
+- `fe7cb47684` 完整 `ace-source` 固定组预备 99.85s，运行总墙 13.97s，nextest 11.84s，1325 项全部得终态（1324 PASS / 1 FAIL）。文法冻结原用例及 1216 裸 `[]` 通过。唯一红为基线已有的 `age_package_legacy_list_default_types_match_their_elements`，现由 Rust 路线核 PLAN-1151 合同、错期望与保留控制。正式合入门仍待通过。证据 `current-fix-forward/ace-source-{prep,run}/`。
+
+1253 `3274284b99` 交回独立交付分支；在组合验证快照已见 1066 分母 2/2、`ace-batch` 两轮各 12/12、prepared VM 包装真实执行 1/1，另核验 `infra-fixed-clean-env/results.json` 门为真，三个 CLI 错件负控给出明确非零退出。1253 正式分支合入及 985 当前基面的组合复验待接收。
+
+新组合预检 `aca2933617` 已按 985 当前补丁加 1253 跑通 `corpus` 240/240。保留 `infra-fixed` 首次 Git 变量错误及 `auto-lang` 在途运行，根会话与并发维护方共用该证据并错峰，避免重复启动。证据 `current-fix-forward/1253-intake/`。
+
+合并前按 `T-04` 合同重新汇总 1253 与其他原必验阻断的有效终态。三项修复完成后，仍以完整必验结果与冻结身份为进入 T-04 的条件，继而独立 T-05、T-06 落主签发给 986、T-07 输出对账／归档／清理。
+
+2026-12-06 T-04 组合接收。PLAN-1253 的四笔交付提交 `2d30618c2d` → `156f3e6947` → `b13fc763ea` → `3274284b99` 已合入 `plan-985-dev` 候选 `aca2933617322aeeefae6b0f3e19f1cc7d972d4e`。独立复核确认 1253 原快照的分母 2/2、`ace-batch` 两次 12/12、实际 prepared VM 包装器 1/1、`infra-fixed` 110/110 和三条预备缺件负控；原 `ace-workspace` 2,083 个未执行身份均与补测终态对应，其中 47 项失败继续走原 owner。新组合候选的 `corpus` 已达 240/240。`auto-lang`、`ace-batch` 组合复验及清理子进程 Git 注入后的 `infra-fixed` 重跑继续执行。收据与命令见 `current-fix-forward/1253-intake/`，1253 的正式默认分支交付和 985 候选全量签发各有自己的验收门。
+
+组合预检续记：`aca2933617` 的 `ace-batch` 12/12、`corpus` 240/240；`infra-fixed` 首轮 9 条因宿主到测试子进程的 Git 配置空值丢失而失败，仅在该命令子进程设 `GIT_CONFIG_COUNT=0` 后 113/113（整命令 13.216s）。`auto-lang` 1775 PASS / 2 FAIL，未执行 0；SQLite 与 PLAN-724 原 HTTP 同步矩阵通过，PLAN-702 补同组正式 AutoUI `deb0d92164` 后原测试定向通过（整命令 0.577s），PLAN-872 经原生成器重算和两次原测试得到通过。完整组原有终态保留，定向重放分别登记。收据 `current-fix-forward/1253-intake/receipt.md`。
+
+在 `fe7cb47684` 执行完整 `auto-lang-core`，预备 47.197s，运行总墙 26.654s，nextest 23.948s；1695 项获终态，1688 PASS / 7 FAIL，另有 131 条由配置跳过。AAC A 收据新控均通过，原六例均停在 `profile.identity.design59`；另一个失败为 PLAN-814 构建身份清单漏收 PLAN-1179 添加的 `auto-ace-session`。保留原 `auto-lang-core-run/results.json` 与命令、日志。七个 AAC 输入逐条原件与当前来源见 `current-fix-forward/aac-baseline-identity.md`，现行版本需逐行复核及重签，历史覆盖目录只证明原合同与校验器。
+
+接收 Rust 路线同树外四笔定向修复至 `plan-985-dev@ce8b9e6df2`：PLAN-872 由 `f6cf3d290e` 移植为 `54376844cf`；控制台具名入口和两个拒绝对照由 `0edec34068` 移植为 `10beba34d8`，原 `p969_t02_console_lane_grants_and_capture` 1/1（整命令 47.933s）；AGE 空／缺省旧列表类型由 `abd8d42493` 移植为 `b111dc6eea`，原包测试 1/1（整命令 38.879s）；PLAN-814 正常依赖身份由 `44c0cee7b6` 移植为 `ce8b9e6df2`，原边界控制 3/3（整命令 48.752s）。四个移植提交的涉及文件与原维护分支末端逐字节一致。SDK 产物身份需随新闭包更新。具名收据见 `current-fix-forward/console-entry-replay/`。
+
+PLAN-1253 已正式落到默认分支并归档（交付 `1b2f3b8946`，最终合线 `733e0d61c2`，归档 `c9740cf640`）。同批正式纳入 985 两笔固定驱动前置 `ff83426d12`、`76e6007ae0`。985 把原 `ce8b9e6df2` 基面对齐到正式来源，当前工作树 `0b59f48165`。四笔 1253 原提交均是新基面的祖先，跳过重复重放；985 八笔补丁 `git range-diff` 全部等价，两个候选树只有计划和两份已交规格文档有差分。收据 `current-fix-forward/1253-formal-base-replay.receipt.txt`。
+
+AAC 模块复核确认 1044 现行合同要求正式输入变化后重验，历史原件用于原合同诊断。Design 59 的 1068 owner 增量和 HIR stage 的 1050 来源已有正式提交；其余前门/AGE HIR、MIR 预算与后端桥、AAC grammar 真产物、AutoAC project 合同变动按维护面补相应行为收据，再绑定当前身份。1044 冻结 TSV 的 CL 实数仍是 42 条（规范描述的 46 待原维护方对账），1143 的 624 条 required 独立。当前未修改七项历史钉值。
+
+组合提交 `0b59f48165` 的 `ace-source` 完整复验未启动：PLAN-1252 `prepare-native … native-slice-b5b semantic`（PID 18772，21:12:18 启动）仍在生成产物。985 有界等候 122.4s 后退出 75，预备及测试耗时均未产生，见 `current-fix-forward/ace-source-owner-intake-slot.log`。新候选尚未重冻，T-04 至 T-07 维持待办。
+
+### 2026-12-06 r53 阻断修复接手记录
+
+| 维护方 | 已确认的接手范围与当前结果 |
+|---|---|
+| 「ACE 测试路线」 | 已接手 PLAN-1066 分母两红、`D-1098-02`、`D-1108-02` 及 `ace-workspace` 截止归因。八份旧单页文档在 PLAN-1140 迁移为共享语料别名，逐项核源码、虚拟路径、入口、check 与 stdout 后，分母修复提交 `2d30618c2d`（PLAN-1253）。原完整性与篡改负控和同组门待收据。 |
+| 「ACE Rust 路线」 | 已接手 A2R SQLite `clear_error` 签名、1195 TLS 时间门与 724 同步 HTTP 编译器故障的验证，并对账 1194 空列表消费。SQLite 的 Rust 宿主差额修复已落主 `669ff1f688`，原签名检查首红和修复后通过均已复跑。1195 两例隔离重放各自通过原 10s 门，测试体 7.916s 和 7.892s，原固定组首红保留，整组仍需候选实跑。 |
+| 「ACE/AGE UI路线及983依赖」 | 已接手 1072 无类型标量负控和 T-04 UI／App／产品复验输入对账。按原组件可观察状态合同修复 `632281eeb4`，独立复核通过，落主 `1c5a149e1a`，1072 定向 30 项和 1097 语法正例 3 项通过。AGE 包默认类型另有早于 1216 Wave 5c 的首红记录，沿独立问题追踪。复验入口、旧收据及 1182/1206、1216 归属已写入 `r53-followup/ui-product-intake-and-1072.md`。 |
+| PLAN-986 PREP | AutoMan `master@59f8edd357`、AutoOS `main@e201e5a4a0` 两份根锁已落主，原锁改动已核对保全。用 AutoLang `df226395df` 和 AutoUI 正式 `master@deb0d92164` 复验，AutoMan `mpv-widget`、`ace-candidate` 和 AutoOS `ace-min` 的 `--locked --offline` 解析均过。AutoUI 在途 `fix/av-desktop-run` 启用默认 `ace-vue` 所需的 AutoMan 锁增量独立留在 `a3c901d9d2`，与该 UI 变更配套；实际桌面产物留待候选同版构建。 |
+
+`D-1108-03` 的 985 规范来源已复核。`aac-baseline-1044/contract-profile.tsv` 的 A 收据钉 `045340642830E6B0` 对应 `95c7fbad85` 的 `m2-certification.md`。当前主干该规范以原 A 收据的完整字节开头，后续追加 B 记录，整文件 SHA256 为 `b0f38c1bc5a52f3b8312f9c17c93a0b13ec1b84fbbf8d1323401e8dfc54d9922`。此结论供 PLAN-1044 的 checker 维护方核实绑定方式，原 6 红仍待实修和复跑。
+
+985 统一接收修复提交和正式分支 SHA，重验实际失败项及相关完整职责组。文法冻结、共享空列表前端、宿主控制台与后端／认证义务仍按各原计划确认实施 owner，待接手与修复结果。候选及 T-04～T-07 仍按 r52 合同推进。
+
+### 2026-12-06 r53 后续修复分工
+
+用户已授权 985 修正 `ace-ape` 的 `all` 成员资格和 `ace-workspace` 的工具声明，固定驱动优先处理 `D-1148-02`（`vm-cache-inputs`）。原始失败、执行范围和用例名称保留在 `D:/autostack/plan-artifacts/plan-985/t04/ace-failure-census.tsv` 与 `batch-run/11/inputs/vm-cache-inputs.log`，本轮材料在同一计划目录下的 `r53-followup/`。
+
+| 责任面 | 回传给 T-04 的收据 |
+|---|---|
+| 985 与固定驱动 | `infra-fixed` 分组守卫实跑、`ace-workspace` 通过本组预备入口装配集合运行时与 TLS 工具、`vm-cache-inputs` 以原发现入口复跑，附 `corpus` / `auto-lang` 实际终态。 |
+| 语法冻结维护方（`D-1190-05`，PLAN-1182/1206）和语言用例原 owner | 逐 profile 解释或修复文法身份变化；验证 `p1194_v04`、`age_package_legacy_list_default_types_match_their_elements`、`p1072_untyped_scalar_field_stays_rejected`、`D-1216-04/05`。空列表单测与 1216 的因果待原 owner 验证。 |
+| 宿主、编译器后端与认证维护方 | `D-1098-01` 控制台负控重新证明具名错误入口被拒；按 r53 清单复验 trace、A2X、`governance::*`、`ace_m1_*`、A2R HIR、ABI 配方互斥及 AV 分母。 |
+| 固定驱动、Case 与运行时原 owner | 回传 `ace-workspace` 截止与未执行项处置、`D-1098-02` 的 9 项、`D-1108-02/03`、`plan814`、`plan988` 和 `_fltused` 19 例等具名重放。 |
+| 986 PREP | 回传 AutoMan / AutoOS 正式分支锁文件提交及 `desktop.ps1 --locked` 的同版构建；PREP 与修复并行，`D-984-09` 和安装验收等候 T-06 签发后进入 FINAL。 |
+
+原 owner 的待修清单以 r53 明细为准。修复落主后，T-04 重冻各仓提交、锁文件、运行输入与盖章产物，补齐 §5–7 必验项及候选失效复验。T-05 由独立复审绑定新候选，结论通过后再由 T-06 落主并交 986。985 当前为 `executing`（6/14）。
+
+- `stage: work`。`plan-985-dev` 实现提交 `2b75d5d9e7`。`ace-ape` 保留显式入口并退出 `all`。`ace-workspace` 补 `collections-runtime-inprocess`、`avrs-tls-provider`、`tls-stream-provider` 三项声明，固定组选组核对已通过，实际工具预备和用例结果待验。
+- `D-1148-02` 首红为 `17_cffi/001_strlen` 缺 canonical 来源。补齐 70 条已登记的 VM 作者，189 条映射检查具唯一活动来源，保留原输入、VM 检查 ID、oracle 和原适用条件。`auto-case lint` 验证 44 文件、715 例（退出 0，7.85s），`legacy-inventory` 发现 1060 项（退出 0，13.04s）。`cargo test -p auto-lang --lib --locked --offline tests::vm_file_tests::inventory_vm_cache_read_only -- --exact --ignored` 退出 0（测试 3.65s，含编译 114.67s），清单含 506 个输入与 391 条包装器绑定。该清单记录的是发现结果，正式 `corpus` / `auto-lang` 仍须记录实际终态。
+- `cargo t infra-fixed` 首跑 9 项因进程传递丢失空 `GIT_CONFIG_VALUE_0` 而报 Git 配置错误。仅在该本地测试子进程中清除注入的站点 Git 配置，复跑退出 0，108/108（整命令 18.68s）。首次运行和复跑分别留档。
+- `stage: review`、`review_scope: phase`、`outcome: pass`（0 blocker）。独立复审绑定 `2b75d5d9e74e22768f4624183dab10300c019d0a`，逐项确认 70 个恢复作者及库存的源/文档哈希、oracle、虚拟路径和原运行条件，三项新增工具均已注册并有实际消费者。收据 `r53-followup/phase-review.md`。后续按原门补固定组实际运行。重冻候选后，T-05 另行复审。
+- `corpus` 与 `auto-lang` 的首轮预备归档均生成。执行时两组的 Rust `vm-cache-inputs` 通过，随后 Python 的 `verify_inputs` 按整文件校验 oracle，将多用例文档中不同用例的检查混读，两组均止于 `VM input oracle hash differs`，包装器测试体未执行。319 个原单页缓存行吻合，187 个 canonical 缓存行中有 174 个被整文件校验误读。修复提交 `43eace8995` 复用作者解析器的用例和 check 位置，保留文档、oracle 与消费者绑定的校验。邻接用例、越界绑定、无结果围栏和 stdout 子节回归均通过。Rust 原库存入口复跑退出 0，测试体 3.52s，506 条实测记录按各自检查位置重新校验全吻合，输入、原 oracle 与包装器绑定一致。正式组在新提交上重新预备并运行后，再据实际结果登记 `D-1148-02`。
+- `stage: review`、`review_scope: phase`、`outcome: pass`（0 blocker）。独立补查绑定 `43eace89959afd93b1beee35a3c10d90ab4a30a0`，独立重算 506 条 oracle 及其哈希，确认 391 条包装器声明未变，聚焦回归 1/1。收据续记于 `r53-followup/phase-review.md`。
+- 冻结提交 `43eace8995` 的 `corpus` 已进入正式执行，240 项得终态，238 PASS / 2 FAIL，测试阶段 57.13s。两红为 `plan1066_a_denominator_integrity` 与 `plan1066_nc_a1_denominator_tamper_rejected`。前者的 8 份旧 VM 作者文件 SHA256 与修复前 `8220657f1a` 的 Git 文件逐项一致，后者失败于「诚实分母应通过」前提。交 PLAN-1066 A 分母维护方核对原作者变化和钉值，保留原两条红项。命令与运行收据在 `r53-followup/scoped-groups-{prep,run}/`。
+- 同一冻结提交的 `auto-lang` 组完整执行 1777 项，1772 PASS / 5 FAIL（nextest 378.87s）；`infra-fixed` 109/109 PASS。`auto-lang` 含上述两条 PLAN-1066 守卫，另三红交原 owner 核实：A2R SQLite `clear_error` 签名漂移、PLAN-872 builtin 绑定表再生差异、PLAN-724 同步 HTTP 用例生成 Rust 的构建中 `rustc_hir` panic。两组均取得逐用例终态，输入发现修复已实证，合入门仍未通过。
+- `cargo t ace-workspace --test-name tls_sse_1195 --prepare-only --debug-tools` 在 `43eace8995` 退出 0，71.46s，三项新增工具都写入预备清单。`prepare-avrs-tls` 日志回显 `avrs-stdlib` 和 `avrs-tls` 两套闭包及各自内容摘要。r53 记录的闭包缺失发生于当时的 `ace-workspace`，已有的 `ace-av` 工具声明使用同一个 preparer。
+- 同一清单的正式定向回放执行 `tls_sse_1195` 两例，功能断言完成，10s 时间断言分别在 11.494s、11.993s 触发，官方终态 0 PASS / 2 FAIL。首红和运行入口见 `r53-followup/ace-tls-run/`，时间门留给原用例 owner 核实。完整 `ace-workspace` 仍待同版候选执行。
+- 同一已校验归档、工具环境与配置下，直接 nextest 补跑 r53 的全部 41 条工具缺口（原补跑 26 条 + 原正式组 15 条），40 PASS / 1 FAIL，nextest 52.27s，命令 113.29s，退出 100。`acmod_*` 26/26、`avrs_tls_1123` 8/8、其他 TLS 6/7；余红 `tls_sse_1195::v01_https_auth_and_sse_a2r` 在 10.215s 触发原时间门。原工具缺失错误均未重现，正式首红仍保留。补跑选择、终态及归档摘要见 `r53-followup/ace-prep-failure-replay-receipt.json`、`.jsonl` 与 `.log`。
+- 986 PREP 的 AutoMan `59f8edd357`、AutoOS `e201e5a4a` 两份根锁已提交，正式桌面脚本干跑及同组、按特性的 `--locked` 依赖解析均过。两仓快进均因主检出本地锁文件改动被拒，锁内容与 HEAD 保持原状，待各仓整合后回传正式分支提交。收据见 `D:/autostack/plan-artifacts/plan-986/prep/lock-handoff/receipt.md`。实际同版桌面重建及 FINAL 待相应前置。
 
 - 2026-12-06 r53 T-05：**独立只读复审**（独立上下文；对 `plan-artifacts/plan-985/t04/` 原始产物逐项重算，不采信执行摘要）`outcome: pass`，**0 blocker、2 should-fix、7 info**；**"候选不通过、不可签发"的判定成立**。复审重算并全部一致：六仓候选提交与三个产物的 sha256；`cargo t all` 38 组 31/4/3、执行 3116、`auto-lang-core` 12 红的构成、`infra-fixed` 红及其引入提交 `4adcb804a7`；`cargo t ace` 各计数与资源；补跑三段 1698/530/795；ACE 官方组 4604 个不同用例、75 个恒红；隔离重放 10 绿 1 红；OS 四道门与探针的候选清单一致性；`--locked` 失败与锁差异；`F-15`/`K-03`/`K-05` 实查；账本 143 条落位收据哈希 143/143 一致。should-fix 已修：① 原"41 条在该组恒红、在专门组通过"把三拨来源并作一句——改为 15 条在 `ace-workspace` 官方运行红并在 `ace-av`/`ace-abi` 转绿、26 条 `acmod_*` 只在补跑 B 段红并在官方 `ace-native`（同一批 530 个用例名）530/530 通过（复审认为后者无据，经本会话按用例名逐一对应核实为有据，措辞按来源拆开写明）；② "另有 2 个仅在补跑中失败"改为 28 个（26 条预备缺口 + 2 条产品红）。info 已采纳：`ace-batch` 9 红中 7 条为 fence 缺失；补全 `plan1072` 用例全名；`age_package_legacy_list_default_types` 的 1216 归因标注为时间线推断、未做 bisect；补留 `obligation_ledger`/`value_json` 的命令与退出码收据（`t04/ledger-value-json-receipt.txt`）；宿主/证明/组合日志回显候选目录与清单并重跑仍 4/4。
 

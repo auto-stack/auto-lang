@@ -12,6 +12,11 @@
         use std.sysplat_lnx.buf_alloc
         use std.sysplat_lnx.buf_free
     }
+    Mac -> {
+        use std.sysplat_mac.pf_stdin_read_some
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+    }
 }
 
 use std.bytes.decode_utf8

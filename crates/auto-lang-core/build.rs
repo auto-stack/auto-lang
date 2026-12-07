@@ -10,6 +10,7 @@
 const IDENTITY_SOURCE_CRATES: &[&str] = &[
     "ace-semantics-contract",
     "a2r-std",
+    "auto-ace-session",
     "auto-ast",
     "auto-atom",
     "auto-bindgen",

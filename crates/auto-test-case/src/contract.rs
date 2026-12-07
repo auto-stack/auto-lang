@@ -2326,9 +2326,14 @@ fn decode_options(
                     )
                 };
                 if !legal {
+                    let hint = if recipe == "abi/interop-v1" {
+                        " (v1 freezes a/b/c)"
+                    } else {
+                        ""
+                    };
                     return Err(err(
                         &af.path_of("leg"),
-                        format!("unknown ABI leg {leg:?} for {recipe}"),
+                        format!("unknown ABI leg {leg:?} for {recipe}{hint}"),
                     ));
                 }
                 Some(ProbeAbiSpec { leg })

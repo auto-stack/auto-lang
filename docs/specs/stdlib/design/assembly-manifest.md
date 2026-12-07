@@ -139,3 +139,8 @@ provider 选择投影独立分账（rustc 身份不作运行准入）、构建�
 - 需要外库 `cdylib` 的提供者（`ace-tls-stream-provider` 与 `std.sqlite` `use.c p967_sqlite`）在静态 musl 交叉目标下
   `rustc` 明确拒绝产出 `cdylib`（`cannot produce cdylib ... target x86_64-unknown-linux-musl does not support these crate types`），
   按 `NOT_RUN` 具名分账而不降级静默跳过。详见 [linux-validation](linux-validation.md)。
+
+## PLAN-986 发行打包与同源 AC 运行时装配闭合（SD-03，2026-12-07）
+
+- `man-install.py --ac-runtime-dir` 将同源编译的 `ac_text_runtime.lib` 与 `ace_collections_runtime.lib` 随 `ace-candidate` 候选包一并装配，并在清单中显式记录 `supported_targets`、`deferred_targets`、`build_tools` 与 `runtime_dependencies`。
+- `ac-build` 安装清单（`install-manifest.json`）严格分离 `build_inputs` 与 `run_dependencies`，在删除 `build-root` 且仅保留 `System32` PATH 下仍可完成 `verify` 与 `run --target av/native`；升级保留前代并支持显式 `rollback`。详见 [m2-release.md](../../ace-migration/m2-release.md)。

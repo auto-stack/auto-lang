@@ -1,0 +1,2 @@
+// PLAN-1257 T-03: AV/C `dl` contract face (self dynamic library handle probe).
+pub spec fn avc_dl_self_open_ok(tag str) int
