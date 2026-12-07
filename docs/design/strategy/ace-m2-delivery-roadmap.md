@@ -1240,9 +1240,9 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 
 ---
 
-## 45. 三期标准库演进（Wave 8 – Wave 11，Design 75，2026-12-07）
+## 45. 三期标准库演进（Wave 8 – Wave 13，Design 75，2026-12-07）
 
-在 [Design 74](../74-ace-stdlib-phase2-wave5-to-wave7.md) 完成 Wave 5–7（冻结 **97 个标准库模块**）后，三期演进设计归 [Design 75: ACE 标准库三期演进（Wave 8 – Wave 11）](../75-ace-stdlib-phase3-wave8-to-wave11.md)。按用户裁定，近期优先推进 **Wave 8（全后端 L1 对齐与跨平台闭环）**，Wave 9–11 依次跟进：
+在 [Design 74](../74-ace-stdlib-phase2-wave5-to-wave7.md) 完成 Wave 5–7（冻结 **97 个标准库模块**）后，三期演进设计归 [Design 75: ACE 标准库三期演进](../75-ace-stdlib-phase3-wave8-to-wave11.md)。目前 **Wave 8–9 已全部 `archived` 落主（114 模块六端闭环）**；Wave 10–13 依次推进，推荐顺序为 **Wave 10 → 11（Native 收口）→ 12（AutoDown 通用跨端语料库）→ 13（`AV/C` 与 `AV/Rust` L1 齐平）**：
 
 | 波次 / 方向 | 范围与核心交付物 | 状态 |
 |---|---|---|
@@ -1258,3 +1258,9 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 11-A** · 开发者与文本工具箱 | `std.glob`、`std.diff`（Myers/unified patch）、`std.template`、`std.wcwidth` | `planned` |
 | **Wave 11-B** · 原生可观测性 | `std.metrics`（Counter/Gauge/Histogram + Prometheus 导出）与 `std.trace`（W3C `traceparent` + Span 树） | `planned` |
 | **Wave 11-C** · 真实 DB 与仓外发行 | SQLite `use.c` 实装 + 纯 Auto PostgreSQL v3 客户端（SCRAM-SHA-256），清零仓外安装/重定位阻塞 | `planned` |
+| **Wave 12-A** · 标准库 AutoDown 语料规范与多端 Runner | 建立 `stdlib.suite.ad`、按模块域组织的 `.case.ad` 规范与统一同源多端适配器（AV/native、AC PE、A2R、A2PY、A2C、A2TS、AV/C、AV/Rust） | `planned` |
+| **Wave 12-B** · 纯 Auto 模块 AutoDown 语料迁移 | 将 Wave 1–11 全部纯 Auto 零 OS 模块按能力域沉淀为共享 `.case.ad` 正反例与裸机体积/零 OS 声明 | `planned` |
+| **Wave 12-C** · L1 系统与宿主模块 AutoDown 语料迁移 | 将全部 L1 系统/网络/并发模块沉淀为带能力门与平台矩阵标记的 `.case.ad` 语料，统一 Native/A2R/A2PY/AV/C/AV/Rust 验收标准 | `planned` |
+| **Wave 13-A** · `AV/C` L1 高级系统原语补齐 | 在 `stdlib/ace/avc/` 补齐 `fsx`、`info`、`tty`、`signal`、`atomic` 与流式 `process` 管道，升级现有 12 个探针骨架为完整语义 | `planned` |
+| **Wave 13-B** · `AV/Rust` L1 并发/网络/系统齐平 | 在 `stdlib/ace/avrs/` 补齐 `thread`、`atomic`、`udp`、`ipc`、`dns`、`dl`、`fsx`、`info`、`signal`、`tty`（保留独有 `tls` 优势） | `planned` |
+| **Wave 13-C** · `AV/C` & `AV/Rust` 网络/HTTP 闭环与矩阵齐平 | 补齐 `netpoll` 与 `http`（Client/Server）关键路径，接入 Wave 12 `stdlib.suite.ad` 同源验证并升级 `ace-six-backend-matrix.md §2` | `planned` |

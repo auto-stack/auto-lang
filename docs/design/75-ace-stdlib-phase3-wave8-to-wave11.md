@@ -1,6 +1,6 @@
 # Design 75: ACE 标准库三期演进——全后端 L1 对齐、高阶协议与 MCU/CAP 弹性体系（Wave 8 – Wave 11）
 
-- **状态**: `active`（2026-12-07 建档；**Wave 8 `PLAN-1255..1257` 已全部 `archived` 落主，99 模块闭环**，Wave 9–11 依次规划）
+- **状态**: `active`（2026-12-07 建档；**Wave 8–9 `PLAN-1255..1257`、`PLAN-1276/1278/1279` 已全部 `archived` 落主，114 模块闭环**；Wave 10–13 依次规划，其中 Wave 12–13 为 2026-12-07 增补的通用 AutoDown 语料库与 `AV/C` / `AV/Rust` L1 齐平两波）
 - **日期**: 2026-12-07
 - **前置基线**:
   - [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4）](72-ace-modular-stdlib-evolution.md)（`archived`，11/11 计划落主，61 模块基线）
@@ -28,7 +28,9 @@
 
 ---
 
-## 1. 四波演进总览与优先级（Wave 8 – Wave 11）
+## 1. 演进总览与优先级（Wave 8 – Wave 13）
+
+> **推荐推进顺序**：`Wave 10 → Wave 11`（先把 ACE/Native 能力面完整封口）→ `Wave 12`（建立标准库 AutoDown 通用跨端测试语料库，锁定统一多端 oracle）→ `Wave 13`（补齐 `AV/C` 与 `AV/Rust` L1 短板，并直接以 Wave 12 语料库作为同源验收门禁）。
 
 | 波次 | 方向 | 核心交付物 | 主要解锁目标 | 状态与优先级 |
 |---|---|---|---|---|
@@ -44,6 +46,12 @@
 | **Wave 11** | **11-A · 开发者与文本工具箱** | `std.glob`、`std.diff`（Myers diff / unified patch）、`std.template`、`std.wcwidth`（终端宽字符对齐） | CLI/AI coding 工具与终端渲染基础设施 | `planned` |
 | **Wave 11** | **11-B · 原生可观测性** | `std.metrics`（Counter/Gauge/Histogram + Prometheus 文本导出）与 `std.trace`（W3C `traceparent` + Span 树，联动 `std.log`） | 服务自监控与分布式链路追踪 | `planned` |
 | **Wave 11** | **11-C · 真实数据库驱动与仓外独立发行** | 在 `std.db` 之上实装 SQLite `use.c` 绑定与纯 Auto PostgreSQL v3 客户端（SCRAM-SHA-256）；清零 [ace-domain-migration-readiness.md §4](../specs/stdlib/design/ace-domain-migration-readiness.md#4-cte-cap-与发行接管阻塞v-04) 仓外安装/重定位阻塞 | 生产数据库直连与独立 SDK 发行闭环 | `planned` |
+| **Wave 12** | **12-A · 标准库 AutoDown 语料规范与多端 Runner** | 在 `crates/auto-lang/test/cases/stdlib/`（或扩展 `23_stdlib/`）建立 `stdlib.suite.ad`、按模块域组织的 `.case.ad` 规范与统一同源多端适配器（AV/native、AC PE、A2R、A2PY、A2C、A2TS、AV/C、AV/Rust） | 统一标准库跨端测试作者源，消除各后端重复维护 | `planned` |
+| **Wave 12** | **12-B · 纯 Auto 模块（L0/L2/L3）AutoDown 语料迁移** | 将现有全部纯 Auto 零 OS 模块（含 Wave 1–11 全部格式/数值/加密/协议/MCU/工具箱）按能力域沉淀为共享 `.case.ad` 正反例与裸机体积/零 OS 声明 | 六端 + MCU 同源 AutoDown 回归覆盖 100% 纯 Auto 模块 | `planned` |
+| **Wave 12** | **12-C · L1 系统与宿主模块 AutoDown 语料迁移** | 将 `file`/`fs`/`fsx`/`process`/`env`/`time`/`rand`/`http`/`netpoll`/`udp`/`ipc`/`dns`/`thread`/`atomic`/`signal`/`tty`/`info`/`dl` 沉淀为带能力门与平台矩阵标记的 `.case.ad` 语料 | 为 Native / A2R / A2PY / AV/C / AV/Rust 提供统一 L1 契约验收标准 | `planned` |
+| **Wave 13** | **13-A · AV/C L1 高级系统原语补齐** | 在 `stdlib/ace/avc/` 补齐 `fsx`、`info`、`tty`、`signal`、`atomic` 与流式 `process` 管道，将现有 12 个探针骨架升级为完整语义实现 | 缩小 `AV/C` 与 `ACE/Native` 的系统原语差距 | `planned` |
+| **Wave 13** | **13-B · AV/Rust L1 并发/网络/系统齐平** | 在 `stdlib/ace/avrs/` 补齐 `thread`、`atomic`、`udp`、`ipc`、`dns`、`dl`、`fsx`、`info`、`signal`、`tty`，使 `AV/Rust` 与 `AV/C`、`ACE/Native` 对齐并保留独有 `tls` 优势 | 消除 `AV/Rust` 与 `AV/C` 的不对称缺口 | `planned` |
+| **Wave 13** | **13-C · AV/C & AV/Rust 网络/HTTP 闭环与矩阵齐平** | 补齐 `AV/C` 与 `AV/Rust` 的 `netpoll` 与 `http`（Client/Server）关键路径，接入 Wave 12 `stdlib.suite.ad` 同源验证并升级 `ace-six-backend-matrix.md §2` | 实现 Native / C-FFI / Rust-FFI 三套标准库 L1 能力面真正齐平 | `planned` |
 
 ---
 
