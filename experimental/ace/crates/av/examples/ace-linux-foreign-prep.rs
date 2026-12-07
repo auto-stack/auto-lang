@@ -101,7 +101,12 @@ fn main() {
                 .unwrap_or_else(|e| panic!("auto_bindgen c_import annotations failed: {}: {}", e.code, e.message));
             auto_bindgen::c_import::audit_shapes(&header_source)
                 .unwrap_or_else(|e| panic!("auto_bindgen c_import shape audit failed: {}: {}", e.code, e.message));
-            let decls = auto_bindgen::c_import::parse_declarations(&header_source);
+            let preprocessed: String = header_source
+                .lines()
+                .map(|l| l.split("//").next().unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let decls = auto_bindgen::c_import::parse_declarations(&preprocessed);
             let provider_digest = ace_foreign_contract::blake3_hex(header_source.as_bytes());
             let manual = auto_bindgen::c_import::to_manual_manifest(
                 "parity1093_c",
