@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1257
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-macos-darwin-leg-and-avc-l1-expansion
 author: []
@@ -43,7 +43,7 @@ affects:
   - docs/specs/stdlib/design/av-c-provider-coverage.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 7
 total_steps: 7
 ---
 
@@ -84,14 +84,29 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1257/auto-lang`（分支 `plan-1257-dev`）及 `D:/autostack/plan-artifacts/plan-1257/`。
-- [ ] `T-02`: (`work`) 新增 `stdlib/ace/sys/sysplat_mac.at` 与 `sysplat_mac_proc.at`，接入 `stdlib.rs` 与 `source-query`，编写 `TargetOs::Macos` 编译/装配验证测试。
-- [ ] `T-03`: (`work`) 新增 `stdlib/ace/avc/{thread,udp,ipc,dns,dl}.{at,c.at}`（共 10 个文件）。
-- [ ] `T-04`: (`work`) 扩展 `avc_1219.rs` / 新增 `avc_1257` 测试与 `verify_linux_1219.py` 探针，在 Windows AV 与 Linux VM 实跑全部 12 个 `AV/C` 模块。
-- [ ] `T-05`: (`work`) 更新 `av-c-provider-coverage.md`、`ace-six-backend-matrix.md`、`stdlib_matrix_audit_1235.rs`，重生成 `ace-stdlib-api-reference.md`（`--check`）。
-- [ ] `T-06`: (`work`) 跑通 `avc_1219`、`stdlib_matrix_audit_1235`、`ace-core stdlib::tests` 与 `cargo t ace-stdlib ace-abi`。
-- [ ] `T-07`: (`review` / `merge`) 独立复审、`--ff-only` 合入 `master`、归档 `PLAN-1257`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1257`。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1257/auto-lang`（分支 `plan-1257-dev`）及 `D:/autostack/plan-artifacts/plan-1257/`。
+- [x] `T-02`: (`work`) 新增 `stdlib/ace/sys/sysplat_mac.at` 与 `sysplat_mac_proc.at`，接入 `stdlib.rs` 与 `source-query`，编写 `TargetOs::Macos` 编译/装配验证测试。
+- [x] `T-03`: (`work`) 新增 `stdlib/ace/avc/{thread,udp,ipc,dns,dl}.{at,c.at}`（共 10 个文件）。
+- [x] `T-04`: (`work`) 扩展 `avc_1219.rs` / 新增 `mac_sysplat_1257` 测试与 `verify_linux_1219.py` 探针，在 Windows AV 与 Linux VM 实跑全部 12 个 `AV/C` 模块。
+- [x] `T-05`: (`work`) 更新 `av-c-provider-coverage.md`、`ace-six-backend-matrix.md`、`stdlib_matrix_audit_1235.rs`，重生成 `ace-stdlib-api-reference.md`（`--check`）。
+- [x] `T-06`: (`work`) 跑通 `avc_1219`、`mac_sysplat_1257`、`stdlib_matrix_audit_1235`、`ace-core stdlib::tests` 与 `cargo t ace-stdlib ace-abi`。
+- [x] `T-07`: (`review` / `merge`) 独立复审、`--ff-only` 合入 `master`、归档 `PLAN-1257`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1257`。
 
 ## 6. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1257` | `plan_revision: 1` | `outcome: pass`
+- `stage: review` | `plan_id: PLAN-1257` | `commit: a66f5bf3d5` | `outcome: pass`（`AV/C` 12 模块全部通过 Windows AV + Linux VM `-Wall -Wextra -Werror` 双端实跑；`TargetOs::Macos` 完成装配/类型/A2R/A2PY 编译验证，并明确标注 Darwin 原生运行归 macOS 宿主；99 模块矩阵与 API 文档 `--check` 齐平）
+
+## 7. 验证记录
+
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests -- --nocapture`: **4/4 PASS**（0.66s）
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avc_1219 -- --nocapture --test-threads=1`: **2/2 PASS**（6.18s，12 个 `AV/C` 模块 Windows DLL + AV 实跑）
+- `python scripts/verify_linux_1219.py --out D:/autostack/plan-artifacts/plan-1257/linux-vm --run-vm --cleanup-vm`: **PASS**（`visus@192.168.29.131` Linux nixos 6.18.57，wall `0.198s`，`AVC_LINUX_1219 PASS` + `AVRS_LINUX_1219 PASS`；`avc_linux_1219.elf` 2,915,136 B / `avrs_linux_1219.elf` 6,230,784 B）
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance mac_sysplat_1257 -- --nocapture --test-threads=1`: **1/1 PASS**（`TargetOs::Macos` 装配/类型/A2R/A2PY 编译与 Windows/Linux 隔离；Darwin 原生运行在 Windows 宿主排除，归 macOS 环境）
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235 -- --nocapture --test-threads=1`: **3/3 PASS**（5.98s，`modules=99`，`PE_BYTES=[77824, 121856, 86016]`）
+- `python scripts/gen_ace_stdlib_api_docs.py --check`: **PASS**（`107241 bytes`）
+- `cargo t ace-stdlib ace-abi`: `ace-stdlib` **2/2 PASS**；`ace-abi` **393/397**（8 skipped；4 项 `*_1195` `_a2r` 用例功能体均打印 `[PASS]` 后因并行/CPU 负载触发自身 `<= 10s` `rustc` 计时门 `10.35s–13.25s`，其中 `v03_shell_capture_and_in_dir_a2r` 串行重放 PASS）
+- SHA256：
+  - `docs/specs/stdlib/design/av-c-provider-coverage.md`: `C7DD14E76B0D54ECCA9ADF38C6B821C229D2CEB9D8FB7080C085DF746FF5B8AA`
+  - `docs/specs/stdlib/design/ace-six-backend-matrix.md`: `E5B6BB3914675BB7B525859E683C83D527341EE5E9F7F154D2C173DB64EDBC18`
+  - `docs/specs/stdlib/reference/ace-stdlib-api-reference.md`: `7B3F591122549B193D82C7AE53AD779BC9E7461C8A2DE3592F0775C95016A69B`

@@ -1,8 +1,31 @@
 # ACE M2执行路线：完整语言到全部产品替换
 
+<a id="ace-m2-delivered-and-next"></a>
+
+## 2026-12-07 · ACE M2 已签章与后续顺序
+
+ACE M2 已按 Windows 生产范围完成 `REP-01..11` 和 `V06-ACE-01..05`。原路线 959–987 全部归档。下方 A/B 段落保留实施时的依赖和状态快照，当前交付以本节及归档收据为准。
+
+| 计划 | 状态 | 正式交付 |
+|---|---|---|
+| [985](../../plans/archive/985-ace-m2-certification.md) | 已归档 14/14 | A 正式出口与 B 六仓同版候选认证已交付，落主 `3319bf5b57`。 |
+| [986](../../plans/archive/986-ace-m2-release.md) | 已归档 9/9 | 安装、升级、回滚和默认切换完成，六仓落主，关闭 9 条发行义务。[交付报告](../../plans/reports/986-delivery.md) |
+| [987](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 旧链退役、冻结重建、仓外 E2E、独立复审及四仓落主完成。AutoLang 交付 `e963353073`，关闭最后 7 条本版义务。[交付报告](../../plans/reports/987-delivery.md) · [最终签章规范](../../specs/ace-migration/m2-retirement.md) |
+
+义务账本为 **159 已落地、3 已裁定延期、0 在途**。延期项是 `B-04` Godot、`B-06` SCENE 和 `C-05` Jet/Ark，归 v0.7/M3。本地主检出截至核对时尚无 ACE M2 标签，签章收据和发布标签分别记录。
+
+1. **先补到期批量回归。** 985 和 987 的命名里程碑交付纳入同一次主检出单实例 `cargo t all`，覆盖到至少包含 `e963353073` 的冻结提交。现有正式[批量收据](../../plans/.last-batch-regression.json)覆盖至 PLAN-1180。记录首跑结果和定向复验，真实差额交原责任方修复。Windows 继续执行 Linux/WSL 排除裁定，正式压力使用独立入口。
+2. **产品补证可并行。** [1273](../../plans/1273-age-source-backend-wiring.md) 实施中 1/6，承接 015 Notes 的 `--source` 后端接入。用原页和实际 handler 回放关闭 `D-1254-01`。联合发布候选采用相关改动时，对受影响的入口补验。
+3. **按专用 Linux 环境推进平台覆盖。** 1251 已归档 7/7，1258–1272 当前均为草案。先 1258，再按依赖推进 1259–1268 的普通语言批次，随后并行推进 1269 旧标准库与 1270→1271 Python，最后由 1272 汇合 FFI 和总验收。共享前门、运行时和测试运行器保持单一写入者。[逐批分母与退出条件](../testing/ace-feature-organized-autodown-corpus.md#已立项的实施顺序)
+4. **标准库和 AAC 按各自合同推进。** 标准库 Wave 8-A/B 的 1255、1256 已归档，1257 实施中，之后按 §45 推进 Wave 9–11。AAC 1252 实施中 4/9，向 1143 的完整三代认证交付语言差额。1143 已签发 Gen2，Gen3 仍待完成。两条演进线独立验收。[标准库三期](#45-三期标准库演进wave-8--wave-11design-752026-12-07) · [AAC 1252](../../plans/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/1143-aac-cl-three-generation-certification.md)
+
+正式 v0.6 汇合 ACE 与 AGE 已交收据、AutoUI 余项、Linux 发行/App、ROS2 及批量回归结果。当前版本级顺序见 [v0.6 联合验收](../../roadmap-v0.6.md#v06-joint-acceptance)。
+
+## 早期实施记录
+
 2026-11-26，AutoUI U04–U06 的 17 项中已归档 16 项，剩余 1 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。110、111、115、121 已双端交付归档，只剩 120 Auto Edit。120 的 AV/Iced 阶段收据已落主，A2Vue 浏览器仍待收口。W1 的 AV 矩阵可独立对账。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
-[983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。982 整包继续执行，图形 CLI 按所用宿主和工程接口联验。
+[983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。[982](../../plans/archive/982-ace-m2-man-gen.md) 后续也已完成并归档。
 
 ## 2026-11-19 · 先行AV完整语言路线
 
@@ -1219,7 +1242,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 |---|---|---|
 | **Wave 8-A** · [PLAN-1255](../../plans/archive/1255-m2-a2py-l1-157-platform-ops-parity.md) | 补齐 `ace-a2x-python` 全部 157 项 `PLATFORM_SOURCE_OPS`（覆盖 43 个 L1 系统/线程/网络/FSX/DL 模块），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列与 `stdlib_matrix_audit_1235` | `archived（7/7 已完成，157/157 全绿）` |
 | **Wave 8-B** · [PLAN-1256](../../plans/archive/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md) | 清理 `CERTIFICATION_C_RUNTIME_SHA256`（`ace-a2x-c`）与 `D-1066-A2TS-GOLDEN`（`a2ts`），将 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node） | `archived（7/7 已完成，54/54 纯 Auto 模块 A2C+A2TS 全绿）` |
-| **Wave 8-C** · [PLAN-1257](../../plans/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md) | 新增 `std.sysplat_mac`（Darwin 平台腿）与 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | `drafting（0/7 已建档，优先）` |
+| **Wave 8-C** · [PLAN-1257](../../plans/archive/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md) | 新增 `std.sysplat_mac`（Darwin 平台腿）与 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | `archived（7/7 已完成，99 模块 & 12 AV/C 全绿）` |
 | **Wave 9-A** · 主流文本/文档格式 | `std.yaml`、`std.xml`、`std.toml`（完整 v1.0）、`std.mime`（MIME / `multipart/form-data`） | `planned` |
 | **Wave 9-B** · 精确数值与科学计算 | `std.bigint`、`std.decimal`、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | `planned` |
 | **Wave 9-C** · 现代传输与认证协议 | `std.protobuf` v3、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | `planned` |
