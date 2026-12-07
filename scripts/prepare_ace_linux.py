@@ -14,6 +14,7 @@ import time
 
 from ace_linux_suite import (
     AV_WORKER_BINARY,
+    AV_WORKER_GNU_BINARY,
     CONFIG,
     LANGUAGE_PLAN,
     LANGUAGE_SCHEMA,
@@ -32,6 +33,8 @@ ACE = ROOT / 'experimental' / 'ace'
 NATIVE = ACE / 'crates' / 'native'
 LANGUAGE_SUITE = ROOT / 'crates' / 'auto-lang' / 'test' / 'cases' / 'language.suite.ad'
 ZIG_TARGET = 'x86_64-linux-musl'
+GNU_TARGET = 'x86_64-unknown-linux-gnu'
+GNU_ZIG_TARGET = 'x86_64-linux-gnu.2.38'
 LANGUAGE_RECIPES = {
     'ac-av/language-source-run-v1': 'av',
     'ac-av/collections-source-run-v1': 'av',
@@ -117,6 +120,86 @@ def cross_env(zig, work):
     return cc, env
 
 
+def cross_gnu_env(zig, work):
+    cc = work / 'zig-cc-gnu.cmd'
+    ar = work / 'zig-ar-gnu.cmd'
+    cc.write_text(f'@"{zig}" cc -target {GNU_ZIG_TARGET} %*\n', encoding='ascii')
+    ar.write_text(f'@"{zig}" ar %*\n', encoding='ascii')
+    env = {**os.environ, 'RUSTC_WRAPPER': '', 'RUSTC_WORKSPACE_WRAPPER': '',
+           'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER': str(cc),
+           'CC_x86_64_unknown_linux_gnu': str(cc), 'CFLAGS_x86_64_unknown_linux_gnu': '-fPIC',
+           'AR_x86_64_unknown_linux_gnu': str(ar), 'CRATE_CC_NO_DEFAULTS': '1',
+           'ZIG_GLOBAL_CACHE_DIR': str(work / 'zig-cache'),
+           'ZIG_LOCAL_CACHE_DIR': str(work / 'zig-local')}
+    for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS'):
+        env.pop(name, None)
+    return cc, env
+
+
+def _prepare_foreign_providers(output, prep, *, zig, providers):
+    _, gnu_env = cross_gnu_env(zig, prep.work)
+    av_worker_gnu = prep.cargo(
+        ['build', '--target', GNU_TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
+        AV_WORKER_BINARY, env=gnu_env,
+    )
+    shutil.copyfile(av_worker_gnu, output / AV_WORKER_GNU_BINARY)
+    check_elf(output / AV_WORKER_GNU_BINARY, static=False)
+
+    if 'py' in providers:
+        foreign_prep = prep.cargo(
+            ['build', '-p', 'ace-av', '--example', 'ace-linux-foreign-prep'],
+            'ace-linux-foreign-prep',
+        )
+        pyo3_matches = sorted((Path.home() / '.cargo' / 'registry' / 'src').glob('*/pyo3-0.29*'))
+        if not pyo3_matches:
+            raise ValueError('cached pyo3-0.29* crate not found in ~/.cargo/registry/src')
+        crate_dir = prep.work / 'py-bridge-crate'
+        provider_root = output / 'providers' / 'py'
+        rustc_id = prep.checked(['rustc', '-Vv'])
+        prep_json = json.loads(prep.checked([
+            foreign_prep,
+            '--provider', 'py',
+            '--crate-dir', crate_dir,
+            '--provider-root', provider_root,
+            '--rustc-identity', rustc_id,
+            '--pyo3-path', pyo3_matches[0],
+        ]))
+        cfg_path = prep.work / 'pyo3-linux-313.cfg'
+        cfg_path.write_text(
+            'implementation=CPython\nversion=3.13\nshared=true\nabi3=false\n'
+            'lib_name=python3.13\nsuppress_build_script_link_lines=true\n'
+            'pointer_width=64\nbuild_flags=\n',
+            encoding='ascii',
+        )
+        py_env = {
+            **gnu_env,
+            'PYO3_CONFIG_FILE': str(cfg_path),
+            'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS': '-C link-arg=-Wl,--allow-shlib-undefined',
+        }
+        prep.checked(
+            ['cargo', 'build', '--release', '--offline', '--target', GNU_TARGET,
+             '--manifest-path', crate_dir / 'Cargo.toml'],
+            cwd=crate_dir, env=py_env,
+        )
+        built_so = crate_dir / 'target' / GNU_TARGET / 'release' / 'libpy_bridge.so'
+        dest_so = provider_root / 'out' / 'libpy_bridge.so'
+        shutil.copyfile(built_so, dest_so)
+        check_elf(dest_so, static=False)
+        descriptor = {
+            'schema': 'plan1093.provider-descriptor/1',
+            'kind': 'rust',
+            'provider': 'py',
+            'dll': 'libpy_bridge.so',
+            'stamp': 'py-build-stamp.txt',
+            'source_b64': prep_json['source_b64'],
+            'rustc_identity': rustc_id,
+            'artifact_sha256': sha256(dest_so),
+        }
+        (provider_root / 'py.descriptor.json').write_text(
+            json.dumps(descriptor, indent=2) + '\n', encoding='utf-8'
+        )
+
+
 def generate(route, worker, source, bundle, prep, zig, cc, env):
     out = prep.work / route
     request = {'op': 'daily-emit' if route == 'a2r' else 'daily-emit-c', 'profile': 'language',
@@ -197,7 +280,7 @@ def _source_uses(sources):
     return uses
 
 
-def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, cc, env):
+def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, worker, cc, env):
     t_start = time.monotonic()
     auto_case = prep.cargo(
         ['build', '-p', 'auto-lang', '--bin', 'auto-case'],
@@ -301,6 +384,12 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
             'oracle_sha256': origin['oracle_sha256'],
             'expect': sem['expect'],
         }
+        if av_b.get('foreign') is not None:
+            row_entry['foreign'] = av_b['foreign']
+        if av_b.get('error_kind') is not None:
+            row_entry['error_kind'] = av_b['error_kind']
+        if av_b.get('error_span') is not None:
+            row_entry['error_span'] = av_b['error_span']
         if state == 'SKIP':
             row_entry['prepared'] = {'status': 'skipped'}
             plan_rows.append(row_entry)
@@ -475,6 +564,13 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                     }
         plan_rows.append(row_entry)
 
+    foreign_providers = sorted({
+        r['foreign']['provider'] for r in plan_rows
+        if r['state'] == 'RUN' and r.get('foreign') is not None
+    })
+    if foreign_providers:
+        _prepare_foreign_providers(output, prep, zig=zig, providers=foreign_providers)
+
     plan_doc = {
         'schema': 'ace-linux-language-plan/1',
         'suite': inv['suite'],
@@ -631,7 +727,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
             language_summary = _prepare_language_corpus(
                 output, prep,
                 modules=language_modules, cases=language_cases,
-                win_lld=win_lld, worker=worker, cc=cc, env=env,
+                zig=zig, win_lld=win_lld, worker=worker, cc=cc, env=env,
             )
             schema = LANGUAGE_SCHEMA
         if stdlib_spec is not None:

@@ -28,6 +28,7 @@ pub const ANNOTATION_FN: &str = "auto-ffi fn";
 /// `ace_foreign_contract::plan::TARGET` — the projection asserts it and
 /// falls back to the shared constant, so a silent divergence cannot ship.
 pub const F0_TARGET: &str = "x86_64-pc-windows-msvc";
+pub const F0_LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
 
 /// Named import rejection. Codes are stable contract spellings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1125,9 +1126,9 @@ pub fn to_manual_manifest(
     header_digest: &str,
     physical_table_digest: &str,
 ) -> Result<ManualManifest, String> {
-    if manifest.target != F0_TARGET {
+    if manifest.target != F0_TARGET && manifest.target != F0_LINUX_TARGET {
         return Err(format!(
-            "provider target `{}` is not the frozen F0 target `{F0_TARGET}`",
+            "provider target `{}` is not a supported F0 target (`{F0_TARGET}` or `{F0_LINUX_TARGET}`)",
             manifest.target
         ));
     }
