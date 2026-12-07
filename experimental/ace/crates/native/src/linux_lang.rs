@@ -176,19 +176,35 @@ pub fn build_direct_ac_linux_with_foreign(
         "ac/mir-native-language-v1" => {
             let mut foreign_libs: Vec<std::path::PathBuf> = extra_libs.to_vec();
             let compiled = if let Some(spec) = foreign {
-                let artifacts = match ace_av::foreign_source::load_provider_for_native(spec) {
-                    Ok(a) => a,
-                    Err(e) => {
-                        return LinuxAcBuildOutcome::Error {
-                            code: "mn.foreign.prepared".into(),
-                            message: e.to_string(),
-                        };
+                #[cfg(windows)]
+                {
+                    let artifacts = match ace_av::foreign_source::load_provider_for_native(spec) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            return LinuxAcBuildOutcome::Error {
+                                code: "mn.foreign.prepared".into(),
+                                message: e.to_string(),
+                            };
+                        }
+                    };
+                    foreign_libs.push(artifacts.import_lib);
+                    match driver::compile_language_foreign(
+                        src,
+                        module_path,
+                        caps,
+                        &artifacts.admitted,
+                    ) {
+                        Ok(c) => c,
+                        Err(failure) => return diagnosed(src, module_path, failure),
                     }
-                };
-                foreign_libs.push(artifacts.import_lib);
-                match driver::compile_language_foreign(src, module_path, caps, &artifacts.admitted) {
-                    Ok(c) => c,
-                    Err(failure) => return diagnosed(src, module_path, failure),
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = spec;
+                    return LinuxAcBuildOutcome::Error {
+                        code: "mn.foreign.platform".into(),
+                        message: "Linux AC foreign cross-compilation runs from Windows host".into(),
+                    };
                 }
             } else {
                 match driver::compile_language(src, module_path, caps) {
