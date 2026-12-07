@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1282
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave10c-cap-driven-stdlib-assembly
 author: []
@@ -50,13 +50,19 @@ total_steps: 7
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1282/auto-lang`（分支 `plan-1282-dev`）及 `D:/autostack/plan-artifacts/plan-1282/`。
-- [ ] `T-02`: (`work`) 实现 `experimental/ace/crates/core/src/source/packages/cap_profile.rs` 并在 `packages.rs` 导出。
-- [ ] `T-03`: (`work`) 在 `source-query/src/modules/packages.rs` 接入 `assemble_stdlib_for_cap_profile`，并更新 `ace-six-backend-matrix.md §4`。
-- [ ] `T-04`: (`work`) 编写 `wave10c_cap_assembly_1282.rs` 覆盖 5 Profile 正反例与组合约束。
-- [ ] `T-05`: (`work`) 跑通 `cap_profile`、`stdlib::tests`、`wave10c_cap_assembly_1282`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-06`: (`review`) 独立复审。
-- [ ] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1282`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1282`。
+- [x] `T-02`: (`work`) 实现 `experimental/ace/crates/core/src/source/packages/cap_profile.rs` 并在 `packages.rs` 导出。
+- [x] `T-03`: (`work`) 在 `source-query/src/modules/packages.rs` 接入 `assemble_stdlib_for_cap_profile`，并更新 `ace-six-backend-matrix.md §4`。
+- [x] `T-04`: (`work`) 编写 `wave10c_cap_assembly_1282.rs` 覆盖 5 Profile 正反例与组合约束。
+- [x] `T-05`: (`work`) 跑通 `cap_profile`、`stdlib::tests`、`wave10c_cap_assembly_1282`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-06`: (`review`) 独立复审。
+- [x] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1282`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1282`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1282` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review/merge` | 代码提交 `1567395b48` (`--ff-only` 合入 `master`)：
+  - `cargo test -p ace-core cap_profile` & `stdlib::tests`：PASS。
+  - `wave10c_cap_assembly_1282`：PASS（`mcu-static@1 AC PE_BYTES=52736 <= 65536`、`bare-metal@1 AC PE_BYTES=46080 <= 524288`、`wasm-sandbox@1`、`cli-tool@1`、`server@1` 正例全绿，9 项跨域 fail-closed `cap.profile-forbidden` 拦截全绿，`compose_profiles` 约束求交全绿）。
+  - `stdlib_matrix_audit_1235`：3/3 PASS（`modules=122`、`bm_collections_algo=77824`、`bm_digest_crypto=121856`、`bm_reactor_taskgroup=86016`）。
+  - `gen_ace_stdlib_api_docs.py --check`：OK (`129393 bytes`)。
+  - `cargo t ace-stdlib`：PASS。
