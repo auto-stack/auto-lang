@@ -72,7 +72,7 @@ S-21	S	terminal域	984/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-a
 S-22	S	clipboard/dialog/dnd/i18n/frame宿主面	967/980	A	inherited	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 S-23	S	ui.at/widget/aura域	979/980	A	inherited	landed	docs/specs/ace-migration/m2-schema.md:1ab3508b3edcd351
 S-24	S	test.at/test_mod域	971	A	inherited	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-S-25	S	c面(stdio.c/stdlib.c装配)	982/987	B	named-replacement	pending	
+S-25	S	c面(stdio.c/stdlib.c装配)	982/987	B	named-replacement	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
 FFI-M2-01	FFI	公共use.c/use.rs绑定前门	967	A	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 FFI-M2-02	FFI	C importer(预处理/布局/callback)	967	A	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 FFI-M2-03	FFI	Rust API元数据→C兼容shim	967	A	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
@@ -99,7 +99,7 @@ A-07	AENTRY	#[test]/shim入口	971	AB	inherited	landed	docs/specs/ace-migration/
 A-08	AENTRY	仓内二进制(playground/auto-case)	969/971/987	AB	inherited	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 A-09	AENTRY	引擎选择分派	969/987	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
 A-10	AENTRY	pub use vm整包直连	967/980/983	AB	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
-A-11	AENTRY	AutoInterpreter	982	B	product-B	pending	
+A-11	AENTRY	AutoInterpreter	982	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
 A-12	AENTRY	a2r_std中立保留	959	B	inherited	landed	docs/specs/ace-migration/m2-denominator.md:eb6b9afa1caeefee
 B-01	BENTRY	A2R Rust目标	969/980/982/983	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
 B-02	BENTRY	A2C C目标	982	AB	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:87caeba4bb5a53f1
@@ -110,7 +110,7 @@ B-06	BENTRY	SCENE目标	977	AB	user-deferred	pending
 B-07	BENTRY	其余相邻目标	977	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
 B-08	BENTRY	r2a反向	977	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
 B-09	BENTRY	s2s同构	977	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
-B-10	BENTRY	escape未接线(退役候选)	987	B	internal-retire	pending	
+B-10	BENTRY	escape未接线(退役候选)	987	B	internal-retire	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
 B-11	BENTRY	相邻发射器	972-975/987	AB	inherited	landed	docs/specs/ace-migration/m2-stdlib-core.md:55d4e94104568fe6
 C-01	C	auto-ui vm/Iced	980/NATIVE	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
 C-02	C	vue双档	980/WEB+RUST	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
@@ -119,7 +119,7 @@ C-04	C	rust静态	980/RUST	B	product-B	landed	docs/specs/ace-migration/m2-autoui
 C-05	C	jet/ark	980/JET/ARK	B	product-B	pending	
 C-06	C	vscode模式	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 C-07	C	VM内部直连面	967/980	AB	product-B	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
-C-08	C	冻结SDK	981/987	B	product-B	pending	
+C-08	C	冻结SDK	981/987	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
 C-09	C	aura	980/DIALECT	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
 C-10	C	auto-ui测试	985/980	B	product-B	landed	docs/specs/ace-migration/m2-three-backend-parity.md:94ec964eaeb3792e
 C-11	C	auto-ui安装	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
@@ -152,10 +152,10 @@ F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migra
 F-12	F	安装脚本	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-14	F	20个auto-*应用仓+config	OS064/984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
-F-15	F	零引擎引用账(守卫)	959	B	inherited	pending	
+F-15	F	零引擎引用账(守卫)	959	B	inherited	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
 K-01	K	man-install.py	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-K-02	K	autographics冻结SDK×2	981/987	B	product-B	pending	
-K-03	K	notes vendor副本	OS064	B	product-B	pending	
+K-02	K	autographics冻结SDK×2	981/987	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
+K-03	K	notes vendor副本	OS064	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
 K-04	K	web-install.py	983/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 K-05	K	musk install.sh	OS064	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 K-06	K	C:/Users/zhaop/.auto现存安装	986/987	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401

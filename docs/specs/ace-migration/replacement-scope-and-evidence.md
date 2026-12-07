@@ -472,3 +472,8 @@ PLAN-982（M2-A + M2-B 全案交付）完成 AutoMan 侧 ACE 候选生产路径�
 
 - 2026-12-07，`PLAN-986` 完成六仓（`auto-lang`/`auto-man`/`auto-web`/`auto-musk`/`auto-shell`/`auto-os`）发行事务与默认引擎切换：`man-install.py`（`12/12` + E2E `11/11`）、`ac-build`（`7/7` 无开发树运行 + `sdk_identity`/`sdk_install`/`sdk_pack` 23/23）、`web-install.py`（39 包 + swap 故障注入保留）、`auto-musk/install.sh`（钉住修订 + 备份交换）、`auto-shell` 默认 Windows AV（`D-984-03`）、`auto-os` 5/5 桌面模块 `ac` 车道（`D-984-09` `22/22`）及 `SD-CFG-HANDOFF`/`SD-TARGET-SCOPE` 验证。
 - 162 行义务账本推进至 **`152 landed / 10 pending / 0 inflight`**（关闭 `F-01`、`C-11`、`F-12`、`K-01`、`K-04..K-08`）；Linux 标准库腿维持 `deferred-required / NOT_RUN (owner=PLAN-1063)`；旧链退役与 M2 最终签章（`S-25`/`A-11`/`B-10`/`C-08`/`F-15`/`K-02`/`K-03`）移交 `PLAN-987`。详见 [m2-release.md](m2-release.md)。
+
+## PLAN-987 M2-B 旧链退役与 M2 最终签章（SD-02，2026-12-07）
+
+- 2026-12-07，`PLAN-987` 完成旧引擎退役与无旧链冻结重建：`auto-lang` 移除 `crates/auto-vm` 与 `auto-vm` 测试组并落地 `retirement_gate_987.rs`（5/5 PASS）；`auto-man` 将 `ace-candidate` 纳入默认特性、移除 `asset.rs` `AutoInterpreter`（`A-11`）并通过无额外特性构建与 `--all-features` 检查；`auto-musk` 退役 `vm_backend.rs` 并对 `MUSK_BACKEND=vm` 具名拒绝（`D-984-10`）；`auto-ui` 移除 681 文件 `sdk/frozen` 与 `.sdk-source/`（`K-02`/`C-08`/`UK-06`）；移除本机 `C:/Users/zhaop/.auto/libs/stdlib` Junction（`K-06`）；无 `AUTO_ACE_CANDIDATE=1` 重验隔离安装/配置/延迟拒绝/升级回滚/`ac-build`/`f0_t16_mix07` 全绿。
+- 162 行义务账本推进至 **`159 landed / 3 pending / 0 inflight`**（关闭 `S-25`、`A-11`、`B-10`、`C-08`、`F-15`、`K-02`、`K-03`；仅余用户裁定延期至 v0.7/M3 的 `B-04`/`B-06`/`C-05`）；Linux 标准库腿维持 `deferred-required / NOT_RUN (owner=PLAN-1063)`。详见 [m2-retirement.md](m2-retirement.md)。

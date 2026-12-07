@@ -137,3 +137,7 @@ VM Axum0.8/生成Rust Axum0.7对象不跨端口传递。显式安装及worker la
 的合同沉淀于 [ace-migration/m2-build.md](../../ace-migration/m2-build.md)。同一 AV
 执行器下 native/C/Rust 三来源与 A2PY 的覆盖/运行证据、PE imports 声明族检查同彼处。
 本节为工作稿，独立 review 定稿。
+
+## PLAN-987 退役闭合（SD-03，2026-12-07）
+
+- `crates/auto-vm` 退役后，同源重编的 `ac_text_runtime.lib` 与 `ace_collections_runtime.lib`（`runtime-dev`）及 `ace-m2-build` `TargetKind::A2c`（`S-25` 替代旧 `CTrans` 装配）继续保持无旧引擎依赖通过。详见 [m2-retirement.md](../../ace-migration/m2-retirement.md)。

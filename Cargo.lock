@@ -1065,18 +1065,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "auto-vm"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "auto-lang-core",
- "clap",
- "miette",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "auto-web-contract"
 version = "0.1.0"
 dependencies = [
