@@ -419,6 +419,8 @@ const ASM_GLOB_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/
 const ASM_DIFF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/diff.at");
 const ASM_TEMPLATE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/template.at");
 const ASM_WCWIDTH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/wcwidth.at");
+const ASM_METRICS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/metrics.at");
+const ASM_TRACE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/trace.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -506,6 +508,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("diff.at".to_string(), ASM_DIFF_PUBLIC.to_string()),
         ("template.at".to_string(), ASM_TEMPLATE_PUBLIC.to_string()),
         ("wcwidth.at".to_string(), ASM_WCWIDTH_PUBLIC.to_string()),
+        ("metrics.at".to_string(), ASM_METRICS_PUBLIC.to_string()),
+        ("trace.at".to_string(), ASM_TRACE_PUBLIC.to_string()),
     ]
 }
 
@@ -774,6 +778,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "diff" if source == ASM_DIFF_PUBLIC)
         || matches!(id, "template" if source == ASM_TEMPLATE_PUBLIC)
         || matches!(id, "wcwidth" if source == ASM_WCWIDTH_PUBLIC)
+        || matches!(id, "metrics" if source == ASM_METRICS_PUBLIC)
+        || matches!(id, "trace" if source == ASM_TRACE_PUBLIC)
 }
 
 #[cfg(test)]

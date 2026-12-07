@@ -190,6 +190,7 @@ fn stdlib_1256_all_54_pure_auto_modules_covered_exact() {
             "mcu", "noalloc",
             "crc", "cobs", "slip", "mqtt", "modbus", "hal_specs",
             "glob", "diff", "template", "wcwidth",
+            "metrics", "trace",
         ],
     ];
     let covered: BTreeSet<String> = batches
@@ -200,8 +201,8 @@ fn stdlib_1256_all_54_pure_auto_modules_covered_exact() {
         .into_iter()
         .map(|(name, _)| name.strip_suffix(".at").unwrap().to_string())
         .collect();
-    assert_eq!(expected.len(), 81);
-    assert_eq!(covered, expected, "covered batches must match 81 stdlib_assembled_files");
+    assert_eq!(expected.len(), 83);
+    assert_eq!(covered, expected, "covered batches must match 83 stdlib_assembled_files");
 }
 
 #[test]

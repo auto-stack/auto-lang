@@ -1,0 +1,253 @@
+// std.metrics — Pure Auto metrics registry & Prometheus text exporter (PLAN-1284 Wave 11-B)
+// Buffer layout (flat List<int>):
+//   reg[0] = metric_count
+//   Per metric entry (6 ints + name bytes + help bytes + buckets):
+//     Instead of variable-stride indexing in one list, we store fixed-header records:
+//     [kind, val, count, sum, bucket_cnt, name_len, ...name_cps, help_len, ...help_cps, ...bucket_le(bucket_cnt), ...bucket_cnts(bucket_cnt)]
+//   Metric handle = start offset in `reg`.
+//   kind: 1 = Counter, 2 = Gauge, 3 = Histogram.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn METRIC_COUNTER() int { return 1 }
+pub fn METRIC_GAUGE() int { return 2 }
+pub fn METRIC_HISTOGRAM() int { return 3 }
+
+fn push_str_cps(buf List<int>, s Str) int {
+    let n = s.len()
+    buf.push(n)
+    var i = 0
+    for (i < n) {
+        buf.push(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_str_utf8(bs List<int>, s Str) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_cps_utf8(bs List<int>, reg List<int>, off int, len int) int {
+    var i = 0
+    for (i < len) {
+        let cp = reg.get(off + i)
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_dec_utf8(bs List<int>, v_in int) int {
+    if (v_in == 0) {
+        bs.push(48)
+        return 0
+    }
+    var v = v_in
+    if (v < 0) {
+        bs.push(45)
+        v = -v
+    }
+    var rev = List<int>.new()
+    for (v > 0) {
+        rev.push(48 + (v % 10))
+        v = v / 10
+    }
+    var i = rev.len() - 1
+    for (i >= 0) {
+        bs.push(rev.get(i))
+        i = i - 1
+    }
+    return 0
+}
+
+pub fn metrics_reg_new() List<int> {
+    var reg = List<int>.new()
+    reg.push(0)
+    return reg
+}
+
+fn add_metric_entry(reg List<int>, kind int, name Str, help Str, buckets List<int>) int {
+    let h = reg.len()
+    let bcnt = buckets.len()
+    reg.push(kind)
+    reg.push(0)
+    reg.push(0)
+    reg.push(0)
+    reg.push(bcnt)
+    let _1 = push_str_cps(reg, name)
+    let _2 = push_str_cps(reg, help)
+    var i = 0
+    for (i < bcnt) {
+        reg.push(buckets.get(i))
+        i = i + 1
+    }
+    var j = 0
+    for (j < bcnt) {
+        reg.push(0)
+        j = j + 1
+    }
+    reg.set(0, reg.get(0) + 1)
+    return h
+}
+
+pub fn metrics_counter_new(reg List<int>, name Str, help Str) int {
+    let empty = List<int>.new()
+    return add_metric_entry(reg, 1, name, help, empty)
+}
+
+pub fn metrics_gauge_new(reg List<int>, name Str, help Str) int {
+    let empty = List<int>.new()
+    return add_metric_entry(reg, 2, name, help, empty)
+}
+
+pub fn metrics_hist_new(reg List<int>, name Str, help Str, buckets List<int>) int {
+    return add_metric_entry(reg, 3, name, help, buckets)
+}
+
+pub fn metrics_counter_inc(reg List<int>, h int, delta int) int {
+    if (delta < 0) {
+        return -1
+    }
+    reg.set(h + 1, reg.get(h + 1) + delta)
+    return reg.get(h + 1)
+}
+
+pub fn metrics_counter_get(reg List<int>, h int) int {
+    return reg.get(h + 1)
+}
+
+pub fn metrics_gauge_set(reg List<int>, h int, val int) int {
+    reg.set(h + 1, val)
+    return val
+}
+
+pub fn metrics_gauge_add(reg List<int>, h int, delta int) int {
+    reg.set(h + 1, reg.get(h + 1) + delta)
+    return reg.get(h + 1)
+}
+
+pub fn metrics_gauge_get(reg List<int>, h int) int {
+    return reg.get(h + 1)
+}
+
+pub fn metrics_hist_observe(reg List<int>, h int, val int) int {
+    reg.set(h + 2, reg.get(h + 2) + 1)
+    reg.set(h + 3, reg.get(h + 3) + val)
+    let bcnt = reg.get(h + 4)
+    let nlen = reg.get(h + 5)
+    let hlen_pos = h + 6 + nlen
+    let hlen = reg.get(hlen_pos)
+    let le_base = hlen_pos + 1 + hlen
+    let cnt_base = le_base + bcnt
+    var i = 0
+    for (i < bcnt) {
+        if (val <= reg.get(le_base + i)) {
+            reg.set(cnt_base + i, reg.get(cnt_base + i) + 1)
+        }
+        i = i + 1
+    }
+    return reg.get(h + 2)
+}
+
+pub fn metrics_hist_count(reg List<int>, h int) int {
+    return reg.get(h + 2)
+}
+
+pub fn metrics_hist_sum(reg List<int>, h int) int {
+    return reg.get(h + 3)
+}
+
+pub fn metrics_export_prometheus(reg List<int>) Str {
+    var out_bs = List<int>.new()
+    let total_len = reg.len()
+    var pos = 1
+    for (pos < total_len) {
+        let kind = reg.get(pos)
+        let val = reg.get(pos + 1)
+        let cnt = reg.get(pos + 2)
+        let sum_v = reg.get(pos + 3)
+        let bcnt = reg.get(pos + 4)
+        let nlen = reg.get(pos + 5)
+        let name_off = pos + 6
+        let hlen_pos = name_off + nlen
+        let hlen = reg.get(hlen_pos)
+        let help_off = hlen_pos + 1
+        let le_base = help_off + hlen
+        let cnt_base = le_base + bcnt
+
+        let _h1 = push_str_utf8(out_bs, "# HELP ")
+        let _h2 = push_cps_utf8(out_bs, reg, name_off, nlen)
+        out_bs.push(32)
+        let _h3 = push_cps_utf8(out_bs, reg, help_off, hlen)
+        out_bs.push(10)
+
+        let _t1 = push_str_utf8(out_bs, "# TYPE ")
+        let _t2 = push_cps_utf8(out_bs, reg, name_off, nlen)
+        if (kind == 1) {
+            let _t3 = push_str_utf8(out_bs, " counter\n")
+            let _m1 = push_cps_utf8(out_bs, reg, name_off, nlen)
+            out_bs.push(32)
+            let _m2 = push_dec_utf8(out_bs, val)
+            out_bs.push(10)
+        } else {
+            if (kind == 2) {
+                let _t3 = push_str_utf8(out_bs, " gauge\n")
+                let _m1 = push_cps_utf8(out_bs, reg, name_off, nlen)
+                out_bs.push(32)
+                let _m2 = push_dec_utf8(out_bs, val)
+                out_bs.push(10)
+            } else {
+                let _t3 = push_str_utf8(out_bs, " histogram\n")
+                var bi = 0
+                for (bi < bcnt) {
+                    let _b1 = push_cps_utf8(out_bs, reg, name_off, nlen)
+                    let _b2 = push_str_utf8(out_bs, "_bucket{le=\"")
+                    let _b3 = push_dec_utf8(out_bs, reg.get(le_base + bi))
+                    let _b4 = push_str_utf8(out_bs, "\"} ")
+                    let _b5 = push_dec_utf8(out_bs, reg.get(cnt_base + bi))
+                    out_bs.push(10)
+                    bi = bi + 1
+                }
+                let _bi1 = push_cps_utf8(out_bs, reg, name_off, nlen)
+                let _bi2 = push_str_utf8(out_bs, "_bucket{le=\"+Inf\"} ")
+                let _bi3 = push_dec_utf8(out_bs, cnt)
+                out_bs.push(10)
+                let _s1 = push_cps_utf8(out_bs, reg, name_off, nlen)
+                let _s2 = push_str_utf8(out_bs, "_sum ")
+                let _s3 = push_dec_utf8(out_bs, sum_v)
+                out_bs.push(10)
+                let _c1 = push_cps_utf8(out_bs, reg, name_off, nlen)
+                let _c2 = push_str_utf8(out_bs, "_count ")
+                let _c3 = push_dec_utf8(out_bs, cnt)
+                out_bs.push(10)
+            }
+        }
+        pos = cnt_base + bcnt
+    }
+    let dec = decode_utf8(out_bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

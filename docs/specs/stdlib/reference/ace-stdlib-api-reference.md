@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **152** 个模块文件、**2252** 个公开导出函数/原型。
+> 统计：共 **154** 个模块文件、**2284** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -1323,6 +1323,29 @@ pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int
 pub fn storage_clear(st List<int>) int
 ```
 
+### `std.metrics` (`stdlib/ace/asm/metrics.at`)
+
+> std.metrics — Pure Auto metrics registry & Prometheus text exporter (PLAN-1284 Wave 11-B) Buffer layout (flat List<int>):
+
+```auto
+pub fn METRIC_COUNTER() int
+pub fn METRIC_GAUGE() int
+pub fn METRIC_HISTOGRAM() int
+pub fn metrics_reg_new() List<int>
+pub fn metrics_counter_new(reg List<int>, name Str, help Str) int
+pub fn metrics_gauge_new(reg List<int>, name Str, help Str) int
+pub fn metrics_hist_new(reg List<int>, name Str, help Str, buckets List<int>) int
+pub fn metrics_counter_inc(reg List<int>, h int, delta int) int
+pub fn metrics_counter_get(reg List<int>, h int) int
+pub fn metrics_gauge_set(reg List<int>, h int, val int) int
+pub fn metrics_gauge_add(reg List<int>, h int, delta int) int
+pub fn metrics_gauge_get(reg List<int>, h int) int
+pub fn metrics_hist_observe(reg List<int>, h int, val int) int
+pub fn metrics_hist_count(reg List<int>, h int) int
+pub fn metrics_hist_sum(reg List<int>, h int) int
+pub fn metrics_export_prometheus(reg List<int>) Str
+```
+
 ### `std.mime` (`stdlib/ace/asm/mime.at`)
 
 > ACE assembled stdlib L3 module: std.mime (PLAN-1276, Wave 9-A). MIME Content-Type parser, extension-to-MIME lookup, and multipart/form-data builder/parser.
@@ -1900,6 +1923,29 @@ pub fn hotp_code(secret List<int>, counter i64, digits int) Str
 pub fn totp_code_sha1(secret List<int>, unix_sec i64, step_sec int, digits int) Str
 pub fn totp_code_sha256(secret List<int>, unix_sec i64, step_sec int, digits int) Str
 pub fn totp_verify_window(secret List<int>, code Str, unix_sec i64, step_sec int, digits int, window int) bool
+```
+
+### `std.trace` (`stdlib/ace/asm/trace.at`)
+
+> std.trace — Pure Auto W3C traceparent & Span tree (PLAN-1284 Wave 11-B) Compatible with `std.log` structured log correlation.
+
+```auto
+pub fn SPAN_STATUS_UNSET() int
+pub fn SPAN_STATUS_OK() int
+pub fn SPAN_STATUS_ERR() int
+pub fn traceparent_valid(tp Str) bool
+pub fn traceparent_format(trace_id Str, span_id Str, sampled bool) Str
+pub fn traceparent_trace_id(tp Str) Str
+pub fn traceparent_span_id(tp Str) Str
+pub fn traceparent_sampled(tp Str) bool
+pub fn span_tree_new() List<int>
+pub fn span_start(tree List<int>, parent_handle int, name Str, start_ms int) int
+pub fn span_end(tree List<int>, h int, end_ms int, status int) int
+pub fn span_duration(tree List<int>, h int) int
+pub fn span_parent(tree List<int>, h int) int
+pub fn span_status(tree List<int>, h int) int
+pub fn span_count(tree List<int>) int
+pub fn span_format_log_line(tree List<int>, h int, trace_id Str, span_id Str, msg Str) Str
 ```
 
 ### `std.tz` (`stdlib/ace/asm/tz.at`)

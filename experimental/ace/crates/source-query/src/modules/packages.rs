@@ -198,6 +198,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.diff",
             "std.template",
             "std.wcwidth",
+            "std.metrics",
+            "std.trace",
         ]
         .iter()
         .any(|m| mentions(m));
