@@ -530,3 +530,16 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 - **双平台实测与跨批承接（冻结基面 `f5d6d73d20`）**：
   - Aunix `x86_64-unknown-linux-musl` 单包（459.3 MiB，准备 57.14s，`tar | ssh` 39.22s，清单 `20cbb385...`）实跑：**49 PASS / 0 FAIL / 14 SKIP**（3.22s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`），其中 `11_modules` **47 PASS / 0 FAIL / 13 SKIP**（与 v2 清单 60 项逐行 1:1 一致；直接 AC `generic: 4`、预期诊断拒绝 `6`），承接复核 `av.parity.1122.legacy-global` 取得 `av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C1` 跳过（owner `PLAN-1068`）。
   - Windows 同基面固定组（`run-wwlrp4yp`）：`case-ac-language-parity`（528/528，含本批 10 PASS）、`case-a2r-language-parity`（544/544，含本批 14 PASS）、`case-ace-m1-order-layout-914`（18/18）全部 PASS，`case-av-language-parity` 含本批 23/23 全部 PASS。
+
+## Linux 借用、移动与资源所有权覆盖（PLAN-1263 SD-01，2026-12-07）
+
+- **本批范围**：`12_ownership/borrows-moves.case.ad`（64 Case / **190 启用 / 1 具名跳过**：`av` 64、`ac-direct` 63 + 1 跳过、`a2r` 63 + 1 未声明）。
+  - 1 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同：`legacy.08_strings.016_heaprc_string_pool`（`D-1144-01`，`mn.unsupported.place: place element must be Copy (i32/bool)`）。
+  - 1 项未声明 `a2r` 为 `legacy.14_borrow.017_str_slice_mixed`（`s.view` + `s.move` 借用冲突反例，`av` 与 `ac-direct` 验 `verify / mir.mut-conflict`、`a2py` 验 `backend / a2x.unsupported-expr`）。
+- **双平台实测（冻结提交 `2ea4fc3be6`）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**190 PASS / 0 FAIL / 1 SKIP**
+    （`bundle-a` 95/95 PASS、605.0 MiB、准备 68.93s、`tar | ssh` 44.73s、运行 2.44s、AC 臂 `collections: 18` + `generic: 10` + 预期诊断 `4`；
+    `bundle-b` 95 PASS / 0 FAIL / 1 SKIP、611.0 MiB、准备 62.23s、`tar | ssh` 45.08s、运行 3.50s、AC 臂 `collections: 17` + `generic: 4` + `closures: 4` + 预期诊断 `6` + 跳过 `1`；
+    两包去重并集与 v2 清单 191 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`）。
+  - Windows 同提交固定组（`run-t7a5v7fl`）：`case-ac-language-parity`（528/528，含本批 63 PASS）、`case-a2r-language-parity`（544/544，含本批 63 PASS）、`case-ace-m1-native-resource-923`（9/9）、`infra-fixed` 全部 PASS，`case-av-language-parity` 含本批 64/64 全部 PASS。
+  - 注：Windows `case-ace-m1-resource-915` 在 T-01 基线与主线存在 5 项既有的 `av/resource-run-v1 infra failure`（非本批引入）。

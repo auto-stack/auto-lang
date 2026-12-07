@@ -89,6 +89,11 @@
     `examples/ace-linux-ac-lang.rs` 与 `scripts/prepare_ace_linux.py` 透传单文件 `virtual_path`（缺省回退 `"mn.at"`），
     使 `syntax: "auto-script"`（`*.as`）在直接 AC Linux 构建器中与 Windows `mn-worker` 一致走脚本方言与 `try/catch` 路径
     （`build_direct_ac_linux` 保持 `"mn.at"` 默认入口）。
+  - **2026-12-07 PLAN-1263 对齐 `verify_mir` 诊断与 `Arm::Owned` lowering（SD-02）**：`linux_lang::build_module_elf`
+    在 `lower_checked_*` 之后、三臂分发前调用共享 `verify_mir(&module)`，并将 `MirVerifyError::Invalid` 与
+    `MnError::MirVerify` / `MnError::Source` 经 `sd::mn_error_from_mir_verify` 转为可校验的 `mn.source-diagnostic/1`
+    （对齐 Windows `driver.rs:1258-1271`）；同时 `ac/mir-native-scalar-v1` 在 `driver::arm_of_domain` 为
+    `Arm::Owned`（`Text` / `TextRecord`）时改走 `ace_lowering::lower_checked_owned`。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。

@@ -107,6 +107,12 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
     `MN-LANG-EXIT <16-hex-nonce> <8-lowercase-hex-u32>\n`；正常 `0..=255` 退出零输出。
   - `ace_linux_suite.py::_language_wide_exit` 校验 nonce 与 `(wide_exit & 0xff) == posix_exit`
     并将该行从 guest stderr 剥离，随后对 `expect['exit']` 执行完整 32 位有符号整数比对（错 nonce 忽略、内核低位不符判 FAIL）。
+- **collections-source AV 配方与 A2R 结构化 lowering 拒绝（PLAN-1263 SD-03，2026-12-07）**：
+  - `prepare_ace_linux.py` 纳入 `ac-av/collections-source-run-v1`（`av`），`ace_linux_suite.py::judge_language_av`
+    对该配方校验 `av_core_version == 'av.collections/1'` 并兼容无 `step.console` 的响应负载。
+  - `ace_linux_suite.py::_a2r_backend_outcome` 与 `judge_language_a2r` 对齐 Windows `ac_a2r_lang.rs::backend_outcome`，
+    在 `expect.completion.kind == 'error'` 且非 `link`/`tool` 阶段时将 `lowering`（提取 `a2x.*` 码）/ `compile` /
+    `frontend` 拒绝按原结构化 stage/code/message oracle 判定。
 
 ## 首批迁移义务
 
