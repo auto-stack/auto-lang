@@ -569,3 +569,5 @@ mod plan1273_called_fn_http;
 mod wave11a_devtools_1283;
 #[path = "cases/wave11b_observability_1284.rs"]
 mod wave11b_observability_1284;
+#[path = "cases/wave11c_db_standalone_1285.rs"]
+mod wave11c_db_standalone_1285;

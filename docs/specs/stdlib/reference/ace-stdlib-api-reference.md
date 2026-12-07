@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **154** 个模块文件、**2284** 个公开导出函数/原型。
+> 统计：共 **157** 个模块文件、**2302** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -1491,6 +1491,27 @@ pub fn spool_alloc(p List<int>) int
 pub fn spool_free(p List<int>, slot int) int
 pub fn spool_write(p List<int>, slot int, off int, val int) int
 pub fn spool_read(p List<int>, slot int, off int, out_val List<int>) int
+```
+
+### `std.pgwire` (`stdlib/ace/asm/pgwire.at`)
+
+> std.pgwire — Pure Auto PostgreSQL v3 wire codec & SCRAM-SHA-256 auth (PLAN-1285 Wave 11-C) Zero OS imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+```auto
+pub fn PG_OK() int
+pub fn PG_ERR_INVALID() int
+pub fn pg_encode_startup(user Str, database Str) List<int>
+pub fn pg_encode_query(sql Str) List<int>
+pub fn pg_encode_terminate() List<int>
+pub fn pg_scram_client_first_bare(user Str, nonce Str) Str
+pub fn pg_scram_client_first(user Str, nonce Str) Str
+pub fn pg_scram_server_nonce(server_first Str) Str
+pub fn pg_scram_server_salt_b64(server_first Str) Str
+pub fn pg_scram_server_iters(server_first Str) int
+pub fn pg_scram_client_final(password Str, client_first_bare Str, server_first Str) Str
+pub fn pg_parse_ready_for_query(frame List<int>) int
+pub fn pg_parse_data_row_cols(frame List<int>) int
+pub fn pg_parse_cmd_complete(frame List<int>) Str
 ```
 
 ### `std.prng` (`stdlib/ace/asm/prng.at`)
@@ -3302,6 +3323,23 @@ _（无公开导出函数）_
 ```auto
 int avc_rand_u31(const uint8_t* data, uint64_t len)
 int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound)
+```
+
+### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.at`)
+
+> PLAN-1285 Wave 11-C: AV/C SQLite / relational C-FFI contract face.
+
+_（无公开导出函数）_
+
+### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.c.at`)
+
+> PLAN-1285 Wave 11-C: AV/C SQLite C-FFI provider fragment (self-contained C11 in-memory SQL engine). --- HEADER ---
+
+```auto
+int avc_sqlite_open(const uint8_t* data, uint64_t len)
+int avc_sqlite_exec(const uint8_t* data, uint64_t len)
+int avc_sqlite_query_i32(const uint8_t* data, uint64_t len)
+int avc_sqlite_close(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/thread` (`stdlib/ace/avc/thread.at`)

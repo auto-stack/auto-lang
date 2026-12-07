@@ -118,8 +118,8 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     assert_eq!(
         mods,
         vec![
-            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "thread", "time",
-            "udp"
+            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "sqlite_c",
+            "thread", "time", "udp"
         ]
     );
 
@@ -127,8 +127,8 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     let mut session = open_delivered_avc_session(
         &root,
         &[
-            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "thread", "time",
-            "udp",
+            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "sqlite_c",
+            "thread", "time", "udp",
         ],
         1,
     )
@@ -249,6 +249,33 @@ fn main() int {
             }
         ),
         "avc 1257 l1 expansion got {l1_1257_out:?}"
+    );
+
+    let sql_src = r#"use.c avc
+fn main() int {
+    let o = avc_sqlite_open(":memory:")
+    let c1 = avc_sqlite_exec("CREATE TABLE items (id INT, val INT)")
+    let i1 = avc_sqlite_exec("INSERT INTO items VALUES (1, 40)")
+    let i2 = avc_sqlite_exec("INSERT INTO items VALUES (2, 2)")
+    let q_sum = avc_sqlite_query_i32("SELECT SUM(val) FROM items")
+    let q_cnt = avc_sqlite_query_i32("SELECT COUNT(*) FROM items")
+    let q_one = avc_sqlite_query_i32("SELECT val FROM items WHERE id=1")
+    let cl = avc_sqlite_close("ok")
+    if o != 1 || c1 != 0 || i1 != 1 || i2 != 1 || q_sum != 42 || q_cnt != 2 || q_one != 40 || cl != 1 {
+        return -500
+    }
+    return 1285
+}"#;
+    let sql_out = run_avc(sql_src, &mut session);
+    assert!(
+        matches!(
+            sql_out,
+            ExecOutcome::Success {
+                value: Value::I32(1285),
+                ..
+            }
+        ),
+        "avc sqlite_c got {sql_out:?}"
     );
     assert!(session.table.callee_count() >= 27);
     let elapsed = t0.elapsed().as_secs_f64();

@@ -200,6 +200,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.wcwidth",
             "std.metrics",
             "std.trace",
+            "std.pgwire",
         ]
         .iter()
         .any(|m| mentions(m));

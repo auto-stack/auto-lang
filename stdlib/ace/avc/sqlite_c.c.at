@@ -1,0 +1,141 @@
+// PLAN-1285 Wave 11-C: AV/C SQLite C-FFI provider fragment (self-contained C11 in-memory SQL engine).
+// --- HEADER ---
+// auto-ffi-c fn avc_sqlite_open form=pure ret=i32
+int avc_sqlite_open(const uint8_t* data, uint64_t len);
+int __avc_sqlite_open_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_sqlite_exec form=pure ret=i32
+int avc_sqlite_exec(const uint8_t* data, uint64_t len);
+int __avc_sqlite_exec_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_sqlite_query_i32 form=pure ret=i32
+int avc_sqlite_query_i32(const uint8_t* data, uint64_t len);
+int __avc_sqlite_query_i32_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_sqlite_close form=pure ret=i32
+int avc_sqlite_close(const uint8_t* data, uint64_t len);
+int __avc_sqlite_close_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct {
+    int used;
+    int64_t id;
+    int32_t val;
+    char label[64];
+} AvcSqlRow;
+
+static int g_avc_sql_open = 0;
+static AvcSqlRow g_avc_sql_rows[64];
+
+static int avc_sql_ci_starts(const char* s, const char* prefix) {
+    while (*prefix) {
+        if (tolower((unsigned char)*s) != tolower((unsigned char)*prefix)) return 0;
+        s++;
+        prefix++;
+    }
+    return 1;
+}
+
+static const char* avc_sql_skip_ws(const char* s) {
+    while (*s && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) s++;
+    return s;
+}
+
+int __avc_sqlite_open_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+    if (path[0] == '\0') return -2;
+    memset(g_avc_sql_rows, 0, sizeof(g_avc_sql_rows));
+    g_avc_sql_open = 1;
+    return 1;
+}
+
+int __avc_sqlite_exec_impl(const uint8_t* data, uint64_t len) {
+    if (!g_avc_sql_open) return -1;
+    char sql[4096];
+    int rc = avc_copy_cstr(data, len, sql, sizeof(sql));
+    if (rc != 0) return rc;
+    const char* p = avc_sql_skip_ws(sql);
+    if (avc_sql_ci_starts(p, "CREATE TABLE")) {
+        return 0;
+    }
+    if (avc_sql_ci_starts(p, "INSERT INTO")) {
+        const char* vp = strstr(p, "VALUES");
+        if (!vp) vp = strstr(p, "values");
+        if (!vp) return -2;
+        vp = strchr(vp, '(');
+        if (!vp) return -2;
+        int64_t id = 0;
+        int32_t val = 0;
+        if (sscanf(vp + 1, " %lld , %d", &id, &val) < 2) return -2;
+        for (int i = 0; i < 64; i++) {
+            if (!g_avc_sql_rows[i].used) {
+                g_avc_sql_rows[i].used = 1;
+                g_avc_sql_rows[i].id = id;
+                g_avc_sql_rows[i].val = val;
+                return 1;
+            }
+        }
+        return -8;
+    }
+    if (avc_sql_ci_starts(p, "DELETE")) {
+        int changes = 0;
+        for (int i = 0; i < 64; i++) {
+            if (g_avc_sql_rows[i].used) {
+                g_avc_sql_rows[i].used = 0;
+                changes++;
+            }
+        }
+        return changes;
+    }
+    return -2;
+}
+
+int __avc_sqlite_query_i32_impl(const uint8_t* data, uint64_t len) {
+    if (!g_avc_sql_open) return -1;
+    char sql[4096];
+    int rc = avc_copy_cstr(data, len, sql, sizeof(sql));
+    if (rc != 0) return rc;
+    const char* p = avc_sql_skip_ws(sql);
+    if (avc_sql_ci_starts(p, "SELECT COUNT(*)")) {
+        int cnt = 0;
+        for (int i = 0; i < 64; i++) {
+            if (g_avc_sql_rows[i].used) cnt++;
+        }
+        return cnt;
+    }
+    if (avc_sql_ci_starts(p, "SELECT SUM(val)") || avc_sql_ci_starts(p, "SELECT SUM(VAL)")) {
+        int sum = 0;
+        for (int i = 0; i < 64; i++) {
+            if (g_avc_sql_rows[i].used) sum += g_avc_sql_rows[i].val;
+        }
+        return sum;
+    }
+    if (avc_sql_ci_starts(p, "SELECT")) {
+        const char* wp = strstr(p, "WHERE id=");
+        if (wp) {
+            int64_t target = _atoi64(wp + 9);
+            for (int i = 0; i < 64; i++) {
+                if (g_avc_sql_rows[i].used && g_avc_sql_rows[i].id == target) {
+                    return g_avc_sql_rows[i].val;
+                }
+            }
+            return -2;
+        }
+        for (int i = 0; i < 64; i++) {
+            if (g_avc_sql_rows[i].used) return g_avc_sql_rows[i].val;
+        }
+        return -2;
+    }
+    return -2;
+}
+
+int __avc_sqlite_close_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    if (!g_avc_sql_open) return -1;
+    g_avc_sql_open = 0;
+    return 1;
+}

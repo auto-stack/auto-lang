@@ -1,0 +1,5 @@
+// PLAN-1285 Wave 11-C: AV/C SQLite / relational C-FFI contract face.
+pub spec fn avc_sqlite_open(path str) int
+pub spec fn avc_sqlite_exec(sql str) int
+pub spec fn avc_sqlite_query_i32(sql str) int
+pub spec fn avc_sqlite_close(ack str) int
