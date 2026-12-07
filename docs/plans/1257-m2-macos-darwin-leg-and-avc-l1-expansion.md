@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1257
-status: drafting                 # drafting → executing → execution_done → reviewed → archived
+status: executing                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-macos-darwin-leg-and-avc-l1-expansion
 author: []
@@ -43,7 +43,7 @@ affects:
   - docs/specs/stdlib/design/av-c-provider-coverage.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
