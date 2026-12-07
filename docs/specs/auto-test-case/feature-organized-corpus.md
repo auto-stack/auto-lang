@@ -506,3 +506,18 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   - Windows 同基面固定组（`run-wp_7naq0`）：`case-ac-language-parity`（528/528，含本批 43/43）、
     `case-a2r-language-parity`（544/544，含本批 43/43）、`case-ace-m1-typed-native-891`（12/12）全部 PASS，
     `case-av-language-parity` 含本批 43/43 全部 PASS。
+
+## Linux 动态对象、别名与空值覆盖（PLAN-1261 SD-01，2026-12-07）
+
+- **本批范围**：`10_dynamic/objects-null.case.ad`（42 Case / **122 启用 / 4 具名跳过**：`av` 42、`ac-direct` 38 + 4 跳过、`a2r` 42）。
+  4 项 `ac-direct` 跳过全部保留原 `PLAN-1068` 合同（`mn.admit.runtime-value: invalid native collection value/layout`）：
+  `legacy.15_nested_mutation.008_obj_array_element`（`D-1144-01`）、`legacy.15_nested_mutation.014_out_of_bounds_error`（`D-1144-C1`）、
+  `av.parity.1084.list-object-nesting`（`D-1144-01`）与 `av.parity.1084.list-object-cycle`（`D-1144-C1`）。
+- **双平台实测（冻结提交 `b34b14ca9a`）**：
+  - Aunix `x86_64-unknown-linux-musl` 单包（696.8 MiB，准备 72.84s，`tar | ssh` 60.14s）实跑：**122 PASS / 0 FAIL / 4 SKIP**
+    （3.25s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`）；直接 AC 路由分布为
+    `collections` 35、预期诊断拒绝 3、跳过 4；`MN-LANG-EXIT` 覆盖 `600` 退出码 3 项
+    （`009_multiple_field_mutations`、`010_map_bracket_write`、`003_multiple_fields`，`posix_exit=88`）。
+  - Windows 同提交固定组（`run-7tq7vpti`）：`case-ac-language-parity`（528/528，含本批 38 PASS / 4 SKIP）、
+    `case-a2r-language-parity`（544/544，含本批 42/42）、`case-ace-m2-dynamic-964`（8/8）、`infra-fixed` 全部 PASS，
+    `case-av-language-parity` 含本批 42/42 全部 PASS。

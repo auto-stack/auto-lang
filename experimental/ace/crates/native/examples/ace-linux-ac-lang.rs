@@ -1,7 +1,9 @@
 //! PLAN-1181: Windows-side cross-builder for direct AC ordinary-language Linux ELF cases.
 //! Reads one JSON request on stdin and emits one JSON outcome on stdout.
 
-use ace_native::linux_lang::{build_direct_ac_linux, build_direct_ac_linux_project};
+use ace_native::linux_lang::{
+    build_direct_ac_linux_project, build_direct_ac_linux_with_path,
+};
 use serde::Deserialize;
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -22,6 +24,9 @@ struct Request {
     /// PLAN-1251: a multi-file case — `{"entry_path", "files": [{"path", "text"}]}`.
     #[serde(default)]
     project: Option<Project>,
+    /// PLAN-1261: preserve `.as` (auto-script) vs `.at` module path on single-file cases.
+    #[serde(default)]
+    virtual_path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -68,17 +73,25 @@ fn main() {
                 nonce,
             )
         }
-        None => build_direct_ac_linux(
-            &req.recipe,
-            &src,
-            &req.entry,
-            &req.caps,
-            &req.workdir,
-            &req.out_elf,
-            &req.text_lib_linux,
-            &req.collections_lib_linux,
-            nonce,
-        ),
+        None => {
+            let module_path = req
+                .virtual_path
+                .as_deref()
+                .or_else(|| req.source_path.file_name().and_then(|s| s.to_str()))
+                .unwrap_or("mn.at");
+            build_direct_ac_linux_with_path(
+                &req.recipe,
+                &src,
+                module_path,
+                &req.entry,
+                &req.caps,
+                &req.workdir,
+                &req.out_elf,
+                &req.text_lib_linux,
+                &req.collections_lib_linux,
+                nonce,
+            )
+        }
     };
     println!(
         "{}",

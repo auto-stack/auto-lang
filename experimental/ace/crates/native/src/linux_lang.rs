@@ -50,6 +50,35 @@ pub fn build_direct_ac_linux(
     collections_lib_linux: &Path,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_direct_ac_linux_with_path(
+        recipe,
+        src,
+        "mn.at",
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        lang_nonce,
+    )
+}
+
+/// PLAN-1261: `build_direct_ac_linux` with explicit module virtual path
+/// (preserving `.as` auto-script dialect vs `.at`, matching Windows `mn-worker`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_with_path(
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
         return oversized(src.len());
     }
@@ -57,13 +86,13 @@ pub fn build_direct_ac_linux(
         "ac/mir-native-scalar-v1" => {
             let compiled = match driver::compile_escalating(src, caps) {
                 Ok(c) => c,
-                Err(failure) => return diagnosed(src, "mn.at", failure),
+                Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
                 compiled.checked(),
                 src,
-                "mn.at",
+                module_path,
                 snapshot,
                 entry,
                 workdir,
@@ -74,15 +103,15 @@ pub fn build_direct_ac_linux(
             )
         }
         "ac/mir-native-language-v1" => {
-            let compiled = match driver::compile_language(src, "mn.at", caps) {
+            let compiled = match driver::compile_language(src, module_path, caps) {
                 Ok(c) => c,
-                Err(failure) => return diagnosed(src, "mn.at", failure),
+                Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
                 compiled.checked(),
                 src,
-                "mn.at",
+                module_path,
                 snapshot,
                 entry,
                 workdir,
@@ -835,5 +864,32 @@ mod tests {
         assert!(parsed
             .symbols()
             .any(|s| s.name() == Ok(console::LANG_EXIT_REPORT_SYMBOL)));
+    }
+
+    #[test]
+    fn auto_script_virtual_path_enables_script_dialect_and_preserves_path() {
+        let src = "fn main() int {\n    let values = { missing: null }\n    try {\n        return values.missing + 1\n    } catch err {\n        return 42\n    }\n    return 0\n}\n";
+        let dir = test_workdir("auto-script-path");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux_with_path(
+            "ac/mir-native-language-v1",
+            src,
+            "errors.as",
+            "d_main",
+            &["ac.source.language.av/v1".into()],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        // Script dialect compiles past Bind/lowering and reaches link step (missing_lib Error),
+        // NOT Diagnosed(Bind/source.nil-op).
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected link Error after auto-script compilation succeeded, got {outcome:?}"
+        );
     }
 }
