@@ -113,6 +113,11 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
   - `ace_linux_suite.py::_a2r_backend_outcome` 与 `judge_language_a2r` 对齐 Windows `ac_a2r_lang.rs::backend_outcome`，
     在 `expect.completion.kind == 'error'` 且非 `link`/`tool` 阶段时将 `lowering`（提取 `a2x.*` 码）/ `compile` /
     `frontend` 拒绝按原结构化 stage/code/message oracle 判定。
+- **Linux `sched` 静态库打包、`sched` 臂尾行认证与 A2R 非零运行时退出判定（PLAN-1267 SD-03，2026-12-08）**：
+  - `prepare_ace_linux.py` 同步交叉构建 `-p ace-sched-runtime`（`libac_sched_runtime.a`）并经 `sched_lib_linux` 字段传给 `ace-linux-ac-lang`。
+  - `ace_linux_suite.py::judge_language_ac` 对 `arm == 'sched'` 在退出码为 `73` 时同样校验 `MN-LANG-EXIT <nonce>` 尾行并分类为 `run / lang.error`
+    （覆盖 `lang_error=false` 但经 `mn_sched_lang_fail` 报告的调度拒绝）。
+  - `ace_linux_suite.py::judge_language_a2r` 对 `prepared.status == 'ready'` 且 `expect.completion.kind == 'error'` 时将非零退出按 `run / a2x.program-exit` 匹配原 oracle。
 
 ## 首批迁移义务
 
