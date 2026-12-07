@@ -571,3 +571,5 @@ mod wave11a_devtools_1283;
 mod wave11b_observability_1284;
 #[path = "cases/wave11c_db_standalone_1285.rs"]
 mod wave11c_db_standalone_1285;
+#[path = "cases/stdlib_autodown_runner_1286.rs"]
+mod stdlib_autodown_runner_1286;
