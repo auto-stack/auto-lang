@@ -415,6 +415,10 @@ const ASM_SLIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/
 const ASM_MQTT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mqtt.at");
 const ASM_MODBUS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/modbus.at");
 const ASM_HAL_SPECS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/hal_specs.at");
+const ASM_GLOB_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/glob.at");
+const ASM_DIFF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/diff.at");
+const ASM_TEMPLATE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/template.at");
+const ASM_WCWIDTH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/wcwidth.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -498,6 +502,10 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("mqtt.at".to_string(), ASM_MQTT_PUBLIC.to_string()),
         ("modbus.at".to_string(), ASM_MODBUS_PUBLIC.to_string()),
         ("hal_specs.at".to_string(), ASM_HAL_SPECS_PUBLIC.to_string()),
+        ("glob.at".to_string(), ASM_GLOB_PUBLIC.to_string()),
+        ("diff.at".to_string(), ASM_DIFF_PUBLIC.to_string()),
+        ("template.at".to_string(), ASM_TEMPLATE_PUBLIC.to_string()),
+        ("wcwidth.at".to_string(), ASM_WCWIDTH_PUBLIC.to_string()),
     ]
 }
 
@@ -762,6 +770,10 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "mqtt" if source == ASM_MQTT_PUBLIC)
         || matches!(id, "modbus" if source == ASM_MODBUS_PUBLIC)
         || matches!(id, "hal_specs" if source == ASM_HAL_SPECS_PUBLIC)
+        || matches!(id, "glob" if source == ASM_GLOB_PUBLIC)
+        || matches!(id, "diff" if source == ASM_DIFF_PUBLIC)
+        || matches!(id, "template" if source == ASM_TEMPLATE_PUBLIC)
+        || matches!(id, "wcwidth" if source == ASM_WCWIDTH_PUBLIC)
 }
 
 #[cfg(test)]

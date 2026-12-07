@@ -1,0 +1,321 @@
+// std.diff — Pure Auto LCS line diff & unified patch formatter (PLAN-1283 Wave 11-A)
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn DIFF_EQ() int { return 0 }
+pub fn DIFF_DEL() int { return 1 }
+pub fn DIFF_INS() int { return 2 }
+
+fn str_to_cps(s Str) List<int> {
+    var out = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        out.push(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return out
+}
+
+fn cps_to_str(cps List<int>, lo int, hi int) Str {
+    var bs = List<int>.new()
+    var i = lo
+    for (i < hi && i < cps.len()) {
+        let cp = cps.get(i)
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+fn int_to_dec(v_in int) Str {
+    if (v_in == 0) {
+        return "0"
+    }
+    var neg = false
+    var v = v_in
+    if (v < 0) {
+        neg = true
+        v = -v
+    }
+    var rev = List<int>.new()
+    for (v > 0) {
+        rev.push(48 + (v % 10))
+        v = v / 10
+    }
+    var cps = List<int>.new()
+    if (neg) {
+        cps.push(45)
+    }
+    var i = rev.len() - 1
+    for (i >= 0) {
+        cps.push(rev.get(i))
+        i = i - 1
+    }
+    return cps_to_str(cps, 0, cps.len())
+}
+
+// Returns flattened [lo0, hi0, lo1, hi1, ...] line codepoint ranges.
+fn split_line_ranges(cps List<int>) List<int> {
+    let n = cps.len()
+    var out = List<int>.new()
+    if (n == 0) {
+        return out
+    }
+    var start = 0
+    var i = 0
+    for (i < n) {
+        if (cps.get(i) == 10) {
+            var hi = i
+            if (hi > start && cps.get(hi - 1) == 13) {
+                hi = hi - 1
+            }
+            out.push(start)
+            out.push(hi)
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if (start < n) {
+        var hi = n
+        if (hi > start && cps.get(hi - 1) == 13) {
+            hi = hi - 1
+        }
+        out.push(start)
+        out.push(hi)
+    }
+    return out
+}
+
+fn lines_equal(acps List<int>, alo int, ahi int, bcps List<int>, blo int, bhi int) bool {
+    let la = ahi - alo
+    let lb = bhi - blo
+    if (la != lb) {
+        return false
+    }
+    var i = 0
+    for (i < la) {
+        if (acps.get(alo + i) != bcps.get(blo + i)) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Returns flattened op triples: [op, a_idx, b_idx, ...]
+pub fn diff_lines(a_text Str, b_text Str) List<int> {
+    let acps = str_to_cps(a_text)
+    let bcps = str_to_cps(b_text)
+    let ar = split_line_ranges(acps)
+    let br = split_line_ranges(bcps)
+    let na = ar.len() / 2
+    let nb = br.len() / 2
+    let cols = nb + 1
+    var dp = List<int>.new()
+    let total = (na + 1) * cols
+    var k = 0
+    for (k < total) {
+        dp.push(0)
+        k = k + 1
+    }
+    var i = na - 1
+    for (i >= 0) {
+        var j = nb - 1
+        for (j >= 0) {
+            let idx = i * cols + j
+            let eq = lines_equal(acps, ar.get(i * 2), ar.get(i * 2 + 1), bcps, br.get(j * 2), br.get(j * 2 + 1))
+            if (eq) {
+                dp.set(idx, dp.get((i + 1) * cols + (j + 1)) + 1)
+            } else {
+                let d1 = dp.get((i + 1) * cols + j)
+                let d2 = dp.get(i * cols + (j + 1))
+                if (d1 >= d2) {
+                    dp.set(idx, d1)
+                } else {
+                    dp.set(idx, d2)
+                }
+            }
+            j = j - 1
+        }
+        i = i - 1
+    }
+    var ops = List<int>.new()
+    var ai = 0
+    var bi = 0
+    for (ai < na && bi < nb) {
+        let eq = lines_equal(acps, ar.get(ai * 2), ar.get(ai * 2 + 1), bcps, br.get(bi * 2), br.get(bi * 2 + 1))
+        if (eq) {
+            ops.push(0)
+            ops.push(ai)
+            ops.push(bi)
+            ai = ai + 1
+            bi = bi + 1
+        } else {
+            let d1 = dp.get((ai + 1) * cols + bi)
+            let d2 = dp.get(ai * cols + (bi + 1))
+            if (d1 >= d2) {
+                ops.push(1)
+                ops.push(ai)
+                ops.push(-1)
+                ai = ai + 1
+            } else {
+                ops.push(2)
+                ops.push(-1)
+                ops.push(bi)
+                bi = bi + 1
+            }
+        }
+    }
+    for (ai < na) {
+        ops.push(1)
+        ops.push(ai)
+        ops.push(-1)
+        ai = ai + 1
+    }
+    for (bi < nb) {
+        ops.push(2)
+        ops.push(-1)
+        ops.push(bi)
+        bi = bi + 1
+    }
+    return ops
+}
+
+fn count_op_kind(ops List<int>, kind int) int {
+    let n = ops.len()
+    var cnt = 0
+    var i = 0
+    for (i + 2 < n) {
+        if (ops.get(i) == kind) {
+            cnt = cnt + 1
+        }
+        i = i + 3
+    }
+    return cnt
+}
+
+pub fn diff_eq_count(ops List<int>) int { return count_op_kind(ops, 0) }
+pub fn diff_del_count(ops List<int>) int { return count_op_kind(ops, 1) }
+pub fn diff_ins_count(ops List<int>) int { return count_op_kind(ops, 2) }
+
+fn push_str_utf8(bs List<int>, s Str) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_cps_utf8(bs List<int>, cps List<int>, lo int, hi int) int {
+    var i = lo
+    for (i < hi && i < cps.len()) {
+        let cp = cps.get(i)
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_dec_utf8(bs List<int>, v_in int) int {
+    if (v_in == 0) {
+        bs.push(48)
+        return 0
+    }
+    var v = v_in
+    if (v < 0) {
+        bs.push(45)
+        v = -v
+    }
+    var rev = List<int>.new()
+    for (v > 0) {
+        rev.push(48 + (v % 10))
+        v = v / 10
+    }
+    var i = rev.len() - 1
+    for (i >= 0) {
+        bs.push(rev.get(i))
+        i = i - 1
+    }
+    return 0
+}
+
+pub fn diff_unified(a_name Str, b_name Str, a_text Str, b_text Str) Str {
+    let acps = str_to_cps(a_text + "")
+    let bcps = str_to_cps(b_text + "")
+    let ar = split_line_ranges(acps)
+    let br = split_line_ranges(bcps)
+    let na = ar.len() / 2
+    let nb = br.len() / 2
+    let ops = diff_lines(a_text + "", b_text + "")
+    var out_bs = List<int>.new()
+    let _1 = push_str_utf8(out_bs, "--- ")
+    let _2 = push_str_utf8(out_bs, a_name)
+    out_bs.push(10)
+    let _3 = push_str_utf8(out_bs, "+++ ")
+    let _4 = push_str_utf8(out_bs, b_name)
+    out_bs.push(10)
+    let del_c = diff_del_count(ops)
+    let ins_c = diff_ins_count(ops)
+    if (del_c != 0 || ins_c != 0) {
+        let _5 = push_str_utf8(out_bs, "@@ -1,")
+        let _6 = push_dec_utf8(out_bs, na)
+        let _7 = push_str_utf8(out_bs, " +1,")
+        let _8 = push_dec_utf8(out_bs, nb)
+        let _9 = push_str_utf8(out_bs, " @@\n")
+        let on = ops.len()
+        var i = 0
+        for (i + 2 < on) {
+            let kind = ops.get(i)
+            let ai = ops.get(i + 1)
+            let bi = ops.get(i + 2)
+            if (kind == 0) {
+                out_bs.push(32)
+                let _p = push_cps_utf8(out_bs, acps, ar.get(ai * 2), ar.get(ai * 2 + 1))
+                out_bs.push(10)
+            } else {
+                if (kind == 1) {
+                    out_bs.push(45)
+                    let _p = push_cps_utf8(out_bs, acps, ar.get(ai * 2), ar.get(ai * 2 + 1))
+                    out_bs.push(10)
+                } else {
+                    out_bs.push(43)
+                    let _p = push_cps_utf8(out_bs, bcps, br.get(bi * 2), br.get(bi * 2 + 1))
+                    out_bs.push(10)
+                }
+            }
+            i = i + 3
+        }
+    }
+    let dec = decode_utf8(out_bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **148** 个模块文件、**2235** 个公开导出函数/原型。
+> 统计：共 **152** 个模块文件、**2252** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -640,6 +640,21 @@ pub fn dec_round(d List<int>, new_scale int, mode int) List<int>
 pub fn dec_div(a List<int>, b List<int>, scale int, mode int, out List<int>) int
 ```
 
+### `std.diff` (`stdlib/ace/asm/diff.at`)
+
+> std.diff — Pure Auto LCS line diff & unified patch formatter (PLAN-1283 Wave 11-A)
+
+```auto
+pub fn DIFF_EQ() int
+pub fn DIFF_DEL() int
+pub fn DIFF_INS() int
+pub fn diff_lines(a_text Str, b_text Str) List<int>
+pub fn diff_eq_count(ops List<int>) int
+pub fn diff_del_count(ops List<int>) int
+pub fn diff_ins_count(ops List<int>) int
+pub fn diff_unified(a_name Str, b_name Str, a_text Str, b_text Str) Str
+```
+
 ### `std.digest` (`stdlib/ace/asm/digest.at`)
 
 > ACE assembled stdlib digest module (PLAN-1186): Single-source pure-Auto FIPS 180-4 SHA-256 and IEEE CRC-32 (`0xEDB88320`)
@@ -783,6 +798,16 @@ pub fn parse_f64(s Str) ?double
 pub fn format_template3(tpl Str, a0 Str, a1 Str, a2 Str) Str
 pub fn format_template1(tpl Str, a0 Str) Str
 pub fn format_template2(tpl Str, a0 Str, a1 Str) Str
+```
+
+### `std.glob` (`stdlib/ace/asm/glob.at`)
+
+> std.glob — Pure Auto glob pattern matcher (PLAN-1283 Wave 11-A) Supports `*`, `?`, `**` (path segments), `[abc]`, `[a-z]`, `[!a-z]` / `[^a-z]`.
+
+```auto
+pub fn glob_match(pattern Str, text Str) bool
+pub fn glob_match_path(pattern Str, path Str) bool
+pub fn glob_filter_lines(pattern Str, paths_nl Str) Str
 ```
 
 ### `std.gzip` (`stdlib/ace/asm/gzip.at`)
@@ -1764,6 +1789,15 @@ pub fn tg_first_error(tg List<int>) int
 pub fn tg_is_settled(tg List<int>) bool
 ```
 
+### `std.template` (`stdlib/ace/asm/template.at`)
+
+> std.template — Pure Auto template engine (PLAN-1283 Wave 11-A) Supports HTML escaping, `{{key}}`, `{{{raw}}}`, `{{#if key}}...{{/if}}`,
+
+```auto
+pub fn tpl_escape_html(s Str) Str
+pub fn tpl_render_kv(tpl Str, kv_lines Str) Str
+```
+
 ### `std.testing` (`stdlib/ace/asm/testing.at`)
 
 > ACE assembled stdlib L2 Testing, Assertions, Benchmark Stats & Fuzz Generators (PLAN-1237): Pure Auto, zero OS imports.
@@ -1954,6 +1988,17 @@ pub fn url_query_get_all(pairs UrlQuery, key Str) List<Str>
 pub fn url_encode_query_pairs(pairs UrlQuery) Str
 pub fn url_encode_form_pairs(pairs UrlQuery) Str
 pub fn url_join_path(a Str, b Str) Str
+```
+
+### `std.wcwidth` (`stdlib/ace/asm/wcwidth.at`)
+
+> std.wcwidth — Pure Auto Unicode terminal display width (PLAN-1283 Wave 11-A)
+
+```auto
+pub fn wcwidth_cp(cp int) int
+pub fn wcswidth_str(s Str) int
+pub fn wcs_truncate(s Str, max_cols int) Str
+pub fn wcs_pad_right(s Str, target_cols int) Str
 ```
 
 ### `std.wsframe` (`stdlib/ace/asm/wsframe.at`)

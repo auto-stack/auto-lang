@@ -194,6 +194,10 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.mqtt",
             "std.modbus",
             "std.hal_specs",
+            "std.glob",
+            "std.diff",
+            "std.template",
+            "std.wcwidth",
         ]
         .iter()
         .any(|m| mentions(m));

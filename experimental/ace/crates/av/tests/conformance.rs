@@ -565,3 +565,5 @@ mod wave10c_cap_assembly_1282;
 mod stdlib_a2c_a2ts_1256;
 #[path = "cases/plan1273_called_fn_http.rs"]
 mod plan1273_called_fn_http;
+#[path = "cases/wave11a_devtools_1283.rs"]
+mod wave11a_devtools_1283;
