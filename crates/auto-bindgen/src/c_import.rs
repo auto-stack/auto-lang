@@ -31,6 +31,8 @@ pub const C_ANNOTATION_FN: &str = "auto-ffi-c fn";
 pub const C_IMPORT_FORMAT: &str = "auto.bindgen.c-header/1";
 /// The frozen physical target (pinned to the shared plan constant).
 pub const C_TARGET: &str = "x86_64-pc-windows-msvc";
+/// Linux gnu physical target for cross-built Aunix C providers (PLAN-1272).
+pub const C_LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
 
 /// The provider header line:
 /// `// auto-ffi-c provider <name>/<version> target=<t>`
@@ -99,10 +101,10 @@ pub fn parse_provider_header(header: &str) -> Result<CProviderHeader, ImportErro
                 format!("provider annotation needs target= (line {})", idx + 1),
             )
         })?;
-        if target != C_TARGET {
+        if target != C_TARGET && target != C_LINUX_TARGET {
             return Err(err(
                 "c-import.target",
-                format!("header target `{target}` is not the frozen import target `{C_TARGET}`"),
+                format!("header target `{target}` is not the frozen import target `{C_TARGET}` or `{C_LINUX_TARGET}`"),
             ));
         }
         found = Some(CProviderHeader {

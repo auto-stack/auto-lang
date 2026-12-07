@@ -110,6 +110,39 @@ pub fn build_direct_ac_linux_with_sched(
     sched_lib_linux: Option<&Path>,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_direct_ac_linux_with_foreign(
+        recipe,
+        src,
+        module_path,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        None,
+        &[],
+        lang_nonce,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_with_foreign(
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
+    extra_libs: &[std::path::PathBuf],
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
         return oversized(src.len());
     }
@@ -135,14 +168,33 @@ pub fn build_direct_ac_linux_with_sched(
                 text_lib_linux,
                 collections_lib_linux,
                 sched_lib_linux,
+                extra_libs,
                 lang_nonce,
                 scalar_owned,
             )
         }
         "ac/mir-native-language-v1" => {
-            let compiled = match driver::compile_language(src, module_path, caps) {
-                Ok(c) => c,
-                Err(failure) => return diagnosed(src, module_path, failure),
+            let mut foreign_libs: Vec<std::path::PathBuf> = extra_libs.to_vec();
+            let compiled = if let Some(spec) = foreign {
+                let artifacts = match ace_av::foreign_source::load_provider_for_native(spec) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        return LinuxAcBuildOutcome::Error {
+                            code: "mn.foreign.prepared".into(),
+                            message: e.to_string(),
+                        };
+                    }
+                };
+                foreign_libs.push(artifacts.import_lib);
+                match driver::compile_language_foreign(src, module_path, caps, &artifacts.admitted) {
+                    Ok(c) => c,
+                    Err(failure) => return diagnosed(src, module_path, failure),
+                }
+            } else {
+                match driver::compile_language(src, module_path, caps) {
+                    Ok(c) => c,
+                    Err(failure) => return diagnosed(src, module_path, failure),
+                }
             };
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
@@ -156,6 +208,7 @@ pub fn build_direct_ac_linux_with_sched(
                 text_lib_linux,
                 collections_lib_linux,
                 sched_lib_linux,
+                &foreign_libs,
                 lang_nonce,
                 false,
             )
@@ -240,6 +293,7 @@ pub fn build_direct_ac_linux_project_with_sched(
         text_lib_linux,
         collections_lib_linux,
         sched_lib_linux,
+        &[],
         lang_nonce,
         false,
     )
@@ -282,6 +336,7 @@ fn build_module_elf(
     text_lib_linux: &Path,
     collections_lib_linux: &Path,
     sched_lib_linux: Option<&Path>,
+    extra_libs: &[std::path::PathBuf],
     lang_nonce: u64,
     use_owned_lowering: bool,
 ) -> LinuxAcBuildOutcome {
@@ -354,6 +409,7 @@ fn build_module_elf(
             out_elf,
             text_lib_linux,
             sched_lib_linux,
+            extra_libs,
             nonce,
         )
     };
@@ -501,6 +557,7 @@ fn build_generic_elf(
     out_elf: &Path,
     text_lib_linux: &Path,
     sched_lib_linux: Option<&Path>,
+    extra_libs: &[std::path::PathBuf],
     lang_nonce: u64,
 ) -> Result<(&'static str, bool), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
@@ -634,12 +691,14 @@ fn build_generic_elf(
     } else {
         text_lib_linux.to_path_buf()
     };
+    let mut libs = vec![support_lib];
+    libs.extend(extra_libs.iter().cloned());
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
         MnOsTarget::LinuxGnu.link_entry(),
         workdir,
-        &[support_lib],
+        &libs,
         if sched_lane {
             "plan1267-linux-language-sched"
         } else {

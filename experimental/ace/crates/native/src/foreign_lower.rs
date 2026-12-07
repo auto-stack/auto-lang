@@ -108,9 +108,13 @@ pub fn compile_source_units(
 }
 
 pub fn signature(declaration: &SourceDecl) -> Result<Signature, String> {
+    signature_with(declaration, CallConv::WindowsFastcall)
+}
+
+pub fn signature_with(declaration: &SourceDecl, conv: CallConv) -> Result<Signature, String> {
     declaration.validate()?;
     if let Some(res) = declaration.resource() {
-        return resource_signature(res);
+        return resource_signature_with(res, conv);
     }
     let physical = |lane| {
         if lane == LaneKind::Bool {
@@ -119,7 +123,7 @@ pub fn signature(declaration: &SourceDecl) -> Result<Signature, String> {
             types::I32
         }
     };
-    let mut signature = Signature::new(CallConv::WindowsFastcall);
+    let mut signature = Signature::new(conv);
     if matches!(
         declaration.function.form,
         FnForm::Fallible { ctx: Some(_), .. }
@@ -151,9 +155,16 @@ pub fn signature(declaration: &SourceDecl) -> Result<Signature, String> {
 pub fn resource_signature(
     res: &ace_foreign_contract::resource::ResourceSig,
 ) -> Result<Signature, String> {
+    resource_signature_with(res, CallConv::WindowsFastcall)
+}
+
+pub fn resource_signature_with(
+    res: &ace_foreign_contract::resource::ResourceSig,
+    conv: CallConv,
+) -> Result<Signature, String> {
     use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
     res.validate()?;
-    let mut signature = Signature::new(CallConv::WindowsFastcall);
+    let mut signature = Signature::new(conv);
     if let ResourceForm::Fallible { ctx: Some(_), .. } = res.form {
         signature.params.push(AbiParam::new(types::I64));
     }

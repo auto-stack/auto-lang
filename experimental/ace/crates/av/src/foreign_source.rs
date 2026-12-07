@@ -831,6 +831,20 @@ fn load_prepared_c(
             ),
         ));
     }
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::c_import::C_TARGET
+    } else {
+        auto_bindgen::c_import::C_LINUX_TARGET
+    };
+    if manifest.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!(
+                "provider target `{}` does not match host `{expected_target}`",
+                manifest.target
+            ),
+        ));
+    }
     let dll_name = descriptor
         .dll
         .clone()
