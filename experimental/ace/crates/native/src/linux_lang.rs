@@ -169,12 +169,14 @@ pub fn build_direct_ac_linux_with_foreign(
                 collections_lib_linux,
                 sched_lib_linux,
                 extra_libs,
+                None,
                 lang_nonce,
                 scalar_owned,
             )
         }
         "ac/mir-native-language-v1" => {
             let mut foreign_libs: Vec<std::path::PathBuf> = Vec::new();
+            let mut foreign_admitted: Option<ace_foreign_contract::manual::AdmittedForeign> = None;
             let compiled = if let Some(spec) = foreign {
                 #[cfg(windows)]
                 {
@@ -188,11 +190,12 @@ pub fn build_direct_ac_linux_with_foreign(
                         }
                     };
                     foreign_libs.push(artifacts.import_lib);
+                    foreign_admitted = Some(artifacts.admitted);
                     match driver::compile_language_foreign(
                         src,
                         module_path,
                         caps,
-                        &artifacts.admitted,
+                        foreign_admitted.as_ref().expect("just set"),
                     ) {
                         Ok(c) => c,
                         Err(failure) => return diagnosed(src, module_path, failure),
@@ -226,6 +229,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 collections_lib_linux,
                 sched_lib_linux,
                 &foreign_libs,
+                foreign_admitted.as_ref(),
                 lang_nonce,
                 false,
             )
@@ -311,6 +315,7 @@ pub fn build_direct_ac_linux_project_with_sched(
         collections_lib_linux,
         sched_lib_linux,
         &[],
+        None,
         lang_nonce,
         false,
     )
@@ -354,6 +359,7 @@ fn build_module_elf(
     collections_lib_linux: &Path,
     sched_lib_linux: Option<&Path>,
     extra_libs: &[std::path::PathBuf],
+    foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
     use_owned_lowering: bool,
 ) -> LinuxAcBuildOutcome {
@@ -427,6 +433,7 @@ fn build_module_elf(
             text_lib_linux,
             sched_lib_linux,
             extra_libs,
+            foreign_env,
             nonce,
         )
     };
@@ -575,6 +582,7 @@ fn build_generic_elf(
     text_lib_linux: &Path,
     sched_lib_linux: Option<&Path>,
     extra_libs: &[std::path::PathBuf],
+    foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
 ) -> Result<(&'static str, bool), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
@@ -616,7 +624,7 @@ fn build_generic_elf(
     for (i, unit) in units.iter().enumerate() {
         let obj = match &sched_ctx {
             Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
-            None => emit::emit_language_unit_elf_with(unit, lang_err)?,
+            None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
         };
         objects.push(ObjectInput {
             name: format!("mn-lang-unit-{i}"),
