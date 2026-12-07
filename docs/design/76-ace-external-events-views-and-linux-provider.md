@@ -1,0 +1,118 @@
+# ACE 外部事件、载荷视图与 Linux provider：ROS2 SDK 能力阶段设计
+
+proposed r1 · 2026-12-07 · PLAN-1007 phase C（T-C00）。本文件是设计提案，**经用户确认后才实施**；它扩展ACE核心，属于AGENTS的L2（先设计、再分步执行）。上游设计：[Design57](57-auto-ros2-sdk.md)（ROS2 SDK，§12数据路径）、[Design56](56-ace-m2-ffi-and-native-stdlib.md)（FFI与标准库）、[Design68](68-ac-native-scheduler-and-unwind.md)（原生调度与展开）。
+
+## 1. 为什么需要
+
+PLAN-1007的B批要把真实ROS2数据送进Auto程序。只读核查表明五项能力没有正式来源：
+
+| # | 缺口 | 现状证据 |
+|---|---|---|
+| G1 | 语言级等待外部事件 | `await`只认任务应答端口；完成端口载荷仅`I32/Status`，且调度器没有消费它的opcode（`av-core/src/abc.rs:252-265`，`m2-scheduler.md:36-38`） |
+| G2 | 外部线程事件进入宿主 | 同步回调槽是线程局部的，provider线程取不到（`av-core/src/foreign_exec.rs:152-210`）；规范为具名拒绝（`windows-x64-v01.md:41-43`） |
+| G3 | 可跨`await`保活的大容量只读缓冲 | 借用仅限逐调用；单次运行输入预算1MiB（`foreign_exec.rs:27-29`）；仓内没有跨语句存活的字节缓冲类型 |
+| G4 | Linux上的provider装载与构建 | 装载走`LoadLibraryW`（`abi/src/rust_provider.rs:315-336`），facade的provider链路为`cfg(windows)`（`auto-lang-ace-host/src/lib.rs:26-237`），`ac-build`无OS轴 |
+| G5 | ROS2 provider面 | 仓内零实现；auto-bindgen只接受`&str`/`i32`/`bool`/`&mut [u8]`，没有只读字节切片（`auto-bindgen/src/rust_import.rs:682-813`） |
+
+A08的原生计量给出了G3的硬约束：rclrs的idiomatic表示在接收方向每条消息多一次逐元素payload拷贝，RMW原生表示为0次。要达到Design57 §12.4“最多一次物化”，provider必须把RMW原生缓冲**原样**交给Auto，而不是先转成Auto能吃的现有类型。
+
+## 2. 设计原则
+
+1. **不让外部线程进入Auto。** G2不通过“放开跨线程回调”解决。外部线程只做一件事：向宿主登记“某端口已完成”。Auto代码随后在它自己的执行器线程上恢复执行。这样保留现行回调桥的全部不变量（单线程、不可重入、代次绑定）。
+2. **端口只传小值，大载荷走视图句柄。** 端口载荷保持定长；图像/点云以“provider持有的只读视图句柄”传递，零拷贝，显式请求时才物化。
+3. **复用既有机制，不另起一套。** 完成端口注册表`CompletionPorts`（代次、取消墓碑、late drop规则表）已是线程安全的，G1/G2在它之上扩展；HTTP的“启动→轮询→挂起”是现成的挂起先例。
+4. **三lane一致或在设计中具名差异。** AV、A2R、native AC对同一Auto源码语义一致；做不到的写明。
+5. **不绕过既有规范各自的review。** 每项能力落到对应的规范文档（m2-host、m2-scheduler、auto-abi、m2-build），由phase C自己的独立复审把关。
+
+## 3. 能力合同
+
+### 3.1 G1＋G2：外部事件端口
+
+**中立合同**（`ace-foreign-contract`）：
+
+- 端口载荷从`I32 | Status`扩为`I32 | Status | View(BufferId) | Unit`。`View`是§3.2的句柄，不内联字节。
+- 新增事件源登记：provider声明一个`job`函数（物理形态`fn(ctx: i64, port: u64, args...) -> i32`），宿主调用它来**启动**一次异步工作并把端口id交给provider。provider在任意线程、任意时刻调用宿主导出的`ace_port_complete(port, value)`；宿主只接受“端口开放且代次当前”的完成，其余按既有规则表记为`DropLate`或`UnknownPort`。
+- 取消、关闭、会话代次推进沿用`completion_disposition`：至多发布一次，恰好释放一次。
+
+**语言面**：新增`__sched_await_port`内在函数与`MirInstr::SchedAwaitExternal`，配新的`SchedPark::AwaitExternal(port)`。挂起的链在端口的完成被发布后重新变为可运行。它同时覆盖两种用法：等待自己发起的异步调用（G1），和等待provider主动推送的事件（G2，典型是ROS订阅回调——由provider的executor线程调用`ace_port_complete`）。
+
+**三lane落点**（插入点均已在代码中核实）：
+
+| 层 | 位置 |
+|---|---|
+| 源 | `core/src/source/sched_desugar.rs:35-47`的`SCHED_INTRINSICS` |
+| 降级 | `lowering/src/hir_adapter.rs:9583-9633` |
+| MIR与校验 | `av-core/src/mir.rs:415-477`、`mir_verify`、`ownership.rs:927-955` |
+| opcode | `abc.rs`（`0x4C-0x53`空闲）与`instr_spec.rs:880-892` |
+| AV | `av.rs`调度指令区（`9177-9733`）、`is_scheduler_instruction`（`11085`）、唤醒通道（`11310-11346`） |
+| native | `native/src/lower.rs:5389-5405`＋`sched-runtime`新增`mn_sched_await_external`；`emit.rs`的`admit_sched_unit`（`470-544`）当前拒绝调度单元携带foreign调用，需要有针对性地放行 |
+| A2R | `a2x-rust/src/lower.rs:2749-2860`＋`sched_rt.txt` |
+
+**必须先做的技术验证（C01a）**：`execute_sched`现在没有宿主线程、没有墙钟，全部链挂起时只会推进虚拟时钟或判定drain。外部端口既不是虚拟定时器也不是消息，因此要在“存在外部挂起且无可运行链”时改为在注册表的条件变量上等待。这改变了“虚拟时钟只在全体挂起时推进”的规则，需要先确认两点：`execute_sched`的挂起状态能否被安全地整体挂起/恢复；加入外部等待后虚拟时钟的确定性如何表述。**提议的表述**：外部端口是显式的非确定性来源；执行轨迹记录端口事件的先后次序，重放时按轨迹喂数据。未记录轨迹的外部程序不可重放，这是明示的语义而不是缺陷。
+
+### 3.2 G3：provider持有的只读载荷视图
+
+**物理形态**：`ForeignView { ptr: *const u8, len: u64, owner: u64, generation: u64 }`。`owner`是provider侧的对象id，`generation`绑定会话代次。
+
+**Auto类型** `ByteView`（只读）：`len()`、`at(i)`（越界在读取前拒绝）、`slice(off, len)`（子视图，共享owner，范围在创建时校验）、`to_bytes()`（**显式物化**，一次拷贝）、`close()`。
+
+**生命周期规则**：
+
+- 视图由句柄持有，不借用调用栈，所以可以跨语句、跨`await`、进队列、传给另一个任务。
+- provider保证缓冲在收到释放前有效；宿主保证释放**恰好一次**（显式`close`，或会话teardown/代次推进时统一释放），关闭后旧代次的访问具名拒绝。多任务共享同一视图时由引用计数决定何时通知provider，共享视图只读。
+- 物化按字节计费。现有`MAX_RUN_BYTES = 1MiB`是针对“穿过FFI边界的输入字节”的防失控预算；视图本身不过边界、不拷贝，不计入该预算，而受新的**视图驻留预算**约束（同时存活的视图总字节数与个数，默认值在实施时按通用基线的4MiB样本确定并写成可配置常量）。`to_bytes()`的结果进入Auto侧已有的内存计量。
+
+**为何不沿用idiomatic路径**：auto-bindgen新增只读`&[u8]`参数与`&[u8]`返回是行不通的——返回的切片活不过调用，而 idiomatic 的 `Vec<u8>` 转换正是 A08 测到的那次拷贝。provider应当用 RMW 原生消息直接构造视图。
+
+**三lane表示**：AV新增`Value::ForeignView`（句柄存于宿主表，解释器里只存id与代次，不存裸指针）；A2R与native存同样的句柄结构，通过运行时函数取`ptr/len`。两条lane都不让裸指针进入Auto值本身。
+
+### 3.3 G4：Linux上的provider装载
+
+- 装载：`abi/src/rust_provider.rs`的`RawLibrary`与`load_provider`按平台分派，Linux用`dlopen/dlsym/dlclose`（`RTLD_NOW | RTLD_LOCAL`）；`av/src/foreign_source.rs`的非Windows占位（`414-424`）替换为真实实现。
+- facade：`auto-lang-ace-host/src/lib.rs`中provider构建/准入/撤销链路从`cfg(windows)`放宽到`cfg(any(windows, target_os = "linux"))`；`run_sys_script`给出非Windows实现。
+- 构建：`ac-build`的`TargetAxis`已经携带OS身份，`TargetKind`不动；新增Linux provider产物的身份与准入核对（soname、导出符号、依赖闭包）。
+- **已知边界**：`sched-runtime`的Linux臂尚未适配（`linux-native-platform.md:68`），musl目标不能产出cdylib（`linux-validation.md:41-45`）。因此本项只承诺AV lane上的Linux provider；native/A2R在Linux上使用ROS provider留作具名缺口，不在本阶段声称。
+
+### 3.4 G5：ROS2 provider面
+
+一个带`auto-ffi provider`注解的Rust cdylib，内部拥有rclrs executor线程。职责：节点/订阅/发布/服务/action的创建与销毁；订阅消息以RMW原生表示存入provider侧注册表，经`ace_port_complete(port, View(id))`推给Auto；发布方向接收Auto物化后的字节或视图；QoS、参数、时钟按A批冻结的语义。接口生成（ROSIDL→Auto类型）属于PLAN-1008，本项只交付provider ABI与供其验证的最小样例（AddTwoInts服务、Image订阅与发布）。
+
+**构建环境是未决项**：provider必须链接目标机上的ROS库，从Windows交叉编译Rust cdylib去链接Humble不现实。开发与A类探针在本机WSL构建（用户已裁定ROS只在WSL）；Autonix上的正式构建依赖发行侧提供ROS的Nix封装，属于1012。本阶段不承诺Autonix上的provider构建。
+
+## 4. 分步与验证
+
+每步独立提交、独立复审；前一步未过不进入下一步。实施在`plan-1007-dev`的worktree内，与ROS provider源码分开提交。
+
+| 步 | 内容 | 正控 | 负控 |
+|---|---|---|---|
+| C01a | `execute_sched`可挂起性与虚拟时钟规则的验证（探针，不进产品） | 多链＋外部端口的确定性重放 | — |
+| C01 | 事件端口合同、`SchedAwaitExternal`三lane、轨迹记录 | AV/A2R/native同一源码等价；取消后迟到完成被丢 | 重复完成、已关闭端口、代次推进后访问、取消与完成竞争 |
+| C03 | `ForeignView`与`ByteView`、释放恰好一次、视图驻留预算 | 跨`await`存活、子视图、一次物化 | 关闭后访问、越界读取、超额驻留、共享帧写入 |
+| C02 | provider线程经`ace_port_complete`推送；ROS回调线程不进入Auto | 推送被正确的任务接住 | provider线程直接调用回调桥仍被拒（现行拒绝保留） |
+| C04 | dlopen装载、facade放宽、`ac-build`Linux产物身份 | Aunix VM上装载并调用一个无ROS依赖的provider | 错架构/缺符号/错代次装载被拒 |
+| C05 | ROS2 provider ABI与最小样例 | WSL上Image订阅零额外拷贝（分配计量）、AddTwoInts往返 | QoS不兼容、类型错配、provider退出时的释放终态 |
+
+**测试组**：按触面选`ace-foreign-contract`、`ace-av`、`ace-native`、`ace-a2x`、`ace-abi`、`ace-facade`、`case-ace-m2-scheduler-968`；不为合并跑全量AG/ACE套件。C04的Linux用例按2026-11-14裁定不在Windows环境执行，在Aunix VM单独跑；ROS provider用例是计划实验，按用户裁定在WSL跑。
+
+## 5. 对既有规范的影响（merge时沉淀）
+
+- `m2-scheduler.md`：新增`SchedAwaitExternal`与外部挂起；虚拟时钟规则补“外部等待不推进虚拟时钟”。
+- `m2-host.md`：事件端口合同、`ace_port_complete`导出、视图驻留预算。
+- `auto-abi/resource-and-callback-bridge.md`：`ForeignView`物理形态；明确“跨线程回调仍拒绝，改为事件＋恢复”。
+- `auto-abi/windows-x64-v01.md`：需补Linux System V x86-64ABI下的同构帧（新增文件，不改已冻结的Windows ABI）。
+- `m2-build.md`：Linux provider产物身份。
+
+## 6. 风险与未决
+
+1. **规模**：这是编译器核心的多lane改动（解析、降级、MIR、三套后端、校验），不是单计划一次会话能收尾的量；C01a的结果会决定G1是“加一个park”还是“重做调度循环的外部等待模型”。
+2. **AV确定性**：外部事件是ACE里第一批真正的非确定性来源，轨迹重放的合同需要在C01a里验证可行。
+3. **Linux provider构建**：Autonix上如何得到链接了ROS的provider没有来源；本阶段只覆盖WSL开发环境。
+4. **native/A2R的Linux调度臂**未适配，ROS provider在这两条lane的Linux运行不在本阶段范围。
+5. auto-bindgen的F0域（“至多一个`&str`”）需要为job函数与视图参数开一个新的、具名的形态，而不是放宽F0；具体注解语法在C01实施前给出样例并评审。
+
+## 7. 请用户确认的决定
+
+1. G2用“外部线程只发信号、Auto在执行器线程恢复”替代“放开跨线程回调”——是否同意。
+2. 允许C01a先做一个不进产品的探针来决定G1的实现路线。
+3. G4只承诺AV lane的Linux provider；ROS provider的Autonix构建留给1012——是否接受。
+4. 分步顺序C01a→C01→C03→C02→C04→C05，每步独立复审。
