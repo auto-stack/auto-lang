@@ -770,6 +770,21 @@ class FixedGroups(unittest.TestCase):
         # forged wrong nonce is ignored (no wide_exit)
         self.assertEqual(suite._language_wide_exit(91, wide_603, 'f' * 16)[0], None)
 
+        # PLAN-1263: A2R lowering refusal maps to backend / a2x.* matching ac_a2r_lang.rs
+        a2r_row = {
+            'case': 'uam', 'check': 'a2r', 'backend': 'a2r', 'source_sha256': 'a' * 64,
+            'prepared': {'status': 'build_error', 'stage': 'lowering',
+                         'detail': 'lowering: a2x.unsupported-expr: use-after-move: read at 65..66'},
+            'expect': {'completion': {'kind': 'error', 'stage': 'backend',
+                                      'code': 'a2x.unsupported-expr',
+                                      'message': {'kind': 'contains', 'text': 'use-after-move'}}},
+        }
+        with tempfile.TemporaryDirectory() as tmp2:
+            out2 = Path(tmp2)
+            res = suite.judge_language_a2r(a2r_row, out2, out2, out2, {}, 'k')
+            self.assertEqual(res['result'], 'PASS')
+            self.assertEqual(res['outcome'], 'diagnosed')
+
         src_sha = hashlib.sha256(b'x').hexdigest()
         base = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct', 'source_sha256': src_sha,
                 'prepared': {'status': 'ready', 'artifact': 'a.elf', 'arm': 'collections',

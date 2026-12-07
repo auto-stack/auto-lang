@@ -509,12 +509,18 @@ def judge_language_av(row, bundle, output, work, env, tag):
         return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
                 'mismatches': ['av-worker envelope echo mismatch']}
     ok = resp.get('ok') or {}
-    if ok.get('recipe') != row['recipe'] or ok.get('av_core_version') != 'av.closures/1':
+    expected_av_ver = (
+        'av.collections/1'
+        if row['recipe'] == 'ac-av/collections-source-run-v1'
+        else 'av.closures/1'
+    )
+    if ok.get('recipe') != row['recipe'] or ok.get('av_core_version') != expected_av_ver:
         return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
                 'mismatches': [f'av-worker identity mismatch: {ok.get("recipe")} / {ok.get("av_core_version")}']}
     step = ok['steps'][0]
-    raw_stdout = base64.b64decode(step['console']['stdout_b64'])
-    raw_stderr = base64.b64decode(step['console']['stderr_b64'])
+    console = step.get('console') or {}
+    raw_stdout = base64.b64decode(console.get('stdout_b64', ''))
+    raw_stderr = base64.b64decode(console.get('stderr_b64', ''))
     (output / f'{tag}.stdout').write_bytes(raw_stdout)
     (output / f'{tag}.stderr').write_bytes(raw_stderr)
     expect = row['expect']
@@ -679,6 +685,29 @@ def judge_language_ac(row, bundle, output, work, env, tag):
     }
 
 
+def _a2r_backend_outcome(stage_tag, detail):
+    """Mirror `ac_a2r_lang.rs::backend_outcome` for structured lowering/compile refusals."""
+    code = None
+    idx = (detail or '').find('a2x.')
+    if idx != -1:
+        rest = detail[idx:]
+        end = len(rest)
+        for i, ch in enumerate(rest):
+            if not (ch.isalnum() or ch in '._-'):
+                end = i
+                break
+        cand = rest[:end].rstrip('.')
+        if len(cand) > 4:
+            code = cand
+    if stage_tag == 'lowering':
+        return 'backend', code or 'a2x.lowering'
+    if stage_tag == 'compile':
+        return 'backend', 'a2x.generated-rust'
+    if stage_tag == 'frontend':
+        return 'verify', code or 'a2x.frontend'
+    return 'backend', 'a2x.tool'
+
+
 def judge_language_a2r(row, bundle, output, work, env, tag):
     prepared = row['prepared']
     expect = row['expect']
@@ -737,11 +766,22 @@ def judge_language_a2r(row, bundle, output, work, env, tag):
             'outcome': 'diagnosed',
             'mismatches': mismatches,
         }
+    stage_tag = prepared.get('stage') or ''
+    detail = prepared.get('detail') or ''
+    if comp.get('kind') == 'error' and stage_tag not in ('link', 'tool'):
+        obs_stage, obs_code = _a2r_backend_outcome(stage_tag, detail)
+        mismatches = _check_diagnostic_oracle(comp, obs_stage, obs_code, detail)
+        return {
+            'result': 'PASS' if not mismatches else 'FAIL',
+            'wall_seconds': 0.0,
+            'outcome': 'diagnosed',
+            'mismatches': mismatches,
+        }
     return {
         'result': 'FAIL',
         'wall_seconds': 0.0,
         'outcome': 'build_error',
-        'mismatches': [f'build_error ({prepared.get("stage")}): {prepared.get("detail")}'],
+        'mismatches': [f'build_error ({stage_tag}): {detail}'],
     }
 
 
