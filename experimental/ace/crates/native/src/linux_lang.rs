@@ -110,6 +110,39 @@ pub fn build_direct_ac_linux_with_sched(
     sched_lib_linux: Option<&Path>,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_direct_ac_linux_with_foreign(
+        recipe,
+        src,
+        module_path,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        None,
+        &[],
+        lang_nonce,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_with_foreign(
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
+    extra_libs: &[std::path::PathBuf],
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
         return oversized(src.len());
     }
@@ -135,15 +168,54 @@ pub fn build_direct_ac_linux_with_sched(
                 text_lib_linux,
                 collections_lib_linux,
                 sched_lib_linux,
+                extra_libs,
+                None,
                 lang_nonce,
                 scalar_owned,
             )
         }
         "ac/mir-native-language-v1" => {
-            let compiled = match driver::compile_language(src, module_path, caps) {
-                Ok(c) => c,
-                Err(failure) => return diagnosed(src, module_path, failure),
+            let mut foreign_libs: Vec<std::path::PathBuf> = Vec::new();
+            let mut foreign_admitted: Option<ace_foreign_contract::manual::AdmittedForeign> = None;
+            let compiled = if let Some(spec) = foreign {
+                #[cfg(windows)]
+                {
+                    let artifacts = match ace_av::foreign_source::load_provider_for_native(spec) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            return LinuxAcBuildOutcome::Error {
+                                code: "mn.foreign.prepared".into(),
+                                message: e.to_string(),
+                            };
+                        }
+                    };
+                    foreign_libs.push(artifacts.import_lib);
+                    foreign_admitted = Some(artifacts.admitted);
+                    match driver::compile_language_foreign(
+                        src,
+                        module_path,
+                        caps,
+                        foreign_admitted.as_ref().expect("just set"),
+                    ) {
+                        Ok(c) => c,
+                        Err(failure) => return diagnosed(src, module_path, failure),
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = spec;
+                    return LinuxAcBuildOutcome::Error {
+                        code: "mn.foreign.platform".into(),
+                        message: "Linux AC foreign cross-compilation runs from Windows host".into(),
+                    };
+                }
+            } else {
+                match driver::compile_language(src, module_path, caps) {
+                    Ok(c) => c,
+                    Err(failure) => return diagnosed(src, module_path, failure),
+                }
             };
+            foreign_libs.extend_from_slice(extra_libs);
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
                 compiled.checked(),
@@ -156,6 +228,8 @@ pub fn build_direct_ac_linux_with_sched(
                 text_lib_linux,
                 collections_lib_linux,
                 sched_lib_linux,
+                &foreign_libs,
+                foreign_admitted.as_ref(),
                 lang_nonce,
                 false,
             )
@@ -240,6 +314,8 @@ pub fn build_direct_ac_linux_project_with_sched(
         text_lib_linux,
         collections_lib_linux,
         sched_lib_linux,
+        &[],
+        None,
         lang_nonce,
         false,
     )
@@ -282,6 +358,8 @@ fn build_module_elf(
     text_lib_linux: &Path,
     collections_lib_linux: &Path,
     sched_lib_linux: Option<&Path>,
+    extra_libs: &[std::path::PathBuf],
+    foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
     use_owned_lowering: bool,
 ) -> LinuxAcBuildOutcome {
@@ -354,6 +432,8 @@ fn build_module_elf(
             out_elf,
             text_lib_linux,
             sched_lib_linux,
+            extra_libs,
+            foreign_env,
             nonce,
         )
     };
@@ -501,6 +581,8 @@ fn build_generic_elf(
     out_elf: &Path,
     text_lib_linux: &Path,
     sched_lib_linux: Option<&Path>,
+    extra_libs: &[std::path::PathBuf],
+    foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
 ) -> Result<(&'static str, bool), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
@@ -542,7 +624,7 @@ fn build_generic_elf(
     for (i, unit) in units.iter().enumerate() {
         let obj = match &sched_ctx {
             Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
-            None => emit::emit_language_unit_elf_with(unit, lang_err)?,
+            None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
         };
         objects.push(ObjectInput {
             name: format!("mn-lang-unit-{i}"),
@@ -634,17 +716,20 @@ fn build_generic_elf(
     } else {
         text_lib_linux.to_path_buf()
     };
-    let linked = link_driver::link_elf_with_libs(
+    let mut libs = vec![support_lib];
+    libs.extend(extra_libs.iter().cloned());
+    let linked = link_driver::link_elf_with_libs_opts(
         &objects,
         &wrapper,
         MnOsTarget::LinuxGnu.link_entry(),
         workdir,
-        &[support_lib],
+        &libs,
         if sched_lane {
             "plan1267-linux-language-sched"
         } else {
             "plan1181-linux-language-generic"
         },
+        foreign_env.is_some(),
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
     Ok((if sched_lane { "sched" } else { "generic" }, lang_err))

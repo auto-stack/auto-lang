@@ -1126,9 +1126,27 @@ pub fn to_manual_manifest(
     header_digest: &str,
     physical_table_digest: &str,
 ) -> Result<ManualManifest, String> {
-    if manifest.target != F0_TARGET && manifest.target != F0_LINUX_TARGET {
+    to_manual_manifest_for_target(
+        manifest,
+        review_id,
+        header_digest,
+        physical_table_digest,
+        F0_TARGET,
+    )
+}
+
+/// Target-parameterized twin of `to_manual_manifest` for Linux cross-prep
+/// and Linux-hosted workers (`F0_LINUX_TARGET`).
+pub fn to_manual_manifest_for_target(
+    manifest: &RustProviderManifest,
+    review_id: &str,
+    header_digest: &str,
+    physical_table_digest: &str,
+    expected_target: &str,
+) -> Result<ManualManifest, String> {
+    if manifest.target != expected_target {
         return Err(format!(
-            "provider target `{}` is not a supported F0 target (`{F0_TARGET}` or `{F0_LINUX_TARGET}`)",
+            "provider target `{}` is not the frozen F0 target `{expected_target}`",
             manifest.target
         ));
     }

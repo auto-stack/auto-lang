@@ -3371,7 +3371,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 args,
                 callbacks,
             } => {
-                let signature = crate::foreign_lower::signature(declaration)?;
+                let signature = crate::foreign_lower::signature_with(declaration, self.conv)?;
                 let id = self
                     .om
                     .declare_function(&declaration.function.symbol, Linkage::Import, &signature)
@@ -5873,8 +5873,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     ));
                     let dst_addr = self.fb.ins().stack_addr(types::I64, dst_ss, 0);
                     let cap_addr = self.fb.ins().stack_addr(types::I64, cap_ss, 0);
-                    let mut acq_sig =
-                        Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+                    let mut acq_sig = Signature::new(self.conv);
                     acq_sig.params.push(AbiParam::new(types::I32));
                     acq_sig.params.push(AbiParam::new(types::I64));
                     acq_sig.params.push(AbiParam::new(types::I64));
@@ -6017,8 +6016,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     ResOut::U64 => checked_narrow!(result, true),
                 };
                 for buf_id in &acquired_out {
-                    let mut cmt_sig =
-                        Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+                    let mut cmt_sig = Signature::new(self.conv);
                     cmt_sig.params.push(AbiParam::new(types::I32));
                     cmt_sig.params.push(AbiParam::new(types::I32));
                     cmt_sig.returns.push(AbiParam::new(types::I32));
@@ -6072,8 +6070,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     ResOut::U64 => checked_narrow!(loaded, true),
                 };
                 for buf_id in &acquired_out {
-                    let mut cmt_sig =
-                        Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+                    let mut cmt_sig = Signature::new(self.conv);
                     cmt_sig.params.push(AbiParam::new(types::I32));
                     cmt_sig.params.push(AbiParam::new(types::I32));
                     cmt_sig.returns.push(AbiParam::new(types::I32));
@@ -6615,7 +6612,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         const CALLBACK_DOMAIN_STATUS: i64 = -2147483645;
         let import_sym = crate::symbols::import_symbol(&self.unit.owner, &format!("fn:{name}"))
             .map_err(|e| e.to_string())?;
-        let mut cb_sig = Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+        let mut cb_sig = Signature::new(self.conv);
         cb_sig.params.push(AbiParam::new(types::I32));
         cb_sig.params.push(AbiParam::new(types::I32));
         cb_sig.returns.push(AbiParam::new(types::I32));
@@ -6631,7 +6628,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             self.unit.funcs[0].name,
             name
         );
-        let mut tramp_sig = Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+        let mut tramp_sig = Signature::new(self.conv);
         tramp_sig.params.push(AbiParam::new(types::I64));
         tramp_sig.params.push(AbiParam::new(types::I64));
         tramp_sig.returns.push(AbiParam::new(types::I64));
@@ -6639,7 +6636,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .om
             .declare_function(&tramp_sym, Linkage::Export, &tramp_sig)
             .map_err(|e| format!("declare callback trampoline `{name}`: {e}"))?;
-        let mut fail_sig = Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+        let mut fail_sig = Signature::new(self.conv);
         fail_sig.params.push(AbiParam::new(types::I32));
         let fail_id = self
             .om
@@ -6694,7 +6691,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     }
 
     fn foreign_failure_on(&mut self, condition: Value, status: Value) -> Result<(), String> {
-        let mut signature = Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+        let mut signature = Signature::new(self.conv);
         signature.params.push(AbiParam::new(types::I32));
         let id = self
             .om

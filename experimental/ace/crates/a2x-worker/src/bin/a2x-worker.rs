@@ -717,11 +717,17 @@ fn load_prepared_foreign(
     let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
     let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
     let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-    let manual = auto_bindgen::rust_import::to_manual_manifest(
+    let expected = if manifest.target == auto_bindgen::rust_import::F0_LINUX_TARGET {
+        auto_bindgen::rust_import::F0_LINUX_TARGET
+    } else {
+        auto_bindgen::rust_import::F0_TARGET
+    };
+    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
         &manifest,
         "f0-rust-provider/1",
         &provider_digest,
         &shim_digest,
+        expected,
     )
     .unwrap_or_else(|e| fail(&format!("a2x.foreign-manifest: {e}")));
     let rustc_identity = descriptor

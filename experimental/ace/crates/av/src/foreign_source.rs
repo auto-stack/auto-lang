@@ -294,11 +294,17 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
             let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
             let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
             let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-            let manual = auto_bindgen::rust_import::to_manual_manifest(
+            let expected = if manifest.target == auto_bindgen::rust_import::F0_LINUX_TARGET {
+                auto_bindgen::rust_import::F0_LINUX_TARGET
+            } else {
+                auto_bindgen::rust_import::F0_TARGET
+            };
+            let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
                 &manifest,
                 "f0-rust-provider/1",
                 &provider_digest,
                 &shim_digest,
+                expected,
             )
             .map_err(|e| diag("foreign.manifest", e))?;
             let rustc_identity = descriptor.rustc_identity.as_deref().ok_or_else(|| {
@@ -513,11 +519,12 @@ fn load_prepared_rust(
     let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
     let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
     let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-    let manual = auto_bindgen::rust_import::to_manual_manifest(
+    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
         &manifest,
         "f0-rust-provider/1",
         &provider_digest,
         &shim_digest,
+        expected_target,
     )
     .map_err(|e| diag("foreign.manifest", e))?;
     let rustc_identity = descriptor
@@ -864,6 +871,25 @@ fn load_prepared_c(
             format!(
                 "prepared C header source hashes to {} but the closure declares {provider_digest}",
                 ace_foreign_contract::blake3_hex(&header_source)
+            ),
+        ));
+    }
+    let header_text = std::str::from_utf8(&header_source)
+        .map_err(|e| diag("foreign.source", format!("header is not utf-8: {e}")))?;
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::c_import::C_TARGET
+    } else {
+        auto_bindgen::c_import::C_LINUX_TARGET
+    };
+    let parsed_header =
+        auto_bindgen::c_import::parse_provider_header_for_target(header_text, expected_target)
+            .map_err(|e| diag("foreign.manifest", format!("{}: {}", e.code, e.message)))?;
+    if parsed_header.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!(
+                "provider target `{}` does not match host `{expected_target}`",
+                parsed_header.target
             ),
         ));
     }

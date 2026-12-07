@@ -638,3 +638,15 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
     `bundle-b` 21 Case / 21 PASS / 0 FAIL / 21 SKIP、548.12 MiB / 574,743,952 B、准备 84.72s、`tar | ssh` 33.48s、运行 8.093s、清单 `4f71c4ee...`；
     两包去重并集与 v2 清单 90 项三端格逐行 1:1 一致，`work_leftovers: []`；`t02/bundle-seeds` `V-01..V-03` 3 PASS / 0 FAIL / 3 SKIP、`1.655s`；`--stage hello` 4/4 `0.545s`、`--stage repl` 2/2 `0.560s`、`--stage tests` 11+2 `4.092s` 全部 `exit 0`；Neg 1 `exit 2`、Neg 2 `exit 1`）。
   - Windows 同冻结提交固定组：`ace-python`、`case-ac-language-parity`、`case-a2r-language-parity`、`infra-fixed` 全部 PASS；`case-av-language-parity` 本批 **44/45 PASS**（唯一非通过为既有 Windows `torch` `infra failure`：`py.float-args.1129.torch-lr-computed`，整组 624 PASS / 348 SKIP / 1724 NOT_RUN / 1 ERROR）；`auto-lang-core` `test_cases::inventory` 7/7 PASS；`scripts/tests/test_fixed_groups.py -k linux_language` 9/9 PASS。
+
+## Linux Rust/C FFI 覆盖与普通语言语料总收口（PLAN-1272 SD-01，2026-12-08）
+
+- **本批范围与旧 VM FFI 对账**：
+  - `19_ffi/imports-callbacks.case.ad`（5 Case / **13 三端启用 / 0 跳过**：`av` 5、`ac-direct` 5、`a2r` 3）+ `19_ffi/legacy-foreign-imports.case.ad`（14 仅旧 VM Case，声明 0 项三端检查）= **19 Case / 13 三端启用 / 0 跳过 / 14 仅旧 VM Case**。
+  - Windows 旧 VM FFI 审计：`cargo test -p auto-lang --lib tests::vm_file_tests::test_19_rust_std_` **10/10 PASS**（3.22s）；`test_20_rust_ffi_001_serde_json -- --ignored` 为既有 `#[ignore]` 端到端 Rust FFI shim 未通过项；`17_cffi`（`001_strlen`/`002_math`/`003_string`）3 项 `vm-smoke` 维持 `#ignore`（`AV-ONLY-1078-1096`，owner `PLAN-1078`）。
+- **双平台实测（冻结代码提交 `72d8fd62f6`）**：
+  - Aunix `t04/bundle-ffi`（清单 `d3720f9b...`）：**13 PASS / 0 FAIL / 0 SKIP**（`av` 5/5、`ac-direct` 5/5、`a2r` 3/3，与 `t01/ledger-19-ffi.json` 逐格 1:1 `exact_match: true`，`work_leftovers: []`）；`--stage hello`/`--stage repl`/`--stage tests` 全部 `exit 0`；Neg 1（错清单摘要）`exit 2`；Neg 2（`av.parity.1093.rust-length-not-strlen` oracle `expect.exit=999999`）`exit 1`。
+  - Windows 同冻结提交固定组：`auto-bindgen` 18/18 PASS、`ace-abi` 401/401 PASS（`abi_worker_concurrent_gc_same_store` 并发负载重放 PASS）、`case-ace-m2-f0-rust-967` PASS、`ace-foreign-contract` PASS、`case-ac-language-parity` PASS、`case-a2r-language-parity` PASS、`infra-fixed` PASS、`case-av-language-parity` 本批 **5/5 PASS**（整组 624 PASS / 0 FAIL / 348 SKIP / 1 既有范围外 Windows `torch` ERROR：`py.float-args.1129.torch-lr-computed`）、`auto-lang-core --lib test_cases::inventory` 7/7 PASS、`ace-native --lib` 42/42 PASS、`scripts/tests/test_fixed_groups.py -k linux_language` 9/9 PASS。
+- **全语言语料总收口总账（`language.suite.ad` SHA-256 `4c051302434046d5ae08527cf8d90d4fd0f48ae2ba3512206ec9e348f5447fe1`，44 份 canonical 作者文件，0 未归属）**：
+  - **总计**：**715 Case** / **1,812 项三端检查**（**1,697 RUN** + **115 SKIP**，均保留原合同 owner） / **70 个仅旧 VM Case**（`18_metadata` 2、`23_stdlib` 54、`19_ffi` 14）。
+  - **覆盖批次**：`PLAN-1181`（首批）+ `PLAN-1251`（A 批）+ `PLAN-1258..1272`（全部 15 批）双平台全部闭合，完成面向 Iced/wgpu 与 AGE 的语言及 Rust/C FFI 双平台签章。来源见 [PLAN-1272](../../plans/archive/1272-ace-linux-language-ffi-closeout.md)。
