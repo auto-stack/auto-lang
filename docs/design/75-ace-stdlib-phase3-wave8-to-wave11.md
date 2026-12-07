@@ -1,6 +1,6 @@
 # Design 75: ACE 标准库三期演进——全后端 L1 对齐、高阶协议与 MCU/CAP 弹性体系（Wave 8 – Wave 11）
 
-- **状态**: `active`（2026-12-07 建档；按用户裁定优先推进 **Wave 8 全后端 L1 对齐与 A2PY/A2C/A2TS 闭环**，Wave 9–11 依次规划）
+- **状态**: `active`（2026-12-07 建档；**Wave 8 `PLAN-1255..1257` 已取号建档 `drafting`**，Wave 9–11 依次规划）
 - **日期**: 2026-12-07
 - **前置基线**:
   - [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4）](72-ace-modular-stdlib-evolution.md)（`archived`，11/11 计划落主，61 模块基线）
@@ -32,9 +32,9 @@
 
 | 波次 | 方向 | 核心交付物 | 主要解锁目标 | 状态与优先级 |
 |---|---|---|---|---|
-| **Wave 8** | **8-A · `A2PY` L1 157/157 齐平** | 补齐 `ace-a2x-python` 运行时全部 157 个 `PLATFORM_SOURCE_OPS`（映射 Python 标准库 `threading`/`socket`/`ctypes`/`os`/`select`），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列并同步 `stdlib_matrix_audit_1235` | 让 `A2PY` 覆盖全部 97 个标准库模块 | **`planned`（首推优先，待取号）** |
-| **Wave 8** | **8-B · `A2C` & `A2TS` 纳入矩阵与清债** | 清理 `ace-a2x-c` `CERTIFICATION_C_RUNTIME_SHA256` 与 `a2ts` `D-1066-A2TS-GOLDEN` 既有债；把 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node）并升级矩阵 | 扩展六端矩阵为全后端无死角 | **`planned`（首推优先，待取号）** |
-| **Wave 8** | **8-C · `macOS` 平台腿与 `AV/C` 扩展** | 新增 `std.sysplat_mac`（`kqueue`/Mach 时钟/POSIX 扩展）并将 `AV/C` 扩展至 `thread`/`udp`/`ipc`/`dns`/`dl` | 补齐 Darwin 平台与 C Provider L1 全量对称 | **`planned`（优先，待取号）** |
+| **Wave 8** | **[PLAN-1255 · 8-A `A2PY` L1 157/157 齐平](../plans/1255-m2-a2py-l1-157-platform-ops-parity.md)** | 补齐 `ace-a2x-python` 运行时全部 157 个 `PLATFORM_SOURCE_OPS`（映射 Python 标准库 `threading`/`socket`/`ctypes`/`os`/`select`），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列并同步 `stdlib_matrix_audit_1235` | 让 `A2PY` 覆盖全部 97 个标准库模块 | **`drafting（0/7 已建档，首推优先）`** |
+| **Wave 8** | **[PLAN-1256 · 8-B `A2C` & `A2TS` 纳入矩阵与清债](../plans/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md)** | 清理 `ace-a2x-c` `CERTIFICATION_C_RUNTIME_SHA256` 与 `a2ts` `D-1066-A2TS-GOLDEN` 既有债；把 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node）并升级矩阵 | 扩展六端矩阵为全后端无死角 | **`drafting（0/7 已建档，首推优先）`** |
+| **Wave 8** | **[PLAN-1257 · 8-C `macOS` 平台腿与 `AV/C` 扩展](../plans/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md)** | 新增 `std.sysplat_mac`（Darwin 平台腿）并将 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | 补齐 Darwin 平台与 C Provider L1 全量对称 | **`drafting（0/7 已建档，优先）`** |
 | **Wave 9** | **9-A · 主流文本与文档格式** | `std.yaml`（YAML 1.2 核心子集）、`std.xml`（流式 XML 1.0 + 命名空间）、`std.toml`（完整 TOML v1.0 读写）、`std.mime`（MIME / `multipart/form-data`） | 补齐配置文件、Web 与文档交换格式 | `planned` |
 | **Wave 9** | **9-B · 精确数值与科学计算** | `std.bigint`（任意精度整数 + 模幂）、`std.decimal`（精确十进制小数）、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | 金融计费、RSA 自举与数值计算 | `planned` |
 | **Wave 9** | **9-C · 现代传输与认证协议** | `std.protobuf`（Protobuf v3 线编码）、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | 现代 RPC、高吞吐压缩与身份令牌 | `planned` |
