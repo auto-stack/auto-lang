@@ -51,7 +51,7 @@
 | **Wave 12** | **[PLAN-1288 · 12-C L1 系统与宿主模块 AutoDown 语料迁移](../plans/archive/1288-m2-wave12c-l1-sys-autodown-corpus.md)** | 将 `file`/`fs`/`fsx`/`process`/`env`/`time`/`rand`/`http`/`netpoll`/`udp`/`ipc`/`dns`/`thread`/`atomic`/`signal`/`tty`/`info`/`dl`/`path`（19/19）沉淀为 `sys/*.case.ad` 语料（`av` + `core_a2x` 跨 `av`/`a2r`/`a2py` 全绿） | 为 Native / A2R / A2PY 提供统一 L1 契约验收标准 | **`archived（6/6 已完成，Wave 12 3/3 收官）`** |
 | **Wave 13** | **[PLAN-1289 · 13-A AV/C L1 高级系统原语补齐](../plans/archive/1289-m2-wave13a-avc-l1-system-primitives.md)** | 在 `stdlib/ace/avc/` 补齐 `fsx`/`info`/`tty`/`signal`/`atomic` 与 `process` 管道（13→18 模块），真实 C DLL 全绿 | 缩小 `AV/C` 与 `ACE/Native` 的系统原语差距 | **`archived（6/6 已完成，18 AV/C 模块全绿）`** |
 | **Wave 13** | **[PLAN-1290 · 13-B AV/Rust L1 并发/网络/系统齐平](../plans/archive/1290-m2-wave13b-avrs-l1-parity.md)** | 在 `stdlib/ace/avrs/` 补齐 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（12→22 模块，保留 `tls`） | 消除 `AV/Rust` 与 `AV/C` 的不对称缺口 | **`archived（6/6 已完成，22 AV/Rust 模块全绿）`** |
-| **Wave 13** | **13-C · AV/C & AV/Rust 网络/HTTP 闭环与矩阵齐平** | 补齐 `AV/C` 与 `AV/Rust` 的 `netpoll` 与 `http`（Client/Server）关键路径，接入 Wave 12 `stdlib.suite.ad` 同源验证并升级 `ace-six-backend-matrix.md §2` | 实现 Native / C-FFI / Rust-FFI 三套标准库 L1 能力面真正齐平 | `planned` |
+| **Wave 13** | **[PLAN-1291 · 13-C AV/C & AV/Rust 网络/HTTP 闭环与矩阵齐平](../plans/archive/1291-m2-wave13c-avc-avrs-netpoll-http-parity.md)** | 补齐 `AV/C`（20 模块）与 `AV/Rust`（24 模块）的 `netpoll` 与 `http` loopback 关键路径，接入 `stdlib_autodown_1291_ffi_parity_coverage` 并升级 `ace-six-backend-matrix.md §2` | 实现 Native / C-FFI / Rust-FFI 三套标准库 L1 能力面真正齐平 | **`archived（6/6 已完成，Wave 13 3/3 收官）`** |
 
 ---
 

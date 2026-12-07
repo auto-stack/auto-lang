@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1291
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave13c-avc-avrs-netpoll-http-parity
 author: []
 created_at: 2026-12-07
@@ -27,7 +27,7 @@ affects:
   - experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -50,12 +50,18 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1291/auto-lang`（分支 `plan-1291-dev`）及 `D:/autostack/plan-artifacts/plan-1291/`。
-- [ ] `T-02`: (`work`) 在 `stdlib/ace/avc/` 与 `stdlib/ace/avrs/` 新增 `netpoll` 与 `http`（`.at` + `.c.at`/`.rs.at`）。
-- [ ] `T-03`: (`work`) 更新 `avc_1219.rs`、`avrs_l1_1290.rs`、`ffi/avc_avrs_l1_parity.case.ad`、`stdlib_autodown_runner_1286.rs`、`ace-six-backend-matrix.md` 并重新生成 `ace-stdlib-api-reference.md`。
-- [ ] `T-04`: (`work`) 跑通 `ace-abi`（`avc_1219`、`wave13`）、`ace-av`（`stdlib_autodown_`、`stdlib_matrix_audit_1235`）与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1291`、同步 Design 75 与 Roadmap §45（Wave 13 3/3 收官）、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1291`。
+- [x] `T-02`: (`work`) 在 `stdlib/ace/avc/` 与 `stdlib/ace/avrs/` 新增 `netpoll` 与 `http`（`.at` + `.c.at`/`.rs.at`）。
+- [x] `T-03`: (`work`) 更新 `avc_1219.rs`、`avrs_l1_1290.rs`、`ffi/avc_avrs_l1_parity.case.ad`、`stdlib_autodown_runner_1286.rs`、`ace-six-backend-matrix.md` 并重新生成 `ace-stdlib-api-reference.md`。
+- [x] `T-04`: (`work`) 跑通 `ace-abi`（`avc_1219`、`wave13`）、`ace-av`（`stdlib_autodown_`、`stdlib_matrix_audit_1235`）与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1291`、同步 Design 75 与 Roadmap §45（Wave 13 3/3 收官）、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1291`。
 
 ## 复审记录
 
 - `stage: new` | `plan_id: PLAN-1291` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review` | `commit: 7212c17754`:
+  - `avc_1219`: PASS (3/3: 20 `avc` modules + `wave13a_avc_l1_1289` + `avc_1219_v02`)
+  - `wave13`: PASS (3/3: `wave13a_avc_l1_1289`, `wave13b_avrs_l1_1290`, `wave13c_avc_avrs_net_http_1291`, `1.55s`)
+  - `stdlib_autodown_`: PASS (4/4: `1286` universal corpus 13 cases, `1287` 84/84 pure, `1288` 19/19 sys, `1291` FFI parity `avc=20` / `avrs=24`)
+  - `stdlib_matrix_audit_1235`: PASS (3/3, `modules=129`, `gen_ace_stdlib_api_docs.py --check` `137689 bytes`, `2.12s`)
+  - `cargo t ace-stdlib`: PASS
