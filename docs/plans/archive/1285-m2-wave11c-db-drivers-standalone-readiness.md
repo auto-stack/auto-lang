@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1285
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave11c-db-drivers-standalone-readiness
 author: []
@@ -57,13 +57,22 @@ total_steps: 7
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1285/auto-lang`（分支 `plan-1285-dev`）及 `D:/autostack/plan-artifacts/plan-1285/`。
-- [ ] `T-02`: (`work`) 编写 `stdlib/ace/asm/pgwire.at` 与 `stdlib/ace/avc/sqlite_c.{at,c.at}`。
-- [ ] `T-03`: (`work`) 接线 `stdlib.rs`、`source-query`、`ace-six-backend-matrix.md`、`stdlib_a2c_a2ts_1256.rs`，并运行 `gen_ace_stdlib_api_docs.py`。
-- [ ] `T-04`: (`work`) 改造 `crates/auto-lang-core/src/stdlib_assembly/loader.rs` 增加 `exe` 同级 `stdlib/auto` 优先与 `AUTO_STDLIB_NO_DEV_FALLBACK` 门控及仓外重定位单测，更新 `ace-domain-migration-readiness.md §4`。
-- [ ] `T-05`: (`work`) 编写 `wave11c_db_standalone_1285.rs` 并跑通全量验证门禁。
-- [ ] `T-06`: (`review`) 独立复审。
-- [ ] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1285`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1285`。
+- [x] `T-02`: (`work`) 编写 `stdlib/ace/asm/pgwire.at` 与 `stdlib/ace/avc/sqlite_c.{at,c.at}`。
+- [x] `T-03`: (`work`) 接线 `stdlib.rs`、`source-query`、`ace-six-backend-matrix.md`、`stdlib_a2c_a2ts_1256.rs`，并运行 `gen_ace_stdlib_api_docs.py`。
+- [x] `T-04`: (`work`) 改造 `crates/auto-lang-core/src/stdlib_assembly/loader.rs` 增加 `exe` 同级 `stdlib/auto` 优先与 `AUTO_STDLIB_NO_DEV_FALLBACK` 门控及仓外重定位单测，更新 `ace-domain-migration-readiness.md §4`。
+- [x] `T-05`: (`work`) 编写 `wave11c_db_standalone_1285.rs` 并跑通全量验证门禁。
+- [x] `T-06`: (`review`) 独立复审。
+- [x] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1285`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1285`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1285` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review/merge` | 代码提交 `54973ea95e`（rebase 后 `--ff-only` 合入 `master`）：
+  - `gen_ace_stdlib_api_docs.py --check`：OK（`134224 bytes`）。
+  - `cargo test -p auto-lang-core stdlib_assembly::loader`：PASS。
+  - `cargo test -p ace-core stdlib::tests`：4/4 PASS。
+  - `cargo test -p ace-abi --test conformance avc_1219`：PASS（13 个 AV/C 模块含 `sqlite_c` 实编 Windows DLL 并实跑 `CREATE/INSERT/SELECT/CLOSE`）。
+  - `wave11c_db_standalone_1285`：PASS（`wave11c_pgwire AC PE_BYTES=518144 <= 524288`，`AV`/`AC`/`A2R`/`A2PY`/`A2C`/`A2TS` 六端全绿，零 OS DLL）。
+  - `stdlib_matrix_audit_1235`：3/3 PASS（`modules=129`）。
+  - `stdlib_1256_all_`：PASS（`84/84` `stdlib_assembled_files`）。
+  - `cargo t ace-stdlib`：PASS。
