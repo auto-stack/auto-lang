@@ -260,6 +260,15 @@ pub fn run_check_observed(
     // constructs; without the list a capability verdict cannot be made).
     if let Some(av) = check.options.probe_av.as_ref() {
         request["caps"] = serde_json::json!(av.caps);
+        if let Some(foreign) = &av.foreign {
+            if let Ok(root) = std::env::var("ACE_AV_PROVIDER_ROOT") {
+                request["foreign"] = serde_json::json!({
+                    "kind": foreign.kind,
+                    "provider": foreign.provider,
+                    "artifact_root": root,
+                });
+            }
+        }
     }
     if case.files.len() > 1 {
         request["project"] = serde_json::json!({
@@ -505,6 +514,21 @@ fn option_gap_from(
         });
     }
     if let Some(foreign) = &av.foreign {
+        if foreign.kind == "python" || foreign.provider == "py" {
+            return Some(GapNote {
+                family: "ffi",
+                code: "AC-SCOPE-PYTHON".into(),
+                owner: "PLAN-1164",
+                detail: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)".into(),
+            });
+        }
+        if matches!(
+            (foreign.kind.as_str(), foreign.provider.as_str()),
+            ("rust", "f0_text") | ("c", "parity1093_c")
+        ) && std::env::var_os("ACE_AV_PROVIDER_ROOT").is_some()
+        {
+            return None;
+        }
         return Some(GapNote {
             family: "ffi",
             code: "gen1.option.foreign".into(),

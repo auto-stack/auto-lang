@@ -36,6 +36,7 @@ use app.base_ir.list_new_instruction
 use app.base_ir.list_place_instruction
 use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
+use app.base_ir.foreign_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
 use app.base_ir.global_take_instruction
@@ -357,6 +358,18 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
             let actual = lane_at(slots, owner, paged_get(operands, second + index))
             if (actual != expected) { return invalid_mir_type() }
             mask = mask / 2
+            index = index + 1
+        }
+        return 0
+    }
+    if (op == foreign_call_instruction()) {
+        if (detail < 0 || detail > 255) { return invalid_mir_type() }
+        if (second < 0 || second > paged_len(operands) - detail) { return invalid_mir_reference() }
+        if (!account(fuel, deadline, detail)) { return bind_budget() }
+        var index = 0
+        for (index < detail) {
+            let actual = lane_at(slots, owner, paged_get(operands, second + index))
+            if (actual < 0) { return actual }
             index = index + 1
         }
         return 0
@@ -959,7 +972,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                         i = i + 1
                     }
                 }
-                if (op == call_instruction() || op == aggregate_instruction() || op == platform_call_instruction() || op == call_closure_instruction()) {
+                if (op == call_instruction() || op == aggregate_instruction() || op == platform_call_instruction() || op == call_closure_instruction() || op == foreign_call_instruction()) {
                     let begin = paged_get(instrs, at + 4)
                     let count_args = paged_get(instrs, at + 5)
                     if (!account(fuel, deadline, count_args)) { return bind_budget() }

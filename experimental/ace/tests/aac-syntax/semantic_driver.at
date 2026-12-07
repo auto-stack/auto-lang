@@ -47,6 +47,7 @@ use app.factory.append_ct_entry
 use app.factory.ct_entry_name
 use app.factory.invalid_ct_entry
 use app.core_hir.checked_core_atom
+use app.core_hir.checked_core_atom_with_foreign
 use app.core_hir.hir_owner_error
 use app.core_hir.hir_initialization_error
 use app.core_hir.hir_mutability_error
@@ -100,6 +101,7 @@ use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
 use app.typecheck.mut_receiver_place_error
 use app.foreign_contract.admit_foreign_provider
+use app.foreign_contract.admit_foreign_provider_with_spans
 use app.foreign_contract.foreign_authority_error
 use app.foreign_contract.foreign_callback_error
 use app.foreign_contract.foreign_handle_error
@@ -460,7 +462,16 @@ fn collect_literal_facts(pg List<int>, ast List<List<int>>, src List<List<int>>,
     return 0
 }
 
-fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, pending List<List<int>>, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) Str {
+fn has_non_foreign_pending(pending List<List<int>>) bool {
+    var at = 0
+    for (at < paged_len(pending)) {
+        if (paged_get(pending, at) != pending_foreign()) { return true }
+        at = at + deferred_stride()
+    }
+    return false
+}
+
+fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, pending List<List<int>>, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64) Str {
     var at = 0
     for (at < paged_len(pending)) {
         let row = paged_get(pending, at + 1)
@@ -473,6 +484,9 @@ fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
         if (language_name != "rs" && language_name != "c") { return "pending" }
         at = at + deferred_stride()
     }
+    if (caps_stated() && !cap_granted("foreign.scalar")) {
+        return "ERROR source.foreign-capability " + location(ast, paged_get(pending, 1), bases) + " resolve foreign import requires foreign.scalar capability\n"
+    }
     let path = get("AAC1047_FOREIGN_PATH")
     let authority = get("AAC1047_FOREIGN_AUTHORITY")
     if (path.len() == 0) { return "pending" }
@@ -483,14 +497,22 @@ fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
     is page_flat {
         Some(bytes) -> {
             let page = paged_from_flat(bytes)
-    at = 0
+            var bi = 0
+            for (bi < paged_len(page)) {
+                paged_push(foreign_page, paged_get(page, bi))
+                bi = bi + 1
+            }
+            at = 0
             for (at < paged_len(pending)) {
                 let row = paged_get(pending, at + 1)
                 let token = child_with_role(pg, ast, links, row, "provider")
                 let provider = spelling(src, ast, token)
                 let language = spelling(src, ast, child_with_role(pg, ast, links, row, "lang"))
-                let status = admit_foreign_provider(page, authority.clone(), provider, language, source_id(ast, row), names, signatures, layouts, fuel, deadline)
+                let status = admit_foreign_provider_with_spans(page, authority.clone(), provider, language, source_id(ast, row), names, signatures, layouts, foreign_decls, fuel, deadline)
                 if (status != 0) {
+                    if (status == foreign_provider_error() && caps_stated()) {
+                        return "ERROR source.use-rs.provider " + location(ast, token, bases) + " resolve foreign provider is not admitted\n"
+                    }
                     return "ERROR " + diagnostic_name(status) + " " + location(ast, token, bases) + "\n"
                 }
                 at = at + deferred_stride()
@@ -594,9 +616,11 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     var foreign_names = paged_new()
     var foreign_signatures = paged_new()
     var foreign_layouts = paged_new()
+    var foreign_page = paged_new()
+    var foreign_decls = paged_new()
     let hir_mode = get("AAC1047_HIR")
     if (paged_len(pending) > 0) {
-        let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, fuel, deadline)
+        let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, foreign_page, foreign_decls, fuel, deadline)
         if (imports == "pending") {
             let report = declaration_report(ast, src, bases, metadata, pending)
             if (hir_mode == "facts") { return freeze_report(src, bases, modules, "", report, fuel, deadline) }
@@ -665,7 +689,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             }
         }
         if (hir_mode.len() > 0 && hir_mode != "facts") {
-            if (paged_len(pending) > 0) {
+            if (has_non_foreign_pending(pending)) {
                 return type_report(ast, bases, facts, types) + declaration_report(ast, src, bases, metadata, pending)
             }
             if (hir_mode == "admit-globals") {
@@ -690,7 +714,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             var entry_name = "main"
             if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
             var globals_out = List<Str>.new()
-            let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name, globals_out)
+            let document = checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, foreign_signatures, foreign_page, foreign_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
             }

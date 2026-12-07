@@ -80,6 +80,7 @@ pub fn variant_guard_instruction() int { return 41 }
 pub fn variant_project_instruction() int { return 42 }
 pub fn numeric_conversion_instruction() int { return 0x3A }
 pub fn platform_call_instruction() int { return 0x3C }
+pub fn foreign_call_instruction() int { return 0x36 }
 // PLAN-1142 T-05: module global cells (PLAN-960 wire opcodes 0x38/0x39).
 // GLOBAL_GET writes the cell into `dst`; GLOBAL_SET stores the `second`
 // operand slot into the `first` cell index (its `dst` word is unused, the

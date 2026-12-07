@@ -10,6 +10,7 @@ use app.paged.paged_utf8_valid
 use app.atom_data.parse_transport_arena
 use app.atom_data.validate_transport_arena
 use app.base_abc.encode_base_abc
+use app.base_abc.encode_base_abc_with_foreign
 use app.base_ir.aggregate_instruction
 use app.base_ir.block_stride
 use app.base_ir.call_instruction
@@ -94,6 +95,8 @@ use app.core_records.enum_arm_payload
 use app.core_records.enum_is_single_payload
 use app.core_ops.option_project_op
 use app.core_ops.platform_call_op
+use app.core_ops.foreign_call_op
+use app.binding.external_signature
 use app.core_ops.create_closure_op
 use app.core_ops.env_get_op
 use app.core_ops.call_closure_op
@@ -820,6 +823,7 @@ fn eval_result(op int, lane int) bool {
     if (op == console_print_op() || op == console_eprint_op()) { return lane == unit_type() }
     if (sched_effect_op(op)) { return lane == unit_type() }
     if (op == platform_call_op()) { return lane == integer_type() }
+    if (op == foreign_call_op()) { return true }
     // Discarding an owned element removed from a list would lose its
     // transfer. Copyable scalar elements have no owned payload.
     return op == list_remove_op() && (numeric_type(lane) || lane == boolean_type() || lane == char_type())
@@ -1688,7 +1692,7 @@ fn node_is_wrapper(pg List<int>, ast List<List<int>>, links List<List<int>>, row
     return row
 }
 
-fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
+fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     // Expression ids are source rows plus the synthetic ranges the lowering
     // allocates above them (boolean literal operands, global accessors and
@@ -2347,6 +2351,15 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         let status = lower_positional_arguments(pg, ast, links, expressions, args, row, platform_args_word(operation) / 256, fuel, deadline)
                         if (status != 0) { return failed(errors, row, status) }
                         register_call(exprs, expr_pos, expressions, result, row, owner, platform_call_op(), t, operation)
+                        row = row - 1
+                        continue
+                    }
+                    let fsig = external_signature(paged_get(uses, callee))
+                    if (fsig >= 0) {
+                        let param_count = paged_get(foreign_signatures, fsig + 1)
+                        let status = lower_positional_arguments(pg, ast, links, expressions, args, row, param_count, fuel, deadline)
+                        if (status != 0) { return failed(errors, row, status) }
+                        register_call(exprs, expr_pos, expressions, result, row, owner, foreign_call_op(), t, fsig)
                         row = row - 1
                         continue
                     }
@@ -3618,7 +3631,7 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && op != foreign_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
     append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
     append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
@@ -4196,7 +4209,7 @@ fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && op != foreign_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (dup > 0) {
         expression = clone_effect(exprs, expr_pos, args, owner, clone, expression)
         if (expression < 0) { return hir_unsupported() }
@@ -5138,10 +5151,10 @@ fn def_lane_of(records List<List<int>>, fn_lane int) int {
     return paged_get(records, shape + 4)
 }
 
-fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
+fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
 
     var expressions = paged_new()
-    let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, fuel, deadline, errors, script, script_value)
+    let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
     if (lowered != 0) { return lowered }
     // A valueless script that also declares `main` is only a container for
     // its module cells; the function is the entry (PLAN-1142 T-04).
@@ -6054,6 +6067,22 @@ fn verify_platform_call(views List<List<int>>, exprs List<List<int>>, args List<
         if (mask % 2 == 1) { lane = text_view_type() }
         if (paged_get(exprs, source + 3) != lane) { return hir_type_error() }
         mask = mask / 2
+        index = index + 1
+    }
+    return 0
+}
+
+fn verify_foreign_call(views List<List<int>>, exprs List<List<int>>, args List<List<int>>, position int, fuel List<int>, deadline i64) int {
+    let owner = paged_get(exprs, position + 1)
+    var range = scratch()
+    index_range(views, view_arg(), paged_get(exprs, position), range)
+    let count = range.get(1)
+    if (!has_budget(fuel, deadline, count + 1)) { return bind_budget() }
+    var index = 0
+    for (index < count) {
+        let arg = paged_get(views, range.get(0) + index)
+        let source = index_first(views, view_expr(), paged_get(args, arg + 1))
+        if (source < 0 || source == position || paged_get(exprs, source + 1) != owner || paged_get(args, arg + 2) != index) { return hir_reference_error() }
         index = index + 1
     }
     return 0
@@ -7150,6 +7179,7 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
             status = verify_valueless(views, args, row, g_off >= 0 && paged_get(layouts, g_off + 1) == type_id && paged_get(layouts, g_off + 2) == 1)
         }
         if (op == platform_call_op()) { status = verify_platform_call(views, exprs, args, position, fuel, deadline) }
+        if (op == foreign_call_op()) { status = verify_foreign_call(views, exprs, args, position, fuel, deadline) }
         if (op == create_closure_op()) { status = verify_closure_creation(views, defs, parameters, records, type_id, data, fuel, deadline) }
         if (op == call_closure_op()) { status = verify_closure_call(views, records, exprs, args, position, fuel, deadline) }
         if (binary_op(op)) {
@@ -7461,6 +7491,10 @@ fn emit_expr_line(expr int, op int, type_id int, data int, args List<List<int>>,
     if (op == platform_call_op()) {
         form = "call"
         fields = "callee: " + ref_text("hd", data) + "; " + write_mapped_arguments(args, expr, "eval_args", "bindings", "param")
+    }
+    if (op == foreign_call_op()) {
+        form = "call"
+        fields = "callee: " + ref_text("fd", data) + "; " + write_mapped_arguments(args, expr, "eval_args", "bindings", "param")
     }
     if (op == create_closure_op()) {
         form = "create_closure"
@@ -7819,7 +7853,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "semi" || entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
+                let item_form = entry_form == "semi" || entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "use-rs-item" || entry_form == "use-c-item" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }
@@ -7827,7 +7861,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
         }
         return globals > 0
     }
-    return node_kind == "fn-item" || node_kind == "type-item" || node_kind == "use-item-p"
+    return node_kind == "fn-item" || node_kind == "type-item" || node_kind == "use-item-p" || node_kind == "use-rs-item" || node_kind == "use-c-item"
 }
 
 // Global declarations keep their module initialization order. A single
@@ -7897,7 +7931,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     continue
                 }
                 let item_form = kind(pg, ast, entry)
-                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item-p" || item_form == "enum-item" || item_form == "public-item") {
+                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item-p" || item_form == "use-rs-item" || item_form == "use-c-item" || item_form == "enum-item" || item_form == "public-item") {
                     statement = next_sibling(links, statement)
                     continue
                 }
@@ -8086,7 +8120,7 @@ fn reachable_definitions(defs List<List<int>>, exprs List<List<int>>, selected L
     return index
 }
 
-fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, fuel List<int>, deadline i64, control int, entry_name Str) int {
+fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, control int, entry_name Str) int {
     var entry = -1
     var at = 0
     for (at < paged_len(defs)) {
@@ -8171,10 +8205,10 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
         if (family_lane != integer_type() && family_lane != boolean_type()) { cell_family = 1 }
         family_at = family_at + global_layout_stride()
     }
-    if (control == 12) { return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family) }
+    if (control == 12) { return encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family) }
     let verified = verify_base(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline)
     if (verified != 0) { return verified }
-    let encoded = encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family)
+    let encoded = encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family)
     if (encoded != 0) { return encoded }
     // PLAN-1142 T-05: the ABC wire carries no cell table (PLAN-960 keeps
     // module cells on the linked program), so the caller learns the cells and
@@ -8216,7 +8250,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     return encoded
 }
 
-pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
+pub fn checked_core_atom_with_foreign(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, foreign_signatures List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
     var module_id = 0
     var script = -1
     var script_value = -1
@@ -8269,7 +8303,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
     }
     let retagged = retag_enum_lanes(pg, ast, links, types, facts, fuel, deadline)
     if (retagged == bind_budget()) { return "" }
-    let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, fuel, deadline, errors, script, script_value)
+    let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
     if (status != 0) { return "" }
     if (find_row(exprs, 5, option_fallback_op(), 2) >= 0) {
         var normalized = paged_new()
@@ -8308,7 +8342,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
             if (control >= 4) {
                 // PLAN-1142 T-05: module globals ride the wire's cell
                 // opcodes, so the base MIR profile no longer refuses them.
-                let status = emit_base_mir(pg, abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, fuel, deadline, control, entry_name)
+                let status = emit_base_mir(pg, abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, foreign_page, foreign_decls, fuel, deadline, control, entry_name)
                 if (status != 0) {
                     failed(errors, 0, status)
                     return ""
@@ -8320,6 +8354,13 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
         None -> { errors.set(0, source_origin(row_count(ast), errors.get(0))) }
     }
     return ""
+}
+
+pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
+    var empty_sigs = paged_new()
+    var empty_page = paged_new()
+    var empty_decls = paged_new()
+    return checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, empty_sigs, empty_page, empty_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
 }
 
 fn verify_transport(bytes List<List<int>>, layouts List<List<int>>, names List<List<int>>, rows int, module_path Str, fuel List<int>, deadline i64) int {

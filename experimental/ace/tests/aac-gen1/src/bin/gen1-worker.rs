@@ -132,6 +132,15 @@ fn run_request(line: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     });
+    let foreign = match req.get("foreign") {
+        Some(fv) => match serde_json::from_value::<ace_av::foreign_source::ForeignSpec>(fv.clone()) {
+            Ok(spec) => Some(spec),
+            Err(detail) => {
+                return respond(json!({"kind": "failure", "code": "gen1.request", "detail": format!("invalid foreign spec: {detail}")}));
+            }
+        },
+        None => None,
+    };
     match run_chain(
         Path::new(prep_dir),
         Path::new(source_path),
@@ -139,6 +148,7 @@ fn run_request(line: &str) -> String {
         budget_ms,
         &observe,
         caps.as_deref(),
+        foreign.as_ref(),
     ) {
         Ok(Chain::Ran {
             code,
@@ -533,6 +543,7 @@ fn run_chain(
     budget_ms: u32,
     observe: &Observe,
     caps: Option<&str>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
 ) -> Result<Chain, (&'static str, String)> {
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
@@ -603,6 +614,44 @@ fn run_chain(
     // PLAN-1142 T-05: the compile transcript carries the module cells and the
     // initializer order (the ABC wire itself carries no cell table).
     let globals_path = work.join("globals.txt");
+    let foreign_art = if let Some(spec) = foreign {
+        if spec.kind == "python" || spec.provider == "py" {
+            return Err((
+                "gen1.scope.foreign-python",
+                "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes".into(),
+            ));
+        }
+        #[cfg(windows)]
+        {
+            Some(ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
+                let code = diag
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("foreign.prepared");
+                let msg = diag
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("prepared foreign provider error");
+                ("gen1.foreign", format!("{code}: {msg}"))
+            })?)
+        }
+        #[cfg(not(windows))]
+        {
+            return Err(("gen1.foreign", "prepared foreign providers require Windows".into()));
+        }
+    } else {
+        None
+    };
+    let foreign_decls_info = if let Some(ref art) = foreign_art {
+        let decls_path = work.join("foreign-decls.json");
+        let decls_bytes = serde_json::to_vec(art.admitted.source_declarations_ref())
+            .map_err(|e| ("gen1.foreign", format!("serialize foreign decls: {e}")))?;
+        let authority = blake3::hash(&decls_bytes).to_hex().to_string();
+        std::fs::write(&decls_path, &decls_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
+        Some((decls_path, authority))
+    } else {
+        None
+    };
 
     // 1. Gen1 compile (mir) — the Auto pipeline is the authority.
     //
@@ -650,6 +699,10 @@ fn run_chain(
     if let Some(caps) = caps {
         cmd.env("AAC1147_CAPS", caps);
         cmd.env("AAC1147_CAPS_STATED", "1");
+    }
+    if let Some((ref decls_path, ref authority)) = foreign_decls_info {
+        cmd.env("AAC1047_FOREIGN_PATH", decls_path)
+            .env("AAC1047_FOREIGN_AUTHORITY", authority);
     }
     if let Some(project) = project {
         cmd.env("AAC1047_PROJECT", &project.root)
@@ -751,6 +804,40 @@ fn run_chain(
     } else {
         0
     };
+    let (foreign_cfg_info, foreign_hash_opt) = if let Some(ref art) = foreign_art {
+        let canonical_dll = art
+            .runtime_dll
+            .canonicalize()
+            .map_err(|e| ("gen1.foreign", format!("canonicalize provider dll: {e}")))?;
+        let dll_bytes =
+            std::fs::read(&canonical_dll).map_err(|e| ("gen1.foreign", format!("read provider dll: {e}")))?;
+        let library_hash: [u8; 32] = *blake3::hash(&dll_bytes).as_bytes();
+        let manifest = art.admitted.manifest().clone();
+        let contract_digest = manifest
+            .contract_digest()
+            .map_err(|e| ("gen1.foreign", format!("contract digest: {e}")))?;
+        let exports = manifest
+            .declarations
+            .iter()
+            .flat_map(|d| std::iter::once(d.symbol.clone()).chain(d.context_symbol.clone()))
+            .collect::<std::collections::BTreeSet<_>>();
+        let cfg = ace_aac_bridge::ForeignConfig {
+            library: canonical_dll,
+            library_hash,
+            contract_digest,
+            provider_digest: art.admitted.provider_digest().to_string(),
+            exports,
+            manifest,
+        };
+        let cfg_path = work.join("foreign-config.json");
+        let cfg_bytes =
+            serde_json::to_vec(&cfg).map_err(|e| ("gen1.foreign", format!("serialize foreign config: {e}")))?;
+        let cfg_hash: [u8; 32] = *blake3::hash(&cfg_bytes).as_bytes();
+        std::fs::write(&cfg_path, &cfg_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
+        (Some((cfg_path, cfg_hash)), Some(cfg_hash))
+    } else {
+        (None, None)
+    };
     let request = ace_aac_bridge::Request {
         id: source_digest.as_bytes()[..16]
             .try_into()
@@ -778,12 +865,17 @@ fn run_chain(
             lang_nonce,
         },
         capabilities: module.capabilities.clone(),
-        external_provider: None,
+        external_provider: foreign_hash_opt,
         globals: wire_globals,
         initializers,
     };
-    let bridge =
+    let mut bridge =
         ace_aac_bridge::Client::new(&bridge_exe).map_err(|e| ("gen1.bridge", e.to_string()))?;
+    if let Some((ref cfg_path, cfg_hash)) = foreign_cfg_info {
+        bridge = bridge
+            .with_foreign_provider(cfg_path, cfg_hash)
+            .map_err(|e| ("gen1.bridge", e.to_string()))?;
+    }
     let (response, bytes) = bridge
         .run(&request, &abc)
         .map_err(|e| ("gen1.bridge", e.to_string()))?;
@@ -813,8 +905,11 @@ fn run_chain(
     }
 
     // 3. Link + 4. run the real PE.
-    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+    let mut libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen1.link", detail))?;
+    if let Some(ref art) = foreign_art {
+        libraries.push(art.import_lib.clone());
+    }
     let library_digests = libraries
         .iter()
         .map(|path| file_digest(path))
@@ -840,6 +935,13 @@ fn run_chain(
     let image_digest = file_digest(&image.exe_path).map_err(|e| ("gen1.link", e.to_string()))?;
     let link_receipt =
         file_digest(&image.receipt_path).map_err(|e| ("gen1.link", e.to_string()))?;
+    if let Some(ref art) = foreign_art {
+        if let Some(pe_dir) = image.exe_path.parent() {
+            let staged_dll = pe_dir.join(&art.runtime_dll_name);
+            std::fs::copy(&art.runtime_dll, &staged_dll)
+                .map_err(|e| ("gen1.link", format!("stage provider dll: {e}")))?;
+        }
+    }
     let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(&image.exe_path)]);
     spec.tree_scope = TreeScope::ProcessTree;
     // Only the collections runtime's entry wrapper carries the PLAN-919

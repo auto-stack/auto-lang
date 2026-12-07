@@ -175,6 +175,7 @@ pub fn sched_await_op() int { return 81 }
 pub fn sched_recv_op() int { return 82 }
 pub fn sched_port_op() int { return 83 }
 pub fn sched_stopping_op() int { return 84 }
+pub fn foreign_call_op() int { return 85 }
 
 // Block exits and sequential HIR statements use separate tables.
 pub fn return_exit() int { return -1 }
