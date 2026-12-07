@@ -1251,7 +1251,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 8-C** · [PLAN-1257](../../plans/archive/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md) | 新增 `std.sysplat_mac`（Darwin 平台腿）与 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | `archived（7/7 已完成，99 模块 & 12 AV/C 全绿）` |
 | **Wave 9-A** · [PLAN-1276](../../plans/archive/1276-m2-wave9a-yaml-xml-toml-mime.md) | `std.yaml`、`std.xml`、`std.toml`（完整 v1.0）、`std.mime`（MIME / `multipart/form-data`） | `archived（7/7 已完成，103 模块六端全绿）` |
 | **Wave 9-B** · [PLAN-1278](../../plans/archive/1278-m2-wave9b-bigint-decimal-stats-linalg.md) | `std.bigint`、`std.decimal`、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | `archived（7/7 已完成，107 模块六端全绿）` |
-| **Wave 9-C** · 现代传输与认证协议 | `std.protobuf` v3、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | `planned` |
+| **Wave 9-C** · [PLAN-1279](../../plans/archive/1279-m2-wave9c-protobuf-http2-compressx-jwt-totp.md) | `std.protobuf` v3、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | `archived（7/7 已完成，114 模块六端全绿，Wave 9 收官）` |
 | **Wave 10-A** · MCU 零堆子集 | `FixedVec`/`FixedRing`/`FixedStr`/`StaticPool` 真 `no_alloc` 集合与 `< 64 KiB` 微体积门禁 | `planned` |
 | **Wave 10-B** · 嵌入式协议与 HAL Spec | `std.crc`、`std.cobs`/`std.slip`、`std.mqtt`/`std.modbus`、`std.hal_specs`（`Gpio`/`Uart`/`Spi`/`I2c`/`Pwm`/`Timer`） | `planned` |
 | **Wave 10-C** · CAP 驱动弹性装配 | 对接 [Design 46](../46-context-profile-capability-cross-ecosystem.md)，按 `mcu`/`bare-metal`/`cli`/`server`/`wasm` 自动求解实现层 | `planned` |

@@ -158,12 +158,12 @@ read_text 取 container/OPF/nav/chapter XHTML → extract_entry 落受管资源�
 
 ## 8. 执行步骤
 
-- [ ] T-01（work）：auto-lang-core 增 zip 依赖；新建 ffi/stdlib/zip_io.rs 三 shim；stdlib/auto/zip.at + zip.vm.at；最小编译与模块名解析探针。
-- [ ] T-02（work）：docs/specs/auto-vm/zip-natives.md（能力表/错误形态/上限语义/顺序保证/非目标）。
-- [ ] T-03（work）：fixture 生成器 + plan897_zip_probe.as，跑 Z-01..Z-05，记录日志/退出码/CLI SHA。
-- [ ] T-04（work）：受影响门（cargo check 全仓 + 既有 probe 抽样回归）→ execution_done。
-- [ ] T-05（review）：同树冻结终审（AC-04）。
-- [ ] T-06（merge）：统一门、新 CLI 构建+SHA256、交付回执、归档与 worktree 清理（AC-05）。
+- [x] T-01（work）：auto-lang-core 增 zip 依赖；新建 ffi/stdlib/zip_io.rs 三 shim；stdlib/auto/zip.at + zip.vm.at；最小编译与模块名解析探针。
+- [x] T-02（work）：docs/specs/auto-vm/zip-natives.md（能力表/错误形态/上限语义/顺序保证/非目标）。
+- [x] T-03（work）：fixture 生成器 + plan897_zip_probe.as，跑 Z-01..Z-05，记录日志/退出码/CLI SHA。
+- [x] T-04（work）：受影响门（cargo check 全仓 + 既有 probe 抽样回归）→ execution_done。
+- [x] T-05（review）：同树冻结终审（AC-04）。
+- [x] T-06（merge）：统一门、新 CLI 构建+SHA256、交付回执、归档与 worktree 清理（AC-05）。
 
 ## 9. 复审记录
 
