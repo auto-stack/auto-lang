@@ -259,6 +259,7 @@ pub fn coll_c_value_ty(view: &SemanticView<'_>, ty: Ty) -> Result<String, A2xRej
 pub(crate) fn seed_ty_of(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject> {
     match ty {
         Ty::I32 => Ok(SeedCollTy::I32),
+        Ty::I64 => Ok(SeedCollTy::I64),
         Ty::Bool => Ok(SeedCollTy::Bool),
         Ty::F64 => Ok(SeedCollTy::F64),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),

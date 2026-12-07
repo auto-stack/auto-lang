@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **133** 个模块文件、**1968** 个公开导出函数/原型。
+> 统计：共 **140** 个模块文件、**2066** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -785,6 +785,66 @@ pub fn gzip_reader_total_out(r List<int>) int
 pub fn codepoint_hash(s Str) i64
 ```
 
+### `std.hpack` (`stdlib/ace/asm/hpack.at`)
+
+> ACE assembled stdlib L3 module: std.hpack (PLAN-1279, Wave 9-C). RFC 7541 HPACK header compression: prefix-integer encode/decode, static table lookup,
+
+```auto
+pub fn HPACK_OK() int
+pub fn HPACK_ERR_SYNTAX() int
+pub fn HPACK_ERR_INDEX() int
+pub fn HPACK_ERR_TRUNCATED() int
+pub fn hpack_tbl_add(tbl List<int>, name_s Str, val_s Str) int
+pub fn hpack_tbl_count(tbl List<int>) int
+pub fn hpack_tbl_name(tbl List<int>, idx int) Str
+pub fn hpack_tbl_val(tbl List<int>, idx int) Str
+pub fn hpack_enc_int(out List<int>, prefix_bits int, first_mask int, value int) int
+pub fn hpack_dec_int(buf List<int>, pos int, prefix_bits int, out_val List<int>, out_next List<int>) int
+pub fn hpack_static_name(idx int) Str
+pub fn hpack_static_val(idx int) Str
+pub fn hpack_encode_headers(hdr_tbl List<int>, out List<int>) int
+pub fn hpack_decode_headers(buf List<int>, dyn_tbl List<int>, out_tbl List<int>) int
+```
+
+### `std.http2` (`stdlib/ace/asm/http2.at`)
+
+> ACE assembled stdlib L3 module: std.http2 (PLAN-1279, Wave 9-C). RFC 9113 HTTP/2 connection preface, 9-byte frame encoder/decoder,
+
+```auto
+pub fn H2_OK() int
+pub fn H2_ERR_TRUNCATED() int
+pub fn H2_ERR_FRAME_SIZE() int
+pub fn H2_ERR_PROTOCOL() int
+pub fn H2_FRAME_DATA() int
+pub fn H2_FRAME_HEADERS() int
+pub fn H2_FRAME_RST_STREAM() int
+pub fn H2_FRAME_SETTINGS() int
+pub fn H2_FRAME_PING() int
+pub fn H2_FRAME_GOAWAY() int
+pub fn H2_FRAME_WINDOW_UPDATE() int
+pub fn H2_FLAG_END_STREAM() int
+pub fn H2_FLAG_ACK() int
+pub fn H2_FLAG_END_HEADERS() int
+pub fn H2_STATE_IDLE() int
+pub fn H2_STATE_OPEN() int
+pub fn H2_STATE_HALF_CLOSED_LOCAL() int
+pub fn H2_STATE_HALF_CLOSED_REMOTE() int
+pub fn H2_STATE_CLOSED() int
+pub fn H2_EV_SEND_HEADERS() int
+pub fn H2_EV_RECV_HEADERS() int
+pub fn H2_EV_SEND_END_STREAM() int
+pub fn H2_EV_RECV_END_STREAM() int
+pub fn H2_EV_RST_STREAM() int
+pub fn H2_CLIENT_PREFACE() Str
+pub fn h2_encode_frame(ftype int, flags int, stream_id int, payload List<int>, out List<int>) int
+pub fn h2_decode_frame(buf List<int>, pos int, out_hdr List<int>, out_payload List<int>) int
+pub fn h2_build_settings(ids List<int>, vals List<int>, ack bool, out List<int>) int
+pub fn h2_build_ping(opaque8 List<int>, ack bool, out List<int>) int
+pub fn h2_build_window_update(stream_id int, increment int, out List<int>) int
+pub fn h2_build_goaway(last_stream_id int, err_code int, out List<int>) int
+pub fn h2_stream_next_state(cur_state int, event int) int
+```
+
 ### `std.httprouter` (`stdlib/ace/asm/httprouter.at`)
 
 > ACE standard library — pure-Auto zero-OS HTTP router, query parser & SSE framing (PLAN-1242).
@@ -865,6 +925,24 @@ pub fn jw_bool(jw List<int>, v bool) int
 pub fn jw_null(jw List<int>) int
 pub fn jw_raw_num(jw List<int>, num_lex Str) int
 pub fn jw_finish(jw List<int>) Str
+```
+
+### `std.jwt` (`stdlib/ace/asm/jwt.at`)
+
+> ACE assembled stdlib L3 module: std.jwt (PLAN-1279, Wave 9-C). RFC 7519 JSON Web Tokens: HS256 (HMAC-SHA256) and EdDSA (Ed25519) sign, verify,
+
+```auto
+pub fn JWT_OK() int
+pub fn JWT_ERR_FORMAT() int
+pub fn JWT_ERR_ALG() int
+pub fn JWT_ERR_SIG() int
+pub fn JWT_ERR_EXPIRED() int
+pub fn jwt_sign_hs256(payload_json Str, secret List<int>) Str
+pub fn jwt_sign_eddsa(payload_json Str, seed32 List<int>) Str
+pub fn jwt_decode_unverified(token Str, out_parts List<Str>) int
+pub fn jwt_verify_hs256(token Str, secret List<int>, out_payload List<Str>) int
+pub fn jwt_verify_eddsa(token Str, pk32 List<int>, out_payload List<Str>) int
+pub fn jwt_check_exp(payload_json Str, now_unix i64) int
 ```
 
 ### `std.kdf` (`stdlib/ace/asm/kdf.at`)
@@ -952,6 +1030,20 @@ pub fn log_rec_bool(rec List<int>, key Str, val bool) int
 pub fn log_format_line(lg List<int>, rec List<int>) Str
 pub fn log_emit_bytes(lg List<int>, rec List<int>, out List<int>) int
 pub fn log_emit_writer(lg List<int>, rec List<int>, bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int
+```
+
+### `std.lz4` (`stdlib/ace/asm/lz4.at`)
+
+> ACE assembled stdlib L3 module: std.lz4 (PLAN-1279, Wave 9-C). Standard LZ4 block format + LZ4 Frame format (`0x184D2204`) compression/decompression
+
+```auto
+pub fn LZ4_OK() int
+pub fn LZ4_ERR_CORRUPT() int
+pub fn LZ4_ERR_OVERFLOW() int
+pub fn lz4_compress_block(src List<int>, out List<int>) int
+pub fn lz4_decompress_block(src List<int>, max_out int, out List<int>) int
+pub fn lz4_compress_frame(src List<int>, out List<int>) int
+pub fn lz4_decompress_frame(src List<int>, max_out int, out List<int>) int
 ```
 
 ### `std.map` (`stdlib/ace/asm/map.at`)
@@ -1164,6 +1256,32 @@ pub fn uuid_v7_from_ms_and_bytes(ms_hi int, ms_lo int, rand10 List<int>) Str
 pub fn uuid_parse(s Str, out16 List<int>) int
 pub fn uuid_is_valid(s Str) bool
 pub fn uuid_version(s Str) int
+```
+
+### `std.protobuf` (`stdlib/ace/asm/protobuf.at`)
+
+> ACE assembled stdlib L3 module: std.protobuf (PLAN-1279, Wave 9-C). Protobuf v3 wire-format encoder/decoder: varints, zigzag sint, fixed32/fixed64,
+
+```auto
+pub fn PB_OK() int
+pub fn PB_ERR_TRUNCATED() int
+pub fn PB_ERR_WIRE() int
+pub fn PB_ERR_OVERFLOW() int
+pub fn PB_WIRE_VARINT() int
+pub fn PB_WIRE_I64() int
+pub fn PB_WIRE_LEN() int
+pub fn PB_WIRE_I32() int
+pub fn pb_zigzag_enc(n int) int
+pub fn pb_zigzag_dec(u int) int
+pub fn pb_enc_varint(out List<int>, v i64) int
+pub fn pb_dec_varint(buf List<int>, pos int, out_val List<i64>, out_next List<int>) int
+pub fn pb_enc_tag(out List<int>, field_num int, wire_type int) int
+pub fn pb_enc_varint_field(out List<int>, field_num int, v i64) int
+pub fn pb_enc_sint_field(out List<int>, field_num int, v int) int
+pub fn pb_enc_fixed32_field(out List<int>, field_num int, v int) int
+pub fn pb_enc_bytes_field(out List<int>, field_num int, data List<int>) int
+pub fn pb_enc_str_field(out List<int>, field_num int, s Str) int
+pub fn pb_decode_str(buf List<int>, off int, blen int) Str
 ```
 
 ### `std.reactor` (`stdlib/ace/asm/reactor.at`)
@@ -1510,6 +1628,21 @@ pub fn toml_encode_str(s Str) Str
 pub fn toml_emit(tbl List<int>) Str
 ```
 
+### `std.totp` (`stdlib/ace/asm/totp.at`)
+
+> ACE assembled stdlib L3 module: std.totp (PLAN-1279, Wave 9-C). Pure-Auto SHA-1 (RFC 3174), HMAC-SHA1, RFC 4226 HOTP, and RFC 6238 TOTP (SHA-1 & SHA-256).
+
+```auto
+pub fn TOTP_OK() int
+pub fn TOTP_ERR_INVALID() int
+pub fn sha1_bytes(msg List<int>) List<int>
+pub fn hmac_sha1_bytes(key List<int>, msg List<int>) List<int>
+pub fn hotp_code(secret List<int>, counter i64, digits int) Str
+pub fn totp_code_sha1(secret List<int>, unix_sec i64, step_sec int, digits int) Str
+pub fn totp_code_sha256(secret List<int>, unix_sec i64, step_sec int, digits int) Str
+pub fn totp_verify_window(secret List<int>, code Str, unix_sec i64, step_sec int, digits int, window int) bool
+```
+
 ### `std.tz` (`stdlib/ace/asm/tz.at`)
 
 > ACE standard library — pure-Auto zero-OS timezone, POSIX TZ DST, IANA aliases & strftime/strptime (PLAN-1243).
@@ -1696,6 +1829,20 @@ pub fn zipw_new() List<int>
 pub fn zipw_add_stored(zw List<int>, name Str, data List<int>) int
 pub fn zipw_add_deflated(zw List<int>, name Str, data List<int>) int
 pub fn zipw_finish(zw List<int>, out List<int>) int
+```
+
+### `std.zstd` (`stdlib/ace/asm/zstd.at`)
+
+> ACE assembled stdlib L3 module: std.zstd (PLAN-1279, Wave 9-C). RFC 8878 Zstandard frame (`0xFD2FB528`) + Raw Block (type 0) & RLE Block (type 1)
+
+```auto
+pub fn ZSTD_OK() int
+pub fn ZSTD_ERR_CORRUPT() int
+pub fn ZSTD_ERR_UNSUPPORTED() int
+pub fn ZSTD_ERR_OVERFLOW() int
+pub fn zstd_is_valid_frame(src List<int>) bool
+pub fn zstd_compress_frame(src List<int>, out List<int>) int
+pub fn zstd_decompress_frame(src List<int>, max_out int, out List<int>) int
 ```
 
 ## 2. L1 系统与宿主服务模块（`stdlib/ace/sys/`）

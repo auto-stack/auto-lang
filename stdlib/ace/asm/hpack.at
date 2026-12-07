@@ -1,0 +1,353 @@
+// ACE assembled stdlib L3 module: std.hpack (PLAN-1279, Wave 9-C).
+// RFC 7541 HPACK header compression: prefix-integer encode/decode, static table lookup,
+// literal header block encode/decode, and packed dynamic table (`List<int>`).
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.bits.bit_and16
+
+pub fn HPACK_OK() int { return 0 }
+pub fn HPACK_ERR_SYNTAX() int { return -1 }
+pub fn HPACK_ERR_INDEX() int { return -2 }
+pub fn HPACK_ERR_TRUNCATED() int { return -3 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn push_str_bytes(tbl List<int>, s Str) int {
+    let bs = str_to_bytes(s)
+    tbl.push(bs.len())
+    var i = 0
+    for (i < bs.len()) {
+        tbl.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn hpack_tbl_add(tbl List<int>, name_s Str, val_s Str) int {
+    if (tbl.len() == 0) { tbl.push(0) }
+    push_str_bytes(tbl, name_s)
+    push_str_bytes(tbl, val_s)
+    tbl.set(0, tbl.get(0) + 1)
+    return 0
+}
+
+pub fn hpack_tbl_count(tbl List<int>) int {
+    if (tbl.len() < 1) { return 0 }
+    return tbl.get(0)
+}
+
+fn tbl_offset(tbl List<int>, idx int) int {
+    if (tbl.len() < 1 || idx < 0 || idx >= tbl.get(0)) { return -1 }
+    var pos = 1
+    var i = 0
+    for (i < idx && pos < tbl.len()) {
+        let klen = tbl.get(pos)
+        let vpos = pos + 1 + klen
+        if (vpos >= tbl.len()) { return -1 }
+        pos = vpos + 1 + tbl.get(vpos)
+        i = i + 1
+    }
+    if (pos >= tbl.len()) { return -1 }
+    return pos
+}
+
+pub fn hpack_tbl_name(tbl List<int>, idx int) Str {
+    let p = tbl_offset(tbl, idx)
+    if (p < 0) { return "" }
+    return decode_slice(tbl, p + 1, tbl.get(p))
+}
+
+pub fn hpack_tbl_val(tbl List<int>, idx int) Str {
+    let p = tbl_offset(tbl, idx)
+    if (p < 0) { return "" }
+    let vpos = p + 1 + tbl.get(p)
+    if (vpos >= tbl.len()) { return "" }
+    return decode_slice(tbl, vpos + 1, tbl.get(vpos))
+}
+
+pub fn hpack_enc_int(out List<int>, prefix_bits int, first_mask int, value int) int {
+    var max_p = 1
+    var k = 0
+    for (k < prefix_bits) {
+        max_p = max_p * 2
+        k = k + 1
+    }
+    max_p = max_p - 1
+    if (value < max_p) {
+        out.push(first_mask + value)
+        return HPACK_OK()
+    }
+    out.push(first_mask + max_p)
+    var v = value - max_p
+    for (v >= 128) {
+        out.push((v % 128) + 128)
+        v = v / 128
+    }
+    out.push(v)
+    return HPACK_OK()
+}
+
+pub fn hpack_dec_int(buf List<int>, pos int, prefix_bits int, out_val List<int>, out_next List<int>) int {
+    out_val.clear()
+    out_next.clear()
+    if (pos >= buf.len()) { return HPACK_ERR_TRUNCATED() }
+    var max_p = 1
+    var k = 0
+    for (k < prefix_bits) {
+        max_p = max_p * 2
+        k = k + 1
+    }
+    max_p = max_p - 1
+    var v = bit_and16(buf.get(pos), max_p)
+    var cur = pos + 1
+    if (v < max_p) {
+        out_val.push(v)
+        out_next.push(cur)
+        return HPACK_OK()
+    }
+    var m = 1
+    for (cur < buf.len()) {
+        let b = buf.get(cur)
+        cur = cur + 1
+        v = v + (b % 128) * m
+        if (b < 128) {
+            out_val.push(v)
+            out_next.push(cur)
+            return HPACK_OK()
+        }
+        m = m * 128
+    }
+    return HPACK_ERR_TRUNCATED()
+}
+
+pub fn hpack_static_name(idx int) Str {
+    if (idx == 1) { return ":authority" }
+    if (idx == 2 || idx == 3) { return ":method" }
+    if (idx == 4 || idx == 5) { return ":path" }
+    if (idx == 6 || idx == 7) { return ":scheme" }
+    if (idx >= 8 && idx <= 14) { return ":status" }
+    if (idx == 15) { return "accept-charset" }
+    if (idx == 16) { return "accept-encoding" }
+    if (idx == 19) { return "accept" }
+    if (idx == 23) { return "authorization" }
+    if (idx == 28) { return "content-length" }
+    if (idx == 31) { return "content-type" }
+    if (idx == 38) { return "host" }
+    if (idx == 58) { return "user-agent" }
+    return ""
+}
+
+pub fn hpack_static_val(idx int) Str {
+    if (idx == 2) { return "GET" }
+    if (idx == 3) { return "POST" }
+    if (idx == 4) { return "/" }
+    if (idx == 5) { return "/index.html" }
+    if (idx == 6) { return "http" }
+    if (idx == 7) { return "https" }
+    if (idx == 8) { return "200" }
+    if (idx == 9) { return "204" }
+    if (idx == 12) { return "400" }
+    if (idx == 13) { return "404" }
+    if (idx == 14) { return "500" }
+    if (idx == 16) { return "gzip, deflate" }
+    return ""
+}
+
+fn find_static_exact(name_s Str, val_s Str) int {
+    if (name_s == ":method" && val_s == "GET") { return 2 }
+    if (name_s == ":method" && val_s == "POST") { return 3 }
+    if (name_s == ":path" && val_s == "/") { return 4 }
+    if (name_s == ":path" && val_s == "/index.html") { return 5 }
+    if (name_s == ":scheme" && val_s == "http") { return 6 }
+    if (name_s == ":scheme" && val_s == "https") { return 7 }
+    if (name_s == ":status" && val_s == "200") { return 8 }
+    if (name_s == ":status" && val_s == "204") { return 9 }
+    if (name_s == ":status" && val_s == "400") { return 12 }
+    if (name_s == ":status" && val_s == "404") { return 13 }
+    if (name_s == ":status" && val_s == "500") { return 14 }
+    return 0
+}
+
+fn enc_lit_str(out List<int>, s Str) int {
+    let bs = str_to_bytes(s)
+    hpack_enc_int(out, 7, 0, bs.len())
+    var i = 0
+    for (i < bs.len()) {
+        out.push(bs.get(i))
+        i = i + 1
+    }
+    return HPACK_OK()
+}
+
+fn dec_lit_str(buf List<int>, pos int, out_str List<Str>, out_next List<int>) int {
+    out_str.clear()
+    out_next.clear()
+    if (pos >= buf.len()) { return HPACK_ERR_TRUNCATED() }
+    var sl = List<int>.new()
+    var sn = List<int>.new()
+    let rc = hpack_dec_int(buf, pos, 7, sl, sn)
+    if (rc != HPACK_OK()) { return rc }
+    let blen = sl.get(0)
+    let cur = sn.get(0)
+    if (cur + blen > buf.len()) { return HPACK_ERR_TRUNCATED() }
+    out_str.push(decode_slice(buf, cur, blen))
+    out_next.push(cur + blen)
+    return HPACK_OK()
+}
+
+pub fn hpack_encode_headers(hdr_tbl List<int>, out List<int>) int {
+    let n = hpack_tbl_count(hdr_tbl)
+    var i = 0
+    for (i < n) {
+        let nm = hpack_tbl_name(hdr_tbl, i)
+        let vl = hpack_tbl_val(hdr_tbl, i)
+        let exact = find_static_exact(nm + "", vl + "")
+        if (exact > 0) {
+            hpack_enc_int(out, 7, 128, exact)
+        } else {
+            out.push(64)
+            enc_lit_str(out, nm)
+            enc_lit_str(out, vl)
+        }
+        i = i + 1
+    }
+    return HPACK_OK()
+}
+
+fn resolve_indexed(idx int, dyn_tbl List<int>, out_nv List<Str>) int {
+    out_nv.clear()
+    if (idx <= 0) { return HPACK_ERR_INDEX() }
+    if (idx <= 61) {
+        let sn = hpack_static_name(idx)
+        if (sn == "") { return HPACK_ERR_INDEX() }
+        out_nv.push(sn + "")
+        out_nv.push(hpack_static_val(idx))
+        return HPACK_OK()
+    }
+    let didx = idx - 62
+    let dcount = hpack_tbl_count(dyn_tbl)
+    if (didx >= dcount) { return HPACK_ERR_INDEX() }
+    let real_idx = dcount - 1 - didx
+    out_nv.push(hpack_tbl_name(dyn_tbl, real_idx))
+    out_nv.push(hpack_tbl_val(dyn_tbl, real_idx))
+    return HPACK_OK()
+}
+
+pub fn hpack_decode_headers(buf List<int>, dyn_tbl List<int>, out_tbl List<int>) int {
+    out_tbl.clear()
+    out_tbl.push(0)
+    let n = buf.len()
+    var pos = 0
+    var iv = List<int>.new()
+    var ix = List<int>.new()
+    var sv = List<Str>.new()
+    var sx = List<int>.new()
+    var nv = List<Str>.new()
+
+    for (pos < n) {
+        let b = buf.get(pos)
+        var handled = false
+        // Indexed Header Field (1xxxxxxx)
+        if (b >= 128) {
+            let rc = hpack_dec_int(buf, pos, 7, iv, ix)
+            if (rc != HPACK_OK()) { return rc }
+            pos = ix.get(0)
+            let rrc = resolve_indexed(iv.get(0), dyn_tbl, nv)
+            if (rrc != HPACK_OK()) { return rrc }
+            let rname = nv.remove(0)
+            let rval = nv.remove(0)
+            hpack_tbl_add(out_tbl, rname, rval)
+            handled = true
+        }
+        // Literal with Incremental Indexing (01xxxxxx)
+        if (!handled && b >= 64) {
+            let rc = hpack_dec_int(buf, pos, 6, iv, ix)
+            if (rc != HPACK_OK()) { return rc }
+            pos = ix.get(0)
+            var nm = ""
+            if (iv.get(0) > 0) {
+                let rrc = resolve_indexed(iv.get(0), dyn_tbl, nv)
+                if (rrc != HPACK_OK()) { return rrc }
+                nm = nv.remove(0)
+                let _unused = nv.remove(0)
+            } else {
+                let s1 = dec_lit_str(buf, pos, sv, sx)
+                if (s1 != HPACK_OK()) { return s1 }
+                pos = sx.get(0)
+                nm = sv.remove(0)
+            }
+            let s2 = dec_lit_str(buf, pos, sv, sx)
+            if (s2 != HPACK_OK()) { return s2 }
+            pos = sx.get(0)
+            let vl = sv.remove(0)
+            hpack_tbl_add(dyn_tbl, nm + "", vl + "")
+            hpack_tbl_add(out_tbl, nm, vl)
+            handled = true
+        }
+        // Dynamic Table Size Update (001xxxxx)
+        if (!handled && b >= 32) {
+            let rc = hpack_dec_int(buf, pos, 5, iv, ix)
+            if (rc != HPACK_OK()) { return rc }
+            pos = ix.get(0)
+            handled = true
+        }
+        // Literal Without Indexing (0000xxxx / 0001xxxx)
+        if (!handled) {
+            let rc = hpack_dec_int(buf, pos, 4, iv, ix)
+            if (rc != HPACK_OK()) { return rc }
+            pos = ix.get(0)
+            var nm = ""
+            if (iv.get(0) > 0) {
+                let rrc = resolve_indexed(iv.get(0), dyn_tbl, nv)
+                if (rrc != HPACK_OK()) { return rrc }
+                nm = nv.remove(0)
+                let _unused = nv.remove(0)
+            } else {
+                let s1 = dec_lit_str(buf, pos, sv, sx)
+                if (s1 != HPACK_OK()) { return s1 }
+                pos = sx.get(0)
+                nm = sv.remove(0)
+            }
+            let s2 = dec_lit_str(buf, pos, sv, sx)
+            if (s2 != HPACK_OK()) { return s2 }
+            pos = sx.get(0)
+            hpack_tbl_add(out_tbl, nm, sv.remove(0))
+        }
+    }
+    return HPACK_OK()
+}

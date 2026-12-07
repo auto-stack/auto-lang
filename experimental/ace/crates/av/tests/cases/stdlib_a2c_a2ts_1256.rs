@@ -186,6 +186,7 @@ fn stdlib_1256_all_54_pure_auto_modules_covered_exact() {
             "httprouter", "tz", "crypto", "cryptox", "kdf", "ecc", "x509", "tar", "zipwrite",
             "binenc", "jsonwriter", "db", "ffi_frame", "yaml", "xml", "toml", "mime",
             "bigint", "decimal", "stats", "linalg",
+            "protobuf", "hpack", "http2", "lz4", "zstd", "jwt", "totp",
         ],
     ];
     let covered: BTreeSet<String> = batches
@@ -196,8 +197,8 @@ fn stdlib_1256_all_54_pure_auto_modules_covered_exact() {
         .into_iter()
         .map(|(name, _)| name.strip_suffix(".at").unwrap().to_string())
         .collect();
-    assert_eq!(expected.len(), 62);
-    assert_eq!(covered, expected, "covered batches must match 62 stdlib_assembled_files");
+    assert_eq!(expected.len(), 69);
+    assert_eq!(covered, expected, "covered batches must match 69 stdlib_assembled_files");
 }
 
 #[test]

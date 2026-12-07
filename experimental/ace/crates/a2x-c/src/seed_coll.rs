@@ -64,6 +64,7 @@ pub struct SeedColl {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SeedCollTy {
     I32,
+    I64,
     Bool,
     F64,
     StrOwned,
@@ -77,6 +78,7 @@ impl SeedCollTy {
     fn token(&self) -> String {
         match self {
             SeedCollTy::I32 => "i32".into(),
+            SeedCollTy::I64 => "i64".into(),
             SeedCollTy::Bool => "bool".into(),
             SeedCollTy::F64 => "f64".into(),
             SeedCollTy::StrOwned => "Str".into(),
@@ -90,6 +92,7 @@ impl SeedCollTy {
     pub fn elem_tag(&self) -> String {
         match self {
             SeedCollTy::I32 => "i32".into(),
+            SeedCollTy::I64 => "i64".into(),
             SeedCollTy::Bool => "bool".into(),
             SeedCollTy::F64 => "f64".into(),
             SeedCollTy::StrOwned => "str".into(),
@@ -103,6 +106,7 @@ impl SeedCollTy {
     pub fn c_ty(&self) -> String {
         match self {
             SeedCollTy::I32 => "int32_t".into(),
+            SeedCollTy::I64 => "int64_t".into(),
             SeedCollTy::Bool => "bool".into(),
             SeedCollTy::F64 => "double".into(),
             SeedCollTy::StrOwned => "a2x_str".into(),
@@ -121,6 +125,7 @@ pub fn c_variant_name(name: &str) -> String {
 fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject> {
     match ty {
         Ty::I32 => Ok(SeedCollTy::I32),
+        Ty::I64 => Ok(SeedCollTy::I64),
         Ty::Bool => Ok(SeedCollTy::Bool),
         Ty::F64 => Ok(SeedCollTy::F64),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),
@@ -205,6 +210,7 @@ fn parse_ty_depth(tok: &str, depth: usize) -> Result<SeedCollTy, A2xReject> {
     }
     match tok {
         "i32" => Ok(SeedCollTy::I32),
+        "i64" => Ok(SeedCollTy::I64),
         "bool" => Ok(SeedCollTy::Bool),
         "f64" => Ok(SeedCollTy::F64),
         "Str" => Ok(SeedCollTy::StrOwned),

@@ -179,6 +179,13 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.decimal",
             "std.stats",
             "std.linalg",
+            "std.protobuf",
+            "std.hpack",
+            "std.http2",
+            "std.lz4",
+            "std.zstd",
+            "std.jwt",
+            "std.totp",
         ]
         .iter()
         .any(|m| mentions(m));

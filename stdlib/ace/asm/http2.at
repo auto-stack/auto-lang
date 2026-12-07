@@ -1,0 +1,155 @@
+// ACE assembled stdlib L3 module: std.http2 (PLAN-1279, Wave 9-C).
+// RFC 9113 HTTP/2 connection preface, 9-byte frame encoder/decoder,
+// SETTINGS/PING/WINDOW_UPDATE/GOAWAY builders, and stream state machine.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bits.bit_and16
+
+pub fn H2_OK() int { return 0 }
+pub fn H2_ERR_TRUNCATED() int { return -1 }
+pub fn H2_ERR_FRAME_SIZE() int { return -2 }
+pub fn H2_ERR_PROTOCOL() int { return -3 }
+
+pub fn H2_FRAME_DATA() int { return 0 }
+pub fn H2_FRAME_HEADERS() int { return 1 }
+pub fn H2_FRAME_RST_STREAM() int { return 3 }
+pub fn H2_FRAME_SETTINGS() int { return 4 }
+pub fn H2_FRAME_PING() int { return 6 }
+pub fn H2_FRAME_GOAWAY() int { return 7 }
+pub fn H2_FRAME_WINDOW_UPDATE() int { return 8 }
+
+pub fn H2_FLAG_END_STREAM() int { return 1 }
+pub fn H2_FLAG_ACK() int { return 1 }
+pub fn H2_FLAG_END_HEADERS() int { return 4 }
+
+pub fn H2_STATE_IDLE() int { return 0 }
+pub fn H2_STATE_OPEN() int { return 1 }
+pub fn H2_STATE_HALF_CLOSED_LOCAL() int { return 2 }
+pub fn H2_STATE_HALF_CLOSED_REMOTE() int { return 3 }
+pub fn H2_STATE_CLOSED() int { return 4 }
+
+pub fn H2_EV_SEND_HEADERS() int { return 1 }
+pub fn H2_EV_RECV_HEADERS() int { return 2 }
+pub fn H2_EV_SEND_END_STREAM() int { return 3 }
+pub fn H2_EV_RECV_END_STREAM() int { return 4 }
+pub fn H2_EV_RST_STREAM() int { return 5 }
+
+pub fn H2_CLIENT_PREFACE() Str {
+    return "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+}
+
+fn push_u32_be(out List<int>, v int) int {
+    out.push(bit_and16(v / 16777216, 255))
+    out.push(bit_and16(v / 65536, 255))
+    out.push(bit_and16(v / 256, 255))
+    out.push(bit_and16(v, 255))
+    return 0
+}
+
+pub fn h2_encode_frame(ftype int, flags int, stream_id int, payload List<int>, out List<int>) int {
+    let plen = payload.len()
+    if (plen < 0 || plen > 16777215) { return H2_ERR_FRAME_SIZE() }
+    if (stream_id < 0) { return H2_ERR_PROTOCOL() }
+    out.push(bit_and16(plen / 65536, 255))
+    out.push(bit_and16(plen / 256, 255))
+    out.push(bit_and16(plen, 255))
+    out.push(bit_and16(ftype, 255))
+    out.push(bit_and16(flags, 255))
+    let sid = bit_and16(stream_id / 16777216, 127)
+    out.push(sid)
+    out.push(bit_and16(stream_id / 65536, 255))
+    out.push(bit_and16(stream_id / 256, 255))
+    out.push(bit_and16(stream_id, 255))
+    var i = 0
+    for (i < plen) {
+        out.push(payload.get(i))
+        i = i + 1
+    }
+    return H2_OK()
+}
+
+pub fn h2_decode_frame(buf List<int>, pos int, out_hdr List<int>, out_payload List<int>) int {
+    out_hdr.clear()
+    out_payload.clear()
+    if (pos + 9 > buf.len()) { return H2_ERR_TRUNCATED() }
+    let plen = buf.get(pos) * 65536 + buf.get(pos + 1) * 256 + buf.get(pos + 2)
+    let ftype = buf.get(pos + 3)
+    let flags = buf.get(pos + 4)
+    let b5 = bit_and16(buf.get(pos + 5), 127)
+    let sid = b5 * 16777216 + buf.get(pos + 6) * 65536 + buf.get(pos + 7) * 256 + buf.get(pos + 8)
+    if (pos + 9 + plen > buf.len()) { return H2_ERR_TRUNCATED() }
+    var i = 0
+    for (i < plen) {
+        out_payload.push(buf.get(pos + 9 + i))
+        i = i + 1
+    }
+    out_hdr.push(ftype)
+    out_hdr.push(flags)
+    out_hdr.push(sid)
+    out_hdr.push(plen)
+    out_hdr.push(pos + 9 + plen)
+    return H2_OK()
+}
+
+pub fn h2_build_settings(ids List<int>, vals List<int>, ack bool, out List<int>) int {
+    var payload = List<int>.new()
+    if (ack) {
+        return h2_encode_frame(H2_FRAME_SETTINGS(), H2_FLAG_ACK(), 0, payload, out)
+    }
+    var n = ids.len()
+    if (vals.len() < n) { n = vals.len() }
+    var i = 0
+    for (i < n) {
+        let id_v = ids.get(i)
+        payload.push(bit_and16(id_v / 256, 255))
+        payload.push(bit_and16(id_v, 255))
+        push_u32_be(payload, vals.get(i))
+        i = i + 1
+    }
+    return h2_encode_frame(H2_FRAME_SETTINGS(), 0, 0, payload, out)
+}
+
+pub fn h2_build_ping(opaque8 List<int>, ack bool, out List<int>) int {
+    if (opaque8.len() != 8) { return H2_ERR_FRAME_SIZE() }
+    var flags = 0
+    if (ack) { flags = H2_FLAG_ACK() }
+    return h2_encode_frame(H2_FRAME_PING(), flags, 0, opaque8, out)
+}
+
+pub fn h2_build_window_update(stream_id int, increment int, out List<int>) int {
+    if (increment <= 0) { return H2_ERR_PROTOCOL() }
+    var payload = List<int>.new()
+    push_u32_be(payload, increment)
+    return h2_encode_frame(H2_FRAME_WINDOW_UPDATE(), 0, stream_id, payload, out)
+}
+
+pub fn h2_build_goaway(last_stream_id int, err_code int, out List<int>) int {
+    var payload = List<int>.new()
+    push_u32_be(payload, last_stream_id)
+    push_u32_be(payload, err_code)
+    return h2_encode_frame(H2_FRAME_GOAWAY(), 0, 0, payload, out)
+}
+
+pub fn h2_stream_next_state(cur_state int, event int) int {
+    if (event == H2_EV_RST_STREAM()) { return H2_STATE_CLOSED() }
+    if (cur_state == H2_STATE_IDLE()) {
+        if (event == H2_EV_SEND_HEADERS() || event == H2_EV_RECV_HEADERS()) { return H2_STATE_OPEN() }
+        return -1
+    }
+    if (cur_state == H2_STATE_OPEN()) {
+        if (event == H2_EV_SEND_END_STREAM()) { return H2_STATE_HALF_CLOSED_LOCAL() }
+        if (event == H2_EV_RECV_END_STREAM()) { return H2_STATE_HALF_CLOSED_REMOTE() }
+        return H2_STATE_OPEN()
+    }
+    if (cur_state == H2_STATE_HALF_CLOSED_LOCAL()) {
+        if (event == H2_EV_RECV_END_STREAM()) { return H2_STATE_CLOSED() }
+        if (event == H2_EV_SEND_END_STREAM() || event == H2_EV_SEND_HEADERS()) { return -1 }
+        return H2_STATE_HALF_CLOSED_LOCAL()
+    }
+    if (cur_state == H2_STATE_HALF_CLOSED_REMOTE()) {
+        if (event == H2_EV_SEND_END_STREAM()) { return H2_STATE_CLOSED() }
+        if (event == H2_EV_RECV_END_STREAM() || event == H2_EV_RECV_HEADERS()) { return -1 }
+        return H2_STATE_HALF_CLOSED_REMOTE()
+    }
+    return -1
+}

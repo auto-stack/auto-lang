@@ -1,0 +1,314 @@
+// ACE assembled stdlib L3 module: std.jwt (PLAN-1279, Wave 9-C).
+// RFC 7519 JSON Web Tokens: HS256 (HMAC-SHA256) and EdDSA (Ed25519) sign, verify,
+// decode, and `"exp"` numeric claim expiration check.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.crypto.hmac_sha256_bytes
+use std.crypto.ct_eq_bytes
+use std.ecc.ed25519_sign
+use std.ecc.ed25519_verify
+
+pub fn JWT_OK() int { return 0 }
+pub fn JWT_ERR_FORMAT() int { return -1 }
+pub fn JWT_ERR_ALG() int { return -2 }
+pub fn JWT_ERR_SIG() int { return -3 }
+pub fn JWT_ERR_EXPIRED() int { return -4 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn b64url_char_code(v int) int {
+    if (v < 26) { return 65 + v }
+    if (v < 52) { return 97 + (v - 26) }
+    if (v < 62) { return 48 + (v - 52) }
+    if (v == 62) { return 45 }
+    return 95
+}
+
+fn b64url_encode(bs List<int>) Str {
+    var out = List<int>.new()
+    let n = bs.len()
+    var i = 0
+    for (i + 3 <= n) {
+        let a = bs.get(i)
+        let b = bs.get(i + 1)
+        let c = bs.get(i + 2)
+        let v = a * 65536 + b * 256 + c
+        out.push(b64url_char_code(v / 262144))
+        out.push(b64url_char_code((v / 4096) % 64))
+        out.push(b64url_char_code((v / 64) % 64))
+        out.push(b64url_char_code(v % 64))
+        i = i + 3
+    }
+    let rem = n - i
+    if (rem == 1) {
+        let a = bs.get(i)
+        out.push(b64url_char_code(a / 4))
+        out.push(b64url_char_code((a % 4) * 16))
+    }
+    if (rem == 2) {
+        let a = bs.get(i)
+        let b = bs.get(i + 1)
+        let v = a * 256 + b
+        out.push(b64url_char_code(v / 1024))
+        out.push(b64url_char_code((v / 16) % 64))
+        out.push(b64url_char_code((v % 16) * 4))
+    }
+    return decode_slice(out, 0, out.len())
+}
+
+fn b64url_val(b int) int {
+    if (b >= 65 && b <= 90) { return b - 65 }
+    if (b >= 97 && b <= 122) { return 26 + (b - 97) }
+    if (b >= 48 && b <= 57) { return 52 + (b - 48) }
+    if (b == 45) { return 62 }
+    if (b == 95) { return 63 }
+    return -1
+}
+
+fn b64url_decode(s Str, out List<int>) int {
+    out.clear()
+    let bs = str_to_bytes(s)
+    var n = bs.len()
+    for (n > 0 && bs.get(n - 1) == 61) { n = n - 1 }
+    let rem = n % 4
+    if (rem == 1) { return -1 }
+    var i = 0
+    for (i + 4 <= n) {
+        let c0 = b64url_val(bs.get(i))
+        let c1 = b64url_val(bs.get(i + 1))
+        let c2 = b64url_val(bs.get(i + 2))
+        let c3 = b64url_val(bs.get(i + 3))
+        if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) { return -1 }
+        let v = c0 * 262144 + c1 * 4096 + c2 * 64 + c3
+        out.push((v / 65536) % 256)
+        out.push((v / 256) % 256)
+        out.push(v % 256)
+        i = i + 4
+    }
+    if (rem == 2) {
+        let c0 = b64url_val(bs.get(i))
+        let c1 = b64url_val(bs.get(i + 1))
+        if (c0 < 0 || c1 < 0) { return -1 }
+        out.push(c0 * 4 + (c1 / 16))
+    }
+    if (rem == 3) {
+        let c0 = b64url_val(bs.get(i))
+        let c1 = b64url_val(bs.get(i + 1))
+        let c2 = b64url_val(bs.get(i + 2))
+        if (c0 < 0 || c1 < 0 || c2 < 0) { return -1 }
+        let v = c0 * 4096 + c1 * 64 + c2
+        out.push((v / 1024) % 256)
+        out.push((v / 4) % 256)
+    }
+    return 0
+}
+
+pub fn jwt_sign_hs256(payload_json Str, secret List<int>) Str {
+    let hdr_b64 = b64url_encode(str_to_bytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"))
+    let pay_b64 = b64url_encode(str_to_bytes(payload_json))
+    let signing_input = hdr_b64 + "." + pay_b64
+    let sig = hmac_sha256_bytes(secret, str_to_bytes(signing_input + ""))
+    let sig_b64 = b64url_encode(sig)
+    return signing_input + "." + sig_b64
+}
+
+pub fn jwt_sign_eddsa(payload_json Str, seed32 List<int>) Str {
+    let hdr_b64 = b64url_encode(str_to_bytes("{\"alg\":\"EdDSA\",\"typ\":\"JWT\"}"))
+    let pay_b64 = b64url_encode(str_to_bytes(payload_json))
+    let signing_input = hdr_b64 + "." + pay_b64
+    var sig64 = List<int>.new()
+    ed25519_sign(seed32, str_to_bytes(signing_input + ""), sig64)
+    let sig_b64 = b64url_encode(sig64)
+    return signing_input + "." + sig_b64
+}
+
+pub fn jwt_decode_unverified(token Str, out_parts List<Str>) int {
+    out_parts.clear()
+    let bs = str_to_bytes(token)
+    let n = bs.len()
+    var d1 = -1
+    var d2 = -1
+    var i = 0
+    for (i < n) {
+        if (bs.get(i) == 46) {
+            if (d1 < 0) {
+                d1 = i
+            } else {
+                if (d2 < 0) { d2 = i } else { return JWT_ERR_FORMAT() }
+            }
+        }
+        i = i + 1
+    }
+    if (d1 <= 0 || d2 <= d1 + 1 || d2 + 1 >= n) { return JWT_ERR_FORMAT() }
+    let h_b64 = decode_slice(bs, 0, d1)
+    let p_b64 = decode_slice(bs, d1 + 1, d2 - d1 - 1)
+    let s_b64 = decode_slice(bs, d2 + 1, n - d2 - 1)
+    var hb = List<int>.new()
+    var pb = List<int>.new()
+    if (b64url_decode(h_b64, hb) != 0) { return JWT_ERR_FORMAT() }
+    if (b64url_decode(p_b64, pb) != 0) { return JWT_ERR_FORMAT() }
+    out_parts.push(decode_slice(hb, 0, hb.len()))
+    out_parts.push(decode_slice(pb, 0, pb.len()))
+    out_parts.push(s_b64 + "")
+    return JWT_OK()
+}
+
+fn split_token_raw(token Str, out_hdr List<int>, out_pay List<int>, out_sig List<int>, out_signing List<int>) int {
+    out_hdr.clear()
+    out_pay.clear()
+    out_sig.clear()
+    out_signing.clear()
+    let bs = str_to_bytes(token)
+    let n = bs.len()
+    var d1 = -1
+    var d2 = -1
+    var i = 0
+    for (i < n) {
+        if (bs.get(i) == 46) {
+            if (d1 < 0) {
+                d1 = i
+            } else {
+                if (d2 < 0) { d2 = i } else { return JWT_ERR_FORMAT() }
+            }
+        }
+        i = i + 1
+    }
+    if (d1 <= 0 || d2 <= d1 + 1 || d2 + 1 >= n) { return JWT_ERR_FORMAT() }
+    let h_b64 = decode_slice(bs, 0, d1)
+    let p_b64 = decode_slice(bs, d1 + 1, d2 - d1 - 1)
+    let s_b64 = decode_slice(bs, d2 + 1, n - d2 - 1)
+    if (b64url_decode(h_b64, out_hdr) != 0) { return JWT_ERR_FORMAT() }
+    if (b64url_decode(p_b64, out_pay) != 0) { return JWT_ERR_FORMAT() }
+    if (b64url_decode(s_b64, out_sig) != 0) { return JWT_ERR_FORMAT() }
+    var si = 0
+    for (si < d2) {
+        out_signing.push(bs.get(si))
+        si = si + 1
+    }
+    return JWT_OK()
+}
+
+fn contains_bytes(hay List<int>, needle List<int>) bool {
+    let n = hay.len()
+    let m = needle.len()
+    if (m == 0 || m > n) { return false }
+    var i = 0
+    for (i + m <= n) {
+        var ok = true
+        var j = 0
+        for (j < m) {
+            if (hay.get(i + j) != needle.get(j)) {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if (ok) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn jwt_verify_hs256(token Str, secret List<int>, out_payload List<Str>) int {
+    out_payload.clear()
+    var hdr = List<int>.new()
+    var pay = List<int>.new()
+    var sig = List<int>.new()
+    var signing = List<int>.new()
+    let rc = split_token_raw(token, hdr, pay, sig, signing)
+    if (rc != JWT_OK()) { return rc }
+    if (!contains_bytes(hdr, str_to_bytes("\"HS256\""))) { return JWT_ERR_ALG() }
+    let exp_sig = hmac_sha256_bytes(secret, signing)
+    if (!ct_eq_bytes(sig, exp_sig)) { return JWT_ERR_SIG() }
+    out_payload.push(decode_slice(pay, 0, pay.len()))
+    return JWT_OK()
+}
+
+pub fn jwt_verify_eddsa(token Str, pk32 List<int>, out_payload List<Str>) int {
+    out_payload.clear()
+    var hdr = List<int>.new()
+    var pay = List<int>.new()
+    var sig = List<int>.new()
+    var signing = List<int>.new()
+    let rc = split_token_raw(token, hdr, pay, sig, signing)
+    if (rc != JWT_OK()) { return rc }
+    if (!contains_bytes(hdr, str_to_bytes("\"EdDSA\""))) { return JWT_ERR_ALG() }
+    if (sig.len() != 64 || pk32.len() != 32) { return JWT_ERR_SIG() }
+    if (ed25519_verify(pk32, signing, sig) != 0) { return JWT_ERR_SIG() }
+    out_payload.push(decode_slice(pay, 0, pay.len()))
+    return JWT_OK()
+}
+
+pub fn jwt_check_exp(payload_json Str, now_unix i64) int {
+    let bs = str_to_bytes(payload_json)
+    let pat = str_to_bytes("\"exp\"")
+    let n = bs.len()
+    let m = pat.len()
+    var pos = -1
+    var i = 0
+    for (i + m <= n) {
+        var ok = true
+        var j = 0
+        for (j < m) {
+            if (bs.get(i + j) != pat.get(j)) {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if (ok) {
+            pos = i + m
+            break
+        }
+        i = i + 1
+    }
+    if (pos < 0) { return JWT_OK() }
+    for (pos < n && (bs.get(pos) == 32 || bs.get(pos) == 58)) { pos = pos + 1 }
+    var exp_val = 0i64
+    var digits = 0
+    for (pos < n) {
+        let b = bs.get(pos)
+        if (b < 48 || b > 57) { break }
+        exp_val = exp_val * 10i64 + (b - 48).to(i64)
+        digits = digits + 1
+        pos = pos + 1
+    }
+    if (digits == 0) { return JWT_ERR_FORMAT() }
+    if (now_unix >= exp_val) { return JWT_ERR_EXPIRED() }
+    return JWT_OK()
+}

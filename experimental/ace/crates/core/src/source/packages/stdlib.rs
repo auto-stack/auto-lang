@@ -400,6 +400,13 @@ const ASM_BIGINT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/as
 const ASM_DECIMAL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/decimal.at");
 const ASM_STATS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/stats.at");
 const ASM_LINALG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/linalg.at");
+const ASM_PROTOBUF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/protobuf.at");
+const ASM_HPACK_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/hpack.at");
+const ASM_HTTP2_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/http2.at");
+const ASM_LZ4_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/lz4.at");
+const ASM_ZSTD_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/zstd.at");
+const ASM_JWT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jwt.at");
+const ASM_TOTP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/totp.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -468,6 +475,13 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("decimal.at".to_string(), ASM_DECIMAL_PUBLIC.to_string()),
         ("stats.at".to_string(), ASM_STATS_PUBLIC.to_string()),
         ("linalg.at".to_string(), ASM_LINALG_PUBLIC.to_string()),
+        ("protobuf.at".to_string(), ASM_PROTOBUF_PUBLIC.to_string()),
+        ("hpack.at".to_string(), ASM_HPACK_PUBLIC.to_string()),
+        ("http2.at".to_string(), ASM_HTTP2_PUBLIC.to_string()),
+        ("lz4.at".to_string(), ASM_LZ4_PUBLIC.to_string()),
+        ("zstd.at".to_string(), ASM_ZSTD_PUBLIC.to_string()),
+        ("jwt.at".to_string(), ASM_JWT_PUBLIC.to_string()),
+        ("totp.at".to_string(), ASM_TOTP_PUBLIC.to_string()),
     ]
 }
 
@@ -717,6 +731,13 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "decimal" if source == ASM_DECIMAL_PUBLIC)
         || matches!(id, "stats" if source == ASM_STATS_PUBLIC)
         || matches!(id, "linalg" if source == ASM_LINALG_PUBLIC)
+        || matches!(id, "protobuf" if source == ASM_PROTOBUF_PUBLIC)
+        || matches!(id, "hpack" if source == ASM_HPACK_PUBLIC)
+        || matches!(id, "http2" if source == ASM_HTTP2_PUBLIC)
+        || matches!(id, "lz4" if source == ASM_LZ4_PUBLIC)
+        || matches!(id, "zstd" if source == ASM_ZSTD_PUBLIC)
+        || matches!(id, "jwt" if source == ASM_JWT_PUBLIC)
+        || matches!(id, "totp" if source == ASM_TOTP_PUBLIC)
 }
 
 #[cfg(test)]
