@@ -5820,12 +5820,26 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **边界**：当前唯一的判别证据是 015 的实跑推进（`tag_input` 视图片段的 use-after-move 消失）。
 - **关闭记录（2026-11-27，PLAN-1146 阶段二）**：AV 用例 `plan1146_stored_list_reads::p1146_a_view_may_iterate_its_list_input_more_than_once`（auto-lang `339de86a1`）从根初始化函数降低可达闭包后直接 `verify_mir`；关掉输入参数槽规则时该例失败，报 `read of moved slot __age_p_hidden_input_tags (move source)`。同文件另 3 例固定「输入参数存入模型字段后可再读」与「局部列表存入模型字段仍是转移」的边界。
 
-## D-1254-01 — 组件面 `--source` 不承载 store handler 体内的后端 API 调用（OPEN，2026-12-07 PLAN-1254 登记）
+## D-1273-01 — 组件面（回放车道）不承载记录列表的所有权读写，顶层函数不能返回/收列表（OPEN，2026-12-07 PLAN-1273 登记）
+
+- **现象**：单源组件面上，带类型化记录列表字段（`var notes []Note`）的组件走 Auto profile，`for n in .notes`、`.notes[i].pinned = …`、把元素的 `tags` 赋给字段等语句报 `source.view-escape` / `source.move-required` / `source.place-elem-field`；顶层 `fn` 的返回值位置与形参位置不接受 `[]T` / `List<T>`（`List<..> is not part of this source profile`）。同样的源在包面车道合法（015 经 `--project` 装载）。
+- **与 PLAN-1273 的关系**：PLAN-1273 原打算为组件面生成后端合同方言，实测被这两条挡住，改为把依赖应用后端的 `--source` 源分流到包面 merged 拓扑——015 因此能装载，但组件面自身的缺口没有补。
+- **owner**：AutoLang ACE 组件面（`age_component.rs` / `resolve.rs` 的 Auto profile 所有权检查；`parser.rs` 的函数签名类型文法）。属于两条车道的语义对齐，规模未知，需单独立项。
+- **关闭条件**：带记录列表字段与后端调用的 store 在组件面上经永久测试可装载并读写；或规范里明确组件面不支持这类形状。
+
+## D-1273-02 — 启动器对被分流的 `--source` 入口仍记 `single_file` 车道（OPEN，2026-12-07 PLAN-1273 复审登记）
+
+- **现象**：`crates/auto-ui-tools/src/run_vm.rs` 的 `record_ace_entry_trace` 对 `--source` 入口固定记 `single_file`；PLAN-1273 之后，依赖应用后端的源在 `NodeDesktopBridge::load_source` 里被分流到包面车道，追踪元数据与实际车道不符。
+- **owner**：auto-ui 启动器。影响面仅追踪元数据，不影响装载与收据。
+- **关闭条件**：追踪记录能反映实际车道（或在分流点回填）。
+
+## D-1254-01 — 组件面 `--source` 不承载 store handler 体内的后端 API 调用（**已关闭 2026-12-07**，2026-12-07 PLAN-1254 登记）
 
 - **现象**：015 经 `ace_node_desktop_window.exe --source …/app.at`（不带 `--back-origin`）装载退出 4，`source.age.component-unsupported: handler calls require a declared widget message, same-unit store method, or checked list operation`。首错是 `notes_store.at` 的 `St_SelectNote` 体内第一条语句 `update_note(.draft_id, …).await`——对 `use back.api` 后端函数的语句位调用。master 二进制（SHA `210275e9…`）与含 PLAN-1254 的二进制（SHA `b087c6db…`）同入口同参结果相同。
 - **与 PLAN-1146 T-04 的关系**：1146 把这条诊断记为墙③「回放车道不展开同组件 handler 调用」。PLAN-1254 实测表明 015 的同组件自调用（`.SeedVocab()` 等）抵达 store 内联时已是 `store.<Msg>()`，本就能展开；真正拦住 015 的是后端 API 调用这一类。PLAN-1254 只交付了单元源上不带限定自调用的展开，没有解锁 015。
 - **owner**：AutoLang ACE 回放车道（`age_component.rs` `hook_stmts_lower` 的调用语句位检查）；需要设计裁定——回放车道如何获得后端提供方（接 `--back-origin`/包面 merged 拓扑，或把这类 handler 判为「需真实后端」而整段缺席）。
 - **关闭条件**：015 `--source` 装载退出 0、`errors=[]`，且有带后端调用的 store handler 的永久正反例。
+- **关闭记录（2026-12-07，PLAN-1273）**：auto-ui `c69d3f02` + auto-lang `506a5c940c`。015 `--source` 退出 0、`frames_rendered=42`、`errors=[]`、merged 拓扑零 TCP。做法是分流到包面 merged 拓扑，不是让组件面承载后端调用——后者撞上的组件面缺口另记 D-1273-01；分流带来的车道标签不符记 D-1273-02。依赖应用后端的源车道统一改变是本计划的预期行为（022 由失败变装载，013 由内存后端改走真实后端）。判定的永久测试：auto-ui `ace_back_api::tests::plan1273_*` 7 例；auto-lang `plan1273_called_fn_http` 12 例覆盖事件车道一侧的放行与边界。
 
 ## D-1146-02 — 1146 阶段一 prep 适配的已知窄缺口（OPEN，2026-11-27 PLAN-1146 阶段复审登记）
 
