@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1292
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave14a-pure-auto-84-deep-autodown
 author: []
 created_at: 2026-12-08
@@ -16,7 +16,7 @@ affects:
   - crates/auto-lang/test/cases/stdlib/stdlib.suite.ad
   - crates/auto-lang/test/cases/stdlib/pure/
   - experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -42,12 +42,16 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1292/auto-lang`（分支 `plan-1292-dev`）及 `D:/autostack/plan-artifacts/plan-1292/`。
-- [ ] `T-02`: (`work`) 升级 `stdlib_autodown_runner_1286.rs`（`extract_std_uses`、`retain_transitive_stdlib`、真实 `use` 84/84 覆盖率断言）。
-- [ ] `T-03`: (`work`) 编写 12 个深度 `pure/*.case.ad` 用例并更新 `stdlib.suite.ad`。
-- [ ] `T-04`: (`work`) 跑通 `stdlib_autodown_`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1292`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1292`。
+- [x] `T-02`: (`work`) 升级 `stdlib_autodown_runner_1286.rs`（`extract_std_uses`、`retain_transitive_stdlib`、真实 `use` 84/84 覆盖率断言）。
+- [x] `T-03`: (`work`) 编写 12 个深度 `pure/*.case.ad` 用例并更新 `stdlib.suite.ad`。
+- [x] `T-04`: (`work`) 跑通 `stdlib_autodown_`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1292`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1292`。
 
 ## 复审记录
 
 - `stage: new` | `plan_id: PLAN-1292` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review` | `commit: 3645972886`:
+  - `stdlib_autodown_`: PASS (4/4; `1287` `covers` & genuine `use std.<mod>.*` == `84/84`; 19 cases across 6 backends PASS; AC PE bytes `<= 475,136` B, zero OS DLLs)
+  - `stdlib_matrix_audit_1235`: PASS (3/3, `modules=129`)
+  - `cargo t ace-stdlib`: PASS
