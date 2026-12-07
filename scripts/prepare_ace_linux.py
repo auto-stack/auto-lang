@@ -34,6 +34,7 @@ LANGUAGE_SUITE = ROOT / 'crates' / 'auto-lang' / 'test' / 'cases' / 'language.su
 ZIG_TARGET = 'x86_64-linux-musl'
 LANGUAGE_RECIPES = {
     'ac-av/language-source-run-v1': 'av',
+    'ac-av/collections-source-run-v1': 'av',
     'ac/mir-native-scalar-v1': 'ac-direct',
     'ac/mir-native-language-v1': 'ac-direct',
     'ac-a2r/hir-language-run-v1': 'a2r',

@@ -89,6 +89,10 @@ pub fn build_direct_ac_linux_with_path(
                 Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
+            let scalar_owned = matches!(
+                driver::arm_of_domain(compiled.checked().bundle().domain),
+                Some(driver::Arm::Owned)
+            );
             build_module_elf(
                 compiled.checked(),
                 src,
@@ -100,6 +104,7 @@ pub fn build_direct_ac_linux_with_path(
                 text_lib_linux,
                 collections_lib_linux,
                 lang_nonce,
+                scalar_owned,
             )
         }
         "ac/mir-native-language-v1" => {
@@ -119,6 +124,7 @@ pub fn build_direct_ac_linux_with_path(
                 text_lib_linux,
                 collections_lib_linux,
                 lang_nonce,
+                false,
             )
         }
         other => LinuxAcBuildOutcome::Error {
@@ -173,6 +179,7 @@ pub fn build_direct_ac_linux_project(
         text_lib_linux,
         collections_lib_linux,
         lang_nonce,
+        false,
     )
 }
 
@@ -213,11 +220,39 @@ fn build_module_elf(
     text_lib_linux: &Path,
     collections_lib_linux: &Path,
     lang_nonce: u64,
+    use_owned_lowering: bool,
 ) -> LinuxAcBuildOutcome {
-    let module = match ace_lowering::lower_checked_auto_language(checked, entry, snapshot) {
+    let lowered = if use_owned_lowering {
+        ace_lowering::lower_checked_owned(checked, entry, snapshot)
+    } else {
+        ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+    };
+    let module = match lowered {
         Ok(m) => m,
         Err(e) => return adapter_error(src, path, &e),
     };
+    if let Err(MirVerifyError::Invalid {
+        code,
+        message,
+        span,
+    }) = verify_mir(&module)
+    {
+        if let MnError::Source(snap) = sd::mn_error_from_mir_verify(
+            src,
+            path,
+            &code,
+            message,
+            span.map(|s| (s.start as usize, s.end as usize)),
+            sd::Operation::cold(src),
+        ) {
+            let primary = snap.causes.get(snap.primary);
+            return LinuxAcBuildOutcome::Diagnosed {
+                code: primary.map(|c| c.code.clone()).unwrap_or(code),
+                message: primary.map(|c| c.message.clone()).unwrap_or_default(),
+                source_error: Some(*snap),
+            };
+        }
+    }
     // The same three routes the Windows language arm picks, in its order
     // (`driver.rs` `run_arm`): closures, collections/dynamic-value, generic.
     let nonce = lang_nonce;
@@ -257,6 +292,41 @@ fn build_module_elf(
             target: MnOsTarget::LinuxGnu.triple().to_string(),
             abi: MnOsTarget::LinuxGnu.abi_tag().to_string(),
         },
+        Err(MnError::MirVerify {
+            code,
+            message,
+            span,
+        }) => match sd::mn_error_from_mir_verify(
+            src,
+            path,
+            &code,
+            message,
+            span,
+            sd::Operation::cold(src),
+        ) {
+            MnError::Source(snap) => {
+                let primary = snap.causes.get(snap.primary);
+                LinuxAcBuildOutcome::Diagnosed {
+                    code: primary.map(|c| c.code.clone()).unwrap_or(code),
+                    message: primary.map(|c| c.message.clone()).unwrap_or_default(),
+                    source_error: Some(*snap),
+                }
+            }
+            other => LinuxAcBuildOutcome::Error {
+                code: other.code().to_string(),
+                message: other.message().to_string(),
+            },
+        },
+        Err(MnError::Source(snap)) => {
+            let primary = snap.causes.get(snap.primary);
+            LinuxAcBuildOutcome::Diagnosed {
+                code: primary
+                    .map(|c| c.code.clone())
+                    .unwrap_or_else(|| "mn.source".into()),
+                message: primary.map(|c| c.message.clone()).unwrap_or_default(),
+                source_error: Some(*snap),
+            }
+        }
         Err(err) => LinuxAcBuildOutcome::Error {
             code: err.code().to_string(),
             message: err.message().to_string(),
@@ -890,6 +960,64 @@ mod tests {
         assert!(
             matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
             "expected link Error after auto-script compilation succeeded, got {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn mir_verify_use_after_move_emits_verifiable_source_diagnostic() {
+        let src = "fn main() int {\n    let a = List<int>.new()\n    let b = a.move\n    return a.len()\n}\n";
+        let dir = test_workdir("mir-verify-uam");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            src,
+            "d_main",
+            &["ac.source.language.av/v1".into()],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        match outcome {
+            LinuxAcBuildOutcome::Diagnosed {
+                code,
+                source_error,
+                ..
+            } => {
+                assert_eq!(code, "mir.use-after-move");
+                let se = source_error.expect("must carry mn.source-diagnostic/1");
+                assert_eq!(se.causes[0].stage, "verify");
+                assert_eq!(se.causes[0].code, "mir.use-after-move");
+            }
+            other => panic!("expected Diagnosed mir.use-after-move, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scalar_escalating_text_record_domain_uses_closures_lowering() {
+        let src = "type P { text Str }\nfn consume(move p P) int { if p.text == \"ok\" { return 42 }; return 0 }\nfn main() int { let p = P(\"ok\".clone()); return consume(p.move) }\n";
+        let dir = test_workdir("scalar-text-record");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-scalar-v1",
+            src,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        // Reaches link step (missing_lib Error), NOT Diagnosed(lower.domain).
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected link Error after text-record lowering succeeded, got {outcome:?}"
         );
     }
 }

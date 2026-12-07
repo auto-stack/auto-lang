@@ -449,7 +449,7 @@ impl Domain {
 /// picked — Core/Scalar ride `lower_checked`, Record `lower_checked_data`,
 /// Text/TextRecord `lower_checked_owned`.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Arm {
+pub(crate) enum Arm {
     Scalar,
     Data,
     Owned,
@@ -460,7 +460,7 @@ enum Arm {
     Language,
 }
 
-fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
+pub(crate) fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
     use ace_core::hir::HirDomain;
     Some(match d {
         HirDomain::Core | HirDomain::Scalar => Arm::Scalar,
