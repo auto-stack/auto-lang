@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1273
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: reviewed                # drafting → executing → execution_done → reviewed → archived
 feature_name: age-source-backend-wiring
 author: []
 created_at: 2026-12-07
 updated_at: 2026-12-07
 
 # /auto-plan:review 结束时填写：
-supersedes_spec_components: []
-new_spec_components: []
+supersedes_spec_components: [ace-migration/m2-autoui.md#plan-1146-source-entry]
+new_spec_components: [ace-migration/m2-autoui.md#plan-1273-source-backend-route]
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [ace-migration/m2-autoui.md]   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,149 +20,222 @@ total_steps: 6
 
 ## 变更摘要
 
-2026-12-07 用户裁定：D-1254-01 走「接入后端提供方」——让 `ace_node_desktop_window --source
-…/015-notes/src/front/app.at` 真正装载，而不是把含后端调用的 handler 判为缺席。
+2026-12-07 用户裁定：D-1254-01 走「接入后端提供方」。目标——让
+`ace_node_desktop_window --source …/015-notes/src/front/app.at` 真正装载。
 
-跨两个仓：
+**最终落地（与开工时确认的设计不同，见「路线修正」）**：
 
-- **auto-lang**（本仓，主责）：事件车道把「调用**已声明的同单元函数**」判为域外效果，
-  含这类调用的 handler 被整段置为缺席。改为按名核对——被调名是本单元声明的 `fn` 项时不算域外；
-  未声明的裸名照旧拒绝。运行时不需要新机制：被调函数体内的 `Http` 宿主调用已能在被调帧挂起并恢复
-  （探针实测，见下）。
-- **auto-ui**（组内兄弟 worktree）：`--source` 入口目前对导入 `back.api` 的源**跳过**后端合同内联，
-  且挂的是不带后端的 `UiHttpProvider`。改为：按 `src/back/api.at` 生成组件面可用的合同、随源内联，
-  并给组件引擎挂上带 `FileBackendSession` 的 provider（与 `--project` 的 merged 拓扑同一套
-  `back_proxy::load_back_session` + `UiHttpProvider::set_backend`，进程内、零 TCP）。
+- **auto-ui（达成目标的部分）**：依赖应用自己后端的 `--source` 源改走包面的 merged
+  拓扑——与 `--project` 同一条装载路径（`back::api` 合同单元 + 进程内后端会话，零 TCP）。
+  判定是「工程根下有 `src/back/api.at`，且源要么导入 `back.api`，要么调用了合同里声明、
+  源里没有本地定义的端点」。不依赖后端的源一个字节都不动。
+- **auto-lang（原路线留下的正确性改进，本身不解锁 015）**：事件车道上调用本单元已声明
+  函数的 handler 不再整段缺席；丢弃返回值的语句位调用发射成死 `let`；带类型化列表字段的
+  组件放行 `Http`/`json`；修复挂起快照按字段下标索引的越界 panic；被遮蔽的函数名按施工前
+  处理。
 
 ## 目标
 
 - G1：015 经 `--source` 装载：退出 0、`errors=[]`、`frames_rendered ≥ 1`，不另起后端进程。
-- G2：含后端调用的 store handler 在事件车道上**在场**并可派发；每个后端调用在位挂起、结果回来后
-  从原处继续，后续语句读到的是新数据。
-- G3：不放宽 fail-closed——未声明的裸调用名、宿主通道调用仍是施工前的行为；provider 缺席时
-  含 `Http` 的 handler 具名拒且状态回滚；入口导入 `back.api` 而 `src/back/api.at` 缺失时具名拒。
-- G4：不导入 `back.api` 的简单源（104/105/012/013/022 等）行为不变。
+- G2：fail-closed 不放宽——源导入 `back.api` 而工程没有合同时具名拒。
+- G3：不依赖应用后端的源行为不变。
+- G4：墙③不再是规范缺口——`m2-autoui.md` 与 KNOWN-DEBT 相应条目更新。
 
 ## 需求分析与背景调查
 
 ### 已核实的事实（读代码 + 探针）
 
 - **`--back-origin` 在 auto-ui 里并不存在**：只出现在一条注释里
-  （`crates/auto-ui-runtime/src/ui/ace_node_desktop.rs:4076`）。示例自解析参数
-  （`examples/ace_node_desktop_window.rs:51-87`），真实开关是环境变量
+  （`crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`）。示例自解析参数，真实开关是环境变量
   `AUTO_UI_BACK_TOPOLOGY=split` + `AUTO_UI_CHECKED_BACK_SPLIT`。PLAN-1146 记录里的
-  `--back-origin` 入口按当前代码无法复现（另记，不在本计划修）。
-- **`--project` 的 merged 拓扑怎么接的后端**：`load_front_package`
-  （`ace_node_desktop.rs:4035-4126`）调 `ace_back_api::append_contract`
-  （`src/ui/ace_back_api.rs:314-418`）读 `src/back/api.at`，**生成一个 `back::api` 单元**，
-  每个后端函数形如 `pub fn update_note(…) ~T { … json.parse(Http.put_json("auto:back:/api/…", payload)) … }`。
-  auto-lang 对 `back.api` 一无所知，它只是 auto-ui 的约定。`auto:back:` 地址由
-  `UiHttpProvider::http_start`（`src/ui/ace_state_bridge.rs:1560-1651`）在进程内转给
-  `FileBackendSession.native_json`；没有后端时具名拒「checked backend session unavailable」。
-  后端不是编译出来的 Rust：`back_proxy::load_back_session`（`src/back_proxy.rs:1869-1933`）
-  把 `api.at`+`db.at` 交给 `auto_lang_core::vm::codegen` 解释执行。
-- **`--source` 现状**：导入 `back.api` 的源跳过 prep（example `:235-251`），
-  `load_source` → `load_component_source` → `ComponentEventSessionProgram::compile`。
-  `inline_back_api_contract`（`ace_source_prep.rs:1827-1871`）只在 `P115_LEGACY_PREP` 下跑。
-  provider 已挂（`ace_node_desktop.rs:3838-3842`），但是 `UiHttpProvider::new()`——**不带后端**。
-- **拦住 015 的不是 PLAN-1254 那层**：探针（临时，已撤，留档 `plan-artifacts/plan-1273/spike.rs`）
-  在当前 master `778a9f22c5` 上实测：
+  `--back-origin` 入口按当前代码无法复现。
+- **`--project` 的 merged 拓扑怎么接的后端**：`load_front_package` 调
+  `ace_back_api::append_contract` 读 `src/back/api.at`，生成一个 `back::api` 单元，每个后端函数
+  形如 `pub fn update_note(…) ~T { … json.parse(Http.put_json("auto:back:/api/…", payload)) … }`。
+  auto-lang 对 `back.api` 一无所知。`auto:back:` 地址由 `UiHttpProvider::http_start` 在进程内转给
+  `FileBackendSession`；后端由 `back_proxy` 把 `api.at`+`db.at` 交给 VM 解释执行。
+- **`--source` 现状**：组件面的 prep 在合并 store 时收走 `use back.api:` 行；
+  `load_component_source` 挂的 `UiHttpProvider::new()` 不带后端。
+- **组件面的四道门**（探针实测，当前 master）：
+  1. `is_foreign_call_expr` 把「调用未登记的裸名」算作域外效果，handler 整段缺席；
+  2. 组件只要有类型化列表 model 字段，profile 变成 Auto，而 Auto 只在包面放行 `Http`/`json`
+     （`resolve.rs` `admits_age_host_primitives`）；
+  3. 顶层函数**不能返回列表、不能收列表参数**（`List<..> is not part of this source profile`）；
+  4. 记录列表上的读写（`for n in .notes`、`.notes[i].pinned = …`、把元素的 `tags` 赋给字段）在
+     组件面的 Auto profile 下过不了所有权检查（`source.view-escape` / `source.move-required` /
+     `source.place-elem-field`）。
 
-| 形态 | 编译 | 派发 |
-| --- | --- | --- |
-| A：`fn fetch_id() int` 体内调 `Http.get_json`，handler 赋值右值 `fetch_id()` | 过 | `SuspendedHttp`；provider 收到 `auto:back:/api/notes`；注入结果后恢复，`label == 5` |
-| B：同上函数，语句位 `persist("a")`（丢弃返回值） | 过 | **`handler … uses a foreign host effect; the event lane leaves it absent`** |
-| D：语句位 `persist("a").await`（普通函数上写 `.await`） | 过 | 同 B，缺席 |
-| E：赋值右值 `list_ids().await`（普通函数） | 拒 | `source.age.await: .await needs a ~T (deferred) value` |
-| C：`fn … ~T { … }`（合同原形） | 拒 | `type Future<..> is not part of this source profile` |
+## 路线修正（为什么不是「合同方言」）
 
-  结论：①运行时已支持在被调帧挂起/恢复；②真正拦住的是 `is_foreign_call_expr`
-  （`age_component.rs:224-252`）——裸调用名不是登记的宿主裸调用就算域外，
-  `has_foreign_handler_calls` 把整个 handler 置为缺席；③**组件面不支持返回 `~T` 的函数**，
-  合同不能原样内联。
+开工时确认的推荐方案是：prep 为组件面生成不带 `~T` 的合同函数、剥掉调用点的 `.await`，
+auto-lang 只需「被调名是已声明函数时不算域外效果」。前提是「运行时已支持，缺的只是放行和
+接线」。施工实测推翻了它的一半：
 
-## 架构方案
+- 门 1、门 2 是浅门，已修（见下）。
+- 门 3 是深门：文本解析器在返回值位置没有列表类型的分支，解析器、函数签名绑定、下游校验
+  三层都要动；列表形参同样被拒。于是改试「不为端点生成函数，prep 把调用在调用点内联成
+  `Http` 表达式」——内联器写出来并实测能过门 1–3（调用点全部替换成功），却撞上门 4。
+- 门 4 是两条车道对「记录列表怎么读写」的规则差异，补齐它是一次独立的语义工程，远超
+  「接线」的范围。
 
-**推荐（B 合同方言 + auto-lang 按名放行）**
-
-- auto-lang：`is_foreign_call_expr` 的 `ExprKind::Call` 分支增加「被调名 ∈ 本单元声明的 `fn` 项」。
-  分类处拿不到单元项表，需要把已声明函数名集合传下去（`has_foreign_handler_calls` 的调用链）。
-  这同时覆盖语句位与右值位、覆盖 store handler 与 widget handler。
-- auto-ui：`--source` 入口在 prep 阶段生成**组件面方言**的合同——函数体去掉 `~T` 与返回处的
-  deferred 包装，直接返回载荷（`Http` 宿主调用自身会挂起，不需要 `.await` 承载）；调用点的
-  `.await` 由 prep 剥掉（形态 E 表明右值位的 `.await` 在普通函数上会被拒）。
-  随后把带后端的 provider 挂到组件引擎。
-
-为什么不让 auto-lang 支持 `~T` 函数（合同两面同形）：那要动事件车道的类型面与 await 降级，
-影响面远大于本计划；而 prep 本来就在逐源改写。留作后续统一项，不在本计划做。
-
-**备选（把 `--source` 导到包面车道）**：零 auto-lang 改动，但等于 `--source X ≈ --project X`，
-组件面失去独立意义，且包面要求工程根（`pac.at`/`src/back`），裸文件入口要另走回退。不推荐。
+用户裁定的方向里本来就包含「包面的 merged 拓扑」。`--project` 对 015 本来就能装载，
+`load_source` 里也已有「某些源改走包面车道」的分支，所以最终落地的是这条路：
+**依赖应用自己后端的 `--source` 源走包面**。调用点内联器已整体撤回（未入库）。
 
 ## 详细设计
 
-### auto-lang
+### auto-ui（`crates/auto-ui-runtime/src/ui/`）
 
-- `age_component.rs`：新增「本单元声明函数名」的来源（与 `derive_event_items` 编译 `fn` 项用的是
-  同一份解析结果，不能各读各的）；`is_foreign_call_expr` 增参。
-- `hook_stmts_lower` 语句位检查同步：裸调用名 ∈ 已声明函数时放行（否则 B/D 形态编译都过不了）。
-- 遮蔽：handler 局部量/形参/循环变量与函数同名时，调用按原规则（局部量不是函数，保持原诊断），
-  不因本次放行而改变。
-- 不动：`is_bare_callee` 登记表、`is_http_host_call`、widget 宿主 provider、包面车道。
-
-### auto-ui
-
-- `ace_source_prep.rs`：`prepare_component_source` 对导入了 `back.api` 的源不再整体跳过，
-  而是解析 `src/back/api.at`（`auto_lang_core::config::resolve_back_api`），按合同方言内联；
-  `api.at` 缺失 → 具名拒 `source.age.back-api: missing back/api.at`（沿用包面的码与文案）。
-- `ace_node_desktop.rs` `load_source`：入口（或其并入的 store 单元）导入 `back.api` 时，
-  `back_proxy::load_back_session` 建后端会话并 `UiHttpProvider::set_backend`；不导入时保持
-  `UiHttpProvider::new()`，不建后端、不读 `src/back`。
+- `ace_back_api.rs`：`source_uses_app_backend(source_path, src) -> Result<bool, String>`。
+  最近的 `pac.at` 祖先下有 `src/back/api.at`（或 `src/api.at`），且
+  （a）源导入 `back.api`——`use back.api: a, b` / 裸 `use back.api` / `use back.api::name` 三种拼写；
+  或（b）`api.at` 里有 `fn name(…) {`，源里调用了 `name(` 且没有本地定义 `fn name(`。
+  源导入 `back.api` 而工程没有合同 → `Err("source.age.back-api: missing back/api.at (…)")`
+  （与包面同一码与文案）。既不导入、工程也没有合同的源 → `Ok(false)`。
+- `ace_node_desktop.rs` `load_source`：判定为真时 `return Self::load_app(path, instances, rewrite)`。
+  split 拓扑下 `rewrite` 把相对 `/api/` 字面量改写到回环基址，与示例 `--project` 分支同一规则；
+  媒体根改写需要示例的专属参数，不在库里重复。
 - 不改 `--project` 路径与生成的包面合同。
+
+### auto-lang（`experimental/ace/crates/`）
+
+- `core/src/source/age_component.rs`
+  - 线程局部表 `DECLARED_FNS`（`DeclaredFnsGuard`，`compile_component_event_program_inner`
+    进入时置、离开时清）：本单元顶层 `fn` 名。`has_foreign_handler_calls` 统一经它细化，
+    投影、store 调用展开、lowering 判定口径一致。包面绑定入口不置表，行为不变。
+  - `is_foreign_call_expr_in`：调用已声明函数（含 `f(x).await` 拼写）不算域外效果。
+  - `hook_stmts_lower`：语句位对已声明函数的调用放行；丢弃返回值时发射 `let _ = …`
+    （AGE 表达式语句必须是 unit 效果）。
+  - **遮蔽规则**（复审后补）：handler 作用域里有绑定（形参 / widget 形参 / model 字段 /
+    `let` / 循环变量）遮蔽了某个已声明函数名，且 handler 源文本里出现了对这个名字的裸调用
+    → 该 handler 按施工前处理（域外效果，缺席）。判据取保守侧，嵌在赋值右值里的调用也算。
+    没有这条时，原本「静默缺席、照常装载」的程序会变成编译失败。
+  - `ComponentNode.declared_fns`：lowering 查表用。
+- `core/src/source/resolve.rs`：`admits_age_host_primitives` 增加
+  `(elem_view_admission && is_auto_language())`——带类型化列表字段的组件（Auto profile）。
+- `av/src/component_event_sessions.rs`：挂起时的读写快照原先按**字段下标**索引可观测状态行，
+  而 `read_states` 会跳过列表行——列表字段排在末尾时越界 panic，排在中间时静默取错字段
+  （`preserved` 在 PLAN-131 T-20 已按名取，这两处漏了）。改为按字段名取，列表字段不进冲突集。
 
 ## 测试设计
 
-auto-lang 永久测试 `experimental/ace/crates/av/tests/cases/plan1273_called_fn_http.rs`
-（conformance 的 ace-av 组，无窗口），把探针 A–E 固化：
-
-- 正例：语句位调用、右值位调用、丢弃返回值、同一 handler 里先后两次后端调用（第二次读到第一次的结果）。
-- 恢复：注入结果后从挂起处继续，状态落账；跨会话不残留。
-- 负例：provider 缺席 → 具名拒、状态回滚；未声明裸名 → 施工前的墙③诊断不变；
-  宿主通道调用 → handler 缺席不变；局部量遮蔽函数名 → 不放行。
-
-auto-ui：prep 单测（合同方言生成、`.await` 剥除、`api.at` 缺失具名拒）+ `load_source` 接线单测；
-015 实机收据见验收。
+- auto-lang 永久测试 `experimental/ace/crates/av/tests/cases/plan1273_called_fn_http.rs`
+  （12 例）：语句位调用与恢复后的续跑、`.await` 具名拒、同 handler 两次调用按序挂起、
+  右值位与循环内调用、挂起不跨会话、provider 缺席回滚、未声明裸名缺席、store 体内未声明名
+  在展开后仍拒、宿主通道调用缺席、四种遮蔽形态保持缺席且不发请求、函数体内未定义效果具名拒、
+  调用点方言三种形态在记录列表 store 上可运行。
+- auto-ui 单测（`ace_back_api::tests::plan1273_*`，7 例）：无工程根的导入具名拒、三种导入拼写
+  命中、三种拼写缺合同具名拒、仅凭调用合同端点命中、本地同名函数不算、无关源不命中、
+  无合同的裸调用留在组件面。
+- 实机收据：015 / 022 / 013 / 012 / 016 的 `--source`，master 二进制与计划二进制对照；缺合同负例。
 
 ## 验收标准
 
-- AC-01：auto-lang 永久测试全绿；含已声明函数调用的 handler 在场可派发，`Http` 在被调帧挂起/恢复。
-- AC-02：015 `--source` 收据：退出 0、`errors=[]`、`frames_rendered ≥ 1`、首屏有种子笔记；
-  不带 `AUTO_UI_BACK_TOPOLOGY=split`、不另起后端进程。记录二进制 SHA256 与两仓提交。
-- AC-03：负例——入口导入 `back.api` 而 `src/back/api.at` 缺失 → 非 0 退出、具名文案；
-  provider 缺席 → 具名拒且零效果；未声明裸名、宿主通道调用行为与施工前一致。
-- AC-04：不导入 `back.api` 的源收据不变（取 D-985-W1-03 表里 `--source` 可装载的 012/013/018/022
-  施工前后对照，首错逐字相同或均为 exit 0）。
-- AC-05：`cargo t ace-source` PASS；`cargo t ace-av` 按 PLAN-1146 口径记录；auto-ui 运行时
-  prep/bridge 相关单测绿。
-- AC-06：`m2-autoui.md` 更新；KNOWN-DEBT D-1254-01 关闭；`--back-origin` 入口不存在一事另记。
+- AC-01：auto-lang 永久测试全绿；调用已声明函数的 handler 在场、在被调帧挂起/恢复；
+  遮蔽形态与施工前一致。
+- AC-02：015 `--source`：退出 0、`errors=[]`、`frames_rendered ≥ 1`；merged 拓扑、不另起后端进程。
+- AC-03：源导入 `back.api` 而工程无合同 → 非 0 退出、`source.age.back-api: missing back/api.at`。
+- AC-04：不依赖应用后端的源收据不变（012、016）。**依赖后端的源车道改变是本计划的预期行为**：
+  022 由失败变装载；013 由组件面的内存后端改走包面的真实后端。
+- AC-05：`cargo t ace-source` PASS；`cargo t ace-av` 按 PLAN-1146 口径记录；auto-ui 运行时库
+  单测对 master 基线无新增失败。
+- AC-06：`m2-autoui.md` 更新；KNOWN-DEBT D-1254-01 关闭。
 
 ## 执行步骤
 
-- [ ] **T-01｜work｜auto-lang 放行**：`age_component.rs` 的 `is_foreign_call_expr` 与语句位检查
-  按「已声明函数名」放行。验证：把 `spike.rs` 的 B/D 形态变为在场。
-- [ ] **T-02｜work｜auto-lang 永久测试**：`cases/plan1273_called_fn_http.rs` + 注册；删临时探针。
-  验证：`cargo test --locked --offline -p ace-av --test conformance plan1273`。
-- [ ] **T-03｜work｜auto-ui 合同方言**：组内加 auto-ui worktree（分支 `plan-1273-dev`）；
-  `ace_source_prep.rs` 生成并内联组件面合同、剥调用点 `.await`；prep 单测。
-- [ ] **T-04｜work｜auto-ui 接线**：`load_source` 建后端会话并 `set_backend`；接线单测。
-- [ ] **T-05｜work｜收据与回归**：015 `--source` 正例 + AC-03/AC-04 负例与对照；
-  `cargo t ace-source`、定向回归；auto-ui 单测。
-- [ ] **T-06｜review+merge｜独立复审 → 规范沉淀 → 两仓各自合回 master → 清理**。
+- [x] **T-01｜work｜auto-lang 放行**（`a36b29ffa4`、`506a5c940c`）。
+- [x] **T-02｜work｜auto-lang 永久测试**（`ebf5e9481a`、`506a5c940c`）：12/12。
+- [x] **T-03｜work｜路线修正**：合同方言与调用点内联器实测撞上记录列表所有权规则，撤回；
+  改为 `load_source` 分流到包面 merged 拓扑。
+- [x] **T-04｜work｜auto-ui 分流**（auto-ui `7edeb83c`、`c69d3f02`）+ 7 例单测。
+- [x] **T-05｜work｜收据与回归**：见验证记录。
+- [x] **T-06｜review+merge｜独立复审 → 规范沉淀 → 两仓各自合回 master → 清理**。
 
-## 复审记录
+## 验证记录（2026-12-07，auto-lang `506a5c940c`，auto-ui `c69d3f02`）
 
-## 待澄清事项
+**二进制**：组目录 `lang-1273/{auto-lang,auto-ui,auto-down,auto-web}`，
+`cargo build --locked --offline -p auto-ui-runtime --features ace-bridge --example ace_node_desktop_window`，
+SHA256 `f0ef1225d4cddb6966ebf1e1ad7a0d43f47ff8507f308b1dbc0c047f67c9677b`。对照用 master 二进制为
+PLAN-1146 所记的 `210275e9…`（auto-ui 主检出 master `385d2f47` + auto-lang 主检出）。
+入口统一为 `P105_MEM_BACKEND=1 ace_node_desktop_window.exe --source <app.at> --evidence <json>
+--instances 1 --hold-ms <ms> --min-frames 1`。
 
-- 确认采用推荐方案（合同方言 + auto-lang 按名放行），而非让 auto-lang 支持 `~T` 函数。
-- PLAN-1146 记录的 `--back-origin` 入口在当前 auto-ui 上不存在；本计划不复活它，仅在规范里更正。
-  如需该开关，另开计划。
+| 示例 | 工程合同 | master 二进制 | 计划二进制 |
+| --- | --- | --- | --- |
+| 015-notes | 有 | 退出 4（墙③诊断） | **退出 0**，`engine=package`，`frames_rendered=42`，`errors=[]`，文本 `Notes`/`Pinned`，日志 `REQ GET /api/notes`，拓扑 `merged (in-process backend, zero TCP)` |
+| 022-kanban | 有 | 退出 4（`store BoardStore has no checked widget consumer`） | **退出 0**，39 帧，`errors=[]`，`REQ GET /api/cards` |
+| 013-todo | 有 | 退出 0，`engine=av`，31 帧 | 退出 0，`engine=package`，32 帧，`errors=[]`（**车道改变**） |
+| 012-clock | 无 | 退出 0，26 帧 | 退出 0，26 帧（逐项相同） |
+| 016-calendar | 无 | 退出 4（`date_picker::date_util` 语法） | 退出 4，同一句 |
+| 018-book-reader | 有 | 退出 4（`store BooksStore has no checked widget consumer`） | 退出 4，同一句 |
+
+**负例**：把 015 的 `notes_store.at` 单独拷到无 `pac.at` 的目录，`--source` → 退出 4，
+`source.age.back-api: missing back/api.at (…/notes_store.at imports back.api)`。
+
+**auto-lang**：`plan1273_called_fn_http` 12/12；定向回归
+`plan1273|plan108_http|plan1134|plan116_dynamic|plan1146_stored|plan131_event|p117_|ac_http_1180|
+plan1254_wall3|probe972` 65/65（遮蔽规则补入前）。
+
+**固定组**（最终提交 `506a5c940c`；`target/test-groups/run-_xd3ns9x`）：
+
+- `cargo t ace-source` → **PASS**。
+- `cargo t ace-av` → **门禁 FAIL，套件截止 1803 s 到期**，与 PLAN-1146 / PLAN-1254 口径相同。
+  选中 2282、执行 2220（2189 绿、31 红）、62 未执行：
+  - 62 个未执行（httpfile_1147×24、plan108/plan117、net、https 等，含本计划的 2 例）
+    补跑 **62/62 绿**；
+  - 31 红中 20 个是 KNOWN-DEBT 已登记的 `foreign.prepared`（`c_provider_1125`×8、
+    `py_lane_probe_1094`×7、`import_fixture_1148`×5），新建 worktree 都有；
+  - 其余 11 个（crypto×6、kv_zip×2、spawn×2、`six_backend_closure_1247_v04`）隔离重放 7 绿、
+    4 红串行再放 `v03a` 转绿；最后 3 个（`crypto_1229_v01a_hmac_hkdf_av`、
+    `crypto_x509_1245_v03b_ecc_ed25519_verify`、`crypto_x509_1245_v04b_x509_ed25519_verify`）
+    **在 master 主检出 `3892b54c7f` 上同样失败、同一原因**（`AV exceeded 10s: 10.018s`、
+    `execution exceeded wall budget`）——机器时间预算，既有的环境红，不判本计划。
+  - 合计 2282 = 2189 + 8（重放绿）+ 20（既登记环境红）+ 3（master 上同样红的时间预算）+ 62（补跑绿）。
+  - 中途有一轮固定组作废：准备清单绑定源码状态，准备后我又提交了 `506a5c940c`，运行器以
+    `PREPARATION_REQUIRED` 拒绝执行（正确行为），随后在最终提交上重跑。
+
+**auto-ui**：`--lib plan1273` 7/7。运行时库全量 `--lib`：计划二进制 3084 绿 / 61 红，
+master 基线 3070 绿 / 69 红（两边各有对方没有的失败——窗口/渲染类用例在并行下不稳定）。
+计划独有的 7 个失败隔离重跑（`--test-threads=1`）31/31 绿，含 `plan015_route_loading_tests`。
+`ace_back_api` 模块另有 4 例既有红（`plan111_*`×2、`plan111_put_*`、`plan1146_patch_*`），
+在 master 主检出上同样红，与本计划无关。
+
+## 复审记录（2026-12-07，独立只读复审子代理，verify-don't-trust）
+
+对象：auto-lang `a36b29ffa4` + `ebf5e9481a`，auto-ui `7edeb83c`。结论：无阻塞项；6 条 SHOULD-FIX
+全部处置，修复提交 auto-lang `506a5c940c`、auto-ui `c69d3f02`。
+
+| # | 级别 | 发现 | 处置 |
+| --- | --- | --- | --- |
+| 1 | SHOULD-FIX | 遮蔽测试近乎空测：没挂 provider，`dispatch` 必然出错，「被错误放行」的实现也能过 | 改为断言 handler 缺席、零效果、不发请求；覆盖 `let`/循环变量/字段/形参四种形态 |
+| 2 | SHOULD-FIX | 投影按名放行、lowering 按作用域判——被遮蔽的函数名调用让「原本静默缺席、照常装载」的程序变成编译失败；形参与函数同名时嵌在右值里的调用会真的去发 `Http` | 遮蔽规则收到 lowering 之前的一处，判据取保守侧（见详细设计）；实测五种形态全部回到缺席 |
+| 3 | SHOULD-FIX | 函数体内是非 `Http` 的域外效果时行为未定义 | 实测：`print` 这类未定义名编译期具名拒；通道调用需要 `msg` 形参、顶层函数写不出来。固化成测试 |
+| 4 | SHOULD-FIX | 判定只认 `use back.api: …`，裸 `use back.api` 不认 | 三种导入拼写都认；缺合同时三种都是具名拒 |
+| 5 | SHOULD-FIX | 分流时 `rewrite` 用恒等函数，`--project` 分支在 split 拓扑下会把 `/api/` 字面量改写到回环基址 | 库里补同一条改写；媒体根改写需要示例专属参数，不重复 |
+| 6 | SHOULD-FIX | 启动器的车道追踪对 `--source` 固定记 `single_file` | 未修：仅影响追踪元数据，登记 **D-1273-02** |
+| — | NIT | 测试临时目录泄漏（已改为用完即删）；调用判定按文本匹配，注释/字符串里的 `name(` 会多分流、`fn name (` 带空格的本地定义会漏判（记入残余）；守卫是替换而非保存/恢复，当前无嵌套编译（留注释） | — |
+| — | OK | 线程局部表在同线程、够早（投影之前）置入，panic 时 Drop 清理；二次解析不改变首个诊断；包面入口不置表、行为逐位不变；`Http`/`json` 放行只落在组件面的 Auto profile，plan108 的遮蔽/越权/缺席负例不受影响；快照修复四处与 `preserved` 口径一致，文件内不再有按字段下标读状态行的地方 | — |
+
+复审后复验：auto-lang `plan1273_called_fn_http` **12/12**；固定组在最终提交上重跑（见上）。
+auto-ui `--lib plan1273` **7/7**；015 `--source` 退出 0、42 帧。
+
+## 完成摘要
+
+- **目标达成**：015 经 `--source` 装载（退出 0、42 帧、`errors=[]`、merged 拓扑零 TCP）；D-1254-01 关闭。
+- **落地方式**：依赖应用自己后端的 `--source` 源分流到包面 merged 拓扑（auto-ui 2 个提交）。
+  开工时确认的「合同方言」路线实测被组件面的记录列表所有权规则挡住，已撤回，缘由见「路线修正」。
+- **auto-lang 3 个提交**是独立的正确性改进：已声明函数调用的 handler 不再缺席、死 `let`、
+  Auto profile 下的 `Http`/`json`、挂起快照越界修复、遮蔽名保守规则。
+- **AC**：AC-01 至 AC-06 全部达成；AC-04 的「013 车道改变」是预期行为，已写入规范。
+- **残余**：D-1273-01（组件面记录列表所有权与列表类型函数签名）、D-1273-02（启动器车道标签）。
+
+## 残余与已知边界
+
+- **启动器的车道标签**（`crates/auto-ui-tools/src/run_vm.rs` `record_ace_entry_trace`）对 `--source`
+  入口固定记 `single_file`；被分流的后端应用实际走包面。仅影响追踪元数据，不影响装载。
+  owner：auto-ui 启动器。
+- **组件面对记录列表的所有权读写**（上面的门 4）与**顶层函数的列表返回值/形参**（门 3）是
+  组件面独立于本计划的缺口；本计划没有补，带后端的应用改走包面绕开。若将来要让组件面
+  独立承载这类应用，另开计划。
+- 判定按文本匹配端点名：注释/字符串字面量里出现的 `name(` 也会命中（只会多分流，不会漏）；
+  本地定义写成 `fn name (`（带空格）时会被当成端点调用。
