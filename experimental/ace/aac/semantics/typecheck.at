@@ -5,6 +5,7 @@ use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
 use std.bytes.decode_utf8
+use app.types.iterator_kind
 use app.binding.bind_budget
 use app.binding.bind_immutable
 use app.binding.builtin_std_origin
@@ -1924,7 +1925,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (iterable < 0) { return 0 }
         let lane = paged_get(facts, iterable)
         if (lane <= 0) { return 0 }
-        if (type_kind(types, lane) != list_kind()) { return type_member() }
+        if (type_kind(types, lane) != list_kind() && type_kind(types, lane) != iterator_kind()) { return type_member() }
         return type_first(types, lane)
     }
     if (node_kind == "for-range-stmt") {

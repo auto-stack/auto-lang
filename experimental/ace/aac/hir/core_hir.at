@@ -3421,6 +3421,14 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     let form = kind(pg, ast, body)
     if (form == "block") { return body }
     let synthetic = row_count(ast) * range + body
+    if (form == "return-bare-stmt") {
+        if (paged_get(facts, owner) != unit_type()) { return hir_unsupported() }
+        let unit_ret = row_count(ast) * 19 + body
+        append_expression(exprs, expr_pos, unit_ret, owner, constant_op(), integer_type(), 0)
+        if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
+        append_block(blocks, synthetic, owner, return_exit(), -1, unit_ret)
+        return synthetic
+    }
     if (form == "return-stmt") {
         let result = child_with_role(pg, ast, links, body, "value")
         if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
@@ -3986,6 +3994,14 @@ fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
         return body
     }
     let form = kind(pg, ast, body)
+    if (form == "return-bare-stmt") {
+        if (paged_get(facts, owner) != unit_type()) { return hir_unsupported() }
+        let unit_ret = row_count(ast) * 19 + body
+        append_expression(exprs, expr_pos, unit_ret, owner, constant_op(), integer_type(), 0)
+        if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, projection, -1) }
+        append_block(blocks, synthetic, owner, return_exit(), -1, unit_ret)
+        return synthetic
+    }
     if (form == "return-stmt") {
         let result = child_with_role(pg, ast, links, body, "value")
         if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
@@ -4608,7 +4624,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 append_block(blocks, block, owner, lang_fail_exit(), -1, value)
                 break
             }
-            if (form == "return-stmt" || (form == "expr-stmt" && tail >= 0 && parent(ast, lexical_list) == body)) {
+            if (form == "return-stmt" || form == "return-bare-stmt" || (form == "expr-stmt" && tail >= 0 && parent(ast, lexical_list) == body)) {
                 if (cursor >= 0) { return failed(errors, cursor, hir_unsupported()) }
                 let result = child_with_role(pg, ast, links, statement, "value")
                 // `return is c { .. }`: the returned `is` is in value position.

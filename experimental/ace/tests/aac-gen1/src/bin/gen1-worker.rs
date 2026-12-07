@@ -632,7 +632,7 @@ fn run_chain(
     // it is derived from the same admitted size (documented linear formula:
     // the measured need is ~1,024-2,048 steps per source row, and this dense
     // sample shape spends ~7 bytes per row).
-    const COMPILE_STEP_FLOOR: u64 = 1_000_000;
+    const COMPILE_STEP_FLOOR: u64 = 8_000_000;
     const COMPILE_STEPS_PER_BYTE: u64 = 512;
     let compile_steps =
         COMPILE_STEP_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_STEPS_PER_BYTE));

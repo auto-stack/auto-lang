@@ -129,6 +129,9 @@ use app.domains.domain_node_report
 use app.domains.project_sys_imports
 use app.domains.project_target_attributes
 use app.domains.system_target
+use app.desugar_gen.gen_yield_outside_error
+use app.desugar_gen.gen_borrow_param_error
+use app.desugar_gen.gen_borrow_escape_error
 use app.desugar_source.run_pre_desugar_pass
 use app.desugar_source.run_desugar_pass
 use app.desugar_source.desugar_assemble
@@ -420,6 +423,9 @@ fn diagnostic_name(code int) Str {
     if (code == instance_unsolved_variable()) { return "unsolved-variable" }
     if (code == instance_pattern_unknown_arm()) { return "source.pattern-unknown-arm" }
     if (code == instance_not_callable()) { return "source.not-callable" }
+    if (code == gen_yield_outside_error()) { return "source.yield-outside-generator" }
+    if (code == gen_borrow_param_error()) { return "source.generator-borrow-param" }
+    if (code == gen_borrow_escape_error()) { return "source.generator-borrow-escape" }
     return "internal.semantic"
 }
 
@@ -1263,6 +1269,8 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     } else {
         status = run_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
     }
+    if (status == gen_borrow_param_error()) { return "ERROR source.generator-borrow-param 0 0..0 borrowed parameter is used after suspension\n" }
+    if (status == gen_borrow_escape_error()) { return "ERROR source.generator-borrow-escape 0 0..0 an iterator with borrowed inputs requires a direct for-in consumer\n" }
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
     if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
     var module = 0
@@ -1309,7 +1317,7 @@ fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, ba
     if (first_res.len() > 0) { return first_res }
     var round = 1
     for (round < max_rounds) {
-        if (!is_pre && !has_unrewritten_mut_method(pg, new_ast)) { break }
+        if (!is_pre && round > 1 && !has_unrewritten_mut_method(pg, new_ast)) { break }
         var cur_src = paged_new()
         var cur_ast = paged_new()
         var cur_bases = paged_new()
@@ -1487,7 +1495,7 @@ fn write_stage_report(report Str) int {
 }
 
 fn main() int {
-    var limit = 1000000
+    var limit = 8000000
     let requested = to_int(get("AAC1047_STEPS"))
     is requested {
         Some(value) -> { limit = value }

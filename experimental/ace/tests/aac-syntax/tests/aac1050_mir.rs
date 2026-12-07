@@ -3458,9 +3458,10 @@ fn main() int {
     ];
     for (label, src) in cases {
         let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        let out = execute_in_wire_family(&abc);
         assert!(
-            matches!(execute_in_wire_family(&abc), ExecOutcome::Success { value: Value::I32(42), .. }),
-            "{label} expected 42"
+            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "{label} expected 42, got {out:?}"
         );
     }
 
@@ -3475,4 +3476,309 @@ fn main() int {
         rethrow_dbg.contains("origin"),
         "rethrow expected LangError containing 'origin', got: {rethrow_dbg}"
     );
+}
+
+#[test]
+fn plan1252_t04b_generators_yield_close_in_av() {
+    let cases = [
+        (
+            "indirect-generator",
+            r#"fn counter() ~Iter<int> { yield 1; yield 2; yield 3 }
+fn make() ~Iter<int> { return counter() }
+fn main() int { var n = 0; for x in make() { n = n + x }; return n + 36 }"#,
+        ),
+        (
+            "owned-string-drain",
+            r#"fn words() ~Iter<Str> { yield "20"; yield "22" }
+fn main() int {
+ var trace = ""
+ for word in words() { trace = trace + word }
+ if trace == "2022" { return 42 }; return 0
+}"#,
+        ),
+        (
+            "borrow-before-loop-suspension",
+            r#"type Number { value int }
+fn series(n Number) ~Iter<int> {
+    let initial = n.value
+    var i = 0
+    for i < 2 {
+        yield initial + i * 2
+        i += 1
+    }
+}
+fn main() int {
+    let n = Number(20)
+    var result = 0
+    for value in series(n) { result += value }
+    return result
+}"#,
+        ),
+        (
+            "close-finally-once",
+            r#"fn values(events List<int>) ~Iter<int> {
+    try { yield 19; yield 23 } finally { events.push(1) }
+}
+fn main() int {
+    var events = List<int>.new()
+    for n in values(events) { break }
+    if events.len() == 1 && events.get(0) == 1 { return 42 }; return 0
+}"#,
+        ),
+        (
+            "close-throws-then-terminal",
+            r#"fn seq(events List<int>) ~Iter<int> {
+    try { yield 40; yield 41 } finally { events.push(2); fail("close!") }
+}
+fn main() int {
+    var events = List<int>.new()
+    var g = seq(events)
+    let initial = g.next() ?? 0
+    try { g.close(); return -1 } catch e { if e != "close!" { return -2 } }
+    try { g.close() } catch e { return -3 }
+    if (g.next() ?? -1) != -1 { return -4 }
+    if events.len() != 1 { return -5 }
+    return initial + events.get(0)
+}"#,
+        ),
+        (
+            "closed-before-first-next",
+            r#"fn seq(events List<int>) ~Iter<int> {
+    events.push(20)
+    try { yield 40; yield 41 } finally { events.push(2) }
+}
+fn main() int {
+    var events = List<int>.new()
+    var g = seq(events)
+    g.close(); g.close()
+    if (g.next() ?? -1) != -1 || events.len() != 0 { return 0 }
+    return 42
+}"#,
+        ),
+        (
+            "nested-close-errors-from-calls",
+            r#"fn leaf(events List<int>) int { events.push(2); fail("inner-call") }
+fn seq(events List<int>) ~Iter<int> {
+    try {
+        try { yield 42; yield 99 } finally { leaf(events) }
+    } finally { events.push(3); fail("outer-wins") }
+}
+fn main() int {
+    var events = List<int>.new()
+    var it = seq(events)
+    let n = it.next() ?? 0
+    try { it.close(); return -1 }
+    catch e { if e != "outer-wins" { return -2 } }
+    it.close()
+    if events.len() != 2 || events[0] != 2 || events[1] != 3 { return -3 }
+    if (it.next() ?? -1) != -1 { return -4 }
+    return n
+}"#,
+        ),
+        (
+            "loop-local",
+            r#"fn seq() ~Iter<int> {
+    var i = 0
+    for i < 10 {
+        yield i * 2
+        i += 1
+        if i == 3 { break }
+        if i == 1 { continue }
+        yield i * 3
+    }
+}
+fn main() int {
+    var n = 0
+    for e in seq() { n = n + e }
+    return n + 30
+}"#,
+        ),
+        (
+            "early-break-outer-finally",
+            r#"fn seq(events List<int>) ~Iter<Str> {
+    try {
+        let before = "kept".clone()
+        yield before.clone()
+        yield before + "!"
+        yield before + "?"
+    } finally {
+        events.push(2)
+    }
+}
+fn main() int {
+    var events = List<int>.new()
+    var n = 0
+    for word in seq(events) {
+        n += word.len()
+        if n == 9 { break }
+    }
+    if n == 9 && events.len() == 1 && events[0] == 2 { return 42 }
+    return 0
+}"#,
+        ),
+        (
+            "cancel-during-suspension",
+            r#"fn seq() ~Iter<Str> {
+    var retained = List<Str>.new()
+    retained.push("twenty".clone())
+    retained.push("twenty-two".clone())
+    yield retained.remove(0)
+    yield retained.remove(0)
+    yield "unexpected-after-cancel".clone()
+}
+fn main() int {
+    var count = 0
+    for text in seq() {
+        count += 1
+        if count == 2 { break }
+    }
+    return 42
+}"#,
+        ),
+        (
+            "borrow-mut-prefix",
+            r#"type Tally { value int }
+fn series(mut tally Tally, limit int) ~Iter<int> {
+    tally.value = tally.value + 2
+    let n = tally.value
+    yield n
+    yield limit
+}
+fn main() int {
+    var tally = Tally(18)
+    var sum = 0
+    for n in series(tally.mut, 2) {
+        sum += n
+        if tally.value != 20 { return -1 }
+    }
+    return sum + tally.value
+}"#,
+        ),
+        (
+            "branch-forwarded-iterator",
+            r#"fn seq(value int) ~Iter<int> {
+    let marker = "x".clone()
+    yield value + marker.len() - 1
+}
+fn choose(move it ~Iter<int>, yes bool) ~Iter<int> {
+    if yes { return it.move }
+    return seq(0)
+}
+fn main() int {
+    let first = seq(42)
+    var var_it = choose(first.move, true)
+    return var_it.next() ?? 0
+}"#,
+        ),
+        (
+            "two-finally-producers-interleaved",
+            r#"fn one(events List<int>) ~Iter<int> {
+    try { yield 19; yield 99 } finally { events.push(1) }
+}
+fn two(events List<int>) ~Iter<int> {
+    try { yield 23; yield 98 } finally { events.push(2) }
+}
+fn main() int {
+    var events = List<int>.new()
+    var a = one(events)
+    var b = two(events)
+    let x = a.next() ?? 0
+    let y = b.next() ?? 0
+    a.close()
+    b.close()
+    if events.len() != 2 || events[0] != 1 || events[1] != 2 { return -1 }
+    return x + y
+}"#,
+        ),
+        (
+            "owned-list-items",
+            r#"fn values() ~Iter<List<Str>> {
+    var first = List<Str>.new()
+    first.push("twenty".clone())
+    yield first
+    var second = List<Str>.new()
+    second.push("twenty-two".clone())
+    yield second
+}
+fn main() int {
+    var it = values()
+    let a = it.next()
+    let b = it.next()
+    let c = it.next()
+    let d = it.next()
+    it.close()
+    let first = is a { Some(xs) -> xs.remove(0) == "twenty"; None -> false }
+    let second = is b { Some(xs) -> xs.remove(0) == "twenty-two"; None -> false }
+    let empty = is c { Some(xs) -> false; None -> true }
+    let empty_again = is d { Some(xs) -> false; None -> true }
+    if first && second && empty && empty_again { return 42 }
+    return 0
+}"#,
+        ),
+        (
+            "payload-owner-early-stop",
+            r#"enum Entry {
+    Row(List<Str>),
+    Other,
+}
+fn records() ~Iter<Entry> {
+    var first = List<Str>.new()
+    first.push("first".clone())
+    yield Entry.Row(first)
+    var second = List<Str>.new()
+    second.push("second".clone())
+    yield Entry.Row(second)
+    fail("third-next-must-not-run")
+}
+fn main() int {
+    var visits = 0
+    for entry in records() {
+        let word = is entry {
+            Entry.Row(xs) -> xs.remove(0),
+            Entry.Other -> "".clone(),
+        }
+        if visits == 0 && word != "first" { return -1 }
+        if visits == 1 && word != "second" { return -2 }
+        visits += 1
+        if visits == 2 { break }
+    }
+    return 40 + visits
+}"#,
+        ),
+    ];
+    for (label, src) in cases {
+        let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        let out = execute_in_wire_family(&abc);
+        assert!(
+            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "{label} expected 42, got {out:?}"
+        );
+    }
+
+    let neg_cases = [
+        (
+            "yield-outside-generator",
+            "fn main() int { yield 42; return 0 }",
+            "source.yield-outside-generator",
+        ),
+        (
+            "borrow-crosses-yield",
+            r#"type Box { value int }
+fn series(box Box) ~Iter<int> { yield 20; yield box.value }
+fn main() int { let box = Box(22); for n in series(box) { return n }; return 0 }"#,
+            "used after suspension",
+        ),
+        (
+            "borrow-escapes-frame",
+            r#"type Box { value int }
+fn series(box Box) ~Iter<int> { yield box.value }
+fn make() ~Iter<int> { let box = Box(42); return series(box) }
+fn main() int { return 0 }"#,
+            "direct for-in consumer",
+        ),
+    ];
+    for (label, src, expected) in neg_cases {
+        let err = run(src.as_bytes()).unwrap_err();
+        assert!(err.contains(expected), "{label}: expected {expected:?}, got: {err}");
+    }
 }

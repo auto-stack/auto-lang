@@ -273,6 +273,7 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("control.at".into(), include_str!("../../../aac/semantics/control/control.at").into()),
         ("cte.at".into(), include_str!("../../../aac/semantics/cte/cte.at").into()),
         ("domains.at".into(), include_str!("../../../aac/semantics/domains/domains.at").into()),
+        ("desugar_gen.at".into(), include_str!("../../../aac/semantics/desugar_gen.at").into()),
         ("desugar_source.at".into(), include_str!("../../../aac/semantics/desugar_source.at").into()),
         ("instances_core.at".into(), include_str!("../../../aac/semantics/instances/instances_core.at").into()),
         ("instances_solve.at".into(), include_str!("../../../aac/semantics/instances/instances_solve.at").into()),

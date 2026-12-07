@@ -210,7 +210,7 @@ pub fn apply_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     if (count == 1) {
         if (name == "Option") { return intern_type(types, option_kind(), stored_type(left), 0, fuel, deadline) }
         if (name == "Future") { return intern_type(types, future_kind(), left, 0, fuel, deadline) }
-        if (name == "Iter") { return intern_type(types, iterator_kind(), left, 0, fuel, deadline) }
+        if (name == "Iter") { return intern_type(types, iterator_kind(), stored_type(left), 0, fuel, deadline) }
         if (name == "List") { return intern_type(types, list_kind(), stored_type(left), 0, fuel, deadline) }
     }
     return 0

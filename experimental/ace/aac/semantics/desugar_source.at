@@ -3,6 +3,7 @@
 // 2. `mut fn` / implicit-mut `ext` methods / `mut` record params -> move-in + write-back ABI.
 // Returns "" when edits were applied, "none" when nothing needed desugaring.
 
+use app.desugar_gen.desugar_generators
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
@@ -1512,7 +1513,7 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
             }
         }
-        if (rk == "agg-match-arm") {
+        if (rk == "agg-match-arm" && !has_edit_covering(edits, start_of(ast, row), end_of(ast, row))) {
             let rhs = child_with_role(pg, ast, links, row, "rhs")
             let p_is = parent(ast, row)
             if (rhs >= 0 && p_is >= 0 && kind(pg, ast, p_is) == "agg-is-stmt" && child_with_role(pg, ast, links, rhs, "body") < 0) {
@@ -4840,6 +4841,94 @@ fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<i
                 }
             }
         }
+        if ((rk == "let-stmt" || rk == "var-stmt") && !has_enclosing_edit(edits, start_of(ast, row), end_of(ast, row))) {
+            let nm_l = child_with_role(pg, ast, links, row, "name")
+            let lval = child_with_role(pg, ast, links, row, "value")
+            if (nm_l >= 0 && lval >= 0) {
+                let is_node = unwrap_atom_node(pg, ast, links, lval)
+                if (is_node >= 0) {
+                    let ik = kind(pg, ast, is_node)
+                    if (ik == "is-expr" || ik == "agg-is-stmt" || ik == "is-stmt") {
+                        let scrut = child_with_role(pg, ast, links, is_node, "scrutinee")
+                        if (scrut >= 0) {
+                            let lhs_nm = spelling(src, ast, nm_l)
+                            var def_val = "0"
+                            let ty_n = child_with_role(pg, ast, links, row, "ty")
+                            var has_exp_ty = false
+                            if (ty_n >= 0) {
+                                has_exp_ty = true
+                                let tys = span_text(src, start_of(ast, ty_n), end_of(ast, ty_n))
+                                if (tys == "bool") { def_val = "false" }
+                                if (tys == "Str") { def_val = "\"\".clone()" }
+                                if (tys == "i64") { def_val = "0i64" }
+                                if (tys == "f64") { def_val = "0.0" }
+                            }
+                            var ac2 = first_child(links, is_node)
+                            var arms_out = ""
+                            var arm_idx = 0
+                            var has_block_rhs = false
+                            for (ac2 >= 0) {
+                                let ack2 = kind(pg, ast, ac2)
+                                if (ack2 == "match-arm" || ack2 == "agg-match-arm") {
+                                    var pat_c = child_with_role(pg, ast, links, ac2, "pat")
+                                    if (pat_c < 0) { pat_c = child_with_role(pg, ast, links, ac2, "pattern") }
+                                    var pat_txt = ""
+                                    if (pat_c >= 0) {
+                                        if (kind(pg, ast, pat_c) == "ident") {
+                                            let pnm = spelling(src, ast, pat_c)
+                                            let pay = child_with_role(pg, ast, links, ac2, "payload")
+                                            if (pay >= 0) {
+                                                pat_txt = pnm + "(" + spelling(src, ast, pay) + ")"
+                                            } else {
+                                                pat_txt = pnm
+                                            }
+                                        } else {
+                                            pat_txt = span_text(src, start_of(ast, pat_c), end_of(ast, pat_c))
+                                        }
+                                    }
+                                    var rhs_c = child_with_role(pg, ast, links, ac2, "rhs")
+                                    if (rhs_c < 0) { rhs_c = child_with_role(pg, ast, links, ac2, "body") }
+                                    if (pat_txt.len() > 0 && rhs_c >= 0) {
+                                        var is_blk = kind(pg, ast, rhs_c) == "block"
+                                        if (!is_blk) {
+                                            let fc_r = first_child(links, rhs_c)
+                                            if (fc_r >= 0 && kind(pg, ast, fc_r) == "block") { is_blk = true }
+                                        }
+                                        if (is_blk) { has_block_rhs = true }
+                                        let rhs_txt = span_text(src, start_of(ast, rhs_c), end_of(ast, rhs_c))
+                                        if (!has_exp_ty && def_val == "0") {
+                                            if (rhs_txt == "true" || rhs_txt == "false" || str_contains(rhs_txt.clone(), " == ") || str_contains(rhs_txt.clone(), " != ") || str_contains(rhs_txt.clone(), " <= ") || str_contains(rhs_txt.clone(), " >= ") || str_contains(rhs_txt.clone(), " && ") || str_contains(rhs_txt.clone(), " || ")) {
+                                                def_val = "false"
+                                            } else {
+                                                if ((rhs_txt.len() >= 2 && rhs_txt.slice(0, 1).clone() == "\"") || str_contains(rhs_txt.clone(), ".clone()")) {
+                                                    def_val = "\"\".clone()"
+                                                }
+                                            }
+                                        }
+                                        if (arm_idx > 0) { arms_out = arms_out + "; " }
+                                        arms_out = arms_out + pat_txt + " -> { " + lhs_nm + " = " + rhs_txt + " }"
+                                        arm_idx = arm_idx + 1
+                                    }
+                                }
+                                ac2 = next_sibling(links, ac2)
+                            }
+                            if (!has_block_rhs && arm_idx > 0) {
+                                let scrut_txt = span_text(src, start_of(ast, scrut), end_of(ast, scrut))
+                                let us = unwrap_atom_node(pg, ast, links, scrut)
+                                var rep_l = "var " + lhs_nm + " = " + def_val + "\n    "
+                                if (us >= 0 && kind(pg, ast, us) == "ident") {
+                                    rep_l = rep_l + "is " + scrut_txt + " { " + arms_out + " }"
+                                } else {
+                                    let sv2 = "__is_" + from_int(row)
+                                    rep_l = rep_l + "let " + sv2 + " = " + scrut_txt + "\n    is " + sv2 + " { " + arms_out + " }"
+                                }
+                                insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep_l, fuel, deadline)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if ((rk == "agg-is-stmt" || rk == "is-stmt") && !has_enclosing_edit(edits, start_of(ast, row), end_of(ast, row))) {
             let scrut = child_with_role(pg, ast, links, row, "scrutinee")
             let is_script = enclosing_fn_row(pg, ast, row) < 0
@@ -4879,7 +4968,7 @@ fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<i
                 }
             }
         }
-        if (rk == "agg-match-arm") {
+        if (rk == "agg-match-arm" && !has_edit_covering(edits, start_of(ast, row), end_of(ast, row))) {
             let first_tail = child_with_kind(pg, ast, links, row, "agg-or-arm-tail")
             if (first_tail >= 0) {
                 let pat0 = child_with_role(pg, ast, links, row, "pat")
@@ -5127,6 +5216,9 @@ fn desugar_stateful_filter(pg List<int>, ast List<List<int>>, links List<List<in
 }
 
 pub fn run_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let gen_status = desugar_generators(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    if (gen_status != 0) { return gen_status }
+    if (paged_len(edits) > 0 || paged_len(mod_extras) > 0) { return 0 }
     let sf_status = desugar_stateful_filter(pg, ast, links, src, edits, arena, fuel, deadline)
     if (sf_status != 0) { return sf_status }
     let sd_status = desugar_spec_dispatch(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
