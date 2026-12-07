@@ -222,6 +222,22 @@ pub(crate) fn is_http_host_call(e: &Expr) -> bool {
 }
 
 fn is_foreign_call_expr(call: &Expr) -> bool {
+    is_foreign_call_expr_in(call, &[])
+}
+
+/// PLAN-1273：`declared` 是本单元声明的顶层 `fn` 名。调用已声明函数不是域外
+/// 效果——函数体内的 `Http` 宿主调用由它在位挂起/恢复（PLAN-108）；未声明的
+/// 裸名照旧是域外（handler 缺席）。`f(x).await` 按对 `f` 的调用看。
+fn is_foreign_call_expr_in(call: &Expr, declared: &[String]) -> bool {
+    let awaited = match &call.kind {
+        ExprKind::Await(inner) => inner.as_ref(),
+        _ => call,
+    };
+    if let ExprKind::Call { callee, .. } = &awaited.kind {
+        if declared.iter().any(|name| name == &callee.name) {
+            return false;
+        }
+    }
     match &call.kind {
         ExprKind::MethodCall { recv, name, .. } => {
             let list_or_conv = matches!(
@@ -253,14 +269,39 @@ fn is_foreign_call_expr(call: &Expr) -> bool {
     }
 }
 
+thread_local! {
+    /// PLAN-1273：当前单源编译的本单元顶层 `fn` 名（`compile_component_event_program_inner`
+    /// 进入时置、离开时清）。所有 `body_foreign` 判定点共用同一份，store 调用展开
+    /// 前后口径一致；包面绑定入口不置表，行为不变。
+    static DECLARED_FNS: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+}
+
+struct DeclaredFnsGuard;
+
+impl DeclaredFnsGuard {
+    fn set(names: Vec<String>) -> Self {
+        DECLARED_FNS.with(|slot| *slot.borrow_mut() = names);
+        Self
+    }
+}
+
+impl Drop for DeclaredFnsGuard {
+    fn drop(&mut self) {
+        DECLARED_FNS.with(|slot| *slot.borrow_mut() = Vec::new());
+    }
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
+    DECLARED_FNS.with(|declared| has_foreign_handler_calls_in(stmts, &declared.borrow()))
+}
+
+fn has_foreign_handler_calls_in(stmts: &[ComponentStmt], declared: &[String]) -> bool {
+    let foreign = |stmts: &[ComponentStmt]| has_foreign_handler_calls_in(stmts, declared);
     stmts.iter().any(|stmt| match stmt {
-        ComponentStmt::Call { call, .. } => is_foreign_call_expr(call),
-        ComponentStmt::If { then, els, .. } => {
-            has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
-        }
-        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => has_foreign_handler_calls(body),
-        ComponentStmt::Try { body, catch, .. } => has_foreign_handler_calls(body) || has_foreign_handler_calls(catch),
+        ComponentStmt::Call { call, .. } => is_foreign_call_expr_in(call, declared),
+        ComponentStmt::If { then, els, .. } => foreign(then) || els.as_deref().is_some_and(foreign),
+        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => foreign(body),
+        ComponentStmt::Try { body, catch, .. } => foreign(body) || foreign(catch),
         _ => false,
     })
 }
@@ -873,6 +914,9 @@ pub struct ComponentNode {
     /// several (PLAN-111: 023 keeps auth and article state in two Stores);
     /// each entry lists the checked-model fields that mirror that Store.
     pub(crate) imported_stores: Vec<ImportedStore>,
+    /// PLAN-1273：本单元声明的顶层 `fn` 名（单源编译入口填；包面绑定入口
+    /// 留空=不认已声明函数）。调用它们的 handler 不算域外效果。
+    pub declared_fns: Vec<String>,
     pub span: Span,
 }
 
@@ -7110,6 +7154,22 @@ fn hook_stmts_lower(
                         *span,
                     )]);
                 }
+                // PLAN-1273：调用本单元声明的 `fn`（含丢弃返回值的语句位
+                // 调用与其 `.await` 拼写）放行；被局部量/形参/字段遮蔽的名字不算。
+                let declared_fn_call = match &value.kind {
+                    ExprKind::Call { callee, .. } => Some(callee.name.as_str()),
+                    ExprKind::Await(inner) => match &inner.kind {
+                        ExprKind::Call { callee, .. } => Some(callee.name.as_str()),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+                .is_some_and(|name| {
+                    node.declared_fns.iter().any(|declared| declared == name)
+                        && !scope.iter().any(|(bound, _, _)| bound == name)
+                        && !node.fields.iter().any(|field| field.name == name)
+                        && !node.params.iter().any(|param| param.name == name)
+                });
                 if matches!(st, ComponentStmt::Call { .. }) {
                     let list_method = matches!(&value.kind,
                         ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
@@ -7127,7 +7187,7 @@ fn hook_stmts_lower(
                             if super::widget_host_ops::is_bare_callee(&callee.name));
                     // PLAN-110: 受检 handler 允许宿主 HTTP 调用（live 道 uses_http 承载）。
                     let http_host = is_http_host_call(&value);
-                    if !(list_method || host_dotted || host_bare || http_host) {
+                    if !(list_method || host_dotted || host_bare || http_host || declared_fn_call) {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             "handler calls require a declared widget message, same-unit store method, or checked list operation",
@@ -7188,6 +7248,19 @@ fn hook_stmts_lower(
                             continue;
                         }
                     }
+                }
+                if declared_fn_call {
+                    // PLAN-1273：丢弃返回值的语句位函数调用——显式死 let
+                    // （AGE 表达式语句必须是 unit 效果）。
+                    out.push(Stmt::Let {
+                        kw: *span,
+                        name: Ident { name: "_".to_string(), span: *span },
+                        ann: None,
+                        mutable: false,
+                        value,
+                        span: *span,
+                    });
+                    continue;
                 }
                 out.push(Stmt::ExprStmt { value, span: *span });
             }
@@ -11294,6 +11367,16 @@ fn derive_event_items(
     emit_texts: bool,
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
+    // PLAN-1273：本单元声明的顶层 `fn`。调用它们的 handler 不再整段缺席
+    // ——函数体里的 `Http` 宿主调用在位挂起/恢复。空表时与施工前逐位相同。
+    let declared_fns: Vec<String> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(f) => Some(f.name.name.clone()),
+            _ => None,
+        })
+        .collect();
+    node.declared_fns = declared_fns.clone();
     let queue_lanes = root_record_fields() || allow_stateless;
     // PLAN-1165 B-4: the declared record names the root lane admits as
     // model fields (empty outside that lane). The package lane passes the
@@ -12681,6 +12764,19 @@ fn compile_component_event_program_inner(
     allow_stateless: bool,
 ) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
     let src = &desugar_widget_src(src)?;
+    // PLAN-1273：投影之前先登记本单元声明的顶层 `fn` 名——`body_foreign` 在投影
+    // 与 store 调用展开里判定，必须与后面的 lowering 看到同一份表。解析失败时
+    // 留空表，由下方的正式解析报错。
+    let _declared_fns_guard = DeclaredFnsGuard::set(
+        parse_program_items(src)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Fn(f) => Some(f.name.name.clone()),
+                _ => None,
+            })
+            .collect(),
+    );
     let mut candidates = project_component_candidates(src)?;
     if !alias.is_accept() {
         if let Some(n) = candidates.iter().find(|n| n.legacy_widget) {

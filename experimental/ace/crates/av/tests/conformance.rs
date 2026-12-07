@@ -547,3 +547,5 @@ mod crypto_x509_1245;
 mod archive_binenc_db_1246;
 #[path = "cases/six_backend_closure_1247.rs"]
 mod six_backend_closure_1247;
+#[path = "cases/plan1273_called_fn_http.rs"]
+mod plan1273_called_fn_http;
