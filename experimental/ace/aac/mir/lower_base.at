@@ -1,4 +1,5 @@
 use app.paged.paged_get
+use app.paged.paged_map_get
 use app.paged.paged_len
 use app.paged.paged_new
 use app.paged.paged_push
@@ -514,8 +515,8 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         let stage = paged_pop(work)
         let expr = paged_pop(work)
         if (!account(fuel, deadline, 1)) { return bind_budget() }
-        if (expr < 0 || expr >= paged_len(expr_pos)) { return invalid_mir_reference() }
-        let position = paged_get(expr_pos, expr)
+        if (expr < 0) { return invalid_mir_reference() }
+        let position = paged_map_get(expr_pos, expr)
         if (position < 0) { return invalid_mir_reference() }
         let index = position / 5
         let row = index * 5
@@ -573,9 +574,9 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 continue
             }
             if (logical_op(op)) {
-                if (expr < 0 || expr * 2 + 1 >= paged_len(arg_index)) { return invalid_mir_reference() }
-                let lhs = paged_get(arg_index, expr * 2)
-                let rhs = paged_get(arg_index, expr * 2 + 1)
+                if (index * 2 + 1 >= paged_len(arg_index)) { return invalid_mir_reference() }
+                let lhs = paged_get(arg_index, index * 2)
+                let rhs = paged_get(arg_index, index * 2 + 1)
                 if (lhs < 0 || rhs < 0) { return invalid_mir_reference() }
                 push_expr(work, expr, 2, rhs, 0)
                 push_expr(work, lhs, 0, 0, 0)
@@ -599,9 +600,9 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 // the same ordered argument rows as other expressions.
                 var lhs_in = -1
                 var rhs_in = -1
-                if (expr >= 0 && expr * 2 + 1 < paged_len(arg_index)) {
-                    lhs_in = paged_get(arg_index, expr * 2)
-                    rhs_in = paged_get(arg_index, expr * 2 + 1)
+                if (index * 2 + 1 < paged_len(arg_index)) {
+                    lhs_in = paged_get(arg_index, index * 2)
+                    rhs_in = paged_get(arg_index, index * 2 + 1)
                 }
                 if (lhs_in >= 0 && rhs_in >= 0) {
                     push_expr(work, rhs_in, 0, 0, 0)

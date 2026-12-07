@@ -207,3 +207,156 @@ pub fn paged_pop(p List<List<int>>) int {
     paged_truncate(p, last)
     return value
 }
+
+fn paged_set_pair(p List<List<int>>, i int, v0 int, v1 int) int {
+    let idx = i / 32768
+    let off = i % 32768
+    var above = List<List<int>>.new()
+    for (p.len() - 1 > idx) {
+        var top = p.remove(p.len() - 1)
+        above.push(top.move)
+    }
+    var fixed = p.remove(p.len() - 1)
+    fixed.set(off, v0)
+    fixed.set(off + 1, v1)
+    p.push(fixed.move)
+    for (above.len() > 0) {
+        var top = above.remove(above.len() - 1)
+        p.push(top.move)
+    }
+    return 0
+}
+
+fn paged_map_hash(key int, mask int) int {
+    let lo = key & 65535
+    let hi = key / 65536
+    let mixed = lo * 15991 + hi * 23117
+    return (mixed ^ (mixed / 4096)) & mask
+}
+
+fn paged_map_init(m List<List<int>>, cap int, max_key int) int {
+    var total = cap * 2
+    for (total >= 32768) {
+        var chunk = List<int>.new()
+        var j = 0
+        for (j < 32768) {
+            chunk.push(-1)
+            j = j + 1
+        }
+        m.push(chunk.move)
+        total = total - 32768
+    }
+    if (total > 0) {
+        var rem = List<int>.new()
+        var k = 0
+        for (k < total) {
+            rem.push(-1)
+            k = k + 1
+        }
+        m.push(rem.move)
+    }
+    paged_push(m, 0)
+    paged_push(m, cap)
+    paged_push(m, max_key)
+    return 0
+}
+
+fn paged_map_set_no_grow(m List<List<int>>, key int, val int) int {
+    let total_len = paged_len(m)
+    let cap = paged_get(m, total_len - 2)
+    let mask = cap - 1
+    var slot = paged_map_hash(key, mask)
+    var steps = 0
+    for (steps < cap) {
+        let existing = paged_get(m, slot * 2)
+        if (existing == key) {
+            paged_set(m, slot * 2 + 1, val)
+            return 0
+        }
+        if (existing < 0) {
+            paged_set_pair(m, slot * 2, key, val)
+            let count = paged_get(m, total_len - 3)
+            paged_set(m, total_len - 3, count + 1)
+            let max_k = paged_get(m, total_len - 1)
+            if (key > max_k) {
+                paged_set(m, total_len - 1, key)
+            }
+            return 0
+        }
+        slot = (slot + 1) & mask
+        steps = steps + 1
+    }
+    return -1
+}
+
+fn paged_map_grow(m List<List<int>>) int {
+    let total_len = paged_len(m)
+    let old_cap = paged_get(m, total_len - 2)
+    let old_max = paged_get(m, total_len - 1)
+    var next = paged_new()
+    paged_map_init(next, old_cap * 2, old_max)
+    var i = 0
+    for (i < old_cap) {
+        let k = paged_get(m, i * 2)
+        if (k >= 0) {
+            paged_map_set_no_grow(next, k, paged_get(m, i * 2 + 1))
+        }
+        i = i + 1
+    }
+    for (m.len() > 0) {
+        var drop = m.remove(m.len() - 1)
+        var _dead = drop.len()
+    }
+    var rev = paged_new()
+    for (next.len() > 0) {
+        var top = next.remove(next.len() - 1)
+        rev.push(top.move)
+    }
+    for (rev.len() > 0) {
+        var top = rev.remove(rev.len() - 1)
+        m.push(top.move)
+    }
+    return 0
+}
+
+pub fn paged_map_get(m List<List<int>>, key int) int {
+    if (key < 0) { return -1 }
+    let total_len = paged_len(m)
+    if (total_len < 3) { return -1 }
+    let cap = paged_get(m, total_len - 2)
+    let mask = cap - 1
+    var slot = paged_map_hash(key, mask)
+    var steps = 0
+    for (steps < cap) {
+        let existing = paged_get(m, slot * 2)
+        if (existing == key) {
+            return paged_get(m, slot * 2 + 1)
+        }
+        if (existing < 0) {
+            return -1
+        }
+        slot = (slot + 1) & mask
+        steps = steps + 1
+    }
+    return -1
+}
+
+pub fn paged_map_set(m List<List<int>>, key int, val int) int {
+    if (key < 0) { return -1 }
+    if (paged_len(m) < 3) {
+        paged_map_init(m, 256, -1)
+    }
+    let total_len = paged_len(m)
+    let count = paged_get(m, total_len - 3)
+    let cap = paged_get(m, total_len - 2)
+    if (count * 2 >= cap) {
+        paged_map_grow(m)
+    }
+    return paged_map_set_no_grow(m, key, val)
+}
+
+pub fn paged_map_max_key(m List<List<int>>) int {
+    let total_len = paged_len(m)
+    if (total_len < 3) { return -1 }
+    return paged_get(m, total_len - 1)
+}

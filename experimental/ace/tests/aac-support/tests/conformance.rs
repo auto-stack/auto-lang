@@ -413,3 +413,56 @@ fn main() List<int> {
         "a mid-directory set must write its own cell and keep the directory order"
     );
 }
+
+#[test]
+fn v06_paged_map_sparse_and_grow() {
+    let program = "use app.paged.paged_new
+use app.paged.paged_map_get
+use app.paged.paged_map_set
+use app.paged.paged_map_max_key
+fn main() List<int> {
+    var out = List<int>.new()
+    var m = paged_new()
+    out.push(paged_map_get(m, 0))
+    out.push(paged_map_get(m, -5))
+    out.push(paged_map_max_key(m))
+    var i = 0
+    for (i < 160) {
+        paged_map_set(m, i * 17 + 3, i * 100 + 7)
+        i = i + 1
+    }
+    paged_map_set(m, 100000000, 111)
+    paged_map_set(m, 1500000000, 222)
+    paged_map_set(m, 2000000000, 333)
+    paged_map_set(m, 3, 9999)
+    paged_map_set(m, 1500000000, 444)
+    out.push(paged_map_get(m, 3))
+    out.push(paged_map_get(m, 159 * 17 + 3))
+    out.push(paged_map_get(m, 100000000))
+    out.push(paged_map_get(m, 1500000000))
+    out.push(paged_map_get(m, 2000000000))
+    out.push(paged_map_get(m, 999999))
+    out.push(paged_map_max_key(m))
+    return out.move
+}
+";
+    let got = run_program("v06-paged-map", program).unwrap_or_else(|e| panic!("paged_map: {e}"));
+    let Value::List(cells) = got else {
+        panic!("expected list, got {got:?}")
+    };
+    let cells: Vec<i32> = cells
+        .rc
+        .borrow()
+        .elems
+        .iter()
+        .map(|e| match e {
+            Value::I32(n) => *n,
+            other => panic!("non-i32 cell {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        cells,
+        vec![-1, -1, -1, 9999, 15907, 111, 444, 333, -1, 2000000000],
+        "paged_map must handle misses, grow past 256, overwrite, and large sparse keys"
+    );
+}

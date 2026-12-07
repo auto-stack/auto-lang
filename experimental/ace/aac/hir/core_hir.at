@@ -1,5 +1,8 @@
 use app.paged.paged_new
 use app.paged.paged_get
+use app.paged.paged_map_get
+use app.paged.paged_map_set
+use app.paged.paged_map_max_key
 use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
@@ -460,15 +463,12 @@ fn has_budget(fuel List<int>, deadline i64, work int) bool {
 // that range (boolean operands, global accessors, borrowed views, owned
 // literal wrappers, for-in indexes) grows the index to reach it.
 fn append_expression(exprs List<List<int>>, expr_pos List<List<int>>, row int, owner int, op int, type_id int, data int) int {
-    for (paged_len(expr_pos) <= row) {
-        paged_push(expr_pos, -1)
-    }
     paged_push(exprs, row)
     paged_push(exprs, owner)
     paged_push(exprs, op)
     paged_push(exprs, type_id)
     paged_push(exprs, data)
-    return paged_set(expr_pos, row, paged_len(exprs) - 5)
+    return paged_map_set(expr_pos, row, paged_len(exprs) - 5)
 }
 
 fn add_expression(exprs List<List<int>>, expr_pos List<List<int>>, expression_ids List<List<int>>, row int, owner int, op int, type_id int, data int) int {
@@ -724,7 +724,7 @@ fn list_push_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 fn owned_text_position(rows int, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, wanted int, value int, owner int, source int, fuel List<int>, deadline i64) int {
     if (wanted != owned_text_type() || value < 0) { return value }
     if (!take_step(fuel, deadline)) { return value }
-    let at = paged_get(expr_pos, value)
+    let at = paged_map_get(expr_pos, value)
     if (at < 0) { return value }
     if (paged_get(exprs, at + 2) != text_literal_op()) { return value }
     // The wrapper id sits in the free range between the record views (7n)
@@ -796,7 +796,7 @@ fn lower_format(pg List<int>, ast List<List<int>>, links List<List<int>>, expres
     for (at < paged_len(parts)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         var value = paged_get(parts, at)
-        let position = paged_get(expr_pos, value)
+        let position = paged_map_get(expr_pos, value)
         if (position < 0) { return hir_reference_error() }
         let lane = paged_get(exprs, position + 3)
         let display = numeric_type(lane)
@@ -873,7 +873,7 @@ fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>,
     var value = paged_get(expressions, printed)
     if (value < 0) { value = descendant_expression(links, expressions, printed) }
     if (value < 0) { return hir_reference_error() }
-    let position = paged_get(expr_pos, value)
+    let position = paged_map_get(expr_pos, value)
     if (position < 0) { return hir_reference_error() }
     let lane = paged_get(exprs, position + 3)
     if (!printable_lane(lane)) { return hir_type_error() }
@@ -1437,7 +1437,7 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
                                 }
                                 let operand = paged_get(expressions, len_postfix)
                                 if (operand >= 0) {
-                                    let op_pos = paged_get(expr_pos, operand)
+                                    let op_pos = paged_map_get(expr_pos, operand)
                                     let op_lane = paged_get(exprs, op_pos + 3)
                                     if (op_lane == owned_text_type() || op_lane == text_view_type()) {
                                         register_call(exprs, expr_pos, expressions, result, row, owner, text_length_op(), t, operand)
@@ -1766,17 +1766,6 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
 
 fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
-    // Expression ids are source rows plus the synthetic ranges the lowering
-    // allocates above them (boolean literal operands, global accessors and
-    // effect nodes, borrowed record views): every id stays below 9 * rows,
-    // so the direct index must span the whole range or a write past its end
-    // traps (ListIndex) instead of registering the expression.
-    var expr_pos_fill = row_count(ast) * 64 + 8
-    var expr_pos_at = 0
-    for (expr_pos_at < expr_pos_fill) {
-        paged_push(expr_pos, -1)
-        expr_pos_at = expr_pos_at + 1
-    }
     var scalar = paged_new()
     paged_push(scalar, 0)
     let count = row_count(ast)
@@ -2252,7 +2241,7 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             path_detail = field_set_path_2(f0, f1)
         }
         var rhs = owned_text_position(count, facts, exprs, expr_pos, args, field_lane, value, owner, stmt, fuel, deadline)
-        let rhs_pos = paged_get(expr_pos, rhs)
+        let rhs_pos = paged_map_get(expr_pos, rhs)
         if (rhs_pos < 0 || paged_get(exprs, rhs_pos + 3) != field_lane) { return hir_type_error() }
         var written = rhs
         if (combine != 0) {
@@ -2321,7 +2310,7 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         paged_push(args, 2)
         if (cell_target && combine != 0) {
             // A getter takes no argument: nothing joins the argument stream.
-            append_expression(exprs, expr_pos, again, owner, call_op(), lane, paged_get(exprs, paged_get(expr_pos, read) + 4))
+            append_expression(exprs, expr_pos, again, owner, call_op(), lane, paged_get(exprs, paged_map_get(expr_pos, read) + 4))
         }
         append_statement(statements, body, eval_statement(), -1, set_row, -1)
         return 0
@@ -2373,7 +2362,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 if (tail >= 0 && child_with_role(pg, ast, links, stmt, "value") == tail) { return stmt }
                 let call = discarded_call(pg, ast, links, expression_ids, stmt)
                 if (call < 0) { return stmt }
-                let expression = paged_get(expr_pos, call)
+                let expression = paged_map_get(expr_pos, call)
                 let operation = paged_get(exprs, expression + 2)
                 let result = paged_get(exprs, expression + 3)
                 if (eval_result(operation, result)) {
@@ -2531,7 +2520,7 @@ fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     let binding_name = decl_name(declarations, binding_row)
     // `||` does not short-circuit: guard the index before reading it.
     if (binding_name < 0) { return hir_unsupported() }
-    if (paged_get(expr_pos, binding_name) >= 0 || paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, binding_row) >= 0) { return hir_unsupported() }
+    if (paged_map_get(expr_pos, binding_name) >= 0 || paged_map_get(expr_pos, statement) >= 0 || paged_map_get(expr_pos, binding_row) >= 0) { return hir_unsupported() }
 
     append_expression(exprs, expr_pos, statement, owner, option_guard_op(), boolean_type(), value)
     paged_push(args, statement)
@@ -2604,7 +2593,7 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     var expression = paged_get(expression_ids, body)
     if (expression < 0) { expression = descendant_expression(links, expression_ids, body) }
     if (expression < 0) { return hir_unsupported() }
-    let position = paged_get(expr_pos, expression)
+    let position = paged_map_get(expr_pos, expression)
     if (position < 0) { return hir_unsupported() }
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
@@ -2680,7 +2669,7 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     let ok_name = decl_name(declarations, ok_binding)
     let err_name = decl_name(declarations, err_binding)
     if (ok_name < 0 || err_name < 0) { return hir_unsupported() }
-    if (paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, ok_binding) >= 0 || paged_get(expr_pos, err_binding) >= 0) { return hir_unsupported() }
+    if (paged_map_get(expr_pos, statement) >= 0 || paged_map_get(expr_pos, ok_binding) >= 0 || paged_map_get(expr_pos, err_binding) >= 0) { return hir_unsupported() }
     let ok_block = arm_block(pg, ast, links, expressions, facts, exprs, expr_pos, args, blocks, statements, ok_body, ok_binding, 9, owner, fuel, deadline)
     if (ok_block < 0) { return ok_block }
     let err_block = arm_block(pg, ast, links, expressions, facts, exprs, expr_pos, args, blocks, statements, err_body, err_binding, 10, owner, fuel, deadline)
@@ -2783,7 +2772,7 @@ fn first_read_of(links List<List<int>>, expressions List<List<int>>, scrutinee i
 // shared tables, so a second row is a faithful copy). -1 for anything else:
 // a call or a local read is claimed by its one use and cannot be duplicated.
 fn clone_literal(exprs List<List<int>>, expr_pos List<List<int>>, row int, value int) int {
-    let position = paged_get(expr_pos, value)
+    let position = paged_map_get(expr_pos, value)
     if (position < 0) { return -1 }
     let op = paged_get(exprs, position + 2)
     if (op != constant_op() && op != text_literal_op()) { return -1 }
@@ -2794,7 +2783,7 @@ fn clone_literal(exprs List<List<int>>, expr_pos List<List<int>>, row int, value
 // A second copy of a discarded console effect whose operand is a literal:
 // the expression row for the copy, or -1.
 fn clone_effect(exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, owner int, row int, operand_row int) int {
-    let position = paged_get(expr_pos, operand_row)
+    let position = paged_map_get(expr_pos, operand_row)
     if (position < 0) { return -1 }
     let effect_op = paged_get(exprs, position + 2)
     if (effect_op != console_print_op() && effect_op != console_eprint_op()) { return -1 }
@@ -3121,7 +3110,7 @@ fn enum_arm_index_by_name(pg List<int>, ast List<List<int>>, links List<List<int
 }
 
 fn enum_clone_value(exprs List<List<int>>, expr_pos List<List<int>>, row int, value int) int {
-    let position = paged_get(expr_pos, value)
+    let position = paged_map_get(expr_pos, value)
     if (position < 0) { return -1 }
     let op = paged_get(exprs, position + 2)
     if (op != constant_op() && op != text_literal_op() && op != char_literal_op() && op != read_op()) { return -1 }
@@ -3133,7 +3122,7 @@ fn enum_clone_value(exprs List<List<int>>, expr_pos List<List<int>>, row int, va
 // once, so the copy projects the payload from a fresh read of the scrutinee.
 // Any other value is cloned as a literal or a local read.
 fn enum_clone_binding(exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, value int, owner int, root int, lane int, arm_idx int, arm_lane int) int {
-    let position = paged_get(expr_pos, value)
+    let position = paged_map_get(expr_pos, value)
     if (position < 0) { return -1 }
     if (arm_idx >= 0 && paged_get(exprs, position + 2) == read_op() && paged_get(exprs, position + 3) == arm_lane) {
         append_expression(exprs, expr_pos, row, owner, read_op(), lane, root)
@@ -3173,7 +3162,7 @@ fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
     var expression = paged_get(expression_ids, body)
     if (expression < 0) { expression = descendant_expression(links, expression_ids, body) }
     if (expression < 0) { return hir_unsupported() }
-    let position = paged_get(expr_pos, expression)
+    let position = paged_map_get(expr_pos, expression)
     if (position < 0) { return hir_unsupported() }
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
@@ -4531,8 +4520,9 @@ fn lazy_argument(views List<List<int>>, arg_range List<int>, callee int, argumen
 // expression. A normal expression tree is visited only when it contains one.
 fn mark_lazy_nodes(exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, marked List<List<int>>, fuel List<int>, deadline i64) int {
     var parents = paged_new()
+    let expr_count = paged_len(exprs) / 5
     var id = 0
-    for (id < paged_len(expr_pos)) {
+    for (id < expr_count) {
         if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
         paged_push(parents, -1)
         paged_push(marked, 0)
@@ -4541,18 +4531,19 @@ fn mark_lazy_nodes(exprs List<List<int>>, expr_pos List<List<int>>, args List<Li
     var at = 0
     for (at < paged_len(args)) {
         if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
-        let child = paged_get(args, at + 1)
-        if (child < 0 || child >= paged_len(parents)) { return hir_reference_error() }
-        paged_set(parents, child, paged_get(args, at))
+        let child_pos = paged_map_get(expr_pos, paged_get(args, at + 1))
+        let parent_pos = paged_map_get(expr_pos, paged_get(args, at))
+        if (child_pos < 0 || parent_pos < 0) { return hir_reference_error() }
+        paged_set(parents, child_pos / 5, parent_pos / 5)
         at = at + 3
     }
     at = 0
     for (at < paged_len(exprs)) {
         if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
         if (paged_get(exprs, at + 2) == call_closure_op()) {
-            let callee = paged_get(exprs, at + 4)
-            if (callee < 0 || callee >= paged_len(parents)) { return hir_reference_error() }
-            paged_set(parents, callee, paged_get(exprs, at))
+            let callee_pos = paged_map_get(expr_pos, paged_get(exprs, at + 4))
+            if (callee_pos < 0) { return hir_reference_error() }
+            paged_set(parents, callee_pos / 5, at / 5)
         }
         at = at + 5
     }
@@ -4560,16 +4551,24 @@ fn mark_lazy_nodes(exprs List<List<int>>, expr_pos List<List<int>>, args List<Li
     for (at < paged_len(exprs)) {
         if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
         if (paged_get(exprs, at + 2) == option_fallback_op()) {
-            id = paged_get(exprs, at)
-            for (id >= 0 && paged_get(marked, id) == 0) {
+            var cur = at / 5
+            for (cur >= 0 && paged_get(marked, cur) == 0) {
                 if (!has_budget(fuel, deadline, 1)) { return bind_budget() }
-                paged_set(marked, id, 1)
-                id = paged_get(parents, id)
+                paged_set(marked, cur, 1)
+                cur = paged_get(parents, cur)
             }
         }
         at = at + 5
     }
     return 0
+}
+
+fn is_marked(expr_pos List<List<int>>, marked List<List<int>>, id int) bool {
+    let pos = paged_map_get(expr_pos, id)
+    if (pos < 0) { return false }
+    let idx = pos / 5
+    if (idx >= paged_len(marked)) { return false }
+    return paged_get(marked, idx) == 1
 }
 
 fn lazy_option_access(ids List<int>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, owner int, root int, option int, op int, lane int) int {
@@ -4587,7 +4586,7 @@ fn lazy_option_access(ids List<int>, exprs List<List<int>>, expr_pos List<List<i
 // lazy operands on their selected control-flow edge and spills earlier eager
 // operands before any later operand introduces statements.
 fn normalize_lazy_expression(root int, target int, records List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, views List<List<int>>, marked List<List<int>>, ids List<int>, fuel List<int>, deadline i64, errors List<int>) int {
-    if (paged_get(marked, root) != 1) { return 0 }
+    if (!is_marked(expr_pos, marked, root)) { return 0 }
     var work = paged_new()
     var range = scratch()
     push_lazy_step(work, root, target, 0, 0)
@@ -4597,7 +4596,7 @@ fn normalize_lazy_expression(root int, target int, records List<List<int>>, loca
         let block = paged_pop(work)
         let expression = paged_pop(work)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, expression, bind_budget()) }
-        let pos = paged_get(expr_pos, expression)
+        let pos = paged_map_get(expr_pos, expression)
         if (pos < 0) { return failed(errors, expression, hir_reference_error()) }
         let owner = paged_get(exprs, pos + 1)
         let op = paged_get(exprs, pos + 2)
@@ -4625,15 +4624,15 @@ fn normalize_lazy_expression(root int, target int, records List<List<int>>, loca
             let lhs = paged_get(args, left + 1)
             let rhs = paged_get(args, right + 1)
             if (step == 0) {
-                if (op == option_fallback_op() || paged_get(marked, rhs) == 1) {
+                if (op == option_fallback_op() || is_marked(expr_pos, marked, rhs)) {
                     push_lazy_step(work, expression, block, 1, 0)
                 }
-                if (paged_get(marked, lhs) == 1) { push_lazy_step(work, lhs, block, 0, 0) }
+                if (is_marked(expr_pos, marked, lhs)) { push_lazy_step(work, lhs, block, 0, 0) }
                 continue
             }
             if (!lazy_scalar(lane)) { return failed(errors, expression, hir_unsupported()) }
-            let lhs_pos = paged_get(expr_pos, lhs)
-            let rhs_pos = paged_get(expr_pos, rhs)
+            let lhs_pos = paged_map_get(expr_pos, lhs)
+            let rhs_pos = paged_map_get(expr_pos, rhs)
             if (lhs_pos < 0 || rhs_pos < 0) { return failed(errors, expression, hir_reference_error()) }
             if (paged_get(exprs, rhs_pos + 3) != lane) { return failed(errors, rhs, hir_type_error()) }
             let fallback = op == option_fallback_op()
@@ -4674,7 +4673,7 @@ fn normalize_lazy_expression(root int, target int, records List<List<int>>, loca
             paged_set(args, left, -1)
             paged_set(args, right, -1)
             push_lazy_step(work, rhs, right_block, 2, result)
-            if (paged_get(marked, rhs) == 1) { push_lazy_step(work, rhs, right_block, 0, 0) }
+            if (is_marked(expr_pos, marked, rhs)) { push_lazy_step(work, rhs, right_block, 0, 0) }
             continue
         }
         var callee = -1
@@ -4689,7 +4688,7 @@ fn normalize_lazy_expression(root int, target int, records List<List<int>>, loca
             let offset = lazy_argument(views, range, callee, argument)
             let child = lazy_child(exprs, args, offset)
             if (later) { push_lazy_step(work, child, block, 3, offset) }
-            if (paged_get(marked, child) == 1) {
+            if (is_marked(expr_pos, marked, child)) {
                 push_lazy_step(work, child, block, 0, 0)
                 later = true
             }
@@ -4706,7 +4705,20 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
     var views = index_open()
     index_add(views, view_arg(), args, 3, 0, fuel, deadline)
     var ids = List<int>.new()
-    ids.push(paged_len(expr_pos))
+    var next_id = paged_map_max_key(expr_pos) + 1
+    var scan = 0
+    for (scan < paged_len(blocks)) {
+        let bid = paged_get(blocks, scan)
+        if (bid >= next_id) { next_id = bid + 1 }
+        scan = scan + 6
+    }
+    scan = 0
+    for (scan < paged_len(locals)) {
+        let lid = paged_get(locals, scan + 1)
+        if (lid >= next_id) { next_id = lid + 1 }
+        scan = scan + 4
+    }
+    ids.push(next_id)
     let original_blocks = paged_len(blocks)
     var at = 0
     for (at < paged_len(statements)) {
@@ -4756,8 +4768,9 @@ fn order_lazy_expressions(exprs List<List<int>>, expr_pos List<List<int>>, args 
     var views = index_open()
     index_add(views, view_arg(), args, 3, 0, fuel, deadline)
     var state = paged_new()
+    let expr_count = paged_len(exprs) / 5
     var at = 0
-    for (at < paged_len(expr_pos)) {
+    for (at < expr_count) {
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, 0, bind_budget()) }
         paged_push(state, 0)
         at = at + 1
@@ -4768,35 +4781,38 @@ fn order_lazy_expressions(exprs List<List<int>>, expr_pos List<List<int>>, args 
     at = 0
     for (at < paged_len(exprs)) {
         let root = paged_get(exprs, at)
-        if (paged_get(expr_pos, root) != at) { return failed(errors, root, hir_reference_error()) }
-        paged_push(work, root)
+        if (paged_map_get(expr_pos, root) != at) { return failed(errors, root, hir_reference_error()) }
+        paged_push(work, at / 5)
         for (paged_len(work) > 0) {
-            let node = paged_pop(work)
+            let item = paged_pop(work)
             if (!has_budget(fuel, deadline, 1)) { return failed(errors, root, bind_budget()) }
-            if (node < 0) {
-                let id = -node - 1
-                paged_set(state, id, 2)
-                paged_push(order, paged_get(expr_pos, id))
+            if (item < 0) {
+                let idx = -item - 1
+                paged_set(state, idx, 2)
+                paged_push(order, idx * 5)
                 continue
             }
-            let pos = paged_get(expr_pos, node)
-            if (pos < 0 || paged_get(state, node) == 1) { return failed(errors, node, hir_reference_error()) }
-            if (paged_get(state, node) == 2) { continue }
-            paged_set(state, node, 1)
-            paged_push(work, -node - 1)
+            let pos = item * 5
+            let node = paged_get(exprs, pos)
+            if (paged_get(state, item) == 1) { return failed(errors, node, hir_reference_error()) }
+            if (paged_get(state, item) == 2) { continue }
+            paged_set(state, item, 1)
+            paged_push(work, -item - 1)
             index_range(views, view_arg(), node, range)
             if (!has_budget(fuel, deadline, range.get(1))) { return failed(errors, node, bind_budget()) }
             var arg = range.get(1)
             for (arg > 0) {
                 arg = arg - 1
                 let child = paged_get(args, paged_get(views, range.get(0) + arg) + 1)
-                if (child < 0) { return failed(errors, node, hir_reference_error()) }
-                paged_push(work, child)
+                let child_pos = paged_map_get(expr_pos, child)
+                if (child < 0 || child_pos < 0) { return failed(errors, node, hir_reference_error()) }
+                paged_push(work, child_pos / 5)
             }
             if (paged_get(exprs, pos + 2) == call_closure_op()) {
                 let callee = paged_get(exprs, pos + 4)
-                if (callee < 0) { return failed(errors, node, hir_reference_error()) }
-                paged_push(work, callee)
+                let callee_pos = paged_map_get(expr_pos, callee)
+                if (callee < 0 || callee_pos < 0) { return failed(errors, node, hir_reference_error()) }
+                paged_push(work, callee_pos / 5)
             }
         }
         at = at + 5
@@ -6918,7 +6934,7 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     var instrs = paged_new()
     var operands = paged_new()
     var arg_index = paged_new()
-    var arg_fill = row_count(ast) * 6 + 4
+    var arg_fill = (paged_len(exprs) / 5) * 2
     var arg_at = 0
     for (arg_at < arg_fill) {
         paged_push(arg_index, -1)
@@ -6928,12 +6944,15 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     // the argument row declares (binary_inputs: 0 left, 1 right).
     var scan_at = 0
     for (scan_at < paged_len(args)) {
-        let scan_expr = paged_get(args, scan_at)
-        if (scan_expr >= 0 && scan_expr * 2 + 1 < paged_len(arg_index)) {
-            if (paged_get(args, scan_at + 2) == 0) {
-                paged_set(arg_index, scan_expr * 2, paged_get(args, scan_at + 1))
-            } else {
-                paged_set(arg_index, scan_expr * 2 + 1, paged_get(args, scan_at + 1))
+        let scan_pos = paged_map_get(expr_pos, paged_get(args, scan_at))
+        if (scan_pos >= 0) {
+            let scan_idx = scan_pos / 5
+            if (scan_idx * 2 + 1 < paged_len(arg_index)) {
+                if (paged_get(args, scan_at + 2) == 0) {
+                    paged_set(arg_index, scan_idx * 2, paged_get(args, scan_at + 1))
+                } else {
+                    paged_set(arg_index, scan_idx * 2 + 1, paged_get(args, scan_at + 1))
+                }
             }
         }
         scan_at = scan_at + 3
