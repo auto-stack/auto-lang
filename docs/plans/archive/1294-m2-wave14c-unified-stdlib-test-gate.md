@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1294
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave14c-unified-stdlib-test-gate
 author: []
 created_at: 2026-12-08
@@ -16,7 +16,8 @@ touched_goals:
 affects:
   - scripts/test-groups.toml
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
-current_step: 1
+  - experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs
+current_step: 4
 total_steps: 4
 ---
 
@@ -40,10 +41,15 @@ total_steps: 4
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 分配 `PLAN-1294`，创建 `D:/autostack/.wt/lang-1294/auto-lang`（`plan-1294-dev`）及 `D:/autostack/plan-artifacts/plan-1294/`。
-- [ ] `T-02`: (`work`) 在 `scripts/test-groups.toml` 添加 `ace-stdlib-full` 固定组并更新 `docs/specs/stdlib/design/ace-six-backend-matrix.md`。
-- [ ] `T-03`: (`work`+`review`) 运行 `cargo t --list`、`cargo t ace-stdlib-full`、`cargo t infra-fixed` 与 `gen_ace_stdlib_api_docs.py --check` 并复审。
-- [ ] `T-04`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1294`、同步 Design 75 与 Roadmap §45（Wave 14 3/3 完成）、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1294`。
+- [x] `T-02`: (`work`) 在 `scripts/test-groups.toml` 添加 `ace-stdlib-full` 固定组并更新 `docs/specs/stdlib/design/ace-six-backend-matrix.md`；在 `stdlib_autodown_runner_1286.rs` 用 `ace_core::link::run_contained_output` 约束 `rustc` 防止 `vctip.exe` 残留。
+- [x] `T-03`: (`work`+`review`) 跑通 `cargo t --list`、`cargo t ace-stdlib-full`、`cargo t infra-fixed` 与 `gen_ace_stdlib_api_docs.py --check` 并复审。
+- [x] `T-04`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1294`、同步 Design 75 与 Roadmap §45（Wave 14 3/3 完成）、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1294`。
 
-## 复审记录
+## 验证与复审记录
 
+- `cargo t --list`：列出 `ace-stdlib-full: ACE标准库全套门禁(Conformance+AutoDown六后端+Matrix+FFI)`。
+- `python scripts/fixed-tests.py infra-fixed --prepare-only; cargo t infra-fixed`：PASS。
+- `python scripts/gen_ace_stdlib_api_docs.py --check`：OK（137689 bytes）。
+- `python scripts/fixed-tests.py ace-stdlib-full --prepare-only; cargo t ace-stdlib-full`：PASS（15/15 测试全绿，0 残留子进程）。
 - `stage: new` | `plan_id: PLAN-1294` | `plan_revision: 1` | `outcome: pass`
+- `stage: review+merge` | `plan_id: PLAN-1294` | `outcome: pass` | `code_commit: 0ce5a8f65d`
