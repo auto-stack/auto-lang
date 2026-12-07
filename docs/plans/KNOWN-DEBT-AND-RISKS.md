@@ -7753,6 +7753,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1142-21 — PLAN-1142 有界收口后的 CL 余量：T-08/T-09 与 T-06/T-07 余量移交后续计划（OPEN，2026-12-05 PLAN-1142 r7/r8 用户裁定）
 
+- **承接计划（2026-12-06）**：[PLAN-1252](archive/1252-aac-cl-completeness.md) 负责逐行归因及语言、效果/异步、FFI 生产批次。native `EnvGet` 与通用对象/Map 的外部义务保留具名责任和复验条件，由 1143 接收适用的实际修复版本。债务继续 OPEN。
+- **2026-12-07 PLAN-1252 进展（已归档 [PLAN-1252](archive/1252-aac-cl-completeness.md)，合入 `c642ffb2b361a175d2df7dd48233cce74aca8a7a`）**：CL Gen1 从 208 PASS 提升至 **506 PASS / 8 FAIL / 110 named_gap / 0 adapter_error**（required 624，净增 **+298 PASS**；合并前 41 文件 645 行含 21 `no_paired_av_check`，合并 `master` 后 44 文件 715 行含 91 `no_paired_av_check`，零回归）。`pending-work/effects=0`、`pending-work/foreign=0`、`pending-work/templates=0`，C/Rust FFI（`use.rs`/`use.c`）及 `ext` 运算符正向分派、列表 HOF、`try/catch/finally/rethrow`、`~Iter<T>` 生成器、捕获闭包/`async/await`/`task`/actor/调度器已闭。剩余 OPEN 余量：8 FAIL（7 `objects-null` 1142 r5 BOUNDARY + 1 `legacy.14_borrow.010_borrow_diff_types`）+ 110 `named_gap`（67 `AC-SCOPE-PYTHON` 归 `PLAN-1164`、19 `objects-null` BOUNDARY、8 `json-csv` stdlib、1 `node-values` AGE、15 项 AAC 余量：`imports-globals` 3、`borrows-moves` 2、`catch-finally` 2、`yield-close` 2、`wide-unsigned-conversion` 1、`references-closures` 1、`nested-match` 1、`record-templates` 1、`tasks-actors` 1、`python-mixed` 1）。
+
 - **现状**：AAC Gen1 CL 矩阵（`language.suite.ad`，645 行）在 `cf388cea78` 上 **208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error**。未过行不是 PLAN-1142 的通过项。
 - **移交项**（计划内已核实边界，见 PLAN-1142 r8 裁定节与 T-06/T-07/T-08/T-09 条目的「移交边界」）：
   1. 跨调用效果/异常/异步（约 96 行）：`aac/mir/base_ir.at` 与 `base_abc.at` 无 `try`/`catch`/`yield`/调度指令，需线格式与运行时接线。
@@ -7770,6 +7773,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **处置**：门槛未改。需 owner 决定是按探针数重定该门的预算形态，还是把扫描拆成按文件的独立计时；在决定前 `ace-aac-gen1` 固定组在该机器上不能作为绿门。历史记录中把它记为「负载归因」的条目（PLAN-1142 §8 多处）以本条为准。
 
 ## D-1142-23 — AAC 实例化实现（片七 `52fd61f6cd`）的复审遗留（OPEN，2026-12-05 PLAN-1142 r8 复审）
+
+- **承接计划（2026-12-06）**：[PLAN-1252](archive/1252-aac-cl-completeness.md) T-02 处理实例化正确性与原诊断，包括别名、跨模块与作用域、状态/越界及相关反例。合法拼写和纯格式事项按原记录。债务继续 OPEN。
+- **2026-12-07 PLAN-1252 进展（已归档 [PLAN-1252](archive/1252-aac-cl-completeness.md)，合入 `c642ffb2b361a175d2df7dd48233cce74aca8a7a`）**：泛型 record 别名、泛型与多载荷 enum、类型上的模板方法及 `mut` 接收者写回、跨模块身份与遮蔽保持、负控/约束诊断（`mismatch_list_element` 等）已落地并经 V-02/V-05 及 CL 重放实测，`pending-work/templates=0`；纯风格项（F-15/F-16）仍按原记录，剩余 1 条 `record-templates` 留作具名余量。
 
 - **别名指向泛型 record 实例的变通**：`semantic_driver.at` `expand_instances` 对 `type A = Box<int>` 报 `instance.unsupported`（`alias_of_type_application`）。根因是实例 pass 删除模板声明并物化 `Box_i32`，但不改写别名声明；求解器登记表（`resolve_type_code` 沿别名解析）与重解析后的 nominal 身份不一致（`mir.aggregate-field-type` / `mir.return-type`）。正确修法：类型 pass 一并改写别名声明。
 - **F-10**：`instances_expand.at` `concrete_fn_text` 的 `empty_values` 未使用，且以 `paged_new()` 作 `rec_args` 传给 `resolve_type_code`；若此处新驻留应用名，`rec_dir` 会记下已丢弃列表的偏移。现无消费者受影响；修法需改函数签名与调用方。

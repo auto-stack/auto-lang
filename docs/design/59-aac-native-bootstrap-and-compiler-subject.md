@@ -253,3 +253,29 @@ MIR/ABC lowering、std 闭包与 `aac.pending-work/1` 面）；上表 1046–105
 阶段、整机、代际的观察窗口/可接受保留Rust项分别记录。Gen1/2/3实际exe哈希不同就不能复用跨代执行结论；可复现metadata例外事前定义，不能用它掩盖错误的MIR、常量、机器指令或重定位语义。边界样例、合法近邻、内存/句柄/进程回收及坏输入前置拒绝是正确性验证，不因此每包附加正式ace-perf套件。
 
 本轮仅文档审计：修订1044–1054并新增1055/1056，所有work/review/merge任务未执行。静态核验最终收据见AAC路线§6；这不是独立实现review或自举验收。
+
+## 10. 1142 后续语言补齐与 1143 交接（2026-12-06）
+
+[PLAN-1252](../plans/1252-aac-cl-completeness.md) 承接 `D-1142-21` 和 `D-1142-23` 中经复验仍有可观察影响的实例化正确性问题。[1143 的复跑](../plans/1143-aac-cl-three-generation-certification.md) 在 Windows x64 MSVC 冻结 645 行，其中 624 条 required，208 PASS、17 FAIL、399 named gap。其余 21 条无配对 AV 检查。96 条效果与 72 条 FFI 是当时的首错分类。每次打通一层后按原 Case/check、源码/输入与 oracle 重新归因，保留原义务和失败记录。
+
+| 批次 | 实现边界与决策 | 可观察的检查 |
+|---|---|---|
+| 泛型、定型与 lowering | 继续使用 Auto 实例 pass。类型别名、短名碰撞、遮蔽和模板体内引用按已解析的模块/声明身份重写，核对实例登记与重解析结果。保留实际语言诊断，补定型所需的 MIR 表示。 | 同名跨模块实例绑定到各自声明，`type A = Box<int>` 与 `Box<int>` 可互用，错误实参按原阶段和码拒绝。对相关 owned 值和视图验证合法借用、越域拒绝与释放。 |
+| 效果、异常与异步 | 从 Auto 源语义、HIR 与 typed MIR 表达作用域和失败路径。按指令族对账现有 AV/AC 值、调度及 ABC 合同，核实可复用的编码、消费方与路由。若需要新增线形态，先补本设计的版本、能力准入、旧产物兼容与资源终态，再实施该部分。 | 原样用例验 catch/finally 次数、挂起/继续或关闭、任务结果/失败与适用取消、失败释放。伪造能力、无效控制流或错误资源状态在正确阶段拒绝。 |
+| FFI 与 provider | 声明及签名由 AAC 源语义生成。复用已有 `ResourceSig`、FFI 资源规则与受检桥请求，链接/装载以声明、目标、provider 摘要及能力绑定。按原行区分 C/Rust/Python、执行车道和预期拒绝，其他后端的结果作为语义对照。 | 实际 Gen1 输入与受检 provider 起运行，原观察结果、错误/清理可见。缺失、错身份、错签名及越权负例在真实准入点拒绝。 |
+
+各批交 1143 的证据含 Case/check、原 oracle/源码指纹、生成代与工具/ABI/provider 身份、实际阶段和结果、主责及依赖。闭包 `EnvGet` 两条 native 行由本计划追踪并按实际后端责任接收。通用对象/Map 字面量保留 1142 r5 的专项交接，其 required 行在 1143 清单继续待验。自举耗时、10 s 扫测门、16 MiB 所有权预算、基线摘要钉和 CS 生产证据按原归属处理。1252 交语言生产结果，1143 负责同源三代重建、真实 CL/CS 收据、父门负控与正式签发。冻结分母与预算沿已批准合同。
+
+### 10.1 T-03 效果、错误与调度的 MIR/ABC 冻结设计（2026-12-07）
+
+核对 `av-core::abc`、`av-core::mir_verify`、`ace-native::{collections_lower,sched}`、`ace-aac-bridge` 与 `gen1-worker` 后，**本批全部复用既有 MIR/ABC 线格式与运行时契约，不新增线协议 tag**：
+
+- **异常与清理（`try / catch / finally / rethrow`）**：走 `AV_CLOSURES_PROFILE`（`"av.closures/1"`）与既有 `TERM_LANG_FAIL`（`0x40`）、`TERM_INVOKE`（`0x50`：`normal, unwind, message`）及 `TERM_RAISE`（`0x52`：`message, target, destination, start, end`）；`ace-native::collections_lower` 与 `ace-aac-bridge` 的 `mn-lang-error-shim` 已完整支持。
+- **生成器（`~Iter<T>` / `yield` / `close`）**：由 AAC 在源/HIR/MIR 侧降级为状态机记录与 `.next()` / `.close()` 普通函数（同 `ace-core::agg_lower` 合同），走 `AV_CLOSURES_PROFILE`，并复用 `Invoke` / `Raise` / `LangFail` 处理 `close()` 上的 `finally` 清理。
+- **任务 / Actor / 调度（`task` / `~T` / `.go` / `Task.spawn` / `ask` / `reply` / `await` / `#[single]`）**：走 `AV_CLOSURES_PROFILE` 与 `av-core::abc` 既有 `OP_SCHED_*`（`0x41..0x4B, 0x54..0x56`），`ace-native::sched::emit_sched_service_objects` 与 `ace-aac-bridge` `Mode::NativeScheduler` 已提供原生降级，`gen1-worker` 补齐 `NativeRuntime::Scheduler` 与 `ace_sched_runtime.lib` 链接即可实跑。
+
+### 10.2 T-05 冻结：受检 FFI 合同与 Python 范围界定（2026-12-07）
+
+- **Rust（`use.rs f0_text`）与 C（`use.c parity1093_c`）受检原生通道**：复用既有 `ACE_AV_PROVIDER_ROOT` 预制备闭包（`prepare-av-providers` / `load_provider_for_native`）、`AAC1047_FOREIGN_PATH` + `AAC1047_FOREIGN_AUTHORITY`（`SourceDecl[]` 的 BLAKE3）、`OP_FOREIGN_CALL`（`0x36`）于 `AVOD`（`AV_OWNED_PROFILE`）、`ace-aac-bridge` `ForeignPermit`（`ACE_AAC_FOREIGN_CONFIG` + `ACE_AAC_FOREIGN_CONFIG_BLAKE3` + `request.external_provider`）-> `verify_abc_native_foreign` -> `emit_foreign_unit_coff`，以及 parent-side 链接 `import_lib` 并于 PE 同目录暂存 `runtime_dll`。**零新增线协议 tag**。
+- **能力与拒绝合同**：缺失 `foreign.scalar` -> `resolve` / `source.foreign-capability`；未准入 provider 或头文件拼写（`use.c <string.h>`）-> `resolve` / `source.use-rs.provider`；摘要不符、篡改配置、缺失 provider 或签名错误 -> fail-closed 准入拒绝。
+- **Python（`use.py`，67 行）**：沿用 `PLAN-1164`（`AC-SCOPE-PYTHON`，`docs/specs/auto-ac/project.md`）：独立原生 AC PE 不内嵌 CPython 运行时，由 AV 与 A2PY 车道承担；在 624 分母中以具名边界 `AC-SCOPE-PYTHON`（owner `PLAN-1164`）保留，不删行、不记假 PASS。

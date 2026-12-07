@@ -4,7 +4,7 @@ status: executing
 feature_name: AAC 三代完整语言回放与独立认证
 author: [Codex]
 created_at: 2026-11-26
-updated_at: 2026-12-06
+updated_at: 2026-12-07
 plan_revision: 3
 current_step: 0
 total_steps: 8
@@ -100,6 +100,10 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
   - owner_stage: work。前置 T-02。每代完整跑原样语言套件和 CS，核总数、逐项状态、实际执行和适用条件，复用独立 oracle。 对应 V-03。
   - 2026-12-06 生产交接。`D-1142-21` 语言实现和 `D-1142-23` 相关实例化正确性由 [1252](1252-aac-cl-completeness.md) 分批交 Case/check、原 oracle、编译器/产物身份及重放结果。T-03 在同一候选验完整通过，保留具名外部生产依赖的原 required 行。现有自举、基线与认证工作按已满足的前置继续。
   - ◐ 2026-12-06（Gen1 段已实测，见 §9 T-03 节）：Gen1 `208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error`（645 行，required 624）。Gen2/Gen3 依赖 T-02。
+  - **2026-12-07 PLAN-1252 交接（已归档 [1252](archive/1252-aac-cl-completeness.md)，合入提交 `c642ffb2b361a175d2df7dd48233cce74aca8a7a`）**：
+    - 冻结基线（41 文件 / 645 行，`language.suite.ad` SHA-256 `0C4A4F93BAD040ACAE576723E1E0F74B7CF1B8CE83854C80CAABD369A8B083C4`，`d86ae77e30`）：**506 PASS / 8 FAIL / 110 named_gap / 21 no_paired_av_check / 0 adapter_error**（required 624，较 208 PASS 净增 **+298 PASS**；`pending-work/effects=0`、`pending-work/foreign=0`、`pending-work/templates=0`；`gen1-cl-receipt.json` SHA-256 `4367bc5704a80035217d0e6b86917ec0fc4888f582edaa446af0ad3b8ba8777f`，`gen1-cl-rows.jsonl` `a1c19af4372ae93b7a6ad1791212c158758cfacfb34f8e9f8b53f91f9a1dd306`）。
+    - 合并 `master` 后全量复跑（44 文件 / 715 行，`language.suite.ad` SHA-256 `4c051302434046d5ae08527cf8d90d4fd0f48ae2ba3512206ec9e348f5447fe1`，`d6bf647b95`）：**506 PASS / 8 FAIL / 110 named_gap / 91 no_paired_av_check / 0 adapter_error**（required 624，零回归；`gen1-cl-receipt.json` SHA-256 `8A4217D74A7C6B2F2E2BB3C56D72C120FEE4169198FD02F6DB7A25D35DA6039B`，`gen1-cl-rows.jsonl` `83976AD3D4D010E79F36440A932DBCD99CB1B5B867D3AA8DB4D63233A3FA3FB5`；`gen1-final` 清单 BLAKE3：`tools.manifest` `ace-aac-bridge=3835354198dbf4ba...` / `gen1-worker=acb46dec485356d5...`、`compile.manifest` `c5df33d2e8d234a4...`、`driver.manifest` `1ec86b11225fca36...`）。
+    - 剩余差额（8 FAIL + 110 `named_gap`）：8 FAIL = `objects-null` 7（1142 r5 BOUNDARY）+ `legacy.14_borrow.010_borrow_diff_types` 1；110 `named_gap` = 67 `AC-SCOPE-PYTHON`（`PLAN-1164`）+ 19 `objects-null`（1142 r5 BOUNDARY）+ 8 `json-csv`（`std.json`/`std.csv`）+ 1 `node-values`（AGE）+ 15 项 AAC 语言余量（`imports-globals` 3、`borrows-moves` 2、`catch-finally` 2、`yield-close` 2、`wide-unsigned-conversion` 1、`references-closures` 1、`nested-match` 1、`record-templates` 1、`tasks-actors` 1、`python-mixed` 1）。
 - [ ] T-04 核证书父门与反控
   - owner_stage: work。前置 T-03。向 `evaluate_bundle` 交真实收据，验证 candidate 及缺项、错代、错源码、隐式回落、代码段差异或未过复审的拒绝。 对应 V-04。
   - ◐ 2026-12-06（父门逐行绑定与反控已落地并经真实收据验证；三代真实收据的 candidate 路径依赖 T-02/T-03，见 §9 T-04 节）。

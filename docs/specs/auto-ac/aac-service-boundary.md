@@ -31,3 +31,9 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 外部 provider 由 SDK 启动器提供 `ACE_AAC_FOREIGN_CONFIG` 的绝对路径及 `ACE_AAC_FOREIGN_CONFIG_BLAKE3` 的十六进制摘要。两个值须成对配置。请求只能用摘要选择已安装 provider。worker 独立复验声明、域、库内容与可调用形状。SQLite 等有状态 provider 走真实 native 显式导入，CT 拒绝其状态帧。详见 [AutoABI](../auto-abi/project.md)。
 
 这是 [AAC 阶段合同](aac-baseline-and-subject.md)的一项 Windows 交付。1044 的 41 条 required CL 与已有 Linux/其他 host deferred 行继续按原归属验收。1053 保完整 Gen1，1054 保代际认证，1068 保 M2 三端最终收口。
+
+## PLAN-1252 Gen1 C/Rust FFI 准入与 Python 边界（2026-12-07）
+
+- **Gen1 Worker 外部准入**：`gen1-worker.rs` 通过 `ForeignConfig`、`AAC1047_FOREIGN_PATH` 与 `AAC1047_FOREIGN_AUTHORITY`（BLAKE3 摘要校验）签发 `ForeignPermit`；`ace-aac-bridge` 经 `verify_abc_native_foreign` → `emit_foreign_unit_coff` 生成 COFF 单元，父进程显式链接导入 `.lib` 并将对应 `.dll` 暂存到产出的 PE 同目录。
+- **Provider 解析与负控**：经 `ACE_AV_PROVIDER_ROOT` 解析由 `prepare-av-providers` / `load_provider_for_native` 生成的预处理闭包（`f0_text`、`parity1093_c`）；集成测试 `plan1252_t06_foreign_providers_and_controls` 覆盖正例与 4 项负控（缺少 `foreign.scalar`、裸 C 头文件 `use.c <string.h>`、缺失 provider root、被篡改的 DLL 摘要）。
+- **Python 边界映射**：`ac_gen1.rs` 将 `gen1.scope.foreign-python` 映射为具名边界 `AC-SCOPE-PYTHON`（`ffi`，owner `PLAN-1164`），与 AV/A2PY 车道职责对齐。
