@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1256
-status: drafting                 # drafting → executing → execution_done → reviewed → archived
+status: executing                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-a2c-a2ts-stdlib-matrix-and-debt-closure
 author: []
@@ -26,7 +26,7 @@ affects:
   - experimental/ace/crates/av/tests/cases/stdlib_matrix_audit_1235.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/plans/KNOWN-DEBT-AND-RISKS.md
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
