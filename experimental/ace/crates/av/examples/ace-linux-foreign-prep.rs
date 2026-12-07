@@ -95,15 +95,22 @@ fn main() {
                 "target=x86_64-unknown-linux-gnu",
                 1,
             );
-            let manifest = auto_bindgen::c_import::import(&header_source)
-                .unwrap_or_else(|e| panic!("auto_bindgen c_import failed: {}: {}", e.code, e.message));
+            let _ = auto_bindgen::c_import::parse_provider_header(&header_source)
+                .unwrap_or_else(|e| panic!("auto_bindgen c_import header failed: {}: {}", e.code, e.message));
+            let entries = auto_bindgen::c_import::parse_annotations(&header_source)
+                .unwrap_or_else(|e| panic!("auto_bindgen c_import annotations failed: {}: {}", e.code, e.message));
+            auto_bindgen::c_import::audit_shapes(&header_source)
+                .unwrap_or_else(|e| panic!("auto_bindgen c_import shape audit failed: {}: {}", e.code, e.message));
+            let decls = auto_bindgen::c_import::parse_declarations(&header_source);
             let provider_digest = ace_foreign_contract::blake3_hex(header_source.as_bytes());
             let manual = auto_bindgen::c_import::to_manual_manifest(
-                &manifest,
+                "parity1093_c",
+                &entries,
+                &decls,
                 "parity1093-c-provider/1",
                 &provider_digest,
             )
-            .unwrap_or_else(|e| panic!("to_manual_manifest failed: {e}"));
+            .unwrap_or_else(|e| panic!("to_manual_manifest failed: {}: {}", e.code, e.message));
             let manifest_bytes = serde_json::to_vec(&manual).expect("serialize manual manifest");
             std::fs::create_dir_all(&provider_root).expect("create c provider root");
             let out_json = json!({

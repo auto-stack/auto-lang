@@ -831,20 +831,6 @@ fn load_prepared_c(
             ),
         ));
     }
-    let expected_target = if cfg!(windows) {
-        auto_bindgen::c_import::C_TARGET
-    } else {
-        auto_bindgen::c_import::C_LINUX_TARGET
-    };
-    if manifest.target != expected_target {
-        return Err(diag(
-            "foreign.manifest",
-            format!(
-                "provider target `{}` does not match host `{expected_target}`",
-                manifest.target
-            ),
-        ));
-    }
     let dll_name = descriptor
         .dll
         .clone()
@@ -878,6 +864,24 @@ fn load_prepared_c(
             format!(
                 "prepared C header source hashes to {} but the closure declares {provider_digest}",
                 ace_foreign_contract::blake3_hex(&header_source)
+            ),
+        ));
+    }
+    let header_text = std::str::from_utf8(&header_source)
+        .map_err(|e| diag("foreign.source", format!("header is not utf-8: {e}")))?;
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::c_import::C_TARGET
+    } else {
+        auto_bindgen::c_import::C_LINUX_TARGET
+    };
+    let parsed_header = auto_bindgen::c_import::parse_provider_header(header_text)
+        .map_err(|e| diag("foreign.manifest", format!("{}: {}", e.code, e.message)))?;
+    if parsed_header.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!(
+                "provider target `{}` does not match host `{expected_target}`",
+                parsed_header.target
             ),
         ));
     }

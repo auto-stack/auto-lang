@@ -174,7 +174,7 @@ pub fn build_direct_ac_linux_with_foreign(
             )
         }
         "ac/mir-native-language-v1" => {
-            let mut foreign_libs: Vec<std::path::PathBuf> = extra_libs.to_vec();
+            let mut foreign_libs: Vec<std::path::PathBuf> = Vec::new();
             let compiled = if let Some(spec) = foreign {
                 #[cfg(windows)]
                 {
@@ -212,6 +212,7 @@ pub fn build_direct_ac_linux_with_foreign(
                     Err(failure) => return diagnosed(src, module_path, failure),
                 }
             };
+            foreign_libs.extend_from_slice(extra_libs);
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
                 compiled.checked(),

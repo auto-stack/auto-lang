@@ -216,7 +216,8 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
              '--manifest-path', crate_dir / 'Cargo.toml'],
             cwd=crate_dir, env=gnu_env,
         )
-        _, musl_env = cross_musl_env(zig, prep.work)
+        _, musl_env = cross_env(zig, prep.work)
+        musl_env = dict(musl_env)
         musl_env['CARGO_PROFILE_RELEASE_PANIC'] = 'abort'
         prep.checked(
             ['cargo', 'build', '--release', '--offline', '--target', TARGET,
@@ -429,6 +430,19 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
     lang_work = prep.work / 'language-corpus'
     lang_work.mkdir(parents=True, exist_ok=True)
     ac_env = {**os.environ, 'AC741_RUST_LLD': str(win_lld)}
+
+    foreign_providers = set()
+    for _, raw in selected_raw:
+        sem = raw['semantic']
+        if sem['check']['skip'] is not None:
+            continue
+        bindings = sem['options']['probe_bindings']
+        for lane_key in ('av', 'native', 'a2x_hir'):
+            fb = (bindings.get(lane_key) or {}).get('foreign')
+            if fb and fb.get('provider'):
+                foreign_providers.add(fb['provider'])
+    if foreign_providers:
+        _prepare_foreign_providers(output, prep, zig=zig, providers=sorted(foreign_providers))
 
     plan_rows = []
     expected_cells = []
@@ -673,6 +687,8 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
                     f_prov = row_entry['foreign']['provider']
                     if f_prov == 'f0_text':
                         rustc_cmd.extend(['-L', f'native={output / "providers" / f_prov / "out"}', '-l', 'static=f0_text_provider'])
+                    elif f_prov == 'parity1093_c':
+                        rustc_cmd.extend(['-L', f'native={output / "providers" / f_prov}', '-l', 'static=parity1093_c'])
                 cproc = prep.run(rustc_cmd, env=env)
                 t_comp = time.monotonic() - t1
                 phase_timings['a2r_compile_seconds'] += t_comp
@@ -694,13 +710,6 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
                         'compile_seconds': t_comp,
                     }
         plan_rows.append(row_entry)
-
-    foreign_providers = sorted({
-        r['foreign']['provider'] for r in plan_rows
-        if r['state'] == 'RUN' and r.get('foreign') is not None
-    })
-    if foreign_providers:
-        _prepare_foreign_providers(output, prep, zig=zig, providers=foreign_providers)
 
     plan_doc = {
         'schema': 'ace-linux-language-plan/1',
