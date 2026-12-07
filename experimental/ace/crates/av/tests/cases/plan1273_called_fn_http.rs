@@ -266,29 +266,61 @@ fn plan1273_host_channel_calls_stay_absent() {
     ));
 }
 
-/// ⑤d：局部量、循环变量、形参遮蔽函数名时，调用不是对已声明函数的调用。
+/// ⑤d：绑定遮蔽函数名（`let` 局部量、循环变量、model 字段、形参）时，对这个名字的
+/// 调用不是对已声明函数的调用——按施工前处理：handler 缺席、派发被拒、零效果、
+/// 不发请求；**不**变成编译失败（原本能装载的程序仍能装载）。调用嵌在赋值右值里
+/// 也算。
 #[test]
-fn plan1273_shadowed_function_names_are_not_admitted() {
+fn plan1273_shadowed_function_names_stay_absent_as_before() {
     let bodies = [
-        // 局部量遮蔽：`fetch_id` 是 int，`fetch_id()` 不是调用已声明函数。
+        // 局部量遮蔽：`fetch_id` 是 int。
         "            let fetch_id int = 3\n            fetch_id()\n",
         // 循环变量遮蔽。
         "            for fetch_id in [1] {\n                fetch_id()\n            }\n",
+        // 形参遮蔽，调用嵌在赋值右值里。
+        "            .b = fetch_id()\n",
     ];
     for body in bodies {
-        let program = match compile(&app(body)) {
-            Ok(p) => p,
-            Err(e) => {
-                assert!(e.contains("source.age.component-unsupported") || e.contains("source."), "{e}");
-                continue;
-            }
-        };
-        assert!(
-            program.handlers().is_empty()
-                || program.open_session(&[]).unwrap().dispatch("Load", &[]).is_err(),
-            "a shadowed name must not reach the declared function"
-        );
+        let src = app(body).replace("msg { Load }", "msg { Load(int) }").replace(".Load -> {", ".Load(fetch_id) -> {");
+        // 前两例没有用到形参拼写以外的名字：两例都给 handler 一个叫 `fetch_id` 的形参
+        // 无碍——局部量/循环变量遮蔽的判定与形参遮蔽同一条规则。
+        let program = compile(&src)
+            .unwrap_or_else(|e| panic!("a shadowed call must not turn into a compile failure: {e}"));
+        assert!(program.handlers().is_empty(), "handler stays absent (body {body:?})");
+        let rig = Rig::new();
+        let mut session = program.open_session(&[]).unwrap();
+        rig.attach(&mut session);
+        assert!(session.dispatch("Load", &[ComponentFieldValue::Int(7)]).is_err());
+        assert_eq!(state(&mut session), (0, 0), "zero effect");
+        assert!(rig.calls().is_empty(), "the declared function is never reached");
     }
+
+    // model 字段遮蔽。
+    let src = app("            fetch_id()\n").replace(
+        "        var items []int = [1, 2]\n",
+        "        var items []int = [1, 2]\n        var fetch_id int = 0\n",
+    );
+    let program = compile(&src).unwrap_or_else(|e| panic!("field shadowing must not fail to compile: {e}"));
+    assert!(program.handlers().is_empty(), "a field shadowing the function name keeps the handler absent");
+    let rig = Rig::new();
+    let mut session = program.open_session(&[]).unwrap();
+    rig.attach(&mut session);
+    assert!(session.dispatch("Load", &[]).is_err());
+    assert!(rig.calls().is_empty());
+}
+
+/// ⑤f：已声明函数的体内若是别的域外效果（`print` 这类未定义名），编译期具名拒
+/// （fail-closed）；通道调用需要 `msg` 形参，顶层函数没有这种参数类型，写不出来。
+#[test]
+fn plan1273_a_foreign_effect_inside_the_function_is_refused_by_name() {
+    let src = format!(
+        "{FNS}fn emit() int {{\n    print(\"x\")\n    return 1\n}}\nwidget App {{\n    msg {{ Load }}\n    model {{ var a int = 0 }}\n    on {{ .Load -> {{ .a = emit() }} }}\n    view {{ text .a {{}} }}\n}}\n"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("an undefined effect inside a called function must be refused"),
+        Err(e) => e,
+    };
+    assert!(err.contains("source.undefined") && err.contains("no function named `print`"), "{err}");
 }
 
 
@@ -370,3 +402,4 @@ fn plan1273_call_site_dialect_shapes_run_on_a_record_list_store() {
         );
     }
 }
+

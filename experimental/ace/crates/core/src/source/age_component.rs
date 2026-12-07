@@ -291,6 +291,51 @@ impl Drop for DeclaredFnsGuard {
     }
 }
 
+/// PLAN-1273：handler 作用域里绑定的名字（形参 / `let` 局部量 / 循环变量）。
+/// `If` 两支各自以进入块时的表为底；`For` 的循环变量只在循环体内。
+fn collect_bound_names(bound: &[String], stmts: &[ComponentStmt], out: &mut Vec<String>) {
+    let mut bound = bound.to_vec();
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Let { name, .. } => {
+                bound.push(name.name.clone());
+                out.push(name.name.clone());
+            }
+            ComponentStmt::If { then, els, .. } => {
+                collect_bound_names(&bound, then, out);
+                if let Some(els) = els {
+                    collect_bound_names(&bound, els, out);
+                }
+            }
+            ComponentStmt::For { name, body, .. } => {
+                bound.push(name.name.clone());
+                out.push(name.name.clone());
+                collect_bound_names(&bound, body, out);
+            }
+            ComponentStmt::While { body, .. } | ComponentStmt::Try { body, .. } => {
+                collect_bound_names(&bound, body, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `text` 里是否有对 `name` 的裸调用（标识符边界；前面不是 `.`——那是对成员的调用）。
+fn text_calls_bare(text: &str, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&needle) {
+        let at = from + i;
+        let is_ident = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+        let before_ok = text[..at].chars().next_back().is_none_or(|c| !is_ident(c));
+        if before_ok {
+            return true;
+        }
+        from = at + needle.len();
+    }
+    false
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     DECLARED_FNS.with(|declared| has_foreign_handler_calls_in(stmts, &declared.borrow()))
 }
@@ -11491,6 +11536,42 @@ fn derive_event_items(
     let scalar_lists = scalar_lists_for_node(node);
     let view_data = &node.view_data;
     let mut pre_absent_handlers: Vec<(String, String)> = Vec::new();
+    // PLAN-1273：被遮蔽的函数名调用按施工前处理——域外效果，handler 缺席；而不是
+    // 放行后在 lowering 里报错（那会让原本能装载的程序变成编译失败）。判据取保守侧：
+    // handler 作用域里有绑定遮蔽了某个已声明函数名，且 handler 的源文本里出现了对
+    // 这个名字的裸调用（嵌在赋值右值、实参里的调用都算）。
+    if !node.declared_fns.is_empty() {
+        let shadow_roots: Vec<String> = node
+            .fields
+            .iter()
+            .map(|field| field.name.clone())
+            .chain(node.params.iter().map(|param| param.name.clone()))
+            .collect();
+        let shadowed: Vec<bool> = node
+            .handlers
+            .iter()
+            .map(|handler| {
+                let roots: Vec<String> = shadow_roots
+                    .iter()
+                    .cloned()
+                    .chain(handler.params.iter().map(|(name, _)| name.clone()))
+                    .collect();
+                let mut bound = roots.clone();
+                collect_bound_names(&roots, &handler.stmts, &mut bound);
+                let text = src
+                    .get(handler.span.start..handler.span.end)
+                    .unwrap_or("");
+                bound
+                    .iter()
+                    .any(|name| node.declared_fns.contains(name) && text_calls_bare(text, name))
+            })
+            .collect();
+        for (handler, shadowed) in node.handlers.iter_mut().zip(shadowed) {
+            if shadowed {
+                handler.body_foreign = true;
+            }
+        }
+    }
     node.handlers.retain(|handler| {
         if handler.body_foreign {
             pre_absent_handlers.push((
