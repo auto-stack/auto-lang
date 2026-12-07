@@ -188,6 +188,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1259](../../plans/archive/1259-ace-linux-language-collections-places.md#8-执行步骤) | 集合与可写位置，26 个 Case，77 项启用 | 77 PASS / 0 FAIL / 0 SKIP；单包 574.8 MiB、`tar\|ssh` 51.4s、Aunix 2.6s |
 | [PLAN-1260](../../plans/archive/1260-ace-linux-language-types-operators.md#8-执行步骤) | 类型、变体与运算符方法，43 个 Case，129 项启用 | 129 PASS / 0 FAIL / 0 SKIP；分两包 638.2+431.3 MiB、`tar\|ssh` 56.7+41.8s、Aunix 2.6+1.0s |
 | [PLAN-1261](../../plans/archive/1261-ace-linux-language-dynamic-null.md#8-执行步骤) | 动态对象、别名与空值，42 个 Case，122 启用 / 4 跳过 | 122 PASS / 0 FAIL / 4 SKIP；修复直接 AC 单文件 `.as` 方言透传；单包 696.8 MiB、`tar\|ssh` 60.1s、Aunix 3.2s |
+| [PLAN-1262](../../plans/archive/1262-ace-linux-language-modules-globals.md#8-执行步骤) | 模块、导入与全局初始化，23 个 Case，47 启用 / 13 跳过 | 47 PASS / 0 FAIL / 13 SKIP；承接 `legacy-global` `av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C1`；单包 459.3 MiB、`tar\|ssh` 39.2s、Aunix 3.2s |
 
 本轮用现行 `auto-case migration-inventory --schema-version 2` 对 `language.suite.ad` 做只读投影。全量 715 个 Case、1812 项已声明三端检查，包含 115 项具名跳过。过去两批触达的当前作者范围含 72 个 Case，现行检查数 178。其余 **643 个 Case、1522 项已启用三端检查、112 项具名跳过**。其中 70 个 Case 只有旧 VM 检查，纳入权限、旧标准库及 FFI 专项。各 Plan 在开工时按冻结修订重算，不能以历史分母覆盖新增义务。
 
@@ -203,7 +204,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1259](../../plans/archive/1259-ace-linux-language-collections-places.md) | 集合与可写位置（已归档） | 26 | 26 / 25 / 26 | 0 | 0 |
 | [PLAN-1260](../../plans/archive/1260-ace-linux-language-types-operators.md) | 类型、变体与运算符方法（已归档） | 43 | 43 / 43 / 43 | 0 | 0 |
 | [PLAN-1261](../../plans/archive/1261-ace-linux-language-dynamic-null.md) | 动态对象、别名与空值（已归档） | 42 | 42 / 38 / 42 | 4 | 0 |
-| [PLAN-1262](../../plans/1262-ace-linux-language-modules-globals.md) | 模块、导入与全局初始化 | 23 | 23 / 10 / 14 | 13 | 0 |
+| [PLAN-1262](../../plans/archive/1262-ace-linux-language-modules-globals.md) | 模块、导入与全局初始化（已归档） | 23 | 23 / 10 / 14 | 13 | 0 |
 | [PLAN-1263](../../plans/1263-ace-linux-language-ownership.md) | 借用、移动与资源所有权 | 64 | 64 / 63 / 63 | 1 | 0 |
 | [PLAN-1264](../../plans/1264-ace-linux-language-errors-generators.md) | 错误传播与生成器清理 | 53 | 53 / 52 / 53 | 1 | 0 |
 | [PLAN-1265](../../plans/1265-ace-linux-language-generic-instances-methods.md) | 泛型实例化与模板方法 | 61 | 61 / 61 / 61 | 0 | 0 |
@@ -218,6 +219,6 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 
 ### 跨批义务与退出
 
-- PLAN-1258 已归档（`ac0afcb9ed`），完成 `D-1251-01` 关闭、基础模块 87 项兼容回跑（87/87 PASS）与 `av.parity.1079.overflow-is-not-wrap` 复核（`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过，owner `PLAN-1068`）。PLAN-1262 承接旧全局绑定跳过，PLAN-1269 承接 CSV RFC4180 跳过。PLAN-1267 承接 `D-1181-01` 中未交付的 Linux 调度器。
+- PLAN-1258 已归档（`ac0afcb9ed`），完成 `D-1251-01` 关闭、基础模块 87 项兼容回跑（87/87 PASS）与 `av.parity.1079.overflow-is-not-wrap` 复核（`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过，owner `PLAN-1068`）。PLAN-1262 已归档（`150db7abab`），已复核旧全局绑定跳过 `av.parity.1122.legacy-global`（`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C1`，owner `PLAN-1068`）。PLAN-1269 承接 CSV RFC4180 跳过。PLAN-1267 承接 `D-1181-01` 中未交付的 Linux 调度器。
 - PLAN-1268 收口普通语言组合及核心矩阵。Python 两批先校验目标运行时桥接，再校验数值和库依赖。旧标准库批复用 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 的已交证据并补 canonical 旧 VM 差额。
 - PLAN-1272 在普通语言、旧标准库和 Python 专项交付后接入 Rust/C FFI。最终在同一冻结语料上逐项对账已交回执、补查新增义务，并关闭所有适用必验项。旧 VM 用例以原声明的兼容义务验收，缺少 AV/AC/A2R 声明的后端须按合同核定适用性。具名跳过、平台支持边界及未执行状态须各有证据。完成后交给独立的 Iced/wgpu Hello World、AGE 验证。
