@@ -1273,7 +1273,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
     var mod_uses_added = paged_new()
     r = 0
     for (r < row_count(ast)) {
-        if (kind(pg, ast, r) == "use-item") {
+        if (kind(pg, ast, r) == "use-item" || kind(pg, ast, r) == "use-item-p") {
             let umod = source_id(ast, r)
             let utxt = span_text(src, start_of(ast, r), end_of(ast, r))
             fi = 0

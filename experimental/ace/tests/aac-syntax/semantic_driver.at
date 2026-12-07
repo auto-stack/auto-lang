@@ -700,7 +700,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
                     if (kind(pg, ast, r) == "ident") {
                         let sp = spelling(src, ast, r)
                         if (sp == "eprint" && !cap_granted("console.stderr")) {
-                            return "ERROR host.unauthorized 0 0..0\n"
+                            return "ERROR host.unauthorized 0 0..0 verify console.stderr capability is not granted\n"
                         }
                     }
                     r = r + 1

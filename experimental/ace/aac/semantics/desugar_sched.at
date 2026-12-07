@@ -265,10 +265,9 @@ fn ds_fn_inner_ret_type(pg List<int>, ast List<List<int>>, links List<List<int>>
 
 fn ds_fn_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_node int) Str {
     var tail = fn_node
-    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
-        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
-        if (t >= 0) { tail = t }
-    }
+    var t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+    if (t < 0) { t = child_with_kind(pg, ast, links, fn_node, "fn-require-p") }
+    if (t >= 0) { tail = t }
     let nm = child_with_role(pg, ast, links, tail, "name")
     if (nm >= 0) { return spelling(src, ast, nm) }
     return ""
@@ -276,19 +275,17 @@ fn ds_fn_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
 
 fn ds_fn_params(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_node int) int {
     var tail = fn_node
-    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
-        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
-        if (t >= 0) { tail = t }
-    }
+    var t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+    if (t < 0) { t = child_with_kind(pg, ast, links, fn_node, "fn-require-p") }
+    if (t >= 0) { tail = t }
     return child_with_role(pg, ast, links, tail, "params")
 }
 
 fn ds_fn_body(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_node int) int {
     var tail = fn_node
-    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
-        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
-        if (t >= 0) { tail = t }
-    }
+    var t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+    if (t < 0) { t = child_with_kind(pg, ast, links, fn_node, "fn-require-p") }
+    if (t >= 0) { tail = t }
     return child_with_role(pg, ast, links, tail, "body")
 }
 
@@ -1046,7 +1043,7 @@ pub fn desugar_scheduler(
 
     if (paged_len(edits) > 0) { return 0 }
 
-    // 2d: TaskRef<M> and Future<T> type annotations -> int
+    // 2d: TaskRef<M>, Future<T>, List<Future<T>>, and List<TaskRef<M>> type annotations -> int / List<int>
     row = 0
     for (row < total) {
         let k = kind(pg, ast, row)
@@ -1054,11 +1051,14 @@ pub fn desugar_scheduler(
             let txt = ds_trim(span_text(src, start_of(ast, row), end_of(ast, row)))
             if ((txt.len() > 8 && txt.slice(0, 8) == "TaskRef<") || (txt.len() > 7 && txt.slice(0, 7) == "Future<")) {
                 ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "int", fuel, deadline)
+            } else {
+                if ((txt.len() > 12 && txt.slice(0, 12) == "List<Future<") || (txt.len() > 13 && txt.slice(0, 13) == "List<TaskRef<")) {
+                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "List<int>", fuel, deadline)
+                }
             }
         }
         row = row + 1
     }
-    if (paged_len(edits) > 0) { return 0 }
 
     // 2e: async-block `~{ ... }`, `go-stmt`, `reply-stmt`, `sleep(...)`, `Task.spawn`, handle methods, `.await`, `.go`, `await ...`
     row = 0
@@ -1250,7 +1250,18 @@ pub fn desugar_scheduler(
                         } else {
                             if (mname == "send" || mname == "ask" || mname == "stop") {
                                 let sing = ds_lookup_kv(task_meta, task_sarena, recv_txt.clone())
-                                let tname = ds_lookup_kv(tvar_meta, tvar_sarena, recv_txt.clone())
+                                var tname = ds_lookup_kv(tvar_meta, tvar_sarena, recv_txt.clone())
+                                if (tname.len() == 0) {
+                                    var dot_pos = -1
+                                    var ri = 0
+                                    for (ri < recv_txt.len()) {
+                                        if (recv_txt.slice(ri, ri + 1) == ".") { dot_pos = ri }
+                                        ri = ri + 1
+                                    }
+                                    if (dot_pos >= 0 && dot_pos + 1 < recv_txt.len()) {
+                                        tname = ds_lookup_kv(tvar_meta, tvar_sarena, recv_txt.slice(dot_pos + 1, recv_txt.len()).clone())
+                                    }
+                                }
                                 var recv_expr = recv_txt.clone()
                                 var qualify_t = ""
                                 if (sing == "1") {

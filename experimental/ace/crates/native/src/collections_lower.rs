@@ -663,6 +663,40 @@ fn emit_admitted(
             .iter()
             .map(|id| om.declare_func_in_func(*id, fb.func))
             .collect();
+        let mut may_be_sched_empty = vec![false; f.slots.len()];
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for b in &f.blocks {
+                for instr in &b.instrs {
+                    match instr {
+                        MirInstr::SchedRecv { dst } => {
+                            if let Some(flag) = may_be_sched_empty.get_mut(*dst as usize) {
+                                if !*flag {
+                                    *flag = true;
+                                    changed = true;
+                                }
+                            }
+                        }
+                        MirInstr::Copy { dst, src } | MirInstr::Move { dst, src } => {
+                            let src_empty = may_be_sched_empty
+                                .get(*src as usize)
+                                .copied()
+                                .unwrap_or(false);
+                            if src_empty {
+                                if let Some(flag) = may_be_sched_empty.get_mut(*dst as usize) {
+                                    if !*flag {
+                                        *flag = true;
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         let mut lower = Lower {
             fb,
             om: &mut om,
@@ -687,6 +721,7 @@ fn emit_admitted(
             lang_raise: None,
             sched_callees,
             sched_callee_refs: BTreeMap::new(),
+            may_be_sched_empty,
         };
         // PLAN-1170 T-03: a language-error unit stages the index-error
         // message in five cells past the frame's own two.
@@ -957,6 +992,7 @@ struct Lower<'a, 'b> {
     lang_raise: Option<Block>,
     sched_callees: &'b [CollSchedCallee],
     sched_callee_refs: BTreeMap<u32, FuncRef>,
+    may_be_sched_empty: Vec<bool>,
 }
 
 /// PLAN-1170 T-03: does the (whole) program carry a language-error edge? A
@@ -1278,7 +1314,18 @@ impl Lower<'_, '_> {
         let ty = self.m.funcs[0].slots[slot as usize].ty;
         if self.descriptors[ty as usize].kind != 0 {
             let bits = self.bits(slot);
-            self.check_bits(bits, ty, bind)?;
+            if !bind && self.may_be_sched_empty.get(slot as usize).copied().unwrap_or(false) {
+                let nonzero = self.fb.ins().icmp_imm(IntCC::NotEqual, bits, 0);
+                let check_bb = self.fb.create_block();
+                let after_bb = self.fb.create_block();
+                self.fb.ins().brif(nonzero, check_bb, &[], after_bb, &[]);
+                self.fb.switch_to_block(check_bb);
+                self.check_bits(bits, ty, bind)?;
+                self.fb.ins().jump(after_bb, &[]);
+                self.fb.switch_to_block(after_bb);
+            } else {
+                self.check_bits(bits, ty, bind)?;
+            }
         }
         Ok(())
     }

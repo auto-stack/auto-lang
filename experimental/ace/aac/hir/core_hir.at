@@ -252,6 +252,7 @@ use app.types.boolean_type
 use app.types.f32_type
 use app.types.f64_type
 use app.types.integer_type
+use app.types.u32_type
 use app.types.i8_type
 use app.types.text_view_type
 use app.types.char_type
@@ -1920,11 +1921,26 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (decoded != t) { return failed(errors, row, hir_type_error()) }
                     add_expression(exprs, expr_pos, expressions, row, owner, constant_op(), t, paged_get(scalar, 0))
                 } else {
-                    let offset = paged_len(exact)
-                    let decoded = lower_exact_literal(src, start_of(ast, row), end_of(ast, row), negative, t, exact, fuel, deadline)
-                    if (decoded == bind_budget()) { return failed(errors, row, decoded) }
-                    if (decoded != t || paged_len(exact) != offset + exact_literal_stride()) { return failed(errors, row, hir_type_error()) }
-                    add_expression(exprs, expr_pos, expressions, row, owner, exact_constant_op(), t, offset)
+                    if (t == u32_type() && node_kind == "int-lit" && !negative) {
+                        let decoded = decode_i32_literal(src, start_of(ast, row), end_of(ast, row), false, scalar, fuel, deadline)
+                        if (decoded == bind_budget()) { return failed(errors, row, decoded) }
+                        let v = paged_get(scalar, 0)
+                        if (decoded != integer_type() || v < 0) { return failed(errors, row, hir_type_error()) }
+                        let offset = paged_len(exact)
+                        paged_push(exact, u32_type())
+                        paged_push(exact, 0)
+                        paged_push(exact, v % 65536)
+                        paged_push(exact, v / 65536)
+                        paged_push(exact, 0)
+                        paged_push(exact, 0)
+                        add_expression(exprs, expr_pos, expressions, row, owner, exact_constant_op(), u32_type(), offset)
+                    } else {
+                        let offset = paged_len(exact)
+                        let decoded = lower_exact_literal(src, start_of(ast, row), end_of(ast, row), negative, t, exact, fuel, deadline)
+                        if (decoded == bind_budget()) { return failed(errors, row, decoded) }
+                        if (decoded != t || paged_len(exact) != offset + exact_literal_stride()) { return failed(errors, row, hir_type_error()) }
+                        add_expression(exprs, expr_pos, expressions, row, owner, exact_constant_op(), t, offset)
+                    }
                 }
             }
             if (node_kind == "int-literal") {

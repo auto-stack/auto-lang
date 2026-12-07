@@ -1464,6 +1464,7 @@ fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
         && code != "type-arity-mismatch"
         && code != "ambiguous-candidates"
         && code != "unsolved-variable"
+        && code != "host.unauthorized"
     {
         return None;
     }

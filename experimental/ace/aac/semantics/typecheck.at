@@ -1909,6 +1909,18 @@ fn sched_expected_lane(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 if (fn_lane != 0) { return fn_lane }
                 return 0
             }
+            var lp = parent(ast, at)
+            for (lp >= 0 && kind(pg, ast, lp) != "lambda-expr") {
+                lp = parent(ast, lp)
+            }
+            if (lp >= 0) {
+                let lret = child_with_role(pg, ast, links, lp, "ret")
+                if (lret >= 0) {
+                    let llane = paged_get(facts, lret)
+                    if (llane != 0) { return llane }
+                    return 0
+                }
+            }
             return integer_type()
         }
         if (k == "assign-stmt") {
@@ -2258,8 +2270,8 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 stmt_row = next_sibling(links, stmt_row)
             }
         }
-        if (body_lane == 0 && declared_result >= 0 && paged_get(facts, declared_result) == unit_type()) {
-            body_lane = unit_type()
+        if (body_lane == 0 && declared_result >= 0 && paged_get(facts, declared_result) > 0) {
+            body_lane = paged_get(facts, declared_result)
         }
         if (body_lane == 0) { return 0 }
         if (declared_result >= 0) {
@@ -2301,6 +2313,29 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     }
     if (matching_operator(node_kind.clone())) { return binary_type(pg, ast, links, src, declarations, uses, facts, types, row, node_kind, fuel, deadline) }
     if (value_wrapper(node_kind.clone())) { return wrapped_value(pg, ast, links, facts, row) }
+    if (node_kind == "int-lit") {
+        var up = parent(ast, row)
+        for (up >= 0) {
+            let uk = kind(pg, ast, up)
+            if (uk == "int-literal" || uk == "expr" || uk == "atom-expr" || uk == "unary-expr" || uk == "postfix-expr" || uk == "value") {
+                up = parent(ast, up)
+                continue
+            }
+            if (uk == "return-stmt") {
+                var lp = parent(ast, up)
+                for (lp >= 0 && kind(pg, ast, lp) != "lambda-expr") {
+                    lp = parent(ast, lp)
+                }
+                if (lp >= 0) {
+                    let lret = child_with_role(pg, ast, links, lp, "ret")
+                    if (lret >= 0 && paged_get(facts, lret) == u32_type()) {
+                        return u32_type()
+                    }
+                }
+            }
+            break
+        }
+    }
     return literal_type(src, ast, row, node_kind, fuel, deadline)
 }
 

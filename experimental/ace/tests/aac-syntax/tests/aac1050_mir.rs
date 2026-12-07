@@ -3459,10 +3459,17 @@ fn main() int {
     for (label, src) in cases {
         let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
         let out = execute_in_wire_family(&abc);
-        assert!(
-            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
-            "{label} expected 42, got {out:?}"
-        );
+        if label == "async-fn-uint" {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
+                "{label} expected U32(42), got {out:?}"
+            );
+        } else {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+                "{label} expected 42, got {out:?}"
+            );
+        }
     }
 
     let rethrow_src = r#"fn leaf() int { fail("origin") }
@@ -3749,10 +3756,17 @@ fn main() int {
     for (label, src) in cases {
         let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
         let out = execute_in_wire_family(&abc);
-        assert!(
-            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
-            "{label} expected 42, got {out:?}"
-        );
+        if label == "async-fn-uint" {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
+                "{label} expected U32(42), got {out:?}"
+            );
+        } else {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+                "{label} expected 42, got {out:?}"
+            );
+        }
     }
 
     let neg_cases = [
@@ -3916,6 +3930,55 @@ fn main() int {
     return 42 - counter
 }"#,
         ),
+        (
+            "start-stop-hooks",
+            r#"task Worker {
+    acc = 0
+    fn start() ! {
+        acc = 40
+    }
+    fn stop() ! {
+        acc = acc + 1
+    }
+    on {
+        Get -> {
+            reply(acc)
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("Worker", 16)
+    let got = h.ask(Get).await
+    h.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "async-fn-fail-recover",
+            r#"fn leaf() ~int { fail("future failed") }
+fn main() int {
+    try { return leaf().await } catch e {
+        if e == "future failed" { return 42 }
+    }
+    return 0
+}"#,
+        ),
+        (
+            "async-fn-uint",
+            r#"fn f() ~uint {
+    return 42
+}
+fn main() int {
+    let v = f().await
+    return v.to(int)
+}"#,
+        ),
+        (
+            "future-list",
+            r#"fn work(n int) ~int { return n + 1 }
+fn make() List<Future<int>> { return [work(18), work(22)] }
+fn main() int { let xs = make(); return xs[0].await + xs[1].await }"#,
+        ),
     ];
     for (label, src) in cases {
         let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
@@ -3936,10 +3999,17 @@ fn main() int {
         )
         .expect("host/foreign authorize")
         .0;
-        assert!(
-            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
-            "{label} expected 42, got {out:?}"
-        );
+        if label == "async-fn-uint" {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
+                "{label} expected U32(42), got {out:?}"
+            );
+        } else {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+                "{label} expected 42, got {out:?}"
+            );
+        }
     }
 
     let neg = r#"task Worker {
