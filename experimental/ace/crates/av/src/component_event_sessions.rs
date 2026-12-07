@@ -881,11 +881,20 @@ impl ComponentEventSession {
         // PLAN-1134（T-02）：同字段并发写检测——已赋值字段在挂起期的值若变了，
         // 本事件对**这些字段**的提交作废，并发者胜出（字段级冲突）。
         let conflicting: Vec<(usize, ComponentFieldValue)> = match self.read_states() {
+            // PLAN-1273（T-20 的遗漏）：`states` 不含列表行、下标与字段表不对齐——
+            // 按字段名取；列表字段不可观测，不进冲突集。
             Ok(states) => self
                 .suspended_writes
                 .iter()
-                .filter(|(i, value)| states[*i].1 != *value)
-                .map(|(i, _)| (*i, states[*i].1.clone()))
+                .filter(|(i, _)| !self.list_fields[*i])
+                .filter_map(|(i, value)| {
+                    let name = &self.fields[*i].0;
+                    states
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .filter(|(_, now)| now != value)
+                        .map(|(_, now)| (*i, now.clone()))
+                })
                 .collect(),
             Err(e) => return Some(Err(e)),
         };
@@ -899,7 +908,14 @@ impl ComponentEventSession {
             Ok(states) => self
                 .suspended_reads
                 .iter()
-                .filter(|(i, value)| states[*i].1 != *value)
+                .filter(|(i, _)| !self.list_fields[*i])
+                .filter(|(i, value)| {
+                    let name = &self.fields[*i].0;
+                    states
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .is_some_and(|(_, now)| now != value)
+                })
                 .map(|(i, _)| self.fields[*i].0.clone())
                 .collect(),
             Err(e) => return Some(Err(e)),
@@ -1194,17 +1210,25 @@ impl ComponentEventSession {
                     .collect();
                 // PLAN-1134（T-02）：已赋值字段在挂起时刻的值——续跑前再取，
                 // 变了即挂起期同字段并发提交（冲突时并发者胜出）。
+                // PLAN-1273（T-20 的遗漏）：按字段名取、列表字段不进快照
+                // （`states` 不含列表行，旧代码按字段下标取会越界/串行）。
                 let states = self.read_states()?;
+                let at = |i: usize| {
+                    states
+                        .iter()
+                        .find(|(n, _)| n == &self.fields[i].0)
+                        .map(|(_, v)| (i, v.clone()))
+                };
                 self.suspended_writes = (0..self.fields.len())
-                    .filter(|i| assigned.contains(&self.cell_of_field[*i]))
-                    .map(|i| (i, states[i].1.clone()))
+                    .filter(|i| !self.list_fields[*i] && assigned.contains(&self.cell_of_field[*i]))
+                    .filter_map(at)
                     .collect();
                 // PLAN-1134（T-02）：读依赖快照——本 handler 读到且不自己写的
                 // 字段；挂起期被并发改写即输入意图过期（`stale`）。
                 let reads = self.handler_read_cells(msg);
                 self.suspended_reads = (0..self.fields.len())
-                    .filter(|i| reads.contains(&self.cell_of_field[*i]))
-                    .map(|i| (i, states[i].1.clone()))
+                    .filter(|i| !self.list_fields[*i] && reads.contains(&self.cell_of_field[*i]))
+                    .filter_map(at)
                     .collect();
                 self.last_conflict = None;
                 self.last_stale = None;

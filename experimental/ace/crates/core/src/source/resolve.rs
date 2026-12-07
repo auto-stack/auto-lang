@@ -10766,7 +10766,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                 | SourceProfile::AgeComponent
                 | SourceProfile::AgePackage
                 | SourceProfile::AgeH0
-        ) || (self.coll.age_package && self.profile.is_auto_language())
+        ) || ((self.coll.age_package || self.coll.elem_view_admission)
+            && self.profile.is_auto_language())
     }
 
     fn is_checked_age_execution(&self) -> bool {

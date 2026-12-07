@@ -555,3 +555,5 @@ mod wave9a_formats_1276;
 mod wave9b_numerics_1278;
 #[path = "cases/stdlib_a2c_a2ts_1256.rs"]
 mod stdlib_a2c_a2ts_1256;
+#[path = "cases/plan1273_called_fn_http.rs"]
+mod plan1273_called_fn_http;
