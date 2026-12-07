@@ -1853,47 +1853,6 @@ impl A2xCollElem for bool {
     }
 }
 
-impl A2xCollElem for f64 {
-    fn a2x_elem_free(&mut self) {}
-    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
-        a2x_coll_charge_ctor()?;
-        Ok(*self)
-    }
-    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
-}
-impl A2xCollElem for f32 {
-    fn a2x_elem_free(&mut self) {}
-    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
-        a2x_coll_charge_ctor()?;
-        Ok(*self)
-    }
-    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
-}
-impl A2xCollElem for i64 {
-    fn a2x_elem_free(&mut self) {}
-    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
-        a2x_coll_charge_ctor()?;
-        Ok(*self)
-    }
-    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
-}
-impl A2xCollElem for u64 {
-    fn a2x_elem_free(&mut self) {}
-    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
-        a2x_coll_charge_ctor()?;
-        Ok(*self)
-    }
-    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
-}
-impl A2xCollElem for u32 {
-    fn a2x_elem_free(&mut self) {}
-    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
-        a2x_coll_charge_ctor()?;
-        Ok(*self)
-    }
-    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
-}
-
 // ---- typed list ----------------------------------------------------------
 
 pub struct A2xList<E> {
