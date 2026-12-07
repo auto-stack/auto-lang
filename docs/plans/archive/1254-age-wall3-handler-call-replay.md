@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1254
-status: reviewed                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 feature_name: age-wall3-handler-call-replay
 author: []
 created_at: 2026-12-07
@@ -208,3 +208,5 @@ handler 名已带 `St_` 前缀，而调用名还是作者写的原名；在它�
   拓扑），还是把含后端调用的 store handler 判为需真实后端而整段缺席。
 
 ## 待澄清事项
+
+合入 master：merge 提交 `b0b1333f6a`（`--no-ff`，分支提交 `2ba85a1451` + `e62ad71ee5`）。
