@@ -122,7 +122,7 @@ C-07	C	VM内部直连面	967/980	AB	product-B	landed	docs/specs/ace-migration/m2
 C-08	C	冻结SDK	981/987	B	product-B	pending	
 C-09	C	aura	980/DIALECT	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:680e59312035aa6e
 C-10	C	auto-ui测试	985/980	B	product-B	landed	docs/specs/ace-migration/m2-three-backend-parity.md:94ec964eaeb3792e
-C-11	C	auto-ui安装	986	B	product-B	pending	
+C-11	C	auto-ui安装	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 D-01	D	new/init/build/gen命令族	982/CONFIG	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
 D-02	D	ui/bp/wizard/add命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
 D-03	D	fetch/deps/device/export/info命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
@@ -138,7 +138,7 @@ E-03	E	生成Rust轨	983/GENERATED	B	product-B	landed	docs/specs/ace-migration/m
 E-04	E	四仓TCP闭环	983/CONSUMERS	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
 E-05	E	serve/dispatch/parked owner	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
 E-06	E	api_gen嵌入消费	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-F-01	F	OS host/desktop	OS064/HOST	B	product-B	pending	
+F-01	F	OS host/desktop	OS064/HOST	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 F-02	F	OS Apps载体	OS064	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-03	F	jade-garden	OS064/983	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-04	F	auto-musk	OS064/A02	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
@@ -149,15 +149,15 @@ F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps
 F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-10	F	book harness(11 .at含#[test])	984/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:8fad3e0237058b7a
-F-12	F	安装脚本	986	B	product-B	pending	
+F-12	F	安装脚本	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-14	F	20个auto-*应用仓+config	OS064/984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-15	F	零引擎引用账(守卫)	959	B	inherited	pending	
-K-01	K	man-install.py	986	B	product-B	pending	
+K-01	K	man-install.py	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
 K-02	K	autographics冻结SDK×2	981/987	B	product-B	pending	
 K-03	K	notes vendor副本	OS064	B	product-B	pending	
-K-04	K	web-install.py	983/986	B	product-B	pending	
-K-05	K	musk install.sh	OS064	B	product-B	pending	
-K-06	K	C:/Users/zhaop/.auto现存安装	986/987	B	product-B	pending	
-K-07	K	本机引擎二进制	OS064/986	B	product-B	pending	
-K-08	K	启动/脚本硬编码	986	B	product-B	pending	
+K-04	K	web-install.py	983/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+K-05	K	musk install.sh	OS064	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+K-06	K	C:/Users/zhaop/.auto现存安装	986/987	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+K-07	K	本机引擎二进制	OS064/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+K-08	K	启动/脚本硬编码	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401

@@ -467,3 +467,8 @@ PLAN-982（M2-A + M2-B 全案交付）完成 AutoMan 侧 ACE 候选生产路径�
 ## PLAN-985 M2-B 同版候选联合认证与 PLAN-986 交接（2026-12-07）
 
 - 2026-12-07，[PLAN-985](../../plans/archive/985-ace-m2-certification.md) 完成 M2-B 六仓同版候选联合认证、独立 T-05 复审（`pass`）与规范沉淀。162 行义务账本（`ab-obligations.tsv`）达 **`143 landed / 19 pending / 0 inflight`**（3 行用户裁定延期至 v0.7：`B-04`/`B-06`/`C-05`；9 行交 `PLAN-986 FINAL`；7 行交 `PLAN-987`）。完整固定组、OS-064 四道门及盖章候选 blake3/SHA-256 清单见 [m2-certification.md](m2-certification.md) 与 [ace-m2-stage-verification.md](../auto-test-case/ace-m2-stage-verification.md)。
+
+## PLAN-986 M2-B 发行打包与默认切换闭合（SD-02，2026-12-07）
+
+- 2026-12-07，`PLAN-986` 完成六仓（`auto-lang`/`auto-man`/`auto-web`/`auto-musk`/`auto-shell`/`auto-os`）发行事务与默认引擎切换：`man-install.py`（`12/12` + E2E `11/11`）、`ac-build`（`7/7` 无开发树运行 + `sdk_identity`/`sdk_install`/`sdk_pack` 23/23）、`web-install.py`（39 包 + swap 故障注入保留）、`auto-musk/install.sh`（钉住修订 + 备份交换）、`auto-shell` 默认 Windows AV（`D-984-03`）、`auto-os` 5/5 桌面模块 `ac` 车道（`D-984-09` `22/22`）及 `SD-CFG-HANDOFF`/`SD-TARGET-SCOPE` 验证。
+- 162 行义务账本推进至 **`152 landed / 10 pending / 0 inflight`**（关闭 `F-01`、`C-11`、`F-12`、`K-01`、`K-04..K-08`）；Linux 标准库腿维持 `deferred-required / NOT_RUN (owner=PLAN-1063)`；旧链退役与 M2 最终签章（`S-25`/`A-11`/`B-10`/`C-08`/`F-15`/`K-02`/`K-03`）移交 `PLAN-987`。详见 [m2-release.md](m2-release.md)。
