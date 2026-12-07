@@ -35,6 +35,10 @@ use std.httpwire.ERR_CONFLICT_FRAMING
         use std.sysplat_lnx.pf_deadline_add_lo
         use std.sysplat_lnx.pf_deadline_add_hi
     }
+    Mac -> {
+        use std.sysplat_mac.pf_deadline_add_lo
+        use std.sysplat_mac.pf_deadline_add_hi
+    }
 }
 use std.time.sleep_ms
 use std.bytes.decode_utf8

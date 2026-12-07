@@ -117,13 +117,19 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     let mods = delivered_avc_modules().expect("avc modules");
     assert_eq!(
         mods,
-        vec!["env", "fs", "io", "net", "process", "rand", "time"]
+        vec![
+            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "thread", "time",
+            "udp"
+        ]
     );
 
     let root = scope("avc-v01");
     let mut session = open_delivered_avc_session(
         &root,
-        &["env", "fs", "io", "net", "process", "rand", "time"],
+        &[
+            "dl", "dns", "env", "fs", "io", "ipc", "net", "process", "rand", "thread", "time",
+            "udp",
+        ],
         1,
     )
     .expect("open_delivered_avc_session");
@@ -213,7 +219,38 @@ fn main() int {
         ),
         "avc proc/time got {pt_out:?}"
     );
-    assert!(session.table.callee_count() >= 20);
+
+    let l1_1257_src = r#"use.c avc
+fn main() int {
+    let cpus = avc_thread_cpu_count("t")
+    let y = avc_thread_yield_now("t")
+    let sl = avc_thread_sleep_ms("t", 1)
+    let sl_bad = avc_thread_sleep_ms("t", -1)
+    let udp_ok = avc_udp_loopback_probe("t", 0)
+    let udp_bad = avc_udp_loopback_probe("t", -1)
+    let ipc_ok = avc_ipc_pipe_roundtrip("t", 1257)
+    let dns_ip = avc_dns_localhost_ok("127.0.0.1")
+    let dns_host = avc_dns_localhost_ok("localhost")
+    let dns_empty = avc_dns_localhost_ok("")
+    let dns_nul = avc_dns_localhost_ok("a\0b")
+    let dl_ok = avc_dl_self_open_ok("t")
+    if cpus < 1 || y != 0 || sl != 0 || sl_bad != -22 || udp_ok != 4 || udp_bad != -2 || ipc_ok != 1257 || dns_ip != 1 || dns_host != 1 || dns_empty != -2 || dns_nul != -7 || dl_ok != 1 {
+        return -400
+    }
+    return 1257
+}"#;
+    let l1_1257_out = run_avc(l1_1257_src, &mut session);
+    assert!(
+        matches!(
+            l1_1257_out,
+            ExecOutcome::Success {
+                value: Value::I32(1257),
+                ..
+            }
+        ),
+        "avc 1257 l1 expansion got {l1_1257_out:?}"
+    );
+    assert!(session.table.callee_count() >= 27);
     let elapsed = t0.elapsed().as_secs_f64();
     eprintln!("[avc_1219] V-01 AV/C DLL PASS elapsed={elapsed:.3}s");
     assert!(elapsed <= 25.0, "avc_1219_v01 exceeded 25s: {elapsed:.3}s");

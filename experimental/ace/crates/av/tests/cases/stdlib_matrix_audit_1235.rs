@@ -64,7 +64,7 @@ fn compile_and_measure_bare_metal_pe(
                     "file" | "fs" | "path" | "env" | "process" | "time" | "io" | "storage" | "http"
                         | "httpwire" | "httpfile" | "httpclient" | "httpserver" | "tty" | "signal"
                         | "netpoll" | "sysplat_thread" | "sysplat_atomic" | "atomic" | "thread"
-                        | "sysplat_win" | "sysplat_lnx" | "syscommon"
+                        | "sysplat_win" | "sysplat_lnx" | "sysplat_mac" | "syscommon"
                 ),
                 "{tag} bare-metal pulled sys.{}",
                 m.id
@@ -346,7 +346,10 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
             .find(|l| l.starts_with(&needle))
             .unwrap_or_else(|| panic!("missing Section 2 row for `std.{id}`"));
         let cols: Vec<&str> = line.split('|').map(str::trim).collect();
-        let expected = if matches!(id, "sysplat_lnx" | "sysplat_lnx_proc") {
+        let expected = if matches!(
+            id,
+            "sysplat_lnx" | "sysplat_lnx_proc" | "sysplat_mac" | "sysplat_mac_proc"
+        ) {
             "—"
         } else {
             "supported"

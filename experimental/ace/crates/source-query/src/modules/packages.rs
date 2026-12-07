@@ -105,6 +105,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.syscommon",
             "std.sysplat_win",
             "std.sysplat_lnx",
+            "std.sysplat_mac",
+            "std.sysplat_mac_proc",
             "std.path",
             "std.file",
             "std.env",
@@ -200,6 +202,11 @@ pub fn assemble_auto_package_stdlib_inputs(
     }
     if uses_any_sys {
         for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+            if matches!(name.as_str(), "sysplat_mac.at" | "sysplat_mac_proc.at")
+                && !mentions("std.sysplat_mac")
+            {
+                continue;
+            }
             push(&mut out, &name, content);
         }
     }
@@ -910,10 +917,16 @@ pub fn assemble_stdlib_sys_inputs(
             provider: None,
         });
     };
+    let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
     for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+        if matches!(name.as_str(), "sysplat_mac.at" | "sysplat_mac_proc.at")
+            && ctx.target != ace_core::source::packages::TargetOs::Macos
+            && !mentions("std.sysplat_mac")
+        {
+            continue;
+        }
         push(&name, &content);
     }
-    let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
     if mentions("std.signal") {
         for (name, content) in ace_core::source::packages::stdlib_signal_files() {
             push(&name, &content);

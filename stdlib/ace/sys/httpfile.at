@@ -40,6 +40,23 @@ use std.httpwire.if_range_state
         use std.sysplat_lnx.OPEN_CREATE
         use std.sysplat_lnx.OPEN_TRUNCATE
     }
+    Mac -> {
+        use std.sysplat_mac.pf_open
+        use std.sysplat_mac.pf_read_some
+        use std.sysplat_mac.pf_write_some
+        use std.sysplat_mac.pf_write_some_deadline
+        use std.sysplat_mac.pf_stage_register
+        use std.sysplat_mac.pf_delete
+        use std.sysplat_mac.pf_publish
+        use std.sysplat_mac.pf_flush
+        use std.sysplat_mac.pf_size32
+        use std.sysplat_mac.pf_close
+        use std.sysplat_mac.OPEN_READ
+        use std.sysplat_mac.OPEN_WRITE
+        use std.sysplat_mac.OPEN_APPEND
+        use std.sysplat_mac.OPEN_CREATE
+        use std.sysplat_mac.OPEN_TRUNCATE
+    }
 }
 use std.time.sleep_ms
 

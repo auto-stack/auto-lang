@@ -1,0 +1,33 @@
+// PLAN-1257 T-03: AV/C `ipc` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_ipc_pipe_roundtrip form=pure ret=i32
+int avc_ipc_pipe_roundtrip(const uint8_t* data, uint64_t len, int32_t val);
+int __avc_ipc_pipe_roundtrip_impl(const uint8_t* data, uint64_t len, int32_t val);
+
+// --- IMPL ---
+int __avc_ipc_pipe_roundtrip_impl(const uint8_t* data, uint64_t len, int32_t val) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    HANDLE rd = NULL;
+    HANDLE wr = NULL;
+    if (!CreatePipe(&rd, &wr, NULL, 0)) return -8;
+    DWORD wrote = 0;
+    DWORD read_n = 0;
+    int32_t out_val = 0;
+    BOOL ok_w = WriteFile(wr, &val, (DWORD)sizeof(val), &wrote, NULL);
+    BOOL ok_r = ok_w && wrote == sizeof(val) && ReadFile(rd, &out_val, (DWORD)sizeof(out_val), &read_n, NULL);
+    CloseHandle(wr);
+    CloseHandle(rd);
+    return (ok_r && read_n == sizeof(out_val)) ? (int)out_val : -8;
+#else
+    int fds[2];
+    if (pipe(fds) != 0) return -8;
+    int32_t out_val = 0;
+    ssize_t nw = write(fds[1], &val, sizeof(val));
+    ssize_t nr = (nw == (ssize_t)sizeof(val)) ? read(fds[0], &out_val, sizeof(out_val)) : -1;
+    close(fds[1]);
+    close(fds[0]);
+    return (nr == (ssize_t)sizeof(out_val)) ? (int)out_val : -8;
+#endif
+}

@@ -31,6 +31,17 @@ use std.httpfile.ERR_NOT_PARTIAL
         use std.sysplat_lnx.pf_deadline_add_hi
         use std.sysplat_lnx.OPEN_READ
     }
+    Mac -> {
+        use std.sysplat_mac.pf_open
+        use std.sysplat_mac.pf_size32
+        use std.sysplat_mac.pf_close
+        use std.sysplat_mac.pf_delete
+        use std.sysplat_mac.pf_publish
+        use std.sysplat_mac.pf_stage_register
+        use std.sysplat_mac.pf_deadline_add_lo
+        use std.sysplat_mac.pf_deadline_add_hi
+        use std.sysplat_mac.OPEN_READ
+    }
 }
 
 // ACE system library — HTTP file transfer compatibility entries (PLAN-1147

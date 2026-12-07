@@ -1,0 +1,858 @@
+// ACE system library — macOS (Darwin) platform module (PLAN-1257 T-02).
+// Selected by `#in sys is current { Mac -> ... }` at assembly time.
+// Note: Darwin native runtime execution belongs to a macOS host; Windows CI verifies assembly/typecheck/A2R/A2PY compile only.
+
+use std.bytes.decode_utf8
+use std.syscommon.decode_utf8_region
+use std.syscommon.encode_into
+use std.syscommon.min_i
+use std.syscommon.str_bytes_len
+use std.syscommon.ticks16
+use std.syscommon.ticks64
+use std.syscommon.parse_win32_cmdline
+use std.syscommon.INNER
+
+pub fn buf_alloc(bytes int) int {
+    return mem_alloc(bytes)
+}
+
+pub fn buf_free(region int) int {
+    return mem_free(region)
+}
+
+pub fn OPEN_READ() int {
+    return 1
+}
+
+pub fn OPEN_WRITE() int {
+    return 2
+}
+
+pub fn OPEN_CREATE() int {
+    return 4
+}
+
+pub fn OPEN_TRUNCATE() int {
+    return 8
+}
+
+pub fn OPEN_EXCLUSIVE() int {
+    return 16
+}
+
+pub fn OPEN_APPEND() int {
+    return 32
+}
+
+pub fn pf_open(path Str, flags int) int {
+    if (path.len() == 0) {
+        return -4
+    }
+    // The op takes the path bytes as a str view directly (single tail pass).
+    return file_open_bytes(path, flags)
+}
+
+pub fn pf_read_some(h int, region int, off int, len int) int {
+    return file_read_some(h, region, off, len)
+}
+
+pub fn pf_write_some(h int, region int, off int, len int) int {
+    return file_write_some(h, region, off, len)
+}
+
+pub fn pf_read_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int {
+    return file_read_some_deadline(h, region, off, len, deadline_lo, deadline_hi)
+}
+
+pub fn pf_write_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int {
+    return file_write_some_deadline(h, region, off, len, deadline_lo, deadline_hi)
+}
+
+pub fn pf_deadline_add_lo(lo int, delta_ms int) int {
+    if (lo >= 0) {
+        let room = 2147483647 - lo
+        if (delta_ms <= room) {
+            return lo + delta_ms
+        }
+        let over = delta_ms - room - 1
+        return (-2147483647 - 1) + over
+    }
+    return lo + delta_ms
+}
+
+pub fn pf_deadline_add_hi(lo int, hi int, delta_ms int) int {
+    if (lo < 0) {
+        if (lo + delta_ms >= 0) {
+            return hi + 1
+        }
+    }
+    return hi
+}
+
+fn seek64(h int, origin int, pos i64) int {
+    let lo_norm = ((pos % 4294967296i64) + 4294967296i64) % 4294967296i64
+    let hi = (pos - lo_norm) / 4294967296i64
+    var lo_signed = lo_norm
+    if (lo_norm >= 2147483648i64) {
+        lo_signed = lo_norm - 4294967296i64
+    }
+    return file_seek(h, origin, lo_signed.to(i32), hi.to(i32))
+}
+
+fn join64(hi int, lo int) i64 {
+    var lo64 = lo.to(i64)
+    if (lo64 < 0i64) {
+        lo64 = lo64 + 4294967296i64
+    }
+    return hi.to(i64) * 4294967296i64 + lo64
+}
+
+pub fn pf_seek_set(h int, pos i64) int {
+    return seek64(h, 0, pos)
+}
+
+pub fn pf_seek_cur(h int, delta i64) int {
+    return seek64(h, 1, delta)
+}
+
+pub fn pf_seek_end(h int, delta i64) int {
+    return seek64(h, 2, delta)
+}
+
+pub fn pf_tell(h int) i64 {
+    let lo = file_tell(h)
+    return join64(file_hi(h), lo)
+}
+
+pub fn pf_size(h int) i64 {
+    let lo = file_size(h)
+    return join64(file_hi(h), lo)
+}
+
+pub fn pf_size32(h int) int {
+    let lo = file_size(h)
+    if (lo < 0) {
+        return lo
+    }
+    if (file_hi(h) != 0) {
+        return -1
+    }
+    return lo
+}
+
+pub fn pf_mtime_ms(h int) i64 {
+    let lo = file_mtime_ms(h)
+    return join64(file_hi(h), lo)
+}
+
+pub fn pf_size_lo(h int) int {
+    return file_size(h)
+}
+
+pub fn pf_size_hi(h int) int {
+    return file_hi(h)
+}
+
+pub fn pf_mtime_lo(h int) int {
+    return file_mtime_ms(h)
+}
+
+pub fn pf_mtime_hi(h int) int {
+    return file_hi(h)
+}
+
+pub fn pf_flush(h int) int {
+    return file_flush(h)
+}
+
+pub fn pf_close(h int) int {
+    return file_close(h)
+}
+
+pub fn pf_stdin() int {
+    return io_stdin()
+}
+
+pub fn pf_stdin_read_some(region int, off int, len int) int {
+    return io_stdin_read_some(region, off, len)
+}
+
+pub fn pf_shell_prog() Str { return "/bin/sh" }
+pub fn pf_shell_flag() Str { return "-c" }
+
+pub fn pf_attrs(path Str) int {
+    return path_attrs_bytes(path)
+}
+
+pub fn pf_delete(path Str) int {
+    return file_delete_bytes(path)
+}
+
+pub fn pf_mkdir(path Str) int {
+    return dir_create_bytes(path)
+}
+
+pub fn pf_rmdir(path Str) int {
+    return dir_delete_bytes(path)
+}
+
+pub fn pf_replace(src Str, dst Str) int {
+    return file_replace_bytes(src, dst)
+}
+
+pub fn utf16_len(cp int) int {
+    if (cp < 65536) {
+        return 1
+    }
+    return 2
+}
+
+fn put_unit(region int, pos int, v int) int {
+    let lo = mem_write_u8(region, pos, v % 256)
+    if (lo != 0) {
+        return lo
+    }
+    return mem_write_u8(region, pos + 1, (v / 256) % 256)
+}
+
+fn put_scalar(region int, pos int, cp int) int {
+    if (cp == 0) {
+        return -9
+    }
+    if (cp < 65536) {
+        return put_unit(region, pos, cp)
+    }
+    let v = cp - 65536
+    let hi = 55296 + v / 1024
+    let lo = 56320 + v % 1024
+    let r1 = put_unit(region, pos, hi)
+    if (r1 != 0) {
+        return r1
+    }
+    return put_unit(region, pos + 2, lo)
+}
+
+pub fn stage_w16(s Str, region int, off int) int {
+    let n = s.len()
+    return stage_mid(s, region, off, 0, n, 0)
+}
+
+fn stage_mid(s Str, region int, off int, i int, stop int, units int) int {
+    if (i >= stop) {
+        return units
+    }
+    return stage_inner(s, region, off, i, min_i(stop, i + INNER()), stop, units)
+}
+
+fn stage_inner(s Str, region int, off int, i int, istop int, ostop int, units int) int {
+    if (i >= istop) {
+        return stage_mid(s, region, off, istop, ostop, units)
+    }
+    let cp = s.char_at(i).to_codepoint()
+    let r = put_scalar(region, off + units * 2, cp)
+    if (r != 0) {
+        return r
+    }
+    return stage_inner(s, region, off, i + 1, istop, ostop, units + utf16_len(cp))
+}
+
+pub fn pf_stage_register(path Str) int {
+    let cap = (path.len() * 2 + 2) * 2
+    let region = buf_alloc(cap)
+    if (region <= 0) {
+        return region
+    }
+    let n = stage_w16(path, region, 0)
+    var r = -4
+    if (n > 0) {
+        r = file_stage_register_w16(region, 0, n)
+    }
+    let _f = buf_free(region)
+    return r
+}
+
+pub fn pf_publish(src Str, dst Str, mode int) int {
+    let scap = (src.len() * 2 + 2) * 2
+    let dcap = (dst.len() * 2 + 2) * 2
+    let sregion = buf_alloc(scap)
+    if (sregion <= 0) {
+        return sregion
+    }
+    let dregion = buf_alloc(dcap)
+    if (dregion <= 0) {
+        let _f0 = buf_free(sregion)
+        return dregion
+    }
+    let sn = stage_w16(src, sregion, 0)
+    let dn = stage_w16(dst, dregion, 0)
+    var r = -4
+    if (sn > 0 && dn > 0) {
+        r = file_publish_w16(sregion, 0, sn, dregion, 0, dn, mode)
+    }
+    let _f1 = buf_free(sregion)
+    let _f2 = buf_free(dregion)
+    return r
+}
+
+// dirent64 record layout: ino u64, off u64, reclen u16 (LE), d_type u8,
+// name bytes (NUL-terminated). Parsed with div/mod arithmetic only.
+fn u16_at(region int, off int) int {
+    let b0 = mem_read_u8(region, off)
+    let b1 = mem_read_u8(region, off + 1)
+    if (b0 < 0 || b1 < 0) {
+        return -1
+    }
+    return b0 + b1 * 256
+}
+
+fn u32_at(region int, off int) int {
+    let b0 = mem_read_u8(region, off)
+    let b1 = mem_read_u8(region, off + 1)
+    let b2 = mem_read_u8(region, off + 2)
+    let b3 = mem_read_u8(region, off + 3)
+    if (b0 < 0 || b1 < 0 || b2 < 0 || b3 < 0) {
+        return -1
+    }
+    return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
+}
+
+// list_dir(dir) -> entry names incl. "." / "."." (the caller filters);
+// empty list on error. The getdents64 batches parse via bounded record
+// recursion inside each batch.
+
+// Parse dirent64 records from pos; returns the advanced position.
+
+// A non-UTF-8 entry name is skipped, not silently lossy (the byte-path
+// API that preserves it lands with 1063).
+
+// env snapshot: NUL-separated KEY=VALUE bytes from /proc/self/environ.
+
+// entry starts with `name=`?
+
+fn key_matches(entry Str, name Str, i int) bool {
+    if (i >= name.len()) {
+        return true
+    }
+    if (entry.char_at(i).to_codepoint() != name.char_at(i).to_codepoint()) {
+        return false
+    }
+    return key_matches(entry, name, i + 1)
+}
+
+// strip `name=` off a matched entry, keeping the value verbatim.
+
+pub fn pf_env_set(name Str, value Str) int {
+    let nregion = buf_alloc((name.len() * 2 + 2) * 2)
+    if (nregion < 0) {
+        return nregion
+    }
+    let vregion = buf_alloc((value.len() * 2 + 2) * 2)
+    if (vregion <= 0) {
+        let _f0 = buf_free(nregion)
+        return vregion
+    }
+    let n = stage_w16(name, nregion, 0)
+    let v = stage_w16(value, vregion, 0)
+    var r = -4
+    if (n > 0) {
+        r = env_set_w16(nregion, 0, n, vregion, 0, v)
+    }
+    let _f1 = buf_free(nregion)
+    let _f2 = buf_free(vregion)
+    return r
+}
+
+pub fn pf_env_remove(name Str) int {
+    let nregion = buf_alloc((name.len() * 2 + 2) * 2)
+    if (nregion < 0) {
+        return nregion
+    }
+    let n = stage_w16(name, nregion, 0)
+    var r = -4
+    if (n > 0) {
+        r = env_remove_w16(nregion, 0, n)
+    }
+    let _f1 = buf_free(nregion)
+    return r
+}
+
+pub fn pf_now_ms() i64 {
+    let lo = clock_unix_ms()
+    return join64(clock_hi(), lo)
+}
+
+pub fn pf_mono_ms() i64 {
+    let lo = clock_mono_ms()
+    return join64(clock_hi(), lo)
+}
+
+pub fn pf_sleep_ms(ms int) int {
+    return sleep_ms(ms)
+}
+
+pub fn pf_rand_fill(region int, off int, len int) int {
+    return rand_fill(region, off, len)
+}
+
+fn cps_to_str(cps List<int>) ?Str {
+    var bytes = List<int>.new()
+    let n = cps.len()
+    let t16 = ticks16()
+    let t64 = ticks64()
+    var i = 0
+    for a in t16 {
+        if (i >= n) { break }
+        for b in t64 {
+            if (i >= n) { break }
+            let cp = cps.get(i)
+            if (cp <= 0) { return None }
+            if (cp < 128) {
+                bytes.push(cp)
+            } else {
+                if (cp < 2048) {
+                    bytes.push(192 + cp / 64)
+                    bytes.push(128 + cp % 64)
+                } else {
+                    if (cp < 65536) {
+                        bytes.push(224 + cp / 4096)
+                        bytes.push(128 + (cp / 64) % 64)
+                        bytes.push(128 + cp % 64)
+                    } else {
+                        bytes.push(240 + cp / 262144)
+                        bytes.push(128 + (cp / 4096) % 64)
+                        bytes.push(128 + (cp / 64) % 64)
+                        bytes.push(128 + cp % 64)
+                    }
+                }
+            }
+            i = i + 1
+        }
+    }
+    return decode_utf8(bytes)
+}
+
+pub fn cps_to_argv_blob(cps List<int>) ?Str {
+    let cmd_opt = cps_to_str(cps)
+    var cmd = ""
+    is cmd_opt {
+        Some(s) -> { cmd = s }
+        None -> { return None }
+    }
+    var parts = parse_win32_cmdline(cmd)
+    if (parts.len() == 0) { return None }
+    var blob_bytes = List<int>.new()
+    let t64 = ticks64()
+    for (parts.len() > 0) {
+        let arg = parts.remove(0)
+        let cap = arg.len() * 4 + 8
+        let reg = buf_alloc(cap)
+        if (reg < 0) { return None }
+        let er = encode_into(arg.clone(), reg, 0)
+        if (er != 0) {
+            let _f = buf_free(reg)
+            return None
+        }
+        let nb = str_bytes_len(arg)
+        var j = 0
+        for _k in t64 {
+            if (j >= nb) { break }
+            blob_bytes.push(mem_read_u8(reg, j))
+            j = j + 1
+        }
+        let _f = buf_free(reg)
+        blob_bytes.push(0)
+    }
+    return decode_utf8(blob_bytes)
+}
+
+pub fn pf_spawn_cps(cps List<int>, capture int) int {
+    let blob_opt = cps_to_argv_blob(cps)
+    is blob_opt {
+        Some(blob) -> { return proc_spawn_bytes(blob, capture) }
+        None -> { return -4 }
+    }
+}
+
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int {
+    if (dir.len() == 0) { return -4 }
+    let blob_opt = cps_to_argv_blob(cps)
+    is blob_opt {
+        Some(blob) -> { return proc_spawn_in_dir_bytes(blob, dir, capture) }
+        None -> { return -4 }
+    }
+}
+
+pub fn pf_spawn(argv_blob Str, capture int) int {
+    return proc_spawn_bytes(argv_blob, capture)
+}
+
+pub fn pf_pipe_read(ph int, which int, region int, off int, cap int, timeout_ms int) int {
+    return proc_pipe_read(ph, which, region, off, cap, timeout_ms)
+}
+
+pub fn pf_wait(ph int, timeout_ms int) int {
+    return proc_wait(ph, timeout_ms)
+}
+
+pub fn pf_release(ph int) int {
+    return proc_release(ph)
+}
+
+pub fn pf_exit(code int) int {
+    return proc_exit(code)
+}
+
+pub fn pf_chdir(path Str) int {
+    return proc_chdir_bytes(path)
+}
+
+// ---- Linux D-02..D-05 surfaces (code-only on Windows -> PLAN-1063) -----------
+
+pub fn pf_dir_names(path Str) List<Str> {
+    var out = List<Str>.new()
+    if (path.len() == 0) { return out }
+    let dh = dir_open_bytes(path)
+    if (dh <= 0) { return out }
+    let reg = buf_alloc(4096)
+    if (reg < 0) {
+        let dc1 = dir_close(dh)
+        return out
+    }
+    let t16 = ticks16()
+    let t64 = ticks64()
+    var done = false
+    for b in t16 {
+        if (done) { break }
+        let n = dir_fill_bytes(dh, reg, 4096)
+        if (n <= 0) {
+            done = true
+            break
+        }
+        var pos = 0
+        for g1 in t64 {
+            if (pos + 19 > n) { break }
+            for g2 in t64 {
+                if (pos + 19 > n) { break }
+                let reclen = u16_at(reg, pos + 16)
+                if (reclen < 19 || pos + reclen > n) {
+                    pos = n
+                    break
+                }
+                var xs = List<int>.new()
+                var k = pos + 19
+                let stop = pos + reclen
+                for nc in t64 {
+                    if (k >= stop) { break }
+                    let ch = mem_read_u8(reg, k)
+                    if (ch <= 0) { break }
+                    xs.push(ch)
+                    k = k + 1
+                }
+                if (xs.len() > 0) {
+                    let dec = decode_utf8(xs)
+                    is dec {
+                        Some(name) -> {
+                            if (name == "." || name == "..") {
+                            } else {
+                                out.push(name.move)
+                            }
+                        }
+                        None -> {}
+                    }
+                }
+                pos = pos + reclen
+            }
+        }
+    }
+    let dc2 = dir_close(dh)
+    let df1 = buf_free(reg)
+    return out
+}
+
+pub fn pf_env_get_opt(key Str) ?Str {
+    if (key.len() == 0) { return None }
+    let reg = buf_alloc(65536)
+    if (reg < 0) { return None }
+    let n = env_get_bytes(reg, 0, 65536)
+    if (n <= 0) {
+        let df1 = buf_free(reg)
+        return None
+    }
+    var kb = List<int>.new()
+    let kreg = buf_alloc(key.len() * 4 + 8)
+    if (kreg < 0) {
+        let df2 = buf_free(reg)
+        return None
+    }
+    let er = encode_into(key.clone(), kreg, 0)
+    if (er != 0) {
+        let df2b = buf_free(reg)
+        let df3b = buf_free(kreg)
+        return None
+    }
+    let kn = str_bytes_len(key)
+    var ki = 0
+    let t64 = ticks64()
+    for a in t64 {
+        if (ki >= kn) { break }
+        kb.push(mem_read_u8(kreg, ki))
+        ki = ki + 1
+    }
+    let df3 = buf_free(kreg)
+    var pos = 0
+    var match_start = -1
+    var match_end = -1
+    let t16 = ticks16()
+    for a in t16 {
+        if (pos >= n || match_start >= 0) { break }
+        for b in t64 {
+            if (pos >= n || match_start >= 0) { break }
+            var end = pos
+            for c in t64 {
+                if (end >= n) { break }
+                if (mem_read_u8(reg, end) == 0) { break }
+                end = end + 1
+            }
+            if (end - pos > kn && mem_read_u8(reg, pos + kn) == 61) {
+                var same = true
+                var j = 0
+                for kj in t64 {
+                    if (j >= kn) { break }
+                    if (mem_read_u8(reg, pos + j) != kb.get(j)) {
+                        same = false
+                        break
+                    }
+                    j = j + 1
+                }
+                if (same) {
+                    match_start = pos + kn + 1
+                    match_end = end
+                    break
+                }
+            }
+            pos = end + 1
+        }
+    }
+    if (match_start < 0) {
+        let df4 = buf_free(reg)
+        return None
+    }
+    let dec = decode_utf8_region(reg, match_start, match_end - match_start)
+    let df5 = buf_free(reg)
+    return dec
+}
+
+pub fn pf_home_dir() Str {
+    var out = "."
+    let r = pf_env_get_opt("HOME")
+    is r {
+        Some(v) -> { out = v }
+        None -> {}
+    }
+    return out
+}
+
+pub fn pf_local_data_dir() Str {
+    return pf_home_dir() + "/.local/share"
+}
+
+pub fn pf_canonical(path Str) Str {
+    if (path.len() == 0) { return "" }
+    let reg = buf_alloc(4096)
+    if (reg < 0) { return "" }
+    let r = canonical_bytes(path, reg, 4096)
+    if (r <= 0) {
+        let df1 = buf_free(reg)
+        return ""
+    }
+    let dec = decode_utf8_region(reg, 0, r)
+    let df2 = buf_free(reg)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+pub fn pf_current_dir() Str {
+    let reg = buf_alloc(4096)
+    if (reg < 0) { return "" }
+    var r = proc_cwd_bytes(reg, 4096)
+    if (r <= 0) {
+        let df1 = buf_free(reg)
+        return ""
+    }
+    if (mem_read_u8(reg, r - 1) == 0) { r = r - 1 }
+    let dec = decode_utf8_region(reg, 0, r)
+    let df2 = buf_free(reg)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+pub fn pf_args() List<Str> {
+    var out = List<Str>.new()
+    let reg = buf_alloc(65536)
+    if (reg < 0) { return out }
+    let n = proc_cmdline_fill_bytes(reg, 65536, 0)
+    if (n <= 0) {
+        let df1 = buf_free(reg)
+        return out
+    }
+    var pos = 0
+    let t16 = ticks16()
+    let t64 = ticks64()
+    for a in t16 {
+        if (pos >= n) { break }
+        for b in t64 {
+            if (pos >= n) { break }
+            var end = pos
+            for c in t64 {
+                if (end >= n) { break }
+                if (mem_read_u8(reg, end) == 0) { break }
+                end = end + 1
+            }
+            let dec = decode_utf8_region(reg, pos, end - pos)
+            is dec {
+                Some(s) -> { out.push(s.move) }
+                None -> {}
+            }
+            pos = end + 1
+        }
+    }
+    let df2 = buf_free(reg)
+    return out
+}
+
+// ---- directory cursor & temp base (PLAN-1185 T-01, code-only on Windows -> PLAN-1063) ----
+
+pub fn pf_dir_open(path Str) int {
+    if (path.len() == 0) { return -4 }
+    return dir_open_bytes(path)
+}
+
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int {
+    return dir_next_w16(dh, nreg, cap)
+}
+
+pub fn pf_dir_close(dh int) int {
+    return dir_close(dh)
+}
+
+pub fn decode_w16_region(region int, off int, n_units int) ?Str {
+    if (n_units < 0) { return None }
+    if (n_units == 0) { return Some("") }
+    var bytes = List<int>.new()
+    let t16 = ticks16()
+    let t64 = ticks64()
+    var i = 0
+    var bad = false
+    for a in t16 {
+        if (i >= n_units || bad) { break }
+        for b in t64 {
+            if (i >= n_units || bad) { break }
+            for c in t64 {
+                if (i >= n_units || bad) { break }
+                let pos = off + i * 2
+                let b0 = mem_read_u8(region, pos)
+                let b1 = mem_read_u8(region, pos + 1)
+                if (b0 < 0 || b1 < 0) {
+                    bad = true
+                    break
+                }
+                let u = b0 + b1 * 256
+                if (u < 128) {
+                    bytes.push(u)
+                    i = i + 1
+                } else {
+                    if (u < 2048) {
+                        bytes.push(192 + u / 64)
+                        bytes.push(128 + u % 64)
+                        i = i + 1
+                    } else {
+                        if (u >= 55296 && u <= 56319) {
+                            if (i + 1 >= n_units) {
+                                bad = true
+                                break
+                            }
+                            let c0 = mem_read_u8(region, pos + 2)
+                            let c1 = mem_read_u8(region, pos + 3)
+                            if (c0 < 0 || c1 < 0) {
+                                bad = true
+                                break
+                            }
+                            let lo = c0 + c1 * 256
+                            if (lo < 56320 || lo > 57343) {
+                                bad = true
+                                break
+                            }
+                            let cp = 65536 + (u - 55296) * 1024 + (lo - 56320)
+                            bytes.push(240 + cp / 262144)
+                            bytes.push(128 + (cp / 4096) % 64)
+                            bytes.push(128 + (cp / 64) % 64)
+                            bytes.push(128 + cp % 64)
+                            i = i + 2
+                        } else {
+                            if (u >= 56320 && u <= 57343) {
+                                bad = true
+                                break
+                            }
+                            bytes.push(224 + u / 4096)
+                            bytes.push(128 + (u / 64) % 64)
+                            bytes.push(128 + u % 64)
+                            i = i + 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (bad || i < n_units) { return None }
+    return decode_utf8(bytes)
+}
+
+pub fn pf_decode_w16(reg int, off int, n int) ?Str {
+    return decode_w16_region(reg, off, n)
+}
+
+pub fn pf_temp_base_dir() Str {
+    let r1 = pf_env_get_opt("TMPDIR")
+    is r1 {
+        Some(v) -> {
+            if (v.len() > 0) { return v }
+        }
+        None -> {}
+    }
+    return "/tmp"
+}
+
+// ---- macOS (Darwin) ABI & POSIX/BSD constants (PLAN-1257) ----
+pub fn MAC_ERRNO_EINTR() int { return 4 }
+pub fn MAC_ERRNO_EAGAIN() int { return 35 }
+pub fn MAC_ERRNO_EPIPE() int { return 32 }
+pub fn MAC_ERRNO_ECONNRESET() int { return 54 }
+pub fn MAC_ERRNO_ETIMEDOUT() int { return 60 }
+
+pub fn MAC_O_CREAT() int { return 512 }
+pub fn MAC_O_TRUNC() int { return 1024 }
+pub fn MAC_O_APPEND() int { return 8 }
+pub fn MAC_O_NONBLOCK() int { return 4 }
+
+pub fn MAC_CLOCK_REALTIME() int { return 0 }
+pub fn MAC_CLOCK_MONOTONIC() int { return 6 }
+
+pub fn MAC_AF_INET() int { return 2 }
+pub fn MAC_AF_INET6() int { return 30 }
+pub fn MAC_SOCK_STREAM() int { return 1 }
+pub fn MAC_SOCK_DGRAM() int { return 2 }
+pub fn MAC_SOL_SOCKET() int { return 65535 }
+pub fn MAC_SO_REUSEADDR() int { return 4 }
+
+pub fn MAC_EVFILT_READ() int { return -1 }
+pub fn MAC_EVFILT_WRITE() int { return -2 }
+pub fn MAC_EV_ADD() int { return 1 }
+pub fn MAC_EV_DELETE() int { return 2 }

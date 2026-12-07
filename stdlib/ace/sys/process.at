@@ -44,6 +44,23 @@
         use std.sysplat_lnx.buf_alloc
         use std.sysplat_lnx.buf_free
     }
+    Mac -> {
+        use std.sysplat_mac.pf_spawn_cps
+        use std.sysplat_mac.pf_spawn_in_dir_cps
+        use std.sysplat_mac_proc.pf_spawn_piped_cps
+        use std.sysplat_mac.pf_pipe_read
+        use std.sysplat_mac.pf_wait
+        use std.sysplat_mac.pf_release
+        use std.sysplat_mac.pf_exit
+        use std.sysplat_mac.pf_chdir
+        use std.sysplat_mac.pf_args
+        use std.sysplat_mac.pf_current_dir
+        use std.sysplat_mac.pf_stdin_read_some
+        use std.sysplat_mac.pf_shell_prog
+        use std.sysplat_mac.pf_shell_flag
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+    }
 }
 
 use std.bytes.decode_utf8

@@ -1,0 +1,30 @@
+// ACE system library — macOS (Darwin) piped-process & signal helper (PLAN-1257 T-02).
+// Kept separate from sysplat_mac.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+use std.sysplat_mac.cps_to_argv_blob
+
+pub fn pf_spawn_piped_cps(cps List<int>) int {
+    let blob_opt = cps_to_argv_blob(cps)
+    is blob_opt {
+        Some(blob) -> { return proc_spawn_piped_bytes(blob) }
+        None -> { return -4 }
+    }
+}
+
+pub fn MAC_SIGHUP() int { return 1 }
+pub fn MAC_SIGINT() int { return 2 }
+pub fn MAC_SIGQUIT() int { return 3 }
+pub fn MAC_SIGKILL() int { return 9 }
+pub fn MAC_SIGPIPE() int { return 13 }
+pub fn MAC_SIGTERM() int { return 15 }
+pub fn MAC_SIGCHLD() int { return 20 }
+pub fn MAC_SIGUSR1() int { return 30 }
+pub fn MAC_SIGUSR2() int { return 31 }
+
+pub fn mac_wifexited(status int) bool { return (status % 128) == 0 }
+pub fn mac_wexitstatus(status int) int { return (status / 256) % 256 }
+pub fn mac_wifsignaled(status int) bool {
+    let sig = status % 128
+    return sig != 0 && sig != 127
+}
+pub fn mac_wtermsig(status int) int { return status % 128 }

@@ -547,5 +547,7 @@ mod crypto_x509_1245;
 mod archive_binenc_db_1246;
 #[path = "cases/six_backend_closure_1247.rs"]
 mod six_backend_closure_1247;
+#[path = "cases/mac_sysplat_1257.rs"]
+mod mac_sysplat_1257;
 #[path = "cases/stdlib_a2c_a2ts_1256.rs"]
 mod stdlib_a2c_a2ts_1256;

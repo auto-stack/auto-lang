@@ -51,6 +51,30 @@
         use std.sysplat_lnx.OPEN_CREATE
         use std.sysplat_lnx.OPEN_EXCLUSIVE
     }
+    Mac -> {
+        use std.sysplat_mac.pf_open
+        use std.sysplat_mac.pf_read_some
+        use std.sysplat_mac.pf_close
+        use std.sysplat_mac.pf_size_lo
+        use std.sysplat_mac.pf_size_hi
+        use std.sysplat_mac.pf_mtime_lo
+        use std.sysplat_mac.pf_mtime_hi
+        use std.sysplat_mac.pf_attrs
+        use std.sysplat_mac.pf_delete
+        use std.sysplat_mac.pf_mkdir
+        use std.sysplat_mac.pf_rmdir
+        use std.sysplat_mac.pf_dir_open
+        use std.sysplat_mac.pf_dir_next_w16
+        use std.sysplat_mac.pf_dir_close
+        use std.sysplat_mac.pf_decode_w16
+        use std.sysplat_mac.pf_temp_base_dir
+        use std.sysplat_mac.buf_alloc
+        use std.sysplat_mac.buf_free
+        use std.sysplat_mac.OPEN_READ
+        use std.sysplat_mac.OPEN_WRITE
+        use std.sysplat_mac.OPEN_CREATE
+        use std.sysplat_mac.OPEN_EXCLUSIVE
+    }
 }
 
 use std.path.join

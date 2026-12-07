@@ -1,6 +1,6 @@
 # ACE 标准库六端支持矩阵与裸机体积基线（PLAN-1235）
 
-> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
+> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1；**PLAN-1257 新增 `std.sysplat_mac` / `std.sysplat_mac_proc` Darwin 平台腿并将 `AV/C` 扩展至 12 模块，共 99 模块**）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
 
 ## 1. L0 / L2 / L3 纯 Auto 装配模块（`stdlib_assembled_files`，零 OS 依赖）
 
@@ -68,8 +68,10 @@
 | `std.syscommon` | `sys` | supported | — | — | supported | supported | supported | supported | 内存/UTF-8 工具 |
 | `std.sysplat_win` | `sys` | supported | — | — | supported | — | supported | supported | Win32 宿主胶水 |
 | `std.sysplat_lnx` | `sys` | supported | — | — | — | supported | — | — | Linux 宿主胶水 |
+| `std.sysplat_mac` | `sys` | — | — | — | — | — | — | — | macOS (Darwin) 宿主胶水（Windows 编/装已验，原生运行归 macOS） |
 | `std.sysplat_win_proc` | `sys` | supported | — | — | supported | — | supported | supported | Win32 流式管道胶水 |
 | `std.sysplat_lnx_proc` | `sys` | supported | — | — | — | supported | — | — | Linux 流式管道胶水 |
+| `std.sysplat_mac_proc` | `sys` | — | — | — | — | — | — | — | macOS (Darwin) 流式管道与信号胶水（Windows 编/装已验，原生运行归 macOS） |
 | `std.path` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file.path` |
 | `std.file` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | supported | supported | `platform.file` |
 | `std.io` | `sys` | supported | `avc/io` | — | supported | supported | supported | supported | `platform.io.*` |
@@ -97,17 +99,17 @@
 | `std.sysplat_thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.thread` |
 | `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
 | `std.atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
-| `std.thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.thread` |
+| `std.thread` | `thread` (opt-in) | supported | `avc/thread` | — | supported | supported | supported | supported | `platform.thread` |
 | `std.sysplat_netx` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
-| `std.udp` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
-| `std.ipc` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
-| `std.dns` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.udp` | `netx` (opt-in) | supported | `avc/udp` | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.ipc` | `netx` (opt-in) | supported | `avc/ipc` | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.dns` | `netx` (opt-in) | supported | `avc/dns` | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.sysplat_fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.file.advanced` |
 | `std.sysplat_info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sys.info` |
 | `std.fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.file.advanced` |
 | `std.info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sys.info` |
 | `std.sysplat_dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.dl` |
-| `std.dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.dl` |
+| `std.dl` | `dl` (opt-in) | supported | `avc/dl` | — | supported | supported | supported | supported | `platform.dl` |
 
 ## 3. L1 AV/C 与 AV/Rust 原生 Provider 骨架（`stdlib/ace/avc/` & `stdlib/ace/avrs/`）
 
@@ -120,6 +122,11 @@
 | `stdlib/ace/avc/process.c.at` | `pid`/`cwd_len`/`env_has`/`env_len`/退出码归一 | `avc_1219` + Linux VM (`192.168.29.131`) |
 | `stdlib/ace/avc/rand.c.at` | 非凭据确定性 PRNG（`u31`/`range`） | `avc_1219` + `project_ffi_1247` + Linux VM |
 | `stdlib/ace/avc/time.c.at` | 单调毫秒时钟（低/高 32 位与睡眠） | `avc_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/thread.c.at` | 线程 CPU 核心数、让出与休眠（`-22`） | `avc_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/udp.c.at` | `127.0.0.1` UDP 回环探测（Winsock2 / POSIX） | `avc_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/ipc.c.at` | 匿名管道写读回环（`CreatePipe` / `pipe`） | `avc_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/dns.c.at` | `getaddrinfo` `AF_INET` 本地解析校验 | `avc_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/dl.c.at` | `GetModuleHandleA(NULL)` / `dlopen(NULL)` 自句柄探测 | `avc_1219` + Linux VM (`192.168.29.131`) |
 | `stdlib/ace/avrs/{str,math,file,env,time,process,entropy}.rs.at` | AV/Rust 核心/系统/进程/熵原语（Windows + Linux musl） | `avrs_stdlib_1114` + `project_ffi_1247` + Linux VM |
 
 ## 4. L4 场景装配 Profile 与裸机体积基线（`stdlib_matrix_audit_1235` 实测）

@@ -208,6 +208,7 @@ pub fn unwired_reason(unit_key: &str, name: &str) -> Option<String> {
 const SYS_SYSCOMMON: &str = include_str!("../../../../../../../stdlib/ace/sys/syscommon.at");
 const SYS_SYSPLAT_WIN: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_win.at");
 const SYS_SYSPLAT_LNX: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx.at");
+const SYS_SYSPLAT_MAC: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_mac.at");
 const SYS_PATH: &str = include_str!("../../../../../../../stdlib/ace/sys/path.at");
 const SYS_FILE: &str = include_str!("../../../../../../../stdlib/ace/sys/file.at");
 const SYS_IO: &str = include_str!("../../../../../../../stdlib/ace/sys/io.at");
@@ -250,6 +251,8 @@ const SYS_SYSPLAT_WIN_PROC: &str =
     include_str!("../../../../../../../stdlib/ace/sys/sysplat_win_proc.at");
 const SYS_SYSPLAT_LNX_PROC: &str =
     include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx_proc.at");
+const SYS_SYSPLAT_MAC_PROC: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_mac_proc.at");
 /// PLAN-1233: TTY inspection & raw-mode control.
 const SYS_TTY: &str = include_str!("../../../../../../../stdlib/ace/sys/tty.at");
 /// PLAN-1233: opt-in signal platform shim (CAP_SIGNAL = "platform.signal").
@@ -458,6 +461,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("syscommon.at".to_string(), SYS_SYSCOMMON.to_string()),
         ("sysplat_win.at".to_string(), SYS_SYSPLAT_WIN.to_string()),
         ("sysplat_lnx.at".to_string(), SYS_SYSPLAT_LNX.to_string()),
+        ("sysplat_mac.at".to_string(), SYS_SYSPLAT_MAC.to_string()),
         ("path.at".to_string(), SYS_PATH.to_string()),
         ("file.at".to_string(), SYS_FILE.to_string()),
         ("io.at".to_string(), SYS_IO.to_string()),
@@ -474,6 +478,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
         ("sysplat_win_proc.at".to_string(), SYS_SYSPLAT_WIN_PROC.to_string()),
         ("sysplat_lnx_proc.at".to_string(), SYS_SYSPLAT_LNX_PROC.to_string()),
+        ("sysplat_mac_proc.at".to_string(), SYS_SYSPLAT_MAC_PROC.to_string()),
         ("tty.at".to_string(), SYS_TTY.to_string()),
     ]
 }
@@ -563,6 +568,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
         && (matches!(id, "syscommon" if source == SYS_SYSCOMMON)
             || matches!(id, "sysplat_win" if source == SYS_SYSPLAT_WIN)
             || matches!(id, "sysplat_lnx" if source == SYS_SYSPLAT_LNX)
+            || matches!(id, "sysplat_mac" if source == SYS_SYSPLAT_MAC)
             || matches!(id, "path" if source == SYS_PATH)
             || matches!(id, "file" if source == SYS_FILE)
             || matches!(id, "io" if source == SYS_IO)
@@ -579,6 +585,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
             || matches!(id, "sysplat_win_proc" if source == SYS_SYSPLAT_WIN_PROC)
             || matches!(id, "sysplat_lnx_proc" if source == SYS_SYSPLAT_LNX_PROC)
+            || matches!(id, "sysplat_mac_proc" if source == SYS_SYSPLAT_MAC_PROC)
             || matches!(id, "tty" if source == SYS_TTY)
             || matches!(id, "sysplat_sig" if source == SYS_SYSPLAT_SIG)
             || matches!(id, "signal" if source == SYS_SIGNAL)

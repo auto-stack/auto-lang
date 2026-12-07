@@ -1,0 +1,26 @@
+// PLAN-1257 T-03: AV/C `dl` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_dl_self_open_ok form=pure ret=i32
+int avc_dl_self_open_ok(const uint8_t* data, uint64_t len);
+int __avc_dl_self_open_ok_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
+
+int __avc_dl_self_open_ok_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    HMODULE h = GetModuleHandleA(NULL);
+    return (h != NULL) ? 1 : -8;
+#else
+    void* h = dlopen(NULL, RTLD_LAZY);
+    if (h != NULL) {
+        dlclose(h);
+        return 1;
+    }
+    return -8;
+#endif
+}

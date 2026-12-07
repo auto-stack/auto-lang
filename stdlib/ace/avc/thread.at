@@ -1,0 +1,4 @@
+// PLAN-1257 T-03: AV/C `thread` contract face (CPU count, yield, sleep).
+pub spec fn avc_thread_cpu_count(tag str) int
+pub spec fn avc_thread_yield_now(tag str) int
+pub spec fn avc_thread_sleep_ms(tag str, ms int) int

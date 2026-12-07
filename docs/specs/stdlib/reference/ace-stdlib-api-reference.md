@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **113** 个模块文件、**1728** 个公开导出函数/原型。
+> 统计：共 **125** 个模块文件、**1839** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -2177,6 +2177,124 @@ pub fn pf_temp_base_dir() Str
 pub fn pf_spawn_piped_cps(cps List<int>) int
 ```
 
+### `std.sysplat_mac` (`stdlib/ace/sys/sysplat_mac.at`)
+
+> ACE system library — macOS (Darwin) platform module (PLAN-1257 T-02). Selected by `#in sys is current { Mac -> ... }` at assembly time.
+
+```auto
+pub fn buf_alloc(bytes int) int
+pub fn buf_free(region int) int
+pub fn OPEN_READ() int
+pub fn OPEN_WRITE() int
+pub fn OPEN_CREATE() int
+pub fn OPEN_TRUNCATE() int
+pub fn OPEN_EXCLUSIVE() int
+pub fn OPEN_APPEND() int
+pub fn pf_open(path Str, flags int) int
+pub fn pf_read_some(h int, region int, off int, len int) int
+pub fn pf_write_some(h int, region int, off int, len int) int
+pub fn pf_read_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_write_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_deadline_add_lo(lo int, delta_ms int) int
+pub fn pf_deadline_add_hi(lo int, hi int, delta_ms int) int
+pub fn pf_seek_set(h int, pos i64) int
+pub fn pf_seek_cur(h int, delta i64) int
+pub fn pf_seek_end(h int, delta i64) int
+pub fn pf_tell(h int) i64
+pub fn pf_size(h int) i64
+pub fn pf_size32(h int) int
+pub fn pf_mtime_ms(h int) i64
+pub fn pf_size_lo(h int) int
+pub fn pf_size_hi(h int) int
+pub fn pf_mtime_lo(h int) int
+pub fn pf_mtime_hi(h int) int
+pub fn pf_flush(h int) int
+pub fn pf_close(h int) int
+pub fn pf_stdin() int
+pub fn pf_stdin_read_some(region int, off int, len int) int
+pub fn pf_shell_prog() Str
+pub fn pf_shell_flag() Str
+pub fn pf_attrs(path Str) int
+pub fn pf_delete(path Str) int
+pub fn pf_mkdir(path Str) int
+pub fn pf_rmdir(path Str) int
+pub fn pf_replace(src Str, dst Str) int
+pub fn utf16_len(cp int) int
+pub fn stage_w16(s Str, region int, off int) int
+pub fn pf_stage_register(path Str) int
+pub fn pf_publish(src Str, dst Str, mode int) int
+pub fn pf_env_set(name Str, value Str) int
+pub fn pf_env_remove(name Str) int
+pub fn pf_now_ms() i64
+pub fn pf_mono_ms() i64
+pub fn pf_sleep_ms(ms int) int
+pub fn pf_rand_fill(region int, off int, len int) int
+pub fn cps_to_argv_blob(cps List<int>) ?Str
+pub fn pf_spawn_cps(cps List<int>, capture int) int
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int
+pub fn pf_spawn(argv_blob Str, capture int) int
+pub fn pf_pipe_read(ph int, which int, region int, off int, cap int, timeout_ms int) int
+pub fn pf_wait(ph int, timeout_ms int) int
+pub fn pf_release(ph int) int
+pub fn pf_exit(code int) int
+pub fn pf_chdir(path Str) int
+pub fn pf_dir_names(path Str) List<Str>
+pub fn pf_env_get_opt(key Str) ?Str
+pub fn pf_home_dir() Str
+pub fn pf_local_data_dir() Str
+pub fn pf_canonical(path Str) Str
+pub fn pf_current_dir() Str
+pub fn pf_args() List<Str>
+pub fn pf_dir_open(path Str) int
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int
+pub fn pf_dir_close(dh int) int
+pub fn decode_w16_region(region int, off int, n_units int) ?Str
+pub fn pf_decode_w16(reg int, off int, n int) ?Str
+pub fn pf_temp_base_dir() Str
+pub fn MAC_ERRNO_EINTR() int
+pub fn MAC_ERRNO_EAGAIN() int
+pub fn MAC_ERRNO_EPIPE() int
+pub fn MAC_ERRNO_ECONNRESET() int
+pub fn MAC_ERRNO_ETIMEDOUT() int
+pub fn MAC_O_CREAT() int
+pub fn MAC_O_TRUNC() int
+pub fn MAC_O_APPEND() int
+pub fn MAC_O_NONBLOCK() int
+pub fn MAC_CLOCK_REALTIME() int
+pub fn MAC_CLOCK_MONOTONIC() int
+pub fn MAC_AF_INET() int
+pub fn MAC_AF_INET6() int
+pub fn MAC_SOCK_STREAM() int
+pub fn MAC_SOCK_DGRAM() int
+pub fn MAC_SOL_SOCKET() int
+pub fn MAC_SO_REUSEADDR() int
+pub fn MAC_EVFILT_READ() int
+pub fn MAC_EVFILT_WRITE() int
+pub fn MAC_EV_ADD() int
+pub fn MAC_EV_DELETE() int
+```
+
+### `std.sysplat_mac_proc` (`stdlib/ace/sys/sysplat_mac_proc.at`)
+
+> ACE system library — macOS (Darwin) piped-process & signal helper (PLAN-1257 T-02). Kept separate from sysplat_mac.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+```auto
+pub fn pf_spawn_piped_cps(cps List<int>) int
+pub fn MAC_SIGHUP() int
+pub fn MAC_SIGINT() int
+pub fn MAC_SIGQUIT() int
+pub fn MAC_SIGKILL() int
+pub fn MAC_SIGPIPE() int
+pub fn MAC_SIGTERM() int
+pub fn MAC_SIGCHLD() int
+pub fn MAC_SIGUSR1() int
+pub fn MAC_SIGUSR2() int
+pub fn mac_wifexited(status int) bool
+pub fn mac_wexitstatus(status int) int
+pub fn mac_wifsignaled(status int) bool
+pub fn mac_wtermsig(status int) int
+```
+
 ### `std.sysplat_netpoll` (`stdlib/ace/sys/sysplat_netpoll.at`)
 
 > ACE system library — opt-in network poll platform shim (PLAN-1234). Kept in stdlib_netpoll_files() so CAP_NET_READ ("platform.net.read") is
@@ -2396,6 +2514,34 @@ pub fn zip_writer_write_file(w List<int>, dest_path Str) int
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 
+### `avc/dl` (`stdlib/ace/avc/dl.at`)
+
+> PLAN-1257 T-03: AV/C `dl` contract face (self dynamic library handle probe).
+
+_（无公开导出函数）_
+
+### `avc/dl` (`stdlib/ace/avc/dl.c.at`)
+
+> PLAN-1257 T-03: AV/C `dl` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_dl_self_open_ok(const uint8_t* data, uint64_t len)
+```
+
+### `avc/dns` (`stdlib/ace/avc/dns.at`)
+
+> PLAN-1257 T-03: AV/C `dns` contract face (getaddrinfo localhost probe).
+
+_（无公开导出函数）_
+
+### `avc/dns` (`stdlib/ace/avc/dns.c.at`)
+
+> PLAN-1257 T-03: AV/C `dns` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_dns_localhost_ok(const uint8_t* data, uint64_t len)
+```
+
 ### `avc/env` (`stdlib/ace/avc/env.at`)
 
 > PLAN-1247 T-02: AV/C `env` contract face. Sentinels match `stdlib/ace/avrs/env.at`:
@@ -2447,6 +2593,20 @@ int avc_io_rmdir(const uint8_t* data, uint64_t len)
 bool avc_io_is_dir(const uint8_t* data, uint64_t len)
 ```
 
+### `avc/ipc` (`stdlib/ace/avc/ipc.at`)
+
+> PLAN-1257 T-03: AV/C `ipc` contract face (anonymous pipe roundtrip).
+
+_（无公开导出函数）_
+
+### `avc/ipc` (`stdlib/ace/avc/ipc.c.at`)
+
+> PLAN-1257 T-03: AV/C `ipc` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_ipc_pipe_roundtrip(const uint8_t* data, uint64_t len, int32_t val)
+```
+
 ### `avc/net` (`stdlib/ace/avc/net.at`)
 
 > PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe).
@@ -2496,6 +2656,22 @@ int avc_rand_u31(const uint8_t* data, uint64_t len)
 int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound)
 ```
 
+### `avc/thread` (`stdlib/ace/avc/thread.at`)
+
+> PLAN-1257 T-03: AV/C `thread` contract face (CPU count, yield, sleep).
+
+_（无公开导出函数）_
+
+### `avc/thread` (`stdlib/ace/avc/thread.c.at`)
+
+> PLAN-1257 T-03: AV/C `thread` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_thread_cpu_count(const uint8_t* data, uint64_t len)
+int avc_thread_yield_now(const uint8_t* data, uint64_t len)
+int avc_thread_sleep_ms(const uint8_t* data, uint64_t len, int32_t ms)
+```
+
 ### `avc/time` (`stdlib/ace/avc/time.at`)
 
 > PLAN-1219 T-03: the AV/C stdlib `time` contract face (public API record). Monotonic and Unix-epoch millisecond timestamps split into (lo, hi) 32-bit
@@ -2511,4 +2687,18 @@ int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len)
+```
+
+### `avc/udp` (`stdlib/ace/avc/udp.at`)
+
+> PLAN-1257 T-03: AV/C `udp` contract face (loopback datagram probe).
+
+_（无公开导出函数）_
+
+### `avc/udp` (`stdlib/ace/avc/udp.c.at`)
+
+> PLAN-1257 T-03: AV/C `udp` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_udp_loopback_probe(const uint8_t* data, uint64_t len, int32_t port)
 ```

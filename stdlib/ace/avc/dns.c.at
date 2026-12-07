@@ -1,0 +1,43 @@
+// PLAN-1257 T-03: AV/C `dns` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_dns_localhost_ok form=pure ret=i32
+int avc_dns_localhost_ok(const uint8_t* data, uint64_t len);
+int __avc_dns_localhost_ok_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+#else
+#include <netdb.h>
+#include <sys/socket.h>
+#endif
+
+int __avc_dns_localhost_ok_impl(const uint8_t* data, uint64_t len) {
+    char host[4096];
+    int rc = avc_copy_cstr(data, len, host, sizeof(host));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -8;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    struct addrinfo* res = NULL;
+    int gai = getaddrinfo(host, NULL, &hints, &res);
+    int ok = (gai == 0 && res != NULL) ? 1 : -8;
+    if (res != NULL) freeaddrinfo(res);
+    WSACleanup();
+    return ok;
+#else
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    struct addrinfo* res = NULL;
+    int gai = getaddrinfo(host, NULL, &hints, &res);
+    int ok = (gai == 0 && res != NULL) ? 1 : -8;
+    if (res != NULL) freeaddrinfo(res);
+    return ok;
+#endif
+}
