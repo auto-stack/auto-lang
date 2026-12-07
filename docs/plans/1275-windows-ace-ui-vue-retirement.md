@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1275
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: Windows AutoUI、Vue 桌面切换与旧链发行终验
 author: []
 created_at: 2026-12-07
 updated_at: 2026-12-07
-plan_revision: 3
+plan_revision: 4
 depends_on: [PLAN-1274]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-release.md, docs/specs/ace-migration/m2-retirement.md]
 new_spec_components: []
@@ -23,7 +23,9 @@ total_steps: 8
 
 2026-12-07 r2。把确认删除的旧源码与当前版本逐下游复建列为独立必验。复建输入采用已删旧源码和公开导出的同一冻结提交，逐仓对账 1274 交付与本包 UI/App 收据。
 
-2026-12-07 r3。补充 **中立子模块抽离前置 + 物理删码硬清单**（`src/vm`、`src/trans`、`src/interpreter`、`execution_engine.rs`、`script_entry.rs`、`a2r-actor-tests`、`auto-playground` 旧前门、`auto-ui-runtime/ui/interpreter`、`back_proxy`、`ui_ast.rs`、`ts_adapter.rs`、`auto_ui_tool.rs`），明确保留 `crates/auto-lang-core/src/test_cases/` 以免与在途 `1252`/`1143` 冲突；`experimental/` 目录扶正统一归后继 [PLAN-1277](1277-ace-age-experimental-promotion.md)。
+2026-12-07 r3。明确 `1275` 承接 Windows 默认 UI/Vue/Tool 切换与旧执行臂退役，明确保留 `crates/auto-lang-core/src/test_cases/` 以免与在途 `1252`/`1143` 冲突；`experimental/` 目录扶正统一归后继 [PLAN-1277](1277-ace-age-experimental-promotion.md)。
+
+2026-12-07 r4（用户裁定）。`test_cases/` 与 `auto-ui-runtime` 强依赖 `auto-lang-core/src/{vm,trans}`，而用户明确要求：①所有依赖旧 VM/Trans 的测试用例迁移至 ACE 并删除旧用例（仅最小纯类型可迁入 ACE crate）；②旧库 `auto-ui-runtime` / `auto-lang-core` 整库退役替换与 `vm`/`trans`/`interpreter` 物理删码统一在在途计划合并后由 [PLAN-1277](1277-ace-age-experimental-promotion.md) 执行。因此 `PLAN-1275` r4 聚焦 `UI-01`–`UI-05`（Windows 默认 Vue/Iced/Watch/Tool 切换与全部旧 UI/VM/HTTP-VM 入口退役），不提前删 `auto-lang-core/src/{vm,trans,interpreter}`。
 
 ## 1. 目标
 
@@ -58,13 +60,10 @@ Rust/Cargo、Windows x64、ACE AV/AC/A2R/A2TS、AGE、现有 AutoUI Iced 与 Vue
 - UI-03 对前端、后端及实际子进程分开取证。保留同进程及环回拓扑的授权和产品语义，使用 1274 正式服务接缝与现有 ACE host 调用。以 013/015 的真实读写和恢复、媒体/照片 host provider 作为区分性用例，前端进入 ACE 仍需逐后端观察旧 VM 零初始化、零注册、零执行。与 [1273](1273-age-source-backend-wiring.md) 的 015 --source 接缝按实际落主切片交接，避免同时编辑同一 provider。保留 [D-1015-UI-ADD](KNOWN-DEBT-AND-RISKS.md) 的 Rust 交付三段行为判据，按其原 owner 核收据，复用本包实际覆盖的结果。
 - 1274 已交的 CLI、服务、转译归 1274 发起实现，1275 消费其冻结版本并负责 UI 差额与整体验收。最后去除 Windows 生产构建中的旧执行/发射实现、注册、功能开关和文件载荷。中立模块逐符号证明用途和真实依赖。仍需保存的旧对照移出新版日常测试、支持 feature 与发行闭包，旧安装仅以独立旧版本回滚。真实双平台共享边先核 Linux owner，保持当前 Linux 合同与专用环境验收顺序。
 
-### 删码后的逐仓复建与物理删码硬清单（r3）
+### 删码与退役分工（r4）
 
-1. **前置中立子模块抽离（先搬家，再删目录）**：将仍被生产中立消费的子模块（`vm::host_capabilities::{http_service, request_context, sys_kill_gate}`、`vm::ffi::http_server::serve_blocking_stdnet`、`vm::ffi::stdlib::shim_storage_*`、`trans::{SourceMapEntry, emit::source_line_for_output, rust::RustTrans::code_region_mask}`）抽离至中立模块/crate 并更新消费方导入。
-2. **物理删码硬清单（`git rm -r`）**：
-   - `auto-lang/crates/auto-lang-core/src/{vm,trans,interpreter,execution_engine.rs,script_entry.rs}`（**显式保留 `crates/auto-lang-core/src/test_cases/`**，避免与在途 `1252`/`1143` 的 `ac_gen1*.rs` 冲突；本包不移动 `experimental/ace/`，目录扶正归 `PLAN-1277`）
-   - `auto-lang/crates/a2r-actor-tests` 及 `crates/auto-playground` 旧 VM 执行前门
-   - `auto-ui/crates/auto-ui-runtime/src/ui/interpreter/`（`InterpreterBridge`）、`back_proxy.rs` AutoVM 会话、`auto-ui-compiler/src/ui_ast.rs` 直接 `AutoVM`、`ts_adapter.rs` 旧 `TypeScriptTrans`、`auto_ui_tool.rs` `--internal-vm-exec`/`--internal-vm-http-server` 旧臂
+1. **`PLAN-1275`（本计划，零冲突立即执行）**：完成 `UI-01`–`UI-05` Windows 默认切换与入口退役（默认 Vue/Iced 传播、拒绝 `--internal-vm-exec` + `AUTO_UI_ENGINE=vm|legacy`、`--internal-vm-http-server`、`AUTO_BACKEND_IMPL=vm`、`AUTO_UI_ACE_VUE=0|legacy` 与旧动态 UI VM 回退），并实跑 `auto-man`、`auto-ui`、`auto-os` 验收。
+2. **交接 [PLAN-1277](1277-ace-age-experimental-promotion.md)（等在途 `1252`/`1143`/`1273`/`1279` 合并后执行）**：①将依赖旧 VM/Trans 的旧测试用例迁移至 ACE/AutoDown 后物理删除旧测试；②仅将少量真正共享的纯类型声明迁入 ACE crate；③整库退役替换 `auto-lang-core/src/{vm,trans,interpreter,execution_engine.rs,script_entry.rs}`、`a2r-actor-tests`、`auto-playground` 旧前门及 legacy `auto-ui-runtime`（替换为 AGE/ACE 对应库）并同步扶正 `experimental/`。
 
 1274 交每个受支持消费者的构建和默认运行收据。本包补齐实际 UI/App 声明模式，并在独立 worktree 对删除范围做切断预演。首个失败归调用方，先迁移引用和实际引擎选择，再进入最终候选。检查底层 AutoVM 会话、旧 Rust/TS emitter、旧动态 UI 执行及其 re-export、构建项、feature、公开注册入口和 vendored/SDK 副本。确定已退出的旧实现从当前修订物理移除，历史版本保留回溯与独立回滚。
 

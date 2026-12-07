@@ -5,7 +5,7 @@ feature_name: ACE/AGE 实验目录扶正迁入主工作区与主 crate
 author: [Antigravity]
 created_at: 2026-12-07
 updated_at: 2026-12-07
-plan_revision: 1
+plan_revision: 2
 depends_on: [PLAN-1275, PLAN-1252, PLAN-1143, PLAN-1276, PLAN-1273]
 supersedes_spec_components: []
 new_spec_components: []
@@ -19,6 +19,8 @@ total_steps: 7
 ## 0. 变更摘要
 
 2026-12-07 r1。承接 [PLAN-1274](1274-windows-ace-cli-legacy-retirement.md) 与 [PLAN-1275](1275-windows-ace-ui-vue-retirement.md) 完成默认切换及旧引擎物理删除后的最终结构扶正：将 `auto-lang/experimental/ace/` 与 `auto-ui/experimental/{age-ace-session,autographics-*}` 正式迁出 `experimental/` 并合入主工作区与主 `crates/`。
+
+2026-12-07 r2（用户裁定）。明确与 `PLAN-1275` 的分工：本计划在在途计划（`1252`/`1143`/`1273`/`1279`）合入后，除 `experimental/` 扶正外，一并承担：①将所有依赖旧 VM/Trans 的测试用例迁移至 ACE/AutoDown 后物理删除旧测试；②仅将少量真正共享的纯类型声明（如 `vm::types` 等）迁入 ACE crate；③整库退役替换 `auto-lang-core/src/{vm,trans,interpreter,execution_engine.rs,script_entry.rs}`、`a2r-actor-tests`、`auto-playground` 旧前门及 legacy `auto-ui-runtime`（替换为 AGE/ACE 对应库）。
 
 **严格开工门**：本计划 **必须等待 `PLAN-1275` 以及所有正在重度修改 `experimental/ace/**` 的在途计划（`PLAN-1252`、`PLAN-1143`、`PLAN-1276` Wave 9、`PLAN-1273` 及其他在途 ACE/AGE worktree）全部合入 `master` 并清理完毕后** 才可进入执行，避免大面积路径重命名 rebase 冲突。
 
