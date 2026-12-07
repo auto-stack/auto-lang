@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1287
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave12b-pure-auto-autodown-corpus
 author: []
@@ -24,7 +24,7 @@ affects:
   - crates/auto-lang/test/cases/stdlib/pure/mcu_embedded.case.ad
   - crates/auto-lang/test/cases/stdlib/pure/devtools_observability.case.ad
   - experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -55,12 +55,17 @@ total_steps: 6
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1287/auto-lang`（分支 `plan-1287-dev`）及 `D:/autostack/plan-artifacts/plan-1287/`。
-- [ ] `T-02`: (`work`) 编写 `crates/auto-lang/test/cases/stdlib/pure/` 6 个域 `.case.ad` 文件并注册至 `stdlib.suite.ad`。
-- [ ] `T-03`: (`work`) 在 `stdlib_autodown_runner_1286.rs` 新增 `84/84` `stdlib_assembled_files()` 覆盖率断言。
-- [ ] `T-04`: (`work`) 跑通 `stdlib_autodown_runner_1286`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1287`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1287`。
+- [x] `T-02`: (`work`) 编写 `crates/auto-lang/test/cases/stdlib/pure/` 6 个域 `.case.ad` 文件并注册至 `stdlib.suite.ad`。
+- [x] `T-03`: (`work`) 在 `stdlib_autodown_runner_1286.rs` 新增 `84/84` `stdlib_assembled_files()` 覆盖率断言。
+- [x] `T-04`: (`work`) 跑通 `stdlib_autodown_runner_1286`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1287`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1287`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1287` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review` | `commit: c9fcc295fc`:
+  - `stdlib_autodown_1287_pure_coverage_exact`: PASS (`84/84` `stdlib_assembled_files` covered)
+  - `stdlib_autodown_1286_run_universal_corpus`: PASS (7 cases × 6 backends; AC PE bytes: smoke `108032`, core_math_text `100352`, collections_algo `109568`, encoding_formats `84992`, crypto_net_wire `46592`, mcu_embedded `57856`, devtools_observability `100352`, all `<= 524288` B)
+  - `stdlib_matrix_audit_1235`: PASS (3/3, `modules=129`)
+  - `cargo t ace-stdlib`: PASS
