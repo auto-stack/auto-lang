@@ -40,3 +40,8 @@
 - **Godot / Jet / Ark**：延期至 v0.7（`ace.target/deferred` 具名拒绝）
 - **`auto-lsp` 路径定位记录**：`auto-lsp` 位于 `D:/autostack/auto-ui/crates/auto-lsp`，`auto-vscode/build-lsp.ps1` 仍指向 `auto-lang`
 - **移交 `PLAN-987`**：`S-25`、`A-11`、`B-10`、`C-08`、`F-15`、`K-02`、`K-03`、`C:/Users/zhaop/.auto` 实机清理、`auto-vm`/旧执行器退役与 M2 最终签章
+
+## 5. T-07 清理收据（2026-12-07）
+
+- **Worktree 守卫与移除**：`D:/autostack/.wt/lang-986/` 下全部 9 个 worktree（`auto-ai`、`auto-down`、`auto-lang`、`auto-man`、`auto-musk`、`auto-os`、`auto-shell`、`auto-ui`、`auto-web`）均经 `wt-guard.ps1` 检验输出 `clean`，随后全数移除并删除已合入的 6 个 `plan-986-dev` 分支及空组目录 `.wt/lang-986/`。
+- **暂存清理**：已删除 `D:/autostack/plan-artifacts/plan-986/` 并刷新 `D:/autostack/plan-artifacts/.retention/policy.json`；`D:/autostack/plan-artifacts/plan-985/formal-candidate-264674389f/candidate/` 已核对完整保留供 `PLAN-987` 消费。
