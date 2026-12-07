@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1280
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave10a-mcu-noalloc-micro-pe
 author: []
@@ -27,7 +27,7 @@ affects:
   - experimental/ace/crates/av/tests/conformance.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 7
 total_steps: 7
 ---
 
@@ -54,13 +54,23 @@ total_steps: 7
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1280/auto-lang`（分支 `plan-1280-dev`）及 `D:/autostack/plan-artifacts/plan-1280/`。
-- [ ] `T-02`: (`work`) 实现 `stdlib/ace/asm/mcu.at` 与 `stdlib/ace/asm/noalloc.at`。
-- [ ] `T-03`: (`work`) 接入 `stdlib.rs`、`packages.rs`、`ace-six-backend-matrix.md §1` 与 `stdlib_a2c_a2ts_1256.rs`，重生成 API 文档并校验 `--check`。
-- [ ] `T-04`: (`work`) 编写 `wave10a_noalloc_1280.rs` 覆盖 `< 64 KiB` 裸机 PE 门禁与六端实跑。
-- [ ] `T-05`: (`work`) 跑通 `ace-core stdlib::tests`、`wave10a_noalloc_1280`、`stdlib_matrix_audit_1235`、`stdlib_1256_all_` 与 `cargo t ace-stdlib`。
-- [ ] `T-06`: (`review`) 独立复审。
-- [ ] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1280`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1280`。
+- [x] `T-02`: (`work`) 实现 `stdlib/ace/asm/mcu.at` 与 `stdlib/ace/asm/noalloc.at`。
+- [x] `T-03`: (`work`) 接入 `stdlib.rs`、`packages.rs`、`ace-six-backend-matrix.md §1` 与 `stdlib_a2c_a2ts_1256.rs`，重生成 API 文档并校验 `--check`。
+- [x] `T-04`: (`work`) 编写 `wave10a_noalloc_1280.rs` 覆盖 `< 64 KiB` 裸机 PE 门禁与六端实跑。
+- [x] `T-05`: (`work`) 跑通 `ace-core stdlib::tests`、`wave10a_noalloc_1280`、`stdlib_matrix_audit_1235`、`stdlib_1256_all_` 与 `cargo t ace-stdlib`。
+- [x] `T-06`: (`review`) 独立复审。
+- [x] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1280`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1280`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1280` | `plan_revision: 1` | `outcome: pass`
+- `stage: verify`（全量在冻结代码 `29fdcb8716` 运行）：
+  - `python scripts/gen_ace_stdlib_api_docs.py --check` → `OK`（`123,821` bytes）
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests -- --nocapture` → `4 passed; 0 failed`
+  - `wave10a_noalloc_1280`（`2 passed; 0 failed`）：
+    - `wave10a_1280_mcu_micro_pe_under_64kib`：`mcu_scalar_micro_pe AC PE_BYTES=15360 (<= 65536) PASS`，零 OS DLL 导入
+    - `wave10a_1280_mcu_and_noalloc_six_backends`（AV / AC PE / A2R / A2PY / A2C / A2TS 六端全绿）：`wave10a_mcu AC PE_BYTES=76800`、`wave10a_noalloc AC PE_BYTES=203264`
+  - `stdlib_matrix_audit_1235` → `3 passed; 0 failed`（`V-03 completeness PASS modules=116`）
+  - `stdlib_1256_all_` → `1 passed; 0 failed`（`71/71` 纯 Auto 模块全覆盖）
+  - `cargo t ace-stdlib` → `PASS: ace-stdlib`
+- `stage: review` | `outcome: approved` | 2/2 模块、`< 64 KiB` MCU 微体积 PE 门禁（实测 `15,360` B）与六端门禁 100% 达标，无 workaround/遗留债务。
