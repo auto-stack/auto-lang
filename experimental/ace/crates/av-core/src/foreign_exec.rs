@@ -1389,8 +1389,10 @@ impl ForeignStubTable {
             self.completion_ports.cancel(port);
             return Err(ForeignExecError::Panic("event provider panicked".into()));
         }
-        if status < 0 {
-            // A refusal settles the port here: nothing will complete it.
+        if status != 0 {
+            // A refusal (negative) or a failed start (positive — the
+            // generated shim reports a panic as 1) settles the port here:
+            // nothing will complete it.
             self.completion_ports.cancel(port);
         }
         Ok((port, status))

@@ -5202,6 +5202,18 @@ fn dispatch_with_host<V: ModuleView>(
                                         span: None,
                                     }
                                 },
+                                // The provider's start failed (the generated
+                                // shim reports a panic as a positive status):
+                                // nobody will complete the port.
+                                Ok((_, status)) if *status > 0 => SchedPortState::Failed {
+                                    message: format!(
+                                        "event provider failed to start the job (status {status})"
+                                    ),
+                                    origin: crate::contract::LanguageErrorOrigin {
+                                        kind: crate::contract::LanguageErrorKind::Explicit,
+                                        span: None,
+                                    }
+                                },
                                 Ok(_) => SchedPortState::Pending,
                                 Err(error) => SchedPortState::Failed {
                                     message: match error {

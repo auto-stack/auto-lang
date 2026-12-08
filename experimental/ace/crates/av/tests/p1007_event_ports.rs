@@ -172,15 +172,16 @@ fn authority(m: &ManualManifest) -> HostAuthority {
 /// Every event job the provider was asked to start: (port, args).
 static STARTED: Mutex<Vec<(u64, Vec<i32>)>> = Mutex::new(Vec::new());
 
-/// The provider's start function. Message 2001 is refused with -7
-/// (the job never starts); anything else is accepted.
+/// The provider's start function. Message 2001 is refused with -7 and
+/// message 3001 fails to start (status 1, what the generated shim reports
+/// for a panic); the job never starts in either case.
 unsafe extern "C" fn start_fetch(_ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {
     let args: Vec<i32> = (0..argc).map(|i| *args.add(i as usize)).collect();
     STARTED.lock().expect("started").push((port, args.clone()));
-    if args.first() == Some(&2001) {
-        -7
-    } else {
-        0
+    match args.first() {
+        Some(2001) => -7,
+        Some(3001) => 1,
+        _ => 0,
     }
 }
 

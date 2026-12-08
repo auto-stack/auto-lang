@@ -247,3 +247,22 @@ fn source_level_negative_controls() {
         "await on a non-event foreign result must stay rejected"
     );
 }
+
+/// A POSITIVE start status (the generated shim's panic report) must fail
+/// the await too: nobody is going to complete the port.
+#[test]
+fn failed_start_fails_the_await_and_releases_once() {
+    let (mut table, decl) = fresh_table();
+    let r = run(&mut table, &decl, &ONE.replace("1001", "3001"), |_ports| {
+        wait_started(1);
+        None
+    });
+    match &r.outcome {
+        ExecOutcome::Error { message, .. } => {
+            assert!(message.contains("failed to start"), "{message}")
+        }
+        other => panic!("{other:?}
+{:?}", r.events),
+    }
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
