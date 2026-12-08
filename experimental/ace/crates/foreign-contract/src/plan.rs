@@ -74,6 +74,7 @@ pub enum PhysRet {
     RaxU32,
     RaxI64,
     RaxU64,
+    Xmm0F32,
     Xmm0F64,
     RaxBoolU8,
     RaxCharU32,
@@ -236,12 +237,16 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                     all.push((format!("p{i}"), PhysLane::I32, SlotBank::Gp));
                 }
             }
+            ResKind::U32 => all.push((format!("p{i}"), PhysLane::U32, SlotBank::Gp)),
             ResKind::I64 => {
-                // PLAN-939 S07 typed-peer wide seed/scalar: a native i64
-                // lane (the original wide fold's ctx is a long long).
+                // PLAN-939 S07 typed-peer or PLAN-1304 FFI-1B wide scalar: a native i64 lane.
                 all.push((format!("p{i}_w"), PhysLane::I64, SlotBank::Gp));
             }
+            ResKind::U64 => all.push((format!("p{i}"), PhysLane::U64, SlotBank::Gp)),
+            ResKind::F32 => all.push((format!("p{i}"), PhysLane::F32, SlotBank::Fp)),
+            ResKind::F64 => all.push((format!("p{i}"), PhysLane::F64, SlotBank::Fp)),
             ResKind::Bool => all.push((format!("p{i}"), PhysLane::BoolU8, SlotBank::Gp)),
+            ResKind::Char => all.push((format!("p{i}"), PhysLane::CharU32, SlotBank::Gp)),
             ResKind::ViewText => {
                 all.push((format!("p{i}_ptr"), PhysLane::I64, SlotBank::Gp));
                 all.push((format!("p{i}_len"), PhysLane::U64, SlotBank::Gp));
@@ -297,8 +302,13 @@ fn resource_ret_lane(ret: &crate::resource::ResOut) -> PhysRet {
     match ret {
         ResOut::I32 => PhysRet::RaxI32,
         ResOut::Bool => PhysRet::RaxBoolU8,
+        ResOut::U32 => PhysRet::RaxU32,
         ResOut::I64 | ResOut::Handle { .. } => PhysRet::RaxI64,
         ResOut::U64 => PhysRet::RaxU64,
+        ResOut::F32 => PhysRet::Xmm0F32,
+        ResOut::F64 => PhysRet::Xmm0F64,
+        ResOut::Char => PhysRet::RaxCharU32,
+        ResOut::Void => PhysRet::Void,
     }
 }
 
@@ -307,8 +317,13 @@ fn resource_out_lane(out: &crate::resource::ResOut) -> PhysLane {
     match out {
         ResOut::I32 => PhysLane::I32,
         ResOut::Bool => PhysLane::BoolU8,
+        ResOut::U32 => PhysLane::U32,
         ResOut::I64 | ResOut::Handle { .. } => PhysLane::I64,
         ResOut::U64 => PhysLane::U64,
+        ResOut::F32 => PhysLane::F32,
+        ResOut::F64 => PhysLane::F64,
+        ResOut::Char => PhysLane::CharU32,
+        ResOut::Void => PhysLane::I32,
     }
 }
 

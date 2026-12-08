@@ -111,3 +111,6 @@ mod avc_avrs_l1_practical_1302;
 #[cfg(windows)]
 #[path = "cases/ffi_1a_multiarg_1303.rs"]
 mod ffi_1a_multiarg_1303;
+#[cfg(windows)]
+#[path = "cases/ffi_1b_wide_scalars_1304.rs"]
+mod ffi_1b_wide_scalars_1304;

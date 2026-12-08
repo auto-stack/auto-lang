@@ -91,6 +91,7 @@ pub enum PhysLane {
     U32,
     I64,
     U64,
+    F32,
     F64,
     /// u8 lane, values exactly 0 or 1 (C `bool`).
     BoolU8,
@@ -108,6 +109,7 @@ impl PhysLane {
             PhysLane::U32 => "uint32_t",
             PhysLane::I64 => "int64_t",
             PhysLane::U64 => "uint64_t",
+            PhysLane::F32 => "float",
             PhysLane::F64 => "double",
             PhysLane::BoolU8 => "bool",
             PhysLane::CharU32 => "char32_t",
@@ -121,7 +123,7 @@ impl PhysLane {
         match self {
             PhysLane::I32 | PhysLane::U32 | PhysLane::I64 | PhysLane::U64 => SlotBank::Gp,
             PhysLane::BoolU8 | PhysLane::CharU32 => SlotBank::Gp,
-            PhysLane::F64 => SlotBank::Fp,
+            PhysLane::F32 | PhysLane::F64 => SlotBank::Fp,
         }
     }
 }

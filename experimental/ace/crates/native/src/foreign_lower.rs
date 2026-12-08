@@ -37,11 +37,32 @@ pub fn compile_source_units(
     // text-record domain and lowers through the owned-profile shared
     // entry (str views + nominal records live there); scalar manifests
     // keep the exact 938 product and lowering path.
+    let has_wide_scalars = environment
+        .source_declarations_ref()
+        .iter()
+        .any(|d| d.resource().is_some_and(|r| r.wide_scalars));
     let resource_manifest = environment
         .source_declarations_ref()
         .iter()
         .any(|d| d.resource().is_some());
-    let (product, mir) = if resource_manifest {
+    let (product, mir) = if has_wide_scalars {
+        let product = ace_source_query::compile_aggregates_product(
+            source,
+            module,
+            capabilities,
+            &package,
+            &owner,
+            session,
+        )
+        .map_err(|ds| format!("source: {ds:?}"))?;
+        let mir = ace_lowering::hir_adapter::lower_checked_closures(
+            &product.compiled.checked,
+            "d_main",
+            ace_av_core::contract::fnv1a64(source.as_bytes()),
+        )
+        .map_err(|e| format!("shared lowering: {e:?}"))?;
+        (product, mir)
+    } else if resource_manifest {
         let product = ace_source_query::compile_text_record_product(
             source,
             module,
@@ -187,18 +208,27 @@ pub fn resource_signature_with(
                 signature.params.push(AbiParam::new(types::I64));
                 signature.params.push(AbiParam::new(types::I64));
             }
-            ResKind::I64 => signature.params.push(AbiParam::new(types::I64)),
+            ResKind::I64 | ResKind::U64 => signature.params.push(AbiParam::new(types::I64)),
+            ResKind::U32 | ResKind::Char => signature.params.push(AbiParam::new(types::I32)),
+            ResKind::F32 => signature.params.push(AbiParam::new(types::F32)),
+            ResKind::F64 => signature.params.push(AbiParam::new(types::F64)),
             ResKind::Callback { .. } => signature.params.push(AbiParam::new(types::I64)),
         }
     }
     match &res.form {
-        ResourceForm::Pure { ret } => {
-            signature.returns.push(AbiParam::new(match ret {
-                ResOut::I32 => types::I32,
-                ResOut::Bool => types::I8,
-                ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => types::I64,
-            }));
-        }
+        ResourceForm::Pure { ret } => match ret {
+            ResOut::Void => {}
+            other => {
+                signature.returns.push(AbiParam::new(match other {
+                    ResOut::I32 | ResOut::U32 | ResOut::Char => types::I32,
+                    ResOut::Bool => types::I8,
+                    ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => types::I64,
+                    ResOut::F32 => types::F32,
+                    ResOut::F64 => types::F64,
+                    ResOut::Void => unreachable!(),
+                }));
+            }
+        },
         ResourceForm::Fallible { out, .. } => {
             // The value out is written through a trailing POINTER lane
             // (pointee width by the out lane); every fallible form also

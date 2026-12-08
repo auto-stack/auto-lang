@@ -5325,7 +5325,13 @@ fn dispatch_with_host<V: ModuleView>(
                             }
                             enum SlotArg<'a> {
                                 I32(i32),
+                                U32(u32),
+                                I64(i64),
+                                U64(u64),
+                                F32(f32),
+                                F64(f64),
                                 Bool(bool),
+                                Char(u32),
                                 View(ForeignView<'a>),
                                 OutBytes(i32),
                             }
@@ -5339,6 +5345,60 @@ fn dispatch_with_host<V: ModuleView>(
                                         other => {
                                             return Some(ExecOutcome::Infra(format!(
                                                 "foreign.lane: expected I32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::U32 => match val {
+                                        Value::U32(n) => held.push(SlotArg::U32(*n)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected U32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::I64 => match val {
+                                        Value::I64(n) => held.push(SlotArg::I64(*n)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected I64, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::U64 => match val {
+                                        Value::U64(n) => held.push(SlotArg::U64(*n)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected U64, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::F32 => match val {
+                                        Value::F32(f) => held.push(SlotArg::F32(*f)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected F32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::F64 => match val {
+                                        Value::F64(f) => held.push(SlotArg::F64(*f)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected F64, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::Char => match val {
+                                        Value::Char(c) => held.push(SlotArg::Char(*c as u32)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected Char, got {}",
                                                 other.type_name()
                                             )))
                                         }
@@ -5378,7 +5438,13 @@ fn dispatch_with_host<V: ModuleView>(
                                 .iter()
                                 .map(|h| match h {
                                     SlotArg::I32(n) => DynamicArg::I32(*n),
+                                    SlotArg::U32(n) => DynamicArg::U32(*n),
+                                    SlotArg::I64(n) => DynamicArg::I64(*n),
+                                    SlotArg::U64(n) => DynamicArg::U64(*n),
+                                    SlotArg::F32(f) => DynamicArg::F32(*f),
+                                    SlotArg::F64(f) => DynamicArg::F64(*f),
                                     SlotArg::Bool(b) => DynamicArg::Bool(*b),
+                                    SlotArg::Char(c) => DynamicArg::Char(*c),
                                     SlotArg::View(v) => DynamicArg::ViewText(v.bytes()),
                                     SlotArg::OutBytes(id) => DynamicArg::OutBytes(*id),
                                 })
@@ -5425,6 +5491,13 @@ fn dispatch_with_host<V: ModuleView>(
                                 return Some(out);
                             }
                         }
+                        Ok(crate::foreign_exec::ForeignDispatch::PureWide(w)) => {
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, w.into_value(), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
                         Ok(crate::foreign_exec::ForeignDispatch::Fallible(0, value)) => {
                             if let Err(out) =
                                 commit_slot_write(st, *dst as usize, Value::I32(value), limits)
@@ -5432,7 +5505,17 @@ fn dispatch_with_host<V: ModuleView>(
                                 return Some(out);
                             }
                         }
-                        Ok(crate::foreign_exec::ForeignDispatch::Fallible(_status, _)) => {
+                        Ok(crate::foreign_exec::ForeignDispatch::FallibleWide(0, w)) => {
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, w.into_value(), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::Fallible(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleWide(_status, _),
+                        ) => {
                             // Structured failure: a checked guest failure
                             // for the named status (the error-model table
                             // stays the naming authority); never a normal

@@ -298,18 +298,30 @@ impl SourceDecl {
     /// the resource out lane (checked-converted to the internal i32 where
     /// the physical lane is wide — see the bridge conversion contract).
     pub fn source_result_kind(&self) -> SourceResultKind {
+        use crate::resource::{ResOut, ResourceForm};
         match self.resource() {
             Some(res) => match &res.form {
-                crate::resource::ResourceForm::Pure { ret }
-                | crate::resource::ResourceForm::Fallible {
-                    out: Some(ret), ..
-                } => match ret {
-                    crate::resource::ResOut::Bool => SourceResultKind::Bool,
-                    _ => SourceResultKind::I32,
-                },
-                crate::resource::ResourceForm::Fallible { out: None, .. } => {
-                    SourceResultKind::UnitStatus
+                ResourceForm::Pure { ret } | ResourceForm::Fallible { out: Some(ret), .. } => {
+                    if res.wide_scalars {
+                        match ret {
+                            ResOut::I32 | ResOut::Handle { .. } => SourceResultKind::I32,
+                            ResOut::Bool => SourceResultKind::Bool,
+                            ResOut::U32 => SourceResultKind::U32,
+                            ResOut::I64 => SourceResultKind::I64,
+                            ResOut::U64 => SourceResultKind::U64,
+                            ResOut::F32 => SourceResultKind::F32,
+                            ResOut::F64 => SourceResultKind::F64,
+                            ResOut::Char => SourceResultKind::Char,
+                            ResOut::Void => SourceResultKind::Void,
+                        }
+                    } else {
+                        match ret {
+                            ResOut::Bool => SourceResultKind::Bool,
+                            _ => SourceResultKind::I32,
+                        }
+                    }
                 }
+                ResourceForm::Fallible { out: None, .. } => SourceResultKind::UnitStatus,
             },
             None => match self.result() {
                 LaneKind::Bool => SourceResultKind::Bool,
@@ -324,6 +336,13 @@ impl SourceDecl {
 pub enum SourceResultKind {
     I32,
     Bool,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Char,
+    Void,
     /// Fallible status-only entry: the source call has no result value
     /// (its failure path is the trap/error channel).
     UnitStatus,
@@ -1308,6 +1327,7 @@ mod tests {
                 atomic: false,
                 noescape: false,
                 typed_peer: false,
+                wide_scalars: false,
             }),
         }];
         m.declarations = vec![ManualDecl {

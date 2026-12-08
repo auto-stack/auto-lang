@@ -829,10 +829,16 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 // checked-source marshalling (the contract validator
                 // already rejects them for source sigs; this arm keeps
                 // the lowering total and fail-closed).
-                ResKind::BufViewI64 | ResKind::I64 => {
+                ResKind::BufViewI64
+                | ResKind::U32
+                | ResKind::I64
+                | ResKind::U64
+                | ResKind::F32
+                | ResKind::F64
+                | ResKind::Char => {
                     return Err(A2xReject::new(
                         "a2c.foreign-binding",
-                        "typed-peer-only resource lane has no checked-source marshalling",
+                        "wide/typed-peer resource lane is outside C runtime contract",
                     ));
                 }
                 ResKind::Callback { .. } => {
@@ -922,6 +928,12 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     ));
                     Some((result.clone(), true))
                 }
+                ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                    return Err(A2xReject::new(
+                        "a2c.foreign-contract",
+                        "wide scalar return is outside C runtime contract",
+                    ));
+                }
             },
             ResourceForm::Fallible { out: lane, .. } => {
                 let Some(lane) = lane else {
@@ -935,6 +947,12 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     ResOut::Bool => "uint8_t",
                     ResOut::I64 | ResOut::Handle { .. } => "long long",
                     ResOut::U64 => "unsigned long long",
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-contract",
+                            "wide scalar out is outside C runtime contract",
+                        ));
+                    }
                 };
                 self.out.push(format!("{decl_c} {result};"));
                 arguments.push(format!("&{result}"));
@@ -961,6 +979,9 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     }
                     ResOut::I64 | ResOut::Handle { .. } => Some((result.clone(), false)),
                     ResOut::U64 => Some((result.clone(), true)),
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                        unreachable!()
+                    }
                 }
             }
         };

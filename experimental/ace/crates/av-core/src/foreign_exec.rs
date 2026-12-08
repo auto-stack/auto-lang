@@ -157,13 +157,50 @@ pub struct DynamicCallable {
     pub sig_hash: u64,
 }
 
-/// Argument values for `ForeignStubTable::dispatch_dynamic` (`FFI-1A`).
+/// Argument values for `ForeignStubTable::dispatch_dynamic` (`FFI-1A`/`FFI-1B`).
 #[derive(Clone, Copy, Debug)]
 pub enum DynamicArg<'a> {
     I32(i32),
+    U32(u32),
+    I64(i64),
+    U64(u64),
+    F32(f32),
+    F64(f64),
     Bool(bool),
+    Char(u32),
     ViewText(&'a [u8]),
     OutBytes(i32),
+}
+
+/// Wide scalar value crossing a dynamic FFI boundary (`FFI-1B`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ForeignScalarValue {
+    I32(i32),
+    U32(u32),
+    I64(i64),
+    U64(u64),
+    F32(f32),
+    F64(f64),
+    Bool(bool),
+    Char(char),
+    Unit,
+}
+
+impl ForeignScalarValue {
+    pub fn into_value(self) -> crate::contract::Value {
+        use crate::contract::Value;
+        match self {
+            ForeignScalarValue::I32(v) => Value::I32(v),
+            ForeignScalarValue::U32(v) => Value::U32(v),
+            ForeignScalarValue::I64(v) => Value::I64(v),
+            ForeignScalarValue::U64(v) => Value::U64(v),
+            ForeignScalarValue::F32(v) => Value::F32(v),
+            ForeignScalarValue::F64(v) => Value::F64(v),
+            ForeignScalarValue::Bool(v) => Value::Bool(v),
+            ForeignScalarValue::Char(v) => Value::Char(v),
+            ForeignScalarValue::Unit => Value::Unit,
+        }
+    }
 }
 
 /// Deterministic signature hash binding `ResourceSig` to a `ForeignCallable::Dynamic` stub.
@@ -177,6 +214,9 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
         }
     };
     mix(&(sig.params.len() as u32).to_le_bytes());
+    if sig.wide_scalars {
+        mix(&[0x57, 0x01]);
+    }
     for p in &sig.params {
         match p {
             ResKind::I32 => mix(&[0x01]),
@@ -216,7 +256,7 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
     h
 }
 
-/// Returns true iff `sig` is within the `FFI-1A` universal dynamic dispatch domain.
+/// Returns true iff `sig` is within the `FFI-1A`/`FFI-1B` universal dynamic dispatch domain.
 pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) -> bool {
     use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
     if sig.validate().is_err() || sig.params.len() > 16 {
@@ -227,6 +267,11 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
     for p in &sig.params {
         match p {
             ResKind::I32 | ResKind::Bool => words += 1,
+            ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
+                if sig.wide_scalars =>
+            {
+                words += 1
+            }
             ResKind::ViewText => words += 2,
             ResKind::OutBytes => {
                 out_bytes += 1;
@@ -242,152 +287,152 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
         ResourceForm::Pure {
             ret: ResOut::I32 | ResOut::Bool,
         } => words <= 16,
+        ResourceForm::Pure {
+            ret:
+                ResOut::U32
+                | ResOut::I64
+                | ResOut::U64
+                | ResOut::F32
+                | ResOut::F64
+                | ResOut::Char
+                | ResOut::Void,
+        } if sig.wide_scalars => words <= 16,
         ResourceForm::Fallible {
             ctx: None,
             out: Some(ResOut::I32),
         } if out_bytes == 0 => words + 1 <= 16,
+        ResourceForm::Fallible {
+            ctx: None,
+            out:
+                Some(
+                    ResOut::Bool
+                    | ResOut::U32
+                    | ResOut::I64
+                    | ResOut::U64
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Char,
+                ),
+        } if sig.wide_scalars && out_bytes == 0 => words + 1 <= 16,
         _ => false,
     }
 }
 
+#[derive(Clone, Copy)]
+enum DynRetBank {
+    Gp,
+    F32,
+    F64,
+    Void,
+}
+
+#[derive(Clone, Copy)]
+enum DynRetBits {
+    Gp(u64),
+    F32(u32),
+    F64(u64),
+    Void,
+}
+
+macro_rules! invoke_fp_gp_ret {
+    ($addr:expr, $w:expr, $wlen:expr, $fp:expr, $ret:ty) => {{
+        macro_rules! call16 {
+            ($t0:ty, $v0:expr, $t1:ty, $v1:expr, $t2:ty, $v2:expr, $t3:ty, $v3:expr) => {{
+                (std::mem::transmute::<
+                    usize,
+                    unsafe extern "C" fn(
+                        $t0, $t1, $t2, $t3,
+                        u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64,
+                    ) -> $ret,
+                >($addr))(
+                    $v0, $v1, $v2, $v3,
+                    $w[4], $w[5], $w[6], $w[7], $w[8], $w[9], $w[10], $w[11], $w[12], $w[13], $w[14], $w[15],
+                )
+            }};
+        }
+        match $wlen {
+            0 => (std::mem::transmute::<usize, unsafe extern "C" fn() -> $ret>($addr))(),
+            1 => match $fp & 1 {
+                0 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64) -> $ret>($addr))($w[0]),
+                _ => (std::mem::transmute::<usize, unsafe extern "C" fn(f64) -> $ret>($addr))(f64::from_bits($w[0])),
+            },
+            2 => match $fp & 3 {
+                0 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64) -> $ret>($addr))($w[0], $w[1]),
+                1 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1]),
+                2 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64) -> $ret>($addr))($w[0], f64::from_bits($w[1])),
+                _ => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1])),
+            },
+            3 => match $fp & 7 {
+                0 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64) -> $ret>($addr))($w[0], $w[1], $w[2]),
+                1 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64, u64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1], $w[2]),
+                2 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64, u64) -> $ret>($addr))($w[0], f64::from_bits($w[1]), $w[2]),
+                3 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64, u64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1]), $w[2]),
+                4 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, f64) -> $ret>($addr))($w[0], $w[1], f64::from_bits($w[2])),
+                5 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64, f64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1], f64::from_bits($w[2])),
+                6 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64, f64) -> $ret>($addr))($w[0], f64::from_bits($w[1]), f64::from_bits($w[2])),
+                _ => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64, f64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1]), f64::from_bits($w[2])),
+            },
+            4 => match $fp & 15 {
+                0 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64, u64) -> $ret>($addr))($w[0], $w[1], $w[2], $w[3]),
+                1 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64, u64, u64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1], $w[2], $w[3]),
+                2 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64, u64, u64) -> $ret>($addr))($w[0], f64::from_bits($w[1]), $w[2], $w[3]),
+                3 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64, u64, u64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1]), $w[2], $w[3]),
+                4 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, f64, u64) -> $ret>($addr))($w[0], $w[1], f64::from_bits($w[2]), $w[3]),
+                5 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64, f64, u64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1], f64::from_bits($w[2]), $w[3]),
+                6 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64, f64, u64) -> $ret>($addr))($w[0], f64::from_bits($w[1]), f64::from_bits($w[2]), $w[3]),
+                7 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64, f64, u64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1]), f64::from_bits($w[2]), $w[3]),
+                8 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64, f64) -> $ret>($addr))($w[0], $w[1], $w[2], f64::from_bits($w[3])),
+                9 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64, u64, f64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1], $w[2], f64::from_bits($w[3])),
+                10 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64, u64, f64) -> $ret>($addr))($w[0], f64::from_bits($w[1]), $w[2], f64::from_bits($w[3])),
+                11 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64, u64, f64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1]), $w[2], f64::from_bits($w[3])),
+                12 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, f64, f64) -> $ret>($addr))($w[0], $w[1], f64::from_bits($w[2]), f64::from_bits($w[3])),
+                13 => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, u64, f64, f64) -> $ret>($addr))(f64::from_bits($w[0]), $w[1], f64::from_bits($w[2]), f64::from_bits($w[3])),
+                14 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, f64, f64, f64) -> $ret>($addr))($w[0], f64::from_bits($w[1]), f64::from_bits($w[2]), f64::from_bits($w[3])),
+                _ => (std::mem::transmute::<usize, unsafe extern "C" fn(f64, f64, f64, f64) -> $ret>($addr))(f64::from_bits($w[0]), f64::from_bits($w[1]), f64::from_bits($w[2]), f64::from_bits($w[3])),
+            },
+            5..=16 => match $fp & 15 {
+                0 => call16!(u64, $w[0], u64, $w[1], u64, $w[2], u64, $w[3]),
+                1 => call16!(f64, f64::from_bits($w[0]), u64, $w[1], u64, $w[2], u64, $w[3]),
+                2 => call16!(u64, $w[0], f64, f64::from_bits($w[1]), u64, $w[2], u64, $w[3]),
+                3 => call16!(f64, f64::from_bits($w[0]), f64, f64::from_bits($w[1]), u64, $w[2], u64, $w[3]),
+                4 => call16!(u64, $w[0], u64, $w[1], f64, f64::from_bits($w[2]), u64, $w[3]),
+                5 => call16!(f64, f64::from_bits($w[0]), u64, $w[1], f64, f64::from_bits($w[2]), u64, $w[3]),
+                6 => call16!(u64, $w[0], f64, f64::from_bits($w[1]), f64, f64::from_bits($w[2]), u64, $w[3]),
+                7 => call16!(f64, f64::from_bits($w[0]), f64, f64::from_bits($w[1]), f64, f64::from_bits($w[2]), u64, $w[3]),
+                8 => call16!(u64, $w[0], u64, $w[1], u64, $w[2], f64, f64::from_bits($w[3])),
+                9 => call16!(f64, f64::from_bits($w[0]), u64, $w[1], u64, $w[2], f64, f64::from_bits($w[3])),
+                10 => call16!(u64, $w[0], f64, f64::from_bits($w[1]), u64, $w[2], f64, f64::from_bits($w[3])),
+                11 => call16!(f64, f64::from_bits($w[0]), f64, f64::from_bits($w[1]), u64, $w[2], f64, f64::from_bits($w[3])),
+                12 => call16!(u64, $w[0], u64, $w[1], f64, f64::from_bits($w[2]), f64, f64::from_bits($w[3])),
+                13 => call16!(f64, f64::from_bits($w[0]), u64, $w[1], f64, f64::from_bits($w[2]), f64, f64::from_bits($w[3])),
+                14 => call16!(u64, $w[0], f64, f64::from_bits($w[1]), f64, f64::from_bits($w[2]), f64, f64::from_bits($w[3])),
+                _ => call16!(f64, f64::from_bits($w[0]), f64, f64::from_bits($w[1]), f64, f64::from_bits($w[2]), f64, f64::from_bits($w[3])),
+            },
+            _ => unreachable!("is_dynamic_admissible caps physical words at 16"),
+        }
+    }};
+}
+
 #[inline(never)]
-unsafe fn invoke_c_u64_words(addr: usize, w: &[u64]) -> u64 {
-    match w.len() {
-        0 => (std::mem::transmute::<usize, unsafe extern "C" fn() -> u64>(addr))(),
-        1 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64) -> u64>(addr))(w[0]),
-        2 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64) -> u64>(addr))(w[0], w[1]),
-        3 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64) -> u64>(addr))(
-            w[0], w[1], w[2],
-        ),
-        4 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(addr))(
-            w[0], w[1], w[2], w[3],
-        ),
-        5 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64) -> u64,
-        >(addr))(w[0], w[1], w[2], w[3], w[4]),
-        6 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5]),
-        7 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6]),
-        8 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]),
-        9 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]),
-        10 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]),
-        11 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10],
-        ),
-        12 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
-        >(addr))(
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11],
-        ),
-        13 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-            ) -> u64,
-        >(addr))(
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
-        ),
-        14 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-            ) -> u64,
-        >(addr))(
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
-            w[13],
-        ),
-        15 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-            ) -> u64,
-        >(addr))(
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
-            w[13], w[14],
-        ),
-        16 => (std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-                u64,
-            ) -> u64,
-        >(addr))(
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
-            w[13], w[14], w[15],
-        ),
-        _ => unreachable!("is_dynamic_admissible caps physical words at 16"),
+unsafe fn invoke_c_dynamic(
+    addr: usize,
+    w: &[u64; 16],
+    wlen: usize,
+    fp_mask_0_3: u8,
+    ret_bank: DynRetBank,
+) -> DynRetBits {
+    match ret_bank {
+        DynRetBank::Gp => DynRetBits::Gp(unsafe { invoke_fp_gp_ret!(addr, w, wlen, fp_mask_0_3, u64) }),
+        DynRetBank::F32 => {
+            DynRetBits::F32(unsafe { invoke_fp_gp_ret!(addr, w, wlen, fp_mask_0_3, f32) }.to_bits())
+        }
+        DynRetBank::F64 => {
+            DynRetBits::F64(unsafe { invoke_fp_gp_ret!(addr, w, wlen, fp_mask_0_3, f64) }.to_bits())
+        }
+        DynRetBank::Void => {
+            unsafe { invoke_fp_gp_ret!(addr, w, wlen, fp_mask_0_3, ()) };
+            DynRetBits::Void
+        }
     }
 }
 
@@ -882,12 +927,14 @@ fn reject(code: &'static str, message: impl Into<String>) -> ForeignExecError {
 }
 
 /// One dispatch's outcome for the guest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ForeignDispatch {
     PureI32(i32),
     PureBool(bool),
     /// Fallible frame: `(status, out)`; `status == 0` carries the value.
     Fallible(i32, i32),
+    PureWide(ForeignScalarValue),
+    FallibleWide(i32, ForeignScalarValue),
 }
 
 /// Execution-boundary failure: either a named pre-dispatch rejection or
@@ -2152,6 +2199,21 @@ impl ForeignStubTable {
         for (i, (param_kind, arg_val)) in sig.params.iter().zip(args.iter()).enumerate() {
             match (param_kind, arg_val) {
                 (ResKind::I32, DynamicArg::I32(_)) | (ResKind::Bool, DynamicArg::Bool(_)) => {}
+                (ResKind::U32, DynamicArg::U32(_))
+                | (ResKind::I64, DynamicArg::I64(_))
+                | (ResKind::U64, DynamicArg::U64(_))
+                | (ResKind::F32, DynamicArg::F32(_))
+                | (ResKind::F64, DynamicArg::F64(_))
+                    if sig.wide_scalars => {}
+                (ResKind::Char, DynamicArg::Char(raw)) if sig.wide_scalars => {
+                    if char::from_u32(*raw).is_none() {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.char",
+                            format!("char argument 0x{raw:X} is not a valid Unicode scalar"),
+                        ));
+                    }
+                }
                 (ResKind::ViewText, DynamicArg::ViewText(bytes)) => {
                     if std::str::from_utf8(bytes).is_err() {
                         self.rejected_count += 1;
@@ -2316,16 +2378,48 @@ impl ForeignStubTable {
         };
 
         let mut out_i32: i32 = 0;
+        let mut out_u64: u64 = 0;
         let mut words: [u64; 16] = [0; 16];
         let mut wlen: usize = 0;
+        let mut fp_mask_0_3: u8 = 0;
         for arg_val in args {
             match arg_val {
                 DynamicArg::I32(v) => {
                     words[wlen] = (*v as u32) as u64;
                     wlen += 1;
                 }
+                DynamicArg::U32(v) => {
+                    words[wlen] = *v as u64;
+                    wlen += 1;
+                }
+                DynamicArg::I64(v) => {
+                    words[wlen] = *v as u64;
+                    wlen += 1;
+                }
+                DynamicArg::U64(v) => {
+                    words[wlen] = *v;
+                    wlen += 1;
+                }
+                DynamicArg::F32(v) => {
+                    if wlen < 4 {
+                        fp_mask_0_3 |= 1u8 << wlen;
+                    }
+                    words[wlen] = v.to_bits() as u64;
+                    wlen += 1;
+                }
+                DynamicArg::F64(v) => {
+                    if wlen < 4 {
+                        fp_mask_0_3 |= 1u8 << wlen;
+                    }
+                    words[wlen] = v.to_bits();
+                    wlen += 1;
+                }
                 DynamicArg::Bool(b) => {
                     words[wlen] = *b as u64;
+                    wlen += 1;
+                }
+                DynamicArg::Char(raw) => {
+                    words[wlen] = *raw as u64;
                     wlen += 1;
                 }
                 DynamicArg::ViewText(bytes) => {
@@ -2342,21 +2436,33 @@ impl ForeignStubTable {
                 }
             }
         }
-        if matches!(
-            sig.form,
+        match &sig.form {
             ResourceForm::Fallible {
                 ctx: None,
-                out: Some(ResOut::I32)
+                out: Some(ResOut::I32),
+            } => {
+                words[wlen] = (&mut out_i32 as *mut i32) as usize as u64;
+                wlen += 1;
             }
-        ) {
-            words[wlen] = (&mut out_i32 as *mut i32) as usize as u64;
-            wlen += 1;
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(_),
+            } if sig.wide_scalars => {
+                words[wlen] = (&mut out_u64 as *mut u64) as usize as u64;
+                wlen += 1;
+            }
+            _ => {}
         }
 
+        let ret_bank = match &sig.form {
+            ResourceForm::Pure { ret: ResOut::F32 } => DynRetBank::F32,
+            ResourceForm::Pure { ret: ResOut::F64 } => DynRetBank::F64,
+            ResourceForm::Pure { ret: ResOut::Void } => DynRetBank::Void,
+            _ => DynRetBank::Gp,
+        };
         let addr = dyn_callable.addr;
-        let word_slice = &words[..wlen];
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
-            invoke_c_u64_words(addr, word_slice)
+            invoke_c_dynamic(addr, &words, wlen, fp_mask_0_3, ret_bank)
         }))
         .map_err(|payload| {
             self.rejected_count += 1;
@@ -2370,7 +2476,13 @@ impl ForeignStubTable {
 
         self.run_bytes = total;
         self.callee_count += 1;
-        let raw = result?;
+        let ret_bits = result?;
+        let raw = match ret_bits {
+            DynRetBits::Gp(v) => v,
+            DynRetBits::F32(b) => b as u64,
+            DynRetBits::F64(b) => b,
+            DynRetBits::Void => 0,
+        };
 
         if self.take_panic_flag() {
             self.rejected_count += 1;
@@ -2412,6 +2524,79 @@ impl ForeignStubTable {
                 frame.last_published = written_usize;
             }
             return Ok(ForeignDispatch::PureI32(written));
+        }
+
+        if sig.wide_scalars {
+            match &sig.form {
+                ResourceForm::Pure { ret } => {
+                    let val = match (ret, ret_bits) {
+                        (ResOut::I32, DynRetBits::Gp(v)) => ForeignScalarValue::I32(v as i32),
+                        (ResOut::U32, DynRetBits::Gp(v)) => ForeignScalarValue::U32(v as u32),
+                        (ResOut::I64, DynRetBits::Gp(v)) => ForeignScalarValue::I64(v as i64),
+                        (ResOut::U64, DynRetBits::Gp(v)) => ForeignScalarValue::U64(v),
+                        (ResOut::Bool, DynRetBits::Gp(v)) => {
+                            ForeignScalarValue::Bool((v & 0xFF) != 0)
+                        }
+                        (ResOut::F32, DynRetBits::F32(b)) => {
+                            ForeignScalarValue::F32(f32::from_bits(b))
+                        }
+                        (ResOut::F64, DynRetBits::F64(b)) => {
+                            ForeignScalarValue::F64(f64::from_bits(b))
+                        }
+                        (ResOut::Char, DynRetBits::Gp(v)) => {
+                            let code = v as u32;
+                            let Some(ch) = char::from_u32(code) else {
+                                self.rejected_count += 1;
+                                return Err(reject(
+                                    "foreign.char",
+                                    format!("native returned invalid Unicode scalar 0x{code:X}"),
+                                ));
+                            };
+                            ForeignScalarValue::Char(ch)
+                        }
+                        (ResOut::Void, DynRetBits::Void) => ForeignScalarValue::Unit,
+                        _ => unreachable!("is_dynamic_admissible validated wide ret"),
+                    };
+                    return Ok(ForeignDispatch::PureWide(val));
+                }
+                ResourceForm::Fallible {
+                    ctx: None,
+                    out: Some(out_kind),
+                } => {
+                    let status = raw as i32;
+                    if status != 0 {
+                        return Ok(ForeignDispatch::FallibleWide(
+                            status,
+                            ForeignScalarValue::Unit,
+                        ));
+                    }
+                    let val = match out_kind {
+                        ResOut::I32 => ForeignScalarValue::I32(out_i32),
+                        ResOut::Bool => ForeignScalarValue::Bool((out_u64 & 0xFF) != 0),
+                        ResOut::U32 => ForeignScalarValue::U32(out_u64 as u32),
+                        ResOut::I64 => ForeignScalarValue::I64(out_u64 as i64),
+                        ResOut::U64 => ForeignScalarValue::U64(out_u64),
+                        ResOut::F32 => ForeignScalarValue::F32(f32::from_bits(out_u64 as u32)),
+                        ResOut::F64 => ForeignScalarValue::F64(f64::from_bits(out_u64)),
+                        ResOut::Char => {
+                            let code = out_u64 as u32;
+                            let Some(ch) = char::from_u32(code) else {
+                                self.rejected_count += 1;
+                                return Err(reject(
+                                    "foreign.char",
+                                    format!("native out-slot invalid Unicode scalar 0x{code:X}"),
+                                ));
+                            };
+                            ForeignScalarValue::Char(ch)
+                        }
+                        ResOut::Handle { .. } | ResOut::Void => {
+                            unreachable!("is_dynamic_admissible validated wide out")
+                        }
+                    };
+                    return Ok(ForeignDispatch::FallibleWide(0, val));
+                }
+                _ => unreachable!("is_dynamic_admissible validated wide form"),
+            }
         }
 
         match &sig.form {
@@ -2789,6 +2974,7 @@ mod tests {
             atomic: false,
             noescape: true,
             typed_peer: false,
+            wide_scalars: false,
         };
         ManualManifest {
             schema: MANUAL_SCHEMA_V2.into(),
@@ -3322,6 +3508,205 @@ mod tests {
             .unwrap(),
             ForeignDispatch::Fallible(-2, 0)
         );
+    }
+
+    #[test]
+    fn ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char() {
+        use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_SIG_FORMAT};
+
+        extern "C" fn mix_fp_gp_spill(
+            a: i64,
+            b: f32,
+            c: u32,
+            d: f64,
+            e: f32,
+            f: u64,
+            g: f64,
+        ) -> f64 {
+            (a as f64) + (b as f64) + (c as f64) + d + (e as f64) + (f as f64) + g
+        }
+        extern "C" fn neg_zero_f32(x: f32) -> f32 {
+            x
+        }
+        extern "C" fn add_u64_ret_i64(a: u64, b: i64) -> i64 {
+            (a as i64).wrapping_add(b)
+        }
+        extern "C" fn bad_char() -> u32 {
+            0xD800
+        }
+        extern "C" fn good_char(c: u32) -> u32 {
+            c
+        }
+        static VOID_CELL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        extern "C" fn touch_void(v: u64) {
+            VOID_CELL.store(v, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        let wide_sig = |params: Vec<ResKind>, form: ResourceForm| ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params,
+            form,
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: true,
+        };
+        let mut m = manifest();
+        let specs: Vec<(&str, ResourceSig, usize)> = vec![
+            (
+                "w_mix",
+                wide_sig(
+                    vec![
+                        ResKind::I64,
+                        ResKind::F32,
+                        ResKind::U32,
+                        ResKind::F64,
+                        ResKind::F32,
+                        ResKind::U64,
+                        ResKind::F64,
+                    ],
+                    ResourceForm::Pure { ret: ResOut::F64 },
+                ),
+                mix_fp_gp_spill as *const () as usize,
+            ),
+            (
+                "w_negzero",
+                wide_sig(vec![ResKind::F32], ResourceForm::Pure { ret: ResOut::F32 }),
+                neg_zero_f32 as *const () as usize,
+            ),
+            (
+                "w_u64_i64",
+                wide_sig(
+                    vec![ResKind::U64, ResKind::I64],
+                    ResourceForm::Pure { ret: ResOut::I64 },
+                ),
+                add_u64_ret_i64 as *const () as usize,
+            ),
+            (
+                "w_bad_char",
+                wide_sig(vec![], ResourceForm::Pure { ret: ResOut::Char }),
+                bad_char as *const () as usize,
+            ),
+            (
+                "w_good_char",
+                wide_sig(vec![ResKind::Char], ResourceForm::Pure { ret: ResOut::Char }),
+                good_char as *const () as usize,
+            ),
+            (
+                "w_void",
+                wide_sig(vec![ResKind::U64], ResourceForm::Pure { ret: ResOut::Void }),
+                touch_void as *const () as usize,
+            ),
+        ];
+        m.facts.functions.clear();
+        m.facts.effects.clear();
+        m.declarations.clear();
+        for (sym, sig, _) in &specs {
+            assert!(is_dynamic_admissible(sig), "wide sig admissible: {sym}");
+            m.facts.functions.push(ace_foreign_contract::FnFact {
+                symbol: (*sym).into(),
+                form: ace_foreign_contract::FnForm::Pure {
+                    params: vec![],
+                    ret: ace_foreign_contract::LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(sig.clone()),
+            });
+            m.facts.effects.push(format!("pure:{sym}"));
+            m.declarations.push(ace_foreign_contract::manual::ManualDecl {
+                context_symbol: None,
+                source_name: (*sym).into(),
+                symbol: (*sym).into(),
+            });
+        }
+        let admitted = m.clone().admit(&authority(&m)).expect("admit wide");
+        let mut tbl = ForeignStubTable::new(1);
+        for decl in admitted.source_declarations_ref() {
+            let addr = specs
+                .iter()
+                .find(|(sym, _, _)| *sym == decl.function.symbol)
+                .unwrap()
+                .2;
+            let sig = decl.resource().unwrap();
+            tbl.insert(ForeignStub {
+                provider: decl.provider.clone(),
+                symbol: decl.function.symbol.clone(),
+                content_version: decl.content_version.clone(),
+                generation: 1,
+                callable: ForeignCallable::Dynamic(DynamicCallable {
+                    addr,
+                    sig_hash: resource_sig_hash(sig),
+                }),
+                frame: false,
+            })
+            .unwrap();
+        }
+        let find = |sym: &str| {
+            admitted
+                .source_declarations_ref()
+                .iter()
+                .find(|d| d.function.symbol == sym)
+                .unwrap()
+        };
+        let cancel = crate::av::CancelFlag::new(false);
+
+        let mix = tbl
+            .dispatch_dynamic(
+                find("w_mix"),
+                &[
+                    DynamicArg::I64(5_000_000_000),
+                    DynamicArg::F32(1.5),
+                    DynamicArg::U32(u32::MAX),
+                    DynamicArg::F64(2.25),
+                    DynamicArg::F32(3.5),
+                    DynamicArg::U64(10),
+                    DynamicArg::F64(0.5),
+                ],
+                &cancel,
+            )
+            .unwrap();
+        let expected_mix = 5_000_000_000.0f64 + 1.5 + (u32::MAX as f64) + 2.25 + 3.5 + 10.0 + 0.5;
+        assert_eq!(mix, ForeignDispatch::PureWide(ForeignScalarValue::F64(expected_mix)));
+
+        let nz = tbl
+            .dispatch_dynamic(find("w_negzero"), &[DynamicArg::F32(-0.0)], &cancel)
+            .unwrap();
+        match nz {
+            ForeignDispatch::PureWide(ForeignScalarValue::F32(v)) => {
+                assert_eq!(v.to_bits(), (-0.0f32).to_bits());
+            }
+            other => panic!("expected F32 -0.0, got {other:?}"),
+        }
+
+        let wide_int = tbl
+            .dispatch_dynamic(
+                find("w_u64_i64"),
+                &[DynamicArg::U64(5_000_000_000), DynamicArg::I64(-1)],
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(
+            wide_int,
+            ForeignDispatch::PureWide(ForeignScalarValue::I64(4_999_999_999))
+        );
+
+        let good_ch = tbl
+            .dispatch_dynamic(find("w_good_char"), &[DynamicArg::Char('🚀' as u32)], &cancel)
+            .unwrap();
+        assert_eq!(
+            good_ch,
+            ForeignDispatch::PureWide(ForeignScalarValue::Char('🚀'))
+        );
+
+        let bad_ch = tbl.dispatch_dynamic(find("w_bad_char"), &[], &cancel);
+        assert_eq!(bad_ch.unwrap_err().code(), "foreign.char");
+
+        let vd = tbl
+            .dispatch_dynamic(find("w_void"), &[DynamicArg::U64(0xCAFE_BABE)], &cancel)
+            .unwrap();
+        assert_eq!(vd, ForeignDispatch::PureWide(ForeignScalarValue::Unit));
+        assert_eq!(VOID_CELL.load(std::sync::atomic::Ordering::SeqCst), 0xCAFE_BABE);
     }
 
     #[test]

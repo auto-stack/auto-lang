@@ -403,7 +403,9 @@ pub fn emit_function_with(
             // print intrinsics' call slots). No instruction may READ a
             // Unit slot — verify already forces every consumer to be
             // unit-typed; the token simply carries no machine value.
-            Some(MirType::Unit) if mode.allows_unit_result(conv) => SlotRep::Token,
+            Some(MirType::Unit) if mode.allows_unit_result(conv) || mode.wide_carriers() => {
+                SlotRep::Token
+            }
             // PLAN-891 typed carriers: I64/U64/F64 ride I64, F32 rides
             // I32 (low 32 bits, 4-byte storage). Logical kinds stay
             // distinct in admission/fingerprints; the carrier is machine
@@ -2926,8 +2928,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let carrier = self.i64_to_carrier(i64v, dt);
             return self.def_num(dst, carrier);
         }
-        // float → float: f32→f64 exact; f64→f32 round-to-nearest with a
+        // float → float: same-type identity keeps raw carrier;
+        // f32→f64 exact; f64→f32 round-to-nearest with a
         // finite-overflow trap (a finite input whose result is ±Inf).
+        if st == dt {
+            return self.def_num(dst, v);
+        }
         let f = self.num_f(v, st);
         let out = if dt == NumTy::F64 {
             self.fb.ins().fpromote(types::F64, f)
@@ -5959,12 +5965,44 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     values.push(self.fb.ins().sextend(types::I64, v));
                 }
                 // PLAN-939 S07: typed-peer-only wide lanes have no
-                // checked-source marshalling (the contract validator
-                // rejects them for source sigs; fail closed here).
-                ResKind::BufViewI64 | ResKind::I64 => {
+                // checked-source marshalling unless `res.wide_scalars` (`FFI-1B`).
+                ResKind::BufViewI64 => {
                     return Err(
                         "typed-peer-only resource lane has no checked-source marshalling".into(),
                     );
+                }
+                ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
+                    if !res.wide_scalars =>
+                {
+                    return Err(
+                        "wide scalar resource lane requires `wide_scalars`".into(),
+                    );
+                }
+                ResKind::U32 | ResKind::I64 | ResKind::U64 => {
+                    let v = self.fb.use_var(self.v_wide(slot)?);
+                    values.push(v);
+                }
+                ResKind::Char => {
+                    let v = self.fb.use_var(self.v_scalar(slot)?);
+                    values.push(v);
+                }
+                ResKind::F32 => {
+                    let bits = self.fb.use_var(self.v_wide(slot)?);
+                    let f = self.fb.ins().bitcast(
+                        types::F32,
+                        cranelift_codegen::ir::MemFlags::new(),
+                        bits,
+                    );
+                    values.push(f);
+                }
+                ResKind::F64 => {
+                    let bits = self.fb.use_var(self.v_wide(slot)?);
+                    let f = self.fb.ins().bitcast(
+                        types::F64,
+                        cranelift_codegen::ir::MemFlags::new(),
+                        bits,
+                    );
+                    values.push(f);
                 }
                 ResKind::Callback { .. } => {
                     // PLAN-939 S06: the NAMED target rides the instruction;
@@ -6000,20 +6038,102 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         match &res.form {
             ResourceForm::Pure { ret } => {
                 let call = self.fb.ins().call(reference, &values);
-                let result = self.fb.inst_results(call)[0];
+                if matches!(ret, ResOut::Void) {
+                    return Ok(());
+                }
+                let raw_ret = self.fb.inst_results(call)[0];
+                if res.wide_scalars {
+                    match ret {
+                        ResOut::I32 => {
+                            if !acquired_out.is_empty() {
+                                for buf_id in &acquired_out {
+                                    let mut cmt_sig = Signature::new(self.conv);
+                                    cmt_sig.params.push(AbiParam::new(types::I32));
+                                    cmt_sig.params.push(AbiParam::new(types::I32));
+                                    cmt_sig.returns.push(AbiParam::new(types::I32));
+                                    let cmt_id = self
+                                        .om
+                                        .declare_function(
+                                            "ace_foreign_out_commit",
+                                            Linkage::Import,
+                                            &cmt_sig,
+                                        )
+                                        .map_err(|e| format!("declare ace_foreign_out_commit: {e}"))?;
+                                    let cmt_ref = self.om.declare_func_in_func(cmt_id, self.fb.func);
+                                    let cmt_call = self.fb.ins().call(cmt_ref, &[*buf_id, raw_ret]);
+                                    let cmt_st = self.fb.inst_results(cmt_call)[0];
+                                    let cmt_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, cmt_st, 0);
+                                    self.foreign_failure_on(cmt_bad, cmt_st)?;
+                                }
+                            }
+                            self.def_scalar(dst, raw_ret)?;
+                        }
+                        ResOut::Bool => {
+                            let bad = self
+                                .fb
+                                .ins()
+                                .icmp_imm(IntCC::UnsignedGreaterThan, raw_ret, 1);
+                            let status = self.fb.ins().iconst(types::I32, -2147483647i64);
+                            self.foreign_failure_on(bad, status)?;
+                            let b = self.fb.ins().uextend(types::I32, raw_ret);
+                            self.def_scalar(dst, b)?;
+                        }
+                        ResOut::U32 | ResOut::I64 | ResOut::U64 => {
+                            self.def_wide(dst, raw_ret)?;
+                        }
+                        ResOut::F32 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I32,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                raw_ret,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::F64 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I64,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                raw_ret,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::Char => {
+                            let lo = self.fb.ins().iconst(types::I32, 0xD800);
+                            let hi = self.fb.ins().iconst(types::I32, 0xDFFF);
+                            let max = self.fb.ins().iconst(types::I32, 0x10FFFF);
+                            let ge_lo = self.fb.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, raw_ret, lo);
+                            let le_hi = self.fb.ins().icmp(IntCC::UnsignedLessThanOrEqual, raw_ret, hi);
+                            let is_surr = self.fb.ins().band(ge_lo, le_hi);
+                            let too_big = self.fb.ins().icmp(IntCC::UnsignedGreaterThan, raw_ret, max);
+                            let bad = self.fb.ins().bor(is_surr, too_big);
+                            let status = self.fb.ins().iconst(types::I32, -2147483647i64);
+                            self.foreign_failure_on(bad, status)?;
+                            self.def_scalar(dst, raw_ret)?;
+                        }
+                        ResOut::Handle { .. } => {
+                            let narrowed = checked_narrow!(raw_ret, false);
+                            self.def_scalar(dst, narrowed)?;
+                        }
+                        ResOut::Void => unreachable!(),
+                    }
+                    return Ok(());
+                }
                 let result = match ret {
-                    ResOut::I32 => result,
+                    ResOut::I32 => raw_ret,
                     ResOut::Bool => {
                         let bad = self
                             .fb
                             .ins()
-                            .icmp_imm(IntCC::UnsignedGreaterThan, result, 1);
+                            .icmp_imm(IntCC::UnsignedGreaterThan, raw_ret, 1);
                         let status = self.fb.ins().iconst(types::I32, -2147483647i64);
                         self.foreign_failure_on(bad, status)?;
-                        self.fb.ins().uextend(types::I32, result)
+                        self.fb.ins().uextend(types::I32, raw_ret)
                     }
-                    ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(result, false),
-                    ResOut::U64 => checked_narrow!(result, true),
+                    ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(raw_ret, false),
+                    ResOut::U64 => checked_narrow!(raw_ret, true),
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                        return Err("wide scalar return requires `wide_scalars`".into());
+                    }
                 };
                 for buf_id in &acquired_out {
                     let mut cmt_sig = Signature::new(self.conv);
@@ -6038,8 +6158,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 };
                 let (pointee, width, align) = match lane {
                     ResOut::I32 => (types::I32, 4u32, 2u8),
+                    ResOut::U32 | ResOut::Char if res.wide_scalars => (types::I32, 4u32, 2u8),
+                    ResOut::F32 if res.wide_scalars => (types::F32, 4u32, 2u8),
                     ResOut::Bool => (types::I8, 1, 0),
                     ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => (types::I64, 8, 3),
+                    ResOut::F64 if res.wide_scalars => (types::F64, 8, 3),
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                        return Err("wide scalar fallible out requires `wide_scalars`".into());
+                    }
                 };
                 let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                     StackSlotKind::ExplicitSlot,
@@ -6055,6 +6181,67 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 // caller storage exactly once (V-04); a failure never
                 // reaches here (the transport trapped).
                 let loaded = self.fb.ins().stack_load(pointee, ss, 0);
+                if res.wide_scalars {
+                    match lane {
+                        ResOut::I32 => self.def_scalar(dst, loaded)?,
+                        ResOut::Bool => {
+                            let bad = self
+                                .fb
+                                .ins()
+                                .icmp_imm(IntCC::UnsignedGreaterThan, loaded, 1);
+                            let st = self.fb.ins().iconst(types::I32, -2147483647i64);
+                            self.foreign_failure_on(bad, st)?;
+                            let b = self.fb.ins().uextend(types::I32, loaded);
+                            self.def_scalar(dst, b)?;
+                        }
+                        ResOut::U32 | ResOut::I64 | ResOut::U64 => self.def_wide(dst, loaded)?,
+                        ResOut::F32 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I32,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                loaded,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::F64 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I64,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                loaded,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::Char => {
+                            let lo = self.fb.ins().iconst(types::I32, 0xD800);
+                            let hi = self.fb.ins().iconst(types::I32, 0xDFFF);
+                            let max = self.fb.ins().iconst(types::I32, 0x10FFFF);
+                            let ge_lo =
+                                self.fb
+                                    .ins()
+                                    .icmp(IntCC::UnsignedGreaterThanOrEqual, loaded, lo);
+                            let le_hi =
+                                self.fb
+                                    .ins()
+                                    .icmp(IntCC::UnsignedLessThanOrEqual, loaded, hi);
+                            let is_surr = self.fb.ins().band(ge_lo, le_hi);
+                            let too_big =
+                                self.fb.ins().icmp(IntCC::UnsignedGreaterThan, loaded, max);
+                            let bad = self.fb.ins().bor(is_surr, too_big);
+                            let st = self.fb.ins().iconst(types::I32, -2147483647i64);
+                            self.foreign_failure_on(bad, st)?;
+                            self.def_scalar(dst, loaded)?;
+                        }
+                        ResOut::Handle { .. } => {
+                            let narrowed = checked_narrow!(loaded, false);
+                            self.def_scalar(dst, narrowed)?;
+                        }
+                        ResOut::Void => unreachable!(),
+                    }
+                    for sh in shadows {
+                        self.copy_bytes_aligned(sh.orig, sh.shadow, sh.size, true);
+                    }
+                    return Ok(());
+                }
                 let result = match lane {
                     ResOut::I32 => loaded,
                     ResOut::Bool => {
@@ -6068,6 +6255,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(loaded, false),
                     ResOut::U64 => checked_narrow!(loaded, true),
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                        unreachable!()
+                    }
                 };
                 for buf_id in &acquired_out {
                     let mut cmt_sig = Signature::new(self.conv);

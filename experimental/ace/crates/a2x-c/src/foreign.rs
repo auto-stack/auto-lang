@@ -93,9 +93,14 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
     let ret_c = match &res.form {
         ResourceForm::Pure { ret } => match ret {
             ResOut::I32 => "int32_t".to_string(),
+            ResOut::U32 => "uint32_t".to_string(),
             ResOut::Bool => "uint8_t".to_string(),
             ResOut::I64 | ResOut::Handle { .. } => "long long".to_string(),
             ResOut::U64 => "unsigned long long".to_string(),
+            ResOut::F32 => "float".to_string(),
+            ResOut::F64 => "double".to_string(),
+            ResOut::Char => "uint32_t".to_string(),
+            ResOut::Void => "void".to_string(),
         },
         ResourceForm::Fallible { .. } => "int32_t".to_string(),
     };
@@ -138,6 +143,11 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 push(&mut out, "uint64_t");
             }
             ResKind::I64 => push(&mut out, "long long"),
+            ResKind::U32 => push(&mut out, "uint32_t"),
+            ResKind::U64 => push(&mut out, "unsigned long long"),
+            ResKind::F32 => push(&mut out, "float"),
+            ResKind::F64 => push(&mut out, "double"),
+            ResKind::Char => push(&mut out, "uint32_t"),
             ResKind::Callback { .. } => push(&mut out, "long long (*cb)(long long, long long)"),
         }
     }
@@ -147,8 +157,12 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
     {
         let c = match lane {
             ResOut::I32 => "int32_t *",
+            ResOut::U32 | ResOut::Char => "uint32_t *",
             ResOut::Bool => "uint8_t *",
             ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => "long long *",
+            ResOut::F32 => "float *",
+            ResOut::F64 => "double *",
+            ResOut::Void => unreachable!("fallible out validated non-void"),
         };
         push(&mut out, c);
     }
