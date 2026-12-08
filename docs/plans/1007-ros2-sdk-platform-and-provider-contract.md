@@ -4,10 +4,10 @@ status: executing
 feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
-updated_at: 2026-12-07
-plan_revision: 7
-current_step: 8
-total_steps: 23
+updated_at: 2026-12-08
+plan_revision: 8
+current_step: 9
+total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
 new_spec_components: [docs/specs/ros2-sdk/platform-and-provider.md, docs/specs/ros2-sdk/official-example-input.md]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r8用户裁定：同意C00设计方向（`docs/design/76-ace-external-events-views-and-linux-provider.md`，分支提交61042e832f），授权T-C01a开工；T-C00据此完成（9/23）。四项裁定见§9“r8裁定”。边界：`CompletionPorts`已提供线程安全的完成登记，执行器能否正确挂起并被唤醒由C01a证明；Linux AV是phase C首批交付范围，ROS2 SDK后续仍要对账A2R发布路径。本次确认覆盖phase C，B批实施与合并仍按原计划授权；复制计量沿Design57 DP-03/04/06，Autonix正式交付沿1012。
 
 2026-12-07 r7用户裁定：(1) A02先冻结通用基线，正式设备/业务/性能阈值留B03；(2) ROS只装在本机WSL，A类原生探针允许继续在WSL运行，既有A批证据有效；(3) 五项ACE能力缺口改为在本计划内新增phase C解决。据此A02按通用基线口径完成（8/23），新增T-C00..C05六项（设计闸门C00先行，用户确认设计后才实施代码），B批依赖改为C01–C04。本修订扩大了r2“不修改ACE核心”的授权：phase C可改ACE核心，但须先有经确认的架构设计文档、在独立worktree内实施、与ROS provider改动分离，且不绕过各ACE规范自身的review。未合并。
 
@@ -146,8 +148,9 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-A08 | A/work | A01及A03已有原生来源；本轮仅规划 | 调查并设计Image/PointCloud2原生buffer/表示转换/loan能力与copy/alloc/encode计量及加一次复制负控；原生有限试验依原授权，超范围/改ACE/系统配置停该腿；不以现有schema/小消息结果核销 | AC-DATA；V-DATA、DP-01/06/07 |
 | [x] T-A05 | A/work | A01；不依赖ACE | 核Autonix锁定ROS userspace/原生Nix方案、host/container/设备/网络/GUI与更新恢复，具名指出哪些只有静态证据及所缺候选 | AC-A/03；V-A05 |
 | [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
-| [ ] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
-| [ ] T-C01 | C/work | C00确认 | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），AV/A2R/native三lane一致，取消与代次安全；具体范围以C00设计为准 | AC-C |
+| [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
+| [ ] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
+| [ ] T-C01 | C/work | C01a结论 | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），AV/A2R/native三lane一致，取消与代次安全；具体范围以C00设计为准 | AC-C |
 | [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
@@ -169,6 +172,8 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r8交接：stage=work（phase C / C01a）；outcome=in_progress；execution_authorized=A＋phase C（可改ACE核心，C01a为不进产品的隔离探针）；merge_authorized=false；Plan保持executing 9/23。next=T-C01a。
 
 2026-12-07 r7交接：stage=design（phase C）；outcome=in_progress；Plan保持executing 8/23。A批8项全部完成（A02为通用基线口径）。用户裁定把五项ACE缺口收回本计划以phase C解决，并确认WSL可继续用于A类原生探针。next=T-C00：起草ACE能力设计文档并提交用户确认；C01–C05与B批在确认前不实施。未合并、未独立review。
 
@@ -231,6 +236,17 @@ r2授权：本轮开始A；stage=work，outcome=in_progress，execution_authoriz
 - 方向：pub/sub、service、action（goal/feedback/result/cancel）、参数、ROS时钟；Rust两端对官方py/cpp headless对端均已运行，turtlesim仅接口库存。
 - 复制目标（结构性，不是性能阈值）：接收窗口内SDK侧额外payload物化以0为目标；已知idiomatic表示为1次、RMW原生表示为0次（§9 T-A08）。loan在本机不支持。
 - 未冻结并留B03：真实传感器与设备、目标架构（x86_64/ARM64）、正式ROS/RMW发行版、采集频率/体积/延迟/吞吐/CPU/RSS预算、可用录制样本、Autonix角色。这些缺项不阻塞C阶段与B01/B02/B05。
+
+### r8用户裁定（2026-12-08，覆盖phase C）
+
+同意C00设计方向，先开始C01a。
+
+1. 同意外部线程只发信号：provider线程向宿主发布完成通知，由Auto执行器在自己的线程恢复任务。一次性完成端口至多交付一次；持续订阅使用有界队列，明确积压时的丢弃与释放规则。
+2. 同意C01a做隔离探针：验收看无丢唤醒、无重复恢复、空闲时无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则，验证同一输入轨迹可重放。若探针表明要重构调度循环，先回报证据和方案，再定C01写入范围。
+3. 接受G4首批只承诺Linux AV：C04在Aunix VM验通无ROS依赖的provider装载与调用；C05在现有WSL/Humble环境验真实ROS provider；Autonix上链接ROS的正式构建、装包与复验交1012，Linux native/A2R缺口逐项登记。
+4. 同意顺序C01a→C01→C03→C02→C04→C05，每步独立复审。C01先用小值验证等待和唤醒；C03验证只读视图跨await保活；C02再接真实provider线程。视图须明确发布成功、拒绝、取消、丢帧、会话关闭、最后一个持有者离开各由谁释放。原生缓冲可保留时测SDK段零额外载荷复制，无法保留时允许一次受计量的owned物化。
+
+本次确认覆盖phase C；B批实施与merge仍按原计划授权。
 
 ### r7用户裁定（2026-12-07）
 
