@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1297
-status: archived
+status: executing
 feature_name: 旧测试全量扫描分流与高价值回归迁入 ACE/AGE
 author: [Antigravity]
 created_at: 2026-12-08
@@ -10,8 +10,8 @@ supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/legacy-test-triage.md]
 touched_goals: [GOAL-002, GOAL-008]
 affects: [ace-migration, auto-lang, auto-ui]
-current_step: 4
-total_steps: 4
+current_step: 5
+total_steps: 9
 ---
 
 # [PLAN-1297] 旧测试全量扫描分流与高价值回归迁入 ACE/AGE
@@ -105,4 +105,12 @@ total_steps: 4
 
 ## 待澄清事项
 
-- 无（所有步骤已完成并复审通过）。
+- 无（Phase 1 已合入并复审通过）。
+
+## Phase 2：函数级深度挖掘与 auto-lang (批次 A) + auto-ui (批次 B) 批量迁入 ACE/AGE
+
+- [ ] T-05 · work · 批次 A 函数级/用例级差量扫描（cookbook 133、a2r/conformance 38、vm 506、a2r/a2c/a2ts/a2p 及语义类 Rust 旧测试文件）并产出差量台账。
+- [ ] T-06 · work · 批次 A 大规模迁入 ACE（`ace-av` 语言/cookbook/conformance/语义回归套件 + `a2x-rust`/`a2x-ts`/`a2x-python`/`a2x-c` 转译回归套件，零旧 VM/Trans 依赖）并实跑全绿。
+- [ ] T-07 · work · 批次 B `auto-ui` 全仓旧测试补全扫描（含全部 `auto-ui-runtime/src/ui_tests/` 与 `tests/`）并将高价值 UI/Session/热更新/诊断/事件生命周期用例迁入 AGE（`auto-ui/experimental/age-ace-session/tests/` 等）并实跑全绿；同步刷新 `docs/specs/ace-migration/legacy-test-triage.md`。
+- [ ] T-08 · review · 跨仓（`auto-lang` + `auto-ui`）测试验证与独立只读复审。
+- [ ] T-09 · merge · 双仓合入 `master`、归档 `PLAN-1297`、`wt-guard.ps1` 清理三仓 worktree 与 `plan-artifacts/plan-1297-p2` 清理。
