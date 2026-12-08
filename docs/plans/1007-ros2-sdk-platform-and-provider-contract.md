@@ -5,7 +5,7 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 13
+plan_revision: 14
 current_step: 11
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r14（C01-AV片3b，仍为11/24）：用户裁定——drain维持现有语义（结案）；固定组允许本阶段一次性例外（冻结提交上分段全覆盖、唯一失败须可归因于基线存量）；先补齐`ret=unit`。`ret=unit`已做到MIR边界（合同`EventUnit`、定型、bindgen、启动shim、加载器；分支提交3fac52bf74），但**源码层卡住**：语法没有“`await`作语句”，且类型化MIR禁止unit占槽而`SchedAwait`必带结果槽——需要一个不带结果槽的await指令（wire新opcode）。这是设计选择，**未擅自实施，等用户在方案A/B/C中裁定**（设计76 §10.6）。固定组未在冻结提交上重跑（冻结要等`ret=unit`定案）。未合并。
 
 2026-12-08 r13（C01-AV片3a，仍为11/24）：独立复审的12项发现中9项已处理并提交（`71faf1b63b`）。其中F1是**我对用户接受规则的偏离**：main退出后未决的外部端口此前被我置为专门的失败消息，现已改回按规则——与未应答的ask同样置Closed、等待方得到“task closed without replying”。固定组`ace-av`在`a09ff7119d`上整组仍未通过（截止超时＋1个基线存量失败），未到达的68例单独补跑68/68通过，覆盖完整但门禁仍红。**复审修复提交`71faf1b63b`之后尚未再跑固定组**。未合并。
 
@@ -182,6 +184,31 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r14交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。**停止点**：`ret=unit`的源码层需要新增MIR指令或放宽PLAN-862不变量，待用户裁定；裁定前C01-AV不标reviewed、不进C01-A2R。
+
+### r13后用户裁定（2026-12-08）
+
+1. drain维持现有语义：main退出时未决外部端口与无人应答的ask同样置Closed，等待方收到“task closed without replying”，迟到完成记DropLate。结案。
+2. 固定组允许本阶段一次性例外：代码冻结后在同一提交、同一测试配置下补跑未到达的用例；全部有终态且唯一失败可归因为基线`wave9b_1278`即接受本阶段证据。`cargo t ace-av`仍记红，超时与存量失败单独跟踪；出现新增失败先查明再放行。
+3. `ret=unit`按原范围补齐，用provider声明、bindgen与Auto `await`串一条验收用例；`ace_port_complete`仍归C02。顺序：补齐`ret=unit`→冻结提交上收齐证据并独立复审→标C01-AV已复审→C01-A2R。
+
+### C01-AV片3b收据（2026-12-08）：`ret=unit`到MIR边界
+
+**改动**（计划分支）：`3fac52bf74`——合同`Completion::EventUnit`与`SourceDecl::is_event_unit`；`source_sig`/`source_sig_readonly`对unit事件给出`Deferred(()->Unit)`；bindgen接受`form=complete_event ret=unit`（provider写`-> ()`，`()`返回仅在带宿主通道时放行），shim对unit作业固定返回0；加载器把`EventUnit`绑成Event可调用。`f1c4f53e1b`——设计76 §10.6。
+
+**设计说明**：事件条目的资源`ret`是启动status通道（i32），不是`await`到的值；`await`到的值由完成种类决定。没有给`ResOut`加Unit变体（90余处匹配且牵涉物理计划）。
+
+**结果**：`cargo test -p auto-bindgen` 24通过/0失败（新增2例：unit导入与shim；4种不匹配形状的具名拒绝）。回归：`ace-core`1327、`ace-source-query`186、合同59、`ace-av-core`184、调度20、事件用例14、真实管线2，均0失败；格式漂移与基线逐文件相同；`parser.rs`无改动。
+
+**卡点（停止）**：用户要求的验收用例“provider声明→bindgen→Auto `await`”在源码层无法成立——
+
+- `await f`作语句被CST拒绝（`source.syntax: expected statement, found await`）：调度面走CST语法项目，表达式语句起始只允许ident/true/false/int。
+- `let v = await f`过语法，但降级出的`SchedAwait`带unit结果槽，被`mir.unit-placement`拒绝（PLAN-862：unit零宽，只能是入口返回操作数）。
+
+我试过给手写解析器加await语句分派：对调度面不生效（它走CST），已撤回，未进入提交。
+
+**需要用户裁定的设计选择**（设计76 §10.6）：A 新增无结果槽的`SchedAwaitUnit`指令与opcode（含两套解析器放行await语句；A2R/native日后再接）；B 放宽`mir.unit-placement`允许零宽临时槽（改动小，但动PLAN-862不变量）；C `ret=unit`不在C01交付，登记具名缺口（`EventUnit`在合同及以下各层成立、源码层不可达）。未采纳把unit在类型层伪装成i32。
 
 2026-12-08 r13交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=在`71faf1b63b`上重跑固定组（或由用户裁定以“a09ff7119d全覆盖＋其后仅小改”为准）→C01-AV标reviewed→C01-A2R。
 
