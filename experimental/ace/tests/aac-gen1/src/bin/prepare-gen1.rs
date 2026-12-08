@@ -10,7 +10,7 @@ use ace_aac_gen1_conformance::{prepare_gen1, GEN1_EXE};
 ///   cargo run -p ace-aac-gen1-conformance --bin prepare-gen1 -- <abs-dir>
 ///
 /// Requires ACE_AAC_COLLECTIONS_LIB (absolute path of the prepared
-/// ace-collections-runtime library, profile runtime-dev). Writes
+/// ace-collections-runtime library, profile runtime-release recommended; runtime-dev also accepted). Writes
 /// `<dir>/aac1053-gen1.exe`, `<dir>/driver.manifest`. Daily tests consume
 /// the result via AAC1053_GEN1_DIR and never rebuild it.
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -222,7 +222,7 @@ fn temp_slot(slots List<List<int>>, owner int, lane int, spare List<List<int>>, 
 }
 
 fn scalar(lane int) bool {
-    return lane == integer_type() || lane == boolean_type() || exact_scalar_word(lane).len() > 0
+    return lane == integer_type() || lane == boolean_type() || lane == char_type() || lane == unit_type() || exact_scalar_word(lane).len() > 0
 }
 
 fn data_value(recs List<List<int>>, lane int) bool {
@@ -1264,7 +1264,12 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             destination_lane = text_view_type()
             slot_origin = borrow_temporary_origin()
         }
-        let dst = add_slot(slots, owner, destination_lane, temporary_slot(), slot_origin)
+        var dst = -1
+        if (slot_origin == -1 && scalar(destination_lane)) {
+            dst = temp_slot(slots, owner, destination_lane, spare, bound)
+        } else {
+            dst = add_slot(slots, owner, destination_lane, temporary_slot(), slot_origin)
+        }
         let lower_call_instruction_status = lower_call_instruction(owner, current, views, args, recs, functions, slots, blocks, instrs, operands, globals, spare, bound, try_ctx, active_hir, block_parents, view_locals, fuel, deadline, results, range, first, expr, op, lane, data, block, dst)
         if (lower_call_instruction_status == 1) { continue }
         if (lower_call_instruction_status < 0) { return lower_call_instruction_status }

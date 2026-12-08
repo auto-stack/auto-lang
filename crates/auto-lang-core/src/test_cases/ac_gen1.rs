@@ -2528,6 +2528,106 @@ mod tests {
         );
     }
 
+    #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    struct ClCheckpointEntry {
+        suite_sha256: String,
+        row: crate::test_cases::ac_gen1_receipt::ClRow,
+    }
+
+    fn env_flag_enabled(name: &str) -> bool {
+        matches!(
+            std::env::var(name).ok().as_deref().map(str::trim),
+            Some("1" | "true" | "TRUE" | "yes" | "YES")
+        )
+    }
+
+    fn cl_checkpoint_path(output: &std::path::Path, generation: &str) -> std::path::PathBuf {
+        std::env::var_os("AAC1054_CL_CHECKPOINT_FILE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| output.join(format!("{generation}-cl-checkpoint.jsonl")))
+    }
+
+    fn load_cl_checkpoint(
+        path: &std::path::Path,
+        suite_sha256: &str,
+    ) -> std::collections::BTreeMap<(String, String), crate::test_cases::ac_gen1_receipt::ClRow> {
+        let mut map = std::collections::BTreeMap::new();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return map;
+        };
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(entry) = serde_json::from_str::<ClCheckpointEntry>(trimmed) else {
+                continue;
+            };
+            if entry.suite_sha256 == suite_sha256 {
+                map.insert(
+                    (entry.row.case.clone(), entry.row.check.clone()),
+                    entry.row,
+                );
+            }
+        }
+        map
+    }
+
+    fn append_cl_checkpoint(
+        path: &std::path::Path,
+        suite_sha256: &str,
+        row: &crate::test_cases::ac_gen1_receipt::ClRow,
+    ) -> std::io::Result<()> {
+        use std::io::Write;
+        let entry = ClCheckpointEntry {
+            suite_sha256: suite_sha256.to_string(),
+            row: row.clone(),
+        };
+        let line = serde_json::to_string(&entry)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        writeln!(file, "{line}")?;
+        file.flush()
+    }
+
+    fn can_reuse_checkpoint_row(
+        prior: &crate::test_cases::ac_gen1_receipt::ClRow,
+        past_start_case: bool,
+        source_sha256: &str,
+        oracle_sha256: &str,
+    ) -> bool {
+        if past_start_case {
+            return false;
+        }
+        match prior.status.as_str() {
+            "PASS" => {
+                !source_sha256.is_empty()
+                    && !oracle_sha256.is_empty()
+                    && prior.source_sha256 == source_sha256
+                    && prior.oracle_sha256 == oracle_sha256
+            }
+            "declared_skip" | "no_paired_av_check" => true,
+            _ => false,
+        }
+    }
+
+    fn cl_receipt_output_names(generation: &str, reused_rows: usize) -> (String, String) {
+        if reused_rows > 0 {
+            (
+                format!("{generation}-cl-rows-resumed.jsonl"),
+                format!("{generation}-cl-receipt-resumed.json"),
+            )
+        } else {
+            (
+                format!("{generation}-cl-rows.jsonl"),
+                format!("{generation}-cl-receipt.json"),
+            )
+        }
+    }
+
     #[test]
     #[ignore = "manual canonical CL replay with the pinned compiler of one generation"]
     fn gen1_cl_matrix_replay() {
@@ -2579,6 +2679,33 @@ mod tests {
                 .map(|file| file.specs.len())
                 .sum::<usize>()
         );
+        let resume_enabled = env_flag_enabled("AAC1054_CL_RESUME");
+        let stop_on_fail = env_flag_enabled("AAC1054_CL_STOP_ON_FAIL");
+        let start_case = std::env::var("AAC1054_CL_START_CASE")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let checkpoint_path = cl_checkpoint_path(&output, generation);
+        let checkpoint_map = if resume_enabled {
+            load_cl_checkpoint(&checkpoint_path, &suite.suite_sha256)
+        } else {
+            if start_case.is_none() {
+                let _ = std::fs::remove_file(&checkpoint_path);
+            }
+            std::collections::BTreeMap::new()
+        };
+        let mut past_start_case = false;
+        let mut reused_rows: usize = 0;
+        let mut executed_rows: usize = 0;
+        if resume_enabled {
+            eprintln!(
+                "{generation} CL serial checkpoint resume enabled: file={} loaded={} start_case={:?} stop_on_fail={}",
+                checkpoint_path.display(),
+                checkpoint_map.len(),
+                start_case,
+                stop_on_fail
+            );
+        }
         let mut rows: Vec<ClRow> = Vec::new();
         for file in &suite.cases {
             let file_name = file
@@ -2587,6 +2714,11 @@ mod tests {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
             for spec in &file.specs {
+                if let Some(target) = start_case.as_deref() {
+                    if spec.id == target {
+                        past_start_case = true;
+                    }
+                }
                 let checks: Vec<_> = spec
                     .checks
                     .iter()
@@ -2674,6 +2806,23 @@ mod tests {
                         };
                     row.oracle_sha256 = oracle.oracle_sha256.clone();
                     row.expect = expectation_text(&oracle.completion);
+                    if resume_enabled {
+                        if let Some(prior) =
+                            checkpoint_map.get(&(spec.id.clone(), check.id.clone()))
+                        {
+                            if can_reuse_checkpoint_row(
+                                prior,
+                                past_start_case,
+                                &source_sha256,
+                                &oracle.oracle_sha256,
+                            ) {
+                                reused_rows += 1;
+                                rows.push(prior.clone());
+                                continue;
+                            }
+                        }
+                    }
+                    executed_rows += 1;
                     let scratch = tempfile::Builder::new()
                         .prefix("case-")
                         .tempdir_in(matrix_dir.path())
@@ -2732,7 +2881,39 @@ mod tests {
                             row.detail = error;
                         }
                     }
-                    rows.push(row);
+                    let _ = append_cl_checkpoint(&checkpoint_path, &suite.suite_sha256, &row);
+                    let is_failure =
+                        matches!(row.status.as_str(), "FAIL" | "named_gap" | "adapter_error");
+                    rows.push(row.clone());
+                    if stop_on_fail && is_failure {
+                        let progress = serde_json::json!({
+                            "generation": generation,
+                            "suite_sha256": suite.suite_sha256,
+                            "reused_rows": reused_rows,
+                            "executed_rows": executed_rows,
+                            "stopped_at_case": row.case,
+                            "stopped_at_check": row.check,
+                            "stopped_status": row.status,
+                            "detail": row.detail,
+                            "checkpoint_file": checkpoint_path.display().to_string(),
+                        });
+                        let _ = std::fs::write(
+                            output.join(format!("{generation}-cl-progress.json")),
+                            serde_json::to_string_pretty(&progress).unwrap_or_default(),
+                        );
+                        panic!(
+                            "CL serial stop-on-fail at {} :: {} ({}): {}\n\
+                             Checkpoint saved at {}.\n\
+                             After fixing, resume from this case with:\n  \
+                             AAC1054_CL_RESUME=1 AAC1054_CL_START_CASE={} AAC1054_CL_STOP_ON_FAIL=1",
+                            row.case,
+                            row.check,
+                            row.status,
+                            row.detail,
+                            checkpoint_path.display(),
+                            row.case
+                        );
+                    }
                 }
             }
         }
@@ -2759,24 +2940,33 @@ mod tests {
             .map(|row| serde_json::to_string(row).expect("row serialization"))
             .collect::<Vec<_>>()
             .join("\n");
+        let (rows_filename, receipt_filename) = cl_receipt_output_names(generation, reused_rows);
         std::fs::write(
-            output.join(format!("{generation}-cl-rows.jsonl")),
+            output.join(&rows_filename),
             format!("{rows_jsonl}\n"),
         )
         .expect("write the CL row ledger");
         std::fs::write(
-            output.join(format!("{generation}-cl-receipt.json")),
+            output.join(&receipt_filename),
             receipt.to_json_pretty(),
         )
         .expect("write the CL receipt");
         let adapter_errors = receipt.count_status("adapter_error");
         eprintln!(
-            "{generation} CL receipt denominator={} rows={} counts={:?} wall={:?}",
+            "{generation} CL receipt denominator={} rows={} reused={} executed={} counts={:?} wall={:?} out={}",
             receipt.denominator,
             receipt.rows_total,
+            reused_rows,
+            executed_rows,
             receipt.status_counts,
-            started.elapsed()
+            started.elapsed(),
+            receipt_filename
         );
+        if reused_rows > 0 {
+            eprintln!(
+                "NOTE: {reused_rows} row(s) reused from serial checkpoint; final certification requires a clean run with AAC1054_CL_RESUME unset so {generation}-cl-receipt.json is minted."
+            );
+        }
         // PLAN-1143 T-01: the replay judged exactly the frozen corpus — the
         // same rows, and every PASS on the corpus's own source and oracle.
         let frozen = super::freeze_corpus_manifest(&suite_path, &limits)
@@ -2839,5 +3029,84 @@ mod tests {
         if let Err(errors) = receipt.validate() {
             panic!("CL receipt is not trustworthy: {errors:#?}");
         }
+    }
+
+    fn sample_cl_row(case: &str, check: &str, status: &str, src: &str, orc: &str) -> crate::test_cases::ac_gen1_receipt::ClRow {
+        crate::test_cases::ac_gen1_receipt::ClRow {
+            case: case.into(),
+            case_file: "00_smoke.at".into(),
+            case_file_sha256: "f".repeat(64),
+            check: check.into(),
+            expect: "success".into(),
+            status: status.into(),
+            owner: String::new(),
+            phase: "run".into(),
+            code: String::new(),
+            gap_family: String::new(),
+            gap_code: String::new(),
+            channel: "unit".into(),
+            source_sha256: src.into(),
+            oracle_sha256: orc.into(),
+            evidence: Default::default(),
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn cl_checkpoint_roundtrip_and_latest_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gen3-cl-checkpoint.jsonl");
+        let suite_hash = "a".repeat(64);
+        let src = "b".repeat(64);
+        let orc = "c".repeat(64);
+
+        let fail_row = sample_cl_row("case_1", "run", "FAIL", &src, &orc);
+        let pass_row = sample_cl_row("case_1", "run", "PASS", &src, &orc);
+        let other_suite_row = sample_cl_row("case_2", "run", "PASS", &src, &orc);
+
+        append_cl_checkpoint(&path, &suite_hash, &fail_row).unwrap();
+        append_cl_checkpoint(&path, &suite_hash, &pass_row).unwrap();
+        append_cl_checkpoint(&path, &"d".repeat(64), &other_suite_row).unwrap();
+        // Simulate a truncated trailing line from an interrupted run.
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(f, "{{\"truncated\": ").unwrap();
+
+        let loaded = load_cl_checkpoint(&path, &suite_hash);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[&("case_1".into(), "run".into())].status, "PASS");
+    }
+
+    #[test]
+    fn cl_checkpoint_reuse_checks_status_hashes_and_start_case() {
+        let src = "b".repeat(64);
+        let orc = "c".repeat(64);
+        let pass = sample_cl_row("case_1", "run", "PASS", &src, &orc);
+        let fail = sample_cl_row("case_2", "run", "FAIL", &src, &orc);
+        let gap = sample_cl_row("case_3", "run", "named_gap", &src, &orc);
+        let skip = sample_cl_row("case_4", "run", "declared_skip", "", "");
+
+        assert!(can_reuse_checkpoint_row(&pass, false, &src, &orc));
+        assert!(!can_reuse_checkpoint_row(&pass, true, &src, &orc));
+        assert!(!can_reuse_checkpoint_row(&pass, false, &"e".repeat(64), &orc));
+        assert!(!can_reuse_checkpoint_row(&pass, false, &src, &"f".repeat(64)));
+        assert!(!can_reuse_checkpoint_row(&fail, false, &src, &orc));
+        assert!(!can_reuse_checkpoint_row(&gap, false, &src, &orc));
+        assert!(can_reuse_checkpoint_row(&skip, false, "", ""));
+    }
+
+    #[test]
+    fn cl_resumed_runs_never_overwrite_clean_receipt_names() {
+        assert_eq!(
+            cl_receipt_output_names("gen3", 0),
+            ("gen3-cl-rows.jsonl".into(), "gen3-cl-receipt.json".into())
+        );
+        assert_eq!(
+            cl_receipt_output_names("gen3", 5),
+            (
+                "gen3-cl-rows-resumed.jsonl".into(),
+                "gen3-cl-receipt-resumed.json".into()
+            )
+        );
     }
 }

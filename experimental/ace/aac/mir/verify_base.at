@@ -1001,7 +1001,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
     return 0
 }
 
-pub fn verify_base(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn verify_base_with_blame(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64, blame List<int>) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
     let shape = check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline)
@@ -1027,8 +1027,17 @@ pub fn verify_base(entry int, functions List<List<int>>, slots List<List<int>>, 
     owner = 0
     for (owner < count) {
         let initialized = verify_initialization(owner, paged_get(locals, owner), functions, blocks, instrs, operands, views, slot_ids, block_ids, fuel, deadline)
-        if (initialized != 0) { return initialized }
+        if (initialized != 0) {
+            if (blame.len() > 0) { blame.set(0, paged_get(functions, owner * function_stride())) }
+            return initialized
+        }
         owner = owner + 1
     }
     return 0
+}
+
+pub fn verify_base(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
+    var blame = List<int>.new()
+    blame.push(0)
+    return verify_base_with_blame(entry, functions, slots, blocks, instrs, operands, constants, texts, recs, cells, fuel, deadline, blame)
 }

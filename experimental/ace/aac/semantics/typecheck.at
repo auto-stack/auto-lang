@@ -76,10 +76,12 @@ use app.specs.spec_witness_missing
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use std.env.get
 use app.semantic_tree.next_sibling
 use app.semantic_tree.origin_of
 use app.semantic_tree.role
+use app.semantic_tree.role_is
 use app.semantic_tree.parent
 use app.semantic_tree.prefix_call
 use app.semantic_tree.row_count
@@ -177,7 +179,7 @@ fn ext_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, uses
     let ty = child_with_role(pg, ast, links, ext_row, "ty")
     if (ty < 0) { return -1 }
     let target = paged_get(uses, ty)
-    if (target < 0 || target >= row_count(ast) || (kind(pg, ast, target) != "type-item" && kind(pg, ast, target) != "enum-item")) { return -1 }
+    if (target < 0 || target >= row_count(ast) || (!kind_is(pg, ast, target, "type-item") && !kind_is(pg, ast, target, "enum-item"))) { return -1 }
     return target
 }
 
@@ -187,7 +189,7 @@ fn ext_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, uses
 fn operator_slot(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, left int, right int, symbol Str, fuel List<int>, deadline i64) int {
     if (type_kind(types, left) != nominal_kind()) { return 0 }
     let owner = type_first(types, left)
-    if (owner < 0 || owner >= row_count(ast) || kind(pg, ast, owner) != "type-item") { return 0 }
+    if (owner < 0 || owner >= row_count(ast) || !kind_is(pg, ast, owner, "type-item")) { return 0 }
     var r = 0
     for (r < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -195,7 +197,7 @@ fn operator_slot(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
             let form = parent(ast, r)
             let wrapper = parent(ast, form)
             let ext_row = parent(ast, wrapper)
-            if (ext_row >= 0 && kind(pg, ast, ext_row) == "ext-item" && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
+            if (ext_row >= 0 && kind_is(pg, ast, ext_row, "ext-item") && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
                 let nm = spelling(src, ast, decl_name(declarations, r))
                 if (nm == symbol || nm == "`" + symbol + "`") {
                     let params = call_parameter_slots(pg, ast, links, r)
@@ -242,7 +244,7 @@ fn operator_declared_lanes(pg List<int>, ast List<List<int>>, links List<List<in
             let form = parent(ast, r)
             let wrapper = parent(ast, form)
             let ext_row = parent(ast, wrapper)
-            if (ext_row >= 0 && kind(pg, ast, ext_row) == "ext-item" && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
+            if (ext_row >= 0 && kind_is(pg, ast, ext_row, "ext-item") && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
                 let nm = spelling(src, ast, decl_name(declarations, r))
                 if (nm == symbol || nm == "`" + symbol + "`") {
                     let params = call_parameter_slots(pg, ast, links, r)
@@ -266,7 +268,7 @@ pub fn operator_note(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         var token = -1
         var srow = row
         for (srow < row_count(ast) && start_of(ast, srow) < end_of(ast, row)) {
-            if (kind(pg, ast, srow) == "ident" && role(pg, ast, srow) == "member") { token = srow }
+            if (kind_is(pg, ast, srow, "ident") && role_is(pg, ast, srow, "member")) { token = srow }
             srow = srow + 1
         }
         if (token >= 0) { spelled = spelling(src, ast, token) }
@@ -332,7 +334,7 @@ fn type_param_names(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     var child = first_child(links, tp)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return -1 }
-        if (kind(pg, ast, child) == "type-param") {
+        if (kind_is(pg, ast, child, "type-param")) {
             let name = child_with_role(pg, ast, links, child, "name")
             if (name < 0) { return -1 }
             let bytes = utf8_bytes(spelling(src, ast, name))
@@ -356,14 +358,14 @@ fn concrete_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>,
     var inner = ann
     // An annotation wraps its type: the generic application rides the
     // "generic" role, a bare parameter is the plain first child.
-    if (kind(pg, ast, inner) == "ann-ty") {
+    if (kind_is(pg, ast, inner, "ann-ty")) {
         let generic = child_with_role(pg, ast, links, inner, "generic")
         if (generic >= 0) { inner = generic } else { inner = first_child(links, inner) }
         if (inner < 0) { return "" }
     }
-    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+    for (kind_is(pg, ast, inner, "type-arg") || kind_is(pg, ast, inner, "type-arg-tail")) {
         var sub = first_child(links, inner)
-        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
+        if (sub >= 0 && kind_is(pg, ast, sub, "comma")) { sub = next_sibling(links, sub) }
         if (sub < 0) { return "" }
         inner = sub
     }
@@ -450,7 +452,7 @@ fn resolve_alias_spelling(pg List<int>, ast List<List<int>>, links List<List<int
     let count = row_count(ast)
     for (row < count) {
         if (!take_step(fuel, deadline)) { return "" }
-        if (kind(pg, ast, row) == "type-item") {
+        if (kind_is(pg, ast, row, "type-item")) {
             let decl_name = child_with_role(pg, ast, links, row, "name")
             if (decl_name >= 0 && spelling(src, ast, decl_name) == name) {
                 let target = alias_target(pg, ast, links, row)
@@ -466,11 +468,11 @@ fn resolve_alias_spelling(pg List<int>, ast List<List<int>>, links List<List<int
 
 fn explicit_node_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, depth int, fuel List<int>, deadline i64) Str {
     var inner = node
-    if (kind(pg, ast, inner) == "instance-arg") {
+    if (kind_is(pg, ast, inner, "instance-arg")) {
         let ann = child_with_kind(pg, ast, links, inner, "ann-ty")
         if (ann >= 0) { inner = ann }
     }
-    if (kind(pg, ast, inner) == "ann-ty") {
+    if (kind_is(pg, ast, inner, "ann-ty")) {
         let generic = child_with_role(pg, ast, links, inner, "generic")
         if (generic >= 0) { inner = generic } else {
             let ty = child_with_role(pg, ast, links, inner, "ty")
@@ -478,13 +480,13 @@ fn explicit_node_spelling(pg List<int>, ast List<List<int>>, links List<List<int
         }
         if (inner < 0) { return "" }
     }
-    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+    for (kind_is(pg, ast, inner, "type-arg") || kind_is(pg, ast, inner, "type-arg-tail")) {
         var sub = first_child(links, inner)
-        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
+        if (sub >= 0 && kind_is(pg, ast, sub, "comma")) { sub = next_sibling(links, sub) }
         if (sub < 0) { return "" }
         inner = sub
     }
-    if (kind(pg, ast, inner) == "generic-ty") {
+    if (kind_is(pg, ast, inner, "generic-ty")) {
         let head = child_with_role(pg, ast, links, inner, "name")
         let args = child_with_role(pg, ast, links, inner, "args")
         if (head < 0 || args < 0) { return "" }
@@ -519,7 +521,7 @@ pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links Lis
     let count = row_count(ast)
     for (row < count) {
         if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
-        if (kind(pg, ast, row) == "fn-item") {
+        if (kind_is(pg, ast, row, "fn-item")) {
             let tail = child_with_kind(pg, ast, links, row, "fn-tail")
             let has_tp = tail >= 0 && child_with_role(pg, ast, links, tail, "type_params") >= 0
             if (has_tp) {
@@ -635,7 +637,7 @@ fn method_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, u
             let ty = child_with_role(pg, ast, links, at, "ty")
             if (ty >= 0) {
                 let target = paged_get(uses, ty)
-                if (target >= 0 && (kind(pg, ast, target) == "type-item" || kind(pg, ast, target) == "enum-item")) { return target }
+                if (target >= 0 && (kind_is(pg, ast, target, "type-item") || kind_is(pg, ast, target, "enum-item"))) { return target }
             }
             return -1
         }
@@ -674,8 +676,8 @@ fn postfix_borrow_target(pg List<int>, ast List<List<int>>, links List<List<int>
     let member = child_with_role(pg, ast, links, part, "member")
     if (member < 0 || spelling(src, ast, member) != wanted) { return -1 }
     var ident_row = atom
-    if (kind(pg, ast, ident_row) != "ident") { ident_row = first_child(links, ident_row) }
-    if (ident_row < 0 || kind(pg, ast, ident_row) != "ident") { return -1 }
+    if (!kind_is(pg, ast, ident_row, "ident")) { ident_row = first_child(links, ident_row) }
+    if (ident_row < 0 || !kind_is(pg, ast, ident_row, "ident")) { return -1 }
     return paged_get(uses, ident_row)
 }
 
@@ -740,7 +742,7 @@ fn list_record_index_owner(pg List<int>, ast List<List<int>>, links List<List<in
     let lane = paged_get(facts, expr)
     if (lane <= 0 || type_kind(types, lane) != nominal_kind()) { return -1 }
     let owner = type_first(types, lane)
-    if (owner >= 0 && kind(pg, ast, owner) == "type-item") { return owner }
+    if (owner >= 0 && kind_is(pg, ast, owner, "type-item")) { return owner }
     return -1
 }
 
@@ -803,7 +805,7 @@ fn annotation_head(pg List<int>, ast List<List<int>>, links List<List<int>>, ann
     var guard = 0
     for (guard < 4) {
         if (at < 0) { return -1 }
-        if (kind(pg, ast, at) == "ident") { return at }
+        if (kind_is(pg, ast, at, "ident")) { return at }
         let generic = child_with_role(pg, ast, links, at, "generic")
         if (generic >= 0) { at = generic }
         else {
@@ -819,7 +821,7 @@ fn annotation_head(pg List<int>, ast List<List<int>>, links List<List<int>>, ann
 }
 
 fn annotation_of(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
-    if (kind(pg, ast, row) == "enum-arm") { return child_with_role(pg, ast, links, row, "payload") }
+    if (kind_is(pg, ast, row, "enum-arm")) { return child_with_role(pg, ast, links, row, "payload") }
     let annotation = child_with_role(pg, ast, links, row, "ty")
     if (annotation >= 0) { return annotation }
     return child_with_role(pg, ast, links, row, "ann")
@@ -990,7 +992,7 @@ fn last_block_value(pg List<int>, ast List<List<int>>, links List<List<int>>, fa
     var child = first_child(links, row)
     var value = 0
     for (child >= 0) {
-        if (kind(pg, ast, child) == "stmt") { value = paged_get(facts, child) }
+        if (kind_is(pg, ast, child, "stmt")) { value = paged_get(facts, child) }
         child = next_sibling(links, child)
     }
     return value
@@ -1041,7 +1043,7 @@ fn conditional_element_lane(pg List<int>, ast List<List<int>>, links List<List<i
     var guard = 0
     for (guard < 4) {
         if (node < 0) { return 0 }
-        if (kind(pg, ast, node) == "age-if-expr") {
+        if (kind_is(pg, ast, node, "age-if-expr")) {
             if (child_with_kind(pg, ast, links, node, "age-if-else") >= 0) { return paged_get(facts, node) }
             let then_row = child_with_role(pg, ast, links, node, "then")
             if (then_row < 0) { return 0 }
@@ -1131,7 +1133,7 @@ fn member_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             if (enclosing_type == owner && spelling(src, ast, decl_name(declarations, row)) == name) {
                 if (category == field_decl() && !static_receiver) { return row }
                 if (category == method_decl()) {
-                    let is_static = kind(pg, ast, form) == "static-method"
+                    let is_static = kind_is(pg, ast, form, "static-method")
                     if (is_static == static_receiver) { return row }
                 }
             }
@@ -1145,9 +1147,9 @@ fn member_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             let form = parent(ast, erow)
             let wrapper = parent(ast, form)
             let ext_row = parent(ast, wrapper)
-            if (ext_row >= 0 && kind(pg, ast, ext_row) == "ext-item" && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
+            if (ext_row >= 0 && kind_is(pg, ast, ext_row, "ext-item") && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
                 if (spelling(src, ast, decl_name(declarations, erow)) == name) {
-                    let is_static = kind(pg, ast, form) == "static-method"
+                    let is_static = kind_is(pg, ast, form, "static-method")
                     if (is_static == static_receiver) { return erow }
                 }
             }
@@ -1169,7 +1171,7 @@ fn spec_member_at(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     var row = spec_row + 1
     for (row < row_count(ast) && start_of(ast, row) < end) {
         if (!take_step(fuel, deadline)) { return -1 }
-        if (kind(pg, ast, row) == "spec-member") {
+        if (kind_is(pg, ast, row, "spec-member")) {
             let name = child_with_role(pg, ast, links, row, "name")
             if (name >= 0 && spelling(src, ast, name) == wanted) {
                 let result = child_with_role(pg, ast, links, row, "ty")
@@ -1231,13 +1233,13 @@ fn member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     let member_name = spelling(src, ast, token)
     let mangled = "__operator_"
     if (member_name.len() > mangled.len() && member_name.slice(0, mangled.len()).clone() == mangled) { return operator_method_call() }
-    if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "spec-item") {
+    if (owner >= 0 && owner < row_count(ast) && kind_is(pg, ast, owner, "spec-item")) {
         return spec_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
     }
     let member = member_definition(pg, ast, links, src, declarations, uses, owner, token, static_receiver, fuel, deadline)
     if (member < 0) {
         // No own member: the type may inherit one from the specs it claims.
-        if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "type-item") {
+        if (owner >= 0 && owner < row_count(ast) && kind_is(pg, ast, owner, "type-item")) {
             return claimed_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
         }
         return member
@@ -1262,9 +1264,9 @@ pub fn projection_target(pg List<int>, ast List<List<int>>, links List<List<int>
 // A call wrapped in a `postfix` whose single step is a bare `.?`.
 fn bare_propagate_call(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) bool {
     let outer = parent(ast, call)
-    if (outer < 0 || kind(pg, ast, outer) != "postfix") { return false }
+    if (outer < 0 || !kind_is(pg, ast, outer, "postfix")) { return false }
     let tail = next_sibling(links, call)
-    if (tail < 0 || next_sibling(links, tail) >= 0 || kind(pg, ast, tail) != "postfix-tail") { return false }
+    if (tail < 0 || next_sibling(links, tail) >= 0 || !kind_is(pg, ast, tail, "postfix-tail")) { return false }
     let step = first_child(links, tail)
     if (step < 0 || next_sibling(links, step) >= 0) { return false }
     if (child_with_kind(pg, ast, links, step, "dotquestion") < 0) { return false }
@@ -1275,7 +1277,7 @@ fn bare_propagate_call(pg List<int>, ast List<List<int>>, links List<List<int>>,
 fn enum_lane(pg List<int>, ast List<List<int>>, types List<List<int>>, lane int) bool {
     if (lane <= 0 || type_kind(types, lane) != nominal_kind()) { return false }
     let owner = type_first(types, lane)
-    return owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "enum-item"
+    return owner >= 0 && owner < row_count(ast) && kind_is(pg, ast, owner, "enum-item")
 }
 
 fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
@@ -1339,23 +1341,23 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         }
         let token = child_with_role(pg, ast, links, part, "member")
         if (token < 0) { return 0 }
-        if (kind(pg, ast, token) == "r-move") {
-            if (identifier < 0 || kind(pg, ast, identifier) != "ident" || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
+        if (kind_is(pg, ast, token, "r-move")) {
+            if (identifier < 0 || !kind_is(pg, ast, identifier, "ident") || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
             return current
         }
         // PLAN-1142 T-05: `x.view` is the explicit shared borrow. It keeps the
         // receiver's lane; an owned text becomes the borrowed text lane (the
         // only lane whose borrow has a distinct wire form).
-        if (kind(pg, ast, token) == "r-view") {
-            if (identifier < 0 || kind(pg, ast, identifier) != "ident" || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
+        if (kind_is(pg, ast, token, "r-view")) {
+            if (identifier < 0 || !kind_is(pg, ast, identifier, "ident") || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
             if (current == owned_text_type()) { return text_view_type() }
             return current
         }
         // PLAN-1142 T-05: `x.mut` is the explicit mutable borrow. It keeps the
         // receiver's lane; the borrow bookkeeping (exclusivity) is verified in
         // the resource pass, not in the lane.
-        if (kind(pg, ast, token) == "mut") {
-            if (identifier < 0 || kind(pg, ast, identifier) != "ident" || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
+        if (kind_is(pg, ast, token, "mut")) {
+            if (identifier < 0 || !kind_is(pg, ast, identifier, "ident") || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
             return current
         }
         let word = child_with_role(pg, ast, links, part, "word")
@@ -1404,7 +1406,7 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         }
         if (type_kind(types, current) != nominal_kind()) { return 0 }
         let owner = type_first(types, current)
-        if (static_receiver && kind(pg, ast, owner) == "enum-item") {
+        if (static_receiver && kind_is(pg, ast, owner, "enum-item")) {
             current = enum_member_type(pg, ast, links, src, declarations, uses, facts, types, current, token, fuel, deadline)
             if (current <= 0) { return current }
             static_receiver = false
@@ -1421,7 +1423,7 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             let target = member_definition(pg, ast, links, src, declarations, uses, owner, token, static_receiver, fuel, deadline)
             if (target >= 0) {
                 var tail = target
-                if (kind(pg, ast, target) != "fn-tail") { tail = child_with_kind(pg, ast, links, target, "fn-tail") }
+                if (!kind_is(pg, ast, target, "fn-tail")) { tail = child_with_kind(pg, ast, links, target, "fn-tail") }
                 if (tail < 0 || child_with_role(pg, ast, links, tail, "type_params") < 0) { return instances_unsupported_source() }
                 return 0
             }
@@ -1633,9 +1635,9 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         let receiver = paged_get(facts, atom)
         if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
         let wrapper = parent(ast, call)
-        if (wrapper < 0 || kind(pg, ast, wrapper) != "expr" || first_child(links, wrapper) != call || next_sibling(links, call) >= 0) { return -1 }
+        if (wrapper < 0 || !kind_is(pg, ast, wrapper, "expr") || first_child(links, wrapper) != call || next_sibling(links, call) >= 0) { return -1 }
         let statement = parent(ast, wrapper)
-        if (statement < 0 || kind(pg, ast, statement) != "expr-stmt") { return -1 }
+        if (statement < 0 || !kind_is(pg, ast, statement, "expr-stmt")) { return -1 }
         if (name == "clear") {
             if (no_call_args(pg, ast, links, args)) { return unit_type() }
             return -1
@@ -1795,7 +1797,7 @@ fn single_integer_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 
 pub fn record_constructor(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, call int) int {
     var name = -1
-    if (kind(pg, ast, call) == "ctor-expr") {
+    if (kind_is(pg, ast, call, "ctor-expr")) {
         name = child_with_role(pg, ast, links, call, "ty")
     } else {
         let postfix = call_postfix(pg, ast, links, call)
@@ -1811,7 +1813,7 @@ pub fn record_constructor(pg List<int>, ast List<List<int>>, links List<List<int
     let lane = paged_get(facts, target)
     if (lane <= 0 || type_kind(types, lane) != nominal_kind()) { return -1 }
     let owner = type_first(types, lane)
-    if (kind(pg, ast, owner) != "type-item") { return -1 }
+    if (!kind_is(pg, ast, owner, "type-item")) { return -1 }
     return owner
 }
 
@@ -1834,12 +1836,12 @@ fn named_variant_constructor(pg List<int>, ast List<List<int>>, links List<List<
 
 fn is_fail_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, node int) int {
     var cur = node
-    if (cur >= 0) { if (kind(pg, ast, cur) == "expr") { cur = first_child(links, cur) } }
-    if (cur >= 0) { if (kind(pg, ast, cur) == "unary-expr") { cur = first_child(links, cur) } }
-    if (cur >= 0) { if (kind(pg, ast, cur) == "postfix-expr") { cur = first_child(links, cur) } }
-    if (cur >= 0) { if (kind(pg, ast, cur) == "atom-expr") { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind_is(pg, ast, cur, "expr")) { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind_is(pg, ast, cur, "unary-expr")) { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind_is(pg, ast, cur, "postfix-expr")) { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind_is(pg, ast, cur, "atom-expr")) { cur = first_child(links, cur) } }
     if (cur < 0) { return 0 }
-    if (kind(pg, ast, cur) != "call") { return 0 }
+    if (!kind_is(pg, ast, cur, "call")) { return 0 }
     let callee = direct_callee(pg, ast, links, cur)
     if (callee < 0) { return 0 }
     if (paged_get(uses, callee) != fail_ref() && paged_get(uses, callee) != rethrow_ref()) { return 0 }
@@ -1880,7 +1882,7 @@ fn console_print_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     let first = child_with_kind(pg, ast, links, arguments, "arg")
     if (first < 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0) { return type_argument() }
     let value = first_child(links, first)
-    if (value < 0 || kind(pg, ast, value) == "named-arg") { return type_argument() }
+    if (value < 0 || kind_is(pg, ast, value, "named-arg")) { return type_argument() }
     let lane = paged_get(facts, value)
     if (lane == 0) { return 0 }
     if (!printable_lane(lane)) { return type_argument() }
@@ -1911,7 +1913,7 @@ fn sched_expected_lane(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 return 0
             }
             var lp = parent(ast, at)
-            for (lp >= 0 && kind(pg, ast, lp) != "lambda-expr") {
+            for (lp >= 0 && !kind_is(pg, ast, lp, "lambda-expr")) {
                 lp = parent(ast, lp)
             }
             if (lp >= 0) {
@@ -2010,7 +2012,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     }
     if (node_kind == "for-range-stmt") {
         let iter = child_with_role(pg, ast, links, row, "iter")
-        if (iter < 0 || kind(pg, ast, iter) != "range-iter") { return 0 }
+        if (iter < 0 || !kind_is(pg, ast, iter, "range-iter")) { return 0 }
         let start_node = child_with_role(pg, ast, links, iter, "start")
         let end_node = child_with_role(pg, ast, links, iter, "end")
         if (start_node < 0 || end_node < 0) { return 0 }
@@ -2040,7 +2042,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (platform >= 0) { return platform_callable(platform, types, fuel, deadline) }
         if (target < 0) { return 0 }
         // The synthetic parser's member token is a resolved call name.
-        if (role(pg, ast, row) == "member" && origin_of(ast, target) == builtin_std_origin()) { return 0 }
+        if (role_is(pg, ast, row, "member") && origin_of(ast, target) == builtin_std_origin()) { return 0 }
         if (function_category(decl_category(declarations, target))) {
             return signature(pg, ast, links, facts, types, target, fuel, deadline)
         }
@@ -2105,13 +2107,13 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             var value = first_child(links, arg)
             if (value < 0 || next_sibling(links, value) >= 0) { return type_argument() }
             // The argument wraps its expression; descend to the literal.
-            for (kind(pg, ast, value) == "expr" || kind(pg, ast, value) == "unary-expr" || kind(pg, ast, value) == "postfix-expr" || kind(pg, ast, value) == "atom-expr") {
+            for (kind_is(pg, ast, value, "expr") || kind_is(pg, ast, value, "unary-expr") || kind_is(pg, ast, value, "postfix-expr") || kind_is(pg, ast, value, "atom-expr")) {
                 let sub = first_child(links, value)
                 if (sub < 0) { return type_argument() }
                 value = sub
             }
-            if (kind(pg, ast, value) == "empty-array-lit" || kind(pg, ast, value) == "cfg-empty-array-lit") { return result }
-            if (kind(pg, ast, value) != "array-lit") { return type_argument() }
+            if (kind_is(pg, ast, value, "empty-array-lit") || kind_is(pg, ast, value, "cfg-empty-array-lit")) { return result }
+            if (!kind_is(pg, ast, value, "array-lit")) { return type_argument() }
             let elems = child_with_kind(pg, ast, links, value, "array-elems")
             if (elems < 0) { return type_empty_list() }
             let element = type_first(types, result)
@@ -2133,7 +2135,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 // A conditional element names its guarded value's lane; any
                 // other element still in flight defers this check (the
                 // fixpoint revisits it once the lane lands).
-                if (kind(pg, ast, expr) == "array-conditional-elem") {
+                if (kind_is(pg, ast, expr, "array-conditional-elem")) {
                     if (lane == 0) { lane = conditional_element_lane(pg, ast, links, facts, expr) }
                     if (lane == 0) { return 0 }
                     if (lane != element) { return mismatch_list_element() }
@@ -2219,7 +2221,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         let function = enclosing_function(pg, ast, declarations, row)
         if (function < 0 || decl_category(declarations, function) != method_decl()) { return type_member() }
         let form = parent(ast, function)
-        if (kind(pg, ast, form) == "static-method") { return type_member() }
+        if (kind_is(pg, ast, form, "static-method")) { return type_member() }
         let owner = method_owner_type(pg, ast, links, uses, function)
         let token = child_with_role(pg, ast, links, row, "member")
         if (owner < 0 || token < 0) { return type_member() }
@@ -2263,8 +2265,8 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             for (stmt_row >= 0) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
                 var entry = stmt_row
-                if (kind(pg, ast, entry) == "stmt") { entry = first_child(links, entry) }
-                if (entry >= 0 && kind(pg, ast, entry) == "return-stmt") {
+                if (kind_is(pg, ast, entry, "stmt")) { entry = first_child(links, entry) }
+                if (entry >= 0 && kind_is(pg, ast, entry, "return-stmt")) {
                     let value = child_with_role(pg, ast, links, entry, "value")
                     if (value >= 0) { body_lane = paged_get(facts, value) }
                 }
@@ -2324,7 +2326,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             }
             if (uk == "return-stmt") {
                 var lp = parent(ast, up)
-                for (lp >= 0 && kind(pg, ast, lp) != "lambda-expr") {
+                for (lp >= 0 && !kind_is(pg, ast, lp, "lambda-expr")) {
                     lp = parent(ast, lp)
                 }
                 if (lp >= 0) {
@@ -2345,7 +2347,7 @@ fn enclosing_function(pg List<int>, ast List<List<int>>, declarations List<List<
     for (at >= 0) {
         // A lambda is a function of its own: its returns never belong to the
         // named function that encloses the literal.
-        if (kind(pg, ast, at) == "lambda-expr") { return -1 }
+        if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
         if (function_category(decl_category(declarations, at))) { return at }
         at = parent(ast, at)
     }
@@ -2358,10 +2360,10 @@ pub fn tail_expression(pg List<int>, ast List<List<int>>, links List<List<int>>,
     var child = first_child(links, body)
     var tail = -1
     for (child >= 0) {
-        if (kind(pg, ast, child) == "stmt") { tail = first_child(links, child) }
+        if (kind_is(pg, ast, child, "stmt")) { tail = first_child(links, child) }
         child = next_sibling(links, child)
     }
-    if (tail >= 0 && kind(pg, ast, tail) == "expr-stmt") {
+    if (tail >= 0 && kind_is(pg, ast, tail, "expr-stmt")) {
         return child_with_role(pg, ast, links, tail, "value")
     }
     return -1
@@ -2391,7 +2393,7 @@ fn format_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts L
         let arg = call_argument(pg, ast, links, child)
         if (arg >= 0) {
             let value = first_child(links, arg)
-            if (value < 0 || kind(pg, ast, value) == "named-arg") { return type_argument() }
+            if (value < 0 || kind_is(pg, ast, value, "named-arg")) { return type_argument() }
             let lane = paged_get(facts, value)
             if (lane == 0) { ready = false }
             if (lane != 0 && lane != text_view_type() && lane != owned_text_type() && !(numeric_type(lane) && lane < f32_type())) { return type_argument() }
@@ -2465,7 +2467,7 @@ fn validate_foreign_resources(pg List<int>, ast List<List<int>>, links List<List
     row = 0
     for (row < rows) {
         if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
-        if (kind(pg, ast, row) == "call") {
+        if (kind_is(pg, ast, row, "call")) {
             let at = foreign_call(pg, ast, links, uses, row)
             if (at >= 0) {
                 let arguments = call_args(pg, ast, links, row)
@@ -2582,7 +2584,7 @@ fn validate_indirect(pg List<int>, ast List<List<int>>, links List<List<int>>, f
         if (node_kind == "arg-tail") { arg = child_with_kind(pg, ast, links, child, "arg") }
         if (arg >= 0) {
             let value = first_child(links, arg)
-            if (value < 0 || chain == 0 || kind(pg, ast, value) == "named-arg") { return failure(errors, arg, type_argument()) }
+            if (value < 0 || chain == 0 || kind_is(pg, ast, value, "named-arg")) { return failure(errors, arg, type_argument()) }
             if (!fits_argument_lane(pg, ast, links, facts, value, type_first(types, chain))) { return failure(errors, value, type_argument()) }
             chain = type_second(types, chain)
         }
@@ -2643,7 +2645,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                         if (enclosing_block_or_script(pg, ast, srow) == blk && start_of(ast, srow) >= end_of(ast, qrow)) {
                             let sk = kind(pg, ast, srow)
                             // A later binding's value (any wrapper) or a bare postfix moves it.
-                            if (moved_end < 0 && (role(pg, ast, srow) == "value" || sk == "postfix-expr" || sk == "condition-postfix" || sk == "postfix") && postfix_borrow_target(pg, ast, links, src, uses, srow, "move") == viewed) {
+                            if (moved_end < 0 && (role_is(pg, ast, srow, "value") || sk == "postfix-expr" || sk == "condition-postfix" || sk == "postfix") && postfix_borrow_target(pg, ast, links, src, uses, srow, "move") == viewed) {
                                 moved_end = end_of(ast, srow)
                             }
                             if (moved_end >= 0 && start_of(ast, srow) >= moved_end && sk == "ident") {
@@ -2689,8 +2691,8 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     let first_step = next_sibling(links, atom)
                     let chained_recv = first_step >= 0 && next_sibling(links, first_step) >= 0
                     var recv_ident = atom
-                    if (recv_ident >= 0 && kind(pg, ast, recv_ident) != "ident") { recv_ident = first_child(links, recv_ident) }
-                    if (!chained_recv && recv_ident >= 0 && kind(pg, ast, recv_ident) == "ident") {
+                    if (recv_ident >= 0 && !kind_is(pg, ast, recv_ident, "ident")) { recv_ident = first_child(links, recv_ident) }
+                    if (!chained_recv && recv_ident >= 0 && kind_is(pg, ast, recv_ident, "ident")) {
                         let rdecl = paged_get(uses, recv_ident)
                         if (rdecl >= 0) {
                             let rcat = decl_category(declarations, rdecl)
@@ -2925,7 +2927,7 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     var prow = 0
     for (prow < count) {
         if (!take_step(fuel, deadline)) { return failure(errors, prow, bind_budget()) }
-        if (kind(pg, ast, prow) == "lambda-param" || kind(pg, ast, prow) == "auto-lambda-param") {
+        if (kind_is(pg, ast, prow, "lambda-param") || kind_is(pg, ast, prow, "auto-lambda-param")) {
             let ann = child_with_role(pg, ast, links, prow, "ty")
             if (ann >= 0 && paged_get(facts, prow) == 0) {
                 let lane = paged_get(facts, ann)
@@ -2941,7 +2943,7 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             let applied = apply_prototype(pg, ast, links, facts, row, paged_get(uses, row), errors, fuel, deadline)
             if (applied != 0) { return applied }
         }
-        if (kind(pg, ast, row) == "return-stmt") {
+        if (kind_is(pg, ast, row, "return-stmt")) {
             let function = enclosing_function(pg, ast, declarations, row)
             if (function >= 0) {
                 paged_set(explicit_returns, function, 1)
@@ -2968,7 +2970,7 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     // oracle's undefined parameterized type, not an unresolved
                     // inference variable.
                     let head = annotation_head(pg, ast, links, annotation)
-                    if (head >= 0 && paged_get(uses, head) < 0 && kind(pg, ast, annotation) == "ann-ty") {
+                    if (head >= 0 && paged_get(uses, head) < 0 && kind_is(pg, ast, annotation, "ann-ty")) {
                         let generic = child_with_role(pg, ast, links, annotation, "generic")
                         if (generic >= 0) { return failure(errors, annotation, undefined_type()) }
                     }

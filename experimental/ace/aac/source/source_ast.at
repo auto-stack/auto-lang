@@ -13,10 +13,16 @@ use app.syntax_cst.nfc
 use app.syntax_cst.nflags
 use app.syntax_cst.nk
 use app.syntax_program.field_name
+use app.syntax_program.find_rule_kind
+use app.syntax_program.find_token_kind
 use app.syntax_program.rule_kind
 use app.syntax_program.rule_name
+use app.syntax_program.rule_name_is
+use app.syntax_program.rule_name_len
 use app.syntax_program.token_kind
 use app.syntax_program.token_name
+use app.syntax_program.token_name_is
+use app.syntax_program.token_name_len
 use std.conv.from_int
 
 // Preorder AST rows preserve grammar kind, parent and field role, recovery
@@ -121,6 +127,45 @@ pub fn ast_kind_name(pg List<int>, kind int) Str {
     if (kind == -3) { return "call" }
     if (kind == -4) { return "postfix" }
     return "unknown"
+}
+
+pub fn ast_kind_name_len(pg List<int>, kind int) int {
+    if (kind >= rule_kind(0)) {
+        return rule_name_len(pg, kind - rule_kind(0))
+    }
+    if (kind >= token_kind(0)) {
+        return token_name_len(pg, kind - token_kind(0))
+    }
+    if (kind == -1) { return 5 }
+    if (kind == -3) { return 4 }
+    return 7
+}
+
+pub fn ast_kind_is(pg List<int>, kind int, expected Str) bool {
+    if (kind >= rule_kind(0)) {
+        return rule_name_is(pg, kind - rule_kind(0), expected)
+    }
+    if (kind >= token_kind(0)) {
+        return token_name_is(pg, kind - token_kind(0), expected)
+    }
+    if (kind == -1) { return expected == "error" }
+    if (kind == -2) { return expected == "missing" }
+    if (kind == -3) { return expected == "call" }
+    if (kind == -4) { return expected == "postfix" }
+    return expected == "unknown"
+}
+
+pub fn find_ast_kind(pg List<int>, expected Str) int {
+    let rk = find_rule_kind(pg, expected.clone())
+    if (rk >= 0) { return rk }
+    let tk = find_token_kind(pg, expected.clone())
+    if (tk >= 0) { return tk }
+    if (expected == "error") { return -1 }
+    if (expected == "missing") { return -2 }
+    if (expected == "call") { return -3 }
+    if (expected == "postfix") { return -4 }
+    if (expected == "unknown") { return -5 }
+    return -99
 }
 
 fn edge_role(pg List<int>, field int) Str {

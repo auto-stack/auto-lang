@@ -119,7 +119,7 @@ use app.instances_core.instance_unsupported
 use app.instances_core.instance_unsolved_variable
 use app.instances_core.instance_pattern_unknown_arm
 use app.instances_core.instance_not_callable
-use app.instances_expand.rewrite_range
+use app.instances_expand.rewrite_range_bytes
 use app.instances_expand.run_instance_pass
 use app.meta.fn_signature_line
 use app.meta.record_shape_line
@@ -139,7 +139,7 @@ use app.desugar_sched.sched_capture_unsupported_error
 use app.desugar_sched.ds_has_sched_syntax
 use app.desugar_source.run_pre_desugar_pass
 use app.desugar_source.run_desugar_pass
-use app.desugar_source.desugar_assemble
+use app.desugar_source.desugar_assemble_bytes
 use app.nominal_layout.type_recursive_layout_error
 use app.patterns.type_duplicate_pattern_error
 use app.patterns.type_exhaustive_error
@@ -155,6 +155,7 @@ use app.numeric_literal.literal_range
 use app.numeric_literal.literal_syntax
 use app.numeric_literal.negative_source_literal
 use app.semantic_tree.add_module_name
+use app.semantic_tree.append_paged_slice
 use app.semantic_tree.append_source
 use app.semantic_tree.build_child_index
 use app.semantic_tree.child_with_kind
@@ -212,7 +213,6 @@ use app.verify_base.invalid_mir_type
 use app.verify_base.uninitialized_mir_slot
 use app.verify_base.use_after_move_mir_slot
 use app.verify_base.ownership_required_mir
-use app.digest.utf8_bytes
 use std.conv.from_int
 use std.conv.to_int
 use std.env.get
@@ -1012,7 +1012,8 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
             module = module + 1
             continue
         }
-        var text = rewrite_range(src, lo, hi, edits, arena)
+        var bytes = paged_new()
+        if (!rewrite_range_bytes(src, lo, hi, edits, arena, bytes)) { return "ERROR resource.semantic\n" }
         if (paged_len(mod_insts) > 0) {
             var cursor = 0
             var mi = 0
@@ -1026,13 +1027,13 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
                 let inst = paged_get(mod_insts, cursor + 1 + ii)
                 let ofs = paged_get(inst_meta, inst * 2)
                 let len = paged_get(inst_meta, inst * 2 + 1)
-                text = text + "\n" + span_text(inst_texts, ofs, ofs + len)
+                paged_push(bytes, 10)
+                if (len > 0) { append_paged_slice(bytes, inst_texts, ofs, ofs + len) }
                 ii = ii + 1
             }
         }
         // Keep a root for every original module, even when its only item
         // was a template with no local demand.
-        let bytes = paged_from_flat(utf8_bytes(text))
         var rows = paged_new()
         let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
         if (parse_error.len() > 0) { return parse_error }
@@ -1071,9 +1072,8 @@ fn expand_compile_time(pg List<int>, src List<List<int>>, ast List<List<int>>, b
         let lo = paged_get(bases, module)
         var hi = paged_len(src)
         if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
-        let text = rewrite_range(src, lo, hi, edits, arena)
-        if (text.len() == 0) { return "ERROR resource.semantic\n" }
-        let bytes = paged_from_flat(utf8_bytes(text))
+        var bytes = paged_new()
+        if (!rewrite_range_bytes(src, lo, hi, edits, arena, bytes) || paged_len(bytes) == 0) { return "ERROR resource.semantic\n" }
         var rows = paged_new()
         let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
         if (parse_error.len() > 0) { return parse_error }
@@ -1313,8 +1313,7 @@ fn module_has_range_edits(edits List<List<int>>, lo int, hi int) bool {
     for (i < paged_len(edits) / 4) {
         let start = paged_get(edits, i * 4)
         let end = paged_get(edits, i * 4 + 1)
-        if (start >= hi) { return false }
-        if (end > lo) { return true }
+        if (start < hi && end > lo) { return true }
         i = i + 1
     }
     return false
@@ -1373,9 +1372,8 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
             module = module + 1
             continue
         }
-        let text = desugar_assemble(src, lo, hi, edits, arena, mod_extras, extras_arena, module)
-        if (text.len() == 0) { return "ERROR resource.semantic\n" }
-        let bytes = paged_from_flat(utf8_bytes(text))
+        var bytes = paged_new()
+        if (!desugar_assemble_bytes(src, lo, hi, edits, arena, mod_extras, extras_arena, module, bytes) || paged_len(bytes) == 0) { return "ERROR resource.semantic\n" }
         var rows = paged_new()
         let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
         if (parse_error.len() > 0) { return parse_error }

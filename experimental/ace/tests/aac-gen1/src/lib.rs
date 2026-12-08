@@ -470,31 +470,39 @@ pub fn prepare_gen1(
     }
     let tool_id = String::from_utf8(tool.stdout)?;
 
-    let product = compile_gen1().map_err(|e| format!("compile whole AAC subject S: {e}"))?;
-    let built = ace_native::driver::MnDriver::ephemeral()
-        .build_hosted_collections_checked(
-            &product.compiled.checked,
-            "d_main",
-            &root.join("build"),
-            runtime,
-            &runtime_identity,
-            1053,
-        )
-        .map_err(|e| format!("link Gen1 native AAC: {e:?}"))?;
+    let compile_only = std::env::var("ACE_PREPARE_GEN1_COMPILE_ONLY")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
     let exe = root.join(GEN1_EXE);
-    std::fs::copy(&built.exe_path, &exe)?;
-    let manifest = format!(
-        "{}\n{}\n{}\n{}",
-        fingerprint_of(GEN1_MAIN_SOURCE, gen1_modules()),
-        blake3::hash(&std::fs::read(&exe)?),
-        runtime_identity,
-        tool_id,
-    );
-    std::fs::write(root.join(DRIVER_MANIFEST), manifest)?;
+    if !compile_only {
+        let product = compile_gen1().map_err(|e| format!("compile whole AAC subject S: {e}"))?;
+        let built = ace_native::driver::MnDriver::ephemeral()
+            .build_hosted_collections_checked(
+                &product.compiled.checked,
+                "d_main",
+                &root.join("build"),
+                runtime,
+                &runtime_identity,
+                1053,
+            )
+            .map_err(|e| format!("link Gen1 native AAC: {e:?}"))?;
+        std::fs::copy(&built.exe_path, &exe)?;
+        let manifest = format!(
+            "{}\n{}\n{}\n{}",
+            fingerprint_of(GEN1_MAIN_SOURCE, gen1_modules()),
+            blake3::hash(&std::fs::read(&exe)?),
+            runtime_identity,
+            tool_id,
+        );
+        std::fs::write(root.join(DRIVER_MANIFEST), manifest)?;
+    }
 
     let compile = match compile_gen1_compile() {
         Ok(product) => Some(product),
         Err(err) => {
+            if compile_only {
+                return Err(format!("compile-only Gen1 compile_gen1_compile failed: {err}").into());
+            }
             // Named, non-silent degradation: the shared A2R emitter
             // currently rejects the AAC pipeline set (see the function's
             // NOTE and PLAN-1053 §10). The boot exe and its manifest are
@@ -530,12 +538,24 @@ pub fn prepare_gen1(
     // The whole subject can exhaust the stage deadline in rustc's default
     // unoptimized build. Keep debug assertions and overflow checks in the
     // A2R runtime while optimizing the compiler's execution.
-    let rustc_args = [
+    let incr_flag = std::env::var("ACE_PREPARE_GEN1_RUSTC_INCR")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| {
+            let _ = std::fs::create_dir_all(&p);
+            format!("incremental={}", p.display())
+        });
+    let mut rustc_args: Vec<&str> = vec![
         "--edition", "2021", "-C", "link-arg=/STACK:16777216", "-C", "opt-level=1",
         "-C", "debug-assertions=yes", "-C", "overflow-checks=yes",
     ];
+    if let Some(ref flag) = incr_flag {
+        rustc_args.push("-C");
+        rustc_args.push(flag.as_str());
+    }
     let output = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-        .args(rustc_args)
+        .args(&rustc_args)
         .arg("main.rs")
         .arg("-o")
         .arg(&cexe)
@@ -596,8 +616,14 @@ pub fn prepare_gen1(
     if let Err(err) = compile_prep {
         let _ = std::fs::remove_file(root.join(COMPILE_MANIFEST));
         let _ = std::fs::remove_file(root.join(COMPILE_EXE));
+        if compile_only {
+            return Err(format!("compile-only prepare_gen1 failed: {err}").into());
+        }
         eprintln!("aac1053-compile preparation SKIPPED (named external blocker): {err}");
     }
+    }
+    if compile_only {
+        return Ok(root.join(COMPILE_EXE));
     }
     Ok(exe)
 }

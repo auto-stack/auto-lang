@@ -156,7 +156,7 @@ fn run(
         .chain(ace_core::source::packages::stdlib_sys_files())
     {
         let module = stem.strip_suffix(".at").unwrap_or(&stem).to_string();
-        if is_linux_platform_module(&module) {
+        if is_non_windows_platform_module(&module) {
             continue;
         }
         std::fs::write(std_dir.join(format!("{module}.at")), source.as_bytes())
@@ -746,6 +746,10 @@ fn is_linux_platform_module(module: &str) -> bool {
     module.starts_with("sysplat_lnx")
 }
 
+fn is_non_windows_platform_module(module: &str) -> bool {
+    is_linux_platform_module(module) || module.starts_with("sysplat_mac")
+}
+
 fn check_boot_exit(observed: i32) -> Result<(), (&'static str, String)> {
     let expected = ace_aac_gen1_conformance::expected_boot_reduction();
     if observed != expected {
@@ -941,6 +945,16 @@ mod tests {
             assert!(
                 !is_linux_platform_module(windows),
                 "{windows} is not a Linux platform module"
+            );
+            assert!(
+                !super::is_non_windows_platform_module(windows),
+                "{windows} is a Windows-compatible module"
+            );
+        }
+        for mac in ["sysplat_mac", "sysplat_mac_proc"] {
+            assert!(
+                super::is_non_windows_platform_module(mac),
+                "{mac} must be dropped on Windows lane"
             );
         }
     }

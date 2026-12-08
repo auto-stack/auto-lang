@@ -36,6 +36,7 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.row_count
@@ -160,10 +161,10 @@ fn collect_method_templates(pg List<int>, ast List<List<int>>, links List<List<i
                                 for (child >= 0) {
                                     if (!take_step(fuel, deadline)) { return bind_budget() }
                                     var param = child
-                                    if (kind(pg, ast, child) == "type-param-tail") {
+                                    if (kind_is(pg, ast, child, "type-param-tail")) {
                                         param = child_with_kind(pg, ast, links, child, "type-param")
                                     }
-                                    if (param >= 0 && kind(pg, ast, param) == "type-param") {
+                                    if (param >= 0 && kind_is(pg, ast, param, "type-param")) {
                                         let pname = child_with_role(pg, ast, links, param, "name")
                                         if (pname < 0) { return instance_arity() }
                                         let const_kw = child_with_role(pg, ast, links, param, "const_kw")
@@ -262,7 +263,7 @@ fn is_declared_type_name(pg List<int>, ast List<List<int>>, links List<List<int>
 
 fn resolve_type_name_from_ann(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ann int) Str {
     var inner = ann
-    if (kind(pg, ast, inner) == "ann-ty" || kind(pg, ast, inner) == "ret-ty") {
+    if (kind_is(pg, ast, inner, "ann-ty") || kind_is(pg, ast, inner, "ret-ty")) {
         let gen = child_with_role(pg, ast, links, inner, "generic")
         if (gen >= 0) { inner = gen } else {
             let word = child_with_role(pg, ast, links, inner, "word")
@@ -272,7 +273,7 @@ fn resolve_type_name_from_ann(pg List<int>, ast List<List<int>>, links List<List
             }
         }
     }
-    if (kind(pg, ast, inner) == "generic-ty") {
+    if (kind_is(pg, ast, inner, "generic-ty")) {
         let ghead = child_with_role(pg, ast, links, inner, "name")
         if (ghead >= 0) { return spelling(src, ast, ghead) }
         return ""
@@ -290,7 +291,7 @@ fn resolve_receiver_expr(pg List<int>, ast List<List<int>>, links List<List<int>
         if (ck == "atom-expr" || ck == "condition-atom" || ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "condition-postfix" || ck == "condition-expr") {
             let fc = first_child(links, cur)
             if (fc < 0) { return "" }
-            if (kind(pg, ast, fc) == "lparen") {
+            if (kind_is(pg, ast, fc, "lparen")) {
                 let inner = next_sibling(links, fc)
                 if (inner >= 0) { cur = inner; unwrap = unwrap + 1; continue }
             }
@@ -311,8 +312,8 @@ fn resolve_receiver_expr(pg List<int>, ast List<List<int>>, links List<List<int>
             let atom = first_child(links, pf)
             if (atom >= 0) {
                 var head = atom
-                if (kind(pg, ast, head) == "atom-expr" || kind(pg, ast, head) == "condition-atom") { head = first_child(links, head) }
-                if (head >= 0 && kind(pg, ast, head) == "ident") {
+                if (kind_is(pg, ast, head, "atom-expr") || kind_is(pg, ast, head, "condition-atom")) { head = first_child(links, head) }
+                if (head >= 0 && kind_is(pg, ast, head, "ident")) {
                     let hname = spelling(src, ast, head)
                     if (is_declared_type_name(pg, ast, links, src, hname.clone())) { return hname }
                 }
@@ -324,7 +325,7 @@ fn resolve_receiver_expr(pg List<int>, ast List<List<int>>, links List<List<int>
         if (nm == "self") {
             let owner = enclosing_owner_decl(pg, ast, cur)
             if (owner >= 0) {
-                if (kind(pg, ast, owner) == "ext-item") {
+                if (kind_is(pg, ast, owner, "ext-item")) {
                     let ty = child_with_role(pg, ast, links, owner, "ty")
                     if (ty >= 0) { return spelling(src, ast, ty) }
                 } else {
@@ -346,7 +347,7 @@ fn resolve_receiver_expr(pg List<int>, ast List<List<int>>, links List<List<int>
                 for (stmt >= 0) {
                     if (start_of(ast, stmt) >= pos) { break }
                     var decl = stmt
-                    if (kind(pg, ast, stmt) == "stmt") {
+                    if (kind_is(pg, ast, stmt, "stmt")) {
                         let inner = first_child(links, stmt)
                         if (inner >= 0) { decl = inner }
                     }
@@ -416,7 +417,7 @@ fn solve_method_explicit_iargs(pg List<int>, ast List<List<int>>, links List<Lis
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         var entry = child
-        if (kind(pg, ast, child) == "instance-arg-tail" || kind(pg, ast, child) == "const-arg-tail") {
+        if (kind_is(pg, ast, child, "instance-arg-tail") || kind_is(pg, ast, child, "const-arg-tail")) {
             entry = child_with_kind(pg, ast, links, child, "instance-arg")
         }
         if (entry >= 0) {
@@ -517,7 +518,7 @@ fn infer_method_arg_code(pg List<int>, ast List<List<int>>, links List<List<int>
             if (head >= 0) {
                 let inner = first_child(links, head)
                 let step = next_sibling(links, head)
-                if (inner >= 0 && kind(pg, ast, inner) == "str-lit" && step >= 0 && kind(pg, ast, step) == "postfix-step") {
+                if (inner >= 0 && kind_is(pg, ast, inner, "str-lit") && step >= 0 && kind_is(pg, ast, step, "postfix-step")) {
                     let m = child_with_role(pg, ast, links, step, "member")
                     if (m >= 0 && spelling(src, ast, m) == "clone") { return ty_owned_text() }
                 }
@@ -553,7 +554,7 @@ fn materialize_method_ext(pg List<int>, ast List<List<int>>, links List<List<int
     let count = mtpl_field(mtpls, mtpl, 7)
     var edits = paged_new()
     var arena = paged_new()
-    let nm_ofs = push_bytes(arena, concrete)
+    let nm_ofs = push_bytes(arena, concrete.clone())
     if (insert_edit(edits, start_of(ast, name_tok), end_of(ast, name_tok), nm_ofs, concrete.len(), fuel, deadline) != 0) { return "" }
     if (insert_edit(edits, start_of(ast, tp_node), end_of(ast, tp_node), 0, 0, fuel, deadline) != 0) { return "" }
     let tail = mtpl_field(mtpls, mtpl, 1)
@@ -573,7 +574,7 @@ fn materialize_method_ext(pg List<int>, ast List<List<int>>, links List<List<int
                 for (p < count) {
                     if (mdecl_kind(m_order, mtpl, p) == tp_type() && text == spelling(src, ast, mdecl_name(m_names, mtpl, p))) {
                         let ctype = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, p))
-                        let cofs = push_bytes(arena, ctype)
+                        let cofs = push_bytes(arena, ctype.clone())
                         if (insert_edit(edits, rs, re, cofs, ctype.len(), fuel, deadline) != 0) { return "" }
                     }
                     p = p + 1
@@ -585,7 +586,7 @@ fn materialize_method_ext(pg List<int>, ast List<List<int>>, links List<List<int
                 for (p < count) {
                     if (mdecl_kind(m_order, mtpl, p) == tp_const() && text == spelling(src, ast, mdecl_name(m_names, mtpl, p))) {
                         let cval = from_int(paged_get(values, p))
-                        let cofs = push_bytes(arena, cval)
+                        let cofs = push_bytes(arena, cval.clone())
                         if (insert_edit(edits, rs, re, cofs, cval.len(), fuel, deadline) != 0) { return "" }
                     }
                     p = p + 1
@@ -594,7 +595,7 @@ fn materialize_method_ext(pg List<int>, ast List<List<int>>, links List<List<int
             if (rs >= body_lo && rk == "postfix-step") {
                 let member = child_with_role(pg, ast, links, row, "member")
                 if (member >= 0 && spelling(src, ast, member) == orig_name) {
-                    let cofs = push_bytes(arena, concrete)
+                    let cofs = push_bytes(arena, concrete.clone())
                     if (insert_edit(edits, start_of(ast, member), end_of(ast, member), cofs, concrete.len(), fuel, deadline) != 0) { return "" }
                     let iargs = child_with_role(pg, ast, links, row, "iargs")
                     if (iargs >= 0) {
@@ -644,7 +645,7 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 if (pfk == "postfix-tail") {
                     if (row == first_child(links, pf)) {
                         outer_pf = parent(ast, pf)
-                        if (outer_pf >= 0 && kind(pg, ast, outer_pf) == "postfix") { recv_node = first_child(links, outer_pf) }
+                        if (outer_pf >= 0 && kind_is(pg, ast, outer_pf, "postfix")) { recv_node = first_child(links, outer_pf) }
                     } else {
                         var scan = first_child(links, pf)
                         for (scan >= 0 && scan != row) {
@@ -654,7 +655,7 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
                     }
                     if (iargs < 0 && next_sibling(links, row) < 0 && outer_pf >= 0 && next_sibling(links, pf) < 0) {
                         let up = parent(ast, outer_pf)
-                        if (up >= 0 && kind(pg, ast, up) == "call") { call_row = up }
+                        if (up >= 0 && kind_is(pg, ast, up, "call")) { call_row = up }
                     }
                 } else {
                     var scan = first_child(links, pf)
@@ -664,21 +665,21 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
                     }
                     if (iargs < 0 && next_sibling(links, row) < 0) {
                         var up = parent(ast, pf)
-                        for (up >= 0 && (kind(pg, ast, up) == "unary-expr" || kind(pg, ast, up) == "condition-unary")) {
+                        for (up >= 0 && (kind_is(pg, ast, up, "unary-expr") || kind_is(pg, ast, up, "condition-unary"))) {
                             up = parent(ast, up)
                         }
-                        if (up >= 0 && kind(pg, ast, up) == "call") { call_row = up }
+                        if (up >= 0 && kind_is(pg, ast, up, "call")) { call_row = up }
                     }
                 }
                 if (recv_node >= 0 && recv_node != row) {
                     var static_recv = false
                     var owner_name = ""
                     var inner = recv_node
-                    if (kind(pg, ast, inner) == "atom-expr" || kind(pg, ast, inner) == "condition-atom") {
+                    if (kind_is(pg, ast, inner, "atom-expr") || kind_is(pg, ast, inner, "condition-atom")) {
                         let fc = first_child(links, inner)
                         if (fc >= 0) { inner = fc }
                     }
-                    if (kind(pg, ast, inner) == "ident") {
+                    if (kind_is(pg, ast, inner, "ident")) {
                         let nm = spelling(src, ast, inner)
                         if (is_declared_type_name(pg, ast, links, src, nm.clone())) {
                             static_recv = true
@@ -729,11 +730,11 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
                                         var ac = first_child(links, cargs)
                                         for (ac >= 0) {
                                             var anode = -1
-                                            if (kind(pg, ast, ac) == "arg") { anode = ac }
-                                            if (kind(pg, ast, ac) == "arg-tail") { anode = child_with_kind(pg, ast, links, ac, "arg") }
+                                            if (kind_is(pg, ast, ac, "arg")) { anode = ac }
+                                            if (kind_is(pg, ast, ac, "arg-tail")) { anode = child_with_kind(pg, ast, links, ac, "arg") }
                                             if (anode >= 0) {
                                                 var av = first_child(links, anode)
-                                                if (av >= 0 && kind(pg, ast, av) == "named-arg") { av = child_with_role(pg, ast, links, av, "value") }
+                                                if (av >= 0 && kind_is(pg, ast, av, "named-arg")) { av = child_with_role(pg, ast, links, av, "value") }
                                                 if (av >= 0) { paged_push(arg_vals, av) }
                                             }
                                             ac = next_sibling(links, ac)
@@ -816,18 +817,18 @@ pub fn run_method_pass(pg List<int>, ast List<List<int>>, links List<List<int>>,
             ui = ui + 2
         }
         if (!seen) {
-            let uofs = push_bytes(uniq_arena, full_key)
+            let uofs = push_bytes(uniq_arena, full_key.clone())
             paged_push(uniq_names, uofs)
             paged_push(uniq_names, full_key.len())
             let ext_text = materialize_method_ext(pg, ast, links, src, mtpls, m_order, m_names, mtpl, vals, rec_dir, rec_arena, fuel, deadline)
             if (ext_text.len() == 0) { return instance_arity() }
-            let ofs = push_bytes(inst_texts, ext_text)
+            let ofs = push_bytes(inst_texts, ext_text.clone())
             paged_push(inst_meta, ofs)
             paged_push(inst_meta, ext_text.len())
             paged_push(inst_mod, mtpl_field(mtpls, mtpl, 8))
             lines.push("METHOD " + full_key)
         }
-        let cofs = push_bytes(arena, cname)
+        let cofs = push_bytes(arena, cname.clone())
         let ins = insert_edit(edits, start_of(ast, member), end_of(ast, member), cofs, cname.len(), fuel, deadline)
         if (ins != 0) { return ins }
         if (is_exp == 1 && lp >= 0 && start_of(ast, lp) > end_of(ast, member)) {

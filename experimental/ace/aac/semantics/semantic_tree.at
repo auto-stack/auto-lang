@@ -9,7 +9,9 @@ use app.source_ast.ast_end
 use app.source_ast.ast_field
 use app.source_ast.ast_flags
 use app.source_ast.ast_kind
+use app.source_ast.ast_kind_is
 use app.source_ast.ast_kind_name
+use app.source_ast.ast_kind_name_len
 use app.source_ast.ast_origin
 use app.source_ast.ast_parent
 use app.source_ast.ast_source
@@ -22,6 +24,8 @@ use app.syntax_frontend.parse_cst_for_semantics
 use app.syntax_frontend.str_to_bytes
 use app.syntax_fstr.project_format_text
 use app.syntax_program.field_name
+use app.syntax_program.field_name_is
+use app.syntax_program.field_name_len
 use std.bytes.decode_utf8
 use std.text.split
 
@@ -33,8 +37,16 @@ pub fn end_of(ast List<List<int>>, row int) int { return paged_get(ast, row * as
 pub fn flags_of(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_flags()) }
 pub fn origin_of(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_origin()) }
 
+pub fn kind_code(ast List<List<int>>, row int) int {
+    return paged_get(ast, row * ast_stride() + ast_kind())
+}
+
 pub fn kind(pg List<int>, ast List<List<int>>, row int) Str {
     return ast_kind_name(pg, paged_get(ast, row * ast_stride() + ast_kind()))
+}
+
+pub fn kind_is(pg List<int>, ast List<List<int>>, row int, expected Str) bool {
+    return ast_kind_is(pg, paged_get(ast, row * ast_stride() + ast_kind()), expected)
 }
 
 pub fn role(pg List<int>, ast List<List<int>>, row int) Str {
@@ -43,23 +55,73 @@ pub fn role(pg List<int>, ast List<List<int>>, row int) Str {
     return field_name(pg, field)
 }
 
+pub fn role_is(pg List<int>, ast List<List<int>>, row int, expected Str) bool {
+    let field = paged_get(ast, row * ast_stride() + ast_field())
+    if (field < 0) { return expected == "" }
+    return field_name_is(pg, field, expected)
+}
+
 pub fn span_text(src List<List<int>>, start int, end int) Str {
-    var bytes = List<int>.new()
-    var offset = start
-    for (offset < end) {
-        bytes.push(paged_get(src, offset))
-        offset = offset + 1
+    if (end <= start) { return "" }
+    if (end - start <= 32768) {
+        var bytes = List<int>.new()
+        var offset = start
+        for (offset < end) {
+            bytes.push(paged_get(src, offset))
+            offset = offset + 1
+        }
+        let decoded = decode_utf8(bytes)
+        is decoded {
+            Some(text) -> { return text }
+            None -> {}
+        }
+        return ""
     }
-    let decoded = decode_utf8(bytes)
-    is decoded {
-        Some(text) -> { return text }
-        None -> {}
+    var out = ""
+    var pos = start
+    for (pos < end) {
+        var chunk_end = pos + 32768
+        if (chunk_end > end) {
+            chunk_end = end
+        } else {
+            var back = 0
+            for (back < 3 && chunk_end > pos) {
+                let b = paged_get(src, chunk_end)
+                if (b >= 128 && b < 192) {
+                    chunk_end = chunk_end - 1
+                    back = back + 1
+                } else {
+                    break
+                }
+            }
+        }
+        var bytes = List<int>.new()
+        var offset = pos
+        for (offset < chunk_end) {
+            bytes.push(paged_get(src, offset))
+            offset = offset + 1
+        }
+        let decoded = decode_utf8(bytes)
+        is decoded {
+            Some(text) -> { out = out + text }
+            None -> { return "" }
+        }
+        pos = chunk_end
     }
-    return ""
+    return out
 }
 
 pub fn spelling(src List<List<int>>, ast List<List<int>>, row int) Str {
     return span_text(src, start_of(ast, row), end_of(ast, row))
+}
+
+pub fn append_paged_slice(dst List<List<int>>, src List<List<int>>, start int, end int) int {
+    var offset = start
+    for (offset < end) {
+        paged_push(dst, paged_get(src, offset))
+        offset = offset + 1
+    }
+    return 0
 }
 
 // Module names share a length-prefixed byte directory in source-id order.
@@ -136,18 +198,26 @@ pub fn first_child(links List<List<int>>, row int) int { return paged_get(links,
 pub fn next_sibling(links List<List<int>>, row int) int { return paged_get(links, row * 2 + 1) }
 
 pub fn child_with_role(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, name Str) int {
+    let nlen = name.len()
     var child = first_child(links, row)
     for (child >= 0) {
-        if (role(pg, ast, child) == name) { return child }
+        let field = paged_get(ast, child * ast_stride() + ast_field())
+        if (field < 0) {
+            if (nlen == 0) { return child }
+        } else {
+            if (field_name_len(pg, field) == nlen && field_name_is(pg, field, name.clone())) { return child }
+        }
         child = next_sibling(links, child)
     }
     return -1
 }
 
 pub fn child_with_kind(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, name Str) int {
+    let nlen = name.len()
     var child = first_child(links, row)
     for (child >= 0) {
-        if (kind(pg, ast, child) == name) { return child }
+        let k = paged_get(ast, child * ast_stride() + ast_kind())
+        if (ast_kind_name_len(pg, k) == nlen && ast_kind_is(pg, k, name.clone())) { return child }
         child = next_sibling(links, child)
     }
     return -1
@@ -158,11 +228,11 @@ pub fn child_with_kind(pg List<int>, ast List<List<int>>, links List<List<int>>,
 pub fn prefix_call(pg List<int>, ast List<List<int>>, row int) int {
     var child = row
     var enclosing = parent(ast, child)
-    for (enclosing >= 0 && role(pg, ast, child) == "operand") {
+    for (enclosing >= 0 && role_is(pg, ast, child, "operand")) {
         child = enclosing
         enclosing = parent(ast, child)
     }
-    if (enclosing >= 0 && kind(pg, ast, enclosing) == "call") { return enclosing }
+    if (enclosing >= 0 && kind_is(pg, ast, enclosing, "call")) { return enclosing }
     return -1
 }
 

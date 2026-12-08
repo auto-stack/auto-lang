@@ -50,6 +50,7 @@ use app.instances_types.nested_application
 use app.instances_types.run_type_pass
 use app.instances_types.single_param_template
 use app.instances_methods.run_method_pass
+use app.semantic_tree.append_paged_slice
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
@@ -145,6 +146,27 @@ fn apply_edits_range(src List<List<int>>, lo int, hi int, edits List<List<int>>,
 // Public entry for the driver: rewrite one module's byte range.
 pub fn rewrite_range(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>) Str {
     return apply_edits_range(src, lo, hi, edits, arena)
+}
+
+pub fn rewrite_range_bytes(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>, out List<List<int>>) bool {
+    var cursor = lo
+    var i = 0
+    let n = paged_len(edits) / edit_stride()
+    for (i < n) {
+        let start = paged_get(edits, i * edit_stride())
+        let end = paged_get(edits, i * edit_stride() + 1)
+        let ofs = paged_get(edits, i * edit_stride() + 2)
+        let len = paged_get(edits, i * edit_stride() + 3)
+        if (end <= lo) { i = i + 1; continue }
+        if (start >= hi) { break }
+        if (start < lo || end > hi || start < cursor) { return false }
+        append_paged_slice(out, src, cursor, start)
+        if (len > 0) { append_paged_slice(out, arena, ofs, ofs + len) }
+        cursor = end
+        i = i + 1
+    }
+    append_paged_slice(out, src, cursor, hi)
+    return true
 }
 
 // ---------------------------------------------------------------------------
@@ -582,7 +604,7 @@ fn blank_stale_template_imports(pg List<int>, ast List<List<int>>, src List<List
         let rk = kind(pg, ast, row)
         if ((rk == "use-item" || rk == "use-item-p") && source_id(ast, row) != tpl_mod) {
             let text = span_text(src, start_of(ast, row), end_of(ast, row))
-            if (use_matches_template_module(text, full_mod, tpl_name)) {
+            if (use_matches_template_module(text, full_mod.clone(), tpl_name.clone())) {
                 let inserted = insert_edit(edits, start_of(ast, row), end_of(ast, row), 0, 0, fuel, deadline)
                 if (inserted != 0) { return inserted }
             }

@@ -21,9 +21,11 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.role
+use app.semantic_tree.role_is
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
 use app.semantic_tree.span_text
@@ -149,11 +151,11 @@ fn dg_mangle_ty(raw Str) Str {
 fn dg_iter_elem_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) Str {
     if (row < 0) { return "" }
     var tilde_row = row
-    if (kind(pg, ast, tilde_row) != "tilde-ty") {
+    if (!kind_is(pg, ast, tilde_row, "tilde-ty")) {
         let ch = first_child(links, tilde_row)
-        if (ch >= 0 && kind(pg, ast, ch) == "tilde-ty") { tilde_row = ch }
+        if (ch >= 0 && kind_is(pg, ast, ch, "tilde-ty")) { tilde_row = ch }
     }
-    if (kind(pg, ast, tilde_row) != "tilde-ty") { return "" }
+    if (!kind_is(pg, ast, tilde_row, "tilde-ty")) { return "" }
     let raw = dg_trim(span_text(src, start_of(ast, tilde_row), end_of(ast, tilde_row)))
     if (raw.len() > 7 && raw.slice(0, 6).clone() == "~Iter<" && raw.slice(raw.len() - 1, raw.len()).clone() == ">") {
         return dg_norm_ty(raw.slice(6, raw.len() - 1).clone())
@@ -179,9 +181,9 @@ fn dg_is_borrowed_param(pg List<int>, ast List<List<int>>, links List<List<int>>
     var is_move = false
     var mc = first_child(links, param_row)
     for (mc >= 0) {
-        if (role(pg, ast, mc) == "mode") {
-            if (kind(pg, ast, mc) == "mut") { is_mut = true }
-            if (kind(pg, ast, mc) == "move") { is_move = true }
+        if (role_is(pg, ast, mc, "mode")) {
+            if (kind_is(pg, ast, mc, "mut")) { is_mut = true }
+            if (kind_is(pg, ast, mc, "move")) { is_move = true }
         }
         mc = next_sibling(links, mc)
     }
@@ -200,7 +202,7 @@ fn dg_has_direct_yield(pg List<int>, ast List<List<int>>, root int) bool {
     let hi = end_of(ast, root)
     var r = root + 1
     for (r < row_count(ast)) {
-        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi && kind(pg, ast, r) == "yield-stmt") {
+        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi && kind_is(pg, ast, r, "yield-stmt")) {
             var direct = true
             var anc = parent(ast, r)
             for (anc >= 0 && anc != root) {
@@ -220,7 +222,7 @@ fn dg_row_uses_ident(pg List<int>, ast List<List<int>>, src List<List<int>>, roo
     let hi = end_of(ast, root)
     var r = root
     for (r < row_count(ast)) {
-        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi && kind(pg, ast, r) == "ident") {
+        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi && kind_is(pg, ast, r, "ident")) {
             if (spelling(src, ast, r) == ident_nm) { return true }
         }
         r = r + 1
@@ -234,8 +236,8 @@ fn dg_direct_call_name(pg List<int>, ast List<List<int>>, links List<List<int>>,
     let atom = first_child(links, pf)
     if (atom < 0 || next_sibling(links, atom) >= 0) { return "" }
     var hd = atom
-    if (kind(pg, ast, hd) == "atom-expr" || kind(pg, ast, hd) == "condition-atom") { hd = first_child(links, hd) }
-    if (hd < 0 || kind(pg, ast, hd) != "ident") { return "" }
+    if (kind_is(pg, ast, hd, "atom-expr") || kind_is(pg, ast, hd, "condition-atom")) { hd = first_child(links, hd) }
+    if (hd < 0 || !kind_is(pg, ast, hd, "ident")) { return "" }
     return spelling(src, ast, hd)
 }
 
@@ -272,7 +274,7 @@ fn dg_is_direct_for_in_iter(pg List<int>, ast List<List<int>>, links List<List<i
 fn dg_inner_stmt(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
     var cur = row
     var hops = 0
-    for (hops < 4 && cur >= 0 && kind(pg, ast, cur) == "stmt") {
+    for (hops < 4 && cur >= 0 && kind_is(pg, ast, cur, "stmt")) {
         let ch = first_child(links, cur)
         if (ch < 0) { break }
         cur = ch
@@ -719,7 +721,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
     // Phase A1: Validate every yield-stmt is directly inside a generator fn.
     r = 0
     for (r < row_count(ast)) {
-        if (kind(pg, ast, r) == "yield-stmt") {
+        if (kind_is(pg, ast, r, "yield-stmt")) {
             var anc = parent(ast, r)
             var enc_fn = -1
             for (anc >= 0) {
@@ -773,7 +775,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
             var si = 0
             for (si < stmts.len()) {
                 let s0 = stmts.get(si)
-                if (kind(pg, ast, s0) == "yield-stmt" || dg_has_direct_yield(pg, ast, s0)) {
+                if (kind_is(pg, ast, s0, "yield-stmt") || dg_has_direct_yield(pg, ast, s0)) {
                     first_yield_idx = si
                     break
                 }
@@ -803,7 +805,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
             let gname = dg_str_at(fn_names, fn_names_arena, fi)
             var cr = 0
             for (cr < row_count(ast)) {
-                if (kind(pg, ast, cr) == "call" && dg_direct_call_name(pg, ast, links, src, cr) == gname) {
+                if (kind_is(pg, ast, cr, "call") && dg_direct_call_name(pg, ast, links, src, cr) == gname) {
                     if (!dg_is_direct_for_in_iter(pg, ast, links, cr)) {
                         return gen_borrow_escape_error()
                     }
@@ -854,20 +856,28 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
         let elem_ty = dg_str_at(grp_elems, grp_elems_arena, gi)
         let mangle = dg_str_at(grp_mangle, grp_mangle_arena, gi)
         let owner_mod = grp_owner_mod.get(gi)
-        var rec_fields = "gen_id int; st int"
-        var next_arms = ""
-        var close_arms = ""
-        var total_fields_before = paged_new()
-        var total_fields_arena = paged_new()
-        var total_tys = paged_new()
-        var total_tys_arena = paged_new()
-        var total_fcount = 0
+        dg_phase_b1_compile_group(pg, ast, links, src, edits, arena, mod_extras, extras_arena, gi, elem_ty, mangle, owner_mod, fn_rows, fn_is_gen, fn_is_scoped, fn_group, fuel, deadline)
+        gi = gi + 1
+    }
 
-        // First pass over generators in group `gi` to collect all persistent fields
-        var gen_k = 0
-        var gen_field_start = List<int>.new()
-        var gen_field_end = List<int>.new()
-        fi = 0
+    var iter_var_names = paged_new()
+    var iter_var_arena = paged_new()
+    var iter_var_grp = List<int>.new()
+    let iv_count = dg_phase_b2_b3_imports_and_types(pg, ast, links, src, edits, arena, fn_rows, fn_group, fn_names, fn_names_arena, grp_elems, grp_elems_arena, grp_mangle, grp_mangle_arena, grp_owner_mod, grp_count, iter_var_names, iter_var_arena, iter_var_grp, fuel, deadline)
+
+    var hdr_los = List<int>.new()
+    var hdr_his = List<int>.new()
+    dg_phase_b4_for_in(pg, ast, links, src, edits, arena, fn_rows, fn_is_scoped, fn_group, fn_names, fn_names_arena, grp_mangle, grp_mangle_arena, iter_var_names, iter_var_arena, iter_var_grp, iv_count, hdr_los, hdr_his, fuel, deadline)
+
+    return dg_phase_b4_postfix_calls(pg, ast, links, src, edits, arena, fn_rows, fn_names, fn_names_arena, grp_mangle, grp_mangle_arena, iter_var_names, iter_var_arena, iter_var_grp, iv_count, hdr_los, hdr_his, fuel, deadline)
+}
+
+fn dg_phase_b1_collect_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, gi int, fn_rows List<int>, fn_is_gen List<int>, fn_is_scoped List<int>, fn_group List<int>, total_fields_before List<List<int>>, total_fields_arena List<List<int>>, total_tys List<List<int>>, total_tys_arena List<List<int>>, gen_field_start List<int>, gen_field_end List<int>) Str {
+    var rec_fields = "gen_id int; st int"
+    var total_fcount = 0
+    // First pass over generators in group `gi` to collect all persistent fields
+    var gen_k = 0
+    var fi = 0
         for (fi < fn_rows.len()) {
             if (fn_group.get(fi) != gi || fn_is_gen.get(fi) == 0) {
                 gen_field_start.push(0)
@@ -996,15 +1006,10 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
             gen_k = gen_k + 1
             fi = fi + 1
         }
+    return rec_fields
+}
 
-        // Second pass: compile state machines and rewrite generator functions
-        gen_k = 0
-        fi = 0
-        for (fi < fn_rows.len()) {
-            if (fn_group.get(fi) != gi || fn_is_gen.get(fi) == 0) {
-                fi = fi + 1
-                continue
-            }
+fn dg_phase_b1_compile_one_gen(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fi int, gen_k int, elem_ty Str, mangle Str, total_fcount int, fn_rows List<int>, fn_is_scoped List<int>, total_fields_before List<List<int>>, total_fields_arena List<List<int>>, total_tys List<List<int>>, total_tys_arena List<List<int>>, gen_field_start List<int>, gen_field_end List<int>, next_meta List<List<int>>, next_arena List<List<int>>, close_meta List<List<int>>, close_arena List<List<int>>, fuel List<int>, deadline i64) int {
             let fstart = gen_field_start.get(fi)
             let fend = gen_field_end.get(fi)
             let frow = fn_rows.get(fi)
@@ -1054,14 +1059,14 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
             var fin_arena = paged_new()
             var states_meta = paged_new()
             var states_arena = paged_new()
-            var close_meta = paged_new()
-            var close_arena = paged_new()
+            var close_meta_loc = paged_new()
+            var close_arena_loc = paged_new()
             var buf = paged_new()
             var buf_arena = paged_new()
             paged_push(buf, dg_push_str(buf_arena, ""))
             paged_push(buf, 0)
 
-            dg_compile_stmts(pg, ast, links, src, stmts, body_start, stmts.len(), mangle.clone(), elem_ty.clone(), gen_k, lifted_names, lifted_names_arena, lifted_tys, lifted_tys_arena, lcount, fin_texts, fin_arena, 0, -1, -1, cur_st, states_meta, states_arena, close_meta, close_arena, buf, buf_arena, next_state_id, has_yield_out)
+            dg_compile_stmts(pg, ast, links, src, stmts, body_start, stmts.len(), mangle.clone(), elem_ty.clone(), gen_k, lifted_names, lifted_names_arena, lifted_tys, lifted_tys_arena, lcount, fin_texts, fin_arena, 0, -1, -1, cur_st, states_meta, states_arena, close_meta_loc, close_arena_loc, buf, buf_arena, next_state_id, has_yield_out)
 
             // Final terminal state
             let raw_final = dg_str_at(buf, buf_arena, 0)
@@ -1113,7 +1118,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
                     }
                     // Replace `it.push(__IterS_<M>(gen_k, ` -> insert pre_def after nxt, and post_def before `))`
                     // Actually, it's cleaner to just do it inside `dg_compile_stmts`? No, string insert on `it.push(__IterS_` is trivial:
-                    let marker = "it.push(__IterS_" + mangle + "(" + from_int(gen_k) + ", "
+                    let marker = "it.push(__IterS_" + mangle.clone() + "(" + from_int(gen_k) + ", "
                     if (pre_def.len() > 0) {
                         // find `, ` after nxt
                         var p = 0
@@ -1143,23 +1148,23 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
                 si2 = si2 + 1
             }
             n_arm = n_arm + "return None\n}\n}\n"
-            next_arms = next_arms + n_arm
+            dg_push_record(next_meta, next_arena, n_arm)
 
             // Close arms for gen_k
-            let num_close = paged_len(close_meta) / 3
+            let num_close = paged_len(close_meta_loc) / 3
             if (num_close > 0) {
                 var c_arm = "if (__s.gen_id == " + from_int(gen_k) + ") {\n" + unpack
                 var ci2 = 0
                 for (ci2 < num_close) {
-                    let csid = paged_get(close_meta, ci2 * 3)
-                    let cofs = paged_get(close_meta, ci2 * 3 + 1)
-                    let clen = paged_get(close_meta, ci2 * 3 + 2)
-                    let ccode = span_text(close_arena, cofs, cofs + clen)
+                    let csid = paged_get(close_meta_loc, ci2 * 3)
+                    let cofs = paged_get(close_meta_loc, ci2 * 3 + 1)
+                    let clen = paged_get(close_meta_loc, ci2 * 3 + 2)
+                    let ccode = span_text(close_arena_loc, cofs, cofs + clen)
                     c_arm = c_arm + "if (__st == " + from_int(csid) + ") { if (true) { " + ccode + " }; return }\n"
                     ci2 = ci2 + 1
                 }
                 c_arm = c_arm + "return\n}\n"
-                close_arms = close_arms + c_arm
+                dg_push_record(close_meta, close_arena, c_arm)
             }
 
             // Rewrite generator function signature & body
@@ -1243,11 +1248,44 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
                 }
             }
 
-            let new_body = "{\nvar __it = List<__IterS_" + mangle + ">.new()\n__it.push(__IterS_" + mangle + "(" + init_ctor + "))\nreturn __it\n}"
+            let new_body = "{\nvar __it = List<__IterS_" + mangle.clone() + ">.new()\n__it.push(__IterS_" + mangle + "(" + init_ctor + "))\nreturn __it\n}"
             dg_insert_edit(edits, arena, start_of(ast, body), end_of(ast, body), new_body, fuel, deadline)
+            return 0
+}
 
-            gen_k = gen_k + 1
+fn dg_phase_b1_compile_group(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, gi int, elem_ty Str, mangle Str, owner_mod int, fn_rows List<int>, fn_is_gen List<int>, fn_is_scoped List<int>, fn_group List<int>, fuel List<int>, deadline i64) int {
+        var total_fields_before = paged_new()
+        var total_fields_arena = paged_new()
+        var total_tys = paged_new()
+        var total_tys_arena = paged_new()
+        var gen_field_start = List<int>.new()
+        var gen_field_end = List<int>.new()
+        let rec_fields = dg_phase_b1_collect_fields(pg, ast, links, src, gi, fn_rows, fn_is_gen, fn_is_scoped, fn_group, total_fields_before, total_fields_arena, total_tys, total_tys_arena, gen_field_start, gen_field_end)
+        let total_fcount = paged_len(total_fields_before) / 2
+        var next_meta = paged_new()
+        var next_arena = paged_new()
+        var close_meta = paged_new()
+        var close_arena = paged_new()
+        var gen_k = 0
+        var fi = 0
+        for (fi < fn_rows.len()) {
+            if (fn_group.get(fi) == gi && fn_is_gen.get(fi) != 0) {
+                dg_phase_b1_compile_one_gen(pg, ast, links, src, edits, arena, fi, gen_k, elem_ty.clone(), mangle.clone(), total_fcount, fn_rows, fn_is_scoped, total_fields_before, total_fields_arena, total_tys, total_tys_arena, gen_field_start, gen_field_end, next_meta, next_arena, close_meta, close_arena, fuel, deadline)
+                gen_k = gen_k + 1
+            }
             fi = fi + 1
+        }
+        var next_arms = ""
+        var ni = 0
+        for (ni < paged_len(next_meta) / 2) {
+            next_arms = next_arms + dg_str_at(next_meta, next_arena, ni)
+            ni = ni + 1
+        }
+        var close_arms = ""
+        var ci = 0
+        for (ci < paged_len(close_meta) / 2) {
+            close_arms = close_arms + dg_str_at(close_meta, close_arena, ci)
+            ci = ci + 1
         }
 
         // Emit `__IterS_<M>`, `__iter_<M>_next`, `__iter_<M>_close` into owner_mod
@@ -1266,14 +1304,16 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
         close_fn = close_fn + close_arms
         close_fn = close_fn + "}\n"
         dg_append_extra(mod_extras, extras_arena, owner_mod, type_def + next_fn + close_fn)
-        gi = gi + 1
-    }
+        return 0
+}
 
+fn dg_phase_b2_b3_imports_and_types(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fn_rows List<int>, fn_group List<int>, fn_names List<List<int>>, fn_names_arena List<List<int>>, grp_elems List<List<int>>, grp_elems_arena List<List<int>>, grp_mangle List<List<int>>, grp_mangle_arena List<List<int>>, grp_owner_mod List<int>, grp_count int, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iter_var_grp List<int>, fuel List<int>, deadline i64) int {
     // Phase B2: Cross-module imports: if module M2 has `use M1.<gen_fn>`, import `__IterS_<M>`, `__iter_<M>_next`, `__iter_<M>_close` from M1.
     var mod_uses_added = paged_new()
-    r = 0
+    var r = 0
+    var fi = 0
     for (r < row_count(ast)) {
-        if (kind(pg, ast, r) == "use-item" || kind(pg, ast, r) == "use-item-p") {
+        if (kind_is(pg, ast, r, "use-item") || kind_is(pg, ast, r, "use-item-p")) {
             let umod = source_id(ast, r)
             let utxt = span_text(src, start_of(ast, r), end_of(ast, r))
             fi = 0
@@ -1315,16 +1355,16 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
     // Phase B3: Rewrite all `tilde-ty` `~Iter<E>` -> `List<__IterS_<M>>` and strip `move` on `~Iter` params.
     r = 0
     for (r < row_count(ast)) {
-        if (kind(pg, ast, r) == "tilde-ty") {
+        if (kind_is(pg, ast, r, "tilde-ty")) {
             let elem = dg_iter_elem_text(pg, ast, links, src, r)
             if (elem.len() > 0) {
                 let mangle = dg_mangle_ty(elem)
                 dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "List<__IterS_" + mangle + ">", fuel, deadline)
                 let pr = parent(ast, r)
-                if (pr >= 0 && kind(pg, ast, pr) == "param") {
+                if (pr >= 0 && kind_is(pg, ast, pr, "param")) {
                     var mc = first_child(links, pr)
                     for (mc >= 0) {
-                        if (role(pg, ast, mc) == "mode" && kind(pg, ast, mc) == "move") {
+                        if (role_is(pg, ast, mc, "mode") && kind_is(pg, ast, mc, "move")) {
                             dg_insert_edit(edits, arena, start_of(ast, mc), end_of(ast, mc), "", fuel, deadline)
                         }
                         mc = next_sibling(links, mc)
@@ -1336,16 +1376,13 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
     }
 
     // Collect all iterator variable names -> group index
-    var iter_var_names = paged_new()
-    var iter_var_arena = paged_new()
-    var iter_var_grp = List<int>.new()
     var iv_count = 0
     r = 0
     for (r < row_count(ast)) {
         let rk = kind(pg, ast, r)
         if (rk == "param") {
             let pty = child_with_role(pg, ast, links, r, "ty")
-            if (pty >= 0 && kind(pg, ast, pty) == "tilde-ty") {
+            if (pty >= 0 && kind_is(pg, ast, pty, "tilde-ty")) {
                 let elem = dg_iter_elem_text(pg, ast, links, src, pty)
                 if (elem.len() > 0) {
                     let pnm = child_with_role(pg, ast, links, r, "name")
@@ -1384,14 +1421,16 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
         }
         r = r + 1
     }
+    return iv_count
+}
 
+fn dg_phase_b4_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fn_rows List<int>, fn_is_scoped List<int>, fn_group List<int>, fn_names List<List<int>>, fn_names_arena List<List<int>>, grp_mangle List<List<int>>, grp_mangle_arena List<List<int>>, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iter_var_grp List<int>, iv_count int, hdr_los List<int>, hdr_his List<int>, fuel List<int>, deadline i64) int {
     // Phase B4: First rewrite `for x in iter_expr { body }` into non-overlapping Header + Footer edits,
     // then strip `.move` on iterator variables/calls and rewrite `it.next()` / `it.close()` outside rewritten headers!
-    var hdr_los = List<int>.new()
-    var hdr_his = List<int>.new()
-    r = 0
+    var r = 0
+    var fi = 0
     for (r < row_count(ast)) {
-        if (kind(pg, ast, r) == "for-in-stmt") {
+        if (kind_is(pg, ast, r, "for-in-stmt")) {
             let var_n = child_with_role(pg, ast, links, r, "var")
             let iter_n = child_with_role(pg, ast, links, r, "iter")
             let body_n = child_with_role(pg, ast, links, r, "body")
@@ -1446,7 +1485,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
                         var call_n = iter_n
                         var cr2 = iter_n
                         for (cr2 < row_count(ast)) {
-                            if (start_of(ast, cr2) >= start_of(ast, iter_n) && end_of(ast, cr2) <= end_of(ast, iter_n) && kind(pg, ast, cr2) == "call") {
+                            if (start_of(ast, cr2) >= start_of(ast, iter_n) && end_of(ast, cr2) <= end_of(ast, iter_n) && kind_is(pg, ast, cr2, "call")) {
                                 call_n = cr2
                                 break
                             }
@@ -1557,8 +1596,12 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
         }
         r = r + 1
     }
+    return 0
+}
 
-    r = 0
+fn dg_phase_b4_postfix_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fn_rows List<int>, fn_names List<List<int>>, fn_names_arena List<List<int>>, grp_mangle List<List<int>>, grp_mangle_arena List<List<int>>, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iter_var_grp List<int>, iv_count int, hdr_los List<int>, hdr_his List<int>, fuel List<int>, deadline i64) int {
+    var r = 0
+    var fi = 0
     for (r < row_count(ast)) {
         var in_hdr = false
         var hi_i = 0
@@ -1572,13 +1615,13 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
         if (rk == "postfix-expr") {
             let pa = first_child(links, r)
             let ps = next_sibling(links, pa)
-            if (pa >= 0 && ps >= 0 && kind(pg, ast, ps) == "postfix-step" && next_sibling(links, ps) < 0) {
+            if (pa >= 0 && ps >= 0 && kind_is(pg, ast, ps, "postfix-step") && next_sibling(links, ps) < 0) {
                 let mtok = child_with_role(pg, ast, links, ps, "member")
-                if (mtok >= 0 && (kind(pg, ast, mtok) == "move" || kind(pg, ast, mtok) == "r-move")) {
+                if (mtok >= 0 && (kind_is(pg, ast, mtok, "move") || kind_is(pg, ast, mtok, "r-move"))) {
                     var pid = pa
-                    if (kind(pg, ast, pid) == "atom-expr") { pid = first_child(links, pid) }
+                    if (kind_is(pg, ast, pid, "atom-expr")) { pid = first_child(links, pid) }
                     var strip_mv = false
-                    if (pid >= 0 && kind(pg, ast, pid) == "ident") {
+                    if (pid >= 0 && kind_is(pg, ast, pid, "ident")) {
                         let vnm = spelling(src, ast, pid)
                         var vi = 0
                         for (vi < iv_count) {
@@ -1586,7 +1629,7 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
                             vi = vi + 1
                         }
                     }
-                    if (!strip_mv && pid >= 0 && kind(pg, ast, pid) == "call") {
+                    if (!strip_mv && pid >= 0 && kind_is(pg, ast, pid, "call")) {
                         let cnm = dg_direct_call_name(pg, ast, links, src, pid)
                         if (cnm.len() > 0) {
                             fi = 0
@@ -1607,10 +1650,10 @@ pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int
             if (pf >= 0) {
                 let pa = first_child(links, pf)
                 let ps = next_sibling(links, pa)
-                if (pa >= 0 && ps >= 0 && kind(pg, ast, ps) == "postfix-step" && next_sibling(links, ps) < 0) {
+                if (pa >= 0 && ps >= 0 && kind_is(pg, ast, ps, "postfix-step") && next_sibling(links, ps) < 0) {
                     var pid = pa
-                    if (kind(pg, ast, pid) == "atom-expr") { pid = first_child(links, pid) }
-                    if (pid >= 0 && kind(pg, ast, pid) == "ident") {
+                    if (kind_is(pg, ast, pid, "atom-expr")) { pid = first_child(links, pid) }
+                    if (pid >= 0 && kind_is(pg, ast, pid, "ident")) {
                         let vnm = spelling(src, ast, pid)
                         var vgrp = -1
                         var vi = 0

@@ -513,7 +513,7 @@ fn abc_encoder_reserves_preflight_and_paged_flat_coexistence_before_materializat
                 end: 1
             }
         );
-        ace_av_core::contract::MAX_INPUT_BYTES / 16
+        ace_av_core::contract::MAX_ABC_INPUT_BYTES / 16
     ];
     let (rejected, _, peak) = memory(|| ace_av_core::encode_abc(&module));
     assert!(matches!(
@@ -557,8 +557,8 @@ fn foreign_decode_reserves_typed_models_and_validation_coexistence_before_deseri
     let decoded = decoded.unwrap();
     ace_av_core::verify_mir(&decoded.module).unwrap();
     assert!(peak > 0 && peak <= ace_av_core::contract::MAX_DECODED_MODULE_BYTES);
-    let over = pressure_wire(4);
-    assert!(over.len() < ace_av_core::contract::MAX_INPUT_BYTES);
+    let over = pressure_wire(8);
+    assert!(over.len() < ace_av_core::contract::MAX_ABC_INPUT_BYTES);
     let (rejected, _, peak) = memory(|| ace_av_core::decode_abc(&over));
     eprintln!(
         "foreign_decode_resource accepted_peak={accepted_peak} rejected_peak={peak} cap={}",
@@ -625,8 +625,8 @@ fn shared_decode_allowance_is_checked_before_capability_and_call_tables() {
         peak <= 128 << 10,
         "call arguments escaped the allowance: {peak}"
     );
-    // A host cannot enlarge the original 16MiB by supplying a larger number.
-    let over = pressure_wire(4);
+    // A host cannot enlarge the original 32MiB by supplying a larger number.
+    let over = pressure_wire(8);
     assert!(matches!(
         decode_abc_limited(&over, usize::MAX),
         Err(AbcDecodeError::Resource {

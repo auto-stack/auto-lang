@@ -13,11 +13,13 @@ use app.semantic_tree.find_module_name
 use app.semantic_tree.first_child
 use app.semantic_tree.flags_of
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use app.semantic_tree.module_package_at
 use app.semantic_tree.next_sibling
 use app.semantic_tree.origin_of
 use app.semantic_tree.parent
 use app.semantic_tree.role
+use app.semantic_tree.role_is
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
 use app.semantic_tree.span_text
@@ -94,7 +96,7 @@ pub fn first_param_word(pg List<int>, ast List<List<int>>, links List<List<int>>
             if (target >= 0) {
                 var inner = first_child(links, target)
                 if (inner < 0) { inner = target }
-                if (kind(pg, ast, inner) != "ident") {
+                if (!kind_is(pg, ast, inner, "ident")) {
                     let word_child = first_child(links, inner)
                     if (word_child >= 0) { inner = word_child }
                 }
@@ -123,7 +125,7 @@ pub fn method_has_mut_receiver(pg List<int>, ast List<List<int>>, links List<Lis
 pub fn param_is_mut(pg List<int>, ast List<List<int>>, links List<List<int>>, param_row int) bool {
     var c = first_child(links, param_row)
     for (c >= 0) {
-        if (role(pg, ast, c) == "mode" && kind(pg, ast, c) == "mut") { return true }
+        if (role_is(pg, ast, c, "mode") && kind_is(pg, ast, c, "mut")) { return true }
         c = next_sibling(links, c)
     }
     return false
@@ -145,7 +147,7 @@ pub fn builtin_std_origin() int { return 1 }
 pub fn u64_parse_member(pg List<int>, ast List<List<int>>, src List<List<int>>, row int) bool {
     let start = start_of(ast, row)
     if (end_of(ast, row) - start != 9 || paged_get(src, start) != 112) { return false }
-    return role(pg, ast, row) == "member" && kind(pg, ast, row) == "ident" && spelling(src, ast, row) == "parse_u64"
+    return role_is(pg, ast, row, "member") && kind_is(pg, ast, row, "ident") && spelling(src, ast, row) == "parse_u64"
 }
 
 // A declaration is indexed by the source AST row. Each lexical scope has
@@ -313,13 +315,13 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 let scope = decl_scope(pg, ast, links, scopes, row, node_kind)
                 var index = -1
                 if (scope >= 0) {
-                    if (node_kind == function_decl() && (kind(pg, ast, scope) == "type-item" || kind(pg, ast, scope) == "ext-item" || kind(pg, ast, scope) == "enum-item")) { node_kind = method_decl() }
+                    if (node_kind == function_decl() && (kind_is(pg, ast, scope, "type-item") || kind_is(pg, ast, scope, "ext-item") || kind_is(pg, ast, scope, "enum-item"))) { node_kind = method_decl() }
                     index = paged_get(heads, scope)
                 }
-                if (node_kind == method_decl() && kind(pg, ast, name) == "op-name" && scope >= 0 && kind(pg, ast, scope) == "type-item") {
+                if (node_kind == method_decl() && kind_is(pg, ast, name, "op-name") && scope >= 0 && kind_is(pg, ast, scope, "type-item")) {
                     return fail(errors, name, operator_method_parse_error())
                 }
-                let overloaded_op = node_kind == method_decl() && kind(pg, ast, name) == "op-name" && scope >= 0 && kind(pg, ast, scope) == "ext-item"
+                let overloaded_op = node_kind == method_decl() && kind_is(pg, ast, name, "op-name") && scope >= 0 && kind_is(pg, ast, scope, "ext-item")
                 if (overloaded_op) {
                     // Two slots of one operator are distinct only by their
                     // right operand's type.
@@ -395,8 +397,8 @@ pub fn promote_module_script(pg List<int>, ast List<List<int>>, links List<List<
                 var child = first_child(links, row)
                 for (child >= 0) {
                     var entry = child
-                    if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
-                    if (entry >= 0 && (kind(pg, ast, entry) == "fn-item" || kind(pg, ast, entry) == "nested-fn-stmt") && module_main_name(pg, ast, links, src, declarations, entry)) { root_defines_main = true }
+                    if (kind_is(pg, ast, child, "stmt")) { entry = first_child(links, child) }
+                    if (entry >= 0 && (kind_is(pg, ast, entry, "fn-item") || kind_is(pg, ast, entry, "nested-fn-stmt")) && module_main_name(pg, ast, links, src, declarations, entry)) { root_defines_main = true }
                     child = next_sibling(links, child)
                 }
             }
@@ -405,13 +407,13 @@ pub fn promote_module_script(pg List<int>, ast List<List<int>>, links List<List<
     }
     row = 0
     for (row < row_count(ast)) {
-        if (origin_of(ast, row) == 0 && kind(pg, ast, row) == "script-item") {
+        if (origin_of(ast, row) == 0 && kind_is(pg, ast, row, "script-item")) {
             let sid = source_id(ast, row)
             var child = first_child(links, row)
             var defines_main = sid == 0 && root_defines_main
             for (child >= 0) {
                 var entry = child
-                if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
+                if (kind_is(pg, ast, child, "stmt")) { entry = first_child(links, child) }
                 if (entry >= 0) {
                     let entry_form = kind(pg, ast, entry)
                     if ((entry_form == "fn-item" || entry_form == "nested-fn-stmt") && module_main_name(pg, ast, links, src, declarations, entry)) { defines_main = true }
@@ -425,7 +427,7 @@ pub fn promote_module_script(pg List<int>, ast List<List<int>>, links List<List<
             if (defines_main) {
                 child = first_child(links, row)
                 for (child >= 0) {
-                    if (kind(pg, ast, child) == "stmt") {
+                    if (kind_is(pg, ast, child, "stmt")) {
                         let entry = first_child(links, child)
                         let entry_form = kind(pg, ast, entry)
                         // Only a statement-level binding is promoted: an
@@ -475,7 +477,7 @@ fn visible(pg List<int>, ast List<List<int>>, declarations List<List<int>>, decl
     if (category == local_let_decl() || category == local_var_decl()) {
         // PLAN-1068 T-14: a for-in binding is declared at the loop row whose
         // own end is after the body; gate on the binding name's end instead.
-        if (kind(pg, ast, decl) == "for-in-stmt" || kind(pg, ast, decl) == "for-range-stmt" || kind(pg, ast, decl) == "catch-clause") {
+        if (kind_is(pg, ast, decl, "for-in-stmt") || kind_is(pg, ast, decl, "for-range-stmt") || kind_is(pg, ast, decl, "catch-clause")) {
             return end_of(ast, decl_name(declarations, decl)) <= start_of(ast, occurrence)
         }
         return end_of(ast, decl) <= start_of(ast, occurrence)
@@ -736,14 +738,14 @@ fn qualified_ref(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
     let postfix = parent(ast, atom)
     if (postfix < 0) { return bind_unresolved() }
     let step = next_sibling(links, atom)
-    if (step < 0 || kind(pg, ast, step) != "postfix-step") { return bind_unresolved() }
+    if (step < 0 || !kind_is(pg, ast, step, "postfix-step")) { return bind_unresolved() }
     let first_member = child_with_role(pg, ast, links, step, "member")
     if (first_member < 0) { return bind_unresolved() }
     var module_token = row
     var export_token = first_member
     var package = module_package_at(modules, source_id(ast, row))
     let next = next_sibling(links, step)
-    if (next >= 0 && kind(pg, ast, next) == "postfix-step") {
+    if (next >= 0 && kind_is(pg, ast, next, "postfix-step")) {
         let second_member = child_with_role(pg, ast, links, next, "member")
         if (second_member >= 0) {
             export_token = second_member
@@ -795,7 +797,7 @@ fn has_indexed_field_write(pg List<int>, ast List<List<int>>, links List<List<in
     var seen_index = false
     var child = first_child(links, stmt)
     for (child >= 0) {
-        if (kind(pg, ast, child) == "place-step") {
+        if (kind_is(pg, ast, child, "place-step")) {
             if (child_with_role(pg, ast, links, child, "index") >= 0) { seen_index = true }
             if (seen_index && child_with_role(pg, ast, links, child, "field") >= 0) { return true }
         }
@@ -907,7 +909,7 @@ fn place_has_index_step(pg List<int>, ast List<List<int>>, links List<List<int>>
     if (stmt < 0) { return false }
     var sc = first_child(links, stmt)
     for (sc >= 0) {
-        if (kind(pg, ast, sc) == "place-step" && child_with_role(pg, ast, links, sc, "index") >= 0) { return true }
+        if (kind_is(pg, ast, sc, "place-step") && child_with_role(pg, ast, links, sc, "index") >= 0) { return true }
         sc = next_sibling(links, sc)
     }
     return false
@@ -933,20 +935,20 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
         var target = -1
-        if (kind(pg, ast, row) == "r-take" && (flags_of(ast, row) & flag_generated()) == 0) {
+        if (kind_is(pg, ast, row, "r-take") && (flags_of(ast, row) & flag_generated()) == 0) {
             let outer_take = parent(ast, row)
-            if (outer_take >= 0 && kind(pg, ast, outer_take) == "take-atom") {
+            if (outer_take >= 0 && kind_is(pg, ast, outer_take, "take-atom")) {
                 target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
                 if (target < 0) { return fail(errors, row, target) }
             }
         }
-        if (kind(pg, ast, row) == "ident" && (flags_of(ast, row) & flag_generated()) == 0) {
+        if (kind_is(pg, ast, row, "ident") && (flags_of(ast, row) & flag_generated()) == 0) {
             let outer = parent(ast, row)
             let node_kind = kind(pg, ast, outer)
             // PLAN-1142 T-05: the write target of an indexed or compound
             // assignment is a write like any other (same mutability rule).
-            let write = (node_kind == "assign-stmt" || node_kind == "index-assign-stmt" || node_kind == "place-assign-stmt" || node_kind == "path-assign-stmt") && role(pg, ast, row) == "name"
-            if (node_kind == "place-assign-stmt" && role(pg, ast, row) == "name" && has_indexed_field_write(pg, ast, links, outer)) {
+            let write = (node_kind == "assign-stmt" || node_kind == "index-assign-stmt" || node_kind == "place-assign-stmt" || node_kind == "path-assign-stmt") && role_is(pg, ast, row, "name")
+            if (node_kind == "place-assign-stmt" && role_is(pg, ast, row, "name") && has_indexed_field_write(pg, ast, links, outer)) {
                 return fail(errors, row, place_elem_field_error())
             }
             let node_role = role(pg, ast, row)
@@ -961,7 +963,7 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
                 if (target == bind_unresolved() && !type_name && spelling(src, ast, row) == "self") {
                     let enclosing_m = enclosing_method_row(ast, declarations, row)
-                    if (enclosing_m >= 0 && kind(pg, ast, parent(ast, enclosing_m)) != "static-method") {
+                    if (enclosing_m >= 0 && !kind_is(pg, ast, parent(ast, enclosing_m), "static-method")) {
                         target = self_ref()
                         // Assigning the receiver itself (`self = …`) has no
                         // carrier; refuse by name instead of trapping later.
@@ -1060,7 +1062,7 @@ pub fn record_fields(ast List<List<int>>, declarations List<List<int>>, definiti
 pub fn call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
     var child = first_child(links, call)
     for (child >= 0) {
-        if (kind(pg, ast, child) == "args") { return child }
+        if (kind_is(pg, ast, child, "args")) { return child }
         child = next_sibling(links, child)
     }
     return -1
@@ -1078,7 +1080,7 @@ pub fn call_argument(pg List<int>, ast List<List<int>>, links List<List<int>>, c
 pub fn call_postfix(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
     var unary = first_child(links, call)
     if (unary < 0) { return -1 }
-    if (kind(pg, ast, unary) == "postfix") { return unary }
+    if (kind_is(pg, ast, unary, "postfix")) { return unary }
     var operand = child_with_role(pg, ast, links, unary, "operand")
     for (operand >= 0) {
         unary = operand
@@ -1157,7 +1159,7 @@ pub fn format_call(pg List<int>, ast List<List<int>>, links List<List<int>>, cal
 }
 
 pub fn postfix_step(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
-    if (kind(pg, ast, row) == "postfix-tail") { return child_with_kind(pg, ast, links, row, "postfix-step") }
+    if (kind_is(pg, ast, row, "postfix-tail")) { return child_with_kind(pg, ast, links, row, "postfix-step") }
     return row
 }
 
@@ -1210,7 +1212,7 @@ pub fn map_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
 }
 
 pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, params List<List<int>>, declarations List<List<int>>, mappings List<List<int>>, callee Str, note List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
-    let braced = kind(pg, ast, call) == "ctor-expr"
+    let braced = kind_is(pg, ast, call, "ctor-expr")
     var args = call_args(pg, ast, links, call)
     if (braced) { args = child_with_kind(pg, ast, links, call, "ctor-fields") }
     if (args < 0 && !braced) { return fail(errors, call, bind_arguments()) }
@@ -1235,7 +1237,7 @@ pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int
         if (arg >= 0) {
             var value = first_child(links, arg)
             if (braced) { value = arg }
-            let named = braced || kind(pg, ast, value) == "named-arg"
+            let named = braced || kind_is(pg, ast, value, "named-arg")
             var shape = 0
             var evaluation = value
             var slot = supplied
@@ -1321,7 +1323,7 @@ pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
-        if (kind(pg, ast, row) == "call") {
+        if (kind_is(pg, ast, row, "call")) {
             let callee = direct_callee(pg, ast, links, row)
             if (callee >= 0) {
                 let decl = paged_get(uses, callee)
@@ -1375,7 +1377,7 @@ fn reject_nested_captures(pg List<int>, ast List<List<int>>, links List<List<int
         if (category != local_let_decl() && category != local_var_decl() && category != parameter_decl()) { row = row + 1; continue }
         let holder = enclosing_named_item(pg, ast, row, fuel, deadline)
         if (holder == -100) { return fail(errors, row, bind_budget()) }
-        if (holder >= 0 && kind(pg, ast, holder) == "nested-fn-stmt") {
+        if (holder >= 0 && kind_is(pg, ast, holder, "nested-fn-stmt")) {
             // The read is only a capture when the declaration belongs to an
             // enclosing NAMED function; a script-level binding (module cell)
             // or a same-item local is not capturable state at all.

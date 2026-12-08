@@ -43,6 +43,7 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use app.semantic_tree.module_name_at
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
@@ -256,10 +257,10 @@ fn template_decls(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         var param = child
-        if (kind(pg, ast, child) == "type-param-tail") {
+        if (kind_is(pg, ast, child, "type-param-tail")) {
             param = child_with_kind(pg, ast, links, child, "type-param")
         }
-        if (param >= 0 && kind(pg, ast, param) == "type-param") {
+        if (param >= 0 && kind_is(pg, ast, param, "type-param")) {
             let name = child_with_role(pg, ast, links, param, "name")
             if (name < 0) { return instance_arity() }
             let const_kw = child_with_role(pg, ast, links, param, "const_kw")
@@ -604,13 +605,13 @@ pub fn sub_type_param(tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_ord
 }
 
 fn concrete_arg_suffix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, node int, fuel List<int>, deadline i64) Str {
-    if (kind(pg, ast, node) == "generic-ty") {
+    if (kind_is(pg, ast, node, "generic-ty")) {
         return concrete_application_name(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, rec_dir, rec_arena, node, fuel, deadline)
     }
     let text = spelling(src, ast, node)
     if (text.len() == 0) { return "" }
     if (sub_tpl >= 0) {
-        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text.clone(), fuel, deadline)
         if (position == -100) { return "" }
         if (position >= 0) {
             if (position >= paged_len(sub_values)) { return "" }
@@ -624,7 +625,7 @@ fn concrete_arg_suffix(pg List<int>, ast List<List<int>>, links List<List<int>>,
 
 pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, node int, fuel List<int>, deadline i64) Str {
     var name_role = "name"
-    if (kind(pg, ast, node) == "typed-ctor-expr") { name_role = "ty" }
+    if (kind_is(pg, ast, node, "typed-ctor-expr")) { name_role = "ty" }
     let name = child_with_role(pg, ast, links, node, name_role)
     if (name < 0) { return "" }
     var out = spelling(src, ast, name)
@@ -636,9 +637,9 @@ pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<L
         let node_kind = kind(pg, ast, child)
         if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
             var inner = child
-            for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+            for (kind_is(pg, ast, inner, "type-arg") || kind_is(pg, ast, inner, "type-arg-tail")) {
                 var sub = first_child(links, inner)
-                if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
+                if (sub >= 0 && kind_is(pg, ast, sub, "comma")) { sub = next_sibling(links, sub) }
                 if (sub < 0) { return "" }
                 inner = sub
             }
@@ -760,7 +761,7 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
     if (!take_step(fuel, deadline)) { return -100 }
     if (depth > 6) { return -1 }
     var inner = node
-    if (kind(pg, ast, inner) == "ann-ty" || kind(pg, ast, inner) == "ret-ty") {
+    if (kind_is(pg, ast, inner, "ann-ty") || kind_is(pg, ast, inner, "ret-ty")) {
         let generic = child_with_role(pg, ast, links, inner, "generic")
         if (generic >= 0) { inner = generic } else {
             let sub = first_child(links, inner)
@@ -768,13 +769,13 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
             inner = sub
         }
     }
-    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+    for (kind_is(pg, ast, inner, "type-arg") || kind_is(pg, ast, inner, "type-arg-tail")) {
         var sub = first_child(links, inner)
-        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
+        if (sub >= 0 && kind_is(pg, ast, sub, "comma")) { sub = next_sibling(links, sub) }
         if (sub < 0) { return -1 }
         inner = sub
     }
-    if (kind(pg, ast, inner) == "generic-ty") {
+    if (kind_is(pg, ast, inner, "generic-ty")) {
         let builtin = annotation_code(pg, ast, src, inner, fuel, deadline)
         if (builtin == -100) { return -100 }
         if (builtin >= 0) { return builtin }
@@ -831,7 +832,7 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
 fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, tp_name Str, path List<List<int>>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return -100 }
     var inner = node
-    if (kind(pg, ast, inner) == "ann-ty" || kind(pg, ast, inner) == "ret-ty") {
+    if (kind_is(pg, ast, inner, "ann-ty") || kind_is(pg, ast, inner, "ret-ty")) {
         let generic = child_with_role(pg, ast, links, inner, "generic")
         if (generic >= 0) { inner = generic } else {
             let sub = first_child(links, inner)
@@ -839,13 +840,13 @@ fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             inner = sub
         }
     }
-    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+    for (kind_is(pg, ast, inner, "type-arg") || kind_is(pg, ast, inner, "type-arg-tail")) {
         var sub = first_child(links, inner)
-        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
+        if (sub >= 0 && kind_is(pg, ast, sub, "comma")) { sub = next_sibling(links, sub) }
         if (sub < 0) { return 0 }
         inner = sub
     }
-    if (kind(pg, ast, inner) == "ann-ty") {
+    if (kind_is(pg, ast, inner, "ann-ty")) {
         let generic = child_with_role(pg, ast, links, inner, "generic")
         if (generic >= 0) { inner = generic } else {
             let sub = first_child(links, inner)
@@ -853,7 +854,7 @@ fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             inner = sub
         }
     }
-    if (kind(pg, ast, inner) != "generic-ty") {
+    if (!kind_is(pg, ast, inner, "generic-ty")) {
         if (spelling(src, ast, inner) == tp_name) { return 1 }
         return 0
     }
@@ -975,7 +976,7 @@ fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return -100 }
-        if (kind(pg, ast, row) == "spec-item") {
+        if (kind_is(pg, ast, row, "spec-item")) {
             let nm = child_with_role(pg, ast, links, row, "name")
             if (nm >= 0 && spelling(src, ast, nm) == name) { return row }
         }
@@ -1001,7 +1002,7 @@ fn spec_inherits(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
             let sname = spelling(src, ast, head)
             if (sname == wanted) { return true }
             let parent_spec = find_spec_item(pg, ast, links, src, sname, fuel, deadline)
-            if (parent_spec >= 0 && spec_inherits(pg, ast, links, src, parent_spec, wanted, depth + 1, fuel, deadline)) {
+            if (parent_spec >= 0 && spec_inherits(pg, ast, links, src, parent_spec, wanted.clone(), depth + 1, fuel, deadline)) {
                 return true
             }
         }
@@ -1020,12 +1021,12 @@ fn decl_satisfies_spec(pg List<int>, ast List<List<int>>, links List<List<int>>,
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return false }
         var reference = child
-        if (kind(pg, ast, child) == "as-spec-tail") { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
-        if (reference >= 0 && kind(pg, ast, reference) == "spec-ref") {
+        if (kind_is(pg, ast, child, "as-spec-tail")) { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
+        if (reference >= 0 && kind_is(pg, ast, reference, "spec-ref")) {
             let claim = child_with_role(pg, ast, links, reference, "spec")
             if (claim >= 0) {
                 let claimed_spec = find_spec_item(pg, ast, links, src, spelling(src, ast, claim), fuel, deadline)
-                if (claimed_spec >= 0 && spec_inherits(pg, ast, links, src, claimed_spec, wanted, 0, fuel, deadline)) {
+                if (claimed_spec >= 0 && spec_inherits(pg, ast, links, src, claimed_spec, wanted.clone(), 0, fuel, deadline)) {
                     return true
                 }
             }
@@ -1036,7 +1037,7 @@ fn decl_satisfies_spec(pg List<int>, ast List<List<int>>, links List<List<int>>,
 }
 
 fn find_decl_for_concrete(dir List<List<int>>, src List<List<int>>, ast List<List<int>>, name Str, fuel List<int>, deadline i64) int {
-    let direct = type_decl_row(dir, src, ast, name, fuel, deadline)
+    let direct = type_decl_row(dir, src, ast, name.clone(), fuel, deadline)
     if (direct != -1) { return direct }
     var underscore = -1
     var i = 0
@@ -1060,23 +1061,23 @@ pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<Lis
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         var param = child
-        if (kind(pg, ast, child) == "type-param-tail") {
+        if (kind_is(pg, ast, child, "type-param-tail")) {
             param = child_with_kind(pg, ast, links, child, "type-param")
         }
-        if (param >= 0 && kind(pg, ast, param) == "type-param") {
+        if (param >= 0 && kind_is(pg, ast, param, "type-param")) {
             let constraint = child_with_role(pg, ast, links, param, "constraint")
             if (constraint >= 0 && pos < paged_len(values)) {
                 let bound = child_with_role(pg, ast, links, constraint, "bound")
                 if (bound < 0) { return instances_bound() }
                 let wanted = spelling(src, ast, bound)
-                let spec_row = find_spec_item(pg, ast, links, src, wanted, fuel, deadline)
+                let spec_row = find_spec_item(pg, ast, links, src, wanted.clone(), fuel, deadline)
                 if (spec_row == -100) { return bind_budget() }
                 if (spec_row < 0) { return instances_bound() }
                 let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, pos))
                 if (concrete.len() == 0) { return instances_bound() }
-                let decl_row = find_decl_for_concrete(dir, src, ast, concrete, fuel, deadline)
+                let decl_row = find_decl_for_concrete(dir, src, ast, concrete.clone(), fuel, deadline)
                 if (decl_row == -100) { return bind_budget() }
-                if (decl_row < 0 || !decl_satisfies_spec(pg, ast, links, src, decl_row, spec_row, wanted, fuel, deadline)) {
+                if (decl_row < 0 || !decl_satisfies_spec(pg, ast, links, src, decl_row, spec_row, wanted.clone(), fuel, deadline)) {
                     lines.push("ERR type argument `" + concrete + "` does not satisfy `" + wanted + "`")
                     return instances_bound()
                 }

@@ -1776,7 +1776,7 @@ mod tests {
             params: vec![],
             result: i32_ty,
         }));
-        for _ in 0..60 {
+        for _ in 0..120 {
             m.funcs.push(function(
                 &m,
                 "large",

@@ -51,9 +51,11 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.role
+use app.semantic_tree.role_is
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
 use app.semantic_tree.span_text
@@ -158,10 +160,10 @@ fn collect_params(pg List<int>, ast List<List<int>>, links List<List<int>>, tp_n
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         var param = child
-        if (kind(pg, ast, child) == "type-param-tail") {
+        if (kind_is(pg, ast, child, "type-param-tail")) {
             param = child_with_kind(pg, ast, links, child, "type-param")
         }
-        if (param >= 0 && kind(pg, ast, param) == "type-param") {
+        if (param >= 0 && kind_is(pg, ast, param, "type-param")) {
             let name = child_with_role(pg, ast, links, param, "name")
             if (name < 0) { return instance_arity() }
             paged_push(params, name)
@@ -175,7 +177,7 @@ fn collect_templates(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind(pg, ast, row) == "type-item" || kind(pg, ast, row) == "enum-item") {
+        if (kind_is(pg, ast, row, "type-item") || kind_is(pg, ast, row, "enum-item")) {
             let tp_node = child_with_role(pg, ast, links, row, "type_params")
             if (tp_node >= 0) {
                 let name = child_with_role(pg, ast, links, row, "name")
@@ -246,7 +248,7 @@ fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             var sub = first_child(links, child)
             for (sub >= 0) {
                 if (!take_step(fuel, deadline)) { return -100 }
-                if (kind(pg, ast, sub) == "ctor-field") {
+                if (kind_is(pg, ast, sub, "ctor-field")) {
                     let v = child_with_role(pg, ast, links, sub, "value")
                     if (v >= 0) {
                         let code = ctor_value_code(pg, ast, links, src, dir, v, rec_dir, rec_args, rec_arena, fuel, deadline)
@@ -327,7 +329,7 @@ fn module_imports_template(pg List<int>, ast List<List<int>>, src List<List<int>
         if (!take_step(fuel, deadline)) { return -100 }
         let rk = kind(pg, ast, row)
         if ((rk == "use-item" || rk == "use-item-p") && source_id(ast, row) == site_mod) {
-            if (use_matches_suffix(span_text(src, start_of(ast, row), end_of(ast, row)), full_suffix)) { return 1 }
+            if (use_matches_suffix(span_text(src, start_of(ast, row), end_of(ast, row)), full_suffix.clone())) { return 1 }
         }
         row = row + 1
     }
@@ -346,7 +348,7 @@ fn match_template(pg List<int>, tts List<List<int>>, src List<List<int>>, ast Li
             let tpl_mod = template_field(tts, at, 7)
             if (tpl_mod == site_mod) { return at }
             if (imported < 0) {
-                let imp = module_imports_template(pg, ast, src, modules, site_mod, tpl_mod, text, fuel, deadline)
+                let imp = module_imports_template(pg, ast, src, modules, site_mod, tpl_mod, text.clone(), fuel, deadline)
                 if (imp == -100) { return -100 }
                 if (imp == 1) { imported = at }
             }
@@ -410,13 +412,13 @@ fn register_instance(tts List<List<int>>, tis List<List<int>>, tarena List<List<
 fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, node int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return bind_budget() }
     var inner = node
-    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+    for (kind_is(pg, ast, inner, "type-arg") || kind_is(pg, ast, inner, "type-arg-tail")) {
         var child = first_child(links, inner)
-        if (child >= 0 && kind(pg, ast, child) == "comma") { child = next_sibling(links, child) }
+        if (child >= 0 && kind_is(pg, ast, child, "comma")) { child = next_sibling(links, child) }
         if (child < 0) { return instance_arity() }
         inner = child
     }
-    if (kind(pg, ast, inner) == "generic-ty") {
+    if (kind_is(pg, ast, inner, "generic-ty")) {
         let name = child_with_role(pg, ast, links, inner, "name")
         if (name < 0) { return instance_arity() }
         let tpl = match_template(pg, tts, src, ast, modules, name, fuel, deadline)
@@ -503,8 +505,8 @@ fn param_shadowed_by_method(pg List<int>, ast List<List<int>>, links List<List<i
                     var c = first_child(links, tp)
                     for (c >= 0) {
                         var p = c
-                        if (kind(pg, ast, c) == "type-param-tail") { p = child_with_kind(pg, ast, links, c, "type-param") }
-                        if (p >= 0 && kind(pg, ast, p) == "type-param") {
+                        if (kind_is(pg, ast, c, "type-param-tail")) { p = child_with_kind(pg, ast, links, c, "type-param") }
+                        if (p >= 0 && kind_is(pg, ast, p, "type-param")) {
                             let nm = child_with_role(pg, ast, links, p, "name")
                             if (nm >= 0 && spelling(src, ast, nm) == param_text) { return true }
                         }
@@ -607,7 +609,7 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     let base = template_field(tts, tpl, 3)
     let count = template_field(tts, tpl, 4)
     let tpl_orig_name = spelling(src, ast, template_field(tts, tpl, 1))
-    let is_enum_tpl = kind(pg, ast, decl_row) == "enum-item"
+    let is_enum_tpl = kind_is(pg, ast, decl_row, "enum-item")
     var row = decl_row
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return "" }
@@ -644,9 +646,9 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
             }
             if (is_enum_tpl && rk == "ident" && spelling(src, ast, row) == tpl_orig_name) {
                 let p = parent(ast, row)
-                if (p >= 0 && (kind(pg, ast, p) == "atom-expr" || kind(pg, ast, p) == "condition-atom")) {
+                if (p >= 0 && (kind_is(pg, ast, p, "atom-expr") || kind_is(pg, ast, p, "condition-atom"))) {
                     let step = next_sibling(links, p)
-                    if (step >= 0 && kind(pg, ast, step) == "postfix-step") {
+                    if (step >= 0 && kind_is(pg, ast, step, "postfix-step")) {
                         let qname_len = name.len()
                         let qofs = push_bytes(arena, name.clone())
                         let qins = push_edit(edits, start, end_of(ast, row), qofs, qname_len, fuel, deadline)
@@ -661,9 +663,9 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     // resolve the concrete name through the module boundary.
     var prefix = ""
     let wrap_pub = parent(ast, decl_row)
-    if (wrap_pub >= 0 && kind(pg, ast, wrap_pub) == "public-body") {
+    if (wrap_pub >= 0 && kind_is(pg, ast, wrap_pub, "public-body")) {
         let pub_item = parent(ast, wrap_pub)
-        if (pub_item >= 0 && kind(pg, ast, pub_item) == "public-item") { prefix = "pub " }
+        if (pub_item >= 0 && kind_is(pg, ast, pub_item, "public-item")) { prefix = "pub " }
     }
     return prefix + assemble(src, lo, hi, edits, arena)
 }
@@ -706,7 +708,7 @@ fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<i
             if (head >= 0) {
                 let inner = first_child(links, head)
                 let step = next_sibling(links, head)
-                if (inner >= 0 && kind(pg, ast, inner) == "str-lit" && step >= 0 && kind(pg, ast, step) == "postfix-step") {
+                if (inner >= 0 && kind_is(pg, ast, inner, "str-lit") && step >= 0 && kind_is(pg, ast, step, "postfix-step")) {
                     let member = child_with_role(pg, ast, links, step, "member")
                     if (member >= 0 && spelling(src, ast, member) == "clone") { return ty_owned_text() }
                 }
@@ -722,13 +724,13 @@ fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<i
         var at = parent(ast, node)
         for (at >= 0) {
             if (!take_step(fuel, deadline)) { return -100 }
-            if (kind(pg, ast, at) == "block") {
+            if (kind_is(pg, ast, at, "block")) {
                 var matched = -1
                 var stmt = first_child(links, at)
                 for (stmt >= 0) {
                     if (start_of(ast, stmt) >= ident_pos) { break }
                     var decl = stmt
-                    if (kind(pg, ast, stmt) == "stmt") {
+                    if (kind_is(pg, ast, stmt, "stmt")) {
                         let inner = first_child(links, stmt)
                         if (inner >= 0) { decl = inner }
                     }
@@ -760,7 +762,7 @@ fn infer_expr_code_for_enum(pg List<int>, ast List<List<int>>, links List<List<i
 fn find_enum_arm_row(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, enum_row int, arm_name Str) int {
     var m = first_child(links, enum_row)
     for (m >= 0) {
-        if (kind(pg, ast, m) == "enum-member") {
+        if (kind_is(pg, ast, m, "enum-member")) {
             let arm = child_with_role(pg, ast, links, m, "arm")
             if (arm >= 0) {
                 let nm = child_with_role(pg, ast, links, arm, "name")
@@ -803,7 +805,7 @@ fn enum_context_ann(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             let gen = child_with_role(pg, ast, links, ann, "generic")
             var gty = ann
             if (gen >= 0) { gty = gen }
-            if (kind(pg, ast, gty) == "generic-ty") {
+            if (kind_is(pg, ast, gty, "generic-ty")) {
                 let ghead = child_with_role(pg, ast, links, gty, "name")
                 if (ghead >= 0 && spelling(src, ast, ghead) == tpl_name) {
                     return child_with_role(pg, ast, links, gty, "args")
@@ -855,7 +857,7 @@ fn infer_enum_ctor_parts(pg List<int>, ast List<List<int>>, links List<List<int>
         paged_push(slot_anns, first_payload)
         var c = first_child(links, arm_row)
         for (c >= 0) {
-            if (kind(pg, ast, c) == "enum-payload-tail") {
+            if (kind_is(pg, ast, c, "enum-payload-tail")) {
                 let ann = child_with_kind(pg, ast, links, c, "ann-ty")
                 if (ann >= 0) { paged_push(slot_anns, ann) }
             }
@@ -864,7 +866,7 @@ fn infer_enum_ctor_parts(pg List<int>, ast List<List<int>>, links List<List<int>
     } else {
         var c = first_child(links, arm_row)
         for (c >= 0) {
-            if (role(pg, ast, c) == "fields" && kind(pg, ast, c) == "field-member") {
+            if (role_is(pg, ast, c, "fields") && kind_is(pg, ast, c, "field-member")) {
                 let fnm = child_with_role(pg, ast, links, c, "name")
                 let fty = child_with_role(pg, ast, links, c, "ty")
                 if (fnm >= 0 && fty >= 0) {
@@ -895,7 +897,7 @@ fn infer_enum_ctor_parts(pg List<int>, ast List<List<int>>, links List<List<int>
             if (arg_node >= 0) {
                 var val = first_child(links, arg_node)
                 var slot_idx = pos_i
-                if (val >= 0 && kind(pg, ast, val) == "named-arg") {
+                if (val >= 0 && kind_is(pg, ast, val, "named-arg")) {
                     let aname = child_with_role(pg, ast, links, val, "name")
                     val = child_with_role(pg, ast, links, val, "value")
                     if (has_named && aname >= 0) {
@@ -941,7 +943,7 @@ fn infer_enum_ctor_parts(pg List<int>, ast List<List<int>>, links List<List<int>
         var code = paged_get(bound, k)
         if (code < 0) { code = ty_i32() }
         let concrete = concrete_type_spelling(rec_dir, rec_arena, code)
-        paged_push(parts, push_bytes(tarena, concrete))
+        paged_push(parts, push_bytes(tarena, concrete.clone()))
         paged_push(parts, concrete.len())
         k = k + 1
     }
@@ -970,7 +972,7 @@ fn resolve_scrutinee_enum_inst(pg List<int>, ast List<List<int>>, links List<Lis
         node = inner
         guard = guard + 1
     }
-    if (node < 0 || kind(pg, ast, node) != "ident") { return -1 }
+    if (node < 0 || !kind_is(pg, ast, node, "ident")) { return -1 }
     let ident_pos = start_of(ast, node)
     let nm = spelling(src, ast, node)
     var at = parent(ast, node)
@@ -983,7 +985,7 @@ fn resolve_scrutinee_enum_inst(pg List<int>, ast List<List<int>>, links List<Lis
             for (stmt >= 0) {
                 if (start_of(ast, stmt) >= ident_pos) { break }
                 var decl = stmt
-                if (kind(pg, ast, stmt) == "stmt") {
+                if (kind_is(pg, ast, stmt, "stmt")) {
                     let inner = first_child(links, stmt)
                     if (inner >= 0) { decl = inner }
                 }
@@ -1024,16 +1026,16 @@ fn resolve_scrutinee_enum_inst(pg List<int>, ast List<List<int>>, links List<Lis
                         }
                         break
                     }
-                    if (iv >= 0 && kind(pg, ast, iv) == "call") {
+                    if (iv >= 0 && kind_is(pg, ast, iv, "call")) {
                         let pf = call_postfix(pg, ast, links, iv)
                         if (pf >= 0) {
                             var cname = first_child(links, pf)
-                            if (cname >= 0 && (kind(pg, ast, cname) == "atom-expr" || kind(pg, ast, cname) == "condition-atom")) { cname = first_child(links, cname) }
-                            if (cname >= 0 && kind(pg, ast, cname) == "ident") {
+                            if (cname >= 0 && (kind_is(pg, ast, cname, "atom-expr") || kind_is(pg, ast, cname, "condition-atom"))) { cname = first_child(links, cname) }
+                            if (cname >= 0 && kind_is(pg, ast, cname, "ident")) {
                                 let fn_nm = spelling(src, ast, cname)
                                 var fr = 0
                                 for (fr < row_count(ast)) {
-                                    if (kind(pg, ast, fr) == "fn-item") {
+                                    if (kind_is(pg, ast, fr, "fn-item")) {
                                         var fsig = fr
                                         let ftail = child_with_kind(pg, ast, links, fr, "fn-tail")
                                         if (ftail >= 0) { fsig = ftail }
@@ -1079,8 +1081,8 @@ fn resolve_scrutinee_enum_inst(pg List<int>, ast List<List<int>>, links List<Lis
                 var pc = first_child(links, params_node)
                 for (pc >= 0) {
                     var p = pc
-                    if (kind(pg, ast, pc) == "param-tail") { p = child_with_kind(pg, ast, links, pc, "param") }
-                    if (p >= 0 && kind(pg, ast, p) == "param") {
+                    if (kind_is(pg, ast, pc, "param-tail")) { p = child_with_kind(pg, ast, links, pc, "param") }
+                    if (p >= 0 && kind_is(pg, ast, p, "param")) {
                         let pnm = child_with_role(pg, ast, links, p, "name")
                         if (pnm >= 0 && spelling(src, ast, pnm) == nm) {
                             let ann = child_with_role(pg, ast, links, p, "ty")
@@ -1204,18 +1206,18 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
             }
         }
-        if (node_kind == "call" || ((node_kind == "postfix-expr" || node_kind == "condition-postfix") && kind(pg, ast, parent(ast, row)) != "call")) {
+        if (node_kind == "call" || ((node_kind == "postfix-expr" || node_kind == "condition-postfix") && !kind_is(pg, ast, parent(ast, row), "call"))) {
             let is_call = node_kind == "call"
             var pf = row
             if (is_call) { pf = call_postfix(pg, ast, links, row) }
             if (pf >= 0) {
                 let atom = first_child(links, pf)
                 let step = next_sibling(links, atom)
-                if (atom >= 0 && step >= 0 && kind(pg, ast, step) == "postfix-step") {
+                if (atom >= 0 && step >= 0 && kind_is(pg, ast, step, "postfix-step")) {
                     var head = atom
-                    if (kind(pg, ast, head) == "atom-expr" || kind(pg, ast, head) == "condition-atom") { head = first_child(links, head) }
+                    if (kind_is(pg, ast, head, "atom-expr") || kind_is(pg, ast, head, "condition-atom")) { head = first_child(links, head) }
                     let member = child_with_role(pg, ast, links, step, "member")
-                    if (head >= 0 && kind(pg, ast, head) == "ident" && member >= 0) {
+                    if (head >= 0 && kind_is(pg, ast, head, "ident") && member >= 0) {
                         let tpl = match_template(pg, tts, src, ast, modules, head, fuel, deadline)
                         if (tpl == -100) { return bind_budget() }
                         if (tpl >= 0 && kind(pg, ast, template_field(tts, tpl, 0)) == "enum-item") {
@@ -1364,13 +1366,13 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         var qrow = mrow + 1
                         for (qrow < row_count(ast) && start_of(ast, qrow) < mend) {
                             if (!take_step(fuel, deadline)) { return bind_budget() }
-                            if (kind(pg, ast, qrow) == "arm-qual") {
+                            if (kind_is(pg, ast, qrow, "arm-qual")) {
                                 let q_tok = first_child(links, qrow)
                                 if (q_tok >= 0) {
                                     let q_text = spelling(src, ast, q_tok)
                                     if (q_text == mtpl_name) {
                                         if (has_edit_at(edits, start_of(ast, q_tok)) < 0) {
-                                            let qofs = push_bytes(arena, minst_name)
+                                            let qofs = push_bytes(arena, minst_name.clone())
                                             let qins = push_edit(edits, start_of(ast, q_tok), end_of(ast, q_tok), qofs, minst_name.len(), fuel, deadline)
                                             if (qins != 0) { return qins }
                                         }
@@ -1456,7 +1458,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         replacement = replacement + import_prefix + span_text(tarena, name_ofs, name_ofs + name_len)
                         u = u + 1
                     }
-                    let ofs = push_bytes(arena, replacement)
+                    let ofs = push_bytes(arena, replacement.clone())
                     let inserted = push_edit(edits, start_of(ast, row2), end_of(ast, row2), ofs, replacement.len(), fuel, deadline)
                     if (inserted != 0) { return inserted }
                 }
@@ -1488,9 +1490,9 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         var removed_start = template_field(tts, t, 5)
         var removed_end = template_field(tts, t, 6)
         let wrapper = parent(ast, removed_row)
-        if (wrapper >= 0 && kind(pg, ast, wrapper) == "public-body") {
+        if (wrapper >= 0 && kind_is(pg, ast, wrapper, "public-body")) {
             let item = parent(ast, wrapper)
-            if (item >= 0 && kind(pg, ast, item) == "public-item") {
+            if (item >= 0 && kind_is(pg, ast, item, "public-item")) {
                 removed_start = start_of(ast, item)
                 removed_end = end_of(ast, item)
             }
