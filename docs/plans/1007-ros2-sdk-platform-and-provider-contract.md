@@ -177,6 +177,12 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 
 2026-12-08 r9交接：stage=work（phase C / C01a完成）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 10/24。next=T-C01（范围按设计76 §3.1与§8的设计输入细化后实施）。未独立review、未合并。
 
+### C01开工前核对（2026-12-08，设计76 §9，分支提交f8676ef473）
+
+核对现状时发现设计76 §1的G1证据行有漏：`form=complete_async`已交付（m2-host规范、bindgen、m2-build测试），Auto源码可直接调用。实测其行为是宿主自起worker线程、**执行器线程阻塞等待**（`foreign_exec.rs`的`dispatch_completion`），在多链调度里会让全部链停摆，且调度单元本就拒绝foreign调用。缺口改述为“链挂起而非线程阻塞、provider线程发信号、非i32载荷”，C01定为对`complete_async`的扩展。
+
+已提交评审的材料：`form=complete_event`注解样例（新具名域，不放宽F0；Auto侧沿用`await`）、外部等待与定时器并存的规则（建议：外部挂起时虚拟时钟冻结）、main退出时后台任务外部等待的语义（建议：沿用drain，端口置Closed）。**待用户决定**：native/A2R与AV同一步交付，还是AV先行。C01代码未动。
+
 ### C01a探针收据（2026-12-08）
 
 **改动**（计划分支，默认构建不含）：`5491f2c407`——`experimental/ace/crates/av-core/src/av_ext_probe.rs`（探针注册表与钩子）、`av.rs`调度循环5处`#[cfg(feature = "c01a-probe")]`门控钩子（`SchedTables`两个门控字段、`SCHED_ASK`认领、`SCHED_AWAIT`先拉取、wake pass前刷新、空闲分支阻塞）、`av/tests/c01a_ext_probe.rs`（十个用例）、两个crate的feature与test登记；`416393e5d0`——设计76 §8。
@@ -289,6 +295,6 @@ r2授权：本轮开始A；stage=work，outcome=in_progress，execution_authoriz
 
 ## 10. 待澄清事项与停止点
 
-2026-12-08 r9后：C01a未触发“先回报再定C01范围”的停止点（探针未表明需要重构调度循环），C01按r8授权继续；C01开工前须先给出job函数与视图参数的注解样例、外部等待与定时器并存的规则、main退出后后台任务外部等待的语义，供评审。仍待用户决定的只剩B批实施授权与merge授权。A02的业务/设备/阈值信息随时可以补充，用于B03替换通用基线。未合并、不归档、不清理实施树与材料scope。
+2026-12-08 r9后：C01a未触发“先回报再定C01范围”的停止点（探针未表明需要重构调度循环），C01按r8授权继续；C01开工前的注解样例与两条规则已提交评审（设计76 §9，2026-12-08），等待用户对三lane交付方式的裁定；裁定前不写C01代码。仍待用户决定的只剩B批实施授权与merge授权。A02的业务/设备/阈值信息随时可以补充，用于B03替换通用基线。未合并、不归档、不清理实施树与材料scope。
 
 B批待C01–C04已审且用户授权实施后进入（r7）；945–948的M1-TAG门保持。其他计划仍只消费已审已落主来源，A分支即使内部验证绿也不能放行1008–1012。无合并/归档/清理请求，保留唯一worktree与材料scope供继续。
