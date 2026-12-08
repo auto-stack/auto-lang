@@ -2445,6 +2445,32 @@ fn detect_eager_seed_messages(
             seeds.insert(h.message.clone());
         }
     }
+    // `input (value: .field) { oninput: .Callback }` synthesizes `__age_p_hidden_text_input_*`
+    // which directly sends zero-arg `.Callback`; keep those callbacks eager so `text_input::bind`
+    // executes their authored body cleanly.
+    let view_slices = comp
+        .view
+        .iter()
+        .chain(comp.named_views.iter().map(|(_, b)| b));
+    for v_slice in view_slices {
+        for line in v_slice.span.slice(mod_src).lines() {
+            if let Some(pos) = line.find("oninput:") {
+                let after = line[pos + "oninput:".len()..].trim_start();
+                if let Some(rest) = after.strip_prefix('.') {
+                    let ident_len = rest
+                        .bytes()
+                        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                        .count();
+                    if ident_len > 0 && rest.as_bytes()[0].is_ascii_uppercase() {
+                        let cb = &rest[..ident_len];
+                        if comp.handlers.iter().any(|h| h.message == cb && h.params_text.is_empty()) {
+                            seeds.insert(cb.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
     seeds
 }
 
