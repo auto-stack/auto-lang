@@ -40,6 +40,7 @@ Auto eliminates prefix operators and nested brackets by converging all post-fix 
 | `.view` / `.mut` / `.take` | Ownership and permission switching |
 | `.as` / `.to` | Type conversion (e.g., `500.as.u64`, `val.to.str`) |
 | `.fixed` / `.dynamic` | Buffer mode adaptation (MCU vs. PC) |
+| `.wait` | Get a Future result. A pending Future suspends the current execution chain while other ready chains continue. |
 
 **Visual consistency rules:**
 - Attribute chains: no spaces around dot (e.g., `ptr.*.as.f32`).

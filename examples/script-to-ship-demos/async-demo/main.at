@@ -6,7 +6,7 @@
 // 对应 parity 用例: test/parity/libs/tokio/ (L1 ✓ 三向一致)
 // 覆盖特性:
 //   * ~T 返回类型 = async 函数 (a2r 发射 async fn/impl Future)
-//   * .await 串行组合
+//   * .wait 串行组合
 //
 // 注意: 并发场景(spawn/join)的完成顺序非确定,parity 用 sorted 输出对比;
 //       本 demo 只演示确定性的串行组合。
@@ -21,15 +21,15 @@ fn add(a int, b int) ~int {
 
 /// 串行组合: double 后 add (确定性输出)
 fn compute(a int, b int) ~int {
-    var d int = double(a).await
-    var s int = add(d, b).await
+    var d int = double(a).wait
+    var s int = add(d, b).wait
     s
 }
 
 fn main() {
-    var r int = compute(21, 0).await
+    var r int = compute(21, 0).wait
     print("compute(21, 0) = " + r.to(str))
 
-    r = compute(5, 1).await
+    r = compute(5, 1).wait
     print("compute(5, 1) = " + r.to(str))
 }

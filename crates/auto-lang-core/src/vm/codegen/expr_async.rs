@@ -139,7 +139,7 @@ impl Codegen {
                     source_pos: None,
                 });
             }
-            // Plan 124: Await expression - expr.await
+            // Future completion from the `.wait` property.
             Expr::Await { expr } => {
                 // Check if the inner expression is a synchronous native call
                 // that doesn't return a Future (e.g., http.post_sync, http.post_bearer)

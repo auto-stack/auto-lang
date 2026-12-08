@@ -949,9 +949,9 @@ fn main() {
 /// Legacy source: `crates/auto-lang/test/a2r/16_interop/024_nested_async_await/nested_async_await.case.ad` (`legacy.a2r.16_interop.024_nested_async_await`)
 #[test]
 fn p1297_a2r_c_024_nested_async_await_nested_async_await_case() {
-    assert_lowers_to_rust(r#"// Plan 394 Phase C: nested async fn .await inside ~{} (a2r structural golden).
+    assert_lowers_to_rust(r#"// Plan 394 Phase C: nested async fn .wait inside ~{} (a2r structural golden).
 // VM-only natives (delay_async/future_all) are not in a2r scope; this corpus
-// pins composition of internal async fns → async move + .await.
+// pins composition of internal async fns → async move + .wait.
 
 fn work(n int) ~int {
     return n
@@ -959,9 +959,9 @@ fn work(n int) ~int {
 
 fn main() {
     let f = ~{
-        work(1).await + work(2).await
+        work(1).wait + work(2).wait
     }
-    print(f.await)
+    print(f.wait)
 }
 "#, r#"crates/auto-lang/test/a2r/16_interop/024_nested_async_await/nested_async_await.case.ad"#);
 }

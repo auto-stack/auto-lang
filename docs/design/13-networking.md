@@ -102,14 +102,14 @@ The lowest-level module. All I/O operations depend on this.
 ```auto
 // Spawn an async task
 let handle = async.spawn(~{
-    let data = fetch(url).await
+    let data = fetch(url).wait
     process(data)
 })
 
 // Channel communication
 let (tx, rx) = async.channel<str>(capacity: 100)
-tx.send("hello").await
-let msg = rx.recv().await
+tx.send("hello").wait
+let msg = rx.recv().wait
 ```
 
 **Implementation:**
@@ -124,16 +124,16 @@ TCP/UDP primitives built on the async runtime.
 // TCP Server
 let listener = net.TcpListener.bind("0.0.0.0:8080").?
 loop {
-    let (stream, addr) = listener.accept().await.?
+    let (stream, addr) = listener.accept().wait.?
     async.spawn(~{
-        handle_connection(stream).await
+        handle_connection(stream).wait
     })
 }
 
 // TCP Client
 let stream = net.TcpStream.connect("example.com:80").?
-stream.write_all(c"GET / HTTP/1.1\r\n\r\n").await.?
-let response = stream.read_to_string().await.?
+stream.write_all(c"GET / HTTP/1.1\r\n\r\n").wait.?
+let response = stream.read_to_string().wait.?
 ```
 
 #### 3. `http` — HTTP Server Module
@@ -158,7 +158,7 @@ server.middleware(fn(req http.Request, next fn) http.Response {
 })
 
 // Start listening
-server.listen("0.0.0.0:3000").await
+server.listen("0.0.0.0:3000").wait
 ```
 
 **Request/Response Types:**

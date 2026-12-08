@@ -236,7 +236,7 @@ task Q {
 }
 fn main() {
     let h = Task.spawn("Q", 4)
-    let v = await h.ask(1)
+    let v = h.ask(1).wait
     print(v)
 }
 "#;
@@ -306,7 +306,7 @@ task Echo {
 }
 fn main() {
     let h = Task.spawn("Echo", 4)
-    let v = await h.ask(1)
+    let v = h.ask(1).wait
     print(v)
 }
 "#;
@@ -361,7 +361,7 @@ task Slow {
 }
 fn main() {
     let h = Task.spawn("Slow", 4)
-    let v = await h.ask(41)
+    let v = h.ask(41).wait
     print(v)
 }
 "#;
@@ -394,7 +394,7 @@ fn main() {
     let h = Task.spawn("Mute", 4)
     let p = h.ask(1)
     h.stop()
-    let v = await p
+    let v = p.wait
     print(v)
 }
 "#;
@@ -774,10 +774,10 @@ task L {
 fn main() {
     let h = Task.spawn("L", 4)
     let p = h.ask(9)
-    let a = await p
+    let a = p.wait
     print(a)
     sleep(60)
-    let b = await p
+    let b = p.wait
     print(b)
 }
 "#;
@@ -996,7 +996,7 @@ fn main() {
     q.send(1)
     let p = q.ask(2)
     q.stop()
-    let v = await p
+    let v = p.wait
     print(v)
 }
 "#;
@@ -1093,7 +1093,7 @@ task Silent {
 fn main() {
     let h = Task.spawn("Silent", 4)
     let p = h.ask(7)
-    let v = await p
+    let v = p.wait
     print(v)
 }
 "#;
@@ -1120,7 +1120,7 @@ task Worker {
 }
 fn main() int {
     let h = Task.spawn("Worker", 4)
-    let v = await h.ask(41)
+    let v = h.ask(41).wait
     return v
 }
 "#;
@@ -1160,7 +1160,7 @@ task NetWorker {
 }
 fn main() int {
     let h = Task.spawn("NetWorker", 4)
-    let v = await h.ask(41)
+    let v = h.ask(41).wait
     return v
 }
 "#;

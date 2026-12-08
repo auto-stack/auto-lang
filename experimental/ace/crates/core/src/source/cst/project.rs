@@ -979,6 +979,25 @@ fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
         }
     }
     let node = best_err.or(best_missing)?;
+    if cx.profile.is_auto_language()
+        || cx.profile.is_scheduler()
+        || cx.profile.is_age_family()
+        || cx.age_face
+    {
+        // Recovery can split a function at an async block before the retired
+        // token. Search the remaining semantic leaves for the migration hint.
+        let (start, _) = tree.abs_range(node);
+        if let Some(leaf) = lex::collect_leaves(tree)
+            .into_iter()
+            .filter(|leaf| leaf.kind == cx.k.tok_r_await && leaf.start >= start)
+            .min_by_key(|leaf| leaf.start)
+        {
+            return Some(retired_await_diag(Span {
+                start: leaf.start as usize,
+                end: leaf.end as usize,
+            }));
+        }
+    }
     // 期望序列游走（首切）：对 item/stmt 位的错误区域按旧 parser 的期望
     // 序列走叶，报告**分歧点**（旧 parser 在第一个不满足期望的 token 报错）。
     if let Some(d) = walk_expectations(cx, tree, node) {
@@ -3022,11 +3041,14 @@ impl<'c, 'a> Walker<'c, 'a> {
                 if let Some(d) = self.walk_closure_expr() {
                     return Some(d);
                 }
-            } else if (g == k.tok_r_await || g == k.tok_r_go)
+            } else if g == k.tok_r_await
+                && (self.cx.profile.is_scheduler() || self.cx.profile.is_auto_language()
+                    || self.cx.profile.is_age_family())
+            {
+                return Some(retired_await_diag(sp));
+            } else if g == k.tok_r_go
                 && (self.cx.profile.is_scheduler() || self.cx.profile.is_auto_language())
             {
-                // PLAN-968: `await`/`go` prefix operators — consumed, the
-                // operand walk continues (mirrors the oracle's prefix parse).
                 self.i += 1;
                 anchored = true;
                 continue;
@@ -3318,6 +3340,16 @@ impl<'c, 'a> Walker<'c, 'a> {
                 let is_text = self.cx.profile.is_text();
                 let admits_text = is_text || self.cx.profile.admits_text_literals();
                 let next = self.at(self.i + 1);
+                if let Some((span, kind, _, _)) = next {
+                    if kind == k.tok_r_await
+                        && (self.cx.profile.is_auto_language()
+                            || self.cx.profile.is_scheduler()
+                            || self.cx.profile.is_age_family()
+                            || self.cx.age_face)
+                    {
+                        return Some(Some(retired_await_diag(span)));
+                    }
+                }
                 let next_is_to = matches!(next, Some((_, ng, _, _)) if ng == k.tok_r_to);
                 if is_record && !(next_is_to && admits_text) {
                     if !in_br && dline != self.prev_line() {
@@ -4248,7 +4280,6 @@ enum Frame {
         span: Span,
     },
     SchedPrefixFinish {
-        is_await: bool,
         kw_span: Span,
     },
     /// PLAN-968: `reply(v)` statement wrap-up (unit call for effect).
@@ -8831,14 +8862,11 @@ impl<'a> Engine<'a> {
             }
         }
         let is_free_call = matches!(
-            &call.kind,
+            &crate::source::age_component::wait_receiver(&call).kind,
             ExprKind::Call { .. }
-        ) || matches!(
-            &call.kind,
-            ExprKind::Await(inner) if matches!(inner.kind, ExprKind::Call { .. })
         );
         if self.cx.profile == SourceProfile::AgePackage && is_free_call {
-            // Free functions (including explicitly `.await`ed calls, PLAN-1173)
+            // Free functions (including calls using `.wait`, PLAN-1173)
             // in a checked handler use the same binding and result lifetime
             // rules as a call assigned to a local.
             return ComponentStmt::Effect { value: call, span };
@@ -13202,14 +13230,7 @@ impl<'a> Engine<'a> {
                 self.stack.push(Frame::ExprEnter(lit));
                 return;
             }
-            // PLAN-968: `await <expr>` / `go <expr>` (scheduler face; the
-            // grammar only admits these tokens here on the scheduler trim).
-            if let Some(kw) = self
-                .cx
-                .child_of_kind(node, self.cx.k.tok_r_await)
-                .or_else(|| self.cx.child_of_kind(node, self.cx.k.tok_r_go))
-            {
-                let is_await = self.cx.tree.kind(kw) == self.cx.k.tok_r_await;
+            if let Some(kw) = self.cx.child_of_kind(node, self.cx.k.tok_r_go) {
                 let kw_span = self.cx.span_of(kw);
                 let operand = self
                     .cx
@@ -13218,8 +13239,7 @@ impl<'a> Engine<'a> {
                     .or_else(|| self.cx.child_of_kind(node, self.cx.k.postfix_expr));
                 match operand {
                     Some(o) => {
-                        self.stack
-                            .push(Frame::SchedPrefixFinish { is_await, kw_span });
+                        self.stack.push(Frame::SchedPrefixFinish { kw_span });
                         self.stack.push(Frame::ExprEnter(o));
                     }
                     None => {
@@ -14307,14 +14327,7 @@ impl<'a> Engine<'a> {
                         || mk == self.cx.k.tok_r_has))
                 || ((self.cx.profile.is_age_family() || self.cx.age_face)
                     && mk == self.cx.k.tok_type_kw)
-                || (self.cx.profile.is_auto_language()
-                    && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
-                // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式
-                // 等待位）；`.go` 不在本切片（不新增发射面）。
-                || (self.cx.profile.is_age_family() && mk == self.cx.k.tok_r_await)
-                // PLAN-1134（T-02）：AGE 包面以 TextRecord 域投影（`age_face`
-                // 标记），`~T` 的 `.await` 后缀按作者面放行，不进其它包面。
-                || (self.cx.age_face && mk == self.cx.k.tok_r_await)
+                || (self.cx.profile.is_auto_language() && mk == self.cx.k.tok_r_go)
                 || (self.cx.profile.is_auto_language()
                     && ([self.cx.k.tok_int_lit, self.cx.k.tok_true, self.cx.k.tok_false]
                         .contains(&mk)
@@ -14352,14 +14365,10 @@ impl<'a> Engine<'a> {
     ) -> Expr {
         if let Some(op) = member {
             let token = self.cx.tree.kind(op);
-            if token == self.cx.k.tok_r_await || token == self.cx.k.tok_r_go {
+            if token == self.cx.k.tok_r_go {
                 return Expr {
                     span: recv.span.join(self.cx.span_of(op)),
-                    kind: if token == self.cx.k.tok_r_await {
-                        ExprKind::Await(Box::new(recv))
-                    } else {
-                        ExprKind::Go(Box::new(recv))
-                    },
+                    kind: ExprKind::Go(Box::new(recv)),
                 };
             }
         }
@@ -16459,16 +16468,12 @@ impl<'a> Engine<'a> {
                 let body = self.pop_b();
                 self.vals.push(Val::E(async_future(body, None, span)));
             }
-            Frame::SchedPrefixFinish { is_await, kw_span } => {
+            Frame::SchedPrefixFinish { kw_span } => {
                 let operand = self.pop_e();
                 let span = kw_span.join(operand.span);
                 self.vals.push(Val::E(Expr {
                     span,
-                    kind: if is_await {
-                        ExprKind::Await(Box::new(operand))
-                    } else {
-                        ExprKind::Go(Box::new(operand))
-                    },
+                    kind: ExprKind::Go(Box::new(operand)),
                 }));
             }
             Frame::PostfixFoldAll { receiver_start, steps } => {
@@ -16716,6 +16721,10 @@ fn surface_shape_of_token(text: &str) -> Option<SurfaceFact> {
 
 fn format_diag(message: impl Into<String>, span: Span) -> Diagnostic {
     Diagnostic::new(Stage::Text, "source.fstr-syntax", message, span)
+}
+
+fn retired_await_diag(span: Span) -> Diagnostic {
+    syntax_diag("use `future.wait` to wait for a Future", span)
 }
 
 fn syntax_diag(msg: &str, span: Span) -> Diagnostic {

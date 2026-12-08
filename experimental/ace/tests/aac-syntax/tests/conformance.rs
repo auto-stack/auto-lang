@@ -501,7 +501,7 @@ fn aac1046_typed_age_and_scheduler_profile_parity() {
         ),
         (
             "scheduler",
-            "task Worker { on { _ -> { reply(1) } } }\nfn worker() int { yield 1\nreturn 1 }\nfn entry()! int { go worker()\nreturn await worker() }",
+            "task Worker { on { _ -> { reply(1) } } }\nfn worker() int { yield 1\nreturn 1 }\nfn entry()! int { go worker()\nreturn worker().wait }",
         ),
     ];
     for (profile, source) in cases {

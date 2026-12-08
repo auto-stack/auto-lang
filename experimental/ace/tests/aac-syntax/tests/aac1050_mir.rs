@@ -3797,6 +3797,26 @@ fn main() int { return 0 }"#,
     }
 }
 
+fn execute_scheduler_auto_mir(abc: &[u8], schema: &str) -> ExecOutcome {
+    let decoded = ace_av_core::decode_abc(abc).expect("AVAD decode");
+    let loaded = ace_av_core::verify_abc(
+        decoded,
+        &ace_av_core::mir::OwnerScope {
+            schema: schema.into(),
+            module: "app.main".into(),
+        },
+    )
+    .expect("MIR verify");
+    ace_av_core::av::execute_foreign(
+        &loaded,
+        &Default::default(),
+        &Default::default(),
+        &mut ace_av_core::foreign_exec::ForeignStubTable::new(0),
+    )
+    .expect("host/foreign authorize")
+    .0
+}
+
 #[test]
 fn plan1252_t04c_tasks_actors_futures_in_av() {
     let cases = [
@@ -3812,7 +3832,7 @@ fn plan1252_t04c_tasks_actors_futures_in_av() {
             "async-block-await",
             r#"fn main() int {
     let fut = ~{ 40 + 2 }
-    return await fut
+    return fut.wait
 }"#,
         ),
         (
@@ -3823,7 +3843,7 @@ fn work(x int) int {
 }
 fn main() int {
     let fut = work(40)
-    return fut.await
+    return fut.wait
 }"#,
         ),
         (
@@ -3854,7 +3874,7 @@ fn main() int {
     let c = Task.spawn("Counter")
     c.send(Add(40))
     let f = c.ask(Get)
-    let got = f.await
+    let got = f.wait
     c.stop()
     return got + 2
 }"#,
@@ -3875,7 +3895,7 @@ fn main() int {
 fn main() int {
     let c = Task.spawn("Counter")
     c.send(Add(40))
-    let got = c.ask(Get).await
+    let got = c.ask(Get).wait
     c.stop()
     return got + 2
 }"#,
@@ -3892,7 +3912,7 @@ task Registry {
     }
 }
 fn main() int {
-    let got = Registry.ask(Get).await
+    let got = Registry.ask(Get).wait
     Registry.stop()
     return got + 2
 }"#,
@@ -3903,7 +3923,7 @@ fn main() int {
     return n + 2
 }
 fn main() int {
-    return work(40).await
+    return work(40).wait
 }"#,
         ),
         (
@@ -3948,7 +3968,7 @@ fn main() int {
 }
 fn main() int {
     let h = Task.spawn("Worker", 16)
-    let got = h.ask(Get).await
+    let got = h.ask(Get).wait
     h.stop()
     return got + 2
 }"#,
@@ -3957,19 +3977,19 @@ fn main() int {
             "async-fn-fail-recover",
             r#"fn leaf() ~int { fail("future failed") }
 fn main() int {
-    try { return leaf().await } catch e {
+    try { return leaf().wait } catch e {
         if e == "future failed" { return 42 }
     }
     return 0
 }"#,
         ),
         (
-            "async-fn-uint",
+            "async-fn-uint-to-int",
             r#"fn f() ~uint {
     return 42
 }
 fn main() int {
-    let v = f().await
+    let v = f().wait
     return v.to(int)
 }"#,
         ),
@@ -3977,39 +3997,16 @@ fn main() int {
             "future-list",
             r#"fn work(n int) ~int { return n + 1 }
 fn make() List<Future<int>> { return [work(18), work(22)] }
-fn main() int { let xs = make(); return xs[0].await + xs[1].await }"#,
+fn main() int { let xs = make(); return xs[0].wait + xs[1].wait }"#,
         ),
     ];
     for (label, src) in cases {
         let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
-        let decoded = ace_av_core::decode_abc(&abc).expect("AVAD decode");
-        let loaded = ace_av_core::verify_abc(
-            decoded,
-            &ace_av_core::mir::OwnerScope {
-                schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
-                module: "app.main".into(),
-            },
-        )
-        .expect("MIR verify");
-        let out = ace_av_core::av::execute_foreign(
-            &loaded,
-            &Default::default(),
-            &Default::default(),
-            &mut ace_av_core::foreign_exec::ForeignStubTable::new(0),
-        )
-        .expect("host/foreign authorize")
-        .0;
-        if label == "async-fn-uint" {
-            assert!(
-                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
-                "{label} expected U32(42), got {out:?}"
-            );
-        } else {
-            assert!(
-                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
-                "{label} expected 42, got {out:?}"
-            );
-        }
+        let out = execute_scheduler_auto_mir(&abc, ace_av_core::contract::MIR_CLOSURES_SCHEMA);
+        assert!(
+            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "{label} expected I32(42), got {out:?}"
+        );
     }
 
     let neg = r#"task Worker {
@@ -4018,7 +4015,7 @@ fn main() int { let xs = make(); return xs[0].await + xs[1].await }"#,
     }
 }
 fn main() int {
-    return Worker.ask(Ping).await
+    return Worker.ask(Ping).wait
 }"#;
     let err = run(neg.as_bytes()).unwrap_err();
     assert!(
@@ -4027,10 +4024,45 @@ fn main() int {
     );
 
     let neg_cap = r#"fn wait(text str) ~int { print(text); return 42 }
-fn main() int { return wait("x").await }"#;
+fn main() int { return wait("x").wait }"#;
     let err_cap = run(neg_cap.as_bytes()).unwrap_err();
     assert!(
         err_cap.contains("source.closure-capture-unsupported"),
         "expected source.closure-capture-unsupported, got: {err_cap}"
     );
+}
+
+#[test]
+fn plan1299_wait_admission_and_payload_types() {
+    for spelling in ["await f", "f.await"] {
+        let old_source = format!("fn main() int {{ let f = ~{{ 42 }}; return {spelling} }}");
+        let error = run(old_source.as_bytes()).expect_err("retired syntax emits no ABC");
+        assert!(error.contains("ERROR source.syntax"), "{spelling}: {error}");
+    }
+
+    let cases = [
+        (
+            "type Data { wait int }; fn main() int { let data = Data(42); return data.wait }",
+            ace_av_core::contract::MIR_OWNED_SCHEMA,
+            Value::I32(42),
+        ),
+        (
+            "fn main() int { return (~{ 42 }).wait }",
+            ace_av_core::contract::MIR_CLOSURES_SCHEMA,
+            Value::I32(42),
+        ),
+        (
+            "fn f() ~uint { return 42 } fn main() uint { return f().wait }",
+            ace_av_core::contract::MIR_CLOSURES_SCHEMA,
+            Value::U32(42),
+        ),
+    ];
+    for (source, schema, expected) in cases {
+        let abc = run(source.as_bytes()).expect("emit ABC for the wait source");
+        let outcome = execute_scheduler_auto_mir(&abc, schema);
+        assert!(
+            matches!(&outcome, ExecOutcome::Success { value, .. } if value == &expected),
+            "{source}: expected {expected:?}, got {outcome:?}"
+        );
+    }
 }

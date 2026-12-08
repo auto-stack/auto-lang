@@ -157,7 +157,7 @@ pub enum TokenKind {
     Spawn, // spawn method name (reserved)
 
     // Plan 124: Async/Future/Await system keywords
-    Await, // await keyword (postfix operator)
+    Await, // retired spelling, retained for migration diagnostics
     Reply, // reply keyword (in on blocks)
 
     // Plan 126: Phase 4 - Micro-concurrency (.go postfix operator)

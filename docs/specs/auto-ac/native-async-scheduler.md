@@ -2,7 +2,7 @@
 
 > PLAN-1067（M2-B）及 PLAN-1051。记录已验证的支持、接口、终态与边界。
 > 语言面与语义合同沿用 [m2-scheduler.md](../ace-migration/m2-scheduler.md)（PLAN-968）冻结的
-> `task`/`on`/`Task.spawn`/`send`/`ask`/`reply`/`await`/`go`/`sleep`/`stop` 语义与 `SCHED_*` MIR（0x41–0x4B）；
+> `task`/`on`/`Task.spawn`/`send`/`ask`/`reply`/`.wait`/`go`/`sleep`/`stop` 语义与 `SCHED_*` MIR（0x41–0x4B）；
 > 本文件记录这些语义在 **MIR-native（AC）** 车道上的真实机器执行实现、ABI、所有权/终态规则与证据。
 > 平台范围：**仅 Windows x86-64（`x86_64-pc-windows-msvc`）**；Linux 为 NOT_RUN（见 §7）。
 
@@ -32,7 +32,7 @@ panic/unwind 符号上冲突。
 | `task` 声明/驱动 | ✓ | 共享 desugar 合成 `__task_<Name>(__init…) int`（start/stop 钩子＋`while true` 收/分派环）；本车道按 callee 表为每个 callee 生成 unit-local spawn thunk（`ac1067tk.<owner>.<unit>.<idx>`），解包实参后调 driver 自己的 unit 符号 |
 | `Task.spawn(name, cap, inits…)` | ✓ | 真实 OS 线程（`CreateThread`）＋有界 FIFO 邮箱（`SRWLOCK`+`CONDITION_VARIABLE`）；handle 为 1 基 i32；容量实参即邮箱上界（**≥1**，0 为具名语言错误，三端一致）；**仅可在程序入口 `main` 中调用**，driver/helper 内为具名前门拒绝（三端同规则） |
 | `send` | ✓ | FIFO 投递；邮箱满则**发送者阻塞**（背压），无忙等；对已 stop/closed 任务为具名语言错误 |
-| `ask` / `reply` / `await` | ✓ | 1 基单消费者回复端口；`reply` 仅在处理 ask 消息时合法；`await` 阻塞直到发布；端口单终态提交（迟到/重复 reply 丢弃，不复活） |
+| `ask` / `reply` / `.wait` | ✓ | 1 基单消费者回复端口；`reply` 仅在处理 ask 消息时合法；`.wait` 等待端口发布，其他就绪链可继续执行；端口单终态提交（迟到/重复 reply 丢弃，不复活） |
 | `go f(…)` | ✓ | 无邮箱、无 handle 的一次性线程；退出时 join |
 | `sleep(ms)` | ✓ | 真实 OS 睡眠分片（每 10ms 检查 drain/stop）；drain 期立即完成（AV 同规则） |
 | `stop` | ✓ | 置 stop 标志并唤醒；**缓冲消息仍先投递**，stop 钩子在邮箱耗尽后执行 |

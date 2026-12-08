@@ -57,6 +57,8 @@
   `cargo run -p ace-aac-syntax-conformance --bin generate-grammar > aac/syntax/syntax_grammar_data.at`
   重生嵌入数据，并重冻两个 AGE 指纹；其余冻结 profile 不变。
 
+- PLAN-1299：Auto 的等待属性为 `future.wait`。点后成员的 CST 保留普通名称，绑定器根据接收者区分 Future 等待与普通成员访问。前缀 `await f` 和后缀 `f.await` 不在语法中。受影响 profile 及 AAC 嵌入规则按各自内容获得新身份。
+
 ## 身份与版本
 
 - GrammarId = 名称 + canonical 内容 hash；schema/compiler/runtime/scanner

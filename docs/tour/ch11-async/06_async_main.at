@@ -5,10 +5,10 @@
 fn main() ~void {
     print("Async main starting...")
 
-    let result = fetch_data().await
+    let result = fetch_data().wait
     print(result)
 
-    let processed = process(result).await
+    let processed = process(result).wait
     print(processed)
 
     print("Async main complete")

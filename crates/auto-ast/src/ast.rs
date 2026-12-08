@@ -541,7 +541,7 @@ impl fmt::Display for Expr {
                 }
                 write!(f, ")")
             }
-            Expr::Await { expr } => write!(f, "({}.await)", expr),
+            Expr::Await { expr } => write!(f, "({}.wait)", expr),
             // Plan 126: .go postfix operator for spawning background tasks
             Expr::Go { expr } => write!(f, "({}.go)", expr),
             // Plan 321: yield expression
