@@ -939,6 +939,30 @@ impl A2xCollElem for u32 {
     }
     fn a2x_elem_str_bytes(&self) -> u64 { 0 }
 }
+impl A2xCollElem for u8 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for i8 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for char {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
 /// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
 /// scalars render as Display text, containers as the AV lane's literal
 /// rendering (`[a, "b"]`, `{k: 1}`; strings quoted inside containers, bare
@@ -1076,6 +1100,12 @@ impl<E> A2xList<E> {
     pub const fn empty() -> Self {
         A2xList { ptr: std::ptr::null_mut() }
     }
+    pub fn as_slice(&self) -> &[E] {
+        self.slice()
+    }
+    pub fn as_mut_slice(&mut self) -> &mut [E] {
+        self.mut_slice()
+    }
     fn slice(&self) -> &[E] {
         if self.ptr.is_null() {
             &[]
@@ -1152,6 +1182,22 @@ pub fn a2x_coll_list_new<E: A2xCollElem>() -> A2xResult<A2xList<E>> {
         free_fn: a2x_coll_list_free_vec::<E>,
     }));
     Ok(A2xList { ptr })
+}
+
+pub fn a2x_coll_list_as_slice<E>(l: &A2xList<E>) -> &[E] {
+    l.as_slice()
+}
+
+pub fn a2x_coll_list_as_mut_slice<E>(l: &mut A2xList<E>) -> &mut [E] {
+    l.as_mut_slice()
+}
+
+pub fn a2x_coll_list_from_vec<E: A2xCollElem>(v: Vec<E>) -> A2xResult<A2xList<E>> {
+    let mut list = a2x_coll_list_new::<E>()?;
+    for item in v {
+        a2x_coll_list_push(&mut list, item)?;
+    }
+    Ok(list)
 }
 
 pub fn a2x_coll_list_alias<E>(src: &A2xList<E>) -> A2xList<E> {
@@ -1874,6 +1920,12 @@ impl<E> A2xList<E> {
             buf: std::mem::ManuallyDrop::new(Vec::new()),
         }
     }
+    pub fn as_slice(&self) -> &[E] {
+        &self.buf
+    }
+    pub fn as_mut_slice(&mut self) -> &mut [E] {
+        &mut self.buf
+    }
 }
 
 impl<E: A2xCollElem> A2xList<E> {
@@ -1918,6 +1970,22 @@ pub fn a2x_coll_list_new<E: A2xCollElem>() -> A2xResult<A2xList<E>> {
     Ok(A2xList {
         buf: std::mem::ManuallyDrop::new(v),
     })
+}
+
+pub fn a2x_coll_list_as_slice<E>(l: &A2xList<E>) -> &[E] {
+    l.as_slice()
+}
+
+pub fn a2x_coll_list_as_mut_slice<E>(l: &mut A2xList<E>) -> &mut [E] {
+    l.as_mut_slice()
+}
+
+pub fn a2x_coll_list_from_vec<E: A2xCollElem>(v: Vec<E>) -> A2xResult<A2xList<E>> {
+    let mut list = a2x_coll_list_new::<E>()?;
+    for item in v {
+        a2x_coll_list_push(&mut list, item)?;
+    }
+    Ok(list)
 }
 
 pub fn a2x_coll_list_len<E>(l: &A2xList<E>) -> i32 {

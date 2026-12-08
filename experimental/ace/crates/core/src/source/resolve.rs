@@ -21937,11 +21937,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                 Some(l) => {
                     let vt = self.locals[l.0].vt;
                     self.invalidate_age_option(l, &[]);
-                    if !matches!(vt, VT::Rec(_)) {
+                    if !matches!(vt, VT::Rec(_) | VT::List(_)) {
                         self.bind_err(
                             "source.type-mismatch",
                             format!(
-                                "`.mut` requires a record-typed local, `{}` is `{}`",
+                                "`.mut` requires a record or list-typed local, `{}` is `{}`",
                                 name.name,
                                 vt.as_str()
                             ),

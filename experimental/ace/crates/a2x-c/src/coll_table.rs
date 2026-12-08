@@ -37,7 +37,16 @@ fn c_ty(ty: &SeedCollTy) -> String {
 /// Whether a seed type owns resources (needs scheduled release).
 fn owns(ty: &SeedCollTy) -> bool {
     match ty {
-        SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 => false,
+        SeedCollTy::I8
+        | SeedCollTy::U8
+        | SeedCollTy::I32
+        | SeedCollTy::U32
+        | SeedCollTy::I64
+        | SeedCollTy::U64
+        | SeedCollTy::Bool
+        | SeedCollTy::Char
+        | SeedCollTy::F32
+        | SeedCollTy::F64 => false,
         SeedCollTy::StrOwned | SeedCollTy::List(_) => true,
         SeedCollTy::Record(_) | SeedCollTy::Variant(_) => true,
     }
@@ -51,7 +60,16 @@ fn deep_free_call(ty: &SeedCollTy) -> String {
         SeedCollTy::Record(n) => format!("a2x_coll_free_rec_{}", sanitize(n)),
         SeedCollTy::Variant(n) => format!("a2x_coll_free_var_{}", sanitize(n)),
         SeedCollTy::List(e) => format!("a2x_coll_list_{}_free", e.elem_tag()),
-        SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 => String::new(),
+        SeedCollTy::I8
+        | SeedCollTy::U8
+        | SeedCollTy::I32
+        | SeedCollTy::U32
+        | SeedCollTy::I64
+        | SeedCollTy::U64
+        | SeedCollTy::Bool
+        | SeedCollTy::Char
+        | SeedCollTy::F32
+        | SeedCollTy::F64 => String::new(),
     }
 }
 
@@ -62,7 +80,16 @@ fn deep_clone_call(ty: &SeedCollTy) -> String {
         SeedCollTy::Record(n) => format!("a2x_coll_clone_rec_{}", sanitize(n)),
         SeedCollTy::Variant(n) => format!("a2x_coll_clone_var_{}", sanitize(n)),
         SeedCollTy::List(e) => format!("a2x_coll_list_{}_clone", e.elem_tag()),
-        SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 => String::new(),
+        SeedCollTy::I8
+        | SeedCollTy::U8
+        | SeedCollTy::I32
+        | SeedCollTy::U32
+        | SeedCollTy::I64
+        | SeedCollTy::U64
+        | SeedCollTy::Bool
+        | SeedCollTy::Char
+        | SeedCollTy::F32
+        | SeedCollTy::F64 => String::new(),
     }
 }
 
@@ -90,7 +117,17 @@ fn validate(seed: &SeedColl) -> Result<(), String> {
             SeedCollTy::Record(n) => rec_names.contains(&sanitize(n)),
             SeedCollTy::Variant(n) => var_names.contains(&sanitize(n)),
             SeedCollTy::List(e) => known_ty(e, rec_names, var_names),
-            SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 | SeedCollTy::StrOwned => true,
+            SeedCollTy::I8
+            | SeedCollTy::U8
+            | SeedCollTy::I32
+            | SeedCollTy::U32
+            | SeedCollTy::I64
+            | SeedCollTy::U64
+            | SeedCollTy::Bool
+            | SeedCollTy::Char
+            | SeedCollTy::F32
+            | SeedCollTy::F64
+            | SeedCollTy::StrOwned => true,
         }
     }
     let known = |ty: &SeedCollTy| known_ty(ty, &rec_names, &var_names);
@@ -344,7 +381,16 @@ fn emit_record_helpers(out: &mut String, r: &crate::seed_coll::SeedCollRecord) {
                         n = n
                     ));
                 }
-                SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 => {
+                SeedCollTy::I8
+                | SeedCollTy::U8
+                | SeedCollTy::I32
+                | SeedCollTy::U32
+                | SeedCollTy::I64
+                | SeedCollTy::U64
+                | SeedCollTy::Bool
+                | SeedCollTy::Char
+                | SeedCollTy::F32
+                | SeedCollTy::F64 => {
                     out.push_str(&format!("    acc.f_{f} = src->f_{f};\n", f = f));
                 }
             }
@@ -440,7 +486,16 @@ fn emit_variant_helpers(out: &mut String, v: &crate::seed_coll::SeedCollVariant)
                         c = deep_clone_call(p)
                     ));
                 }
-                SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 => {
+                SeedCollTy::I8
+                | SeedCollTy::U8
+                | SeedCollTy::I32
+                | SeedCollTy::U32
+                | SeedCollTy::I64
+                | SeedCollTy::U64
+                | SeedCollTy::Bool
+                | SeedCollTy::Char
+                | SeedCollTy::F32
+                | SeedCollTy::F64 => {
                     out.push_str(&format!(
                         "\x20   if (src->disc == {k}) {{ acc.as.p_{a} = src->as.p_{a}; }}\n",
                         k = k,
@@ -487,7 +542,16 @@ fn emit_list_helpers(out: &mut String, e: &SeedCollTy) {
     let esz = format!("sizeof({})", et);
     // element free/clone (Rust A2xCollElem parity)
     match e {
-        SeedCollTy::I32 | SeedCollTy::I64 | SeedCollTy::Bool | SeedCollTy::F64 => {
+        SeedCollTy::I8
+        | SeedCollTy::U8
+        | SeedCollTy::I32
+        | SeedCollTy::U32
+        | SeedCollTy::I64
+        | SeedCollTy::U64
+        | SeedCollTy::Bool
+        | SeedCollTy::Char
+        | SeedCollTy::F32
+        | SeedCollTy::F64 => {
             out.push_str(&format!(
                 "void a2x_coll_elem_{tag}_free({et}* v) {{ (void)v; }}\n\
                  a2x_trap_code a2x_coll_elem_{tag}_clone(const {et}* src, {et}* out) {{\n\

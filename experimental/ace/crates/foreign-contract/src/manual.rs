@@ -1393,6 +1393,8 @@ mod tests {
                 typed_handles: false,
                 structured_error: None,
                 general_callbacks: false,
+                typed_slices: false,
+                async_completion: false,
             }),
         }];
         m.declarations = vec![ManualDecl {

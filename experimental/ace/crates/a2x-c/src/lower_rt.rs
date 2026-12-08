@@ -761,17 +761,23 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                         arguments.push(value);
                     }
                 }
+                ResKind::U32 => arguments.push(format!("(uint32_t)({value})")),
+                ResKind::I64 => arguments.push(format!("(long long)({value})")),
+                ResKind::U64 => arguments.push(format!("(unsigned long long)({value})")),
+                ResKind::F32 => arguments.push(format!("(float)({value})")),
+                ResKind::F64 => arguments.push(format!("(double)({value})")),
+                ResKind::Char => arguments.push(format!("(uint32_t)({value})")),
                 ResKind::Bool => {
                     self.out.push(format!(
                         "if ((uint32_t)({value}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
                     ));
                     arguments.push(format!("(uint8_t)({value})"));
                 }
-                ResKind::ViewText => {
+                ResKind::ViewText | ResKind::ViewBytes => {
                     if !matches!(vty, Ty::Str | Ty::StrOwned) {
                         return Err(A2xReject::new(
                             "a2c.foreign-binding",
-                            "text view lane requires a str argument",
+                            "text/bytes view lane requires a str/bytes argument",
                         ));
                     }
                     arguments.push(format!("(const uint8_t *)({value}).data"));
@@ -801,14 +807,12 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     let pt = rec.clone();
                     match role {
                         ViewRole::Const => {
-                            // address of the (addressable) record value
                             arguments.push(format!("(const {pt} *)&({value})"));
                         }
                         ViewRole::Mut | ViewRole::Out => {
                             let shadow = self.fresh_temp();
                             self.out.push(format!("{a2x_cty} {shadow};"));
                             if *role == ViewRole::Mut {
-                                // `value` is the `.mut` borrow pointer
                                 self.out.push(format!("{shadow} = *({value});"));
                             } else {
                                 self.out
@@ -822,29 +826,85 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                         }
                     }
                 }
-                ResKind::Handle { .. } => {
+                ResKind::RecVal(def) => {
+                    let Ty::Record(ri) = vty else {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-binding",
+                            "record value lane requires a record argument",
+                        ));
+                    };
+                    let rec_decl = self.view.record(ri).ok_or_else(|| {
+                        A2xReject::new("a2x.internal", "unknown record type index")
+                    })?;
+                    let c_arg = self.fresh_temp();
+                    self.out.push(format!("{} {c_arg} = {{0}};", def.name));
+                    for (fi, f) in rec_decl.fields.iter().enumerate() {
+                        if let Some((cname, _)) = def.fields.get(fi) {
+                            let fname = c_field_name(&f.name);
+                            self.out.push(format!("{c_arg}.{cname} = ({value}).{fname};"));
+                        }
+                    }
+                    arguments.push(c_arg);
+                }
+                ResKind::RecPtr { def, role } => {
+                    let Ty::Record(ri) = vty else {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-binding",
+                            "record pointer lane requires a record argument",
+                        ));
+                    };
+                    let rec_decl = self.view.record(ri).ok_or_else(|| {
+                        A2xReject::new("a2x.internal", "unknown record type index")
+                    })?;
+                    let sh = self.fresh_temp();
+                    self.out.push(format!("{} {sh} = {{0}};", def.name));
+                    match role {
+                        ViewRole::Const => {
+                            for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                if let Some((cname, _)) = def.fields.get(fi) {
+                                    let fname = c_field_name(&f.name);
+                                    self.out.push(format!("{sh}.{cname} = ({value}).{fname};"));
+                                }
+                            }
+                            arguments.push(format!("&{sh}"));
+                        }
+                        ViewRole::Mut | ViewRole::Out => {
+                            if *role == ViewRole::Mut {
+                                for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                        let fname = c_field_name(&f.name);
+                                        self.out
+                                            .push(format!("{sh}.{cname} = (*({value})).{fname};"));
+                                    }
+                                }
+                            }
+                            arguments.push(format!("&{sh}"));
+                            for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                if let Some((cname, _)) = def.fields.get(fi) {
+                                    let fname = c_field_name(&f.name);
+                                    shadows.push(RecShadow {
+                                        orig_ptr: format!("&((*({value})).{fname})"),
+                                        shadow: format!("{sh}.{cname}"),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                ResKind::CEnum(def) => arguments.push(format!("({})({value})", def.name)),
+                ResKind::Handle { .. } | ResKind::TypedHandle { .. } => {
                     arguments.push(format!("(long long)({value})"));
                 }
-                // PLAN-939 S07: typed-peer-only wide lanes have no
-                // checked-source marshalling (the contract validator
-                // already rejects them for source sigs; this arm keeps
-                // the lowering total and fail-closed).
+                ResKind::RawPtr { mutable, .. } => {
+                    let pty = if *mutable { "void *" } else { "const void *" };
+                    arguments.push(format!("({pty})(uintptr_t)({value})"));
+                }
                 ResKind::BufViewI64
-                | ResKind::ViewBytes
-                | ResKind::U32
-                | ResKind::I64
-                | ResKind::U64
-                | ResKind::F32
-                | ResKind::F64
-                | ResKind::Char
-                | ResKind::RecVal(_)
-                | ResKind::RecPtr { .. }
-                | ResKind::CEnum(_)
-                | ResKind::TypedHandle { .. }
+                | ResKind::TypedSlice { .. }
                 | ResKind::GeneralCallback(_) => {
                     return Err(A2xReject::new(
                         "a2c.foreign-binding",
-                        "wide/typed-peer resource lane is outside C runtime contract",
+                        "typed slice/general callback resource lane requires collections profile",
                     ));
                 }
                 ResKind::Callback { .. } => {
@@ -897,131 +957,264 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
             }
             format!("(int32_t)({temp})")
         };
-        let narrow = match &res.form {
-            ResourceForm::Pure { ret } => match ret {
-                ResOut::I32 => {
-                    self.out.push(format!(
-                        "int32_t {result} = {}({});",
-                        declaration.function.symbol,
-                        arguments.join(", ")
-                    ));
-                    None
+        let ret_ty_resolved = if res.async_completion {
+            let slot = self.fresh_temp();
+            self.out.push(format!("a2x_async_slot {slot};"));
+            self.out.push(format!("a2x_async_slot_init(&{slot});"));
+            arguments.push("a2x_async_done_cb".to_string());
+            arguments.push(format!("(uint64_t)(uintptr_t)&{slot}"));
+            arguments.push(format!("&{slot}.cancel_flag"));
+            let submit = self.fresh_temp();
+            self.out.push(format!(
+                "int32_t {submit} = {}({});",
+                declaration.function.symbol,
+                arguments.join(", ")
+            ));
+            self.out
+                .push(format!("if ({submit} != 0) ace_foreign_fail({submit});"));
+            let raw_val = self.fresh_temp();
+            self.out.push(format!("long long {raw_val} = 0;"));
+            let ast = self.fresh_temp();
+            self.out.push(format!(
+                "int32_t {ast} = a2x_async_slot_wait(&{slot}, &{raw_val});"
+            ));
+            self.out
+                .push(format!("if ({ast} != 0) ace_foreign_fail({ast});"));
+            for sh in &shadows {
+                self.out
+                    .push(format!("*({}) = {};", sh.orig_ptr, sh.shadow));
+            }
+            let out_lane = match &res.form {
+                ResourceForm::Pure { ret } => Some(ret),
+                ResourceForm::Fallible { out, .. } => out.as_ref(),
+            };
+            match out_lane {
+                None => {
+                    self.out.push(format!("int32_t {result} = 0;"));
+                    (result, Ty::I32)
                 }
-                ResOut::Bool => {
-                    self.out.push(format!(
-                        "uint8_t {result} = {}({});",
-                        declaration.function.symbol,
-                        arguments.join(", ")
-                    ));
-                    self.out.push(format!(
-                        "if ((uint32_t)({result}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
-                    ));
-                    None
+                Some(ResOut::I32) => {
+                    self.out
+                        .push(format!("int32_t {result} = (int32_t)({raw_val});"));
+                    (result, Ty::I32)
                 }
-                ResOut::I64 | ResOut::Handle { .. } => {
+                Some(ResOut::Bool) => {
+                    self.out
+                        .push(format!("bool {result} = ({raw_val} != 0);"));
+                    (result, Ty::Bool)
+                }
+                Some(ResOut::F32) if res.wide_scalars => {
                     self.out.push(format!(
-                        "long long {result} = {}({});",
-                        declaration.function.symbol,
-                        arguments.join(", ")
+                        "uint32_t {result}_bits = (uint32_t){raw_val}; float {result}; memcpy(&{result}, &{result}_bits, 4);"
                     ));
-                    Some((result.clone(), false))
+                    (result, Ty::F32)
                 }
-                ResOut::U64 => {
-                    self.out.push(format!(
-                        "unsigned long long {result} = {}({});",
-                        declaration.function.symbol,
-                        arguments.join(", ")
-                    ));
-                    Some((result.clone(), true))
+                Some(ResOut::Char) if res.wide_scalars => {
+                    self.out
+                        .push(format!("uint32_t {result} = (uint32_t)({raw_val});"));
+                    (result, Ty::Char)
                 }
-                ResOut::U32
-                | ResOut::F32
-                | ResOut::F64
-                | ResOut::Char
-                | ResOut::Void
-                | ResOut::OwnedStr
-                | ResOut::OwnedBytes
-                | ResOut::RecVal(_)
-                | ResOut::CEnum(_)
-                | ResOut::TypedHandle(_) => {
-                    return Err(A2xReject::new(
-                        "a2c.foreign-contract",
-                        "wide scalar return is outside C runtime contract",
-                    ));
+                Some(ResOut::I64 | ResOut::U64 | ResOut::Handle { .. }) if !res.wide_scalars => {
+                    let n = wide_narrow(
+                        &mut self.out,
+                        &raw_val,
+                        matches!(out_lane, Some(ResOut::U64)),
+                    );
+                    self.out.push(format!("int32_t {result} = {n};"));
+                    (result, Ty::I32)
                 }
-            },
-            ResourceForm::Fallible { out: lane, .. } => {
-                let Some(lane) = lane else {
-                    return Err(A2xReject::new(
-                        "a2c.foreign-contract",
-                        "resource fallible entry without a value out",
-                    ));
-                };
-                let decl_c = match lane {
-                    ResOut::I32 => "int32_t",
-                    ResOut::Bool => "uint8_t",
-                    ResOut::I64 | ResOut::Handle { .. } => "long long",
-                    ResOut::U64 => "unsigned long long",
+                Some(ResOut::Void) if res.wide_scalars => {
+                    self.out.push(format!("int32_t {result} = 0;"));
+                    (result, Ty::I32)
+                }
+                _ => {
+                    self.out
+                        .push(format!("int32_t {result} = (int32_t)({raw_val});"));
+                    (result, Ty::I32)
+                }
+            }
+        } else {
+            let narrow = match &res.form {
+                ResourceForm::Pure { ret } => match ret {
+                    ResOut::I32 => {
+                        self.out.push(format!(
+                            "int32_t {result} = {}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        for sh in &shadows {
+                            self.out
+                                .push(format!("*({}) = {};", sh.orig_ptr, sh.shadow));
+                        }
+                        None
+                    }
+                    ResOut::Bool => {
+                        self.out.push(format!(
+                            "uint8_t {result} = {}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        self.out.push(format!(
+                            "if ((uint32_t)({result}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
+                        ));
+                        for sh in &shadows {
+                            self.out
+                                .push(format!("*({}) = {};", sh.orig_ptr, sh.shadow));
+                        }
+                        None
+                    }
+                    ResOut::F32 if res.wide_scalars => {
+                        self.out.push(format!(
+                            "float {result} = {}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        return Ok((result, Ty::F32));
+                    }
+                    ResOut::Char if res.wide_scalars => {
+                        self.out.push(format!(
+                            "uint32_t {result} = {}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        return Ok((result, Ty::Char));
+                    }
+                    ResOut::OwnedStr => {
+                        let ob = self.fresh_temp();
+                        self.out.push(format!("AceOwnedBuf {ob} = {{0}};"));
+                        arguments.push(format!("&{ob}"));
+                        self.out.push(format!(
+                            "{}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        let sr = self.fresh_temp();
+                        self.out.push(format!(
+                            "a2x_stro_result {sr} = a2x_str_clone((a2x_str_view){{ {ob}.ptr, (size_t){ob}.len }});"
+                        ));
+                        self.out.push(format!(
+                            "if ({ob}.drop_fn) {ob}.drop_fn({ob}.ptr, {ob}.len, {ob}.cap);"
+                        ));
+                        self.out.push(format!(
+                            "if ({sr}.trap != A2X_TRAP_NONE) return {f}({sr}.trap);",
+                            f = self.ret.fwd_fn()
+                        ));
+                        self.out.push(format!("a2x_str {result} = {sr}.value;"));
+                        return Ok((result, Ty::StrOwned));
+                    }
+                    ResOut::I64 | ResOut::Handle { .. } => {
+                        self.out.push(format!(
+                            "long long {result} = {}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        Some((result.clone(), false))
+                    }
+                    ResOut::U64 => {
+                        self.out.push(format!(
+                            "unsigned long long {result} = {}({});",
+                            declaration.function.symbol,
+                            arguments.join(", ")
+                        ));
+                        Some((result.clone(), true))
+                    }
                     ResOut::U32
                     | ResOut::F32
                     | ResOut::F64
                     | ResOut::Char
                     | ResOut::Void
-                    | ResOut::OwnedStr
                     | ResOut::OwnedBytes
                     | ResOut::RecVal(_)
                     | ResOut::CEnum(_)
                     | ResOut::TypedHandle(_) => {
                         return Err(A2xReject::new(
                             "a2c.foreign-contract",
-                            "wide scalar out is outside C runtime contract",
+                            "wide scalar return is outside C record-text contract",
                         ));
                     }
-                };
-                self.out.push(format!("{decl_c} {result};"));
-                arguments.push(format!("&{result}"));
-                let status = self.fresh_temp();
-                self.out.push(format!(
-                    "int32_t {status} = {}({});",
-                    declaration.function.symbol,
-                    arguments.join(", ")
-                ));
-                // V-04: shadows commit only past the failure transport.
-                self.out
-                    .push(format!("if ({status} != 0) ace_foreign_fail({status});"));
-                for sh in &shadows {
+                },
+                ResourceForm::Fallible { out: lane, .. } => {
+                    let Some(lane) = lane else {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-contract",
+                            "resource fallible entry without a value out",
+                        ));
+                    };
+                    let decl_c = match lane {
+                        ResOut::I32 => "int32_t",
+                        ResOut::Bool => "uint8_t",
+                        ResOut::F32 if res.wide_scalars => "float",
+                        ResOut::Char if res.wide_scalars => "uint32_t",
+                        ResOut::OwnedStr => "AceOwnedBuf",
+                        ResOut::I64 | ResOut::Handle { .. } => "long long",
+                        ResOut::U64 => "unsigned long long",
+                        ResOut::U32
+                        | ResOut::F32
+                        | ResOut::F64
+                        | ResOut::Char
+                        | ResOut::Void
+                        | ResOut::OwnedBytes
+                        | ResOut::RecVal(_)
+                        | ResOut::CEnum(_)
+                        | ResOut::TypedHandle(_) => {
+                            return Err(A2xReject::new(
+                                "a2c.foreign-contract",
+                                "wide scalar out is outside C record-text contract",
+                            ));
+                        }
+                    };
+                    self.out.push(format!("{decl_c} {result};"));
+                    arguments.push(format!("&{result}"));
+                    let status = self.fresh_temp();
+                    self.out.push(format!(
+                        "int32_t {status} = {}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
                     self.out
-                        .push(format!("*({}) = {};", sh.orig_ptr, sh.shadow));
-                }
-                match lane {
-                    ResOut::I32 => None,
-                    ResOut::Bool => {
-                        self.out.push(format!(
-                            "if ((uint32_t)({result}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
-                        ));
-                        None
+                        .push(format!("if ({status} != 0) ace_foreign_fail({status});"));
+                    for sh in &shadows {
+                        self.out
+                            .push(format!("*({}) = {};", sh.orig_ptr, sh.shadow));
                     }
-                    ResOut::I64 | ResOut::Handle { .. } => Some((result.clone(), false)),
-                    ResOut::U64 => Some((result.clone(), true)),
-                    ResOut::U32
-                    | ResOut::F32
-                    | ResOut::F64
-                    | ResOut::Char
-                    | ResOut::Void
-                    | ResOut::OwnedStr
-                    | ResOut::OwnedBytes
-                    | ResOut::RecVal(_)
-                    | ResOut::CEnum(_)
-                    | ResOut::TypedHandle(_) => {
-                        unreachable!()
+                    match lane {
+                        ResOut::I32 => None,
+                        ResOut::Bool => {
+                            self.out.push(format!(
+                                "if ((uint32_t)({result}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
+                            ));
+                            None
+                        }
+                        ResOut::F32 if res.wide_scalars => return Ok((result, Ty::F32)),
+                        ResOut::Char if res.wide_scalars => return Ok((result, Ty::Char)),
+                        ResOut::OwnedStr => {
+                            let sr = self.fresh_temp();
+                            let sv = self.fresh_temp();
+                            self.out.push(format!(
+                                "a2x_stro_result {sr} = a2x_str_clone((a2x_str_view){{ {result}.ptr, (size_t){result}.len }});"
+                            ));
+                            self.out.push(format!(
+                                "if ({result}.drop_fn) {result}.drop_fn({result}.ptr, {result}.len, {result}.cap);"
+                            ));
+                            self.out.push(format!(
+                                "if ({sr}.trap != A2X_TRAP_NONE) return {f}({sr}.trap);",
+                                f = self.ret.fwd_fn()
+                            ));
+                            self.out.push(format!("a2x_str {sv} = {sr}.value;"));
+                            return Ok((sv, Ty::StrOwned));
+                        }
+                        ResOut::I64 | ResOut::Handle { .. } => Some((result.clone(), false)),
+                        ResOut::U64 => Some((result.clone(), true)),
+                        _ => unreachable!(),
                     }
                 }
+            };
+            match narrow {
+                None => (result, Ty::I32),
+                Some((temp, unsigned)) => (wide_narrow(&mut self.out, &temp, unsigned), Ty::I32),
             }
         };
-        match narrow {
-            None => Ok((result, Ty::I32)),
-            Some((temp, unsigned)) => Ok((wide_narrow(&mut self.out, &temp, unsigned), Ty::I32)),
-        }
+        Ok(ret_ty_resolved)
     }
 
     fn str_view_lit(value: &str) -> String {

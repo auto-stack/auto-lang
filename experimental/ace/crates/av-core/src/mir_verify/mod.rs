@@ -968,6 +968,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         ace_foreign_contract::resource::RESOURCE_CAP
                             | ace_foreign_contract::resource::STORABLE_CALLBACK_CAP
                             | ace_foreign_contract::resource::UNSAFE_RAW_PTR_CAP
+                            | ace_foreign_contract::resource::ASYNC_FFI_CAP
                     ))
                 // PLAN-981 B-W1（IF-981-PROOF-AV）：AGE 资源服务能力（2D/3D）
                 // ——AGE 包声明资源端口（g01 的 `resources.*`）即携带；观察
@@ -3085,7 +3086,33 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                             && cb_mt_ok(fn_sig.result, &cb.ret)
                                 )
                             }
+                            ResKind::TypedSlice { elem, .. } if res.typed_slices => {
+                                use ace_foreign_contract::resource::SliceElem;
+                                matches!(
+                                    mt,
+                                    Some(MirType::List(list_ref))
+                                        if match (elem, self.module.types.get(list_ref.elem as usize)) {
+                                            (SliceElem::I8, Some(MirType::I8))
+                                            | (SliceElem::U8, Some(MirType::U8))
+                                            | (SliceElem::I32, Some(MirType::I32))
+                                            | (SliceElem::U32, Some(MirType::U32))
+                                            | (SliceElem::I64, Some(MirType::I64))
+                                            | (SliceElem::U64, Some(MirType::U64))
+                                            | (SliceElem::F32, Some(MirType::F32))
+                                            | (SliceElem::F64, Some(MirType::F64))
+                                            | (SliceElem::Bool, Some(MirType::Bool))
+                                            | (SliceElem::Char, Some(MirType::Char)) => true,
+                                            (SliceElem::Rec(_), Some(MirType::Record(_))) => true,
+                                            _ => false,
+                                        }
+                                )
+                            }
+                            ResKind::RawPtr { .. } if res.typed_slices => {
+                                matches!(mt, Some(MirType::U64))
+                            }
                             ResKind::GeneralCallback(_)
+                            | ResKind::TypedSlice { .. }
+                            | ResKind::RawPtr { .. }
                             | ResKind::BufViewI64
                             | ResKind::ViewBytes
                             | ResKind::U32

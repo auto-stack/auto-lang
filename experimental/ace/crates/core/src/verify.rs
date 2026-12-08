@@ -2118,6 +2118,28 @@ fn check_foreign_declarations(
                         ResKind::Callback { .. } => is_cb(u),
                         ResKind::GeneralCallback(cb) if res.general_callbacks => is_gen_cb(u, cb),
                         ResKind::GeneralCallback(_) => false,
+                        ResKind::TypedSlice { elem, .. } if res.typed_slices => {
+                            use ace_foreign_contract::resource::SliceElem;
+                            type_of(u).is_some_and(|t| match &t.kind {
+                                hir::TypeKind::List { elem: le } => match elem {
+                                    SliceElem::I8 => is_builtin(le, hir::BuiltinType::I8, |tk| matches!(tk, hir::TypeKind::I8)),
+                                    SliceElem::U8 => is_builtin(le, hir::BuiltinType::U8, |tk| matches!(tk, hir::TypeKind::U8)),
+                                    SliceElem::I32 => lane(le) == Some(ace_foreign_contract::LaneKind::I32),
+                                    SliceElem::U32 => is_builtin(le, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
+                                    SliceElem::I64 => is_builtin(le, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
+                                    SliceElem::U64 => is_builtin(le, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
+                                    SliceElem::F32 => is_builtin(le, hir::BuiltinType::F32, |tk| matches!(tk, hir::TypeKind::F32)),
+                                    SliceElem::F64 => is_builtin(le, hir::BuiltinType::F64, |tk| matches!(tk, hir::TypeKind::F64)),
+                                    SliceElem::Bool => lane(le) == Some(ace_foreign_contract::LaneKind::Bool),
+                                    SliceElem::Char => is_builtin(le, hir::BuiltinType::Char, |tk| matches!(tk, hir::TypeKind::Char)),
+                                    SliceElem::Rec(def) => is_rec(le, &def.name),
+                                },
+                                _ => false,
+                            })
+                        }
+                        ResKind::RawPtr { .. } if res.typed_slices => {
+                            is_builtin(u, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64))
+                        }
                         ResKind::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
                         ResKind::I64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
                         ResKind::U64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
@@ -2136,7 +2158,9 @@ fn check_foreign_declarations(
                         | ResKind::Char
                         | ResKind::RecVal(_)
                         | ResKind::RecPtr { .. }
-                        | ResKind::CEnum(_) => false,
+                        | ResKind::CEnum(_)
+                        | ResKind::TypedSlice { .. }
+                        | ResKind::RawPtr { .. } => false,
                     };
                     use ace_foreign_contract::manual::SourceResultKind as SRK;
                     use ace_foreign_contract::resource::{ResOut, ResourceForm};
@@ -6451,11 +6475,11 @@ impl Verifier {
                         hir::ExprKind::BorrowMut { local } => {
                             let l = &body.locals[local.0 as usize];
                             let lt = self.value_of(&l.ty, type_map);
-                            if !matches!(lt, ValueType::Record(_)) {
+                            if !matches!(lt, ValueType::Record(_) | ValueType::Opaque) {
                                 self.error(
                                     "verify.type-mismatch",
                                     format!(
-                                        "expr `{}`: a mut borrow requires a record-typed local",
+                                        "expr `{}`: a mut borrow requires a record or list-typed local",
                                         e.id_text
                                     ),
                                     e.span,

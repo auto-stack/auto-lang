@@ -1454,6 +1454,8 @@ fn emit_unit_coff_mode(
                         || r.typed_handles
                         || r.structured_error.is_some()
                         || r.general_callbacks
+                        || r.typed_slices
+                        || r.async_completion
                 });
                 if let Some(res) = declaration.resource() {
                     let mut push_drop = |def: &ace_foreign_contract::resource::OpaqueHandleDef| {

@@ -539,7 +539,9 @@ pub fn descriptor_from_plan(
             | ResKind::RecPtr { .. }
             | ResKind::CEnum(_)
             | ResKind::TypedHandle { .. }
-            | ResKind::GeneralCallback(_) => {
+            | ResKind::GeneralCallback(_)
+            | ResKind::TypedSlice { .. }
+            | ResKind::RawPtr { .. } => {
                 return Err(BridgeError(
                     "descriptor ParamKind does not represent binary byte slices or repr(C)/typed-handle values".into(),
                 ));
@@ -1603,6 +1605,8 @@ fn resource_sig_of(
         typed_handles: false,
         structured_error: None,
         general_callbacks: false,
+        typed_slices: false,
+        async_completion: false,
     })
 }
 

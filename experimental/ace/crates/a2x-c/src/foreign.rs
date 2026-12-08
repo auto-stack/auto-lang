@@ -15,7 +15,63 @@ pub const RECIPE: &str = "ac-a2c/hir-foreign-scalar-import-v1";
 /// PLAN-939: the record-text RESOURCE import recipe (a distinct identity —
 /// a scalar-import fileset never settles it and vice versa).
 pub const RESOURCE_RECIPE: &str = "ac-a2c/hir-foreign-resource-import-v1";
-pub const FAILURE_RUNTIME: &str = "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\nvoid ace_foreign_fail(int32_t status) { fprintf(stderr, \"foreign.status=%ld\\n\", (long)status); fflush(stderr); exit(70); }\n";
+pub const FAILURE_RUNTIME: &str = concat!(
+    "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n",
+    "void ace_foreign_fail(int32_t status) { fprintf(stderr, \"foreign.status=%ld\\n\", (long)status); fflush(stderr); exit(70); }\n",
+    "#ifdef _WIN32\n",
+    "typedef struct { void *Ptr; } A2X_SRWLOCK;\n",
+    "typedef struct { void *Ptr; } A2X_CONDITION_VARIABLE;\n",
+    "__declspec(dllimport) void __stdcall InitializeSRWLock(A2X_SRWLOCK *SRWLock);\n",
+    "__declspec(dllimport) void __stdcall AcquireSRWLockExclusive(A2X_SRWLOCK *SRWLock);\n",
+    "__declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(A2X_SRWLOCK *SRWLock);\n",
+    "__declspec(dllimport) void __stdcall InitializeConditionVariable(A2X_CONDITION_VARIABLE *ConditionVariable);\n",
+    "__declspec(dllimport) int __stdcall SleepConditionVariableSRW(A2X_CONDITION_VARIABLE *ConditionVariable, A2X_SRWLOCK *SRWLock, uint32_t dwMilliseconds, uint32_t Flags);\n",
+    "__declspec(dllimport) void __stdcall WakeAllConditionVariable(A2X_CONDITION_VARIABLE *ConditionVariable);\n",
+    "typedef struct { A2X_SRWLOCK lock; A2X_CONDITION_VARIABLE cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",
+    "void a2x_async_slot_init(a2x_async_slot *s) {\n",
+    "    InitializeSRWLock(&s->lock);\n",
+    "    InitializeConditionVariable(&s->cv);\n",
+    "    s->done = 0; s->status = 0; s->value = 0; s->cancel_flag = 0;\n",
+    "}\n",
+    "void a2x_async_done_cb(uint64_t ctx, int32_t status, long long val) {\n",
+    "    a2x_async_slot *s = (a2x_async_slot *)(uintptr_t)ctx;\n",
+    "    AcquireSRWLockExclusive(&s->lock);\n",
+    "    s->status = status; s->value = val; s->done = 1;\n",
+    "    WakeAllConditionVariable(&s->cv);\n",
+    "    ReleaseSRWLockExclusive(&s->lock);\n",
+    "}\n",
+    "int32_t a2x_async_slot_wait(a2x_async_slot *s, long long *out_val) {\n",
+    "    AcquireSRWLockExclusive(&s->lock);\n",
+    "    while (!s->done) { SleepConditionVariableSRW(&s->cv, &s->lock, 0xFFFFFFFFu, 0); }\n",
+    "    int32_t st = s->status;\n",
+    "    if (out_val) { *out_val = s->value; }\n",
+    "    ReleaseSRWLockExclusive(&s->lock);\n",
+    "    return st;\n",
+    "}\n",
+    "#else\n",
+    "#include <pthread.h>\n",
+    "typedef struct { pthread_mutex_t mu; pthread_cond_t cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",
+    "void a2x_async_slot_init(a2x_async_slot *s) {\n",
+    "    pthread_mutex_init(&s->mu, NULL); pthread_cond_init(&s->cv, NULL);\n",
+    "    s->done = 0; s->status = 0; s->value = 0; s->cancel_flag = 0;\n",
+    "}\n",
+    "void a2x_async_done_cb(uint64_t ctx, int32_t status, long long val) {\n",
+    "    a2x_async_slot *s = (a2x_async_slot *)(uintptr_t)ctx;\n",
+    "    pthread_mutex_lock(&s->mu);\n",
+    "    s->status = status; s->value = val; s->done = 1;\n",
+    "    pthread_cond_broadcast(&s->cv);\n",
+    "    pthread_mutex_unlock(&s->mu);\n",
+    "}\n",
+    "int32_t a2x_async_slot_wait(a2x_async_slot *s, long long *out_val) {\n",
+    "    pthread_mutex_lock(&s->mu);\n",
+    "    while (!s->done) { pthread_cond_wait(&s->cv, &s->mu); }\n",
+    "    int32_t st = s->status;\n",
+    "    if (out_val) { *out_val = s->value; }\n",
+    "    pthread_mutex_unlock(&s->mu);\n",
+    "    return st;\n",
+    "}\n",
+    "#endif\n",
+);
 
 /// Host admission of a produced text's exact byte size (the request's
 /// cumulative output account plus the live memory ticket). Shared behind an
@@ -83,6 +139,21 @@ pub fn prototype(declaration: &SourceDecl) -> String {
 /// defines them; the manifest field closure plus the core nominal-shape
 /// check are the layout guarantee). The value out is the trailing
 /// pointer; the i32 status RETURNS (the 938 convention).
+pub fn slice_elem_c_type(elem: &ace_foreign_contract::resource::SliceElem) -> String {
+    use ace_foreign_contract::resource::SliceElem;
+    match elem {
+        SliceElem::I8 => "int8_t".to_string(),
+        SliceElem::U8 | SliceElem::Bool => "uint8_t".to_string(),
+        SliceElem::I32 => "int32_t".to_string(),
+        SliceElem::U32 | SliceElem::Char => "uint32_t".to_string(),
+        SliceElem::I64 => "long long".to_string(),
+        SliceElem::U64 => "unsigned long long".to_string(),
+        SliceElem::F32 => "float".to_string(),
+        SliceElem::F64 => "double".to_string(),
+        SliceElem::Rec(def) => def.name.clone(),
+    }
+}
+
 pub fn resource_prototype(declaration: &SourceDecl) -> String {
     use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, ViewRole};
     let Some(res) = declaration.resource() else {
@@ -90,21 +161,27 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
     };
     res.validate().expect("admitted resource signature");
     let mut out = String::new();
-    let ret_c = match &res.form {
-        ResourceForm::Pure { ret } => match ret {
-            ResOut::I32 => "int32_t".to_string(),
-            ResOut::U32 => "uint32_t".to_string(),
-            ResOut::Bool => "uint8_t".to_string(),
-            ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => "long long".to_string(),
-            ResOut::U64 => "unsigned long long".to_string(),
-            ResOut::F32 => "float".to_string(),
-            ResOut::F64 => "double".to_string(),
-            ResOut::Char => "uint32_t".to_string(),
-            ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => "void".to_string(),
-            ResOut::RecVal(def) => def.name.clone(),
-            ResOut::CEnum(def) => def.name.clone(),
-        },
-        ResourceForm::Fallible { .. } => "int32_t".to_string(),
+    let ret_c = if res.async_completion {
+        "int32_t".to_string()
+    } else {
+        match &res.form {
+            ResourceForm::Pure { ret } => match ret {
+                ResOut::I32 => "int32_t".to_string(),
+                ResOut::U32 => "uint32_t".to_string(),
+                ResOut::Bool => "uint8_t".to_string(),
+                ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
+                    "long long".to_string()
+                }
+                ResOut::U64 => "unsigned long long".to_string(),
+                ResOut::F32 => "float".to_string(),
+                ResOut::F64 => "double".to_string(),
+                ResOut::Char => "uint32_t".to_string(),
+                ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => "void".to_string(),
+                ResOut::RecVal(def) => def.name.clone(),
+                ResOut::CEnum(def) => def.name.clone(),
+            },
+            ResourceForm::Fallible { .. } => "int32_t".to_string(),
+        }
     };
     out.push_str(&format!("extern {ret_c} {}(", declaration.function.symbol));
     let mut first = true;
@@ -138,8 +215,6 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{rec} *")),
             },
             ResKind::Handle { .. } | ResKind::TypedHandle { .. } => push(&mut out, "long long"),
-            // PLAN-939 S07 typed-peer lanes (never in a checked-source
-            // deck; the spellings are their real physical C forms).
             ResKind::BufViewI64 => {
                 push(&mut out, "const long long *");
                 push(&mut out, "uint64_t");
@@ -167,27 +242,53 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 ViewRole::Const => push(&mut out, &format!("const {} *", def.name)),
                 ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{} *", def.name)),
             },
+            ResKind::TypedSlice { elem, role } => {
+                let et = slice_elem_c_type(elem);
+                match role {
+                    ViewRole::Const => push(&mut out, &format!("const {et} *")),
+                    ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{et} *")),
+                }
+                push(&mut out, "uint64_t");
+            }
+            ResKind::RawPtr { mutable, .. } => {
+                push(&mut out, if *mutable { "void *" } else { "const void *" });
+            }
         }
     }
-    if let ResourceForm::Fallible {
-        out: Some(lane), ..
-    } = &res.form
-    {
-        let c = match lane {
-            ResOut::I32 => "int32_t *".to_string(),
-            ResOut::U32 | ResOut::Char => "uint32_t *".to_string(),
-            ResOut::Bool => "uint8_t *".to_string(),
-            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
-                "long long *".to_string()
+    if res.async_completion {
+        push(&mut out, "void (*)(uint64_t, int32_t, long long)");
+        push(&mut out, "uint64_t");
+        push(&mut out, "const uint8_t *");
+    } else {
+        let out_lane = match &res.form {
+            ResourceForm::Pure { ret }
+                if matches!(ret, ResOut::OwnedStr | ResOut::OwnedBytes) =>
+            {
+                Some(ret)
             }
-            ResOut::F32 => "float *".to_string(),
-            ResOut::F64 => "double *".to_string(),
-            ResOut::OwnedStr | ResOut::OwnedBytes => "void *".to_string(),
-            ResOut::Void => unreachable!("Fallible out is Never Void"),
-            ResOut::RecVal(def) => format!("{} *", def.name),
-            ResOut::CEnum(def) => format!("{} *", def.name),
+            ResourceForm::Fallible { out: Some(lane), .. } => Some(lane),
+            _ => None,
         };
-        push(&mut out, &c);
+        if let Some(lane) = out_lane {
+            let c = match lane {
+                ResOut::I32 => "int32_t *".to_string(),
+                ResOut::U32 | ResOut::Char => "uint32_t *".to_string(),
+                ResOut::Bool => "uint8_t *".to_string(),
+                ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
+                    "long long *".to_string()
+                }
+                ResOut::F32 => "float *".to_string(),
+                ResOut::F64 => "double *".to_string(),
+                ResOut::OwnedStr | ResOut::OwnedBytes => "AceOwnedBuf *".to_string(),
+                ResOut::Void => unreachable!("out lane is never Void"),
+                ResOut::RecVal(def) => format!("{} *", def.name),
+                ResOut::CEnum(def) => format!("{} *", def.name),
+            };
+            push(&mut out, &c);
+        }
+    }
+    if first {
+        out.push_str("void");
     }
     out.push_str(");");
     out
@@ -273,7 +374,12 @@ impl ForeignTargetProvider {
     fn admit(&self, view: &SemanticView<'_>) -> Result<(), A2xReject> {
         let resource_env = resource_environment(&self.environment);
         let domain_ok = if resource_env {
-            view.domain == ace_core::hir::HirDomain::TextRecord
+            matches!(
+                view.domain,
+                ace_core::hir::HirDomain::TextRecord
+                    | ace_core::hir::HirDomain::Collections
+                    | ace_core::hir::HirDomain::Closures
+            )
         } else {
             view.domain == ace_core::hir::HirDomain::Scalar
         };
@@ -281,7 +387,7 @@ impl ForeignTargetProvider {
             return Err(A2xReject::new(
                 "a2c.foreign-profile",
                 if resource_env {
-                    "expected checked text-record resource foreign HIR"
+                    "expected checked text-record or collections resource foreign HIR"
                 } else {
                     "expected checked scalar foreign HIR"
                 },
@@ -310,6 +416,11 @@ impl ForeignTargetProvider {
         self.admit(view)?;
         let marks = view.trace_symbols().into_iter().collect::<Vec<_>>();
         match family {
+            Family::Collections => {
+                let s = crate::coll_runtime::collections_runtime_source(&marks);
+                admit(s.len()).map_err(|e| A2xReject::new("a2c.foreign-resource", e))?;
+                Ok(s)
+            }
             Family::RecordText => {
                 crate::rt_runtime::record_text_runtime_source_admitted(&marks, admit)
                     .map_err(|e| A2xReject::new("a2c.foreign-resource", e))
@@ -320,16 +431,11 @@ impl ForeignTargetProvider {
     }
 }
 
-/// PLAN-939: the foreign C channel also admits the RECORD-TEXT family —
-/// RESOURCE foreign (str views, nominal records, handles, callbacks)
-/// rides the 925 record-text lowering with resource-aware marshaling.
+/// PLAN-939 & PLAN-1310: the foreign C channel admits Scalar, RecordText,
+/// and Collections (the unified language/collections FFI surface).
 fn family_admits(family: Family) -> Result<(), A2xReject> {
     match family {
-        Family::Scalar | Family::RecordText => Ok(()),
-        Family::Collections => Err(A2xReject::new(
-            "a2c.foreign-profile",
-            "foreign is admitted on the scalar and record-text families only",
-        )),
+        Family::Scalar | Family::RecordText | Family::Collections => Ok(()),
     }
 }
 
@@ -366,6 +472,7 @@ impl TargetProvider for ForeignTargetProvider {
         family_admits(family)?;
         Ok(match family {
             Family::RecordText => "AXCFR1",
+            Family::Collections => "AXCFC1",
             _ => "AXCF1",
         })
     }
@@ -373,6 +480,9 @@ impl TargetProvider for ForeignTargetProvider {
         family_admits(family)?;
         self.admit(view)?;
         match family {
+            Family::Collections => Ok(crate::coll_runtime::collections_runtime_source(
+                &view.trace_symbols().into_iter().collect::<Vec<_>>(),
+            )),
             Family::RecordText => Ok(crate::rt_runtime::record_text_runtime_source(
                 &view.trace_symbols().into_iter().collect::<Vec<_>>(),
             )),
@@ -390,6 +500,19 @@ impl TargetProvider for ForeignTargetProvider {
         family_admits(family)?;
         self.admit(view)?;
         match family {
+            Family::Collections => {
+                let mut out = Vec::with_capacity(fns.len());
+                for f in fns {
+                    let cfn = crate::lower_coll::lower_coll_fn_c(view, f)?;
+                    let text = crate::lower_coll::print_fragment_coll(&cfn);
+                    self.reserve_text(text.len())
+                        .map_err(|e| A2xReject::new("a2c.foreign-resource", e))?;
+                    self.complete_text(text.len())
+                        .map_err(|e| A2xReject::new("a2c.foreign-resource", e))?;
+                    out.push(text);
+                }
+                Ok(out)
+            }
             Family::RecordText => {
                 let cfns = crate::lower_rt::lower_functions_rt(view, fns)?;
                 let mut out = Vec::with_capacity(cfns.len());
@@ -427,6 +550,7 @@ impl TargetProvider for ForeignTargetProvider {
         self.admit(view)?;
         match family {
             Family::RecordText => crate::seed::encode_seed(view).map(Some),
+            Family::Collections => crate::seed_coll::encode_seed_coll(view).map(Some),
             _ => Ok(None),
         }
     }
@@ -438,7 +562,21 @@ impl TargetProvider for ForeignTargetProvider {
 const GENERATED_HEAD: &str = "#include \"a2x_c_runtime.h\"\n#include \"foreign_imports.h\"\n";
 const IMPORTS_HEAD: &str =
     "#ifndef ACE_FOREIGN_IMPORTS_H\n#define ACE_FOREIGN_IMPORTS_H\n#include <stdint.h>\n";
-const IMPORTS_TAIL: &str = "void ace_foreign_fail(int32_t status);\n#endif\n";
+const IMPORTS_TAIL: &str = concat!(
+    "void ace_foreign_fail(int32_t status);\n",
+    "#ifdef _WIN32\n",
+    "typedef struct { void *Ptr; } A2X_SRWLOCK;\n",
+    "typedef struct { void *Ptr; } A2X_CONDITION_VARIABLE;\n",
+    "typedef struct { A2X_SRWLOCK lock; A2X_CONDITION_VARIABLE cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",
+    "#else\n",
+    "#include <pthread.h>\n",
+    "typedef struct { pthread_mutex_t mu; pthread_cond_t cv; int32_t done; int32_t status; long long value; uint8_t cancel_flag; } a2x_async_slot;\n",
+    "#endif\n",
+    "void a2x_async_slot_init(a2x_async_slot *s);\n",
+    "void a2x_async_done_cb(uint64_t ctx, int32_t status, long long val);\n",
+    "int32_t a2x_async_slot_wait(a2x_async_slot *s, long long *out_val);\n",
+    "#endif\n",
+);
 
 /// The fileset manifest, borrowed. Field order is the historical
 /// `serde_json::json!` object's insertion order (this workspace pins serde_json
@@ -500,32 +638,149 @@ fn write_generated(
     Ok(())
 }
 
+fn cstruct_field_decl(
+    ft: &ace_foreign_contract::resource::CFieldType,
+    name: &str,
+) -> String {
+    use ace_foreign_contract::resource::CFieldType;
+    match ft {
+        CFieldType::I8 => format!("int8_t {name}"),
+        CFieldType::U8 | CFieldType::Bool => format!("uint8_t {name}"),
+        CFieldType::I32 => format!("int32_t {name}"),
+        CFieldType::U32 | CFieldType::Char => format!("uint32_t {name}"),
+        CFieldType::I64 => format!("long long {name}"),
+        CFieldType::U64 => format!("unsigned long long {name}"),
+        CFieldType::F32 => format!("float {name}"),
+        CFieldType::F64 => format!("double {name}"),
+        CFieldType::CEnum { name: ename, .. } => format!("{ename} {name}"),
+        CFieldType::Struct(def) => format!("{} {name}", def.name),
+        CFieldType::Array { elem, len } => {
+            let base = cstruct_field_decl(elem, name);
+            format!("{base}[{len}]")
+        }
+    }
+}
+
+fn collect_c_types<'a>(
+    ft: &'a ace_foreign_contract::resource::CFieldType,
+    seen_s: &mut std::collections::BTreeSet<String>,
+    structs: &mut Vec<&'a ace_foreign_contract::resource::CStructDef>,
+    seen_e: &mut std::collections::BTreeSet<String>,
+    enums: &mut Vec<(String, bool)>,
+) {
+    use ace_foreign_contract::resource::CFieldType;
+    match ft {
+        CFieldType::Struct(def) => collect_c_struct(def, seen_s, structs, seen_e, enums),
+        CFieldType::Array { elem, .. } => collect_c_types(elem, seen_s, structs, seen_e, enums),
+        CFieldType::CEnum { name, unsigned } => {
+            if seen_e.insert(name.clone()) {
+                enums.push((name.clone(), *unsigned));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_c_struct<'a>(
+    def: &'a ace_foreign_contract::resource::CStructDef,
+    seen_s: &mut std::collections::BTreeSet<String>,
+    structs: &mut Vec<&'a ace_foreign_contract::resource::CStructDef>,
+    seen_e: &mut std::collections::BTreeSet<String>,
+    enums: &mut Vec<(String, bool)>,
+) {
+    for (_, ft) in &def.fields {
+        collect_c_types(ft, seen_s, structs, seen_e, enums);
+    }
+    if seen_s.insert(def.name.clone()) {
+        structs.push(def);
+    }
+}
+
+fn collect_c_out<'a>(
+    out_lane: &'a ace_foreign_contract::resource::ResOut,
+    seen_s: &mut std::collections::BTreeSet<String>,
+    cstructs: &mut Vec<&'a ace_foreign_contract::resource::CStructDef>,
+    seen_e: &mut std::collections::BTreeSet<String>,
+    cenums: &mut Vec<(String, bool)>,
+    needs_owned: &mut bool,
+) {
+    use ace_foreign_contract::resource::ResOut;
+    match out_lane {
+        ResOut::RecVal(def) => {
+            collect_c_struct(def, seen_s, cstructs, seen_e, cenums);
+        }
+        ResOut::CEnum(def) => {
+            if seen_e.insert(def.name.clone()) {
+                cenums.push((def.name.clone(), def.unsigned));
+            }
+        }
+        ResOut::OwnedStr | ResOut::OwnedBytes => *needs_owned = true,
+        _ => {}
+    }
+}
+
 fn write_imports(declarations: &[SourceDecl], out: &mut dyn std::fmt::Write) -> std::fmt::Result {
+    use ace_foreign_contract::resource::{ResourceForm, SliceElem};
     out.write_str(IMPORTS_HEAD)?;
-    // PLAN-939: the imports header is SELF-CONTAINED. Public record
-    // closures (naturally aligned scalar layouts) are emitted from the
-    // reviewed resource signatures BEFORE any prototype references them —
-    // the provider's own header defines layout-identical types in its own
-    // translation unit (C11 6.2.7 compatible across TUs); nothing in this
-    // TU may include the provider's private header.
     let mut records: Vec<(&str, &[(String, FieldKind)])> = Vec::new();
+    let mut seen_s = std::collections::BTreeSet::new();
+    let mut cstructs: Vec<&ace_foreign_contract::resource::CStructDef> = Vec::new();
+    let mut seen_e = std::collections::BTreeSet::new();
+    let mut cenums: Vec<(String, bool)> = Vec::new();
+    let mut needs_owned_buf = false;
+
     for d in declarations {
         let Some(res) = d.resource() else {
             continue;
         };
         for p in &res.params {
-            if let ResKind::Rec { rec, fields, .. } = p {
-                match records.iter().find(|(name, _)| *name == rec.as_str()) {
-                    Some((_, known)) if *known == fields.as_slice() => {}
-                    Some(_) => {
-                        // A conflicting closure for one public record name
-                        // is an unreviewed ABI, not a C layout choice.
-                        return Err(std::fmt::Error);
+            match p {
+                ResKind::Rec { rec, fields, .. } => {
+                    match records.iter().find(|(name, _)| *name == rec.as_str()) {
+                        Some((_, known)) if *known == fields.as_slice() => {}
+                        Some(_) => return Err(std::fmt::Error),
+                        None => records.push((rec.as_str(), fields.as_slice())),
                     }
-                    None => records.push((rec.as_str(), fields.as_slice())),
                 }
+                ResKind::RecVal(def)
+                | ResKind::RecPtr { def, .. }
+                | ResKind::TypedSlice {
+                    elem: SliceElem::Rec(def),
+                    ..
+                } => {
+                    collect_c_struct(def, &mut seen_s, &mut cstructs, &mut seen_e, &mut cenums);
+                }
+                ResKind::CEnum(def) => {
+                    if seen_e.insert(def.name.clone()) {
+                        cenums.push((def.name.clone(), def.unsigned));
+                    }
+                }
+                _ => {}
             }
         }
+        match &res.form {
+            ResourceForm::Pure { ret } => collect_c_out(
+                ret,
+                &mut seen_s,
+                &mut cstructs,
+                &mut seen_e,
+                &mut cenums,
+                &mut needs_owned_buf,
+            ),
+            ResourceForm::Fallible { out: Some(o), .. } => collect_c_out(
+                o,
+                &mut seen_s,
+                &mut cstructs,
+                &mut seen_e,
+                &mut cenums,
+                &mut needs_owned_buf,
+            ),
+            ResourceForm::Fallible { out: None, .. } => {}
+        }
+    }
+    for (ename, unsigned) in &cenums {
+        let base = if *unsigned { "uint32_t" } else { "int32_t" };
+        writeln!(out, "typedef {base} {ename};")?;
     }
     for (rec, fields) in &records {
         out.write_str("typedef struct {")?;
@@ -533,6 +788,18 @@ fn write_imports(declarations: &[SourceDecl], out: &mut dyn std::fmt::Write) -> 
             write!(out, " {} {};", field_c_type(*kind), name)?;
         }
         write!(out, " }} {rec};\n")?;
+    }
+    for def in &cstructs {
+        out.write_str("typedef struct {")?;
+        for (fname, ft) in &def.fields {
+            write!(out, " {};", cstruct_field_decl(ft, fname))?;
+        }
+        writeln!(out, " }} {};", def.name)?;
+    }
+    if needs_owned_buf {
+        out.write_str(
+            "typedef struct { uint8_t *ptr; uint64_t len; uint64_t cap; void (*drop_fn)(uint8_t *, uint64_t, uint64_t); } AceOwnedBuf;\n",
+        )?;
     }
     for d in declarations {
         if d.resource().is_some() {
@@ -606,6 +873,22 @@ impl ForeignTargetProvider {
                 };
             let recs = crate::seed::decode_seed(&seed_text)?;
             Some(crate::provider::record_table_block(&recs)?)
+        } else if req.family == Family::Collections {
+            let seed_text = match (req.prelude_seed, req.view) {
+                (Some(s), _) => s.to_string(),
+                (None, Some(v)) => crate::seed_coll::encode_seed_coll(v)?,
+                (None, None) => {
+                    return Err(A2xReject::new(
+                        "a2c.foreign-resource",
+                        "collections foreign fileset needs the nominal type table",
+                    ))
+                }
+            };
+            let seed = crate::seed_coll::decode_seed_coll(&seed_text)?;
+            Some(
+                crate::coll_table::coll_type_table_block(&seed)
+                    .map_err(|e| A2xReject::new("a2c.foreign-resource", format!("{e}")))?,
+            )
         } else {
             None
         };
@@ -661,10 +944,10 @@ impl ForeignTargetProvider {
                 })
                 .collect(),
             input_hash: req.input_hash,
-            input_profile: if req.family == Family::RecordText {
-                ace_core::source::TEXT_RECORD_SOURCE_PROFILE
-            } else {
-                ace_core::source::SCALAR_SOURCE_PROFILE
+            input_profile: match req.family {
+                Family::RecordText => ace_core::source::TEXT_RECORD_SOURCE_PROFILE,
+                Family::Collections => ace_core::source::COLLECTIONS_SOURCE_PROFILE,
+                _ => ace_core::source::SCALAR_SOURCE_PROFILE,
             },
             recipe: if req.family == Family::RecordText {
                 RESOURCE_RECIPE

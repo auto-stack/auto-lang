@@ -217,6 +217,8 @@ fn axr0_keeps_the_named_rejection_outside_the_frozen_domain() {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         }),
     });
     wider

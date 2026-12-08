@@ -41,7 +41,7 @@ use crate::source::resolve::{
 };
 use ace_foreign_contract::manual::{SourceDecl, SourceResultKind};
 use ace_foreign_contract::resource::{
-    CFieldType, CStructDef, CallbackVal, FieldKind, ResKind, ResOut, ResourceForm,
+    CFieldType, CStructDef, CallbackVal, FieldKind, ResKind, ResOut, ResourceForm, SliceElem,
     StructuredReturn, ViewRole,
 };
 
@@ -131,24 +131,54 @@ pub fn record_index(
     Ok(i)
 }
 
-fn intern_u8_list(lists: &mut Vec<VT>) -> VT {
-    if let Some(i) = lists.iter().position(|t| *t == VT::U8) {
+fn intern_vt_list(elem_vt: VT, lists: &mut Vec<VT>) -> VT {
+    if let Some(i) = lists.iter().position(|t| *t == elem_vt) {
         VT::List(i)
     } else {
-        lists.push(VT::U8);
+        lists.push(elem_vt);
         VT::List(lists.len() - 1)
     }
 }
 
-fn lookup_u8_list(lists: &[VT]) -> Result<VT, (&'static str, String)> {
+fn lookup_vt_list(elem_vt: VT, lists: &[VT], ctx: &str) -> Result<VT, (&'static str, String)> {
     lists
         .iter()
-        .position(|t| *t == VT::U8)
+        .position(|t| *t == elem_vt)
         .map(VT::List)
-        .ok_or((
-            CODE_SHAPE,
-            "foreign bytes list lane has no interned List<u8> type".into(),
-        ))
+        .ok_or_else(|| {
+            (
+                CODE_SHAPE,
+                format!("foreign {ctx} lane has no interned list type"),
+            )
+        })
+}
+
+fn intern_u8_list(lists: &mut Vec<VT>) -> VT {
+    intern_vt_list(VT::U8, lists)
+}
+
+fn lookup_u8_list(lists: &[VT]) -> Result<VT, (&'static str, String)> {
+    lookup_vt_list(VT::U8, lists, "bytes list")
+}
+
+fn slice_elem_vt(
+    elem: &SliceElem,
+    records: &[ResolvedRecord],
+    ro_lists: Option<&[VT]>,
+) -> Result<VT, (&'static str, String)> {
+    Ok(match elem {
+        SliceElem::I8 => VT::I8,
+        SliceElem::U8 => VT::U8,
+        SliceElem::I32 => VT::I32,
+        SliceElem::U32 => VT::U32,
+        SliceElem::I64 => VT::I64,
+        SliceElem::U64 => VT::U64,
+        SliceElem::F32 => VT::F32,
+        SliceElem::F64 => VT::F64,
+        SliceElem::Bool => VT::Bool,
+        SliceElem::Char => VT::Char,
+        SliceElem::Rec(def) => VT::Rec(cstruct_record_index(def, records, ro_lists)?),
+    })
 }
 
 fn cfield_matches_vt(
@@ -798,6 +828,38 @@ pub fn source_sig_full(
                 };
                 (VT::Function(idx), false, false)
             }
+            ResKind::TypedSlice { elem, role } => {
+                if !res.typed_slices {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign typed slice lane requires `typed_slices`".into(),
+                    ));
+                }
+                let Some(list_tbl) = lists.as_deref_mut() else {
+                    return Err((
+                        CODE_PROFILE_SUBSET,
+                        "foreign typed slice lane requires a collections profile".into(),
+                    ));
+                };
+                let elem_vt = {
+                    let ro = list_tbl.as_slice();
+                    slice_elem_vt(elem, records, Some(ro))?
+                };
+                (
+                    intern_vt_list(elem_vt, list_tbl),
+                    matches!(role, ViewRole::Mut | ViewRole::Out),
+                    false,
+                )
+            }
+            ResKind::RawPtr { .. } => {
+                if !res.typed_slices {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign raw pointer lane requires `typed_slices`".into(),
+                    ));
+                }
+                (VT::U64, false, false)
+            }
         };
         params.push(vt);
         mut_params.push(is_mut);
@@ -997,6 +1059,35 @@ pub fn source_sig_readonly_full(
                 };
                 (VT::Function(idx), false, false)
             }
+            ResKind::TypedSlice { elem, role } => {
+                if !res.typed_slices {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign typed slice lane requires `typed_slices`".into(),
+                    ));
+                }
+                let Some(list_tbl) = lists else {
+                    return Err((
+                        CODE_PROFILE_SUBSET,
+                        "foreign typed slice lane requires a collections profile".into(),
+                    ));
+                };
+                let elem_vt = slice_elem_vt(elem, records, Some(list_tbl))?;
+                (
+                    lookup_vt_list(elem_vt, list_tbl, "typed slice")?,
+                    matches!(role, ViewRole::Mut | ViewRole::Out),
+                    false,
+                )
+            }
+            ResKind::RawPtr { .. } => {
+                if !res.typed_slices {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign raw pointer lane requires `typed_slices`".into(),
+                    ));
+                }
+                (VT::U64, false, false)
+            }
         };
         params.push(vt);
         mut_params.push(is_mut);
@@ -1174,7 +1265,9 @@ pub fn body_foreign_plan(
                     let owner = arg_of(lane as usize).and_then(|a| view_owner(body, a));
                     cred.view_borrows.push((lane, owner));
                 }
-                ResKind::Rec { role, .. } | ResKind::RecPtr { role, .. } => match role {
+                ResKind::Rec { role, .. }
+                | ResKind::RecPtr { role, .. }
+                | ResKind::TypedSlice { role, .. } => match role {
                     ViewRole::Const => {
                         let owner = arg_of(lane as usize).and_then(|a| view_owner(body, a));
                         cred.view_borrows.push((lane, owner));
@@ -1203,7 +1296,8 @@ pub fn body_foreign_plan(
                 | ResKind::U64
                 | ResKind::F32
                 | ResKind::F64
-                | ResKind::Char => {}
+                | ResKind::Char
+                | ResKind::RawPtr { .. } => {}
                 // Typed-peer-only lanes never reach a checked source
                 // module (admission rejects them before verification).
                 ResKind::BufViewI64 | ResKind::I64 | ResKind::GeneralCallback(_) => {}
@@ -1287,6 +1381,8 @@ mod tests {
                     typed_handles: false,
                     structured_error: None,
                     general_callbacks: false,
+                    typed_slices: false,
+                    async_completion: false,
                 }),
             },
             effects: vec!["checked".into()],
@@ -1634,5 +1730,37 @@ mod tests {
         assert_eq!(ft[0].result, VT::Unit);
         let ro = source_sig_readonly_full(&d, &[], &[], &ft, Some(&lists), None).unwrap();
         assert_eq!(ro.params, vec![VT::Function(0)]);
+    }
+
+    #[test]
+    fn typed_slice_and_raw_ptr_project_cleanly() {
+        let mut d = decl(
+            vec![
+                ResKind::TypedSlice {
+                    elem: SliceElem::F32,
+                    role: ViewRole::Const,
+                },
+                ResKind::TypedSlice {
+                    elem: SliceElem::I32,
+                    role: ViewRole::Mut,
+                },
+                ResKind::RawPtr {
+                    elem: SliceElem::U8,
+                    mutable: true,
+                },
+            ],
+            ResourceForm::Pure { ret: ResOut::I32 },
+            false,
+            true,
+        );
+        d.function.resource.as_mut().unwrap().typed_slices = true;
+        let mut ft = Vec::new();
+        let mut lists = Vec::new();
+        let s = source_sig_full(&d, &[], &[], &mut ft, Some(&mut lists), None).unwrap();
+        assert_eq!(s.params, vec![VT::List(0), VT::List(1), VT::U64]);
+        assert_eq!(s.mut_params, vec![false, true, false]);
+        assert_eq!(lists, vec![VT::F32, VT::I32]);
+        let ro = source_sig_readonly_full(&d, &[], &[], &ft, Some(&lists), None).unwrap();
+        assert_eq!(ro.params, vec![VT::List(0), VT::List(1), VT::U64]);
     }
 }

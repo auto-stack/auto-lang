@@ -141,6 +141,7 @@ struct SessionMeta {
 struct RegistryState {
     slots: Vec<LeaseSlot>,
     pool_tokens: [u64; POOL_SIZE],
+    pool_sessions: [u64; POOL_SIZE],
     sessions: BTreeMap<u64, SessionMeta>,
 }
 
@@ -149,6 +150,7 @@ impl RegistryState {
         Self {
             slots: Vec::new(),
             pool_tokens: [0; POOL_SIZE],
+            pool_sessions: [0; POOL_SIZE],
             sessions: BTreeMap::new(),
         }
     }
@@ -371,6 +373,7 @@ pub fn register_lease(
     let token = encode_lease_token(slot_idx, gen);
     if let Some(pi) = pool_idx {
         reg.pool_tokens[pi] = token;
+        reg.pool_sessions[pi] = session_id;
     }
     if let Some(sess) = reg.sessions.get_mut(&session_id) {
         sess.last_lease_token = Some(token);
@@ -635,24 +638,25 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
 
     let plan_result: Result<DispatchPlan, (Option<u64>, &str, String, CallbackVal)> = {
         let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
-        let (token, expected_ud_phys) = if tramp_id >= UD_TRAMP_BASE {
+        let (token, expected_ud_phys, fallback_sid) = if tramp_id >= UD_TRAMP_BASE {
             let ud_phys = (tramp_id - UD_TRAMP_BASE) as usize;
             let tok = unsafe { read_win64_slot(raw, ud_phys, false) };
-            (tok, Some(ud_phys))
+            (tok, Some(ud_phys), None)
         } else {
             let pi = tramp_id as usize;
-            let tok = if pi < POOL_SIZE {
-                reg.pool_tokens[pi]
+            let (tok, sid) = if pi < POOL_SIZE {
+                let s = reg.pool_sessions[pi];
+                (reg.pool_tokens[pi], (s != 0).then_some(s))
             } else {
-                0
+                (0, None)
             };
-            (tok, None)
+            (tok, None, sid)
         };
 
         let Some((idx, gen)) = decode_lease_token(token) else {
             drop(reg);
             record_rejection(
-                None,
+                fallback_sid,
                 "foreign.callback-expired",
                 "invalid or expired callback lease token".into(),
             );

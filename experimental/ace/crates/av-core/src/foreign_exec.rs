@@ -181,6 +181,14 @@ pub enum DynamicArg<'a> {
     TypedHandle(i64),
     /// FFI-3A: general C-ABI callback trampoline function pointer + optional lease userdata.
     GeneralCallback { fn_ptr: usize, userdata: Option<u64> },
+    /// FFI-3B: typed slice view (`&[T]` / `&mut [T]`) over contiguous C bytes.
+    TypedSlice {
+        bytes: &'a [u8],
+        len: usize,
+        elem_size: usize,
+    },
+    /// FFI-3B: controlled raw pointer address passed as `u64` (gated by `UNSAFE_RAW_PTR_CAP`).
+    RawPtr(u64),
 }
 
 /// FFI-2A: Dynamic C-ABI representation of a `#[repr(C)]` value for
@@ -470,6 +478,47 @@ pub fn unpack_c_struct(
     Ok(CVal::Struct(fields))
 }
 
+/// FFI-3B: Unpack one contiguous element from a typed slice buffer.
+pub fn unpack_slice_elem(
+    elem: &ace_foreign_contract::resource::SliceElem,
+    buf: &[u8],
+) -> Result<CVal, ForeignReject> {
+    use ace_foreign_contract::resource::SliceElem;
+    let (sz, _) = elem
+        .elem_layout()
+        .map_err(|m| reject_err("foreign.layout", m))?;
+    let sz = sz as usize;
+    if buf.len() < sz {
+        return Err(reject_err(
+            "foreign.layout",
+            format!("slice element buffer {} < {sz}", buf.len()),
+        ));
+    }
+    match elem {
+        SliceElem::I8 => Ok(CVal::I8(buf[0] as i8)),
+        SliceElem::U8 => Ok(CVal::U8(buf[0])),
+        SliceElem::I32 => Ok(CVal::I32(i32::from_le_bytes(buf[..4].try_into().unwrap()))),
+        SliceElem::U32 => Ok(CVal::U32(u32::from_le_bytes(buf[..4].try_into().unwrap()))),
+        SliceElem::I64 => Ok(CVal::I64(i64::from_le_bytes(buf[..8].try_into().unwrap()))),
+        SliceElem::U64 => Ok(CVal::U64(u64::from_le_bytes(buf[..8].try_into().unwrap()))),
+        SliceElem::F32 => Ok(CVal::F32(f32::from_bits(u32::from_le_bytes(
+            buf[..4].try_into().unwrap(),
+        )))),
+        SliceElem::F64 => Ok(CVal::F64(f64::from_bits(u64::from_le_bytes(
+            buf[..8].try_into().unwrap(),
+        )))),
+        SliceElem::Bool => Ok(CVal::Bool(buf[0] != 0)),
+        SliceElem::Char => {
+            let code = u32::from_le_bytes(buf[..4].try_into().unwrap());
+            let ch = char::from_u32(code).ok_or_else(|| {
+                reject_err("foreign.char", format!("invalid Unicode scalar 0x{code:X} in slice"))
+            })?;
+            Ok(CVal::Char(ch))
+        }
+        SliceElem::Rec(def) => unpack_c_struct(def, &buf[..sz]),
+    }
+}
+
 /// PLAN-1305 (`FFI-1C`): C-ABI transfer descriptor for owned `Str` and raw `Bytes`
 /// returns across the foreign boundary. The host always copies out of `ptr[..len]`
 /// and then unconditionally invokes `drop_fn(ptr, len, cap)` (even on error or UTF-8
@@ -549,6 +598,12 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
     if sig.general_callbacks {
         mix(&[0x43, 0x01]);
     }
+    if sig.typed_slices {
+        mix(&[0x53, 0x01]);
+    }
+    if sig.async_completion {
+        mix(&[0x41, 0x01]);
+    }
     match sig.structured_error {
         Some(ace_foreign_contract::resource::StructuredReturn::ResultI32) => mix(&[0x45, 0x01]),
         Some(ace_foreign_contract::resource::StructuredReturn::Option) => mix(&[0x45, 0x02]),
@@ -620,6 +675,8 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
             }
             ResKind::ViewText => words += 2,
             ResKind::ViewBytes if sig.owned_bytes => words += 2,
+            ResKind::TypedSlice { .. } if sig.typed_slices => words += 2,
+            ResKind::RawPtr { .. } if sig.typed_slices => words += 1,
             ResKind::OutBytes => {
                 out_bytes += 1;
                 words += 2;
@@ -629,6 +686,41 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
     }
     if out_bytes > 1 {
         return false;
+    }
+    if sig.async_completion {
+        return out_bytes == 0
+            && words + 3 <= 16
+            && matches!(
+                &sig.form,
+                ResourceForm::Pure {
+                    ret: ResOut::I32
+                        | ResOut::Bool
+                        | ResOut::U32
+                        | ResOut::I64
+                        | ResOut::U64
+                        | ResOut::F32
+                        | ResOut::F64
+                        | ResOut::Char
+                        | ResOut::Void
+                        | ResOut::CEnum(_)
+                        | ResOut::TypedHandle(_),
+                } | ResourceForm::Fallible {
+                    ctx: None,
+                    out: None
+                        | Some(
+                            ResOut::I32
+                                | ResOut::Bool
+                                | ResOut::U32
+                                | ResOut::I64
+                                | ResOut::U64
+                                | ResOut::F32
+                                | ResOut::F64
+                                | ResOut::Char
+                                | ResOut::CEnum(_)
+                                | ResOut::TypedHandle(_)
+                        ),
+                }
+            );
     }
     match &sig.form {
         ResourceForm::Pure {
@@ -654,7 +746,8 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
             if sig.repr_c
                 || sig.typed_handles
                 || sig.owned_bytes
-                || sig.general_callbacks =>
+                || sig.general_callbacks
+                || sig.typed_slices =>
         {
             words <= 16
         }
@@ -2622,12 +2715,30 @@ impl ForeignStubTable {
     }
 
     /// PLAN-1306 (`FFI-2A`): Universal multi-argument foreign call dispatch
-    /// also returning decoded write-back values for `Mut`/`Out` `RecPtr` lanes.
+    /// also returning decoded write-back values for `Mut`/`Out` `RecPtr` and
+    /// `TypedSlice` lanes.
     pub fn dispatch_dynamic_with_muts(
         &mut self,
         declaration: &SourceDecl,
         args: &[DynamicArg<'_>],
         cancel: &crate::av::CancelFlag,
+    ) -> Result<(ForeignDispatch, Vec<(usize, CVal)>), ForeignExecError> {
+        self.dispatch_dynamic_with_muts_bounded(
+            declaration,
+            args,
+            cancel,
+            crate::clock::MonotonicInstant::now(),
+            std::time::Duration::from_secs(30),
+        )
+    }
+
+    pub fn dispatch_dynamic_with_muts_bounded(
+        &mut self,
+        declaration: &SourceDecl,
+        args: &[DynamicArg<'_>],
+        cancel: &crate::av::CancelFlag,
+        started: crate::clock::MonotonicInstant,
+        wall: std::time::Duration,
     ) -> Result<(ForeignDispatch, Vec<(usize, CVal)>), ForeignExecError> {
         use ace_foreign_contract::resource::{
             win64_is_register_sized, ResKind, ResOut, ResourceForm, ViewRole,
@@ -2851,6 +2962,35 @@ impl ForeignStubTable {
                         ));
                     }
                 }
+                (
+                    ResKind::TypedSlice { elem, .. },
+                    DynamicArg::TypedSlice {
+                        bytes,
+                        len,
+                        elem_size,
+                    },
+                ) if sig.typed_slices => {
+                    let (sz, _) = elem.elem_layout().map_err(|m| {
+                        self.rejected_count += 1;
+                        reject("foreign.layout", m)
+                    })?;
+                    let sz = sz as usize;
+                    if *elem_size != sz || bytes.len() != len.saturating_mul(sz) {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.slice-layout",
+                            format!(
+                                "typed slice bytes={} len={} elem_size={} expected elem_size={}",
+                                bytes.len(),
+                                len,
+                                elem_size,
+                                sz
+                            ),
+                        ));
+                    }
+                    call_bytes = call_bytes.saturating_add(bytes.len());
+                }
+                (ResKind::RawPtr { .. }, DynamicArg::RawPtr(_)) if sig.typed_slices => {}
                 _ => {
                     self.rejected_count += 1;
                     return Err(reject(
@@ -2905,21 +3045,25 @@ impl ForeignStubTable {
             DynPinGuard(None)
         };
 
-        let sret_def = match &sig.form {
-            ResourceForm::Pure {
-                ret: ResOut::RecVal(def),
-            } if sig.repr_c => {
-                let layout = def.layout().map_err(|m| {
-                    self.rejected_count += 1;
-                    reject("foreign.layout", m)
-                })?;
-                if !win64_is_register_sized(layout.size) {
-                    Some((def.clone(), layout))
-                } else {
-                    None
+        let sret_def = if sig.async_completion {
+            None
+        } else {
+            match &sig.form {
+                ResourceForm::Pure {
+                    ret: ResOut::RecVal(def),
+                } if sig.repr_c => {
+                    let layout = def.layout().map_err(|m| {
+                        self.rejected_count += 1;
+                        reject("foreign.layout", m)
+                    })?;
+                    if !win64_is_register_sized(layout.size) {
+                        Some((def.clone(), layout))
+                    } else {
+                        None
+                    }
                 }
+                _ => None,
             }
-            _ => None,
         };
         let sret_buf: Option<AlignedBuf> = if let Some((_, ref layout)) = sret_def {
             let buf =
@@ -2939,6 +3083,13 @@ impl ForeignStubTable {
         let mut rec_bufs: Vec<AlignedBuf> = Vec::new();
         let mut mut_targets: Vec<(usize, ace_foreign_contract::resource::CStructDef, usize)> =
             Vec::new();
+        let mut mut_slice_targets: Vec<(
+            usize,
+            ace_foreign_contract::resource::SliceElem,
+            usize,
+            usize,
+            usize,
+        )> = Vec::new();
         let mut words: [u64; 16] = [0; 16];
         let mut wlen: usize = 0;
         let mut fp_mask_0_3: u8 = 0;
@@ -3064,6 +3215,38 @@ impl ForeignStubTable {
                         wlen += 1;
                     }
                 }
+                (
+                    ResKind::TypedSlice { elem, role },
+                    DynamicArg::TypedSlice {
+                        bytes,
+                        len,
+                        elem_size,
+                    },
+                ) => {
+                    let layout = elem.elem_layout().map_err(|m| {
+                        self.rejected_count += 1;
+                        reject("foreign.layout", m)
+                    })?;
+                    let mut buf = AlignedBuf::new(bytes.len().max(1), layout.1 as usize).map_err(|m| {
+                        self.rejected_count += 1;
+                        reject("foreign.layout", m)
+                    })?;
+                    if *role != ViewRole::Out && !bytes.is_empty() {
+                        buf.as_mut_slice()[..bytes.len()].copy_from_slice(bytes);
+                    }
+                    words[wlen] = buf.as_ptr() as usize as u64;
+                    words[wlen + 1] = *len as u64;
+                    wlen += 2;
+                    let buf_idx = rec_bufs.len();
+                    rec_bufs.push(buf);
+                    if matches!(role, ViewRole::Mut | ViewRole::Out) {
+                        mut_slice_targets.push((param_idx, elem.clone(), *len, *elem_size, buf_idx));
+                    }
+                }
+                (_, DynamicArg::RawPtr(raw_addr)) => {
+                    words[wlen] = *raw_addr;
+                    wlen += 1;
+                }
                 _ => unreachable!("argument validated before packing"),
             }
         }
@@ -3090,6 +3273,93 @@ impl ForeignStubTable {
             cap: 0,
             drop_fn: None,
         };
+        let (dispatch, ok_to_commit) = if sig.async_completion {
+            if crate::av::CancelCheck::poll(cancel) {
+                return Err(ForeignExecError::Cancelled);
+            }
+            if started.elapsed() >= wall {
+                return Err(ForeignExecError::Wall);
+            }
+            let ports = self.completion_ports.clone();
+            let (slot_id, port, waiter) = register_async_wait(&ports, &declaration.function.symbol);
+            words[wlen] = async_done_trampoline as *const () as usize as u64;
+            words[wlen + 1] = slot_id;
+            words[wlen + 2] = (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize as u64;
+            wlen += 3;
+
+            let addr = dyn_callable.addr;
+            let submit_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
+                invoke_c_dynamic(addr, &words, wlen, fp_mask_0_3, DynRetBank::Gp)
+            }))
+            .map_err(|payload| {
+                self.rejected_count += 1;
+                let message = payload
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "provider panicked".into());
+                ForeignExecError::Panic(message)
+            });
+
+            self.run_bytes = total;
+            self.callee_count += 1;
+            let submit_bits = match submit_res {
+                Ok(b) => b,
+                Err(e) => {
+                    waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                    cancel_async_wait(slot_id, &ports, port);
+                    return Err(e);
+                }
+            };
+            if self.take_panic_flag() {
+                waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                cancel_async_wait(slot_id, &ports, port);
+                self.rejected_count += 1;
+                return Err(ForeignExecError::Panic(
+                    "provider panic raised the exported flag (in-unit catch)".into(),
+                ));
+            }
+            let submit_status = match submit_bits {
+                DynRetBits::Gp(v) => v as i32,
+                _ => 0,
+            };
+            let (done_status, done_val) = if submit_status != 0 {
+                waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                cancel_async_wait(slot_id, &ports, port);
+                ports.retire(port);
+                (submit_status, 0i64)
+            } else {
+                let mut guard = waiter.result.lock().expect("async wait mutex");
+                loop {
+                    if let Some(pair) = *guard {
+                        break pair;
+                    }
+                    if crate::av::CancelCheck::poll(cancel) {
+                        waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                        ports.cancel(port);
+                        return Err(ForeignExecError::Cancelled);
+                    }
+                    if started.elapsed() >= wall {
+                        waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                        ports.cancel(port);
+                        return Err(ForeignExecError::Wall);
+                    }
+                    if !ports.is_pending(port) {
+                        waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                        return Err(ForeignExecError::Cancelled);
+                    }
+                    let step = wall
+                        .saturating_sub(started.elapsed())
+                        .min(std::time::Duration::from_millis(2));
+                    let (g, _) = waiter.cv.wait_timeout(guard, step).expect("async wait cv");
+                    guard = g;
+                }
+            };
+            decode_async_completion(sig, done_status, done_val).map_err(|r| {
+                self.rejected_count += 1;
+                ForeignExecError::Reject(r)
+            })?
+        } else {
         if owned_ret_kind.is_some() {
             words[wlen] = (&mut out_owned as *mut AceOwnedBuf) as usize as u64;
             wlen += 1;
@@ -3170,7 +3440,7 @@ impl ForeignStubTable {
             ));
         }
 
-        let (dispatch, ok_to_commit) = if let Some((is_fallible, is_str)) = owned_ret_kind {
+        if let Some((is_fallible, is_str)) = owned_ret_kind {
             if is_fallible {
                 let status = raw as i32;
                 if status != 0 {
@@ -3514,7 +3784,10 @@ impl ForeignStubTable {
                     (ForeignDispatch::PureBool((raw & 0xFF) != 0), true)
                 }
                 ResourceForm::Pure { ret: ResOut::Void }
-                    if sig.repr_c || sig.typed_handles || sig.owned_bytes =>
+                    if sig.repr_c
+                        || sig.typed_handles
+                        || sig.owned_bytes
+                        || sig.typed_slices =>
                 {
                     (ForeignDispatch::PureWide(ForeignScalarValue::Unit), true)
                 }
@@ -3527,9 +3800,10 @@ impl ForeignStubTable {
                 }
                 _ => unreachable!("is_dynamic_admissible validated form"),
             }
+        }
         };
 
-        let mut mut_updates = Vec::with_capacity(mut_targets.len());
+        let mut mut_updates = Vec::with_capacity(mut_targets.len() + mut_slice_targets.len());
         if ok_to_commit {
             for (param_idx, def, buf_idx) in mut_targets {
                 let updated = unpack_c_struct(&def, rec_bufs[buf_idx].as_slice()).map_err(|r| {
@@ -3537,6 +3811,19 @@ impl ForeignStubTable {
                     ForeignExecError::Reject(r)
                 })?;
                 mut_updates.push((param_idx, updated));
+            }
+            for (param_idx, elem, len, elem_size, buf_idx) in mut_slice_targets {
+                let bytes = &rec_bufs[buf_idx].as_slice()[..len * elem_size];
+                let mut items = Vec::with_capacity(len);
+                for k in 0..len {
+                    let off = k * elem_size;
+                    let item = unpack_slice_elem(&elem, &bytes[off..off + elem_size]).map_err(|r| {
+                        self.rejected_count += 1;
+                        ForeignExecError::Reject(r)
+                    })?;
+                    items.push(item);
+                }
+                mut_updates.push((param_idx, CVal::Array(items)));
             }
         }
         Ok((dispatch, mut_updates))
@@ -3816,6 +4103,186 @@ impl CompletionPorts {
     }
 }
 
+struct AsyncWaitState {
+    cancel_flag: std::sync::atomic::AtomicU8,
+    result: std::sync::Mutex<Option<(i32, i64)>>,
+    cv: std::sync::Condvar,
+}
+
+struct AsyncWaitEntry {
+    ports: std::sync::Arc<CompletionPorts>,
+    port: u64,
+    waiter: std::sync::Arc<AsyncWaitState>,
+}
+
+struct AsyncWaitRegistry {
+    next_id: u64,
+    slots: std::collections::BTreeMap<u64, AsyncWaitEntry>,
+}
+
+static ASYNC_WAIT_REGISTRY: std::sync::OnceLock<std::sync::Mutex<AsyncWaitRegistry>> =
+    std::sync::OnceLock::new();
+
+fn async_wait_registry() -> &'static std::sync::Mutex<AsyncWaitRegistry> {
+    ASYNC_WAIT_REGISTRY.get_or_init(|| {
+        std::sync::Mutex::new(AsyncWaitRegistry {
+            next_id: 1,
+            slots: std::collections::BTreeMap::new(),
+        })
+    })
+}
+
+fn register_async_wait(
+    ports: &std::sync::Arc<CompletionPorts>,
+    symbol: &str,
+) -> (u64, u64, std::sync::Arc<AsyncWaitState>) {
+    let port = ports.register(symbol);
+    let waiter = std::sync::Arc::new(AsyncWaitState {
+        cancel_flag: std::sync::atomic::AtomicU8::new(0),
+        result: std::sync::Mutex::new(None),
+        cv: std::sync::Condvar::new(),
+    });
+    let mut reg = async_wait_registry().lock().expect("async wait registry");
+    let id = reg.next_id;
+    reg.next_id = reg.next_id.wrapping_add(1).max(1);
+    if reg.slots.len() > 1024 {
+        reg.slots
+            .retain(|_, e| e.waiter.cancel_flag.load(std::sync::atomic::Ordering::Acquire) == 0);
+    }
+    reg.slots.insert(
+        id,
+        AsyncWaitEntry {
+            ports: ports.clone(),
+            port,
+            waiter: waiter.clone(),
+        },
+    );
+    (id, port, waiter)
+}
+
+fn cancel_async_wait(slot_id: u64, ports: &CompletionPorts, port: u64) {
+    async_wait_registry()
+        .lock()
+        .expect("async wait registry")
+        .slots
+        .remove(&slot_id);
+    ports.cancel(port);
+}
+
+unsafe extern "C" fn async_done_trampoline(ctx: u64, status: i32, value: i64) {
+    let entry = {
+        let mut reg = async_wait_registry().lock().expect("async wait registry");
+        reg.slots.remove(&ctx)
+    };
+    let Some(entry) = entry else {
+        return;
+    };
+    let mut guard = entry.waiter.result.lock().expect("async wait mutex");
+    let disp = entry
+        .ports
+        .complete(entry.port, completion_value(status, value as i32));
+    if disp == ace_foreign_contract::CompletionDisposition::Publish {
+        *guard = Some((status, value));
+        entry.waiter.cv.notify_all();
+    }
+}
+
+fn decode_async_completion(
+    sig: &ace_foreign_contract::resource::ResourceSig,
+    status: i32,
+    val_i64: i64,
+) -> Result<(ForeignDispatch, bool), ForeignReject> {
+    use ace_foreign_contract::resource::{ResOut, ResourceForm};
+    let ret_out = match &sig.form {
+        ResourceForm::Pure { ret } => Some(ret),
+        ResourceForm::Fallible { out, .. } => out.as_ref(),
+    };
+    let is_fallible =
+        matches!(sig.form, ResourceForm::Fallible { .. }) || sig.structured_error.is_some();
+    if status != 0 {
+        if !is_fallible {
+            return Err(reject_err(
+                "foreign.async-status",
+                format!("async foreign call failed with status {status}"),
+            ));
+        }
+        let disp = match ret_out {
+            Some(ResOut::TypedHandle(_)) => ForeignDispatch::FallibleTypedHandle(status, 0),
+            Some(ResOut::Void) => ForeignDispatch::FallibleVoid(status),
+            Some(ResOut::I32) | None => ForeignDispatch::Fallible(status, 0),
+            Some(ResOut::Bool) if !sig.wide_scalars => ForeignDispatch::Fallible(status, 0),
+            Some(_) => ForeignDispatch::FallibleWide(status, ForeignScalarValue::Unit),
+        };
+        return Ok((disp, false));
+    }
+    let raw = val_i64 as u64;
+    let scalar = match ret_out {
+        None | Some(ResOut::I32) | Some(ResOut::Handle { .. }) => {
+            if is_fallible {
+                return Ok((ForeignDispatch::Fallible(0, raw as i32), true));
+            }
+            return Ok((ForeignDispatch::PureI32(raw as i32), true));
+        }
+        Some(ResOut::Bool) => {
+            let b = (raw & 0xFF) != 0;
+            if is_fallible {
+                ForeignScalarValue::Bool(b)
+            } else if !sig.wide_scalars {
+                return Ok((ForeignDispatch::PureBool(b), true));
+            } else {
+                ForeignScalarValue::Bool(b)
+            }
+        }
+        Some(ResOut::U32) => ForeignScalarValue::U32(raw as u32),
+        Some(ResOut::I64) => ForeignScalarValue::I64(val_i64),
+        Some(ResOut::U64) => ForeignScalarValue::U64(raw),
+        Some(ResOut::F32) => ForeignScalarValue::F32(f32::from_bits(raw as u32)),
+        Some(ResOut::F64) => ForeignScalarValue::F64(f64::from_bits(raw)),
+        Some(ResOut::Char) => {
+            let code = raw as u32;
+            let ch = char::from_u32(code).ok_or_else(|| {
+                reject_err(
+                    "foreign.char",
+                    format!("async foreign completion returned invalid Unicode scalar 0x{code:X}"),
+                )
+            })?;
+            ForeignScalarValue::Char(ch)
+        }
+        Some(ResOut::Void) => {
+            if is_fallible {
+                return Ok((ForeignDispatch::FallibleVoid(0), true));
+            }
+            ForeignScalarValue::Unit
+        }
+        Some(ResOut::CEnum(def)) => {
+            if def.unsigned {
+                ForeignScalarValue::U32(raw as u32)
+            } else {
+                ForeignScalarValue::I32(raw as i32)
+            }
+        }
+        Some(ResOut::TypedHandle(_)) => {
+            let h = val_i64;
+            if is_fallible {
+                return Ok((ForeignDispatch::FallibleTypedHandle(0, h), true));
+            }
+            return Ok((ForeignDispatch::PureTypedHandle(h), true));
+        }
+        Some(ResOut::OwnedStr | ResOut::OwnedBytes | ResOut::RecVal(_)) => {
+            return Err(reject_err(
+                "foreign.lane",
+                "async foreign completion supports scalar, void, c_enum, and handle returns",
+            ));
+        }
+    };
+    let disp = if is_fallible {
+        ForeignDispatch::FallibleWide(0, scalar)
+    } else {
+        ForeignDispatch::PureWide(scalar)
+    };
+    Ok((disp, true))
+}
+
 impl PortRegistryInner {
     fn record(&mut self, event: impl FnOnce() -> ace_foreign_contract::PortEvent) {
         if self.observe_events {
@@ -3910,6 +4377,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         ManualManifest {
             schema: MANUAL_SCHEMA_V2.into(),
@@ -4490,6 +4959,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -4724,6 +5195,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -5121,6 +5594,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
 
         let mut m = manifest();
@@ -5490,6 +5965,8 @@ mod tests {
             typed_handles: true,
             structured_error: Some(StructuredReturn::Option),
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         let sig_fail = ResourceSig {
             format: RESOURCE_SIG_FORMAT.into(),
@@ -5510,6 +5987,8 @@ mod tests {
             typed_handles: false,
             structured_error: Some(StructuredReturn::ResultI32),
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         assert!(is_dynamic_admissible(&sig_open));
         assert!(is_dynamic_admissible(&sig_fail));
@@ -5628,6 +6107,293 @@ mod tests {
                 ForeignExecError::Wall => "foreign.wall",
             }
         }
+    }
+
+    #[test]
+    fn typed_slice_raw_ptr_and_async_dispatch_roundtrip_and_cancel() {
+        use ace_foreign_contract::manual::ManualDecl;
+        use ace_foreign_contract::resource::{
+            ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, StructuredReturn, ViewRole,
+            ASYNC_FFI_CAP, RESOURCE_CAP, RESOURCE_SIG_FORMAT, UNSAFE_RAW_PTR_CAP,
+        };
+        use std::sync::atomic::{AtomicU8, Ordering};
+        use std::sync::Arc;
+
+        extern "C" fn scale_and_sum(
+            src_ptr: *const f32,
+            src_len: u64,
+            dst_ptr: *mut i32,
+            dst_len: u64,
+            bias_ptr: u64,
+            fail: i32,
+            out_sum: *mut i32,
+        ) -> i32 {
+            let bias = if bias_ptr != 0 {
+                unsafe { *(bias_ptr as *const i32) }
+            } else {
+                0
+            };
+            let src = unsafe { std::slice::from_raw_parts(src_ptr, src_len as usize) };
+            let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr, dst_len as usize) };
+            let mut sum = bias;
+            for (i, d) in dst.iter_mut().enumerate() {
+                let inc = src.get(i).copied().unwrap_or(0.0) as i32;
+                *d += inc + bias;
+                sum += *d;
+            }
+            if fail != 0 {
+                return fail;
+            }
+            unsafe { *out_sum = sum };
+            0
+        }
+
+        extern "C" fn async_worker(
+            val: i32,
+            delay_ms: i32,
+            done: unsafe extern "C" fn(u64, i32, i64),
+            ctx: u64,
+            cancel_ptr: *const u8,
+        ) -> i32 {
+            let cancel_addr = cancel_ptr as usize;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms.max(0) as u64));
+                let _cancelled = if cancel_addr == 0 {
+                    false
+                } else {
+                    unsafe { (*(cancel_addr as *const AtomicU8)).load(Ordering::SeqCst) != 0 }
+                };
+                unsafe { done(ctx, 0, (val * 2) as i64) };
+            });
+            0
+        }
+
+        let sig_slice = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![
+                ResKind::TypedSlice {
+                    elem: SliceElem::F32,
+                    role: ViewRole::Const,
+                },
+                ResKind::TypedSlice {
+                    elem: SliceElem::I32,
+                    role: ViewRole::Mut,
+                },
+                ResKind::RawPtr {
+                    elem: SliceElem::I32,
+                    mutable: false,
+                },
+                ResKind::I32,
+            ],
+            form: ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32),
+            },
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: Some(StructuredReturn::ResultI32),
+            general_callbacks: false,
+            typed_slices: true,
+            async_completion: false,
+        };
+        let sig_async = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![ResKind::I32, ResKind::I32],
+            form: ResourceForm::Pure { ret: ResOut::I32 },
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: true,
+        };
+        assert!(is_dynamic_admissible(&sig_slice));
+        assert!(is_dynamic_admissible(&sig_async));
+
+        let mut m = manifest();
+        m.facts.capabilities = vec![
+            ace_foreign_contract::manual::SOURCE_CAP.into(),
+            RESOURCE_CAP.into(),
+            UNSAFE_RAW_PTR_CAP.into(),
+            ASYNC_FFI_CAP.into(),
+        ];
+        m.facts.functions = vec![
+            FnFact {
+                symbol: "scale_and_sum".into(),
+                form: FnForm::Fallible {
+                    ctx: None,
+                    params: vec![],
+                    outs: vec![LaneKind::I32],
+                },
+                error_model: Some(ErrorModel {
+                    kind: "status-i32".into(),
+                    codes: vec![(-7, "fail".into())],
+                }),
+                semantic_ref: None,
+                resource: Some(sig_slice),
+            },
+            FnFact {
+                symbol: "async_worker".into(),
+                form: FnForm::Pure {
+                    params: vec![LaneKind::I32, LaneKind::I32],
+                    ret: LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(sig_async),
+            },
+        ];
+        m.facts.effects = vec!["checked".into()];
+        m.declarations = vec![
+            ManualDecl {
+                context_symbol: None,
+                source_name: "scale_and_sum".into(),
+                symbol: "scale_and_sum".into(),
+            },
+            ManualDecl {
+                context_symbol: None,
+                source_name: "async_worker".into(),
+                symbol: "async_worker".into(),
+            },
+        ];
+        let admitted = m.clone().admit(&authority(&m)).expect("admit");
+        let decls = admitted.source_declarations_ref();
+        let decl_slice = decls
+            .iter()
+            .find(|d| d.function.symbol == "scale_and_sum")
+            .unwrap();
+        let decl_async = decls
+            .iter()
+            .find(|d| d.function.symbol == "async_worker")
+            .unwrap();
+
+        let mut table = ForeignStubTable::new(1);
+        for (decl, addr) in [
+            (decl_slice, scale_and_sum as *const () as usize),
+            (decl_async, async_worker as *const () as usize),
+        ] {
+            table
+                .insert(ForeignStub {
+                    provider: decl.provider.clone(),
+                    symbol: decl.function.symbol.clone(),
+                    content_version: decl.content_version.clone(),
+                    generation: 1,
+                    callable: ForeignCallable::Dynamic(DynamicCallable {
+                        addr,
+                        sig_hash: resource_sig_hash(decl.resource().unwrap()),
+                    }),
+                    frame: false,
+                })
+                .unwrap();
+        }
+
+        let mut bias: i32 = 3;
+        let src_bytes: Vec<u8> = [1.0f32, 2.0f32]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let dst_bytes: Vec<u8> = [10i32, 20i32]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect();
+
+        let cancel = crate::av::CancelFlag::new(false);
+        let (disp, muts) = table
+            .dispatch_dynamic_with_muts(
+                decl_slice,
+                &[
+                    DynamicArg::TypedSlice {
+                        bytes: &src_bytes,
+                        len: 2,
+                        elem_size: 4,
+                    },
+                    DynamicArg::TypedSlice {
+                        bytes: &dst_bytes,
+                        len: 2,
+                        elem_size: 4,
+                    },
+                    DynamicArg::RawPtr((&mut bias as *mut i32) as usize as u64),
+                    DynamicArg::I32(0),
+                ],
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(disp, ForeignDispatch::Fallible(0, 42));
+        assert_eq!(
+            muts,
+            vec![(1, CVal::Array(vec![CVal::I32(14), CVal::I32(25)]))]
+        );
+
+        let (disp_err, muts_err) = table
+            .dispatch_dynamic_with_muts(
+                decl_slice,
+                &[
+                    DynamicArg::TypedSlice {
+                        bytes: &src_bytes,
+                        len: 2,
+                        elem_size: 4,
+                    },
+                    DynamicArg::TypedSlice {
+                        bytes: &dst_bytes,
+                        len: 2,
+                        elem_size: 4,
+                    },
+                    DynamicArg::RawPtr((&mut bias as *mut i32) as usize as u64),
+                    DynamicArg::I32(-7),
+                ],
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(disp_err, ForeignDispatch::Fallible(-7, 0));
+        assert!(muts_err.is_empty());
+
+        let (disp_async, _) = table
+            .dispatch_dynamic_with_muts(
+                decl_async,
+                &[DynamicArg::I32(21), DynamicArg::I32(2)],
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(disp_async, ForeignDispatch::PureI32(42));
+
+        let ports = table.completion_ports.clone();
+        ports.enable_observation();
+        let waiter_cancel = Arc::new(crate::av::CancelFlag::new(false));
+        let trigger = waiter_cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            trigger.store(true, Ordering::SeqCst);
+        });
+        let canceled_res = table.dispatch_dynamic_with_muts(
+            decl_async,
+            &[DynamicArg::I32(99), DynamicArg::I32(40)],
+            &waiter_cancel,
+        );
+        assert_eq!(canceled_res, Err(ForeignExecError::Cancelled));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let events = ports.take_events();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, ace_foreign_contract::PortEvent::Cancelled { .. })),
+            "expected Cancelled port event, got {events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, ace_foreign_contract::PortEvent::LateDropped { .. })),
+            "expected LateDropped port event after cancel, got {events:?}"
+        );
     }
 }
 
@@ -5846,8 +6612,4 @@ mod frame_wire_1129_tests {
             ok(V2, &samples::positional("f", &samples::canonical(low)));
         }
     }
-
-
-
-
 }

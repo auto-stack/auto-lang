@@ -63,9 +63,15 @@ pub struct SeedColl {
 /// A seed type reference (field, payload, or list element).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SeedCollTy {
+    I8,
+    U8,
     I32,
+    U32,
     I64,
+    U64,
     Bool,
+    Char,
+    F32,
     F64,
     StrOwned,
     Record(String),
@@ -77,9 +83,15 @@ impl SeedCollTy {
     /// The token form (seed line spelling).
     fn token(&self) -> String {
         match self {
+            SeedCollTy::I8 => "i8".into(),
+            SeedCollTy::U8 => "u8".into(),
             SeedCollTy::I32 => "i32".into(),
+            SeedCollTy::U32 => "u32".into(),
             SeedCollTy::I64 => "i64".into(),
+            SeedCollTy::U64 => "u64".into(),
             SeedCollTy::Bool => "bool".into(),
+            SeedCollTy::Char => "char".into(),
+            SeedCollTy::F32 => "f32".into(),
             SeedCollTy::F64 => "f64".into(),
             SeedCollTy::StrOwned => "Str".into(),
             SeedCollTy::Record(n) => format!("R:{}", n),
@@ -91,9 +103,15 @@ impl SeedCollTy {
     /// The C element tag of a list instantiation (`a2x_list_<etag>`).
     pub fn elem_tag(&self) -> String {
         match self {
+            SeedCollTy::I8 => "i8".into(),
+            SeedCollTy::U8 => "u8".into(),
             SeedCollTy::I32 => "i32".into(),
+            SeedCollTy::U32 => "u32".into(),
             SeedCollTy::I64 => "i64".into(),
+            SeedCollTy::U64 => "u64".into(),
             SeedCollTy::Bool => "bool".into(),
+            SeedCollTy::Char => "char".into(),
+            SeedCollTy::F32 => "f32".into(),
             SeedCollTy::F64 => "f64".into(),
             SeedCollTy::StrOwned => "str".into(),
             SeedCollTy::Record(n) => format!("rec_{}", crate::lower::sanitize(n)),
@@ -105,9 +123,15 @@ impl SeedCollTy {
     /// The C value type of this seed type (element / field / payload).
     pub fn c_ty(&self) -> String {
         match self {
+            SeedCollTy::I8 => "int8_t".into(),
+            SeedCollTy::U8 => "uint8_t".into(),
             SeedCollTy::I32 => "int32_t".into(),
+            SeedCollTy::U32 => "uint32_t".into(),
             SeedCollTy::I64 => "int64_t".into(),
+            SeedCollTy::U64 => "uint64_t".into(),
             SeedCollTy::Bool => "bool".into(),
+            SeedCollTy::Char => "uint32_t".into(),
+            SeedCollTy::F32 => "float".into(),
             SeedCollTy::F64 => "double".into(),
             SeedCollTy::StrOwned => "a2x_str".into(),
             SeedCollTy::Record(n) => crate::lower_rt::c_record_name(n),
@@ -124,9 +148,15 @@ pub fn c_variant_name(name: &str) -> String {
 
 fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject> {
     match ty {
+        Ty::I8 => Ok(SeedCollTy::I8),
+        Ty::U8 => Ok(SeedCollTy::U8),
         Ty::I32 => Ok(SeedCollTy::I32),
+        Ty::U32 => Ok(SeedCollTy::U32),
         Ty::I64 => Ok(SeedCollTy::I64),
+        Ty::U64 => Ok(SeedCollTy::U64),
         Ty::Bool => Ok(SeedCollTy::Bool),
+        Ty::Char => Ok(SeedCollTy::Char),
+        Ty::F32 => Ok(SeedCollTy::F32),
         Ty::F64 => Ok(SeedCollTy::F64),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),
         Ty::Record(i) => view
@@ -209,9 +239,15 @@ fn parse_ty_depth(tok: &str, depth: usize) -> Result<SeedCollTy, A2xReject> {
         return Err(A2xReject::new("a2x.seed", "type token nesting too deep"));
     }
     match tok {
+        "i8" => Ok(SeedCollTy::I8),
+        "u8" => Ok(SeedCollTy::U8),
         "i32" => Ok(SeedCollTy::I32),
+        "u32" => Ok(SeedCollTy::U32),
         "i64" => Ok(SeedCollTy::I64),
+        "u64" => Ok(SeedCollTy::U64),
         "bool" => Ok(SeedCollTy::Bool),
+        "char" => Ok(SeedCollTy::Char),
+        "f32" => Ok(SeedCollTy::F32),
         "f64" => Ok(SeedCollTy::F64),
         "Str" => Ok(SeedCollTy::StrOwned),
         other => {
