@@ -150,6 +150,18 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 - 2026-12-08 · `stage: review` · r2 · `outcome: needs_fix` · `next: work`。在 `cc6dc2610c`、`de1387d6`、`94a2693` 上独立复现旧版对象字段以及 AAC 点链和词法绑定三项问题。重开 AC-01、AC-03 与 T-02、T-03、T-05。[正式复审](../reviews/1299-postfix-wait-syntax-convergence.md)。
 
+- 2026-12-08 · work / 复审修复。旧版 VM 的动态属性分派复用原等待指令和字段读取，旧序列化 AST 的显示及旧字节码等待语义保留。首次运行在 stdlib 字节码准入中漏登记 0xCD，补齐后又查到已完成的静态 Future 需要走原操作。按已知类型与动态值选择分派后，legacy 定向 37/37，含独立复审的可变对象、别名和标量复现。AutoS2S、ABT 和相关 opcode 定向 34/34，原冻结 AST 投影 1/1。提交 `8e0a7e821a`。
+
+- 2026-12-08 · work / AutoUI 同步。迁移及去重提交 rebase 到 `5598b823`，`git range-diff` 两个补丁均等价。调整 AST 模式匹配以接受等待来源信息，提交 `f0a472520b1f60dccfd56704853aec64860d6cd6`。025 store 6/6（1.17 秒），受检包面 1/1（8.29 秒），构建 61 秒。重建 AAC 时发现原实现支持记录中 Future 字段，正在用记录类型限定该查找，保留 `holder.f.wait` 的 42 回归。
+
+- 2026-12-08 · work / legacy 定向复审闭环。按可证的对象字段做 AST 成员判定，动态分派使用 Future 标签避免与 496 这类裸整数撞值，并修复外部 AST 模型消费方夹具。Legacy/HTTP/TypeScript 定向 38/38（7.09 秒），独立夹具 4/4，提交 `1b63a415dc`。[独立定向再审](../reviews/1299-postfix-wait-syntax-convergence.md#legacy-定向再审) 已确认具体反例关闭。
+
+- 2026-12-08 · work / AAC 初次修复。按声明节点和作用域选择 Future 绑定，逐步检查点式链。复建原生驱动通过现有及新增组，联合运行 11.58 秒，新用例端到端 3.0692 秒。提交 `d40928630b`，rebase 到 `141a7816bf` 后交付候选 `f05865f594`，四个补丁均等价。rebase 后 legacy 38/38。R5 驱动因 Gen0 源身份变化被正式入口拒绝复用，R6 以候选基面完整重建。
+
+- 2026-12-08 · `stage: review` · r2 · `outcome: needs_fix`。原 AAC 反例独立重跑 6/6，第二次终审又复现同名异步函数与参数、闭包参数与外层 Future 两类错误，均执行 ABC 时触发错误。上一轮覆盖具名函数和块，未检查这两个符号作用域。将等价拼写的接收者分类和闭包词法绑定纳入原测试判据后再复审。[第二次终审](../reviews/1299-postfix-wait-syntax-convergence.md#第二次终审)。
+
+- 2026-12-08 · 合并准备路径。统一准备命令的 Case 组与 `--debug-tools` 组合实际退出 2（`--debug-tools requires nextest fixed groups`）。用户授权仅对 Case 组合并验证使用仓库默认 Release worker。Rust 固定组仍按 Debug 预备。机器占用检查曾见 PLAN-1007 在 `lang-1007` 用 nextest 重放 AV，须等待该执行结束再启动统一准备。
+
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
