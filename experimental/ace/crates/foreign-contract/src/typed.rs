@@ -508,6 +508,7 @@ mod tests {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         };
         let decl = |symbol: &str, body: TypedBodyFamily, sig: ResourceSig| TypedDecl {
             symbol: symbol.into(),

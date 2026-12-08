@@ -291,6 +291,12 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                 all.push((format!("p{i}_h"), PhysLane::I64, SlotBank::Gp))
             }
             ResKind::Callback { .. } => all.push((format!("p{i}_fn"), PhysLane::I64, SlotBank::Gp)),
+            ResKind::GeneralCallback(cb) => {
+                all.push((format!("p{i}_cbfn"), PhysLane::I64, SlotBank::Gp));
+                if cb.userdata_pos.is_some() {
+                    all.push((format!("p{i}_cbud"), PhysLane::I64, SlotBank::Gp));
+                }
+            }
         }
         i += 1;
     }

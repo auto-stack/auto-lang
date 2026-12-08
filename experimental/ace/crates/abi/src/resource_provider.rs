@@ -73,6 +73,7 @@ fn resource_fn(
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         }),
     }
 }

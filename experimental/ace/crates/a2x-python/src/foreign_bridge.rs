@@ -258,6 +258,7 @@ mod tests_1250 {
                     repr_c: false,
                     typed_handles: false,
                     structured_error: None,
+                    general_callbacks: false,
                 }),
             },
             effects: vec![],

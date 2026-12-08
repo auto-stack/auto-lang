@@ -455,12 +455,7 @@ fn render_instr(m: &MirModule, i: &MirInstr) -> Result<String, MnError> {
         MirInstr::CallClosure { dst, closure, args } => {
             format!("callclosure {dst} {closure} a{args:?}")
         }
-        MirInstr::EnvGet { .. } => {
-            return Err(MnError::Unsupported(
-                "instruction",
-                "closure environments are outside the scalar native surface".into(),
-            ));
-        }
+        MirInstr::EnvGet { dst, field } => format!("envget {dst} f{field}"),
         // PLAN-824 shared-core widening: the dynamic-profile instructions
         // render (pure formatting — a fingerprint must not panic on
         // them); the lower surface rejects them below.

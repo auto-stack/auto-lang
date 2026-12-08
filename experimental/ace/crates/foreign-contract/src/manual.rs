@@ -1392,6 +1392,7 @@ mod tests {
                 repr_c: false,
                 typed_handles: false,
                 structured_error: None,
+                general_callbacks: false,
             }),
         }];
         m.declarations = vec![ManualDecl {

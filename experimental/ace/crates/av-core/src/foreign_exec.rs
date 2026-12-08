@@ -179,6 +179,8 @@ pub enum DynamicArg<'a> {
     CEnum(u32),
     /// FFI-2B: opaque foreign handle raw `i64` token/pointer.
     TypedHandle(i64),
+    /// FFI-3A: general C-ABI callback trampoline function pointer + optional lease userdata.
+    GeneralCallback { fn_ptr: usize, userdata: Option<u64> },
 }
 
 /// FFI-2A: Dynamic C-ABI representation of a `#[repr(C)]` value for
@@ -544,6 +546,9 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
     if sig.typed_handles {
         mix(&[0x48, 0x01]);
     }
+    if sig.general_callbacks {
+        mix(&[0x43, 0x01]);
+    }
     match sig.structured_error {
         Some(ace_foreign_contract::resource::StructuredReturn::ResultI32) => mix(&[0x45, 0x01]),
         Some(ace_foreign_contract::resource::StructuredReturn::Option) => mix(&[0x45, 0x02]),
@@ -610,6 +615,9 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
                 words += 1
             }
             ResKind::TypedHandle { .. } if sig.typed_handles => words += 1,
+            ResKind::GeneralCallback(cb) if sig.general_callbacks => {
+                words += 1 + usize::from(cb.userdata_pos.is_some());
+            }
             ResKind::ViewText => words += 2,
             ResKind::ViewBytes if sig.owned_bytes => words += 2,
             ResKind::OutBytes => {
@@ -643,7 +651,10 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
                 | ResOut::Void,
         } if sig.wide_scalars => words <= 16,
         ResourceForm::Pure { ret: ResOut::Void }
-            if sig.repr_c || sig.typed_handles || sig.owned_bytes =>
+            if sig.repr_c
+                || sig.typed_handles
+                || sig.owned_bytes
+                || sig.general_callbacks =>
         {
             words <= 16
         }
@@ -1364,6 +1375,8 @@ pub struct ForeignStubTable {
     symbol_addrs: std::collections::BTreeMap<(String, String), usize>,
     code_lease: Option<std::sync::Arc<dyn std::fmt::Debug + Send + Sync>>,
     completion_worker_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// PLAN-1309 (`FFI-3A`): unique session identity in `callback_bridge`.
+    session_id: u64,
 }
 
 #[derive(Debug)]
@@ -1377,12 +1390,14 @@ struct OwnedHandle {
 
 impl Drop for ForeignStubTable {
     fn drop(&mut self) {
+        crate::callback_bridge::drop_session(self.session_id);
         self.release_owned_handles();
     }
 }
 
 impl ForeignStubTable {
     pub fn new(current_generation: u64) -> Self {
+        let session_id = crate::callback_bridge::allocate_session_id(current_generation);
         Self {
             entries: Vec::new(),
             current_generation,
@@ -1402,6 +1417,7 @@ impl ForeignStubTable {
             symbol_addrs: std::collections::BTreeMap::new(),
             code_lease: None,
             completion_worker_busy: Default::default(),
+            session_id,
         }
     }
 
@@ -1603,9 +1619,50 @@ impl ForeignStubTable {
     /// Session teardown / provider rebind: stale entries stop admitting.
     pub fn bump_generation(&mut self) {
         self.current_generation += 1;
+        crate::callback_bridge::set_session_generation(self.session_id, self.current_generation);
         self.completion_ports
             .bind_session_generation(self.current_generation);
         self.release_owned_handles();
+    }
+
+    pub fn advance_generation(&mut self) -> u64 {
+        self.bump_generation();
+        self.current_generation
+    }
+
+    /// Rebind admitted stubs onto the current table generation after `advance_generation`.
+    pub fn rebind_generation(&mut self, generation: u64) {
+        for e in &mut self.entries {
+            e.generation = generation;
+        }
+    }
+
+    pub fn session_id(&self) -> u64 {
+        self.session_id
+    }
+
+    pub fn has_active_callbacks(&self) -> bool {
+        crate::callback_bridge::session_has_active_callbacks(self.session_id)
+    }
+
+    pub fn last_callback_lease(&self) -> Option<u64> {
+        crate::callback_bridge::last_lease_token(self.session_id)
+    }
+
+    pub fn revoke_callback_lease(&self, token: u64) -> bool {
+        crate::callback_bridge::revoke_lease(token)
+    }
+
+    pub fn revoke_all_callback_leases(&self) {
+        crate::callback_bridge::revoke_session_leases(self.session_id);
+    }
+
+    pub fn callback_rejected_calls(&self) -> u64 {
+        crate::callback_bridge::rejected_calls(self.session_id)
+    }
+
+    pub fn callback_last_rejection(&self) -> Option<(String, String)> {
+        crate::callback_bridge::last_rejection(self.session_id)
     }
 
     /// Keep the original native code image alive as long as its stubs or
@@ -2782,6 +2839,18 @@ impl ForeignStubTable {
                         ));
                     }
                 }
+                (
+                    ResKind::GeneralCallback(cb),
+                    DynamicArg::GeneralCallback { fn_ptr, userdata },
+                ) if sig.general_callbacks => {
+                    if *fn_ptr == 0 || userdata.is_some() != cb.userdata_pos.is_some() {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.callback",
+                            format!("argument {i} passed an invalid general callback bridge"),
+                        ));
+                    }
+                }
                 _ => {
                     self.rejected_count += 1;
                     return Err(reject(
@@ -2986,6 +3055,14 @@ impl ForeignStubTable {
                 (_, DynamicArg::TypedHandle(raw)) => {
                     words[wlen] = *raw as u64;
                     wlen += 1;
+                }
+                (_, DynamicArg::GeneralCallback { fn_ptr, userdata }) => {
+                    words[wlen] = *fn_ptr as u64;
+                    wlen += 1;
+                    if let Some(ud) = userdata {
+                        words[wlen] = *ud;
+                        wlen += 1;
+                    }
                 }
                 _ => unreachable!("argument validated before packing"),
             }
@@ -3832,6 +3909,7 @@ mod tests {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         };
         ManualManifest {
             schema: MANUAL_SCHEMA_V2.into(),
@@ -4411,6 +4489,7 @@ mod tests {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -4644,6 +4723,7 @@ mod tests {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -5040,6 +5120,7 @@ mod tests {
             repr_c: true,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         };
 
         let mut m = manifest();
@@ -5408,6 +5489,7 @@ mod tests {
             repr_c: false,
             typed_handles: true,
             structured_error: Some(StructuredReturn::Option),
+            general_callbacks: false,
         };
         let sig_fail = ResourceSig {
             format: RESOURCE_SIG_FORMAT.into(),
@@ -5427,6 +5509,7 @@ mod tests {
             repr_c: true,
             typed_handles: false,
             structured_error: Some(StructuredReturn::ResultI32),
+            general_callbacks: false,
         };
         assert!(is_dynamic_admissible(&sig_open));
         assert!(is_dynamic_admissible(&sig_fail));

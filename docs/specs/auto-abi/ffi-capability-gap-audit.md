@@ -56,7 +56,7 @@
 
 | # | 缺口项 | 当前限制（源码事实） | 缺失的影响 | 目标形态 |
 |---|---|---|---|---|
-| **G-08** | **通用回调（任意签名 + 闭包捕获 `userdata` + 可存储/跨线程）** | `SYNC_CALLBACK` 写死 `(i32, i32)->i32` 且同步单线程不可存储 | UI 事件回调、HTTP handler、SQLite 回调、`qsort`/遍历器无法直接传递带状态闭包 | 通用函数指针 + 显式 `userdata` ctx trampoline 与代际 lease 保护 |
+| **G-08** | **通用回调（任意签名 + 闭包捕获 `userdata` + 可存储/跨线程）**（`PLAN-1309` 已完成 `FFI-3A`） | 保留 939 `ResKind::Callback` 与 `SYNC_CALLBACK` 兼容；`PLAN-1309` 新增 `CallbackVal`/`CallbackMode::{Sync, Storable}`/`CallbackSig`/`ResKind::GeneralCallback` 与 `STORABLE_CALLBACK_CAP`（`foreign.storable-callback`），贯通 `auto-bindgen`（`c_import`/`c_auto_import` 通用 typedef/fn-ptr、`rust_import` `extern "C" fn` 及邻接 `void*` `userdata` 配对与 `storable`）、`av-core::callback_bridge`（Win64 x86_64 `global_asm!` 静态 trampoline 池 + 代际 lease 注册表 + `SendClosureSnapshot` 跨线程调度）、`collections-runtime`（Win32 TLS `CURRENT_ENV` + 可重入 `RtGuard` + 256 槽/8 槽 `ace_cb_*` 注册表）及 `ace-native`（Cranelift C-ABI trampoline + `CreateClosure`/`EnvGet`/`CallClosure`），并在 `AV/C`、`AV/Rust`、`AC` PE 通过跨线程与撤回/过期 fail-closed 门禁 | ~~UI 事件回调、HTTP handler、SQLite 回调、`qsort`/遍历器无法直接传递带状态闭包~~ → **已打通**：多签名、`ViewText`/`ViewBytes`、`qsort`/`qsort_s`、捕获闭包与 Win32 `CreateThread` / `std::thread::spawn` 全绿，提前撤回与过期代际严格 fail-closed | 通用函数指针 + 显式 `userdata` ctx trampoline 与代际 lease 保护 |
 | **G-09** | **类型化切片视图（`&[T]`/`&mut [T]`）与受控 `Ptr<T>`** | 仅有 UTF-8 `ViewText` 与 `OutBytes` | `&[f32]` 向量、音频缓冲、`&[i32]` 批量入参必须绕道或不可用 | 有界元素切片视图与受控不透明指针原语（显式 `unsafe`/能力门隔离） |
 | **G-10** | **异步 FFI（`async`/`await` + `CancelScope`）与四端统一** | `CompletionPorts` 仅在 `av-core` 底层存在，未接入 `async`/`await`；`AC`/`A2R`/`A2C` 消费面滞后 | 长耗时 C/Rust I/O 只能在同步调用内阻塞 VM；新 FFI 特性若只在 AV 落地会造成后端分裂 | `Completion` 对接 `async`/`await` 与 `CancelScope`；所有新增 FFI 能力均强制通过 AV + AC（Cranelift）+ A2R + A2C 一致性验证 |
 

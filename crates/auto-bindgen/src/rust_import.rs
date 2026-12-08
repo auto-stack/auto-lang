@@ -215,6 +215,8 @@ pub enum RustParam {
     Char,
     OwnedHandle,
     Callback,
+    /// FFI-3A: `extern "C" fn(...) [-> ...]` (+ optional adjacent userdata pointer).
+    GeneralCallback(ace_foreign_contract::resource::CallbackSig),
     /// `frame: &F0Frame` — the whole call rides the tag frame (the only
     /// parameter a frame-declared fn may take).
     FrameCall,
@@ -632,6 +634,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                 &repr_structs,
                 &repr_enums,
                 &handles_map,
+                &a.storable_callbacks,
             )?;
             (params, ret, None)
         };
@@ -1101,6 +1104,7 @@ struct FnAnnotation {
     errors: Vec<(String, i32)>,
     frame: Option<String>,
     owned_type: Option<String>,
+    storable_callbacks: Vec<String>,
 }
 
 fn parse_provider_header(
@@ -1180,6 +1184,7 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
     let mut errors = Vec::new();
     let mut frame = None;
     let mut owned_type = None;
+    let mut storable_callbacks: Vec<String> = Vec::new();
     for part in parts {
         if let Some(v) = part.strip_prefix("symbol=") {
             symbol = Some(v.to_string());
@@ -1211,6 +1216,15 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
                 ));
             }
             frame = Some(v.to_string());
+        } else if let Some(v) = part.strip_prefix("storable=") {
+            for p in v.split(',') {
+                let p = p.trim();
+                if !p.is_empty() {
+                    storable_callbacks.push(p.to_string());
+                }
+            }
+        } else if part == "storable" {
+            storable_callbacks.push("*".to_string());
         } else if let Some(v) = part.strip_prefix("errors=") {
             for pair in v.split(',') {
                 let (name, code) = pair.split_once(':').ok_or_else(|| {
@@ -1306,6 +1320,7 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
         errors,
         frame,
         owned_type,
+        storable_callbacks,
     })
 }
 
@@ -1462,14 +1477,46 @@ fn require_pub_fn_signature(
     repr_structs: &std::collections::BTreeMap<String, CStructDef>,
     repr_enums: &std::collections::BTreeMap<String, CEnumDef>,
     handles: &std::collections::BTreeMap<String, OpaqueHandleDef>,
+    a_storable: &[String],
 ) -> Result<(Vec<RustParam>, String), ImportError> {
     let (params_text, ret) = public_fn_shape(source, name)?;
     let mut params = Vec::new();
     let mut out_bufs = 0usize;
     if !params_text.is_empty() {
-        for raw in params_text.split(',') {
-            let param = raw.trim();
-            let ty = param.rsplit(':').next().unwrap_or("").trim();
+        let raw_list = split_rust_top_level_commas(params_text);
+        let mut p_i = 0usize;
+        while p_i < raw_list.len() {
+            let param = raw_list[p_i].trim();
+            p_i += 1;
+            let (param_name, ty) = split_rust_param_colon(param);
+            if let Some(mut cb) = parse_rust_extern_c_fn(ty) {
+                let next_is_void_ptr = p_i < raw_list.len()
+                    && is_rust_c_void_ptr(split_rust_param_colon(raw_list[p_i].trim()).1);
+                if next_is_void_ptr {
+                    if cb.userdata_pos.is_none() {
+                        if let Some(raw_pos) = cb
+                            .params
+                            .iter()
+                            .rposition(|v| matches!(v, ace_foreign_contract::resource::CallbackVal::RawPtr))
+                        {
+                            cb.params.remove(raw_pos);
+                            cb.userdata_pos = Some(raw_pos);
+                        }
+                    }
+                    p_i += 1;
+                } else if let Some(pos) = cb.userdata_pos.take() {
+                    let idx = pos.min(cb.params.len());
+                    cb.params.insert(idx, ace_foreign_contract::resource::CallbackVal::RawPtr);
+                }
+                if a_storable
+                    .iter()
+                    .any(|s| s == param_name || s == "*")
+                {
+                    cb.mode = ace_foreign_contract::resource::CallbackMode::Storable;
+                }
+                params.push(RustParam::GeneralCallback(cb));
+                continue;
+            }
             let borrowed = ty.strip_prefix('&').unwrap_or(ty);
             let borrowed = borrowed.trim_start_matches('\'').trim();
             let compact_ty: String = ty.split_whitespace().collect();
@@ -1711,6 +1758,195 @@ fn require_pub_fn_signature(
     }
 }
 
+fn split_rust_param_colon(param: &str) -> (&str, &str) {
+    let bytes = param.as_bytes();
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b == b':' {
+            let prev_colon = idx > 0 && bytes[idx - 1] == b':';
+            let next_colon = idx + 1 < bytes.len() && bytes[idx + 1] == b':';
+            if !prev_colon && !next_colon {
+                return (param[..idx].trim(), param[idx + 1..].trim());
+            }
+        }
+    }
+    ("", param.trim())
+}
+
+fn split_rust_top_level_commas(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0i32;
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' | b'[' | b'<' => depth += 1,
+            b')' | b']' | b'>' if depth > 0 => depth -= 1,
+            b'"' => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        i += 2;
+                    } else if bytes[i] == b'"' {
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b',' if depth == 0 => {
+                parts.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let tail = s[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
+}
+
+fn is_rust_c_void_ptr(ty: &str) -> bool {
+    let c: String = ty.split_whitespace().collect();
+    matches!(
+        c.as_str(),
+        "*mutc_void"
+            | "*constc_void"
+            | "*mutstd::ffi::c_void"
+            | "*conststd::ffi::c_void"
+            | "*mutcore::ffi::c_void"
+            | "*constcore::ffi::c_void"
+            | "*mutstd::os::raw::c_void"
+            | "*conststd::os::raw::c_void"
+    )
+}
+
+fn is_rust_non_const_c_void_ptr(ty: &str) -> bool {
+    let c: String = ty.split_whitespace().collect();
+    matches!(
+        c.as_str(),
+        "*mutc_void"
+            | "*mutstd::ffi::c_void"
+            | "*mutcore::ffi::c_void"
+            | "*mutstd::os::raw::c_void"
+    )
+}
+
+fn parse_rust_cb_val(ty: &str, allow_unit: bool) -> Option<ace_foreign_contract::resource::CallbackVal> {
+    use ace_foreign_contract::resource::CallbackVal;
+    let c: String = ty.split_whitespace().collect();
+    match c.as_str() {
+        "" | "()" if allow_unit => Some(CallbackVal::Void),
+        "i32" => Some(CallbackVal::I32),
+        "u32" => Some(CallbackVal::U32),
+        "i64" => Some(CallbackVal::I64),
+        "u64" | "usize" => Some(CallbackVal::U64),
+        "f32" => Some(CallbackVal::F32),
+        "f64" => Some(CallbackVal::F64),
+        "bool" => Some(CallbackVal::Bool),
+        "char" => Some(CallbackVal::Char),
+        _ if is_rust_c_void_ptr(&c) => Some(CallbackVal::RawPtr),
+        _ => None,
+    }
+}
+
+fn parse_rust_extern_c_fn(ty: &str) -> Option<ace_foreign_contract::resource::CallbackSig> {
+    use ace_foreign_contract::resource::{CallbackMode, CallbackSig, CallbackVal};
+    let rest = ty.trim();
+    let rest = rest.strip_prefix("extern")?.trim_start();
+    let rest = rest.strip_prefix("\"C\"")?.trim_start();
+    let rest = rest.strip_prefix("fn")?.trim_start();
+    let after_open = rest.strip_prefix('(')?;
+    let mut depth = 1i32;
+    let mut close_idx = None;
+    for (idx, ch) in after_open.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close_idx = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close_idx = close_idx?;
+    let p_str = after_open[..close_idx].trim();
+    let tail = after_open[close_idx + 1..].trim();
+    let ret_str = tail.strip_prefix("->").map(|r| r.trim()).unwrap_or("");
+    if !tail.is_empty() && !tail.starts_with("->") {
+        return None;
+    }
+    let ret = parse_rust_cb_val(ret_str, true)?;
+    let mut raw_params: Vec<(CallbackVal, bool, Option<String>)> = Vec::new();
+    if !p_str.is_empty() {
+        let items = split_rust_top_level_commas(p_str);
+        let mut i = 0;
+        while i < items.len() {
+            let item = items[i];
+            let (pname_raw, pty) = split_rust_param_colon(item);
+            let pname = (!pname_raw.is_empty()).then(|| pname_raw.to_string());
+            let cpt: String = pty.split_whitespace().collect();
+            if i + 1 < items.len() {
+                let nty = split_rust_param_colon(items[i + 1]).1;
+                let nct: String = nty.split_whitespace().collect();
+                if cpt == "*constu8" && (nct == "usize" || nct == "u64") {
+                    raw_params.push((CallbackVal::ViewText, false, None));
+                    i += 2;
+                    continue;
+                }
+            }
+            let non_const = is_rust_non_const_c_void_ptr(pty);
+            let val = parse_rust_cb_val(pty, false)?;
+            raw_params.push((val, non_const, pname));
+            i += 1;
+        }
+    }
+    let named_ud = raw_params.iter().position(|(v, _, pname)| {
+        matches!(v, CallbackVal::RawPtr)
+            && pname.as_deref().is_some_and(|n| {
+                matches!(
+                    n,
+                    "userdata" | "user_data" | "ctx" | "context" | "ud" | "env"
+                )
+            })
+    });
+    let non_const_ptrs: Vec<usize> = raw_params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (v, nc, _))| {
+            if matches!(v, CallbackVal::RawPtr) && *nc {
+                Some(i)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let ud_idx = named_ud.or_else(|| if non_const_ptrs.len() == 1 { Some(non_const_ptrs[0]) } else { None });
+    let mut params = Vec::with_capacity(raw_params.len());
+    let mut userdata_pos = None;
+    for (idx, (val, _, _)) in raw_params.into_iter().enumerate() {
+        if ud_idx == Some(idx) {
+            userdata_pos = Some(params.len());
+        } else {
+            params.push(val);
+        }
+    }
+    let sig = CallbackSig {
+        params,
+        ret,
+        userdata_pos,
+        mode: CallbackMode::Sync,
+    };
+    sig.validate().ok()?;
+    Some(sig)
+}
+
 fn public_fn_shape<'a>(source: &'a str, name: &str) -> Result<(&'a str, &'a str), ImportError> {
     let needle = format!("pub fn {name}(");
     let Some(pos) = source.find(&needle) else {
@@ -1720,12 +1956,28 @@ fn public_fn_shape<'a>(source: &'a str, name: &str) -> Result<(&'a str, &'a str)
         ));
     };
     let after = &source[pos + needle.len()..];
-    let Some((params, rest)) = after.split_once(')') else {
+    let mut depth = 1i32;
+    let mut close_idx = None;
+    for (idx, ch) in after.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close_idx = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(close_idx) = close_idx else {
         return Err(err(
             "rust-import.domain",
             format!("cannot find the parameter list end for fn `{name}`"),
         ));
     };
+    let (params, rest) = (&after[..close_idx], &after[close_idx + 1..]);
     let trimmed_rest = rest.trim_start();
     if let Some(ret) = trimmed_rest.strip_prefix("->") {
         Ok((
@@ -1985,7 +2237,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     | RustParam::ViewBytes
                     | RustParam::FrameCall
                     | RustParam::OwnedHandle
-                    | RustParam::Callback => {}
+                    | RustParam::Callback
+                    | RustParam::GeneralCallback(_) => {}
                 }
             }
         } else {
@@ -2078,6 +2331,47 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                             args_rust.push_str(&format!(
                                 "{{ assert_ne!(p{i}, 0, \"null handle\"); unsafe {{ &*(p{i} as *const {hname}) }} }}"
                             ));
+                        }
+                    }
+                    RustParam::GeneralCallback(cb) => {
+                        let spell_val = |v: &ace_foreign_contract::resource::CallbackVal| -> &'static str {
+                            use ace_foreign_contract::resource::CallbackVal;
+                            match v {
+                                CallbackVal::Void => "()",
+                                CallbackVal::I32 => "i32",
+                                CallbackVal::U32 | CallbackVal::Char => "u32",
+                                CallbackVal::Bool => "bool",
+                                CallbackVal::I64 => "i64",
+                                CallbackVal::U64 => "u64",
+                                CallbackVal::F32 => "f32",
+                                CallbackVal::F64 => "f64",
+                                CallbackVal::RawPtr => "*mut std::ffi::c_void",
+                                CallbackVal::ViewText | CallbackVal::ViewBytes => "*const u8, usize",
+                            }
+                        };
+                        let mut c_fn_params = Vec::new();
+                        for (idx, v) in cb.params.iter().enumerate() {
+                            if cb.userdata_pos == Some(idx) {
+                                c_fn_params.push("*mut std::ffi::c_void");
+                            }
+                            c_fn_params.push(spell_val(v));
+                        }
+                        if cb.userdata_pos == Some(cb.params.len()) {
+                            c_fn_params.push("*mut std::ffi::c_void");
+                        }
+                        let ret_part = if matches!(cb.ret, ace_foreign_contract::resource::CallbackVal::Void) {
+                            String::new()
+                        } else {
+                            format!(" -> {}", spell_val(&cb.ret))
+                        };
+                        params_c.push_str(&format!(
+                            "p{i}: extern \"C\" fn({}){ret_part}",
+                            c_fn_params.join(", ")
+                        ));
+                        args_rust.push_str(&format!("unsafe {{ std::mem::transmute(p{i}) }}"));
+                        if cb.userdata_pos.is_some() {
+                            params_c.push_str(&format!(", p{i}_ud: *mut std::ffi::c_void"));
+                            args_rust.push_str(&format!(", p{i}_ud as _"));
                         }
                     }
                     RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
@@ -2546,6 +2840,7 @@ pub fn to_manual_manifest_for_target(
                     provider: manifest.provider.clone(),
                 },
                 RustParam::Callback => ResKind::Callback { ctx: true },
+                RustParam::GeneralCallback(cb) => ResKind::GeneralCallback(cb.clone()),
                 RustParam::RecVal(def) => ResKind::RecVal(def.clone()),
                 RustParam::RecPtr { def, role } => ResKind::RecPtr {
                     def: def.clone(),
@@ -2896,6 +3191,16 @@ pub fn to_manual_manifest_for_target(
         ) || lanes
             .iter()
             .any(|k| matches!(k, ResKind::TypedHandle { .. }));
+        let general_callbacks = lanes
+            .iter()
+            .any(|k| matches!(k, ResKind::GeneralCallback(_)));
+        let noescape = !lanes.iter().any(|k| {
+            matches!(
+                k,
+                ResKind::GeneralCallback(cb)
+                    if cb.mode == ace_foreign_contract::resource::CallbackMode::Storable
+            )
+        });
         let atomic = (repr_c || f.structured_error.is_some())
             && matches!(resource, ResourceForm::Fallible { .. })
             && lanes
@@ -2913,13 +3218,14 @@ pub fn to_manual_manifest_for_target(
                 params: lanes,
                 form: resource,
                 atomic,
-                noescape: true,
+                noescape,
                 typed_peer: false,
                 wide_scalars,
                 owned_bytes,
                 repr_c,
                 typed_handles,
                 structured_error: f.structured_error,
+                general_callbacks,
             }),
         });
         effects.push(effect);
@@ -2928,6 +3234,21 @@ pub fn to_manual_manifest_for_target(
             source_name: f.rust_name.clone(),
             symbol: f.export.clone(),
         });
+    }
+    let any_storable = functions.iter().any(|f| {
+        f.resource.as_ref().is_some_and(|r| {
+            r.params.iter().any(|p| {
+                matches!(
+                    p,
+                    ResKind::GeneralCallback(cb)
+                        if cb.mode == ace_foreign_contract::resource::CallbackMode::Storable
+                )
+            })
+        })
+    });
+    let mut caps = vec![SOURCE_CAP.into(), RESOURCE_CAP.into()];
+    if any_storable {
+        caps.push(ace_foreign_contract::resource::STORABLE_CALLBACK_CAP.into());
     }
     let content = serde_json::to_vec(manifest).map_err(|e| e.to_string())?;
     let m = ManualManifest {
@@ -2952,7 +3273,7 @@ pub fn to_manual_manifest_for_target(
             },
             functions,
             effects,
-            capabilities: vec![SOURCE_CAP.into(), RESOURCE_CAP.into()],
+            capabilities: caps,
         },
         declarations,
     };
@@ -3719,6 +4040,49 @@ pub fn kv_close(s: Box<KvStore>) -> i32 {
         assert!(matches!(
             &f4.params[0],
             ResKind::TypedHandle { consume: true, .. }
+        ));
+    }
+
+    #[test]
+    fn rust_general_callbacks_userdata_and_storable() {
+        let src = r#"
+//! auto-ffi provider rust_cb/1.0 target=x86_64-pc-windows-msvc profile=av.scalar/1
+
+// auto-ffi fn apply_f64 symbol=rust.cb.apply_f64.v1 form=pure ret=f64
+pub fn apply_f64(cb: extern "C" fn(f64, f64) -> f64, a: f64, b: f64) -> f64 {
+    cb(a, b)
+}
+
+// auto-ffi fn apply_ud symbol=rust.cb.apply_ud.v1 form=pure ret=i32 storable=cb
+pub fn apply_ud(cb: extern "C" fn(*mut std::ffi::c_void, i32) -> i32, ud: *mut std::ffi::c_void, x: i32) -> i32 {
+    cb(ud, x)
+}
+"#;
+        let m = import(src).unwrap();
+        let shim = generate_shim(&m);
+        assert!(shim.contains("pub extern \"C\" fn rust_cb_apply_f64_v1(p0: extern \"C\" fn(f64, f64) -> f64"));
+        assert!(shim.contains("p0_ud: *mut std::ffi::c_void"));
+        let man = to_manual_manifest(&m, "r1", &"a".repeat(64), &"b".repeat(64)).unwrap();
+        assert!(man
+            .facts
+            .capabilities
+            .iter()
+            .any(|c| c == ace_foreign_contract::resource::STORABLE_CALLBACK_CAP));
+        let r0 = man.facts.functions[0].resource.as_ref().unwrap();
+        assert!(r0.general_callbacks);
+        assert!(matches!(
+            &r0.params[0],
+            ResKind::GeneralCallback(cb)
+                if cb.params == vec![ace_foreign_contract::resource::CallbackVal::F64, ace_foreign_contract::resource::CallbackVal::F64]
+                    && cb.userdata_pos.is_none()
+        ));
+        let r1 = man.facts.functions[1].resource.as_ref().unwrap();
+        assert!(!r1.noescape);
+        assert!(matches!(
+            &r1.params[0],
+            ResKind::GeneralCallback(cb)
+                if cb.mode == ace_foreign_contract::resource::CallbackMode::Storable
+                    && cb.userdata_pos == Some(0)
         ));
     }
 }

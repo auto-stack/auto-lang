@@ -2067,6 +2067,32 @@ fn check_foreign_declarations(
                             _ => false,
                         })
                     };
+                    let match_cb_val = |u: &hir::TypeUse, v: &ace_foreign_contract::resource::CallbackVal| -> bool {
+                        use ace_foreign_contract::resource::CallbackVal;
+                        match v {
+                            CallbackVal::I32 => lane(u) == Some(ace_foreign_contract::LaneKind::I32),
+                            CallbackVal::Bool => lane(u) == Some(ace_foreign_contract::LaneKind::Bool),
+                            CallbackVal::U32 => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
+                            CallbackVal::I64 | CallbackVal::RawPtr => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
+                            CallbackVal::U64 => is_builtin(u, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
+                            CallbackVal::F32 => is_builtin(u, hir::BuiltinType::F32, |tk| matches!(tk, hir::TypeKind::F32)),
+                            CallbackVal::F64 => is_builtin(u, hir::BuiltinType::F64, |tk| matches!(tk, hir::TypeKind::F64)),
+                            CallbackVal::Char => is_builtin(u, hir::BuiltinType::Char, |tk| matches!(tk, hir::TypeKind::Char)),
+                            CallbackVal::ViewText => is_str(u),
+                            CallbackVal::ViewBytes => is_bytes_list(u),
+                            CallbackVal::Void => matches!(u, hir::TypeUse::Builtin(hir::BuiltinType::Unit)),
+                        }
+                    };
+                    let is_gen_cb = |u: &hir::TypeUse, cb: &ace_foreign_contract::resource::CallbackSig| {
+                        type_of(u).is_some_and(|t| match &t.kind {
+                            hir::TypeKind::Closure(f) | hir::TypeKind::Function(f) => {
+                                f.params.len() == cb.params.len()
+                                    && f.params.iter().zip(&cb.params).all(|(p, cv)| match_cb_val(p, cv))
+                                    && match_cb_val(&f.result, &cb.ret)
+                            }
+                            _ => false,
+                        })
+                    };
                     let matches_res_param = |u: &hir::TypeUse, k: &ResKind| match k {
                         ResKind::I32 | ResKind::Handle { .. } | ResKind::OutBytes => {
                             lane(u) == Some(ace_foreign_contract::LaneKind::I32)
@@ -2090,6 +2116,8 @@ fn check_foreign_declarations(
                         }
                         ResKind::TypedHandle { .. } => false,
                         ResKind::Callback { .. } => is_cb(u),
+                        ResKind::GeneralCallback(cb) if res.general_callbacks => is_gen_cb(u, cb),
+                        ResKind::GeneralCallback(_) => false,
                         ResKind::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
                         ResKind::I64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
                         ResKind::U64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
