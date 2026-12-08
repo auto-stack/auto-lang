@@ -2340,6 +2340,7 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetSystemTimeAsFileTime",
     "HeapAlloc",
@@ -2371,8 +2372,9 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "WakeAllConditionVariable",
 ];
 
-/// PLAN-1218: ordinary net-capable AC PEs may also dynamically load the explicit
-/// TLS stream provider DLL (`AUTO_ACE_TLS_PROVIDER`) via `LoadLibraryW` / `GetProcAddress`.
+/// PLAN-1218 / PLAN-1300: ordinary net-capable AC PEs may also dynamically load
+/// the TLS stream provider DLL (sibling via `GetModuleFileNameW`, `AUTO_STDLIB_NATIVE_DIR`,
+/// or `AUTO_ACE_TLS_PROVIDER`) via `LoadLibraryW` / `GetProcAddress`.
 /// Non-net PEs audited by `audit_ordinary_pe_imports` still forbid these symbols.
 pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
     "ExitProcess",
@@ -2408,6 +2410,7 @@ pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetProcAddress",
     "GetSystemTimeAsFileTime",
@@ -2552,6 +2555,7 @@ pub const ALLOWED_ORDINARY_NETX_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetProcAddress",
     "GetSystemTimeAsFileTime",
@@ -2659,6 +2663,7 @@ pub const ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetSystemTimeAsFileTime",
     "HeapAlloc",
