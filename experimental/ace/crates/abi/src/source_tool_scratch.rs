@@ -520,17 +520,8 @@ mod tests {
         assert_eq!(resources.stats().current, baseline);
     }
 
-    fn store(tag: &str) -> ManagedStore {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("tool-scratch-{tag}-{}-{stamp}", std::process::id()));
-        ManagedStore::open(&root).unwrap()
+    fn store(tag: &str) -> crate::test_scratch::ScratchStore {
+        crate::test_scratch::ScratchStore::open(&format!("tool-scratch-{tag}"))
     }
     #[test]
     fn provider_paths_are_stable_exclusive_and_cleaned_after_output_lock_failure() {

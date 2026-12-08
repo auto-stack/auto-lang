@@ -1,3 +1,6 @@
+#[path = "../src/test_scratch.rs"]
+mod test_scratch;
+
 #[path = "cases/binding.rs"]
 mod binding;
 #[path = "cases/c_import.rs"]

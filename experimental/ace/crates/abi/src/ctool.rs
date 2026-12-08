@@ -466,12 +466,7 @@ mod tests {
     #[test]
     fn real_c_object_output_spends_each_production_and_rejects_the_next_before_launch() {
         use ace_source_query::resources::{OutputLimits, Resources};
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("object-output-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("object-output");
         let source = root.join("value.c");
         let object = root.join("value.obj");
         std::fs::write(&source, "int value(void) { return 42; }\n").unwrap();
@@ -546,17 +541,7 @@ mod tests {
                 "resource failure poisoned the cache"
             );
             assert_eq!(resources.stats().current, baseline);
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let root = std::path::PathBuf::from(
-                std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(|| {
-                    std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests")
-                }),
-            )
-            .join(format!("discovery-budget-{}-{stamp}", std::process::id()));
-            std::fs::create_dir_all(&root).unwrap();
+            let root = crate::test_scratch::ScratchDir::new("discovery-budget");
             let source = root.join("provider.c");
             let object = root.join("provider.obj");
             std::fs::write(&source, "int provider(void) { return 42; }\n").unwrap();
@@ -637,19 +622,7 @@ mod tests {
 
     #[test]
     fn real_compile_dependency_admission_keeps_resource_kind_and_allows_repair() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!(
-                "real-dependency-admission-{}-{stamp}",
-                std::process::id()
-            ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("real-dependency-admission");
         let source = root.join("dependency.c");
         let object = root.join("dependency.obj");
         std::fs::write(

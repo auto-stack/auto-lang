@@ -8,7 +8,32 @@ use ace_artifacts::{
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
+    path::{Path, PathBuf},
 };
+
+struct ScratchDir(PathBuf);
+impl ScratchDir {
+    fn new(tag: &str) -> Self {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::var_os("AUTO_TEST_SCRATCH_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch"));
+        let dir = base.join(format!("{tag}-{}-{stamp}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 struct Allocator;
 thread_local! {
@@ -151,12 +176,8 @@ fn query_key_hash_streams_borrowed_components_with_original_framing() {
         allocations, 1,
         "hash owns more than its final 64-byte hex result"
     );
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(|| std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests")))
-        .join(format!("key-hash-stream-{}-{stamp}", std::process::id()));
+    let scratch = ScratchDir::new("key-hash-stream");
+    let root = scratch.path().to_path_buf();
     let store = ManagedStore::open(&root).unwrap();
     let payload = vec![42; 67];
     let artifact = store
@@ -208,13 +229,8 @@ fn query_key_hash_streams_borrowed_components_with_original_framing() {
 
 #[test]
 fn rejected_staging_never_allocates_the_framed_payload_and_can_retry_after_drain() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(|| std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"))).join(
-        format!("store-frame-reserve-{}-{stamp}", std::process::id()),
-    );
+    let scratch = ScratchDir::new("store-frame-reserve");
+    let root = scratch.path().to_path_buf();
     let store = ManagedStore::open(&root).unwrap();
     let oversized = request("oversized", ManagedStore::STAGING_BUDGET as usize / 2 + 1);
     let threshold = oversized.payload.len();

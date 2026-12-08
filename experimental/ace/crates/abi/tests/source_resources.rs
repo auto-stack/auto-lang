@@ -40,6 +40,8 @@ mod ctool_environment;
 mod ctool_output;
 #[path = "../src/ctool_text.rs"]
 mod ctool_text;
+#[path = "../src/test_scratch.rs"]
+mod test_scratch;
 thread_local! {
     static LAYOUT_PRESSURE: RefCell<Option<LayoutPressure>> = const { RefCell::new(None) };
     static THRESHOLD: Cell<usize> = const { Cell::new(usize::MAX) };
@@ -1636,16 +1638,7 @@ mod source_foreign {
         }
         // A fresh child isolates the real OnceLock and its test-only tool
         // override from every other case, including bare libtest runs.
-        let stamp = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("tool-discovery-cap-{}-{stamp}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("tool-discovery-cap");
         let fake = root.join("fake-cl.cmd");
         std::fs::write(&fake, concat!(
             "@echo off\r\n",
@@ -2978,12 +2971,7 @@ mod source_foreign {
         // actual CRT compile port, whose discovery is already qualified in
         // the source worker by prepare_provider.
         ace_abi::ctool::find_cl().unwrap();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("crt-shared-capture-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("crt-shared-capture");
         let exe = root.join("value.exe");
         let resources = Resources::default();
         let baseline = resources.stats().current;
@@ -3128,19 +3116,7 @@ mod source_foreign {
         use ace_core::link::CaptureCaps;
         use ace_source_query::resources::Resources;
         use std::{process::Command, time::Duration};
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!(
-                "raw-capture-{}-{}",
-                std::process::id(),
-                SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("raw-capture");
         let marker = root.join("child-started.txt");
         let caps = CaptureCaps {
             stdout_max: 8191,
@@ -3333,21 +3309,12 @@ mod source_foreign {
     pub(super) fn fixture(
         tag: &str,
     ) -> (
-        PathBuf,
+        crate::test_scratch::ScratchDir,
         Arc<Vec<u8>>,
         ace_foreign_contract::manual::AdmittedForeign,
         Vec<String>,
     ) {
-        let stamp = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("{tag}-{}-{stamp}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new(tag);
         std::fs::write(root.join("source_foreign938.h"), provider::HEADER).unwrap();
         let source = root.join("provider.c");
         let object = root.join("provider.obj");
@@ -3368,7 +3335,7 @@ mod source_foreign {
     fn large_cache_fixture(
         tag: &str,
     ) -> (
-        PathBuf,
+        crate::test_scratch::ScratchDir,
         ace_artifacts::store::ManagedStore,
         Vec<u8>,
         [PathBuf; 1],
@@ -4660,16 +4627,7 @@ mod source_foreign {
 
     #[test]
     fn c_cache_source_identity_does_not_copy_the_whole_input_to_hash_it() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("c-cache-hash-{}-{stamp}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("c-cache-hash");
         let file = root.join("large-source.c");
         let bytes = vec![b' '; 2 << 20];
         std::fs::write(&file, &bytes).unwrap();

@@ -1487,12 +1487,21 @@ mod source_protocol_tests {
             .parent()
             .unwrap()
             .join("auto-lang/test/cases/ace-ca-d-source-938");
+        struct ScratchGuard(PathBuf);
+        impl Drop for ScratchGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let scope = PathBuf::from("D:/autostack/plan-artifacts/plan-938/tests")
+        let scope = std::env::var_os("AUTO_TEST_SCRATCH_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch"))
             .join(format!("parent-oracle-{}-{stamp}", std::process::id()));
+        let _guard = ScratchGuard(scope.clone());
         for leg in ["native", "c"] {
             let artifact = scope.join(leg);
             let mut accepted_pointer = None;

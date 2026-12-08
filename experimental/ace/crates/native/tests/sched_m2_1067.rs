@@ -588,7 +588,7 @@ fn scheduler_candidate_runs_out_of_repo_kernel32_only() {
     let candidate = {
         let preferred = std::env::var_os("AUTO_LANG_PLAN_ARTIFACTS")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("D:/autostack/plan-artifacts/plan-1067"))
+            .unwrap_or_else(|| Path::new(env!("CARGO_TARGET_TMPDIR")).join("ace-1067"))
             .join("candidate-t07");
         match std::fs::create_dir_all(&preferred) {
             Ok(()) => preferred,

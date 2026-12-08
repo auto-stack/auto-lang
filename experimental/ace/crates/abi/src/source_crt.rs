@@ -69,12 +69,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         use ace_source_query::resources::OutputLimits;
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("crt-output-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("crt-output");
         std::fs::write(
             root.join("provider.c"),
             "int provider(void) { return 42; }\n",
@@ -195,12 +190,8 @@ mod tests {
             .collect(),
         );
         let tool = ctool::find_cl().unwrap();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("crt-config-{}", std::process::id()))
-            .join("CRT 工具 with spaces");
+        let _scratch = crate::test_scratch::ScratchDir::new("crt-config");
+        let root = _scratch.join("CRT 工具 with spaces");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(
             root.join("value.c"),
@@ -358,12 +349,7 @@ mod tests {
             eprintln!("explicit batch override present; direct-closure leg not asserted here");
             return;
         }
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("legacy-bridge-direct-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("legacy-bridge-direct");
         std::fs::write(
             root.join("value.c"),
             "int main(void) { return 42; }
