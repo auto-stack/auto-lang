@@ -161,6 +161,7 @@ name = "ace-av-core"
 version = "0.1.0"
 dependencies = [
  "ace-foreign-contract",
+ "ace-stdlib-native",
  "serde_json",
 ]
 
@@ -279,6 +280,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "ace-stdlib-native"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -674,6 +683,7 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

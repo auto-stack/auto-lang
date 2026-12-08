@@ -355,10 +355,11 @@ pub fn f0_authority(
         target: build.manual.target.clone(),
         capabilities: build.manual.facts.capabilities.iter().cloned().collect(),
         available_symbols: build
-            .manifest
+            .manual
+            .facts
             .functions
             .iter()
-            .map(|f| f.export.clone())
+            .map(|f| f.symbol.clone())
             .collect(),
         binding_generation,
     }
@@ -2576,4 +2577,384 @@ pub fn open_delivered_avc_session(
         admitted,
         table,
     })
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1308 (`FFI-2C`): Annotation-free C header & external Rust crate import
+// ---------------------------------------------------------------------------
+
+/// Result of importing an unmodified C header + C implementation sources/objects.
+pub struct CAutoProvider {
+    pub provider: CProvider,
+    pub shim_source: Option<PathBuf>,
+    pub shim_object: Option<PathBuf>,
+    pub extra_objects: Vec<PathBuf>,
+    pub report: auto_bindgen::c_auto_import::CAutoImportReport,
+}
+
+/// Preprocess an unmodified C header, automatically extract declarations/shims
+/// via `auto_bindgen::c_auto_import`, and compile any `.c` units + shim `.c`.
+pub fn open_c_provider_auto(
+    root: &Path,
+    header_path: &Path,
+    c_inputs: &[PathBuf],
+    extra_includes: &[PathBuf],
+    config: &auto_bindgen::c_auto_import::CAutoImportConfig,
+) -> Result<CAutoProvider, String> {
+    if !header_path.is_file() {
+        return Err(format!(
+            "c-auto.header-missing: header not found at {}",
+            header_path.display()
+        ));
+    }
+    let header_dir = header_path.parent().unwrap_or(root);
+    let header_name = header_path
+        .file_name()
+        .ok_or("header path without file name")?
+        .to_string_lossy()
+        .into_owned();
+    let preprocessed = crate::ctool::preprocess_c_with_includes(header_path, header_dir, extra_includes)
+        .map_err(|e| format!("c-auto.preprocess: {e}"))?;
+    let output = auto_bindgen::c_auto_import::import_c_auto(&preprocessed, &header_name, config)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+
+    let build_dir = root.join(format!(".c-auto-build-{}", config.provider));
+    std::fs::create_dir_all(&build_dir).map_err(|e| e.to_string())?;
+
+    let mut include_chain = Vec::with_capacity(extra_includes.len() + 1);
+    include_chain.push(header_dir.to_path_buf());
+    include_chain.extend(extra_includes.iter().cloned());
+
+    let mut compiled_objs = Vec::new();
+    for input in c_inputs {
+        if !input.is_file() {
+            return Err(format!(
+                "c-auto.input-missing: C input not found at {}",
+                input.display()
+            ));
+        }
+        if input.extension().and_then(|e| e.to_str()) == Some("obj") {
+            compiled_objs.push(input.clone());
+        } else {
+            let stem = input
+                .file_stem()
+                .ok_or("C source without stem")?
+                .to_string_lossy();
+            let obj_path = build_dir.join(format!("{stem}.obj"));
+            crate::ctool::compile_c_with_includes(input, header_dir, extra_includes, &obj_path)
+                .map_err(|e| format!("c-auto.compile `{}`: {e}", input.display()))?;
+            compiled_objs.push(obj_path);
+        }
+    }
+
+    let (shim_source_path, shim_object_path) = if let Some(shim_src) = &output.shim_source {
+        let sp = build_dir.join("auto_cshim.c");
+        std::fs::write(&sp, shim_src).map_err(|e| e.to_string())?;
+        let so = build_dir.join("auto_cshim.obj");
+        crate::ctool::compile_c_with_includes(&sp, header_dir, extra_includes, &so)
+            .map_err(|e| format!("c-auto.shim-compile: {e}"))?;
+        (Some(sp), Some(so))
+    } else {
+        (None, None)
+    };
+
+    let primary_obj = shim_object_path
+        .clone()
+        .or_else(|| compiled_objs.first().cloned())
+        .ok_or("c-auto.missing-object: at least one C source, object, or shim is required")?;
+
+    let mut extra_objects = Vec::new();
+    for obj in compiled_objs {
+        if obj != primary_obj {
+            extra_objects.push(obj);
+        }
+    }
+
+    let provider_digest = ace_foreign_contract::blake3_hex(preprocessed.as_bytes());
+    Ok(CAutoProvider {
+        provider: CProvider {
+            manifest: output.manifest,
+            object: primary_obj,
+            include_closure: include_chain,
+            provider_digest,
+            constants: output.constants,
+        },
+        shim_source: shim_source_path,
+        shim_object: shim_object_path,
+        extra_objects,
+        report: output.report,
+    })
+}
+
+/// Link an auto-imported C provider (primary object + extra objects + shim) into a Win64 DLL
+/// exporting every admitted function symbol and handle drop symbol.
+pub fn build_c_auto_dll(
+    auto: &CAutoProvider,
+    root: &Path,
+    extra_includes: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let dir = root.join(format!("c-auto-dll-{}", auto.provider.manifest.provider));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dll_name = format!("{}_auto_provider", auto.provider.manifest.provider);
+
+    let mut exports = std::collections::BTreeSet::<String>::new();
+    for f in &auto.provider.manifest.facts.functions {
+        exports.insert(f.symbol.clone());
+        if let Some(sig) = &f.resource {
+            for p in &sig.params {
+                if let ace_foreign_contract::resource::ResKind::TypedHandle { def, .. } = p {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+            }
+            match &sig.form {
+                ace_foreign_contract::resource::ResourceForm::Pure {
+                    ret: ace_foreign_contract::resource::ResOut::TypedHandle(def),
+                }
+                | ace_foreign_contract::resource::ResourceForm::Fallible {
+                    out: Some(ace_foreign_contract::resource::ResOut::TypedHandle(def)),
+                    ..
+                } => {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut def = format!("LIBRARY {dll_name}\nEXPORTS\n");
+    for sym in exports {
+        def.push_str(&format!("  {sym}\n"));
+    }
+    def.push_str("  ace_foreign_fail\n");
+    std::fs::write(dir.join("exports.def"), def).map_err(|e| e.to_string())?;
+
+    let fail_c = dir.join("failure_runtime.c");
+    std::fs::write(
+        &fail_c,
+        "void ace_foreign_fail(int status);\n\
+         __declspec(dllimport) void __stdcall ExitProcess(unsigned int code);\n\
+         void ace_foreign_fail(int status) { (void)status; ExitProcess(70); }\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let fail_obj = dir.join("failure_runtime.obj");
+    crate::ctool::compile_c(&fail_c, &dir, &fail_obj)
+        .map_err(|e| format!("c-auto.failure-rt: {e}"))?;
+
+    let tool = crate::ctool::find_cl().map_err(|e| format!("cl: {e}"))?;
+    let msvc_root = tool
+        .cl_exe
+        .ancestors()
+        .nth(4)
+        .ok_or("cannot derive MSVC root from cl path")?;
+    let msvc_include = msvc_root.join("include");
+    let dll = dir.join(format!("{dll_name}.dll"));
+
+    let mut cmd = std::process::Command::new(&tool.cl_exe);
+    cmd.current_dir(&dir);
+    cmd.args(["-nologo", "-LD"])
+        .arg(format!("-I{}", msvc_include.display()))
+        .arg(&auto.provider.object)
+        .arg(&fail_obj);
+    for inc in extra_includes {
+        cmd.arg(format!("-I{}", inc.display()));
+    }
+    for extra in &auto.extra_objects {
+        cmd.arg(extra);
+    }
+    if let Some(shim_obj) = &auto.shim_object {
+        if *shim_obj != auto.provider.object {
+            cmd.arg(shim_obj);
+        }
+    }
+    cmd.arg(format!("-Fe:{}", dll.display()))
+        .arg("-link")
+        .arg("kernel32.lib")
+        .arg("libcmt.lib")
+        .arg(format!("-DEF:{}", dir.join("exports.def").display()))
+        .arg(format!("-LIBPATH:{}", msvc_root.join("lib/x64").display()));
+    if let Ok(sdk_um) = ace_core::link::find_sdk_um_dir() {
+        if let Some(ucrt) = sdk_um
+            .parent()
+            .and_then(|um| um.parent())
+            .map(|lib| lib.join("ucrt/x64"))
+        {
+            cmd.arg(format!("-LIBPATH:{}", ucrt.display()));
+        }
+        cmd.arg(format!("-LIBPATH:{}", sdk_um.display()));
+    }
+
+    let run = ace_core::link::run_deadlined_typed(
+        &mut cmd,
+        std::time::Duration::from_secs(300),
+        ace_core::link::CaptureCaps {
+            stdout_max: 1 << 16,
+            stderr_max: 1 << 16,
+        },
+        vec![],
+    )
+    .map_err(|e| format!("cl /LD spawn: {e:?}"))?;
+    if run.exit_code != Some(0) {
+        return Err(format!(
+            "cl /LD failed ({:?}) for {}:\n{}\n{}",
+            run.exit_code,
+            dll.display(),
+            String::from_utf8_lossy(&run.stdout).trim(),
+            String::from_utf8_lossy(&run.stderr).trim()
+        ));
+    }
+    if !dll.is_file() {
+        return Err(format!("DLL not produced at {}", dll.display()));
+    }
+    Ok(dll)
+}
+
+fn parse_cargo_pkg_meta(cargo_toml: &str) -> (Option<String>, Option<String>) {
+    let mut in_pkg = false;
+    let mut name = None;
+    let mut version = None;
+    for raw in cargo_toml.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_pkg = line == "[package]";
+            continue;
+        }
+        if !in_pkg {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim();
+            let val = v.trim().trim_matches('"').trim_matches('\'');
+            if key == "name" && !val.is_empty() {
+                name = Some(val.replace('-', "_"));
+            } else if key == "version" && !val.is_empty() {
+                version = Some(val.to_string());
+            }
+        }
+    }
+    (name, version)
+}
+
+/// Automatically import an unmodified standalone Rust crate (`Cargo.toml` + `src/lib.rs`),
+/// compile it as `--crate-type=rlib`, and compile the generated `cdylib`+`staticlib` shim crate.
+pub fn open_rust_crate_auto(
+    root: &Path,
+    crate_dir: &Path,
+    config: &auto_bindgen::rust_auto_import::RustAutoImportConfig,
+) -> Result<(RustProviderBuild, auto_bindgen::rust_auto_import::RustAutoImportReport), String> {
+    let cargo_toml_path = crate_dir.join("Cargo.toml");
+    let lib_rs_path = crate_dir.join("src/lib.rs");
+    if !cargo_toml_path.is_file() {
+        return Err(format!(
+            "rust-auto.crate-missing: Cargo.toml not found at {}",
+            cargo_toml_path.display()
+        ));
+    }
+    if !lib_rs_path.is_file() {
+        return Err(format!(
+            "rust-auto.lib-missing: src/lib.rs not found at {}",
+            lib_rs_path.display()
+        ));
+    }
+    let cargo_toml = std::fs::read_to_string(&cargo_toml_path)
+        .map_err(|e| format!("rust-auto.read Cargo.toml: {e}"))?;
+    let lib_rs = std::fs::read_to_string(&lib_rs_path)
+        .map_err(|e| format!("rust-auto.read src/lib.rs: {e}"))?;
+    let (pkg_name_opt, pkg_ver_opt) = parse_cargo_pkg_meta(&cargo_toml);
+    let crate_name = pkg_name_opt.unwrap_or_else(|| config.provider.replace('-', "_"));
+
+    let mut eff_config = config.clone();
+    if let Some(ver) = pkg_ver_opt {
+        if eff_config.version == "1.0" {
+            eff_config.version = ver;
+        }
+    }
+
+    let output = auto_bindgen::rust_auto_import::import_rust_auto_for_crate(
+        &lib_rs,
+        &crate_name,
+        &eff_config,
+    )
+    .map_err(|e| format!("{}: {}", e.code, e.message))?;
+
+    let build_dir = root.join(format!("rust-auto-{}", eff_config.provider));
+    let out_dir = build_dir.join("out");
+    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+
+    let rustc_id = rustc_identity(root)?;
+    let rlib_path = out_dir.join(format!("lib{crate_name}.rlib"));
+    let (code, stdout, stderr) = run_rustc(
+        &[
+            "--edition",
+            "2021",
+            "--crate-type=rlib",
+            "--crate-name",
+            &crate_name,
+            lib_rs_path.to_str().ok_or("non-utf8 lib.rs path")?,
+            "-o",
+            rlib_path.to_str().ok_or("non-utf8 rlib path")?,
+        ],
+        &build_dir,
+    )?;
+    if code != 0 {
+        return Err(format!(
+            "rust-auto.rustc-rlib failed ({code}):\n{stdout}\n{stderr}"
+        ));
+    }
+
+    let shim_path = build_dir.join("shim.rs");
+    std::fs::write(&shim_path, &output.shim_source).map_err(|e| e.to_string())?;
+
+    let shim_crate = format!("{}_auto_shim", eff_config.provider);
+    let cdylib = out_dir.join(format!("{shim_crate}.dll"));
+    let staticlib = out_dir.join(format!("{shim_crate}.lib"));
+    let extern_arg = format!("{crate_name}={}", rlib_path.to_str().ok_or("non-utf8 rlib")?);
+    let lib_dep = format!("dependency={}", out_dir.to_str().ok_or("non-utf8 out dir")?);
+
+    let (code, stdout, stderr) = run_rustc(
+        &[
+            "--edition",
+            "2021",
+            "--crate-type=cdylib",
+            "--crate-type=staticlib",
+            "--crate-name",
+            &shim_crate,
+            "--extern",
+            &extern_arg,
+            "-L",
+            &lib_dep,
+            "--out-dir",
+            out_dir.to_str().ok_or("non-utf8 out dir")?,
+            shim_path.to_str().ok_or("non-utf8 shim.rs path")?,
+        ],
+        &build_dir,
+    )?;
+    if code != 0 {
+        return Err(format!(
+            "rust-auto.rustc-cdylib failed ({code}):\n{stdout}\n{stderr}"
+        ));
+    }
+    if !cdylib.is_file() {
+        return Err(format!(
+            "rust-auto.cdylib-missing: expected {}",
+            cdylib.display()
+        ));
+    }
+
+    let build = RustProviderBuild {
+        cdylib,
+        staticlib,
+        manifest: output.manifest,
+        shim_source: output.shim_source,
+        manual: output.manual,
+        provider_digest: auto_bindgen::rust_import::provider_digest(&lib_rs),
+        rustc_identity: rustc_id,
+    };
+    Ok((build, output.report))
 }

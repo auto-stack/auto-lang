@@ -38,6 +38,10 @@ pub const RESOURCE_SIG_FORMAT: &str = "autoabi.contract.resource-sig/1";
 /// `foreign.scalar` stays required for the scalar lanes).
 pub const RESOURCE_CAP: &str = "foreign.resource";
 
+/// FFI-2C capability required when an auto-imported C or Rust declaration
+/// exposes raw pointers (`*const T` / `*mut T` / `void*` / `T*`) or `unsafe fn`.
+pub const UNSAFE_RAW_PTR_CAP: &str = "foreign.unsafe-raw-ptr";
+
 /// View/ownership role of a record parameter (mirrors descriptor3
 /// `ViewRole`; spelled here so this crate stays backend-free).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
