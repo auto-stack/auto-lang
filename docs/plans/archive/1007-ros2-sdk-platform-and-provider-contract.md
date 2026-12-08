@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1007
-status: reviewed
+status: archived
 feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-09
-plan_revision: 23
-current_step: 22
+plan_revision: 24
+current_step: 24
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-09 r24（T-B07/T-06完成、合入落主、规范沉淀、清理并归档，24/24）：前置 `PLAN-1299` 已于 `a5b99ece42`/`fda4a3f70f` 合入 `auto-lang` `master`，将 `plan-1007-dev` 对齐至 post-1299 / FFI-3A `master`（解决 7 处过期 1299 冲突 + 6 处 FFI-1..3A 共有文件合并并适配 `FnFact`/`ResourceSig`/`#[cfg(windows)]`），提交 `797928e392f92d7d1189b649f4fd534e08293d9b` 后以零重叠（`overlap=0`、`cached=0`）无冲突合入 `master`（`cbdd0622fc900c3d641fde2db2a69e5ba3f326fa`）。对齐后重验全绿：Windows 侧 11 组（`auto-bindgen` 42/42、`auto-lang-ace-host`、`ace-foreign-contract`、`ace-core` 165/165+1 ignored、`ace-av-core` 130/130、`ace-a2x-rust` 6+12+3、`ace-av` `p1007_*` 18+5+7、`ace-abi --lib` 58/58、`p1007_event` 14/14、`ffi_` 29/29 串行 & `ffi_2c` 4/4、`ace-m2-build` 3/3、`ace-native` 34/34）；WSL `Ubuntu-22.04` 侧 `p1007_phase_b_linux_contract` 2/2+1 ignored、`live ROS2 Humble` AV==A2R 1/1（`large_allocs=0, live_after=0, external_c_rmw_allocs=unknown`）、`p1007_ros2_provider` 3/3 与 `NO_STRAY_ROS_PROCS`。规范 `docs/specs/ros2-sdk/{project,platform-and-provider,official-example-input}.md` 与 `docs/specs/overview.md` 索引行已同源提交至 `98235ae3d2`；经 `wt-guard.ps1` `clean` 移除了 `.wt/lang-1007/auto-lang` 与 `plan-1007-dev` 分支，删除 `D:/autostack/plan-artifacts/plan-1007/`（7,457 文件 / 1,345,260,997 字节）与 WSL `/home/visus/.cache/p1007-linux-target`（21,889 文件 / 9,560,498,815 字节）并更新 `.retention/policy.json`（无 held item）；因主检出 `KNOWN-DEBT-AND-RISKS.md` 与 `docs/design/76-ace-demand-driven-streaming-pipeline.md` 属他方并发会话 WIP，严格未动他方文件并在本归档计划 §9 留存完整债务 `D-1007-08..11` 与编号记账。Plan 归档为 `archived 24/24`。
 
 2026-12-09 r23（T-B03/B04/T-05完成，status→reviewed，22/24；T-B07/T-06待PLAN-1299落主与master清理）：依据用户2026-12-09对第2项真实业务的正式裁定（当前暂不接物理设备，先围绕ROS 2基础支持与常见官方示例+通用传感器二进制样本验证；目标硬件含瑞芯微**RK3588** / 地瓜**RDK S100P**；**Humble**；预算沿用通用；**Aunix**即原Autonix，基于NixOS实现底层、Auto实现桌面，安装依赖后与Ubuntu一致运行常见ROS 2软件与Auto示例即可）及第1项酌情判断，决定暂缓合入（`T-B07`/`T-06`待`PLAN-1299`先落主、`master` 19处并发会话未提交改动清理以及设计文档`76`编号消歧后执行），先在唯一worktree完成**T-B03**、**T-B04**与**T-05**全量独立复审并提交`373e152576`（`docs/design/ros2/platform-and-provider-contract.md` + `docs/design/00-intro.md`）。冻结两级支持矩阵（`x86_64` WSL Humble AV/A2R实测PASS + Aunix VM `.so` `dlopen` 2/2 PASS vs `aarch64` RK3588/RDK S100P 明确`NOT_RUN`）、通用`DP-01..08`预算（`external_c_rmw_allocs=unknown`）、Aunix安装ROS 2 Humble交`PLAN-1012`、全量负控及`1008–1012`/`1018–1019`正式交接表；`T-05`只读审计确认代码零改动（`git diff 6d8ad34fe5 -- crates/ experimental/`空）、工作区零ROS2依赖（`rg_exit=1`）、`docs/specs/ros2-sdk`零提前写入（`wt_specs=False, master_specs=False`）、`rustfmt --check`全绿（`rustfmt_exit=0`）与8文件零调试标记（`hygiene_rg_exit=1`），登记债务候选`D-1007-08..12`。Plan状态推进至`reviewed 22/24`。
 
@@ -189,11 +191,11 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-B02 | B/work | B01、968/969/978等已交切片（**已验证并复审（r22，`6d8ad34fe5`）：0 ACE核心改动下 AV == A2R 17行同源一致 + 64KiB/1MiB large_allocs=0，`external_c_rmw_allocs=unknown`，live_after=0，absent/QoS=-110**） | 真实Auto源接缝与AV/A2R必要路径验证；没有能力不得补进ACE核心绕原owner | AC-02/04；V-B01 |
 | [x] T-B05 | B/work | B01/B02、A03/A07；仍需B实施授权（**已冻结并暂存SD-02（r22，`f37a6af849`）：13 dpkg+13 IDL SHA256+`std_srvs/Empty`闭环+OF/TS/DP契约；待T-B07合入；R0/真实业务分母仍pending**） | 冻结官方样例所需实验平台/公共API/SDK仓/类型/资源和ACE正式来源；形成有限输入，不等待最终设备/Autonix合同 | AC-08；实际接口/普通消费者与反例 |
 | [x] T-B06 | B/review | B05冻结提交（**已通过阶段独立复审（r22，`f37a6af849` §8）：仅限B01/B02/B05有限切片，明确不冒充T-05**） | 对该有限切片独立审查实际接口/来源/反例，保留完整R0及真实业务未决分母；不冒最终T-05完成 | AC-09；阶段revision/commit收据 |
-| [ ] T-B07 | B/merge | B06 pass及未来merge授权（**暂缓等待合并闸门**：待`PLAN-1299`先落主、`master` 19处脏文件清理及设计`76`编号消歧） | 核已审同源落主、SD-02与phase交接；保持executing/唯一树，刷新受影响身份；不归档/不删树，不冒最终T-06完成 | AC-10；下游输入来源；当前禁止 |
+| [x] T-B07 | B/merge | B06 pass及未来merge授权（**已完成（r24）：对齐`797928e392`、合入`master` `cbdd0622fc`、沉淀`SD-02` `docs/specs/ros2-sdk/official-example-input.md` (`98235ae3d2`)，解除下游`1008`/`1009`/`1018`/`1019`输入依赖**） | 核已审同源落主、SD-02与phase交接；保持executing/唯一树，刷新受影响身份；不归档/不删树，不冒最终T-06完成 | AC-10；下游输入来源；已完成 |
 | [x] T-B03 | B/work | A02/03/04/05及B02（**已冻结（r23，`373e152576`）：常见示例+通用传感器样本、`x86_64`实测 vs `aarch64` RK3588/S100P `NOT_RUN`、Humble+`DP`通用预算、零ROS2工作区依赖**） | 冻结最终平台/provider/API/支持拒绝集、真实任务预算与SDK仓/命令；设备或部署未验不报完整 | AC-01/03/04 |
-| [x] T-B04 | B/work | B03（**已冻结（r23，`373e152576`）：Aunix定位与未装ROS2交`PLAN-1012`、全量负控表与`1008–1019`交接表；未merge前仅待交付**） | 核全反例和Autonix真实可行性/职责组、形成1008–1012交接；未merge前仅待交付 | AC-01..04 |
-| [x] T-05 | review | A+B work完整（**整计划独立复审PASS（r23，`373e152576` §7）：全量AC核对+5项只读审计零漂移+`D-1007-08..12`记债；待T-B07/T-06**） | 同一树独立复审；遗漏/延期/workaround具名记债，校验SD-01与冻结来源 | AC-05 |
-| [ ] T-06 | merge | 独立pass及未来merge授权（**待合入闸门**：须`PLAN-1299`落主、`master`清理与设计`76`编号解决后同源合入、沉淀`SD-01`/`SD-02`/`SD-DATA`、全路径清理并归档） | 核已审来源合入、规范沉淀与Plan摘要；全路径对账、guard后清理/归档 | AC-06；本轮禁止 |
+| [x] T-B04 | B/work | B03（**已冻结（r23，`373e152576`）：Aunix定位与未装ROS2交`PLAN-1012`、全量负控表与`1008–1019`交接表；已合入落主**） | 核全反例和Autonix真实可行性/职责组、形成1008–1012交接；未merge前仅待交付 | AC-01..04 |
+| [x] T-05 | review | A+B work完整（**整计划独立复审PASS（r23，`373e152576` §7）：全量AC核对+5项只读审计零漂移+`D-1007-08..12`记债**） | 同一树独立复审；遗漏/延期/workaround具名记债，校验SD-01与冻结来源 | AC-05 |
+| [x] T-06 | merge | 独立pass及未来merge授权（**已完成（r24）：同源合入`cbdd0622fc`、沉淀`SD-01`/`SD-02`/`SD-DATA` `98235ae3d2`、`wt-guard`清理树与暂存区并归档**） | 核已审来源合入、规范沉淀与Plan摘要；全路径对账、guard后清理/归档 | AC-06；已完成 |
 
 | AC-C | C/work+review | 五项ACE缺口逐项有合同、正控与负控证据，三lane行为一致或在设计中具名差异；未实现项不勾选，B批只消费C阶段已审来源 |
 
@@ -202,6 +204,28 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-09 r24 merge/archive收据：stage=merge；outcome=archived（**`24/24` 终态**）；`PLAN-1299` 已于 `a5b99ece42`/`fda4a3f70f` 合入 `auto-lang` `master`。分支对齐提交：`797928e392f92d7d1189b649f4fd534e08293d9b`（`plan-1007-dev` 对齐 post-1299 / FFI-3A `master` `fda4a3f70f`，7 处过期 1299 冲突取 `master`＋6 处 FFI 共有文件双向合并且零冲突标记 `diff_check_exit=0`，根/ACE `Cargo.toml` 零 ROS2 依赖 `ros_deps_rg_exit=1`）；`master` 合入提交：`cbdd0622fc900c3d641fde2db2a69e5ba3f326fa`（`--no-ff`，89 涉及文件 / 77 merge summary 变更，`overlap=0`、`cached=0`）；规范沉淀提交：`98235ae3d24ef5cfa503ad024ca118e345dba4d4`。
+
+### 对齐后终稿验证与规范哈希（`797928e392` / `98235ae3d2`）
+
+- **Windows 侧复跑验证**：`auto-bindgen` 42/42、`auto-lang-ace-host --lib` PASS、`ace-foreign-contract` PASS、`ace-core --lib` 165/165 (+1 ignored)、`ace-av-core --lib` 130/130（串行与并行重跑均全绿）、`ace-a2x-rust --lib` 6/6 + `p1007_event_ports_a2r` 12/12 + `p1007_foreign_views_a2r` 3/3、`ace-av` `p1007_event_ports` 18/18 + `p1007_event_provider_threads` 5/5 + `p1007_foreign_views` 7/7、`ace-m2-build --lib` 3/3、`ace-native --lib -- --skip linux_lang` 34/34（8 `linux_lang` 按 2026-11-14 裁定归专用 Linux 环境）、`ace-abi conformance ffi_`（`--test-threads=1` 隔离全局回调状态）29/29；在 `rust_provider.rs` 为 `PLAN-1308` C/MSVC 入口补 `#[cfg(windows)]` 门控后最终重跑：`ace-abi --lib` **58/58**（3.13s）、`conformance p1007_event` **14/14**（2.34s）、`conformance ffi_2c` **4/4**（6.06s）。
+- **WSL `Ubuntu-22.04` 终稿重跑**：`p1007_phase_b_linux_contract` non-ignored **2/2**（+1 ignored，1.34s，`ace-abi` 0 warnings）、live ROS2 Humble parity `--ignored` **1/1**（4.88s，`AV == A2R` 17 行一致、`64KiB`/`1MiB` `large_allocs=0`、`live_after=0`、absent/QoS `-110`、`external_c_rmw_allocs=unknown`）、`p1007_ros2_provider --ignored` **3/3**（3.37s）、`NO_STRAY_ROS_PROCS`。
+- **Canonical Spec 落地（SHA256 验证）**：
+  - `docs/specs/ros2-sdk/project.md`：`975a069d6e0cf22b2ab0f6e9aab6d525fd2cc886824331e012316698eb75c536`（1,843 bytes）
+  - `docs/specs/ros2-sdk/platform-and-provider.md`（`SD-01` + `SD-DATA`）：`18774ae7dec5ccc96b46eb517c2eee6f179f7daea2666babcc7958bd6ee1c498`（4,510 bytes）
+  - `docs/specs/ros2-sdk/official-example-input.md`（`SD-02`）：`f6d2d2334561af6ee89824023833f4acc7b3cc17efb52baa6b7e19738925f074`（3,788 bytes）
+  - `docs/specs/overview.md`：外围与实验表登记 `[ros2-sdk](ros2-sdk/project.md)`。
+
+### 全路径对账、清理与并发边界说明
+
+| 原路径 | 处置 | 数量 / 字节 / 守卫结果 |
+|---|---|---|
+| `D:/autostack/.wt/lang-1007/auto-lang` | `wt-guard.ps1` `clean` (`exit 0`) → `worktree remove` + `branch -d plan-1007-dev` + 删空组目录 `.wt/lang-1007` | `wt_exists_after=False` |
+| `D:/autostack/plan-artifacts/plan-1007/` | reparse 扫描 `0` → 整目录删除；刷新 `.retention/policy.json` (`status: deleted-at-merge`, 无 held) | **7,457 文件 / 1,345,260,997 bytes**，`artifacts_exists_after=False` |
+| WSL `/home/visus/.cache/p1007-linux-target` | Linux 专用 Cargo target 缓存 → `rm -rf` 删除 | **21,889 文件 / 9,560,498,815 bytes**，`wsl_removed=True` |
+
+- **并发工作区保留项（严格未动他方 WIP）**：主检出上 19 个并发会话已修改跟踪文件（含 `docs/plans/KNOWN-DEBT-AND-RISKS.md`）及未跟踪项（含 `docs/design/76-ace-demand-driven-streaming-pipeline.md`，与已合入的 `docs/design/76-ace-external-events-views-and-linux-provider.md` 同占 `76` 编号）均原样未碰；`D-1007-08..11` 债务（固定组 sqlite 准备缺失、`ace-av` 1800s 截止、`ace-native` `ERR_UNSUPPORTED` / Linux native 缺口、RK3588/S100P `aarch64` 与 Aunix ROS 2 Humble 安装实测延后至 `PLAN-1012`/硬件阶段）完整留存于本归档计划 §7/§9，供主检出 `KNOWN-DEBT-AND-RISKS.md` 空闲时按需合录与解决 `76` 编号重排。
 
 2026-12-09 r23交接：stage=review（`T-B03` / `T-B04` 合同冻结与 **`T-05` 整计划独立复审 PASS**）；outcome=pass（待合入闸门 `T-B07`/`T-06`）；worktree_path=D:/autostack/.wt/lang-1007/auto-lang；branch=plan-1007-dev；frozen_code_commit=6d8ad34fe577ae881fab42b938026c5e0993a81e；official_example_doc_commit=f37a6af849709d7bb35ade88cae1f5fc3d65e37a；final_doc_review_commit=373e15257655cb7e89850a11b1444dbc4539a41b（`docs/design/ros2/platform-and-provider-contract.md` + `docs/design/00-intro.md`）。暂存规范路径（合入前未写 `docs/specs/ros2-sdk/*.md`）：`SD-01` + `SD-DATA` -> `docs/design/ros2/platform-and-provider-contract.md`、`SD-02` -> `docs/design/ros2/official-example-input.md`。Plan 状态推进至 `reviewed 22/24`；`next=暂停于合入门 T-B07/T-06（须先等 PLAN-1299 合入 master、master 19处并发未提交改动清理、以及解决 docs/design/76-ace-demand-driven-streaming-pipeline.md 与本分支 docs/design/76-ace-external-events-views-and-linux-provider.md 的 76 编号冲突；之后再将 plan-1007-dev 对齐最新 master 并合入沉淀 docs/specs/ros2-sdk/*.md 与入 KNOWN-DEBT）`。
 
