@@ -435,3 +435,61 @@ fn source_level_unit_job_negative_controls() {
         "a unit wait must not be used as a value"
     );
 }
+
+/// Generation safety: a port id belongs to ONE run's registry. A provider
+/// still holding the previous run's ports cannot complete the next run's
+/// chain, even where the numeric ids collide.
+#[test]
+fn a_previous_generation_cannot_complete_the_next_run() {
+    // Run 1 completes; the provider keeps its ports and the port id.
+    let (mut table, _decl) = fresh_table();
+    let module = compile_event(SOURCE_ONE, &table).expect("the source compiles");
+    let r = execute(
+        &mut table,
+        module,
+        &Arc::new(CancelFlag::new(false)),
+        |ports| {
+            wait_started(1);
+            ports.complete(first_port(), PortValue::I32(3));
+            acted()
+        },
+    );
+    delivered(&r, "3\n");
+    let old_ports = table.completion_ports();
+    let old_port = first_port();
+
+    // Run 2: the next registry, with the SAME numeric port id.
+    let (mut table, _decl) = fresh_table();
+    let module = compile_event(SOURCE_ONE, &table).expect("the source compiles");
+    let cancel = Arc::new(CancelFlag::new(false));
+    let arm_cancel = Arc::clone(&cancel);
+    let r = execute(&mut table, module, &cancel, move |ports| {
+        wait_started(1);
+        assert_eq!(first_port(), old_port, "the ids collide on purpose");
+        assert_eq!(
+            old_ports.complete(old_port, PortValue::I32(9)),
+            CompletionDisposition::DropLate
+        );
+        // Nothing resumes the chain: only the host's cancel ends the wait.
+        std::thread::sleep(Duration::from_millis(150));
+        arm_cancel.store(true, Ordering::Relaxed);
+        ports.wake();
+        acted()
+    });
+    assert!(
+        matches!(r.outcome, ExecOutcome::Cancelled),
+        "{:?}",
+        r.outcome
+    );
+    assert_eq!(
+        r.stdout, "",
+        "the old generation's value never reached the chain"
+    );
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+    assert_eq!(
+        count(&r, |e| matches!(e, PortEvent::Published { .. })),
+        0,
+        "{:?}",
+        r.events
+    );
+}
