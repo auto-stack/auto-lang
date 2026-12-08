@@ -21,6 +21,7 @@
 pub mod abc;
 pub mod abc_verify;
 pub mod av;
+pub mod callback_bridge;
 pub mod clock;
 pub mod closures;
 pub mod compact_abc;
@@ -46,8 +47,8 @@ pub mod span_map;
 
 pub use abc::{decode_abc, encode_abc, AbcDecodeError, DecodedAbc};
 pub use abc_verify::{
-    verify_abc, verify_abc_bytes, verify_compact_abc, verify_compact_abc_bytes, AbcAdmissionError,
-    LoadedModule,
+    admit_unit_mir, verify_abc, verify_abc_bytes, verify_compact_abc, verify_compact_abc_bytes,
+    AbcAdmissionError, LoadedModule,
 };
 pub use av::{
     execute, execute_entry, execute_entry_reference, execute_platform, execute_program,
@@ -71,7 +72,10 @@ pub use contract::{
 pub use function_code::{FunctionCode, SharedFunctionCode};
 pub use mir::{MirModule, MirModuleUncheckedMarker, TraceEvent};
 pub use mir_verify::{verify_mir, verify_mir_with_deadline, CheckedMir, MirVerifyError};
-pub use program_snapshot::ProgramSnapshot;
+pub use program_snapshot::{
+    BindingTarget, LazyCompileHook, LazyCompileOutput, LazyCompileRequest, LazyGlobalDef,
+    LazyUnitId, ProgramSnapshot,
+};
 pub use span_map::SpanSegments;
 pub mod foreign_exec;
 pub mod frame_allocation;

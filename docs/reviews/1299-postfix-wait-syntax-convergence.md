@@ -1,6 +1,6 @@
 # PLAN-1299 独立复审
 
-最新结论为 [第三次终审通过](#第三次终审)，适用于当前冻结候选。
+第三次终审通过后的 Windows 门禁增量也已通过独立复审，见 [r3 Windows 进程内修复复审](#r3-windows-进程内修复复审)。
 
 ## 第一次终审
 
@@ -52,3 +52,36 @@
 - AC-04。核对 AutoUI 025、AutoDown 编辑器、Jade Garden 及正文和示例迁移。SD-01～SD-03 与规范当前状态变更一致。提交身份、现有编译警告归属、格式和调试输出均已核对。
 
 终审无未解决发现。合并阶段继续验证冻结的职责组和 Case 并集、落地身份、归档和清理。
+
+## r3 Windows 进程内修复复审
+
+2026-12-08，`plan_revision: 3`，`review_scope: final`，`outcome: pass`。AutoLang `1b3ab7e3f94e8fee0f21ee374ad39505babb40a1`（基面 `c029075ae8`），AutoUI `f0a472520b1f60dccfd56704853aec64860d6cd6`、AutoDown `94a2693bdc92edda54fa171d730c71b3b8d8afc2`、AutoWeb `9f2f1d47f78917a0f5fe77d0319fb14d0a1a6d0d`。四棵树干净。
+
+- 独立重放真实 `mn_coll_sched_spawn` 的两个 Windows 终止探针。非法邮箱容量均输出 `sched: task mailbox capacity must be at least 1`。独立进程退出 70（0.2001242 秒），进程内宿主捕获 `0xC000001D` 并以 42 标记观测成功（0.115979 秒）。收据 SHA256 `ed6ff70c7e2cfcdf5a979dcddcdb59ded8b473acb3877b02b4b0f578b5366158`。
+- 源码保留已注册错误记录的分支及原 `mn_coll_abort` 清理与日志路径。无记录时走同一终止分派。SD-02 规范增量与实测一致。
+- 原六个语言补丁 `range-diff` 6/6 等价，AC-01～AC-04 与 SD-01～SD-03 的结论继续有效。冻结门禁须覆盖基面新增的 PLAN-1303 FFI 文件和后续合入内容。
+
+## r3 基面冲突解决复审
+
+2026-12-08，`review_scope: final`，`outcome: pass`。复审 AutoLang `f5d507d4b3cd5832577a4ddb80837f743d0d88fe`（基面 `c7490d0d9c`），AutoUI `481e27779975bbd0b202a4c7d69dafb8307a7b7b`，AutoDown `94a2693bdc92edda54fa171d730c71b3b8d8afc2`。原六个语言补丁及三个 AutoUI 补丁均等价，新增调度器补丁仅在删除项的上下文发生变化。PLAN-1305 追加段 2495 字节，SHA256 `535c05e0251183d7e0cccf7299e5be7dbe924630c1c70eb7067c67065992f1a8`，与基面一致。调度器实现和 SD-02 规范保持上轮已审内容。
+
+重新构建后独立重放 Windows 探针 2/2。独立进程以 70 退出，耗时 0.0090211 秒。进程内宿主捕获 guest trap，以 42 标记观测成功，耗时 0.0042109 秒。两路原邮箱容量诊断一致。合并冻结门禁仍待执行。
+## r3 Legacy 回归修复复审
+
+2026-12-08，`review_scope: focused`，`outcome: pass`。独立复审 AutoLang `3a66b649ce68512a1c78439f61bab853e8d9268e` 对 `e9bcaf4aaddbaecec9a290b6bcd32745e1f5bc76` 的增量。
+
+- 使用预建 legacy 执行产物重放 6/6（执行 1.09 秒，墙钟 1.1351 秒）。四条既有 A2R 金样恢复，TypeScript 保留普通字段访问，legacy VM 区分普通字段和 Future。实施者定向命令另有 17/17，金样无修改。
+- 普通构造器回到原来的通用类型推断。普通字段元数据在词法作用域中记录，变量遮蔽时重置，常量别名保留已知字段，赋值保守保留可核实的交集。
+- 八项 Linux 模块用例均验证 ELF 后端或 ELF shim，按用户裁定从 Windows 排除。其中调度器夹具已使用 `h.ask(41).wait`。本次未执行 Linux 组与合并并集。基面 `cst/project.rs` 的后续冲突不属于本条复审。
+## r4 Windows Debug 链接修复复审
+
+2026-12-08，`review_scope: focused`，`outcome: pass`。AutoLang `bbdfea496f21537c4377baa70374d1213dd6c596`，基面 `b3d0602733`。
+
+- 独立重放两份 `/nodefaultlib` Debug PE，各 7/7。应用同目录优先、显式 override 直接和嵌套路径、legacy 回退、显式目录失败时关闭、未配置及无效 legacy 路径分别得到 121、122、123、124、92、1、92。证据 SHA256 `718bc4a864927a49fdfd5b559f9555d30c7fca34b084ee3313bdc337ed16e40`。原库负控在同一探针上只缺 `__chkstk`。有效容量、NUL 终止、ABI、错误码和缓存分支逐项核对一致，未发现新增编译警告或警告抑制。
+- 独立复核重基冲突。保留 PLAN-156 对 AGE `type` 成员的识别和已有嵌套数据投影，也保留 PLAN-1299 的 `.wait` 迁移诊断。其余七个补丁在 `range-diff` 中逐项等价。完整冻结门禁仍由 merge 验证。
+## r5 文法与重基差量复审
+
+2026-12-08，`review_scope: focused`，`outcome: pass`。AutoLang `e03842ced0c7a4dd9dbe87525cb22d43aac42c36`，基面 `0a20f2d1027e538c49ecc2947a0d191b619be733`。
+
+- 独立重新计算冻结源码的 18 个文法身份，16 项字面断言匹配。两份 AgeComponent 断言仍使用同一内容身份，保留 AgePackage、Aggregates 与 Scheduler 等其余检查。重新生成的 388997 字节与提交完全一致。官方生成器亦重放得到 SHA256 `66cd6ee5a437dcdba05d3dd1842ae84382d6ffcd698089d5ccdc8edc68e8b8f9`。仅 `auto`、`age-package`、`aac` 的内嵌程序变动，规范记录了 AGE 赋值可选分号和包面视图调用。
+- 重基保留七个已审修复补丁，包含 r4 Windows Debug 链接修复。锁文件补丁 `7b42b05aaf` 的内容已由 `f0dcb0302a` 覆盖。预备调度、语言语法及文法定向命令 9/9。与等待语法无关的门禁失败保留独立记录，当前无合并结论。

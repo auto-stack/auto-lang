@@ -243,6 +243,10 @@ pub enum TypeKind {
     Object {
         elem: TypeUse,
     },
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle (`extern type <Name>`).
+    ExternHandle {
+        name: String,
+    },
 }
 
 /// One arm of a [`TypeKind::Variant`], in declaration order (PLAN-864).
@@ -1242,6 +1246,7 @@ fn discriminant(k: &TypeKind) -> u8 {
         TypeKind::Nil => 17,
         TypeKind::Object { .. } => 18,
         TypeKind::Dyn => 19,
+        TypeKind::ExternHandle { .. } => 20,
     }
 }
 

@@ -176,7 +176,9 @@ fn private_signature(
             Some(MirType::List(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Dyn)
-            | Some(MirType::Object { .. }) => {
+            | Some(MirType::Object { .. })
+            | Some(MirType::ExternHandle(_))
+            | Some(MirType::Closure(_)) => {
                 params.push(AbiParam::new(cranelift_codegen::ir::types::I64))
             }
             // Function-typed and out-of-scope (closures / dynamic)
@@ -221,7 +223,9 @@ fn private_signature(
         Some(MirType::List(_))
         | Some(MirType::Variant(_))
         | Some(MirType::Dyn)
-        | Some(MirType::Object { .. }) => {
+        | Some(MirType::Object { .. })
+        | Some(MirType::ExternHandle(_))
+        | Some(MirType::Closure(_)) => {
             vec![AbiParam::new(cranelift_codegen::ir::types::I64)]
         }
         // PLAN-1163 (T-03): the language lane's Unit result — no value.
@@ -1408,7 +1412,7 @@ fn emit_unit_coff_mode(
         // through every callee signature.
         let sig = if mode == lower::LowerMode::Stateful {
             cranelift_sig_of_stateful(unit, imp.sig, conv)?
-        } else if mode.allows_unit_result(conv) {
+        } else if mode.allows_unit_result(conv) || environment.is_some() {
             cranelift_sig_of_language(unit, imp.sig, conv)?
         } else {
             cranelift_sig_of_for(unit, imp.sig, conv)?
@@ -1443,6 +1447,42 @@ fn emit_unit_coff_mode(
                         .iter()
                         .any(|p| matches!(p, ace_foreign_contract::resource::ResKind::OutBytes))
                 });
+                let has_owned_bytes = declaration.resource().is_some_and(|r| {
+                    r.wide_scalars
+                        || r.owned_bytes
+                        || r.repr_c
+                        || r.typed_handles
+                        || r.structured_error.is_some()
+                        || r.general_callbacks
+                });
+                if let Some(res) = declaration.resource() {
+                    let mut push_drop = |def: &ace_foreign_contract::resource::OpaqueHandleDef| {
+                        if let Some(ref sym) = def.drop_symbol {
+                            let item = (
+                                format!("foreign-drop:{}:{}", declaration.provider, sym),
+                                sym.clone(),
+                            );
+                            if !import_syms.contains(&item) {
+                                import_syms.push(item);
+                            }
+                        }
+                    };
+                    for p in &res.params {
+                        if let ace_foreign_contract::resource::ResKind::TypedHandle { def, .. } = p {
+                            push_drop(def);
+                        }
+                    }
+                    match &res.form {
+                        ace_foreign_contract::resource::ResourceForm::Pure {
+                            ret: ace_foreign_contract::resource::ResOut::TypedHandle(def),
+                        }
+                        | ace_foreign_contract::resource::ResourceForm::Fallible {
+                            out: Some(ace_foreign_contract::resource::ResOut::TypedHandle(def)),
+                            ..
+                        } => push_drop(def),
+                        _ => {}
+                    }
+                }
                 if matches!(
                     declaration.function.form,
                     ace_foreign_contract::FnForm::Fallible { .. }
@@ -1451,6 +1491,7 @@ fn emit_unit_coff_mode(
                     .contains(&ace_foreign_contract::LaneKind::Bool)
                     || declaration.result() == ace_foreign_contract::LaneKind::Bool
                     || has_out_bytes
+                    || has_owned_bytes
                 {
                     let item = ("foreign-status-runtime/1".into(), "ace_foreign_fail".into());
                     if !import_syms.contains(&item) {
@@ -1489,7 +1530,7 @@ fn emit_unit_coff_mode(
 
     let fn_sig = if mode == lower::LowerMode::Stateful {
         cranelift_sig_of_stateful(unit, f.sig, conv)?
-    } else if mode.allows_unit_result(conv) {
+    } else if mode.allows_unit_result(conv) || environment.is_some() {
         cranelift_sig_of_language(unit, f.sig, conv)?
     } else {
         cranelift_sig_of_for(unit, f.sig, conv)?

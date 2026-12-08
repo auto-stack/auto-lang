@@ -100,3 +100,6 @@ pub use ace_foreign_contract;
 /// Re-export the semantic contract crate so integration tests can mint
 /// refs through the SAME real library the implementation binds to.
 pub use ace_semantics_contract;
+
+#[cfg(test)]
+pub(crate) mod test_scratch;

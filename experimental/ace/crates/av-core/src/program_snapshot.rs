@@ -28,11 +28,16 @@ use crate::mir::{
 use std::sync::Arc;
 
 mod host_input;
+mod lazy;
 mod saved_cells;
 mod store;
-pub use store::{StoreLayout, StoreState};
 pub use host_input::HostInput;
+pub use lazy::{
+    BindingTarget, LazyCompileHook, LazyCompileOutput, LazyCompileRequest, LazyGlobalDef,
+    LazyUnitId,
+};
 pub use saved_cells::SavedGlobalCells;
+pub use store::{StoreLayout, StoreState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InitState {
@@ -96,6 +101,8 @@ pub struct ProgramSnapshot {
     /// ownership (Rc alias) exactly as the single-module collections
     /// execution does; a mixed/text-record program keeps move-in.
     collections_family: bool,
+    /// SP2-A: optional on-demand `CompileLazy` stub & append-only slots/globals.
+    lazy: Option<Box<lazy::LazyRuntime>>,
 }
 
 impl ProgramSnapshot {
@@ -246,10 +253,14 @@ impl ProgramSnapshot {
     }
     pub(crate) fn reset_global_cells(&self) {
         let mut cells = self.cells.borrow_mut();
-        for c in cells.iter_mut() {
-            *c = Some(crate::av::GlobalValue::plain(crate::contract::Value::I32(
-                0,
-            )));
+        for (idx, c) in cells.iter_mut().enumerate() {
+            if idx < self.globals.len() {
+                *c = Some(crate::av::GlobalValue::plain(crate::contract::Value::I32(
+                    0,
+                )));
+            } else if let Some(lazy) = &self.lazy {
+                *c = Some(lazy.default_appended_cell(idx - self.globals.len()));
+            }
         }
     }
     /// PLAN-960: the global cell table (for observation; never serialized).
@@ -275,7 +286,21 @@ impl ProgramSnapshot {
         let previous = self.cells.borrow().clone();
         let result = operation();
         if result.is_err() {
-            *self.cells.borrow_mut() = previous;
+            let prev_len = previous.len();
+            let mut cells = self.cells.borrow_mut();
+            if cells.len() <= prev_len {
+                *cells = previous;
+            } else {
+                for (dst, prev) in cells[..prev_len].iter_mut().zip(previous.into_iter()) {
+                    *dst = prev;
+                }
+                if let Some(lazy) = &self.lazy {
+                    for idx in prev_len..cells.len() {
+                        cells[idx] = Some(lazy.default_appended_cell(idx - self.globals.len()));
+                    }
+                }
+            }
+            drop(cells);
             self.initialization.set(initialization);
         }
         result
@@ -353,11 +378,12 @@ impl ProgramSnapshot {
     /// 时恢复——失败不发布半状态。这不是公开的任意写口：恢复值只能来自
     /// 同一快照的 [`ProgramSnapshot::global_cells`] 备份。
     pub fn restore_global_cells(&self, values: &[crate::contract::Value]) -> Result<(), String> {
-        if values.len() != self.globals.len() {
+        let total = self.total_globals_count();
+        if values.len() != total {
             return Err(format!(
                 "global cell restore arity mismatch: {} values for {} cells",
                 values.len(),
-                self.globals.len()
+                total
             ));
         }
         let mut cells = self.cells.borrow_mut();
@@ -594,6 +620,320 @@ impl ProgramSnapshot {
             host_inputs: Vec::new(),
             cell_owner: std::rc::Rc::new(()),
             collections_family,
+            lazy: None,
+        })
+    }
+
+    /// SP2-A: link an initial resident code slice together with lazy function
+    /// stubs and an append-only global cell table backed by [`LazyCompileHook`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn link_lazy(
+        code: Vec<Arc<FunctionCode>>,
+        entry: &str,
+        revision: u64,
+        span_maps: Vec<crate::span_map::SpanSegments>,
+        producer_globals: &[crate::mir::MirGlobal],
+        global_types_module: Option<&MirModule>,
+        init_names: &[String],
+        host_inputs: &[u32],
+        lazy_entries: &[String],
+        hook: Arc<dyn LazyCompileHook>,
+    ) -> Result<ProgramSnapshot, String> {
+        use crate::mir::MirInstr;
+        use std::collections::BTreeMap;
+
+        for &input in host_inputs {
+            if !producer_globals
+                .get(input as usize)
+                .is_some_and(|global| !global.mutable)
+            {
+                return Err(format!("global.host-input: cell #{input} must be immutable"));
+            }
+        }
+
+        let mut type_interner = MirModule::new(crate::mir::OwnerScope {
+            schema: MIR_SCHEMA.to_string(),
+            module: format!("snap-{revision}-types"),
+        });
+        let mut global_interned_types = Vec::with_capacity(producer_globals.len());
+        if let Some(gmod) = global_types_module {
+            let gmap = merge_types(&mut type_interner, gmod);
+            for global in producer_globals {
+                let Some(&mapped) = gmap.get(global.ty as usize) else {
+                    return Err(format!(
+                        "global.type: cell `{}` type #{} out of range",
+                        global.name, global.ty
+                    ));
+                };
+                if mapped == u32::MAX {
+                    return Err(format!(
+                        "global.type: cell `{}` type #{} failed to intern",
+                        global.name, global.ty
+                    ));
+                }
+                global_interned_types.push(mapped);
+            }
+        } else if !producer_globals.is_empty() {
+            return Err("global.type: non-empty producer_globals requires global_types_module".into());
+        }
+
+        let mut snapshot_owner: Option<crate::mir::OwnerScope> = None;
+        let mut name_to_slot: BTreeMap<String, u32> = BTreeMap::new();
+        let mut unit_sigs: BTreeMap<u32, (u32, Option<Vec<u32>>)> = BTreeMap::new();
+        let mut ty_maps: Vec<Vec<u32>> = Vec::with_capacity(code.len());
+
+        for (slot_idx, c) in code.iter().enumerate() {
+            let u = c.unit().module();
+            match &snapshot_owner {
+                None => snapshot_owner = Some(u.owner.clone()),
+                Some(expected) => {
+                    if u.owner.schema != expected.schema || u.owner.module != expected.module {
+                        return Err(format!(
+                            "owner mismatch for code `{}`: unit owner `{}::{}` != snapshot owner `{}::{}` (foreign unit refused)",
+                            c.name(), u.owner.module, u.owner.schema, expected.module, expected.schema
+                        ));
+                    }
+                }
+            }
+            if u.funcs.len() != 1 || u.funcs[0].name != c.name() {
+                return Err(format!("code `{}` must hold a single matching function", c.name()));
+            }
+            if name_to_slot
+                .insert(c.name().to_string(), slot_idx as u32)
+                .is_some()
+            {
+                return Err("duplicate function names in snapshot".to_string());
+            }
+            let ty_map = merge_types(&mut type_interner, u);
+            let sig = ty_map[u.funcs[0].sig as usize];
+            if !matches!(type_interner.types.get(sig as usize), Some(MirType::Fn(_))) {
+                return Err(format!("code `{}` sig is not a function type", c.name()));
+            }
+            let env = u.funcs[0].env.as_ref().map(|e| {
+                e.iter()
+                    .map(|t| ty_map[*t as usize])
+                    .collect::<Vec<u32>>()
+            });
+            unit_sigs.insert(slot_idx as u32, (sig, env));
+            ty_maps.push(ty_map);
+        }
+
+        let owner = snapshot_owner.ok_or_else(|| {
+            format!("entry function `{entry}` not among code units (0 units)")
+        })?;
+
+        for (si, c) in code.iter().enumerate() {
+            let u = c.unit().module();
+            for instr in u.funcs[0].blocks.iter().flat_map(|b| &b.instrs) {
+                let (ordinal, slot, take) = match instr {
+                    MirInstr::GlobalGet { dst, global } => (*global, *dst, false),
+                    MirInstr::GlobalTake { dst, global } => (*global, *dst, true),
+                    MirInstr::GlobalSet { src, global, .. } => (*global, *src, false),
+                    _ => continue,
+                };
+                if host_inputs.contains(&ordinal) && !matches!(instr, MirInstr::GlobalGet { .. }) {
+                    return Err(format!("global.host-input: code cannot write cell #{ordinal}"));
+                }
+                let global = producer_globals
+                    .get(ordinal as usize)
+                    .ok_or_else(|| format!("global.reference: cell #{ordinal} missing"))?;
+                let expected = global_interned_types[ordinal as usize];
+                let actual = ty_maps[si][u.funcs[0].slots[slot as usize].ty as usize];
+                if expected == u32::MAX || expected != actual {
+                    return Err(format!(
+                        "global.type: cell `{}` has a different type in unit `{}`",
+                        global.name, c.name()
+                    ));
+                }
+                if take && !global.mutable {
+                    return Err(format!(
+                        "global.immutable: cell `{}` cannot be moved",
+                        global.name
+                    ));
+                }
+            }
+        }
+
+        let mut stubs: Vec<lazy::LazyStub> = Vec::new();
+        let mut name_to_stub: BTreeMap<String, LazyUnitId> = BTreeMap::new();
+        let mut eager_bindings: Vec<Vec<BindingTarget>> = Vec::with_capacity(code.len());
+
+        for (si, c) in code.iter().enumerate() {
+            let u = c.unit().module();
+            let mut slot_binds = Vec::with_capacity(u.imports.len());
+            for imp in &u.imports {
+                let Some(target) = imp_target(imp.symbol.as_str()) else {
+                    slot_binds.push(BindingTarget::Unbound);
+                    continue;
+                };
+                let call_sig = ty_maps[si][imp.sig as usize];
+                let call_env = imp.env.as_ref().map(|e| {
+                    e.iter()
+                        .map(|t| ty_maps[si][*t as usize])
+                        .collect::<Vec<u32>>()
+                });
+                if let Some(&tslot) = name_to_slot.get(target) {
+                    let &(callee_sig, ref callee_env) = &unit_sigs[&tslot];
+                    if callee_sig != call_sig {
+                        return Err(format!(
+                            "snapshot signature mismatch for `fn:{target}`: call site type #{} != unit type #{}",
+                            call_sig, callee_sig
+                        ));
+                    }
+                    if (call_env.is_some() || callee_env.is_some()) && &call_env != callee_env {
+                        return Err(format!(
+                            "snapshot env-contract mismatch for `fn:{target}`: call site declares {:?} != unit declares {:?}",
+                            imp.env, callee_env
+                        ));
+                    }
+                    slot_binds.push(BindingTarget::Bound(tslot));
+                } else if let Some(&stub_id) = name_to_stub.get(target) {
+                    let stub = &stubs[stub_id.0 as usize];
+                    if let Some(exp_sig) = stub.expected_sig {
+                        if exp_sig != call_sig {
+                            return Err(format!(
+                                "snapshot signature mismatch for lazy `fn:{target}`: call site #{} != prior stub #{}",
+                                call_sig, exp_sig
+                            ));
+                        }
+                    }
+                    if let Some(exp_env) = &stub.expected_env {
+                        if exp_env != &call_env {
+                            return Err(format!(
+                                "snapshot env-contract mismatch for lazy `fn:{target}`: {:?} != {:?}",
+                                call_env, exp_env
+                            ));
+                        }
+                    }
+                    slot_binds.push(BindingTarget::Lazy(stub_id));
+                } else {
+                    let id = LazyUnitId(stubs.len() as u32);
+                    stubs.push(lazy::LazyStub {
+                        name: target.to_string(),
+                        expected_sig: Some(call_sig),
+                        expected_env: Some(call_env),
+                        resolved_slot: None,
+                        in_progress: false,
+                    });
+                    name_to_stub.insert(target.to_string(), id);
+                    slot_binds.push(BindingTarget::Lazy(id));
+                }
+            }
+
+            for b in &u.funcs[0].blocks {
+                for instr in &b.instrs {
+                    let import_idx = match instr {
+                        MirInstr::Call {
+                            callee: CalleeRef::Import(ix),
+                            ..
+                        }
+                        | MirInstr::CreateClosure {
+                            callee: CalleeRef::Import(ix),
+                            ..
+                        } => *ix,
+                        _ => continue,
+                    };
+                    if matches!(slot_binds.get(import_idx as usize), None | Some(BindingTarget::Unbound)) {
+                        return Err(format!(
+                            "code `{}` calls import #{} (`{}`), which has no link-time binding — the call closure is unresolvable",
+                            c.name(),
+                            import_idx,
+                            u.imports
+                                .get(import_idx as usize)
+                                .map(|i| i.symbol.as_str())
+                                .unwrap_or("?")
+                        ));
+                    }
+                }
+            }
+            eager_bindings.push(slot_binds);
+        }
+
+        for lazy_name in lazy_entries {
+            if name_to_slot.contains_key(lazy_name) {
+                return Err(format!(
+                    "duplicate function name `{lazy_name}` across eager and lazy units"
+                ));
+            }
+            if !name_to_stub.contains_key(lazy_name) {
+                let id = LazyUnitId(stubs.len() as u32);
+                stubs.push(lazy::LazyStub {
+                    name: lazy_name.clone(),
+                    expected_sig: None,
+                    expected_env: None,
+                    resolved_slot: None,
+                    in_progress: false,
+                });
+                name_to_stub.insert(lazy_name.clone(), id);
+            }
+        }
+
+        let mut init_slots = Vec::with_capacity(init_names.len());
+        for name in init_names {
+            let &slot = name_to_slot
+                .get(name)
+                .ok_or_else(|| format!("init function `{name}` is not linked"))?;
+            init_slots.push(slot);
+        }
+
+        let entry_slot = *name_to_slot
+            .get(entry)
+            .ok_or_else(|| format!("entry function `{entry}` not among code units"))?;
+        let loaded = crate::loaded_program::ResidentProgram::prepare(&code, None)
+            .map_err(|e| format!("loaded-program preparation: {e}"))?;
+        let collections_family = code
+            .iter()
+            .all(|c| c.unit().module().shares_collection_arguments());
+        let eager_code_len = code.len();
+        let eager_globals = producer_globals.to_vec();
+        let eager_global_mutables: Vec<bool> = eager_globals.iter().map(|g| g.mutable).collect();
+        let cells = std::cell::RefCell::new(vec![
+            Some(crate::av::GlobalValue::plain(crate::contract::Value::I32(
+                0
+            )));
+            eager_globals.len()
+        ]);
+        let lazy_rt = Box::new(lazy::LazyRuntime {
+            owner,
+            eager_code_len,
+            eager_globals_len: eager_globals.len(),
+            eager_global_mutables,
+            host_inputs: host_inputs.to_vec(),
+            collections_family,
+            hook,
+            units: lazy::AppendOnlySlots::new(),
+            appended_globals: lazy::AppendOnlySlots::new(),
+            state: std::cell::RefCell::new(lazy::LazyMutableState {
+                type_interner,
+                name_to_slot,
+                unit_sigs,
+                stubs,
+                name_to_stub,
+                eager_bindings,
+                lazy_bindings: Vec::new(),
+                global_interned_types,
+                global_defaults: Vec::new(),
+                compile_count: 0,
+                materialized_order: Vec::new(),
+            }),
+        });
+
+        Ok(ProgramSnapshot {
+            revision,
+            entry: entry.to_string(),
+            entry_slot,
+            code,
+            bindings: Vec::new(),
+            span_maps,
+            loaded,
+            globals: eager_globals,
+            cells,
+            init_slots,
+            initialization: std::cell::Cell::new(InitState::Pending),
+            host_inputs: host_inputs.to_vec(),
+            cell_owner: std::rc::Rc::new(()),
+            collections_family,
+            lazy: Some(lazy_rt),
         })
     }
 
@@ -618,6 +958,7 @@ impl ProgramSnapshot {
             host_inputs: Vec::new(),
             cell_owner: std::rc::Rc::new(()),
             collections_family: false,
+            lazy: None,
         }
     }
 
@@ -657,6 +998,18 @@ impl ProgramSnapshot {
     /// the entry slot resolves. A snapshot whose unit bindings are
     /// incomplete refuses unit dispatch.
     pub fn unit_binding_complete(&self) -> Result<(), String> {
+        if let Some(lazy) = &self.lazy {
+            if self.code.is_empty() || self.entry_slot == u32::MAX {
+                return Err(format!(
+                    "entry function `{}` not among code units (0 units)",
+                    self.entry
+                ));
+            }
+            if (self.entry_slot as usize) >= self.total_code_count() {
+                return Err(format!("entry slot {} out of range", self.entry_slot));
+            }
+            return lazy.check_binding_completeness(&self.code);
+        }
         if self.code.is_empty() || self.entry_slot == u32::MAX {
             return Err(format!(
                 "entry function `{}` not among code units (0 units)",
@@ -726,7 +1079,88 @@ impl ProgramSnapshot {
     }
 
     fn unit_function(&self, fn_index: usize) -> Option<&crate::mir::MirFunction> {
-        self.code.get(fn_index)?.unit().module().funcs.first()
+        self.code_at(fn_index)?.unit().module().funcs.first()
+    }
+
+    pub(crate) fn code_at(&self, slot: usize) -> Option<&Arc<FunctionCode>> {
+        if slot < self.code.len() {
+            self.code.get(slot)
+        } else {
+            self.lazy
+                .as_deref()?
+                .units
+                .get(slot - self.code.len())
+                .map(|entry| &entry.code)
+        }
+    }
+
+    pub(crate) fn span_map_at(&self, slot: usize) -> Option<&crate::span_map::SpanSegments> {
+        if slot < self.span_maps.len() {
+            self.span_maps.get(slot)
+        } else {
+            self.lazy
+                .as_deref()?
+                .units
+                .get(slot - self.code.len())
+                .map(|entry| &entry.span_map)
+        }
+    }
+
+    pub(crate) fn global_at(&self, idx: usize) -> Option<&crate::mir::MirGlobal> {
+        if idx < self.globals.len() {
+            self.globals.get(idx)
+        } else {
+            self.lazy
+                .as_deref()?
+                .appended_globals
+                .get(idx - self.globals.len())
+        }
+    }
+
+    /// Resolve a resident entry slot by name, compiling it on demand if registered
+    /// as a lazy entry stub in this snapshot.
+    pub fn resolve_or_compile_entry(&self, name: &str) -> Result<u32, String> {
+        if let Some(pos) = self.code.iter().position(|c| c.name() == name) {
+            return Ok(pos as u32);
+        }
+        if let Some(lazy) = &self.lazy {
+            if let Some(slot) = lazy.resolve_or_compile_entry(name, &self.cells)? {
+                return Ok(slot);
+            }
+        }
+        Err(format!(
+            "entry-at: function `{name}` is not linked in this snapshot"
+        ))
+    }
+
+    pub fn is_materialized(&self, name: &str) -> bool {
+        self.code.iter().any(|c| c.name() == name)
+            || self
+                .lazy
+                .as_deref()
+                .is_some_and(|lazy| lazy.is_materialized(name))
+    }
+
+    pub fn lazy_compile_count(&self) -> u64 {
+        self.lazy.as_deref().map_or(0, |lazy| lazy.compile_count())
+    }
+
+    pub fn materialized_lazy_names(&self) -> Vec<String> {
+        self.lazy
+            .as_deref()
+            .map_or_else(Vec::new, |lazy| lazy.materialized_names())
+    }
+
+    pub fn total_code_count(&self) -> usize {
+        self.lazy
+            .as_deref()
+            .map_or(self.code.len(), |lazy| lazy.total_code_count())
+    }
+
+    pub fn total_globals_count(&self) -> usize {
+        self.lazy
+            .as_deref()
+            .map_or(self.globals.len(), |lazy| lazy.total_globals_count())
     }
 
     /// This snapshot's revision counter.
@@ -749,7 +1183,13 @@ impl ProgramSnapshot {
     /// cross-revision def id (the identity axis — never a positional
     /// index).
     pub fn find_code(&self, def_id: &str) -> Option<&Arc<FunctionCode>> {
-        self.code.iter().find(|c| c.name() == def_id)
+        self.code.iter().find(|c| c.name() == def_id).or_else(|| {
+            self.lazy
+                .as_deref()?
+                .units
+                .find_by(|entry| entry.code.name() == def_id)
+                .map(|entry| &entry.code)
+        })
     }
 
     /// The generation (mint revision) of one function's resident code in
@@ -768,8 +1208,14 @@ pub struct PreparedGlobalUpdate<'a, T> {
 }
 
 impl<T> PreparedGlobalUpdate<'_, T> {
-    pub fn commit(self) -> T {
-        self.snapshot.cells.replace(self.candidate);
+    pub fn commit(mut self) -> T {
+        let mut cells = self.snapshot.cells.borrow_mut();
+        if cells.len() > self.candidate.len() {
+            let start = self.candidate.len();
+            self.candidate.extend(cells[start..].iter().cloned());
+        }
+        *cells = self.candidate;
+        drop(cells);
         self.snapshot.initialization.set(self.initialization);
         self.value
     }
@@ -807,7 +1253,8 @@ fn merge_types(merged: &mut MirModule, u: &MirModule) -> Vec<u32> {
                 | MirType::Unit
                 // PLAN-964: Nil interns atomically; Object interns once its
                 // elem type is mapped (same fixpoint rule as Place).
-                | MirType::Nil => {
+                | MirType::Nil
+                | MirType::ExternHandle(_) => {
                     map[i] = merged.intern_type(t.clone());
                     progress = true;
                 }
@@ -986,8 +1433,7 @@ impl crate::av::ModuleView for UnitView<'_> {
     /// `execute_program_text_platform` 的入口单元核对同源。
     fn has_text_entry_capability(&self) -> bool {
         self.snap
-            .code
-            .get(self.entry() as usize)
+            .code_at(self.entry() as usize)
             .map(|c| c.unit().module().has_text_entry_capability())
             .unwrap_or(false)
     }
@@ -996,8 +1442,7 @@ impl crate::av::ModuleView for UnitView<'_> {
     /// (indices are unit-local on the split-unit link path).
     fn host_import_at(&self, func: u32, idx: u32) -> Option<crate::mir::MirHostImport> {
         self.snap
-            .code
-            .get(func as usize)?
+            .code_at(func as usize)?
             .unit()
             .module()
             .host_imports
@@ -1014,22 +1459,22 @@ impl crate::av::ModuleView for UnitView<'_> {
         self.snap.unit_function(idx as usize)
     }
     fn const_at(&self, func: u32, idx: u32) -> Option<crate::mir::MirConst> {
-        let u = self.snap.code.get(func as usize)?.unit().module();
+        let u = self.snap.code_at(func as usize)?.unit().module();
         u.consts.get(idx as usize).cloned()
     }
     fn zero_of(&self, func: u32, ty: u32) -> crate::contract::Value {
-        let u = self.snap.code.get(func as usize).unwrap().unit().module();
+        let u = self.snap.code_at(func as usize).unwrap().unit().module();
         crate::av::typed_zero(u.types.get(ty as usize))
     }
     fn scalar_shape_of(&self, func: u32, ty: u32) -> Option<crate::mir::ScalarShape> {
-        let u = self.snap.code.get(func as usize)?.unit().module();
+        let u = self.snap.code_at(func as usize)?.unit().module();
         u.type_shape(ty)
     }
     // PLAN-821 T-09: the unit view resolves types against the OWNING
     // unit's own table (slot type indices are unit-local — the merged
     // table's indices never matched them).
     fn is_strview_type(&self, func: u32, ty: u32) -> bool {
-        let Some(u) = self.snap.code.get(func as usize) else {
+        let Some(u) = self.snap.code_at(func as usize) else {
             return false;
         };
         matches!(
@@ -1039,15 +1484,14 @@ impl crate::av::ModuleView for UnitView<'_> {
     }
     fn mir_type_of(&self, func: u32, ty: u32) -> Option<&crate::mir::MirType> {
         self.snap
-            .code
-            .get(func as usize)?
+            .code_at(func as usize)?
             .unit()
             .module()
             .types
             .get(ty as usize)
     }
     fn type_is_owned(&self, func: u32, ty: u32) -> bool {
-        let Some(u) = self.snap.code.get(func as usize) else {
+        let Some(u) = self.snap.code_at(func as usize) else {
             return false;
         };
         crate::ownership::type_is_owned(u.unit().module(), ty)
@@ -1057,12 +1501,34 @@ impl crate::av::ModuleView for UnitView<'_> {
             // Unit payloads carry their calls as imports; the LINK-TIME
             // binding table resolves each import to its target code slot.
             CalleeRef::Import(ix) => {
+                if let Some(lazy) = &self.snap.lazy {
+                    return lazy.resolve_binding_if_resident(func, *ix);
+                }
                 let binds = self.snap.bindings.get(func as usize)?;
                 *binds.get(*ix as usize)?
             }
             // Unit-local instructions never carry merged-space Func
             // indices; one showing up is a foreign index space.
             CalleeRef::Func(_) => None,
+        }
+    }
+    fn resolve_callee_checked(
+        &self,
+        func: u32,
+        callee: &crate::mir::CalleeRef,
+    ) -> Result<u32, String> {
+        match callee {
+            CalleeRef::Import(ix) => {
+                if let Some(lazy) = &self.snap.lazy {
+                    return lazy.resolve_or_materialize_binding(func, *ix, &self.snap.cells);
+                }
+                self.resolve_callee(func, callee).ok_or_else(|| {
+                    format!("callee resolution failed in func #{func}: {callee:?}")
+                })
+            }
+            CalleeRef::Func(_) => Err(format!(
+                "callee resolution failed in func #{func}: {callee:?}"
+            )),
         }
     }
     fn logical_pc(&self, func: u32, block: u32, ip: usize) -> Option<(bool, u32)> {
@@ -1091,8 +1557,7 @@ impl crate::av::ModuleView for UnitView<'_> {
     }
     fn global_can_take(&self, idx: u32) -> bool {
         self.snap
-            .globals
-            .get(idx as usize)
+            .global_at(idx as usize)
             .is_some_and(|cell| cell.mutable)
     }
     fn clear_global(&self, idx: u32) {
@@ -1116,7 +1581,7 @@ impl crate::av::ModuleView for UnitView<'_> {
     /// one), the executing slot is unique. The published `func` field
     /// keeps the payload's stable identity axis.
     fn map_span(&self, func: u32, span: crate::contract::SpanInfo) -> crate::contract::SpanInfo {
-        match self.snap.span_maps.get(func as usize) {
+        match self.snap.span_map_at(func as usize) {
             Some(segs) => {
                 let (s, e) = segs.map_span(span.start as u64, span.end as u64);
                 crate::contract::SpanInfo {

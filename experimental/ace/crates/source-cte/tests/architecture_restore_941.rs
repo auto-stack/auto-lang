@@ -93,11 +93,17 @@ fn demand_error(error: CtProductError) -> (String, bool) {
 #[test]
 fn ordinary_source_disk_restore_first_edits_and_repair_941() {
     let mut owner_values = Vec::new();
-    let scope = (std::env::var_os("AUTO_PLAN_941_SCOPE_ROOT")
+    struct RestoreRootGuard(std::path::PathBuf);
+    impl Drop for RestoreRootGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let scope_raw = std::env::var_os("AUTO_PLAN_941_SCOPE_ROOT")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| Path::new("D:/autostack/plan-artifacts/plan-941").to_path_buf()))
-        .canonicalize()
-        .unwrap();
+        .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch").join("plan-941"));
+    std::fs::create_dir_all(&scope_raw).unwrap();
+    let scope = scope_raw.canonicalize().unwrap();
     let root = scope.join(format!(
         "ct-restore-store-{}-{}",
         std::process::id(),
@@ -107,6 +113,7 @@ fn ordinary_source_disk_restore_first_edits_and_repair_941() {
             .as_nanos()
     ));
     std::fs::create_dir(&root).unwrap();
+    let _root_guard = RestoreRootGuard(root.clone());
     let disk = root.join("good");
     let mut svc = service(&disk);
     let old = compile(&mut svc, GOOD).unwrap();

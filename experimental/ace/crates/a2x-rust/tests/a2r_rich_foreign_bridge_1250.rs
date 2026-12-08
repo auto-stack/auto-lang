@@ -23,6 +23,12 @@ fn make_decl(name: &str, symbol: &str, params: Vec<ResKind>, form: ResourceForm)
         atomic: false,
         noescape: true,
         typed_peer: false,
+        wide_scalars: false,
+        owned_bytes: false,
+        repr_c: false,
+        typed_handles: false,
+        structured_error: None,
+        general_callbacks: false,
     };
     SourceDecl {
         name: name.to_string(),

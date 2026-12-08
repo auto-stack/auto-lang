@@ -15,54 +15,54 @@ use super::{
 use super::watch::{self, Watch, Watched};
 
 pub(super) struct ChildrenProgram {
-    root: usize,
-    root_model: u32,
-    root_watches: Vec<Watch>,
-    components: BTreeMap<usize, Child>,
-    sites: BTreeMap<(usize, usize), Site>,
-    scratch: Vec<u32>,
-    entries: Vec<u32>,
-    host_messages: BTreeSet<String>,
+    pub(super) root: usize,
+    pub(super) root_model: u32,
+    pub(super) root_watches: Vec<Watch>,
+    pub(super) components: BTreeMap<usize, Child>,
+    pub(super) sites: BTreeMap<(usize, usize), Site>,
+    pub(super) scratch: Vec<u32>,
+    pub(super) entries: Vec<u32>,
+    pub(super) host_messages: BTreeSet<String>,
 }
 
-struct Child {
-    initialize: Option<String>,
-    inputs: Vec<u32>,
-    model: Option<u32>,
-    name: String,
-    field_names: Vec<(String, String)>,
-    view: String,
-    handlers: BTreeMap<String, String>,
-    context_handler: Option<String>,
+pub(super) struct Child {
+    pub(super) initialize: Option<String>,
+    pub(super) inputs: Vec<u32>,
+    pub(super) model: Option<u32>,
+    pub(super) name: String,
+    pub(super) field_names: Vec<(String, String)>,
+    pub(super) view: String,
+    pub(super) handlers: BTreeMap<String, String>,
+    pub(super) context_handler: Option<String>,
     /// PLAN-1135: handler the host reports the visible item range to.
-    viewport_handler: Option<String>,
-    watches: Vec<Watch>,
-    timers: Vec<Timer>,
-    forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
-    outbound: Option<Outbound>,
-    focus_field: Option<usize>,
-    navigation_field: Option<usize>,
-    store: Vec<StoreFields>,
+    pub(super) viewport_handler: Option<String>,
+    pub(super) watches: Vec<Watch>,
+    pub(super) timers: Vec<Timer>,
+    pub(super) forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
+    pub(super) outbound: Option<Outbound>,
+    pub(super) focus_field: Option<usize>,
+    pub(super) navigation_field: Option<usize>,
+    pub(super) store: Vec<StoreFields>,
 }
 
-struct StoreFields {
-    from_root: Vec<(usize, usize)>,
-    to_root: Vec<(usize, usize)>,
+pub(super) struct StoreFields {
+    pub(super) from_root: Vec<(usize, usize)>,
+    pub(super) to_root: Vec<(usize, usize)>,
 }
 
-struct Timer {
-    message: String,
-    every_ms: u32,
-    condition: Option<String>,
+pub(super) struct Timer {
+    pub(super) message: String,
+    pub(super) every_ms: u32,
+    pub(super) condition: Option<String>,
 }
 
-struct Site {
-    node: usize,
-    props: Vec<Property>,
-    channels: BTreeMap<String, String>,
+pub(super) struct Site {
+    pub(super) node: usize,
+    pub(super) props: Vec<Property>,
+    pub(super) channels: BTreeMap<String, String>,
 }
 
-enum Property {
+pub(super) enum Property {
     Evaluated(String),
     Scoped {
         name: String,
@@ -71,9 +71,9 @@ enum Property {
     },
 }
 
-struct Outbound {
-    field: usize,
-    messages: BTreeMap<String, Vec<String>>,
+pub(super) struct Outbound {
+    pub(super) field: usize,
+    pub(super) messages: BTreeMap<String, Vec<String>>,
 }
 
 /// PLAN-120：一个已挂载的受检子件实例。`position` 是它在包面视图里的渲染
@@ -169,6 +169,18 @@ impl ChildrenProgram {
         root: usize,
         root_model: u32,
     ) -> Result<Self, String> {
+        let mut no_lazy = None;
+        Self::prepare_with(compiled, mir, root, root_model, None, &mut no_lazy)
+    }
+
+    pub(super) fn prepare_with(
+        compiled: &AgePackageCompilation,
+        mir: &mut MirModule,
+        root: usize,
+        root_model: u32,
+        lazy_closure_hashes: Option<&BTreeMap<(usize, String), String>>,
+        lazy_specs: &mut Option<&mut BTreeMap<String, super::lazy::LazyHandlerSpec>>,
+    ) -> Result<Self, String> {
         let mut program = Self {
             root,
             root_model,
@@ -241,6 +253,34 @@ impl ChildrenProgram {
                 let target = resolve(&component.module, &handler.function, mir)?;
                 let entry = program.adapter(mir, target, &call_inputs, model)?;
                 handlers.insert(handler.message.clone(), entry);
+            }
+            if let Some(specs_out) = lazy_specs.as_mut() {
+                if let Some(child_model) = model {
+                    for lh in &runtime.lazy_handlers {
+                        let entry_name = format!(
+                            "d_{AGE_PACKAGE_HIDDEN_PREFIX}lazy_child_{}_handler_{}",
+                            runtime.node, lh.message
+                        );
+                        handlers.insert(lh.message.clone(), entry_name.clone());
+                        let closure_hash = lazy_closure_hashes
+                            .and_then(|m| m.get(&(runtime.node, lh.message.clone())))
+                            .cloned()
+                            .unwrap_or_else(|| lh.message.clone());
+                        specs_out.insert(
+                            entry_name.clone(),
+                            super::lazy::LazyHandlerSpec {
+                                node: runtime.node,
+                                component_module: component.module.clone(),
+                                component_name: component.name.clone(),
+                                message: lh.message.clone(),
+                                entry_name,
+                                input_cells: call_inputs.clone(),
+                                model_cell: child_model,
+                                closure_hash,
+                            },
+                        );
+                    }
+                }
             }
             let outbound = runtime.outbound.then(|| Outbound {
                 field: component.fields.len(),
@@ -844,8 +884,38 @@ struct Draw<'a> {
 struct SuppliedSlot<'a> {
     owner: usize,
     parent: &'a MountPath,
-    items: Vec<WidgetViewItem>,
+    default_items: Vec<WidgetViewItem>,
+    named: BTreeMap<String, Vec<WidgetViewItem>>,
     outer: Option<&'a SuppliedSlot<'a>>,
+}
+
+fn slot_name_attr(properties: &[(String, String)]) -> Option<&str> {
+    properties
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "name")
+        .map(|(_, value)| value.as_str())
+        .filter(|name| !name.is_empty())
+}
+
+fn partition_supplied_slots(children: Vec<WidgetViewItem>) -> (Vec<WidgetViewItem>, BTreeMap<String, Vec<WidgetViewItem>>, String) {
+    let mut default_items = Vec::new();
+    let mut named: BTreeMap<String, Vec<WidgetViewItem>> = BTreeMap::new();
+    for item in children {
+        match item {
+            WidgetViewItem::Element(el) if el.tag == "slot" => {
+                if let Some(name) = slot_name_attr(&el.properties) {
+                    named.entry(name.to_owned()).or_default().extend(el.children);
+                } else {
+                    default_items.extend(el.children);
+                }
+            }
+            other => default_items.push(other),
+        }
+    }
+    let names: Vec<&str> = named.keys().map(String::as_str).collect();
+    let supplied_json = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string());
+    (default_items, named, supplied_json)
 }
 
 impl Draw<'_> {
@@ -870,20 +940,45 @@ impl Draw<'_> {
             self.position.push(index);
             let site_key = (owner, element.site);
             if let Some(slot) = supplied_slot.filter(|_| element.tag == "slot") {
-                element.children = slot.items.clone();
-                element.projected_slot = true;
-                self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+                if let Some(name) = slot_name_attr(&element.properties) {
+                    if let Some(items) = slot.named.get(name) {
+                        element.children = items.clone();
+                        element.projected_slot = true;
+                        self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+                    } else {
+                        self.items(owner, parent, &mut element.children, supplied_slot)?;
+                    }
+                } else if !slot.default_items.is_empty() {
+                    element.children = slot.default_items.clone();
+                    element.projected_slot = true;
+                    self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+                } else {
+                    self.items(owner, parent, &mut element.children, supplied_slot)?;
+                }
             } else if let Some(site) = self.program.sites.get(&site_key) {
                 if !self.active.insert(site.node) {
                     return Err("ace.desktop.widget-view: recursive widget composition".into());
                 }
                 let path = self.path.clone();
+                let (default_items, named, supplied_slot_names) =
+                    partition_supplied_slots(std::mem::take(&mut element.children));
                 let provided = SuppliedSlot {
-                    owner, parent, items: std::mem::take(&mut element.children), outer: supplied_slot,
+                    owner,
+                    parent,
+                    default_items,
+                    named,
+                    outer: supplied_slot,
                 };
-                let slot = (!provided.items.is_empty()).then_some(&provided);
-                element.children =
-                    self.child(site_key, site, &path, parent, &element.properties)?;
+                let has_slot = !provided.default_items.is_empty() || !provided.named.is_empty();
+                let slot = has_slot.then_some(&provided);
+                element.children = self.child(
+                    site_key,
+                    site,
+                    &path,
+                    parent,
+                    &element.properties,
+                    &supplied_slot_names,
+                )?;
                 self.items(site.node, &path, &mut element.children, slot)?;
                 self.active.remove(&site.node);
             } else {
@@ -902,6 +997,7 @@ impl Draw<'_> {
         path: &MountPath,
         parent: &MountPath,
         properties: &[(String, String)],
+        supplied_slot_names: &str,
     ) -> Result<Vec<WidgetViewItem>, String> {
         let child = &self.program.components[&site.node];
         if self.next.mounts.contains_key(path) {
@@ -932,8 +1028,24 @@ impl Draw<'_> {
         });
         if let Some(model) = previous.and_then(|mount| mount.model.as_ref()) {
             self.session.snapshot.install_saved_global_cells(model)?;
+            if let Some(model) = child.model {
+                self.session.snapshot.set_model_str_field(
+                    &self.session.program.mir,
+                    model,
+                    "__supplied_slot_names",
+                    supplied_slot_names,
+                )?;
+            }
         } else if let Some(initializer) = &child.initialize {
             self.session.execute(initializer, &[], self.limits)?;
+            if let Some(model) = child.model {
+                self.session.snapshot.set_model_str_field(
+                    &self.session.program.mir,
+                    model,
+                    "__supplied_slot_names",
+                    supplied_slot_names,
+                )?;
+            }
             if let Some((handler, token)) = child.context_handler.as_ref().zip(context_token.as_deref()) {
                 self.session.apply_context(&child.handlers[handler], token, self.limits)?;
             }

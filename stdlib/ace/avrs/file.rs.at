@@ -350,3 +350,44 @@ pub fn avrs_dir_count(path: &str) -> i32 {
         Err(e) => avrs_map_io_err(&e),
     }
 }
+
+// auto-ffi fn avrs_file_rename2 symbol=avrs.file.rename2.v1 form=pure ret=i32
+pub fn avrs_file_rename2(src: &str, dst: &str) -> i32 {
+    if let Err(code) = avrs_check_path(src) {
+        return code;
+    }
+    if let Err(code) = avrs_check_path(dst) {
+        return code;
+    }
+    match std::fs::rename(src, dst) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_read_str symbol=avrs.file.read_str.v1 form=fallible ret=Str errors=invalid:-2,nul:-7,io:-8,long:-9
+pub fn avrs_file_read_str(path: &str) -> Option<String> {
+    if avrs_check_path(path).is_err() {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+// auto-ffi fn avrs_file_write_bytes symbol=avrs.file.write_bytes.v1 form=pure ret=i32
+pub fn avrs_file_write_bytes(path: &str, data: &[u8]) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
+    match std::fs::write(path, data) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_read_bytes symbol=avrs.file.read_bytes.v1 form=fallible ret=Bytes errors=invalid:-2,nul:-7,io:-8,long:-9
+pub fn avrs_file_read_bytes(path: &str) -> Option<Vec<u8>> {
+    if avrs_check_path(path).is_err() {
+        return None;
+    }
+    std::fs::read(path).ok()
+}

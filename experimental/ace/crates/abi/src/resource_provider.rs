@@ -69,6 +69,12 @@ fn resource_fn(
             atomic,
             noescape,
             typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
         }),
     }
 }

@@ -456,29 +456,39 @@ pub fn interface_binding_hash(facts: &InterfaceFacts) -> Result<String, BridgeEr
 // Descriptor/3 projection + independent expectations
 // ---------------------------------------------------------------------------
 
-fn param_kind_of(lane: PhysLane) -> descriptor::ParamKind {
-    match lane {
+fn param_kind_of(lane: PhysLane) -> Result<descriptor::ParamKind, BridgeError> {
+    Ok(match lane {
         PhysLane::I32 => descriptor::ParamKind::I32,
         PhysLane::U32 => descriptor::ParamKind::U32,
         PhysLane::I64 => descriptor::ParamKind::I64,
         PhysLane::U64 => descriptor::ParamKind::U64,
+        PhysLane::F32 => {
+            return Err(BridgeError(
+                "descriptor ParamKind does not represent f32 wide scalars".into(),
+            ));
+        }
         PhysLane::F64 => descriptor::ParamKind::F64,
         PhysLane::BoolU8 => descriptor::ParamKind::Bool,
         PhysLane::CharU32 => descriptor::ParamKind::Char,
-    }
+    })
 }
 
-fn ret_kind_of(r: PhysRet) -> descriptor::RetKind {
-    match r {
+fn ret_kind_of(r: PhysRet) -> Result<descriptor::RetKind, BridgeError> {
+    Ok(match r {
         PhysRet::RaxI32 => descriptor::RetKind::I32,
         PhysRet::RaxU32 => descriptor::RetKind::U32,
         PhysRet::RaxI64 => descriptor::RetKind::I64,
         PhysRet::RaxU64 => descriptor::RetKind::U64,
+        PhysRet::Xmm0F32 => {
+            return Err(BridgeError(
+                "descriptor RetKind does not represent f32 wide scalars".into(),
+            ));
+        }
         PhysRet::Xmm0F64 => descriptor::RetKind::F64,
         PhysRet::RaxBoolU8 => descriptor::RetKind::Bool,
         PhysRet::RaxCharU32 => descriptor::RetKind::Char,
         PhysRet::Void => descriptor::RetKind::Unit,
-    }
+    })
 }
 
 /// Project the neutral plan into a descriptor/3 module (SAME wire
@@ -509,51 +519,105 @@ pub fn descriptor_from_plan(
         FieldKind::U64 => SemScalar::U64,
         FieldKind::F64 => SemScalar::F64,
     };
-    let res_param_kind = |p: &ResKind| match p {
-        ResKind::I32 => descriptor::ParamKind::I32,
-        ResKind::I64 => descriptor::ParamKind::I64,
-        ResKind::Bool => descriptor::ParamKind::Bool,
-        ResKind::ViewText => descriptor::ParamKind::BufViewUtf8,
-        ResKind::OutBytes => descriptor::ParamKind::BufViewBytes,
-        ResKind::BufViewI64 => descriptor::ParamKind::BufViewI64,
-        ResKind::Rec { rec, role, .. } => descriptor::ParamKind::RecView {
-            rec: rec.clone(),
-            view: match role {
-                ViewRole::Const => descriptor::ViewRole::Const,
-                ViewRole::Mut => descriptor::ViewRole::Mut,
-                ViewRole::Out => descriptor::ViewRole::Out,
+    let res_param_kind = |p: &ResKind| -> Result<descriptor::ParamKind, BridgeError> {
+        Ok(match p {
+            ResKind::I32 => descriptor::ParamKind::I32,
+            ResKind::U32 => descriptor::ParamKind::U32,
+            ResKind::I64 => descriptor::ParamKind::I64,
+            ResKind::U64 => descriptor::ParamKind::U64,
+            ResKind::F64 => descriptor::ParamKind::F64,
+            ResKind::Char => descriptor::ParamKind::Char,
+            ResKind::F32 => {
+                return Err(BridgeError(
+                    "descriptor ParamKind does not represent f32 wide scalars".into(),
+                ));
+            }
+            ResKind::Bool => descriptor::ParamKind::Bool,
+            ResKind::ViewText => descriptor::ParamKind::BufViewUtf8,
+            ResKind::ViewBytes
+            | ResKind::RecVal(_)
+            | ResKind::RecPtr { .. }
+            | ResKind::CEnum(_)
+            | ResKind::TypedHandle { .. }
+            | ResKind::GeneralCallback(_) => {
+                return Err(BridgeError(
+                    "descriptor ParamKind does not represent binary byte slices or repr(C)/typed-handle values".into(),
+                ));
+            }
+            ResKind::OutBytes => descriptor::ParamKind::BufViewBytes,
+            ResKind::BufViewI64 => descriptor::ParamKind::BufViewI64,
+            ResKind::Rec { rec, role, .. } => descriptor::ParamKind::RecView {
+                rec: rec.clone(),
+                view: match role {
+                    ViewRole::Const => descriptor::ViewRole::Const,
+                    ViewRole::Mut => descriptor::ViewRole::Mut,
+                    ViewRole::Out => descriptor::ViewRole::Out,
+                },
             },
-        },
-        ResKind::Handle { provider } => descriptor::ParamKind::Handle {
-            provider: provider.clone(),
-        },
-        ResKind::Callback { ctx } => descriptor::ParamKind::CallbackFn {
-            ctx: if *ctx {
-                Some(Box::new(descriptor::ParamKind::I64))
-            } else {
-                None
+            ResKind::Handle { provider } => descriptor::ParamKind::Handle {
+                provider: provider.clone(),
             },
-            item: Box::new(descriptor::ParamKind::I64),
-            ret: Box::new(descriptor::ParamKind::I64),
-        },
+            ResKind::Callback { ctx } => descriptor::ParamKind::CallbackFn {
+                ctx: if *ctx {
+                    Some(Box::new(descriptor::ParamKind::I64))
+                } else {
+                    None
+                },
+                item: Box::new(descriptor::ParamKind::I64),
+                ret: Box::new(descriptor::ParamKind::I64),
+            },
+        })
     };
-    let res_out_param_kind = |r: &ResOut| match r {
-        ResOut::I32 => descriptor::ParamKind::I32,
-        ResOut::Bool => descriptor::ParamKind::Bool,
-        ResOut::I64 => descriptor::ParamKind::I64,
-        ResOut::U64 => descriptor::ParamKind::U64,
-        ResOut::Handle { provider } => descriptor::ParamKind::Handle {
-            provider: provider.clone(),
-        },
+    let res_out_param_kind = |r: &ResOut| -> Result<descriptor::ParamKind, BridgeError> {
+        Ok(match r {
+            ResOut::I32 => descriptor::ParamKind::I32,
+            ResOut::U32 => descriptor::ParamKind::U32,
+            ResOut::Bool => descriptor::ParamKind::Bool,
+            ResOut::I64 => descriptor::ParamKind::I64,
+            ResOut::U64 => descriptor::ParamKind::U64,
+            ResOut::F64 => descriptor::ParamKind::F64,
+            ResOut::Char => descriptor::ParamKind::Char,
+            ResOut::F32
+            | ResOut::Void
+            | ResOut::OwnedStr
+            | ResOut::OwnedBytes
+            | ResOut::RecVal(_)
+            | ResOut::CEnum(_)
+            | ResOut::TypedHandle(_) => {
+                return Err(BridgeError(
+                    "descriptor ParamKind does not represent f32, void, owned buffer, or repr(C)/typed-handle out param"
+                        .into(),
+                ));
+            }
+            ResOut::Handle { provider } => descriptor::ParamKind::Handle {
+                provider: provider.clone(),
+            },
+        })
     };
-    let res_ret_kind = |r: &ResOut| match r {
-        ResOut::I32 => descriptor::RetKind::I32,
-        ResOut::Bool => descriptor::RetKind::Bool,
-        ResOut::I64 => descriptor::RetKind::I64,
-        ResOut::U64 => descriptor::RetKind::U64,
-        ResOut::Handle { provider } => descriptor::RetKind::Handle {
-            provider: provider.clone(),
-        },
+    let res_ret_kind = |r: &ResOut| -> Result<descriptor::RetKind, BridgeError> {
+        Ok(match r {
+            ResOut::I32 => descriptor::RetKind::I32,
+            ResOut::U32 => descriptor::RetKind::U32,
+            ResOut::Bool => descriptor::RetKind::Bool,
+            ResOut::I64 => descriptor::RetKind::I64,
+            ResOut::U64 => descriptor::RetKind::U64,
+            ResOut::F64 => descriptor::RetKind::F64,
+            ResOut::Char => descriptor::RetKind::Char,
+            ResOut::Void => descriptor::RetKind::Unit,
+            ResOut::F32
+            | ResOut::OwnedStr
+            | ResOut::OwnedBytes
+            | ResOut::RecVal(_)
+            | ResOut::CEnum(_)
+            | ResOut::TypedHandle(_) => {
+                return Err(BridgeError(
+                    "descriptor RetKind does not represent f32, owned buffer, or repr(C)/typed-handle returns".into(),
+                ));
+            }
+            ResOut::Handle { provider } => descriptor::RetKind::Handle {
+                provider: provider.clone(),
+            },
+        })
     };
 
     let mut records: Vec<RecordDefOwned> = Vec::new();
@@ -585,20 +649,34 @@ pub fn descriptor_from_plan(
             }
             match &res.form {
                 ResourceForm::Pure { ret } => descriptor::SymbolForm::Pure {
-                    params: res.params.iter().map(res_param_kind).collect(),
-                    ret: res_ret_kind(ret),
+                    params: res
+                        .params
+                        .iter()
+                        .map(res_param_kind)
+                        .collect::<Result<Vec<_>, _>>()?,
+                    ret: res_ret_kind(ret)?,
                 },
                 ResourceForm::Fallible { ctx, out } => descriptor::SymbolForm::Fallible {
                     ctx: *ctx,
-                    params: res.params.iter().map(res_param_kind).collect(),
-                    outs: out.iter().map(res_out_param_kind).collect(),
+                    params: res
+                        .params
+                        .iter()
+                        .map(res_param_kind)
+                        .collect::<Result<Vec<_>, _>>()?,
+                    outs: out
+                        .iter()
+                        .map(res_out_param_kind)
+                        .collect::<Result<Vec<_>, _>>()?,
                 },
             }
         } else {
             match &pf.form {
                 PhysForm::Pure { params, ret } => descriptor::SymbolForm::Pure {
-                    params: params.iter().map(|p| param_kind_of(p.lane)).collect(),
-                    ret: ret_kind_of(*ret),
+                    params: params
+                        .iter()
+                        .map(|p| param_kind_of(p.lane))
+                        .collect::<Result<Vec<_>, _>>()?,
+                    ret: ret_kind_of(*ret)?,
                 },
                 PhysForm::Fallible { ctx, params, outs } => descriptor::SymbolForm::Fallible {
                     ctx: *ctx,
@@ -611,8 +689,11 @@ pub fn descriptor_from_plan(
                                 && !(p.name.starts_with("out") && p.name.ends_with("_ptr"))
                         })
                         .map(|p| param_kind_of(p.lane))
-                        .collect(),
-                    outs: outs.iter().map(|l| param_kind_of(*l)).collect(),
+                        .collect::<Result<Vec<_>, _>>()?,
+                    outs: outs
+                        .iter()
+                        .map(|l| param_kind_of(*l))
+                        .collect::<Result<Vec<_>, _>>()?,
                 },
             }
         };
@@ -1516,6 +1597,12 @@ fn resource_sig_of(
         noescape: true,
         // the typed-peer-only marker lane (S07) is not a source export
         typed_peer: false,
+        wide_scalars: false,
+        owned_bytes: false,
+        repr_c: false,
+        typed_handles: false,
+        structured_error: None,
+        general_callbacks: false,
     })
 }
 

@@ -59,7 +59,21 @@ fn test_a2ts_impl(case: &str) -> AutoResult<()> {
 
 #[test]
 fn test_a2ts_wait_field_keeps_ordinary_property_access() {
-    let source = "fn main() { var obj = { wait: 7 }; obj = { wait: 42 }; print(obj.wait) }";
+    let source = r#"
+type Data { wait int }
+type Wrapped { data Data }
+fn main() {
+    var obj = { wait: 7 }
+    obj = { wait: 42 }
+    let data = Data { wait: 13 }
+    let alias = data
+    let wrapped = Wrapped { data: data }
+    print(obj.wait)
+    print(data.wait)
+    print(alias.wait)
+    print(wrapped.data.wait)
+}
+"#;
     let code = Parser::new(source).parse().unwrap();
     let mut sink = Sink::new("wait_field".into());
     TypeScriptTrans::new("wait_field".into())
@@ -67,8 +81,10 @@ fn test_a2ts_wait_field_keeps_ordinary_property_access() {
         .unwrap();
     let bytes = sink.done().unwrap();
     let ts = std::str::from_utf8(bytes).unwrap();
-    assert!(ts.contains("obj.wait"), "{ts}");
-    assert!(!ts.contains("await obj"), "{ts}");
+    for receiver in ["obj", "data", "alias", "wrapped.data"] {
+        assert!(ts.contains(&format!("{receiver}.wait")), "{ts}");
+        assert!(!ts.contains(&format!("await {receiver}")), "{ts}");
+    }
 }
 
 // === 01_basics ===

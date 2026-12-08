@@ -5,15 +5,8 @@ use ace_foreign_contract::{
 };
 use std::path::{Path, PathBuf};
 
-fn scope(tag: &str) -> PathBuf {
-    let root = std::path::PathBuf::from(
-        std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(|| {
-            std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests")
-        }),
-    )
-    .join(format!("{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    root
+fn scope(tag: &str) -> crate::test_scratch::ScratchDir {
+    crate::test_scratch::ScratchDir::new(tag)
 }
 
 fn fixture() -> PathBuf {

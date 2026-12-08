@@ -85,6 +85,9 @@ pub enum VT {
     U64,
     F32,
     F64,
+    /// PLAN-1307 (FFI-2B): nominal opaque handle type by index into
+    /// [`CollTables::extern_handles`] / [`ResolvedProgram::extern_handles`].
+    ExternHandle(usize),
 }
 
 impl VT {
@@ -110,6 +113,7 @@ impl VT {
             VT::Variant(_) => "variant",
             VT::Function(_) => "function",
             VT::Object(_) => "object",
+            VT::ExternHandle(_) => "extern_handle",
             VT::Nil => "nil",
             VT::Dyn => "Dyn",
             // PLAN-968 scheduler handle types (opaque i32 ids at runtime).
@@ -123,7 +127,12 @@ impl VT {
     /// resource leaf). Copyable element types copy out; owned ones move.
     pub fn is_owned_coll(self, prog: &ResolvedProgram) -> bool {
         match self {
-            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) | VT::Object(_) => true,
+            VT::StrOwned
+            | VT::List(_)
+            | VT::Variant(_)
+            | VT::Function(_)
+            | VT::Object(_)
+            | VT::ExternHandle(_) => true,
             VT::Rec(ri) => record_reaches_resource(ri, &prog.records, &prog.tuples),
             VT::Tuple(ti) => prog
                 .tuples
@@ -1082,6 +1091,13 @@ impl ResolvedProgram {
     }
 }
 
+/// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle (`extern type Foo`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedExternHandle {
+    pub name: String,
+    pub name_span: Span,
+}
+
 pub struct ResolvedProgram {
     /// Stable process-local foreign call slots. Empty means the cold declaration
     /// order. Removed names remain tombstones; additions append without touching
@@ -1106,6 +1122,8 @@ pub struct ResolvedProgram {
     /// PLAN-964 (L-16/L-20): object element types (structural,
     /// deduplicated). `VT::Object(i)` indexes here.
     pub objects: Vec<VT>,
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handles (`VT::ExternHandle(i)`).
+    pub extern_handles: Vec<ResolvedExternHandle>,
     /// PLAN-968: the scheduler task type table (scheduler face only;
     /// `VT::Task(i)`/`VT::Future(i)` index here).
     pub sched_tasks: Vec<SchedTaskType>,
@@ -1203,6 +1221,9 @@ pub struct CollTables {
     /// PLAN-964 (L-16/L-20): object element types (structural,
     /// deduplicated; `VT::Object(i)` indexes here).
     pub objects: Vec<VT>,
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handles (`extern type <Name>`).
+    pub extern_handles: Vec<ResolvedExternHandle>,
+    extern_handle_names: BTreeMap<String, usize>,
 
     /// PLAN-1083: scalar `= N` enums — enum name to (arm, value) pairs;
     /// `Color.Red` resolves as the plain int constant.
@@ -1333,6 +1354,10 @@ impl CollTables {
     /// Rebuild the name index after restoring a saved table (recheck path).
     pub(crate) fn reindex_variant(&mut self, name: &str, idx: usize) {
         self.variant_names.insert(name.to_string(), idx);
+    }
+
+    pub(crate) fn extern_handle_by_name(&self, name: &str) -> Option<usize> {
+        self.extern_handle_names.get(name).copied()
     }
 }
 
@@ -1642,6 +1667,7 @@ pub(crate) fn decl_context_fp(program: &ast::Program, src: &str) -> u64 {
             ast::Item::Task(t) => mix(&src[t.span.start..t.span.end], &mut h),
             // PLAN-1095: node declarations hash by their full region too.
             ast::Item::Node(n) => mix(&src[n.span.start..n.span.end], &mut h),
+            ast::Item::ExternType(et) => mix(&src[et.span.start..et.span.end], &mut h),
             // PLAN-960: module globals never reach the single-module closures
             // cache (the packages binder lowers them to init functions); their
             // declaration text is still part of the context identity.
@@ -1700,6 +1726,7 @@ pub fn resolve_closures_cached(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -1752,6 +1779,7 @@ pub(crate) fn resolve_closures_env(
                 objects: coll.objects,
                 sched_tasks: coll.sched_tasks,
                 age_future: coll.age_future,
+                extern_handles: coll.extern_handles,
             },
             rec_index: ix.rec_index,
             sigs: ix.sigs,
@@ -1836,6 +1864,7 @@ fn resolve_source_program(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -1885,6 +1914,7 @@ pub(crate) fn resolve_with_view_mode(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 /// PLAN-968: resolve a desugared scheduler-surface program with its task
@@ -1910,6 +1940,7 @@ pub fn resolve_with_sched(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2037,6 +2068,7 @@ pub(crate) fn resolve_with_foreign_source(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2075,6 +2107,7 @@ pub(crate) fn resolve_with_sched_foreign_source(
         variants: coll.variants,
         function_types: coll.function_types,
         objects: coll.objects,
+        extern_handles: coll.extern_handles,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
     })
@@ -2114,6 +2147,7 @@ pub fn resolve_text_record_with_foreign(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2156,6 +2190,7 @@ pub fn resolve_with_supply(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2226,6 +2261,7 @@ pub fn validate_foreign_context(
             ast::Item::Task(t) => (t.name.name.as_str(), t.name.span, false),
             // PLAN-1095: node names participate (not callable).
             ast::Item::Node(n) => (n.name.name.as_str(), n.name.span, false),
+            ast::Item::ExternType(et) => (et.name.name.as_str(), et.name.span, false),
             // PLAN-960: module globals are callable-surface declarations for
             // the foreign directory (name/spans only; accessors are not fns).
             ast::Item::Const(c) => (c.name.name.as_str(), c.name.span, false),
@@ -2320,24 +2356,34 @@ pub fn validate_foreign_declarations(
     foreign: &ace_foreign_contract::manual::AdmittedForeign,
     capabilities: &[String],
 ) -> Result<(), Vec<Diagnostic>> {
-    if !capabilities
+    let missing_cap = if !capabilities
         .iter()
         .any(|c| c == ace_foreign_contract::manual::SOURCE_CAP)
-        || foreign
+    {
+        Some(ace_foreign_contract::manual::SOURCE_CAP.to_string())
+    } else {
+        foreign
             .manifest()
             .facts
             .capabilities
             .iter()
-            .any(|c| !capabilities.contains(c))
-    {
+            .find(|c| !capabilities.contains(c))
+            .cloned()
+    };
+    if let Some(missing) = missing_cap {
         let span = names
             .first()
             .map(|(_, span, _)| *span)
             .unwrap_or(Span { start: 0, end: 0 });
+        let msg = if missing == ace_foreign_contract::manual::SOURCE_CAP {
+            "foreign.scalar capability is required".to_string()
+        } else {
+            format!("foreign capability `{missing}` is required")
+        };
         return Err(vec![Diagnostic::new(
             Stage::Bind,
             "source.foreign-capability",
-            "foreign.scalar capability is required",
+            msg,
             span,
         )]);
     }
@@ -2585,6 +2631,24 @@ pub(crate) fn resolve_detailed_in_mode(
                 name_span: t.name.span,
                 fields: Vec::new(),
                 methods: Vec::new(),
+            });
+        } else if let ast::Item::ExternType(et) = item {
+            if rec_index.contains_key(&et.name.name)
+                || coll.extern_handle_names.contains_key(&et.name.name)
+            {
+                diags.push(Diagnostic::new(
+                    Stage::Bind,
+                    "source.duplicate",
+                    format!("type `{}` is declared more than once", et.name.name),
+                    et.name.span,
+                ));
+                continue;
+            }
+            let idx = coll.extern_handles.len();
+            coll.extern_handle_names.insert(et.name.name.clone(), idx);
+            coll.extern_handles.push(ResolvedExternHandle {
+                name: et.name.name.clone(),
+                name_span: et.name.span,
             });
         }
     }
@@ -2925,7 +2989,7 @@ pub(crate) fn resolve_detailed_in_mode(
             // lower to hoisted py_import calls in the script body).
             ast::Item::UsePy(_) => {}
             // PLAN-1095: node declarations declare no ordinary function.
-            ast::Item::Node(_) => {}
+            ast::Item::Node(_) | ast::Item::ExternType(_) => {}
             ast::Item::Type(t) => {
                 for m in &t.methods {
                     fn_receiver.push(m.receiver);
@@ -3244,10 +3308,14 @@ pub(crate) fn resolve_detailed_in_mode(
             // PLAN-939: ONE resource-aware mapping (scalar decls are its
             // special case) — records must exist with the exact nominal
             // closure; the callback closure type is interned here.
-            let sig = match crate::foreign_resources::source_sig(
+            let allow_lists = surface.is_collections();
+            let sig = match crate::foreign_resources::source_sig_full(
                 declaration,
                 &records,
+                &coll.extern_handles,
                 &mut coll.function_types,
+                if allow_lists { Some(&mut coll.lists) } else { None },
+                if allow_lists { Some(&mut coll.variants) } else { None },
             ) {
                 Ok(s) => s,
                 Err((code, message)) => {
@@ -3258,7 +3326,9 @@ pub(crate) fn resolve_detailed_in_mode(
                     // not require every record type to exist in every
                     // module that admits it. Any other mapping failure is
                     // still a hard diagnostic.
-                    if code == crate::foreign_resources::CODE_RECORD {
+                    if code == crate::foreign_resources::CODE_RECORD
+                        || code == crate::foreign_resources::CODE_PROFILE_SUBSET
+                    {
                         continue;
                     }
                     diags.push(Diagnostic::new(
@@ -4240,6 +4310,8 @@ pub struct ForeignContext {
     /// type interned (append-only over the environment's table) — grafted
     /// with the sigs and committed with them.
     pub(crate) function_types: Vec<ClosureFnType>,
+    /// PLAN-1305: list element types (for `List<u8>` bytes foreign lanes).
+    pub(crate) lists: Vec<VT>,
 }
 impl ForeignContext {
     pub fn prepare(
@@ -4286,24 +4358,34 @@ impl ForeignContext {
             sigs.remove(&old.name);
         }
         let mut function_types = env.program.function_types.clone();
+        let mut lists = env.program.lists.clone();
+        let mut variants = env.program.variants.clone();
         for declaration in &declarations {
             let index = slots
                 .iter()
                 .position(|n| n == &declaration.name)
                 .expect("reserved slot");
-            // PLAN-939: the same resource-aware mapping as the cold pass —
-            // INCLUDING subset callability: a record view naming no type in
-            // THIS module is not callable here (the call site resolves as
-            // an unknown function); a whole-surface manifest must not
-            // require every record type in every module that admits it.
-            let sig = match crate::foreign_resources::source_sig(
+            let sig = match crate::foreign_resources::source_sig_full(
                 declaration,
                 &env.program.records,
+                &env.program.extern_handles,
                 &mut function_types,
+                if env.profile.is_collections() {
+                    Some(&mut lists)
+                } else {
+                    None
+                },
+                if env.profile.is_collections() {
+                    Some(&mut variants)
+                } else {
+                    None
+                },
             ) {
                 Ok(s) => s,
                 Err((code, message)) => {
-                    if code == crate::foreign_resources::CODE_RECORD {
+                    if code == crate::foreign_resources::CODE_RECORD
+                        || code == crate::foreign_resources::CODE_PROFILE_SUBSET
+                    {
                         continue;
                     }
                     return Err(vec![Diagnostic::new(
@@ -4333,6 +4415,7 @@ impl ForeignContext {
             slots,
             sigs,
             function_types,
+            lists,
         })
     }
     pub fn validate(&self, env: &CheckedEnv) -> Result<(), Vec<Diagnostic>> {
@@ -4370,12 +4453,14 @@ impl ForeignContext {
                     &mut self.env.program.function_types,
                     &mut self.context.function_types,
                 );
+                std::mem::swap(&mut self.env.program.lists, &mut self.context.lists);
             }
         }
         std::mem::swap(&mut env.program.foreign, &mut self.declarations);
         std::mem::swap(&mut env.program.foreign_slots, &mut self.slots);
         std::mem::swap(&mut env.sigs, &mut self.sigs);
         std::mem::swap(&mut env.program.function_types, &mut self.function_types);
+        std::mem::swap(&mut env.program.lists, &mut self.lists);
         let graft = Graft { env, context: self };
         Ok(f(graft.env))
     }
@@ -4522,6 +4607,7 @@ pub fn resolve_env_with_sched(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -4581,6 +4667,7 @@ pub fn resolve_env_with_supply(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -5115,6 +5202,7 @@ pub(crate) fn resolve_lambda_in_context(
             agg_tmp_counter: 0,
             expr_diverged: false,
             gen_try_finals: Vec::new(),
+            foreign_consume: BTreeMap::new(),
         };
         r.lambda_body(
             params,
@@ -6154,6 +6242,9 @@ fn vt_of_ann_coll(
                 }
                 VT::Variant(coll.variant_by_name(&id.name).expect("checked name"))
             }
+            None if coll.extern_handle_by_name(&id.name).is_some() => {
+                VT::ExternHandle(coll.extern_handle_by_name(&id.name).expect("checked extern handle"))
+            }
             None if id.name == "List" => {
                 // PLAN-118：裸 `List`（无类型实参）按 model_list_type 同款先例
                 // 归 List<Str>——paint_color 内联 fn 的 `pxs List` 形参消费
@@ -6240,10 +6331,20 @@ fn vt_of_ann_coll(
             ("Box", 1) if coll.aggregates_admission => {
                 let elem = vt_of_ann_coll(&args[0], rec_index, coll, diags, TypePos::Local);
                 match elem {
-                    VT::StrOwned | VT::I32 | VT::Bool | VT::Char | VT::I8 | VT::U8 | VT::U32
-                    | VT::I64 | VT::U64 | VT::F32 | VT::F64 | VT::Rec(_) | VT::Variant(_) => {
-                        VT::List(coll.intern_list(elem))
-                    }
+                    VT::StrOwned
+                    | VT::I32
+                    | VT::Bool
+                    | VT::Char
+                    | VT::I8
+                    | VT::U8
+                    | VT::U32
+                    | VT::I64
+                    | VT::U64
+                    | VT::F32
+                    | VT::F64
+                    | VT::Rec(_)
+                    | VT::Variant(_)
+                    | VT::ExternHandle(_) => VT::List(coll.intern_list(elem)),
                     VT::List(_) => reject(
                         diags,
                         VT::I32,
@@ -6307,6 +6408,7 @@ fn vt_of_ann_coll(
                     | VT::F32
                     | VT::F64
                     | VT::Object(_)
+                    | VT::ExternHandle(_)
                     | VT::Dyn
                         if coll.aggregates_admission =>
                     {
@@ -6524,6 +6626,7 @@ pub(crate) fn iter_record_name(elem: VT) -> String {
         VT::Function(f) => format!("f{f}"),
         VT::Tuple(t) => format!("t{t}"),
         VT::Object(o) => format!("o{o}"),
+        VT::ExternHandle(h) => format!("eh{h}"),
         VT::Nil => "nil".to_string(),
         VT::Dyn => "dyn".to_string(),
         VT::I8 => "i8".to_string(),
@@ -6673,6 +6776,8 @@ struct FnResolver<'a, 's> {
     /// Borrow-capturing closures are restricted to direct calls through a
     /// local binding; any value read is an escape.
     borrowed_closure_locals: BTreeSet<LocalRef>,
+    /// PLAN-1307 (`FFI-2B`): per-foreign-callee `consume` parameter flags.
+    foreign_consume: BTreeMap<String, Vec<bool>>,
     /// PLAN-864: active `for-in` iterations — (iterated local, element
     /// type). Method resolution rejects structural modification of the
     /// iterated list inside the body (`source.iterate-mutate`).
@@ -6955,6 +7060,33 @@ fn resolve_fn_reuse<'a, 's>(
             })
             .unwrap_or(false),
         borrowed_closure_locals: BTreeSet::new(),
+        foreign_consume: supply
+            .and_then(|s| s.foreign())
+            .map(|f| {
+                f.source_declarations_ref()
+                    .iter()
+                    .filter_map(|d| {
+                        d.resource().map(|r| {
+                            (
+                                d.name.clone(),
+                                r.params
+                                    .iter()
+                                    .map(|p| {
+                                        matches!(
+                                            p,
+                                            ace_foreign_contract::resource::ResKind::TypedHandle {
+                                                consume: true,
+                                                ..
+                                            }
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         records,
         rec_index,
         coll,
@@ -14824,7 +14956,9 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     fn vt_is_coll_owned(&self, vt: VT) -> bool {
         match vt {
-            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) => true,
+            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) | VT::ExternHandle(_) => {
+                true
+            }
             // PLAN-1035 (F34): a record owns iff its field closure reaches a
             // resource leaf — Str OR List OR Variant OR closure env OR a
             // tuple aggregate carrying one (the Str-only walk was the hole).
@@ -14916,6 +15050,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             | VT::F32
             | VT::F64
             | VT::Object(_)
+            | VT::ExternHandle(_)
             | VT::Dyn
                 if self.coll.aggregates_admission =>
             {
@@ -21539,14 +21674,25 @@ impl<'a, 's> FnResolver<'a, 's> {
             ExprKind::Var(id) => match self.lookup(&id.name) {
                 Some(l) => {
                     if self.moved_locals.contains(&l) {
-                        self.bind_err(
-                            "source.closure-use-after-move",
-                            format!(
-                                "local `{}` was moved into a closure and cannot be used",
-                                id.name
-                            ),
-                            id.span,
-                        );
+                        if matches!(self.locals[l.0].vt, VT::ExternHandle(_)) {
+                            self.bind_err(
+                                "source.handle-use-after-move",
+                                format!(
+                                    "handle local `{}` was consumed and cannot be used",
+                                    id.name
+                                ),
+                                id.span,
+                            );
+                        } else {
+                            self.bind_err(
+                                "source.closure-use-after-move",
+                                format!(
+                                    "local `{}` was moved into a closure and cannot be used",
+                                    id.name
+                                ),
+                                id.span,
+                            );
+                        }
                     }
                     if self.borrowed_closure_locals.contains(&l) {
                         self.bind_err(
@@ -25231,9 +25377,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // Dyn 按对侧具体类型 DYN_TAKE（Eq/Ne 判空已分流；结果型
                     // 运算随对侧类型参与统一）。
                     if l.vt == VT::Dyn && r.vt != VT::Dyn && r.vt != VT::Unit {
-                        l = Self::coerce_dynamic(l, r.vt);
+                        l = self.coerce_expected_dynamic(l, r.vt);
                     } else if r.vt == VT::Dyn && l.vt != VT::Dyn && l.vt != VT::Unit {
-                        r = Self::coerce_dynamic(r, l.vt);
+                        r = self.coerce_expected_dynamic(r, l.vt);
                     }
                     if self.profile.is_auto_language() && matches!(op, BinOp::Eq | BinOp::Ne) {
                         if let Some(guard) = self
@@ -25291,9 +25437,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                         l = Self::coerce_dynamic(l, ty);
                         r = Self::coerce_dynamic(r, ty);
                     } else if l.vt == VT::Dyn {
-                        l = Self::coerce_dynamic(l, r.vt);
+                        l = self.coerce_expected_dynamic(l, r.vt);
                     } else if r.vt == VT::Dyn {
-                        r = Self::coerce_dynamic(r, l.vt);
+                        r = self.coerce_expected_dynamic(r, l.vt);
                     }
                     // PLAN-964 (L-22): Eq/Ne over an owned text value and a
                     // string literal — the literal defaults to the borrow
@@ -26449,6 +26595,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 let auto_opt_to_int = self.profile.is_auto_language()
                     && !self.coll.legacy_age_widget_at(span)
+                    && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                     && name.name == "to_int"
                     && args.is_empty()
                     && to_word.is_none()
@@ -26529,6 +26676,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
             if self.profile.is_auto_language()
                 && !self.coll.legacy_age_widget_at(span)
+                && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                 && recv.vt.is_text()
                 && name.name == "to_int"
                 && args.is_empty()
@@ -28374,6 +28522,23 @@ impl<'a, 's> FnResolver<'a, 's> {
                 &rargs,
                 call_span,
             );
+            if let Some(consume_flags) = self.foreign_consume.get(&callee.name) {
+                for (i, a) in rargs.iter_mut().enumerate() {
+                    let pos = if a.name.is_some() {
+                        sig.param_names
+                            .iter()
+                            .position(|n| Some(n) == a.name.as_ref().map(|x| &x.name))
+                    } else {
+                        Some(i)
+                    };
+                    if pos.is_some_and(|p| consume_flags.get(p).copied() == Some(true)) {
+                        if let RExprKind::ReadLocal(l) = a.value.kind {
+                            self.moved_locals.insert(l);
+                            a.moved = true;
+                        }
+                    }
+                }
+            }
             return ResolvedExpr {
                 span: call_span,
                 vt: self.node_ty(call_span, sig.result),

@@ -402,13 +402,29 @@ fn checked_guard(expr: &Expr) -> Option<bool> {
         return None;
     };
     if matches!(op, BinOp::And | BinOp::Or) {
-        let left = checked_guard(lhs)?;
-        let right = checked_guard(rhs)?;
-        return Some(if *op == BinOp::And {
-            left && right
-        } else {
-            left || right
-        });
+        let left = checked_guard(lhs);
+        let right = checked_guard(rhs);
+        return match op {
+            BinOp::And => {
+                if left == Some(false) || right == Some(false) {
+                    Some(false)
+                } else if left == Some(true) && right == Some(true) {
+                    Some(true)
+                } else {
+                    None
+                }
+            }
+            BinOp::Or => {
+                if left == Some(true) || right == Some(true) {
+                    Some(true)
+                } else if left == Some(false) && right == Some(false) {
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
     }
     let ExprKind::StrLit(track) = &rhs.kind else {
         return None;
@@ -6025,6 +6041,7 @@ pub(crate) fn handler_check_fn(
             channels: &h.channel_calls,
             span: h.span,
             allow_outbound: true,
+            owner_ordinal: Some(handler_index),
         },
     )
 }
@@ -6052,6 +6069,7 @@ pub(crate) fn watch_check_fn(
             channels: &[],
             span: row.span,
             allow_outbound: false,
+            owner_ordinal: None,
         },
     )
     .ok_or_else(|| {
@@ -6070,6 +6088,7 @@ struct Behavior<'a> {
     channels: &'a [ComponentChannelCall],
     span: Span,
     allow_outbound: bool,
+    owner_ordinal: Option<usize>,
 }
 
 fn strip_store_call_markers(stmts: &mut Vec<Stmt>, seq: &mut usize) {
@@ -6279,7 +6298,7 @@ fn behavior_check_fn(
         allow_focus: has_focus,
         allow_navigation: has_navigation,
         emit_send_as_call: package_lists,
-        owner_ordinal: Some(handler_index),
+        owner_ordinal: behavior.owner_ordinal,
         ..Default::default()
     };
     if has_outbound {
@@ -8855,6 +8874,7 @@ fn hidden_name_conflict(items: &[Item]) -> Option<Diagnostic> {
             Item::Store(s) => Some(&s.name),
             Item::Task(t) => Some(&t.name),
             Item::Node(n) => Some(&n.name),
+            Item::ExternType(et) => Some(&et.name),
             Item::UseRs(_) => None,
             Item::UsePy(_) => None,
         };

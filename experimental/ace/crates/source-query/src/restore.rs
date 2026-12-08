@@ -135,6 +135,7 @@ pub fn restore_bind(
             // PLAN-967 F0: the import frontdoor declares no function.
             Item::UseRs(_) => {}
             Item::UsePy(_) => {}
+            Item::ExternType(_) => {}
             Item::Enum(_) => {
                 return Err(RestoreError::Profile {
                     what: "enum declaration",
@@ -154,6 +155,7 @@ pub fn restore_bind(
                 variants: Vec::new(),
                 function_types: Vec::new(),
                 objects: Vec::new(),
+                            extern_handles: Vec::new(),
                             sched_tasks: Vec::new(),
                             age_future: false,
             },

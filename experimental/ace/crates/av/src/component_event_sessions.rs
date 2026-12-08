@@ -97,6 +97,52 @@ pub enum EventOutcome {
     Duplicate,
 }
 
+/// PLAN-024 (AutoScape Phase 4): 可序列化组件事件程序 ABC 字节码束版本。
+pub const COMPONENT_EVENT_BYTECODE_VERSION: &str = "ace.event-session.abc.v1";
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ComponentEventBytecodeUnit {
+    pub name: String,
+    pub owner_schema: String,
+    pub owner_module: String,
+    pub abc_bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ComponentEventBytecodeGlobal {
+    pub name: String,
+    pub ty: ace_av_core::mir::TypeIdx,
+    pub mutable: bool,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ComponentEventBytecodeHandler {
+    pub msg: String,
+    pub def_id: String,
+    pub payload: Vec<String>,
+    pub assigns: Vec<String>,
+    pub reads: Vec<String>,
+}
+
+/// 可离线传输、零 `.at` 源码的组件事件字节码程序包。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ComponentEventBytecodeBundle {
+    pub format_version: String,
+    pub module_path: String,
+    pub units: Vec<ComponentEventBytecodeUnit>,
+    pub globals: Vec<ComponentEventBytecodeGlobal>,
+    pub fields: Vec<(String, String)>,
+    pub handlers: Vec<ComponentEventBytecodeHandler>,
+    pub cell_of_field: Vec<usize>,
+    pub init_def_id: String,
+    pub seed_def_id: String,
+    pub text_def_ids: Vec<String>,
+    pub list_fields: Vec<bool>,
+    pub absent_handlers: Vec<(String, String)>,
+    pub texts_available: bool,
+    pub texts_unavailable_reason: Option<String>,
+}
+
 /// 编译一次、可开多个独立会话的组件事件程序。
 pub struct ComponentEventSessionProgram {
     src: String,
@@ -385,6 +431,158 @@ impl ComponentEventSessionProgram {
 
     pub fn module_path(&self) -> &str {
         &self.module_path
+    }
+
+    /// 导出可独立分发的纯 ABC 字节码程序包（不含任何 `.at` 源码）。
+    pub fn to_abc_bundle(&self) -> Result<ComponentEventBytecodeBundle, String> {
+        let wire = crate::wire::WireCodec::LegacyAbc;
+        let mut units = Vec::with_capacity(self.codes.len());
+        for fc in &self.codes {
+            let module = fc.unit().module();
+            let abc_bytes = wire
+                .encode(module)
+                .map_err(|e| format!("encode AVAB unit `{}`: {e:?}", fc.name()))?;
+            units.push(ComponentEventBytecodeUnit {
+                name: fc.name().to_string(),
+                owner_schema: module.owner.schema.clone(),
+                owner_module: module.owner.module.clone(),
+                abc_bytes,
+            });
+        }
+        Ok(ComponentEventBytecodeBundle {
+            format_version: COMPONENT_EVENT_BYTECODE_VERSION.to_string(),
+            module_path: self.module_path.clone(),
+            units,
+            globals: self
+                .globals
+                .iter()
+                .map(|g| ComponentEventBytecodeGlobal {
+                    name: g.name.clone(),
+                    ty: g.ty,
+                    mutable: g.mutable,
+                })
+                .collect(),
+            fields: self.fields.clone(),
+            handlers: self
+                .handlers
+                .iter()
+                .map(|h| ComponentEventBytecodeHandler {
+                    msg: h.msg.clone(),
+                    def_id: h.def_id.clone(),
+                    payload: h.payload.clone(),
+                    assigns: h.assigns.clone(),
+                    reads: h.reads.clone(),
+                })
+                .collect(),
+            cell_of_field: self.cell_of_field.clone(),
+            init_def_id: self.init_def_id.clone(),
+            seed_def_id: self.seed_def_id.clone(),
+            text_def_ids: self.text_def_ids.clone(),
+            list_fields: self.list_fields.clone(),
+            absent_handlers: self.absent_handlers.clone(),
+            texts_available: self.texts_available,
+            texts_unavailable_reason: self.texts_unavailable_reason.clone(),
+        })
+    }
+
+    /// 从纯 ABC 字节码程序包装载并校验可执行会话程序（零源码编译、`compile_count = 0`）。
+    pub fn from_abc_bundle(bundle: &ComponentEventBytecodeBundle) -> Result<Self, String> {
+        if bundle.format_version != COMPONENT_EVENT_BYTECODE_VERSION {
+            return Err(format!(
+                "unsupported event bytecode bundle format `{}`",
+                bundle.format_version
+            ));
+        }
+        if bundle.units.is_empty() {
+            return Err("empty event bytecode unit bundle".to_string());
+        }
+        if bundle.cell_of_field.len() != bundle.fields.len() {
+            return Err(format!(
+                "bytecode bundle field/cell mismatch: {} fields vs {} cells",
+                bundle.fields.len(),
+                bundle.cell_of_field.len()
+            ));
+        }
+        if bundle.list_fields.len() != bundle.fields.len() {
+            return Err(format!(
+                "bytecode bundle field/list mismatch: {} fields vs {} list flags",
+                bundle.fields.len(),
+                bundle.list_fields.len()
+            ));
+        }
+        for &idx in &bundle.cell_of_field {
+            if idx >= bundle.globals.len() {
+                return Err(format!(
+                    "bytecode bundle cell index {idx} out of bounds for {} globals",
+                    bundle.globals.len()
+                ));
+            }
+        }
+        let wire = crate::wire::WireCodec::LegacyAbc;
+        let mut codes = Vec::with_capacity(bundle.units.len());
+        for unit in &bundle.units {
+            if !(unit.abc_bytes.starts_with(b"AVAB")
+                || unit.abc_bytes.starts_with(b"AVAD")
+                || unit.abc_bytes.starts_with(b"AVAU"))
+            {
+                return Err(format!(
+                    "unit `{}` missing ABC magic (AVAB/AVAD/AVAU)",
+                    unit.name
+                ));
+            }
+            let mut decoded = wire
+                .decode(&unit.abc_bytes)
+                .map_err(|e| format!("decode ABC unit `{}`: {e:?}", unit.name))?;
+            decoded.module.owner.schema = unit.owner_schema.clone();
+            decoded.module.owner.module = unit.owner_module.clone();
+            let loaded = wire
+                .admit_bytes(&unit.abc_bytes, &decoded.module.owner)
+                .map_err(|e| format!("admit ABC unit `{}`: {e:?}", unit.name))?;
+            codes.push(Arc::new(
+                FunctionCode::admit_unit(loaded, 0)
+                    .map_err(|e| format!("admit FunctionCode `{}`: {e}", unit.name))?,
+            ));
+        }
+        let globals = bundle
+            .globals
+            .iter()
+            .map(|g| ace_av_core::mir::MirGlobal {
+                name: g.name.clone(),
+                ty: g.ty,
+                mutable: g.mutable,
+            })
+            .collect();
+        let handlers = bundle
+            .handlers
+            .iter()
+            .map(|h| HandlerEntry {
+                msg: h.msg.clone(),
+                def_id: h.def_id.clone(),
+                payload: h.payload.clone(),
+                assigns: h.assigns.clone(),
+                reads: h.reads.clone(),
+            })
+            .collect();
+        Ok(Self {
+            src: String::new(),
+            module_path: bundle.module_path.clone(),
+            codes,
+            globals,
+            fields: bundle.fields.clone(),
+            handlers,
+            cell_of_field: bundle.cell_of_field.clone(),
+            init_def_id: bundle.init_def_id.clone(),
+            seed_def_id: bundle.seed_def_id.clone(),
+            text_def_ids: bundle.text_def_ids.clone(),
+            list_fields: bundle.list_fields.clone(),
+            absent_handlers: bundle.absent_handlers.clone(),
+            hir_profile: ace_core::source::SourceProfile::TextRecord,
+            texts_available: bundle.texts_available && !bundle.text_def_ids.is_empty(),
+            texts_unavailable_reason: bundle.texts_unavailable_reason.clone(),
+            compile_count: 0,
+            links: std::sync::atomic::AtomicU64::new(0),
+            next_generation: std::sync::atomic::AtomicU64::new(1),
+        })
     }
 
     /// 字段（名, 类型拼写）声明序。
@@ -1425,5 +1623,48 @@ node DesktopShell {
             sess.read_state("hit").expect("read hit"),
             Some(ComponentFieldValue::Bool(false))
         );
+    }
+
+    #[test]
+    fn abc_bundle_roundtrip_zero_source_compile() {
+        let src = r#"
+node Counter {
+    model { var count int = 0 }
+    msg Msg { Inc }
+    view {
+        text "ASE M0 Counter"
+        button "+" onclick: .Inc
+    }
+    on {
+        .Inc -> { .count = .count + 1 }
+    }
+}
+"#;
+        let compiled = ComponentEventSessionProgram::compile(
+            src,
+            "counter/main.at",
+            LegacyWidgetAlias::Reject,
+        )
+        .expect("compile source");
+        let bundle = compiled.to_abc_bundle().expect("export abc bundle");
+        let json = serde_json::to_vec(&bundle).expect("serialize bundle");
+        let decoded: ComponentEventBytecodeBundle =
+            serde_json::from_slice(&json).expect("deserialize bundle");
+        let admitted = ComponentEventSessionProgram::from_abc_bundle(&decoded)
+            .expect("admit pure abc bundle");
+        assert_eq!(admitted.compile_count, 0);
+
+        let mut sess = admitted.open_session(&[]).expect("open abc session");
+        assert_eq!(sess.read_texts().expect("read_texts"), vec!["ASE M0 Counter".to_string()]);
+        sess.dispatch("Inc", &[]).expect("dispatch Inc");
+        assert_eq!(
+            sess.read_state("count").expect("read count"),
+            Some(ComponentFieldValue::Int(1))
+        );
+
+        let mut tampered = decoded;
+        let last = tampered.units[0].abc_bytes.len() - 1;
+        tampered.units[0].abc_bytes[last] ^= 0xFF;
+        assert!(ComponentEventSessionProgram::from_abc_bundle(&tampered).is_err());
     }
 }

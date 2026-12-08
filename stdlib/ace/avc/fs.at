@@ -19,3 +19,9 @@ pub spec fn avc_file_seek(offset_str str, handle int) int
 pub spec fn avc_file_flush(tag str, handle int) int
 pub spec fn avc_file_close(tag str, handle int) int
 pub spec fn avc_file_rename(src_dst str) int
+
+// PLAN-1305 (FFI-1C): Owned Str & Raw Binary Bytes direct file I/O.
+pub spec fn avc_file_rename2(src str, dst str) int
+pub spec fn avc_file_read_str(path str) Str
+pub spec fn avc_file_write_bytes(path str, data List<u8>) int
+pub spec fn avc_file_read_bytes(path str) List<u8>

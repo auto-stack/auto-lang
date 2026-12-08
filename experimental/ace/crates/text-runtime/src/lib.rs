@@ -1257,6 +1257,68 @@ pub extern "system" fn ac_rt_own_from_lit(
     }
 }
 
+/// PLAN-1305 (`FFI-1C`): C-ABI transfer buffer for foreign owned `Str` and
+/// raw `Bytes` returns.
+#[repr(C)]
+pub struct AceOwnedBuf {
+    pub ptr: *mut u8,
+    pub len: u64,
+    pub cap: u64,
+    pub drop_fn: Option<unsafe extern "system" fn(*mut u8, u64, u64)>,
+}
+
+struct OwnedBufDropGuard(*mut AceOwnedBuf);
+impl Drop for OwnedBufDropGuard {
+    fn drop(&mut self) {
+        ace_foreign_owned_buf_drop(self.0);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn ace_foreign_owned_buf_drop(buf: *mut AceOwnedBuf) {
+    if buf.is_null() {
+        return;
+    }
+    unsafe {
+        if let Some(df) = (*buf).drop_fn.take() {
+            df((*buf).ptr, (*buf).len, (*buf).cap);
+        }
+        (*buf).ptr = core::ptr::null_mut();
+        (*buf).len = 0;
+        (*buf).cap = 0;
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn ace_foreign_owned_str_adopt(
+    buf: *mut AceOwnedBuf,
+    out_len: *mut i32,
+) -> *mut u8 {
+    if buf.is_null() {
+        rt_fail(ERR_INVALID_UTF8);
+        unsafe { write_volatile(out_len, ERR_INVALID_UTF8) };
+        return core::ptr::null_mut();
+    }
+    let _guard = OwnedBufDropGuard(buf);
+    let (ptr, len) = unsafe { ((*buf).ptr, (*buf).len) };
+    if len > i32::MAX as u64 {
+        rt_fail(ERR_LEN_TOO_LARGE);
+        unsafe { write_volatile(out_len, ERR_LEN_TOO_LARGE) };
+        return core::ptr::null_mut();
+    }
+    if len > 0 && ptr.is_null() {
+        rt_fail(ERR_INVALID_UTF8);
+        unsafe { write_volatile(out_len, ERR_INVALID_UTF8) };
+        return core::ptr::null_mut();
+    }
+    if len > 0 && utf8_check(ptr, len as u32).is_err() {
+        rt_fail(ERR_INVALID_UTF8);
+        unsafe { write_volatile(out_len, ERR_INVALID_UTF8) };
+        return core::ptr::null_mut();
+    }
+    ac_rt_own_from_lit(ptr, len as i32, out_len)
+}
+
 // ---------------------------------------------------------------------------
 // ABI-D / ABI-E: record view / record mut / record out-return
 // Rec1 layout (frozen): flag: bool @0, count: i32 @4, tag: char(u32) @8,

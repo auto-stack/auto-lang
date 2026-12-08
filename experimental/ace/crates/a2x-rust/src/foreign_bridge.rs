@@ -17,6 +17,7 @@ enum OutMap {
     Bool,
     I64Checked,
     U64Checked,
+    Unsupported,
 }
 
 fn map_out(out: &ResOut) -> (&'static str, OutMap) {
@@ -25,6 +26,16 @@ fn map_out(out: &ResOut) -> (&'static str, OutMap) {
         ResOut::Bool => ("u8", OutMap::Bool),
         ResOut::I64 | ResOut::Handle { .. } => ("i64", OutMap::I64Checked),
         ResOut::U64 => ("u64", OutMap::U64Checked),
+        ResOut::U32
+        | ResOut::F32
+        | ResOut::F64
+        | ResOut::Char
+        | ResOut::Void
+        | ResOut::OwnedStr
+        | ResOut::OwnedBytes
+        | ResOut::RecVal(_)
+        | ResOut::CEnum(_)
+        | ResOut::TypedHandle(_) => ("", OutMap::Unsupported),
     }
 }
 
@@ -106,12 +117,18 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
     let (ret_c, wrap_ret, fallible, out_c, out_map) = match &res.form {
         ResourceForm::Pure { ret } => {
             let (c_ty, map) = map_out(ret);
+            if matches!(map, OutMap::Unsupported) {
+                return Err(reject("a return lane outside the A2R bridge domain"));
+            }
             let w_ty = if matches!(map, OutMap::Bool) { "bool" } else { "i32" };
             (c_ty, w_ty, false, "", map)
         }
         ResourceForm::Fallible { out: None, .. } => ("i32", "i32", true, "", OutMap::None),
         ResourceForm::Fallible { out: Some(out), .. } => {
             let (c_ty, map) = map_out(out);
+            if matches!(map, OutMap::Unsupported) {
+                return Err(reject("an out lane outside the A2R bridge domain"));
+            }
             let w_ty = if matches!(map, OutMap::Bool) { "bool" } else { "i32" };
             extern_params.push(format!("out: *mut {c_ty}"));
             call_args.push("&mut out".to_string());
@@ -149,6 +166,7 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
             OutMap::I64Checked | OutMap::U64Checked => format!(
                 "    let mut out: {out_c} = 0;\n    let status = unsafe {{ {symbol}({call_list}) }};\n    if status != 0 {{ return Err(AutoTrap::Foreign(status)); }}\n    i32::try_from(out).map_err(|_| AutoTrap::Overflow)"
             ),
+            OutMap::Unsupported => unreachable!(),
         };
         out.push_str(&format!(
             "pub fn {wrapper_name}({wrapper_sig}) -> A2xResult<{wrap_ret}> {{\n{body}\n}}\n"
@@ -161,6 +179,7 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
             OutMap::I64Checked | OutMap::U64Checked => format!(
                 "    let v = unsafe {{ {symbol}({call_list}) }};\n    i32::try_from(v).map_err(|_| AutoTrap::Overflow)"
             ),
+            OutMap::Unsupported => unreachable!(),
         };
         out.push_str(&format!(
             "pub fn {wrapper_name}({wrapper_sig}) -> A2xResult<{wrap_ret}> {{\n{body}\n}}\n"

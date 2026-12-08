@@ -1228,18 +1228,7 @@ mod request_budget_tests {
     #[test]
     fn source_step_runs_original_hot_collector_and_reports_its_actual_receipt() {
         use ace_artifacts::{codec::ChunkKind, identity::QueryKey, store::PutRequest};
-        let dir =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!(
-                "source-worker-gc-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
+        let dir = crate::test_scratch::ScratchDir::new("source-worker-gc");
         let store = ManagedStore::open(&dir).unwrap();
         let layer = crate::cache::LAYER_OBJECT_V01;
         let mut kept = String::new();

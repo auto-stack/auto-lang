@@ -494,6 +494,19 @@ pub(crate) fn bind_packages_age_mode(
     scenario: &crate::source::age_component::ComponentScenario,
     runtime_state: bool,
 ) -> Result<PackagedAge, PackageDiagnostic> {
+    let default_filter = crate::source::age_package::WidgetRuntimeFilter::EagerAll;
+    bind_packages_age_mode_filtered(inputs, entry, caps, budget, scenario, runtime_state, &default_filter)
+}
+
+pub(crate) fn bind_packages_age_mode_filtered(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    scenario: &crate::source::age_component::ComponentScenario,
+    runtime_state: bool,
+    runtime_filter: &crate::source::age_package::WidgetRuntimeFilter,
+) -> Result<PackagedAge, PackageDiagnostic> {
     let mut collected: Vec<PackagedAgeComponent> = Vec::new();
     let mut widget_refs = crate::source::age_package::AgeWidgetRefs::new();
     let mut runtime_components = Vec::new();
@@ -508,6 +521,7 @@ pub(crate) fn bind_packages_age_mode(
             components: &mut collected,
             widget_refs: &mut widget_refs,
             runtime_components: runtime_state.then_some(&mut runtime_components),
+            runtime_filter,
         }),
         None,
         None,
@@ -545,6 +559,7 @@ struct AgeBindingOutput<'a> {
     components: &'a mut Vec<PackagedAgeComponent>,
     widget_refs: &'a mut crate::source::age_package::AgeWidgetRefs,
     runtime_components: Option<&'a mut Vec<crate::source::age_package::AgeWidgetRuntimeComponent>>,
+    runtime_filter: &'a crate::source::age_package::WidgetRuntimeFilter,
 }
 
 /// PLAN-981：一个模块里的 AGE 组件候选（未受信）+ 其隐藏求值函数名。
@@ -1138,29 +1153,92 @@ fn bind_packages_face_with(
     // 序）。逐模块做会误拒跨模块定向（UI058 T-05 实测：两模块各一个 node 时
     // `ForNode{1}` 报 "package declares 1 component(s)"）。
     if let Some(out) = age_out.as_mut() {
-        if out.runtime_components.is_some() {
-            crate::source::age_package::text_input::bind(out.components);
-            // PLAN-1176: synthesize checked handlers for inline view event
-            // lambdas (`oninput: () => { ... }`, `onclick: () => { ... }`)
-            // before `bind_widget_packages` and `add_widget_runtime_state`.
-            for component in out.components.iter_mut() {
-                crate::source::age_component::synthesize_view_lambda_handlers(&mut component.node);
+        let single_handler_mode = matches!(
+            out.runtime_filter,
+            crate::source::age_package::WidgetRuntimeFilter::SingleHandler { .. }
+        );
+        if !single_handler_mode {
+            if out.runtime_components.is_some() {
+                crate::source::age_package::text_input::bind(out.components);
+                // PLAN-1176: synthesize checked handlers for inline view event
+                // lambdas (`oninput: () => { ... }`, `onclick: () => { ... }`)
+                // before `bind_widget_packages` and `add_widget_runtime_state`.
+                for component in out.components.iter_mut() {
+                    crate::source::age_component::synthesize_view_lambda_handlers(&mut component.node);
+                }
             }
+            let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
+            let sites = crate::source::age_package::widget_lists::bind(
+                out.components, &mut units, entry, scenario, &available_packages,
+            )?;
+            if let Some(d) = check_scenario_dispatch_declarations(out.components, scenario) {
+                return Err(d);
+            }
+            *out.widget_refs = crate::source::age_package::bind_widget_packages(
+                out.components, &mut units, entry, scenario, &sites, &available_packages,
+            )?;
         }
-        let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
-        let sites = crate::source::age_package::widget_lists::bind(
-            out.components, &mut units, entry, scenario, &available_packages,
-        )?;
-        if let Some(d) = check_scenario_dispatch_declarations(out.components, scenario) {
-            return Err(d);
-        }
-        *out.widget_refs = crate::source::age_package::bind_widget_packages(
-            out.components, &mut units, entry, scenario, &sites, &available_packages,
-        )?;
         if let Some(runtime) = out.runtime_components.as_mut() {
             **runtime = crate::source::age_package::add_widget_runtime_state(
-                out.components, &mut units, out.widget_refs, entry,
+                out.components,
+                &mut units,
+                out.widget_refs,
+                entry,
+                out.runtime_filter,
             )?;
+        }
+        match out.runtime_filter {
+            crate::source::age_package::WidgetRuntimeFilter::EagerAll => {}
+            crate::source::age_package::WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => {
+                // Prune `hv_*` check fns for deferred/omitted handlers (runtime transitions check eagerly emitted ones).
+                let mut drop_hv: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+                for (node_index, component) in out.components.iter().enumerate() {
+                    let key = (component.module.clone(), component.node.name.name.clone());
+                    let keep = eager_handlers.get(&key);
+                    let set = drop_hv.entry(component.module.clone()).or_default();
+                    for (hi, h) in component.node.handlers.iter().enumerate() {
+                        if !h.msg.starts_with("__") && !keep.is_some_and(|k| k.contains(&h.msg)) {
+                            set.insert(format!(
+                                "{}{}_{}",
+                                crate::source::age_package::AGE_PACKAGE_HANDLER_PREFIX,
+                                node_index,
+                                hi
+                            ));
+                        }
+                    }
+                }
+                for (mod_key, names) in drop_hv {
+                    if let Some(unit) = units.get_mut(&mod_key) {
+                        unit.program.items.retain(|item| {
+                            !matches!(item, Item::Fn(f) if names.contains(&f.name.name))
+                        });
+                    }
+                }
+            }
+            crate::source::age_package::WidgetRuntimeFilter::SingleHandler { .. } => {
+                out.widget_refs.clear();
+                for comp in out.components.iter_mut() {
+                    comp.text_fns.clear();
+                    comp.scene_fns.clear();
+                    comp.node.view.scene_components.clear();
+                }
+                let hidden = crate::source::age_package::AGE_PACKAGE_HIDDEN_PREFIX;
+                let keep_prefixes = [
+                    format!("{hidden}runtime_handler_"),
+                    format!("{hidden}runtime_model_"),
+                    format!("{hidden}state_"),
+                    format!("{hidden}list_state_"),
+                    format!("{hidden}data_state_"),
+                ];
+                for unit in units.values_mut() {
+                    unit.program.items.retain(|item| match item {
+                        Item::Fn(f) if f.name.name.starts_with(hidden) => keep_prefixes
+                            .iter()
+                            .any(|p| f.name.name.starts_with(p)),
+                        _ => true,
+                    });
+                }
+            }
         }
     }
     let source_inputs;
@@ -1987,7 +2065,7 @@ fn bind_package_syntax_inner(
                 // PLAN-1095: the node declaration is a domain fact consumed
                 // by the age producer; the package binding skips it (no
                 // ordinary symbol to declare or rewrite).
-                Item::Node(_) => continue,
+                Item::Node(_) | Item::ExternType(_) => continue,
             };
             if all.insert(name.name.clone(), span).is_some()
                 || unit.imports.iter().any(|i| i.bound_name() == name.name)
@@ -2005,7 +2083,7 @@ fn bind_package_syntax_inner(
                 Item::Const(_) => d.consts.insert(name.name, span),
                 Item::Store(_) => d.stores.insert(name.name, span),
                 Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) => unreachable!(),
-                Item::Node(_) => None,
+                Item::Node(_) | Item::ExternType(_) => None,
             };
         }
         decls.insert(key.clone(), d);
@@ -2872,7 +2950,7 @@ fn bind_package_syntax_inner(
                 }
                 // PLAN-1095: a node declaration is allowed in an ordinary
                 // Auto package module (domain fact; no ordinary symbols).
-                Item::Node(_) => {}
+                Item::Node(_) | Item::ExternType(_) => {}
                 Item::Fn(original) => {
                     if admit_meta
                         && crate::source::meta_intrinsic(&original.name.name).is_some()
@@ -7483,7 +7561,7 @@ fn assemble_unit(
         match item {
             // PLAN-967 F0: impl segments never carry the frontdoor item.
             // PLAN-968: nor task declarations (single-module scheduler face).
-            Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) | Item::Node(_) => {}
+            Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) | Item::Node(_) | Item::ExternType(_) => {}
             Item::Fn(f) => {
                 let name = f.name.name.clone();
                 if let Some(req) = unfilled.remove(&name) {
@@ -8489,6 +8567,13 @@ fn shift_item(item: Item, offset: usize) -> Item {
             n.span.start += offset;
             n.span.end += offset;
             Item::Node(n)
+        }
+        Item::ExternType(mut et) => {
+            et.name.span.start += offset;
+            et.name.span.end += offset;
+            et.span.start += offset;
+            et.span.end += offset;
+            Item::ExternType(et)
         }
     }
 }

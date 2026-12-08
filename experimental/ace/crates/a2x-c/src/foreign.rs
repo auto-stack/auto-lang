@@ -93,9 +93,16 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
     let ret_c = match &res.form {
         ResourceForm::Pure { ret } => match ret {
             ResOut::I32 => "int32_t".to_string(),
+            ResOut::U32 => "uint32_t".to_string(),
             ResOut::Bool => "uint8_t".to_string(),
-            ResOut::I64 | ResOut::Handle { .. } => "long long".to_string(),
+            ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => "long long".to_string(),
             ResOut::U64 => "unsigned long long".to_string(),
+            ResOut::F32 => "float".to_string(),
+            ResOut::F64 => "double".to_string(),
+            ResOut::Char => "uint32_t".to_string(),
+            ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => "void".to_string(),
+            ResOut::RecVal(def) => def.name.clone(),
+            ResOut::CEnum(def) => def.name.clone(),
         },
         ResourceForm::Fallible { .. } => "int32_t".to_string(),
     };
@@ -130,7 +137,7 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 ViewRole::Const => push(&mut out, &format!("const {rec} *")),
                 ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{rec} *")),
             },
-            ResKind::Handle { .. } => push(&mut out, "long long"),
+            ResKind::Handle { .. } | ResKind::TypedHandle { .. } => push(&mut out, "long long"),
             // PLAN-939 S07 typed-peer lanes (never in a checked-source
             // deck; the spellings are their real physical C forms).
             ResKind::BufViewI64 => {
@@ -138,7 +145,28 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 push(&mut out, "uint64_t");
             }
             ResKind::I64 => push(&mut out, "long long"),
+            ResKind::U32 => push(&mut out, "uint32_t"),
+            ResKind::U64 => push(&mut out, "unsigned long long"),
+            ResKind::F32 => push(&mut out, "float"),
+            ResKind::F64 => push(&mut out, "double"),
+            ResKind::Char => push(&mut out, "uint32_t"),
+            ResKind::ViewBytes => {
+                push(&mut out, "const uint8_t *");
+                push(&mut out, "uint64_t");
+            }
             ResKind::Callback { .. } => push(&mut out, "long long (*cb)(long long, long long)"),
+            ResKind::GeneralCallback(cb) => {
+                push(&mut out, "void (*cb)(void)");
+                if cb.userdata_pos.is_some() {
+                    push(&mut out, "void *");
+                }
+            }
+            ResKind::RecVal(def) => push(&mut out, &def.name),
+            ResKind::CEnum(def) => push(&mut out, &def.name),
+            ResKind::RecPtr { def, role } => match role {
+                ViewRole::Const => push(&mut out, &format!("const {} *", def.name)),
+                ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{} *", def.name)),
+            },
         }
     }
     if let ResourceForm::Fallible {
@@ -146,11 +174,20 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
     } = &res.form
     {
         let c = match lane {
-            ResOut::I32 => "int32_t *",
-            ResOut::Bool => "uint8_t *",
-            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => "long long *",
+            ResOut::I32 => "int32_t *".to_string(),
+            ResOut::U32 | ResOut::Char => "uint32_t *".to_string(),
+            ResOut::Bool => "uint8_t *".to_string(),
+            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
+                "long long *".to_string()
+            }
+            ResOut::F32 => "float *".to_string(),
+            ResOut::F64 => "double *".to_string(),
+            ResOut::OwnedStr | ResOut::OwnedBytes => "void *".to_string(),
+            ResOut::Void => unreachable!("Fallible out is Never Void"),
+            ResOut::RecVal(def) => format!("{} *", def.name),
+            ResOut::CEnum(def) => format!("{} *", def.name),
         };
-        push(&mut out, c);
+        push(&mut out, &c);
     }
     out.push_str(");");
     out

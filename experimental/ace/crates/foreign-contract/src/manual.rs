@@ -137,7 +137,12 @@ impl SourceDecl {
                         add(name.capacity());
                     }
                 }
-                if let crate::resource::ResKind::Handle { provider } = p {
+                if let crate::resource::ResKind::Handle { provider }
+                | crate::resource::ResKind::TypedHandle {
+                    def: crate::resource::OpaqueHandleDef { provider, .. },
+                    ..
+                } = p
+                {
                     add(provider.capacity());
                 }
             }
@@ -205,6 +210,7 @@ impl SourceDecl {
             // carry additional outputs; a second value out is TP-only).
             if let Some(res) = self.resource() {
                 if matches!(res.form, crate::resource::ResourceForm::Fallible { .. })
+                    && res.structured_error.is_none()
                     && !matches!(
                         res.form,
                         crate::resource::ResourceForm::Fallible { out: Some(_), .. }
@@ -329,17 +335,66 @@ impl SourceDecl {
     }
 
     pub fn source_result_kind(&self) -> SourceResultKind {
+        use crate::resource::{ResOut, ResourceForm, StructuredReturn};
         match self.resource() {
-            Some(res) => match &res.form {
-                crate::resource::ResourceForm::Pure { ret }
-                | crate::resource::ResourceForm::Fallible { out: Some(ret), .. } => match ret {
-                    crate::resource::ResOut::Bool => SourceResultKind::Bool,
-                    _ => SourceResultKind::I32,
-                },
-                crate::resource::ResourceForm::Fallible { out: None, .. } => {
-                    SourceResultKind::UnitStatus
+            Some(res) => {
+                if let Some(sr) = res.structured_error {
+                    return match sr {
+                        StructuredReturn::ResultI32 => SourceResultKind::ResultI32,
+                        StructuredReturn::Option => SourceResultKind::Option,
+                    };
                 }
-            },
+                match &res.form {
+                    ResourceForm::Pure { ret } | ResourceForm::Fallible { out: Some(ret), .. } => {
+                        match ret {
+                            ResOut::OwnedStr if res.owned_bytes => {
+                                return SourceResultKind::OwnedStr;
+                            }
+                            ResOut::OwnedBytes if res.owned_bytes => {
+                                return SourceResultKind::OwnedBytes;
+                            }
+                            ResOut::OwnedStr | ResOut::OwnedBytes => {}
+                            ResOut::RecVal(_) => return SourceResultKind::RecVal,
+                            ResOut::TypedHandle(_) if res.typed_handles => {
+                                return SourceResultKind::TypedHandle;
+                            }
+                            ResOut::TypedHandle(_) => {}
+                            ResOut::CEnum(e) => {
+                                return if e.unsigned {
+                                    SourceResultKind::U32
+                                } else {
+                                    SourceResultKind::I32
+                                };
+                            }
+                            _ => {}
+                        }
+                        if res.wide_scalars {
+                            match ret {
+                                ResOut::I32 | ResOut::Handle { .. } => SourceResultKind::I32,
+                                ResOut::Bool => SourceResultKind::Bool,
+                                ResOut::U32 => SourceResultKind::U32,
+                                ResOut::I64 => SourceResultKind::I64,
+                                ResOut::U64 => SourceResultKind::U64,
+                                ResOut::F32 => SourceResultKind::F32,
+                                ResOut::F64 => SourceResultKind::F64,
+                                ResOut::Char => SourceResultKind::Char,
+                                ResOut::Void => SourceResultKind::Void,
+                                ResOut::OwnedStr
+                                | ResOut::OwnedBytes
+                                | ResOut::RecVal(_)
+                                | ResOut::CEnum(_)
+                                | ResOut::TypedHandle(_) => SourceResultKind::Void,
+                            }
+                        } else {
+                            match ret {
+                                ResOut::Bool => SourceResultKind::Bool,
+                                _ => SourceResultKind::I32,
+                            }
+                        }
+                    }
+                    ResourceForm::Fallible { out: None, .. } => SourceResultKind::UnitStatus,
+                }
+            }
             None => match self.result() {
                 LaneKind::Bool => SourceResultKind::Bool,
                 _ => SourceResultKind::I32,
@@ -353,6 +408,19 @@ impl SourceDecl {
 pub enum SourceResultKind {
     I32,
     Bool,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Char,
+    Void,
+    OwnedStr,
+    OwnedBytes,
+    RecVal,
+    TypedHandle,
+    ResultI32,
+    Option,
     /// Fallible status-only entry: the source call has no result value
     /// (its failure path is the trap/error channel).
     UnitStatus,
@@ -716,19 +784,34 @@ impl ManualManifest {
                     Ok(())
                 };
                 for p in &res.params {
-                    if let crate::resource::ResKind::Handle { provider } = p {
+                    if let crate::resource::ResKind::Handle { provider }
+                    | crate::resource::ResKind::TypedHandle {
+                        def: crate::resource::OpaqueHandleDef { provider, .. },
+                        ..
+                    } = p
+                    {
                         check_provider(provider)?;
                     }
                 }
                 match &res.form {
                     crate::resource::ResourceForm::Pure { ret }
-                    | crate::resource::ResourceForm::Fallible { out: Some(ret), .. } => {
-                        if let crate::resource::ResOut::Handle { provider } = ret {
+                    | crate::resource::ResourceForm::Fallible {
+                        out: Some(ret), ..
+                    } => {
+                        if let crate::resource::ResOut::Handle { provider }
+                        | crate::resource::ResOut::TypedHandle(
+                            crate::resource::OpaqueHandleDef { provider, .. },
+                        ) = ret
+                        {
                             check_provider(provider)?;
                         }
                     }
                     crate::resource::ResourceForm::Fallible { out: None, .. } => {
-                        return Err("foreign.signature: resource fallible entry requires exactly one value out".into());
+                        if res.structured_error
+                            != Some(crate::resource::StructuredReturn::ResultI32)
+                        {
+                            return Err("foreign.signature: resource fallible entry requires exactly one value out".into());
+                        }
                     }
                 }
                 let needs_context = matches!(
@@ -1306,7 +1389,7 @@ mod tests {
     #[test]
     fn resource_manifest_admits_projects_and_restores() {
         use crate::resource::{
-            FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP,
+            ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP,
             RESOURCE_SIG_FORMAT,
         };
         let mut m = fixture().0;
@@ -1332,6 +1415,12 @@ mod tests {
                 atomic: false,
                 noescape: false,
                 typed_peer: false,
+                wide_scalars: false,
+                owned_bytes: false,
+                repr_c: false,
+                typed_handles: false,
+                structured_error: None,
+                general_callbacks: false,
             }),
         }];
         m.declarations = vec![ManualDecl {

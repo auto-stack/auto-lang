@@ -309,6 +309,8 @@ pub const TY_UNIT: u8 = 18;
 pub const TY_NIL: u8 = 22;
 /// PLAN-964: the shared mutable object cell type (dynamic family).
 pub const TY_OBJECT: u8 = 23;
+/// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle type (collections family).
+pub const TY_EXTERN_HANDLE: u8 = 24;
 
 // const tags (data profile adds 2..5)
 pub const CONST_I32: u8 = 0;
@@ -871,6 +873,7 @@ fn dynamic_event_host_capabilities(capabilities: &[String]) -> bool {
             cap == crate::http_client::CATEGORY_HTTP || cap == crate::json_value::CATEGORY
                 || cap == crate::widget_identity::CAPABILITY
                 || cap == crate::math_value::CAPABILITY
+                || cap == crate::contract::AGE_ELEM_VIEW_CAPABILITY
                 || crate::widget_host::is_widget_host_capability(cap)
         })
 }
@@ -1342,6 +1345,27 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
                 }
                 put_u8(&mut w, TY_OBJECT);
                 put_u32(&mut w, *elem);
+            }
+            MirType::ExternHandle(eh) => {
+                if !family.allows_collections_tags() {
+                    return Err(AbcDecodeError::fmt_err(
+                        "abc.encode.profile",
+                        "extern_handle type in a non-collections-profile module".to_string(),
+                    ));
+                }
+                let owner_b = eh.owner_module.as_bytes();
+                let name_b = eh.name.as_bytes();
+                if owner_b.len() > u16::MAX as usize || name_b.len() > u16::MAX as usize {
+                    return Err(AbcDecodeError::fmt_err(
+                        "abc.encode.extern-handle-identity",
+                        format!("extern handle `{}` identity exceeds wire width", eh.name),
+                    ));
+                }
+                put_u8(&mut w, TY_EXTERN_HANDLE);
+                put_u16(&mut w, owner_b.len() as u16);
+                w.push(owner_b);
+                put_u16(&mut w, name_b.len() as u16);
+                w.push(name_b);
             }
         }
     }
@@ -3409,6 +3433,32 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
                     && module.capabilities.iter().any(|c| c == crate::contract::AGE_ELEM_VIEW_CAPABILITY)) => {
                 let elem = c.u32()?;
                 module.types.push(MirType::Object { elem });
+            }
+            TY_EXTERN_HANDLE if family.allows_collections_tags() => {
+                let olen = c.u16()? as usize;
+                decode_mem!(olen + 24, "an extern handle owner");
+                let ob = c.take(olen)?.to_vec();
+                let owner_module = String::from_utf8(ob).map_err(|_| {
+                    AbcDecodeError::fmt_err(
+                        "abc.decode.extern-handle-utf8",
+                        "extern handle owner is not UTF-8".to_string(),
+                    )
+                })?;
+                let nlen = c.u16()? as usize;
+                decode_mem!(nlen + 24, "an extern handle name");
+                let nb = c.take(nlen)?.to_vec();
+                let name = String::from_utf8(nb).map_err(|_| {
+                    AbcDecodeError::fmt_err(
+                        "abc.decode.extern-handle-utf8",
+                        "extern handle name is not UTF-8".to_string(),
+                    )
+                })?;
+                module
+                    .types
+                    .push(MirType::ExternHandle(crate::mir::ExternHandleRef {
+                        owner_module,
+                        name,
+                    }));
             }
             other => {
                 return Err(AbcDecodeError::fmt_err(

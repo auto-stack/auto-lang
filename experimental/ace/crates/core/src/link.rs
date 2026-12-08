@@ -1331,10 +1331,15 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn captured_observer_failure_or_panic_reaps_real_child_and_open_file() {
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
+        struct ScratchGuard(PathBuf);
+        impl Drop for ScratchGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = std::env::var_os("AUTO_TEST_SCRATCH_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch"))
             .join(format!(
                 "capture-observer-{}-{}",
                 std::process::id(),
@@ -1343,6 +1348,7 @@ mod tests {
                     .unwrap()
                     .as_nanos()
             ));
+        let _guard = ScratchGuard(root.clone());
         std::fs::create_dir_all(&root).unwrap();
         for panic in [false, true] {
             let held = root.join(format!("held-{panic}.bin"));

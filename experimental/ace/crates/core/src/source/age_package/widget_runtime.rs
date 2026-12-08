@@ -20,6 +20,29 @@ use crate::source::ast::{
 };
 use crate::source::packages::{PackageDiagnostic, PackageSyntax};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgeWidgetRuntimeLazyHandler {
+    pub message: String,
+    pub target_message: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum WidgetRuntimeFilter {
+    #[default]
+    EagerAll,
+    LazyStartup {
+        /// Per `(module_key, component_name)`: handler messages (`msg` or `"St_*"`) to emit eagerly.
+        eager_handlers: BTreeMap<(String, String), BTreeSet<String>>,
+        /// Per `(module_key, component_name)`: `(outbound, focus, navigation)` from unstubbed sources.
+        queue_overrides: BTreeMap<(String, String), (bool, bool, bool)>,
+    },
+    SingleHandler {
+        target_component: (String, String),
+        keep_handlers: BTreeSet<String>,
+        queue_overrides: BTreeMap<(String, String), (bool, bool, bool)>,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct AgeWidgetRuntimeComponent {
     /// Index in the checked package's component description.
@@ -29,6 +52,8 @@ pub struct AgeWidgetRuntimeComponent {
     /// Source name of the view that accepts widget value inputs and the current model, if any.
     pub view: String,
     pub handlers: Vec<AgeWidgetRuntimeHandler>,
+    /// Phase 2 (`SP2-C`): component handlers deferred for on-demand compilation.
+    pub lazy_handlers: Vec<AgeWidgetRuntimeLazyHandler>,
     pub timers: Vec<AgeWidgetRuntimeTimer>,
     pub watches: Vec<AgeWidgetRuntimeWatch>,
     /// The model returned by a transition includes an ordered outbound queue.
@@ -142,6 +167,7 @@ pub(crate) fn add_widget_runtime_state(
     units: &mut BTreeMap<String, PackageSyntax>,
     refs: &mut AgeWidgetRefs,
     entry: &str,
+    filter: &WidgetRuntimeFilter,
 ) -> Result<Vec<AgeWidgetRuntimeComponent>, PackageDiagnostic> {
     let Some(root) = components
         .iter()
@@ -149,19 +175,28 @@ pub(crate) fn add_widget_runtime_state(
     else {
         return Ok(Vec::new());
     };
-    let mut pending = vec![root];
+    let mut pending = Vec::new();
     let mut active = BTreeSet::new();
-    while let Some(index) = pending.pop() {
-        if !active.insert(index) {
-            continue;
+    if let WidgetRuntimeFilter::SingleHandler { target_component, .. } = filter {
+        if let Some(pos) = components.iter().position(|c| {
+            c.module == target_component.0 && c.node.name.name == target_component.1
+        }) {
+            active.insert(pos);
         }
-        let component = &components[index];
-        let key = (component.module.clone(), component.node.name.name.clone());
-        for site in refs.get(&key).into_iter().flatten() {
-            if let Some(child) = components.iter().position(|candidate| {
-                candidate.module == site.module && candidate.node.name.name == site.node
-            }) {
-                pending.push(child);
+    } else {
+        pending.push(root);
+        while let Some(index) = pending.pop() {
+            if !active.insert(index) {
+                continue;
+            }
+            let component = &components[index];
+            let key = (component.module.clone(), component.node.name.name.clone());
+            for site in refs.get(&key).into_iter().flatten() {
+                if let Some(child) = components.iter().position(|candidate| {
+                    candidate.module == site.module && candidate.node.name.name == site.node
+                }) {
+                    pending.push(child);
+                }
             }
         }
     }
@@ -170,6 +205,24 @@ pub(crate) fn add_widget_runtime_state(
         .map(|index| {
             let component = &components[index];
             let key = (component.module.clone(), component.node.name.name.clone());
+            if let WidgetRuntimeFilter::SingleHandler { target_component, .. } = filter {
+                if &key != target_component {
+                    return Ok(AgeWidgetRuntimeComponent {
+                        node: index,
+                        initialize: None,
+                        view: format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_view_{index}"),
+                        handlers: Vec::new(),
+                        lazy_handlers: Vec::new(),
+                        timers: Vec::new(),
+                        watches: Vec::new(),
+                        outbound: false,
+                        focus: false,
+                        navigation: false,
+                        context_handler: None,
+                        viewport_handler: None,
+                    });
+                }
+            }
             let program = &mut units
                 .get_mut(&component.module)
                 .expect("bound widget module")
@@ -179,17 +232,27 @@ pub(crate) fn add_widget_runtime_state(
                 diagnostic: diagnostics.remove(0),
             };
             let sites = refs.get(&key).map_or(&[][..], Vec::as_slice);
-            let result =
-                add_model(index, &component.node, sites, &mut program.items).map_err(locate)?;
-            if let Some(sites) = refs.get_mut(&key) {
-                add_runtime_properties(
-                    index,
-                    &component.node,
-                    sites,
-                    components,
-                    &mut program.items,
-                )
-                .map_err(locate)?;
+            let result = add_model(
+                index,
+                &key,
+                &component.node,
+                sites,
+                filter,
+                &mut program.items,
+            )
+            .map_err(locate)?;
+            if !matches!(filter, WidgetRuntimeFilter::SingleHandler { .. }) {
+                if let Some(sites) = refs.get_mut(&key) {
+                    add_runtime_properties(
+                        index,
+                        &component.node,
+                        result.navigation,
+                        sites,
+                        components,
+                        &mut program.items,
+                    )
+                    .map_err(locate)?;
+                }
             }
             Ok(result)
         })
@@ -199,11 +262,12 @@ pub(crate) fn add_widget_runtime_state(
 fn add_runtime_properties(
     index: usize,
     node: &ComponentNode,
+    has_navigation: bool,
     sites: &mut [AgeWidgetRef],
     components: &[PackagedAgeComponent],
     items: &mut Vec<Item>,
 ) -> Result<(), Vec<Diagnostic>> {
-    let Some(model) = runtime_model_param(node, index) else {
+    let Some(model) = runtime_model_param(node, index, has_navigation) else {
         return Ok(());
     };
     let mut elements = BTreeMap::new();
@@ -383,8 +447,10 @@ pub(super) fn noop_handler(handler: &ComponentHandler) -> bool {
 
 fn add_model(
     index: usize,
+    comp_key: &(String, String),
     node: &ComponentNode,
     sites: &[AgeWidgetRef],
+    filter: &WidgetRuntimeFilter,
     items: &mut Vec<Item>,
 ) -> Result<AgeWidgetRuntimeComponent, Vec<Diagnostic>> {
     // PLAN-118（T-03）：惰性 view-data 字段（VM 轨 `var px = []` 一类）不再
@@ -398,49 +464,60 @@ fn add_model(
         )]);
     }
     let view = format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_view_{index}");
+    let single_mode = matches!(filter, WidgetRuntimeFilter::SingleHandler { .. });
+    let queue_override = match filter {
+        WidgetRuntimeFilter::EagerAll => None,
+        WidgetRuntimeFilter::LazyStartup { queue_overrides, .. }
+        | WidgetRuntimeFilter::SingleHandler { queue_overrides, .. } => {
+            queue_overrides.get(comp_key).copied()
+        }
+    };
     let mut output = AgeWidgetRuntimeComponent {
         node: index,
         initialize: None,
         view,
         handlers: Vec::new(),
+        lazy_handlers: Vec::new(),
         timers: Vec::new(),
         watches: Vec::new(),
-        outbound: outbound::has_messages(node),
-        focus: outbound::has_focus(node),
-        navigation: outbound::has_navigation(node),
+        outbound: outbound::has_messages(node) || queue_override.is_some_and(|q| q.0),
+        focus: outbound::has_focus(node) || queue_override.is_some_and(|q| q.1),
+        navigation: outbound::has_navigation(node) || queue_override.is_some_and(|q| q.2),
         context_handler: context_handler(node)?,
         viewport_handler: viewport_handler(node)?,
     };
-    let model_param = runtime_model_param(node, index);
+    let model_param = runtime_model_param(node, index, output.navigation);
     let binding = model_param.as_ref().map_or_else(
         || FieldBinding::state_at(index, 0, node),
         |model| FieldBinding::runtime_at(index, node, &model.name),
     );
     let mut view_params = widget_input_params(node);
     view_params.extend(model_param.iter().cloned());
-    items.extend(live_view::build_view(
-        node,
-        &output.view,
-        sites,
-        binding,
-        view_params.clone(),
-    )?);
-    output.timers = runtime_timers(node, index, binding, &view_params, items)?;
-    if model_param.is_some() {
-        for member in &node.members {
-            if member.role == "computed" {
-                if let Some(value) = &member.value {
-                    // PLAN-1153（026）：实参里的 view-data 读按原字面量内联。
-                    let inlined = super::inline_view_data_reads(node, value);
-                    let value = inlined.as_ref().unwrap_or(value);
-                    let value = rename_expr(value, binding, &node.fields)?;
-                    let Item::Fn(mut function) =
-                        computed_fn(runtime_computed_name(index, &member.name), value)
-                    else {
-                        unreachable!("computed projection emits a function");
-                    };
-                    function.params = view_params.clone();
-                    items.push(Item::Fn(function));
+    if !single_mode {
+        items.extend(live_view::build_view(
+            node,
+            &output.view,
+            sites,
+            binding,
+            view_params.clone(),
+        )?);
+        output.timers = runtime_timers(node, index, binding, &view_params, items)?;
+        if model_param.is_some() {
+            for member in &node.members {
+                if member.role == "computed" {
+                    if let Some(value) = &member.value {
+                        // PLAN-1153（026）：实参里的 view-data 读按原字面量内联。
+                        let inlined = super::inline_view_data_reads(node, value);
+                        let value = inlined.as_ref().unwrap_or(value);
+                        let value = rename_expr(value, binding, &node.fields)?;
+                        let Item::Fn(mut function) =
+                            computed_fn(runtime_computed_name(index, &member.name), value)
+                        else {
+                            unreachable!("computed projection emits a function");
+                        };
+                        function.params = view_params.clone();
+                        items.push(Item::Fn(function));
+                    }
                 }
             }
         }
@@ -477,33 +554,35 @@ fn add_model(
         .into_iter().filter_map(|(used, field)| used.then_some(field)).collect::<Vec<_>>();
     items.push(Item::Type(model_record(node, model, &queues)?));
 
-    let scenario = ComponentScenario {
-        instances: 1,
-        ops: Vec::new(),
-    };
-    let mut initial = instance_stmts(0, index, node, &scenario, &Default::default(), true)?;
-    for &field in &queues {
-        initial.push(outbound::empty_queue(field, span));
-    }
-    initial.push(return_model(node, model, 0, &queues));
-    let initialize = format!("{prefix}init_{index}");
-    items.push(Item::Fn(FnItem {
-        name: ident(&initialize, span),
-        type_params: Vec::new(),
-        params: widget_input_params(node),
-        ret: model_type_ann.clone(),
-        body: Block {
-            stmts: initial,
+    if !single_mode {
+        let scenario = ComponentScenario {
+            instances: 1,
+            ops: Vec::new(),
+        };
+        let mut initial = instance_stmts(0, index, node, &scenario, &Default::default(), true)?;
+        for &field in &queues {
+            initial.push(outbound::empty_queue(field, span));
+        }
+        initial.push(return_model(node, model, 0, &queues));
+        let initialize = format!("{prefix}init_{index}");
+        items.push(Item::Fn(FnItem {
+            name: ident(&initialize, span),
+            type_params: Vec::new(),
+            params: widget_input_params(node),
+            ret: model_type_ann.clone(),
+            body: Block {
+                stmts: initial,
+                span,
+            },
             span,
-        },
-        span,
-        receiver: Receiver::Free,
-        owner: None,
-        script: false,
-        proto: false,
-        test_attribute: None,
-    }));
-    output.initialize = Some(initialize);
+            receiver: Receiver::Free,
+            owner: None,
+            script: false,
+            proto: false,
+            test_attribute: None,
+        }));
+        output.initialize = Some(initialize);
+    }
 
     let handler_prefix = format!("{prefix}handler_");
     let input_names: Vec<String> = widget_input_params(node)
@@ -515,7 +594,8 @@ fn add_model(
     // handlers called by its own handlers — omitting dead `St_*` duplicates
     // across sibling panels cuts MirModule size ~4x while keeping the root
     // component's full `St_*` surface intact.
-    let child_store_keep: Option<BTreeSet<String>> = if index > 0
+    let child_store_keep: Option<BTreeSet<String>> = if matches!(filter, WidgetRuntimeFilter::EagerAll)
+        && index > 0
         && !node.imported_stores.is_empty()
         && node.handlers.iter().filter(|h| h.msg.starts_with("St_")).count() > 24
     {
@@ -533,6 +613,32 @@ fn add_model(
         {
             continue;
         }
+        match filter {
+            WidgetRuntimeFilter::EagerAll => {}
+            WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => {
+                let keep = handler.msg.starts_with("__")
+                    || eager_handlers
+                        .get(comp_key)
+                        .is_some_and(|set| set.contains(&handler.msg));
+                if !keep {
+                    if !handler.msg.starts_with("St_") {
+                        let target_message = thin_store_delegation(handler)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| handler.msg.clone());
+                        output.lazy_handlers.push(AgeWidgetRuntimeLazyHandler {
+                            message: handler.msg.clone(),
+                            target_message,
+                        });
+                    }
+                    continue;
+                }
+            }
+            WidgetRuntimeFilter::SingleHandler { keep_handlers, .. } => {
+                if !keep_handlers.contains(&handler.msg) {
+                    continue;
+                }
+            }
+        }
         if let Some(keep) = &child_store_keep {
             if handler.msg.starts_with("St_") && !keep.contains(&handler.msg) {
                 continue;
@@ -541,7 +647,21 @@ fn add_model(
         // PLAN-984 B-EDIT: pure 1-line thin delegation `.Foo(a) -> { store.Bar(a) }`
         // aliases directly to `St_Bar`'s emitted transition function (zero duplicate MIR).
         if let Some(target_msg) = thin_store_delegation(handler) {
-            if node.handlers.iter().any(|h| h.msg == target_msg && h.params.len() == handler.params.len()) {
+            let target_allowed = match filter {
+                WidgetRuntimeFilter::EagerAll => true,
+                WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => {
+                    target_msg.starts_with("__")
+                        || eager_handlers
+                            .get(comp_key)
+                            .is_some_and(|set| set.contains(target_msg))
+                }
+                WidgetRuntimeFilter::SingleHandler { keep_handlers, .. } => {
+                    keep_handlers.contains(target_msg)
+                }
+            };
+            if target_allowed
+                && node.handlers.iter().any(|h| h.msg == target_msg && h.params.len() == handler.params.len())
+            {
                 thin_aliases.push((handler.msg.clone(), target_msg.to_string()));
                 continue;
             }
@@ -661,15 +781,17 @@ fn add_model(
             function: target_fn,
         });
     }
-    for (ordinal, row) in node.members.iter().enumerate().filter(|(_, row)| row.watch_body.is_some()) {
-        let (sources, immediate) = watch_sources(node, row)?;
-        let Item::Fn(function) = watch_check_fn(node, index, ordinal, "__age_p_hidden_runtime_watch_", row)? else {
-            unreachable!("watch projection emits a function");
-        };
-        let function = model_transition(node, &model_param, model, &queues, function)
-            .ok_or_else(|| vec![text_diag("source.age.watch-model", "invalid checked watch transition", row.span)])?;
-        output.watches.push(AgeWidgetRuntimeWatch { sources, immediate, function: function.name.name.clone() });
-        items.push(Item::Fn(function));
+    if !single_mode {
+        for (ordinal, row) in node.members.iter().enumerate().filter(|(_, row)| row.watch_body.is_some()) {
+            let (sources, immediate) = watch_sources(node, row)?;
+            let Item::Fn(function) = watch_check_fn(node, index, ordinal, "__age_p_hidden_runtime_watch_", row)? else {
+                unreachable!("watch projection emits a function");
+            };
+            let function = model_transition(node, &model_param, model, &queues, function)
+                .ok_or_else(|| vec![text_diag("source.age.watch-model", "invalid checked watch transition", row.span)])?;
+            output.watches.push(AgeWidgetRuntimeWatch { sources, immediate, function: function.name.name.clone() });
+            items.push(Item::Fn(function));
+        }
     }
     Ok(output)
 }
@@ -877,15 +999,30 @@ fn model_transition(
             ty.kind == TypeRef::Builtin(TypeWord::StrOwned),
         );
     }
+    let missing_queues: Vec<Stmt> = queues
+        .iter()
+        .filter(|&&field| {
+            !function
+                .body
+                .stmts
+                .iter()
+                .any(|stmt| matches!(stmt, Stmt::Let { name, .. } if name.name == field))
+        })
+        .map(|&field| outbound::empty_queue(field, model.span))
+        .collect();
+    if !missing_queues.is_empty() {
+        let insert_at = node.fields.len().min(function.body.stmts.len().saturating_sub(1));
+        function.body.stmts.splice(insert_at..insert_at, missing_queues);
+    }
     let last @ Stmt::Return { .. } = function.body.stmts.last_mut()? else { return None };
     *last = return_model(node, model, 0, queues);
     function.ret = model_param.ty.clone();
     Some(function)
 }
 
-pub(super) fn runtime_model_param(node: &ComponentNode, index: usize) -> Option<Param> {
+pub(super) fn runtime_model_param(node: &ComponentNode, index: usize, has_navigation: bool) -> Option<Param> {
     let span = node.head_span;
-    (!node.fields.is_empty() || outbound::has_navigation(node)).then(|| Param {
+    (!node.fields.is_empty() || has_navigation).then(|| Param {
         name: ident(format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_model"), span),
         ty: TypeAnn {
             kind: TypeRef::Record(ident(

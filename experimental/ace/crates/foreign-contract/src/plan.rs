@@ -76,6 +76,7 @@ pub enum PhysRet {
     RaxU32,
     RaxI64,
     RaxU64,
+    Xmm0F32,
     Xmm0F64,
     RaxBoolU8,
     RaxCharU32,
@@ -238,13 +239,17 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                     all.push((format!("p{i}"), PhysLane::I32, SlotBank::Gp));
                 }
             }
+            ResKind::U32 => all.push((format!("p{i}"), PhysLane::U32, SlotBank::Gp)),
             ResKind::I64 => {
-                // PLAN-939 S07 typed-peer wide seed/scalar: a native i64
-                // lane (the original wide fold's ctx is a long long).
+                // PLAN-939 S07 typed-peer or PLAN-1304 FFI-1B wide scalar: a native i64 lane.
                 all.push((format!("p{i}_w"), PhysLane::I64, SlotBank::Gp));
             }
+            ResKind::U64 => all.push((format!("p{i}"), PhysLane::U64, SlotBank::Gp)),
+            ResKind::F32 => all.push((format!("p{i}"), PhysLane::F32, SlotBank::Fp)),
+            ResKind::F64 => all.push((format!("p{i}"), PhysLane::F64, SlotBank::Fp)),
             ResKind::Bool => all.push((format!("p{i}"), PhysLane::BoolU8, SlotBank::Gp)),
-            ResKind::ViewText => {
+            ResKind::Char => all.push((format!("p{i}"), PhysLane::CharU32, SlotBank::Gp)),
+            ResKind::ViewText | ResKind::ViewBytes => {
                 all.push((format!("p{i}_ptr"), PhysLane::I64, SlotBank::Gp));
                 all.push((format!("p{i}_len"), PhysLane::U64, SlotBank::Gp));
             }
@@ -266,16 +271,55 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                 };
                 all.push((format!("p{i}_{tag}_{rec}"), PhysLane::I64, SlotBank::Gp));
             }
-            ResKind::Handle { .. } => all.push((format!("p{i}_h"), PhysLane::I64, SlotBank::Gp)),
+            ResKind::RecVal(def) => {
+                all.push((format!("p{i}_val_{}", def.name), PhysLane::I64, SlotBank::Gp));
+            }
+            ResKind::RecPtr { def, role } => {
+                let tag = match role {
+                    ViewRole::Out => "out",
+                    _ => "view",
+                };
+                all.push((format!("p{i}_{tag}_{}", def.name), PhysLane::I64, SlotBank::Gp));
+            }
+            ResKind::CEnum(def) => {
+                let lane = if def.unsigned {
+                    PhysLane::U32
+                } else {
+                    PhysLane::I32
+                };
+                all.push((format!("p{i}_enum_{}", def.name), lane, SlotBank::Gp));
+            }
+            ResKind::Handle { .. } | ResKind::TypedHandle { .. } => {
+                all.push((format!("p{i}_h"), PhysLane::I64, SlotBank::Gp))
+            }
             ResKind::Callback { .. } => all.push((format!("p{i}_fn"), PhysLane::I64, SlotBank::Gp)),
+            ResKind::GeneralCallback(cb) => {
+                all.push((format!("p{i}_cbfn"), PhysLane::I64, SlotBank::Gp));
+                if cb.userdata_pos.is_some() {
+                    all.push((format!("p{i}_cbud"), PhysLane::I64, SlotBank::Gp));
+                }
+            }
         }
         i += 1;
     }
     match &res.form {
-        ResourceForm::Pure { ret } => Ok(PhysForm::Pure {
-            params: classify(&all),
-            ret: resource_ret_lane(ret),
-        }),
+        ResourceForm::Pure { ret } => {
+            if matches!(
+                ret,
+                crate::resource::ResOut::OwnedStr | crate::resource::ResOut::OwnedBytes
+            ) {
+                all.push(("out0_buf".into(), PhysLane::I64, SlotBank::Gp));
+            } else if let crate::resource::ResOut::RecVal(def) = ret {
+                let sz = def.layout()?.size;
+                if !crate::resource::win64_is_register_sized(sz) {
+                    all.insert(0, ("sret0_ptr".into(), PhysLane::I64, SlotBank::Gp));
+                }
+            }
+            Ok(PhysForm::Pure {
+                params: classify(&all),
+                ret: resource_ret_lane(ret),
+            })
+        }
         ResourceForm::Fallible { out, .. } => {
             if let Some(o) = out {
                 all.push(("out0_ptr".into(), resource_out_lane(o), SlotBank::Gp));
@@ -299,8 +343,31 @@ fn resource_ret_lane(ret: &crate::resource::ResOut) -> PhysRet {
     match ret {
         ResOut::I32 => PhysRet::RaxI32,
         ResOut::Bool => PhysRet::RaxBoolU8,
-        ResOut::I64 | ResOut::Handle { .. } => PhysRet::RaxI64,
+        ResOut::U32 => PhysRet::RaxU32,
+        ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => PhysRet::RaxI64,
         ResOut::U64 => PhysRet::RaxU64,
+        ResOut::F32 => PhysRet::Xmm0F32,
+        ResOut::F64 => PhysRet::Xmm0F64,
+        ResOut::Char => PhysRet::RaxCharU32,
+        ResOut::CEnum(e) => {
+            if e.unsigned {
+                PhysRet::RaxU32
+            } else {
+                PhysRet::RaxI32
+            }
+        }
+        ResOut::RecVal(def) => {
+            if def
+                .layout()
+                .map(|l| crate::resource::win64_is_register_sized(l.size))
+                .unwrap_or(false)
+            {
+                PhysRet::RaxU64
+            } else {
+                PhysRet::Void
+            }
+        }
+        ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => PhysRet::Void,
     }
 }
 
@@ -309,8 +376,25 @@ fn resource_out_lane(out: &crate::resource::ResOut) -> PhysLane {
     match out {
         ResOut::I32 => PhysLane::I32,
         ResOut::Bool => PhysLane::BoolU8,
-        ResOut::I64 | ResOut::Handle { .. } => PhysLane::I64,
+        ResOut::U32 => PhysLane::U32,
+        ResOut::CEnum(e) => {
+            if e.unsigned {
+                PhysLane::U32
+            } else {
+                PhysLane::I32
+            }
+        }
+        ResOut::I64
+        | ResOut::Handle { .. }
+        | ResOut::TypedHandle(_)
+        | ResOut::OwnedStr
+        | ResOut::OwnedBytes
+        | ResOut::RecVal(_) => PhysLane::I64,
         ResOut::U64 => PhysLane::U64,
+        ResOut::F32 => PhysLane::F32,
+        ResOut::F64 => PhysLane::F64,
+        ResOut::Char => PhysLane::CharU32,
+        ResOut::Void => PhysLane::I32,
     }
 }
 

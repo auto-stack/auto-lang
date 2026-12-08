@@ -43,6 +43,9 @@ panic/unwind 符号上冲突。
 
 ## 3. 终态与取消规则（三端一致）
 
+Windows collections fiber 调度器在语言错误记录可用时写入该记录。记录不可用时先输出原诊断，
+然后依运行模式终止本次执行。独立 PE 以状态 70 退出，进程内模块触发既有的 guest trap。
+
 - **closed future**：生产者 driver 结束时，其已 latch 未回的 ask 端口、以及仍排在它邮箱里
   （再无人接收）的 ask 消息端口一律置终态；drain 期所有仍 Pending 的端口同样置终态。等待方得到
   `sched: task closed without replying`（native：stderr＋70；AV/A2R：同名错误），**不会自旋到 fuel 上限**。

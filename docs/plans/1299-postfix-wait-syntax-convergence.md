@@ -4,8 +4,8 @@ status: reviewed
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
-updated_at: 2026-12-08
-plan_revision: 2
+updated_at: 2026-12-09
+plan_revision: 6
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components:
@@ -180,6 +180,67 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 - 2026-12-08 · merge / 占用等待。14:12 起，PLAN-1007 的 `cargo t ace-av` 已进入 nextest 实跑（PID 10756），PLAN-1143 的自举准备运行 `prepare-gen1`（PID 26936）。另有 AutoScape 构建在同一机器完成。上述占用与等待时间单列，冻结 Rust 固定组和 Case 组尚未开始。已核实三个主分支的待合入文件与当时的主检出未提交文件没有交集。
 
+- 2026-12-08 · merge / 冻结候选 `7c934ddd17857fcae11ca036a7ddbbaec349d7f5`。两次文档基面刷新经 `range-diff` 核对六个工作补丁等价，代码、固定组配置和受审规范增量字节一致。六个 Case 组 `cargo t … --prepare-only` 退出 0，墙钟 652.5502298 秒。补跑 Case 专用 `runtime-release` 运行库构建退出 0，墙钟 2.9375185 秒，Gen1 Windows 原生链接成功，编译驱动继续准备。此后主分支合入 PLAN-1303，修改了 AV 和 ABI 源码，合并门禁须刷新实际受影响的证据。
+
+- 2026-12-08 · merge / Rust 准备失败。`cargo t lexer parser infer ownership vm s2s a2r a2r-compile a2r-actor-tests a2ts ace-source ace-syntax ace-semantics ace-lowering ace-aac-syntax ace-aac-bridge ace-av ace-native ace-a2x --prepare-only --debug-tools` 退出 2，墙钟 470.4343468 秒。13 个 nextest 档案已生成，准备 `ace-native` 的 `collections-runtime-inprocess` 时失败，未执行用例。`ace-collections-runtime` 的 `in-process` 构建报 `E0425: cannot find function … ExitProcess`，位于 `src/lib.rs:4531`。当前候选和主分支的相关文件相同，调用源于 PLAN-1252 `a1ce994f8d`。修复需要补齐进程内调度器对既有 guest trap 的使用规则，已请用户决定是否纳入当前计划。
+
+- 2026-12-08 · merge / 补记 Gen1 Case 完整准备退出 0，墙钟 1639.4618199 秒，Windows 原生驱动、编译驱动和 pinned tools 清单均生成。原候选的 Case 与 Rust 准备记录留存。AutoLang 刷新至基面 `a9eff69104aee7178482539cfb8bf6dea7d5580b`，候选 `c4d5d4879dcfe2f107e3284a452da0513b020c07`。六个计划补丁逐项 `range-diff` 等价，代码基面额外变化定位在 PLAN-1303 的八个 FFI 相关文件。运行前按新基面刷新 Case 预备，15:00 检查时 PLAN-1143 的 Gen1 准备仍占用机器（PID 37052）。
+
+- 2026-12-08 · r3 · 用户确认纳入 Windows 进程内调度器的编译阻断修复。调度器在错误记录不可用时复用 collections runtime 的终止分派，独立 PE 保留退出码 70，进程内模式走既有 guest trap。新增受验范围包括两种构建配置及其终止判据。SD-02 补记此行为。原独立复审继续作为未改源码的证据，新增差量在合并前独立复审。
+
+- 2026-12-08 · r3 work · AutoLang 提交 `1b3ab7e3f94e8fee0f21ee374ad39505babb40a1`，基面 `c029075ae8`。刷新基面只带入计划记录，七个补丁经 `range-diff` 核对等价。`cargo build --locked --offline --manifest-path experimental/ace/Cargo.toml -p ace-collections-runtime --profile runtime-dev` 两种配置均退出 0，`--features in-process --target-dir experimental/ace/target-runtime-ip` 用时 2.1272443 秒，独立运行库 0.9491755 秒。Windows 一次性探针直接调用 `mn_coll_sched_spawn`，在未注册错误记录时提交非法邮箱容量。独立运行时打印原诊断并退出 70，0.0615237 秒。进程内运行时打印同一诊断，宿主探针捕获 `STATUS_ILLEGAL_INSTRUCTION` 并用 42 标记观测成功，0.0503962 秒。探针首轮链接碰到 Rust 标准库与 no_std 静态库的 panic 符号冲突，改用独立入口并补齐 Windows SDK 链接库后通过。定向证据交独立复审。
+
+- 2026-12-08 · `stage: review` · r3 · `review_scope: final` · `outcome: pass` · `next: merge`。独立重放新增终止路径 2/2，分别观察到独立 PE 退出 70、进程内宿主捕获 `0xC000001D`，两路原诊断一致。复审核对了正常错误记录分支、原 collections 清理顺序、SD-02 增量和已审六个补丁的等价性。Case 与 Rust 的冻结门禁继续由 merge 验证。[r3 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-windows-进程内修复复审)。
+
+- 2026-12-08 · r3 merge / 冻结准备。主检出 D 盘一度无可用空间，工具策略拒绝删除计划工作树的增量目录。仅压缩该工作树的两份可重建增量缓存，按 NTFS 收据合计减少 13,593,618,204 字节，源码和测试产物内容保持原样。冻结准备启动时的 AutoLang 为 `9373be05aac0c10528ff16d9a934e6f6fd48dddc`，在 `6eba0027c4` 上七个补丁等价。AutoUI 在 `334404d4` 上三个补丁等价，提交 `481e27779975bbd0b202a4c7d69dafb8307a7b7b`。AutoDown 与只读 AutoWeb 身份保持原复审记录。
+
+- 2026-12-08 · r3 merge / 资源等待与 Gen1。15:59:26 开始冻结候选的 Case 专用运行库与工具准备，运行库退出 0（2.0786659 秒），Debug 准备器与 worker 构建退出 0（75.7065723 秒）。16:07:15 生成 Windows Gen1 原生 PE，编译驱动继续准备。PLAN-1007 并行从 16:02:08 执行 `ace-av`，liveness 检查确认该 nextest 进程于 16:32 不再活动。Rust 与 Case 的准备和执行按同一候选排队，先重新核对机器占用。准备期间主分支又合入 AutoScape 024，落地前需核对其中 AV/APE 变化。
+
+- 2026-12-08 · r3 merge / 新冻结候选 Gen1 定向实跑。`prepare-gen1` 退出 0（2617.0633348 秒），同一候选的 Gen1 编译、桥和 worker 均有绑定清单。`gen1-worker` 接收 V-03 的同一源码（BLAKE3 `398d0ab0d17bf729bcdc05fe8bdfb61d016eedc0d18c0c9642915097ec0799a6`），实际编译和链接 Windows PE（BLAKE3 `411e2de247a96e7456ab2ce264ef0a0549ba41f3a6ff7365d4ed91739ae1a630`）。PE 退出码 42、标准错误为空、标准输出逐字节为 `before\nother\nafter\n42\n`，worker 退出 0，总用时 0.8689862 秒。此为一项定向用例。整组验证仍在等 PLAN-1007 自 16:38:23 启动的 `ace-av` 补跑结束。
+
+- 2026-12-08 · r3 merge / 更新到 PLAN-1305 后的基面。用户确认在其他任务结束后优先为 PLAN-1299 留出验证时段。PLAN-1305 在调度器旧终止函数后追加了 FFI 辅助代码，和删除旧函数发生文本冲突。已保留这 2495 字节新增 FFI 代码，逐字节与基面一致，AutoLang 刷新至 `f5d507d4b3cd5832577a4ddb80837f743d0d88fe`（基面 `c7490d0d9c`）。原六个补丁等价，第七个补丁只改变删除项的上下文。两种 Debug 运行库重新构建通过（进程内 1.2443648 秒，独立 1.4179622 秒）。真实 Windows 终止探针 2/2，分别 0.0498081 和 0.0502586 秒；独立复审另行执行 2/2，分别 0.0090211 和 0.0042109 秒。新基面的整组验证仍在等 PLAN-1007 补跑和 PLAN-1143 自举。原候选的 Gen1 数据保留为定向验收证据。[冲突解决复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-基面冲突解决复审)。
+
+- 2026-12-08 · r3 merge / Rust Debug 准备通过。17:28:11 在空闲窗口启动，AutoLang 冻结候选 `e9bcaf4aaddbaecec9a290b6bcd32745e1f5bc76` 在冲突复审后仅刷新计划文档基面，七个补丁逐项等价。19 个 Rust 固定组选出的 13 个执行档案及绑定工具全部准备成功，命令退出 0，总用时 817.5998131 秒。原来报 `E0425` 的 `collections-runtime-inprocess` 在本次组准备中编译通过。整组用例和 Case 各阶段仍按机器占用排队。准备期间主分支加入 PLAN-1306（相关 AV/FFI 代码更新，已审调度器、AAC 源、语法和 runtime 源文件没有发生变化），落地前核对受影响证据。
+
+- 2026-12-08 · r3 merge / 最新冻结候选 Gen1 定向实跑。`prepare-gen1` 在 `e9bcaf4aaddbaecec9a290b6bcd32745e1f5bc76` 上退出 0（1334.9001483 秒）。正式 `gen1-worker` 用最新 compiler、bridge 与 collections runtime 重放 V-03，编译后的 ABC（BLAKE3 `9f93e927183d307caa6e879474edd4b998d665772eab509cc35f6402e002896d`）和目标对象与上一个候选相同。实际 PE（BLAKE3 `d156e050fd005d4ff82e4dfa6312e59f1db68a8ca745b7d83801143723e347a5`）退出 42，标准错误为空，输出仍逐字节等于 `before\nother\nafter\n42\n`。用时 0.8312142 秒。整组执行仍待同机验证槽位。
+
+- 2026-12-08 · r3 merge / Rust 实跑发现回归。17:55:26 在冻结候选 `e9bcaf4aaddbaecec9a290b6bcd32745e1f5bc76` 上开始执行。`lexer`、`ace-syntax`、`ace-semantics`、`ace-lowering`、`ace-aac-bridge` 已通过。Legacy 合并配置执行 1795 项，4 个 A2R 金样失败（关联类型 2 项、循环拥有字段、actor handle 字段）。独立只读复核定位到 PLAN-1299 把构造节点的类型注入全局 `infer_expr`，使 Rust 发射器在五处 `let` 加入以前没有的类型注解。修复回到 `.wait` 解析时查询字段的局部路径，保原金样。`ace-source` 执行 1327 项，布尔属性分支金样失败，归属待核。`ace-aac-syntax` 执行 53 项，5 个预备的 native 驱动调用触发既有 8 秒截止，待占用释放后隔离重放。剩余职责组继续执行，运行期间保持冻结工作树。
+
+- 2026-12-08 · r3 merge / Rust 实跑终态。命令退出 1，墙钟 2147.4520252 秒，结果 SHA256 `535af8cb3a60aa97bc3b797f500a7b177ac61894954a3a3a07e0d480a101abc7`。通过组及执行数为 `lexer` 74、`ace-syntax` 170、`ace-semantics` 295、`ace-lowering` 9、`ace-aac-bridge` 12、`ace-a2x` 645。`a2r-compile`、`a2r-actor-tests` 各有一项原条件排除，未执行。`ace-av` 在 1800 秒到期，2414 项中 2343 项到达终态（2227 通过、116 失败），71 项未执行完。`ace-native` 538 项到达终态（377 通过、161 失败）。其中 78 项 AV、151 项 native 失败包含 Debug 集合运行库 `pio_net.rs:733` 缺少 `__chkstk` 的链接诊断。该路径未在本计划修改，同链接故障已在早前 Debug Gen1 准备中观察到。Windows 固定组误选 `linux_lang` 的一条夹具，该夹具仍用了 `await h.ask(41)`，迁移后按 Linux 专用环境执行。已授权配置的 Case 准备于 18:31:14 启动，继续保持工作树冻结以收集独立 Case 证据。
+
+
+- 2026-12-08 · r3 merge / Case 首次实跑。六组并集退出 1（569.9476 秒），结果 SHA256 `6b9d97b0de362cee6a101918acff6e42b4b043885f7a3bc89c2c33ac2160d963`。Scheduler 11/11、AV 626/626、AC 528/528、A2R 545/545。A2PY 623/624，`av.parity.1090.typed-handle-return` 的两个独立任务打印顺序反转。Gen1 26/29，三项因未提供绝对路径的 `ACE_AAC_TEXT_LIB` 报链接配置错误。补齐已授权的 Release 文本与集合集成库路径后，用原 Case runner 重跑 Gen1 完整组，29/29，退出 0（20.4628 秒）。
+
+- 2026-12-08 · r3 merge / AAC 语法隔离重放。沿用首轮 nextest 档案、工作树、预建驱动及原 8 秒子级截止。仅把该档案的同时运行数设为 1，完整 53 项通过，执行 39.841 秒、墙钟 40.4269 秒，退出 0。首轮有五项在并行合并门禁触发原截止，保留其实际结果。
+
+- 2026-12-08 · r3 work / Legacy 回归修复。把构造器字段识别限定在 `.wait` 的上下文查找，恢复普通构造器的原类型推断。四条 A2R 金样、TypeScript 同名字段和 legacy 调度链共 17/17（执行 1.34 秒、墙钟 81.4162 秒）。Linux ELF 调度夹具同步到 `.wait`，八条 Linux ELF 测试按用户裁定从 Windows 排除。提交 `3a66b649ce68512a1c78439f61bab853e8d9268e`，定向独立复审重放 6/6，墙钟 1.1351 秒。[Legacy 回归修复复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-legacy-回归修复复审)。
+
+- 2026-12-08 · r4 · 用户确认纳入 Windows Debug 原生链接修复，要求独立复审后重跑冻结门禁。TLS 提供方查找复用同一组 UTF-16 缓冲区，缩小 Debug 栈帧。保持应用同目录、`AUTO_STDLIB_NATIVE_DIR` 直接和嵌套目录、`AUTO_ACE_TLS_PROVIDER` 的既有顺序及错误结果。Rust 固定组仍使用 Debug，Case 组沿用已授权配置。新增验收为原运行库重现缺少 `__chkstk`、独立和进程内 Debug 运行库均可用 `/nodefaultlib` 链接、两种产物均保留原查找语义。
+
+- 2026-12-08 · r4 work · AutoLang 基面刷新到 `b3d0602733`。PLAN-156 的 AGE `type` 成员支持和旧 `.await` 删除在同一 Git hunk 冲突，保留 AGE 规则及嵌套数据投影。除首个补丁的冲突上下文外，七个原补丁逐项等价。Debug TLS 修复提交 `bbdfea496f21537c4377baa70374d1213dd6c596`。负控链接只剩 `__chkstk` 未定义（退出 1）。新库独立/进程内构建退出 0（分别 0.7206、1.6815 秒），两份 CRT-free PE 均链接成功。四个位置标记、有效 override 找不到时拒绝回退、无配置、无效 legacy 路径，两种模式实际运行共 14/14。证据摘要 SHA256 `029ff6cbf532a9a6e002e1201b386da611324c7b488133675c894636b4a70c05`。
+
+- 2026-12-08 · r4 merge / A2PY 顺序复核。相同用例和已冻结 worker 独立重放八次，七次依次输出 `one`、`two`，一次顺序相反。两条消息和返回 42 均可观测。夹具在本计划前已经向两个独立任务发送且没有排序依赖，A2PY 调度器使用两个实际线程。本计划保留原金样。试验用 `.wait` 在夹具内建立顺序，AV 和 A2PY 均通过，但 AC 拒绝该改动的有关调度路由，该试验没有纳入候选。
+
+- 2026-12-08 · `stage: review` · r4 · `review_scope: focused` · `outcome: pass` · `next: merge`。独立复审 `bbdfea496f21537c4377baa70374d1213dd6c596`，Debug 原生重放 14/14，确认重基后 AGE `type` 构造和嵌套数据规则保留。AutoUI 刷新到 `d674695d`，三个原补丁逐项等价，候选 `95bcd5d8ed6311542180005860776e13f07c8925`。AutoDown 候选 `94a2693bdc92edda54fa171d730c71b3b8d8afc2`，只读 AutoWeb `9f2f1d47f78917a0f5fe77d0319fb14d0a1a6d0d`。[r4 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r4-windows-debug-链接修复复审)。
+
+- 2026-12-08 · r4 merge / 在 19:00:50 的空闲窗口开始从同一提交重跑 Rust Debug 准备。随后重建 AAC 原生语法驱动并执行 Rust 固定组。Case 组独立准备，按用户授权使用仓库默认工具，Gen1 本轮显式绑定绝对文本和集合运行库路径。当前未归档。
+
+- 2026-12-08 · r4 merge / 准备齐备。Rust Debug 预备 679.1543 秒，AAC 语法驱动 436.6241 秒，Case 准备 358.8905 秒，Gen1 完整预备 1911.5043 秒，均退出 0。第一次两组合并执行入口错误地接收目录，退出 2，未执行用例。修正到 `prepared.json` 后同一冻结提交于 20:21:23 开始 Rust 实跑。独立和进程内固定组实际绑定的 Debug 集合运行库各重新链接真实探针，嵌套目录均命中标记 123。
+
+- 2026-12-08 · r4 验收 / AV 最新冻结产物定向 3/3（7.8164 秒）。实跑 `before\nother\nafter\n42\n`、一次当前链挂起和一次唤醒、两个旧拼写诊断、同名普通字段与方法均有覆盖。最新 Gen1 工具实际生成 Windows PE（BLAKE3 `12e474e50b9a939bf6d03311aac9b21f38b434bea58d5a2ffbcab2d50a864a48`），同一 ABC `9f93e927183d307caa6e879474edd4b998d665772eab509cc35f6402e002896d`，进程退出 42，stderr 为空，stdout 逐字节同上，worker 退出 0（0.9441 秒）。
+
+- 2026-12-08 · r4 merge / 已到达终态的旧版语言合并组 1795/1795。ACE 源码组 1327 项中有 5 条失败。三条为 PLAN-156 AGE 文法合入后冻结身份未同步，一条为布尔属性原金样，一条为 PLAN-156 把含旧式 widget 的整个包沿用 i32 `.to_int()` 路径，影响另一个帮助模块的 `.unwrap_or(0)`。独立核对了该提交的两个路由条件，现有 r3 记录显示同一用例通过。AAC 语法组 53 项中两条失败，分别为同一文法身份不一致及原 8 秒截止。保持本轮工作树冻结以收齐结果。基面在此期间又合入 PLAN-1307 extern type，用实际合并预演的规则源码重测身份后再更新。
+
+- 2026-12-08 · r4 merge / 冻结并集终态。Rust 退出 1（2171.9675 秒，结果 SHA256 `181dc186286ec079e597471be0c38680d3f13d54c14253313b4af24abbd89cf2`）。`ace-native` 530/530，八项 Linux ELF 用例按 Windows 裁定排除。AV 在 1800 秒的组截止退出 124，2423 项中 2165 项到达终态（2146 通过、19 失败），258 项未完成。AV 与 native 结果中均无 `__chkstk` 失败。AV 剩余红项包含壁钟限制、SQLite provider 缺失、stdlib 引用表落后、新基面 AGE `.to_int()` 类型诊断、旧语料及 PE 大小判据。保留所有原判据。
+
+- 2026-12-08 · r4 merge / Case 并集退出 1（653.4713 秒，结果 SHA256 `ffdc56a0d13927729ecf78c3b93245cc9304cddb8aafa19a453fdb30331b6613`）。调度器 11/11、A2R 545/545、A2PY 624/624、Gen1 29/29。AV 625/626，`py.float-args.1129.torch-lr-computed` 的 console preparation 达到原时限。AC 527/528，`av.parity.1084.boxed-nil-arithmetic-script-catch` 在构建入口诊断 `mn.unsupported.mn.invoke`（`Invoke follows no fallible instruction`）。四条通过组按原口径计入，两个失败组阻止合并。
+
+- 2026-12-08 · r5 work / 合入基面的文法同步。AutoLang 基面刷新至 `0a20f2d1027e538c49ecc2947a0d191b619be733`，候选 `e03842ced0c7a4dd9dbe87525cb22d43aac42c36`。两份 AgeComponent 断言使用同一编译指纹，AgePackage 按编译产物同步。保留 PLAN-1307 Aggregates 指纹及 `extern type` 规则。AAC 的 `auto`、`age-package`、`aac` 重新生成，另外五个嵌入程序逐字节相同。六个原修复补丁和 r4 Debug 补丁保持等价，已有 Cargo 锁变更由最新主线承接；首个源码补丁另解决了冻结身份冲突。工具重放和新增差量复审进行中。
+
+- 2026-12-08 · `stage: review` · r5 · `review_scope: focused` · `outcome: pass`。独立复核 `e03842ced0c7a4dd9dbe87525cb22d43aac42c36` 的全部 18 个文法身份和 16 个冻结断言。新语法数据共 388997 字节，官方生成器重新生成后逐字节一致（SHA256 `66cd6ee5a437dcdba05d3dd1842ae84382d6ffcd698089d5ccdc8edc68e8b8f9`）。新候选的三个调度语义及语法诊断用例、五个冻结文法用例和一个 AAC 数据身份测试全部通过（75.2008 秒）。官方生成器 36.9614 秒，退出 0。[r5 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r5-文法与重基差量复审)。
+
+- 2026-12-08 · r5 merge / 尚未合入。定向重放确认最新候选上的 AGE 帮助函数 `.to_int().unwrap_or(0)` 仍报类型不匹配，布尔属性原金样仍报分支属性键计数不符，两条单测独立退出 101。r4 全并集还记录了 AC `Invoke` 失败与 AV 截止未完成的用例。等待是否扩展源代码修复范围的裁定，保留三仓候选和冻结证据。AC-05、T-07 尚未完成。
+- 2026-12-09 · r6 merge / 分仓落地（auto-lang + auto-down 已合入，auto-ui 已重基待主检出落定）。用户裁定不扩展 `PLAN-1299` 范围修复 4 类无关基线/环境失败（`p116` 布尔属性金样、`PLAN-156` AGE `.to_int().unwrap_or(0)`、Case AC `av.parity.1084` `Invoke` / `py.float-args` 超时、`ace-av` 1800s 截止与 sqlite 准备缺失），均作为非 1299 基线/环境存量具名记账并放行按影响面落地。AutoLang 分支重基到 `70dec77a41`（9/9 补丁 `range-diff` 等价，HEAD `58765b44212b0b7f0799deeb90a6ba7f37ed22be`），重基后定向回归通过：`auto-lang --lib plan348_concurrency_tests` 12/12、`ace-core` `plan981_grammar_scope` 5/5、`plan1134_age_await` 4/4、`plan1173_page_await_wiring` 5/5、`ace-av` `sched_m2_968` 18/18。随后清理核查零重叠（`overlapLang=0`/`overlapDown=0`）并完成两仓落主：`auto-lang` `master` 合入提交 `a5b99ece425ed333d2f64b17d73970e9ccca2650`、`auto-down` `master` 快进至 `94a2693bdc92edda54fa171d730c71b3b8d8afc2`。AutoUI 分支已无冲突重基到最新 `auto-ui` `master`（`1d9105b4`，3/3 补丁 `range-diff` 等价，HEAD `9eec182ac70163ef087eb2a15786ab9ed135ecf8`），因 `D:/autostack/auto-ui` 主检出正在执行其他会话的构建且与 `ace_back_api.rs` 有未提交改动重叠，按选项 A 暂缓合入 AutoUI；保留 `status: reviewed`（6/7）、`.wt/lang-1299` 与 `D:/autostack/plan-artifacts/plan-1299/`，待 `auto-ui` 落地后统一执行 `T-07` 归档与清理。
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。

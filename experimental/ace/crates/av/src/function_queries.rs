@@ -319,6 +319,7 @@ fn sig_debug_of(m: &hir::Module, d: &hir::Def) -> String {
                 Some(hir::TypeKind::Nil) => "nil".to_string(),
                 Some(hir::TypeKind::Dyn) => "dyn".to_string(),
                 Some(hir::TypeKind::Object { .. }) => "object".to_string(),
+                Some(hir::TypeKind::ExternHandle { name, .. }) => format!("extern:{name}"),
                 None => "oob".to_string(),
             },
         }

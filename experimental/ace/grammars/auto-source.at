@@ -192,6 +192,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         r-copy { literal: "copy" }
         r-dep { literal: "dep" }
         r-ext { literal: "ext" }
+        r-extern(profiles: [aggregates, auto, auto-packages]) { literal: "extern" }
         r-finally(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) { literal: "finally" }
         r-go { literal: "go" }
         r-has { literal: "has" }
@@ -394,6 +395,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             //前门（aggregates py 训练面；lang 叶必须恰为 py，点路径与成员
             //清单在投影/解析期校验）。
             alt(profiles: [aggregates, auto, auto-packages]) { use-py-item() {} }
+            alt(profiles: [aggregates, auto, auto-packages]) { extern-type-item() {} }
             // PLAN-116（U05 030 真语料）：`use.web component <Name> from "<path>"`——
             //手写 Vue 组件导入（030 `file_picker.vue`）。AGE/AV 面**不渲染** web
             //组件：030 自带的设计就是"size: 0 占位、onready 不触发、
@@ -1413,6 +1415,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // ——组件的宿主/解析类失败恢复（json.parse 坏串、Http 未就绪）。
             // 体语句复用分支面（与 if/while 同集），catch 体同形。
             alt(profiles: [age-component, age-package]) { age-on-try() {} }
+            alt(profiles: [age-package]) { age-view-call-stmt() {} }
         }
         age-on-return(profiles: [age-component, age-package]) {
             return() {}
@@ -1425,6 +1428,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             ident(field: "field") {}
             age-assign-op(field: "op") {}
             pratt(of: "wide-ops", field: "rhs") {}
+            opt { age-stmt-semi() {} }
         }
         // PLAN-981（G2）：hook-local 绑定——本执行路径求值一次
         // （`let q = query2d.sweep(…)`），结果随回调失效（021 token 语义由
@@ -1483,6 +1487,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-var-name(field: "field") {}
             age-assign-op(field: "op") {}
             pratt(of: "wide-ops", field: "rhs") {}
+            opt { age-stmt-semi() {} }
         }
         age-on-message(profiles: [age-package], expect: "a widget message `.Name(arguments)`") {
             dot() {}
@@ -2215,6 +2220,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // PLAN-967（F0/T-10）：`use.rs <provider>` / `use.c <provider>` 项
         //——单 ident provider；lang 叶必须是 rs/c（投影期命名拒绝其它
         // 拼写，不静默解释为模块 use）。
+        extern-type-item(profiles: [aggregates, auto, auto-packages]) {
+            r-extern(field: "kw") {}
+            type-kw(field: "type_kw") {}
+            ident(field: "name")
+        }
         use-rs-item(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) {
             r-use(field: "kw") {}
             dot(field: "dot") {}

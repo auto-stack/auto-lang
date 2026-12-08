@@ -53,7 +53,9 @@ pub fn type_is_owned_type_of(m: &MirModule, t: &MirType) -> bool {
         MirType::Str => true,
         MirType::Record(r) => record_reaches_resource(m, r),
         // PLAN-822: containers own (buffers/elements/payloads need drop).
-        MirType::List(_) | MirType::Variant(_) | MirType::Closure(_) => true,
+        MirType::List(_) | MirType::Variant(_) | MirType::Closure(_) | MirType::ExternHandle(_) => {
+            true
+        }
         _ => false,
     }
 }
@@ -78,9 +80,10 @@ pub fn record_reaches_resource(m: &MirModule, r: &crate::mir::RecordTypeRef) -> 
             // PLAN-1035: the non-Str owned leaves end the search immediately
             // (a List/Variant/Closure field is a resource edge; its inner
             // carriers are the runtime's responsibility, not this shape's).
-            Some(MirType::List(_)) | Some(MirType::Variant(_)) | Some(MirType::Closure(_)) => {
-                return true
-            }
+            Some(MirType::List(_))
+            | Some(MirType::Variant(_))
+            | Some(MirType::Closure(_))
+            | Some(MirType::ExternHandle(_)) => return true,
             Some(MirType::Record(inner)) => {
                 for f in &inner.fields {
                     stack.push(f.ty);
@@ -985,10 +988,10 @@ fn verify_owned_function_impl(
                 // PLACEHOLDER (the named target rides `callbacks`); it is
                 // neither read nor owned.
                 MirInstr::ForeignCall {
+                    declaration,
                     dst,
                     args,
                     callbacks,
-                    ..
                 } => {
                     let mut lanes = callbacks
                         .iter()
@@ -996,12 +999,25 @@ fn verify_owned_function_impl(
                         .collect::<Vec<_>>();
                     lanes.sort_unstable();
                     let mut li = 0usize;
+                    let res_params = declaration
+                        .resource()
+                        .map(|r| r.params.as_slice())
+                        .unwrap_or(&[]);
                     for (i, arg) in args.iter().enumerate() {
                         if li < lanes.len() && lanes[li] == i {
                             li += 1;
                             continue;
                         }
                         check_read!(arg, "foreign argument");
+                        if matches!(
+                            res_params.get(i),
+                            Some(ace_foreign_contract::resource::ResKind::TypedHandle {
+                                consume: true,
+                                ..
+                            })
+                        ) {
+                            st.moved.set(*arg as usize);
+                        }
                     }
                     st.define_slot(*dst as usize);
                 }

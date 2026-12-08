@@ -12,3 +12,4 @@ clap = { workspace = true, features = ["derive"] }
 # (same path-dependency pattern auto-lang-core already uses for
 # ace-semantics-contract); no second FFI model is introduced.
 ace-foreign-contract = { path = "../../experimental/ace/crates/foreign-contract" }
+syn = { version = "2", features = ["full"] }

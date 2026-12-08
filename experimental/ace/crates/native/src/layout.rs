@@ -52,6 +52,7 @@ fn field_shape(
 ) -> Result<(u64, u64), MnError> {
     match m.types.get(ty as usize) {
         Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char) => Ok((4, 4)),
+        Some(MirType::I8 | MirType::U8 | MirType::U32) => Ok((4, 4)),
         // PLAN-891 typed pure-value records: wide fields lay out by their
         // exact carrier width/alignment (I64/U64/F64 8/8, F32 4/4). The
         // LEGACY emission path never reaches here with a wide field — its

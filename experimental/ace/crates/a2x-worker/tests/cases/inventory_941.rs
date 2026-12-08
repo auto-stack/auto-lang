@@ -25,9 +25,11 @@ fn write_inventory(document: serde_json::Value) {
             );
         }
     }
-    let root = PathBuf::from("D:/autostack/plan-artifacts/plan-941")
-        .canonicalize()
-        .unwrap();
+    let root_raw = std::env::var_os("AUTO_PLAN_941_SCOPE_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch").join("plan-941"));
+    std::fs::create_dir_all(&root_raw).unwrap();
+    let root = root_raw.canonicalize().unwrap();
     assert!(parent.canonicalize().unwrap().starts_with(root));
     let raw = serde_json::to_vec_pretty(&document).unwrap();
     assert!(raw.len() <= 4 << 20);

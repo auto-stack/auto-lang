@@ -1652,14 +1652,14 @@ pub fn execute_program_http_resumable_with_widget_host(
             (st, values)
         }
     };
-    let Some(slot) = prog.code().iter().position(|c| c.name() == def_id) else {
-        let out = ExecOutcome::Infra(format!(
-            "entry-at: function `{def_id}` is not linked in this snapshot"
-        ));
-        finish_trace(&mut st, limits);
-        return HttpEntryOutcome::Completed(out, st.trace);
+    let slot = match prog.resolve_or_compile_entry(def_id) {
+        Ok(slot) => slot,
+        Err(msg) => {
+            finish_trace(&mut st, limits);
+            return HttpEntryOutcome::Completed(ExecOutcome::Infra(msg), st.trace);
+        }
     };
-    let view = prog.unit_view_at(slot as u32);
+    let view = prog.unit_view_at(slot);
     let out = match dispatch(&view, limits, cancel, &values, &mut st, slice, false) {
         Some(out) => out,
         None => {
@@ -1856,7 +1856,7 @@ impl PausedRun {
     /// (a synthesized or span-less instruction).
     pub fn debug_position(&self) -> Option<DebugPosition> {
         let fr = self.state.frames.last()?;
-        let code = self.prog.code().get(fr.func as usize)?;
+        let code = self.prog.code_at(fr.func as usize)?;
         let m = code.unit().module();
         let f = m.funcs.first()?;
         let flat = f.block_base(fr.block) + fr.ip as u32;
@@ -1888,7 +1888,7 @@ impl PausedRun {
     pub fn debug_snapshot(&self) -> DebugSnapshot {
         let mut frames = Vec::with_capacity(self.state.frames.len());
         for fr in &self.state.frames {
-            let Some(code) = self.prog.code().get(fr.func as usize) else {
+            let Some(code) = self.prog.code_at(fr.func as usize) else {
                 frames.push(DebugFrame {
                     function: format!("<missing code #{}>", fr.func),
                     module: String::new(),
@@ -1970,7 +1970,7 @@ impl PausedRun {
         if !self.state.closure_envs.contains_key(&handle) {
             return None;
         }
-        Some((self.prog.code().get(frame.func as usize)?.name(), handle))
+        Some((self.prog.code_at(frame.func as usize)?.name(), handle))
     }
 
     /// The paused chain's owned-text ledger — the read-only seam for
@@ -2369,7 +2369,7 @@ impl Drop for GlobalValue {
         let mut cleanup_steps = 0;
         if matches!(
             self.value,
-            Value::List(_) | Value::Record(_) | Value::Variant(_)
+            Value::List(_) | Value::Record(_) | Value::Variant(_) | Value::External(_)
         ) {
             let value = std::mem::replace(&mut self.value, Value::Unit);
             release_owned_worklist(&mut cleanup_steps, vec![value]);
@@ -2459,6 +2459,14 @@ pub(crate) trait ModuleView {
     /// Resolve a call site's callee to a function slot (None = an
     /// admission violation: unresolved import or foreign index space).
     fn resolve_callee(&self, func: u32, callee: &CalleeRef) -> Option<u32>;
+    /// Checked callee resolution supporting on-demand `CompileLazy`
+    /// materialization on lazy snapshots while preserving `resolve_callee`
+    /// parity on eager snapshots.
+    fn resolve_callee_checked(&self, func: u32, callee: &CalleeRef) -> Result<u32, String> {
+        self.resolve_callee(func, callee).ok_or_else(|| {
+            format!("callee resolution failed in func #{func}: {callee:?}")
+        })
+    }
     /// PLAN-981（IF-981-GFX-HOST-PORT）：a guest import's symbol. Host
     /// dispatch reads it BEFORE callee resolution — AGE graphics calls never
     /// resolve to a guest function; an unresolved graphics import is a host
@@ -2515,6 +2523,9 @@ pub(crate) trait ModuleView {
     }
     /// The entry function slot.
     fn entry(&self) -> u32;
+    fn mir_module(&self) -> Option<&MirModule> {
+        None
+    }
     /// PLAN-960: module global cells (program-scoped). Default: none.
     fn global_read(&self, _idx: u32) -> Option<Option<GlobalValue>> {
         None
@@ -2578,6 +2589,9 @@ impl ModuleView for MergedView<'_> {
     fn entry(&self) -> u32 {
         self.0.entry
     }
+    fn mir_module(&self) -> Option<&MirModule> {
+        Some(self.0)
+    }
 }
 
 struct LoadedView<'a>(&'a MirModule, &'a crate::loaded_program::LoadedProgram<'a>);
@@ -2631,6 +2645,13 @@ impl ModuleView for LoadedView<'_> {
     fn entry(&self) -> u32 {
         self.0.entry
     }
+    fn mir_module(&self) -> Option<&MirModule> {
+        Some(self.0)
+    }
+}
+
+fn mir_param_slots(func: &MirFunction) -> Vec<u32> {
+    func.param_slots()
 }
 
 /// The typed zero / never-read placeholder for a slot type (see
@@ -2698,6 +2719,16 @@ pub(crate) fn typed_zero(t: Option<&MirType>) -> Value {
             elem_gen: u32::MAX,
         }),
         // I32 and (unusable) Fn slots keep the historic scalar zero.
+        Some(MirType::ExternHandle(_)) => {
+            Value::External(std::rc::Rc::new(std::cell::RefCell::new(
+                crate::contract::ExternalCell {
+                    provider: String::new(),
+                    kind: 0,
+                    token: 0,
+                    drop_hook: None,
+                },
+            )))
+        }
         _ => Value::I32(0),
     }
 }
@@ -3881,6 +3912,7 @@ fn mir_kind_matches(value: &Value, ty: &crate::mir::MirType) -> bool {
         (Value::Record(_), T::Record(_)) => true,
         (Value::List(_), T::List(_)) => true,
         (Value::Variant(_), T::Variant(_)) => true,
+        (Value::External(_), T::ExternHandle(_)) => true,
         _ => false,
     }
 }
@@ -3906,6 +3938,7 @@ fn want_label(ty: &crate::mir::MirType) -> &'static str {
         T::Record(_) => "record",
         T::List(_) => "list",
         T::Variant(_) => "variant",
+        T::ExternHandle(_) => "extern_handle",
         _ => "value",
     }
 }
@@ -3971,6 +4004,12 @@ fn release_frame_owned_lifo(st: &mut LoopState, frame: &mut Frame) {
                 // A stale reference must not release another live owner.
                 if closure_ref_valid(st, *cref) {
                     release_closure_env(st, cref.env);
+                }
+                *slot_val = Value::I32(0);
+            }
+            Value::External(cell) => {
+                if cell.borrow().token != 0 {
+                    owned.push((u64::MAX, Value::External(cell.clone()), idx as u32, gen));
                 }
                 *slot_val = Value::I32(0);
             }
@@ -4434,6 +4473,139 @@ fn record_set_val(root: &Value, path: &[u16], val: Value) -> Option<Value> {
     )))
 }
 
+fn av_field_to_cval(
+    ty: &ace_foreign_contract::resource::CFieldType,
+    val: &Value,
+) -> Result<crate::foreign_exec::CVal, ExecOutcome> {
+    use crate::foreign_exec::CVal;
+    use ace_foreign_contract::resource::CFieldType;
+    match (ty, val) {
+        (CFieldType::I8, Value::I8(n)) => Ok(CVal::I8(*n)),
+        (CFieldType::U8, Value::U8(n)) => Ok(CVal::U8(*n)),
+        (CFieldType::I32, Value::I32(n)) => Ok(CVal::I32(*n)),
+        (CFieldType::U32, Value::U32(n)) => Ok(CVal::U32(*n)),
+        (CFieldType::I64, Value::I64(n)) => Ok(CVal::I64(*n)),
+        (CFieldType::U64, Value::U64(n)) => Ok(CVal::U64(*n)),
+        (CFieldType::F32, Value::F32(f)) => Ok(CVal::F32(*f)),
+        (CFieldType::F64, Value::F64(f)) => Ok(CVal::F64(*f)),
+        (CFieldType::Bool, Value::Bool(b)) => Ok(CVal::Bool(*b)),
+        (CFieldType::Char, Value::Char(c)) => Ok(CVal::Char(*c)),
+        (CFieldType::CEnum { unsigned: false, .. }, Value::I32(n)) => Ok(CVal::I32(*n)),
+        (CFieldType::CEnum { unsigned: true, .. }, Value::U32(n)) => Ok(CVal::U32(*n)),
+        (CFieldType::Struct(sub), _) => av_record_to_cval(sub, val),
+        (CFieldType::Array { elem, .. }, Value::List(h)) => {
+            let b = h.rc.borrow();
+            let mut items = Vec::with_capacity(b.elems.len());
+            for el in &b.elems {
+                items.push(av_field_to_cval(elem, el)?);
+            }
+            Ok(CVal::Array(items))
+        }
+        _ => Err(ExecOutcome::Infra(format!(
+            "foreign.lane: expected {} field value, got {}",
+            ty.spell(),
+            val.type_name()
+        ))),
+    }
+}
+
+fn av_record_to_cval(
+    def: &ace_foreign_contract::resource::CStructDef,
+    val: &Value,
+) -> Result<crate::foreign_exec::CVal, ExecOutcome> {
+    let Value::Record(rec) = val else {
+        return Err(ExecOutcome::Infra(format!(
+            "foreign.lane: expected record `{}`, got {}",
+            def.name,
+            val.type_name()
+        )));
+    };
+    if rec.fields.len() != def.fields.len() {
+        return Err(ExecOutcome::Infra(format!(
+            "foreign.lane: record `{}` has {} fields, expected {}",
+            def.name,
+            rec.fields.len(),
+            def.fields.len()
+        )));
+    }
+    let mut out = Vec::with_capacity(def.fields.len());
+    for ((_, fty), fval) in def.fields.iter().zip(&rec.fields) {
+        out.push(av_field_to_cval(fty, fval)?);
+    }
+    Ok(crate::foreign_exec::CVal::Struct(out))
+}
+
+fn cval_to_av_value(
+    v: &dyn ModuleView,
+    func_idx: u32,
+    mir_ty: u32,
+    cval: &crate::foreign_exec::CVal,
+    st: &mut LoopState,
+) -> Result<Value, ExecOutcome> {
+    use crate::foreign_exec::CVal;
+    match cval {
+        CVal::I8(n) => Ok(Value::I8(*n)),
+        CVal::U8(n) => Ok(Value::U8(*n)),
+        CVal::I32(n) => Ok(Value::I32(*n)),
+        CVal::U32(n) => Ok(Value::U32(*n)),
+        CVal::I64(n) => Ok(Value::I64(*n)),
+        CVal::U64(n) => Ok(Value::U64(*n)),
+        CVal::F32(f) => Ok(Value::F32(*f)),
+        CVal::F64(f) => Ok(Value::F64(*f)),
+        CVal::Bool(b) => Ok(Value::Bool(*b)),
+        CVal::Char(c) => Ok(Value::Char(*c)),
+        CVal::Struct(items) => {
+            let field_tys: Vec<u32> = match v.mir_type_of(func_idx, mir_ty) {
+                Some(MirType::Record(r) | MirType::RecordView(r)) => {
+                    r.fields.iter().map(|fd| fd.ty).collect()
+                }
+                _ => {
+                    return Err(ExecOutcome::Infra(format!(
+                        "foreign.lane: MIR type {} is not a record for CStruct unpack",
+                        mir_ty
+                    )))
+                }
+            };
+            if field_tys.len() != items.len() {
+                return Err(ExecOutcome::Infra(format!(
+                    "foreign.lane: record field count {} != unpacked count {}",
+                    field_tys.len(),
+                    items.len()
+                )));
+            }
+            let mut fields = Vec::with_capacity(items.len());
+            for (fty, item) in field_tys.into_iter().zip(items) {
+                fields.push(cval_to_av_value(v, func_idx, fty, item, st)?);
+            }
+            Ok(Value::Record(std::rc::Rc::new(
+                crate::contract::RecordValue { ty: mir_ty, fields },
+            )))
+        }
+        CVal::Array(items) => {
+            let elem_ty = match v.mir_type_of(func_idx, mir_ty) {
+                Some(MirType::List(lref)) => lref.elem,
+                _ => {
+                    return Err(ExecOutcome::Infra(format!(
+                        "foreign.lane: MIR type {} is not a list for C array unpack",
+                        mir_ty
+                    )))
+                }
+            };
+            let mut elems = Vec::with_capacity(items.len());
+            for item in items {
+                elems.push(cval_to_av_value(v, func_idx, elem_ty, item, st)?);
+            }
+            let cap = elems.len();
+            let handle = st.arena.try_alloc_list(elems, cap).map_err(|attempt| {
+                ExecOutcome::Infra(format!(
+                    "fault-injected at owned allocation attempt #{attempt}"
+                ))
+            })?;
+            Ok(Value::List(handle))
+        }
+    }
+}
+
 fn has_invoke_handler(v: &dyn ModuleView, st: &LoopState) -> bool {
     st.frames.iter().rev().any(|frame| {
         v.fn_at(frame.func)
@@ -4562,6 +4734,27 @@ fn dispatch_list_index_error(
     }
 }
 
+fn unwind_object_missing_or_trap<V: ModuleView>(
+    v: &V,
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    span: Option<crate::contract::SpanInfo>,
+) -> Option<ExecOutcome> {
+    use crate::contract::{LanguageErrorKind, LanguageErrorOrigin};
+    let origin = LanguageErrorOrigin {
+        kind: LanguageErrorKind::Explicit,
+        span,
+    };
+    match unwind_to_invoke(v, st, limits, "KeyError: missing object field", origin, true) {
+        Ok(true) => None,
+        Ok(false) => Some(ExecOutcome::Trap {
+            kind: crate::contract::TrapKind::ObjectMissing,
+            span,
+        }),
+        Err(outcome) => Some(outcome),
+    }
+}
+
 fn dispatch<V: ModuleView>(
     v: &V,
     limits: &ExecLimits,
@@ -4667,6 +4860,329 @@ fn run_foreign_callback<V: ModuleView>(
         )),
         Some(failure) => Err(failure),
     }
+}
+
+fn extract_send_env_fields(
+    st: &LoopState,
+    closure: crate::contract::ClosureRefV,
+) -> Option<Vec<crate::callback_bridge::SendVal>> {
+    use crate::callback_bridge::SendVal;
+    let entry = st.closure_envs.get(&closure.env)?;
+    if !entry.borrows.is_empty() {
+        return None;
+    }
+    let env = entry.env.borrow();
+    let mut out = Vec::with_capacity(env.field_count());
+    for i in 0..env.field_count() {
+        let val = env.field(i)?;
+        let sv = match val {
+            Value::I32(v) => SendVal::I32(*v),
+            Value::U32(v) => SendVal::U32(*v),
+            Value::I64(v) => SendVal::I64(*v),
+            Value::U64(v) => SendVal::U64(*v),
+            Value::F32(v) => SendVal::F32(*v),
+            Value::F64(v) => SendVal::F64(*v),
+            Value::Bool(b) => SendVal::Bool(*b),
+            Value::Char(c) => SendVal::Char(*c),
+            Value::Str(h) => {
+                let s = std::str::from_utf8(h.bytes()).ok()?;
+                SendVal::Str(s.to_string())
+            }
+            Value::List(h) => {
+                let b = h.rc.borrow();
+                let mut raw = Vec::with_capacity(b.elems.len());
+                for el in &b.elems {
+                    match el {
+                        Value::U8(byte) => raw.push(*byte),
+                        _ => return None,
+                    }
+                }
+                SendVal::Bytes(raw)
+            }
+            _ => return None,
+        };
+        out.push(sv);
+    }
+    Some(out)
+}
+
+fn materialize_bridged_arg(
+    st: &mut LoopState,
+    v: &dyn ModuleView,
+    func_idx: u32,
+    param_ty: u32,
+    arg: &crate::callback_bridge::BridgedArg,
+) -> Result<Value, (String, String)> {
+    use crate::callback_bridge::BridgedArg;
+    Ok(match arg {
+        BridgedArg::I32(x) => Value::I32(*x),
+        BridgedArg::U32(x) => Value::U32(*x),
+        BridgedArg::I64(x) | BridgedArg::RawPtr(x) => Value::I64(*x),
+        BridgedArg::U64(x) => Value::U64(*x),
+        BridgedArg::F32(x) => Value::F32(*x),
+        BridgedArg::F64(x) => Value::F64(*x),
+        BridgedArg::Bool(x) => Value::Bool(*x),
+        BridgedArg::Char(raw) => Value::Char(char::from_u32(*raw).ok_or_else(|| {
+            (
+                "foreign.char".into(),
+                format!("invalid unicode scalar 0x{raw:X}"),
+            )
+        })?),
+        BridgedArg::ViewText(bytes) => {
+            let handle = st.arena.try_alloc(bytes).map_err(|attempt| {
+                (
+                    "foreign.callback-alloc".into(),
+                    format!("fault-injected at owned allocation attempt #{attempt}"),
+                )
+            })?;
+            if matches!(v.mir_type_of(func_idx, param_ty), Some(MirType::StrView)) {
+                let end = crate::owned_text::scalar_len(bytes) as u32;
+                Value::StrView(crate::contract::StrView {
+                    src: crate::contract::StrViewSrc::Share(handle),
+                    start: 0,
+                    end,
+                })
+            } else {
+                Value::Str(handle)
+            }
+        }
+        BridgedArg::ViewBytes(bytes) => {
+            let elems: Vec<Value> = bytes.iter().copied().map(Value::U8).collect();
+            let cap = elems.len();
+            let h = st.arena.try_alloc_list(elems, cap).map_err(|attempt| {
+                (
+                    "foreign.callback-alloc".into(),
+                    format!("fault-injected at list allocation attempt #{attempt}"),
+                )
+            })?;
+            Value::List(h)
+        }
+    })
+}
+
+fn run_general_foreign_callback<V: ModuleView>(
+    v: &V,
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    started: Instant,
+    closure: crate::contract::ClosureRefV,
+    sig: &ace_foreign_contract::resource::CallbackSig,
+    bridged_args: &[crate::callback_bridge::BridgedArg],
+) -> Result<crate::callback_bridge::Win64RawRet, (String, String)> {
+    use crate::callback_bridge::{encode_value_ret, outcome_to_err};
+    if CancelCheck::poll(cancel) {
+        return Err(("foreign.cancelled".into(), "callback cancelled".into()));
+    }
+    if started.elapsed() > limits.wall {
+        return Err((
+            "foreign.wall".into(),
+            "foreign callback exceeded wall budget".into(),
+        ));
+    }
+    if !closure_ref_valid(st, closure) || !closure_borrows_valid(st, closure) {
+        return Err((
+            "foreign.callback-expired".into(),
+            "callback closure environment is no longer valid".into(),
+        ));
+    }
+    let callee = v.fn_at(closure.func).ok_or_else(|| {
+        (
+            "foreign.callback".into(),
+            format!("missing closure callee func #{}", closure.func),
+        )
+    })?;
+    if st.frames.len() >= limits.max_frames {
+        return Err((
+            "foreign.frames".into(),
+            format!("guest frames exceeded {}", limits.max_frames),
+        ));
+    }
+    let prospective = callee.slots.len() * crate::contract::SLOT_CELL_BYTES;
+    if st.slot_bytes + prospective > limits.max_slot_bytes {
+        return Err((
+            "foreign.slot-bytes".into(),
+            format!(
+                "foreign callback frame exceeds {} slot bytes",
+                limits.max_slot_bytes
+            ),
+        ));
+    }
+    let (mut slots, allocation) = crate::frame_allocation::reserve_slots(callee.slots.len())
+        .map_err(|()| {
+            (
+                "foreign.slot-bytes".into(),
+                "foreign callback frame slot allocation failed".into(),
+            )
+        })?;
+    let pslots = mir_param_slots(callee);
+    if pslots.len() != bridged_args.len() {
+        return Err((
+            "foreign.callback-arity".into(),
+            format!(
+                "callback expected {} params, got {}",
+                pslots.len(),
+                bridged_args.len()
+            ),
+        ));
+    }
+    let mut param_vals = Vec::with_capacity(bridged_args.len());
+    for (pidx, barg) in pslots.iter().zip(bridged_args.iter()) {
+        let pty = callee.slots[*pidx as usize].ty;
+        param_vals.push(materialize_bridged_arg(st, v, closure.func, pty, barg)?);
+    }
+    let mut arg_iter = param_vals.into_iter();
+    for slot in &callee.slots {
+        slots.push(if slot.kind == crate::mir::SlotKind::Param {
+            arg_iter.next().expect("verified callback arity")
+        } else {
+            v.zero_of(closure.func, slot.ty)
+        });
+    }
+    let mut visited = 0;
+    let bytes = frame_slots_bytes(&slots, &mut visited);
+    st.steps += visited;
+    if st.slot_bytes.saturating_add(bytes) > limits.max_slot_bytes {
+        return Err((
+            "foreign.slot-bytes".into(),
+            "foreign callback filled frame exceeds slot bytes".into(),
+        ));
+    }
+    st.slot_bytes += bytes;
+    st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(st.slot_bytes as u64);
+    st.frame_seq += 1;
+    if st.lifecycle_on {
+        st.trace.lifecycle.push_frame_enter(st.frame_seq);
+    }
+    let frame_base = st.frames.len();
+    let slot_bytes_base = st.slot_bytes;
+    let prev_cb = st.foreign_callback.replace((frame_base, started));
+    st.frames.push(Frame {
+        func: closure.func,
+        block: callee.entry,
+        ip: 0,
+        slots,
+        gens: vec![0; callee.slots.len()],
+        seq: st.frame_seq,
+        _allocation: allocation,
+        ret_dst: None,
+        closure_env: Some(closure.env),
+    });
+    let outcome = dispatch(v, limits, cancel, &[], st, None, false);
+    while st.frames.len() > frame_base {
+        let mut popped = st.frames.pop().expect("frame present");
+        release_frame_owned_lifo(st, &mut popped);
+    }
+    st.slot_bytes = st.slot_bytes.min(slot_bytes_base);
+    st.foreign_callback = prev_cb;
+    match outcome {
+        Some(ExecOutcome::Success { value, .. }) => encode_value_ret(&sig.ret, &value),
+        Some(failure) => Err(outcome_to_err(failure)),
+        None => Err((
+            "foreign.callback".into(),
+            "callback suspended unexpectedly".into(),
+        )),
+    }
+}
+
+fn run_storable_snapshot_callback(
+    snap: &crate::callback_bridge::SendClosureSnapshot,
+    sig: &ace_foreign_contract::resource::CallbackSig,
+    bridged_args: &[crate::callback_bridge::BridgedArg],
+) -> Result<crate::callback_bridge::Win64RawRet, (String, String)> {
+    use crate::callback_bridge::SendVal;
+    let mut fresh_st = LoopState::default();
+    let mut fields = Vec::with_capacity(snap.env_fields.len());
+    for f in &snap.env_fields {
+        let v = match f {
+            SendVal::I32(x) => Value::I32(*x),
+            SendVal::U32(x) => Value::U32(*x),
+            SendVal::I64(x) => Value::I64(*x),
+            SendVal::U64(x) => Value::U64(*x),
+            SendVal::F32(x) => Value::F32(*x),
+            SendVal::F64(x) => Value::F64(*x),
+            SendVal::Bool(x) => Value::Bool(*x),
+            SendVal::Char(x) => Value::Char(*x),
+            SendVal::Str(s) => Value::Str(fresh_st.arena.alloc(s.as_bytes())),
+            SendVal::Bytes(b) => {
+                let elems: Vec<Value> = b.iter().copied().map(Value::U8).collect();
+                let cap = elems.len();
+                let h = fresh_st.arena.try_alloc_list(elems, cap).map_err(|_| {
+                    (
+                        "foreign.callback-alloc".into(),
+                        "snapshot bytes allocation failed".into(),
+                    )
+                })?;
+                Value::List(h)
+            }
+        };
+        fields.push(v);
+    }
+    let env_rc = std::rc::Rc::new(std::cell::RefCell::new(
+        crate::closures::ClosureEnv::from_fields(fields),
+    ));
+    let handle = 1u64;
+    let callee_fn = snap.module.funcs.get(snap.func as usize).ok_or_else(|| {
+        (
+            "foreign.callback".into(),
+            "storable snapshot callee function missing".into(),
+        )
+    })?;
+    let sig_idx = callee_fn.sig;
+    fresh_st.closure_envs.insert(
+        handle,
+        ClosureEntry {
+            env: env_rc,
+            func: snap.func,
+            sig: sig_idx,
+            borrows: Vec::new(),
+        },
+    );
+    let cref = crate::contract::ClosureRefV {
+        func: snap.func,
+        sig: sig_idx,
+        env: handle,
+        gen: handle,
+    };
+    let view = MergedView(&snap.module);
+    let started = Instant::now();
+    run_general_foreign_callback(
+        &view,
+        &mut fresh_st,
+        &snap.limits,
+        &snap.cancel,
+        started,
+        cref,
+        sig,
+        bridged_args,
+    )
+}
+
+struct LiveGeneralCbCtx<'a, V: ModuleView> {
+    v: &'a V,
+    st: &'a mut LoopState,
+    limits: &'a ExecLimits,
+    cancel: &'a CancelFlag,
+    started: Instant,
+}
+
+fn live_general_cb_trampoline<V: ModuleView>(
+    ctx: *mut (),
+    cref: crate::contract::ClosureRefV,
+    sig: &ace_foreign_contract::resource::CallbackSig,
+    args: &[crate::callback_bridge::BridgedArg],
+) -> Result<crate::callback_bridge::Win64RawRet, (String, String)> {
+    let live = unsafe { &mut *ctx.cast::<LiveGeneralCbCtx<'_, V>>() };
+    run_general_foreign_callback(
+        live.v,
+        live.st,
+        live.limits,
+        live.cancel,
+        live.started,
+        cref,
+        sig,
+        args,
+    )
 }
 
 fn foreign_error(error: crate::foreign_exec::ForeignExecError) -> ExecOutcome {
@@ -5171,8 +5687,21 @@ fn dispatch_with_host<V: ModuleView>(
                         ));
                     }
                     let callable = table.callable_of(declaration);
-                    if !matches!(callable, Some(crate::foreign_exec::ForeignCallable::Owned(_)))
-                        && (args.is_empty() || args.len() > 4)
+                    let is_dynamic = matches!(
+                        callable,
+                        Some(crate::foreign_exec::ForeignCallable::Dynamic(_))
+                    );
+                    if is_dynamic {
+                        if args.len() > 16 {
+                            return Some(ExecOutcome::Infra(
+                                "foreign.arity: dynamic foreign call admits at most 16 parameters"
+                                    .into(),
+                            ));
+                        }
+                    } else if !matches!(
+                        callable,
+                        Some(crate::foreign_exec::ForeignCallable::Owned(_))
+                    ) && (args.is_empty() || args.len() > 4)
                     {
                         return Some(ExecOutcome::Infra(
                             "foreign.arity: the AV foreign domain admits one view plus up to three scalar lanes"
@@ -5189,6 +5718,7 @@ fn dispatch_with_host<V: ModuleView>(
                         });
                     }
                     let frame = st.frames.last().expect("frame");
+                    let mut dynamic_mut_updates: Vec<(usize, crate::foreign_exec::CVal)> = Vec::new();
                     let dispatched = match callable {
                         Some(crate::foreign_exec::ForeignCallable::Event { .. }) => {
                             // PLAN-1007 C01: start the job; the provider
@@ -5395,6 +5925,340 @@ fn dispatch_with_host<V: ModuleView>(
                             };
                             table.dispatch_view_out_bytes(declaration, &[], buf_id, cancel)
                         }
+                        Some(crate::foreign_exec::ForeignCallable::Dynamic(_)) => {
+                            use crate::foreign_exec::DynamicArg;
+                            use ace_foreign_contract::resource::ResKind;
+
+                            let Some(sig) = declaration.resource() else {
+                                return Some(ExecOutcome::Infra(
+                                    "foreign.signature: dynamic call requires ResourceSig".into(),
+                                ));
+                            };
+                            if args.len() != sig.params.len() {
+                                return Some(ExecOutcome::Infra(format!(
+                                    "foreign.arity: expected {} args, got {}",
+                                    sig.params.len(),
+                                    args.len()
+                                )));
+                            }
+                            enum SlotArg {
+                                I32(i32),
+                                U32(u32),
+                                I64(i64),
+                                U64(u64),
+                                F32(f32),
+                                F64(f64),
+                                Bool(bool),
+                                Char(u32),
+                                View(Vec<u8>),
+                                Bytes(Vec<u8>),
+                                OutBytes(i32),
+                                RecVal(crate::foreign_exec::CVal),
+                                RecPtr(Option<crate::foreign_exec::CVal>),
+                                CEnum(u32),
+                                TypedHandle(i64),
+                                GeneralCallback { fn_ptr: usize, userdata: Option<u64> },
+                            }
+                            let mut sync_cb_guards: Vec<crate::callback_bridge::SyncLeaseGuard> =
+                                Vec::new();
+                            let mut snapshot_mod: Option<std::sync::Arc<MirModule>> = None;
+                            let mut held = Vec::with_capacity(args.len());
+                            for (param, slot) in sig.params.iter().zip(args.iter()) {
+                                let val = &frame.slots[*slot as usize];
+                                match param {
+                                    ResKind::I32 => match val {
+                                        Value::I32(n) => held.push(SlotArg::I32(*n)),
+                                        Value::Bool(b) => held.push(SlotArg::I32(*b as i32)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected I32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::U32 => match val {
+                                        Value::U32(n) => held.push(SlotArg::U32(*n)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected U32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::I64 => match val {
+                                        Value::I64(n) => held.push(SlotArg::I64(*n)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected I64, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::U64 => match val {
+                                        Value::U64(n) => held.push(SlotArg::U64(*n)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected U64, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::F32 => match val {
+                                        Value::F32(f) => held.push(SlotArg::F32(*f)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected F32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::F64 => match val {
+                                        Value::F64(f) => held.push(SlotArg::F64(*f)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected F64, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::Char => match val {
+                                        Value::Char(c) => held.push(SlotArg::Char(*c as u32)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected Char, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::Bool => match val {
+                                        Value::Bool(b) => held.push(SlotArg::Bool(*b)),
+                                        Value::I32(n) => held.push(SlotArg::Bool(*n != 0)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected Bool, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::ViewText => match foreign_view(val) {
+                                        Ok(v) => held.push(SlotArg::View(v.bytes().to_vec())),
+                                        Err(out) => return Some(out),
+                                    },
+                                    ResKind::ViewBytes if sig.owned_bytes => match val {
+                                        Value::List(h) => {
+                                            let b = h.rc.borrow();
+                                            let mut raw = Vec::with_capacity(b.elems.len());
+                                            for el in &b.elems {
+                                                match el {
+                                                    Value::U8(byte) => raw.push(*byte),
+                                                    other => {
+                                                        return Some(ExecOutcome::Infra(format!(
+                                                            "foreign.lane: expected List<u8> element U8, got {}",
+                                                            other.type_name()
+                                                        )))
+                                                    }
+                                                }
+                                            }
+                                            held.push(SlotArg::Bytes(raw));
+                                        }
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected List<u8>, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::OutBytes => match val {
+                                        Value::I32(buf_id) => held.push(SlotArg::OutBytes(*buf_id)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: out-buffer handle must be I32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::RecVal(def) if sig.repr_c => {
+                                        match av_record_to_cval(def, val) {
+                                            Ok(cv) => held.push(SlotArg::RecVal(cv)),
+                                            Err(out) => return Some(out),
+                                        }
+                                    }
+                                    ResKind::RecPtr { def, role } if sig.repr_c => {
+                                        if *role == ace_foreign_contract::resource::ViewRole::Out {
+                                            held.push(SlotArg::RecPtr(None));
+                                        } else {
+                                            match av_record_to_cval(def, val) {
+                                                Ok(cv) => held.push(SlotArg::RecPtr(Some(cv))),
+                                                Err(out) => return Some(out),
+                                            }
+                                        }
+                                    }
+                                    ResKind::CEnum(def) if sig.repr_c => match (def.unsigned, val) {
+                                        (true, Value::U32(n)) => held.push(SlotArg::CEnum(*n)),
+                                        (false, Value::I32(n)) => {
+                                            held.push(SlotArg::CEnum(*n as u32))
+                                        }
+                                        (_, other) => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected {} enum integer, got {}",
+                                                if def.unsigned { "U32" } else { "I32" },
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::TypedHandle { consume, .. } if sig.typed_handles => {
+                                        match val {
+                                            Value::External(cell) => {
+                                                let mut borrowed = cell.borrow_mut();
+                                                if borrowed.token == 0 {
+                                                    return Some(ExecOutcome::Infra(
+                                                        "foreign.null-handle: handle is null or moved".into(),
+                                                    ));
+                                                }
+                                                let raw = borrowed.token as i64;
+                                                if *consume {
+                                                    borrowed.token = 0;
+                                                    borrowed.drop_hook = None;
+                                                }
+                                                held.push(SlotArg::TypedHandle(raw));
+                                            }
+                                            other => {
+                                                return Some(ExecOutcome::Infra(format!(
+                                                    "foreign.lane: expected external handle, got {}",
+                                                    other.type_name()
+                                                )))
+                                            }
+                                        }
+                                    }
+                                    ResKind::GeneralCallback(cb) if sig.general_callbacks => {
+                                        use ace_foreign_contract::resource::CallbackMode;
+                                        let Value::Closure(closure) = val else {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected Closure, got {}",
+                                                val.type_name()
+                                            )));
+                                        };
+                                        let closure = *closure;
+                                        if !closure_ref_valid(st, closure)
+                                            || !closure_borrows_valid(st, closure)
+                                        {
+                                            return Some(ExecOutcome::Trap {
+                                                kind: TrapKind::InvalidHandle,
+                                                span: span_of(func, flat)
+                                                    .map(|sp| v.map_span(func_idx, sp)),
+                                            });
+                                        }
+                                        let snapshot = if cb.mode == CallbackMode::Storable {
+                                            crate::callback_bridge::register_snapshot_runner(
+                                                run_storable_snapshot_callback,
+                                            );
+                                            if snapshot_mod.is_none() {
+                                                snapshot_mod = v
+                                                    .mir_module()
+                                                    .map(|m| std::sync::Arc::new(m.clone()));
+                                            }
+                                            match (&snapshot_mod, extract_send_env_fields(st, closure)) {
+                                                (Some(module), Some(env_fields)) => Some(std::sync::Arc::new(
+                                                    crate::callback_bridge::SendClosureSnapshot {
+                                                        module: module.clone(),
+                                                        func: closure.func,
+                                                        env_fields,
+                                                        limits: *limits,
+                                                        cancel: std::sync::Arc::new(
+                                                            CancelFlag::new(CancelCheck::poll(cancel)),
+                                                        ),
+                                                    },
+                                                )),
+                                                _ => None,
+                                            }
+                                        } else {
+                                            None
+                                        };
+                                        let lease = match crate::callback_bridge::register_lease(
+                                            table.session_id(),
+                                            table.generation(),
+                                            cb.clone(),
+                                            closure,
+                                            snapshot,
+                                        ) {
+                                            Ok(l) => l,
+                                            Err(msg) => return Some(ExecOutcome::Infra(msg)),
+                                        };
+                                        if cb.mode == CallbackMode::Sync {
+                                            sync_cb_guards.push(
+                                                crate::callback_bridge::SyncLeaseGuard::new(
+                                                    lease.token,
+                                                ),
+                                            );
+                                        }
+                                        held.push(SlotArg::GeneralCallback {
+                                            fn_ptr: lease.fn_ptr,
+                                            userdata: lease.userdata,
+                                        });
+                                    }
+                                    other => {
+                                        return Some(ExecOutcome::Infra(format!(
+                                            "foreign.lane: unsupported dynamic param {}",
+                                            other.spell()
+                                        )))
+                                    }
+                                }
+                            }
+                            let dyn_args: Vec<DynamicArg<'_>> = held
+                                .iter()
+                                .map(|h| match h {
+                                    SlotArg::I32(n) => DynamicArg::I32(*n),
+                                    SlotArg::U32(n) => DynamicArg::U32(*n),
+                                    SlotArg::I64(n) => DynamicArg::I64(*n),
+                                    SlotArg::U64(n) => DynamicArg::U64(*n),
+                                    SlotArg::F32(f) => DynamicArg::F32(*f),
+                                    SlotArg::F64(f) => DynamicArg::F64(*f),
+                                    SlotArg::Bool(b) => DynamicArg::Bool(*b),
+                                    SlotArg::Char(c) => DynamicArg::Char(*c),
+                                    SlotArg::View(v) => DynamicArg::ViewText(v.as_slice()),
+                                    SlotArg::Bytes(b) => DynamicArg::ViewBytes(b.as_slice()),
+                                    SlotArg::OutBytes(id) => DynamicArg::OutBytes(*id),
+                                    SlotArg::RecVal(cv) => DynamicArg::RecVal(cv),
+                                    SlotArg::RecPtr(opt_cv) => DynamicArg::RecPtr(opt_cv.as_ref()),
+                                    SlotArg::CEnum(raw) => DynamicArg::CEnum(*raw),
+                                    SlotArg::TypedHandle(raw) => DynamicArg::TypedHandle(*raw),
+                                    SlotArg::GeneralCallback { fn_ptr, userdata } => {
+                                        DynamicArg::GeneralCallback {
+                                            fn_ptr: *fn_ptr,
+                                            userdata: *userdata,
+                                        }
+                                    }
+                                })
+                                .collect();
+                            let need_live_hook =
+                                !sync_cb_guards.is_empty() || table.has_active_callbacks();
+                            let mut live_ctx = LiveGeneralCbCtx {
+                                v,
+                                st,
+                                limits,
+                                cancel,
+                                started,
+                            };
+                            let _hook_guard = if need_live_hook {
+                                Some(crate::callback_bridge::LiveAvHookGuard::push(
+                                    std::ptr::from_mut(&mut live_ctx).cast(),
+                                    live_general_cb_trampoline::<V>,
+                                ))
+                            } else {
+                                None
+                            };
+                            let call_res =
+                                table.dispatch_dynamic_with_muts(declaration, &dyn_args, cancel);
+                            drop(_hook_guard);
+                            drop(sync_cb_guards);
+                            match call_res {
+                                Ok((d, muts)) => {
+                                    dynamic_mut_updates = muts;
+                                    Ok(d)
+                                }
+                                Err(e) => Err(e),
+                            }
+                        }
                         _ => {
                             let input = &frame.slots[args[0] as usize];
                             let view = match foreign_view(input) {
@@ -5420,7 +6284,271 @@ fn dispatch_with_host<V: ModuleView>(
                             table.dispatch_view_scalars(declaration, view.bytes(), &scalars)
                         }
                     };
+                    for (param_idx, updated_cval) in dynamic_mut_updates {
+                        let target_slot = args[param_idx] as usize;
+                        let target_ty = func.slots[target_slot].ty;
+                        let built = match cval_to_av_value(v, func_idx, target_ty, &updated_cval, st)
+                        {
+                            Ok(val) => val,
+                            Err(out) => return Some(out),
+                        };
+                        let mut visited = 0u64;
+                        let deep = built.deep_size(&mut visited) as usize;
+                        if let Err(out) = owned_alloc_precheck(st, deep, target_slot, limits) {
+                            return Some(out);
+                        }
+                        if let Err(out) = commit_slot_write(st, target_slot, built, limits) {
+                            return Some(out);
+                        }
+                    }
+                    let wrap_handle_value =
+                        |raw: i64, def: &ace_foreign_contract::resource::OpaqueHandleDef| -> Result<Value, ExecOutcome> {
+                            if raw == 0 {
+                                return Err(ExecOutcome::Infra(
+                                    "foreign.null-handle: native returned null opaque handle".into(),
+                                ));
+                            }
+                            let drop_hook = if let Some(ref drop_sym) = def.drop_symbol {
+                                let Some(drop_addr) =
+                                    table.symbol_addr(&declaration.provider, drop_sym)
+                                else {
+                                    return Err(ExecOutcome::Infra(format!(
+                                        "foreign.missing-drop: drop symbol `{}` is not registered",
+                                        drop_sym
+                                    )));
+                                };
+                                let ret_i32 = def.drop_returns_i32;
+                                Some(std::rc::Rc::new(move || unsafe {
+                                    if ret_i32 {
+                                        let drop_fn: extern "C" fn(i64) -> i32 =
+                                            std::mem::transmute(drop_addr);
+                                        let _ = drop_fn(raw);
+                                    } else {
+                                        let drop_fn: extern "C" fn(i64) =
+                                            std::mem::transmute(drop_addr);
+                                        drop_fn(raw);
+                                    }
+                                }) as std::rc::Rc<dyn Fn()>)
+                            } else {
+                                None
+                            };
+                            Ok(Value::External(std::rc::Rc::new(std::cell::RefCell::new(
+                                crate::contract::ExternalCell {
+                                    provider: declaration.provider.clone(),
+                                    kind: 0,
+                                    token: raw as u64,
+                                    drop_hook,
+                                },
+                            ))))
+                        };
+                    let pack_structured_variant = |st: &mut LoopState,
+                                                   limits: &ExecLimits,
+                                                   variant_ty: u32,
+                                                   arm_name: &str,
+                                                   payload: Option<Value>|
+                     -> Result<(), ExecOutcome> {
+                        let disc = match v.mir_type_of(func_idx, variant_ty) {
+                            Some(MirType::Variant(vt)) => vt
+                                .arms
+                                .iter()
+                                .position(|a| a.name == arm_name)
+                                .map(|i| i as u32)
+                                .ok_or_else(|| {
+                                    ExecOutcome::Infra(format!(
+                                        "foreign.structured: variant missing arm `{arm_name}`"
+                                    ))
+                                })?,
+                            _ => {
+                                return Err(ExecOutcome::Infra(
+                                    "foreign.structured: destination slot is not a Variant".into(),
+                                ))
+                            }
+                        };
+                        let packed = Value::Variant(crate::contract::VariantValue {
+                            ty: variant_ty,
+                            disc,
+                            payload: payload.map(std::rc::Rc::new),
+                        });
+                        let mut visited = 0u64;
+                        let deep = packed.deep_size(&mut visited) as usize;
+                        owned_alloc_precheck(st, deep, *dst as usize, limits)?;
+                        commit_slot_write(st, *dst as usize, packed, limits)
+                    };
+                    let structured_err = declaration
+                        .resource()
+                        .and_then(|r| r.structured_error);
+                    if let (Ok(ref disp), Some(sr)) = (&dispatched, structured_err) {
+                        use ace_foreign_contract::resource::{ResOut, ResourceForm, StructuredReturn};
+                        use crate::foreign_exec::ForeignDispatch as FD;
+                        let dst_ty = func.slots[*dst as usize].ty;
+                        let ok_arm = match sr {
+                            StructuredReturn::ResultI32 => "Ok",
+                            StructuredReturn::Option => "Some",
+                        };
+                        let handle_def = declaration.resource().and_then(|r| match &r.form {
+                            ResourceForm::Pure {
+                                ret: ResOut::TypedHandle(def),
+                            }
+                            | ResourceForm::Fallible {
+                                out: Some(ResOut::TypedHandle(def)),
+                                ..
+                            } => Some(def),
+                            _ => None,
+                        });
+                        let built: Result<Option<(bool, Option<Value>)>, ExecOutcome> = match disp {
+                            FD::PureTypedHandle(raw) => {
+                                if sr == StructuredReturn::Option && *raw == 0 {
+                                    Ok(Some((false, None)))
+                                } else {
+                                    let def = handle_def.expect("TypedHandle def");
+                                    wrap_handle_value(*raw, def).map(|val| Some((true, Some(val))))
+                                }
+                            }
+                            FD::FallibleTypedHandle(0, raw) => {
+                                if sr == StructuredReturn::Option && *raw == 0 {
+                                    Ok(Some((false, None)))
+                                } else {
+                                    let def = handle_def.expect("TypedHandle def");
+                                    wrap_handle_value(*raw, def).map(|val| Some((true, Some(val))))
+                                }
+                            }
+                            FD::FallibleTypedHandle(status, _)
+                            | FD::FallibleVoid(status)
+                            | FD::Fallible(status, _)
+                            | FD::FallibleWide(status, _)
+                            | FD::FallibleOwnedStr(status, _)
+                            | FD::FallibleOwnedBytes(status, _)
+                            | FD::FallibleRecVal(status, _)
+                                if *status != 0 =>
+                            {
+                                match sr {
+                                    StructuredReturn::ResultI32 => {
+                                        Ok(Some((false, Some(Value::I32(*status)))))
+                                    }
+                                    StructuredReturn::Option => Ok(Some((false, None))),
+                                }
+                            }
+                            FD::FallibleVoid(0) => Ok(Some((true, Some(Value::I32(0))))),
+                            FD::Fallible(0, n) | FD::PureI32(n) => {
+                                Ok(Some((true, Some(Value::I32(*n)))))
+                            }
+                            FD::FallibleWide(0, w) | FD::PureWide(w) => {
+                                Ok(Some((true, Some(w.clone().into_value()))))
+                            }
+                            FD::PureBool(b) => Ok(Some((true, Some(Value::Bool(*b))))),
+                            FD::FallibleRecVal(0, cval) | FD::PureRecVal(cval) => {
+                                let ok_payload_ty = match v.mir_type_of(func_idx, dst_ty) {
+                                    Some(MirType::Variant(vt)) => match vt
+                                        .arms
+                                        .iter()
+                                        .find(|a| a.name == ok_arm)
+                                        .and_then(|a| a.payload)
+                                    {
+                                        Some(p) => p,
+                                        None => {
+                                            return Some(ExecOutcome::Infra(
+                                                "foreign.structured: variant missing Ok/Some payload"
+                                                    .into(),
+                                            ))
+                                        }
+                                    },
+                                    _ => {
+                                        return Some(ExecOutcome::Infra(
+                                            "foreign.structured: dst is not Variant".into(),
+                                        ))
+                                    }
+                                };
+                                cval_to_av_value(v, func_idx, ok_payload_ty, cval, st)
+                                    .map(|val| Some((true, Some(val))))
+                            }
+                            FD::FallibleOwnedStr(0, bytes) | FD::PureOwnedStr(bytes) => {
+                                match st.arena.try_alloc(bytes) {
+                                    Ok(h) => Ok(Some((true, Some(Value::Str(h))))),
+                                    Err(attempt) => Err(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    ))),
+                                }
+                            }
+                            FD::FallibleOwnedBytes(0, bytes) | FD::PureOwnedBytes(bytes) => {
+                                let elems: Vec<Value> =
+                                    bytes.iter().copied().map(Value::U8).collect();
+                                let cap = elems.len();
+                                match st.arena.try_alloc_list(elems, cap) {
+                                    Ok(h) => Ok(Some((true, Some(Value::List(h))))),
+                                    Err(attempt) => Err(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    ))),
+                                }
+                            }
+                            _ => Ok(None),
+                        };
+                        match built {
+                            Ok(Some((is_ok, payload))) => {
+                                let arm_name = match (sr, is_ok) {
+                                    (StructuredReturn::ResultI32, true) => "Ok",
+                                    (StructuredReturn::ResultI32, false) => "Err",
+                                    (StructuredReturn::Option, true) => "Some",
+                                    (StructuredReturn::Option, false) => "None",
+                                };
+                                if let Err(out) =
+                                    pack_structured_variant(st, limits, dst_ty, arm_name, payload)
+                                {
+                                    return Some(out);
+                                }
+                                continue;
+                            }
+                            Ok(None) => {}
+                            Err(out) => return Some(out),
+                        }
+                    }
                     match dispatched {
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureTypedHandle(raw)
+                            | crate::foreign_exec::ForeignDispatch::FallibleTypedHandle(0, raw),
+                        ) => {
+                            let def = declaration
+                                .resource()
+                                .and_then(|r| match &r.form {
+                                    ace_foreign_contract::resource::ResourceForm::Pure {
+                                        ret: ace_foreign_contract::resource::ResOut::TypedHandle(d),
+                                    }
+                                    | ace_foreign_contract::resource::ResourceForm::Fallible {
+                                        out:
+                                            Some(ace_foreign_contract::resource::ResOut::TypedHandle(
+                                                d,
+                                            )),
+                                        ..
+                                    } => Some(d),
+                                    _ => None,
+                                })
+                                .expect("TypedHandle def");
+                            let built = match wrap_handle_value(raw, def) {
+                                Ok(val) => val,
+                                Err(out) => return Some(out),
+                            };
+                            if let Err(out) = commit_slot_write(st, *dst as usize, built, limits) {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureRecVal(cval)
+                            | crate::foreign_exec::ForeignDispatch::FallibleRecVal(0, cval),
+                        ) => {
+                            let dst_ty = func.slots[*dst as usize].ty;
+                            let built = match cval_to_av_value(v, func_idx, dst_ty, &cval, st) {
+                                Ok(val) => val,
+                                Err(out) => return Some(out),
+                            };
+                            let mut visited = 0u64;
+                            let deep = built.deep_size(&mut visited) as usize;
+                            if let Err(out) = owned_alloc_precheck(st, deep, *dst as usize, limits)
+                            {
+                                return Some(out);
+                            }
+                            if let Err(out) = commit_slot_write(st, *dst as usize, built, limits) {
+                                return Some(out);
+                            }
+                        }
                         Ok(crate::foreign_exec::ForeignDispatch::PureI32(n)) => {
                             if let Err(out) =
                                 commit_slot_write(st, *dst as usize, Value::I32(n), limits)
@@ -5435,6 +6563,13 @@ fn dispatch_with_host<V: ModuleView>(
                                 return Some(out);
                             }
                         }
+                        Ok(crate::foreign_exec::ForeignDispatch::PureWide(w)) => {
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, w.into_value(), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
                         Ok(crate::foreign_exec::ForeignDispatch::Fallible(0, value)) => {
                             if let Err(out) =
                                 commit_slot_write(st, *dst as usize, Value::I32(value), limits)
@@ -5442,7 +6577,67 @@ fn dispatch_with_host<V: ModuleView>(
                                 return Some(out);
                             }
                         }
-                        Ok(crate::foreign_exec::ForeignDispatch::Fallible(_status, _)) => {
+                        Ok(crate::foreign_exec::ForeignDispatch::FallibleWide(0, w)) => {
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, w.into_value(), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureOwnedStr(bytes)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedStr(0, bytes),
+                        ) => {
+                            if let Err(out) = owned_alloc_precheck(st, bytes.len(), *dst as usize, limits) {
+                                return Some(out);
+                            }
+                            let owned = match st.arena.try_alloc(&bytes) {
+                                Ok(handle) => Value::Str(handle),
+                                Err(attempt) => {
+                                    return Some(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    )))
+                                }
+                            };
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, owned, limits)
+                            {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureOwnedBytes(bytes)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(0, bytes),
+                        ) => {
+                            let elems: Vec<Value> = bytes.into_iter().map(Value::U8).collect();
+                            let cap = elems.len();
+                            let deep = crate::contract::SLOT_CELL_BYTES.saturating_mul(cap);
+                            if let Err(out) = owned_alloc_precheck(st, deep, *dst as usize, limits) {
+                                return Some(out);
+                            }
+                            let handle = match st.arena.try_alloc_list(elems, cap) {
+                                Ok(h) => h,
+                                Err(attempt) => {
+                                    return Some(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    )))
+                                }
+                            };
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, Value::List(handle), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::Fallible(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleWide(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedStr(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleRecVal(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleTypedHandle(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleVoid(_status),
+                        ) => {
                             // Structured failure: a checked guest failure
                             // for the named status (the error-model table
                             // stays the naming authority); never a normal
@@ -5852,14 +7047,9 @@ fn dispatch_with_host<V: ModuleView>(
                     // TRACE instructions at closure assembly; an
                     // unresolved callee (import or foreign index space) is
                     // an admission violation in every view.
-                    let target = match v.resolve_callee(func_idx, callee) {
-                        Some(t) => t,
-                        None => {
-                            return Some(ExecOutcome::Infra(format!(
-                                "callee resolution failed in func #{}: {:?}",
-                                func_idx, callee
-                            )))
-                        }
+                    let target = match v.resolve_callee_checked(func_idx, callee) {
+                        Ok(t) => t,
+                        Err(msg) => return Some(ExecOutcome::Infra(msg)),
                     };
                     if st.frames.len() >= limits.max_frames {
                         return Some(ExecOutcome::Resource {
@@ -6012,14 +7202,9 @@ fn dispatch_with_host<V: ModuleView>(
                     callee,
                     captures,
                 } => {
-                    let target = match v.resolve_callee(func_idx, callee) {
-                        Some(t) => t,
-                        None => {
-                            return Some(ExecOutcome::Infra(format!(
-                                "closure callee resolution failed in func #{}: {:?}",
-                                func_idx, callee
-                            )))
-                        }
+                    let target = match v.resolve_callee_checked(func_idx, callee) {
+                        Ok(t) => t,
+                        Err(msg) => return Some(ExecOutcome::Infra(msg)),
                     };
                     // Reserve a process-unique handle before capture commit.
                     // Live environments never cross process boundaries.
@@ -8912,10 +10097,11 @@ fn dispatch_with_host<V: ModuleView>(
                                     ObjectKeyOperand::Owned(ObjectKey::Text(h)) => h.bytes(),
                                     ObjectKeyOperand::BorrowedText(bytes) => bytes.as_slice(),
                                     _ => {
-                                        return Some(ExecOutcome::Trap {
-                                            kind: crate::contract::TrapKind::ObjectMissing,
-                                            span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                                        });
+                                        let sp = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                                        if let Some(out) = unwind_object_missing_or_trap(v, st, limits, sp) {
+                                            return Some(out);
+                                        }
+                                        continue;
                                     }
                                 };
                                 let found = fields
@@ -8923,10 +10109,11 @@ fn dispatch_with_host<V: ModuleView>(
                                     .zip(&record.fields)
                                     .find(|(field, _)| field.name.as_bytes() == key_bytes);
                                 let Some((field, raw_val)) = found else {
-                                    return Some(ExecOutcome::Trap {
-                                        kind: crate::contract::TrapKind::ObjectMissing,
-                                        span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                                    });
+                                    let sp = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                                    if let Some(out) = unwind_object_missing_or_trap(v, st, limits, sp) {
+                                        return Some(out);
+                                    }
+                                    continue;
                                 };
                                 let field_ty = field.ty.reify_subtype(d.ty());
                                 let Ok(packed) = crate::dynamic::DynValue::pack(
@@ -8988,10 +10175,11 @@ fn dispatch_with_host<V: ModuleView>(
                             .map(|(_, e)| e.clone())
                     };
                     let Some(value) = found else {
-                        return Some(ExecOutcome::Trap {
-                            kind: crate::contract::TrapKind::ObjectMissing,
-                            span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                        });
+                        let sp = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                        if let Some(out) = unwind_object_missing_or_trap(v, st, limits, sp) {
+                            return Some(out);
+                        }
+                        continue;
                     };
                     // Defense in depth: the entry kind must match the
                     // declared elem (the verifier gates the admitted
@@ -10152,10 +11340,23 @@ fn dispatch_with_host<V: ModuleView>(
                                 });
                             }
                             Err(crate::host::HostError::Io(message)) => {
-                                return Some(ExecOutcome::Error {
-                                    message: format!("json.value: {message}"),
-                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                                });
+                                use crate::contract::{LanguageErrorKind, LanguageErrorOrigin};
+                                let span = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                                let full_message = format!("json.value: {message}");
+                                let origin = LanguageErrorOrigin {
+                                    kind: LanguageErrorKind::Explicit,
+                                    span,
+                                };
+                                match unwind_to_invoke(v, st, limits, &full_message, origin, true) {
+                                    Ok(true) => continue,
+                                    Ok(false) => {
+                                        return Some(ExecOutcome::Error {
+                                            message: full_message,
+                                            span,
+                                        });
+                                    }
+                                    Err(outcome) => return Some(outcome),
+                                }
                             }
                         }
                         if started.elapsed() > limits.wall {
@@ -13474,6 +14675,10 @@ fn dyn_materialize_to<V: ModuleView>(
         (Value::I32(value), crate::dynamic::DynType::F32) => Ok(Some(Value::F32(*value as f32))),
         (Value::I32(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
         (Value::F32(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
+        (Value::F64(value), crate::dynamic::DynType::F32) => Ok(Some(Value::F32(*value as f32))),
+        (Value::I64(value), crate::dynamic::DynType::I32) => {
+            Ok(i32::try_from(*value).ok().map(Value::I32))
+        }
         (Value::I64(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
         _ => Ok(None),
     }

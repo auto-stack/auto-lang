@@ -59,6 +59,8 @@
 
 - PLAN-1299：Auto 的等待属性为 `future.wait`。点后成员的 CST 保留普通名称，绑定器根据接收者区分 Future 等待与普通成员访问。前缀 `await f` 和后缀 `f.await` 不在语法中。受影响 profile 及 AAC 嵌入规则按各自内容获得新身份。
 
+- PLAN-156：AGE 普通赋值和软关键字赋值允许末尾分号，`age-package` 的处理器语句接受视图调用。这些规则参与 `age-component`、`age-package` 及组合 `aac` 的产物身份。
+
 ## 身份与版本
 
 - GrammarId = 名称 + canonical 内容 hash；schema/compiler/runtime/scanner

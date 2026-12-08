@@ -97,15 +97,7 @@ mod resource_tests {
 
     #[test]
     fn target_cache_put_reserves_payload_copies_before_writing_and_repairs_after_release() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("target-cache-copy-{}-{stamp}", std::process::id()));
+        let dir = crate::test_scratch::ScratchDir::new("target-cache-copy");
         let resources = Resources::default();
         let mut cache =
             FunctionCache::new("p938", "source938", Ledger::default(), resources.clone()).unwrap();
