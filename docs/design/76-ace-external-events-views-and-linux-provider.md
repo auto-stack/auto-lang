@@ -396,3 +396,28 @@ bindgen 24例（新增2例）通过；回归全绿。
 - 健康：改动文件零新增编译警告（`ace-foreign-contract`的未用导入等4条为基线自带）；无调试打印、无冲突标记；格式漂移逐文件与基线相同（`fmt_drift.sh`）。
 - 遗漏/延后：无未批准延后。workaround：无。`rust_import.rs`一处`unreachable!("filtered above")`经核对确属不可达（上方两行已过滤）。
 - 债务候选：D-1007-06（未等待的事件future不报错）、D-1007-07（真实管线上`Unit`完成后恢复一次未覆盖，归C02）、D-1007-08（固定组准备步骤不构建`ace-sqlite-provider`，`sqlite_1301`与abi 2例在冻结配置下必然先红）、D-1007-09（`ace-av`在负载下撞1800秒截止，HTTP重用例饥饿）。
+
+### 10.9 C01-A2R实施与独立复审（2026-12-08）
+
+**实现**（分支提交`5daf0c59f9`，基面`22de3b29de`）：遵循§10.1“复用端口＋`.wait`”的AV模型，在`ace-a2x-rust`上补齐与C01-AV等价的外部事件端口支持，无需新增opcode或修改`a2x-core`：
+
+| 层 | 改动 |
+|---|---|
+| `a2x-rust/src/foreign_bridge.rs` | 为`decl.is_event()`（1–4个`I32`入参、`Pure { ret: I32 }`启动状态）生成`extern "C" { fn <symbol>(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32; }`与`a2x_foreign_<name>`包装，经`a2x_sched_event_start(..., decl.is_event_unit())`接入调度运行时；域外签名仍具名拒`a2r.foreign-unsupported` |
+| `a2x-rust/src/sched_rt.txt` | 新增`A2xEventDisposition`（`Publish`/`DropLate`/`UnknownPort`）、代次标记`u64`端口id（`(generation << 32) | seq`）、4096条有界墓碑、`a2x_sched_event_start`（锁外调用start防同步完成死锁；拒绝/启动失败/panic入`LangErr`）、`a2x_sched_event_complete_i32`/`status`/`unit`与`ace_a2r_port_complete`、`a2x_sched_cancel_event`、`a2x_sched_reset_for_next_run`；更新`a2x_sched_detach`与`a2x_sched_drain`（设`draining`、关闭未决外部端口释放等待方、记录墓碑、推进`generation`） |
+| `a2x-rust/src/lower_coll.rs`、`lower.rs`、`provider.rs` | 非调度模块（`!has_sched_ops()`）调用或携带事件声明时在降级/运行时生成阶段具名拒`a2r.foreign-unsupported`；`lower.rs`调度解包补充`VTy::Unit => "a2x_un_unit"` |
+
+**验证**（提交`5daf0c59f9`；因`PLAN-1299`正在主检出组运行`cargo-nextest`，本轮定向测试均以`-j 2`执行）：
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test p1007_event_ports_a2r` | 12通过/0失败（并发task＋延迟完成、`DropLate`/`UnknownPort`、普通语言通道`lang_channel`、同步早完成、`ret=unit`语句`.wait`、拒绝`-7`/启动失败`1`（i32与unit）、status完成失败、取消唤醒与迟到丢弃、后台`go`任务被`drain`关闭不挂起、跨代次安全`gen=1`无法唤醒`gen=2`、非调度面具名拒绝、桥接正反单测） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test a2r_rich_foreign_bridge_1250` | 2通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --lib` | 6通过/0失败（既有运行时与字节身份测试无回归） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance p1007_event` | 7通过/0失败（AV 4例＋A2R经真实`auto-bindgen`＋`rustc cdylib`＋`-l f0_text_provider`链接执行3例：`refuse(8)`→`status -8`、`begin(-5)`→`status -5`、`accept(640)`稳定停驻） |
+
+**独立复审**：
+
+- 验收逐条对照：语言级等待（i32、unit）✔；非I32载荷（`Unit`）✔；取消✔；迟到完成`DropLate`✔；`drain`关闭后台事件✔；代次安全（相同低32位seq、跨代次`DropLate`不唤醒新运行）✔；真实cdylib管线✔。
+- 健康：改动现有文件（`foreign_bridge.rs`、`lower_coll.rs`、`lower.rs`、`provider.rs`、`p1007_event_provider.rs`）`rustfmt --check`漂移段数与基线`22de3b29de`逐文件相同（3/6/1/0/0）；新建`p1007_event_ports_a2r.rs`已`rustfmt`且`--check`通过；`ace-a2x-rust --tests`与`ace-abi --test conformance`零新增警告；diff内无调试打印/冲突标记/workaround。
+- 至此T-C01（C01-AV＋C01-A2R）两步均已完成并独立复审，native lane仍保持具名缺口。
