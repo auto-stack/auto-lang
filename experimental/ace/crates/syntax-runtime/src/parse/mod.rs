@@ -169,6 +169,14 @@ pub struct GraftCandidate {
     pub tok_hi: usize,
 }
 
+/// Schema v2 容器元素级 `@reuse` 候选（POD 节点拷贝 + `+ shift`）。
+#[derive(Clone, Copy, Debug)]
+pub struct ReuseCandidate {
+    pub unit: crate::cst::ReuseUnit,
+    pub tok_lo: usize,
+    pub tok_hi: usize,
+}
+
 /// 嫁接输入：对齐区 token 映射 + 候选声明。
 pub struct GraftInput<'a> {
     pub old_tree: &'a CstTree,
@@ -180,6 +188,8 @@ pub struct GraftInput<'a> {
     pub prefix_len: usize,
     /// 旧 token 下标（单元首 token，含 trivia）→ 候选。
     pub candidates: std::collections::HashMap<usize, GraftCandidate>,
+    /// 容器元素级 `@reuse` 候选：(rule, old_tok_idx) → 候选。
+    pub reuse_candidates: std::collections::HashMap<(RuleId, usize), ReuseCandidate>,
     /// 位移表：[(edit.end, delta)]；origin >= edit.end 的候选平移 delta。
     pub shifts: Vec<(u64, i64)>,
 }
@@ -366,6 +376,8 @@ struct Save {
     last_line: u32,
     bracket: u32,
     decls: usize,
+    reuse_units_len: usize,
+    reparsed_reuse_units: usize,
     /// 未括号 primary 锚行（restore 保锚：alt 回退不得丢行纪律——e18 差分：
     /// `a ||` 后行操作数经 alt 回退后仍须拒绝）。
     expr_anchor: Option<u32>,
@@ -501,8 +513,11 @@ struct Machine<'p, 'a, 't> {
     pending_root_edges: Vec<(u32, u32)>,
     /// 实际嫁接（共享采纳）次数。
     graft_count: usize,
+    reuse_count: usize,
     diags: Vec<SynDiag>,
     decls: Vec<DeclUnit>,
+    reuse_units: Vec<crate::cst::ReuseUnit>,
+    reparsed_reuse_units: usize,
     root_node: Option<u32>,
     trivia_tok: Vec<bool>,
     open_toks: Vec<bool>,
@@ -597,8 +612,11 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             adopted: std::collections::HashMap::new(),
             pending_root_edges: Vec::new(),
             graft_count: 0,
+            reuse_count: 0,
             diags: Vec::new(),
             decls: Vec::new(),
+            reuse_units: Vec::new(),
+            reparsed_reuse_units: 0,
             root_node: None,
             trivia_tok,
             open_toks,
@@ -726,6 +744,102 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
         self.graft_count += 1;
     }
 
+    /// Schema v2 容器元素级 `@reuse`：显式栈迭代拷贝 POD 子树并平移 `start + shift`。
+    fn perform_reuse_copy(
+        &mut self,
+        cand: ReuseCandidate,
+        shift: i64,
+        field: u32,
+    ) -> bool {
+        let old_tree: &CstTree = match self.graft.as_ref() {
+            Some(g) => g.old_tree,
+            None => return false,
+        };
+        if cand.unit.node == old_tree.root {
+            return false;
+        }
+        let mut dfs: Vec<(u32, bool)> = vec![(cand.unit.node, false)];
+        let mut built: Vec<u32> = Vec::new();
+        while let Some((old_id, expanded)) = dfs.pop() {
+            if !expanded {
+                dfs.push((old_id, true));
+                let kids = old_tree.children(old_id);
+                for &c in kids.iter().rev() {
+                    dfs.push((c, false));
+                }
+            } else {
+                let old_nd = old_tree.node(old_id);
+                let n_kids = old_nd.child_count as usize;
+                let old_fields = old_tree.child_fields(old_id);
+                let first_child = self.open.edges.len() as u32;
+                let drain_start = built.len() - n_kids;
+                for (k, new_c_id) in built.drain(drain_start..).enumerate() {
+                    let cf = old_fields.get(k).copied().unwrap_or(NO_FIELD);
+                    self.open.edges.push(new_c_id - self.open_base);
+                    self.open.fields.push(cf);
+                }
+                let (old_abs_s, _) = old_tree.abs_range(old_id);
+                let new_start = (old_abs_s as i64 + shift).max(0) as u32;
+                let new_global = self.open_base + self.open.nodes.len() as u32;
+                self.open.nodes.push(CstNode {
+                    kind: old_nd.kind,
+                    start: new_start,
+                    len: old_nd.len,
+                    first_child,
+                    child_count: old_nd.child_count,
+                    expected: old_nd.expected,
+                    flags: old_nd.flags,
+                    decl: 0,
+                });
+                built.push(new_global);
+            }
+        }
+        let Some(new_root) = built.pop() else {
+            return false;
+        };
+        let new_origin = (cand.unit.origin as i64 + shift).max(0) as u64;
+        self.reuse_units.push(crate::cst::ReuseUnit {
+            rule: cand.unit.rule,
+            origin: new_origin,
+            node: new_root,
+        });
+        let cur_new = if self.pending.is_empty() {
+            self.i
+        } else {
+            self.pending[0] as usize
+        };
+        let skip = cand.tok_hi.saturating_sub(cand.tok_lo);
+        self.i = (cur_new + skip).min(self.toks.len());
+        self.pending.clear();
+        if self.i > 0 {
+            self.last_line = self.toks[self.i - 1].line;
+        }
+        let top = self.stack.last_mut().unwrap();
+        top.children.push((new_root, field));
+        top.consumed_any = true;
+        let w = top.wait;
+        top.wait = Wait::None;
+        match w {
+            Wait::None | Wait::OnceStep | Wait::Optional => {
+                top.step += 1;
+            }
+            Wait::RepItem { .. } => {
+                let no_progress = top
+                    .rep_save
+                    .as_ref()
+                    .map(|m| m.i == self.i)
+                    .unwrap_or(true);
+                if no_progress {
+                    top.step += 1;
+                } else {
+                    top.list_started = true;
+                }
+            }
+        }
+        self.reuse_count += 1;
+        true
+    }
+
     fn save(&self) -> Save {
         Save {
             i: self.i,
@@ -733,6 +847,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             last_line: self.last_line,
             bracket: self.bracket,
             decls: self.decls.len(),
+            reuse_units_len: self.reuse_units.len(),
+            reparsed_reuse_units: self.reparsed_reuse_units,
             expr_anchor: self.expr_anchor,
             same_line_pending: self.same_line_pending,
         }
@@ -746,6 +862,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
         self.last_line = s.last_line;
         self.bracket = s.bracket;
         self.decls.truncate(s.decls);
+        self.reuse_units.truncate(s.reuse_units_len);
+        self.reparsed_reuse_units = s.reparsed_reuse_units;
         self.expr_anchor = s.expr_anchor;
         self.same_line_pending = s.same_line_pending;
     }
@@ -831,6 +949,23 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             if let Some((decl, tok_lo, tok_hi, shift)) = hit {
                 self.perform_graft(decl, tok_lo, tok_hi, shift, field);
                 return;
+            }
+        } else if rule != self.p.start && self.p.rules[rule as usize].reuse {
+            let cur_new = if self.pending.is_empty() {
+                self.i
+            } else {
+                self.pending[0] as usize
+            };
+            let hit = self.graft.as_ref().and_then(|gi| {
+                let old_idx = gi.old_index_of(cur_new)?;
+                gi.reuse_candidates
+                    .get(&(rule, old_idx))
+                    .map(|&c| (c, gi.shift_for(c.unit.origin)))
+            });
+            if let Some((cand, shift)) = hit {
+                if self.perform_reuse_copy(cand, shift, field) {
+                    return;
+                }
             }
         }
         self.stack.push(Frame {
@@ -1230,7 +1365,7 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             tree,
             tokens: self.toks,
             lex_diags: self.lex_diags,
-            grafted_decls: self.graft_count,
+            grafted_decls: self.graft_count + self.reuse_count,
         })
     }
 
@@ -2087,6 +2222,31 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             if self.open.nodes.len() >= CST_BLOCK_NODES {
                 self.seal_open();
             }
+        } else if rule != self.p.start
+            && self.p.rules[rule as usize].reuse
+            && node >= self.open_base
+            && self.bracket == self.stack.last().unwrap().frame_save.bracket
+        {
+            let local_root = (node - self.open_base) as usize;
+            let mut has_err = false;
+            let mut chk = vec![local_root];
+            while let Some(li) = chk.pop() {
+                let nd = &self.open.nodes[li];
+                if nd.flags & (FLAG_ERROR | FLAG_MISSING) != 0 {
+                    has_err = true;
+                    break;
+                }
+                let fc = nd.first_child as usize;
+                let cc = nd.child_count as usize;
+                for k in 0..cc {
+                    chk.push(self.open.edges[fc + k] as usize);
+                }
+            }
+            if !has_err {
+                let origin = self.stack.last().unwrap().cover_from;
+                self.reuse_units.push(crate::cst::ReuseUnit { rule, origin, node });
+                self.reparsed_reuse_units += 1;
+            }
         }
         self.complete_frame_success(node, field);
     }
@@ -2533,6 +2693,12 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
         let root = self.root_node.unwrap();
         // 防御：根完成后仍有未消费 token（不应发生）→ 附加 error 叶（根目录）。
         let mut tail_edges: Vec<(u32, u32)> = Vec::new();
+        let pending_tail: Vec<u32> = self.pending.drain(..).collect();
+        for ti in pending_tail {
+            let t = self.toks[ti as usize];
+            let n = self.alloc_leaf(&t, FLAG_TRIVIA);
+            tail_edges.push((n, NO_FIELD));
+        }
         if self.i < self.toks.len() {
             let mut tail_error = false;
             for k in self.i..self.toks.len() {
@@ -2552,7 +2718,7 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
                 let n = self.alloc_leaf(&t, if is_trivia { FLAG_TRIVIA } else { FLAG_ERROR });
                 tail_edges.push((n, NO_FIELD));
             }
-            if !tail_edges.is_empty() {
+            if tail_error {
                 self.diag("trailing unparsed tokens".into(), 0, 0);
             }
             // PLAN-979：本次解析失败时，把槽位拼写拒绝的真实事实（原 span）
@@ -2614,6 +2780,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             root_edges,
             decls: std::mem::take(&mut self.decls),
             block_decl: std::mem::take(&mut self.block_decl),
+            reuse_units: std::mem::take(&mut self.reuse_units),
+            reparsed_reuse_units: self.reparsed_reuse_units,
             diags: std::mem::take(&mut self.diags),
             total_len,
         }
@@ -2708,6 +2876,7 @@ mod tests {
                 name: name.into(),
                 alts: vec![crate::program::Alt { steps }],
                 recover: false,
+                reuse: false,
             }
         }
         fn pratt(primary: u32) -> PrattSpec {
@@ -2754,6 +2923,7 @@ mod tests {
                 },
                 recovery: RecoverySpec { sync: Vec::new() },
                 outline: None,
+                indent: None,
                 identity: crate::identity::PackageIdentity {
                     name: String::new(),
                     grammar_id: crate::identity::GrammarId(String::new()),

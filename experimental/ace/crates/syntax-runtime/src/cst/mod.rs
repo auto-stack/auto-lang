@@ -70,6 +70,14 @@ pub struct DeclUnit {
     pub node_lo: u32,
 }
 
+/// 局部可复用容器元素单元（v2 `reuse: true` 规则）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReuseUnit {
+    pub rule: u32,
+    pub origin: u64,
+    pub node: u32,
+}
+
 /// 树 = 内容块目录 + 长度目录 + 根孩子目录 + 声明目录。
 #[derive(Clone, Debug)]
 pub struct CstTree {
@@ -83,6 +91,8 @@ pub struct CstTree {
     pub decls: Vec<DeclUnit>,
     /// 块 → 块内声明序号 → `decls` 下标（u32::MAX = 该声明未被本树嫁接）。
     pub block_decl: Vec<Vec<u32>>,
+    pub reuse_units: Vec<ReuseUnit>,
+    pub reparsed_reuse_units: usize,
     pub diags: Vec<SynDiag>,
     pub total_len: u64,
 }
@@ -112,6 +122,8 @@ impl CstTree {
             root_edges: Vec::new(),
             decls: Vec::new(),
             block_decl: vec![Vec::new()],
+            reuse_units: Vec::new(),
+            reparsed_reuse_units: 0,
             diags: Vec::new(),
             total_len: 0,
         }

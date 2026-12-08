@@ -7,8 +7,14 @@
 use crate::program::*;
 
 pub fn encode_canonical(p: &GrammarProgram) -> Vec<u8> {
+    let v2 = p.uses_v2_extensions();
+    let codec_ver = if v2 {
+        PROGRAM_CODEC_VERSION_V2
+    } else {
+        PROGRAM_CODEC_VERSION
+    };
     let mut w = Vec::with_capacity(1024);
-    w.extend_from_slice(&PROGRAM_CODEC_VERSION.to_le_bytes());
+    w.extend_from_slice(&codec_ver.to_le_bytes());
     w.extend_from_slice(&p.schema_version.to_le_bytes());
     put_str(&mut w, &p.name);
     w.extend_from_slice(&p.revision.to_le_bytes());
@@ -38,6 +44,9 @@ pub fn encode_canonical(p: &GrammarProgram) -> Vec<u8> {
     for r in &p.rules {
         put_str(&mut w, &r.name);
         w.push(r.recover as u8);
+        if v2 {
+            w.push(r.reuse as u8);
+        }
         put_u32(&mut w, r.alts.len() as u32);
         for a in &r.alts {
             put_u32(&mut w, a.steps.len() as u32);
@@ -173,6 +182,20 @@ pub fn encode_canonical(p: &GrammarProgram) -> Vec<u8> {
             }
         }
     }
+    if v2 {
+        match &p.indent {
+            None => w.push(0),
+            Some(ind) => {
+                w.push(1);
+                w.extend_from_slice(&ind.newline.to_le_bytes());
+                w.extend_from_slice(&ind.indent.to_le_bytes());
+                w.extend_from_slice(&ind.dedent.to_le_bytes());
+                w.extend_from_slice(&ind.ws.to_le_bytes());
+                put_opt_tok(&mut w, ind.comment);
+                w.push(ind.tab_width);
+            }
+        }
+    }
     w
 }
 
@@ -254,11 +277,15 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
     }
     let mut r = Reader { b: bytes, pos: 0 };
     let v = r.u16()?;
-    if v != PROGRAM_CODEC_VERSION {
-        return Err(RtError::InvalidProgram(format!(
-            "program codec version {v} != {PROGRAM_CODEC_VERSION}"
-        )));
-    }
+    let v2 = match v {
+        PROGRAM_CODEC_VERSION => false,
+        PROGRAM_CODEC_VERSION_V2 => true,
+        other => {
+            return Err(RtError::InvalidProgram(format!(
+                "program codec version {other} != {PROGRAM_CODEC_VERSION} or {PROGRAM_CODEC_VERSION_V2}"
+            )));
+        }
+    };
     let schema_version = r.u32()?;
     let name = r.str(&mut charged)?;
     let revision = r.u64()?;
@@ -274,7 +301,7 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
     r.reserve(&mut rules, n, "scanner.rules", &mut charged)?;
     for _ in 0..n {
         let mode = r.u32()?;
-        let matcher = get_matcher(&mut r, &mut charged)?;
+        let matcher = get_matcher(&mut r, &mut charged, v2)?;
         let token = r.u32()?;
         let trivia = r.u8()? != 0;
         let next_mode = r.u32()?;
@@ -302,6 +329,7 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
     for _ in 0..n {
         let rname = r.str(&mut charged)?;
         let recover = r.u8()? != 0;
+        let reuse = if v2 { r.u8()? != 0 } else { false };
         let na = r.count("alts", MIN_ALTS)?;
         let mut alts: Vec<Alt> = Vec::new();
         r.reserve(&mut alts, na, "alts", &mut charged)?;
@@ -343,6 +371,7 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
             name: rname,
             alts,
             recover,
+            reuse,
         });
     }
 
@@ -470,6 +499,18 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
     } else {
         None
     };
+    let indent = if v2 && r.u8()? != 0 {
+        Some(IndentSpec {
+            newline: r.u32()?,
+            indent: r.u32()?,
+            dedent: r.u32()?,
+            ws: r.u32()?,
+            comment: opt_tok(&mut r)?,
+            tab_width: r.u8()?,
+        })
+    } else {
+        None
+    };
     r.end()?;
 
     let scanner = ScannerProgram { mode_names, rules };
@@ -494,6 +535,7 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
         },
         recovery: RecoverySpec { sync },
         outline,
+        indent,
         identity: crate::identity::PackageIdentity {
             name: String::new(),
             grammar_id: crate::identity::GrammarId(String::new()),
@@ -502,12 +544,21 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
     p.validate_references()?;
     // 身份 = 名称 + 规范内容 + 版本（装载后与编译期一致才可信）。
     let canonical = encode_canonical(&p);
-    let versions = [
-        crate::GRAMMAR_SCHEMA_VERSION_STR,
-        crate::RUNTIME_VERSION,
-        crate::SCANNER_ABI_VERSION,
-        crate::PARSER_ABI_VERSION,
-    ];
+    let versions = if p.uses_v2_extensions() {
+        [
+            crate::GRAMMAR_SCHEMA_VERSION_V2_STR,
+            crate::RUNTIME_VERSION,
+            crate::SCANNER_ABI_VERSION_V3,
+            crate::PARSER_ABI_VERSION_V4,
+        ]
+    } else {
+        [
+            crate::GRAMMAR_SCHEMA_VERSION_STR,
+            crate::RUNTIME_VERSION,
+            crate::SCANNER_ABI_VERSION,
+            crate::PARSER_ABI_VERSION,
+        ]
+    };
     p.identity = crate::identity::package_identity(&p.name, &canonical, &versions);
     let _ = canonical; // identity 已绑定
     Ok(p)
@@ -675,10 +726,20 @@ fn put_matcher(w: &mut Vec<u8>, m: &Matcher) {
             put_str(w, start);
             w.push(*close);
         }
+        Matcher::LiteralIgnoreCase(s) => {
+            w.push(6);
+            put_str(w, s);
+        }
+        Matcher::DelimitedString { start, end, escape } => {
+            w.push(7);
+            put_str(w, start);
+            put_str(w, end);
+            w.push(*escape as u8);
+        }
     }
 }
 
-fn get_matcher(r: &mut Reader, charged: &mut Charge) -> Result<Matcher, RtError> {
+fn get_matcher(r: &mut Reader, charged: &mut Charge, v2: bool) -> Result<Matcher, RtError> {
     let cs = |lo: u64, hi: u64, non_ascii: bool| CharSet {
         bits: [lo, hi],
         non_ascii,
@@ -715,6 +776,13 @@ fn get_matcher(r: &mut Reader, charged: &mut Charge) -> Result<Matcher, RtError>
             start: r.str(charged)?,
             close: r.u8()?,
         },
+        6 if v2 => Matcher::LiteralIgnoreCase(r.str(charged)?),
+        7 if v2 => {
+            let start = r.str(charged)?;
+            let end = r.str(charged)?;
+            let escape = r.u8()? != 0;
+            Matcher::DelimitedString { start, end, escape }
+        }
         t => return Err(RtError::InvalidProgram(format!("bad matcher tag {t}"))),
     })
 }
@@ -964,5 +1032,69 @@ mod tests {
             Err(RtError::ResourceExhausted { .. }) => {}
             other => panic!("B-1 must be refused as ResourceExhausted: {other:?}"),
         }
+    }
+
+    #[test]
+    fn schema_v2_codec_v5_v6_dual_roundtrip() {
+        let p_v1 = testkit::mini_program();
+        assert!(!p_v1.uses_v2_extensions());
+        let bytes_v1 = program_codec::encode_canonical(&p_v1);
+        assert_eq!(
+            u16::from_le_bytes([bytes_v1[0], bytes_v1[1]]),
+            crate::program::PROGRAM_CODEC_VERSION
+        );
+        let mut rec_v1 = program_codec::decode_canonical(&bytes_v1).expect("decode v1");
+        assert_eq!(p_v1.identity.grammar_id, rec_v1.identity.grammar_id);
+        rec_v1.identity = p_v1.identity.clone();
+        assert_eq!(&p_v1, &rec_v1);
+
+        let mut p_v2 = testkit::mini_program();
+        p_v2.scanner.rules.push(crate::program::ScanRule {
+            mode: 0,
+            matcher: crate::program::Matcher::LiteralIgnoreCase("SELECT".into()),
+            token: 0,
+            trivia: false,
+            next_mode: 0,
+        });
+        p_v2.scanner.rules.push(crate::program::ScanRule {
+            mode: 0,
+            matcher: crate::program::Matcher::DelimitedString {
+                start: "$$".into(),
+                end: "$$".into(),
+                escape: false,
+            },
+            token: 1,
+            trivia: false,
+            next_mode: 0,
+        });
+        p_v2.rules[1].reuse = true;
+        p_v2.indent = Some(crate::program::IndentSpec {
+            newline: 0,
+            indent: 1,
+            dedent: 2,
+            ws: 3,
+            comment: None,
+            tab_width: 4,
+        });
+        assert!(p_v2.uses_v2_extensions());
+        let bytes_v2 = program_codec::encode_canonical(&p_v2);
+        assert_eq!(
+            u16::from_le_bytes([bytes_v2[0], bytes_v2[1]]),
+            crate::program::PROGRAM_CODEC_VERSION_V2
+        );
+        let mut rec_v2 = program_codec::decode_canonical(&bytes_v2).expect("decode v2");
+        assert_eq!(rec_v2.rules[1].reuse, true);
+        assert_eq!(rec_v2.indent, p_v2.indent);
+        assert_eq!(
+            rec_v2.scanner.rules.last().unwrap().matcher,
+            crate::program::Matcher::DelimitedString {
+                start: "$$".into(),
+                end: "$$".into(),
+                escape: false,
+            }
+        );
+        rec_v2.identity = p_v2.identity.clone();
+        assert_eq!(&p_v2, &rec_v2);
+        assert!(program_codec::decode_canonical(&bytes_v2[..bytes_v2.len() - 1]).is_err());
     }
 }

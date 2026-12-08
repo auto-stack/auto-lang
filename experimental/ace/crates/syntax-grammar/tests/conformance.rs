@@ -14,3 +14,5 @@ mod plan979_ctx_name;
 mod profiles_927;
 #[path = "cases/recovery.rs"]
 mod recovery;
+#[path = "cases/schema_v2.rs"]
+mod schema_v2;
