@@ -5,7 +5,7 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 11
+plan_revision: 12
 current_step: 11
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r12（C01-AV片2c，仍为11/24）：真实provider管线打通——注解`form=complete_event`经bindgen生成启动shim、rustc构建DLL、加载后在AV调度器上启动事件作业（拒绝→`await`具名失败；受理→链挂起直到取消）。修掉一个片1留下的洞：启动返回**正数**（生成shim对panic的报告）此前被当作“已受理”，会让端口永远无人完成。源码级用例12个全绿，bindgen 22个、真实管线2个。固定组`ace-av`正在冻结提交a09ff7119d上重跑，结果待记。未独立review、未合并。
 
 2026-12-08 r11（C01-AV片2a/2b，仍为11/24）：源码层已在AV上端到端可用——`let f = fetch(1001)` / `await f`直接从源码编译执行，事件用例11个全绿。新增一个此前不存在的合并编译入口（调度源码＋foreign provider）。真实DLL provider路径（bindgen识别`form=complete_event`、shim转发）与`ret=unit`仍未做；固定组`ace-av`未在本次改动上重跑；未独立review、未合并。
 
@@ -156,7 +158,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
 | [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
 | [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
-| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1、片2a/2b已提交，源码层可用；片2c（bindgen/shim）、片3、固定组、review未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
+| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1、片2a/2b/2c已提交，源码层与真实provider启动半程可用；片3（`ret=unit`等）、固定组、review未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
 | [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
@@ -178,6 +180,32 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r12交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=固定组`ace-av`结果→C01-AV片3→独立复审→C01-A2R。
+
+### C01-AV片2c收据（2026-12-08）
+
+**改动**（计划分支）：`ef5ad35e6b`——启动status为**正数**时`await`具名失败（生成shim把panic报告为1；片1只把负数当拒绝，正数会被当作已受理而端口永不完成）；`4638abe79d`——bindgen：`RustCompletion::Event`、宿主通道`EventCtx/EventPort`（`ctx: i64, port: u64`，只允许作为`complete_event`函数的前两个参数、不计入4参上限、对源码不可见）、`form=complete_event`的具名形状校验、启动shim `fn(ctx, port, args: *const i32, argc: u8) -> i32`（argc不符返回-1，panic返回1）、manifest只在Event时写`completion`；`a09ff7119d`——加载器把Event导出绑成`ForeignCallable::Event`，真实管线用例。
+
+**结果**：
+
+| 套件 | 结果 |
+|---|---|
+| `cargo test -p auto-bindgen` | 22通过/0失败（新增4例：正控形状与shim文本、5种域外形状的具名拒绝、宿主通道必须配事件形态、既有manifest字节不变） |
+| `cargo test -p ace-abi --test conformance p1007_event_provider` | 2通过/0失败：真实注解→bindgen→生成shim→rustc cdylib→加载→AV调度执行 |
+| `cargo test -p ace-av --test p1007_event_ports` | 12通过/0失败（新增正数启动status一例） |
+
+**回答了设计76 §10.3的疑问**：注解`symbol=`必须是带点的逻辑符号（如`p1007.refuse.v1`），bindgen的`sanitize_symbol`导出物理名（`p1007_refuse_v1`）；桩表与物理导出名用后者。
+
+**过程中的自身缺陷（均已由测试暴露并修正）**：（1）正数启动status被当作已受理（见上）；（2）修它时新分支一度把status 0也吞掉，12例中多数立即变红；（3）真实DLL用例首版访问冲突——我把加载DLL的`RawLibrary`放在被丢弃的局部里，DLL被卸载后导出地址悬垂，用临时打印定位到“崩在导出内部”后修正；这是测试缺陷，不是产品缺陷；（4）两次写出的测试文件含占位废稿，已删除重写，未进入提交。
+
+**回归**：`ace-abi`过滤`source_foreign`36、`sys973`2、`f0_rich`3、`completion`1、`sdk`1、`rust`16通过；`ace-m2-build`67通过。**未通过/未执行，如实记录**：
+
+- `ace-m2-build`的`p1123_*`两例失败：`prepared.missing: no provider closure at …/target/debug/avrs-tls`——本worktree未跑过该provider的准备步骤，报错发生在进入本步改动之前。**环境性，未在基线上重放**。
+- `ace-abi`的`avrs_stdlib_1114::v01_avrs_core_values_via_rust_provider`观察到1次失败（`open_assembled_rs_stdlib_session`的构建/开会话步骤，provider构建线程panic），随后16次重跑全过。按位置归因于构建步骤，与本步执行路径无关；**观察到一次，未在基线上重放**。
+- 固定组`ace-av`：在`a09ff7119d`上重跑中，结果待记。
+
+**未做**：真实provider从自己线程完成端口（宿主导出`ace_port_complete`，属C02接线）；`ret=unit`；`source_sig_readonly`与`verify.rs`对Deferred结果的专门规则；合并入口对source-query路径的覆盖；native/A2R；规范沉淀；独立review。
 
 2026-12-08 r11交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=C01-AV片2c（bindgen与shim）→片3→固定组→独立复审→C01-A2R。
 
