@@ -566,7 +566,35 @@ pub(crate) fn parse_packages_front_age(
     defer_styles: bool,
     store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
-    parse_packages_with_stores(PackagesFace::Age { defer_styles }, src, budget, scenario, node_base, store_imports)
+    parse_packages_front_age_with(
+        src,
+        budget,
+        scenario,
+        node_base,
+        defer_styles,
+        store_imports,
+        false,
+    )
+}
+
+pub(crate) fn parse_packages_front_age_with(
+    src: &str,
+    budget: FrontBudget,
+    scenario: &crate::source::age_component::ComponentScenario,
+    node_base: usize,
+    defer_styles: bool,
+    store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
+    skip_static_scenario_fns: bool,
+) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
+    parse_packages_with_stores_mode(
+        PackagesFace::Age { defer_styles },
+        src,
+        budget,
+        scenario,
+        node_base,
+        store_imports,
+        skip_static_scenario_fns,
+    )
 }
 
 /// PLAN-972（T-02）：packages-aggregates-ct 前门（装配 aggregates 线；
@@ -681,6 +709,18 @@ fn parse_packages_with_stores(
     node_base: usize,
     store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
+    parse_packages_with_stores_mode(face, src, budget, scenario, node_base, store_imports, false)
+}
+
+fn parse_packages_with_stores_mode(
+    face: PackagesFace,
+    src: &str,
+    budget: FrontBudget,
+    scenario: &crate::source::age_component::ComponentScenario,
+    node_base: usize,
+    store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
+    skip_static_scenario_fns: bool,
+) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
     let cached = face.grammar().map_err(infra_err)?;
     let (parsed_src, rewrites) = match face {
         PackagesFace::Auto => crate::source::fstr::desugar_fstrings_auto(src).map_err(|err| {
@@ -716,7 +756,7 @@ fn parse_packages_with_stores(
             diags
         },
     )?;
-    let mut syntax = project_packages_front_with_widget_lists(
+    let mut syntax = project_packages_front_with_widget_lists_mode(
         &parsed_src,
         vec![parsed.tree],
         Some(parsed.tokens),
@@ -725,6 +765,7 @@ fn parse_packages_with_stores(
         node_base,
         None,
         store_imports,
+        skip_static_scenario_fns,
     )
     .map_err(|mut diags| {
         if !rewrites.is_empty() {
@@ -1297,6 +1338,31 @@ pub(crate) fn project_packages_front_with_widget_lists(
     widget_lists: Option<&crate::source::age_package::widget_lists::WidgetListProjection>,
     store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
+    project_packages_front_with_widget_lists_mode(
+        src,
+        trees,
+        tokens,
+        face,
+        scenario,
+        node_base,
+        widget_lists,
+        store_imports,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn project_packages_front_with_widget_lists_mode(
+    src: &str,
+    trees: Vec<CstTree>,
+    tokens: Option<Vec<ace_syntax_runtime::lexer::Token>>,
+    face: PackagesFace,
+    scenario: &crate::source::age_component::ComponentScenario,
+    node_base: usize,
+    widget_lists: Option<&crate::source::age_package::widget_lists::WidgetListProjection>,
+    store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
+    skip_static_scenario_fns: bool,
+) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
     use crate::atom_text::{Span, Stage};
     use crate::source::packages::{PackageImport, PackageSyntax};
     let err = |code, message: String, span| vec![Diagnostic::new(Stage::Text, code, message, span)];
@@ -1768,6 +1834,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 } else {
                     node_scenario.instances
                 };
+                if !skip_static_scenario_fns {
                 for inst in 0..state_instances {
                     for f in &node.fields {
                         // Bracket-annotated component lists are internal to the
@@ -1831,10 +1898,14 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         }));
                     }
                 }
+                }
+                let mut scoped_items: Vec<crate::source::ast::Item> = Vec::new();
+                let mut event_items: Vec<crate::source::ast::Item> = Vec::new();
                 // 文本叶：每个实例一份求值函数（字段引用 → 该实例状态函数调用）。
                 // 静态面同样按实例 0 生成（与上面的状态函数一致：有 model 就有状态，
                 // "静态"只表示不复制实例，不表示叶可以无绑定地脱离 model）。
                 let view_option_guards = crate::source::age_package::view_option_guards(&node);
+                if !skip_static_scenario_fns {
                 for inst in 0..state_instances {
                     let binding = crate::source::age_component::FieldBinding::state_at(
                         node_index, inst, &node,
@@ -1900,6 +1971,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         text_fns.push((name, leaf.span));
                     }
                 }
+                }
                 // B-LANGUAGE-I（R59-3）：`design` / 成员槽位的**值表达式**也必须进
                 // 唯一 verify。此前只投影形状，于是 `design { theme: nosuch_ident }`、
                 // `computed { double => count + "x" }` 之类的非法输入被静默接受；
@@ -1908,7 +1980,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 {
                     let component_index = age_components.len();
                     let mut value_fns = 0usize;
-                    let mut check_value = |expr: &crate::source::ast::Expr, loops: &[&ComponentViewFor]| -> Result<(), Vec<Diagnostic>> {
+                    let mut check_value = |expr: &crate::source::ast::Expr, loops: &[&crate::source::age_component::ComponentViewFor]| -> Result<(), Vec<Diagnostic>> {
                         let name = format!(
                             "{}val_{}_{}",
                             crate::source::age_package::AGE_PACKAGE_HIDDEN_PREFIX,
@@ -1923,6 +1995,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         ));
                         Ok(())
                     };
+                    if !skip_static_scenario_fns {
                     for d in &node.design {
                         if let Some(v) = &d.value {
                             check_value(v, &[])?;
@@ -2223,7 +2296,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             _ => unreachable!("plain view checks are values, conditions, or keys"),
                         }
                     }
-                    let scoped_items = checks.scoped.into_iter().enumerate().map(|(index, (value, loops))| {
+                    let scoped_items_cur = checks.scoped.into_iter().enumerate().map(|(index, (value, loops))| {
                         let symbol = format!(
                             "{}view_{}_{}",
                             crate::source::age_package::AGE_PACKAGE_HIDDEN_PREFIX,
@@ -2233,7 +2306,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             symbol, &node, node_index, &loops, value, &view_option_guards,
                         )
                     }).collect::<Result<Vec<_>, _>>()?;
-                    let mut event_items = Vec::new();
+                    scoped_items.extend(scoped_items_cur);
                     let mut event_index = 0;
                     for tree in std::iter::once(node.view.tree.as_slice())
                         .chain(node.view.named_trees.iter().map(|(_, items)| items.as_slice()))
@@ -2259,6 +2332,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             },
                         )?;
                     }
+                } // if !skip_static_scenario_fns (view / state checks)
                     // R59-3 尾项：lifecycle/watch 体内语句——RHS 进唯一 verify，LHS 字段
                     // 必须是本 node 的 model 字段（否则具名拒绝，不静默写不存在的字段）。
                     // R65-3：widget 形 handler 必须指向本 node 声明的消息（未声明的
@@ -2282,17 +2356,19 @@ pub(crate) fn project_packages_front_with_widget_lists(
                     // 检查函数（形参 = 真函数参数，载荷类型来自声明拼写）——
                     // **未派发**的 handler 也按原声明语义进唯一 verify。名字在
                     // 包隐藏前缀下取**独立子族**（`hv_`），不与文本/值函数撞名。
-                    for hi in 0..node.handlers.len() {
-                        match crate::source::age_component::handler_check_fn(
-                            &node,
-                            node_index,
-                            hi,
-                            crate::source::age_package::AGE_PACKAGE_HANDLER_PREFIX,
-                            true,
-                        ) {
-                            Some(Ok(item)) => handler_check_items.push(item),
-                            Some(Err(ds)) => return Err(ds),
-                            None => {}
+                    if !skip_static_scenario_fns {
+                        for hi in 0..node.handlers.len() {
+                            match crate::source::age_component::handler_check_fn(
+                                &node,
+                                node_index,
+                                hi,
+                                crate::source::age_package::AGE_PACKAGE_HANDLER_PREFIX,
+                                true,
+                            ) {
+                                Some(Ok(item)) => handler_check_items.push(item),
+                                Some(Err(ds)) => return Err(ds),
+                                None => {}
+                            }
                         }
                     }
                     // R61-2：`watch` 的每个源必须是本 node 的 model 字段。
@@ -2317,26 +2393,46 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             }
                         }
                     }
-                    for (index, m) in node.members.iter().enumerate() {
-                        if m.watch_body.is_some() {
-                            handler_check_items.push(crate::source::age_component::watch_check_fn(
-                                &node, node_index, index, "__age_p_hidden_wv_", m,
-                            )?);
-                            continue;
-                        }
-                        for (field, rhs) in &m.stmts {
-                            if !node.fields.iter().any(|f| f.name == *field) {
-                                return Err(vec![crate::source::age_h0::text_diag(
-                                    "source.age.member-field",
-                                    format!(
-                                        "`{field}` is not a `model` field of this node; \
-                                         the `{}` member assigns it",
-                                        m.role
-                                    ),
-                                    rhs.span,
-                                )]);
+                    if !skip_static_scenario_fns {
+                        for (index, m) in node.members.iter().enumerate() {
+                            if m.watch_body.is_some() {
+                                handler_check_items.push(crate::source::age_component::watch_check_fn(
+                                    &node, node_index, index, "__age_p_hidden_wv_", m,
+                                )?);
+                                continue;
                             }
-                            check_value(rhs, &[])?;
+                            for (field, rhs) in &m.stmts {
+                                if !node.fields.iter().any(|f| f.name == *field) {
+                                    return Err(vec![crate::source::age_h0::text_diag(
+                                        "source.age.member-field",
+                                        format!(
+                                            "`{field}` is not a `model` field of this node; \
+                                             the `{}` member assigns it",
+                                            m.role
+                                        ),
+                                        rhs.span,
+                                    )]);
+                                }
+                                check_value(rhs, &[])?;
+                            }
+                        }
+                    } else {
+                        for m in &node.members {
+                            if m.watch_body.is_none() {
+                                for (field, rhs) in &m.stmts {
+                                    if !node.fields.iter().any(|f| f.name == *field) {
+                                        return Err(vec![crate::source::age_h0::text_diag(
+                                            "source.age.member-field",
+                                            format!(
+                                                "`{field}` is not a `model` field of this node; \
+                                                 the `{}` member assigns it",
+                                                m.role
+                                            ),
+                                            rhs.span,
+                                        )]);
+                                    }
+                                }
+                            }
                         }
                     }
                     items.extend(handler_check_items);

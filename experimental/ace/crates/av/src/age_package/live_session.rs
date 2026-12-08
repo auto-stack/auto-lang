@@ -234,8 +234,10 @@ impl WidgetProgram {
                 .as_deref()
                 .ok_or("entry widget has no model")?,
         )?;
+        let t_lower = std::time::Instant::now();
         let mut mir = ace_lowering::lower_checked_age_package(&compiled.checked, &init_def, 0x981)
             .map_err(|error| format!("lower widget runtime: {error:?}"))?;
+        let lower_ms = t_lower.elapsed().as_millis();
         let init_target = find_function(&mir, &init_def)?;
         let init_signature = mir
             .sig_of(mir.funcs[init_target as usize].sig)
@@ -513,6 +515,7 @@ impl WidgetProgram {
             .any(|instruction| matches!(instruction, MirInstr::HttpCall { .. }));
         let uses_http = mir_uses_http
             || compiled.lazy_hints.as_ref().is_some_and(|h| h.uses_http);
+        let t_admit = std::time::Instant::now();
         ace_av_core::mir_verify::verify_mir(&mir).map_err(|error| {
             if let MirVerifyError::Invalid { span: Some(span), .. } = &error {
                 // Spans keep their original function coordinates when the
@@ -525,6 +528,8 @@ impl WidgetProgram {
             }
             format!("verify widget runtime MIR: {error:?}")
         })?;
+        let verify_mir_ms = t_admit.elapsed().as_millis();
+        let t_split = std::time::Instant::now();
         let init_names = mir
             .init
             .iter()
@@ -540,6 +545,15 @@ impl WidgetProgram {
                 FunctionCode::admit_unit(loaded, 0).map(Arc::new)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if std::env::var_os("AUTO_AV_CACHE_DIAG").is_some() {
+            eprintln!(
+                "[ace-phase-av] lower_ms={} verify_mir_ms={} admit_ms={} units={}",
+                lower_ms,
+                verify_mir_ms,
+                t_split.elapsed().as_millis(),
+                codes.len(),
+            );
+        }
         let lazy_entries: Vec<String> = lazy_specs.keys().cloned().collect();
         let lazy_backend = if let (Some(config), false) = (lazy_config, lazy_specs.is_empty()) {
             let hints = compiled.lazy_hints.clone().unwrap_or_default();

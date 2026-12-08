@@ -1606,11 +1606,37 @@ pub fn stub_untouched_handlers(
     tree: &ModuleItemTree,
     keep_handlers: &BTreeSet<&str>,
 ) -> String {
-    let mut replacements: Vec<(LocalSpan, usize)> = Vec::new();
+    stub_views_and_untouched_handlers(source, tree, keep_handlers, false)
+}
+
+/// Like [`stub_untouched_handlers`], and when `stub_views == true` (for on-demand
+/// `SingleHandler` compilation), also replaces component `view` / named `view` blocks
+/// with minimal newline-preserving `{ text "" {} }` stubs so CST parsing skips view trees.
+pub fn stub_views_and_untouched_handlers(
+    source: &str,
+    tree: &ModuleItemTree,
+    keep_handlers: &BTreeSet<&str>,
+    stub_views: bool,
+) -> String {
+    // (span, newlines, is_view)
+    let mut replacements: Vec<(LocalSpan, usize, bool)> = Vec::new();
     for item in &tree.items {
         let (owner, handlers): (&str, &[HandlerSkeleton]) = match item {
             TopItemSkeleton::Store(s) => (&s.name, &s.handlers),
-            TopItemSkeleton::Component(c) => (&c.name, &c.handlers),
+            TopItemSkeleton::Component(c) => {
+                if stub_views {
+                    for v in c.view.iter().chain(c.named_views.iter().map(|(_, b)| b)) {
+                        let newlines = v
+                            .span
+                            .slice(source)
+                            .bytes()
+                            .filter(|&b| b == b'\n')
+                            .count();
+                        replacements.push((v.span, newlines, true));
+                    }
+                }
+                (&c.name, &c.handlers)
+            }
             _ => continue,
         };
         for h in handlers {
@@ -1628,21 +1654,25 @@ pub fn stub_untouched_handlers(
                 .bytes()
                 .filter(|&b| b == b'\n')
                 .count();
-            replacements.push((h.body.span, newlines));
+            replacements.push((h.body.span, newlines, false));
         }
     }
     if replacements.is_empty() {
         return source.to_string();
     }
-    replacements.sort_by_key(|(sp, _)| sp.start);
+    replacements.sort_by_key(|(sp, _, _)| sp.start);
     let mut out = String::with_capacity(source.len());
     let mut cursor = 0usize;
-    for (sp, newlines) in replacements {
+    for (sp, newlines, is_view) in replacements {
         if sp.start < cursor || sp.end > source.len() {
             continue;
         }
         out.push_str(&source[cursor..sp.start]);
-        out.push('{');
+        if is_view {
+            out.push_str("{ text \"\" {}");
+        } else {
+            out.push('{');
+        }
         for _ in 0..newlines {
             out.push('\n');
         }
