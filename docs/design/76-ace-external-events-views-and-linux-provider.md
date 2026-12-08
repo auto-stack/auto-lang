@@ -1,6 +1,6 @@
 # ACE 外部事件、载荷视图与 Linux provider：ROS2 SDK 能力阶段设计
 
-proposed r1 · 2026-12-07 · PLAN-1007 phase C（T-C00）。本文件是设计提案，**经用户确认后才实施**；它扩展ACE核心，属于AGENTS的L2（先设计、再分步执行）。上游设计：[Design57](57-auto-ros2-sdk.md)（ROS2 SDK，§12数据路径）、[Design56](56-ace-m2-ffi-and-native-stdlib.md)（FFI与标准库）、[Design68](68-ac-native-scheduler-and-unwind.md)（原生调度与展开）。
+confirmed r2 · 2026-12-08 · PLAN-1007 phase C（T-C00）。设计方向已经用户确认（r8裁定，见计划§9），实施按C01a→C01→C03→C02→C04→C05分步进行，每步独立复审；它扩展ACE核心，属于AGENTS的L2（先设计、再分步执行）。上游设计：[Design57](57-auto-ros2-sdk.md)（ROS2 SDK，§12数据路径）、[Design56](56-ace-m2-ffi-and-native-stdlib.md)（FFI与标准库）、[Design68](68-ac-native-scheduler-and-unwind.md)（原生调度与展开）。
 
 ## 1. 为什么需要
 
@@ -110,7 +110,18 @@ A08的原生计量给出了G3的硬约束：rclrs的idiomatic表示在接收方�
 4. **native/A2R的Linux调度臂**未适配，ROS provider在这两条lane的Linux运行不在本阶段范围。
 5. auto-bindgen的F0域（“至多一个`&str`”）需要为job函数与视图参数开一个新的、具名的形态，而不是放宽F0；具体注解语法在C01实施前给出样例并评审。
 
-## 7. 请用户确认的决定
+## 7. 用户确认的决定（2026-12-08）
+
+四项决定均获同意，并附加以下边界：
+
+- `CompletionPorts`已提供线程安全的完成登记；**执行器能否正确挂起并被唤醒尚待C01a证明**。C01a是隔离探针，不进产品；验收为无丢唤醒、无重复恢复、空闲时无忙轮询、关闭能退出，并记录外部事件与虚拟时钟的交错规则、验证同一输入轨迹可重放。若探针表明需要重构调度循环，先回报证据与方案，再定C01写入范围。
+- 一次性完成端口至多交付一次；持续订阅使用**有界队列**，须明确积压时的丢弃与释放规则。
+- Linux AV是phase C的**首批交付范围**；ROS2 SDK后续仍要对账A2R发布路径，Linux native/A2R缺口逐项登记。
+- 视图须明确发布成功、拒绝、取消、丢帧、会话关闭、最后一个持有者离开各由谁释放。原生缓冲可保留时测SDK段零额外载荷复制；无法保留时允许一次受计量的owned物化（复制计量沿Design57 DP-03/04/06）。
+- Autonix上链接ROS的正式构建、装包与复验交PLAN-1012。
+- 本次确认覆盖phase C；B批实施与合并仍按原计划授权。
+
+### 原 proposed r1 的四项问题（保留作记录）
 
 1. G2用“外部线程只发信号、Auto在执行器线程恢复”替代“放开跨线程回调”——是否同意。
 2. 允许C01a先做一个不进产品的探针来决定G1的实现路线。
