@@ -7,3 +7,9 @@ pub spec fn avc_proc_env_has(name str) bool
 pub spec fn avc_proc_cwd_len(tag str) int
 pub spec fn avc_proc_exit_normalize(tag str, code int) int
 pub spec fn avc_proc_pipe_capture_len(cmd str) int
+
+// PLAN-1302 T-02: Practical cwd byte + command capture buffer.
+pub spec fn avc_proc_cwd_byte(tag str, idx int) int
+pub spec fn avc_proc_run_capture(cmd str) int
+pub spec fn avc_proc_capture_len(tag str) int
+pub spec fn avc_proc_capture_byte(tag str, idx int) int

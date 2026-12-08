@@ -2,3 +2,8 @@
 pub spec fn process_pid(tag str) int
 pub spec fn process_cwd_len(tag str) int
 pub spec fn process_cwd_byte(tag str, idx int) int
+
+// PLAN-1302 T-03: Practical command execution & stdout capture buffer.
+pub spec fn avrs_proc_run_capture(cmd str) int
+pub spec fn avrs_proc_capture_len(tag str) int
+pub spec fn avrs_proc_capture_byte(tag str, idx int) int

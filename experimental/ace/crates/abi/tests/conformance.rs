@@ -105,3 +105,6 @@ mod netpoll_1234;
 #[cfg(windows)]
 #[path = "cases/stdlib_autodown_ffi_1293.rs"]
 mod stdlib_autodown_ffi_1293;
+#[cfg(windows)]
+#[path = "cases/avc_avrs_l1_practical_1302.rs"]
+mod avc_avrs_l1_practical_1302;

@@ -12,6 +12,42 @@ int __avc_net_ipv4_octet_impl(const uint8_t* data, uint64_t len, int32_t idx);
 int avc_net_tcp_probe_closed(const uint8_t* data, uint64_t len, int32_t port);
 int __avc_net_tcp_probe_closed_impl(const uint8_t* data, uint64_t len, int32_t port);
 
+// auto-ffi-c fn avc_net_tcp_listen form=pure ret=i32
+int avc_net_tcp_listen(const uint8_t* data, uint64_t len);
+int __avc_net_tcp_listen_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_net_tcp_local_port form=pure ret=i32
+int avc_net_tcp_local_port(const uint8_t* data, uint64_t len, int32_t listener_handle);
+int __avc_net_tcp_local_port_impl(const uint8_t* data, uint64_t len, int32_t listener_handle);
+
+// auto-ffi-c fn avc_net_tcp_connect form=pure ret=i32
+int avc_net_tcp_connect(const uint8_t* data, uint64_t len, int32_t port);
+int __avc_net_tcp_connect_impl(const uint8_t* data, uint64_t len, int32_t port);
+
+// auto-ffi-c fn avc_net_tcp_accept form=pure ret=i32
+int avc_net_tcp_accept(const uint8_t* data, uint64_t len, int32_t listener_handle);
+int __avc_net_tcp_accept_impl(const uint8_t* data, uint64_t len, int32_t listener_handle);
+
+// auto-ffi-c fn avc_net_tcp_write form=pure ret=i32
+int avc_net_tcp_write(const uint8_t* data, uint64_t len, int32_t stream_handle);
+int __avc_net_tcp_write_impl(const uint8_t* data, uint64_t len, int32_t stream_handle);
+
+// auto-ffi-c fn avc_net_tcp_read_chunk form=pure ret=i32
+int avc_net_tcp_read_chunk(const uint8_t* data, uint64_t len, int32_t stream_handle);
+int __avc_net_tcp_read_chunk_impl(const uint8_t* data, uint64_t len, int32_t stream_handle);
+
+// auto-ffi-c fn avc_net_tcp_read_byte form=pure ret=i32
+int avc_net_tcp_read_byte(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_net_tcp_read_byte_impl(const uint8_t* data, uint64_t len, int32_t idx);
+
+// auto-ffi-c fn avc_net_tcp_close form=pure ret=i32
+int avc_net_tcp_close(const uint8_t* data, uint64_t len, int32_t stream_handle);
+int __avc_net_tcp_close_impl(const uint8_t* data, uint64_t len, int32_t stream_handle);
+
+// auto-ffi-c fn avc_net_tcp_listener_close form=pure ret=i32
+int avc_net_tcp_listener_close(const uint8_t* data, uint64_t len, int32_t listener_handle);
+int __avc_net_tcp_listener_close_impl(const uint8_t* data, uint64_t len, int32_t listener_handle);
+
 // --- IMPL ---
 #ifdef _WIN32
 #include <winsock2.h>
@@ -97,4 +133,236 @@ int __avc_net_tcp_probe_closed_impl(const uint8_t* data, uint64_t len, int32_t p
     close(fd);
     return (crc == 0) ? 0 : -8;
 #endif
+}
+
+#define AVC_NET_S_MAX_HANDLES 64
+#define AVC_NET_S_BUF_CAP 65536
+#ifdef _WIN32
+typedef SOCKET avc_net_s_sock_t;
+#define AVC_NET_S_INVALID INVALID_SOCKET
+static int avc_net_s_wsa_ready = 0;
+static int avc_net_s_ensure_wsa(void) {
+    if (!avc_net_s_wsa_ready) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -8;
+        avc_net_s_wsa_ready = 1;
+    }
+    return 0;
+}
+static void avc_net_s_close_fd(avc_net_s_sock_t fd) { closesocket(fd); }
+#else
+typedef int avc_net_s_sock_t;
+#define AVC_NET_S_INVALID (-1)
+static int avc_net_s_ensure_wsa(void) { return 0; }
+static void avc_net_s_close_fd(avc_net_s_sock_t fd) { close(fd); }
+#endif
+
+static avc_net_s_sock_t avc_net_s_listeners[AVC_NET_S_MAX_HANDLES];
+static int avc_net_s_listener_used[AVC_NET_S_MAX_HANDLES];
+static avc_net_s_sock_t avc_net_s_streams[AVC_NET_S_MAX_HANDLES];
+static int avc_net_s_stream_used[AVC_NET_S_MAX_HANDLES];
+static uint8_t avc_net_s_buf[AVC_NET_S_BUF_CAP];
+static int avc_net_s_buf_len = 0;
+
+static int avc_net_s_parse_host_port(const uint8_t* data, uint64_t len, uint8_t octets[4], uint16_t* out_port, int allow_zero_port) {
+    char buf[4096];
+    int rc = avc_copy_cstr(data, len, buf, sizeof(buf));
+    if (rc != 0) return rc;
+    char* colon = strchr(buf, ':');
+    if (!colon || colon == buf || colon[1] == '\0') return -2;
+    *colon = '\0';
+    if (avc_parse_ipv4_parts(buf, octets) != 0) return -2;
+    const char* ps = colon + 1;
+    uint32_t port = 0;
+    for (const char* p = ps; *p; ++p) {
+        if (*p < '0' || *p > '9') return -2;
+        port = port * 10u + (uint32_t)(*p - '0');
+        if (port > 65535u) return -2;
+    }
+    if (!allow_zero_port && port == 0u) return -2;
+    *out_port = (uint16_t)port;
+    return 0;
+}
+
+static int avc_net_s_alloc_listener(avc_net_s_sock_t fd) {
+    for (int i = 0; i < AVC_NET_S_MAX_HANDLES; ++i) {
+        if (!avc_net_s_listener_used[i]) {
+            avc_net_s_listener_used[i] = 1;
+            avc_net_s_listeners[i] = fd;
+            return i + 1;
+        }
+    }
+    return -8;
+}
+
+static int avc_net_s_alloc_stream(avc_net_s_sock_t fd) {
+    for (int i = 0; i < AVC_NET_S_MAX_HANDLES; ++i) {
+        if (!avc_net_s_stream_used[i]) {
+            avc_net_s_stream_used[i] = 1;
+            avc_net_s_streams[i] = fd;
+            return i + 1;
+        }
+    }
+    return -8;
+}
+
+int __avc_net_tcp_listen_impl(const uint8_t* data, uint64_t len) {
+    uint8_t octets[4];
+    uint16_t port = 0;
+    int rc = avc_net_s_parse_host_port(data, len, octets, &port, 1);
+    if (rc != 0) return rc;
+    if (avc_net_s_ensure_wsa() != 0) return -8;
+    avc_net_s_sock_t fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == AVC_NET_S_INVALID) return -8;
+    int opt = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    memcpy(&sa.sin_addr, octets, 4);
+    if (bind(fd, (struct sockaddr*)&sa, (int)sizeof(sa)) != 0 || listen(fd, 16) != 0) {
+        avc_net_s_close_fd(fd);
+        return -8;
+    }
+    int h = avc_net_s_alloc_listener(fd);
+    if (h < 0) {
+        avc_net_s_close_fd(fd);
+        return -8;
+    }
+    return h;
+}
+
+int __avc_net_tcp_local_port_impl(const uint8_t* data, uint64_t len, int32_t listener_handle) {
+    (void)data;
+    (void)len;
+    if (listener_handle < 1 || listener_handle > AVC_NET_S_MAX_HANDLES || !avc_net_s_listener_used[listener_handle - 1]) {
+        return -2;
+    }
+    avc_net_s_sock_t fd = avc_net_s_listeners[listener_handle - 1];
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+#ifdef _WIN32
+    int slen = (int)sizeof(sa);
+#else
+    socklen_t slen = (socklen_t)sizeof(sa);
+#endif
+    if (getsockname(fd, (struct sockaddr*)&sa, &slen) != 0) return -8;
+    return (int)ntohs(sa.sin_port);
+}
+
+int __avc_net_tcp_connect_impl(const uint8_t* data, uint64_t len, int32_t port) {
+    if (port <= 0 || port > 65535) return -2;
+    char host[4096];
+    int rc = avc_copy_cstr(data, len, host, sizeof(host));
+    if (rc != 0) return rc;
+    uint8_t octets[4];
+    if (avc_parse_ipv4_parts(host, octets) != 0) return -2;
+    if (avc_net_s_ensure_wsa() != 0) return -8;
+    avc_net_s_sock_t fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == AVC_NET_S_INVALID) return -8;
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons((uint16_t)port);
+    memcpy(&sa.sin_addr, octets, 4);
+    if (connect(fd, (struct sockaddr*)&sa, (int)sizeof(sa)) != 0) {
+        avc_net_s_close_fd(fd);
+        return -8;
+    }
+    int h = avc_net_s_alloc_stream(fd);
+    if (h < 0) {
+        avc_net_s_close_fd(fd);
+        return -8;
+    }
+    return h;
+}
+
+int __avc_net_tcp_accept_impl(const uint8_t* data, uint64_t len, int32_t listener_handle) {
+    (void)data;
+    (void)len;
+    if (listener_handle < 1 || listener_handle > AVC_NET_S_MAX_HANDLES || !avc_net_s_listener_used[listener_handle - 1]) {
+        return -2;
+    }
+    avc_net_s_sock_t lfd = avc_net_s_listeners[listener_handle - 1];
+    avc_net_s_sock_t cfd = accept(lfd, NULL, NULL);
+    if (cfd == AVC_NET_S_INVALID) return -8;
+    int h = avc_net_s_alloc_stream(cfd);
+    if (h < 0) {
+        avc_net_s_close_fd(cfd);
+        return -8;
+    }
+    return h;
+}
+
+int __avc_net_tcp_write_impl(const uint8_t* data, uint64_t len, int32_t stream_handle) {
+    if (stream_handle < 1 || stream_handle > AVC_NET_S_MAX_HANDLES || !avc_net_s_stream_used[stream_handle - 1]) {
+        return -2;
+    }
+    if (len == 0) return 0;
+    if (!data) return -2;
+    avc_net_s_sock_t fd = avc_net_s_streams[stream_handle - 1];
+    size_t total = 0;
+    while (total < (size_t)len) {
+        int n = send(fd, (const char*)(data + total), (int)((size_t)len - total), 0);
+        if (n <= 0) return -8;
+        total += (size_t)n;
+    }
+    return (int)total;
+}
+
+int __avc_net_tcp_read_chunk_impl(const uint8_t* data, uint64_t len, int32_t stream_handle) {
+    if (stream_handle < 1 || stream_handle > AVC_NET_S_MAX_HANDLES || !avc_net_s_stream_used[stream_handle - 1]) {
+        return -2;
+    }
+    int want = AVC_NET_S_BUF_CAP;
+    if (len > 0) {
+        if (!data || len > 10) return -2;
+        uint64_t parsed = 0;
+        for (uint64_t i = 0; i < len; ++i) {
+            if (data[i] < '0' || data[i] > '9') return -2;
+            parsed = parsed * 10u + (uint64_t)(data[i] - '0');
+        }
+        if (parsed == 0) return -2;
+        if (parsed < (uint64_t)want) want = (int)parsed;
+    }
+    avc_net_s_sock_t fd = avc_net_s_streams[stream_handle - 1];
+    int n = recv(fd, (char*)avc_net_s_buf, want, 0);
+    if (n < 0) {
+        avc_net_s_buf_len = 0;
+        return -8;
+    }
+    avc_net_s_buf_len = n;
+    return n;
+}
+
+int __avc_net_tcp_read_byte_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    (void)data;
+    (void)len;
+    if (idx < 0 || idx >= avc_net_s_buf_len) return -1;
+    return (int)avc_net_s_buf[idx];
+}
+
+int __avc_net_tcp_close_impl(const uint8_t* data, uint64_t len, int32_t stream_handle) {
+    (void)data;
+    (void)len;
+    if (stream_handle < 1 || stream_handle > AVC_NET_S_MAX_HANDLES || !avc_net_s_stream_used[stream_handle - 1]) {
+        return -2;
+    }
+    avc_net_s_sock_t fd = avc_net_s_streams[stream_handle - 1];
+    avc_net_s_stream_used[stream_handle - 1] = 0;
+    avc_net_s_close_fd(fd);
+    return 0;
+}
+
+int __avc_net_tcp_listener_close_impl(const uint8_t* data, uint64_t len, int32_t listener_handle) {
+    (void)data;
+    (void)len;
+    if (listener_handle < 1 || listener_handle > AVC_NET_S_MAX_HANDLES || !avc_net_s_listener_used[listener_handle - 1]) {
+        return -2;
+    }
+    avc_net_s_sock_t fd = avc_net_s_listeners[listener_handle - 1];
+    avc_net_s_listener_used[listener_handle - 1] = 0;
+    avc_net_s_close_fd(fd);
+    return 0;
 }
