@@ -286,6 +286,10 @@ const SYS_INFO: &str = include_str!("../../../../../../../stdlib/ace/sys/info.at
 /// PLAN-1243: opt-in dynamic library module (`platform.dl`).
 const SYS_SYSPLAT_DL: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_dl.at");
 const SYS_DL: &str = include_str!("../../../../../../../stdlib/ace/sys/dl.at");
+/// PLAN-1301: opt-in SQLite 3 database module (`platform.sqlite`).
+const SYS_SYSPLAT_SQLITE: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_sqlite.at");
+const SYS_SQLITE: &str = include_str!("../../../../../../../stdlib/ace/sys/sqlite.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -623,6 +627,15 @@ pub fn stdlib_dl_files() -> Vec<(String, String)> {
     ]
 }
 
+/// SQLite 3 database modules (PLAN-1301) are assembled only when `std.sqlite`
+/// or `std.sysplat_sqlite` is named so `platform.sqlite` never leaks into other consumers.
+pub fn stdlib_sqlite_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_sqlite.at".to_string(), SYS_SYSPLAT_SQLITE.to_string()),
+        ("sqlite.at".to_string(), SYS_SQLITE.to_string()),
+    ]
+}
+
 /// 系统库装配集的 `std` 身份保留（与 972 集同一防遮蔽纪律）。
 /// PLAN-982 (Q-982-2 裁定 B): `process` 有两个冻结仓内面——公共全集
 /// (`sys/process.at`) 与 argv 窄面（`sys-argv/process.at`，sys 脚本车道
@@ -669,6 +682,8 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "info" if source == SYS_INFO)
             || matches!(id, "sysplat_dl" if source == SYS_SYSPLAT_DL)
             || matches!(id, "dl" if source == SYS_DL)
+            || matches!(id, "sysplat_sqlite" if source == SYS_SYSPLAT_SQLITE)
+            || matches!(id, "sqlite" if source == SYS_SQLITE)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)

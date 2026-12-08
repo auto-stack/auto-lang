@@ -24,6 +24,8 @@ mod pio_linux_sysx;
 #[cfg(windows)]
 mod pio_net;
 #[cfg(windows)]
+mod pio_sqlite;
+#[cfg(windows)]
 mod pio_sysx;
 
 use core::ptr::{null_mut, read, write};

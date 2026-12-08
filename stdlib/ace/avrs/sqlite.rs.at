@@ -1,0 +1,266 @@
+// PLAN-1301: `sqlite` Rust provider fragment (zero external crates; loads `ace_std_sqlite` via stdlib-native).
+#[derive(Clone, Copy)]
+struct AvrsSqliteFns {
+    abi_version: extern "C" fn() -> u32,
+    open: unsafe extern "C" fn(*const u8, usize) -> i32,
+    close: extern "C" fn(i32) -> i32,
+    exec: unsafe extern "C" fn(i32, *const u8, usize) -> i32,
+    prepare: unsafe extern "C" fn(i32, *const u8, usize) -> i32,
+    bind_int: extern "C" fn(i32, i32, i64) -> i32,
+    bind_text: unsafe extern "C" fn(i32, i32, *const u8, usize) -> i32,
+    step: extern "C" fn(i32) -> i32,
+    column_int: extern "C" fn(i32, i32) -> i64,
+    column_text: unsafe extern "C" fn(i32, i32, *mut u8, usize) -> i32,
+    finalize: extern "C" fn(i32) -> i32,
+}
+
+fn avrs_sqlite_fns() -> Result<&'static AvrsSqliteFns, i32> {
+    static PROVIDER: std::sync::OnceLock<Result<AvrsSqliteFns, i32>> = std::sync::OnceLock::new();
+    let res = PROVIDER.get_or_init(|| {
+        #[cfg(windows)]
+        unsafe {
+            extern "system" {
+                fn LoadLibraryW(name: *const u16) -> isize;
+                fn GetProcAddress(module: isize, name: *const u8) -> *const core::ffi::c_void;
+            }
+            let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    if dir.join("stdlib-native.manifest.json").is_file() {
+                        candidates.push(dir.join("ace_std_sqlite.dll"));
+                    }
+                }
+            }
+            if let Some(p) = std::env::var_os("AUTO_STDLIB_NATIVE_DIR").filter(|v| !v.is_empty()) {
+                let ov = std::path::PathBuf::from(p);
+                candidates.push(ov.join("ace_std_sqlite.dll"));
+                candidates.push(
+                    ov.join("stdlib-native")
+                        .join("x86_64-pc-windows-msvc")
+                        .join("ace_std_sqlite.dll"),
+                );
+            } else {
+                if let Some(p) =
+                    std::env::var_os("AUTO_ACE_SQLITE_PROVIDER").filter(|v| !v.is_empty())
+                {
+                    candidates.push(std::path::PathBuf::from(p));
+                }
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Some(dir) = exe.parent() {
+                        let inst = dir.join("stdlib-native").join("x86_64-pc-windows-msvc");
+                        if inst.join("manifest.json").is_file() {
+                            candidates.push(inst.join("ace_std_sqlite.dll"));
+                        }
+                    }
+                }
+            }
+            let mut saw_file = false;
+            for path in candidates {
+                if !path.is_file() {
+                    continue;
+                }
+                saw_file = true;
+                let mut w16: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
+                w16.push(0);
+                let h = LoadLibraryW(w16.as_ptr());
+                if h == 0 {
+                    continue;
+                }
+                let p_abi = GetProcAddress(h, b"ace_sqlite_abi_version\0".as_ptr());
+                if p_abi.is_null() {
+                    return Err(-8);
+                }
+                let abi_version: extern "C" fn() -> u32 = core::mem::transmute(p_abi);
+                if abi_version() != 1 {
+                    return Err(-8);
+                }
+                let p_open = GetProcAddress(h, b"ace_sqlite_open\0".as_ptr());
+                let p_close = GetProcAddress(h, b"ace_sqlite_close\0".as_ptr());
+                let p_exec = GetProcAddress(h, b"ace_sqlite_exec\0".as_ptr());
+                let p_prep = GetProcAddress(h, b"ace_sqlite_prepare\0".as_ptr());
+                let p_bi = GetProcAddress(h, b"ace_sqlite_bind_int\0".as_ptr());
+                let p_bt = GetProcAddress(h, b"ace_sqlite_bind_text\0".as_ptr());
+                let p_step = GetProcAddress(h, b"ace_sqlite_step\0".as_ptr());
+                let p_ci = GetProcAddress(h, b"ace_sqlite_column_int\0".as_ptr());
+                let p_ctxt = GetProcAddress(h, b"ace_sqlite_column_text\0".as_ptr());
+                let p_fin = GetProcAddress(h, b"ace_sqlite_finalize\0".as_ptr());
+                if p_open.is_null()
+                    || p_close.is_null()
+                    || p_exec.is_null()
+                    || p_prep.is_null()
+                    || p_bi.is_null()
+                    || p_bt.is_null()
+                    || p_step.is_null()
+                    || p_ci.is_null()
+                    || p_ctxt.is_null()
+                    || p_fin.is_null()
+                {
+                    return Err(-8);
+                }
+                return Ok(AvrsSqliteFns {
+                    abi_version,
+                    open: core::mem::transmute(p_open),
+                    close: core::mem::transmute(p_close),
+                    exec: core::mem::transmute(p_exec),
+                    prepare: core::mem::transmute(p_prep),
+                    bind_int: core::mem::transmute(p_bi),
+                    bind_text: core::mem::transmute(p_bt),
+                    step: core::mem::transmute(p_step),
+                    column_int: core::mem::transmute(p_ci),
+                    column_text: core::mem::transmute(p_ctxt),
+                    finalize: core::mem::transmute(p_fin),
+                });
+            }
+            if saw_file {
+                Err(-8)
+            } else {
+                Err(-99)
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            Err(-99)
+        }
+    });
+    res.as_ref().map_err(|&e| e)
+}
+
+fn avrs_sqlite_text_cache() -> &'static std::sync::Mutex<Vec<u8>> {
+    static BUF: std::sync::OnceLock<std::sync::Mutex<Vec<u8>>> = std::sync::OnceLock::new();
+    BUF.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+// auto-ffi fn avrs_sqlite_abi_version symbol=avrs.sqlite.abi_version.v1 form=pure ret=i32
+pub fn avrs_sqlite_abi_version(_tag: &str) -> i32 {
+    match avrs_sqlite_fns() {
+        Ok(f) => (f.abi_version)() as i32,
+        Err(e) => e,
+    }
+}
+
+// auto-ffi fn avrs_sqlite_open symbol=avrs.sqlite.open.v1 form=pure ret=i32
+pub fn avrs_sqlite_open(path: &str) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (f.open)(path.as_ptr(), path.len()) }
+}
+
+// auto-ffi fn avrs_sqlite_close symbol=avrs.sqlite.close.v1 form=pure ret=i32
+pub fn avrs_sqlite_close(_tag: &str, conn: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (f.close)(conn)
+}
+
+// auto-ffi fn avrs_sqlite_exec symbol=avrs.sqlite.exec.v1 form=pure ret=i32
+pub fn avrs_sqlite_exec(sql: &str, conn: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (f.exec)(conn, sql.as_ptr(), sql.len()) }
+}
+
+// auto-ffi fn avrs_sqlite_prepare symbol=avrs.sqlite.prepare.v1 form=pure ret=i32
+pub fn avrs_sqlite_prepare(sql: &str, conn: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (f.prepare)(conn, sql.as_ptr(), sql.len()) }
+}
+
+// auto-ffi fn avrs_sqlite_bind_int symbol=avrs.sqlite.bind_int.v1 form=pure ret=i32
+pub fn avrs_sqlite_bind_int(idx_colon_val: &str, stmt: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    let Some((lhs, rhs)) = idx_colon_val.split_once(':') else {
+        return -7;
+    };
+    let (Ok(idx), Ok(val)) = (lhs.parse::<i32>(), rhs.parse::<i64>()) else {
+        return -7;
+    };
+    (f.bind_int)(stmt, idx, val)
+}
+
+// auto-ffi fn avrs_sqlite_bind_text symbol=avrs.sqlite.bind_text.v1 form=pure ret=i32
+pub fn avrs_sqlite_bind_text(idx_colon_val: &str, stmt: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    let Some((lhs, rhs)) = idx_colon_val.split_once(':') else {
+        return -7;
+    };
+    let Ok(idx) = lhs.parse::<i32>() else {
+        return -7;
+    };
+    unsafe { (f.bind_text)(stmt, idx, rhs.as_ptr(), rhs.len()) }
+}
+
+// auto-ffi fn avrs_sqlite_step symbol=avrs.sqlite.step.v1 form=pure ret=i32
+pub fn avrs_sqlite_step(_tag: &str, stmt: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (f.step)(stmt)
+}
+
+// auto-ffi fn avrs_sqlite_column_int symbol=avrs.sqlite.column_int.v1 form=pure ret=i32
+pub fn avrs_sqlite_column_int(col_str: &str, stmt: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    let Ok(col) = col_str.parse::<i32>() else {
+        return -7;
+    };
+    (f.column_int)(stmt, col) as i32
+}
+
+// auto-ffi fn avrs_sqlite_column_text_len symbol=avrs.sqlite.column_text_len.v1 form=pure ret=i32
+pub fn avrs_sqlite_column_text_len(col_str: &str, stmt: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    let Ok(col) = col_str.parse::<i32>() else {
+        return -7;
+    };
+    let mut tmp = [0u8; 4096];
+    let n = unsafe { (f.column_text)(stmt, col, tmp.as_mut_ptr(), tmp.len()) };
+    if n >= 0 {
+        if let Ok(mut g) = avrs_sqlite_text_cache().lock() {
+            g.clear();
+            g.extend_from_slice(&tmp[..(n as usize).min(tmp.len())]);
+        }
+    }
+    n
+}
+
+// auto-ffi fn avrs_sqlite_column_text_byte symbol=avrs.sqlite.column_text_byte.v1 form=pure ret=i32
+pub fn avrs_sqlite_column_text_byte(_tag: &str, idx: i32) -> i32 {
+    if idx < 0 {
+        return -1;
+    }
+    let Ok(g) = avrs_sqlite_text_cache().lock() else {
+        return -1;
+    };
+    g.get(idx as usize).map(|&b| b as i32).unwrap_or(-1)
+}
+
+// auto-ffi fn avrs_sqlite_finalize symbol=avrs.sqlite.finalize.v1 form=pure ret=i32
+pub fn avrs_sqlite_finalize(_tag: &str, stmt: i32) -> i32 {
+    let f = match avrs_sqlite_fns() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (f.finalize)(stmt)
+}

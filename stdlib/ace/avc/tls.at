@@ -1,0 +1,7 @@
+// PLAN-1301: AV/C TLS C-FFI contract face backed by `ace_tls_stream_provider` via stdlib-native.
+pub spec fn avc_tls_abi_version(tag str) int
+pub spec fn avc_tls_connect(host_port_trust str, deadline_ms int) int
+pub spec fn avc_tls_write(data str, sid int) int
+pub spec fn avc_tls_read_len(tag str, sid int) int
+pub spec fn avc_tls_read_byte(tag str, idx int) int
+pub spec fn avc_tls_close(tag str, sid int) int

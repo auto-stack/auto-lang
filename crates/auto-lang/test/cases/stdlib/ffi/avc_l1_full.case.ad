@@ -3,7 +3,7 @@ id: ace.stdlib.ffi.avc_l1_full
 
 ### Probe stdlib-ffi
 backend: "avc"
-modules: ["atomic", "dl", "dns", "env", "fs", "fsx", "http", "info", "io", "ipc", "net", "netpoll", "process", "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp"]
+modules: ["atomic", "dl", "dns", "env", "fs", "fsx", "http", "info", "io", "ipc", "net", "netpoll", "process", "rand", "signal", "sqlite_c", "thread", "time", "tls", "tty", "udp"]
 exit: 1293
 
 ```auto
@@ -65,12 +65,22 @@ fn main() int {
     if (avc_netpoll_flag_read("k") != 1 || avc_netpoll_flag_write("k") != 2 || avc_netpoll_loopback_ready("k", 2000) != 3) { return -18 }
     if (avc_http_loopback_get_status("/healthz") != 200) { return -19 }
 
-    // sqlite_c
+    // sqlite_c + tls (PLAN-1301 real ace_std_sqlite & ace_tls_stream_provider via stdlib-native)
+    if (avc_sqlite_abi_version("k") != 1 || avc_tls_abi_version("k") != 1) { return -20 }
     if (avc_sqlite_open(":memory:") != 1) { return -20 }
     if (avc_sqlite_exec("CREATE TABLE items (id INT, val INT)") != 0) { return -21 }
     if (avc_sqlite_exec("INSERT INTO items VALUES (1, 1293)") != 1) { return -22 }
     if (avc_sqlite_query_i32("SELECT val FROM items WHERE id=1") != 1293) { return -23 }
     if (avc_sqlite_close("ok") != 1) { return -24 }
+
+    let db2 = avc_sqlite_open_handle(":memory:")
+    if (db2 <= 0) { return -25 }
+    if (avc_sqlite_exec_on("CREATE TABLE p(k INT, v TEXT)", db2) != 0) { return -26 }
+    let st = avc_sqlite_prepare("INSERT INTO p VALUES (?1, ?2)", db2)
+    if (st <= 0 || avc_sqlite_bind_int("1:9", st) != 0 || avc_sqlite_bind_text("2:ok", st) != 0 || avc_sqlite_step("k", st) != 0 || avc_sqlite_finalize("k", st) != 0) { return -27 }
+    let q = avc_sqlite_prepare("SELECT v FROM p WHERE k=?1", db2)
+    if (q <= 0 || avc_sqlite_bind_int("1:9", q) != 0 || avc_sqlite_step("k", q) != 1) { return -28 }
+    if (avc_sqlite_column_text_len("0", q) != 2 || avc_sqlite_column_text_byte("k", 0) != 111 || avc_sqlite_finalize("k", q) != 0 || avc_sqlite_close_handle("k", db2) != 0) { return -29 }
 
     return 1293
 }

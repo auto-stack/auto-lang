@@ -235,6 +235,7 @@ dependencies = [
  "ace-native",
  "ace-semantics-contract",
  "ace-source-query",
+ "ace-stdlib-native",
  "auto-bindgen",
  "base64 0.22.1",
  "blake3",

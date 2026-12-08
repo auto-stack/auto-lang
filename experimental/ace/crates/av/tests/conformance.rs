@@ -579,3 +579,5 @@ mod legacy_regression_parity_1297;
 mod legacy_conformance_and_vm_parity_1297;
 #[path = "cases/legacy_semantics_and_vm_regressions_1297.rs"]
 mod legacy_semantics_and_vm_regressions_1297;
+#[path = "cases/sqlite_1301.rs"]
+mod sqlite_1301;

@@ -634,6 +634,7 @@ impl MnDriver {
                                         ace_av_core::platform_io::CAP_FS_ADV
                                             | ace_av_core::platform_io::CAP_SYS_INFO
                                             | ace_av_core::platform_io::CAP_DL
+                                            | ace_av_core::platform_io::CAP_SQLITE
                                     )
                                 }),
                             _ => false,

@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **171** 个模块文件、**2324** 个公开导出函数/原型。
+> 统计：共 **175** 个模块文件、**2382** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -2674,6 +2674,38 @@ pub fn signal_raise_self(sig int) int
 pub fn signal_bind_cancel(tree List<int>, scope_id int) int
 ```
 
+### `std.sqlite` (`stdlib/ace/sys/sqlite.at`)
+
+> ACE system library — opt-in capability-gated SQLite 3 database client (PLAN-1301). Backed by ace_std_sqlite (via stdlib-native on AV/AC/A2R) and sqlite3 (on A2PY).
+
+```auto
+pub fn SQLITE_OK() int
+pub fn SQLITE_ROW() int
+pub fn SQLITE_DONE() int
+pub fn SQLITE_TYPE_INT() int
+pub fn SQLITE_TYPE_FLOAT() int
+pub fn SQLITE_TYPE_TEXT() int
+pub fn SQLITE_TYPE_BLOB() int
+pub fn SQLITE_TYPE_NULL() int
+pub fn SQLITE_ERR_UNAVAILABLE() int
+pub fn sqlite_open(path Str) int
+pub fn sqlite_open_memory() int
+pub fn sqlite_close(conn int) int
+pub fn sqlite_exec(conn int, sql Str) int
+pub fn sqlite_prepare(conn int, sql Str) int
+pub fn sqlite_bind_int(stmt int, idx int, val int) int
+pub fn sqlite_bind_text(stmt int, idx int, val Str) int
+pub fn sqlite_bind_null(stmt int, idx int) int
+pub fn sqlite_step(stmt int) int
+pub fn sqlite_column_count(stmt int) int
+pub fn sqlite_column_type(stmt int, col int) int
+pub fn sqlite_column_int(stmt int, col int) int
+pub fn sqlite_column_text(stmt int, col int) Str
+pub fn sqlite_reset(stmt int) int
+pub fn sqlite_finalize(stmt int) int
+pub fn sqlite_last_error(conn int) Str
+```
+
 ### `std.storage` (`stdlib/ace/sys/storage.at`)
 
 > ACE system library — persistent atomic KV storage (`ACE-KV/1`, PLAN-1064 D-07 / T-KV). Wire format (`ACE-KV/1\n`):
@@ -2998,6 +3030,28 @@ pub fn pf_net_tls_srv_io(h int, op int, reg int, off int, len int, timeout_ms in
 pub fn pf_signal_install(mask int) int
 pub fn pf_signal_poll() int
 pub fn pf_signal_raise_self(sig int) int
+```
+
+### `std.sysplat_sqlite` (`stdlib/ace/sys/sysplat_sqlite.at`)
+
+> ACE system library — opt-in SQLite 3 platform shim (PLAN-1301). Isolated in stdlib_sqlite_files() so CAP_SQLITE = "platform.sqlite"
+
+```auto
+pub fn pf_sqlite_open(path Str) int
+pub fn pf_sqlite_close(conn int) int
+pub fn pf_sqlite_exec(conn int, sql Str) int
+pub fn pf_sqlite_prepare(conn int, sql Str) int
+pub fn pf_sqlite_bind_int(stmt int, idx int, val int) int
+pub fn pf_sqlite_bind_text(val Str, stmt int, idx int) int
+pub fn pf_sqlite_bind_null(stmt int, idx int) int
+pub fn pf_sqlite_step(stmt int) int
+pub fn pf_sqlite_column_count(stmt int) int
+pub fn pf_sqlite_column_type(stmt int, col int) int
+pub fn pf_sqlite_column_int(stmt int, col int) int
+pub fn pf_sqlite_column_text_into(stmt int, col int, region int, off int, cap int) int
+pub fn pf_sqlite_reset(stmt int) int
+pub fn pf_sqlite_finalize(stmt int) int
+pub fn pf_sqlite_last_error_into(conn int, region int, off int, cap int) int
 ```
 
 ### `std.sysplat_thread` (`stdlib/ace/sys/sysplat_thread.at`)
@@ -3425,19 +3479,31 @@ int avc_signal_reset_sigint(const uint8_t* data, uint64_t len)
 
 ### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.at`)
 
-> PLAN-1285 Wave 11-C: AV/C SQLite / relational C-FFI contract face.
+> PLAN-1285 / PLAN-1301: AV/C SQLite C-FFI contract face backed by real `ace_std_sqlite.dll`. Legacy single-handle compat + multi-handle parameterized API.
 
 _（无公开导出函数）_
 
 ### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.c.at`)
 
-> PLAN-1285 Wave 11-C: AV/C SQLite C-FFI provider fragment (self-contained C11 in-memory SQL engine). --- HEADER ---
+> PLAN-1301: AV/C SQLite C-FFI provider fragment backed by real `ace_std_sqlite` via stdlib-native. --- HEADER ---
 
 ```auto
 int avc_sqlite_open(const uint8_t* data, uint64_t len)
 int avc_sqlite_exec(const uint8_t* data, uint64_t len)
 int avc_sqlite_query_i32(const uint8_t* data, uint64_t len)
 int avc_sqlite_close(const uint8_t* data, uint64_t len)
+int avc_sqlite_abi_version(const uint8_t* data, uint64_t len)
+int avc_sqlite_open_handle(const uint8_t* data, uint64_t len)
+int avc_sqlite_close_handle(const uint8_t* data, uint64_t len, int32_t conn)
+int avc_sqlite_exec_on(const uint8_t* data, uint64_t len, int32_t conn)
+int avc_sqlite_prepare(const uint8_t* data, uint64_t len, int32_t conn)
+int avc_sqlite_bind_int(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_bind_text(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_step(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_column_int(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_column_text_len(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_column_text_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_sqlite_finalize(const uint8_t* data, uint64_t len, int32_t stmt)
 ```
 
 ### `avc/thread` (`stdlib/ace/avc/thread.at`)
@@ -3471,6 +3537,25 @@ int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len)
+```
+
+### `avc/tls` (`stdlib/ace/avc/tls.at`)
+
+> PLAN-1301: AV/C TLS C-FFI contract face backed by `ace_tls_stream_provider` via stdlib-native.
+
+_（无公开导出函数）_
+
+### `avc/tls` (`stdlib/ace/avc/tls.c.at`)
+
+> PLAN-1301: AV/C TLS C-FFI provider fragment backed by `ace_tls_stream_provider` via stdlib-native. --- HEADER ---
+
+```auto
+int avc_tls_abi_version(const uint8_t* data, uint64_t len)
+int avc_tls_connect(const uint8_t* data, uint64_t len, int32_t deadline_ms)
+int avc_tls_write(const uint8_t* data, uint64_t len, int32_t sid)
+int avc_tls_read_len(const uint8_t* data, uint64_t len, int32_t sid)
+int avc_tls_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_tls_close(const uint8_t* data, uint64_t len, int32_t sid)
 ```
 
 ### `avc/tty` (`stdlib/ace/avc/tty.at`)
