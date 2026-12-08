@@ -37,6 +37,10 @@ pub fn compile_source_units(
     // text-record domain and lowers through the owned-profile shared
     // entry (str views + nominal records live there); scalar manifests
     // keep the exact 938 product and lowering path.
+    let uses_general_callbacks = environment
+        .source_declarations_ref()
+        .iter()
+        .any(|d| d.resource().is_some_and(|r| r.general_callbacks));
     let uses_aggregates = environment
         .source_declarations_ref()
         .iter()
@@ -47,13 +51,27 @@ pub fn compile_source_units(
                     || r.repr_c
                     || r.typed_handles
                     || r.structured_error.is_some()
+                    || r.general_callbacks
             })
         });
     let resource_manifest = environment
         .source_declarations_ref()
         .iter()
         .any(|d| d.resource().is_some());
-    let (product, mir) = if uses_aggregates {
+    let (product, mir) = if uses_general_callbacks {
+        let product = ace_source_query::compile_auto_foreign_product(
+            source,
+            module,
+            capabilities,
+            &package,
+            &owner,
+            session,
+        )
+        .map_err(|ds| format!("source: {ds:?}"))?;
+        let mir = ace_lowering::lower_checked_auto_language(&product.compiled.checked, "d_main", 0)
+            .map_err(|e| format!("shared lowering: {e:?}"))?;
+        (product, mir)
+    } else if uses_aggregates {
         let product = ace_source_query::compile_aggregates_product(
             source,
             module,
@@ -252,6 +270,12 @@ pub fn resource_signature_with(
             ResKind::F32 => signature.params.push(AbiParam::new(types::F32)),
             ResKind::F64 => signature.params.push(AbiParam::new(types::F64)),
             ResKind::Callback { .. } => signature.params.push(AbiParam::new(types::I64)),
+            ResKind::GeneralCallback(cb) => {
+                signature.params.push(AbiParam::new(types::I64));
+                if cb.userdata_pos.is_some() {
+                    signature.params.push(AbiParam::new(types::I64));
+                }
+            }
         }
     }
     match &res.form {
@@ -316,6 +340,8 @@ pub fn admit_reserved(
     use ace_source_query::resources::Charge;
     if unit.profile != ace_av_core::contract::AV_PROFILE
         && unit.profile != ace_av_core::contract::AV_OWNED_PROFILE
+        && unit.profile != ace_av_core::contract::AV_CLOSURES_PROFILE
+        && unit.profile != ace_av_core::contract::AV_COLLECTIONS_PROFILE
     {
         return Err(crate::MnError::Unsupported(
             "foreign.profile",

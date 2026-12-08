@@ -41,7 +41,8 @@ use crate::source::resolve::{
 };
 use ace_foreign_contract::manual::{SourceDecl, SourceResultKind};
 use ace_foreign_contract::resource::{
-    CFieldType, CStructDef, FieldKind, ResKind, ResOut, ResourceForm, StructuredReturn, ViewRole,
+    CFieldType, CStructDef, CallbackVal, FieldKind, ResKind, ResOut, ResourceForm,
+    StructuredReturn, ViewRole,
 };
 
 /// Diagnostic code for resource-declaration/source mismatches.
@@ -243,6 +244,37 @@ pub fn cstruct_record_index(
         }
     }
     Ok(i)
+}
+
+fn callback_val_vt(
+    v: &CallbackVal,
+    lists: Option<&mut Vec<VT>>,
+    ro_lists: Option<&[VT]>,
+) -> Result<VT, (&'static str, String)> {
+    Ok(match v {
+        CallbackVal::I32 => VT::I32,
+        CallbackVal::U32 => VT::U32,
+        CallbackVal::I64 | CallbackVal::RawPtr => VT::I64,
+        CallbackVal::U64 => VT::U64,
+        CallbackVal::F32 => VT::F32,
+        CallbackVal::F64 => VT::F64,
+        CallbackVal::Bool => VT::Bool,
+        CallbackVal::Char => VT::Char,
+        CallbackVal::ViewText => VT::Str,
+        CallbackVal::ViewBytes => {
+            if let Some(list_tbl) = lists {
+                intern_u8_list(list_tbl)
+            } else if let Some(list_tbl) = ro_lists {
+                lookup_u8_list(list_tbl)?
+            } else {
+                return Err((
+                    CODE_PROFILE_SUBSET,
+                    "foreign callback bytes param requires a collections profile".into(),
+                ));
+            }
+        }
+        CallbackVal::Void => VT::Unit,
+    })
 }
 
 fn extern_handle_index(
@@ -741,6 +773,31 @@ pub fn source_sig_full(
                 };
                 (VT::Function(idx), false, false)
             }
+            ResKind::GeneralCallback(cb) => {
+                if !res.general_callbacks {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign general callback requires `general_callbacks`".into(),
+                    ));
+                }
+                let mut cb_params = Vec::with_capacity(cb.params.len());
+                for p in &cb.params {
+                    cb_params.push(callback_val_vt(p, lists.as_deref_mut(), None)?);
+                }
+                let cb_ret = callback_val_vt(&cb.ret, lists.as_deref_mut(), None)?;
+                let sig = ClosureFnType {
+                    params: cb_params,
+                    result: cb_ret,
+                };
+                let idx = match function_types.iter().position(|s| *s == sig) {
+                    Some(i) => i,
+                    None => {
+                        function_types.push(sig);
+                        function_types.len() - 1
+                    }
+                };
+                (VT::Function(idx), false, false)
+            }
         };
         params.push(vt);
         mut_params.push(is_mut);
@@ -907,6 +964,33 @@ pub fn source_sig_readonly_full(
                         CODE_SHAPE,
                         format!(
                             "foreign callback lane of `{}` has no interned closure signature",
+                            decl.name
+                        ),
+                    ));
+                };
+                (VT::Function(idx), false, false)
+            }
+            ResKind::GeneralCallback(cb) => {
+                if !res.general_callbacks {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign general callback requires `general_callbacks`".into(),
+                    ));
+                }
+                let mut cb_params = Vec::with_capacity(cb.params.len());
+                for p in &cb.params {
+                    cb_params.push(callback_val_vt(p, None, lists)?);
+                }
+                let cb_ret = callback_val_vt(&cb.ret, None, lists)?;
+                let sig = ClosureFnType {
+                    params: cb_params,
+                    result: cb_ret,
+                };
+                let Some(idx) = function_types.iter().position(|s| *s == sig) else {
+                    return Err((
+                        CODE_SHAPE,
+                        format!(
+                            "foreign general callback lane of `{}` has no interned closure signature",
                             decl.name
                         ),
                     ));
@@ -1122,7 +1206,7 @@ pub fn body_foreign_plan(
                 | ResKind::Char => {}
                 // Typed-peer-only lanes never reach a checked source
                 // module (admission rejects them before verification).
-                ResKind::BufViewI64 | ResKind::I64 => {}
+                ResKind::BufViewI64 | ResKind::I64 | ResKind::GeneralCallback(_) => {}
             }
         }
         if let ResourceForm::Pure {
@@ -1202,6 +1286,7 @@ mod tests {
                     repr_c: false,
                     typed_handles: false,
                     structured_error: None,
+                    general_callbacks: false,
                 }),
             },
             effects: vec!["checked".into()],
@@ -1524,5 +1609,30 @@ mod tests {
         let s = source_sig(&d, &[], &mut vec![]).unwrap();
         assert_eq!(s.params, vec![VT::I32]);
         assert_eq!(s.result, VT::I32);
+    }
+
+    #[test]
+    fn general_callback_interns_closure_fn_type() {
+        use ace_foreign_contract::resource::{CallbackMode, CallbackSig};
+        let mut d = decl(
+            vec![ResKind::GeneralCallback(CallbackSig {
+                params: vec![CallbackVal::F64, CallbackVal::ViewBytes],
+                ret: CallbackVal::Void,
+                userdata_pos: Some(2),
+                mode: CallbackMode::Sync,
+            })],
+            ResourceForm::Pure { ret: ResOut::I32 },
+            false,
+            true,
+        );
+        d.function.resource.as_mut().unwrap().general_callbacks = true;
+        let mut ft = Vec::new();
+        let mut lists = Vec::new();
+        let s = source_sig_full(&d, &[], &[], &mut ft, Some(&mut lists), None).unwrap();
+        assert_eq!(s.params, vec![VT::Function(0)]);
+        assert_eq!(ft[0].params, vec![VT::F64, VT::List(0)]);
+        assert_eq!(ft[0].result, VT::Unit);
+        let ro = source_sig_readonly_full(&d, &[], &[], &ft, Some(&lists), None).unwrap();
+        assert_eq!(ro.params, vec![VT::Function(0)]);
     }
 }

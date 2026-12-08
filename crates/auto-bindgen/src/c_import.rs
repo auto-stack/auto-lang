@@ -18,8 +18,9 @@
 use crate::rust_import::ImportError;
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
-    CEnumDef, CFieldType, CStructDef, FieldKind, OpaqueHandleDef, ResKind, ResOut, ResourceForm,
-    ResourceSig, StructuredReturn, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+    CEnumDef, CFieldType, CStructDef, CallbackMode, CallbackSig, CallbackVal, FieldKind,
+    OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig, StructuredReturn, ViewRole,
+    RESOURCE_CAP, RESOURCE_SIG_FORMAT, STORABLE_CALLBACK_CAP,
 };
 use ace_foreign_contract::{
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
@@ -160,6 +161,8 @@ pub struct CEntry {
     pub unsigned_enums: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consume_params: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub storable_params: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_error: Option<StructuredReturn>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -313,6 +316,7 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
         let mut out_params: Vec<String> = Vec::new();
         let mut unsigned_enums: Vec<String> = Vec::new();
         let mut consume_params: Vec<String> = Vec::new();
+        let mut storable_params: Vec<String> = Vec::new();
         for part in parts {
             if let Some(v) = part.strip_prefix("form=") {
                 form = Some(v.to_string());
@@ -339,6 +343,15 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                         consume_params.push(p.to_string());
                     }
                 }
+            } else if let Some(v) = part.strip_prefix("storable=") {
+                for p in v.split(',') {
+                    let p = p.trim();
+                    if !p.is_empty() {
+                        storable_params.push(p.to_string());
+                    }
+                }
+            } else if part == "storable" {
+                storable_params.push("*".to_string());
             } else if let Some(v) = part.strip_prefix("errors=") {
                 for pair in v.split(',') {
                     let (n, c) = pair.split_once(':').ok_or_else(|| {
@@ -525,6 +538,7 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             out_params,
             unsigned_enums,
             consume_params,
+            storable_params,
             structured_error,
             handles: handles.clone(),
         });
@@ -646,6 +660,8 @@ pub enum CDecl {
     /// `typedef int32_t (*name)(int32_t, int32_t);` — the source-domain
     /// callback type `fn(i32, i32) -> i32`.
     Callback { name: String },
+    /// FFI-3A: general C callback typedef (`typedef <ret> (*name)(<params...>);`).
+    GeneralCallback { name: String, sig: CallbackSig },
     /// `extern <scalar> name(params);` — an annotated function.
     Function {
         name: String,
@@ -726,6 +742,11 @@ pub enum CParam {
     },
     /// the i64 ctx seed following a callback lane (physical only).
     CtxSeed,
+    /// FFI-3A: `void*` / `const void*` parameter (callback userdata or raw ptr).
+    VoidPtr {
+        param_name: String,
+        is_const: bool,
+    },
 }
 
 /// Parse the PREPROCESSED text for the frozen declaration shapes. The
@@ -1146,38 +1167,197 @@ fn parse_enum_consts(body: &str) -> Option<Vec<(String, i32)>> {
     }
 }
 
-/// after `typedef `: `int32_t (*name)(int32_t a, int32_t b);`
+/// after `typedef `: `long long (*name)(long long, long long);` (legacy) or
+/// general FFI-3A `typedef <ret> (*name)(<params...>);`.
 fn parse_callback(rest: &str) -> Option<CDecl> {
     let rest = rest.trim().trim_end_matches(';').trim();
-    let ret = rest.split_whitespace().next()?;
-    // the DELIVERED callback physical contract: long long (*)(long long, long long)
-    if ret != "long" {
-        return None;
-    }
-    // `int32_t (*name)(int32_t a, int32_t b)` — the FIRST paren pair
-    // wraps `*name`; the SECOND carries the parameter list.
+    // `ret (*name)(params...)` — FIRST paren pair wraps `*name`; SECOND carries params.
     let open = rest.find('(')?;
     let close = rest.find(')')?;
     if close <= open {
         return None;
     }
+    let ret_raw = rest[..open].trim();
     let inner = &rest[open + 1..close]; // "*name"
     let name = inner.strip_prefix('*')?.trim();
     if !is_c_ident(name) {
         return None;
     }
     let tail = rest[close + 1..].trim();
-    let params = tail.strip_prefix('(')?.strip_suffix(')')?.trim();
-    let normalized: Vec<String> = params
-        .split(',')
-        .map(|p| p.trim().split_whitespace().next().unwrap_or("").to_string())
-        .collect();
-    if normalized == ["long", "long"] {
-        Some(CDecl::Callback {
-            name: name.to_string(),
+    let params_str = tail.strip_prefix('(')?.strip_suffix(')')?.trim();
+    // Legacy F0 contract: `long long (*name)(long long, long long)`
+    if ret_raw == "long long" {
+        let normalized: Vec<String> = params_str
+            .split(',')
+            .map(|p| p.trim().split_whitespace().next().unwrap_or("").to_string())
+            .collect();
+        if normalized == ["long", "long"] {
+            return Some(CDecl::Callback {
+                name: name.to_string(),
+            });
+        }
+    }
+    let ret = parse_cb_c_val(ret_raw, true)?;
+    let sig = parse_general_cb_parts(params_str, ret)?;
+    Some(CDecl::GeneralCallback {
+        name: name.to_string(),
+        sig,
+    })
+}
+
+pub(crate) fn parse_general_cb_parts(params_str: &str, ret: CallbackVal) -> Option<CallbackSig> {
+    let mut raw_params: Vec<(CallbackVal, bool, Option<String>)> = Vec::new();
+    if !params_str.is_empty() && params_str != "void" {
+        let parts: Vec<&str> = params_str.split(',').map(|s| s.trim()).collect();
+        let mut i = 0;
+        while i < parts.len() {
+            let p = parts[i];
+            if i + 1 < parts.len() && is_cb_len_param(parts[i + 1]) {
+                if is_cb_const_char_ptr(p) {
+                    raw_params.push((CallbackVal::ViewText, false, None));
+                    i += 2;
+                    continue;
+                }
+                if is_cb_const_u8_ptr(p) {
+                    raw_params.push((CallbackVal::ViewBytes, false, None));
+                    i += 2;
+                    continue;
+                }
+            }
+            let (ty_part, param_name) = split_cb_c_param(p)?;
+            let is_non_const_void_ptr = is_non_const_void_ptr_type(&ty_part);
+            let val = parse_cb_c_val(&ty_part, false)?;
+            raw_params.push((val, is_non_const_void_ptr, param_name));
+            i += 1;
+        }
+    }
+    let named_ud = raw_params.iter().position(|(v, _, pname)| {
+        matches!(v, CallbackVal::RawPtr)
+            && pname.as_deref().is_some_and(|n| {
+                matches!(
+                    n,
+                    "userdata" | "user_data" | "ctx" | "context" | "ud" | "env"
+                )
+            })
+    });
+    let non_const_void_ptrs: Vec<usize> = raw_params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (v, non_const, _))| {
+            if matches!(v, CallbackVal::RawPtr) && *non_const {
+                Some(i)
+            } else {
+                None
+            }
         })
+        .collect();
+    let ud_idx = named_ud.or_else(|| {
+        if non_const_void_ptrs.len() == 1 {
+            Some(non_const_void_ptrs[0])
+        } else {
+            None
+        }
+    });
+    let mut params = Vec::with_capacity(raw_params.len());
+    let mut userdata_pos = None;
+    for (idx, (val, _, _)) in raw_params.into_iter().enumerate() {
+        if ud_idx == Some(idx) {
+            userdata_pos = Some(params.len());
+        } else {
+            params.push(val);
+        }
+    }
+    let sig = CallbackSig {
+        params,
+        ret,
+        userdata_pos,
+        mode: CallbackMode::Sync,
+    };
+    sig.validate().ok()?;
+    Some(sig)
+}
+
+fn is_cb_len_param(p: &str) -> bool {
+    let toks: Vec<&str> = p.split_whitespace().collect();
+    matches!(
+        toks.first().copied(),
+        Some("size_t" | "uint64_t" | "uintptr_t")
+    )
+}
+
+fn is_cb_const_char_ptr(p: &str) -> bool {
+    let norm = p.replace('*', " * ");
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    matches!(toks.as_slice(), ["const", "char", "*", ..])
+}
+
+fn is_cb_const_u8_ptr(p: &str) -> bool {
+    let norm = p.replace('*', " * ");
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    matches!(
+        toks.as_slice(),
+        ["const", "uint8_t" | "ace_byte_t" | "unsigned", ..]
+            if toks.contains(&"*")
+    )
+}
+
+fn is_non_const_void_ptr_type(ty: &str) -> bool {
+    let norm = ty.replace('*', " * ");
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    toks == ["void", "*"]
+}
+
+fn split_cb_c_param(p: &str) -> Option<(String, Option<String>)> {
+    let norm = p.replace('*', " * ");
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    if toks.is_empty() {
+        return None;
+    }
+    let last = *toks.last()?;
+    let is_type_kw = matches!(
+        last,
+        "*" | "void"
+            | "int"
+            | "int32_t"
+            | "uint32_t"
+            | "int64_t"
+            | "uint64_t"
+            | "size_t"
+            | "long"
+            | "float"
+            | "double"
+            | "bool"
+            | "_Bool"
+            | "char"
+            | "char32_t"
+            | "const"
+            | "unsigned"
+            | "signed"
+    );
+    if toks.len() >= 2 && is_c_ident(last) && !is_type_kw {
+        Some((toks[..toks.len() - 1].join(" "), Some(last.to_string())))
     } else {
-        None
+        Some((toks.join(" "), None))
+    }
+}
+
+pub(crate) fn parse_cb_c_val(ty: &str, allow_void: bool) -> Option<CallbackVal> {
+    let norm = ty.replace('*', " * ");
+    let toks: Vec<&str> = norm.split_whitespace().collect();
+    match toks.as_slice() {
+        ["void"] if allow_void => Some(CallbackVal::Void),
+        ["int"] | ["int32_t"] | ["signed", "int"] => Some(CallbackVal::I32),
+        ["uint32_t"] | ["unsigned", "int"] | ["unsigned"] => Some(CallbackVal::U32),
+        ["int64_t"] | ["long", "long"] | ["signed", "long", "long"] => Some(CallbackVal::I64),
+        ["uint64_t"] | ["size_t"] | ["unsigned", "long", "long"] => Some(CallbackVal::U64),
+        ["float"] => Some(CallbackVal::F32),
+        ["double"] => Some(CallbackVal::F64),
+        ["bool"] | ["_Bool"] => Some(CallbackVal::Bool),
+        ["char32_t"] => Some(CallbackVal::Char),
+        ["void", "*"] | ["const", "void", "*"] | ["void", "const", "*"] => {
+            Some(CallbackVal::RawPtr)
+        }
+        _ => None,
     }
 }
 
@@ -1386,6 +1566,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
                         | "bool"
                         | "_Bool"
                         | "uint64_t"
+                        | "size_t"
                         | "uint8_t"
                         | "int64_t"
                         | "uint32_t"
@@ -1406,6 +1587,23 @@ fn parse_function(line: &str) -> Option<CDecl> {
             // lane: a PHYSICAL frame argument, never a logical lane.
             if tokens.len() == 3 && tokens[0] == "long" && tokens[1] == "long" {
                 params.push(CParam::CtxSeed);
+                i += 1;
+                continue;
+            }
+            // `const void* p` or `void* p` (FFI-3A userdata or raw pointer)
+            if first == "const" && tokens.len() == 3 && tokens[1] == "void*" {
+                params.push(CParam::VoidPtr {
+                    param_name: tokens[2].clone(),
+                    is_const: true,
+                });
+                i += 1;
+                continue;
+            }
+            if tokens.len() == 2 && tokens[0] == "void*" {
+                params.push(CParam::VoidPtr {
+                    param_name: tokens[1].clone(),
+                    is_const: false,
+                });
                 i += 1;
                 continue;
             }
@@ -1436,7 +1634,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
                     "int32_t" | "int" => params.push(CParam::ScalarI32),
                     "uint32_t" => params.push(CParam::ScalarU32),
                     "int64_t" => params.push(CParam::ScalarI64),
-                    "uint64_t" => params.push(CParam::ScalarU64),
+                    "uint64_t" | "size_t" => params.push(CParam::ScalarU64),
                     "float" => params.push(CParam::ScalarF32),
                     "double" => params.push(CParam::ScalarF64),
                     "bool" | "_Bool" => params.push(CParam::ScalarBool),
@@ -1563,6 +1761,14 @@ pub fn to_manual_manifest(
             _ => None,
         })
         .collect();
+    let general_callbacks: std::collections::BTreeMap<String, CallbackSig> = decls
+        .iter()
+        .filter_map(|d| match d {
+            CDecl::GeneralCallback { name, sig } => Some((name.clone(), sig.clone())),
+            _ => None,
+        })
+        .collect();
+    let mut any_storable_callback = false;
     let opaque_set: std::collections::BTreeSet<String> = decls
         .iter()
         .filter_map(|d| match d {
@@ -1804,10 +2010,16 @@ pub fn to_manual_manifest(
         // The scalar spine is IGNORED for resource entries (the 939
         // convention): the resource sig is the authoritative shape.
         let mut lanes = Vec::new();
-        for (p_idx, p) in params.iter().enumerate() {
-            if has_fallible_trailing_out && p_idx + 1 == params.len() {
+        let mut uses_general_callbacks = false;
+        let mut fn_noescape = true;
+        let mut p_idx = 0usize;
+        while p_idx < params.len() {
+            let cur_idx = p_idx;
+            p_idx += 1;
+            if has_fallible_trailing_out && cur_idx + 1 == params.len() {
                 continue;
             }
+            let p = &params[cur_idx];
             match p {
                 CParam::ScalarI32 => {
                     lanes.push(ResKind::I32);
@@ -1942,6 +2154,37 @@ pub fn to_manual_manifest(
                         lanes.push(ResKind::CEnum(edef.clone()));
                     } else if callbacks.contains(ty) {
                         lanes.push(ResKind::Callback { ctx: true });
+                    } else if let Some(base_cb) = general_callbacks.get(ty) {
+                        let mut cb = base_cb.clone();
+                        let paired_ud = p_idx < logical_params_len
+                            && matches!(params[p_idx], CParam::VoidPtr { .. });
+                        if paired_ud {
+                            if cb.userdata_pos.is_none() {
+                                if let Some(raw_pos) = cb
+                                    .params
+                                    .iter()
+                                    .rposition(|v| matches!(v, CallbackVal::RawPtr))
+                                {
+                                    cb.params.remove(raw_pos);
+                                    cb.userdata_pos = Some(raw_pos);
+                                }
+                            }
+                            p_idx += 1;
+                        } else if let Some(pos) = cb.userdata_pos.take() {
+                            let idx = pos.min(cb.params.len());
+                            cb.params.insert(idx, CallbackVal::RawPtr);
+                        }
+                        if entry
+                            .storable_params
+                            .iter()
+                            .any(|n| n == param_name || n == "*")
+                        {
+                            cb.mode = CallbackMode::Storable;
+                            fn_noescape = false;
+                            any_storable_callback = true;
+                        }
+                        uses_general_callbacks = true;
+                        lanes.push(ResKind::GeneralCallback(cb));
                     } else if let Some(hdef) = handle_defs.get(ty) {
                         let consume = entry.consume_params.iter().any(|n| n == param_name);
                         if consume {
@@ -1971,6 +2214,9 @@ pub fn to_manual_manifest(
                     // i32 source argument physically widened to i64 after
                     // the callback lane).
                     lanes.push(ResKind::I32);
+                }
+                CParam::VoidPtr { .. } => {
+                    lanes.push(ResKind::U64);
                 }
                 CParam::OutI32 => {
                     // the fallible value-out lane: legal ONLY as the final
@@ -2648,13 +2894,14 @@ pub fn to_manual_manifest(
                 params: lanes,
                 form: res_form,
                 atomic,
-                noescape: true,
+                noescape: fn_noescape,
                 typed_peer: false,
                 wide_scalars,
                 owned_bytes,
                 repr_c: uses_repr_c,
                 typed_handles: uses_typed_handles,
                 structured_error: entry.structured_error,
+                general_callbacks: uses_general_callbacks,
             }),
         });
         effects.push(effect);
@@ -2692,7 +2939,13 @@ pub fn to_manual_manifest(
             },
             functions,
             effects,
-            capabilities: vec![SOURCE_CAP.into(), RESOURCE_CAP.into()],
+            capabilities: {
+                let mut caps = vec![SOURCE_CAP.into(), RESOURCE_CAP.into()];
+                if any_storable_callback {
+                    caps.push(STORABLE_CALLBACK_CAP.into());
+                }
+                caps
+            },
         },
         declarations,
     };
@@ -2875,6 +3128,71 @@ void db_close(DbConn* conn);
         assert!(matches!(
             &finish_sig.params[..],
             [ResKind::TypedHandle { def, consume: true }] if def.name == "DbConn"
+        ));
+    }
+
+    #[test]
+    fn general_c_callbacks_userdata_and_storable() {
+        let header = r#"
+// auto-ffi-c provider cb/1.0 target=x86_64-pc-windows-msvc
+// auto-ffi-c fn apply_cb form=pure ret=i32
+// auto-ffi-c fn my_qsort form=pure ret=void
+// auto-ffi-c fn my_qsort_s form=pure ret=void
+// auto-ffi-c fn register_cb form=pure ret=void storable=cb
+
+typedef int32_t (*MapperFn)(int32_t x, void* userdata);
+typedef int32_t (*CmpFn)(const void* a, const void* b);
+typedef int32_t (*CmpSFn)(void* ctx, const void* a, const void* b);
+typedef void (*TickFn)(double dt, void* ud);
+
+int32_t apply_cb(MapperFn f, void* ud, int32_t x);
+void my_qsort(void* base, size_t n, size_t size, CmpFn cmp);
+void my_qsort_s(void* base, size_t n, size_t size, CmpSFn cmp, void* ctx);
+void register_cb(TickFn cb, void* ud);
+"#;
+        let entries = parse_annotations(header).unwrap();
+        let decls = parse_declarations(header);
+        let m = to_manual_manifest("cb", &entries, &decls, "r1", &"a".repeat(64)).unwrap();
+        assert!(m.facts.capabilities.iter().any(|c| c == STORABLE_CALLBACK_CAP));
+
+        let f0 = m.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f0.general_callbacks);
+        assert!(f0.noescape);
+        assert!(matches!(
+            &f0.params[0],
+            ResKind::GeneralCallback(cb)
+                if cb.params == vec![CallbackVal::I32]
+                    && cb.ret == CallbackVal::I32
+                    && cb.userdata_pos == Some(1)
+                    && cb.mode == CallbackMode::Sync
+        ));
+
+        let f1 = m.facts.functions[1].resource.as_ref().unwrap();
+        assert!(f1.general_callbacks);
+        assert!(matches!(
+            &f1.params[..],
+            [ResKind::U64, ResKind::U64, ResKind::U64, ResKind::GeneralCallback(cb)]
+                if cb.params == vec![CallbackVal::RawPtr, CallbackVal::RawPtr]
+                    && cb.userdata_pos.is_none()
+        ));
+
+        let f2 = m.facts.functions[2].resource.as_ref().unwrap();
+        assert!(matches!(
+            &f2.params[3],
+            ResKind::GeneralCallback(cb)
+                if cb.params == vec![CallbackVal::RawPtr, CallbackVal::RawPtr]
+                    && cb.userdata_pos == Some(0)
+        ));
+
+        let f3 = m.facts.functions[3].resource.as_ref().unwrap();
+        assert!(!f3.noescape);
+        assert!(matches!(
+            &f3.params[0],
+            ResKind::GeneralCallback(cb)
+                if cb.params == vec![CallbackVal::F64]
+                    && cb.ret == CallbackVal::Void
+                    && cb.userdata_pos == Some(1)
+                    && cb.mode == CallbackMode::Storable
         ));
     }
 }

@@ -42,6 +42,10 @@ pub const RESOURCE_CAP: &str = "foreign.resource";
 /// exposes raw pointers (`*const T` / `*mut T` / `void*` / `T*`) or `unsafe fn`.
 pub const UNSAFE_RAW_PTR_CAP: &str = "foreign.unsafe-raw-ptr";
 
+/// FFI-3A (`PLAN-1309`): capability required when a foreign declaration accepts
+/// a storable/cross-thread callback (`CallbackMode::Storable`).
+pub const STORABLE_CALLBACK_CAP: &str = "foreign.storable-callback";
+
 /// View/ownership role of a record parameter (mirrors descriptor3
 /// `ViewRole`; spelled here so this crate stays backend-free).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -351,6 +355,138 @@ impl CEnumDef {
     }
 }
 
+/// PLAN-1309 (`FFI-3A`): typed value kinds permitted in a general foreign
+/// callback signature (`ResKind::GeneralCallback`).
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CallbackVal {
+    I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Bool,
+    Char,
+    ViewText,
+    ViewBytes,
+    RawPtr,
+    Void,
+}
+
+impl CallbackVal {
+    pub fn spell(&self) -> &'static str {
+        match self {
+            CallbackVal::I32 => "i32",
+            CallbackVal::U32 => "u32",
+            CallbackVal::I64 => "i64",
+            CallbackVal::U64 => "u64",
+            CallbackVal::F32 => "f32",
+            CallbackVal::F64 => "f64",
+            CallbackVal::Bool => "bool",
+            CallbackVal::Char => "char",
+            CallbackVal::ViewText => "str",
+            CallbackVal::ViewBytes => "bytes",
+            CallbackVal::RawPtr => "ptr",
+            CallbackVal::Void => "void",
+        }
+    }
+
+    pub fn phys_slots(&self) -> usize {
+        match self {
+            CallbackVal::ViewText | CallbackVal::ViewBytes => 2,
+            CallbackVal::Void => 0,
+            _ => 1,
+        }
+    }
+}
+
+/// PLAN-1309 (`FFI-3A`): callback lifetime mode.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallbackMode {
+    #[default]
+    Sync,
+    Storable,
+}
+
+/// PLAN-1309 (`FFI-3A`): full C-ABI signature for a general foreign callback
+/// with optional explicit `userdata` slot index and lifetime mode.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallbackSig {
+    pub params: Vec<CallbackVal>,
+    pub ret: CallbackVal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub userdata_pos: Option<usize>,
+    #[serde(default)]
+    pub mode: CallbackMode,
+}
+
+impl CallbackSig {
+    pub fn userdata_phys_slot(&self) -> Option<usize> {
+        let pos = self.userdata_pos?;
+        if pos > self.params.len() {
+            return None;
+        }
+        Some(self.params[..pos].iter().map(|p| p.phys_slots()).sum())
+    }
+
+    pub fn phys_param_slots(&self) -> usize {
+        let base: usize = self.params.iter().map(|p| p.phys_slots()).sum();
+        base + usize::from(self.userdata_pos.is_some())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.params.len() > 12 {
+            return Err("callback signature supports at most 12 logical parameters".into());
+        }
+        for (i, p) in self.params.iter().enumerate() {
+            if matches!(p, CallbackVal::Void) {
+                return Err(format!("callback param[{i}] cannot be void"));
+            }
+        }
+        if matches!(self.ret, CallbackVal::ViewText | CallbackVal::ViewBytes) {
+            return Err(format!(
+                "callback return `{}` cannot borrow view bytes/str across boundary",
+                self.ret.spell()
+            ));
+        }
+        if let Some(pos) = self.userdata_pos {
+            if pos > self.params.len() {
+                return Err(format!(
+                    "callback userdata_pos {pos} exceeds param count {}",
+                    self.params.len()
+                ));
+            }
+        }
+        if self.phys_param_slots() > 12 {
+            return Err(format!(
+                "callback physical C slot count {} exceeds 12",
+                self.phys_param_slots()
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn spell(&self) -> String {
+        let mut parts: Vec<String> = self.params.iter().map(|p| p.spell().to_string()).collect();
+        if let Some(pos) = self.userdata_pos {
+            let idx = pos.min(parts.len());
+            parts.insert(idx, "ud".into());
+        }
+        let mode_tag = match self.mode {
+            CallbackMode::Sync => "sync",
+            CallbackMode::Storable => "storable",
+        };
+        format!(
+            "gencb[{mode_tag}]({})->{}",
+            parts.join(","),
+            self.ret.spell()
+        )
+    }
+}
+
 /// One resource-declaration parameter kind. The `spell()` forms are the
 /// canonical signature tokens (comparison key between two sigs).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -415,6 +551,9 @@ pub enum ResKind {
         #[serde(default)]
         ctx: bool,
     },
+    /// PLAN-1309 (`FFI-3A`): general typed closure/userdata callback with
+    /// arbitrary supported scalar/view signature and `Sync | Storable` mode.
+    GeneralCallback(CallbackSig),
 }
 
 impl ResKind {
@@ -446,6 +585,7 @@ impl ResKind {
             ResKind::Callback { ctx } => {
                 format!("callback:{}", if *ctx { "ctx" } else { "noctx" })
             }
+            ResKind::GeneralCallback(cb) => cb.spell(),
         }
     }
     /// Number of PHYSICAL argument positions this kind occupies in the
@@ -473,6 +613,13 @@ impl ResKind {
             | ResKind::OutBytes
             | ResKind::BufViewI64 => 2,
             ResKind::Callback { .. } => 1,
+            ResKind::GeneralCallback(cb) => {
+                if cb.userdata_pos.is_some() {
+                    2
+                } else {
+                    1
+                }
+            }
         }
     }
     pub fn is_rec_role(&self, role: ViewRole) -> bool {
@@ -665,6 +812,10 @@ pub struct ResourceSig {
     /// `Result<T, i32>` or `Option<T>`. Absent = None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_error: Option<StructuredReturn>,
+    /// PLAN-1309 (`FFI-3A`): enables general typed closure/userdata callbacks
+    /// (`ResKind::GeneralCallback`) with `Sync | Storable` lifetime modes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub general_callbacks: bool,
 }
 
 impl ResourceSig {
@@ -829,6 +980,20 @@ impl ResourceSig {
                                  followed by an i32 ctx-seed parameter"
                             ));
                         }
+                    }
+                }
+                ResKind::GeneralCallback(cb) => {
+                    if !self.general_callbacks {
+                        return Err(format!(
+                            "resource.params[{i}]: general callback requires general_callbacks (FFI-3A)"
+                        ));
+                    }
+                    cb.validate()
+                        .map_err(|e| format!("resource.params[{i}]: {e}"))?;
+                    if cb.mode == CallbackMode::Sync && !self.noescape {
+                        return Err(format!(
+                            "resource.params[{i}]: sync general callback requires noescape=true"
+                        ));
                     }
                 }
             }
@@ -1070,6 +1235,7 @@ mod tests {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         }
     }
 
@@ -1417,5 +1583,41 @@ mod tests {
         );
         let j = serde_json::to_string(&leg).unwrap();
         assert!(!j.contains("typed_handles") && !j.contains("structured_error"));
+    }
+
+    #[test]
+    fn general_callback_validation_and_wire() {
+        let cb = CallbackSig {
+            params: vec![CallbackVal::I32, CallbackVal::ViewBytes, CallbackVal::F64],
+            ret: CallbackVal::I64,
+            userdata_pos: Some(2),
+            mode: CallbackMode::Sync,
+        };
+        assert_eq!(cb.userdata_phys_slot(), Some(3));
+        assert_eq!(cb.phys_param_slots(), 5);
+        assert!(cb.validate().is_ok());
+
+        let mut s = sig(
+            vec![ResKind::GeneralCallback(cb.clone())],
+            ResourceForm::Pure { ret: ResOut::I64 },
+        );
+        assert!(s.validate().unwrap_err().contains("general_callbacks"));
+        s.general_callbacks = true;
+        assert!(s.validate().unwrap_err().contains("noescape"));
+        s.noescape = true;
+        assert!(s.validate().is_ok());
+        assert_eq!(s.phys_param_count(), 2);
+
+        let storable_cb = CallbackSig {
+            mode: CallbackMode::Storable,
+            ..cb
+        };
+        let mut s2 = sig(
+            vec![ResKind::GeneralCallback(storable_cb)],
+            ResourceForm::Pure { ret: ResOut::Void },
+        );
+        s2.general_callbacks = true;
+        s2.wide_scalars = true;
+        assert!(s2.validate().is_ok());
     }
 }

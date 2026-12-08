@@ -750,7 +750,11 @@ pub unsafe fn bind_rust_exports(
                 .and_then(|mf| mf.resource.as_ref());
             let has_ffi2b = matched_sig
                 .as_ref()
-                .is_some_and(|s| s.typed_handles || s.structured_error.is_some());
+                .is_some_and(|s| {
+                    s.typed_handles
+                        || s.structured_error.is_some()
+                        || s.general_callbacks
+                });
             let legacy_leading_scalars =
                 !has_ffi2b && only_legacy_params && ((views == 1 && view_first) || frame_call);
             match &f.form {

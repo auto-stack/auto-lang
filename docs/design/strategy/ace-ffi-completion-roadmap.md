@@ -33,7 +33,7 @@ flowchart LR
   FFI1C --> FFI2B["FFI-2B: 类型化不透明句柄 RAII + Result/Option"]
   FFI2A --> FFI2C["FFI-2C: auto-bindgen 零注释解析 .h / Rust crate"]
   FFI2B --> FFI2C
-  FFI2B --> FFI3A["FFI-3A: 通用闭包/userdata 回调（含可存储/跨线程）"]
+  FFI2B --> FFI3A["✅ FFI-3A: 通用闭包/userdata 回调（含可存储/跨线程） (PLAN-1309)"]
   FFI2C --> FFI3B["FFI-3B: 类型化切片 &[T] / 异步 FFI / 四端统一门禁"]
   FFI3A --> FFI3B
 ```
@@ -72,7 +72,7 @@ flowchart LR
 
 | 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
 |---|---|---|---|---|
-| **`FFI-3A`：通用回调与闭包 `userdata` 桥** | `G-08` | 移除 `SYNC_CALLBACK` 唯一 `(i32,i32)->i32` 限制，支持任意已支持签名（含浮点、`i64`、`str`/`Bytes` 参数）的同步回调；支持显式 `userdata` 指针携带 Auto 闭包环境，并引入带 `lease`/代际守卫的可存储、跨线程受控回调注册表 | `av-core/src/foreign_exec.rs`、`foreign-contract`、`native`（Cranelift 回调 trampoline）、`abi` | 多签名回调、C `qsort`/遍历器闭包累加、跨线程/可存储回调在提前释放/过期代际下的 fail-closed 负控验证 |
+| **`FFI-3A`：通用回调与闭包 `userdata` 桥**（✅ `PLAN-1309` 已完成） | `G-08` | 保留旧 `ResKind::Callback` 全兼容；新增 `CallbackVal` / `CallbackMode::{Sync, Storable}` / `CallbackSig` / `ResKind::GeneralCallback` / `ResourceSig::general_callbacks` 与 `foreign.storable-callback` 能力门控；打通 `auto-bindgen`（`c_import`/`c_auto_import` 通用 typedef 与 fn-ptr、`rust_import` `extern "C" fn`、`void*` `userdata` 配对、`storable`）、`av-core::callback_bridge`（Win64 x86_64 `global_asm!` 静态 trampoline 池 + 256 槽代际 `CallbackLeaseRegistry` + `SendClosureSnapshot`）、`collections-runtime`（Win32 TLS `CURRENT_ENV` + 可重入 `RtGuard` + `ace_cb_*` TLS 栈与租约注册表）与 `ace-native`（Cranelift C-ABI trampoline + `CreateClosure`/`EnvGet`/`CallClosure`） | `foreign-contract`、`core`、`av-core/src/{callback_bridge,foreign_exec,av}.rs`、`collections-runtime`、`native`、`auto-bindgen`、`abi` | `ffi_3a_general_callback_1309`：`v01 AV/C`（`c_import` + `c_auto_import` 多签名/`f64`/`ViewText`/`ViewBytes`/`qsort`/`qsort_s`/闭包累加/缓存 `Sync` fail-closed）、`v02 AV/C`（`STORABLE_CALLBACK_CAP` + `CreateThread` + 撤回/代际失效）、`v03 AV/Rust`（`std::thread::spawn` + 租约撤回）、`v04 AC` PE 全通，及 `v05` 遗留零回归 |
 | **`FFI-3B`：类型化切片视图、异步 FFI 与四端统一** | `G-09`, `G-10` | 支持 `&[T]` / `&mut [T]` 零拷贝元素切片（`T` 为完整标量或 `repr(C)` 扁平记录）及受控 `Ptr<T>`；将 `av-core::CompletionPorts` 与语言 `async`/`await` + `CancelScope` 对齐（取消信号跨界传递并保证释放顺序）；补齐 `AV`/`AC`/`A2R`/`A2C` 全量四端同源回归矩阵 | 全 `ace` 后端与 `crates/auto-lang/test/cases/stdlib/ffi/` | 音视频/矩阵风格 `&[f32]`/`&mut [i32]` 零拷贝批处理；异步 FFI 正常完成 + 取消清理；四端 (`av`/`ac`/`a2r`/`a2c`) 全集 PASS |
 
 ---

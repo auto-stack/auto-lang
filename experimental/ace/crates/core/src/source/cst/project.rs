@@ -2831,7 +2831,9 @@ impl<'c, 'a> Walker<'c, 'a> {
             return None;
         }
         if g == k.tok_ident {
-            if text == "str" || (text == "char" && !self.cx.profile.is_closures()) {
+            if (text == "str" && !self.cx.profile.is_auto_language())
+                || (text == "char" && !self.cx.profile.is_closures())
+            {
                 return Some(self.unsupported(
                     format!("type `{}` is not part of this source profile", text),
                     sp,
@@ -14110,10 +14112,11 @@ impl<'a> Engine<'a> {
             for p in plist {
                 let name_leaf = self.cx.field_child(p, "name").expect("lambda param name");
                 let name = ident_of(&mut self.cx, name_leaf);
+                let param_pos = typed_block.is_some() || self.cx.profile.is_auto_language();
                 let ty = self
                     .cx
                     .field_child(p, "ty")
-                    .map(|t| self.classify_word(t, false, typed_block.is_some()))
+                    .map(|t| self.classify_word(t, false, param_pos))
                     .unwrap_or(TypeAnn {
                         kind: TypeRef::Builtin(TypeWord::Int),
                         span: name.span,

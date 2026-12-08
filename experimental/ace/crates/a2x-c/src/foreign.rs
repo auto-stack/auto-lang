@@ -155,6 +155,12 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 push(&mut out, "uint64_t");
             }
             ResKind::Callback { .. } => push(&mut out, "long long (*cb)(long long, long long)"),
+            ResKind::GeneralCallback(cb) => {
+                push(&mut out, "void (*cb)(void)");
+                if cb.userdata_pos.is_some() {
+                    push(&mut out, "void *");
+                }
+            }
             ResKind::RecVal(def) => push(&mut out, &def.name),
             ResKind::CEnum(def) => push(&mut out, &def.name),
             ResKind::RecPtr { def, role } => match role {

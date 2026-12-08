@@ -436,6 +436,7 @@ pub fn emit_function_with(
             | Some(MirType::Dyn)
             | Some(MirType::Object { .. })
             | Some(MirType::ExternHandle(_))
+            | Some(MirType::Closure(_))
                 if mode.wide_carriers() =>
             {
                 let ss = fb.create_sized_stack_slot(StackSlotData::new(
@@ -577,6 +578,7 @@ pub fn emit_function_with(
         lang_sweep_block: None,
         lang_zero_block: None,
         lang_invoke_result: None,
+        emitted_cb_tramps: Vec::new(),
         blocks,
     };
     fx.sweep_live = !fx.sweep.is_empty();
@@ -620,7 +622,10 @@ pub fn emit_function_with(
         if (fx.mode == LowerMode::Numeric || fx.mode == LowerMode::Language)
             && f.name == "d_main"
             && (unit.types.iter().any(|t| {
-                matches!(t, MirType::ExternHandle(_) | MirType::Variant(_))
+                matches!(
+                    t,
+                    MirType::ExternHandle(_) | MirType::Variant(_) | MirType::Closure(_)
+                )
             }) || unit.funcs.iter().any(|uf| {
                 uf.blocks.iter().any(|b| {
                     b.instrs.iter().any(|ins| {
@@ -639,6 +644,7 @@ pub fn emit_function_with(
                                 | MirInstr::VariantDisc { .. }
                                 | MirInstr::VariantGuard { .. }
                                 | MirInstr::VariantProject { .. }
+                                | MirInstr::CreateClosure { .. }
                         ) || matches!(ins, MirInstr::ForeignCall { declaration, .. } if declaration.resource().is_some_and(|r| {
                             fn has_arr(d: &ace_foreign_contract::resource::CStructDef) -> bool {
                                 d.fields.iter().any(|(_, t)| match t {
@@ -648,6 +654,7 @@ pub fn emit_function_with(
                                 })
                             }
                             r.typed_handles
+                                || r.general_callbacks
                                 || r.structured_error.is_some()
                                 || r.params.iter().any(|p| match p {
                                     ace_foreign_contract::ResKind::ViewBytes => true,
@@ -738,6 +745,7 @@ pub fn emit_function_with(
                             | MirType::Dyn
                             | MirType::Object { .. }
                             | MirType::ExternHandle(_)
+                            | MirType::Closure(_)
                     ) {
                         if fx.mode == LowerMode::Stateful {
                             let r = fx.coll_i32_call(
@@ -1156,7 +1164,8 @@ fn sweep_order(
             | Some(MirType::Variant(_))
             | Some(MirType::Dyn)
             | Some(MirType::Object { .. })
-            | Some(MirType::ExternHandle(_)) => true,
+            | Some(MirType::ExternHandle(_))
+            | Some(MirType::Closure(_)) => true,
             _ => false,
         }
     };
@@ -1313,6 +1322,8 @@ struct FnLowerer<'a, 'b> {
     /// PLAN-1170 T-03: the shared pending-failure exit of a return — the
     /// all-exit sweep, then the zero-return block (created on first use).
     lang_sweep_block: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1309 (FFI-3A): emitted C-ABI general callback trampolines in `om`.
+    emitted_cb_tramps: Vec<(String, cranelift_module::FuncId)>,
     /// PLAN-1170 T-03: the shared zero-value return of a failed frame
     /// (created on first use).
     lang_zero_block: Option<cranelift_codegen::ir::Block>,
@@ -1628,6 +1639,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::Object { .. }
                     | MirType::Variant(_)
                     | MirType::ExternHandle(_)
+                    | MirType::Closure(_)
                     | MirType::Nil,
                 ) if self.mode.wide_carriers() => {
                     // These Cell slots can be overwritten through a runtime
@@ -2466,7 +2478,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 | Some(MirType::Variant(_))
                 | Some(MirType::Dyn)
                 | Some(MirType::Object { .. })
-                | Some(MirType::ExternHandle(_)) => {
+                | Some(MirType::ExternHandle(_))
+                | Some(MirType::Closure(_)) => {
                     let addr = self.agg_addr(si)?;
                     let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[addr]);
@@ -3861,7 +3874,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         | MirType::Variant(_)
                         | MirType::Dyn
                         | MirType::Object { .. }
-                        | MirType::ExternHandle(_) => {
+                        | MirType::ExternHandle(_)
+                        | MirType::Closure(_) => {
                             argv.push(self.list_bits(*arg)?);
                         }
                         MirType::RecordView(_) => {
@@ -3932,7 +3946,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::Variant(_)
                     | MirType::Dyn
                     | MirType::Object { .. }
-                    | MirType::ExternHandle(_) => {
+                    | MirType::ExternHandle(_)
+                    | MirType::Closure(_) => {
                         let call = self.emit_checked_call(r, &argv, channel)?;
                         let bits = self.call_results(call, channel)[0];
                         let addr = self.agg_addr(*dst)?;
@@ -4302,7 +4317,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::Variant(_)
                     | MirType::Dyn
                     | MirType::Object { .. }
-                    | MirType::Place(_) => {
+                    | MirType::Place(_)
+                    | MirType::Closure(_) => {
                         let d = self.agg_addr(*dst)?;
                         let sp = self.agg_addr(*src)?;
                         let r = self.coll_i32_call(
@@ -4375,7 +4391,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::Variant(_)
                     | MirType::Dyn
                     | MirType::Object { .. }
-                    | MirType::ExternHandle(_) => {
+                    | MirType::ExternHandle(_)
+                    | MirType::Closure(_) => {
                         if dst == src {
                             return Ok(());
                         }
@@ -5340,6 +5357,306 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     "av.collections/1 list/variant instruction `{}` is outside the mn surface",
                     collection_instr_name(i)
                 ))
+            }
+            MirInstr::CreateClosure {
+                dst,
+                callee,
+                captures,
+            } if self.mode.wide_carriers() => {
+                let callee_ref = match callee {
+                    ace_av_core::mir::CalleeRef::Import(ii) => *self
+                        .import_refs
+                        .get(ii)
+                        .ok_or_else(|| format!("CreateClosure out-of-range import {ii}"))?,
+                    ace_av_core::mir::CalleeRef::Func(fi) => {
+                        let f_unit = self
+                            .unit
+                            .funcs
+                            .get(*fi as usize)
+                            .ok_or_else(|| format!("CreateClosure out-of-range func {fi}"))?;
+                        let f_sym = crate::symbols::function_symbol(&self.unit.owner, &f_unit.name);
+                        let sig = crate::emit::cranelift_sig_of_language(
+                            self.unit,
+                            f_unit.sig,
+                            self.conv,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let id = self
+                            .om
+                            .declare_function(&f_sym, Linkage::Local, &sig)
+                            .map_err(|e| format!("declare local closure `{f_sym}`: {e}"))?;
+                        self.om.declare_func_in_func(id, self.fb.func)
+                    }
+                };
+                let code = self.fb.ins().func_addr(types::I64, callee_ref);
+                let len = self.fb.ins().iconst(types::I64, captures.len() as i64);
+                let zero64 = self.fb.ins().iconst(types::I64, 0);
+                let prep_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let prep_ptr = self.fb.ins().stack_addr(types::I64, prep_ss, 0);
+                let st = self.coll_i32_call(
+                    "mn_coll_env_prepare",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[prep_ptr, len, code, zero64, zero64],
+                )?;
+                self.negative_guard_reason(st, 22)?;
+                let prep = self.fb.ins().load(types::I64, MemFlags::new(), prep_ptr, 0);
+                let mut move_agg_srcs = Vec::new();
+                for (index, cap) in captures.iter().enumerate() {
+                    use ace_av_core::mir::CaptureKind;
+                    let idx_v = self.fb.ins().iconst(types::I64, index as i64);
+                    let src_is_agg = matches!(self.reps[cap.src as usize], SlotRep::Agg { .. });
+                    let src_is_str = matches!(
+                        self.reps[cap.src as usize],
+                        SlotRep::Pair { .. } | SlotRep::PairSlot(_)
+                    );
+                    let (fn_name, src_cell, drop_scratch) = match cap.kind {
+                        CaptureKind::Move => {
+                            if src_is_agg {
+                                move_agg_srcs.push(cap.src);
+                                ("mn_coll_env_stage_move", self.agg_addr(cap.src)?, false)
+                            } else {
+                                ("mn_coll_env_stage_move", self.element_cell(cap.src)?, src_is_str)
+                            }
+                        }
+                        CaptureKind::Clone => {
+                            if src_is_agg {
+                                ("mn_coll_env_stage_clone", self.agg_addr(cap.src)?, false)
+                            } else {
+                                ("mn_coll_env_stage_clone", self.element_cell(cap.src)?, src_is_str)
+                            }
+                        }
+                        CaptureKind::Shared | CaptureKind::Borrow => {
+                            if src_is_agg {
+                                ("mn_coll_env_stage_share", self.agg_addr(cap.src)?, false)
+                            } else {
+                                ("mn_coll_env_stage_share", self.element_cell(cap.src)?, src_is_str)
+                            }
+                        }
+                        CaptureKind::MoveFromEnv => {
+                            return Err("MoveFromEnv capture is outside ace-native closure surface".to_string());
+                        }
+                    };
+                    let res_st = self.coll_i32_call(
+                        fn_name,
+                        &[types::I64, types::I64, types::I64],
+                        &[prep, idx_v, src_cell],
+                    )?;
+                    if drop_scratch {
+                        self.drop_cell(src_cell)?;
+                    }
+                    let zero32 = self.fb.ins().iconst(types::I32, 0);
+                    let bad = self.fb.ins().icmp(IntCC::SignedLessThan, res_st, zero32);
+                    let fail = self.fb.create_block();
+                    let ok = self.fb.create_block();
+                    self.fb.ins().brif(bad, fail, &[], ok, &[]);
+                    self.fb.seal_block(fail);
+                    self.fb.seal_block(ok);
+                    self.fb.switch_to_block(fail);
+                    let disc = self.rt_ref("mn_coll_env_discard", &[types::I64], &[])?;
+                    self.fb.ins().call(disc, &[prep]);
+                    self.negative_guard_reason(res_st, 22)?;
+                    self.fb.ins().trap(TrapCode::user(22).expect("valid trap"));
+                    self.fb.switch_to_block(ok);
+                }
+                let dstp = self.agg_addr(*dst)?;
+                let c_st = self.coll_i32_call(
+                    "mn_coll_env_commit",
+                    &[types::I64, types::I64],
+                    &[dstp, prep],
+                )?;
+                self.negative_guard_reason(c_st, 22)?;
+                for msrc in move_agg_srcs {
+                    let s_addr = self.agg_addr(msrc)?;
+                    self.drop_cell(s_addr)?;
+                }
+            }
+            MirInstr::EnvGet { dst, field } if self.mode.wide_carriers() => {
+                let tmp_cell = self.scratch_cell();
+                let tmp_addr = self.fb.ins().stack_addr(types::I64, tmp_cell, 0);
+                let f_idx = self.fb.ins().iconst(types::I64, *field as i64);
+                let st = self.coll_i32_call(
+                    "mn_coll_cur_env_get",
+                    &[types::I64, types::I64],
+                    &[tmp_addr, f_idx],
+                )?;
+                self.negative_guard_reason(st, 23)?;
+                if matches!(self.reps[*dst as usize], SlotRep::Agg { .. }) {
+                    let dst_addr = self.agg_addr(*dst)?;
+                    self.drop_cell(dst_addr)?;
+                }
+                self.def_element_from_cell(*dst, tmp_addr)?;
+            }
+            MirInstr::CallClosure { dst, closure, args } if self.mode.wide_carriers() => {
+                let c_ty = self.slot_ty(*closure);
+                let fn_sig = match self.mir_type(c_ty)?.clone() {
+                    MirType::Closure(s) => s,
+                    other => {
+                        return Err(format!("CALL_CLOSURE over non-closure slot {other:?}"));
+                    }
+                };
+                let c_addr = self.agg_addr(*closure)?;
+                let prev_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let prev_ptr = self.fb.ins().stack_addr(types::I64, prev_ss, 0);
+                let enter_ref = self.rt_ref(
+                    "mn_coll_closure_enter",
+                    &[types::I64, types::I64],
+                    &[types::I64],
+                )?;
+                let enter_call = self.fb.ins().call(enter_ref, &[c_addr, prev_ptr]);
+                let code_ptr = self.fb.inst_results(enter_call)[0];
+                let bad = self.fb.ins().icmp_imm(IntCC::Equal, code_ptr, 0);
+                let err_code = self.fb.ins().iconst(types::I32, -23);
+                self.foreign_failure_on(bad, err_code)?;
+                let prev_env = self.fb.ins().load(types::I64, MemFlags::new(), prev_ptr, 0);
+
+                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 2);
+                let mut str_args: Vec<u32> = Vec::new();
+                for (arg, pty) in args.iter().zip(fn_sig.params.iter()) {
+                    match self.mir_type(*pty)? {
+                        MirType::I32 | MirType::Bool | MirType::Char => {
+                            argv.push(self.fb.use_var(self.v_scalar(*arg)?));
+                        }
+                        MirType::I8
+                        | MirType::U8
+                        | MirType::U32
+                        | MirType::I64
+                        | MirType::U64
+                        | MirType::F32
+                        | MirType::F64 => {
+                            argv.push(self.fb.use_var(self.v_wide(*arg)?));
+                        }
+                        MirType::Str | MirType::StrView => {
+                            argv.push(self.use_ptr(*arg)?);
+                            argv.push(self.use_len(*arg)?);
+                            if matches!(self.mir_type(*pty)?, MirType::Str) {
+                                str_args.push(*arg);
+                            }
+                        }
+                        MirType::Record(_) => argv.push(self.agg_addr(*arg)?),
+                        MirType::RecordView(_) => argv.push(self.view_addr(*arg)?),
+                        MirType::List(_)
+                        | MirType::Variant(_)
+                        | MirType::Dyn
+                        | MirType::Object { .. }
+                        | MirType::ExternHandle(_)
+                        | MirType::Closure(_) => argv.push(self.list_bits(*arg)?),
+                        other => {
+                            return Err(format!(
+                                "closure argument type {other:?} outside native ABI"
+                            ));
+                        }
+                    }
+                }
+                for a in str_args {
+                    self.zero_pair(a)?;
+                }
+
+                let mut indirect_sig = Signature::new(self.conv);
+                for pty in &fn_sig.params {
+                    match self.mir_type(*pty)? {
+                        MirType::I32 | MirType::Bool | MirType::Char | MirType::I8 | MirType::U8
+                        | MirType::U32 | MirType::F32 => {
+                            indirect_sig.params.push(AbiParam::new(types::I32));
+                        }
+                        MirType::Str | MirType::StrView => {
+                            indirect_sig.params.push(AbiParam::new(types::I64));
+                            indirect_sig.params.push(AbiParam::new(types::I32));
+                        }
+                        _ => {
+                            indirect_sig.params.push(AbiParam::new(types::I64));
+                        }
+                    }
+                }
+                let result = self.mir_type(fn_sig.result)?.clone();
+                let mut out_rec_addr = None;
+                match &result {
+                    MirType::I32 | MirType::Bool | MirType::Char | MirType::I8 | MirType::U8
+                    | MirType::U32 | MirType::F32 => {
+                        indirect_sig.returns.push(AbiParam::new(types::I32));
+                    }
+                    MirType::I64 | MirType::U64 | MirType::F64 => {
+                        indirect_sig.returns.push(AbiParam::new(types::I64));
+                    }
+                    MirType::Str | MirType::StrView => {
+                        indirect_sig.returns.push(AbiParam::new(types::I64));
+                        indirect_sig.returns.push(AbiParam::new(types::I32));
+                    }
+                    MirType::Record(_) | MirType::RecordView(_) => {
+                        let a = self.agg_addr(*dst)?;
+                        indirect_sig.params.push(AbiParam::new(types::I64));
+                        argv.push(a);
+                        out_rec_addr = Some(a);
+                    }
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. }
+                    | MirType::ExternHandle(_)
+                    | MirType::Closure(_) => {
+                        indirect_sig.returns.push(AbiParam::new(types::I64));
+                    }
+                    MirType::Unit => {}
+                    other => {
+                        return Err(format!(
+                            "closure return type {other:?} outside native ABI"
+                        ));
+                    }
+                }
+                let sig_ref = self.fb.import_signature(indirect_sig);
+                let call = self.fb.ins().call_indirect(sig_ref, code_ptr, &argv);
+                let leave_ref = self.rt_ref(
+                    "mn_coll_closure_leave",
+                    &[types::I64, types::I64],
+                    &[],
+                )?;
+                self.fb.ins().call(leave_ref, &[c_addr, prev_env]);
+
+                match result {
+                    MirType::I32 | MirType::Bool | MirType::Char => {
+                        let v = self.fb.inst_results(call)[0];
+                        self.def_scalar(*dst, v)?;
+                    }
+                    MirType::I8 | MirType::U8 | MirType::U32 | MirType::I64 | MirType::U64
+                    | MirType::F32 | MirType::F64 => {
+                        let v = self.fb.inst_results(call)[0];
+                        self.def_wide(*dst, v)?;
+                    }
+                    MirType::Str | MirType::StrView => {
+                        let p = self.fb.inst_results(call)[0];
+                        let l = self.fb.inst_results(call)[1];
+                        self.replace_owned_text(*dst, p, l)?;
+                    }
+                    MirType::Record(_) | MirType::RecordView(_) => {
+                        let _ = out_rec_addr;
+                    }
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. }
+                    | MirType::ExternHandle(_)
+                    | MirType::Closure(_) => {
+                        let bits = self.fb.inst_results(call)[0];
+                        let addr = self.agg_addr(*dst)?;
+                        self.drop_cell(addr)?;
+                        let flags = MemFlags::new();
+                        self.fb.ins().store(flags, bits, addr, 0);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        let one = self.fb.ins().iconst(types::I64, 1);
+                        let non_null = self.fb.ins().icmp(IntCC::NotEqual, bits, zero);
+                        let owned = self.fb.ins().select(non_null, one, zero);
+                        self.fb.ins().store(flags, owned, addr, 8);
+                    }
+                    MirType::Unit => {}
+                    _ => unreachable!(),
+                }
             }
             MirInstr::CreateClosure { .. }
             | MirInstr::CallClosure { .. }
@@ -6348,6 +6665,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let mut repr_c_shadows: Vec<ReprCShadow> = Vec::new();
         let mut acquired_out: Vec<Value> = Vec::new();
         let mut acquired_bytes: Vec<(Value, Value)> = Vec::new();
+        let mut sync_cb_leases: Vec<(Value, bool)> = Vec::new();
+        let mut sync_cb_pushed: Vec<Value> = Vec::new();
         for (i, p) in res.params.iter().enumerate() {
             let slot = args[i];
             match p {
@@ -6653,6 +6972,95 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let tramp = self.emit_callback_trampoline(name)?;
                     values.push(tramp);
                 }
+                ResKind::GeneralCallback(cb_sig) => {
+                    if !res.general_callbacks {
+                        return Err(
+                            "general callback resource parameter requires `general_callbacks`"
+                                .into(),
+                        );
+                    }
+                    let closure_addr = self.agg_addr(slot)?;
+                    let storable_flag = self.fb.ins().iconst(
+                        types::I32,
+                        i64::from(cb_sig.mode == ace_foreign_contract::resource::CallbackMode::Storable),
+                    );
+                    let reg_ref = self.rt_ref(
+                        "ace_cb_lease_register",
+                        &[types::I64, types::I32],
+                        &[types::I64],
+                    )?;
+                    let reg_call = self.fb.ins().call(reg_ref, &[closure_addr, storable_flag]);
+                    let token = self.fb.inst_results(reg_call)[0];
+                    let no_lease = self.fb.ins().icmp_imm(IntCC::Equal, token, 0);
+                    let cb_err = self.fb.ins().iconst(types::I32, -2147483645i64);
+                    self.foreign_failure_on(no_lease, cb_err)?;
+
+                    match cb_sig.mode {
+                        ace_foreign_contract::resource::CallbackMode::Sync => {
+                            if cb_sig.userdata_pos.is_some() {
+                                let tramp = self.emit_general_callback_trampoline(cb_sig, false)?;
+                                values.push(tramp);
+                                values.push(token);
+                            } else {
+                                let pool_ref = self.rt_ref(
+                                    "ace_cb_pool_alloc",
+                                    &[types::I64],
+                                    &[types::I64],
+                                )?;
+                                let pool_call = self.fb.ins().call(pool_ref, &[token]);
+                                let pool_idx = self.fb.inst_results(pool_call)[0];
+                                let zero64 = self.fb.ins().iconst(types::I64, 0);
+                                let full =
+                                    self.fb.ins().icmp(IntCC::SignedLessThan, pool_idx, zero64);
+                                let full_err = self.fb.ins().iconst(types::I32, -2147483645i64);
+                                self.foreign_failure_on(full, full_err)?;
+                                let thunks = self.emit_general_callback_pool_thunks(cb_sig)?;
+                                let mut selected = thunks[0];
+                                for (k, taddr) in thunks.iter().enumerate().skip(1) {
+                                    let is_k = self.fb.ins().icmp_imm(IntCC::Equal, pool_idx, k as i64);
+                                    selected = self.fb.ins().select(is_k, *taddr, selected);
+                                }
+                                values.push(selected);
+                            }
+                            sync_cb_leases.push((token, false));
+                        }
+                        ace_foreign_contract::resource::CallbackMode::Storable => {
+                            if cb_sig.userdata_pos.is_some() {
+                                let tramp = self.emit_general_callback_trampoline(cb_sig, false)?;
+                                values.push(tramp);
+                                values.push(token);
+                            } else {
+                                let pool_ref = self.rt_ref(
+                                    "ace_cb_pool_alloc",
+                                    &[types::I64],
+                                    &[types::I64],
+                                )?;
+                                let pool_call = self.fb.ins().call(pool_ref, &[token]);
+                                let pool_idx = self.fb.inst_results(pool_call)[0];
+                                let zero64 = self.fb.ins().iconst(types::I64, 0);
+                                let full =
+                                    self.fb.ins().icmp(IntCC::SignedLessThan, pool_idx, zero64);
+                                let full_err = self.fb.ins().iconst(types::I32, -2147483645i64);
+                                self.foreign_failure_on(full, full_err)?;
+                                let thunks = self.emit_general_callback_pool_thunks(cb_sig)?;
+                                let mut selected = thunks[0];
+                                for (k, taddr) in thunks.iter().enumerate().skip(1) {
+                                    let is_k = self.fb.ins().icmp_imm(IntCC::Equal, pool_idx, k as i64);
+                                    selected = self.fb.ins().select(is_k, *taddr, selected);
+                                }
+                                values.push(selected);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (tok, needs_push) in &sync_cb_leases {
+            if *needs_push {
+                let st = self.coll_i32_call("ace_cb_sync_push", &[types::I64], &[*tok])?;
+                let bad = self.fb.ins().icmp_imm(IntCC::NotEqual, st, 0);
+                self.foreign_failure_on(bad, st)?;
+                sync_cb_pushed.push(*tok);
             }
         }
         // Checked wide->i32 result conversion (named rejection, V-15).
@@ -6675,6 +7083,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
         macro_rules! release_acquired_bytes {
             () => {{
+                for tok in &sync_cb_pushed {
+                    let pop_ref = self.rt_ref("ace_cb_sync_pop", &[types::I64], &[])?;
+                    self.fb.ins().call(pop_ref, &[*tok]);
+                }
+                for (tok, _) in &sync_cb_leases {
+                    let rev_ref = self.rt_ref(
+                        "ace_cb_lease_revoke",
+                        &[types::I64],
+                        &[types::I32],
+                    )?;
+                    self.fb.ins().call(rev_ref, &[*tok]);
+                }
                 if !acquired_bytes.is_empty() {
                     let rel = self.rt_ref(
                         "ace_foreign_bytes_release",
@@ -8188,6 +8608,534 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.om.clear_context(&mut ctx);
         let tramp_ref = self.om.declare_func_in_func(tramp_id, self.fb.func);
         Ok(self.fb.ins().func_addr(types::I64, tramp_ref))
+    }
+
+    fn cb_val_cl_types(
+        val: &ace_foreign_contract::resource::CallbackVal,
+    ) -> &'static [cranelift_codegen::ir::Type] {
+        use ace_foreign_contract::resource::CallbackVal;
+        match val {
+            CallbackVal::Void => &[],
+            CallbackVal::I32 | CallbackVal::U32 | CallbackVal::Char => &[types::I32],
+            CallbackVal::Bool => &[types::I8],
+            CallbackVal::I64 | CallbackVal::U64 | CallbackVal::RawPtr => &[types::I64],
+            CallbackVal::F32 => &[types::F32],
+            CallbackVal::F64 => &[types::F64],
+            CallbackVal::ViewText | CallbackVal::ViewBytes => &[types::I64, types::I64],
+        }
+    }
+
+    fn emit_cb_lease_dispatch_fn(
+        &mut self,
+        cb_sig: &ace_foreign_contract::resource::CallbackSig,
+    ) -> Result<cranelift_module::FuncId, String> {
+        use ace_foreign_contract::resource::CallbackVal;
+        use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
+
+        let spell = cb_sig.spell();
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in spell.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let disp_sym = format!(
+            "ac1309cb.disp.{}.{}.{h:016x}",
+            crate::symbols::owner_axis(&self.unit.owner),
+            self.unit.funcs[0].name
+        );
+        if let Some((_, existing)) = self.emitted_cb_tramps.iter().find(|(s, _)| s == &disp_sym) {
+            return Ok(*existing);
+        }
+
+        let mut disp_sig = Signature::new(self.conv);
+        disp_sig.params.push(AbiParam::new(types::I64)); // token
+        for (idx, p) in cb_sig.params.iter().enumerate() {
+            if cb_sig.userdata_pos == Some(idx) {
+                disp_sig.params.push(AbiParam::new(types::I64));
+            }
+            for t in Self::cb_val_cl_types(p) {
+                disp_sig.params.push(AbiParam::new(*t));
+            }
+        }
+        if cb_sig.userdata_pos == Some(cb_sig.params.len()) {
+            disp_sig.params.push(AbiParam::new(types::I64));
+        }
+        for t in Self::cb_val_cl_types(&cb_sig.ret) {
+            disp_sig.returns.push(AbiParam::new(*t));
+        }
+        let disp_id = self
+            .om
+            .declare_function(&disp_sym, Linkage::Local, &disp_sig)
+            .map_err(|e| format!("declare general cb dispatcher `{disp_sym}`: {e}"))?;
+
+        let enter_id = {
+            let mut s = Signature::new(self.conv);
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            s.returns.push(AbiParam::new(types::I64));
+            self.om
+                .declare_function("ace_cb_lease_enter", Linkage::Import, &s)
+                .map_err(|e| format!("declare ace_cb_lease_enter: {e}"))?
+        };
+        let leave_id = {
+            let mut s = Signature::new(self.conv);
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            self.om
+                .declare_function("ace_cb_lease_leave", Linkage::Import, &s)
+                .map_err(|e| format!("declare ace_cb_lease_leave: {e}"))?
+        };
+        let utf8_id = {
+            let mut s = Signature::new(self.conv);
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            s.returns.push(AbiParam::new(types::I32));
+            self.om
+                .declare_function("ace_foreign_utf8_check", Linkage::Import, &s)
+                .map_err(|e| format!("declare ace_foreign_utf8_check: {e}"))?
+        };
+        let b2l_id = {
+            let mut s = Signature::new(self.conv);
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            s.params.push(AbiParam::new(types::I64));
+            s.returns.push(AbiParam::new(types::I32));
+            self.om
+                .declare_function("ace_foreign_bytes_to_list", Linkage::Import, &s)
+                .map_err(|e| format!("declare ace_foreign_bytes_to_list: {e}"))?
+        };
+        let drop_id = {
+            let mut s = Signature::new(self.conv);
+            s.params.push(AbiParam::new(types::I64));
+            self.om
+                .declare_function("mn_coll_drop", Linkage::Import, &s)
+                .map_err(|e| format!("declare mn_coll_drop: {e}"))?
+        };
+
+        let mut auto_sig = Signature::new(self.conv);
+        for p in &cb_sig.params {
+            match p {
+                CallbackVal::I32
+                | CallbackVal::U32
+                | CallbackVal::Bool
+                | CallbackVal::Char
+                | CallbackVal::F32 => auto_sig.params.push(AbiParam::new(types::I32)),
+                CallbackVal::I64
+                | CallbackVal::U64
+                | CallbackVal::F64
+                | CallbackVal::RawPtr
+                | CallbackVal::ViewBytes => auto_sig.params.push(AbiParam::new(types::I64)),
+                CallbackVal::ViewText => {
+                    auto_sig.params.push(AbiParam::new(types::I64));
+                    auto_sig.params.push(AbiParam::new(types::I32));
+                }
+                CallbackVal::Void => {}
+            }
+        }
+        match cb_sig.ret {
+            CallbackVal::Void => {}
+            CallbackVal::I32
+            | CallbackVal::U32
+            | CallbackVal::Bool
+            | CallbackVal::Char
+            | CallbackVal::F32 => auto_sig.returns.push(AbiParam::new(types::I32)),
+            CallbackVal::I64
+            | CallbackVal::U64
+            | CallbackVal::F64
+            | CallbackVal::RawPtr => auto_sig.returns.push(AbiParam::new(types::I64)),
+            CallbackVal::ViewText | CallbackVal::ViewBytes => {
+                return Err("general callback cannot return Str/Bytes".into());
+            }
+        }
+
+        let mut ctx = self.om.make_context();
+        ctx.func.signature = disp_sig;
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut tfb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = tfb.create_block();
+            tfb.append_block_params_for_function_params(entry);
+            tfb.switch_to_block(entry);
+            tfb.seal_block(entry);
+
+            let bparams: Vec<Value> = tfb.block_params(entry).to_vec();
+            let token = bparams[0];
+            let prev_ss = tfb.create_sized_stack_slot(StackSlotData::new(
+                StackSlotKind::ExplicitSlot,
+                8,
+                3,
+            ));
+            let closure_ss = tfb.create_sized_stack_slot(StackSlotData::new(
+                StackSlotKind::ExplicitSlot,
+                16,
+                3,
+            ));
+            let prev_ptr = tfb.ins().stack_addr(types::I64, prev_ss, 0);
+            let closure_ptr = tfb.ins().stack_addr(types::I64, closure_ss, 0);
+            let enter_ref = self.om.declare_func_in_func(enter_id, tfb.func);
+            let enter_call = tfb.ins().call(enter_ref, &[token, prev_ptr, closure_ptr]);
+            let code_ptr = tfb.inst_results(enter_call)[0];
+            let fail_blk = tfb.create_block();
+            let run_blk = tfb.create_block();
+            let is_zero = tfb.ins().icmp_imm(IntCC::Equal, code_ptr, 0);
+            tfb.ins().brif(is_zero, fail_blk, &[], run_blk, &[]);
+            tfb.seal_block(fail_blk);
+            tfb.seal_block(run_blk);
+
+            tfb.switch_to_block(fail_blk);
+            match cb_sig.ret {
+                CallbackVal::Void => tfb.ins().return_(&[]),
+                CallbackVal::I32 | CallbackVal::U32 | CallbackVal::Char => {
+                    let z = tfb.ins().iconst(types::I32, 0);
+                    tfb.ins().return_(&[z])
+                }
+                CallbackVal::Bool => {
+                    let z = tfb.ins().iconst(types::I8, 0);
+                    tfb.ins().return_(&[z])
+                }
+                CallbackVal::I64 | CallbackVal::U64 | CallbackVal::RawPtr => {
+                    let z = tfb.ins().iconst(types::I64, 0);
+                    tfb.ins().return_(&[z])
+                }
+                CallbackVal::F32 => {
+                    let z = tfb.ins().f32const(0.0);
+                    tfb.ins().return_(&[z])
+                }
+                CallbackVal::F64 => {
+                    let z = tfb.ins().f64const(0.0);
+                    tfb.ins().return_(&[z])
+                }
+                CallbackVal::ViewText | CallbackVal::ViewBytes => unreachable!(),
+            };
+
+            tfb.switch_to_block(run_blk);
+            let mut auto_args = Vec::new();
+            let mut bytes_cells = Vec::new();
+            let mut cur_p = 1usize;
+            for (idx, p) in cb_sig.params.iter().enumerate() {
+                if cb_sig.userdata_pos == Some(idx) {
+                    cur_p += 1;
+                }
+                match p {
+                    CallbackVal::I32 | CallbackVal::U32 | CallbackVal::Char => {
+                        auto_args.push(bparams[cur_p]);
+                        cur_p += 1;
+                    }
+                    CallbackVal::Bool => {
+                        auto_args.push(tfb.ins().uextend(types::I32, bparams[cur_p]));
+                        cur_p += 1;
+                    }
+                    CallbackVal::I64 | CallbackVal::U64 | CallbackVal::RawPtr => {
+                        auto_args.push(bparams[cur_p]);
+                        cur_p += 1;
+                    }
+                    CallbackVal::F32 => {
+                        auto_args.push(tfb.ins().bitcast(
+                            types::I32,
+                            MemFlags::new(),
+                            bparams[cur_p],
+                        ));
+                        cur_p += 1;
+                    }
+                    CallbackVal::F64 => {
+                        auto_args.push(tfb.ins().bitcast(
+                            types::I64,
+                            MemFlags::new(),
+                            bparams[cur_p],
+                        ));
+                        cur_p += 1;
+                    }
+                    CallbackVal::ViewText => {
+                        let ptr = bparams[cur_p];
+                        let len64 = bparams[cur_p + 1];
+                        cur_p += 2;
+                        let utf8_ref = self.om.declare_func_in_func(utf8_id, tfb.func);
+                        let chk = tfb.ins().call(utf8_ref, &[ptr, len64]);
+                        let st = tfb.inst_results(chk)[0];
+                        let bad_u = tfb.ins().icmp_imm(IntCC::NotEqual, st, 0);
+                        let over = tfb.ins().icmp_imm(
+                            IntCC::UnsignedGreaterThan,
+                            len64,
+                            i32::MAX as i64,
+                        );
+                        let bad = tfb.ins().bor(bad_u, over);
+                        let ok_b = tfb.create_block();
+                        let abort_b = tfb.create_block();
+                        tfb.ins().brif(bad, abort_b, &[], ok_b, &[]);
+                        tfb.seal_block(abort_b);
+                        tfb.seal_block(ok_b);
+                        tfb.switch_to_block(abort_b);
+                        let prev_env = tfb.ins().load(types::I64, MemFlags::new(), prev_ptr, 0);
+                        let leave_ref = self.om.declare_func_in_func(leave_id, tfb.func);
+                        tfb.ins().call(leave_ref, &[token, prev_env, closure_ptr]);
+                        let z32 = tfb.ins().iconst(types::I32, 0);
+                        match cb_sig.ret {
+                            CallbackVal::Void => tfb.ins().return_(&[]),
+                            CallbackVal::I32 | CallbackVal::U32 | CallbackVal::Char => {
+                                tfb.ins().return_(&[z32])
+                            }
+                            CallbackVal::Bool => {
+                                let z8 = tfb.ins().iconst(types::I8, 0);
+                                tfb.ins().return_(&[z8])
+                            }
+                            CallbackVal::I64 | CallbackVal::U64 | CallbackVal::RawPtr => {
+                                let z64 = tfb.ins().iconst(types::I64, 0);
+                                tfb.ins().return_(&[z64])
+                            }
+                            CallbackVal::F32 => {
+                                let fz = tfb.ins().f32const(0.0);
+                                tfb.ins().return_(&[fz])
+                            }
+                            CallbackVal::F64 => {
+                                let fz = tfb.ins().f64const(0.0);
+                                tfb.ins().return_(&[fz])
+                            }
+                            CallbackVal::ViewText | CallbackVal::ViewBytes => unreachable!(),
+                        };
+                        tfb.switch_to_block(ok_b);
+                        let len32 = tfb.ins().ireduce(types::I32, len64);
+                        auto_args.push(ptr);
+                        auto_args.push(len32);
+                    }
+                    CallbackVal::ViewBytes => {
+                        let ptr = bparams[cur_p];
+                        let len64 = bparams[cur_p + 1];
+                        cur_p += 2;
+                        let cell_ss = tfb.create_sized_stack_slot(StackSlotData::new(
+                            StackSlotKind::ExplicitSlot,
+                            16,
+                            3,
+                        ));
+                        let cell_addr = tfb.ins().stack_addr(types::I64, cell_ss, 0);
+                        let z64 = tfb.ins().iconst(types::I64, 0);
+                        tfb.ins().store(MemFlags::new(), z64, cell_addr, 0);
+                        tfb.ins().store(MemFlags::new(), z64, cell_addr, 8);
+                        let b2l_ref = self.om.declare_func_in_func(b2l_id, tfb.func);
+                        let _ = tfb.ins().call(b2l_ref, &[ptr, len64, cell_addr]);
+                        let bits = tfb.ins().load(types::I64, MemFlags::new(), cell_addr, 0);
+                        auto_args.push(bits);
+                        bytes_cells.push(cell_addr);
+                    }
+                    CallbackVal::Void => {}
+                }
+            }
+            let auto_sig_ref = tfb.import_signature(auto_sig);
+            let call = tfb.ins().call_indirect(auto_sig_ref, code_ptr, &auto_args);
+            let res_vals: Vec<Value> = tfb.inst_results(call).to_vec();
+            let drop_ref = self.om.declare_func_in_func(drop_id, tfb.func);
+            for cell_addr in bytes_cells {
+                tfb.ins().call(drop_ref, &[cell_addr]);
+            }
+            let prev_env = tfb.ins().load(types::I64, MemFlags::new(), prev_ptr, 0);
+            let leave_ref = self.om.declare_func_in_func(leave_id, tfb.func);
+            tfb.ins().call(leave_ref, &[token, prev_env, closure_ptr]);
+            match cb_sig.ret {
+                CallbackVal::Void => tfb.ins().return_(&[]),
+                CallbackVal::I32
+                | CallbackVal::U32
+                | CallbackVal::Char
+                | CallbackVal::I64
+                | CallbackVal::U64
+                | CallbackVal::RawPtr => tfb.ins().return_(&[res_vals[0]]),
+                CallbackVal::Bool => {
+                    let b = tfb.ins().ireduce(types::I8, res_vals[0]);
+                    tfb.ins().return_(&[b])
+                }
+                CallbackVal::F32 => {
+                    let f = tfb.ins().bitcast(types::F32, MemFlags::new(), res_vals[0]);
+                    tfb.ins().return_(&[f])
+                }
+                CallbackVal::F64 => {
+                    let f = tfb.ins().bitcast(types::F64, MemFlags::new(), res_vals[0]);
+                    tfb.ins().return_(&[f])
+                }
+                CallbackVal::ViewText | CallbackVal::ViewBytes => unreachable!(),
+            };
+            tfb.finalize();
+        }
+        self.om
+            .define_function(disp_id, &mut ctx)
+            .map_err(|e| format!("define general cb dispatcher `{disp_sym}`: {e}"))?;
+        self.om.clear_context(&mut ctx);
+        self.emitted_cb_tramps.push((disp_sym, disp_id));
+        Ok(disp_id)
+    }
+
+    fn emit_general_callback_trampoline(
+        &mut self,
+        cb_sig: &ace_foreign_contract::resource::CallbackSig,
+        sync_stack: bool,
+    ) -> Result<Value, String> {
+        let disp_id = self.emit_cb_lease_dispatch_fn(cb_sig)?;
+        let spell = cb_sig.spell();
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in spell.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let kind_tag = if sync_stack { "sync" } else { "ud" };
+        let tramp_sym = format!(
+            "ac1309cb.{}.{}.{}.{h:016x}",
+            kind_tag,
+            crate::symbols::owner_axis(&self.unit.owner),
+            self.unit.funcs[0].name
+        );
+        if let Some((_, existing)) = self.emitted_cb_tramps.iter().find(|(s, _)| s == &tramp_sym) {
+            let r = self.om.declare_func_in_func(*existing, self.fb.func);
+            return Ok(self.fb.ins().func_addr(types::I64, r));
+        }
+
+        let mut tramp_sig = Signature::new(self.conv);
+        let mut ud_param_idx: Option<usize> = None;
+        for (idx, p) in cb_sig.params.iter().enumerate() {
+            if cb_sig.userdata_pos == Some(idx) {
+                ud_param_idx = Some(tramp_sig.params.len());
+                tramp_sig.params.push(AbiParam::new(types::I64));
+            }
+            for t in Self::cb_val_cl_types(p) {
+                tramp_sig.params.push(AbiParam::new(*t));
+            }
+        }
+        if cb_sig.userdata_pos == Some(cb_sig.params.len()) {
+            ud_param_idx = Some(tramp_sig.params.len());
+            tramp_sig.params.push(AbiParam::new(types::I64));
+        }
+        for t in Self::cb_val_cl_types(&cb_sig.ret) {
+            tramp_sig.returns.push(AbiParam::new(*t));
+        }
+        let tramp_id = self
+            .om
+            .declare_function(&tramp_sym, Linkage::Local, &tramp_sig)
+            .map_err(|e| format!("declare cb tramp `{tramp_sym}`: {e}"))?;
+        let cur_id = if sync_stack {
+            let mut s = Signature::new(self.conv);
+            s.returns.push(AbiParam::new(types::I64));
+            Some(
+                self.om
+                    .declare_function("ace_cb_sync_current", Linkage::Import, &s)
+                    .map_err(|e| format!("declare ace_cb_sync_current: {e}"))?,
+            )
+        } else {
+            None
+        };
+
+        let mut ctx = self.om.make_context();
+        ctx.func.signature = tramp_sig;
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut tfb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = tfb.create_block();
+            tfb.append_block_params_for_function_params(entry);
+            tfb.switch_to_block(entry);
+            tfb.seal_block(entry);
+            let params: Vec<Value> = tfb.block_params(entry).to_vec();
+            let token = if let Some(uidx) = ud_param_idx {
+                params[uidx]
+            } else {
+                let cref = self
+                    .om
+                    .declare_func_in_func(cur_id.expect("sync_stack cur_id"), tfb.func);
+                let call = tfb.ins().call(cref, &[]);
+                tfb.inst_results(call)[0]
+            };
+            let mut args = Vec::with_capacity(1 + params.len());
+            args.push(token);
+            args.extend(params);
+            let dref = self.om.declare_func_in_func(disp_id, tfb.func);
+            let call = tfb.ins().call(dref, &args);
+            let res: Vec<Value> = tfb.inst_results(call).to_vec();
+            tfb.ins().return_(&res);
+            tfb.finalize();
+        }
+        self.om
+            .define_function(tramp_id, &mut ctx)
+            .map_err(|e| format!("define cb tramp `{tramp_sym}`: {e}"))?;
+        self.om.clear_context(&mut ctx);
+        self.emitted_cb_tramps.push((tramp_sym, tramp_id));
+        let r = self.om.declare_func_in_func(tramp_id, self.fb.func);
+        Ok(self.fb.ins().func_addr(types::I64, r))
+    }
+
+    fn emit_general_callback_pool_thunks(
+        &mut self,
+        cb_sig: &ace_foreign_contract::resource::CallbackSig,
+    ) -> Result<[Value; 8], String> {
+        let disp_id = self.emit_cb_lease_dispatch_fn(cb_sig)?;
+        let spell = cb_sig.spell();
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in spell.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let mut tramp_sig = Signature::new(self.conv);
+        for p in &cb_sig.params {
+            for t in Self::cb_val_cl_types(p) {
+                tramp_sig.params.push(AbiParam::new(*t));
+            }
+        }
+        for t in Self::cb_val_cl_types(&cb_sig.ret) {
+            tramp_sig.returns.push(AbiParam::new(*t));
+        }
+        let pool_tok_id = {
+            let mut s = Signature::new(self.conv);
+            s.params.push(AbiParam::new(types::I64));
+            s.returns.push(AbiParam::new(types::I64));
+            self.om
+                .declare_function("ace_cb_pool_token", Linkage::Import, &s)
+                .map_err(|e| format!("declare ace_cb_pool_token: {e}"))?
+        };
+        let mut addrs = Vec::with_capacity(8);
+        for k in 0..8usize {
+            let sym = format!(
+                "ac1309cb.pool{k}.{}.{}.{h:016x}",
+                crate::symbols::owner_axis(&self.unit.owner),
+                self.unit.funcs[0].name
+            );
+            let tid = if let Some((_, existing)) = self.emitted_cb_tramps.iter().find(|(s, _)| s == &sym) {
+                *existing
+            } else {
+                let tid = self
+                    .om
+                    .declare_function(&sym, Linkage::Local, &tramp_sig)
+                    .map_err(|e| format!("declare pool thunk `{sym}`: {e}"))?;
+                let mut ctx = self.om.make_context();
+                ctx.func.signature = tramp_sig.clone();
+                {
+                    let mut fbc = FunctionBuilderContext::new();
+                    let mut tfb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+                    let entry = tfb.create_block();
+                    tfb.append_block_params_for_function_params(entry);
+                    tfb.switch_to_block(entry);
+                    tfb.seal_block(entry);
+                    let params: Vec<Value> = tfb.block_params(entry).to_vec();
+                    let idx_v = tfb.ins().iconst(types::I64, k as i64);
+                    let ptok_ref = self.om.declare_func_in_func(pool_tok_id, tfb.func);
+                    let tcall = tfb.ins().call(ptok_ref, &[idx_v]);
+                    let token = tfb.inst_results(tcall)[0];
+                    let mut args = Vec::with_capacity(1 + params.len());
+                    args.push(token);
+                    args.extend(params);
+                    let dref = self.om.declare_func_in_func(disp_id, tfb.func);
+                    let call = tfb.ins().call(dref, &args);
+                    let res: Vec<Value> = tfb.inst_results(call).to_vec();
+                    tfb.ins().return_(&res);
+                    tfb.finalize();
+                }
+                self.om
+                    .define_function(tid, &mut ctx)
+                    .map_err(|e| format!("define pool thunk `{sym}`: {e}"))?;
+                self.om.clear_context(&mut ctx);
+                self.emitted_cb_tramps.push((sym, tid));
+                tid
+            };
+            let r = self.om.declare_func_in_func(tid, self.fb.func);
+            addrs.push(self.fb.ins().func_addr(types::I64, r));
+        }
+        Ok([
+            addrs[0], addrs[1], addrs[2], addrs[3], addrs[4], addrs[5], addrs[6], addrs[7],
+        ])
     }
 
     fn foreign_failure_on(&mut self, condition: Value, status: Value) -> Result<(), String> {
@@ -9837,7 +10785,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::Variant(_)
                     | MirType::Dyn
                     | MirType::Object { .. }
-                    | MirType::ExternHandle(_) => {
+                    | MirType::ExternHandle(_)
+                    | MirType::Closure(_) => {
                         let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
                         self.fb.ins().call(drop, &[addr]);
                         let zero = self.fb.ins().iconst(types::I64, 0);
@@ -10023,7 +10972,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::Variant(_)
                     | MirType::Dyn
                     | MirType::Object { .. }
-                    | MirType::ExternHandle(_) => {
+                    | MirType::ExternHandle(_)
+                    | MirType::Closure(_) => {
                         let addr = self.agg_addr(*value)?;
                         let flags = MemFlags::new();
                         let bits = self.fb.ins().load(types::I64, flags, addr, 0);
@@ -10062,7 +11012,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.ins().store(flags, zero, dst_addr, 8);
                         self.ret(&[cloned]);
                     }
-                    MirType::Unit if self.mode.allows_unit_result(self.conv) => {
+                    MirType::Unit
+                        if self.mode.allows_unit_result(self.conv) || self.mode.wide_carriers() =>
+                    {
                         self.ret(&[]);
                     }
                     other => {

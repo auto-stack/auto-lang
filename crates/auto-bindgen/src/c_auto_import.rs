@@ -7,12 +7,13 @@
 //! shared `ace.foreign.manual/2` manifest with explicit `foreign.unsafe-raw-ptr`
 //! capability gating for raw-pointer functions.
 
-use crate::c_import::{CHandleDecl, C_TARGET};
+use crate::c_import::{parse_cb_c_val, parse_general_cb_parts, CHandleDecl, C_TARGET};
 use crate::rust_import::ImportError;
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
-    CEnumDef, CFieldType, CStructDef, OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig,
-    ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT, UNSAFE_RAW_PTR_CAP,
+    CEnumDef, CFieldType, CStructDef, CallbackMode, CallbackSig, CallbackVal, OpaqueHandleDef,
+    ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+    STORABLE_CALLBACK_CAP, UNSAFE_RAW_PTR_CAP,
 };
 use ace_foreign_contract::{FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +30,7 @@ pub struct CAutoImportConfig {
     pub handles: Vec<CHandleDecl>,
     pub allow_unsafe: bool,
     pub generate_cstr_shims: bool,
+    pub storable_callbacks: Vec<String>,
 }
 
 impl CAutoImportConfig {
@@ -42,6 +44,7 @@ impl CAutoImportConfig {
             handles: Vec::new(),
             allow_unsafe: false,
             generate_cstr_shims: true,
+            storable_callbacks: Vec::new(),
         }
     }
 
@@ -286,6 +289,7 @@ enum CTypeAst {
         len: Option<u32>,
     },
     FnPtr,
+    FnPtrSig(CallbackSig),
 }
 
 impl CTypeAst {
@@ -308,6 +312,7 @@ impl CTypeAst {
                 None => format!("{}[]", elem.display()),
             },
             CTypeAst::FnPtr => "fn(*)".to_string(),
+            CTypeAst::FnPtrSig(sig) => sig.spell(),
         }
     }
 }
@@ -996,6 +1001,88 @@ fn parse_enum_body(name: String, body: &[Tok]) -> Option<(CEnumDef, Vec<(String,
     ))
 }
 
+fn toks_to_c_string(toks: &[Tok]) -> String {
+    let mut s = String::new();
+    for t in toks {
+        match t {
+            Tok::Ident(id) => {
+                if !s.is_empty() && !s.ends_with(['(', ' ', '*']) {
+                    s.push(' ');
+                }
+                s.push_str(id);
+            }
+            Tok::Number(n) => {
+                if !s.is_empty() && !s.ends_with(['(', ' ']) {
+                    s.push(' ');
+                }
+                s.push_str(n);
+            }
+            Tok::Punct('*') => s.push('*'),
+            Tok::Punct(',') => s.push_str(", "),
+            Tok::Punct('(') => {
+                if !s.is_empty() && !s.ends_with(['(', ' ']) {
+                    s.push(' ');
+                }
+                s.push('(');
+            }
+            Tok::Punct(')') => s.push(')'),
+            Tok::Punct(ch) => s.push(*ch),
+            Tok::Ellipsis => s.push_str("..."),
+            Tok::StringLit | Tok::CharLit => {}
+        }
+    }
+    s
+}
+
+fn parse_fn_ptr_sig_toks(toks: &[Tok]) -> Option<(Option<String>, CallbackSig)> {
+    let open = toks
+        .windows(2)
+        .position(|w| matches!(w, [Tok::Punct('('), Tok::Punct('*')]))?;
+    let mut close = None;
+    let mut d = 0i32;
+    for (idx, t) in toks.iter().enumerate().skip(open) {
+        match t {
+            Tok::Punct('(') => d += 1,
+            Tok::Punct(')') => {
+                d -= 1;
+                if d == 0 {
+                    close = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    let name = toks[open + 2..close]
+        .iter()
+        .rev()
+        .find_map(|t| if let Tok::Ident(s) = t { Some(s.clone()) } else { None });
+    let tail = &toks[close + 1..];
+    let p_open = tail.iter().position(|t| matches!(t, Tok::Punct('(')))?;
+    let mut p_close = None;
+    let mut pd = 0i32;
+    for (idx, t) in tail.iter().enumerate().skip(p_open) {
+        match t {
+            Tok::Punct('(') => pd += 1,
+            Tok::Punct(')') => {
+                pd -= 1;
+                if pd == 0 {
+                    p_close = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let p_close = p_close?;
+    let ret_str = toks_to_c_string(&toks[..open]);
+    let ret = parse_cb_c_val(&ret_str, true)?;
+    let params_str = toks_to_c_string(&tail[p_open + 1..p_close]);
+    let sig = parse_general_cb_parts(&params_str, ret)?;
+    Some((name, sig))
+}
+
 fn parse_param_list(param_toks: &[Tok]) -> (Vec<ParsedCParam>, bool) {
     if param_toks.is_empty() || matches!(param_toks, [Tok::Ident(s)] if s == "void") {
         return (Vec::new(), false);
@@ -1013,9 +1100,12 @@ fn parse_param_list(param_toks: &[Tok]) -> (Vec<ParsedCParam>, bool) {
         // Function pointer parameter: contains `(*` or `( ... *`
         let has_fn_ptr = part.windows(2).any(|w| matches!(w, [Tok::Punct('('), Tok::Punct('*')]));
         if has_fn_ptr {
-            params.push(ParsedCParam {
-                ty: CTypeAst::FnPtr,
-            });
+            let ty = if let Some((_, sig)) = parse_fn_ptr_sig_toks(part) {
+                CTypeAst::FnPtrSig(sig)
+            } else {
+                CTypeAst::FnPtr
+            };
+            params.push(ParsedCParam { ty });
             continue;
         }
         let Some((mut ty, rest)) = parse_c_type_prefix(part) else {
@@ -1129,9 +1219,11 @@ fn parse_preprocessed_c(src: &str) -> ParsedCHeader {
                 }
                 continue;
             }
-            // typedef fn ptr -> skip safely
+            // typedef fn ptr -> parse CallbackSig when in FFI-3A domain
             if body.windows(2).any(|w| matches!(w, [Tok::Punct('('), Tok::Punct('*')])) {
-                // Capture name so parameters using callback typedef don't misparse
+                if let Some((Some(name), sig)) = parse_fn_ptr_sig_toks(body) {
+                    parsed.typedefs.insert(name, CTypeAst::FnPtrSig(sig));
+                }
                 continue;
             }
             // typedef struct tag [*] Name; (opaque or struct alias)
@@ -1262,14 +1354,12 @@ fn parse_preprocessed_c(src: &str) -> ParsedCHeader {
 }
 
 fn find_fn_open_paren(item: &[Tok]) -> Option<usize> {
-    // Function returning a fn ptr: `ret (*name(params))(ret_params)` has `(*`
-    if item
-        .windows(2)
-        .any(|w| matches!(w, [Tok::Punct('('), Tok::Punct('*')]))
-    {
+    // Function returning a fn ptr: `ret (*name(params))(ret_params)` has `(*` right at open.
+    let open = item.iter().position(|t| matches!(t, Tok::Punct('(')))?;
+    if matches!(item.get(open + 1), Some(Tok::Punct('*'))) {
         return None;
     }
-    item.iter().position(|t| matches!(t, Tok::Punct('(')))
+    Some(open)
 }
 
 #[derive(Debug, Clone)]
@@ -1377,7 +1467,7 @@ fn c_ty_spell(ty: &CTypeAst) -> String {
                 format!("{}*", c_ty_spell(inner))
             }
         }
-        CTypeAst::Array { .. } | CTypeAst::FnPtr => "void*".into(),
+        CTypeAst::Array { .. } | CTypeAst::FnPtr | CTypeAst::FnPtrSig(_) => "void*".into(),
     }
 }
 
@@ -1476,6 +1566,7 @@ pub fn import_c_auto(
     let mut uses_cstr_helper = false;
     let mut seen_names = BTreeSet::new();
     let mut any_unsafe = false;
+    let mut any_storable_callback = false;
 
     for fn_decl in &parsed.functions {
         if !config.allows_symbol(&fn_decl.name) {
@@ -1503,9 +1594,52 @@ pub fn import_c_auto(
         // Map parameters
         let mut mapped_params: Vec<(usize, MappedParam, CTypeAst)> = Vec::new();
         let mut skip_reason: Option<CSkipReason> = None;
+        let mut fn_noescape = true;
         let mut pi = 0;
         while pi < fn_decl.params.len() {
             let p_ty = resolve_type(&fn_decl.params[pi].ty, &parsed.typedefs, 0);
+
+            if let CTypeAst::FnPtrSig(mut cb) = p_ty.clone() {
+                let paired_ud = if pi + 1 < fn_decl.params.len() {
+                    let next_ty = resolve_type(&fn_decl.params[pi + 1].ty, &parsed.typedefs, 0);
+                    matches!(
+                        &next_ty,
+                        CTypeAst::Ptr { inner, .. } if matches!(**inner, CTypeAst::Prim(CPrim::Void))
+                    )
+                } else {
+                    false
+                };
+                if paired_ud {
+                    if cb.userdata_pos.is_none() {
+                        if let Some(raw_pos) = cb
+                            .params
+                            .iter()
+                            .rposition(|v| matches!(v, CallbackVal::RawPtr))
+                        {
+                            cb.params.remove(raw_pos);
+                            cb.userdata_pos = Some(raw_pos);
+                        }
+                    }
+                } else if let Some(pos) = cb.userdata_pos.take() {
+                    let idx = pos.min(cb.params.len());
+                    cb.params.insert(idx, CallbackVal::RawPtr);
+                }
+                let raw_name = match &fn_decl.params[pi].ty {
+                    CTypeAst::Named(n) => Some(n.as_str()),
+                    _ => None,
+                };
+                let is_storable = config.storable_callbacks.iter().any(|s| {
+                    s == &fn_decl.name || raw_name.is_some_and(|n| n == s)
+                });
+                if is_storable {
+                    cb.mode = CallbackMode::Storable;
+                    fn_noescape = false;
+                    any_storable_callback = true;
+                }
+                mapped_params.push((pi, MappedParam::Direct(ResKind::GeneralCallback(cb)), p_ty));
+                pi += if paired_ud { 2 } else { 1 };
+                continue;
+            }
 
             // Adjacent `(const uint8_t* | const void*, size_t | uint64_t)` -> ViewBytes
             if pi + 1 < fn_decl.params.len() && is_const_bytes_ptr(&p_ty) {
@@ -1688,6 +1822,13 @@ pub fn import_c_auto(
             .map(|p| match p {
                 ResKind::ViewText | ResKind::ViewBytes | ResKind::OutBytes => 2,
                 ResKind::Callback { ctx: true } => 2,
+                ResKind::GeneralCallback(cb) => {
+                    if cb.userdata_pos.is_some() {
+                        2
+                    } else {
+                        1
+                    }
+                }
                 _ => 1,
             })
             .sum();
@@ -1764,6 +1905,10 @@ pub fn import_c_auto(
                 .iter()
                 .any(|k| matches!(k, ResKind::TypedHandle { .. }));
 
+        let uses_general_callbacks = res_params
+            .iter()
+            .any(|k| matches!(k, ResKind::GeneralCallback(_)));
+
         fn_facts.push(FnFact {
             symbol: export_symbol.clone(),
             form: FnForm::Pure {
@@ -1777,13 +1922,14 @@ pub fn import_c_auto(
                 params: res_params,
                 form: ResourceForm::Pure { ret: res_out },
                 atomic: false,
-                noescape: true,
+                noescape: fn_noescape,
                 typed_peer: false,
                 wide_scalars: uses_wide,
                 owned_bytes: uses_owned_bytes,
                 repr_c: uses_repr_c,
                 typed_handles: uses_typed_handles,
                 structured_error: None,
+                general_callbacks: uses_general_callbacks,
             }),
         });
         effects.push(format!("pure:{export_symbol}"));
@@ -1822,6 +1968,9 @@ pub fn import_c_auto(
     let mut caps = vec![SOURCE_CAP.to_string(), RESOURCE_CAP.to_string()];
     if any_unsafe {
         caps.push(UNSAFE_RAW_PTR_CAP.to_string());
+    }
+    if any_storable_callback {
+        caps.push(STORABLE_CALLBACK_CAP.to_string());
     }
     let m = ManualManifest {
         schema: MANUAL_SCHEMA_V2.into(),
@@ -1946,15 +2095,55 @@ fn emit_c_auto_shim_fn(
                 call_args.push(format!("({})({p_u})", c_ty_spell(c_ty)));
             }
             MappedParam::Direct(rk) => {
-                let p_n = format!("p{idx}");
-                sig_params.push(format!("{} {p_n}", res_kind_c_spell(rk)));
-                let target_spell = c_ty_spell(c_ty);
-                if matches!(rk, ResKind::TypedHandle { .. } | ResKind::Handle { .. }) {
-                    call_args.push(format!("({target_spell}){p_n}"));
-                } else if matches!(rk, ResKind::CEnum(_)) {
-                    call_args.push(format!("({target_spell}){p_n}"));
+                if let ResKind::GeneralCallback(cb) = rk {
+                    let cb_name = format!("p{idx}_cb");
+                    let ud_name = format!("p{idx}_ud");
+                    let val_c = |v: &CallbackVal| -> &'static str {
+                        match v {
+                            CallbackVal::Void => "void",
+                            CallbackVal::I32 => "int32_t",
+                            CallbackVal::U32 | CallbackVal::Char => "uint32_t",
+                            CallbackVal::Bool => "uint8_t",
+                            CallbackVal::I64 => "int64_t",
+                            CallbackVal::U64 => "uint64_t",
+                            CallbackVal::F32 => "float",
+                            CallbackVal::F64 => "double",
+                            CallbackVal::RawPtr => "const void*",
+                            CallbackVal::ViewText | CallbackVal::ViewBytes => "const uint8_t*, size_t",
+                        }
+                    };
+                    let mut c_ps = Vec::new();
+                    for (ci, v) in cb.params.iter().enumerate() {
+                        if cb.userdata_pos == Some(ci) {
+                            c_ps.push("void*");
+                        }
+                        c_ps.push(val_c(v));
+                    }
+                    if cb.userdata_pos == Some(cb.params.len()) {
+                        c_ps.push("void*");
+                    }
+                    let c_plist = if c_ps.is_empty() {
+                        "void".to_string()
+                    } else {
+                        c_ps.join(", ")
+                    };
+                    sig_params.push(format!("{} (*{cb_name})({c_plist})", val_c(&cb.ret)));
+                    call_args.push(cb_name);
+                    if cb.userdata_pos.is_some() {
+                        sig_params.push(format!("void* {ud_name}"));
+                        call_args.push(ud_name);
+                    }
                 } else {
-                    call_args.push(p_n);
+                    let p_n = format!("p{idx}");
+                    sig_params.push(format!("{} {p_n}", res_kind_c_spell(rk)));
+                    let target_spell = c_ty_spell(c_ty);
+                    if matches!(rk, ResKind::TypedHandle { .. } | ResKind::Handle { .. }) {
+                        call_args.push(format!("({target_spell}){p_n}"));
+                    } else if matches!(rk, ResKind::CEnum(_)) {
+                        call_args.push(format!("({target_spell}){p_n}"));
+                    } else {
+                        call_args.push(p_n);
+                    }
                 }
             }
         }
@@ -2185,5 +2374,52 @@ mod tests {
             .functions
             .iter()
             .any(|f| f.resource.as_ref().is_some_and(|r| r.typed_handles)));
+    }
+
+    #[test]
+    fn c_auto_import_extracts_general_callbacks_userdata_and_storable() {
+        let header = r#"
+        typedef int32_t (*cmp_t)(const void* a, const void* b);
+        typedef int32_t (*cmp_s_t)(void* ctx, const void* a, const void* b);
+        typedef void (*on_tick_t)(double dt, void* ud);
+        void qsort_wrap(void* base, size_t n, size_t sz, cmp_t cmp);
+        void qsort_s_wrap(void* base, size_t n, size_t sz, cmp_s_t cmp, void* ctx);
+        int32_t run_inline(double (*fn_ptr)(double x, double y), double x, double y);
+        void install_tick(on_tick_t tick, void* ud);
+        "#;
+        let mut cfg = CAutoImportConfig::new("cb_auto");
+        cfg.allow_unsafe = true;
+        cfg.storable_callbacks = vec!["install_tick".to_string()];
+        let out = import_c_auto(header, "cb.h", &cfg).expect("c_auto_import callbacks");
+        assert!(out
+            .manifest
+            .facts
+            .capabilities
+            .iter()
+            .any(|c| c == STORABLE_CALLBACK_CAP));
+        let f_q = out.manifest.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f_q.general_callbacks);
+        assert!(matches!(
+            &f_q.params[3],
+            ResKind::GeneralCallback(cb) if cb.userdata_pos.is_none()
+        ));
+        let f_qs = out.manifest.facts.functions[1].resource.as_ref().unwrap();
+        assert!(matches!(
+            &f_qs.params[3],
+            ResKind::GeneralCallback(cb) if cb.userdata_pos == Some(0)
+        ));
+        let f_in = out.manifest.facts.functions[2].resource.as_ref().unwrap();
+        assert!(matches!(
+            &f_in.params[0],
+            ResKind::GeneralCallback(cb)
+                if cb.params == vec![CallbackVal::F64, CallbackVal::F64]
+                    && cb.ret == CallbackVal::F64
+        ));
+        let f_tick = out.manifest.facts.functions[3].resource.as_ref().unwrap();
+        assert!(!f_tick.noescape);
+        assert!(matches!(
+            &f_tick.params[0],
+            ResKind::GeneralCallback(cb) if cb.mode == CallbackMode::Storable && cb.userdata_pos == Some(1)
+        ));
     }
 }

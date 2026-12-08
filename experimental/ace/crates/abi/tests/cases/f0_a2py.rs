@@ -170,6 +170,7 @@ fn a2py_keeps_the_named_rejection_outside_the_frozen_domain() {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         }),
     });
     wider

@@ -2513,6 +2513,9 @@ pub(crate) trait ModuleView {
     }
     /// The entry function slot.
     fn entry(&self) -> u32;
+    fn mir_module(&self) -> Option<&MirModule> {
+        None
+    }
     /// PLAN-960: module global cells (program-scoped). Default: none.
     fn global_read(&self, _idx: u32) -> Option<Option<GlobalValue>> {
         None
@@ -2576,6 +2579,9 @@ impl ModuleView for MergedView<'_> {
     fn entry(&self) -> u32 {
         self.0.entry
     }
+    fn mir_module(&self) -> Option<&MirModule> {
+        Some(self.0)
+    }
 }
 
 struct LoadedView<'a>(&'a MirModule, &'a crate::loaded_program::LoadedProgram<'a>);
@@ -2629,6 +2635,13 @@ impl ModuleView for LoadedView<'_> {
     fn entry(&self) -> u32 {
         self.0.entry
     }
+    fn mir_module(&self) -> Option<&MirModule> {
+        Some(self.0)
+    }
+}
+
+fn mir_param_slots(func: &MirFunction) -> Vec<u32> {
+    func.param_slots()
 }
 
 /// The typed zero / never-read placeholder for a slot type (see
@@ -4839,6 +4852,329 @@ fn run_foreign_callback<V: ModuleView>(
     }
 }
 
+fn extract_send_env_fields(
+    st: &LoopState,
+    closure: crate::contract::ClosureRefV,
+) -> Option<Vec<crate::callback_bridge::SendVal>> {
+    use crate::callback_bridge::SendVal;
+    let entry = st.closure_envs.get(&closure.env)?;
+    if !entry.borrows.is_empty() {
+        return None;
+    }
+    let env = entry.env.borrow();
+    let mut out = Vec::with_capacity(env.field_count());
+    for i in 0..env.field_count() {
+        let val = env.field(i)?;
+        let sv = match val {
+            Value::I32(v) => SendVal::I32(*v),
+            Value::U32(v) => SendVal::U32(*v),
+            Value::I64(v) => SendVal::I64(*v),
+            Value::U64(v) => SendVal::U64(*v),
+            Value::F32(v) => SendVal::F32(*v),
+            Value::F64(v) => SendVal::F64(*v),
+            Value::Bool(b) => SendVal::Bool(*b),
+            Value::Char(c) => SendVal::Char(*c),
+            Value::Str(h) => {
+                let s = std::str::from_utf8(h.bytes()).ok()?;
+                SendVal::Str(s.to_string())
+            }
+            Value::List(h) => {
+                let b = h.rc.borrow();
+                let mut raw = Vec::with_capacity(b.elems.len());
+                for el in &b.elems {
+                    match el {
+                        Value::U8(byte) => raw.push(*byte),
+                        _ => return None,
+                    }
+                }
+                SendVal::Bytes(raw)
+            }
+            _ => return None,
+        };
+        out.push(sv);
+    }
+    Some(out)
+}
+
+fn materialize_bridged_arg(
+    st: &mut LoopState,
+    v: &dyn ModuleView,
+    func_idx: u32,
+    param_ty: u32,
+    arg: &crate::callback_bridge::BridgedArg,
+) -> Result<Value, (String, String)> {
+    use crate::callback_bridge::BridgedArg;
+    Ok(match arg {
+        BridgedArg::I32(x) => Value::I32(*x),
+        BridgedArg::U32(x) => Value::U32(*x),
+        BridgedArg::I64(x) | BridgedArg::RawPtr(x) => Value::I64(*x),
+        BridgedArg::U64(x) => Value::U64(*x),
+        BridgedArg::F32(x) => Value::F32(*x),
+        BridgedArg::F64(x) => Value::F64(*x),
+        BridgedArg::Bool(x) => Value::Bool(*x),
+        BridgedArg::Char(raw) => Value::Char(char::from_u32(*raw).ok_or_else(|| {
+            (
+                "foreign.char".into(),
+                format!("invalid unicode scalar 0x{raw:X}"),
+            )
+        })?),
+        BridgedArg::ViewText(bytes) => {
+            let handle = st.arena.try_alloc(bytes).map_err(|attempt| {
+                (
+                    "foreign.callback-alloc".into(),
+                    format!("fault-injected at owned allocation attempt #{attempt}"),
+                )
+            })?;
+            if matches!(v.mir_type_of(func_idx, param_ty), Some(MirType::StrView)) {
+                let end = crate::owned_text::scalar_len(bytes) as u32;
+                Value::StrView(crate::contract::StrView {
+                    src: crate::contract::StrViewSrc::Share(handle),
+                    start: 0,
+                    end,
+                })
+            } else {
+                Value::Str(handle)
+            }
+        }
+        BridgedArg::ViewBytes(bytes) => {
+            let elems: Vec<Value> = bytes.iter().copied().map(Value::U8).collect();
+            let cap = elems.len();
+            let h = st.arena.try_alloc_list(elems, cap).map_err(|attempt| {
+                (
+                    "foreign.callback-alloc".into(),
+                    format!("fault-injected at list allocation attempt #{attempt}"),
+                )
+            })?;
+            Value::List(h)
+        }
+    })
+}
+
+fn run_general_foreign_callback<V: ModuleView>(
+    v: &V,
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    started: Instant,
+    closure: crate::contract::ClosureRefV,
+    sig: &ace_foreign_contract::resource::CallbackSig,
+    bridged_args: &[crate::callback_bridge::BridgedArg],
+) -> Result<crate::callback_bridge::Win64RawRet, (String, String)> {
+    use crate::callback_bridge::{encode_value_ret, outcome_to_err};
+    if CancelCheck::poll(cancel) {
+        return Err(("foreign.cancelled".into(), "callback cancelled".into()));
+    }
+    if started.elapsed() > limits.wall {
+        return Err((
+            "foreign.wall".into(),
+            "foreign callback exceeded wall budget".into(),
+        ));
+    }
+    if !closure_ref_valid(st, closure) || !closure_borrows_valid(st, closure) {
+        return Err((
+            "foreign.callback-expired".into(),
+            "callback closure environment is no longer valid".into(),
+        ));
+    }
+    let callee = v.fn_at(closure.func).ok_or_else(|| {
+        (
+            "foreign.callback".into(),
+            format!("missing closure callee func #{}", closure.func),
+        )
+    })?;
+    if st.frames.len() >= limits.max_frames {
+        return Err((
+            "foreign.frames".into(),
+            format!("guest frames exceeded {}", limits.max_frames),
+        ));
+    }
+    let prospective = callee.slots.len() * crate::contract::SLOT_CELL_BYTES;
+    if st.slot_bytes + prospective > limits.max_slot_bytes {
+        return Err((
+            "foreign.slot-bytes".into(),
+            format!(
+                "foreign callback frame exceeds {} slot bytes",
+                limits.max_slot_bytes
+            ),
+        ));
+    }
+    let (mut slots, allocation) = crate::frame_allocation::reserve_slots(callee.slots.len())
+        .map_err(|()| {
+            (
+                "foreign.slot-bytes".into(),
+                "foreign callback frame slot allocation failed".into(),
+            )
+        })?;
+    let pslots = mir_param_slots(callee);
+    if pslots.len() != bridged_args.len() {
+        return Err((
+            "foreign.callback-arity".into(),
+            format!(
+                "callback expected {} params, got {}",
+                pslots.len(),
+                bridged_args.len()
+            ),
+        ));
+    }
+    let mut param_vals = Vec::with_capacity(bridged_args.len());
+    for (pidx, barg) in pslots.iter().zip(bridged_args.iter()) {
+        let pty = callee.slots[*pidx as usize].ty;
+        param_vals.push(materialize_bridged_arg(st, v, closure.func, pty, barg)?);
+    }
+    let mut arg_iter = param_vals.into_iter();
+    for slot in &callee.slots {
+        slots.push(if slot.kind == crate::mir::SlotKind::Param {
+            arg_iter.next().expect("verified callback arity")
+        } else {
+            v.zero_of(closure.func, slot.ty)
+        });
+    }
+    let mut visited = 0;
+    let bytes = frame_slots_bytes(&slots, &mut visited);
+    st.steps += visited;
+    if st.slot_bytes.saturating_add(bytes) > limits.max_slot_bytes {
+        return Err((
+            "foreign.slot-bytes".into(),
+            "foreign callback filled frame exceeds slot bytes".into(),
+        ));
+    }
+    st.slot_bytes += bytes;
+    st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(st.slot_bytes as u64);
+    st.frame_seq += 1;
+    if st.lifecycle_on {
+        st.trace.lifecycle.push_frame_enter(st.frame_seq);
+    }
+    let frame_base = st.frames.len();
+    let slot_bytes_base = st.slot_bytes;
+    let prev_cb = st.foreign_callback.replace((frame_base, started));
+    st.frames.push(Frame {
+        func: closure.func,
+        block: callee.entry,
+        ip: 0,
+        slots,
+        gens: vec![0; callee.slots.len()],
+        seq: st.frame_seq,
+        _allocation: allocation,
+        ret_dst: None,
+        closure_env: Some(closure.env),
+    });
+    let outcome = dispatch(v, limits, cancel, &[], st, None, false);
+    while st.frames.len() > frame_base {
+        let mut popped = st.frames.pop().expect("frame present");
+        release_frame_owned_lifo(st, &mut popped);
+    }
+    st.slot_bytes = st.slot_bytes.min(slot_bytes_base);
+    st.foreign_callback = prev_cb;
+    match outcome {
+        Some(ExecOutcome::Success { value, .. }) => encode_value_ret(&sig.ret, &value),
+        Some(failure) => Err(outcome_to_err(failure)),
+        None => Err((
+            "foreign.callback".into(),
+            "callback suspended unexpectedly".into(),
+        )),
+    }
+}
+
+fn run_storable_snapshot_callback(
+    snap: &crate::callback_bridge::SendClosureSnapshot,
+    sig: &ace_foreign_contract::resource::CallbackSig,
+    bridged_args: &[crate::callback_bridge::BridgedArg],
+) -> Result<crate::callback_bridge::Win64RawRet, (String, String)> {
+    use crate::callback_bridge::SendVal;
+    let mut fresh_st = LoopState::default();
+    let mut fields = Vec::with_capacity(snap.env_fields.len());
+    for f in &snap.env_fields {
+        let v = match f {
+            SendVal::I32(x) => Value::I32(*x),
+            SendVal::U32(x) => Value::U32(*x),
+            SendVal::I64(x) => Value::I64(*x),
+            SendVal::U64(x) => Value::U64(*x),
+            SendVal::F32(x) => Value::F32(*x),
+            SendVal::F64(x) => Value::F64(*x),
+            SendVal::Bool(x) => Value::Bool(*x),
+            SendVal::Char(x) => Value::Char(*x),
+            SendVal::Str(s) => Value::Str(fresh_st.arena.alloc(s.as_bytes())),
+            SendVal::Bytes(b) => {
+                let elems: Vec<Value> = b.iter().copied().map(Value::U8).collect();
+                let cap = elems.len();
+                let h = fresh_st.arena.try_alloc_list(elems, cap).map_err(|_| {
+                    (
+                        "foreign.callback-alloc".into(),
+                        "snapshot bytes allocation failed".into(),
+                    )
+                })?;
+                Value::List(h)
+            }
+        };
+        fields.push(v);
+    }
+    let env_rc = std::rc::Rc::new(std::cell::RefCell::new(
+        crate::closures::ClosureEnv::from_fields(fields),
+    ));
+    let handle = 1u64;
+    let callee_fn = snap.module.funcs.get(snap.func as usize).ok_or_else(|| {
+        (
+            "foreign.callback".into(),
+            "storable snapshot callee function missing".into(),
+        )
+    })?;
+    let sig_idx = callee_fn.sig;
+    fresh_st.closure_envs.insert(
+        handle,
+        ClosureEntry {
+            env: env_rc,
+            func: snap.func,
+            sig: sig_idx,
+            borrows: Vec::new(),
+        },
+    );
+    let cref = crate::contract::ClosureRefV {
+        func: snap.func,
+        sig: sig_idx,
+        env: handle,
+        gen: handle,
+    };
+    let view = MergedView(&snap.module);
+    let started = Instant::now();
+    run_general_foreign_callback(
+        &view,
+        &mut fresh_st,
+        &snap.limits,
+        &snap.cancel,
+        started,
+        cref,
+        sig,
+        bridged_args,
+    )
+}
+
+struct LiveGeneralCbCtx<'a, V: ModuleView> {
+    v: &'a V,
+    st: &'a mut LoopState,
+    limits: &'a ExecLimits,
+    cancel: &'a CancelFlag,
+    started: Instant,
+}
+
+fn live_general_cb_trampoline<V: ModuleView>(
+    ctx: *mut (),
+    cref: crate::contract::ClosureRefV,
+    sig: &ace_foreign_contract::resource::CallbackSig,
+    args: &[crate::callback_bridge::BridgedArg],
+) -> Result<crate::callback_bridge::Win64RawRet, (String, String)> {
+    let live = unsafe { &mut *ctx.cast::<LiveGeneralCbCtx<'_, V>>() };
+    run_general_foreign_callback(
+        live.v,
+        live.st,
+        live.limits,
+        live.cancel,
+        live.started,
+        cref,
+        sig,
+        args,
+    )
+}
+
 fn foreign_error(error: crate::foreign_exec::ForeignExecError) -> ExecOutcome {
     use crate::foreign_exec::ForeignExecError;
 
@@ -5504,7 +5840,7 @@ fn dispatch_with_host<V: ModuleView>(
                                     args.len()
                                 )));
                             }
-                            enum SlotArg<'a> {
+                            enum SlotArg {
                                 I32(i32),
                                 U32(u32),
                                 I64(i64),
@@ -5513,14 +5849,18 @@ fn dispatch_with_host<V: ModuleView>(
                                 F64(f64),
                                 Bool(bool),
                                 Char(u32),
-                                View(ForeignView<'a>),
+                                View(Vec<u8>),
                                 Bytes(Vec<u8>),
                                 OutBytes(i32),
                                 RecVal(crate::foreign_exec::CVal),
                                 RecPtr(Option<crate::foreign_exec::CVal>),
                                 CEnum(u32),
                                 TypedHandle(i64),
+                                GeneralCallback { fn_ptr: usize, userdata: Option<u64> },
                             }
+                            let mut sync_cb_guards: Vec<crate::callback_bridge::SyncLeaseGuard> =
+                                Vec::new();
+                            let mut snapshot_mod: Option<std::sync::Arc<MirModule>> = None;
                             let mut held = Vec::with_capacity(args.len());
                             for (param, slot) in sig.params.iter().zip(args.iter()) {
                                 let val = &frame.slots[*slot as usize];
@@ -5600,7 +5940,7 @@ fn dispatch_with_host<V: ModuleView>(
                                         }
                                     },
                                     ResKind::ViewText => match foreign_view(val) {
-                                        Ok(v) => held.push(SlotArg::View(v)),
+                                        Ok(v) => held.push(SlotArg::View(v.bytes().to_vec())),
                                         Err(out) => return Some(out),
                                     },
                                     ResKind::ViewBytes if sig.owned_bytes => match val {
@@ -5689,6 +6029,72 @@ fn dispatch_with_host<V: ModuleView>(
                                             }
                                         }
                                     }
+                                    ResKind::GeneralCallback(cb) if sig.general_callbacks => {
+                                        use ace_foreign_contract::resource::CallbackMode;
+                                        let Value::Closure(closure) = val else {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected Closure, got {}",
+                                                val.type_name()
+                                            )));
+                                        };
+                                        let closure = *closure;
+                                        if !closure_ref_valid(st, closure)
+                                            || !closure_borrows_valid(st, closure)
+                                        {
+                                            return Some(ExecOutcome::Trap {
+                                                kind: TrapKind::InvalidHandle,
+                                                span: span_of(func, flat)
+                                                    .map(|sp| v.map_span(func_idx, sp)),
+                                            });
+                                        }
+                                        let snapshot = if cb.mode == CallbackMode::Storable {
+                                            crate::callback_bridge::register_snapshot_runner(
+                                                run_storable_snapshot_callback,
+                                            );
+                                            if snapshot_mod.is_none() {
+                                                snapshot_mod = v
+                                                    .mir_module()
+                                                    .map(|m| std::sync::Arc::new(m.clone()));
+                                            }
+                                            match (&snapshot_mod, extract_send_env_fields(st, closure)) {
+                                                (Some(module), Some(env_fields)) => Some(std::sync::Arc::new(
+                                                    crate::callback_bridge::SendClosureSnapshot {
+                                                        module: module.clone(),
+                                                        func: closure.func,
+                                                        env_fields,
+                                                        limits: *limits,
+                                                        cancel: std::sync::Arc::new(
+                                                            CancelFlag::new(CancelCheck::poll(cancel)),
+                                                        ),
+                                                    },
+                                                )),
+                                                _ => None,
+                                            }
+                                        } else {
+                                            None
+                                        };
+                                        let lease = match crate::callback_bridge::register_lease(
+                                            table.session_id(),
+                                            table.generation(),
+                                            cb.clone(),
+                                            closure,
+                                            snapshot,
+                                        ) {
+                                            Ok(l) => l,
+                                            Err(msg) => return Some(ExecOutcome::Infra(msg)),
+                                        };
+                                        if cb.mode == CallbackMode::Sync {
+                                            sync_cb_guards.push(
+                                                crate::callback_bridge::SyncLeaseGuard::new(
+                                                    lease.token,
+                                                ),
+                                            );
+                                        }
+                                        held.push(SlotArg::GeneralCallback {
+                                            fn_ptr: lease.fn_ptr,
+                                            userdata: lease.userdata,
+                                        });
+                                    }
                                     other => {
                                         return Some(ExecOutcome::Infra(format!(
                                             "foreign.lane: unsupported dynamic param {}",
@@ -5708,16 +6114,43 @@ fn dispatch_with_host<V: ModuleView>(
                                     SlotArg::F64(f) => DynamicArg::F64(*f),
                                     SlotArg::Bool(b) => DynamicArg::Bool(*b),
                                     SlotArg::Char(c) => DynamicArg::Char(*c),
-                                    SlotArg::View(v) => DynamicArg::ViewText(v.bytes()),
+                                    SlotArg::View(v) => DynamicArg::ViewText(v.as_slice()),
                                     SlotArg::Bytes(b) => DynamicArg::ViewBytes(b.as_slice()),
                                     SlotArg::OutBytes(id) => DynamicArg::OutBytes(*id),
                                     SlotArg::RecVal(cv) => DynamicArg::RecVal(cv),
                                     SlotArg::RecPtr(opt_cv) => DynamicArg::RecPtr(opt_cv.as_ref()),
                                     SlotArg::CEnum(raw) => DynamicArg::CEnum(*raw),
                                     SlotArg::TypedHandle(raw) => DynamicArg::TypedHandle(*raw),
+                                    SlotArg::GeneralCallback { fn_ptr, userdata } => {
+                                        DynamicArg::GeneralCallback {
+                                            fn_ptr: *fn_ptr,
+                                            userdata: *userdata,
+                                        }
+                                    }
                                 })
                                 .collect();
-                            match table.dispatch_dynamic_with_muts(declaration, &dyn_args, cancel) {
+                            let need_live_hook =
+                                !sync_cb_guards.is_empty() || table.has_active_callbacks();
+                            let mut live_ctx = LiveGeneralCbCtx {
+                                v,
+                                st,
+                                limits,
+                                cancel,
+                                started,
+                            };
+                            let _hook_guard = if need_live_hook {
+                                Some(crate::callback_bridge::LiveAvHookGuard::push(
+                                    std::ptr::from_mut(&mut live_ctx).cast(),
+                                    live_general_cb_trampoline::<V>,
+                                ))
+                            } else {
+                                None
+                            };
+                            let call_res =
+                                table.dispatch_dynamic_with_muts(declaration, &dyn_args, cancel);
+                            drop(_hook_guard);
+                            drop(sync_cb_guards);
+                            match call_res {
                                 Ok((d, muts)) => {
                                     dynamic_mut_updates = muts;
                                     Ok(d)

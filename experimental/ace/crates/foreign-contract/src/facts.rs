@@ -307,6 +307,22 @@ pub(crate) fn validate_functions(
                     crate::resource::RESOURCE_CAP
                 ));
             }
+            if res.params.iter().any(|p| {
+                matches!(
+                    p,
+                    crate::resource::ResKind::GeneralCallback(cb)
+                        if cb.mode == crate::resource::CallbackMode::Storable
+                )
+            }) && !capabilities
+                .iter()
+                .any(|c| c == crate::resource::STORABLE_CALLBACK_CAP)
+            {
+                return Err(format!(
+                    "resource entry '{}' uses a storable callback and requires the {} capability",
+                    f.symbol,
+                    crate::resource::STORABLE_CALLBACK_CAP
+                ));
+            }
             continue;
         }
         match &f.form {
@@ -497,6 +513,7 @@ mod tests {
             repr_c: false,
             typed_handles: false,
             structured_error: None,
+            general_callbacks: false,
         });
         // missing foreign.resource capability -> named reject
         let e = f.validate().unwrap_err();
@@ -519,6 +536,41 @@ mod tests {
         })
         .unwrap();
         assert!(!plain.contains("resource"));
+
+        // PLAN-1309: storable callback requires explicit STORABLE_CALLBACK_CAP
+        let mut st = typed_facts();
+        st.capabilities.push("foreign.resource".into());
+        st.functions[0].resource = Some(ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![ResKind::GeneralCallback(
+                crate::resource::CallbackSig {
+                    params: vec![crate::resource::CallbackVal::I32],
+                    ret: crate::resource::CallbackVal::I32,
+                    userdata_pos: Some(1),
+                    mode: crate::resource::CallbackMode::Storable,
+                },
+            )],
+            form: ResourceForm::Pure {
+                ret: crate::resource::ResOut::I32,
+            },
+            atomic: false,
+            noescape: false,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: true,
+        });
+        let err = st.validate().unwrap_err();
+        assert!(
+            err.contains(crate::resource::STORABLE_CALLBACK_CAP),
+            "expected STORABLE_CALLBACK_CAP error, got {err}"
+        );
+        st.capabilities
+            .push(crate::resource::STORABLE_CALLBACK_CAP.into());
+        assert!(st.validate().is_ok());
     }
 
     #[test]

@@ -1289,6 +1289,7 @@ fn append_unsafe_fns_to_manual(
                 repr_c: f.repr_c,
                 typed_handles: f.typed_handles,
                 structured_error: None,
+                general_callbacks: false,
             }),
         });
         manual.facts.effects.push(format!("pure:{}", f.export));

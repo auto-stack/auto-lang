@@ -177,7 +177,8 @@ fn private_signature(
             | Some(MirType::Variant(_))
             | Some(MirType::Dyn)
             | Some(MirType::Object { .. })
-            | Some(MirType::ExternHandle(_)) => {
+            | Some(MirType::ExternHandle(_))
+            | Some(MirType::Closure(_)) => {
                 params.push(AbiParam::new(cranelift_codegen::ir::types::I64))
             }
             // Function-typed and out-of-scope (closures / dynamic)
@@ -223,7 +224,8 @@ fn private_signature(
         | Some(MirType::Variant(_))
         | Some(MirType::Dyn)
         | Some(MirType::Object { .. })
-        | Some(MirType::ExternHandle(_)) => {
+        | Some(MirType::ExternHandle(_))
+        | Some(MirType::Closure(_)) => {
             vec![AbiParam::new(cranelift_codegen::ir::types::I64)]
         }
         // PLAN-1163 (T-03): the language lane's Unit result — no value.
@@ -1410,7 +1412,7 @@ fn emit_unit_coff_mode(
         // through every callee signature.
         let sig = if mode == lower::LowerMode::Stateful {
             cranelift_sig_of_stateful(unit, imp.sig, conv)?
-        } else if mode.allows_unit_result(conv) {
+        } else if mode.allows_unit_result(conv) || environment.is_some() {
             cranelift_sig_of_language(unit, imp.sig, conv)?
         } else {
             cranelift_sig_of_for(unit, imp.sig, conv)?
@@ -1451,6 +1453,7 @@ fn emit_unit_coff_mode(
                         || r.repr_c
                         || r.typed_handles
                         || r.structured_error.is_some()
+                        || r.general_callbacks
                 });
                 if let Some(res) = declaration.resource() {
                     let mut push_drop = |def: &ace_foreign_contract::resource::OpaqueHandleDef| {
@@ -1527,7 +1530,7 @@ fn emit_unit_coff_mode(
 
     let fn_sig = if mode == lower::LowerMode::Stateful {
         cranelift_sig_of_stateful(unit, f.sig, conv)?
-    } else if mode.allows_unit_result(conv) {
+    } else if mode.allows_unit_result(conv) || environment.is_some() {
         cranelift_sig_of_language(unit, f.sig, conv)?
     } else {
         cranelift_sig_of_for(unit, f.sig, conv)?

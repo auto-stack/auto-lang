@@ -840,7 +840,8 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 | ResKind::RecVal(_)
                 | ResKind::RecPtr { .. }
                 | ResKind::CEnum(_)
-                | ResKind::TypedHandle { .. } => {
+                | ResKind::TypedHandle { .. }
+                | ResKind::GeneralCallback(_) => {
                     return Err(A2xReject::new(
                         "a2c.foreign-binding",
                         "wide/typed-peer resource lane is outside C runtime contract",

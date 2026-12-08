@@ -962,7 +962,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 // module-level foreign caps even when THIS unit's function
                 // has no foreign call of its own (e.g. a callback target
                 // fn); the grant was admitted with the environment.
-                || (self.is_owned && c == ace_foreign_contract::resource::RESOURCE_CAP)
+                || ((self.is_owned || self.is_closures)
+                    && matches!(
+                        c.as_str(),
+                        ace_foreign_contract::resource::RESOURCE_CAP
+                            | ace_foreign_contract::resource::STORABLE_CALLBACK_CAP
+                            | ace_foreign_contract::resource::UNSAFE_RAW_PTR_CAP
+                    ))
                 // PLAN-981 B-W1（IF-981-PROOF-AV）：AGE 资源服务能力（2D/3D）
                 // ——AGE 包声明资源端口（g01 的 `resources.*`）即携带；观察
                 // 车道把端口构造 lower 成 record Aggregate（无 IO/宿主授予）。
@@ -3001,6 +3007,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             || r.repr_c
                             || r.typed_handles
                             || r.structured_error.is_some()
+                            || r.general_callbacks
                     })
                 {
                     for (arg, param) in args.iter().zip(res_params) {
@@ -3043,7 +3050,43 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 matches!(mt, Some(MirType::ExternHandle(eh)) if eh.name == def.name)
                             }
                             ResKind::Callback { .. } => matches!(mt, Some(MirType::Closure(_))),
-                            ResKind::BufViewI64
+                            ResKind::GeneralCallback(cb) if res.general_callbacks => {
+                                use ace_foreign_contract::resource::CallbackVal;
+                                let cb_mt_ok = |tidx: u32, cv: &CallbackVal| -> bool {
+                                    let cmt = self.module.types.get(tidx as usize);
+                                    match cv {
+                                        CallbackVal::I32 => matches!(cmt, Some(MirType::I32)),
+                                        CallbackVal::U32 => matches!(cmt, Some(MirType::U32)),
+                                        CallbackVal::I64 | CallbackVal::RawPtr => {
+                                            matches!(cmt, Some(MirType::I64))
+                                        }
+                                        CallbackVal::U64 => matches!(cmt, Some(MirType::U64)),
+                                        CallbackVal::F32 => matches!(cmt, Some(MirType::F32)),
+                                        CallbackVal::F64 => matches!(cmt, Some(MirType::F64)),
+                                        CallbackVal::Bool => matches!(cmt, Some(MirType::Bool)),
+                                        CallbackVal::Char => matches!(cmt, Some(MirType::Char)),
+                                        CallbackVal::ViewText => {
+                                            matches!(cmt, Some(MirType::Str | MirType::StrView))
+                                        }
+                                        CallbackVal::ViewBytes => matches!(
+                                            cmt,
+                                            Some(MirType::List(list_ref))
+                                                if self.module.types.get(list_ref.elem as usize)
+                                                    == Some(&MirType::U8)
+                                        ),
+                                        CallbackVal::Void => matches!(cmt, Some(MirType::Unit)),
+                                    }
+                                };
+                                matches!(
+                                    mt,
+                                    Some(MirType::Closure(fn_sig))
+                                        if fn_sig.params.len() == cb.params.len()
+                                            && fn_sig.params.iter().zip(&cb.params).all(|(p, cv)| cb_mt_ok(*p, cv))
+                                            && cb_mt_ok(fn_sig.result, &cb.ret)
+                                )
+                            }
+                            ResKind::GeneralCallback(_)
+                            | ResKind::BufViewI64
                             | ResKind::ViewBytes
                             | ResKind::U32
                             | ResKind::I64
