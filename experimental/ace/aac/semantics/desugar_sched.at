@@ -720,6 +720,65 @@ fn ds_put_kv(meta List<List<int>>, sarena List<List<int>>, key Str, val Str) int
     return 0
 }
 
+fn ds_local_scope(pg List<int>, ast List<List<int>>, decl int, parameter bool) int {
+    var scope = parent(ast, decl)
+    for (scope >= 0) {
+        let k = kind(pg, ast, scope)
+        if (k == "program" || (!parameter && k == "block")) { return scope }
+        if (parameter && (k == "fn-item" || k == "nested-fn-stmt" || k == "closure")) {
+            return scope
+        }
+        scope = parent(ast, scope)
+    }
+    return -1
+}
+
+fn ds_local_binding(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, use_row int, name Str) int {
+    var at = paged_len(locals) - 3
+    for (at >= 0) {
+        let decl = paged_get(locals, at)
+        let name_n = paged_get(locals, at + 1)
+        let scope = paged_get(locals, at + 2)
+        if (decl < use_row && spelling(src, ast, name_n) == name.clone()) {
+            var enclosing = parent(ast, use_row)
+            for (enclosing >= 0) {
+                if (enclosing == scope) { return decl }
+                enclosing = parent(ast, enclosing)
+            }
+        }
+        at = at - 3
+    }
+    return -1
+}
+
+fn ds_local_future(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, meta List<List<int>>, arena List<List<int>>, use_row int, name Str) Str {
+    let decl = ds_local_binding(ast, src, locals, use_row, name)
+    if (decl < 0) { return "" }
+    return ds_lookup_kv(meta, arena, from_int(decl))
+}
+
+fn ds_record_field_type(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, meta List<List<int>>, arena List<List<int>>, use_row int, place Str) Str {
+    let raw = ds_strip_outer_parens(place)
+    var split = raw.len() - 1
+    for (split >= 0 && raw.slice(split, split + 1) != ".") { split = split - 1 }
+    if (split >= 0) {
+        let base_type = ds_record_field_type(ast, src, locals, meta, arena, use_row, raw.slice(0, split).clone())
+        if (base_type.len() == 0) { return "" }
+        let member = ds_trim(raw.slice(split + 1, raw.len()).clone())
+        return ds_lookup_kv(meta, arena, "#field:" + base_type + "." + member)
+    }
+    let decl = ds_local_binding(ast, src, locals, use_row, raw.clone())
+    if (decl >= 0) { return ds_lookup_kv(meta, arena, "#type:" + from_int(decl)) }
+    var open = 0
+    for (open < raw.len() && raw.slice(open, open + 1) != "(") { open = open + 1 }
+    if (open < raw.len()) {
+        let callee = ds_trim(raw.slice(0, open).clone())
+        if (ds_lookup_kv(meta, arena, "#record:" + callee.clone()) == "1") { return callee }
+        return ds_lookup_kv(meta, arena, "#return:" + callee)
+    }
+    return ""
+}
+
 fn ds_infer_future_inner(
     pg List<int>,
     ast List<List<int>>,
@@ -729,13 +788,14 @@ fn ds_infer_future_inner(
     receiver Str,
     afn_meta List<List<int>>,
     afn_sarena List<List<int>>,
+    locals List<List<int>>,
     fvar_meta List<List<int>>,
     fvar_sarena List<List<int>>,
     tmsg_meta List<List<int>>,
     tmsg_sarena List<List<int>>
 ) Str {
     let raw = ds_strip_outer_parens(receiver)
-    let lk = ds_lookup_kv(fvar_meta, fvar_sarena, raw.clone())
+    let lk = ds_local_future(ast, src, locals, fvar_meta, fvar_sarena, expr_n, raw.clone())
     if (lk.len() > 0) { return lk }
     // Check call callee: foo(...) -> afn_meta
     let pf = child_with_kind(pg, ast, links, expr_n, "postfix-expr")
@@ -765,20 +825,19 @@ fn ds_infer_future_inner(
         }
         if (ch == "[") {
             let base = ds_trim(raw.slice(0, bi).clone())
-            let lv = ds_lookup_kv(fvar_meta, fvar_sarena, base)
+            let lv = ds_local_future(ast, src, locals, fvar_meta, fvar_sarena, expr_n, base)
             if (lv.len() > 0) { return lv }
             break
-        }
-        if (ch == ".") {
-            let rest = ds_trim(raw.slice(bi + 1, raw.len()).clone())
-            let fv = ds_lookup_kv(fvar_meta, fvar_sarena, rest)
-            if (fv.len() > 0) { return fv }
         }
         bi = bi + 1
     }
     if (raw.len() >= 2 && raw.slice(0, 2) == "~{") {
         let body = ds_async_block_body(pg, ast, links, expr_n)
         if (body >= 0) { return ds_infer_async_block_ret(pg, ast, links, src, body) }
+    }
+    let field_ty = ds_record_field_type(ast, src, locals, fvar_meta, fvar_sarena, expr_n, raw.clone())
+    if (field_ty.len() > 7 && field_ty.slice(0, 7) == "Future<") {
+        return ds_trim(field_ty.slice(7, field_ty.len() - 1).clone())
     }
     return ""
 }
@@ -803,6 +862,7 @@ pub fn desugar_scheduler(
     var afn_sarena = paged_new()
     var fvar_meta = paged_new()
     var fvar_sarena = paged_new()
+    var locals = paged_new()
     var tvar_meta = paged_new()
     var tvar_sarena = paged_new()
     var tmsg_meta = paged_new()
@@ -818,6 +878,23 @@ pub fn desugar_scheduler(
     for (row < total) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let k = kind(pg, ast, row)
+        if (k == "param" || k == "let-stmt" || k == "var-stmt") {
+            let name_n = child_with_role(pg, ast, links, row, "name")
+            if (name_n >= 0) {
+                let scope = ds_local_scope(pg, ast, row, k == "param")
+                if (scope >= 0) {
+                    paged_push(locals, row)
+                    paged_push(locals, name_n)
+                    paged_push(locals, scope)
+                }
+            }
+        }
+        if (k == "type-item") {
+            let name_n = child_with_role(pg, ast, links, row, "name")
+            if (name_n >= 0) {
+                ds_put_kv(fvar_meta, fvar_sarena, "#record:" + spelling(src, ast, name_n), "1")
+            }
+        }
         if (k == "task-item") {
             let nm = spelling(src, ast, child_with_role(pg, ast, links, row, "name"))
             var is_single = "0"
@@ -860,6 +937,7 @@ pub fn desugar_scheduler(
                 let ty_n = child_with_role(pg, ast, links, tail, "ty")
                 if (ty_n >= 0) {
                     let rtxt = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                    ds_put_kv(fvar_meta, fvar_sarena, "#return:" + fname.clone(), rtxt.clone())
                     if (rtxt.len() > 8 && rtxt.slice(0, 8) == "TaskRef<") {
                         ds_put_kv(tvar_meta, tvar_sarena, fname.clone(), "TaskRef")
                         let inner_m = ds_trim(rtxt.slice(8, rtxt.len() - 1).clone())
@@ -884,12 +962,25 @@ pub fn desugar_scheduler(
             if (nm_n >= 0 && ty_n >= 0) {
                 let pnm = spelling(src, ast, nm_n)
                 let pty = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                if (k == "param") {
+                    ds_put_kv(fvar_meta, fvar_sarena, "#type:" + from_int(row), pty.clone())
+                } else {
+                    var owner = parent(ast, row)
+                    for (owner >= 0 && kind(pg, ast, owner) != "type-item") { owner = parent(ast, owner) }
+                    if (owner >= 0) {
+                        let name_n = child_with_role(pg, ast, links, owner, "name")
+                        if (name_n >= 0) {
+                            let ty = spelling(src, ast, name_n)
+                            ds_put_kv(fvar_meta, fvar_sarena, "#field:" + ty + "." + pnm.clone(), pty.clone())
+                        }
+                    }
+                }
                 if (pty.len() > 8 && pty.slice(0, 8) == "TaskRef<") {
                     ds_put_kv(tvar_meta, tvar_sarena, pnm.clone(), "TaskRef")
                 } else {
-                    if (pty.len() > 7 && pty.slice(0, 7) == "Future<") {
+                    if (k == "param" && pty.len() > 7 && pty.slice(0, 7) == "Future<") {
                     let inner_t = ds_trim(pty.slice(7, pty.len() - 1).clone())
-                    ds_put_kv(fvar_meta, fvar_sarena, pnm, inner_t)
+                    ds_put_kv(fvar_meta, fvar_sarena, from_int(row), inner_t)
                 }
                 }
             }
@@ -900,6 +991,16 @@ pub fn desugar_scheduler(
             if (nm_n >= 0 && val_n >= 0) {
                 let vnm = spelling(src, ast, nm_n)
                 let vtxt = ds_strip_outer_parens(span_text(src, start_of(ast, val_n), end_of(ast, val_n)))
+                let ann = child_with_role(pg, ast, links, row, "ty")
+                if (ann >= 0) {
+                    let annotated = ds_trim(span_text(src, start_of(ast, ann), end_of(ast, ann)))
+                    ds_put_kv(fvar_meta, fvar_sarena, "#type:" + from_int(row), annotated)
+                } else {
+                    let inferred = ds_record_field_type(ast, src, locals, fvar_meta, fvar_sarena, row, vtxt.clone())
+                    if (inferred.len() > 0) {
+                        ds_put_kv(fvar_meta, fvar_sarena, "#type:" + from_int(row), inferred)
+                    }
+                }
                 if ((vtxt.len() > 11 && vtxt.slice(0, 11) == "Task.spawn(") || (vtxt.len() > 21 && vtxt.slice(0, 21) == "__sched_spawn(\"__task")) {
                     // Extract task name from first string arg
                     var q1 = 11
@@ -922,7 +1023,7 @@ pub fn desugar_scheduler(
                         let abody = ds_async_block_body(pg, ast, links, val_n)
                         if (abody >= 0) {
                             let iret = ds_infer_async_block_ret(pg, ast, links, src, abody)
-                            ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), iret)
+                            ds_put_kv(fvar_meta, fvar_sarena, from_int(row), iret)
                         }
                     } else {
                     // Check if RHS calls an async fn or returns TaskRef
@@ -930,20 +1031,21 @@ pub fn desugar_scheduler(
                     for (pi < vtxt.len() && vtxt.slice(pi, pi + 1) != "(") { pi = pi + 1 }
                     if (pi < vtxt.len()) {
                         let cname = ds_trim(vtxt.slice(0, pi).clone())
+                        let call_n = ds_descendant_call(pg, ast, links, val_n)
                         let af = ds_lookup_kv(afn_meta, afn_sarena, cname.clone())
-                        if (af.len() > 0) {
-                            ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), af)
+                        if (call_n >= 0 && af.len() > 0) {
+                            ds_put_kv(fvar_meta, fvar_sarena, from_int(row), af)
                         } else {
-                            if (cname.len() >= 4 && cname.slice(cname.len() - 4, cname.len()) == ".ask") {
-                                ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), "int")
+                            if (call_n >= 0 && cname.len() >= 4 && cname.slice(cname.len() - 4, cname.len()) == ".ask") {
+                                ds_put_kv(fvar_meta, fvar_sarena, from_int(row), "int")
                             }
                         }
                         let tf = ds_lookup_kv(tvar_meta, tvar_sarena, cname)
                         if (tf.len() > 0) { ds_put_kv(tvar_meta, tvar_sarena, vnm.clone(), tf) }
                     } else {
-                        let future_inner = ds_lookup_kv(fvar_meta, fvar_sarena, vtxt.clone())
+                        let future_inner = ds_local_future(ast, src, locals, fvar_meta, fvar_sarena, row, vtxt.clone())
                         if (future_inner.len() > 0) {
-                            ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), future_inner)
+                            ds_put_kv(fvar_meta, fvar_sarena, from_int(row), future_inner)
                         }
                     }
                 }
@@ -1232,19 +1334,28 @@ pub fn desugar_scheduler(
             if (k == "postfix-expr" || k == "postfix") {
             let steps = ds_postfix_steps(pg, ast, links, row)
             if (steps.len() > 0) {
-                let last_step = steps.get(steps.len() - 1)
-                let member = child_with_role(pg, ast, links, last_step, "member")
-                let go_tok = child_with_kind(pg, ast, links, last_step, "r-go")
                 let enclosing = parent(ast, row)
                 let method_call = enclosing >= 0 && kind(pg, ast, enclosing) == "call" && call_postfix(pg, ast, links, enclosing) == row
-                if (member >= 0 && spelling(src, ast, member) == "wait" && !method_call) {
-                    let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, last_step)))
-                    let iret = ds_infer_future_inner(pg, ast, links, src, row, recv_txt.clone(), afn_meta, afn_sarena, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
-                    if (iret.len() > 0) {
-                        let h = ds_await_helper_name(iret)
-                        ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), h + "(" + recv_txt + ")", fuel, deadline)
+                var step_idx = 0
+                var lowered_wait = false
+                for (step_idx < steps.len()) {
+                    let step = steps.get(step_idx)
+                    let member = child_with_role(pg, ast, links, step, "member")
+                    if (member >= 0 && spelling(src, ast, member) == "wait" && !(method_call && step_idx == steps.len() - 1)) {
+                        let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, step)))
+                        let iret = ds_infer_future_inner(pg, ast, links, src, row, recv_txt.clone(), afn_meta, afn_sarena, locals, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
+                        if (iret.len() > 0) {
+                            let h = ds_await_helper_name(iret)
+                            ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, step), h + "(" + recv_txt + ")", fuel, deadline)
+                            lowered_wait = true
+                            break
+                        }
                     }
-                } else {
+                    step_idx = step_idx + 1
+                }
+                if (!lowered_wait) {
+                    let last_step = steps.get(steps.len() - 1)
+                    let go_tok = child_with_kind(pg, ast, links, last_step, "r-go")
                     if (go_tok >= 0) {
                         let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, last_step)))
                         ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_detach(" + recv_txt + ")", fuel, deadline)
