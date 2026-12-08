@@ -411,3 +411,35 @@
 | `auto-ui/crates/auto-ui-tools/src/run_vm.rs` | 13 | `DEFER-WITH-DEBT` | auto-ui compiler/dialect/tools test importing legacy auto_lang_core (handled in auto-ui ACE/AGE migration) |
 | `auto-ui/crates/auto-ui-tools/src/vue.rs` | 113 | `DEFER-WITH-DEBT` | auto-ui compiler/dialect/tools test importing legacy auto_lang_core (handled in auto-ui ACE/AGE migration) |
 | `auto-ui/crates/auto-ui-tools/tests/web_consumers.rs` | 1 | `DEFER-WITH-DEBT` | auto-ui compiler/dialect/tools test importing legacy auto_lang_core (handled in auto-ui ACE/AGE migration) |
+
+## Phase 2 Function-Level Deep Migration & Full `auto-ui` Inventory (PLAN-1297 Phase 2)
+
+> Phase 2 expanded Phase 1's file-level triage to function/case-level harvesting across `auto-lang` legacy `.case.ad` corpora (`test/cookbook/`, `test/a2r/conformance/`, unmapped/research-hold `test/vm/`, `test/a2r/`, `test/a2p/`, `test/a2ts/`, `test/a2c/`) and key behavioral Rust suites (`Batch A -> ACE`), plus a full scan of all `auto-ui/crates/` tests (`Batch B -> AGE`).
+
+### Phase 1 + Phase 2 Migrated Test Suites Summary
+
+| Repo / Crate | Test File | Phase | `#[test]` Count | Legacy Sources Covered |
+|---|---|---|---:|---|
+| `auto-lang` (`ace-av`) | `experimental/ace/crates/av/tests/cases/legacy_regression_parity_1297.rs` | Phase 1 | 5 | `storage_cross_process`, `plan712_http_error_semantics`, `plan446_batch2`, `plan341`, `plan707_spike`, `plan872_builtin_semantics`, `plan112_vm_sys_kill_gate` |
+| `auto-lang` (`ace-av`) | `experimental/ace/crates/av/tests/cases/legacy_conformance_and_vm_parity_1297.rs` | Phase 2 | 65 | `test/a2r/conformance/` (27), `test/vm/` unmapped & research-hold (32), `test/cookbook/` pure-Auto (6) |
+| `auto-lang` (`ace-av`) | `experimental/ace/crates/av/tests/cases/legacy_semantics_and_vm_regressions_1297.rs` | Phase 2 | 23 | `field_access_tests`, `phase3_tests`, `stdlib_tests`, `string_tests`, `list_tests`, `may_tests`, `dstr_tests`, `ownership_tests`, `immutable_assign_920`, `tests_known_limits`, `tests_json_hazards`, `tests_rc_lifecycle`, `tests_chart_geometry`, `tests_parser_stack` |
+| `auto-lang` (`ace-a2x-rust`) | `experimental/ace/crates/a2x-rust/tests/legacy_a2r_parity_1297.rs` | Phase 2 | 104 | `crates/auto-lang/test/a2r/` & `test/a2r/conformance/` |
+| `auto-lang` (`ace-a2x-python`) | `experimental/ace/crates/a2x-python/tests/legacy_a2py_parity_1297.rs` | Phase 2 | 59 | `crates/auto-lang/test/a2p/` |
+| `auto-lang` (`ace-a2x-ts`) | `experimental/ace/crates/a2x-ts/tests/legacy_a2ts_parity_1297.rs` | Phase 2 | 25 | `crates/auto-lang/test/a2ts/` & `test/a2r/` |
+| `auto-lang` (`ace-a2x-c`) | `experimental/ace/crates/a2x-c/tests/legacy_a2c_parity_1297.rs` | Phase 2 | 3 | `crates/auto-lang/test/a2c/` |
+| `auto-ui` (`age-ace-session`) | `auto-ui/experimental/age-ace-session/tests/legacy_ui_state_and_views_1297.rs` | Phase 2 | 15 | `auto-ui-runtime` model, multi-instance, multi-component, view exits, resources |
+| `auto-ui` (`age-ace-session`) | `auto-ui/experimental/age-ace-session/tests/legacy_ui_events_and_lifecycle_1297.rs` | Phase 2 | 15 | `auto-ui-runtime` `send_args`, atomic reject, stop/restart PID, run/stop & async ticket balance |
+| `auto-ui` (`age-ace-session`) | `auto-ui/experimental/age-ace-session/tests/legacy_ui_reload_and_diagnostics_1297.rs` | Phase 2 | 14 | `auto-ui-runtime` hot-reload, multi-module updates, atomic rollback, `source.*` diagnostics |
+| **TOTAL (Phase 1 + 2)** | **10 files (7 `auto-lang`, 3 `auto-ui`)** | **P1 + P2** | **328** | **Zero legacy `auto_lang_core::{vm,trans,interpreter}` or `auto_ui_runtime` dependencies** |
+
+### Full `auto-ui/crates/` Inventory (Closing Phase 1 Scope)
+
+- Full scan of `auto-ui/crates/` (beyond Phase 1's direct `auto_lang_core` import filter): **607 test files / 5,958 `#[test]` functions**.
+- Existing `auto-ui/experimental/` AGE + AutoGraphics test suites (`age-ace-session`, `autographics-node2d-pilot`, `autographics-auto-driver`): **248 files / 1,341 `#[test]` functions** prior to Phase 2, now **251 files / 1,385 `#[test]` functions** after adding the 3 `age-ace-session` Phase 2 suites (44 tests).
+
+### Non-Migrated Legacy Gaps & Dialect Differences Recorded for `PLAN-1277`
+
+1. **`test/cookbook/` external Rust crate / `use.rs` / `dep` examples (127/133)**: Require external Rust crate dependencies (`dep`), missing return-type annotations (`fn main()` without return type), or legacy `str`/`enum` dialect syntax not in ACE's `language` profile (`source.unsupported`).
+2. **`test/vm/` unmapped & research-hold non-passing subset (92/129)**: Legacy dynamic object/map syntax (`type # (Dyn) exists only in av.dynamic/1 profile`), missing return-type annotations, or `enum`/escape dialect differences (`text.invalid-escape`, `source.fstr-syntax`).
+3. **`test/a2c/` / `test/a2ts/` / `test/a2p/` non-lowering subset**: Legacy `console` / `scheduler` (`a2ts.sched-unsupported`) / `dyn` / `a2x.unsupported-type` cases outside each transpiler's admitted HIR family (`Scalar` / `RecordText` / `Collections`), properly rejected by name rather than falling back to legacy emitters.
+4. **`auto-ui` Iced/Vue-specific renderer & desktop shell internals**: Covered at the AGE session/host contract boundary by `age-ace-session` and `autographics-auto-driver` / `autographics-node2d-pilot`; legacy `auto-ui-runtime` Iced renderer white-box unit tests retire with `auto-ui-runtime`.
