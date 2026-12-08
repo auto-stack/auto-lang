@@ -725,7 +725,7 @@ fn ds_local_scope(pg List<int>, ast List<List<int>>, decl int, parameter bool) i
     for (scope >= 0) {
         let k = kind(pg, ast, scope)
         if (k == "program" || (!parameter && k == "block")) { return scope }
-        if (parameter && (k == "fn-item" || k == "nested-fn-stmt" || k == "closure")) {
+        if (parameter && (k == "fn-item" || k == "nested-fn-stmt" || k == "lambda-expr")) {
             return scope
         }
         scope = parent(ast, scope)
@@ -779,6 +779,16 @@ fn ds_record_field_type(ast List<List<int>>, src List<List<int>>, locals List<Li
     return ""
 }
 
+fn ds_ask_receiver(ast List<List<int>>, src List<List<int>>, locals List<List<int>>, meta List<List<int>>, arena List<List<int>>, tasks List<List<int>>, task_arena List<List<int>>, row int, callee Str) bool {
+    if (!(callee.len() > 4 && callee.slice(callee.len() - 4, callee.len()) == ".ask")) { return false }
+    let receiver = ds_trim(callee.slice(0, callee.len() - 4).clone())
+    if (receiver.len() > 11 && receiver.slice(0, 11) == "Task.spawn(") { return true }
+    let ty = ds_record_field_type(ast, src, locals, meta, arena, row, receiver.clone())
+    if (ty == "TaskRef" || (ty.len() > 8 && ty.slice(0, 8) == "TaskRef<")) { return true }
+    let decl = ds_local_binding(ast, src, locals, row, receiver.clone())
+    return decl < 0 && ds_lookup_kv(tasks, task_arena, receiver) == "1"
+}
+
 fn ds_infer_future_inner(
     pg List<int>,
     ast List<List<int>>,
@@ -791,38 +801,39 @@ fn ds_infer_future_inner(
     locals List<List<int>>,
     fvar_meta List<List<int>>,
     fvar_sarena List<List<int>>,
-    tmsg_meta List<List<int>>,
-    tmsg_sarena List<List<int>>
+    task_meta List<List<int>>,
+    task_sarena List<List<int>>
 ) Str {
     let raw = ds_strip_outer_parens(receiver)
     let lk = ds_local_future(ast, src, locals, fvar_meta, fvar_sarena, expr_n, raw.clone())
     if (lk.len() > 0) { return lk }
-    // Check call callee: foo(...) -> afn_meta
-    let pf = child_with_kind(pg, ast, links, expr_n, "postfix-expr")
-    var target_pf = expr_n
-    if (pf >= 0) { target_pf = pf }
-    let head = first_child(links, target_pf)
+    // Consult function signatures only when the receiver is a call. A bare
+    // name can bind to a local record even when an async function shares it.
+    let head = first_child(links, expr_n)
     if (head >= 0) {
-        let htxt = ds_trim(span_text(src, start_of(ast, head), end_of(ast, head)))
-        let fret = ds_lookup_kv(afn_meta, afn_sarena, htxt.clone())
-        if (fret.len() > 0) { return fret }
-        // Check h.ask(...) -> tmsg_meta
-        let recv_msg = ds_lookup_kv(tmsg_meta, tmsg_sarena, htxt.clone())
-        if (recv_msg.len() > 0) { return recv_msg }
+        var call = ds_descendant_call(pg, ast, links, head)
+        let first = first_child(links, head)
+        if (call < 0 && first >= 0 && kind(pg, ast, first) == "lparen") {
+            call = ds_descendant_call(pg, ast, links, next_sibling(links, first))
+        }
+        if (call >= 0 && ds_trim(span_text(src, start_of(ast, call), end_of(ast, call))) == raw.clone()) {
+            let pf = call_postfix(pg, ast, links, call)
+            if (pf >= 0) {
+                let callee = ds_trim(span_text(src, start_of(ast, pf), end_of(ast, pf)))
+                if (ds_local_binding(ast, src, locals, expr_n, callee.clone()) < 0) {
+                    let fret = ds_lookup_kv(afn_meta, afn_sarena, callee.clone())
+                    if (fret.len() > 0) { return fret }
+                }
+                if (ds_ask_receiver(ast, src, locals, fvar_meta, fvar_sarena, task_meta, task_sarena, expr_n, callee)) {
+                    return "int"
+                }
+            }
+        }
     }
-    // Check calls with arguments in the receiver span and indexed Future lists.
+    // Check indexed Future lists.
     var bi = 0
     for (bi < raw.len()) {
         let ch = raw.slice(bi, bi + 1)
-        if (ch == "(") {
-            let callee = ds_trim(raw.slice(0, bi).clone())
-            let fret = ds_lookup_kv(afn_meta, afn_sarena, callee.clone())
-            if (fret.len() > 0) { return fret }
-            if (callee.len() > 4 && callee.slice(callee.len() - 4, callee.len()) == ".ask") {
-                return "int"
-            }
-            break
-        }
         if (ch == "[") {
             let base = ds_trim(raw.slice(0, bi).clone())
             let lv = ds_local_future(ast, src, locals, fvar_meta, fvar_sarena, expr_n, base)
@@ -878,10 +889,11 @@ pub fn desugar_scheduler(
     for (row < total) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let k = kind(pg, ast, row)
-        if (k == "param" || k == "let-stmt" || k == "var-stmt") {
+        let parameter = k == "param" || k == "lambda-param" || k == "auto-lambda-param"
+        if (parameter || k == "let-stmt" || k == "var-stmt") {
             let name_n = child_with_role(pg, ast, links, row, "name")
             if (name_n >= 0) {
-                let scope = ds_local_scope(pg, ast, row, k == "param")
+                let scope = ds_local_scope(pg, ast, row, parameter)
                 if (scope >= 0) {
                     paged_push(locals, row)
                     paged_push(locals, name_n)
@@ -956,13 +968,13 @@ pub fn desugar_scheduler(
                 }
             }
         }
-        if (k == "param" || k == "field-member") {
+        if (parameter || k == "field-member") {
             let nm_n = child_with_role(pg, ast, links, row, "name")
             let ty_n = child_with_role(pg, ast, links, row, "ty")
             if (nm_n >= 0 && ty_n >= 0) {
                 let pnm = spelling(src, ast, nm_n)
                 let pty = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
-                if (k == "param") {
+                if (parameter) {
                     ds_put_kv(fvar_meta, fvar_sarena, "#type:" + from_int(row), pty.clone())
                 } else {
                     var owner = parent(ast, row)
@@ -978,7 +990,7 @@ pub fn desugar_scheduler(
                 if (pty.len() > 8 && pty.slice(0, 8) == "TaskRef<") {
                     ds_put_kv(tvar_meta, tvar_sarena, pnm.clone(), "TaskRef")
                 } else {
-                    if (k == "param" && pty.len() > 7 && pty.slice(0, 7) == "Future<") {
+                    if (parameter && pty.len() > 7 && pty.slice(0, 7) == "Future<") {
                     let inner_t = ds_trim(pty.slice(7, pty.len() - 1).clone())
                     ds_put_kv(fvar_meta, fvar_sarena, from_int(row), inner_t)
                 }
@@ -1002,6 +1014,7 @@ pub fn desugar_scheduler(
                     }
                 }
                 if ((vtxt.len() > 11 && vtxt.slice(0, 11) == "Task.spawn(") || (vtxt.len() > 21 && vtxt.slice(0, 21) == "__sched_spawn(\"__task")) {
+                    ds_put_kv(fvar_meta, fvar_sarena, "#type:" + from_int(row), "TaskRef")
                     // Extract task name from first string arg
                     var q1 = 11
                     var prefix_strip = 0
@@ -1033,10 +1046,10 @@ pub fn desugar_scheduler(
                         let cname = ds_trim(vtxt.slice(0, pi).clone())
                         let call_n = ds_descendant_call(pg, ast, links, val_n)
                         let af = ds_lookup_kv(afn_meta, afn_sarena, cname.clone())
-                        if (call_n >= 0 && af.len() > 0) {
+                        if (call_n >= 0 && af.len() > 0 && ds_local_binding(ast, src, locals, row, cname.clone()) < 0) {
                             ds_put_kv(fvar_meta, fvar_sarena, from_int(row), af)
                         } else {
-                            if (call_n >= 0 && cname.len() >= 4 && cname.slice(cname.len() - 4, cname.len()) == ".ask") {
+                            if (call_n >= 0 && ds_ask_receiver(ast, src, locals, fvar_meta, fvar_sarena, task_meta, task_sarena, row, cname.clone())) {
                                 ds_put_kv(fvar_meta, fvar_sarena, from_int(row), "int")
                             }
                         }
@@ -1343,7 +1356,7 @@ pub fn desugar_scheduler(
                     let member = child_with_role(pg, ast, links, step, "member")
                     if (member >= 0 && spelling(src, ast, member) == "wait" && !(method_call && step_idx == steps.len() - 1)) {
                         let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, step)))
-                        let iret = ds_infer_future_inner(pg, ast, links, src, row, recv_txt.clone(), afn_meta, afn_sarena, locals, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
+                        let iret = ds_infer_future_inner(pg, ast, links, src, row, recv_txt.clone(), afn_meta, afn_sarena, locals, fvar_meta, fvar_sarena, task_meta, task_sarena)
                         if (iret.len() > 0) {
                             let h = ds_await_helper_name(iret)
                             ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, step), h + "(" + recv_txt + ")", fuel, deadline)
