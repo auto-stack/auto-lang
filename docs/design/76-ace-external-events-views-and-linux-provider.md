@@ -469,3 +469,50 @@ bindgen 24例（新增2例）通过；回归全绿。
 - 格式健康：全部新建`.rs`文件（`foreign-contract/src/view.rs`、`av/tests/p1007_foreign_views.rs`、`a2x-rust/tests/p1007_foreign_views_a2r.rs`）经`rustfmt`后`--check`为0漂移；全部修改文件（`av.rs` 50、`host.rs` 3、`av-core/platform_io.rs` 56、`foreign_exec.rs` 0、`foreign-contract/lib.rs` 0、`rust_import.rs` 0、`rt.rs` 0、`foreign_resources.rs` 0、`core/platform_io.rs` 0、`foreign_source.rs` 27、`native/platform_io.rs` 6）保持或低于基线`ff5b996c4a`漂移数，已修复`resolve.rs:28218`及`host.rs:334`/`av.rs:810`/`platform_io.rs:10552`引入的4处格式漂移并在修复后重跑全部11项测试通过。
 - 编译与代码健康：移除`OwnerBacking::generation`未使用字段警告后，所有改动文件与新增测试零新增编译警告；`git diff ff5b996c4a`扫描无调试打印、无冲突标记、无临时workaround；6条生命周期路径全部锁外释放且只触发一次。
 - 下一步按r8顺序进`T-C02`（真实provider线程通过`ace_port_complete`与有界订阅队列异步发布完成）。
+
+## 12. T-C02 实施与独立复审（2026-12-08）
+
+**实现**（分支提交`9819a78c77`，基面`a9eebef192`）：打通真实provider OS线程通过`AceEventHostCtx` / `ace_port_complete*`与有界订阅队列异步完成端口，同时保持既有同步跨线程回调桥具名拒绝（`i64::MIN`）不变。关闭`D-1007-07`（真实cdylib管线上`Unit`完成后恢复一次）与C01复审遗留项`F4`（`ctx`不再写死`0`）。
+
+### 12.1 ABI与分层改动
+
+| 层 | 改动 |
+|---|---|
+| `ace-foreign-contract` | `view.rs`新增`ViewReleaseReason::DroppedOverflow`；新增`event_host.rs`并在`lib.rs`导出：`AceEventHostCtx`（`#[repr(C)]`，`EVENT_HOST_MAGIC = 0x4143_4545_5654_0001`、`EVENT_HOST_VERSION = 1`、`host_id`与7个函数指针）、`SubOverflowPolicy`（`DropOldest`/`DropNewest`）、`validate_event_host_ctx`（拒绝0、零页、未对齐及错误magic/version）、完成处置码与订阅推入码 |
+| `auto-bindgen` | 新增`crates/auto-bindgen/src/event_shim_prelude.rs`，仅在manifest含`Event`/`EventUnit`/`EventView`函数时随`generate_shim`发出（保持非事件F0 shim字节与摘要不变）。提供`ace_port_complete` / `_i32` / `_status` / `_unit` / `_view`及`ace_sub_open` / `_push_i32` / `_push_view` / `_recv_bind` / `_close`无链接符号依赖封装，对无效`ctx`调用`*_view`时先释放`owner` 1次再返回`-1` |
+| `ace-av-core` | `foreign_exec.rs`新增`EventSubTable`（有界`VecDeque`、`DropOldest`/`DropNewest`、非嵌套锁、锁外调用`release`与`ports`/`views`）、`AV_EVENT_HOSTS`进程固定注册表与7个`catch_unwind`回调、导出`#[no_mangle] pub extern "C" fn ace_port_complete`；接入`ForeignStubTable::{new, start_event, bump_generation, Drop}`，传真实`event_host_ctx`给`start(...)`。同时修复`PortRegistryInner::complete`：事件端口在发布后尚未被`take_event`消费前再次完成现按`cancelled = open.released || (event && published.contains_key(&port))`直接判`DropLate`而不覆盖原完成 |
+| `ace-a2x-rust` | `sched_rt.txt`新增同构`A2xEventHostCtx`、静态`A2X_EVENT_HOST_CTX`、`A2xSubTable`及7个回调；`a2x_sched_event_start`改为传入`A2X_EVENT_HOST_CTX`指针；`a2x_sched_drain`在`a2x_view_advance_generation`前先执行`a2x_sub_close_all()`；导出`ace_port_complete`并保留`ace_a2r_port_complete` |
+
+### 12.2 有界订阅队列与释放矩阵
+
+全部订阅生命周期与异步视图完成路径均在退出内部`Mutex`后触发`release(owner)`且仅释放一次：
+
+| 场景 | 行为与释放 |
+|---|---|
+| `DropOldest`满队推入视图 | 驱逐队首旧视图并计数`dropped_count += 1`，释放锁后通过`ViewReleaseReason::DroppedOverflow`释放被驱逐视图1次 |
+| `DropNewest`满队推入视图 | 拒绝新视图、保持队内已有帧、释放锁后直接调用新视图`release(owner)` 1次，返回`SUB_PUSH_DROPPED_NEWEST` |
+| 等待端口取消后推入竞态 | 若`waiter_port`已取消，`CompletionPorts::complete` / `complete_event_port`判`DropLate`并即时关闭视图释放1次，返回`SUB_PUSH_DROPPED_CANCELLED` |
+| 会话结束 / `bump_generation` / `sub_close` | 唤醒挂起等待方以错误状态`-2`退出不挂起，排空队列并按`SessionTeardown`释放所有缓存视图1次；之后到达的`ace_port_complete*`/`sub_push_view`返回`DISPOSITION_DROP_LATE`/`SUB_PUSH_CLOSED`且释放传入视图1次、零UAF |
+| 无效/篡改`ctx` | `validate_event_host_ctx`返回`None`，返回`DISPOSITION_INVALID_CTX`（`-1`）并在`*_view`封装内释放传入视图1次 |
+
+### 12.3 定向验证（终稿`9819a78c77`重跑11项全绿）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-foreign-contract` | 59 lib＋3 conformance通过/0失败（含`event_host_ctx_layout_and_validation`） |
+| `cargo test -j 2 --manifest-path Cargo.toml -p auto-bindgen` | 26通过/0失败（含`event_shim_prelude_emits_only_for_event_manifests`） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av --test p1007_event_provider_threads` | 5通过/0失败（跨线程同步回调仍返回`i64::MIN`且0次进入Auto、`ForeignStubTable` Drop后迟到释放1次、`DropOldest`/`DropNewest`/取消竞态/`bump_generation`、空与篡改`ctx`负控） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance p1007_event` | 14通过/0失败（既有7例＋新增5 AV＋2 A2R真实OS线程cdylib用例：线程`i32`唤醒、`Unit`唤醒＋重复完成判`DropLate`、4 MiB零拷贝视图经线程投递与1次释放、AV `DropOldest`/`DropNewest`、多task并发唤醒、A2R线程`i32`+`Unit`+4 MiB视图、A2R `DropOldest`订阅流） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av --test p1007_foreign_views` | 7通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test p1007_foreign_views_a2r` | 3通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av --test p1007_event_ports` | 18通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test p1007_event_ports_a2r` | 12通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av-core --lib` | 115通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --lib` | 6通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-native --lib -- --skip linux_lang` | 34通过/0失败/8 filtered out（`linux_lang`按2026-11-14 Windows排除Linux裁定跳过） |
+
+### 12.4 独立复审
+
+- 格式健康：全部8个改动与新增`.rs`文件（`rust_import.rs`、`event_shim_prelude.rs`、`event_host.rs`、`view.rs`、`lib.rs`、`foreign_exec.rs`、`p1007_event_provider.rs`、`p1007_event_provider_threads.rs`）`rustfmt --check`均为0 diffs；终稿修改后全部11项测试套件重跑全绿。
+- 锁序与安全健康：复审期间在`EventSubTable::push_view`预检分支捕获1处持有`MutexGuard`时早退调用`release`的隐患，已改为退出作用域锁后释放（移除原`release_and_return`）；全部改动文件与测试零新增编译警告，diff无调试打印或workaround，真实OS线程在cdylib卸载前均通过`p1007_async_join_all`合流。
+- 下一步按r8顺序进`T-C04`（Linux `dlopen` provider装载、facade `cfg`放宽、`ac-build` Linux产物与Aunix VM验证）。
