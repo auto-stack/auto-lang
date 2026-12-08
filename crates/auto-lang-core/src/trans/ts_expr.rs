@@ -427,7 +427,7 @@ impl TypeScriptTrans {
             }
 
             // Plan 124: Await expression
-            Expr::Await { expr } => {
+            Expr::Await { expr, .. } => {
                 sink.body.write(b"(await ")?;
                 self.expr(expr, sink)?;
                 sink.body.write(b")")?;

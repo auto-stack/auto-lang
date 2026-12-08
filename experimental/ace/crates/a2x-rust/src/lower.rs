@@ -2215,7 +2215,16 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 }
                 // PLAN-967 (AXR0): a foreign callee bridges through the
                 // generated wrapper (same shim exports; A2xResult shape).
-                if self.view.foreign_by_def(target_id).is_some() {
+                if let Some(decl) = self.view.foreign_by_def(target_id) {
+                    if decl.is_event() && !self.view.has_sched_ops() {
+                        return Err(A2xReject::new(
+                            "a2r.foreign-unsupported",
+                            format!(
+                                "foreign event entry `{}` requires a scheduler module",
+                                decl.name
+                            ),
+                        ));
+                    }
                     return self.lower_foreign_call_expr(target_id, &eval_args, out);
                 }
                 // PLAN-1103: AGE resource/value constructors on the package
@@ -2773,6 +2782,7 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 VTy::I32 => "a2x_un_i",
                 VTy::Bool => "a2x_un_b",
                 VTy::Str | VTy::StrOwned => "a2x_un_s",
+                VTy::Unit => "a2x_un_unit",
                 _ => "a2x_un_i",
             };
             RExpr::PlainCall {

@@ -49,6 +49,9 @@ mod resource;
 mod resource_recovery;
 #[path = "cases/sys973_av_foreign.rs"]
 mod sys973_av_foreign;
+// PLAN-1007 T-C01 (C01-AV part 2c): an event provider through the real pipeline.
+#[path = "cases/p1007_event_provider.rs"]
+mod p1007_event_provider;
 
 #[path = "cases/out_frame_1064.rs"]
 mod out_frame_1064;

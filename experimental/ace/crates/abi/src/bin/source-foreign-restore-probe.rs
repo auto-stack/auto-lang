@@ -1,12 +1,17 @@
 //! Bounded feasibility process for a genuine no-warmup restart. Formal
 //! TestCase recipe/certificate routing belongs to the worker adapter.
+#[cfg(windows)]
 use ace_abi::source_foreign::{
     read_pointer_identity, CurrentAuthority, Edit as PublicationEdit, Session, Stored, Target,
 };
+#[cfg(windows)]
 use ace_foreign_contract::manual::{HostAuthority, ManualManifest, SOURCE_CAP};
+#[cfg(windows)]
 use serde::Deserialize;
+#[cfg(windows)]
 use std::path::PathBuf;
 
+#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
@@ -19,18 +24,21 @@ struct Request {
     output: PathBuf,
     edits: Vec<Edit>,
 }
+#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Edit {
     Body(BodyEdit),
     Foreign(ForeignEdit),
 }
+#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BodyEdit {
     owner: String,
     declaration: String,
 }
+#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ForeignEdit {
@@ -38,6 +46,7 @@ struct ForeignEdit {
     foreign_provider: PathBuf,
     source: Option<String>,
 }
+#[cfg(windows)]
 fn main() {
     let result = run();
     match result {
@@ -48,12 +57,19 @@ fn main() {
         }
     }
 }
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("source-foreign-restore-probe is only supported on Windows");
+    std::process::exit(1);
+}
+#[cfg(windows)]
 fn read(path: &std::path::Path, limit: u64) -> Result<Vec<u8>, String> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > limit {
         return Err("source938.probe-input-budget".into());
     }
     std::fs::read(path).map_err(|e| e.to_string())
 }
+#[cfg(windows)]
 fn run() -> Result<serde_json::Value, String> {
     ace_core::link::enter_self_containment()?;
     let args: Vec<_> = std::env::args().skip(1).collect();

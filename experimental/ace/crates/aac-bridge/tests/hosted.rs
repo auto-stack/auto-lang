@@ -1538,7 +1538,7 @@ task Delay {
 }
 fn main() int {
     let h = Task.spawn("Delay", 2)
-    return await h.ask(7)
+    return h.ask(7).wait
 }
 "#,
         "d_main",

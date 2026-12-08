@@ -17,6 +17,8 @@ pub const GRAMMAR_SCHEMA_VERSION: u32 = 2;
 /// 5：PLAN-979 增加规则诊断标签表（构造级 "unexpected token in …" 诊断）；
 /// 4 已增加上下文名称表与 `Atom::CtxName`（槽位限定拼写识别）。
 pub const PROGRAM_CODEC_VERSION: u16 = 5;
+/// Schema v2 / Scanner v3 / Parser v4 扩展 codec（大小写无关字面量、多字符字符串、容器 @reuse、缩进栈）。
+pub const PROGRAM_CODEC_VERSION_V2: u16 = 6;
 
 pub type RuleId = u32;
 pub type TokenId = u32;
@@ -86,6 +88,14 @@ pub enum Matcher {
     },
     /// 字符串字面量：引号字节、是否支持 `\` 转义（跨块/跨行状态恢复）。
     StringLit { quote: u8, escape: bool },
+    /// 大小写不敏感固定字面量（v2 scanner 扩展）。
+    LiteralIgnoreCase(String),
+    /// 多字符开闭定界字符串字面量，支持跨行与可选 `\` 转义（v2 scanner 扩展）。
+    DelimitedString {
+        start: String,
+        end: String,
+        escape: bool,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -121,6 +131,8 @@ pub struct RuleSpec {
     /// （sync ∪ first(rule)），产出 missing + error 子节点后"成功"返回
     /// （PLAN-787 §5.3 声明级恢复）。
     pub recover: bool,
+    /// 容器元素级增量复用标记（v2 parser 扩展）：非 Error/Missing 子树可按边界局部复用。
+    pub reuse: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -253,6 +265,17 @@ pub struct OutlineSpec {
     pub params_field: Option<String>,
 }
 
+/// 缩进敏感语言配置（v2 scanner 扩展：确定性 INDENT/DEDENT/NEWLINE 注入）。
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct IndentSpec {
+    pub newline: TokenId,
+    pub indent: TokenId,
+    pub dedent: TokenId,
+    pub ws: TokenId,
+    pub comment: Option<TokenId>,
+    pub tab_width: u8,
+}
+
 /// 编译产物：完整语法程序。所有 kind 命名空间：
 /// token kind = `TOKEN_KIND_BASE + token_id`；rule kind = `RULE_KIND_BASE + rule_id`；
 /// 元节点（ERROR/MISSING）在高位。
@@ -277,6 +300,7 @@ pub struct GrammarProgram {
     pub newline: NewlinePolicy,
     pub recovery: RecoverySpec,
     pub outline: Option<OutlineSpec>,
+    pub indent: Option<IndentSpec>,
     pub identity: PackageIdentity,
 }
 
@@ -333,6 +357,18 @@ impl GrammarProgram {
     /// 规范二进制（身份计算与持久化共用同一布局，PROGRAM_CODEC_VERSION 前缀）。
     pub fn canonical_bytes(&self) -> Vec<u8> {
         crate::program_codec::encode_canonical(self)
+    }
+
+    /// 是否使用 schema v2 / scanner v3 / parser v4 扩展特性。
+    pub fn uses_v2_extensions(&self) -> bool {
+        self.indent.is_some()
+            || self.rules.iter().any(|r| r.reuse)
+            || self.scanner.rules.iter().any(|r| {
+                matches!(
+                    r.matcher,
+                    Matcher::LiteralIgnoreCase(_) | Matcher::DelimitedString { .. }
+                )
+            })
     }
 
     /// 引用命名空间准入（PLAN-1029 ADM-02）：在授信/FirstSets/parse 消费前
@@ -501,6 +537,23 @@ impl GrammarProgram {
         for t in &self.recovery.sync {
             if (*t as usize) >= n_tok {
                 return Err(bad_tok("recovery sync", *t));
+            }
+        }
+        if let Some(ind) = &self.indent {
+            for (label, tok) in [
+                ("indent newline", ind.newline),
+                ("indent indent", ind.indent),
+                ("indent dedent", ind.dedent),
+                ("indent ws", ind.ws),
+            ] {
+                if (tok as usize) >= n_tok {
+                    return Err(bad_tok(label, tok));
+                }
+            }
+            if let Some(c) = ind.comment {
+                if (c as usize) >= n_tok {
+                    return Err(bad_tok("indent comment", c));
+                }
             }
         }
         Ok(())

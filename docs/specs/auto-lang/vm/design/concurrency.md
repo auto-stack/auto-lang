@@ -21,7 +21,8 @@ AutoVM 的任务系统、Tokio M:N 调度、actor 消息路由、async/await、c
 ### Actor 消息（四阶段模型，design/05 §Concurrency）
 
 - Phase 1 静态 `task` 块 + 隐式 mailbox；`TaskSystem.start()` 把主线程交给调度器（task_system.rs: TaskRegistry/TaskInstance/TaskHandle）。
-- Phase 2 `~T` 异步蓝图、`.await`、`ask/reply` 经隐式 oneshot；plan-224 落地 `TaskSystem.run` 同步桥与 AWAIT_FUTURE 重入执行，`FutureValue`（engine.rs:316）登记挂起 future。
+- Phase 2 `~T` 异步蓝图、`.wait`、`ask/reply` 经隐式 oneshot；plan-224 落地 `TaskSystem.run` 同步桥与 AWAIT_FUTURE 重入执行，`FutureValue`（engine.rs:316）登记挂起 future。
+  已知的 Future 走 `AWAIT_FUTURE`（0xC1）。静态类型不足以区分等待与字段时，`WAIT_PROPERTY`（0xCD）读取接收者一次，再把 Future 交给同一等待指令，或按普通字段读取对象的 `wait`。无 `wait` 字段的标量和普通对象字面量报告具名错误。旧字节码仍使用原有 `AWAIT_FUTURE`。
 - Phase 3 `on` 块隐式 union、`on(ctx)` 显式 MessageContext（message_context.rs）、字面量/类型捕获/guard 由 `pattern_matcher.rs` 路由；`TaskHandlerTable`（task_handler.rs）把消息模式映射到字节码地址，`ctx.reply()` 走 FFI shim + oneshot。
 - Phase 4 `.go` 后缀派发到后台 worker（SPAWN_GO，plan-127），PC 上映射 `tokio::spawn`。
 

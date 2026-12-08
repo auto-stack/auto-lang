@@ -10,7 +10,7 @@
 //!   不覆盖当前根/诊断（V-08 事件屏障复现，不靠 sleep）。
 
 use crate::cst::CstTree;
-use crate::lexer::{CompiledScanner, LexDiag, ScanCheckpoint, Token};
+use crate::lexer::{CompiledScanner, LexDiag, LexOutput, ScanCheckpoint, Token};
 use crate::parse::{
     parse_ordinary_edit, parse_snapshot_measured, parse_tokens_with_graft, SnapshotTokenText,
 };
@@ -289,7 +289,7 @@ pub fn incremental_reparse(
         let ctx = SnapshotTokenText(new_snap);
         let ctx = contextual.then_some(&ctx as &dyn crate::parse::CtxTokenText);
         let (out, scanned) = parse_snapshot_measured(p, cs, new_snap, budget, ctx)?;
-        let reparsed_decls = out.tree.decls.len();
+        let reparsed_decls = out.tree.decls.len().max(out.tree.reparsed_reuse_units);
         Ok(IncrementalResult {
             tree: out.tree,
             tokens: out.tokens,
@@ -309,23 +309,30 @@ pub fn incremental_reparse(
         return cold(FallbackReason::ContextualLineText, 0);
     }
     // 1) token splice（失败 → 记录原因的全文 fresh 回退，结果与 fresh 一致）。
-    let sp = match incremental_lex_with_policy(
-        p,
-        cs,
-        &old.tokens,
-        old_snap,
-        new_snap,
-        edits,
-        contextual,
-    ) {
-        Ok(sp) => sp,
-        Err(reason) => return cold(reason, 0),
+    let (sp, indent_lex_diags) = if p.indent.is_some() {
+        let new_lex = crate::lexer::lex_all(p, cs, new_snap)?;
+        let diags = new_lex.diags.clone();
+        let sp = compute_indent_splice(&old.tokens, new_lex, edits);
+        (sp, diags)
+    } else {
+        match incremental_lex_with_policy(
+            p,
+            cs,
+            &old.tokens,
+            old_snap,
+            new_snap,
+            edits,
+            contextual,
+        ) {
+            Ok(sp) => (sp, Vec::new()),
+            Err(reason) => return cold(reason, 0),
+        }
     };
 
     // 2) 受影响字节区（旧坐标）：checkpoint..对齐点。
     let first_edit_start = edits.first().map(|e| e.start).unwrap_or(0);
-    let cp_off = if sp.old_base < old.tokens.len() {
-        old.tokens[sp.old_base].start
+    let cp_off = if sp.prefix_len < old.tokens.len() {
+        old.tokens[sp.prefix_len].start
     } else {
         old_snap.len()
     };
@@ -337,41 +344,92 @@ pub fn incremental_reparse(
     let affected_lo = first_edit_start.min(cp_off);
     let affected_hi = edits.last().map(|e| e.end).unwrap_or(0).max(converge_old);
 
-    // 3) 嫁接候选：不与受影响区相交的旧声明。
-    use crate::parse::GraftCandidate;
+    // 3) 嫁接候选：不与受影响区相交的旧声明 + 容器元素级 `@reuse` 候选。
+    use crate::parse::{GraftCandidate, ReuseCandidate};
     use std::collections::HashMap;
+    let has_err_subtree = |root_node: u32| -> bool {
+        let mut stack = vec![root_node];
+        while let Some(n) = stack.pop() {
+            let nd = old.tree.node(n);
+            if nd.flags & (crate::cst::FLAG_ERROR | crate::cst::FLAG_MISSING) != 0 {
+                return true;
+            }
+            for &c in old.tree.children(n).iter().rev() {
+                stack.push(c);
+            }
+        }
+        false
+    };
+    let token_span_for = |origin: u64, end_byte: u64, node: u32| -> Option<(usize, usize)> {
+        let mut lo = old.tokens.partition_point(|t| t.start < origin);
+        if p.indent.is_some() {
+            let first_kind = first_token_leaf_kind(p, &old.tree, node);
+            while lo < old.tokens.len() {
+                let t = old.tokens[lo];
+                if t.start == origin && t.end == origin && first_kind != Some(t.token) {
+                    lo += 1;
+                } else {
+                    break;
+                }
+            }
+            let cnt = count_token_leaves(p, &old.tree, node);
+            let hi = lo + cnt;
+            if cnt == 0 || hi > old.tokens.len() {
+                return None;
+            }
+            Some((lo, hi))
+        } else {
+            let hi = old.tokens.partition_point(|t| t.start < end_byte);
+            if lo < hi && hi <= old.tokens.len() {
+                Some((lo, hi))
+            } else {
+                None
+            }
+        }
+    };
     let mut by_old_tok: HashMap<usize, GraftCandidate> = HashMap::new();
     for d in &old.tree.decls {
         let (s, e) = old.tree.abs_range(d.node);
         if e > affected_lo && s < affected_hi {
             continue; // 相交 → 重解析
         }
-        // 含 error/missing 节点的声明也重解析：子树可拷贝，但诊断 Vec 不随
-        // 嫁接转移——重验证使 fresh 与增量的诊断集一致（round5 差分实测）。
-        let mut has_err = false;
-        let mut stack = vec![d.node];
-        while let Some(n) = stack.pop() {
-            let nd = old.tree.node(n);
-            if nd.flags & (crate::cst::FLAG_ERROR | crate::cst::FLAG_MISSING) != 0 {
-                has_err = true;
-                break;
-            }
-            for &c in old.tree.children(n).iter().rev() {
-                stack.push(c);
-            }
-        }
-        if has_err {
+        if has_err_subtree(d.node) {
             continue;
         }
-        // 声明 token 范围：起点用 DeclUnit.origin（帧 cover_from，**含前导
-        // trivia**——嫁接检查点在 leading trivia 上，语义 span 起点会对不上键）；
-        // 尾点用语义 span 尾（尾部 trivia 归下一单元）。
-        let lo = old.tokens.partition_point(|t| t.start < d.origin);
-        let hi = old.tokens.partition_point(|t| t.start < e);
+        let Some((lo, hi)) = token_span_for(d.origin, e, d.node) else {
+            continue;
+        };
+        if !(hi <= sp.prefix_len || lo >= sp.old_base) {
+            continue;
+        }
         by_old_tok.insert(
             lo,
             GraftCandidate {
                 decl: *d,
+                tok_lo: lo,
+                tok_hi: hi,
+            },
+        );
+    }
+    let mut reuse_candidates: HashMap<(RuleId, usize), ReuseCandidate> = HashMap::new();
+    for u in &old.tree.reuse_units {
+        let (s, e) = old.tree.abs_range(u.node);
+        if e > affected_lo && s < affected_hi {
+            continue;
+        }
+        if has_err_subtree(u.node) {
+            continue;
+        }
+        let Some((lo, hi)) = token_span_for(u.origin, e, u.node) else {
+            continue;
+        };
+        if !(hi <= sp.prefix_len || lo >= sp.old_base) {
+            continue;
+        }
+        reuse_candidates.insert(
+            (u.rule, lo),
+            ReuseCandidate {
+                unit: *u,
                 tok_lo: lo,
                 tok_hi: hi,
             },
@@ -383,14 +441,17 @@ pub fn incremental_reparse(
         .iter()
         .map(|e| (e.end, e.insert.len() as i64 - (e.end - e.start) as i64))
         .collect();
-    let graft = (!by_old_tok.is_empty()).then_some(crate::parse::GraftInput {
-        old_tree: &old.tree,
-        new_base: sp.new_base,
-        old_base: sp.old_base,
-        prefix_len: sp.prefix_len,
-        candidates: by_old_tok,
-        shifts,
-    });
+    let graft = (!by_old_tok.is_empty() || !reuse_candidates.is_empty()).then_some(
+        crate::parse::GraftInput {
+            old_tree: &old.tree,
+            new_base: sp.new_base,
+            old_base: sp.old_base,
+            prefix_len: sp.prefix_len,
+            candidates: by_old_tok,
+            reuse_candidates,
+            shifts,
+        },
+    );
     let has_graft = graft.is_some();
     let out = if contextual {
         let Some(out) = parse_ordinary_edit(p, cs, new_snap, sp.tokens, budget, graft)? else {
@@ -398,15 +459,19 @@ pub fn incremental_reparse(
         };
         out
     } else {
-        parse_tokens_with_graft(p, sp.tokens, Vec::new(), budget, graft)?
+        parse_tokens_with_graft(p, sp.tokens, indent_lex_diags, budget, graft)?
     };
     // 复用计量 = 实际嫁接（共享采纳）次数（F787-R1-04：候选命中才算，
     // 未命中的声明被重解析——如实计数）。
     let reused_actual = out.grafted_decls;
     let reparsed_actual = if has_graft {
-        old.tree.decls.len().saturating_sub(reused_actual)
+        if old.tree.decls.is_empty() && !old.tree.reuse_units.is_empty() {
+            out.tree.reparsed_reuse_units
+        } else {
+            old.tree.decls.len().saturating_sub(reused_actual)
+        }
     } else {
-        out.tree.decls.len()
+        out.tree.decls.len().max(out.tree.reparsed_reuse_units)
     };
     Ok(IncrementalResult {
         tree: out.tree,
@@ -417,6 +482,94 @@ pub fn incremental_reparse(
         reused_decls: reused_actual,
         fallback: None,
     })
+}
+
+fn compute_indent_splice(old_tokens: &[Token], new_lex: LexOutput, edits: &[Edit]) -> Splice {
+    let first_edit_start = edits.first().map(|e| e.start).unwrap_or(0);
+    let mut prefix_len = 0usize;
+    while prefix_len < old_tokens.len() && prefix_len < new_lex.tokens.len() {
+        let o = &old_tokens[prefix_len];
+        let n = &new_lex.tokens[prefix_len];
+        if o.end > first_edit_start {
+            break;
+        }
+        if o.token == n.token && o.start == n.start && o.end == n.end && o.error == n.error {
+            prefix_len += 1;
+        } else {
+            break;
+        }
+    }
+    let mut old_base = old_tokens.len();
+    let mut new_base = new_lex.tokens.len();
+    if edits.len() == 1 {
+        let e = &edits[0];
+        let delta = e.insert.len() as i64 - (e.end - e.start) as i64;
+        while old_base > prefix_len && new_base > prefix_len {
+            let o = &old_tokens[old_base - 1];
+            let n = &new_lex.tokens[new_base - 1];
+            if o.start < e.end {
+                break;
+            }
+            if o.token == n.token
+                && o.error == n.error
+                && (o.start as i64 + delta) == n.start as i64
+                && (o.end as i64 + delta) == n.end as i64
+            {
+                old_base -= 1;
+                new_base -= 1;
+            } else {
+                break;
+            }
+        }
+    }
+    Splice {
+        tokens: new_lex.tokens,
+        new_base,
+        old_base,
+        prefix_len,
+        rescan_bytes: new_lex.scanned_bytes,
+    }
+}
+
+fn first_token_leaf_kind(p: &GrammarProgram, tree: &CstTree, root: u32) -> Option<TokenId> {
+    let tok_end = TOKEN_KIND_BASE + p.tokens.len() as u32;
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if tree.child_count(n) == 0 {
+            let nd = tree.node(n);
+            if (nd.flags & crate::cst::FLAG_MISSING) == 0
+                && (TOKEN_KIND_BASE..tok_end).contains(&nd.kind)
+            {
+                return Some(nd.kind - TOKEN_KIND_BASE);
+            }
+        } else {
+            for &c in tree.children(n).iter().rev() {
+                stack.push(c);
+            }
+        }
+    }
+    None
+}
+
+fn count_token_leaves(p: &GrammarProgram, tree: &CstTree, root: u32) -> usize {
+    let tok_end = TOKEN_KIND_BASE + p.tokens.len() as u32;
+    let mut count = 0usize;
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if tree.child_count(n) == 0 {
+            let nd = tree.node(n);
+            if (nd.flags & crate::cst::FLAG_MISSING) == 0
+                && ((TOKEN_KIND_BASE..tok_end).contains(&nd.kind) || nd.kind == KIND_ERROR)
+            {
+                count += 1;
+            }
+        } else {
+            for &c in tree.children(n).iter().rev() {
+                stack.push(c);
+            }
+        }
+    }
+    count
 }
 
 /// 迟到/取消结果的版本化发布（V-08）。

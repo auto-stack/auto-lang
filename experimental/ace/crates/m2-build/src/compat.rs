@@ -46,10 +46,17 @@ impl TargetAxis {
                 endianness: "little".into(),
             }
         } else {
+            let env = if cfg!(target_env = "gnu") {
+                "gnu"
+            } else if cfg!(target_env = "musl") {
+                "musl"
+            } else {
+                std::env::consts::FAMILY
+            };
             Self {
                 os: std::env::consts::OS.into(),
                 arch: std::env::consts::ARCH.into(),
-                env: std::env::consts::FAMILY.into(),
+                env: env.into(),
                 bits: (std::mem::size_of::<usize>() * 8) as u32,
                 endianness: if cfg!(target_endian = "little") {
                     "little".into()
@@ -260,4 +267,52 @@ pub fn check_compatibility(
 /// SDK admission when no offer is even present).
 pub fn compat_reject_as_m2(r: CompatRejection) -> M2Reject {
     M2Reject::new(r.code, r.detail)
+}
+
+#[cfg(test)]
+mod linux_compat_1007_tests {
+    use super::*;
+
+    #[test]
+    fn host_axis_is_well_formed_and_glibc_musl_mismatch_is_rejected() {
+        let host = TargetAxis::host();
+        if cfg!(target_os = "linux") && cfg!(target_env = "gnu") {
+            assert_eq!(host.os, "linux");
+            assert_eq!(host.env, "gnu");
+        }
+        let req = ConsumerRequirements {
+            schema: COMPAT_SCHEMA.into(),
+            target: TargetAxis {
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                env: "gnu".into(),
+                bits: 64,
+                endianness: "little".into(),
+            },
+            abi_domain: "sysv64".into(),
+            interface_schema: "ace.foreign.manual/2".into(),
+            required_symbols: vec![],
+            semantic_owner: "rust/f0_text".into(),
+            threading: "single".into(),
+            runtime_dependencies: vec!["libc.so.6".into()],
+        };
+        let musl_offer = ProviderOffer {
+            target: TargetAxis {
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                env: "musl".into(),
+                bits: 64,
+                endianness: "little".into(),
+            },
+            abi_domain: req.abi_domain.clone(),
+            interface_schema: req.interface_schema.clone(),
+            offered_symbols: vec![],
+            semantic_owner: req.semantic_owner.clone(),
+            threading: req.threading.clone(),
+            runtime_dependencies: req.runtime_dependencies.clone(),
+        };
+        let err = check_compatibility(&req, &musl_offer).unwrap_err();
+        assert_eq!(err.code, "m2build.compat.target-env");
+        assert_eq!(err.axis, "target.env");
+    }
 }

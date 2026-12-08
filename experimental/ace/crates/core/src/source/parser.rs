@@ -3691,28 +3691,21 @@ impl<'s> Parser<'s> {
                         let closure = self.closure_expr(true)?;
                         vals.push(closure);
                     }
-                    // PLAN-968: `await <expr>` / `go <expr>` prefix
-                    // operators - scheduler surface only; every other
-                    // profile keeps the historical rejection.
-                    Tok::Reserved(ref word)
-                        if self.surface.is_scheduler() && (word == "await" || word == "go") =>
-                    {
+                    Tok::Reserved(ref word) if self.surface.is_scheduler() && word == "await" => {
+                        return Err(self.syntax("use `future.wait` to wait for a Future"));
+                    }
+                    Tok::Reserved(ref word) if self.surface.is_scheduler() && word == "go" => {
                         let kw_span = span;
                         let kw_line = line;
                         self.pos += 1;
                         self.last_line = kw_line;
                         // The operand is a complete trailing expression on
-                        // the same line (or any bracketed expression): the
-                        // frozen surface is `await <handle-ask>` / `go <call>`.
+                        // the same line (or any bracketed expression).
                         let inner = self.expr(true)?;
                         let espan = kw_span.join(inner.span);
                         vals.push(Expr {
                             span: espan,
-                            kind: if word == "await" {
-                                ExprKind::Await(Box::new(inner))
-                            } else {
-                                ExprKind::Go(Box::new(inner))
-                            },
+                            kind: ExprKind::Go(Box::new(inner)),
                         });
                     }
                     Tok::Reserved(word) => {

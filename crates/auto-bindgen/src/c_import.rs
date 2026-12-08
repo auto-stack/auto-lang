@@ -3091,6 +3091,7 @@ pub fn to_manual_manifest(
                 .iter()
                 .any(|p| p.is_rec_role(ViewRole::Mut) || p.is_rec_role(ViewRole::Out));
         functions.push(FnFact {
+            completion: None,
             symbol: entry.name.clone(),
             form,
             error_model,

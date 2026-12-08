@@ -17,51 +17,81 @@
 //! * The internal ABI-A–E surfaces of PLAN-774 stay untouched; nothing
 //!   here extends or claims compatibility with them (§1).
 
-#![cfg(windows)]
-
+#[cfg(windows)]
 pub mod bridge;
+#[cfg(windows)]
 pub mod build;
+#[cfg(windows)]
 pub mod cache;
+#[cfg(windows)]
 pub(crate) mod cache_paths;
+#[cfg(windows)]
 pub mod ctool;
+#[cfg(windows)]
 mod ctool_capture;
+#[cfg(windows)]
 mod ctool_dependencies;
+#[cfg(windows)]
 mod ctool_environment;
+#[cfg(windows)]
 mod ctool_output;
+#[cfg(windows)]
 mod ctool_text;
+#[cfg(windows)]
 pub mod decl;
+#[cfg(windows)]
 pub mod descriptor;
+#[cfg(windows)]
 pub mod emit;
+#[cfg(windows)]
 pub mod layout;
+#[cfg(windows)]
 pub mod link;
 /// PLAN-967 T-14: the provider build cache (precise BuildIdentity
 /// over the existing 783 ManagedStore).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod provider_build_cache;
+#[cfg(windows)]
 pub mod resource_provider;
+#[cfg(windows)]
 pub mod run;
 
+#[cfg(windows)]
 pub mod py_session;
 /// PLAN-967 T-03: the F0 certification recipe on the worker transport.
 #[cfg(windows)]
 pub mod rust_f0_worker;
 /// PLAN-967 F0: the Rust provider build unit (frozen source + generated
 /// shim -> one cdylib closure) and its in-process loader.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod rust_provider;
+#[cfg(windows)]
 pub mod semref;
+#[cfg(windows)]
 mod source_crt;
+#[cfg(windows)]
 pub mod source_foreign;
+#[cfg(windows)]
 pub mod source_provider;
+#[cfg(windows)]
 mod source_request_work;
+#[cfg(windows)]
 pub mod source_store;
+#[cfg(windows)]
 mod source_tool_scratch;
+#[cfg(windows)]
 pub mod trace;
+#[cfg(windows)]
 pub mod typed_decl;
+#[cfg(windows)]
 pub mod typed_emit;
+#[cfg(windows)]
 pub mod validate;
+#[cfg(windows)]
 pub mod worker;
+#[cfg(windows)]
 pub mod worker_bridge;
+#[cfg(windows)]
 pub mod worker_source;
 
 /// PLAN-937 CA-D1: the neutral foreign-interface contract shared with

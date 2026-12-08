@@ -334,11 +334,9 @@ pub fn authorize(module: &MirModule, grants: &[String]) -> Result<(), AdmissionE
     // PLAN-1026: the py training lane — console imports on the closures
     // family in a foreign-carrying module (mir_verify's validate covers
     // the structural side; grants still gate every import here).
-    let py_lane_console = module
-        .host_imports
-        .iter()
-        .all(|h| h.symbol.starts_with("auto.console."))
-        && !module.host_imports.is_empty()
+    let py_lane_console = module.host_imports.iter().all(|h| {
+        h.symbol.starts_with("auto.console.") || h.symbol.starts_with("auto.platform.view.")
+    }) && !module.host_imports.is_empty()
         && module.funcs.iter().any(|f| {
             f.blocks.iter().any(|b| {
                 b.instrs

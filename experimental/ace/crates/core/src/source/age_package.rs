@@ -29,8 +29,8 @@ use super::ast::{
 use super::cst::FrontBudget;
 use super::item_tree::{
     compute_handler_store_closure, is_stateless_callback_handler, scan_module_item_tree,
-    scan_package_lazy_hints, stub_untouched_handlers, ComponentSkeleton, ModuleItemTree,
-    TopItemSkeleton,
+    scan_package_lazy_hints, stub_untouched_handlers, stub_views_and_untouched_handlers,
+    ComponentSkeleton, ModuleItemTree, TopItemSkeleton,
 };
 use super::packages::{
     bind_packages_age_mode_filtered, unit_key, PackageModuleInput, PackagedAgeComponent,
@@ -2325,6 +2325,7 @@ pub fn compile_age_package_widget_runtime_lazy(
             let mut stub_keep_by_mod = keep_by_mod.clone();
             add_payload_inference_stub_keeps(&trees, &sources, &mut stub_keep_by_mod);
 
+            let stub_views = !target_message.starts_with("__");
             let stubbed_inputs: Vec<PackageModuleInput> = inputs
                 .iter()
                 .map(|unit| {
@@ -2336,7 +2337,12 @@ pub fn compile_age_package_widget_runtime_lazy(
                                 .into_iter()
                                 .flat_map(|s| s.iter().map(String::as_str))
                                 .collect();
-                            stub_untouched_handlers(&unit.source, tree, &keep_ref)
+                            stub_views_and_untouched_handlers(
+                                &unit.source,
+                                tree,
+                                &keep_ref,
+                                stub_views,
+                            )
                         }
                         None => unit.source.clone(),
                     };
@@ -2584,6 +2590,9 @@ fn compile_age_package_mode_with(
     lazy_hints: Option<&PackageLazyHints>,
     runtime_filter: &WidgetRuntimeFilter,
 ) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
+    let diag = std::env::var_os("AUTO_AV_CACHE_DIAG").is_some();
+    let t_total = std::time::Instant::now();
+    let t0 = std::time::Instant::now();
     // 1) 共享包绑定：包模块面 ∪ AGE 面**一次**解析；可见性/导入/初始化序/
     //    mangle 全部由 960 的绑定器裁定（本模块不重做任何一项）。
     let mut product = bind_packages_age_mode_filtered(
@@ -2602,6 +2611,8 @@ fn compile_age_package_mode_with(
         }
         vec![diagnostic]
     })?;
+    let bind_ms = t0.elapsed().as_millis();
+    let t_post = std::time::Instant::now();
 
     // 2) 兼容闸：旧 `widget` 声明头只在显式开启时准入（同 979 口径）。
     if !alias.is_accept() {
@@ -2701,12 +2712,15 @@ fn compile_age_package_mode_with(
     // PLAN-118：包面 `.to(int)` 解析接枝（与文本谓词接枝同位，独立 helper）。
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
 
+    let post_bind_ms = t_post.elapsed().as_millis();
+    let t_infer = std::time::Instant::now();
     // 4) 唯一 verify：几何域 = text-record（与 979/960 同一条链）。
     // 解析/检查用**本面的真实身份**（AgePackage），与发射一致：AGE 的资源端口、
     // f32 类型表、参数模式等规则都以它为准。此前传 TextRecord 导致"门说 TextRecord、
     // 面规则永不触发"这一类缺陷（端口/ f32 / move 各一次）。
     super::infer::complete(&mut product.bound.program)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let infer_ms = t_infer.elapsed().as_millis();
     // List models, record fields and helpers use the ordinary Auto ownership
     // and collection verifier.
     let auto_type = |ann: &TypeAnn| {
@@ -2792,6 +2806,7 @@ fn compile_age_package_mode_with(
         .iter()
         .map(|s| (s.source.as_str(), s.start))
         .collect();
+    let t_resolve = std::time::Instant::now();
     let (resolved, legacy_numeric_casts) =
         crate::source::age_component::with_f64_literal_texts_multi(&f64_segments, || {
             crate::source::resolve::resolve_age_package(
@@ -2803,8 +2818,11 @@ fn compile_age_package_mode_with(
             )
         })
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let resolve_ms = t_resolve.elapsed().as_millis();
+    let t_tc = std::time::Instant::now();
     crate::source::typecheck_with(&resolved, SourceProfile::AgePackage)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let typecheck_ms = t_tc.elapsed().as_millis();
     // The scalar AGE descriptor has no cast expression. The existing
     // collection descriptor verifies that numeric operation as well.
     let profile = if legacy_numeric_casts {
@@ -2812,6 +2830,7 @@ fn compile_age_package_mode_with(
     } else {
         profile
     };
+    let t_ver = std::time::Instant::now();
     // PLAN-981：AGE 作者面发射（f32 类型表等按本面发射；协议身份仍是包文档）。
     let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
         &resolved,
@@ -2829,6 +2848,7 @@ fn compile_age_package_mode_with(
         crate::verify::verify_text_record_age_elem_view(parts.bundle)
     }
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let verify_hir_ms = t_ver.elapsed().as_millis();
     // 4a-bis) PLAN-981（D-981-MODULE-GLOBAL-A2R）：把绑定器的模块全局事实钉进
     //        CheckedModule——A2R 后端按表消费（符号/可变性/init 链），不从 HIR 猜。
     {
@@ -2856,6 +2876,7 @@ fn compile_age_package_mode_with(
 
     // 4b) PLAN-981（IF-981-REF）：解析 view 里的节点实例引用。可见性判据复用
     //     共享绑定器的 exports/imports 事实；失败即整包具名拒绝（带原模块 span）。
+    let t_rb = std::time::Instant::now();
     let resolved_refs = resolve_refs(&product.bound, &product.age_components)?;
 
     // 5) 从 Checked HIR 读回每条行为的结论（共享 resolver 的判定，不是本层猜的）。
@@ -2869,7 +2890,28 @@ fn compile_age_package_mode_with(
         &resolved_resource_refs,
         &resolved_elements,
         lazy_hints,
+        &product.runtime_components,
     )?;
+    if diag {
+        let mode_str = match runtime_filter {
+            WidgetRuntimeFilter::EagerAll => "eager",
+            WidgetRuntimeFilter::LazyStartup { .. } => "lazy",
+            WidgetRuntimeFilter::SingleHandler { .. } => "single",
+        };
+        eprintln!(
+            "[ace-phase] mode={} items={} bind_ms={} post_bind_ms={} infer_ms={} resolve_ms={} typecheck_ms={} verify_hir_ms={} readback_ms={} total_ms={}",
+            mode_str,
+            product.bound.program.items.len(),
+            bind_ms,
+            post_bind_ms,
+            infer_ms,
+            resolve_ms,
+            typecheck_ms,
+            verify_hir_ms,
+            t_rb.elapsed().as_millis(),
+            t_total.elapsed().as_millis(),
+        );
+    }
 
     Ok(AgePackageCompilation {
         widget_refs: product.widget_refs,
@@ -3655,6 +3697,7 @@ fn read_back_components(
     resource_refs: &std::collections::BTreeMap<(String, String), Vec<AgeResolvedResourceRef>>,
     elements: &std::collections::BTreeMap<(String, String), Vec<AgeSceneElement>>,
     lazy_hints: Option<&PackageLazyHints>,
+    runtime_components: &[AgeWidgetRuntimeComponent],
 ) -> Result<Vec<AgePackageComponent>, Vec<Diagnostic>> {
     let mut out = Vec::new();
     for (node_index, p) in packaged.iter().enumerate() {
@@ -3796,7 +3839,10 @@ fn read_back_components(
                 .map(|f| (f.name.clone(), scene_value_cpu(&f.init)))
                 .collect(),
             public: p.node.public,
-            initialized: state_functions_present(bound, &p.module, &p.node.fields, node_index),
+            initialized: state_functions_present(bound, &p.module, &p.node.fields, node_index)
+                || runtime_components
+                    .iter()
+                    .any(|r| r.node == node_index && r.initialize.is_some()),
             params: p
                 .node
                 .params
@@ -4931,6 +4977,7 @@ pub(crate) fn bind_widget_packages(
     scenario: &super::age_component::ComponentScenario,
     sites: &WidgetSiteTargets,
     available_packages: &std::collections::BTreeSet<&str>,
+    skip_static_views: bool,
 ) -> Result<AgeWidgetRefs, super::packages::PackageDiagnostic> {
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -4942,7 +4989,7 @@ pub(crate) fn bind_widget_packages(
         scenario.instances.max(1),
         sites,
         |site, target| {
-            let properties = site.bind(target, units, &mut signatures)?;
+            let properties = site.bind(target, units, &mut signatures, skip_static_views)?;
             let events = site.bind_events(target)?;
             resolved
                 .entry((
@@ -4981,7 +5028,9 @@ pub(crate) fn bind_widget_packages(
                         && checked_spans.contains(&(function.span.start, function.span.end))));
         }
     }
-    live_view::add_widget_views(components, units, &resolved, entry, scenario)?;
+    if !skip_static_views {
+        live_view::add_widget_views(components, units, &resolved, entry, scenario)?;
+    }
     Ok(resolved)
 }
 
@@ -5499,6 +5548,7 @@ impl WidgetArgumentSite<'_> {
         target: &PackagedAgeComponent,
         units: &mut std::collections::BTreeMap<String, super::packages::PackageSyntax>,
         signatures: &mut std::collections::BTreeSet<(String, String)>,
+        skip_static_views: bool,
     ) -> Result<Vec<AgeWidgetProperty>, super::packages::PackageDiagnostic> {
         use super::age_component::{ComponentEntryValue, ComponentViewItem};
 
@@ -5712,20 +5762,30 @@ impl WidgetArgumentSite<'_> {
                 .program
                 .items;
             if !uses_loop {
-                let mut evaluators = Vec::new();
-                for instance in 0..self.instances {
-                    let symbol = format!("{base}_{instance}");
-                    let (function, _) = make_value(symbol.clone(), instance)?;
-                    items.push(Item::Fn(function));
-                    evaluators.push(symbol);
+                if skip_static_views && !self.component.node.fields.is_empty() {
+                    props.push(AgeWidgetProperty::Value {
+                        name: param.name.clone(),
+                        module: parent.clone(),
+                        evaluators: vec![format!("{base}_0")],
+                        authored_default: false,
+                        runtime_evaluator: None,
+                    });
+                } else {
+                    let mut evaluators = Vec::new();
+                    for instance in 0..self.instances {
+                        let symbol = format!("{base}_{instance}");
+                        let (function, _) = make_value(symbol.clone(), instance)?;
+                        items.push(Item::Fn(function));
+                        evaluators.push(symbol);
+                    }
+                    props.push(AgeWidgetProperty::Value {
+                        name: param.name.clone(),
+                        module: parent.clone(),
+                        evaluators,
+                        authored_default: false,
+                        runtime_evaluator: None,
+                    });
                 }
-                props.push(AgeWidgetProperty::Value {
-                    name: param.name.clone(),
-                    module: parent.clone(),
-                    evaluators,
-                    authored_default: false,
-                    runtime_evaluator: None,
-                });
             } else {
                 // The loop form turns the evaluator's tail into a loop-scoped
                 // expression; a conditional evaluator has no single tail value.
@@ -5739,30 +5799,32 @@ impl WidgetArgumentSite<'_> {
                         expr.span,
                     ));
                 }
-                let (mut function, scope) = make_value(base.clone(), 0)?;
                 let span = expr.span;
-                let Some(Stmt::Return { value, .. }) = function.body.stmts.pop() else {
-                    unreachable!("widget property evaluator must return its value");
-                };
-                function.body.stmts.push(Stmt::ExprStmt { value, span });
-                function.body.stmts = scope.wrap(std::mem::take(&mut function.body.stmts));
-                function.body.stmts.push(Stmt::Return {
-                    value: Expr {
-                        kind: ExprKind::IntLit(0),
+                if !skip_static_views {
+                    let (mut function, scope) = make_value(base.clone(), 0)?;
+                    let Some(Stmt::Return { value, .. }) = function.body.stmts.pop() else {
+                        unreachable!("widget property evaluator must return its value");
+                    };
+                    function.body.stmts.push(Stmt::ExprStmt { value, span });
+                    function.body.stmts = scope.wrap(std::mem::take(&mut function.body.stmts));
+                    function.body.stmts.push(Stmt::Return {
+                        value: Expr {
+                            kind: ExprKind::IntLit(0),
+                            span,
+                        },
                         span,
-                    },
-                    span,
-                });
-                function.ret = TypeAnn {
-                    kind: TypeRef::Builtin(TypeWord::Int),
-                    span,
-                };
+                    });
+                    function.ret = TypeAnn {
+                        kind: TypeRef::Builtin(TypeWord::Int),
+                        span,
+                    };
+                    items.push(Item::Fn(function));
+                }
                 props.push(AgeWidgetProperty::ScopedValue {
                     name: param.name.clone(),
                     checker: base,
                     span,
                 });
-                items.push(Item::Fn(function));
             }
         }
         Ok(props)

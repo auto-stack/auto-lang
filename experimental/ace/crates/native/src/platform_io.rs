@@ -326,6 +326,14 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::SqliteReset => "mn_pio_sqlite_reset",
         PlatformOpKind::SqliteFinalize => "mn_pio_sqlite_finalize",
         PlatformOpKind::SqliteLastErrorInto => "mn_pio_sqlite_last_error_into",
+        PlatformOpKind::ViewLen => "mn_pio_view_len",
+        PlatformOpKind::ViewAt => "mn_pio_view_at",
+        PlatformOpKind::ViewSlice => "mn_pio_view_slice",
+        PlatformOpKind::ViewShare => "mn_pio_view_share",
+        PlatformOpKind::ViewMaterialize => "mn_pio_view_materialize",
+        PlatformOpKind::ViewBufAt => "mn_pio_view_buf_at",
+        PlatformOpKind::ViewBufFree => "mn_pio_view_buf_free",
+        PlatformOpKind::ViewClose => "mn_pio_view_close",
     }
 }
 
@@ -465,6 +473,14 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | SqliteReset
             | SqliteFinalize
             | SqliteLastErrorInto
+            | ViewLen
+            | ViewAt
+            | ViewSlice
+            | ViewShare
+            | ViewMaterialize
+            | ViewBufAt
+            | ViewBufFree
+            | ViewClose
     )
 }
 
@@ -633,6 +649,14 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::SqliteReset,
     PlatformOpKind::SqliteFinalize,
     PlatformOpKind::SqliteLastErrorInto,
+    PlatformOpKind::ViewLen,
+    PlatformOpKind::ViewAt,
+    PlatformOpKind::ViewSlice,
+    PlatformOpKind::ViewShare,
+    PlatformOpKind::ViewMaterialize,
+    PlatformOpKind::ViewBufAt,
+    PlatformOpKind::ViewBufFree,
+    PlatformOpKind::ViewClose,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the

@@ -193,6 +193,7 @@ fn axr0_keeps_the_named_rejection_outside_the_frozen_domain() {
         FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_SIG_FORMAT,
     };
     wider.facts.functions.push(ace_foreign_contract::FnFact {
+        completion: None,
         symbol: "f0_record_view".into(),
         form: ace_foreign_contract::FnForm::Pure {
             params: vec![],

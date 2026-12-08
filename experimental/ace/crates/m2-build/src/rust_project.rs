@@ -2,15 +2,16 @@
 
 use std::fs::{self, File};
 use std::io::Read;
+#[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use ace_a2x_core::sha256::sha256_hex;
 use ace_abi::provider_build_cache::BuildIdentity;
 use ace_abi::rust_provider::{
-    build_locked_cargo_provider, build_source, describe_rust_provider, inspect_rust_cdylib,
-    open_sdk_session_from_build, open_session_from_build, provider_deps, rustc_identity, F0Session,
-    RustProviderBuild,
+    build_locked_cargo_provider, build_source, cdylib_filename, describe_rust_provider,
+    inspect_rust_cdylib, open_sdk_session_from_build, open_session_from_build, provider_deps,
+    rustc_identity, staticlib_filename, F0Session, RustProviderBuild,
 };
 use ace_av::console_host::ConsoleCapture;
 use ace_av::foreign_source::{compile_foreign_program, execute_foreign_program, ForeignProgram};
@@ -30,7 +31,10 @@ use crate::selection::{admit_selection, ProviderArtifact, ProviderSelection, SEL
 use crate::M2Reject;
 use crate::SdkRecipe;
 
+#[cfg(windows)]
 const DLL_PATH: &str = "providers/rust/provider.dll";
+#[cfg(not(windows))]
+const DLL_PATH: &str = "providers/rust/libprovider.so";
 const ABC_PATH: &str = "targets/av/program.abc";
 const SCHEMA: &str = "ace-m2-build/av-rust-program/1";
 const PROVIDER_KIND: &str = "rust-cdylib";
@@ -58,6 +62,30 @@ pub(crate) struct PreparedProvider {
     pub rebuilt: bool,
     // Prevent a concurrent repair from replacing the DLL during this build.
     _lease: File,
+}
+
+fn open_pinned_read(path: &Path) -> std::io::Result<File> {
+    #[cfg(windows)]
+    {
+        File::options().read(true).share_mode(1).open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let file = File::options().read(true).open(path)?;
+        file.lock_shared()?;
+        Ok(file)
+    }
+}
+
+#[cfg(windows)]
+fn has_reparse_or_symlink(metadata: &fs::Metadata) -> bool {
+    const REPARSE_POINT: u32 = 0x400;
+    metadata.file_attributes() & REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn has_reparse_or_symlink(metadata: &fs::Metadata) -> bool {
+    metadata.file_type().is_symlink()
 }
 
 fn prepare_error(error: impl std::fmt::Display) -> M2Reject {
@@ -109,8 +137,8 @@ pub(crate) fn prepare(
     } else {
         (root.join("out"), "f0_text_provider")
     };
-    build.cdylib = product_dir.join(format!("{basename}.dll"));
-    build.staticlib = product_dir.join(format!("{basename}.lib"));
+    build.cdylib = product_dir.join(cdylib_filename(basename));
+    build.staticlib = product_dir.join(staticlib_filename(basename));
 
     fs::create_dir_all(&root).map_err(prepare_error)?;
     let lease = File::options()
@@ -200,13 +228,9 @@ fn adopt_prepared(
     let build = ace_abi::rust_provider::prepared_provider_build(&closure, &provider.source)
         .map_err(reject)?;
     let artifact_sha256 = sha256_hex(&fs::read(&build.cdylib).map_err(prepare_error)?);
-    // Hold the executing DLL against a concurrent re-preparation through
-    // the lifetime of this build (read sharing only).
-    let lease = File::options()
-        .read(true)
-        .share_mode(1) // FILE_SHARE_READ
-        .open(&build.cdylib)
-        .map_err(prepare_error)?;
+    // Hold the executing shared library against concurrent re-preparation
+    // through the lifetime of this build (read sharing only).
+    let lease = open_pinned_read(&build.cdylib).map_err(prepare_error)?;
     Ok(PreparedProvider {
         build,
         identity,
@@ -499,13 +523,9 @@ pub(crate) fn run_sdk(
             "Rust SDK project provenance does not match the source closure",
         ));
     }
-    // Keep the verified DLL pinned against concurrent replacement through
-    // both LoadLibrary and the lifetime of the provider session.
-    let mut pinned = File::options()
-        .read(true)
-        .share_mode(1) // FILE_SHARE_READ
-        .open(&build.cdylib)
-        .map_err(sdk_error)?;
+    // Keep the verified shared library pinned against concurrent replacement
+    // through both load and the lifetime of the provider session.
+    let mut pinned = open_pinned_read(&build.cdylib).map_err(sdk_error)?;
     let mut dll_bytes = Vec::new();
     pinned.read_to_end(&mut dll_bytes).map_err(sdk_error)?;
     if sha256_hex(&dll_bytes) != manifest.dll_sha256 {
@@ -550,13 +570,12 @@ impl Drop for StagedDirectory {
 }
 
 fn require_owned_sdk(root: &Path) -> Result<(), M2Reject> {
-    const REPARSE_POINT: u32 = 0x400;
     let mut paths = vec![root.to_path_buf()];
     while let Some(path) = paths.pop() {
         let metadata = fs::symlink_metadata(&path).map_err(sdk_error)?;
-        if metadata.file_attributes() & REPARSE_POINT != 0 {
+        if has_reparse_or_symlink(&metadata) {
             return Err(sdk_error(format!(
-                "SDK contains a reparse point at {}",
+                "SDK contains a symlink or reparse point at {}",
                 path.display()
             )));
         }
@@ -672,7 +691,10 @@ mod frame_identity_1129_tests {
     /// one symbol's signature changes and nothing else's does.
     #[test]
     fn the_frame_version_is_part_of_only_the_typed_symbols_signature() {
-        let frozen = f0_tframe_provider_source().to_string();
+        let frozen = f0_tframe_provider_source().replace(
+            "x86_64-pc-windows-msvc",
+            ace_abi::rust_provider::host_rust_target(),
+        );
         let moved = frozen.replacen("frame=p967.frame/1", "frame=p967.frame/2", 1);
         assert_eq!(moved.matches("frame=p967.frame/2").count(), 1);
         let (old, new) = (describe(&frozen), &describe(&moved));
@@ -705,6 +727,7 @@ mod frame_identity_1129_tests {
     #[test]
     fn an_undeclared_frame_changes_no_signature() {
         let fact = ace_foreign_contract::FnFact {
+            completion: None,
             symbol: "s".into(),
             form: ace_foreign_contract::FnForm::Pure {
                 params: Vec::new(),

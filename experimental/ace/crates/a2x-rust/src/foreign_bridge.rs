@@ -193,6 +193,42 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
         return Err(reject("the entry has no resource signature"));
     };
 
+    if decl.is_event() {
+        let shape_ok = (1..=4).contains(&res.params.len())
+            && res.params.iter().all(|p| matches!(p, ResKind::I32))
+            && matches!(res.form, ResourceForm::Pure { ret: ResOut::I32 });
+        if !shape_ok {
+            return Err(reject("event entry is outside the A2R event bridge domain"));
+        }
+
+        let mut wrapper_params: Vec<String> = Vec::with_capacity(res.params.len());
+        let mut arg_names: Vec<String> = Vec::with_capacity(res.params.len());
+        for i in 0..res.params.len() {
+            wrapper_params.push(format!("p{i}: i32"));
+            arg_names.push(format!("p{i}"));
+        }
+
+        let symbol = &decl.function.symbol;
+        let wrapper_name = format!("a2x_foreign_{}", decl.name);
+        let wrapper_sig = wrapper_params.join(", ");
+        let arg_list = arg_names.join(", ");
+        let is_unit = decl.is_event_unit();
+
+        let mut out = if decl.provider == "f0_text" {
+            format!(
+                "#[link(name = \"f0_text_provider\")]\nextern \"C\" {{ pub fn {symbol}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32; }}\n"
+            )
+        } else {
+            format!(
+                "extern \"C\" {{ pub fn {symbol}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32; }}\n"
+            )
+        };
+        out.push_str(&format!(
+            "pub fn {wrapper_name}({wrapper_sig}) -> A2xResult<i32> {{\n    let args = [{arg_list}];\n    Ok(a2x_sched_event_start({symbol}, &args, {is_unit}))\n}}\n"
+        ));
+        return Ok(out);
+    }
+
     let abi_mod = format!("a2x_abi_{}", abi_sanitize(&decl.name));
     let mut seen_structs = BTreeSet::new();
     let mut struct_defs: Vec<&CStructDef> = Vec::new();

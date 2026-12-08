@@ -42,6 +42,7 @@ fn make_decl(name: &str, symbol: &str, params: Vec<ResKind>, form: ResourceForm)
         physical_table_digest: "p1".to_string(),
         context_symbol: None,
         function: FnFact {
+            completion: None,
             symbol: symbol.to_string(),
             form: FnForm::Pure {
                 params: vec![],

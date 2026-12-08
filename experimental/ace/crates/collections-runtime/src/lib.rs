@@ -3987,6 +3987,10 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     line(b"MN-COLL-TRAP code=", code.unsigned_abs() as u64);
     emit_lang_trap_line(code);
     mn_coll_summary();
+    abort_execution()
+}
+
+unsafe fn abort_execution() -> ! {
     #[cfg(all(not(feature = "in-process"), windows))]
     {
         ExitProcess(70)
@@ -4696,11 +4700,6 @@ pub(crate) unsafe fn sched_cell_drop_slot(slot: *mut Cell) {
 #[cfg(windows)]
 pub(crate) unsafe fn sched_write_out(buf: &[u8]) {
     write_out(buf);
-}
-
-#[cfg(windows)]
-pub(crate) unsafe fn sched_abort_exit(code: u32) -> ! {
-    ExitProcess(code)
 }
 
 // ---------------------------------------------------------------------------

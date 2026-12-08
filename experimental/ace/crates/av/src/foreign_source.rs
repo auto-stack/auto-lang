@@ -660,7 +660,29 @@ pub unsafe fn bind_rust_exports(
             .filter(|p| matches!(p, auto_bindgen::rust_import::RustParam::I32))
             .count();
         use auto_bindgen::rust_import::{RustCompletion, RustFnForm, RustParam};
-        let callable = if let Some(mode) = f.completion {
+        let callable = if matches!(
+            f.completion,
+            Some(RustCompletion::Event | RustCompletion::EventUnit | RustCompletion::EventView)
+        ) {
+            // PLAN-1007 C01: a provider-completed job. The export only
+            // starts it; the provider completes the port from its thread.
+            if f.params.first() != Some(&RustParam::EventCtx)
+                || f.params.get(1) != Some(&RustParam::EventPort)
+                || f.form != RustFnForm::PureI32
+                || f.owned.is_some()
+                || f.frame.is_some()
+            {
+                return Err(format!(
+                    "foreign.signature: invalid Rust event export {}",
+                    f.export
+                ));
+            }
+            ace_av_core::foreign_exec::ForeignCallable::Event {
+                start: unsafe {
+                    std::mem::transmute::<_, ace_av_core::foreign_exec::EventStartFn>(sym)
+                },
+            }
+        } else if let Some(mode) = f.completion {
             if f.params != [RustParam::I32]
                 || f.form != RustFnForm::PureI32
                 || f.owned.is_some()

@@ -1,6 +1,6 @@
-// Concurrent Tasks — Running async operations concurrently
+// Waiting for asynchronous operations
 //
-// Use `spawn` to run tasks in the background and `await` to collect results.
+// Read `.wait` on each Future to collect its result.
 
 fn slow_add(a int, b int) ~int {
     return a + b
@@ -11,14 +11,14 @@ fn slow_multiply(a int, b int) ~int {
 }
 
 fn main() {
-    // Run concurrently and await both
-    let sum = slow_add(10, 20).await
-    let product = slow_multiply(3, 4).await
+    // Wait for each independent result.
+    let sum = slow_add(10, 20).wait
+    let product = slow_multiply(3, 4).wait
     print(f"Sum: $sum, Product: $product")
 
     // Sequential async calls
-    let first = fetch_id().await
-    let second = fetch_name(first).await
+    let first = fetch_id().wait
+    let second = fetch_name(first).wait
     print(second)
 }
 

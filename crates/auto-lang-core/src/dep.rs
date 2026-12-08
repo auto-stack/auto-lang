@@ -291,7 +291,7 @@ impl<'db> DepScanner<'db> {
                     self.walk_stmt(stmt, deps);
                 }
             }
-            Expr::Await { expr } => {
+            Expr::Await { expr, .. } => {
                 self.walk_expr(expr, deps);
             }
             // Plan 126: .go postfix operator - walk inner expression

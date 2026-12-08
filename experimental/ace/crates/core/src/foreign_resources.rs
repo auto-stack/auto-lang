@@ -865,11 +865,32 @@ pub fn source_sig_full(
         mut_params.push(is_mut);
         consume_params.push(is_consume);
     }
+    let result = if decl.is_event() {
+        // PLAN-1007 C01: the call starts the job; `await` yields the value.
+        let sig = ClosureFnType {
+            params: Vec::new(),
+            result: if decl.is_event_unit() {
+                VT::Unit
+            } else {
+                result_vt_with(decl, records, extern_handles, lists, variants)?
+            },
+        };
+        let idx = match function_types.iter().position(|s| *s == sig) {
+            Some(i) => i,
+            None => {
+                function_types.push(sig);
+                function_types.len() - 1
+            }
+        };
+        VT::Deferred(idx)
+    } else {
+        result_vt_with(decl, records, extern_handles, lists, variants)?
+    };
     Ok(ForeignSourceSig {
         params,
         mut_params,
         consume_params,
-        result: result_vt_with(decl, records, extern_handles, lists, variants)?,
+        result,
     })
 }
 
@@ -1093,11 +1114,35 @@ pub fn source_sig_readonly_full(
         mut_params.push(is_mut);
         consume_params.push(is_consume);
     }
+    let result = if decl.is_event() {
+        // PLAN-1007 C01: the same deferred result `source_sig` interns.
+        // This variant cannot grow the type tables, so the signature must
+        // already be there (the signature pass ran first).
+        let sig = ClosureFnType {
+            params: Vec::new(),
+            result: if decl.is_event_unit() {
+                VT::Unit
+            } else {
+                result_vt_readonly(decl, records, extern_handles, lists, variants)?
+            },
+        };
+        match function_types.iter().position(|s| *s == sig) {
+            Some(i) => VT::Deferred(i),
+            None => {
+                return Err((
+                    CODE_SHAPE,
+                    "event result signature was not interned by the signature pass".into(),
+                ));
+            }
+        }
+    } else {
+        result_vt_readonly(decl, records, extern_handles, lists, variants)?
+    };
     Ok(ForeignSourceSig {
         params,
         mut_params,
         consume_params,
-        result: result_vt_readonly(decl, records, extern_handles, lists, variants)?,
+        result,
     })
 }
 
@@ -1354,6 +1399,7 @@ mod tests {
             physical_table_digest: "b".repeat(64),
             context_symbol: None,
             function: FnFact {
+                completion: None,
                 symbol: "t939".into(),
                 form: FnForm::Pure {
                     params: vec![],
@@ -1705,6 +1751,25 @@ mod tests {
         let s = source_sig(&d, &[], &mut vec![]).unwrap();
         assert_eq!(s.params, vec![VT::I32]);
         assert_eq!(s.result, VT::I32);
+    }
+
+    #[test]
+    fn event_view_types_as_deferred_handle() {
+        let mut d = decl(
+            vec![ResKind::I32],
+            ResourceForm::Pure { ret: ResOut::I32 },
+            false,
+            false,
+        );
+        d.function.completion = Some(ace_foreign_contract::Completion::EventView);
+        let mut fns = Vec::new();
+        let s = source_sig(&d, &[], &mut fns).unwrap();
+        let sr = source_sig_readonly(&d, &[], &fns).unwrap();
+        assert_eq!(s, sr);
+        match s.result {
+            VT::Deferred(idx) => assert_eq!(fns[idx].result, VT::I32),
+            other => panic!("expected Deferred(() -> I32), got {other:?}"),
+        }
     }
 
     #[test]

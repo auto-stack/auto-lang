@@ -748,21 +748,24 @@ unsafe fn resolve_tls_dll_handle() -> Result<isize, i32> {
         b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16,
     ];
 
+    // Reuse the path buffers across search tiers to keep the Debug stack
+    // frame below the Windows stack-probe threshold in this CRT-free runtime.
+    let mut path = [0u16; 520];
+    let mut candidate = [0u16; 640];
+
     // Tier 1: App sibling (<exe_dir>\ace_tls_stream_provider.dll)
-    let mut exe_buf = [0u16; 520];
-    let exe_len = GetModuleFileNameW(0, exe_buf.as_mut_ptr(), exe_buf.len() as u32) as usize;
-    if exe_len > 0 && exe_len < exe_buf.len() {
+    let exe_len = GetModuleFileNameW(0, path.as_mut_ptr(), path.len() as u32) as usize;
+    if exe_len > 0 && exe_len < path.len() {
         let mut sep = None;
         for i in (0..exe_len).rev() {
-            if exe_buf[i] == b'\\' as u16 || exe_buf[i] == b'/' as u16 {
+            if path[i] == b'\\' as u16 || path[i] == b'/' as u16 {
                 sep = Some(i);
                 break;
             }
         }
         if let Some(idx) = sep {
-            let mut cand = [0u16; 600];
-            if join_w16(&exe_buf[..idx], &DLL_W16, &mut cand) {
-                let h = LoadLibraryW(cand.as_ptr());
+            if join_w16(&path[..idx], &DLL_W16, &mut candidate[..600]) {
+                let h = LoadLibraryW(candidate.as_ptr());
                 if h != 0 {
                     TLS_MOD_HANDLE = h;
                     return Ok(h);
@@ -778,12 +781,11 @@ unsafe fn resolve_tls_dll_handle() -> Result<isize, i32> {
         b'N' as u16, b'A' as u16, b'T' as u16, b'I' as u16, b'V' as u16, b'E' as u16, b'_' as u16,
         b'D' as u16, b'I' as u16, b'R' as u16, 0,
     ];
-    let mut ov_buf = [0u16; 520];
-    let ov_n = GetEnvironmentVariableW(OVERRIDE_VAR.as_ptr(), ov_buf.as_mut_ptr(), ov_buf.len() as u32) as usize;
-    if ov_n > 0 && ov_n < ov_buf.len() {
-        let mut cand = [0u16; 640];
-        if join_w16(&ov_buf[..ov_n], &DLL_W16, &mut cand) {
-            let h = LoadLibraryW(cand.as_ptr());
+    let ov_n =
+        GetEnvironmentVariableW(OVERRIDE_VAR.as_ptr(), path.as_mut_ptr(), path.len() as u32) as usize;
+    if ov_n > 0 && ov_n < path.len() {
+        if join_w16(&path[..ov_n], &DLL_W16, &mut candidate) {
+            let h = LoadLibraryW(candidate.as_ptr());
             if h != 0 {
                 TLS_MOD_HANDLE = h;
                 return Ok(h);
@@ -800,8 +802,8 @@ unsafe fn resolve_tls_dll_handle() -> Result<isize, i32> {
         let mut nested_suffix = [0u16; 64];
         nested_suffix[..37].copy_from_slice(&NESTED_PREFIX);
         nested_suffix[37..64].copy_from_slice(&DLL_W16);
-        if join_w16(&ov_buf[..ov_n], &nested_suffix, &mut cand) {
-            let h = LoadLibraryW(cand.as_ptr());
+        if join_w16(&path[..ov_n], &nested_suffix, &mut candidate) {
+            let h = LoadLibraryW(candidate.as_ptr());
             if h != 0 {
                 TLS_MOD_HANDLE = h;
                 return Ok(h);
@@ -819,13 +821,12 @@ unsafe fn resolve_tls_dll_handle() -> Result<isize, i32> {
         b'P' as u16, b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, b'R' as u16,
         0,
     ];
-    let mut path_w16 = [0u16; 520];
-    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path_w16.as_mut_ptr(), path_w16.len() as u32);
-    if n == 0 || n as usize >= path_w16.len() {
+    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path.as_mut_ptr(), path.len() as u32);
+    if n == 0 || n as usize >= path.len() {
         TLS_MOD_ERR = -99;
         return Err(-99);
     }
-    let h = LoadLibraryW(path_w16.as_ptr());
+    let h = LoadLibraryW(path.as_ptr());
     if h == 0 {
         TLS_MOD_ERR = OS_FAILED;
         return Err(OS_FAILED);

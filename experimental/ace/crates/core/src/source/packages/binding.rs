@@ -644,6 +644,14 @@ fn bind_packages_face_with(
             }
         }
     }
+    let skip_static_scenario_fns = age_out.as_ref().is_some_and(|out| {
+        out.runtime_components.is_some()
+            && matches!(
+                out.runtime_filter,
+                crate::source::age_package::WidgetRuntimeFilter::LazyStartup { .. }
+                    | crate::source::age_package::WidgetRuntimeFilter::SingleHandler { .. }
+            )
+    });
     for input in inputs {
         // PLAN-1043：provider 层只走装配入口（显式上下文/选择/身份）。
         if input.provider.is_some() {
@@ -740,6 +748,7 @@ fn bind_packages_face_with(
                         stores: &age_stores,
                         projection_errors: None,
                     }),
+                    skip_static_scenario_fns,
                 )
             }
             Faces::Plain => parse_package_source(&input.source, caps, budget),
@@ -1174,8 +1183,12 @@ fn bind_packages_face_with(
             if let Some(d) = check_scenario_dispatch_declarations(out.components, scenario) {
                 return Err(d);
             }
+            let skip_static_views = matches!(
+                out.runtime_filter,
+                crate::source::age_package::WidgetRuntimeFilter::LazyStartup { .. }
+            );
             *out.widget_refs = crate::source::age_package::bind_widget_packages(
-                out.components, &mut units, entry, scenario, &sites, &available_packages,
+                out.components, &mut units, entry, scenario, &sites, &available_packages, skip_static_views,
             )?;
         }
         if let Some(runtime) = out.runtime_components.as_mut() {
@@ -1190,14 +1203,28 @@ fn bind_packages_face_with(
         match out.runtime_filter {
             crate::source::age_package::WidgetRuntimeFilter::EagerAll => {}
             crate::source::age_package::WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => {
-                // Prune `hv_*` check fns for deferred/omitted handlers (runtime transitions check eagerly emitted ones).
-                let mut drop_hv: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-                for (node_index, component) in out.components.iter().enumerate() {
+                // Prune `text_fns` (`__age_p_hidden_<digits>`) and `hv_*` check fns for runtime
+                // components (`runtime_view_*` and `runtime_handler_*` already cover checked
+                // verification; `LivePackage` never invokes static text/hv check functions).
+                let runtime_nodes: BTreeSet<usize> = out
+                    .runtime_components
+                    .as_ref()
+                    .iter()
+                    .flat_map(|v| v.iter().map(|r| r.node))
+                    .collect();
+                let mut drop_fns: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+                for (node_index, component) in out.components.iter_mut().enumerate() {
+                    let is_runtime = runtime_nodes.contains(&node_index);
                     let key = (component.module.clone(), component.node.name.name.clone());
                     let keep = eager_handlers.get(&key);
-                    let set = drop_hv.entry(component.module.clone()).or_default();
+                    let set = drop_fns.entry(component.module.clone()).or_default();
+                    if is_runtime {
+                        for (fn_name, _) in component.text_fns.drain(..) {
+                            set.insert(fn_name);
+                        }
+                    }
                     for (hi, h) in component.node.handlers.iter().enumerate() {
-                        if !h.msg.starts_with("__") && !keep.is_some_and(|k| k.contains(&h.msg)) {
+                        if is_runtime || (!h.msg.starts_with("__") && !keep.is_some_and(|k| k.contains(&h.msg))) {
                             set.insert(format!(
                                 "{}{}_{}",
                                 crate::source::age_package::AGE_PACKAGE_HANDLER_PREFIX,
@@ -1207,7 +1234,7 @@ fn bind_packages_face_with(
                         }
                     }
                 }
-                for (mod_key, names) in drop_hv {
+                for (mod_key, names) in drop_fns {
                     if let Some(unit) = units.get_mut(&mod_key) {
                         unit.program.items.retain(|item| {
                             !matches!(item, Item::Fn(f) if names.contains(&f.name.name))
@@ -1226,12 +1253,10 @@ fn bind_packages_face_with(
                 let keep_prefixes = [
                     format!("{hidden}runtime_handler_"),
                     format!("{hidden}runtime_model_"),
-                    format!("{hidden}state_"),
-                    format!("{hidden}list_state_"),
-                    format!("{hidden}data_state_"),
                 ];
                 for unit in units.values_mut() {
                     unit.program.items.retain(|item| match item {
+                        Item::Fn(f) if f.name.name.starts_with("__age_state_") => false,
                         Item::Fn(f) if f.name.name.starts_with(hidden) => keep_prefixes
                             .iter()
                             .any(|p| f.name.name.starts_with(p)),

@@ -1998,6 +1998,7 @@ pub fn import_c_auto(
                 ret: fn_ret_lane,
             },
             error_model: None,
+            completion: None,
             semantic_ref: None,
             resource: Some(ResourceSig {
                 format: RESOURCE_SIG_FORMAT.into(),

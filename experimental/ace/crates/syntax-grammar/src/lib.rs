@@ -39,7 +39,8 @@
 
 use ace_syntax_runtime::program::*;
 use ace_syntax_runtime::{
-    identity, GRAMMAR_SCHEMA_VERSION_STR, PARSER_ABI_VERSION, RUNTIME_VERSION, SCANNER_ABI_VERSION,
+    identity, GRAMMAR_SCHEMA_VERSION_STR, GRAMMAR_SCHEMA_VERSION_V2_STR, PARSER_ABI_VERSION,
+    PARSER_ABI_VERSION_V4, RUNTIME_VERSION, SCANNER_ABI_VERSION, SCANNER_ABI_VERSION_V3,
 };
 use auto_atom::{Atom as AtomDoc, AtomParser};
 
@@ -278,6 +279,7 @@ impl Ctx {
         let mut tokens_node = None;
         let mut rules_node = None;
         let mut pratt_nodes: Vec<auto_val::Node> = Vec::new();
+        let mut indent_node = None;
         let mut outline = OutlineSpec {
             decl_rule: String::new(),
             name_field: String::new(),
@@ -293,6 +295,7 @@ impl Ctx {
                 "tokens" => tokens_node = Some(node.clone()),
                 "rules" => rules_node = Some(node.clone()),
                 "pratt" => pratt_nodes.push(node.clone()),
+                "indent" => indent_node = Some(node.clone()),
                 "profiles" => {}
                 // PLAN-979：上下文名称表在 tokens 之后单独解析。
                 "contextual" => {}
@@ -327,13 +330,40 @@ impl Ctx {
                         format!("duplicate token `{tname}`"),
                     );
                 }
+                if let Some(syn) = pstr(t, "synthetic") {
+                    if !matches!(syn.as_str(), "indent" | "dedent") {
+                        self.err(
+                            &format!("tokens.{tname}"),
+                            format!("unknown synthetic token kind `{syn}` (expected indent/dedent)"),
+                        );
+                    }
+                    token_names.push(tname);
+                    literal_of.push(None);
+                    continue;
+                }
                 let trivia = pbool(t, "trivia").unwrap_or(false);
                 let matcher = if let Some(lit) = pstr(t, "literal") {
                     if lit.is_empty() {
                         self.err(&format!("tokens.{tname}"), "empty literal".into());
                     }
+                    let ignore_case = pbool(t, "ignore-case").unwrap_or(false);
                     literal_of.push(Some(lit.clone()));
-                    Matcher::Literal(lit)
+                    if ignore_case {
+                        Matcher::LiteralIgnoreCase(lit)
+                    } else {
+                        Matcher::Literal(lit)
+                    }
+                } else if let Some(start) = pstr(t, "delim") {
+                    let end = pstr(t, "close").unwrap_or_else(|| start.clone());
+                    if start.is_empty() || end.is_empty() {
+                        self.err(
+                            &format!("tokens.{tname}"),
+                            "delim requires non-empty start and close delimiters".into(),
+                        );
+                    }
+                    let escape = pbool(t, "escape").unwrap_or(false);
+                    literal_of.push(None);
+                    Matcher::DelimitedString { start, end, escape }
                 } else if let Some(cs) = pstr(t, "charset") {
                     let cont_owned = pstr(t, "cont").unwrap_or_else(|| cs.clone());
                     let first = parse_charset(&cs);
@@ -529,6 +559,7 @@ impl Ctx {
         struct RawRule {
             name: String,
             recover: bool,
+            reuse: bool,
             node: auto_val::Node,
             enabled: bool,
         }
@@ -550,6 +581,7 @@ impl Ctx {
                 raw_rules.push(RawRule {
                     name: rname,
                     recover: pbool(r, "recover").unwrap_or(false),
+                    reuse: pbool(r, "reuse").unwrap_or(false),
                     node: r.clone(),
                     enabled,
                 });
@@ -855,6 +887,7 @@ impl Ctx {
                 name: rname.clone(),
                 alts,
                 recover: r.recover,
+                reuse: r.reuse,
             });
         }
         let rule_of =
@@ -1027,6 +1060,58 @@ impl Ctx {
             Some(p) => format!("{name}/{p}"),
             None => name,
         };
+        let indent = if let Some(ind_node) = &indent_node {
+            let mut req_tok = |field: &str| -> u32 {
+                match pstr(ind_node, field) {
+                    Some(n) => match tok_of_name(&n) {
+                        Some(id) => id,
+                        None => {
+                            self.err(
+                                &format!("indent.{field}"),
+                                format!("unknown token `{n}`"),
+                            );
+                            0
+                        }
+                    },
+                    None => {
+                        self.err(
+                            "indent",
+                            format!("missing required indent field `{field}`"),
+                        );
+                        0
+                    }
+                }
+            };
+            let newline = req_tok("newline");
+            let indent_tok = req_tok("indent");
+            let dedent = req_tok("dedent");
+            let ws = req_tok("ws");
+            let comment = pstr(ind_node, "comment").and_then(|n| match tok_of_name(&n) {
+                Some(id) => Some(id),
+                None => {
+                    self.err("indent.comment", format!("unknown comment token `{n}`"));
+                    None
+                }
+            });
+            let tab_width_raw = pint(ind_node, "tab-width").unwrap_or(8);
+            if tab_width_raw <= 0 || tab_width_raw > 16 {
+                self.err(
+                    "indent.tab-width",
+                    format!("invalid tab-width `{tab_width_raw}` (expected 1..=16)"),
+                );
+            }
+            Some(IndentSpec {
+                newline,
+                indent: indent_tok,
+                dedent,
+                ws,
+                comment,
+                tab_width: tab_width_raw.clamp(1, 16) as u8,
+            })
+        } else {
+            None
+        };
+
         let mut p = GrammarProgram {
             name: prog_name,
             revision,
@@ -1052,18 +1137,31 @@ impl Ctx {
             },
             recovery: RecoverySpec { sync: sync_ids },
             outline: if has_outline { Some(outline) } else { None },
+            indent,
             identity: identity::PackageIdentity {
                 name: String::new(),
                 grammar_id: identity::GrammarId(String::new()),
             },
         };
+        if p.uses_v2_extensions() {
+            p.schema_version = 2;
+        }
         let canonical = p.canonical_bytes();
-        let versions = [
-            GRAMMAR_SCHEMA_VERSION_STR,
-            RUNTIME_VERSION,
-            SCANNER_ABI_VERSION,
-            PARSER_ABI_VERSION,
-        ];
+        let versions = if p.uses_v2_extensions() {
+            [
+                GRAMMAR_SCHEMA_VERSION_V2_STR,
+                RUNTIME_VERSION,
+                SCANNER_ABI_VERSION_V3,
+                PARSER_ABI_VERSION_V4,
+            ]
+        } else {
+            [
+                GRAMMAR_SCHEMA_VERSION_STR,
+                RUNTIME_VERSION,
+                SCANNER_ABI_VERSION,
+                PARSER_ABI_VERSION,
+            ]
+        };
         p.identity = identity::package_identity(&p.name, &canonical, &versions);
         Ok(p)
     }

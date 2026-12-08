@@ -3924,7 +3924,16 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // generated wrapper (the SAME checked-shim exports every
                 // other lane binds; A2xResult shape). Text lanes ride as
                 // views; scalars pass plain.
-                if self.view.foreign_by_def(target).is_some() {
+                if let Some(decl) = self.view.foreign_by_def(target) {
+                    if decl.is_event() && !self.view.has_sched_ops() {
+                        return Err(A2xReject::new(
+                            "a2r.foreign-unsupported",
+                            format!(
+                                "foreign event entry `{}` requires a scheduler module",
+                                decl.name
+                            ),
+                        ));
+                    }
                     return self.lower_foreign_call_coll(id, e.ty, target, &eval_args, &bindings, out);
                 }
                 // PLAN-968: scheduler-surface intrinsics map to the

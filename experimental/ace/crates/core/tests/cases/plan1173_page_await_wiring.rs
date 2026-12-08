@@ -1,21 +1,21 @@
-//! PLAN-1173: checked page-derivation `.await` wiring and `031-image`
+//! PLAN-1173: checked page-derivation `.wait` wiring and `031-image`
 //! `future.clone` attribution on the AC (AGE package event) front door.
 //!
 //! **V-01 (positive)** — deferred (`~T`) `back::api` clients awaited explicitly
-//! in both value position (`.cards = all_cards().await`, `let s = open_file(...).await`)
-//! and bare statement position (`create_card("hi").await`) cross package
+//! in both value position (`.cards = all_cards().wait`, `let s = open_file(...).wait`)
+//! and bare statement position (`create_card("hi").wait`) cross package
 //! derivation (`compile_age_package_event_program`) without marking the handler
 //! `body_foreign`.
 //!
-//! **V-02 (negative controls)** — missing `.await` in an assignment fails as
-//! `source.type-mismatch` (`found future`); missing `.await` on a bare
+//! **V-02 (negative controls)** — missing `.wait` in an assignment fails as
+//! `source.type-mismatch` (`found future`); missing `.wait` on a bare
 //! statement fails as `source.age.await` instead of silently discarding the
-//! future; `.await` on a non-deferred value fails as `source.age.await`.
+//! future; `.wait` on a non-deferred value fails as `source.age.await`.
 //!
 //! **V-03 (`031-image` attribution)** — `let session = open_file("a.png")`
-//! without `.await` followed by `.session_id = session` reproduces the exact
+//! without `.wait` followed by `.session_id = session` reproduces the exact
 //! pre-fix diagnostic `no builtin method `clone` on receiver type future`,
-//! while adding `.await` compiles cleanly.
+//! while adding `.wait` compiles cleanly.
 
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::compile_age_package_event_program;
@@ -97,7 +97,7 @@ pub fn sync_count() int {
 }
 "#;
 
-/// V-01: explicit `.await` in both assignment and bare-statement positions
+/// V-01: explicit `.wait` in both assignment and bare-statement positions
 /// crosses store inlining and package event derivation cleanly.
 #[test]
 fn explicit_await_in_assign_and_bare_stmt_derives_through_package() {
@@ -113,11 +113,11 @@ store BoardStore {
     on {
         .Init -> {
             .loading = false
-            .cards = all_cards().await
+            .cards = all_cards().wait
         }
         .AddCard(title str) -> {
-            create_card(title.clone()).await
-            .cards = all_cards().await
+            create_card(title.clone()).wait
+            .cards = all_cards().wait
         }
     }
 }
@@ -157,7 +157,7 @@ widget App {
     );
 }
 
-/// V-02 negative control: omitting `.await` in an assignment is rejected at
+/// V-02 negative control: omitting `.wait` in an assignment is rejected at
 /// the checked boundary with `source.type-mismatch` (`found future`).
 #[test]
 fn missing_await_in_assignment_is_rejected_as_future_mismatch() {
@@ -187,7 +187,7 @@ widget App {
     );
 }
 
-/// V-02 negative control: omitting `.await` on a bare deferred call statement
+/// V-02 negative control: omitting `.wait` on a bare deferred call statement
 /// is rejected as `source.age.await` rather than silently discarded.
 #[test]
 fn missing_await_on_bare_statement_is_rejected_by_name() {
@@ -216,7 +216,7 @@ widget App {
     );
 }
 
-/// V-02 negative control: `.await` on a plain non-deferred value fails by name.
+/// V-02 negative control: `.wait` on a plain non-deferred value fails by name.
 #[test]
 fn await_on_non_deferred_value_is_rejected_by_name() {
     let app = r#"
@@ -230,7 +230,7 @@ widget App {
     view { text "x" {} }
     on {
         .Go -> {
-            .n = sync_count().await
+            .n = sync_count().wait
         }
     }
 }
@@ -244,10 +244,10 @@ widget App {
 }
 
 /// V-03 (`031-image` attribution — negative vs positive control):
-/// Without `.await`, `let session = open_file(...)` has type `future` and
+/// Without `.wait`, `let session = open_file(...)` has type `future` and
 /// `.session_id = session` triggers `wrap_owned_transfer` -> `session.clone()`,
 /// reproducing `no builtin method `clone` on receiver type future`.
-/// With explicit `.await`, the same shape compiles cleanly.
+/// With explicit `.wait`, the same shape compiles cleanly.
 #[test]
 fn image_viewer_future_clone_is_distinguished_by_explicit_await() {
     let broken = r#"
@@ -283,10 +283,10 @@ widget App {
     view { text "ok" {} }
     on {
         .Open -> {
-            let session = open_file("pic.png").await
+            let session = open_file("pic.png").wait
             .session_id = session
-            .media_src = current_uri(session).await
-            request_view(.session_id).await
+            .media_src = current_uri(session).wait
+            request_view(.session_id).wait
         }
     }
 }

@@ -276,6 +276,10 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [mobile-jetpack-strategy](strategy/mobile-jetpack-strategy.md) | 移动：Android+iOS 统一 Jetpack Compose（不做 SwiftUI），排鸿蒙后 | 📝 Draft 骨架（2026-09-06，待扩充） |
 | [ros2-ecosystem-strategy](strategy/ros2-ecosystem-strategy.md) | 实际工作Auto ROS2 SDK当前入口；旧通信/bridge/C绑定方案留档 | 2026-11-12；1007-A已开工，B及官方首组/其余计划未实施 |
 | [ros2-sdk-delivery-roadmap](strategy/ros2-sdk-delivery-roadmap.md) | R0–R5：平台/provider、类型、运行时、双端工具、真实任务/UI、Autonix终验 | r5；1007共17项（A01/A04已完成），1008–1012各6项，1018/1019共17项；8包合计64项；ROS数据适配/计量为本版义务 |
+| [ACE外部事件、载荷视图与Linux provider](76-ace-external-events-views-and-linux-provider.md) | ROS2 SDK能力阶段：事件端口与外部挂起、provider持有只读视图、dlopen装载、ROS2 provider ABI；三lane落点与分步验证 | confirmed r2（2026-12-08，PLAN-1007 T-C00）；C01a探针完成（§8，无需重构调度循环） |
+| [ROS2 provider与传感器数据边界](ros2/provider-feasibility.md) | 原生rclrs候选、ROSIDL/二进制缓冲区、QoS/时钟、官方示例库存与方向、数据路径复制计量与Autonix部署准入 | PLAN-1007 r2 A批（r2=2026-12-07增补A03反向/A05/A07/A08）；分支研究合同，未合并，非ACE/SDK交付 |
+| [ROS2官方示例有限输入切片](ros2/official-example-input.md) | T-B05冻结的实验平台/工具链、13项Humble包与IDL身份、ACE正式来源、API/数据路径/拒绝合同与T-B01/B02/B06收据（暂存SD-02） | PLAN-1007 Phase B（T-B05/T-B06已独立复审；设备/Autonix仍pending，待T-B07合入） |
+| [ROS2平台、通用预算与Provider正式合同](ros2/platform-and-provider-contract.md) | T-B03/B04冻结：常见示例+通用传感器样本、PC/Aunix(`x86_64`)与RK3588/S100P(`aarch64`目标)矩阵、DP预算、负控与1008–1019交接（暂存SD-01/SD-DATA） | PLAN-1007 Phase B Reviewed（含T-05整计划独立复审PASS；T-B07/T-06待PLAN-1299落主与master清理） |
 | [native-backend-strategy](strategy/native-backend-strategy.md) | Native 战略：当前 AC/ACC/Cranelift 分期 + 历史自主生态/开发形态/fork-rustc 论证 | 2026-10-04 文首对齐新路线；旧阶段顺序保留为历史 |
 | [thirdgen-internet-strategy](strategy/thirdgen-internet-strategy.md) | 第三代互联网（AI+XR）：AutoGraphics/创造入口；Godot参考/可选实验，旧静态缝合论证留档 | 📝 2026-10-16对齐后续讨论，阶段见autographics-forge-v06 |
 | [script-mode-interop](strategy/script-mode-interop.md) | 脚本模式互操作（AutoScript .as 糖→py 桥 lowering/错误模型/null 体系） | 📝 Draft（裁决闭环，待立项） |

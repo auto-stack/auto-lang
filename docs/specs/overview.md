@@ -71,6 +71,7 @@
 | docs/schema/ | `aura.at`——AURA 内置组件唯一声明源（Plan 435） | active |
 | test/ | 特性 fixture、fixtures/plan446 历史语料、auto 语言单测与 runners/*.at 总入口（PLAN-761 归并） | active |
 | scripts/tools/ scripts/deploy/ | fstr/Tailwind/截图差分/shadcn 工具及 native-fixture；HTTP/Playground 部署模板（PLAN-761 归并） | 辅助 |
+| [ros2-sdk](ros2-sdk/project.md) | Auto ROS 2 SDK 平台矩阵、Linux ACE 事件/视图/`dlopen` 接缝、通用 `DP-01..08` 预算与官方示例有限输入契约（`(plan-1007)` 沉淀，产品仓 `auto-ros2` 待建） | experimental |
 
 ### 孤儿与废弃（勿新增依赖，待处置）
 

@@ -473,6 +473,7 @@ fn provider_with(root: &Path, bias: i32, all: bool, bad_bool: bool) -> (PathBuf,
                 id: "plan938-independent-provider-v1".into(),
             },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "provider_add".into(),
                 form: FnForm::Pure {
                     params: vec![LaneKind::I32, LaneKind::I32],
@@ -569,6 +570,7 @@ fn provider_with(root: &Path, bias: i32, all: bool, bad_bool: bool) -> (PathBuf,
                 None
             };
             m.facts.functions.push(FnFact {
+                completion: None,
                 symbol: symbol.into(),
                 form,
                 error_model,
