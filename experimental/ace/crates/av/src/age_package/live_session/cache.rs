@@ -15,8 +15,8 @@
 //! returning.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ace_artifacts::codec::ChunkKind;
@@ -34,24 +34,27 @@ use ace_av_core::mir::{
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::span_map::SpanSegments;
 use ace_core::source::age_component::ImportedStore;
+use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{
-    AgeWidgetWatchSource, ForwardLiteral, AGE_PACKAGE_DOMAIN, FILE_LIST_BINDING,
-    TODO_SERVICE_BINDING,
+    AgeWidgetWatchSource, ForwardLiteral, PackageLazyHints, AGE_PACKAGE_DOMAIN,
+    FILE_LIST_BINDING, TODO_SERVICE_BINDING,
 };
+use ace_core::source::packages::{PackageImplLayer, PackageModuleInput, ProviderKind};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 use super::children::{Child, ChildrenProgram, Outbound, Property, Site, StoreFields, Timer};
+use super::lazy::{LazyHandlerSpec, WidgetLazyBackend, WidgetLazyConfig, WidgetLazyMetrics, WidgetSessionLazyHook};
 use super::watch::Watch;
 use super::{HostEntry, WidgetProgram};
-use crate::cache::{
+pub(super) use crate::cache::{
     envelope_wrap, get_by_artifact_id, get_enveloped_opt, open_store, put_enveloped, ABC_LAYER,
     EnvelopeIdentity,
 };
 use crate::wire::WireCodec;
 
-pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v1";
+pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v2";
 const MANIFEST_ENVELOPE_OWNER: &str = "age.package/widget-program";
 /// Keep each staging batch well below half of `ManagedStore::STAGING_BUDGET` (8 MiB),
 /// since `put_batch_inner` reserves `2 * total_framed`.
@@ -60,6 +63,7 @@ const MAX_BATCH_UNITS: usize = 256;
 
 /// Opaque handle to an opened `ManagedStore` used by `WidgetProgram` caching.
 pub struct WidgetCacheStore {
+    root: PathBuf,
     store: ace_artifacts::store::ManagedStore,
 }
 
@@ -67,7 +71,14 @@ impl WidgetCacheStore {
     /// Open or create a `ManagedStore` at `root`.
     pub fn open(root: &Path) -> Result<Self, String> {
         let store = open_store(root).map_err(|error| format!("open widget cache store: {error}"))?;
-        Ok(Self { store })
+        Ok(Self {
+            root: root.to_path_buf(),
+            store,
+        })
+    }
+
+    pub(super) fn store_ref(&self) -> &ace_artifacts::store::ManagedStore {
+        &self.store
     }
 }
 
@@ -185,6 +196,45 @@ struct WidgetManifestDto {
     widget_meta: WidgetProgramMetaDto,
     units: Vec<CachedUnitEntryDto>,
     extra_meta_b64: Option<String>,
+    #[serde(default)]
+    lazy_manifest: Option<WidgetLazyManifestDto>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WidgetLazyManifestDto {
+    source_bundle_artifact_id: String,
+    source_bundle_fp: String,
+    specs: Vec<LazyHandlerSpec>,
+    hints: PackageLazyHintsDto,
+    eager_handlers: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PackageLazyHintsDto {
+    uses_text_split: bool,
+    uses_checked_text_methods: bool,
+    needs_linked_text_predicates: bool,
+    uses_substr: bool,
+    uses_http: bool,
+    force_auto_profile: bool,
+    component_queues: Vec<(String, String, bool, bool, bool)>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SourceBundleDto {
+    entry: String,
+    alias_accept: bool,
+    capabilities: Vec<String>,
+    inputs: Vec<ModuleInputDto>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ModuleInputDto {
+    package: String,
+    version: String,
+    id: String,
+    source: String,
+    provider: Option<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -903,6 +953,80 @@ impl WidgetProgram {
             });
         }
 
+        let lazy_manifest = if let Some(backend) = &self.lazy_backend {
+            let bundle = SourceBundleDto {
+                entry: backend.config.entry.clone(),
+                alias_accept: backend.config.alias.is_accept(),
+                capabilities: backend.config.capabilities.clone(),
+                inputs: backend
+                    .config
+                    .inputs
+                    .iter()
+                    .map(|u| ModuleInputDto {
+                        package: u.package.clone(),
+                        version: u.version.clone(),
+                        id: u.id.clone(),
+                        source: u.source.clone(),
+                        provider: u
+                            .provider
+                            .as_ref()
+                            .map(|p| (p.kind.label().to_owned(), p.source.clone())),
+                    })
+                    .collect(),
+            };
+            let bundle_bytes = serde_json::to_vec(&bundle)
+                .map_err(|e| format!("serialize lazy source bundle: {e}"))?;
+            let bundle_fp = blake3::hash(&bundle_bytes).to_hex().to_string();
+            let bkey = unit_key("age.package/lazy-source", "source-bundle", &bundle_fp);
+            let bundle_id = match cache.store.get_artifact(ABC_LAYER.id, &bkey) {
+                Ok(Some(existing)) if existing.kind == ChunkKind::LayoutData => existing.artifact_id,
+                _ => {
+                    let payload = envelope_wrap(
+                        &bundle_bytes,
+                        &EnvelopeIdentity::abc_bound(
+                            "age.package/lazy-source",
+                            "source-bundle",
+                            &bundle_fp,
+                        ),
+                    );
+                    cache
+                        .store
+                        .put_artifact(PutRequest {
+                            layer: ABC_LAYER.id,
+                            key: bkey,
+                            kind: ChunkKind::LayoutData,
+                            payload,
+                            edges: Vec::new(),
+                            project: None,
+                        })
+                        .map_err(|e| format!("store lazy source bundle: {e}"))?
+                }
+            };
+            edges.push((bundle_id.clone(), RefKind::RequiredData));
+            Some(WidgetLazyManifestDto {
+                source_bundle_artifact_id: bundle_id,
+                source_bundle_fp: bundle_fp,
+                specs: backend.specs.values().cloned().collect(),
+                hints: PackageLazyHintsDto {
+                    uses_text_split: backend.hints.uses_text_split,
+                    uses_checked_text_methods: backend.hints.uses_checked_text_methods,
+                    needs_linked_text_predicates: backend.hints.needs_linked_text_predicates,
+                    uses_substr: backend.hints.uses_substr,
+                    uses_http: backend.hints.uses_http,
+                    force_auto_profile: backend.hints.force_auto_profile,
+                    component_queues: backend
+                        .hints
+                        .component_queues
+                        .iter()
+                        .map(|((m, n), &(o, f, nav))| (m.clone(), n.clone(), o, f, nav))
+                        .collect(),
+                },
+                eager_handlers: backend.metrics.eager_handlers,
+            })
+        } else {
+            None
+        };
+
         let manifest = WidgetManifestDto {
             format_version: WIDGET_PROGRAM_CACHE_VERSION.to_owned(),
             package_key: package_key.to_owned(),
@@ -968,6 +1092,7 @@ impl WidgetProgram {
             },
             units: unit_entries,
             extra_meta_b64: extra_meta.map(|bytes| BASE64_STANDARD.encode(bytes)),
+            lazy_manifest,
         };
         let manifest_bytes = serde_json::to_vec(&manifest)
             .map_err(|error| format!("serialize widget cache manifest: {error}"))?;
@@ -1098,17 +1223,122 @@ impl WidgetProgram {
             );
         }
         let host_inputs: Vec<u32> = host_replies.values().map(|r| r.cell).collect();
-        // Verify full link-time compatibility against restored unit types, globals,
-        // host_inputs, and init_names before trusting the restored WidgetProgram.
-        let _ = ProgramSnapshot::link_with_host_inputs(
-            codes.clone(),
-            &meta.init,
-            0,
-            vec![SpanSegments::default(); codes.len()],
-            &mir,
-            &manifest.init_names,
-            &host_inputs,
-        )?;
+        let (lazy_entries, lazy_backend) = if let Some(lm) = manifest.lazy_manifest {
+            let bundle_bytes = get_by_artifact_id(
+                &cache.store,
+                &lm.source_bundle_artifact_id,
+                &EnvelopeIdentity::abc_bound(
+                    "age.package/lazy-source",
+                    "source-bundle",
+                    &lm.source_bundle_fp,
+                ),
+            )
+            .map_err(|e| format!("read cached lazy source bundle: {e}"))?;
+            if blake3::hash(&bundle_bytes).to_hex().as_str() != lm.source_bundle_fp {
+                return Err("cached lazy source bundle fingerprint mismatch".into());
+            }
+            let bundle: SourceBundleDto = serde_json::from_slice(&bundle_bytes)
+                .map_err(|e| format!("decode cached lazy source bundle: {e}"))?;
+            let inputs: Vec<PackageModuleInput> = bundle
+                .inputs
+                .into_iter()
+                .map(|m| {
+                    let provider = m
+                        .provider
+                        .map(|(k, s)| -> Result<PackageImplLayer, String> {
+                            let kind = match k.as_str() {
+                                "at" => ProviderKind::At,
+                                "c" => ProviderKind::C,
+                                "rs" => ProviderKind::Rs,
+                                "py" => ProviderKind::Py,
+                                other => {
+                                    return Err(format!("unknown provider kind `{other}`"))
+                                }
+                            };
+                            Ok(PackageImplLayer { kind, source: s })
+                        })
+                        .transpose()?;
+                    Ok(PackageModuleInput {
+                        package: m.package,
+                        version: m.version,
+                        id: m.id,
+                        source: m.source,
+                        provider,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let alias = if bundle.alias_accept {
+                LegacyWidgetAlias::Accept
+            } else {
+                LegacyWidgetAlias::Reject
+            };
+            let config = WidgetLazyConfig {
+                inputs,
+                entry: bundle.entry,
+                alias,
+                capabilities: bundle.capabilities,
+                package_key: package_key.to_owned(),
+                cache_dir: Some(cache.root.clone()),
+            };
+            let mut component_queues = BTreeMap::new();
+            for (m, n, o, f, nav) in lm.hints.component_queues {
+                component_queues.insert((m, n), (o, f, nav));
+            }
+            let hints = PackageLazyHints {
+                uses_text_split: lm.hints.uses_text_split,
+                uses_checked_text_methods: lm.hints.uses_checked_text_methods,
+                needs_linked_text_predicates: lm.hints.needs_linked_text_predicates,
+                uses_substr: lm.hints.uses_substr,
+                uses_http: lm.hints.uses_http,
+                force_auto_profile: lm.hints.force_auto_profile,
+                component_queues,
+            };
+            let mut specs = BTreeMap::new();
+            let mut entries = Vec::with_capacity(lm.specs.len());
+            for s in lm.specs {
+                entries.push(s.entry_name.clone());
+                specs.insert(s.entry_name.clone(), s);
+            }
+            let metrics = Arc::new(WidgetLazyMetrics::new(lm.eager_handlers, specs.len()));
+            let backend = Arc::new(WidgetLazyBackend {
+                config,
+                hints,
+                startup_owner: mir.owner.clone(),
+                startup_capabilities: mir.capabilities.clone(),
+                startup_types: mir.types.clone(),
+                startup_globals: mir.globals.clone(),
+                specs,
+                compiled_cache: Mutex::new(BTreeMap::new()),
+                appended_globals: Mutex::new(Vec::new()),
+                metrics,
+            });
+            let _ = ProgramSnapshot::link_lazy(
+                codes.clone(),
+                &meta.init,
+                0,
+                vec![SpanSegments::default(); codes.len()],
+                &mir.globals,
+                Some(&mir),
+                &manifest.init_names,
+                &host_inputs,
+                &entries,
+                Arc::new(WidgetSessionLazyHook(Arc::clone(&backend))),
+            )?;
+            (entries, Some(backend))
+        } else {
+            // Verify full link-time compatibility against restored unit types, globals,
+            // host_inputs, and init_names before trusting the restored WidgetProgram.
+            let _ = ProgramSnapshot::link_with_host_inputs(
+                codes.clone(),
+                &meta.init,
+                0,
+                vec![SpanSegments::default(); codes.len()],
+                &mir,
+                &manifest.init_names,
+                &host_inputs,
+            )?;
+            (Vec::new(), None)
+        };
 
         let extra_meta = match manifest.extra_meta_b64 {
             Some(b64) => Some(
@@ -1149,6 +1379,8 @@ impl WidgetProgram {
                     fields: s.fields,
                 })
                 .collect(),
+            lazy_entries,
+            lazy_backend,
         });
 
         let restore_verify_ms = verify_start.elapsed().as_millis() as u64;

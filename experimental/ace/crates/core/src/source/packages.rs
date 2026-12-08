@@ -630,7 +630,10 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
 }
 
 mod binding;
-pub(crate) use binding::{assemble_standalone_auto, bind_packages_age_mode, is_age_state_getter_symbol};
+pub(crate) use binding::{
+    assemble_standalone_auto, bind_packages_age_mode, bind_packages_age_mode_filtered,
+    is_age_state_getter_symbol,
+};
 pub use binding::{
     bind_package_syntax, bind_package_syntax_aggregates, bind_package_syntax_assembled,
     bind_package_syntax_assembled_aggregates, bind_packages, bind_packages_age,
