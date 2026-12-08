@@ -145,7 +145,14 @@ pub fn is_widget_http_symbol(sym: &str) -> bool {
     is_get_json_symbol(sym)
         || matches!(
             sym,
-            "auto.http.post-json.v1" | "auto.http.put-json.v1" | "auto.http.delete.v1"
+            "auto.http.get.v1"
+                | "auto.http.post.v1"
+                | "auto.http.post-json.v1"
+                | "auto.http.put.v1"
+                | "auto.http.put-json.v1"
+                | "auto.http.patch.v1"
+                | "auto.http.patch-json.v1"
+                | "auto.http.delete.v1"
         )
 }
 
