@@ -22,6 +22,26 @@ impl Watch {
             immediate: watch.immediate,
         }
     }
+
+    pub(super) fn from_parts(
+        entry: String,
+        sources: Vec<AgeWidgetWatchSource>,
+        immediate: bool,
+    ) -> Self {
+        Self {
+            entry,
+            sources,
+            immediate,
+        }
+    }
+
+    pub(super) fn sources(&self) -> &[AgeWidgetWatchSource] {
+        &self.sources
+    }
+
+    pub(super) fn immediate(&self) -> bool {
+        self.immediate
+    }
 }
 
 impl Watched<'_> {
