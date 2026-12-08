@@ -31,6 +31,8 @@ members = [
   "crates/semantics-store",
   "crates/source-query",
   "crates/source-cte",
+  "crates/sqlite-provider",
+  "crates/stdlib-native",
   "crates/syntax-artifacts",
   "crates/syntax-core",
   "crates/syntax-grammar",

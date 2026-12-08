@@ -1101,12 +1101,34 @@ fn tls_provider() -> Option<&'static TlsProviderFns> {
             #[cfg(windows)]
             unsafe {
                 let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-                if let Some(p) = std::env::var_os("AUTO_ACE_TLS_PROVIDER") {
-                    candidates.push(std::path::PathBuf::from(p));
-                }
                 if let Ok(exe) = std::env::current_exe() {
                     if let Some(dir) = exe.parent() {
-                        candidates.push(dir.join("ace_tls_stream_provider.dll"));
+                        if dir.join("stdlib-native.manifest.json").is_file() {
+                            candidates.push(dir.join("ace_tls_stream_provider.dll"));
+                        }
+                    }
+                }
+                if let Some(p) = std::env::var_os("AUTO_STDLIB_NATIVE_DIR").filter(|v| !v.is_empty()) {
+                    let ov = std::path::PathBuf::from(p);
+                    candidates.push(ov.join("ace_tls_stream_provider.dll"));
+                    candidates.push(
+                        ov.join("stdlib-native")
+                            .join("x86_64-pc-windows-msvc")
+                            .join("ace_tls_stream_provider.dll"),
+                    );
+                } else {
+                    if let Some(p) = std::env::var_os("AUTO_ACE_TLS_PROVIDER").filter(|v| !v.is_empty()) {
+                        candidates.push(std::path::PathBuf::from(p));
+                    }
+                    if let Ok(exe) = std::env::current_exe() {
+                        if let Some(dir) = exe.parent() {
+                            let inst_dir = dir
+                                .join("stdlib-native")
+                                .join("x86_64-pc-windows-msvc");
+                            if inst_dir.join("manifest.json").is_file() {
+                                candidates.push(inst_dir.join("ace_tls_stream_provider.dll"));
+                            }
+                        }
                     }
                 }
                 for path in candidates {

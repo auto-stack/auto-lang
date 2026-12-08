@@ -3578,15 +3578,31 @@ impl Win32PlatformIo {
 
     #[cfg(windows)]
     fn resolve_tls_provider(&self) -> Result<AvTlsProviderFns, i32> {
-        let path = self
-            .tls_provider_path
-            .clone()
-            .or_else(|| {
-                std::env::var_os("AUTO_ACE_TLS_PROVIDER")
-                    .filter(|s| !s.is_empty())
-                    .map(std::path::PathBuf::from)
-            })
-            .ok_or(-99)?;
+        let path = if let Some(explicit) = &self.tls_provider_path {
+            explicit.clone()
+        } else {
+            let ctx = ace_stdlib_native::ResolveContext::from_host_env();
+            if ctx.override_dir.is_some() {
+                match ace_stdlib_native::resolve_library(ace_stdlib_native::NativeLibId::Tls, &ctx)
+                {
+                    Ok(resolved) => resolved.path,
+                    Err(ace_stdlib_native::StdlibNativeError::NotFound { .. }) => return Err(-99),
+                    Err(_) => return Err(-8),
+                }
+            } else if let Some(legacy) = std::env::var_os("AUTO_ACE_TLS_PROVIDER")
+                .filter(|s| !s.is_empty())
+                .map(std::path::PathBuf::from)
+            {
+                legacy
+            } else {
+                match ace_stdlib_native::resolve_library(ace_stdlib_native::NativeLibId::Tls, &ctx)
+                {
+                    Ok(resolved) => resolved.path,
+                    Err(ace_stdlib_native::StdlibNativeError::NotFound { .. }) => return Err(-99),
+                    Err(_) => return Err(-8),
+                }
+            }
+        };
         win32_load_tls_provider(&path).ok_or(-8)
     }
 }
