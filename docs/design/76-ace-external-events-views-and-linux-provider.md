@@ -160,3 +160,64 @@ A08的原生计量给出了G3的硬约束：rclrs的idiomatic表示在接收方�
 - main已结束后的外部挂起不阻塞，沿用现有drain把Pending端口置为Closed——等待方得到“task closed without replying”。C01须决定后台任务的外部等待在main退出后的语义。
 - 探针用`ask`/消息值判定外部作业，是测试夹具的替代物；C01的`SchedAwaitExternal`与job函数注解仍按§3.1/§6第5条另行评审。
 - 一次性端口的“至多交付一次、恰好释放一次”由`completion_disposition`加“拉取即释放”共同成立；持续订阅的有界队列未在探针范围内。
+
+## 9. C01开工前核对与提案（2026-12-08，待评审）
+
+### 9.1 对§1缺口表的更正
+
+§1把G1记为“`await`只认任务应答端口；调度器没有消费完成端口的opcode”，漏了已交付的一半：**`form=complete_async`已存在**（`docs/specs/ace-migration/m2-host.md:222`、`auto-bindgen/src/rust_import.rs:274`、`m2-build/tests/sdk_pack.rs:51`）。Auto源码直接写`background_double(6)`，像普通调用。
+
+核实后的实际行为（`av-core/src/foreign_exec.rs:1313` `dispatch_completion`）：宿主为每次调用**自己起一个**worker线程跑provider函数，**执行器线程在`result_rx`上阻塞等待**。所以在多链调度里它会让全部链停摆；调度单元里的foreign调用本来就被`emit.rs`的`admit_sched_unit`拒绝，它和任务/定时器不能共存。
+
+缺口应改述为三点，而不是“从零开始”：
+
+| | 已有（`complete_async`） | 缺的 |
+|---|---|---|
+| 等待方式 | 执行器线程阻塞 | 链挂起，其他链继续跑 |
+| 完成来源 | 宿主拥有的worker线程 | provider自己的线程发信号（ROS的executor线程） |
+| 载荷 | i32 | Status/Unit（C03加View） |
+
+C01因此定为**对`complete_async`的扩展**，复用其`CompletionPorts`登记/retire路径，不另起一套job机制。
+
+### 9.2 注解样例（Rust provider片段，现行`auto.bindgen.rust-provider/1`语法）
+
+```rust
+//! auto-ffi provider ros.cam/0.1 target= profile=
+
+// auto-ffi fn fetch_frame symbol=ros.cam.frame.v1 form=complete_event
+//   物理形态：pub unsafe fn fetch_frame(ctx: i64, port: u64, w: i32, h: i32) -> i32
+//   返回 0 = 已受理；负数 = 具名拒绝（宿主当场释放端口，await以该status失败）。
+//   provider在自己的线程上恰一次调用宿主导出的 ace_port_complete(port, value)。
+pub unsafe fn fetch_frame(ctx: i64, port: u64, w: i32, h: i32) -> i32 { /* ... */ }
+
+// auto-ffi fn start_motor symbol=ros.motor.start.v1 form=complete_event ret=unit
+//   完成只报“已发生”，无值。
+```
+
+Auto侧沿用现有`await`关键字，不新增源码语法（新增的是内部指令）：
+
+```
+let f = fetch_frame(640, 480)
+let id = await f          // SchedAwaitExternal：链挂起，其他链继续
+```
+
+- `form=complete_event`是**新的具名形态**，不放宽F0域：`ctx`与`port`由宿主注入，用户可见参数只有i32/bool（C03加一个`ForeignView`参数），返回必须是`i32`状态。域外形状照旧具名拒绝`rust-import.*`。
+- C01只做`ret=i32|unit`。`ret=view`与视图参数留C03；持续订阅（有界队列）留C02。
+- 端口载荷从`I32 | Status`扩为`I32 | Status | Unit`，中立合同`ace-foreign-contract`同步；`ace_port_complete`成为宿主导出符号。
+
+### 9.3 待定的两条规则（建议）
+
+**外部等待与定时器并存。** 建议采用探针的行为：存在外部挂起且无可运行链时执行器阻塞，虚拟时钟冻结；定时器只在虚拟时间到期时触发，而虚拟时钟只在没有外部挂起时推进。理由是确定性——外部事件不改变任何不依赖它的程序的时间读数，重放时轨迹足以复现。代价是一个边上的链在等外部时，另一个链的`sleep`不会“顺路”到期；传感器驱动的循环里这恰是想要的语义。外部等待的超时由provider给（例如ROS等待时自己报`Status(timeout)`），不让虚拟时钟替它计时。备选“更早的定时器先推进”被否：一次真实的外部等待会让后面所有`sleep`立即到期。
+
+**main退出时仍有后台任务在等外部端口。** 建议沿用现有drain：不为其阻塞，Pending端口置Closed，等待方得到既有的“task closed without replying”，之后到达的完成按`DropLate`丢弃。理由是与普通`ask`在main退出时的行为一致，且关闭一定能退出（r8验收项）。备选“等后台任务收尾”会引入无上界的关闭时间。
+
+### 9.4 C01写入范围建议
+
+1. 合同：`PortValue::Unit`、`ace_port_complete`、`completion_disposition`不变。
+2. bindgen：`form=complete_event`（新具名域）与物理形态校验。
+3. 编译器：`MirInstr::SchedAwaitExternal`、`mir_verify`/`ownership`校验、ABC opcode（`0x4C-0x53`空闲区）。
+4. AV：把探针验证过的四个点转为产品代码并删除`c01a-probe` feature；取消改为与完成共用一个通知通道，去掉250ms轮询。
+5. native/A2R：`mn_sched_await_external`与`sched_rt`对应项；`admit_sched_unit`有针对性放行`complete_event`调用。
+6. 轨迹：执行轨迹记录端口事件次序，宿主可按轨迹重放。
+
+需用户决定的一点：第5项（native/A2R）与AV同一步交付，还是AV先行、native/A2R作为紧随其后的独立一步分别复审。设计原则4要求三lane一致或在设计中具名差异；分两步则AV落地期间须在规范里具名写明“仅AV”。
