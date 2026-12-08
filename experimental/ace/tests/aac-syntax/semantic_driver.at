@@ -1,6 +1,7 @@
 use app.paged.paged_read_range
 use app.paged_file.paged_write_file
 use app.paged_file.paged_read_file
+use app.paged.paged_copy_into
 use app.paged.paged_from_flat
 use app.paged.paged_get
 use app.paged.paged_len
@@ -165,6 +166,7 @@ use app.semantic_tree.end_of
 use app.semantic_tree.find_module_name
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_code
 use app.semantic_tree.module_name_at
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
@@ -177,6 +179,7 @@ use app.semantic_tree.span_text
 use app.source_catalog.identifier
 use app.source_ast.ast_kind
 use app.source_ast.ast_stride
+use app.source_ast.find_ast_kind
 use app.syntax_cst.join_rows
 use app.syntax_frontend.fetch_parts
 use app.syntax_frontend.format_mode
@@ -1299,10 +1302,14 @@ fn project(steps int) Str {
 }
 
 fn contains_hash_expr(pg List<int>, ast List<List<int>>) bool {
+    let k_hash = find_ast_kind(pg, "hash-expr")
+    let k_ctif = find_ast_kind(pg, "ct-if-item")
+    let k_hashif = find_ast_kind(pg, "hash-if-stmt")
+    let n = row_count(ast)
     var row = 0
-    for (row < row_count(ast)) {
-        let k = kind(pg, ast, row)
-        if (k == "hash-expr" || k == "ct-if-item" || k == "hash-if-stmt") { return true }
+    for (row < n) {
+        let k = kind_code(ast, row)
+        if (k == k_hash || k == k_ctif || k == k_hashif) { return true }
         row = row + 1
     }
     return false
@@ -1384,22 +1391,27 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
 }
 
 fn copy_paged_rows(dst List<List<int>>, src List<List<int>>) int {
-    var i = 0
-    for (i < paged_len(src)) {
-        paged_push(dst, paged_get(src, i))
-        i = i + 1
-    }
-    return 0
+    return paged_copy_into(dst, src)
 }
 
 fn has_unrewritten_mut_method(pg List<int>, ast List<List<int>>) bool {
+    let k_vm = find_ast_kind(pg, "view-method")
+    let k_sp = find_ast_kind(pg, "self-place-assign-stmt")
+    let n = row_count(ast)
+    var has_vm = false
+    var row = 0
+    for (row < n) {
+        let rk = kind_code(ast, row)
+        if (rk == k_sp) { return true }
+        if (rk == k_vm) { has_vm = true }
+        row = row + 1
+    }
+    if (!has_vm) { return false }
     var links = paged_new()
     if (!build_child_index(ast, links)) { return false }
-    var row = 0
-    for (row < row_count(ast)) {
-        let rk = kind(pg, ast, row)
-        if (rk == "view-method" && child_with_role(pg, ast, links, row, "mut_receiver") >= 0) { return true }
-        if (rk == "self-place-assign-stmt") { return true }
+    row = 0
+    for (row < n) {
+        if (kind_code(ast, row) == k_vm && child_with_role(pg, ast, links, row, "mut_receiver") >= 0) { return true }
         row = row + 1
     }
     return false

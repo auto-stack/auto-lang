@@ -19,6 +19,7 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_code
 use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
@@ -27,6 +28,7 @@ use app.semantic_tree.row_count
 use app.semantic_tree.span_text
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
+use app.source_ast.find_ast_kind
 use std.conv.from_int
 
 pub fn sched_singleton_error() int { return -194 }
@@ -196,18 +198,26 @@ fn ds_contains_word(hay Str, word Str) bool {
 }
 
 pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>>) bool {
+    let k_task = find_ast_kind(pg, "task-item")
+    let k_async = find_ast_kind(pg, "async-block")
+    let k_go = find_ast_kind(pg, "go-stmt")
+    let k_reply = find_ast_kind(pg, "reply-stmt")
+    let k_rawait = find_ast_kind(pg, "r-await")
+    let k_rgo = find_ast_kind(pg, "r-go")
+    let k_tilde = find_ast_kind(pg, "tilde-ty")
+    let k_ident = find_ast_kind(pg, "ident")
     let total = row_count(ast)
     var row = 0
     for (row < total) {
-        let k = kind(pg, ast, row)
-        if (k == "task-item" || k == "async-block" || k == "go-stmt" || k == "reply-stmt" || k == "r-await" || k == "r-go") {
+        let k = kind_code(ast, row)
+        if (k == k_task || k == k_async || k == k_go || k == k_reply || k == k_rawait || k == k_rgo) {
             return true
         }
-        if (k == "tilde-ty") {
+        if (k == k_tilde) {
             let raw = ds_trim(span_text(src, start_of(ast, row), end_of(ast, row)))
             if (!(raw.len() > 6 && raw.slice(0, 6) == "~Iter<")) { return true }
         }
-        if (k == "ident") {
+        if (k == k_ident) {
             let sp = spelling(src, ast, row)
             if (sp == "TaskRef" || sp == "Future" || sp == "sleep" || sp == "Task" || sp == "__sched_spawn") { return true }
             if (sp.len() > 7 && sp.slice(0, 7) == "__task_") { return true }

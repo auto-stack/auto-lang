@@ -21,6 +21,7 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_code
 use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
@@ -31,6 +32,7 @@ use app.semantic_tree.source_id
 use app.semantic_tree.span_text
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
+use app.source_ast.find_ast_kind
 use std.conv.from_int
 
 pub fn gen_yield_outside_error() int { return -191 }
@@ -670,11 +672,13 @@ fn dg_strip_iter_moves(expr_txt Str, fn_names List<List<int>>, fn_names_arena Li
 pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     // Quick exit when no `tilde-ty` `~Iter<...>` and no `yield-stmt` exist.
     var has_any = false
+    let k_yield = find_ast_kind(pg, "yield-stmt")
+    let k_tilde = find_ast_kind(pg, "tilde-ty")
     var qr = 0
     for (qr < row_count(ast)) {
-        let qk = kind(pg, ast, qr)
-        if (qk == "yield-stmt") { has_any = true; break }
-        if (qk == "tilde-ty" && dg_iter_elem_text(pg, ast, links, src, qr).len() > 0) { has_any = true; break }
+        let qk = kind_code(ast, qr)
+        if (qk == k_yield) { has_any = true; break }
+        if (qk == k_tilde && dg_iter_elem_text(pg, ast, links, src, qr).len() > 0) { has_any = true; break }
         qr = qr + 1
     }
     if (!has_any) { return 0 }

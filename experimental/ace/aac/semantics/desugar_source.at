@@ -135,10 +135,11 @@ fn arm_needs_desugar(pg List<int>, ast List<List<int>>, links List<List<int>>, a
 fn desugar_multipayload_enums(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     // Collect arms needing desugaring: [enum_row, arm_row, is_named, mod_id]
     var darms = paged_new()
+    let k_enum = find_ast_kind(pg, "enum-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind_is(pg, ast, row, "enum-item")) {
+        if (kind_code(ast, row) == k_enum) {
             let enum_name_tok = child_with_role(pg, ast, links, row, "name")
             if (enum_name_tok >= 0) {
                 let enum_name = spelling(src, ast, enum_name_tok)
@@ -846,10 +847,11 @@ fn rewrite_one_mut_method(pg List<int>, ast List<List<int>>, links List<List<int
 
 fn desugar_mut_methods(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var mmethods = paged_new()
+    let k_vm = find_ast_kind(pg, "view-method")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (!kind_is(pg, ast, row, "view-method")) { row = row + 1; continue }
+        if (kind_code(ast, row) != k_vm) { row = row + 1; continue }
         let owner = find_owner_of_type_or_ext(pg, ast, links, row)
         if (owner < 0) { row = row + 1; continue }
         var owner_tok = child_with_role(pg, ast, links, owner, "name")
@@ -925,10 +927,11 @@ fn collect_mut_param_calls(pg List<int>, ast List<List<int>>, links List<List<in
 }
 
 fn desugar_mut_params(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let k_fn = find_ast_kind(pg, "fn-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (!kind_is(pg, ast, row, "fn-item")) { row = row + 1; continue }
+        if (kind_code(ast, row) != k_fn) { row = row + 1; continue }
         let tail = child_with_kind(pg, ast, links, row, "fn-tail")
         var sig = row
         if (tail >= 0) { sig = tail }
@@ -1707,7 +1710,7 @@ fn desugar_b5b_decl_and_agg(pg List<int>, ast List<List<int>>, links List<List<i
                     ar = ar + 1
                 }
             }
-            if (nm >= 0 && (rk == "var-stmt" || rk == "var-item" || rk == "auto-var-item") && child_with_role(pg, ast, links, row, "ann") < 0 && child_with_role(pg, ast, links, row, "ty") < 0) {
+            if (nm >= 0 && (rk == "var-item" || rk == "auto-var-item") && child_with_role(pg, ast, links, row, "ann") < 0 && child_with_role(pg, ast, links, row, "ty") < 0) {
                 let uval = unwrap_atom_node(pg, ast, links, val)
                 if (uval >= 0 && kind_is(pg, ast, uval, "str-lit")) {
                     let v_nm = spelling(src, ast, nm)
@@ -2420,6 +2423,43 @@ fn desugar_b5b_postfix_and_call(pg List<int>, ast List<List<int>>, links List<Li
     return 0
 }
 
+fn build_b5b_kinds(pg List<int>) List<int> {
+    var ks = List<int>.new()
+    ks.push(find_ast_kind(pg, "let-stmt"))
+    ks.push(find_ast_kind(pg, "var-stmt"))
+    ks.push(find_ast_kind(pg, "age-let-item"))
+    ks.push(find_ast_kind(pg, "var-item"))
+    ks.push(find_ast_kind(pg, "auto-var-item"))
+    ks.push(find_ast_kind(pg, "array-lit"))
+    ks.push(find_ast_kind(pg, "agg-match-arm"))
+    ks.push(find_ast_kind(pg, "call"))
+    ks.push(find_ast_kind(pg, "float-lit"))
+    ks.push(find_ast_kind(pg, "int-lit"))
+    ks.push(find_ast_kind(pg, "numeric-lit"))
+    ks.push(find_ast_kind(pg, "affix-num"))
+    ks.push(find_ast_kind(pg, "postfix-step"))
+    ks.push(find_ast_kind(pg, "let-hold-stmt"))
+    ks.push(find_ast_kind(pg, "path-assign-stmt"))
+    ks.push(find_ast_kind(pg, "place-assign-stmt"))
+    ks.push(find_ast_kind(pg, "postfix"))
+    ks.push(find_ast_kind(pg, "postfix-expr"))
+    ks.push(find_ast_kind(pg, "condition-postfix"))
+    return ks
+}
+
+fn b5b_dispatch_mask(ks List<int>, kc int) int {
+    var mask = 0
+    if (kc == ks.get(0) || kc == ks.get(1) || kc == ks.get(2) || kc == ks.get(3) || kc == ks.get(4) || kc == ks.get(6) || kc == ks.get(8) || kc == ks.get(9) || kc == ks.get(10) || kc == ks.get(11)) {
+        return 1
+    }
+    if (kc == ks.get(5)) { return 3 }
+    if (kc == ks.get(7)) { return 9 }
+    if (kc == ks.get(12) || kc == ks.get(13) || kc == ks.get(14)) { return 2 }
+    if (kc == ks.get(15)) { return 4 }
+    if (kc == ks.get(16) || kc == ks.get(17) || kc == ks.get(18)) { return 8 }
+    return mask
+}
+
 fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var seq_box = List<int>.new()
     seq_box.push(0)
@@ -2434,16 +2474,26 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var b5b_type_rows = paged_new()
     let has_obj_lit = collect_b5b_tables(pg, ast, links, src, b5b_fn_rows, b5b_type_rows)
     let len_field_types = collect_len_field_types(pg, ast, links, src, b5b_type_rows)
+    let b5b_ks = build_b5b_kinds(pg)
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        desugar_b5b_decl_and_agg(pg, ast, links, src, edits, arena, row, rk.clone(), seq_box, opt_int_vars.clone(), mod_flags, fuel, deadline)
-        desugar_b5b_array_and_slice(pg, ast, links, src, edits, arena, row, rk.clone(), seq_box, len_field_types.clone(), mod_flags, fuel, deadline)
-        if (rk == "place-assign-stmt") {
-            desugar_b5b_place_assign(pg, ast, links, src, edits, arena, row, seq_box, has_obj_lit, fuel, deadline)
+        let mask = b5b_dispatch_mask(b5b_ks, kind_code(ast, row))
+        if (mask != 0) {
+            let rk = kind(pg, ast, row)
+            if ((mask & 1) != 0) {
+                desugar_b5b_decl_and_agg(pg, ast, links, src, edits, arena, row, rk.clone(), seq_box, opt_int_vars.clone(), mod_flags, fuel, deadline)
+            }
+            if ((mask & 2) != 0) {
+                desugar_b5b_array_and_slice(pg, ast, links, src, edits, arena, row, rk.clone(), seq_box, len_field_types.clone(), mod_flags, fuel, deadline)
+            }
+            if ((mask & 4) != 0) {
+                desugar_b5b_place_assign(pg, ast, links, src, edits, arena, row, seq_box, has_obj_lit, fuel, deadline)
+            }
+            if ((mask & 8) != 0) {
+                desugar_b5b_postfix_and_call(pg, ast, links, src, edits, arena, row, rk, seq_box, b5b_fn_rows, b5b_type_rows, mod_flags, fuel, deadline)
+            }
         }
-        desugar_b5b_postfix_and_call(pg, ast, links, src, edits, arena, row, rk, seq_box, b5b_fn_rows, b5b_type_rows, mod_flags, fuel, deadline)
         row = row + 1
     }
     var m = 0
@@ -2584,18 +2634,21 @@ fn has_descendant_kind(pg List<int>, ast List<List<int>>, row int, want Str) boo
 
 fn desugar_static_objects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var has_ol = false
+    let k_pfstep = find_ast_kind(pg, "postfix-step")
+    let k_obj = find_ast_kind(pg, "object-lit")
+    let k_type = find_ast_kind(pg, "type-item")
     var chk = 0
     for (chk < row_count(ast)) {
-        let ck = kind(pg, ast, chk)
-        if (ck == "postfix-step") {
+        let ck = kind_code(ast, chk)
+        if (ck == k_pfstep) {
             let idx = child_with_role(pg, ast, links, chk, "index")
             if (idx >= 0) {
                 let uidx = unwrap_atom_node(pg, ast, links, idx)
                 if (uidx >= 0 && kind_is(pg, ast, uidx, "float-lit")) { return 0 }
             }
         }
-        if (ck == "object-lit") { has_ol = true }
-        if (ck == "type-item") {
+        if (ck == k_obj) { has_ol = true }
+        if (ck == k_type) {
             let tn = child_with_role(pg, ast, links, chk, "name")
             if (tn >= 0) {
                 let s = spelling(src, ast, tn)
@@ -2863,10 +2916,11 @@ fn ds_with_dup_param(pg List<int>, ast List<List<int>>, links List<List<int>>, s
 }
 
 fn desugar_attributes(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let k_attr = find_ast_kind(pg, "attributed-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (!kind_is(pg, ast, row, "attributed-item")) { row = row + 1; continue }
+        if (kind_code(ast, row) != k_attr) { row = row + 1; continue }
         var owner_decl_kind = ""
         let owner_c = child_with_kind(pg, ast, links, row, "attribute-owner")
         if (owner_c >= 0) {
@@ -3104,11 +3158,13 @@ fn emit_spec_defaults_walk(pg List<int>, ast List<List<int>>, links List<List<in
 
 fn desugar_spec_defaults(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var emitted = ""
+    let k_spec = find_ast_kind(pg, "spec-item")
+    let k_type = find_ast_kind(pg, "type-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "spec-item") {
+        let rkc = kind_code(ast, row)
+        if (rkc == k_spec) {
             let tp = child_with_role(pg, ast, links, row, "type_params")
             var has_assoc = false
             var sc_m = first_child(links, row)
@@ -3128,7 +3184,7 @@ fn desugar_spec_defaults(pg List<int>, ast List<List<int>>, links List<List<int>
                 }
             }
         }
-        if (rk == "type-item") {
+        if (rkc == k_type) {
             let ty_tok = child_with_role(pg, ast, links, row, "name")
             let tail = child_with_role(pg, ast, links, row, "tail")
             if (ty_tok >= 0 && tail >= 0) {
@@ -3246,13 +3302,17 @@ fn desugar_spec_defaults(pg List<int>, ast List<List<int>>, links List<List<int>
 }
 
 fn desugar_implicit_returns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let k_fn = find_ast_kind(pg, "fn-item")
+    let k_vm = find_ast_kind(pg, "view-method")
+    let k_sm = find_ast_kind(pg, "static-method")
+    let k_spec_m = find_ast_kind(pg, "spec-member")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "fn-item" || rk == "view-method" || rk == "static-method" || rk == "spec-member") {
+        let rkc = kind_code(ast, row)
+        if (rkc == k_fn || rkc == k_vm || rkc == k_sm || rkc == k_spec_m) {
             var sig = row
-            if (rk != "spec-member") {
+            if (rkc != k_spec_m) {
                 let tail = child_with_kind(pg, ast, links, row, "fn-tail")
                 if (tail >= 0) { sig = tail }
             }
@@ -3292,19 +3352,21 @@ fn desugar_implicit_returns(pg List<int>, ast List<List<int>>, links List<List<i
 fn desugar_implicit_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
     var type_rows = paged_new()
     var has_view = false
+    let k_type = find_ast_kind(pg, "type-item")
+    let k_vm = find_ast_kind(pg, "view-method")
     var pre_r = 0
     for (pre_r < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let prk = kind(pg, ast, pre_r)
-        if (prk == "type-item") { paged_push(type_rows, pre_r) }
-        if (prk == "view-method") { has_view = true }
+        let prk = kind_code(ast, pre_r)
+        if (prk == k_type) { paged_push(type_rows, pre_r) }
+        if (prk == k_vm) { has_view = true }
         pre_r = pre_r + 1
     }
     if (!has_view || paged_len(type_rows) == 0) { return 0 }
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (!kind_is(pg, ast, row, "view-method")) { row = row + 1; continue }
+        if (kind_code(ast, row) != k_vm) { row = row + 1; continue }
         let owner = find_owner_of_type_or_ext(pg, ast, links, row)
         if (owner < 0) { row = row + 1; continue }
         var ty_nm = ""
@@ -3419,11 +3481,14 @@ fn body_calls_listed_method(pg List<int>, ast List<List<int>>, links List<List<i
 
 fn desugar_fstr_return_types(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
     var fstr_methods = ""
+    let k_fn = find_ast_kind(pg, "fn-item")
+    let k_vm = find_ast_kind(pg, "view-method")
+    let k_sm = find_ast_kind(pg, "static-method")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "fn-item" || rk == "view-method" || rk == "static-method") {
+        let rkc = kind_code(ast, row)
+        if (rkc == k_fn || rkc == k_vm || rkc == k_sm) {
             var sig = row
             let tail = child_with_kind(pg, ast, links, row, "fn-tail")
             if (tail >= 0) { sig = tail }
@@ -3432,7 +3497,7 @@ fn desugar_fstr_return_types(pg List<int>, ast List<List<int>>, links List<List<
             if (rty >= 0 && body >= 0 && spelling(src, ast, rty) == "str" && fn_returns_fstr(pg, ast, links, src, body)) {
                 let rep = "Str"
                 insert_edit(edits, start_of(ast, rty), end_of(ast, rty), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
-                if (rk == "view-method") {
+                if (rkc == k_vm) {
                     let mn = child_with_role(pg, ast, links, sig, "name")
                     if (mn >= 0) { fstr_methods = fstr_methods + "|" + spelling(src, ast, mn) + "|" }
                 }
@@ -3498,10 +3563,11 @@ fn type_has_mut_method(pg List<int>, ast List<List<int>>, links List<List<int>>,
 }
 
 fn desugar_str_record_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let k_fm = find_ast_kind(pg, "field-member")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind_is(pg, ast, row, "field-member")) {
+        if (kind_code(ast, row) == k_fm) {
             let fty = child_with_role(pg, ast, links, row, "ty")
             if (fty >= 0 && spelling(src, ast, fty) == "str") {
                 let owner = find_owner_of_type_or_ext(pg, ast, links, row)
@@ -3868,10 +3934,11 @@ fn desugar_one_spec_dispatch(pg List<int>, ast List<List<int>>, links List<List<
 
 fn desugar_spec_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var all_specs = ""
+    let k_spec = find_ast_kind(pg, "spec-item")
     var sp_r = 0
     for (sp_r < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind_is(pg, ast, sp_r, "spec-item")) {
+        if (kind_code(ast, sp_r) == k_spec) {
             let d = child_with_role(pg, ast, links, sp_r, "name")
             if (d >= 0) { all_specs = all_specs + "|" + spelling(src, ast, d) + "|" }
         }
@@ -3943,9 +4010,10 @@ fn desugar_spec_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>
 }
 
 fn has_user_fn(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str) bool {
+    let k_fn = find_ast_kind(pg, "fn-item")
     var r = 0
     for (r < row_count(ast)) {
-        if (kind_is(pg, ast, r, "fn-item")) {
+        if (kind_code(ast, r) == k_fn) {
             var sig = r
             let tail = child_with_kind(pg, ast, links, r, "fn-tail")
             if (tail >= 0) { sig = tail }
@@ -3960,10 +4028,11 @@ fn has_user_fn(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
 fn desugar_asserts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
     let has_assert = has_user_fn(pg, ast, links, src, "assert")
     let has_assert_eq = has_user_fn(pg, ast, links, src, "assert_eq")
+    let k_call = find_ast_kind(pg, "call")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (!kind_is(pg, ast, row, "call")) { row = row + 1; continue }
+        if (kind_code(ast, row) != k_call) { row = row + 1; continue }
         let pf = call_postfix(pg, ast, links, row)
         if (pf < 0) { row = row + 1; continue }
         var hd = first_child(links, pf)
@@ -4148,11 +4217,17 @@ fn cond_elem_value(pg List<int>, ast List<List<int>>, links List<List<int>>, ce 
 
 fn desugar_conditional_array_lits(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
     var seq = 0
+    let k_let = find_ast_kind(pg, "let-stmt")
+    let k_var = find_ast_kind(pg, "var-stmt")
+    let k_expr = find_ast_kind(pg, "expr-stmt")
+    let k_alet = find_ast_kind(pg, "age-let-item")
+    let k_vi = find_ast_kind(pg, "var-item")
+    let k_avi = find_ast_kind(pg, "auto-var-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "let-stmt" || rk == "var-stmt" || rk == "expr-stmt" || rk == "age-let-item" || rk == "var-item" || rk == "auto-var-item") {
+        let rkc = kind_code(ast, row)
+        if (rkc == k_let || rkc == k_var || rkc == k_expr || rkc == k_alet || rkc == k_vi || rkc == k_avi) {
             let val = child_with_role(pg, ast, links, row, "value")
             if (val >= 0) {
                 var arr = -1
@@ -4252,7 +4327,7 @@ fn desugar_conditional_array_lits(pg List<int>, ast List<List<int>>, links List<
                                 if (elem_ty.len() == 0) { elem_ty = "int" }
                             }
                             var lhs_nm = ""
-                            if (rk == "expr-stmt") {
+                            if (rkc == k_expr) {
                                 lhs_nm = "__ca_" + from_int(seq)
                                 seq = seq + 1
                             } else {
@@ -4290,7 +4365,7 @@ fn desugar_conditional_array_lits(pg List<int>, ast List<List<int>>, links List<
                                     }
                                     ec = next_sibling(links, ec)
                                 }
-                                if (rk == "expr-stmt") {
+                                if (rkc == k_expr) {
                                     if (enclosing_fn_row(pg, ast, row) < 0) { out = out + "return " + lhs_nm }
                                     else { out = out + lhs_nm }
                                 }
@@ -4345,9 +4420,10 @@ fn enum_arm_has_payload(pg List<int>, ast List<List<int>>, links List<List<int>>
 
 fn collect_enum_index(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, enum_rows List<List<int>>) Str {
     var names = ""
+    let k_enum = find_ast_kind(pg, "enum-item")
     var r = 0
     for (r < row_count(ast)) {
-        if (kind_is(pg, ast, r, "enum-item")) {
+        if (kind_code(ast, r) == k_enum) {
             let nm = child_with_role(pg, ast, links, r, "name")
             if (nm >= 0) {
                 paged_push(enum_rows, r)
@@ -4375,11 +4451,19 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
     var enum_rows = paged_new()
     let enum_names = collect_enum_index(pg, ast, links, src, enum_rows)
     var seq = 0
+    let k_qq = find_ast_kind(pg, "questionquestion")
+    let k_call = find_ast_kind(pg, "call")
+    let k_fn = find_ast_kind(pg, "fn-item")
+    let k_let = find_ast_kind(pg, "let-stmt")
+    let k_var = find_ast_kind(pg, "var-stmt")
+    let k_alet = find_ast_kind(pg, "age-let-item")
+    let k_vi = find_ast_kind(pg, "var-item")
+    let k_avi = find_ast_kind(pg, "auto-var-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "questionquestion") {
+        let rkc = kind_code(ast, row)
+        if (rkc == k_qq) {
             let p = parent(ast, row)
             if (p >= 0) {
                 var prev = -1
@@ -4397,7 +4481,7 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                 }
             }
         }
-        if (rk == "call") {
+        if (rkc == k_call) {
             let pf = call_postfix(pg, ast, links, row)
             if (pf >= 0 && (kind_is(pg, ast, pf, "postfix") || kind_is(pg, ast, pf, "postfix-expr") || kind_is(pg, ast, pf, "condition-postfix"))) {
                 let last_step = last_postfix_step(pg, ast, links, pf)
@@ -4418,7 +4502,7 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                 }
             }
         }
-        if ((rk == "let-stmt" || rk == "var-stmt" || rk == "age-let-item" || rk == "var-item" || rk == "auto-var-item") && child_with_role(pg, ast, links, row, "ann") < 0) {
+        if ((rkc == k_let || rkc == k_var || rkc == k_alet || rkc == k_vi || rkc == k_avi) && child_with_role(pg, ast, links, row, "ann") < 0) {
             let nm = child_with_role(pg, ast, links, row, "name")
             let val = child_with_role(pg, ast, links, row, "value")
             if (nm >= 0 && val >= 0) {
@@ -4460,7 +4544,7 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                 }
             }
         }
-        if (rk == "fn-item") {
+        if (rkc == k_fn) {
             var sig = row
             let tail = child_with_kind(pg, ast, links, row, "fn-tail")
             if (tail >= 0) { sig = tail }
@@ -4511,7 +4595,7 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                 }
             }
         }
-        if (rk == "let-stmt" || rk == "var-stmt" || rk == "age-let-item" || rk == "var-item" || rk == "auto-var-item") {
+        if (rkc == k_let || rkc == k_var || rkc == k_alet || rkc == k_vi || rkc == k_avi) {
             let nm = child_with_role(pg, ast, links, row, "name")
             let val = child_with_role(pg, ast, links, row, "value")
             if (nm >= 0 && val >= 0) {
@@ -4536,7 +4620,7 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                                 let pv = "__prop_" + from_int(seq)
                                 seq = seq + 1
                                 var kw = "let"
-                                if (rk == "var-stmt") { kw = "var" }
+                                if (rkc == k_var) { kw = "var" }
                                 let rep = "let " + pv + " = " + recv_txt + "\n    " + kw + " " + spelling(src, ast, nm) + " = " + pv + ".?"
                                 insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
                             }
@@ -5479,22 +5563,59 @@ fn desugar_mt_destr_and_postfix(pg List<int>, ast List<List<int>>, links List<Li
     return 0
 }
 
+fn build_mt_kinds(pg List<int>) List<int> {
+    var ks = List<int>.new()
+    ks.push(find_ast_kind(pg, "tuple-ty"))
+    ks.push(find_ast_kind(pg, "tuple-lit"))
+    ks.push(find_ast_kind(pg, "return-stmt"))
+    ks.push(find_ast_kind(pg, "let-stmt"))
+    ks.push(find_ast_kind(pg, "var-stmt"))
+    ks.push(find_ast_kind(pg, "agg-is-stmt"))
+    ks.push(find_ast_kind(pg, "is-stmt"))
+    ks.push(find_ast_kind(pg, "agg-match-arm"))
+    ks.push(find_ast_kind(pg, "unary-expr"))
+    ks.push(find_ast_kind(pg, "condition-unary"))
+    ks.push(find_ast_kind(pg, "let-destr-stmt"))
+    ks.push(find_ast_kind(pg, "postfix"))
+    ks.push(find_ast_kind(pg, "postfix-expr"))
+    ks.push(find_ast_kind(pg, "condition-postfix"))
+    return ks
+}
+
+fn mt_dispatch_mask(ks List<int>, kc int) int {
+    if (kc == ks.get(0) || kc == ks.get(1)) { return 1 }
+    if (kc == ks.get(2) || kc == ks.get(3) || kc == ks.get(4)) { return 2 }
+    if (kc == ks.get(5) || kc == ks.get(6) || kc == ks.get(7)) { return 4 }
+    if (kc == ks.get(8) || kc == ks.get(9) || kc == ks.get(10) || kc == ks.get(11) || kc == ks.get(12) || kc == ks.get(13)) { return 8 }
+    return 0
+}
+
 fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var enum_rows = paged_new()
     let enum_names = collect_enum_index(pg, ast, links, src, enum_rows)
     var seq_box = List<int>.new()
     seq_box.push(0)
     var seen_tuples = ""
+    let mt_ks = build_mt_kinds(pg)
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "tuple-ty" || rk == "tuple-lit") {
-            seen_tuples = desugar_mt_tuples(pg, ast, links, src, edits, arena, mod_extras, extras_arena, row, rk.clone(), seen_tuples, fuel, deadline)
-        } else {
-            desugar_mt_return_and_let_is(pg, ast, links, src, edits, arena, row, rk.clone(), fuel, deadline)
-            desugar_mt_is_stmt_and_arm(pg, ast, links, src, edits, arena, enum_rows, enum_names.clone(), row, rk.clone(), seq_box, fuel, deadline)
-            desugar_mt_destr_and_postfix(pg, ast, links, src, edits, arena, enum_rows, enum_names.clone(), row, rk, seq_box, fuel, deadline)
+        let mask = mt_dispatch_mask(mt_ks, kind_code(ast, row))
+        if (mask != 0) {
+            let rk = kind(pg, ast, row)
+            if ((mask & 1) != 0) {
+                seen_tuples = desugar_mt_tuples(pg, ast, links, src, edits, arena, mod_extras, extras_arena, row, rk, seen_tuples, fuel, deadline)
+            } else {
+                if ((mask & 2) != 0) {
+                    desugar_mt_return_and_let_is(pg, ast, links, src, edits, arena, row, rk.clone(), fuel, deadline)
+                }
+                if ((mask & 4) != 0) {
+                    desugar_mt_is_stmt_and_arm(pg, ast, links, src, edits, arena, enum_rows, enum_names.clone(), row, rk.clone(), seq_box, fuel, deadline)
+                }
+                if ((mask & 8) != 0) {
+                    desugar_mt_destr_and_postfix(pg, ast, links, src, edits, arena, enum_rows, enum_names.clone(), row, rk, seq_box, fuel, deadline)
+                }
+            }
         }
         row = row + 1
     }
@@ -5502,11 +5623,16 @@ fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<i
 }
 
 fn desugar_stateful_filter(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let k_let = find_ast_kind(pg, "let-stmt")
+    let k_var = find_ast_kind(pg, "var-stmt")
+    let k_alet = find_ast_kind(pg, "age-let-item")
+    let k_vi = find_ast_kind(pg, "var-item")
+    let k_avi = find_ast_kind(pg, "auto-var-item")
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let rk = kind(pg, ast, row)
-        if (rk == "let-stmt" || rk == "var-stmt" || rk == "age-let-item" || rk == "var-item" || rk == "auto-var-item") {
+        let rkc = kind_code(ast, row)
+        if (rkc == k_let || rkc == k_var || rkc == k_alet || rkc == k_vi || rkc == k_avi) {
             let nm = child_with_role(pg, ast, links, row, "name")
             let val = child_with_role(pg, ast, links, row, "value")
             if (nm >= 0 && val >= 0) {

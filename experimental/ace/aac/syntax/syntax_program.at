@@ -1295,36 +1295,36 @@ pub fn pg_err(pg List<int>) int {
 }
 
 pub fn n_tokens(pg List<int>) int {
-    return pg.get(h_n_tokens())
+    return pg.get(2)
 }
 
 pub fn n_rules(pg List<int>) int {
-    return pg.get(h_n_rules())
+    return pg.get(3)
 }
 
 pub fn n_pratt(pg List<int>) int {
-    return pg.get(h_n_pratt())
+    return pg.get(4)
 }
 
 pub fn n_scan(pg List<int>) int {
-    return pg.get(h_n_scan())
+    return pg.get(6)
 }
 
 pub fn n_modes(pg List<int>) int {
-    return pg.get(h_n_modes())
+    return pg.get(5)
 }
 
 pub fn start_rule(pg List<int>) int {
-    return pg.get(h_start())
+    return pg.get(10)
 }
 
 pub fn newline_significant(pg List<int>) bool {
-    return pg.get(h_newline_sig()) != 0
+    return pg.get(11) != 0
 }
 
 /// Pool byte at absolute offset.
 pub fn pool_byte(pg List<int>, off int) int {
-    return pg.get(pg.get(o_pool()) + off)
+    return pg.get(pg.get(32) + off)
 }
 
 /// Pool bytes [off, off+len) vs a literal ASCII string's bytes.
@@ -1332,9 +1332,10 @@ pub fn pool_equals(pg List<int>, off int, len int, s Str) bool {
     if (s.len() != len) {
         return false
     }
+    let first = pg.get(32) + off
     var i = 0
     for (i < len) {
-        if (pool_byte(pg, off + i) != s.char_at(i).to_codepoint()) {
+        if (pg.get(first + i) != s.char_at(i).to_codepoint()) {
             return false
         }
         i = i + 1
@@ -1379,29 +1380,29 @@ pub fn field_name(pg List<int>, f int) Str {
 }
 
 pub fn token_name_len(pg List<int>, t int) int {
-    return pg.get(pg.get(o_tokens()) + t * tok_stride() + 1)
+    return pg.get(pg.get(19) + t * 2 + 1)
 }
 
 pub fn rule_name_len(pg List<int>, r int) int {
-    return pg.get(pg.get(o_rules()) + r * rule_stride() + 1)
+    return pg.get(pg.get(20) + r * 5 + 1)
 }
 
 pub fn field_name_len(pg List<int>, f int) int {
-    return pg.get(pg.get(o_fields()) + f * field_stride() + 1)
+    return pg.get(pg.get(25) + f * 2 + 1)
 }
 
 pub fn token_name_is(pg List<int>, t int, s Str) bool {
-    let base = pg.get(o_tokens()) + t * tok_stride()
+    let base = pg.get(19) + t * 2
     return pool_equals(pg, pg.get(base), pg.get(base + 1), s)
 }
 
 pub fn rule_name_is(pg List<int>, r int, s Str) bool {
-    let base = pg.get(o_rules()) + r * rule_stride()
+    let base = pg.get(20) + r * 5
     return pool_equals(pg, pg.get(base), pg.get(base + 1), s)
 }
 
 pub fn field_name_is(pg List<int>, f int, s Str) bool {
-    let base = pg.get(o_fields()) + f * field_stride()
+    let base = pg.get(25) + f * 2
     return pool_equals(pg, pg.get(base), pg.get(base + 1), s)
 }
 
@@ -1442,43 +1443,43 @@ pub fn find_field_id(pg List<int>, name Str) int {
 // trivia, next_mode] — matcher payload first (pushed by get_matcher), then
 // the wire's mode/token/trivia/next_mode quad.
 pub fn scan_mode(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 6)
+    return pg.get(pg.get(18) + i * 10 + 6)
 }
 
 pub fn scan_mtag(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 0)
+    return pg.get(pg.get(18) + i * 10 + 0)
 }
 
 pub fn scan_a(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 1)
+    return pg.get(pg.get(18) + i * 10 + 1)
 }
 
 pub fn scan_b(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 2)
+    return pg.get(pg.get(18) + i * 10 + 2)
 }
 
 pub fn scan_c(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 3)
+    return pg.get(pg.get(18) + i * 10 + 3)
 }
 
 pub fn scan_d(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 4)
+    return pg.get(pg.get(18) + i * 10 + 4)
 }
 
 pub fn scan_e(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 5)
+    return pg.get(pg.get(18) + i * 10 + 5)
 }
 
 pub fn scan_token(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 7)
+    return pg.get(pg.get(18) + i * 10 + 7)
 }
 
 pub fn scan_trivia(pg List<int>, i int) bool {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 8) != 0
+    return pg.get(pg.get(18) + i * 10 + 8) != 0
 }
 
 pub fn scan_next_mode(pg List<int>, i int) int {
-    return pg.get(pg.get(o_scan()) + i * scan_stride() + 9)
+    return pg.get(pg.get(18) + i * 10 + 9)
 }
 
 /// Is this token id a trivia token (any scan rule produces it with trivia)?
@@ -1497,66 +1498,66 @@ pub fn is_trivia_token(pg List<int>, t int) bool {
 
 // Rule fields.
 pub fn rule_recover(pg List<int>, r int) bool {
-    return pg.get(pg.get(o_rules()) + r * rule_stride() + 2) != 0
+    return pg.get(pg.get(20) + r * 5 + 2) != 0
 }
 
 pub fn rule_alt_start(pg List<int>, r int) int {
-    return pg.get(pg.get(o_rules()) + r * rule_stride() + 3)
+    return pg.get(pg.get(20) + r * 5 + 3)
 }
 
 pub fn rule_alt_count(pg List<int>, r int) int {
-    return pg.get(pg.get(o_rules()) + r * rule_stride() + 4)
+    return pg.get(pg.get(20) + r * 5 + 4)
 }
 
 pub fn alt_step_start(pg List<int>, a int) int {
-    return pg.get(pg.get(o_alts()) + a * alt_stride())
+    return pg.get(pg.get(21) + a * 2)
 }
 
 pub fn alt_step_count(pg List<int>, a int) int {
-    return pg.get(pg.get(o_alts()) + a * alt_stride() + 1)
+    return pg.get(pg.get(21) + a * 2 + 1)
 }
 
 // Step fields.
 pub fn step_atom_tag(pg List<int>, s int) int {
-    return pg.get(pg.get(o_steps()) + s * step_stride())
+    return pg.get(pg.get(22) + s * 6)
 }
 
 pub fn step_atom_ref(pg List<int>, s int) int {
-    return pg.get(pg.get(o_steps()) + s * step_stride() + 1)
+    return pg.get(pg.get(22) + s * 6 + 1)
 }
 
 pub fn step_repeat(pg List<int>, s int) int {
-    return pg.get(pg.get(o_steps()) + s * step_stride() + 2)
+    return pg.get(pg.get(22) + s * 6 + 2)
 }
 
 pub fn step_same_line(pg List<int>, s int) bool {
-    return pg.get(pg.get(o_steps()) + s * step_stride() + 3) != 0
+    return pg.get(pg.get(22) + s * 6 + 3) != 0
 }
 
 pub fn step_cut(pg List<int>, s int) bool {
-    return pg.get(pg.get(o_steps()) + s * step_stride() + 4) != 0
+    return pg.get(pg.get(22) + s * 6 + 4) != 0
 }
 
 /// Field id + 1, or 0 = no field.
 pub fn step_field_p1(pg List<int>, s int) int {
-    return pg.get(pg.get(o_steps()) + s * step_stride() + 5)
+    return pg.get(pg.get(22) + s * 6 + 5)
 }
 
 // Pratt table fields.
 pub fn pratt_primary(pg List<int>, t int) int {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride())
+    return pg.get(pg.get(24) + t * 12)
 }
 
 pub fn pratt_op_start(pg List<int>, t int) int {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 1)
+    return pg.get(pg.get(24) + t * 12 + 1)
 }
 
 pub fn pratt_op_count(pg List<int>, t int) int {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 2)
+    return pg.get(pg.get(24) + t * 12 + 2)
 }
 
 pub fn pratt_group_open(pg List<int>, t int) int {
-    let v = pg.get(pg.get(o_pratt()) + t * pratt_stride() + 3)
+    let v = pg.get(pg.get(24) + t * 12 + 3)
     if (v == 0) {
         return -1
     }
@@ -1564,7 +1565,7 @@ pub fn pratt_group_open(pg List<int>, t int) int {
 }
 
 pub fn pratt_group_close(pg List<int>, t int) int {
-    let v = pg.get(pg.get(o_pratt()) + t * pratt_stride() + 4)
+    let v = pg.get(pg.get(24) + t * 12 + 4)
     if (v == 0) {
         return -1
     }
@@ -1572,28 +1573,28 @@ pub fn pratt_group_close(pg List<int>, t int) int {
 }
 
 pub fn pratt_has_cp(pg List<int>, t int) bool {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 5) != 0
+    return pg.get(pg.get(24) + t * 12 + 5) != 0
 }
 
 pub fn pratt_cp_open(pg List<int>, t int) int {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 6)
+    return pg.get(pg.get(24) + t * 12 + 6)
 }
 
 pub fn pratt_cp_close(pg List<int>, t int) int {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 7)
+    return pg.get(pg.get(24) + t * 12 + 7)
 }
 
 pub fn pratt_cp_newline_free(pg List<int>, t int) bool {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 8) != 0
+    return pg.get(pg.get(24) + t * 12 + 8) != 0
 }
 
 pub fn pratt_cp_callee_same_line(pg List<int>, t int) bool {
-    return pg.get(pg.get(o_pratt()) + t * pratt_stride() + 9) != 0
+    return pg.get(pg.get(24) + t * 12 + 9) != 0
 }
 
 /// RuleId or -1 (stored +1 / 0).
 pub fn pratt_call_args(pg List<int>, t int) int {
-    let v = pg.get(pg.get(o_pratt()) + t * pratt_stride() + 10)
+    let v = pg.get(pg.get(24) + t * 12 + 10)
     if (v == 0) {
         return -1
     }
@@ -1601,7 +1602,7 @@ pub fn pratt_call_args(pg List<int>, t int) int {
 }
 
 pub fn pratt_postfix_tail(pg List<int>, t int) int {
-    let v = pg.get(pg.get(o_pratt()) + t * pratt_stride() + 11)
+    let v = pg.get(pg.get(24) + t * 12 + 11)
     if (v == 0) {
         return -1
     }
@@ -1609,50 +1610,61 @@ pub fn pratt_postfix_tail(pg List<int>, t int) int {
 }
 
 pub fn pratt_op_token(pg List<int>, o int) int {
-    return pg.get(pg.get(o_ops()) + o * op_stride())
+    return pg.get(pg.get(23) + o * 3)
 }
 
 pub fn pratt_op_binding(pg List<int>, o int) int {
-    return pg.get(pg.get(o_ops()) + o * op_stride() + 1)
+    return pg.get(pg.get(23) + o * 3 + 1)
 }
 
 pub fn pratt_op_assoc(pg List<int>, o int) int {
-    return pg.get(pg.get(o_ops()) + o * op_stride() + 2) % 2
+    return pg.get(pg.get(23) + o * 3 + 2) % 2
 }
 
 pub fn pratt_op_rhs_newline(pg List<int>, o int) bool {
-    return pg.get(pg.get(o_ops()) + o * op_stride() + 2) >= 2
+    return pg.get(pg.get(23) + o * 3 + 2) >= 2
 }
 
 pub fn stmt_end_at(pg List<int>, i int) int {
-    return pg.get(pg.get(o_stmt_end()) + i)
+    return pg.get(pg.get(28) + i)
 }
 
 pub fn sep_at(pg List<int>, i int) int {
-    return pg.get(pg.get(o_sep()) + i)
+    return pg.get(pg.get(29) + i)
 }
 
 pub fn sync_at(pg List<int>, i int) int {
-    return pg.get(pg.get(o_sync()) + i)
+    return pg.get(pg.get(30) + i)
 }
 
 /// ctx-name entry token id.
 pub fn ctx_token(pg List<int>, c int) int {
-    return pg.get(pg.get(o_ctx()) + c * ctx_stride() + 4)
+    return pg.get(pg.get(26) + c * 8 + 4)
 }
 
 pub fn ctx_spelling(pg List<int>, c int) Str {
-    let base = pg.get(o_ctx()) + c * ctx_stride()
+    let base = pg.get(26) + c * 8
     return pool_str(pg, pg.get(base + 2), pg.get(base + 3))
 }
 
 pub fn ctx_role(pg List<int>, c int) Str {
-    let base = pg.get(o_ctx()) + c * ctx_stride()
+    let base = pg.get(26) + c * 8
     return pool_str(pg, pg.get(base + 5), pg.get(base + 6))
 }
 
+pub fn rule_has_expect(pg List<int>, r int) bool {
+    if (pg.get(9) == 0) {
+        return false
+    }
+    let base = pg.get(27) + r * 3
+    return pg.get(base) != 0 && pg.get(base + 2) > 0
+}
+
 pub fn rule_expect(pg List<int>, r int) Str {
-    let base = pg.get(o_expects()) + r * expect_stride()
+    if (pg.get(9) == 0) {
+        return ""
+    }
+    let base = pg.get(27) + r * 3
     if (pg.get(base) == 0) {
         return ""
     }
@@ -1683,7 +1695,7 @@ pub fn cs_contains(pg List<int>, tab_off int, non_ascii int, c int) bool {
     if (c >= 128) {
         return non_ascii != 0
     }
-    return pg.get(pg.get(o_cstab()) + tab_off + c) != 0
+    return pg.get(pg.get(33) + tab_off + c) != 0
 }
 
 // ---------------------------------------------------------------------------

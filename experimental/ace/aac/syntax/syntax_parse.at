@@ -23,6 +23,8 @@ use app.paged.paged_new
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
+use app.paged.paged_push2
+use app.paged.paged_push8
 use app.paged.paged_set
 use app.syntax_program.token_kind
 use app.syntax_program.rule_kind
@@ -66,6 +68,7 @@ use app.syntax_program.pratt_op_binding
 use app.syntax_program.pratt_op_assoc
 use app.syntax_program.pratt_op_rhs_newline
 use app.syntax_program.rule_expect
+use app.syntax_program.rule_has_expect
 use app.syntax_program.rule_name
 use app.syntax_lexer.tok_trivia
 use app.syntax_program.ctx_token
@@ -345,13 +348,13 @@ pub fn parse_tokens_with_requests(pg List<int>, cs List<int>, firsts List<List<i
     if (request.len() == 2) { mc.set(m_line_text_enabled(), 1) }
     var pending = paged_new()
     var fr = List<int>.new()
-    var saves = paged_new()
+    var saves = List<int>.new()
     var pvals = paged_new()
     var pops = paged_new()
     var optriv = paged_new()
     var arule = List<int>.new()
     var ai = List<int>.new()
-    var hints = paged_new()
+    var hints = List<int>.new()
     var fm = mk_memo()
     let r = machine_run(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
     if (r != 0) {
@@ -402,34 +405,34 @@ fn mk_memo() List<int> {
     return fm
 }
 
-fn machine_run(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
-    mc.set(m_nt(), n_tokens(pg))
+fn machine_run(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+    mc.set(15, n_tokens(pg))
     push_rule(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, arule, ai, hints, fm, ot, oef, odecls, gcand, gshift, ginfo, start_rule(pg), no_field(), 0)
-    for (mc.get(m_running()) == 1) {
-        if (mc.get(m_nframes()) == 0) {
+    for (mc.get(16) == 1) {
+        if (mc.get(9) == 0) {
             return 0
         }
-        let steps = mc.get(m_steps()) + 1
-        mc.set(m_steps(), steps)
+        let steps = mc.get(6) + 1
+        mc.set(6, steps)
         // Scales with the 512 KiB per-module admission (PLAN-1054): large
         // subject modules (~378 KiB `core_hir.at`) legitimately exceed 4M steps.
         if (steps > 16000000) {
             paged_push(dmsg, 99)
-            paged_push(dmsg, mc.get(m_i()))
-            paged_push(dmsg, mc.get(m_nframes()))
-            paged_push(dmsg, fg(fr, mc.get(m_nframes()) - 1, fs_rule()))
+            paged_push(dmsg, mc.get(0))
+            paged_push(dmsg, mc.get(9))
+            paged_push(dmsg, fr.get((mc.get(9) - 1) * 40 + 1))
             return 4
         }
         if (steps == 1 || steps % 128 == 0) {
-            if (mem_estimate(t, ef, toks) > mc.get(m_workbytes())) {
+            if (mem_estimate(t, ef, toks) > mc.get(11)) {
                 return 3
             }
             // list-cap sentinels (the lane caps lists at 65536 elements):
             // return the diagnostic code with the offender in dmsg
-            if (paged_len(saves) > 50000) {
+            if (saves.len() > 50000) {
                 paged_push(dmsg, 99)
                 paged_push(dmsg, 1)
-                paged_push(dmsg, paged_len(saves))
+                paged_push(dmsg, saves.len())
                 paged_push(dmsg, 0)
                 return 5
             }
@@ -440,10 +443,10 @@ fn machine_run(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List
                 paged_push(dmsg, 0)
                 return 5
             }
-            if (paged_len(hints) > 50000) {
+            if (hints.len() > 50000) {
                 paged_push(dmsg, 99)
                 paged_push(dmsg, 3)
-                paged_push(dmsg, paged_len(hints))
+                paged_push(dmsg, hints.len())
                 paged_push(dmsg, 0)
                 return 5
             }
@@ -476,11 +479,11 @@ fn machine_run(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List
                 return 5
             }
         }
-        if (mc.get(m_nframes()) > mc.get(m_maxdepth())) {
+        if (mc.get(9) > mc.get(10)) {
             return 2
         }
-        let top = mc.get(m_nframes()) - 1
-        if (fg(fr, top, fs_kind()) == 1) {
+        let top = mc.get(9) - 1
+        if (fr.get(top * 40) == 1) {
             step_pratt(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
         } else {
             step_rule(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
@@ -498,24 +501,24 @@ fn mem_estimate(t List<List<int>>, ef List<List<int>>, toks List<List<int>>) int
 // ---------------------------------------------------------------------------
 
 fn pend_push(mc List<int>, pending List<List<int>>, v int) int {
-    let pl = mc.get(m_plen())
+    let pl = mc.get(12)
     if (pl == paged_len(pending)) {
         paged_push(pending, v)
     } else {
         paged_set(pending, pl, v)
     }
-    mc.set(m_plen(), pl + 1)
+    mc.set(12, pl + 1)
     return 0
 }
 
 fn peek(pg List<int>, toks List<List<int>>, mc List<int>, pending List<List<int>>) int {
-    let nt = mc.get(m_ntoks())
-    var i = mc.get(m_i())
+    let nt = mc.get(18)
+    var i = mc.get(0)
     for (i < nt && tok_trivia(toks, i)) {
         pend_push(mc, pending, i)
         i = i + 1
     }
-    mc.set(m_i(), i)
+    mc.set(0, i)
     if (i >= nt) {
         return -1
     }
@@ -524,9 +527,9 @@ fn peek(pg List<int>, toks List<List<int>>, mc List<int>, pending List<List<int>
 
 fn alloc_leaf(pg List<int>, toks List<List<int>>, t List<List<int>>, ti int, extra int) int {
     let tk = tok_token(toks, ti)
-    var kind = kind_error()
+    var kind = -1
     if (tk != -1) {
-        kind = token_kind(tk)
+        kind = 1048576 + tk
     }
     var flags = 0
     if (tok_error(toks, ti)) {
@@ -534,14 +537,7 @@ fn alloc_leaf(pg List<int>, toks List<List<int>>, t List<List<int>>, ti int, ext
     }
     flags = flags | extra
     let st = tok_start(toks, ti)
-    paged_push(t, kind)
-    paged_push(t, st)
-    paged_push(t, tok_end(toks, ti) - st)
-    paged_push(t, 0)
-    paged_push(t, 0)
-    paged_push(t, 0)
-    paged_push(t, flags)
-    paged_push(t, 0)
+    paged_push8(t, kind, st, tok_end(toks, ti) - st, 0, 0, 0, flags, 0)
     return paged_len(t) / 8 - 1
 }
 
@@ -551,33 +547,21 @@ fn alloc_leaf(pg List<int>, toks List<List<int>>, t List<List<int>>, ti int, ext
 // post-child append can then never collide with a live child's region
 // (regions below the frontier are recycled garbage, safe to overwrite).
 fn child_push(ef List<List<int>>, fr List<int>, top int, node int, field int, mc List<int>) int {
-    var cstart = fg(fr, top, fs_cstart())
-    let clen = fg(fr, top, fs_clen())
+    let base = top * 40
+    var cstart = fr.get(base + 4)
+    let clen = fr.get(base + 5)
     var at = cstart + clen
-    var cend = fg(fr, top, fs_cend())
+    var cend = fr.get(base + 36)
     if (at >= cend) {
-        // No room in the frame's reserved segment. A frame that still ends at
-        // the frontier grows in place; one that was OVERTAKEN (deeper frames
-        // or an alloc_node's physical copies now own [cend, frontier))
-        // relocates to the frontier first, so no in-place write ever lands
-        // in a live region.
-        //
-        // PLAN-1142 T-03: the segment reserves geometric headroom. Without a
-        // reservation a wide frame (one statement list) was relocated once
-        // per child, each time copying every earlier sibling: about n^2 / 2
-        // edges, 132 million for the 17,005-statement dense sample. The
-        // headroom is part of the arena (the frontier is its end), so no
-        // other frame is ever allocated inside it.
-        if (cend < mc.get(m_efhi())) {
-            let nc = mc.get(m_efhi())
+        if (cend < mc.get(17)) {
+            let nc = mc.get(17)
             var k = 0
             for (k < clen) {
                 let v = paged_get(ef, (cstart + k) * 2)
                 let f2 = paged_get(ef, (cstart + k) * 2 + 1)
                 let pos = nc + k
                 if (pos * 2 == paged_len(ef)) {
-                    paged_push(ef, v)
-                    paged_push(ef, f2)
+                    paged_push2(ef, v, f2)
                 } else {
                     paged_set(ef, pos * 2, v)
                     paged_set(ef, pos * 2 + 1, f2)
@@ -585,24 +569,23 @@ fn child_push(ef List<List<int>>, fr List<int>, top int, node int, field int, mc
                 k = k + 1
             }
             cstart = nc
-            fset(fr, top, fs_cstart(), cstart)
+            fr.set(base + 4, cstart)
         }
         var room = clen * 2
         if (room < clen + 8) { room = clen + 8 }
         cend = cstart + room
         var fill = paged_len(ef)
         for (fill < cend * 2) {
-            paged_push(ef, 0)
-            paged_push(ef, 0)
+            paged_push2(ef, 0, 0)
             fill = fill + 2
         }
-        mc.set(m_efhi(), cend)
-        fset(fr, top, fs_cend(), cend)
+        mc.set(17, cend)
+        fr.set(base + 36, cend)
         at = cstart + clen
     }
     paged_set(ef, at * 2, node)
     paged_set(ef, at * 2 + 1, field)
-    fset(fr, top, fs_clen(), clen + 1)
+    fr.set(base + 5, clen + 1)
     return 0
 }
 fn consume(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>) int {
@@ -610,56 +593,56 @@ fn consume(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<i
     if (ti < 0) {
         return -1
     }
-    let top = mc.get(m_nframes()) - 1
-    let anchor = mc.get(m_anchor())
+    let top = mc.get(9) - 1
+    let anchor = mc.get(3)
     if (anchor >= 0) {
-        if (mc.get(m_bracket()) == 0 && tok_line(toks, ti) != anchor) {
+        if (mc.get(2) == 0 && tok_line(toks, ti) != anchor) {
             return -1
         }
-        mc.set(m_anchor(), -1)
+        mc.set(3, -1)
     }
-    if (mc.get(m_slp()) != 0) {
-        if (newline_significant(pg) && mc.get(m_bracket()) == 0 && tok_line(toks, ti) != mc.get(m_lastline())) {
+    if (mc.get(4) != 0) {
+        if (newline_significant(pg) && mc.get(2) == 0 && tok_line(toks, ti) != mc.get(1)) {
             return -1
         }
-        mc.set(m_slp(), 0)
+        mc.set(4, 0)
     }
-    if (mc.get(m_plen()) > 0) {
+    if (mc.get(12) > 0) {
         flush_pending(mc, pending, pg, toks, t, ef, fr, top)
     }
     let tk = tok_token(toks, ti)
     if (is_open_tok(pg, tk)) {
-        mc.set(m_bracket(), mc.get(m_bracket()) + 1)
+        mc.set(2, mc.get(2) + 1)
     }
     if (is_close_tok(pg, tk)) {
-        if (mc.get(m_bracket()) > 0) {
-            mc.set(m_bracket(), mc.get(m_bracket()) - 1)
+        if (mc.get(2) > 0) {
+            mc.set(2, mc.get(2) - 1)
         }
     }
-    mc.set(m_lastline(), tok_line(toks, ti))
-    mc.set(m_i(), ti + 1)
-    fset(fr, top, fs_consumed(), 1)
+    mc.set(1, tok_line(toks, ti))
+    mc.set(0, ti + 1)
+    fr.set(top * 40 + 12, 1)
     let leaf = alloc_leaf(pg, toks, t, ti, 0)
-    child_push(ef, fr, top, leaf, no_field(), mc)
+    child_push(ef, fr, top, leaf, -1, mc)
     return leaf
 }
 
 fn flush_pending(mc List<int>, pending List<List<int>>, pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, fr List<int>, top int) int {
     var k = 0
-    for (k < mc.get(m_plen())) {
+    for (k < mc.get(12)) {
         let leaf = alloc_leaf(pg, toks, t, paged_get(pending, k), flag_trivia())
-        child_push(ef, fr, top, leaf, no_field(), mc)
+        child_push(ef, fr, top, leaf, -1, mc)
         k = k + 1
     }
-    mc.set(m_plen(), 0)
+    mc.set(12, 0)
     return 0
 }
 
 fn consume_same_line(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, same_line bool) int {
-    if (same_line && newline_significant(pg) && mc.get(m_bracket()) == 0) {
+    if (same_line && newline_significant(pg) && mc.get(2) == 0) {
         let ti = peek(pg, toks, mc, pending)
         if (ti >= 0) {
-            if (tok_line(toks, ti) != mc.get(m_lastline())) {
+            if (tok_line(toks, ti) != mc.get(1)) {
                 return -1
             }
         }
@@ -769,55 +752,54 @@ fn op_rhs_newline(pg List<int>, tk int) bool {
 // Save / restore (cursor + pending content + decl logical length)
 // ---------------------------------------------------------------------------
 
-fn save_capture(mc List<int>, pending List<List<int>>, saves List<List<int>>) int {
-    let off = mc.get(m_savehi())
-    save_slot(saves, off, mc.get(m_i()))
-    save_slot(saves, off + 1, mc.get(m_lastline()))
-    save_slot(saves, off + 2, mc.get(m_bracket()))
-    save_slot(saves, off + 3, mc.get(m_ndecls()))
-    save_slot(saves, off + 4, mc.get(m_anchor()))
-    save_slot(saves, off + 5, mc.get(m_slp()))
-    let pl = mc.get(m_plen())
-    save_slot(saves, off + 6, pl)
+fn save_capture(mc List<int>, pending List<List<int>>, saves List<int>) int {
+    let off = mc.get(19)
+    let pl = mc.get(12)
+    let need = off + 7 + pl
+    for (saves.len() < need) {
+        saves.push(0)
+    }
+    saves.set(off, mc.get(0))
+    saves.set(off + 1, mc.get(1))
+    saves.set(off + 2, mc.get(2))
+    saves.set(off + 3, mc.get(13))
+    saves.set(off + 4, mc.get(3))
+    saves.set(off + 5, mc.get(4))
+    saves.set(off + 6, pl)
     var k = 0
     for (k < pl) {
-        save_slot(saves, off + 7 + k, paged_get(pending, k))
+        saves.set(off + 7 + k, paged_get(pending, k))
         k = k + 1
     }
-    mc.set(m_savehi(), off + 7 + pl)
+    mc.set(19, need)
     return off
-}
-
-fn save_slot(saves List<List<int>>, at int, value int) int {
-    if (at == paged_len(saves)) { paged_push(saves, value) } else { paged_set(saves, at, value) }
-    return 0
 }
 
 fn pop_frame(mc List<int>, fr List<int>, top int) int {
     // Each nested frame only owns the suffix after its entry capture.
-    mc.set(m_savehi(), fg(fr, top, fs_fsave()))
-    mc.set(m_nframes(), top)
+    mc.set(19, fr.get(top * 40 + 7))
+    mc.set(9, top)
     return 0
 }
 
-fn save_restore(mc List<int>, pending List<List<int>>, saves List<List<int>>, off int) int {
-    mc.set(m_i(), paged_get(saves, off))
-    mc.set(m_lastline(), paged_get(saves, off + 1))
-    mc.set(m_bracket(), paged_get(saves, off + 2))
-    mc.set(m_ndecls(), paged_get(saves, off + 3))
-    mc.set(m_anchor(), paged_get(saves, off + 4))
-    mc.set(m_slp(), paged_get(saves, off + 5))
-    let pl = paged_get(saves, off + 6)
+fn save_restore(mc List<int>, pending List<List<int>>, saves List<int>, off int) int {
+    mc.set(0, saves.get(off))
+    mc.set(1, saves.get(off + 1))
+    mc.set(2, saves.get(off + 2))
+    mc.set(13, saves.get(off + 3))
+    mc.set(3, saves.get(off + 4))
+    mc.set(4, saves.get(off + 5))
+    let pl = saves.get(off + 6)
     var k = 0
     for (k < pl) {
         if (k == paged_len(pending)) {
-            paged_push(pending, paged_get(saves, off + 7 + k))
+            paged_push(pending, saves.get(off + 7 + k))
         } else {
-            paged_set(pending, k, paged_get(saves, off + 7 + k))
+            paged_set(pending, k, saves.get(off + 7 + k))
         }
         k = k + 1
     }
-    mc.set(m_plen(), pl)
+    mc.set(12, pl)
     return 0
 }
 
@@ -826,39 +808,39 @@ fn save_restore(mc List<int>, pending List<List<int>>, saves List<List<int>>, of
 // ---------------------------------------------------------------------------
 
 fn frame_push(mc List<int>, fr List<int>) int {
-    let i = mc.get(m_nframes())
+    let i = mc.get(9)
     // init_frame resets all live fields. Grow only when depth increases.
     let limit = (i + 1) * 40
     for (fr.len() < limit) {
         fr.push(0)
     }
-    mc.set(m_nframes(), i + 1)
+    mc.set(9, i + 1)
     return i
 }
 
 // Each active rule occupies a frame. The graft path drops its transient
 // entry before resuming the frame stack, so these vectors share its bound.
 fn ar_push(mc List<int>, arule List<int>, ai List<int>, rule int) int {
-    let d = mc.get(m_ardepth())
+    let d = mc.get(14)
     if (d == arule.len()) {
         arule.push(rule)
-        ai.push(mc.get(m_i()))
+        ai.push(mc.get(0))
     } else {
         arule.set(d, rule)
-        ai.set(d, mc.get(m_i()))
+        ai.set(d, mc.get(0))
     }
-    mc.set(m_ardepth(), d + 1)
+    mc.set(14, d + 1)
     return 0
 }
 
 fn ar_pop(mc List<int>) int {
-    mc.set(m_ardepth(), mc.get(m_ardepth()) - 1)
+    mc.set(14, mc.get(14) - 1)
     return 0
 }
 
 fn ar_left_rec(mc List<int>, arule List<int>, ai List<int>, rule int) bool {
-    let cursor = mc.get(m_i())
-    var k = mc.get(m_ardepth()) - 1
+    let cursor = mc.get(0)
+    var k = mc.get(14) - 1
     for (k >= 0) {
         if (arule.get(k) == rule && ai.get(k) == cursor) {
             return true
@@ -870,28 +852,28 @@ fn ar_left_rec(mc List<int>, arule List<int>, ai List<int>, rule int) bool {
 
 fn init_frame(fr List<int>, f int, rule int, field int, save_off int, active int, is_decl int, cover_from int, t_len int, ef_len2 int) int {
     let base = f * 40
-    fr.set(base + fs_rule(), rule)
-    fr.set(base + fs_alt(), 0)
-    fr.set(base + fs_step(), 0)
-    fr.set(base + fs_cstart(), ef_len2)
-    fr.set(base + fs_cend(), ef_len2)
-    fr.set(base + fs_clen(), 0)
-    fr.set(base + fs_save(), save_off)
-    fr.set(base + fs_fsave(), save_off)
-    fr.set(base + fs_repsave(), -1)
-    fr.set(base + fs_optsave(), -1)
-    fr.set(base + fs_wait(), w_none())
-    fr.set(base + fs_repk(), 0)
-    fr.set(base + fs_consumed(), 0)
-    fr.set(base + fs_committed(), 0)
-    fr.set(base + fs_cuthere(), 0)
-    fr.set(base + fs_liststarted(), 0)
-    fr.set(base + fs_active(), active)
-    fr.set(base + fs_isdecl(), is_decl)
-    fr.set(base + fs_coverfrom(), cover_from)
-    fr.set(base + fs_nodestart(), t_len)
-    fr.set(base + fs_failfast(), -1)
-    fr.set(base + fs_field(), field)
+    fr.set(base + 1, rule)
+    fr.set(base + 2, 0)
+    fr.set(base + 3, 0)
+    fr.set(base + 4, ef_len2)
+    fr.set(base + 36, ef_len2)
+    fr.set(base + 5, 0)
+    fr.set(base + 6, save_off)
+    fr.set(base + 7, save_off)
+    fr.set(base + 8, -1)
+    fr.set(base + 9, -1)
+    fr.set(base + 10, 0)
+    fr.set(base + 11, 0)
+    fr.set(base + 12, 0)
+    fr.set(base + 13, 0)
+    fr.set(base + 14, 0)
+    fr.set(base + 15, 0)
+    fr.set(base + 16, active)
+    fr.set(base + 17, is_decl)
+    fr.set(base + 18, cover_from)
+    fr.set(base + 19, t_len)
+    fr.set(base + 20, -1)
+    fr.set(base + 27, field)
     return 0
 }
 
@@ -900,8 +882,9 @@ fn init_frame(fr List<int>, f int, rule int, field int, save_off int, active int
 // ---------------------------------------------------------------------------
 
 fn alloc_node(t List<List<int>>, ef List<List<int>>, fr List<int>, top int, kind int, missing int, err int, toks List<List<int>>, mc List<int>) int {
-    let cs = fg(fr, top, fs_cstart())
-    let cl = fg(fr, top, fs_clen())
+    let base = top * 40
+    let cs = fr.get(base + 4)
+    let cl = fr.get(base + 5)
     var min_start = 2147483647
     var max_end = 0
     var found = 0
@@ -930,11 +913,11 @@ fn alloc_node(t List<List<int>>, ef List<List<int>>, fr List<int>, top int, kind
     var len = 0
     if (found == 0) {
         var pos = 0
-        let i = mc.get(m_i())
+        let i = mc.get(0)
         if (i > 0) {
             pos = tok_end(toks, i - 1)
         } else {
-            if (i < mc.get(m_ntoks())) {
+            if (i < mc.get(18)) {
                 pos = tok_start(toks, i)
             }
         }
@@ -954,21 +937,14 @@ fn alloc_node(t List<List<int>>, ef List<List<int>>, fr List<int>, top int, kind
     let fc = paged_len(ef) / 2
     k = 0
     for (k < cl) {
-        paged_push(ef, paged_get(ef, (cs + k) * 2))
-        paged_push(ef, paged_get(ef, (cs + k) * 2 + 1))
+        let eoff = (cs + k) * 2
+        paged_push2(ef, paged_get(ef, eoff), paged_get(ef, eoff + 1))
         k = k + 1
     }
-    if (paged_len(ef) / 2 > mc.get(m_efhi())) {
-        mc.set(m_efhi(), paged_len(ef) / 2)
+    if (paged_len(ef) / 2 > mc.get(17)) {
+        mc.set(17, paged_len(ef) / 2)
     }
-    paged_push(t, kind)
-    paged_push(t, start)
-    paged_push(t, len)
-    paged_push(t, fc)
-    paged_push(t, cl)
-    paged_push(t, missing)
-    paged_push(t, flags)
-    paged_push(t, 0)
+    paged_push8(t, kind, start, len, fc, cl, missing, flags, 0)
     return paged_len(t) / 8 - 1
 }
 
@@ -1078,22 +1054,24 @@ fn diag(dmsg List<List<int>>, kind int, param int, start int, end int) int {
     return 0
 }
 
-fn hint(hints List<List<int>>, depth int, start int, end int, kind int, param int) int {
+fn hint(hints List<int>, depth int, start int, end int, kind int, param int) int {
+    let n = hints.len() / 5
     var i = 0
-    for (i < paged_len(hints) / 5) {
-        if (paged_get(hints, i * 5 + 1) == start && paged_get(hints, i * 5 + 2) == end && paged_get(hints, i * 5 + 3) == kind && paged_get(hints, i * 5 + 4) == param) {
-            if (depth > paged_get(hints, i * 5)) {
-                paged_set(hints, i * 5, depth)
+    for (i < n) {
+        let base = i * 5
+        if (hints.get(base + 1) == start && hints.get(base + 2) == end && hints.get(base + 3) == kind && hints.get(base + 4) == param) {
+            if (depth > hints.get(base)) {
+                hints.set(base, depth)
             }
             return 0
         }
         i = i + 1
     }
-    paged_push(hints, depth)
-    paged_push(hints, start)
-    paged_push(hints, end)
-    paged_push(hints, kind)
-    paged_push(hints, param)
+    hints.push(depth)
+    hints.push(start)
+    hints.push(end)
+    hints.push(kind)
+    hints.push(param)
     return 0
 }
 
@@ -1101,7 +1079,7 @@ fn hint(hints List<List<int>>, depth int, start int, end int, kind int, param in
 // push_rule (+ decl-level graft)
 // ---------------------------------------------------------------------------
 
-fn push_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, rule int, field int, force_sentinel int) int {
+fn push_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, arule List<int>, ai List<int>, hints List<int>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, rule int, field int, force_sentinel int) int {
     var left_rec = force_sentinel
     if (left_rec == 0) {
         if (ar_left_rec(mc, arule, ai, rule)) {
@@ -1111,29 +1089,29 @@ fn push_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
     if (left_rec != 0) {
         let save_off = save_capture(mc, pending, saves)
         let f = frame_push(mc, fr)
-        fset(fr, f, fs_kind(), 0)
-        init_frame(fr, f, rule, field, save_off, 0, 0, 0, paged_len(t) / 8, mc.get(m_efhi()))
-        fset(fr, f, fs_alt(), -1)
+        fr.set(f * 40, 0)
+        init_frame(fr, f, rule, field, save_off, 0, 0, 0, paged_len(t) / 8, mc.get(17))
+        fr.set(f * 40 + 2, -1)
         return 0
     }
     ar_push(mc, arule, ai, rule)
     var is_decl = 1
-    if (mc.get(m_nframes()) != 1) {
+    if (mc.get(9) != 1) {
         is_decl = 0
     }
     var cover_from = 0
-    if (mc.get(m_plen()) > 0) {
+    if (mc.get(12) > 0) {
         cover_from = tok_start(toks, paged_get(pending, 0))
     } else {
-        let i = mc.get(m_i())
-        if (i < mc.get(m_ntoks())) {
+        let i = mc.get(0)
+        if (i < mc.get(18)) {
             cover_from = tok_start(toks, i)
         }
     }
     if (is_decl == 1) {
-        if (paged_get(ginfo, gi_active()) != 0 && fg(fr, 0, fs_wait()) == w_rep()) {
+        if (paged_get(ginfo, 0) != 0 && fr.get(10) == 3) {
             if (try_graft(toks, t, ef, decls, mc, pending, fr, ginfo, gcand, gshift, ot, oef, odecls, field) != 0) {
-                mc.set(m_savehi(), fg(fr, 0, fs_repsave()))
+                mc.set(19, fr.get(8))
                 ar_pop(mc)
                 return 0
             }
@@ -1141,26 +1119,26 @@ fn push_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
     }
     var fail_fast = -1
     var frozen = 0
-    if (mc.get(m_cutdepth()) > 0) {
-        if (mc.get(m_nframes()) <= mc.get(m_cutdepth())) {
+    if (mc.get(5) > 0) {
+        if (mc.get(9) <= mc.get(5)) {
             frozen = 1
         }
     }
     if (frozen == 0) {
-        let hit = memo_get(fm, rule, mc.get(m_i()), mc.get(m_slp()), mc.get(m_bracket()))
+        let hit = memo_get(fm, rule, mc.get(0), mc.get(4), mc.get(2))
         if (hit >= 0) {
             fail_fast = hit
         }
     }
     let save_off = save_capture(mc, pending, saves)
     let f = frame_push(mc, fr)
-    fset(fr, f, fs_kind(), 0)
-    init_frame(fr, f, rule, field, save_off, 1, is_decl, cover_from, paged_len(t) / 8, mc.get(m_efhi()))
-    fset(fr, f, fs_failfast(), fail_fast)
+    fr.set(f * 40, 0)
+    init_frame(fr, f, rule, field, save_off, 1, is_decl, cover_from, paged_len(t) / 8, mc.get(17))
+    fr.set(f * 40 + 20, fail_fast)
     return 0
 }
 
-fn push_pratt(mc List<int>, fr List<int>, saves List<List<int>>, pending List<List<int>>, table int, field int) int {
+fn push_pratt(mc List<int>, fr List<int>, saves List<int>, pending List<List<int>>, table int, field int) int {
     let save_off = save_capture(mc, pending, saves)
     let f = frame_push(mc, fr)
     fset(fr, f, fs_kind(), 1)
@@ -1198,24 +1176,26 @@ fn push_pratt(mc List<int>, fr List<int>, saves List<List<int>>, pending List<Li
 // step_rule dispatch
 // ---------------------------------------------------------------------------
 
-fn step_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
-    let top = mc.get(m_nframes()) - 1
-    let ff = fg(fr, top, fs_failfast())
+fn step_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+    let top = mc.get(9) - 1
+    let base = top * 40
+    let ff = fr.get(base + 20)
     if (ff >= 0) {
-        fset(fr, top, fs_consumed(), ff)
-        fset(fr, top, fs_failfast(), -1)
+        fr.set(base + 12, ff)
+        fr.set(base + 20, -1)
         handle_frame_failure(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
         return 0
     }
-    if (fg(fr, top, fs_alt()) == -1) {
+    let cur_alt = fr.get(base + 2)
+    if (cur_alt == -1) {
         handle_frame_failure(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
         return 0
     }
-    let rule = fg(fr, top, fs_rule())
+    let rule = fr.get(base + 1)
     let astart = rule_alt_start(pg, rule)
-    let alt = astart + fg(fr, top, fs_alt())
+    let alt = astart + cur_alt
     let step_len = alt_step_count(pg, alt)
-    let step_idx = fg(fr, top, fs_step())
+    let step_idx = fr.get(base + 3)
     if (step_idx >= step_len) {
         handle_frame_success(pg, toks, t, ef, decls, mc, fr, saves)
         return 0
@@ -1236,23 +1216,23 @@ fn step_rule(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
 }
 
 // Repeat::Once
-fn rule_once(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int) int {
+fn rule_once(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int) int {
     let mtag = step_atom_tag(pg, si)
     let ref = step_atom_ref(pg, si)
-    if (mtag == 0 || mtag == atom_adjacent_tag()) {
+    if (mtag == 0 || mtag == 4) {
         let ti = peek(pg, toks, mc, pending)
         var m = 0
         if (ti >= 0) {
             var adjacent = true
-            if (mtag == atom_adjacent_tag()) {
-                adjacent = mc.get(m_plen()) == 0 && ti > 0 && tok_end(toks, ti - 1) == tok_start(toks, ti)
+            if (mtag == 4) {
+                adjacent = mc.get(12) == 0 && ti > 0 && tok_end(toks, ti - 1) == tok_start(toks, ti)
             }
             if (adjacent && tok_token(toks, ti) == ref) {
                 m = 1
             }
         }
         if (m == 0) {
-            if (mtag == 0 && ti >= 0 && mc.get(m_line_text_enabled()) == 1 && request_line_text(pg, cs, toks, mc, ti, si, ref)) {
+            if (mtag == 0 && ti >= 0 && mc.get(20) == 1 && request_line_text(pg, cs, toks, mc, ti, si, ref)) {
                 return 0
             }
             fail_alt(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
@@ -1275,10 +1255,10 @@ fn rule_once(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
     }
     if (mtag == 1) {
         if (step_same_line(pg, si)) {
-            mc.set(m_slp(), 1)
+            mc.set(4, 1)
         }
-        let top = mc.get(m_nframes()) - 1
-        fset(fr, top, fs_wait(), w_once())
+        let top = mc.get(9) - 1
+        fr.set(top * 40 + 10, 1)
         push_rule(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, arule, ai, hints, fm, ot, oef, odecls, gcand, gshift, ginfo, ref, field, 0)
         return 0
     }
@@ -1288,40 +1268,42 @@ fn rule_once(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
         return 0
     }
     if (step_same_line(pg, si)) {
-        mc.set(m_slp(), 1)
+        mc.set(4, 1)
     }
     push_pratt(mc, fr, saves, pending, ref, field)
     return 0
 }
 
 fn request_line_text(pg List<int>, cs List<int>, toks List<List<int>>, mc List<int>, ti int, si int, ref int) bool {
-    if (step_same_line(pg, si) && newline_significant(pg) && mc.get(m_bracket()) == 0 && tok_line(toks, ti) != mc.get(m_lastline())) { return false }
+    if (step_same_line(pg, si) && newline_significant(pg) && mc.get(2) == 0 && tok_line(toks, ti) != mc.get(1)) { return false }
     if (!line_text_alternative(pg, cs, ref, tok_token(toks, ti))) { return false }
-    mc.set(m_line_text_offset(), tok_start(toks, ti))
-    mc.set(m_line_text_token(), ref)
-    mc.set(m_running(), 0)
+    mc.set(21, tok_start(toks, ti))
+    mc.set(22, ref)
+    mc.set(16, 0)
     return true
 }
 
 // Shared tail of the Tok/CtxName Once paths after the peek match: consume,
 // re-field the pushed leaf, apply cut bookkeeping.
 fn consume_marked(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, si int, field int) int {
-    let top = mc.get(m_nframes()) - 1
+    let top = mc.get(9) - 1
     let leaf = consume_same_line(pg, toks, t, ef, mc, pending, fr, step_same_line(pg, si))
     if (leaf < 0) {
         mark_consumed_fail(fr, top)
         return -1
     }
-    let cl = fg(fr, top, fs_clen())
-    let at = fg(fr, top, fs_cstart()) + cl - 1
+    let base = top * 40
+    let cl = fr.get(base + 5)
+    let at = fr.get(base + 4) + cl - 1
     paged_set(ef, at * 2 + 1, field)
-    if (step_cut(pg, si)) {
-        fset(fr, top, fs_committed(), 1)
-        fset(fr, top, fs_cuthere(), 1)
+    let is_cut = step_cut(pg, si)
+    if (is_cut) {
+        fr.set(base + 13, 1)
+        fr.set(base + 14, 1)
     }
-    fset(fr, top, fs_step(), fg(fr, top, fs_step()) + 1)
-    if (step_cut(pg, si)) {
-        mc.set(m_cutdepth(), mc.get(m_nframes()))
+    fr.set(base + 3, fr.get(base + 3) + 1)
+    if (is_cut) {
+        mc.set(5, mc.get(9))
     }
     return 0
 }
@@ -1337,7 +1319,7 @@ fn mark_consumed_fail(fr List<int>, top int) int {
 
 
 // Repeat::Optional
-fn rule_optional(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int) int {
+fn rule_optional(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int) int {
     let top = mc.get(m_nframes()) - 1
     let mtag = step_atom_tag(pg, si)
     let ref = step_atom_ref(pg, si)
@@ -1393,7 +1375,7 @@ fn consume_marked_opt(pg List<int>, toks List<List<int>>, t List<List<int>>, ef 
 }
 
 // Repeat::ZeroOrMore / ListPlain / ListNewline
-fn rule_list(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int, rule int, step_idx int) int {
+fn rule_list(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int, rule int, step_idx int) int {
     let top = mc.get(m_nframes()) - 1
     let kind = step_repeat(pg, si) - 2
     if (kind >= 1) {
@@ -1461,7 +1443,7 @@ fn list_sep_and_gate(pg List<int>, toks List<List<int>>, t List<List<int>>, ef L
 }
 
 // Try an item (or end the list).
-fn list_item(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int, kind int) int {
+fn list_item(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, si int, field int, kind int) int {
     let top = mc.get(m_nframes()) - 1
     let mtag = step_atom_tag(pg, si)
     let ref = step_atom_ref(pg, si)
@@ -1586,21 +1568,13 @@ fn wrap_error(t List<List<int>>, ef List<List<int>>, kids List<int>, ls int, le 
     let fc = paged_len(ef) / 2
     var k = 0
     for (k < kids.len()) {
-        paged_push(ef, kids.get(k))
-        paged_push(ef, no_field())
+        paged_push2(ef, kids.get(k), -1)
         k = k + 1
     }
-    if (paged_len(ef) / 2 > mc.get(m_efhi())) {
-        mc.set(m_efhi(), paged_len(ef) / 2)
+    if (paged_len(ef) / 2 > mc.get(17)) {
+        mc.set(17, paged_len(ef) / 2)
     }
-    paged_push(t, kind_error())
-    paged_push(t, ls)
-    paged_push(t, le - ls)
-    paged_push(t, fc)
-    paged_push(t, kids.len())
-    paged_push(t, 0)
-    paged_push(t, flag_error())
-    paged_push(t, 0)
+    paged_push8(t, -1, ls, le - ls, fc, kids.len(), 0, flag_error(), 0)
     return paged_len(t) / 8 - 1
 }
 
@@ -1734,17 +1708,18 @@ fn continuation_can_start(pg List<int>, firsts List<List<int>>, nullable List<Li
 // Backtracking / failure dispatch / recovery / success
 // ---------------------------------------------------------------------------
 
-fn fail_alt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
-    let top = mc.get(m_nframes()) - 1
-    let rule = fg(fr, top, fs_rule())
+fn fail_alt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+    let top = mc.get(9) - 1
+    let base = top * 40
+    let rule = fr.get(base + 1)
     var has_next = 0
-    if (fg(fr, top, fs_alt()) + 1 < rule_alt_count(pg, rule)) {
+    if (fr.get(base + 2) + 1 < rule_alt_count(pg, rule)) {
         has_next = 1
     }
-    let committed = fg(fr, top, fs_committed())
+    let committed = fr.get(base + 13)
     var frozen = 0
-    if (mc.get(m_cutdepth()) > 0) {
-        if (mc.get(m_nframes()) <= mc.get(m_cutdepth())) {
+    if (mc.get(5) > 0) {
+        if (mc.get(9) <= mc.get(5)) {
             frozen = 1
         }
     }
@@ -1756,32 +1731,34 @@ fn fail_alt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<Li
     return 0
 }
 
-fn advance_alt(mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>) int {
-    let top = mc.get(m_nframes()) - 1
-    let entry = fg(fr, top, fs_save())
+fn advance_alt(mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>) int {
+    let top = mc.get(9) - 1
+    let base = top * 40
+    let entry = fr.get(base + 6)
     save_restore(mc, pending, saves, entry)
-    mc.set(m_savehi(), entry + 7 + paged_get(saves, entry + 6))
-    fset(fr, top, fs_clen(), 0)
-    fset(fr, top, fs_alt(), fg(fr, top, fs_alt()) + 1)
-    fset(fr, top, fs_step(), 0)
+    mc.set(19, entry + 7 + saves.get(entry + 6))
+    fr.set(base + 5, 0)
+    fr.set(base + 2, fr.get(base + 2) + 1)
+    fr.set(base + 3, 0)
     return 0
 }
 
 // dispatch_child_failure: true = the frame also failed (unwind).
-fn dispatch_child_failure(pg List<int>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, child_consumed int, hints List<List<int>>, dmsg List<List<int>>) bool {
-    let top = mc.get(m_nframes()) - 1
-    if (fg(fr, top, fs_kind()) == 1) {
+fn dispatch_child_failure(pg List<int>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, child_consumed int, hints List<int>, dmsg List<List<int>>) bool {
+    let top = mc.get(9) - 1
+    let base = top * 40
+    if (fr.get(base) == 1) {
         return true
     }
     record_expect_hint(pg, toks, srcb, mc, pending, fr, top, saves, hints, dmsg)
     if (child_consumed != 0) {
-        fset(fr, top, fs_consumed(), 1)
+        fr.set(base + 12, 1)
     }
-    let w = fg(fr, top, fs_wait())
-    fset(fr, top, fs_wait(), w_none())
-    if (w == w_none() || w == w_once()) {
+    let w = fr.get(base + 10)
+    fr.set(base + 10, 0)
+    if (w == 0 || w == 1) {
         var has_next = 0
-        if (fg(fr, top, fs_alt()) + 1 < rule_alt_count(pg, fg(fr, top, fs_rule()))) {
+        if (fr.get(base + 2) + 1 < rule_alt_count(pg, fr.get(base + 1))) {
             has_next = 1
         }
         if (has_next == 1) {
@@ -1790,24 +1767,24 @@ fn dispatch_child_failure(pg List<int>, toks List<List<int>>, srcb List<List<int
         }
         return true
     }
-    if (w == w_opt()) {
-        let off = fg(fr, top, fs_optsave())
+    if (w == 2) {
+        let off = fr.get(base + 9)
         if (off < 0) {
-            save_restore(mc, pending, saves, fg(fr, top, fs_save()))
+            save_restore(mc, pending, saves, fr.get(base + 6))
         } else {
             save_restore(mc, pending, saves, off)
-            mc.set(m_savehi(), off)
+            mc.set(19, off)
         }
-        fset(fr, top, fs_step(), fg(fr, top, fs_step()) + 1)
+        fr.set(base + 3, fr.get(base + 3) + 1)
         return false
     }
     // rep item: rollback to the ITERATION start, then end the list.
-    let off = fg(fr, top, fs_repsave())
+    let off = fr.get(base + 8)
     if (off < 0) {
-        save_restore(mc, pending, saves, fg(fr, top, fs_save()))
+        save_restore(mc, pending, saves, fr.get(base + 6))
     } else {
         save_restore(mc, pending, saves, off)
-        mc.set(m_savehi(), off)
+        mc.set(19, off)
     }
     end_list_step(pg, toks, t, ef, mc, pending, fr, top)
     return false
@@ -1815,15 +1792,19 @@ fn dispatch_child_failure(pg List<int>, toks List<List<int>>, srcb List<List<int
 
 // record_expect_hint: constructor-level diagnostic candidates (kept only if
 // the whole parse fails; depth-ordered, innermost wins).
-fn record_expect_hint(pg List<int>, toks List<List<int>>, srcb List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, top int, saves List<List<int>>, hints List<List<int>>, dmsg List<List<int>>) int {
-    if (fg(fr, top, fs_kind()) == 1) {
+fn record_expect_hint(pg List<int>, toks List<List<int>>, srcb List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, top int, saves List<int>, hints List<int>, dmsg List<List<int>>) int {
+    let base = top * 40
+    if (fr.get(base) == 1) {
         return 0
     }
-    let rule = fg(fr, top, fs_rule())
-    let alt_no = fg(fr, top, fs_alt())
-    let step_idx = fg(fr, top, fs_step())
+    let rule = fr.get(base + 1)
+    if (!rule_has_expect(pg, rule)) {
+        return 0
+    }
+    let alt_no = fr.get(base + 2)
+    let step_idx = fr.get(base + 3)
     var started = 0
-    if (mc.get(m_i()) > paged_get(saves, fg(fr, top, fs_save()))) {
+    if (mc.get(0) > saves.get(fr.get(base + 6))) {
         started = 1
     }
     if (step_idx == 0) {
@@ -1844,9 +1825,6 @@ fn record_expect_hint(pg List<int>, toks List<List<int>>, srcb List<List<int>>, 
             return 0
         }
     }
-    if (rule_expect(pg, rule).len() == 0) {
-        return 0
-    }
     var s = 0
     var e = 0
     let ti = peek(pg, toks, mc, pending)
@@ -1855,21 +1833,24 @@ fn record_expect_hint(pg List<int>, toks List<List<int>>, srcb List<List<int>>, 
         e = tok_end(toks, ti)
     } else {
         e = 0
-        if (mc.get(m_ntoks()) > 0) {
-            e = tok_end(toks, mc.get(m_ntoks()) - 1)
+        if (mc.get(18) > 0) {
+            e = tok_end(toks, mc.get(18) - 1)
         }
         s = e
     }
-    hint(hints, mc.get(m_nframes()), s, e, diag_unexpected_in(), rule)
+    hint(hints, mc.get(9), s, e, 9, rule)
     return 0
 }
 
-fn anc_consumed(mc List<int>, fr List<int>, saves List<List<int>>, top int) bool {
+fn anc_consumed(mc List<int>, fr List<int>, saves List<int>, top int) bool {
+    let cur_i = mc.get(0)
+    let nf = mc.get(9)
     var k = 0
-    for (k < mc.get(m_nframes())) {
+    for (k < nf) {
         if (k != top) {
-            if (fg(fr, k, fs_kind()) == 0) {
-                if (mc.get(m_i()) > paged_get(saves, fg(fr, k, fs_save()))) {
+            let kbase = k * 40
+            if (fr.get(kbase) == 0) {
+                if (cur_i > saves.get(fr.get(kbase + 6))) {
                     return true
                 }
             }
@@ -1914,22 +1895,23 @@ fn delim_after_empty_list(pg List<int>, rule int, alt_no int, step_idx int, fr L
 // handle_frame_failure (recovery + iterative unwind) / success
 // ---------------------------------------------------------------------------
 
-fn handle_frame_failure(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
-    record_expect_hint(pg, toks, srcb, mc, pending, fr, mc.get(m_nframes()) - 1, saves, hints, dmsg)
+fn handle_frame_failure(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+    record_expect_hint(pg, toks, srcb, mc, pending, fr, mc.get(9) - 1, saves, hints, dmsg)
     var probing = 1
     for (probing == 1) {
-        let top = mc.get(m_nframes()) - 1
-        let rule = fg(fr, top, fs_rule())
-        let frame_save = fg(fr, top, fs_fsave())
-        let consumed = fg(fr, top, fs_consumed())
+        let top = mc.get(9) - 1
+        let base = top * 40
+        let rule = fr.get(base + 1)
+        let frame_save = fr.get(base + 7)
+        let consumed = fr.get(base + 12)
         var recover = 0
-        if (fg(fr, top, fs_kind()) == 0) {
+        if (fr.get(base) == 0) {
             if (rule_recover(pg, rule)) {
                 recover = 1
             }
         }
-        let field = fg(fr, top, fs_field())
-        let pushed_active = fg(fr, top, fs_active())
+        let field = fr.get(base + 27)
+        let pushed_active = fr.get(base + 16)
         save_restore(mc, pending, saves, frame_save)
         if (recover != 0 && consumed != 0) {
             recover_decl(pg, cs, firsts, nullable, toks, srcb, t, ef, mc, pending, fr, saves, rule, field, dmsg)
@@ -1938,24 +1920,23 @@ fn handle_frame_failure(pg List<int>, cs List<int>, firsts List<List<int>>, null
         // failure memo: only total failures with no recovery nodes.
         if (pushed_active != 0) {
             var frozen = 0
-            if (mc.get(m_cutdepth()) > 0) {
-                if (mc.get(m_nframes()) <= mc.get(m_cutdepth())) {
+            if (mc.get(5) > 0) {
+                if (mc.get(9) <= mc.get(5)) {
                     frozen = 1
                 }
             }
             if (frozen == 0) {
-                memo_put(fm, rule, mc.get(m_i()), mc.get(m_slp()), mc.get(m_bracket()), consumed)
+                memo_put(fm, rule, mc.get(0), mc.get(4), mc.get(2), consumed)
             }
         }
         if (pushed_active != 0) {
             ar_pop(mc)
         }
         pop_frame(mc, fr, top)
-        if (mc.get(m_nframes()) == 0) {
+        if (mc.get(9) == 0) {
             root_failure_wrap(pg, toks, t, ef, mc, pending, dmsg)
             return 0
         }
-        let top2 = mc.get(m_nframes()) - 1
         if (dispatch_child_failure(pg, toks, srcb, t, ef, mc, pending, fr, saves, consumed, hints, dmsg)) {
             // parent also failed: pop it and continue the unwind
         } else {
@@ -1967,7 +1948,7 @@ fn handle_frame_failure(pg List<int>, cs List<int>, firsts List<List<int>>, null
 
 // Declaration-level recovery: rebuild leading trivia, eat error leaves to
 // the stop point (sync ∪ first(rule) after ≥1 consumed), MISSING placeholder.
-fn recover_decl(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, rule int, field int, dmsg List<List<int>>) int {
+fn recover_decl(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, rule int, field int, dmsg List<List<int>>) int {
     let top = mc.get(m_nframes()) - 1
     let base_i = mc.get(m_i())
     mc.set(m_plen(), 0)
@@ -2064,31 +2045,25 @@ fn rule_kind_of(rule int) int {
 }
 
 fn push_missing(t List<List<int>>, start int, expected int) int {
-    paged_push(t, -2)
-    paged_push(t, start)
-    paged_push(t, 0)
-    paged_push(t, 0)
-    paged_push(t, 0)
-    paged_push(t, expected)
-    paged_push(t, flag_missing())
-    paged_push(t, 0)
+    paged_push8(t, -2, start, 0, 0, 0, expected, flag_missing(), 0)
     return paged_len(t) / 8 - 1
 }
 
-fn handle_frame_success(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, fr List<int>, saves List<List<int>>) int {
-    let top = mc.get(m_nframes()) - 1
-    let rule = fg(fr, top, fs_rule())
-    let field = fg(fr, top, fs_field())
-    let node_start = fg(fr, top, fs_nodestart())
-    let is_decl = fg(fr, top, fs_isdecl())
-    let cut_here = fg(fr, top, fs_cuthere())
+fn handle_frame_success(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, fr List<int>, saves List<int>) int {
+    let top = mc.get(9) - 1
+    let base = top * 40
+    let rule = fr.get(base + 1)
+    let field = fr.get(base + 27)
+    let node_start = fr.get(base + 19)
+    let is_decl = fr.get(base + 17)
+    let cut_here = fr.get(base + 14)
     if (cut_here != 0) {
-        mc.set(m_cutdepth(), 0)
+        mc.set(5, 0)
     }
-    let node = alloc_node(t, ef, fr, top, rule_kind_of(rule), 0, 0, toks, mc)
+    let node = alloc_node(t, ef, fr, top, 2097152 + rule, 0, 0, toks, mc)
     if (is_decl != 0) {
-        mc.set(m_cutdepth(), 0)
-        decl_relativize(t, mc, node_start, fg(fr, top, fs_coverfrom()), decls, node)
+        mc.set(5, 0)
+        decl_relativize(t, mc, node_start, fr.get(base + 18), decls, node)
     }
     complete_frame_success(ef, saves, mc, fr, node, field)
     return 0
@@ -2099,7 +2074,7 @@ fn handle_frame_success(pg List<int>, toks List<List<int>>, t List<List<int>>, e
 fn decl_relativize(t List<List<int>>, mc List<int>, node_start int, origin int, decls List<List<int>>, node int) int {
     var n = node_start
     let total = paged_len(t) / 8
-    let ordinal = mc.get(m_ndecls()) + 1
+    let ordinal = mc.get(13) + 1
     for (n < total) {
         let s = paged_get(t, n * 8 + 1)
         if (s >= origin) {
@@ -2110,7 +2085,7 @@ fn decl_relativize(t List<List<int>>, mc List<int>, node_start int, origin int, 
         paged_set(t, n * 8 + 7, ordinal)
         n = n + 1
     }
-    let d = mc.get(m_ndecls())
+    let d = mc.get(13)
     if (d * 3 == paged_len(decls)) {
         paged_push(decls, origin)
         paged_push(decls, node)
@@ -2120,44 +2095,45 @@ fn decl_relativize(t List<List<int>>, mc List<int>, node_start int, origin int, 
         paged_set(decls, d * 3 + 1, node)
         paged_set(decls, d * 3 + 2, node_start)
     }
-    mc.set(m_ndecls(), d + 1)
+    mc.set(13, d + 1)
     return 0
 }
 
-fn complete_frame_success(ef List<List<int>>, saves List<List<int>>, mc List<int>, fr List<int>, node int, field int) int {
-    let top = mc.get(m_nframes()) - 1
-    let pushed_active = fg(fr, top, fs_active())
+fn complete_frame_success(ef List<List<int>>, saves List<int>, mc List<int>, fr List<int>, node int, field int) int {
+    let top = mc.get(9) - 1
+    let pushed_active = fr.get(top * 40 + 16)
     if (pushed_active != 0) {
         ar_pop(mc)
     }
     pop_frame(mc, fr, top)
-    if (mc.get(m_nframes()) == 0) {
-        mc.set(m_root(), node)
+    if (mc.get(9) == 0) {
+        mc.set(7, node)
         return 0
     }
-    let parent = mc.get(m_nframes()) - 1
+    let parent = mc.get(9) - 1
+    let pbase = parent * 40
     child_push(ef, fr, parent, node, field, mc)
-    let w = fg(fr, parent, fs_wait())
-    fset(fr, parent, fs_wait(), w_none())
-    if (w == w_opt()) { mc.set(m_savehi(), fg(fr, parent, fs_optsave())) }
-    if (w == w_none() || w == w_once() || w == w_opt()) {
-        fset(fr, parent, fs_step(), fg(fr, parent, fs_step()) + 1)
+    let w = fr.get(pbase + 10)
+    fr.set(pbase + 10, 0)
+    if (w == 2) { mc.set(19, fr.get(pbase + 9)) }
+    if (w == 0 || w == 1 || w == 2) {
+        fr.set(pbase + 3, fr.get(pbase + 3) + 1)
         return 0
     }
     // rep: zero progress ends the list
-    let mark = fg(fr, parent, fs_repsave())
+    let mark = fr.get(pbase + 8)
     var no_progress = 1
     if (mark >= 0) {
-        if (paged_get(saves, mark) != mc.get(m_i())) {
+        if (saves.get(mark) != mc.get(0)) {
             no_progress = 0
         }
-        mc.set(m_savehi(), mark)
+        mc.set(19, mark)
     }
     if (no_progress == 1) {
-        fset(fr, parent, fs_step(), fg(fr, parent, fs_step()) + 1)
+        fr.set(pbase + 3, fr.get(pbase + 3) + 1)
         return 0
     }
-    fset(fr, parent, fs_liststarted(), 1)
+    fr.set(pbase + 15, 1)
     return 0
 }
 
@@ -2166,7 +2142,7 @@ fn complete_frame_success(ef List<List<int>>, saves List<List<int>>, mc List<int
 // Pratt engine
 // ---------------------------------------------------------------------------
 
-fn step_pratt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+fn step_pratt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
     let top = mc.get(m_nframes()) - 1
     let stage = fg(fr, top, fs_pstage())
     if (stage == ps_primary()) {
@@ -2202,7 +2178,7 @@ fn step_pratt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<
     return 0
 }
 
-fn pratt_want_primary(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+fn pratt_want_primary(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, arule List<int>, ai List<int>, hints List<int>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
     let top = mc.get(m_nframes()) - 1
     var anchor = fg(fr, top, fs_panchor())
     if (mc.get(m_bracket()) != 0) {
@@ -2220,7 +2196,7 @@ fn pratt_want_primary(pg List<int>, cs List<int>, firsts List<List<int>>, nullab
     return 0
 }
 
-fn pratt_want_op(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+fn pratt_want_op(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
     let top = mc.get(m_nframes()) - 1
     if (fg(fr, top, fs_ptailwait()) != 0) {
         pratt_tail_deliver(t, ef, fr, pvals, top, mc)
@@ -2425,28 +2401,20 @@ fn alloc_kids(t List<List<int>>, ef List<List<int>>, kids List<int>, kind int, f
     let fc = paged_len(ef) / 2
     k = 0
     for (k < kids.len()) {
-        paged_push(ef, kids.get(k))
-        paged_push(ef, no_field())
+        paged_push2(ef, kids.get(k), -1)
         k = k + 1
     }
-    if (paged_len(ef) / 2 > mc.get(m_efhi())) {
-        mc.set(m_efhi(), paged_len(ef) / 2)
+    if (paged_len(ef) / 2 > mc.get(17)) {
+        mc.set(17, paged_len(ef) / 2)
     }
-    paged_push(t, kind)
-    paged_push(t, start)
-    paged_push(t, len)
-    paged_push(t, fc)
-    paged_push(t, kids.len())
-    paged_push(t, 0)
-    paged_push(t, flags_extra)
-    paged_push(t, 0)
+    paged_push8(t, kind, start, len, fc, kids.len(), 0, flags_extra, 0)
     return paged_len(t) / 8 - 1
 }
 
 
 // call open: consume the open paren, stash its leading trivia, then push
 // the args rule (WantArgs) or go straight to WantClose.
-fn pratt_call_open(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, table int) int {
+fn pratt_call_open(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, table int) int {
     let top = mc.get(m_nframes()) - 1
     let vs = fg(fr, top, fs_pvals_s())
     let vl = fg(fr, top, fs_pvals_l())
@@ -2484,7 +2452,7 @@ fn pratt_call_open(pg List<int>, cs List<int>, firsts List<List<int>>, nullable 
     return 0
 }
 
-fn close_call(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, callee int, open_leaf int, args_node int) int {
+fn close_call(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>, callee int, open_leaf int, args_node int) int {
     let top = mc.get(m_nframes()) - 1
     let table = fg(fr, top, fs_ptable())
     let close_tok = pratt_cp_close(pg, table)
@@ -2601,25 +2569,11 @@ fn reduce_one(fr List<int>, pvals List<List<int>>, pops List<List<int>>, t List<
     // lazy missing operands at the op leaf's start (expected = op token)
     let op_start = paged_get(t, op_leaf * 8 + 1)
     if (lhs < 0) {
-        paged_push(t, -2)
-        paged_push(t, op_start)
-        paged_push(t, 0)
-        paged_push(t, 0)
-        paged_push(t, 0)
-        paged_push(t, token_kind(op_tok))
-        paged_push(t, flag_missing())
-        paged_push(t, 0)
+        paged_push8(t, -2, op_start, 0, 0, 0, token_kind(op_tok), flag_missing(), 0)
         lhs = paged_len(t) / 8 - 1
     }
     if (rhs < 0) {
-        paged_push(t, -2)
-        paged_push(t, op_start)
-        paged_push(t, 0)
-        paged_push(t, 0)
-        paged_push(t, 0)
-        paged_push(t, token_kind(op_tok))
-        paged_push(t, flag_missing())
-        paged_push(t, 0)
+        paged_push8(t, -2, op_start, 0, 0, 0, token_kind(op_tok), flag_missing(), 0)
         rhs = paged_len(t) / 8 - 1
     }
     var kids = List<int>.new()
@@ -2643,7 +2597,7 @@ fn reduce_one(fr List<int>, pvals List<List<int>>, pops List<List<int>>, t List<
     return 0
 }
 
-fn finish_pratt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<List<int>>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
+fn finish_pratt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<List<int>>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, pvals List<List<int>>, pops List<List<int>>, optriv List<List<int>>, arule List<int>, ai List<int>, hints List<int>, dmsg List<List<int>>, fm List<int>, ot List<List<int>>, oef List<List<int>>, odecls List<List<int>>, gcand List<List<int>>, gshift List<List<int>>, ginfo List<List<int>>) int {
     let top = mc.get(m_nframes()) - 1
     var probing = 1
     for (probing == 1) {
@@ -2666,7 +2620,7 @@ fn finish_pratt(pg List<int>, cs List<int>, firsts List<List<int>>, nullable Lis
     return 0
 }
 
-fn fail_pratt(pg List<int>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<List<int>>, hints List<List<int>>, dmsg List<List<int>>) int {
+fn fail_pratt(pg List<int>, toks List<List<int>>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>, saves List<int>, hints List<int>, dmsg List<List<int>>) int {
     let failed = mc.get(m_nframes()) - 1
     save_restore(mc, pending, saves, fg(fr, failed, fs_fsave()))
     pop_frame(mc, fr, failed)
@@ -2727,7 +2681,7 @@ fn root_failure_wrap(pg List<int>, toks List<List<int>>, t List<List<int>>, ef L
 // finish: tail edges, hints merge, root assembly
 // ---------------------------------------------------------------------------
 
-pub fn parse_finish(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, dmsg List<List<int>>, hints List<List<int>>) int {
+pub fn parse_finish(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, dmsg List<List<int>>, hints List<int>) int {
     if (mc.get(m_root()) < 0) {
         root_failure_wrap(pg, toks, t, ef, mc, pending, dmsg)
     }
@@ -2772,8 +2726,7 @@ pub fn parse_finish(pg List<int>, toks List<List<int>>, t List<List<int>>, ef Li
     // The root's edge slice is the last contiguous segment in ef.
     var k = 0
     for (k < kids.len()) {
-        paged_push(ef, kids.get(k))
-        paged_push(ef, no_field())
+        paged_push2(ef, kids.get(k), -1)
         paged_set(t, root * 8 + 4, paged_get(t, root * 8 + 4) + 1)
         k = k + 1
     }
@@ -2783,8 +2736,8 @@ pub fn parse_finish(pg List<int>, toks List<List<int>>, t List<List<int>>, ef Li
 
 // hints merge: depth-desc stable (insertion order kept for equal depth),
 // dedupe against existing diags by span+kind+param.
-fn merge_hints(hints List<List<int>>, dmsg List<List<int>>) int {
-    let n = paged_len(hints) / 5
+fn merge_hints(hints List<int>, dmsg List<List<int>>) int {
+    let n = hints.len() / 5
     var idx = paged_new()
     var i = 0
     for (i < n) {
@@ -2794,11 +2747,11 @@ fn merge_hints(hints List<List<int>>, dmsg List<List<int>>) int {
     var k = 1
     for (k < n) {
         let cur = paged_get(idx, k)
-        let cd = paged_get(hints, cur * 5)
+        let cd = hints.get(cur * 5)
         var j = k - 1
         var done = 0
         for (j >= 0 && done == 0) {
-            if (paged_get(hints, paged_get(idx, j) * 5) < cd) {
+            if (hints.get(paged_get(idx, j) * 5) < cd) {
                 paged_set(idx, j + 1, paged_get(idx, j))
                 j = j - 1
             } else {
@@ -2811,10 +2764,10 @@ fn merge_hints(hints List<List<int>>, dmsg List<List<int>>) int {
     var m = 0
     for (m < n) {
         let hi = paged_get(idx, m)
-        let s = paged_get(hints, hi * 5 + 1)
-        let e = paged_get(hints, hi * 5 + 2)
-        let kind = paged_get(hints, hi * 5 + 3)
-        let param = paged_get(hints, hi * 5 + 4)
+        let s = hints.get(hi * 5 + 1)
+        let e = hints.get(hi * 5 + 2)
+        let kind = hints.get(hi * 5 + 3)
+        let param = hints.get(hi * 5 + 4)
         var dup = 0
         var q = 0
         for (q < paged_len(dmsg) / 4) {
@@ -2952,19 +2905,11 @@ fn graft_copy_range(t List<List<int>>, ef List<List<int>>, ot List<List<int>>, o
         let base = n * 8
         let first = paged_get(ot, base + 3)
         let count = paged_get(ot, base + 4)
-        paged_push(t, paged_get(ot, base))
-        paged_push(t, paged_get(ot, base + 1))
-        paged_push(t, paged_get(ot, base + 2))
-        paged_push(t, paged_len(ef) / 2)
-        paged_push(t, count)
-        paged_push(t, paged_get(ot, base + 5))
-        paged_push(t, paged_get(ot, base + 6))
-        paged_push(t, ordinal)
+        paged_push8(t, paged_get(ot, base), paged_get(ot, base + 1), paged_get(ot, base + 2), paged_len(ef) / 2, count, paged_get(ot, base + 5), paged_get(ot, base + 6), ordinal)
         var k = 0
         for (k < count) {
             let edge = (first + k) * 2
-            paged_push(ef, paged_get(oef, edge) + delta)
-            paged_push(ef, paged_get(oef, edge + 1))
+            paged_push2(ef, paged_get(oef, edge) + delta, paged_get(oef, edge + 1))
             k = k + 1
         }
         n = n + 1
