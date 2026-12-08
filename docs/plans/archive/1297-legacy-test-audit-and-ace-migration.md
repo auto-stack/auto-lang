@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1297
-status: executing
+status: archived
 feature_name: 旧测试全量扫描分流与高价值回归迁入 ACE/AGE
 author: [Antigravity]
 created_at: 2026-12-08
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/legacy-test-triage.md]
 touched_goals: [GOAL-002, GOAL-008]
 affects: [ace-migration, auto-lang, auto-ui]
-current_step: 1
+current_step: 4
 total_steps: 4
 ---
 
@@ -70,15 +70,39 @@ total_steps: 4
 
 ## 执行步骤
 
-- [ ] T-01 · work · 全量只读扫描 `auto-lang` 与 `auto-ui` 旧测试并产出五分类台账（`D:/autostack/plan-artifacts/plan-1297/triage-ledger.md`）（AC-AUDIT）。
-- [ ] T-02 · work · 将全部 `MIGRATE-NOW` 高价值回归用例迁入 ACE/AGE（零旧 VM/Trans 依赖）并实跑验证通过（AC-MIGRATE）。
-- [ ] T-03 · review · 运行受影响 ACE 固定测试组并完成独立只读复审（AC-REVIEW）。
-- [ ] T-04 · merge · 沉淀 `docs/specs/ace-migration/legacy-test-triage.md`，合入 `master`、归档并执行 `wt-guard.ps1` 与 `plan-artifacts/plan-1297` 清理（AC-MERGE）。
+- [x] T-01 · work · 全量只读扫描 `auto-lang` 与 `auto-ui` 旧测试并产出五分类台账（`D:/autostack/plan-artifacts/plan-1297/triage-ledger.md`）（AC-AUDIT）。
+- [x] T-02 · work · 将全部 `MIGRATE-NOW` 高价值回归用例迁入 ACE/AGE（零旧 VM/Trans 依赖）并实跑验证通过（AC-MIGRATE）。
+- [x] T-03 · review · 运行受影响 ACE 固定测试组并完成独立只读复审（AC-REVIEW）。
+- [x] T-04 · merge · 沉淀 `docs/specs/ace-migration/legacy-test-triage.md`，合入 `master`、归档并执行 `wt-guard.ps1` 与 `plan-artifacts/plan-1297` 清理（AC-MERGE）。
 
 ## 复审记录
 
 - 2026-12-08：创建 PLAN-1297（前置安全门，先于 PLAN-1277 执行）。
+- 2026-12-08：完成 T-01 全量扫描，覆盖 382 个测试文件 / 6,004 个 `#[test]` 函数，零未分类文件：
+  | 分类 | 文件数 | `#[test]` 数 | 说明 |
+  |---|---:|---:|---|
+  | `KEEP-NON-LEGACY` | 71 | 723 | 纯语法/AST/非旧引擎测试，保留 |
+  | `ALREADY-COVERED` | 60 | 2,014 | 已被 ACE/AGE 现有测试覆盖（15/15 抽样磁盘路径核实） |
+  | `MIGRATED-1297` | 7 | 26 | 高价值回归用例已迁移至 ACE（剩余 `MIGRATE-NOW`: 0） |
+  | `DEFER-WITH-DEBT` | 76 | 1,581 | 6 个位于 `auto-lang`、70 个位于 `auto-ui`，延后并挂接债务 |
+  | `DROP-LEGACY` | 168 | 1,660 | 旧 VM/Trans/A2R/AAVM/legacy-UI 测试，供 PLAN-1277 安全删除 |
+  | **合计** | **382** | **6,004** | **100% 覆盖** |
+- 2026-12-08：完成 T-02 迁移与规范沉淀：
+  - 新增 `experimental/ace/crates/av/tests/cases/legacy_regression_parity_1297.rs`（5 个测试覆盖全部 7 个 `MIGRATED-1297` 文件，零 `auto_lang_core::{vm,trans,interpreter}` 导入）并接入 `experimental/ace/crates/av/tests/conformance.rs`。
+  - 沉淀规范 `docs/specs/ace-migration/legacy-test-triage.md`。
+  - 开发分支 `plan-1297-dev` 提交 `03368c73f9`（3 files changed, 889 insertions(+)）。
+- 2026-12-08：完成 T-03 验证与独立复审：
+  - `cargo test --offline --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance legacy_regression_parity_1297` -> **5 passed; 0 failed; 0 ignored**（15.64s in `task-2897`，`task-2909` 重跑通过）：
+    - `p1297_storage_cross_process_atomic_replace_and_tmp_isolation`
+    - `p1297_http_error_layering_and_consecutive_requests`
+    - `p1297_http_sse_utf8_split_across_tcp_chunks`
+    - `p1297_str_utf8_bytes_vs_unicode_scalars_and_conv_math_edges`
+    - `p1297_process_kill_grant_denial_and_authorized_kill`
+  - `cargo test --offline --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_autodown_runner_1286` -> **4 passed; 0 failed; 0 ignored**（493.89s in `task-2909`）。
+  - 独立只读复审（`research` subagent `01afe6ba-9efa-4a60-bf0e-ae9d98101665`）-> **Verdict: `pass`**。
+- 2026-12-08：完成 T-04 合入与归档：
+  - 合入 `master` 提交：`3cb2867f1b52d8c05b17a2e3d706af76e64f9918`（`feat(ace): audit legacy tests and migrate high-value regressions to ACE (Plan 1297)`）。
 
 ## 待澄清事项
 
-- `T-01` 完成后将 `MIGRATE-NOW` 与 `DEFER-WITH-DEBT` 清单交复核确认后再开展 `T-02` 迁移。
+- 无（所有步骤已完成并复审通过）。
