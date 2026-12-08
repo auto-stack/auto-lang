@@ -261,8 +261,94 @@ fn failed_start_fails_the_await_and_releases_once() {
         ExecOutcome::Error { message, .. } => {
             assert!(message.contains("failed to start"), "{message}")
         }
-        other => panic!("{other:?}
-{:?}", r.events),
+        other => panic!(
+            "{other:?}
+{:?}",
+            r.events
+        ),
     }
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// An event call in a module WITHOUT the scheduler surface: there is no
+/// chain to park, so the call is a named Infra failure (never a silent
+/// block or a wrong value).
+#[test]
+fn event_call_outside_the_scheduler_surface_is_a_named_infra() {
+    let (mut table, _decl) = fresh_table();
+    let m = manifest();
+    let admitted = m.clone().admit(&authority(&m)).expect("admits");
+    // The plain language: an annotated main, the provider named by `use.rs`.
+    let source = "use.rs p1007_event\nfn main() int {\n p1007_fetch(1001)\n return 0\n}\n";
+    let caps = [
+        ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+        ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+    ];
+    let compiled = ace_core::source::adapter::compile_language_source_with_foreign(
+        source, "plain.at", &caps, &admitted,
+    )
+    .expect("the plain source compiles");
+    let mir = ace_lowering::lower_checked_closures(&compiled.checked, "d_main", 0).expect("lowers");
+    verify_mir(&mir).expect("mir");
+    let flat = encode_abc(&mir).expect("encode").to_flat();
+    let loaded = ace_av_core::abc_verify::verify_abc_foreign(
+        ace_av_core::decode_abc(&flat).expect("decode"),
+        &mir.owner,
+        &table,
+    )
+    .expect("admits");
+    let r = execute(
+        &mut table,
+        loaded,
+        &Arc::new(CancelFlag::new(false)),
+        |_ports| None,
+    );
+    match &r.outcome {
+        ExecOutcome::Infra(message) => {
+            assert!(
+                message.contains("needs the scheduler execution lane"),
+                "{message}"
+            )
+        }
+        other => panic!("{other:?}\n{:?}", r.events),
+    }
+    assert!(
+        STARTED.lock().expect("started").is_empty(),
+        "the job never starts"
+    );
+}
+
+/// The drain ruling: an event job that outlives main is closed exactly
+/// like an unanswered ask, and its registry port is released at once.
+#[test]
+fn event_job_outliving_main_is_closed_by_the_drain() {
+    let (mut table, _decl) = fresh_table();
+    let source = format!(
+        "{TASK}fn waiter() {{\n let f = p1007_fetch(1001)\n let v = await f\n}}\nfn main() {{\n go waiter()\n}}\n"
+    );
+    let module = compile_event(&source, &table).expect("the source compiles");
+    let ports = table.completion_ports();
+    let r = execute(
+        &mut table,
+        module,
+        &Arc::new(CancelFlag::new(false)),
+        |_ports| {
+            wait_started(1);
+            // Nothing completes the job: main returns while it is pending.
+            None
+        },
+    );
+    match &r.outcome {
+        ExecOutcome::Error { message, .. } => {
+            assert!(message.contains("closed without replying"), "{message}")
+        }
+        other => panic!("{other:?}\n{:?}", r.events),
+    }
+    // A completion arriving after the drain is a late drop, and the port
+    // was released exactly once.
+    assert_eq!(
+        ports.complete(first_port(), PortValue::I32(1)),
+        CompletionDisposition::DropLate
+    );
     assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
 }

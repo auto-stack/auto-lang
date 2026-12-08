@@ -60,7 +60,10 @@ pub type CompletionI32Fn = unsafe extern "C" fn(i32, *mut i32) -> i32;
 /// hands its id to the provider and returns; the provider completes it
 /// from its own thread through the completion registry, exactly once.
 /// Returns 0 = accepted, negative = named refusal (the await fails with
-/// that status). `args` are the source-visible i32 arguments in order.
+/// that status), positive = the start failed (reserved; the generated
+/// shim reports a provider panic as 1) — a non-zero status means nobody
+/// will complete the port. `args` are the source-visible i32 arguments in
+/// order.
 pub type EventStartFn =
     unsafe extern "C" fn(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32;
 

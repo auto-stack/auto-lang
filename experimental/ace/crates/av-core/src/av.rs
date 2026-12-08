@@ -5220,7 +5220,15 @@ fn dispatch_with_host<V: ModuleView>(
                                         crate::foreign_exec::ForeignExecError::Panic(message) => {
                                             format!("event provider panicked: {message}")
                                         }
-                                        _ => "event job was rejected before it started".into(),
+                                        // Keep the named rejection: the code
+                                        // says WHY the job never started.
+                                        crate::foreign_exec::ForeignExecError::Reject(rejected) => {
+                                            format!(
+                                                "event job was rejected before it started ({}: {})",
+                                                rejected.code, rejected.message
+                                            )
+                                        }
+                                        other => format!("event job did not start ({other:?})"),
                                     },
                                     origin: crate::contract::LanguageErrorOrigin {
                                         kind: crate::contract::LanguageErrorKind::Explicit,
@@ -5229,7 +5237,10 @@ fn dispatch_with_host<V: ModuleView>(
                                 },
                             };
                             t.ports.push(state);
-                            if let Ok((event, _)) = &job {
+                            // Only an ACCEPTED job has a port somebody may
+                            // still complete; a refused or failed start
+                            // already released its registry port.
+                            if let Ok((event, 0)) = &job {
                                 t.ext.insert(port_id, *event);
                             }
                             drop(t);
@@ -11578,21 +11589,21 @@ fn execute_scheduled(
                                 .filter(|(_, state)| matches!(state, SchedPortState::Pending))
                                 .map(|(index, _)| index as i32 + 1)
                                 .collect();
-                            for port in closed_ports {
-                                // PLAN-1007 C01: an event job outlived main.
-                                let state = if t.ext.contains_key(&port) {
-                                    t.ext_awaiting.remove(&port);
-                                    SchedPortState::Failed {
-                                        message: "external job cancelled: main finished".into(),
-                                        origin: crate::contract::LanguageErrorOrigin {
-                                        kind: crate::contract::LanguageErrorKind::Explicit,
-                                        span: None,
+                            for port in &closed_ports {
+                                // PLAN-1007 C01: an event job that outlived
+                                // main gets the SAME drain as an unanswered
+                                // ask — `Closed`, and the waiter sees the
+                                // ordinary "closed without replying" error.
+                                // Its registry port is released here, so a
+                                // completion arriving after the drain is a
+                                // late drop from this point on.
+                                if let Some(event) = t.ext.get(port).copied() {
+                                    t.ext_awaiting.remove(port);
+                                    if let Some(registry) = t.completion.clone() {
+                                        registry.cancel(event);
                                     }
-                                    }
-                                } else {
-                                    SchedPortState::Closed
-                                };
-                                t.ports[port as usize - 1] = state;
+                                }
+                                t.ports[*port as usize - 1] = SchedPortState::Closed;
                                 closed = true;
                             }
                             if closed {

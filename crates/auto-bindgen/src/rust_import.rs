@@ -313,7 +313,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                 return Err(err(
                     "rust-import.completion",
                     format!(
-                        "fn `{}` needs (ctx: i64, port: u64, i32...) -> i32 (1-4 source arguments) for an event port; 0 = accepted, negative = refused",
+                        "fn `{}` needs (ctx: i64, port: u64, i32...) -> i32 (1-4 source arguments) for an event port; return 0 = accepted, negative = refused (positive is reserved for a failed start)",
                         a.rust_name
                     ),
                 ));

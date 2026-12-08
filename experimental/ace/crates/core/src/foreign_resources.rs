@@ -263,10 +263,30 @@ pub fn source_sig_readonly(
         params.push(vt);
         mut_params.push(is_mut);
     }
+    let result = if decl.is_event() {
+        // PLAN-1007 C01: the same deferred result `source_sig` interns.
+        // This variant cannot grow the type tables, so the signature must
+        // already be there (the signature pass ran first).
+        let sig = ClosureFnType {
+            params: Vec::new(),
+            result: result_vt(decl),
+        };
+        match function_types.iter().position(|s| *s == sig) {
+            Some(i) => VT::Deferred(i),
+            None => {
+                return Err((
+                    CODE_SHAPE,
+                    "event result signature was not interned by the signature pass".into(),
+                ));
+            }
+        }
+    } else {
+        result_vt(decl)
+    };
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt(decl),
+        result,
     })
 }
 
