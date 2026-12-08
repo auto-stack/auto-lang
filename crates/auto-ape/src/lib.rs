@@ -7,6 +7,7 @@ pub mod abi;
 pub mod dev;
 pub mod diff;
 pub mod editor_tab;
+pub mod editor_view;
 pub mod host_sdk;
 pub mod lsp;
 pub mod marketplace;
@@ -34,6 +35,19 @@ pub use editor_tab::{
     EditorTabViewSnapshot, TabDescriptor, TabInstanceStatus, MAX_OPEN_EDITOR_TABS,
     MAX_TAB_ACTION_BYTES, MAX_TAB_HOST_ACTION_BYTES, MAX_TAB_PAYLOAD_BYTES, MAX_TAB_REQUEST_BYTES,
     MAX_TAB_STATE_BYTES,
+};
+pub use editor_view::{
+    validate_decoration_request, validate_decoration_response, validate_editor_view_permissions,
+    validate_folding_request, validate_folding_response, validate_viewport_syntax_request,
+    validate_viewport_syntax_response, BlockCommentRule, DecorationItem, DecorationKind,
+    DecorationProvider, DecorationRequest, DecorationResponse, DecorationRule, DecorationRules,
+    DecorationTone, FoldingKind, FoldingProvider, FoldingRange, FoldingRequest, FoldingResponse,
+    FoldingRule, FoldingRules, ViewportSyntaxProvider, ViewportSyntaxRequest,
+    ViewportSyntaxResponse, ViewportSyntaxRules, ViewportWordRule, DECORATION_POINT,
+    FOLDING_POINT, MAX_CARRY_STATE_BYTES, MAX_DECORATIONS, MAX_DECORATION_HOVER_BYTES,
+    MAX_DECORATION_TEXT_BYTES, MAX_FOLDING_RANGES, MAX_FOLD_COLLAPSED_TEXT_BYTES,
+    MAX_VIEWPORT_BYTES, MAX_VIEWPORT_LINES, MAX_VIEW_RULES_BYTES, MAX_VIEW_RULE_ENTRIES,
+    SYNTAX_V2_POINT,
 };
 #[cfg(feature = "av")]
 pub use editor_tab::EditorTabCodeRunner;
@@ -558,6 +572,17 @@ impl ExtensionRegistry {
             host_id: "autoedit".into(),
             allowed_payloads: vec![Payload::Source, Payload::Abc],
         });
+        for point in [
+            crate::editor_view::SYNTAX_V2_POINT,
+            crate::editor_view::FOLDING_POINT,
+            crate::editor_view::DECORATION_POINT,
+        ] {
+            let _ = reg.register(ExtensionPointDescriptor {
+                id: point.into(),
+                host_id: "autoedit".into(),
+                allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
+            });
+        }
         reg
     }
 
@@ -649,6 +674,11 @@ impl ExtensionRegistry {
                 package.permissions(),
             )?;
             crate::task::validate_process_task_permissions(
+                &contrib.point,
+                contrib.payload,
+                package.permissions(),
+            )?;
+            crate::editor_view::validate_editor_view_permissions(
                 &contrib.point,
                 contrib.payload,
                 package.permissions(),

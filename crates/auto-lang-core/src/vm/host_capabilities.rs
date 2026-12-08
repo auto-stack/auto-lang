@@ -593,6 +593,53 @@ pub trait CodeEditorHostProvider: Send + Sync {
         })
         .to_string()
     }
+    /// 9951：PLAN-1295 视口增量高亮 (`editor.syntax/v2`)。
+    fn ape_syntax_viewport(
+        &self,
+        key: &str,
+        start_line: usize,
+        _end_line: usize,
+        _carry_state: &str,
+    ) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "plugin_id": "",
+            "generation": 0,
+            "revision": 0,
+            "start_line": start_line,
+            "tokens": [],
+            "next_state": serde_json::Value::Null,
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9952：PLAN-1295 自定义代码折叠 (`editor.folding/v1`)。
+    fn ape_folding(&self, key: &str, _start_line: usize, _end_line: usize) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "plugin_id": "",
+            "generation": 0,
+            "revision": 0,
+            "ranges": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9953：PLAN-1295 编辑器只读装饰 (`editor.decoration/v1`)。
+    fn ape_decorations(&self, key: &str, _start_line: usize, _end_line: usize) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "plugin_id": "",
+            "generation": 0,
+            "revision": 0,
+            "items": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

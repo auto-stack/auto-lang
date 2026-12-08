@@ -2562,6 +2562,9 @@ impl Codegen {
                             || name == "code_editor_ape_task_run"
                             || name == "code_editor_ape_task_poll"
                             || name == "code_editor_ape_task_cancel"
+                            || name == "code_editor_ape_syntax_viewport"
+                            || name == "code_editor_ape_folding"
+                            || name == "code_editor_ape_decorations"
                         {
                             // Plan 673 T-01 / PLAN-1198 / PLAN-1227 / PLAN-1239: JSON String returns
                             self.last_expr_type = ObjectType::String;

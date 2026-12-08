@@ -1515,6 +1515,80 @@ pub mod ape {
             .to_string(),
         }
     }
+
+    /// PLAN-1295: viewport incremental syntax highlighting (`editor.syntax/v2`).
+    pub fn code_editor_ape_syntax_viewport(
+        key: impl AsRef<str>,
+        start_line: i64,
+        end_line: i64,
+        carry_state: impl AsRef<str>,
+    ) -> String {
+        let start = start_line.max(0) as usize;
+        let end = end_line.max(0) as usize;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_syntax_viewport(key.as_ref(), start, end, carry_state.as_ref())
+            }
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "plugin_id": "",
+                "generation": 0,
+                "revision": 0,
+                "start_line": start,
+                "tokens": [],
+                "next_state": serde_json::Value::Null,
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1295: custom folding ranges (`editor.folding/v1`).
+    pub fn code_editor_ape_folding(
+        key: impl AsRef<str>,
+        start_line: i64,
+        end_line: i64,
+    ) -> String {
+        let start = start_line.max(0) as usize;
+        let end = end_line.max(0) as usize;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_folding(key.as_ref(), start, end),
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "plugin_id": "",
+                "generation": 0,
+                "revision": 0,
+                "ranges": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1295: readonly editor decorations (`editor.decoration/v1`).
+    pub fn code_editor_ape_decorations(
+        key: impl AsRef<str>,
+        start_line: i64,
+        end_line: i64,
+    ) -> String {
+        let start = start_line.max(0) as usize;
+        let end = end_line.max(0) as usize;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_decorations(key.as_ref(), start, end),
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "plugin_id": "",
+                "generation": 0,
+                "revision": 0,
+                "items": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1622,5 +1696,24 @@ mod plan988_byte_tests {
             0
         );
         assert_eq!(std::fs::read(&path).unwrap(), [0, 255, 0]);
+    }
+
+    #[test]
+    fn plan1295_ape_editor_view_defaults() {
+        let syn: serde_json::Value =
+            serde_json::from_str(&super::ape::code_editor_ape_syntax_viewport("ed", 0, 50, ""))
+                .unwrap();
+        assert_eq!(syn["ok"], false);
+        assert_eq!(syn["tokens"].as_array().unwrap().len(), 0);
+
+        let fold: serde_json::Value =
+            serde_json::from_str(&super::ape::code_editor_ape_folding("ed", 0, 50)).unwrap();
+        assert_eq!(fold["ok"], false);
+        assert_eq!(fold["ranges"].as_array().unwrap().len(), 0);
+
+        let dec: serde_json::Value =
+            serde_json::from_str(&super::ape::code_editor_ape_decorations("ed", 0, 50)).unwrap();
+        assert_eq!(dec["ok"], false);
+        assert_eq!(dec["items"].as_array().unwrap().len(), 0);
     }
 }

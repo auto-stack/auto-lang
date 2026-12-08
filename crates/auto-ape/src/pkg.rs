@@ -66,6 +66,9 @@ impl Contribution {
                 | crate::task::PROCESS_TASK_POINT
                 | crate::diff::DIFF_FILTER_POINT
                 | crate::diff::DIFF_PROVIDER_POINT
+                | crate::editor_view::SYNTAX_V2_POINT
+                | crate::editor_view::FOLDING_POINT
+                | crate::editor_view::DECORATION_POINT
                 | crate::host_sdk::TOOL_COMMAND_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
