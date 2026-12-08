@@ -192,6 +192,14 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 - 2026-12-08 · `stage: review` · r3 · `review_scope: final` · `outcome: pass` · `next: merge`。独立重放新增终止路径 2/2，分别观察到独立 PE 退出 70、进程内宿主捕获 `0xC000001D`，两路原诊断一致。复审核对了正常错误记录分支、原 collections 清理顺序、SD-02 增量和已审六个补丁的等价性。Case 与 Rust 的冻结门禁继续由 merge 验证。[r3 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-windows-进程内修复复审)。
 
+- 2026-12-08 · r3 merge / 冻结准备。主检出 D 盘一度无可用空间，工具策略拒绝删除计划工作树的增量目录。仅压缩该工作树的两份可重建增量缓存，按 NTFS 收据合计减少 13,593,618,204 字节，源码和测试产物内容保持原样。冻结准备启动时的 AutoLang 为 `9373be05aac0c10528ff16d9a934e6f6fd48dddc`，在 `6eba0027c4` 上七个补丁等价。AutoUI 在 `334404d4` 上三个补丁等价，提交 `481e27779975bbd0b202a4c7d69dafb8307a7b7b`。AutoDown 与只读 AutoWeb 身份保持原复审记录。
+
+- 2026-12-08 · r3 merge / 资源等待与 Gen1。15:59:26 开始冻结候选的 Case 专用运行库与工具准备，运行库退出 0（2.0786659 秒），Debug 准备器与 worker 构建退出 0（75.7065723 秒）。16:07:15 生成 Windows Gen1 原生 PE，编译驱动继续准备。PLAN-1007 并行从 16:02:08 执行 `ace-av`，liveness 检查确认该 nextest 进程于 16:32 不再活动。Rust 与 Case 的准备和执行按同一候选排队，先重新核对机器占用。准备期间主分支又合入 AutoScape 024，落地前需核对其中 AV/APE 变化。
+
+- 2026-12-08 · r3 merge / 新冻结候选 Gen1 定向实跑。`prepare-gen1` 退出 0（2617.0633348 秒），同一候选的 Gen1 编译、桥和 worker 均有绑定清单。`gen1-worker` 接收 V-03 的同一源码（BLAKE3 `398d0ab0d17bf729bcdc05fe8bdfb61d016eedc0d18c0c9642915097ec0799a6`），实际编译和链接 Windows PE（BLAKE3 `411e2de247a96e7456ab2ce264ef0a0549ba41f3a6ff7365d4ed91739ae1a630`）。PE 退出码 42、标准错误为空、标准输出逐字节为 `before\nother\nafter\n42\n`，worker 退出 0，总用时 0.8689862 秒。此为一项定向用例。整组验证仍在等 PLAN-1007 自 16:38:23 启动的 `ace-av` 补跑结束。
+
+- 2026-12-08 · r3 merge / 更新到 PLAN-1305 后的基面。用户确认在其他任务结束后优先为 PLAN-1299 留出验证时段。PLAN-1305 在调度器旧终止函数后追加了 FFI 辅助代码，和删除旧函数发生文本冲突。已保留这 2495 字节新增 FFI 代码，逐字节与基面一致，AutoLang 刷新至 `f5d507d4b3cd5832577a4ddb80837f743d0d88fe`（基面 `c7490d0d9c`）。原六个补丁等价，第七个补丁只改变删除项的上下文。两种 Debug 运行库重新构建通过（进程内 1.2443648 秒，独立 1.4179622 秒）。真实 Windows 终止探针 2/2，分别 0.0498081 和 0.0502586 秒；独立复审另行执行 2/2，分别 0.0090211 和 0.0042109 秒。新基面的整组验证仍在等 PLAN-1007 补跑和 PLAN-1143 自举。原候选的 Gen1 数据保留为定向验收证据。[冲突解决复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-基面冲突解决复审)。
+
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
