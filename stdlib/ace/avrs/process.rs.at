@@ -32,3 +32,64 @@ pub fn process_cwd_byte(_tag: &str, idx: i32) -> i32 {
         Err(_) => -8,
     }
 }
+
+fn avrs_proc_buf() -> &'static std::sync::Mutex<Vec<u8>> {
+    static BUF: std::sync::OnceLock<std::sync::Mutex<Vec<u8>>> = std::sync::OnceLock::new();
+    BUF.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+// auto-ffi fn avrs_proc_run_capture symbol=avrs.process.run_capture.v1 form=pure ret=i32
+pub fn avrs_proc_run_capture(cmd: &str) -> i32 {
+    if cmd.is_empty() {
+        return -2;
+    }
+    if cmd.as_bytes().contains(&0) {
+        return -7;
+    }
+    if cmd.len() >= 4096 {
+        return -9;
+    }
+    let output = if cfg!(windows) {
+        std::process::Command::new("cmd").args(["/C", cmd]).output()
+    } else {
+        std::process::Command::new("sh").args(["-c", cmd]).output()
+    };
+    let out = match output {
+        Ok(o) => o,
+        Err(_) => return -8,
+    };
+    let mut captured = out.stdout;
+    if captured.len() > 65536 {
+        captured.truncate(65536);
+    }
+    if let Ok(mut buf) = avrs_proc_buf().lock() {
+        *buf = captured;
+    }
+    match out.status.code() {
+        Some(c) => (c as u32 & 0xFF) as i32,
+        None => -8,
+    }
+}
+
+// auto-ffi fn avrs_proc_capture_len symbol=avrs.process.capture_len.v1 form=pure ret=i32
+pub fn avrs_proc_capture_len(_tag: &str) -> i32 {
+    match avrs_proc_buf().lock() {
+        Ok(b) => b.len() as i32,
+        Err(_) => 0,
+    }
+}
+
+// auto-ffi fn avrs_proc_capture_byte symbol=avrs.process.capture_byte.v1 form=pure ret=i32
+pub fn avrs_proc_capture_byte(_tag: &str, idx: i32) -> i32 {
+    if idx < 0 {
+        return -1;
+    }
+    let buf = match avrs_proc_buf().lock() {
+        Ok(b) => b,
+        Err(_) => return -1,
+    };
+    match buf.get(idx as usize) {
+        Some(b) => *b as i32,
+        None => -1,
+    }
+}

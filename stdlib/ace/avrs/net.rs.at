@@ -45,3 +45,245 @@ pub fn net_loopback_echo(payload: &str) -> i32 {
         -1
     }
 }
+
+fn avrs_net_listeners() -> &'static std::sync::Mutex<Vec<Option<std::net::TcpListener>>> {
+    static LISTENERS: std::sync::OnceLock<std::sync::Mutex<Vec<Option<std::net::TcpListener>>>> =
+        std::sync::OnceLock::new();
+    LISTENERS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn avrs_net_streams() -> &'static std::sync::Mutex<Vec<Option<std::net::TcpStream>>> {
+    static STREAMS: std::sync::OnceLock<std::sync::Mutex<Vec<Option<std::net::TcpStream>>>> =
+        std::sync::OnceLock::new();
+    STREAMS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn avrs_net_read_buf() -> &'static std::sync::Mutex<Vec<u8>> {
+    static BUF: std::sync::OnceLock<std::sync::Mutex<Vec<u8>>> = std::sync::OnceLock::new();
+    BUF.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+// auto-ffi fn avrs_net_tcp_listen symbol=avrs.net.tcp_listen.v1 form=pure ret=i32
+pub fn avrs_net_tcp_listen(host_port: &str) -> i32 {
+    let addr: std::net::SocketAddr = match host_port.parse() {
+        Ok(a) => a,
+        Err(_) => return -2,
+    };
+    let listener = match std::net::TcpListener::bind(addr) {
+        Ok(l) => l,
+        Err(_) => return -8,
+    };
+    let mut guard = match avrs_net_listeners().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    for (i, slot) in guard.iter_mut().enumerate() {
+        if slot.is_none() {
+            *slot = Some(listener);
+            return (i + 1) as i32;
+        }
+    }
+    if guard.len() >= 64 {
+        return -8;
+    }
+    guard.push(Some(listener));
+    guard.len() as i32
+}
+
+// auto-ffi fn avrs_net_tcp_local_port symbol=avrs.net.tcp_local_port.v1 form=pure ret=i32
+pub fn avrs_net_tcp_local_port(_tag: &str, listener_handle: i32) -> i32 {
+    if listener_handle < 1 {
+        return -2;
+    }
+    let guard = match avrs_net_listeners().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    let listener = match guard.get((listener_handle - 1) as usize) {
+        Some(Some(l)) => l,
+        _ => return -2,
+    };
+    match listener.local_addr() {
+        Ok(a) => a.port() as i32,
+        Err(_) => -8,
+    }
+}
+
+// auto-ffi fn avrs_net_tcp_connect symbol=avrs.net.tcp_connect.v1 form=pure ret=i32
+pub fn avrs_net_tcp_connect(host: &str, port: i32) -> i32 {
+    if port <= 0 || port > 65535 {
+        return -2;
+    }
+    let ip: std::net::IpAddr = match host.parse() {
+        Ok(ip) => ip,
+        Err(_) => return -2,
+    };
+    let addr = std::net::SocketAddr::new(ip, port as u16);
+    let stream = match std::net::TcpStream::connect(addr) {
+        Ok(s) => s,
+        Err(_) => return -8,
+    };
+    let mut guard = match avrs_net_streams().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    for (i, slot) in guard.iter_mut().enumerate() {
+        if slot.is_none() {
+            *slot = Some(stream);
+            return (i + 1) as i32;
+        }
+    }
+    if guard.len() >= 64 {
+        return -8;
+    }
+    guard.push(Some(stream));
+    guard.len() as i32
+}
+
+// auto-ffi fn avrs_net_tcp_accept symbol=avrs.net.tcp_accept.v1 form=pure ret=i32
+pub fn avrs_net_tcp_accept(_tag: &str, listener_handle: i32) -> i32 {
+    if listener_handle < 1 {
+        return -2;
+    }
+    let cloned = {
+        let guard = match avrs_net_listeners().lock() {
+            Ok(g) => g,
+            Err(_) => return -8,
+        };
+        let listener = match guard.get((listener_handle - 1) as usize) {
+            Some(Some(l)) => l,
+            _ => return -2,
+        };
+        match listener.try_clone() {
+            Ok(c) => c,
+            Err(_) => return -8,
+        }
+    };
+    let (stream, _) = match cloned.accept() {
+        Ok(pair) => pair,
+        Err(_) => return -8,
+    };
+    let mut guard = match avrs_net_streams().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    for (i, slot) in guard.iter_mut().enumerate() {
+        if slot.is_none() {
+            *slot = Some(stream);
+            return (i + 1) as i32;
+        }
+    }
+    if guard.len() >= 64 {
+        return -8;
+    }
+    guard.push(Some(stream));
+    guard.len() as i32
+}
+
+// auto-ffi fn avrs_net_tcp_write symbol=avrs.net.tcp_write.v1 form=pure ret=i32
+pub fn avrs_net_tcp_write(payload: &str, stream_handle: i32) -> i32 {
+    use std::io::Write;
+    if stream_handle < 1 {
+        return -2;
+    }
+    let mut guard = match avrs_net_streams().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    let stream = match guard.get_mut((stream_handle - 1) as usize) {
+        Some(Some(s)) => s,
+        _ => return -2,
+    };
+    let bytes = payload.as_bytes();
+    match stream.write_all(bytes) {
+        Ok(()) => bytes.len() as i32,
+        Err(_) => -8,
+    }
+}
+
+// auto-ffi fn avrs_net_tcp_read_chunk symbol=avrs.net.tcp_read_chunk.v1 form=pure ret=i32
+pub fn avrs_net_tcp_read_chunk(max_len_tag: &str, stream_handle: i32) -> i32 {
+    use std::io::Read;
+    if stream_handle < 1 {
+        return -2;
+    }
+    let want: usize = if max_len_tag.is_empty() {
+        65536
+    } else {
+        match max_len_tag.parse::<usize>() {
+            Ok(n) if n > 0 => n.min(65536),
+            _ => return -2,
+        }
+    };
+    let mut tmp = vec![0u8; want];
+    let n = {
+        let mut guard = match avrs_net_streams().lock() {
+            Ok(g) => g,
+            Err(_) => return -8,
+        };
+        let stream = match guard.get_mut((stream_handle - 1) as usize) {
+            Some(Some(s)) => s,
+            _ => return -2,
+        };
+        match stream.read(&mut tmp) {
+            Ok(n) => n,
+            Err(_) => return -8,
+        }
+    };
+    tmp.truncate(n);
+    if let Ok(mut buf) = avrs_net_read_buf().lock() {
+        *buf = tmp;
+    }
+    n as i32
+}
+
+// auto-ffi fn avrs_net_tcp_read_byte symbol=avrs.net.tcp_read_byte.v1 form=pure ret=i32
+pub fn avrs_net_tcp_read_byte(_tag: &str, idx: i32) -> i32 {
+    if idx < 0 {
+        return -1;
+    }
+    let buf = match avrs_net_read_buf().lock() {
+        Ok(b) => b,
+        Err(_) => return -1,
+    };
+    match buf.get(idx as usize) {
+        Some(b) => *b as i32,
+        None => -1,
+    }
+}
+
+// auto-ffi fn avrs_net_tcp_close symbol=avrs.net.tcp_close.v1 form=pure ret=i32
+pub fn avrs_net_tcp_close(_tag: &str, stream_handle: i32) -> i32 {
+    if stream_handle < 1 {
+        return -2;
+    }
+    let mut guard = match avrs_net_streams().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    match guard.get_mut((stream_handle - 1) as usize) {
+        Some(slot) if slot.is_some() => {
+            *slot = None;
+            0
+        }
+        _ => -2,
+    }
+}
+
+// auto-ffi fn avrs_net_tcp_listener_close symbol=avrs.net.tcp_listener_close.v1 form=pure ret=i32
+pub fn avrs_net_tcp_listener_close(_tag: &str, listener_handle: i32) -> i32 {
+    if listener_handle < 1 {
+        return -2;
+    }
+    let mut guard = match avrs_net_listeners().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    match guard.get_mut((listener_handle - 1) as usize) {
+        Some(slot) if slot.is_some() => {
+            *slot = None;
+            0
+        }
+        _ => -2,
+    }
+}

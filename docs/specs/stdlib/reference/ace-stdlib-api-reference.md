@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **175** 个模块文件、**2382** 个公开导出函数/原型。
+> 统计：共 **175** 个模块文件、**2406** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -3298,6 +3298,8 @@ _（无公开导出函数）_
 bool avc_env_has(const uint8_t* data, uint64_t len)
 int avc_env_get_len(const uint8_t* data, uint64_t len)
 int avc_env_get_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_env_set(const uint8_t* data, uint64_t len)
+int avc_env_remove(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/fs` (`stdlib/ace/avc/fs.at`)
@@ -3317,6 +3319,14 @@ int avc_file_read_len(const uint8_t* data, uint64_t len)
 int avc_file_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
 bool avc_file_exists(const uint8_t* data, uint64_t len)
 int avc_file_remove(const uint8_t* data, uint64_t len)
+int avc_file_open(const uint8_t* data, uint64_t len, int32_t mode)
+int avc_file_write(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_read_chunk(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_read_buf_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_file_seek(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_flush(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_close(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_rename(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/fsx` (`stdlib/ace/avc/fsx.at`)
@@ -3367,7 +3377,7 @@ int avc_info_os_kind(const uint8_t* data, uint64_t len)
 
 ### `avc/io` (`stdlib/ace/avc/io.at`)
 
-> PLAN-1247 T-02: AV/C `io` contract face (directory & path inspection).
+> PLAN-1247 T-02: AV/C `io` contract face (directory & path inspection). PLAN-1302 T-02: Directory entry count (excluding '.' and '..').
 
 _（无公开导出函数）_
 
@@ -3379,6 +3389,7 @@ _（无公开导出函数）_
 int avc_io_mkdir(const uint8_t* data, uint64_t len)
 int avc_io_rmdir(const uint8_t* data, uint64_t len)
 bool avc_io_is_dir(const uint8_t* data, uint64_t len)
+int avc_io_dir_count(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/ipc` (`stdlib/ace/avc/ipc.at`)
@@ -3397,7 +3408,7 @@ int avc_ipc_pipe_roundtrip(const uint8_t* data, uint64_t len, int32_t val)
 
 ### `avc/net` (`stdlib/ace/avc/net.at`)
 
-> PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe).
+> PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe). PLAN-1302 T-02: Practical handle-based TCP sockets.
 
 _（无公开导出函数）_
 
@@ -3409,6 +3420,15 @@ _（无公开导出函数）_
 bool avc_net_parse_ipv4_ok(const uint8_t* data, uint64_t len)
 int avc_net_ipv4_octet(const uint8_t* data, uint64_t len, int32_t idx)
 int avc_net_tcp_probe_closed(const uint8_t* data, uint64_t len, int32_t port)
+int avc_net_tcp_listen(const uint8_t* data, uint64_t len)
+int avc_net_tcp_local_port(const uint8_t* data, uint64_t len, int32_t listener_handle)
+int avc_net_tcp_connect(const uint8_t* data, uint64_t len, int32_t port)
+int avc_net_tcp_accept(const uint8_t* data, uint64_t len, int32_t listener_handle)
+int avc_net_tcp_write(const uint8_t* data, uint64_t len, int32_t stream_handle)
+int avc_net_tcp_read_chunk(const uint8_t* data, uint64_t len, int32_t stream_handle)
+int avc_net_tcp_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_net_tcp_close(const uint8_t* data, uint64_t len, int32_t stream_handle)
+int avc_net_tcp_listener_close(const uint8_t* data, uint64_t len, int32_t listener_handle)
 ```
 
 ### `avc/netpoll` (`stdlib/ace/avc/netpoll.at`)
@@ -3444,6 +3464,10 @@ bool avc_proc_env_has(const uint8_t* data, uint64_t len)
 int avc_proc_cwd_len(const uint8_t* data, uint64_t len)
 int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code)
 int avc_proc_pipe_capture_len(const uint8_t* data, uint64_t len)
+int avc_proc_cwd_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_proc_run_capture(const uint8_t* data, uint64_t len)
+int avc_proc_capture_len(const uint8_t* data, uint64_t len)
+int avc_proc_capture_byte(const uint8_t* data, uint64_t len, int32_t idx)
 ```
 
 ### `avc/rand` (`stdlib/ace/avc/rand.at`)

@@ -82,6 +82,20 @@ fn main() int {
     if (q <= 0 || avc_sqlite_bind_int("1:9", q) != 0 || avc_sqlite_step("k", q) != 1) { return -28 }
     if (avc_sqlite_column_text_len("0", q) != 2 || avc_sqlite_column_text_byte("k", 0) != 111 || avc_sqlite_finalize("k", q) != 0 || avc_sqlite_close_handle("k", db2) != 0) { return -29 }
 
+    // PLAN-1302 practical L1 bulk/handle smoke checks
+    let d1302 = "$TMPDIR/avc_1302_dir"
+    let f1302 = "$TMPDIR/avc_1302_dir/a.txt"
+    let f1302b = "$TMPDIR/avc_1302_dir/b.txt"
+    if (avc_io_mkdir(d1302) != 0) { return -30 }
+    let hw = avc_file_open(f1302, 1)
+    if (hw <= 0 || avc_file_write("hello", hw) != 5 || avc_file_flush("t", hw) != 0 || avc_file_close("t", hw) != 0) { return -31 }
+    if (avc_io_dir_count(d1302) != 1 || avc_file_rename("$TMPDIR/avc_1302_dir/a.txt\n$TMPDIR/avc_1302_dir/b.txt") != 0) { return -32 }
+    let hr = avc_file_open(f1302b, 0)
+    if (hr <= 0 || avc_file_seek("2", hr) != 0 || avc_file_read_chunk("3", hr) != 3 || avc_file_read_buf_byte("t", 0) != 108 || avc_file_close("t", hr) != 0) { return -33 }
+    let _rm3 = avc_file_remove(f1302b)
+    let _rm4 = avc_io_rmdir(d1302)
+    if (avc_env_set("ACE_AVC_1302=yes") != 0 || avc_env_get_byte("ACE_AVC_1302", 0) != 121 || avc_env_remove("ACE_AVC_1302") != 0) { return -34 }
+
     return 1293
 }
 ```
