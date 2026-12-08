@@ -169,7 +169,30 @@ pub enum DynamicArg<'a> {
     Bool(bool),
     Char(u32),
     ViewText(&'a [u8]),
+    ViewBytes(&'a [u8]),
     OutBytes(i32),
+}
+
+/// PLAN-1305 (`FFI-1C`): C-ABI transfer descriptor for owned `Str` and raw `Bytes`
+/// returns across the foreign boundary. The host always copies out of `ptr[..len]`
+/// and then unconditionally invokes `drop_fn(ptr, len, cap)` (even on error or UTF-8
+/// rejection), guaranteeing zero leaks across FFI heaps.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AceOwnedBuf {
+    pub ptr: *mut u8,
+    pub len: u64,
+    pub cap: u64,
+    pub drop_fn: Option<unsafe extern "C" fn(*mut u8, u64, u64)>,
+}
+
+struct OwnedBufGuard(AceOwnedBuf);
+impl Drop for OwnedBufGuard {
+    fn drop(&mut self) {
+        if let Some(df) = self.0.drop_fn.take() {
+            unsafe { df(self.0.ptr, self.0.len, self.0.cap) };
+        }
+    }
 }
 
 /// Wide scalar value crossing a dynamic FFI boundary (`FFI-1B`).
@@ -216,6 +239,9 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
     mix(&(sig.params.len() as u32).to_le_bytes());
     if sig.wide_scalars {
         mix(&[0x57, 0x01]);
+    }
+    if sig.owned_bytes {
+        mix(&[0x4F, 0x01]);
     }
     for p in &sig.params {
         match p {
@@ -273,6 +299,7 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
                 words += 1
             }
             ResKind::ViewText => words += 2,
+            ResKind::ViewBytes if sig.owned_bytes => words += 2,
             ResKind::OutBytes => {
                 out_bytes += 1;
                 words += 2;
@@ -288,6 +315,9 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
             ret: ResOut::I32 | ResOut::Bool,
         } => words <= 16,
         ResourceForm::Pure {
+            ret: ResOut::OwnedStr | ResOut::OwnedBytes,
+        } if sig.owned_bytes && out_bytes == 0 => words + 1 <= 16,
+        ResourceForm::Pure {
             ret:
                 ResOut::U32
                 | ResOut::I64
@@ -297,6 +327,10 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
                 | ResOut::Char
                 | ResOut::Void,
         } if sig.wide_scalars => words <= 16,
+        ResourceForm::Fallible {
+            ctx: None,
+            out: Some(ResOut::OwnedStr | ResOut::OwnedBytes),
+        } if sig.owned_bytes && out_bytes == 0 => words + 1 <= 16,
         ResourceForm::Fallible {
             ctx: None,
             out: Some(ResOut::I32),
@@ -927,7 +961,7 @@ fn reject(code: &'static str, message: impl Into<String>) -> ForeignExecError {
 }
 
 /// One dispatch's outcome for the guest.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ForeignDispatch {
     PureI32(i32),
     PureBool(bool),
@@ -935,6 +969,11 @@ pub enum ForeignDispatch {
     Fallible(i32, i32),
     PureWide(ForeignScalarValue),
     FallibleWide(i32, ForeignScalarValue),
+    /// PLAN-1305 (`FFI-1C`): owned UTF-8 text or raw binary byte sequence.
+    PureOwnedStr(Vec<u8>),
+    PureOwnedBytes(Vec<u8>),
+    FallibleOwnedStr(i32, Vec<u8>),
+    FallibleOwnedBytes(i32, Vec<u8>),
 }
 
 /// Execution-boundary failure: either a named pre-dispatch rejection or
@@ -2235,6 +2274,9 @@ impl ForeignStubTable {
                     }
                     call_bytes = call_bytes.saturating_add(bytes.len());
                 }
+                (ResKind::ViewBytes, DynamicArg::ViewBytes(bytes)) if sig.owned_bytes => {
+                    call_bytes = call_bytes.saturating_add(bytes.len());
+                }
                 (ResKind::OutBytes, DynamicArg::OutBytes(buf_id)) => {
                     if cancel.load(std::sync::atomic::Ordering::SeqCst) {
                         self.rejected_count += 1;
@@ -2422,8 +2464,12 @@ impl ForeignStubTable {
                     words[wlen] = *raw as u64;
                     wlen += 1;
                 }
-                DynamicArg::ViewText(bytes) => {
-                    words[wlen] = bytes.as_ptr() as usize as u64;
+                DynamicArg::ViewText(bytes) | DynamicArg::ViewBytes(bytes) => {
+                    words[wlen] = if bytes.is_empty() {
+                        std::ptr::NonNull::<u8>::dangling().as_ptr() as usize as u64
+                    } else {
+                        bytes.as_ptr() as usize as u64
+                    };
                     words[wlen + 1] = bytes.len() as u64;
                     wlen += 2;
                 }
@@ -2436,28 +2482,58 @@ impl ForeignStubTable {
                 }
             }
         }
-        match &sig.form {
+        let owned_ret_kind: Option<(bool, bool)> = match &sig.form {
+            ResourceForm::Pure {
+                ret: ResOut::OwnedStr,
+            } => Some((false, true)),
+            ResourceForm::Pure {
+                ret: ResOut::OwnedBytes,
+            } => Some((false, false)),
             ResourceForm::Fallible {
                 ctx: None,
-                out: Some(ResOut::I32),
-            } => {
-                words[wlen] = (&mut out_i32 as *mut i32) as usize as u64;
-                wlen += 1;
-            }
+                out: Some(ResOut::OwnedStr),
+            } => Some((true, true)),
             ResourceForm::Fallible {
                 ctx: None,
-                out: Some(_),
-            } if sig.wide_scalars => {
-                words[wlen] = (&mut out_u64 as *mut u64) as usize as u64;
-                wlen += 1;
+                out: Some(ResOut::OwnedBytes),
+            } => Some((true, false)),
+            _ => None,
+        };
+        let mut out_owned = AceOwnedBuf {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+            drop_fn: None,
+        };
+        if owned_ret_kind.is_some() {
+            words[wlen] = (&mut out_owned as *mut AceOwnedBuf) as usize as u64;
+            wlen += 1;
+        } else {
+            match &sig.form {
+                ResourceForm::Fallible {
+                    ctx: None,
+                    out: Some(ResOut::I32),
+                } => {
+                    words[wlen] = (&mut out_i32 as *mut i32) as usize as u64;
+                    wlen += 1;
+                }
+                ResourceForm::Fallible {
+                    ctx: None,
+                    out: Some(_),
+                } if sig.wide_scalars => {
+                    words[wlen] = (&mut out_u64 as *mut u64) as usize as u64;
+                    wlen += 1;
+                }
+                _ => {}
             }
-            _ => {}
         }
 
         let ret_bank = match &sig.form {
             ResourceForm::Pure { ret: ResOut::F32 } => DynRetBank::F32,
             ResourceForm::Pure { ret: ResOut::F64 } => DynRetBank::F64,
-            ResourceForm::Pure { ret: ResOut::Void } => DynRetBank::Void,
+            ResourceForm::Pure {
+                ret: ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes,
+            } => DynRetBank::Void,
             _ => DynRetBank::Gp,
         };
         let addr = dyn_callable.addr;
@@ -2477,6 +2553,7 @@ impl ForeignStubTable {
         self.run_bytes = total;
         self.callee_count += 1;
         let ret_bits = result?;
+        let _owned_guard = owned_ret_kind.map(|_| OwnedBufGuard(out_owned));
         let raw = match ret_bits {
             DynRetBits::Gp(v) => v,
             DynRetBits::F32(b) => b as u64,
@@ -2489,6 +2566,64 @@ impl ForeignStubTable {
             return Err(ForeignExecError::Panic(
                 "provider panic raised the exported flag (in-unit catch)".into(),
             ));
+        }
+
+        if let Some((is_fallible, is_str)) = owned_ret_kind {
+            if is_fallible {
+                let status = raw as i32;
+                if status != 0 {
+                    return Ok(if is_str {
+                        ForeignDispatch::FallibleOwnedStr(status, Vec::new())
+                    } else {
+                        ForeignDispatch::FallibleOwnedBytes(status, Vec::new())
+                    });
+                }
+            }
+            if out_owned.len > 0 && out_owned.ptr.is_null() {
+                self.rejected_count += 1;
+                return Err(reject(
+                    "foreign.owned-buf",
+                    "provider returned non-zero owned buffer with null pointer",
+                ));
+            }
+            if out_owned.len > MAX_CALL_BYTES as u64 {
+                self.rejected_count += 1;
+                return Err(reject(
+                    "foreign.call-bytes",
+                    format!(
+                        "returned owned buffer is {} bytes; the per-call budget is {MAX_CALL_BYTES}",
+                        out_owned.len
+                    ),
+                ));
+            }
+            let out_len = out_owned.len as usize;
+            let next_total = self.run_bytes.checked_add(out_len).unwrap_or(usize::MAX);
+            if next_total > MAX_RUN_BYTES {
+                self.rejected_count += 1;
+                return Err(reject(
+                    "foreign.run-bytes",
+                    format!("charged run bytes would reach {next_total}; the per-run budget is {MAX_RUN_BYTES}"),
+                ));
+            }
+            self.run_bytes = next_total;
+            let bytes = if out_len == 0 {
+                Vec::new()
+            } else {
+                unsafe { std::slice::from_raw_parts(out_owned.ptr, out_len) }.to_vec()
+            };
+            if is_str && std::str::from_utf8(&bytes).is_err() {
+                self.rejected_count += 1;
+                return Err(reject(
+                    "foreign.utf8",
+                    "provider returned non-UTF-8 bytes for owned Str",
+                ));
+            }
+            return Ok(match (is_fallible, is_str) {
+                (false, true) => ForeignDispatch::PureOwnedStr(bytes),
+                (false, false) => ForeignDispatch::PureOwnedBytes(bytes),
+                (true, true) => ForeignDispatch::FallibleOwnedStr(0, bytes),
+                (true, false) => ForeignDispatch::FallibleOwnedBytes(0, bytes),
+            });
         }
 
         if let Some((buf_id, offset, cap, _)) = out_bytes_info {
@@ -2589,7 +2724,10 @@ impl ForeignStubTable {
                             };
                             ForeignScalarValue::Char(ch)
                         }
-                        ResOut::Handle { .. } | ResOut::Void => {
+                        ResOut::Handle { .. }
+                        | ResOut::Void
+                        | ResOut::OwnedStr
+                        | ResOut::OwnedBytes => {
                             unreachable!("is_dynamic_admissible validated wide out")
                         }
                     };
@@ -2975,6 +3113,7 @@ mod tests {
             noescape: true,
             typed_peer: false,
             wide_scalars: false,
+            owned_bytes: false,
         };
         ManualManifest {
             schema: MANUAL_SCHEMA_V2.into(),
@@ -3550,6 +3689,7 @@ mod tests {
             noescape: true,
             typed_peer: false,
             wide_scalars: true,
+            owned_bytes: false,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -3605,15 +3745,30 @@ mod tests {
             assert!(is_dynamic_admissible(sig), "wide sig admissible: {sym}");
             m.facts.functions.push(ace_foreign_contract::FnFact {
                 symbol: (*sym).into(),
-                form: ace_foreign_contract::FnForm::Pure {
-                    params: vec![],
-                    ret: ace_foreign_contract::LaneKind::I32,
+                form: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    ace_foreign_contract::FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![ace_foreign_contract::LaneKind::I32],
+                    }
+                } else {
+                    ace_foreign_contract::FnForm::Pure {
+                        params: vec![],
+                        ret: ace_foreign_contract::LaneKind::I32,
+                    }
                 },
-                error_model: None,
+                error_model: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    Some(ace_foreign_contract::ErrorModel {
+                        kind: "status-i32".into(),
+                        codes: vec![(-2, "fail".into())],
+                    })
+                } else {
+                    None
+                },
                 semantic_ref: None,
                 resource: Some(sig.clone()),
             });
-            m.facts.effects.push(format!("pure:{sym}"));
+            m.facts.effects.push("checked".into());
             m.declarations.push(ace_foreign_contract::manual::ManualDecl {
                 context_symbol: None,
                 source_name: (*sym).into(),
@@ -3707,6 +3862,189 @@ mod tests {
             .unwrap();
         assert_eq!(vd, ForeignDispatch::PureWide(ForeignScalarValue::Unit));
         assert_eq!(VOID_CELL.load(std::sync::atomic::Ordering::SeqCst), 0xCAFE_BABE);
+    }
+
+    #[test]
+    fn ffi_1c_owned_str_bytes_zero_leak_and_utf8_reject() {
+        use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_SIG_FORMAT};
+        static ALLOCS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        static DROPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+        unsafe extern "C" fn drop_vec_buf(ptr: *mut u8, _len: u64, cap: u64) {
+            DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if !ptr.is_null() && cap > 0 {
+                drop(Vec::from_raw_parts(ptr, 0, cap as usize));
+            }
+        }
+        unsafe fn alloc_into(bytes: &[u8], out: *mut AceOwnedBuf) {
+            let mut v = std::mem::ManuallyDrop::new(bytes.to_vec());
+            ALLOCS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *out = AceOwnedBuf {
+                ptr: v.as_mut_ptr(),
+                len: v.len() as u64,
+                cap: v.capacity() as u64,
+                drop_fn: Some(drop_vec_buf),
+            };
+        }
+        unsafe extern "C" fn ret_owned_str(ptr: *const u8, len: u64, out: *mut AceOwnedBuf) {
+            let s = if len == 0 { &[][..] } else { std::slice::from_raw_parts(ptr, len as usize) };
+            let mut buf = b"hi:".to_vec();
+            buf.extend_from_slice(s);
+            alloc_into(&buf, out);
+        }
+        unsafe extern "C" fn ret_invalid_utf8_str(out: *mut AceOwnedBuf) {
+            alloc_into(&[0xFF, 0xFE, 0x00, 0x80], out);
+        }
+        unsafe extern "C" fn echo_raw_bytes(ptr: *const u8, len: u64, out: *mut AceOwnedBuf) {
+            let s = if len == 0 { &[][..] } else { std::slice::from_raw_parts(ptr, len as usize) };
+            let mut buf = Vec::with_capacity(s.len() + 2);
+            buf.push(0x00);
+            buf.extend_from_slice(s);
+            buf.push(0xFF);
+            alloc_into(&buf, out);
+        }
+        unsafe extern "C" fn fallible_bytes(flag: i32, out: *mut AceOwnedBuf) -> i32 {
+            if flag < 0 {
+                return -2;
+            }
+            alloc_into(&[0x41, 0x00, 0xFE], out);
+            0
+        }
+
+        let ob_sig = |params: Vec<ResKind>, form: ResourceForm| ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params,
+            form,
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: true,
+        };
+        let mut m = manifest();
+        let specs: Vec<(&str, ResourceSig, usize)> = vec![
+            (
+                "ob_str",
+                ob_sig(vec![ResKind::ViewText], ResourceForm::Pure { ret: ResOut::OwnedStr }),
+                ret_owned_str as *const () as usize,
+            ),
+            (
+                "ob_bad_utf8",
+                ob_sig(vec![], ResourceForm::Pure { ret: ResOut::OwnedStr }),
+                ret_invalid_utf8_str as *const () as usize,
+            ),
+            (
+                "ob_bytes",
+                ob_sig(vec![ResKind::ViewBytes], ResourceForm::Pure { ret: ResOut::OwnedBytes }),
+                echo_raw_bytes as *const () as usize,
+            ),
+            (
+                "ob_fallible",
+                ob_sig(
+                    vec![ResKind::I32],
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::OwnedBytes),
+                    },
+                ),
+                fallible_bytes as *const () as usize,
+            ),
+        ];
+        m.facts.functions.clear();
+        m.facts.effects.clear();
+        m.declarations.clear();
+        for (sym, sig, _) in &specs {
+            assert!(is_dynamic_admissible(sig), "owned_bytes sig admissible: {sym}");
+            m.facts.functions.push(ace_foreign_contract::FnFact {
+                symbol: (*sym).into(),
+                form: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    ace_foreign_contract::FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![ace_foreign_contract::LaneKind::I32],
+                    }
+                } else {
+                    ace_foreign_contract::FnForm::Pure {
+                        params: vec![],
+                        ret: ace_foreign_contract::LaneKind::I32,
+                    }
+                },
+                error_model: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    Some(ace_foreign_contract::ErrorModel {
+                        kind: "status-i32".into(),
+                        codes: vec![(-2, "fail".into())],
+                    })
+                } else {
+                    None
+                },
+                semantic_ref: None,
+                resource: Some(sig.clone()),
+            });
+            m.facts.effects.push("checked".into());
+            m.declarations.push(ace_foreign_contract::manual::ManualDecl {
+                context_symbol: None,
+                source_name: (*sym).into(),
+                symbol: (*sym).into(),
+            });
+        }
+        let authority = authority(&m);
+        let admitted = m.clone().admit(&authority).unwrap();
+        let mut tbl = ForeignStubTable::new(1);
+        for (sym, sig, addr) in &specs {
+            tbl.insert(ForeignStub::new(
+                "f0_text".into(),
+                (*sym).into(),
+                "c".repeat(16),
+                1,
+                ForeignCallable::Dynamic(DynamicCallable {
+                    addr: *addr,
+                    sig_hash: resource_sig_hash(sig),
+                }),
+            ))
+            .unwrap();
+        }
+        let find = |sym: &str| {
+            admitted
+                .source_declarations_ref()
+                .iter()
+                .find(|d| d.function.symbol == sym)
+                .unwrap()
+        };
+        let cancel = crate::av::CancelFlag::new(false);
+
+        let s = tbl
+            .dispatch_dynamic(find("ob_str"), &[DynamicArg::ViewText("🚀".as_bytes())], &cancel)
+            .unwrap();
+        assert_eq!(s, ForeignDispatch::PureOwnedStr("hi:🚀".as_bytes().to_vec()));
+
+        let raw = tbl
+            .dispatch_dynamic(find("ob_bytes"), &[DynamicArg::ViewBytes(&[0x00, 0xFE, 0x80])], &cancel)
+            .unwrap();
+        assert_eq!(raw, ForeignDispatch::PureOwnedBytes(vec![0x00, 0x00, 0xFE, 0x80, 0xFF]));
+
+        let ok_fal = tbl
+            .dispatch_dynamic(find("ob_fallible"), &[DynamicArg::I32(1)], &cancel)
+            .unwrap();
+        assert_eq!(ok_fal, ForeignDispatch::FallibleOwnedBytes(0, vec![0x41, 0x00, 0xFE]));
+
+        let err_fal = tbl
+            .dispatch_dynamic(find("ob_fallible"), &[DynamicArg::I32(-1)], &cancel)
+            .unwrap();
+        assert_eq!(err_fal, ForeignDispatch::FallibleOwnedBytes(-2, Vec::new()));
+
+        let bad_utf8 = tbl.dispatch_dynamic(find("ob_bad_utf8"), &[], &cancel);
+        assert_eq!(bad_utf8.unwrap_err().code(), "foreign.utf8");
+
+        assert_eq!(
+            ALLOCS.load(std::sync::atomic::Ordering::SeqCst),
+            4,
+            "4 buffers allocated including rejected invalid UTF-8"
+        );
+        assert_eq!(
+            DROPS.load(std::sync::atomic::Ordering::SeqCst),
+            4,
+            "drop_fn must run on every path including invalid UTF-8 rejection"
+        );
     }
 
     #[test]

@@ -493,6 +493,7 @@ mod tests {
             noescape: false,
             typed_peer: false,
             wide_scalars: false,
+            owned_bytes: false,
         });
         // missing foreign.resource capability -> named reject
         let e = f.validate().unwrap_err();

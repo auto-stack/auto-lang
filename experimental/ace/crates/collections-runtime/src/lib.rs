@@ -4530,3 +4530,99 @@ pub(crate) unsafe fn sched_write_out(buf: &[u8]) {
 pub(crate) unsafe fn sched_abort_exit(code: u32) -> ! {
     ExitProcess(code)
 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1305 (`FFI-1C`): native foreign raw-bytes (`List<u8>`) helpers.
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+pub struct AceOwnedBuf {
+    pub ptr: *mut u8,
+    pub len: u64,
+    pub cap: u64,
+    pub drop_fn: Option<unsafe extern "system" fn(*mut u8, u64, u64)>,
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_bytes_from_list(
+    list_bits: u64,
+    out_ptr: *mut *mut u8,
+    out_len: *mut u64,
+) -> i32 {
+    status((|| {
+        let p = of_kind(list_bits, LIST)?;
+        let n = (*p).len;
+        if n == 0 {
+            write(out_ptr, null_mut());
+            write(out_len, 0);
+            return Ok(());
+        }
+        let buf = allocate(n, SEAM_GLOBAL)?;
+        let cells = (*p).data.cast::<Cell>();
+        for i in 0..n {
+            let c = read(cells.add(i));
+            write(buf.add(i), (c.bits & 0xFF) as u8);
+        }
+        write(out_ptr, buf);
+        write(out_len, n as u64);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_bytes_release(ptr: *mut u8, _len: u64) {
+    if !ptr.is_null() {
+        let _ = free(ptr);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_owned_bytes_adopt(
+    buf: *mut AceOwnedBuf,
+    out_cell: *mut Cell,
+) -> i32 {
+    struct Guard(*mut AceOwnedBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.0.is_null() {
+                    if let Some(df) = (*self.0).drop_fn.take() {
+                        df((*self.0).ptr, (*self.0).len, (*self.0).cap);
+                    }
+                    (*self.0).ptr = null_mut();
+                    (*self.0).len = 0;
+                    (*self.0).cap = 0;
+                }
+            }
+        }
+    }
+    if buf.is_null() || out_cell.is_null() {
+        return INVALID;
+    }
+    let _guard = Guard(buf);
+    let ptr = (*buf).ptr;
+    let len = (*buf).len;
+    if len > LIST_CAP as u64 {
+        return RESOURCE;
+    }
+    if len > 0 && ptr.is_null() {
+        return INVALID;
+    }
+    let r = mn_coll_list_new(out_cell, len);
+    if r != 0 {
+        return r;
+    }
+    let list_bits = (*out_cell).bits;
+    for i in 0..len as usize {
+        let mut elem = Cell {
+            bits: u64::from(read(ptr.add(i))),
+            owned: 0,
+        };
+        let ri = mn_coll_list_insert(list_bits, i as i32, &mut elem);
+        if ri != 0 {
+            mn_coll_drop(out_cell);
+            return ri;
+        }
+    }
+    0
+}

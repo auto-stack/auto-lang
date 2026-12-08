@@ -830,6 +830,7 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 // already rejects them for source sigs; this arm keeps
                 // the lowering total and fail-closed).
                 ResKind::BufViewI64
+                | ResKind::ViewBytes
                 | ResKind::U32
                 | ResKind::I64
                 | ResKind::U64
@@ -928,7 +929,13 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     ));
                     Some((result.clone(), true))
                 }
-                ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                ResOut::U32
+                | ResOut::F32
+                | ResOut::F64
+                | ResOut::Char
+                | ResOut::Void
+                | ResOut::OwnedStr
+                | ResOut::OwnedBytes => {
                     return Err(A2xReject::new(
                         "a2c.foreign-contract",
                         "wide scalar return is outside C runtime contract",
@@ -947,7 +954,13 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     ResOut::Bool => "uint8_t",
                     ResOut::I64 | ResOut::Handle { .. } => "long long",
                     ResOut::U64 => "unsigned long long",
-                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                    ResOut::U32
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Char
+                    | ResOut::Void
+                    | ResOut::OwnedStr
+                    | ResOut::OwnedBytes => {
                         return Err(A2xReject::new(
                             "a2c.foreign-contract",
                             "wide scalar out is outside C runtime contract",
@@ -979,7 +992,13 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     }
                     ResOut::I64 | ResOut::Handle { .. } => Some((result.clone(), false)),
                     ResOut::U64 => Some((result.clone(), true)),
-                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
+                    ResOut::U32
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Char
+                    | ResOut::Void
+                    | ResOut::OwnedStr
+                    | ResOut::OwnedBytes => {
                         unreachable!()
                     }
                 }

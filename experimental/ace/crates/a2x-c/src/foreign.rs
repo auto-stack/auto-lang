@@ -100,7 +100,7 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
             ResOut::F32 => "float".to_string(),
             ResOut::F64 => "double".to_string(),
             ResOut::Char => "uint32_t".to_string(),
-            ResOut::Void => "void".to_string(),
+            ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => "void".to_string(),
         },
         ResourceForm::Fallible { .. } => "int32_t".to_string(),
     };
@@ -148,6 +148,10 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
             ResKind::F32 => push(&mut out, "float"),
             ResKind::F64 => push(&mut out, "double"),
             ResKind::Char => push(&mut out, "uint32_t"),
+            ResKind::ViewBytes => {
+                push(&mut out, "const uint8_t *");
+                push(&mut out, "uint64_t");
+            }
             ResKind::Callback { .. } => push(&mut out, "long long (*cb)(long long, long long)"),
         }
     }
@@ -162,6 +166,7 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
             ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => "long long *",
             ResOut::F32 => "float *",
             ResOut::F64 => "double *",
+            ResOut::OwnedStr | ResOut::OwnedBytes => "void *",
             ResOut::Void => unreachable!("fallible out validated non-void"),
         };
         push(&mut out, c);

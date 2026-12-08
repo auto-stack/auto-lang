@@ -2277,7 +2277,17 @@ pub fn compose_avc_provider(
          typedef unsigned char uint8_t;\n\
          typedef unsigned long long uint64_t;\n\
          typedef int int32_t;\n\
-         typedef unsigned char bool;\n\n"
+         typedef unsigned char bool;\n\
+         typedef uint8_t ace_byte_t;\n\
+         #ifndef ACE_OWNED_BUF_DEFINED\n\
+         #define ACE_OWNED_BUF_DEFINED\n\
+         typedef struct AceOwnedBuf {{\n\
+             uint8_t* ptr;\n\
+             uint64_t len;\n\
+             uint64_t cap;\n\
+             void (*drop)(uint8_t*, uint64_t, uint64_t);\n\
+         }} AceOwnedBuf;\n\
+         #endif\n\n"
     );
     let mut forwarder = String::from("#include \"avc.h\"\n\n");
     let mut impl_source = String::from(
@@ -2300,6 +2310,16 @@ pub fn compose_avc_provider(
          #include <unistd.h>\n\
          #endif\n\n\
          typedef unsigned char bool;\n\n\
+         typedef uint8_t ace_byte_t;\n\
+         #ifndef ACE_OWNED_BUF_DEFINED\n\
+         #define ACE_OWNED_BUF_DEFINED\n\
+         typedef struct AceOwnedBuf {\n\
+             uint8_t* ptr;\n\
+             uint64_t len;\n\
+             uint64_t cap;\n\
+             void (*drop)(uint8_t*, uint64_t, uint64_t);\n\
+         } AceOwnedBuf;\n\
+         #endif\n\n\
          static int avc_copy_cstr(const uint8_t* data, uint64_t len, char* out, size_t cap) {\n\
              if (!data && len > 0) return -1;\n\
              if (len == 0) return -2;\n\
@@ -2354,13 +2374,24 @@ pub fn compose_avc_provider(
                             } else {
                                 params_str
                                     .split(',')
-                                    .filter_map(|p| p.split_whitespace().last())
+                                    .filter_map(|p| {
+                                        p.split_whitespace()
+                                            .last()
+                                            .map(|n| n.trim_start_matches('*'))
+                                    })
                                     .collect()
                             };
-                            forwarder.push_str(&format!(
-                                "{ret_ty} {fn_name}({params_str}) {{\n    return __{fn_name}_impl({});\n}}\n",
-                                call_args.join(", ")
-                            ));
+                            if ret_ty == "void" {
+                                forwarder.push_str(&format!(
+                                    "void {fn_name}({params_str}) {{\n    __{fn_name}_impl({});\n}}\n",
+                                    call_args.join(", ")
+                                ));
+                            } else {
+                                forwarder.push_str(&format!(
+                                    "{ret_ty} {fn_name}({params_str}) {{\n    return __{fn_name}_impl({});\n}}\n",
+                                    call_args.join(", ")
+                                ));
+                            }
                         }
                     }
                 }
@@ -2451,7 +2482,7 @@ pub fn open_delivered_avc_session(
                     unsafe extern "C" fn(*const u8, u64, i32, i32) -> i32,
                 >(ptr))
             },
-            ([ResKind::ViewText], ResourceForm::Fallible { .. }) => unsafe {
+            ([ResKind::ViewText], ResourceForm::Fallible { out: None | Some(ResOut::I32), .. }) => unsafe {
                 ForeignCallable::FallibleOutI32(std::mem::transmute::<
                     *const core::ffi::c_void,
                     unsafe extern "C" fn(*const u8, u64, *mut i32) -> i32,

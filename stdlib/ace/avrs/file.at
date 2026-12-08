@@ -27,3 +27,9 @@ pub spec fn avrs_dir_mkdir(path str) int
 pub spec fn avrs_dir_rmdir(path str) int
 pub spec fn avrs_dir_is_dir(path str) bool
 pub spec fn avrs_dir_count(path str) int
+
+// PLAN-1305 (FFI-1C): Owned Str & Raw Binary Bytes direct file I/O.
+pub spec fn avrs_file_rename2(src str, dst str) int
+pub spec fn avrs_file_read_str(path str) Str
+pub spec fn avrs_file_write_bytes(path str, data List<u8>) int
+pub spec fn avrs_file_read_bytes(path str) List<u8>

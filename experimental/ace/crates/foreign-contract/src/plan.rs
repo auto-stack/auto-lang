@@ -247,7 +247,7 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
             ResKind::F64 => all.push((format!("p{i}"), PhysLane::F64, SlotBank::Fp)),
             ResKind::Bool => all.push((format!("p{i}"), PhysLane::BoolU8, SlotBank::Gp)),
             ResKind::Char => all.push((format!("p{i}"), PhysLane::CharU32, SlotBank::Gp)),
-            ResKind::ViewText => {
+            ResKind::ViewText | ResKind::ViewBytes => {
                 all.push((format!("p{i}_ptr"), PhysLane::I64, SlotBank::Gp));
                 all.push((format!("p{i}_len"), PhysLane::U64, SlotBank::Gp));
             }
@@ -275,10 +275,18 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
         i += 1;
     }
     match &res.form {
-        ResourceForm::Pure { ret } => Ok(PhysForm::Pure {
-            params: classify(&all),
-            ret: resource_ret_lane(ret),
-        }),
+        ResourceForm::Pure { ret } => {
+            if matches!(
+                ret,
+                crate::resource::ResOut::OwnedStr | crate::resource::ResOut::OwnedBytes
+            ) {
+                all.push(("out0_buf".into(), PhysLane::I64, SlotBank::Gp));
+            }
+            Ok(PhysForm::Pure {
+                params: classify(&all),
+                ret: resource_ret_lane(ret),
+            })
+        }
         ResourceForm::Fallible { out, .. } => {
             if let Some(o) = out {
                 all.push(("out0_ptr".into(), resource_out_lane(o), SlotBank::Gp));
@@ -308,7 +316,7 @@ fn resource_ret_lane(ret: &crate::resource::ResOut) -> PhysRet {
         ResOut::F32 => PhysRet::Xmm0F32,
         ResOut::F64 => PhysRet::Xmm0F64,
         ResOut::Char => PhysRet::RaxCharU32,
-        ResOut::Void => PhysRet::Void,
+        ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => PhysRet::Void,
     }
 }
 
@@ -318,7 +326,9 @@ fn resource_out_lane(out: &crate::resource::ResOut) -> PhysLane {
         ResOut::I32 => PhysLane::I32,
         ResOut::Bool => PhysLane::BoolU8,
         ResOut::U32 => PhysLane::U32,
-        ResOut::I64 | ResOut::Handle { .. } => PhysLane::I64,
+        ResOut::I64 | ResOut::Handle { .. } | ResOut::OwnedStr | ResOut::OwnedBytes => {
+            PhysLane::I64
+        }
         ResOut::U64 => PhysLane::U64,
         ResOut::F32 => PhysLane::F32,
         ResOut::F64 => PhysLane::F64,

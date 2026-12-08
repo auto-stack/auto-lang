@@ -302,6 +302,13 @@ impl SourceDecl {
         match self.resource() {
             Some(res) => match &res.form {
                 ResourceForm::Pure { ret } | ResourceForm::Fallible { out: Some(ret), .. } => {
+                    match ret {
+                        ResOut::OwnedStr if res.owned_bytes => return SourceResultKind::OwnedStr,
+                        ResOut::OwnedBytes if res.owned_bytes => {
+                            return SourceResultKind::OwnedBytes;
+                        }
+                        _ => {}
+                    }
                     if res.wide_scalars {
                         match ret {
                             ResOut::I32 | ResOut::Handle { .. } => SourceResultKind::I32,
@@ -313,6 +320,7 @@ impl SourceDecl {
                             ResOut::F64 => SourceResultKind::F64,
                             ResOut::Char => SourceResultKind::Char,
                             ResOut::Void => SourceResultKind::Void,
+                            ResOut::OwnedStr | ResOut::OwnedBytes => SourceResultKind::Void,
                         }
                     } else {
                         match ret {
@@ -343,6 +351,8 @@ pub enum SourceResultKind {
     F64,
     Char,
     Void,
+    OwnedStr,
+    OwnedBytes,
     /// Fallible status-only entry: the source call has no result value
     /// (its failure path is the trap/error channel).
     UnitStatus,
@@ -1328,6 +1338,7 @@ mod tests {
                 noescape: false,
                 typed_peer: false,
                 wide_scalars: false,
+                owned_bytes: false,
             }),
         }];
         m.declarations = vec![ManualDecl {

@@ -114,6 +114,11 @@ pub enum ResKind {
     /// Borrowed UTF-8 text view (byte length; NUL is data, not a
     /// terminator; encoding validated before any call).
     ViewText,
+    /// PLAN-1305 (`FFI-1C`): checked borrowed raw binary byte view
+    /// `{const uint8_t *ptr, u64 len}` (`&[u8]` in Rust,
+    /// `const ace_byte_t* data, uint64_t len` in C; arbitrary 0x00 and
+    /// non-UTF-8 bytes permitted, `List<u8>` in Auto).
+    ViewBytes,
     /// PLAN-1064 T-FRAME: checked writable byte output borrow `{uint8_t *dst, u64 cap}`
     /// (`&mut [u8]` in Rust, `uint8_t* dst, uint64_t cap` in C; noescape,
     /// host-pinned across the call, only `0 <= n <= cap` published).
@@ -156,6 +161,7 @@ impl ResKind {
             ResKind::Bool => "bool".into(),
             ResKind::Char => "char".into(),
             ResKind::ViewText => "view str".into(),
+            ResKind::ViewBytes => "view bytes".into(),
             ResKind::OutBytes => "out bytes".into(),
             ResKind::BufViewI64 => "view i64s".into(),
             ResKind::Rec { rec, role, .. } => format!("{rec}.{}", role.spell()),
@@ -181,7 +187,10 @@ impl ResKind {
             | ResKind::Char
             | ResKind::Rec { .. }
             | ResKind::Handle { .. } => 1,
-            ResKind::ViewText | ResKind::OutBytes | ResKind::BufViewI64 => 2,
+            ResKind::ViewText
+            | ResKind::ViewBytes
+            | ResKind::OutBytes
+            | ResKind::BufViewI64 => 2,
             ResKind::Callback { .. } => 1,
         }
     }
@@ -206,6 +215,10 @@ pub enum ResOut {
     F64,
     Char,
     Void,
+    /// PLAN-1305 (`FFI-1C`): owned UTF-8 `Str` returned via trailing `AceOwnedBuf*`.
+    OwnedStr,
+    /// PLAN-1305 (`FFI-1C`): owned raw binary `List<u8>`/`Bytes` returned via trailing `AceOwnedBuf*`.
+    OwnedBytes,
     Handle {
         provider: String,
     },
@@ -223,6 +236,8 @@ impl ResOut {
             ResOut::F64 => "f64".into(),
             ResOut::Char => "char".into(),
             ResOut::Void => "void".into(),
+            ResOut::OwnedStr => "owned Str".into(),
+            ResOut::OwnedBytes => "owned Bytes".into(),
             ResOut::Handle { provider } => format!("handle:{provider}"),
         }
     }
@@ -279,6 +294,11 @@ pub struct ResourceSig {
     /// source foreign calls without checked i32 narrowing. Absent = false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wide_scalars: bool,
+    /// PLAN-1305 (`FFI-1C`): enables raw binary `ViewBytes` (`List<u8>`) params
+    /// and owned `Str`/`Bytes` returns via trailing `AceOwnedBuf*` out-pointer.
+    /// Absent = false (legacy manifests digest byte-identically).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owned_bytes: bool,
 }
 
 impl ResourceSig {
@@ -296,6 +316,13 @@ impl ResourceSig {
         for (i, p) in self.params.iter().enumerate() {
             match p {
                 ResKind::I32 | ResKind::Bool | ResKind::ViewText => {}
+                ResKind::ViewBytes => {
+                    if !self.owned_bytes {
+                        return Err(format!(
+                            "resource.params[{i}]: view bytes requires owned_bytes (FFI-1C)"
+                        ));
+                    }
+                }
                 ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
                     if !self.wide_scalars {
                         return Err(format!(
@@ -424,6 +451,12 @@ impl ResourceSig {
                             ret.spell()
                         ));
                     }
+                    ResOut::OwnedStr | ResOut::OwnedBytes if !self.owned_bytes => {
+                        return Err(format!(
+                            "resource.ret: {} requires owned_bytes (FFI-1C)",
+                            ret.spell()
+                        ));
+                    }
                     ResOut::Handle { provider } => {
                         if !ident(provider) {
                             return Err(
@@ -450,6 +483,12 @@ impl ResourceSig {
                     return Err("resource.out: fallible value out cannot be void".into());
                 }
                 if let Some(o) = out {
+                    if matches!(o, ResOut::OwnedStr | ResOut::OwnedBytes) && !self.owned_bytes {
+                        return Err(format!(
+                            "resource.out: {} requires owned_bytes (FFI-1C)",
+                            o.spell()
+                        ));
+                    }
                     if matches!(o, ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char)
                         && !self.wide_scalars
                     {
@@ -478,6 +517,17 @@ impl ResourceSig {
                     );
                 }
             }
+        }
+        let extra_slots = match &self.form {
+            ResourceForm::Pure { ret } => {
+                usize::from(matches!(ret, ResOut::OwnedStr | ResOut::OwnedBytes))
+            }
+            ResourceForm::Fallible { ctx, out } => {
+                usize::from(ctx.is_some()) + usize::from(out.is_some())
+            }
+        };
+        if self.phys_param_count() + extra_slots > 16 {
+            return Err("resource.params: total physical ABI slots exceed 16".into());
         }
         Ok(())
     }
@@ -528,7 +578,37 @@ mod tests {
             noescape: false,
             typed_peer: false,
             wide_scalars: false,
+            owned_bytes: false,
         }
+    }
+
+    #[test]
+    fn owned_bytes_contract_gates_and_legacy_digest_preserved() {
+        let legacy = sig(
+            vec![ResKind::ViewText],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        let json_legacy = serde_json::to_string(&legacy).unwrap();
+        assert!(!json_legacy.contains("owned_bytes"));
+        assert!(!json_legacy.contains("wide_scalars"));
+
+        let mut bad_param = sig(
+            vec![ResKind::ViewBytes],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        assert!(bad_param.validate().unwrap_err().contains("owned_bytes"));
+        bad_param.owned_bytes = true;
+        assert!(bad_param.validate().is_ok());
+
+        let mut bad_ret = sig(
+            vec![ResKind::ViewText],
+            ResourceForm::Pure {
+                ret: ResOut::OwnedStr,
+            },
+        );
+        assert!(bad_ret.validate().unwrap_err().contains("owned_bytes"));
+        bad_ret.owned_bytes = true;
+        assert!(bad_ret.validate().is_ok());
     }
 
     #[test]

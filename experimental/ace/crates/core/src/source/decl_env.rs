@@ -658,7 +658,7 @@ pub fn decl_env_restore_with_foreign(
         });
     }
     // VT 池先装配（索引边界在此判定）。
-    let lists: Vec<super::resolve::VT> = d
+    let mut lists: Vec<super::resolve::VT> = d
         .lists
         .iter()
         .map(|t| vt_parse(t))
@@ -838,13 +838,23 @@ pub fn decl_env_restore_with_foreign(
         // Subset callability matches the cold signature pass: a record view
         // naming no type in THIS module is not callable here (no sig row);
         // every other mapping failure is malformed.
-        let sig = match crate::foreign_resources::source_sig(
+        let sig = match crate::foreign_resources::source_sig_with_lists(
             declaration,
             &records,
             &mut function_types,
+            if profile.is_collections() {
+                Some(&mut lists)
+            } else {
+                None
+            },
         ) {
             Ok(sig) => sig,
-            Err((crate::foreign_resources::CODE_RECORD, _)) => continue,
+            Err((code, _))
+                if code == crate::foreign_resources::CODE_RECORD
+                    || code == crate::foreign_resources::CODE_PROFILE_SUBSET =>
+            {
+                continue;
+            }
             Err((_, message)) => return Err(DeclEnvError::Malformed(message)),
         };
         sigs.insert(

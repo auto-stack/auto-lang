@@ -1443,6 +1443,9 @@ fn emit_unit_coff_mode(
                         .iter()
                         .any(|p| matches!(p, ace_foreign_contract::resource::ResKind::OutBytes))
                 });
+                let has_owned_bytes = declaration
+                    .resource()
+                    .is_some_and(|r| r.wide_scalars || r.owned_bytes);
                 if matches!(
                     declaration.function.form,
                     ace_foreign_contract::FnForm::Fallible { .. }
@@ -1451,6 +1454,7 @@ fn emit_unit_coff_mode(
                     .contains(&ace_foreign_contract::LaneKind::Bool)
                     || declaration.result() == ace_foreign_contract::LaneKind::Bool
                     || has_out_bytes
+                    || has_owned_bytes
                 {
                     let item = ("foreign-status-runtime/1".into(), "ace_foreign_fail".into());
                     if !import_syms.contains(&item) {

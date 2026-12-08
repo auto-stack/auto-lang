@@ -181,8 +181,12 @@ pub enum CForm {
     PureF64,
     PureChar,
     PureVoid,
+    PureOwnedStr,
+    PureOwnedBytes,
     FallibleI32 { errors: Vec<(String, i32)> },
     FallibleWide { out: CWideScalar, errors: Vec<(String, i32)> },
+    FallibleOwnedStr { errors: Vec<(String, i32)> },
+    FallibleOwnedBytes { errors: Vec<(String, i32)> },
 }
 
 /// Parse the ANNOTATION lines out of the RAW header (before
@@ -252,6 +256,8 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             (Some("pure"), Some("f64")) => CForm::PureF64,
             (Some("pure"), Some("char")) => CForm::PureChar,
             (Some("pure"), Some("void" | "unit")) => CForm::PureVoid,
+            (Some("pure"), Some("Str")) => CForm::PureOwnedStr,
+            (Some("pure"), Some("Bytes")) => CForm::PureOwnedBytes,
             (Some("fallible"), None) if !errors.is_empty() => CForm::FallibleI32 { errors },
             (Some("fallible"), Some("i32")) if !errors.is_empty() => CForm::FallibleI32 { errors },
             (Some("fallible"), Some("bool")) if !errors.is_empty() => CForm::FallibleWide {
@@ -282,6 +288,12 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                 out: CWideScalar::Char,
                 errors,
             },
+            (Some("fallible"), Some("Str")) if !errors.is_empty() => {
+                CForm::FallibleOwnedStr { errors }
+            }
+            (Some("fallible"), Some("Bytes")) if !errors.is_empty() => {
+                CForm::FallibleOwnedBytes { errors }
+            }
             (f, r) => {
                 return Err(err(
                     "c-import.domain",
@@ -457,6 +469,8 @@ pub enum CParam {
     ScalarChar,
     /// `const uint8_t* data, uint64_t len` — the ViewText pair.
     ViewText,
+    /// `const ace_byte_t* data, uint64_t len` — borrowed binary byte slice (`FFI-1C`).
+    ViewBytes,
     /// `uint8_t* dst, uint64_t cap` — checked writable output byte buffer.
     OutBytes,
     /// `const <record>* p` / `<record>* p` — a record view (role by the
@@ -474,6 +488,8 @@ pub enum CParam {
     OutI32,
     /// a trailing `<wide>* out` for `FFI-1B` fallible scalars.
     OutWide(CWideScalar),
+    /// a trailing `AceOwnedBuf* out` for `FFI-1C` owned `Str` / `Bytes`.
+    OutOwnedBuf,
     /// an opaque handle typedef parameter (create/get/destroy lifecycle;
     /// the header's opaque object, provider-owned).
     Handle {
@@ -564,10 +580,12 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
         // record: typedef struct [tag] { f T; ... } name;
         if let Some(rest) = line.strip_prefix("typedef struct ") {
             if let Some((body, name)) = split_brace_init(rest) {
-                if let Some(fields) = parse_record_fields(&body) {
-                    records.insert(name.clone(), fields.clone());
-                    out.push(CDecl::Record { name, fields });
-                    continue;
+                if name != "AceOwnedBuf" {
+                    if let Some(fields) = parse_record_fields(&body) {
+                        records.insert(name.clone(), fields.clone());
+                        out.push(CDecl::Record { name, fields });
+                        continue;
+                    }
                 }
             }
         }
@@ -576,7 +594,7 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
             if !rest.contains('{') {
                 let rest = rest.trim().trim_end_matches(';').trim();
                 if let Some((tag, name)) = rest.rsplit_once(' ') {
-                    if is_c_ident(tag.trim()) && is_c_ident(name.trim()) {
+                    if name.trim() != "AceOwnedBuf" && is_c_ident(tag.trim()) && is_c_ident(name.trim()) {
                         out.push(CDecl::Opaque {
                             name: name.trim().to_string(),
                         });
@@ -807,6 +825,20 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 }
                 return None;
             }
+            // `const ace_byte_t* data, uint64_t len` -> the ViewBytes pair (`FFI-1C`)
+            if first == "const"
+                && tokens.len() == 3
+                && (tokens[1] == "ace_byte_t*"
+                    || (tokens[1] == "ace_byte_t" && tokens[2].starts_with('*')))
+            {
+                let len = raw.get(i + 1)?;
+                if len.first().map(|t| t == "uint64_t").unwrap_or(false) && len.len() == 2 {
+                    params.push(CParam::ViewBytes);
+                    i += 2;
+                    continue;
+                }
+                return None;
+            }
             // `uint8_t* dst, uint64_t cap` / `unsigned char* dst, uint64_t cap` -> the OutBytes pair
             if (tokens.len() == 2 && tokens[0] == "uint8_t*")
                 || (tokens.len() == 3 && tokens[0] == "unsigned" && tokens[1] == "char*")
@@ -849,6 +881,13 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 };
                 if let Some(w) = wide_out {
                     params.push(CParam::OutWide(w));
+                    i += 1;
+                    continue;
+                }
+                if tokens[0] == "AceOwnedBuf*"
+                    || (tokens[0] == "AceOwnedBuf" && tokens[1].starts_with('*'))
+                {
+                    params.push(CParam::OutOwnedBuf);
                     i += 1;
                     continue;
                 }
@@ -1120,6 +1159,9 @@ pub fn to_manual_manifest(
                 CParam::ViewText => {
                     lanes.push(ResKind::ViewText);
                 }
+                CParam::ViewBytes => {
+                    lanes.push(ResKind::ViewBytes);
+                }
                 CParam::OutBytes => {
                     lanes.push(ResKind::OutBytes);
                 }
@@ -1228,7 +1270,49 @@ pub fn to_manual_manifest(
                         ));
                     }
                 }
+                CParam::OutOwnedBuf => {
+                    if !matches!(
+                        entry.form,
+                        CForm::PureOwnedStr
+                            | CForm::PureOwnedBytes
+                            | CForm::FallibleOwnedStr { .. }
+                            | CForm::FallibleOwnedBytes { .. }
+                    ) {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "fn `{}` has an `AceOwnedBuf* out` parameter but is not annotated `ret=Str` or `ret=Bytes`",
+                                entry.name
+                            ),
+                        ));
+                    }
+                    if Some(&p.clone()) != params.last() {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "fn `{}` must carry `AceOwnedBuf* out` as the final parameter",
+                                entry.name
+                            ),
+                        ));
+                    }
+                }
             }
+        }
+        if matches!(
+            entry.form,
+            CForm::PureOwnedStr
+                | CForm::PureOwnedBytes
+                | CForm::FallibleOwnedStr { .. }
+                | CForm::FallibleOwnedBytes { .. }
+        ) && !matches!(params.last(), Some(CParam::OutOwnedBuf))
+        {
+            return Err(err(
+                "c-import.domain",
+                format!(
+                    "fn `{}` annotated `ret=Str|Bytes` must declare a trailing `AceOwnedBuf* out` parameter",
+                    entry.name
+                ),
+            ));
         }
         if matches!(entry.form, CForm::FallibleI32 { .. })
             && !matches!(params.last(), Some(CParam::OutI32))
@@ -1337,6 +1421,31 @@ pub fn to_manual_manifest(
                     format!("pure:{}", entry.name),
                 )
             }
+            CForm::PureOwnedStr | CForm::PureOwnedBytes => {
+                if !matches!(decl_ret.as_ref(), Some(CRet::Void)) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` pure ret=Str|Bytes C signature must return `void`",
+                            entry.name
+                        ),
+                    ));
+                }
+                let res_ret = match &entry.form {
+                    CForm::PureOwnedStr => ResOut::OwnedStr,
+                    CForm::PureOwnedBytes => ResOut::OwnedBytes,
+                    _ => unreachable!(),
+                };
+                (
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    },
+                    None,
+                    ResourceForm::Pure { ret: res_ret },
+                    format!("pure:{}", entry.name),
+                )
+            }
             CForm::FallibleI32 { errors } => {
                 let mut codes: Vec<(i32, String)> =
                     errors.iter().map(|(n, c)| (*c, n.clone())).collect();
@@ -1381,10 +1490,59 @@ pub fn to_manual_manifest(
                     "checked".into(),
                 )
             }
+            CForm::FallibleOwnedStr { errors } | CForm::FallibleOwnedBytes { errors } => {
+                if !matches!(decl_ret.as_ref(), Some(CRet::I32)) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` fallible ret=Str|Bytes C signature must return `int32_t`",
+                            entry.name
+                        ),
+                    ));
+                }
+                let mut codes: Vec<(i32, String)> =
+                    errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                codes.sort();
+                codes.dedup();
+                let res_out = match &entry.form {
+                    CForm::FallibleOwnedStr { .. } => ResOut::OwnedStr,
+                    CForm::FallibleOwnedBytes { .. } => ResOut::OwnedBytes,
+                    _ => unreachable!(),
+                };
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(res_out),
+                    },
+                    "checked".into(),
+                )
+            }
         };
+        let owned_bytes = matches!(
+            entry.form,
+            CForm::PureOwnedStr
+                | CForm::PureOwnedBytes
+                | CForm::FallibleOwnedStr { .. }
+                | CForm::FallibleOwnedBytes { .. }
+        ) || lanes.iter().any(|k| matches!(k, ResKind::ViewBytes));
         let wide_scalars = !matches!(
             entry.form,
-            CForm::PureI32 | CForm::PureBool | CForm::FallibleI32 { .. }
+            CForm::PureI32
+                | CForm::PureBool
+                | CForm::FallibleI32 { .. }
+                | CForm::PureOwnedStr
+                | CForm::PureOwnedBytes
+                | CForm::FallibleOwnedStr { .. }
+                | CForm::FallibleOwnedBytes { .. }
         ) || lanes.iter().any(|k| {
             matches!(
                 k,
@@ -1404,6 +1562,7 @@ pub fn to_manual_manifest(
                 noescape: true,
                 typed_peer: false,
                 wide_scalars,
+                owned_bytes,
             }),
         });
         effects.push(effect);

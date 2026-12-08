@@ -2023,6 +2023,22 @@ fn check_foreign_declarations(
                         matches!(u, hir::TypeUse::Builtin(hir::BuiltinType::StrSlice))
                             || matches!(type_of(u).map(|t| &t.kind), Some(hir::TypeKind::Str))
                     };
+                    let is_str_owned = |u: &hir::TypeUse| {
+                        matches!(u, hir::TypeUse::Builtin(hir::BuiltinType::StrOwned))
+                            || matches!(type_of(u).map(|t| &t.kind), Some(hir::TypeKind::StrOwned))
+                    };
+                    let is_builtin = |u: &hir::TypeUse, b: hir::BuiltinType, tk: fn(&hir::TypeKind) -> bool| {
+                        matches!(u, hir::TypeUse::Builtin(x) if *x == b)
+                            || type_of(u).is_some_and(|t| tk(&t.kind))
+                    };
+                    let is_bytes_list = |u: &hir::TypeUse| {
+                        type_of(u).is_some_and(|t| match &t.kind {
+                            hir::TypeKind::List { elem } => {
+                                is_builtin(elem, hir::BuiltinType::U8, |tk| matches!(tk, hir::TypeKind::U8))
+                            }
+                            _ => false,
+                        })
+                    };
                     let is_rec = |u: &hir::TypeUse, rec: &str| {
                         type_of(u).is_some_and(|t| {
                             matches!(t.kind, hir::TypeKind::Record(_))
@@ -2041,16 +2057,13 @@ fn check_foreign_declarations(
                             _ => false,
                         })
                     };
-                    let is_builtin = |u: &hir::TypeUse, b: hir::BuiltinType, tk: fn(&hir::TypeKind) -> bool| {
-                        matches!(u, hir::TypeUse::Builtin(x) if *x == b)
-                            || type_of(u).is_some_and(|t| tk(&t.kind))
-                    };
                     let matches_res_param = |u: &hir::TypeUse, k: &ResKind| match k {
                         ResKind::I32 | ResKind::Handle { .. } | ResKind::OutBytes => {
                             lane(u) == Some(ace_foreign_contract::LaneKind::I32)
                         }
                         ResKind::Bool => lane(u) == Some(ace_foreign_contract::LaneKind::Bool),
                         ResKind::ViewText => is_str(u),
+                        ResKind::ViewBytes if res.owned_bytes => is_bytes_list(u),
                         ResKind::Rec { rec, .. } => is_rec(u, rec),
                         ResKind::Callback { .. } => is_cb(u),
                         ResKind::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
@@ -2062,6 +2075,7 @@ fn check_foreign_declarations(
                         // PLAN-939 S07: typed-peer-only wide lanes (or non-wide I64)
                         // can never be spelled by a legacy checked source declaration.
                         ResKind::BufViewI64
+                        | ResKind::ViewBytes
                         | ResKind::U32
                         | ResKind::I64
                         | ResKind::U64
@@ -2079,6 +2093,8 @@ fn check_foreign_declarations(
                         SRK::F64 => is_builtin(&sig.result, hir::BuiltinType::F64, |tk| matches!(tk, hir::TypeKind::F64)),
                         SRK::Char => is_builtin(&sig.result, hir::BuiltinType::Char, |tk| matches!(tk, hir::TypeKind::Char)),
                         SRK::Void => matches!(sig.result, hir::TypeUse::Builtin(hir::BuiltinType::Unit)),
+                        SRK::OwnedStr => is_str_owned(&sig.result),
+                        SRK::OwnedBytes => is_bytes_list(&sig.result),
                         SRK::I32 | SRK::UnitStatus => {
                             lane(&sig.result) == Some(ace_foreign_contract::LaneKind::I32)
                         }
