@@ -5,7 +5,7 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 12
+plan_revision: 13
 current_step: 11
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r13（C01-AV片3a，仍为11/24）：独立复审的12项发现中9项已处理并提交（`71faf1b63b`）。其中F1是**我对用户接受规则的偏离**：main退出后未决的外部端口此前被我置为专门的失败消息，现已改回按规则——与未应答的ask同样置Closed、等待方得到“task closed without replying”。固定组`ace-av`在`a09ff7119d`上整组仍未通过（截止超时＋1个基线存量失败），未到达的68例单独补跑68/68通过，覆盖完整但门禁仍红。**复审修复提交`71faf1b63b`之后尚未再跑固定组**。未合并。
 
 2026-12-08 r12（C01-AV片2c，仍为11/24）：真实provider管线打通——注解`form=complete_event`经bindgen生成启动shim、rustc构建DLL、加载后在AV调度器上启动事件作业（拒绝→`await`具名失败；受理→链挂起直到取消）。修掉一个片1留下的洞：启动返回**正数**（生成shim对panic的报告）此前被当作“已受理”，会让端口永远无人完成。源码级用例12个全绿，bindgen 22个、真实管线2个。固定组`ace-av`正在冻结提交a09ff7119d上重跑，结果待记。未独立review、未合并。
 
@@ -180,6 +182,32 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r13交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=在`71faf1b63b`上重跑固定组（或由用户裁定以“a09ff7119d全覆盖＋其后仅小改”为准）→C01-AV标reviewed→C01-A2R。
+
+### C01-AV复审发现的处理（2026-12-08）
+
+**改动**（计划分支）：`71faf1b63b`——F1 drain改回按用户接受的规则；F2 `source_sig_readonly`补事件分支；F3 正数status的文档；F5 保留具名错误码；F6 drain段重写；F7 drain时即释放注册表端口；F8 新增非调度面用例；F9 仅为已受理作业登记端口；F12 修字符串。`62a15a4731`——设计76 §10.5。
+
+**F1的说明**：这不是实现缺陷，是我对已接受规则的一处未申报偏离——我给了外部作业一条自认为更贴切的失败消息，却没把它当偏离提出来。用户在复审后未被明确问及即未表态，我按事先说明的默认（改回）处理。**若用户希望对外部作业用专门消息，那是对“main退出沿用drain”规则的修订**，需另行记录后实施。
+
+**结果**：`cargo test -p ace-av --test p1007_event_ports` 14通过/0失败（新增：非调度面调用事件函数为具名`Infra`且作业不启动；事件作业活过main时被drain关闭、之后到达的完成为`DropLate`、端口释放一次）。回归：`ace-core`1327、`ace-source-query`186、合同59、`ace-av-core`184、bindgen 22、调度20、真实管线2，均0失败；`av.rs`格式漂移由基线728行降到714行；警告数与基线相同。
+
+**未处理的发现，登记为债务候选**（`KNOWN-DEBT-AND-RISKS.md`在master工作区有用户未提交改动，未直接写入；merge前须登记）：
+1. 宿主导出`ace_port_complete`缺失——真实provider DLL尚不能从自己线程完成端口（C02范围）。
+2. `ret=unit`未端到端可达（`ResOut`无Unit，bindgen要求`ret i32`）。
+3. `verify.rs`对Deferred型foreign结果没有专门规则（现有校验只是不拒绝）。
+4. 合并编译入口未覆盖source-query路径。
+5. native/A2R无外部事件支持——§9.5的“仅AV”具名缺口，须落规范。
+6. `ctx`写死为0（F4）。
+7. `FACTS_FORMAT`未升版而`FnFact`为`deny_unknown_fields`：旧二进制读新manifest会硬拒绝（F11）。
+8. 取消的completion-export端口墓碑无上界（存量，非本步引入）。
+9. 重放的来源是注册表事件日志（依赖观测开关），不是执行器轨迹。
+10. bindgen里一个有守卫的`unreachable!`（F10）。
+
+**固定组补跑**：`a09ff7119d`上未到达终态的68例，用组内同一nextest配置与过滤表达式单独执行：**68通过/0失败**，耗时2106秒。至此该提交上2310例全部有终态，失败仅基线存量`wave9b_1278`一例。组本身仍为红（1800秒截止＋存量失败）。**注意**：本条的覆盖对象是`a09ff7119d`；其后的`71faf1b63b`改了drain、只读签名与事件调用臂，尚未重跑固定组。
+
+**环境性失败**：`ace-m2-build`的`py_project_1107`三个A2py用例在本轮观察到偶发失败（`python interpreter unavailable`），未在基线重放。
 
 ### C01-AV独立复审记录（2026-12-08，范围`e18087b61c..a09ff7119d`）
 
