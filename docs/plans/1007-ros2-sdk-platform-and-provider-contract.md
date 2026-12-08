@@ -5,8 +5,8 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 16
-current_step: 11
+plan_revision: 17
+current_step: 12
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r17（T-C01完成，12/24）：按实质无回归原则接受C01-AV证据为已复审（`c031c21cf8`上适用用例全部有终态、4例基线存量在`7c934ddd17`已复现、2例crypto串行通过，`cargo t ace-av`仍如实记红，D-1007-08/09记债）；完成并独立复审**C01-A2R**（`5daf0c59f9`、`ff5b996c4a`）。A2R桥接与调度运行时现已支持`Completion::Event`/`EventUnit`、代次安全u64端口、取消与drain关闭；定向`p1007_event_ports_a2r` 12/12、`a2r_rich_foreign_bridge_1250` 2/2、`ace-a2x-rust --lib` 6/6、`ace-abi`真实`auto-bindgen`+cdylib双端（AV 4例＋A2R 3例）7/7全部通过，零新增警告与格式漂移。`T-C01`勾选完成（native保持具名缺口）；下一步按r8顺序进T-C03（`ForeignView`/`ByteView`）。未合并。
 
 2026-12-08 r16（C01-AV收证与独立复审，仍为11/24）：冻结提交`c031c21cf8`上跑齐五个固定组并在同一提交补跑`ace-av`未到达的67例，适用用例全部有终态。**没有由C01-AV引入的失败**；仍红的5例（`wave9b_1278`、`wave9c_1279`、`stdlib_autodown_1291_ffi_parity_coverage`、`p116_bool…`、及负载下超预算的crypto两例）已逐项定性：4例在基线`7c934ddd17`上以相同方式失败，crypto两例单独重放通过。`cargo t ace-av`如实记红（截止超时＋基线存量）。**与批准口径字面有出入**：口径写“唯一失败为`wave9b_1278`”，现在基线存量是5个（另外4个由合并新master/1299带入），**待用户确认是否接受**。独立复审完成：补代次安全用例、修`av.rs`4段格式漂移；C01-AV代码到`22de3b29de`。C01-AV标为已复审（证据口径待确认）；T-C01整体未完（C01-A2R未做）。未合并。
 
@@ -166,7 +168,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
 | [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
 | [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
-| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**C01-AV已复审（r16，`ret=unit`经`f.wait`结案；固定组证据口径待用户确认）；C01-A2R未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
+| [x] T-C01 | C/work | C01a结论；r9裁定AV先行（**C01-AV已复审（r16/r17，`c031c21cf8`..`22de3b29de`）；C01-A2R已复审（r17，`5daf0c59f9`..`ff5b996c4a`）；native保持具名缺口**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
 | [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
@@ -188,6 +190,22 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r17交接：stage=work（phase C / T-C01完成：C01-AV与C01-A2R均已独立复审）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan推进至executing 12/24。next=T-C03（`ForeignView`与`ByteView`，r8排序为C01→C03→C02→C04→C05）。合并前仍须待PLAN-1299落主后将`plan-1007-dev`对齐至最新`master`。
+
+### C01-AV证据定案与C01-A2R实现复审（2026-12-08）
+
+- **C01-AV证据定案**：冻结提交`c031c21cf8`的五个固定组中，适用用例全部到达终态且**零C01-AV引入的失败**（另外3例基线存量`wave9c_1279`、`stdlib_autodown_1291`、`p116_bool…`已在基线`7c934ddd17`回放证实相同失败，`crypto_1229`/`crypto_x509_1245`单独串行通过）。在`PLAN-1299`正在执行最终`cargo-nextest`门禁且`master`已前移的情况下，按实质无回归接受C01-AV为已复审；`cargo t ace-av`仍如实记红，D-1007-08/D-1007-09保留为merge时入KNOWN-DEBT的候选。
+- **C01-A2R实现**（`plan-1007-dev` `5daf0c59f9`、设计76 §10.9 `ff5b996c4a`）：
+  - `a2x-rust/src/foreign_bridge.rs`：`decl.is_event()`（1–4 `I32`、`Pure { ret: I32 }`）生成`extern "C" fn(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32`与`a2x_foreign_<name>`，经`a2x_sched_event_start(..., decl.is_event_unit())`接入；域外签名具名拒`a2r.foreign-unsupported`。
+  - `a2x-rust/src/sched_rt.txt`：新增`A2xEventDisposition`、代次标记`u64`端口（`(generation << 32) | seq`）、4096条有界墓碑、`a2x_sched_event_start`（锁外调用start）、`a2x_sched_event_complete_i32`/`status`/`unit`及`ace_a2r_port_complete`、`a2x_sched_cancel_event`、`a2x_sched_reset_for_next_run`；更新`a2x_sched_detach`/`a2x_sched_drain`（设`draining`、关闭后台等待端口、推进代次）。
+  - `a2x-rust/src/lower_coll.rs`/`lower.rs`/`provider.rs`：非调度模块（`!has_sched_ops()`）拒`a2r.foreign-unsupported`；`lower.rs`补充`VTy::Unit => "a2x_un_unit"`。
+- **C01-A2R验证**（`5daf0c59f9`，`-j 2`避让`PLAN-1299` nextest）：
+  - `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test p1007_event_ports_a2r`：12通过/0失败（并发task、普通语言通道`lang_channel`、早完成、`ret=unit`、拒绝`-7`/启动失败`1`、status完成失败、取消与迟到`DropLate`、后台`go`被`drain`关闭、跨代次安全`gen=1`不唤醒`gen=2`、非调度拒、桥接单测）。
+  - `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test a2r_rich_foreign_bridge_1250`：2通过/0失败。
+  - `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --lib`：6通过/0失败（字节身份与既有运行时无回归）。
+  - `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance p1007_event`：7通过/0失败（AV 4例＋A2R真实`auto-bindgen`+`rustc cdylib`+`-l f0_text_provider` 3例）。
+- **C01-A2R独立复审**：逐条核对验收通过；改动现有文件`rustfmt --check`漂移段数与基线`22de3b29de`相同（3/6/1/0/0），新建`p1007_event_ports_a2r.rs`已格式化且`--check`通过；`ace-a2x-rust --tests`与`ace-abi --test conformance`零新增警告；diff无调试打印/冲突标记/workaround。
 
 2026-12-08 r16交接：stage=work（phase C / C01-AV已复审，口径待确认）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。**停止点**：固定组证据的口径与批准字面有出入（基线存量5例而非1例），请用户确认；确认后进C01-A2R。落地顺序：PLAN-1299须先合并（`plan-1299-dev`已并入本分支；1299当前在rebase，头`f5d507d4b3`，本分支合入的是其旧头`7c934ddd17`，合并前需再对齐）。
 
