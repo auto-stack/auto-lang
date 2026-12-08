@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1299
-status: drafting
+status: execution_done
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
 updated_at: 2026-12-08
-plan_revision: 1
+plan_revision: 2
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components: []
@@ -21,7 +21,7 @@ affects:
   - auto-ac
   - auto-a2r
   - auto-acc
-current_step: 0
+current_step: 5
 total_steps: 7
 ---
 
@@ -29,7 +29,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-2026-12-08 r1 根据用户确认的语法，将等待 Future 的 Auto 源码统一为 `let id = f.wait`，迁移前缀 `await f` 和后缀 `f.await`。收口编译器、规范、示例和测试。等待尚未完成的 Future 时挂起当前执行链，其他就绪链继续执行，结果就绪后恢复原链。当前阶段交付计划草案。
+2026-12-08 r1 根据用户确认的语法，将等待 Future 的 Auto 源码统一为 `let id = f.wait`，迁移前缀 `await f` 和后缀 `f.await`。收口编译器、规范、示例和测试。等待尚未完成的 Future 时挂起当前执行链，其他就绪链继续执行，结果就绪后恢复原链。r2 将 AutoDown 编辑器及 Jade Garden 的现用调用方纳入迁移。
 
 ## 1. 目标
 
@@ -51,7 +51,7 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 基线 `auto-lang@c5e7c1606e`。起草前使用本地已有 `av-worker case-serve` 的普通 AV recipe 对照同一个 `Future<int>`。前缀与后缀 `await` 均返回 `42`，`f.wait` 在绑定阶段按普通字段访问报 `source.type-mismatch`。此观察为迁移前证据，实施阶段须用当前 worktree 构建的产物复核。
 - 主要生产者包括 `experimental/ace/grammars/auto-source.at`、`experimental/ace/crates/core/src/source/cst/{project,kinds}.rs`、`source/sched_desugar.rs`、`experimental/ace/aac/semantics/desugar_sched.at`，以及 `crates/auto-lex/src/token.rs`、`crates/auto-lang-core/src/parser/{expressions,scenario}.rs` 和 Rust 转回 Auto 的 `crates/auto-lang-core/src/trans/r2a.rs`。在 Windows 上核验已有路径。Linux 相关验证归专用 Linux 环境，Windows 不运行 Linux 或 WSL 腿。
 - 已定位 `docs/tour/ch11-async/`、`examples/async_showcase.at`、常规语言/调度用例，以及 `auto-ui@188c1589` 的 015、019、021、022、023、025、029、031 示例中的 Auto 源使用旧拼写。025 的 `system_snapshot().await` 与 `kill_process(target).await` 是组件到宿主异步调用的代表。Plan 1007/1009/1010、1143、1277 等在途的异步语料及生成模板按 T-01 核定实际作者和联动顺序，保持各 Plan 的已有任务与证据。
-- 本轮授权创建 Plan。后续经确认，在语言仓实施编译器、规范、示例和测试，并在 `auto-ui` 同组 worktree 迁移受影响的现用示例及其直接生成入口。T-01 对其他伴随仓进行只读盘点，发现需要额外写入的仓库时在实施前确认范围。
+- 2026-12-08 用户确认实施编译器、规范、示例和测试，并确认扩展到 auto-down 仓的 AutoDown 编辑器与 Jade Garden 调用方。auto-ui 仍负责现行示例及其直接生成入口。auto-man 的 .at/.ad 源和夹具未命中旧写法。
 
 ## 5. 详细设计
 
@@ -79,7 +79,7 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 |---|---|---|
 | V-01 正例与类型 | AC-01 | 由普通 Auto 和旧 parser 编译 `work(41).wait` 并取到 `42`，验证局部 Future、括号、调用/结果链和接收者单次求值。覆盖现有 AGE、AAC 语法入口，以及普通 `wait(...)`、字段和方法的合法对照。 |
 | V-02 负例与诊断 | AC-01、AC-03 | 在实际接受过旧写法的 ACE profile 分别提交含 `await f` 和 `f.await` 的其余合法源码，断言报错位置及 `.wait` 迁移提示。旧 parser、AGE、AAC 从各自正式入口检查相关旧写法。增加非 Future、缺接收者及不允许挂起上下文的定向对照，保原诊断语义。 |
-| V-03 挂起时推进 | AC-02 | 复用 `tasks-actors.case.ad`、`plan1090_tasks_actors.rs` 和已具备真实调度观察的测试。未完成的 Future 让等待链输出 `before` 后挂起，另一条已就绪的链输出 `other`，随后发布值，原链输出 `after:42`。AV 同时断言一次等待挂起与一次唤醒。用依赖顺序或同步信号控制交错，不用墙钟睡眠猜测。旧 VM、AC、A2R 等按已支持的类型及挂起场景运行对应的行为检查，记录输出和终态。 |
+| V-03 挂起时推进 | AC-02 | 复用 `tasks-actors.case.ad`、`plan1090_tasks_actors.rs` 和已具备真实调度观察的测试。未完成的 Future 让等待链输出 `before` 后挂起，另一条已就绪的链输出 `other`，随后发布值，原链依次输出 `after` 与 `42`。AV 同时断言一次等待挂起与一次唤醒。用依赖顺序或同步信号控制交错，不用墙钟睡眠猜测。旧 VM、AC、A2R 等按已支持的类型及挂起场景运行对应的行为检查，记录输出和终态。 |
 | V-04 终态与所有权 | AC-02 | 运行现有立即就绪、延迟结果、错误、取消、关闭、迟到/重复回复、跨挂起 owned 值与有序清理用例。保原值、stderr、错误通道及资源账判据。 |
 | V-05 生成与重解析 | AC-03 | 新旧文本通过正式增量入口验证 AST/CST 和诊断，确认新语法身份命中、旧身份隔离。生成/检验 AAC 语法数据，用实际 AAC 入口消费。验证 Auto 生成输出改用 `.wait`，原目标语言金样继续通过其原编译或执行检查。 |
 | V-06 资产与用户入口 | AC-04 | 对活动源及文档进行分语言审计，逐条处置剩余命中。执行 async showcase 或同等仓内入口、教程代表片段，以及 `auto-ui` 025 的实际受检源入口及覆盖到的同源示例检查。需验证 UI 画面或交互时使用外仓既有后端测试入口。 |
@@ -91,28 +91,63 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 ## 7. 验收标准
 
-- [ ] AC-01 · work。已支持的 Auto 源入口只能用 `.wait` 等待 Future，旧写法在源码阶段拒绝并指向新写法，普通 `wait` 名称与成员的现有合法用法通过。V-01、V-02。
-- [ ] AC-02 · work。真实产物证明等待只挂起当前链，其他就绪链在它恢复前推进，结果回到原链。既有值、错误、取消、背压、所有权及清理判据通过。V-03、V-04。
-- [ ] AC-03 · work。普通、调度、AGE、AAC 和 legacy 各入口与共享语法、语义和生成输出一致，实际支持的后端各由真实 consumer 验证。语法缓存及生成数据可重验。V-02、V-05。
-- [ ] AC-04 · work。活动的规范、教程、示例、源模板、测试和已定位的 AutoUI 消费者完成迁移。仍出现旧拼写的条目可按历史、目标语言、迁移指导或有意负例解释。V-06。
-- [ ] AC-05 · review/merge。独立核验四项验收与规范增量。冻结基面受影响并集通过，验证两仓落地身份并完成规范落地、归档和证据清理。
+- [x] AC-01 · work。已支持的 Auto 源入口只能用 `.wait` 等待 Future，旧写法在源码阶段拒绝并指向新写法，普通 `wait` 名称与成员的现有合法用法通过。V-01、V-02。
+- [x] AC-02 · work。真实产物证明等待只挂起当前链，其他就绪链在它恢复前推进，结果回到原链。既有值、错误、取消、背压、所有权及清理判据通过。V-03、V-04。
+- [x] AC-03 · work。普通、调度、AGE、AAC 和 legacy 各入口与共享语法、语义和生成输出一致，实际支持的后端各由真实 consumer 验证。语法缓存及生成数据可重验。V-02、V-05。
+- [x] AC-04 · work。活动的规范、教程、示例、源模板、测试和已定位的 AutoUI、AutoDown 与 Jade Garden 消费者完成迁移。仍出现旧拼写的条目可按历史、目标语言、迁移指导或有意负例解释。V-06。
+- [ ] AC-05 · review/merge。独立核验四项验收与规范增量。冻结基面受影响并集通过，验证三仓落地身份并完成规范落地、归档和证据清理。
 
 ## 8. 执行步骤
 
-实施树 `D:/autostack/.wt/lang-1299/auto-lang`（`plan-1299-dev`），受影响示例使用同组 `D:/autostack/.wt/lang-1299/auto-ui`（按该仓规则建立计划分支）。T-01 核两仓分支、提交、组内依赖解析及活动 Plan。证据目录为 `D:/autostack/plan-artifacts/plan-1299/`，开工时登记。计划状态和收据在语言仓主检出维护。
+实施树 `D:/autostack/.wt/lang-1299/auto-lang`（`plan-1299-dev`），受影响示例使用同组 `D:/autostack/.wt/lang-1299/auto-ui`（按该仓规则建立计划分支）。AutoDown 编辑器和 Jade Garden 复用同组 `D:/autostack/.wt/lang-1299/auto-down`（`plan-1299-dev`）。T-01 核三仓分支、提交、组内依赖解析及活动 Plan。证据目录为 `D:/autostack/plan-artifacts/plan-1299/`，开工时登记。计划状态和收据在语言仓主检出维护。
 
-- [ ] T-01 · work · 无依赖。冻结 T-02 前的正反基线，按 profile/编译器/消费者归集活动拼写，核生成物及语法身份、普通 `wait` 名称冲突与活跃外仓消费，落实测试组和原支持矩阵。核 Plan 1007、1143、1277 的并行触面。能复现 V-01～V-06 的基线或具名缺口后交接。
-- [ ] T-02 · work · 依赖 T-01。迁移 ACE 共享语法、CST 投影、源诊断、AAC 自举消费者与嵌入数据。核普通、调度、AGE 及需要同步的 oracle 入口。复用等待中间表示及后端路径，交 V-01、V-02、V-05。
-- [ ] T-03 · work · 依赖 T-01。迁移旧 lexer、Parser 及场景入口，保留原 VM/转译行为。核实验自举前端的实际支持面、编辑器语法分类、源码生成和 Rust 转 Auto。交 V-01、V-02、V-05。
-- [ ] T-04 · work · 依赖 T-02、T-03。迁移活动规范、示例、库、测试、夹具和受影响的 AutoUI 示例。固定 V-03 的可区分挂起证据，保留已有 case ID 和 oracle。运行 V-03、V-04、V-06。
-- [ ] T-05 · work · 依赖 T-04。用当前提交形成覆盖矩阵并运行受影响固定职责组与必要集成检查，核对构建产物及宿主身份、原排除条件和残留拼写归属。
+- [x] T-01 · work · 无依赖。冻结 T-02 前的正反基线，按 profile/编译器/消费者归集活动拼写，核生成物及语法身份、普通 `wait` 名称冲突与活跃外仓消费，落实测试组和原支持矩阵。核 Plan 1007、1143、1277 的并行触面。能复现 V-01～V-06 的基线或具名缺口后交接。
+- [x] T-02 · work · 依赖 T-01。迁移 ACE 共享语法、CST 投影、源诊断、AAC 自举消费者与嵌入数据。核普通、调度、AGE 及需要同步的 oracle 入口。复用等待中间表示及后端路径，交 V-01、V-02、V-05。
+- [x] T-03 · work · 依赖 T-01。迁移旧 lexer、Parser 及场景入口，保留原 VM/转译行为。核实验自举前端的实际支持面、编辑器语法分类、源码生成和 Rust 转 Auto。交 V-01、V-02、V-05。
+- [x] T-04 · work · 依赖 T-02、T-03。迁移活动规范、示例、库、测试、夹具和受影响的 AutoUI、AutoDown 与 Jade Garden 调用方。固定 V-03 的可区分挂起证据，保留已有 case ID 和 oracle。运行 V-03、V-04、V-06。
+- [x] T-05 · work · 依赖 T-04。用当前提交形成覆盖矩阵并运行受影响固定职责组与必要集成检查，核对构建产物及宿主身份、原排除条件和残留拼写归属。
 - [ ] T-06 · review · 依赖 T-05。独立复核 AC-01～AC-04、语法身份及双链运行证据，执行代表反例并补齐 Spec impact 元数据。
-- [ ] T-07 · merge · 依赖 T-06。验证冻结受影响并集，按两仓依赖顺序落地、核真实提交和规范，归档 Plan；证据摘要入 Plan 后依仓库守卫清理 worktree 和暂存区。
+- [ ] T-07 · merge · 依赖 T-06。验证冻结受影响并集，按三仓依赖顺序落地、核真实提交和规范，归档 Plan；证据摘要入 Plan 后依仓库守卫清理 worktree 和暂存区。
 
 ## 9. 复审记录
 
 - 2026-12-08 · `stage: new` · `PLAN-1299` r1 · `outcome: pass`（计划起草）· `next: work`（用户确认后从 T-01 开始）。语义基线为同日用户确认的 `.wait` 与调度要求，取材 `auto-lang@c5e7c1606e`、`auto-ui@188c1589`。第 4 节记录迁移前的 AV 比对，未实施验收。
 
+- 2026-12-08 · work 开工。语言树基面 `93ff70dd0e`，UI 树基面 `188c1589`，只读 auto-down 依赖 `5b2dd60`。已登记 `D:/autostack/plan-artifacts/plan-1299/`。
+
+- 2026-12-08 · T-01 完成。已按 Auto 源、Auto 夹具与目标语言分开核对，确认 auto-down 仓三个源文件里的 26 处旧后缀。用户同意纳入后，保持基面 5b2dd60，创建同组实施分支。r2 扩展 §4、§7 AC-04 和 §8 T-04/T-07。
+- 2026-12-08 · 工作中验证。由工作树的 ACE AV 产物运行 V-03，实际输出顺序为 before、other、after、42，返回 42。调度账为一次挂起、一次唤醒。普通入口新增两种旧写法拒绝与同进程增量复核。最新定向直接测试 8 例通过，执行 0.16 秒。旧版定向命令 cargo test -p auto-lang --lib plan348_concurrency_tests 安装构建 131 秒、执行 0.17 秒，11 通过、2602 过滤。首轮诊断被 async-block 恢复位置遮蔽，修复后同输入通过。完整职责组仍待执行。
+
+- 2026-12-08 · work / 旧版语言。 `cargo t lexer parser infer ownership vm` 退出 0。lexer 发现及准备 8.01 秒，运行 1.00 秒，74/74。parser、infer、ownership、vm 合并发现及准备 137.12 秒，运行 68.13 秒，1335/1335。报告另列 437 条原条件排除及 792 条未归组测试。总墙钟 296.21 秒，包含工具准备及报告。局部并发组在加入普通 `wait` 字段对照后 12/12。Rust 转回 Auto 的有损标记定向通过。旧 VM 实跑 async-demo，`compute(21, 0) = 42` 与 `compute(5, 1) = 11`。
+
+- 2026-12-08 · work / ACE 与调度。普通 AV 正反例、用名对照、增量编辑、背压、取消、失败及 owned 值终态共 9/9（编译 70 秒，执行 0.09 秒，2184 过滤）。`ace-core` 的 PLAN-927 差分、981 语法身份和 1134/1173 AGE，共 27/27（编译 45.84 秒，运行 3.01 秒，1145 过滤）。五个受影响 grammar profile 的内容身份已刷新，其余实测身份相同。自举嵌入文件由 `generate-grammar` 生成。普通 AV 的旧拼写错误定位到 `await`，迁移提示指向 `future.wait`，同进程失效编辑未出版旧文本。
+
+- 2026-12-08 · work / V-03 同源消费者。正式 TestCase 的 AV、A2R、A2PY 三路均观察到 `before\nother\nafter\n42\n`；A2R/A2PY 的 runner 另外打印 `value:42`。全语言索引按单 case 过滤的首轮三路都通过，父门因未选全集退出 1。把同一规范 case 原文放到独立 suite 后，3/3、父门退出 0，最新复跑 2.40 秒。工作树构建的 Windows PE 也实际进程退出 42 且输出同序，无 stderr。
+
+- 2026-12-08 · work / 外仓。AutoUI worktree 提交 `4adfdf43889ec868eb91e0f0957af91ff4fd1e3c`，AutoDown worktree 提交 `94a2693`。构建依赖 auto-web 是组内只读检出 `9f2f1d4`。AutoUI 编译器 setup 定向 1/1。两份 AutoDown 的源组件经当期 Vue 编译器处理，各生成两处目标 JavaScript 的 `await`。迁移的 11 份 AutoUI 源与 Jade Garden 的前端入口均通过 AGE 包面语法检查。三仓活动 `.at` 旧拼写搜索剩下关键字保留和说明性注释。
+
+- 2026-12-08 · work / 真实消费者复跑。AutoUI 025 的同源 store 生成首轮 5/6。应用入口与 store 都声明了同一组后台 API，生成器把重名绑定写进同一 import。沿收集入口按首次出现去重，提交 `de1387d6b1054c9186822bcd7317947979f8d3d9`。store 发射 6/6（运行 1.57 秒），多单元 checked 包面生成 1/1（运行 8.35 秒），编译 27.65 秒。Scheduler profile 在最新 AV 上另测 18/18（0.25 秒），包括迟到回复和带类型的回复。
+
+- 2026-12-08 · work / Jade Garden。实际通过桌面入口 `NodeDesktopBridge::load_app` 读取 worktree 资源、检查包、装载迁移后的 front/ace 并进入 ACE 执行引擎。最初误用 Vue 生成入口，因该桌面入口使用宿主 HTTP intrinsic，被 Vue 的计算发射面具名拒绝。切换到产品采用的桌面通路后通过。
+
+- 2026-12-08 · work / legacy 字段回归。直接运行 `let data = { wait: 7 }; print(data.wait)` 初次错误打印整个对象。Parser 的名字元数据只保留类型，无法还原字面量字段。利用类型上下文的作用域记录不可变对象字面量的具名字段，并用正式并发组验证（12/12，编译 26.31 秒、执行 0.28 秒）。含声明记录、对象字面量和 Future 的对照依次输出 7、11、35。较早的固定组结果仍绑定各自源码状态。
+
+- 2026-12-08 · work / 运行产物补验。legacy 的外部 Future 与 HTTP 发射/本地执行定向 25/25（22.23 秒）。实际执行 Tour 01、02 和异步示例分别得到 42、30/12 与 42/11。最终 Windows 原生重放先显式恢复准备身份，再用 Scheduler profile 拒绝两种旧语法，随后链接并运行 PE，输出 `before\nother\nafter\n42\n`，退出 42。
+
+- 2026-12-08 · work / 定向用例耗时。实际进程启动到清理分别为 AV 单链推进 0.2564 秒、两种旧写法 0.0523 秒、增量 0.0509 秒、类型与普通成员 0.0627 秒、AGE 双旧写法 0.0471 秒、legacy 迁移错误 0.0925 秒、legacy 同名字段 0.1089 秒。AGE 双旧写法加入后，相关 core 组再跑 27/27（构建 8.59 秒、执行 6.16 秒）。TestCase 三探针分别 0.546 / 0.505 / 1.135 秒，独立入口总耗时 2.40 秒。
+
+- 2026-12-08 · work / 语料检查。正式 scheduler suite 11/11（2.25 秒、父退出 0），标准语言 suite 的 44 份用例文件、716 项通过完整引用准入。legacy A2R 异步金样 3/3（0.84 秒），同次发现的 A2TS 两项均按原有 `#[ignore]` 保留排除。
+
+- 2026-12-08 · work / AutoS2S。首轮用实际文件入口验证时，发射器不支持 Future 类型，无法生成带 `.wait` 的完整异步函数。补齐 Future 类型发射后，AutoS2S 12/12（构建 69 秒、执行 0.14 秒）。新增往返测试实际执行生成的 Auto 源并打印 42，单独进程计时 0.0486 秒。
+
+- 2026-12-08 · work / AAC。第一轮基于实际重建的自举程序，`let fut = ~{ ... }; return fut.wait` 在自举类型阶段报 `type.member`。自举树取证确认声明值沿 expr、unary-expr、postfix-expr、atom-expr 到 async-block。按实际节点路径收集 Future 类型，并识别在后缀前含调用参数的接收者。
+
+- 2026-12-08 · work / AAC 第二轮。异步块修复后发射 ABC 并实跑得 42。记录字段对照使用 owned 家族，修正测试驱动的固定 closure schema 假设。实际自举对两种旧写法返回 `source.syntax` 且不生成 ABC，普通 ACE、AGE 和 legacy 提供面向作者的迁移提示。继续逐例运行定位到异步函数的工厂在生成后提前降为 int。中间形态试验保留 `Future<T>` 到下一轮，局部/直接取值、失败恢复及两种整数结果均实际执行通过。无转换的 uint 结果保持 U32(42)，原 `.to(int)` 表达式实际返回 I32(42)，两种判据均纳入定向测试。第三轮由完整工作树自举命令重建中。
+
+- 2026-12-08 · work / AAC 第三轮。以工作树 `prepare-native ... semantic` 完整重建，准备墙钟约 30 分钟。驱动源身份 `4b1f2c4aada31e24a19d3b86a4f1376610d923b256b4ef7d4508c8165f564c33`，exe 身份 `952b4556dd1ae64d2a6a613eb4705f309345e6564e3295162aac0a02d763afdf`。原任务与 Future 组通过，组合运行 14.80 秒，包含既有测试。新增 `plan1299_wait_admission_and_payload_types` 单独运行端到端 1.6345 秒，含编译并执行普通同名字段、带括号的异步块与 uint 结果，以及两个不产出 ABC 的负例。首次独立重放错用了无调度运行入口，得到 `future creation outside the scheduler`。测试复用原组的调度入口后，两项同时通过（增量构建 1.47 秒）。
+
+- 2026-12-08 · `stage: work` · r2 · `outcome: pass` · `next: review`。完成 T-01～T-05 与 AC-01～AC-04 的实施期验证。三仓计划工作树的提交分别为 `auto-lang@cc6dc2610c0bd42b8a7905a497b70adaf9a5f4b1`、`auto-ui@de1387d6b1054c9186822bcd7317947979f8d3d9`、`auto-down@94a2693bdc92edda54fa171d730c71b3b8d8afc2`，只读构建依赖 `auto-web@9f2f1d47f78917a0f5fe77d0319fb14d0a1a6d0d`。T-06 独立复审与 T-07 冻结并集仍待执行。预备并集前观察到 PLAN-1007 的 `cargo t ace-av` 正在 nextest 执行、AutoUI 主检出另有构建。后续门禁须重新核对占用。Windows 的 Linux/WSL 腿按裁定排除。工作树及 `D:/autostack/plan-artifacts/plan-1299/` 保留在途状态。
+
 ## 10. 待澄清事项
 
-待用户确认开工。T-01 负责核定冻结语料与当前消费者的归属。若发现需要修改语言仓和已定位的 AutoUI 示例以外的仓库，记录具体调用方、影响和必要改动，确认后进入相应实施。
+用户已确认开工和三仓实施范围。
