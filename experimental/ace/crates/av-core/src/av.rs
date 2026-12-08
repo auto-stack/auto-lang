@@ -9379,7 +9379,13 @@ fn dispatch_with_host<V: ModuleView>(
                     // Port ids are 1-based: 0 is the send-mode sentinel.
                     port_id = t.ports.len() as i32 + 1;
                     t.ports.push(SchedPortState::Pending);
-                    t.tasks[ti].queue.push_back((m, port_id));
+                    #[cfg(feature = "c01a-probe")]
+                    let ext_claimed = ext_probe::ask_claimed(&mut t, port_id, &m);
+                    #[cfg(not(feature = "c01a-probe"))]
+                    let ext_claimed = false;
+                    if !ext_claimed {
+                        t.tasks[ti].queue.push_back((m, port_id));
+                    }
                     drop(t);
                     let res = Value::I32(port_id);
                     if let Err(out) = commit_slot_write(st, *dst as usize, res, limits) {
@@ -9581,6 +9587,8 @@ fn dispatch_with_host<V: ModuleView>(
                         });
                     }
                     let mut t = tables_arc.lock().expect("sched tables");
+                    #[cfg(feature = "c01a-probe")]
+                    ext_probe::pull_completion(&mut t, pv);
                     let state = t.take_completion(pv as usize - 1).expect("checked reply port");
                     match state {
                         SchedPortState::Deferred { .. } | SchedPortState::Pending => {
@@ -9589,6 +9597,10 @@ fn dispatch_with_host<V: ModuleView>(
                                     .push(SchedSpawnReq::deferred(entry, Some(pv)));
                             }
                             t.ports[pv as usize - 1] = SchedPortState::Pending;
+                            #[cfg(feature = "c01a-probe")]
+                            if t.ext_ports.contains(&pv) {
+                                t.ext_awaiting.insert(pv);
+                            }
                             drop(t);
                             st.sched_park = Some(SchedPark::AwaitPort(pv));
                             st.frames.last_mut().expect("frame present").ip -= 1;
@@ -10934,6 +10946,12 @@ struct SchedTables {
     clock_ms: u64,
     /// (deadline, chain id) sleep timers.
     timers: Vec<(u64, usize)>,
+    /// PLAN-1007 C01a probe (feature `c01a-probe` only): externally
+    /// completed ask ports, and those a chain is suspended on.
+    #[cfg(feature = "c01a-probe")]
+    ext_ports: std::collections::BTreeSet<i32>,
+    #[cfg(feature = "c01a-probe")]
+    ext_awaiting: std::collections::BTreeSet<i32>,
 }
 
 impl SchedTables {
@@ -11308,6 +11326,14 @@ fn execute_scheduled(
         }
 
         // 3) wake pass: parked chains whose condition is now met run again.
+        #[cfg(feature = "c01a-probe")]
+        if !tables.lock().expect("sched tables").ext_awaiting.is_empty() {
+            let mut t = tables.lock().expect("sched tables");
+            let waiting: Vec<i32> = t.ext_awaiting.iter().copied().collect();
+            for p in waiting {
+                ext_probe::pull_completion(&mut t, p);
+            }
+        }
         let mut woke = false;
         for ch in chains.iter_mut() {
             if ch.done.is_some() {
@@ -11351,6 +11377,31 @@ fn execute_scheduled(
             .filter(|&i| chains[i].done.is_none() && chains[i].park.is_none())
             .collect();
         if runnable.is_empty() {
+            // PLAN-1007 C01a probe: a chain suspended on an external port
+            // (main still running) blocks on the completion registry BEFORE
+            // the virtual clock is advanced — external waiting never moves
+            // virtual time.
+            #[cfg(feature = "c01a-probe")]
+            if main_outcome.is_none() {
+                match ext_probe::block_or_replay(&tables, &chains, cancel) {
+                    Some(ext_probe::BlockOutcome::Ready) => continue,
+                    Some(ext_probe::BlockOutcome::Cancelled) => {
+                        let trace = take_trace(&mut chains);
+                        return (ExecOutcome::Cancelled, trace);
+                    }
+                    Some(ext_probe::BlockOutcome::ReplayExhausted) => {
+                        let trace = take_trace(&mut chains);
+                        return (
+                            ExecOutcome::Infra(
+                                "c01a replay exhausted: a chain still awaits an external port"
+                                    .into(),
+                            ),
+                            trace,
+                        );
+                    }
+                    None => {}
+                }
+            }
             // Everyone is parked or done. Advance the virtual clock to the
             // earliest pending timer; if none can fire, this is quiescence.
             let now = { tables.lock().expect("sched tables").clock_ms };
@@ -13196,3 +13247,9 @@ fn with_console_input<T>(
         )),
     }
 }
+
+/// PLAN-1007 T-C01a: isolated external-event probe (feature `c01a-probe`).
+/// A child module so it can touch the scheduler's private tables.
+#[cfg(feature = "c01a-probe")]
+#[path = "av_ext_probe.rs"]
+pub mod ext_probe;
