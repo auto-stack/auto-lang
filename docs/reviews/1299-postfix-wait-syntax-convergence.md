@@ -66,3 +66,16 @@
 2026-12-08，`review_scope: final`，`outcome: pass`。复审 AutoLang `f5d507d4b3cd5832577a4ddb80837f743d0d88fe`（基面 `c7490d0d9c`），AutoUI `481e27779975bbd0b202a4c7d69dafb8307a7b7b`，AutoDown `94a2693bdc92edda54fa171d730c71b3b8d8afc2`。原六个语言补丁及三个 AutoUI 补丁均等价，新增调度器补丁仅在删除项的上下文发生变化。PLAN-1305 追加段 2495 字节，SHA256 `535c05e0251183d7e0cccf7299e5be7dbe924630c1c70eb7067c67065992f1a8`，与基面一致。调度器实现和 SD-02 规范保持上轮已审内容。
 
 重新构建后独立重放 Windows 探针 2/2。独立进程以 70 退出，耗时 0.0090211 秒。进程内宿主捕获 guest trap，以 42 标记观测成功，耗时 0.0042109 秒。两路原邮箱容量诊断一致。合并冻结门禁仍待执行。
+## r3 Legacy 回归修复复审
+
+2026-12-08，`review_scope: focused`，`outcome: pass`。独立复审 AutoLang `3a66b649ce68512a1c78439f61bab853e8d9268e` 对 `e9bcaf4aaddbaecec9a290b6bcd32745e1f5bc76` 的增量。
+
+- 使用预建 legacy 执行产物重放 6/6（执行 1.09 秒，墙钟 1.1351 秒）。四条既有 A2R 金样恢复，TypeScript 保留普通字段访问，legacy VM 区分普通字段和 Future。实施者定向命令另有 17/17，金样无修改。
+- 普通构造器回到原来的通用类型推断。普通字段元数据在词法作用域中记录，变量遮蔽时重置，常量别名保留已知字段，赋值保守保留可核实的交集。
+- 八项 Linux 模块用例均验证 ELF 后端或 ELF shim，按用户裁定从 Windows 排除。其中调度器夹具已使用 `h.ask(41).wait`。本次未执行 Linux 组与合并并集。基面 `cst/project.rs` 的后续冲突不属于本条复审。
+## r4 Windows Debug 链接修复复审
+
+2026-12-08，`review_scope: focused`，`outcome: pass`。AutoLang `bbdfea496f21537c4377baa70374d1213dd6c596`，基面 `b3d0602733`。
+
+- 独立重放两份 `/nodefaultlib` Debug PE，各 7/7。应用同目录优先、显式 override 直接和嵌套路径、legacy 回退、显式目录失败时关闭、未配置及无效 legacy 路径分别得到 121、122、123、124、92、1、92。证据 SHA256 `718bc4a864927a49fdfd5b559f9555d30c7fca34b084ee3313bdc337ed16e40`。原库负控在同一探针上只缺 `__chkstk`。有效容量、NUL 终止、ABI、错误码和缓存分支逐项核对一致，未发现新增编译警告或警告抑制。
+- 独立复核重基冲突。保留 PLAN-156 对 AGE `type` 成员的识别和已有嵌套数据投影，也保留 PLAN-1299 的 `.wait` 迁移诊断。其余七个补丁在 `range-diff` 中逐项等价。完整冻结门禁仍由 merge 验证。
