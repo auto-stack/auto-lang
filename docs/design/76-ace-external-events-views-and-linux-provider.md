@@ -516,3 +516,46 @@ bindgen 24例（新增2例）通过；回归全绿。
 - 格式健康：全部8个改动与新增`.rs`文件（`rust_import.rs`、`event_shim_prelude.rs`、`event_host.rs`、`view.rs`、`lib.rs`、`foreign_exec.rs`、`p1007_event_provider.rs`、`p1007_event_provider_threads.rs`）`rustfmt --check`均为0 diffs；终稿修改后全部11项测试套件重跑全绿。
 - 锁序与安全健康：复审期间在`EventSubTable::push_view`预检分支捕获1处持有`MutexGuard`时早退调用`release`的隐患，已改为退出作用域锁后释放（移除原`release_and_return`）；全部改动文件与测试零新增编译警告，diff无调试打印或workaround，真实OS线程在cdylib卸载前均通过`p1007_async_join_all`合流。
 - 下一步按r8顺序进`T-C04`（Linux `dlopen` provider装载、facade `cfg`放宽、`ac-build` Linux产物与Aunix VM验证）。
+
+## 13. T-C04 实施与独立复审（2026-12-08）
+
+**实现**（分支提交`fe57584519`，基面`7096987ae7`）：打通Linux glibc（`x86_64-unknown-linux-gnu`）上的provider ELF64 `cdylib`构建与检查、`dlopen(RTLD_NOW | RTLD_LOCAL)`加载、`auto-lang-ace-host`宿主门面生命周期以及`ace-m2-build` SDK打包/迁移执行，并在WSL `Ubuntu-22.04`与Aunix NixOS VM（Linux 6.18.57 / glibc 2.42 + `nix-ld`）实机验通无ROS依赖的`.so` provider与`AceEventHostCtx`＋`ForeignView`。
+
+### 13.1 跨层改动与Linux构建关键发现
+
+| 层 | 改动 |
+|---|---|
+| `ace-foreign-contract` / `auto-bindgen` | `plan.rs`新增`LINUX_TARGET = "x86_64-unknown-linux-gnu"`与`LINUX_CALLCONV = "sysv64"`；`ManualManifest::validate()`放行`(LINUX_TARGET, "sysv64")`并继续拒绝交叉错配与`musl`/`aarch64`；`to_manual_manifest_for_target`按`expected_target`映射`(target, callconv)`（Windows保持字节不变） |
+| `ace-abi` | `lib.rs`移除顶层`#![cfg(windows)]`，将Windows专用模块维持`#[cfg(windows)]`、向`#[cfg(any(windows, target_os = "linux"))]`开放`rust_provider`与`provider_build_cache`（Windows专用bin工具加`#[cfg(windows)]`守卫，C/Python/SQLite/AVC帮助函数维持`#[cfg(windows)]`）。新增跨平台`inspect_rust_elf_cdylib`（提取ELF64小端`ET_DYN` `x86_64`动态导出、`DT_NEEDED`、`DT_SONAME`）及Linux glibc `linux_dl`（禁止裸相对名隐式搜索、`dlopen(RTLD_NOW \| RTLD_LOCAL)`/`dlsym`/`dlclose`/`dlerror`；`musl`具名拒绝）。Linux `cdylib`构建追加`-C strip=debuginfo`（Cargo单元于Linux追加`[profile.dev] strip = "debuginfo"`），剥离`libstd` DWARF以与Windows `.pdb`对齐并使`.so`保持在`M2Build` 8 MiB十六进制回执预算内 |
+| `ace-core` | `link.rs`以`#[cfg(unix)] mod job`（`CommandExt::process_group(0)`＋`Drop`向`-pgid`发送`SIGKILL`）替代原非Windows空桩，使`run_deadlined_typed`在Linux同样具备子树隔离回收能力，零改动Windows `JobGuard` |
+| `auto-lang-ace-host` | 将F0 provider注册表（`build_f0_text_provider` / `register_*` / `revoke` / `readmit` / `teardown`）与`HostExecutor::run_foreign`放宽至Windows＋Linux glibc，并在`run_console_text`接线`LinuxPlatformIo::default()`；`run_sys_script`保持`#[cfg(windows)]`并维持`ace.sys/lane-unavailable`具名拒绝 |
+| `ace-m2-build` | 修复`compat.rs` `TargetAxis::host()`在Linux误报`env = "unix"`的缺陷，改为准确发射`"gnu"` / `"musl"`；放开`rust_project`与`driver.rs` Linux glibc编译/打包/执行路径；跨平台抽象`DLL_PATH`（`providers/rust/libprovider.so`）、`open_pinned_read`（`lock_shared`）、`has_reparse_or_symlink`；修复`recipe.rs:168` `write_to_dir`在非Windows对`/`替换`\`造成扁平文件名缺陷 |
+
+### 13.2 跨平台定向验证（终稿格式化后提交`fe57584519`重跑全绿）
+
+| 平台与命令 | 结果 |
+|---|---|
+| Windows `ace-core --lib` | 156通过/0失败/1 ignored（含`link.rs`全部子树隔离回归） |
+| Windows `ace-foreign-contract` | 60通过/0失败（含`linux_target_and_sysv64_callconv_validate_and_reject_mismatches`） |
+| Windows `auto-bindgen` | 27通过/0失败（含`linux_target_manifest_uses_linux_target_and_sysv64_callconv`） |
+| Windows `ace-abi --lib` | 57通过/0失败（含`elf_inspector_extracts_exports_needed_and_soname`及错架构/`ET_REL`/PE/截断负控） |
+| Windows `ace-abi --test conformance p1007_event` | 14通过/0失败（291 filtered out） |
+| Windows `ace-m2-build --lib / compat_selection / sdk_pack` | 3/3、5/5、10/10通过/0失败 |
+| Windows `auto-lang-ace-host --lib` | 6通过/0失败 |
+| WSL Ubuntu-22.04 `ace-foreign-contract` | 60通过/0失败 |
+| WSL Ubuntu-22.04 `ace-abi --lib --test p1007_linux_provider` | lib 2/2 ＋ 集成 4/4通过/0失败（`f0_text` ELF构建与AV执行、OS线程`AceEventHostCtx`+64 KiB `ForeignView`零复制及1次释放、wrong-arch AArch64 ELF/损坏字节/裸名/缺符号/代次0负控、预构建`.so`冒烟） |
+| WSL Ubuntu-22.04 `ace-m2-build --lib --test p1007_linux_sdk` | lib 3/3 ＋ SDK 1/1通过/0失败（`linux/x86_64/gnu`识别、`build`→`build_sdk`→删dev缓存→迁移`run_sdk`返回`9`） |
+| WSL Ubuntu-22.04 `auto-lang-ace-host --lib` | 7通过/0失败（含`linux_host_executor_f0_provider_lifecycle_works`完整build/run/revoke/readmit/teardown生命周期） |
+| Aunix NixOS VM (`visus@192.168.29.131`, Linux 6.18.57, glibc 2.42 + `nix-ld`) | 预构建`p1007_linux_provider` + `libevent_view_provider.so`运行`linux_prebuilt_closure_runtime_smoke`＋`linux_provider_negative_controls` 2/2通过/0失败（0.05s，远程暂存清理完成） |
+
+### 13.3 具名记录的Linux缺口与边界（按§4口径）
+
+- **Aunix VM无预装`rustc`/`cargo`/`gcc`**：Aunix NixOS目标通过预构建闭包+`nix-ld`动态加载执行，源码期编译provider（`build_f0`/`build_source`）在开发构建机WSL Ubuntu-22.04验证，不把源码期编译能力误报到精简NixOS运行态。
+- **`run_sys_script`保持`#[cfg(windows)]`**：`stdlib_sys_argv_process_source`与`LinuxPlatformIo`当前未提供等价`argv`接口，Linux继续具名返回`ace.sys/lane-unavailable`。
+- **Linux `native` / `A2R`缺口与既有测试边界**：按r8批准口径，C04首批承诺范围为Linux AV；Linux `native`与`A2R`外部事件发布路径留待后续对账；`experimental/ace/crates/m2-build/tests/compat_selection.rs`原有Windows硬编码`o.target.env = "gnu"`断言未在Linux运行，不冒充覆盖。
+
+### 13.4 独立复审
+
+- 格式健康：全部新增测试（`p1007_linux_provider.rs`、`p1007_linux_sdk.rs`）、`rust_import.rs`、`prepare-av-providers.rs`、`manual.rs`、`plan.rs`、`provider_build_cache.rs`、`compat.rs`、`recipe.rs`、`rust_project.rs`均为0 `rustfmt` diffs；`rust_provider.rs`（10）、`link.rs`（1）、`driver.rs`（2）维持基线原有漂移数，零新增漂移。
+- 编译与安全健康：`auto-bindgen`、`ace-abi`、`ace-m2-build`在Windows与Linux均0警告，`ace-core`/`ace-foreign-contract`/`auto-lang-ace-host`零新增警告；diff扫描无调试打印、无workaround；修复后全套Windows、WSL与Aunix实机用例均在终稿提交重跑全绿。
+- 下一步按r8顺序进`T-C05`（在WSL Ubuntu-22.04 / ROS2 Humble以真实`rclrs`连接`AceEventHostCtx`＋`ForeignView`验证`AddTwoInts`与`Image`收发及零额外载荷复制）。
