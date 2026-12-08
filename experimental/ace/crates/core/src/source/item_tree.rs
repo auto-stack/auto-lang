@@ -1982,6 +1982,476 @@ fn build_export_map(module_id: &str, tree: &ModuleItemTree) -> BTreeMap<String, 
     map
 }
 
+/// Phase 2 (`SP2-C`): Package-wide lexical hints computed once from full unstubbed sources
+/// so `LazyStartup` and on-demand `SingleHandler` agree bit-for-bit on `SourceProfile`,
+/// text/int helper grafting, HTTP worker requirement, and component `Model` queue fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PackageLazyHints {
+    pub uses_text_split: bool,
+    pub uses_checked_text_methods: bool,
+    pub needs_linked_text_predicates: bool,
+    pub uses_substr: bool,
+    pub uses_http: bool,
+    pub force_auto_profile: bool,
+    /// `(module_key, component_name) -> (outbound, focus, navigation)`.
+    pub component_queues: BTreeMap<(String, String), (bool, bool, bool)>,
+}
+
+/// Scan `<alias>.<HandlerName>(` calls inside a handler body while ignoring comments and strings.
+pub fn scan_store_calls_in_body(body: &str, aliases: &[&str]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(len);
+            }
+            b'"' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'"' {
+                        break;
+                    }
+                }
+            }
+            b'\'' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'\'' {
+                        break;
+                    }
+                }
+            }
+            b if b.is_ascii_alphabetic() || b == b'_' => {
+                let start = i;
+                i += 1;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &body[start..i];
+                let prev_is_dot = start > 0 && bytes[start - 1] == b'.';
+                if !prev_is_dot && aliases.contains(&word) {
+                    let mut j = i;
+                    while j < len && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < len && bytes[j] == b'.' {
+                        j += 1;
+                        while j < len && bytes[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                        if j < len && bytes[j].is_ascii_uppercase() {
+                            let m_start = j;
+                            j += 1;
+                            while j < len && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                                j += 1;
+                            }
+                            let m_end = j;
+                            while j < len && bytes[j].is_ascii_whitespace() {
+                                j += 1;
+                            }
+                            if j < len && bytes[j] == b'(' {
+                                out.insert(body[m_start..m_end].to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+fn scan_channel_param_names(header: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(open) = header.find('(') else {
+        return out;
+    };
+    let Some(close) = header.rfind(')') else {
+        return out;
+    };
+    if close <= open {
+        return out;
+    }
+    for part in header[open + 1..close].split(',') {
+        let p = part.split('=').next().unwrap_or("").trim();
+        let tokens: Vec<&str> = p
+            .split(|c: char| c.is_whitespace() || c == ':')
+            .filter(|s| !s.is_empty())
+            .collect();
+        if tokens.len() >= 2 && tokens.last() == Some(&"msg") {
+            out.push(tokens[0].to_string());
+        }
+    }
+    out
+}
+
+fn scan_queue_flags_in_body(body: &str, channel_params: &[String]) -> (bool, bool, bool) {
+    let mut outbound = false;
+    let mut focus = false;
+    let mut navigation = false;
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(len);
+            }
+            b'"' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'"' {
+                        break;
+                    }
+                }
+            }
+            b'\'' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'\'' {
+                        break;
+                    }
+                }
+            }
+            b'.' => {
+                let mut j = i + 1;
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < len && bytes[j] == b'"' {
+                    outbound = true;
+                }
+                i += 1;
+            }
+            b if b.is_ascii_alphabetic() || b == b'_' => {
+                let start = i;
+                i += 1;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &body[start..i];
+                let prev_is_dot = start > 0 && bytes[start - 1] == b'.';
+                if !prev_is_dot {
+                    let mut j = i;
+                    while j < len && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if word == "focus"
+                        && j < len
+                        && (bytes[j] == b'(' || bytes[j] == b'"')
+                    {
+                        focus = true;
+                    } else if word == "navigate"
+                        && j < len
+                        && (bytes[j] == b'(' || bytes[j] == b'"')
+                    {
+                        navigation = true;
+                    } else if j < len
+                        && bytes[j] == b'('
+                        && channel_params.iter().any(|p| p == word)
+                    {
+                        outbound = true;
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    (outbound, focus, navigation)
+}
+
+/// Resolve an imported store's `module_key` from a component module's `use` statements.
+fn resolve_imported_store_module<'a>(
+    comp_module: &str,
+    u: &UseSkeleton,
+    trees: &'a BTreeMap<String, ModuleItemTree>,
+) -> Option<(&'a str, &'a StoreSkeleton)> {
+    let comp_pkg = comp_module.split("::").next().unwrap_or("");
+    let candidate_key = match u.module_path.as_slice() {
+        [mod_name] => format!("{comp_pkg}::{mod_name}"),
+        [pkg, mod_name] => format!("{pkg}::{mod_name}"),
+        _ => return None,
+    };
+    let tree = trees.get(&candidate_key)?;
+    for sym in &u.symbols {
+        if let Some(store) = tree.store(sym) {
+            return Some((tree.module_id.as_str(), store));
+        }
+    }
+    None
+}
+
+/// Compute [`PackageLazyHints`] from full unstubbed package inputs.
+pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -> PackageLazyHints {
+    let mut hints = PackageLazyHints::default();
+    hints.uses_text_split = inputs.iter().any(|unit| {
+        unit.source.match_indices(".split").any(|(index, name)| {
+            unit.source[index + name.len()..]
+                .trim_start()
+                .starts_with('(')
+        })
+    });
+    hints.uses_substr = inputs.iter().any(|unit| unit.source.contains(".substr("));
+    hints.needs_linked_text_predicates = inputs
+        .iter()
+        .any(|unit| super::adapter::needs_linked_text_predicates(&unit.source));
+    hints.uses_checked_text_methods = hints.uses_text_split
+        || inputs.iter().any(|unit| {
+            super::adapter::needs_text_predicates(&unit.source)
+                || [".to_lower", ".lower"].into_iter().any(|method| {
+                    unit.source.match_indices(method).any(|(index, name)| {
+                        unit.source[index + name.len()..]
+                            .trim_start()
+                            .starts_with('(')
+                    })
+                })
+        });
+    hints.uses_http = inputs.iter().any(|unit| {
+        (unit.package == "back" && unit.id == "api")
+            || unit.source.contains("Http.")
+            || unit.source.contains("auto:back:")
+            || unit.source.contains("use back.api")
+    });
+
+    let mut trees = BTreeMap::new();
+    let mut sources: BTreeMap<String, &str> = BTreeMap::new();
+    let mut has_legacy_widget = false;
+    let mut has_float_token = false;
+    let mut has_collection_token = false;
+    for unit in inputs {
+        let key = super::packages::unit_key(&unit.package, &unit.id);
+        sources.insert(key.clone(), unit.source.as_str());
+        if let Ok(tree) = scan_module_item_tree(&key, &unit.source) {
+            for item in &tree.items {
+                if let TopItemSkeleton::Component(c) = item {
+                    if c.kind == ComponentKind::Widget {
+                        has_legacy_widget = true;
+                    }
+                }
+            }
+            trees.insert(key, tree);
+        }
+        if unit.source.contains("[]")
+            || unit.source.contains("List<")
+            || unit.source.contains("Option<")
+            || unit.source.contains("Map<")
+            || unit.source.contains("Future<")
+            || unit.source.contains("u64")
+            || unit.source.contains("i64")
+        {
+            has_collection_token = true;
+        }
+        if unit.source.contains("float")
+            || unit.source.contains("f32")
+            || unit.source.contains("f64")
+        {
+            has_float_token = true;
+        }
+    }
+    hints.force_auto_profile =
+        hints.uses_checked_text_methods || has_collection_token || (has_legacy_widget && has_float_token);
+
+    for (mod_key, tree) in &trees {
+        let mod_src = sources.get(mod_key).copied().unwrap_or("");
+        let mut imported_stores = Vec::new();
+        for u in &tree.uses {
+            if let Some((store_mod, store)) = resolve_imported_store_module(mod_key, u, &trees) {
+                imported_stores.push((store_mod, store));
+            }
+        }
+        for item in &tree.items {
+            let TopItemSkeleton::Component(comp) = item else {
+                continue;
+            };
+            let chan_params = scan_channel_param_names(comp.head_span.slice(mod_src));
+            let mut outbound = false;
+            let mut focus = false;
+            let mut navigation = false;
+            for h in &comp.handlers {
+                let (o, f, n) = scan_queue_flags_in_body(h.body.span.slice(mod_src), &chan_params);
+                outbound |= o;
+                focus |= f;
+                navigation |= n;
+            }
+            for (store_mod, store) in &imported_stores {
+                let s_src = sources.get(*store_mod).copied().unwrap_or("");
+                for h in &store.handlers {
+                    let (o, f, n) = scan_queue_flags_in_body(h.body.span.slice(s_src), &[]);
+                    outbound |= o;
+                    focus |= f;
+                    navigation |= n;
+                }
+            }
+            hints
+                .component_queues
+                .insert((mod_key.clone(), comp.name.clone()), (outbound, focus, navigation));
+        }
+    }
+    hints
+}
+
+/// Returns `true` if a component handler arm is a tiny stateless channel callback / forwarder
+/// that should remain eager (no `store.` call, small single-line or simple forwarding body).
+pub fn is_stateless_callback_handler(handler: &HandlerSkeleton, body: &str) -> bool {
+    if !handler.has_braces {
+        return true;
+    }
+    if !scan_store_calls_in_body(body, &["store", "self"]).is_empty() {
+        return false;
+    }
+    let trimmed = body.trim().trim_start_matches('{').trim_end_matches('}').trim();
+    trimmed.is_empty()
+        || (!trimmed.contains('\n') && !trimmed.contains('.') && trimmed.contains('('))
+}
+
+/// Compute the transitive store-handler closure and deterministic SHA-256 hash for a set of
+/// seed component handlers (`(module_key -> set_of_handler_msgs_to_keep_unstubbed, closure_hash)`).
+pub fn compute_handler_store_closure(
+    trees: &BTreeMap<String, ModuleItemTree>,
+    sources: &BTreeMap<String, &str>,
+    seed_module: &str,
+    seed_component: &str,
+    seed_messages: &BTreeSet<String>,
+) -> (BTreeMap<String, BTreeSet<String>>, String) {
+    let mut keep_by_mod: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let Some(comp_tree) = trees.get(seed_module) else {
+        return (keep_by_mod, ContentHash([0; 32]).to_hex());
+    };
+    let comp_src = sources.get(seed_module).copied().unwrap_or("");
+    let Some(comp) = comp_tree.component(seed_component) else {
+        return (keep_by_mod, ContentHash([0; 32]).to_hex());
+    };
+
+    let mut imported_stores = Vec::new();
+    for u in &comp_tree.uses {
+        if let Some((store_mod, store)) = resolve_imported_store_module(seed_module, u, trees) {
+            imported_stores.push((store_mod.to_string(), store));
+        }
+    }
+
+    let mut store_queue: Vec<(String, String)> = Vec::new();
+    let mut visited_store_msgs: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut hash_records: Vec<String> = Vec::new();
+
+    for h in &comp.handlers {
+        if !seed_messages.contains(&h.message) {
+            continue;
+        }
+        keep_by_mod
+            .entry(seed_module.to_string())
+            .or_default()
+            .insert(h.message.clone());
+        hash_records.push(format!(
+            "{seed_module}::{seed_component}::{}={}",
+            h.message, h.body.hash
+        ));
+        let body = h.body.span.slice(comp_src);
+        for callee in scan_store_calls_in_body(body, &["store", "self"]) {
+            for (s_mod, store) in &imported_stores {
+                if store.handlers.iter().any(|sh| sh.message == callee)
+                    && visited_store_msgs.insert((s_mod.clone(), callee.clone()))
+                {
+                    store_queue.push((s_mod.clone(), callee.clone()));
+                }
+            }
+        }
+    }
+
+    while let Some((s_mod, msg_name)) = store_queue.pop() {
+        let Some(s_tree) = trees.get(&s_mod) else {
+            continue;
+        };
+        let s_src = sources.get(&s_mod).copied().unwrap_or("");
+        for item in &s_tree.items {
+            let TopItemSkeleton::Store(store) = item else {
+                continue;
+            };
+            for sh in &store.handlers {
+                if sh.message != msg_name {
+                    continue;
+                }
+                keep_by_mod
+                    .entry(s_mod.clone())
+                    .or_default()
+                    .insert(msg_name.clone());
+                hash_records.push(format!(
+                    "{s_mod}::{}::{}={}",
+                    store.name, sh.message, sh.body.hash
+                ));
+                let body = sh.body.span.slice(s_src);
+                for callee in scan_store_calls_in_body(body, &["store", "self"]) {
+                    if store.handlers.iter().any(|cand| cand.message == callee)
+                        && visited_store_msgs.insert((s_mod.clone(), callee.clone()))
+                    {
+                        store_queue.push((s_mod.clone(), callee));
+                    }
+                }
+            }
+        }
+    }
+
+    hash_records.sort();
+    let mut joined = String::new();
+    for rec in hash_records {
+        joined.push_str(&rec);
+        joined.push('\n');
+    }
+    let closure_hash = sha256(joined.as_bytes()).to_hex();
+    (keep_by_mod, closure_hash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -169,6 +169,18 @@ impl ChildrenProgram {
         root: usize,
         root_model: u32,
     ) -> Result<Self, String> {
+        let mut no_lazy = None;
+        Self::prepare_with(compiled, mir, root, root_model, None, &mut no_lazy)
+    }
+
+    pub(super) fn prepare_with(
+        compiled: &AgePackageCompilation,
+        mir: &mut MirModule,
+        root: usize,
+        root_model: u32,
+        lazy_closure_hashes: Option<&BTreeMap<(usize, String), String>>,
+        lazy_specs: &mut Option<&mut BTreeMap<String, super::lazy::LazyHandlerSpec>>,
+    ) -> Result<Self, String> {
         let mut program = Self {
             root,
             root_model,
@@ -241,6 +253,34 @@ impl ChildrenProgram {
                 let target = resolve(&component.module, &handler.function, mir)?;
                 let entry = program.adapter(mir, target, &call_inputs, model)?;
                 handlers.insert(handler.message.clone(), entry);
+            }
+            if let Some(specs_out) = lazy_specs.as_mut() {
+                if let Some(child_model) = model {
+                    for lh in &runtime.lazy_handlers {
+                        let entry_name = format!(
+                            "d_{AGE_PACKAGE_HIDDEN_PREFIX}lazy_child_{}_handler_{}",
+                            runtime.node, lh.message
+                        );
+                        handlers.insert(lh.message.clone(), entry_name.clone());
+                        let closure_hash = lazy_closure_hashes
+                            .and_then(|m| m.get(&(runtime.node, lh.message.clone())))
+                            .cloned()
+                            .unwrap_or_else(|| lh.message.clone());
+                        specs_out.insert(
+                            entry_name.clone(),
+                            super::lazy::LazyHandlerSpec {
+                                node: runtime.node,
+                                component_module: component.module.clone(),
+                                component_name: component.name.clone(),
+                                message: lh.message.clone(),
+                                entry_name,
+                                input_cells: call_inputs.clone(),
+                                model_cell: child_model,
+                                closure_hash,
+                            },
+                        );
+                    }
+                }
             }
             let outbound = runtime.outbound.then(|| Outbound {
                 field: component.fields.len(),

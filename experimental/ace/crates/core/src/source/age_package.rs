@@ -27,7 +27,14 @@ use super::ast::{
     Stmt, TypeAnn, TypeRef, TypeWord, UnaryOp,
 };
 use super::cst::FrontBudget;
-use super::packages::{bind_packages_age_mode, PackageModuleInput, PackagedAgeComponent};
+use super::item_tree::{
+    compute_handler_store_closure, is_stateless_callback_handler, scan_module_item_tree,
+    scan_package_lazy_hints, stub_untouched_handlers, ComponentSkeleton, ModuleItemTree,
+    TopItemSkeleton,
+};
+use super::packages::{
+    bind_packages_age_mode_filtered, unit_key, PackageModuleInput, PackagedAgeComponent,
+};
 use super::SourceProfile;
 use crate::atom_text::{Diagnostic, Span};
 use crate::verify::CheckedModule;
@@ -41,12 +48,25 @@ pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
 pub use live_view::{widget_timer_fn_name_at, widget_view_fn_name_at, ImageSurfaceEventPayload};
-pub(crate) use widget_runtime::add_widget_runtime_state;
-pub(crate) use widget_runtime::runtime_computed_name;
+pub(crate) use widget_runtime::{add_widget_runtime_state, runtime_computed_name, WidgetRuntimeFilter};
 pub use widget_runtime::{
     widget_timer_interval_ms, AgeWidgetRuntimeComponent, AgeWidgetRuntimeHandler,
-    AgeWidgetRuntimeTimer, AgeWidgetRuntimeWatch, AgeWidgetWatchSource,
+    AgeWidgetRuntimeLazyHandler, AgeWidgetRuntimeTimer, AgeWidgetRuntimeWatch,
+    AgeWidgetWatchSource,
 };
+pub use super::item_tree::PackageLazyHints;
+
+/// Phase 2 (`SP2-C`): Execution strategy for [`compile_age_package_widget_runtime_lazy`].
+#[derive(Clone, Debug)]
+pub enum WidgetLazyMode {
+    EagerAll,
+    LazyStartup,
+    SingleHandler {
+        target_component: (String, String),
+        target_message: String,
+        hints: PackageLazyHints,
+    },
+}
 
 pub const WIDGET_UUID_SYMBOL: &str = "auto.widget.uuid.v1";
 pub const WIDGET_UUID_CAPABILITY: &str = "widget.identity/1";
@@ -868,6 +888,10 @@ pub struct AgePackageCompilation {
     /// 的调用方据此构造 Product（`CompiledSource` 全 pub 字段 + 本 bound），
     /// 不重跑第二次绑定。
     pub bound: super::packages::BoundPackages,
+    /// Phase 2 (`SP2-C`): Package-wide lexical hints computed from full unstubbed sources.
+    pub lazy_hints: Option<PackageLazyHints>,
+    pub eager_emitted_handlers: usize,
+    pub lazy_omitted_handlers: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -2105,6 +2129,317 @@ pub fn compile_age_package_widget_runtime(
     compile_age_package_mode(inputs, entry, alias, capabilities, &scenario, true)
 }
 
+/// Compile the widget closure with reusable initialization and event functions,
+/// keeping startup compilation bounded according to `mode` (Phase 2 / `SP2-C`).
+pub fn compile_age_package_widget_runtime_lazy(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    mode: &WidgetLazyMode,
+) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let scenario = super::age_component::ComponentScenario {
+        instances: 1,
+        ops: Vec::new(),
+    };
+    match mode {
+        WidgetLazyMode::EagerAll => compile_age_package_mode_with(
+            inputs,
+            entry,
+            alias,
+            capabilities,
+            &scenario,
+            true,
+            None,
+            &WidgetRuntimeFilter::EagerAll,
+        ),
+        WidgetLazyMode::LazyStartup => {
+            let hints = scan_package_lazy_hints(inputs);
+            let mut trees: BTreeMap<String, ModuleItemTree> = BTreeMap::new();
+            let mut sources: BTreeMap<String, &str> = BTreeMap::new();
+            for unit in inputs {
+                let key = unit_key(&unit.package, &unit.id);
+                sources.insert(key.clone(), unit.source.as_str());
+                if let Ok(tree) = scan_module_item_tree(&key, &unit.source) {
+                    trees.insert(key, tree);
+                }
+            }
+
+            let mut stub_keep_by_mod: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            let mut eager_handlers: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+
+            for (mod_key, tree) in &trees {
+                let mod_src = sources.get(mod_key).copied().unwrap_or("");
+                let is_root_mod = mod_key == entry;
+                for item in &tree.items {
+                    let TopItemSkeleton::Component(comp) = item else {
+                        continue;
+                    };
+                    let seeds = detect_eager_seed_messages(mod_src, comp, is_root_mod);
+                    let (comp_keep, _) = compute_handler_store_closure(
+                        &trees,
+                        &sources,
+                        mod_key,
+                        &comp.name,
+                        &seeds,
+                    );
+                    let comp_eager = eager_handlers
+                        .entry((mod_key.clone(), comp.name.clone()))
+                        .or_default();
+                    for msg in &seeds {
+                        comp_eager.insert(msg.clone());
+                    }
+                    for (k_mod, msgs) in comp_keep {
+                        let sk = stub_keep_by_mod.entry(k_mod.clone()).or_default();
+                        for m in msgs {
+                            sk.insert(m.clone());
+                            // Imported store handlers are prefixed `St_<Msg>` inside components.
+                            if let Some(t) = trees.get(&k_mod) {
+                                let has_store = t.items.iter().any(|it| {
+                                    matches!(it, TopItemSkeleton::Store(s) if s.handlers.iter().any(|h| h.message == m))
+                                });
+                                if has_store {
+                                    comp_eager.insert(format!("St_{m}"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let stubbed_inputs: Vec<PackageModuleInput> = inputs
+                .iter()
+                .map(|unit| {
+                    let key = unit_key(&unit.package, &unit.id);
+                    let new_src = match trees.get(&key) {
+                        Some(tree) => {
+                            let keep_ref: BTreeSet<&str> = stub_keep_by_mod
+                                .get(&key)
+                                .into_iter()
+                                .flat_map(|s| s.iter().map(String::as_str))
+                                .collect();
+                            stub_untouched_handlers(&unit.source, tree, &keep_ref)
+                        }
+                        None => unit.source.clone(),
+                    };
+                    PackageModuleInput {
+                        package: unit.package.clone(),
+                        version: unit.version.clone(),
+                        id: unit.id.clone(),
+                        source: new_src,
+                        provider: unit.provider.clone(),
+                    }
+                })
+                .collect();
+
+            let filter = WidgetRuntimeFilter::LazyStartup {
+                eager_handlers,
+                queue_overrides: hints.component_queues.clone(),
+            };
+            let mut compiled = compile_age_package_mode_with(
+                &stubbed_inputs,
+                entry,
+                alias,
+                capabilities,
+                &scenario,
+                true,
+                Some(&hints),
+                &filter,
+            )?;
+            let mut final_hints = hints;
+            final_hints.force_auto_profile |= compiled.checked.domain()
+                == crate::hir::HirDomain::Closures
+                && compiled
+                    .checked
+                    .required_capabilities()
+                    .iter()
+                    .any(|c| c == "av.aggregates/1");
+            compiled.lazy_omitted_handlers = compiled
+                .widget_runtime
+                .iter()
+                .map(|r| r.lazy_handlers.len())
+                .sum();
+            compiled.eager_emitted_handlers = compiled
+                .widget_runtime
+                .iter()
+                .map(|r| {
+                    r.handlers
+                        .iter()
+                        .filter(|h| !h.message.starts_with("St_"))
+                        .count()
+                })
+                .sum();
+            compiled.lazy_hints = Some(final_hints);
+            Ok(compiled)
+        }
+        WidgetLazyMode::SingleHandler {
+            target_component,
+            target_message,
+            hints,
+        } => {
+            let mut trees: BTreeMap<String, ModuleItemTree> = BTreeMap::new();
+            let mut sources: BTreeMap<String, &str> = BTreeMap::new();
+            for unit in inputs {
+                let key = unit_key(&unit.package, &unit.id);
+                sources.insert(key.clone(), unit.source.as_str());
+                if let Ok(tree) = scan_module_item_tree(&key, &unit.source) {
+                    trees.insert(key, tree);
+                }
+            }
+            let mut seed_msgs = BTreeSet::new();
+            seed_msgs.insert(target_message.clone());
+            let (keep_by_mod, _) = compute_handler_store_closure(
+                &trees,
+                &sources,
+                &target_component.0,
+                &target_component.1,
+                &seed_msgs,
+            );
+            let mut keep_handlers = BTreeSet::new();
+            keep_handlers.insert(target_message.clone());
+            for (k_mod, msgs) in &keep_by_mod {
+                if let Some(t) = trees.get(k_mod) {
+                    for m in msgs {
+                        let has_store = t.items.iter().any(|it| {
+                            matches!(it, TopItemSkeleton::Store(s) if s.handlers.iter().any(|h| h.message == *m))
+                        });
+                        if has_store {
+                            keep_handlers.insert(format!("St_{m}"));
+                        }
+                    }
+                }
+            }
+
+            let stubbed_inputs: Vec<PackageModuleInput> = inputs
+                .iter()
+                .map(|unit| {
+                    let key = unit_key(&unit.package, &unit.id);
+                    let new_src = match trees.get(&key) {
+                        Some(tree) => {
+                            let keep_ref: BTreeSet<&str> = keep_by_mod
+                                .get(&key)
+                                .into_iter()
+                                .flat_map(|s| s.iter().map(String::as_str))
+                                .collect();
+                            stub_untouched_handlers(&unit.source, tree, &keep_ref)
+                        }
+                        None => unit.source.clone(),
+                    };
+                    PackageModuleInput {
+                        package: unit.package.clone(),
+                        version: unit.version.clone(),
+                        id: unit.id.clone(),
+                        source: new_src,
+                        provider: unit.provider.clone(),
+                    }
+                })
+                .collect();
+
+            let filter = WidgetRuntimeFilter::SingleHandler {
+                target_component: target_component.clone(),
+                keep_handlers,
+                queue_overrides: hints.component_queues.clone(),
+            };
+            let mut compiled = compile_age_package_mode_with(
+                &stubbed_inputs,
+                entry,
+                alias,
+                capabilities,
+                &scenario,
+                true,
+                Some(hints),
+                &filter,
+            )?;
+            compiled.lazy_hints = Some(hints.clone());
+            Ok(compiled)
+        }
+    }
+}
+
+fn detect_eager_seed_messages(
+    mod_src: &str,
+    comp: &ComponentSkeleton,
+    is_root_mod: bool,
+) -> std::collections::BTreeSet<String> {
+    let mut seeds = std::collections::BTreeSet::new();
+    if is_root_mod {
+        seeds.insert("Init".to_string());
+    }
+    let comp_src = comp.full_span.slice(mod_src);
+    for line in comp_src.lines() {
+        let trimmed = line.trim();
+        let has_host_bind = trimmed.contains("\"file:list\"")
+            || trimmed.contains("\"service:todo\"")
+            || trimmed.contains("\"widget:context\"")
+            || trimmed.contains("\"widget:viewport\"")
+            || trimmed.contains("\"file:mutate\"")
+            || trimmed.contains("\"file:open\"");
+        if has_host_bind {
+            let mut rest = trimmed;
+            while let Some(dot) = rest.find('.') {
+                let after = &rest[dot + 1..];
+                let ident_len = after
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    .count();
+                if ident_len > 0 && after.as_bytes()[0].is_ascii_uppercase() {
+                    seeds.insert(after[..ident_len].to_string());
+                }
+                rest = &after[ident_len..];
+            }
+        }
+    }
+    if let Some(msg_slice) = comp.msg {
+        let msg_text = msg_slice.span.slice(mod_src);
+        let bytes = msg_text.as_bytes();
+        let len = bytes.len();
+        let mut i = 0usize;
+        while i < len {
+            if bytes[i].is_ascii_uppercase() {
+                let start = i;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let variant = &msg_text[start..i];
+                let mut j = i;
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < len && bytes[j] == b'(' {
+                    if let Some(rel_close) = msg_text[j..].find(')') {
+                        let inner = msg_text[j + 1..j + rel_close].trim();
+                        if !inner.is_empty() && !inner.contains(',') {
+                            let ty_word = inner
+                                .split(|c: char| c.is_whitespace() || c == ':')
+                                .rfind(|s| !s.is_empty())
+                                .unwrap_or("");
+                            let is_prim = matches!(
+                                ty_word,
+                                "int" | "i32" | "i64" | "u64" | "u32" | "float" | "f32" | "f64" | "bool" | "str" | "Str" | "String"
+                            );
+                            if !is_prim && !ty_word.is_empty() {
+                                seeds.insert(variant.to_string());
+                            }
+                        }
+                        i = j + rel_close + 1;
+                        continue;
+                    }
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    for h in &comp.handlers {
+        if h.message == "Init" || is_stateless_callback_handler(h, h.body.span.slice(mod_src)) {
+            seeds.insert(h.message.clone());
+        }
+    }
+    seeds
+}
+
 fn compile_age_package_mode(
     inputs: &[PackageModuleInput],
     entry: &str,
@@ -2113,15 +2448,39 @@ fn compile_age_package_mode(
     scenario: &crate::source::age_component::ComponentScenario,
     runtime_state: bool,
 ) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
+    compile_age_package_mode_with(
+        inputs,
+        entry,
+        alias,
+        capabilities,
+        scenario,
+        runtime_state,
+        None,
+        &WidgetRuntimeFilter::EagerAll,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_age_package_mode_with(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    scenario: &crate::source::age_component::ComponentScenario,
+    runtime_state: bool,
+    lazy_hints: Option<&PackageLazyHints>,
+    runtime_filter: &WidgetRuntimeFilter,
+) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
     // 1) 共享包绑定：包模块面 ∪ AGE 面**一次**解析；可见性/导入/初始化序/
     //    mangle 全部由 960 的绑定器裁定（本模块不重做任何一项）。
-    let mut product = bind_packages_age_mode(
+    let mut product = bind_packages_age_mode_filtered(
         inputs,
         entry,
         capabilities,
         FrontBudget::WORK_OWNED_64MIB,
         scenario,
         runtime_state,
+        runtime_filter,
     )
     .map_err(|failure| {
         let mut diagnostic = failure.diagnostic;
@@ -2174,29 +2533,47 @@ fn compile_age_package_mode(
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
     expand_model_record_literals(&mut product.bound.program)
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
-    let uses_text_split = inputs.iter().any(|unit| {
-        unit.source.match_indices(".split").any(|(index, name)| {
-            unit.source[index + name.len()..]
-                .trim_start()
-                .starts_with('(')
-        })
-    });
-    let uses_checked_text_methods = uses_text_split
-        || inputs.iter().any(|unit| {
-            super::adapter::needs_text_predicates(&unit.source)
-                || [".to_lower", ".lower"].into_iter().any(|method| {
-                    unit.source.match_indices(method).any(|(index, name)| {
-                        unit.source[index + name.len()..]
-                            .trim_start()
-                            .starts_with('(')
-                    })
+    let uses_text_split = lazy_hints.map_or_else(
+        || {
+            inputs.iter().any(|unit| {
+                unit.source.match_indices(".split").any(|(index, name)| {
+                    unit.source[index + name.len()..]
+                        .trim_start()
+                        .starts_with('(')
                 })
-        });
+            })
+        },
+        |h| h.uses_text_split,
+    );
+    let uses_checked_text_methods = lazy_hints.map_or_else(
+        || {
+            uses_text_split
+                || inputs.iter().any(|unit| {
+                    super::adapter::needs_text_predicates(&unit.source)
+                        || [".to_lower", ".lower"].into_iter().any(|method| {
+                            unit.source.match_indices(method).any(|(index, name)| {
+                                unit.source[index + name.len()..]
+                                    .trim_start()
+                                    .starts_with('(')
+                            })
+                        })
+                })
+        },
+        |h| h.uses_checked_text_methods,
+    );
     if uses_text_split
-        || inputs
-            .iter()
-            .any(|unit| super::adapter::needs_linked_text_predicates(&unit.source))
-        || inputs.iter().any(|unit| unit.source.contains(".substr("))
+        || lazy_hints.map_or_else(
+            || {
+                inputs
+                    .iter()
+                    .any(|unit| super::adapter::needs_linked_text_predicates(&unit.source))
+            },
+            |h| h.needs_linked_text_predicates,
+        )
+        || lazy_hints.map_or_else(
+            || inputs.iter().any(|unit| unit.source.contains(".substr(")),
+            |h| h.uses_substr,
+        )
     {
         let source =
             super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
@@ -2233,7 +2610,8 @@ fn compile_age_package_mode(
                         || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
                         && args.is_empty()))
     };
-    let profile = if uses_checked_text_methods
+    let profile = if lazy_hints.is_some_and(|h| h.force_auto_profile)
+        || uses_checked_text_methods
         || product.bound.program.items.iter().any(|item| match item {
             Item::Fn(function) => {
                 function_has_typed_list(function)
@@ -2416,6 +2794,9 @@ fn compile_age_package_mode(
         // PLAN-981（A2C 宿主面真 cl 腿）：绑定图随产物交出（A2X packages 车道
         // 消费同一受检包，不重跑绑定）。
         bound: product.bound,
+        lazy_hints: None,
+        eager_emitted_handlers: 0,
+        lazy_omitted_handlers: 0,
     })
 }
 
