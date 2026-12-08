@@ -37,15 +37,15 @@ pub fn compile_source_units(
     // text-record domain and lowers through the owned-profile shared
     // entry (str views + nominal records live there); scalar manifests
     // keep the exact 938 product and lowering path.
-    let has_wide_scalars = environment
+    let uses_aggregates = environment
         .source_declarations_ref()
         .iter()
-        .any(|d| d.resource().is_some_and(|r| r.wide_scalars));
+        .any(|d| d.resource().is_some_and(|r| r.wide_scalars || r.owned_bytes));
     let resource_manifest = environment
         .source_declarations_ref()
         .iter()
         .any(|d| d.resource().is_some());
-    let (product, mir) = if has_wide_scalars {
+    let (product, mir) = if uses_aggregates {
         let product = ace_source_query::compile_aggregates_product(
             source,
             module,
@@ -195,7 +195,7 @@ pub fn resource_signature_with(
             ResKind::I32 if after_cb => signature.params.push(AbiParam::new(types::I64)),
             ResKind::I32 => signature.params.push(AbiParam::new(types::I32)),
             ResKind::Bool => signature.params.push(AbiParam::new(types::I8)),
-            ResKind::ViewText | ResKind::OutBytes => {
+            ResKind::ViewText | ResKind::ViewBytes | ResKind::OutBytes => {
                 signature.params.push(AbiParam::new(types::I64));
                 signature.params.push(AbiParam::new(types::I64));
             }
@@ -218,6 +218,9 @@ pub fn resource_signature_with(
     match &res.form {
         ResourceForm::Pure { ret } => match ret {
             ResOut::Void => {}
+            ResOut::OwnedStr | ResOut::OwnedBytes => {
+                signature.params.push(AbiParam::new(types::I64));
+            }
             other => {
                 signature.returns.push(AbiParam::new(match other {
                     ResOut::I32 | ResOut::U32 | ResOut::Char => types::I32,
@@ -225,7 +228,7 @@ pub fn resource_signature_with(
                     ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => types::I64,
                     ResOut::F32 => types::F32,
                     ResOut::F64 => types::F64,
-                    ResOut::Void => unreachable!(),
+                    ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => unreachable!(),
                 }));
             }
         },

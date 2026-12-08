@@ -2991,7 +2991,10 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         }
                     }
                 }
-                if declaration.resource().is_some_and(|r| r.wide_scalars) {
+                if let Some(res) = declaration
+                    .resource()
+                    .filter(|r| r.wide_scalars || r.owned_bytes)
+                {
                     for (arg, param) in args.iter().zip(res_params) {
                         let ty = slot_ty_of(f, *arg, sp, "foreign arg")?;
                         let mt = self.module.types.get(ty as usize);
@@ -3000,25 +3003,38 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 matches!(mt, Some(MirType::I32))
                             }
                             ResKind::Bool => matches!(mt, Some(MirType::Bool)),
-                            ResKind::U32 => matches!(mt, Some(MirType::U32)),
-                            ResKind::I64 => matches!(mt, Some(MirType::I64)),
-                            ResKind::U64 => matches!(mt, Some(MirType::U64)),
-                            ResKind::F32 => matches!(mt, Some(MirType::F32)),
-                            ResKind::F64 => matches!(mt, Some(MirType::F64)),
-                            ResKind::Char => matches!(mt, Some(MirType::Char)),
+                            ResKind::U32 if res.wide_scalars => matches!(mt, Some(MirType::U32)),
+                            ResKind::I64 if res.wide_scalars => matches!(mt, Some(MirType::I64)),
+                            ResKind::U64 if res.wide_scalars => matches!(mt, Some(MirType::U64)),
+                            ResKind::F32 if res.wide_scalars => matches!(mt, Some(MirType::F32)),
+                            ResKind::F64 if res.wide_scalars => matches!(mt, Some(MirType::F64)),
+                            ResKind::Char if res.wide_scalars => matches!(mt, Some(MirType::Char)),
                             ResKind::ViewText => {
                                 matches!(mt, Some(MirType::Str | MirType::StrView))
                             }
+                            ResKind::ViewBytes if res.owned_bytes => matches!(
+                                mt,
+                                Some(MirType::List(list_ref))
+                                    if self.module.types.get(list_ref.elem as usize)
+                                        == Some(&MirType::U8)
+                            ),
                             ResKind::Rec { .. } => {
                                 matches!(mt, Some(MirType::Record(_) | MirType::RecordView(_)))
                             }
                             ResKind::Callback { .. } => matches!(mt, Some(MirType::Closure(_))),
-                            ResKind::BufViewI64 => false,
+                            ResKind::BufViewI64
+                            | ResKind::ViewBytes
+                            | ResKind::U32
+                            | ResKind::I64
+                            | ResKind::U64
+                            | ResKind::F32
+                            | ResKind::F64
+                            | ResKind::Char => false,
                         };
                         if !ok {
                             return Err(err(
                                 "mir.foreign-type",
-                                "foreign wide scalar argument type mismatch".into(),
+                                "foreign wide/owned argument type mismatch".into(),
                             ));
                         }
                     }
@@ -3035,11 +3051,17 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         SRK::F64 => matches!(dst_mt, Some(MirType::F64)),
                         SRK::Char => matches!(dst_mt, Some(MirType::Char)),
                         SRK::Void => matches!(dst_mt, Some(MirType::Unit)),
+                        SRK::OwnedStr => matches!(dst_mt, Some(MirType::Str)),
+                        SRK::OwnedBytes => matches!(
+                            dst_mt,
+                            Some(MirType::List(list_ref))
+                                if self.module.types.get(list_ref.elem as usize) == Some(&MirType::U8)
+                        ),
                     };
                     if !dst_ok {
                         return Err(err(
                             "mir.foreign-type",
-                            "foreign wide scalar result type mismatch".into(),
+                            "foreign wide/owned result type mismatch".into(),
                         ));
                     }
                 } else {

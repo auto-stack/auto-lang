@@ -42,6 +42,8 @@ use ace_foreign_contract::resource::{FieldKind, ResKind, ViewRole};
 
 /// Diagnostic code for resource-declaration/source mismatches.
 pub const CODE_RECORD: &str = "source.foreign.record";
+/// Diagnostic code for declarations requiring a collections profile (e.g. `List<u8>`).
+pub const CODE_PROFILE_SUBSET: &str = "source.foreign.profile-subset";
 /// Diagnostic code for an unsupported (non-matrix) resource shape.
 pub const CODE_SHAPE: &str = "source.foreign.resource-shape";
 
@@ -122,8 +124,31 @@ pub fn record_index(
     Ok(i)
 }
 
-fn result_vt(decl: &SourceDecl) -> VT {
-    match decl.source_result_kind() {
+fn intern_u8_list(lists: &mut Vec<VT>) -> VT {
+    if let Some(i) = lists.iter().position(|t| *t == VT::U8) {
+        VT::List(i)
+    } else {
+        lists.push(VT::U8);
+        VT::List(lists.len() - 1)
+    }
+}
+
+fn lookup_u8_list(lists: &[VT]) -> Result<VT, (&'static str, String)> {
+    lists
+        .iter()
+        .position(|t| *t == VT::U8)
+        .map(VT::List)
+        .ok_or((
+            CODE_SHAPE,
+            "foreign bytes list lane has no interned List<u8> type".into(),
+        ))
+}
+
+fn result_vt_with(
+    decl: &SourceDecl,
+    lists: Option<&mut Vec<VT>>,
+) -> Result<VT, (&'static str, String)> {
+    Ok(match decl.source_result_kind() {
         SourceResultKind::Bool => VT::Bool,
         SourceResultKind::I32 => VT::I32,
         SourceResultKind::U32 => VT::U32,
@@ -133,10 +158,48 @@ fn result_vt(decl: &SourceDecl) -> VT {
         SourceResultKind::F64 => VT::F64,
         SourceResultKind::Char => VT::Char,
         SourceResultKind::Void => VT::Unit,
+        SourceResultKind::OwnedStr => VT::StrOwned,
+        SourceResultKind::OwnedBytes => {
+            let Some(lists) = lists else {
+                return Err((
+                    CODE_PROFILE_SUBSET,
+                    "foreign Bytes return requires a collections profile".into(),
+                ));
+            };
+            intern_u8_list(lists)
+        }
         // Not reachable for admitted source declarations (exactly one
         // value out is required); defensively spelled as the status lane.
         SourceResultKind::UnitStatus => VT::I32,
-    }
+    })
+}
+
+fn result_vt_readonly(
+    decl: &SourceDecl,
+    lists: Option<&[VT]>,
+) -> Result<VT, (&'static str, String)> {
+    Ok(match decl.source_result_kind() {
+        SourceResultKind::Bool => VT::Bool,
+        SourceResultKind::I32 => VT::I32,
+        SourceResultKind::U32 => VT::U32,
+        SourceResultKind::I64 => VT::I64,
+        SourceResultKind::U64 => VT::U64,
+        SourceResultKind::F32 => VT::F32,
+        SourceResultKind::F64 => VT::F64,
+        SourceResultKind::Char => VT::Char,
+        SourceResultKind::Void => VT::Unit,
+        SourceResultKind::OwnedStr => VT::StrOwned,
+        SourceResultKind::OwnedBytes => {
+            let Some(lists) = lists else {
+                return Err((
+                    CODE_PROFILE_SUBSET,
+                    "foreign Bytes return requires a collections profile".into(),
+                ));
+            };
+            lookup_u8_list(lists)?
+        }
+        SourceResultKind::UnitStatus => VT::I32,
+    })
 }
 
 fn wide_scalar_param_vt(p: &ResKind) -> Option<VT> {
@@ -151,13 +214,21 @@ fn wide_scalar_param_vt(p: &ResKind) -> Option<VT> {
     })
 }
 
-/// Resource-aware signature; interns the callback closure type when a
-/// callback lane is present (append-only — indexes already handed out stay
-/// valid, matching the PLAN-909 interning contract).
+/// Resource-aware signature; interns the callback closure type and `List<u8>`
+/// (when `lists` is `Some`) in append-only tables.
 pub fn source_sig(
     decl: &SourceDecl,
     records: &[ResolvedRecord],
     function_types: &mut Vec<ClosureFnType>,
+) -> Result<ForeignSourceSig, (&'static str, String)> {
+    source_sig_with_lists(decl, records, function_types, None)
+}
+
+pub fn source_sig_with_lists(
+    decl: &SourceDecl,
+    records: &[ResolvedRecord],
+    function_types: &mut Vec<ClosureFnType>,
+    mut lists: Option<&mut Vec<VT>>,
 ) -> Result<ForeignSourceSig, (&'static str, String)> {
     let Some(res) = decl.resource() else {
         return Ok(scalar_sig(decl));
@@ -169,6 +240,21 @@ pub fn source_sig(
             ResKind::I32 => (VT::I32, false),
             ResKind::Bool => (VT::Bool, false),
             ResKind::ViewText => (VT::Str, false),
+            ResKind::ViewBytes => {
+                if !res.owned_bytes {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign bytes view requires `owned_bytes`".into(),
+                    ));
+                }
+                let Some(ref mut list_tbl) = lists else {
+                    return Err((
+                        CODE_PROFILE_SUBSET,
+                        "foreign bytes view requires a collections profile".into(),
+                    ));
+                };
+                (intern_u8_list(list_tbl), false)
+            }
             ResKind::OutBytes => (VT::I32, false),
             ResKind::Rec { rec, fields, role } => (
                 VT::Rec(record_index(rec, fields, records)?),
@@ -212,7 +298,7 @@ pub fn source_sig(
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt(decl),
+        result: result_vt_with(decl, lists)?,
     })
 }
 
@@ -233,6 +319,15 @@ pub fn source_sig_readonly(
     records: &[ResolvedRecord],
     function_types: &[ClosureFnType],
 ) -> Result<ForeignSourceSig, (&'static str, String)> {
+    source_sig_readonly_with_lists(decl, records, function_types, None)
+}
+
+pub fn source_sig_readonly_with_lists(
+    decl: &SourceDecl,
+    records: &[ResolvedRecord],
+    function_types: &[ClosureFnType],
+    lists: Option<&[VT]>,
+) -> Result<ForeignSourceSig, (&'static str, String)> {
     let Some(res) = decl.resource() else {
         return Ok(scalar_sig(decl));
     };
@@ -243,6 +338,21 @@ pub fn source_sig_readonly(
             ResKind::I32 => (VT::I32, false),
             ResKind::Bool => (VT::Bool, false),
             ResKind::ViewText => (VT::Str, false),
+            ResKind::ViewBytes => {
+                if !res.owned_bytes {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign bytes view requires `owned_bytes`".into(),
+                    ));
+                }
+                let Some(list_tbl) = lists else {
+                    return Err((
+                        CODE_PROFILE_SUBSET,
+                        "foreign bytes view requires a collections profile".into(),
+                    ));
+                };
+                (lookup_u8_list(list_tbl)?, false)
+            }
             ResKind::OutBytes => (VT::I32, false),
             ResKind::Rec { rec, fields, role } => (
                 VT::Rec(record_index(rec, fields, records)?),
@@ -288,7 +398,7 @@ pub fn source_sig_readonly(
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt(decl),
+        result: result_vt_readonly(decl, lists)?,
     })
 }
 
@@ -447,7 +557,7 @@ pub fn body_foreign_plan(
         for (lane, p) in res.params.iter().enumerate() {
             let lane = lane as u32;
             match p {
-                ResKind::ViewText => {
+                ResKind::ViewText | ResKind::ViewBytes => {
                     let owner = arg_of(lane as usize).and_then(|a| view_owner(body, a));
                     cred.view_borrows.push((lane, owner));
                 }
@@ -559,6 +669,7 @@ mod tests {
                     noescape,
                     typed_peer: false,
                     wide_scalars: false,
+                    owned_bytes: false,
                 }),
             },
             effects: vec!["checked".into()],

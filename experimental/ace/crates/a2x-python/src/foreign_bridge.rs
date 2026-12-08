@@ -79,9 +79,13 @@ fn py_out(out: &ResOut) -> (&'static str, PyOutMap) {
         ResOut::Bool => ("c_uint8", PyOutMap::Bool),
         ResOut::I64 | ResOut::Handle { .. } => ("c_int64", PyOutMap::CheckedI32),
         ResOut::U64 => ("c_uint64", PyOutMap::CheckedI32),
-        ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
-            ("", PyOutMap::Unsupported)
-        }
+        ResOut::U32
+        | ResOut::F32
+        | ResOut::F64
+        | ResOut::Char
+        | ResOut::Void
+        | ResOut::OwnedStr
+        | ResOut::OwnedBytes => ("", PyOutMap::Unsupported),
     }
 }
 
@@ -247,6 +251,7 @@ mod tests_1250 {
                     noescape: true,
                     typed_peer: false,
                     wide_scalars: false,
+                    owned_bytes: false,
                 }),
             },
             effects: vec![],

@@ -5333,6 +5333,7 @@ fn dispatch_with_host<V: ModuleView>(
                                 Bool(bool),
                                 Char(u32),
                                 View(ForeignView<'a>),
+                                Bytes(Vec<u8>),
                                 OutBytes(i32),
                             }
                             let mut held = Vec::with_capacity(args.len());
@@ -5417,6 +5418,30 @@ fn dispatch_with_host<V: ModuleView>(
                                         Ok(v) => held.push(SlotArg::View(v)),
                                         Err(out) => return Some(out),
                                     },
+                                    ResKind::ViewBytes if sig.owned_bytes => match val {
+                                        Value::List(h) => {
+                                            let b = h.rc.borrow();
+                                            let mut raw = Vec::with_capacity(b.elems.len());
+                                            for el in &b.elems {
+                                                match el {
+                                                    Value::U8(byte) => raw.push(*byte),
+                                                    other => {
+                                                        return Some(ExecOutcome::Infra(format!(
+                                                            "foreign.lane: expected List<u8> element U8, got {}",
+                                                            other.type_name()
+                                                        )))
+                                                    }
+                                                }
+                                            }
+                                            held.push(SlotArg::Bytes(raw));
+                                        }
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected List<u8>, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
                                     ResKind::OutBytes => match val {
                                         Value::I32(buf_id) => held.push(SlotArg::OutBytes(*buf_id)),
                                         other => {
@@ -5446,6 +5471,7 @@ fn dispatch_with_host<V: ModuleView>(
                                     SlotArg::Bool(b) => DynamicArg::Bool(*b),
                                     SlotArg::Char(c) => DynamicArg::Char(*c),
                                     SlotArg::View(v) => DynamicArg::ViewText(v.bytes()),
+                                    SlotArg::Bytes(b) => DynamicArg::ViewBytes(b.as_slice()),
                                     SlotArg::OutBytes(id) => DynamicArg::OutBytes(*id),
                                 })
                                 .collect();
@@ -5513,8 +5539,55 @@ fn dispatch_with_host<V: ModuleView>(
                             }
                         }
                         Ok(
+                            crate::foreign_exec::ForeignDispatch::PureOwnedStr(bytes)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedStr(0, bytes),
+                        ) => {
+                            if let Err(out) = owned_alloc_precheck(st, bytes.len(), *dst as usize, limits) {
+                                return Some(out);
+                            }
+                            let owned = match st.arena.try_alloc(&bytes) {
+                                Ok(handle) => Value::Str(handle),
+                                Err(attempt) => {
+                                    return Some(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    )))
+                                }
+                            };
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, owned, limits)
+                            {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureOwnedBytes(bytes)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(0, bytes),
+                        ) => {
+                            let elems: Vec<Value> = bytes.into_iter().map(Value::U8).collect();
+                            let cap = elems.len();
+                            let deep = crate::contract::SLOT_CELL_BYTES.saturating_mul(cap);
+                            if let Err(out) = owned_alloc_precheck(st, deep, *dst as usize, limits) {
+                                return Some(out);
+                            }
+                            let handle = match st.arena.try_alloc_list(elems, cap) {
+                                Ok(h) => h,
+                                Err(attempt) => {
+                                    return Some(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    )))
+                                }
+                            };
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, Value::List(handle), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
+                        Ok(
                             crate::foreign_exec::ForeignDispatch::Fallible(_status, _)
-                            | crate::foreign_exec::ForeignDispatch::FallibleWide(_status, _),
+                            | crate::foreign_exec::ForeignDispatch::FallibleWide(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedStr(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(_status, _),
                         ) => {
                             // Structured failure: a checked guest failure
                             // for the named status (the error-model table

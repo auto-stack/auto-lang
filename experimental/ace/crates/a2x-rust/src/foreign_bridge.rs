@@ -26,9 +26,13 @@ fn map_out(out: &ResOut) -> (&'static str, OutMap) {
         ResOut::Bool => ("u8", OutMap::Bool),
         ResOut::I64 | ResOut::Handle { .. } => ("i64", OutMap::I64Checked),
         ResOut::U64 => ("u64", OutMap::U64Checked),
-        ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void => {
-            ("", OutMap::Unsupported)
-        }
+        ResOut::U32
+        | ResOut::F32
+        | ResOut::F64
+        | ResOut::Char
+        | ResOut::Void
+        | ResOut::OwnedStr
+        | ResOut::OwnedBytes => ("", OutMap::Unsupported),
     }
 }
 

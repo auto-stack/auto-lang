@@ -69,6 +69,7 @@ fn resource_fn(
             noescape,
             typed_peer: false,
             wide_scalars: false,
+            owned_bytes: false,
         }),
     }
 }

@@ -455,10 +455,11 @@ fn check_expr(
                     // special case). Record/callback shapes were admitted
                     // by the signature pass; here only the per-argument
                     // type, borrow mode and move rules are checked.
-                    let sig = match crate::foreign_resources::source_sig_readonly(
+                    let sig = match crate::foreign_resources::source_sig_readonly_with_lists(
                         d,
                         &program.records,
                         &program.function_types,
+                        Some(&program.lists),
                     ) {
                         Ok(s) => s,
                         Err((code, message)) => {
@@ -477,7 +478,7 @@ fn check_expr(
                             })
                             .unwrap_or(idx);
                         if let Some(want) = sig.params.get(pos).copied() {
-                            if a.value.vt != want {
+                            if a.value.vt != want && !(want == VT::Str && a.value.vt == VT::StrOwned) {
                                 expect_vt(program, diags, want, a.value.vt, a.value.span);
                             }
                             // `Rec{role: Mut}` needs the explicit `.mut`

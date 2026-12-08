@@ -114,3 +114,6 @@ mod ffi_1a_multiarg_1303;
 #[cfg(windows)]
 #[path = "cases/ffi_1b_wide_scalars_1304.rs"]
 mod ffi_1b_wide_scalars_1304;
+#[cfg(windows)]
+#[path = "cases/ffi_1c_owned_str_bytes_1305.rs"]
+mod ffi_1c_owned_str_bytes_1305;
