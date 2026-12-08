@@ -4,8 +4,8 @@ status: reviewed
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
-updated_at: 2026-12-08
-plan_revision: 5
+updated_at: 2026-12-09
+plan_revision: 6
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components:
@@ -240,6 +240,7 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · `stage: review` · r5 · `review_scope: focused` · `outcome: pass`。独立复核 `e03842ced0c7a4dd9dbe87525cb22d43aac42c36` 的全部 18 个文法身份和 16 个冻结断言。新语法数据共 388997 字节，官方生成器重新生成后逐字节一致（SHA256 `66cd6ee5a437dcdba05d3dd1842ae84382d6ffcd698089d5ccdc8edc68e8b8f9`）。新候选的三个调度语义及语法诊断用例、五个冻结文法用例和一个 AAC 数据身份测试全部通过（75.2008 秒）。官方生成器 36.9614 秒，退出 0。[r5 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r5-文法与重基差量复审)。
 
 - 2026-12-08 · r5 merge / 尚未合入。定向重放确认最新候选上的 AGE 帮助函数 `.to_int().unwrap_or(0)` 仍报类型不匹配，布尔属性原金样仍报分支属性键计数不符，两条单测独立退出 101。r4 全并集还记录了 AC `Invoke` 失败与 AV 截止未完成的用例。等待是否扩展源代码修复范围的裁定，保留三仓候选和冻结证据。AC-05、T-07 尚未完成。
+- 2026-12-09 · r6 merge / 分仓落地（auto-lang + auto-down 已合入，auto-ui 已重基待主检出落定）。用户裁定不扩展 `PLAN-1299` 范围修复 4 类无关基线/环境失败（`p116` 布尔属性金样、`PLAN-156` AGE `.to_int().unwrap_or(0)`、Case AC `av.parity.1084` `Invoke` / `py.float-args` 超时、`ace-av` 1800s 截止与 sqlite 准备缺失），均作为非 1299 基线/环境存量具名记账并放行按影响面落地。AutoLang 分支重基到 `70dec77a41`（9/9 补丁 `range-diff` 等价，HEAD `58765b44212b0b7f0799deeb90a6ba7f37ed22be`），重基后定向回归通过：`auto-lang --lib plan348_concurrency_tests` 12/12、`ace-core` `plan981_grammar_scope` 5/5、`plan1134_age_await` 4/4、`plan1173_page_await_wiring` 5/5、`ace-av` `sched_m2_968` 18/18。随后清理核查零重叠（`overlapLang=0`/`overlapDown=0`）并完成两仓落主：`auto-lang` `master` 合入提交 `a5b99ece425ed333d2f64b17d73970e9ccca2650`、`auto-down` `master` 快进至 `94a2693bdc92edda54fa171d730c71b3b8d8afc2`。AutoUI 分支已无冲突重基到最新 `auto-ui` `master`（`1d9105b4`，3/3 补丁 `range-diff` 等价，HEAD `9eec182ac70163ef087eb2a15786ab9ed135ecf8`），因 `D:/autostack/auto-ui` 主检出正在执行其他会话的构建且与 `ace_back_api.rs` 有未提交改动重叠，按选项 A 暂缓合入 AutoUI；保留 `status: reviewed`（6/7）、`.wt/lang-1299` 与 `D:/autostack/plan-artifacts/plan-1299/`，待 `auto-ui` 落地后统一执行 `T-07` 归档与清理。
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
