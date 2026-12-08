@@ -5,8 +5,8 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 19
-current_step: 14
+plan_revision: 20
+current_step: 15
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r20（T-C04完成，15/24）：完成并独立复审**T-C04**（Linux glibc `dlopen` provider装载、ELF64解析、`auto-lang-ace-host`门面放宽、`ace-m2-build` SDK打包与迁移执行、Unix进程组子进程隔离，分支提交`fe57584519`、设计76 §13）。落地`foreign-contract`/`auto-bindgen` `x86_64-unknown-linux-gnu` + `sysv64`合同校验、`ace-abi`跨平台`inspect_rust_elf_cdylib`与`linux_dl`（`RTLD_NOW | RTLD_LOCAL`、禁止裸相对名隐式搜索、`musl`具名拒绝、`-C strip=debuginfo`对齐Windows `.pdb`体积控制以守住`M2Build` 8 MiB回执预算）、`ace-core/link.rs` `#[cfg(unix)]`进程组隔离（解除了Linux下`rustc`/`cargo`被`ContainmentUnavailable`阻断的缺陷）、`ace-m2-build` Linux `TargetAxis::host()`（修原`env="unix"`为`"gnu"`/`"musl"`）＋`recipe.rs` Unix路径分隔符修复，以及`auto-lang-ace-host` Linux `run_foreign`/`run_console_text`接线。终稿在Windows（`ace-core --lib` 156+1 ignored、`ace-foreign-contract` 60、`auto-bindgen` 27、`ace-abi --lib` 57、`conformance p1007_event` 14、`ace-m2-build` 3+5+10、`auto-lang-ace-host --lib` 6）、WSL `Ubuntu-22.04`（`ace-foreign-contract` 60、`ace-abi` lib 2 + `p1007_linux_provider` 4、`ace-m2-build` lib 3 + `p1007_linux_sdk` 1、`auto-lang-ace-host --lib` 7）及Aunix NixOS VM `visus@192.168.29.131`（预构建`.so` + `p1007_linux_provider` 2/2 0.05s）全部通过；零新增警告与格式漂移；按§4具名登记Aunix无预装`rustc`（走预构建闭包）、`run_sys_script` Win32专属以及Linux `native`/`A2R`缺口。`T-C04`勾选完成（`C01..C04`全部已审）；下一步按r8顺序进`T-C05`（WSL/Humble真实ROS2 `rclrs` provider）。未合并。
 
 2026-12-08 r19（T-C02完成，14/24）：完成并独立复审**T-C02**（外部provider线程经`AceEventHostCtx`/`ace_port_complete`与有界订阅队列异步完成端口，分支提交`9819a78c77`、设计76 §12 `7096987ae7`）。落地中立合同`event_host.rs`（`EVENT_HOST_MAGIC`/`VERSION`、`SubOverflowPolicy`）、`auto-bindgen`事件shim前导（仅对事件manifest发出）、AV `EventSubTable`＋`AV_EVENT_HOSTS`＋`ace_port_complete`导出、A2R `A2xEventHostCtx`＋`A2xSubTable`＋`sched_rt.txt`排空接线，并修复`PortRegistryInner::complete`（事件端口已发布未被`take_event`消费前再次投递判`DropLate`而不覆盖）。关闭`D-1007-07`与C01复审遗留项`F4`（`ctx`不再写死`0`）；同步跨线程回调桥仍具名拒绝（`i64::MIN`）。复审捕获并修复`EventSubTable::push_view`持锁早退`release`隐患，全部8个`.rs`文件0格式漂移、零新增警告，终稿11项全绿：`ace-foreign-contract` 59+3、`auto-bindgen` 26/26、`p1007_event_provider_threads` 5/5、`ace-abi p1007_event` 14/14（含5 AV＋2 A2R真实OS线程cdylib）、`p1007_foreign_views` 7/7、`p1007_foreign_views_a2r` 3/3、`p1007_event_ports` 18/18、`p1007_event_ports_a2r` 12/12、`ace-av-core --lib` 115/115、`ace-a2x-rust --lib` 6/6、`ace-native --lib -- --skip linux_lang` 34/34。`T-C02`勾选完成；下一步按r8顺序进`T-C04`。未合并。
 
@@ -175,7 +177,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-C01 | C/work | C01a结论；r9裁定AV先行（**C01-AV已复审（r16/r17，`c031c21cf8`..`22de3b29de`）；C01-A2R已复审（r17，`5daf0c59f9`..`ff5b996c4a`）；native保持具名缺口**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
 | [x] T-C02 | C/work | C00确认（**AV＋A2R＋真实OS线程cdylib均已独立复审（r19，`9819a78c77`..`7096987ae7`）；跨线程同步回调仍具名拒绝`i64::MIN`**） | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [x] T-C03 | C/work | C00确认（**AV＋A2R均已独立复审（r18，`4a8eeaf9e0`..`a9eebef192`）；native保持`ERR_UNSUPPORTED`具名缺口**） | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
-| [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
+| [x] T-C04 | C/work | C00确认（**WSL＋Aunix VM＋Windows均已独立复审（r20，`fe57584519`）；Aunix无预装`rustc`、`run_sys_script` Win32专属及Linux `native`/`A2R`缺口已具名记账**） | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
 | [ ] T-C05 | C/work | C01–C04 | ROS2 provider面（rclrs接入）与接口生成输入；具体范围以C00设计为准 | AC-C；DP-01 |
 | [ ] T-B01 | B/work | 新授权、M1正式tag/交付、所需967正式来源、C01–C04已审 | 检验Linux自动binding/shim、目标/ABI/资源/callback合同，不手写旁路 | AC-02；V-B01 |
 | [ ] T-B02 | B/work | B01、968/969/978等已交切片 | 真实Auto源接缝与AV/A2R必要路径验证；没有能力不得补进ACE核心绕原owner | AC-02/04；V-B01 |
