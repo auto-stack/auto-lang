@@ -568,6 +568,10 @@ macro_rules! for_each_native {
             (9948, NATIVE_CODE_EDITOR_APE_TASK_RUN, shim_code_editor_ape_task_run, "auto.code_editor.ape_task_run"),
             (9949, NATIVE_CODE_EDITOR_APE_TASK_POLL, shim_code_editor_ape_task_poll, "auto.code_editor.ape_task_poll"),
             (9950, NATIVE_CODE_EDITOR_APE_TASK_CANCEL, shim_code_editor_ape_task_cancel, "auto.code_editor.ape_task_cancel"),
+            // === PLAN-1295: Wave VI Base C viewport syntax/v2, folding/v1, decoration/v1 (9951-9953) ===
+            (9951, NATIVE_CODE_EDITOR_APE_SYNTAX_VIEWPORT, shim_code_editor_ape_syntax_viewport, "auto.code_editor.ape_syntax_viewport"),
+            (9952, NATIVE_CODE_EDITOR_APE_FOLDING, shim_code_editor_ape_folding, "auto.code_editor.ape_folding"),
+            (9953, NATIVE_CODE_EDITOR_APE_DECORATIONS, shim_code_editor_ape_decorations, "auto.code_editor.ape_decorations"),
             // 014 直键入:terminal 键入队列 → 引擎裸写(键盘直键入泵)。
             (2957, NATIVE_TERM_ENGINE_PUMP_INPUT, shim_term_pump_input, "auto.term.engine_pump_input"),
             // 014:几何随动 + 光标格(apply_resize 取注册表待定几何;
@@ -918,6 +922,9 @@ macro_rules! for_each_bigvm_native {
             ("auto.code_editor.ape_task_run", 9948, String),
             ("auto.code_editor.ape_task_poll", 9949, String),
             ("auto.code_editor.ape_task_cancel", 9950, String),
+            ("auto.code_editor.ape_syntax_viewport", 9951, String),
+            ("auto.code_editor.ape_folding", 9952, String),
+            ("auto.code_editor.ape_decorations", 9953, String),
             // === Plan 413 follow-up: console natives (in-app Console panel) ===
             ("auto.console.log", 2916, Bool),
             ("auto.console.lines", 2917, String),
@@ -2155,6 +2162,9 @@ pub const NATIVE_ID_ENTRIES: &[(&str, u16)] = &[
     ("auto.code_editor.ape_task_run", 9948),
     ("auto.code_editor.ape_task_poll", 9949),
     ("auto.code_editor.ape_task_cancel", 9950),
+    ("auto.code_editor.ape_syntax_viewport", 9951),
+    ("auto.code_editor.ape_folding", 9952),
+    ("auto.code_editor.ape_decorations", 9953),
     // Plan 555 T06: 分发组合子（interop.* 限定名 + 裸名别名——裸名
     // resolve_qualified 经 NATIVE_ID_MAP 惰性注册命中）。
     ("interop.obj_get", 1860),
