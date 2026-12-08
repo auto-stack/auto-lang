@@ -86,6 +86,10 @@ pub struct RustFnEntry {
 pub enum RustCompletion {
     Sync,
     Async,
+    /// PLAN-1007 C01: the PROVIDER completes the port from its own
+    /// thread; the source call only starts the job and its result is
+    /// awaited (the calling chain parks, the executor thread does not).
+    Event,
 }
 
 impl RustCompletion {
@@ -149,6 +153,12 @@ pub enum RustParam {
     /// `frame: &F0Frame` — the whole call rides the tag frame (the only
     /// parameter a frame-declared fn may take).
     FrameCall,
+    /// PLAN-1007 C01: the host-owned leading lanes of an event job START —
+    /// `ctx: i64` (the provider instance) and `port: u64` (the completion
+    /// port the provider completes). Legal only as the first two
+    /// parameters of a `complete_event` fn; never source-visible.
+    EventCtx,
+    EventPort,
 }
 
 /// The frozen F0 calling shapes.
@@ -272,13 +282,47 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
         let completion = match a.form.as_str() {
             "complete_sync" => Some(RustCompletion::Sync),
             "complete_async" => Some(RustCompletion::Async),
+            "complete_event" => Some(RustCompletion::Event),
             _ => None,
         };
-        if completion.is_some() && (params != [RustParam::I32] || ret_kind != "i32") {
+        if matches!(
+            completion,
+            Some(RustCompletion::Sync | RustCompletion::Async)
+        ) && (params != [RustParam::I32] || ret_kind != "i32")
+        {
             return Err(err(
                 "rust-import.completion",
                 format!(
                     "fn `{}` needs (i32) -> i32 for a completion port",
+                    a.rust_name
+                ),
+            ));
+        }
+        // PLAN-1007 C01: the event start shape is its own named domain.
+        let host_lanes = params
+            .iter()
+            .filter(|p| matches!(p, RustParam::EventCtx | RustParam::EventPort))
+            .count();
+        if completion == Some(RustCompletion::Event) {
+            let source_args = &params[params.len().min(2)..];
+            let shape_ok = params.first() == Some(&RustParam::EventCtx)
+                && params.get(1) == Some(&RustParam::EventPort)
+                && (1..=4).contains(&source_args.len())
+                && source_args.iter().all(|p| *p == RustParam::I32);
+            if !shape_ok || ret_kind != "i32" {
+                return Err(err(
+                    "rust-import.completion",
+                    format!(
+                        "fn `{}` needs (ctx: i64, port: u64, i32...) -> i32 (1-4 source arguments) for an event port; 0 = accepted, negative = refused",
+                        a.rust_name
+                    ),
+                ));
+            }
+        } else if host_lanes > 0 {
+            return Err(err(
+                "rust-import.domain",
+                format!(
+                    "fn `{}` takes the event host lanes `(ctx: i64, port: u64)` but is not annotated `form=complete_event`",
                     a.rust_name
                 ),
             ));
@@ -289,7 +333,9 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             }
             ("pure", Some("i32"), "i32") => RustFnForm::PureI32,
             ("pure", Some("bool"), "bool") => RustFnForm::PureBool,
-            ("complete_sync" | "complete_async", None, "i32") => RustFnForm::PureI32,
+            ("complete_sync" | "complete_async" | "complete_event", None, "i32") => {
+                RustFnForm::PureI32
+            }
             ("fallible", None, "Option<i32>") => RustFnForm::FallibleI32 { errors: a.errors },
             (form, want, got) => {
                 return Err(err(
@@ -503,7 +549,10 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
                 ),
             ));
         }
-    } else if matches!(form.as_str(), "complete_sync" | "complete_async") {
+    } else if matches!(
+        form.as_str(),
+        "complete_sync" | "complete_async" | "complete_event"
+    ) {
         if owned_type.is_some() || frame.is_some() || ret.is_some() || !errors.is_empty() {
             return Err(err(
                 "rust-import.completion",
@@ -735,6 +784,8 @@ fn require_pub_fn_signature(
             match ty {
                 "i32" => params.push(RustParam::I32),
                 "bool" => params.push(RustParam::Bool),
+                "i64" => params.push(RustParam::EventCtx),
+                "u64" => params.push(RustParam::EventPort),
                 "&F0Callback" => params.push(RustParam::Callback),
                 "String" | "&String" => {
                     return Err(err(
@@ -763,12 +814,30 @@ fn require_pub_fn_signature(
             }
         }
     }
-    if params.len() > 4 {
+    // PLAN-1007 C01: an event start carries two host lanes; they must
+    // lead, exactly once each, and do not count against the frame cap
+    // (import() ties their presence to the `complete_event` form).
+    let host_lanes = params
+        .iter()
+        .filter(|p| matches!(p, RustParam::EventCtx | RustParam::EventPort))
+        .count();
+    if host_lanes > 0
+        && (params.as_slice()[..2] != [RustParam::EventCtx, RustParam::EventPort]
+            || host_lanes != 2)
+    {
+        return Err(err(
+            "rust-import.domain",
+            format!(
+                "fn `{name}`: an event start takes exactly `(ctx: i64, port: u64)` as its first two parameters"
+            ),
+        ));
+    }
+    if params.len() - host_lanes > 4 {
         return Err(err(
             "rust-import.domain",
             format!(
                 "fn `{name}` has {} parameters; the frozen frame caps at 4",
-                params.len()
+                params.len() - host_lanes
             ),
         ));
     }
@@ -891,6 +960,10 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
         out.push_str(CALLBACK_SHIM_PRELUDE);
     }
     for f in &manifest.functions {
+        if f.completion == Some(RustCompletion::Event) {
+            emit_event_fn(&mut out, f);
+            continue;
+        }
         if f.completion.is_some() {
             emit_completion_fn(&mut out, f);
             continue;
@@ -934,6 +1007,9 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 // reach the general frame loop; import() enforces the
                 // single-parameter shape)
                 RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
+                // event starts are emitted by emit_event_fn (they never
+                // reach the general frame loop)
+                RustParam::EventCtx | RustParam::EventPort => {}
                 RustParam::I32 => {
                     if !params_c.is_empty() {
                         params_c.push_str(", ");
@@ -1027,6 +1103,33 @@ fn emit_completion_fn(out: &mut String, f: &RustFnEntry) {
         "#[no_mangle]\npub extern \"C\" fn {export}(input: i32, out: *mut i32) -> i32 {{\n    match std::panic::catch_unwind(|| {name}(input)) {{\n        Ok(value) => {{ unsafe {{ *out = value; }} 0 }}\n        Err(_) => 1,\n    }}\n}}\n\n",
         export = f.export,
         name = f.rust_name,
+    ));
+}
+
+/// PLAN-1007 C01: an event START export. The host registers the port and
+/// hands its id in; the provider keeps it and completes it (exactly once)
+/// from its own thread. The export only starts the job and returns a
+/// status: 0 accepted, negative refused, 1 = the start panicked — a
+/// non-zero status means nobody will complete the port.
+fn emit_event_fn(out: &mut String, f: &RustFnEntry) {
+    let args: Vec<String> = f
+        .params
+        .iter()
+        .skip(2)
+        .enumerate()
+        .map(|(i, _)| format!("a{i}"))
+        .collect();
+    let mut body = String::new();
+    for (i, _) in args.iter().enumerate() {
+        body.push_str(&format!("    let a{i} = unsafe {{ *args.add({i}) }};\n"));
+    }
+    out.push_str(&format!(
+        "#[no_mangle]\npub extern \"C\" fn {export}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {{\n    if argc != {argc} {{ return -1; }}\n{body}    match std::panic::catch_unwind(|| {name}(ctx, port, {call})) {{\n        Ok(status) => status,\n        Err(_) => 1,\n    }}\n}}\n\n",
+        export = f.export,
+        argc = args.len(),
+        body = body,
+        name = f.rust_name,
+        call = args.join(", "),
     ));
 }
 
@@ -1135,8 +1238,14 @@ pub fn to_manual_manifest(
     let mut effects = Vec::new();
     let mut declarations = Vec::new();
     for f in &manifest.functions {
-        let lanes: Vec<ResKind> = f
+        // The event host lanes are the host's, never the source's.
+        let source_params: Vec<RustParam> = f
             .params
+            .iter()
+            .copied()
+            .filter(|p| !matches!(p, RustParam::EventCtx | RustParam::EventPort))
+            .collect();
+        let lanes: Vec<ResKind> = source_params
             .iter()
             .map(|p| match p {
                 RustParam::ViewUtf8 | RustParam::FrameCall => ResKind::ViewText,
@@ -1147,6 +1256,7 @@ pub fn to_manual_manifest(
                     provider: manifest.provider.clone(),
                 },
                 RustParam::Callback => ResKind::Callback { ctx: true },
+                RustParam::EventCtx | RustParam::EventPort => unreachable!("filtered above"),
             })
             .collect();
         let (form, error_model, resource, effect) = match &f.form {
@@ -1204,7 +1314,10 @@ pub fn to_manual_manifest(
             _ => resource,
         };
         functions.push(FnFact {
-            completion: None,
+            // Only the EVENT kind is written: `None` keeps every earlier
+            // manifest's bytes and digest identical.
+            completion: (f.completion == Some(RustCompletion::Event))
+                .then_some(ace_foreign_contract::Completion::Event),
             symbol: f.export.clone(),
             form,
             error_model,
@@ -1640,5 +1753,152 @@ mod frame_shim_prelude_tests {
                 "{low:#x}"
             );
         }
+    }
+}
+
+/// PLAN-1007 T-C01 (C01-AV part 2c): the `complete_event` form.
+#[cfg(test)]
+mod p1007_event_tests {
+    use super::*;
+
+    const HEADER: &str = "//! auto-ffi provider p1007/1 target=x86_64-pc-windows-msvc profile=p.v1
+";
+
+    fn src(fn_src: &str) -> String {
+        format!(
+            "{HEADER}// auto-ffi fn fetch symbol=p1007.fetch.v1 form=complete_event
+{fn_src}
+"
+        )
+    }
+
+    const GOOD: &str = "pub fn fetch(ctx: i64, port: u64, w: i32, h: i32) -> i32 { 0 }";
+
+    #[test]
+    fn event_form_imports_with_its_own_shape() {
+        let m = import(&src(GOOD)).expect("imports");
+        assert_eq!(m.functions.len(), 1);
+        let f = &m.functions[0];
+        assert_eq!(f.completion, Some(RustCompletion::Event));
+        assert!(!f.completion.unwrap().is_async());
+        // The host lanes are never source-visible.
+        assert_eq!(
+            f.params,
+            [
+                RustParam::EventCtx,
+                RustParam::EventPort,
+                RustParam::I32,
+                RustParam::I32
+            ]
+        );
+        let shim = generate_shim(&m);
+        assert!(
+            shim.contains(
+                "pub extern \"C\" fn p1007_fetch_v1(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32"
+            ),
+            "{shim}"
+        );
+        assert!(shim.contains("fetch(ctx, port, a0, a1)"), "{shim}");
+        // The manifest carries the kind; the event lanes are not lanes.
+        let manual = to_manual_manifest(
+            &m,
+            "p1007-review/1",
+            &provider_digest(&src(GOOD)),
+            &shim_digest(&shim),
+        )
+        .expect("manual manifest");
+        let fact = &manual.facts.functions[0];
+        assert_eq!(
+            fact.completion,
+            Some(ace_foreign_contract::Completion::Event)
+        );
+        let sig = fact.resource.as_ref().expect("resource sig");
+        assert_eq!(sig.params, [ResKind::I32, ResKind::I32]);
+    }
+
+    #[test]
+    fn event_form_rejects_shapes_outside_its_domain_by_name() {
+        // a non-i32 source argument
+        let bad_arg = import(&src(
+            "pub fn fetch(ctx: i64, port: u64, flag: bool) -> i32 { 0 }",
+        ))
+        .unwrap_err();
+        assert_eq!(bad_arg.code, "rust-import.completion");
+        // no source argument at all
+        let no_args = import(&src("pub fn fetch(ctx: i64, port: u64) -> i32 { 0 }")).unwrap_err();
+        assert_eq!(no_args.code, "rust-import.completion");
+        // host lanes in the wrong order
+        let swapped = import(&src(
+            "pub fn fetch(port: u64, ctx: i64, w: i32) -> i32 { 0 }",
+        ))
+        .unwrap_err();
+        assert_eq!(swapped.code, "rust-import.domain");
+        // a non-i32 status
+        let bad_ret = import(&src(
+            "pub fn fetch(ctx: i64, port: u64, w: i32) -> bool { true }",
+        ))
+        .unwrap_err();
+        assert!(bad_ret.code.starts_with("rust-import."), "{bad_ret:?}");
+        // an annotation asking for a value out
+        let with_ret = import(&format!(
+            "{HEADER}// auto-ffi fn fetch symbol=p1007.fetch.v1 form=complete_event ret=i32
+{GOOD}
+"
+        ))
+        .unwrap_err();
+        assert_eq!(with_ret.code, "rust-import.completion");
+    }
+
+    #[test]
+    fn host_lanes_need_the_event_form() {
+        // The host lanes in their legal position, under another form.
+        let plain = format!(
+            "{HEADER}// auto-ffi fn fetch symbol=p1007.fetch.v1 form=pure ret=i32
+pub fn fetch(ctx: i64, port: u64, w: i32) -> i32 {{ 0 }}
+"
+        );
+        let err = import(&plain).unwrap_err();
+        assert_eq!(err.code, "rust-import.domain");
+        assert!(err.message.contains("complete_event"), "{}", err.message);
+        // The host lanes out of position are rejected under every form.
+        let misplaced = format!(
+            "{HEADER}// auto-ffi fn fetch symbol=p1007.fetch.v1 form=complete_event
+pub fn fetch(w: i32, ctx: i64, port: u64) -> i32 {{ 0 }}
+"
+        );
+        let err = import(&misplaced).unwrap_err();
+        assert_eq!(err.code, "rust-import.domain");
+        assert!(
+            err.message.contains("first two parameters"),
+            "{}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn earlier_manifests_stay_byte_identical() {
+        // `completion` is written only for the EVENT kind: a provider
+        // without it projects exactly as before.
+        let plain = format!(
+            "{HEADER}// auto-ffi fn size symbol=p1007.size.v1 form=pure ret=i32
+pub fn size(s: &str) -> i32 {{ 0 }}
+"
+        );
+        let m = import(&plain).expect("imports");
+        let shim = generate_shim(&m);
+        let manual = to_manual_manifest(
+            &m,
+            "p1007-review/1",
+            &provider_digest(&plain),
+            &shim_digest(&shim),
+        )
+        .expect("manual manifest");
+        assert!(manual
+            .facts
+            .functions
+            .iter()
+            .all(|f| f.completion.is_none()));
+        let json = serde_json::to_string(&manual.facts.functions[0]).unwrap();
+        assert!(!json.contains("completion"), "{json}");
     }
 }
