@@ -1987,7 +1987,7 @@ fn bind_package_syntax_inner(
                 // PLAN-1095: the node declaration is a domain fact consumed
                 // by the age producer; the package binding skips it (no
                 // ordinary symbol to declare or rewrite).
-                Item::Node(_) => continue,
+                Item::Node(_) | Item::ExternType(_) => continue,
             };
             if all.insert(name.name.clone(), span).is_some()
                 || unit.imports.iter().any(|i| i.bound_name() == name.name)
@@ -2005,7 +2005,7 @@ fn bind_package_syntax_inner(
                 Item::Const(_) => d.consts.insert(name.name, span),
                 Item::Store(_) => d.stores.insert(name.name, span),
                 Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) => unreachable!(),
-                Item::Node(_) => None,
+                Item::Node(_) | Item::ExternType(_) => None,
             };
         }
         decls.insert(key.clone(), d);
@@ -2872,7 +2872,7 @@ fn bind_package_syntax_inner(
                 }
                 // PLAN-1095: a node declaration is allowed in an ordinary
                 // Auto package module (domain fact; no ordinary symbols).
-                Item::Node(_) => {}
+                Item::Node(_) | Item::ExternType(_) => {}
                 Item::Fn(original) => {
                     if admit_meta
                         && crate::source::meta_intrinsic(&original.name.name).is_some()
@@ -7483,7 +7483,7 @@ fn assemble_unit(
         match item {
             // PLAN-967 F0: impl segments never carry the frontdoor item.
             // PLAN-968: nor task declarations (single-module scheduler face).
-            Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) | Item::Node(_) => {}
+            Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) | Item::Node(_) | Item::ExternType(_) => {}
             Item::Fn(f) => {
                 let name = f.name.name.clone();
                 if let Some(req) = unfilled.remove(&name) {
@@ -8489,6 +8489,13 @@ fn shift_item(item: Item, offset: usize) -> Item {
             n.span.start += offset;
             n.span.end += offset;
             Item::Node(n)
+        }
+        Item::ExternType(mut et) => {
+            et.name.span.start += offset;
+            et.name.span.end += offset;
+            et.span.start += offset;
+            et.span.end += offset;
+            Item::ExternType(et)
         }
     }
 }

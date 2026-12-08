@@ -337,6 +337,7 @@ fn decl_facts_of(
             // PLAN-967 F0: the import frontdoor contributes no fn decl.
             Item::UseRs(_) => {}
             Item::UsePy(_) => {}
+            Item::ExternType(_) => {}
             Item::Type(t) => {
                 let shell_end = t
                     .methods

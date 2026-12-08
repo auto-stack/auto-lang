@@ -251,6 +251,12 @@ pub(crate) fn project_program_with_caps(
         .iter()
         .position(|r| r.name == "use-py-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    // PLAN-1307：`extern type <Name>` 项 kind（aggregates/auto/auto-packages）。
+    let extern_type_item_kind = p
+        .rules
+        .iter()
+        .position(|r| r.name == "extern-type-item")
+        .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
     let use_py_mod_tail_kind = p
         .rules
         .iter()
@@ -416,6 +422,8 @@ pub(crate) fn project_program_with_caps(
             || Some(kind) == use_c_item_kind
             // PLAN-1026：py 导入前门也是声明区项（须在 script 前）。
             || Some(kind) == use_py_item_kind
+            // PLAN-1307：`extern type <Name>` 声明前门。
+            || Some(kind) == extern_type_item_kind
             // PLAN-968: `task` declarations are declaration-position items.
             || Some(kind) == k.task_item
             // PLAN-1095: H0 node declarations are declaration-position items
@@ -648,6 +656,22 @@ pub(crate) fn project_program_with_caps(
                     members,
                     span,
                 }));
+            } else if Some(kind) == extern_type_item_kind {
+                if let (Some(kw_leaf), Some(name_leaf)) = (
+                    eng.cx.field_child(node, "kw"),
+                    eng.cx.field_child(node, "name"),
+                ) {
+                    let kw_span = eng.cx.span_of(kw_leaf);
+                    let name = ident_of(&mut eng.cx, name_leaf);
+                    let span = Span {
+                        start: kw_span.start,
+                        end: name.span.end,
+                    };
+                    items.push(Item::ExternType(crate::source::ast::ExternTypeItem {
+                        name,
+                        span,
+                    }));
+                }
             } else if Some(kind) == k.spec_item {
                 // PLAN-963（T-03）：spec 声明——只进投影侧表，不产出 Item。
                 specs.push(eng.run_spec_item(node));
@@ -18231,7 +18255,7 @@ impl GenericExpand {
             }
             // PLAN-1095: the node declaration body was consumed at parse
             // time; it carries no ordinary expressions to rewrite.
-            Item::Node(_) => {}
+            Item::Node(_) | Item::ExternType(_) => {}
         }
     }
 

@@ -1973,13 +1973,37 @@ pub fn build_c_dll_with(
     )
     .map_err(|e| format!("stage provider.h: {e}"))?;
     let dll_name = format!("{}_provider", provider.manifest.provider);
-    let mut def = format!("LIBRARY {dll_name}\nEXPORTS\n");
+    let dll_name = format!("{dll_name}");
+    let mut exports = std::collections::BTreeSet::<String>::new();
     for f in &provider.manifest.facts.functions {
-        def.push_str(&format!(
-            "  {}
-",
-            f.symbol
-        ));
+        exports.insert(f.symbol.clone());
+        if let Some(sig) = &f.resource {
+            for p in &sig.params {
+                if let ace_foreign_contract::resource::ResKind::TypedHandle { def, .. } = p {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+            }
+            match &sig.form {
+                ace_foreign_contract::resource::ResourceForm::Pure {
+                    ret: ace_foreign_contract::resource::ResOut::TypedHandle(def),
+                }
+                | ace_foreign_contract::resource::ResourceForm::Fallible {
+                    out: Some(ace_foreign_contract::resource::ResOut::TypedHandle(def)),
+                    ..
+                } => {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut def = format!("LIBRARY {dll_name}\nEXPORTS\n");
+    for sym in exports {
+        def.push_str(&format!("  {sym}\n"));
     }
     def.push_str("  ace_foreign_fail\n");
     std::fs::write(dir.join("exports.def"), def).map_err(|e| e.to_string())?;
@@ -2450,6 +2474,35 @@ pub fn open_delivered_avc_session(
     let mut table = ForeignStubTable::new(generation);
 
     for decl in admitted.source_declarations_ref() {
+        if let Some(res) = decl.resource() {
+            for p in &res.params {
+                if let ResKind::TypedHandle { def, .. } = p {
+                    if let Some(ds) = &def.drop_symbol {
+                        let dptr = library
+                            .symbol(ds)
+                            .ok_or_else(|| format!("avc.export-missing: `{ds}`"))?;
+                        table.register_symbol(&provider.manifest.provider, ds, dptr as usize);
+                    }
+                }
+            }
+            match &res.form {
+                ResourceForm::Pure {
+                    ret: ResOut::TypedHandle(def),
+                }
+                | ResourceForm::Fallible {
+                    out: Some(ResOut::TypedHandle(def)),
+                    ..
+                } => {
+                    if let Some(ds) = &def.drop_symbol {
+                        let dptr = library
+                            .symbol(ds)
+                            .ok_or_else(|| format!("avc.export-missing: `{ds}`"))?;
+                        table.register_symbol(&provider.manifest.provider, ds, dptr as usize);
+                    }
+                }
+                _ => {}
+            }
+        }
         let symbol = decl.function.symbol.as_str();
         let ptr = library
             .symbol(symbol)

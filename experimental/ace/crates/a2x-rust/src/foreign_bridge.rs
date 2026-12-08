@@ -34,7 +34,8 @@ fn map_out(out: &ResOut) -> (&'static str, OutMap) {
         | ResOut::OwnedStr
         | ResOut::OwnedBytes
         | ResOut::RecVal(_)
-        | ResOut::CEnum(_) => ("", OutMap::Unsupported),
+        | ResOut::CEnum(_)
+        | ResOut::TypedHandle(_) => ("", OutMap::Unsupported),
     }
 }
 

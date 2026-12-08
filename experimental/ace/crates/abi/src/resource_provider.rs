@@ -71,6 +71,8 @@ fn resource_fn(
             wide_scalars: false,
             owned_bytes: false,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         }),
     }
 }

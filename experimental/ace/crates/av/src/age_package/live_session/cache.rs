@@ -28,6 +28,7 @@ use ace_av_core::contract::{
 };
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::mir::{
+    ExternHandleRef,
     FnSig, ListTypeRef, MirFieldDef, MirGlobal, MirModule, MirType, OwnerScope, RecordTypeRef,
     VariantArm, VariantTypeRef,
 };
@@ -222,6 +223,7 @@ enum MirTypeDto {
     Dyn,
     Nil,
     Object { elem: u32 },
+    ExternHandle { owner_module: String, name: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -479,6 +481,10 @@ fn mir_type_to_dto(ty: &MirType) -> MirTypeDto {
         MirType::Dyn => MirTypeDto::Dyn,
         MirType::Nil => MirTypeDto::Nil,
         MirType::Object { elem } => MirTypeDto::Object { elem: *elem },
+        MirType::ExternHandle(h) => MirTypeDto::ExternHandle {
+            owner_module: h.owner_module.clone(),
+            name: h.name.clone(),
+        },
     }
 }
 
@@ -547,6 +553,9 @@ fn mir_type_from_dto(dto: MirTypeDto) -> MirType {
         MirTypeDto::Dyn => MirType::Dyn,
         MirTypeDto::Nil => MirType::Nil,
         MirTypeDto::Object { elem } => MirType::Object { elem },
+        MirTypeDto::ExternHandle { owner_module, name } => {
+            MirType::ExternHandle(ExternHandleRef { owner_module, name })
+        }
     }
 }
 

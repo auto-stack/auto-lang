@@ -394,6 +394,12 @@ pub enum ResKind {
     },
     /// PLAN-1306 (`FFI-2A`): C `enum` / bitflags (`i32` or `u32`).
     CEnum(CEnumDef),
+    /// PLAN-1307 (`FFI-2B`): nominal typed opaque handle with optional RAII deleter.
+    TypedHandle {
+        def: OpaqueHandleDef,
+        #[serde(default)]
+        consume: bool,
+    },
     /// Opaque handle owned by `provider` (physical i64).
     Handle {
         provider: String,
@@ -426,6 +432,12 @@ impl ResKind {
             ResKind::RecVal(def) => format!("recval:{}", def.name),
             ResKind::RecPtr { def, role } => format!("recptr:{}.{}", def.name, role.spell()),
             ResKind::CEnum(def) => format!("enum:{}", def.name),
+            ResKind::TypedHandle { def, consume } => format!(
+                "handle:{}.{}{}",
+                def.provider,
+                def.name,
+                if *consume { ".consume" } else { "" }
+            ),
             ResKind::Handle { provider } => format!("handle:{provider}"),
             ResKind::Callback { ctx } => {
                 format!("callback:{}", if *ctx { "ctx" } else { "noctx" })
@@ -450,6 +462,7 @@ impl ResKind {
             | ResKind::RecVal(_)
             | ResKind::RecPtr { .. }
             | ResKind::CEnum(_)
+            | ResKind::TypedHandle { .. }
             | ResKind::Handle { .. } => 1,
             ResKind::ViewText
             | ResKind::ViewBytes
@@ -463,6 +476,67 @@ impl ResKind {
             self,
             ResKind::Rec { role: r, .. } | ResKind::RecPtr { role: r, .. } if *r == role
         )
+    }
+}
+
+/// PLAN-1307 (`FFI-2B`): nominal opaque handle metadata for compile-time
+/// type safety and automatic RAII scope-exit destruction.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpaqueHandleDef {
+    pub name: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_symbol: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_returns_i32: bool,
+}
+
+impl OpaqueHandleDef {
+    pub fn validate(&self) -> Result<(), String> {
+        if !ident(&self.name) {
+            return Err(format!(
+                "opaque handle name '{}' must be an identifier",
+                self.name
+            ));
+        }
+        if !ident(&self.provider) {
+            return Err(format!(
+                "opaque handle '{}' provider '{}' must be an identifier",
+                self.name, self.provider
+            ));
+        }
+        if let Some(ds) = &self.drop_symbol {
+            if ds.is_empty()
+                || ds.contains(char::is_whitespace)
+                || !ds
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'))
+            {
+                return Err(format!(
+                    "opaque handle '{}' drop_symbol '{}' is invalid",
+                    self.name, ds
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// PLAN-1307 (`FFI-2B`): structured error return mapping (`Result<T, i32>` or `Option<T>`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum StructuredReturn {
+    ResultI32,
+    Option,
+}
+
+impl StructuredReturn {
+    pub fn spell(self) -> &'static str {
+        match self {
+            StructuredReturn::ResultI32 => "result_i32",
+            StructuredReturn::Option => "option",
+        }
     }
 }
 
@@ -490,6 +564,8 @@ pub enum ResOut {
     RecVal(CStructDef),
     /// PLAN-1306 (`FFI-2A`): C `enum` / bitflags return (`i32` or `u32`).
     CEnum(CEnumDef),
+    /// PLAN-1307 (`FFI-2B`): nominal typed opaque handle return.
+    TypedHandle(OpaqueHandleDef),
     Handle {
         provider: String,
     },
@@ -511,6 +587,7 @@ impl ResOut {
             ResOut::OwnedBytes => "owned Bytes".into(),
             ResOut::RecVal(def) => format!("recval:{}", def.name),
             ResOut::CEnum(def) => format!("enum:{}", def.name),
+            ResOut::TypedHandle(def) => format!("handle:{}.{}", def.provider, def.name),
             ResOut::Handle { provider } => format!("handle:{provider}"),
         }
     }
@@ -576,6 +653,14 @@ pub struct ResourceSig {
     /// and `enum` (`CEnum`) cross-boundary interop. Absent = false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repr_c: bool,
+    /// PLAN-1307 (`FFI-2B`): enables nominal `TypedHandle` opaque resources with
+    /// automatic RAII scope-exit destruction. Absent = false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub typed_handles: bool,
+    /// PLAN-1307 (`FFI-2B`): promotes foreign status / null-handle returns to
+    /// `Result<T, i32>` or `Option<T>`. Absent = None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_error: Option<StructuredReturn>,
 }
 
 impl ResourceSig {
@@ -699,6 +784,15 @@ impl ResourceSig {
                     }
                     def.validate()?;
                 }
+                ResKind::TypedHandle { def, .. } => {
+                    if !self.typed_handles {
+                        return Err(format!(
+                            "resource.params[{i}]: typed handle `{}` requires typed_handles (FFI-2B)",
+                            def.name
+                        ));
+                    }
+                    def.validate()?;
+                }
                 ResKind::Handle { provider } => {
                     if !ident(provider) {
                         return Err(format!(
@@ -770,6 +864,15 @@ impl ResourceSig {
                         }
                         def.validate()?;
                     }
+                    ResOut::TypedHandle(def) => {
+                        if !self.typed_handles {
+                            return Err(format!(
+                                "resource.ret: typed handle `{}` requires typed_handles (FFI-2B)",
+                                def.name
+                            ));
+                        }
+                        def.validate()?;
+                    }
                     ResOut::Handle { provider } => {
                         if !ident(provider) {
                             return Err(
@@ -824,6 +927,15 @@ impl ResourceSig {
                         }
                         def.validate()?;
                     }
+                    if let ResOut::TypedHandle(def) = o {
+                        if !self.typed_handles {
+                            return Err(format!(
+                                "resource.out: typed handle `{}` requires typed_handles (FFI-2B)",
+                                def.name
+                            ));
+                        }
+                        def.validate()?;
+                    }
                     if matches!(o, ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char)
                         && !self.wide_scalars
                     {
@@ -850,6 +962,31 @@ impl ResourceSig {
                          promise failure atomicity (caller bytes unchanged on failure)"
                             .into(),
                     );
+                }
+            }
+        }
+        if let Some(sr) = self.structured_error {
+            match sr {
+                StructuredReturn::ResultI32 => {
+                    if !matches!(self.form, ResourceForm::Fallible { .. }) {
+                        return Err(
+                            "resource.structured_error: ResultI32 requires a Fallible form".into(),
+                        );
+                    }
+                }
+                StructuredReturn::Option => {
+                    let ok = matches!(
+                        &self.form,
+                        ResourceForm::Fallible { out: Some(_), .. }
+                            | ResourceForm::Pure {
+                                ret: ResOut::TypedHandle(_)
+                            }
+                    );
+                    if !ok {
+                        return Err(
+                            "resource.structured_error: Option requires Fallible { out: Some(_) } or Pure { ret: TypedHandle }".into(),
+                        );
+                    }
                 }
             }
         }
@@ -881,10 +1018,17 @@ impl ResourceSig {
             .collect::<Vec<_>>()
             .join(",");
         match &self.form {
-            ResourceForm::Pure { ret } => format!("pure({params})->{}", ret.spell()),
-            ResourceForm::Fallible { out, .. } => match out {
-                None => format!("fallible({params})->status"),
-                Some(o) => format!("fallible({params})->status,out {}", o.spell()),
+            ResourceForm::Pure { ret } => match self.structured_error {
+                Some(sr) => format!("pure({params})->{}<{}>", sr.spell(), ret.spell()),
+                None => format!("pure({params})->{}", ret.spell()),
+            },
+            ResourceForm::Fallible { out, .. } => match (out, self.structured_error) {
+                (None, Some(sr)) => format!("fallible({params})->{}", sr.spell()),
+                (None, None) => format!("fallible({params})->status"),
+                (Some(o), Some(sr)) => {
+                    format!("fallible({params})->{}<{}>", sr.spell(), o.spell())
+                }
+                (Some(o), None) => format!("fallible({params})->status,out {}", o.spell()),
             },
         }
     }
@@ -920,6 +1064,8 @@ mod tests {
             wide_scalars: false,
             owned_bytes: false,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         }
     }
 
@@ -1235,5 +1381,37 @@ mod tests {
         let mut t = s.clone();
         t.typed_peer = true;
         assert!(serde_json::to_string(&t).unwrap().contains("typed_peer"));
+    }
+
+    #[test]
+    fn typed_handle_and_structured_error_validation_and_wire() {
+        let hdef = OpaqueHandleDef {
+            name: "FileHandle".into(),
+            provider: "p1307_c".into(),
+            drop_symbol: Some("c_file_close".into()),
+            drop_returns_i32: true,
+        };
+        let mut s = sig(
+            vec![ResKind::TypedHandle {
+                def: hdef.clone(),
+                consume: false,
+            }],
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::TypedHandle(hdef.clone())),
+            },
+        );
+        assert!(s.validate().unwrap_err().contains("typed_handles"));
+        s.typed_handles = true;
+        s.structured_error = Some(StructuredReturn::ResultI32);
+        assert!(s.validate().is_ok());
+
+        // Legacy wire omits typed_handles and structured_error when off.
+        let leg = sig(
+            vec![ResKind::I32],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        let j = serde_json::to_string(&leg).unwrap();
+        assert!(!j.contains("typed_handles") && !j.contains("structured_error"));
     }
 }

@@ -455,11 +455,13 @@ fn check_expr(
                     // special case). Record/callback shapes were admitted
                     // by the signature pass; here only the per-argument
                     // type, borrow mode and move rules are checked.
-                    let sig = match crate::foreign_resources::source_sig_readonly_with_lists(
+                    let sig = match crate::foreign_resources::source_sig_readonly_full(
                         d,
                         &program.records,
+                        &program.extern_handles,
                         &program.function_types,
                         Some(&program.lists),
+                        Some(&program.variants),
                     ) {
                         Ok(s) => s,
                         Err((code, message)) => {
@@ -503,13 +505,19 @@ fn check_expr(
                             // provider handle lane (plan §5.2 move point).
                             let is_handle = matches!(
                                 crate::foreign_resources::param_kind(d, pos),
-                                Some(ace_foreign_contract::resource::ResKind::Handle { .. })
+                                Some(
+                                    ace_foreign_contract::resource::ResKind::Handle { .. }
+                                        | ace_foreign_contract::resource::ResKind::TypedHandle {
+                                            consume: true,
+                                            ..
+                                        }
+                                )
                             );
                             if !is_handle {
                                 diags.push(Diagnostic::new(
                                     Stage::Verify,
                                     "source.foreign-mode",
-                                    "only a foreign handle argument can be moved",
+                                    "only a consuming foreign handle argument can be moved",
                                     a.value.span,
                                 ));
                             }

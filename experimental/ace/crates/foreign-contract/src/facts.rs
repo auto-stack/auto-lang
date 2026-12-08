@@ -495,6 +495,8 @@ mod tests {
             wide_scalars: false,
             owned_bytes: false,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         });
         // missing foreign.resource capability -> named reject
         let e = f.validate().unwrap_err();

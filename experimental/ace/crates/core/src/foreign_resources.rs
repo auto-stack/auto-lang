@@ -36,9 +36,13 @@
 //! `bool`); wide physical lanes are checked-converted by the bridge.
 
 use crate::hir;
-use crate::source::resolve::{ClosureFnType, ResolvedRecord, VT};
+use crate::source::resolve::{
+    ClosureFnType, ResolvedExternHandle, ResolvedRecord, ResolvedVariant, VT,
+};
 use ace_foreign_contract::manual::{SourceDecl, SourceResultKind};
-use ace_foreign_contract::resource::{CFieldType, CStructDef, FieldKind, ResKind, ViewRole};
+use ace_foreign_contract::resource::{
+    CFieldType, CStructDef, FieldKind, ResKind, ResOut, ResourceForm, StructuredReturn, ViewRole,
+};
 
 /// Diagnostic code for resource-declaration/source mismatches.
 pub const CODE_RECORD: &str = "source.foreign.record";
@@ -55,6 +59,8 @@ pub struct ForeignSourceSig {
     /// (`Rec{role: Mut | Out}`). Scalar/view/handle/callback params are
     /// `false`.
     pub mut_params: Vec<bool>,
+    /// PLAN-1307 (`FFI-2B`): per-param move-out flag for `TypedHandle { consume: true }`.
+    pub consume_params: Vec<bool>,
     pub result: VT,
 }
 
@@ -239,11 +245,148 @@ pub fn cstruct_record_index(
     Ok(i)
 }
 
+fn extern_handle_index(
+    name: &str,
+    extern_handles: &[ResolvedExternHandle],
+) -> Result<usize, (&'static str, String)> {
+    extern_handles
+        .iter()
+        .position(|h| h.name == name)
+        .ok_or_else(|| {
+            (
+                CODE_RECORD,
+                format!("foreign typed handle `{name}` names no `extern type` in this module"),
+            )
+        })
+}
+
+fn inner_res_out_vt(
+    out: &ResOut,
+    res: &ace_foreign_contract::resource::ResourceSig,
+    records: &[ResolvedRecord],
+    extern_handles: &[ResolvedExternHandle],
+    mut lists: Option<&mut Vec<VT>>,
+    ro_lists: Option<&[VT]>,
+) -> Result<VT, (&'static str, String)> {
+    Ok(match out {
+        ResOut::OwnedStr if res.owned_bytes => VT::StrOwned,
+        ResOut::OwnedBytes if res.owned_bytes => {
+            if let Some(ref mut list_tbl) = lists {
+                intern_u8_list(list_tbl)
+            } else if let Some(list_tbl) = ro_lists {
+                lookup_u8_list(list_tbl)?
+            } else {
+                return Err((
+                    CODE_PROFILE_SUBSET,
+                    "foreign Bytes return requires a collections profile".into(),
+                ));
+            }
+        }
+        ResOut::RecVal(def) => {
+            let lslice = lists.as_deref().map(|v| v.as_slice()).or(ro_lists);
+            VT::Rec(cstruct_record_index(def, records, lslice)?)
+        }
+        ResOut::CEnum(e) => {
+            if e.unsigned {
+                VT::U32
+            } else {
+                VT::I32
+            }
+        }
+        ResOut::TypedHandle(def) => {
+            if !res.typed_handles {
+                return Err((
+                    CODE_SHAPE,
+                    "foreign typed handle return requires `typed_handles`".into(),
+                ));
+            }
+            VT::ExternHandle(extern_handle_index(&def.name, extern_handles)?)
+        }
+        ResOut::Bool => VT::Bool,
+        ResOut::U32 if res.wide_scalars => VT::U32,
+        ResOut::I64 if res.wide_scalars => VT::I64,
+        ResOut::U64 if res.wide_scalars => VT::U64,
+        ResOut::F32 if res.wide_scalars => VT::F32,
+        ResOut::F64 if res.wide_scalars => VT::F64,
+        ResOut::Char if res.wide_scalars => VT::Char,
+        ResOut::Void if res.wide_scalars => VT::Unit,
+        _ => VT::I32,
+    })
+}
+
+fn resolve_structured_variant(
+    name: &str,
+    arms: Vec<(String, Option<VT>)>,
+    variants: Option<&mut Vec<ResolvedVariant>>,
+    ro_variants: Option<&[ResolvedVariant]>,
+) -> Result<VT, (&'static str, String)> {
+    if let Some(vars) = variants {
+        if let Some(i) = vars.iter().position(|v| v.name == name && v.arms == arms) {
+            return Ok(VT::Variant(i));
+        }
+        let i = vars.len();
+        vars.push(ResolvedVariant {
+            name: name.to_string(),
+            name_span: crate::atom_text::Span { start: 0, end: 0 },
+            methods: Vec::new(),
+            arms,
+        });
+        return Ok(VT::Variant(i));
+    }
+    let Some(vars) = ro_variants else {
+        return Err((
+            CODE_PROFILE_SUBSET,
+            "foreign Result/Option return requires a collections profile".into(),
+        ));
+    };
+    vars.iter()
+        .position(|v| v.name == name && v.arms == arms)
+        .map(VT::Variant)
+        .ok_or_else(|| {
+            (
+                CODE_SHAPE,
+                format!("foreign `{name}` variant shape is not interned"),
+            )
+        })
+}
+
 fn result_vt_with(
     decl: &SourceDecl,
     records: &[ResolvedRecord],
+    extern_handles: &[ResolvedExternHandle],
     lists: Option<&mut Vec<VT>>,
+    variants: Option<&mut Vec<ResolvedVariant>>,
 ) -> Result<VT, (&'static str, String)> {
+    if let Some(res) = decl.resource() {
+        if let Some(sr) = res.structured_error {
+            if lists.is_none() {
+                return Err((
+                    CODE_PROFILE_SUBSET,
+                    "foreign Result/Option return requires a collections profile".into(),
+                ));
+            }
+            let ok_vt = match &res.form {
+                ResourceForm::Pure { ret } | ResourceForm::Fallible { out: Some(ret), .. } => {
+                    inner_res_out_vt(ret, res, records, extern_handles, lists, None)?
+                }
+                ResourceForm::Fallible { out: None, .. } => VT::I32,
+            };
+            let (name, arms) = match sr {
+                StructuredReturn::ResultI32 => (
+                    "Result",
+                    vec![
+                        ("Ok".to_string(), Some(ok_vt)),
+                        ("Err".to_string(), Some(VT::I32)),
+                    ],
+                ),
+                StructuredReturn::Option => (
+                    "Option",
+                    vec![("Some".to_string(), Some(ok_vt)), ("None".to_string(), None)],
+                ),
+            };
+            return resolve_structured_variant(name, arms, variants, None);
+        }
+    }
     Ok(match decl.source_result_kind() {
         SourceResultKind::Bool => VT::Bool,
         SourceResultKind::I32 => VT::I32,
@@ -272,11 +415,11 @@ fn result_vt_with(
                 ));
             };
             let def = match &res.form {
-                ace_foreign_contract::resource::ResourceForm::Pure {
-                    ret: ace_foreign_contract::resource::ResOut::RecVal(d),
+                ResourceForm::Pure {
+                    ret: ResOut::RecVal(d),
                 }
-                | ace_foreign_contract::resource::ResourceForm::Fallible {
-                    out: Some(ace_foreign_contract::resource::ResOut::RecVal(d)),
+                | ResourceForm::Fallible {
+                    out: Some(ResOut::RecVal(d)),
                     ..
                 } => d,
                 _ => {
@@ -286,7 +429,41 @@ fn result_vt_with(
                     ));
                 }
             };
-            VT::Rec(cstruct_record_index(def, records, lists.as_deref().map(|v| v.as_slice()))?)
+            VT::Rec(cstruct_record_index(
+                def,
+                records,
+                lists.as_deref().map(|v| v.as_slice()),
+            )?)
+        }
+        SourceResultKind::TypedHandle => {
+            let Some(res) = decl.resource() else {
+                return Err((
+                    CODE_SHAPE,
+                    "foreign handle return requires a resource signature".into(),
+                ));
+            };
+            let def = match &res.form {
+                ResourceForm::Pure {
+                    ret: ResOut::TypedHandle(d),
+                }
+                | ResourceForm::Fallible {
+                    out: Some(ResOut::TypedHandle(d)),
+                    ..
+                } => d,
+                _ => {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign handle return missing TypedHandle outcome".into(),
+                    ));
+                }
+            };
+            VT::ExternHandle(extern_handle_index(&def.name, extern_handles)?)
+        }
+        SourceResultKind::ResultI32 | SourceResultKind::Option => {
+            return Err((
+                CODE_SHAPE,
+                "structured Result/Option requires resource signature".into(),
+            ));
         }
         // Not reachable for admitted source declarations (exactly one
         // value out is required); defensively spelled as the status lane.
@@ -297,8 +474,34 @@ fn result_vt_with(
 fn result_vt_readonly(
     decl: &SourceDecl,
     records: &[ResolvedRecord],
+    extern_handles: &[ResolvedExternHandle],
     lists: Option<&[VT]>,
+    variants: Option<&[ResolvedVariant]>,
 ) -> Result<VT, (&'static str, String)> {
+    if let Some(res) = decl.resource() {
+        if let Some(sr) = res.structured_error {
+            let ok_vt = match &res.form {
+                ResourceForm::Pure { ret } | ResourceForm::Fallible { out: Some(ret), .. } => {
+                    inner_res_out_vt(ret, res, records, extern_handles, None, lists)?
+                }
+                ResourceForm::Fallible { out: None, .. } => VT::I32,
+            };
+            let (name, arms) = match sr {
+                StructuredReturn::ResultI32 => (
+                    "Result",
+                    vec![
+                        ("Ok".to_string(), Some(ok_vt)),
+                        ("Err".to_string(), Some(VT::I32)),
+                    ],
+                ),
+                StructuredReturn::Option => (
+                    "Option",
+                    vec![("Some".to_string(), Some(ok_vt)), ("None".to_string(), None)],
+                ),
+            };
+            return resolve_structured_variant(name, arms, None, variants);
+        }
+    }
     Ok(match decl.source_result_kind() {
         SourceResultKind::Bool => VT::Bool,
         SourceResultKind::I32 => VT::I32,
@@ -327,11 +530,11 @@ fn result_vt_readonly(
                 ));
             };
             let def = match &res.form {
-                ace_foreign_contract::resource::ResourceForm::Pure {
-                    ret: ace_foreign_contract::resource::ResOut::RecVal(d),
+                ResourceForm::Pure {
+                    ret: ResOut::RecVal(d),
                 }
-                | ace_foreign_contract::resource::ResourceForm::Fallible {
-                    out: Some(ace_foreign_contract::resource::ResOut::RecVal(d)),
+                | ResourceForm::Fallible {
+                    out: Some(ResOut::RecVal(d)),
                     ..
                 } => d,
                 _ => {
@@ -342,6 +545,36 @@ fn result_vt_readonly(
                 }
             };
             VT::Rec(cstruct_record_index(def, records, lists)?)
+        }
+        SourceResultKind::TypedHandle => {
+            let Some(res) = decl.resource() else {
+                return Err((
+                    CODE_SHAPE,
+                    "foreign handle return requires a resource signature".into(),
+                ));
+            };
+            let def = match &res.form {
+                ResourceForm::Pure {
+                    ret: ResOut::TypedHandle(d),
+                }
+                | ResourceForm::Fallible {
+                    out: Some(ResOut::TypedHandle(d)),
+                    ..
+                } => d,
+                _ => {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign handle return missing TypedHandle outcome".into(),
+                    ));
+                }
+            };
+            VT::ExternHandle(extern_handle_index(&def.name, extern_handles)?)
+        }
+        SourceResultKind::ResultI32 | SourceResultKind::Option => {
+            return Err((
+                CODE_SHAPE,
+                "structured Result/Option requires resource signature".into(),
+            ));
         }
         SourceResultKind::UnitStatus => VT::I32,
     })
@@ -373,18 +606,30 @@ pub fn source_sig_with_lists(
     decl: &SourceDecl,
     records: &[ResolvedRecord],
     function_types: &mut Vec<ClosureFnType>,
+    lists: Option<&mut Vec<VT>>,
+) -> Result<ForeignSourceSig, (&'static str, String)> {
+    source_sig_full(decl, records, &[], function_types, lists, None)
+}
+
+pub fn source_sig_full(
+    decl: &SourceDecl,
+    records: &[ResolvedRecord],
+    extern_handles: &[ResolvedExternHandle],
+    function_types: &mut Vec<ClosureFnType>,
     mut lists: Option<&mut Vec<VT>>,
+    variants: Option<&mut Vec<ResolvedVariant>>,
 ) -> Result<ForeignSourceSig, (&'static str, String)> {
     let Some(res) = decl.resource() else {
         return Ok(scalar_sig(decl));
     };
     let mut params = Vec::with_capacity(res.params.len());
     let mut mut_params = Vec::with_capacity(res.params.len());
+    let mut consume_params = Vec::with_capacity(res.params.len());
     for p in &res.params {
-        let (vt, is_mut) = match p {
-            ResKind::I32 => (VT::I32, false),
-            ResKind::Bool => (VT::Bool, false),
-            ResKind::ViewText => (VT::Str, false),
+        let (vt, is_mut, is_consume) = match p {
+            ResKind::I32 => (VT::I32, false, false),
+            ResKind::Bool => (VT::Bool, false, false),
+            ResKind::ViewText => (VT::Str, false, false),
             ResKind::ViewBytes => {
                 if !res.owned_bytes {
                     return Err((
@@ -398,12 +643,13 @@ pub fn source_sig_with_lists(
                         "foreign bytes view requires a collections profile".into(),
                     ));
                 };
-                (intern_u8_list(list_tbl), false)
+                (intern_u8_list(list_tbl), false, false)
             }
-            ResKind::OutBytes => (VT::I32, false),
+            ResKind::OutBytes => (VT::I32, false, false),
             ResKind::Rec { rec, fields, role } => (
                 VT::Rec(record_index(rec, fields, records)?),
                 matches!(role, ViewRole::Mut | ViewRole::Out),
+                false,
             ),
             ResKind::RecVal(def) => {
                 if !res.repr_c {
@@ -413,7 +659,11 @@ pub fn source_sig_with_lists(
                     ));
                 }
                 let ro_lists = lists.as_deref().map(|v| v.as_slice());
-                (VT::Rec(cstruct_record_index(def, records, ro_lists)?), false)
+                (
+                    VT::Rec(cstruct_record_index(def, records, ro_lists)?),
+                    false,
+                    false,
+                )
             }
             ResKind::RecPtr { def, role } => {
                 if !res.repr_c {
@@ -426,6 +676,7 @@ pub fn source_sig_with_lists(
                 (
                     VT::Rec(cstruct_record_index(def, records, ro_lists)?),
                     matches!(role, ViewRole::Mut | ViewRole::Out),
+                    false,
                 )
             }
             ResKind::CEnum(def) => {
@@ -435,9 +686,26 @@ pub fn source_sig_with_lists(
                         "foreign C enum lane requires `repr_c`".into(),
                     ));
                 }
-                (if def.unsigned { VT::U32 } else { VT::I32 }, false)
+                (
+                    if def.unsigned { VT::U32 } else { VT::I32 },
+                    false,
+                    false,
+                )
             }
-            ResKind::Handle { .. } => (VT::I32, false),
+            ResKind::TypedHandle { def, consume } => {
+                if !res.typed_handles {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign typed handle lane requires `typed_handles`".into(),
+                    ));
+                }
+                (
+                    VT::ExternHandle(extern_handle_index(&def.name, extern_handles)?),
+                    false,
+                    *consume,
+                )
+            }
+            ResKind::Handle { .. } => (VT::I32, false, false),
             // PLAN-939 S07: typed-peer-only wide lanes have NO checked
             // source mapping (the contract validator rejects them for
             // source sigs; this arm keeps the core authority exhaustive).
@@ -447,9 +715,14 @@ pub fn source_sig_with_lists(
                     "typed-peer-only resource lane has no checked-source mapping".into(),
                 ));
             }
-            ResKind::I64 | ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
+            ResKind::I64
+            | ResKind::U32
+            | ResKind::U64
+            | ResKind::F32
+            | ResKind::F64
+            | ResKind::Char => {
                 if res.wide_scalars {
-                    (wide_scalar_param_vt(p).expect("wide scalar vt"), false)
+                    (wide_scalar_param_vt(p).expect("wide scalar vt"), false, false)
                 } else {
                     return Err((
                         CODE_SHAPE,
@@ -466,16 +739,18 @@ pub fn source_sig_with_lists(
                         function_types.len() - 1
                     }
                 };
-                (VT::Function(idx), false)
+                (VT::Function(idx), false, false)
             }
         };
         params.push(vt);
         mut_params.push(is_mut);
+        consume_params.push(is_consume);
     }
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt_with(decl, records, lists)?,
+        consume_params,
+        result: result_vt_with(decl, records, extern_handles, lists, variants)?,
     })
 }
 
@@ -505,16 +780,28 @@ pub fn source_sig_readonly_with_lists(
     function_types: &[ClosureFnType],
     lists: Option<&[VT]>,
 ) -> Result<ForeignSourceSig, (&'static str, String)> {
+    source_sig_readonly_full(decl, records, &[], function_types, lists, None)
+}
+
+pub fn source_sig_readonly_full(
+    decl: &SourceDecl,
+    records: &[ResolvedRecord],
+    extern_handles: &[ResolvedExternHandle],
+    function_types: &[ClosureFnType],
+    lists: Option<&[VT]>,
+    variants: Option<&[ResolvedVariant]>,
+) -> Result<ForeignSourceSig, (&'static str, String)> {
     let Some(res) = decl.resource() else {
         return Ok(scalar_sig(decl));
     };
     let mut params = Vec::with_capacity(res.params.len());
     let mut mut_params = Vec::with_capacity(res.params.len());
+    let mut consume_params = Vec::with_capacity(res.params.len());
     for p in &res.params {
-        let (vt, is_mut) = match p {
-            ResKind::I32 => (VT::I32, false),
-            ResKind::Bool => (VT::Bool, false),
-            ResKind::ViewText => (VT::Str, false),
+        let (vt, is_mut, is_consume) = match p {
+            ResKind::I32 => (VT::I32, false, false),
+            ResKind::Bool => (VT::Bool, false, false),
+            ResKind::ViewText => (VT::Str, false, false),
             ResKind::ViewBytes => {
                 if !res.owned_bytes {
                     return Err((
@@ -528,12 +815,13 @@ pub fn source_sig_readonly_with_lists(
                         "foreign bytes view requires a collections profile".into(),
                     ));
                 };
-                (lookup_u8_list(list_tbl)?, false)
+                (lookup_u8_list(list_tbl)?, false, false)
             }
-            ResKind::OutBytes => (VT::I32, false),
+            ResKind::OutBytes => (VT::I32, false, false),
             ResKind::Rec { rec, fields, role } => (
                 VT::Rec(record_index(rec, fields, records)?),
                 matches!(role, ViewRole::Mut | ViewRole::Out),
+                false,
             ),
             ResKind::RecVal(def) => {
                 if !res.repr_c {
@@ -542,7 +830,11 @@ pub fn source_sig_readonly_with_lists(
                         "foreign by-value struct lane requires `repr_c`".into(),
                     ));
                 }
-                (VT::Rec(cstruct_record_index(def, records, lists)?), false)
+                (
+                    VT::Rec(cstruct_record_index(def, records, lists)?),
+                    false,
+                    false,
+                )
             }
             ResKind::RecPtr { def, role } => {
                 if !res.repr_c {
@@ -554,6 +846,7 @@ pub fn source_sig_readonly_with_lists(
                 (
                     VT::Rec(cstruct_record_index(def, records, lists)?),
                     matches!(role, ViewRole::Mut | ViewRole::Out),
+                    false,
                 )
             }
             ResKind::CEnum(def) => {
@@ -563,9 +856,26 @@ pub fn source_sig_readonly_with_lists(
                         "foreign C enum lane requires `repr_c`".into(),
                     ));
                 }
-                (if def.unsigned { VT::U32 } else { VT::I32 }, false)
+                (
+                    if def.unsigned { VT::U32 } else { VT::I32 },
+                    false,
+                    false,
+                )
             }
-            ResKind::Handle { .. } => (VT::I32, false),
+            ResKind::TypedHandle { def, consume } => {
+                if !res.typed_handles {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign typed handle lane requires `typed_handles`".into(),
+                    ));
+                }
+                (
+                    VT::ExternHandle(extern_handle_index(&def.name, extern_handles)?),
+                    false,
+                    *consume,
+                )
+            }
+            ResKind::Handle { .. } => (VT::I32, false, false),
             // PLAN-939 S07: typed-peer-only wide lanes have NO checked
             // source mapping (the contract validator rejects them for
             // source sigs; this arm keeps the core authority exhaustive).
@@ -575,9 +885,14 @@ pub fn source_sig_readonly_with_lists(
                     "typed-peer-only resource lane has no checked-source mapping".into(),
                 ));
             }
-            ResKind::I64 | ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
+            ResKind::I64
+            | ResKind::U32
+            | ResKind::U64
+            | ResKind::F32
+            | ResKind::F64
+            | ResKind::Char => {
                 if res.wide_scalars {
-                    (wide_scalar_param_vt(p).expect("wide scalar vt"), false)
+                    (wide_scalar_param_vt(p).expect("wide scalar vt"), false, false)
                 } else {
                     return Err((
                         CODE_SHAPE,
@@ -596,16 +911,18 @@ pub fn source_sig_readonly_with_lists(
                         ),
                     ));
                 };
-                (VT::Function(idx), false)
+                (VT::Function(idx), false, false)
             }
         };
         params.push(vt);
         mut_params.push(is_mut);
+        consume_params.push(is_consume);
     }
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt_readonly(decl, records, lists)?,
+        consume_params,
+        result: result_vt_readonly(decl, records, extern_handles, lists, variants)?,
     })
 }
 
@@ -621,6 +938,7 @@ pub fn scalar_sig(decl: &SourceDecl) -> ForeignSourceSig {
     ForeignSourceSig {
         params: decl.params().iter().copied().map(vt).collect(),
         mut_params: vec![false; decl.params().len()],
+        consume_params: vec![false; decl.params().len()],
         result: vt(decl.result()),
     }
 }
@@ -782,6 +1100,9 @@ pub fn body_foreign_plan(
                     }
                 },
                 ResKind::RecVal(_) | ResKind::CEnum(_) => {}
+                ResKind::TypedHandle { def, .. } => {
+                    cred.handles_in.push((lane, def.provider.clone()));
+                }
                 ResKind::Handle { provider } => {
                     cred.handles_in.push((lane, provider.clone()));
                 }
@@ -805,7 +1126,7 @@ pub fn body_foreign_plan(
             }
         }
         if let ResourceForm::Pure {
-            ret: ace_foreign_contract::resource::ResOut::Handle { provider },
+            ret: ResOut::Handle { provider } | ResOut::TypedHandle(ace_foreign_contract::resource::OpaqueHandleDef { provider, .. }),
         } = &res.form
         {
             cred.owned_out = Some(provider.clone());
@@ -879,6 +1200,8 @@ mod tests {
                     wide_scalars: false,
                     owned_bytes: false,
                     repr_c: false,
+                    typed_handles: false,
+                    structured_error: None,
                 }),
             },
             effects: vec!["checked".into()],

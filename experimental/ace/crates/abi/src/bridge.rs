@@ -534,9 +534,13 @@ pub fn descriptor_from_plan(
             }
             ResKind::Bool => descriptor::ParamKind::Bool,
             ResKind::ViewText => descriptor::ParamKind::BufViewUtf8,
-            ResKind::ViewBytes | ResKind::RecVal(_) | ResKind::RecPtr { .. } | ResKind::CEnum(_) => {
+            ResKind::ViewBytes
+            | ResKind::RecVal(_)
+            | ResKind::RecPtr { .. }
+            | ResKind::CEnum(_)
+            | ResKind::TypedHandle { .. } => {
                 return Err(BridgeError(
-                    "descriptor ParamKind does not represent binary byte slices or repr(C) FFI-2A values".into(),
+                    "descriptor ParamKind does not represent binary byte slices or repr(C)/typed-handle values".into(),
                 ));
             }
             ResKind::OutBytes => descriptor::ParamKind::BufViewBytes,
@@ -577,9 +581,10 @@ pub fn descriptor_from_plan(
             | ResOut::OwnedStr
             | ResOut::OwnedBytes
             | ResOut::RecVal(_)
-            | ResOut::CEnum(_) => {
+            | ResOut::CEnum(_)
+            | ResOut::TypedHandle(_) => {
                 return Err(BridgeError(
-                    "descriptor ParamKind does not represent f32, void, owned buffer, or repr(C) out param"
+                    "descriptor ParamKind does not represent f32, void, owned buffer, or repr(C)/typed-handle out param"
                         .into(),
                 ));
             }
@@ -598,9 +603,14 @@ pub fn descriptor_from_plan(
             ResOut::F64 => descriptor::RetKind::F64,
             ResOut::Char => descriptor::RetKind::Char,
             ResOut::Void => descriptor::RetKind::Unit,
-            ResOut::F32 | ResOut::OwnedStr | ResOut::OwnedBytes | ResOut::RecVal(_) | ResOut::CEnum(_) => {
+            ResOut::F32
+            | ResOut::OwnedStr
+            | ResOut::OwnedBytes
+            | ResOut::RecVal(_)
+            | ResOut::CEnum(_)
+            | ResOut::TypedHandle(_) => {
                 return Err(BridgeError(
-                    "descriptor RetKind does not represent f32, owned buffer, or repr(C) returns".into(),
+                    "descriptor RetKind does not represent f32, owned buffer, or repr(C)/typed-handle returns".into(),
                 ));
             }
             ResOut::Handle { provider } => descriptor::RetKind::Handle {
@@ -1589,6 +1599,8 @@ fn resource_sig_of(
         wide_scalars: false,
         owned_bytes: false,
         repr_c: false,
+        typed_handles: false,
+        structured_error: None,
     })
 }
 

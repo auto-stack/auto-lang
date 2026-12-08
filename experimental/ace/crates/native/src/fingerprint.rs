@@ -41,6 +41,9 @@ pub(crate) fn shape(m: &MirModule, idx: TypeIdx) -> String {
         // as a distinct nominal label (opaque shared-cell reference).
         Some(MirType::Nil) => "nil".into(),
         Some(MirType::Object { .. }) => "object".into(),
+        Some(MirType::ExternHandle(eh)) => {
+            format!("extern_handle:{}:{}", eh.owner_module, eh.name)
+        }
         Some(
             MirType::List(_)
             | MirType::Variant(_)

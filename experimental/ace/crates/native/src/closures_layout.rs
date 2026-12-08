@@ -224,6 +224,12 @@ pub fn descriptors_reachable(
                 h.update(&result[s.result as usize].fingerprint);
                 (5, s.params.len() as u32)
             }
+            MirType::ExternHandle(eh) => {
+                text(&mut h, "extern_handle");
+                text(&mut h, &eh.owner_module);
+                text(&mut h, &eh.name);
+                (8, 0)
+            }
             MirType::I64
             | MirType::U64
             | MirType::I8

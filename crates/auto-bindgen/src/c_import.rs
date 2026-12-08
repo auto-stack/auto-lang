@@ -18,8 +18,8 @@
 use crate::rust_import::ImportError;
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
-    CEnumDef, CFieldType, CStructDef, FieldKind, ResKind, ResOut, ResourceForm, ResourceSig,
-    ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+    CEnumDef, CFieldType, CStructDef, FieldKind, OpaqueHandleDef, ResKind, ResOut, ResourceForm,
+    ResourceSig, StructuredReturn, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
 };
 use ace_foreign_contract::{
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
@@ -28,6 +28,7 @@ use ace_foreign_contract::{
 /// C importer annotation markers (the metadata IS the header).
 pub const C_ANNOTATION_PROVIDER: &str = "auto-ffi-c provider";
 pub const C_ANNOTATION_FN: &str = "auto-ffi-c fn";
+pub const C_ANNOTATION_HANDLE: &str = "auto-ffi-c handle";
 pub const C_IMPORT_FORMAT: &str = "auto.bindgen.c-header/1";
 /// The frozen physical target (pinned to the shared plan constant).
 pub const C_TARGET: &str = "x86_64-pc-windows-msvc";
@@ -137,6 +138,16 @@ fn err(code: &'static str, message: impl Into<String>) -> ImportError {
     }
 }
 
+/// FFI-2B nominal opaque handle declaration (`// auto-ffi-c handle <Name> [drop=<fn>]`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CHandleDecl {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_symbol: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_returns_i32: bool,
+}
+
 /// The frozen annotation grammar for one C entry:
 /// `// auto-ffi-c fn <name> form=pure ret=i32|bool | form=fallible errors=n:-c[,..]`
 #[derive(Debug, Clone, serde::Serialize)]
@@ -147,6 +158,12 @@ pub struct CEntry {
     pub out_params: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsigned_enums: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consume_params: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_error: Option<StructuredReturn>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handles: Vec<CHandleDecl>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -189,17 +206,90 @@ pub enum CForm {
     PureOwnedBytes,
     PureStruct { name: String },
     PureEnum { name: String },
+    PureTypedHandle { name: String },
     FallibleI32 { errors: Vec<(String, i32)> },
     FallibleWide { out: CWideScalar, errors: Vec<(String, i32)> },
     FallibleOwnedStr { errors: Vec<(String, i32)> },
     FallibleOwnedBytes { errors: Vec<(String, i32)> },
     FallibleStruct { name: String, errors: Vec<(String, i32)> },
     FallibleEnum { name: String, errors: Vec<(String, i32)> },
+    FallibleTypedHandle { name: String, errors: Vec<(String, i32)> },
+    FallibleVoid { errors: Vec<(String, i32)> },
+    AutoOptionTypedHandle { name: String, errors: Vec<(String, i32)> },
+}
+
+/// Parse `// auto-ffi-c handle <Name> [drop=<fn>[:i32]|none]` declarations from a C header.
+pub fn parse_handle_annotations(header: &str) -> Result<Vec<CHandleDecl>, ImportError> {
+    let mut handles = Vec::new();
+    for (idx, line) in header.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let Some(rest) = trimmed.strip_prefix("// ") else {
+            continue;
+        };
+        let Some(body) = rest.trim().strip_prefix(C_ANNOTATION_HANDLE) else {
+            continue;
+        };
+        let mut parts = body.trim().split_whitespace();
+        let name = parts.next().unwrap_or_default().to_string();
+        if name.is_empty() || !is_c_ident(&name) {
+            return Err(err(
+                "c-import.annotation",
+                format!("handle annotation needs a C identifier (line {})", idx + 1),
+            ));
+        }
+        if handles.iter().any(|h: &CHandleDecl| h.name == name) {
+            return Err(err(
+                "c-import.duplicate",
+                format!("duplicate handle annotation `{name}`"),
+            ));
+        }
+        let mut drop_symbol: Option<String> = None;
+        let mut drop_returns_i32 = false;
+        let mut saw_drop = false;
+        for part in parts {
+            if let Some(v) = part.strip_prefix("drop=") {
+                if saw_drop {
+                    return Err(err(
+                        "c-import.annotation",
+                        format!("duplicate drop= in handle `{name}` (line {})", idx + 1),
+                    ));
+                }
+                saw_drop = true;
+                if v != "none" {
+                    let (sym, ret_i32) = if let Some(s) = v.strip_suffix(":i32") {
+                        (s, true)
+                    } else {
+                        (v, false)
+                    };
+                    if !is_c_ident(sym) {
+                        return Err(err(
+                            "c-import.annotation",
+                            format!("handle `{name}` drop symbol `{v}` is not a valid C identifier (line {})", idx + 1),
+                        ));
+                    }
+                    drop_symbol = Some(sym.to_string());
+                    drop_returns_i32 = ret_i32;
+                }
+            } else {
+                return Err(err(
+                    "c-import.annotation",
+                    format!("unknown handle annotation field `{part}` (line {})", idx + 1),
+                ));
+            }
+        }
+        handles.push(CHandleDecl {
+            name,
+            drop_symbol,
+            drop_returns_i32,
+        });
+    }
+    Ok(handles)
 }
 
 /// Parse the ANNOTATION lines out of the RAW header (before
 /// preprocessing — comments vanish under /EP).
 pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
+    let handles = parse_handle_annotations(header)?;
     let mut out = Vec::new();
     for (idx, line) in header.lines().enumerate() {
         let trimmed = line.trim_start();
@@ -222,6 +312,7 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
         let mut errors: Vec<(String, i32)> = Vec::new();
         let mut out_params: Vec<String> = Vec::new();
         let mut unsigned_enums: Vec<String> = Vec::new();
+        let mut consume_params: Vec<String> = Vec::new();
         for part in parts {
             if let Some(v) = part.strip_prefix("form=") {
                 form = Some(v.to_string());
@@ -239,6 +330,13 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                     let e = e.trim();
                     if !e.is_empty() {
                         unsigned_enums.push(e.to_string());
+                    }
+                }
+            } else if let Some(v) = part.strip_prefix("consume=") {
+                for p in v.split(',') {
+                    let p = p.trim();
+                    if !p.is_empty() {
+                        consume_params.push(p.to_string());
                     }
                 }
             } else if let Some(v) = part.strip_prefix("errors=") {
@@ -270,7 +368,29 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                 ));
             }
         }
-        let form = match (form.as_deref(), ret.as_deref()) {
+        let (structured_error, inner_ret) = match ret.as_deref() {
+            Some(r) if r.starts_with("result:") => {
+                (Some(StructuredReturn::ResultI32), Some(r.trim_start_matches("result:")))
+            }
+            Some(r) if r.starts_with("option:") => {
+                (Some(StructuredReturn::Option), Some(r.trim_start_matches("option:")))
+            }
+            other => (None, other),
+        };
+        let eff_form = match (form.as_deref(), structured_error, inner_ret) {
+            (None, Some(StructuredReturn::Option), Some(r)) if r.starts_with("handle:") => {
+                Some("auto_option_handle")
+            }
+            (None, Some(_), _) => Some("fallible"),
+            (f, _, _) => f,
+        };
+        if matches!(eff_form, Some("fallible") | Some("auto_option_handle"))
+            && structured_error.is_some()
+            && errors.is_empty()
+        {
+            errors.push(("err".to_string(), -1));
+        }
+        let form = match (eff_form, inner_ret) {
             (Some("pure"), Some("i32")) => CForm::PureI32,
             (Some("pure"), Some("bool")) => CForm::PureBool,
             (Some("pure"), Some("u32")) => CForm::PureU32,
@@ -288,8 +408,20 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             (Some("pure"), Some(s)) if s.starts_with("enum:") => CForm::PureEnum {
                 name: s.trim_start_matches("enum:").to_string(),
             },
+            (Some("pure"), Some(s)) if s.starts_with("handle:") => CForm::PureTypedHandle {
+                name: s.trim_start_matches("handle:").to_string(),
+            },
+            (Some("auto_option_handle"), Some(s)) if s.starts_with("handle:") => {
+                CForm::AutoOptionTypedHandle {
+                    name: s.trim_start_matches("handle:").to_string(),
+                    errors,
+                }
+            }
             (Some("fallible"), None) if !errors.is_empty() => CForm::FallibleI32 { errors },
             (Some("fallible"), Some("i32")) if !errors.is_empty() => CForm::FallibleI32 { errors },
+            (Some("fallible"), Some("void" | "unit")) if !errors.is_empty() => {
+                CForm::FallibleVoid { errors }
+            }
             (Some("fallible"), Some("bool")) if !errors.is_empty() => CForm::FallibleWide {
                 out: CWideScalar::Bool,
                 errors,
@@ -336,6 +468,12 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                     errors,
                 }
             }
+            (Some("fallible"), Some(s)) if s.starts_with("handle:") && !errors.is_empty() => {
+                CForm::FallibleTypedHandle {
+                    name: s.trim_start_matches("handle:").to_string(),
+                    errors,
+                }
+            }
             (f, r) => {
                 return Err(err(
                     "c-import.domain",
@@ -343,6 +481,38 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                 ))
             }
         };
+        if matches!(form, CForm::FallibleVoid { .. }) && structured_error.is_none() {
+            return Err(err(
+                "c-import.domain",
+                format!("fn `{name}`: `ret=void` with `form=fallible` requires `ret=result:void` (line {})", idx + 1),
+            ));
+        }
+        if matches!(structured_error, Some(StructuredReturn::ResultI32))
+            && !matches!(
+                form,
+                CForm::FallibleI32 { .. }
+                    | CForm::FallibleWide { .. }
+                    | CForm::FallibleOwnedStr { .. }
+                    | CForm::FallibleOwnedBytes { .. }
+                    | CForm::FallibleStruct { .. }
+                    | CForm::FallibleEnum { .. }
+                    | CForm::FallibleTypedHandle { .. }
+                    | CForm::FallibleVoid { .. }
+            )
+        {
+            return Err(err(
+                "c-import.domain",
+                format!("fn `{name}`: `ret=result:...` requires a fallible C ABI (line {})", idx + 1),
+            ));
+        }
+        if matches!(structured_error, Some(StructuredReturn::Option))
+            && matches!(form, CForm::PureI32 | CForm::PureBool | CForm::PureU32 | CForm::PureI64 | CForm::PureU64 | CForm::PureF32 | CForm::PureF64 | CForm::PureChar | CForm::PureVoid | CForm::PureOwnedStr | CForm::PureOwnedBytes | CForm::PureStruct { .. } | CForm::PureEnum { .. })
+        {
+            return Err(err(
+                "c-import.domain",
+                format!("fn `{name}`: `ret=option:...` non-handle returns require a fallible C ABI (line {})", idx + 1),
+            ));
+        }
         if out.iter().any(|e: &CEntry| e.name == name) {
             return Err(err(
                 "c-import.duplicate",
@@ -354,6 +524,9 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             form,
             out_params,
             unsigned_enums,
+            consume_params,
+            structured_error,
+            handles: handles.clone(),
         });
     }
     if out.is_empty() {
@@ -530,9 +703,10 @@ pub enum CParam {
     RecordView {
         record: String,
     },
-    /// a callback typedef parameter.
+    /// a callback typedef parameter (or bare value typedef resolved against decls).
     Callback {
         ty: String,
+        param_name: String,
     },
     /// a trailing `int32_t* out` — the fallible value-out lane (required
     /// by fallible annotations, rejected for pure ones).
@@ -671,14 +845,19 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
                 }
             }
         }
-        // opaque handle: `typedef struct <tag> <name>;` (no body)
+        // opaque handle: `typedef struct <tag>[*] [*]<name>;` (no body)
         if let Some(rest) = line.strip_prefix("typedef struct ") {
             if !rest.contains('{') {
                 let rest = rest.trim().trim_end_matches(';').trim();
                 if let Some((tag, name)) = rest.rsplit_once(' ') {
-                    if name.trim() != "AceOwnedBuf" && is_c_ident(tag.trim()) && is_c_ident(name.trim()) {
+                    let tag_clean = tag.trim().trim_end_matches('*').trim();
+                    let name_clean = name.trim().trim_start_matches('*').trim();
+                    if name_clean != "AceOwnedBuf"
+                        && is_c_ident(tag_clean)
+                        && is_c_ident(name_clean)
+                    {
                         out.push(CDecl::Opaque {
-                            name: name.trim().to_string(),
+                            name: name_clean.to_string(),
                         });
                         continue;
                     }
@@ -1011,11 +1190,18 @@ fn parse_function(line: &str) -> Option<CDecl> {
         return None;
     }
     let head = line[..open].trim();
-    let (ret, name) = head.rsplit_once(' ')?;
-    let ret = ret
+    let (ret_raw, mut name_raw) = head.rsplit_once(' ')?;
+    let mut stars = String::new();
+    while let Some(stripped) = name_raw.strip_prefix('*') {
+        stars.push('*');
+        name_raw = stripped.trim_start();
+    }
+    let name = name_raw;
+    let ret_owned = format!("{ret_raw}{stars}");
+    let ret = ret_owned
         .strip_prefix("struct ")
-        .or_else(|| ret.strip_prefix("enum "))
-        .unwrap_or(ret)
+        .or_else(|| ret_owned.strip_prefix("enum "))
+        .unwrap_or(&ret_owned)
         .trim();
     if !is_c_ident(name) {
         return None;
@@ -1153,6 +1339,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
             if tokens.len() == 3 && (tokens[0] == "struct" || tokens[0] == "enum") && !tokens[1].ends_with('*') && is_c_ident(&tokens[1]) {
                 params.push(CParam::Callback {
                     ty: tokens[1].clone(),
+                    param_name: tokens[2].clone(),
                 });
                 i += 1;
                 continue;
@@ -1210,6 +1397,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
             {
                 params.push(CParam::Callback {
                     ty: tokens[0].clone(),
+                    param_name: tokens[1].clone(),
                 });
                 i += 1;
                 continue;
@@ -1382,6 +1570,89 @@ pub fn to_manual_manifest(
             _ => None,
         })
         .collect();
+    let mut handle_defs: std::collections::BTreeMap<String, OpaqueHandleDef> =
+        std::collections::BTreeMap::new();
+    for entry in entries {
+        for h in &entry.handles {
+            if handle_defs.contains_key(&h.name) {
+                continue;
+            }
+            if !opaque_set.contains(&h.name) {
+                return Err(err(
+                    "c-import.domain",
+                    format!(
+                        "annotated handle `{}` has no matching opaque typedef in header",
+                        h.name
+                    ),
+                ));
+            }
+            let drop_returns_i32 = if let Some(drop_sym) = &h.drop_symbol {
+                let drop_fn = decls.iter().find(|d| {
+                    matches!(d, CDecl::Function { name, .. } if name == drop_sym)
+                });
+                let Some(CDecl::Function { ret, params, .. }) = drop_fn else {
+                    return Err(err(
+                        "c-import.missing-decl",
+                        format!(
+                            "handle `{}` drop symbol `{drop_sym}` has no matching function declaration in header",
+                            h.name
+                        ),
+                    ));
+                };
+                let takes_handle = params.iter().any(|p| match p {
+                    CParam::MutPtr { ty, .. }
+                    | CParam::Handle { ty }
+                    | CParam::Callback { ty, .. } => ty == &h.name,
+                    CParam::RecordView { record } => record == &h.name,
+                    _ => false,
+                });
+                if !takes_handle {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "handle `{}` drop symbol `{drop_sym}` must take a `{}` parameter",
+                            h.name, h.name
+                        ),
+                    ));
+                }
+                match ret {
+                    CRet::Void => {
+                        if h.drop_returns_i32 {
+                            return Err(err(
+                                "c-import.domain",
+                                format!(
+                                    "handle `{}` drop `{drop_sym}:i32` declared in annotation, but C signature returns `void`",
+                                    h.name
+                                ),
+                            ));
+                        }
+                        false
+                    }
+                    CRet::I32 => true,
+                    _ => {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "handle `{}` drop symbol `{drop_sym}` must return `void` or `int32_t`",
+                                h.name
+                            ),
+                        ));
+                    }
+                }
+            } else {
+                false
+            };
+            let def = OpaqueHandleDef {
+                name: h.name.clone(),
+                provider: header_name.to_string(),
+                drop_symbol: h.drop_symbol.clone(),
+                drop_returns_i32,
+            };
+            def.validate()
+                .map_err(|e| err("c-import.domain", e))?;
+            handle_defs.insert(h.name.clone(), def);
+        }
+    }
     let mut functions = Vec::new();
     let mut declarations = Vec::new();
     let mut effects = Vec::new();
@@ -1470,6 +1741,11 @@ pub fn to_manual_manifest(
                 }
             }
         }
+        let decl_ret = match decl {
+            CDecl::Function { ret, .. } => Some(ret.clone()),
+            CDecl::Inline { .. } => None,
+            _ => None,
+        };
         let has_fallible_trailing_out = match &entry.form {
             CForm::FallibleStruct { name, .. } => matches!(
                 params.last(),
@@ -1482,6 +1758,14 @@ pub fn to_manual_manifest(
                 params.last(),
                 Some(CParam::OutI32 | CParam::OutWide(CWideScalar::U32))
             ),
+            CForm::FallibleTypedHandle { name, .. } => matches!(
+                params.last(),
+                Some(CParam::MutPtr { ty, .. }) if ty == name
+            ),
+            CForm::AutoOptionTypedHandle { name, .. } => {
+                matches!(decl_ret.as_ref(), Some(CRet::I32))
+                    && matches!(params.last(), Some(CParam::MutPtr { ty, .. }) if ty == name)
+            }
             _ => false,
         };
         let logical_params_len = if has_fallible_trailing_out {
@@ -1496,9 +1780,11 @@ pub fn to_manual_manifest(
                 | CForm::FallibleStruct { .. }
                 | CForm::FallibleEnum { .. }
         );
+        let mut uses_typed_handles = false;
+        let mut matched_consume: Vec<String> = Vec::new();
         for p in &params[..logical_params_len] {
             match p {
-                CParam::Callback { ty }
+                CParam::Callback { ty, .. }
                     if cstructs.contains_key(ty) || cenums.contains_key(ty) =>
                 {
                     uses_repr_c = true;
@@ -1573,6 +1859,12 @@ pub fn to_manual_manifest(
                             def: def.clone(),
                             role: ViewRole::Const,
                         });
+                    } else if let Some(hdef) = handle_defs.get(record) {
+                        uses_typed_handles = true;
+                        lanes.push(ResKind::TypedHandle {
+                            def: hdef.clone(),
+                            consume: false,
+                        });
                     } else if opaque_set.contains(record) {
                         lanes.push(ResKind::Handle {
                             provider: header_name.to_string(),
@@ -1585,7 +1877,17 @@ pub fn to_manual_manifest(
                     }
                 }
                 CParam::Handle { ty } => {
-                    if !opaque_set.contains(ty) {
+                    if let Some(hdef) = handle_defs.get(ty) {
+                        uses_typed_handles = true;
+                        lanes.push(ResKind::TypedHandle {
+                            def: hdef.clone(),
+                            consume: false,
+                        });
+                    } else if opaque_set.contains(ty) {
+                        lanes.push(ResKind::Handle {
+                            provider: header_name.to_string(),
+                        });
+                    } else {
                         return Err(err(
                             "c-import.domain",
                             format!(
@@ -1594,9 +1896,6 @@ pub fn to_manual_manifest(
                             ),
                         ));
                     }
-                    lanes.push(ResKind::Handle {
-                        provider: header_name.to_string(),
-                    });
                 }
                 CParam::MutPtr { ty, param_name } => {
                     if let Some(def) = cstructs.get(ty) {
@@ -1609,6 +1908,16 @@ pub fn to_manual_manifest(
                         lanes.push(ResKind::RecPtr {
                             def: def.clone(),
                             role,
+                        });
+                    } else if let Some(hdef) = handle_defs.get(ty) {
+                        let consume = entry.consume_params.iter().any(|n| n == param_name);
+                        if consume {
+                            matched_consume.push(param_name.clone());
+                        }
+                        uses_typed_handles = true;
+                        lanes.push(ResKind::TypedHandle {
+                            def: hdef.clone(),
+                            consume,
                         });
                     } else if opaque_set.contains(ty) {
                         lanes.push(ResKind::Handle {
@@ -1624,7 +1933,7 @@ pub fn to_manual_manifest(
                         ));
                     }
                 }
-                CParam::Callback { ty } => {
+                CParam::Callback { ty, param_name } => {
                     if let Some(def) = cstructs.get(ty) {
                         uses_repr_c = true;
                         lanes.push(ResKind::RecVal(def.clone()));
@@ -1633,11 +1942,25 @@ pub fn to_manual_manifest(
                         lanes.push(ResKind::CEnum(edef.clone()));
                     } else if callbacks.contains(ty) {
                         lanes.push(ResKind::Callback { ctx: true });
+                    } else if let Some(hdef) = handle_defs.get(ty) {
+                        let consume = entry.consume_params.iter().any(|n| n == param_name);
+                        if consume {
+                            matched_consume.push(param_name.clone());
+                        }
+                        uses_typed_handles = true;
+                        lanes.push(ResKind::TypedHandle {
+                            def: hdef.clone(),
+                            consume,
+                        });
+                    } else if opaque_set.contains(ty) {
+                        lanes.push(ResKind::Handle {
+                            provider: header_name.to_string(),
+                        });
                     } else {
                         return Err(err(
                             "c-import.domain",
                             format!(
-                                "fn `{}` takes `{ty}` which is not a struct, enum, or callback typedef",
+                                "fn `{}` takes `{ty}` which is not a struct, enum, callback, or opaque handle typedef",
                                 entry.name
                             ),
                         ));
@@ -1784,11 +2107,28 @@ pub fn to_manual_manifest(
                 ));
             }
         }
-        let decl_ret = match decl {
-            CDecl::Function { ret, .. } => Some(ret.clone()),
-            CDecl::Inline { .. } => None,
-            _ => None,
-        };
+        for cp in &entry.consume_params {
+            if !matched_consume.iter().any(|m| m == cp) {
+                return Err(err(
+                    "c-import.domain",
+                    format!(
+                        "fn `{}` consume=`{cp}` does not name a typed opaque handle parameter",
+                        entry.name
+                    ),
+                ));
+            }
+        }
+        if let CForm::FallibleTypedHandle { name, .. } = &entry.form {
+            if !has_fallible_trailing_out {
+                return Err(err(
+                    "c-import.domain",
+                    format!(
+                        "fallible fn `{}` returning handle `{name}` must declare a trailing `{name}*`/`{name}**` out parameter",
+                        entry.name
+                    ),
+                ));
+            }
+        }
         let (form, error_model, res_form, effect) = match &entry.form {
             CForm::PureStruct { name } => {
                 let def = cstructs.get(name).cloned().ok_or_else(|| {
@@ -1917,6 +2257,166 @@ pub fn to_manual_manifest(
                     },
                     "checked".into(),
                 )
+            }
+            CForm::FallibleVoid { errors } => {
+                if !matches!(decl_ret.as_ref(), Some(CRet::I32)) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` fallible ret=result:void C signature must return `int32_t`",
+                            entry.name
+                        ),
+                    ));
+                }
+                let mut codes: Vec<(i32, String)> =
+                    errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: None,
+                    },
+                    "checked".into(),
+                )
+            }
+            CForm::PureTypedHandle { name } => {
+                let hdef = handle_defs.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` returns typed handle `{name}` without `// auto-ffi-c handle {name} ...`",
+                            entry.name
+                        ),
+                    )
+                })?;
+                if !matches!(decl_ret.as_ref(), Some(CRet::Opaque(r)) if r == name) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` C return type must be `{name}`/`{name}*`",
+                            entry.name
+                        ),
+                    ));
+                }
+                uses_typed_handles = true;
+                (
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    },
+                    None,
+                    ResourceForm::Pure {
+                        ret: ResOut::TypedHandle(hdef),
+                    },
+                    format!("pure:{}", entry.name),
+                )
+            }
+            CForm::FallibleTypedHandle { name, errors } => {
+                if !matches!(decl_ret.as_ref(), Some(CRet::I32)) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` fallible handle return `{name}` C signature must return `int32_t`",
+                            entry.name
+                        ),
+                    ));
+                }
+                let hdef = handle_defs.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` returns typed handle `{name}` without `// auto-ffi-c handle {name} ...`",
+                            entry.name
+                        ),
+                    )
+                })?;
+                uses_typed_handles = true;
+                let mut codes: Vec<(i32, String)> =
+                    errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::TypedHandle(hdef)),
+                    },
+                    "checked".into(),
+                )
+            }
+            CForm::AutoOptionTypedHandle { name, errors } => {
+                let hdef = handle_defs.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` returns typed handle `{name}` without `// auto-ffi-c handle {name} ...`",
+                            entry.name
+                        ),
+                    )
+                })?;
+                uses_typed_handles = true;
+                match decl_ret.as_ref() {
+                    Some(CRet::Opaque(r)) if r == name => (
+                        FnForm::Pure {
+                            params: vec![],
+                            ret: LaneKind::I32,
+                        },
+                        None,
+                        ResourceForm::Pure {
+                            ret: ResOut::TypedHandle(hdef),
+                        },
+                        format!("pure:{}", entry.name),
+                    ),
+                    Some(CRet::I32) if has_fallible_trailing_out => {
+                        let mut codes: Vec<(i32, String)> =
+                            errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                        codes.sort();
+                        codes.dedup();
+                        (
+                            FnForm::Fallible {
+                                ctx: None,
+                                params: vec![],
+                                outs: vec![LaneKind::I32],
+                            },
+                            Some(ErrorModel {
+                                kind: "status-i32".into(),
+                                codes,
+                            }),
+                            ResourceForm::Fallible {
+                                ctx: None,
+                                out: Some(ResOut::TypedHandle(hdef)),
+                            },
+                            "checked".into(),
+                        )
+                    }
+                    _ => {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "fn `{}` `ret=option:handle:{name}` must return `{name}`/`{name}*` (nullable) or `int32_t` with trailing `{name}*`/`{name}**` out",
+                                entry.name
+                            ),
+                        ));
+                    }
+                }
             }
             CForm::PureI32 => {
                 // an opaque C return turns the entry into a handle factory
@@ -2123,13 +2623,17 @@ pub fn to_manual_manifest(
                 | CForm::PureEnum { .. }
                 | CForm::FallibleStruct { .. }
                 | CForm::FallibleEnum { .. }
+                | CForm::PureTypedHandle { .. }
+                | CForm::FallibleTypedHandle { .. }
+                | CForm::AutoOptionTypedHandle { .. }
+                | CForm::FallibleVoid { .. }
         ) || lanes.iter().any(|k| {
             matches!(
                 k,
                 ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
             )
         });
-        let atomic = uses_repr_c
+        let atomic = (uses_repr_c || entry.structured_error.is_some())
             && matches!(res_form, ResourceForm::Fallible { .. })
             && lanes
                 .iter()
@@ -2149,6 +2653,8 @@ pub fn to_manual_manifest(
                 wide_scalars,
                 owned_bytes,
                 repr_c: uses_repr_c,
+                typed_handles: uses_typed_handles,
+                structured_error: entry.structured_error,
             }),
         });
         effects.push(effect);
@@ -2303,5 +2809,72 @@ int32_t sum_counter(const Counter* c);
         let sig = manifest.facts.functions[0].resource.as_ref().unwrap();
         assert!(!sig.repr_c);
         assert!(matches!(sig.params[0], ResKind::Rec { .. }));
+    }
+
+    #[test]
+    fn parses_typed_handles_consume_and_structured_result_option_returns() {
+        let header = r#"
+// auto-ffi-c provider db/1.0 target=x86_64-pc-windows-msvc
+// auto-ffi-c handle DbConn drop=db_close
+// auto-ffi-c fn db_open form=pure ret=handle:DbConn
+// auto-ffi-c fn db_try_open ret=option:handle:DbConn
+// auto-ffi-c fn db_exec ret=result:i32
+// auto-ffi-c fn db_ping ret=result:void
+// auto-ffi-c fn db_finish form=pure ret=i32 consume=conn
+
+typedef struct DbConn DbConn;
+DbConn* db_open(const uint8_t* path, uint64_t len);
+DbConn* db_try_open(int32_t flag);
+int32_t db_exec(DbConn* conn, int32_t* out);
+int32_t db_ping(DbConn* conn);
+int32_t db_finish(DbConn* conn);
+void db_close(DbConn* conn);
+"#;
+        let entries = parse_annotations(header).unwrap();
+        let decls = parse_declarations(header);
+        let manifest =
+            to_manual_manifest("db", &entries, &decls, "r1", &"c".repeat(64)).unwrap();
+
+        let open_sig = manifest.facts.functions[0].resource.as_ref().unwrap();
+        assert!(open_sig.typed_handles);
+        assert_eq!(open_sig.structured_error, None);
+        assert!(matches!(
+            &open_sig.form,
+            ResourceForm::Pure { ret: ResOut::TypedHandle(def) }
+                if def.name == "DbConn" && def.drop_symbol.as_deref() == Some("db_close") && !def.drop_returns_i32
+        ));
+
+        let try_open_sig = manifest.facts.functions[1].resource.as_ref().unwrap();
+        assert!(try_open_sig.typed_handles);
+        assert_eq!(try_open_sig.structured_error, Some(StructuredReturn::Option));
+        assert!(matches!(
+            &try_open_sig.form,
+            ResourceForm::Pure { ret: ResOut::TypedHandle(def) } if def.name == "DbConn"
+        ));
+
+        let exec_sig = manifest.facts.functions[2].resource.as_ref().unwrap();
+        assert!(exec_sig.typed_handles);
+        assert_eq!(exec_sig.structured_error, Some(StructuredReturn::ResultI32));
+        assert!(matches!(
+            &exec_sig.params[..],
+            [ResKind::TypedHandle { def, consume: false }] if def.name == "DbConn"
+        ));
+        assert!(matches!(
+            exec_sig.form,
+            ResourceForm::Fallible { out: Some(ResOut::I32), .. }
+        ));
+
+        let ping_sig = manifest.facts.functions[3].resource.as_ref().unwrap();
+        assert_eq!(ping_sig.structured_error, Some(StructuredReturn::ResultI32));
+        assert!(matches!(
+            ping_sig.form,
+            ResourceForm::Fallible { out: None, .. }
+        ));
+
+        let finish_sig = manifest.facts.functions[4].resource.as_ref().unwrap();
+        assert!(matches!(
+            &finish_sig.params[..],
+            [ResKind::TypedHandle { def, consume: true }] if def.name == "DbConn"
+        ));
     }
 }

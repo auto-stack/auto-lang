@@ -3124,6 +3124,7 @@ fn hidden_name_conflict(
                 Item::Store(s) => Some(&s.name),
                 Item::Task(t) => Some(&t.name),
                 Item::Node(n) => Some(&n.name),
+                Item::ExternType(et) => Some(&et.name),
                 Item::UseRs(_) => None,
                 Item::UsePy(_) => None,
             };

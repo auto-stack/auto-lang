@@ -972,6 +972,7 @@ fn shape_of_use(u: &hir::TypeUse, m: &hir::Module) -> String {
             Some(hir::TypeKind::Nil) => "nil".to_string(),
             Some(hir::TypeKind::Dyn) => "dyn".to_string(),
             Some(hir::TypeKind::Object { .. }) => "object".to_string(),
+            Some(hir::TypeKind::ExternHandle { name, .. }) => format!("extern:{name}"),
             None => "oob".to_string(),
         },
     }
@@ -1804,6 +1805,11 @@ fn merge_types(merged: &mut MirModule, u: &MirModule) -> Vec<TypeIdx> {
                         progress = true;
                     }
                 }
+                MirType::ExternHandle(h) => {
+                    let idx = merged.intern_type(MirType::ExternHandle(h.clone()));
+                    map[i] = idx;
+                    progress = true;
+                }
             }
         }
         if !progress {
@@ -1979,6 +1985,7 @@ pub fn render_unit_sig(unit: &MirModule) -> String {
             // PLAN-964: nil and object shapes for the manifest signature.
             Some(MirType::Nil) => "nil".to_string(),
             Some(MirType::Object { .. }) => "object".to_string(),
+            Some(MirType::ExternHandle(h)) => format!("extern:{}:{}", h.owner_module, h.name),
             None => "?".to_string(),
         }
     };

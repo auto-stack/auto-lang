@@ -2753,7 +2753,9 @@ fn place_final_vt(m: &hir::Module, root_vt: ValueType, path: &[u32]) -> ValueTyp
                 // PLAN-964: totality only — nil is zero-width, object is
                 // an opaque cell neither owned nor read by the text walk.
                 Some(hir::TypeKind::Nil | hir::TypeKind::Dyn) => ValueType::Unit,
-                Some(hir::TypeKind::Object { .. }) => ValueType::Unit,
+                Some(hir::TypeKind::Object { .. } | hir::TypeKind::ExternHandle { .. }) => {
+                    ValueType::Unit
+                }
                 None => ValueType::I32,
             },
         }

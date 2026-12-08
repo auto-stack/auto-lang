@@ -40,7 +40,15 @@ pub fn compile_source_units(
     let uses_aggregates = environment
         .source_declarations_ref()
         .iter()
-        .any(|d| d.resource().is_some_and(|r| r.wide_scalars || r.owned_bytes));
+        .any(|d| {
+            d.resource().is_some_and(|r| {
+                r.wide_scalars
+                    || r.owned_bytes
+                    || r.repr_c
+                    || r.typed_handles
+                    || r.structured_error.is_some()
+            })
+        });
     let resource_manifest = environment
         .source_declarations_ref()
         .iter()
@@ -219,9 +227,10 @@ pub fn resource_signature_with(
                 signature.params.push(AbiParam::new(types::I64));
                 signature.params.push(AbiParam::new(types::I64));
             }
-            ResKind::Rec { .. } | ResKind::RecPtr { .. } | ResKind::Handle { .. } => {
-                signature.params.push(AbiParam::new(types::I64))
-            }
+            ResKind::Rec { .. }
+            | ResKind::RecPtr { .. }
+            | ResKind::Handle { .. }
+            | ResKind::TypedHandle { .. } => signature.params.push(AbiParam::new(types::I64)),
             ResKind::RecVal(def) => {
                 let sz = def.layout()?.size;
                 if win64_is_register_sized(sz) {
@@ -264,7 +273,9 @@ pub fn resource_signature_with(
                 signature.returns.push(AbiParam::new(match other {
                     ResOut::I32 | ResOut::U32 | ResOut::Char | ResOut::CEnum(_) => types::I32,
                     ResOut::Bool => types::I8,
-                    ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => types::I64,
+                    ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
+                        types::I64
+                    }
                     ResOut::F32 => types::F32,
                     ResOut::F64 => types::F64,
                     ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes | ResOut::RecVal(_) => {
@@ -275,10 +286,11 @@ pub fn resource_signature_with(
         },
         ResourceForm::Fallible { out, .. } => {
             // The value out is written through a trailing POINTER lane
-            // (pointee width by the out lane); every fallible form also
-            // carries the caller status cell the 938 contract spells.
-            let _ = out;
-            signature.params.push(AbiParam::new(types::I64));
+            // (pointee width by the out lane); `out: None` (`Result<(), i32>`)
+            // carries no out pointer.
+            if out.is_some() {
+                signature.params.push(AbiParam::new(types::I64));
+            }
             signature.returns.push(AbiParam::new(types::I32));
         }
     }
