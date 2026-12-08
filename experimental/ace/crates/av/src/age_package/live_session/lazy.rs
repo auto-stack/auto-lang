@@ -1226,4 +1226,91 @@ store SharedStore {
         );
         assert!(view.contains("init=1 a=1 b=10 w=300"), "{view}");
     }
+
+    #[test]
+    fn lazy_outbound_deferred_handler_preserves_queue_local() {
+        let inputs = vec![
+            unit(
+                "app",
+                r#"
+use tree_stub: TreeStub
+widget App {
+    msg { Init, GotToggle(str) }
+    model { var last_toggle str = "none" }
+    on {
+        .Init -> { .last_toggle = "ready" }
+        .GotToggle(id str) -> { .last_toggle = id }
+    }
+    view {
+        col {
+            text f"toggled=${.last_toggle}" {}
+            TreeStub(on_toggle: .GotToggle($event)) {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "tree_stub",
+                r#"
+widget TreeStub (on_toggle: msg) {
+    msg { Init, WantToggle(str), "toggle"(str) }
+    model { var ready int = 0 }
+    on {
+        .Init -> { .ready = 1 }
+        .WantToggle(id str) -> { ."toggle"(id) }
+    }
+    view {
+        text f"ready=${.ready}" {}
+    }
+}
+"#
+                .to_owned(),
+            ),
+        ];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .expect("LazyStartup must synthesize outbound queue local for eager handlers even when outbound senders are deferred");
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let owner = WidgetStoreOwner::default();
+        let session = program.link_routed(1, 0, &owner, "inst-1").unwrap();
+        let view0 = format!(
+            "{:?}",
+            session
+                .start_routed(&limits, || {
+                    session.package_view(&compiled.description, &compiled.widget_refs, &limits)
+                })
+                .unwrap()
+        );
+        assert!(view0.contains("toggled=ready") && view0.contains("ready=1"), "{view0}");
+        assert!(!session.is_child_handler_compiled(1, "WantToggle"));
+
+        session
+            .dispatch_child(
+                &[0, 1],
+                "WantToggle",
+                &[crate::age_package::ComponentFieldValue::Str("node-42".into())],
+                &limits,
+            )
+            .unwrap();
+        assert!(session.is_child_handler_compiled(1, "WantToggle"));
+
+        let view1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view1.contains("toggled=node-42"), "{view1}");
+    }
 }

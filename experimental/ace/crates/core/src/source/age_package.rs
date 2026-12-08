@@ -2789,6 +2789,7 @@ fn compile_age_package_mode_with(
         &resolved_refs,
         &resolved_resource_refs,
         &resolved_elements,
+        lazy_hints,
     )?;
 
     Ok(AgePackageCompilation {
@@ -3574,6 +3575,7 @@ fn read_back_components(
     refs: &std::collections::BTreeMap<(String, String), Vec<AgeResolvedRef>>,
     resource_refs: &std::collections::BTreeMap<(String, String), Vec<AgeResolvedResourceRef>>,
     elements: &std::collections::BTreeMap<(String, String), Vec<AgeSceneElement>>,
+    lazy_hints: Option<&PackageLazyHints>,
 ) -> Result<Vec<AgePackageComponent>, Vec<Diagnostic>> {
     let mut out = Vec::new();
     for (node_index, p) in packaged.iter().enumerate() {
@@ -3633,6 +3635,10 @@ fn read_back_components(
                     .unwrap_or_default(),
             });
         }
+        let queue_hint = lazy_hints
+            .and_then(|h| h.component_queues.get(&(p.module.clone(), p.node.name.name.clone())))
+            .copied()
+            .unwrap_or((false, false, false));
         out.push(AgePackageComponent {
             name: p.node.name.name.clone(),
             head_span: p.node.head_span,
@@ -3673,10 +3679,10 @@ fn read_back_components(
                             .map(|channel| (handler.msg.clone(), (channel.to_owned(), Vec::new())))
                     })
             }).collect(),
-            emits_outbound: super::age_component::outbound::has_messages(&p.node),
+            emits_outbound: super::age_component::outbound::has_messages(&p.node) || queue_hint.0,
             has_watches: p.node.members.iter().any(|row| row.watch_body.is_some()),
-            requests_focus: super::age_component::outbound::has_focus(&p.node),
-            requests_navigation: super::age_component::outbound::has_navigation(&p.node),
+            requests_focus: super::age_component::outbound::has_focus(&p.node) || queue_hint.1,
+            requests_navigation: super::age_component::outbound::has_navigation(&p.node) || queue_hint.2,
             handler_assigns: p
                 .node
                 .handlers

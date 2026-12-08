@@ -246,6 +246,7 @@ pub(crate) fn add_widget_runtime_state(
                     add_runtime_properties(
                         index,
                         &component.node,
+                        result.navigation,
                         sites,
                         components,
                         &mut program.items,
@@ -261,11 +262,12 @@ pub(crate) fn add_widget_runtime_state(
 fn add_runtime_properties(
     index: usize,
     node: &ComponentNode,
+    has_navigation: bool,
     sites: &mut [AgeWidgetRef],
     components: &[PackagedAgeComponent],
     items: &mut Vec<Item>,
 ) -> Result<(), Vec<Diagnostic>> {
-    let Some(model) = runtime_model_param(node, index) else {
+    let Some(model) = runtime_model_param(node, index, has_navigation) else {
         return Ok(());
     };
     let mut elements = BTreeMap::new();
@@ -484,7 +486,7 @@ fn add_model(
         context_handler: context_handler(node)?,
         viewport_handler: viewport_handler(node)?,
     };
-    let model_param = runtime_model_param(node, index);
+    let model_param = runtime_model_param(node, index, output.navigation);
     let binding = model_param.as_ref().map_or_else(
         || FieldBinding::state_at(index, 0, node),
         |model| FieldBinding::runtime_at(index, node, &model.name),
@@ -997,15 +999,30 @@ fn model_transition(
             ty.kind == TypeRef::Builtin(TypeWord::StrOwned),
         );
     }
+    let missing_queues: Vec<Stmt> = queues
+        .iter()
+        .filter(|&&field| {
+            !function
+                .body
+                .stmts
+                .iter()
+                .any(|stmt| matches!(stmt, Stmt::Let { name, .. } if name.name == field))
+        })
+        .map(|&field| outbound::empty_queue(field, model.span))
+        .collect();
+    if !missing_queues.is_empty() {
+        let insert_at = node.fields.len().min(function.body.stmts.len().saturating_sub(1));
+        function.body.stmts.splice(insert_at..insert_at, missing_queues);
+    }
     let last @ Stmt::Return { .. } = function.body.stmts.last_mut()? else { return None };
     *last = return_model(node, model, 0, queues);
     function.ret = model_param.ty.clone();
     Some(function)
 }
 
-pub(super) fn runtime_model_param(node: &ComponentNode, index: usize) -> Option<Param> {
+pub(super) fn runtime_model_param(node: &ComponentNode, index: usize, has_navigation: bool) -> Option<Param> {
     let span = node.head_span;
-    (!node.fields.is_empty() || outbound::has_navigation(node)).then(|| Param {
+    (!node.fields.is_empty() || has_navigation).then(|| Param {
         name: ident(format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_model"), span),
         ty: TypeAnn {
             kind: TypeRef::Record(ident(
