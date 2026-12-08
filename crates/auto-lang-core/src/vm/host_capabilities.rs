@@ -640,6 +640,72 @@ pub trait CodeEditorHostProvider: Send + Sync {
         })
         .to_string()
     }
+    /// 9954：PLAN-1296 双轨文档符号 (`documentSymbol` + 语法 Outline 回退)。
+    fn ape_lsp_symbols(&self, key: &str, file_path: &str) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "file_path": file_path,
+            "source": "none",
+            "symbols": [],
+            "outline": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9955：PLAN-1296 LSP 跳转定义/引用 (`definition` | `references`)。
+    fn ape_lsp_navigate(
+        &self,
+        key: &str,
+        file_path: &str,
+        mode: &str,
+        _line: usize,
+        _col: usize,
+    ) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "file_path": file_path,
+            "mode": mode,
+            "locations": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9956：PLAN-1296 LSP 文档格式化 (`textDocument/formatting`)。
+    fn ape_lsp_format(
+        &self,
+        key: &str,
+        file_path: &str,
+        _tab_size: u32,
+        _insert_spaces: bool,
+    ) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "file_path": file_path,
+            "revision": 0,
+            "edits": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9957：PLAN-1296 文档生命周期事件钩子 (`did_open|did_change|did_save|did_close`)。
+    fn ape_doc_event(&self, key: &str, kind: &str, file_path: &str) -> String {
+        serde_json::json!({
+            "ok": false,
+            "key": key,
+            "kind": kind,
+            "file_path": file_path,
+            "revision": 0,
+            "dispatched_plugins": [],
+            "lsp_notified": false,
+            "stale_skipped": false,
+            "debounced": false,
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

@@ -4480,3 +4480,341 @@ fn editor_view_abc_execution_cancel_and_permission_gate() {
     ));
 }
 
+#[test]
+fn lsp_utf16_coords_symbols_locations_and_formatting_validation() {
+    use crate::lsp::{
+        byte_offset_to_lsp_pos, lsp_pos_to_byte_offset, lsp_text_edits_to_action_batch,
+        parse_lsp_document_symbols, parse_lsp_locations, path_to_file_uri,
+        project_lsp_symbols_to_outline, LspPosition, MAX_LSP_SYMBOL_DEPTH,
+    };
+    use crate::Error;
+    use std::path::Path;
+
+    let text = "fn 你好() {\r\n    let x = \"😀\";\r\n}\r\n";
+    let emoji_line = 1u32;
+    // "    let x = \"" is 13 UTF-16 code units; "😀" is 2 UTF-16 code units (4 UTF-8 bytes).
+    let before_emoji = lsp_pos_to_byte_offset(text, LspPosition { line: emoji_line, character: 13 }).unwrap();
+    assert_eq!(&text[before_emoji..before_emoji + 4], "😀");
+    let after_emoji = lsp_pos_to_byte_offset(text, LspPosition { line: emoji_line, character: 15 }).unwrap();
+    assert_eq!(&text[after_emoji..after_emoji + 2], "\";");
+    // Splitting surrogate pair at character 14 must return None.
+    assert!(lsp_pos_to_byte_offset(text, LspPosition { line: emoji_line, character: 14 }).is_none());
+    assert_eq!(
+        byte_offset_to_lsp_pos(text, after_emoji),
+        Some(LspPosition { line: emoji_line, character: 15 })
+    );
+    assert!(path_to_file_uri(Path::new("C:\\repo\\main.at")).starts_with("file:///C:/repo/main.at"));
+
+    // Hierarchical DocumentSymbol[] + Outline projection
+    let syms_json = serde_json::json!([
+        {
+            "name": "你好",
+            "kind": 12,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 2, "character": 1 } },
+            "selectionRange": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 5 } },
+            "children": [
+                {
+                    "name": "x",
+                    "kind": 13,
+                    "range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 17 } },
+                    "selectionRange": { "start": { "line": 1, "character": 8 }, "end": { "line": 1, "character": 9 } }
+                }
+            ]
+        }
+    ]);
+    let syms = parse_lsp_document_symbols(&syms_json).unwrap();
+    assert_eq!(syms.len(), 1);
+    assert_eq!(syms[0].children.len(), 1);
+    let outline = project_lsp_symbols_to_outline(text, &syms);
+    assert_eq!(outline.len(), 2);
+    assert_eq!(outline[0].title, "你好");
+    assert_eq!(outline[0].level, 1);
+    assert_eq!(outline[1].title, "x");
+    assert_eq!(outline[1].level, 2);
+
+    // Depth negative control
+    let mut deep = serde_json::json!({
+        "name": "leaf",
+        "kind": 12,
+        "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }
+    });
+    for _ in 0..=MAX_LSP_SYMBOL_DEPTH {
+        deep = serde_json::json!({
+            "name": "node",
+            "kind": 12,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } },
+            "children": [deep]
+        });
+    }
+    assert!(matches!(
+        parse_lsp_document_symbols(&serde_json::json!([deep])),
+        Err(Error::Budget(_))
+    ));
+
+    // LocationLink[] + Formatting TextEdit[] validation
+    let locs = parse_lsp_locations(&serde_json::json!([
+        {
+            "targetUri": "file:///C:/repo/main.at",
+            "targetRange": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 2 } },
+            "targetSelectionRange": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 5 } }
+        }
+    ]))
+    .unwrap();
+    assert_eq!(locs.len(), 1);
+    assert_eq!(locs[0].range.start.character, 3);
+
+    let batch = lsp_text_edits_to_action_batch(
+        text,
+        5,
+        &serde_json::json!([
+            { "range": { "start": { "line": 1, "character": 8 }, "end": { "line": 1, "character": 9 } }, "newText": "y" }
+        ]),
+    )
+    .unwrap();
+    assert_eq!(batch.base_revision, 5);
+    assert_eq!(batch.edits.len(), 1);
+    assert_eq!(batch.edits[0].new_text, "y");
+
+    // Overlapping edits must be rejected.
+    let overlap = lsp_text_edits_to_action_batch(
+        text,
+        5,
+        &serde_json::json!([
+            { "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 5 } }, "newText": "a" },
+            { "range": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 6 } }, "newText": "b" }
+        ]),
+    );
+    assert!(matches!(overlap, Err(Error::Result)));
+}
+
+#[test]
+fn lsp_session_manager_deep_bridge_and_revoke_reap() {
+    use crate::lsp::{LspPosition, LspServerSpec, LspSessionManager, CAP_PROCESS_LSP};
+    use crate::{Command, ExtensionRegistry, PackageStore};
+    use std::collections::BTreeSet;
+    use tempfile::TempDir;
+
+    let dir = TempDir::new().unwrap();
+    let mock_py = dir.path().join("mock_lsp.py");
+    std::fs::write(
+        &mock_py,
+        r#"import json, sys
+
+def read_msg():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        s = line.decode("utf-8").strip()
+        if not s:
+            break
+        if ":" in s:
+            k, v = s.split(":", 1)
+            headers[k.strip().lower()] = v.strip()
+    n = int(headers.get("content-length", "0"))
+    body = sys.stdin.buffer.read(n)
+    return json.loads(body.decode("utf-8"))
+
+def send_msg(obj):
+    raw = json.dumps(obj).encode("utf-8")
+    sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw)
+    sys.stdout.buffer.flush()
+
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get("method")
+    mid = msg.get("id")
+    if method == "initialize":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": {"capabilities": {"documentSymbolProvider": True}}})
+    elif method == "textDocument/documentSymbol":
+        send_msg({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": msg["params"]["textDocument"]["uri"], "diagnostics": []}})
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"name": "main", "kind": 12, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 2, "character": 1}}, "selectionRange": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}}}]})
+    elif method == "textDocument/definition":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"uri": msg["params"]["textDocument"]["uri"], "range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}}}]})
+    elif method == "textDocument/references":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"uri": msg["params"]["textDocument"]["uri"], "range": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 6}}}]})
+    elif method == "textDocument/formatting":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 2}}, "newText": "fn"}]})
+"#,
+    )
+    .unwrap();
+
+    let pkg_dir = dir.path().join("lsp_pkg");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let spec = LspServerSpec {
+        id: "acme.lsp".into(),
+        language: "auto".into(),
+        command: "python".into(),
+        args: vec!["-u".into(), "mock_lsp.py".into()],
+        binary_sha256: None,
+        initialization_options: None,
+    };
+    std::fs::write(pkg_dir.join("lsp.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+    let pac = pkg_dir.join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.lsp-pack"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["process.lsp"]
+  contributes: [{ id: "lsp", point: "language.lsp/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "lsp.json" }]
+}"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("acme.lsp-pack.apepkg");
+    crate::store::pack_apepkg(&pac, &pkg_dir, &apkg).unwrap();
+
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            ExtensionRegistry::autoedit_default().verify_package("autoedit", pkg)
+        })
+        .unwrap();
+
+    let mut mgr = LspSessionManager::new();
+    let mut granted = BTreeSet::new();
+    granted.insert(CAP_PROCESS_LSP.to_string());
+    let gen = cat.summaries()[0].generation;
+    let key = LspSessionManager::session_key("acme.lsp-pack", "auto", dir.path());
+
+    mgr.ensure_session(
+        "acme.lsp-pack",
+        gen,
+        &spec,
+        &granted,
+        Some(&["python"]),
+        None,
+        dir.path(),
+    )
+    .unwrap();
+    assert_eq!(mgr.active_count(), 1);
+
+    let doc_text = "fn main() {\n  main()\n}\n";
+    let uri = "file:///C:/repo/main.at";
+    mgr.sync_document(&key, uri, "auto", 1, doc_text).unwrap();
+    mgr.notify_save(&key, uri, Some(doc_text)).unwrap();
+
+    let proc = mgr.get_mut(&key).unwrap();
+    let syms = proc.document_symbols(uri).unwrap();
+    assert_eq!(syms.len(), 1);
+    assert_eq!(syms[0].name, "main");
+    let defs = proc.definition(uri, LspPosition { line: 1, character: 2 }).unwrap();
+    assert_eq!(defs.len(), 1);
+    let refs = proc.references(uri, LspPosition { line: 0, character: 3 }, false).unwrap();
+    assert_eq!(refs.len(), 1);
+    let fmt = proc.formatting(uri, 4, true, doc_text, 1).unwrap();
+    assert_eq!(fmt.edits.len(), 1);
+
+    // Revoking package kills and removes the LSP child session.
+    let revoked = store.apply(cat.revision(), Command::Revoke("acme.lsp-pack")).unwrap();
+    let reaped = mgr.reconcile_catalog(&revoked);
+    assert_eq!(reaped, vec![key]);
+    assert_eq!(mgr.active_count(), 0);
+}
+
+#[test]
+fn document_event_dispatcher_hooks_debounce_and_stale_fence() {
+    use crate::abi::{DocumentEvent, DocumentEventDispatcher, DocumentEventKind};
+    use crate::pkg::validate_activation_event;
+    use crate::{Command, ExtensionRegistry, PackageStore};
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    validate_activation_event("on_did_save:.at").unwrap();
+    validate_activation_event("on_did_change:auto").unwrap();
+    validate_activation_event("on_did_open:*").unwrap();
+    validate_activation_event("on_did_close:.rs").unwrap();
+    assert!(validate_activation_event("on_did_save:../bad").is_err());
+
+    let dir = TempDir::new().unwrap();
+    let pkg_dir = dir.path().join("hook_pkg");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::write(pkg_dir.join("cmds.json"), br#"[{"id":"fmt.save","title":"Format on Save"}]"#).unwrap();
+    let pac = pkg_dir.join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.save-hook"
+  version: "1.0.0"
+  host: "autoedit"
+  activation_events: ["on_did_save:.at", "on_did_change:auto"]
+  contributes: [{ id: "cmd", point: "editor.command/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "cmds.json" }]
+}"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("acme.save-hook.apepkg");
+    crate::store::pack_apepkg(&pac, &pkg_dir, &apkg).unwrap();
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            ExtensionRegistry::autoedit_default().verify_package("autoedit", pkg)
+        })
+        .unwrap();
+
+    let mut dispatcher = DocumentEventDispatcher::with_debounce(Duration::from_secs(60));
+    let c1 = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidChange,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 2,
+            text_bytes: 10,
+        },
+    );
+    assert_eq!(c1.dispatched_plugins, vec!["acme.save-hook"]);
+    assert!(!c1.stale_skipped && !c1.debounced);
+
+    // Older or equal revision -> stale_skipped
+    let stale = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidChange,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 2,
+            text_bytes: 10,
+        },
+    );
+    assert!(stale.stale_skipped);
+    assert!(stale.dispatched_plugins.is_empty());
+
+    // Higher revision within 60s window -> debounced
+    let debounced = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidChange,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 3,
+            text_bytes: 12,
+        },
+    );
+    assert!(debounced.debounced);
+    assert!(debounced.dispatched_plugins.is_empty());
+
+    // DidSave is never debounced
+    let saved = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidSave,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 3,
+            text_bytes: 12,
+        },
+    );
+    assert_eq!(saved.dispatched_plugins, vec!["acme.save-hook"]);
+}
+
+

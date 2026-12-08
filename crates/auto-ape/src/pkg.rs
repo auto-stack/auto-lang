@@ -316,6 +316,15 @@ pub fn validate_activation_event(event: &str) -> Result<(), Error> {
         if is_safe_rel_path(rel) {
             return Ok(());
         }
+    } else if let Some(target) = event
+        .strip_prefix("on_did_save:")
+        .or_else(|| event.strip_prefix("on_did_change:"))
+        .or_else(|| event.strip_prefix("on_did_open:"))
+        .or_else(|| event.strip_prefix("on_did_close:"))
+    {
+        if target == "*" || valid_key(target) || valid_suffix(target) {
+            return Ok(());
+        }
     }
     Err(Error::Manifest(format!("invalid activation event `{event}`")))
 }

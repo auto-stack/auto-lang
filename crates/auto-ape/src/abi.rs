@@ -381,3 +381,141 @@ impl PluginStorage {
         Ok(entries.keys().cloned().collect())
     }
 }
+
+// ── Document Lifecycle Event Hooks (PLAN-1296 Wave VI Base D) ───────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentEventKind {
+    DidOpen,
+    DidChange,
+    DidSave,
+    DidClose,
+}
+
+impl DocumentEventKind {
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw {
+            "did_open" | "open" => Ok(Self::DidOpen),
+            "did_change" | "change" => Ok(Self::DidChange),
+            "did_save" | "save" => Ok(Self::DidSave),
+            "did_close" | "close" => Ok(Self::DidClose),
+            other => Err(Error::Manifest(format!("unknown document event kind: {other}"))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DidOpen => "did_open",
+            Self::DidChange => "did_change",
+            Self::DidSave => "did_save",
+            Self::DidClose => "did_close",
+        }
+    }
+
+    pub fn activation_prefix(self) -> &'static str {
+        match self {
+            Self::DidOpen => "on_did_open",
+            Self::DidChange => "on_did_change",
+            Self::DidSave => "on_did_save",
+            Self::DidClose => "on_did_close",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DocumentEvent {
+    pub kind: DocumentEventKind,
+    pub uri: String,
+    pub language: String,
+    pub suffix: String,
+    pub revision: u64,
+    pub text_bytes: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DocumentHookOutcome {
+    pub dispatched_plugins: Vec<String>,
+    pub stale_skipped: bool,
+    pub debounced: bool,
+}
+
+pub struct DocumentEventDispatcher {
+    change_debounce: std::time::Duration,
+    last_revision: BTreeMap<String, u64>,
+    last_change_at: BTreeMap<String, std::time::Instant>,
+}
+
+impl Default for DocumentEventDispatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DocumentEventDispatcher {
+    pub fn new() -> Self {
+        Self::with_debounce(std::time::Duration::from_millis(150))
+    }
+
+    pub fn with_debounce(change_debounce: std::time::Duration) -> Self {
+        Self {
+            change_debounce,
+            last_revision: BTreeMap::new(),
+            last_change_at: BTreeMap::new(),
+        }
+    }
+
+    pub fn dispatch(
+        &mut self,
+        catalog: &crate::store::Catalog,
+        event: &DocumentEvent,
+    ) -> DocumentHookOutcome {
+        let now = std::time::Instant::now();
+        match event.kind {
+            DocumentEventKind::DidChange => {
+                if self
+                    .last_revision
+                    .get(&event.uri)
+                    .is_some_and(|&prev| event.revision <= prev)
+                {
+                    return DocumentHookOutcome {
+                        dispatched_plugins: Vec::new(),
+                        stale_skipped: true,
+                        debounced: false,
+                    };
+                }
+                if !self.change_debounce.is_zero()
+                    && self
+                        .last_change_at
+                        .get(&event.uri)
+                        .is_some_and(|prev| now.duration_since(*prev) < self.change_debounce)
+                {
+                    return DocumentHookOutcome {
+                        dispatched_plugins: Vec::new(),
+                        stale_skipped: false,
+                        debounced: true,
+                    };
+                }
+                self.last_revision.insert(event.uri.clone(), event.revision);
+                self.last_change_at.insert(event.uri.clone(), now);
+            }
+            DocumentEventKind::DidOpen | DocumentEventKind::DidSave => {
+                self.last_revision.insert(event.uri.clone(), event.revision);
+            }
+            DocumentEventKind::DidClose => {
+                self.last_revision.remove(&event.uri);
+                self.last_change_at.remove(&event.uri);
+            }
+        }
+        let dispatched_plugins = catalog.matching_document_event(
+            event.kind.activation_prefix(),
+            &event.language,
+            &event.suffix,
+        );
+        DocumentHookOutcome {
+            dispatched_plugins,
+            stale_skipped: false,
+            debounced: false,
+        }
+    }
+}
