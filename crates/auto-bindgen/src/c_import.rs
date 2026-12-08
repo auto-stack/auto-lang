@@ -145,11 +145,44 @@ pub struct CEntry {
     pub form: CForm,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum CWideScalar {
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Char,
+    Bool,
+}
+
+impl CWideScalar {
+    fn to_res_out(self) -> ResOut {
+        match self {
+            CWideScalar::U32 => ResOut::U32,
+            CWideScalar::I64 => ResOut::I64,
+            CWideScalar::U64 => ResOut::U64,
+            CWideScalar::F32 => ResOut::F32,
+            CWideScalar::F64 => ResOut::F64,
+            CWideScalar::Char => ResOut::Char,
+            CWideScalar::Bool => ResOut::Bool,
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub enum CForm {
     PureI32,
     PureBool,
+    PureU32,
+    PureI64,
+    PureU64,
+    PureF32,
+    PureF64,
+    PureChar,
+    PureVoid,
     FallibleI32 { errors: Vec<(String, i32)> },
+    FallibleWide { out: CWideScalar, errors: Vec<(String, i32)> },
 }
 
 /// Parse the ANNOTATION lines out of the RAW header (before
@@ -212,11 +245,47 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
         let form = match (form.as_deref(), ret.as_deref()) {
             (Some("pure"), Some("i32")) => CForm::PureI32,
             (Some("pure"), Some("bool")) => CForm::PureBool,
+            (Some("pure"), Some("u32")) => CForm::PureU32,
+            (Some("pure"), Some("i64")) => CForm::PureI64,
+            (Some("pure"), Some("u64")) => CForm::PureU64,
+            (Some("pure"), Some("f32")) => CForm::PureF32,
+            (Some("pure"), Some("f64")) => CForm::PureF64,
+            (Some("pure"), Some("char")) => CForm::PureChar,
+            (Some("pure"), Some("void" | "unit")) => CForm::PureVoid,
             (Some("fallible"), None) if !errors.is_empty() => CForm::FallibleI32 { errors },
+            (Some("fallible"), Some("i32")) if !errors.is_empty() => CForm::FallibleI32 { errors },
+            (Some("fallible"), Some("bool")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::Bool,
+                errors,
+            },
+            (Some("fallible"), Some("u32")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::U32,
+                errors,
+            },
+            (Some("fallible"), Some("i64")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::I64,
+                errors,
+            },
+            (Some("fallible"), Some("u64")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::U64,
+                errors,
+            },
+            (Some("fallible"), Some("f32")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::F32,
+                errors,
+            },
+            (Some("fallible"), Some("f64")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::F64,
+                errors,
+            },
+            (Some("fallible"), Some("char")) if !errors.is_empty() => CForm::FallibleWide {
+                out: CWideScalar::Char,
+                errors,
+            },
             (f, r) => {
                 return Err(err(
                     "c-import.domain",
-                    format!("fn `{name}`: form `{f:?}` ret `{r:?}` is outside the frozen C domain (line {})", idx + 1),
+                    format!("fn `{name}`: form `{f:?}` ret `{r:?}` is outside the C domain (line {})", idx + 1),
                 ))
             }
         };
@@ -365,6 +434,13 @@ pub enum CDecl {
 pub enum CRet {
     I32,
     Bool,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Char,
+    Void,
     /// an opaque handle typedef name (the resource Handle out lane).
     Opaque(String),
 }
@@ -372,7 +448,13 @@ pub enum CRet {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CParam {
     ScalarI32,
+    ScalarU32,
+    ScalarI64,
+    ScalarU64,
+    ScalarF32,
+    ScalarF64,
     ScalarBool,
+    ScalarChar,
     /// `const uint8_t* data, uint64_t len` — the ViewText pair.
     ViewText,
     /// `uint8_t* dst, uint64_t cap` — checked writable output byte buffer.
@@ -390,6 +472,8 @@ pub enum CParam {
     /// a trailing `int32_t* out` — the fallible value-out lane (required
     /// by fallible annotations, rejected for pure ones).
     OutI32,
+    /// a trailing `<wide>* out` for `FFI-1B` fallible scalars.
+    OutWide(CWideScalar),
     /// an opaque handle typedef parameter (create/get/destroy lifecycle;
     /// the header's opaque object, provider-owned).
     Handle {
@@ -666,6 +750,20 @@ fn parse_function(line: &str) -> Option<CDecl> {
         CRet::I32
     } else if ret == "bool" || ret == "_Bool" {
         CRet::Bool
+    } else if ret == "uint32_t" {
+        CRet::U32
+    } else if ret == "int64_t" {
+        CRet::I64
+    } else if ret == "uint64_t" {
+        CRet::U64
+    } else if ret == "float" {
+        CRet::F32
+    } else if ret == "double" {
+        CRet::F64
+    } else if ret == "char32_t" {
+        CRet::Char
+    } else if ret == "void" {
+        CRet::Void
     } else {
         // an opaque handle typedef return, tolerating the pointer star
         let ret = ret.trim_end_matches('*');
@@ -738,6 +836,23 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 i += 1;
                 continue;
             }
+            if tokens.len() == 2 {
+                let wide_out = match tokens[0].as_str() {
+                    "uint32_t*" => Some(CWideScalar::U32),
+                    "int64_t*" => Some(CWideScalar::I64),
+                    "uint64_t*" => Some(CWideScalar::U64),
+                    "float*" => Some(CWideScalar::F32),
+                    "double*" => Some(CWideScalar::F64),
+                    "char32_t*" => Some(CWideScalar::Char),
+                    "bool*" | "_Bool*" => Some(CWideScalar::Bool),
+                    _ => None,
+                };
+                if let Some(w) = wide_out {
+                    params.push(CParam::OutWide(w));
+                    i += 1;
+                    continue;
+                }
+            }
             // a bare typedef'd parameter: callback OR opaque handle —
             // the projection resolves it against the parsed decl sets;
             // scalar keywords fall through to the scalar arm below.
@@ -745,7 +860,18 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 && is_c_ident(&tokens[0])
                 && !matches!(
                     tokens[0].as_str(),
-                    "int32_t" | "int" | "bool" | "_Bool" | "uint64_t" | "uint8_t" | "int64_t" | "void"
+                    "int32_t"
+                        | "int"
+                        | "bool"
+                        | "_Bool"
+                        | "uint64_t"
+                        | "uint8_t"
+                        | "int64_t"
+                        | "uint32_t"
+                        | "float"
+                        | "double"
+                        | "char32_t"
+                        | "void"
                 )
             {
                 params.push(CParam::Callback {
@@ -782,7 +908,13 @@ fn parse_function(line: &str) -> Option<CDecl> {
             if tokens.len() == 2 {
                 match tokens[0].as_str() {
                     "int32_t" | "int" => params.push(CParam::ScalarI32),
+                    "uint32_t" => params.push(CParam::ScalarU32),
+                    "int64_t" => params.push(CParam::ScalarI64),
+                    "uint64_t" => params.push(CParam::ScalarU64),
+                    "float" => params.push(CParam::ScalarF32),
+                    "double" => params.push(CParam::ScalarF64),
                     "bool" | "_Bool" => params.push(CParam::ScalarBool),
+                    "char32_t" => params.push(CParam::ScalarChar),
                     _ => return None,
                 }
                 i += 1;
@@ -964,8 +1096,26 @@ pub fn to_manual_manifest(
                 CParam::ScalarI32 => {
                     lanes.push(ResKind::I32);
                 }
+                CParam::ScalarU32 => {
+                    lanes.push(ResKind::U32);
+                }
+                CParam::ScalarI64 => {
+                    lanes.push(ResKind::I64);
+                }
+                CParam::ScalarU64 => {
+                    lanes.push(ResKind::U64);
+                }
+                CParam::ScalarF32 => {
+                    lanes.push(ResKind::F32);
+                }
+                CParam::ScalarF64 => {
+                    lanes.push(ResKind::F64);
+                }
                 CParam::ScalarBool => {
                     lanes.push(ResKind::Bool);
+                }
+                CParam::ScalarChar => {
+                    lanes.push(ResKind::Char);
                 }
                 CParam::ViewText => {
                     lanes.push(ResKind::ViewText);
@@ -1039,7 +1189,7 @@ pub fn to_manual_manifest(
                         return Err(err(
                             "c-import.domain",
                             format!(
-                                "fn `{}` has an `int32_t* out` parameter but is not annotated fallible",
+                                "fn `{}` has an `int32_t* out` parameter but is not annotated fallible i32",
                                 entry.name
                             ),
                         ));
@@ -1049,6 +1199,30 @@ pub fn to_manual_manifest(
                             "c-import.domain",
                             format!(
                                 "fn `{}` must carry its `int32_t* out` as the final parameter",
+                                entry.name
+                            ),
+                        ));
+                    }
+                }
+                CParam::OutWide(w) => {
+                    let expected = match &entry.form {
+                        CForm::FallibleWide { out, .. } => Some(*out),
+                        _ => None,
+                    };
+                    if expected != Some(*w) {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "fn `{}` out-pointer parameter does not match annotation ret",
+                                entry.name
+                            ),
+                        ));
+                    }
+                    if Some(&p.clone()) != params.last() {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "fn `{}` must carry its `out` pointer as the final parameter",
                                 entry.name
                             ),
                         ));
@@ -1067,6 +1241,22 @@ pub fn to_manual_manifest(
                 ),
             ));
         }
+        if let CForm::FallibleWide { out, .. } = &entry.form {
+            if !matches!(params.last(), Some(CParam::OutWide(w)) if w == out) {
+                return Err(err(
+                    "c-import.domain",
+                    format!(
+                        "fallible fn `{}` must declare a matching trailing out pointer parameter",
+                        entry.name
+                    ),
+                ));
+            }
+        }
+        let decl_ret = match decl {
+            CDecl::Function { ret, .. } => Some(ret.clone()),
+            CDecl::Inline { .. } => None,
+            _ => None,
+        };
         let (form, error_model, res_form, effect) = match &entry.form {
             CForm::PureI32 => {
                 // an opaque C return turns the entry into a handle factory
@@ -1111,6 +1301,42 @@ pub fn to_manual_manifest(
                 ResourceForm::Pure { ret: ResOut::Bool },
                 format!("pure:{}", entry.name),
             ),
+            CForm::PureU32
+            | CForm::PureI64
+            | CForm::PureU64
+            | CForm::PureF32
+            | CForm::PureF64
+            | CForm::PureChar
+            | CForm::PureVoid => {
+                let (expected_ok, res_ret) = match (&entry.form, decl_ret.as_ref()) {
+                    (CForm::PureU32, Some(CRet::U32)) => (true, ResOut::U32),
+                    (CForm::PureI64, Some(CRet::I64)) => (true, ResOut::I64),
+                    (CForm::PureU64, Some(CRet::U64)) => (true, ResOut::U64),
+                    (CForm::PureF32, Some(CRet::F32)) => (true, ResOut::F32),
+                    (CForm::PureF64, Some(CRet::F64)) => (true, ResOut::F64),
+                    (CForm::PureChar, Some(CRet::Char | CRet::U32)) => (true, ResOut::Char),
+                    (CForm::PureVoid, Some(CRet::Void)) => (true, ResOut::Void),
+                    _ => (false, ResOut::Void),
+                };
+                if !expected_ok {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` C return type does not match annotation ret",
+                            entry.name
+                        ),
+                    ));
+                }
+                (
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    },
+                    None,
+                    ResourceForm::Pure { ret: res_ret },
+                    format!("pure:{}", entry.name),
+                )
+            }
             CForm::FallibleI32 { errors } => {
                 let mut codes: Vec<(i32, String)> =
                     errors.iter().map(|(n, c)| (*c, n.clone())).collect();
@@ -1133,7 +1359,38 @@ pub fn to_manual_manifest(
                     "checked".into(),
                 )
             }
+            CForm::FallibleWide { out, errors } => {
+                let mut codes: Vec<(i32, String)> =
+                    errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(out.to_res_out()),
+                    },
+                    "checked".into(),
+                )
+            }
         };
+        let wide_scalars = !matches!(
+            entry.form,
+            CForm::PureI32 | CForm::PureBool | CForm::FallibleI32 { .. }
+        ) || lanes.iter().any(|k| {
+            matches!(
+                k,
+                ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
+            )
+        });
         functions.push(FnFact {
             symbol: entry.name.clone(),
             form,
@@ -1146,6 +1403,7 @@ pub fn to_manual_manifest(
                 atomic: false,
                 noescape: true,
                 typed_peer: false,
+                wide_scalars,
             }),
         });
         effects.push(effect);

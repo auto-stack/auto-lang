@@ -138,13 +138,72 @@ pub const FRAME_FORMAT_V3: &str = "p967.frame/3";
 /// admission accept exactly these three wire headers).
 pub const FRAME_FORMATS: [&str; 3] = [FRAME_FORMAT, FRAME_FORMAT_V2, FRAME_FORMAT_V3];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WideScalarKind {
+    Bool,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Char,
+}
+
+impl WideScalarKind {
+    fn c_ty(self) -> &'static str {
+        match self {
+            WideScalarKind::Bool => "u8",
+            WideScalarKind::U32 | WideScalarKind::Char => "u32",
+            WideScalarKind::I64 => "i64",
+            WideScalarKind::U64 => "u64",
+            WideScalarKind::F32 => "f32",
+            WideScalarKind::F64 => "f64",
+        }
+    }
+
+    fn zero_expr(self) -> &'static str {
+        match self {
+            WideScalarKind::Bool => "0",
+            WideScalarKind::U32 | WideScalarKind::Char => "0",
+            WideScalarKind::I64 | WideScalarKind::U64 => "0",
+            WideScalarKind::F32 | WideScalarKind::F64 => "0.0",
+        }
+    }
+
+    fn to_c_expr(self, val: &str) -> String {
+        match self {
+            WideScalarKind::Bool => format!("{val} as u8"),
+            WideScalarKind::Char => format!("{val} as u32"),
+            _ => val.to_string(),
+        }
+    }
+
+    fn to_res_out(self) -> ResOut {
+        match self {
+            WideScalarKind::Bool => ResOut::Bool,
+            WideScalarKind::U32 => ResOut::U32,
+            WideScalarKind::I64 => ResOut::I64,
+            WideScalarKind::U64 => ResOut::U64,
+            WideScalarKind::F32 => ResOut::F32,
+            WideScalarKind::F64 => ResOut::F64,
+            WideScalarKind::Char => ResOut::Char,
+        }
+    }
+}
+
 /// One parameter shape of an imported Rust function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RustParam {
     ViewUtf8,
     OutBytes,
     I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
     Bool,
+    Char,
     OwnedHandle,
     Callback,
     /// `frame: &F0Frame` — the whole call rides the tag frame (the only
@@ -152,18 +211,27 @@ pub enum RustParam {
     FrameCall,
 }
 
-/// The frozen F0 calling shapes.
+/// The calling shapes of an imported Rust function.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RustFnForm {
-    /// `(&str) -> i32`.
+    /// `(...) -> i32`.
     PureI32,
-    /// `(&str) -> bool` (physical 0/1 byte lane).
+    /// `(...) -> bool` (physical 0/1 byte lane).
     PureBool,
-    /// `(&str) -> Option<i32>`: `None` maps to the SMALLEST named
-    /// negative status (the error-model table's canonical first code),
-    /// `Some(v)` to status `0` + the `out` value. Physical frame
-    /// `fn(data, byte_len, out: *mut i32) -> i32` (status).
+    PureU32,
+    PureI64,
+    PureU64,
+    PureF32,
+    PureF64,
+    PureChar,
+    PureVoid,
+    /// `(...) -> Option<i32>`.
     FallibleI32 { errors: Vec<(String, i32)> },
+    /// `(...) -> Option<wide scalar>`.
+    FallibleWide {
+        ret: WideScalarKind,
+        errors: Vec<(String, i32)>,
+    },
 }
 
 /// blake3 hex digest of the provider source bytes (provider identity).
@@ -290,8 +358,43 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             }
             ("pure", Some("i32"), "i32") => RustFnForm::PureI32,
             ("pure", Some("bool"), "bool") => RustFnForm::PureBool,
+            ("pure", Some("u32"), "u32") => RustFnForm::PureU32,
+            ("pure", Some("i64"), "i64") => RustFnForm::PureI64,
+            ("pure", Some("u64"), "u64") => RustFnForm::PureU64,
+            ("pure", Some("f32"), "f32") => RustFnForm::PureF32,
+            ("pure", Some("f64"), "f64") => RustFnForm::PureF64,
+            ("pure", Some("char"), "char") => RustFnForm::PureChar,
+            ("pure", Some("void" | "unit"), "()" | "") => RustFnForm::PureVoid,
             ("complete_sync" | "complete_async", None, "i32") => RustFnForm::PureI32,
             ("fallible", None, "Option<i32>") => RustFnForm::FallibleI32 { errors: a.errors },
+            ("fallible", None, "Option<bool>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::Bool,
+                errors: a.errors,
+            },
+            ("fallible", None, "Option<u32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::U32,
+                errors: a.errors,
+            },
+            ("fallible", None, "Option<i64>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::I64,
+                errors: a.errors,
+            },
+            ("fallible", None, "Option<u64>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::U64,
+                errors: a.errors,
+            },
+            ("fallible", None, "Option<f32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::F32,
+                errors: a.errors,
+            },
+            ("fallible", None, "Option<f64>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::F64,
+                errors: a.errors,
+            },
+            ("fallible", None, "Option<char>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::Char,
+                errors: a.errors,
+            },
             (form, want, got) => {
                 return Err(err(
                     "rust-import.domain",
@@ -727,7 +830,13 @@ fn require_pub_fn_signature(
             }
             match ty {
                 "i32" => params.push(RustParam::I32),
+                "u32" => params.push(RustParam::U32),
+                "i64" => params.push(RustParam::I64),
+                "u64" => params.push(RustParam::U64),
+                "f32" => params.push(RustParam::F32),
+                "f64" => params.push(RustParam::F64),
                 "bool" => params.push(RustParam::Bool),
+                "char" => params.push(RustParam::Char),
                 "&F0Callback" => params.push(RustParam::Callback),
                 "String" | "&String" => {
                     return Err(err(
@@ -772,7 +881,7 @@ fn require_pub_fn_signature(
             _ => 1,
         })
         .sum::<usize>()
-        + usize::from(ret == "Option<i32>");
+        + usize::from(ret.starts_with("Option<"));
     if phys_words > 16 {
         return Err(err(
             "rust-import.domain",
@@ -781,8 +890,26 @@ fn require_pub_fn_signature(
             ),
         ));
     }
-    match ret {
-        "i32" | "bool" | "Option<i32>" => Ok((params, ret.to_string())),
+    let normalized_ret: String = ret.split_whitespace().collect();
+    match normalized_ret.as_str() {
+        "i32"
+        | "bool"
+        | "u32"
+        | "i64"
+        | "u64"
+        | "f32"
+        | "f64"
+        | "char"
+        | "()"
+        | ""
+        | "Option<i32>"
+        | "Option<bool>"
+        | "Option<u32>"
+        | "Option<i64>"
+        | "Option<u64>"
+        | "Option<f32>"
+        | "Option<f64>"
+        | "Option<char>" => Ok((params, normalized_ret)),
         "String" => Err(err(
             "rust-import.owned-text",
             format!("fn `{name}` returns an owned String; owned text crossing needs the allocator lane (T-13/T-15)"),
@@ -817,16 +944,20 @@ fn public_fn_shape<'a>(source: &'a str, name: &str) -> Result<(&'a str, &'a str)
             format!("cannot find the parameter list end for fn `{name}`"),
         ));
     };
-    let Some(ret) = rest.trim_start().strip_prefix("->") else {
-        return Err(err(
+    let trimmed_rest = rest.trim_start();
+    if let Some(ret) = trimmed_rest.strip_prefix("->") {
+        Ok((
+            params.trim(),
+            ret.split(['{', ';']).next().unwrap_or_default().trim(),
+        ))
+    } else if trimmed_rest.starts_with('{') || trimmed_rest.starts_with(';') {
+        Ok((params.trim(), ""))
+    } else {
+        Err(err(
             "rust-import.domain",
             format!("fn `{name}` has no return type"),
-        ));
-    };
-    Ok((
-        params.trim(),
-        ret.split(['{', ';']).next().unwrap_or_default().trim(),
-    ))
+        ))
+    }
 }
 
 /// Generate the C-compatible shim source for the whole provider. The
@@ -899,6 +1030,20 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
     {
         out.push_str(CALLBACK_SHIM_PRELUDE);
     }
+    if manifest
+        .functions
+        .iter()
+        .any(|f| f.params.contains(&RustParam::Char))
+    {
+        out.push_str(
+            "fn __f0_char(raw: u32) -> char {\n\
+             \x20   match char::from_u32(raw) {\n\
+             \x20       Some(c) => c,\n\
+             \x20       None => panic!(\"auto-ffi f0: caller must guarantee valid Unicode scalar (foreign.char)\"),\n\
+             \x20   }\n\
+             }\n\n",
+        );
+    }
     for f in &manifest.functions {
         if f.completion.is_some() {
             emit_completion_fn(&mut out, f);
@@ -953,7 +1098,13 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         args_rust.push_str(&format!(", p{scalar_idx}"));
                         scalar_idx += 1;
                     }
-                    RustParam::ViewUtf8
+                    RustParam::U32
+                    | RustParam::I64
+                    | RustParam::U64
+                    | RustParam::F32
+                    | RustParam::F64
+                    | RustParam::Char
+                    | RustParam::ViewUtf8
                     | RustParam::FrameCall
                     | RustParam::OwnedHandle
                     | RustParam::Callback => {}
@@ -980,16 +1131,40 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         params_c.push_str(&format!("p{i}: i32"));
                         args_rust.push_str(&format!("p{i}"));
                     }
+                    RustParam::U32 => {
+                        params_c.push_str(&format!("p{i}: u32"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::I64 => {
+                        params_c.push_str(&format!("p{i}: i64"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::U64 => {
+                        params_c.push_str(&format!("p{i}: u64"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::F32 => {
+                        params_c.push_str(&format!("p{i}: f32"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::F64 => {
+                        params_c.push_str(&format!("p{i}: f64"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
                     RustParam::Bool => {
                         params_c.push_str(&format!("p{i}: bool"));
                         args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::Char => {
+                        params_c.push_str(&format!("p{i}: u32"));
+                        args_rust.push_str(&format!("__f0_char(p{i})"));
                     }
                     RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
                 }
             }
         }
         let none_code = match &f.form {
-            RustFnForm::FallibleI32 { errors } => {
+            RustFnForm::FallibleI32 { errors } | RustFnForm::FallibleWide { errors, .. } => {
                 let mut codes: Vec<i32> = errors.iter().map(|(_, c)| *c).collect();
                 codes.sort_unstable();
                 codes[0]
@@ -1004,6 +1179,37 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     name = f.rust_name,
                 ));
             }
+            RustFnForm::PureU32
+            | RustFnForm::PureI64
+            | RustFnForm::PureU64
+            | RustFnForm::PureF32
+            | RustFnForm::PureF64
+            | RustFnForm::PureChar => {
+                let kind = match &f.form {
+                    RustFnForm::PureU32 => WideScalarKind::U32,
+                    RustFnForm::PureI64 => WideScalarKind::I64,
+                    RustFnForm::PureU64 => WideScalarKind::U64,
+                    RustFnForm::PureF32 => WideScalarKind::F32,
+                    RustFnForm::PureF64 => WideScalarKind::F64,
+                    RustFnForm::PureChar => WideScalarKind::Char,
+                    _ => unreachable!(),
+                };
+                let c_ty = kind.c_ty();
+                let zero = kind.zero_expr();
+                let ret_expr = kind.to_c_expr("v");
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {c_ty} {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(v) => {ret_expr},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {zero} }}\n    }}\n}}\n\n",
+                    export = f.export,
+                    name = f.rust_name,
+                ));
+            }
+            RustFnForm::PureVoid => {
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}); }}) {{\n        Ok(()) => {{}}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
+                    export = f.export,
+                    name = f.rust_name,
+                ));
+            }
             RustFnForm::FallibleI32 { .. } => {
                 let out_param = if params_c.is_empty() {
                     "out: *mut i32".to_string()
@@ -1012,6 +1218,20 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 };
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(Some(v)) => {{ unsafe {{ *out = v; }} 0 }}\n        Ok(None) => {none_code},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    export = f.export,
+                    name = f.rust_name,
+                ));
+            }
+            RustFnForm::FallibleWide { ret, .. } => {
+                let c_ty = ret.c_ty();
+                let out_param = if params_c.is_empty() {
+                    format!("out: *mut {c_ty}")
+                } else {
+                    format!(", out: *mut {c_ty}")
+                };
+                let write_expr = ret.to_c_expr("v");
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(Some(v)) => {{ unsafe {{ *out = {write_expr}; }} 0 }}\n        Ok(None) => {none_code},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
                     name = f.rust_name,
                 ));
@@ -1142,6 +1362,14 @@ fn emit_frame_fn(out: &mut String, f: &RustFnEntry) {
             export = f.export,
             name = f.rust_name,
         )),
+        RustFnForm::FallibleWide { .. }
+        | RustFnForm::PureU32
+        | RustFnForm::PureI64
+        | RustFnForm::PureU64
+        | RustFnForm::PureF32
+        | RustFnForm::PureF64
+        | RustFnForm::PureChar
+        | RustFnForm::PureVoid => unreachable!("frame fn stays within legacy i32/bool forms"),
     }
 }
 
@@ -1194,7 +1422,13 @@ pub fn to_manual_manifest_for_target(
                 RustParam::ViewUtf8 | RustParam::FrameCall => ResKind::ViewText,
                 RustParam::OutBytes => ResKind::OutBytes,
                 RustParam::I32 => ResKind::I32,
+                RustParam::U32 => ResKind::U32,
+                RustParam::I64 => ResKind::I64,
+                RustParam::U64 => ResKind::U64,
+                RustParam::F32 => ResKind::F32,
+                RustParam::F64 => ResKind::F64,
                 RustParam::Bool => ResKind::Bool,
+                RustParam::Char => ResKind::Char,
                 RustParam::OwnedHandle => ResKind::Handle {
                     provider: manifest.provider.clone(),
                 },
@@ -1220,6 +1454,33 @@ pub fn to_manual_manifest_for_target(
                 ResourceForm::Pure { ret: ResOut::Bool },
                 format!("pure:{}", f.export),
             ),
+            RustFnForm::PureU32
+            | RustFnForm::PureI64
+            | RustFnForm::PureU64
+            | RustFnForm::PureF32
+            | RustFnForm::PureF64
+            | RustFnForm::PureChar
+            | RustFnForm::PureVoid => {
+                let res_ret = match &f.form {
+                    RustFnForm::PureU32 => ResOut::U32,
+                    RustFnForm::PureI64 => ResOut::I64,
+                    RustFnForm::PureU64 => ResOut::U64,
+                    RustFnForm::PureF32 => ResOut::F32,
+                    RustFnForm::PureF64 => ResOut::F64,
+                    RustFnForm::PureChar => ResOut::Char,
+                    RustFnForm::PureVoid => ResOut::Void,
+                    _ => unreachable!(),
+                };
+                (
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    },
+                    None,
+                    ResourceForm::Pure { ret: res_ret },
+                    format!("pure:{}", f.export),
+                )
+            }
             RustFnForm::FallibleI32 { ref errors } => {
                 let mut codes: Vec<(i32, String)> = errors
                     .iter()
@@ -1244,6 +1505,30 @@ pub fn to_manual_manifest_for_target(
                     "checked".into(),
                 )
             }
+            RustFnForm::FallibleWide { ret, ref errors } => {
+                let mut codes: Vec<(i32, String)> = errors
+                    .iter()
+                    .map(|(name, code)| (*code, name.clone()))
+                    .collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ret.to_res_out()),
+                    },
+                    "checked".into(),
+                )
+            }
         };
         let resource = match f.owned.as_ref().map(|owned| owned.role) {
             Some(RustOwnedRole::OpenText | RustOwnedRole::OpenI32 | RustOwnedRole::OpenUnit) => {
@@ -1255,6 +1540,15 @@ pub fn to_manual_manifest_for_target(
             }
             _ => resource,
         };
+        let wide_scalars = !matches!(
+            f.form,
+            RustFnForm::PureI32 | RustFnForm::PureBool | RustFnForm::FallibleI32 { .. }
+        ) || lanes.iter().any(|k| {
+            matches!(
+                k,
+                ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
+            )
+        });
         functions.push(FnFact {
             symbol: f.export.clone(),
             form,
@@ -1269,6 +1563,7 @@ pub fn to_manual_manifest_for_target(
                 atomic: false,
                 noescape: true,
                 typed_peer: false,
+                wide_scalars,
             }),
         });
         effects.push(effect);
@@ -1457,6 +1752,125 @@ pub fn r_mix(flag: bool, a: &str, k: i32, b: &str, m: i32) -> i32 { if flag { k 
         let manual = to_manual_manifest(&m, "r1303", &provider_digest(src), &shim_digest(&shim))
             .expect("projects to manual manifest");
         assert_eq!(manual.facts.functions.len(), 4);
+        assert!(
+            manual
+                .facts
+                .functions
+                .iter()
+                .all(|f| !f.resource.as_ref().unwrap().wide_scalars)
+        );
+    }
+
+    #[test]
+    fn imports_wide_scalars_void_char_and_fallible_rust_providers() {
+        let src = "//! auto-ffi provider p1304/1 target=x86_64-pc-windows-msvc profile=p1304.v1
+// auto-ffi fn w_u32 symbol=p1304.w_u32.v1 form=pure ret=u32
+pub fn w_u32(a: u32, b: u32) -> u32 { a.wrapping_add(b) }
+// auto-ffi fn w_i64 symbol=p1304.w_i64.v1 form=pure ret=i64
+pub fn w_i64(a: i64, b: u64) -> i64 { a.wrapping_add(b as i64) }
+// auto-ffi fn w_u64 symbol=p1304.w_u64.v1 form=pure ret=u64
+pub fn w_u64(a: u64) -> u64 { a + 1 }
+// auto-ffi fn w_f32 symbol=p1304.w_f32.v1 form=pure ret=f32
+pub fn w_f32(x: f32) -> f32 { -x }
+// auto-ffi fn w_f64 symbol=p1304.w_f64.v1 form=pure ret=f64
+pub fn w_f64(a: i64, b: f32, c: u32, d: f64, e: u64) -> f64 { a as f64 + b as f64 + c as f64 + d + e as f64 }
+// auto-ffi fn w_char symbol=p1304.w_char.v1 form=pure ret=char
+pub fn w_char(c: char) -> char { c }
+// auto-ffi fn w_void symbol=p1304.w_void.v1 form=pure ret=void
+pub fn w_void(n: u64) { let _ = n; }
+// auto-ffi fn w_fallible_i64 symbol=p1304.w_fallible_i64.v1 form=fallible errors=neg:-1
+pub fn w_fallible_i64(x: i64) -> Option<i64> { if x < 0 { None } else { Some(x * 2) } }
+";
+        let m = import(src).expect("imports wide scalars");
+        let shim = generate_shim(&m);
+        assert!(shim.contains("fn __f0_char(raw: u32) -> char"), "{shim}");
+        assert!(shim.contains("pub extern \"C\" fn p1304_w_char_v1(p0: u32) -> u32"), "{shim}");
+        assert!(shim.contains("pub extern \"C\" fn p1304_w_void_v1(p0: u64) {"), "{shim}");
+        assert!(shim.contains("pub extern \"C\" fn p1304_w_fallible_i64_v1(p0: i64, out: *mut i64) -> i32"), "{shim}");
+        let manual = to_manual_manifest(&m, "r1304", &provider_digest(src), &shim_digest(&shim))
+            .expect("projects to manual manifest");
+        assert_eq!(manual.facts.functions.len(), 8);
+        assert!(
+            manual
+                .facts
+                .functions
+                .iter()
+                .all(|f| f.resource.as_ref().unwrap().wide_scalars)
+        );
+        let host = ace_foreign_contract::manual::HostAuthority {
+            review_id: "r1304".into(),
+            contract_digest: manual.contract_digest().unwrap(),
+            provider: manual.provider.clone(),
+            provider_digest: provider_digest(src),
+            header_digest: manual.header_digest.clone(),
+            physical_table_digest: manual.physical_table_digest.clone(),
+            target: manual.target.clone(),
+            capabilities: manual.facts.capabilities.iter().cloned().collect(),
+            available_symbols: manual
+                .declarations
+                .iter()
+                .map(|d| d.symbol.clone())
+                .collect(),
+            binding_generation: 1,
+        };
+        let admitted = manual.admit(&host).expect("admits wide manual manifest");
+        assert_eq!(admitted.source_declarations_ref().len(), 8);
+    }
+
+    #[test]
+    fn c_import_wide_scalars_manifest_and_legacy_false() {
+        let strip_comments = |src: &str| -> String {
+            src.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let legacy_h = "// auto-ffi-c provider lc/1 target=x86_64-pc-windows-msvc
+// auto-ffi-c fn lc_ok form=pure ret=i32
+int32_t lc_ok(int32_t a, bool b);
+";
+        let legacy_entries = crate::c_import::parse_annotations(legacy_h).unwrap();
+        let legacy_decls = crate::c_import::parse_declarations(&strip_comments(legacy_h));
+        let legacy_m = crate::c_import::to_manual_manifest(
+            "lc",
+            &legacy_entries,
+            &legacy_decls,
+            "rlc/1",
+            &provider_digest(legacy_h),
+        )
+        .expect("legacy C import");
+        assert!(!legacy_m.facts.functions[0].resource.as_ref().unwrap().wide_scalars);
+
+        let wide_h = "// auto-ffi-c provider wc/1 target=x86_64-pc-windows-msvc
+// auto-ffi-c fn wc_u32 form=pure ret=u32
+uint32_t wc_u32(uint32_t a, uint32_t b);
+// auto-ffi-c fn wc_mix form=pure ret=f64
+double wc_mix(int64_t a, float b, double c, uint64_t d);
+// auto-ffi-c fn wc_ch form=pure ret=char
+char32_t wc_ch(char32_t c);
+// auto-ffi-c fn wc_void form=pure ret=void
+void wc_void(uint64_t n);
+// auto-ffi-c fn wc_fal form=fallible ret=i64 errors=bad:-3
+int32_t wc_fal(int64_t x, int64_t* out);
+";
+        let wide_entries = crate::c_import::parse_annotations(wide_h).unwrap();
+        let wide_decls = crate::c_import::parse_declarations(&strip_comments(wide_h));
+        let wide_m = crate::c_import::to_manual_manifest(
+            "wc",
+            &wide_entries,
+            &wide_decls,
+            "rwc/1",
+            &provider_digest(wide_h),
+        )
+            .expect("wide C import");
+        assert_eq!(wide_m.facts.functions.len(), 5);
+        assert!(
+            wide_m
+                .facts
+                .functions
+                .iter()
+                .all(|f| f.resource.as_ref().unwrap().wide_scalars)
+        );
     }
 }
 

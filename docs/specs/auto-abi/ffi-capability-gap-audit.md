@@ -41,7 +41,7 @@
 |---|---|---|---|---|
 | **G-01** | **通用多参数 ABI 与动态/原生分发**（`PLAN-1303` 已完成 `FFI-1A`） | 保留 12 个遗留变体兼容；`PLAN-1303` 新增 `ForeignCallable::Dynamic(DynamicCallable)` 与 `dispatch_dynamic`，取消 `use.rs` 4 参数与单 `&str` 限制，开放 `0..=16` 参数 / `<=16` ABI 槽位通用分发（含双 `str`、栈溢出多参、多 `ViewText`） | ~~多参数/双字符串无法直接声明~~ → **已打通**：`AV/C`、`AV/Rust` 与 `AC` Cranelift 原生 PE 一致通过 | 基于通用签名描述符的动态 trampoline（AV）与 Cranelift 直接降级（AC），支持任意参数数量与顺序 |
 | **G-02** | **直接返回拥有权 `str` / 原始二进制 `Bytes`（含入参 `&[u8]`）** | `CRet` 为 `I32 \| Bool \| Opaque`；`RustFnForm` 无字符串/字节返回值；输入仅 UTF-8 `ViewText` | 读文件/TCP/进程/SQLite 文本列必须写全局缓存后逐字节 `read_byte(idx)` 取回；非 UTF-8 二进制压缩/网络帧传参受限 | 统一的跨界拥有权返回协议（宿主分配回调或 `{ptr, len, drop_fn}` 托管），支持直接返回与零额外编码传入 `str` / `Bytes` |
-| **G-03** | **完整标量类型矩阵（`i64`/`u64`/`u32`/`f32`/`f64`/`char`/`void`）** | `resource.rs` 源码域封死 `I32`/`Bool`；`lane.rs` 排除 `f32`/`void` | 64 位时间戳、文件偏移/大小、`size_t` 必须拆成 `hi`/`lo` 两个 `i32`；音视频/图形/科学计算库必需的 `f32`/`f64` 与无返回值 `void` 无法直接调用 | 全部固定宽度整数、单/双精度浮点、`char` 与 `void` 在 AV/AC/A2R/A2C 全线一等通过 |
+| **G-03** | **完整标量类型矩阵（`i64`/`u64`/`u32`/`f32`/`f64`/`char`/`void`）**（`PLAN-1304` 已完成 `FFI-1B`） | `LaneKind`（937）保持冻结；`ResourceSig::wide_scalars`、`PhysLane::F32`、`PhysRet::Xmm0F32`、`ResKind`/`ResOut`、`auto-bindgen` (`c_import`/`rust_import`)、`av-core` Win64 位置传参/`-0.0`/`foreign.char` 检查与 `native` Cranelift 直调全线贯通 | ~~64位/浮点/`void` 必须拆成高位/低位或不可直调~~ → **已打通**：`AV/C`、`AV/Rust` 与 `AC` Cranelift 原生 PE 一致通过全部 `u32`/`i64`/`u64`/`f32`/`f64`/`char`/`void` 及负控验证 | 全部固定宽度整数、单/双精度浮点、`char` 与 `void` 在 AV/AC/A2R/A2C 全线一等通过 |
 
 ### P1：接入真实第三方 C / Rust 生态库的必备能力
 

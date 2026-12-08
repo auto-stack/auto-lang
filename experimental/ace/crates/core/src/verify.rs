@@ -2041,27 +2041,51 @@ fn check_foreign_declarations(
                             _ => false,
                         })
                     };
-                    let result_ok = match declaration.source_result_kind() {
-                        ace_foreign_contract::manual::SourceResultKind::Bool => {
-                            lane(&sig.result) == Some(ace_foreign_contract::LaneKind::Bool)
+                    let is_builtin = |u: &hir::TypeUse, b: hir::BuiltinType, tk: fn(&hir::TypeKind) -> bool| {
+                        matches!(u, hir::TypeUse::Builtin(x) if *x == b)
+                            || type_of(u).is_some_and(|t| tk(&t.kind))
+                    };
+                    let matches_res_param = |u: &hir::TypeUse, k: &ResKind| match k {
+                        ResKind::I32 | ResKind::Handle { .. } | ResKind::OutBytes => {
+                            lane(u) == Some(ace_foreign_contract::LaneKind::I32)
                         }
-                        _ => lane(&sig.result) == Some(ace_foreign_contract::LaneKind::I32),
+                        ResKind::Bool => lane(u) == Some(ace_foreign_contract::LaneKind::Bool),
+                        ResKind::ViewText => is_str(u),
+                        ResKind::Rec { rec, .. } => is_rec(u, rec),
+                        ResKind::Callback { .. } => is_cb(u),
+                        ResKind::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
+                        ResKind::I64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
+                        ResKind::U64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
+                        ResKind::F32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::F32, |tk| matches!(tk, hir::TypeKind::F32)),
+                        ResKind::F64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::F64, |tk| matches!(tk, hir::TypeKind::F64)),
+                        ResKind::Char if res.wide_scalars => is_builtin(u, hir::BuiltinType::Char, |tk| matches!(tk, hir::TypeKind::Char)),
+                        // PLAN-939 S07: typed-peer-only wide lanes (or non-wide I64)
+                        // can never be spelled by a legacy checked source declaration.
+                        ResKind::BufViewI64
+                        | ResKind::U32
+                        | ResKind::I64
+                        | ResKind::U64
+                        | ResKind::F32
+                        | ResKind::F64
+                        | ResKind::Char => false,
+                    };
+                    use ace_foreign_contract::manual::SourceResultKind as SRK;
+                    let result_ok = match declaration.source_result_kind() {
+                        SRK::Bool => lane(&sig.result) == Some(ace_foreign_contract::LaneKind::Bool),
+                        SRK::U32 => is_builtin(&sig.result, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
+                        SRK::I64 => is_builtin(&sig.result, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
+                        SRK::U64 => is_builtin(&sig.result, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
+                        SRK::F32 => is_builtin(&sig.result, hir::BuiltinType::F32, |tk| matches!(tk, hir::TypeKind::F32)),
+                        SRK::F64 => is_builtin(&sig.result, hir::BuiltinType::F64, |tk| matches!(tk, hir::TypeKind::F64)),
+                        SRK::Char => is_builtin(&sig.result, hir::BuiltinType::Char, |tk| matches!(tk, hir::TypeKind::Char)),
+                        SRK::Void => matches!(sig.result, hir::TypeUse::Builtin(hir::BuiltinType::Unit)),
+                        SRK::I32 | SRK::UnitStatus => {
+                            lane(&sig.result) == Some(ace_foreign_contract::LaneKind::I32)
+                        }
                     };
                     sig.params.len() == res.params.len()
                         && result_ok
-                        && sig.params.iter().zip(&res.params).all(|(p, k)| match k {
-                            ResKind::I32 | ResKind::Handle { .. } | ResKind::OutBytes => {
-                                lane(p) == Some(ace_foreign_contract::LaneKind::I32)
-                            }
-                            ResKind::Bool => lane(p) == Some(ace_foreign_contract::LaneKind::Bool),
-                            ResKind::ViewText => is_str(p),
-                            ResKind::Rec { rec, .. } => is_rec(p, rec),
-                            ResKind::Callback { .. } => is_cb(p),
-                            // PLAN-939 S07: typed-peer-only wide lanes
-                            // can never be spelled by a checked source
-                            // declaration — the source shape check fails.
-                            ResKind::BufViewI64 | ResKind::I64 => false,
-                        })
+                        && sig.params.iter().zip(&res.params).all(|(p, k)| matches_res_param(p, k))
                 } else {
                     sig.params.len() == declaration.params().len()
                         && sig

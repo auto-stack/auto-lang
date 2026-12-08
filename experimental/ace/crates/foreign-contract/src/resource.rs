@@ -104,7 +104,13 @@ impl FieldKind {
 #[serde(deny_unknown_fields)]
 pub enum ResKind {
     I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
     Bool,
+    Char,
     /// Borrowed UTF-8 text view (byte length; NUL is data, not a
     /// terminator; encoding validated before any call).
     ViewText,
@@ -118,10 +124,6 @@ pub enum ResKind {
     /// multiplication is checked before any access; existing i32 list
     /// memory is never reinterpreted as i64 elements.
     BufViewI64,
-    /// PLAN-939 S07 typed-peer-only lane: bare wide i64 scalar (the
-    /// original wide callback's ctx seed and friends). A checked SOURCE
-    /// declaration cannot spell it (named rejection).
-    I64,
     /// View of nominal record `rec` with role.
     Rec {
         rec: String,
@@ -146,8 +148,13 @@ impl ResKind {
     pub fn spell(&self) -> String {
         match self {
             ResKind::I32 => "i32".into(),
+            ResKind::U32 => "u32".into(),
             ResKind::I64 => "i64".into(),
+            ResKind::U64 => "u64".into(),
+            ResKind::F32 => "f32".into(),
+            ResKind::F64 => "f64".into(),
             ResKind::Bool => "bool".into(),
+            ResKind::Char => "char".into(),
             ResKind::ViewText => "view str".into(),
             ResKind::OutBytes => "out bytes".into(),
             ResKind::BufViewI64 => "view i64s".into(),
@@ -164,7 +171,15 @@ impl ResKind {
     /// to the adjacent i64 ctx lane).
     pub fn phys_args(&self) -> usize {
         match self {
-            ResKind::I32 | ResKind::I64 | ResKind::Bool | ResKind::Rec { .. }
+            ResKind::I32
+            | ResKind::U32
+            | ResKind::I64
+            | ResKind::U64
+            | ResKind::F32
+            | ResKind::F64
+            | ResKind::Bool
+            | ResKind::Char
+            | ResKind::Rec { .. }
             | ResKind::Handle { .. } => 1,
             ResKind::ViewText | ResKind::OutBytes | ResKind::BufViewI64 => 2,
             ResKind::Callback { .. } => 1,
@@ -184,8 +199,13 @@ impl ResKind {
 pub enum ResOut {
     I32,
     Bool,
+    U32,
     I64,
     U64,
+    F32,
+    F64,
+    Char,
+    Void,
     Handle {
         provider: String,
     },
@@ -196,8 +216,13 @@ impl ResOut {
         match self {
             ResOut::I32 => "i32".into(),
             ResOut::Bool => "bool".into(),
+            ResOut::U32 => "u32".into(),
             ResOut::I64 => "i64".into(),
             ResOut::U64 => "u64".into(),
+            ResOut::F32 => "f32".into(),
+            ResOut::F64 => "f64".into(),
+            ResOut::Char => "char".into(),
+            ResOut::Void => "void".into(),
             ResOut::Handle { provider } => format!("handle:{provider}"),
         }
     }
@@ -249,6 +274,11 @@ pub struct ResourceSig {
     /// byte-identically).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub typed_peer: bool,
+    /// PLAN-1304 (`FFI-1B`): enables the full scalar matrix
+    /// (`u32`/`i64`/`u64`/`f32`/`f64`/`char`/`void`) directly on checked
+    /// source foreign calls without checked i32 narrowing. Absent = false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide_scalars: bool,
 }
 
 impl ResourceSig {
@@ -266,6 +296,14 @@ impl ResourceSig {
         for (i, p) in self.params.iter().enumerate() {
             match p {
                 ResKind::I32 | ResKind::Bool | ResKind::ViewText => {}
+                ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
+                    if !self.wide_scalars {
+                        return Err(format!(
+                            "resource.params[{i}]: {:?} requires wide_scalars (FFI-1B)",
+                            p
+                        ));
+                    }
+                }
                 ResKind::OutBytes => {
                     if !self.noescape {
                         return Err(format!(
@@ -273,7 +311,16 @@ impl ResourceSig {
                         ));
                     }
                 }
-                ResKind::BufViewI64 | ResKind::I64 => {
+                ResKind::I64 => {
+                    if !self.typed_peer && !self.wide_scalars {
+                        return Err(format!(
+                            "resource.params[{i}]: {:?} is typed-peer only (a checked source \
+                             declaration cannot spell the wide lane)",
+                            p
+                        ));
+                    }
+                }
+                ResKind::BufViewI64 => {
                     if !self.typed_peer {
                         return Err(format!(
                             "resource.params[{i}]: {:?} is typed-peer only (a checked source \
@@ -368,10 +415,23 @@ impl ResourceSig {
         }
         match &self.form {
             ResourceForm::Pure { ret } => {
-                if let ResOut::Handle { provider } = ret {
-                    if !ident(provider) {
-                        return Err("resource.ret: handle provider must be an identifier".into());
+                match ret {
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void
+                        if !self.wide_scalars =>
+                    {
+                        return Err(format!(
+                            "resource.ret: {} requires wide_scalars (FFI-1B)",
+                            ret.spell()
+                        ));
                     }
+                    ResOut::Handle { provider } => {
+                        if !ident(provider) {
+                            return Err(
+                                "resource.ret: handle provider must be an identifier".into(),
+                            );
+                        }
+                    }
+                    _ => {}
                 }
                 // A pure entry has no failure path to hang the atomic
                 // commit on — mut/out record views require the fallible
@@ -386,6 +446,19 @@ impl ResourceSig {
                 }
             }
             ResourceForm::Fallible { out, .. } => {
+                if let Some(ResOut::Void) = out {
+                    return Err("resource.out: fallible value out cannot be void".into());
+                }
+                if let Some(o) = out {
+                    if matches!(o, ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char)
+                        && !self.wide_scalars
+                    {
+                        return Err(format!(
+                            "resource.out: {} requires wide_scalars (FFI-1B)",
+                            o.spell()
+                        ));
+                    }
+                }
                 if let Some(ResOut::Handle { provider }) = out {
                     if !ident(provider) {
                         return Err("resource.out: handle provider must be an identifier".into());
@@ -454,6 +527,7 @@ mod tests {
             atomic: false,
             noescape: false,
             typed_peer: false,
+            wide_scalars: false,
         }
     }
 

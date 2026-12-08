@@ -165,6 +165,7 @@ fn a2py_keeps_the_named_rejection_outside_the_frozen_domain() {
             atomic: false,
             noescape: true,
             typed_peer: false,
+            wide_scalars: false,
         }),
     });
     wider

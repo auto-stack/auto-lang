@@ -126,10 +126,29 @@ fn result_vt(decl: &SourceDecl) -> VT {
     match decl.source_result_kind() {
         SourceResultKind::Bool => VT::Bool,
         SourceResultKind::I32 => VT::I32,
+        SourceResultKind::U32 => VT::U32,
+        SourceResultKind::I64 => VT::I64,
+        SourceResultKind::U64 => VT::U64,
+        SourceResultKind::F32 => VT::F32,
+        SourceResultKind::F64 => VT::F64,
+        SourceResultKind::Char => VT::Char,
+        SourceResultKind::Void => VT::Unit,
         // Not reachable for admitted source declarations (exactly one
         // value out is required); defensively spelled as the status lane.
         SourceResultKind::UnitStatus => VT::I32,
     }
+}
+
+fn wide_scalar_param_vt(p: &ResKind) -> Option<VT> {
+    Some(match p {
+        ResKind::U32 => VT::U32,
+        ResKind::I64 => VT::I64,
+        ResKind::U64 => VT::U64,
+        ResKind::F32 => VT::F32,
+        ResKind::F64 => VT::F64,
+        ResKind::Char => VT::Char,
+        _ => return None,
+    })
 }
 
 /// Resource-aware signature; interns the callback closure type when a
@@ -159,11 +178,21 @@ pub fn source_sig(
             // PLAN-939 S07: typed-peer-only wide lanes have NO checked
             // source mapping (the contract validator rejects them for
             // source sigs; this arm keeps the core authority exhaustive).
-            ResKind::BufViewI64 | ResKind::I64 => {
+            ResKind::BufViewI64 => {
                 return Err((
                     CODE_SHAPE,
                     "typed-peer-only resource lane has no checked-source mapping".into(),
                 ));
+            }
+            ResKind::I64 | ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
+                if res.wide_scalars {
+                    (wide_scalar_param_vt(p).expect("wide scalar vt"), false)
+                } else {
+                    return Err((
+                        CODE_SHAPE,
+                        "wide scalar resource lane requires `wide_scalars`".into(),
+                    ));
+                }
             }
             ResKind::Callback { .. } => {
                 let sig = callback_type();
@@ -223,11 +252,21 @@ pub fn source_sig_readonly(
             // PLAN-939 S07: typed-peer-only wide lanes have NO checked
             // source mapping (the contract validator rejects them for
             // source sigs; this arm keeps the core authority exhaustive).
-            ResKind::BufViewI64 | ResKind::I64 => {
+            ResKind::BufViewI64 => {
                 return Err((
                     CODE_SHAPE,
                     "typed-peer-only resource lane has no checked-source mapping".into(),
                 ));
+            }
+            ResKind::I64 | ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
+                if res.wide_scalars {
+                    (wide_scalar_param_vt(p).expect("wide scalar vt"), false)
+                } else {
+                    return Err((
+                        CODE_SHAPE,
+                        "wide scalar resource lane requires `wide_scalars`".into(),
+                    ));
+                }
             }
             ResKind::Callback { .. } => {
                 let sig = callback_type();
@@ -435,7 +474,13 @@ pub fn body_foreign_plan(
                         }
                     }
                 }
-                ResKind::I32 | ResKind::Bool => {}
+                ResKind::I32
+                | ResKind::Bool
+                | ResKind::U32
+                | ResKind::U64
+                | ResKind::F32
+                | ResKind::F64
+                | ResKind::Char => {}
                 // Typed-peer-only lanes never reach a checked source
                 // module (admission rejects them before verification).
                 ResKind::BufViewI64 | ResKind::I64 => {}
@@ -513,6 +558,7 @@ mod tests {
                     atomic,
                     noescape,
                     typed_peer: false,
+                    wide_scalars: false,
                 }),
             },
             effects: vec!["checked".into()],

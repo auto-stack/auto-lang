@@ -6698,6 +6698,11 @@ impl<'p> Emitter<'p> {
         // (the ty_name refs resolve here; unused rows ride like t_i32).
         // PLAN-981（IF-981-ORIGINAL）：AGE 作者面同样需要 f32（`material2d.color`
         // 的分量、`position: (0.0, 0.0)`），故与 numeric 面共用这张类型表。
+        let has_wide_foreign = self
+            .program
+            .foreign
+            .iter()
+            .any(|d| d.resource().is_some_and(|r| r.wide_scalars));
         if self.profile.is_numeric() {
             for (name, kind) in [
                 ("t_i8", "i8"),
@@ -6738,6 +6743,30 @@ impl<'p> Emitter<'p> {
             frag!("type t_f64 f64 {}", program_span);
             spans.types.push(program_span);
             nl!(12);
+        }
+        if has_wide_foreign && !self.profile.is_numeric() {
+            for (name, kind) in [("t_u32", "u32"), ("t_i64", "i64"), ("t_u64", "u64")] {
+                frag!(&format!("type {} {} {{}}", name, kind), program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
+            if !uses_f32 && self.profile != SourceProfile::AgePackage {
+                frag!("type t_f32 f32 {}", program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
+            if !uses_f64 {
+                frag!("type t_f64 f64 {}", program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
+            if !self.profile.is_text()
+                && !(self.profile.is_collections() || self.profile.is_aggregates())
+            {
+                frag!("type t_char char {}", program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
         }
         if self.profile.is_text() {
             frag!("type t_str str {}", program_span);
@@ -7067,14 +7096,14 @@ impl<'p> Emitter<'p> {
             let params: Vec<_> = sig
                 .params
                 .iter()
-                .map(|vt| format!("\"{}\"", self.ty_name(*vt)))
+                .map(|vt| self.ty_use_ref(*vt))
                 .collect();
             frag!(
                 &format!(
-                    "type t_foreign_{} function {{ params: [{}]; result: \"{}\" }}",
+                    "type t_foreign_{} function {{ params: [{}]; result: {} }}",
                     declaration.name,
                     params.join(", "),
-                    self.ty_name(sig.result)
+                    self.ty_use_ref(sig.result)
                 ),
                 Span { start: 0, end: 0 }
             );
