@@ -108,3 +108,6 @@ mod stdlib_autodown_ffi_1293;
 #[cfg(windows)]
 #[path = "cases/avc_avrs_l1_practical_1302.rs"]
 mod avc_avrs_l1_practical_1302;
+#[cfg(windows)]
+#[path = "cases/ffi_1a_multiarg_1303.rs"]
+mod ffi_1a_multiarg_1303;

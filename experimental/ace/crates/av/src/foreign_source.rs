@@ -726,9 +726,22 @@ pub unsafe fn bind_rust_exports(
             };
             ForeignCallable::Owned(operation)
         } else {
-            match f.form {
+            let views = f
+                .params
+                .iter()
+                .filter(|p| matches!(p, RustParam::ViewUtf8))
+                .count();
+            let frame_call = f.params.contains(&RustParam::FrameCall);
+            let legacy_leading_scalars = (views == 1 && view_first) || frame_call;
+            let mut matched_sig = manual
+                .facts
+                .functions
+                .iter()
+                .find(|mf| mf.symbol == f.export)
+                .and_then(|mf| mf.resource.as_ref());
+            match &f.form {
                 auto_bindgen::rust_import::RustFnForm::PureI32
-                    if view_first && has_out_bytes && scalars == 0 =>
+                    if view_first && has_out_bytes && scalars == 0 && f.params.len() == 2 =>
                 unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewOutBytesToI32(
                         std::mem::transmute::<
@@ -742,7 +755,9 @@ pub unsafe fn bind_rust_exports(
                         std::mem::transmute::<_, unsafe extern "C" fn(*mut u8, u64) -> i32>(sym),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::PureI32 if view_first && scalars == 2 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureI32
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 2 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32I32ToI32(
                         std::mem::transmute::<
                             _,
@@ -750,10 +765,9 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
-                // PLAN-1114: the `(view, i32) -> i32` lane — before the
-                // view-only default, so the scalar lane is never dropped
-                // from the transmute (the T-11 family's bool twin shape).
-                auto_bindgen::rust_import::RustFnForm::PureI32 if view_first && scalars == 1 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureI32
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32ToI32(
                         std::mem::transmute::<
                             _,
@@ -761,27 +775,33 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::PureI32 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureI32
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 0 && f.params.len() == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::PureI32(std::mem::transmute::<
                         _,
                         unsafe extern "C" fn(*const u8, u64) -> i32,
                     >(sym))
                 },
-                auto_bindgen::rust_import::RustFnForm::PureBool if view_first && scalars == 1 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureBool
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32ToBool(
                         std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64, i32) -> u8>(
                             sym,
                         ),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::PureBool => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureBool
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 0 && f.params.len() == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::PureBool(std::mem::transmute::<
                         _,
                         unsafe extern "C" fn(*const u8, u64) -> u8,
                     >(sym))
                 },
                 auto_bindgen::rust_import::RustFnForm::FallibleI32 { .. }
-                    if view_first && scalars == 1 =>
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 1 =>
                 unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32FallibleI32(
                         std::mem::transmute::<
@@ -790,7 +810,9 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::FallibleI32 { .. } => unsafe {
+                auto_bindgen::rust_import::RustFnForm::FallibleI32 { .. }
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 0 && f.params.len() == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::FallibleOutI32(
                         std::mem::transmute::<
                             _,
@@ -798,6 +820,23 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
+                _ => {
+                    let Some(sig) = matched_sig.take() else {
+                        return Err(format!("foreign.signature: missing ResourceSig for {}", f.export));
+                    };
+                    if !ace_av_core::foreign_exec::is_dynamic_admissible(sig) {
+                        return Err(format!(
+                            "foreign.unsupported-shape: `{}` has signature outside dynamic dispatch domain",
+                            f.export
+                        ));
+                    }
+                    ace_av_core::foreign_exec::ForeignCallable::Dynamic(
+                        ace_av_core::foreign_exec::DynamicCallable {
+                            addr: sym as usize,
+                            sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
+                        },
+                    )
+                }
             }
         };
         table
@@ -951,6 +990,16 @@ fn load_prepared_c(
                     ),
                 )
             },
+            _ if ace_av_core::foreign_exec::is_dynamic_admissible(sig) => {
+                let ptr = export_of(library, &f.symbol).map_err(|e| {
+                    free_library(library);
+                    diag("foreign.load", e)
+                })?;
+                ForeignCallable::Dynamic(ace_av_core::foreign_exec::DynamicCallable {
+                    addr: ptr as usize,
+                    sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
+                })
+            }
             _ => {
                 free_library(library);
                 return Err(diag(

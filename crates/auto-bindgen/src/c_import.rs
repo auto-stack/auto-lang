@@ -664,7 +664,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
     }
     let ret = if ret == "int32_t" || ret == "int" {
         CRet::I32
-    } else if ret == "bool" {
+    } else if ret == "bool" || ret == "_Bool" {
         CRet::Bool
     } else {
         // an opaque handle typedef return, tolerating the pointer star
@@ -745,7 +745,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 && is_c_ident(&tokens[0])
                 && !matches!(
                     tokens[0].as_str(),
-                    "int32_t" | "int" | "bool" | "uint64_t" | "uint8_t" | "int64_t" | "void"
+                    "int32_t" | "int" | "bool" | "_Bool" | "uint64_t" | "uint8_t" | "int64_t" | "void"
                 )
             {
                 params.push(CParam::Callback {
@@ -782,7 +782,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
             if tokens.len() == 2 {
                 match tokens[0].as_str() {
                     "int32_t" | "int" => params.push(CParam::ScalarI32),
-                    "bool" => params.push(CParam::ScalarBool),
+                    "bool" | "_Bool" => params.push(CParam::ScalarBool),
                     _ => return None,
                 }
                 i += 1;
@@ -934,7 +934,7 @@ pub fn to_manual_manifest(
                             let first = p.trim().split_whitespace().next().unwrap_or("");
                             match first {
                                 "int32_t" | "int" => CParam::ScalarI32,
-                                "bool" => CParam::ScalarBool,
+                                "bool" | "_Bool" => CParam::ScalarBool,
                                 _ => CParam::ScalarI32, // narrowed below by the lane check
                             }
                         })

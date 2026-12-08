@@ -146,6 +146,249 @@ pub enum ForeignCallable {
         call: CompletionI32Fn,
         asynchronous: bool,
     },
+    /// PLAN-1303 (FFI-1A): Universal multi-arg C-ABI callable (up to 16 params / 16 u64 words).
+    Dynamic(DynamicCallable),
+}
+
+/// Physical metadata for a universal multi-arg foreign stub (`FFI-1A`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DynamicCallable {
+    pub addr: usize,
+    pub sig_hash: u64,
+}
+
+/// Argument values for `ForeignStubTable::dispatch_dynamic` (`FFI-1A`).
+#[derive(Clone, Copy, Debug)]
+pub enum DynamicArg<'a> {
+    I32(i32),
+    Bool(bool),
+    ViewText(&'a [u8]),
+    OutBytes(i32),
+}
+
+/// Deterministic signature hash binding `ResourceSig` to a `ForeignCallable::Dynamic` stub.
+pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u64 {
+    use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    };
+    mix(&(sig.params.len() as u32).to_le_bytes());
+    for p in &sig.params {
+        match p {
+            ResKind::I32 => mix(&[0x01]),
+            ResKind::Bool => mix(&[0x02]),
+            ResKind::ViewText => mix(&[0x03]),
+            ResKind::OutBytes => mix(&[0x04]),
+            other => {
+                mix(&[0xFF]);
+                mix(other.spell().as_bytes());
+            }
+        }
+    }
+    match &sig.form {
+        ResourceForm::Pure { ret } => {
+            mix(&[0x10]);
+            match ret {
+                ResOut::I32 => mix(&[0x01]),
+                ResOut::Bool => mix(&[0x02]),
+                other => {
+                    mix(&[0xFF]);
+                    mix(other.spell().as_bytes());
+                }
+            }
+        }
+        ResourceForm::Fallible { ctx, out } => {
+            mix(&[0x20, ctx.is_some() as u8]);
+            match out {
+                Some(ResOut::I32) => mix(&[0x01]),
+                Some(other) => {
+                    mix(&[0xFE]);
+                    mix(other.spell().as_bytes());
+                }
+                None => mix(&[0x00]),
+            }
+        }
+    }
+    h
+}
+
+/// Returns true iff `sig` is within the `FFI-1A` universal dynamic dispatch domain.
+pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) -> bool {
+    use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+    if sig.validate().is_err() || sig.params.len() > 16 {
+        return false;
+    }
+    let mut words: usize = 0;
+    let mut out_bytes = 0usize;
+    for p in &sig.params {
+        match p {
+            ResKind::I32 | ResKind::Bool => words += 1,
+            ResKind::ViewText => words += 2,
+            ResKind::OutBytes => {
+                out_bytes += 1;
+                words += 2;
+            }
+            _ => return false,
+        }
+    }
+    if out_bytes > 1 {
+        return false;
+    }
+    match &sig.form {
+        ResourceForm::Pure {
+            ret: ResOut::I32 | ResOut::Bool,
+        } => words <= 16,
+        ResourceForm::Fallible {
+            ctx: None,
+            out: Some(ResOut::I32),
+        } if out_bytes == 0 => words + 1 <= 16,
+        _ => false,
+    }
+}
+
+#[inline(never)]
+unsafe fn invoke_c_u64_words(addr: usize, w: &[u64]) -> u64 {
+    match w.len() {
+        0 => (std::mem::transmute::<usize, unsafe extern "C" fn() -> u64>(addr))(),
+        1 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64) -> u64>(addr))(w[0]),
+        2 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64) -> u64>(addr))(w[0], w[1]),
+        3 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64) -> u64>(addr))(
+            w[0], w[1], w[2],
+        ),
+        4 => (std::mem::transmute::<usize, unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(addr))(
+            w[0], w[1], w[2], w[3],
+        ),
+        5 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64) -> u64,
+        >(addr))(w[0], w[1], w[2], w[3], w[4]),
+        6 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5]),
+        7 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6]),
+        8 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]),
+        9 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]),
+        10 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]),
+        11 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10],
+        ),
+        12 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64,
+        >(addr))(
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11],
+        ),
+        13 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+            ) -> u64,
+        >(addr))(
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
+        ),
+        14 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+            ) -> u64,
+        >(addr))(
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
+            w[13],
+        ),
+        15 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+            ) -> u64,
+        >(addr))(
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
+            w[13], w[14],
+        ),
+        16 => (std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+            ) -> u64,
+        >(addr))(
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
+            w[13], w[14], w[15],
+        ),
+        _ => unreachable!("is_dynamic_admissible caps physical words at 16"),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1036,7 +1279,11 @@ impl ForeignStubTable {
                             sig.noescape
                                 && sig.params == [ResKind::I32]
                                 && sig.form == (ResourceForm::Pure { ret: ResOut::I32 })
-                        })))
+                        }))
+                    || matches!(e.callable, ForeignCallable::Dynamic(d)
+                    if declaration.resource().is_some_and(|sig| {
+                        is_dynamic_admissible(sig) && d.sig_hash == resource_sig_hash(sig)
+                    })))
             {
                 return Ok(i);
             }
@@ -1188,11 +1435,12 @@ impl ForeignStubTable {
             ForeignCallable::Owned(_)
                 | ForeignCallable::Callback(_)
                 | ForeignCallable::Completion { .. }
+                | ForeignCallable::Dynamic(_)
         ) {
             self.rejected_count += 1;
             return Err(reject(
                 "foreign.lane",
-                "owned resources require the checked owner path",
+                "owned/dynamic resources require their checked dispatch path",
             ));
         }
         let data = bytes.as_ptr();
@@ -1239,8 +1487,9 @@ impl ForeignStubTable {
                 | ForeignCallable::OutBytesToI32(_)
                 | ForeignCallable::Owned(_)
                 | ForeignCallable::Callback(_)
-                | ForeignCallable::Completion { .. } => {
-                    panic!("out-buffer callable must dispatch via dispatch_view_out_bytes")
+                | ForeignCallable::Completion { .. }
+                | ForeignCallable::Dynamic(_) => {
+                    panic!("out-buffer/dynamic callable must dispatch via its dedicated path")
                 }
             }))
             .map_err(|payload| {
@@ -1842,6 +2091,340 @@ impl ForeignStubTable {
             frame.last_published = written_usize;
         }
         Ok(ForeignDispatch::PureI32(written))
+    }
+
+    /// PLAN-1303 (`FFI-1A`): Universal multi-argument foreign call dispatch.
+    pub fn dispatch_dynamic(
+        &mut self,
+        declaration: &SourceDecl,
+        args: &[DynamicArg<'_>],
+        cancel: &crate::av::CancelFlag,
+    ) -> Result<ForeignDispatch, ForeignExecError> {
+        use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+        const GUARD_LEN: usize = 16;
+        const GUARD_PRE: u8 = 0xA5;
+        const GUARD_POST: u8 = 0x5A;
+
+        let idx = self.lookup(declaration).map_err(|r| {
+            self.rejected_count += 1;
+            ForeignExecError::Reject(r)
+        })?;
+        if self.entries[idx].generation != self.current_generation {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.generation",
+                format!(
+                    "stub generation {} is not the current generation {} (session moved on)",
+                    self.entries[idx].generation, self.current_generation
+                ),
+            ));
+        }
+        let ForeignCallable::Dynamic(dyn_callable) = self.entries[idx].callable else {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.lane",
+                "dispatch_dynamic requires a Dynamic callable",
+            ));
+        };
+        let Some(sig) = declaration.resource() else {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.signature",
+                "dynamic dispatch requires a ResourceSig",
+            ));
+        };
+        if args.len() != sig.params.len() {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.arity",
+                format!(
+                    "expected {} arguments for `{}`, got {}",
+                    sig.params.len(),
+                    declaration.function.symbol,
+                    args.len()
+                ),
+            ));
+        }
+
+        let mut call_bytes: usize = 0;
+        let mut out_bytes_info: Option<(i32, usize, usize, std::sync::Arc<std::sync::atomic::AtomicBool>)> = None;
+
+        for (i, (param_kind, arg_val)) in sig.params.iter().zip(args.iter()).enumerate() {
+            match (param_kind, arg_val) {
+                (ResKind::I32, DynamicArg::I32(_)) | (ResKind::Bool, DynamicArg::Bool(_)) => {}
+                (ResKind::ViewText, DynamicArg::ViewText(bytes)) => {
+                    if std::str::from_utf8(bytes).is_err() {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.utf8",
+                            "view bytes are not valid UTF-8 (the ViewText contract)",
+                        ));
+                    }
+                    if self.entries[idx].frame {
+                        if let Err(reason) = validate_frame_wire(bytes) {
+                            self.rejected_count += 1;
+                            let wire = FRAME_HEADERS
+                                .iter()
+                                .position(|header| bytes.starts_with(header))
+                                .and_then(|k| std::str::from_utf8(FRAME_HEADERS[k]).ok())
+                                .map_or("p967.frame/?", |header| header.trim_end());
+                            return Err(reject("foreign.frame", format!("{wire} rejected: {reason}")));
+                        }
+                    }
+                    call_bytes = call_bytes.saturating_add(bytes.len());
+                }
+                (ResKind::OutBytes, DynamicArg::OutBytes(buf_id)) => {
+                    if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.cancelled",
+                            "cancelled before foreign out-borrow dispatch",
+                        ));
+                    }
+                    let Some(frame) = self.out_buffers.get(buf_id) else {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-missing",
+                            format!("unknown writable out buffer `{buf_id}`"),
+                        ));
+                    };
+                    if frame.closed {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-closed",
+                            format!("out buffer `{buf_id}` is already closed"),
+                        ));
+                    }
+                    if frame.is_pinned() {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-aliased",
+                            format!("out buffer `{buf_id}` is already pinned by an active mutable borrow"),
+                        ));
+                    }
+                    if frame.rights != OutBufferRights::ReadWrite {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-readonly",
+                            format!("out buffer `{buf_id}` lacks write permission"),
+                        ));
+                    }
+                    if frame.owner != self.out_expected_owner {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-owner",
+                            format!(
+                                "out buffer `{buf_id}` owner `{}` does not match `{}`",
+                                frame.owner, self.out_expected_owner
+                            ),
+                        ));
+                    }
+                    if frame.origin != self.out_expected_origin {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-origin",
+                            format!(
+                                "out buffer `{buf_id}` origin `{}` does not match `{}`",
+                                frame.origin, self.out_expected_origin
+                            ),
+                        ));
+                    }
+                    if frame.generation != self.current_generation {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-generation",
+                            format!(
+                                "out buffer `{buf_id}` generation {} != current {}",
+                                frame.generation, self.current_generation
+                            ),
+                        ));
+                    }
+                    let Some(end) = frame.offset.checked_add(frame.capacity) else {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-bounds",
+                            "out buffer offset + capacity overflow",
+                        ));
+                    };
+                    if end > frame.backing.len() {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.out-bounds",
+                            format!(
+                                "out buffer slice {}..{} exceeds backing length {}",
+                                frame.offset,
+                                end,
+                                frame.backing.len()
+                            ),
+                        ));
+                    }
+                    call_bytes = call_bytes.saturating_add(frame.capacity);
+                    out_bytes_info = Some((*buf_id, frame.offset, frame.capacity, frame.pin_flag.clone()));
+                }
+                _ => {
+                    self.rejected_count += 1;
+                    return Err(reject(
+                        "foreign.lane",
+                        format!("argument {i} does not match declared parameter kind"),
+                    ));
+                }
+            }
+        }
+
+        if call_bytes > MAX_CALL_BYTES {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.call-bytes",
+                format!("input view is {call_bytes} bytes; the per-call budget is {MAX_CALL_BYTES}"),
+            ));
+        }
+        let total = self.run_bytes.checked_add(call_bytes).unwrap_or(usize::MAX);
+        if total > MAX_RUN_BYTES {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.run-bytes",
+                format!("charged run bytes would reach {total}; the per-run budget is {MAX_RUN_BYTES}"),
+            ));
+        }
+
+        let _scope = crate::host::ProviderScope::enter().ok_or_else(|| {
+            self.rejected_count += 1;
+            reject(
+                "foreign.reentry",
+                "synchronous provider reentry is forbidden",
+            )
+        })?;
+
+        struct DynPinGuard(Option<std::sync::Arc<std::sync::atomic::AtomicBool>>);
+        impl Drop for DynPinGuard {
+            fn drop(&mut self) {
+                if let Some(flag) = &self.0 {
+                    flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        }
+
+        let mut shadow: Vec<u8> = Vec::new();
+        let _pin_guard = if let Some((_, _, cap, ref flag)) = out_bytes_info {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            shadow.resize(GUARD_LEN + cap + GUARD_LEN, 0);
+            shadow[..GUARD_LEN].fill(GUARD_PRE);
+            shadow[GUARD_LEN + cap..].fill(GUARD_POST);
+            DynPinGuard(Some(flag.clone()))
+        } else {
+            DynPinGuard(None)
+        };
+
+        let mut out_i32: i32 = 0;
+        let mut words: [u64; 16] = [0; 16];
+        let mut wlen: usize = 0;
+        for arg_val in args {
+            match arg_val {
+                DynamicArg::I32(v) => {
+                    words[wlen] = (*v as u32) as u64;
+                    wlen += 1;
+                }
+                DynamicArg::Bool(b) => {
+                    words[wlen] = *b as u64;
+                    wlen += 1;
+                }
+                DynamicArg::ViewText(bytes) => {
+                    words[wlen] = bytes.as_ptr() as usize as u64;
+                    words[wlen + 1] = bytes.len() as u64;
+                    wlen += 2;
+                }
+                DynamicArg::OutBytes(_) => {
+                    let (_, _, cap, _) = out_bytes_info.as_ref().expect("out_bytes_info");
+                    let dst_ptr = unsafe { shadow.as_mut_ptr().add(GUARD_LEN) };
+                    words[wlen] = dst_ptr as usize as u64;
+                    words[wlen + 1] = *cap as u64;
+                    wlen += 2;
+                }
+            }
+        }
+        if matches!(
+            sig.form,
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32)
+            }
+        ) {
+            words[wlen] = (&mut out_i32 as *mut i32) as usize as u64;
+            wlen += 1;
+        }
+
+        let addr = dyn_callable.addr;
+        let word_slice = &words[..wlen];
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
+            invoke_c_u64_words(addr, word_slice)
+        }))
+        .map_err(|payload| {
+            self.rejected_count += 1;
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "provider panicked".into());
+            ForeignExecError::Panic(message)
+        });
+
+        self.run_bytes = total;
+        self.callee_count += 1;
+        let raw = result?;
+
+        if self.take_panic_flag() {
+            self.rejected_count += 1;
+            return Err(ForeignExecError::Panic(
+                "provider panic raised the exported flag (in-unit catch)".into(),
+            ));
+        }
+
+        if let Some((buf_id, offset, cap, _)) = out_bytes_info {
+            if shadow[..GUARD_LEN].iter().any(|&b| b != GUARD_PRE)
+                || shadow[GUARD_LEN + cap..].iter().any(|&b| b != GUARD_POST)
+            {
+                self.rejected_count += 1;
+                return Err(reject(
+                    "foreign.out-guard",
+                    "native callee corrupted guard bytes adjacent to out buffer",
+                ));
+            }
+            let written = raw as i32;
+            if written < 0 {
+                if let Some(frame) = self.out_buffers.get_mut(&buf_id) {
+                    frame.last_published = 0;
+                }
+                return Ok(ForeignDispatch::PureI32(written));
+            }
+            let written_usize = written as usize;
+            if written_usize > cap {
+                self.rejected_count += 1;
+                return Err(reject(
+                    "foreign.out-overflow",
+                    format!("native returned written count {written_usize} > capacity {cap}"),
+                ));
+            }
+            if let Some(frame) = self.out_buffers.get_mut(&buf_id) {
+                if written_usize > 0 {
+                    frame.backing[offset..offset + written_usize]
+                        .copy_from_slice(&shadow[GUARD_LEN..GUARD_LEN + written_usize]);
+                }
+                frame.last_published = written_usize;
+            }
+            return Ok(ForeignDispatch::PureI32(written));
+        }
+
+        match &sig.form {
+            ResourceForm::Pure { ret: ResOut::I32 } => Ok(ForeignDispatch::PureI32(raw as i32)),
+            ResourceForm::Pure { ret: ResOut::Bool } => {
+                Ok(ForeignDispatch::PureBool((raw & 0xFF) != 0))
+            }
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32),
+            } => Ok(ForeignDispatch::Fallible(raw as i32, out_i32)),
+            _ => unreachable!("is_dynamic_admissible validated form"),
+        }
     }
 }
 
@@ -2560,6 +3143,184 @@ mod tests {
                 port: 1,
                 value: PortValue::I32(42)
             }]
+        );
+    }
+
+    #[test]
+    fn dynamic_multiarg_dispatch_handles_zero_two_str_and_stack_spill() {
+        extern "C" fn zero_fn() -> i32 {
+            1303
+        }
+        unsafe extern "C" fn two_str_eq(
+            p1: *const u8,
+            l1: u64,
+            p2: *const u8,
+            l2: u64,
+        ) -> u8 {
+            let a = std::slice::from_raw_parts(p1, l1 as usize);
+            let b = std::slice::from_raw_parts(p2, l2 as usize);
+            u8::from(a == b)
+        }
+        unsafe extern "C" fn spill_mix(
+            flag: u8,
+            p1: *const u8,
+            l1: u64,
+            k: i32,
+            p2: *const u8,
+            l2: u64,
+            m: i32,
+        ) -> i32 {
+            let s1 = std::slice::from_raw_parts(p1, l1 as usize);
+            let s2 = std::slice::from_raw_parts(p2, l2 as usize);
+            (if flag != 0 { 1000 } else { 0 }) + (s1.len() as i32) * k + (s2.len() as i32) * m
+        }
+        unsafe extern "C" fn fallible_cat(
+            _p1: *const u8,
+            l1: u64,
+            _p2: *const u8,
+            l2: u64,
+            max_len: i32,
+            out: *mut i32,
+        ) -> i32 {
+            let total = (l1 + l2) as i32;
+            if total > max_len {
+                return -2;
+            }
+            *out = total;
+            0
+        }
+
+        let mut m = manifest();
+        m.facts.functions[0].resource.as_mut().unwrap().params = vec![];
+        m.facts.functions[1].resource.as_mut().unwrap().params =
+            vec![ResKind::ViewText, ResKind::ViewText];
+        m.facts.functions[2].resource.as_mut().unwrap().params =
+            vec![ResKind::ViewText, ResKind::ViewText, ResKind::I32];
+        m.facts.functions[3].resource.as_mut().unwrap().params = vec![
+            ResKind::Bool,
+            ResKind::ViewText,
+            ResKind::I32,
+            ResKind::ViewText,
+            ResKind::I32,
+        ];
+
+        let admitted = m.clone().admit(&authority(&m)).unwrap();
+        let mut tbl = ForeignStubTable::new(1);
+        let entries = [
+            ("f0_text_byte_len_v1", zero_fn as *const () as usize, 0usize),
+            ("f0_text_is_ascii_v1", two_str_eq as *const () as usize, 1usize),
+            ("f0_text_first_byte_v1", fallible_cat as *const () as usize, 2usize),
+            ("f0_text_panic_probe_v1", spill_mix as *const () as usize, 3usize),
+        ];
+        for (sym, addr, idx) in entries {
+            let sig = m.facts.functions[idx].resource.as_ref().unwrap();
+            let decl = admitted
+                .source_declarations_ref()
+                .iter()
+                .find(|d| d.function.symbol == sym)
+                .unwrap();
+            tbl.insert(ForeignStub {
+                provider: decl.provider.clone(),
+                symbol: decl.function.symbol.clone(),
+                content_version: decl.content_version.clone(),
+                generation: 1,
+                callable: ForeignCallable::Dynamic(DynamicCallable {
+                    addr,
+                    sig_hash: resource_sig_hash(sig),
+                }),
+                frame: false,
+            })
+            .unwrap();
+        }
+        let decl_zero = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "f0_text_byte_len_v1")
+            .unwrap();
+        let decl_eq = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "f0_text_is_ascii_v1")
+            .unwrap();
+        let decl_fal = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "f0_text_first_byte_v1")
+            .unwrap();
+        let decl_mix = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "f0_text_panic_probe_v1")
+            .unwrap();
+        let cancel = crate::av::CancelFlag::new(false);
+
+        assert_eq!(
+            tbl.dispatch_dynamic(decl_zero, &[], &cancel).unwrap(),
+            ForeignDispatch::PureI32(1303)
+        );
+        assert_eq!(
+            tbl.dispatch_dynamic(
+                decl_eq,
+                &[DynamicArg::ViewText(b"auto"), DynamicArg::ViewText(b"auto")],
+                &cancel
+            )
+            .unwrap(),
+            ForeignDispatch::PureBool(true)
+        );
+        // Invalid UTF-8 on 2nd ViewText must reject BEFORE callee runs
+        let before = tbl.callee_count();
+        assert_eq!(
+            tbl.dispatch_dynamic(
+                decl_eq,
+                &[DynamicArg::ViewText(b"ok"), DynamicArg::ViewText(&[0xFF])],
+                &cancel
+            )
+            .unwrap_err()
+            .code(),
+            "foreign.utf8"
+        );
+        assert_eq!(tbl.callee_count(), before);
+
+        assert_eq!(
+            tbl.dispatch_dynamic(
+                decl_mix,
+                &[
+                    DynamicArg::Bool(true),
+                    DynamicArg::ViewText(b"abc"),
+                    DynamicArg::I32(10),
+                    DynamicArg::ViewText(b"xy"),
+                    DynamicArg::I32(5),
+                ],
+                &cancel
+            )
+            .unwrap(),
+            ForeignDispatch::PureI32(1040)
+        );
+        assert_eq!(
+            tbl.dispatch_dynamic(
+                decl_fal,
+                &[
+                    DynamicArg::ViewText(b"ab"),
+                    DynamicArg::ViewText(b"cde"),
+                    DynamicArg::I32(10),
+                ],
+                &cancel
+            )
+            .unwrap(),
+            ForeignDispatch::Fallible(0, 5)
+        );
+        assert_eq!(
+            tbl.dispatch_dynamic(
+                decl_fal,
+                &[
+                    DynamicArg::ViewText(b"ab"),
+                    DynamicArg::ViewText(b"cde"),
+                    DynamicArg::I32(3),
+                ],
+                &cancel
+            )
+            .unwrap(),
+            ForeignDispatch::Fallible(-2, 0)
         );
     }
 

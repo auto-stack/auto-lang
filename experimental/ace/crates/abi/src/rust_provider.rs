@@ -2463,6 +2463,12 @@ pub fn open_delivered_avc_session(
                     unsafe extern "C" fn(*const u8, u64, *mut u8, u64) -> i32,
                 >(ptr))
             },
+            _ if ace_av_core::foreign_exec::is_dynamic_admissible(res) => {
+                ForeignCallable::Dynamic(ace_av_core::foreign_exec::DynamicCallable {
+                    addr: ptr as usize,
+                    sig_hash: ace_av_core::foreign_exec::resource_sig_hash(res),
+                })
+            }
             other => {
                 return Err(format!("avc.unsupported-shape `{symbol}`: {other:?}"));
             }

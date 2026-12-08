@@ -696,7 +696,6 @@ fn require_pub_fn_signature(
 ) -> Result<(Vec<RustParam>, String), ImportError> {
     let (params_text, ret) = public_fn_shape(source, name)?;
     let mut params = Vec::new();
-    let mut views = 0usize;
     let mut out_bufs = 0usize;
     if !params_text.is_empty() {
         for raw in params_text.split(',') {
@@ -705,13 +704,6 @@ fn require_pub_fn_signature(
             let borrowed = ty.strip_prefix('&').unwrap_or(ty);
             let borrowed = borrowed.trim_start_matches('\'').trim();
             if borrowed == "str" {
-                if views == 1 {
-                    return Err(err(
-                        "rust-import.domain",
-                        format!("fn `{name}` has two view parameters; at most one borrowed UTF-8 view is importable"),
-                    ));
-                }
-                views += 1;
                 params.push(RustParam::ViewUtf8);
                 continue;
             }
@@ -764,12 +756,28 @@ fn require_pub_fn_signature(
             }
         }
     }
-    if params.len() > 4 {
+    if params.len() > 16 {
         return Err(err(
             "rust-import.domain",
             format!(
-                "fn `{name}` has {} parameters; the frozen frame caps at 4",
+                "fn `{name}` has {} parameters; the FFI domain caps at 16",
                 params.len()
+            ),
+        ));
+    }
+    let phys_words: usize = params
+        .iter()
+        .map(|p| match p {
+            RustParam::ViewUtf8 | RustParam::OutBytes => 2,
+            _ => 1,
+        })
+        .sum::<usize>()
+        + usize::from(ret == "Option<i32>");
+    if phys_words > 16 {
+        return Err(err(
+            "rust-import.domain",
+            format!(
+                "fn `{name}` requires {phys_words} physical ABI slots; the FFI domain caps at 16"
             ),
         ));
     }
@@ -908,50 +916,75 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
             emit_frame_fn(&mut out, f);
             continue;
         }
-        // The T-11 general frame: the view (when present) opens as
-        // (data, byte_len); every scalar rides as its C lane; the
-        // fallible form appends the out pointer.
+        // Preserve exact legacy shim parameter names when matching the F0
+        // single-leading-ViewUtf8 shape; emit exact positional C ABI params
+        // for general multi-arg / multi-view signatures (`FFI-1A`).
         let mut params_c = String::new();
         let mut args_rust = String::new();
-        if f.params.iter().any(|p| matches!(p, RustParam::ViewUtf8)) {
+        let views_count = f
+            .params
+            .iter()
+            .filter(|p| matches!(p, RustParam::ViewUtf8))
+            .count();
+        let legacy_single_leading_view = views_count == 1
+            && matches!(f.params.first(), Some(RustParam::ViewUtf8))
+            && f.params[1..]
+                .iter()
+                .all(|p| matches!(p, RustParam::I32 | RustParam::Bool | RustParam::OutBytes));
+        if legacy_single_leading_view {
             params_c.push_str("data: *const u8, byte_len: u64");
             args_rust.push_str("__f0_view(data, byte_len)");
-        }
-        let mut scalar_idx = 0;
-        for p in &f.params {
-            match p {
-                RustParam::ViewUtf8 => {}
-                RustParam::OutBytes => {
-                    if !params_c.is_empty() {
-                        params_c.push_str(", ");
-                        args_rust.push_str(", ");
+            let mut scalar_idx = 0;
+            for p in &f.params[1..] {
+                match p {
+                    RustParam::OutBytes => {
+                        params_c.push_str(", dst: *mut u8, cap: u64");
+                        args_rust.push_str(
+                            ", if cap == 0 || dst.is_null() { &mut [] } else { unsafe { std::slice::from_raw_parts_mut(dst, cap as usize) } }",
+                        );
                     }
-                    params_c.push_str("dst: *mut u8, cap: u64");
-                    args_rust.push_str(
-                        "if cap == 0 || dst.is_null() { &mut [] } else { unsafe { std::slice::from_raw_parts_mut(dst, cap as usize) } }",
-                    );
+                    RustParam::I32 => {
+                        params_c.push_str(&format!(", p{scalar_idx}: i32"));
+                        args_rust.push_str(&format!(", p{scalar_idx}"));
+                        scalar_idx += 1;
+                    }
+                    RustParam::Bool => {
+                        params_c.push_str(&format!(", p{scalar_idx}: bool"));
+                        args_rust.push_str(&format!(", p{scalar_idx}"));
+                        scalar_idx += 1;
+                    }
+                    RustParam::ViewUtf8
+                    | RustParam::FrameCall
+                    | RustParam::OwnedHandle
+                    | RustParam::Callback => {}
                 }
-                // frame fns are emitted by emit_frame_fn (they never
-                // reach the general frame loop; import() enforces the
-                // single-parameter shape)
-                RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
-                RustParam::I32 => {
-                    if !params_c.is_empty() {
-                        params_c.push_str(", ");
-                        args_rust.push_str(", ");
-                    }
-                    params_c.push_str(&format!("p{scalar_idx}: i32"));
-                    args_rust.push_str(&format!("p{scalar_idx}"));
-                    scalar_idx += 1;
+            }
+        } else {
+            for (i, p) in f.params.iter().enumerate() {
+                if !params_c.is_empty() {
+                    params_c.push_str(", ");
+                    args_rust.push_str(", ");
                 }
-                RustParam::Bool => {
-                    if !params_c.is_empty() {
-                        params_c.push_str(", ");
-                        args_rust.push_str(", ");
+                match p {
+                    RustParam::ViewUtf8 => {
+                        params_c.push_str(&format!("d{i}: *const u8, l{i}: u64"));
+                        args_rust.push_str(&format!("__f0_view(d{i}, l{i})"));
                     }
-                    params_c.push_str(&format!("p{scalar_idx}: bool"));
-                    args_rust.push_str(&format!("p{scalar_idx}"));
-                    scalar_idx += 1;
+                    RustParam::OutBytes => {
+                        params_c.push_str(&format!("dst{i}: *mut u8, cap{i}: u64"));
+                        args_rust.push_str(&format!(
+                            "if cap{i} == 0 || dst{i}.is_null() {{ &mut [] }} else {{ unsafe {{ std::slice::from_raw_parts_mut(dst{i}, cap{i} as usize) }} }}"
+                        ));
+                    }
+                    RustParam::I32 => {
+                        params_c.push_str(&format!("p{i}: i32"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::Bool => {
+                        params_c.push_str(&format!("p{i}: bool"));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
                 }
             }
         }
@@ -1360,9 +1393,9 @@ pub fn text_first_byte(s: &str) -> Option<i32> { s.as_bytes().first().map(|b| *b
         // non-symbolic symbol
         let bad = "//! auto-ffi provider p/1 target=x86_64-pc-windows-msvc profile=p.v1\n// auto-ffi fn b symbol=BadSym form=pure ret=i32\npub fn b(s: &str) -> i32 { 0 }\n";
         assert_eq!(import(bad).unwrap_err().code, "rust-import.symbol");
-        // two params
-        let two = "//! auto-ffi provider p/1 target=x86_64-pc-windows-msvc profile=p.v1\n// auto-ffi fn t symbol=p.t.v1 form=pure ret=i32\npub fn t(a: &str, b: &str) -> i32 { 0 }\n";
-        assert_eq!(import(two).unwrap_err().code, "rust-import.domain");
+        // exceeding 16 physical ABI slots (FFI-1A cap)
+        let over_slots = "//! auto-ffi provider p/1 target=x86_64-pc-windows-msvc profile=p.v1\n// auto-ffi fn t symbol=p.t.v1 form=pure ret=i32\npub fn t(a: &str, b: &str, c: &str, d: &str, e: &str, f: &str, g: &str, h: &str, i: &str) -> i32 { 0 }\n";
+        assert_eq!(import(over_slots).unwrap_err().code, "rust-import.domain");
         // duplicate annotation
         let dup = "//! auto-ffi provider p/1 target=x86_64-pc-windows-msvc profile=p.v1\n// auto-ffi fn d symbol=p.d.v1 form=pure ret=i32\n// auto-ffi fn d symbol=p.d.v1 form=pure ret=i32\npub fn d(s: &str) -> i32 { 0 }\n";
         assert_eq!(import(dup).unwrap_err().code, "rust-import.duplicate");
@@ -1401,6 +1434,29 @@ pub fn f(s: &str) -> Option<i32> { None }
         assert_eq!(a, b);
         assert!(a.contains(IMPORT_FORMAT));
         assert!(a.contains("text_byte_len(__f0_view(data, byte_len))"));
+    }
+
+    #[test]
+    fn imports_zero_multi_view_and_six_param_rust_providers() {
+        let src = "//! auto-ffi provider p1303/1 target=x86_64-pc-windows-msvc profile=p1303.v1
+// auto-ffi fn r_zero symbol=p1303.r_zero.v1 form=pure ret=i32
+pub fn r_zero() -> i32 { 1303 }
+// auto-ffi fn r_eq symbol=p1303.r_eq.v1 form=pure ret=bool
+pub fn r_eq(a: &str, b: &str) -> bool { a == b }
+// auto-ffi fn r_sum6 symbol=p1303.r_sum6.v1 form=pure ret=i32
+pub fn r_sum6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 { a + b + c + d + e + f }
+// auto-ffi fn r_mix symbol=p1303.r_mix.v1 form=pure ret=i32
+pub fn r_mix(flag: bool, a: &str, k: i32, b: &str, m: i32) -> i32 { if flag { k } else { m } + a.len() as i32 + b.len() as i32 }
+";
+        let m = import(src).expect("imports multiarg");
+        let shim = generate_shim(&m);
+        assert!(shim.contains("pub extern \"C\" fn p1303_r_zero_v1() -> i32"), "{shim}");
+        assert!(shim.contains("d0: *const u8, l0: u64, d1: *const u8, l1: u64"), "{shim}");
+        assert!(shim.contains("p0: i32, p1: i32, p2: i32, p3: i32, p4: i32, p5: i32"), "{shim}");
+        assert!(shim.contains("p0: bool, d1: *const u8, l1: u64, p2: i32, d3: *const u8, l3: u64, p4: i32"), "{shim}");
+        let manual = to_manual_manifest(&m, "r1303", &provider_digest(src), &shim_digest(&shim))
+            .expect("projects to manual manifest");
+        assert_eq!(manual.facts.functions.len(), 4);
     }
 }
 
