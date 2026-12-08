@@ -110,6 +110,21 @@ struct TaskEntry {
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum A2xEventDisposition {
+    Publish = 0,
+    DropLate = 1,
+    UnknownPort = 2,
+}
+
+struct EventPortEntry {
+    generation: u64,
+    is_unit: bool,
+    tx: Option<std::sync::mpsc::Sender<SchedValue>>,
+}
+
+const MAX_EVENT_TOMBSTONES: usize = 4096;
+
 struct SchedRegistry {
     tasks: Vec<TaskEntry>,
     /// Ask awaiters by 1-based port id.
@@ -121,6 +136,15 @@ struct SchedRegistry {
     /// `await`/`detach` discriminate by sign.
     lazy_futures: Vec<Option<LazyFuture>>,
     go_threads: Vec<std::thread::JoinHandle<()>>,
+    /// PLAN-1007 C01-A2R: external event ports keyed by generation-tagged
+    /// u64 port id (`(generation << 32) | seq`).
+    generation: u64,
+    next_event_seq: u32,
+    draining: bool,
+    event_ports: std::collections::HashMap<u64, EventPortEntry>,
+    port_to_event: std::collections::HashMap<i32, u64>,
+    event_tombstones_order: std::collections::VecDeque<u64>,
+    event_tombstones: std::collections::HashSet<u64>,
 }
 
 struct LazyFuture {
@@ -134,8 +158,175 @@ struct LazyFuture {
 fn registry() -> &'static std::sync::Mutex<SchedRegistry> {
     static REG: std::sync::OnceLock<std::sync::Mutex<SchedRegistry>> = std::sync::OnceLock::new();
     REG.get_or_init(|| {
-        std::sync::Mutex::new(SchedRegistry { tasks: Vec::new(), awaiters: Vec::new(), lazy_futures: Vec::new(), go_threads: Vec::new() })
+        std::sync::Mutex::new(SchedRegistry {
+            tasks: Vec::new(),
+            awaiters: Vec::new(),
+            lazy_futures: Vec::new(),
+            go_threads: Vec::new(),
+            generation: 1,
+            next_event_seq: 1,
+            draining: false,
+            event_ports: std::collections::HashMap::new(),
+            port_to_event: std::collections::HashMap::new(),
+            event_tombstones_order: std::collections::VecDeque::new(),
+            event_tombstones: std::collections::HashSet::new(),
+        })
     })
+}
+
+fn record_event_tombstone(reg: &mut SchedRegistry, event_port: u64) {
+    if reg.event_tombstones.insert(event_port) {
+        reg.event_tombstones_order.push_back(event_port);
+        while reg.event_tombstones_order.len() > MAX_EVENT_TOMBSTONES {
+            if let Some(evicted) = reg.event_tombstones_order.pop_front() {
+                reg.event_tombstones.remove(&evicted);
+            }
+        }
+    }
+}
+
+pub fn a2x_sched_event_start(
+    start: unsafe extern "C" fn(i64, u64, *const i32, u8) -> i32,
+    args: &[i32],
+    is_unit: bool,
+) -> i32 {
+    let (port_id, event_port, draining) = {
+        let mut reg = registry().lock().unwrap();
+        let port_id = reg.awaiters.len() as i32 + 1;
+        if reg.draining {
+            let (tx, rx) = std::sync::mpsc::channel::<SchedValue>();
+            drop(tx);
+            reg.awaiters.push(Some(rx));
+            return port_id;
+        }
+        let seq = reg.next_event_seq;
+        reg.next_event_seq = reg.next_event_seq.wrapping_add(1).max(1);
+        let gen = reg.generation;
+        let event_port = (gen << 32) | (seq as u64);
+        let (rtx, rrx) = std::sync::mpsc::channel::<SchedValue>();
+        reg.event_ports.insert(
+            event_port,
+            EventPortEntry {
+                generation: gen,
+                is_unit,
+                tx: Some(rtx),
+            },
+        );
+        reg.port_to_event.insert(port_id, event_port);
+        reg.awaiters.push(Some(rrx));
+        (port_id, event_port, false)
+    };
+    let _ = draining;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        start(0, event_port, args.as_ptr(), args.len() as u8)
+    }));
+    let err_msg = match outcome {
+        Ok(0) => return port_id,
+        Ok(status) if status < 0 => format!("external job refused with status {status}"),
+        Ok(status) => format!("event provider failed to start the job (status {status})"),
+        Err(_) => "event provider panicked: event provider panicked while starting a job".to_string(),
+    };
+    let mut reg = registry().lock().unwrap();
+    if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+        let _ = entry.tx.take();
+    }
+    reg.port_to_event.remove(&port_id);
+    record_event_tombstone(&mut reg, event_port);
+    let (etx, erx) = std::sync::mpsc::channel::<SchedValue>();
+    let _ = etx.send(SchedValue::LangErr(err_msg));
+    drop(etx);
+    let idx = (port_id - 1) as usize;
+    if idx < reg.awaiters.len() {
+        reg.awaiters[idx] = Some(erx);
+    }
+    port_id
+}
+
+fn complete_event_port(event_port: u64, kind: u8, value: i32) -> A2xEventDisposition {
+    let delivery = {
+        let mut reg = registry().lock().unwrap();
+        if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+            record_event_tombstone(&mut reg, event_port);
+            reg.port_to_event.retain(|_, v| *v != event_port);
+            if entry.generation != reg.generation {
+                let _ = entry.tx.take();
+                return A2xEventDisposition::DropLate;
+            }
+            let payload = match kind {
+                0 => {
+                    if entry.is_unit {
+                        SchedValue::LangErr(
+                            "external event payload mismatch: expected unit".to_string(),
+                        )
+                    } else {
+                        SchedValue::I(value)
+                    }
+                }
+                1 => SchedValue::LangErr(format!("external job failed with status {value}")),
+                2 => {
+                    if !entry.is_unit {
+                        SchedValue::LangErr(
+                            "external event payload mismatch: expected i32".to_string(),
+                        )
+                    } else {
+                        SchedValue::I(0)
+                    }
+                }
+                _ => SchedValue::LangErr(format!("external event unknown completion kind {kind}")),
+            };
+            entry.tx.take().map(|tx| (tx, payload))
+        } else if reg.event_tombstones.contains(&event_port)
+            || ((event_port >> 32) > 0 && (event_port >> 32) < reg.generation)
+        {
+            return A2xEventDisposition::DropLate;
+        } else {
+            return A2xEventDisposition::UnknownPort;
+        }
+    };
+    match delivery {
+        Some((tx, payload)) => {
+            if tx.send(payload).is_ok() {
+                A2xEventDisposition::Publish
+            } else {
+                A2xEventDisposition::DropLate
+            }
+        }
+        None => A2xEventDisposition::DropLate,
+    }
+}
+
+pub fn a2x_sched_event_complete_i32(event_port: u64, value: i32) -> A2xEventDisposition {
+    complete_event_port(event_port, 0, value)
+}
+
+pub fn a2x_sched_event_complete_status(event_port: u64, status: i32) -> A2xEventDisposition {
+    complete_event_port(event_port, 1, status)
+}
+
+pub fn a2x_sched_event_complete_unit(event_port: u64) -> A2xEventDisposition {
+    complete_event_port(event_port, 2, 0)
+}
+
+#[no_mangle]
+pub extern "C" fn ace_a2r_port_complete(port: u64, kind: u8, value: i32) -> i32 {
+    complete_event_port(port, kind, value) as i32
+}
+
+pub fn a2x_sched_cancel_event(event_port: u64) -> bool {
+    let mut reg = registry().lock().unwrap();
+    if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+        let _ = entry.tx.take();
+        reg.port_to_event.retain(|_, v| *v != event_port);
+        record_event_tombstone(&mut reg, event_port);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn a2x_sched_reset_for_next_run() {
+    let mut reg = registry().lock().unwrap();
+    reg.draining = false;
 }
 
 thread_local! {
@@ -446,6 +637,12 @@ pub fn a2x_sched_detach(handle: i32) -> i32 {
         if idx < reg.awaiters.len() {
             reg.awaiters[idx] = None;
         }
+        if let Some(event_port) = reg.port_to_event.remove(&port) {
+            if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+                let _ = entry.tx.take();
+            }
+            record_event_tombstone(&mut reg, event_port);
+        }
     }
     0
 }
@@ -463,6 +660,15 @@ pub fn a2x_sched_stop(handle: i32) -> i32 {
 /// the mailboxes (buffered messages still deliver), join every thread.
 pub fn a2x_sched_drain() {
     let mut reg = registry().lock().unwrap();
+    reg.draining = true;
+    let drained_events: Vec<(u64, EventPortEntry)> = reg.event_ports.drain().collect();
+    for (event_port, mut entry) in drained_events {
+        let _ = entry.tx.take();
+        record_event_tombstone(&mut reg, event_port);
+    }
+    reg.port_to_event.clear();
+    reg.generation = reg.generation.saturating_add(1);
+    reg.next_event_seq = 1;
     // Close the mailboxes first: buffered messages still deliver on the
     // receivers, then recv reports closure; the stop flags follow so the
     // drivers' stop hooks run at the end of their loops.

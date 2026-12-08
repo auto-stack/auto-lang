@@ -239,3 +239,147 @@ fn real_unit_job_wait_parks_the_chain_until_cancel() {
     );
     assert!(elapsed >= Duration::from_millis(300), "{elapsed:?}");
 }
+
+fn compile_and_run_a2r_real(source: &str, tag: &str) -> std::process::Command {
+    let scope =
+        Scope(std::env::temp_dir().join(format!("p1007-event-a2r-{tag}-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&scope.0);
+    std::fs::create_dir_all(&scope.0).expect("scope directory");
+    let build =
+        ace_abi::rust_provider::build_source(&scope, PROVIDER).expect("the Rust provider builds");
+    let authority = ace_abi::rust_provider::f0_authority(&build, 1);
+    let environment = build.manual.clone().admit(&authority).expect("admits");
+
+    let caps = [
+        ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+        ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+    ];
+    let compiled = ace_core::source::adapter::compile_scheduler_source_with_foreign(
+        source,
+        "p1007_a2r.at",
+        &caps,
+        &environment,
+    )
+    .unwrap_or_else(|ds| panic!("compiles: {ds:?}"));
+    let view = ace_a2x_core::SemanticView::from_checked(&compiled.checked).expect("semantic view");
+    let prog = ace_a2x_rust::lower_collections_program(&view, "main")
+        .expect("lowers event program to A2R");
+    let cfg = ace_a2x_rust::canonical_execution_config("debug", 16_777_216, None, false, false);
+    let fs = ace_a2x_rust::assemble_collections_file_set(
+        &view,
+        &prog,
+        &compiled.input_hash,
+        "p1007_a2r_real_sha",
+        &cfg,
+        "main",
+    );
+
+    let out_dir = scope.join("fileset");
+    std::fs::create_dir_all(&out_dir).expect("fileset dir");
+    for (name, content) in &fs.files {
+        std::fs::write(out_dir.join(name), content).expect("write fileset");
+    }
+    let dll_name = build
+        .cdylib
+        .file_name()
+        .expect("cdylib filename")
+        .to_owned();
+    let lib_src = build.cdylib.with_file_name("f0_text_provider.dll.lib");
+    std::fs::copy(&build.cdylib, out_dir.join(&dll_name)).expect("stage cdylib");
+    std::fs::copy(&lib_src, out_dir.join("f0_text_provider.lib")).expect("stage import lib");
+
+    let exe = out_dir.join("p1007_a2r_real.exe");
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let mut cmd = std::process::Command::new(&rustc);
+    cmd.args([
+        "--edition",
+        "2021",
+        "main.rs",
+        "-o",
+        exe.to_str().unwrap(),
+        "-L",
+        out_dir.to_str().unwrap(),
+        "-l",
+        "f0_text_provider",
+    ]);
+    cmd.current_dir(&out_dir);
+    let compiled_bin = ace_core::link::run_deadlined_typed(
+        &mut cmd,
+        Duration::from_secs(120),
+        ace_core::link::CaptureCaps {
+            stdout_max: 1 << 16,
+            stderr_max: 1 << 16,
+        },
+        vec![],
+    )
+    .expect("rustc spawn");
+    assert_eq!(
+        compiled_bin.exit_code,
+        Some(0),
+        "rustc failed: {}",
+        String::from_utf8_lossy(&compiled_bin.stderr)
+    );
+    // Keep the temp scope on disk until the caller finishes running `exe` by
+    // returning a command whose current_dir holds the staged DLL, and clean up
+    // via a wrapper in the tests below.
+    let _ = std::mem::ManuallyDrop::new(scope);
+    let mut run_cmd = std::process::Command::new(exe);
+    run_cmd.current_dir(out_dir);
+    run_cmd
+}
+
+#[test]
+fn real_a2r_event_start_refusal_fails_the_await() {
+    let source = format!("{TASK}fn main() {{\n let f = refuse(8)\n let v = f.wait\n}}\n");
+    let mut cmd = compile_and_run_a2r_real(&source, "refuse");
+    let scope_dir = cmd
+        .get_current_dir()
+        .expect("fileset dir")
+        .parent()
+        .expect("scope dir")
+        .to_path_buf();
+    let _cleanup = Scope(scope_dir);
+    let out = cmd.output().expect("run a2r real binary");
+    assert_eq!(out.status.code(), Some(70));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("status -8"), "{stderr}");
+}
+
+#[test]
+fn real_a2r_unit_job_refusal_fails_the_wait() {
+    let source = format!("{TASK}fn main() {{\n let f = begin(-5)\n f.wait\n}}\n");
+    let mut cmd = compile_and_run_a2r_real(&source, "unit-refuse");
+    let scope_dir = cmd
+        .get_current_dir()
+        .expect("fileset dir")
+        .parent()
+        .expect("scope dir")
+        .to_path_buf();
+    let _cleanup = Scope(scope_dir);
+    let out = cmd.output().expect("run a2r real binary");
+    assert_eq!(out.status.code(), Some(70));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("status -5"), "{stderr}");
+}
+
+#[test]
+fn real_a2r_event_start_parks_on_wait() {
+    let source = format!("{TASK}fn main() {{\n let f = accept(640)\n let v = f.wait\n}}\n");
+    let mut cmd = compile_and_run_a2r_real(&source, "accept-park");
+    let scope_dir = cmd
+        .get_current_dir()
+        .expect("fileset dir")
+        .parent()
+        .expect("scope dir")
+        .to_path_buf();
+    let _cleanup = Scope(scope_dir);
+    let mut child = cmd.spawn().expect("spawn a2r real binary");
+    std::thread::sleep(Duration::from_millis(250));
+    let polled = child.try_wait().expect("poll child");
+    assert!(
+        polled.is_none(),
+        "expected A2R binary to remain parked on uncompleted event port, got {polled:?}"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+}
