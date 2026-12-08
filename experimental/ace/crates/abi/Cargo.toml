@@ -83,5 +83,9 @@ name = "p1007_linux_provider"
 path = "tests/p1007_linux_provider.rs"
 
 [[test]]
+name = "p1007_ros2_provider"
+path = "tests/p1007_ros2_provider.rs"
+
+[[test]]
 name = "source_resources"
 path = "tests/source_resources.rs"

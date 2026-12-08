@@ -17,6 +17,11 @@ pub fn f0_provider_source() -> &'static str {
     include_str!("../rustside/f0_text.rs")
 }
 
+/// PLAN-1007 T-C05: the ROS2 Humble (`rclrs`) Linux provider source.
+pub fn ros2_humble_provider_source() -> &'static str {
+    include_str!("../rustside/ros2_humble.rs")
+}
+
 /// One built provider: the cdylib plus every identity the host needs to
 /// admit and load it.
 #[derive(Clone)]
@@ -3015,5 +3020,38 @@ mod elf_inspect_1007_tests {
 
         assert!(inspect_rust_elf_cdylib(b"MZ\x90\x00not_elf").is_err());
         assert!(inspect_rust_elf_cdylib(&[0x7f, b'E', b'L', b'F', 2]).is_err());
+    }
+
+    #[test]
+    fn ros2_humble_imports_as_linux_manifest_and_rejects_tampered_shape() {
+        let src = ros2_humble_provider_source();
+        let manifest = auto_bindgen::rust_import::import(src).expect("ros2_humble source imports");
+        assert_eq!(manifest.provider, "ros2_humble");
+        assert_eq!(manifest.target, auto_bindgen::rust_import::F0_LINUX_TARGET);
+        let deps = provider_dep_specs(src).expect("parse ros2_humble deps");
+        let dep_names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(dep_names, vec!["rclrs", "ros-env", "async-std"]);
+        let digest = auto_bindgen::rust_import::provider_digest(src);
+        let shim = auto_bindgen::rust_import::generate_shim(&manifest);
+        let shim_dg = auto_bindgen::rust_import::shim_digest(&shim);
+        let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
+            &manifest,
+            "f0-rust-provider/1",
+            &digest,
+            &shim_dg,
+            auto_bindgen::rust_import::F0_LINUX_TARGET,
+        )
+        .expect("ros2_humble admits under Linux target");
+        assert!(manual.facts.functions.len() >= 10);
+
+        let tampered = src.replacen(
+            "// auto-ffi fn ros_add_two_ints symbol=ros2.add_two_ints.v1 form=complete_event",
+            "// auto-ffi fn ros_add_two_ints symbol=ros2.add_two_ints.v1 form=pure ret=i32",
+            1,
+        );
+        assert!(
+            auto_bindgen::rust_import::import(&tampered).is_err(),
+            "tampered event-host signature under pure form must fail loudly"
+        );
     }
 }
