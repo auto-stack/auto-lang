@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1299
-status: execution_done
+status: executing
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
@@ -21,7 +21,7 @@ affects:
   - auto-ac
   - auto-a2r
   - auto-acc
-current_step: 5
+current_step: 1
 total_steps: 7
 ---
 
@@ -91,9 +91,9 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 ## 7. 验收标准
 
-- [x] AC-01 · work。已支持的 Auto 源入口只能用 `.wait` 等待 Future，旧写法在源码阶段拒绝并指向新写法，普通 `wait` 名称与成员的现有合法用法通过。V-01、V-02。
+- [ ] AC-01 · work。已支持的 Auto 源入口只能用 `.wait` 等待 Future，旧写法在源码阶段拒绝并指向新写法，普通 `wait` 名称与成员的现有合法用法通过。V-01、V-02。
 - [x] AC-02 · work。真实产物证明等待只挂起当前链，其他就绪链在它恢复前推进，结果回到原链。既有值、错误、取消、背压、所有权及清理判据通过。V-03、V-04。
-- [x] AC-03 · work。普通、调度、AGE、AAC 和 legacy 各入口与共享语法、语义和生成输出一致，实际支持的后端各由真实 consumer 验证。语法缓存及生成数据可重验。V-02、V-05。
+- [ ] AC-03 · work。普通、调度、AGE、AAC 和 legacy 各入口与共享语法、语义和生成输出一致，实际支持的后端各由真实 consumer 验证。语法缓存及生成数据可重验。V-02、V-05。
 - [x] AC-04 · work。活动的规范、教程、示例、源模板、测试和已定位的 AutoUI、AutoDown 与 Jade Garden 消费者完成迁移。仍出现旧拼写的条目可按历史、目标语言、迁移指导或有意负例解释。V-06。
 - [ ] AC-05 · review/merge。独立核验四项验收与规范增量。冻结基面受影响并集通过，验证三仓落地身份并完成规范落地、归档和证据清理。
 
@@ -102,10 +102,10 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 实施树 `D:/autostack/.wt/lang-1299/auto-lang`（`plan-1299-dev`），受影响示例使用同组 `D:/autostack/.wt/lang-1299/auto-ui`（按该仓规则建立计划分支）。AutoDown 编辑器和 Jade Garden 复用同组 `D:/autostack/.wt/lang-1299/auto-down`（`plan-1299-dev`）。T-01 核三仓分支、提交、组内依赖解析及活动 Plan。证据目录为 `D:/autostack/plan-artifacts/plan-1299/`，开工时登记。计划状态和收据在语言仓主检出维护。
 
 - [x] T-01 · work · 无依赖。冻结 T-02 前的正反基线，按 profile/编译器/消费者归集活动拼写，核生成物及语法身份、普通 `wait` 名称冲突与活跃外仓消费，落实测试组和原支持矩阵。核 Plan 1007、1143、1277 的并行触面。能复现 V-01～V-06 的基线或具名缺口后交接。
-- [x] T-02 · work · 依赖 T-01。迁移 ACE 共享语法、CST 投影、源诊断、AAC 自举消费者与嵌入数据。核普通、调度、AGE 及需要同步的 oracle 入口。复用等待中间表示及后端路径，交 V-01、V-02、V-05。
-- [x] T-03 · work · 依赖 T-01。迁移旧 lexer、Parser 及场景入口，保留原 VM/转译行为。核实验自举前端的实际支持面、编辑器语法分类、源码生成和 Rust 转 Auto。交 V-01、V-02、V-05。
+- [ ] T-02 · work · 依赖 T-01。迁移 ACE 共享语法、CST 投影、源诊断、AAC 自举消费者与嵌入数据。核普通、调度、AGE 及需要同步的 oracle 入口。复用等待中间表示及后端路径，交 V-01、V-02、V-05。
+- [ ] T-03 · work · 依赖 T-01。迁移旧 lexer、Parser 及场景入口，保留原 VM/转译行为。核实验自举前端的实际支持面、编辑器语法分类、源码生成和 Rust 转 Auto。交 V-01、V-02、V-05。
 - [x] T-04 · work · 依赖 T-02、T-03。迁移活动规范、示例、库、测试、夹具和受影响的 AutoUI、AutoDown 与 Jade Garden 调用方。固定 V-03 的可区分挂起证据，保留已有 case ID 和 oracle。运行 V-03、V-04、V-06。
-- [x] T-05 · work · 依赖 T-04。用当前提交形成覆盖矩阵并运行受影响固定职责组与必要集成检查，核对构建产物及宿主身份、原排除条件和残留拼写归属。
+- [ ] T-05 · work · 依赖 T-04。用当前提交形成覆盖矩阵并运行受影响固定职责组与必要集成检查，核对构建产物及宿主身份、原排除条件和残留拼写归属。
 - [ ] T-06 · review · 依赖 T-05。独立复核 AC-01～AC-04、语法身份及双链运行证据，执行代表反例并补齐 Spec impact 元数据。
 - [ ] T-07 · merge · 依赖 T-06。验证冻结受影响并集，按三仓依赖顺序落地、核真实提交和规范，归档 Plan；证据摘要入 Plan 后依仓库守卫清理 worktree 和暂存区。
 
@@ -147,6 +147,8 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · work / AAC 第三轮。以工作树 `prepare-native ... semantic` 完整重建，准备墙钟约 30 分钟。驱动源身份 `4b1f2c4aada31e24a19d3b86a4f1376610d923b256b4ef7d4508c8165f564c33`，exe 身份 `952b4556dd1ae64d2a6a613eb4705f309345e6564e3295162aac0a02d763afdf`。原任务与 Future 组通过，组合运行 14.80 秒，包含既有测试。新增 `plan1299_wait_admission_and_payload_types` 单独运行端到端 1.6345 秒，含编译并执行普通同名字段、带括号的异步块与 uint 结果，以及两个不产出 ABC 的负例。首次独立重放错用了无调度运行入口，得到 `future creation outside the scheduler`。测试复用原组的调度入口后，两项同时通过（增量构建 1.47 秒）。
 
 - 2026-12-08 · `stage: work` · r2 · `outcome: pass` · `next: review`。完成 T-01～T-05 与 AC-01～AC-04 的实施期验证。三仓计划工作树的提交分别为 `auto-lang@cc6dc2610c0bd42b8a7905a497b70adaf9a5f4b1`、`auto-ui@de1387d6b1054c9186822bcd7317947979f8d3d9`、`auto-down@94a2693bdc92edda54fa171d730c71b3b8d8afc2`，只读构建依赖 `auto-web@9f2f1d47f78917a0f5fe77d0319fb14d0a1a6d0d`。T-06 独立复审与 T-07 冻结并集仍待执行。预备并集前观察到 PLAN-1007 的 `cargo t ace-av` 正在 nextest 执行、AutoUI 主检出另有构建。后续门禁须重新核对占用。Windows 的 Linux/WSL 腿按裁定排除。工作树及 `D:/autostack/plan-artifacts/plan-1299/` 保留在途状态。
+
+- 2026-12-08 · `stage: review` · r2 · `outcome: needs_fix` · `next: work`。在 `cc6dc2610c`、`de1387d6`、`94a2693` 上独立复现旧版对象字段以及 AAC 点链和词法绑定三项问题。重开 AC-01、AC-03 与 T-02、T-03、T-05。[正式复审](../reviews/1299-postfix-wait-syntax-convergence.md)。
 
 ## 10. 待澄清事项
 
