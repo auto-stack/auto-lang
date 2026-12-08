@@ -349,6 +349,29 @@ pub(crate) fn validate_functions(
                     crate::resource::STORABLE_CALLBACK_CAP
                 ));
             }
+            if res.params.iter().any(|p| {
+                matches!(p, crate::resource::ResKind::RawPtr { .. })
+            }) && !capabilities
+                .iter()
+                .any(|c| c == crate::resource::UNSAFE_RAW_PTR_CAP)
+            {
+                return Err(format!(
+                    "resource entry '{}' exposes raw pointers and requires the {} capability",
+                    f.symbol,
+                    crate::resource::UNSAFE_RAW_PTR_CAP
+                ));
+            }
+            if res.async_completion
+                && !capabilities
+                    .iter()
+                    .any(|c| c == crate::resource::ASYNC_FFI_CAP)
+            {
+                return Err(format!(
+                    "resource entry '{}' is async and requires the {} capability",
+                    f.symbol,
+                    crate::resource::ASYNC_FFI_CAP
+                ));
+            }
             continue;
         }
         match &f.form {
@@ -541,6 +564,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         });
         // missing foreign.resource capability -> named reject
         let e = f.validate().unwrap_err();
@@ -590,6 +615,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: true,
+            typed_slices: false,
+            async_completion: false,
         });
         let err = st.validate().unwrap_err();
         assert!(

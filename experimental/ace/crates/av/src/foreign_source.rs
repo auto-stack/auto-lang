@@ -776,6 +776,8 @@ pub unsafe fn bind_rust_exports(
                     s.typed_handles
                         || s.structured_error.is_some()
                         || s.general_callbacks
+                        || s.typed_slices
+                        || s.async_completion
                 });
             let legacy_leading_scalars =
                 !has_ffi2b && only_legacy_params && ((views == 1 && view_first) || frame_call);

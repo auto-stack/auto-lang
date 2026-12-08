@@ -1319,6 +1319,77 @@ impl<'v, 'a> FnLowering<'v, 'a> {
     /// bytes).
     /// PLAN-1249: lower one checked text-scan intrinsic call to its runtime
     /// helper. Scalar results (`find`/`trim_len`) ride the fallible-call form;
+    /// Lives outside the recursive `lower_expr` frame on purpose so deep
+    /// expression trees do not overflow the stack in debug builds.
+    #[inline(never)]
+    fn lower_foreign_call_expr(
+        &mut self,
+        target_id: usize,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        let decl = self
+            .view
+            .foreign_by_def(target_id)
+            .cloned()
+            .ok_or_else(|| A2xReject::new("a2x.internal", "missing foreign declaration"))?;
+        let wrapper = format!("a2x_foreign_{}", decl.name);
+        let lanes: Vec<ace_foreign_contract::ResKind> = decl
+            .resource()
+            .map(|r| r.params.clone())
+            .unwrap_or_default();
+        let mut args = Vec::new();
+        for (arg_idx, lane) in eval_args.iter().zip(lanes.iter()) {
+            let (expr, ty) = self.lower_expr(*arg_idx, out)?;
+            let expr = match lane {
+                ace_foreign_contract::ResKind::ViewText => match ty {
+                    Ty::StrOwned => RExpr::AsStr {
+                        val: Box::new(expr),
+                        owned: true,
+                    },
+                    _ => expr,
+                },
+                ace_foreign_contract::ResKind::ViewBytes
+                | ace_foreign_contract::ResKind::TypedSlice {
+                    role: ace_foreign_contract::resource::ViewRole::Const,
+                    ..
+                } => RExpr::CollCall {
+                    func: "a2x_coll_list_as_slice".into(),
+                    turbo: None,
+                    args: vec![RExpr::Ref {
+                        inner: Box::new(expr),
+                    }],
+                },
+                ace_foreign_contract::ResKind::TypedSlice { .. } => RExpr::CollCall {
+                    func: "a2x_coll_list_as_mut_slice".into(),
+                    turbo: None,
+                    args: vec![RExpr::RefMut {
+                        inner: Box::new(expr),
+                    }],
+                },
+                _ => expr,
+            };
+            args.push(expr);
+        }
+        let wide = decl.resource().is_some_and(|r| r.wide_scalars);
+        let ret_ty = match decl.resource().map(|r| &r.form) {
+            Some(ace_foreign_contract::ResourceForm::Pure { ret }) => {
+                foreign_res_out_ty(ret, wide)
+            }
+            Some(ace_foreign_contract::ResourceForm::Fallible { out: Some(o), .. }) => {
+                foreign_res_out_ty(o, wide)
+            }
+            _ => Ty::I32,
+        };
+        Ok((
+            RExpr::Call {
+                func: wrapper,
+                args,
+            },
+            ret_ty,
+        ))
+    }
+
     /// owned-text results ride the string-fn form. String operands pass as
     /// views. Lives outside the recursive `lower_expr` frame on purpose.
     #[inline(never)]
@@ -2154,46 +2225,7 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                             ),
                         ));
                     }
-                    let wrapper = format!("a2x_foreign_{}", decl.name);
-                    let lanes: Vec<ace_foreign_contract::ResKind> = decl
-                        .resource()
-                        .map(|r| r.params.clone())
-                        .unwrap_or_default();
-                    // lower each argument IN LANE ORDER; the view lane
-                    // borrows (AsStr for owned text operands).
-                    let mut args = Vec::new();
-                    for (arg_idx, lane) in eval_args.iter().zip(lanes.iter()) {
-                        let (expr, ty) = self.lower_expr(*arg_idx, out)?;
-                        let expr = match lane {
-                            ace_foreign_contract::ResKind::ViewText => match ty {
-                                Ty::StrOwned => RExpr::AsStr {
-                                    val: Box::new(expr),
-                                    owned: true,
-                                },
-                                _ => expr,
-                            },
-                            _ => expr,
-                        };
-                        args.push(expr);
-                    }
-                    let bool_ret = matches!(
-                        decl.resource().map(|r| &r.form),
-                        Some(
-                            ace_foreign_contract::ResourceForm::Pure {
-                                ret: ace_foreign_contract::ResOut::Bool
-                            } | ace_foreign_contract::ResourceForm::Fallible {
-                                out: Some(ace_foreign_contract::ResOut::Bool),
-                                ..
-                            }
-                        )
-                    );
-                    return Ok((
-                        RExpr::Call {
-                            func: wrapper,
-                            args,
-                        },
-                        if bool_ret { Ty::Bool } else { Ty::I32 },
-                    ));
+                    return self.lower_foreign_call_expr(target_id, &eval_args, out);
                 }
                 // PLAN-1103: AGE resource/value constructors on the package
                 // lane — pure constructors become nominal record values; the
@@ -3491,4 +3523,31 @@ pub(super) fn cmp_rust_str(op: CmpOp) -> &'static str {
 /// spelling -> a2x runtime fn).
 fn platform_rt_fn_name(callee: &str) -> String {
     format!("a2x_{callee}")
+}
+
+pub(crate) fn foreign_res_out_ty(
+    out: &ace_foreign_contract::resource::ResOut,
+    wide: bool,
+) -> Ty {
+    use ace_foreign_contract::resource::ResOut;
+    match out {
+        ResOut::Bool => Ty::Bool,
+        ResOut::U32 if wide => Ty::U32,
+        ResOut::I64 if wide => Ty::I64,
+        ResOut::U64 if wide => Ty::U64,
+        ResOut::F32 if wide => Ty::F32,
+        ResOut::F64 if wide => Ty::F64,
+        ResOut::Char if wide => Ty::Char,
+        ResOut::Void if wide => Ty::Unit,
+        ResOut::OwnedStr => Ty::StrOwned,
+        ResOut::TypedHandle(_) => Ty::I64,
+        ResOut::CEnum(def) => {
+            if def.unsigned {
+                Ty::U32
+            } else {
+                Ty::I32
+            }
+        }
+        _ => Ty::I32,
+    }
 }

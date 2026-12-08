@@ -12,8 +12,8 @@ use crate::rust_import::ImportError;
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
     CEnumDef, CFieldType, CStructDef, CallbackMode, CallbackSig, CallbackVal, OpaqueHandleDef,
-    ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
-    STORABLE_CALLBACK_CAP, UNSAFE_RAW_PTR_CAP,
+    ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, ViewRole, RESOURCE_CAP,
+    RESOURCE_SIG_FORMAT, STORABLE_CALLBACK_CAP, UNSAFE_RAW_PTR_CAP,
 };
 use ace_foreign_contract::{FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1366,7 +1366,15 @@ fn find_fn_open_paren(item: &[Tok]) -> Option<usize> {
 enum MappedParam {
     Direct(ResKind),
     CStr,
-    ViewBytesPair,
+    ViewBytesPair {
+        len_c_ty: String,
+    },
+    TypedSlicePair {
+        elem: SliceElem,
+        role: ViewRole,
+        c_elem: String,
+        len_c_ty: String,
+    },
     UnsafeRawPtr(ResKind),
 }
 
@@ -1390,6 +1398,25 @@ fn is_const_bytes_ptr(ty: &CTypeAst) -> bool {
         CTypeAst::Ptr { inner, is_const: true }
             if matches!(inner.as_ref(), CTypeAst::Prim(CPrim::U8 | CPrim::UChar | CPrim::Void))
     )
+}
+
+fn slice_elem_from_c_ty(
+    ty: &CTypeAst,
+    cstructs: &BTreeMap<String, CStructDef>,
+    struct_tags: &BTreeMap<String, String>,
+) -> Option<SliceElem> {
+    match ty {
+        CTypeAst::Prim(CPrim::I8 | CPrim::SChar) => Some(SliceElem::I8),
+        CTypeAst::Prim(CPrim::U8 | CPrim::UChar) => Some(SliceElem::U8),
+        CTypeAst::Prim(CPrim::I32) => Some(SliceElem::I32),
+        CTypeAst::Prim(CPrim::U32) => Some(SliceElem::U32),
+        CTypeAst::Prim(CPrim::I64) => Some(SliceElem::I64),
+        CTypeAst::Prim(CPrim::U64) => Some(SliceElem::U64),
+        CTypeAst::Prim(CPrim::F32) => Some(SliceElem::F32),
+        CTypeAst::Prim(CPrim::F64) => Some(SliceElem::F64),
+        CTypeAst::Prim(CPrim::Bool) => Some(SliceElem::Bool),
+        _ => map_struct_by_name(ty, cstructs, struct_tags).map(|s| SliceElem::Rec(s.clone())),
+    }
 }
 
 fn is_usize_len(ty: &CTypeAst) -> bool {
@@ -1645,7 +1672,13 @@ pub fn import_c_auto(
             if pi + 1 < fn_decl.params.len() && is_const_bytes_ptr(&p_ty) {
                 let next_ty = resolve_type(&fn_decl.params[pi + 1].ty, &parsed.typedefs, 0);
                 if is_usize_len(&next_ty) {
-                    mapped_params.push((pi, MappedParam::ViewBytesPair, p_ty));
+                    mapped_params.push((
+                        pi,
+                        MappedParam::ViewBytesPair {
+                            len_c_ty: c_ty_spell(&next_ty),
+                        },
+                        p_ty,
+                    ));
                     pi += 2;
                     continue;
                 }
@@ -1655,6 +1688,36 @@ pub fn import_c_auto(
                 mapped_params.push((pi, MappedParam::CStr, p_ty));
                 pi += 1;
                 continue;
+            }
+
+            // Adjacent `(const T* | T*, size_t | uint64_t)` -> TypedSlice (`FFI-3B`)
+            if pi + 1 < fn_decl.params.len() {
+                if let CTypeAst::Ptr { inner, is_const } = &p_ty {
+                    let next_ty = resolve_type(&fn_decl.params[pi + 1].ty, &parsed.typedefs, 0);
+                    if is_usize_len(&next_ty) {
+                        if let Some(elem) =
+                            slice_elem_from_c_ty(inner, &parsed.cstructs, &parsed.struct_tags)
+                        {
+                            let role = if *is_const {
+                                ViewRole::Const
+                            } else {
+                                ViewRole::Mut
+                            };
+                            mapped_params.push((
+                                pi,
+                                MappedParam::TypedSlicePair {
+                                    elem,
+                                    role,
+                                    c_elem: c_ty_spell(inner),
+                                    len_c_ty: c_ty_spell(&next_ty),
+                                },
+                                p_ty,
+                            ));
+                            pi += 2;
+                            continue;
+                        }
+                    }
+                }
             }
 
             if let Some(hdef) = handle_name_of(&p_ty, &handle_defs, &parsed.struct_tags) {
@@ -1693,7 +1756,16 @@ pub fn import_c_auto(
                 }
                 let desc = p_ty.display();
                 if config.allow_unsafe {
-                    mapped_params.push((pi, MappedParam::UnsafeRawPtr(ResKind::U64), p_ty));
+                    let elem = slice_elem_from_c_ty(inner, &parsed.cstructs, &parsed.struct_tags)
+                        .unwrap_or(SliceElem::U8);
+                    mapped_params.push((
+                        pi,
+                        MappedParam::UnsafeRawPtr(ResKind::RawPtr {
+                            elem,
+                            mutable: !*is_const,
+                        }),
+                        p_ty,
+                    ));
                     pi += 1;
                     continue;
                 } else {
@@ -1811,7 +1883,11 @@ pub fn import_c_auto(
             .map(|(_, m, _)| match m {
                 MappedParam::Direct(rk) => rk.clone(),
                 MappedParam::CStr => ResKind::ViewText,
-                MappedParam::ViewBytesPair => ResKind::ViewBytes,
+                MappedParam::ViewBytesPair { .. } => ResKind::ViewBytes,
+                MappedParam::TypedSlicePair { elem, role, .. } => ResKind::TypedSlice {
+                    elem: elem.clone(),
+                    role: *role,
+                },
                 MappedParam::UnsafeRawPtr(res) => res.clone(),
             })
             .collect();
@@ -1820,7 +1896,10 @@ pub fn import_c_auto(
         let phys_slots: usize = res_params
             .iter()
             .map(|p| match p {
-                ResKind::ViewText | ResKind::ViewBytes | ResKind::OutBytes => 2,
+                ResKind::ViewText
+                | ResKind::ViewBytes
+                | ResKind::OutBytes
+                | ResKind::TypedSlice { .. } => 2,
                 ResKind::Callback { ctx: true } => 2,
                 ResKind::GeneralCallback(cb) => {
                     if cb.userdata_pos.is_some() {
@@ -1908,6 +1987,9 @@ pub fn import_c_auto(
         let uses_general_callbacks = res_params
             .iter()
             .any(|k| matches!(k, ResKind::GeneralCallback(_)));
+        let uses_typed_slices = res_params
+            .iter()
+            .any(|k| matches!(k, ResKind::TypedSlice { .. } | ResKind::RawPtr { .. }));
 
         fn_facts.push(FnFact {
             symbol: export_symbol.clone(),
@@ -1931,6 +2013,8 @@ pub fn import_c_auto(
                 typed_handles: uses_typed_handles,
                 structured_error: None,
                 general_callbacks: uses_general_callbacks,
+                typed_slices: uses_typed_slices,
+                async_completion: false,
             }),
         });
         effects.push(format!("pure:{export_symbol}"));
@@ -2081,14 +2165,33 @@ fn emit_c_auto_shim_fn(
                 ));
                 call_args.push(c_tmp);
             }
-            MappedParam::ViewBytesPair => {
+            MappedParam::ViewBytesPair { len_c_ty } => {
                 let p_ptr = format!("p{idx}_ptr");
                 let p_len = format!("p{idx}_len");
                 sig_params.push(format!("const uint8_t* {p_ptr}"));
                 sig_params.push(format!("uint64_t {p_len}"));
                 let c_cast = c_ty_spell(c_ty);
                 call_args.push(format!("({c_cast}){p_ptr}"));
-                call_args.push(format!("(size_t){p_len}"));
+                call_args.push(format!("({len_c_ty}){p_len}"));
+            }
+            MappedParam::TypedSlicePair {
+                role,
+                c_elem,
+                len_c_ty,
+                ..
+            } => {
+                let p_ptr = format!("p{idx}_ptr");
+                let p_len = format!("p{idx}_len");
+                let ptr_ty = if *role == ViewRole::Const {
+                    format!("const {c_elem}*")
+                } else {
+                    format!("{c_elem}*")
+                };
+                sig_params.push(format!("{ptr_ty} {p_ptr}"));
+                sig_params.push(format!("uint64_t {p_len}"));
+                let c_cast = c_ty_spell(c_ty);
+                call_args.push(format!("({c_cast}){p_ptr}"));
+                call_args.push(format!("({len_c_ty}){p_len}"));
             }
             MappedParam::UnsafeRawPtr(_) => {
                 let p_u = format!("p{idx}_addr");
@@ -2421,6 +2524,47 @@ mod tests {
         assert!(matches!(
             &f_tick.params[0],
             ResKind::GeneralCallback(cb) if cb.mode == CallbackMode::Storable && cb.userdata_pos == Some(1)
+        ));
+    }
+
+    #[test]
+    fn typed_slices_and_raw_ptr_auto_import() {
+        let header = r#"
+        typedef struct { float x; float y; } Vec2;
+        float dot_f32(const float* a, size_t na, const float* b, size_t nb);
+        void add_bias_mut(int32_t* dst, size_t n, const int32_t* bias_ptr);
+        void shift_vecs(Vec2* pts, uint64_t n, float dx);
+        "#;
+        let mut cfg = CAutoImportConfig::new("slice_auto");
+        cfg.allow_unsafe = true;
+        let out = import_c_auto(header, "slice.h", &cfg).expect("c_auto_import slices");
+        assert!(out
+            .manifest
+            .facts
+            .capabilities
+            .iter()
+            .any(|c| c == UNSAFE_RAW_PTR_CAP));
+        let f_dot = out.manifest.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f_dot.typed_slices);
+        assert!(matches!(
+            &f_dot.params[..],
+            [
+                ResKind::TypedSlice { elem: SliceElem::F32, role: ViewRole::Const },
+                ResKind::TypedSlice { elem: SliceElem::F32, role: ViewRole::Const },
+            ]
+        ));
+        let f_bias = out.manifest.facts.functions[1].resource.as_ref().unwrap();
+        assert!(matches!(
+            &f_bias.params[..],
+            [
+                ResKind::TypedSlice { elem: SliceElem::I32, role: ViewRole::Mut },
+                ResKind::RawPtr { elem: SliceElem::I32, mutable: false },
+            ]
+        ));
+        let f_vecs = out.manifest.facts.functions[2].resource.as_ref().unwrap();
+        assert!(matches!(
+            &f_vecs.params[0],
+            ResKind::TypedSlice { elem: SliceElem::Rec(d), role: ViewRole::Mut } if d.name == "Vec2"
         ));
     }
 }

@@ -258,9 +258,15 @@ pub fn coll_c_value_ty(view: &SemanticView<'_>, ty: Ty) -> Result<String, A2xRej
 
 pub(crate) fn seed_ty_of(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject> {
     match ty {
+        Ty::I8 => Ok(SeedCollTy::I8),
+        Ty::U8 => Ok(SeedCollTy::U8),
         Ty::I32 => Ok(SeedCollTy::I32),
+        Ty::U32 => Ok(SeedCollTy::U32),
         Ty::I64 => Ok(SeedCollTy::I64),
+        Ty::U64 => Ok(SeedCollTy::U64),
         Ty::Bool => Ok(SeedCollTy::Bool),
+        Ty::Char => Ok(SeedCollTy::Char),
+        Ty::F32 => Ok(SeedCollTy::F32),
         Ty::F64 => Ok(SeedCollTy::F64),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),
         Ty::Record(i) => view
@@ -509,6 +515,666 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
             base_ty = fld.ty;
         }
         Ok((names, base_ty))
+    }
+
+    #[inline(never)]
+    fn coll_list_ptr_expr(&mut self, arg_id: hir::ExprId) -> Result<String, A2xReject> {
+        match self.f.body.exprs[arg_id.0 as usize].kind.clone() {
+            hir::ExprKind::BorrowMut { .. } => self.expr(arg_id),
+            hir::ExprKind::BorrowView { base } => {
+                if let hir::ExprKind::ReadLocal { local } = self.f.body.exprs[base.0 as usize].kind
+                {
+                    if matches!(
+                        self.passes.get(&local.0),
+                        Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
+                    ) {
+                        return Ok(self.local_name_of(local));
+                    }
+                }
+                let b = self.expr(base)?;
+                if b.starts_with("(*") && b.ends_with(')') {
+                    Ok(b[2..b.len() - 1].to_string())
+                } else {
+                    Ok(format!("&({b})"))
+                }
+            }
+            _ => {
+                let v = self.expr(arg_id)?;
+                if let hir::ExprKind::ReadLocal { local } = self.f.body.exprs[arg_id.0 as usize].kind
+                {
+                    if matches!(
+                        self.passes.get(&local.0),
+                        Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
+                    ) {
+                        return Ok(self.local_name_of(local));
+                    }
+                }
+                if v.starts_with('&') {
+                    Ok(v)
+                } else {
+                    Ok(format!("&({v})"))
+                }
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn coll_rec_ptr_expr(&mut self, arg_id: hir::ExprId) -> Result<String, A2xReject> {
+        match self.f.body.exprs[arg_id.0 as usize].kind.clone() {
+            hir::ExprKind::BorrowMut { local } => {
+                if matches!(
+                    self.passes.get(&local.0),
+                    Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
+                ) {
+                    return Ok(self.local_name_of(local));
+                }
+                Ok(format!("&{}", self.local_name_of(local)))
+            }
+            hir::ExprKind::BorrowView { base } => {
+                let b = self.expr(base)?;
+                if let hir::ExprKind::ReadLocal { local } = self.f.body.exprs[base.0 as usize].kind
+                {
+                    if matches!(
+                        self.passes.get(&local.0),
+                        Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
+                    ) {
+                        return Ok(self.local_name_of(local));
+                    }
+                }
+                Ok(format!("&({b})"))
+            }
+            _ => {
+                let v = self.expr(arg_id)?;
+                if v.starts_with('&') {
+                    Ok(v)
+                } else {
+                    Ok(format!("&({v})"))
+                }
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn lower_foreign_coll_call(
+        &mut self,
+        id: hir::ExprId,
+        target: usize,
+        eval_args: &[hir::ExprId],
+        bindings: &[hir::CallBinding],
+    ) -> Result<String, A2xReject> {
+        use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, SliceElem, ViewRole};
+        let declaration = self
+            .view
+            .foreign_by_def(target)
+            .cloned()
+            .ok_or_else(|| A2xReject::new("a2x.internal", "missing foreign declaration"))?;
+        declaration
+            .validate()
+            .map_err(|e| A2xReject::new("a2c.foreign-contract", e))?;
+        let res = declaration
+            .resource()
+            .ok_or_else(|| {
+                A2xReject::new(
+                    "a2c.foreign-contract",
+                    "collections foreign requires a resource signature",
+                )
+            })?
+            .clone();
+        let mut arg_ids: Vec<Option<hir::ExprId>> = vec![None; res.params.len()];
+        if bindings.is_empty() {
+            for (i, a) in eval_args.iter().enumerate().take(res.params.len()) {
+                arg_ids[i] = Some(*a);
+            }
+        } else {
+            for b in bindings {
+                if let Some(slot) = arg_ids.get_mut(b.param as usize) {
+                    *slot = eval_args.get(b.arg as usize).copied();
+                }
+            }
+        }
+
+        let mut arguments: Vec<String> = Vec::new();
+        let mut free_stmts: Vec<String> = Vec::new();
+        let mut commit_stmts: Vec<String> = Vec::new();
+
+        if let Some(symbol) = &declaration.context_symbol {
+            arguments.push(format!("(void *)&{symbol}"));
+        }
+
+        for (i, p) in res.params.iter().enumerate() {
+            let arg_id = arg_ids[i].ok_or_else(|| {
+                A2xReject::new("a2c.foreign-binding", "missing foreign argument")
+            })?;
+            match p {
+                ResKind::I32 => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(int32_t)({v})"));
+                }
+                ResKind::U32 => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(uint32_t)({v})"));
+                }
+                ResKind::I64 | ResKind::Handle { .. } | ResKind::TypedHandle { .. } => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(long long)({v})"));
+                }
+                ResKind::U64 => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(unsigned long long)({v})"));
+                }
+                ResKind::F32 => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(float)({v})"));
+                }
+                ResKind::F64 => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(double)({v})"));
+                }
+                ResKind::Char => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("(uint32_t)({v})"));
+                }
+                ResKind::Bool => {
+                    let v = self.expr(arg_id)?;
+                    self.out.push(format!(
+                        "if ((uint32_t)({v}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
+                    ));
+                    arguments.push(format!("(uint8_t)({v})"));
+                }
+                ResKind::ViewText => {
+                    let tv = self.text_operand(arg_id)?;
+                    arguments.push(format!("(const uint8_t *)({tv})->data"));
+                    arguments.push(format!("(uint64_t)({tv})->len"));
+                }
+                ResKind::ViewBytes => {
+                    let lp = self.coll_list_ptr_expr(arg_id)?;
+                    let lt = self.fresh_temp();
+                    self.out.push(format!("const a2x_list_u8 *{lt} = {lp};"));
+                    arguments.push(format!("(const uint8_t *)({lt}->data)"));
+                    arguments.push(format!("(uint64_t)({lt}->len)"));
+                }
+                ResKind::RawPtr { mutable, .. } => {
+                    let v = self.expr(arg_id)?;
+                    let pty = if *mutable { "void *" } else { "const void *" };
+                    arguments.push(format!("({pty})(uintptr_t)({v})"));
+                }
+                ResKind::CEnum(def) => {
+                    let v = self.expr(arg_id)?;
+                    arguments.push(format!("({})({v})", def.name));
+                }
+                ResKind::RecVal(def) => {
+                    let arg_ty =
+                        self.view.resolve_use_ty(self.f.body.exprs[arg_id.0 as usize].ty)?;
+                    let Ty::Record(ri) = arg_ty else {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-binding",
+                            "record value lane requires a record argument",
+                        ));
+                    };
+                    let rec_decl = self.view.record(ri).ok_or_else(|| {
+                        A2xReject::new("a2x.internal", "unknown record type index")
+                    })?;
+                    let v = self.expr(arg_id)?;
+                    let sh = self.fresh_temp();
+                    self.out.push(format!("{} {sh} = {{0}};", def.name));
+                    for (fi, f) in rec_decl.fields.iter().enumerate() {
+                        if let Some((cname, _)) = def.fields.get(fi) {
+                            let fname = format!("f_{}", sanitize(&f.name));
+                            self.out.push(format!("{sh}.{cname} = ({v}).{fname};"));
+                        }
+                    }
+                    arguments.push(sh);
+                }
+                ResKind::RecPtr { def, role } => {
+                    let arg_ty =
+                        self.view.resolve_use_ty(self.f.body.exprs[arg_id.0 as usize].ty)?;
+                    let Ty::Record(ri) = arg_ty else {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-binding",
+                            "record ptr lane requires a record argument",
+                        ));
+                    };
+                    let rec_decl = self.view.record(ri).ok_or_else(|| {
+                        A2xReject::new("a2x.internal", "unknown record type index")
+                    })?;
+                    let sh = self.fresh_temp();
+                    self.out.push(format!("{} {sh} = {{0}};", def.name));
+                    match role {
+                        ViewRole::Const => {
+                            let rp = self.coll_rec_ptr_expr(arg_id)?;
+                            let rvar = self.fresh_temp();
+                            let rct = c_record_name(&rec_decl.name);
+                            self.out.push(format!("const {rct} *{rvar} = {rp};"));
+                            for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                if let Some((cname, _)) = def.fields.get(fi) {
+                                    let fname = format!("f_{}", sanitize(&f.name));
+                                    self.out.push(format!("{sh}.{cname} = {rvar}->{fname};"));
+                                }
+                            }
+                            arguments.push(format!("&{sh}"));
+                        }
+                        ViewRole::Mut | ViewRole::Out => {
+                            let rp = self.coll_rec_ptr_expr(arg_id)?;
+                            let rvar = self.fresh_temp();
+                            let rct = c_record_name(&rec_decl.name);
+                            self.out.push(format!("{rct} *{rvar} = {rp};"));
+                            if *role == ViewRole::Mut {
+                                for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                        let fname = format!("f_{}", sanitize(&f.name));
+                                        self.out.push(format!("{sh}.{cname} = {rvar}->{fname};"));
+                                    }
+                                }
+                            }
+                            arguments.push(format!("&{sh}"));
+                            for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                if let Some((cname, _)) = def.fields.get(fi) {
+                                    let fname = format!("f_{}", sanitize(&f.name));
+                                    commit_stmts
+                                        .push(format!("{rvar}->{fname} = {sh}.{cname};"));
+                                }
+                            }
+                        }
+                    }
+                }
+                ResKind::TypedSlice { elem, role } => {
+                    let arg_ty =
+                        self.view.resolve_use_ty(self.f.body.exprs[arg_id.0 as usize].ty)?;
+                    let Ty::List(lid) = arg_ty else {
+                        return Err(A2xReject::new(
+                            "a2c.foreign-binding",
+                            "typed slice lane requires a list argument",
+                        ));
+                    };
+                    let elem_ty = self.view.list_elem(lid)?;
+                    let list_cty = seed_ty_of(self.view, arg_ty)?.c_ty();
+                    let c_elem_ty = crate::foreign::slice_elem_c_type(elem);
+                    let lp = self.coll_list_ptr_expr(arg_id)?;
+                    let lp_var = self.fresh_temp();
+                    let is_mut = !matches!(role, ViewRole::Const);
+                    let qual = if is_mut { "" } else { "const " };
+                    self.out.push(format!("{qual}{list_cty} *{lp_var} = {lp};"));
+                    match elem {
+                        SliceElem::Rec(def) => {
+                            let Ty::Record(rid) = elem_ty else {
+                                return Err(A2xReject::new(
+                                    "a2c.foreign-binding",
+                                    "struct slice requires List<Record>",
+                                ));
+                            };
+                            let rec_decl = self.view.record(rid).ok_or_else(|| {
+                                A2xReject::new("a2x.internal", "unknown record in slice")
+                            })?;
+                            let sh = self.fresh_temp();
+                            let idx = self.fresh_temp();
+                            self.out.push(format!(
+                                "{c_elem_ty} *{sh} = ({c_elem_ty} *)calloc({lp_var}->len ? {lp_var}->len : 1, sizeof({c_elem_ty}));"
+                            ));
+                            if !matches!(role, ViewRole::Out) {
+                                self.out.push(format!(
+                                    "for (size_t {idx} = 0; {idx} < {lp_var}->len; {idx}++) {{"
+                                ));
+                                for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                        let fname = format!("f_{}", sanitize(&f.name));
+                                        self.out.push(format!(
+                                            "    {sh}[{idx}].{cname} = {lp_var}->data[{idx}].{fname};"
+                                        ));
+                                    }
+                                }
+                                self.out.push("}".into());
+                            }
+                            free_stmts.push(format!("free({sh});"));
+                            if is_mut {
+                                let widx = self.fresh_temp();
+                                commit_stmts.push(format!(
+                                    "for (size_t {widx} = 0; {widx} < {lp_var}->len; {widx}++) {{"
+                                ));
+                                for (fi, f) in rec_decl.fields.iter().enumerate() {
+                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                        let fname = format!("f_{}", sanitize(&f.name));
+                                        commit_stmts.push(format!(
+                                            "    {lp_var}->data[{widx}].{fname} = {sh}[{widx}].{cname};"
+                                        ));
+                                    }
+                                }
+                                commit_stmts.push("}".into());
+                            }
+                            arguments.push(format!("({qual}{c_elem_ty} *){sh}"));
+                            arguments.push(format!("(uint64_t)({lp_var}->len)"));
+                        }
+                        _ => {
+                            if !is_mut && !matches!(elem, SliceElem::Bool) {
+                                arguments.push(format!(
+                                    "({qual}{c_elem_ty} *)({lp_var}->data)"
+                                ));
+                                arguments.push(format!("(uint64_t)({lp_var}->len)"));
+                            } else {
+                                let sh = self.fresh_temp();
+                                let idx = self.fresh_temp();
+                                self.out.push(format!(
+                                    "{c_elem_ty} *{sh} = ({c_elem_ty} *)calloc({lp_var}->len ? {lp_var}->len : 1, sizeof({c_elem_ty}));"
+                                ));
+                                if !matches!(role, ViewRole::Out) {
+                                    self.out.push(format!(
+                                        "for (size_t {idx} = 0; {idx} < {lp_var}->len; {idx}++) {{ {sh}[{idx}] = ({c_elem_ty}){lp_var}->data[{idx}]; }}"
+                                    ));
+                                }
+                                free_stmts.push(format!("free({sh});"));
+                                if is_mut {
+                                    let widx = self.fresh_temp();
+                                    let elem_c_decl = seed_ty_of(self.view, elem_ty)?.c_ty();
+                                    commit_stmts.push(format!(
+                                        "for (size_t {widx} = 0; {widx} < {lp_var}->len; {widx}++) {{ {lp_var}->data[{widx}] = ({elem_c_decl}){sh}[{widx}]; }}"
+                                    ));
+                                }
+                                arguments.push(format!("({qual}{c_elem_ty} *){sh}"));
+                                arguments.push(format!("(uint64_t)({lp_var}->len)"));
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    return Err(A2xReject::new(
+                        "a2c.foreign-binding",
+                        "foreign parameter lane is unsupported in C collections lowering",
+                    ));
+                }
+            }
+        }
+
+        let ret_ty = self.view.resolve_use_ty(self.f.body.exprs[id.0 as usize].ty)?;
+        let res_var = self.fresh_temp();
+        let emit_fail = |out: &mut Vec<String>, free_stmts: &[String], code: &str| {
+            out.push(format!("if ({code} != 0) {{"));
+            for fs in free_stmts {
+                out.push(format!("    {fs}"));
+            }
+            out.push(format!("    ace_foreign_fail({code});"));
+            out.push("}".into());
+        };
+
+        if res.async_completion {
+            let slot = self.fresh_temp();
+            self.out.push(format!("a2x_async_slot {slot};"));
+            self.out.push(format!("a2x_async_slot_init(&{slot});"));
+            arguments.push("a2x_async_done_cb".to_string());
+            arguments.push(format!("(uint64_t)(uintptr_t)&{slot}"));
+            arguments.push(format!("&{slot}.cancel_flag"));
+            let submit = self.fresh_temp();
+            self.out.push(format!(
+                "int32_t {submit} = {}({});",
+                declaration.function.symbol,
+                arguments.join(", ")
+            ));
+            emit_fail(&mut self.out, &free_stmts, &submit);
+            let raw_val = self.fresh_temp();
+            self.out.push(format!("long long {raw_val} = 0;"));
+            let ast = self.fresh_temp();
+            self.out.push(format!(
+                "int32_t {ast} = a2x_async_slot_wait(&{slot}, &{raw_val});"
+            ));
+            emit_fail(&mut self.out, &free_stmts, &ast);
+            for cs in &commit_stmts {
+                self.out.push(cs.clone());
+            }
+            for fs in &free_stmts {
+                self.out.push(fs.clone());
+            }
+            if ret_ty == Ty::Unit {
+                return Ok("0".to_string());
+            }
+            let c_decl_ty = seed_ty_of(self.view, ret_ty)?.c_ty();
+            match ret_ty {
+                Ty::Bool => {
+                    self.out
+                        .push(format!("bool {res_var} = ({raw_val} != 0);"));
+                }
+                Ty::F32 => {
+                    self.out.push(format!(
+                        "uint32_t {res_var}_bits = (uint32_t){raw_val}; float {res_var}; memcpy(&{res_var}, &{res_var}_bits, 4);"
+                    ));
+                }
+                Ty::F64 => {
+                    self.out.push(format!(
+                        "double {res_var}; memcpy(&{res_var}, &{raw_val}, 8);"
+                    ));
+                }
+                _ => {
+                    self.out
+                        .push(format!("{c_decl_ty} {res_var} = ({c_decl_ty})({raw_val});"));
+                }
+            }
+            return Ok(res_var);
+        }
+
+        let out_lane = match &res.form {
+            ResourceForm::Pure { ret } => Some((false, ret.clone())),
+            ResourceForm::Fallible { out: Some(o), .. } => Some((true, o.clone())),
+            ResourceForm::Fallible { out: None, .. } => None,
+        };
+
+        let emit_rec_unpack = |out: &mut Vec<String>,
+                               def: &ace_foreign_contract::resource::CStructDef,
+                               c_src: &str,
+                               dst_var: &str,
+                               rty_c: &str|
+         -> Result<(), A2xReject> {
+            let Ty::Record(rid) = ret_ty else {
+                return Err(A2xReject::new(
+                    "a2c.foreign-contract",
+                    "foreign RecVal return mismatch",
+                ));
+            };
+            let rec_decl = self.view.record(rid).ok_or_else(|| {
+                A2xReject::new("a2x.internal", "unknown return record")
+            })?;
+            out.push(format!("{rty_c} {dst_var} = {{0}};"));
+            for (fi, f) in rec_decl.fields.iter().enumerate() {
+                if let Some((cname, _)) = def.fields.get(fi) {
+                    let fname = format!("f_{}", sanitize(&f.name));
+                    out.push(format!("{dst_var}.{fname} = {c_src}.{cname};"));
+                }
+            }
+            Ok(())
+        };
+
+        match out_lane {
+            None => {
+                let status = self.fresh_temp();
+                self.out.push(format!(
+                    "int32_t {status} = {}({});",
+                    declaration.function.symbol,
+                    arguments.join(", ")
+                ));
+                emit_fail(&mut self.out, &free_stmts, &status);
+                for cs in &commit_stmts {
+                    self.out.push(cs.clone());
+                }
+                for fs in &free_stmts {
+                    self.out.push(fs.clone());
+                }
+                Ok("0".to_string())
+            }
+            Some((false, ResOut::Void)) => {
+                self.out.push(format!(
+                    "{}({});",
+                    declaration.function.symbol,
+                    arguments.join(", ")
+                ));
+                for cs in &commit_stmts {
+                    self.out.push(cs.clone());
+                }
+                for fs in &free_stmts {
+                    self.out.push(fs.clone());
+                }
+                Ok("0".to_string())
+            }
+            Some((fallible, ResOut::OwnedStr)) => {
+                let ob = self.fresh_temp();
+                self.out.push(format!("AceOwnedBuf {ob} = {{0}};"));
+                arguments.push(format!("&{ob}"));
+                if fallible {
+                    let st = self.fresh_temp();
+                    self.out.push(format!(
+                        "int32_t {st} = {}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
+                    self.out.push(format!(
+                        "if ({st} != 0) {{ if ({ob}.drop_fn) {ob}.drop_fn({ob}.ptr, {ob}.len, {ob}.cap); }}"
+                    ));
+                    emit_fail(&mut self.out, &free_stmts, &st);
+                } else {
+                    self.out.push(format!(
+                        "{}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
+                }
+                for cs in &commit_stmts {
+                    self.out.push(cs.clone());
+                }
+                for fs in &free_stmts {
+                    self.out.push(fs.clone());
+                }
+                let tr = self.fresh_temp();
+                self.out.push(format!("a2x_str {res_var} = {{0}};"));
+                self.out.push(format!(
+                    "a2x_trap_code {tr} = a2x_str_clone({ob}.ptr, (size_t){ob}.len, &{res_var});"
+                ));
+                self.out.push(format!(
+                    "if ({ob}.drop_fn) {ob}.drop_fn({ob}.ptr, {ob}.len, {ob}.cap);"
+                ));
+                self.out.push(format!(
+                    "if ({tr} != A2X_TRAP_NONE) return {fwd}({tr});",
+                    fwd = self.ret_fwd
+                ));
+                Ok(res_var)
+            }
+            Some((fallible, ResOut::OwnedBytes)) => {
+                let ob = self.fresh_temp();
+                self.out.push(format!("AceOwnedBuf {ob} = {{0}};"));
+                arguments.push(format!("&{ob}"));
+                if fallible {
+                    let st = self.fresh_temp();
+                    self.out.push(format!(
+                        "int32_t {st} = {}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
+                    self.out.push(format!(
+                        "if ({st} != 0) {{ if ({ob}.drop_fn) {ob}.drop_fn({ob}.ptr, {ob}.len, {ob}.cap); }}"
+                    ));
+                    emit_fail(&mut self.out, &free_stmts, &st);
+                } else {
+                    self.out.push(format!(
+                        "{}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
+                }
+                for cs in &commit_stmts {
+                    self.out.push(cs.clone());
+                }
+                for fs in &free_stmts {
+                    self.out.push(fs.clone());
+                }
+                let tr = self.fresh_temp();
+                let idx = self.fresh_temp();
+                self.out.push(format!("a2x_list_u8 {res_var} = {{0}};"));
+                self.out.push(format!(
+                    "a2x_trap_code {tr} = a2x_coll_list_u8_new(&{res_var});"
+                ));
+                self.out.push(format!(
+                    "for (size_t {idx} = 0; {tr} == A2X_TRAP_NONE && {idx} < (size_t){ob}.len; {idx}++) {{ {tr} = a2x_coll_list_u8_push(&{res_var}, {ob}.ptr[{idx}]); }}"
+                ));
+                self.out.push(format!(
+                    "if ({ob}.drop_fn) {ob}.drop_fn({ob}.ptr, {ob}.len, {ob}.cap);"
+                ));
+                self.out.push(format!(
+                    "if ({tr} != A2X_TRAP_NONE) {{ a2x_coll_list_u8_free(&{res_var}); return {fwd}({tr}); }}",
+                    fwd = self.ret_fwd
+                ));
+                Ok(res_var)
+            }
+            Some((fallible, lane)) => {
+                let raw_c_ty = match &lane {
+                    ResOut::I32 => "int32_t".to_string(),
+                    ResOut::U32 | ResOut::Char => "uint32_t".to_string(),
+                    ResOut::Bool => "uint8_t".to_string(),
+                    ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
+                        "long long".to_string()
+                    }
+                    ResOut::U64 => "unsigned long long".to_string(),
+                    ResOut::F32 => "float".to_string(),
+                    ResOut::F64 => "double".to_string(),
+                    ResOut::RecVal(def) => def.name.clone(),
+                    ResOut::CEnum(def) => def.name.clone(),
+                    ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => unreachable!(),
+                };
+                let raw_tmp = self.fresh_temp();
+                if fallible {
+                    self.out.push(format!("{raw_c_ty} {raw_tmp};"));
+                    arguments.push(format!("&{raw_tmp}"));
+                    let st = self.fresh_temp();
+                    self.out.push(format!(
+                        "int32_t {st} = {}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
+                    emit_fail(&mut self.out, &free_stmts, &st);
+                } else {
+                    self.out.push(format!(
+                        "{raw_c_ty} {raw_tmp} = {}({});",
+                        declaration.function.symbol,
+                        arguments.join(", ")
+                    ));
+                }
+                for cs in &commit_stmts {
+                    self.out.push(cs.clone());
+                }
+                for fs in &free_stmts {
+                    self.out.push(fs.clone());
+                }
+                if let ResOut::RecVal(def) = &lane {
+                    let rty_c = seed_ty_of(self.view, ret_ty)?.c_ty();
+                    emit_rec_unpack(&mut self.out, def, &raw_tmp, &res_var, &rty_c)?;
+                    return Ok(res_var);
+                }
+                if matches!(lane, ResOut::Bool) {
+                    self.out.push(format!(
+                        "if ((uint32_t)({raw_tmp}) > 1u) ace_foreign_fail(INT32_MIN + 1);"
+                    ));
+                    self.out
+                        .push(format!("bool {res_var} = ({raw_tmp} != 0);"));
+                    return Ok(res_var);
+                }
+                if !res.wide_scalars
+                    && matches!(
+                        lane,
+                        ResOut::I64 | ResOut::U64 | ResOut::Handle { .. }
+                    )
+                {
+                    if matches!(lane, ResOut::U64) {
+                        self.out.push(format!(
+                            "if ((unsigned long long)({raw_tmp}) > 0x7fffffffLL) ace_foreign_fail(-2147483646);"
+                        ));
+                    } else {
+                        self.out.push(format!(
+                            "if (({raw_tmp}) < INT32_MIN || ({raw_tmp}) > INT32_MAX) ace_foreign_fail(-2147483646);"
+                        ));
+                    }
+                    self.out
+                        .push(format!("int32_t {res_var} = (int32_t)({raw_tmp});"));
+                    return Ok(res_var);
+                }
+                let out_c_ty = seed_ty_of(self.view, ret_ty)?.c_ty();
+                self.out
+                    .push(format!("{out_c_ty} {res_var} = ({out_c_ty})({raw_tmp});"));
+                Ok(res_var)
+            }
+        }
     }
 
     /// The reading expression of a local (pointer params deref).
@@ -1184,9 +1850,14 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                 })
             }
             hir::ExprKind::Call {
-                callee, eval_args, ..
+                callee,
+                eval_args,
+                bindings,
             } => {
                 let target = callee.0 as usize;
+                if self.view.foreign_by_def(target).is_some() {
+                    return self.lower_foreign_coll_call(id, target, &eval_args, &bindings);
+                }
                 let func = if let Some(sym) = self.view.trace_symbol(target) {
                     let suffix = if sym == "hir.test.mark_a" { "a" } else { "b" };
                     format!("a2x_mark_{}", suffix)

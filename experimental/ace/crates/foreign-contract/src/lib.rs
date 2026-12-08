@@ -70,8 +70,8 @@ pub use lane::{LaneKind, LaneValue, PhysLane};
 pub use plan::{PhysFn, PhysForm, PhysParam, PhysRet, PhysicalPlan, SlotClass, PLAN_FORMAT};
 pub use port::{completion_disposition, CompletionDisposition, PortEvent, PortValue, PORT_FORMAT};
 pub use resource::{
-    FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP,
-    RESOURCE_SIG_FORMAT,
+    FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, ViewRole, ASYNC_FFI_CAP,
+    RESOURCE_CAP, RESOURCE_SIG_FORMAT, STORABLE_CALLBACK_CAP, UNSAFE_RAW_PTR_CAP,
 };
 pub use typed::{TotalityEvidence, TypedBodyFamily, TypedDecl, TypedDecls, TYPED_DECLS_FORMAT};
 pub use view::{

@@ -4535,6 +4535,58 @@ fn av_record_to_cval(
     Ok(crate::foreign_exec::CVal::Struct(out))
 }
 
+fn av_pack_typed_slice(
+    elem: &ace_foreign_contract::resource::SliceElem,
+    role: ace_foreign_contract::resource::ViewRole,
+    val: &Value,
+) -> Result<(Vec<u8>, usize, usize), ExecOutcome> {
+    use ace_foreign_contract::resource::{SliceElem, ViewRole};
+    let Value::List(h) = val else {
+        return Err(ExecOutcome::Infra(format!(
+            "foreign.lane: expected List for typed slice, got {}",
+            val.type_name()
+        )));
+    };
+    let (elem_size, _) = elem
+        .elem_layout()
+        .map_err(|m| ExecOutcome::Infra(format!("foreign.layout: {m}")))?;
+    let elem_size = elem_size as usize;
+    let borrowed = h.rc.borrow();
+    let len = borrowed.elems.len();
+    let mut bytes = vec![0u8; len * elem_size];
+    if role == ViewRole::Out {
+        return Ok((bytes, len, elem_size));
+    }
+    for (idx, item) in borrowed.elems.iter().enumerate() {
+        let off = idx * elem_size;
+        let dst = &mut bytes[off..off + elem_size];
+        match (elem, item) {
+            (SliceElem::I8, Value::I8(n)) => dst[0] = *n as u8,
+            (SliceElem::U8, Value::U8(n)) => dst[0] = *n,
+            (SliceElem::I32, Value::I32(n)) => dst.copy_from_slice(&n.to_le_bytes()),
+            (SliceElem::U32, Value::U32(n)) => dst.copy_from_slice(&n.to_le_bytes()),
+            (SliceElem::I64, Value::I64(n)) => dst.copy_from_slice(&n.to_le_bytes()),
+            (SliceElem::U64, Value::U64(n)) => dst.copy_from_slice(&n.to_le_bytes()),
+            (SliceElem::F32, Value::F32(f)) => dst.copy_from_slice(&f.to_bits().to_le_bytes()),
+            (SliceElem::F64, Value::F64(f)) => dst.copy_from_slice(&f.to_bits().to_le_bytes()),
+            (SliceElem::Bool, Value::Bool(b)) => dst[0] = u8::from(*b),
+            (SliceElem::Char, Value::Char(c)) => dst.copy_from_slice(&(*c as u32).to_le_bytes()),
+            (SliceElem::Rec(def), _) => {
+                let cv = av_record_to_cval(def, item)?;
+                crate::foreign_exec::pack_c_struct(def, &cv, dst)
+                    .map_err(|r| ExecOutcome::Infra(format!("{}: {}", r.code, r.message)))?;
+            }
+            (_, other) => {
+                return Err(ExecOutcome::Infra(format!(
+                    "foreign.lane: typed slice element mismatch, got {}",
+                    other.type_name()
+                )))
+            }
+        }
+    }
+    Ok((bytes, len, elem_size))
+}
+
 fn cval_to_av_value(
     v: &dyn ModuleView,
     func_idx: u32,
@@ -5958,6 +6010,12 @@ fn dispatch_with_host<V: ModuleView>(
                                 CEnum(u32),
                                 TypedHandle(i64),
                                 GeneralCallback { fn_ptr: usize, userdata: Option<u64> },
+                                TypedSlice {
+                                    bytes: Vec<u8>,
+                                    len: usize,
+                                    elem_size: usize,
+                                },
+                                RawPtr(u64),
                             }
                             let mut sync_cb_guards: Vec<crate::callback_bridge::SyncLeaseGuard> =
                                 Vec::new();
@@ -6196,6 +6254,27 @@ fn dispatch_with_host<V: ModuleView>(
                                             userdata: lease.userdata,
                                         });
                                     }
+                                    ResKind::TypedSlice { elem, role } if sig.typed_slices => {
+                                        match av_pack_typed_slice(elem, *role, val) {
+                                            Ok((bytes, len, elem_size)) => {
+                                                held.push(SlotArg::TypedSlice {
+                                                    bytes,
+                                                    len,
+                                                    elem_size,
+                                                });
+                                            }
+                                            Err(out) => return Some(out),
+                                        }
+                                    }
+                                    ResKind::RawPtr { .. } if sig.typed_slices => match val {
+                                        Value::U64(addr) => held.push(SlotArg::RawPtr(*addr)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected U64 RawPtr, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
                                     other => {
                                         return Some(ExecOutcome::Infra(format!(
                                             "foreign.lane: unsupported dynamic param {}",
@@ -6228,6 +6307,16 @@ fn dispatch_with_host<V: ModuleView>(
                                             userdata: *userdata,
                                         }
                                     }
+                                    SlotArg::TypedSlice {
+                                        bytes,
+                                        len,
+                                        elem_size,
+                                    } => DynamicArg::TypedSlice {
+                                        bytes: bytes.as_slice(),
+                                        len: *len,
+                                        elem_size: *elem_size,
+                                    },
+                                    SlotArg::RawPtr(addr) => DynamicArg::RawPtr(*addr),
                                 })
                                 .collect();
                             let need_live_hook =
@@ -6247,8 +6336,13 @@ fn dispatch_with_host<V: ModuleView>(
                             } else {
                                 None
                             };
-                            let call_res =
-                                table.dispatch_dynamic_with_muts(declaration, &dyn_args, cancel);
+                            let call_res = table.dispatch_dynamic_with_muts_bounded(
+                                declaration,
+                                &dyn_args,
+                                cancel,
+                                started,
+                                limits.wall,
+                            );
                             drop(_hook_guard);
                             drop(sync_cb_guards);
                             match call_res {
@@ -6287,6 +6381,61 @@ fn dispatch_with_host<V: ModuleView>(
                     for (param_idx, updated_cval) in dynamic_mut_updates {
                         let target_slot = args[param_idx] as usize;
                         let target_ty = func.slots[target_slot].ty;
+                        if let (
+                            crate::foreign_exec::CVal::Array(items),
+                            Some(MirType::List(lref)),
+                        ) = (&updated_cval, v.mir_type_of(func_idx, target_ty))
+                        {
+                            let elem_ty = lref.elem;
+                            let mut elems = Vec::with_capacity(items.len());
+                            for item in items {
+                                match cval_to_av_value(v, func_idx, elem_ty, item, st) {
+                                    Ok(val) => elems.push(val),
+                                    Err(out) => return Some(out),
+                                }
+                            }
+                            let existing_handle =
+                                match &st.frames.last().expect("frame").slots[target_slot] {
+                                    Value::List(h) => Some(h.clone()),
+                                    _ => None,
+                                };
+                            if let Some(h) = existing_handle {
+                                let mut visited = 0u64;
+                                let new_bytes: usize = elems
+                                    .iter()
+                                    .map(|e| e.deep_size(&mut visited) as usize)
+                                    .sum();
+                                let old_bytes: usize = h
+                                    .rc
+                                    .borrow()
+                                    .elems
+                                    .iter()
+                                    .map(|e| e.deep_size(&mut visited) as usize)
+                                    .sum();
+                                if new_bytes > old_bytes
+                                    && st.slot_bytes.saturating_add(new_bytes - old_bytes)
+                                        > limits.max_slot_bytes
+                                {
+                                    return Some(ExecOutcome::Resource {
+                                        kind: ResourceKind::SlotBytes,
+                                        message: format!(
+                                            "live slot data exceeds budget {}",
+                                            limits.max_slot_bytes
+                                        ),
+                                    });
+                                }
+                                if new_bytes >= old_bytes {
+                                    st.slot_bytes += new_bytes - old_bytes;
+                                    st.trace.peak_slot_bytes =
+                                        st.trace.peak_slot_bytes.max(st.slot_bytes as u64);
+                                } else {
+                                    st.slot_bytes =
+                                        st.slot_bytes.saturating_sub(old_bytes - new_bytes);
+                                }
+                                h.rc.borrow_mut().elems = elems;
+                                continue;
+                            }
+                        }
                         let built = match cval_to_av_value(v, func_idx, target_ty, &updated_cval, st)
                         {
                             Ok(val) => val,

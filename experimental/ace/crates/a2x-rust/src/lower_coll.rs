@@ -1006,6 +1006,478 @@ impl<'a, 'v> CollLower<'a, 'v> {
         out.push(RStmt::RawFn { text });
     }
 
+    #[inline(never)]
+    fn list_borrow_rexpr(
+        &mut self,
+        arg_id: hir::ExprId,
+        is_mut: bool,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        let a = self.expr(arg_id, out)?;
+        let is_ref_already = matches!(
+            self.f.body.exprs[arg_id.0 as usize].kind,
+            hir::ExprKind::BorrowView { .. } | hir::ExprKind::BorrowMut { .. }
+        ) || matches!(&a, RExpr::Local(n) if self.shared_list_params.contains(n));
+        Ok(if is_ref_already {
+            a
+        } else if is_mut {
+            RExpr::RefMut { inner: Box::new(a) }
+        } else {
+            RExpr::Ref { inner: Box::new(a) }
+        })
+    }
+
+    #[inline(never)]
+    fn rec_borrow_rexpr(
+        &mut self,
+        arg_id: hir::ExprId,
+        is_mut: bool,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        let a = self.expr(arg_id, out)?;
+        let is_ref_already = matches!(
+            self.f.body.exprs[arg_id.0 as usize].kind,
+            hir::ExprKind::BorrowView { .. } | hir::ExprKind::BorrowMut { .. }
+        );
+        Ok(if is_ref_already {
+            a
+        } else if is_mut {
+            RExpr::RefMut { inner: Box::new(a) }
+        } else {
+            RExpr::Ref { inner: Box::new(a) }
+        })
+    }
+
+    fn abi_to_rust_field_expr(
+        src: &str,
+        fname: &str,
+        fty: Ty,
+        abi_ty: &ace_foreign_contract::resource::CFieldType,
+    ) -> String {
+        use ace_foreign_contract::resource::CFieldType;
+        match (fty, abi_ty) {
+            (Ty::Bool, _) | (_, CFieldType::Bool) => format!("{src}.{fname} != 0"),
+            (Ty::Char, _) | (_, CFieldType::Char) => {
+                format!("char::from_u32({src}.{fname}).unwrap_or('\\0')")
+            }
+            _ => format!("{src}.{fname}"),
+        }
+    }
+
+    fn rust_to_abi_field_expr(
+        src: &str,
+        fname: &str,
+        fty: Ty,
+        abi_ty: &ace_foreign_contract::resource::CFieldType,
+    ) -> String {
+        use ace_foreign_contract::resource::CFieldType;
+        match (fty, abi_ty) {
+            (Ty::Bool, _) | (_, CFieldType::Bool) => {
+                format!("if {src}.{fname} {{ 1u8 }} else {{ 0u8 }}")
+            }
+            (Ty::Char, _) | (_, CFieldType::Char) => format!("{src}.{fname} as u32"),
+            _ => format!("{src}.{fname}"),
+        }
+    }
+
+    #[inline(never)]
+    fn lower_foreign_call_coll(
+        &mut self,
+        id: hir::ExprId,
+        expr_ty: hir::TypeUse,
+        target: usize,
+        eval_args: &[hir::ExprId],
+        bindings: &[hir::CallBinding],
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, SliceElem, ViewRole};
+        let decl = self
+            .view
+            .foreign_by_def(target)
+            .cloned()
+            .ok_or_else(|| A2xReject::new("a2x.internal", "missing foreign declaration"))?;
+        crate::foreign_bridge::wrapper_source(&decl).map_err(|r| {
+            A2xReject::unsupported_expr(format!(
+                "foreign entry `{}` is outside the A2R bridge domain: {r}",
+                decl.name
+            ))
+        })?;
+        let res = decl
+            .resource()
+            .ok_or_else(|| A2xReject::unsupported_expr("foreign entry lacks resource sig"))?;
+        let abi_mod = format!(
+            "a2x_abi_{}",
+            crate::foreign_bridge::abi_sanitize(&decl.name)
+        );
+        let lanes = &res.params;
+        let mut arg_ids: Vec<Option<hir::ExprId>> = vec![None; lanes.len()];
+        if bindings.is_empty() {
+            for (i, a) in eval_args.iter().enumerate().take(lanes.len()) {
+                arg_ids[i] = Some(*a);
+            }
+        } else {
+            for b in bindings {
+                if let Some(slot) = arg_ids.get_mut(b.param as usize) {
+                    *slot = eval_args.get(b.arg as usize).copied();
+                }
+            }
+        }
+
+        let mut args = Vec::with_capacity(lanes.len());
+        let mut post_writebacks: Vec<RExpr> = Vec::new();
+        for (i, lane) in lanes.iter().enumerate() {
+            let arg_id = arg_ids[i].ok_or_else(|| {
+                A2xReject::new("a2x.internal", "missing foreign call argument")
+            })?;
+            match lane {
+                ResKind::ViewText => {
+                    args.push(self.operand_str_view(arg_id, out)?);
+                }
+                ResKind::ViewBytes => {
+                    let list_ref = self.list_borrow_rexpr(arg_id, false, out)?;
+                    args.push(RExpr::CollCall {
+                        func: "a2x_coll_list_as_slice".into(),
+                        turbo: None,
+                        args: vec![list_ref],
+                    });
+                }
+                ResKind::TypedSlice { elem, role } => match elem {
+                    SliceElem::Rec(def) => {
+                        let arg_ty = self.view.resolve_use_ty(self.f.body.exprs[arg_id.0 as usize].ty)?;
+                        let Ty::List(lid) = arg_ty else {
+                            return Err(A2xReject::unsupported_expr(
+                                "typed slice lane requires list argument",
+                            ));
+                        };
+                        let elem_ty = self.view.list_elem(lid)?;
+                        let Ty::Record(rid) = elem_ty else {
+                            return Err(A2xReject::unsupported_expr(
+                                "typed struct slice requires list<Record>",
+                            ));
+                        };
+                        let rec = self.view.record(rid).ok_or_else(|| {
+                            A2xReject::new("a2x.internal", "unknown record in slice")
+                        })?;
+                        let rname = rust_record_name(&rec.name);
+                        let abi_ty = format!(
+                            "{abi_mod}::{}",
+                            crate::foreign_bridge::abi_sanitize(&def.name)
+                        );
+                        let pack_fn = format!("_a2x_spack_{}_{}", id.0, i);
+                        let mut pack_fields = Vec::with_capacity(rec.fields.len());
+                        let mut unpack_fields = Vec::with_capacity(rec.fields.len());
+                        for (fi, f) in rec.fields.iter().enumerate() {
+                            let fname = format!("f_{}", sanitize(&f.name));
+                            let abi_ft = &def.fields[fi].1;
+                            pack_fields.push(format!(
+                                "{fname}: {}",
+                                Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft)
+                            ));
+                            unpack_fields.push(format!(
+                                "d.{fname} = {};",
+                                Self::abi_to_rust_field_expr("s", &fname, f.ty, abi_ft)
+                            ));
+                        }
+                        self.emit_raw_fn_once(
+                            out,
+                            format!(
+                                "fn {pack_fn}(xs: &A2xList<{rname}>) -> Vec<{abi_ty}> {{\n\
+                                 \x20   a2x_coll_list_as_slice(xs).iter().map(|e| {abi_ty} {{ {} }}).collect()\n\
+                                 }}",
+                                pack_fields.join(", ")
+                            ),
+                        );
+                        let is_mut = !matches!(role, ViewRole::Const);
+                        let sh = format!("_rsh_{}_{}", id.0, i);
+                        let list_expr = self.list_borrow_rexpr(arg_id, is_mut, out)?;
+                        if is_mut {
+                            let unpack_fn = format!("_a2x_sunpack_{}_{}", id.0, i);
+                            self.emit_raw_fn_once(
+                                out,
+                                format!(
+                                    "fn {unpack_fn}(src: &[{abi_ty}], dst: &mut A2xList<{rname}>) {{\n\
+                                     \x20   for (d, s) in a2x_coll_list_as_mut_slice(dst).iter_mut().zip(src.iter()) {{\n\
+                                     \x20       {}\n\
+                                     \x20   }}\n\
+                                     }}",
+                                    unpack_fields.join(" ")
+                                ),
+                            );
+                            let sh_init_fn = format!("_a2x_spack_{}_{}", id.0, i);
+                            let list_ro_name = format!("_lref_{}_{}", id.0, i);
+                            // Borrow list exclusively in local, pack first from it.
+                            out.push(RStmt::CollLet {
+                                name: list_ro_name.clone(),
+                                ty_str: format!("&mut A2xList<{rname}>"),
+                                mutable: false,
+                                init: list_expr,
+                            });
+                            out.push(RStmt::CollLet {
+                                name: sh.clone(),
+                                ty_str: format!("Vec<{abi_ty}>"),
+                                mutable: true,
+                                init: RExpr::CollCall {
+                                    func: sh_init_fn,
+                                    turbo: None,
+                                    args: vec![RExpr::Local(list_ro_name.clone())],
+                                },
+                            });
+                            args.push(RExpr::RefMut {
+                                inner: Box::new(RExpr::Local(sh.clone())),
+                            });
+                            post_writebacks.push(RExpr::CollCall {
+                                func: unpack_fn,
+                                turbo: None,
+                                args: vec![
+                                    RExpr::Ref {
+                                        inner: Box::new(RExpr::Local(sh)),
+                                    },
+                                    RExpr::Local(list_ro_name),
+                                ],
+                            });
+                        } else {
+                            out.push(RStmt::CollLet {
+                                name: sh.clone(),
+                                ty_str: format!("Vec<{abi_ty}>"),
+                                mutable: false,
+                                init: RExpr::CollCall {
+                                    func: pack_fn,
+                                    turbo: None,
+                                    args: vec![list_expr],
+                                },
+                            });
+                            args.push(RExpr::Ref {
+                                inner: Box::new(RExpr::Local(sh)),
+                            });
+                        }
+                    }
+                    _ => {
+                        let is_mut = !matches!(role, ViewRole::Const);
+                        let list_ref = self.list_borrow_rexpr(arg_id, is_mut, out)?;
+                        args.push(RExpr::CollCall {
+                            func: if is_mut {
+                                "a2x_coll_list_as_mut_slice".into()
+                            } else {
+                                "a2x_coll_list_as_slice".into()
+                            },
+                            turbo: None,
+                            args: vec![list_ref],
+                        });
+                    }
+                },
+                ResKind::RecVal(def) | ResKind::RecPtr { def, .. } => {
+                    let arg_ty = self.view.resolve_use_ty(self.f.body.exprs[arg_id.0 as usize].ty)?;
+                    let Ty::Record(rid) = arg_ty else {
+                        return Err(A2xReject::unsupported_expr(
+                            "record lane requires a record argument",
+                        ));
+                    };
+                    let rec = self.view.record(rid).ok_or_else(|| {
+                        A2xReject::new("a2x.internal", "unknown record in foreign call")
+                    })?;
+                    let rname = rust_record_name(&rec.name);
+                    let abi_ty = format!(
+                        "{abi_mod}::{}",
+                        crate::foreign_bridge::abi_sanitize(&def.name)
+                    );
+                    let pack_fn = format!("_a2x_rpack_{}_{}", id.0, i);
+                    let mut pack_fields = Vec::with_capacity(rec.fields.len());
+                    let mut unpack_fields = Vec::with_capacity(rec.fields.len());
+                    for (fi, f) in rec.fields.iter().enumerate() {
+                        let fname = format!("f_{}", sanitize(&f.name));
+                        let abi_ft = &def.fields[fi].1;
+                        pack_fields.push(format!(
+                            "{fname}: {}",
+                            Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft)
+                        ));
+                        unpack_fields.push(format!(
+                            "d.{fname} = {};",
+                            Self::abi_to_rust_field_expr("s", &fname, f.ty, abi_ft)
+                        ));
+                    }
+                    self.emit_raw_fn_once(
+                        out,
+                        format!(
+                            "fn {pack_fn}(e: &{rname}) -> {abi_ty} {{ {abi_ty} {{ {} }} }}",
+                            pack_fields.join(", ")
+                        ),
+                    );
+                    match lane {
+                        ResKind::RecVal(_) => {
+                            let rref = self.rec_borrow_rexpr(arg_id, false, out)?;
+                            args.push(RExpr::CollCall {
+                                func: pack_fn,
+                                turbo: None,
+                                args: vec![rref],
+                            });
+                        }
+                        ResKind::RecPtr {
+                            role: ViewRole::Const,
+                            ..
+                        } => {
+                            let rref = self.rec_borrow_rexpr(arg_id, false, out)?;
+                            let sh = format!("_recsh_{}_{}", id.0, i);
+                            out.push(RStmt::CollLet {
+                                name: sh.clone(),
+                                ty_str: abi_ty,
+                                mutable: false,
+                                init: RExpr::CollCall {
+                                    func: pack_fn,
+                                    turbo: None,
+                                    args: vec![rref],
+                                },
+                            });
+                            args.push(RExpr::Ref {
+                                inner: Box::new(RExpr::Local(sh)),
+                            });
+                        }
+                        ResKind::RecPtr { .. } => {
+                            let unpack_fn = format!("_a2x_runpack_{}_{}", id.0, i);
+                            self.emit_raw_fn_once(
+                                out,
+                                format!(
+                                    "fn {unpack_fn}(s: &{abi_ty}, d: &mut {rname}) {{ {} }}",
+                                    unpack_fields.join(" ")
+                                ),
+                            );
+                            let rmut = self.rec_borrow_rexpr(arg_id, true, out)?;
+                            let rname_var = format!("_rvar_{}_{}", id.0, i);
+                            out.push(RStmt::CollLet {
+                                name: rname_var.clone(),
+                                ty_str: format!("&mut {rname}"),
+                                mutable: false,
+                                init: rmut,
+                            });
+                            let sh = format!("_recsh_{}_{}", id.0, i);
+                            out.push(RStmt::CollLet {
+                                name: sh.clone(),
+                                ty_str: abi_ty,
+                                mutable: true,
+                                init: RExpr::CollCall {
+                                    func: pack_fn,
+                                    turbo: None,
+                                    args: vec![RExpr::Local(rname_var.clone())],
+                                },
+                            });
+                            args.push(RExpr::RefMut {
+                                inner: Box::new(RExpr::Local(sh.clone())),
+                            });
+                            post_writebacks.push(RExpr::CollCall {
+                                func: unpack_fn,
+                                turbo: None,
+                                args: vec![
+                                    RExpr::Ref {
+                                        inner: Box::new(RExpr::Local(sh)),
+                                    },
+                                    RExpr::Local(rname_var),
+                                ],
+                            });
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                _ => {
+                    args.push(self.expr(arg_id, out)?);
+                }
+            }
+        }
+
+        let wrapper = format!("a2x_foreign_{}", decl.name);
+        let ty = self.view.resolve_use_ty(expr_ty)?;
+        let ret_rec_def = match &res.form {
+            ResourceForm::Pure {
+                ret: ResOut::RecVal(def),
+            }
+            | ResourceForm::Fallible {
+                out: Some(ResOut::RecVal(def)),
+                ..
+            } => Some(def.clone()),
+            _ => None,
+        };
+
+        if let (Some(def), Ty::Record(rid)) = (ret_rec_def, ty) {
+            let rec = self
+                .view
+                .record(rid)
+                .ok_or_else(|| A2xReject::new("a2x.internal", "unknown return record"))?;
+            let rname = rust_record_name(&rec.name);
+            let abi_ty = format!(
+                "{abi_mod}::{}",
+                crate::foreign_bridge::abi_sanitize(&def.name)
+            );
+            let raw_var = format!("_raw_ret_{}", id.0);
+            out.push(RStmt::CollLet {
+                name: raw_var.clone(),
+                ty_str: abi_ty.clone(),
+                mutable: false,
+                init: self.wrap(
+                    id,
+                    RExpr::Call {
+                        func: wrapper,
+                        args,
+                    },
+                ),
+            });
+            for wb in post_writebacks {
+                out.push(RStmt::EvalExpr { expr: wb });
+            }
+            let conv_fn = format!("_a2x_ret_rec_{}", id.0);
+            let mut fields = Vec::with_capacity(rec.fields.len());
+            for (fi, f) in rec.fields.iter().enumerate() {
+                let fname = format!("f_{}", sanitize(&f.name));
+                fields.push(format!(
+                    "{fname}: {}",
+                    Self::abi_to_rust_field_expr("s", &fname, f.ty, &def.fields[fi].1)
+                ));
+            }
+            self.emit_raw_fn_once(
+                out,
+                format!(
+                    "fn {conv_fn}(s: {abi_ty}) -> {rname} {{ {rname} {{ {} }} }}",
+                    fields.join(", ")
+                ),
+            );
+            return self.coll_temp_plain(
+                id,
+                rust_ty_str(self.view, ty),
+                RExpr::CollCall {
+                    func: conv_fn,
+                    turbo: None,
+                    args: vec![RExpr::Local(raw_var)],
+                },
+                out,
+            );
+        }
+
+        let ty_str = if !res.wide_scalars
+            && matches!(
+                res.form,
+                ResourceForm::Pure {
+                    ret: ResOut::I64 | ResOut::U64 | ResOut::Handle { .. }
+                } | ResourceForm::Fallible {
+                    out: Some(ResOut::I64 | ResOut::U64 | ResOut::Handle { .. }),
+                    ..
+                }
+            ) {
+            "i32".to_string()
+        } else {
+            rust_ty_str(self.view, ty)
+        };
+        let res_expr = self.coll_temp(
+            id,
+            ty_str,
+            RExpr::Call {
+                func: wrapper,
+                args,
+            },
+            out,
+        )?;
+        for wb in post_writebacks {
+            out.push(RStmt::EvalExpr { expr: wb });
+        }
+        Ok(res_expr)
+    }
+
     fn wrap(&self, id: hir::ExprId, inner: RExpr) -> RExpr {
         let frees = self.err_frees_of(id.0);
         if let Some((kind, msg, label)) = &self.protected.clone().filter(|_| self.lang_channel) {
@@ -3462,56 +3934,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             ),
                         ));
                     }
-                    // The bridge domain is validated HERE (the named
-                    // rejection surfaces at lowering, before assembly).
-                    crate::foreign_bridge::wrapper_source(decl).map_err(|r| {
-                        A2xReject::unsupported_expr(format!(
-                            "foreign entry `{}` is outside the A2R bridge domain: {r}",
-                            decl.name
-                        ))
-                    })?;
-                    let wrapper = format!("a2x_foreign_{}", decl.name);
-                    let lanes: Vec<ace_foreign_contract::ResKind> = decl
-                        .resource()
-                        .map(|r| r.params.clone())
-                        .unwrap_or_default();
-                    let mut args = Vec::new();
-                    for (arg, lane) in eval_args.iter().zip(lanes.iter()) {
-                        let a = match lane {
-                            ace_foreign_contract::ResKind::ViewText => {
-                                self.operand_str_view(*arg, out)?
-                            }
-                            _ => self.expr(*arg, out)?,
-                        };
-                        args.push(a);
-                    }
-                    let bool_ret = matches!(
-                        decl.resource().map(|r| &r.form),
-                        Some(
-                            ace_foreign_contract::ResourceForm::Pure {
-                                ret: ace_foreign_contract::ResOut::Bool
-                            } | ace_foreign_contract::ResourceForm::Fallible {
-                                out: Some(ace_foreign_contract::ResOut::Bool),
-                                ..
-                            }
-                        )
-                    );
-                    let ty = self.view.resolve_use_ty(e.ty)?;
-                    let _ = ty;
-                    let ty_str = if bool_ret {
-                        "bool".to_string()
-                    } else {
-                        "i32".to_string()
-                    };
-                    return self.coll_temp(
-                        id,
-                        ty_str,
-                        RExpr::Call {
-                            func: wrapper,
-                            args,
-                        },
-                        out,
-                    );
+                    return self.lower_foreign_call_coll(id, e.ty, target, &eval_args, &bindings, out);
                 }
                 // PLAN-968: scheduler-surface intrinsics map to the
                 // appended scheduler runtime (the AV-equivalent threads +

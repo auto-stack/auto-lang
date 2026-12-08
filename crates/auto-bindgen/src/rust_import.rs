@@ -16,7 +16,8 @@ use ace_foreign_contract::{
     manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP},
     resource::{
         CEnumDef, CFieldType, CStructDef, OpaqueHandleDef, ResKind, ResOut, ResourceForm,
-        ResourceSig, StructuredReturn, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+        ResourceSig, SliceElem, StructuredReturn, ViewRole, ASYNC_FFI_CAP, RESOURCE_CAP,
+        RESOURCE_SIG_FORMAT, UNSAFE_RAW_PTR_CAP,
     },
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
 };
@@ -89,6 +90,8 @@ pub struct RustFnEntry {
     pub completion: Option<RustCompletion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_error: Option<StructuredReturn>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub async_completion: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,6 +253,16 @@ pub enum RustParam {
         consume: bool,
         #[serde(default)]
         is_mut: bool,
+    },
+    /// FFI-3B: typed element slice (`&[T]` or `&mut [T]`).
+    TypedSlice {
+        elem: SliceElem,
+        role: ViewRole,
+    },
+    /// FFI-3B: controlled raw pointer (`*const T` or `*mut T`).
+    RawPtr {
+        elem: SliceElem,
+        mutable: bool,
     },
 }
 
@@ -1114,6 +1127,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             owned,
             completion,
             structured_error,
+            async_completion: a.async_completion,
         });
     }
     validate_owned_entries(&functions)?;
@@ -1165,6 +1179,7 @@ struct FnAnnotation {
     frame: Option<String>,
     owned_type: Option<String>,
     storable_callbacks: Vec<String>,
+    async_completion: bool,
 }
 
 fn parse_provider_header(
@@ -1245,6 +1260,7 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
     let mut frame = None;
     let mut owned_type = None;
     let mut storable_callbacks: Vec<String> = Vec::new();
+    let mut async_completion = false;
     for part in parts {
         if let Some(v) = part.strip_prefix("symbol=") {
             symbol = Some(v.to_string());
@@ -1285,6 +1301,8 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
             }
         } else if part == "storable" {
             storable_callbacks.push("*".to_string());
+        } else if part == "async" || part == "async=true" {
+            async_completion = true;
         } else if let Some(v) = part.strip_prefix("errors=") {
             for pair in v.split(',') {
                 let (name, code) = pair.split_once(':').ok_or_else(|| {
@@ -1391,6 +1409,7 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
         frame,
         owned_type,
         storable_callbacks,
+        async_completion,
     })
 }
 
@@ -1541,6 +1560,25 @@ pub fn audit_rust_shapes(source: &str) -> Result<(), ImportError> {
 /// `&str` plus i32/bool scalars (any order); returns `i32`/`bool` (pure)
 /// or `Option<i32>` (fallible). Every shape outside the domain is a
 /// NAMED rejection, never a narrowing. Returns (param shapes, ret kind).
+fn slice_elem_from_rust_ty(
+    s: &str,
+    repr_structs: &std::collections::BTreeMap<String, CStructDef>,
+) -> Option<SliceElem> {
+    match s {
+        "i8" => Some(SliceElem::I8),
+        "u8" => Some(SliceElem::U8),
+        "i32" => Some(SliceElem::I32),
+        "u32" => Some(SliceElem::U32),
+        "i64" => Some(SliceElem::I64),
+        "u64" => Some(SliceElem::U64),
+        "f32" => Some(SliceElem::F32),
+        "f64" => Some(SliceElem::F64),
+        "bool" => Some(SliceElem::Bool),
+        "char" => Some(SliceElem::Char),
+        _ => repr_structs.get(s).map(|d| SliceElem::Rec(d.clone())),
+    }
+}
+
 fn require_pub_fn_signature(
     source: &str,
     name: &str,
@@ -1620,6 +1658,15 @@ fn require_pub_fn_signature(
                 continue;
             }
             if let Some(inner) = compact_ty.strip_prefix("&mut") {
+                if let Some(slice_ty) = inner.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                    if let Some(elem) = slice_elem_from_rust_ty(slice_ty, repr_structs) {
+                        params.push(RustParam::TypedSlice {
+                            elem,
+                            role: ViewRole::Mut,
+                        });
+                        continue;
+                    }
+                }
                 if let Some(def) = repr_structs.get(inner) {
                     params.push(RustParam::RecPtr {
                         def: def.clone(),
@@ -1636,6 +1683,15 @@ fn require_pub_fn_signature(
                     continue;
                 }
             } else if let Some(inner) = compact_ty.strip_prefix('&') {
+                if let Some(slice_ty) = inner.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                    if let Some(elem) = slice_elem_from_rust_ty(slice_ty, repr_structs) {
+                        params.push(RustParam::TypedSlice {
+                            elem,
+                            role: ViewRole::Const,
+                        });
+                        continue;
+                    }
+                }
                 if let Some(def) = repr_structs.get(inner) {
                     params.push(RustParam::RecPtr {
                         def: def.clone(),
@@ -1651,6 +1707,20 @@ fn require_pub_fn_signature(
                     });
                     continue;
                 }
+            } else if let Some(inner) = compact_ty.strip_prefix("*const") {
+                let elem = slice_elem_from_rust_ty(inner, repr_structs).unwrap_or(SliceElem::U8);
+                params.push(RustParam::RawPtr {
+                    elem,
+                    mutable: false,
+                });
+                continue;
+            } else if let Some(inner) = compact_ty.strip_prefix("*mut") {
+                let elem = slice_elem_from_rust_ty(inner, repr_structs).unwrap_or(SliceElem::U8);
+                params.push(RustParam::RawPtr {
+                    elem,
+                    mutable: true,
+                });
+                continue;
             } else if let Some(inner) = compact_ty
                 .strip_prefix("Box<")
                 .and_then(|s| s.strip_suffix('>'))
@@ -1778,7 +1848,10 @@ fn require_pub_fn_signature(
     let phys_words: usize = params
         .iter()
         .map(|p| match p {
-            RustParam::ViewUtf8 | RustParam::ViewBytes | RustParam::OutBytes => 2,
+            RustParam::ViewUtf8
+            | RustParam::ViewBytes
+            | RustParam::OutBytes
+            | RustParam::TypedSlice { .. } => 2,
             _ => 1,
         })
         .sum::<usize>()
@@ -2356,6 +2429,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     | RustParam::RecPtr { .. }
                     | RustParam::CEnum(_)
                     | RustParam::TypedHandle { .. }
+                    | RustParam::TypedSlice { .. }
+                    | RustParam::RawPtr { .. }
                     | RustParam::U32
                     | RustParam::I64
                     | RustParam::U64
@@ -2503,6 +2578,53 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         if cb.userdata_pos.is_some() {
                             params_c.push_str(&format!(", p{i}_ud: *mut std::ffi::c_void"));
                             args_rust.push_str(&format!(", p{i}_ud as _"));
+                        }
+                    }
+                    RustParam::TypedSlice { elem, role } => {
+                        let rust_elem = match elem {
+                            SliceElem::I8 => "i8",
+                            SliceElem::U8 => "u8",
+                            SliceElem::I32 => "i32",
+                            SliceElem::U32 => "u32",
+                            SliceElem::I64 => "i64",
+                            SliceElem::U64 => "u64",
+                            SliceElem::F32 => "f32",
+                            SliceElem::F64 => "f64",
+                            SliceElem::Bool => "bool",
+                            SliceElem::Char => "char",
+                            SliceElem::Rec(d) => d.name.as_str(),
+                        };
+                        if *role == ViewRole::Const {
+                            params_c.push_str(&format!("d{i}: *const {rust_elem}, l{i}: u64"));
+                            args_rust.push_str(&format!(
+                                "if l{i} == 0 || d{i}.is_null() {{ &[] }} else {{ unsafe {{ std::slice::from_raw_parts(d{i}, l{i} as usize) }} }}"
+                            ));
+                        } else {
+                            params_c.push_str(&format!("d{i}: *mut {rust_elem}, l{i}: u64"));
+                            args_rust.push_str(&format!(
+                                "if l{i} == 0 || d{i}.is_null() {{ &mut [] }} else {{ unsafe {{ std::slice::from_raw_parts_mut(d{i}, l{i} as usize) }} }}"
+                            ));
+                        }
+                    }
+                    RustParam::RawPtr { elem, mutable } => {
+                        let rust_elem = match elem {
+                            SliceElem::I8 => "i8",
+                            SliceElem::U8 => "u8",
+                            SliceElem::I32 => "i32",
+                            SliceElem::U32 => "u32",
+                            SliceElem::I64 => "i64",
+                            SliceElem::U64 => "u64",
+                            SliceElem::F32 => "f32",
+                            SliceElem::F64 => "f64",
+                            SliceElem::Bool => "bool",
+                            SliceElem::Char => "char",
+                            SliceElem::Rec(d) => d.name.as_str(),
+                        };
+                        params_c.push_str(&format!("p{i}: u64"));
+                        if *mutable {
+                            args_rust.push_str(&format!("p{i} as *mut {rust_elem}"));
+                        } else {
+                            args_rust.push_str(&format!("p{i} as *const {rust_elem}"));
                         }
                     }
                     RustParam::FrameCall
@@ -3033,6 +3155,14 @@ pub fn to_manual_manifest_for_target(
                     def: def.clone(),
                     consume: *consume,
                 },
+                RustParam::TypedSlice { elem, role } => ResKind::TypedSlice {
+                    elem: elem.clone(),
+                    role: *role,
+                },
+                RustParam::RawPtr { elem, mutable } => ResKind::RawPtr {
+                    elem: elem.clone(),
+                    mutable: *mutable,
+                },
             })
             .collect();
         let (form, error_model, resource, effect) = match &f.form {
@@ -3376,6 +3506,9 @@ pub fn to_manual_manifest_for_target(
         let general_callbacks = lanes
             .iter()
             .any(|k| matches!(k, ResKind::GeneralCallback(_)));
+        let typed_slices = lanes
+            .iter()
+            .any(|k| matches!(k, ResKind::TypedSlice { .. } | ResKind::RawPtr { .. }));
         let noescape = !lanes.iter().any(|k| {
             matches!(
                 k,
@@ -3420,6 +3553,8 @@ pub fn to_manual_manifest_for_target(
                 typed_handles,
                 structured_error: f.structured_error,
                 general_callbacks,
+                typed_slices,
+                async_completion: f.async_completion,
             }),
         });
         effects.push(effect);
@@ -3440,9 +3575,23 @@ pub fn to_manual_manifest_for_target(
             })
         })
     });
+    let any_raw_ptr = functions.iter().any(|f| {
+        f.resource
+            .as_ref()
+            .is_some_and(|r| r.params.iter().any(|p| matches!(p, ResKind::RawPtr { .. })))
+    });
+    let any_async = functions
+        .iter()
+        .any(|f| f.resource.as_ref().is_some_and(|r| r.async_completion));
     let mut caps = vec![SOURCE_CAP.into(), RESOURCE_CAP.into()];
     if any_storable {
         caps.push(ace_foreign_contract::resource::STORABLE_CALLBACK_CAP.into());
+    }
+    if any_raw_ptr {
+        caps.push(UNSAFE_RAW_PTR_CAP.into());
+    }
+    if any_async {
+        caps.push(ASYNC_FFI_CAP.into());
     }
     let content = serde_json::to_vec(manifest).map_err(|e| e.to_string())?;
     let m = ManualManifest {
@@ -4589,6 +4738,43 @@ pub fn apply_ud(cb: extern "C" fn(*mut std::ffi::c_void, i32) -> i32, ud: *mut s
             ResKind::GeneralCallback(cb)
                 if cb.mode == ace_foreign_contract::resource::CallbackMode::Storable
                     && cb.userdata_pos == Some(0)
+        ));
+    }
+
+    #[test]
+    fn rust_typed_slices_and_raw_ptr_projection() {
+        let src = r#"
+//! auto-ffi provider rust_slices/1.0 target=x86_64-pc-windows-msvc profile=av.scalar/1
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Pair { pub a: i32, pub b: i32 }
+
+// auto-ffi fn scale_pairs symbol=rust.slices.scale.v1 form=fallible ret=result:i32 errors=bad:-1
+pub fn scale_pairs(src: &[Pair], dst: &mut [i32], bias: *const i32) -> Result<i32, i32> {
+    Ok(0)
+}
+"#;
+        let m = import(src).unwrap();
+        let shim = generate_shim(&m);
+        assert!(shim.contains("d0: *const Pair, l0: u64"));
+        assert!(shim.contains("d1: *mut i32, l1: u64"));
+        assert!(shim.contains("p2: u64"));
+        let man = to_manual_manifest(&m, "r1", &"a".repeat(64), &"b".repeat(64)).unwrap();
+        assert!(man
+            .facts
+            .capabilities
+            .iter()
+            .any(|c| c == UNSAFE_RAW_PTR_CAP));
+        let f0 = man.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f0.typed_slices);
+        assert!(matches!(
+            &f0.params[..],
+            [
+                ResKind::TypedSlice { elem: SliceElem::Rec(d), role: ViewRole::Const },
+                ResKind::TypedSlice { elem: SliceElem::I32, role: ViewRole::Mut },
+                ResKind::RawPtr { elem: SliceElem::I32, mutable: false },
+            ] if d.name == "Pair"
         ));
     }
 }

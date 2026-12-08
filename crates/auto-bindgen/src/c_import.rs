@@ -19,8 +19,9 @@ use crate::rust_import::ImportError;
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
     CEnumDef, CFieldType, CStructDef, CallbackMode, CallbackSig, CallbackVal, FieldKind,
-    OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig, StructuredReturn, ViewRole,
-    RESOURCE_CAP, RESOURCE_SIG_FORMAT, STORABLE_CALLBACK_CAP,
+    OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, StructuredReturn,
+    ViewRole, ASYNC_FFI_CAP, RESOURCE_CAP, RESOURCE_SIG_FORMAT, STORABLE_CALLBACK_CAP,
+    UNSAFE_RAW_PTR_CAP,
 };
 use ace_foreign_contract::{
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
@@ -163,6 +164,10 @@ pub struct CEntry {
     pub consume_params: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub storable_params: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ptr_params: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub async_completion: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_error: Option<StructuredReturn>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -317,6 +322,8 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
         let mut unsigned_enums: Vec<String> = Vec::new();
         let mut consume_params: Vec<String> = Vec::new();
         let mut storable_params: Vec<String> = Vec::new();
+        let mut ptr_params: Vec<String> = Vec::new();
+        let mut async_completion = false;
         for part in parts {
             if let Some(v) = part.strip_prefix("form=") {
                 form = Some(v.to_string());
@@ -352,6 +359,15 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                 }
             } else if part == "storable" {
                 storable_params.push("*".to_string());
+            } else if let Some(v) = part.strip_prefix("ptr=") {
+                for p in v.split(',') {
+                    let p = p.trim();
+                    if !p.is_empty() {
+                        ptr_params.push(p.to_string());
+                    }
+                }
+            } else if part == "async" || part == "async=true" {
+                async_completion = true;
             } else if let Some(v) = part.strip_prefix("errors=") {
                 for pair in v.split(',') {
                     let (n, c) = pair.split_once(':').ok_or_else(|| {
@@ -539,6 +555,8 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             unsigned_enums,
             consume_params,
             storable_params,
+            ptr_params,
+            async_completion,
             structured_error,
             handles: handles.clone(),
         });
@@ -747,6 +765,18 @@ pub enum CParam {
         param_name: String,
         is_const: bool,
     },
+    /// FFI-3B: typed slice `(const T* p, size_t n)` or `(T* p, size_t n)`.
+    TypedSlice {
+        elem: SliceElem,
+        role: ViewRole,
+    },
+    /// FFI-3B: named-struct typed slice `(const S* p, size_t n)` or `(S* p, size_t n)`.
+    NamedSlice {
+        record: String,
+        role: ViewRole,
+    },
+    /// FFI-3B: async completion callback pointer parameter (stripped when `async=true`).
+    FnPtrParam,
 }
 
 /// Parse the PREPROCESSED text for the frozen declaration shapes. The
@@ -1417,8 +1447,23 @@ fn parse_function(line: &str) -> Option<CDecl> {
     let mut params = Vec::new();
     if !params_text.is_empty() && params_text != "void" {
         // normalize to the cl /EP spellings: `<type tokens...> [star] <name>`
-        let raw: Vec<Vec<String>> = params_text
-            .split(',')
+        let mut split_params: Vec<String> = Vec::new();
+        let mut pdepth = 0usize;
+        let mut pstart = 0usize;
+        for (idx, ch) in params_text.char_indices() {
+            match ch {
+                '(' => pdepth += 1,
+                ')' => pdepth = pdepth.saturating_sub(1),
+                ',' if pdepth == 0 => {
+                    split_params.push(params_text[pstart..idx].to_string());
+                    pstart = idx + 1;
+                }
+                _ => {}
+            }
+        }
+        split_params.push(params_text[pstart..].to_string());
+        let raw: Vec<Vec<String>> = split_params
+            .into_iter()
             .map(|p| {
                 let mut toks: Vec<String> = p.split_whitespace().map(|t| t.to_string()).collect();
                 if toks.len() >= 2 {
@@ -1461,10 +1506,18 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 && tokens.len() == 3
                 && (tokens[1] == "uint8_t*" || tokens[1] == "unsigned")
             {
-                let len = raw.get(i + 1)?;
-                if len.first().map(|t| t == "uint64_t").unwrap_or(false) && len.len() == 2 {
-                    params.push(CParam::ViewText);
-                    i += 2;
+                if let Some(len) = raw.get(i + 1) {
+                    if len.first().map(|t| t == "uint64_t").unwrap_or(false) && len.len() == 2 {
+                        params.push(CParam::ViewText);
+                        i += 2;
+                        continue;
+                    }
+                } else {
+                    params.push(CParam::VoidPtr {
+                        param_name: tokens[2].clone(),
+                        is_const: true,
+                    });
+                    i += 1;
                     continue;
                 }
                 return None;
@@ -1495,6 +1548,119 @@ fn parse_function(line: &str) -> Option<CDecl> {
                     }
                 }
                 return None;
+            }
+            // Adjacent `(const T* | T*, uint64_t | size_t)` -> TypedSlice (`FFI-3B`)
+            if let Some(len) = raw.get(i + 1) {
+                let len_is_count = len.len() == 2
+                    && matches!(len[0].as_str(), "uint64_t" | "size_t");
+                if len_is_count {
+                    let scalar_slice = |s: &str| -> Option<SliceElem> {
+                        match s {
+                            "int8_t" => Some(SliceElem::I8),
+                            "int32_t" | "int" => Some(SliceElem::I32),
+                            "uint32_t" => Some(SliceElem::U32),
+                            "int64_t" => Some(SliceElem::I64),
+                            "uint64_t" => Some(SliceElem::U64),
+                            "float" => Some(SliceElem::F32),
+                            "double" => Some(SliceElem::F64),
+                            "bool" | "_Bool" => Some(SliceElem::Bool),
+                            "char32_t" => Some(SliceElem::Char),
+                            _ => None,
+                        }
+                    };
+                    if first == "const" && tokens.len() == 3 && tokens[1].ends_with('*') {
+                        let base = tokens[1].trim_end_matches('*');
+                        if let Some(elem) = scalar_slice(base) {
+                            params.push(CParam::TypedSlice {
+                                elem,
+                                role: ViewRole::Const,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                        if is_c_ident(base) && base != "void" && base != "uint8_t" && base != "ace_byte_t" {
+                            params.push(CParam::NamedSlice {
+                                record: base.to_string(),
+                                role: ViewRole::Const,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                    } else if tokens.len() == 2 && tokens[0].ends_with('*') {
+                        let base = tokens[0].trim_end_matches('*');
+                        if let Some(elem) = scalar_slice(base) {
+                            params.push(CParam::TypedSlice {
+                                elem,
+                                role: ViewRole::Mut,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                        if base == "uint8_t" {
+                            params.push(CParam::TypedSlice {
+                                elem: SliceElem::U8,
+                                role: ViewRole::Mut,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                        if is_c_ident(base) && base != "void" {
+                            params.push(CParam::NamedSlice {
+                                record: base.to_string(),
+                                role: ViewRole::Mut,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                    } else if first == "const"
+                        && tokens.len() == 4
+                        && tokens[1] == "struct"
+                        && tokens[2].ends_with('*')
+                    {
+                        let base = tokens[2].trim_end_matches('*');
+                        if is_c_ident(base) {
+                            params.push(CParam::NamedSlice {
+                                record: base.to_string(),
+                                role: ViewRole::Const,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                    } else if tokens.len() == 3 && tokens[0] == "struct" && tokens[1].ends_with('*') {
+                        let base = tokens[1].trim_end_matches('*');
+                        if is_c_ident(base) {
+                            params.push(CParam::NamedSlice {
+                                record: base.to_string(),
+                                role: ViewRole::Mut,
+                            });
+                            i += 2;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // Inline C function pointer `... (*name)(...)` (e.g. async `done` callback)
+            if tokens.iter().any(|t| t.contains("(*")) {
+                params.push(CParam::FnPtrParam);
+                i += 1;
+                continue;
+            }
+            // `const void* p` or `void* p` (FFI-3A userdata or raw pointer)
+            if first == "const" && tokens.len() == 3 && tokens[1] == "void*" {
+                params.push(CParam::VoidPtr {
+                    param_name: tokens[2].clone(),
+                    is_const: true,
+                });
+                i += 1;
+                continue;
+            }
+            if tokens.len() == 2 && tokens[0] == "void*" {
+                params.push(CParam::VoidPtr {
+                    param_name: tokens[1].clone(),
+                    is_const: false,
+                });
+                i += 1;
+                continue;
             }
             // `const <record>* p` or `const struct <record>* p`
             if first == "const" && tokens.len() == 3 && tokens[1].ends_with('*') {
@@ -1587,23 +1753,6 @@ fn parse_function(line: &str) -> Option<CDecl> {
             // lane: a PHYSICAL frame argument, never a logical lane.
             if tokens.len() == 3 && tokens[0] == "long" && tokens[1] == "long" {
                 params.push(CParam::CtxSeed);
-                i += 1;
-                continue;
-            }
-            // `const void* p` or `void* p` (FFI-3A userdata or raw pointer)
-            if first == "const" && tokens.len() == 3 && tokens[1] == "void*" {
-                params.push(CParam::VoidPtr {
-                    param_name: tokens[2].clone(),
-                    is_const: true,
-                });
-                i += 1;
-                continue;
-            }
-            if tokens.len() == 2 && tokens[0] == "void*" {
-                params.push(CParam::VoidPtr {
-                    param_name: tokens[1].clone(),
-                    is_const: false,
-                });
                 i += 1;
                 continue;
             }
@@ -1769,6 +1918,8 @@ pub fn to_manual_manifest(
         })
         .collect();
     let mut any_storable_callback = false;
+    let mut any_raw_ptr = false;
+    let mut any_async = false;
     let opaque_set: std::collections::BTreeSet<String> = decls
         .iter()
         .filter_map(|d| match d {
@@ -1952,32 +2103,51 @@ pub fn to_manual_manifest(
             CDecl::Inline { .. } => None,
             _ => None,
         };
-        let has_fallible_trailing_out = match &entry.form {
-            CForm::FallibleStruct { name, .. } => matches!(
-                params.last(),
-                Some(CParam::MutPtr { ty, .. }) if ty == name
-            ),
-            CForm::FallibleEnum { name, .. } => matches!(
-                params.last(),
-                Some(CParam::MutPtr { ty, .. }) if ty == name
-            ) || matches!(
-                params.last(),
-                Some(CParam::OutI32 | CParam::OutWide(CWideScalar::U32))
-            ),
-            CForm::FallibleTypedHandle { name, .. } => matches!(
-                params.last(),
-                Some(CParam::MutPtr { ty, .. }) if ty == name
-            ),
-            CForm::AutoOptionTypedHandle { name, .. } => {
-                matches!(decl_ret.as_ref(), Some(CRet::I32))
-                    && matches!(params.last(), Some(CParam::MutPtr { ty, .. }) if ty == name)
+        let mut effective_params = params.as_slice();
+        if entry.async_completion {
+            any_async = true;
+            if effective_params.len() >= 3
+                && matches!(
+                    effective_params[effective_params.len() - 3..],
+                    [
+                        CParam::FnPtrParam | CParam::Callback { .. },
+                        CParam::ScalarU64,
+                        CParam::VoidPtr { .. }
+                            | CParam::MutPtr { .. }
+                            | CParam::RecordView { .. }
+                    ]
+                )
+            {
+                effective_params = &effective_params[..effective_params.len() - 3];
             }
-            _ => false,
-        };
+        }
+        let has_fallible_trailing_out = !entry.async_completion
+            && match &entry.form {
+                CForm::FallibleStruct { name, .. } => matches!(
+                    effective_params.last(),
+                    Some(CParam::MutPtr { ty, .. }) if ty == name
+                ),
+                CForm::FallibleEnum { name, .. } => matches!(
+                    effective_params.last(),
+                    Some(CParam::MutPtr { ty, .. }) if ty == name
+                ) || matches!(
+                    effective_params.last(),
+                    Some(CParam::OutI32 | CParam::OutWide(CWideScalar::U32))
+                ),
+                CForm::FallibleTypedHandle { name, .. } => matches!(
+                    effective_params.last(),
+                    Some(CParam::MutPtr { ty, .. }) if ty == name
+                ),
+                CForm::AutoOptionTypedHandle { name, .. } => {
+                    matches!(decl_ret.as_ref(), Some(CRet::I32))
+                        && matches!(effective_params.last(), Some(CParam::MutPtr { ty, .. }) if ty == name)
+                }
+                _ => false,
+            };
         let logical_params_len = if has_fallible_trailing_out {
-            params.len().saturating_sub(1)
+            effective_params.len().saturating_sub(1)
         } else {
-            params.len()
+            effective_params.len()
         };
         let mut uses_repr_c = matches!(
             entry.form,
@@ -1986,9 +2156,9 @@ pub fn to_manual_manifest(
                 | CForm::FallibleStruct { .. }
                 | CForm::FallibleEnum { .. }
         );
-        let mut uses_typed_handles = false;
+        let mut uses_typed_handles = !entry.handles.is_empty();
         let mut matched_consume: Vec<String> = Vec::new();
-        for p in &params[..logical_params_len] {
+        for p in &effective_params[..logical_params_len] {
             match p {
                 CParam::Callback { ty, .. }
                     if cstructs.contains_key(ty) || cenums.contains_key(ty) =>
@@ -2011,15 +2181,16 @@ pub fn to_manual_manifest(
         // convention): the resource sig is the authoritative shape.
         let mut lanes = Vec::new();
         let mut uses_general_callbacks = false;
+        let mut uses_typed_slices = false;
         let mut fn_noescape = true;
         let mut p_idx = 0usize;
-        while p_idx < params.len() {
+        while p_idx < effective_params.len() {
             let cur_idx = p_idx;
             p_idx += 1;
-            if has_fallible_trailing_out && cur_idx + 1 == params.len() {
+            if has_fallible_trailing_out && cur_idx + 1 == effective_params.len() {
                 continue;
             }
-            let p = &params[cur_idx];
+            let p = &effective_params[cur_idx];
             match p {
                 CParam::ScalarI32 => {
                     lanes.push(ResKind::I32);
@@ -2157,7 +2328,7 @@ pub fn to_manual_manifest(
                     } else if let Some(base_cb) = general_callbacks.get(ty) {
                         let mut cb = base_cb.clone();
                         let paired_ud = p_idx < logical_params_len
-                            && matches!(params[p_idx], CParam::VoidPtr { .. });
+                            && matches!(effective_params[p_idx], CParam::VoidPtr { .. });
                         if paired_ud {
                             if cb.userdata_pos.is_none() {
                                 if let Some(raw_pos) = cb
@@ -2215,8 +2386,43 @@ pub fn to_manual_manifest(
                     // the callback lane).
                     lanes.push(ResKind::I32);
                 }
-                CParam::VoidPtr { .. } => {
-                    lanes.push(ResKind::U64);
+                CParam::VoidPtr { param_name, is_const } => {
+                    if entry.ptr_params.iter().any(|n| n == param_name || n == "*") {
+                        any_raw_ptr = true;
+                        uses_typed_slices = true;
+                        lanes.push(ResKind::RawPtr {
+                            elem: SliceElem::U8,
+                            mutable: !*is_const,
+                        });
+                    } else {
+                        lanes.push(ResKind::U64);
+                    }
+                }
+                CParam::TypedSlice { elem, role } => {
+                    uses_typed_slices = true;
+                    lanes.push(ResKind::TypedSlice {
+                        elem: elem.clone(),
+                        role: *role,
+                    });
+                }
+                CParam::NamedSlice { record, role } => {
+                    let Some(def) = cstructs.get(record) else {
+                        return Err(err(
+                            "c-import.domain",
+                            format!("fn `{}` slice element `{record}` is not a known C struct", entry.name),
+                        ));
+                    };
+                    uses_typed_slices = true;
+                    lanes.push(ResKind::TypedSlice {
+                        elem: SliceElem::Rec(def.clone()),
+                        role: *role,
+                    });
+                }
+                CParam::FnPtrParam => {
+                    return Err(err(
+                        "c-import.domain",
+                        format!("fn `{}` inline function pointer parameter outside typedef or trailing async signature", entry.name),
+                    ));
                 }
                 CParam::OutI32 => {
                     // the fallible value-out lane: legal ONLY as the final
@@ -2903,6 +3109,8 @@ pub fn to_manual_manifest(
                 typed_handles: uses_typed_handles,
                 structured_error: entry.structured_error,
                 general_callbacks: uses_general_callbacks,
+                typed_slices: uses_typed_slices,
+                async_completion: entry.async_completion,
             }),
         });
         effects.push(effect);
@@ -2944,6 +3152,12 @@ pub fn to_manual_manifest(
                 let mut caps = vec![SOURCE_CAP.into(), RESOURCE_CAP.into()];
                 if any_storable_callback {
                     caps.push(STORABLE_CALLBACK_CAP.into());
+                }
+                if any_raw_ptr {
+                    caps.push(UNSAFE_RAW_PTR_CAP.into());
+                }
+                if any_async {
+                    caps.push(ASYNC_FFI_CAP.into());
                 }
                 caps
             },
@@ -3195,5 +3409,35 @@ void register_cb(TickFn cb, void* ud);
                     && cb.userdata_pos == Some(1)
                     && cb.mode == CallbackMode::Storable
         ));
+    }
+
+    #[test]
+    fn c_typed_slices_raw_ptr_and_async_manifest() {
+        let header = r#"
+        // auto-ffi-c provider p_slice/1.0 target=x86_64-pc-windows-msvc profile=av.scalar/1
+        typedef struct { float x; float y; } Vec2;
+        // auto-ffi-c fn sum_vecs form=pure ret=f32 ptr=bias
+        float sum_vecs(const Vec2* pts, size_t n, Vec2* mut_pts, size_t m, const void* bias);
+        // auto-ffi-c fn async_compute form=pure ret=i32 async=true
+        int32_t async_compute(int32_t x, void (*done)(uint64_t, int32_t, int64_t), uint64_t ctx, const uint8_t* cancel);
+        "#;
+        let entries = parse_annotations(header).unwrap();
+        let decls = parse_declarations(header);
+        let m = to_manual_manifest("p_slice", &entries, &decls, "r1", &"a".repeat(64)).unwrap();
+        assert!(m.facts.capabilities.iter().any(|c| c == UNSAFE_RAW_PTR_CAP));
+        assert!(m.facts.capabilities.iter().any(|c| c == ASYNC_FFI_CAP));
+        let f0 = m.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f0.typed_slices);
+        assert!(matches!(
+            &f0.params[..],
+            [
+                ResKind::TypedSlice { elem: SliceElem::Rec(d1), role: ViewRole::Const },
+                ResKind::TypedSlice { elem: SliceElem::Rec(d2), role: ViewRole::Mut },
+                ResKind::RawPtr { elem: SliceElem::U8, mutable: false },
+            ] if d1.name == "Vec2" && d2.name == "Vec2"
+        ));
+        let f1 = m.facts.functions[1].resource.as_ref().unwrap();
+        assert!(f1.async_completion);
+        assert_eq!(f1.params, vec![ResKind::I32]);
     }
 }

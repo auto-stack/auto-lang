@@ -75,6 +75,8 @@ fn resource_fn(
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         }),
     }
 }

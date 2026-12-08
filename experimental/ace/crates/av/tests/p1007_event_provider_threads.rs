@@ -101,6 +101,8 @@ fn callback_manifest() -> (ManualManifest, ace_foreign_contract::manual::SourceD
                     typed_handles: false,
                     structured_error: None,
                     general_callbacks: false,
+                    typed_slices: false,
+                    async_completion: false,
                 }),
             }],
             effects: vec!["checked".into()],

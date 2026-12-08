@@ -177,6 +177,8 @@ pub fn language_manifest() -> ManualManifest {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         let (form, error_model) = match d.error {
             Some((code, reason)) => (

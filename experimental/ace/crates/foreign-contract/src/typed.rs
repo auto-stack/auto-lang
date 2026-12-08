@@ -500,6 +500,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         };
         let decl = |symbol: &str, body: TypedBodyFamily, sig: ResourceSig| TypedDecl {
             symbol: symbol.into(),

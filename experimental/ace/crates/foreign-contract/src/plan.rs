@@ -299,8 +299,25 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                     all.push((format!("p{i}_cbud"), PhysLane::I64, SlotBank::Gp));
                 }
             }
+            ResKind::TypedSlice { role, .. } => {
+                let tag = if *role == ViewRole::Mut { "mut_" } else { "" };
+                all.push((format!("p{i}_{tag}ptr"), PhysLane::I64, SlotBank::Gp));
+                all.push((format!("p{i}_{tag}len"), PhysLane::U64, SlotBank::Gp));
+            }
+            ResKind::RawPtr { .. } => {
+                all.push((format!("p{i}_rawptr"), PhysLane::U64, SlotBank::Gp));
+            }
         }
         i += 1;
+    }
+    if res.async_completion {
+        all.push(("async_done_fn".into(), PhysLane::I64, SlotBank::Gp));
+        all.push(("async_ctx".into(), PhysLane::I64, SlotBank::Gp));
+        all.push(("async_cancel_ptr".into(), PhysLane::I64, SlotBank::Gp));
+        return Ok(PhysForm::Pure {
+            params: classify(&all),
+            ret: PhysRet::RaxI32,
+        });
     }
     match &res.form {
         ResourceForm::Pure { ret } => {

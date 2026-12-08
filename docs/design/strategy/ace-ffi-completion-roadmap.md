@@ -1,6 +1,6 @@
 # ACE FFI 能力补全路线图（ACE FFI Completion Route）
 
-> **状态**：`proposed` · 新建专项路线图（2026-12-08）
+> **状态**：`completed` · 全部 8 个交付切片已完成（2026-12-09，`PLAN-1303` ～ `PLAN-1310`）
 > **现状审计基线**：[ACE FFI 语言能力差距审计](../../specs/auto-abi/ffi-capability-gap-audit.md)（G-01 ～ G-10）
 > **关联架构与下游消费**：
 > - [Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构](../41-interface-metadata-and-foreign-abi.md)
@@ -26,15 +26,15 @@
 
 ```mermaid
 flowchart LR
-  BASE["当前基线: F0 12 变体 + PLAN-1301/1302"] --> FFI1A["FFI-1A: 通用多参数 ABI 与分发"]
-  FFI1A --> FFI1B["FFI-1B: 完整标量 i64/u64/u32/f32/f64/char/void"]
-  FFI1A --> FFI1C["FFI-1C: Owned str / Bytes 直接传参与返回"]
+  BASE["当前基线: F0 12 变体 + PLAN-1301/1302"] --> FFI1A["✅ FFI-1A: 通用多参数 ABI 与分发 (PLAN-1303)"]
+  FFI1A --> FFI1B["✅ FFI-1B: 完整标量 i64/u64/u32/f32/f64/char/void (PLAN-1304)"]
+  FFI1A --> FFI1C["✅ FFI-1C: Owned str / Bytes 直接传参与返回 (PLAN-1305)"]
   FFI1B --> FFI2A["✅ FFI-2A: repr(C) 结构体与枚举跨界 (PLAN-1306)"]
-  FFI1C --> FFI2B["FFI-2B: 类型化不透明句柄 RAII + Result/Option"]
-  FFI2A --> FFI2C["FFI-2C: auto-bindgen 零注释解析 .h / Rust crate"]
+  FFI1C --> FFI2B["✅ FFI-2B: 类型化不透明句柄 RAII + Result/Option (PLAN-1307)"]
+  FFI2A --> FFI2C["✅ FFI-2C: auto-bindgen 零注释解析 .h / Rust crate (PLAN-1308)"]
   FFI2B --> FFI2C
   FFI2B --> FFI3A["✅ FFI-3A: 通用闭包/userdata 回调（含可存储/跨线程） (PLAN-1309)"]
-  FFI2C --> FFI3B["FFI-3B: 类型化切片 &[T] / 异步 FFI / 四端统一门禁"]
+  FFI2C --> FFI3B["✅ FFI-3B: 类型化切片 &[T] / 异步 FFI / 四端统一门禁 (PLAN-1310)"]
   FFI3A --> FFI3B
 ```
 
@@ -73,7 +73,7 @@ flowchart LR
 | 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
 |---|---|---|---|---|
 | **`FFI-3A`：通用回调与闭包 `userdata` 桥**（✅ `PLAN-1309` 已完成） | `G-08` | 保留旧 `ResKind::Callback` 全兼容；新增 `CallbackVal` / `CallbackMode::{Sync, Storable}` / `CallbackSig` / `ResKind::GeneralCallback` / `ResourceSig::general_callbacks` 与 `foreign.storable-callback` 能力门控；打通 `auto-bindgen`（`c_import`/`c_auto_import` 通用 typedef 与 fn-ptr、`rust_import` `extern "C" fn`、`void*` `userdata` 配对、`storable`）、`av-core::callback_bridge`（Win64 x86_64 `global_asm!` 静态 trampoline 池 + 256 槽代际 `CallbackLeaseRegistry` + `SendClosureSnapshot`）、`collections-runtime`（Win32 TLS `CURRENT_ENV` + 可重入 `RtGuard` + `ace_cb_*` TLS 栈与租约注册表）与 `ace-native`（Cranelift C-ABI trampoline + `CreateClosure`/`EnvGet`/`CallClosure`） | `foreign-contract`、`core`、`av-core/src/{callback_bridge,foreign_exec,av}.rs`、`collections-runtime`、`native`、`auto-bindgen`、`abi` | `ffi_3a_general_callback_1309`：`v01 AV/C`（`c_import` + `c_auto_import` 多签名/`f64`/`ViewText`/`ViewBytes`/`qsort`/`qsort_s`/闭包累加/缓存 `Sync` fail-closed）、`v02 AV/C`（`STORABLE_CALLBACK_CAP` + `CreateThread` + 撤回/代际失效）、`v03 AV/Rust`（`std::thread::spawn` + 租约撤回）、`v04 AC` PE 全通，及 `v05` 遗留零回归 |
-| **`FFI-3B`：类型化切片视图、异步 FFI 与四端统一** | `G-09`, `G-10` | 支持 `&[T]` / `&mut [T]` 零拷贝元素切片（`T` 为完整标量或 `repr(C)` 扁平记录）及受控 `Ptr<T>`；将 `av-core::CompletionPorts` 与语言 `async`/`await` + `CancelScope` 对齐（取消信号跨界传递并保证释放顺序）；补齐 `AV`/`AC`/`A2R`/`A2C` 全量四端同源回归矩阵 | 全 `ace` 后端与 `crates/auto-lang/test/cases/stdlib/ffi/` | 音视频/矩阵风格 `&[f32]`/`&mut [i32]` 零拷贝批处理；异步 FFI 正常完成 + 取消清理；四端 (`av`/`ac`/`a2r`/`a2c`) 全集 PASS |
+| **`FFI-3B`：类型化切片视图、异步 FFI 与四端统一**（✅ `PLAN-1310` 已完成） | `G-09`, `G-10` | 新增 `SliceElem`/`ResKind::TypedSlice`（标量与 `repr(C)` 扁平记录 `&[T]`/`&mut [T]` + `Err` 分支原子回滚）、`ResKind::RawPtr`（`UNSAFE_RAW_PTR_CAP` 能力门控）与 `ASYNC_FFI_CAP`/`ResourceSig::async_completion`；打通 `av-core`（UAF 安全异步注册表 + `CompletionPorts` 取消与 `LateDropped`）、`collections-runtime`（64 槽 Win32 `SRWLOCK`/`CONDITION_VARIABLE` `ace_async_port_*` 端口表）、`ace-native`（Cranelift 降级）、`auto-bindgen`、`ace-a2x-rust` 与 `ace-a2x-c`（含 `Family::Collections` FFI 支持） | `foreign-contract`、`core`、`av-core`、`collections-runtime`、`native`、`auto-bindgen`、`a2x-rust`、`a2x-c`、`abi` | `ffi_3b_slice_async_parity_1310`（`v01` ～ `v05`）：`AV/C` (`c_auto_import`)、`AV/Rust` 失败回滚、`AV`/`AC` OS 线程异步完成与取消防 UAF 丢弃、`AC` PE 切片与裸指针，及 `AV`/`AC`/`A2R`/`A2C` 同源四端全一致通过 |
 
 ---
 

@@ -588,6 +588,7 @@ fn import_rust_auto_inner(
             owned: None,
             completion: None,
             structured_error,
+            async_completion: false,
         };
         safe_functions.push(entry);
         report.imported.push(RustImportedSymbol {
@@ -1291,6 +1292,8 @@ fn append_unsafe_fns_to_manual(
                 typed_handles: f.typed_handles,
                 structured_error: None,
                 general_callbacks: false,
+                typed_slices: false,
+                async_completion: false,
             }),
         });
         manual.facts.effects.push(format!("pure:{}", f.export));

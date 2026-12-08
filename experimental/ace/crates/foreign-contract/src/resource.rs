@@ -46,6 +46,10 @@ pub const UNSAFE_RAW_PTR_CAP: &str = "foreign.unsafe-raw-ptr";
 /// a storable/cross-thread callback (`CallbackMode::Storable`).
 pub const STORABLE_CALLBACK_CAP: &str = "foreign.storable-callback";
 
+/// FFI-3B (`PLAN-1310`): capability required when a foreign declaration uses
+/// non-blocking async completion ports (`ResourceSig::async_completion = true`).
+pub const ASYNC_FFI_CAP: &str = "foreign.async";
+
 /// View/ownership role of a record parameter (mirrors descriptor3
 /// `ViewRole`; spelled here so this crate stays backend-free).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -487,6 +491,81 @@ impl CallbackSig {
     }
 }
 
+/// PLAN-1310 (`FFI-3B`): Element types admissible for contiguous `&[T]`/`&mut [T]`
+/// typed slice views and controlled `Ptr<T>` raw pointers.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum SliceElem {
+    I8,
+    U8,
+    I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Bool,
+    Char,
+    Rec(CStructDef),
+}
+
+impl SliceElem {
+    pub fn elem_layout(&self) -> Result<(u32, u32), String> {
+        match self {
+            SliceElem::I8 | SliceElem::U8 | SliceElem::Bool => Ok((1, 1)),
+            SliceElem::I32 | SliceElem::U32 | SliceElem::F32 | SliceElem::Char => Ok((4, 4)),
+            SliceElem::I64 | SliceElem::U64 | SliceElem::F64 => Ok((8, 8)),
+            SliceElem::Rec(def) => {
+                let l = def.layout()?;
+                Ok((l.size, l.align))
+            }
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if let SliceElem::Rec(def) = self {
+            def.validate()?;
+        }
+        let (sz, _) = self.elem_layout()?;
+        if sz == 0 {
+            return Err("slice element size cannot be zero".into());
+        }
+        Ok(())
+    }
+
+    pub fn spell(&self) -> String {
+        match self {
+            SliceElem::I8 => "i8".into(),
+            SliceElem::U8 => "u8".into(),
+            SliceElem::I32 => "i32".into(),
+            SliceElem::U32 => "u32".into(),
+            SliceElem::I64 => "i64".into(),
+            SliceElem::U64 => "u64".into(),
+            SliceElem::F32 => "f32".into(),
+            SliceElem::F64 => "f64".into(),
+            SliceElem::Bool => "bool".into(),
+            SliceElem::Char => "char".into(),
+            SliceElem::Rec(def) => format!("rec:{}", def.name),
+        }
+    }
+
+    pub fn c_type_name(&self) -> String {
+        match self {
+            SliceElem::I8 => "int8_t".into(),
+            SliceElem::U8 => "uint8_t".into(),
+            SliceElem::I32 => "int32_t".into(),
+            SliceElem::U32 => "uint32_t".into(),
+            SliceElem::I64 => "int64_t".into(),
+            SliceElem::U64 => "uint64_t".into(),
+            SliceElem::F32 => "float".into(),
+            SliceElem::F64 => "double".into(),
+            SliceElem::Bool => "uint8_t".into(),
+            SliceElem::Char => "uint32_t".into(),
+            SliceElem::Rec(def) => def.name.clone(),
+        }
+    }
+}
+
 /// One resource-declaration parameter kind. The `spell()` forms are the
 /// canonical signature tokens (comparison key between two sigs).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -554,6 +633,19 @@ pub enum ResKind {
     /// PLAN-1309 (`FFI-3A`): general typed closure/userdata callback with
     /// arbitrary supported scalar/view signature and `Sync | Storable` mode.
     GeneralCallback(CallbackSig),
+    /// PLAN-1310 (`FFI-3B`): typed contiguous element slice view `&[T]` / `&mut [T]`
+    /// passed as 2 physical Win64 args `(ptr, elem_len)`.
+    TypedSlice {
+        elem: SliceElem,
+        role: ViewRole,
+    },
+    /// PLAN-1310 (`FFI-3B`): explicit raw element pointer (`*const T` / `*mut T` / `Ptr<T>`),
+    /// gated behind `UNSAFE_RAW_PTR_CAP`.
+    RawPtr {
+        elem: SliceElem,
+        #[serde(default)]
+        mutable: bool,
+    },
 }
 
 impl ResKind {
@@ -586,6 +678,12 @@ impl ResKind {
                 format!("callback:{}", if *ctx { "ctx" } else { "noctx" })
             }
             ResKind::GeneralCallback(cb) => cb.spell(),
+            ResKind::TypedSlice { elem, role } => format!("slice:{}.{}", elem.spell(), role.spell()),
+            ResKind::RawPtr { elem, mutable } => format!(
+                "rawptr:{}{}",
+                if *mutable { "mut." } else { "const." },
+                elem.spell()
+            ),
         }
     }
     /// Number of PHYSICAL argument positions this kind occupies in the
@@ -607,11 +705,13 @@ impl ResKind {
             | ResKind::RecPtr { .. }
             | ResKind::CEnum(_)
             | ResKind::TypedHandle { .. }
-            | ResKind::Handle { .. } => 1,
+            | ResKind::Handle { .. }
+            | ResKind::RawPtr { .. } => 1,
             ResKind::ViewText
             | ResKind::ViewBytes
             | ResKind::OutBytes
-            | ResKind::BufViewI64 => 2,
+            | ResKind::BufViewI64
+            | ResKind::TypedSlice { .. } => 2,
             ResKind::Callback { .. } => 1,
             ResKind::GeneralCallback(cb) => {
                 if cb.userdata_pos.is_some() {
@@ -816,6 +916,14 @@ pub struct ResourceSig {
     /// (`ResKind::GeneralCallback`) with `Sync | Storable` lifetime modes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub general_callbacks: bool,
+    /// PLAN-1310 (`FFI-3B`): enables typed element slice views (`ResKind::TypedSlice`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub typed_slices: bool,
+    /// PLAN-1310 (`FFI-3B`): marks this entry as an asynchronous FFI initiator
+    /// appending trailing `(done_fn, ctx, cancel_flag)` Win64 args and consuming
+    /// completion ports / cancellation tokens.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub async_completion: bool,
 }
 
 impl ResourceSig {
@@ -997,7 +1105,29 @@ impl ResourceSig {
                         ));
                     }
                 }
+                ResKind::TypedSlice { elem, role } => {
+                    if !self.typed_slices {
+                        return Err(format!(
+                            "resource.params[{i}]: typed slice `{}` requires typed_slices (FFI-3B)",
+                            elem.spell()
+                        ));
+                    }
+                    if *role == ViewRole::Out {
+                        return Err(format!(
+                            "resource.params[{i}]: typed slice role cannot be `out` (use `const` or `mut`)"
+                        ));
+                    }
+                    elem.validate()
+                        .map_err(|e| format!("resource.params[{i}]: {e}"))?;
+                }
+                ResKind::RawPtr { elem, .. } => {
+                    elem.validate()
+                        .map_err(|e| format!("resource.params[{i}]: {e}"))?;
+                }
             }
+        }
+        if self.async_completion && self.params.len() > 13 {
+            return Err("resource.async_completion: at most 13 explicit parameters allowed".into());
         }
         match &self.form {
             ResourceForm::Pure { ret } => {
@@ -1236,6 +1366,8 @@ mod tests {
             typed_handles: false,
             structured_error: None,
             general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         }
     }
 
@@ -1607,5 +1739,38 @@ mod tests {
         s2.general_callbacks = true;
         s2.wide_scalars = true;
         assert!(s2.validate().is_ok());
+    }
+
+    #[test]
+    fn typed_slice_raw_ptr_and_async_validation() {
+        let mut s = sig(
+            vec![
+                ResKind::TypedSlice {
+                    elem: SliceElem::F32,
+                    role: ViewRole::Const,
+                },
+                ResKind::RawPtr {
+                    elem: SliceElem::I32,
+                    mutable: true,
+                },
+            ],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        assert!(s.validate().unwrap_err().contains("typed_slices"));
+        s.typed_slices = true;
+        assert!(s.validate().is_ok());
+        assert_eq!(s.phys_param_count(), 3);
+
+        s.async_completion = true;
+        assert!(s.validate().is_ok());
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("typed_slices") && json.contains("async_completion"));
+
+        let legacy = sig(
+            vec![ResKind::I32],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        let jleg = serde_json::to_string(&legacy).unwrap();
+        assert!(!jleg.contains("typed_slices") && !jleg.contains("async_completion"));
     }
 }

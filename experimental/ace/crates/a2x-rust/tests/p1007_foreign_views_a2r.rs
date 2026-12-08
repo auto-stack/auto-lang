@@ -82,6 +82,8 @@ fn admitted_manifest() -> AdmittedForeign {
                     typed_handles: false,
                     structured_error: None,
                     general_callbacks: false,
+                    typed_slices: false,
+                    async_completion: false,
                 }),
             }],
             effects: vec!["checked".into()],

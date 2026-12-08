@@ -119,6 +119,8 @@ fn manifest() -> ManualManifest {
                         typed_handles: false,
                         structured_error: None,
                         general_callbacks: false,
+                        typed_slices: false,
+                        async_completion: false,
                     }),
                 },
                 // A unit job: same start shape, the awaited value is unit.
@@ -145,6 +147,8 @@ fn manifest() -> ManualManifest {
                         typed_handles: false,
                         structured_error: None,
                         general_callbacks: false,
+                        typed_slices: false,
+                        async_completion: false,
                     }),
                 },
                 // The control: same shape, an ordinary synchronous i32.
@@ -170,6 +174,8 @@ fn manifest() -> ManualManifest {
                         typed_handles: false,
                         structured_error: None,
                         general_callbacks: false,
+                        typed_slices: false,
+                        async_completion: false,
                     }),
                 },
             ],

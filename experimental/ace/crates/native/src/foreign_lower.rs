@@ -52,6 +52,8 @@ pub fn compile_source_units(
                     || r.typed_handles
                     || r.structured_error.is_some()
                     || r.general_callbacks
+                    || r.typed_slices
+                    || r.async_completion
             })
         });
     let resource_manifest = environment
@@ -223,13 +225,15 @@ pub fn resource_signature_with(
             _ => unreachable!("win64_is_register_sized covers 1|2|4|8"),
         }
     };
-    if let ResourceForm::Pure {
-        ret: ResOut::RecVal(def),
-    } = &res.form
-    {
-        let layout = def.layout()?;
-        if !win64_is_register_sized(layout.size) {
-            signature.params.push(AbiParam::new(types::I64));
+    if !res.async_completion {
+        if let ResourceForm::Pure {
+            ret: ResOut::RecVal(def),
+        } = &res.form
+        {
+            let layout = def.layout()?;
+            if !win64_is_register_sized(layout.size) {
+                signature.params.push(AbiParam::new(types::I64));
+            }
         }
     }
     if let ResourceForm::Fallible { ctx: Some(_), .. } = res.form {
@@ -276,7 +280,19 @@ pub fn resource_signature_with(
                     signature.params.push(AbiParam::new(types::I64));
                 }
             }
+            ResKind::TypedSlice { .. } => {
+                signature.params.push(AbiParam::new(types::I64));
+                signature.params.push(AbiParam::new(types::I64));
+            }
+            ResKind::RawPtr { .. } => signature.params.push(AbiParam::new(types::I64)),
         }
+    }
+    if res.async_completion {
+        signature.params.push(AbiParam::new(types::I64));
+        signature.params.push(AbiParam::new(types::I64));
+        signature.params.push(AbiParam::new(types::I64));
+        signature.returns.push(AbiParam::new(types::I32));
+        return Ok(signature);
     }
     match &res.form {
         ResourceForm::Pure { ret } => match ret {

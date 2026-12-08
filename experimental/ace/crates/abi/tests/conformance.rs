@@ -135,3 +135,6 @@ mod ffi_2c_auto_bindgen_1308;
 #[cfg(windows)]
 #[path = "cases/ffi_3a_general_callback_1309.rs"]
 mod ffi_3a_general_callback_1309;
+#[cfg(windows)]
+#[path = "cases/ffi_3b_slice_async_parity_1310.rs"]
+mod ffi_3b_slice_async_parity_1310;
