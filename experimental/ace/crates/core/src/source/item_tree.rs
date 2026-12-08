@@ -2470,6 +2470,17 @@ pub fn compute_handler_store_closure(
     let mut visited_store_msgs: BTreeSet<(String, String)> = BTreeSet::new();
     let mut hash_records: Vec<String> = Vec::new();
 
+    for seed in seed_messages {
+        if let Some(store_msg) = seed.strip_prefix("St_") {
+            for (s_mod, store) in &imported_stores {
+                if store.handlers.iter().any(|sh| sh.message == store_msg)
+                    && visited_store_msgs.insert((s_mod.clone(), store_msg.to_string()))
+                {
+                    store_queue.push((s_mod.clone(), store_msg.to_string()));
+                }
+            }
+        }
+    }
     for h in &comp.handlers {
         if !seed_messages.contains(&h.message) {
             continue;

@@ -1313,4 +1313,81 @@ widget TreeStub (on_toggle: msg) {
         );
         assert!(view1.contains("toggled=node-42"), "{view1}");
     }
+
+    #[test]
+    fn lazy_legacy_widget_delegation_preserves_int_payload_in_view() {
+        let inputs = vec![
+            unit(
+                "app",
+                r#"
+use pick_store: PickStore
+widget App {
+    view {
+        col {
+            text f"picked=${.store.picked}" {}
+            for idx, row in .store.rows {
+                button (text: row) {
+                    onclick: .Pick(idx)
+                }
+            }
+        }
+    }
+    on {
+        .Init -> { store.Init() }
+        .Pick(i) -> { store.PickAt(i) }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "pick_store",
+                r#"
+store PickStore {
+    model {
+        var rows List<str> = []
+        var picked str = "none"
+    }
+    msg { Init, PickAt(int) }
+    on {
+        .Init -> {
+            .rows = ["alpha", "beta"]
+        }
+        .PickAt(i) -> {
+            .picked = .rows[i]
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+        ];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .expect("LazyStartup must preserve int payload inferred via legacy delegation");
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let sess = program.open(1, &limits).unwrap();
+        sess.dispatch("Init", &[], &limits).unwrap();
+        assert!(!sess.is_handler_compiled("Pick"));
+
+        sess.dispatch("Pick", &[crate::age_package::ComponentFieldValue::Int(1)], &limits)
+            .unwrap();
+        assert!(sess.is_handler_compiled("Pick"));
+
+        let view = format!(
+            "{:?}",
+            sess.package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view.contains("picked=beta"), "{view}");
+    }
 }
