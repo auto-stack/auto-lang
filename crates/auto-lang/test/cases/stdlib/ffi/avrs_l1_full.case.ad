@@ -3,7 +3,7 @@ id: ace.stdlib.ffi.avrs_l1_full
 
 ### Probe stdlib-ffi
 backend: "avrs"
-modules: ["atomic", "console", "dl", "dns", "entropy", "env", "file", "fsx", "http", "info", "ipc", "math", "net", "netpoll", "process", "rand", "signal", "str", "thread", "time", "tty", "udp"]
+modules: ["atomic", "console", "dl", "dns", "entropy", "env", "file", "fsx", "http", "info", "ipc", "json", "math", "net", "netpoll", "process", "rand", "signal", "str", "thread", "time", "tty", "udp"]
 exit: 1293
 
 ```auto
@@ -67,6 +67,10 @@ fn main() int {
     if (avrs_dns_resolve_count("localhost") < 1 || !avrs_dns_is_ipv4("127.0.0.1") || avrs_dl_probe_system("kernel32.dll") != 1) { return -17 }
     if (avrs_netpoll_flag_read("k") != 1 || avrs_netpoll_flag_write("k") != 2 || avrs_netpoll_loopback_ready("k", 2000) != 3) { return -18 }
     if (avrs_http_loopback_get_status("/healthz") != 200) { return -19 }
+
+    // json (PLAN-1298 zero-dep self-implemented RFC 8259)
+    if (!json_is_valid("{\"rows\":3,\"base\":6}") || json_is_valid("{\"rows\":}") || json_is_valid("[1,]") || json_is_valid("01") || json_is_valid("\"a\nb\"")) { return -20 }
+    if (json_sum_ints("{\"rows\":3,\"base\":6}") != 9 || json_sum_ints("{\"a\":1,\"a\":5,\"b\":-2}") != 3 || json_sum_ints("{\"\\u0061\":4,\"s\":\"hi\\n\"}") != 4 || json_sum_ints("[1,2]") != -1 || json_sum_ints("{\"rows\":}") != -1) { return -21 }
 
     return 1293
 }
