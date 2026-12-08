@@ -1,7 +1,9 @@
 //! A bounded native allocation domain. Every allocator header, alignment gap,
 //! free fragment, text ledger and buffer occupies the same committed pages.
 //! Reserve is virtual address space; commit/peak are actual private page bytes.
-use core::ptr::{null_mut, write, write_volatile};
+use core::ptr::{null_mut, write};
+#[cfg(not(target_arch = "x86_64"))]
+use core::ptr::write_volatile;
 const PAGE: usize = 4096;
 pub const LIMIT: usize = 32 << 20;
 #[cfg(windows)]
@@ -76,7 +78,7 @@ impl Block {
         self.prev_and_avail = (self.prev_and_avail & !15) | usize::from(available);
     }
 }
-const HEADER: usize = core::mem::size_of::<Block>();
+pub const HEADER: usize = core::mem::size_of::<Block>();
 struct Arena {
     base: *mut u8,
     used: usize,
@@ -107,8 +109,26 @@ static mut ARENA: Arena = Arena {
     external: 0,
     domain_peak: 0,
 };
+#[inline(always)]
 fn arena() -> &'static mut Arena {
     unsafe { &mut *core::ptr::addr_of_mut!(ARENA) }
+}
+#[inline(always)]
+pub fn base_addr() -> usize {
+    arena().base as usize
+}
+#[inline(always)]
+pub fn used_bytes() -> usize {
+    arena().used
+}
+#[inline(always)]
+pub fn reserve_limit() -> usize {
+    arena().reserve_limit
+}
+#[inline(always)]
+pub fn is_hosted_untightened() -> bool {
+    let a = arena();
+    a.reserve_limit > LIMIT && a.limit == a.reserve_limit
 }
 pub fn enable_hosted_limit(bytes: usize) -> bool {
     if !arena().base.is_null() || bytes < LIMIT || bytes > (2048 << 20) {
@@ -119,7 +139,7 @@ pub fn enable_hosted_limit(bytes: usize) -> bool {
     arena().limit = aligned;
     true
 }
-#[inline]
+#[inline(always)]
 fn bin_of(size: usize) -> usize {
     let units = (size >> 4).max(3);
     if units <= 16 {
@@ -129,6 +149,7 @@ fn bin_of(size: usize) -> usize {
         14 + (pow - 4).min(NUM_BINS - 15)
     }
 }
+#[inline(always)]
 unsafe fn insert_free(block: *mut Block) {
     let bin = bin_of((*block).size);
     let head = arena().free_bins[bin];
@@ -141,6 +162,7 @@ unsafe fn insert_free(block: *mut Block) {
     arena().free_bins[bin] = block;
     arena().free_mask |= 1u64 << bin;
 }
+#[inline(always)]
 unsafe fn remove_free(block: *mut Block) {
     let bin = bin_of((*block).size);
     let prev = (*block).prev_free;
@@ -160,6 +182,7 @@ unsafe fn remove_free(block: *mut Block) {
     (*block).next_free = null_mut();
     (*block).set_available(false);
 }
+#[inline]
 unsafe fn find_free(size: usize) -> *mut Block {
     let b = bin_of(size);
     let avail = arena().free_mask & (!0u64 << b);
@@ -188,7 +211,7 @@ unsafe fn find_free(size: usize) -> *mut Block {
     let nb = next_avail.trailing_zeros() as usize;
     arena().free_bins[nb]
 }
-pub unsafe fn allocate(bytes: usize) -> *mut u8 {
+pub unsafe fn allocate_uninit(bytes: usize) -> *mut u8 {
     let limit = arena().limit.min(arena().reserve_limit - arena().external);
     let Some(size) = bytes
         .max(1)
@@ -269,11 +292,34 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
         arena().last_size = size;
     }
     arena().live += (*block).size;
-    let data = block.cast::<u8>().add(HEADER);
+    block.cast::<u8>().add(HEADER)
+}
+pub unsafe fn allocate(bytes: usize) -> *mut u8 {
+    let data = allocate_uninit(bytes);
+    if data.is_null() {
+        return null_mut();
+    }
     let words = (bytes.max(1) + 7) >> 3;
     let qwords = data.cast::<u64>();
-    for i in 0..words {
-        write_volatile(qwords.add(i), 0);
+    #[cfg(target_arch = "x86_64")]
+    {
+        if words != 0 {
+            let d = qwords;
+            let count = words;
+            core::arch::asm!(
+                "rep stosq",
+                inout("rdi") d => _,
+                inout("rcx") count => _,
+                in("rax") 0u64,
+                options(nostack, preserves_flags),
+            );
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        for i in 0..words {
+            write_volatile(qwords.add(i), 0);
+        }
     }
     data
 }

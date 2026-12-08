@@ -722,6 +722,7 @@ fn emit_admitted(
             sched_callees,
             sched_callee_refs: BTreeMap::new(),
             may_be_sched_empty,
+            verified_slots: vec![false; f.slots.len()],
         };
         // PLAN-1170 T-03: a language-error unit stages the index-error
         // message in five cells past the frame's own two.
@@ -775,6 +776,7 @@ fn emit_admitted(
             }
             lower.check_slot(i as u32, false)?;
         }
+        let verified_in = compute_verified_in(m, layouts, lang_err, &lower.may_be_sched_empty);
         let mut order: Vec<_> = (0..f.blocks.len()).collect();
         order.retain(|i| *i != f.entry as usize);
         order.insert(0, f.entry as usize);
@@ -782,6 +784,7 @@ fn emit_admitted(
             if ordinal != 0 {
                 lower.fb.switch_to_block(lower.blocks[bi]);
             }
+            lower.verified_slots.clone_from(&verified_in[bi]);
             lower.lang_invoke = lower.lang_invoke_of(bi);
             // PLAN-1170 T-03: with no `Invoke` guarding this block, a call
             // that failed leaves the frame immediately.
@@ -993,6 +996,393 @@ struct Lower<'a, 'b> {
     sched_callees: &'b [CollSchedCallee],
     sched_callee_refs: BTreeMap<u32, FuncRef>,
     may_be_sched_empty: Vec<bool>,
+    verified_slots: Vec<bool>,
+}
+
+fn reads_of(instruction: &MirInstr) -> Vec<SlotId> {
+    use MirInstr::*;
+    match instruction {
+        Copy { src, .. }
+        | Move { src, .. }
+        | Clone { src, .. }
+        | View { src, .. }
+        | ListLen { src, .. }
+        | VariantGuard { src, .. }
+        | DynPack { src, .. }
+        | DynIs { src, .. }
+        | DynTake { src, .. }
+        | GlobalSet { src, .. } => vec![*src],
+        ListPlace { base, index, .. } => vec![*base, *index],
+        ObjectNew { keys, vals, .. } => keys.iter().chain(vals).copied().collect(),
+        ObjectGet { obj, key, .. } => vec![*obj, *key],
+        ObjectSet { obj, key, value } => vec![*obj, *key, *value],
+        PlaceGet { src, .. } => vec![*src],
+        PlaceSet { place, value } => vec![*place, *value],
+        BorrowEnd { .. } => vec![],
+        Drop { slot } => vec![*slot],
+        StrLen { view, .. } => vec![*view],
+        StrCmp { lhs, rhs, .. } => vec![*lhs, *rhs],
+        FieldGet { base, .. } | FieldMove { root: base, .. } => vec![*base],
+        FieldSet { root, value, .. } => vec![*root, *value],
+        Aggregate { operands, .. } | Call { args: operands, .. } => operands.clone(),
+        ListPush { root, value }
+        | ListInsert { root, value, .. }
+        | ListSet { root, value, .. } => vec![*root, *value],
+        ListGet { base, .. } | ListFieldGet { base, .. } => vec![*base],
+        StrFind {
+            text,
+            pattern,
+            start,
+            ..
+        } => vec![*text, *pattern, *start],
+        StrTrim { view, .. } | StrUpper { view, .. } => vec![*view],
+        ListFieldView { base, index, .. } => vec![*base, *index],
+        ListRemove { root, .. } | VariantProject { root, .. } => vec![*root],
+        VariantPack { payload, .. } => payload.iter().copied().collect(),
+        VariantSwitch { payload, .. } => payload.iter().copied().collect(),
+        _ => vec![],
+    }
+}
+
+fn dst_and_bind(instruction: &MirInstr) -> Option<(SlotId, bool)> {
+    use MirInstr::*;
+    let dst = match instruction {
+        Const { dst, .. }
+        | Copy { dst, .. }
+        | Move { dst, .. }
+        | Clone { dst, .. }
+        | View { dst, .. }
+        | Aggregate { dst, .. }
+        | FieldGet { dst, .. }
+        | FieldMove { dst, .. }
+        | ListNew { dst, .. }
+        | ListGet { dst, .. }
+        | ListRemove { dst, .. }
+        | ListFieldGet { dst, .. }
+        | ListPlace { dst, .. }
+        | PlaceGet { dst, .. }
+        | VariantPack { dst, .. }
+        | VariantProject { dst, .. }
+        | Call { dst, .. }
+        | DynPack { dst, .. }
+        | DynTake { dst, .. }
+        | ObjectNew { dst, .. }
+        | ObjectGet { dst, .. }
+        | GlobalGet { dst, .. }
+        | GlobalTake { dst, .. }
+        | StrSlice { dst, .. }
+        | StrConcat { dst, .. }
+        | StrFromChar { dst, .. }
+        | TextDisplay { dst, .. }
+        | StrToOwned { dst, .. }
+        | StrTrim { dst, .. }
+        | StrUpper { dst, .. }
+        | ListFieldView { dst, .. } => Some(*dst),
+        VariantSwitch { root, .. } => Some(*root),
+        _ => None,
+    }?;
+    let bind = matches!(
+        instruction,
+        Const { .. }
+            | Aggregate { .. }
+            | ListNew { .. }
+            | VariantPack { .. }
+            | VariantSwitch { .. }
+            | DynPack { .. }
+            | ObjectNew { .. }
+            | StrSlice { .. }
+            | StrConcat { .. }
+            | StrFromChar { .. }
+            | TextDisplay { .. }
+            | StrToOwned { .. }
+            | StrUpper { .. }
+            | StrTrim { .. }
+    );
+    Some((dst, bind))
+}
+
+fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
+    use MirInstr::*;
+    let f = &m.funcs[0];
+    let mut out = Vec::new();
+    match instr {
+        ForeignCall { dst, .. }
+        | SchedSpawn { dst, .. }
+        | SchedAsk { dst, .. }
+        | SchedAwait { dst, .. }
+        | SchedFuture { dst, .. }
+        | SchedRecv { dst }
+        | SchedPort { dst }
+        | SchedStopping { dst }
+        | PlatformCall { dst, .. }
+        | HttpCall { dst, .. }
+        | GlobalGet { dst, .. }
+        | GlobalTake { dst, .. }
+        | GlobalSet { dst, .. }
+        | Const { dst, .. }
+        | Copy { dst, .. }
+        | Bin { dst, .. }
+        | Un { dst, .. }
+        | Conv { dst, .. }
+        | FieldGet { dst, .. }
+        | Clone { dst, .. }
+        | View { dst, .. }
+        | MutRef { dst, .. }
+        | StrLen { dst, .. }
+        | StrLenBytes { dst, .. }
+        | StrFind { dst, .. }
+        | StrTrim { dst, .. }
+        | StrUpper { dst, .. }
+        | StrLower { dst, .. }
+        | StrCharAt { dst, .. }
+        | StrSlice { dst, .. }
+        | StrConcat { dst, .. }
+        | StrToOwned { dst, .. }
+        | StrFromChar { dst, .. }
+        | StrCmp { dst, .. }
+        | CharToCodepoint { dst, .. }
+        | CharFromCodepoint { dst, .. }
+        | ListNew { dst, .. }
+        | ListLen { dst, .. }
+        | ListCap { dst, .. }
+        | ListGet { dst, .. }
+        | ListRemove { dst, .. }
+        | ListFieldGet { dst, .. }
+        | ListFieldView { dst, .. }
+        | VariantDisc { dst, .. }
+        | VariantGuard { dst, .. }
+        | VariantProject { dst, .. }
+        | ListPlace { dst, .. }
+        | PlaceGet { dst, .. }
+        | EnvGet { dst, .. }
+        | DynPack { dst, .. }
+        | DynIs { dst, .. }
+        | DynTake { dst, .. }
+        | ObjectNew { dst, .. }
+        | ObjectGet { dst, .. }
+        | TextDisplay { dst, .. } => out.push(*dst),
+        Move { dst, src } => {
+            out.push(*dst);
+            out.push(*src);
+        }
+        FieldMove { dst, root, .. } => {
+            out.push(*dst);
+            out.push(*root);
+        }
+        Drop { slot } | BorrowEnd { token: slot } => out.push(*slot),
+        FieldSet { value, .. }
+        | ListPush { value, .. }
+        | ListInsert { value, .. }
+        | ListSet { value, .. }
+        | ListFieldSet { value, .. }
+        | ObjectSet { value, .. } => out.push(*value),
+        Aggregate { dst, operands, .. } => {
+            out.push(*dst);
+            out.extend_from_slice(operands);
+        }
+        VariantPack { dst, payload, .. } => {
+            out.push(*dst);
+            if let Some(p) = payload {
+                out.push(*p);
+            }
+        }
+        VariantSwitch { root, payload, .. } => {
+            out.push(*root);
+            if let Some(p) = payload {
+                out.push(*p);
+            }
+        }
+        PlaceSet { place, value } => {
+            out.push(*place);
+            out.push(*value);
+        }
+        CreateClosure { dst, captures, .. } => {
+            out.push(*dst);
+            for c in captures {
+                out.push(c.src);
+            }
+        }
+        Call { dst, args, .. } | CallClosure { dst, args, .. } => {
+            out.push(*dst);
+            for &a in args {
+                let ty = f.slots[a as usize].ty;
+                if ace_av_core::ownership::type_is_owned(m, ty)
+                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Variant(_))
+                {
+                    out.push(a);
+                }
+            }
+        }
+        SchedSend { .. }
+        | SchedReply { .. }
+        | SchedStop { .. }
+        | SchedSleep { .. }
+        | SchedDetach { .. }
+        | SchedGo { .. }
+        | HostCall { .. }
+        | Trace { .. } => {}
+    }
+    out
+}
+
+fn can_propagate_desc(
+    m: &MirModule,
+    layouts: &[crate::collections_layout::Descriptor],
+    may_be_sched_empty: &[bool],
+    instr: &MirInstr,
+    verified: &[bool],
+) -> bool {
+    match instr {
+        MirInstr::Copy { dst, src }
+        | MirInstr::Move { dst, src }
+        | MirInstr::View { dst, src } => {
+            let src_ok = verified.get(*src as usize).copied().unwrap_or(false);
+            let src_empty = may_be_sched_empty.get(*src as usize).copied().unwrap_or(false);
+            let dst_empty = may_be_sched_empty.get(*dst as usize).copied().unwrap_or(false);
+            if !src_ok || src_empty || dst_empty {
+                return false;
+            }
+            let d_ty = m.funcs[0].slots[*dst as usize].ty as usize;
+            let s_ty = m.funcs[0].slots[*src as usize].ty as usize;
+            let dd = &layouts[d_ty];
+            let sd = &layouts[s_ty];
+            dd.kind != 0 && dd.kind == sd.kind && dd.arity == sd.arity && dd.words() == sd.words()
+        }
+        _ => false,
+    }
+}
+
+fn compute_verified_in(
+    m: &MirModule,
+    layouts: &[crate::collections_layout::Descriptor],
+    lang_err: bool,
+    may_be_sched_empty: &[bool],
+) -> Vec<Vec<bool>> {
+    let f = &m.funcs[0];
+    let n_blocks = f.blocks.len();
+    let n_slots = f.slots.len();
+    let mut entry_in = vec![false; n_slots];
+    for (i, slot) in f.slots.iter().enumerate() {
+        if slot.kind == SlotKind::Param
+            && layouts[slot.ty as usize].kind != 0
+            && !may_be_sched_empty.get(i).copied().unwrap_or(false)
+        {
+            entry_in[i] = true;
+        }
+    }
+    let mut in_v = vec![vec![true; n_slots]; n_blocks];
+    let entry_idx = f.entry as usize;
+    if entry_idx < n_blocks {
+        in_v[entry_idx] = entry_in;
+    }
+    let mut visited = vec![false; n_blocks];
+    if entry_idx < n_blocks {
+        visited[entry_idx] = true;
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for bi in 0..n_blocks {
+            if !visited[bi] {
+                continue;
+            }
+            let mut cur = in_v[bi].clone();
+            for instr in &f.blocks[bi].instrs {
+                for r in reads_of(instr) {
+                    let ri = r as usize;
+                    if layouts[f.slots[ri].ty as usize].kind != 0
+                        && !may_be_sched_empty.get(ri).copied().unwrap_or(false)
+                    {
+                        cur[ri] = true;
+                    }
+                }
+                let prop = can_propagate_desc(m, layouts, may_be_sched_empty, instr, &cur);
+                for s in invalidated_slots(m, instr) {
+                    if let Some(v) = cur.get_mut(s as usize) {
+                        *v = false;
+                    }
+                }
+                if let Some((dst, bind)) = dst_and_bind(instr) {
+                    let di = dst as usize;
+                    let kind_nz = layouts[f.slots[di].ty as usize].kind != 0;
+                    if kind_nz && !may_be_sched_empty.get(di).copied().unwrap_or(false) {
+                        let pending_after_call = lang_err
+                            && matches!(instr, MirInstr::Call { .. } | MirInstr::CallClosure { .. });
+                        if (prop && !bind) || !pending_after_call {
+                            cur[di] = true;
+                        } else {
+                            cur[di] = false;
+                        }
+                    }
+                }
+            }
+            let merge = |succ: usize,
+                         src: &[bool],
+                         visited: &mut [bool],
+                         in_v: &mut [Vec<bool>],
+                         changed: &mut bool| {
+                if succ >= visited.len() {
+                    return;
+                }
+                if !visited[succ] {
+                    visited[succ] = true;
+                    in_v[succ] = src.to_vec();
+                    *changed = true;
+                } else {
+                    for k in 0..src.len() {
+                        if in_v[succ][k] && !src[k] {
+                            in_v[succ][k] = false;
+                            *changed = true;
+                        }
+                    }
+                }
+            };
+            match &f.blocks[bi].term {
+                Terminator::Jump { target } => {
+                    merge(*target as usize, &cur, &mut visited, &mut in_v, &mut changed);
+                }
+                Terminator::Branch { then, else_, .. } => {
+                    merge(*then as usize, &cur, &mut visited, &mut in_v, &mut changed);
+                    merge(*else_ as usize, &cur, &mut visited, &mut in_v, &mut changed);
+                }
+                Terminator::Invoke {
+                    normal,
+                    unwind,
+                    message,
+                } => {
+                    merge(*normal as usize, &cur, &mut visited, &mut in_v, &mut changed);
+                    let mut cur_u = cur;
+                    if let Some(v) = cur_u.get_mut(*message as usize) {
+                        *v = false;
+                    }
+                    if let Some(r) = invoke_result_slot(m, bi) {
+                        if let Some(v) = cur_u.get_mut(r as usize) {
+                            *v = false;
+                        }
+                    }
+                    merge(*unwind as usize, &cur_u, &mut visited, &mut in_v, &mut changed);
+                }
+                Terminator::Raise {
+                    target,
+                    destination,
+                    ..
+                } => {
+                    let mut cur_r = cur;
+                    if let Some(v) = cur_r.get_mut(*destination as usize) {
+                        *v = false;
+                    }
+                    merge(*target as usize, &cur_r, &mut visited, &mut in_v, &mut changed);
+                }
+                Terminator::Return { .. } | Terminator::LangFail { .. } => {}
+            }
+        }
+    }
+    for bi in 0..n_blocks {
+        if !visited[bi] {
+            in_v[bi].fill(false);
+        }
+    }
+    in_v
 }
 
 /// PLAN-1170 T-03: does the (whole) program carry a language-error edge? A
@@ -1311,10 +1701,14 @@ impl Lower<'_, '_> {
         Ok(())
     }
     fn check_slot(&mut self, slot: SlotId, bind: bool) -> Result<(), MnError> {
+        let sched_empty = self.may_be_sched_empty.get(slot as usize).copied().unwrap_or(false);
+        if !bind && !sched_empty && self.verified_slots.get(slot as usize).copied().unwrap_or(false) {
+            return Ok(());
+        }
         let ty = self.m.funcs[0].slots[slot as usize].ty;
         if self.descriptors[ty as usize].kind != 0 {
             let bits = self.bits(slot);
-            if !bind && self.may_be_sched_empty.get(slot as usize).copied().unwrap_or(false) {
+            if !bind && sched_empty {
                 let nonzero = self.fb.ins().icmp_imm(IntCC::NotEqual, bits, 0);
                 let check_bb = self.fb.create_block();
                 let after_bb = self.fb.create_block();
@@ -1325,6 +1719,9 @@ impl Lower<'_, '_> {
                 self.fb.switch_to_block(after_bb);
             } else {
                 self.check_bits(bits, ty, bind)?;
+                if let Some(v) = self.verified_slots.get_mut(slot as usize) {
+                    *v = true;
+                }
             }
         }
         Ok(())
@@ -1474,152 +1871,53 @@ impl Lower<'_, '_> {
     }
     fn instruction(&mut self, instruction: &MirInstr) -> Result<(), MnError> {
         use MirInstr::*;
-        let reads = match instruction {
-            Copy { src, .. }
-            | Move { src, .. }
-            | Clone { src, .. }
-            | View { src, .. }
-            | ListLen { src, .. }
-            | VariantGuard { src, .. }
-            | DynPack { src, .. }
-            | DynIs { src, .. }
-            | DynTake { src, .. }
-            | GlobalSet { src, .. } => vec![*src],
-            // PLAN-923: a place access re-validates the token before the
-            // runtime touches the buffer; the base list + index are reads.
-            ListPlace { base, index, .. } => vec![*base, *index],
-            ObjectNew { keys, vals, .. } => keys.iter().chain(vals).copied().collect(),
-            ObjectGet { obj, key, .. } => vec![*obj, *key],
-            ObjectSet { obj, key, value } => vec![*obj, *key, *value],
-            PlaceGet { src, .. } => vec![*src],
-            PlaceSet { place, value } => vec![*place, *value],
-            // Shared MIR permits an already-ended initialized token to end
-            // again. This only clears the token; it must not dereference it.
-            BorrowEnd { .. } => vec![],
-            Drop { slot } => vec![*slot],
-            StrLen { view, .. } => vec![*view],
-            StrCmp { lhs, rhs, .. } => vec![*lhs, *rhs],
-            FieldGet { base, .. } | FieldMove { root: base, .. } => vec![*base],
-            FieldSet { root, value, .. } => vec![*root, *value],
-            Aggregate { operands, .. } | Call { args: operands, .. } => operands.clone(),
-            ListPush { root, value }
-            | ListInsert { root, value, .. }
-            | ListSet { root, value, .. } => vec![*root, *value],
-            ListGet { base, .. } | ListFieldGet { base, .. } => vec![*base],
-            // PLAN-1170 T-05
-            StrFind {
-                text,
-                pattern,
-                start,
-                ..
-            } => vec![*text, *pattern, *start],
-            StrTrim { view, .. } | StrUpper { view, .. } => vec![*view],
-            ListFieldView { base, index, .. } => vec![*base, *index],
-            ListRemove { root, .. } | VariantProject { root, .. } => vec![*root],
-            VariantPack { payload, .. } => payload.iter().copied().collect(),
-            // Switch is also used to initialize an uninitialized source local.
-            VariantSwitch { payload, .. } => payload.iter().copied().collect(),
-            _ => vec![],
-        };
-        for slot in reads {
+        for slot in reads_of(instruction) {
             self.check_slot(slot, false)?;
         }
+        let propagate_verified = can_propagate_desc(
+            self.m,
+            &self.descriptors,
+            &self.may_be_sched_empty,
+            instruction,
+            &self.verified_slots,
+        );
+        for s in invalidated_slots(self.m, instruction) {
+            if let Some(v) = self.verified_slots.get_mut(s as usize) {
+                *v = false;
+            }
+        }
         self.instruction_inner(instruction)?;
-        let dst = match instruction {
-            Const { dst, .. }
-            | Copy { dst, .. }
-            | Move { dst, .. }
-            | Clone { dst, .. }
-            | View { dst, .. }
-            | Aggregate { dst, .. }
-            | FieldGet { dst, .. }
-            | FieldMove { dst, .. }
-            | ListNew { dst, .. }
-            | ListGet { dst, .. }
-            | ListRemove { dst, .. }
-            | ListFieldGet { dst, .. }
-            | ListPlace { dst, .. }
-            | PlaceGet { dst, .. }
-            | VariantPack { dst, .. }
-            | VariantProject { dst, .. }
-            | Call { dst, .. }
-            | DynPack { dst, .. }
-            | DynTake { dst, .. }
-            | ObjectNew { dst, .. }
-            | ObjectGet { dst, .. }
-            | GlobalGet { dst, .. }
-            | GlobalTake { dst, .. }
-            // PLAN-972 (T-08): the round-6 text arms allocate FRESH nodes
-            // (slice own-clones its view; concat / to_owned deep-copy) —
-            // they must carry a dst binding like every other allocation,
-            // or the first later validation (e.g. the scope-end Drop's
-            // reads precheck) refuses on the unbound node (mn_coll_type
-            // refusal=5 → trap 70; the starts_with/ends_with/contains
-            // chain first hit it — literal-rooted clones were masked by
-            // the literal's own binding).
-            | StrSlice { dst, .. }
-            | StrConcat { dst, .. }
-            | StrFromChar { dst, .. }
-            | TextDisplay { dst, .. }
-            | StrToOwned { dst, .. }
-            // PLAN-1170 T-05: trim/upper allocate FRESH nodes; the element
-            // text view lands an already-bound node (the `View` shape).
-            | StrTrim { dst, .. }
-            | StrUpper { dst, .. }
-            | ListFieldView { dst, .. } => Some(*dst),
-            VariantSwitch { root, .. } => Some(*root),
-            _ => None,
-        };
-        if let Some(dst) = dst {
-            let bind = matches!(
-                instruction,
-                Const { .. }
-                    | Aggregate { .. }
-                    | ListNew { .. }
-                    | VariantPack { .. }
-                    | VariantSwitch { .. }
-                    | DynPack { .. }
-                    | ObjectNew { .. }
-                    // PLAN-972 (T-08): the round-6 text arms allocate
-                    // FRESH nodes (slice own-clones its view; concat and
-                    // to_owned deep-copy) — they must BIND their type
-                    // fingerprint like every other fresh allocation, or
-                    // the first later validation of the unbound node
-                    // refuses (mn_coll_type refusal=5 → trap 70; the
-                    // starts_with/ends_with/contains chain first hit it —
-                    // literal-rooted clones were masked by the literal's
-                    // own binding).
-                    | StrSlice { .. }
-                    | StrConcat { .. }
-                    | StrFromChar { .. }
-                    | TextDisplay { .. }
-                    | StrToOwned { .. }
-                    | StrUpper { .. }
-                    // A scalar-count trim has no descriptor (kind 0), so
-                    // the bind is a no-op for it.
-                    | StrTrim { .. }
-            );
-            // PLAN-1170 T-03: a failed callee answers zero values, so its
-            // result cell is not a value to check. Under the block's
-            // `Invoke` the check is skipped (the exceptional edge takes over
-            // right below); with no handler paused in this frame the
-            // failure leaves the frame at once — exactly AV's
-            // `unwind_to_invoke`, which pops a non-paused frame before any
-            // further instruction of it runs.
-            let pending_after_call = self.lang_err.is_some()
-                && matches!(instruction, Call { .. } | CallClosure { .. })
-                && self.descriptors[self.m.funcs[0].slots[dst as usize].ty as usize].kind != 0;
-            if pending_after_call {
-                let set = self.lang_error_set();
-                let checked = self.fb.create_block();
-                let skip = self.fb.create_block();
-                self.fb.ins().brif(set, skip, &[], checked, &[]);
-                self.fb.switch_to_block(checked);
-                self.check_slot(dst, bind)?;
-                self.fb.ins().jump(skip, &[]);
-                self.fb.switch_to_block(skip);
+        if let Some((dst, bind)) = dst_and_bind(instruction) {
+            if propagate_verified && !bind {
+                if let Some(v) = self.verified_slots.get_mut(dst as usize) {
+                    *v = true;
+                }
             } else {
-                self.check_slot(dst, bind)?;
+                // PLAN-1170 T-03: a failed callee answers zero values, so its
+                // result cell is not a value to check. Under the block's
+                // `Invoke` the check is skipped (the exceptional edge takes over
+                // right below); with no handler paused in this frame the
+                // failure leaves the frame at once — exactly AV's
+                // `unwind_to_invoke`, which pops a non-paused frame before any
+                // further instruction of it runs.
+                let pending_after_call = self.lang_err.is_some()
+                    && matches!(instruction, Call { .. } | CallClosure { .. })
+                    && self.descriptors[self.m.funcs[0].slots[dst as usize].ty as usize].kind != 0;
+                if pending_after_call {
+                    let set = self.lang_error_set();
+                    let checked = self.fb.create_block();
+                    let skip = self.fb.create_block();
+                    self.fb.ins().brif(set, skip, &[], checked, &[]);
+                    self.fb.switch_to_block(checked);
+                    self.check_slot(dst, bind)?;
+                    self.fb.ins().jump(skip, &[]);
+                    self.fb.switch_to_block(skip);
+                    if let Some(v) = self.verified_slots.get_mut(dst as usize) {
+                        *v = false;
+                    }
+                } else {
+                    self.check_slot(dst, bind)?;
+                }
             }
         }
         Ok(())

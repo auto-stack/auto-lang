@@ -711,6 +711,7 @@ fn emit_admitted_for(
             lang_frame: Some(frame),
             lang_raise: None,
             lang_env: None,
+            verified_slots: vec![false; f.slots.len()],
             call_conv,
         };
         lower.lang_env = lower.env_param;
@@ -777,6 +778,40 @@ fn emit_admitted_for(
             }
             lower.check_slot(i as u32, false)?;
         }
+        let mut immutable_verified = vec![false; f.slots.len()];
+        for (i, slot) in f
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.kind == SlotKind::Param)
+        {
+            let kind = layouts[slot.ty as usize].kind;
+            if kind != 0 && kind != 5 {
+                immutable_verified[i] = true;
+            }
+        }
+        for block in &f.blocks {
+            for instr in &block.instrs {
+                for s in invalidated_slots(m, instr) {
+                    if let Some(v) = immutable_verified.get_mut(s as usize) {
+                        *v = false;
+                    }
+                }
+            }
+            match &block.term {
+                Terminator::Invoke { message, .. } => {
+                    if let Some(v) = immutable_verified.get_mut(*message as usize) {
+                        *v = false;
+                    }
+                }
+                Terminator::Raise { destination, .. } => {
+                    if let Some(v) = immutable_verified.get_mut(*destination as usize) {
+                        *v = false;
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut order: Vec<_> = (0..f.blocks.len()).collect();
         order.retain(|i| *i != f.entry as usize);
         order.insert(0, f.entry as usize);
@@ -784,6 +819,7 @@ fn emit_admitted_for(
             if ordinal != 0 {
                 lower.fb.switch_to_block(lower.blocks[bi]);
             }
+            lower.verified_slots.clone_from(&immutable_verified);
             lower.lang_invoke = lower.lang_invoke_of(bi);
             // PLAN-1170 T-03: with no `Invoke` guarding this block, a call
             // that failed leaves the frame immediately.
@@ -1000,6 +1036,131 @@ struct Lower<'a, 'b> {
     /// PLAN-1170 T-03: a closure body's env handle — the raise exit unpins
     /// it before the frame leaves, exactly like the body's own return.
     lang_env: Option<Value>,
+    verified_slots: Vec<bool>,
+}
+
+fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
+    use MirInstr::*;
+    let f = &m.funcs[0];
+    let mut out = Vec::new();
+    match instr {
+        ForeignCall { dst, .. }
+        | SchedSpawn { dst, .. }
+        | SchedAsk { dst, .. }
+        | SchedAwait { dst, .. }
+        | SchedFuture { dst, .. }
+        | SchedRecv { dst }
+        | SchedPort { dst }
+        | SchedStopping { dst }
+        | PlatformCall { dst, .. }
+        | HttpCall { dst, .. }
+        | GlobalGet { dst, .. }
+        | GlobalTake { dst, .. }
+        | GlobalSet { dst, .. }
+        | Const { dst, .. }
+        | Copy { dst, .. }
+        | Bin { dst, .. }
+        | Un { dst, .. }
+        | Conv { dst, .. }
+        | FieldGet { dst, .. }
+        | Clone { dst, .. }
+        | View { dst, .. }
+        | MutRef { dst, .. }
+        | StrLen { dst, .. }
+        | StrLenBytes { dst, .. }
+        | StrFind { dst, .. }
+        | StrTrim { dst, .. }
+        | StrUpper { dst, .. }
+        | StrLower { dst, .. }
+        | StrCharAt { dst, .. }
+        | StrSlice { dst, .. }
+        | StrConcat { dst, .. }
+        | StrToOwned { dst, .. }
+        | StrFromChar { dst, .. }
+        | StrCmp { dst, .. }
+        | CharToCodepoint { dst, .. }
+        | CharFromCodepoint { dst, .. }
+        | ListNew { dst, .. }
+        | ListLen { dst, .. }
+        | ListCap { dst, .. }
+        | ListGet { dst, .. }
+        | ListRemove { dst, .. }
+        | ListFieldGet { dst, .. }
+        | ListFieldView { dst, .. }
+        | VariantDisc { dst, .. }
+        | VariantGuard { dst, .. }
+        | VariantProject { dst, .. }
+        | ListPlace { dst, .. }
+        | PlaceGet { dst, .. }
+        | EnvGet { dst, .. }
+        | DynPack { dst, .. }
+        | DynIs { dst, .. }
+        | DynTake { dst, .. }
+        | ObjectNew { dst, .. }
+        | ObjectGet { dst, .. }
+        | TextDisplay { dst, .. } => out.push(*dst),
+        Move { dst, src } => {
+            out.push(*dst);
+            out.push(*src);
+        }
+        FieldMove { dst, root, .. } => {
+            out.push(*dst);
+            out.push(*root);
+        }
+        Drop { slot } | BorrowEnd { token: slot } => out.push(*slot),
+        FieldSet { value, .. }
+        | ListPush { value, .. }
+        | ListInsert { value, .. }
+        | ListSet { value, .. }
+        | ListFieldSet { value, .. }
+        | ObjectSet { value, .. } => out.push(*value),
+        Aggregate { dst, operands, .. } => {
+            out.push(*dst);
+            out.extend_from_slice(operands);
+        }
+        VariantPack { dst, payload, .. } => {
+            out.push(*dst);
+            if let Some(p) = payload {
+                out.push(*p);
+            }
+        }
+        VariantSwitch { root, payload, .. } => {
+            out.push(*root);
+            if let Some(p) = payload {
+                out.push(*p);
+            }
+        }
+        PlaceSet { place, value } => {
+            out.push(*place);
+            out.push(*value);
+        }
+        CreateClosure { dst, captures, .. } => {
+            out.push(*dst);
+            for c in captures {
+                out.push(c.src);
+            }
+        }
+        Call { dst, args, .. } | CallClosure { dst, args, .. } => {
+            out.push(*dst);
+            for &a in args {
+                let ty = f.slots[a as usize].ty;
+                if ace_av_core::ownership::type_is_owned(m, ty)
+                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Variant(_))
+                {
+                    out.push(a);
+                }
+            }
+        }
+        SchedSend { .. }
+        | SchedReply { .. }
+        | SchedStop { .. }
+        | SchedSleep { .. }
+        | SchedDetach { .. }
+        | SchedGo { .. }
+        | HostCall { .. }
+        | Trace { .. } => {}
+    }
+    out
 }
 
 /// PLAN-1170 T-03: the catchable index refusal of the collections runtime
@@ -1263,11 +1424,17 @@ impl Lower<'_, '_> {
         Ok(())
     }
     fn check_slot(&mut self, slot: SlotId, bind: bool) -> Result<(), MnError> {
+        if !bind && self.verified_slots.get(slot as usize).copied().unwrap_or(false) {
+            return Ok(());
+        }
         let ty = self.m.funcs[0].slots[slot as usize].ty;
         let kind = self.descriptors[ty as usize].kind;
         if kind != 0 && kind != 5 {
             let bits = self.bits(slot);
             self.check_bits(bits, ty, bind)?;
+            if let Some(v) = self.verified_slots.get_mut(slot as usize) {
+                *v = true;
+            }
         }
         Ok(())
     }
@@ -1438,6 +1605,27 @@ impl Lower<'_, '_> {
         for slot in reads {
             self.check_slot(slot, false)?;
         }
+        let propagate_verified = match instruction {
+            Copy { dst, src } | Move { dst, src } | View { dst, src } => {
+                let src_ok = self.verified_slots.get(*src as usize).copied().unwrap_or(false);
+                let d_ty = self.m.funcs[0].slots[*dst as usize].ty as usize;
+                let s_ty = self.m.funcs[0].slots[*src as usize].ty as usize;
+                let dd = &self.descriptors[d_ty];
+                let sd = &self.descriptors[s_ty];
+                src_ok
+                    && dd.kind != 0
+                    && dd.kind != 5
+                    && dd.kind == sd.kind
+                    && dd.arity == sd.arity
+                    && dd.words() == sd.words()
+            }
+            _ => false,
+        };
+        for s in invalidated_slots(self.m, instruction) {
+            if let Some(v) = self.verified_slots.get_mut(s as usize) {
+                *v = false;
+            }
+        }
         self.instruction_inner(instruction)?;
         let dst = match instruction {
             Const { dst, .. }
@@ -1462,6 +1650,8 @@ impl Lower<'_, '_> {
             | StrFromChar { dst, .. }
             | StrToOwned { dst, .. }
             | StrTrim { dst, .. }
+            | StrUpper { dst, .. }
+            | StrLower { dst, .. }
             | TextDisplay { dst, .. }
             | CreateClosure { dst, .. }
             | CallClosure { dst, .. }
@@ -1486,25 +1676,36 @@ impl Lower<'_, '_> {
                     | StrFromChar { .. }
                     | StrToOwned { .. }
                     | StrTrim { .. }
+                    | StrUpper { .. }
+                    | StrLower { .. }
                     | TextDisplay { .. }
             );
-            // PLAN-1170 T-03: a failed callee answers zero values, so its
-            // result cell is not a value to check (see the collections
-            // lowerer's `instruction`).
-            let pending_after_call = self.lang_err.is_some()
-                && matches!(instruction, Call { .. } | CallClosure { .. })
-                && self.descriptors[self.m.funcs[0].slots[dst as usize].ty as usize].kind != 0;
-            if pending_after_call {
-                let set = self.lang_error_set();
-                let checked = self.fb.create_block();
-                let skip = self.fb.create_block();
-                self.fb.ins().brif(set, skip, &[], checked, &[]);
-                self.fb.switch_to_block(checked);
-                self.check_slot(dst, bind)?;
-                self.fb.ins().jump(skip, &[]);
-                self.fb.switch_to_block(skip);
+            if propagate_verified && !bind {
+                if let Some(v) = self.verified_slots.get_mut(dst as usize) {
+                    *v = true;
+                }
             } else {
-                self.check_slot(dst, bind)?;
+                // PLAN-1170 T-03: a failed callee answers zero values, so its
+                // result cell is not a value to check (see the collections
+                // lowerer's `instruction`).
+                let pending_after_call = self.lang_err.is_some()
+                    && matches!(instruction, Call { .. } | CallClosure { .. })
+                    && self.descriptors[self.m.funcs[0].slots[dst as usize].ty as usize].kind != 0;
+                if pending_after_call {
+                    let set = self.lang_error_set();
+                    let checked = self.fb.create_block();
+                    let skip = self.fb.create_block();
+                    self.fb.ins().brif(set, skip, &[], checked, &[]);
+                    self.fb.switch_to_block(checked);
+                    self.check_slot(dst, bind)?;
+                    self.fb.ins().jump(skip, &[]);
+                    self.fb.switch_to_block(skip);
+                    if let Some(v) = self.verified_slots.get_mut(dst as usize) {
+                        *v = false;
+                    }
+                } else {
+                    self.check_slot(dst, bind)?;
+                }
             }
         }
         Ok(())

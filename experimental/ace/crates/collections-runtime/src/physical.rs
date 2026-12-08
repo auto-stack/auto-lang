@@ -45,7 +45,16 @@ fn linux_sample_bytes() -> Option<usize> {
     Some(pages.saturating_mul(4096))
 }
 
+#[inline(always)]
 pub fn begin() {
+    if unsafe { !STARTED } {
+        begin_cold();
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn begin_cold() {
     unsafe {
         if !STARTED {
             #[cfg(windows)]

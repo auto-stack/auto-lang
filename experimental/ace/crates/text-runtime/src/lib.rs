@@ -208,6 +208,7 @@ pub type PollHook = unsafe extern "system" fn(u64) -> i32;
 static mut ALLOC_HOOK: Option<AllocHook> = None;
 static mut FREE_HOOK: Option<FreeHook> = None;
 static mut POLL_HOOK: Option<PollHook> = None;
+static POLL_HOOK_RAW: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 /// Private host seam: install only before any buffer or retained ledger exists.
 /// Existing callers retain the original process-heap implementation by default.
@@ -226,6 +227,7 @@ pub extern "system" fn ac_rt_install_allocator(
         FREE_HOOK = free;
         POLL_HOOK = poll;
     }
+    POLL_HOOK_RAW.store(poll.map_or(0, |f| f as usize), AtomicOrdering::Release);
     0
 }
 unsafe fn memory_alloc(bytes: usize) -> *mut core::ffi::c_void {
@@ -282,22 +284,20 @@ pub extern "system" fn ac_rt_release_idle_metadata() -> i32 {
 }
 /// Poll per bounded byte chunk; cancellation owns and rolls back the new buffer.
 unsafe fn copy_poll(dst: *mut u8, src: *const u8, len: usize) -> bool {
+    let poll_raw = POLL_HOOK_RAW.load(AtomicOrdering::Acquire);
+    if poll_raw == 0 {
+        freestanding_memory::memcpy(dst.cast(), src.cast(), len);
+        return true;
+    }
+    let poll: PollHook = core::mem::transmute(poll_raw);
     let mut start = 0;
     while start < len {
         let end = (start + 4096).min(len);
-        let poll = {
-            let _ledger = LedgerGuard::lock();
-            POLL_HOOK
-        };
-        if let Some(poll) = poll {
-            if poll((end - start) as u64) != 0 {
-                owned_free(dst);
-                return false;
-            }
+        if poll((end - start) as u64) != 0 {
+            owned_free(dst);
+            return false;
         }
-        for i in start..end {
-            write_volatile(dst.add(i), read_volatile(src.add(i)));
-        }
+        freestanding_memory::memcpy(dst.add(start).cast(), src.add(start).cast(), end - start);
         start = end;
     }
     true
@@ -423,7 +423,7 @@ fn led_state() -> (*mut LedgerEntry, usize, usize) {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn ledger_slot_hash(ptr: usize) -> usize {
     let mut x = (ptr >> 3) as u64;
     x = x.wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -449,24 +449,17 @@ fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bo
             if fresh.is_null() {
                 return false; // real metadata allocation failure
             }
-            let empty = LedgerEntry {
-                ptr: core::ptr::null_mut(),
-                len: 0,
-                id: 0,
-            };
-            for i in 0..new_cap {
-                write_volatile(fresh.add(i), empty);
-            }
+            freestanding_memory::memset(fresh.cast(), 0, nbytes);
             let mask = new_cap - 1;
             if !base.is_null() {
                 for i in 0..cap {
-                    let e = read_volatile(base.add(i));
+                    let e = core::ptr::read(base.add(i));
                     if !e.ptr.is_null() {
                         let mut idx = ledger_slot_hash(e.ptr as usize) & mask;
-                        while !read_volatile(fresh.add(idx)).ptr.is_null() {
+                        while !core::ptr::read(fresh.add(idx)).ptr.is_null() {
                             idx = (idx + 1) & mask;
                         }
-                        write_volatile(fresh.add(idx), e);
+                        core::ptr::write(fresh.add(idx), e);
                     }
                 }
                 let freed = memory_free(base as *mut core::ffi::c_void);
@@ -486,10 +479,10 @@ fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bo
         let cur_cap = core::ptr::addr_of_mut!(LED_CAP).read();
         let mask = cur_cap - 1;
         let mut idx = ledger_slot_hash(ptr as usize) & mask;
-        while !read_volatile(base.add(idx)).ptr.is_null() {
+        while !core::ptr::read(base.add(idx)).ptr.is_null() {
             idx = (idx + 1) & mask;
         }
-        write_volatile(base.add(idx), LedgerEntry { ptr, len, id });
+        core::ptr::write(base.add(idx), LedgerEntry { ptr, len, id });
         let at = core::ptr::addr_of_mut!(LED_LEN).read();
         core::ptr::addr_of_mut!(LED_LEN).write(at + 1);
         true
@@ -506,7 +499,7 @@ fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
         let mask = cap - 1;
         let mut idx = ledger_slot_hash(ptr as usize) & mask;
         loop {
-            let e = read_volatile(base.add(idx));
+            let e = core::ptr::read(base.add(idx));
             if e.ptr.is_null() {
                 return None;
             }
@@ -514,7 +507,7 @@ fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
                 let mut empty = idx;
                 let mut cur = (idx + 1) & mask;
                 loop {
-                    let item = read_volatile(base.add(cur));
+                    let item = core::ptr::read(base.add(cur));
                     if item.ptr.is_null() {
                         break;
                     }
@@ -522,12 +515,12 @@ fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
                     let dist_empty = cur.wrapping_sub(empty) & mask;
                     let dist_home = cur.wrapping_sub(home) & mask;
                     if dist_home >= dist_empty {
-                        write_volatile(base.add(empty), item);
+                        core::ptr::write(base.add(empty), item);
                         empty = cur;
                     }
                     cur = (cur + 1) & mask;
                 }
-                write_volatile(
+                core::ptr::write(
                     base.add(empty),
                     LedgerEntry {
                         ptr: core::ptr::null_mut(),
@@ -773,6 +766,7 @@ pub use text_case::{ac_rt_own_lower, ac_rt_own_upper};
 
 /// Runtime probes default to resource diagnostics. A PE run can turn those
 /// diagnostics off in its startup environment before the first operation.
+#[inline(always)]
 pub fn resource_diagnostics_enabled() -> bool {
     match RESOURCE_DIAGNOSTICS.load(AtomicOrdering::Relaxed) {
         1 => true,
@@ -798,15 +792,20 @@ pub fn resource_diagnostics_enabled() -> bool {
     }
 }
 
+#[inline(always)]
 fn emit_line(f: impl FnOnce(&mut Line)) {
+    if !TRACE_ON.load(AtomicOrdering::Acquire) {
+        return;
+    }
     let mut line = Line::new();
     f(&mut line);
     line.b(b'\n');
     line.emit();
 }
 
+#[inline(always)]
 fn trace_line(f: impl FnOnce(&mut Line)) {
-    if !TRACE_OPS.load(AtomicOrdering::SeqCst) {
+    if !TRACE_ON.load(AtomicOrdering::Acquire) || !TRACE_OPS.load(AtomicOrdering::Acquire) {
         return;
     }
     if resource_diagnostics_enabled() {
@@ -1021,16 +1020,9 @@ pub extern "system" fn ac_rt_own_concat(
             core::ptr::null_mut()
         }
         Ok((p, id)) => {
-            let mut w = 0usize;
-            for i in 0..a_len as usize {
-                let byte = unsafe { read_volatile(a_ptr.add(i)) };
-                unsafe { write_volatile(p.add(w), byte) };
-                w += 1;
-            }
-            for i in 0..b_len as usize {
-                let byte = unsafe { read_volatile(b_ptr.add(i)) };
-                unsafe { write_volatile(p.add(w), byte) };
-                w += 1;
+            unsafe {
+                freestanding_memory::memcpy(p.cast(), a_ptr.cast(), a_len as usize);
+                freestanding_memory::memcpy(p.add(a_len as usize).cast(), b_ptr.cast(), b_len as usize);
             }
             trace_line(|l| {
                 l.s("CONCAT id=");
@@ -1278,10 +1270,22 @@ pub extern "system" fn ac_rt_own_from_lit(
 fn utf8_check(ptr: *const u8, len: u32) -> Result<u32, ()> {
     let mut pos: u32 = 0;
     let mut scalars: u32 = 0;
+    while pos + 8 <= len {
+        let chunk = unsafe { ptr.add(pos as usize).cast::<u64>().read_unaligned() };
+        if (chunk & 0x8080_8080_8080_8080) != 0 {
+            break;
+        }
+        pos += 8;
+        scalars += 8;
+    }
     while pos < len {
-        let b0 = unsafe { read_volatile(ptr.add(pos as usize)) };
+        let b0 = unsafe { *ptr.add(pos as usize) };
+        if b0 <= 0x7F {
+            pos += 1;
+            scalars += 1;
+            continue;
+        }
         let (seq, ok): (u32, bool) = match b0 {
-            0x00..=0x7F => (1, true),
             0xC2..=0xDF => (2, true),
             0xE0..=0xEF => (3, true),
             0xF0..=0xF4 => (4, true),
@@ -1293,15 +1297,14 @@ fn utf8_check(ptr: *const u8, len: u32) -> Result<u32, ()> {
         // Validate continuation bytes and the tight ranges that reject
         // overlong encodings, surrogates and > U+10FFFF.
         let cont = |i: u32| -> bool {
-            let b = unsafe { read_volatile(ptr.add((pos + i) as usize)) };
+            let b = unsafe { *ptr.add((pos + i) as usize) };
             (0x80..=0xBF).contains(&b)
         };
         let b1_in = |lo: u8, hi: u8| -> bool {
-            let b = unsafe { read_volatile(ptr.add((pos + 1) as usize)) };
+            let b = unsafe { *ptr.add((pos + 1) as usize) };
             (lo..=hi).contains(&b)
         };
         let strict = match b0 {
-            0x00..=0x7F => true,
             0xC2..=0xDF => cont(1),
             0xE0 => b1_in(0xA0, 0xBF) && cont(2),
             0xE1..=0xEC => cont(1) && cont(2),
@@ -1327,10 +1330,13 @@ fn utf8_scalar_at(ptr: *const u8, len: u32, idx: u32) -> Result<(u32, u32), i32>
     if idx >= scalars {
         return Err(ERR_RANGE_OOB);
     }
+    if scalars == len {
+        return Ok((idx, unsafe { *ptr.add(idx as usize) } as u32));
+    }
     let mut pos: u32 = 0;
     let mut sc: u32 = 0;
     while pos < len {
-        let b0 = unsafe { read_volatile(ptr.add(pos as usize)) };
+        let b0 = unsafe { *ptr.add(pos as usize) };
         let seq: u32 = match b0 {
             0x00..=0x7F => 1,
             0xC2..=0xDF => 2,
@@ -1341,18 +1347,18 @@ fn utf8_scalar_at(ptr: *const u8, len: u32, idx: u32) -> Result<(u32, u32), i32>
             let value: u32 = match seq {
                 1 => b0 as u32,
                 2 => {
-                    let b1 = unsafe { read_volatile(ptr.add((pos + 1) as usize)) } as u32;
+                    let b1 = unsafe { *ptr.add((pos + 1) as usize) } as u32;
                     ((b0 as u32 & 0x1F) << 6) | (b1 & 0x3F)
                 }
                 3 => {
-                    let b1 = unsafe { read_volatile(ptr.add((pos + 1) as usize)) } as u32;
-                    let b2 = unsafe { read_volatile(ptr.add((pos + 2) as usize)) } as u32;
+                    let b1 = unsafe { *ptr.add((pos + 1) as usize) } as u32;
+                    let b2 = unsafe { *ptr.add((pos + 2) as usize) } as u32;
                     ((b0 as u32 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
                 }
                 _ => {
-                    let b1 = unsafe { read_volatile(ptr.add((pos + 1) as usize)) } as u32;
-                    let b2 = unsafe { read_volatile(ptr.add((pos + 2) as usize)) } as u32;
-                    let b3 = unsafe { read_volatile(ptr.add((pos + 3) as usize)) } as u32;
+                    let b1 = unsafe { *ptr.add((pos + 1) as usize) } as u32;
+                    let b2 = unsafe { *ptr.add((pos + 2) as usize) } as u32;
+                    let b3 = unsafe { *ptr.add((pos + 3) as usize) } as u32;
                     ((b0 as u32 & 0x07) << 18)
                         | ((b1 & 0x3F) << 12)
                         | ((b2 & 0x3F) << 6)
@@ -1529,24 +1535,36 @@ pub extern "system" fn ac_rt_text_slice(
         unsafe { write_volatile(out_len, ERR_RANGE_OOB) };
         return core::ptr::null();
     }
-    let start_off = if start as u32 == scalars {
-        len as u32
+    let (start_off, byte_len) = if scalars == len as u32 {
+        (start as u32, (end - start) as u32)
     } else {
-        utf8_scalar_at(ptr, len as u32, start as u32)
-            .map(|(off, _)| off)
-            .unwrap_or(len as u32)
-    };
-    let byte_len = if start == end {
-        0
-    } else {
-        let end_off = if end as u32 == scalars {
-            len as u32
+        let mut pos: u32 = 0;
+        let mut sc: u32 = 0;
+        let mut s_off = len as u32;
+        let mut e_off = len as u32;
+        while sc <= end as u32 && pos < len as u32 {
+            if sc == start as u32 {
+                s_off = pos;
+            }
+            if sc == end as u32 {
+                e_off = pos;
+                break;
+            }
+            let b0 = unsafe { *ptr.add(pos as usize) };
+            let seq: u32 = match b0 {
+                0x00..=0x7F => 1,
+                0xC2..=0xDF => 2,
+                0xE0..=0xEF => 3,
+                _ => 4,
+            };
+            pos += seq;
+            sc += 1;
+        }
+        if start == end {
+            (s_off, 0)
         } else {
-            utf8_scalar_at(ptr, len as u32, end as u32)
-                .map(|(off, _)| off)
-                .unwrap_or(len as u32)
-        };
-        end_off - start_off
+            (s_off, e_off - s_off)
+        }
     };
     trace_line(|l| {
         l.s("SLICE s=");
@@ -1771,14 +1789,10 @@ pub extern "system" fn ac_rt_text_eq(
     if a_len != b_len {
         return 0;
     }
-    for i in 0..a_len as usize {
-        let x = unsafe { read_volatile(a_ptr.add(i)) };
-        let y = unsafe { read_volatile(b_ptr.add(i)) };
-        if x != y {
-            return 0;
-        }
+    if a_len == 0 || a_ptr == b_ptr {
+        return 1;
     }
-    1
+    i32::from(unsafe { freestanding_memory::memcmp(a_ptr.cast(), b_ptr.cast(), a_len as usize) } == 0)
 }
 
 #[no_mangle]

@@ -35,7 +35,6 @@ extern "system" {
     #[cfg(not(feature = "in-process"))]
     fn ExitProcess(code: u32) -> !;
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
-    fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -276,7 +275,7 @@ static mut WORK: u64 = 0;
 static mut CANCEL_AFTER: u64 = u64::MAX;
 
 unsafe extern "system" fn text_alloc(bytes: usize) -> *mut core::ffi::c_void {
-    arena::allocate(bytes).cast()
+    arena::allocate_uninit(bytes).cast()
 }
 unsafe extern "system" fn text_free(p: *mut core::ffi::c_void) -> i32 {
     arena::release(p.cast()) as i32
@@ -289,8 +288,18 @@ unsafe extern "system" fn poll(work: u64) -> i32 {
         0
     }
 }
+#[inline(always)]
 fn ensure_allocator() -> Result<(), i32> {
     physical::begin();
+    if unsafe { INSTALLED } {
+        return Ok(());
+    }
+    ensure_allocator_cold()
+}
+
+#[cold]
+#[inline(never)]
+fn ensure_allocator_cold() -> Result<(), i32> {
     unsafe {
         if !INSTALLED {
             if ac_text_runtime::ac_rt_install_allocator(
@@ -442,15 +451,24 @@ struct State {
     /// PLAN-923: the place-token registry (arena-backed, S8 seam).
     place_head: *mut PlaceToken,
     next_place_id: u64,
-    /// Open-addressed hash set mirroring `head` for O(1) handle lookup.
-    node_table: *mut *mut Node,
-    node_cap: usize,
+    /// Open-addressed live-node bitmap indexed by arena offset (16-byte slots).
+    node_bitmap: *mut u64,
+    node_bitmap_committed: usize,
+    node_bitmap_reserved: usize,
     node_count: usize,
+    /// Pre-zeroed LIFO slab for hosted-mode frames.
+    frame_slab: *mut u8,
+    frame_slab_cap: usize,
+    frame_slab_top: usize,
+    /// LIFO pool of fixed-size `Node` headers in hosted mode.
+    node_pool: [*mut Node; NODE_POOL_CAP],
+    node_pool_len: usize,
     /// PLAN-1164: per-request language-lane nonce (0 outside language lane).
     lang_nonce: u64,
     /// PLAN-1164: last runtime trap kind for `-30`/`-31` disambiguation.
     last_trap_kind: u32,
 }
+const NODE_POOL_CAP: usize = 64;
 static mut STATE: State = State {
     head: null_mut(),
     frame: null_mut(),
@@ -476,16 +494,24 @@ static mut STATE: State = State {
     frame_seq: 0,
     place_head: null_mut(),
     next_place_id: 0,
-    node_table: null_mut(),
-    node_cap: 0,
+    node_bitmap: null_mut(),
+    node_bitmap_committed: 0,
+    node_bitmap_reserved: 0,
     node_count: 0,
+    frame_slab: null_mut(),
+    frame_slab_cap: 0,
+    frame_slab_top: 0,
+    node_pool: [null_mut(); NODE_POOL_CAP],
+    node_pool_len: 0,
     lang_nonce: 0,
     last_trap_kind: TRAP_KIND_NONE,
 };
+#[inline(always)]
 fn state() -> &'static mut State {
     unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
 }
 
+#[inline(always)]
 fn precheck(bytes: usize, guest: usize) -> Result<(), i32> {
     let s = state();
     if s.managed
@@ -501,18 +527,20 @@ fn precheck(bytes: usize, guest: usize) -> Result<(), i32> {
     }
     Ok(())
 }
+#[inline(always)]
 fn charge(bytes: usize, guest: usize) {
     let s = state();
     s.managed += bytes;
     s.guest += guest;
     s.peak = s.peak.max(s.managed);
 }
+#[inline(always)]
 fn uncharge(bytes: usize, guest: usize) {
     let s = state();
     s.managed -= bytes;
     s.guest -= guest;
 }
-fn allocate(bytes: usize, seam: u32) -> Result<*mut u8, i32> {
+fn allocate_inner(bytes: usize, seam: u32, zero: bool) -> Result<*mut u8, i32> {
     ensure_allocator()?;
     let s = state();
     s.attempts += 1;
@@ -532,12 +560,26 @@ fn allocate(bytes: usize, seam: u32) -> Result<*mut u8, i32> {
         line(b"MN-COLL-INJECT nth=", s.fail_nth);
         return Err(INJECTED);
     }
-    let p = unsafe { arena::allocate(bytes) };
+    let p = unsafe {
+        if zero {
+            arena::allocate(bytes)
+        } else {
+            arena::allocate_uninit(bytes)
+        }
+    };
     if p.is_null() {
         Err(RESOURCE)
     } else {
         Ok(p)
     }
+}
+#[inline(always)]
+fn allocate(bytes: usize, seam: u32) -> Result<*mut u8, i32> {
+    allocate_inner(bytes, seam, true)
+}
+#[inline(always)]
+fn allocate_uninit(bytes: usize, seam: u32) -> Result<*mut u8, i32> {
+    allocate_inner(bytes, seam, false)
 }
 unsafe fn free(p: *mut u8) -> bool {
     if !p.is_null() {
@@ -742,7 +784,18 @@ pub extern "system" fn mn_coll_console_char(stream: i32, ch: i32) -> i32 {
     0
 }
 
+#[inline(always)]
 fn evt(segs: &[Seg]) -> bool {
+    let s = state();
+    if !s.observe || s.ev_capped {
+        return true;
+    }
+    evt_slow(segs)
+}
+
+#[cold]
+#[inline(never)]
+fn evt_slow(segs: &[Seg]) -> bool {
     let s = state();
     if !s.observe || s.ev_capped {
         return true;
@@ -770,13 +823,17 @@ fn evt(segs: &[Seg]) -> bool {
     true
 }
 
+const FRAME_HEAP_FLAG: usize = 1usize << (usize::BITS - 1);
+const FRAME_SLAB_FLAG: usize = 1usize << (usize::BITS - 2);
+const FRAME_COUNT_MASK: usize = !(FRAME_HEAP_FLAG | FRAME_SLAB_FLAG);
+const FRAME_SLAB_BYTES: usize = 4 << 20;
+
 /// The frame/slot a cell lives in (NO_SLOT when node-internal).
 unsafe fn locate(c: *const Cell) -> (u64, u32) {
-    let heap_flag = 1usize << (usize::BITS - 1);
     let mut f = state().frame;
     while !f.is_null() {
         let base = (*f).cells;
-        let count = (*f).count & !heap_flag;
+        let count = (*f).count & FRAME_COUNT_MASK;
         let off = (c as usize).saturating_sub(base as usize) / core::mem::size_of::<Cell>();
         if (c as usize) >= base as usize && off < count {
             return ((*f).seq, off as u32);
@@ -805,17 +862,22 @@ unsafe fn cell_owner_id(cell: Cell) -> Option<(*mut Node, u64)> {
 }
 
 /// own event for the value now held by cell `c`.
+#[inline(always)]
 unsafe fn ev_own(c: *const Cell, received: bool) {
-    let s = state();
-    if !s.observe {
-        return;
+    if state().observe {
+        ev_own_slow(c, received);
     }
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn ev_own_slow(c: *const Cell, received: bool) {
     let Some((p, id)) = cell_owner_id(read(c as *mut Cell)) else {
         return;
     };
     let (fr, slot) = locate(c);
     let via: &'static [u8] = if received { b"received" } else { b"created" };
-    if !evt(&[
+    if !evt_slow(&[
         Seg::B(b" act=own kind="),
         Seg::B(kind_word((*p).kind)),
         Seg::B(b" id="),
@@ -834,16 +896,21 @@ unsafe fn ev_own(c: *const Cell, received: bool) {
 }
 
 /// disown event for the value leaving cell `c`.
+#[inline(always)]
 unsafe fn ev_disown(c: *const Cell, via: &'static [u8]) {
-    let s = state();
-    if !s.observe {
-        return;
+    if state().observe {
+        ev_disown_slow(c, via);
     }
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn ev_disown_slow(c: *const Cell, via: &'static [u8]) {
     let Some((p, id)) = cell_owner_id(read(c as *mut Cell)) else {
         return;
     };
     let (fr, slot) = locate(c);
-    if !evt(&[
+    if !evt_slow(&[
         Seg::B(b" act=disown kind="),
         Seg::B(kind_word((*p).kind)),
         Seg::B(b" id="),
@@ -862,12 +929,17 @@ unsafe fn ev_disown(c: *const Cell, via: &'static [u8]) {
 }
 
 /// free fact for a destroyed node (the destruction order IS the free order).
+#[inline(always)]
 unsafe fn ev_free(id: u64, bytes: usize) {
-    let s = state();
-    if !s.observe {
-        return;
+    if state().observe {
+        ev_free_slow(id, bytes);
     }
-    if !evt(&[
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn ev_free_slow(id: u64, bytes: usize) {
+    if !evt_slow(&[
         Seg::B(b" act=free id="),
         Seg::N(id),
         Seg::B(b" bytes="),
@@ -877,124 +949,109 @@ unsafe fn ev_free(id: u64, bytes: usize) {
     }
 }
 
-#[inline]
-fn node_slot_hash(ptr: usize) -> usize {
-    let mut x = (ptr >> 4) as u64;
-    x = x.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    (x ^ (x >> 32)) as usize
+#[cfg(windows)]
+unsafe fn bitmap_reserve(bytes: usize) -> *mut u8 {
+    VirtualAlloc(null_mut(), bytes, 0x2000, 4)
 }
 
-unsafe fn node_table_grow() {
-    let s = state();
-    let old_table = s.node_table;
-    let old_cap = s.node_cap;
-    let new_cap = if old_cap == 0 { 2048 } else { old_cap * 2 };
-    let bytes = new_cap * core::mem::size_of::<*mut Node>();
-    #[cfg(windows)]
-    let raw = VirtualAlloc(null_mut(), bytes, 0x3000, 4);
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let raw = {
-        let r = linux_os::mmap(0, bytes, 3, 0x22);
-        if (-4095..=-1).contains(&r) {
-            null_mut()
-        } else {
-            r as *mut u8
-        }
-    };
-    if raw.is_null() {
-        mn_coll_abort(RESOURCE);
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn bitmap_reserve(bytes: usize) -> *mut u8 {
+    let r = linux_os::mmap(0, bytes, 0, 0x22);
+    if linux_os::is_errno(r) {
+        null_mut()
+    } else {
+        r as *mut u8
     }
-    let new_table = raw.cast::<*mut Node>();
-    let mask = new_cap - 1;
-    if !old_table.is_null() {
-        for i in 0..old_cap {
-            let p = *old_table.add(i);
-            if !p.is_null() {
-                let mut idx = node_slot_hash(p as usize) & mask;
-                while !(*new_table.add(idx)).is_null() {
-                    idx = (idx + 1) & mask;
-                }
-                *new_table.add(idx) = p;
-            }
-        }
-        #[cfg(windows)]
-        VirtualFree(old_table.cast(), 0, 0x8000);
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        {
-            let old_bytes = old_cap * core::mem::size_of::<*mut Node>();
-            let _ = linux_os::munmap(old_table as usize, old_bytes);
-        }
+}
+
+#[cfg(windows)]
+unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
+    VirtualAlloc(addr, bytes, 0x1000, 4)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
+    if linux_os::mprotect(addr as usize, bytes, 3) == 0 {
+        addr
+    } else {
+        null_mut()
     }
-    s.node_table = new_table;
-    s.node_cap = new_cap;
 }
 
 unsafe fn node_table_insert(p: *mut Node) {
     let s = state();
-    if s.node_cap == 0 || (s.node_count + 1) * 2 > s.node_cap {
-        node_table_grow();
+    if s.node_bitmap.is_null() {
+        let max_bytes = ((arena::reserve_limit() >> 7) + 4095) & !4095;
+        let raw = bitmap_reserve(max_bytes);
+        if raw.is_null() {
+            mn_coll_abort(RESOURCE);
+        }
+        s.node_bitmap = raw.cast::<u64>();
+        s.node_bitmap_reserved = max_bytes;
     }
-    let mask = s.node_cap - 1;
-    let mut idx = node_slot_hash(p as usize) & mask;
-    while !(*s.node_table.add(idx)).is_null() {
-        idx = (idx + 1) & mask;
+    let off = (p as usize) - arena::base_addr();
+    let word = off >> 10;
+    let need_bytes = (((word + 1) << 3) + 4095) & !4095;
+    if need_bytes > s.node_bitmap_committed {
+        if need_bytes > s.node_bitmap_reserved {
+            mn_coll_abort(RESOURCE);
+        }
+        let fresh = bitmap_commit(
+            s.node_bitmap.cast::<u8>().add(s.node_bitmap_committed),
+            need_bytes - s.node_bitmap_committed,
+        );
+        if fresh.is_null() {
+            mn_coll_abort(RESOURCE);
+        }
+        s.node_bitmap_committed = need_bytes;
     }
-    *s.node_table.add(idx) = p;
+    *s.node_bitmap.add(word) |= 1u64 << ((off >> 4) & 63);
     s.node_count += 1;
 }
 
+#[inline(always)]
 unsafe fn node_table_remove(p: *mut Node) {
     let s = state();
-    if s.node_table.is_null() || s.node_cap == 0 {
+    let base = arena::base_addr();
+    if s.node_bitmap.is_null() || base == 0 {
         return;
     }
-    let mask = s.node_cap - 1;
-    let mut idx = node_slot_hash(p as usize) & mask;
-    while !(*s.node_table.add(idx)).is_null() {
-        if *s.node_table.add(idx) == p {
-            let mut empty = idx;
-            let mut cur = (idx + 1) & mask;
-            while !(*s.node_table.add(cur)).is_null() {
-                let item = *s.node_table.add(cur);
-                let home = node_slot_hash(item as usize) & mask;
-                let dist_empty = cur.wrapping_sub(empty) & mask;
-                let dist_home = cur.wrapping_sub(home) & mask;
-                if dist_home >= dist_empty {
-                    *s.node_table.add(empty) = item;
-                    empty = cur;
-                }
-                cur = (cur + 1) & mask;
-            }
-            *s.node_table.add(empty) = null_mut();
+    let off = (p as usize).wrapping_sub(base);
+    let word = off >> 10;
+    if ((word + 1) << 3) <= s.node_bitmap_committed {
+        let mask = 1u64 << ((off >> 4) & 63);
+        let entry = s.node_bitmap.add(word);
+        if (*entry & mask) != 0 {
+            *entry &= !mask;
             s.node_count -= 1;
-            return;
         }
-        idx = (idx + 1) & mask;
     }
 }
 
 /// Registry lookup precedes any dereference of a claimed node handle.
+#[inline(always)]
 fn node(bits: u64) -> Result<*mut Node, i32> {
-    let s = state();
-    if bits == 0 || (bits & 15) != 0 || s.node_table.is_null() {
+    if bits == 0 || (bits & 15) != 0 {
         return Err(INVALID);
     }
-    let target = bits as *mut Node;
-    let mask = s.node_cap - 1;
-    let mut idx = node_slot_hash(bits as usize) & mask;
-    unsafe {
-        loop {
-            let entry = *s.node_table.add(idx);
-            if entry.is_null() {
-                return Err(INVALID);
-            }
-            if entry == target {
-                return Ok(target);
-            }
-            idx = (idx + 1) & mask;
-        }
+    let base = arena::base_addr();
+    let off = (bits as usize).wrapping_sub(base);
+    if base == 0 || off < arena::HEADER || off >= arena::used_bytes() {
+        return Err(INVALID);
+    }
+    let s = state();
+    let word = off >> 10;
+    if ((word + 1) << 3) > s.node_bitmap_committed {
+        return Err(INVALID);
+    }
+    let bit = 1u64 << ((off >> 4) & 63);
+    if unsafe { (*s.node_bitmap.add(word) & bit) != 0 } {
+        Ok(bits as *mut Node)
+    } else {
+        Err(INVALID)
     }
 }
+#[inline(always)]
 fn of_kind(bits: u64, kind: u32) -> Result<*mut Node, i32> {
     let p = node(bits)?;
     if unsafe { (*p).kind } != kind {
@@ -1002,6 +1059,12 @@ fn of_kind(bits: u64, kind: u32) -> Result<*mut Node, i32> {
     } else {
         Ok(p)
     }
+}
+#[cold]
+#[inline(never)]
+fn coll_type_refuse(code: u64) -> i32 {
+    line(b"MN-COLL-TYPE refusal=", code);
+    INVALID
 }
 /// Descriptor words are constants emitted only after shared verification and
 /// native layout admission. Never interpret a caller-provided descriptor pointer.
@@ -1018,38 +1081,40 @@ pub unsafe extern "system" fn mn_coll_type(
     mode: u32,
 ) -> i32 {
     let Ok(p) = of_kind(bits, kind) else {
-        line(b"MN-COLL-TYPE refusal=", 1);
-        return INVALID;
+        return coll_type_refuse(1);
     };
     if mode > 1 || !matches!(kind, TEXT | RECORD | LIST | TAGGED | DYNAMIC | OBJECT) {
-        line(b"MN-COLL-TYPE refusal=", 2);
-        return INVALID;
+        return coll_type_refuse(2);
     }
     if (kind == RECORD && (*p).len != arity as usize)
         || (kind == LIST && arity != 1)
         || (kind == TAGGED && (*p).disc >= arity)
         || (matches!(kind, TEXT | DYNAMIC | OBJECT) && arity != 0)
     {
-        line(b"MN-COLL-TYPE refusal=", 3);
-        return INVALID;
+        return coll_type_refuse(3);
     }
-    let fp = [a, b, c, d];
     if (*p).type_bound {
-        if (*p).type_fp == fp {
+        let diff = ((*p).type_fp[0] ^ a)
+            | ((*p).type_fp[1] ^ b)
+            | ((*p).type_fp[2] ^ c)
+            | ((*p).type_fp[3] ^ d);
+        if diff == 0 {
             0
         } else {
-            line(b"MN-COLL-TYPE refusal=", 4);
-            INVALID
+            coll_type_refuse(4)
         }
     } else if mode == 1 {
-        (*p).type_fp = fp;
+        (*p).type_fp[0] = a;
+        (*p).type_fp[1] = b;
+        (*p).type_fp[2] = c;
+        (*p).type_fp[3] = d;
         (*p).type_bound = true;
         0
     } else {
-        line(b"MN-COLL-TYPE refusal=", 5);
-        INVALID
+        coll_type_refuse(5)
     }
 }
+#[inline(always)]
 fn retain(c: Cell) -> Result<(), i32> {
     if c.owned > 1 {
         return Err(INVALID);
@@ -1063,6 +1128,7 @@ fn retain(c: Cell) -> Result<(), i32> {
     Ok(())
 }
 
+#[inline(always)]
 fn validate(c: Cell) -> Result<(), i32> {
     match c.owned {
         0 => Ok(()),
@@ -1073,14 +1139,33 @@ fn validate(c: Cell) -> Result<(), i32> {
 
 /// Intrusive work stack: destruction never recurses or allocates. Nodes are
 /// detached once when their last reference disappears, before traversing children.
+#[inline(always)]
 fn release(c: Cell) {
     if c.owned == 0 || c.bits == 0 {
         return;
     }
+    release_slow(c);
+}
+
+#[inline(never)]
+fn release_slow(c: Cell) {
     // PLAN-923: a place-token slot retires its token (never a node).
     if c.owned == PLACE_MARK {
         release_place(c.bits as *mut PlaceToken);
         return;
+    }
+    if c.owned == 1 {
+        let Ok(p) = node(c.bits) else {
+            state().invalid += 1;
+            return;
+        };
+        let r = unsafe { (*p).refs };
+        if r > 1 {
+            unsafe {
+                (*p).refs = r - 1;
+            }
+            return;
+        }
     }
     let mut stack = null_mut();
     unsafe {
@@ -1172,31 +1257,55 @@ unsafe fn drain_drop_stack(stack: &mut *mut Node) {
                 state().invalid += 1;
             }
         }
-        if matches!((*p).kind, DYNAMIC | OBJECT) {
+        let kind = (*p).kind;
+        if matches!(kind, DYNAMIC | OBJECT) {
             state().graph_cells -= 1;
         }
         let gone_id = (*p).id;
         let gone_bytes = (*p).bytes;
         uncharge((*p).bytes, (*p).guest);
-        free(p.cast());
+        if kind != CLOSURE
+            && arena::is_hosted_untightened()
+            && state().fail_nth == 0
+            && state().fail_seam == 0
+            && state().node_pool_len < NODE_POOL_CAP
+        {
+            let s = state();
+            s.node_pool[s.node_pool_len] = p;
+            s.node_pool_len += 1;
+        } else {
+            free(p.cast());
+        }
         state().nodes -= 1;
         state().frees += 1;
         ev_free(gone_id, gone_bytes);
     }
 }
+#[inline(always)]
 unsafe fn clear(c: *mut Cell) {
     clear_via(c, b"dropped");
 }
+#[inline(always)]
 unsafe fn clear_via(c: *mut Cell, via: &'static [u8]) {
     ev_disown(c, via);
     let old = read(c);
     write(c, EMPTY);
     release(old);
 }
+#[inline(always)]
 unsafe fn commit(dst: *mut Cell, c: Cell) {
-    clear_via(dst, b"replaced");
-    write(dst, c);
+    if !state().observe {
+        let old = read(dst);
+        write(dst, c);
+        if old.owned != 0 && old.bits != 0 {
+            release_slow(old);
+        }
+    } else {
+        clear_via(dst, b"replaced");
+        write(dst, c);
+    }
 }
+#[inline(always)]
 unsafe fn take(c: *mut Cell) -> Cell {
     let value = read(c);
     if value.owned != 0 {
@@ -1229,7 +1338,17 @@ fn new_node(kind: u32, cap: usize, guest: usize) -> Result<*mut Node, i32> {
         .and_then(|n| n.checked_add(if kind == TEXT { guest } else { 0 }))
         .ok_or(RESOURCE)?;
     precheck(bytes, guest)?;
-    let p = allocate(core::mem::size_of::<Node>(), SEAM_NODE)?.cast::<Node>();
+    let p = if arena::is_hosted_untightened()
+        && state().fail_nth == 0
+        && state().fail_seam == 0
+        && state().node_pool_len > 0
+    {
+        let s = state();
+        s.node_pool_len -= 1;
+        s.node_pool[s.node_pool_len]
+    } else {
+        allocate_uninit(core::mem::size_of::<Node>(), SEAM_NODE)?.cast::<Node>()
+    };
     let (data, gens) = if cell_bytes + gens_bytes == 0 {
         (null_mut(), null_mut())
     } else {
@@ -1295,12 +1414,14 @@ fn new_node(kind: u32, cap: usize, guest: usize) -> Result<*mut Node, i32> {
     charge(bytes, guest);
     Ok(p)
 }
+#[inline(always)]
 fn owner(p: *mut Node) -> Cell {
     Cell {
         bits: p as u64,
         owned: 1,
     }
 }
+#[inline(always)]
 fn status(r: Result<(), i32>) -> i32 {
     match r {
         Ok(()) => {
@@ -1342,7 +1463,7 @@ unsafe fn enter_frame(f: *mut Frame, cells: *mut Cell, count: u64, heap_reserved
                 cells,
                 count: count as usize
                     | if heap_reserved {
-                        1usize << (usize::BITS - 1)
+                        FRAME_HEAP_FLAG
                     } else {
                         0
                     },
@@ -1363,29 +1484,105 @@ pub unsafe extern "system" fn mn_coll_frame_leave(f: *mut Frame) -> i32 {
     if state().frame != f {
         return INVALID;
     }
-    let heap_flag = 1usize << (usize::BITS - 1);
-    let count = (*f).count & !heap_flag;
+    let flags = (*f).count & (FRAME_HEAP_FLAG | FRAME_SLAB_FLAG);
+    let count = (*f).count & FRAME_COUNT_MASK;
     // PLAN-919: the sweep releases each owned slot in REVERSE slot order
     // (the emitted disowns carry the actual order); the frame-leave event
     // closes the activation.
-    for i in (0..count).rev() {
-        clear_via((*f).cells.add(i), b"swept");
+    let cells = (*f).cells;
+    if !state().observe {
+        if (flags & FRAME_SLAB_FLAG) != 0 {
+            for i in (0..count).rev() {
+                let c = cells.add(i);
+                let owned = (*c).owned;
+                if owned != 0 {
+                    let old = read(c);
+                    write(c, EMPTY);
+                    if old.bits != 0 {
+                        if owned == 1 {
+                            if let Ok(p) = node(old.bits) {
+                                let r = (*p).refs;
+                                if r > 1 {
+                                    (*p).refs = r - 1;
+                                    continue;
+                                }
+                            }
+                        }
+                        release_slow(old);
+                    }
+                }
+            }
+            #[cfg(target_arch = "x86_64")]
+            if count != 0 {
+                let d = cells.cast::<u64>();
+                let qwords = count * 2;
+                core::arch::asm!(
+                    "rep stosq",
+                    inout("rdi") d => _,
+                    inout("rcx") qwords => _,
+                    in("rax") 0u64,
+                    options(nostack, preserves_flags),
+                );
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            for i in 0..count {
+                write(cells.add(i), EMPTY);
+            }
+        } else {
+            for i in (0..count).rev() {
+                let c = cells.add(i);
+                let old = read(c);
+                if old.owned != 0 {
+                    write(c, EMPTY);
+                    if old.bits != 0 {
+                        if old.owned == 1 {
+                            if let Ok(p) = node(old.bits) {
+                                let r = (*p).refs;
+                                if r > 1 {
+                                    (*p).refs = r - 1;
+                                    continue;
+                                }
+                            }
+                        }
+                        release_slow(old);
+                    }
+                } else if old.bits != 0 {
+                    write(c, EMPTY);
+                }
+            }
+        }
+    } else {
+        for i in (0..count).rev() {
+            clear_via(cells.add(i), b"swept");
+        }
     }
     let left_seq = (*f).seq;
     if !evt(&[Seg::B(b" act=frame-leave frame="), Seg::N(left_seq)]) {
         mn_coll_abort(RESOURCE);
     }
-    if (*f).count & heap_flag != 0 {
+    if (flags & FRAME_SLAB_FLAG) != 0 {
+        state().frame_slab_top = ((*f).cells as usize) - (state().frame_slab as usize);
+        arena::release_external(core::mem::size_of::<Frame>());
+    } else if (flags & FRAME_HEAP_FLAG) != 0 {
         free((*f).cells.cast());
-    }
-    arena::release_external(if (*f).count & heap_flag != 0 {
-        core::mem::size_of::<Frame>()
+        arena::release_external(core::mem::size_of::<Frame>());
     } else {
-        (*f).charge
-    });
+        arena::release_external((*f).charge);
+    }
     state().frame = (*f).prev;
     uncharge((*f).charge, 0);
     if state().frame.is_null() {
+        let s = state();
+        while s.node_pool_len > 0 {
+            s.node_pool_len -= 1;
+            free(s.node_pool[s.node_pool_len].cast());
+        }
+        if !s.frame_slab.is_null() && s.frame_slab_top == 0 {
+            let slab = s.frame_slab;
+            s.frame_slab = null_mut();
+            s.frame_slab_cap = 0;
+            free(slab);
+        }
         // Refused while a leaked text owner exists; parent observations catch it.
         ac_text_runtime::ac_rt_release_idle_metadata();
     }
@@ -1404,6 +1601,60 @@ pub unsafe extern "system" fn mn_coll_frame_open(f: *mut Frame, count: u64) -> *
     };
     if precheck(total, 0).is_err() {
         return null_mut();
+    }
+    if arena::is_hosted_untightened()
+        && state().fail_nth == 0
+        && state().fail_seam == 0
+        && bytes <= FRAME_SLAB_BYTES
+    {
+        let s = state();
+        if s.frame_slab.is_null() && ensure_allocator().is_ok() {
+            let slab = arena::allocate(FRAME_SLAB_BYTES);
+            if !slab.is_null() {
+                s.frame_slab = slab;
+                s.frame_slab_cap = FRAME_SLAB_BYTES;
+                s.frame_slab_top = 0;
+            }
+        }
+        let lifo_ok = !s.frame_slab.is_null()
+            && s.frame_slab_top + bytes <= s.frame_slab_cap
+            && (s.frame.is_null()
+                || (((*s.frame).count & FRAME_SLAB_FLAG) != 0
+                    && (*s.frame)
+                        .cells
+                        .cast::<u8>()
+                        .add(((*s.frame).count & FRAME_COUNT_MASK) * 16)
+                        == s.frame_slab.add(s.frame_slab_top)));
+        if lifo_ok {
+            let header = core::mem::size_of::<Frame>();
+            if !arena::hold_external(header) {
+                return null_mut();
+            }
+            let cells = s.frame_slab.add(s.frame_slab_top);
+            s.frame_slab_top += bytes;
+            s.frame_seq += 1;
+            let seq = s.frame_seq;
+            write(
+                f,
+                Frame {
+                    prev: s.frame,
+                    cells: cells.cast(),
+                    count: (count as usize) | FRAME_SLAB_FLAG,
+                    charge: total,
+                    seq,
+                },
+            );
+            s.frame = f;
+            charge(total, 0);
+            if !evt(&[Seg::B(b" act=frame-enter frame="), Seg::N(seq)]) {
+                s.frame = (*f).prev;
+                uncharge(total, 0);
+                s.frame_slab_top -= bytes;
+                arena::release_external(header);
+                return null_mut();
+            }
+            return cells.cast();
+        }
     }
     let header = core::mem::size_of::<Frame>();
     if !arena::hold_external(header) {
@@ -1450,7 +1701,30 @@ pub unsafe extern "system" fn mn_coll_share(dst: *mut Cell, src: *const Cell) ->
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_drop(c: *mut Cell) {
-    clear(c);
+    if !state().observe {
+        let old = read(c);
+        if old.owned == 0 {
+            if old.bits != 0 {
+                write(c, EMPTY);
+            }
+            return;
+        }
+        write(c, EMPTY);
+        if old.bits != 0 {
+            if old.owned == 1 {
+                if let Ok(p) = node(old.bits) {
+                    let r = (*p).refs;
+                    if r > 1 {
+                        (*p).refs = r - 1;
+                        return;
+                    }
+                }
+            }
+            release_slow(old);
+        }
+    } else {
+        clear(c);
+    }
 }
 
 // PLAN-1172 (AC-HOST B layer): list cells inside the call epoch. A
@@ -2603,15 +2877,9 @@ pub unsafe extern "system" fn mn_coll_list_insert(bits: u64, index: i32, src: *m
             precheck(new_cells + new_gens, new_cells + new_gens)?;
             let buffer = allocate(new_cells + new_gens, SEAM_GROW)?;
             charge(new_cells + new_gens, new_cells + new_gens);
-            for i in 0..(*p).len {
-                write(
-                    buffer.cast::<Cell>().add(i),
-                    read((*p).data.cast::<Cell>().add(i)),
-                );
-                write(
-                    buffer.add(new_cells).cast::<u64>().add(i),
-                    read((*p).gens.add(i)),
-                );
+            if (*p).len > 0 {
+                ac_text_runtime::memcpy(buffer.cast(), (*p).data.cast(), (*p).len * 16);
+                ac_text_runtime::memcpy(buffer.add(new_cells).cast(), (*p).gens.cast(), (*p).len * 8);
             }
             free((*p).data);
             uncharge(old_cells + old_gens, old_cells + old_gens);
@@ -3089,10 +3357,16 @@ unsafe fn value_child(node: *mut Node, index: usize) -> Cell {
 /// Use the idle intrusive link as a bounded traversal queue. No ownership
 /// changes, re-entry or allocations occur while the queue is linked. A
 /// cleanup walk clears the marks even when a lookup or cancellation fails.
+#[inline(always)]
 unsafe fn reject_value_cycle(value: Cell, target: *mut Node) -> Result<(), i32> {
     if value.owned == 0 || state().graph_cells == 0 {
         return Ok(());
     }
+    reject_value_cycle_slow(value, target)
+}
+
+#[inline(never)]
+unsafe fn reject_value_cycle_slow(value: Cell, target: *mut Node) -> Result<(), i32> {
     let head = node(value.bits)?;
     let end = core::ptr::dangling_mut::<Node>();
     (*head).drop_next = end;
