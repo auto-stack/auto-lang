@@ -342,3 +342,73 @@ fn slot_bytes_reclaimed_when_overwriting_large_slot_in_loop() {
     );
     assert!(view.contains("\"400\""), "unexpected view: {view}");
 }
+
+
+#[test]
+fn compact_live_view_framing_handles_600_row_multi_element_view() {
+    use ace_av::age_package::live_session::WidgetProgram;
+    use ace_av_core::ExecLimits;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let app_src = r#"widget App {
+    msg { Load }
+    model {
+        var rows []str = []
+    }
+    view {
+        col (style: "gap-0") {
+            for r in .rows {
+                row (style: "h-6") {
+                    container (style: "w-12") { text .rows[0] { style: "text-xs" } }
+                    row (style: "flex-1") {
+                        text "a" { style: "text-xs" }
+                        text "b" { style: "text-xs" }
+                        text "c" { style: "text-xs" }
+                    }
+                    container (style: "w-12") { text "2" { style: "text-xs" } }
+                    row (style: "flex-1") {
+                        text "x" { style: "text-xs" }
+                        text "y" { style: "text-xs" }
+                        text "z" { style: "text-xs" }
+                    }
+                }
+            }
+        }
+    }
+    on {
+        .Load -> {
+            var i int = 0
+            while i < 600 {
+                .rows.push("row")
+                i = i + 1
+            }
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let compiled = compile_age_package_widget_runtime(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("compile 600-row view test");
+    let program = WidgetProgram::prepare(&compiled, "app::app").expect("prepare");
+    let limits = ExecLimits {
+        max_steps: 60_000_000,
+        ..Default::default()
+    };
+    let session = program.open(1, &limits).expect("open session");
+    session.dispatch("Load", &[], &limits).expect("load 600 rows");
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .expect("600-row view must not exceed MAX_LIST_ELEMS");
+    assert!(!view.is_empty());
+}
