@@ -5202,7 +5202,7 @@ fn dispatch_with_host<V: ModuleView>(
                                     origin: crate::contract::LanguageErrorOrigin {
                                         kind: crate::contract::LanguageErrorKind::Explicit,
                                         span: None,
-                                    }
+                                    },
                                 },
                                 // The provider's start failed (the generated
                                 // shim reports a panic as a positive status):
@@ -5214,7 +5214,7 @@ fn dispatch_with_host<V: ModuleView>(
                                     origin: crate::contract::LanguageErrorOrigin {
                                         kind: crate::contract::LanguageErrorKind::Explicit,
                                         span: None,
-                                    }
+                                    },
                                 },
                                 Ok(_) => SchedPortState::Pending,
                                 Err(error) => SchedPortState::Failed {
@@ -5235,7 +5235,7 @@ fn dispatch_with_host<V: ModuleView>(
                                     origin: crate::contract::LanguageErrorOrigin {
                                         kind: crate::contract::LanguageErrorKind::Explicit,
                                         span: None,
-                                    }
+                                    },
                                 },
                             };
                             t.ports.push(state);
@@ -11520,7 +11520,9 @@ fn execute_scheduled(
                     let waiting: Vec<u64> = t
                         .ext_awaiting
                         .iter()
-                        .filter(|p| matches!(t.ports.get(**p as usize - 1), Some(SchedPortState::Pending)))
+                        .filter(|p| {
+                            matches!(t.ports.get(**p as usize - 1), Some(SchedPortState::Pending))
+                        })
                         .filter_map(|p| t.ext.get(p).copied())
                         .collect();
                     (t.completion.clone(), waiting)
