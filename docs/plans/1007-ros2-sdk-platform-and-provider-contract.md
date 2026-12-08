@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1007
-status: executing
+status: reviewed
 feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-09
-plan_revision: 22
-current_step: 20
+plan_revision: 23
+current_step: 22
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-09 r23（T-B03/B04/T-05完成，status→reviewed，22/24；T-B07/T-06待PLAN-1299落主与master清理）：依据用户2026-12-09对第2项真实业务的正式裁定（当前暂不接物理设备，先围绕ROS 2基础支持与常见官方示例+通用传感器二进制样本验证；目标硬件含瑞芯微**RK3588** / 地瓜**RDK S100P**；**Humble**；预算沿用通用；**Aunix**即原Autonix，基于NixOS实现底层、Auto实现桌面，安装依赖后与Ubuntu一致运行常见ROS 2软件与Auto示例即可）及第1项酌情判断，决定暂缓合入（`T-B07`/`T-06`待`PLAN-1299`先落主、`master` 19处并发会话未提交改动清理以及设计文档`76`编号消歧后执行），先在唯一worktree完成**T-B03**、**T-B04**与**T-05**全量独立复审并提交`373e152576`（`docs/design/ros2/platform-and-provider-contract.md` + `docs/design/00-intro.md`）。冻结两级支持矩阵（`x86_64` WSL Humble AV/A2R实测PASS + Aunix VM `.so` `dlopen` 2/2 PASS vs `aarch64` RK3588/RDK S100P 明确`NOT_RUN`）、通用`DP-01..08`预算（`external_c_rmw_allocs=unknown`）、Aunix安装ROS 2 Humble交`PLAN-1012`、全量负控及`1008–1012`/`1018–1019`正式交接表；`T-05`只读审计确认代码零改动（`git diff 6d8ad34fe5 -- crates/ experimental/`空）、工作区零ROS2依赖（`rg_exit=1`）、`docs/specs/ros2-sdk`零提前写入（`wt_specs=False, master_specs=False`）、`rustfmt --check`全绿（`rustfmt_exit=0`）与8文件零调试标记（`hygiene_rg_exit=1`），登记债务候选`D-1007-08..12`。Plan状态推进至`reviewed 22/24`。
 
 2026-12-09 r22（T-B01/B02/B05/B06完成，20/24）：按用户“进入Phase B”授权完成并独立复审**T-B01**（Linux自动binding/shim、目标/ABI/资源/cross-thread callback合同）、**T-B02**（零修改ACE核心下的真实Auto源码AV与A2R双后端同源一致性+Live ROS2 Humble双端实测）、**T-B05**（冻结官方示例有限输入切片，暂存SD-02：`docs/design/ros2/official-example-input.md`与`00-intro.md`）与**T-B06**（阶段切片独立复审）。分支提交：`6d8ad34fe5`（`T-B01/T-B02`合同与测试，`experimental/ace/crates/abi/{Cargo.toml,tests/p1007_phase_b_linux_contract.rs}`，Zero ACE core edits / Zero workspace Cargo injection）与`f37a6af849`（`T-B05/T-B06`有限输入文档与阶段复审收据）。实测全绿（最终编辑+`rustfmt --check`后重跑）：WSL `Ubuntu-22.04` `p1007_phase_b_linux_contract` non-ignored **2/2**（+1 ignored，2.41s，0 warnings）、live ROS2 Humble `--ignored` **1/1**（4.72s，`T-B02 ROS2 DUAL-BACKEND PARITY PASS: AV == A2R (17 lines, 64KiB/1MiB large_allocs=0, live_after=0, absent/QoS=-110 on both)`，`external_c_rmw_allocs=unknown`）、`p1007_ros2_provider --ignored` **3/3**（3.25s）、`NO_STRAY_ROS_PROCS`；Windows `ace-abi --lib` **58/58**（3.16s）、`conformance p1007_event` **14/14**（3.81s）。同时确认13个Humble `dpkg`精确版本、13份IDL实测SHA256（修正`std_msgs/msg/String.idl`笔误为`2430b9...`、闭环`turtlesim` `/clear` `/reset`=`std_srvs/srv/Empty`、消歧两份`Fibonacci`）。保留`T-B03`/`T-B04`（待用户真实传感器/设备/架构/预算/Autonix事实）、`T-B07`（待显式merge授权及`PLAN-1299`对齐）与`T-05`/`T-06`（待闭环）未勾选；未合并、未建`docs/specs/ros2-sdk/*.md`。
 
@@ -187,11 +189,11 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-B02 | B/work | B01、968/969/978等已交切片（**已验证并复审（r22，`6d8ad34fe5`）：0 ACE核心改动下 AV == A2R 17行同源一致 + 64KiB/1MiB large_allocs=0，`external_c_rmw_allocs=unknown`，live_after=0，absent/QoS=-110**） | 真实Auto源接缝与AV/A2R必要路径验证；没有能力不得补进ACE核心绕原owner | AC-02/04；V-B01 |
 | [x] T-B05 | B/work | B01/B02、A03/A07；仍需B实施授权（**已冻结并暂存SD-02（r22，`f37a6af849`）：13 dpkg+13 IDL SHA256+`std_srvs/Empty`闭环+OF/TS/DP契约；待T-B07合入；R0/真实业务分母仍pending**） | 冻结官方样例所需实验平台/公共API/SDK仓/类型/资源和ACE正式来源；形成有限输入，不等待最终设备/Autonix合同 | AC-08；实际接口/普通消费者与反例 |
 | [x] T-B06 | B/review | B05冻结提交（**已通过阶段独立复审（r22，`f37a6af849` §8）：仅限B01/B02/B05有限切片，明确不冒充T-05**） | 对该有限切片独立审查实际接口/来源/反例，保留完整R0及真实业务未决分母；不冒最终T-05完成 | AC-09；阶段revision/commit收据 |
-| [ ] T-B07 | B/merge | B06 pass及未来merge授权 | 核已审同源落主、SD-02与phase交接；保持executing/唯一树，刷新受影响身份；不归档/不删树，不冒最终T-06完成 | AC-10；下游输入来源；当前禁止 |
-| [ ] T-B03 | B/work | A02/03/04/05及B02 | 冻结最终平台/provider/API/支持拒绝集、真实任务预算与SDK仓/命令；设备或部署未验不报完整 | AC-01/03/04 |
-| [ ] T-B04 | B/work | B03 | 核全反例和Autonix真实可行性/职责组、形成1008–1012交接；未merge前仅待交付 | AC-01..04 |
-| [ ] T-05 | review | A+B work完整 | 同一树独立复审；遗漏/延期/workaround具名记债，校验SD-01与冻结来源 | AC-05 |
-| [ ] T-06 | merge | 独立pass及未来merge授权 | 核已审来源合入、规范沉淀与Plan摘要；全路径对账、guard后清理/归档 | AC-06；本轮禁止 |
+| [ ] T-B07 | B/merge | B06 pass及未来merge授权（**暂缓等待合并闸门**：待`PLAN-1299`先落主、`master` 19处脏文件清理及设计`76`编号消歧） | 核已审同源落主、SD-02与phase交接；保持executing/唯一树，刷新受影响身份；不归档/不删树，不冒最终T-06完成 | AC-10；下游输入来源；当前禁止 |
+| [x] T-B03 | B/work | A02/03/04/05及B02（**已冻结（r23，`373e152576`）：常见示例+通用传感器样本、`x86_64`实测 vs `aarch64` RK3588/S100P `NOT_RUN`、Humble+`DP`通用预算、零ROS2工作区依赖**） | 冻结最终平台/provider/API/支持拒绝集、真实任务预算与SDK仓/命令；设备或部署未验不报完整 | AC-01/03/04 |
+| [x] T-B04 | B/work | B03（**已冻结（r23，`373e152576`）：Aunix定位与未装ROS2交`PLAN-1012`、全量负控表与`1008–1019`交接表；未merge前仅待交付**） | 核全反例和Autonix真实可行性/职责组、形成1008–1012交接；未merge前仅待交付 | AC-01..04 |
+| [x] T-05 | review | A+B work完整（**整计划独立复审PASS（r23，`373e152576` §7）：全量AC核对+5项只读审计零漂移+`D-1007-08..12`记债；待T-B07/T-06**） | 同一树独立复审；遗漏/延期/workaround具名记债，校验SD-01与冻结来源 | AC-05 |
+| [ ] T-06 | merge | 独立pass及未来merge授权（**待合入闸门**：须`PLAN-1299`落主、`master`清理与设计`76`编号解决后同源合入、沉淀`SD-01`/`SD-02`/`SD-DATA`、全路径清理并归档） | 核已审来源合入、规范沉淀与Plan摘要；全路径对账、guard后清理/归档 | AC-06；本轮禁止 |
 
 | AC-C | C/work+review | 五项ACE缺口逐项有合同、正控与负控证据，三lane行为一致或在设计中具名差异；未实现项不勾选，B批只消费C阶段已审来源 |
 
@@ -200,6 +202,20 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-09 r23交接：stage=review（`T-B03` / `T-B04` 合同冻结与 **`T-05` 整计划独立复审 PASS**）；outcome=pass（待合入闸门 `T-B07`/`T-06`）；worktree_path=D:/autostack/.wt/lang-1007/auto-lang；branch=plan-1007-dev；frozen_code_commit=6d8ad34fe577ae881fab42b938026c5e0993a81e；official_example_doc_commit=f37a6af849709d7bb35ade88cae1f5fc3d65e37a；final_doc_review_commit=373e15257655cb7e89850a11b1444dbc4539a41b（`docs/design/ros2/platform-and-provider-contract.md` + `docs/design/00-intro.md`）。暂存规范路径（合入前未写 `docs/specs/ros2-sdk/*.md`）：`SD-01` + `SD-DATA` -> `docs/design/ros2/platform-and-provider-contract.md`、`SD-02` -> `docs/design/ros2/official-example-input.md`。Plan 状态推进至 `reviewed 22/24`；`next=暂停于合入门 T-B07/T-06（须先等 PLAN-1299 合入 master、master 19处并发未提交改动清理、以及解决 docs/design/76-ace-demand-driven-streaming-pipeline.md 与本分支 docs/design/76-ace-external-events-views-and-linux-provider.md 的 76 编号冲突；之后再将 plan-1007-dev 对齐最新 master 并合入沉淀 docs/specs/ros2-sdk/*.md 与入 KNOWN-DEBT）`。
+
+### T-05 整计划独立复审收据（2026-12-09）
+
+- **全量 AC 核对**：`AC-A` (`394af104d9`)、`AC-C` (`c031c21cf8`..`14c0a6d510`)、`AC-02` (`6d8ad34fe5`)、`AC-08`/`AC-09` (`f37a6af849`)、`AC-01`/`AC-03`/`AC-04`/`AC-DATA` (`373e152576`)、`AC-05` (`373e152576` §7) 全部核实 PASS；`AC-10`/`AC-06` 明确标为 pending 合入闸门。
+- **只读审计验证（`D:/autostack/.wt/lang-1007/auto-lang`）**：
+  - `git diff 6d8ad34fe5 -- crates/ experimental/`：空（冻结代码提交后零修改）；
+  - `rg -n "rclrs|ros-env|rosidl|rmw" Cargo.toml experimental/ace/Cargo.toml`：`rg_exit=1`（0 匹配，根与 ACE 工作区零 ROS2 依赖）；
+  - `Test-Path docs\specs\ros2-sdk`：worktree 与 master 均 `False`；
+  - `rustfmt --edition 2021 --check` 4 份 1007 `.rs` 核心/测试文件：`rustfmt_exit=0`；
+  - `rg -n "dbg!|<<<<<<<|>>>>>>>"` 8 份 1007 `.rs`（`checked_files=8`）：`hygiene_rg_exit=1`（0 匹配）。
+- **两级硬件与 Aunix 诚实边界**：PC WSL `Ubuntu 22.04.5` (`x86_64` Humble AV+A2R) PASS、Aunix VM `x86_64` (`.so` `dlopen` 2/2) PASS；**RK3588 / RDK S100P (`aarch64-unknown-linux-gnu`) 标 `NOT_RUN`**，Aunix 上安装 ROS 2 Humble 依赖与 ARM64 实板验证交接 `PLAN-1012`；`external_c_rmw_allocs=unknown` 保持。
+- **债务与合入前置候选（Merge 时入 `KNOWN-DEBT-AND-RISKS.md`）**：`D-1007-08`（固定组 sqlite provider 准备缺失）、`D-1007-09`（`ace-av` 负载下 1800s 截止超时）、`D-1007-10`（`ace-native` `ERR_UNSUPPORTED` / Linux native 具名缺口）、`D-1007-11`（RK3588/S100P `aarch64` 与 Aunix ROS 2 Humble 实测延后至 `PLAN-1012`/硬件阶段）、`D-1007-12`（`PLAN-1299` 先落主 + `master` 工作区清理 + 设计文档 `76` 编号冲突解决后才可执行 `T-B07`/`T-06`）。
 
 2026-12-09 r22交接：stage=review（phase B 有限切片 `T-B01`/`T-B02`/`T-B05`/`T-B06` 完成，独立阶段复审 PASS）；outcome=in_progress；worktree_path=D:/autostack/.wt/lang-1007/auto-lang；branch=plan-1007-dev；base_commit=14c0a6d510（Phase C 收尾基准）；code_commit=6d8ad34fe577ae881fab42b938026c5e0993a81e（`T-B01`/`T-B02` 合同测试，仅改动 `experimental/ace/crates/abi/{Cargo.toml,tests/p1007_phase_b_linux_contract.rs}`，0 ACE 核心改动 / 0 workspace Cargo 依赖注入）；doc_commit=f37a6af849709d7bb35ade88cae1f5fc3d65e37a（`T-B05` `docs/design/ros2/official-example-input.md` + `docs/design/00-intro.md` + `§8 T-B06` 阶段复审收据）。实测验证（全部在最终编辑后重跑）：WSL `Ubuntu-22.04`（`/mnt/d/autostack/plan-artifacts/plan-1007/native/run_phase_b.sh` exit 0，`0` warnings on `p1007_phase_b_linux_contract`）：non-ignored `p1007_phase_b_linux_contract` **2 passed, 0 failed, 1 ignored**（2.41s）、ignored live ROS2 Humble AV/A2R parity **1 passed, 0 failed**（4.72s，`T-B02 ROS2 DUAL-BACKEND PARITY PASS: AV == A2R (17 lines, 64KiB/1MiB large_allocs=0, live_after=0, absent/QoS=-110 on both)`，`external_c_rmw_allocs=unknown`）、`p1007_ros2_provider --ignored` 回归 **3 passed, 0 failed**（3.25s）、`NO_STRAY_ROS_PROCS`；Windows `ace-abi --lib` **58 passed, 0 failed**（3.16s）、`conformance p1007_event` **14 passed, 0 failed**（3.81s）；`rustfmt --edition 2021 --check` exit 0（0 diff）。未建 `docs/specs/ros2-sdk/*.md`（遵守规范红线，仅在分支暂存 `SD-02`）；Plan 推进至 `executing 20/24`（`T-B07`、`T-B03`、`T-B04`、`T-05`、`T-06` 均仍 `[ ]`）。`next=暂停于 T-B07（B/merge，需用户显式 merge 授权与 PLAN-1299 对齐）及 T-B03/T-B04（需用户补充真实传感器/设备/架构/生产预算/Autonix 事实）闸门。`
 
