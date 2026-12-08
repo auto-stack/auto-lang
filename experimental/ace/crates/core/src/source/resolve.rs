@@ -12037,6 +12037,105 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    fn is_dyn_field_chain_root(&self, mut expr_ast: &ast::Expr) -> bool {
+        if !self.admits_age_host_primitives() {
+            return false;
+        }
+        let mut has_field = false;
+        while let ExprKind::Field { base, .. } = &expr_ast.kind {
+            has_field = true;
+            expr_ast = base;
+        }
+        if !has_field {
+            return false;
+        }
+        let ExprKind::Var(id) = &expr_ast.kind else {
+            return false;
+        };
+        let Some(local) = self.lookup(&id.name) else {
+            return false;
+        };
+        matches!(self.locals[local.0].vt, VT::Dyn | VT::Object(_))
+    }
+
+    fn resolve_dyn_coalesce_lhs(
+        &mut self,
+        expr_ast: &ast::Expr,
+        expect: Option<VT>,
+    ) -> ResolvedExpr {
+        if let ExprKind::Field { base, name } = &expr_ast.kind {
+            if self.is_dyn_field_chain_root(expr_ast) {
+                let key = Self::object_field_key(name);
+                if key.vt == VT::Str {
+                    let span = expr_ast.span;
+                    let base_val = self.resolve_dyn_coalesce_lhs(base, None);
+                    let base_dyn = Self::coerce_dynamic(base_val, VT::Dyn);
+                    let base_local = self.agg_temp("dyn_chain_base", VT::Dyn, false, span);
+                    self.emit_stmt(RStmt::Let {
+                        local: base_local,
+                        value: base_dyn,
+                        span,
+                    });
+                    let has_key = super::json_ops::lookup_callee("json.has_key", &[VT::Dyn, VT::Str])
+                        .expect("checked JSON key presence operation");
+                    self.used_intrinsics.insert(has_key.symbol);
+                    let present = ResolvedExpr {
+                        span,
+                        vt: VT::Bool,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol: has_key.symbol,
+                            args: vec![
+                                ResolvedExpr {
+                                    span,
+                                    vt: VT::Dyn,
+                                    kind: RExprKind::ReadLocal(base_local),
+                                },
+                                key.clone(),
+                            ],
+                        },
+                    };
+                    let out_local = self.agg_temp("dyn_chain_val", VT::Dyn, true, span);
+                    let nil_dyn = self.dummy_of(VT::Dyn, span);
+                    self.emit_stmt(RStmt::Let {
+                        local: out_local,
+                        value: nil_dyn,
+                        span,
+                    });
+                    let fetched = Self::object_get(
+                        ResolvedExpr {
+                            span,
+                            vt: VT::Dyn,
+                            kind: RExprKind::ReadLocal(base_local),
+                        },
+                        key,
+                        VT::Dyn,
+                        span,
+                    );
+                    self.emit_stmt(RStmt::If {
+                        cond: present,
+                        then: RBlock {
+                            stmts: vec![RStmt::Assign {
+                                local: out_local,
+                                path: Vec::new(),
+                                value: fetched,
+                                span,
+                            }],
+                            span,
+                        },
+                        els: None,
+                        span,
+                    });
+                    return ResolvedExpr {
+                        span,
+                        vt: VT::Dyn,
+                        kind: RExprKind::ReadLocal(out_local),
+                    };
+                }
+            }
+        }
+        self.expr_with_context(expr_ast, expect, false)
+    }
+
     fn resolve_unwrap_or(
         &mut self,
         lhs_ast: &ast::Expr,
@@ -12051,7 +12150,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             // 可空形态（Dyn/Nil/Variant——JSON 值域 B-05 的落点）具名拒，
             // 不再走 `unreachable!` panic（bin_op_vt）。
             if self.profile.is_text() || self.profile.is_collections() {
-                let lhs = self.expr_with_context(lhs_ast, None, false);
+                let lhs = self.resolve_dyn_coalesce_lhs(lhs_ast, None);
                 match lhs.vt {
                     // PLAN-117（B-05 S1a）：Dyn 左值（json.parse 链）走运行时
                     // null 判等折叠——resolve_dyn_coalesce 既有机制（PLAN-964/
@@ -12115,7 +12214,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             );
             VT::Variant(vi)
         });
-        let lhs = self.expr_with_context(lhs_ast, opt_expect, false);
+        let lhs = self.resolve_dyn_coalesce_lhs(lhs_ast, opt_expect);
         if self.profile.is_auto_language() {
             if lhs.vt == VT::Nil {
                 self.eval_for_effect(lhs);

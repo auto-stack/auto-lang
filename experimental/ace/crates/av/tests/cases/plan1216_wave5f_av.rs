@@ -178,3 +178,105 @@ fn plan1216_w5f_object_get_on_boxed_scalar_still_traps_dyn_type_mismatch() {
         "expected DynTypeMismatch, got: {err}"
     );
 }
+
+#[test]
+fn dyn_coalesce_guards_missing_and_null_nested_fields() {
+    let app_src = r#"widget App {
+    msg { Load }
+    model {
+        var out str = ""
+    }
+    view {
+        text .out {}
+    }
+    on {
+        .Load -> {
+            let v1 = json.to_value("{\"adds\":3,\"ape_notice\":null,\"hunks\":[{\"a1\":1}]}")
+            let err1 str = v1.err ?? "ok"
+            let imp1 int = v1.important_adds ?? (v1.adds ?? 0)
+            let deg1 bool = v1.ape_notice.degraded ?? false
+            let deg2 bool = v1.missing_obj.degraded ?? false
+            let hunks = v1.hunks ?? []
+            var himp bool = false
+            for h in hunks {
+                himp = h.important ?? true
+            }
+            let v2 = json.to_value("{\"ape_notice\":{\"degraded\":true}}")
+            let deg3 bool = v2.ape_notice.degraded ?? false
+            .out = f"${err1}:${imp1}:${deg1}:${deg2}:${himp}:${deg3}"
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: vec![ScenarioOp::Send {
+            instance: 0,
+            msg: "Load".into(),
+        }],
+    };
+    let pkg = compile_age_package_with_scenario(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string(), "json.value/1".to_string()],
+        &scenario,
+    )
+    .expect("compile dyn coalesce test");
+    let obs = observe_age_package(&pkg, 1).expect("run dyn coalesce test");
+    assert_eq!(obs.components[0].instance_texts[0][0], "ok:3:false:false:true:true");
+}
+
+#[test]
+fn dyn_direct_missing_field_without_coalesce_still_traps_object_missing() {
+    let app_src = r#"widget App {
+    msg { Load }
+    model {
+        var out str = ""
+    }
+    view {
+        text .out {}
+    }
+    on {
+        .Load -> {
+            let v = json.to_value("{\"adds\":1}")
+            .out = v.missing
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: vec![ScenarioOp::Send {
+            instance: 0,
+            msg: "Load".into(),
+        }],
+    };
+    let pkg = compile_age_package_with_scenario(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string(), "json.value/1".to_string()],
+        &scenario,
+    )
+    .expect("compile direct missing field test");
+    let err = observe_age_package(&pkg, 1).expect_err("expected ObjectMissing trap");
+    assert!(
+        err.contains("ObjectMissing"),
+        "expected ObjectMissing, got: {err}"
+    );
+}
