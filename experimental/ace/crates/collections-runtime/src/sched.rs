@@ -196,6 +196,11 @@ impl PortSlot {
 }
 
 static mut INITIALIZED: bool = false;
+
+#[inline(always)]
+pub(crate) unsafe fn is_initialized() -> bool {
+    *addr_of!(INITIALIZED)
+}
 static mut LANG_ERROR_PTR: *mut u8 = null_mut();
 static mut CUR_FIBER: usize = 0;
 static mut FIBERS: [FiberSlot; MAX_FIBERS] = [FiberSlot::empty(); MAX_FIBERS];

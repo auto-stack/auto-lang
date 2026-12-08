@@ -674,7 +674,25 @@ fn carry_compiler_tools(
         std::fs::write(output.join(file), bytes).map_err(|e| ("gen-next.io", e.to_string()))?;
     }
     std::fs::write(output.join(TOOLS_MANIFEST), manifest)
-        .map_err(|e| ("gen-next.io", e.to_string()))
+        .map_err(|e| ("gen-next.io", e.to_string()))?;
+    let scalar_manifest_path = parent.join("scalar-trap.manifest");
+    if scalar_manifest_path.is_file() {
+        let expected_digest = std::fs::read_to_string(&scalar_manifest_path)
+            .map_err(|e| ("gen-next.preparation", e.to_string()))?;
+        let lib_bytes = std::fs::read(parent.join("ace_typed_entry_runtime.lib"))
+            .map_err(|e| ("gen-next.preparation", e.to_string()))?;
+        if expected_digest.trim() != blake3::hash(&lib_bytes).to_hex().as_str() {
+            return Err((
+                "gen-next.preparation",
+                "prepared ace_typed_entry_runtime.lib digest differs".to_string(),
+            ));
+        }
+        std::fs::write(output.join("ace_typed_entry_runtime.lib"), lib_bytes)
+            .map_err(|e| ("gen-next.io", e.to_string()))?;
+        std::fs::write(output.join("scalar-trap.manifest"), expected_digest)
+            .map_err(|e| ("gen-next.io", e.to_string()))?;
+    }
+    Ok(())
 }
 
 fn create_child_output(child: &Path) -> std::io::Result<()> {

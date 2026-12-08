@@ -1589,6 +1589,18 @@ pub unsafe extern "system" fn mn_coll_frame_leave(f: *mut Frame) -> i32 {
     0
 }
 
+#[inline(always)]
+unsafe fn sched_is_active() -> bool {
+    #[cfg(windows)]
+    {
+        sched::is_initialized()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Generated functions allocate their slot area under the managed budget,
 /// rather than overflowing the native stack before a budget check can run.
 #[no_mangle]
@@ -1603,6 +1615,7 @@ pub unsafe extern "system" fn mn_coll_frame_open(f: *mut Frame, count: u64) -> *
         return null_mut();
     }
     if arena::is_hosted_untightened()
+        && !sched_is_active()
         && state().fail_nth == 0
         && state().fail_seam == 0
         && bytes <= FRAME_SLAB_BYTES
@@ -2523,7 +2536,7 @@ pub unsafe extern "system" fn mn_coll_str_slice(
         let p = of_kind(bits, TEXT)?;
         let mut view_len = 0i32;
         let view = ac_rt_text_slice((*p).data, (*p).len as i32, start, end, &mut view_len);
-        if view.is_null() || view_len < 0 {
+        if view_len < 0 || (view_len > 0 && view.is_null()) {
             return Err(INVALID);
         }
         let mut actual = 0i32;
