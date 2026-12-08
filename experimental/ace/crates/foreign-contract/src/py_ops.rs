@@ -171,6 +171,7 @@ pub fn language_manifest() -> ManualManifest {
             typed_peer: false,
             wide_scalars: false,
             owned_bytes: false,
+            repr_c: false,
         };
         let (form, error_model) = match d.error {
             Some((code, reason)) => (

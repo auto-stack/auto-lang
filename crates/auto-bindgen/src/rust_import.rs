@@ -14,7 +14,10 @@
 
 use ace_foreign_contract::{
     manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP},
-    resource::{ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP, RESOURCE_SIG_FORMAT},
+    resource::{
+        CEnumDef, CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole,
+        RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+    },
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
 };
 use serde::{Deserialize, Serialize};
@@ -192,7 +195,7 @@ impl WideScalarKind {
 }
 
 /// One parameter shape of an imported Rust function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RustParam {
     ViewUtf8,
     ViewBytes,
@@ -210,6 +213,15 @@ pub enum RustParam {
     /// `frame: &F0Frame` — the whole call rides the tag frame (the only
     /// parameter a frame-declared fn may take).
     FrameCall,
+    /// FFI-2A: `#[repr(C)]` struct passed by value.
+    RecVal(CStructDef),
+    /// FFI-2A: `#[repr(C)]` reference (`&S` / `&mut S`).
+    RecPtr {
+        def: CStructDef,
+        role: ViewRole,
+    },
+    /// FFI-2A: `#[repr(i32|u32)]` C-compatible enum.
+    CEnum(CEnumDef),
 }
 
 /// The calling shapes of an imported Rust function.
@@ -228,6 +240,10 @@ pub enum RustFnForm {
     PureVoid,
     PureOwnedStr,
     PureOwnedBytes,
+    /// FFI-2A: `(...) -> S` (`#[repr(C)]`).
+    PureStruct { def: CStructDef },
+    /// FFI-2A: `(...) -> E` (`#[repr(i32|u32)]`).
+    PureEnum { def: CEnumDef },
     /// `(...) -> Option<i32>`.
     FallibleI32 { errors: Vec<(String, i32)> },
     /// `(...) -> Option<wide scalar>`.
@@ -237,6 +253,240 @@ pub enum RustFnForm {
     },
     FallibleOwnedStr { errors: Vec<(String, i32)> },
     FallibleOwnedBytes { errors: Vec<(String, i32)> },
+    /// FFI-2A: `(...) -> Result<S, i32> | Option<S>`.
+    FallibleStruct {
+        def: CStructDef,
+        is_result: bool,
+        errors: Vec<(String, i32)>,
+    },
+    /// FFI-2A: `(...) -> Result<E, i32> | Option<E>`.
+    FallibleEnum {
+        def: CEnumDef,
+        is_result: bool,
+        errors: Vec<(String, i32)>,
+    },
+}
+
+fn is_rust_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn parse_rust_enum_int(raw: &str) -> Option<i64> {
+    let s = raw.trim().replace('_', "");
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        i64::from_str_radix(hex, 16).ok()
+    } else {
+        s.parse::<i64>().ok()
+    }
+}
+
+fn parse_rust_cfield_ty(
+    raw: &str,
+    structs: &std::collections::BTreeMap<String, CStructDef>,
+    enums: &std::collections::BTreeMap<String, CEnumDef>,
+) -> Option<CFieldType> {
+    let ty: String = raw.split_whitespace().collect();
+    if let Some(inner) = ty.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        let (elem_ty, len_s) = inner.rsplit_once(';')?;
+        let len: u32 = len_s.parse().ok()?;
+        if len == 0 || len > 1024 {
+            return None;
+        }
+        let elem = parse_rust_cfield_ty(elem_ty, structs, enums)?;
+        return Some(CFieldType::Array {
+            elem: Box::new(elem),
+            len,
+        });
+    }
+    match ty.as_str() {
+        "i8" => Some(CFieldType::I8),
+        "u8" => Some(CFieldType::U8),
+        "i32" => Some(CFieldType::I32),
+        "u32" => Some(CFieldType::U32),
+        "i64" => Some(CFieldType::I64),
+        "u64" => Some(CFieldType::U64),
+        "f32" => Some(CFieldType::F32),
+        "f64" => Some(CFieldType::F64),
+        "bool" => Some(CFieldType::Bool),
+        "char" => Some(CFieldType::Char),
+        other => {
+            if let Some(s) = structs.get(other) {
+                Some(CFieldType::Struct(s.clone()))
+            } else if let Some(e) = enums.get(other) {
+                Some(CFieldType::CEnum {
+                    name: e.name.clone(),
+                    unsigned: e.unsigned,
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn parse_rust_repr_c_defs(
+    source: &str,
+) -> (
+    std::collections::BTreeMap<String, CStructDef>,
+    std::collections::BTreeMap<String, CEnumDef>,
+) {
+    let mut structs = std::collections::BTreeMap::new();
+    let mut enums = std::collections::BTreeMap::new();
+    let lines: Vec<&str> = source.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        let mut repr_c = false;
+        let mut repr_enum: Option<bool> = None; // Some(false)=i32, Some(true)=u32
+        if trimmed.starts_with("#[") {
+            let mut k = i;
+            while k < lines.len() && lines[k].trim().starts_with("#[") {
+                let attr = lines[k].trim();
+                let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
+                if compact.contains("repr(C)") {
+                    repr_c = true;
+                } else if compact.contains("repr(i32)") {
+                    repr_enum = Some(false);
+                } else if compact.contains("repr(u32)") {
+                    repr_enum = Some(true);
+                }
+                k += 1;
+            }
+            if k >= lines.len() || (!repr_c && repr_enum.is_none()) {
+                i += 1;
+                continue;
+            }
+            let header_line = lines[k].trim();
+            if repr_c && header_line.starts_with("pub struct ") {
+                let mut item = String::new();
+                let mut depth = 0i32;
+                let mut j = k;
+                while j < lines.len() {
+                    let l = lines[j].trim();
+                    if !item.is_empty() {
+                        item.push(' ');
+                    }
+                    item.push_str(l);
+                    depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+                    if item.contains('{') && depth <= 0 {
+                        break;
+                    }
+                    j += 1;
+                }
+                if let (Some(open), Some(close)) = (item.find('{'), item.rfind('}')) {
+                    if let Some(name) = item[..open].trim().strip_prefix("pub struct ") {
+                        let name = name.trim();
+                        if is_rust_ident(name) {
+                            let body = &item[open + 1..close];
+                            let mut fields = Vec::new();
+                            let mut ok = true;
+                            for member in body.split(',') {
+                                let m = member.trim();
+                                if m.is_empty() {
+                                    continue;
+                                }
+                                let m = m.strip_prefix("pub ").unwrap_or(m).trim();
+                                let Some((fname, fty)) = m.split_once(':') else {
+                                    ok = false;
+                                    break;
+                                };
+                                let fname = fname.trim();
+                                if !is_rust_ident(fname) {
+                                    ok = false;
+                                    break;
+                                }
+                                let Some(parsed) = parse_rust_cfield_ty(fty, &structs, &enums) else {
+                                    ok = false;
+                                    break;
+                                };
+                                fields.push((fname.to_string(), parsed));
+                            }
+                            if ok && !fields.is_empty() {
+                                structs.insert(
+                                    name.to_string(),
+                                    CStructDef {
+                                        name: name.to_string(),
+                                        fields,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+                i = j + 1;
+                continue;
+            } else if let Some(unsigned) = repr_enum {
+                if header_line.starts_with("pub enum ") {
+                    let mut item = String::new();
+                    let mut depth = 0i32;
+                    let mut j = k;
+                    while j < lines.len() {
+                        let l = lines[j].trim();
+                        if !item.is_empty() {
+                            item.push(' ');
+                        }
+                        item.push_str(l);
+                        depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+                        if item.contains('{') && depth <= 0 {
+                            break;
+                        }
+                        j += 1;
+                    }
+                    if let (Some(open), Some(close)) = (item.find('{'), item.rfind('}')) {
+                        if let Some(name) = item[..open].trim().strip_prefix("pub enum ") {
+                            let name = name.trim();
+                            if is_rust_ident(name) {
+                                let body = &item[open + 1..close];
+                                let mut variants = Vec::new();
+                                let mut next = 0i64;
+                                let mut ok = true;
+                                for arm in body.split(',') {
+                                    let arm = arm.trim();
+                                    if arm.is_empty() {
+                                        continue;
+                                    }
+                                    let (vname, val) = if let Some((n, v)) = arm.split_once('=') {
+                                        let Some(p) = parse_rust_enum_int(v) else {
+                                            ok = false;
+                                            break;
+                                        };
+                                        (n.trim().to_string(), p)
+                                    } else {
+                                        (arm.to_string(), next)
+                                    };
+                                    if !is_rust_ident(&vname) {
+                                        ok = false;
+                                        break;
+                                    }
+                                    variants.push((vname, val));
+                                    next = val.wrapping_add(1);
+                                }
+                                if ok && !variants.is_empty() {
+                                    enums.insert(
+                                        name.to_string(),
+                                        CEnumDef {
+                                            name: name.to_string(),
+                                            unsigned,
+                                            variants,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    (structs, enums)
 }
 
 /// blake3 hex digest of the provider source bytes (provider identity).
@@ -280,6 +530,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
         }
     }
     audit_rust_shapes(source)?;
+    let (repr_structs, repr_enums) = parse_rust_repr_c_defs(source);
     let (provider, interface_version, target, profile) = header.ok_or_else(|| {
         err(
             "rust-import.header",
@@ -307,7 +558,8 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             let (params, owned) = require_owned_signature(source, &a, type_name)?;
             (params, "i32".to_owned(), Some(owned))
         } else {
-            let (params, ret) = require_pub_fn_signature(source, &a.rust_name)?;
+            let (params, ret) =
+                require_pub_fn_signature(source, &a.rust_name, &repr_structs, &repr_enums)?;
             (params, ret, None)
         };
         // T-05 F1 (IF-CALL): a frame-declared fn takes EXACTLY one
@@ -408,6 +660,118 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                 ret: WideScalarKind::Char,
                 errors: a.errors,
             },
+            ("pure", want, got) if repr_structs.contains_key(got) => {
+                if let Some(w) = want {
+                    let expect = format!("struct:{got}");
+                    if w != expect {
+                        return Err(err(
+                            "rust-import.domain",
+                            format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                        ));
+                    }
+                }
+                RustFnForm::PureStruct {
+                    def: repr_structs[got].clone(),
+                }
+            }
+            ("pure", want, got) if repr_enums.contains_key(got) => {
+                if let Some(w) = want {
+                    let expect = format!("enum:{got}");
+                    if w != expect {
+                        return Err(err(
+                            "rust-import.domain",
+                            format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                        ));
+                    }
+                }
+                RustFnForm::PureEnum {
+                    def: repr_enums[got].clone(),
+                }
+            }
+            ("fallible", want, got)
+                if got.starts_with("Result<") && got.ends_with(",i32>") =>
+            {
+                let inner = got
+                    .strip_prefix("Result<")
+                    .and_then(|s| s.strip_suffix(",i32>"))
+                    .unwrap_or("");
+                if let Some(def) = repr_structs.get(inner) {
+                    if let Some(w) = want {
+                        if w != format!("struct:{inner}") {
+                            return Err(err(
+                                "rust-import.domain",
+                                format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                            ));
+                        }
+                    }
+                    RustFnForm::FallibleStruct {
+                        def: def.clone(),
+                        is_result: true,
+                        errors: a.errors,
+                    }
+                } else if let Some(def) = repr_enums.get(inner) {
+                    if let Some(w) = want {
+                        if w != format!("enum:{inner}") {
+                            return Err(err(
+                                "rust-import.domain",
+                                format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                            ));
+                        }
+                    }
+                    RustFnForm::FallibleEnum {
+                        def: def.clone(),
+                        is_result: true,
+                        errors: a.errors,
+                    }
+                } else {
+                    return Err(err(
+                        "rust-import.result-type",
+                        format!("fn `{}` returns {got}; map the error set to the fallible status contract (Option<i32> + named codes)", a.rust_name),
+                    ));
+                }
+            }
+            ("fallible", want, got)
+                if got.starts_with("Option<") && got.ends_with('>') =>
+            {
+                let inner = got
+                    .strip_prefix("Option<")
+                    .and_then(|s| s.strip_suffix('>'))
+                    .unwrap_or("");
+                if let Some(def) = repr_structs.get(inner) {
+                    if let Some(w) = want {
+                        if w != format!("struct:{inner}") {
+                            return Err(err(
+                                "rust-import.domain",
+                                format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                            ));
+                        }
+                    }
+                    RustFnForm::FallibleStruct {
+                        def: def.clone(),
+                        is_result: false,
+                        errors: a.errors,
+                    }
+                } else if let Some(def) = repr_enums.get(inner) {
+                    if let Some(w) = want {
+                        if w != format!("enum:{inner}") {
+                            return Err(err(
+                                "rust-import.domain",
+                                format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                            ));
+                        }
+                    }
+                    RustFnForm::FallibleEnum {
+                        def: def.clone(),
+                        is_result: false,
+                        errors: a.errors,
+                    }
+                } else {
+                    return Err(err(
+                        "rust-import.domain",
+                        format!("fn `{}` returns `{got}` outside domain", a.rust_name),
+                    ));
+                }
+            }
             (form, want, got) => {
                 return Err(err(
                     "rust-import.domain",
@@ -809,6 +1173,8 @@ pub fn audit_rust_shapes(source: &str) -> Result<(), ImportError> {
 fn require_pub_fn_signature(
     source: &str,
     name: &str,
+    repr_structs: &std::collections::BTreeMap<String, CStructDef>,
+    repr_enums: &std::collections::BTreeMap<String, CEnumDef>,
 ) -> Result<(Vec<RustParam>, String), ImportError> {
     let (params_text, ret) = public_fn_shape(source, name)?;
     let mut params = Vec::new();
@@ -819,15 +1185,16 @@ fn require_pub_fn_signature(
             let ty = param.rsplit(':').next().unwrap_or("").trim();
             let borrowed = ty.strip_prefix('&').unwrap_or(ty);
             let borrowed = borrowed.trim_start_matches('\'').trim();
+            let compact_ty: String = ty.split_whitespace().collect();
             if borrowed == "str" {
                 params.push(RustParam::ViewUtf8);
                 continue;
             }
-            if borrowed == "[u8]" || ty.replace(' ', "") == "&[u8]" {
+            if borrowed == "[u8]" || compact_ty == "&[u8]" {
                 params.push(RustParam::ViewBytes);
                 continue;
             }
-            if borrowed == "mut [u8]" || ty.replace(' ', "") == "&mut[u8]" {
+            if borrowed == "mut [u8]" || compact_ty == "&mut[u8]" {
                 if out_bufs == 1 {
                     return Err(err(
                         "rust-import.domain",
@@ -843,6 +1210,29 @@ fn require_pub_fn_signature(
                 // SINGLE parameter of a frame-declared fn (import()
                 // cross-checks the annotation axis)
                 params.push(RustParam::FrameCall);
+                continue;
+            }
+            if let Some(inner) = compact_ty.strip_prefix("&mut") {
+                if let Some(def) = repr_structs.get(inner) {
+                    params.push(RustParam::RecPtr {
+                        def: def.clone(),
+                        role: ViewRole::Mut,
+                    });
+                    continue;
+                }
+            } else if let Some(inner) = compact_ty.strip_prefix('&') {
+                if let Some(def) = repr_structs.get(inner) {
+                    params.push(RustParam::RecPtr {
+                        def: def.clone(),
+                        role: ViewRole::Const,
+                    });
+                    continue;
+                }
+            } else if let Some(def) = repr_structs.get(&compact_ty) {
+                params.push(RustParam::RecVal(def.clone()));
+                continue;
+            } else if let Some(def) = repr_enums.get(&compact_ty) {
+                params.push(RustParam::CEnum(def.clone()));
                 continue;
             }
             match ty {
@@ -892,6 +1282,20 @@ fn require_pub_fn_signature(
         ));
     }
     let normalized_ret: String = ret.split_whitespace().collect();
+    let extra_ret = if let Some(def) = repr_structs.get(normalized_ret.as_str()) {
+        usize::from(
+            def.layout()
+                .map(|l| !ace_foreign_contract::resource::win64_is_register_sized(l.size))
+                .unwrap_or(true),
+        )
+    } else {
+        usize::from(
+            normalized_ret.starts_with("Option<")
+                || normalized_ret.starts_with("Result<")
+                || normalized_ret == "String"
+                || normalized_ret == "Vec<u8>",
+        )
+    };
     let phys_words: usize = params
         .iter()
         .map(|p| match p {
@@ -899,11 +1303,7 @@ fn require_pub_fn_signature(
             _ => 1,
         })
         .sum::<usize>()
-        + usize::from(
-            normalized_ret.starts_with("Option<")
-                || normalized_ret == "String"
-                || normalized_ret == "Vec<u8>",
-        );
+        + extra_ret;
     if phys_words > 16 {
         return Err(err(
             "rust-import.domain",
@@ -911,6 +1311,27 @@ fn require_pub_fn_signature(
                 "fn `{name}` requires {phys_words} physical ABI slots; the FFI domain caps at 16"
             ),
         ));
+    }
+    if repr_structs.contains_key(normalized_ret.as_str())
+        || repr_enums.contains_key(normalized_ret.as_str())
+    {
+        return Ok((params, normalized_ret));
+    }
+    if let Some(inner) = normalized_ret
+        .strip_prefix("Option<")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        if repr_structs.contains_key(inner) || repr_enums.contains_key(inner) {
+            return Ok((params, normalized_ret));
+        }
+    }
+    if let Some(inner) = normalized_ret
+        .strip_prefix("Result<")
+        .and_then(|s| s.strip_suffix(",i32>"))
+    {
+        if repr_structs.contains_key(inner) || repr_enums.contains_key(inner) {
+            return Ok((params, normalized_ret));
+        }
     }
     match normalized_ret.as_str() {
         "i32"
@@ -1112,6 +1533,28 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
              }\n\n",
         );
     }
+    let mut enum_helpers: std::collections::BTreeMap<String, CEnumDef> = Default::default();
+    for f in &manifest.functions {
+        for p in &f.params {
+            if let RustParam::CEnum(def) = p {
+                enum_helpers
+                    .entry(def.name.clone())
+                    .or_insert_with(|| def.clone());
+            }
+        }
+    }
+    for (ename, def) in &enum_helpers {
+        let raw_ty = if def.unsigned { "u32" } else { "i32" };
+        out.push_str(&format!("fn __f0_enum_{ename}(raw: {raw_ty}) -> {ename} {{\n    match raw {{\n"));
+        for (vname, val) in &def.variants {
+            if def.unsigned {
+                out.push_str(&format!("        {} => {ename}::{vname},\n", *val as u32));
+            } else {
+                out.push_str(&format!("        {} => {ename}::{vname},\n", *val as i32));
+            }
+        }
+        out.push_str("        _ => panic!(\"auto-ffi f0: invalid enum discriminant\"),\n    }\n}\n\n");
+    }
     for f in &manifest.functions {
         if f.completion.is_some() {
             emit_completion_fn(&mut out, f);
@@ -1173,7 +1616,10 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         args_rust.push_str(&format!(", p{scalar_idx}"));
                         scalar_idx += 1;
                     }
-                    RustParam::U32
+                    RustParam::RecVal(_)
+                    | RustParam::RecPtr { .. }
+                    | RustParam::CEnum(_)
+                    | RustParam::U32
                     | RustParam::I64
                     | RustParam::U64
                     | RustParam::F32
@@ -1239,6 +1685,24 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         params_c.push_str(&format!("p{i}: u32"));
                         args_rust.push_str(&format!("__f0_char(p{i})"));
                     }
+                    RustParam::RecVal(def) => {
+                        params_c.push_str(&format!("p{i}: {}", def.name));
+                        args_rust.push_str(&format!("p{i}"));
+                    }
+                    RustParam::RecPtr { def, role } => {
+                        if *role == ViewRole::Const {
+                            params_c.push_str(&format!("p{i}: *const {}", def.name));
+                            args_rust.push_str(&format!("unsafe {{ &*p{i} }}"));
+                        } else {
+                            params_c.push_str(&format!("p{i}: *mut {}", def.name));
+                            args_rust.push_str(&format!("unsafe {{ &mut *p{i} }}"));
+                        }
+                    }
+                    RustParam::CEnum(def) => {
+                        let raw_ty = if def.unsigned { "u32" } else { "i32" };
+                        params_c.push_str(&format!("p{i}: {raw_ty}"));
+                        args_rust.push_str(&format!("__f0_enum_{}(p{i})", def.name));
+                    }
                     RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
                 }
             }
@@ -1247,19 +1711,34 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
             RustFnForm::FallibleI32 { errors }
             | RustFnForm::FallibleWide { errors, .. }
             | RustFnForm::FallibleOwnedStr { errors }
-            | RustFnForm::FallibleOwnedBytes { errors } => {
+            | RustFnForm::FallibleOwnedBytes { errors }
+            | RustFnForm::FallibleStruct { errors, .. }
+            | RustFnForm::FallibleEnum { errors, .. } => {
                 let mut codes: Vec<i32> = errors.iter().map(|(_, c)| *c).collect();
                 codes.sort_unstable();
                 codes[0]
             }
             _ => 0,
         };
+        let needs_unwind_safe = f.params.iter().any(|p| {
+            matches!(
+                p,
+                RustParam::RecVal(_) | RustParam::RecPtr { .. } | RustParam::CEnum(_)
+            )
+        });
+        let catch_wrap = |body: &str| -> String {
+            if needs_unwind_safe {
+                format!("std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {body} }}))")
+            } else {
+                format!("std::panic::catch_unwind(|| {{ {body} }})")
+            }
+        };
         match &f.form {
             RustFnForm::PureI32 => {
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i32 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i32 {{\n    match {call} {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::PureU32
@@ -1280,15 +1759,72 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 let c_ty = kind.c_ty();
                 let zero = kind.zero_expr();
                 let ret_expr = kind.to_c_expr("v");
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {c_ty} {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(v) => {ret_expr},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {zero} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {c_ty} {{\n    match {call} {{\n        Ok(v) => {ret_expr},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {zero} }}\n    }}\n}}\n\n",
+                    export = f.export,
+                ));
+            }
+            RustFnForm::PureVoid => {
+                let call = catch_wrap(&format!("{name}({args_rust});", name = f.rust_name));
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) {{\n    match {call} {{\n        Ok(()) => {{}}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
+                    export = f.export,
+                ));
+            }
+            RustFnForm::PureStruct { def } => {
+                let sname = &def.name;
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {sname} {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); unsafe {{ std::mem::MaybeUninit::<{sname}>::zeroed().assume_init() }} }}\n    }}\n}}\n\n",
                     export = f.export,
                     name = f.rust_name,
                 ));
             }
-            RustFnForm::PureVoid => {
+            RustFnForm::PureEnum { def } => {
+                let raw_ty = if def.unsigned { "u32" } else { "i32" };
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}); }}) {{\n        Ok(()) => {{}}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {raw_ty} {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n        Ok(v) => v as {raw_ty},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
+                    export = f.export,
+                    name = f.rust_name,
+                ));
+            }
+            RustFnForm::FallibleStruct { def, is_result, .. } => {
+                let sname = &def.name;
+                let out_param = if params_c.is_empty() {
+                    format!("out: *mut {sname}")
+                } else {
+                    format!(", out: *mut {sname}")
+                };
+                let ok_arms = if *is_result {
+                    "        Ok(Ok(v)) => { if !out.is_null() { unsafe { *out = v; } } 0 }\n        Ok(Err(e)) => e,"
+                } else {
+                    "        Ok(Some(v)) => { if !out.is_null() { unsafe { *out = v; } } 0 }\n        Ok(None) => __NONE_CODE,"
+                };
+                let ok_arms = ok_arms.replace("__NONE_CODE", &none_code.to_string());
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    export = f.export,
+                    name = f.rust_name,
+                ));
+            }
+            RustFnForm::FallibleEnum { def, is_result, .. } => {
+                let raw_ty = if def.unsigned { "u32" } else { "i32" };
+                let out_param = if params_c.is_empty() {
+                    format!("out: *mut {raw_ty}")
+                } else {
+                    format!(", out: *mut {raw_ty}")
+                };
+                let ok_arms = if *is_result {
+                    format!(
+                        "        Ok(Ok(v)) => {{ if !out.is_null() {{ unsafe {{ *out = v as {raw_ty}; }} }} 0 }}\n        Ok(Err(e)) => e,"
+                    )
+                } else {
+                    format!(
+                        "        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = v as {raw_ty}; }} }} 0 }}\n        Ok(None) => {none_code},"
+                    )
+                };
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
                     name = f.rust_name,
                 ));
@@ -1490,7 +2026,11 @@ fn emit_frame_fn(out: &mut String, f: &RustFnEntry) {
         | RustFnForm::PureOwnedStr
         | RustFnForm::PureOwnedBytes
         | RustFnForm::FallibleOwnedStr { .. }
-        | RustFnForm::FallibleOwnedBytes { .. } => {
+        | RustFnForm::FallibleOwnedBytes { .. }
+        | RustFnForm::PureStruct { .. }
+        | RustFnForm::PureEnum { .. }
+        | RustFnForm::FallibleStruct { .. }
+        | RustFnForm::FallibleEnum { .. } => {
             unreachable!("frame fn stays within legacy i32/bool forms")
         }
     }
@@ -1557,6 +2097,12 @@ pub fn to_manual_manifest_for_target(
                     provider: manifest.provider.clone(),
                 },
                 RustParam::Callback => ResKind::Callback { ctx: true },
+                RustParam::RecVal(def) => ResKind::RecVal(def.clone()),
+                RustParam::RecPtr { def, role } => ResKind::RecPtr {
+                    def: def.clone(),
+                    role: *role,
+                },
+                RustParam::CEnum(def) => ResKind::CEnum(def.clone()),
             })
             .collect();
         let (form, error_model, resource, effect) = match &f.form {
@@ -1603,6 +2149,80 @@ pub fn to_manual_manifest_for_target(
                     None,
                     ResourceForm::Pure { ret: res_ret },
                     format!("pure:{}", f.export),
+                )
+            }
+            RustFnForm::PureStruct { ref def } => (
+                FnForm::Pure {
+                    params: vec![],
+                    ret: LaneKind::I32,
+                },
+                None,
+                ResourceForm::Pure {
+                    ret: ResOut::RecVal(def.clone()),
+                },
+                format!("pure:{}", f.export),
+            ),
+            RustFnForm::PureEnum { ref def } => (
+                FnForm::Pure {
+                    params: vec![],
+                    ret: LaneKind::I32,
+                },
+                None,
+                ResourceForm::Pure {
+                    ret: ResOut::CEnum(def.clone()),
+                },
+                format!("pure:{}", f.export),
+            ),
+            RustFnForm::FallibleStruct {
+                ref def, ref errors, ..
+            } => {
+                let mut codes: Vec<(i32, String)> = errors
+                    .iter()
+                    .map(|(name, code)| (*code, name.clone()))
+                    .collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::RecVal(def.clone())),
+                    },
+                    "checked".into(),
+                )
+            }
+            RustFnForm::FallibleEnum {
+                ref def, ref errors, ..
+            } => {
+                let mut codes: Vec<(i32, String)> = errors
+                    .iter()
+                    .map(|(name, code)| (*code, name.clone()))
+                    .collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::CEnum(def.clone())),
+                    },
+                    "checked".into(),
                 )
             }
             RustFnForm::FallibleI32 { ref errors } => {
@@ -1726,12 +2346,33 @@ pub fn to_manual_manifest_for_target(
                 | RustFnForm::PureOwnedBytes
                 | RustFnForm::FallibleOwnedStr { .. }
                 | RustFnForm::FallibleOwnedBytes { .. }
+                | RustFnForm::PureStruct { .. }
+                | RustFnForm::PureEnum { .. }
+                | RustFnForm::FallibleStruct { .. }
+                | RustFnForm::FallibleEnum { .. }
         ) || lanes.iter().any(|k| {
             matches!(
                 k,
                 ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
             )
         });
+        let repr_c = matches!(
+            f.form,
+            RustFnForm::PureStruct { .. }
+                | RustFnForm::PureEnum { .. }
+                | RustFnForm::FallibleStruct { .. }
+                | RustFnForm::FallibleEnum { .. }
+        ) || lanes.iter().any(|k| {
+            matches!(
+                k,
+                ResKind::RecVal(_) | ResKind::RecPtr { .. } | ResKind::CEnum(_)
+            )
+        });
+        let atomic = repr_c
+            && matches!(resource, ResourceForm::Fallible { .. })
+            && lanes
+                .iter()
+                .any(|p| p.is_rec_role(ViewRole::Mut) || p.is_rec_role(ViewRole::Out));
         functions.push(FnFact {
             symbol: f.export.clone(),
             form,
@@ -1743,11 +2384,12 @@ pub fn to_manual_manifest_for_target(
                 format: RESOURCE_SIG_FORMAT.into(),
                 params: lanes,
                 form: resource,
-                atomic: false,
+                atomic,
                 noescape: true,
                 typed_peer: false,
                 wide_scalars,
                 owned_bytes,
+                repr_c,
             }),
         });
         effects.push(effect);
@@ -2394,5 +3036,89 @@ mod frame_shim_prelude_tests {
                 "{low:#x}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod ffi_2a_repr_c_tests {
+    use super::*;
+
+    #[test]
+    fn parses_rust_repr_c_structs_enums_and_emits_safe_shim_and_manifest() {
+        let src = r#"
+//! auto-ffi provider rs_geo/1.0 target=x86_64-pc-windows-msvc profile=ace.foreign.source/1
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum Color {
+    Red = 1,
+    Blue = 2,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Boxed {
+    pub origin: Point,
+    pub tint: Color,
+    pub vals: [i32; 2],
+}
+
+// auto-ffi fn add_pt symbol=geo.add.pt.v1 form=pure ret=struct:Point
+pub fn add_pt(a: Point, b: &Point) -> Point {
+    Point { x: a.x + b.x, y: a.y + b.y }
+}
+
+// auto-ffi fn scale_mut symbol=geo.scale.mut.v1 form=fallible ret=struct:Point errors=bad:-1
+pub fn scale_mut(p: &mut Point, k: i32) -> Result<Point, i32> {
+    if k == 0 {
+        return Err(-1);
+    }
+    p.x *= k;
+    p.y *= k;
+    Ok(*p)
+}
+
+// auto-ffi fn tint_next symbol=geo.tint.next.v1 form=pure ret=enum:Color
+pub fn tint_next(c: Color, bx: &Boxed) -> Color {
+    let _ = bx;
+    c
+}
+"#;
+        let m = import(src).unwrap();
+        assert_eq!(m.functions.len(), 3);
+        let shim = generate_shim(&m);
+        assert!(shim.contains("fn __f0_enum_Color(raw: u32) -> Color"));
+        assert!(shim.contains("p0: Point, p1: *const Point"));
+        assert!(shim.contains("p0: *mut Point, p1: i32, out: *mut Point"));
+
+        let man = to_manual_manifest(&m, "r1", &"a".repeat(64), &"b".repeat(64)).unwrap();
+        let s0 = man.facts.functions[0].resource.as_ref().unwrap();
+        assert!(s0.repr_c);
+        assert!(matches!(s0.params[0], ResKind::RecVal(_)));
+        assert!(matches!(
+            s0.params[1],
+            ResKind::RecPtr {
+                role: ViewRole::Const,
+                ..
+            }
+        ));
+        let s1 = man.facts.functions[1].resource.as_ref().unwrap();
+        assert!(s1.repr_c && s1.atomic);
+        assert!(matches!(
+            s1.params[0],
+            ResKind::RecPtr {
+                role: ViewRole::Mut,
+                ..
+            }
+        ));
+        let s2 = man.facts.functions[2].resource.as_ref().unwrap();
+        assert!(matches!(&s2.params[0], ResKind::CEnum(e) if e.unsigned));
     }
 }

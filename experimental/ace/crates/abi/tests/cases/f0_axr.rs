@@ -213,6 +213,7 @@ fn axr0_keeps_the_named_rejection_outside_the_frozen_domain() {
             typed_peer: false,
             wide_scalars: false,
             owned_bytes: false,
+            repr_c: false,
         }),
     });
     wider

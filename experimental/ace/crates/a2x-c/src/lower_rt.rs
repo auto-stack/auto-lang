@@ -836,7 +836,10 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 | ResKind::U64
                 | ResKind::F32
                 | ResKind::F64
-                | ResKind::Char => {
+                | ResKind::Char
+                | ResKind::RecVal(_)
+                | ResKind::RecPtr { .. }
+                | ResKind::CEnum(_) => {
                     return Err(A2xReject::new(
                         "a2c.foreign-binding",
                         "wide/typed-peer resource lane is outside C runtime contract",
@@ -935,7 +938,9 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 | ResOut::Char
                 | ResOut::Void
                 | ResOut::OwnedStr
-                | ResOut::OwnedBytes => {
+                | ResOut::OwnedBytes
+                | ResOut::RecVal(_)
+                | ResOut::CEnum(_) => {
                     return Err(A2xReject::new(
                         "a2c.foreign-contract",
                         "wide scalar return is outside C runtime contract",
@@ -960,7 +965,9 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     | ResOut::Char
                     | ResOut::Void
                     | ResOut::OwnedStr
-                    | ResOut::OwnedBytes => {
+                    | ResOut::OwnedBytes
+                    | ResOut::RecVal(_)
+                    | ResOut::CEnum(_) => {
                         return Err(A2xReject::new(
                             "a2c.foreign-contract",
                             "wide scalar out is outside C runtime contract",
@@ -998,7 +1005,9 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     | ResOut::Char
                     | ResOut::Void
                     | ResOut::OwnedStr
-                    | ResOut::OwnedBytes => {
+                    | ResOut::OwnedBytes
+                    | ResOut::RecVal(_)
+                    | ResOut::CEnum(_) => {
                         unreachable!()
                     }
                 }

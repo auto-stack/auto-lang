@@ -117,3 +117,6 @@ mod ffi_1b_wide_scalars_1304;
 #[cfg(windows)]
 #[path = "cases/ffi_1c_owned_str_bytes_1305.rs"]
 mod ffi_1c_owned_str_bytes_1305;
+#[cfg(windows)]
+#[path = "cases/ffi_2a_repr_c_struct_enum_1306.rs"]
+mod ffi_2a_repr_c_struct_enum_1306;

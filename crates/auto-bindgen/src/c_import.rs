@@ -18,8 +18,8 @@
 use crate::rust_import::ImportError;
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
-    FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP,
-    RESOURCE_SIG_FORMAT,
+    CEnumDef, CFieldType, CStructDef, FieldKind, ResKind, ResOut, ResourceForm, ResourceSig,
+    ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
 };
 use ace_foreign_contract::{
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
@@ -143,6 +143,10 @@ fn err(code: &'static str, message: impl Into<String>) -> ImportError {
 pub struct CEntry {
     pub name: String,
     pub form: CForm,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub out_params: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsigned_enums: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -183,10 +187,14 @@ pub enum CForm {
     PureVoid,
     PureOwnedStr,
     PureOwnedBytes,
+    PureStruct { name: String },
+    PureEnum { name: String },
     FallibleI32 { errors: Vec<(String, i32)> },
     FallibleWide { out: CWideScalar, errors: Vec<(String, i32)> },
     FallibleOwnedStr { errors: Vec<(String, i32)> },
     FallibleOwnedBytes { errors: Vec<(String, i32)> },
+    FallibleStruct { name: String, errors: Vec<(String, i32)> },
+    FallibleEnum { name: String, errors: Vec<(String, i32)> },
 }
 
 /// Parse the ANNOTATION lines out of the RAW header (before
@@ -212,11 +220,27 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
         let mut form = None;
         let mut ret = None;
         let mut errors: Vec<(String, i32)> = Vec::new();
+        let mut out_params: Vec<String> = Vec::new();
+        let mut unsigned_enums: Vec<String> = Vec::new();
         for part in parts {
             if let Some(v) = part.strip_prefix("form=") {
                 form = Some(v.to_string());
             } else if let Some(v) = part.strip_prefix("ret=") {
                 ret = Some(v.to_string());
+            } else if let Some(v) = part.strip_prefix("out=") {
+                for p in v.split(',') {
+                    let p = p.trim();
+                    if !p.is_empty() {
+                        out_params.push(p.to_string());
+                    }
+                }
+            } else if let Some(v) = part.strip_prefix("uenums=") {
+                for e in v.split(',') {
+                    let e = e.trim();
+                    if !e.is_empty() {
+                        unsigned_enums.push(e.to_string());
+                    }
+                }
             } else if let Some(v) = part.strip_prefix("errors=") {
                 for pair in v.split(',') {
                     let (n, c) = pair.split_once(':').ok_or_else(|| {
@@ -258,6 +282,12 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             (Some("pure"), Some("void" | "unit")) => CForm::PureVoid,
             (Some("pure"), Some("Str")) => CForm::PureOwnedStr,
             (Some("pure"), Some("Bytes")) => CForm::PureOwnedBytes,
+            (Some("pure"), Some(s)) if s.starts_with("struct:") => CForm::PureStruct {
+                name: s.trim_start_matches("struct:").to_string(),
+            },
+            (Some("pure"), Some(s)) if s.starts_with("enum:") => CForm::PureEnum {
+                name: s.trim_start_matches("enum:").to_string(),
+            },
             (Some("fallible"), None) if !errors.is_empty() => CForm::FallibleI32 { errors },
             (Some("fallible"), Some("i32")) if !errors.is_empty() => CForm::FallibleI32 { errors },
             (Some("fallible"), Some("bool")) if !errors.is_empty() => CForm::FallibleWide {
@@ -294,6 +324,18 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
             (Some("fallible"), Some("Bytes")) if !errors.is_empty() => {
                 CForm::FallibleOwnedBytes { errors }
             }
+            (Some("fallible"), Some(s)) if s.starts_with("struct:") && !errors.is_empty() => {
+                CForm::FallibleStruct {
+                    name: s.trim_start_matches("struct:").to_string(),
+                    errors,
+                }
+            }
+            (Some("fallible"), Some(s)) if s.starts_with("enum:") && !errors.is_empty() => {
+                CForm::FallibleEnum {
+                    name: s.trim_start_matches("enum:").to_string(),
+                    errors,
+                }
+            }
             (f, r) => {
                 return Err(err(
                     "c-import.domain",
@@ -307,7 +349,12 @@ pub fn parse_annotations(header: &str) -> Result<Vec<CEntry>, ImportError> {
                 format!("duplicate fn annotation `{name}`"),
             ));
         }
-        out.push(CEntry { name, form });
+        out.push(CEntry {
+            name,
+            form,
+            out_params,
+            unsigned_enums,
+        });
     }
     if out.is_empty() {
         return Err(err(
@@ -419,6 +466,10 @@ pub enum CDecl {
         name: String,
         consts: Vec<(String, i32)>,
     },
+    /// FFI-2A: `#[repr(C)]` struct definition with full field closure.
+    CStruct(CStructDef),
+    /// FFI-2A: C `enum` definition with signed/unsigned discriminant width.
+    CEnum(CEnumDef),
     /// `typedef int32_t (*name)(int32_t, int32_t);` — the source-domain
     /// callback type `fn(i32, i32) -> i32`.
     Callback { name: String },
@@ -490,10 +541,14 @@ pub enum CParam {
     OutWide(CWideScalar),
     /// a trailing `AceOwnedBuf* out` for `FFI-1C` owned `Str` / `Bytes`.
     OutOwnedBuf,
-    /// an opaque handle typedef parameter (create/get/destroy lifecycle;
-    /// the header's opaque object, provider-owned).
+    /// `<opaque>* h` or non-const `<struct>* p`.
     Handle {
         ty: String,
+    },
+    /// Non-const `T* param_name` with preserved C param name (FFI-2A Mut/Out/fallible-out).
+    MutPtr {
+        ty: String,
+        param_name: String,
     },
     /// the i64 ctx seed following a callback lane (physical only).
     CtxSeed,
@@ -509,10 +564,13 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
     let mut out = Vec::new();
     let mut records: std::collections::BTreeMap<String, Vec<(String, FieldKind)>> =
         Default::default();
+    let mut cstructs: std::collections::BTreeMap<String, CStructDef> = Default::default();
+    let mut cenums: std::collections::BTreeMap<String, CEnumDef> = Default::default();
     let mut lines: Vec<String> = Vec::new();
-    // collapse the stream into logical lines (multi-line braces for
-    // records/enums)
+    // collapse the stream into logical lines (tracking brace depth so
+    // multi-line structs/enums/inlines stay intact across member ';')
     let mut current = String::new();
+    let mut brace_depth: i32 = 0;
     for raw in preprocessed.lines() {
         // cl /EP emits CRLF; strip the carriage before any shape match.
         let line = raw.trim_end_matches('\r').trim();
@@ -521,24 +579,24 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
         }
         // preprocessor residue (#pragma/#line markers survive /EP) is not
         // declaration content; dropping it keeps directive tails from
-        // gluing onto the next declaration.
-        if line.starts_with('#') {
+        // gluing onto the next declaration. Also skip `//` comment lines
+        // when raw headers are parsed directly in unit tests.
+        if line.starts_with('#') || line.starts_with("//") {
             continue;
         }
         if !current.is_empty() {
             current.push(' ');
         }
         current.push_str(line);
-        // Declarations END with ';' (a record's '} name;' may wrap
-        // lines; pushing on ANY '}' would truncate the declarator). A
-        // LONE '}' closes a non-declaration region (system-header
-        // residue) and also breaks the accumulation so it cannot swallow
-        // later declarations.
-        if line.ends_with(';')
-            || line == "}"
-            || (line.ends_with('}') && current.contains("static inline"))
+        brace_depth +=
+            line.matches('{').count() as i32 - line.matches('}').count() as i32;
+        if brace_depth <= 0
+            && (line.ends_with(';')
+                || line == "}"
+                || (line.ends_with('}') && current.contains("static inline")))
         {
             lines.push(std::mem::take(&mut current));
+            brace_depth = 0;
         }
     }
     // First pass: static-inline definitions (bodies carry braces; they
@@ -581,9 +639,33 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
         if let Some(rest) = line.strip_prefix("typedef struct ") {
             if let Some((body, name)) = split_brace_init(rest) {
                 if name != "AceOwnedBuf" {
+                    if let Some(cfields) = parse_cstruct_fields(&body, &cstructs, &cenums) {
+                        let cdef = CStructDef {
+                            name: name.clone(),
+                            fields: cfields,
+                        };
+                        cstructs.insert(name.clone(), cdef.clone());
+                        out.push(CDecl::CStruct(cdef));
+                    }
                     if let Some(fields) = parse_record_fields(&body) {
                         records.insert(name.clone(), fields.clone());
                         out.push(CDecl::Record { name, fields });
+                    }
+                    continue;
+                }
+            }
+        }
+        // tagged struct: struct Name { f T; ... };
+        if let Some(rest) = line.strip_prefix("struct ") {
+            if rest.contains('{') {
+                if let Some((name, body)) = split_named_brace(rest) {
+                    if let Some(cfields) = parse_cstruct_fields(&body, &cstructs, &cenums) {
+                        let cdef = CStructDef {
+                            name: name.clone(),
+                            fields: cfields,
+                        };
+                        cstructs.insert(name.clone(), cdef.clone());
+                        out.push(CDecl::CStruct(cdef));
                         continue;
                     }
                 }
@@ -606,8 +688,27 @@ pub fn parse_declarations(preprocessed: &str) -> Vec<CDecl> {
         // enum: typedef enum [tag] { A [= n], ... } name;
         if let Some(rest) = line.strip_prefix("typedef enum ") {
             if let Some((body, name)) = split_brace_init(rest) {
+                if let Some(edef) = parse_cenum_def(&name, &body) {
+                    cenums.insert(name.clone(), edef.clone());
+                    out.push(CDecl::CEnum(edef));
+                }
                 if let Some(consts) = parse_enum_consts(&body) {
                     out.push(CDecl::Enum { name, consts });
+                    continue;
+                }
+            }
+        }
+        // tagged enum: enum Name { A [= n], ... };
+        if let Some(rest) = line.strip_prefix("enum ") {
+            if rest.contains('{') {
+                if let Some((name, body)) = split_named_brace(rest) {
+                    if let Some(edef) = parse_cenum_def(&name, &body) {
+                        cenums.insert(name.clone(), edef.clone());
+                        out.push(CDecl::CEnum(edef));
+                    }
+                    if let Some(consts) = parse_enum_consts(&body) {
+                        out.push(CDecl::Enum { name, consts });
+                    }
                     continue;
                 }
             }
@@ -656,6 +757,156 @@ fn is_c_ident(s: &str) -> bool {
             .map(|c| c.is_ascii_alphabetic() || c == '_')
             .unwrap_or(false)
         && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn split_named_brace(rest: &str) -> Option<(String, String)> {
+    let open = rest.find('{')?;
+    let close = rest.rfind('}')?;
+    if close < open {
+        return None;
+    }
+    let name = rest[..open].trim().to_string();
+    let tail = rest[close + 1..].trim();
+    if tail != ";" {
+        return None;
+    }
+    if name.is_empty() || !is_c_ident(&name) {
+        return None;
+    }
+    Some((name, rest[open + 1..close].to_string()))
+}
+
+fn parse_c_field_base_ty(
+    raw_ty: &str,
+    cstructs: &std::collections::BTreeMap<String, CStructDef>,
+    cenums: &std::collections::BTreeMap<String, CEnumDef>,
+) -> Option<CFieldType> {
+    let ty = raw_ty.trim();
+    match ty {
+        "int8_t" | "signed char" => Some(CFieldType::I8),
+        "uint8_t" | "unsigned char" => Some(CFieldType::U8),
+        "int" | "int32_t" | "signed int" => Some(CFieldType::I32),
+        "unsigned int" | "uint32_t" => Some(CFieldType::U32),
+        "int64_t" | "long long" => Some(CFieldType::I64),
+        "uint64_t" | "unsigned long long" => Some(CFieldType::U64),
+        "float" => Some(CFieldType::F32),
+        "double" => Some(CFieldType::F64),
+        "bool" | "_Bool" => Some(CFieldType::Bool),
+        "char32_t" | "char" => Some(CFieldType::Char),
+        other => {
+            let clean = other
+                .strip_prefix("struct ")
+                .or_else(|| other.strip_prefix("enum "))
+                .unwrap_or(other)
+                .trim();
+            if let Some(s) = cstructs.get(clean) {
+                Some(CFieldType::Struct(s.clone()))
+            } else if let Some(e) = cenums.get(clean) {
+                Some(CFieldType::CEnum {
+                    name: e.name.clone(),
+                    unsigned: e.unsigned,
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn parse_cstruct_fields(
+    body: &str,
+    cstructs: &std::collections::BTreeMap<String, CStructDef>,
+    cenums: &std::collections::BTreeMap<String, CEnumDef>,
+) -> Option<Vec<(String, CFieldType)>> {
+    let mut fields = Vec::new();
+    for member in body.split(';') {
+        let member = member.trim();
+        if member.is_empty() {
+            continue;
+        }
+        let (ty_part, name_part) = member.rsplit_once(' ')?;
+        let name_part = name_part.trim();
+        if let Some((arr_name, rest_len)) = name_part.split_once('[') {
+            let len_str = rest_len.strip_suffix(']')?.trim();
+            let len: u32 = len_str.parse().ok()?;
+            let arr_name = arr_name.trim();
+            if !is_c_ident(arr_name) || len == 0 || len > 1024 {
+                return None;
+            }
+            let elem = parse_c_field_base_ty(ty_part, cstructs, cenums)?;
+            fields.push((
+                arr_name.to_string(),
+                CFieldType::Array {
+                    elem: Box::new(elem),
+                    len,
+                },
+            ));
+        } else {
+            if !is_c_ident(name_part) {
+                return None;
+            }
+            let fty = parse_c_field_base_ty(ty_part, cstructs, cenums)?;
+            fields.push((name_part.to_string(), fty));
+        }
+    }
+    if fields.is_empty() {
+        None
+    } else {
+        Some(fields)
+    }
+}
+
+fn parse_c_enum_int(raw: &str) -> Option<(i64, bool)> {
+    let mut s = raw.trim();
+    let mut unsigned_suffix = false;
+    while s.ends_with(['u', 'U', 'l', 'L']) {
+        if s.ends_with(['u', 'U']) {
+            unsigned_suffix = true;
+        }
+        s = &s[..s.len() - 1];
+    }
+    let val = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        i64::from_str_radix(hex, 16).ok()?
+    } else {
+        s.parse::<i64>().ok()?
+    };
+    Some((val, unsigned_suffix || val > i32::MAX as i64))
+}
+
+fn parse_cenum_def(name: &str, body: &str) -> Option<CEnumDef> {
+    let mut variants = Vec::new();
+    let mut next: i64 = 0;
+    let mut unsigned = false;
+    for arm in body.split(',') {
+        let arm = arm.trim();
+        if arm.is_empty() {
+            continue;
+        }
+        let (vname, val) = match arm.split_once('=') {
+            Some((n, v)) => {
+                let (parsed, is_u) = parse_c_enum_int(v)?;
+                if is_u {
+                    unsigned = true;
+                }
+                (n.trim().to_string(), parsed)
+            }
+            None => (arm.to_string(), next),
+        };
+        if !is_c_ident(&vname) {
+            return None;
+        }
+        variants.push((vname, val));
+        next = val.wrapping_add(1);
+    }
+    if variants.is_empty() {
+        None
+    } else {
+        Some(CEnumDef {
+            name: name.to_string(),
+            unsigned,
+            variants,
+        })
+    }
 }
 
 fn parse_record_fields(body: &str) -> Option<Vec<(String, FieldKind)>> {
@@ -761,6 +1012,11 @@ fn parse_function(line: &str) -> Option<CDecl> {
     }
     let head = line[..open].trim();
     let (ret, name) = head.rsplit_once(' ')?;
+    let ret = ret
+        .strip_prefix("struct ")
+        .or_else(|| ret.strip_prefix("enum "))
+        .unwrap_or(ret)
+        .trim();
     if !is_c_ident(name) {
         return None;
     }
@@ -798,9 +1054,31 @@ fn parse_function(line: &str) -> Option<CDecl> {
         let raw: Vec<Vec<String>> = params_text
             .split(',')
             .map(|p| {
-                p.split_whitespace()
-                    .map(|t| t.to_string())
-                    .collect::<Vec<_>>()
+                let mut toks: Vec<String> = p.split_whitespace().map(|t| t.to_string()).collect();
+                if toks.len() >= 2 {
+                    let last = toks.pop().unwrap();
+                    if let Some(clean_name) = last.strip_prefix('*') {
+                        if !clean_name.is_empty() {
+                            if let Some(prev) = toks.last_mut() {
+                                prev.push('*');
+                            }
+                            toks.push(clean_name.to_string());
+                        } else {
+                            toks.push(last);
+                        }
+                    } else {
+                        toks.push(last);
+                    }
+                    if toks.len() >= 3 && toks[toks.len() - 2] == "*" {
+                        let last_name = toks.pop().unwrap();
+                        toks.pop();
+                        if let Some(prev) = toks.last_mut() {
+                            prev.push('*');
+                        }
+                        toks.push(last_name);
+                    }
+                }
+                toks
             })
             .collect();
         let mut i = 0;
@@ -852,7 +1130,7 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 }
                 return None;
             }
-            // `const <record>* p` -> a record view
+            // `const <record>* p` or `const struct <record>* p`
             if first == "const" && tokens.len() == 3 && tokens[1].ends_with('*') {
                 let record = tokens[1].trim_end_matches('*').to_string();
                 if is_c_ident(&record) {
@@ -861,6 +1139,23 @@ fn parse_function(line: &str) -> Option<CDecl> {
                     continue;
                 }
                 return None;
+            }
+            if first == "const" && tokens.len() == 4 && tokens[1] == "struct" && tokens[2].ends_with('*') {
+                let record = tokens[2].trim_end_matches('*').to_string();
+                if is_c_ident(&record) {
+                    params.push(CParam::RecordView { record });
+                    i += 1;
+                    continue;
+                }
+                return None;
+            }
+            // `struct <record> p` or `enum <enum> v`
+            if tokens.len() == 3 && (tokens[0] == "struct" || tokens[0] == "enum") && !tokens[1].ends_with('*') && is_c_ident(&tokens[1]) {
+                params.push(CParam::Callback {
+                    ty: tokens[1].clone(),
+                });
+                i += 1;
+                continue;
             }
             // `<ty>* out` -> the fallible out lane
             if tokens.len() == 2 && (tokens[0] == "int32_t*" || tokens[0] == "int*") {
@@ -926,20 +1221,24 @@ fn parse_function(line: &str) -> Option<CDecl> {
                 i += 1;
                 continue;
             }
-            // `<opaque>* h` — a bare handle-typedef pointer parameter
+            // `<opaque>* h` or non-const `<struct>* p`
             if tokens.len() == 2 && tokens[0].ends_with('*') {
                 let ty = tokens[0].trim_end_matches('*').to_string();
                 if is_c_ident(&ty) {
-                    params.push(CParam::Handle { ty });
+                    params.push(CParam::MutPtr {
+                        ty,
+                        param_name: tokens[1].clone(),
+                    });
                     i += 1;
                     continue;
                 }
                 return None;
             }
-            // `struct <tag>* h` — a handle-shaped pointer parameter
+            // `struct <tag>* h` — a handle-shaped or struct pointer parameter
             if tokens.len() == 3 && tokens[0] == "struct" && tokens[1].ends_with('*') {
-                params.push(CParam::Handle {
+                params.push(CParam::MutPtr {
                     ty: tokens[1].trim_end_matches('*').to_string(),
+                    param_name: tokens[2].clone(),
                 });
                 i += 1;
                 continue;
@@ -1055,6 +1354,20 @@ pub fn to_manual_manifest(
             _ => None,
         })
         .collect();
+    let base_cstructs: std::collections::BTreeMap<String, CStructDef> = decls
+        .iter()
+        .filter_map(|d| match d {
+            CDecl::CStruct(def) => Some((def.name.clone(), def.clone())),
+            _ => None,
+        })
+        .collect();
+    let base_cenums: std::collections::BTreeMap<String, CEnumDef> = decls
+        .iter()
+        .filter_map(|d| match d {
+            CDecl::CEnum(def) => Some((def.name.clone(), def.clone())),
+            _ => None,
+        })
+        .collect();
     let callbacks: std::collections::BTreeSet<String> = decls
         .iter()
         .filter_map(|d| match d {
@@ -1127,10 +1440,88 @@ pub fn to_manual_manifest(
                 ),
             ));
         }
+        let mut cstructs = base_cstructs.clone();
+        let mut cenums = base_cenums.clone();
+        if !entry.unsigned_enums.is_empty() {
+            for uname in &entry.unsigned_enums {
+                if let Some(ed) = cenums.get_mut(uname) {
+                    ed.unsigned = true;
+                }
+            }
+            fn patch_cfield_unsigned(ty: &mut CFieldType, set: &[String]) {
+                match ty {
+                    CFieldType::CEnum { name, unsigned } => {
+                        if set.contains(name) {
+                            *unsigned = true;
+                        }
+                    }
+                    CFieldType::Struct(sub) => {
+                        for (_, ft) in &mut sub.fields {
+                            patch_cfield_unsigned(ft, set);
+                        }
+                    }
+                    CFieldType::Array { elem, .. } => patch_cfield_unsigned(elem, set),
+                    _ => {}
+                }
+            }
+            for def in cstructs.values_mut() {
+                for (_, ft) in &mut def.fields {
+                    patch_cfield_unsigned(ft, &entry.unsigned_enums);
+                }
+            }
+        }
+        let has_fallible_trailing_out = match &entry.form {
+            CForm::FallibleStruct { name, .. } => matches!(
+                params.last(),
+                Some(CParam::MutPtr { ty, .. }) if ty == name
+            ),
+            CForm::FallibleEnum { name, .. } => matches!(
+                params.last(),
+                Some(CParam::MutPtr { ty, .. }) if ty == name
+            ) || matches!(
+                params.last(),
+                Some(CParam::OutI32 | CParam::OutWide(CWideScalar::U32))
+            ),
+            _ => false,
+        };
+        let logical_params_len = if has_fallible_trailing_out {
+            params.len().saturating_sub(1)
+        } else {
+            params.len()
+        };
+        let mut uses_repr_c = matches!(
+            entry.form,
+            CForm::PureStruct { .. }
+                | CForm::PureEnum { .. }
+                | CForm::FallibleStruct { .. }
+                | CForm::FallibleEnum { .. }
+        );
+        for p in &params[..logical_params_len] {
+            match p {
+                CParam::Callback { ty }
+                    if cstructs.contains_key(ty) || cenums.contains_key(ty) =>
+                {
+                    uses_repr_c = true;
+                }
+                CParam::MutPtr { ty, .. } if cstructs.contains_key(ty) => {
+                    uses_repr_c = true;
+                }
+                CParam::RecordView { record }
+                    if cstructs.contains_key(record) && !records.contains_key(record) =>
+                {
+                    uses_repr_c = true;
+                }
+                _ => {}
+            }
+        }
+
         // The scalar spine is IGNORED for resource entries (the 939
         // convention): the resource sig is the authoritative shape.
         let mut lanes = Vec::new();
-        for p in &params {
+        for (p_idx, p) in params.iter().enumerate() {
+            if has_fallible_trailing_out && p_idx + 1 == params.len() {
+                continue;
+            }
             match p {
                 CParam::ScalarI32 => {
                     lanes.push(ResKind::I32);
@@ -1166,29 +1557,31 @@ pub fn to_manual_manifest(
                     lanes.push(ResKind::OutBytes);
                 }
                 CParam::RecordView { record } => {
-                    // a `const <ty>* p` parameter: a RECORD view when the
-                    // typedef is an admitted record, an OPAQUE HANDLE when
-                    // it is an opaque typedef — resolved against the parsed
-                    // sets, never guessed.
-                    match records.get(record) {
-                        Some(fields) => {
+                    if !uses_repr_c {
+                        if let Some(fields) = records.get(record) {
                             lanes.push(ResKind::Rec {
                                 rec: record.clone(),
                                 fields: fields.clone(),
                                 role: ViewRole::Const,
                             });
+                            continue;
                         }
-                        None if opaque_set.contains(record) => {
-                            lanes.push(ResKind::Handle {
-                                provider: header_name.to_string(),
-                            });
-                        }
-                        None => {
-                            return Err(err(
-                                "c-import.domain",
-                                format!("fn `{}` views `{record}` which is neither an admitted record nor an opaque typedef in this header", entry.name),
-                            ));
-                        }
+                    }
+                    if let Some(def) = cstructs.get(record) {
+                        uses_repr_c = true;
+                        lanes.push(ResKind::RecPtr {
+                            def: def.clone(),
+                            role: ViewRole::Const,
+                        });
+                    } else if opaque_set.contains(record) {
+                        lanes.push(ResKind::Handle {
+                            provider: header_name.to_string(),
+                        });
+                    } else {
+                        return Err(err(
+                            "c-import.domain",
+                            format!("fn `{}` views `{record}` which is neither an admitted record nor an opaque typedef in this header", entry.name),
+                        ));
                     }
                 }
                 CParam::Handle { ty } => {
@@ -1205,17 +1598,50 @@ pub fn to_manual_manifest(
                         provider: header_name.to_string(),
                     });
                 }
-                CParam::Callback { ty } => {
-                    if !callbacks.contains(&ty.clone()) {
+                CParam::MutPtr { ty, param_name } => {
+                    if let Some(def) = cstructs.get(ty) {
+                        uses_repr_c = true;
+                        let role = if entry.out_params.iter().any(|n| n == param_name) {
+                            ViewRole::Out
+                        } else {
+                            ViewRole::Mut
+                        };
+                        lanes.push(ResKind::RecPtr {
+                            def: def.clone(),
+                            role,
+                        });
+                    } else if opaque_set.contains(ty) {
+                        lanes.push(ResKind::Handle {
+                            provider: header_name.to_string(),
+                        });
+                    } else {
                         return Err(err(
                             "c-import.domain",
                             format!(
-                                "fn `{}` takes callback `{ty}` which is not the admitted fn(i32,i32)->i32 typedef",
+                                "fn `{}` takes pointer `{ty}*` which is neither a struct nor an opaque typedef in this header",
                                 entry.name
                             ),
                         ));
                     }
-                    lanes.push(ResKind::Callback { ctx: true });
+                }
+                CParam::Callback { ty } => {
+                    if let Some(def) = cstructs.get(ty) {
+                        uses_repr_c = true;
+                        lanes.push(ResKind::RecVal(def.clone()));
+                    } else if let Some(edef) = cenums.get(ty) {
+                        uses_repr_c = true;
+                        lanes.push(ResKind::CEnum(edef.clone()));
+                    } else if callbacks.contains(ty) {
+                        lanes.push(ResKind::Callback { ctx: true });
+                    } else {
+                        return Err(err(
+                            "c-import.domain",
+                            format!(
+                                "fn `{}` takes `{ty}` which is not a struct, enum, or callback typedef",
+                                entry.name
+                            ),
+                        ));
+                    }
                 }
                 CParam::CtxSeed => {
                     // the ctx seed IS a logical lane (939 convention: an
@@ -1336,12 +1762,162 @@ pub fn to_manual_manifest(
                 ));
             }
         }
+        if let CForm::FallibleStruct { name, .. } = &entry.form {
+            if !matches!(params.last(), Some(CParam::MutPtr { ty, .. }) if ty == name) {
+                return Err(err(
+                    "c-import.domain",
+                    format!(
+                        "fallible fn `{}` returning struct `{name}` must declare a trailing `{name}* out` parameter",
+                        entry.name
+                    ),
+                ));
+            }
+        }
+        if let CForm::FallibleEnum { name, .. } = &entry.form {
+            if !has_fallible_trailing_out {
+                return Err(err(
+                    "c-import.domain",
+                    format!(
+                        "fallible fn `{}` returning enum `{name}` must declare a trailing `{name}*`/`int32_t*`/`uint32_t*` out parameter",
+                        entry.name
+                    ),
+                ));
+            }
+        }
         let decl_ret = match decl {
             CDecl::Function { ret, .. } => Some(ret.clone()),
             CDecl::Inline { .. } => None,
             _ => None,
         };
         let (form, error_model, res_form, effect) = match &entry.form {
+            CForm::PureStruct { name } => {
+                let def = cstructs.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!("fn `{}` returns unknown C struct `{name}`", entry.name),
+                    )
+                })?;
+                if !matches!(decl_ret.as_ref(), Some(CRet::Opaque(r)) if r == name) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!("fn `{}` C return type must be `{name}`", entry.name),
+                    ));
+                }
+                uses_repr_c = true;
+                (
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    },
+                    None,
+                    ResourceForm::Pure {
+                        ret: ResOut::RecVal(def),
+                    },
+                    format!("pure:{}", entry.name),
+                )
+            }
+            CForm::PureEnum { name } => {
+                let edef = cenums.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!("fn `{}` returns unknown C enum `{name}`", entry.name),
+                    )
+                })?;
+                if !matches!(decl_ret.as_ref(), Some(CRet::Opaque(r)) if r == name) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!("fn `{}` C return type must be `{name}`", entry.name),
+                    ));
+                }
+                uses_repr_c = true;
+                (
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    },
+                    None,
+                    ResourceForm::Pure {
+                        ret: ResOut::CEnum(edef),
+                    },
+                    format!("pure:{}", entry.name),
+                )
+            }
+            CForm::FallibleStruct { name, errors } => {
+                if !matches!(decl_ret.as_ref(), Some(CRet::I32)) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` fallible ret=struct:{name} C signature must return `int32_t`",
+                            entry.name
+                        ),
+                    ));
+                }
+                let def = cstructs.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!("fn `{}` returns unknown C struct `{name}`", entry.name),
+                    )
+                })?;
+                uses_repr_c = true;
+                let mut codes: Vec<(i32, String)> =
+                    errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::RecVal(def)),
+                    },
+                    "checked".into(),
+                )
+            }
+            CForm::FallibleEnum { name, errors } => {
+                if !matches!(decl_ret.as_ref(), Some(CRet::I32)) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fn `{}` fallible ret=enum:{name} C signature must return `int32_t`",
+                            entry.name
+                        ),
+                    ));
+                }
+                let edef = cenums.get(name).cloned().ok_or_else(|| {
+                    err(
+                        "c-import.domain",
+                        format!("fn `{}` returns unknown C enum `{name}`", entry.name),
+                    )
+                })?;
+                uses_repr_c = true;
+                let mut codes: Vec<(i32, String)> =
+                    errors.iter().map(|(n, c)| (*c, n.clone())).collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::CEnum(edef)),
+                    },
+                    "checked".into(),
+                )
+            }
             CForm::PureI32 => {
                 // an opaque C return turns the entry into a handle factory
                 // (the resource Handle out lane); the SCALAR spine stays
@@ -1543,12 +2119,21 @@ pub fn to_manual_manifest(
                 | CForm::PureOwnedBytes
                 | CForm::FallibleOwnedStr { .. }
                 | CForm::FallibleOwnedBytes { .. }
+                | CForm::PureStruct { .. }
+                | CForm::PureEnum { .. }
+                | CForm::FallibleStruct { .. }
+                | CForm::FallibleEnum { .. }
         ) || lanes.iter().any(|k| {
             matches!(
                 k,
                 ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
             )
         });
+        let atomic = uses_repr_c
+            && matches!(res_form, ResourceForm::Fallible { .. })
+            && lanes
+                .iter()
+                .any(|p| p.is_rec_role(ViewRole::Mut) || p.is_rec_role(ViewRole::Out));
         functions.push(FnFact {
             symbol: entry.name.clone(),
             form,
@@ -1558,11 +2143,12 @@ pub fn to_manual_manifest(
                 format: RESOURCE_SIG_FORMAT.into(),
                 params: lanes,
                 form: res_form,
-                atomic: false,
+                atomic,
                 noescape: true,
                 typed_peer: false,
                 wide_scalars,
                 owned_bytes,
+                repr_c: uses_repr_c,
             }),
         });
         effects.push(effect);
@@ -1607,4 +2193,115 @@ pub fn to_manual_manifest(
     m.validate()
         .map_err(|e| err("c-import.manifest", format!("manifest validation: {e}")))?;
     Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_multiline_c_structs_enums_and_arrays_and_projects_repr_c() {
+        let header = r#"
+// auto-ffi-c provider geo/1.0 target=x86_64-pc-windows-msvc
+// auto-ffi-c fn add_point form=pure ret=struct:Point
+// auto-ffi-c fn move_rect form=fallible ret=struct:Rect errors=bad:-1
+// auto-ffi-c fn set_flags form=pure ret=enum:Flags uenums=Flags
+// auto-ffi-c fn init_point form=pure ret=void out=dst
+
+typedef enum {
+    FLAG_NONE = 0,
+    FLAG_READ = 1,
+    FLAG_HIGH = 0x80000000U
+} Flags;
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+} Point;
+
+typedef struct {
+    Point origin;
+    int32_t dims[4];
+    bool visible;
+    char32_t tag;
+    Flags flags;
+} Rect;
+
+Point add_point(Point a, const Point* b);
+int32_t move_rect(Rect* r, int32_t dx, Rect* out);
+Flags set_flags(Flags a, Flags b);
+void init_point(Point* dst, int32_t v);
+"#;
+        let entries = parse_annotations(header).unwrap();
+        let decls = parse_declarations(header);
+        let manifest = to_manual_manifest("geo", &entries, &decls, "r1", &"a".repeat(64)).unwrap();
+        assert_eq!(manifest.facts.functions.len(), 4);
+
+        let f0 = manifest.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f0.repr_c);
+        assert!(matches!(f0.params[0], ResKind::RecVal(_)));
+        assert!(matches!(
+            f0.params[1],
+            ResKind::RecPtr {
+                role: ViewRole::Const,
+                ..
+            }
+        ));
+        assert!(matches!(
+            f0.form,
+            ResourceForm::Pure {
+                ret: ResOut::RecVal(_)
+            }
+        ));
+
+        let f1 = manifest.facts.functions[1].resource.as_ref().unwrap();
+        assert!(f1.repr_c);
+        assert!(f1.atomic);
+        assert!(matches!(
+            f1.params[0],
+            ResKind::RecPtr {
+                role: ViewRole::Mut,
+                ..
+            }
+        ));
+        assert_eq!(f1.params.len(), 2);
+        assert!(matches!(
+            f1.form,
+            ResourceForm::Fallible {
+                out: Some(ResOut::RecVal(_)),
+                ..
+            }
+        ));
+
+        let f2 = manifest.facts.functions[2].resource.as_ref().unwrap();
+        assert!(f2.repr_c);
+        assert!(matches!(&f2.params[0], ResKind::CEnum(e) if e.unsigned));
+
+        let f3 = manifest.facts.functions[3].resource.as_ref().unwrap();
+        assert!(f3.repr_c);
+        assert!(matches!(
+            f3.params[0],
+            ResKind::RecPtr {
+                role: ViewRole::Out,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn preserves_legacy_reskind_rec_when_header_uses_no_ffi_2a_features() {
+        let header = r#"
+// auto-ffi-c provider legacy_rec/1.0 target=x86_64-pc-windows-msvc
+// auto-ffi-c fn sum_counter form=pure ret=i32
+typedef struct { int32_t value; bool ok; } Counter;
+int32_t sum_counter(const Counter* c);
+"#;
+        let entries = parse_annotations(header).unwrap();
+        let decls = parse_declarations(header);
+        let manifest =
+            to_manual_manifest("legacy_rec", &entries, &decls, "r1", &"b".repeat(64)).unwrap();
+        let sig = manifest.facts.functions[0].resource.as_ref().unwrap();
+        assert!(!sig.repr_c);
+        assert!(matches!(sig.params[0], ResKind::Rec { .. }));
+    }
 }
