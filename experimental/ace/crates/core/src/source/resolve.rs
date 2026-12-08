@@ -25140,9 +25140,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // Dyn 按对侧具体类型 DYN_TAKE（Eq/Ne 判空已分流；结果型
                     // 运算随对侧类型参与统一）。
                     if l.vt == VT::Dyn && r.vt != VT::Dyn && r.vt != VT::Unit {
-                        l = Self::coerce_dynamic(l, r.vt);
+                        l = self.coerce_expected_dynamic(l, r.vt);
                     } else if r.vt == VT::Dyn && l.vt != VT::Dyn && l.vt != VT::Unit {
-                        r = Self::coerce_dynamic(r, l.vt);
+                        r = self.coerce_expected_dynamic(r, l.vt);
                     }
                     if self.profile.is_auto_language() && matches!(op, BinOp::Eq | BinOp::Ne) {
                         if let Some(guard) = self
@@ -25200,9 +25200,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                         l = Self::coerce_dynamic(l, ty);
                         r = Self::coerce_dynamic(r, ty);
                     } else if l.vt == VT::Dyn {
-                        l = Self::coerce_dynamic(l, r.vt);
+                        l = self.coerce_expected_dynamic(l, r.vt);
                     } else if r.vt == VT::Dyn {
-                        r = Self::coerce_dynamic(r, l.vt);
+                        r = self.coerce_expected_dynamic(r, l.vt);
                     }
                     // PLAN-964 (L-22): Eq/Ne over an owned text value and a
                     // string literal — the literal defaults to the borrow
@@ -26358,6 +26358,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 let auto_opt_to_int = self.profile.is_auto_language()
                     && !self.coll.legacy_age_widget_at(span)
+                    && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                     && name.name == "to_int"
                     && args.is_empty()
                     && to_word.is_none()
@@ -26438,6 +26439,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
             if self.profile.is_auto_language()
                 && !self.coll.legacy_age_widget_at(span)
+                && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                 && recv.vt.is_text()
                 && name.name == "to_int"
                 && args.is_empty()

@@ -397,13 +397,29 @@ fn checked_guard(expr: &Expr) -> Option<bool> {
         return None;
     };
     if matches!(op, BinOp::And | BinOp::Or) {
-        let left = checked_guard(lhs)?;
-        let right = checked_guard(rhs)?;
-        return Some(if *op == BinOp::And {
-            left && right
-        } else {
-            left || right
-        });
+        let left = checked_guard(lhs);
+        let right = checked_guard(rhs);
+        return match op {
+            BinOp::And => {
+                if left == Some(false) || right == Some(false) {
+                    Some(false)
+                } else if left == Some(true) && right == Some(true) {
+                    Some(true)
+                } else {
+                    None
+                }
+            }
+            BinOp::Or => {
+                if left == Some(true) || right == Some(true) {
+                    Some(true)
+                } else if left == Some(false) && right == Some(false) {
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
     }
     let ExprKind::StrLit(track) = &rhs.kind else {
         return None;

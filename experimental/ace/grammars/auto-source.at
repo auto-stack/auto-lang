@@ -1413,6 +1413,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // ——组件的宿主/解析类失败恢复（json.parse 坏串、Http 未就绪）。
             // 体语句复用分支面（与 if/while 同集），catch 体同形。
             alt(profiles: [age-component, age-package]) { age-on-try() {} }
+            alt(profiles: [age-package]) { age-view-call-stmt() {} }
         }
         age-on-return(profiles: [age-component, age-package]) {
             return() {}
@@ -1425,6 +1426,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             ident(field: "field") {}
             age-assign-op(field: "op") {}
             pratt(of: "wide-ops", field: "rhs") {}
+            opt { age-stmt-semi() {} }
         }
         // PLAN-981（G2）：hook-local 绑定——本执行路径求值一次
         // （`let q = query2d.sweep(…)`），结果随回调失效（021 token 语义由
@@ -1483,6 +1485,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-var-name(field: "field") {}
             age-assign-op(field: "op") {}
             pratt(of: "wide-ops", field: "rhs") {}
+            opt { age-stmt-semi() {} }
         }
         age-on-message(profiles: [age-package], expect: "a widget message `.Name(arguments)`") {
             dot() {}

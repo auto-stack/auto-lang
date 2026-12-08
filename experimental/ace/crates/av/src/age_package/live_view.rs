@@ -496,6 +496,12 @@ fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>) -> Result<W
                 return Err(invalid("invalid input event placeholder"));
             }
             args.push(ComponentFieldValue::Str(String::new()));
+        } else if ty == "event-arg-0" {
+            if value == "onseek" {
+                args.push(ComponentFieldValue::F32(0.0));
+            } else {
+                args.push(ComponentFieldValue::Str(String::new()));
+            }
         } else {
             args.push(scalar(ty, value)?);
         }
@@ -522,6 +528,16 @@ pub(super) fn scalar(ty: &str, value: &str) -> Result<ComponentFieldValue, Strin
                 value
                     .parse()
                     .map_err(|_| invalid("invalid integer payload"))?,
+            ),
+            "float" | "f32" => ComponentFieldValue::F32(
+                value
+                    .parse()
+                    .map_err(|_| invalid("invalid float payload"))?,
+            ),
+            "double" | "f64" => ComponentFieldValue::F64(
+                value
+                    .parse()
+                    .map_err(|_| invalid("invalid double payload"))?,
             ),
             _ => return Err(invalid("unknown payload type")),
     })

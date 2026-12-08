@@ -4931,7 +4931,9 @@ k 0
                 | MirInstr::CallClosure { .. }
                 | MirInstr::ListGet { .. }
                 | MirInstr::ListPlace { .. }
+                | MirInstr::ObjectGet { .. }
                 | MirInstr::ForeignCall { .. }
+                | MirInstr::PlatformCall { .. }
                 | MirInstr::HttpCall { .. }
                 | MirInstr::SchedAwait { .. }
         );
@@ -5818,15 +5820,25 @@ k 0
                                 };
                                 *dest = slot;
                             }
+                            let ensure_text_view = |this: &mut Self, slot: SlotId| -> Result<SlotId, AdapterError> {
+                                let ty_idx = this.slot_ty_all(slot);
+                                if matches!(this.out.types.get(ty_idx as usize), Some(MirType::Str)) {
+                                    this.owned_text_view(slot, sp)
+                                } else {
+                                    Ok(slot)
+                                }
+                            };
                             let dst = self.temp_ty(ty)?;
                             let instr = match ordered.as_slice() {
                                 [Some(text), Some(pattern), Some(start)]
                                     if symbol == "__ace_text_find" =>
                                 {
+                                    let text = ensure_text_view(self, *text)?;
+                                    let pattern = ensure_text_view(self, *pattern)?;
                                     MirInstr::StrFind {
                                         dst,
-                                        text: *text,
-                                        pattern: *pattern,
+                                        text,
+                                        pattern,
                                         start: *start,
                                     }
                                 }
@@ -5836,13 +5848,16 @@ k 0
                                         "__ace_text_trim" | "__ace_text_trim_len"
                                     ) =>
                                 {
-                                    MirInstr::StrTrim { dst, view: *view }
+                                    let view = ensure_text_view(self, *view)?;
+                                    MirInstr::StrTrim { dst, view }
                                 }
                                 [Some(view)] if symbol == "__ace_text_upper" => {
-                                    MirInstr::StrUpper { dst, view: *view }
+                                    let view = ensure_text_view(self, *view)?;
+                                    MirInstr::StrUpper { dst, view }
                                 }
                                 [Some(view)] if symbol == "__ace_text_lower" => {
-                                    MirInstr::StrLower { dst, view: *view }
+                                    let view = ensure_text_view(self, *view)?;
+                                    MirInstr::StrLower { dst, view }
                                 }
                                 _ => {
                                     return Err(AdapterError::inv(

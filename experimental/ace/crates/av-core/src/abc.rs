@@ -871,6 +871,7 @@ fn dynamic_event_host_capabilities(capabilities: &[String]) -> bool {
             cap == crate::http_client::CATEGORY_HTTP || cap == crate::json_value::CATEGORY
                 || cap == crate::widget_identity::CAPABILITY
                 || cap == crate::math_value::CAPABILITY
+                || cap == crate::contract::AGE_ELEM_VIEW_CAPABILITY
                 || crate::widget_host::is_widget_host_capability(cap)
         })
 }

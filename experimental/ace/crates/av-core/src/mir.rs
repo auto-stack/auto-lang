@@ -1080,7 +1080,9 @@ impl MirBlock {
             | MirInstr::CallClosure { dst, .. }
             | MirInstr::ListGet { dst, .. }
             | MirInstr::ListPlace { dst, .. }
+            | MirInstr::ObjectGet { dst, .. }
             | MirInstr::ForeignCall { dst, .. }
+            | MirInstr::PlatformCall { dst, .. }
             | MirInstr::HttpCall { dst, .. }
             | MirInstr::SchedAwait { dst, .. } => Some(*dst),
             _ => None,

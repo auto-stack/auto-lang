@@ -4552,6 +4552,27 @@ fn dispatch_list_index_error(
     }
 }
 
+fn unwind_object_missing_or_trap<V: ModuleView>(
+    v: &V,
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    span: Option<crate::contract::SpanInfo>,
+) -> Option<ExecOutcome> {
+    use crate::contract::{LanguageErrorKind, LanguageErrorOrigin};
+    let origin = LanguageErrorOrigin {
+        kind: LanguageErrorKind::Explicit,
+        span,
+    };
+    match unwind_to_invoke(v, st, limits, "KeyError: missing object field", origin, true) {
+        Ok(true) => None,
+        Ok(false) => Some(ExecOutcome::Trap {
+            kind: crate::contract::TrapKind::ObjectMissing,
+            span,
+        }),
+        Err(outcome) => Some(outcome),
+    }
+}
+
 fn dispatch<V: ModuleView>(
     v: &V,
     limits: &ExecLimits,
@@ -8902,10 +8923,11 @@ fn dispatch_with_host<V: ModuleView>(
                                     ObjectKeyOperand::Owned(ObjectKey::Text(h)) => h.bytes(),
                                     ObjectKeyOperand::BorrowedText(bytes) => bytes.as_slice(),
                                     _ => {
-                                        return Some(ExecOutcome::Trap {
-                                            kind: crate::contract::TrapKind::ObjectMissing,
-                                            span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                                        });
+                                        let sp = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                                        if let Some(out) = unwind_object_missing_or_trap(v, st, limits, sp) {
+                                            return Some(out);
+                                        }
+                                        continue;
                                     }
                                 };
                                 let found = fields
@@ -8913,10 +8935,11 @@ fn dispatch_with_host<V: ModuleView>(
                                     .zip(&record.fields)
                                     .find(|(field, _)| field.name.as_bytes() == key_bytes);
                                 let Some((field, raw_val)) = found else {
-                                    return Some(ExecOutcome::Trap {
-                                        kind: crate::contract::TrapKind::ObjectMissing,
-                                        span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                                    });
+                                    let sp = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                                    if let Some(out) = unwind_object_missing_or_trap(v, st, limits, sp) {
+                                        return Some(out);
+                                    }
+                                    continue;
                                 };
                                 let field_ty = field.ty.reify_subtype(d.ty());
                                 let Ok(packed) = crate::dynamic::DynValue::pack(
@@ -8978,10 +9001,11 @@ fn dispatch_with_host<V: ModuleView>(
                             .map(|(_, e)| e.clone())
                     };
                     let Some(value) = found else {
-                        return Some(ExecOutcome::Trap {
-                            kind: crate::contract::TrapKind::ObjectMissing,
-                            span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                        });
+                        let sp = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                        if let Some(out) = unwind_object_missing_or_trap(v, st, limits, sp) {
+                            return Some(out);
+                        }
+                        continue;
                     };
                     // Defense in depth: the entry kind must match the
                     // declared elem (the verifier gates the admitted
@@ -10134,10 +10158,23 @@ fn dispatch_with_host<V: ModuleView>(
                                 });
                             }
                             Err(crate::host::HostError::Io(message)) => {
-                                return Some(ExecOutcome::Error {
-                                    message: format!("json.value: {message}"),
-                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
-                                });
+                                use crate::contract::{LanguageErrorKind, LanguageErrorOrigin};
+                                let span = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                                let full_message = format!("json.value: {message}");
+                                let origin = LanguageErrorOrigin {
+                                    kind: LanguageErrorKind::Explicit,
+                                    span,
+                                };
+                                match unwind_to_invoke(v, st, limits, &full_message, origin, true) {
+                                    Ok(true) => continue,
+                                    Ok(false) => {
+                                        return Some(ExecOutcome::Error {
+                                            message: full_message,
+                                            span,
+                                        });
+                                    }
+                                    Err(outcome) => return Some(outcome),
+                                }
                             }
                         }
                         if started.elapsed() > limits.wall {
@@ -13160,6 +13197,10 @@ fn dyn_materialize_to<V: ModuleView>(
         (Value::I32(value), crate::dynamic::DynType::F32) => Ok(Some(Value::F32(*value as f32))),
         (Value::I32(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
         (Value::F32(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
+        (Value::F64(value), crate::dynamic::DynType::F32) => Ok(Some(Value::F32(*value as f32))),
+        (Value::I64(value), crate::dynamic::DynType::I32) => {
+            Ok(i32::try_from(*value).ok().map(Value::I32))
+        }
         (Value::I64(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
         _ => Ok(None),
     }

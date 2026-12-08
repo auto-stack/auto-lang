@@ -7117,10 +7117,47 @@ impl<'a> Engine<'a> {
             let key = self.cx.field_child(field, "key")?;
             let name = ident_of(&mut self.cx, key);
             let expr = self.unwrap_child(self.cx.field_child(field, "value")?);
-            let value = self.project_expr_sync(expr);
+            let value = self.project_view_data_value(expr)?;
             fields.push((name, value, self.cx.span_of(field)));
         }
         Some(fields)
+    }
+
+    fn project_view_data_value(&mut self, expr: u32) -> Option<Expr> {
+        let expr = self.unwrap_child(expr);
+        if matches!(
+            self.rule_name_of(expr).as_str(),
+            "age-view-data-lit" | "age-view-data-lit-inline" | "age-view-data-lit-multiline"
+        ) {
+            let record_kind = self.rule_kind_of("age-view-data-record")?;
+            let mut items = Vec::new();
+            for entry in self.view_data_list_entries(expr)? {
+                let inner = self.unwrap_child(entry);
+                let item = if self.cx.tree.kind(inner) == record_kind {
+                    let fields = self
+                        .project_view_data_record_fields(inner)?
+                        .into_iter()
+                        .map(|(name, value, span)| ObjectField {
+                            key: crate::hir::ObjectKey::Text(name.name),
+                            value,
+                            span,
+                        })
+                        .collect();
+                    Expr {
+                        kind: ExprKind::ObjectLit { fields },
+                        span: self.cx.span_of(inner),
+                    }
+                } else {
+                    self.project_view_data_value(inner)?
+                };
+                items.push(item);
+            }
+            return Some(Expr {
+                kind: ExprKind::ArrayLit(items),
+                span: self.cx.span_of(expr),
+            });
+        }
+        Some(self.project_expr_sync(expr))
     }
 
     fn project_handler_record_list(&mut self, initial: u32) -> Option<Expr> {
