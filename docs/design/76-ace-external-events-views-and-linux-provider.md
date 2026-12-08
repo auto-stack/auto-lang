@@ -283,3 +283,32 @@ C01据此拆为两步，各自独立复审：
 回归：`ace-core` 1327通过、`ace-source-query` 186、`ace-foreign-contract` 59、`ace-av-core` 184、调度用例19，均0失败；`ace-core`警告与基线逐条相同（26条）；`adapter.rs`的格式漂移行数与基线相同（523）。
 
 **未做**：bindgen识别`form=complete_event`与生成shim（真实DLL provider路径）、`foreign_source`/`m2-build`接线、`ret=unit`、只读签名变体与`verify.rs`对Deferred结果的事后核对（现有校验未因Deferred而拒绝，但未加专门规则）、`source_sig_readonly`对事件声明的处理、固定组、独立review。片2b的合并入口只覆盖“Scheduler profile＋显式provider”这一种组合，未评估source-query路径。
+
+### 10.5 片2c与独立复审后的处理（2026-12-08）
+
+**片2c**（`4638abe79d`、`a09ff7119d`）：bindgen识别`form=complete_event`（宿主通道`ctx: i64, port: u64`只允许作为前两个参数、不计入4参上限、对源码不可见；域外形状具名拒绝）；启动shim为`fn(ctx, port, args: *const i32, argc: u8) -> i32`（argc不符返回-1，panic返回1）；加载器把Event导出绑成`ForeignCallable::Event`。真实管线用例（注解→bindgen→生成shim→rustc cdylib→加载→AV调度）2例通过。注解`symbol=`须为带点逻辑符号，bindgen导出物理名——§10.3的疑问就此关闭。
+
+**启动status约定**：0＝已受理；负数＝具名拒绝；**正数保留给“启动失败”**（生成shim把panic报告为1）。片1只把负数当拒绝，正数会被当作已受理而端口永不完成；`ef5ad35e6b`修正。
+
+**独立复审**（只读，范围`e18087b61c..a09ff7119d`）：yes-with-follow-ups，12项发现。无丢唤醒、无自旋、恰好释放一次、探针无残留等经阅读核实。处理（`71faf1b63b`）：
+
+| 发现 | 处理 |
+|---|---|
+| F1 drain语义偏离了用户接受的规则 | **改回按规则**：main退出后未决的外部端口与未应答的ask同样置`Closed`，等待方得到既有的“task closed without replying”。§10.2表中“drain把未决外部端口置为具名失败”一句作废。用户此前未就此表态；若希望对外部作业用专门消息，属于对该规则的修订，另行记录 |
+| F2 只读签名缺事件分支 | `source_sig_readonly`补上同一`Deferred`结果；签名未登记时具名报错 |
+| F3 正数status无文档 | `EventStartFn`文档与bindgen报错文案补齐 |
+| F5 丢弃具名错误码 | 拒绝时保留`code: message` |
+| F6 drain段缩进 | 随F1重写消失；`av.rs`格式漂移由基线728行降到714行 |
+| F7 drain后迟到完成仍判发布 | drain时即释放注册表端口，此后到达为`DropLate` |
+| F8 非调度面无用例 | 新增：无调度面的模块调用事件函数得具名`Infra`，作业不启动 |
+| F9 被拒启动残留端口id | 只为已受理的作业登记 |
+| F12 跨行字符串 | 已修 |
+| F4 `ctx`写死0、F10 有守卫的`unreachable!`、F11 `FACTS_FORMAT`未升版 | 未改，记为债务候选 |
+
+新增两例后事件用例14个全绿。回归：`ace-core`1327、`ace-source-query`186、合同59、`ace-av-core`184、bindgen 22、调度20、真实管线2，均0失败。
+
+**环境性失败（未在基线重放）**：`ace-m2-build`的`p1123_*`两例（`prepared.missing`）；`py_project_1107`的三个A2py用例偶发（`python interpreter unavailable`，本机Python解释器发现间歇失败，一次同时打掉三个）。
+
+**固定组`ace-av`在`a09ff7119d`上**：整组未通过——1800秒截止被杀，执行2242/2310；唯一失败是基线存量`wave9b_1278`。未到达的68例用同一配置单独补跑，**68/68通过**。覆盖因此完整（2310个全部有终态），但组作为门禁仍是红的：截止超时与存量失败均不属于本步，本步未修。
+
+**待merge时沉淀的规范行**：`m2-host.md:34`与`:222`、`auto-bindgen/project.md:20-25`、`m2-scheduler.md:36-38`、`av-rust-provider-coverage.md:124`。
