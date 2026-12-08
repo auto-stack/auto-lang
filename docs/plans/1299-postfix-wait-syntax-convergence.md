@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1299
-status: reviewed
+status: executing
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
@@ -224,6 +224,12 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · `stage: review` · r4 · `review_scope: focused` · `outcome: pass` · `next: merge`。独立复审 `bbdfea496f21537c4377baa70374d1213dd6c596`，Debug 原生重放 14/14，确认重基后 AGE `type` 构造和嵌套数据规则保留。AutoUI 刷新到 `d674695d`，三个原补丁逐项等价，候选 `95bcd5d8ed6311542180005860776e13f07c8925`。AutoDown 候选 `94a2693bdc92edda54fa171d730c71b3b8d8afc2`，只读 AutoWeb `9f2f1d47f78917a0f5fe77d0319fb14d0a1a6d0d`。[r4 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r4-windows-debug-链接修复复审)。
 
 - 2026-12-08 · r4 merge / 在 19:00:50 的空闲窗口开始从同一提交重跑 Rust Debug 准备。随后重建 AAC 原生语法驱动并执行 Rust 固定组。Case 组独立准备，按用户授权使用仓库默认工具，Gen1 本轮显式绑定绝对文本和集合运行库路径。当前未归档。
+
+- 2026-12-08 · r4 merge / 准备齐备。Rust Debug 预备 679.1543 秒，AAC 语法驱动 436.6241 秒，Case 准备 358.8905 秒，Gen1 完整预备 1911.5043 秒，均退出 0。第一次两组合并执行入口错误地接收目录，退出 2，未执行用例。修正到 `prepared.json` 后同一冻结提交于 20:21:23 开始 Rust 实跑。独立和进程内固定组实际绑定的 Debug 集合运行库各重新链接真实探针，嵌套目录均命中标记 123。
+
+- 2026-12-08 · r4 验收 / AV 最新冻结产物定向 3/3（7.8164 秒）。实跑 `before\nother\nafter\n42\n`、一次当前链挂起和一次唤醒、两个旧拼写诊断、同名普通字段与方法均有覆盖。最新 Gen1 工具实际生成 Windows PE（BLAKE3 `12e474e50b9a939bf6d03311aac9b21f38b434bea58d5a2ffbcab2d50a864a48`），同一 ABC `9f93e927183d307caa6e879474edd4b998d665772eab509cc35f6402e002896d`，进程退出 42，stderr 为空，stdout 逐字节同上，worker 退出 0（0.9441 秒）。
+
+- 2026-12-08 · r4 merge / 已到达终态的旧版语言合并组 1795/1795。ACE 源码组 1327 项中有 5 条失败。三条为 PLAN-156 AGE 文法合入后冻结身份未同步，一条为布尔属性原金样，一条为 PLAN-156 把含旧式 widget 的整个包沿用 i32 `.to_int()` 路径，影响另一个帮助模块的 `.unwrap_or(0)`。独立核对了该提交的两个路由条件，现有 r3 记录显示同一用例通过。AAC 语法组 53 项中两条失败，分别为同一文法身份不一致及原 8 秒截止。保持本轮工作树冻结以收齐结果。基面在此期间又合入 PLAN-1307 extern type，用实际合并预演的规则源码重测身份后再更新。
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
