@@ -861,8 +861,6 @@ fn require_pub_fn_signature(
     }
     match ret {
         "i32" | "bool" | "Option<i32>" => Ok((params, ret.to_string())),
-        // `()` is an event START's unit job (`ret=unit`); import() ties it
-        // to that form, so a bare unit fn elsewhere is still rejected there.
         "String" => Err(err(
             "rust-import.owned-text",
             format!("fn `{name}` returns an owned String; owned text crossing needs the allocator lane (T-13/T-15)"),
@@ -1148,13 +1146,11 @@ fn emit_event_fn(out: &mut String, f: &RustFnEntry) {
     }
     // The provider's return IS the start status, `ret=unit` included: a
     // unit job may still refuse to start.
-    let ok_arm = "        Ok(status) => status,\n";
     out.push_str(&format!(
-        "#[no_mangle]\npub extern \"C\" fn {export}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {{\n    if argc != {argc} {{ return -1; }}\n{body}    match std::panic::catch_unwind(|| {name}(ctx, port, {call})) {{\n{ok_arm}        Err(_) => 1,\n    }}\n}}\n\n",
+        "#[no_mangle]\npub extern \"C\" fn {export}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {{\n    if argc != {argc} {{ return -1; }}\n{body}    match std::panic::catch_unwind(|| {name}(ctx, port, {call})) {{\n        Ok(status) => status,\n        Err(_) => 1,\n    }}\n}}\n\n",
         export = f.export,
         argc = args.len(),
         body = body,
-        ok_arm = ok_arm,
         name = f.rust_name,
         call = args.join(", "),
     ));
@@ -2009,7 +2005,7 @@ mod p1007_event_unit_tests {
         ))
         .unwrap_err();
         assert_eq!(bare.code, "rust-import.domain");
-        // ret=unit must stay on complete_event
+        // `ret` may be declared only once
         let value = import(&src(
             " ret=unit ret=i32",
             "pub fn start(_ctx: i64, _port: u64, code: i32) -> i32 { 0 }",
