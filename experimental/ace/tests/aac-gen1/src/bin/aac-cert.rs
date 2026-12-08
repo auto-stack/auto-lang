@@ -700,7 +700,7 @@ fn load_child(
     cs_required: &RequiredCorpus,
     boot_exit: i32,
     subject: blake3::Hash,
-) -> Result<(GenerationReceipt, BridgeEnv), Failure> {
+) -> Result<(GenerationReceipt, (BridgeEnv, BridgeEnv)), Failure> {
     let label = generation.label();
     let boot_manifest_path = boot_dir.join(format!("{}.manifest", label.to_lowercase()));
     let boot_exe = format!("aac1054-{}.exe", label.to_lowercase());
@@ -754,10 +754,10 @@ fn load_child(
     let runtime = line(&compile, &compile_path, 4)?;
     let boot_env = bridge_env(&boot)?;
     let compile_env = bridge_env(&compile)?;
-    if boot_env != compile_env {
+    if boot_env.grammar != compile_env.grammar || boot_env.stdlib != compile_env.stdlib {
         return Err(preparation(
             "input.identity",
-            format!("{label} boot and compiler children were built from different bridge inputs"),
+            format!("{label} boot and compiler children were built from different grammar/stdlib bridge inputs"),
         ));
     }
     let observed = observe_boot_exit(&boot_dir.join(&boot_exe))?;
@@ -799,6 +799,6 @@ fn load_child(
             rust_semantics_fallback: false,
             fake_checked: false,
         },
-        compile_env,
+        (boot_env, compile_env),
     ))
 }
