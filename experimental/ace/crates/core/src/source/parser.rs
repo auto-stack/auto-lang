@@ -1249,6 +1249,14 @@ impl<'s> Parser<'s> {
             // admits the same frontdoor — use.py member imports graft
             // through the aggregates foreign resolve entry.
             Some(Tok::Reserved(word))
+                if word == "extern"
+                    && (self.surface == SourceProfile::TextRecord
+                        || self.surface == SourceProfile::Aggregates
+                        || self.surface == SourceProfile::Auto) =>
+            {
+                Ok(Item::ExternType(self.extern_type_item()?))
+            }
+            Some(Tok::Reserved(word))
                 if word == "use"
                     && (self.surface == SourceProfile::TextRecord
                         || self.surface == SourceProfile::Aggregates
@@ -1291,6 +1299,24 @@ impl<'s> Parser<'s> {
     /// is consumed as a balanced `{ ... }` block (token-level; the lexer
     /// already folds strings/comments) — the node's view text CPU facts are
     /// observed by the 979 producer, not re-parsed here.
+    fn extern_type_item(&mut self) -> Result<ExternTypeItem, Diagnostic> {
+        let start = self.bump(); // `extern`
+        match self.peek().map(|t| t.tok.clone()) {
+            Some(Tok::Kw(Kw::Type)) => {
+                self.bump();
+            }
+            _ => {
+                return Err(self.syntax("expected `type` after `extern`"));
+            }
+        }
+        let name = self.expect_ident("extern type name")?;
+        if matches!(self.peek().map(|t| &t.tok), Some(Tok::Punct(P::Semi))) {
+            self.bump();
+        }
+        let span = start.span.join(name.span);
+        Ok(ExternTypeItem { name, span })
+    }
+
     fn node_item(&mut self) -> Result<NodeItem, Diagnostic> {
         let start = self.bump(); // the `node` ident (peeked by item())
         let name = self.expect_ident("node name")?;

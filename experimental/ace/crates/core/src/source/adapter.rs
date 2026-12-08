@@ -3932,8 +3932,9 @@ fn ty_name(
     lists: &[VT],
     variants: &[crate::source::resolve::ResolvedVariant],
     objects: &[VT],
+    extern_handles: &[crate::source::resolve::ResolvedExternHandle],
 ) -> String {
-    ty_name_t(vt, records, lists, &[], variants, objects)
+    ty_name_t(vt, records, lists, &[], variants, objects, extern_handles)
 }
 
 /// PLAN-962: the tuples-aware spelling of [`ty_name`] (the plain entry
@@ -3945,6 +3946,7 @@ fn ty_name_t(
     _tuples: &[Vec<VT>],
     variants: &[crate::source::resolve::ResolvedVariant],
     objects: &[VT],
+    extern_handles: &[crate::source::resolve::ResolvedExternHandle],
 ) -> String {
     match vt {
         VT::I32 => "t_i32".to_string(),
@@ -3970,12 +3972,14 @@ fn ty_name_t(
         // nominal by name (the type-table entries render in plan_module).
         VT::List(i) => format!(
             "t_list_{}",
-            ty_name(lists[i], records, lists, variants, objects).trim_start_matches("t_")
+            ty_name(lists[i], records, lists, variants, objects, extern_handles)
+                .trim_start_matches("t_")
         ),
         // PLAN-964: object identity is its element type (structural —
         // index into the interned objects table); nil is the nominal
         // `t_nil` row.
         VT::Object(i) => format!("t_object_{}", i),
+        VT::ExternHandle(i) => format!("t_handle_{}", extern_handles[i].name),
         VT::Nil => "t_nil".to_string(),
         VT::Dyn => "t_dyn".to_string(),
         VT::Variant(i) => variant_atom_id(i, variants),
@@ -5132,11 +5136,13 @@ impl PlanCtx<'_> {
                         .checked_sub(self.program.fns.len())
                         .and_then(|i| self.program.foreign_by_slot(i))
                         .and_then(|d| {
-                            crate::foreign_resources::source_sig_readonly_with_lists(
+                            crate::foreign_resources::source_sig_readonly_full(
                                 d,
                                 &self.program.records,
+                                &self.program.extern_handles,
                                 &self.program.function_types,
                                 Some(&self.program.lists),
+                                Some(&self.program.variants),
                             )
                             .ok()
                         });
@@ -5171,6 +5177,19 @@ impl PlanCtx<'_> {
                                         to: Some(VT::Str),
                                     },
                                     vt: VT::Str,
+                                    span,
+                                });
+                                eval.push(plan.exprs.len() - 1);
+                                continue;
+                            }
+                            if fsig.consume_params.get(pos) == Some(&true)
+                                && !arg_moved
+                                && matches!(plan.exprs[planned].kind, EKind::Read(_))
+                            {
+                                let span = plan.exprs[planned].span;
+                                plan.exprs.push(ENode {
+                                    kind: EKind::Move { inner: planned },
+                                    vt: arg_vt,
                                     span,
                                 });
                                 eval.push(plan.exprs.len() - 1);
@@ -5622,15 +5641,17 @@ impl PlanCtx<'_> {
             }
             RExprKind::CallFn { fn_index, args } => {
                 let callee = self.program.fns.get(*fn_index);
-                let foreign_sig = fn_index
+                    let foreign_sig = fn_index
                     .checked_sub(self.program.fns.len())
                     .and_then(|i| self.program.foreign_by_slot(i))
                     .and_then(|d| {
-                            crate::foreign_resources::source_sig_readonly_with_lists(
+                            crate::foreign_resources::source_sig_readonly_full(
                                 d,
                                 &self.program.records,
+                                &self.program.extern_handles,
                                 &self.program.function_types,
                                 Some(&self.program.lists),
+                                Some(&self.program.variants),
                             )
                         .ok()
                     });
@@ -5660,6 +5681,20 @@ impl PlanCtx<'_> {
                                     to: Some(VT::Str),
                                 },
                                 vt: VT::Str,
+                                span,
+                            });
+                            eval.push(plan.exprs.len() - 1);
+                            continue;
+                        }
+                        if fsig.consume_params.get(pos) == Some(&true)
+                            && !matches!(plan.exprs[planned].kind, EKind::Move { .. })
+                            && matches!(plan.exprs[planned].kind, EKind::Read(_))
+                        {
+                            let span = plan.exprs[planned].span;
+                            let arg_vt = plan.exprs[planned].vt;
+                            plan.exprs.push(ENode {
+                                kind: EKind::Move { inner: planned },
+                                vt: arg_vt,
                                 span,
                             });
                             eval.push(plan.exprs.len() - 1);
@@ -6551,6 +6586,7 @@ impl<'p> Emitter<'p> {
             &self.program.lists,
             &self.program.variants,
             &self.program.objects,
+            &self.program.extern_handles,
         )
     }
 
@@ -6888,6 +6924,25 @@ impl<'p> Emitter<'p> {
             nl!(12);
         }
 
+        // PLAN-1307: typed opaque foreign handles (`extern_handle`).
+        for eh in &self.program.extern_handles {
+            let span = if self.scoped() {
+                Span { start: 0, end: 0 }
+            } else {
+                eh.name_span
+            };
+            frag!(
+                &format!(
+                    "type t_handle_{} extern_handle {{ name: \"{}\" }}",
+                    eh.name,
+                    Self::esc(&eh.name)
+                ),
+                span
+            );
+            spans.types.push(span);
+            nl!(12);
+        }
+
         // PLAN-771: record types (declaration order; fields carry their
         // value types — builtin or record refs).
         let is_record_profile = self.profile.is_record();
@@ -6917,6 +6972,7 @@ impl<'p> Emitter<'p> {
                                 &self.program.lists,
                                 &self.program.variants,
                                 &self.program.objects,
+                                &self.program.extern_handles,
                             )
                         )
                     })
@@ -6952,6 +7008,7 @@ impl<'p> Emitter<'p> {
                                 &self.program.tuples,
                                 &self.program.variants,
                                 &self.program.objects,
+                                &self.program.extern_handles,
                             )
                         )
                     })
@@ -6977,6 +7034,7 @@ impl<'p> Emitter<'p> {
                     &self.program.lists,
                     &self.program.variants,
                     &self.program.objects,
+                    &self.program.extern_handles,
                 );
                 frag!(
                     &format!(
@@ -7014,6 +7072,7 @@ impl<'p> Emitter<'p> {
                                 &self.program.lists,
                                 &self.program.variants,
                                 &self.program.objects,
+                                &self.program.extern_handles,
                             )
                         ),
                         None => format!("{{ name: \"{}\" }}", Self::esc(n)),
@@ -7077,6 +7136,7 @@ impl<'p> Emitter<'p> {
                     &self.program.lists,
                     &self.program.variants,
                     &self.program.objects,
+                    &self.program.extern_handles,
                 );
                 frag!(
                     &format!("type t_object_{} object {{ elem: {} }}", oi, ename),
@@ -7163,12 +7223,18 @@ impl<'p> Emitter<'p> {
             // Subset callability: a resource declaration whose record view
             // names no type in THIS module is not callable here and gets
             // neither a type nor a def (resolve would reject any call).
-            let sig = match crate::foreign_resources::source_sig_readonly_with_lists(
+            let sig = match crate::foreign_resources::source_sig_readonly_full(
                 declaration,
                 &self.program.records,
+                &self.program.extern_handles,
                 &self.program.function_types,
                 if self.profile.is_collections() {
                     Some(&self.program.lists)
+                } else {
+                    None
+                },
+                if self.profile.is_collections() {
+                    Some(&self.program.variants)
                 } else {
                     None
                 },
@@ -7426,12 +7492,18 @@ impl<'p> Emitter<'p> {
             nl!(12);
         }
         for declaration in &self.program.foreign {
-            if crate::foreign_resources::source_sig_readonly_with_lists(
+            if crate::foreign_resources::source_sig_readonly_full(
                 declaration,
                 &self.program.records,
+                &self.program.extern_handles,
                 &self.program.function_types,
                 if self.profile.is_collections() {
                     Some(&self.program.lists)
+                } else {
+                    None
+                },
+                if self.profile.is_collections() {
+                    Some(&self.program.variants)
                 } else {
                     None
                 },
@@ -8037,6 +8109,7 @@ impl<'p> Emitter<'p> {
                                     &self.program.tuples,
                                     &self.program.variants,
                                     &self.program.objects,
+                                    &self.program.extern_handles,
                                 ),
                                 tuple,
                                 eval_s.join(", "),

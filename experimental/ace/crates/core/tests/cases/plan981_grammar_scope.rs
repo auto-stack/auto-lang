@@ -105,7 +105,12 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             //     （`with expr as name { … }`，Python 上下文管理器）；
             //   - 只有 aggregates 移动（前值 ea0f50bc…→96383c1a…），其余
             //     13 面逐字节不变（本表逐行冻结，任何邻居漂移都会红）。
-            "21772e885fa316bcb974a44f9175c0efb3778bb1945d0afd9062aab9ba5423e7",
+            // PLAN-1307（2026-12-08）：`extern type <Name>` 语法前门（FFI-2B 句柄类型声明）
+            // 通过 `r-extern` 与 `extern-type-item` 加入 CST `program` 声明 alt 列表，
+            // 仅门控 `profiles: [aggregates, auto, auto-packages]`；只有 aggregates（与未
+            // 冻结的 auto/auto-packages）的 grammar id 移动（21772e88…→984f0c48…），
+            // 其余 13 个冻结面逐字节不变。
+            "984f0c487cd8fbdc4f6d76e1dbbbdb236ca33ef832c5bfda8d8dea8ab0afd794",
         ),
         (
             SourceProfile::Scheduler,
@@ -250,7 +255,11 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // age-package profile 规范化后字节不变）——
             // c94f79d2… → 本值；收尾当时 10 个非 AGE 邻居中仅 D-1190-05 已登记的
             // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
-            "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2",
+            // PLAN-156（commit `8715f99dfb`，2026-12-08 合入 master）为 `age-on-assign`
+            // 与 `age-on-let` 补了 `opt { age-stmt-semi() {} }`（共用 `age-component`），
+            // 当时未同步重基线本行（前值 `256d235f…` → 本值 `be9e5145…`）；PLAN-1307
+            // 未改动任何 AGE 规则（仅 `[aggregates, auto, auto-packages]`）。
+            "be9e51452c37c5824602862e00e6c52ae7ce0e8e07284c5bbce15df93758ec72",
         ),
         (
             SourceProfile::AgeH0,

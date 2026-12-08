@@ -1795,6 +1795,11 @@ fn context_fingerprint(m: &hir::Module) -> String {
                     mix_use(h, elem, m, depth - 1);
                     mix(h, "]");
                 }
+                Some(hir::TypeKind::ExternHandle { name }) => {
+                    mix(h, "extern_handle[");
+                    mix(h, name);
+                    mix(h, "]");
+                }
                 None => mix(h, "oob"),
             },
         }
@@ -2045,6 +2050,11 @@ fn check_foreign_declarations(
                                 && t.id_text == format!("t_rec_{rec}")
                         })
                     };
+                    let is_extern_handle = |u: &hir::TypeUse, name: &str| {
+                        type_of(u).is_some_and(|t| {
+                            matches!(&t.kind, hir::TypeKind::ExternHandle { name: hn } if hn == name)
+                        })
+                    };
                     let is_cb = |u: &hir::TypeUse| {
                         type_of(u).is_some_and(|t| match &t.kind {
                             hir::TypeKind::Closure(f) | hir::TypeKind::Function(f) => {
@@ -2075,6 +2085,10 @@ fn check_foreign_declarations(
                                 lane(u) == Some(ace_foreign_contract::LaneKind::I32)
                             }
                         }
+                        ResKind::TypedHandle { def, .. } if res.typed_handles => {
+                            is_extern_handle(u, &def.name)
+                        }
+                        ResKind::TypedHandle { .. } => false,
                         ResKind::Callback { .. } => is_cb(u),
                         ResKind::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
                         ResKind::I64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
@@ -2098,6 +2112,37 @@ fn check_foreign_declarations(
                     };
                     use ace_foreign_contract::manual::SourceResultKind as SRK;
                     use ace_foreign_contract::resource::{ResOut, ResourceForm};
+                    let match_res_out = |u: &hir::TypeUse, o: &ResOut| -> bool {
+                        match o {
+                            ResOut::I32 | ResOut::Handle { .. } => {
+                                lane(u) == Some(ace_foreign_contract::LaneKind::I32)
+                            }
+                            ResOut::Bool => lane(u) == Some(ace_foreign_contract::LaneKind::Bool),
+                            ResOut::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
+                            ResOut::I64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
+                            ResOut::U64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U64, |tk| matches!(tk, hir::TypeKind::U64)),
+                            ResOut::F32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::F32, |tk| matches!(tk, hir::TypeKind::F32)),
+                            ResOut::F64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::F64, |tk| matches!(tk, hir::TypeKind::F64)),
+                            ResOut::Char if res.wide_scalars => is_builtin(u, hir::BuiltinType::Char, |tk| matches!(tk, hir::TypeKind::Char)),
+                            ResOut::Void if res.wide_scalars => {
+                                matches!(u, hir::TypeUse::Builtin(hir::BuiltinType::Unit))
+                            }
+                            ResOut::OwnedStr if res.owned_bytes => is_str_owned(u),
+                            ResOut::OwnedBytes if res.owned_bytes => is_bytes_list(u),
+                            ResOut::RecVal(def) if res.repr_c => is_rec(u, &def.name),
+                            ResOut::CEnum(def) if res.repr_c => {
+                                if def.unsigned {
+                                    is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32))
+                                } else {
+                                    lane(u) == Some(ace_foreign_contract::LaneKind::I32)
+                                }
+                            }
+                            ResOut::TypedHandle(def) if res.typed_handles => {
+                                is_extern_handle(u, &def.name)
+                            }
+                            _ => false,
+                        }
+                    };
                     let result_ok = match declaration.source_result_kind() {
                         SRK::Bool => lane(&sig.result) == Some(ace_foreign_contract::LaneKind::Bool),
                         SRK::U32 => is_builtin(&sig.result, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
@@ -2119,6 +2164,58 @@ fn check_foreign_declarations(
                             } => res.repr_c && is_rec(&sig.result, &def.name),
                             _ => false,
                         },
+                        SRK::TypedHandle => match &res.form {
+                            ResourceForm::Pure {
+                                ret: ResOut::TypedHandle(def),
+                            }
+                            | ResourceForm::Fallible {
+                                out: Some(ResOut::TypedHandle(def)),
+                                ..
+                            } => res.typed_handles && is_extern_handle(&sig.result, &def.name),
+                            _ => false,
+                        },
+                        SRK::ResultI32 => {
+                            type_of(&sig.result).is_some_and(|t| match &t.kind {
+                                hir::TypeKind::Variant { arms } if arms.len() == 2 => {
+                                    let ok_ok = match &res.form {
+                                        ResourceForm::Fallible { out: Some(o), .. } => {
+                                            arms[0].name == "Ok"
+                                                && arms[0].payload.as_ref().is_some_and(|p| match_res_out(p, o))
+                                        }
+                                        ResourceForm::Fallible { out: None, .. } => {
+                                            arms[0].name == "Ok"
+                                                && arms[0].payload.as_ref().is_some_and(|p| {
+                                                    lane(p) == Some(ace_foreign_contract::LaneKind::I32)
+                                                })
+                                        }
+                                        _ => false,
+                                    };
+                                    let err_ok = arms[1].name == "Err"
+                                        && arms[1].payload.as_ref().is_some_and(|p| {
+                                            lane(p) == Some(ace_foreign_contract::LaneKind::I32)
+                                        });
+                                    ok_ok && err_ok
+                                }
+                                _ => false,
+                            })
+                        }
+                        SRK::Option => {
+                            type_of(&sig.result).is_some_and(|t| match &t.kind {
+                                hir::TypeKind::Variant { arms } if arms.len() == 2 => {
+                                    let some_ok = match &res.form {
+                                        ResourceForm::Pure { ret: o }
+                                        | ResourceForm::Fallible { out: Some(o), .. } => {
+                                            arms[0].name == "Some"
+                                                && arms[0].payload.as_ref().is_some_and(|p| match_res_out(p, o))
+                                        }
+                                        _ => false,
+                                    };
+                                    let none_ok = arms[1].name == "None" && arms[1].payload.is_none();
+                                    some_ok && none_ok
+                                }
+                                _ => false,
+                            })
+                        }
                         SRK::I32 | SRK::UnitStatus => {
                             lane(&sig.result) == Some(ace_foreign_contract::LaneKind::I32)
                         }
@@ -3279,7 +3376,9 @@ impl Verifier {
                     // lane with the collections walk (like List).
                     hir::TypeKind::Nil => ValueType::Nil,
                     hir::TypeKind::Dyn => ValueType::Dyn,
-                    hir::TypeKind::Object { .. } => ValueType::Opaque,
+                    hir::TypeKind::Object { .. } | hir::TypeKind::ExternHandle { .. } => {
+                        ValueType::Opaque
+                    }
                 };
                 (i as u32, vt)
             })
@@ -3998,7 +4097,8 @@ impl Verifier {
                 | Some(hir::TypeKind::Variant { .. })
                 | Some(hir::TypeKind::Closure(_))
                 | Some(hir::TypeKind::Function(_))
-                | Some(hir::TypeKind::Object { .. }) => return true,
+                | Some(hir::TypeKind::Object { .. })
+                | Some(hir::TypeKind::ExternHandle { .. }) => return true,
                 Some(hir::TypeKind::Record(shape)) => {
                     for f in &shape.fields {
                         match f.ty {
@@ -6224,7 +6324,7 @@ impl Verifier {
                                             hir::TypeUse::Ref(tid)
                                                 if matches!(
                                                     m.types.get(tid.0 as usize).map(|t| &t.kind),
-                                                    Some(hir::TypeKind::Object { .. })
+                                                    Some(hir::TypeKind::Object { .. } | hir::TypeKind::ExternHandle { .. })
                                                 )
                                         );
                                         let target_mutable = *target_mutable;

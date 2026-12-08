@@ -95,7 +95,7 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
             ResOut::I32 => "int32_t".to_string(),
             ResOut::U32 => "uint32_t".to_string(),
             ResOut::Bool => "uint8_t".to_string(),
-            ResOut::I64 | ResOut::Handle { .. } => "long long".to_string(),
+            ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => "long long".to_string(),
             ResOut::U64 => "unsigned long long".to_string(),
             ResOut::F32 => "float".to_string(),
             ResOut::F64 => "double".to_string(),
@@ -137,7 +137,7 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 ViewRole::Const => push(&mut out, &format!("const {rec} *")),
                 ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{rec} *")),
             },
-            ResKind::Handle { .. } => push(&mut out, "long long"),
+            ResKind::Handle { .. } | ResKind::TypedHandle { .. } => push(&mut out, "long long"),
             // PLAN-939 S07 typed-peer lanes (never in a checked-source
             // deck; the spellings are their real physical C forms).
             ResKind::BufViewI64 => {
@@ -171,7 +171,9 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
             ResOut::I32 => "int32_t *".to_string(),
             ResOut::U32 | ResOut::Char => "uint32_t *".to_string(),
             ResOut::Bool => "uint8_t *".to_string(),
-            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => "long long *".to_string(),
+            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => {
+                "long long *".to_string()
+            }
             ResOut::F32 => "float *".to_string(),
             ResOut::F64 => "double *".to_string(),
             ResOut::OwnedStr | ResOut::OwnedBytes => "void *".to_string(),

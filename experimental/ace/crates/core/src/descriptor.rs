@@ -1318,6 +1318,25 @@ impl<'d> Binder<'d> {
                     hir::TypeKind::Object { elem }
                 }
                 "dyn" => hir::TypeKind::Dyn,
+                "extern_handle" => {
+                    let Some(f) = tfields.get("name") else {
+                        self.error(
+                            "bind.type-shape",
+                            "an extern_handle type requires `name`",
+                            kind_span,
+                        );
+                        continue;
+                    };
+                    let Some(name) = self.text_of(&f.value) else {
+                        self.error(
+                            "bind.type-shape",
+                            "extern_handle `name` must be text",
+                            f.value_span,
+                        );
+                        continue;
+                    };
+                    hir::TypeKind::ExternHandle { name }
+                }
                 "nil" => {
                     // PLAN-964 (L-21): the null value type — zero-width,
                     // no fields.
@@ -3989,6 +4008,13 @@ pub fn write_canonical(bundle: &hir::Bundle, desc: &Descriptor) -> Result<String
                         "type(id: {}, kind: object) {{ elem: {} }}",
                         quote(&t.id_text),
                         type_use_text(elem, m)
+                    ));
+                }
+                hir::TypeKind::ExternHandle { name } => {
+                    w.line(&format!(
+                        "type(id: {}, kind: extern_handle) {{ name: {} }}",
+                        quote(&t.id_text),
+                        quote(name)
                     ));
                 }
             }

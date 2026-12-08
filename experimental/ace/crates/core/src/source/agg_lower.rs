@@ -121,7 +121,13 @@ pub(super) fn variant_unwrap_info(vt: VT, coll: &CollTables) -> Option<VariantUn
 pub(super) fn is_owned_or_agg_type(vt: VT) -> bool {
     matches!(
         vt,
-        VT::StrOwned | VT::Rec(_) | VT::Variant(_) | VT::List(_) | VT::Tuple(_) | VT::Object(_)
+        VT::StrOwned
+            | VT::Rec(_)
+            | VT::Variant(_)
+            | VT::List(_)
+            | VT::Tuple(_)
+            | VT::Object(_)
+            | VT::ExternHandle(_)
     )
 }
 
@@ -212,6 +218,7 @@ pub(super) fn dummy_expr_for_vt(
                 args: Vec::new(),
             },
         },
+        VT::ExternHandle(_) => fallback(),
         VT::Tuple(ti) => {
             let elems_vt = coll.tuples.get(ti).cloned().unwrap_or_default();
             let elems = elems_vt
@@ -427,7 +434,7 @@ pub(super) fn collect_agg_iter_records(
                 }
             }
             // PLAN-1095: node bodies carry no ordinary type annotations.
-            ast::Item::Node(_) => {}
+            ast::Item::Node(_) | ast::Item::ExternType(_) => {}
             ast::Item::Type(t) => {
                 for f in &t.fields {
                     anns.push(&f.ty);

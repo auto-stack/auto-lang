@@ -2359,7 +2359,7 @@ impl Drop for GlobalValue {
         let mut cleanup_steps = 0;
         if matches!(
             self.value,
-            Value::List(_) | Value::Record(_) | Value::Variant(_)
+            Value::List(_) | Value::Record(_) | Value::Variant(_) | Value::External(_)
         ) {
             let value = std::mem::replace(&mut self.value, Value::Unit);
             release_owned_worklist(&mut cleanup_steps, vec![value]);
@@ -2696,6 +2696,16 @@ pub(crate) fn typed_zero(t: Option<&MirType>) -> Value {
             elem_gen: u32::MAX,
         }),
         // I32 and (unusable) Fn slots keep the historic scalar zero.
+        Some(MirType::ExternHandle(_)) => {
+            Value::External(std::rc::Rc::new(std::cell::RefCell::new(
+                crate::contract::ExternalCell {
+                    provider: String::new(),
+                    kind: 0,
+                    token: 0,
+                    drop_hook: None,
+                },
+            )))
+        }
         _ => Value::I32(0),
     }
 }
@@ -3879,6 +3889,7 @@ fn mir_kind_matches(value: &Value, ty: &crate::mir::MirType) -> bool {
         (Value::Record(_), T::Record(_)) => true,
         (Value::List(_), T::List(_)) => true,
         (Value::Variant(_), T::Variant(_)) => true,
+        (Value::External(_), T::ExternHandle(_)) => true,
         _ => false,
     }
 }
@@ -3904,6 +3915,7 @@ fn want_label(ty: &crate::mir::MirType) -> &'static str {
         T::Record(_) => "record",
         T::List(_) => "list",
         T::Variant(_) => "variant",
+        T::ExternHandle(_) => "extern_handle",
         _ => "value",
     }
 }
@@ -3969,6 +3981,12 @@ fn release_frame_owned_lifo(st: &mut LoopState, frame: &mut Frame) {
                 // A stale reference must not release another live owner.
                 if closure_ref_valid(st, *cref) {
                     release_closure_env(st, cref.env);
+                }
+                *slot_val = Value::I32(0);
+            }
+            Value::External(cell) => {
+                if cell.borrow().token != 0 {
+                    owned.push((u64::MAX, Value::External(cell.clone()), idx as u32, gen));
                 }
                 *slot_val = Value::I32(0);
             }
@@ -5501,6 +5519,7 @@ fn dispatch_with_host<V: ModuleView>(
                                 RecVal(crate::foreign_exec::CVal),
                                 RecPtr(Option<crate::foreign_exec::CVal>),
                                 CEnum(u32),
+                                TypedHandle(i64),
                             }
                             let mut held = Vec::with_capacity(args.len());
                             for (param, slot) in sig.params.iter().zip(args.iter()) {
@@ -5646,6 +5665,30 @@ fn dispatch_with_host<V: ModuleView>(
                                             )))
                                         }
                                     },
+                                    ResKind::TypedHandle { consume, .. } if sig.typed_handles => {
+                                        match val {
+                                            Value::External(cell) => {
+                                                let mut borrowed = cell.borrow_mut();
+                                                if borrowed.token == 0 {
+                                                    return Some(ExecOutcome::Infra(
+                                                        "foreign.null-handle: handle is null or moved".into(),
+                                                    ));
+                                                }
+                                                let raw = borrowed.token as i64;
+                                                if *consume {
+                                                    borrowed.token = 0;
+                                                    borrowed.drop_hook = None;
+                                                }
+                                                held.push(SlotArg::TypedHandle(raw));
+                                            }
+                                            other => {
+                                                return Some(ExecOutcome::Infra(format!(
+                                                    "foreign.lane: expected external handle, got {}",
+                                                    other.type_name()
+                                                )))
+                                            }
+                                        }
+                                    }
                                     other => {
                                         return Some(ExecOutcome::Infra(format!(
                                             "foreign.lane: unsupported dynamic param {}",
@@ -5671,6 +5714,7 @@ fn dispatch_with_host<V: ModuleView>(
                                     SlotArg::RecVal(cv) => DynamicArg::RecVal(cv),
                                     SlotArg::RecPtr(opt_cv) => DynamicArg::RecPtr(opt_cv.as_ref()),
                                     SlotArg::CEnum(raw) => DynamicArg::CEnum(*raw),
+                                    SlotArg::TypedHandle(raw) => DynamicArg::TypedHandle(*raw),
                                 })
                                 .collect();
                             match table.dispatch_dynamic_with_muts(declaration, &dyn_args, cancel) {
@@ -5723,7 +5767,235 @@ fn dispatch_with_host<V: ModuleView>(
                             return Some(out);
                         }
                     }
+                    let wrap_handle_value =
+                        |raw: i64, def: &ace_foreign_contract::resource::OpaqueHandleDef| -> Result<Value, ExecOutcome> {
+                            if raw == 0 {
+                                return Err(ExecOutcome::Infra(
+                                    "foreign.null-handle: native returned null opaque handle".into(),
+                                ));
+                            }
+                            let drop_hook = if let Some(ref drop_sym) = def.drop_symbol {
+                                let Some(drop_addr) =
+                                    table.symbol_addr(&declaration.provider, drop_sym)
+                                else {
+                                    return Err(ExecOutcome::Infra(format!(
+                                        "foreign.missing-drop: drop symbol `{}` is not registered",
+                                        drop_sym
+                                    )));
+                                };
+                                let ret_i32 = def.drop_returns_i32;
+                                Some(std::rc::Rc::new(move || unsafe {
+                                    if ret_i32 {
+                                        let drop_fn: extern "C" fn(i64) -> i32 =
+                                            std::mem::transmute(drop_addr);
+                                        let _ = drop_fn(raw);
+                                    } else {
+                                        let drop_fn: extern "C" fn(i64) =
+                                            std::mem::transmute(drop_addr);
+                                        drop_fn(raw);
+                                    }
+                                }) as std::rc::Rc<dyn Fn()>)
+                            } else {
+                                None
+                            };
+                            Ok(Value::External(std::rc::Rc::new(std::cell::RefCell::new(
+                                crate::contract::ExternalCell {
+                                    provider: declaration.provider.clone(),
+                                    kind: 0,
+                                    token: raw as u64,
+                                    drop_hook,
+                                },
+                            ))))
+                        };
+                    let pack_structured_variant = |st: &mut LoopState,
+                                                   limits: &ExecLimits,
+                                                   variant_ty: u32,
+                                                   arm_name: &str,
+                                                   payload: Option<Value>|
+                     -> Result<(), ExecOutcome> {
+                        let disc = match v.mir_type_of(func_idx, variant_ty) {
+                            Some(MirType::Variant(vt)) => vt
+                                .arms
+                                .iter()
+                                .position(|a| a.name == arm_name)
+                                .map(|i| i as u32)
+                                .ok_or_else(|| {
+                                    ExecOutcome::Infra(format!(
+                                        "foreign.structured: variant missing arm `{arm_name}`"
+                                    ))
+                                })?,
+                            _ => {
+                                return Err(ExecOutcome::Infra(
+                                    "foreign.structured: destination slot is not a Variant".into(),
+                                ))
+                            }
+                        };
+                        let packed = Value::Variant(crate::contract::VariantValue {
+                            ty: variant_ty,
+                            disc,
+                            payload: payload.map(std::rc::Rc::new),
+                        });
+                        let mut visited = 0u64;
+                        let deep = packed.deep_size(&mut visited) as usize;
+                        owned_alloc_precheck(st, deep, *dst as usize, limits)?;
+                        commit_slot_write(st, *dst as usize, packed, limits)
+                    };
+                    let structured_err = declaration
+                        .resource()
+                        .and_then(|r| r.structured_error);
+                    if let (Ok(ref disp), Some(sr)) = (&dispatched, structured_err) {
+                        use ace_foreign_contract::resource::{ResOut, ResourceForm, StructuredReturn};
+                        use crate::foreign_exec::ForeignDispatch as FD;
+                        let dst_ty = func.slots[*dst as usize].ty;
+                        let ok_arm = match sr {
+                            StructuredReturn::ResultI32 => "Ok",
+                            StructuredReturn::Option => "Some",
+                        };
+                        let handle_def = declaration.resource().and_then(|r| match &r.form {
+                            ResourceForm::Pure {
+                                ret: ResOut::TypedHandle(def),
+                            }
+                            | ResourceForm::Fallible {
+                                out: Some(ResOut::TypedHandle(def)),
+                                ..
+                            } => Some(def),
+                            _ => None,
+                        });
+                        let built: Result<Option<(bool, Option<Value>)>, ExecOutcome> = match disp {
+                            FD::PureTypedHandle(raw) => {
+                                if sr == StructuredReturn::Option && *raw == 0 {
+                                    Ok(Some((false, None)))
+                                } else {
+                                    let def = handle_def.expect("TypedHandle def");
+                                    wrap_handle_value(*raw, def).map(|val| Some((true, Some(val))))
+                                }
+                            }
+                            FD::FallibleTypedHandle(0, raw) => {
+                                if sr == StructuredReturn::Option && *raw == 0 {
+                                    Ok(Some((false, None)))
+                                } else {
+                                    let def = handle_def.expect("TypedHandle def");
+                                    wrap_handle_value(*raw, def).map(|val| Some((true, Some(val))))
+                                }
+                            }
+                            FD::FallibleTypedHandle(status, _)
+                            | FD::FallibleVoid(status)
+                            | FD::Fallible(status, _)
+                            | FD::FallibleWide(status, _)
+                            | FD::FallibleOwnedStr(status, _)
+                            | FD::FallibleOwnedBytes(status, _)
+                            | FD::FallibleRecVal(status, _)
+                                if *status != 0 =>
+                            {
+                                match sr {
+                                    StructuredReturn::ResultI32 => {
+                                        Ok(Some((false, Some(Value::I32(*status)))))
+                                    }
+                                    StructuredReturn::Option => Ok(Some((false, None))),
+                                }
+                            }
+                            FD::FallibleVoid(0) => Ok(Some((true, Some(Value::I32(0))))),
+                            FD::Fallible(0, n) | FD::PureI32(n) => {
+                                Ok(Some((true, Some(Value::I32(*n)))))
+                            }
+                            FD::FallibleWide(0, w) | FD::PureWide(w) => {
+                                Ok(Some((true, Some(w.clone().into_value()))))
+                            }
+                            FD::PureBool(b) => Ok(Some((true, Some(Value::Bool(*b))))),
+                            FD::FallibleRecVal(0, cval) | FD::PureRecVal(cval) => {
+                                let ok_payload_ty = match v.mir_type_of(func_idx, dst_ty) {
+                                    Some(MirType::Variant(vt)) => match vt
+                                        .arms
+                                        .iter()
+                                        .find(|a| a.name == ok_arm)
+                                        .and_then(|a| a.payload)
+                                    {
+                                        Some(p) => p,
+                                        None => {
+                                            return Some(ExecOutcome::Infra(
+                                                "foreign.structured: variant missing Ok/Some payload"
+                                                    .into(),
+                                            ))
+                                        }
+                                    },
+                                    _ => {
+                                        return Some(ExecOutcome::Infra(
+                                            "foreign.structured: dst is not Variant".into(),
+                                        ))
+                                    }
+                                };
+                                cval_to_av_value(v, func_idx, ok_payload_ty, cval, st)
+                                    .map(|val| Some((true, Some(val))))
+                            }
+                            FD::FallibleOwnedStr(0, bytes) | FD::PureOwnedStr(bytes) => {
+                                match st.arena.try_alloc(bytes) {
+                                    Ok(h) => Ok(Some((true, Some(Value::Str(h))))),
+                                    Err(attempt) => Err(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    ))),
+                                }
+                            }
+                            FD::FallibleOwnedBytes(0, bytes) | FD::PureOwnedBytes(bytes) => {
+                                let elems: Vec<Value> =
+                                    bytes.iter().copied().map(Value::U8).collect();
+                                let cap = elems.len();
+                                match st.arena.try_alloc_list(elems, cap) {
+                                    Ok(h) => Ok(Some((true, Some(Value::List(h))))),
+                                    Err(attempt) => Err(ExecOutcome::Infra(format!(
+                                        "fault-injected at owned allocation attempt #{attempt}"
+                                    ))),
+                                }
+                            }
+                            _ => Ok(None),
+                        };
+                        match built {
+                            Ok(Some((is_ok, payload))) => {
+                                let arm_name = match (sr, is_ok) {
+                                    (StructuredReturn::ResultI32, true) => "Ok",
+                                    (StructuredReturn::ResultI32, false) => "Err",
+                                    (StructuredReturn::Option, true) => "Some",
+                                    (StructuredReturn::Option, false) => "None",
+                                };
+                                if let Err(out) =
+                                    pack_structured_variant(st, limits, dst_ty, arm_name, payload)
+                                {
+                                    return Some(out);
+                                }
+                                continue;
+                            }
+                            Ok(None) => {}
+                            Err(out) => return Some(out),
+                        }
+                    }
                     match dispatched {
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureTypedHandle(raw)
+                            | crate::foreign_exec::ForeignDispatch::FallibleTypedHandle(0, raw),
+                        ) => {
+                            let def = declaration
+                                .resource()
+                                .and_then(|r| match &r.form {
+                                    ace_foreign_contract::resource::ResourceForm::Pure {
+                                        ret: ace_foreign_contract::resource::ResOut::TypedHandle(d),
+                                    }
+                                    | ace_foreign_contract::resource::ResourceForm::Fallible {
+                                        out:
+                                            Some(ace_foreign_contract::resource::ResOut::TypedHandle(
+                                                d,
+                                            )),
+                                        ..
+                                    } => Some(d),
+                                    _ => None,
+                                })
+                                .expect("TypedHandle def");
+                            let built = match wrap_handle_value(raw, def) {
+                                Ok(val) => val,
+                                Err(out) => return Some(out),
+                            };
+                            if let Err(out) = commit_slot_write(st, *dst as usize, built, limits) {
+                                return Some(out);
+                            }
+                        }
                         Ok(
                             crate::foreign_exec::ForeignDispatch::PureRecVal(cval)
                             | crate::foreign_exec::ForeignDispatch::FallibleRecVal(0, cval),
@@ -5828,7 +6100,9 @@ fn dispatch_with_host<V: ModuleView>(
                             | crate::foreign_exec::ForeignDispatch::FallibleWide(_status, _)
                             | crate::foreign_exec::ForeignDispatch::FallibleOwnedStr(_status, _)
                             | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(_status, _)
-                            | crate::foreign_exec::ForeignDispatch::FallibleRecVal(_status, _),
+                            | crate::foreign_exec::ForeignDispatch::FallibleRecVal(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleTypedHandle(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleVoid(_status),
                         ) => {
                             // Structured failure: a checked guest failure
                             // for the named status (the error-model table

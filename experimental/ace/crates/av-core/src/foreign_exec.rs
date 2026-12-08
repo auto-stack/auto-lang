@@ -177,6 +177,8 @@ pub enum DynamicArg<'a> {
     RecPtr(Option<&'a CVal>),
     /// FFI-2A: C `enum` discriminant (`i32` bits stored in `u32`).
     CEnum(u32),
+    /// FFI-2B: opaque foreign handle raw `i64` token/pointer.
+    TypedHandle(i64),
 }
 
 /// FFI-2A: Dynamic C-ABI representation of a `#[repr(C)]` value for
@@ -539,6 +541,14 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
     if sig.repr_c {
         mix(&[0x52, 0x01]);
     }
+    if sig.typed_handles {
+        mix(&[0x48, 0x01]);
+    }
+    match sig.structured_error {
+        Some(ace_foreign_contract::resource::StructuredReturn::ResultI32) => mix(&[0x45, 0x01]),
+        Some(ace_foreign_contract::resource::StructuredReturn::Option) => mix(&[0x45, 0x02]),
+        None => {}
+    }
     for p in &sig.params {
         match p {
             ResKind::I32 => mix(&[0x01]),
@@ -580,7 +590,9 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
 
 /// Returns true iff `sig` is within the `FFI-1A`/`FFI-1B` universal dynamic dispatch domain.
 pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) -> bool {
-    use ace_foreign_contract::resource::{win64_is_register_sized, ResKind, ResOut, ResourceForm};
+    use ace_foreign_contract::resource::{
+        win64_is_register_sized, ResKind, ResOut, ResourceForm, StructuredReturn,
+    };
     if sig.validate().is_err() || sig.params.len() > 16 {
         return false;
     }
@@ -597,6 +609,7 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
             ResKind::RecVal(_) | ResKind::RecPtr { .. } | ResKind::CEnum(_) if sig.repr_c => {
                 words += 1
             }
+            ResKind::TypedHandle { .. } if sig.typed_handles => words += 1,
             ResKind::ViewText => words += 2,
             ResKind::ViewBytes if sig.owned_bytes => words += 2,
             ResKind::OutBytes => {
@@ -614,6 +627,9 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
             ret: ResOut::I32 | ResOut::Bool,
         } => words <= 16,
         ResourceForm::Pure {
+            ret: ResOut::TypedHandle(_),
+        } if sig.typed_handles => words <= 16,
+        ResourceForm::Pure {
             ret: ResOut::OwnedStr | ResOut::OwnedBytes,
         } if sig.owned_bytes && out_bytes == 0 => words + 1 <= 16,
         ResourceForm::Pure {
@@ -626,7 +642,11 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
                 | ResOut::Char
                 | ResOut::Void,
         } if sig.wide_scalars => words <= 16,
-        ResourceForm::Pure { ret: ResOut::Void } if sig.repr_c => words <= 16,
+        ResourceForm::Pure { ret: ResOut::Void }
+            if sig.repr_c || sig.typed_handles || sig.owned_bytes =>
+        {
+            words <= 16
+        }
         ResourceForm::Pure {
             ret: ResOut::RecVal(def),
         } if sig.repr_c && out_bytes == 0 => {
@@ -639,6 +659,16 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
         ResourceForm::Pure {
             ret: ResOut::CEnum(_),
         } if sig.repr_c => words <= 16,
+        ResourceForm::Fallible {
+            ctx: None,
+            out: None,
+        } if sig.structured_error == Some(StructuredReturn::ResultI32) && out_bytes == 0 => {
+            words <= 16
+        }
+        ResourceForm::Fallible {
+            ctx: None,
+            out: Some(ResOut::TypedHandle(_)),
+        } if sig.typed_handles && out_bytes == 0 => words + 1 <= 16,
         ResourceForm::Fallible {
             ctx: None,
             out: Some(ResOut::OwnedStr | ResOut::OwnedBytes),
@@ -1293,6 +1323,10 @@ pub enum ForeignDispatch {
     /// PLAN-1306 (`FFI-2A`): by-value `#[repr(C)]` struct return.
     PureRecVal(CVal),
     FallibleRecVal(i32, CVal),
+    /// PLAN-1307 (`FFI-2B`): opaque handle & Result<(), int> return.
+    PureTypedHandle(i64),
+    FallibleTypedHandle(i32, i64),
+    FallibleVoid(i32),
 }
 
 /// Execution-boundary failure: either a named pre-dispatch rejection or
@@ -1327,6 +1361,7 @@ pub struct ForeignStubTable {
     python_error_observers: Option<Box<[SourceDecl; 2]>>,
     completion_ports: std::sync::Arc<CompletionPorts>,
     owned_handles: std::collections::BTreeMap<i32, OwnedHandle>,
+    symbol_addrs: std::collections::BTreeMap<(String, String), usize>,
     code_lease: Option<std::sync::Arc<dyn std::fmt::Debug + Send + Sync>>,
     completion_worker_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -1364,6 +1399,7 @@ impl ForeignStubTable {
                 false,
             )),
             owned_handles: std::collections::BTreeMap::new(),
+            symbol_addrs: std::collections::BTreeMap::new(),
             code_lease: None,
             completion_worker_busy: Default::default(),
         }
@@ -1384,6 +1420,24 @@ impl ForeignStubTable {
 
     pub fn out_buffer_mut(&mut self, id: i32) -> Option<&mut OutBufferFrame> {
         self.out_buffers.get_mut(&id)
+    }
+
+    /// FFI-2B: register an auxiliary native symbol (e.g., an opaque handle's
+    /// `drop_symbol` exported by a provider) for dynamic RAII dispatch.
+    pub fn register_symbol(
+        &mut self,
+        provider: impl Into<String>,
+        symbol: impl Into<String>,
+        addr: usize,
+    ) {
+        self.symbol_addrs
+            .insert((provider.into(), symbol.into()), addr);
+    }
+
+    pub fn symbol_addr(&self, provider: &str, symbol: &str) -> Option<usize> {
+        self.symbol_addrs
+            .get(&(provider.to_string(), symbol.to_string()))
+            .copied()
     }
 
     pub fn close_out_buffer(&mut self, id: i32) -> Result<(), ForeignExecError> {
@@ -2719,6 +2773,15 @@ impl ForeignStubTable {
                     }
                 }
                 (ResKind::CEnum(_), DynamicArg::CEnum(_)) if sig.repr_c => {}
+                (ResKind::TypedHandle { .. }, DynamicArg::TypedHandle(raw)) if sig.typed_handles => {
+                    if *raw == 0 {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.null-handle",
+                            format!("argument {i} passed a null handle"),
+                        ));
+                    }
+                }
                 _ => {
                     self.rejected_count += 1;
                     return Err(reject(
@@ -2920,6 +2983,10 @@ impl ForeignStubTable {
                         mut_targets.push((param_idx, def.clone(), buf_idx));
                     }
                 }
+                (_, DynamicArg::TypedHandle(raw)) => {
+                    words[wlen] = *raw as u64;
+                    wlen += 1;
+                }
                 _ => unreachable!("argument validated before packing"),
             }
         }
@@ -2978,7 +3045,7 @@ impl ForeignStubTable {
                 ResourceForm::Fallible {
                     ctx: None,
                     out: Some(_),
-                } if sig.wide_scalars || sig.repr_c => {
+                } if sig.wide_scalars || sig.repr_c || sig.typed_handles => {
                     words[wlen] = (&mut out_u64 as *mut u64) as usize as u64;
                     wlen += 1;
                 }
@@ -3164,6 +3231,38 @@ impl ForeignStubTable {
                 }
                 (ForeignDispatch::PureI32(written), true)
             }
+        } else if matches!(
+            &sig.form,
+            ResourceForm::Pure {
+                ret: ResOut::TypedHandle(_)
+            } | ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::TypedHandle(_))
+            } | ResourceForm::Fallible {
+                ctx: None,
+                out: None
+            }
+        ) {
+            match &sig.form {
+                ResourceForm::Pure {
+                    ret: ResOut::TypedHandle(_),
+                } => (ForeignDispatch::PureTypedHandle(raw as i64), true),
+                ResourceForm::Fallible {
+                    ctx: None,
+                    out: Some(ResOut::TypedHandle(_)),
+                } => {
+                    let st = raw as i32;
+                    (ForeignDispatch::FallibleTypedHandle(st, out_u64 as i64), st == 0)
+                }
+                ResourceForm::Fallible {
+                    ctx: None,
+                    out: None,
+                } => {
+                    let st = raw as i32;
+                    (ForeignDispatch::FallibleVoid(st), st == 0)
+                }
+                _ => unreachable!(),
+            }
         } else if sig.repr_c
             && matches!(
                 &sig.form,
@@ -3319,7 +3418,8 @@ impl ForeignStubTable {
                             | ResOut::OwnedStr
                             | ResOut::OwnedBytes
                             | ResOut::RecVal(_)
-                            | ResOut::CEnum(_) => {
+                            | ResOut::CEnum(_)
+                            | ResOut::TypedHandle(_) => {
                                 unreachable!("is_dynamic_admissible validated wide out")
                             }
                         };
@@ -3336,10 +3436,11 @@ impl ForeignStubTable {
                 ResourceForm::Pure { ret: ResOut::Bool } => {
                     (ForeignDispatch::PureBool((raw & 0xFF) != 0), true)
                 }
-                ResourceForm::Pure { ret: ResOut::Void } if sig.repr_c => (
-                    ForeignDispatch::PureWide(ForeignScalarValue::Unit),
-                    true,
-                ),
+                ResourceForm::Pure { ret: ResOut::Void }
+                    if sig.repr_c || sig.typed_handles || sig.owned_bytes =>
+                {
+                    (ForeignDispatch::PureWide(ForeignScalarValue::Unit), true)
+                }
                 ResourceForm::Fallible {
                     ctx: None,
                     out: Some(ResOut::I32),
@@ -3729,6 +3830,8 @@ mod tests {
             wide_scalars: false,
             owned_bytes: false,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         };
         ManualManifest {
             schema: MANUAL_SCHEMA_V2.into(),
@@ -4306,6 +4409,8 @@ mod tests {
             wide_scalars: true,
             owned_bytes: false,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -4537,6 +4642,8 @@ mod tests {
             wide_scalars: false,
             owned_bytes: true,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         };
         let mut m = manifest();
         let specs: Vec<(&str, ResourceSig, usize)> = vec![
@@ -4931,6 +5038,8 @@ mod tests {
             wide_scalars: true,
             owned_bytes: false,
             repr_c: true,
+            typed_handles: false,
+            structured_error: None,
         };
 
         let mut m = manifest();
@@ -5247,6 +5356,186 @@ mod tests {
         assert_eq!(d, ForeignDispatch::PureWide(ForeignScalarValue::I32(11)));
     }
 
+    #[test]
+    fn ffi_2b_typed_handle_raii_option_and_result_dynamic_dispatch() {
+        use ace_foreign_contract::resource::{
+            CFieldType, CStructDef, OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig,
+            StructuredReturn, ViewRole, RESOURCE_SIG_FORMAT,
+        };
+        use std::sync::atomic::{AtomicI32, Ordering};
+        static DROPS: AtomicI32 = AtomicI32::new(0);
+        extern "C" fn test_open(fail: i32) -> i64 {
+            if fail != 0 {
+                0
+            } else {
+                0x1234_5678
+            }
+        }
+        extern "C" fn test_drop(raw: i64) {
+            if raw == 0x1234_5678 {
+                DROPS.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        extern "C" fn test_fail_with_mut(ptr: *mut i32) -> i32 {
+            unsafe {
+                *ptr = 777;
+            }
+            -9
+        }
+        DROPS.store(0, Ordering::SeqCst);
+        let mut m = manifest();
+        let h_def = OpaqueHandleDef {
+            provider: m.provider.clone(),
+            name: "File".into(),
+            drop_symbol: Some("test_drop".into()),
+            drop_returns_i32: false,
+        };
+        let p_def = CStructDef {
+            name: "Pair".into(),
+            fields: vec![("v".into(), CFieldType::I32)],
+        };
+        let sig_open = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![ResKind::I32],
+            form: ResourceForm::Pure {
+                ret: ResOut::TypedHandle(h_def),
+            },
+            atomic: true,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: true,
+            structured_error: Some(StructuredReturn::Option),
+        };
+        let sig_fail = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![ResKind::RecPtr {
+                def: p_def,
+                role: ViewRole::Mut,
+            }],
+            form: ResourceForm::Fallible {
+                ctx: None,
+                out: None,
+            },
+            atomic: true,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: true,
+            typed_handles: false,
+            structured_error: Some(StructuredReturn::ResultI32),
+        };
+        assert!(is_dynamic_admissible(&sig_open));
+        assert!(is_dynamic_admissible(&sig_fail));
+        m.facts.functions.clear();
+        m.facts.effects.clear();
+        m.declarations.clear();
+        let specs = [
+            ("test_open", sig_open, test_open as *const () as usize),
+            (
+                "test_fail_with_mut",
+                sig_fail,
+                test_fail_with_mut as *const () as usize,
+            ),
+        ];
+        for (sym, sig, _) in &specs {
+            m.facts.functions.push(ace_foreign_contract::FnFact {
+                symbol: (*sym).into(),
+                form: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    ace_foreign_contract::FnForm::Fallible {
+                        params: vec![ace_foreign_contract::LaneKind::I32],
+                        ctx: None,
+                        outs: vec![],
+                    }
+                } else {
+                    ace_foreign_contract::FnForm::Pure {
+                        params: vec![ace_foreign_contract::LaneKind::I32],
+                        ret: ace_foreign_contract::LaneKind::I32,
+                    }
+                },
+                error_model: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    Some(ace_foreign_contract::ErrorModel {
+                        kind: "status-i32".into(),
+                        codes: vec![(-9, "fail".into())],
+                    })
+                } else {
+                    None
+                },
+                semantic_ref: None,
+                resource: Some(sig.clone()),
+            });
+            m.facts.effects.push("checked".into());
+            m.declarations.push(ace_foreign_contract::manual::ManualDecl {
+                context_symbol: None,
+                source_name: (*sym).into(),
+                symbol: (*sym).into(),
+            });
+        }
+        let admitted = m.clone().admit(&authority(&m)).expect("admit");
+        let mut t = ForeignStubTable::new(1);
+        t.register_symbol(&m.provider, "test_drop", test_drop as *const () as usize);
+        for decl in admitted.source_declarations_ref() {
+            let addr = specs
+                .iter()
+                .find(|(s, _, _)| *s == decl.function.symbol)
+                .unwrap()
+                .2;
+            let sig = decl.resource().unwrap();
+            t.insert(ForeignStub {
+                provider: decl.provider.clone(),
+                symbol: decl.function.symbol.clone(),
+                content_version: decl.content_version.clone(),
+                generation: 1,
+                callable: ForeignCallable::Dynamic(DynamicCallable {
+                    addr,
+                    sig_hash: resource_sig_hash(sig),
+                }),
+                frame: false,
+            })
+            .unwrap();
+        }
+        let decl_open = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "test_open")
+            .unwrap();
+        let decl_fail = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "test_fail_with_mut")
+            .unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let (d0, _) = t
+            .dispatch_dynamic_with_muts(decl_open, &[DynamicArg::I32(0)], &cancel)
+            .unwrap();
+        assert_eq!(d0, ForeignDispatch::PureTypedHandle(0x1234_5678));
+        let (d1, _) = t
+            .dispatch_dynamic_with_muts(decl_open, &[DynamicArg::I32(1)], &cancel)
+            .unwrap();
+        assert_eq!(d1, ForeignDispatch::PureTypedHandle(0));
+        let pv = CVal::Struct(vec![CVal::I32(10)]);
+        let (d_err, muts) = t
+            .dispatch_dynamic_with_muts(decl_fail, &[DynamicArg::RecPtr(Some(&pv))], &cancel)
+            .unwrap();
+        assert_eq!(d_err, ForeignDispatch::FallibleVoid(-9));
+        assert!(muts.is_empty(), "error branch must roll back mut writebacks");
+        let drop_ptr = t.symbol_addr(&m.provider, "test_drop").unwrap();
+        let cell = crate::contract::ExternalCell {
+            provider: m.provider.clone(),
+            kind: 0,
+            token: 0x1234_5678,
+            drop_hook: Some(std::rc::Rc::new(move || unsafe {
+                let f: extern "C" fn(i64) = std::mem::transmute(drop_ptr);
+                f(0x1234_5678);
+            })),
+        };
+        drop(cell);
+        assert_eq!(DROPS.load(Ordering::SeqCst), 1);
+    }
+
     impl ForeignExecError {
         fn code(&self) -> &'static str {
             match self {
@@ -5474,4 +5763,8 @@ mod frame_wire_1129_tests {
             ok(V2, &samples::positional("f", &samples::canonical(low)));
         }
     }
+
+
+
+
 }

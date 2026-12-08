@@ -168,6 +168,8 @@ fn a2py_keeps_the_named_rejection_outside_the_frozen_domain() {
             wide_scalars: false,
             owned_bytes: false,
             repr_c: false,
+            typed_handles: false,
+            structured_error: None,
         }),
     });
     wider

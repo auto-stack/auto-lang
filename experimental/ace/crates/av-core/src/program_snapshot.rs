@@ -1253,7 +1253,8 @@ fn merge_types(merged: &mut MirModule, u: &MirModule) -> Vec<u32> {
                 | MirType::Unit
                 // PLAN-964: Nil interns atomically; Object interns once its
                 // elem type is mapped (same fixpoint rule as Place).
-                | MirType::Nil => {
+                | MirType::Nil
+                | MirType::ExternHandle(_) => {
                     map[i] = merged.intern_type(t.clone());
                     progress = true;
                 }

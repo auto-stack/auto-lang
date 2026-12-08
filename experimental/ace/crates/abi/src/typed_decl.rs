@@ -276,6 +276,8 @@ pub fn wide_decls() -> TypedDecls {
         wide_scalars: false,
         owned_bytes: false,
         repr_c: false,
+        typed_handles: false,
+        structured_error: None,
     };
     let decl = |symbol: &str, body: TypedBodyFamily, sig: ResourceSig| TypedDecl {
         symbol: symbol.into(),

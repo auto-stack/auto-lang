@@ -76,6 +76,7 @@ pub fn scalar_layout(t: &MirType) -> Option<ScalarLayout> {
         // PLAN-964: the object cell slot carries one owning Rc handle (the
         // shared RefCell buffer lives behind it) = 8 bytes at align 8.
         MirType::Object { .. } => ScalarLayout { size: 8, align: 8 },
+        MirType::ExternHandle(_) => ScalarLayout { size: 8, align: 8 },
         MirType::Fn(_)
         | MirType::Record(_)
         | MirType::RecordView(_)

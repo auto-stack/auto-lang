@@ -363,6 +363,8 @@ const CLOSURE: u32 = 5;
 const DYNAMIC: u32 = 6;
 const DYN_TYPE: i32 = -30;
 const OBJECT: u32 = 7;
+/// PLAN-1307 (`FFI-2B`): opaque typed foreign handle with optional RAII deleter.
+const FOREIGN_HANDLE: u32 = 8;
 const OBJECT_MISSING: i32 = -31;
 const OBJECT_CYCLE: i32 = -32;
 const OBJECT_DUPLICATE: i32 = -33;
@@ -795,6 +797,7 @@ fn kind_word(kind: u32) -> &'static [u8] {
         LIST => b"list",
         TAGGED => b"tagged",
         CLOSURE => b"closure",
+        FOREIGN_HANDLE => b"extern_handle",
         _ => b"?",
     }
 }
@@ -1168,6 +1171,16 @@ unsafe fn drain_drop_stack(stack: &mut *mut Node) {
             TAGGED => {
                 if !(*p).moved {
                     enqueue((*p).payload, stack);
+                }
+            }
+            FOREIGN_HANDLE => {
+                if (*p).type_fp[1] != 0 && (*p).type_fp[0] != 0 && !(*p).data.is_null() {
+                    (*p).type_fp[1] = 0;
+                    let raw = (*p).data as usize as i64;
+                    (*p).data = null_mut();
+                    let drop_fn: extern "C" fn(i64) =
+                        core::mem::transmute((*p).type_fp[0] as usize);
+                    drop_fn(raw);
                 }
             }
             _ => {
@@ -3660,6 +3673,9 @@ unsafe fn clone_value(input: Cell) -> Result<Cell, i32> {
         return Ok(input);
     }
     let root = node(input.bits)?;
+    if (*root).kind == FOREIGN_HANDLE {
+        return Err(INVALID);
+    }
     if matches!((*root).kind, DYNAMIC | OBJECT) {
         retain(input)?;
         return Ok(input);
@@ -3685,6 +3701,9 @@ unsafe fn clone_value(input: Cell) -> Result<Cell, i32> {
                 write(clone_child((*w).dest, index), child);
             } else {
                 let source = node(child.bits)?;
+                if (*source).kind == FOREIGN_HANDLE {
+                    return Err(INVALID);
+                }
                 if matches!((*source).kind, DYNAMIC | OBJECT) {
                     retain(child)?;
                     write(clone_child((*w).dest, index), child);
@@ -4625,4 +4644,67 @@ pub unsafe extern "system" fn ace_foreign_owned_bytes_adopt(
         }
     }
     0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_handle_new(
+    dst: *mut Cell,
+    raw: i64,
+    drop_fn: usize,
+) -> i32 {
+    status((|| {
+        if dst.is_null() || raw == 0 {
+            return Err(INVALID);
+        }
+        let p = new_node(FOREIGN_HANDLE, 0, 0)?;
+        (*p).data = raw as usize as *mut u8;
+        (*p).type_fp[0] = drop_fn as u64;
+        (*p).type_fp[1] = 1;
+        commit(dst, owner(p));
+        ev_own(dst, false);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_handle_raw(src: *const Cell, out: *mut i64) -> i32 {
+    status((|| {
+        if src.is_null() || out.is_null() {
+            return Err(INVALID);
+        }
+        let input = read(src);
+        validate(input)?;
+        if input.owned == 0 {
+            return Err(INVALID);
+        }
+        let p = of_kind(input.bits, FOREIGN_HANDLE)?;
+        if (*p).type_fp[1] == 0 || (*p).data.is_null() {
+            return Err(INVALID);
+        }
+        write(out, (*p).data as usize as i64);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_handle_take(src: *const Cell, out: *mut i64) -> i32 {
+    status((|| {
+        if src.is_null() || out.is_null() {
+            return Err(INVALID);
+        }
+        let input = read(src);
+        validate(input)?;
+        if input.owned == 0 {
+            return Err(INVALID);
+        }
+        let p = of_kind(input.bits, FOREIGN_HANDLE)?;
+        if (*p).type_fp[1] == 0 || (*p).data.is_null() {
+            return Err(INVALID);
+        }
+        let raw = (*p).data as usize as i64;
+        (*p).type_fp[1] = 0;
+        (*p).data = null_mut();
+        write(out, raw);
+        Ok(())
+    })())
 }

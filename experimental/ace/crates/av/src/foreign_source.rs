@@ -732,13 +732,27 @@ pub unsafe fn bind_rust_exports(
                 .filter(|p| matches!(p, RustParam::ViewUtf8))
                 .count();
             let frame_call = f.params.contains(&RustParam::FrameCall);
-            let legacy_leading_scalars = (views == 1 && view_first) || frame_call;
+            let only_legacy_params = f.params.iter().all(|p| {
+                matches!(
+                    p,
+                    RustParam::ViewUtf8
+                        | RustParam::FrameCall
+                        | RustParam::I32
+                        | RustParam::Bool
+                        | RustParam::OutBytes
+                )
+            });
             let mut matched_sig = manual
                 .facts
                 .functions
                 .iter()
                 .find(|mf| mf.symbol == f.export)
                 .and_then(|mf| mf.resource.as_ref());
+            let has_ffi2b = matched_sig
+                .as_ref()
+                .is_some_and(|s| s.typed_handles || s.structured_error.is_some());
+            let legacy_leading_scalars =
+                !has_ffi2b && only_legacy_params && ((views == 1 && view_first) || frame_call);
             match &f.form {
                 auto_bindgen::rust_import::RustFnForm::PureI32
                     if view_first && has_out_bytes && scalars == 0 && f.params.len() == 2 =>
@@ -850,6 +864,7 @@ pub unsafe fn bind_rust_exports(
             })
             .map_err(|e| e.to_string())?;
     }
+    register_handle_drop_symbols(library, &manual.provider, manual, table)?;
     Ok(())
 }
 
@@ -1025,12 +1040,60 @@ fn load_prepared_c(
                 diag("foreign.load", e.to_string())
             })?;
     }
+    if let Err(e) = register_handle_drop_symbols(library, &manifest.provider, &manifest, &mut table)
+    {
+        free_library(library);
+        return Err(diag("foreign.load", e));
+    }
     Ok((admitted, table))
 }
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn diag_wrap(code: &'static str) -> impl Fn(String) -> Json {
     move |message| diag(code, message)
+}
+
+/// Resolve and register every unique handle `drop_symbol` from `manual` into `table`.
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+fn register_handle_drop_symbols(
+    library: LibHandle,
+    provider: &str,
+    manual: &ace_foreign_contract::manual::ManualManifest,
+    table: &mut ForeignStubTable,
+) -> Result<(), String> {
+    use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+    let mut syms = std::collections::BTreeSet::<String>::new();
+    for f in &manual.facts.functions {
+        let Some(sig) = &f.resource else {
+            continue;
+        };
+        for p in &sig.params {
+            if let ResKind::TypedHandle { def, .. } = p {
+                if let Some(ds) = &def.drop_symbol {
+                    syms.insert(ds.clone());
+                }
+            }
+        }
+        match &sig.form {
+            ResourceForm::Pure {
+                ret: ResOut::TypedHandle(def),
+            }
+            | ResourceForm::Fallible {
+                out: Some(ResOut::TypedHandle(def)),
+                ..
+            } => {
+                if let Some(ds) = &def.drop_symbol {
+                    syms.insert(ds.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    for sym in syms {
+        let ptr = export_of(library, &sym)?;
+        table.register_symbol(provider, sym, ptr as usize);
+    }
+    Ok(())
 }
 
 /// The F0 panic-flag export a generated Rust shim always provides.

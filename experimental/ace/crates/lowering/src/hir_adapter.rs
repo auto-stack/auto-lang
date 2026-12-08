@@ -1243,7 +1243,10 @@ impl ClosureFacts for ModuleScanFacts {
                                     hir::TypeUse::Ref(tid)
                                         if matches!(
                                             module.types.get(tid.0 as usize).map(|t| &t.kind),
-                                            Some(hir::TypeKind::Object { .. })
+                                            Some(
+                                                hir::TypeKind::Object { .. }
+                                                | hir::TypeKind::ExternHandle { .. }
+                                            )
                                         )
                                 )
                         }
@@ -3289,7 +3292,8 @@ fn hir_record_reaches_resource(m: &hir::Module, root: hir::TypeId) -> bool {
             | Some(hir::TypeKind::Variant { .. })
             | Some(hir::TypeKind::Closure(_))
             | Some(hir::TypeKind::Function(_))
-            | Some(hir::TypeKind::Object { .. }) => return true,
+            | Some(hir::TypeKind::Object { .. })
+            | Some(hir::TypeKind::ExternHandle { .. }) => return true,
             Some(hir::TypeKind::Record(shape)) => {
                 for f in &shape.fields {
                     match f.ty {
@@ -3655,6 +3659,12 @@ fn collections_type_idx_of(
                     let e = collections_type_idx_of(elem, m, out, memo, visiting)?;
                     Ok(out.intern_type(MirType::Object { elem: e }))
                 }
+                hir::TypeKind::ExternHandle { name } => {
+                    Ok(out.intern_type(MirType::ExternHandle(ExternHandleRef {
+                        owner_module: m.id_text.clone(),
+                        name: name.clone(),
+                    })))
+                }
                 other => Err(AdapterError::uns(
                     "lower.type-use",
                     format!("type kind {:?} is outside the av.collections/1 source surface", other),
@@ -3797,6 +3807,12 @@ fn owned_type_idx_of(
                 hir::TypeKind::Object { elem } => {
                     let e = owned_type_idx_of(elem, m, out, memo, visiting)?;
                     Ok(out.intern_type(MirType::Object { elem: e }))
+                }
+                hir::TypeKind::ExternHandle { name } => {
+                    Ok(out.intern_type(MirType::ExternHandle(ExternHandleRef {
+                        owner_module: m.id_text.clone(),
+                        name: name.clone(),
+                    })))
                 }
                 // PLAN-117（round-26）：collections 域事件文档的 List 类型表
                 // 条目（view-data 初值 `[]` 物化 = List(Dyn)；与 collections
@@ -4248,7 +4264,8 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
                     | Some(hir::TypeKind::Variant { .. })
                     | Some(hir::TypeKind::Closure(_))
                     | Some(hir::TypeKind::Function(_))
-                    | Some(hir::TypeKind::Object { .. }) => true,
+                    | Some(hir::TypeKind::Object { .. })
+                    | Some(hir::TypeKind::ExternHandle { .. }) => true,
                     // PLAN-1035 (F34): a record owns when its field closure
                     // reaches a resource leaf (the Str-only walk missed
                     // List/Variant/closure carriers — a List-only record

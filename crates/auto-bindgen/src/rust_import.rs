@@ -15,8 +15,8 @@
 use ace_foreign_contract::{
     manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP},
     resource::{
-        CEnumDef, CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole,
-        RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+        CEnumDef, CFieldType, CStructDef, OpaqueHandleDef, ResKind, ResOut, ResourceForm,
+        ResourceSig, StructuredReturn, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
     },
     ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
 };
@@ -27,6 +27,7 @@ pub const IMPORT_FORMAT: &str = "auto.bindgen.rust-provider/1";
 /// Versioned source annotation markers (the metadata IS the provider file).
 pub const ANNOTATION_PROVIDER: &str = "auto-ffi provider";
 pub const ANNOTATION_FN: &str = "auto-ffi fn";
+pub const ANNOTATION_HANDLE: &str = "auto-ffi handle";
 /// F0 physical target (frozen). MUST equal
 /// `ace_foreign_contract::plan::TARGET` — the projection asserts it and
 /// falls back to the shared constant, so a silent divergence cannot ship.
@@ -56,6 +57,8 @@ pub struct RustProviderManifest {
     pub target: String,
     pub profile: String,
     pub functions: Vec<RustFnEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handles: Vec<OpaqueHandleDef>,
 }
 
 /// One imported provider function.
@@ -84,6 +87,8 @@ pub struct RustFnEntry {
     pub owned: Option<RustOwnedEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion: Option<RustCompletion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_error: Option<StructuredReturn>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +227,13 @@ pub enum RustParam {
     },
     /// FFI-2A: `#[repr(i32|u32)]` C-compatible enum.
     CEnum(CEnumDef),
+    /// FFI-2B: nominal opaque handle (`&H`, `&mut H`, or `Box<H>`).
+    TypedHandle {
+        def: OpaqueHandleDef,
+        consume: bool,
+        #[serde(default)]
+        is_mut: bool,
+    },
 }
 
 /// The calling shapes of an imported Rust function.
@@ -244,15 +256,31 @@ pub enum RustFnForm {
     PureStruct { def: CStructDef },
     /// FFI-2A: `(...) -> E` (`#[repr(i32|u32)]`).
     PureEnum { def: CEnumDef },
-    /// `(...) -> Option<i32>`.
-    FallibleI32 { errors: Vec<(String, i32)> },
-    /// `(...) -> Option<wide scalar>`.
+    /// FFI-2B: `(...) -> Box<H>`.
+    PureTypedHandle { def: OpaqueHandleDef },
+    /// `(...) -> Option<i32> | Result<i32, i32>`.
+    FallibleI32 {
+        errors: Vec<(String, i32)>,
+        #[serde(default)]
+        is_result: bool,
+    },
+    /// `(...) -> Option<wide scalar> | Result<wide scalar, i32>`.
     FallibleWide {
         ret: WideScalarKind,
         errors: Vec<(String, i32)>,
+        #[serde(default)]
+        is_result: bool,
     },
-    FallibleOwnedStr { errors: Vec<(String, i32)> },
-    FallibleOwnedBytes { errors: Vec<(String, i32)> },
+    FallibleOwnedStr {
+        errors: Vec<(String, i32)>,
+        #[serde(default)]
+        is_result: bool,
+    },
+    FallibleOwnedBytes {
+        errors: Vec<(String, i32)>,
+        #[serde(default)]
+        is_result: bool,
+    },
     /// FFI-2A: `(...) -> Result<S, i32> | Option<S>`.
     FallibleStruct {
         def: CStructDef,
@@ -262,6 +290,17 @@ pub enum RustFnForm {
     /// FFI-2A: `(...) -> Result<E, i32> | Option<E>`.
     FallibleEnum {
         def: CEnumDef,
+        is_result: bool,
+        errors: Vec<(String, i32)>,
+    },
+    /// FFI-2B: `(...) -> Result<Box<H>, i32> | Option<Box<H>>`.
+    FallibleTypedHandle {
+        def: OpaqueHandleDef,
+        is_result: bool,
+        errors: Vec<(String, i32)>,
+    },
+    /// FFI-2B: `(...) -> Result<(), i32>`.
+    FallibleVoid {
         is_result: bool,
         errors: Vec<(String, i32)>,
     },
@@ -508,6 +547,7 @@ pub fn shim_digest(shim_source: &str) -> String {
 pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
     let mut header: Option<(String, String, String, String)> = None;
     let mut annotations: Vec<FnAnnotation> = Vec::new();
+    let mut raw_handles: Vec<(String, Option<String>)> = Vec::new();
     for (idx, raw) in source.lines().enumerate() {
         let line = raw.trim_end();
         let trimmed = line.trim_start();
@@ -524,8 +564,11 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("// ") {
-            if let Some(body) = rest.trim().strip_prefix(ANNOTATION_FN) {
+            let trimmed_rest = rest.trim();
+            if let Some(body) = trimmed_rest.strip_prefix(ANNOTATION_FN) {
                 annotations.push(parse_fn_annotation(body.trim(), idx)?);
+            } else if let Some(body) = trimmed_rest.strip_prefix(ANNOTATION_HANDLE) {
+                raw_handles.push(parse_handle_annotation(body.trim(), idx)?);
             }
         }
     }
@@ -549,6 +592,31 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             format!("provider id `{provider}` is outside the F0 spelling [a-z0-9_]+"),
         ));
     }
+    let mut handles_vec: Vec<OpaqueHandleDef> = Vec::new();
+    let mut handles_map: std::collections::BTreeMap<String, OpaqueHandleDef> =
+        std::collections::BTreeMap::new();
+    for (hname, drop_opt) in raw_handles {
+        if handles_map.contains_key(&hname) {
+            return Err(err(
+                "rust-import.duplicate",
+                format!("duplicate handle annotation `{hname}`"),
+            ));
+        }
+        let drop_symbol = match drop_opt.as_deref() {
+            Some("none") => None,
+            Some(custom) => Some(custom.to_string()),
+            None => Some(format!("__f0_drop_{hname}")),
+        };
+        let def = OpaqueHandleDef {
+            name: hname.clone(),
+            provider: provider.clone(),
+            drop_symbol,
+            drop_returns_i32: false,
+        };
+        def.validate().map_err(|e| err("rust-import.domain", e))?;
+        handles_map.insert(hname, def.clone());
+        handles_vec.push(def);
+    }
     let mut functions = Vec::with_capacity(annotations.len());
     for a in annotations {
         // The annotated function must exist in the source with an
@@ -558,8 +626,13 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             let (params, owned) = require_owned_signature(source, &a, type_name)?;
             (params, "i32".to_owned(), Some(owned))
         } else {
-            let (params, ret) =
-                require_pub_fn_signature(source, &a.rust_name, &repr_structs, &repr_enums)?;
+            let (params, ret) = require_pub_fn_signature(
+                source,
+                &a.rust_name,
+                &repr_structs,
+                &repr_enums,
+                &handles_map,
+            )?;
             (params, ret, None)
         };
         // T-05 F1 (IF-CALL): a frame-declared fn takes EXACTLY one
@@ -609,7 +682,21 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                 ),
             ));
         }
-        let form = match (a.form.as_str(), a.ret.as_deref(), ret_kind.as_str()) {
+        let (structured_error, inner_ret) = match a.ret.as_deref() {
+            Some(r) if r.starts_with("result:") => {
+                (Some(StructuredReturn::ResultI32), Some(r.trim_start_matches("result:")))
+            }
+            Some(r) if r.starts_with("option:") => {
+                (Some(StructuredReturn::Option), Some(r.trim_start_matches("option:")))
+            }
+            other => (None, other),
+        };
+        let eff_errors = if structured_error.is_some() && a.errors.is_empty() {
+            vec![("err".to_string(), -1)]
+        } else {
+            a.errors.clone()
+        };
+        let form = match (a.form.as_str(), inner_ret, ret_kind.as_str()) {
             ("owned_open" | "owned_borrow" | "owned_close", None, _) if owned.is_some() => {
                 RustFnForm::PureI32
             }
@@ -625,42 +712,121 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             ("pure", Some("Str"), "String") => RustFnForm::PureOwnedStr,
             ("pure", Some("Bytes"), "Vec<u8>") => RustFnForm::PureOwnedBytes,
             ("complete_sync" | "complete_async", None, "i32") => RustFnForm::PureI32,
-            ("fallible", None, "Option<i32>") => RustFnForm::FallibleI32 { errors: a.errors },
-            ("fallible", Some("Str"), "Option<String>") => {
-                RustFnForm::FallibleOwnedStr { errors: a.errors }
+            ("pure", Some(s), got) if s.starts_with("handle:") => {
+                let hname = s.trim_start_matches("handle:");
+                let Some(def) = handles_map.get(hname) else {
+                    return Err(err(
+                        "rust-import.domain",
+                        format!("fn `{}` references undeclared handle `{hname}`", a.rust_name),
+                    ));
+                };
+                if got != format!("Box<{hname}>") {
+                    return Err(err(
+                        "rust-import.domain",
+                        format!("fn `{}` annotation ret={s} mismatches `-> {got}`", a.rust_name),
+                    ));
+                }
+                RustFnForm::PureTypedHandle { def: def.clone() }
             }
-            ("fallible", Some("Bytes"), "Option<Vec<u8>>") => {
-                RustFnForm::FallibleOwnedBytes { errors: a.errors }
-            }
-            ("fallible", None, "Option<bool>") => RustFnForm::FallibleWide {
+            ("fallible", None | Some("i32"), "Option<i32>") => RustFnForm::FallibleI32 {
+                errors: eff_errors,
+                is_result: false,
+            },
+            ("fallible", Some("i32"), "Result<i32,i32>") => RustFnForm::FallibleI32 {
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", Some("Str"), "Option<String>") => RustFnForm::FallibleOwnedStr {
+                errors: eff_errors,
+                is_result: false,
+            },
+            ("fallible", Some("Str"), "Result<String,i32>") => RustFnForm::FallibleOwnedStr {
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", Some("Bytes"), "Option<Vec<u8>>") => RustFnForm::FallibleOwnedBytes {
+                errors: eff_errors,
+                is_result: false,
+            },
+            ("fallible", Some("Bytes"), "Result<Vec<u8>,i32>") => RustFnForm::FallibleOwnedBytes {
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", Some("void" | "unit"), "Result<(),i32>") => RustFnForm::FallibleVoid {
+                is_result: true,
+                errors: eff_errors,
+            },
+            ("fallible", None | Some("bool"), "Option<bool>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::Bool,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("fallible", None, "Option<u32>") => RustFnForm::FallibleWide {
+            ("fallible", Some("bool"), "Result<bool,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::Bool,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", None | Some("u32"), "Option<u32>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::U32,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("fallible", None, "Option<i64>") => RustFnForm::FallibleWide {
+            ("fallible", Some("u32"), "Result<u32,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::U32,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", None | Some("i64"), "Option<i64>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::I64,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("fallible", None, "Option<u64>") => RustFnForm::FallibleWide {
+            ("fallible", Some("i64"), "Result<i64,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::I64,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", None | Some("u64"), "Option<u64>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::U64,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("fallible", None, "Option<f32>") => RustFnForm::FallibleWide {
+            ("fallible", Some("u64"), "Result<u64,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::U64,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", None | Some("f32"), "Option<f32>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::F32,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("fallible", None, "Option<f64>") => RustFnForm::FallibleWide {
+            ("fallible", Some("f32"), "Result<f32,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::F32,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", None | Some("f64"), "Option<f64>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::F64,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("fallible", None, "Option<char>") => RustFnForm::FallibleWide {
+            ("fallible", Some("f64"), "Result<f64,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::F64,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("fallible", None | Some("char"), "Option<char>") => RustFnForm::FallibleWide {
                 ret: WideScalarKind::Char,
-                errors: a.errors,
+                errors: eff_errors,
+                is_result: false,
             },
-            ("pure", want, got) if repr_structs.contains_key(got) => {
+            ("fallible", Some("char"), "Result<char,i32>") => RustFnForm::FallibleWide {
+                ret: WideScalarKind::Char,
+                errors: eff_errors,
+                is_result: true,
+            },
+            ("pure", want, got) if repr_structs.contains_key(got) && structured_error.is_none() => {
                 if let Some(w) = want {
                     let expect = format!("struct:{got}");
                     if w != expect {
@@ -674,7 +840,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     def: repr_structs[got].clone(),
                 }
             }
-            ("pure", want, got) if repr_enums.contains_key(got) => {
+            ("pure", want, got) if repr_enums.contains_key(got) && structured_error.is_none() => {
                 if let Some(w) = want {
                     let expect = format!("enum:{got}");
                     if w != expect {
@@ -695,7 +861,30 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     .strip_prefix("Result<")
                     .and_then(|s| s.strip_suffix(",i32>"))
                     .unwrap_or("");
-                if let Some(def) = repr_structs.get(inner) {
+                if let Some(hname) = inner
+                    .strip_prefix("Box<")
+                    .and_then(|s| s.strip_suffix('>'))
+                {
+                    let Some(def) = handles_map.get(hname) else {
+                        return Err(err(
+                            "rust-import.domain",
+                            format!("fn `{}` returns undeclared handle `{hname}`", a.rust_name),
+                        ));
+                    };
+                    if let Some(w) = want {
+                        if w != format!("handle:{hname}") {
+                            return Err(err(
+                                "rust-import.domain",
+                                format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                            ));
+                        }
+                    }
+                    RustFnForm::FallibleTypedHandle {
+                        def: def.clone(),
+                        is_result: true,
+                        errors: eff_errors,
+                    }
+                } else if let Some(def) = repr_structs.get(inner) {
                     if let Some(w) = want {
                         if w != format!("struct:{inner}") {
                             return Err(err(
@@ -707,7 +896,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     RustFnForm::FallibleStruct {
                         def: def.clone(),
                         is_result: true,
-                        errors: a.errors,
+                        errors: eff_errors,
                     }
                 } else if let Some(def) = repr_enums.get(inner) {
                     if let Some(w) = want {
@@ -721,7 +910,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     RustFnForm::FallibleEnum {
                         def: def.clone(),
                         is_result: true,
-                        errors: a.errors,
+                        errors: eff_errors,
                     }
                 } else {
                     return Err(err(
@@ -737,7 +926,30 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     .strip_prefix("Option<")
                     .and_then(|s| s.strip_suffix('>'))
                     .unwrap_or("");
-                if let Some(def) = repr_structs.get(inner) {
+                if let Some(hname) = inner
+                    .strip_prefix("Box<")
+                    .and_then(|s| s.strip_suffix('>'))
+                {
+                    let Some(def) = handles_map.get(hname) else {
+                        return Err(err(
+                            "rust-import.domain",
+                            format!("fn `{}` returns undeclared handle `{hname}`", a.rust_name),
+                        ));
+                    };
+                    if let Some(w) = want {
+                        if w != format!("handle:{hname}") {
+                            return Err(err(
+                                "rust-import.domain",
+                                format!("fn `{}` annotation ret={w} mismatches `-> {got}`", a.rust_name),
+                            ));
+                        }
+                    }
+                    RustFnForm::FallibleTypedHandle {
+                        def: def.clone(),
+                        is_result: false,
+                        errors: eff_errors,
+                    }
+                } else if let Some(def) = repr_structs.get(inner) {
                     if let Some(w) = want {
                         if w != format!("struct:{inner}") {
                             return Err(err(
@@ -749,7 +961,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     RustFnForm::FallibleStruct {
                         def: def.clone(),
                         is_result: false,
-                        errors: a.errors,
+                        errors: eff_errors,
                     }
                 } else if let Some(def) = repr_enums.get(inner) {
                     if let Some(w) = want {
@@ -763,7 +975,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     RustFnForm::FallibleEnum {
                         def: def.clone(),
                         is_result: false,
-                        errors: a.errors,
+                        errors: eff_errors,
                     }
                 } else {
                     return Err(err(
@@ -782,6 +994,43 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                 ))
             }
         };
+        if let Some(sr) = structured_error {
+            let matches_rust_kind = match sr {
+                StructuredReturn::ResultI32 => matches!(
+                    form,
+                    RustFnForm::FallibleI32 { is_result: true, .. }
+                        | RustFnForm::FallibleWide { is_result: true, .. }
+                        | RustFnForm::FallibleOwnedStr { is_result: true, .. }
+                        | RustFnForm::FallibleOwnedBytes { is_result: true, .. }
+                        | RustFnForm::FallibleStruct { is_result: true, .. }
+                        | RustFnForm::FallibleEnum { is_result: true, .. }
+                        | RustFnForm::FallibleTypedHandle { is_result: true, .. }
+                        | RustFnForm::FallibleVoid { is_result: true, .. }
+                ),
+                StructuredReturn::Option => matches!(
+                    form,
+                    RustFnForm::FallibleI32 { is_result: false, .. }
+                        | RustFnForm::FallibleWide { is_result: false, .. }
+                        | RustFnForm::FallibleOwnedStr { is_result: false, .. }
+                        | RustFnForm::FallibleOwnedBytes { is_result: false, .. }
+                        | RustFnForm::FallibleStruct { is_result: false, .. }
+                        | RustFnForm::FallibleEnum { is_result: false, .. }
+                        | RustFnForm::FallibleTypedHandle { is_result: false, .. }
+                        | RustFnForm::FallibleVoid { is_result: false, .. }
+                ),
+            };
+            if !matches_rust_kind {
+                return Err(err(
+                    "rust-import.domain",
+                    format!(
+                        "fn `{}`: structured return annotation (`{}`) mismatches Rust `-> {}`",
+                        a.rust_name,
+                        sr.spell(),
+                        ret_kind
+                    ),
+                ));
+            }
+        }
         let export = sanitize_symbol(&a.symbol)?;
         if functions
             .iter()
@@ -801,6 +1050,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             frame: a.frame.clone(),
             owned,
             completion,
+            structured_error,
         });
     }
     validate_owned_entries(&functions)?;
@@ -811,7 +1061,36 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
         target,
         profile,
         functions,
+        handles: handles_vec,
     })
+}
+
+fn parse_handle_annotation(body: &str, idx: usize) -> Result<(String, Option<String>), ImportError> {
+    let mut parts = body.split_whitespace();
+    let name = parts.next().unwrap_or_default().to_string();
+    if !is_rust_ident(&name) {
+        return Err(err(
+            "rust-import.annotation",
+            format!("handle annotation needs a Rust identifier (line {})", idx + 1),
+        ));
+    }
+    let mut drop_opt = None;
+    for part in parts {
+        if let Some(v) = part.strip_prefix("drop=") {
+            if drop_opt.replace(v.to_string()).is_some() {
+                return Err(err(
+                    "rust-import.annotation",
+                    format!("duplicate drop= in handle `{name}` (line {})", idx + 1),
+                ));
+            }
+        } else {
+            return Err(err(
+                "rust-import.annotation",
+                format!("unknown handle annotation field `{part}` (line {})", idx + 1),
+            ));
+        }
+    }
+    Ok((name, drop_opt))
 }
 
 struct FnAnnotation {
@@ -967,12 +1246,19 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
             format!("fn annotation needs symbol= (line {})", idx + 1),
         )
     })?;
-    let form = form.ok_or_else(|| {
-        err(
-            "rust-import.annotation",
-            format!("fn annotation needs form= (line {})", idx + 1),
-        )
-    })?;
+    let is_structured = ret
+        .as_deref()
+        .is_some_and(|r| r.starts_with("result:") || r.starts_with("option:"));
+    let form = match form {
+        Some(f) => f,
+        None if is_structured => "fallible".to_string(),
+        None => {
+            return Err(err(
+                "rust-import.annotation",
+                format!("fn annotation needs form= (line {})", idx + 1),
+            ))
+        }
+    };
     let owned_form = matches!(form.as_str(), "owned_open" | "owned_borrow" | "owned_close");
     if owned_form {
         if owned_type.is_none() || frame.is_some() || ret.is_some() || !errors.is_empty() {
@@ -1000,7 +1286,7 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
             format!("form `{form}` is outside the F0 domain (line {})", idx + 1),
         ));
     }
-    if form == "fallible" && errors.is_empty() {
+    if form == "fallible" && errors.is_empty() && !is_structured {
         return Err(err(
             "rust-import.annotation",
             format!("fallible fns need named error codes (line {})", idx + 1),
@@ -1175,6 +1461,7 @@ fn require_pub_fn_signature(
     name: &str,
     repr_structs: &std::collections::BTreeMap<String, CStructDef>,
     repr_enums: &std::collections::BTreeMap<String, CEnumDef>,
+    handles: &std::collections::BTreeMap<String, OpaqueHandleDef>,
 ) -> Result<(Vec<RustParam>, String), ImportError> {
     let (params_text, ret) = public_fn_shape(source, name)?;
     let mut params = Vec::new();
@@ -1220,11 +1507,39 @@ fn require_pub_fn_signature(
                     });
                     continue;
                 }
+                if let Some(def) = handles.get(inner) {
+                    params.push(RustParam::TypedHandle {
+                        def: def.clone(),
+                        consume: false,
+                        is_mut: true,
+                    });
+                    continue;
+                }
             } else if let Some(inner) = compact_ty.strip_prefix('&') {
                 if let Some(def) = repr_structs.get(inner) {
                     params.push(RustParam::RecPtr {
                         def: def.clone(),
                         role: ViewRole::Const,
+                    });
+                    continue;
+                }
+                if let Some(def) = handles.get(inner) {
+                    params.push(RustParam::TypedHandle {
+                        def: def.clone(),
+                        consume: false,
+                        is_mut: false,
+                    });
+                    continue;
+                }
+            } else if let Some(inner) = compact_ty
+                .strip_prefix("Box<")
+                .and_then(|s| s.strip_suffix('>'))
+            {
+                if let Some(def) = handles.get(inner) {
+                    params.push(RustParam::TypedHandle {
+                        def: def.clone(),
+                        consume: true,
+                        is_mut: false,
                     });
                     continue;
                 }
@@ -1282,7 +1597,9 @@ fn require_pub_fn_signature(
         ));
     }
     let normalized_ret: String = ret.split_whitespace().collect();
-    let extra_ret = if let Some(def) = repr_structs.get(normalized_ret.as_str()) {
+    let extra_ret = if normalized_ret == "Result<(),i32>" {
+        0
+    } else if let Some(def) = repr_structs.get(normalized_ret.as_str()) {
         usize::from(
             def.layout()
                 .map(|l| !ace_foreign_contract::resource::win64_is_register_sized(l.size))
@@ -1317,10 +1634,23 @@ fn require_pub_fn_signature(
     {
         return Ok((params, normalized_ret));
     }
+    if let Some(hname) = normalized_ret
+        .strip_prefix("Box<")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        if handles.contains_key(hname) {
+            return Ok((params, normalized_ret));
+        }
+    }
     if let Some(inner) = normalized_ret
         .strip_prefix("Option<")
         .and_then(|s| s.strip_suffix('>'))
     {
+        if let Some(hname) = inner.strip_prefix("Box<").and_then(|s| s.strip_suffix('>')) {
+            if handles.contains_key(hname) {
+                return Ok((params, normalized_ret));
+            }
+        }
         if repr_structs.contains_key(inner) || repr_enums.contains_key(inner) {
             return Ok((params, normalized_ret));
         }
@@ -1329,7 +1659,17 @@ fn require_pub_fn_signature(
         .strip_prefix("Result<")
         .and_then(|s| s.strip_suffix(",i32>"))
     {
-        if repr_structs.contains_key(inner) || repr_enums.contains_key(inner) {
+        if let Some(hname) = inner.strip_prefix("Box<").and_then(|s| s.strip_suffix('>')) {
+            if handles.contains_key(hname) {
+                return Ok((params, normalized_ret));
+            }
+        }
+        if matches!(
+            inner,
+            "()" | "i32" | "bool" | "u32" | "i64" | "u64" | "f32" | "f64" | "char" | "String" | "Vec<u8>"
+        ) || repr_structs.contains_key(inner)
+            || repr_enums.contains_key(inner)
+        {
             return Ok((params, normalized_ret));
         }
     }
@@ -1555,6 +1895,21 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
         }
         out.push_str("        _ => panic!(\"auto-ffi f0: invalid enum discriminant\"),\n    }\n}\n\n");
     }
+    for h in &manifest.handles {
+        if let Some(drop_sym) = &h.drop_symbol {
+            let hname = &h.name;
+            out.push_str(&format!(
+                "#[no_mangle]\npub extern \"C\" fn {drop_sym}(raw: i64) {{\n\
+                 \x20   if raw == 0 {{ return; }}\n\
+                 \x20   if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {{\n\
+                 \x20       drop(Box::from_raw(raw as *mut {hname}));\n\
+                 \x20   }})).is_err() {{\n\
+                 \x20       __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst);\n\
+                 \x20   }}\n\
+                 }}\n\n"
+            ));
+        }
+    }
     for f in &manifest.functions {
         if f.completion.is_some() {
             emit_completion_fn(&mut out, f);
@@ -1619,6 +1974,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     RustParam::RecVal(_)
                     | RustParam::RecPtr { .. }
                     | RustParam::CEnum(_)
+                    | RustParam::TypedHandle { .. }
                     | RustParam::U32
                     | RustParam::I64
                     | RustParam::U64
@@ -1703,29 +2059,62 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         params_c.push_str(&format!("p{i}: {raw_ty}"));
                         args_rust.push_str(&format!("__f0_enum_{}(p{i})", def.name));
                     }
+                    RustParam::TypedHandle {
+                        def,
+                        consume,
+                        is_mut,
+                    } => {
+                        let hname = &def.name;
+                        params_c.push_str(&format!("p{i}: i64"));
+                        if *consume {
+                            args_rust.push_str(&format!(
+                                "{{ assert_ne!(p{i}, 0, \"null consumed handle\"); unsafe {{ Box::from_raw(p{i} as *mut {hname}) }} }}"
+                            ));
+                        } else if *is_mut {
+                            args_rust.push_str(&format!(
+                                "{{ assert_ne!(p{i}, 0, \"null mut handle\"); unsafe {{ &mut *(p{i} as *mut {hname}) }} }}"
+                            ));
+                        } else {
+                            args_rust.push_str(&format!(
+                                "{{ assert_ne!(p{i}, 0, \"null handle\"); unsafe {{ &*(p{i} as *const {hname}) }} }}"
+                            ));
+                        }
+                    }
                     RustParam::FrameCall | RustParam::OwnedHandle | RustParam::Callback => {}
                 }
             }
         }
         let none_code = match &f.form {
-            RustFnForm::FallibleI32 { errors }
+            RustFnForm::FallibleI32 { errors, .. }
             | RustFnForm::FallibleWide { errors, .. }
-            | RustFnForm::FallibleOwnedStr { errors }
-            | RustFnForm::FallibleOwnedBytes { errors }
+            | RustFnForm::FallibleOwnedStr { errors, .. }
+            | RustFnForm::FallibleOwnedBytes { errors, .. }
             | RustFnForm::FallibleStruct { errors, .. }
-            | RustFnForm::FallibleEnum { errors, .. } => {
-                let mut codes: Vec<i32> = errors.iter().map(|(_, c)| *c).collect();
-                codes.sort_unstable();
-                codes[0]
+            | RustFnForm::FallibleEnum { errors, .. }
+            | RustFnForm::FallibleTypedHandle { errors, .. }
+            | RustFnForm::FallibleVoid { errors, .. } => {
+                if errors.is_empty() {
+                    -1
+                } else {
+                    let mut codes: Vec<i32> = errors.iter().map(|(_, c)| *c).collect();
+                    codes.sort_unstable();
+                    codes[0]
+                }
             }
             _ => 0,
         };
         let needs_unwind_safe = f.params.iter().any(|p| {
             matches!(
                 p,
-                RustParam::RecVal(_) | RustParam::RecPtr { .. } | RustParam::CEnum(_)
+                RustParam::RecVal(_)
+                    | RustParam::RecPtr { .. }
+                    | RustParam::CEnum(_)
+                    | RustParam::TypedHandle { .. }
             )
-        });
+        }) || matches!(
+            f.form,
+            RustFnForm::PureTypedHandle { .. } | RustFnForm::FallibleTypedHandle { .. }
+        );
         let catch_wrap = |body: &str| -> String {
             if needs_unwind_safe {
                 format!("std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {body} }}))")
@@ -1788,6 +2177,43 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     name = f.rust_name,
                 ));
             }
+            RustFnForm::PureTypedHandle { .. } => {
+                let call = catch_wrap(&format!("Box::into_raw({name}({args_rust})) as i64", name = f.rust_name));
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i64 {{\n    match {call} {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
+                    export = f.export,
+                ));
+            }
+            RustFnForm::FallibleTypedHandle { is_result, .. } => {
+                let out_param = if params_c.is_empty() {
+                    "out: *mut i64".to_string()
+                } else {
+                    ", out: *mut i64".to_string()
+                };
+                let ok_arms = if *is_result {
+                    "        Ok(Ok(v)) => { let raw = Box::into_raw(v) as i64; if !out.is_null() { unsafe { *out = raw; } } 0 }\n        Ok(Err(e)) => { if !out.is_null() { unsafe { *out = 0; } } if e == 0 { -1 } else { e } }"
+                } else {
+                    "        Ok(Some(v)) => { let raw = Box::into_raw(v) as i64; if !out.is_null() { unsafe { *out = raw; } } 0 }\n        Ok(None) => { if !out.is_null() { unsafe { *out = 0; } } __NONE_CODE }"
+                };
+                let ok_arms = ok_arms.replace("__NONE_CODE", &none_code.to_string());
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = 0; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    export = f.export,
+                ));
+            }
+            RustFnForm::FallibleVoid { is_result, .. } => {
+                let ok_arms = if *is_result {
+                    "        Ok(Ok(())) => 0,\n        Ok(Err(e)) => if e == 0 { -1 } else { e },".to_string()
+                } else {
+                    format!("        Ok(Some(())) => 0,\n        Ok(None) => {none_code},")
+                };
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    export = f.export,
+                ));
+            }
             RustFnForm::FallibleStruct { def, is_result, .. } => {
                 let sname = &def.name;
                 let out_param = if params_c.is_empty() {
@@ -1796,7 +2222,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     format!(", out: *mut {sname}")
                 };
                 let ok_arms = if *is_result {
-                    "        Ok(Ok(v)) => { if !out.is_null() { unsafe { *out = v; } } 0 }\n        Ok(Err(e)) => e,"
+                    "        Ok(Ok(v)) => { if !out.is_null() { unsafe { *out = v; } } 0 }\n        Ok(Err(e)) => if e == 0 { -1 } else { e },"
                 } else {
                     "        Ok(Some(v)) => { if !out.is_null() { unsafe { *out = v; } } 0 }\n        Ok(None) => __NONE_CODE,"
                 };
@@ -1816,7 +2242,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 };
                 let ok_arms = if *is_result {
                     format!(
-                        "        Ok(Ok(v)) => {{ if !out.is_null() {{ unsafe {{ *out = v as {raw_ty}; }} }} 0 }}\n        Ok(Err(e)) => e,"
+                        "        Ok(Ok(v)) => {{ if !out.is_null() {{ unsafe {{ *out = v as {raw_ty}; }} }} 0 }}\n        Ok(Err(e)) => if e == 0 {{ -1 }} else {{ e }},"
                     )
                 } else {
                     format!(
@@ -1829,19 +2255,24 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     name = f.rust_name,
                 ));
             }
-            RustFnForm::FallibleI32 { .. } => {
+            RustFnForm::FallibleI32 { is_result, .. } => {
                 let out_param = if params_c.is_empty() {
                     "out: *mut i32".to_string()
                 } else {
                     format!(", out: *mut i32")
                 };
+                let ok_arms = if *is_result {
+                    "        Ok(Ok(v)) => { if !out.is_null() { unsafe { *out = v; } } 0 }\n        Ok(Err(e)) => if e == 0 { -1 } else { e },".to_string()
+                } else {
+                    format!("        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = v; }} }} 0 }}\n        Ok(None) => {none_code},")
+                };
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(Some(v)) => {{ unsafe {{ *out = v; }} 0 }}\n        Ok(None) => {none_code},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
-            RustFnForm::FallibleWide { ret, .. } => {
+            RustFnForm::FallibleWide { ret, is_result, .. } => {
                 let c_ty = ret.c_ty();
                 let out_param = if params_c.is_empty() {
                     format!("out: *mut {c_ty}")
@@ -1849,17 +2280,22 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     format!(", out: *mut {c_ty}")
                 };
                 let write_expr = ret.to_c_expr("v");
+                let ok_arms = if *is_result {
+                    format!("        Ok(Ok(v)) => {{ if !out.is_null() {{ unsafe {{ *out = {write_expr}; }} }} 0 }}\n        Ok(Err(e)) => if e == 0 {{ -1 }} else {{ e }},")
+                } else {
+                    format!("        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = {write_expr}; }} }} 0 }}\n        Ok(None) => {none_code},")
+                };
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(Some(v)) => {{ unsafe {{ *out = {write_expr}; }} 0 }}\n        Ok(None) => {none_code},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::PureBool => {
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> u8 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(v) => v as u8,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> u8 {{\n    match {call} {{\n        Ok(v) => v as u8,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::PureOwnedStr | RustFnForm::PureOwnedBytes => {
@@ -1873,13 +2309,14 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     "v"
                 };
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(v) => if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) {{\n    match {call} {{\n        Ok(v) => if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
-            RustFnForm::FallibleOwnedStr { .. } | RustFnForm::FallibleOwnedBytes { .. } => {
+            RustFnForm::FallibleOwnedStr { is_result, .. }
+            | RustFnForm::FallibleOwnedBytes { is_result, .. } => {
                 let out_param = if params_c.is_empty() {
                     "out: *mut AceOwnedBuf".to_string()
                 } else {
@@ -1890,10 +2327,19 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     "v"
                 };
+                let ok_arms = if *is_result {
+                    format!(
+                        "        Ok(Ok(v)) => {{ if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }} 0 }}\n        Ok(Err(e)) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} if e == 0 {{ -1 }} else {{ e }} }}"
+                    )
+                } else {
+                    format!(
+                        "        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }} 0 }}\n        Ok(None) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} {none_code} }}"
+                    )
+                };
+                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(|| {{ {name}({args_rust}) }}) {{\n        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }} 0 }}\n        Ok(None) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} {none_code} }}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
         }
@@ -1991,7 +2437,7 @@ const FRAME_SHIM_PRELUDE: &str = include_str!("frame_shim_prelude.rs");
 /// payload is a p967.frame/1 frame the shim decodes into typed values.
 fn emit_frame_fn(out: &mut String, f: &RustFnEntry) {
     let none_code = match &f.form {
-        RustFnForm::FallibleI32 { errors } => {
+        RustFnForm::FallibleI32 { errors, .. } => {
             let mut codes: Vec<i32> = errors.iter().map(|(_, c)| *c).collect();
             codes.sort_unstable();
             codes[0]
@@ -2029,8 +2475,11 @@ fn emit_frame_fn(out: &mut String, f: &RustFnEntry) {
         | RustFnForm::FallibleOwnedBytes { .. }
         | RustFnForm::PureStruct { .. }
         | RustFnForm::PureEnum { .. }
+        | RustFnForm::PureTypedHandle { .. }
         | RustFnForm::FallibleStruct { .. }
-        | RustFnForm::FallibleEnum { .. } => {
+        | RustFnForm::FallibleEnum { .. }
+        | RustFnForm::FallibleTypedHandle { .. }
+        | RustFnForm::FallibleVoid { .. } => {
             unreachable!("frame fn stays within legacy i32/bool forms")
         }
     }
@@ -2103,6 +2552,10 @@ pub fn to_manual_manifest_for_target(
                     role: *role,
                 },
                 RustParam::CEnum(def) => ResKind::CEnum(def.clone()),
+                RustParam::TypedHandle { def, consume, .. } => ResKind::TypedHandle {
+                    def: def.clone(),
+                    consume: *consume,
+                },
             })
             .collect();
         let (form, error_model, resource, effect) = match &f.form {
@@ -2162,6 +2615,67 @@ pub fn to_manual_manifest_for_target(
                 },
                 format!("pure:{}", f.export),
             ),
+            RustFnForm::PureTypedHandle { ref def } => (
+                FnForm::Pure {
+                    params: vec![],
+                    ret: LaneKind::I32,
+                },
+                None,
+                ResourceForm::Pure {
+                    ret: ResOut::TypedHandle(def.clone()),
+                },
+                format!("pure:{}", f.export),
+            ),
+            RustFnForm::FallibleTypedHandle {
+                ref def, ref errors, ..
+            } => {
+                let mut codes: Vec<(i32, String)> = errors
+                    .iter()
+                    .map(|(name, code)| (*code, name.clone()))
+                    .collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::TypedHandle(def.clone())),
+                    },
+                    "checked".into(),
+                )
+            }
+            RustFnForm::FallibleVoid { ref errors, .. } => {
+                let mut codes: Vec<(i32, String)> = errors
+                    .iter()
+                    .map(|(name, code)| (*code, name.clone()))
+                    .collect();
+                codes.sort();
+                codes.dedup();
+                (
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![],
+                    },
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes,
+                    }),
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: None,
+                    },
+                    "checked".into(),
+                )
+            }
             RustFnForm::PureEnum { ref def } => (
                 FnForm::Pure {
                     params: vec![],
@@ -2225,7 +2739,7 @@ pub fn to_manual_manifest_for_target(
                     "checked".into(),
                 )
             }
-            RustFnForm::FallibleI32 { ref errors } => {
+            RustFnForm::FallibleI32 { ref errors, .. } => {
                 let mut codes: Vec<(i32, String)> = errors
                     .iter()
                     .map(|(name, code)| (*code, name.clone()))
@@ -2249,7 +2763,7 @@ pub fn to_manual_manifest_for_target(
                     "checked".into(),
                 )
             }
-            RustFnForm::FallibleWide { ret, ref errors } => {
+            RustFnForm::FallibleWide { ret, ref errors, .. } => {
                 let mut codes: Vec<(i32, String)> = errors
                     .iter()
                     .map(|(name, code)| (*code, name.clone()))
@@ -2289,8 +2803,8 @@ pub fn to_manual_manifest_for_target(
                     format!("pure:{}", f.export),
                 )
             }
-            RustFnForm::FallibleOwnedStr { ref errors }
-            | RustFnForm::FallibleOwnedBytes { ref errors } => {
+            RustFnForm::FallibleOwnedStr { ref errors, .. }
+            | RustFnForm::FallibleOwnedBytes { ref errors, .. } => {
                 let mut codes: Vec<(i32, String)> = errors
                     .iter()
                     .map(|(name, code)| (*code, name.clone()))
@@ -2350,6 +2864,9 @@ pub fn to_manual_manifest_for_target(
                 | RustFnForm::PureEnum { .. }
                 | RustFnForm::FallibleStruct { .. }
                 | RustFnForm::FallibleEnum { .. }
+                | RustFnForm::PureTypedHandle { .. }
+                | RustFnForm::FallibleTypedHandle { .. }
+                | RustFnForm::FallibleVoid { .. }
         ) || lanes.iter().any(|k| {
             matches!(
                 k,
@@ -2368,7 +2885,18 @@ pub fn to_manual_manifest_for_target(
                 ResKind::RecVal(_) | ResKind::RecPtr { .. } | ResKind::CEnum(_)
             )
         });
-        let atomic = repr_c
+        let typed_handles = matches!(
+            resource,
+            ResourceForm::Pure {
+                ret: ResOut::TypedHandle(_),
+            } | ResourceForm::Fallible {
+                out: Some(ResOut::TypedHandle(_)),
+                ..
+            }
+        ) || lanes
+            .iter()
+            .any(|k| matches!(k, ResKind::TypedHandle { .. }));
+        let atomic = (repr_c || f.structured_error.is_some())
             && matches!(resource, ResourceForm::Fallible { .. })
             && lanes
                 .iter()
@@ -2390,6 +2918,8 @@ pub fn to_manual_manifest_for_target(
                 wide_scalars,
                 owned_bytes,
                 repr_c,
+                typed_handles,
+                structured_error: f.structured_error,
             }),
         });
         effects.push(effect);
@@ -3120,5 +3650,75 @@ pub fn tint_next(c: Color, bx: &Boxed) -> Color {
         ));
         let s2 = man.facts.functions[2].resource.as_ref().unwrap();
         assert!(matches!(&s2.params[0], ResKind::CEnum(e) if e.unsigned));
+    }
+
+    #[test]
+    fn parses_typed_handles_and_structured_result_option_rust_imports() {
+        let src = r#"
+//! auto-ffi provider kv/1.0 target=x86_64-pc-windows-msvc profile=ace.f0.win64/1
+// auto-ffi handle KvStore
+pub struct KvStore { pub count: i32 }
+
+// auto-ffi fn kv_open symbol=kv.open.v1 form=pure ret=handle:KvStore
+pub fn kv_open(init: i32) -> Box<KvStore> {
+    Box::new(KvStore { count: init })
+}
+
+// auto-ffi fn kv_try_open symbol=kv.try_open.v1 ret=option:handle:KvStore
+pub fn kv_try_open(init: i32) -> Option<Box<KvStore>> {
+    if init < 0 { None } else { Some(Box::new(KvStore { count: init })) }
+}
+
+// auto-ffi fn kv_get symbol=kv.get.v1 ret=result:i32
+pub fn kv_get(s: &KvStore) -> Result<i32, i32> {
+    Ok(s.count)
+}
+
+// auto-ffi fn kv_add symbol=kv.add.v1 ret=result:void
+pub fn kv_add(s: &mut KvStore, delta: i32) -> Result<(), i32> {
+    if delta < 0 { Err(-5) } else { s.count += delta; Ok(()) }
+}
+
+// auto-ffi fn kv_close symbol=kv.close.v1 form=pure ret=i32
+pub fn kv_close(s: Box<KvStore>) -> i32 {
+    s.count
+}
+"#;
+        let m = import(src).unwrap();
+        assert_eq!(m.handles.len(), 1);
+        assert_eq!(
+            m.handles[0].drop_symbol.as_deref(),
+            Some("__f0_drop_KvStore")
+        );
+        let shim = generate_shim(&m);
+        assert!(shim.contains("pub extern \"C\" fn __f0_drop_KvStore(raw: i64)"));
+        assert!(shim.contains("drop(Box::from_raw(raw as *mut KvStore));"));
+        assert!(shim.contains("Box::into_raw(kv_open("));
+        assert!(shim.contains("&mut *(p0 as *mut KvStore)"));
+        assert!(shim.contains("Box::from_raw(p0 as *mut KvStore)"));
+
+        let man = to_manual_manifest(&m, "r1", &"a".repeat(64), &"b".repeat(64)).unwrap();
+        let f0 = man.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f0.typed_handles);
+        assert!(matches!(
+            &f0.form,
+            ResourceForm::Pure { ret: ResOut::TypedHandle(def) }
+                if def.name == "KvStore" && def.drop_symbol.as_deref() == Some("__f0_drop_KvStore")
+        ));
+        let f1 = man.facts.functions[1].resource.as_ref().unwrap();
+        assert_eq!(f1.structured_error, Some(StructuredReturn::Option));
+        let f2 = man.facts.functions[2].resource.as_ref().unwrap();
+        assert_eq!(f2.structured_error, Some(StructuredReturn::ResultI32));
+        assert!(matches!(
+            &f2.params[0],
+            ResKind::TypedHandle { consume: false, .. }
+        ));
+        let f3 = man.facts.functions[3].resource.as_ref().unwrap();
+        assert!(matches!(f3.form, ResourceForm::Fallible { out: None, .. }));
+        let f4 = man.facts.functions[4].resource.as_ref().unwrap();
+        assert!(matches!(
+            &f4.params[0],
+            ResKind::TypedHandle { consume: true, .. }
+        ));
     }
 }

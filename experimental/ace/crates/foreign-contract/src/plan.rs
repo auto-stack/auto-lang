@@ -287,7 +287,9 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                 };
                 all.push((format!("p{i}_enum_{}", def.name), lane, SlotBank::Gp));
             }
-            ResKind::Handle { .. } => all.push((format!("p{i}_h"), PhysLane::I64, SlotBank::Gp)),
+            ResKind::Handle { .. } | ResKind::TypedHandle { .. } => {
+                all.push((format!("p{i}_h"), PhysLane::I64, SlotBank::Gp))
+            }
             ResKind::Callback { .. } => all.push((format!("p{i}_fn"), PhysLane::I64, SlotBank::Gp)),
         }
         i += 1;
@@ -334,7 +336,7 @@ fn resource_ret_lane(ret: &crate::resource::ResOut) -> PhysRet {
         ResOut::I32 => PhysRet::RaxI32,
         ResOut::Bool => PhysRet::RaxBoolU8,
         ResOut::U32 => PhysRet::RaxU32,
-        ResOut::I64 | ResOut::Handle { .. } => PhysRet::RaxI64,
+        ResOut::I64 | ResOut::Handle { .. } | ResOut::TypedHandle(_) => PhysRet::RaxI64,
         ResOut::U64 => PhysRet::RaxU64,
         ResOut::F32 => PhysRet::Xmm0F32,
         ResOut::F64 => PhysRet::Xmm0F64,
@@ -376,6 +378,7 @@ fn resource_out_lane(out: &crate::resource::ResOut) -> PhysLane {
         }
         ResOut::I64
         | ResOut::Handle { .. }
+        | ResOut::TypedHandle(_)
         | ResOut::OwnedStr
         | ResOut::OwnedBytes
         | ResOut::RecVal(_) => PhysLane::I64,
