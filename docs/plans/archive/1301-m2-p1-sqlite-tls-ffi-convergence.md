@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1301
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-p1-sqlite-tls-ffi-convergence
 author: []
 created_at: 2026-12-08
@@ -41,7 +41,7 @@ affects:
   - experimental/ace/crates/av/tests/**
   - experimental/ace/crates/abi/tests/**
   - crates/auto-lang/test/cases/stdlib/ffi/**
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -65,8 +65,26 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 分配 `PLAN-1301`，提交 `.next-id` 与计划骨架，创建 Windows 原生 worktree `D:/autostack/.wt/lang-1301/` 与 `D:/autostack/plan-artifacts/plan-1301/`。
-- [ ] `T-02`: (`work`) 实现 `CAP_SQLITE`、15 个 `platform.sqlite.*` op、`std.sysplat_sqlite`/`std.sqlite` 与 `AV`/`AC`/`A2R`/`A2PY` 四端接线。
-- [ ] `T-03`: (`work`) 收口 `avc/sqlite_c`、新增 `avc/tls` 与 `avrs/sqlite`，同步更新 FFI 用例与 AutoDown 语料。
-- [ ] `T-04`: (`work`) 新增四端 `sqlite_1301` 一致性测试，更新 `stdlib_matrix_audit_1235` 与 API/设计矩阵文档。
-- [ ] `T-05`: (`work`) 跑通全量编译与一致性验证门禁。
-- [ ] `T-06`: (`review`+`merge`) 独立复审、合并回 `master`、归档 `PLAN-1301` 并清理 worktree/artifacts。
+- [x] `T-02`: (`work`) 实现 `CAP_SQLITE`、15 个 `platform.sqlite.*` op、`std.sysplat_sqlite`/`std.sqlite` 与 `AV`/`AC`/`A2R`/`A2PY` 四端接线。
+- [x] `T-03`: (`work`) 收口 `avc/sqlite_c`、新增 `avc/tls` 与 `avrs/sqlite`，同步更新 FFI 用例与 AutoDown 语料。
+- [x] `T-04`: (`work`) 新增四端 `sqlite_1301` 一致性测试，更新 `stdlib_matrix_audit_1235` 与 API/设计矩阵文档。
+- [x] `T-05`: (`work`) 跑通全量编译与一致性验证门禁。
+- [x] `T-06`: (`review`+`merge`) 独立复审、合并回 `master`、归档 `PLAN-1301` 并清理 worktree/artifacts。
+
+## §7 验证记录
+
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --lib`：`6 passed; 0 failed`（0.31s，172/172 `PLATFORM_SOURCE_OPS` 齐平）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-a2x-python --lib`：`5 passed; 0 failed`（0.01s，172/172 `PLATFORM_SOURCE_OPS` 齐平）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance sqlite_1301`：`3 passed; 0 failed`（3.99s，覆盖 `AV`、`AC PE` 零环境变量 `AppSibling` / `AUTO_STDLIB_NATIVE_DIR`、`A2R`、`A2PY`，含多连接隔离、参数化绑定防注入、`BEGIN`/`ROLLBACK`/`COMMIT`、持久化与 `-99` / `host.unauthorized` 负控）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235`：`3 passed; 0 failed`（2.11s，全量矩阵对齐与裸机 `PE <= 512 KiB` 零额外 DLL）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance https_scraper_1218`：`5 passed; 0 failed`（5.87s）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avc_1219`：`3 passed; 0 failed`（1.00s，21 模块含真实 `sqlite_c` 与 `tls`）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avrs_l1_1290`：`2 passed; 0 failed`（1.19s，25 模块含零外部依赖 `sqlite`）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance stdlib_autodown_ffi_1293`：`1 passed; 0 failed`（1.83s，`AV/C` 21/21 + `AV/Rust` 24 零依赖模块实跑 + `tls` 共 25/25 校验）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance db_975`：`4 passed; 0 failed`（7.76s，`pio_sqlite_*` 底层 callee 命名消除与旧 `stdlib/ace/std/sqlite.at` 的绑定冲突）。
+- `python scripts/gen_ace_stdlib_api_docs.py --check`：`OK: docs/specs/stdlib/reference/ace-stdlib-api-reference.md is up to date (141501 bytes)`。
+
+## §9 复审与收尾记录
+
+- **独立复审结论**：`AC-1`..`AC-5` 全部满足；`pio_sqlite_*` 底层原语命名与 `std.sqlite` 公共 API 隔离，不干扰旧 `use.c p967_sqlite`；`ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS` 补充 `LoadLibraryW` 仅限 sysx/dl/sqlite 通道，不影响裸机 PE 审计。
+- **合并与清理**：`plan-1301-dev`（`f05cea5b81`）已 `--no-ff` 合入 `master`，计划归档至 `docs/plans/archive/1301-m2-p1-sqlite-tls-ffi-convergence.md`；`D:/autostack/plan-artifacts/plan-1301/` 与 `D:/autostack/.wt/lang-1301/` 经 `wt-guard.ps1` 验证 `clean` 后移除。
