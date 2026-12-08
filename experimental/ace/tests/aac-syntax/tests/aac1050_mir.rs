@@ -4076,6 +4076,16 @@ fn plan1299_wait_admission_and_payload_types() {
             ace_av_core::contract::MIR_CLOSURES_SCHEMA,
             Value::I32(42),
         ),
+        (
+            "type Box { wait int } fn work() ~int { return 40 } fn field(work Box) int { return work.wait } fn main() int { return work().wait + field(Box(2)) }",
+            ace_av_core::contract::MIR_CLOSURES_SCHEMA,
+            Value::I32(42),
+        ),
+        (
+            "type Box { wait int } fn work() ~int { return 40 } fn main() int { let b = work(); let get = fn(b Box) int { return b.wait }; return b.wait + get(Box(2)) }",
+            ace_av_core::contract::MIR_CLOSURES_SCHEMA,
+            Value::I32(42),
+        ),
     ];
     for (source, schema, expected) in cases {
         let abc = run(source.as_bytes()).expect("emit ABC for the wait source");
