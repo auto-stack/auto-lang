@@ -1,7 +1,7 @@
 ---
 id: 1303
 title: "FFI-1A: Universal Multi-Arg ABI & Dynamic/Native Dispatch"
-status: executing
+status: archived
 created: 2026-12-08
 owner: agent
 branch: plan-1303-dev
@@ -30,9 +30,25 @@ Per [ACE FFI 能力补全路线图](../../docs/design/strategy/ace-ffi-completio
 
 ## 3. Task Checklist
 
-- [ ] **T-01**: Allocate `PLAN-1303`, commit skeleton on `master`, create `D:/autostack/.wt/lang-1303/{auto-lang,auto-down}` and `D:/autostack/plan-artifacts/plan-1303/`.
-- [ ] **T-02**: Implement `ForeignCallable::Dynamic` / `dispatch_dynamic` in `experimental/ace/crates/av-core/src/{foreign_exec.rs,av.rs}` + unit tests.
-- [ ] **T-03**: Lift multi-view / arity limits in `crates/auto-bindgen/src/rust_import.rs` and wire `Dynamic` in `experimental/ace/crates/{av/src/foreign_source.rs,abi/src/rust_provider.rs}`.
-- [ ] **T-04**: Add `experimental/ace/crates/abi/tests/cases/ffi_1a_multiarg_1303.rs` (`AV/C`, `AV/Rust`, `AC` native parity) and update audit/roadmap docs.
-- [ ] **T-05**: Run full verification gates in `D:/autostack/.wt/lang-1303/auto-lang`.
-- [ ] **T-06**: Review, merge `--no-ff` to `master`, archive plan, clean artifacts and worktrees.
+- [x] **T-01**: Allocate `PLAN-1303`, commit skeleton on `master`, create `D:/autostack/.wt/lang-1303/{auto-lang,auto-down}` and `D:/autostack/plan-artifacts/plan-1303/`.
+- [x] **T-02**: Implement `ForeignCallable::Dynamic` / `dispatch_dynamic` in `experimental/ace/crates/av-core/src/{foreign_exec.rs,av.rs}` + unit tests.
+- [x] **T-03**: Lift multi-view / arity limits in `crates/auto-bindgen/src/rust_import.rs` and wire `Dynamic` in `experimental/ace/crates/{av/src/foreign_source.rs,abi/src/rust_provider.rs}` (plus `_Bool` recognition under `<stdbool.h>` in `c_import.rs`).
+- [x] **T-04**: Add `experimental/ace/crates/abi/tests/cases/ffi_1a_multiarg_1303.rs` (`AV/C`, `AV/Rust`, `AC` native parity) and update audit/roadmap docs.
+- [x] **T-05**: Run full verification gates in `D:/autostack/.wt/lang-1303/auto-lang`.
+- [x] **T-06**: Review, merge `--no-ff` to `master`, archive plan, clean artifacts and worktrees.
+
+## 4. Verification & Review Record
+
+- **Commits**: `12203f3672` on `plan-1303-dev`, merged `--no-ff` into `master`.
+- **Verification Gates** (all exited 0 in `D:\autostack\.wt\lang-1303\auto-lang`):
+  - `cargo test --manifest-path Cargo.toml -p auto-bindgen`: `19 passed, 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av-core foreign_exec`: `15 passed, 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance ffi_1a_multiarg_1303 -- --nocapture`: `2 passed, 0 failed` (`AV/C`, `AV/Rust`, `AC` Cranelift native PE)
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance c_import`: `4 passed, 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance rust_f0`: `8 passed, 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance out_frame_1064`: `4 passed, 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avc_avrs_l1_practical_1302`: `2 passed, 0 failed`
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance stdlib_autodown_ffi_1293`: `1 passed, 0 failed`
+- **Review & Cleanup**:
+  - Backwards compatibility preserved on all 12 legacy `ForeignCallable` variants and legacy shim output digests.
+  - `D:/autostack/plan-artifacts/plan-1303/` deleted; `wt-guard.ps1` verified `clean` on both worktrees before removal.
