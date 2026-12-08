@@ -204,6 +204,8 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 | F11 | nit | `FnFact`是`deny_unknown_fields`且`FACTS_FORMAT`未升版：旧二进制读到带`completion`的新manifest会硬拒绝（仅前向兼容） |
 | F12 | nit | 测试里一处跨行的panic字符串 |
 
+**固定组`ace-av`在`a09ff7119d`上的结果（2026-12-08）——整组未通过，不记PASS**：`python scripts/fixed-tests.py ace-av --prepare-only`后`cargo t ace-av`，组exit=1，总耗时2629秒。nextest在1800秒截止被杀（exit 124），执行2242/2310，68例未到达终态；已执行的2242例中失败仅1例：`wave9b_numerics_1278::wave9b_1278_bigint_decimal_stats_linalg_six_backends`（170秒，与C01a时同一例、同一原因，已在基线树上归因为存量）。**本步改动未引入新的失败，但固定组作为门禁仍是红的**：截止超时与该存量失败都不属于本步，本步也没有去修。68个未到达的用例已用同一配置单独补跑，结果另记。
+
 **需在规范沉淀时更新的行**：`m2-host.md:34`（合同仍写`completion-port/1`）与`:222`（完成形态无`complete_event`）；`auto-bindgen/project.md:20-25`（形态与参数域）；`m2-scheduler.md:36-38`（`await`只描述任务应答端口，且须写明仅AV）；`av-rust-provider-coverage.md:124`（B-10）。
 
 **处理计划**：固定组结束后处理F1–F9；F1按用户裁定处理（见下方待决）。F2、F3、F5–F9进片3；F10–F12与F11的版本边界随规范沉淀。
