@@ -221,3 +221,14 @@ let id = await f          // SchedAwaitExternal：链挂起，其他链继续
 6. 轨迹：执行轨迹记录端口事件次序，宿主可按轨迹重放。
 
 需用户决定的一点：第5项（native/A2R）与AV同一步交付，还是AV先行、native/A2R作为紧随其后的独立一步分别复审。设计原则4要求三lane一致或在设计中具名差异；分两步则AV落地期间须在规范里具名写明“仅AV”。
+
+### 9.5 用户裁定（2026-12-08）
+
+**AV先行，然后做A2R。** native AC未被裁定：C01不在native上声称外部事件等待，登记为具名缺口（`docs/plans/KNOWN-DEBT-AND-RISKS.md`候选），规范在AV落地期间具名写明“仅AV”。§9.3的两条规则用户未提异议，按建议实施：外部挂起时虚拟时钟冻结、超时由provider给出；main退出时沿用drain，Pending端口置Closed。
+
+C01据此拆为两步，各自独立复审：
+
+| 步 | 内容 |
+|---|---|
+| C01-AV | 合同（`PortValue::Unit`、`ace_port_complete`）、`form=complete_event`、`MirInstr::SchedAwaitExternal`与校验/ABC、AV执行器（探针四点转产品，取消共用通知通道）、轨迹记录与重放、AV用例正负控 |
+| C01-A2R | 同一源码在A2R lane等价；`a2x-rust`降级与`sched_rt`；取消后迟到完成被丢等负控 |
