@@ -249,6 +249,7 @@ fn main() {
         let code = r#"
 type Data { wait int }
 fn wait(n int) ~int { return n + 1 }
+fn print_wait(value) { print(value.wait) }
 fn main() {
     let data = Data { wait: 7 }
     let object = { wait: 11 }
@@ -260,17 +261,19 @@ fn main() {
     print(object.wait)
     print(alias.wait)
     print(mutable.wait)
+    print_wait(mutable)
     print(f.wait)
 }
 "#;
         let (_, stdout) = run_with_capture(code).expect("ordinary field and async wait");
-        assert_eq!(stdout, "7\n11\n11\n13\n35\n");
+        assert_eq!(stdout, "7\n11\n11\n13\n13\n35\n");
 
         let invalid = "fn main() { print((42).wait) }";
         let error = run_with_capture(invalid).expect_err("literal is not a Future");
         assert!(format!("{error:?}").contains("requires a Future"), "{error:?}");
         for invalid in [
             "fn main() { let n = 42; print(n.wait) }",
+            "fn main() { let f = ~{ 42 }; let n = 496; print(n.wait) }",
             "fn main() { var obj = { ready: 7 }; print(obj.wait) }",
         ] {
             let error = run_with_capture(invalid).expect_err("receiver has no wait property");

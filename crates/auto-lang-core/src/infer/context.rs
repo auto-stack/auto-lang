@@ -50,8 +50,8 @@ pub struct InferenceContext {
     /// 最内层作用域在最后
     pub scopes: Vec<HashMap<Name, Type>>,
 
-    // Object literals have no structural Type yet. Keep the named fields of
-    // immutable literal bindings for contextual property lookup.
+    // Object literals have no structural Type yet. Keep the named fields
+    // that each binding is known to have for contextual property lookup.
     literal_object_fields: HashMap<(usize, Name), Vec<Name>>,
 
     /// Plan 514 W1（447-① 债①）：具名 fn 体作用域的索引栈（scopes 下标）。
@@ -191,7 +191,7 @@ impl InferenceContext {
 
     pub(crate) fn bind_store(&mut self, name: Name, store: &Store) {
         let fields = match (&store.kind, &store.expr) {
-            (StoreKind::Let | StoreKind::Const, Expr::Object(pairs)) => Some(
+            (StoreKind::Let | StoreKind::Const | StoreKind::Var, Expr::Object(pairs)) => Some(
                 pairs
                     .iter()
                     .filter_map(|pair| pair.key.name().map(Name::from))
@@ -215,14 +215,30 @@ impl InferenceContext {
     }
 
     fn literal_object_fields(&self, name: &Name) -> Option<&[Name]> {
+        self.literal_object_fields
+            .get(&(self.binding_scope(name), name.clone()))
+            .map(Vec::as_slice)
+    }
+
+    fn binding_scope(&self, name: &Name) -> usize {
         let boundary = self.fn_scope_idxs.last().copied().unwrap_or(0);
-        let scope = self.scopes
+        self.scopes
             .iter()
             .enumerate()
             .rev()
             .find(|(depth, vars)| *depth >= boundary && vars.contains_key(name))
-            .map_or(0, |(depth, _)| depth + 1);
-        self.literal_object_fields.get(&(scope, name.clone())).map(Vec::as_slice)
+            .map_or(0, |(depth, _)| depth + 1)
+    }
+
+    pub(crate) fn retain_literal_object_fields(&mut self, name: &Name, rhs: &Expr) {
+        let key = (self.binding_scope(name), name.clone());
+        if let Some(fields) = self.literal_object_fields.get_mut(&key) {
+            if let Expr::Object(pairs) = rhs {
+                fields.retain(|field| pairs.iter().any(|pair| pair.key.name() == Some(field.as_str())));
+            } else {
+                self.literal_object_fields.remove(&key);
+            }
+        }
     }
 
     /// 添加类型约束
