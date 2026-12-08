@@ -57,6 +57,20 @@ fn test_a2ts_impl(case: &str) -> AutoResult<()> {
     Ok(())
 }
 
+#[test]
+fn test_a2ts_wait_field_keeps_ordinary_property_access() {
+    let source = "fn main() { var obj = { wait: 7 }; obj = { wait: 42 }; print(obj.wait) }";
+    let code = Parser::new(source).parse().unwrap();
+    let mut sink = Sink::new("wait_field".into());
+    TypeScriptTrans::new("wait_field".into())
+        .trans(code, &mut sink)
+        .unwrap();
+    let bytes = sink.done().unwrap();
+    let ts = std::str::from_utf8(bytes).unwrap();
+    assert!(ts.contains("obj.wait"), "{ts}");
+    assert!(!ts.contains("await obj"), "{ts}");
+}
+
 // === 01_basics ===
 #[test]
 #[ignore]

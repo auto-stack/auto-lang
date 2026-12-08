@@ -16,9 +16,10 @@ impl AutoVM {
                 let wait_property = op == OpCode::WAIT_PROPERTY;
                 let field_idx = if wait_property {
                     let receiver = task.ram.peek_nv(0);
-                    if Self::decode_future_handle(receiver)
-                        .is_some_and(|id| auto_val::is_future(receiver) || self.futures.contains_key(&id))
-                    {
+                    // A dynamic property must distinguish plain integers from
+                    // Future values. The explicit await opcode still accepts
+                    // the old integer handle representation.
+                    if auto_val::is_future(receiver) {
                         return self.ops_flow(task, OpCode::AWAIT_FUTURE, op_byte);
                     }
                     if !auto_val::is_object(receiver)

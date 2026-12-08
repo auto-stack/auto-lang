@@ -1147,6 +1147,12 @@ impl<'a> Parser<'a> {
                     self.in_dot_rhs = saved_dot_rhs;
                     let rhs = rhs_res?;
                     match op {
+                        Op::Asn => {
+                            if let Expr::Ident(name) = &lhs {
+                                self.infer_ctx.retain_literal_object_fields(name, &rhs);
+                            }
+                            lhs = Expr::Bina(Box::new(lhs), op, Box::new(rhs));
+                        }
                         Op::Range => {
                             lhs = Expr::Range(Range {
                                 start: Box::new(lhs),
