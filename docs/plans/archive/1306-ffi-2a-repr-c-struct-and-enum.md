@@ -1,7 +1,7 @@
 ---
 id: 1306
 title: "FFI-2A: repr(C) Struct & Enum Cross-Boundary Interop"
-status: executing
+status: archived
 created: 2026-12-08
 owner: agent
 branch: plan-1306-dev
@@ -30,17 +30,35 @@ Per [ACE FFI 能力补全路线图](../../docs/design/strategy/ace-ffi-completio
 
 ## 3. Task Checklist
 
-- [ ] **T-01**: Allocate `PLAN-1306` on `master` and create worktree group `D:/autostack/.wt/lang-1306/{auto-lang,auto-down}` + `D:/autostack/plan-artifacts/plan-1306/`.
-- [ ] **T-02**: Extend `foreign-contract` (`CStructDef`, `CEnumDef`, `ResKind`, `ResOut`, `repr_c`, layout unit tests) and `core`.
-- [ ] **T-03**: Implement `AV` `#[repr(C)]` struct/enum marshalling in `av-core` (`mir_verify`, `foreign_exec`, `av`).
-- [ ] **T-04**: Implement `AC` native `#[repr(C)]` pack/unpack, indirect/sret ABI in `native` (`layout`, `foreign_lower`, `lower`).
-- [ ] **T-05**: Extend `auto-bindgen` (`c_import`, `rust_import`) and downstream exhaustive matches (`abi`, `a2x-*`).
-- [ ] **T-06**: Add `ffi_2a_repr_c_struct_enum_1306.rs`, update roadmap/audit docs, verify all gates, review, merge, archive, and clean up.
+- [x] **T-01**: Allocate `PLAN-1306` on `master` and create worktree group `D:/autostack/.wt/lang-1306/{auto-lang,auto-down}` + `D:/autostack/plan-artifacts/plan-1306/`.
+- [x] **T-02**: Extend `foreign-contract` (`CStructDef`, `CEnumDef`, `ResKind`, `ResOut`, `repr_c`, layout unit tests) and `core`.
+- [x] **T-03**: Implement `AV` `#[repr(C)]` struct/enum marshalling in `av-core` (`mir_verify`, `foreign_exec`, `av`).
+- [x] **T-04**: Implement `AC` native `#[repr(C)]` pack/unpack, indirect/sret ABI in `native` (`layout`, `foreign_lower`, `lower`).
+- [x] **T-05**: Extend `auto-bindgen` (`c_import`, `rust_import`) and downstream exhaustive matches (`abi`, `a2x-*`).
+- [x] **T-06**: Add `ffi_2a_repr_c_struct_enum_1306.rs`, update roadmap/audit docs, verify all gates, review, merge, archive, and clean up.
 
 ## §7 验证记录 (Verification Record)
 
-(Pending execution.)
+- Commit on `plan-1306-dev`: `6ccc68fe11`
+- Merge commit on `master`: `8c83966beb`
+- All post-edit verification runs passed:
+  - `cargo test -q --offline --manifest-path .../Cargo.toml -p auto-bindgen`: `25 passed; 0 failed` (`Cargo.lock` restored cleanly)
+  - `cargo test -q --manifest-path .../experimental/ace/Cargo.toml -p ace-foreign-contract`: `58 passed` (lib) + `3 passed` (`contract_tests`) = `61 passed; 0 failed`
+  - `cargo test -q --manifest-path .../experimental/ace/Cargo.toml -p ace-core foreign_resources`: `5 passed; 0 failed`
+  - `cargo test -q --manifest-path .../experimental/ace/Cargo.toml -p ace-av-core foreign_exec`: `18 passed; 0 failed`
+  - `cargo test -q --manifest-path .../experimental/ace/Cargo.toml -p ace-abi --test conformance ffi_2a_repr_c_struct_enum_1306`: `4 passed; 0 failed` (`V-01` live MSVC `cl.exe` layout oracle, `V-02 AV/C` + `foreign.{bool,char,array-len}` + Trap atomicity, `V-03 AV/Rust`, `V-04 AC` Cranelift Win64 PE parity)
+  - Regression gates on `ace-abi`:
+    - `--test conformance ffi_1a_multiarg_1303`: `2 passed; 0 failed`
+    - `--test conformance ffi_1b_wide_scalars_1304`: `2 passed; 0 failed`
+    - `--test conformance ffi_1c_owned_str_bytes_1305`: `3 passed; 0 failed`
+    - `--test conformance c_import`: `4 passed; 0 failed`
+    - `--test conformance rust_f0`: `8 passed; 0 failed`
+    - `--test conformance source_foreign`: `36 passed; 0 failed`
+    - `--test source_resources`: `65 passed; 0 failed`
 
 ## §9 复审记录 (Independent Review Record)
 
-(Pending execution.)
+- Verified AC-1..AC-5 end-to-end against real MSVC `cl.exe`, `AV/C`, `AV/Rust`, and `AC` Cranelift Win64 native PE binaries.
+- Legacy 937 `LaneKind` and 939 `FieldKind`/`ResKind::Rec` manifests remain byte-compatible (`preserves_legacy_reskind_rec_when_header_uses_no_ffi_2a_features`, `c_import`, `rust_f0`, `source_foreign`, `source_resources` all pass).
+- Documentation updated: `docs/specs/auto-abi/ffi-capability-gap-audit.md` (`G-04`), `docs/design/strategy/ace-ffi-completion-roadmap.md` (`FFI-2A`).
+- Artifact staging directory `D:/autostack/plan-artifacts/plan-1306/` deleted; worktrees removed cleanly after `wt-guard.ps1` `clean` verification.
