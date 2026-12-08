@@ -5,8 +5,8 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 18
-current_step: 13
+plan_revision: 19
+current_step: 14
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r19（T-C02完成，14/24）：完成并独立复审**T-C02**（外部provider线程经`AceEventHostCtx`/`ace_port_complete`与有界订阅队列异步完成端口，分支提交`9819a78c77`、设计76 §12 `7096987ae7`）。落地中立合同`event_host.rs`（`EVENT_HOST_MAGIC`/`VERSION`、`SubOverflowPolicy`）、`auto-bindgen`事件shim前导（仅对事件manifest发出）、AV `EventSubTable`＋`AV_EVENT_HOSTS`＋`ace_port_complete`导出、A2R `A2xEventHostCtx`＋`A2xSubTable`＋`sched_rt.txt`排空接线，并修复`PortRegistryInner::complete`（事件端口已发布未被`take_event`消费前再次投递判`DropLate`而不覆盖）。关闭`D-1007-07`与C01复审遗留项`F4`（`ctx`不再写死`0`）；同步跨线程回调桥仍具名拒绝（`i64::MIN`）。复审捕获并修复`EventSubTable::push_view`持锁早退`release`隐患，全部8个`.rs`文件0格式漂移、零新增警告，终稿11项全绿：`ace-foreign-contract` 59+3、`auto-bindgen` 26/26、`p1007_event_provider_threads` 5/5、`ace-abi p1007_event` 14/14（含5 AV＋2 A2R真实OS线程cdylib）、`p1007_foreign_views` 7/7、`p1007_foreign_views_a2r` 3/3、`p1007_event_ports` 18/18、`p1007_event_ports_a2r` 12/12、`ace-av-core --lib` 115/115、`ace-a2x-rust --lib` 6/6、`ace-native --lib -- --skip linux_lang` 34/34。`T-C02`勾选完成；下一步按r8顺序进`T-C04`。未合并。
 
 2026-12-08 r18（T-C03完成，13/24）：完成并独立复审**T-C03**（`ForeignView`与`ByteView`，分支提交`4a8eeaf9e0`、设计76 §11 `a9eebef192`）。落地`ForeignView`/`PORT_FORMAT` v3（`PortValue::View`）/`Completion::EventView`/`auto-bindgen` `form=complete_event ret=view`/8个`platform.view`只读原语（AV经`ForeignViewTable`、`Scheduler`面按`CAP_VIEW`准入、A2R经`A2xViewTable`与`sched_rt.txt`、`ace-native`补诚实具名不支持`SYS973_KINDS`桩）。全部6条生命周期路径（正常关闭、slice/share末持释放、取消/迟到`DropLate`、teardown/代次推进、`view_materialize`后关闭、预算/代次拒绝）均已核对锁外触发且只释放一次。终稿重跑11项测试全绿：`p1007_foreign_views` 7/7、`p1007_foreign_views_a2r` 3/3、`p1007_event_ports` 18/18、`p1007_event_ports_a2r` 12/12、`ace-foreign-contract` 58+3、`auto-bindgen` 25/25、`ace-abi p1007_event` 7/7、`ace-av-core --lib` 115/115、`ace-a2x-rust --lib` 6/6、`ace-native --lib -- --skip linux_lang` 34/34、`ace-core --lib` 156/156；零新增编译警告、零格式漂移新增。`T-C03`勾选完成；下一步按r8顺序进`T-C02`。未合并。
 
@@ -171,7 +173,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
 | [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
 | [x] T-C01 | C/work | C01a结论；r9裁定AV先行（**C01-AV已复审（r16/r17，`c031c21cf8`..`22de3b29de`）；C01-A2R已复审（r17，`5daf0c59f9`..`ff5b996c4a`）；native保持具名缺口**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
-| [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
+| [x] T-C02 | C/work | C00确认（**AV＋A2R＋真实OS线程cdylib均已独立复审（r19，`9819a78c77`..`7096987ae7`）；跨线程同步回调仍具名拒绝`i64::MIN`**） | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [x] T-C03 | C/work | C00确认（**AV＋A2R均已独立复审（r18，`4a8eeaf9e0`..`a9eebef192`）；native保持`ERR_UNSUPPORTED`具名缺口**） | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
 | [ ] T-C05 | C/work | C01–C04 | ROS2 provider面（rclrs接入）与接口生成输入；具体范围以C00设计为准 | AC-C；DP-01 |
@@ -192,6 +194,19 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r19交接：stage=work（phase C / T-C02完成：AV与A2R外部provider线程完成＋有界订阅队列均已独立复审）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan推进至executing 14/24。next=T-C04（Linux `dlopen` provider装载、facade `cfg`放宽、`ac-build` Linux产物与Aunix VM验证）。`PLAN-1299`尚未并入`master`（HEAD `d9e91ec60a`为PLAN-1309 merge，仍有`cargo-nextest`运行）。
+
+### T-C02实现与独立复审（2026-12-08）
+
+- **代码与设计提交**：`plan-1007-dev` `9819a78c77`（实现＋真实OS线程cdylib/负控测试）、设计76 §12 `7096987ae7`（基面`a9eebef192`）。
+- **核心契约与缺陷关闭**：
+  - `ace-foreign-contract::event_host`：定义`AceEventHostCtx`（magic `0x4143_4545_5654_0001`、version `1`、`host_id`＋7个函数指针）、`SubOverflowPolicy::{DropOldest, DropNewest}`、`ViewReleaseReason::DroppedOverflow`、处置/推入状态码及`validate_event_host_ctx`。
+  - `auto-bindgen`：新增`event_shim_prelude.rs`，仅对含`Event`/`EventUnit`/`EventView`的manifest emits，`ace_port_complete*` / `ace_sub_*`无外部链接符号依赖并在无效`ctx`调用`*_view`时先释放`owner` 1次再返回`-1`。
+  - AV ＋ A2R：AV新增`EventSubTable`＋`AV_EVENT_HOSTS`（固定`AceEventHostCtx`指针传入`start_event`）＋`ace_port_complete`导出；A2R在`sched_rt.txt`新增`A2X_EVENT_HOST_CTX`＋`A2xSubTable`＋`a2x_sub_close_all()`。关闭`D-1007-07`与C01复审遗留项`F4`。
+  - 同次捕获并修复`PortRegistryInner::complete`：事件端口在发布后尚未被`take_event`消费前再次投递现按`open.released || (event && published.contains_key(&port))`判`DropLate`。
+- **终稿测试复验（`9819a78c77`）**：`ace-foreign-contract` 59 lib + 3 conformance、`auto-bindgen` 26/26、`p1007_event_provider_threads` 5/5（跨线程同步回调仍返回`i64::MIN`且0次进入Auto、Drop后迟到释放1次、`DropOldest`/`DropNewest`/取消竞态/`bump_generation`、空与篡改`ctx`负控）、`ace-abi p1007_event` 14/14（7例既有＋5 AV＋2 A2R真实OS线程cdylib端到端）、`p1007_foreign_views` 7/7、`p1007_foreign_views_a2r` 3/3、`p1007_event_ports` 18/18、`p1007_event_ports_a2r` 12/12、`ace-av-core --lib` 115/115、`ace-a2x-rust --lib` 6/6、`ace-native --lib -- --skip linux_lang` 34/34（8个`linux_lang`按2026-11-14裁定跳过）。
+- **健康检查**：复审修复`EventSubTable::push_view`持锁早退`release`后，全部8个改动/新增`.rs`文件`rustfmt --check`均0 diffs，零新增编译警告，diff无调试打印或临时workaround。
 
 2026-12-08 r18交接：stage=work（phase C / T-C03完成：AV与A2R `ForeignView` / `ByteView`均已独立复审）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan推进至executing 13/24。next=T-C02（真实provider线程异步完成与有界订阅队列，r8排序为C01→C03→C02→C04→C05）。`PLAN-1299`尚未并入`master`（HEAD `2394c1643a`，仍有`cargo-nextest`运行），后续对齐`master`时机在规划阶段定。
 
