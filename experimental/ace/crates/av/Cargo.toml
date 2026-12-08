@@ -12,8 +12,6 @@ default = []
 test-case-batch = []
 # PLAN-1098 T-06: explicit toolchain-certification cases (real rustc/cl/py legs).
 test-toolchain = []
-# PLAN-1007 T-C01a: isolated external-event probe (av-core feature).
-c01a-probe = ["ace-av-core/c01a-probe"]
 
 [dependencies]
 # PLAN-936（T-11）：CT 需求的产品接线（av → source-cte 单向；服务永不反依
@@ -72,9 +70,8 @@ sha2 = "0.10"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 
 [[test]]
-name = "c01a_ext_probe"
-path = "tests/c01a_ext_probe.rs"
-required-features = ["c01a-probe"]
+name = "p1007_event_ports"
+path = "tests/p1007_event_ports.rs"
 
 [[test]]
 name = "conformance"

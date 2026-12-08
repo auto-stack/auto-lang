@@ -1,0 +1,210 @@
+//! The C01-AV executor cases (see `p1007_event_ports.rs` for the model).
+use super::*;
+
+fn acted() -> Option<Instant> {
+    Some(Instant::now())
+}
+
+/// The provider completes 150ms after the start; the chain parks meanwhile
+/// and is woken by the registry's signal (a 250ms poll would be late).
+#[test]
+fn park_then_complete_wakes_on_the_executor_thread() {
+    let (mut table, decl) = fresh_table();
+    let r = run(&mut table, &decl, ONE, |ports| {
+        wait_started(1);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(
+            ports.complete(first_port(), PortValue::I32(9)),
+            CompletionDisposition::Publish
+        );
+        acted()
+    });
+    delivered(&r, "9\n");
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+    assert_eq!(count(&r, |e| matches!(e, PortEvent::Cancelled { .. })), 0);
+    // Resumed on the signal: well inside one poll interval.
+    assert!(
+        since_triggered(&r) < Duration::from_millis(150),
+        "{:?}",
+        r.elapsed
+    );
+}
+
+/// The completion may land before the chain reaches `await`: it is kept.
+#[test]
+fn completion_racing_the_park_is_kept() {
+    let (mut table, decl) = fresh_table();
+    let r = run(&mut table, &decl, ONE, |ports| {
+        wait_started(1);
+        ports.complete(first_port(), PortValue::I32(4));
+        acted()
+    });
+    delivered(&r, "4\n");
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// A negative start status is a named refusal: nothing will complete the
+/// port, so `await` fails with that status and the port releases once.
+#[test]
+fn refused_job_fails_the_await_and_releases_once() {
+    let (mut table, decl) = fresh_table();
+    let r = run(&mut table, &decl, &ONE.replace("1001", "2001"), |_ports| {
+        wait_started(1);
+        None
+    });
+    match &r.outcome {
+        ExecOutcome::Error { message, .. } => {
+            assert!(message.contains("status -7"), "{message}")
+        }
+        other => panic!("{other:?}\n{:?}", r.events),
+    }
+    assert_eq!(r.stdout, "");
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+    assert_eq!(count(&r, |e| matches!(e, PortEvent::Cancelled { .. })), 1);
+}
+
+/// A completion carrying a status is a failed await.
+#[test]
+fn status_completion_fails_the_await() {
+    let (mut table, decl) = fresh_table();
+    let r = run(&mut table, &decl, ONE, |ports| {
+        wait_started(1);
+        ports.complete(first_port(), PortValue::Status(-5));
+        acted()
+    });
+    match &r.outcome {
+        ExecOutcome::Error { message, .. } => {
+            assert!(message.contains("status -5"), "{message}")
+        }
+        other => panic!("{other:?}\n{:?}", r.events),
+    }
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// A host cancel that wakes the registry is observed at once (no poll).
+#[test]
+fn cancel_through_wake_exits_at_once() {
+    let (mut table, decl) = fresh_table();
+    let cancel = Arc::new(CancelFlag::new(false));
+    let arm_cancel = Arc::clone(&cancel);
+    let r = run_with(&mut table, &decl, ONE, &cancel, move |ports| {
+        wait_started(1);
+        std::thread::sleep(Duration::from_millis(50));
+        arm_cancel.store(true, Ordering::Relaxed);
+        ports.wake();
+        acted()
+    });
+    assert!(
+        matches!(r.outcome, ExecOutcome::Cancelled),
+        "{:?}",
+        r.outcome
+    );
+    assert!(
+        since_triggered(&r) < Duration::from_millis(150),
+        "{:?}",
+        r.elapsed
+    );
+    // Nobody completed: the open event port is released exactly once.
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+    assert_eq!(count(&r, |e| matches!(e, PortEvent::Published { .. })), 0);
+}
+
+/// A host cancel that does NOT wake the registry is still observed, within
+/// the fallback interval.
+#[test]
+fn cancel_without_wake_is_observed_within_the_fallback() {
+    let (mut table, decl) = fresh_table();
+    let cancel = Arc::new(CancelFlag::new(false));
+    let arm_cancel = Arc::clone(&cancel);
+    let r = run_with(&mut table, &decl, ONE, &cancel, move |_ports| {
+        wait_started(1);
+        std::thread::sleep(Duration::from_millis(50));
+        arm_cancel.store(true, Ordering::Relaxed);
+        acted()
+    });
+    assert!(
+        matches!(r.outcome, ExecOutcome::Cancelled),
+        "{:?}",
+        r.outcome
+    );
+    assert!(
+        since_triggered(&r) < Duration::from_millis(600),
+        "{:?}",
+        r.elapsed
+    );
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// After the run the session's ports are settled: a late arrival is
+/// dropped, an unknown id is named.
+#[test]
+fn late_completion_after_the_run_drops() {
+    let (mut table, decl) = fresh_table();
+    let r = run(&mut table, &decl, ONE, |ports| {
+        wait_started(1);
+        ports.complete(first_port(), PortValue::I32(1));
+        acted()
+    });
+    delivered(&r, "1\n");
+    let ports = table.completion_ports();
+    assert_eq!(
+        ports.complete(first_port(), PortValue::I32(2)),
+        CompletionDisposition::DropLate
+    );
+    assert_eq!(
+        ports.complete(99, PortValue::I32(2)),
+        CompletionDisposition::UnknownPort
+    );
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// Replay: the recorded order feeds the parked executor; no provider
+/// completion takes part and the result is identical.
+#[test]
+fn replay_of_a_recorded_order_is_identical_and_never_blocks() {
+    let (mut table, decl) = fresh_table();
+    let live = run(&mut table, &decl, ONE, |ports| {
+        wait_started(1);
+        ports.complete(first_port(), PortValue::I32(9));
+        acted()
+    });
+    delivered(&live, "9\n");
+    let record: Vec<(u64, PortValue)> = live
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            PortEvent::Published { port, value } => Some((*port, *value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(record, vec![(1, PortValue::I32(9))]);
+    let (mut table, decl) = fresh_table();
+    table.completion_ports().set_event_replay(record);
+    let r = run(&mut table, &decl, ONE, |_ports| {
+        wait_started(1);
+        // The replay supplies the completion; nothing is published here.
+        None
+    });
+    delivered(&r, "9\n");
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// A record that cannot satisfy a parked chain is a named error, never a
+/// wait for a thread that does not exist.
+#[test]
+fn exhausted_replay_is_a_named_error() {
+    let (mut table, decl) = fresh_table();
+    table.completion_ports().set_event_replay(Vec::new());
+    let r = run(&mut table, &decl, ONE, |_ports| {
+        wait_started(1);
+        None
+    });
+    match &r.outcome {
+        ExecOutcome::Infra(message) => {
+            assert!(message.contains("event replay exhausted"), "{message}")
+        }
+        other => panic!("{other:?}\n{:?}", r.events),
+    }
+    assert!(r.elapsed < Duration::from_secs(2), "{:?}", r.elapsed);
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}

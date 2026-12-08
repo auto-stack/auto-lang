@@ -6,11 +6,6 @@ edition = "2021"
 description = "PLAN-798 auto-av-core: Typed MIR model/verifier, ABC wire codec/verifier and the Rust AV executor for the limited av.core-i32/1 profile. Pure std — no auto-lang/UI/man/Cranelift dependencies."
 publish = false
 
-[features]
-default = []
-# PLAN-1007 T-C01a: isolated external-event probe. Never in product builds.
-c01a-probe = []
-
 [dependencies]
 # Backend-free declaration data, shared with HIR and both foreign consumers.
 ace-foreign-contract = { path = "../foreign-contract" }

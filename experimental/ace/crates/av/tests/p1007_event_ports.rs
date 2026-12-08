@@ -1,0 +1,319 @@
+//! PLAN-1007 T-C01 (C01-AV): event jobs on the AV scheduler. A foreign
+//! event callable starts a job and returns at once; the provider completes
+//! the port from ANOTHER thread; the calling chain parks at `await` and
+//! resumes on the executor's own thread.
+//!
+//! Executor-level only: the scheduler source is compiled with an ordinary
+//! `ask` and the ask instruction is then replaced by the event
+//! `ForeignCall` before verification, so these cases need no source-level
+//! typing of event results (that lands with the bindgen form).
+use ace_av::console_host::ConsoleCapture;
+use ace_av_core::av::{execute_console_foreign, CancelFlag, ExecLimits};
+use ace_av_core::contract::ExecOutcome;
+use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub, ForeignStubTable};
+use ace_av_core::mir::{MirInstr, MirModule};
+use ace_av_core::{encode_abc, verify_mir};
+use ace_core::source::compile_scheduler_source;
+use ace_foreign_contract::manual::{
+    HostAuthority, ManualDecl, ManualManifest, SourceDecl, MANUAL_SCHEMA_V2,
+};
+use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, ResourceSig};
+use ace_foreign_contract::{
+    CompletionDisposition, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
+};
+use ace_foreign_contract::{PortEvent, PortValue};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const SYMBOL: &str = "p1007_fetch_v1";
+
+const TASK: &str = "task Q {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\n";
+
+/// `ask` message 1001 = one event job whose result is printed.
+const ONE: &str = "
+fn main() {
+ let h = Task.spawn(\"Q\", 16)
+ let f = h.ask(1001)
+ let v = await f
+ print(v)
+}
+";
+
+fn manifest() -> ManualManifest {
+    ManualManifest {
+        schema: MANUAL_SCHEMA_V2.into(),
+        review_id: "p1007-event/1".into(),
+        provider: "p1007_event".into(),
+        header_digest: "a".repeat(64),
+        physical_table_digest: "b".repeat(64),
+        target: ace_foreign_contract::plan::TARGET.into(),
+        profile: ace_foreign_contract::plan::PROFILE.into(),
+        callconv: "windows-x64".into(),
+        direction: "source-import".into(),
+        facts: InterfaceFacts {
+            format: FACTS_FORMAT.into(),
+            logical: "rust/p1007_event".into(),
+            content_version: "c".repeat(16),
+            source: FactsSource::Typed {
+                id: "p1007-event/1".into(),
+            },
+            functions: vec![FnFact {
+                symbol: SYMBOL.into(),
+                form: FnForm::Pure {
+                    params: vec![LaneKind::I32],
+                    ret: LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(ResourceSig {
+                    format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
+                    params: vec![ResKind::I32],
+                    form: ResourceForm::Pure { ret: ResOut::I32 },
+                    atomic: false,
+                    noescape: true,
+                    typed_peer: false,
+                }),
+            }],
+            effects: vec!["checked".into()],
+            capabilities: vec![
+                ace_foreign_contract::manual::SOURCE_CAP.into(),
+                ace_foreign_contract::resource::RESOURCE_CAP.into(),
+            ],
+        },
+        declarations: vec![ManualDecl {
+            context_symbol: None,
+            source_name: "p1007_fetch".into(),
+            symbol: SYMBOL.into(),
+        }],
+    }
+}
+
+fn authority(m: &ManualManifest) -> HostAuthority {
+    HostAuthority {
+        review_id: m.review_id.clone(),
+        contract_digest: m.contract_digest().unwrap(),
+        provider: m.provider.clone(),
+        provider_digest: "d".repeat(64),
+        header_digest: m.header_digest.clone(),
+        physical_table_digest: m.physical_table_digest.clone(),
+        target: m.target.clone(),
+        capabilities: m.facts.capabilities.iter().cloned().collect(),
+        available_symbols: m.facts.functions.iter().map(|f| f.symbol.clone()).collect(),
+        binding_generation: 1,
+    }
+}
+
+/// Every event job the provider was asked to start: (port, args).
+static STARTED: Mutex<Vec<(u64, Vec<i32>)>> = Mutex::new(Vec::new());
+
+/// The provider's start function. Message 2001 is refused with -7
+/// (the job never starts); anything else is accepted.
+unsafe extern "C" fn start_fetch(_ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {
+    let args: Vec<i32> = (0..argc).map(|i| *args.add(i as usize)).collect();
+    STARTED.lock().expect("started").push((port, args.clone()));
+    if args.first() == Some(&2001) {
+        -7
+    } else {
+        0
+    }
+}
+
+fn fresh_table() -> (ForeignStubTable, SourceDecl) {
+    STARTED.lock().expect("started").clear();
+    let m = manifest();
+    let admitted = m.clone().admit(&authority(&m)).expect("admits");
+    let decl = admitted
+        .source_declarations_ref()
+        .iter()
+        .find(|d| d.function.symbol == SYMBOL)
+        .expect("declared")
+        .clone();
+    let mut table = ForeignStubTable::new(1);
+    table
+        .insert(ForeignStub {
+            provider: decl.provider.clone(),
+            symbol: decl.function.symbol.clone(),
+            content_version: decl.content_version.clone(),
+            generation: 1,
+            callable: ForeignCallable::Event { start: start_fetch },
+            frame: false,
+        })
+        .expect("binds");
+    (table, decl)
+}
+
+/// Scheduler source with every `ask` turned into an event job call.
+fn load(src: &str, decl: &SourceDecl, table: &ForeignStubTable) -> ace_av_core::LoadedModule {
+    let compiled = compile_scheduler_source(&format!("{TASK}{src}"), "probe.at", &[])
+        .unwrap_or_else(|ds| {
+            panic!(
+                "compile failed: {}",
+                ds.iter()
+                    .map(|d| d.render("probe.at", src))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        });
+    let mut mir: MirModule =
+        ace_lowering::lower_checked_closures(&compiled.checked, "d_main", 0).expect("lower");
+    let mut replaced = 0;
+    for f in &mut mir.funcs {
+        for b in &mut f.blocks {
+            for i in &mut b.instrs {
+                if let MirInstr::SchedAsk { dst, msg, .. } = *i {
+                    *i = MirInstr::ForeignCall {
+                        declaration: Box::new(decl.clone()),
+                        dst,
+                        args: vec![msg],
+                        callbacks: Vec::new(),
+                    };
+                    replaced += 1;
+                }
+            }
+        }
+    }
+    assert!(replaced >= 1, "no ask to replace in:\n{src}");
+    // The rewritten module now carries a foreign call: it must require the
+    // provider's capabilities, exactly as a compiled foreign module does.
+    for capability in [
+        ace_foreign_contract::manual::SOURCE_CAP,
+        ace_foreign_contract::resource::RESOURCE_CAP,
+    ] {
+        if !mir.capabilities.iter().any(|c| c == capability) {
+            mir.capabilities.push(capability.to_string());
+        }
+    }
+    verify_mir(&mir).expect("mir");
+    let flat = encode_abc(&mir).expect("encode").to_flat();
+    let decoded = ace_av_core::decode_abc(&flat).expect("decode");
+    ace_av_core::abc_verify::verify_abc_foreign(decoded, &mir.owner, table).expect("admits")
+}
+
+struct Run {
+    outcome: ExecOutcome,
+    stdout: String,
+    events: Vec<PortEvent>,
+    elapsed: Duration,
+    /// When the provider arm said it acted, relative to the run's start.
+    triggered: Option<Duration>,
+}
+
+fn run_with(
+    table: &mut ForeignStubTable,
+    decl: &SourceDecl,
+    src: &str,
+    cancel: &Arc<CancelFlag>,
+    arm: impl FnOnce(Arc<ace_av_core::foreign_exec::CompletionPorts>) -> Option<Instant>
+        + Send
+        + 'static,
+) -> Run {
+    let module = load(src, decl, table);
+    let ports = table.completion_ports();
+    ports.enable_observation();
+    ports.take_events();
+    // Every grant the module asks for: its host imports (print) plus the
+    // provider's capabilities.
+    let grants: Vec<String> = module
+        .module()
+        .host_imports
+        .iter()
+        .map(|h| h.capability.clone())
+        .chain([
+            ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+            ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+        ])
+        .collect();
+    // "shutdown exits" is judged by a watchdog, not by a hanging test.
+    let done = Arc::new(AtomicBool::new(false));
+    let watchdog_done = Arc::clone(&done);
+    let watchdog = std::thread::spawn(move || {
+        for _ in 0..600 {
+            std::thread::sleep(Duration::from_millis(50));
+            if watchdog_done.load(Ordering::Relaxed) {
+                return;
+            }
+        }
+        eprintln!("P1007_WATCHDOG: executor did not shut down within 30s");
+        std::process::abort();
+    });
+    // The provider arm runs on its own thread; the executor stays here.
+    let provider = std::thread::spawn(move || arm(ports));
+    let started = Instant::now();
+    let mut host = ConsoleCapture::default();
+    let (outcome, _) = execute_console_foreign(
+        &module,
+        &ExecLimits::default(),
+        cancel,
+        &grants,
+        &mut host,
+        table,
+    )
+    .expect("authorized run");
+    let elapsed = started.elapsed();
+    done.store(true, Ordering::Relaxed);
+    watchdog.join().expect("watchdog");
+    let triggered = provider
+        .join()
+        .expect("provider thread")
+        .map(|at| at.duration_since(started));
+    Run {
+        outcome,
+        stdout: String::from_utf8_lossy(&host.stdout).to_string(),
+        events: table.completion_ports().take_events(),
+        elapsed,
+        triggered,
+    }
+}
+
+/// How long after the provider acted the executor finished.
+fn since_triggered(run: &Run) -> Duration {
+    run.elapsed
+        - run
+            .triggered
+            .expect("the provider arm reports when it acted")
+}
+
+fn run(
+    table: &mut ForeignStubTable,
+    decl: &SourceDecl,
+    src: &str,
+    arm: impl FnOnce(Arc<ace_av_core::foreign_exec::CompletionPorts>) -> Option<Instant>
+        + Send
+        + 'static,
+) -> Run {
+    run_with(table, decl, src, &Arc::new(CancelFlag::new(false)), arm)
+}
+
+fn wait_started(count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while STARTED.lock().expect("started").len() < count {
+        assert!(Instant::now() < deadline, "provider was not asked to start");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn first_port() -> u64 {
+    STARTED.lock().expect("started")[0].0
+}
+
+fn delivered(run: &Run, stdout: &str) {
+    assert!(
+        matches!(run.outcome, ExecOutcome::Success { .. }),
+        "{:?} {:?}",
+        run.outcome,
+        run.events
+    );
+    assert_eq!(run.stdout, stdout, "{:?}", run.events);
+}
+
+fn count(run: &Run, is: fn(&PortEvent) -> bool) -> usize {
+    run.events.iter().filter(|e| is(e)).count()
+}
+
+fn is_released(e: &PortEvent) -> bool {
+    matches!(e, PortEvent::Released { .. })
+}
+
+#[path = "p1007_event_cases.rs"]
+mod cases;

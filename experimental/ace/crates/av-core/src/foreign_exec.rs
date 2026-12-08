@@ -56,6 +56,13 @@ pub type OwnedHandleFn = unsafe extern "C" fn(handle: i64) -> i32;
 pub type GuestCallbackFn = extern "C" fn(ctx: i64, item: i64) -> i64;
 pub type CallbackI32Fn = unsafe extern "C" fn(GuestCallbackFn, i64, i32) -> i32;
 pub type CompletionI32Fn = unsafe extern "C" fn(i32, *mut i32) -> i32;
+/// PLAN-1007 C01: an event job START. The host registers an event port,
+/// hands its id to the provider and returns; the provider completes it
+/// from its own thread through the completion registry, exactly once.
+/// Returns 0 = accepted, negative = named refusal (the await fails with
+/// that status). `args` are the source-visible i32 arguments in order.
+pub type EventStartFn =
+    unsafe extern "C" fn(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32;
 
 #[derive(Clone, Copy, Debug)]
 pub enum OwnedOpen {
@@ -145,6 +152,11 @@ pub enum ForeignCallable {
     Completion {
         call: CompletionI32Fn,
         asynchronous: bool,
+    },
+    /// PLAN-1007 C01: a job the PROVIDER completes (never the executor
+    /// thread): the calling chain parks on the event port instead.
+    Event {
+        start: EventStartFn,
     },
 }
 
@@ -1036,6 +1048,17 @@ impl ForeignStubTable {
                             sig.noescape
                                 && sig.params == [ResKind::I32]
                                 && sig.form == (ResourceForm::Pure { ret: ResOut::I32 })
+                        }))
+                    || matches!(e.callable, ForeignCallable::Event { .. }
+                    if declaration.logical.starts_with("rust/")
+                        && declaration.resource().is_some_and(|sig| {
+                            use ace_foreign_contract::{ResKind, ResOut, ResourceForm};
+                            // (i32...) -> i32, at most four scalars; the
+                            // ctx/port lanes are the host's, never source-visible.
+                            sig.noescape
+                                && (1..=4).contains(&sig.params.len())
+                                && sig.params.iter().all(|k| *k == ResKind::I32)
+                                && sig.form == (ResourceForm::Pure { ret: ResOut::I32 })
                         })))
             {
                 return Ok(i);
@@ -1188,6 +1211,7 @@ impl ForeignStubTable {
             ForeignCallable::Owned(_)
                 | ForeignCallable::Callback(_)
                 | ForeignCallable::Completion { .. }
+                | ForeignCallable::Event { .. }
         ) {
             self.rejected_count += 1;
             return Err(reject(
@@ -1239,7 +1263,8 @@ impl ForeignStubTable {
                 | ForeignCallable::OutBytesToI32(_)
                 | ForeignCallable::Owned(_)
                 | ForeignCallable::Callback(_)
-                | ForeignCallable::Completion { .. } => {
+                | ForeignCallable::Completion { .. }
+                | ForeignCallable::Event { .. } => {
                     panic!("out-buffer callable must dispatch via dispatch_view_out_bytes")
                 }
             }))
@@ -1308,6 +1333,67 @@ impl ForeignStubTable {
             ));
         }
         Ok(ForeignDispatch::PureI32(result))
+    }
+
+    /// The session's completion registry (shared with the provider side).
+    pub fn completion_ports(&self) -> std::sync::Arc<CompletionPorts> {
+        self.completion_ports.clone()
+    }
+
+    /// PLAN-1007 C01: start an event job. Registers an EVENT port on the
+    /// session's registry, gives its id to the provider, and returns
+    /// `(port, status)` — 0 = accepted, negative = named refusal. The
+    /// provider completes the port from its own thread; nothing here
+    /// waits.
+    pub(crate) fn start_event(
+        &mut self,
+        declaration: &SourceDecl,
+        args: &[i32],
+    ) -> Result<(u64, i32), ForeignExecError> {
+        let index = self.lookup(declaration).map_err(|failure| {
+            self.rejected_count += 1;
+            ForeignExecError::Reject(failure)
+        })?;
+        let (generation, callable) = (self.entries[index].generation, self.entries[index].callable);
+        if generation != self.current_generation {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.generation",
+                "event provider binding is stale",
+            ));
+        }
+        let ForeignCallable::Event { start } = callable else {
+            self.rejected_count += 1;
+            return Err(reject("foreign.lane", "expected an event callable"));
+        };
+        let _provider = crate::host::ProviderScope::enter()
+            .ok_or_else(|| reject("foreign.reentry", "event provider reentry is forbidden"))?;
+        let port = self
+            .completion_ports
+            .register_event(&declaration.function.symbol);
+        let mut scalars = [0i32; 4];
+        for (slot, arg) in scalars.iter_mut().zip(args) {
+            *slot = *arg;
+        }
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            start(0, port, scalars.as_ptr(), args.len() as u8)
+        }));
+        // The provider ran either way: count the call before any failure.
+        self.callee_count += 1;
+        let status = outcome.map_err(|_| {
+            self.completion_ports.cancel(port);
+            ForeignExecError::Panic("event provider panicked while starting a job".into())
+        })?;
+        if self.take_panic_flag() {
+            self.rejected_count += 1;
+            self.completion_ports.cancel(port);
+            return Err(ForeignExecError::Panic("event provider panicked".into()));
+        }
+        if status < 0 {
+            // A refusal settles the port here: nothing will complete it.
+            self.completion_ports.cancel(port);
+        }
+        Ok((port, status))
     }
 
     pub(crate) fn dispatch_completion(
@@ -1953,6 +2039,9 @@ impl ForeignSession {
 #[derive(Debug)]
 pub struct CompletionPorts {
     inner: std::sync::Mutex<PortRegistryInner>,
+    /// PLAN-1007 C01: an event port published, or the registry woken —
+    /// the executor parked on external ports waits here instead of polling.
+    wake: std::sync::Condvar,
 }
 
 fn completion_value(status: i32, value: i32) -> ace_foreign_contract::PortValue {
@@ -1970,12 +2059,37 @@ struct PortRegistryInner {
     open: std::collections::BTreeMap<u64, OpenPort>,
     observe_events: bool,
     events: Vec<ace_foreign_contract::PortEvent>,
+    /// PLAN-1007 C01: completions of event ports, kept until the consumer
+    /// takes them (a Rust completion export is consumed by its caller
+    /// directly and never lands here).
+    published: std::collections::BTreeMap<u64, ace_foreign_contract::PortValue>,
+    /// PLAN-1007 C01: replay mode — the parked executor feeds completions
+    /// from this recorded order instead of waiting for a provider thread.
+    replay: Option<std::collections::VecDeque<(u64, ace_foreign_contract::PortValue)>>,
+    /// PLAN-1007 C01: consumed event ports, oldest first (see
+    /// [`CompletionPorts::EVENT_TOMBSTONES`]).
+    settled: std::collections::VecDeque<u64>,
+}
+
+/// How [`CompletionPorts::wait_events`] returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventWait {
+    /// One of the awaited ports has a published completion.
+    Published,
+    /// Nothing published: the host woke the registry or the timeout passed.
+    TimedOut,
+    /// Replay mode: the record is used up while an awaited port is still
+    /// unpublished.
+    ReplayExhausted,
 }
 
 #[derive(Debug)]
 struct OpenPort {
     released: bool,
     pinned_generation: u64,
+    /// PLAN-1007 C01: an event port keeps its published completion until
+    /// the consumer takes it; a Rust completion export settles at publish.
+    event: bool,
 }
 
 impl CompletionPorts {
@@ -1991,33 +2105,22 @@ impl CompletionPorts {
                 open: std::collections::BTreeMap::new(),
                 observe_events,
                 events: Vec::new(),
+                published: std::collections::BTreeMap::new(),
+                replay: None,
+                settled: std::collections::VecDeque::new(),
             }),
+            wake: std::sync::Condvar::new(),
         }
     }
 
-    fn enable_observation(&self) {
+    pub fn enable_observation(&self) {
         self.inner.lock().expect("port registry").observe_events = true;
     }
 
     /// Register a port for `symbol` at the CURRENT generation (the port
     /// pins the generation; a later teardown/rebind drops its lateness).
     pub fn register(&self, symbol: &str) -> u64 {
-        let mut inner = self.inner.lock().expect("port registry");
-        let port = inner.next_port;
-        inner.next_port += 1;
-        let pinned_generation = inner.generation;
-        inner.open.insert(
-            port,
-            OpenPort {
-                released: false,
-                pinned_generation,
-            },
-        );
-        inner.record(|| ace_foreign_contract::PortEvent::Registered {
-            port,
-            symbol: symbol.to_string(),
-        });
-        port
+        self.inner.lock().expect("port registry").allocate(symbol)
     }
 
     /// An arriving completion: publish, drop-late, or named-unknown —
@@ -2028,25 +2131,109 @@ impl CompletionPorts {
         value: ace_foreign_contract::PortValue,
     ) -> CompletionDisposition {
         let mut inner = self.inner.lock().expect("port registry");
-        let Some(open) = inner.open.get(&port) else {
-            return CompletionDisposition::UnknownPort;
-        };
-        let pinned = open.pinned_generation;
-        let cancelled = open.released;
-        let disposition =
-            ace_foreign_contract::completion_disposition(true, cancelled, pinned, inner.generation);
-        match disposition {
-            CompletionDisposition::Publish => {
-                inner.record(|| ace_foreign_contract::PortEvent::Published { port, value });
-                inner.open.remove(&port);
-                inner.record(|| ace_foreign_contract::PortEvent::Released { port });
-            }
-            CompletionDisposition::DropLate => {
-                inner.record(|| ace_foreign_contract::PortEvent::LateDropped { port, value });
-            }
-            CompletionDisposition::UnknownPort => {}
-        }
+        let disposition = inner.complete(port, value);
+        self.wake.notify_all();
         disposition
+    }
+
+    /// PLAN-1007 C01: an event port. Same generation pinning and rule
+    /// table as [`Self::register`], but a published completion is KEPT
+    /// until the consumer takes it — the executor parks a chain on it and
+    /// resumes that chain on its own thread. The port releases exactly
+    /// once: at [`Self::take_event`], at [`Self::cancel`], or at teardown.
+    pub fn register_event(&self, symbol: &str) -> u64 {
+        let mut inner = self.inner.lock().expect("port registry");
+        let port = inner.allocate(symbol);
+        inner.open.get_mut(&port).expect("fresh port").event = true;
+        port
+    }
+
+    /// The published completion of an event port, consuming it: the one
+    /// release of a settled event port. `None` = not published (yet).
+    pub fn take_event(&self, port: u64) -> Option<ace_foreign_contract::PortValue> {
+        let mut inner = self.inner.lock().expect("port registry");
+        let value = inner.published.remove(&port)?;
+        let open = inner.open.get_mut(&port).expect("a published port is open");
+        open.released = true;
+        inner.record(|| ace_foreign_contract::PortEvent::Released { port });
+        inner.settle(port);
+        Some(value)
+    }
+
+    /// Blocks the calling thread until one of `ports` has a published
+    /// completion, the host wakes the registry (a cancel), or `timeout`
+    /// passes. In replay mode the recorded completions are fed in order;
+    /// an exhausted record while `ports` are still unpublished is
+    /// [`EventWait::ReplayExhausted`] — a replay never waits for a thread
+    /// that does not exist.
+    pub fn wait_events(&self, ports: &[u64], timeout: std::time::Duration) -> EventWait {
+        let mut inner = self.inner.lock().expect("port registry");
+        loop {
+            if ports.iter().any(|p| inner.published.contains_key(p)) {
+                return EventWait::Published;
+            }
+            let replay = if let Some(replay) = inner.replay.as_mut() {
+                replay.pop_front()
+            } else {
+                None
+            };
+            match replay {
+                Some((port, value)) => {
+                    let _ = inner.complete(port, value);
+                    continue;
+                }
+                None if inner.replay.is_some() => return EventWait::ReplayExhausted,
+                None => {}
+            }
+            let (guarded, _result) = self
+                .wake
+                .wait_timeout(inner, timeout)
+                .expect("port registry");
+            inner = guarded;
+            let published = ports.iter().any(|p| inner.published.contains_key(p));
+            if published {
+                return EventWait::Published;
+            }
+            // Woken with nothing published for us: the host's cancel
+            // signal (or the timeout). The caller re-checks its state and
+            // comes back here if it still has reason to wait.
+            return EventWait::TimedOut;
+        }
+    }
+
+    /// Wake every waiter: the executor re-checks the host cancel flag.
+    pub fn wake(&self) {
+        self.wake.notify_all();
+    }
+
+    /// The most recent consumed event ports: a duplicate completion for
+    /// one of them is a LATE drop, not an unknown port. Bounded — a
+    /// duplicate older than this window classifies as unknown; nothing is
+    /// ever published either way.
+    pub const EVENT_TOMBSTONES: usize = 4096;
+
+    /// Replay mode: completions arrive in this recorded order whenever the
+    /// executor would otherwise wait for a provider thread.
+    pub fn set_event_replay(&self, order: Vec<(u64, ace_foreign_contract::PortValue)>) {
+        self.inner.lock().expect("port registry").replay = Some(order.into_iter().collect());
+        self.wake.notify_all();
+    }
+
+    /// The published completions so far, in causal order — the record a
+    /// later run replays. Needs observation enabled
+    /// ([`ForeignSession::completion_ports`]).
+    pub fn event_order(&self) -> Vec<(u64, ace_foreign_contract::PortValue)> {
+        use ace_foreign_contract::PortEvent;
+        self.inner
+            .lock()
+            .expect("port registry")
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                PortEvent::Published { port, value } => Some((*port, *value)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Cancel a port: every later completion drops. The cancel releases
@@ -2063,8 +2250,18 @@ impl CompletionPorts {
             return false;
         }
         open.released = true;
+        let event = open.event;
+        // A completion published but not yet taken dies with the port.
+        inner.published.remove(&port);
+        if event {
+            // The tombstone of an event port is bounded
+            // (`EVENT_TOMBSTONES`); a completion export's is not.
+            inner.settle(port);
+        }
         inner.record(|| ace_foreign_contract::PortEvent::Cancelled { port });
         inner.record(|| ace_foreign_contract::PortEvent::Released { port });
+        drop(inner);
+        self.wake.notify_all();
         true
     }
 
@@ -2087,6 +2284,7 @@ impl CompletionPorts {
     pub fn teardown(&mut self) {
         let inner = self.inner.get_mut().expect("port registry");
         inner.advance_generation(inner.generation + 1);
+        self.wake.notify_all();
     }
 
     /// PLAN-967 T-13: FUTURE-PORT WIRING — bind the port registry to a
@@ -2100,6 +2298,7 @@ impl CompletionPorts {
             .lock()
             .expect("port registry")
             .advance_generation(session_generation);
+        self.wake.notify_all();
     }
 
     /// PLAN-967 T-13: the current binding generation (the session's).
@@ -2119,6 +2318,68 @@ impl CompletionPorts {
 }
 
 impl PortRegistryInner {
+    fn allocate(&mut self, symbol: &str) -> u64 {
+        let port = self.next_port;
+        self.next_port += 1;
+        let pinned_generation = self.generation;
+        self.open.insert(
+            port,
+            OpenPort {
+                released: false,
+                pinned_generation,
+                event: false,
+            },
+        );
+        self.record(|| ace_foreign_contract::PortEvent::Registered {
+            port,
+            symbol: symbol.to_string(),
+        });
+        port
+    }
+
+    /// One arriving completion under the frozen rule table.
+    fn complete(
+        &mut self,
+        port: u64,
+        value: ace_foreign_contract::PortValue,
+    ) -> CompletionDisposition {
+        let Some(open) = self.open.get(&port) else {
+            return CompletionDisposition::UnknownPort;
+        };
+        let pinned = open.pinned_generation;
+        let cancelled = open.released;
+        let event = open.event;
+        let disposition =
+            ace_foreign_contract::completion_disposition(true, cancelled, pinned, self.generation);
+        match disposition {
+            CompletionDisposition::Publish => {
+                self.record(|| ace_foreign_contract::PortEvent::Published { port, value });
+                if event {
+                    self.published.insert(port, value);
+                } else {
+                    self.open.remove(&port);
+                    self.record(|| ace_foreign_contract::PortEvent::Released { port });
+                }
+            }
+            CompletionDisposition::DropLate => {
+                self.record(|| ace_foreign_contract::PortEvent::LateDropped { port, value });
+            }
+            CompletionDisposition::UnknownPort => {}
+        }
+        disposition
+    }
+
+    /// Keep `port` as a settled tombstone, dropping the oldest beyond the
+    /// bound so a long session never grows one entry per event job.
+    fn settle(&mut self, port: u64) {
+        self.settled.push_back(port);
+        while self.settled.len() > CompletionPorts::EVENT_TOMBSTONES {
+            if let Some(old) = self.settled.pop_front() {
+                self.open.remove(&old);
+            }
+        }
+    }
+
     fn record(&mut self, event: impl FnOnce() -> ace_foreign_contract::PortEvent) {
         if self.observe_events {
             self.events.push(event());
@@ -2130,6 +2391,8 @@ impl PortRegistryInner {
             return;
         }
         self.generation = generation;
+        self.published.clear();
+        self.replay = None;
         for (&port, entry) in &mut self.open {
             if !entry.released {
                 entry.released = true;
