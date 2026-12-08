@@ -6020,6 +6020,7 @@ pub(crate) fn handler_check_fn(
             channels: &h.channel_calls,
             span: h.span,
             allow_outbound: true,
+            owner_ordinal: Some(handler_index),
         },
     )
 }
@@ -6047,6 +6048,7 @@ pub(crate) fn watch_check_fn(
             channels: &[],
             span: row.span,
             allow_outbound: false,
+            owner_ordinal: None,
         },
     )
     .ok_or_else(|| {
@@ -6065,6 +6067,7 @@ struct Behavior<'a> {
     channels: &'a [ComponentChannelCall],
     span: Span,
     allow_outbound: bool,
+    owner_ordinal: Option<usize>,
 }
 
 fn strip_store_call_markers(stmts: &mut Vec<Stmt>, seq: &mut usize) {
@@ -6274,7 +6277,7 @@ fn behavior_check_fn(
         allow_focus: has_focus,
         allow_navigation: has_navigation,
         emit_send_as_call: package_lists,
-        owner_ordinal: Some(handler_index),
+        owner_ordinal: behavior.owner_ordinal,
         ..Default::default()
     };
     if has_outbound {

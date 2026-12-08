@@ -844,8 +844,38 @@ struct Draw<'a> {
 struct SuppliedSlot<'a> {
     owner: usize,
     parent: &'a MountPath,
-    items: Vec<WidgetViewItem>,
+    default_items: Vec<WidgetViewItem>,
+    named: BTreeMap<String, Vec<WidgetViewItem>>,
     outer: Option<&'a SuppliedSlot<'a>>,
+}
+
+fn slot_name_attr(properties: &[(String, String)]) -> Option<&str> {
+    properties
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "name")
+        .map(|(_, value)| value.as_str())
+        .filter(|name| !name.is_empty())
+}
+
+fn partition_supplied_slots(children: Vec<WidgetViewItem>) -> (Vec<WidgetViewItem>, BTreeMap<String, Vec<WidgetViewItem>>, String) {
+    let mut default_items = Vec::new();
+    let mut named: BTreeMap<String, Vec<WidgetViewItem>> = BTreeMap::new();
+    for item in children {
+        match item {
+            WidgetViewItem::Element(el) if el.tag == "slot" => {
+                if let Some(name) = slot_name_attr(&el.properties) {
+                    named.entry(name.to_owned()).or_default().extend(el.children);
+                } else {
+                    default_items.extend(el.children);
+                }
+            }
+            other => default_items.push(other),
+        }
+    }
+    let names: Vec<&str> = named.keys().map(String::as_str).collect();
+    let supplied_json = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string());
+    (default_items, named, supplied_json)
 }
 
 impl Draw<'_> {
@@ -870,20 +900,45 @@ impl Draw<'_> {
             self.position.push(index);
             let site_key = (owner, element.site);
             if let Some(slot) = supplied_slot.filter(|_| element.tag == "slot") {
-                element.children = slot.items.clone();
-                element.projected_slot = true;
-                self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+                if let Some(name) = slot_name_attr(&element.properties) {
+                    if let Some(items) = slot.named.get(name) {
+                        element.children = items.clone();
+                        element.projected_slot = true;
+                        self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+                    } else {
+                        self.items(owner, parent, &mut element.children, supplied_slot)?;
+                    }
+                } else if !slot.default_items.is_empty() {
+                    element.children = slot.default_items.clone();
+                    element.projected_slot = true;
+                    self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+                } else {
+                    self.items(owner, parent, &mut element.children, supplied_slot)?;
+                }
             } else if let Some(site) = self.program.sites.get(&site_key) {
                 if !self.active.insert(site.node) {
                     return Err("ace.desktop.widget-view: recursive widget composition".into());
                 }
                 let path = self.path.clone();
+                let (default_items, named, supplied_slot_names) =
+                    partition_supplied_slots(std::mem::take(&mut element.children));
                 let provided = SuppliedSlot {
-                    owner, parent, items: std::mem::take(&mut element.children), outer: supplied_slot,
+                    owner,
+                    parent,
+                    default_items,
+                    named,
+                    outer: supplied_slot,
                 };
-                let slot = (!provided.items.is_empty()).then_some(&provided);
-                element.children =
-                    self.child(site_key, site, &path, parent, &element.properties)?;
+                let has_slot = !provided.default_items.is_empty() || !provided.named.is_empty();
+                let slot = has_slot.then_some(&provided);
+                element.children = self.child(
+                    site_key,
+                    site,
+                    &path,
+                    parent,
+                    &element.properties,
+                    &supplied_slot_names,
+                )?;
                 self.items(site.node, &path, &mut element.children, slot)?;
                 self.active.remove(&site.node);
             } else {
@@ -902,6 +957,7 @@ impl Draw<'_> {
         path: &MountPath,
         parent: &MountPath,
         properties: &[(String, String)],
+        supplied_slot_names: &str,
     ) -> Result<Vec<WidgetViewItem>, String> {
         let child = &self.program.components[&site.node];
         if self.next.mounts.contains_key(path) {
@@ -932,8 +988,24 @@ impl Draw<'_> {
         });
         if let Some(model) = previous.and_then(|mount| mount.model.as_ref()) {
             self.session.snapshot.install_saved_global_cells(model)?;
+            if let Some(model) = child.model {
+                self.session.snapshot.set_model_str_field(
+                    &self.session.program.mir,
+                    model,
+                    "__supplied_slot_names",
+                    supplied_slot_names,
+                )?;
+            }
         } else if let Some(initializer) = &child.initialize {
             self.session.execute(initializer, &[], self.limits)?;
+            if let Some(model) = child.model {
+                self.session.snapshot.set_model_str_field(
+                    &self.session.program.mir,
+                    model,
+                    "__supplied_slot_names",
+                    supplied_slot_names,
+                )?;
+            }
             if let Some((handler, token)) = child.context_handler.as_ref().zip(context_token.as_deref()) {
                 self.session.apply_context(&child.handlers[handler], token, self.limits)?;
             }

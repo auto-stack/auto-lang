@@ -14244,6 +14244,8 @@ impl<'a> Engine<'a> {
                         || mk == self.cx.k.tok_r_ext
                         || mk == self.cx.k.tok_r_tag
                         || mk == self.cx.k.tok_r_has))
+                || ((self.cx.profile.is_age_family() || self.cx.age_face)
+                    && mk == self.cx.k.tok_type_kw)
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
                 // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式

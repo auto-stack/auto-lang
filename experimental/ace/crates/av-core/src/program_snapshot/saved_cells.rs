@@ -166,6 +166,45 @@ impl ProgramSnapshot {
         Ok(())
     }
 
+    /// Write a string value into a mutable record field by name if the model
+    /// declares that `str` field; returns `Ok(false)` when absent.
+    pub fn set_model_str_field(
+        &self,
+        module: &MirModule,
+        destination: u32,
+        field_name: &str,
+        text: &str,
+    ) -> Result<bool, String> {
+        if !self.initialized() {
+            return Err("global.record-write: cells are not initialized".into());
+        }
+        let index = destination as usize;
+        let Some(global) = self.globals.get(index) else {
+            return Err("global.record-write: unknown cell".into());
+        };
+        if !global.mutable || self.host_inputs.contains(&destination) {
+            return Err("global.record-write: cell is not a live mutable cell".into());
+        }
+        let layout = match module.types.get(global.ty as usize) {
+            Some(MirType::Record(layout)) => layout,
+            _ => return Err("global.record-write: cell is not a record".into()),
+        };
+        let Some((field_index, field)) = layout
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == field_name)
+        else {
+            return Ok(false);
+        };
+        if !matches!(module.types.get(field.ty as usize), Some(MirType::Str)) {
+            return Ok(false);
+        }
+        let value = Value::Str(StrArena::new().alloc(text.as_bytes()));
+        self.set_record_field(module, destination, field_index, value)?;
+        Ok(true)
+    }
+
     pub fn save_global_cells(&self, slots: &[u32]) -> Result<SavedGlobalCells, String> {
         let cells = self.cells.borrow();
         let cells = slots
