@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **157** 个模块文件、**2302** 个公开导出函数/原型。
+> 统计：共 **175** 个模块文件、**2406** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -2674,6 +2674,38 @@ pub fn signal_raise_self(sig int) int
 pub fn signal_bind_cancel(tree List<int>, scope_id int) int
 ```
 
+### `std.sqlite` (`stdlib/ace/sys/sqlite.at`)
+
+> ACE system library — opt-in capability-gated SQLite 3 database client (PLAN-1301). Backed by ace_std_sqlite (via stdlib-native on AV/AC/A2R) and sqlite3 (on A2PY).
+
+```auto
+pub fn SQLITE_OK() int
+pub fn SQLITE_ROW() int
+pub fn SQLITE_DONE() int
+pub fn SQLITE_TYPE_INT() int
+pub fn SQLITE_TYPE_FLOAT() int
+pub fn SQLITE_TYPE_TEXT() int
+pub fn SQLITE_TYPE_BLOB() int
+pub fn SQLITE_TYPE_NULL() int
+pub fn SQLITE_ERR_UNAVAILABLE() int
+pub fn sqlite_open(path Str) int
+pub fn sqlite_open_memory() int
+pub fn sqlite_close(conn int) int
+pub fn sqlite_exec(conn int, sql Str) int
+pub fn sqlite_prepare(conn int, sql Str) int
+pub fn sqlite_bind_int(stmt int, idx int, val int) int
+pub fn sqlite_bind_text(stmt int, idx int, val Str) int
+pub fn sqlite_bind_null(stmt int, idx int) int
+pub fn sqlite_step(stmt int) int
+pub fn sqlite_column_count(stmt int) int
+pub fn sqlite_column_type(stmt int, col int) int
+pub fn sqlite_column_int(stmt int, col int) int
+pub fn sqlite_column_text(stmt int, col int) Str
+pub fn sqlite_reset(stmt int) int
+pub fn sqlite_finalize(stmt int) int
+pub fn sqlite_last_error(conn int) Str
+```
+
 ### `std.storage` (`stdlib/ace/sys/storage.at`)
 
 > ACE system library — persistent atomic KV storage (`ACE-KV/1`, PLAN-1064 D-07 / T-KV). Wire format (`ACE-KV/1\n`):
@@ -3000,6 +3032,28 @@ pub fn pf_signal_poll() int
 pub fn pf_signal_raise_self(sig int) int
 ```
 
+### `std.sysplat_sqlite` (`stdlib/ace/sys/sysplat_sqlite.at`)
+
+> ACE system library — opt-in SQLite 3 platform shim (PLAN-1301). Isolated in stdlib_sqlite_files() so CAP_SQLITE = "platform.sqlite"
+
+```auto
+pub fn pf_sqlite_open(path Str) int
+pub fn pf_sqlite_close(conn int) int
+pub fn pf_sqlite_exec(conn int, sql Str) int
+pub fn pf_sqlite_prepare(conn int, sql Str) int
+pub fn pf_sqlite_bind_int(stmt int, idx int, val int) int
+pub fn pf_sqlite_bind_text(val Str, stmt int, idx int) int
+pub fn pf_sqlite_bind_null(stmt int, idx int) int
+pub fn pf_sqlite_step(stmt int) int
+pub fn pf_sqlite_column_count(stmt int) int
+pub fn pf_sqlite_column_type(stmt int, col int) int
+pub fn pf_sqlite_column_int(stmt int, col int) int
+pub fn pf_sqlite_column_text_into(stmt int, col int, region int, off int, cap int) int
+pub fn pf_sqlite_reset(stmt int) int
+pub fn pf_sqlite_finalize(stmt int) int
+pub fn pf_sqlite_last_error_into(conn int, region int, off int, cap int) int
+```
+
 ### `std.sysplat_thread` (`stdlib/ace/sys/sysplat_thread.at`)
 
 > ACE system library — opt-in OS thread platform shim (PLAN-1241). Kept in stdlib_thread_files() so CAP_THREAD ("platform.thread") is only
@@ -3183,6 +3237,25 @@ pub fn zip_writer_write_file(w List<int>, dest_path Str) int
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 
+### `avc/atomic` (`stdlib/ace/avc/atomic.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `atomic` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/atomic` (`stdlib/ace/avc/atomic.c.at`)
+
+> PLAN-1289 T-02: AV/C `atomic` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_atomic_new(const uint8_t* data, uint64_t len, int32_t init)
+int avc_atomic_load(const uint8_t* data, uint64_t len, int32_t slot)
+int avc_atomic_store(const uint8_t* data, uint64_t len, int32_t val)
+int avc_atomic_fetch_add(const uint8_t* data, uint64_t len, int32_t delta)
+int avc_atomic_cas(const uint8_t* data, uint64_t len, int32_t desired)
+int avc_atomic_release(const uint8_t* data, uint64_t len, int32_t slot)
+```
+
 ### `avc/dl` (`stdlib/ace/avc/dl.at`)
 
 > PLAN-1257 T-03: AV/C `dl` contract face (self dynamic library handle probe).
@@ -3225,6 +3298,8 @@ _（无公开导出函数）_
 bool avc_env_has(const uint8_t* data, uint64_t len)
 int avc_env_get_len(const uint8_t* data, uint64_t len)
 int avc_env_get_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_env_set(const uint8_t* data, uint64_t len)
+int avc_env_remove(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/fs` (`stdlib/ace/avc/fs.at`)
@@ -3244,11 +3319,65 @@ int avc_file_read_len(const uint8_t* data, uint64_t len)
 int avc_file_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
 bool avc_file_exists(const uint8_t* data, uint64_t len)
 int avc_file_remove(const uint8_t* data, uint64_t len)
+int avc_file_open(const uint8_t* data, uint64_t len, int32_t mode)
+int avc_file_write(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_read_chunk(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_read_buf_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_file_seek(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_flush(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_close(const uint8_t* data, uint64_t len, int32_t handle)
+int avc_file_rename(const uint8_t* data, uint64_t len)
+```
+
+### `avc/fsx` (`stdlib/ace/avc/fsx.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `fsx` contract face (public API record). Sentinels: 0=missing, 1=file, 2=dir, 3=symlink; -2=empty, -7=NUL, -8=OS error, -9=overlong.
+
+_（无公开导出函数）_
+
+### `avc/fsx` (`stdlib/ace/avc/fsx.c.at`)
+
+> PLAN-1289 T-02: AV/C `fsx` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_fsx_lstat_kind(const uint8_t* data, uint64_t len)
+int avc_fsx_set_readonly(const uint8_t* data, uint64_t len, int32_t ro)
+int avc_fsx_hard_link(const uint8_t* data, uint64_t len)
+```
+
+### `avc/http` (`stdlib/ace/avc/http.at`)
+
+> PLAN-1291 T-02: AV/C stdlib `http` contract face.
+
+_（无公开导出函数）_
+
+### `avc/http` (`stdlib/ace/avc/http.c.at`)
+
+> PLAN-1291 T-02: AV/C `http` C provider fragment (loopback HTTP/1.1 Server + Client). --- HEADER ---
+
+```auto
+int avc_http_loopback_get_status(const uint8_t* data, uint64_t len)
+```
+
+### `avc/info` (`stdlib/ace/avc/info.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `info` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/info` (`stdlib/ace/avc/info.c.at`)
+
+> PLAN-1289 T-02: AV/C `info` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_info_cpu_count(const uint8_t* data, uint64_t len)
+int avc_info_page_size(const uint8_t* data, uint64_t len)
+int avc_info_os_kind(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/io` (`stdlib/ace/avc/io.at`)
 
-> PLAN-1247 T-02: AV/C `io` contract face (directory & path inspection).
+> PLAN-1247 T-02: AV/C `io` contract face (directory & path inspection). PLAN-1302 T-02: Directory entry count (excluding '.' and '..').
 
 _（无公开导出函数）_
 
@@ -3260,6 +3389,7 @@ _（无公开导出函数）_
 int avc_io_mkdir(const uint8_t* data, uint64_t len)
 int avc_io_rmdir(const uint8_t* data, uint64_t len)
 bool avc_io_is_dir(const uint8_t* data, uint64_t len)
+int avc_io_dir_count(const uint8_t* data, uint64_t len)
 ```
 
 ### `avc/ipc` (`stdlib/ace/avc/ipc.at`)
@@ -3278,7 +3408,7 @@ int avc_ipc_pipe_roundtrip(const uint8_t* data, uint64_t len, int32_t val)
 
 ### `avc/net` (`stdlib/ace/avc/net.at`)
 
-> PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe).
+> PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe). PLAN-1302 T-02: Practical handle-based TCP sockets.
 
 _（无公开导出函数）_
 
@@ -3290,6 +3420,31 @@ _（无公开导出函数）_
 bool avc_net_parse_ipv4_ok(const uint8_t* data, uint64_t len)
 int avc_net_ipv4_octet(const uint8_t* data, uint64_t len, int32_t idx)
 int avc_net_tcp_probe_closed(const uint8_t* data, uint64_t len, int32_t port)
+int avc_net_tcp_listen(const uint8_t* data, uint64_t len)
+int avc_net_tcp_local_port(const uint8_t* data, uint64_t len, int32_t listener_handle)
+int avc_net_tcp_connect(const uint8_t* data, uint64_t len, int32_t port)
+int avc_net_tcp_accept(const uint8_t* data, uint64_t len, int32_t listener_handle)
+int avc_net_tcp_write(const uint8_t* data, uint64_t len, int32_t stream_handle)
+int avc_net_tcp_read_chunk(const uint8_t* data, uint64_t len, int32_t stream_handle)
+int avc_net_tcp_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_net_tcp_close(const uint8_t* data, uint64_t len, int32_t stream_handle)
+int avc_net_tcp_listener_close(const uint8_t* data, uint64_t len, int32_t listener_handle)
+```
+
+### `avc/netpoll` (`stdlib/ace/avc/netpoll.at`)
+
+> PLAN-1291 T-02: AV/C stdlib `netpoll` contract face.
+
+_（无公开导出函数）_
+
+### `avc/netpoll` (`stdlib/ace/avc/netpoll.c.at`)
+
+> PLAN-1291 T-02: AV/C `netpoll` C provider fragment (Windows WSAPoll + POSIX poll). --- HEADER ---
+
+```auto
+int avc_netpoll_flag_read(const uint8_t* data, uint64_t len)
+int avc_netpoll_flag_write(const uint8_t* data, uint64_t len)
+int avc_netpoll_loopback_ready(const uint8_t* data, uint64_t len, int32_t timeout_ms)
 ```
 
 ### `avc/process` (`stdlib/ace/avc/process.at`)
@@ -3308,6 +3463,11 @@ int avc_proc_env_len(const uint8_t* data, uint64_t len)
 bool avc_proc_env_has(const uint8_t* data, uint64_t len)
 int avc_proc_cwd_len(const uint8_t* data, uint64_t len)
 int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code)
+int avc_proc_pipe_capture_len(const uint8_t* data, uint64_t len)
+int avc_proc_cwd_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_proc_run_capture(const uint8_t* data, uint64_t len)
+int avc_proc_capture_len(const uint8_t* data, uint64_t len)
+int avc_proc_capture_byte(const uint8_t* data, uint64_t len, int32_t idx)
 ```
 
 ### `avc/rand` (`stdlib/ace/avc/rand.at`)
@@ -3325,21 +3485,49 @@ int avc_rand_u31(const uint8_t* data, uint64_t len)
 int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound)
 ```
 
+### `avc/signal` (`stdlib/ace/avc/signal.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `signal` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/signal` (`stdlib/ace/avc/signal.c.at`)
+
+> PLAN-1289 T-02: AV/C `signal` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_signal_install_sigint(const uint8_t* data, uint64_t len)
+int avc_signal_pending_sigint(const uint8_t* data, uint64_t len)
+int avc_signal_reset_sigint(const uint8_t* data, uint64_t len)
+```
+
 ### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.at`)
 
-> PLAN-1285 Wave 11-C: AV/C SQLite / relational C-FFI contract face.
+> PLAN-1285 / PLAN-1301: AV/C SQLite C-FFI contract face backed by real `ace_std_sqlite.dll`. Legacy single-handle compat + multi-handle parameterized API.
 
 _（无公开导出函数）_
 
 ### `avc/sqlite_c` (`stdlib/ace/avc/sqlite_c.c.at`)
 
-> PLAN-1285 Wave 11-C: AV/C SQLite C-FFI provider fragment (self-contained C11 in-memory SQL engine). --- HEADER ---
+> PLAN-1301: AV/C SQLite C-FFI provider fragment backed by real `ace_std_sqlite` via stdlib-native. --- HEADER ---
 
 ```auto
 int avc_sqlite_open(const uint8_t* data, uint64_t len)
 int avc_sqlite_exec(const uint8_t* data, uint64_t len)
 int avc_sqlite_query_i32(const uint8_t* data, uint64_t len)
 int avc_sqlite_close(const uint8_t* data, uint64_t len)
+int avc_sqlite_abi_version(const uint8_t* data, uint64_t len)
+int avc_sqlite_open_handle(const uint8_t* data, uint64_t len)
+int avc_sqlite_close_handle(const uint8_t* data, uint64_t len, int32_t conn)
+int avc_sqlite_exec_on(const uint8_t* data, uint64_t len, int32_t conn)
+int avc_sqlite_prepare(const uint8_t* data, uint64_t len, int32_t conn)
+int avc_sqlite_bind_int(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_bind_text(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_step(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_column_int(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_column_text_len(const uint8_t* data, uint64_t len, int32_t stmt)
+int avc_sqlite_column_text_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_sqlite_finalize(const uint8_t* data, uint64_t len, int32_t stmt)
 ```
 
 ### `avc/thread` (`stdlib/ace/avc/thread.at`)
@@ -3373,6 +3561,40 @@ int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len)
 int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len)
+```
+
+### `avc/tls` (`stdlib/ace/avc/tls.at`)
+
+> PLAN-1301: AV/C TLS C-FFI contract face backed by `ace_tls_stream_provider` via stdlib-native.
+
+_（无公开导出函数）_
+
+### `avc/tls` (`stdlib/ace/avc/tls.c.at`)
+
+> PLAN-1301: AV/C TLS C-FFI provider fragment backed by `ace_tls_stream_provider` via stdlib-native. --- HEADER ---
+
+```auto
+int avc_tls_abi_version(const uint8_t* data, uint64_t len)
+int avc_tls_connect(const uint8_t* data, uint64_t len, int32_t deadline_ms)
+int avc_tls_write(const uint8_t* data, uint64_t len, int32_t sid)
+int avc_tls_read_len(const uint8_t* data, uint64_t len, int32_t sid)
+int avc_tls_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_tls_close(const uint8_t* data, uint64_t len, int32_t sid)
+```
+
+### `avc/tty` (`stdlib/ace/avc/tty.at`)
+
+> PLAN-1289 T-02: AV/C stdlib `tty` contract face (public API record).
+
+_（无公开导出函数）_
+
+### `avc/tty` (`stdlib/ace/avc/tty.c.at`)
+
+> PLAN-1289 T-02: AV/C `tty` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_tty_is_tty(const uint8_t* data, uint64_t len, int32_t fd)
+int avc_tty_cols(const uint8_t* data, uint64_t len, int32_t fd)
 ```
 
 ### `avc/udp` (`stdlib/ace/avc/udp.at`)

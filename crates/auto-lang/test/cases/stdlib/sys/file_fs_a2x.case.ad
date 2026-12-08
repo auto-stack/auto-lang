@@ -1,0 +1,40 @@
+## Case: ace.stdlib.sys.file_fs_a2x
+id: ace.stdlib.sys.file_fs_a2x
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: ["platform.io.stdout", "platform.io.stderr", "platform.io.stdin", "platform.io.write", "platform.mem", "platform.file", "platform.file.path", "platform.file.advanced", "platform.env", "platform.clock", "platform.entropy", "platform.process", "platform.process.argv", "platform.signal", "platform.thread", "platform.atomic", "platform.sys.info", "platform.dl", "platform.net.connect", "platform.net.write", "platform.net.read", "platform.net.close", "platform.net.listen", "platform.net.udp", "platform.net.ipc", "platform.net.dns", "platform.net.tls_server"]
+covers: ["std.file", "std.fs", "std.path"]
+modules: []
+exit: 0
+
+```auto
+use std.fs.fs_temp_base_dir
+use std.path.join
+use std.file.write_text
+use std.file.read_text
+use std.file.exists
+use std.file.delete
+
+fn main() int {
+    let tmp_dir = fs_temp_base_dir()
+    if (tmp_dir.len() == 0) { return 1 }
+
+    let p = join(tmp_dir, "ace_autodown_1293_a2x_file.txt")
+    if (write_text(p + "", "wave14b") != 0) { return 2 }
+    if (!exists(p + "")) { return 3 }
+
+    let body = read_text(p + "")
+    if (body != "wave14b") { return 4 }
+
+    if (delete(p + "") != 0) { return 5 }
+    if (exists(p + "")) { return 6 }
+
+    let missing = join(fs_temp_base_dir(), "ace_autodown_1293_missing_never_exists.txt")
+    if (exists(missing + "")) { return 7 }
+    return 0
+}
+```

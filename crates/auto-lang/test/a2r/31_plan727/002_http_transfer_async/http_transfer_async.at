@@ -1,6 +1,6 @@
 // PLAN-727 T-06: async-context file-transfer lowering.
-// main 含 .await → async main；transfer_wait 取 async 面
-//（transfer_wait_async(...).await）；submit/progress/cancel 保持非阻塞同形。
+// main 含 .wait → async main；transfer_wait 取 async 面
+//（transfer_wait_async(...).wait）；submit/progress/cancel 保持非阻塞同形。
 // 一个 ~ 返回 helper 提供 await 点（724 同形）。
 
 fn fetch_body(url str) ~str {
@@ -23,6 +23,6 @@ fn main() {
     let up_receipt = http.transfer_wait(up)
     print("cancelled:", up_receipt)
 
-    let body = fetch_body(base).await
+    let body = fetch_body(base).wait
     print("body:", body)
 }

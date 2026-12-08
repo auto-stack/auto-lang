@@ -1671,6 +1671,17 @@ domain = "ace"
 all = false
 
 [[group]]
+name = "ace-stdlib-full"
+title = "ACE标准库全套门禁(Conformance+AutoDown六后端+Matrix+FFI)"
+runner = "nextest"
+workspace = "experimental/ace"
+args = ["-p", "ace-stdlib-conformance", "-p", "ace-av", "-p", "ace-abi", "--test", "conformance", "--config-file", "../../.config/nextest-full.toml"]
+expression = "((package(ace-stdlib-conformance)) or (package(ace-av) and (test(/stdlib_autodown_/) or test(/stdlib_matrix_audit_1235/))) or (package(ace-abi) and (test(/avc_1219/) or test(/wave13/) or test(/stdlib_autodown_ffi_1293/)))) and not test(/(^|::)performance::/)"
+tools = []
+domain = "ace"
+all = false
+
+[[group]]
 name = "ffi"
 title = "FFI与互操作"
 runner = "nextest"

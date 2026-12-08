@@ -1,0 +1,119 @@
+// PLAN-1290 T-02: `atomic` Rust provider fragment (std::sync::atomic).
+const AVRS_ATOMIC_SLOTS: usize = 64;
+
+fn avrs_atomic_table() -> &'static [(std::sync::atomic::AtomicI32, std::sync::atomic::AtomicI32)] {
+    static TABLE: std::sync::OnceLock<Vec<(std::sync::atomic::AtomicI32, std::sync::atomic::AtomicI32)>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        (0..AVRS_ATOMIC_SLOTS)
+            .map(|_| {
+                (
+                    std::sync::atomic::AtomicI32::new(0),
+                    std::sync::atomic::AtomicI32::new(0),
+                )
+            })
+            .collect()
+    })
+}
+
+// auto-ffi fn avrs_atomic_new symbol=avrs.atomic.new.v1 form=pure ret=i32
+pub fn avrs_atomic_new(_tag: &str, init: i32) -> i32 {
+    let table = avrs_atomic_table();
+    for (idx, (used, val)) in table.iter().enumerate() {
+        if used
+            .compare_exchange(
+                0,
+                1,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .is_ok()
+        {
+            val.store(init, std::sync::atomic::Ordering::SeqCst);
+            return (idx + 1) as i32;
+        }
+    }
+    -8
+}
+
+// auto-ffi fn avrs_atomic_load symbol=avrs.atomic.load.v1 form=pure ret=i32
+pub fn avrs_atomic_load(_tag: &str, slot: i32) -> i32 {
+    if slot < 1 || slot as usize > AVRS_ATOMIC_SLOTS {
+        return -2;
+    }
+    let (used, val) = &avrs_atomic_table()[(slot - 1) as usize];
+    if used.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        return -8;
+    }
+    val.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+// auto-ffi fn avrs_atomic_store symbol=avrs.atomic.store.v1 form=pure ret=i32
+pub fn avrs_atomic_store(slot_str: &str, new_val: i32) -> i32 {
+    let Ok(slot) = slot_str.trim().parse::<i32>() else {
+        return -7;
+    };
+    if slot < 1 || slot as usize > AVRS_ATOMIC_SLOTS {
+        return -2;
+    }
+    let (used, val) = &avrs_atomic_table()[(slot - 1) as usize];
+    if used.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        return -8;
+    }
+    val.store(new_val, std::sync::atomic::Ordering::SeqCst);
+    0
+}
+
+// auto-ffi fn avrs_atomic_fetch_add symbol=avrs.atomic.fetch_add.v1 form=pure ret=i32
+pub fn avrs_atomic_fetch_add(slot_str: &str, delta: i32) -> i32 {
+    let Ok(slot) = slot_str.trim().parse::<i32>() else {
+        return -7;
+    };
+    if slot < 1 || slot as usize > AVRS_ATOMIC_SLOTS {
+        return -2;
+    }
+    let (used, val) = &avrs_atomic_table()[(slot - 1) as usize];
+    if used.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        return -8;
+    }
+    val.fetch_add(delta, std::sync::atomic::Ordering::SeqCst)
+}
+
+// auto-ffi fn avrs_atomic_cas symbol=avrs.atomic.cas.v1 form=pure ret=i32
+pub fn avrs_atomic_cas(slot_exp: &str, desired: i32) -> i32 {
+    let Some((a, b)) = slot_exp.split_once(':') else {
+        return -7;
+    };
+    let (Ok(slot), Ok(expected)) = (a.trim().parse::<i32>(), b.trim().parse::<i32>()) else {
+        return -7;
+    };
+    if slot < 1 || slot as usize > AVRS_ATOMIC_SLOTS {
+        return -2;
+    }
+    let (used, val) = &avrs_atomic_table()[(slot - 1) as usize];
+    if used.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        return -8;
+    }
+    match val.compare_exchange(
+        expected,
+        desired,
+        std::sync::atomic::Ordering::SeqCst,
+        std::sync::atomic::Ordering::SeqCst,
+    ) {
+        Ok(_) => 1,
+        Err(_) => 0,
+    }
+}
+
+// auto-ffi fn avrs_atomic_release symbol=avrs.atomic.release.v1 form=pure ret=i32
+pub fn avrs_atomic_release(_tag: &str, slot: i32) -> i32 {
+    if slot < 1 || slot as usize > AVRS_ATOMIC_SLOTS {
+        return -2;
+    }
+    let (used, _) = &avrs_atomic_table()[(slot - 1) as usize];
+    if used.swap(0, std::sync::atomic::Ordering::SeqCst) == 1 {
+        0
+    } else {
+        -8
+    }
+}

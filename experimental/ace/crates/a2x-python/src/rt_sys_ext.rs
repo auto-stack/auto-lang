@@ -13,6 +13,7 @@ import ctypes as _ext_ctypes
 import mmap as _ext_mmap
 import platform as _ext_platform
 import socket as _ext_socket
+import sqlite3 as _ext_sqlite3
 import tempfile as _ext_tempfile
 import threading as _ext_threading
 import time
@@ -66,6 +67,21 @@ _A2X_EXT_PORT_SPECS = {
     "dl.sym": (1, ("View", "View"), "int"),
     "dl.call": (1, ("View", "View", "View"), "int"),
     "dl.close": (1, ("View",), "int"),
+    "sqlite.open": (1, ("View",), "int"),
+    "sqlite.close": (1, ("View",), "int"),
+    "sqlite.exec": (1, ("View", "View"), "int"),
+    "sqlite.prepare": (1, ("View", "View"), "int"),
+    "sqlite.bind_int": (1, ("View", "View", "View"), "int"),
+    "sqlite.bind_text": (1, ("View", "View", "View"), "int"),
+    "sqlite.bind_null": (1, ("View", "View"), "int"),
+    "sqlite.step": (1, ("View",), "int"),
+    "sqlite.column_count": (1, ("View",), "int"),
+    "sqlite.column_type": (1, ("View", "View"), "int"),
+    "sqlite.column_int": (1, ("View", "View"), "int"),
+    "sqlite.column_text_into": (1, ("View", "View", "View", "View", "View"), "int"),
+    "sqlite.reset": (1, ("View",), "int"),
+    "sqlite.finalize": (1, ("View",), "int"),
+    "sqlite.last_error_into": (1, ("View", "View", "View", "View"), "int"),
 }
 
 PORT_SPECS.update(_A2X_EXT_PORT_SPECS)
@@ -867,6 +883,229 @@ def _ext_port_call(op_id: str, args):
         _EXT_DLS[dlh - 1] = None
         return 0
 
+    if op_id.startswith("sqlite."):
+        return _ext_sqlite_dispatch(op_id, args)
+
+    return -10
+
+
+_EXT_SQLITE_CONNS = {}
+_EXT_SQLITE_STMTS = {}
+_EXT_SQLITE_NEXT_CONN = 1
+_EXT_SQLITE_NEXT_STMT = 1
+
+
+def _ext_sqlite_dispatch(op_id, args):
+    global _EXT_SQLITE_NEXT_CONN, _EXT_SQLITE_NEXT_STMT
+    if op_id == "sqlite.open":
+        path = _ext_str(args[0])
+        if not path:
+            return -1
+        if "\x00" in path:
+            return -2
+        try:
+            conn = _ext_sqlite3.connect(path, isolation_level=None)
+            cid = _EXT_SQLITE_NEXT_CONN
+            _EXT_SQLITE_NEXT_CONN += 1
+            _EXT_SQLITE_CONNS[cid] = [conn, ""]
+            return cid
+        except Exception:
+            return -3
+    if op_id == "sqlite.close":
+        cid = a2x_i32(args[0])
+        entry = _EXT_SQLITE_CONNS.pop(cid, None)
+        if entry is None:
+            return -6
+        for sid in [k for k, v in _EXT_SQLITE_STMTS.items() if v["conn_id"] == cid]:
+            _EXT_SQLITE_STMTS.pop(sid, None)
+        try:
+            entry[0].close()
+        except Exception:
+            pass
+        return 0
+    if op_id == "sqlite.exec":
+        cid = a2x_i32(args[0])
+        sql = _ext_str(args[1])
+        if "\x00" in sql:
+            return -2
+        entry = _EXT_SQLITE_CONNS.get(cid)
+        if entry is None:
+            return -6
+        conn = entry[0]
+        try:
+            before = conn.total_changes
+            conn.executescript(sql)
+            entry[1] = ""
+            return a2x_i32(conn.total_changes - before)
+        except Exception as e:
+            entry[1] = str(e)
+            return -4
+    if op_id == "sqlite.prepare":
+        cid = a2x_i32(args[0])
+        sql = _ext_str(args[1])
+        if "\x00" in sql:
+            return -2
+        entry = _EXT_SQLITE_CONNS.get(cid)
+        if entry is None:
+            return -6
+        sid = _EXT_SQLITE_NEXT_STMT
+        _EXT_SQLITE_NEXT_STMT += 1
+        _EXT_SQLITE_STMTS[sid] = {
+            "conn_id": cid,
+            "sql": sql,
+            "params": {},
+            "rows": None,
+            "pos": -1,
+            "done": False,
+        }
+        entry[1] = ""
+        return sid
+    if op_id == "sqlite.bind_int":
+        sid, idx, val = a2x_i32(args[0]), a2x_i32(args[1]), a2x_i32(args[2])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None:
+            return -6
+        if idx < 1:
+            return -7
+        st["params"][idx] = val
+        return 0
+    if op_id == "sqlite.bind_text":
+        val = _ext_str(args[0])
+        sid, idx = a2x_i32(args[1]), a2x_i32(args[2])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None:
+            return -6
+        if idx < 1:
+            return -7
+        st["params"][idx] = val
+        return 0
+    if op_id == "sqlite.bind_null":
+        sid, idx = a2x_i32(args[0]), a2x_i32(args[1])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None:
+            return -6
+        if idx < 1:
+            return -7
+        st["params"][idx] = None
+        return 0
+    if op_id == "sqlite.step":
+        sid = a2x_i32(args[0])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None:
+            return -6
+        entry = _EXT_SQLITE_CONNS.get(st["conn_id"])
+        if entry is None:
+            return -6
+        if st["done"]:
+            return 0
+        if st["rows"] is None:
+            max_idx = max(st["params"].keys()) if st["params"] else 0
+            bind_seq = [st["params"].get(i, None) for i in range(1, max_idx + 1)]
+            try:
+                cur = entry[0].cursor()
+                cur.execute(st["sql"], bind_seq)
+                rows = cur.fetchall() if cur.description is not None else []
+                st["rows"] = rows
+                st["pos"] = -1
+                entry[1] = ""
+            except Exception as e:
+                entry[1] = str(e)
+                return -4
+        st["pos"] += 1
+        if st["pos"] < len(st["rows"]):
+            return 1
+        st["done"] = True
+        return 0
+    if op_id == "sqlite.column_count":
+        sid = a2x_i32(args[0])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None or st["rows"] is None or st["pos"] < 0 or st["pos"] >= len(st["rows"]):
+            return 0
+        return len(st["rows"][st["pos"]])
+    if op_id == "sqlite.column_type":
+        sid, col = a2x_i32(args[0]), a2x_i32(args[1])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None or st["rows"] is None or st["pos"] < 0 or st["pos"] >= len(st["rows"]):
+            return -6
+        row = st["rows"][st["pos"]]
+        if col < 0 or col >= len(row):
+            return -7
+        v = row[col]
+        if v is None:
+            return 5
+        if isinstance(v, bool):
+            return 1
+        if isinstance(v, int):
+            return 1
+        if isinstance(v, float):
+            return 2
+        if isinstance(v, (bytes, bytearray)):
+            return 4
+        return 3
+    if op_id == "sqlite.column_int":
+        sid, col = a2x_i32(args[0]), a2x_i32(args[1])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None or st["rows"] is None or st["pos"] < 0 or st["pos"] >= len(st["rows"]):
+            return 0
+        row = st["rows"][st["pos"]]
+        if col < 0 or col >= len(row) or row[col] is None:
+            return 0
+        try:
+            return a2x_i32(int(row[col]))
+        except Exception:
+            return 0
+    if op_id == "sqlite.column_text_into":
+        sid, col, reg, off, cap = (
+            a2x_i32(args[0]),
+            a2x_i32(args[1]),
+            a2x_i32(args[2]),
+            a2x_i32(args[3]),
+            a2x_i32(args[4]),
+        )
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None or st["rows"] is None or st["pos"] < 0 or st["pos"] >= len(st["rows"]):
+            return -6
+        row = st["rows"][st["pos"]]
+        if col < 0 or col >= len(row):
+            return -7
+        if cap < 0:
+            return -7
+        v = row[col]
+        if v is None:
+            b = b""
+        elif isinstance(v, (bytes, bytearray)):
+            b = bytes(v)
+        else:
+            b = str(v).encode("utf-8")
+        return _ext_write_region_bytes(reg, off, b[:cap])
+    if op_id == "sqlite.reset":
+        sid = a2x_i32(args[0])
+        st = _EXT_SQLITE_STMTS.get(sid)
+        if st is None:
+            return -6
+        st["rows"] = None
+        st["pos"] = -1
+        st["done"] = False
+        return 0
+    if op_id == "sqlite.finalize":
+        sid = a2x_i32(args[0])
+        if _EXT_SQLITE_STMTS.pop(sid, None) is None:
+            return -6
+        return 0
+    if op_id == "sqlite.last_error_into":
+        cid, reg, off, cap = (
+            a2x_i32(args[0]),
+            a2x_i32(args[1]),
+            a2x_i32(args[2]),
+            a2x_i32(args[3]),
+        )
+        entry = _EXT_SQLITE_CONNS.get(cid)
+        if entry is None:
+            return -6
+        if cap < 0:
+            return -7
+        b = entry[1].encode("utf-8")
+        return _ext_write_region_bytes(reg, off, b[:cap])
     return -10
 
 
@@ -896,8 +1135,8 @@ mod tests_1255 {
     fn a2py_covers_all_157_platform_source_ops_and_keeps_pure_zero_bloat() {
         assert_eq!(
             PLATFORM_SOURCE_OPS.len(),
-            157,
-            "expected 157 PLATFORM_SOURCE_OPS"
+            172,
+            "expected 172 PLATFORM_SOURCE_OPS"
         );
         let pure_rt = python_runtime_source(&[]);
         let catalog = default_stdlib_port_catalog(&pure_rt);
@@ -922,7 +1161,7 @@ mod tests_1255 {
             );
             covered += 1;
         }
-        assert_eq!(covered, 157);
+        assert_eq!(covered, 172);
         assert!(
             !pure_rt.contains("_A2X_EXT_PORT_SPECS"),
             "pure non-sys Python runtime must not include rt_sys_ext"

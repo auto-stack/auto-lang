@@ -123,7 +123,7 @@ fn p1095_task_record_finally_composition() {
         "task Q { on { n int -> { reply(n + 1) } } }\n",
         "fn get() int {\n",
         " let h = Task.spawn(\"Q\", 1)\n",
-        " let v = await h.ask(41)\n",
+        " let v = h.ask(41).wait\n",
         " h.stop()\n",
         " return v\n",
         "}\n",

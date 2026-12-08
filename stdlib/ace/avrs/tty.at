@@ -1,0 +1,3 @@
+// PLAN-1290 T-02: AV/Rust stdlib `tty` contract face.
+pub spec fn avrs_tty_is_tty(tag str, fd int) int
+pub spec fn avrs_tty_cols(tag str, fd int) int

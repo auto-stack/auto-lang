@@ -1,0 +1,40 @@
+// PLAN-1290 T-02: `ipc` Rust provider fragment (loopback stream echo).
+// auto-ffi fn avrs_ipc_loopback_roundtrip symbol=avrs.ipc.loopback_roundtrip.v1 form=pure ret=i32
+pub fn avrs_ipc_loopback_roundtrip(payload: &str) -> i32 {
+    use std::io::{Read, Write};
+    if payload.is_empty() || payload.len() > 4096 {
+        return -2;
+    }
+    let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+        return -8;
+    };
+    let Ok(addr) = listener.local_addr() else {
+        return -8;
+    };
+    let expected = payload.len();
+    let srv = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = vec![0u8; expected];
+            if stream.read_exact(&mut buf).is_ok() {
+                let _ = stream.write_all(&buf);
+            }
+        }
+    });
+    let Ok(mut cli) = std::net::TcpStream::connect(addr) else {
+        let _ = srv.join();
+        return -8;
+    };
+    let _ = cli.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    if cli.write_all(payload.as_bytes()).is_err() {
+        let _ = srv.join();
+        return -8;
+    }
+    let mut back = vec![0u8; expected];
+    let rc = if cli.read_exact(&mut back).is_ok() && back == payload.as_bytes() {
+        expected as i32
+    } else {
+        -8
+    };
+    let _ = srv.join();
+    rc
+}

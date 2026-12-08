@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use ace_av_core::contract::{ExecOutcome, Value, TEXT_RUNTIME_CAPABILITY};
+use ace_av_core::contract::{ExecOutcome, StrHandle, Value, TEXT_RUNTIME_CAPABILITY};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::http_client::HttpProvider;
 pub use ace_av_core::widget_host::WidgetHostProvider;
@@ -1299,6 +1299,44 @@ impl WidgetSession {
                 Some(Ok((name.clone(), value)))
             })
             .collect()
+    }
+
+    pub fn set_root_scalars(
+        &self,
+        patches: &[(String, ComponentFieldValue)],
+    ) -> Result<Vec<String>, String> {
+        if patches.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.transaction(|| {
+            let mut changed = Vec::with_capacity(patches.len());
+            for (name, field_val) in patches {
+                let st_name = format!("st_{name}");
+                let index = self
+                    .program
+                    .fields
+                    .iter()
+                    .position(|(field, _)| field == name || field == &st_name)
+                    .ok_or_else(|| format!("state field '{name}' is not available"))?;
+                let value = match field_val {
+                    ComponentFieldValue::Int(v) => Value::I32(*v),
+                    ComponentFieldValue::Bool(v) => Value::Bool(*v),
+                    ComponentFieldValue::F32(v) => Value::F32(*v),
+                    ComponentFieldValue::F64(v) => Value::F64(*v),
+                    ComponentFieldValue::Str(text) => {
+                        Value::Str(StrHandle::detached(text.as_bytes().to_vec().into_boxed_slice()))
+                    }
+                };
+                self.snapshot.set_record_field(
+                    &self.program.mir,
+                    self.program.model_cell as u32,
+                    index,
+                    value,
+                )?;
+                changed.push(name.clone());
+            }
+            Ok(changed)
+        })
     }
 }
 

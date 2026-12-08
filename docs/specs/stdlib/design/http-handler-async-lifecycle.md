@@ -57,7 +57,7 @@ owner parked 表，**owner loop 立即空出**服务后续请求；完成端经�
 - **立即体直驱读位**：handler 已 RET（bp==0）时 dispatch 直驱立即完成的
   Internal 体，终值从栈顶正确读取（base 形态）。
 - **边界**：sync-await 帧缺陷（`execute_future_body` 复用 handler 帧 →
-  Terminated；缓存 Internal Future `.await` 组合）归 705 状态机域
+  Terminated；缓存 Internal Future `.wait` 组合）归 705 状态机域
   （KNOWN-DEBT P776-D3）；rapid SSE 早断连 churn 服务级死锁归 SSE 服务域
   （KNOWN-DEBT P776-D4）——均预存非 776 引入。
 

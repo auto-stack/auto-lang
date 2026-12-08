@@ -212,7 +212,7 @@ fn main() {
         );
     }
 
-    /// Task 22: `.await` on an async block still returns the body's value.
+    /// Task 22: `.wait` on an async block still returns the body's value.
     /// The body is compiled out-of-line and executed in the caller's task via
     /// handle_await_future; the synthetic closure installed for captures must
     /// not corrupt the caller's existing closure context.
@@ -220,7 +220,7 @@ fn main() {
     fn test_task22_await_returns_body_value() {
         let code = r#"
 fn main() {
-    var result int = ~{ 42 }.await
+    var result int = ~{ 42 }.wait
     print(result.to(str))
 }
 "#;
@@ -234,7 +234,54 @@ fn main() {
         );
     }
 
-    /// Task 22: `.go` spawn followed by `.await` on another block in the same
+    #[test]
+    fn test_wait_migration_diagnostics() {
+        for expr in ["await f", "f.await"] {
+            let src = format!("fn main() {{ let f = ~{{ 42 }}; print({expr}) }}");
+            let result = run_with_capture(&src);
+            let error = result.expect_err("retired wait syntax must fail");
+            assert!(format!("{error:?}").contains("future.wait"), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn test_wait_property_preserves_ordinary_named_members() {
+        let code = r#"
+type Data { wait int }
+fn wait(n int) ~int { return n + 1 }
+fn print_wait(value) { print(value.wait) }
+fn main() {
+    let data = Data { wait: 7 }
+    let object = { wait: 11 }
+    let alias = object
+    var mutable = { wait: 12 }
+    mutable = { wait: 13 }
+    let f = wait(34)
+    print(data.wait)
+    print(object.wait)
+    print(alias.wait)
+    print(mutable.wait)
+    print_wait(mutable)
+    print(f.wait)
+}
+"#;
+        let (_, stdout) = run_with_capture(code).expect("ordinary field and async wait");
+        assert_eq!(stdout, "7\n11\n11\n13\n13\n35\n");
+
+        let invalid = "fn main() { print((42).wait) }";
+        let error = run_with_capture(invalid).expect_err("literal is not a Future");
+        assert!(format!("{error:?}").contains("requires a Future"), "{error:?}");
+        for invalid in [
+            "fn main() { let n = 42; print(n.wait) }",
+            "fn main() { let f = ~{ 42 }; let n = 496; print(n.wait) }",
+            "fn main() { var obj = { ready: 7 }; print(obj.wait) }",
+        ] {
+            let error = run_with_capture(invalid).expect_err("receiver has no wait property");
+            assert!(format!("{error:?}").contains("requires a Future"), "{error:?}");
+        }
+    }
+
+    /// Task 22: `.go` spawn followed by `.wait` on another block in the same
     /// function. Both paths must coexist without crashing or corrupting the
     /// stack — spawn installs a synthetic closure on the spawned task, while
     /// await installs one on the current task and restores it afterwards.
@@ -244,7 +291,7 @@ fn main() {
 fn main() {
     var x int = 0
     ~{ x = 1 }.go
-    var y int = ~{ 7 }.await
+    var y int = ~{ 7 }.wait
     print(y.to(str))
     print(x.to(str))
 }

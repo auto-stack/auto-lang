@@ -28,6 +28,7 @@ pub const ANNOTATION_FN: &str = "auto-ffi fn";
 /// `ace_foreign_contract::plan::TARGET` — the projection asserts it and
 /// falls back to the shared constant, so a silent divergence cannot ship.
 pub const F0_TARGET: &str = "x86_64-pc-windows-msvc";
+pub const F0_LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
 
 /// Named import rejection. Codes are stable contract spellings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1263,9 +1264,27 @@ pub fn to_manual_manifest(
     header_digest: &str,
     physical_table_digest: &str,
 ) -> Result<ManualManifest, String> {
-    if manifest.target != F0_TARGET {
+    to_manual_manifest_for_target(
+        manifest,
+        review_id,
+        header_digest,
+        physical_table_digest,
+        F0_TARGET,
+    )
+}
+
+/// Target-parameterized twin of `to_manual_manifest` for Linux cross-prep
+/// and Linux-hosted workers (`F0_LINUX_TARGET`).
+pub fn to_manual_manifest_for_target(
+    manifest: &RustProviderManifest,
+    review_id: &str,
+    header_digest: &str,
+    physical_table_digest: &str,
+    expected_target: &str,
+) -> Result<ManualManifest, String> {
+    if manifest.target != expected_target {
         return Err(format!(
-            "provider target `{}` is not the frozen F0 target `{F0_TARGET}`",
+            "provider target `{}` is not the frozen F0 target `{expected_target}`",
             manifest.target
         ));
     }

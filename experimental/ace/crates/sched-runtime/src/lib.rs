@@ -130,16 +130,25 @@ pub extern "system" fn mn_sched_platform_release() {
     unsafe { ReleaseSRWLockExclusive(addr_of_mut!(PLATFORM_LOCK)) };
 }
 
+#[cfg(not(windows))]
+#[no_mangle]
+pub extern "system" fn mn_sched_net_drain() -> i32 {
+    0
+}
+
+#[cfg(windows)]
 #[repr(C)]
 pub struct SrwLock {
     ptr: usize,
 }
 
+#[cfg(windows)]
 #[repr(C)]
 pub struct CondVar {
     ptr: usize,
 }
 
+#[cfg(windows)]
 extern "system" {
     fn GetStdHandle(id: i32) -> isize;
     fn WriteFile(
@@ -173,6 +182,552 @@ extern "system" {
     fn WakeAllConditionVariable(cv: *mut CondVar);
     fn ExitProcess(code: u32) -> !;
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux_os {
+    use core::arch::asm;
+    use core::ffi::c_void;
+    use core::ptr::{addr_of_mut, null, null_mut};
+    use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+
+    const SYS_WRITE: isize = 1;
+    const SYS_MMAP: isize = 9;
+    const SYS_MUNMAP: isize = 11;
+    const SYS_NANOSLEEP: isize = 35;
+    const SYS_CLONE: isize = 56;
+    const SYS_EXIT: isize = 60;
+    const SYS_GETTID: isize = 186;
+    const SYS_FUTEX: isize = 202;
+    const SYS_EXIT_GROUP: isize = 231;
+
+    const PROT_READ_WRITE: usize = 3;
+    const MAP_PRIVATE_ANON: usize = 0x22;
+    const PAGE: usize = 4096;
+    const THREAD_STACK_LEN: usize = 1024 * 1024;
+
+    const FUTEX_WAIT: u32 = 0;
+    const FUTEX_WAIT_PRIVATE: u32 = 128;
+    const FUTEX_WAKE_PRIVATE: u32 = 129;
+
+    // CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD
+    // | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID
+    const CLONE_FLAGS: usize = 0x0031_0f00;
+
+    #[repr(C)]
+    pub struct SrwLock {
+        pub ptr: usize,
+    }
+
+    #[repr(C)]
+    pub struct CondVar {
+        pub ptr: usize,
+    }
+
+    #[derive(Clone, Copy)]
+    #[repr(C)]
+    struct Timespec {
+        tv_sec: i64,
+        tv_nsec: i64,
+    }
+
+    #[repr(C)]
+    struct LinuxThread {
+        stack_base: *mut u8,
+        stack_len: usize,
+        start: extern "system" fn(*mut c_void) -> u32,
+        param: *mut c_void,
+        tid: AtomicI32,
+    }
+
+    #[inline(always)]
+    unsafe fn sc1(nr: isize, a1: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc6(
+        nr: isize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+    ) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
+            in("r9") a6,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    unsafe fn mmap_anon(len: usize) -> *mut u8 {
+        let r = sc6(
+            SYS_MMAP,
+            0,
+            len,
+            PROT_READ_WRITE,
+            MAP_PRIVATE_ANON,
+            (-1isize) as usize,
+            0,
+        );
+        if (-4095..=-1).contains(&r) {
+            null_mut()
+        } else {
+            r as *mut u8
+        }
+    }
+
+    unsafe fn os_alloc_zeroed(bytes: usize) -> *mut u8 {
+        let Some(total) = bytes
+            .checked_add(16)
+            .and_then(|n| n.checked_add(PAGE - 1))
+            .map(|n| n & !(PAGE - 1))
+        else {
+            return null_mut();
+        };
+        let base = mmap_anon(total);
+        if base.is_null() {
+            return null_mut();
+        }
+        *(base as *mut usize) = total;
+        base.add(16)
+    }
+
+    unsafe fn os_free(ptr: *mut u8) {
+        if ptr.is_null() {
+            return;
+        }
+        let base = ptr.sub(16);
+        let total = *(base as *const usize);
+        let _ = sc2(SYS_MUNMAP, base as usize, total);
+    }
+
+    pub unsafe fn GetStdHandle(id: i32) -> isize {
+        if id == super::STD_ERROR_HANDLE {
+            2
+        } else {
+            -1
+        }
+    }
+
+    pub unsafe fn WriteFile(
+        file: isize,
+        buffer: *const u8,
+        bytes: u32,
+        written: *mut u32,
+        _overlapped: *mut c_void,
+    ) -> i32 {
+        let mut off = 0usize;
+        let len = bytes as usize;
+        while off < len {
+            let n = sc3(SYS_WRITE, file as usize, buffer.add(off) as usize, len - off);
+            if n == -4 {
+                continue;
+            }
+            if n <= 0 {
+                break;
+            }
+            off += n as usize;
+        }
+        if !written.is_null() {
+            *written = off as u32;
+        }
+        1
+    }
+
+    pub unsafe fn GetProcessHeap() -> isize {
+        1
+    }
+
+    pub unsafe fn HeapAlloc(_heap: isize, _flags: u32, bytes: usize) -> *mut c_void {
+        os_alloc_zeroed(bytes) as *mut c_void
+    }
+
+    pub unsafe fn HeapFree(_heap: isize, _flags: u32, ptr: *mut c_void) -> i32 {
+        os_free(ptr as *mut u8);
+        1
+    }
+
+    #[inline(always)]
+    unsafe fn futex_wait(addr: *const u32, op: u32, expected: u32, timeout: *const Timespec) {
+        let _ = sc4(
+            SYS_FUTEX,
+            addr as usize,
+            op as usize,
+            expected as usize,
+            timeout as usize,
+        );
+    }
+
+    #[inline(always)]
+    unsafe fn futex_wake(addr: *const u32, count: i32) {
+        let _ = sc3(
+            SYS_FUTEX,
+            addr as usize,
+            FUTEX_WAKE_PRIVATE as usize,
+            count as usize,
+        );
+    }
+
+    pub unsafe fn AcquireSRWLockExclusive(lock: *mut SrwLock) {
+        let state = &*((&(*lock).ptr as *const usize) as *const AtomicU32);
+        if state
+            .compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            while state.swap(2, Ordering::Acquire) != 0 {
+                futex_wait(state.as_ptr(), FUTEX_WAIT_PRIVATE, 2, null());
+            }
+        }
+    }
+
+    pub unsafe fn ReleaseSRWLockExclusive(lock: *mut SrwLock) {
+        let state = &*((&(*lock).ptr as *const usize) as *const AtomicU32);
+        if state.swap(0, Ordering::Release) == 2 {
+            futex_wake(state.as_ptr(), 1);
+        }
+    }
+
+    pub unsafe fn SleepConditionVariableSRW(
+        cv: *mut CondVar,
+        lock: *mut SrwLock,
+        ms: u32,
+        _flags: u32,
+    ) -> i32 {
+        let seq_atom = &*((&(*cv).ptr as *const usize) as *const AtomicU32);
+        let seq = seq_atom.load(Ordering::Relaxed);
+        ReleaseSRWLockExclusive(lock);
+        if ms == super::INFINITE {
+            futex_wait(seq_atom.as_ptr(), FUTEX_WAIT_PRIVATE, seq, null());
+        } else {
+            let ts = Timespec {
+                tv_sec: (ms / 1000) as i64,
+                tv_nsec: ((ms % 1000) as i64) * 1_000_000,
+            };
+            futex_wait(seq_atom.as_ptr(), FUTEX_WAIT_PRIVATE, seq, &ts);
+        }
+        AcquireSRWLockExclusive(lock);
+        1
+    }
+
+    pub unsafe fn WakeConditionVariable(cv: *mut CondVar) {
+        let seq_atom = &*((&(*cv).ptr as *const usize) as *const AtomicU32);
+        seq_atom.fetch_add(1, Ordering::Release);
+        futex_wake(seq_atom.as_ptr(), 1);
+    }
+
+    pub unsafe fn WakeAllConditionVariable(cv: *mut CondVar) {
+        let seq_atom = &*((&(*cv).ptr as *const usize) as *const AtomicU32);
+        seq_atom.fetch_add(1, Ordering::Release);
+        futex_wake(seq_atom.as_ptr(), i32::MAX);
+    }
+
+    const TLS_KEYS: usize = 4;
+    const TLS_THREADS: usize = 512;
+
+    #[derive(Clone, Copy)]
+    struct TlsEntry {
+        tid: i32,
+        vals: [isize; TLS_KEYS],
+    }
+
+    static TLS_NEXT_KEY: AtomicU32 = AtomicU32::new(0);
+    static mut TLS_LOCK: SrwLock = SrwLock { ptr: 0 };
+    static mut TLS_TABLE: [TlsEntry; TLS_THREADS] = [TlsEntry {
+        tid: 0,
+        vals: [0; TLS_KEYS],
+    }; TLS_THREADS];
+
+    unsafe fn current_tid() -> i32 {
+        let r = sc1(SYS_GETTID, 0);
+        if r > 0 {
+            r as i32
+        } else {
+            1
+        }
+    }
+
+    unsafe fn tls_cleanup_current_thread() {
+        let tid = current_tid();
+        AcquireSRWLockExclusive(addr_of_mut!(TLS_LOCK));
+        let table = &mut *addr_of_mut!(TLS_TABLE);
+        for entry in table.iter_mut() {
+            if entry.tid == tid {
+                entry.tid = 0;
+                entry.vals = [0; TLS_KEYS];
+            }
+        }
+        ReleaseSRWLockExclusive(addr_of_mut!(TLS_LOCK));
+    }
+
+    pub unsafe fn TlsAlloc() -> u32 {
+        let prev = TLS_NEXT_KEY.load(Ordering::SeqCst);
+        if prev as usize >= TLS_KEYS {
+            return u32::MAX;
+        }
+        let key = TLS_NEXT_KEY.fetch_add(1, Ordering::SeqCst);
+        if (key as usize) < TLS_KEYS {
+            key
+        } else {
+            u32::MAX
+        }
+    }
+
+    pub unsafe fn TlsSetValue(index: u32, value: *mut c_void) -> i32 {
+        if (index as usize) >= TLS_KEYS {
+            return 0;
+        }
+        let tid = current_tid();
+        AcquireSRWLockExclusive(addr_of_mut!(TLS_LOCK));
+        let table = &mut *addr_of_mut!(TLS_TABLE);
+        let mut free_slot = None;
+        let mut found = None;
+        for (i, entry) in table.iter().enumerate() {
+            if entry.tid == tid {
+                found = Some(i);
+                break;
+            }
+            if entry.tid == 0 && free_slot.is_none() {
+                free_slot = Some(i);
+            }
+        }
+        let ok = if let Some(i) = found {
+            table[i].vals[index as usize] = value as isize;
+            1
+        } else if let Some(i) = free_slot {
+            table[i].tid = tid;
+            table[i].vals = [0; TLS_KEYS];
+            table[i].vals[index as usize] = value as isize;
+            1
+        } else {
+            0
+        };
+        ReleaseSRWLockExclusive(addr_of_mut!(TLS_LOCK));
+        ok
+    }
+
+    pub unsafe fn TlsGetValue(index: u32) -> *mut c_void {
+        if (index as usize) >= TLS_KEYS {
+            return null_mut();
+        }
+        let tid = current_tid();
+        AcquireSRWLockExclusive(addr_of_mut!(TLS_LOCK));
+        let table = &*addr_of_mut!(TLS_TABLE);
+        let mut out = null_mut();
+        for entry in table.iter() {
+            if entry.tid == tid {
+                out = entry.vals[index as usize] as *mut c_void;
+                break;
+            }
+        }
+        ReleaseSRWLockExclusive(addr_of_mut!(TLS_LOCK));
+        out
+    }
+
+    extern "C" fn linux_thread_trampoline(state: *mut LinuxThread) -> ! {
+        unsafe {
+            let start = (*state).start;
+            let param = (*state).param;
+            let _ = start(param);
+            tls_cleanup_current_thread();
+            loop {
+                let _ = sc1(SYS_EXIT, 0);
+            }
+        }
+    }
+
+    pub unsafe fn CreateThread(
+        _attributes: *mut c_void,
+        _stack_size: usize,
+        start: extern "system" fn(*mut c_void) -> u32,
+        parameter: *mut c_void,
+        _flags: u32,
+        thread_id: *mut u32,
+    ) -> *mut c_void {
+        let stack_base = mmap_anon(THREAD_STACK_LEN);
+        if stack_base.is_null() {
+            return null_mut();
+        }
+        let state = os_alloc_zeroed(core::mem::size_of::<LinuxThread>()) as *mut LinuxThread;
+        if state.is_null() {
+            let _ = sc2(SYS_MUNMAP, stack_base as usize, THREAD_STACK_LEN);
+            return null_mut();
+        }
+        (*state).stack_base = stack_base;
+        (*state).stack_len = THREAD_STACK_LEN;
+        (*state).start = start;
+        (*state).param = parameter;
+        (*state).tid = AtomicI32::new(-1);
+
+        let stack_top = (stack_base as usize + THREAD_STACK_LEN) & !15usize;
+        let child_sp = stack_top - 16;
+        *(child_sp as *mut usize) = state as usize;
+        *((child_sp + 8) as *mut usize) = linux_thread_trampoline as *const () as usize;
+
+        let tid_ptr = (*state).tid.as_ptr() as usize;
+        let ret: isize;
+        asm!(
+            "syscall",
+            "test rax, rax",
+            "jnz 2f",
+            "pop rdi",
+            "pop rax",
+            "xor rbp, rbp",
+            "call rax",
+            "2:",
+            inlateout("rax") SYS_CLONE => ret,
+            in("rdi") CLONE_FLAGS,
+            in("rsi") child_sp,
+            in("rdx") tid_ptr,
+            in("r10") tid_ptr,
+            in("r8") 0usize,
+            lateout("rcx") _,
+            lateout("r11") _,
+        );
+        if ret < 0 {
+            let _ = sc2(SYS_MUNMAP, stack_base as usize, THREAD_STACK_LEN);
+            os_free(state as *mut u8);
+            return null_mut();
+        }
+        if !thread_id.is_null() {
+            *thread_id = ret as u32;
+        }
+        state as *mut c_void
+    }
+
+    pub unsafe fn WaitForSingleObject(handle: *mut c_void, _ms: u32) -> u32 {
+        if handle.is_null() {
+            return 0;
+        }
+        let state = handle as *mut LinuxThread;
+        loop {
+            let t = (*state).tid.load(Ordering::Acquire);
+            if t == 0 {
+                break;
+            }
+            futex_wait((*state).tid.as_ptr() as *const u32, FUTEX_WAIT, t as u32, null());
+        }
+        0
+    }
+
+    pub unsafe fn CloseHandle(handle: *mut c_void) -> i32 {
+        if !handle.is_null() {
+            let state = handle as *mut LinuxThread;
+            let _ = sc2(
+                SYS_MUNMAP,
+                (*state).stack_base as usize,
+                (*state).stack_len,
+            );
+            os_free(state as *mut u8);
+        }
+        1
+    }
+
+    pub unsafe fn Sleep(ms: u32) {
+        let mut req = Timespec {
+            tv_sec: (ms / 1000) as i64,
+            tv_nsec: ((ms % 1000) as i64) * 1_000_000,
+        };
+        let mut rem = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        loop {
+            let r = sc2(
+                SYS_NANOSLEEP,
+                (&req as *const Timespec) as usize,
+                (&mut rem as *mut Timespec) as usize,
+            );
+            if r == -4 {
+                req = rem;
+                continue;
+            }
+            break;
+        }
+    }
+
+    pub unsafe fn ExitProcess(code: u32) -> ! {
+        loop {
+            let _ = sc1(SYS_EXIT_GROUP, code as usize);
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use linux_os::{
+    AcquireSRWLockExclusive, CloseHandle, CondVar, CreateThread, ExitProcess, GetProcessHeap,
+    GetStdHandle, HeapAlloc, HeapFree, ReleaseSRWLockExclusive, Sleep, SleepConditionVariableSRW,
+    SrwLock, TlsAlloc, TlsGetValue, TlsSetValue, WaitForSingleObject, WakeAllConditionVariable,
+    WakeConditionVariable, WriteFile,
+};
 
 // ---------------------------------------------------------------------------
 // frozen value/status surface (mn.sched.runtime/1)

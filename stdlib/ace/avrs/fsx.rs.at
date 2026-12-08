@@ -1,0 +1,60 @@
+// PLAN-1290 T-02: `fsx` Rust provider fragment (std::fs).
+// auto-ffi fn avrs_fsx_lstat_kind symbol=avrs.fsx.lstat_kind.v1 form=pure ret=i32
+pub fn avrs_fsx_lstat_kind(path: &str) -> i32 {
+    if path.is_empty() {
+        return -2;
+    }
+    if path.as_bytes().contains(&0) {
+        return -7;
+    }
+    match std::fs::symlink_metadata(path) {
+        Err(_) => 0,
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                3
+            } else if meta.is_dir() {
+                2
+            } else {
+                1
+            }
+        }
+    }
+}
+
+// auto-ffi fn avrs_fsx_set_readonly symbol=avrs.fsx.set_readonly.v1 form=pure ret=i32
+pub fn avrs_fsx_set_readonly(path: &str, ro: i32) -> i32 {
+    if path.is_empty() {
+        return -2;
+    }
+    if path.as_bytes().contains(&0) {
+        return -7;
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return -8;
+    };
+    let mut perms = meta.permissions();
+    perms.set_readonly(ro != 0);
+    if std::fs::set_permissions(path, perms).is_ok() {
+        0
+    } else {
+        -8
+    }
+}
+
+// auto-ffi fn avrs_fsx_hard_link symbol=avrs.fsx.hard_link.v1 form=pure ret=i32
+pub fn avrs_fsx_hard_link(pair: &str) -> i32 {
+    if pair.as_bytes().contains(&0) {
+        return -7;
+    }
+    let Some((existing, link_path)) = pair.split_once('\n') else {
+        return -7;
+    };
+    if existing.is_empty() || link_path.is_empty() {
+        return -7;
+    }
+    if std::fs::hard_link(existing, link_path).is_ok() {
+        0
+    } else {
+        -8
+    }
+}

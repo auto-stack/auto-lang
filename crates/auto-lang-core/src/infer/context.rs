@@ -26,7 +26,7 @@
 //! assert!(matches!(ty, Some(Type::Int)));
 //! ```
 
-use crate::ast::{Fn, Name, SpecDecl, Store, StoreKind, Type};
+use crate::ast::{Expr, Fn, Name, SpecDecl, Store, StoreKind, Type};
 use crate::database::Database;
 use crate::error::{AutoError, TypeError, Warning};
 use crate::types; // Plan 084 Phase 4: TypeStore integration
@@ -49,6 +49,10 @@ pub struct InferenceContext {
     /// 用于变量遮蔽的作用域链
     /// 最内层作用域在最后
     pub scopes: Vec<HashMap<Name, Type>>,
+
+    // Object literals have no structural Type yet. Keep the named fields
+    // that each binding is known to have for contextual property lookup.
+    literal_object_fields: HashMap<(usize, Name), Vec<Name>>,
 
     /// Plan 514 W1（447-① 债①）：具名 fn 体作用域的索引栈（scopes 下标）。
     /// 嵌套具名 fn 不捕获外层 fn 局部（Rust 嵌套 fn 语义）；此前 lookup_type
@@ -88,6 +92,7 @@ impl InferenceContext {
             type_env: HashMap::new(),
             constraints: Vec::new(),
             scopes: Vec::new(),
+            literal_object_fields: HashMap::new(),
             fn_scope_idxs: Vec::new(),
             current_ret: None,
             database: std::sync::Arc::new(std::sync::RwLock::new(Database::new())),
@@ -106,6 +111,7 @@ impl InferenceContext {
             type_env: HashMap::new(),
             constraints: Vec::new(),
             scopes: Vec::new(),
+            literal_object_fields: HashMap::new(),
             fn_scope_idxs: Vec::new(),
             current_ret: None,
             database,
@@ -124,6 +130,7 @@ impl InferenceContext {
             type_env: HashMap::new(),
             constraints: Vec::new(),
             scopes: Vec::new(),
+            literal_object_fields: HashMap::new(),
             fn_scope_idxs: Vec::new(),
             current_ret: None,
             database: std::sync::Arc::new(std::sync::RwLock::new(Database::new())),
@@ -173,10 +180,64 @@ impl InferenceContext {
     /// * `name` - 变量名
     /// * `ty` - 变量类型
     pub fn bind_var(&mut self, name: Name, ty: Type) {
+        self.literal_object_fields
+            .remove(&(self.scopes.len(), name.clone()));
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name, ty);
         } else {
             self.type_env.insert(name, ty);
+        }
+    }
+
+    pub(crate) fn bind_store(&mut self, name: Name, store: &Store) {
+        let fields = match (&store.kind, &store.expr) {
+            (StoreKind::Let | StoreKind::Const | StoreKind::Var, Expr::Object(pairs)) => Some(
+                pairs
+                    .iter()
+                    .filter_map(|pair| pair.key.name().map(Name::from))
+                    .collect(),
+            ),
+            (StoreKind::Let | StoreKind::Const, Expr::Ident(source)) => {
+                self.literal_object_fields(source).map(<[Name]>::to_vec)
+            }
+            _ => None,
+        };
+        self.bind_var(name.clone(), store.ty.clone());
+        if let Some(fields) = fields {
+            self.literal_object_fields
+                .insert((self.scopes.len(), name), fields);
+        }
+    }
+
+    pub(crate) fn literal_object_has_field(&self, name: &Name, field: &str) -> bool {
+        self.literal_object_fields(name)
+            .is_some_and(|fields| fields.iter().any(|name| name.as_str() == field))
+    }
+
+    fn literal_object_fields(&self, name: &Name) -> Option<&[Name]> {
+        self.literal_object_fields
+            .get(&(self.binding_scope(name), name.clone()))
+            .map(Vec::as_slice)
+    }
+
+    fn binding_scope(&self, name: &Name) -> usize {
+        let boundary = self.fn_scope_idxs.last().copied().unwrap_or(0);
+        self.scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(depth, vars)| *depth >= boundary && vars.contains_key(name))
+            .map_or(0, |(depth, _)| depth + 1)
+    }
+
+    pub(crate) fn retain_literal_object_fields(&mut self, name: &Name, rhs: &Expr) {
+        let key = (self.binding_scope(name), name.clone());
+        if let Some(fields) = self.literal_object_fields.get_mut(&key) {
+            if let Expr::Object(pairs) = rhs {
+                fields.retain(|field| pairs.iter().any(|pair| pair.key.name() == Some(field.as_str())));
+            } else {
+                self.literal_object_fields.remove(&key);
+            }
         }
     }
 
@@ -322,6 +383,9 @@ impl InferenceContext {
     ///
     /// 调用此函数前应该确保有作用域可弹出，否则会 panic。
     pub fn pop_scope(&mut self) {
+        let depth = self.scopes.len();
+        self.literal_object_fields
+            .retain(|(scope, _), _| *scope != depth);
         self.scopes.pop().expect("No scope to pop");
     }
 
@@ -538,6 +602,7 @@ impl InferenceContext {
         self.type_env.clear();
         self.constraints.clear();
         self.scopes.clear();
+        self.literal_object_fields.clear();
         self.current_ret = None;
         self.errors.clear();
         self.warnings.clear();

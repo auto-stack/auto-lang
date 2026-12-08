@@ -4,10 +4,10 @@ status: executing
 feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
-updated_at: 2026-11-13
-plan_revision: 5
-current_step: 2
-total_steps: 17
+updated_at: 2026-12-08
+plan_revision: 13
+current_step: 11
+total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
 new_spec_components: [docs/specs/ros2-sdk/platform-and-provider.md, docs/specs/ros2-sdk/official-example-input.md]
@@ -17,6 +17,22 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r13（C01-AV片3a，仍为11/24）：独立复审的12项发现中9项已处理并提交（`71faf1b63b`）。其中F1是**我对用户接受规则的偏离**：main退出后未决的外部端口此前被我置为专门的失败消息，现已改回按规则——与未应答的ask同样置Closed、等待方得到“task closed without replying”。固定组`ace-av`在`a09ff7119d`上整组仍未通过（截止超时＋1个基线存量失败），未到达的68例单独补跑68/68通过，覆盖完整但门禁仍红。**复审修复提交`71faf1b63b`之后尚未再跑固定组**。未合并。
+
+2026-12-08 r12（C01-AV片2c，仍为11/24）：真实provider管线打通——注解`form=complete_event`经bindgen生成启动shim、rustc构建DLL、加载后在AV调度器上启动事件作业（拒绝→`await`具名失败；受理→链挂起直到取消）。修掉一个片1留下的洞：启动返回**正数**（生成shim对panic的报告）此前被当作“已受理”，会让端口永远无人完成。源码级用例12个全绿，bindgen 22个、真实管线2个。固定组`ace-av`正在冻结提交a09ff7119d上重跑，结果待记。未独立review、未合并。
+
+2026-12-08 r11（C01-AV片2a/2b，仍为11/24）：源码层已在AV上端到端可用——`let f = fetch(1001)` / `await f`直接从源码编译执行，事件用例11个全绿。新增一个此前不存在的合并编译入口（调度源码＋foreign provider）。真实DLL provider路径（bindgen识别`form=complete_event`、shim转发）与`ret=unit`仍未做；固定组`ace-av`未在本次改动上重跑；未独立review、未合并。
+
+2026-12-08 r10（T-C01拆分并开工，11/24）：用户裁定**AV先行、然后A2R**（native未裁定，登记具名缺口）；T-C01拆为C01-AV与C01-A2R，各自独立复审。C01-AV片1已提交（分支890e3b78ca）：合同`PortValue::Unit`、注册表事件端口与唤醒、AV调度循环让provider完成的作业**挂起链而不是阻塞执行器线程**；9个执行器用例全绿、5轮稳定，默认构建无回归。**对设计76 §3.1有一处待用户知悉的偏差**：不新增opcode/MIR指令，复用“端口＋await”（设计76 §10.1）。源码层尚不可用（片2/片3未做）。固定组`ace-av`未在本次改动上重跑。未独立review、未合并。
+
+2026-12-08 r9（T-C01a完成，10/24）：隔离探针表明执行器**无需重构调度循环**即可对外部完成端口正确挂起/唤醒——在“无可运行链”分支前加一个“存在外部挂起则阻塞”的闸，唤醒仍走原有wake pass；虚拟时钟在外部等待期间冻结。十个用例全绿、5轮稳定。探针以feature `c01a-probe`隔离，默认关闭，不进产品。结论与设计输入见设计76 §8与§9“C01a探针收据”。本步未做独立review；固定组`ace-av`未完整通过（1800秒截止，2235/2298跑完，1例失败为基线存量），不充PASS。next=T-C01。
+
+2026-12-08 r8用户裁定：同意C00设计方向（`docs/design/76-ace-external-events-views-and-linux-provider.md`，分支提交61042e832f），授权T-C01a开工；T-C00据此完成（9/23）。四项裁定见§9“r8裁定”。边界：`CompletionPorts`已提供线程安全的完成登记，执行器能否正确挂起并被唤醒由C01a证明；Linux AV是phase C首批交付范围，ROS2 SDK后续仍要对账A2R发布路径。本次确认覆盖phase C，B批实施与合并仍按原计划授权；复制计量沿Design57 DP-03/04/06，Autonix正式交付沿1012。
+
+2026-12-07 r7用户裁定：(1) A02先冻结通用基线，正式设备/业务/性能阈值留B03；(2) ROS只装在本机WSL，A类原生探针允许继续在WSL运行，既有A批证据有效；(3) 五项ACE能力缺口改为在本计划内新增phase C解决。据此A02按通用基线口径完成（8/23），新增T-C00..C05六项（设计闸门C00先行，用户确认设计后才实施代码），B批依赖改为C01–C04。本修订扩大了r2“不修改ACE核心”的授权：phase C可改ACE核心，但须先有经确认的架构设计文档、在独立worktree内实施、与ROS provider改动分离，且不绕过各ACE规范自身的review。未合并。
+
+2026-12-07 r6：用户要求继续完成本计划。A批新增完成A03（反向原生互操作，含官方客户端→Rust服务端）、A05（静态补充）、A07（官方示例库存）、A08（原生数据路径计量）、A06（A交接汇总），进度2/17→7/17；A02仍等待设备/业务信息。B进入门经只读核查后判定为能力未齐：外部线程回调、语言级等待外部事件、可保活大缓冲视图、Linux原生FFI构建均无已审已落主来源，按§2停止条件记为B待办并停B腿。未修改ACE核心/标准库/根构建，未合并。实施树已变基到master `084c51355a`，新提交 `6a5e24ccd7`（仅2份设计/索引文档）。
 
 2026-11-13 r5：纠正整体依赖元数据。原depends_on为空只适用于A的独立原生准备，不能表示整Plan无ACE前置；现登记967/968/969/978，§2/§8保留A可提前开工、B逐切片核正式来源的规则。此修订不增加功能/任务，不改原2/17进度，不扩大A授权、不授权B或merge。
 
@@ -135,14 +151,21 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | Task | batch / owner_stage | dependencies | action / result | AC / verification |
 |---|---|---|---|---|
 | [x] T-A01 | A/work | 当前授权 | 建唯一worktree、核branch/base、登记材料scope并盘点WSL/ROS/工具/包/RMW；不碰ACE/根构建 | AC-A/01；V-A01 |
-| [ ] T-A02 | A/work | 用户业务/设备信息 | 冻结传感器任务、现有节点/设备/架构、首消息/处理流程、最终预算依据与缺项；用户信息不足保持pending | AC-01；具名业务合同 |
-| [ ] T-A03 | A/work | A01；不依赖A02最终设备决定 | 锁定rclrs候选并实现原生Topic/Service/Action/参数/时间/关闭及QoS正负控，与独立原生对端运行；依赖缺失准确记账 | AC-A/02/04；V-A02/03 |
+| [x] T-A02 | A/work | 用户裁定2026-12-07：先冻结通用基线 | 实验基线已冻结（见§9“通用基线”）；真实设备/架构/发行版/负载与性能阈值、Autonix角色具名留B03，不冒最终冻结 | AC-01；具名基线＋缺项 |
+| [x] T-A03 | A/work | A01；不依赖A02最终设备决定 | 锁定rclrs候选并实现原生Topic/Service/Action/参数/时间/关闭及QoS正负控，与独立原生对端运行；依赖缺失准确记账 | AC-A/02/04；V-A02/03 |
 | [x] T-A04 | A/work | A01；可与A03并行 | 研究ROSIDL与sensor_msgs类型/缓冲布局，形成生成输入/类型身份/拒绝/复制预算候选，不生成正式Auto类型 | AC-A/01/04；V-A04 |
-| [ ] T-A07 | A/work | A01；本轮只规划 | 冻结官方包/可执行/真实接口与调用方向库存、源/版本/类型hash、OF/TS样本反例及GUI停止点；传感器研究不被替代，原生运行留A03后续，不生成Auto类型/不改ACE | AC-A/07；V-A07 |
-| [ ] T-A08 | A/work | A01及A03已有原生来源；本轮仅规划 | 调查并设计Image/PointCloud2原生buffer/表示转换/loan能力与copy/alloc/encode计量及加一次复制负控；原生有限试验依原授权，超范围/改ACE/系统配置停该腿；不以现有schema/小消息结果核销 | AC-DATA；V-DATA、DP-01/06/07 |
-| [ ] T-A05 | A/work | A01；不依赖ACE | 核Autonix锁定ROS userspace/原生Nix方案、host/container/设备/网络/GUI与更新恢复，具名指出哪些只有静态证据及所缺候选 | AC-A/03；V-A05 |
-| [ ] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
-| [ ] T-B01 | B/work | 新授权、M1正式tag/交付、所需967正式来源 | 检验Linux自动binding/shim、目标/ABI/资源/callback合同，不手写旁路 | AC-02；V-B01 |
+| [x] T-A07 | A/work | A01；本轮只规划 | 冻结官方包/可执行/真实接口与调用方向库存、源/版本/类型hash、OF/TS样本反例及GUI停止点；传感器研究不被替代，原生运行留A03后续，不生成Auto类型/不改ACE | AC-A/07；V-A07 |
+| [x] T-A08 | A/work | A01及A03已有原生来源；本轮仅规划 | 调查并设计Image/PointCloud2原生buffer/表示转换/loan能力与copy/alloc/encode计量及加一次复制负控；原生有限试验依原授权，超范围/改ACE/系统配置停该腿；不以现有schema/小消息结果核销 | AC-DATA；V-DATA、DP-01/06/07 |
+| [x] T-A05 | A/work | A01；不依赖ACE | 核Autonix锁定ROS userspace/原生Nix方案、host/container/设备/网络/GUI与更新恢复，具名指出哪些只有静态证据及所缺候选 | AC-A/03；V-A05 |
+| [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
+| [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
+| [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
+| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1、片2a/2b/2c已提交，源码层与真实provider启动半程可用；片3（`ret=unit`等）、固定组、review未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
+| [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
+| [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
+| [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
+| [ ] T-C05 | C/work | C01–C04 | ROS2 provider面（rclrs接入）与接口生成输入；具体范围以C00设计为准 | AC-C；DP-01 |
+| [ ] T-B01 | B/work | 新授权、M1正式tag/交付、所需967正式来源、C01–C04已审 | 检验Linux自动binding/shim、目标/ABI/资源/callback合同，不手写旁路 | AC-02；V-B01 |
 | [ ] T-B02 | B/work | B01、968/969/978等已交切片 | 真实Auto源接缝与AV/A2R必要路径验证；没有能力不得补进ACE核心绕原owner | AC-02/04；V-B01 |
 | [ ] T-B05 | B/work | B01/B02、A03/A07；仍需B实施授权 | 冻结官方样例所需实验平台/公共API/SDK仓/类型/资源和ACE正式来源；形成有限输入，不等待最终设备/Autonix合同 | AC-08；实际接口/普通消费者与反例 |
 | [ ] T-B06 | B/review | B05冻结提交 | 对该有限切片独立审查实际接口/来源/反例，保留完整R0及真实业务未决分母；不冒最终T-05完成 | AC-09；阶段revision/commit收据 |
@@ -152,9 +175,194 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [ ] T-05 | review | A+B work完整 | 同一树独立复审；遗漏/延期/workaround具名记债，校验SD-01与冻结来源 | AC-05 |
 | [ ] T-06 | merge | 独立pass及未来merge授权 | 核已审来源合入、规范沉淀与Plan摘要；全路径对账、guard后清理/归档 | AC-06；本轮禁止 |
 
+| AC-C | C/work+review | 五项ACE缺口逐项有合同、正控与负控证据，三lane行为一致或在设计中具名差异；未实现项不勾选，B批只消费C阶段已审来源 |
+
+phase C为r7新增，任务文字在C00设计确认后按设计细化；细化只改任务描述与验证方式，不减少AC-01..10、AC-DATA与R06义务。
+
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r13交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=在`71faf1b63b`上重跑固定组（或由用户裁定以“a09ff7119d全覆盖＋其后仅小改”为准）→C01-AV标reviewed→C01-A2R。
+
+### C01-AV复审发现的处理（2026-12-08）
+
+**改动**（计划分支）：`71faf1b63b`——F1 drain改回按用户接受的规则；F2 `source_sig_readonly`补事件分支；F3 正数status的文档；F5 保留具名错误码；F6 drain段重写；F7 drain时即释放注册表端口；F8 新增非调度面用例；F9 仅为已受理作业登记端口；F12 修字符串。`62a15a4731`——设计76 §10.5。
+
+**F1的说明**：这不是实现缺陷，是我对已接受规则的一处未申报偏离——我给了外部作业一条自认为更贴切的失败消息，却没把它当偏离提出来。用户在复审后未被明确问及即未表态，我按事先说明的默认（改回）处理。**若用户希望对外部作业用专门消息，那是对“main退出沿用drain”规则的修订**，需另行记录后实施。
+
+**结果**：`cargo test -p ace-av --test p1007_event_ports` 14通过/0失败（新增：非调度面调用事件函数为具名`Infra`且作业不启动；事件作业活过main时被drain关闭、之后到达的完成为`DropLate`、端口释放一次）。回归：`ace-core`1327、`ace-source-query`186、合同59、`ace-av-core`184、bindgen 22、调度20、真实管线2，均0失败；`av.rs`格式漂移由基线728行降到714行；警告数与基线相同。
+
+**未处理的发现，登记为债务候选**（`KNOWN-DEBT-AND-RISKS.md`在master工作区有用户未提交改动，未直接写入；merge前须登记）：
+1. 宿主导出`ace_port_complete`缺失——真实provider DLL尚不能从自己线程完成端口（C02范围）。
+2. `ret=unit`未端到端可达（`ResOut`无Unit，bindgen要求`ret i32`）。
+3. `verify.rs`对Deferred型foreign结果没有专门规则（现有校验只是不拒绝）。
+4. 合并编译入口未覆盖source-query路径。
+5. native/A2R无外部事件支持——§9.5的“仅AV”具名缺口，须落规范。
+6. `ctx`写死为0（F4）。
+7. `FACTS_FORMAT`未升版而`FnFact`为`deny_unknown_fields`：旧二进制读新manifest会硬拒绝（F11）。
+8. 取消的completion-export端口墓碑无上界（存量，非本步引入）。
+9. 重放的来源是注册表事件日志（依赖观测开关），不是执行器轨迹。
+10. bindgen里一个有守卫的`unreachable!`（F10）。
+
+**固定组补跑**：`a09ff7119d`上未到达终态的68例，用组内同一nextest配置与过滤表达式单独执行：**68通过/0失败**，耗时2106秒。至此该提交上2310例全部有终态，失败仅基线存量`wave9b_1278`一例。组本身仍为红（1800秒截止＋存量失败）。**注意**：本条的覆盖对象是`a09ff7119d`；其后的`71faf1b63b`改了drain、只读签名与事件调用臂，尚未重跑固定组。
+
+**环境性失败**：`ace-m2-build`的`py_project_1107`三个A2py用例在本轮观察到偶发失败（`python interpreter unavailable`），未在基线重放。
+
+### C01-AV独立复审记录（2026-12-08，范围`e18087b61c..a09ff7119d`）
+
+**方式**：只读复审任务，逐项对照设计76 §8–§10与本计划三份收据；不构建、不运行，通过与否只核对测试是否存在且断言是否成立。**结论：yes-with-follow-ups，尚不能标reviewed**——固定组未出结果、片3未做、下列发现未处理。
+
+**核实为真的部分**（按代码阅读）：无丢唤醒（`complete`持锁插入并通知，`wait_events`在同一互斥量下先查后等）；虚假唤醒不会自旋；事件端口每条 settle路径恰好释放一次，失败的启动被二次cancel是无害空操作；有界墓碑不会淘汰活端口；探针与`c01a-probe`无残留；新增范围内无`todo!`/`dbg!`/`println!`/`#[allow]`；合并入口此前无人以`(Scheduler, Some(provider))`调用，且不会二次脱糖；`FnFact`的32处构造点中除bindgen外全部写`None`，既有manifest字节不变。
+
+**发现**：
+
+| ID | 级别 | 内容 |
+|---|---|---|
+| F1 | major | drain把main退出后仍未决的外部端口置为`Failed("external job cancelled: main finished")`，而用户未提异议、按建议实施的规则是“沿用drain，端口置Closed，等待方得到task closed without replying”。这是一处**未标为待用户知悉的偏离**，与§10.1的opcode偏离不同，我没有把它当偏离提出来 |
+| F2 | major（潜伏） | `source_sig_readonly`没有事件分支：typecheck与HIR定型看到事件函数结果是`I32`，而resolve把调用点定为`Deferred`，两个权威对同一声明不一致。现有用例未踩到 |
+| F3 | minor | “启动status为正数＝启动失败”已实现，但provider作者能读到的文档（`EventStartFn`、bindgen报错文案、设计76 §9.2样例）都没写 |
+| F4 | minor | `ctx`写死为0 |
+| F5 | minor | 事件调用臂把非Panic的拒绝一律写成笼统的“rejected before it started”，丢了具名错误码 |
+| F6 | minor | drain那段的`origin:`字面量缩进错位；收据里“`av.rs`格式漂移与基线相同”一句对此不成立 |
+| F7 | minor | drain之后、teardown之前，迟到的完成仍判`Publish`而非`DropLate`；只经注册表API可观察，对等待方无影响，但与§9.3“之后到达的完成按DropLate丢弃”不完全一致 |
+| F8 | minor | 非调度模块里调用事件函数返回具名`Infra`，但没有用例覆盖 |
+| F9 | nit | 被拒/失败的启动仍把端口id留在`ext`里 |
+| F10 | nit | bindgen里新增了一个有守卫的`unreachable!` |
+| F11 | nit | `FnFact`是`deny_unknown_fields`且`FACTS_FORMAT`未升版：旧二进制读到带`completion`的新manifest会硬拒绝（仅前向兼容） |
+| F12 | nit | 测试里一处跨行的panic字符串 |
+
+**固定组`ace-av`在`a09ff7119d`上的结果（2026-12-08）——整组未通过，不记PASS**：`python scripts/fixed-tests.py ace-av --prepare-only`后`cargo t ace-av`，组exit=1，总耗时2629秒。nextest在1800秒截止被杀（exit 124），执行2242/2310，68例未到达终态；已执行的2242例中失败仅1例：`wave9b_numerics_1278::wave9b_1278_bigint_decimal_stats_linalg_six_backends`（170秒，与C01a时同一例、同一原因，已在基线树上归因为存量）。**本步改动未引入新的失败，但固定组作为门禁仍是红的**：截止超时与该存量失败都不属于本步，本步也没有去修。68个未到达的用例已用同一配置单独补跑，结果另记。
+
+**需在规范沉淀时更新的行**：`m2-host.md:34`（合同仍写`completion-port/1`）与`:222`（完成形态无`complete_event`）；`auto-bindgen/project.md:20-25`（形态与参数域）；`m2-scheduler.md:36-38`（`await`只描述任务应答端口，且须写明仅AV）；`av-rust-provider-coverage.md:124`（B-10）。
+
+**处理计划**：固定组结束后处理F1–F9；F1按用户裁定处理（见下方待决）。F2、F3、F5–F9进片3；F10–F12与F11的版本边界随规范沉淀。
+
+2026-12-08 r12交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=固定组`ace-av`结果→C01-AV片3→独立复审→C01-A2R。
+
+### C01-AV片2c收据（2026-12-08）
+
+**改动**（计划分支）：`ef5ad35e6b`——启动status为**正数**时`await`具名失败（生成shim把panic报告为1；片1只把负数当拒绝，正数会被当作已受理而端口永不完成）；`4638abe79d`——bindgen：`RustCompletion::Event`、宿主通道`EventCtx/EventPort`（`ctx: i64, port: u64`，只允许作为`complete_event`函数的前两个参数、不计入4参上限、对源码不可见）、`form=complete_event`的具名形状校验、启动shim `fn(ctx, port, args: *const i32, argc: u8) -> i32`（argc不符返回-1，panic返回1）、manifest只在Event时写`completion`；`a09ff7119d`——加载器把Event导出绑成`ForeignCallable::Event`，真实管线用例。
+
+**结果**：
+
+| 套件 | 结果 |
+|---|---|
+| `cargo test -p auto-bindgen` | 22通过/0失败（新增4例：正控形状与shim文本、5种域外形状的具名拒绝、宿主通道必须配事件形态、既有manifest字节不变） |
+| `cargo test -p ace-abi --test conformance p1007_event_provider` | 2通过/0失败：真实注解→bindgen→生成shim→rustc cdylib→加载→AV调度执行 |
+| `cargo test -p ace-av --test p1007_event_ports` | 12通过/0失败（新增正数启动status一例） |
+
+**回答了设计76 §10.3的疑问**：注解`symbol=`必须是带点的逻辑符号（如`p1007.refuse.v1`），bindgen的`sanitize_symbol`导出物理名（`p1007_refuse_v1`）；桩表与物理导出名用后者。
+
+**过程中的自身缺陷（均已由测试暴露并修正）**：（1）正数启动status被当作已受理（见上）；（2）修它时新分支一度把status 0也吞掉，12例中多数立即变红；（3）真实DLL用例首版访问冲突——我把加载DLL的`RawLibrary`放在被丢弃的局部里，DLL被卸载后导出地址悬垂，用临时打印定位到“崩在导出内部”后修正；这是测试缺陷，不是产品缺陷；（4）两次写出的测试文件含占位废稿，已删除重写，未进入提交。
+
+**回归**：`ace-abi`过滤`source_foreign`36、`sys973`2、`f0_rich`3、`completion`1、`sdk`1、`rust`16通过；`ace-m2-build`67通过。**未通过/未执行，如实记录**：
+
+- `ace-m2-build`的`p1123_*`两例失败：`prepared.missing: no provider closure at …/target/debug/avrs-tls`——本worktree未跑过该provider的准备步骤，报错发生在进入本步改动之前。**环境性，未在基线上重放**。
+- `ace-abi`的`avrs_stdlib_1114::v01_avrs_core_values_via_rust_provider`观察到1次失败（`open_assembled_rs_stdlib_session`的构建/开会话步骤，provider构建线程panic），随后16次重跑全过。按位置归因于构建步骤，与本步执行路径无关；**观察到一次，未在基线上重放**。
+- 固定组`ace-av`：在`a09ff7119d`上重跑中，结果待记。
+
+**未做**：真实provider从自己线程完成端口（宿主导出`ace_port_complete`，属C02接线）；`ret=unit`；`source_sig_readonly`与`verify.rs`对Deferred结果的专门规则；合并入口对source-query路径的覆盖；native/A2R；规范沉淀；独立review。
+
+2026-12-08 r11交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=C01-AV片2c（bindgen与shim）→片3→固定组→独立复审→C01-A2R。
+
+### C01-AV片2a/2b收据（2026-12-08）
+
+**新发现的现状**：调度源码与foreign源码此前是两个互不相通的编译入口，没有任何公开入口能编译“带task且调用foreign函数”的程序。设计76 §9.4的范围清单漏了这一项，本步补上合并入口`compile_scheduler_source_with_foreign`。
+
+**改动**（计划分支）：`85e1fe392f`——`FnFact.completion`（`Sync/Async/Event`，默认None且None不序列化）、29处既有构造点补`None`、`SourceDecl::is_event`、`source_sig`把事件调用的结果定为`Deferred`；`cf4c7aeb28`——合并编译入口（core `adapter.rs`的`(Scheduler, Some(provider))`分派臂与`resolve_with_sched_foreign_source`）、源码级用例；`39d1b2f412`——设计76 §10.4。
+
+**结果**：`cargo test -p ace-av --test p1007_event_ports` 11通过/0失败，连续3轮一致。新增两例：源码级`let f = p1007_fetch(1001)`/`await f`编译并执行、输出`9`；负控——事件结果不`await`当值用被拒、对普通i32 foreign结果`await`被拒。
+
+**回归**：`ace-core` 1327通过、`ace-source-query` 186、`ace-foreign-contract` 59、`ace-av-core` 184、调度用例19，均0失败。`ace-core`警告与基线逐条相同（26条）；`adapter.rs`格式漂移行数与基线相同（523）。**未跑**：固定组`ace-av`、native/A2R lane、真实DLL provider路径。
+
+**过程中的一次操作失误（已修复，无损失）**：在已提交的干净树上执行`git stash`后`git stash pop`，弹出了仓库里早已存在的他人stash条目（stash跨worktree共享），在4个无关文档（`docs/specs/auto-test-case/*`）上产生冲突标记。已用`git checkout HEAD --`恢复，确认工作树干净、无冲突标记、stash列表4条原样保留。该旧stash的内容未被丢弃或改写。
+
+**未做**：bindgen识别`form=complete_event`与shim转发（`foreign_source`/`m2-build`接线）、`ret=unit`、`source_sig_readonly`与`verify.rs`对Deferred结果的专门规则、合并入口对source-query路径的覆盖、固定组、独立review、规范沉淀。
+
+2026-12-08 r10交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=C01-AV片2（源码层类型与bindgen）→片3→独立复审→C01-A2R。
+
+### C01-AV片1收据（2026-12-08）
+
+**裁定**：AV先行，然后A2R（用户，2026-12-08）；native AC未裁定，不在C01内声称。
+
+**改动**（计划分支）：`890e3b78ca`——`foreign-contract/src/port.rs`（`PortValue::Unit`，`PORT_FORMAT`→`completion-port/2`）、`av-core/src/foreign_exec.rs`（事件端口、`wait_events`/`wake`、重放、有界墓碑、`ForeignCallable::Event`与`start_event`）、`av-core/src/av.rs`（调度循环的外部端口：`ForeignCall`的Event臂、`SchedAwait`先拉取、wake pass刷新、空闲时在注册表上等待、drain与收尾）、`av/tests/p1007_event_ports.rs`＋`p1007_event_cases.rs`（9例）；探针`av_ext_probe.rs`、`c01a_ext_probe.rs`与feature `c01a-probe`已删除。`38cc92f7c3`——设计76 §10。
+
+**对设计76 §3.1的偏差（待用户知悉）**：不新增`__sched_await_port`/`SchedAwaitExternal`/新opcode，外部作业复用“端口＋`await`”。依据：`await`对任何`Deferred`都成立；AV调度lane本就允许调度指令与foreign调用共存（§3.1引用的`admit_sched_unit`拒绝是native lane的行为）；§3.1称空闲的ABC区`0x4C-0x53`实际已全部占用。详见设计76 §10.1。
+
+**结果**（`cargo test -p ace-av --test p1007_event_ports -- --test-threads=1`）：9通过/0失败，连续5轮一致。覆盖：挂起后完成由信号唤醒；完成早于挂起被保留；启动被拒与status完成令`await`具名失败；经`wake`与未经`wake`的取消都能退出；运行结束后迟到`DropLate`；按记录重放一致；重放耗尽为具名`Infra`。每个场景断言端口恰好释放一次。
+
+**默认构建回归**：`cargo test -p ace-av-core --lib` 115通过/0失败（全量库测试）；`cargo test -p ace-av --features test-case-batch -- sched` 19通过/0失败；`cargo test -p ace-foreign-contract`全通过；`cargo check -p ace-av-core`警告与基线相同（3条存量）。**未跑**：固定组`ace-av`（留到C01-AV冻结提交）；native/A2R lane。
+
+**过程中自己引入并纠正的缺陷**：（1）`wake()`初版只让等待重新计时，取消实际仍靠轮询；（2）`cancel`初版直接删端口条目，使2个存量完成端口用例变红（迟到完成从`DropLate`变成`UnknownPort`），已恢复墓碑。两者都由测试暴露，不是推断。
+
+**片1的边界**：用例在MIR层把`ask`替换成`ForeignCall`后执行，未经源码层类型检查；源码里`let f = fetch(1)`的类型仍是`int`，`await f`会被resolve拒绝。`ret=unit`只在合同与注册表支持。未做：源码级可用性（片2）、源码级正负控（片3）、独立review、固定组、规范沉淀。
+
+2026-12-08 r9交接：stage=work（phase C / C01a完成）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 10/24。next=T-C01（范围按设计76 §3.1与§8的设计输入细化后实施）。未独立review、未合并。
+
+### C01开工前核对（2026-12-08，设计76 §9，分支提交f8676ef473）
+
+核对现状时发现设计76 §1的G1证据行有漏：`form=complete_async`已交付（m2-host规范、bindgen、m2-build测试），Auto源码可直接调用。实测其行为是宿主自起worker线程、**执行器线程阻塞等待**（`foreign_exec.rs`的`dispatch_completion`），在多链调度里会让全部链停摆，且调度单元本就拒绝foreign调用。缺口改述为“链挂起而非线程阻塞、provider线程发信号、非i32载荷”，C01定为对`complete_async`的扩展。
+
+已提交评审的材料：`form=complete_event`注解样例（新具名域，不放宽F0；Auto侧沿用`await`）、外部等待与定时器并存的规则（建议：外部挂起时虚拟时钟冻结）、main退出时后台任务外部等待的语义（建议：沿用drain，端口置Closed）。**待用户决定**：native/A2R与AV同一步交付，还是AV先行。C01代码未动。
+
+### C01a探针收据（2026-12-08）
+
+**改动**（计划分支，默认构建不含）：`5491f2c407`——`experimental/ace/crates/av-core/src/av_ext_probe.rs`（探针注册表与钩子）、`av.rs`调度循环5处`#[cfg(feature = "c01a-probe")]`门控钩子（`SchedTables`两个门控字段、`SCHED_ASK`认领、`SCHED_AWAIT`先拉取、wake pass前刷新、空闲分支阻塞）、`av/tests/c01a_ext_probe.rs`（十个用例）、两个crate的feature与test登记；`416393e5d0`——设计76 §8。
+
+**探针模型**：借`ask`作“启动外部作业”、`await`作“挂起”。完成由provider线程送入注册表，每次到达用`ace_foreign_contract::completion_disposition`分类；拉取即释放。阻塞用条件变量，250ms超时仅用于轮询cancel。
+
+**结果**（`cargo test -p ace-av --features c01a-probe --test c01a_ext_probe -- --test-threads=1`）：
+
+| 用例 | 断言要点 |
+|---|---|
+| completion_before_park_is_not_lost | stdout `7`；恢复1、释放1；`blocks=0` |
+| completion_after_park_wakes_exactly_once | stdout `9`；恢复恰好1；第二次投递`DropLate`；超时唤醒0；拉取事件恰1条 |
+| idle_executor_does_not_busy_poll | 700ms挂起，超时唤醒2–3次；总耗时≥700ms |
+| provider_that_never_completes_exits_by_cancel | `Cancelled`；发布0、恢复0、释放1 |
+| cancel_racing_completion_settles_exactly_once | 40轮×5次运行；每轮释放1、恢复≤1；终态Cancelled或Success（5轮合计201/200为Cancelled） |
+| late_after_session_close_is_dropped_or_named | `DropLate`×1、`UnknownPort`×1；恢复数不变、释放仍为1 |
+| three_jobs_reverse_completion_all_resume | stdout `60`；发布3/恢复3/释放3；拉取序1,2,3；轨迹=发布序3,2,1 |
+| recorded_trace_replays_identically_without_blocking | 重放3次stdout与拉取序一致；`blocks=0`、超时唤醒0 |
+| replay_with_a_missing_completion_is_a_named_error | `Infra`含“c01a replay exhausted”；未await的完成保留到收尾释放 |
+| virtual_clock_freezes_across_external_wait | `block vclock=50`与`wake vclock=50`；恢复后`sleep(50)`照常完成 |
+
+**默认构建**：`cargo check -p ace-av-core`警告数与基线相同（3条存量）；`av.rs`的`rustfmt --check`差异行数与基线相同（676行存量）。定向回归：`cargo test -p ace-av-core -- av` 83通过/0失败（7个target，101例被过滤未跑）；`cargo test -p ace-av --features test-case-batch -- sched` 19通过/0失败。
+
+**固定组`ace-av`（默认feature）——未通过，不充PASS**：`python scripts/fixed-tests.py ace-av --prepare-only`后`cargo t ace-av`，组exit=1，总耗时2813秒。nextest在1800秒截止被杀（exit 124），跑到2235/2298，63例未到达；已跑部分仅1例失败：`wave9b_numerics_1278::wave9b_1278_bigint_decimal_stats_linalg_six_backends`（148秒，`generated.rs`编译错误`f64: a2x_runtime::A2xCollElem`不满足）。**归因**：去掉本步全部改动的基线树（35a6079426）上重放同一用例，同样失败（exit 101，同一E0277），属存量；与本步触面（cfg门控的调度循环）无关。63个未到达用例**未执行**，留待C01收尾时在冻结提交上重跑本组。另：第一次组运行与一次`git stash`重叠，结果作废未采用；本收据只记稳定树上的重跑。
+
+**过程中的夹具修正（非执行器缺陷，如实记录）**：调度源码的`main`退出值恒为0，oracle须用stdout；provider线程的第二次投递需显式等待后才能读统计；唤醒延迟须从发布时刻起算而非阻塞时刻；“完成早于挂起”的发布若尚未被await，会保留到收尾才释放（这是期望语义，初版断言写错）。
+
+**本步未做**：独立review；固定组完整通过；持续订阅的有界队列；native/A2R lane上的任何验证（探针仅AV）；三lane一致性。
+
+2026-12-08 r8交接：stage=work（phase C / C01a）；outcome=in_progress；execution_authorized=A＋phase C（可改ACE核心，C01a为不进产品的隔离探针）；merge_authorized=false；Plan保持executing 9/23。next=T-C01a。
+
+2026-12-07 r7交接：stage=design（phase C）；outcome=in_progress；Plan保持executing 8/23。A批8项全部完成（A02为通用基线口径）。用户裁定把五项ACE缺口收回本计划以phase C解决，并确认WSL可继续用于A类原生探针。next=T-C00：起草ACE能力设计文档并提交用户确认；C01–C05与B批在确认前不实施。未合并、未独立review。
+
+2026-12-07 r6交接：stage=work；outcome=in_progress；execution_authorized仍为A-only，merge_authorized=false；Plan保持executing 7/17。B腿因能力缺口停止（见下方B进入门核查），B/T-05/T-06未实施，不进入execution_done/reviewed。next=A02等待用户提供设备/业务信息；B等待下列ACE能力的已审已落主来源与B实施授权。
+
+### 1007-A r6执行收据（2026-12-07）
+
+- 实施树：`D:/autostack/.wt/lang-1007/auto-lang`，branch=plan-1007-dev；原提交394af104d9变基到master `084c51355a`，当前code_commit=`6a5e24ccd7`（基于master 084c51355a）。变更仅 `docs/design/ros2/provider-feasibility.md`（SHA256 `56409d529d36ccea784b5eca47f2ab26d53c0ed550a71f2102fc094bffc299d3`）与 `docs/design/00-intro.md` 一行索引；crates/experimental/stdlib/scripts/根Cargo零diff。未合并、未push。`wt-guard` clean（无reparse point），未删树。设计文档提交前由当前实现者自检，非独立review。
+- 环境复核：WSL Ubuntu22.04.5 x86_64、Humble、`rmw_fastrtps_cpp` 6.2.10、rclrs 0.8.0（Cargo.lock SHA256仍为 `ca005141…4be5`，未新增依赖）；官方示例包已装（demo_nodes 0.20.9、examples_rclcpp/py 0.15.5、action_tutorials 0.20.9、turtlesim 1.4.3）；仍无docker/podman/bwrap/proot/qemu。
+- T-A03完成（原生功能范围）：`native/run_reverse.sh` exit0，Rust原生节点对官方headless对端，独立rclpy oracle观察，`logs/reverse-results.json` SHA256 `a345564ca0cb07e01bdec15a0bec17656b993930e2641b680934022a425e9a6c`。16项=15 pass＋1 observed：Rust客户端→官方`add_two_ints_server`（42/-12/2147483647）；不存在的服务1.5秒内未就绪且未调用；Rust action client→官方py fibonacci（Succeeded、结果[0,1,1,2,3]）与→官方cpp fibonacci；取消官方cpp服务端返回Accept约2ms、终态Cancelled；Rust订阅←官方talker计数连续（Python独立见39个连续计数）；Rust发布→官方cpp listener stdout 5/5；有界队列50条突发/深度2收到16或26条且保留最新；80轮建/销节点（含全部primitive与两种析构顺序）fd 21→21、线程13→13；5次额外context同样不变。
+- T-A03补充（官方客户端→Rust服务端）：`native/run_server.sh` exit0，`logs/server-results.json` SHA256 `8f5e6bef4ef29a2180ba208f18eb96ddcbf76ad0a713401cce50ad70b4e58a7e`。官方`add_two_ints_client`得到5；官方`fibonacci_action_client`收到10条反馈与结果并succeeded；Rust服务端进程外部停止后exit 0。官方带取消的`examples_rclcpp_minimal_action_client` 3次运行均报“Action server not available after waiting”；对照实验显示它对官方cpp/py fibonacci服务端同样报not available（`logs/control-cancel-client.json`），失败在该示例或本机环境而非Rust服务端，具体原因未查；该方向未验证（记为缺口，不充PASS）。
+- T-A03观察（非失败、非已解决）：(a) 进程内发往官方py服务端的首个goal请求在到达该腿的12次运行中有8次无应答，重发后才应答，而服务端日志显示首个goal照样执行——重试会导致重复执行；官方cpp服务端在有记录的至少8次运行中全部首次应答；rclrs无超时/重试。(b) 官方py服务端同步execute阻塞单线程executor：执行中的取消约10.0–10.1秒后才返回GoalTerminated、终态Succeeded；cpp服务端可即时取消。(c) `-r fibonacci:=/x`重映射的py服务端：可用性恒false且goal无应答，根因未定，改用默认名顺序切换。(d) VmRSS 80轮后约28MB→35–37MB，fd/线程不泄漏已核，内存是否泄漏未定。
+- T-A07完成（静态库存）：`native/official_inventory.py` exit0，`logs/official-inventory.json` SHA256 `eff9d396c6ac9ce233070091b816aa4282348d8478f2477c4c7a1c3c38aca16c`。清单内22包全装、86个可执行入口、15个接口取得IDL SHA256；Humble无type hash边车，身份=发行版＋包版本＋IDL SHA256。turtlesim仅库存接口，未启动Qt节点；`turtlesim/srv/Reset`在Humble不存在（清单误列，已更正）；test_msgs未装。
+- T-A08完成（原生有限计量）：`native/run_datapath.sh` exit0，`logs/datapath-results.json` SHA256 `ca274abd9acf5b4abdeaa296b3723f6dc4d6ac291a6932fdefd46515f2f14d1a`。计数分配器量Rust侧≥payload一半的分配；C侧分配为unknown不记0。接收方向每条消息Rust侧payload分配：idiomatic 1.0、Box 1.0、RMW原生0（64KiB/1MiB/4MiB一致，校验和全对）；受控多复制一次负控：idiomatic 2.0、RMW原生1.0，计量增量可见。loan：`rmw::Image`与POD `rmw::Vector3`的`can_loan_messages`均false，borrow/take均Unsupported（`rmw_take.cpp:493`），带loan回调的订阅使spin抛错退出——不支持腿具名fail-closed。发布方向两种构造Rust侧均只有应用暂存缓冲1.00次，C侧转换复制为unknown；发布保真仅64KiB被独立验证，1MiB/4MiB为unknown。序列化/RMW传输复制/队列驻留/延迟均unknown。观察值不倒设阈值。
+- T-A05完成（静态研究范围）：本机仍非NixOS，无容器/虚拟机运行时；`auto-stack/auto-os-distro`匿名访问404、raw被重置，11-12的blob证据本次未复核；本地auto-os main `4abef0ad`不是发行仓，其088软件基线计划仍drafting且无ROS/容器条目；APT候选`ros-humble-ros-base 0.10.0-…20261110`高于本机已装版本，未升级。三种部署候选仍只有静态证据，真实Autonix安装/容器/设备运行留B04/1012。
+- T-A06完成（A交接汇总）：上述来源/命令/反例/结果与缺口汇总于设计文档§8–§11；A02未完成，未核销；分支不作为下游已合入依赖。
+- T-A02保持pending：传感器/数据类型、实际硬件/架构/ROS环境、采集/处理目的与频率/体积/延迟、可用样本、Autonix目标角色均待用户提供。
+- 原红与更正保留：`ros2 run`包装进程被中断后留下官方节点孤儿，三组并存曾造成“反馈三倍/取消异常”的假象——已清理12个孤儿进程，改为直接启动官方可执行并按进程组终止，oracle前置检查发现残留即拒绝运行；更正探针注释里“首条反馈因晚加入丢失”的错误推断（教程每个goal只发长度3/4/5三条，独立订阅者同样如此）；更正清单里的`turtlesim/srv/Reset`；早先未加超时的两次运行在py腿挂到90秒总超时，随后为所有action等待加预算与一次重发计数。历史r2证据文件保持原哈希（`logs/native-results.json`=`79eefa89…`），首轮前向14项当日重放通过且哈希一致（`logs/native-results.replay-2026-12-07.json`）。各次首红日志保留在 `logs/reverse-*-run*` 与 `logs/datapath-*-rust.log`。
+- 口径说明：本批原生探针依本计划r2授权在本机WSL运行，是计划实验而非语言仓测试组用例；2026-11-14“Windows环境不执行Linux/WSL用例”裁定针对固定组/全量回归，本批未运行任何 `cargo t` 组，也未据此判红或充PASS。若该裁定应扩展到计划实验，需用户裁定后改由专用Linux环境重跑。
+- 路径对账：全部输出在scope内（`native/`、`native/src/`、`logs/`、`targets/native`约738MB、`cargo-home`约105MB，均为可删除计划缓存）；未产生仓内log目录、`D:/autostack-build`或其他散落目录；系统临时文件已删。收尾时WSL无残留ROS/探针进程。
+
+### B进入门核查（2026-12-07，只读；B未授权、未实施）
+
+- `v0.6-ACE-M1`=`b923362f47`（2026-11-13）。967/968/969/978落主提交 `d9439e32af`/`2fe30f52f1`/`6fd48b4f1c`/`b8f80afcf` 均为master祖先，但均不在M1 tag内（位于 `v0.6-ACE-M2`=`58a1046b52`）。“tag身份＋已审已落主来源”事实成立，依据是master/M2。
+- 已交付可消费：`use.rs <provider>`前门与`auto-bindgen`自动binding/shim；同步逐调用FFI（标量/借用文本/`{ptr,len}`缓冲/句柄）；逐调用同步回调；完成端口（值仅I32/Status）；`task`/`on`协作调度与`sleep`；可重定位SDK构建。
+- 缺口（B待办，owner不在本计划，禁止在ROS包内旁路）：①外部线程回调进入Auto为具名拒绝；②语言级等待外部事件不存在，调度器对完成端口的消费UNVERIFIED；③可跨语句/跨await保活的大容量只读缓冲视图不存在（现借用逐调用不可逃逸、输出帧在1MiB量级预算内），而A08表明idiomatic表示已占掉一次物化，所需正是该表示；④Linux上使用原生FFI的ACE构建/运行无正式来源（provider装载与宿主facade为`#[cfg(windows)]`，`ac-build`无Linux目标）；⑤ROS2 provider/接口生成面零实现。
+- 依§2 A停止条件，B腿停止；B01/B02/B05/B06/B07/B03/B04与T-05/T-06保持未执行。`v0.6-ACE-M2` tag的存在不改变上述能力缺口。
 
 2026-11-13 r5依赖纠正：stage=new，仅文档；补depends_on四项，A/B任务/AC/范围/既有证据与2/17进度不变。next=A按已授范围继续；B等待M1-TAG、所需正式接口与授权；最终review/merge仍pending。
 
@@ -182,8 +390,38 @@ r2授权：本轮开始A；stage=work，outcome=in_progress，execution_authoriz
 - 证据入口均为scope相对路径：logs/native-results.json SHA256 `79eefa89c9229e4ae287ed36d4f34309ead84248fbd9b708c590f23b3665709d`；logs/rosidl-schema.json SHA256 `e977e5bf7016fec60000932e2be19352bb28f239f925b5a865b1cec49c5d0003`；logs/environment.json、logs/artifact-index.json及attempt1/2原红。原始材料未入git；记录只证明A原生探索，不证明Auto/ACE/正式SDK/产品负载通过。
 - next_responsible_role=当前work实现者继续A。A02等待设备/负载等事实，但用户明确先通用数据路径，不追加阻塞确认；A03反向/资源/队列反例与A05真实部署环境仍pending。A06已有首轮摘要，完整A交接尚未完成。B/T-05/T-06未实施，不进入execution_done/reviewed，不合并、不签章。
 
+### 通用基线（T-A02，2026-12-07用户裁定“先冻结通用基线”）
+
+- 平台：本机WSL Ubuntu22.04.5 x86_64、ROS Humble、`rmw_fastrtps_cpp` 6.2.10、rclrs 0.8.0/ros-env 0.3.0。它是实验环境，不自动进入v0.6支持矩阵。
+- 数据类型：Image（mono8单通道）、PointCloud2（单字段float32点）为已运行的二进制载荷；Imu、LaserScan只有schema研究。
+- 规模：64KiB/1MiB/4MiB图像功能样本；有界队列深度2–4；QoS为best_effort＋keep_last（传感器流）与reliable（请求/结果）。样本规模不是产品限制。
+- 方向：pub/sub、service、action（goal/feedback/result/cancel）、参数、ROS时钟；Rust两端对官方py/cpp headless对端均已运行，turtlesim仅接口库存。
+- 复制目标（结构性，不是性能阈值）：接收窗口内SDK侧额外payload物化以0为目标；已知idiomatic表示为1次、RMW原生表示为0次（§9 T-A08）。loan在本机不支持。
+- 未冻结并留B03：真实传感器与设备、目标架构（x86_64/ARM64）、正式ROS/RMW发行版、采集频率/体积/延迟/吞吐/CPU/RSS预算、可用录制样本、Autonix角色。这些缺项不阻塞C阶段与B01/B02/B05。
+
+### r8用户裁定（2026-12-08，覆盖phase C）
+
+同意C00设计方向，先开始C01a。
+
+1. 同意外部线程只发信号：provider线程向宿主发布完成通知，由Auto执行器在自己的线程恢复任务。一次性完成端口至多交付一次；持续订阅使用有界队列，明确积压时的丢弃与释放规则。
+2. 同意C01a做隔离探针：验收看无丢唤醒、无重复恢复、空闲时无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则，验证同一输入轨迹可重放。若探针表明要重构调度循环，先回报证据和方案，再定C01写入范围。
+3. 接受G4首批只承诺Linux AV：C04在Aunix VM验通无ROS依赖的provider装载与调用；C05在现有WSL/Humble环境验真实ROS provider；Autonix上链接ROS的正式构建、装包与复验交1012，Linux native/A2R缺口逐项登记。
+4. 同意顺序C01a→C01→C03→C02→C04→C05，每步独立复审。C01先用小值验证等待和唤醒；C03验证只读视图跨await保活；C02再接真实provider线程。视图须明确发布成功、拒绝、取消、丢帧、会话关闭、最后一个持有者离开各由谁释放。原生缓冲可保留时测SDK段零额外载荷复制，无法保留时允许一次受计量的owned物化。
+
+本次确认覆盖phase C；B批实施与merge仍按原计划授权。
+
+### r7用户裁定（2026-12-07）
+
+1. A02按通用基线冻结，业务/设备/阈值待补。
+2. A类原生探针允许在本机WSL运行（ROS只装在WSL），既有A批证据有效；前述“口径说明”中的WSL疑问就此关闭。
+3. 五项ACE能力缺口在本计划内以phase C解决；B批在C01–C04已审前不进入。C00是设计闸门：设计文档经用户确认后才实施。
+
 ## 10. 待澄清事项与停止点
 
-用户已确认本机WSL ROS2，并选择传感器采集与数据处理。待补：传感器/数据类型、实际硬件/架构/ROS环境、采集/处理目的及频率/体积/延迟、可用样本/现有节点、Autonix目标角色。A02负责询问与冻结；A03/A04通用功能研究不依赖这些答案。缺实际候选/设备的A05只交有界结论，最终部署/业务预算不冒PASS。
+2026-12-08 r10后：C01-AV片1已提交但源码层尚不可用；设计76 §10.1的“不新增opcode”偏差待用户知悉——若要求保留独立opcode，执行器逻辑可原样移入新指令的执行臂。仍待用户决定的只剩B批实施授权与merge授权（以及是否把native排入C01）。此前记录：C01a未触发“先回报再定C01范围”的停止点（探针未表明需要重构调度循环），C01按r8授权继续；### r9用户裁定（2026-12-08，C01交付顺序）
 
-B未授权且依赖未齐，暂不实施；945–948的M1-TAG门保持。其他计划仍只消费已审已落主来源，A分支即使内部验证绿也不能放行1008–1012。无合并/归档/清理请求，保留唯一worktree与材料scope供继续。
+AV先行，然后做A2R。native AC未裁定：C01不在native上声称，登记为具名缺口。两条规则未提异议，按建议实施。C01拆为C01-AV与C01-A2R两步，各自独立复审（设计76 §9.5）。
+
+仍待用户决定的只剩B批实施授权与merge授权。A02的业务/设备/阈值信息随时可以补充，用于B03替换通用基线。未合并、不归档、不清理实施树与材料scope。
+
+B批待C01–C04已审且用户授权实施后进入（r7）；945–948的M1-TAG门保持。其他计划仍只消费已审已落主来源，A分支即使内部验证绿也不能放行1008–1012。无合并/归档/清理请求，保留唯一worktree与材料scope供继续。

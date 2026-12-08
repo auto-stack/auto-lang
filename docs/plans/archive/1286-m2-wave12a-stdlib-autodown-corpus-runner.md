@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1286
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave12a-stdlib-autodown-corpus-runner
 author: []
@@ -46,12 +46,16 @@ total_steps: 6
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1286/auto-lang`（分支 `plan-1286-dev`）及 `D:/autostack/plan-artifacts/plan-1286/`。
-- [ ] `T-02`: (`work`) 编写 `crates/auto-lang/test/cases/stdlib/stdlib.suite.ad` 与 `pure/smoke.case.ad`。
-- [ ] `T-03`: (`work`) 实现 `experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs` 并注册至 `conformance.rs`。
-- [ ] `T-04`: (`work`) 跑通 `stdlib_autodown_runner_1286`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1286`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1286`。
+- [x] `T-02`: (`work`) 编写 `crates/auto-lang/test/cases/stdlib/stdlib.suite.ad` 与 `pure/smoke.case.ad`。
+- [x] `T-03`: (`work`) 实现 `experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs` 并注册至 `conformance.rs`。
+- [x] `T-04`: (`work`) 跑通 `stdlib_autodown_runner_1286`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1286`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1286`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1286` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review/merge` | 代码提交 `b55f0f2876`（rebase 后 `--ff-only` 合入 `master`）：
+  - `stdlib_autodown_runner_1286`：PASS（`ace.stdlib.pure.smoke` 在 `AV`/`AC PE_BYTES=108032 <= 524288`/`A2R`/`A2PY`/`A2C`/`A2TS` 六端全绿，零 OS DLL）。
+  - `stdlib_matrix_audit_1235`：3/3 PASS（`modules=129`）。
+  - `cargo t ace-stdlib`：PASS。

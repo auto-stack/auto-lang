@@ -1,0 +1,5 @@
+// PLAN-1289 T-02: AV/C stdlib `fsx` contract face (public API record).
+// Sentinels: 0=missing, 1=file, 2=dir, 3=symlink; -2=empty, -7=NUL, -8=OS error, -9=overlong.
+pub spec fn avc_fsx_lstat_kind(path str) int
+pub spec fn avc_fsx_set_readonly(path str, ro int) int
+pub spec fn avc_fsx_hard_link(pair str) int

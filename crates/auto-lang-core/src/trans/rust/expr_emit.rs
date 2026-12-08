@@ -3677,7 +3677,7 @@ impl RustTrans {
                 Ok(())
             }
 
-            Expr::Await { expr } => {
+            Expr::Await { expr, .. } => {
                 // Check if the inner expression is a self-awaited call (like http.post_sync)
                 // that already contains .await internally — if so, skip the outer .await
                 if let Expr::Call(call) = expr.as_ref() {

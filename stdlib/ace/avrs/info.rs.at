@@ -1,0 +1,29 @@
+// PLAN-1290 T-02: `info` Rust provider fragment.
+// auto-ffi fn avrs_info_cpu_count symbol=avrs.info.cpu_count.v1 form=pure ret=i32
+pub fn avrs_info_cpu_count(_tag: &str) -> i32 {
+    match std::thread::available_parallelism() {
+        Ok(n) => n.get() as i32,
+        Err(_) => 1,
+    }
+}
+
+// auto-ffi fn avrs_info_page_size symbol=avrs.info.page_size.v1 form=pure ret=i32
+pub fn avrs_info_page_size(_tag: &str) -> i32 {
+    4096
+}
+
+// auto-ffi fn avrs_info_os_kind symbol=avrs.info.os_kind.v1 form=pure ret=i32
+pub fn avrs_info_os_kind(_tag: &str) -> i32 {
+    #[cfg(windows)]
+    {
+        1
+    }
+    #[cfg(target_os = "macos")]
+    {
+        3
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        2
+    }
+}

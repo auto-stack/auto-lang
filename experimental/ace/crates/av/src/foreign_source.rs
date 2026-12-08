@@ -7,13 +7,13 @@
 //! in-process and runs the checked Auto source through the shared
 //! admitted-foreign front door.
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 use std::path::{Path, PathBuf};
 
 use ace_av_core::abc::encode_abc;
 use ace_av_core::av::{execute_console_foreign, CancelFlag, ExecLimits, ExecTrace};
 use ace_av_core::contract::ExecOutcome;
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub};
 use ace_av_core::foreign_exec::ForeignStubTable;
 use ace_av_core::mir_verify::MirVerifyError;
@@ -90,7 +90,13 @@ fn diag(code: &str, message: impl Into<String>) -> Json {
 }
 
 #[cfg(windows)]
-fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, String> {
+type LibHandle = windows_sys::Win32::Foundation::HMODULE;
+
+#[cfg(all(unix, not(target_env = "musl")))]
+type LibHandle = *mut core::ffi::c_void;
+
+#[cfg(windows)]
+fn load_library(path: &Path) -> Result<LibHandle, String> {
     let wide: Vec<u16> = path
         .to_string_lossy()
         .encode_utf16()
@@ -106,7 +112,7 @@ fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, 
 
 #[cfg(windows)]
 fn export_of(
-    library: windows_sys::Win32::Foundation::HMODULE,
+    library: LibHandle,
     name: &str,
 ) -> Result<unsafe extern "system" fn() -> isize, String> {
     let bytes: Vec<u8> = name.bytes().chain(std::iter::once(0)).collect();
@@ -115,19 +121,73 @@ fn export_of(
 }
 
 #[cfg(windows)]
-fn free_library(library: windows_sys::Win32::Foundation::HMODULE) {
+fn free_library(library: LibHandle) {
     unsafe {
         windows_sys::Win32::Foundation::FreeLibrary(library as _);
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(unix, not(target_env = "musl")))]
+unsafe extern "C" {
+    fn dlopen(filename: *const core::ffi::c_char, flags: core::ffi::c_int) -> *mut core::ffi::c_void;
+    fn dlsym(
+        handle: *mut core::ffi::c_void,
+        symbol: *const core::ffi::c_char,
+    ) -> *mut core::ffi::c_void;
+    fn dlclose(handle: *mut core::ffi::c_void) -> core::ffi::c_int;
+    fn dlerror() -> *const core::ffi::c_char;
+}
+
+#[cfg(all(unix, not(target_env = "musl")))]
+fn load_library(path: &Path) -> Result<LibHandle, String> {
+    use std::ffi::{CStr, CString};
+    use std::os::unix::ffi::OsStrExt;
+    const RTLD_NOW: core::ffi::c_int = 2;
+    const RTLD_GLOBAL: core::ffi::c_int = 0x100;
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| format!("invalid provider path {}", path.display()))?;
+    let library = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
+    if library.is_null() {
+        let err = unsafe {
+            let p = dlerror();
+            if p.is_null() {
+                "unknown dlopen error".to_string()
+            } else {
+                CStr::from_ptr(p).to_string_lossy().into_owned()
+            }
+        };
+        return Err(format!("dlopen failed for {}: {err}", path.display()));
+    }
+    Ok(library)
+}
+
+#[cfg(all(unix, not(target_env = "musl")))]
+fn export_of(library: LibHandle, name: &str) -> Result<*const core::ffi::c_void, String> {
+    use std::ffi::CString;
+    let c_name = CString::new(name).map_err(|_| format!("invalid export `{name}`"))?;
+    let sym = unsafe { dlsym(library, c_name.as_ptr()) };
+    if sym.is_null() {
+        return Err(format!("export `{name}` missing from the provider shared object"));
+    }
+    Ok(sym as *const core::ffi::c_void)
+}
+
+#[cfg(all(unix, not(target_env = "musl")))]
+fn free_library(library: LibHandle) {
+    if !library.is_null() {
+        unsafe {
+            let _ = dlclose(library);
+        }
+    }
+}
+
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn sha256_hex(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read artifact {}: {e}", path.display()))?;
     Ok(ace_core::runtime_contract::sha256_hex(&bytes))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD
@@ -136,7 +196,7 @@ fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
 }
 
 /// Resolve the prepared closure for the declared provider.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 pub fn load_provider(
     spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
@@ -234,11 +294,17 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
             let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
             let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
             let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-            let manual = auto_bindgen::rust_import::to_manual_manifest(
+            let expected = if manifest.target == auto_bindgen::rust_import::F0_LINUX_TARGET {
+                auto_bindgen::rust_import::F0_LINUX_TARGET
+            } else {
+                auto_bindgen::rust_import::F0_TARGET
+            };
+            let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
                 &manifest,
                 "f0-rust-provider/1",
                 &provider_digest,
                 &shim_digest,
+                expected,
             )
             .map_err(|e| diag("foreign.manifest", e))?;
             let rustc_identity = descriptor.rustc_identity.as_deref().ok_or_else(|| {
@@ -251,7 +317,8 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                 .dll
                 .clone()
                 .unwrap_or_else(|| "f0_text_provider.dll".to_string());
-            let lib_name = descriptor
+            #[cfg_attr(not(windows), allow(unused_variables))]
+    let lib_name = descriptor
                 .lib
                 .clone()
                 .unwrap_or_else(|| "f0_text_provider.lib".to_string());
@@ -350,7 +417,8 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                     ),
                 ));
             }
-            let lib_name = descriptor
+            #[cfg_attr(not(windows), allow(unused_variables))]
+    let lib_name = descriptor
                 .lib
                 .clone()
                 .unwrap_or_else(|| format!("{}.lib", descriptor.provider));
@@ -410,20 +478,20 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
     }
 }
 
-/// Prepared providers currently use the Windows DLL loader.
-#[cfg(not(windows))]
+/// Prepared providers require either Windows LoadLibrary or Linux glibc dlopen.
+#[cfg(not(any(windows, all(unix, not(target_env = "musl")))))]
 pub fn load_provider(
     _spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
     Err(diag(
         "foreign.platform",
-        "prepared foreign providers require the Windows DLL loader",
+        "prepared foreign providers require the Windows DLL loader or Linux glibc dlopen",
     ))
 }
 
 /// Derive the Rust provider manifest from the frozen source (pure) and
 /// load the PREPARED cdylib (stamp + sha verified; no compiler here).
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn load_prepared_rust(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -437,14 +505,26 @@ fn load_prepared_rust(
             .map_err(|e| diag("foreign.source", format!("{e}")))?;
     let manifest = auto_bindgen::rust_import::import(&provider_source)
         .map_err(|e| diag("foreign.import", format!("{}: {}", e.code, e.message)))?;
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::rust_import::F0_TARGET
+    } else {
+        auto_bindgen::rust_import::F0_LINUX_TARGET
+    };
+    if manifest.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!("provider target `{}` does not match host `{expected_target}`", manifest.target),
+        ));
+    }
     let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
     let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
     let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-    let manual = auto_bindgen::rust_import::to_manual_manifest(
+    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
         &manifest,
         "f0-rust-provider/1",
         &provider_digest,
         &shim_digest,
+        expected_target,
     )
     .map_err(|e| diag("foreign.manifest", e))?;
     let rustc_identity = descriptor
@@ -455,6 +535,7 @@ fn load_prepared_rust(
         .dll
         .clone()
         .unwrap_or_else(|| "f0_text_provider.dll".to_string());
+    #[cfg_attr(not(windows), allow(unused_variables))]
     let lib_name = descriptor
         .lib
         .clone()
@@ -466,12 +547,16 @@ fn load_prepared_rust(
     let out = root.join("out");
     let stamp_path = out.join(&stamp_name);
     let stamp = format!("{provider_digest}\n{shim_digest}\n{rustc_identity}\n");
+    #[cfg(windows)]
+    let has_import_lib = out.join(&lib_name).is_file();
+    #[cfg(not(windows))]
+    let has_import_lib = true;
     let prepared = stamp_path.is_file()
         && std::fs::read_to_string(&stamp_path)
             .map(|s| s == stamp)
             .unwrap_or(false)
         && out.join(&dll_name).is_file()
-        && out.join(&lib_name).is_file();
+        && has_import_lib;
     if !prepared {
         return Err(diag(
             "foreign.prepared",
@@ -523,17 +608,17 @@ fn load_prepared_rust(
     Ok((admitted, table))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 #[derive(Debug)]
-struct PreparedRustLibrary(windows_sys::Win32::Foundation::HMODULE);
+struct PreparedRustLibrary(LibHandle);
 
-// A LoadLibrary reference may be held and freed on any worker thread.
-#[cfg(windows)]
+// A loaded dynamic library reference may be held and freed on any worker thread.
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 unsafe impl Send for PreparedRustLibrary {}
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 unsafe impl Sync for PreparedRustLibrary {}
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 impl Drop for PreparedRustLibrary {
     fn drop(&mut self) {
         free_library(self.0);
@@ -546,9 +631,9 @@ impl Drop for PreparedRustLibrary {
 /// `library` must be the pinned image built from the checked `manifest` and
 /// its generated C shim. The table must keep that image leased through the
 /// lifetime of every bound entry.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 pub unsafe fn bind_rust_exports(
-    library: windows_sys::Win32::Foundation::HMODULE,
+    library: LibHandle,
     manifest: &auto_bindgen::rust_import::RustProviderManifest,
     manual: &ace_foreign_contract::manual::ManualManifest,
     generation: u64,
@@ -754,7 +839,7 @@ pub unsafe fn bind_rust_exports(
 /// Load a prepared C provider closure (manifest JSON + DLL) and map its
 /// entries onto the AV stub table. The physical param shapes live in the
 /// resource signature; the frozen domain admits the ViewText scalar pair.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn load_prepared_c(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -808,6 +893,25 @@ fn load_prepared_c(
             format!(
                 "prepared C header source hashes to {} but the closure declares {provider_digest}",
                 ace_foreign_contract::blake3_hex(&header_source)
+            ),
+        ));
+    }
+    let header_text = std::str::from_utf8(&header_source)
+        .map_err(|e| diag("foreign.source", format!("header is not utf-8: {e}")))?;
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::c_import::C_TARGET
+    } else {
+        auto_bindgen::c_import::C_LINUX_TARGET
+    };
+    let parsed_header =
+        auto_bindgen::c_import::parse_provider_header_for_target(header_text, expected_target)
+            .map_err(|e| diag("foreign.manifest", format!("{}: {}", e.code, e.message)))?;
+    if parsed_header.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!(
+                "provider target `{}` does not match host `{expected_target}`",
+                parsed_header.target
             ),
         ));
     }
@@ -897,15 +1001,15 @@ fn load_prepared_c(
     Ok((admitted, table))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn diag_wrap(code: &'static str) -> impl Fn(String) -> Json {
     move |message| diag(code, message)
 }
 
 /// The F0 panic-flag export a generated Rust shim always provides.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn bind_rust_panic_flag(
-    library: windows_sys::Win32::Foundation::HMODULE,
+    library: LibHandle,
     table: &mut ForeignStubTable,
 ) -> Result<(), String> {
     let flag_sym = export_of(library, "f0_panic_flag")?;

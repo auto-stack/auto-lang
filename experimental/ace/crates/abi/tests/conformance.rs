@@ -28,6 +28,8 @@ mod f0_load1043;
 mod avrs_stdlib_1114;
 #[path = "cases/avrs_tls_1123.rs"]
 mod avrs_tls_1123;
+#[path = "cases/avrs_l1_1290.rs"]
+mod avrs_l1_1290;
 #[path = "cases/f0_rich.rs"]
 mod f0_rich;
 #[path = "cases/f0_t13.rs"]
@@ -103,3 +105,9 @@ mod project_ffi_avc_avrs_1247;
 #[cfg(windows)]
 #[path = "cases/netpoll_1234.rs"]
 mod netpoll_1234;
+#[cfg(windows)]
+#[path = "cases/stdlib_autodown_ffi_1293.rs"]
+mod stdlib_autodown_ffi_1293;
+#[cfg(windows)]
+#[path = "cases/avc_avrs_l1_practical_1302.rs"]
+mod avc_avrs_l1_practical_1302;

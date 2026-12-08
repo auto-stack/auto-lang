@@ -1,0 +1,23 @@
+# Wave 13-C FFI L1 Parity Specification (`AV/C` 20 modules vs `AV/Rust` 24 modules)
+
+## Case: ace.stdlib.ffi.l1_parity
+id: "ace.stdlib.ffi.l1_parity"
+tags: ["stdlib", "ffi", "wave-13"]
+links: ["PLAN-1291"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.math.abs
+
+fn main() int {
+    return abs(0)
+}
+```
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "bare-metal"
+modules: ["math"]
+covers: ["std.avc.l1_parity", "std.avrs.l1_parity"]

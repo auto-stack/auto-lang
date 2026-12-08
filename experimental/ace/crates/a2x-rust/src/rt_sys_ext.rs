@@ -1443,4 +1443,279 @@ pub fn a2x_dl_close(dlh: i32) -> i32 {
         -10
     }
 }
+
+#[derive(Clone, Copy)]
+struct SqliteProviderFns {
+    open: unsafe extern "C" fn(*const u8, usize) -> i32,
+    close: extern "C" fn(i32) -> i32,
+    exec: unsafe extern "C" fn(i32, *const u8, usize) -> i32,
+    prepare: unsafe extern "C" fn(i32, *const u8, usize) -> i32,
+    bind_int: extern "C" fn(i32, i32, i64) -> i32,
+    bind_text: unsafe extern "C" fn(i32, i32, *const u8, usize) -> i32,
+    bind_null: extern "C" fn(i32, i32) -> i32,
+    step: extern "C" fn(i32) -> i32,
+    column_count: extern "C" fn(i32) -> i32,
+    column_type: extern "C" fn(i32, i32) -> i32,
+    column_int: extern "C" fn(i32, i32) -> i64,
+    column_text: unsafe extern "C" fn(i32, i32, *mut u8, usize) -> i32,
+    reset: extern "C" fn(i32) -> i32,
+    finalize: extern "C" fn(i32) -> i32,
+    last_error: unsafe extern "C" fn(i32, *mut u8, usize) -> i32,
+}
+
+fn sqlite_provider() -> Result<&'static SqliteProviderFns, i32> {
+    static PROVIDER: std::sync::OnceLock<Result<SqliteProviderFns, i32>> = std::sync::OnceLock::new();
+    let res = PROVIDER.get_or_init(|| {
+        #[cfg(windows)]
+        unsafe {
+            let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    if dir.join("stdlib-native.manifest.json").is_file() {
+                        candidates.push(dir.join("ace_std_sqlite.dll"));
+                    }
+                }
+            }
+            if let Some(p) = std::env::var_os("AUTO_STDLIB_NATIVE_DIR").filter(|v| !v.is_empty()) {
+                let ov = std::path::PathBuf::from(p);
+                candidates.push(ov.join("ace_std_sqlite.dll"));
+                candidates.push(
+                    ov.join("stdlib-native")
+                        .join("x86_64-pc-windows-msvc")
+                        .join("ace_std_sqlite.dll"),
+                );
+            } else {
+                if let Some(p) = std::env::var_os("AUTO_ACE_SQLITE_PROVIDER").filter(|v| !v.is_empty()) {
+                    candidates.push(std::path::PathBuf::from(p));
+                }
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Some(dir) = exe.parent() {
+                        let inst_dir = dir
+                            .join("stdlib-native")
+                            .join("x86_64-pc-windows-msvc");
+                        if inst_dir.join("manifest.json").is_file() {
+                            candidates.push(inst_dir.join("ace_std_sqlite.dll"));
+                        }
+                    }
+                }
+            }
+            if candidates.is_empty() {
+                return Err(-99);
+            }
+            let mut found_file = false;
+            for path in candidates {
+                if !path.is_file() {
+                    continue;
+                }
+                found_file = true;
+                let mut w16: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
+                w16.push(0);
+                let h = pio_win::LoadLibraryW(w16.as_ptr());
+                if h == 0 {
+                    continue;
+                }
+                let p_abi = pio_win::GetProcAddress(h, b"ace_sqlite_abi_version\0".as_ptr());
+                if p_abi.is_null() {
+                    return Err(-8);
+                }
+                let abi_fn: extern "C" fn() -> u32 = core::mem::transmute(p_abi);
+                if abi_fn() != 1 {
+                    return Err(-8);
+                }
+                let p_open = pio_win::GetProcAddress(h, b"ace_sqlite_open\0".as_ptr());
+                let p_close = pio_win::GetProcAddress(h, b"ace_sqlite_close\0".as_ptr());
+                let p_exec = pio_win::GetProcAddress(h, b"ace_sqlite_exec\0".as_ptr());
+                let p_prep = pio_win::GetProcAddress(h, b"ace_sqlite_prepare\0".as_ptr());
+                let p_bi = pio_win::GetProcAddress(h, b"ace_sqlite_bind_int\0".as_ptr());
+                let p_bt = pio_win::GetProcAddress(h, b"ace_sqlite_bind_text\0".as_ptr());
+                let p_bn = pio_win::GetProcAddress(h, b"ace_sqlite_bind_null\0".as_ptr());
+                let p_step = pio_win::GetProcAddress(h, b"ace_sqlite_step\0".as_ptr());
+                let p_cc = pio_win::GetProcAddress(h, b"ace_sqlite_column_count\0".as_ptr());
+                let p_ct = pio_win::GetProcAddress(h, b"ace_sqlite_column_type\0".as_ptr());
+                let p_ci = pio_win::GetProcAddress(h, b"ace_sqlite_column_int\0".as_ptr());
+                let p_ctxt = pio_win::GetProcAddress(h, b"ace_sqlite_column_text\0".as_ptr());
+                let p_rst = pio_win::GetProcAddress(h, b"ace_sqlite_reset\0".as_ptr());
+                let p_fin = pio_win::GetProcAddress(h, b"ace_sqlite_finalize\0".as_ptr());
+                let p_err = pio_win::GetProcAddress(h, b"ace_sqlite_last_error\0".as_ptr());
+                if p_open.is_null()
+                    || p_close.is_null()
+                    || p_exec.is_null()
+                    || p_prep.is_null()
+                    || p_bi.is_null()
+                    || p_bt.is_null()
+                    || p_bn.is_null()
+                    || p_step.is_null()
+                    || p_cc.is_null()
+                    || p_ct.is_null()
+                    || p_ci.is_null()
+                    || p_ctxt.is_null()
+                    || p_rst.is_null()
+                    || p_fin.is_null()
+                    || p_err.is_null()
+                {
+                    return Err(-8);
+                }
+                return Ok(SqliteProviderFns {
+                    open: core::mem::transmute(p_open),
+                    close: core::mem::transmute(p_close),
+                    exec: core::mem::transmute(p_exec),
+                    prepare: core::mem::transmute(p_prep),
+                    bind_int: core::mem::transmute(p_bi),
+                    bind_text: core::mem::transmute(p_bt),
+                    bind_null: core::mem::transmute(p_bn),
+                    step: core::mem::transmute(p_step),
+                    column_count: core::mem::transmute(p_cc),
+                    column_type: core::mem::transmute(p_ct),
+                    column_int: core::mem::transmute(p_ci),
+                    column_text: core::mem::transmute(p_ctxt),
+                    reset: core::mem::transmute(p_rst),
+                    finalize: core::mem::transmute(p_fin),
+                    last_error: core::mem::transmute(p_err),
+                });
+            }
+            if found_file {
+                Err(-8)
+            } else {
+                Err(-99)
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            Err(-99)
+        }
+    });
+    res.as_ref().map_err(|&e| e)
+}
+
+pub fn a2x_pio_sqlite_open(path: &str) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (fns.open)(path.as_ptr(), path.len()) }
+}
+
+pub fn a2x_pio_sqlite_close(conn: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.close)(conn)
+}
+
+pub fn a2x_pio_sqlite_exec(conn: i32, sql: &str) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (fns.exec)(conn, sql.as_ptr(), sql.len()) }
+}
+
+pub fn a2x_pio_sqlite_prepare(conn: i32, sql: &str) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (fns.prepare)(conn, sql.as_ptr(), sql.len()) }
+}
+
+pub fn a2x_pio_sqlite_bind_int(stmt: i32, idx: i32, val: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.bind_int)(stmt, idx, val as i64)
+}
+
+pub fn a2x_pio_sqlite_bind_text(val: &str, stmt: i32, idx: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe { (fns.bind_text)(stmt, idx, val.as_ptr(), val.len()) }
+}
+
+pub fn a2x_pio_sqlite_bind_null(stmt: i32, idx: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.bind_null)(stmt, idx)
+}
+
+pub fn a2x_pio_sqlite_step(stmt: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.step)(stmt)
+}
+
+pub fn a2x_pio_sqlite_column_count(stmt: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.column_count)(stmt)
+}
+
+pub fn a2x_pio_sqlite_column_type(stmt: i32, col: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.column_type)(stmt, col)
+}
+
+pub fn a2x_pio_sqlite_column_int(stmt: i32, col: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.column_int)(stmt, col) as i32
+}
+
+pub fn a2x_pio_sqlite_column_text_into(stmt: i32, col: i32, reg: i32, off: i32, cap: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe {
+        let slice = match ext_region_mut(reg, off, cap) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        (fns.column_text)(stmt, col, slice.as_mut_ptr(), slice.len())
+    }
+}
+
+pub fn a2x_pio_sqlite_reset(stmt: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.reset)(stmt)
+}
+
+pub fn a2x_pio_sqlite_finalize(stmt: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    (fns.finalize)(stmt)
+}
+
+pub fn a2x_pio_sqlite_last_error_into(conn: i32, reg: i32, off: i32, cap: i32) -> i32 {
+    let fns = match sqlite_provider() {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    unsafe {
+        let slice = match ext_region_mut(reg, off, cap) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        (fns.last_error)(conn, slice.as_mut_ptr(), slice.len())
+    }
+}
 "#;

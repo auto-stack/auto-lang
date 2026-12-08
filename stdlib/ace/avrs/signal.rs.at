@@ -1,0 +1,22 @@
+// PLAN-1290 T-02: `signal` Rust provider fragment.
+static AVRS_SIGNAL_FLAG: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+// auto-ffi fn avrs_signal_pending symbol=avrs.signal.pending.v1 form=pure ret=i32
+pub fn avrs_signal_pending(_tag: &str) -> i32 {
+    AVRS_SIGNAL_FLAG.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+// auto-ffi fn avrs_signal_raise_soft symbol=avrs.signal.raise_soft.v1 form=pure ret=i32
+pub fn avrs_signal_raise_soft(_tag: &str, sig: i32) -> i32 {
+    if sig <= 0 {
+        return -2;
+    }
+    AVRS_SIGNAL_FLAG.store(sig, std::sync::atomic::Ordering::SeqCst);
+    0
+}
+
+// auto-ffi fn avrs_signal_reset symbol=avrs.signal.reset.v1 form=pure ret=i32
+pub fn avrs_signal_reset(_tag: &str) -> i32 {
+    AVRS_SIGNAL_FLAG.store(0, std::sync::atomic::Ordering::SeqCst);
+    0
+}

@@ -14,7 +14,7 @@
 //!   `Task.spawn("N", cap, inits..)` → `__sched_spawn("N", cap, inits..)`,
 //!   `h.send(m)` → `__sched_send(h, m)`, `h.ask(m)` → `__sched_ask(h, m)`,
 //!   `h.stop()` → `__sched_stop(h)`, `reply(v)` → `__sched_reply(v)`,
-//!   `sleep(ms)` → `__sched_sleep(ms)`, `await f` → `__sched_await(f)`,
+//!   `sleep(ms)` → `__sched_sleep(ms)`, `f.wait` resolves to `__sched_await(f)`,
 //!   `go f(args)` → `__sched_go("f", args...)`.
 //!
 //! The rewrite is purely structural; every type decision (handle types,
@@ -1089,6 +1089,7 @@ fn rewrite_expr(e: &mut Expr, diags: &mut Vec<Diagnostic>) {
             rewrite_expr(rhs, diags);
         }
         ExprKind::Unary { operand, .. } => rewrite_expr(operand, diags),
+        ExprKind::Field { base, .. } => rewrite_expr(base, diags),
         _ => {
             // Other composite kinds carry no scheduler surface today; the
             // resolver rejects stray usage sites by name.

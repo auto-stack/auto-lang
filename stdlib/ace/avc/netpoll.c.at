@@ -1,0 +1,124 @@
+// PLAN-1291 T-02: AV/C `netpoll` C provider fragment (Windows WSAPoll + POSIX poll).
+// --- HEADER ---
+// auto-ffi-c fn avc_netpoll_flag_read form=pure ret=i32
+int avc_netpoll_flag_read(const uint8_t* data, uint64_t len);
+int __avc_netpoll_flag_read_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_netpoll_flag_write form=pure ret=i32
+int avc_netpoll_flag_write(const uint8_t* data, uint64_t len);
+int __avc_netpoll_flag_write_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_netpoll_loopback_ready form=pure ret=i32
+int avc_netpoll_loopback_ready(const uint8_t* data, uint64_t len, int32_t timeout_ms);
+int __avc_netpoll_loopback_ready_impl(const uint8_t* data, uint64_t len, int32_t timeout_ms);
+
+// --- IMPL ---
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#endif
+
+int __avc_netpoll_flag_read_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    return 1;
+}
+
+int __avc_netpoll_flag_write_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    return 2;
+}
+
+int __avc_netpoll_loopback_ready_impl(const uint8_t* data, uint64_t len, int32_t timeout_ms) {
+    (void)data;
+    (void)len;
+    if (timeout_ms < 0) return -2;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -8;
+    SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (srv == INVALID_SOCKET) { WSACleanup(); return -8; }
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = 0;
+    if (bind(srv, (struct sockaddr*)&sa, (int)sizeof(sa)) != 0 || listen(srv, 1) != 0) {
+        closesocket(srv); WSACleanup(); return -8;
+    }
+    int slen = (int)sizeof(sa);
+    if (getsockname(srv, (struct sockaddr*)&sa, &slen) != 0) {
+        closesocket(srv); WSACleanup(); return -8;
+    }
+    SOCKET cli = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (cli == INVALID_SOCKET || connect(cli, (struct sockaddr*)&sa, (int)sizeof(sa)) != 0) {
+        if (cli != INVALID_SOCKET) closesocket(cli);
+        closesocket(srv); WSACleanup(); return -8;
+    }
+    SOCKET acc = accept(srv, NULL, NULL);
+    closesocket(srv);
+    if (acc == INVALID_SOCKET) { closesocket(cli); WSACleanup(); return -8; }
+    const char ch = 'P';
+    if (send(cli, &ch, 1, 0) != 1) {
+        closesocket(acc); closesocket(cli); WSACleanup(); return -8;
+    }
+    WSAPOLLFD prd;
+    prd.fd = acc;
+    prd.events = POLLRDNORM;
+    prd.revents = 0;
+    WSAPOLLFD pwr;
+    pwr.fd = acc;
+    pwr.events = POLLWRNORM;
+    pwr.revents = 0;
+    int mask = 0;
+    if (WSAPoll(&prd, 1, timeout_ms) > 0 && (prd.revents & POLLRDNORM)) mask |= 1;
+    if (WSAPoll(&pwr, 1, timeout_ms) > 0 && (pwr.revents & POLLWRNORM)) mask |= 2;
+    closesocket(acc);
+    closesocket(cli);
+    WSACleanup();
+    return mask;
+#else
+    int srv = socket(AF_INET, SOCK_STREAM, 0);
+    if (srv < 0) return -8;
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = 0;
+    if (bind(srv, (struct sockaddr*)&sa, (socklen_t)sizeof(sa)) != 0 || listen(srv, 1) != 0) {
+        close(srv); return -8;
+    }
+    socklen_t slen = (socklen_t)sizeof(sa);
+    if (getsockname(srv, (struct sockaddr*)&sa, &slen) != 0) { close(srv); return -8; }
+    int cli = socket(AF_INET, SOCK_STREAM, 0);
+    if (cli < 0 || connect(cli, (struct sockaddr*)&sa, (socklen_t)sizeof(sa)) != 0) {
+        if (cli >= 0) close(cli);
+        close(srv); return -8;
+    }
+    int acc = accept(srv, NULL, NULL);
+    close(srv);
+    if (acc < 0) { close(cli); return -8; }
+    const char ch = 'P';
+    if (send(cli, &ch, 1, 0) != 1) { close(acc); close(cli); return -8; }
+    struct pollfd pfd;
+    pfd.fd = acc;
+    pfd.events = POLLIN | POLLOUT;
+    pfd.revents = 0;
+    int prc = poll(&pfd, 1, timeout_ms);
+    int mask = 0;
+    if (prc > 0) {
+        if (pfd.revents & POLLIN) mask |= 1;
+        if (pfd.revents & POLLOUT) mask |= 2;
+    }
+    close(acc);
+    close(cli);
+    return mask;
+#endif
+}

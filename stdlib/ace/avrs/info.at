@@ -1,0 +1,4 @@
+// PLAN-1290 T-02: AV/Rust stdlib `info` contract face.
+pub spec fn avrs_info_cpu_count(tag str) int
+pub spec fn avrs_info_page_size(tag str) int
+pub spec fn avrs_info_os_kind(tag str) int

@@ -94,6 +94,7 @@ pub fn assemble_auto_package_stdlib_inputs(
     let uses_info = mentions("std.info") || mentions("std.sysplat_info");
     let uses_sysx = uses_fsx || uses_info;
     let uses_dl = mentions("std.dl") || mentions("std.sysplat_dl");
+    let uses_sqlite = mentions("std.sqlite") || mentions("std.sysplat_sqlite");
     let uses_any_sys = uses_any_http
         || uses_signal
         || uses_netpoll
@@ -101,6 +102,7 @@ pub fn assemble_auto_package_stdlib_inputs(
         || uses_netx
         || uses_sysx
         || uses_dl
+        || uses_sqlite
         || [
             "std.syscommon",
             "std.sysplat_win",
@@ -274,6 +276,11 @@ pub fn assemble_auto_package_stdlib_inputs(
     }
     if uses_dl {
         for (name, content) in ace_core::source::packages::stdlib_dl_files() {
+            push(&mut out, &name, content);
+        }
+    }
+    if uses_sqlite {
+        for (name, content) in ace_core::source::packages::stdlib_sqlite_files() {
             push(&mut out, &name, content);
         }
     }
@@ -997,6 +1004,11 @@ pub fn assemble_stdlib_sys_inputs(
     }
     if mentions("std.dl") || mentions("std.sysplat_dl") {
         for (name, content) in ace_core::source::packages::stdlib_dl_files() {
+            push(&name, &content);
+        }
+    }
+    if mentions("std.sqlite") || mentions("std.sysplat_sqlite") {
+        for (name, content) in ace_core::source::packages::stdlib_sqlite_files() {
             push(&name, &content);
         }
     }

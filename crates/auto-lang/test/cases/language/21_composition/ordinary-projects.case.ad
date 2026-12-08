@@ -104,7 +104,7 @@ path: "main.at"
 task Q { on { n int -> { reply(n + 1) } } }
 fn get() int {
  let h = Task.spawn("Q", 1)
- let v = await h.ask(41)
+ let v = h.ask(41).wait
  h.stop()
  return v
 }

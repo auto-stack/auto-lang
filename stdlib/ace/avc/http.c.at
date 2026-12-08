@@ -1,0 +1,132 @@
+// PLAN-1291 T-02: AV/C `http` C provider fragment (loopback HTTP/1.1 Server + Client).
+// --- HEADER ---
+// auto-ffi-c fn avc_http_loopback_get_status form=pure ret=i32
+int avc_http_loopback_get_status(const uint8_t* data, uint64_t len);
+int __avc_http_loopback_get_status_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+static DWORD WINAPI avc_http_srv_proc(LPVOID arg) {
+    SOCKET srv = (SOCKET)(uintptr_t)arg;
+    SOCKET acc = accept(srv, NULL, NULL);
+    if (acc != INVALID_SOCKET) {
+        char rbuf[512];
+        recv(acc, rbuf, (int)sizeof(rbuf), 0);
+        const char* resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        send(acc, resp, (int)strlen(resp), 0);
+        closesocket(acc);
+    }
+    return 0;
+}
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
+static void* avc_http_srv_proc(void* arg) {
+    int srv = (int)(intptr_t)arg;
+    int acc = accept(srv, NULL, NULL);
+    if (acc >= 0) {
+        char rbuf[512];
+        ssize_t _r = recv(acc, rbuf, sizeof(rbuf), 0);
+        (void)_r;
+        const char* resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        ssize_t _w = send(acc, resp, strlen(resp), 0);
+        (void)_w;
+        close(acc);
+    }
+    return NULL;
+}
+#endif
+
+static int avc_http_parse_status(const char* resp, int n) {
+    if (n < 12) return -8;
+    if (strncmp(resp, "HTTP/1.", 7) != 0) return -8;
+    const char* sp = strchr(resp, ' ');
+    if (!sp || (int)(sp - resp) + 4 > n) return -8;
+    if (sp[1] < '0' || sp[1] > '9' || sp[2] < '0' || sp[2] > '9' || sp[3] < '0' || sp[3] > '9') return -8;
+    return (sp[1] - '0') * 100 + (sp[2] - '0') * 10 + (sp[3] - '0');
+}
+
+int __avc_http_loopback_get_status_impl(const uint8_t* data, uint64_t len) {
+    char path[1024];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -8;
+    SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (srv == INVALID_SOCKET) { WSACleanup(); return -8; }
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = 0;
+    if (bind(srv, (struct sockaddr*)&sa, (int)sizeof(sa)) != 0 || listen(srv, 1) != 0) {
+        closesocket(srv); WSACleanup(); return -8;
+    }
+    int slen = (int)sizeof(sa);
+    if (getsockname(srv, (struct sockaddr*)&sa, &slen) != 0) {
+        closesocket(srv); WSACleanup(); return -8;
+    }
+    HANDLE th = CreateThread(NULL, 0, avc_http_srv_proc, (LPVOID)(uintptr_t)srv, 0, NULL);
+    if (!th) { closesocket(srv); WSACleanup(); return -8; }
+    SOCKET cli = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (cli == INVALID_SOCKET || connect(cli, (struct sockaddr*)&sa, (int)sizeof(sa)) != 0) {
+        if (cli != INVALID_SOCKET) closesocket(cli);
+        closesocket(srv);
+        WaitForSingleObject(th, 2000);
+        CloseHandle(th);
+        WSACleanup();
+        return -8;
+    }
+    char req[1280];
+    int req_len = snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", path);
+    send(cli, req, req_len, 0);
+    char resp[512];
+    int rn = recv(cli, resp, (int)sizeof(resp) - 1, 0);
+    closesocket(cli);
+    WaitForSingleObject(th, 2000);
+    CloseHandle(th);
+    closesocket(srv);
+    WSACleanup();
+    if (rn <= 0) return -8;
+    resp[rn] = '\0';
+    return avc_http_parse_status(resp, rn);
+#else
+    int srv = socket(AF_INET, SOCK_STREAM, 0);
+    if (srv < 0) return -8;
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = 0;
+    if (bind(srv, (struct sockaddr*)&sa, (socklen_t)sizeof(sa)) != 0 || listen(srv, 1) != 0) {
+        close(srv); return -8;
+    }
+    socklen_t slen = (socklen_t)sizeof(sa);
+    if (getsockname(srv, (struct sockaddr*)&sa, &slen) != 0) { close(srv); return -8; }
+    pthread_t th;
+    if (pthread_create(&th, NULL, avc_http_srv_proc, (void*)(intptr_t)srv) != 0) { close(srv); return -8; }
+    int cli = socket(AF_INET, SOCK_STREAM, 0);
+    if (cli < 0 || connect(cli, (struct sockaddr*)&sa, (socklen_t)sizeof(sa)) != 0) {
+        if (cli >= 0) close(cli);
+        close(srv); pthread_join(th, NULL); return -8;
+    }
+    char req[1280];
+    int req_len = snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", path);
+    ssize_t _s = send(cli, req, (size_t)req_len, 0);
+    (void)_s;
+    char resp[512];
+    int rn = (int)recv(cli, resp, sizeof(resp) - 1, 0);
+    close(cli);
+    pthread_join(th, NULL);
+    close(srv);
+    if (rn <= 0) return -8;
+    resp[rn] = '\0';
+    return avc_http_parse_status(resp, rn);
+#endif
+}

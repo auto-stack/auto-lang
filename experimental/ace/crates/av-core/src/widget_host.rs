@@ -22,6 +22,7 @@ enum ParamKind {
     Text,
     I32,
     F32,
+    Bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +51,11 @@ const P_TEXT_I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32];
 const P_TEXT_2I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32, ParamKind::I32];
 const P_TEXT_2I32_TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::I32, ParamKind::I32, ParamKind::Text];
 const P_2TEXT_F32: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::F32];
+const P_2TEXT_I32_2TEXT_BOOL: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::Text, ParamKind::Text, ParamKind::Bool];
+const P_3TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::Text];
+const P_4TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::Text, ParamKind::Text];
+const P_3TEXT_2I32: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::I32];
+const P_2TEXT_I32_BOOL: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::I32, ParamKind::Bool];
 const P_I32: &[ParamKind] = &[ParamKind::I32];
 
 const SPECS: &[WidgetHostSpec] = &[
@@ -74,6 +80,26 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.editor.set-cursor.v1", category: CATEGORY_EDITOR, params: P_TEXT_2I32, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.editor.find.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.diff.snapshots.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-outline.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-state.v1", category: CATEGORY_EDITOR, params: P_EMPTY, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-action.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-diff-catalog.v1", category: CATEGORY_EDITOR, params: P_EMPTY, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-diff.v1", category: CATEGORY_EDITOR, params: P_2TEXT_I32_2TEXT_BOOL, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-tab-open.v1", category: CATEGORY_EDITOR, params: P_3TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-tab-event.v1", category: CATEGORY_EDITOR, params: P_3TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-tab-close.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-tab-view.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-task-catalog.v1", category: CATEGORY_EDITOR, params: P_EMPTY, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-task-run.v1", category: CATEGORY_EDITOR, params: P_4TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-task-poll.v1", category: CATEGORY_EDITOR, params: P_TEXT_I32, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-task-cancel.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-syntax-viewport.v1", category: CATEGORY_EDITOR, params: P_TEXT_2I32_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-folding.v1", category: CATEGORY_EDITOR, params: P_TEXT_2I32, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-decorations.v1", category: CATEGORY_EDITOR, params: P_TEXT_2I32, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-lsp-symbols.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-lsp-navigate.v1", category: CATEGORY_EDITOR, params: P_3TEXT_2I32, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-lsp-format.v1", category: CATEGORY_EDITOR, params: P_2TEXT_I32_BOOL, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.ape-doc-event.v1", category: CATEGORY_EDITOR, params: P_3TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.scroll.to.v1", category: CATEGORY_HOST, params: P_2TEXT_F32, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.shell.add-recent.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.clipboard.set-text.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Bool },
@@ -142,6 +168,7 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
                 ParamKind::Text => matches!(ty, Some(MirType::Str | MirType::StrView)),
                 ParamKind::I32 => ty == Some(&MirType::I32),
                 ParamKind::F32 => ty == Some(&MirType::F32),
+                ParamKind::Bool => ty == Some(&MirType::Bool),
             }
         });
         let result_ty = module.types.get(sig.result as usize);
@@ -207,6 +234,66 @@ pub trait WidgetHostProvider: Send {
     }
     fn diff_snapshots(&mut self, _key_a: &str, _key_b: &str) -> Result<String, HostError> {
         Err(HostError::Io("auto.widget.diff.snapshots.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_outline(&mut self, _key: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-outline.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_state(&mut self) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-state.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_action(&mut self, _action_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-action.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_diff_catalog(&mut self) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-diff-catalog.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_diff(&mut self, _path_a: &str, _path_b: &str, _ctx: i32, _provider_id: &str, _filter_id: &str, _hide_unimportant: bool) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-diff.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_tab_open(&mut self, _plugin_id: &str, _tab_type: &str, _init_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-tab-open.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_tab_event(&mut self, _tab_id: &str, _action: &str, _payload_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-tab-event.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_tab_close(&mut self, _tab_id: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-tab-close.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_tab_view(&mut self, _tab_id: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-tab-view.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_task_catalog(&mut self) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-task-catalog.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_task_run(&mut self, _plugin_id: &str, _task_id: &str, _args_json: &str, _workspace_root: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-task-run.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_task_poll(&mut self, _run_id: &str, _since_seq: i32) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-task-poll.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_task_cancel(&mut self, _run_id: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-task-cancel.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_syntax_viewport(&mut self, _key: &str, _start_line: i32, _end_line: i32, _carry_state: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-syntax-viewport.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_folding(&mut self, _key: &str, _start_line: i32, _end_line: i32) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-folding.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_decorations(&mut self, _key: &str, _start_line: i32, _end_line: i32) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-decorations.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_lsp_symbols(&mut self, _key: &str, _file_path: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-lsp-symbols.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_lsp_navigate(&mut self, _key: &str, _file_path: &str, _mode: &str, _line: i32, _col: i32) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-lsp-navigate.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_lsp_format(&mut self, _key: &str, _file_path: &str, _tab_size: i32, _insert_spaces: bool) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-lsp-format.v1: unsupported by this host provider".into()))
+    }
+    fn editor_ape_doc_event(&mut self, _key: &str, _kind: &str, _file_path: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.ape-doc-event.v1: unsupported by this host provider".into()))
     }
     fn scroll_to(&mut self, _handle: &str, _axis: &str, _offset: f32) -> Result<bool, HostError> {
         Err(HostError::Io("auto.widget.scroll.to.v1: unsupported by this host provider".into()))
@@ -308,6 +395,16 @@ fn float_arg(val: &Value, op: &str) -> Result<f32, HostError> {
         Value::F32(n) => Ok(*n),
         other => Err(HostError::Io(format!(
             "{op}: expected float argument, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn bool_arg(val: &Value, op: &str) -> Result<bool, HostError> {
+    match val {
+        Value::Bool(b) => Ok(*b),
+        other => Err(HostError::Io(format!(
+            "{op}: expected bool argument, got {}",
             other.type_name()
         ))),
     }
@@ -428,6 +525,119 @@ pub fn dispatch(
             let ka = text_str(a, symbol)?;
             let kb = text_str(b, symbol)?;
             guard.diff_snapshots(&ka, &kb).map(owned_str)
+        }
+        "auto.widget.editor.ape-outline.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_ape_outline(&key).map(owned_str)
+        }
+        "auto.widget.editor.ape-state.v1" => guard.editor_ape_state().map(owned_str),
+        "auto.widget.editor.ape-action.v1" => {
+            let act = text_str(args.first().ok_or_else(|| HostError::Io("missing action_json".into()))?, symbol)?;
+            guard.editor_ape_action(&act).map(owned_str)
+        }
+        "auto.widget.editor.ape-diff-catalog.v1" => guard.editor_ape_diff_catalog().map(owned_str),
+        "auto.widget.editor.ape-diff.v1" => {
+            let [pa, pb, ctx, pid, fid, hide] = args else { return Err(HostError::Io("expected (path_a, path_b, ctx, provider_id, filter_id, hide_unimportant)".into())); };
+            let path_a = text_str(pa, symbol)?;
+            let path_b = text_str(pb, symbol)?;
+            let c = int_arg(ctx, symbol)?;
+            let provider_id = text_str(pid, symbol)?;
+            let filter_id = text_str(fid, symbol)?;
+            let hide_unimportant = bool_arg(hide, symbol)?;
+            guard.editor_ape_diff(&path_a, &path_b, c, &provider_id, &filter_id, hide_unimportant).map(owned_str)
+        }
+        "auto.widget.editor.ape-tab-open.v1" => {
+            let [pid, tt, ij] = args else { return Err(HostError::Io("expected (plugin_id, tab_type, init_json)".into())); };
+            let plugin_id = text_str(pid, symbol)?;
+            let tab_type = text_str(tt, symbol)?;
+            let init_json = text_str(ij, symbol)?;
+            guard.editor_ape_tab_open(&plugin_id, &tab_type, &init_json).map(owned_str)
+        }
+        "auto.widget.editor.ape-tab-event.v1" => {
+            let [tid, act, pj] = args else { return Err(HostError::Io("expected (tab_id, action, payload_json)".into())); };
+            let tab_id = text_str(tid, symbol)?;
+            let action = text_str(act, symbol)?;
+            let payload_json = text_str(pj, symbol)?;
+            guard.editor_ape_tab_event(&tab_id, &action, &payload_json).map(owned_str)
+        }
+        "auto.widget.editor.ape-tab-close.v1" => {
+            let tid = text_str(args.first().ok_or_else(|| HostError::Io("missing tab_id".into()))?, symbol)?;
+            guard.editor_ape_tab_close(&tid).map(owned_str)
+        }
+        "auto.widget.editor.ape-tab-view.v1" => {
+            let tid = text_str(args.first().ok_or_else(|| HostError::Io("missing tab_id".into()))?, symbol)?;
+            guard.editor_ape_tab_view(&tid).map(owned_str)
+        }
+        "auto.widget.editor.ape-task-catalog.v1" => guard.editor_ape_task_catalog().map(owned_str),
+        "auto.widget.editor.ape-task-run.v1" => {
+            let [pid, tid, aj, ws] = args else { return Err(HostError::Io("expected (plugin_id, task_id, args_json, workspace_root)".into())); };
+            let plugin_id = text_str(pid, symbol)?;
+            let task_id = text_str(tid, symbol)?;
+            let args_json = text_str(aj, symbol)?;
+            let workspace_root = text_str(ws, symbol)?;
+            guard.editor_ape_task_run(&plugin_id, &task_id, &args_json, &workspace_root).map(owned_str)
+        }
+        "auto.widget.editor.ape-task-poll.v1" => {
+            let [rid, seq] = args else { return Err(HostError::Io("expected (run_id, since_seq)".into())); };
+            let run_id = text_str(rid, symbol)?;
+            let since_seq = int_arg(seq, symbol)?;
+            guard.editor_ape_task_poll(&run_id, since_seq).map(owned_str)
+        }
+        "auto.widget.editor.ape-task-cancel.v1" => {
+            let rid = text_str(args.first().ok_or_else(|| HostError::Io("missing run_id".into()))?, symbol)?;
+            guard.editor_ape_task_cancel(&rid).map(owned_str)
+        }
+        "auto.widget.editor.ape-syntax-viewport.v1" => {
+            let [k, s, e, cs] = args else { return Err(HostError::Io("expected (key, start_line, end_line, carry_state)".into())); };
+            let key = text_str(k, symbol)?;
+            let start_line = int_arg(s, symbol)?;
+            let end_line = int_arg(e, symbol)?;
+            let carry_state = text_str(cs, symbol)?;
+            guard.editor_ape_syntax_viewport(&key, start_line, end_line, &carry_state).map(owned_str)
+        }
+        "auto.widget.editor.ape-folding.v1" => {
+            let [k, s, e] = args else { return Err(HostError::Io("expected (key, start_line, end_line)".into())); };
+            let key = text_str(k, symbol)?;
+            let start_line = int_arg(s, symbol)?;
+            let end_line = int_arg(e, symbol)?;
+            guard.editor_ape_folding(&key, start_line, end_line).map(owned_str)
+        }
+        "auto.widget.editor.ape-decorations.v1" => {
+            let [k, s, e] = args else { return Err(HostError::Io("expected (key, start_line, end_line)".into())); };
+            let key = text_str(k, symbol)?;
+            let start_line = int_arg(s, symbol)?;
+            let end_line = int_arg(e, symbol)?;
+            guard.editor_ape_decorations(&key, start_line, end_line).map(owned_str)
+        }
+        "auto.widget.editor.ape-lsp-symbols.v1" => {
+            let [k, fp] = args else { return Err(HostError::Io("expected (key, file_path)".into())); };
+            let key = text_str(k, symbol)?;
+            let file_path = text_str(fp, symbol)?;
+            guard.editor_ape_lsp_symbols(&key, &file_path).map(owned_str)
+        }
+        "auto.widget.editor.ape-lsp-navigate.v1" => {
+            let [k, fp, m, l, c] = args else { return Err(HostError::Io("expected (key, file_path, mode, line, col)".into())); };
+            let key = text_str(k, symbol)?;
+            let file_path = text_str(fp, symbol)?;
+            let mode = text_str(m, symbol)?;
+            let line = int_arg(l, symbol)?;
+            let col = int_arg(c, symbol)?;
+            guard.editor_ape_lsp_navigate(&key, &file_path, &mode, line, col).map(owned_str)
+        }
+        "auto.widget.editor.ape-lsp-format.v1" => {
+            let [k, fp, ts, ins] = args else { return Err(HostError::Io("expected (key, file_path, tab_size, insert_spaces)".into())); };
+            let key = text_str(k, symbol)?;
+            let file_path = text_str(fp, symbol)?;
+            let tab_size = int_arg(ts, symbol)?;
+            let insert_spaces = bool_arg(ins, symbol)?;
+            guard.editor_ape_lsp_format(&key, &file_path, tab_size, insert_spaces).map(owned_str)
+        }
+        "auto.widget.editor.ape-doc-event.v1" => {
+            let [k, kd, fp] = args else { return Err(HostError::Io("expected (key, kind, file_path)".into())); };
+            let key = text_str(k, symbol)?;
+            let kind = text_str(kd, symbol)?;
+            let file_path = text_str(fp, symbol)?;
+            guard.editor_ape_doc_event(&key, &kind, &file_path).map(owned_str)
         }
         "auto.widget.scroll.to.v1" => {
             let [h, a, o] = args else { return Err(HostError::Io("expected (handle, axis, offset)".into())); };

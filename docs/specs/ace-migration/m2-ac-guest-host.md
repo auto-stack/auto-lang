@@ -1,7 +1,7 @@
 # ace-migration: m2-ac-guest-host — Node 桌面桥的 AC 宿主臂
 
 > Status: active（2026-11-29 PLAN-1097 T-02 交付，PLAN-1161 范围；Design 63 阶段 2；
-> 2026-12-01 PLAN-1172 增补 §8 宿主服务与异步派发；PLAN-1173 增补 §8.4 页面派生 `.await` 接线与后端会话）。
+> 2026-12-01 PLAN-1172 增补 §8 宿主服务与异步派发；PLAN-1173 增补 §8.4 页面派生 `.wait` 接线与后端会话）。
 > 同一份 Node 源在同一个 Iced 窗口里由 **AC 机器码**执行计数类业务：窗口、会话、代际、
 > UI 提交与证据记录沿用 980/981 已交的宿主面，AV 臂本身不改。本文只记录已实现并有回归
 > 绑定的事实；§7 列明未交项。
@@ -164,22 +164,22 @@ provider 与授予集。
 `Init` 消息、显式 `await` 与文本 helper 的两级传播、无服务模块不变）。
 全量普查（装载+init）：84 → 86/107，新增 `widgets/code-editor`、`ui/032-handler-async-probe`，零回退。
 
-### 8.4 受检页面派生 `.await` 接线与 `back.api` 复用边界（PLAN-1173）
+### 8.4 受检页面派生 `.wait` 接线与 `back.api` 复用边界（PLAN-1173）
 
-- **显式 `.await` 跨包派生**：`ace_back_api` 为所有 `use back.api` 端点生成单层延迟返回 `~T`（`VT::Deferred`）。在 AGE 包面（`SourceProfile::AgePackage`），handler 内的显式 `.await` 同时支持赋值/值位（`.cards = all_cards().await`、`let s = open_file(...).await`）与裸语句位（`create_card(...).await`）：`cst/project.rs::project_handler_call` 将 `ExprKind::Await(Call { .. })` 投影为 `ComponentStmt::Effect`（不落 `body_foreign`），`age_component.rs` 的表达式遍历统一穿透 `ExprKind::Await`。
-- **遗失 `.await` 的前门拒绝**：在 `age_future` 面上，赋值位遗漏 `.await` 报 `source.type-mismatch`（`found future`；如 `031-image` 的 `let session = open_file(...); .session_id = session` 因 `wrap_owned_transfer` 自动包 `.clone()` 报 `no builtin method clone on receiver type future`），裸语句位丢弃未等待的 `~T` 报 `source.age.await`（`resolve.rs` 不再静默丢弃），对非 `~T` 值写 `.await` 报 `source.age.await`。
-- **Store 准备与 `Str` 辅助函数错误传播**：AutoUI `ace_source_prep::clone_store_handler_field_reads` 为 `.str` 字段实参补 `.clone()` 时保留 `)` 后的尾缀（如 `.await`）；`ace-native` stateful 车道 `emit_checked_call_inner` 对无前置 `status_channel` 的 `Str`/`StrView` 返回值调用方同样检查 `results[1] < 0`，确保 `~Str` 辅助函数的宿主/trap 负状态传播并回滚，不再静默吞错。
+- **显式 `.wait` 跨包派生**：`ace_back_api` 为所有 `use back.api` 端点生成单层延迟返回 `~T`（`VT::Deferred`）。在 AGE 包面（`SourceProfile::AgePackage`），handler 内的显式 `.wait` 同时支持赋值/值位（`.cards = all_cards().wait`、`let s = open_file(...).wait`）与裸语句位（`create_card(...).wait`）：`cst/project.rs::project_handler_call` 将带等待成员的普通函数调用投影为 `ComponentStmt::Effect`（不落 `body_foreign`），`age_component.rs` 的表达式遍历继续检查该调用的实参与效果。
+- **遗失 `.wait` 的前门拒绝**：在 `age_future` 面上，赋值位遗漏 `.wait` 报 `source.type-mismatch`（`found future`；如 `031-image` 的 `let session = open_file(...); .session_id = session` 因 `wrap_owned_transfer` 自动包 `.clone()` 报 `no builtin method clone on receiver type future`），裸语句位丢弃未等待的 `~T` 报 `source.age.await`（`resolve.rs` 不再静默丢弃），对非 `~T` 值写 `.wait` 报 `source.age.await`。
+- **Store 准备与 `Str` 辅助函数错误传播**：AutoUI `ace_source_prep::clone_store_handler_field_reads` 为 `.str` 字段实参补 `.clone()` 时保留 `)` 后的尾缀（如 `.wait`）；`ace-native` stateful 车道 `emit_checked_call_inner` 对无前置 `status_channel` 的 `Str`/`StrView` 返回值调用方同样检查 `results[1] < 0`，确保 `~Str` 辅助函数的宿主/trap 负状态传播并回滚，不再静默吞错。
 - **AC 进程内受检后端**：`NodeDesktopBridge::load_front_package` 在 merged 拓扑下同时支持 `BridgeEngine::Ac`，经 `AcGuestEngine::set_app_backend` → `UiAcHostProvider::set_app_backend` 将进程内 `FileBackendSession` 挂到共享 `UiHttpProvider`，复用 1172 的日志、挂起/重放、超时与关窗取消契约。
 - **回归绑定**：`ace-core::plan1173_page_await_wiring`（5 例）、`ace-native::acmod_host_lane::a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt`、`auto-ui-runtime::ace_source_prep::plan1173_clone_store_field_reads_preserves_trailing_await`、`auto-ui-runtime::ace_node_desktop_ac_http::a_back_api_package_page_awaits_through_the_ac_host_and_drops_late_replies_after_close`。原页 `031-image-viewer` 在 AC 入口 `exit=0`（`engine=ac`、`errors=[]`）；`015`/`019`/`022`/`023` 均越过 `found future` 首错，后续卡点为非 await 面（`D-1173-02`～`04`）。
 
 ### 8.5 W2 剩余原页边界与验收（PLAN-1225）
 
-- **多段 `.await` 与 `auto_val::Node` JSON 序列化（`015-notes` / `D-1173-01`）**：
+- **多段 `.wait` 与 `auto_val::Node` JSON 序列化（`015-notes` / `D-1173-01`）**：
   - `auto-lang-core/src/vm/ffi/http_server/value_json.rs::heap_object_to_json` 补齐 `auto_val::Node`（`CREATE_NODE` 结构体/类型字面量）分支，按 `node.props_iter()` 递归序列化为 JSON 对象（消除 `GET /api/notes` 返回 `[null, ...]` 导致的 `-1019 DYN_TYPE` 与 `POST /api/notes` 返回 HTTP 500 导致的 `-1103 ac.host.denied`）。
   - `auto-ui-runtime/src/ui/ace_back_api.rs::JsonDecoder::decode` 移除 `JsonType::List(inner)` 上对 `Int | Bool | Text` 的排除守卫，使 `[]str`（如 `Note.tags`）逐元素解码；`ace_source_prep.rs::copy_reused_list_stores` 与 `rewrite_compound_blocks` 在重写块时保留首尾换行（确保 `tag_input.at` 解析）；`back_proxy/native_files.rs` 在非 2xx 应答错误中保留 UTF-8 body 诊断。
 - **Epoch 内临时字符串即时释放与跨 epoch 延后释放（`028-launcher` / `D-1097-17`）**：
   - `text-runtime/src/epoch.rs` 新增 `is_epoch_local(ptr)`（`e.id > EPOCH_START_ID`）：在活动 epoch 内分配的临时字符串不可能存在于 pre-epoch 快照中，`owned_free` 直接走 `release_locked` 即时释放，不再占满 `H_QCAP` 延后释放队列；pre-epoch 分配仍走 `defer_free`，超限依然返回 `-31 ERR_QUEUE_FULL` 并完整回滚。
 - **`try { ... } catch { ... }` 内 self-handler 跨 unwind 状态快照（`029-photo-gallery` / `D-1177-01`）**：
   - `ace-core/src/source/age_package/widget_runtime.rs::expand_store_call_markers` 在 `Stmt::Try` 主体传 `preserve_on_unwind = true`，在 `CtorNamed` 打包前用 `Stmt::Let` 快照组件状态槽与出站队列；`resolve.rs::is_age_state_slot` 覆盖 `age_component::outbound::{FIELD, FOCUS_FIELD, NAVIGATION_FIELD}`，由既有克隆规则在只读处克隆拥有槽位、拷贝标量，避免异常 unwind 边触发 `mir.use-after-move`；用户局部变量不快照，仍受 `source.move-required` / `mir.use-after-move` 严格拒绝。
-- **原页与回归绑定**：四页原工程真窗（`AUTO_UI_ENGINE=ac`）全部 `exit 0`、`errors=[]`、`frames_rendered>=43`（`015-notes` 6→7 笔记、`028-launcher` 12 启动项、`029-photo-gallery` 7 张真实 PNG、`widgets/code-editor` 去重 `.CursorMoved` 后游标/编辑脚本通过）。回归：`auto-lang-core::value_json`、`ace-core::plan1216_wave4c`、`ace-native::acmod_package_lane`（16/16）、`ace-native::acmod_json_lane`（12/12）、`auto-ui-runtime::ace_node_desktop_ac_host`（12/12）、`ace_node_desktop_ac_http`（多 `.await` + `015-notes` 往返）。
+- **原页与回归绑定**：四页原工程真窗（`AUTO_UI_ENGINE=ac`）全部 `exit 0`、`errors=[]`、`frames_rendered>=43`（`015-notes` 6→7 笔记、`028-launcher` 12 启动项、`029-photo-gallery` 7 张真实 PNG、`widgets/code-editor` 去重 `.CursorMoved` 后游标/编辑脚本通过）。回归：`auto-lang-core::value_json`、`ace-core::plan1216_wave4c`、`ace-native::acmod_package_lane`（16/16）、`ace-native::acmod_json_lane`（12/12）、`auto-ui-runtime::ace_node_desktop_ac_host`（12/12）、`ace_node_desktop_ac_http`（多 `.wait` + `015-notes` 往返）。
 

@@ -6,7 +6,7 @@ author: [Antigravity]
 created_at: 2026-12-07
 updated_at: 2026-12-07
 plan_revision: 2
-depends_on: [PLAN-1275, PLAN-1252, PLAN-1143, PLAN-1276, PLAN-1273]
+depends_on: [PLAN-1275, PLAN-1252, PLAN-1143, PLAN-1276, PLAN-1273, PLAN-1297]
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: [GOAL-002, GOAL-008]
@@ -22,7 +22,7 @@ total_steps: 7
 
 2026-12-07 r2（用户裁定）。明确与 `PLAN-1275` 的分工：本计划在在途计划（`1252`/`1143`/`1273`/`1279`）合入后，除 `experimental/` 扶正外，一并承担：①将所有依赖旧 VM/Trans 的测试用例迁移至 ACE/AutoDown 后物理删除旧测试；②仅将少量真正共享的纯类型声明（如 `vm::types` 等）迁入 ACE crate；③整库退役替换 `auto-lang-core/src/{vm,trans,interpreter,execution_engine.rs,script_entry.rs}`、`a2r-actor-tests`、`auto-playground` 旧前门及 legacy `auto-ui-runtime`（替换为 AGE/ACE 对应库）。
 
-**严格开工门**：本计划 **必须等待 `PLAN-1275` 以及所有正在重度修改 `experimental/ace/**` 的在途计划（`PLAN-1252`、`PLAN-1143`、`PLAN-1276` Wave 9、`PLAN-1273` 及其他在途 ACE/AGE worktree）全部合入 `master` 并清理完毕后** 才可进入执行，避免大面积路径重命名 rebase 冲突。
+**严格开工门**：本计划 **必须等待 `PLAN-1275`、`PLAN-1297`（旧测试全量扫描分流与高价值回归迁入 ACE/AGE）以及所有正在重度修改 `experimental/ace/**` 的在途计划（`PLAN-1252`、`PLAN-1143`、`PLAN-1276` Wave 9、`PLAN-1273` 及其他在途 ACE/AGE worktree）全部合入 `master` 并清理完毕后** 才可进入执行，避免大面积路径重命名 rebase 冲突，且保证物理删除旧测试前已消费 `docs/specs/ace-migration/legacy-test-triage.md`（零未迁移 `MIGRATE-NOW` 项）。
 
 ## 1. 目标
 
@@ -47,7 +47,7 @@ Rust/Cargo workspace、Git history preserving `git mv`、Windows x64、固定测
 
 ## 5. 详细设计
 
-1. **前置清空核查（T-01）**：核对 `git -C D:/autostack/auto-lang worktree list` 与 `D:/autostack/.wt/`，确认 `PLAN-1275`、`1252`、`1143`、`1276`、`1273` 等在途 `experimental/ace/**` 工作树已全部合入并移除。
+1. **前置清空核查（T-01）**：核对 `git -C D:/autostack/auto-lang worktree list` 与 `D:/autostack/.wt/`，确认 `PLAN-1275`、`1297`、`1252`、`1143`、`1276`、`1273` 等在途 `experimental/ace/**` 工作树已全部合入并移除，并按 `docs/specs/ace-migration/legacy-test-triage.md` 核销旧测试删除清单（零未迁移 `MIGRATE-NOW`）。
 2. **主工作区扶正（T-02）**：`git mv` 迁移 `experimental/ace/{crates,tests,aac,grammars}` → 主仓对应目录；合并 workspace 成员与 `[workspace.dependencies]` 至根 `Cargo.toml`，移除 `experimental/ace/Cargo.toml` 及 `exclude` 条目；更新 `scripts/test-groups.toml`、`scripts/fixed-tests.py` 与 `CARGO_MANIFEST_DIR` 相对路径。
 3. **UI 与下游路径同步（T-03 / T-04）**：扶正 `auto-ui/experimental/{age-ace-session,autographics-*}`；批量更新所有下游仓 `Cargo.toml`、`Cargo.lock` 与安装脚本中的 `experimental/ace` 路径；更新 `docs/specs/` 与测试中的路径引用。
 

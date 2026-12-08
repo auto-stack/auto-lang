@@ -146,6 +146,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 
 专题设计：[标准库后端覆盖与单AV多provider](stdlib/backend-provider-coverage.md)——Draft 0.5（2026-11-16）；六主路径及原A2C、平铺来源/#in；普通math/io/net/JSON自有Auto实现，高级外部引擎显式FFI，Linux完整分母延期移交1063，Windows覆盖保持。
 
+专题设计：[标准库原生 FFI 依赖分发与本地加载架构](stdlib/stdlib-native-ffi-distribution.md)——Draft 0.1（2026-12-08，用户裁定）；每模块先固定最优默认实现（暂缓 `pac.at` 切换）、JSON 自研收口，供给层（环节 1：Offline 安装包预置优先 → Online `auto-man` 云端拉取扩展）与消费层（环节 2：统一本地发现/校验/加载）解耦，待立项实施。
+
 **模块子目录**：[documents/](documents/README.md)——文档与在线体验大模块（website/书籍/Playground
 线的需求级设计，slug 命名不带号；域级概要章待目录整体重组时补立，2026-09-07 用户裁定）。
 
@@ -230,6 +232,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 2026-11-19测试组织目标：[ACE按语言特性共享AutoDown语料](testing/ace-feature-organized-autodown-corpus.md)，由1078建立唯一作者/多后端检查/旧例迁移去重合同；仅规划，未移动实际用例。 AV专线当前只选AV，AC/A2X检查先#ignore，非AV未齐不阻AV，后续逐项启用。
 
 2026-11-19 AV语言专线：[AV与AutoVM语言齐平设计、AutoDown测试与执行路线](strategy/av-autovm-language-parity.md)。PLAN-1078–1096分批补共享前门/AV语言及普通工程组合，最终向1068/985-B交正式来源；仅规划，既有M2-A收据与UI/AGE产品门保持。
+
+2026-12-08 ACE FFI 能力补全专线：[ACE FFI 能力补全路线图](strategy/ace-ffi-completion-roadmap.md)（对应审计：[ACE FFI 语言能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md)）。分 `FFI-1`（多参数/完整标量/`str` 与 `Bytes` 返回）、`FFI-2`（`repr(C)` 结构体与枚举/RAII 句柄/`Result`/零注释导入）、`FFI-3`（通用闭包回调/切片/异步与四端收口）三阶段补齐 FFI 语言能力。
 
 2026-10-16跨路线阶段入口：[v0.6总体矩阵](../roadmap-v0.6.md#7-v06路线阶段与拆分边界矩阵2026-10-16)。以下专题只补目标态，当前能力仍查Spec；候选不自动成为发布门禁，机器人算法暂不纳入，下一条独立路线待讨论。
 

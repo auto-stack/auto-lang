@@ -1,7 +1,7 @@
 // Async Functions — ~T return type for async
 //
-// Async functions use `~T` as the return type (instead of `->`).
-// Call `.await` to wait for the result.
+// An async function declares its result as `~T`.
+// Read `.wait` on the Future to get the result.
 
 // Async function that returns a future string
 fn fetch_data(url str) ~str {
@@ -10,12 +10,12 @@ fn fetch_data(url str) ~str {
 }
 
 fn main() {
-    // Call async function and await result
-    let data = fetch_data("https://example.com").await
+    // Call the async function and wait for its result.
+    let data = fetch_data("https://example.com").wait
     print(data)
 
     // Async function returning int
-    let count = compute_count().await
+    let count = compute_count().wait
     print(count)
 }
 

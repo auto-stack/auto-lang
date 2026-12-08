@@ -1,0 +1,19 @@
+// PLAN-1290 T-02: `tty` Rust provider fragment (std::io::IsTerminal).
+// auto-ffi fn avrs_tty_is_tty symbol=avrs.tty.is_tty.v1 form=pure ret=i32
+pub fn avrs_tty_is_tty(_tag: &str, fd: i32) -> i32 {
+    use std::io::IsTerminal;
+    match fd {
+        0 => i32::from(std::io::stdin().is_terminal()),
+        1 => i32::from(std::io::stdout().is_terminal()),
+        2 => i32::from(std::io::stderr().is_terminal()),
+        _ => -2,
+    }
+}
+
+// auto-ffi fn avrs_tty_cols symbol=avrs.tty.cols.v1 form=pure ret=i32
+pub fn avrs_tty_cols(tag: &str, fd: i32) -> i32 {
+    if avrs_tty_is_tty(tag, fd) <= 0 {
+        return -1;
+    }
+    80
+}

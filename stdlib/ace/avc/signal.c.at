@@ -1,0 +1,42 @@
+// PLAN-1289 T-02: AV/C `signal` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_signal_install_sigint form=pure ret=i32
+int avc_signal_install_sigint(const uint8_t* data, uint64_t len);
+int __avc_signal_install_sigint_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_signal_pending_sigint form=pure ret=i32
+int avc_signal_pending_sigint(const uint8_t* data, uint64_t len);
+int __avc_signal_pending_sigint_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_signal_reset_sigint form=pure ret=i32
+int avc_signal_reset_sigint(const uint8_t* data, uint64_t len);
+int __avc_signal_reset_sigint_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+#include <signal.h>
+
+static volatile sig_atomic_t avc_sigint_flag = 0;
+
+static void avc_sigint_handler(int sig) {
+    (void)sig;
+    avc_sigint_flag = 1;
+}
+
+int __avc_signal_install_sigint_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    return (signal(SIGINT, avc_sigint_handler) == SIG_ERR) ? -8 : 0;
+}
+
+int __avc_signal_pending_sigint_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    return avc_sigint_flag ? 1 : 0;
+}
+
+int __avc_signal_reset_sigint_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    avc_sigint_flag = 0;
+    return 0;
+}

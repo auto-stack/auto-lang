@@ -807,6 +807,32 @@ export function a2x_str_lower(x) {
   return new A2xOwnedStr(result);
 }
 
+/** Unicode uppercase of text, including contextual case mappings. */
+export function a2x_str_upper(x) {
+  const bytes = _asBytes(x);
+  a2x_bill(bytes.length);
+  const result = _encoder.encode(_decodeUtf8Strict(bytes).toUpperCase());
+  a2x_bill(result.length);
+  return new A2xOwnedStr(result);
+}
+
+/** Trim leading and trailing Unicode whitespace. */
+export function a2x_str_trim(x) {
+  const bytes = _asBytes(x);
+  a2x_bill(bytes.length);
+  const result = _encoder.encode(_decodeUtf8Strict(bytes).trim());
+  a2x_bill(result.length);
+  return new A2xOwnedStr(result);
+}
+
+/** Unicode scalar count after trimming leading and trailing whitespace. */
+export function a2x_str_trim_len(x) {
+  const bytes = _asBytes(x);
+  a2x_bill(bytes.length);
+  const trimmed = _decodeUtf8Strict(bytes).trim();
+  return _checkedI32(Array.from(trimmed).length, "text trim length overflow");
+}
+
 /** Find a text sequence from a Unicode scalar offset. */
 export function a2x_str_find(text, pattern, start) {
   const haystack = Array.from(a2x_str_utf8(text));

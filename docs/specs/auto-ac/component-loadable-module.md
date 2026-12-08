@@ -230,7 +230,7 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 
 目录每项另记 `effect`：该调用有**外部副作用**（全部 HTTP、`file.write-text`、会改动编辑器的编辑器服务）。
 `HttpCall`（`back.api` 客户端体内的挂起点）与上表的 `PlatformCall` 在 Stateful 车道落为同一类宿主调用点；
-同步取值与显式 `await`（AGE 的 `.await` 是解析器层类型改写，不发 MIR）在机器层无差别。
+同步取值与显式 `await`（AGE 的 `.wait` 是解析器层类型改写，不发 MIR）在机器层无差别。
 
 ### 10.1 构建期具名拒绝（新增）
 

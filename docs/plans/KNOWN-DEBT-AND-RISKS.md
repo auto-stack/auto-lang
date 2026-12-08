@@ -7424,12 +7424,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：① AutoUI prep 的 `math.round` 接线（待立项）；② AC 载荷帧的浮点载荷（与 `D-1173-03` 的 `Option<T>` 同属 native 值面扩展，待立项）。985 的 AC W2 003 行保留待交。
 - **关闭条件**：`math.round` 在 AC 包面可解析，且 `double`/`float` 绑定字段的 `oninput` lambda 可从窗口键入派发并读回换算结果；003 原页在 `--project` AC 入口 `exit=0`。
 
-## D-1181-01 — 直接 AC Linux 普通语言车道尚未适配 `closures_lower` 与 `sched-runtime` 臂（OPEN，2026-12-02 PLAN-1181 交付边界）
+## D-1181-01 — 直接 AC Linux 普通语言车道尚未适配 `closures_lower` 与 `sched-runtime` 臂（CLOSED，2026-12-08 PLAN-1267）
 
 - **现象**：PLAN-1181 在 `native/src/linux_lang.rs` 与 `no_std` Linux 运行时中交付了直接 AC 普通语言的通用臂与集合/动态值臂（覆盖 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查），但 `closures_lower`（闭包车道）与 `sched-runtime`（调度器语言路由）仍仅实现 Windows COFF/Win32 腿。
 - **进展（2026-12-06 PLAN-1251）**：`closures_lower` 部分关闭——直接 AC Linux 车道已按 `closures → collections → generic` 路由闭包车道并安装语言 nonce 与 `DynAuto`；本批 8 条闭包/字符串/映射检查在 Aunix 直接 AC 通过。`sched-runtime` 仍仅 Windows，保持 OPEN。
 - **owner**：ACE Linux 后续语言批次（Batch B `05_calls`+`06_functions`+`09_patterns`，51 Case / 152 检查，待立项；`17_async` 独立批次）。
 - **关闭条件**：`closures_lower` 参数化 `MnOsTarget::LinuxGnu` 且 `sched-runtime` 具备 Linux 静态运行时，对应模块活跃直接 AC 检查在 Aunix 原生通过。
+- **关闭记录（2026-12-08 PLAN-1267，合并提交 644d0344c3eabdb469b718d9503de04d9dd59fb0）**：代码提交 `14b9f7b3cf` 交付 `experimental/ace/crates/sched-runtime` Linux x86-64 `no_std` 原始系统调用运行时（`mmap`/`futex`/`clone`/`nanosleep`/`gettid` TLS/`write`/`exit_group`）、`native/src/{emit,sched,linux_lang}.rs` `sched` ELF 臂与 `CallConv::SystemV` 参数化、`prepare_ace_linux.py` 交叉构建链路及 `ace_linux_suite.py` `MN-LANG-EXIT`/`a2x.program-exit` 诊断判定。Aunix `t04/bundle-async` 实跑 `105 PASS / 0 FAIL / 19 SKIP`（`work_leftovers: []`），Windows `case-ac-language-parity` 528/528、`case-a2r-language-parity` 544/544、`case-ace-m2-scheduler-968` 11/11 与 `infra-fixed` 全部通过。
 
 ## D-1181-02 — 固定组 `--prepare-only --debug-tools` 与默认档准备共用工具钉住目录导致哈希冲突及 `runtime-dev` 身份戳不符（OPEN，2026-12-02 PLAN-1181 merge 门观测）
 

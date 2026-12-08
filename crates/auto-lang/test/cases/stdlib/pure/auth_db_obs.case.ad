@@ -1,0 +1,53 @@
+# Wave 14-A Domain 11: Auth, DB, FFI Frame, Observability & NoAlloc (`totp`, `db`, `ffi_frame`, `pgwire`, `metrics`, `trace`, `noalloc`)
+
+## Case: pure-auth-db-obs
+id: "ace.stdlib.pure.auth_db_obs"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.totp.TOTP_OK
+use std.totp.sha1_bytes
+use std.db.db_params_new
+use std.db.db_params_count
+use std.ffi_frame.FFI_OK
+use std.ffi_frame.FFI_ERR_NULL_PTR
+use std.pgwire.PG_OK
+use std.pgwire.pg_encode_terminate
+use std.metrics.metrics_reg_new
+use std.metrics.metrics_counter_new
+use std.trace.traceparent_valid
+use std.noalloc.fvec_new
+use std.noalloc.fvec_cap
+
+fn main() int {
+    if (TOTP_OK() != 0) { return 1 }
+    var m = List<int>.new()
+    m.push(97)
+    let s1 = sha1_bytes(m)
+    if (s1.len() != 20) { return 2 }
+    let dp = db_params_new()
+    if (db_params_count(dp) != 0) { return 3 }
+    if (FFI_OK() != 0 || FFI_ERR_NULL_PTR() >= 0) { return 4 }
+    let pt = pg_encode_terminate()
+    if (PG_OK() != 0 || pt.len() != 5) { return 5 }
+    let reg = metrics_reg_new()
+    if (metrics_counter_new(reg, "req", "count") < 0) { return 6 }
+    if (!traceparent_valid("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")) { return 7 }
+    if (traceparent_valid("bad-tp")) { return 8 }
+    let fv = fvec_new(12)
+    if (fvec_cap(fv) != 12) { return 9 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["totp", "db", "ffi_frame", "pgwire", "metrics", "trace", "noalloc"]

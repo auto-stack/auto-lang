@@ -1219,54 +1219,21 @@ fib().take(10).foreach(|n| println(n))
 
 ## Async
 
-> **Note**: Async functionality is not yet implemented, following is the design specification.
-
-AutoLang supports async programming model, similar to JavaScript's async/await or Rust's async/await.
+A function returning `~T` produces a Future. Use the `.wait` property keyword to get its `T` value. Waiting for a pending Future suspends the current execution chain. Other ready chains keep running. When the result is ready, the original chain resumes at the wait point.
 
 ```auto
-// Any function
-fn fetch(url str) str {
-    // ...
+fn work(n int) ~int {
+    return n + 1
 }
 
-// do keyword indicates async call
-let r = do fetch("https://api.github.com")
-
-// Returns a Future, need to wait for result
-println(wait r)
-
-// Multiple async calls
-let tasks = for i in 1..10 {
-    do fetch(f"https://api.github.com/${i}")
+fn main() int {
+    let f = work(41)
+    let id = f.wait
+    return id
 }
-// Wait for all tasks to complete (or timeout)
-let results = wait tasks
-println(results)
 ```
 
-**Async keywords:**
-
-- `do` - Async function call, returns Future
-- `wait` - Wait for Future to complete, get result
-- `async` - Mark async function (optional)
-
-**Concurrency patterns:**
-
-```auto
-// Execute multiple tasks concurrently
-let tasks = [
-    do fetch("url1"),
-    do fetch("url2"),
-    do fetch("url3")
-]
-let results = wait tasks
-
-// Wait with timeout
-let results = wait tasks timeout 5000  // 5 second timeout
-
-// Select first completed
-let result = wait race tasks
-```
+An async block `~{ ... }` also returns a Future. Migrate both older source forms, `await f` and `f.await`, to `f.wait`.
 
 ---
 
@@ -1393,7 +1360,7 @@ widget Greet {
 }
 ```
 
-`await` is not allowed in a setup block yet (async setup needs a Suspense
+`.wait` is not allowed in a setup block yet (async setup needs a Suspense
 boundary); a setup binding colliding with a model var or prop is a compile
 error.
 

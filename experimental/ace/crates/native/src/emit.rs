@@ -1178,6 +1178,45 @@ pub fn emit_language_sched_unit_coff_with(
     .map(|(object, _)| object)
 }
 
+/// PLAN-1267: System V ELF twin of `emit_language_sched_unit_coff_with`.
+pub fn emit_language_sched_unit_elf_with(
+    unit: &MirModule,
+    sched: &lower::SchedCtx,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        Some(sched),
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
+/// PLAN-1272: System V ELF unit emitter for ordinary-language modules with an
+/// admitted foreign environment (`AdmittedForeign`).
+pub fn emit_language_foreign_unit_elf_with(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        environment,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        None,
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
 /// PLAN-1000 F-1000-01 (owner option a): the trap-probe observation build
 /// of one unit — the production `Numeric` lowering with reason-carrying
 /// trap branches (`mn_typed_trap` import, resolved by the typed-entry

@@ -1,0 +1,93 @@
+# ACE FFI 能力补全路线图（ACE FFI Completion Route）
+
+> **状态**：`proposed` · 新建专项路线图（2026-12-08）
+> **现状审计基线**：[ACE FFI 语言能力差距审计](../../specs/auto-abi/ffi-capability-gap-audit.md)（G-01 ～ G-10）
+> **关联架构与下游消费**：
+> - [Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构](../41-interface-metadata-and-foreign-abi.md)
+> - [auto-abi 现状总览](../../specs/auto-abi/project.md)
+> - [标准库原生 FFI 依赖分发与本地加载架构](../stdlib/stdlib-native-ffi-distribution.md)
+> - [ACE / Native 标准库自研与 FFI 边界审计](../../specs/stdlib/design/ace-native-vs-ffi-audit.md)
+
+---
+
+## 1. 路线定位与基本原则
+
+本路线是一条独立于“标准库单点补功能（`PLAN-1300/1301/1302`）”的**编译器与语言基础设施专线**，专门系统性消除当前 `use.c` / `use.rs` 停留在早期 F0 固定签名集合导致的结构性语言瓶颈。
+
+### 核心原则（Invariants）
+1. **向后兼容优先**：既有 `use.c avc`（21 模块）与 `use.rs avrs`（25 模块）及现有 F0/937/938/939/967 用例全部零回归保持。
+2. **先通用呼吁面，后复杂类型与零注释导入**：优先解除多参数、完整标量与 `str`/`Bytes` 返回三大硬限制（收益覆盖 80% 真实调用场景），再扩展结构体、RAII 资源、`auto-bindgen` 自动解析、通用闭包回调与异步 FFI。
+3. **四端一体贯通**：每个切片必须明确定义 **语义合同 → `foreign-contract` / `core` → `AV` (`foreign_exec` / `foreign_source`) → `AC` (Cranelift 原生直调) → `A2R` / `A2C`** 的协同变更，避免只在单一后端打通。
+4. **安全/不安全显式边界**：自动导入的原始外部函数保留显式能力/生命周期约束；拥有权与 `drop` 契约必须在合同层可校验，禁止靠命名猜测释放配对。
+
+---
+
+## 2. 总体依赖图与三阶段分期
+
+```mermaid
+flowchart LR
+  BASE["当前基线: F0 12 变体 + PLAN-1301/1302"] --> FFI1A["FFI-1A: 通用多参数 ABI 与分发"]
+  FFI1A --> FFI1B["FFI-1B: 完整标量 i64/u64/u32/f32/f64/char/void"]
+  FFI1A --> FFI1C["FFI-1C: Owned str / Bytes 直接传参与返回"]
+  FFI1B --> FFI2A["FFI-2A: repr(C) 结构体与枚举跨界"]
+  FFI1C --> FFI2B["FFI-2B: 类型化不透明句柄 RAII + Result/Option"]
+  FFI2A --> FFI2C["FFI-2C: auto-bindgen 零注释解析 .h / Rust crate"]
+  FFI2B --> FFI2C
+  FFI2B --> FFI3A["FFI-3A: 通用闭包/userdata 回调（含可存储/跨线程）"]
+  FFI2C --> FFI3B["FFI-3B: 类型化切片 &[T] / 异步 FFI / 四端统一门禁"]
+  FFI3A --> FFI3B
+```
+
+---
+
+## 3. 分阶段交付切片与验收门禁
+
+### 第一阶段（Phase 1 · `FFI-1`）：通用调用面与基础值通道（P0 突破，最高优先级）
+
+> **阶段目标**：彻底拆除 `ForeignCallable` 12 变体硬编码与单字节读取限制，使任意多参数、完整标量与直接返回 `str`/`Bytes` 成为日常能力。
+
+| 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
+|---|---|---|---|---|
+| **`FFI-1A`：通用多参数签名与动态/原生分发** | `G-01` | 将 `ForeignCallable` 与 `c_import`/`rust_import` 从固定形态切换为通用签名向量 `ForeignSignature { params: Vec<AbiType>, ret: AbiType, abi }`；AV 实现通用参数 marshalling trampoline（Windows x64 + SystemV），AC Cranelift 按签名直发多参数调用，支持任意参数个数与顺序（含多 `str` 如 `(str, str)->i32`） | `foreign-contract`、`av-core/src/foreign_exec.rs`、`av/src/foreign_source.rs`、`auto-bindgen`、`native`（Cranelift）、`a2r`/`a2c` adapter | 多参数组合用例：`0..8` 混合参数（含双 `str`、多标量、`ViewText` + `OutBytes` 混排），`AV` + `AC` + `A2R` + `A2C` 四端一致性比对 |
+| **`FFI-1B`：完整标量类型矩阵** | `G-03` | 在 `ResKind` / `SourceDecl` / `auto-bindgen` / lowering 全线开放 `i64`、`u64`、`u32`、`f32`、`f64`、`char`、`void`（补齐 `lane.rs` 中的 `f32` 与 `void`；保留负控拒绝窄化/未对齐） | `foreign-contract/src/{lane,resource}.rs`、`core/src/source/resolve.rs`、`av-core`、`native`、`auto-bindgen` | 精确测试 `-0.0`/NaN/精度敏感 `f32`/`f64` 传递、`u64::MAX`/`i64::MIN` 往返、`void` 无返回值与 64 位时间戳单次读取 |
+| **`FFI-1C`：拥有权 `str` / 二进制 `Bytes` 直接返回与传入** | `G-02` | 建立跨 FFI 边界的安全拥有权返回协议（宿主分配回调 `ace_alloc_owned` 或 `{ptr, len, drop_fn, ctx}` 托管销毁），支持 `Bytes`/`&[u8]` 原始二进制（允许任意 `0x00` 与非 UTF-8 字节）零编码传入与直接返回；在 `avc` / `avrs` 核心 L1 上做 dogfooding 验证（新增返回 `Bytes`/`str` 与双参数版本，保留旧兼容符号） | `av-core`、`foreign-contract`、`collections-runtime`、`auto-bindgen`、`stdlib/ace/{avc,avrs}` | 含 `\0` 与非 UTF-8 二进制载荷完整往返；零内存泄漏（宿主/provider 双侧分配销毁计数对账）；`avc`/`avrs` 实用化升级回归全绿 |
+
+---
+
+### 第二阶段（Phase 2 · `FFI-2`）：复合类型、资源安全与零注释自动导入（P1 工程化）
+
+> **阶段目标**：支撑不修改第三方 C/Rust 源码直接 `use.c` / `use.rs` 引入真实外部库，具备名义句柄安全、结构体布局互操作与 `Result` 错误集成。
+
+| 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
+|---|---|---|---|---|
+| **`FFI-2A`：`#[repr(C)]` 结构体与枚举跨界互操作** | `G-04` | 扩展 `FieldKind::source_ok()` 至完整标量/嵌套子结构体/定长数组；支持 C `enum`/bitflags 映射；支持跨 FFI 边界按值传入（<=8B 寄存器与 >8B 间接传递）、按值返回（sret）及只读/可变借用指针 | `abi/src/layout.rs`、`foreign-contract`、`auto-bindgen`、`core`、`native` | 对拍真实 MSVC `cl.exe` `sizeof`/`alignof`/结构体按值传回（`cl` oracle 与 Cranelift/AV 结果逐字节一致） |
+| **`FFI-2B`：类型化不透明句柄 RAII 与结构化错误** | `G-05`, `G-06` | 将 `extern type Handle` 升级为编译器已知的名义不透明资源类型（不同句柄类型编译期不可混传），支持绑定 `drop` / `close` 在作用域退出/早期 `return`/panic 清理时自动调用；支持外函数错误返回直接映射为 `Result<T, E>` / `Option<T>`（对接后缀 `?`） | `core/src/source`、`lowering`、`foreign-contract`、`av-core`、`native` | 跨句柄类型误用编译期拒绝；作用域退出自动触发 C/Rust deleter 计数 == 1；`Result<str, i32>`/`Result<Handle, i32>` 错误分支零泄漏 |
+| **`FFI-2C`：`auto-bindgen` 零注释自动导入真实 `.h` 与 Rust Crate** | `G-07` | C 侧接入标准 C 解析（preprocessor + clang/C AST 提取），不再强制手写 `// auto-ffi-c fn`；Rust 侧解析 crate 公共符号/签名（`syn` / rustdoc JSON），不再强制手写 `//! auto-ffi` 注释；对不可自动证明安全性的裸指针函数标注明确 `unsafe` / capability 门 | `crates/auto-bindgen/src/{c_import,rust_import,extractor}.rs`、`abi/src/rust_provider.rs` | 直接对**未修改的** `sqlite3.h` 子集与第三方 `zstd.h` 以及外部 Rust crate 生成可编译、可执行的 `use.c`/`use.rs` 绑定并跑通 |
+
+---
+
+### 第三阶段（Phase 3 · `FFI-3`）：高阶互操作与四端完全闭合（P2 完整生态）
+
+> **阶段目标**：补齐带状态回调、零拷贝 typed slice 与异步 FFI，完成 `AV` / `AC` / `A2R` / `A2C` 四端完全一致性收口。
+
+| 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
+|---|---|---|---|---|
+| **`FFI-3A`：通用回调与闭包 `userdata` 桥** | `G-08` | 移除 `SYNC_CALLBACK` 唯一 `(i32,i32)->i32` 限制，支持任意已支持签名（含浮点、`i64`、`str`/`Bytes` 参数）的同步回调；支持显式 `userdata` 指针携带 Auto 闭包环境，并引入带 `lease`/代际守卫的可存储、跨线程受控回调注册表 | `av-core/src/foreign_exec.rs`、`foreign-contract`、`native`（Cranelift 回调 trampoline）、`abi` | 多签名回调、C `qsort`/遍历器闭包累加、跨线程/可存储回调在提前释放/过期代际下的 fail-closed 负控验证 |
+| **`FFI-3B`：类型化切片视图、异步 FFI 与四端统一** | `G-09`, `G-10` | 支持 `&[T]` / `&mut [T]` 零拷贝元素切片（`T` 为完整标量或 `repr(C)` 扁平记录）及受控 `Ptr<T>`；将 `av-core::CompletionPorts` 与语言 `async`/`await` + `CancelScope` 对齐（取消信号跨界传递并保证释放顺序）；补齐 `AV`/`AC`/`A2R`/`A2C` 全量四端同源回归矩阵 | 全 `ace` 后端与 `crates/auto-lang/test/cases/stdlib/ffi/` | 音视频/矩阵风格 `&[f32]`/`&mut [i32]` 零拷贝批处理；异步 FFI 正常完成 + 取消清理；四端 (`av`/`ac`/`a2r`/`a2c`) 全集 PASS |
+
+---
+
+## 4. 标准库与生态的阶段性收益矩阵
+
+| 里程碑 | 解锁的语言/ABI 能力 | 标准库与生态直接收益 |
+|---|---|---|
+| **`FFI-1` 完成后** | 多参数、`i64/u64/f32/f64/void`、直返 `str`/`Bytes` | `avc`/`avrs` 取消字符串拼接和 `read_byte` 字节泵，新增直接返回 `str`/`Bytes` 的高人体工程学 L1 API；`zstd` 可选 FFI 可直接以 `Bytes -> Result/Bytes` 单次完成压缩解压 |
+| **`FFI-2` 完成后** | `repr(C)` struct/enum、RAII 句柄、`Result<T, E>`、无注释 `.h`/crate 导入 | 可零包装直接 `use.c <sqlite3.h>` / `use.c <zstd.h>` / OS SDK 头文件，句柄自动防泄漏，彻底消除手写千行桥接注释的成本 |
+| **`FFI-3` 完成后** | 通用闭包回调、`&[T]` 零拷贝切片、异步 FFI、四端全通 | 支撑图形/UI/音频/HTTP/数据库驱动级的完整 C/Rust 生态库双向互操作，`AV` 开发态与 `AC` 原生发布态能力一致 |
+
+---
+
+## 5. 启动纪律（Plan 建档约定）
+
+- 本路线实施时按 **1 个切片 = 1 个独立 Plan**（或依实际改动量拆分为小 Plan）在 `D:/autostack/.wt/lang-<NNN>/auto-lang` 专属 worktree 中推进，遵循 `AGENTS.md` 的 L1/L2 流程与独立复审门禁。
+- 推荐立即启动的首个实施计划：**`FFI-1A`（通用多参数 ABI 与动态/原生分发）**，并同步规划好 `FFI-1B` 与 `FFI-1C` 的接口契约衔接，避免 `ForeignSignature` 反复返工。

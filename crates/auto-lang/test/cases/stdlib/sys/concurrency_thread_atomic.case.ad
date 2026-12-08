@@ -1,0 +1,46 @@
+## Case: ace.stdlib.sys.concurrency_thread_atomic
+id: ace.stdlib.sys.concurrency_thread_atomic
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: ["platform.io.stdout", "platform.io.stderr", "platform.io.stdin", "platform.io.write", "platform.mem", "platform.file", "platform.file.path", "platform.file.advanced", "platform.env", "platform.clock", "platform.entropy", "platform.process", "platform.process.argv", "platform.signal", "platform.thread", "platform.atomic", "platform.sys.info", "platform.dl", "platform.net.connect", "platform.net.write", "platform.net.read", "platform.net.close", "platform.net.listen", "platform.net.udp", "platform.net.ipc", "platform.net.dns", "platform.net.tls_server"]
+covers: ["std.thread", "std.atomic"]
+modules: []
+exit: 0
+
+```auto
+use std.atomic.atomic_new
+use std.atomic.atomic_load
+use std.atomic.atomic_fetch_add
+use std.atomic.atomic_cas
+use std.atomic.atomic_release
+use std.atomic.os_mutex_new
+use std.atomic.os_mutex_try_lock
+use std.atomic.os_mutex_unlock
+use std.atomic.os_mutex_release
+use std.thread.available_parallelism
+use std.thread.yield_now
+
+fn main() int {
+    let ah = atomic_new(10)
+    if (ah <= 0) { return 1 }
+    if (atomic_fetch_add(ah, 5) != 10) { return 2 }
+    if (atomic_load(ah) != 15) { return 3 }
+    if (atomic_cas(ah, 15, 42) != 1) { return 4 }
+    if (atomic_load(ah) != 42) { return 5 }
+    if (atomic_release(ah) != 0) { return 6 }
+
+    let mh = os_mutex_new()
+    if (mh <= 0) { return 7 }
+    if (!os_mutex_try_lock(mh)) { return 8 }
+    if (os_mutex_unlock(mh) != 0) { return 9 }
+    if (os_mutex_release(mh) != 0) { return 10 }
+
+    if (available_parallelism() < 1) { return 11 }
+    let _y = yield_now()
+    return 0
+}
+```

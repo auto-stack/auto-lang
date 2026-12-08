@@ -284,6 +284,7 @@ pub enum OpCode {
     POLL_FUTURE = 0xC2, // future_id -> (is_ready: bool, value_or_nil)
     // Non-blocking poll: check if future is ready
     // Returns (true, value) if ready, (false, nil) if pending
+    WAIT_PROPERTY = 0xCD, // receiver -> Future completion or ordinary wait field
 
     // === Plan 317: Task actor state fields ===
     // Actor state fields persist across handler invocations on the actor's
@@ -354,7 +355,8 @@ impl OpCode {
         0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f, 0x90, 0x91, 0x92, 0x93, 0x94, 0xa0,
         0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5,
         0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4,
-        0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xe0,
+        0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc, 0xcd, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5,
+        0xe0,
         0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee, 0xef,
         0xf0, 0xf1, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff,
     ];
@@ -545,6 +547,7 @@ impl OpCode {
             Self::IS_VARIANT => "is.variant",
             Self::CREATE_FUTURE => "create.future",
             Self::AWAIT_FUTURE => "await.future",
+            Self::WAIT_PROPERTY => "wait.property",
             Self::POLL_FUTURE => "poll.future",
             Self::LOAD_STATE_FIELD => "load.state_field",
             Self::STORE_STATE_FIELD => "store.state_field",
@@ -747,6 +750,7 @@ impl OpCode {
             "is.variant" => Some(Self::IS_VARIANT),
             "create.future" => Some(Self::CREATE_FUTURE),
             "await.future" => Some(Self::AWAIT_FUTURE),
+            "wait.property" => Some(Self::WAIT_PROPERTY),
             "poll.future" => Some(Self::POLL_FUTURE),
             "load.state_field" => Some(Self::LOAD_STATE_FIELD),
             "store.state_field" => Some(Self::STORE_STATE_FIELD),
@@ -884,6 +888,7 @@ impl OpCode {
             | Self::TRY_RECV
             | Self::TASK_LOOP
             | Self::AWAIT_FUTURE
+            | Self::WAIT_PROPERTY
             | Self::POLL_FUTURE
             | Self::CONSTRUCT_INSTANCE
             | Self::CREATE_LIST_INT

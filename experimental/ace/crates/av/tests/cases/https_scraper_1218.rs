@@ -766,3 +766,159 @@ fn https_1218_v03_image_scraper_a2r() {
         t0.elapsed().as_secs_f64()
     );
 }
+
+#[test]
+fn https_1300_zero_env_stdlib_native_av_and_ac_pe() {
+    let t0 = Instant::now();
+    let dir = scratch("p1300_zero_env");
+    let trust = write_ca_file(&dir);
+    let dll = prepared_tls_provider_dll();
+
+    let target_triple = ace_stdlib_native::host_target_triple();
+    let pack_root = dir.join("offline_pack");
+    ace_stdlib_native::build_offline_pack_dir(
+        &pack_root,
+        target_triple,
+        ace_stdlib_native::DEFAULT_TOOLCHAIN_VERSION,
+        &[(ace_stdlib_native::NativeLibId::Tls, &dll)],
+    )
+    .expect("build offline pack");
+
+    let peer_ok = spawn_tls_peer(LEAF_OK_SERVER, |_, tls| {
+        write_http_response(tls, "200 OK", "text/plain", b"p1300-zero-env-ok");
+    });
+    let peer_ok2 = spawn_tls_peer(LEAF_OK_SERVER, |_, tls| {
+        write_http_response(tls, "200 OK", "text/plain", b"p1300-zero-env-ok");
+    });
+
+    // 1. AV leg via ace_stdlib_native::resolve_library (no AUTO_ACE_TLS_PROVIDER)
+    let av_ctx = ace_stdlib_native::ResolveContext {
+        app_exe_dir: None,
+        override_dir: Some(pack_root.clone()),
+        user_cache_root: None,
+        compiler_install_dir: None,
+        toolchain_version: ace_stdlib_native::DEFAULT_TOOLCHAIN_VERSION.to_string(),
+        target_triple: target_triple.to_string(),
+    };
+    let resolved_tls =
+        ace_stdlib_native::resolve_library(ace_stdlib_native::NativeLibId::Tls, &av_ctx)
+            .expect("resolve tls from offline pack");
+
+    let src_av = format!(
+        r#"use std.httpclient.http_request
+use std.httpclient.http_req_trust
+use std.httpclient.http_send
+use std.httpclient.http_body_read_text
+
+fn main() int {{
+    let resp = http_send(http_req_trust(http_request("GET", "https://127.0.0.1:{}/ok"), "{trust}"))
+    if (!resp.ok || resp.status != 200) {{ return 1 }}
+    let body = http_body_read_text(resp.body_handle, 4096)
+    if (!body.ok || body.text != "p1300-zero-env-ok") {{ return 2 }}
+    return 0
+}}"#,
+        peer_ok.addr.port()
+    );
+    let prod_av = compile_sys_http_minimal(AssemblyBackend::Av, &src_av);
+    let store = scratch("p1300_av_store");
+    let target = PackageAvTarget::cold(&store, &prod_av).expect("av cold");
+    let mut backend = Win32PlatformIo::default();
+    backend.set_tls_provider(resolved_tls.path.clone());
+    let av_out = target
+        .run_platform_value_with(
+            &ace_av_core::ExecLimits::default(),
+            &ace_av_core::CancelFlag::default(),
+            None,
+            &full_grants(),
+            &mut backend,
+        )
+        .expect("av run");
+    let _ = std::fs::remove_dir_all(&store);
+    assert!(
+        matches!(
+            av_out.0,
+            ace_av_core::ExecOutcome::Success {
+                value: Value::I32(0),
+                ..
+            }
+        ),
+        "AV leg failed: {:?}",
+        av_out.0
+    );
+
+    // 2. AC PE leg: compile once, test both AUTO_STDLIB_NATIVE_DIR and AppSibling (zero env vars!)
+    let src_ac = format!(
+        r#"use std.httpclient.http_request
+use std.httpclient.http_req_trust
+use std.httpclient.http_send
+use std.httpclient.http_body_read_text
+
+fn main() int {{
+    let resp = http_send(http_req_trust(http_request("GET", "https://127.0.0.1:{}/ok"), "{trust}"))
+    if (!resp.ok || resp.status != 200) {{ return 1 }}
+    let body = http_body_read_text(resp.body_handle, 4096)
+    if (!body.ok || body.text != "p1300-zero-env-ok") {{ return 2 }}
+    return 0
+}}"#,
+        peer_ok2.addr.port()
+    );
+    let prod_ac = compile_sys_http_minimal(AssemblyBackend::Ac, &src_ac);
+    let mut driver = MnDriver::ephemeral();
+    let ac_build_dir = dir.join("ac_build");
+    std::fs::create_dir_all(&ac_build_dir).unwrap();
+    let built = driver
+        .build_checked_with_capabilities(
+            &prod_ac.compiled.checked,
+            "d_main",
+            &ac_build_dir,
+            None,
+            None,
+            1300,
+            &full_grants(),
+        )
+        .expect("AC build_checked_with_capabilities");
+
+    // 2a. AC PE with ONLY AUTO_STDLIB_NATIVE_DIR (no AUTO_ACE_TLS_PROVIDER, no sibling DLL)
+    let run_ov = std::process::Command::new(&built.exe_path)
+        .env_remove("AUTO_ACE_TLS_PROVIDER")
+        .env("AUTO_STDLIB_NATIVE_DIR", &pack_root)
+        .current_dir(&dir)
+        .output()
+        .expect("run AC PE with AUTO_STDLIB_NATIVE_DIR");
+    assert_eq!(
+        run_ov.status.code(),
+        Some(0),
+        "AC PE with AUTO_STDLIB_NATIVE_DIR failed: stderr={}",
+        String::from_utf8_lossy(&run_ov.stderr)
+    );
+
+    // 2b. AC PE with AppSibling staged (BOTH AUTO_ACE_TLS_PROVIDER and AUTO_STDLIB_NATIVE_DIR removed!)
+    let dist_dir = dir.join("dist");
+    std::fs::create_dir_all(&dist_dir).unwrap();
+    let dist_exe = dist_dir.join("https_app.exe");
+    std::fs::copy(&built.exe_path, &dist_exe).unwrap();
+    ace_stdlib_native::stage_for_app_output(
+        ace_stdlib_native::NativeLibId::Tls,
+        &av_ctx,
+        &dist_dir,
+    )
+    .expect("stage_for_app_output");
+
+    let run_sib = std::process::Command::new(&dist_exe)
+        .env_remove("AUTO_ACE_TLS_PROVIDER")
+        .env_remove("AUTO_STDLIB_NATIVE_DIR")
+        .current_dir(&dist_dir)
+        .output()
+        .expect("run AC PE with sibling DLL and zero env vars");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        run_sib.status.code(),
+        Some(0),
+        "AC PE with sibling DLL (zero env vars) failed: stderr={}",
+        String::from_utf8_lossy(&run_sib.stderr)
+    );
+    eprintln!(
+        "[https_1218] P1300 zero-env AV + AC PE PASS elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
+    );
+}

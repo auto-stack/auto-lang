@@ -1,0 +1,4 @@
+// PLAN-1289 T-02: AV/C stdlib `signal` contract face (public API record).
+pub spec fn avc_signal_install_sigint(tag str) int
+pub spec fn avc_signal_pending_sigint(tag str) int
+pub spec fn avc_signal_reset_sigint(tag str) int

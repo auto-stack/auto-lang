@@ -548,10 +548,10 @@ task Counter {
     count = 0
     on { n int -> { count = count + n; reply(count) } }
 }
-fn add_first() int { return await Counter.ask(19) }
+fn add_first() int { return Counter.ask(19).wait }
 fn main() int {
     let first = add_first()
-    let second = await Counter.ask(23)
+    let second = Counter.ask(23).wait
     Counter.stop()
     if first == 19 { return second }
     return 0
@@ -611,7 +611,7 @@ path: "main.at"
 
 ```auto
 task Ordinary { on { n int -> { reply(n) } } }
-fn main() int { return await Ordinary.ask(42) }
+fn main() int { return Ordinary.ask(42).wait }
 ```
 
 ### Probe av
@@ -657,7 +657,7 @@ path: "main.at"
 ```auto
 #[async]
 fn increment(n int) ~int { return n + 1 }
-fn main() int { return await increment(41) }
+fn main() int { return increment(41).wait }
 ```
 
 ### Probe av

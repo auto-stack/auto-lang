@@ -18,6 +18,10 @@ fn checked_case(name: &str) -> LoadedModule {
         .split_once("```")
         .expect("closed Auto fence")
         .0;
+    checked_source(source)
+}
+
+fn checked_source(source: &str) -> LoadedModule {
     let caps = [
         "ac.source.language.av/v1".into(),
         "console.stdout".into(),
@@ -30,6 +34,109 @@ fn checked_case(name: &str) -> LoadedModule {
     ace_av_core::verify_mir(&mir).expect("MIR verification");
     let bytes = ace_av_core::abc::encode_abc(&mir).expect("ABC encoding");
     ace_av_core::verify_abc_bytes(&bytes.to_flat(), &mir.owner).expect("ABC admission")
+}
+
+#[test]
+fn wait_resumes_only_after_another_ready_chain_runs() {
+    let module = checked_case("wait-chain-interleave");
+    let mut host = ConsoleCapture::default();
+    let (outcome, trace) = execute_sched(
+        &module,
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+        &mut host,
+    );
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(host.stdout, b"before\nother\nafter\n42\n");
+    assert!(host.stderr.is_empty());
+    let schedule = trace.scheduler.expect("scheduler observation");
+    assert_eq!(schedule.parked_awaits, 1);
+    assert_eq!(schedule.woken_awaits, 1);
+}
+
+#[test]
+fn ordinary_frontdoor_rejects_both_retired_wait_spellings() {
+    for expr in ["await f", "f.await"] {
+        let source = format!("fn main() int {{ let f = ~{{ 42 }}; return {expr} }}");
+        let diags = ace_core::source::compile_language_source(
+            &source,
+            "main.at",
+            &["ac.source.language.av/v1".into()],
+        )
+        .err()
+        .expect("retired wait spelling must fail before execution");
+        let diag = &diags[0];
+        assert_eq!(diag.code, "source.syntax");
+        assert!(diag.message.contains("future.wait"), "{diags:?}");
+        assert_eq!(&source[diag.span.start..diag.span.end], "await");
+    }
+}
+
+#[test]
+fn wait_resolves_future_payloads_and_ordinary_members_by_receiver_type() {
+    let source = r#"
+type Data { wait int }
+type Counter { n int; fn wait() int { return self.n } }
+fn wait(n int) ~Data { return Data(n) }
+fn main() int {
+    let data = (wait(20)).wait
+    let counter = Counter(22)
+    return data.wait + counter.wait()
+}
+"#;
+    let module = checked_source(source);
+    let mut host = ConsoleCapture::default();
+    let (outcome, _) = execute_sched(
+        &module,
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+        &mut host,
+    );
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn changing_a_wait_owner_rejects_the_old_syntax_without_publishing_it() {
+    use ace_core::source::cst::units::{EditError, UnitCatalog};
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::SourceProfile;
+
+    const BUDGET: FrontBudget = FrontBudget::WORK_OWNED_64MIB;
+    let work = "fn work(n int) ~int { return n + 1 }";
+    let main = "fn main() int { return work(41).wait }";
+    let source = format!("{work}\n{main}\n");
+    let mut catalog = UnitCatalog::build(&source, SourceProfile::Auto, BUDGET).expect("cold source");
+    let retired = main.replace(".wait", ".await");
+    let Err(EditError::Diag(diags)) = catalog.edit_owner("main", &retired, BUDGET) else {
+        panic!("retired suffix must be rejected during incremental parsing");
+    };
+    assert!(
+        diags.iter().any(|d| d.message.contains("future.wait")),
+        "{diags:?}"
+    );
+    assert_eq!(catalog.src(), source);
+
+    let next = main.replace("41", "20");
+    catalog.edit_owner("main", &next, BUDGET).expect("valid edit");
+    assert_eq!(catalog.src(), source.replace("41", "20"));
 }
 
 #[test]

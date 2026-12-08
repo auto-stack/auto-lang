@@ -1,0 +1,59 @@
+# Wave 14-A Domain 4: Collections, Iter & Concurrency Specs (`collections`, `collections_ext`, `algo`, `iter`, `specs`, `cancel`, `sync`)
+
+## Case: pure-collections-iter
+id: "ace.stdlib.pure.collections_iter"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.collections.ring_new
+use std.collections.ring_cap
+use std.collections_ext.heap_new_min
+use std.collections_ext.heap_len
+use std.algo.is_sorted_i32
+use std.algo.sort_i32_range_stable
+use std.iter.seq_range
+use std.specs.SPEC_CONTRACT_VERSION
+use std.specs.mem_reader_new
+use std.specs.mem_reader_len
+use std.cancel.deadline_has
+use std.sync.mutex_new
+use std.sync.mutex_is_locked
+
+fn main() int {
+    var rb = ring_new(8, false, 8)
+    if (ring_cap(rb) != 8) { return 1 }
+    var hp = heap_new_min()
+    if (heap_len(hp) != 0) { return 2 }
+    var xs = List<int>.new()
+    xs.push(30)
+    xs.push(10)
+    xs.push(20)
+    if (is_sorted_i32(xs)) { return 3 }
+    if (sort_i32_range_stable(xs, 0, 3) != 0) { return 4 }
+    if (!is_sorted_i32(xs)) { return 5 }
+    let seq = seq_range(1, 5, 1)
+    if (seq.len() != 4) { return 6 }
+    if (SPEC_CONTRACT_VERSION() < 1) { return 7 }
+    var raw = List<int>.new()
+    raw.push(1)
+    raw.push(2)
+    let mr = mem_reader_new(raw)
+    if (mem_reader_len(mr) != 2) { return 8 }
+    if (deadline_has(-1, -1) || !deadline_has(100, 0)) { return 9 }
+    var mx = mutex_new()
+    if (mutex_is_locked(mx)) { return 10 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["collections", "collections_ext", "algo", "iter", "specs", "cancel", "sync"]

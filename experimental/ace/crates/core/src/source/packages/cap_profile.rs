@@ -49,6 +49,7 @@ impl CapProfile {
                     "os.atomic",
                     "os.dl",
                     "os.sysx",
+                    "os.sqlite",
                 ]),
                 max_pe_bytes: Some(64 * 1024),
                 allows_os_sys: false,
@@ -72,6 +73,7 @@ impl CapProfile {
                     "os.atomic",
                     "os.dl",
                     "os.sysx",
+                    "os.sqlite",
                 ]),
                 max_pe_bytes: Some(512 * 1024),
                 allows_os_sys: false,
@@ -95,6 +97,7 @@ impl CapProfile {
                     "os.atomic",
                     "os.dl",
                     "os.sysx",
+                    "os.sqlite",
                 ]),
                 max_pe_bytes: None,
                 allows_os_sys: false,
@@ -141,6 +144,7 @@ impl CapProfile {
                     "os.atomic",
                     "os.dl",
                     "os.sysx",
+                    "os.sqlite",
                 ]),
                 forbidden_caps: BTreeSet::new(),
                 max_pe_bytes: None,
@@ -213,6 +217,7 @@ pub fn module_required_cap(mod_id: &str) -> &'static str {
         "sysplat_netx" | "udp" | "ipc" | "dns" => "io.net",
         "sysplat_fsx" | "fsx" | "sysplat_info" | "info" => "os.sysx",
         "sysplat_dl" | "dl" => "os.dl",
+        "sysplat_sqlite" | "sqlite" => "os.sqlite",
         _ => "pure.auto",
     }
 }
@@ -226,6 +231,7 @@ fn module_opt_in_set(mod_id: &str) -> &'static str {
         "sysplat_netx" | "udp" | "ipc" | "dns" => "netx",
         "sysplat_fsx" | "sysplat_info" | "fsx" | "info" => "sysx",
         "sysplat_dl" | "dl" => "dl",
+        "sysplat_sqlite" | "sqlite" => "sqlite",
         "syscommon" | "sysplat_win" | "sysplat_lnx" | "sysplat_mac" | "sysplat_win_proc"
         | "sysplat_lnx_proc" | "sysplat_mac_proc" | "path" | "file" | "io" | "env" | "process"
         | "time" | "rand" | "storage" | "zip" | "fs" | "filedigest" | "gzipfile" | "buffer"

@@ -123,7 +123,7 @@ Capability/Publish), reason, detail}`——生成失败的结构化载体（v1 �
 ### 受检 UI 的异步客户端与双拓扑（PLAN-1134 已验）
 
 - **客户端类型**：`api.at` 中返回 `T`、`~T` 或 `Future<T>` 的普通有限载荷端点，UI 导入一律
-  生成**单层** `pub fn name(…) ~T`（`~~T` 永不出现）；调用方 `.await` 取 payload。
+  生成**单层** `pub fn name(…) ~T`（`~~T` 永不出现）；调用方 `.wait` 取 payload。
   记录形参按自己的类型进签名（`pub fn query_window(arg0 Query) ~T`），JSON 体按服务端绑定器
   的既约形状 `{ <param>: <record> }` 投递（按形参名取值，不认"整体即记录"）。
   嵌套可选、递归/自引用记录、默认值形参、流/上传/资源响应仍**具名拒绝**（诊断带端点名）。

@@ -757,7 +757,7 @@ fn fetch_network_request() ~uint {
     return 89
 }
 fn main() ~void {
-    let result = fetch_network_request().await
+    let result = fetch_network_request().wait
     print(f\"Result: ${result}\")
 }
 ";

@@ -1,0 +1,4 @@
+// PLAN-1291 T-02: AV/C stdlib `netpoll` contract face.
+pub spec fn avc_netpoll_flag_read(tag str) int
+pub spec fn avc_netpoll_flag_write(tag str) int
+pub spec fn avc_netpoll_loopback_ready(tag str, timeout_ms int) int

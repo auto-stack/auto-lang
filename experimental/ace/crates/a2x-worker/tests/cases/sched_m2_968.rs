@@ -257,9 +257,9 @@ task L {
 fn main() {
     let h = Task.spawn("L", 4)
     let p = h.ask(9)
-    let a = await p
+    let a = p.wait
     print(a)
-    let b = await p
+    let b = p.wait
     print(b)
 }
 "#;

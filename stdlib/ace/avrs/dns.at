@@ -1,0 +1,3 @@
+// PLAN-1290 T-02: AV/Rust stdlib `dns` contract face.
+pub spec fn avrs_dns_resolve_count(host str) int
+pub spec fn avrs_dns_is_ipv4(host str) bool

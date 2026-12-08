@@ -14,8 +14,8 @@
 // Phase 2 (Plan 124): Async/Future/Await
 //   - ~T 类型 (Future<T>)
 //   - ~{} 异步块
-//   - .await 等待
-//   - send().await 背压挂起
+//   - .wait 等待
+//   - send().wait 背压挂起
 //   - ask/reply 双向 RPC
 //   - TaskSystem.run 同步桥接
 //
@@ -164,8 +164,8 @@ task DatabaseWorker {
 /// ---------------------------------------------------------
 /// 示例 3: 异步 I/O Task (Phase 2)
 /// - ~{} 异步块
-/// - .await 等待
-/// - send().await 背压挂起
+/// - .wait 等待
+/// - send().wait 背压挂起
 /// ---------------------------------------------------------
 #[single]
 task WebClient {
@@ -174,18 +174,18 @@ task WebClient {
             // 异步块：模拟 HTTP 请求
             let config = ~{
                 // 模拟网络延迟
-                sleep(100).await
+                sleep(100).wait
                 return "{ \"api_url\": \"https://api.example.com\" }"
             }
 
             // 等待异步操作完成
-            let result = config.await
+            let result = config.wait
             ctx.reply(result)
         }
 
         "fetch_user" -> {
             // 链式异步调用
-            let user = DatabaseWorker.ask(QueryUser(1)).await.?
+            let user = DatabaseWorker.ask(QueryUser(1)).wait.?
             ctx.reply(user)
         }
     }
@@ -216,7 +216,7 @@ task BackgroundProcessor {
             // Copy 类型 (task_count) 自动复制
             ~{
                 print("[Background] Processing ${task_count} tasks...")
-                sleep(500).await
+                sleep(500).wait
                 print("[Background] All tasks completed!")
             }.go
 
@@ -268,11 +268,11 @@ fn main() ! {
 
     // ask/reply 双向 RPC
     print("查询用户 ID=1:")
-    let user = DatabaseWorker.ask(QueryUser(1)).await.?
+    let user = DatabaseWorker.ask(QueryUser(1)).wait.?
     print("  结果: ${user.name} (${user.email})")
 
     print("查询用户 ID=999 (不存在):")
-    let result = DatabaseWorker.ask(QueryUser(999)).await.?
+    let result = DatabaseWorker.ask(QueryUser(999)).wait.?
     print("  结果: ${result}")
 
     // 异步块
@@ -280,10 +280,10 @@ fn main() ! {
     let future = ~{
         let x = 1 + 2
         let y = x * 3
-        sleep(50).await
+        sleep(50).wait
         return y
     }
-    let value = future.await
+    let value = future.wait
     print("  计算 (1+2)*3 = ${value}")
     print("")
 
@@ -294,15 +294,15 @@ fn main() ! {
     print("----------------------------------------")
 
     // 字面量模式匹配
-    let pong = DatabaseWorker.ask("ping").await.?
+    let pong = DatabaseWorker.ask("ping").wait.?
     print("  ping -> ${pong}")
 
     // 带守卫的模式匹配
-    let order = DatabaseWorker.ask(QueryOrder(123)).await.?
+    let order = DatabaseWorker.ask(QueryOrder(123)).wait.?
     print("  Order #${order.id}: status=${order.status}")
 
     // 无效 ID (守卫不匹配)
-    let error = DatabaseWorker.ask(QueryOrder(-1)).await.?
+    let error = DatabaseWorker.ask(QueryOrder(-1)).wait.?
     print("  Invalid order: ${error}")
     print("")
 
@@ -317,11 +317,11 @@ fn main() ! {
     BackgroundProcessor.send(AddTask("task_2"))
     BackgroundProcessor.send(AddTask("task_3"))
 
-    let status = BackgroundProcessor.ask(Status).await.?
+    let status = BackgroundProcessor.ask(Status).wait.?
     print("  队列中有 ${status} 个任务")
 
     // 使用 .go 派发后台处理
-    let start_result = BackgroundProcessor.ask(ProcessAll).await.?
+    let start_result = BackgroundProcessor.ask(ProcessAll).wait.?
     print("  ${start_result}")
 
     // 主线程立即继续，不等待后台任务
@@ -332,7 +332,7 @@ fn main() ! {
     print("")
 
     // -----------------------------------------
-    // Phase 4 进阶: 链式 .await + .go
+    // Phase 4 进阶: 链式 .wait + .go
     // -----------------------------------------
     print("[Phase 4 进阶] 链式调用")
     print("----------------------------------------")
@@ -340,7 +340,7 @@ fn main() ! {
     // 链式: fetch -> process -> spawn background
     ~{
         // 1. 获取用户
-        let user = DatabaseWorker.ask(QueryUser(1)).await.?
+        let user = DatabaseWorker.ask(QueryUser(1)).wait.?
         print("  [链式] 获取用户: ${user.name}")
 
         // 2. 处理数据
@@ -350,7 +350,7 @@ fn main() ! {
         // 3. 返回结果
         return processed
     }
-    // 可以继续 .await 等待结果
+    // 可以继续 .wait 等待结果
     // 也可以直接 .go 派发到后台
     // .go
 
@@ -369,7 +369,7 @@ fn main() ! {
     print("  ask(msg)  = 请求-响应 (返回 Future<T>)")
     print("  ~T        = Future<T> 类型")
     print("  ~{}       = 异步块")
-    print("  .await    = 等待 Future 完成")
+    print("  .wait    = 等待 Future 完成")
     print("  .go       = 派发到后台执行 (fire-and-forget)")
     print("  on(ctx)   = 消息处理块，带上下文参数")
     print("  ctx.reply = 回复 ask 请求")

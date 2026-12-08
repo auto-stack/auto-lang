@@ -253,7 +253,10 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
         }
 
         // ========== Node 表达式 ==========
-        Expr::Node(_node) => Type::Unknown,
+        Expr::Node(node) => match &*node.typ.borrow() {
+            ty @ (Type::User(_) | Type::CStruct(_)) => ty.clone(),
+            _ => Type::Unknown,
+        },
 
         // ========== Borrow 表达式 (Phase 3) ==========
         Expr::View(expr) => {
@@ -434,7 +437,7 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
             Type::Unknown
         }
         // Await unwraps Future<T> to T
-        Expr::Await { expr } => {
+        Expr::Await { expr, .. } => {
             let future_ty = infer_expr(ctx, expr);
             // Extract inner type from Future<T>
             match future_ty {

@@ -1,0 +1,51 @@
+# Wave 14-A Domain 8: CLI, Runtime & Template (`streamio`, `cli`, `log`, `config`, `reactor`, `taskgroup`, `template`)
+
+## Case: pure-cli-runtime
+id: "ace.stdlib.pure.cli_runtime"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.streamio.reader_new
+use std.streamio.reader_pos
+use std.cli.cli_spec_new
+use std.log.log_new
+use std.config.dotenv_parse
+use std.config.cfg_ok
+use std.reactor.reactor_new
+use std.taskgroup.tg_new
+use std.taskgroup.tg_scope_id
+use std.cancel.scope_tree_new
+use std.cancel.scope_root
+use std.template.tpl_render_kv
+
+fn main() int {
+    let r = reader_new(1024)
+    if (reader_pos(r) != 0) { return 1 }
+    let sp = cli_spec_new("ace")
+    if (sp.len() == 0) { return 2 }
+    let lg = log_new(1, 0)
+    if (lg.len() == 0) { return 3 }
+    let cfg = dotenv_parse("PORT=8080\n")
+    if (!cfg_ok(cfg)) { return 4 }
+    let rx = reactor_new()
+    if (rx.len() == 0) { return 5 }
+    var tree = scope_tree_new()
+    let root = scope_root(tree, -1, -1)
+    let tg = tg_new(tree, root, true)
+    if (tg_scope_id(tg) < 0) { return 6 }
+    if (tpl_render_kv("hi {{name}}", "name=auto") != "hi auto") { return 7 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["streamio", "cli", "log", "config", "reactor", "taskgroup", "template"]

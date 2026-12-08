@@ -1,0 +1,2 @@
+// PLAN-1290 T-02: AV/Rust stdlib `udp` contract face.
+pub spec fn avrs_udp_loopback_roundtrip(payload str) int

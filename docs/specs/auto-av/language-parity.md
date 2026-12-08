@@ -333,7 +333,7 @@ after`（d01 静默失效债闭） | PASS |
 
 ## PLAN-1090 增量（AVP-12，任务、异步块与 Actor）
 
-普通单文件 Auto 入口 `ac-av/language-source-run-v1` 支持 `~{}`、返回注解 `~T`、前缀和后缀 `await` / `go`。延迟体在等待或启动时执行，并保存拥有型捕获。Future 可以经函数返回并存入 List 与记录。受检 `TaskRef<T>` 可以跨普通函数、handler、参数、返回值和记录字段传递；`T` 约束邮箱消息类型。
+普通单文件 Auto 入口 `ac-av/language-source-run-v1` 支持 `~{}`、返回注解 `~T`、等待属性 `.wait`、前缀和后缀 `go`。Future 未就绪时，当前执行链挂起，其他就绪链继续运行，结果就绪后恢复原链。延迟体在等待或启动时执行，并保存拥有型捕获。Future 可以经函数返回并存入 List 与记录。受检 `TaskRef<T>` 可以跨普通函数、handler、参数、返回值和记录字段传递；`T` 约束邮箱消息类型。
 
 Actor 支持 typed、变体、字符串、guard 和 else handler，以及状态初始化、start、stop、FIFO 与有界背压。L-29 由延迟体、值传播与捕获隔离覆盖，L-31 由 ask/reply、消费、未回复与迟到回包覆盖，L-43 由 handler、生命周期、跨函数与存储覆盖。同一普通源码经共享 CST、Checked HIR、MIR、固定 ABC 与 AV 调度器执行。
 
@@ -376,7 +376,7 @@ provider：worker 请求携带声明性 `foreign: {kind, provider}`，从
 `IF-AV-PARITY-FOREIGN` 绑定普通 Auto 源、`avworker/1`、`av.closures/1`、MIR lowering 9、
 已注册 provider（f0_text/parity1093_c）与逐检查真实结果。canonical 语料与迁移行见
 [FFI 作者文件](../../../crates/auto-lang/test/cases/language/19_ffi/imports-callbacks.case.ad)、
-[PLAN-1093](../../plans/1093-av-parity-foreign-language-surface.md)。
+[PLAN-1093](../../plans/archive/1093-av-parity-foreign-language-surface.md)。
 
 ## PLAN-1125 增量（AVP-15a，C provider 的入库来源与闭包身份）
 
@@ -454,7 +454,7 @@ case（ID 族 `av.parity.1094.*`）的真实逐 case 结果。canonical 语料�
 一条生产路径：多文件工程 + `use` 导入 + 本地自由 fn 作值（工程/packages 绑定路径
 与单源一致——`packages/binding.rs` Auto-language 通道，PLAN-1081 T-02 的
 zero-capture CreateClosure 通道）、匿名 record 字面量与字段投影、try/finally、
-task spawn/ask/await/stop、CT 表达式与运行时列表/filter 在同源共存。非 AV 检查
+task spawn/ask/.wait/stop、CT 表达式与运行时列表/filter 在同源共存。非 AV 检查
 （AC/A2R/legacy）仍按 AV-ONLY 阶段策略 `#ignore`/未选，不 prepare、不 dispatch、
 不计 PASS。
 

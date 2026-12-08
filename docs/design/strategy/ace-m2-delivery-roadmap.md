@@ -1258,9 +1258,12 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 11-A** · [PLAN-1283](../../plans/archive/1283-m2-wave11a-glob-diff-template-wcwidth.md) | `std.glob`、`std.diff`（LCS diff + unified patch）、`std.template`、`std.wcwidth` | `archived（6/6 已完成，126 模块六端全绿）` |
 | **Wave 11-B** · [PLAN-1284](../../plans/archive/1284-m2-wave11b-metrics-trace-observability.md) | `std.metrics`（Counter/Gauge/Histogram + Prometheus 导出）与 `std.trace`（W3C `traceparent` + Span 树） | `archived（6/6 已完成，128 模块六端全绿）` |
 | **Wave 11-C** · [PLAN-1285](../../plans/archive/1285-m2-wave11c-db-drivers-standalone-readiness.md) | `std.pgwire`（PG v3 + SCRAM-SHA-256）+ `avc/sqlite_c` C-FFI + `loader.rs` 仓外独立就绪 | `archived（7/7 已完成，129 模块，Wave 11 3/3 收官）` |
-| **Wave 12-A** · 标准库 AutoDown 语料规范与多端 Runner | 建立 `stdlib.suite.ad`、按模块域组织的 `.case.ad` 规范与统一同源多端适配器（AV/native、AC PE、A2R、A2PY、A2C、A2TS、AV/C、AV/Rust） | `planned` |
-| **Wave 12-B** · 纯 Auto 模块 AutoDown 语料迁移 | 将 Wave 1–11 全部纯 Auto 零 OS 模块按能力域沉淀为共享 `.case.ad` 正反例与裸机体积/零 OS 声明 | `planned` |
-| **Wave 12-C** · L1 系统与宿主模块 AutoDown 语料迁移 | 将全部 L1 系统/网络/并发模块沉淀为带能力门与平台矩阵标记的 `.case.ad` 语料，统一 Native/A2R/A2PY/AV/C/AV/Rust 验收标准 | `planned` |
-| **Wave 13-A** · `AV/C` L1 高级系统原语补齐 | 在 `stdlib/ace/avc/` 补齐 `fsx`、`info`、`tty`、`signal`、`atomic` 与流式 `process` 管道，升级现有 12 个探针骨架为完整语义 | `planned` |
-| **Wave 13-B** · `AV/Rust` L1 并发/网络/系统齐平 | 在 `stdlib/ace/avrs/` 补齐 `thread`、`atomic`、`udp`、`ipc`、`dns`、`dl`、`fsx`、`info`、`signal`、`tty`（保留独有 `tls` 优势） | `planned` |
-| **Wave 13-C** · `AV/C` & `AV/Rust` 网络/HTTP 闭环与矩阵齐平 | 补齐 `netpoll` 与 `http`（Client/Server）关键路径，接入 Wave 12 `stdlib.suite.ad` 同源验证并升级 `ace-six-backend-matrix.md §2` | `planned` |
+| **Wave 12-A** · [PLAN-1286](../../plans/archive/1286-m2-wave12a-stdlib-autodown-corpus-runner.md) | 建立 `stdlib.suite.ad`（`autolang.suite/2`）与 `stdlib_autodown_runner_1286.rs` 统一多端 Runner | `archived（6/6 已完成，6 端种子语料全绿）` |
+| **Wave 12-B** · [PLAN-1287](../../plans/archive/1287-m2-wave12b-pure-auto-autodown-corpus.md) | 将 Wave 1–11 全部纯 Auto 零 OS 模块按能力域沉淀为 6 域共享 `.case.ad`（`84/84` 覆盖 + 裸机 PE `<= 512 KiB` & 六端实跑全绿） | **`archived（6/6 已完成，84/84 6 端全绿）`** |
+| **Wave 12-C** · [PLAN-1288](../../plans/archive/1288-m2-wave12c-l1-sys-autodown-corpus.md) | 19/19 L1 系统/网络/并发模块沉淀为 `sys/*.case.ad` 语料（`av` 全量 + `core_a2x` 跨 `av`/`a2r`/`a2py` 全绿） | **`archived（6/6 已完成，Wave 12 3/3 收官）`** |
+| **Wave 13-A** · [PLAN-1289](../../plans/archive/1289-m2-wave13a-avc-l1-system-primitives.md) | 在 `stdlib/ace/avc/` 补齐 `fsx`/`info`/`tty`/`signal`/`atomic` 与 `process` 管道（13→18 模块真实 C DLL 全绿） | **`archived（6/6 已完成，18 AV/C 模块全绿）`** |
+| **Wave 13-B** · [PLAN-1290](../../plans/archive/1290-m2-wave13b-avrs-l1-parity.md) | 在 `stdlib/ace/avrs/` 补齐 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（12→22 模块，保留 `tls`） | **`archived（6/6 已完成，22 AV/Rust 模块全绿）`** |
+| **Wave 13-C** · [PLAN-1291](../../plans/archive/1291-m2-wave13c-avc-avrs-netpoll-http-parity.md) | 补齐 `AV/C`（20 模块）与 `AV/Rust`（24 模块）的 `netpoll`/`http` 关键路径，三套标准库 L1 能力面全面齐平 | **`archived（6/6 已完成，Wave 13 3/3 收官）`** |
+| **Wave 14-A** · [PLAN-1292](../../plans/archive/1292-m2-wave14a-pure-auto-84-deep-autodown.md) | 全部 84/84 纯 Auto 模块写入真实 `use std.*` 正反例并六端实跑（Runner 自动传递闭包 + `use` 集合 84/84 断言） | **`archived（6/6 已完成，84/84 真实 use 六端全绿）`** |
+| **Wave 14-B** · [PLAN-1293](../../plans/archive/1293-m2-wave14b-sys-multibackend-negative-ffi-autodown.md) | `sys/*.case.ad` 扩展 `ac`+`a2r`+`a2py` 与 3×`host.unauthorized` 负控，新增 `ffi.suite.ad` 实跑 `AV/C` 20 与 `AV/Rust` 24 | **`archived（sys 四端 + 负控 + FFI 双端全绿）`** |
+| **Wave 14-C** · [PLAN-1294](../../plans/archive/1294-m2-wave14c-unified-stdlib-test-gate.md) | `scripts/test-groups.toml` 注册 `ace-stdlib-full` 统一标准库回归入口 | **`archived（Wave 14 3/3 完成，ace-stdlib-full 15/15 全绿）`** |

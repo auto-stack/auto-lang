@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import glob
 import hashlib
 import json
 import os
@@ -28,6 +29,7 @@ EXPECTED_HELLO = b'Hello, world!\n'
 BINARIES = ('ace-native-linux', 'mn-linux-av-runner', 'elf-linker')
 REPL_BINARY = 'av-repl'
 AV_WORKER_BINARY = 'av-worker'
+AV_WORKER_GNU_BINARY = 'av-worker-gnu'
 LANGUAGE_PLAN = 'language-plan.json'
 STDLIB_PLAN = 'stdlib-plan.json'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
@@ -129,6 +131,14 @@ def admit_language_plan(bundle, manifest):
                 paths.append(extra['path'])
             if len(set(paths)) != len(paths):
                 raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
+        im = row.get('import_module')
+        if im is not None:
+            if hashlib.sha256(im['text'].encode('utf-8')).hexdigest() != im['sha256']:
+                raise ValueError(f"PREPARATION_REQUIRED: import_module SHA-256 drift for {row['case']}/{row['check']}")
+        pyref = row.get('python_reference')
+        if pyref is not None:
+            if hashlib.sha256(pyref['text'].encode('utf-8')).hexdigest() != pyref['sha256']:
+                raise ValueError(f"PREPARATION_REQUIRED: python_reference SHA-256 drift for {row['case']}/{row['check']}")
         if row['state'] != 'RUN':
             continue
 
@@ -174,7 +184,7 @@ def admit_bundle(bundle, revision, manifest_sha256):
     for name, digest in files.items():
         parts = Path(name).parts
         if (name in ('.', '..') or '\\' in name or name.startswith('/')
-                or '..' in parts or (len(parts) > 1 and parts[0] != 'stdlib')):
+                or '..' in parts or (len(parts) > 1 and parts[0] not in ('stdlib', 'providers'))):
             raise ValueError(f'invalid bundle file path: {name}')
         path = local_path(bundle / name)
         if not path.is_file() or sha256(path) != digest:
@@ -184,6 +194,11 @@ def admit_bundle(bundle, revision, manifest_sha256):
         path = bundle / name
         check_elf(path, static=name != 'elf-linker')
     check_elf(bundle / 'linux-text.o', relocatable=True)
+    if AV_WORKER_GNU_BINARY in files:
+        check_elf(bundle / AV_WORKER_GNU_BINARY, static=False)
+    for name in files:
+        if name.endswith('.so'):
+            check_elf(bundle / name, static=False)
     if has_lang and LANGUAGE_PLAN in files:
         admit_language_plan(bundle, manifest)
     if has_stdlib:
@@ -468,6 +483,83 @@ def _check_nodes_oracle(want_nodes, observed):
     return mismatches
 
 
+def _gnu_runtime_env(env, *, preload_py=False):
+    import sys
+    import sysconfig
+
+    candidates = ['/lib64/ld-linux-x86-64.so.2', *sorted(glob.glob('/nix/store/*glibc*/lib/ld-linux-x86-64.so.2'))]
+    ld_so = next((p for p in candidates if os.path.exists(p)), None)
+    if not ld_so:
+        raise ValueError('cannot locate ld-linux-x86-64.so.2 on Linux host')
+    lib_dirs = [str(Path(ld_so).parent)]
+    for gdir in sorted(glob.glob('/nix/store/*gcc*-lib/lib')):
+        if os.path.isdir(gdir) and gdir not in lib_dirs:
+            lib_dirs.append(gdir)
+    py_libdir = sysconfig.get_config_var('LIBDIR')
+    py_ldlib = sysconfig.get_config_var('LDLIBRARY')
+    if py_libdir and os.path.isdir(py_libdir) and py_libdir not in lib_dirs:
+        lib_dirs.append(py_libdir)
+    run_env = dict(env)
+    if preload_py and py_libdir and py_ldlib:
+        so_path = str(Path(py_libdir) / py_ldlib)
+        if os.path.exists(so_path):
+            run_env['LD_PRELOAD'] = so_path
+        run_env['PYTHONHOME'] = sys.prefix
+    return ld_so, ':'.join(lib_dirs), run_env
+
+
+def _f32_ulp_distance(a_str, b_str):
+    import math
+    import struct
+
+    try:
+        a = float(a_str)
+        b = float(b_str)
+    except ValueError:
+        return None
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return None
+    try:
+        ia = struct.unpack('>i', struct.pack('>f', a))[0]
+        ib = struct.unpack('>i', struct.pack('>f', b))[0]
+    except OverflowError:
+        return None
+    oa = (0x80000000 - ia) if ia < 0 else ia
+    ob = (0x80000000 - ib) if ib < 0 else ib
+    return abs(oa - ob)
+
+
+def _check_python_reference_stdout(raw_stdout, want_out, ref_spec, work, env, tag):
+    import sys
+
+    pyref_dir = work / f'pyref-{tag}'
+    pyref_dir.mkdir(parents=True, exist_ok=True)
+    ref_file = pyref_dir / Path(ref_spec['path']).name
+    ref_file.write_text(ref_spec['text'], encoding='utf-8')
+    ref_env = {**env, 'TORCHINDUCTOR_CACHE_DIR': str(pyref_dir / 'torchinductor')}
+    rc, ref_stdout, ref_stderr, _ = invoke(
+        [sys.executable, '-I', '-B', str(ref_file), ref_spec['case_arg']],
+        pyref_dir, ref_env, 45,
+    )
+    if rc != 0:
+        return [f'python reference failed ({rc}): {ref_stderr.decode("utf-8", "replace")[:300]}']
+    mismatches = []
+    if raw_stdout != ref_stdout:
+        mismatches.append(f'stdout mismatch vs live python reference: expected {ref_stdout!r}, actual {raw_stdout!r}')
+    ref_lines = ref_stdout.decode('utf-8', 'replace').splitlines()
+    want_lines = want_out.decode('utf-8', 'replace').splitlines()
+    if len(ref_lines) != len(want_lines):
+        mismatches.append(f'oracle line count mismatch vs live python reference: expected {len(want_lines)}, actual {len(ref_lines)}')
+    else:
+        for idx, (rl, wl) in enumerate(zip(ref_lines, want_lines), 1):
+            if rl == wl:
+                continue
+            ulp = _f32_ulp_distance(rl, wl)
+            if ulp is None or ulp > 1:
+                mismatches.append(f'oracle drift line {idx} beyond 1-ULP f32 bound: expected {wl!r}, reference {rl!r} (ulp={ulp})')
+    return mismatches
+
+
 def judge_language_av(row, bundle, output, work, env, tag):
     store = work / f'store-{tag}'
     store.mkdir(parents=True, exist_ok=True)
@@ -482,6 +574,22 @@ def judge_language_av(row, bundle, output, work, env, tag):
         'caps': row['caps'],
         'store_root': str(store),
     }
+    foreign = row.get('foreign')
+    if foreign is not None:
+        req['foreign'] = {
+            'kind': foreign['kind'],
+            'provider': foreign['provider'],
+            'artifact_root': str(bundle / 'providers' / foreign['provider']),
+        }
+    im = row.get('import_module')
+    if im is not None:
+        imp_dir = work / f'import-{tag}'
+        imp_dir.mkdir(parents=True, exist_ok=True)
+        (imp_dir / Path(im['path']).name).write_text(im['text'], encoding='utf-8')
+        req['import_module'] = {
+            'path': im['path'],
+            'dir': str(imp_dir),
+        }
     project = row.get('project')
     if project is not None:
         req['project'] = {
@@ -493,8 +601,15 @@ def judge_language_av(row, bundle, output, work, env, tag):
     req['request_hash'] = hashlib.sha256(
         json.dumps(req, sort_keys=True, separators=(',', ':')).encode('utf-8')
     ).hexdigest()
+    if foreign is not None:
+        ld_so, lib_path, run_env = _gnu_runtime_env(env, preload_py=(foreign.get('provider') == 'py'))
+        run_env['TORCHINDUCTOR_CACHE_DIR'] = str(store / 'torchinductor')
+        argv = [ld_so, '--library-path', lib_path, str(bundle / AV_WORKER_GNU_BINARY), 'case-serve']
+    else:
+        run_env = env
+        argv = [bundle / AV_WORKER_BINARY, 'case-serve']
     code, stdout, stderr, elapsed = invoke(
-        [bundle / AV_WORKER_BINARY, 'case-serve'], work, env, 10,
+        argv, work, run_env, 45 if foreign is not None else 10,
         input_bytes=(json.dumps(req) + '\n').encode('utf-8'),
     )
     mismatches = []
@@ -509,12 +624,18 @@ def judge_language_av(row, bundle, output, work, env, tag):
         return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
                 'mismatches': ['av-worker envelope echo mismatch']}
     ok = resp.get('ok') or {}
-    if ok.get('recipe') != row['recipe'] or ok.get('av_core_version') != 'av.closures/1':
+    expected_av_ver = (
+        'av.collections/1'
+        if row['recipe'] == 'ac-av/collections-source-run-v1'
+        else 'av.closures/1'
+    )
+    if ok.get('recipe') != row['recipe'] or ok.get('av_core_version') != expected_av_ver:
         return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
                 'mismatches': [f'av-worker identity mismatch: {ok.get("recipe")} / {ok.get("av_core_version")}']}
     step = ok['steps'][0]
-    raw_stdout = base64.b64decode(step['console']['stdout_b64'])
-    raw_stderr = base64.b64decode(step['console']['stderr_b64'])
+    console = step.get('console') or {}
+    raw_stdout = base64.b64decode(console.get('stdout_b64', ''))
+    raw_stderr = base64.b64decode(console.get('stderr_b64', ''))
     (output / f'{tag}.stdout').write_bytes(raw_stdout)
     (output / f'{tag}.stderr').write_bytes(raw_stderr)
     expect = row['expect']
@@ -534,7 +655,11 @@ def judge_language_av(row, bundle, output, work, env, tag):
                     mismatches.append(f'result mismatch: expected {want_text!r}, actual {step.get("value_text")!r}')
             want_out = (expect['stdout']['text'].encode('utf-8') if expect.get('stdout') else b'')
             want_err = (expect['stderr']['text'].encode('utf-8') if expect.get('stderr') else b'')
-            if raw_stdout != want_out:
+            if row.get('python_reference') is not None:
+                mismatches.extend(_check_python_reference_stdout(
+                    raw_stdout, want_out, row['python_reference'], work, env, tag,
+                ))
+            elif raw_stdout != want_out:
                 mismatches.append(f'stdout mismatch: expected {want_out!r}, actual {raw_stdout!r}')
             if raw_stderr != want_err:
                 mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {raw_stderr!r}')
@@ -550,6 +675,15 @@ def judge_language_av(row, bundle, output, work, env, tag):
             diag = step['diag']
             mismatches.extend(_check_diagnostic_oracle(
                 comp, _corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
+    if row.get('error_kind'):
+        got_kind = (step.get('language_error') or {}).get('kind')
+        if got_kind != row['error_kind']:
+            mismatches.append(f'error_kind mismatch: expected {row["error_kind"]!r}, actual {got_kind!r}')
+    if row.get('error_span'):
+        got_span = (step.get('language_error') or {}).get('span') or step.get('source_span')
+        want_start, want_end = row['error_span']
+        if not got_span or got_span.get('start') != want_start or got_span.get('end') != want_end:
+            mismatches.append(f'error_span mismatch: expected {want_start}..{want_end}, actual {got_span!r}')
     return {
         'result': 'PASS' if not mismatches else 'FAIL',
         'wall_seconds': elapsed,
@@ -573,7 +707,8 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         code, stdout, stderr, elapsed = invoke([elf], work, env, 10)
         nonce_hex = prepared.get('lang_nonce_hex')
         lang_err_msg = _language_run_error(
-            code, stderr, nonce_hex if prepared.get('lang_error') else None)
+            code, stderr,
+            nonce_hex if (prepared.get('lang_error') or prepared.get('arm') == 'sched') else None)
         trap, result_frame, stderr = _language_transport(code, stderr, nonce_hex)
         wide_exit, wide_exit_err, stderr = _language_wide_exit(code, stderr, nonce_hex)
         if wide_exit_err is not None:
@@ -679,6 +814,29 @@ def judge_language_ac(row, bundle, output, work, env, tag):
     }
 
 
+def _a2r_backend_outcome(stage_tag, detail):
+    """Mirror `ac_a2r_lang.rs::backend_outcome` for structured lowering/compile refusals."""
+    code = None
+    idx = (detail or '').find('a2x.')
+    if idx != -1:
+        rest = detail[idx:]
+        end = len(rest)
+        for i, ch in enumerate(rest):
+            if not (ch.isalnum() or ch in '._-'):
+                end = i
+                break
+        cand = rest[:end].rstrip('.')
+        if len(cand) > 4:
+            code = cand
+    if stage_tag == 'lowering':
+        return 'backend', code or 'a2x.lowering'
+    if stage_tag == 'compile':
+        return 'backend', 'a2x.generated-rust'
+    if stage_tag == 'frontend':
+        return 'verify', code or 'a2x.frontend'
+    return 'backend', 'a2x.tool'
+
+
 def judge_language_a2r(row, bundle, output, work, env, tag):
     prepared = row['prepared']
     expect = row['expect']
@@ -707,6 +865,9 @@ def judge_language_a2r(row, bundle, output, work, env, tag):
                     mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {got_err!r}')
             elif got_err.strip():
                 mismatches.append(f'stderr mismatch: expected empty, actual {got_err!r}')
+        elif comp['kind'] == 'error' and code != 0:
+            detail = f'stage=run: exit {code}: stdout={got_out!r} stderr={got_err!r}'
+            mismatches.extend(_check_diagnostic_oracle(comp, 'run', 'a2x.program-exit', detail))
         else:
             mismatches.append(f'expected diagnostic {comp.get("stage")}/{comp.get("code")}, actual exit={code}')
         return {
@@ -737,11 +898,22 @@ def judge_language_a2r(row, bundle, output, work, env, tag):
             'outcome': 'diagnosed',
             'mismatches': mismatches,
         }
+    stage_tag = prepared.get('stage') or ''
+    detail = prepared.get('detail') or ''
+    if comp.get('kind') == 'error' and stage_tag not in ('link', 'tool'):
+        obs_stage, obs_code = _a2r_backend_outcome(stage_tag, detail)
+        mismatches = _check_diagnostic_oracle(comp, obs_stage, obs_code, detail)
+        return {
+            'result': 'PASS' if not mismatches else 'FAIL',
+            'wall_seconds': 0.0,
+            'outcome': 'diagnosed',
+            'mismatches': mismatches,
+        }
     return {
         'result': 'FAIL',
         'wall_seconds': 0.0,
         'outcome': 'build_error',
-        'mismatches': [f'build_error ({prepared.get("stage")}): {prepared.get("detail")}'],
+        'mismatches': [f'build_error ({stage_tag}): {detail}'],
     }
 
 
@@ -1183,7 +1355,11 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                                         for row in receipt['tests'] + receipt.get('repl', []))
     finally:
         for child in list(work.iterdir()):
-            if child.is_dir() and child.name.startswith('store-lang-'):
+            if child.is_dir() and (
+                child.name.startswith('store-lang-')
+                or child.name.startswith('import-')
+                or child.name.startswith('pyref-')
+            ):
                 shutil.rmtree(child, ignore_errors=True)
         receipt['work_leftovers'] = sorted(path.name for path in work.iterdir())
         if not receipt['work_leftovers']:

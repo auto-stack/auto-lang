@@ -85,6 +85,24 @@
     仅用于 `lower_checked_auto_language` 的适配器拒绝；非源码构建/链接/运行时库缺失错误仍保持 `Error`（不伪作诊断）。
     同时 `console::emit_lang_exit_shim_elf`（`mn_lang_exit_report`）与 `emit_language_wrapper_elf_with` /
     `emit_wrapper_elf_with_wide_exit` 为 `generic`、`collections`、`closures` 三臂提供认证 32 位 `MN-LANG-EXIT` 报告。
+  - **2026-12-07 PLAN-1261 补齐 `.as`（`auto-script`）单文件方言转发（SD-02）**：`linux_lang::build_direct_ac_linux_with_path`、
+    `examples/ace-linux-ac-lang.rs` 与 `scripts/prepare_ace_linux.py` 透传单文件 `virtual_path`（缺省回退 `"mn.at"`），
+    使 `syntax: "auto-script"`（`*.as`）在直接 AC Linux 构建器中与 Windows `mn-worker` 一致走脚本方言与 `try/catch` 路径
+    （`build_direct_ac_linux` 保持 `"mn.at"` 默认入口）。
+  - **2026-12-07 PLAN-1263 对齐 `verify_mir` 诊断与 `Arm::Owned` lowering（SD-02）**：`linux_lang::build_module_elf`
+    在 `lower_checked_*` 之后、三臂分发前调用共享 `verify_mir(&module)`，并将 `MirVerifyError::Invalid` 与
+    `MnError::MirVerify` / `MnError::Source` 经 `sd::mn_error_from_mir_verify` 转为可校验的 `mn.source-diagnostic/1`
+    （对齐 Windows `driver.rs:1258-1271`）；同时 `ac/mir-native-scalar-v1` 在 `driver::arm_of_domain` 为
+    `Arm::Owned`（`Text` / `TextRecord`）时改走 `ace_lowering::lower_checked_owned`。
+  - **2026-12-08 PLAN-1267 补齐 Linux `no_std` `ace-sched-runtime` 与 `sched` ELF 臂，关闭 `D-1181-01`（SD-02）**：
+    `experimental/ace/crates/sched-runtime/src/lib.rs` 在 `#[cfg(all(target_os = "linux", target_arch = "x86_64"))]`
+    下实现零 libc 裸 syscall 原语层（`SYS_MMAP`/`SYS_MUNMAP`、`FUTEX_WAIT_PRIVATE`/`FUTEX_WAKE_PRIVATE` `SrwLock`/`CondVar`、
+    `SYS_CLONE` + `CLONE_CHILD_CLEARTID` 线程与 `WaitForSingleObject` 共享 futex join、`SYS_NANOSLEEP`、
+    `SYS_GETTID` 键控 TLS 槽位及退出清理、`SYS_WRITE` stderr、`SYS_EXIT_GROUP`、`mn_sched_net_drain`）。
+    `emit::emit_language_sched_unit_elf_with`、`sched::sched_callees_for_target`（按 `MnOsTarget::LinuxGnu`
+    选择 `CallConv::SystemV`）、`sched::emit_sched_language_wrapper_elf`（导出 `START_SYMBOL` 并串联 `mn_sched_lang_nonce_set`、
+    `mn_sched_lang_report`、`mn_sched_drain`、`mn_lang_exit_report` 与 `mn_exit`）与 `linux_lang::build_module_elf` /
+    `build_generic_elf` 打通 `sched` 臂（连接 `libac_sched_runtime.a` 并通过零动态依赖审计）。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。

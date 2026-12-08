@@ -141,7 +141,7 @@ fn sched_968_mailbox_fifo_order() {
 #[test]
 fn sched_968_ask_await_reply() {
     ok(
-        "task Q {\n    on {\n        n int -> {\n            reply(n + 1)\n        }\n    }\n}\nfn main() {\n    let h = Task.spawn(\"Q\", 16)\n    let v = await h.ask(41)\n    print(\"reply:\")\n    print(v)\n}\n",
+        "task Q {\n    on {\n        n int -> {\n            reply(n + 1)\n        }\n    }\n}\nfn main() {\n    let h = Task.spawn(\"Q\", 16)\n    let v = h.ask(41).wait\n    print(\"reply:\")\n    print(v)\n}\n",
         "reply:\n42\n",
         Some(0),
     );
@@ -247,7 +247,7 @@ task Q {
 }
 fn main() {
     let h = Task.spawn("Q", 4)
-    let v = await h.ask(1)
+    let v = h.ask(1).wait
     print(v)
 }
 "#;
@@ -272,7 +272,7 @@ fn main() {
     let h = Task.spawn("Mute", 4)
     let p = h.ask(1)
     h.stop()
-    let v = await p
+    let v = p.wait
     print(v)
 }
 "#;
@@ -305,10 +305,10 @@ task L {
 fn main() {
     let h = Task.spawn("L", 4)
     let p = h.ask(9)
-    let a = await p
+    let a = p.wait
     print(a)
     sleep(60)
-    let b = await p
+    let b = p.wait
     print(b)
 }
 "#;
@@ -375,7 +375,7 @@ fn main() {
     q.send(1)
     let p = q.ask(2)
     q.stop()
-    let v = await p
+    let v = p.wait
     print(v)
 }
 "#;

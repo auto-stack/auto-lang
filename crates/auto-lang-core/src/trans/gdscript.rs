@@ -255,7 +255,7 @@ impl GDScriptTrans {
             Expr::ErrorPropagate(e) => self.expr(e, out),
 
             // Await expression
-            Expr::Await { expr } => {
+            Expr::Await { expr, .. } => {
                 out.write(b"await ")?;
                 self.expr(expr, out)
             }

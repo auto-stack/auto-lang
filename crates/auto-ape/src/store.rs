@@ -45,6 +45,9 @@ impl Payload {
             (Self::Resource, crate::lsp::LANG_LSP_POINT) => "lsp.json",
             (Self::Resource, crate::task::PROCESS_TASK_POINT) => "tasks.json",
             (Self::Resource, crate::diff::DIFF_FILTER_POINT) => "diff_filter.json",
+            (Self::Resource, crate::editor_view::SYNTAX_V2_POINT) => "syntax_v2.json",
+            (Self::Resource, crate::editor_view::FOLDING_POINT) => "folding.json",
+            (Self::Resource, crate::editor_view::DECORATION_POINT) => "decorations.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
             (Self::Abc, _) => "highlight.abc",
@@ -61,6 +64,12 @@ impl Payload {
             (Self::Resource, crate::task::PROCESS_TASK_POINT) => {
                 crate::task::MAX_TASK_RESOURCE_BYTES
             }
+            (
+                Self::Resource,
+                crate::editor_view::SYNTAX_V2_POINT
+                | crate::editor_view::FOLDING_POINT
+                | crate::editor_view::DECORATION_POINT,
+            ) => crate::editor_view::MAX_VIEW_RULES_BYTES,
             (Self::Resource, _) => Rules::MAX_BYTES.max(OutlineRules::MAX_BYTES),
             (Self::Source | Self::Abc, _) => MAX_PAYLOAD,
             (Self::TreesitterQuery, _) => MAX_QUERY_BYTES,
@@ -690,6 +699,34 @@ impl Catalog {
             })
             .map(|record| record.active.id())
             .collect()
+    }
+
+    pub fn matching_document_event(
+        &self,
+        event_prefix: &str,
+        language: &str,
+        suffix: &str,
+    ) -> Vec<String> {
+        let lang_ev = (!language.is_empty()).then(|| format!("{event_prefix}:{language}"));
+        let suf_ev = (!suffix.is_empty()).then(|| format!("{event_prefix}:{suffix}"));
+        let wild_ev = format!("{event_prefix}:*");
+        let mut out = Vec::new();
+        for record in self.plugins.values() {
+            if !record.authorized {
+                continue;
+            }
+            let matched = record.active.activation_events().iter().any(|ev| {
+                ev == &wild_ev
+                    || lang_ev.as_deref().is_some_and(|l| ev == l)
+                    || suf_ev.as_deref().is_some_and(|s| ev.eq_ignore_ascii_case(s))
+            });
+            if matched {
+                out.push(record.active.id().to_string());
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
     }
 
     pub fn select_contribution(
@@ -1335,6 +1372,54 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 Ok(())
             }
             Payload::Resource | Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::editor_view::SYNTAX_V2_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::editor_view::ViewportSyntaxRules::parse(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc => {
+                #[cfg(feature = "av")]
+                {
+                    crate::editor_view::ViewportSyntaxProvider::prepare(payload, bytes)?;
+                }
+                Ok(())
+            }
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::editor_view::FOLDING_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::editor_view::FoldingRules::parse(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc => {
+                #[cfg(feature = "av")]
+                {
+                    crate::editor_view::FoldingProvider::prepare(payload, bytes)?;
+                }
+                Ok(())
+            }
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::editor_view::DECORATION_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::editor_view::DecorationRules::parse(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc => {
+                #[cfg(feature = "av")]
+                {
+                    crate::editor_view::DecorationProvider::prepare(payload, bytes)?;
+                }
+                Ok(())
+            }
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
         };
     }
     match payload {

@@ -1,0 +1,37 @@
+# Wave 12-A Seed Corpus — Pure-Auto Smoke (`std.math`, `std.bytes`, `std.crc`)
+
+## Case: pure-smoke-math-bytes-crc
+id: "ace.stdlib.pure.smoke"
+tags: ["stdlib", "pure", "wave-12"]
+links: ["PLAN-1286"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.math.square
+use std.bytes.to_base64
+use std.crc.crc8_smbus
+
+fn main() int {
+    if (square(7) != 49) { return 1 }
+    if (to_base64("ace") != "YWNl") { return 2 }
+    var check = List<int>.new()
+    var ci = 49
+    for (ci <= 57) {
+        check.push(ci)
+        ci = ci + 1
+    }
+    if (crc8_smbus(check) != 0xf4) { return 3 }
+    return 1286
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+modules: ["math", "bytes", "crc"]
+covers: ["math", "bytes", "crc"]
+profile: "bare-metal"
+exit: 1286
+max_pe_bytes: 524288
+zero_os_dlls: true

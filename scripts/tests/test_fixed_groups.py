@@ -770,6 +770,21 @@ class FixedGroups(unittest.TestCase):
         # forged wrong nonce is ignored (no wide_exit)
         self.assertEqual(suite._language_wide_exit(91, wide_603, 'f' * 16)[0], None)
 
+        # PLAN-1263: A2R lowering refusal maps to backend / a2x.* matching ac_a2r_lang.rs
+        a2r_row = {
+            'case': 'uam', 'check': 'a2r', 'backend': 'a2r', 'source_sha256': 'a' * 64,
+            'prepared': {'status': 'build_error', 'stage': 'lowering',
+                         'detail': 'lowering: a2x.unsupported-expr: use-after-move: read at 65..66'},
+            'expect': {'completion': {'kind': 'error', 'stage': 'backend',
+                                      'code': 'a2x.unsupported-expr',
+                                      'message': {'kind': 'contains', 'text': 'use-after-move'}}},
+        }
+        with tempfile.TemporaryDirectory() as tmp2:
+            out2 = Path(tmp2)
+            res = suite.judge_language_a2r(a2r_row, out2, out2, out2, {}, 'k')
+            self.assertEqual(res['result'], 'PASS')
+            self.assertEqual(res['outcome'], 'diagnosed')
+
         src_sha = hashlib.sha256(b'x').hexdigest()
         base = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct', 'source_sha256': src_sha,
                 'prepared': {'status': 'ready', 'artifact': 'a.elf', 'arm': 'collections',
@@ -921,6 +936,97 @@ class FixedGroups(unittest.TestCase):
                 stale = suite.judge_language_ac(ac_row, out, out, out, {}, 'n4')
             self.assertEqual(stale['result'], 'FAIL')
             self.assertTrue(any('no node report' in m for m in stale['mismatches']))
+
+    def test_linux_language_a2r_judges_nonzero_runtime_exit_as_program_exit(self):
+        import ace_linux_suite as suite
+        row = {
+            'case': 'av.parity.1090.closed-send',
+            'check': 'a2r',
+            'backend': 'a2r',
+            'prepared': {'status': 'ready', 'artifact': 'lang-000-a2r.elf'},
+            'expect': {
+                'completion': {'kind': 'error', 'stage': 'run', 'code': 'a2x.program-exit', 'message': {'contains': 'closed'}},
+                'exit': None,
+                'stdout': None,
+                'stderr': None,
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            with mock.patch.object(suite, 'invoke', return_value=(70, b'', b'send on closed task\n', 0.01)):
+                ok = suite.judge_language_a2r(row, out, out, out, {}, 'r0')
+            self.assertEqual(ok['result'], 'PASS', ok)
+            with mock.patch.object(suite, 'invoke', return_value=(0, b'', b'closed\n', 0.01)):
+                zero_exit = suite.judge_language_a2r(row, out, out, out, {}, 'r1')
+            self.assertEqual(zero_exit['result'], 'FAIL')
+            with mock.patch.object(suite, 'invoke', return_value=(70, b'', b'other failure\n', 0.01)):
+                wrong_msg = suite.judge_language_a2r(row, out, out, out, {}, 'r2')
+            self.assertEqual(wrong_msg['result'], 'FAIL')
+
+    def test_linux_language_admits_providers_and_rejects_bad_so_elf(self):
+        import ace_linux_suite as suite
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            # Dynamic ELF64 ET_DYN header (e_type=3, e_machine=62)
+            dyn_elf = bytearray(64)
+            dyn_elf[:7] = b'\x7fELF\x02\x01\x01'
+            dyn_elf[16:18] = (3).to_bytes(2, 'little')
+            dyn_elf[18:20] = (62).to_bytes(2, 'little')
+            so_path = bundle / 'providers' / 'py' / 'out' / 'libpy_bridge.so'
+            so_path.parent.mkdir(parents=True, exist_ok=True)
+            so_path.write_bytes(bytes(dyn_elf))
+            suite.check_elf(so_path, static=False)
+            bad_so = bundle / 'providers' / 'py' / 'out' / 'bad.so'
+            bad_so.write_bytes(b'MZ' + b'\x00' * 62)
+            with self.assertRaisesRegex(ValueError, 'not a little-endian ELF64 artifact'):
+                suite.check_elf(bad_so, static=False)
+
+    def test_linux_language_admits_and_rejects_drifted_import_module(self):
+        import ace_linux_suite as suite
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            mod_text = 'x = 42\n'
+            mod_sha = hashlib.sha256(mod_text.encode('utf-8')).hexdigest()
+            src_text = 'fn main() int { return 0 }\n'
+            src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+            row = {
+                'case': 'c1', 'check': 'av', 'backend': 'av', 'state': 'RUN',
+                'source_text': src_text, 'source_sha256': src_sha,
+                'import_module': {'path': 'm/mod.py', 'text': mod_text, 'sha256': mod_sha},
+            }
+            plan = {'schema': 'ace-linux-language-plan/1', 'expected_cells': [['c1', 'av', 'av']], 'rows': [row]}
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            admitted = suite.admit_language_plan(bundle, {'files': {}})
+            self.assertEqual(admitted['rows'][0]['import_module']['sha256'], mod_sha)
+            row['import_module']['text'] = 'x = 99\n'
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'import_module SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
+    def test_linux_language_python_reference_checks_drift_and_1ulp_bound(self):
+        import ace_linux_suite as suite
+        self.assertEqual(suite._f32_ulp_distance('0.2370201', '0.23702012'), 1)
+        self.assertGreater(suite._f32_ulp_distance('0.2370201', '0.2370205'), 1)
+        self.assertIsNone(suite._f32_ulp_distance('torch.Size([4, 1])', 'torch.Size([4, 1])'))
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            ref_text = 'print("ok")\n'
+            ref_sha = hashlib.sha256(ref_text.encode('utf-8')).hexdigest()
+            src_text = 'fn main() int { return 0 }\n'
+            src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+            row = {
+                'case': 'c1', 'check': 'av', 'backend': 'av', 'state': 'RUN',
+                'source_text': src_text, 'source_sha256': src_sha,
+                'python_reference': {'path': 'ref.py', 'case_arg': 'x', 'text': ref_text, 'sha256': ref_sha},
+            }
+            plan = {'schema': 'ace-linux-language-plan/1', 'expected_cells': [['c1', 'av', 'av']], 'rows': [row]}
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            admitted = suite.admit_language_plan(bundle, {'files': {}})
+            self.assertEqual(admitted['rows'][0]['python_reference']['sha256'], ref_sha)
+            row['python_reference']['text'] = 'print("tampered")\n'
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'python_reference SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
 
 
     def test_incompatible_packages_remain_separate(self):

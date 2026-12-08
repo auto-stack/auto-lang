@@ -30,6 +30,12 @@ const P_STR_I32: &[VT] = &[VT::Str, VT::I32];
 const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
 const P_STR_2I32_STR: &[VT] = &[VT::Str, VT::I32, VT::I32, VT::Str];
 const P_2STR_FLOAT: &[VT] = &[VT::Str, VT::Str, VT::F32];
+const P_2STR_I32_2STR_BOOL: &[VT] = &[VT::Str, VT::Str, VT::I32, VT::Str, VT::Str, VT::Bool];
+const P_3STR: &[VT] = &[VT::Str, VT::Str, VT::Str];
+const P_4STR: &[VT] = &[VT::Str, VT::Str, VT::Str, VT::Str];
+const P_STR_2I32_STR_OUT: &[VT] = &[VT::Str, VT::I32, VT::I32, VT::Str];
+const P_3STR_2I32: &[VT] = &[VT::Str, VT::Str, VT::Str, VT::I32, VT::I32];
+const P_2STR_I32_BOOL: &[VT] = &[VT::Str, VT::Str, VT::I32, VT::Bool];
 const P_I32: &[VT] = &[VT::I32];
 
 /// Closed catalog of widget editor and host builtins.
@@ -172,6 +178,146 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         callee: "diff_snapshots",
         symbol: "auto.widget.diff.snapshots.v1",
         params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_outline",
+        symbol: "auto.widget.editor.ape-outline.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_state",
+        symbol: "auto.widget.editor.ape-state.v1",
+        params: P_EMPTY,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_action",
+        symbol: "auto.widget.editor.ape-action.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_diff_catalog",
+        symbol: "auto.widget.editor.ape-diff-catalog.v1",
+        params: P_EMPTY,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_diff",
+        symbol: "auto.widget.editor.ape-diff.v1",
+        params: P_2STR_I32_2STR_BOOL,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_tab_open",
+        symbol: "auto.widget.editor.ape-tab-open.v1",
+        params: P_3STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_tab_event",
+        symbol: "auto.widget.editor.ape-tab-event.v1",
+        params: P_3STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_tab_close",
+        symbol: "auto.widget.editor.ape-tab-close.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_tab_view",
+        symbol: "auto.widget.editor.ape-tab-view.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_task_catalog",
+        symbol: "auto.widget.editor.ape-task-catalog.v1",
+        params: P_EMPTY,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_task_run",
+        symbol: "auto.widget.editor.ape-task-run.v1",
+        params: P_4STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_task_poll",
+        symbol: "auto.widget.editor.ape-task-poll.v1",
+        params: P_STR_I32,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_task_cancel",
+        symbol: "auto.widget.editor.ape-task-cancel.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_syntax_viewport",
+        symbol: "auto.widget.editor.ape-syntax-viewport.v1",
+        params: P_STR_2I32_STR_OUT,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_folding",
+        symbol: "auto.widget.editor.ape-folding.v1",
+        params: P_STR_2I32,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_decorations",
+        symbol: "auto.widget.editor.ape-decorations.v1",
+        params: P_STR_2I32,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_lsp_symbols",
+        symbol: "auto.widget.editor.ape-lsp-symbols.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_lsp_navigate",
+        symbol: "auto.widget.editor.ape-lsp-navigate.v1",
+        params: P_3STR_2I32,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_lsp_format",
+        symbol: "auto.widget.editor.ape-lsp-format.v1",
+        params: P_2STR_I32_BOOL,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_ape_doc_event",
+        symbol: "auto.widget.editor.ape-doc-event.v1",
+        params: P_3STR,
         result: VT::StrOwned,
         capability: WIDGET_EDITOR_CAPABILITY,
     },

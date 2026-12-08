@@ -1,5 +1,5 @@
 fn fetch_data() ~str {
-    get_data().await
+    get_data().wait
     let result = get_result()
     result
 }

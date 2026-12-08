@@ -1,0 +1,54 @@
+# Wave 14-A Domain 9: Crypto & PKI (`digest`, `digest_io`, `crypto`, `cryptox`, `kdf`, `ecc`, `x509`)
+
+## Case: pure-crypto-core
+id: "ace.stdlib.pure.crypto_core"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.digest.sha256_new
+use std.digest_io.tee_sha256_read
+use std.crypto.ct_eq_bytes
+use std.cryptox.sha512_hex
+use std.kdf.blake2b_512_hex
+use std.ecc.ECC_ERR_ALL_ZERO
+use std.x509.pem_encode
+
+fn main() int {
+    let sh = sha256_new()
+    if (sh.len() == 0) { return 1 }
+    var a = List<int>.new()
+    a.push(1)
+    a.push(2)
+    var lr = List<int>.new()
+    var r = List<int>.new()
+    var st = List<int>.new()
+    var sha_st = sha256_new()
+    var out = List<int>.new()
+    let _tr = tee_sha256_read(lr, r, st, sha_st, out, 0)
+    var b = List<int>.new()
+    b.push(1)
+    b.push(2)
+    var c = List<int>.new()
+    c.push(1)
+    c.push(3)
+    if (!ct_eq_bytes(a, b) || ct_eq_bytes(a, c)) { return 3 }
+    if (sha512_hex(a).len() != 128) { return 4 }
+    if (blake2b_512_hex(a).len() != 128) { return 5 }
+    if (ECC_ERR_ALL_ZERO() >= 0) { return 6 }
+    let pem = pem_encode("TEST", a)
+    if (pem.len() < 10) { return 7 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["digest", "digest_io", "crypto", "cryptox", "kdf", "ecc", "x509"]

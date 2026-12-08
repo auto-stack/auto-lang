@@ -12,8 +12,8 @@
 use ace_core::source::cst::FrontBudget;
 use ace_core::source::packages::{
     stdlib_assembled_files, stdlib_dl_files, stdlib_http_files, stdlib_netpoll_files,
-    stdlib_netx_files, stdlib_signal_files, stdlib_sys_files, stdlib_sysx_files,
-    stdlib_thread_files, AssemblyBackend, PackageAssemblyContext,
+    stdlib_netx_files, stdlib_signal_files, stdlib_sqlite_files, stdlib_sys_files,
+    stdlib_sysx_files, stdlib_thread_files, AssemblyBackend, PackageAssemblyContext,
     ProviderChoice, TargetOs,
 };
 use ace_native::driver::MnDriver;
@@ -287,6 +287,7 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         .chain(stdlib_netx_files())
         .chain(stdlib_sysx_files())
         .chain(stdlib_dl_files())
+        .chain(stdlib_sqlite_files())
     {
         all_ids.push(name.trim_end_matches(".at").to_string());
     }
@@ -338,6 +339,7 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         .chain(stdlib_netx_files())
         .chain(stdlib_sysx_files())
         .chain(stdlib_dl_files())
+        .chain(stdlib_sqlite_files())
     {
         let id = name.trim_end_matches(".at");
         let needle = format!("| `std.{id}` |");

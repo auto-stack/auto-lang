@@ -476,3 +476,177 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   其中 `lang.02_basics_200_entry_missing/ac-direct` 返回可校验的 `mn.source-diagnostic/1`
   （`typecheck / mn.unsupported.adapter`），关闭 `D-1251-01`。`av.parity.1079.overflow-is-not-wrap`
   复核：`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过（owner `PLAN-1068`）。
+
+## Linux 集合与可写位置覆盖（PLAN-1259 SD-01，2026-12-07）
+
+- **本批范围**：`07_collections/list-places.case.ad`（26 Case / **77 启用 / 0 跳过**：`av` 26、`ac-direct` 25、`a2r` 26），
+  以冻结基面 `a712234cb2` 单包（574.8 MiB，准备 93.06s，`tar | ssh` 51.41s）在 Aunix `x86_64-unknown-linux-musl`
+  实跑：**77/77 PASS**（2.59s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`），
+  直接 AC 路由分布为 `collections` 12、`closures` 8、`generic` 2、预期诊断拒绝 3；
+  Windows 同提交固定组（`run-0_if9rfg`）：`case-ac-language-parity`（528/528，含本批 25/25）、
+  `case-a2r-language-parity`（544/544，含本批 27/27 `1082/1168`）、`case-ace-m1-collections-864`（17/17）、
+  `case-ace-m1-native-collections-889`（40/40）全部 PASS，`case-av-language-parity` 含本批 27/27 PASS。
+- **缺检查合同结论**：`av.parity.1168.nested-index-place-sequence` 由 `PLAN-1168`（`bf5da88f3a`）
+  专为闭合 `D-1145-01`（AV/A2R 嵌套下标位置写对等）立项，仅声明 `av` / `a2py` / `a2r`；
+  直接 AC 的嵌套位置与嵌套下标写由同文件 `av.parity.1082.nested-place` 与
+  `av.parity.1082.nested-index-place` 覆盖，保持 `list-places.case.ad` 原契约不改动。
+
+## Linux 类型、变体与运算符方法覆盖（PLAN-1260 SD-01，2026-12-07）
+
+- **本批范围**：`08_types/variants.case.ad`（32 Case / 96 启用）与 `08_types/operator-methods.case.ad`
+  （11 Case / 33 启用），合计 **43 Case / 129 启用 / 0 跳过**（`av` 43、`ac-direct` 43、`a2r` 43）。
+- **双平台实测（冻结基面 `918cd3b173`）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**129/129 PASS / 0 FAIL / 0 SKIP**
+    （`bundle-variants` 96/96 PASS、638.2 MiB、准备 77.30s、`tar | ssh` 56.72s、运行 2.56s；
+    `bundle-ops` 33/33 PASS、431.3 MiB、准备 64.20s、`tar | ssh` 41.79s、运行 0.97s；`work_leftovers: []`；
+    `--stage hello`/`repl`/`tests` 全部 `exit 0`）。
+  - 直接 AC 路由分布：`collections: 25`、`generic: 11`（`variants` 7 + `ops` 4）、预期诊断拒绝 `7`；
+    `MN-LANG-EXIT` 32 位宽退出码帧覆盖 `av.parity.1083.option-none-match`（`-1`, `posix_exit=255`）
+    与 `av.parity.1083.result-family`（`-2`, `posix_exit=254`）。
+  - Windows 同基面固定组（`run-wp_7naq0`）：`case-ac-language-parity`（528/528，含本批 43/43）、
+    `case-a2r-language-parity`（544/544，含本批 43/43）、`case-ace-m1-typed-native-891`（12/12）全部 PASS，
+    `case-av-language-parity` 含本批 43/43 全部 PASS。
+
+## Linux 动态对象、别名与空值覆盖（PLAN-1261 SD-01，2026-12-07）
+
+- **本批范围**：`10_dynamic/objects-null.case.ad`（42 Case / **122 启用 / 4 具名跳过**：`av` 42、`ac-direct` 38 + 4 跳过、`a2r` 42）。
+  4 项 `ac-direct` 跳过全部保留原 `PLAN-1068` 合同（`mn.admit.runtime-value: invalid native collection value/layout`）：
+  `legacy.15_nested_mutation.008_obj_array_element`（`D-1144-01`）、`legacy.15_nested_mutation.014_out_of_bounds_error`（`D-1144-C1`）、
+  `av.parity.1084.list-object-nesting`（`D-1144-01`）与 `av.parity.1084.list-object-cycle`（`D-1144-C1`）。
+- **双平台实测（冻结提交 `b34b14ca9a`）**：
+  - Aunix `x86_64-unknown-linux-musl` 单包（696.8 MiB，准备 72.84s，`tar | ssh` 60.14s）实跑：**122 PASS / 0 FAIL / 4 SKIP**
+    （3.25s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`）；直接 AC 路由分布为
+    `collections` 35、预期诊断拒绝 3、跳过 4；`MN-LANG-EXIT` 覆盖 `600` 退出码 3 项
+    （`009_multiple_field_mutations`、`010_map_bracket_write`、`003_multiple_fields`，`posix_exit=88`）。
+  - Windows 同提交固定组（`run-7tq7vpti`）：`case-ac-language-parity`（528/528，含本批 38 PASS / 4 SKIP）、
+    `case-a2r-language-parity`（544/544，含本批 42/42）、`case-ace-m2-dynamic-964`（8/8）、`infra-fixed` 全部 PASS，
+    `case-av-language-parity` 含本批 42/42 全部 PASS。
+
+## Linux 模块、导入与全局初始化覆盖（PLAN-1262 SD-01，2026-12-07）
+
+- **本批范围**：`11_modules/imports-globals.case.ad`（23 Case / **47 启用 / 13 具名跳过**：`av` 23、`ac-direct` 10 + 13 跳过、`a2r` 14 + 9 未声明）。
+  - 13 项 `ac-direct` 跳过全部保留原 `PLAN-1068` 合同：4 项标量面解析/文本不支持（`D-1144-C1`：`module-global-once`、`diamond-initializer-order`、`same-module-name-in-two-packages`、`read-moved-dependency-global`）、7 项嵌套函数不可捕获外层局部/移动变量（`D-1144-01` ×6、`D-1144-C1` ×1，`Bind/source.nested-fn-no-capture`）与 2 项前向/未定义全局绑定（`D-1144-01`：`string-global-replacement`、`forward-initializer`）。
+  - 9 项未声明 `a2r` 均为静态全局可变/所有权转移用例（`owned-global-move`、`read-moved-global`、`read-moved-dependency-global`、`reassign-moved-global`、`string-global-replacement`、`list-global`、`variant-global`、`closure-global`、`object-global`），按原契约不声明 A2R 静态全局对等检查。
+- **双平台实测与跨批承接（冻结基面 `f5d6d73d20`）**：
+  - Aunix `x86_64-unknown-linux-musl` 单包（459.3 MiB，准备 57.14s，`tar | ssh` 39.22s，清单 `20cbb385...`）实跑：**49 PASS / 0 FAIL / 14 SKIP**（3.22s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`），其中 `11_modules` **47 PASS / 0 FAIL / 13 SKIP**（与 v2 清单 60 项逐行 1:1 一致；直接 AC `generic: 4`、预期诊断拒绝 `6`），承接复核 `av.parity.1122.legacy-global` 取得 `av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C1` 跳过（owner `PLAN-1068`）。
+  - Windows 同基面固定组（`run-wwlrp4yp`）：`case-ac-language-parity`（528/528，含本批 10 PASS）、`case-a2r-language-parity`（544/544，含本批 14 PASS）、`case-ace-m1-order-layout-914`（18/18）全部 PASS，`case-av-language-parity` 含本批 23/23 全部 PASS。
+
+## Linux 借用、移动与资源所有权覆盖（PLAN-1263 SD-01，2026-12-07）
+
+- **本批范围**：`12_ownership/borrows-moves.case.ad`（64 Case / **190 启用 / 1 具名跳过**：`av` 64、`ac-direct` 63 + 1 跳过、`a2r` 63 + 1 未声明）。
+  - 1 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同：`legacy.08_strings.016_heaprc_string_pool`（`D-1144-01`，`mn.unsupported.place: place element must be Copy (i32/bool)`）。
+  - 1 项未声明 `a2r` 为 `legacy.14_borrow.017_str_slice_mixed`（`s.view` + `s.move` 借用冲突反例，`av` 与 `ac-direct` 验 `verify / mir.mut-conflict`、`a2py` 验 `backend / a2x.unsupported-expr`）。
+- **双平台实测（冻结提交 `2ea4fc3be6`）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**190 PASS / 0 FAIL / 1 SKIP**
+    （`bundle-a` 95/95 PASS、605.0 MiB、准备 68.93s、`tar | ssh` 44.73s、运行 2.44s、AC 臂 `collections: 18` + `generic: 10` + 预期诊断 `4`；
+    `bundle-b` 95 PASS / 0 FAIL / 1 SKIP、611.0 MiB、准备 62.23s、`tar | ssh` 45.08s、运行 3.50s、AC 臂 `collections: 17` + `generic: 4` + `closures: 4` + 预期诊断 `6` + 跳过 `1`；
+    两包去重并集与 v2 清单 191 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`）。
+  - Windows 同提交固定组（`run-t7a5v7fl`）：`case-ac-language-parity`（528/528，含本批 63 PASS）、`case-a2r-language-parity`（544/544，含本批 63 PASS）、`case-ace-m1-native-resource-923`（9/9）、`infra-fixed` 全部 PASS，`case-av-language-parity` 含本批 64/64 全部 PASS。
+  - 注：Windows `case-ace-m1-resource-915` 在 T-01 基线与主线存在 5 项既有的 `av/resource-run-v1 infra failure`（非本批引入）。
+
+## Linux 错误传播与生成器清理覆盖（PLAN-1264 SD-01，2026-12-07）
+
+- **本批范围**：`13_errors/{catch-finally,uncaught}.case.ad`（24 Case / 72 启用 / 0 跳过）+ `14_generators/yield-close.case.ad`（29 Case / 86 启用 / 1 跳过）= **53 Case / 158 启用 / 1 具名跳过**（`av` 53、`ac-direct` 52 + 1 跳过、`a2r` 53，零未声明后端）。
+  - 1 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同：`av.parity.1089.close-finally-once`（`D-1144-01`，`mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn __nested_main_values cannot capture outer local closed; nested fn items are not closures`）；另有 12 项历史 `vm-result`/`vm-stdout`/`legacy-reference`（`AV-ONLY-1078-1096`，owner `PLAN-1078`）继续保持跳过。
+- **双平台实测（冻结提交 `7edcf71f4f`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**158 PASS / 0 FAIL / 1 SKIP**
+    （`bundle-errors` 72/72 PASS、571.84 MiB、准备 56.88s、`tar | ssh` 48.65s、运行 2.10s、清单 `31bac6ed...`；
+    `bundle-generators` 86 PASS / 0 FAIL / 1 SKIP、601.74 MiB、准备 69.23s、`tar | ssh` 45.27s、运行 2.65s、清单 `b1bbdf32...`；
+    两包去重并集与 v2 清单 159 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-pku_qdqj`）：`case-ac-language-parity`（528/528 PASS）、`case-a2r-language-parity`（544/544 PASS，含本批 53 PASS）、`case-ace-m2-control-effects-965`（15/15 PASS）、`case-ace-m1-resource-events-919`（11/11 PASS）、`case-av-language-parity` 含本批 53/53 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
+
+## Linux 泛型实例化与模板方法覆盖（PLAN-1265 SD-01，2026-12-07）
+
+- **本批范围**：`15_generics/spec-methods.case.ad`（**61 Case / 183 三端启用 / 0 具名跳过**：`av` 61、`ac-direct` 61、`a2r` 61，零未声明后端；另有 3 项历史 `vm-stdout` 维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+- **双平台实测（冻结提交 `0579c16da1`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**183 PASS / 0 FAIL / 0 SKIP**
+    （`bundle-a` 31 Case / 93/93 PASS、542.02 MiB、准备 63.77s、`tar | ssh` 45.71s、运行 2.39s、清单 `4696e05f...`；
+    `bundle-b` 30 Case / 90/90 PASS、556.36 MiB、准备 64.89s、`tar | ssh` 42.75s、运行 2.37s、清单 `423554a4...`；
+    两包去重并集与 v2 清单 183 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-dqn1rdn7`）：`case-ac-language-parity`（528/528 PASS，含本批 61 PASS）、`case-a2r-language-parity`（544/544 PASS，含本批 61 PASS）、`case-ace-m2-generics-963`（10/10 PASS）、`case-ace-source-instances-935`（12/12 PASS）、`case-av-language-parity` 含本批 61/61 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
+
+## Linux 泛型集合、Spec 分派与记录模板覆盖（PLAN-1266 SD-01，2026-12-08）
+
+- **本批范围**：`15_generics/{list-methods,spec-dispatch,record-templates}.case.ad`（**50 Case / 147 三端启用 / 2 具名跳过**：`av` 50、`ac-direct` 47 + 2 跳过 + 1 未声明、`a2r` 50；另有 5 项历史 `vm-stdout` 维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+  - 2 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同：`av.parity.1088.filter-order-calls`（`D-1144-01`，`mn.unsupported.place: place element must be Copy (i32/bool)`）与 `av.parity.1088.dispatch-borrowed-implementation`（`D-1144-01`，`mn.admit.runtime-value: invalid native collection value/layout`）。
+  - 1 项未声明 `ac-direct` 为 `av.parity.1168.closure-shared-capture-counts`（仅 `av`/`a2r`/`a2py`，`ac-direct` 闭包共享捕获不在本批范围）。
+- **双平台实测（冻结提交 `fa62c8dd3d`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**147 PASS / 0 FAIL / 2 SKIP**
+    （`bundle-list-dispatch` 33 Case / 96 PASS / 0 FAIL / 2 SKIP、616.69 MiB、准备 68.08s、`tar | ssh` 52.01s、运行 2.89s、清单 `135d0f11...`；
+    `bundle-records` 17 Case / 51 PASS / 0 FAIL / 0 SKIP、492.75 MiB、准备 60.25s、`tar | ssh` 35.69s、运行 1.64s、清单 `81edd0dc...`；
+    两包去重并集与 v2 清单 149 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-b65x_xf5`）：`case-ac-language-parity`（528/528 PASS，含本批 47 PASS / 2 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 50 PASS）、`case-ace-m2-generics-963`（10/10 PASS）、`case-ace-m1-closures-fn-912`（13/13 PASS）、`case-av-language-parity` 含本批 50/50 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
+
+## Linux 异步、任务与 Actor 调度覆盖（PLAN-1267 SD-01，2026-12-08）
+
+- **本批范围**：`17_async/tasks-actors.case.ad`（**42 Case / 105 三端启用 / 19 具名跳过**：`av` 42、`ac-direct` 23 + 19 跳过、`a2r` 40 + 2 未声明；另有 13 项历史 `vm-stdout` 维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+  - 19 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同（`D-1144-01`/`D-1144-C1`：future/await-deferred/detach/`SchedStopping`/record-view callee/type-mismatch）。
+  - 2 项未声明 `a2r` 为 `av.parity.1090.typed-handle-return` 与 `legacy.cookbook.asynchronous.002_timeout`。
+  - **关闭 `D-1181-01`**：补齐 `ace-sched-runtime` 独立 Linux x86-64 裸 syscall 原语层（`libac_sched_runtime.a`）与 `linux_lang.rs` `sched` ELF 臂后，全部 23 项活跃 `ac-direct` 调度与 Actor 用例在 Aunix 原生通过。
+- **双平台实测（冻结提交 `14b9f7b3cf`）**：
+  - Aunix `x86_64-unknown-linux-musl` 单包实跑（`t04/bundle-async`）：**105 PASS / 0 FAIL / 19 SKIP**
+    （668.16 MiB、准备 70.74s、`tar | ssh` 50.85s、运行 4.01s、清单 `ddf2a60b...`，与 v2 清单 124 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-o66s_z_d`，227.16s）：`case-ac-language-parity`（528/528 PASS，含本批 23 PASS / 19 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 40 PASS）、`case-ace-m2-scheduler-968`（11/11 PASS）、`infra-fixed` PASS、`case-av-language-parity` 含本批 42/42 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）；`ace-native --lib` 42/42 PASS。
+
+## Linux 编译期、属性与普通语言组合覆盖（PLAN-1268 SD-01，2026-12-08）
+
+- **本批范围**：`16_comptime/evaluation-macros.case.ad`（21 Case）、`18_metadata/attributes.case.ad`（18 Case）、`18_metadata/legacy-permission-values.case.ad`（2 仅旧 VM Case）、`21_composition/ordinary-projects.case.ad`（3 Case）与 `21_composition/control-effects.case.ad`（1 Case）= **45 Case / 124 三端启用 / 5 具名跳过 / 2 仅旧 VM**（`av` 43、`ac-direct` 38 + 5 跳过、`a2r` 43；另有 2 仅旧 VM 与历史 `vm-result`/`vm-stdout` 共 46 项维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+  - 5 项 `ac-direct` 跳过全部保留原 `PLAN-1068` 合同：`av.parity.1091.readonly-module-value`（`D-1144-C1`，`Text/source.unsupported`）、`av.parity.1092.singleton-task-reuses-mailbox`（`D-1144-01`，`lower.sched-singleton`）、`av.parity.1092.async-attribute-keeps-future-effect`（`D-1144-01`，`__sched_future_0`）、`av.parity.1095.task-language-composition`（`D-1144-01`，`__sched_port_Q`）、`av.parity.1096.combined-acceptance`（`D-1144-01`，`mir.profile-type Dyn`）。
+  - 2 项仅旧 VM 用例（`legacy.20_permission.001_scalar_mode`、`legacy.20_permission.002_ext_policy`）仅声明 `vm-stdout`（`adapter = avm`、`AV-ONLY-1078-1096`），Linux ACE 三端验证器不含旧 `avm` 阶段，在 Windows 通过 `crates/auto-lang/src/tests/vm_file_tests.rs`（`test_20_permission_001_scalar_mode` / `test_20_permission_002_ext_policy`）实跑 2/2 PASS。
+- **双平台实测（冻结提交 `e10e196edb`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**124 PASS / 0 FAIL / 5 SKIP**
+    （`bundle-ctfe-meta` 39 Case / 114 PASS / 0 FAIL / 3 SKIP、553.54 MiB、准备 56.66s、`tar | ssh` 36.03s、运行 3.086s、清单 `3bc03236...`；
+    `bundle-composition` 4 Case / 10 PASS / 0 FAIL / 2 SKIP、434.09 MiB、准备 46.68s、`tar | ssh` 29.14s、运行 0.614s、清单 `e622a1d2...`；
+    两包去重并集与 v2 清单 129 项三端检查逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，种子包 `V-01..V-04` 9 PASS / 0 FAIL / 3 SKIP、Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同基面固定组（242.56s）：`case-ac-language-parity`（528/528 PASS，含本批 38 PASS / 8 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 43 PASS / 8 SKIP）、`ace-comptime`（136 项 PASS）、`case-ace-source-cte-936`（14/14 PASS）、`case-ace-m2-control-effects-965`（15/15 PASS）、`case-av-language-parity` 含本批 43/43 PASS（整组 623 PASS / 8 SKIP / 2 范围外既有 torch ERROR：`py.float-args.1129.torch-lr-computed`、`py.reflected.1137.torch-both-sides`）；`cargo test -p auto-lang --lib tests::vm_file_tests::test_20_permission_ -- --ignored` 2/2 PASS。
+- **核心普通语言跨批收口**：至此 `PLAN-1181`、`PLAN-1251` 及 `PLAN-1258..1268` 普通语言核心全族（`01_controls`..`18_metadata` + `21_composition` + `22_domain` + `23_stdlib`）已在 Windows 与 Aunix 双平台全部闭合；剩余 4 批专项为 `PLAN-1269`（旧标准库 54 仅旧 VM）、`PLAN-1270`（Python 上下文 25 Case）、`PLAN-1271`（Python 数值/第三方库 45 Case）与 `PLAN-1272`（`19_ffi` + 全语料总收口 19 Case）。
+
+## Linux 旧标准库兼容与 CSV 承接覆盖（PLAN-1269 SD-01，2026-12-08）
+
+- **本批范围与契约边界**：
+  - `23_stdlib/legacy-native-library.case.ad`（**54 仅旧 VM Case**：上半 27 `legacy.18_ffi.001_file_exists`..`031_str_starts_ends` + 下半 27 `032_char_is_alpha`..`058_read_text_range`）：声明 **0** 项 `av`/`ac-direct`/`a2r` 检查，全部 54 项仅含 `#ignore`d `vm-stdout`/`vm-result`（`AV-ONLY-1078-1096`，owner `PLAN-1078`）；Linux `ace_linux_suite.py` 不含旧 `avm` 阶段。
+  - Windows `crates/auto-lang/src/tests/vm_file_tests.rs`（`cargo test -p auto-lang --lib tests::vm_file_tests::test_18_ffi_ -- --ignored`）：诚实实跑 **29 PASS / 25 既有 `#[ignore]` 旧 VM 漂移**（上半 13/27、下半 16/27；21 项布尔 `1`/`0` vs `true`/`false` 文本漂移、1 项 `019_math_abs_f` 浮点格式漂移、2 项 `038`/`042` 旧 JSON shim 漂移、1 项 `058_read_text_range` UTF-8 字节/字符范围漂移），均属主线既有 `#[ignore]` 漂移而非 Linux 回归。
+  - 跨批承接 `av.parity.1124.csv-rfc4180`（`23_stdlib/json-csv.case.ad`）：保持 `av` + `a2r` 启用、`ac-direct` 维持 `D-1144-01` 具名跳过（`mn.admit.runtime-value: invalid native collection value/layout`，owner `PLAN-1068`）。
+- **双平台实测（冻结基面 `121c7f7142`，零代码修改）**：
+  - Aunix `av.parity.1124.csv-rfc4180` 语言包（`t02/bundle-csv`：412.72 MiB / 432,765,971 B，准备 179.46s，`tar | ssh` 23.4s，清单 `1bd3018b...`）：**2 PASS / 0 FAIL / 1 SKIP**（0.529s，`work_leftovers: []`），Neg 1 `exit 2`、Neg 2 `exit 1`。
+  - Aunix `PLAN-1063` 路径 `--stage stdlib` 实跑复验（`t03/bundle-stdlib`：342.71 MiB / 359,359,802 B，准备 378.86s，`tar | ssh` 25.7s，清单 `ac35a921...`）：**13 PASS / 0 FAIL**（77.649s，`work_leftovers: []`，覆盖 `std1269_file_fs` 四端含 `ac-direct`、`std1269_text_char_math` 三端、`std1269_core_math_ac` 三端、`std1269_json_data` 三端）；`--stage hello`/`repl`/`tests` 全部 `exit 0`；与 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 已交 `130/130 PASS` 实证一致。
+  - Windows 同基面固定组（332.24s）：`ace-stdlib` PASS、`ace-abi` PASS、`case-ac-language-parity`（528/528 PASS）、`case-a2r-language-parity`（544/544 PASS）、`case-av-language-parity`（625/625 PASS，`av.parity.1124.csv-rfc4180` PASS）。
+
+## Linux Python 调用、上下文与值桥接覆盖（PLAN-1270 SD-01，2026-12-08）
+
+- **本批范围与契约边界**：
+  - `20_script/python-context.case.ad`（14 Case：16 启用 / 13 跳过）+ `20_script/python-mixed.case.ad`（11 Case：15 启用 / 9 跳过）= **25 Case / 31 三端启用 / 22 具名跳过 / 0 仅旧 VM Case**（`av` 25、`ac-direct` 3 + 22 跳过、`a2r` 3；另有 25 项 `a2py` 检查归属独立 A2PY 计划）。
+  - 22 项 `ac-direct` 具名跳过全部保留原 `PLAN-1164` 合同（`AC-SCOPE-PYTHON`，Python foreign provider `use.py` 超出直接原生 AC 范围，由 AV 与 A2PY 车道承接）。
+- **双平台实测（冻结代码提交 `49d83f4541`）**：
+  - Aunix 运行时基线：`PY_ENV=/nix/store/qkjn8a7px0sblbv1x3p7i1gf9q757p6q-python3-3.13.15-env`（`NIX_PATH=nixpkgs=/nix/store/vygrvdb4kblx4vhvhp7j3jvzskx4pnzk-source`，CPython `3.13.15` + `numpy` `2.4.4`）；独立 Aunix Python 预言机探测（`V-01..V-03` 及 `np.array` `len` 分派）通过（`ORACLE_PROBES_OK`）。
+  - Aunix `x86_64-unknown-linux-gnu` `av-worker-gnu` + `providers/py/out/libpy_bridge.so`（`dlopen`）+ `ac-direct`/`a2r` 静态 musl ELF 分两包实跑：**31 PASS / 0 FAIL / 22 SKIP**
+    （`bundle-py-context` 14 Case / 16 PASS / 0 FAIL / 13 SKIP、555.74 MiB、准备 97.42s、`tar | ssh` 35.59s、运行 2.738s、清单 `409675e9...`；
+    `bundle-py-mixed-frozen` 11 Case / 15 PASS / 0 FAIL / 9 SKIP、555.84 MiB / 582,844,297 B、准备 59.67s、`tar | ssh` 35.46s、运行 2.135s、清单 `1ff65ac6...`；
+    两包去重并集与 v2 清单 53 项三端检查逐行 1:1 一致，`work_leftovers: []`；`--stage hello` 4/4 `0.310s`、`--stage repl` 2/2 `0.585s`、`--stage tests` 11+2 `4.170s` 全部 `exit 0`；Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同冻结提交固定组：`ace-python`（4.05s）、`case-ac-language-parity`（87.40s）、`case-a2r-language-parity`（62.62s）、`infra-fixed`（12.10s）全部 PASS；`case-av-language-parity` 本批 **25/25 PASS**（整组 624 PASS / 348 SKIP / 1724 NOT_RUN / 1 既有范围外 `PLAN-1271` torch ERROR：`py.float-args.1129.torch-lr-computed`）；`auto-bindgen` 18/18 PASS；`auto-lang-core` `test_cases::inventory` 7/7 PASS；`scripts/tests/test_fixed_groups.py -k linux_language` 7/7 PASS。
+
+## Linux Python 数值、切片与第三方库覆盖（PLAN-1271 SD-01，2026-12-08）
+
+- **本批范围与契约边界**：
+  - `20_script/python-libraries.case.ad`（3 Case）+ `20_script/python-slicing.case.ad`（7 Case）+ `20_script/python-float-args.case.ad`（14 Case）+ `20_script/python-operators.case.ad`（2 Case）+ `20_script/python-reflected-arithmetic.case.ad`（19 Case，含 17 项 `import-module: "ace-m2/python-1137/pyops_1137.py"`）= **45 Case / 45 启用 / 45 具名跳过 / 0 仅旧 VM Case**（`av` 45、`ac-direct` 0 + 45 跳过、`a2r` 0；另有 45 项 `a2py` 检查归属独立 A2PY 计划）。
+  - 45 项 `ac-direct` 具名跳过全部保留原 `PLAN-1164` 合同（`AC-SCOPE-PYTHON`，Python foreign provider `use.py` 超出直接原生 AC 范围，由 AV 与 A2PY 车道承接）。
+- **跨 OS 科学证据与双平台实测（冻结代码提交 `c797596eea`）**：
+  - Aunix 纯签名 Nix 运行时：`PY314_ENV=/nix/store/sz12db08vzcrgll5va9gh6v9kgzgp97w-python3-3.14.7-env`（`NIX_PATH=nixpkgs=/nix/store/vygrvdb4kblx4vhvhp7j3jvzskx4pnzk-source`，CPython `3.14.7` + `numpy` `2.4.4` + `torch` `2.11.0` CPU、`cuda: False`、冷导入 `0.74s`、暖重导入 `2e-06s`）。CPython `3.14.7` 原生匹配 5 项 `math.sqrt(-x)` 异常文本（`expected a nonnegative input, got -4.0`）。
+  - 对 `py.float-args.1129.torch-lr-computed`，Aunix 独立对照实测证明 Nix `torch 2.11.0` 与官方 Linux CPU wheel `torch-2.14.0+cpu-cp314-cp314-manylinux_2_28_x86_64.whl`（SHA-256 `f152f41dc5dc462afe0de780e451ebb47ea8b4451f8f919f9537aa8e2cbe1d7e`）的 `float_args_ref.py 340-torch-lr-computed` 输出完全一致，首步 `loss0 = 0.23702012`（`0x3e72b567`），与 Windows MSVC `torch 2.14.0+cpu`（`0.2370201` / `0x3e72b566`）存在正好 1 ULP 的上游 IEEE-754 `f32` 跨 OS 归约差；Linux 判定器实跑本机独立参考并与静态 oracle 核对 1-ULP 边界，100% 字节一致。
+  - Aunix `x86_64-unknown-linux-gnu` `av-worker-gnu` + `providers/py/out/libpy_bridge.so`（CPython 3.14 `dlopen`）分两包实跑：**45 PASS / 0 FAIL / 45 SKIP**
+    （`bundle-a` 24 Case / 24 PASS / 0 FAIL / 24 SKIP、547.93 MiB / 574,548,868 B、准备 81.90s、`tar | ssh` 34.73s、运行 10.233s、清单 `79cf0975...`；
+    `bundle-b` 21 Case / 21 PASS / 0 FAIL / 21 SKIP、548.12 MiB / 574,743,952 B、准备 84.72s、`tar | ssh` 33.48s、运行 8.093s、清单 `4f71c4ee...`；
+    两包去重并集与 v2 清单 90 项三端格逐行 1:1 一致，`work_leftovers: []`；`t02/bundle-seeds` `V-01..V-03` 3 PASS / 0 FAIL / 3 SKIP、`1.655s`；`--stage hello` 4/4 `0.545s`、`--stage repl` 2/2 `0.560s`、`--stage tests` 11+2 `4.092s` 全部 `exit 0`；Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同冻结提交固定组：`ace-python`、`case-ac-language-parity`、`case-a2r-language-parity`、`infra-fixed` 全部 PASS；`case-av-language-parity` 本批 **44/45 PASS**（唯一非通过为既有 Windows `torch` `infra failure`：`py.float-args.1129.torch-lr-computed`，整组 624 PASS / 348 SKIP / 1724 NOT_RUN / 1 ERROR）；`auto-lang-core` `test_cases::inventory` 7/7 PASS；`scripts/tests/test_fixed_groups.py -k linux_language` 9/9 PASS。
+
+## Linux Rust/C FFI 覆盖与普通语言语料总收口（PLAN-1272 SD-01，2026-12-08）
+
+- **本批范围与旧 VM FFI 对账**：
+  - `19_ffi/imports-callbacks.case.ad`（5 Case / **13 三端启用 / 0 跳过**：`av` 5、`ac-direct` 5、`a2r` 3）+ `19_ffi/legacy-foreign-imports.case.ad`（14 仅旧 VM Case，声明 0 项三端检查）= **19 Case / 13 三端启用 / 0 跳过 / 14 仅旧 VM Case**。
+  - Windows 旧 VM FFI 审计：`cargo test -p auto-lang --lib tests::vm_file_tests::test_19_rust_std_` **10/10 PASS**（3.22s）；`test_20_rust_ffi_001_serde_json -- --ignored` 为既有 `#[ignore]` 端到端 Rust FFI shim 未通过项；`17_cffi`（`001_strlen`/`002_math`/`003_string`）3 项 `vm-smoke` 维持 `#ignore`（`AV-ONLY-1078-1096`，owner `PLAN-1078`）。
+- **双平台实测（冻结代码提交 `72d8fd62f6`）**：
+  - Aunix `t04/bundle-ffi`（清单 `d3720f9b...`）：**13 PASS / 0 FAIL / 0 SKIP**（`av` 5/5、`ac-direct` 5/5、`a2r` 3/3，与 `t01/ledger-19-ffi.json` 逐格 1:1 `exact_match: true`，`work_leftovers: []`）；`--stage hello`/`--stage repl`/`--stage tests` 全部 `exit 0`；Neg 1（错清单摘要）`exit 2`；Neg 2（`av.parity.1093.rust-length-not-strlen` oracle `expect.exit=999999`）`exit 1`。
+  - Windows 同冻结提交固定组：`auto-bindgen` 18/18 PASS、`ace-abi` 401/401 PASS（`abi_worker_concurrent_gc_same_store` 并发负载重放 PASS）、`case-ace-m2-f0-rust-967` PASS、`ace-foreign-contract` PASS、`case-ac-language-parity` PASS、`case-a2r-language-parity` PASS、`infra-fixed` PASS、`case-av-language-parity` 本批 **5/5 PASS**（整组 624 PASS / 0 FAIL / 348 SKIP / 1 既有范围外 Windows `torch` ERROR：`py.float-args.1129.torch-lr-computed`）、`auto-lang-core --lib test_cases::inventory` 7/7 PASS、`ace-native --lib` 42/42 PASS、`scripts/tests/test_fixed_groups.py -k linux_language` 9/9 PASS。
+- **全语言语料总收口总账（`language.suite.ad` SHA-256 `4c051302434046d5ae08527cf8d90d4fd0f48ae2ba3512206ec9e348f5447fe1`，44 份 canonical 作者文件，0 未归属）**：
+  - **总计**：**715 Case** / **1,812 项三端检查**（**1,697 RUN** + **115 SKIP**，均保留原合同 owner） / **70 个仅旧 VM Case**（`18_metadata` 2、`23_stdlib` 54、`19_ffi` 14）。
+  - **覆盖批次**：`PLAN-1181`（首批）+ `PLAN-1251`（A 批）+ `PLAN-1258..1272`（全部 15 批）双平台全部闭合，完成面向 Iced/wgpu 与 AGE 的语言及 Rust/C FFI 双平台签章。来源见 [PLAN-1272](../../plans/archive/1272-ace-linux-language-ffi-closeout.md)。
