@@ -232,3 +232,37 @@ C01据此拆为两步，各自独立复审：
 |---|---|
 | C01-AV | 合同（`PortValue::Unit`、`ace_port_complete`）、`form=complete_event`、`MirInstr::SchedAwaitExternal`与校验/ABC、AV执行器（探针四点转产品，取消共用通知通道）、轨迹记录与重放、AV用例正负控 |
 | C01-A2R | 同一源码在A2R lane等价；`a2x-rust`降级与`sched_rt`；取消后迟到完成被丢等负控 |
+
+## 10. C01-AV实施记录与对§3.1的偏差（2026-12-08）
+
+### 10.1 偏差：不新增opcode与MIR指令，复用“端口＋`await`”
+
+§3.1提议新增`__sched_await_port`内在函数、`MirInstr::SchedAwaitExternal`、`SchedPark::AwaitExternal`与一个ABC opcode。实施时核对现状后改为**复用既有的端口与`await`**，理由：
+
+- `await X`对任意表达式脱糖为`__sched_await(X)`，类型检查只要求`X`是`Deferred`；`.ask(m)`的结果正是`Deferred`。外部作业的调用结果同样是`Deferred`，`await`不需要新语法、新内在函数或新MIR指令。
+- 探针（§8）与片1的实测都表明挂起/唤醒只落在四个点上，且这四点都作用在端口状态上，与端口由谁生产无关。给端口加一个“外部”标记比加一种park更小。
+- §3.1写的ABC空闲区`0x4C-0x53`**并不空闲**（`abc.rs`：0x4C–0x4F、0x50–0x53、0x54–0x59均已分配）。不新增opcode意味着wire不变，A2R lane不需要同步新增指令。
+- §3.1称`emit.rs`的`admit_sched_unit`拒绝调度单元携带foreign调用——那是native lane的行为。**AV调度lane本来就允许两者共存**（`execute_foreign`把含调度指令的模块连同桩表一起交给`execute_sched_with_providers`）。
+
+代价：`SchedAwait`从此承担两种端口的等待，规范里要把“外部端口”写成端口的一种而不是一种新的挂起类别；native/A2R lane若日后接入，复用同一模型。该偏差未改变§9.5裁定的交付顺序，也不改变合同（§3.1的端口载荷扩展、`ace_port_complete`、`completion_disposition`不变）。**此偏差尚待用户知悉**；若要求保留独立opcode，片1的执行器逻辑可以原样搬到新指令的执行臂里，注册表与合同部分不受影响。
+
+### 10.2 片1（分支提交890e3b78ca）
+
+| 层 | 改动 |
+|---|---|
+| 合同 | `PortValue::Unit`；`PORT_FORMAT`升到`completion-port/2` |
+| 注册表`CompletionPorts` | `register_event`/`take_event`（发布后保留到消费者取走）；条件变量`wait_events`/`wake`；`set_event_replay`；已消费端口留**有界**墓碑（4096条）使重复投递判`DropLate` |
+| 桩表 | `ForeignCallable::Event{start}`、其准入形状（`(i32…) -> i32`，至多4个标量）、`start_event`（登记→把端口id交给provider→立即返回） |
+| AV调度循环 | `SchedTables.ext/ext_awaiting/completion`；`ForeignCall`的Event臂把端口id写入结果槽；`SchedAwait`先拉取已发布的完成；wake pass前刷新；无可运行链时在注册表上等待（虚拟时钟冻结）；drain把未决外部端口置为具名失败；收尾释放 |
+
+**片1实测中纠正的两处自身缺陷**：（1）第一版`wake()`只是让等待重新计时，取消仍要等满轮询间隔——现在“被唤醒且无所发布”立即返回，由调用方重查状态；（2）我一度把`cancel`改成直接删条目，破坏了既有“迟到完成判`DropLate`”的语义（2个存量用例变红），已恢复墓碑。
+
+**片1的证据**（`cargo test -p ace-av --test p1007_event_ports`，9例全绿、5轮稳定）：挂起后完成由信号唤醒（发布后150ms内恢复，远小于250ms的轮询间隔）；完成早于挂起被保留；启动被拒（负status）→`await`以该status失败、端口释放一次；携带status的完成→`await`失败；经`wake`的取消150ms内退出；未经`wake`的取消在兜底间隔内退出；运行结束后迟到`DropLate`、未知端口`UnknownPort`；按记录次序重放结果一致；重放耗尽是具名`Infra`。默认构建：`ace-av-core`库测试115通过/0失败，调度用例19通过，`ace-foreign-contract`全通过，警告数与基线相同（3条存量）。
+
+**片1的边界**：用例把`ask`降级出的指令替换成`ForeignCall`后才执行，**没有**经过源码层的类型检查——`let f = fetch(1)`目前在源码里类型是`int`，`await f`会被resolve拒绝。源码级可用要等片2。`ret=unit`只在合同与注册表层支持。
+
+### 10.3 片2与片3（未做）
+
+片2要让源码直接写通：已准入manifest目前**不携带**完成种类（`RustCompletion`只在bindgen的导入计划里，resolve看不到），所以需要manifest加字段、bindgen识别`form=complete_event`、shim按`(ctx, port, args…) -> i32`转发、resolve把事件调用的结果类型定为`Deferred`。片3：源码级正负控、`ret=unit`、规范沉淀、固定组`ace-av`在冻结提交上重跑、独立复审。
+
+注解样例里的`symbol=ros.cam.frame.v1`是逻辑符号；桩表与物理导出名必须是C标识符，片2须核对bindgen对两者的映射。
