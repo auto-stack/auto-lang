@@ -5,7 +5,7 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 10
+plan_revision: 11
 current_step: 11
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r11（C01-AV片2a/2b，仍为11/24）：源码层已在AV上端到端可用——`let f = fetch(1001)` / `await f`直接从源码编译执行，事件用例11个全绿。新增一个此前不存在的合并编译入口（调度源码＋foreign provider）。真实DLL provider路径（bindgen识别`form=complete_event`、shim转发）与`ret=unit`仍未做；固定组`ace-av`未在本次改动上重跑；未独立review、未合并。
 
 2026-12-08 r10（T-C01拆分并开工，11/24）：用户裁定**AV先行、然后A2R**（native未裁定，登记具名缺口）；T-C01拆为C01-AV与C01-A2R，各自独立复审。C01-AV片1已提交（分支890e3b78ca）：合同`PortValue::Unit`、注册表事件端口与唤醒、AV调度循环让provider完成的作业**挂起链而不是阻塞执行器线程**；9个执行器用例全绿、5轮稳定，默认构建无回归。**对设计76 §3.1有一处待用户知悉的偏差**：不新增opcode/MIR指令，复用“端口＋await”（设计76 §10.1）。源码层尚不可用（片2/片3未做）。固定组`ace-av`未在本次改动上重跑。未独立review、未合并。
 
@@ -154,7 +156,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
 | [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
 | [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
-| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1已提交，片2/片3未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
+| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1、片2a/2b已提交，源码层可用；片2c（bindgen/shim）、片3、固定组、review未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
 | [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
@@ -176,6 +178,22 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r11交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=C01-AV片2c（bindgen与shim）→片3→固定组→独立复审→C01-A2R。
+
+### C01-AV片2a/2b收据（2026-12-08）
+
+**新发现的现状**：调度源码与foreign源码此前是两个互不相通的编译入口，没有任何公开入口能编译“带task且调用foreign函数”的程序。设计76 §9.4的范围清单漏了这一项，本步补上合并入口`compile_scheduler_source_with_foreign`。
+
+**改动**（计划分支）：`85e1fe392f`——`FnFact.completion`（`Sync/Async/Event`，默认None且None不序列化）、29处既有构造点补`None`、`SourceDecl::is_event`、`source_sig`把事件调用的结果定为`Deferred`；`cf4c7aeb28`——合并编译入口（core `adapter.rs`的`(Scheduler, Some(provider))`分派臂与`resolve_with_sched_foreign_source`）、源码级用例；`39d1b2f412`——设计76 §10.4。
+
+**结果**：`cargo test -p ace-av --test p1007_event_ports` 11通过/0失败，连续3轮一致。新增两例：源码级`let f = p1007_fetch(1001)`/`await f`编译并执行、输出`9`；负控——事件结果不`await`当值用被拒、对普通i32 foreign结果`await`被拒。
+
+**回归**：`ace-core` 1327通过、`ace-source-query` 186、`ace-foreign-contract` 59、`ace-av-core` 184、调度用例19，均0失败。`ace-core`警告与基线逐条相同（26条）；`adapter.rs`格式漂移行数与基线相同（523）。**未跑**：固定组`ace-av`、native/A2R lane、真实DLL provider路径。
+
+**过程中的一次操作失误（已修复，无损失）**：在已提交的干净树上执行`git stash`后`git stash pop`，弹出了仓库里早已存在的他人stash条目（stash跨worktree共享），在4个无关文档（`docs/specs/auto-test-case/*`）上产生冲突标记。已用`git checkout HEAD --`恢复，确认工作树干净、无冲突标记、stash列表4条原样保留。该旧stash的内容未被丢弃或改写。
+
+**未做**：bindgen识别`form=complete_event`与shim转发（`foreign_source`/`m2-build`接线）、`ret=unit`、`source_sig_readonly`与`verify.rs`对Deferred结果的专门规则、合并入口对source-query路径的覆盖、固定组、独立review、规范沉淀。
 
 2026-12-08 r10交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=C01-AV片2（源码层类型与bindgen）→片3→独立复审→C01-A2R。
 
