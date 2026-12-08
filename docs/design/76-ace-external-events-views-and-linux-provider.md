@@ -559,3 +559,32 @@ bindgen 24例（新增2例）通过；回归全绿。
 - 格式健康：全部新增测试（`p1007_linux_provider.rs`、`p1007_linux_sdk.rs`）、`rust_import.rs`、`prepare-av-providers.rs`、`manual.rs`、`plan.rs`、`provider_build_cache.rs`、`compat.rs`、`recipe.rs`、`rust_project.rs`均为0 `rustfmt` diffs；`rust_provider.rs`（10）、`link.rs`（1）、`driver.rs`（2）维持基线原有漂移数，零新增漂移。
 - 编译与安全健康：`auto-bindgen`、`ace-abi`、`ace-m2-build`在Windows与Linux均0警告，`ace-core`/`ace-foreign-contract`/`auto-lang-ace-host`零新增警告；diff扫描无调试打印、无workaround；修复后全套Windows、WSL与Aunix实机用例均在终稿提交重跑全绿。
 - 下一步按r8顺序进`T-C05`（在WSL Ubuntu-22.04 / ROS2 Humble以真实`rclrs`连接`AceEventHostCtx`＋`ForeignView`验证`AddTwoInts`与`Image`收发及零额外载荷复制）。
+
+## 14. T-C05 实施与独立复审（2026-12-08）
+
+**实现**（分支提交`bf30501570`，基面`77db0cb9cf`）：打通Linux glibc下的真实ROS2 Humble（`rclrs 0.8.0` / `ros-env 0.3.0` / `async-std 1.13.2`）provider ABI、事件与零拷贝视图通道，并在WSL `Ubuntu-22.04`（`ROS_DOMAIN_ID=208`、`ROS_LOCALHOST_ONLY=1`、`RMW_IMPLEMENTATION=rmw_fastrtps_cpp`）实机通过全套正反例。根`Cargo.toml`与`experimental/ace/Cargo.toml`保持零ROS2依赖（仅通过`ros2_humble.rs`内的`// auto-ffi dep`按需闭环构建）。
+
+### 14.1 ROS2 provider与生命周期关键设计
+
+| 文件 | 实现要点 |
+|---|---|
+| `experimental/ace/crates/abi/rustside/ros2_humble.rs` | `target=x86_64-unknown-linux-gnu` / `profile=ros2-humble.v1`，零`async fn`、零`dyn` trait对象；内含`CountingAlloc`（`#[global_allocator]`统计Rust侧`>= threshold`大分配）与`OWNED_IMAGES`（`OwnedImage::Rmw(Box<rmw::Image>)`持有C分配`Sequence<u8>`，负控`copy_mode=1`转为`OwnedImage::Copied(Vec<u8>)`）。导出12个入口：`ros_init(node_name, generation)`、`ros_set_topic`、`ros_meter_begin`、`ros_meter_stat`、`ros_pub_prepare`、`ros_wait_received`、`ros_pub_image`、`ros_sub_image_start`、`ros_sub_recv`、`ros_sub_stop`、`ros_add_two_ints`、`ros_shutdown`。所有`form=pure`函数以`&str`为首参以匹配`av.rs` `ForeignCallable`；`ros_sub_image_start`将`rt.generation`写入`ace_sub_push_view(..., gen, release_rmw_image)`以匹配`ForeignViewTable`代次；`ros_pub_image`复用已准备的Reliable/BestEffort publisher并直接以`rclrs::rosidl_runtime_rs::Sequence::<u8>::new(len)`就地填充C序列 |
+| `experimental/ace/crates/abi/src/rust_provider.rs` | 暴露`ros2_humble_provider_source()`并新增单测`ros2_humble_imports_as_linux_manifest_and_rejects_tampered_shape`（核对target/三项`dep`/10+入口合同准入，及篡改`ros_add_two_ints`为`form=pure`时的具名拒绝） |
+| `experimental/ace/crates/abi/Cargo.toml` / `tests/p1007_ros2_provider.rs` | Linux/glibc `#[ignore]`集成套件，内设宿主侧`HOST_ALLOC`计量、`ChildGuard`进程组清理（POSIX libc `kill(-pgid, 15/9)`）、`/var/tmp/p1007-ros2-provider`持久缓存（避免继承`$HOME/.cargo/config.toml`源替换），以及跨测试`ManuallyDrop<F0Session>`防止`libfastrtps`在`dlclose`时发生进程内C++单例析构故障；`ros_init`/`ros_shutdown`在每腿间完整重初始化与回收ROS2线程和句柄 |
+
+### 14.2 终稿实机验证与计量数字（格式化提交`bf30501570`后重跑全绿）
+
+| 检查项与命令 | 结果与实测数据 |
+|---|---|
+| ELF64动态检查（`inspect_rust_elf_cdylib`） | `libprovider_unit.so`包含全部`ros2_*_v1`动态导出符号，`DT_NEEDED`同时包含`librcl.so*`与`libc.so*` |
+| Windows `ace-abi --lib` & `conformance p1007_event` | `ace-abi --lib` **58通过/0失败**（含`ros2_humble_imports_as_linux_manifest_and_rejects_tampered_shape`）；`p1007_event` **14通过/0失败**（291 filtered out） |
+| WSL `ace-abi --lib`（`ros2_humble`合同单测） | **1通过/0失败**（0.00s，0新增警告） |
+| WSL `p1007_ros2_provider`（1/3：`AddTwoInts`） | 对端`/opt/ros/humble/lib/demo_nodes_cpp/add_two_ints_server`：输出`1` / `42` / `-12`；缺失服务`/p1007/c05_absent_service`干净超时返回status `-110`；`ros_shutdown`干净退出 |
+| WSL `p1007_ros2_provider`（2/3：`Image`收发与分配计量） | `64 KiB`（`65536` B）与`1 MiB`（`1048576` B）零拷贝正控（Reliable QoS＋独立`rclpy`订阅者逐字节校验和`OK`）：provider侧`large_allocs = 0`（`provider_64k_large=0`、`provider_1m_large=0`），宿主侧`host_large = 0`；provider侧显式多复制负控（`copy_mode=1`）：`large=1, bytes=1048576`；宿主侧`view_materialize`负控：`large=1, bytes=1048576`；**外部C库（`rcl`/`rmw`/`FastDDS`）内部分配显式报告为`unknown`（不声称为0）** |
+| WSL `p1007_ros2_provider`（3/3：QoS/类型错配与关闭释放） | QoS不兼容（BestEffort pub vs Reliable sub）与类型错配（`rclpy`发`std_msgs/String`、Auto订`rmw::Image`）均干净失败于status `-110`；`shutdown`释放：发3帧`64 KiB`仅消费1帧（`live_before == 2`），直接`ros_shutdown(0).wait`后`live_after == 0`且`after_rel >= before_rel + 3` |
+| 孤儿进程核查（`pgrep -af`） | `NO_STRAY_ROS_PROCS`（测试后零残留ROS/Python测试进程）；集成套件总计 **3通过/0失败**（5.63s） |
+
+### 14.3 独立复审与Phase C完结声明
+
+- **格式与健康**：`rustfmt --edition 2021 --check`对新增的`ros2_humble.rs`与`p1007_ros2_provider.rs`均为**0 diffs**；`rust_provider.rs`在基线末尾之后零新增格式漂移；`ace-abi`在Windows与Linux均**0新增编译警告**；diff无多余调试输出、无workaround、`Cargo.toml`未引入ROS2工作区依赖；终稿格式化后WSL与Windows全部复跑通过。
+- **Phase C状态**：至此设计76阶段目标（`T-C00`..`T-C05`）全部完成并独立复审，暂停于Phase C闸门，等待用户对后续B批与合并的明确授权。
