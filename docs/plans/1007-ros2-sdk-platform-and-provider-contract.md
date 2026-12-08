@@ -5,8 +5,8 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 20
-current_step: 15
+plan_revision: 21
+current_step: 16
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r21（T-C05完成、Phase C完结，16/24）：完成并独立复审**T-C05**（Linux ROS2 Humble `rclrs 0.8.0` / `ros-env 0.3.0` / `async-std 1.13.2` provider ABI、事件/零拷贝视图路径与WSL实机验证，分支提交`bf30501570`、设计76 §14 `14c0a6d510`）。在`experimental/ace/crates/abi/rustside/ros2_humble.rs`实现`CountingAlloc`、`OWNED_IMAGES`及12个导出函数（`ros_init(node_name, generation)`、`ros_set_topic`、`ros_meter_begin`/`stat`、`ros_pub_prepare`/`wait_received`/`pub_image`、`ros_sub_image_start`/`recv`/`stop`、`ros_add_two_ints`、`ros_shutdown`），根与ACE工作区`Cargo.toml`零ROS2依赖；在`rust_provider.rs`暴露`ros2_humble_provider_source()`并补合同准入/篡改单测；在`tests/p1007_ros2_provider.rs`验证`AddTwoInts`（C++官方服务端`42`/`-12`、缺失服务`-110`）、`64 KiB` / `1 MiB` `Image`零额外复制收发（provider `large_allocs=0`、host `large_allocs=0`、`rclpy`逐字节校验和`OK`，C/RMW/FastDDS内部分配具名记`unknown`；provider `copy_mode=1`与host `view_materialize`负控各`large=1, bytes=1048576`）、QoS与类型错配`-110`、`ros_shutdown`释放未读队列（`live_before=2 -> live_after=0`、`after_rel >= before_rel + 3`）以及`NO_STRAY_ROS_PROCS`。终稿格式化后Windows（`ace-abi --lib` 58/58、`conformance p1007_event` 14/14）与WSL `Ubuntu-22.04`（`ace-abi --lib` 1/1、`p1007_ros2_provider` 3/3 5.63s）全绿；零新增警告与格式漂移。`T-C05`勾选完成（Phase C `T-C00..T-C05`全部完结）；暂停于Phase C闸门，等待用户对Phase B实施与合并的明确授权。
 
 2026-12-08 r20（T-C04完成，15/24）：完成并独立复审**T-C04**（Linux glibc `dlopen` provider装载、ELF64解析、`auto-lang-ace-host`门面放宽、`ace-m2-build` SDK打包与迁移执行、Unix进程组子进程隔离，分支提交`fe57584519`、设计76 §13）。落地`foreign-contract`/`auto-bindgen` `x86_64-unknown-linux-gnu` + `sysv64`合同校验、`ace-abi`跨平台`inspect_rust_elf_cdylib`与`linux_dl`（`RTLD_NOW | RTLD_LOCAL`、禁止裸相对名隐式搜索、`musl`具名拒绝、`-C strip=debuginfo`对齐Windows `.pdb`体积控制以守住`M2Build` 8 MiB回执预算）、`ace-core/link.rs` `#[cfg(unix)]`进程组隔离（解除了Linux下`rustc`/`cargo`被`ContainmentUnavailable`阻断的缺陷）、`ace-m2-build` Linux `TargetAxis::host()`（修原`env="unix"`为`"gnu"`/`"musl"`）＋`recipe.rs` Unix路径分隔符修复，以及`auto-lang-ace-host` Linux `run_foreign`/`run_console_text`接线。终稿在Windows（`ace-core --lib` 156+1 ignored、`ace-foreign-contract` 60、`auto-bindgen` 27、`ace-abi --lib` 57、`conformance p1007_event` 14、`ace-m2-build` 3+5+10、`auto-lang-ace-host --lib` 6）、WSL `Ubuntu-22.04`（`ace-foreign-contract` 60、`ace-abi` lib 2 + `p1007_linux_provider` 4、`ace-m2-build` lib 3 + `p1007_linux_sdk` 1、`auto-lang-ace-host --lib` 7）及Aunix NixOS VM `visus@192.168.29.131`（预构建`.so` + `p1007_linux_provider` 2/2 0.05s）全部通过；零新增警告与格式漂移；按§4具名登记Aunix无预装`rustc`（走预构建闭包）、`run_sys_script` Win32专属以及Linux `native`/`A2R`缺口。`T-C04`勾选完成（`C01..C04`全部已审）；下一步按r8顺序进`T-C05`（WSL/Humble真实ROS2 `rclrs` provider）。未合并。
 
@@ -178,7 +180,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-C02 | C/work | C00确认（**AV＋A2R＋真实OS线程cdylib均已独立复审（r19，`9819a78c77`..`7096987ae7`）；跨线程同步回调仍具名拒绝`i64::MIN`**） | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [x] T-C03 | C/work | C00确认（**AV＋A2R均已独立复审（r18，`4a8eeaf9e0`..`a9eebef192`）；native保持`ERR_UNSUPPORTED`具名缺口**） | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [x] T-C04 | C/work | C00确认（**WSL＋Aunix VM＋Windows均已独立复审（r20，`fe57584519`）；Aunix无预装`rustc`、`run_sys_script` Win32专属及Linux `native`/`A2R`缺口已具名记账**） | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
-| [ ] T-C05 | C/work | C01–C04 | ROS2 provider面（rclrs接入）与接口生成输入；具体范围以C00设计为准 | AC-C；DP-01 |
+| [x] T-C05 | C/work | C01–C04（**WSL ROS2 Humble＋Windows合同均已独立复审（r21，`bf30501570`..`14c0a6d510`）；C/RMW/FastDDS分配具名记`unknown`**） | ROS2 provider面（rclrs接入）与接口生成输入；具体范围以C00设计为准 | AC-C；DP-01 |
 | [ ] T-B01 | B/work | 新授权、M1正式tag/交付、所需967正式来源、C01–C04已审 | 检验Linux自动binding/shim、目标/ABI/资源/callback合同，不手写旁路 | AC-02；V-B01 |
 | [ ] T-B02 | B/work | B01、968/969/978等已交切片 | 真实Auto源接缝与AV/A2R必要路径验证；没有能力不得补进ACE核心绕原owner | AC-02/04；V-B01 |
 | [ ] T-B05 | B/work | B01/B02、A03/A07；仍需B实施授权 | 冻结官方样例所需实验平台/公共API/SDK仓/类型/资源和ACE正式来源；形成有限输入，不等待最终设备/Autonix合同 | AC-08；实际接口/普通消费者与反例 |
@@ -196,6 +198,17 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r21交接：stage=work（phase C / T-C05完成，Phase C `T-C00..T-C05`全部完结）；outcome=in_progress；execution_authorized=A＋phase C（未含B批与合并）；merge_authorized=false；Plan推进至executing 16/24。next=暂停于Phase C闸门，等待用户对Phase B（`T-B01..T-B07`/`T-05`/`T-06`）或`merge`的明确授权。
+
+### T-C05实现与独立复审（2026-12-08）
+
+- **代码与设计提交**：`plan-1007-dev` `bf30501570`（`ros2_humble.rs`、`rust_provider.rs`、`Cargo.toml`、`p1007_ros2_provider.rs`）、设计76 §14 `14c0a6d510`（基面`77db0cb9cf`）。
+- **WSL / Windows终稿验证（格式化提交`bf30501570`重跑全绿）**：
+  - ELF64检查：`libprovider_unit.so`包含全部`ros2_*_v1`动态导出，`DT_NEEDED`含`librcl.so*`与`libc.so*`；根/ACE工作区`Cargo.toml`零ROS2依赖。
+  - Windows `ace-abi --lib` **58通过/0失败**（含`ros2_humble_imports_as_linux_manifest_and_rejects_tampered_shape`）；`conformance p1007_event` **14通过/0失败**（291 filtered out）。
+  - WSL `ace-abi --lib` **1通过/0失败**；`p1007_ros2_provider`（`--ignored --test-threads=1`）**3通过/0失败**（5.63s）：`AddTwoInts`（42/-12，缺失`-110`）、`64 KiB`与`1 MiB` `Image`零拷贝（provider `large_allocs=0`、host `large_allocs=0`、`rclpy`校验和`OK`，C/RMW/FastDDS分配具名`unknown`；provider `_copy`与host `view_materialize`负控各`large=1, bytes=1048576`）、QoS/类型错配`-110`、`ros_shutdown`释放 unread 队列（`live_before=2 -> live_after=0`、`after_rel >= before_rel + 3`）、`NO_STRAY_ROS_PROCS`。
+- **独立复审**：`rustfmt --edition 2021 --check` 0新增漂移；`ace-abi`在Windows/Linux均0新增编译警告；diff无调试打印或workaround。
 
 2026-12-08 r19交接：stage=work（phase C / T-C02完成：AV与A2R外部provider线程完成＋有界订阅队列均已独立复审）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan推进至executing 14/24。next=T-C04（Linux `dlopen` provider装载、facade `cfg`放宽、`ac-build` Linux产物与Aunix VM验证）。`PLAN-1299`尚未并入`master`（HEAD `d9e91ec60a`为PLAN-1309 merge，仍有`cargo-nextest`运行）。
 
