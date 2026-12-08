@@ -5,7 +5,7 @@ feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
 updated_at: 2026-12-08
-plan_revision: 4
+plan_revision: 5
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components:
@@ -230,6 +230,12 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · r4 验收 / AV 最新冻结产物定向 3/3（7.8164 秒）。实跑 `before\nother\nafter\n42\n`、一次当前链挂起和一次唤醒、两个旧拼写诊断、同名普通字段与方法均有覆盖。最新 Gen1 工具实际生成 Windows PE（BLAKE3 `12e474e50b9a939bf6d03311aac9b21f38b434bea58d5a2ffbcab2d50a864a48`），同一 ABC `9f93e927183d307caa6e879474edd4b998d665772eab509cc35f6402e002896d`，进程退出 42，stderr 为空，stdout 逐字节同上，worker 退出 0（0.9441 秒）。
 
 - 2026-12-08 · r4 merge / 已到达终态的旧版语言合并组 1795/1795。ACE 源码组 1327 项中有 5 条失败。三条为 PLAN-156 AGE 文法合入后冻结身份未同步，一条为布尔属性原金样，一条为 PLAN-156 把含旧式 widget 的整个包沿用 i32 `.to_int()` 路径，影响另一个帮助模块的 `.unwrap_or(0)`。独立核对了该提交的两个路由条件，现有 r3 记录显示同一用例通过。AAC 语法组 53 项中两条失败，分别为同一文法身份不一致及原 8 秒截止。保持本轮工作树冻结以收齐结果。基面在此期间又合入 PLAN-1307 extern type，用实际合并预演的规则源码重测身份后再更新。
+
+- 2026-12-08 · r4 merge / 冻结并集终态。Rust 退出 1（2171.9675 秒，结果 SHA256 `181dc186286ec079e597471be0c38680d3f13d54c14253313b4af24abbd89cf2`）。`ace-native` 530/530，八项 Linux ELF 用例按 Windows 裁定排除。AV 在 1800 秒的组截止退出 124，2423 项中 2165 项到达终态（2146 通过、19 失败），258 项未完成。AV 与 native 结果中均无 `__chkstk` 失败。AV 剩余红项包含壁钟限制、SQLite provider 缺失、stdlib 引用表落后、新基面 AGE `.to_int()` 类型诊断、旧语料及 PE 大小判据。保留所有原判据。
+
+- 2026-12-08 · r4 merge / Case 并集退出 1（653.4713 秒，结果 SHA256 `ffdc56a0d13927729ecf78c3b93245cc9304cddb8aafa19a453fdb30331b6613`）。调度器 11/11、A2R 545/545、A2PY 624/624、Gen1 29/29。AV 625/626，`py.float-args.1129.torch-lr-computed` 的 console preparation 达到原时限。AC 527/528，`av.parity.1084.boxed-nil-arithmetic-script-catch` 在构建入口诊断 `mn.unsupported.mn.invoke`（`Invoke follows no fallible instruction`）。四条通过组按原口径计入，两个失败组阻止合并。
+
+- 2026-12-08 · r5 work / 合入基面的文法同步。AutoLang 基面刷新至 `0a20f2d1027e538c49ecc2947a0d191b619be733`，候选 `e03842ced0c7a4dd9dbe87525cb22d43aac42c36`。两份 AgeComponent 断言使用同一编译指纹，AgePackage 按编译产物同步。保留 PLAN-1307 Aggregates 指纹及 `extern type` 规则。AAC 的 `auto`、`age-package`、`aac` 重新生成，另外五个嵌入程序逐字节相同。六个原修复补丁和 r4 Debug 补丁保持等价，已有 Cargo 锁变更由最新主线承接；首个源码补丁另解决了冻结身份冲突。工具重放和新增差量复审进行中。
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
