@@ -266,3 +266,20 @@ C01据此拆为两步，各自独立复审：
 片2要让源码直接写通：已准入manifest目前**不携带**完成种类（`RustCompletion`只在bindgen的导入计划里，resolve看不到），所以需要manifest加字段、bindgen识别`form=complete_event`、shim按`(ctx, port, args…) -> i32`转发、resolve把事件调用的结果类型定为`Deferred`。片3：源码级正负控、`ret=unit`、规范沉淀、固定组`ace-av`在冻结提交上重跑、独立复审。
 
 注解样例里的`symbol=ros.cam.frame.v1`是逻辑符号；桩表与物理导出名必须是C标识符，片2须核对bindgen对两者的映射。
+
+### 10.4 片2进展（2026-12-08，分支提交85e1fe392f、cf4c7aeb28）
+
+**又一处此前未知的现状**：调度源码与foreign源码是两个互不相通的编译入口——`compile_scheduler_source`不接受foreign环境，`compile_language_source_with_foreign`走不带调度脱糖的Auto profile。此前没有任何公开入口能编译“带task且调用foreign函数”的程序。§9.4的写入范围清单漏了这一项。
+
+已做：
+
+| 步 | 改动 | 提交 |
+|---|---|---|
+| 2a | `FnFact.completion: Option<Completion{Sync,Async,Event}>`（serde默认None、None不序列化，既有manifest字节与摘要不变——合同一致性用例56个全过）；29处既有构造点补`completion: None`；`SourceDecl::is_event`；`source_sig`把事件调用的结果定为`Deferred(()->结果类型)` | 85e1fe392f |
+| 2b | 合并入口`compile_scheduler_source_with_foreign`（core `adapter.rs`：Scheduler profile带provider时先做调度脱糖；`resolve_with_sched_foreign_source`） | cf4c7aeb28 |
+
+**源码层已在AV上端到端可用**：`let f = p1007_fetch(1001)` / `let v = await f` 直接从源码编译、降级、校验、准入并执行，provider在另一线程完成端口，链挂起后被唤醒（`cargo test -p ace-av --test p1007_event_ports`，11例全绿、3轮一致）。负控成立：事件结果不`await`当值用→编译拒绝；对普通i32的foreign结果`await`→仍被拒绝。
+
+回归：`ace-core` 1327通过、`ace-source-query` 186、`ace-foreign-contract` 59、`ace-av-core` 184、调度用例19，均0失败；`ace-core`警告与基线逐条相同（26条）；`adapter.rs`的格式漂移行数与基线相同（523）。
+
+**未做**：bindgen识别`form=complete_event`与生成shim（真实DLL provider路径）、`foreign_source`/`m2-build`接线、`ret=unit`、只读签名变体与`verify.rs`对Deferred结果的事后核对（现有校验未因Deferred而拒绝，但未加专门规则）、`source_sig_readonly`对事件声明的处理、固定组、独立review。片2b的合并入口只覆盖“Scheduler profile＋显式provider”这一种组合，未评估source-query路径。
