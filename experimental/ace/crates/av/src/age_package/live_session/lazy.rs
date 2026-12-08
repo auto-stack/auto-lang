@@ -287,7 +287,8 @@ fn intern_type_tree(
         | MirType::MutRef
         | MirType::Unit
         | MirType::Dyn
-        | MirType::Nil => dst.intern_type(ty),
+        | MirType::Nil
+        | MirType::ExternHandle(_) => dst.intern_type(ty),
         MirType::List(l) => {
             let elem = intern_type_tree(dst, src_types, l.elem, memo)?;
             dst.intern_type(MirType::List(ListTypeRef { elem }))
