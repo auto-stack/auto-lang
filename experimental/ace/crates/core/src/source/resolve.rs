@@ -3204,10 +3204,12 @@ pub(crate) fn resolve_detailed_in_mode(
             // PLAN-939: ONE resource-aware mapping (scalar decls are its
             // special case) — records must exist with the exact nominal
             // closure; the callback closure type is interned here.
-            let sig = match crate::foreign_resources::source_sig(
+            let allow_lists = surface.is_collections();
+            let sig = match crate::foreign_resources::source_sig_with_lists(
                 declaration,
                 &records,
                 &mut coll.function_types,
+                if allow_lists { Some(&mut coll.lists) } else { None },
             ) {
                 Ok(s) => s,
                 Err((code, message)) => {
@@ -3218,7 +3220,9 @@ pub(crate) fn resolve_detailed_in_mode(
                     // not require every record type to exist in every
                     // module that admits it. Any other mapping failure is
                     // still a hard diagnostic.
-                    if code == crate::foreign_resources::CODE_RECORD {
+                    if code == crate::foreign_resources::CODE_RECORD
+                        || code == crate::foreign_resources::CODE_PROFILE_SUBSET
+                    {
                         continue;
                     }
                     diags.push(Diagnostic::new(
@@ -4200,6 +4204,8 @@ pub struct ForeignContext {
     /// type interned (append-only over the environment's table) — grafted
     /// with the sigs and committed with them.
     pub(crate) function_types: Vec<ClosureFnType>,
+    /// PLAN-1305: list element types (for `List<u8>` bytes foreign lanes).
+    pub(crate) lists: Vec<VT>,
 }
 impl ForeignContext {
     pub fn prepare(
@@ -4246,24 +4252,27 @@ impl ForeignContext {
             sigs.remove(&old.name);
         }
         let mut function_types = env.program.function_types.clone();
+        let mut lists = env.program.lists.clone();
         for declaration in &declarations {
             let index = slots
                 .iter()
                 .position(|n| n == &declaration.name)
                 .expect("reserved slot");
-            // PLAN-939: the same resource-aware mapping as the cold pass —
-            // INCLUDING subset callability: a record view naming no type in
-            // THIS module is not callable here (the call site resolves as
-            // an unknown function); a whole-surface manifest must not
-            // require every record type in every module that admits it.
-            let sig = match crate::foreign_resources::source_sig(
+            let sig = match crate::foreign_resources::source_sig_with_lists(
                 declaration,
                 &env.program.records,
                 &mut function_types,
+                if env.profile.is_collections() {
+                    Some(&mut lists)
+                } else {
+                    None
+                },
             ) {
                 Ok(s) => s,
                 Err((code, message)) => {
-                    if code == crate::foreign_resources::CODE_RECORD {
+                    if code == crate::foreign_resources::CODE_RECORD
+                        || code == crate::foreign_resources::CODE_PROFILE_SUBSET
+                    {
                         continue;
                     }
                     return Err(vec![Diagnostic::new(
@@ -4293,6 +4302,7 @@ impl ForeignContext {
             slots,
             sigs,
             function_types,
+            lists,
         })
     }
     pub fn validate(&self, env: &CheckedEnv) -> Result<(), Vec<Diagnostic>> {
@@ -4330,12 +4340,14 @@ impl ForeignContext {
                     &mut self.env.program.function_types,
                     &mut self.context.function_types,
                 );
+                std::mem::swap(&mut self.env.program.lists, &mut self.context.lists);
             }
         }
         std::mem::swap(&mut env.program.foreign, &mut self.declarations);
         std::mem::swap(&mut env.program.foreign_slots, &mut self.slots);
         std::mem::swap(&mut env.sigs, &mut self.sigs);
         std::mem::swap(&mut env.program.function_types, &mut self.function_types);
+        std::mem::swap(&mut env.program.lists, &mut self.lists);
         let graft = Graft { env, context: self };
         Ok(f(graft.env))
     }

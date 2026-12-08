@@ -68,6 +68,9 @@ fn resource_fn(
             atomic,
             noescape,
             typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
         }),
     }
 }

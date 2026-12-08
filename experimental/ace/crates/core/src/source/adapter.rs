@@ -5128,6 +5128,18 @@ impl PlanCtx<'_> {
                         unreachable!("CallOut on non-call node")
                     };
                     let callee = self.program.fns.get(*fn_index);
+                    let foreign_sig = fn_index
+                        .checked_sub(self.program.fns.len())
+                        .and_then(|i| self.program.foreign_by_slot(i))
+                        .and_then(|d| {
+                            crate::foreign_resources::source_sig_readonly_with_lists(
+                                d,
+                                &self.program.records,
+                                &self.program.function_types,
+                                Some(&self.program.lists),
+                            )
+                            .ok()
+                        });
                     let mut eval = Vec::with_capacity(arg_slots.len());
                     for (idx, s) in arg_slots.iter().enumerate() {
                         let planned = slot_idx[*s];
@@ -5138,6 +5150,33 @@ impl PlanCtx<'_> {
                         let arg_vt = plan.exprs[planned].vt;
                         let is_borrow = matches!(plan.exprs[planned].kind, EKind::BorrowMut { .. });
                         let arg_moved = matches!(plan.exprs[planned].kind, EKind::Move { .. });
+                        if let Some(fsig) = &foreign_sig {
+                            let pos = args[idx]
+                                .name
+                                .as_ref()
+                                .and_then(|n| {
+                                    n.name
+                                        .strip_prefix("arg")
+                                        .and_then(|i| i.parse::<usize>().ok())
+                                })
+                                .unwrap_or(idx);
+                            if fsig.params.get(pos) == Some(&VT::Str) && arg_vt == VT::StrOwned {
+                                let span = plan.exprs[planned].span;
+                                plan.has_text_ops = true;
+                                plan.exprs.push(ENode {
+                                    kind: EKind::Text {
+                                        method: super::resolve::BuiltinMethod::To,
+                                        recv: planned,
+                                        args: Vec::new(),
+                                        to: Some(VT::Str),
+                                    },
+                                    vt: VT::Str,
+                                    span,
+                                });
+                                eval.push(plan.exprs.len() - 1);
+                                continue;
+                            }
+                        }
                         if matches!(arg_vt, VT::Rec(_)) && !is_borrow && !arg_moved {
                             let pos = callee.and_then(|c| match &args[idx].name {
                                 None => {
@@ -5583,9 +5622,51 @@ impl PlanCtx<'_> {
             }
             RExprKind::CallFn { fn_index, args } => {
                 let callee = self.program.fns.get(*fn_index);
+                let foreign_sig = fn_index
+                    .checked_sub(self.program.fns.len())
+                    .and_then(|i| self.program.foreign_by_slot(i))
+                    .and_then(|d| {
+                            crate::foreign_resources::source_sig_readonly_with_lists(
+                                d,
+                                &self.program.records,
+                                &self.program.function_types,
+                                Some(&self.program.lists),
+                            )
+                        .ok()
+                    });
                 let mut eval = Vec::new();
                 for (idx, a) in args.iter().enumerate() {
-                    eval.push(self.plan_arg(plan, f, a, idx, callee));
+                    let planned = self.plan_arg(plan, f, a, idx, callee);
+                    if let Some(fsig) = &foreign_sig {
+                        let pos = a
+                            .name
+                            .as_ref()
+                            .and_then(|n| {
+                                n.name
+                                    .strip_prefix("arg")
+                                    .and_then(|i| i.parse::<usize>().ok())
+                            })
+                            .unwrap_or(idx);
+                        if fsig.params.get(pos) == Some(&VT::Str)
+                            && plan.exprs[planned].vt == VT::StrOwned
+                        {
+                            let span = plan.exprs[planned].span;
+                            plan.has_text_ops = true;
+                            plan.exprs.push(ENode {
+                                kind: EKind::Text {
+                                    method: super::resolve::BuiltinMethod::To,
+                                    recv: planned,
+                                    args: Vec::new(),
+                                    to: Some(VT::Str),
+                                },
+                                vt: VT::Str,
+                                span,
+                            });
+                            eval.push(plan.exprs.len() - 1);
+                            continue;
+                        }
+                    }
+                    eval.push(planned);
                 }
                 let mut bindings = Vec::new();
                 let mut moved = Vec::new();
@@ -5610,7 +5691,7 @@ impl PlanCtx<'_> {
                                     .and_then(|i| i.parse::<usize>().ok())
                             })
                             .unwrap_or(idx);
-                        if pos < declaration.params().len() {
+                        if pos < declaration.arity() {
                             bindings.push((pos as u32, idx as u32));
                             moved.push(false);
                         }
@@ -6698,6 +6779,11 @@ impl<'p> Emitter<'p> {
         // (the ty_name refs resolve here; unused rows ride like t_i32).
         // PLAN-981（IF-981-ORIGINAL）：AGE 作者面同样需要 f32（`material2d.color`
         // 的分量、`position: (0.0, 0.0)`），故与 numeric 面共用这张类型表。
+        let has_wide_foreign = self
+            .program
+            .foreign
+            .iter()
+            .any(|d| d.resource().is_some_and(|r| r.wide_scalars));
         if self.profile.is_numeric() {
             for (name, kind) in [
                 ("t_i8", "i8"),
@@ -6738,6 +6824,30 @@ impl<'p> Emitter<'p> {
             frag!("type t_f64 f64 {}", program_span);
             spans.types.push(program_span);
             nl!(12);
+        }
+        if has_wide_foreign && !self.profile.is_numeric() {
+            for (name, kind) in [("t_u32", "u32"), ("t_i64", "i64"), ("t_u64", "u64")] {
+                frag!(&format!("type {} {} {{}}", name, kind), program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
+            if !uses_f32 && self.profile != SourceProfile::AgePackage {
+                frag!("type t_f32 f32 {}", program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
+            if !uses_f64 {
+                frag!("type t_f64 f64 {}", program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
+            if !self.profile.is_text()
+                && !(self.profile.is_collections() || self.profile.is_aggregates())
+            {
+                frag!("type t_char char {}", program_span);
+                spans.types.push(program_span);
+                nl!(12);
+            }
         }
         if self.profile.is_text() {
             frag!("type t_str str {}", program_span);
@@ -7053,13 +7163,19 @@ impl<'p> Emitter<'p> {
             // Subset callability: a resource declaration whose record view
             // names no type in THIS module is not callable here and gets
             // neither a type nor a def (resolve would reject any call).
-            let sig = match crate::foreign_resources::source_sig_readonly(
+            let sig = match crate::foreign_resources::source_sig_readonly_with_lists(
                 declaration,
                 &self.program.records,
                 &self.program.function_types,
+                if self.profile.is_collections() {
+                    Some(&self.program.lists)
+                } else {
+                    None
+                },
             ) {
                 Ok(sig) => sig,
-                Err((crate::foreign_resources::CODE_RECORD, _)) => continue,
+                Err((crate::foreign_resources::CODE_RECORD, _))
+                | Err((crate::foreign_resources::CODE_PROFILE_SUBSET, _)) => continue,
                 Err((code, message)) => {
                     panic!("foreign signature admitted by the signature pass: ({code}, {message})")
                 }
@@ -7067,14 +7183,14 @@ impl<'p> Emitter<'p> {
             let params: Vec<_> = sig
                 .params
                 .iter()
-                .map(|vt| format!("\"{}\"", self.ty_name(*vt)))
+                .map(|vt| self.ty_use_ref(*vt))
                 .collect();
             frag!(
                 &format!(
-                    "type t_foreign_{} function {{ params: [{}]; result: \"{}\" }}",
+                    "type t_foreign_{} function {{ params: [{}]; result: {} }}",
                     declaration.name,
                     params.join(", "),
-                    self.ty_name(sig.result)
+                    self.ty_use_ref(sig.result)
                 ),
                 Span { start: 0, end: 0 }
             );
@@ -7310,10 +7426,15 @@ impl<'p> Emitter<'p> {
             nl!(12);
         }
         for declaration in &self.program.foreign {
-            if crate::foreign_resources::source_sig_readonly(
+            if crate::foreign_resources::source_sig_readonly_with_lists(
                 declaration,
                 &self.program.records,
                 &self.program.function_types,
+                if self.profile.is_collections() {
+                    Some(&self.program.lists)
+                } else {
+                    None
+                },
             )
             .is_err()
             {

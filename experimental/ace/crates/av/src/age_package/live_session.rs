@@ -36,9 +36,14 @@ use ace_core::source::age_component::ImportedStore;
 use super::{live_view, CancelFlag, ComponentFieldValue, ExecLimits, WidgetViewItem};
 use crate::component_event_sessions::field_value_to_arg;
 
+mod cache;
 mod children;
 mod store;
 mod watch;
+pub use cache::{
+    compute_widget_package_cache_key, WidgetCacheStats, WidgetCacheStore,
+    WIDGET_PROGRAM_CACHE_VERSION,
+};
 use children::{Children, ChildrenProgram};
 pub use children::ChildInstance;
 pub use store::{WidgetStoreLease, WidgetStoreOwner};
@@ -49,6 +54,7 @@ type BtreePayload = BTreeMap<String, (String, Vec<String>)>;
 pub struct WidgetProgram {
     mir: MirModule,
     codes: Vec<Arc<FunctionCode>>,
+    init_names: Vec<String>,
     init: String,
     view: String,
     timers: Vec<Option<String>>,
@@ -412,16 +418,17 @@ impl WidgetProgram {
             }
             format!("verify widget runtime MIR: {error:?}")
         })?;
-        let wire = crate::wire::WireCodec::LegacyAbc;
+        let init_names = mir
+            .init
+            .iter()
+            .map(|&index| mir.funcs[index as usize].name.clone())
+            .collect::<Vec<_>>();
         let codes = crate::cache::split_units(&mir)?
             .into_iter()
             .map(|unit| {
-                let name = &unit.funcs[0].name;
-                let bytes = wire
-                    .encode(&unit)
-                    .map_err(|error| format!("encode `{name}`: {error:?}"))?;
-                let loaded = wire
-                    .admit_bytes(&bytes, &unit.owner)
+                let name = unit.funcs[0].name.clone();
+                let owner = unit.owner.clone();
+                let loaded = ace_av_core::admit_unit_mir(unit, &owner)
                     .map_err(|error| format!("admit `{name}`: {error:?}"))?;
                 FunctionCode::admit_unit(loaded, 0).map(Arc::new)
             })
@@ -429,6 +436,7 @@ impl WidgetProgram {
         Ok(Arc::new(Self {
             mir,
             codes,
+            init_names,
             init,
             view,
             timers,
@@ -559,12 +567,6 @@ impl WidgetProgram {
 
     /// Link a generation-local session without running any entry.
     fn link(self: &Arc<Self>, generation: u64, viewport_width: i32) -> Result<WidgetSession, String> {
-        let inits = self
-            .mir
-            .init
-            .iter()
-            .map(|&index| self.mir.funcs[index as usize].name.clone())
-            .collect::<Vec<_>>();
         let host_inputs = self
             .host_replies
             .values()
@@ -576,7 +578,7 @@ impl WidgetProgram {
             generation,
             vec![SpanSegments::default(); self.codes.len()],
             &self.mir,
-            &inits,
+            &self.init_names,
             &host_inputs,
         )?;
         Ok(WidgetSession {

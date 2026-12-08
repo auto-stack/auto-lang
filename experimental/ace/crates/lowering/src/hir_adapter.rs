@@ -5966,7 +5966,15 @@ k 0
                             }
                         }
                         callbacks.sort_by_key(|(lane, _)| *lane);
-                        let dst = self.temp_ty(ty)?;
+                        let dst = if matches!(
+                            self.body.exprs[eid.0 as usize].ty,
+                            hir::TypeUse::Builtin(hir::BuiltinType::Unit)
+                        ) {
+                            let u = self.out.intern_type(MirType::Unit);
+                            self.temp_ty(u)?
+                        } else {
+                            self.temp_ty(ty)?
+                        };
                         // PLAN-939: a Rec Mut/Out lane's shadow commit lands
                         // in the BORROW TEMP's storage (the emitter's V-04
                         // success continuation). Propagate the mutated temp

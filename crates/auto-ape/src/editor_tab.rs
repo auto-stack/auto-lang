@@ -106,7 +106,7 @@ pub fn validate_editor_tab_permissions(
 }
 
 /// Layer 2: Execution session budget and async-serializable message boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct EditorTabExecConfig {
     pub max_steps: u64,
     pub max_frames: usize,
@@ -530,5 +530,21 @@ impl EditorTabManager {
             }
         }
         retired
+    }
+
+    /// Cancels in-flight work on all active tabs and marks them `Faulted` while
+    /// preserving each tab's `last_good_view` (e.g. on Tier-2 extension host crash).
+    pub fn fault_active_tabs(&mut self, reason: &str) -> Vec<String> {
+        let mut faulted = Vec::new();
+        for (tab_id, inst) in &mut self.instances {
+            if inst.status != TabInstanceStatus::Closed && inst.status != TabInstanceStatus::Faulted {
+                inst.cancel.store(true, Ordering::Release);
+                inst.request_gen = inst.request_gen.saturating_add(1);
+                inst.status = TabInstanceStatus::Faulted;
+                inst.last_error = Some(reason.to_string());
+                faulted.push(tab_id.clone());
+            }
+        }
+        faulted
     }
 }

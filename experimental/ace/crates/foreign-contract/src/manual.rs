@@ -298,18 +298,50 @@ impl SourceDecl {
     /// the resource out lane (checked-converted to the internal i32 where
     /// the physical lane is wide — see the bridge conversion contract).
     pub fn source_result_kind(&self) -> SourceResultKind {
+        use crate::resource::{ResOut, ResourceForm};
         match self.resource() {
             Some(res) => match &res.form {
-                crate::resource::ResourceForm::Pure { ret }
-                | crate::resource::ResourceForm::Fallible {
-                    out: Some(ret), ..
-                } => match ret {
-                    crate::resource::ResOut::Bool => SourceResultKind::Bool,
-                    _ => SourceResultKind::I32,
-                },
-                crate::resource::ResourceForm::Fallible { out: None, .. } => {
-                    SourceResultKind::UnitStatus
+                ResourceForm::Pure { ret } | ResourceForm::Fallible { out: Some(ret), .. } => {
+                    match ret {
+                        ResOut::OwnedStr if res.owned_bytes => return SourceResultKind::OwnedStr,
+                        ResOut::OwnedBytes if res.owned_bytes => {
+                            return SourceResultKind::OwnedBytes;
+                        }
+                        ResOut::OwnedStr | ResOut::OwnedBytes => {}
+                        ResOut::RecVal(_) => return SourceResultKind::RecVal,
+                        ResOut::CEnum(e) => {
+                            return if e.unsigned {
+                                SourceResultKind::U32
+                            } else {
+                                SourceResultKind::I32
+                            };
+                        }
+                        _ => {}
+                    }
+                    if res.wide_scalars {
+                        match ret {
+                            ResOut::I32 | ResOut::Handle { .. } => SourceResultKind::I32,
+                            ResOut::Bool => SourceResultKind::Bool,
+                            ResOut::U32 => SourceResultKind::U32,
+                            ResOut::I64 => SourceResultKind::I64,
+                            ResOut::U64 => SourceResultKind::U64,
+                            ResOut::F32 => SourceResultKind::F32,
+                            ResOut::F64 => SourceResultKind::F64,
+                            ResOut::Char => SourceResultKind::Char,
+                            ResOut::Void => SourceResultKind::Void,
+                            ResOut::OwnedStr
+                            | ResOut::OwnedBytes
+                            | ResOut::RecVal(_)
+                            | ResOut::CEnum(_) => SourceResultKind::Void,
+                        }
+                    } else {
+                        match ret {
+                            ResOut::Bool => SourceResultKind::Bool,
+                            _ => SourceResultKind::I32,
+                        }
+                    }
                 }
+                ResourceForm::Fallible { out: None, .. } => SourceResultKind::UnitStatus,
             },
             None => match self.result() {
                 LaneKind::Bool => SourceResultKind::Bool,
@@ -324,6 +356,16 @@ impl SourceDecl {
 pub enum SourceResultKind {
     I32,
     Bool,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Char,
+    Void,
+    OwnedStr,
+    OwnedBytes,
+    RecVal,
     /// Fallible status-only entry: the source call has no result value
     /// (its failure path is the trap/error channel).
     UnitStatus,
@@ -1281,7 +1323,7 @@ mod tests {
     #[test]
     fn resource_manifest_admits_projects_and_restores() {
         use crate::resource::{
-            FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP,
+            ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP,
             RESOURCE_SIG_FORMAT,
         };
         let mut m = fixture().0;
@@ -1308,6 +1350,9 @@ mod tests {
                 atomic: false,
                 noescape: false,
                 typed_peer: false,
+                wide_scalars: false,
+                owned_bytes: false,
+                repr_c: false,
             }),
         }];
         m.declarations = vec![ManualDecl {

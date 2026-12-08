@@ -29,7 +29,7 @@ flowchart LR
   BASE["当前基线: F0 12 变体 + PLAN-1301/1302"] --> FFI1A["FFI-1A: 通用多参数 ABI 与分发"]
   FFI1A --> FFI1B["FFI-1B: 完整标量 i64/u64/u32/f32/f64/char/void"]
   FFI1A --> FFI1C["FFI-1C: Owned str / Bytes 直接传参与返回"]
-  FFI1B --> FFI2A["FFI-2A: repr(C) 结构体与枚举跨界"]
+  FFI1B --> FFI2A["✅ FFI-2A: repr(C) 结构体与枚举跨界 (PLAN-1306)"]
   FFI1C --> FFI2B["FFI-2B: 类型化不透明句柄 RAII + Result/Option"]
   FFI2A --> FFI2C["FFI-2C: auto-bindgen 零注释解析 .h / Rust crate"]
   FFI2B --> FFI2C
@@ -49,8 +49,8 @@ flowchart LR
 | 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
 |---|---|---|---|---|
 | **`FFI-1A`：通用多参数签名与动态/原生分发**（✅ `PLAN-1303` 已完成） | `G-01` | 新增 `ForeignCallable::Dynamic(DynamicCallable)` 与 `dispatch_dynamic`（`0..=16` 参数、`<=16` u64 ABI 槽位），解除 `auto-bindgen` 单 `&str`/4 参数上限，打通 `AV/C`、`AV/Rust` 与 `AC` Cranelift 多参数与栈溢出传参 | `foreign-contract`、`av-core/src/{foreign_exec,av}.rs`、`av/src/foreign_source.rs`、`auto-bindgen/src/rust_import.rs`、`abi/src/rust_provider.rs` | `ffi_1a_multiarg_1303`：`0` 参、`6` 标量栈传参、`(str, str)->bool`、乱序 `7` 槽混排、fallible 多参与第 2 个 `&str` UTF-8 负控在 `AV/C`/`AV/Rust`/`AC` 原生 PE 一致通过 |
-| **`FFI-1B`：完整标量类型矩阵** | `G-03` | 在 `ResKind` / `SourceDecl` / `auto-bindgen` / lowering 全线开放 `i64`、`u64`、`u32`、`f32`、`f64`、`char`、`void`（补齐 `lane.rs` 中的 `f32` 与 `void`；保留负控拒绝窄化/未对齐） | `foreign-contract/src/{lane,resource}.rs`、`core/src/source/resolve.rs`、`av-core`、`native`、`auto-bindgen` | 精确测试 `-0.0`/NaN/精度敏感 `f32`/`f64` 传递、`u64::MAX`/`i64::MIN` 往返、`void` 无返回值与 64 位时间戳单次读取 |
-| **`FFI-1C`：拥有权 `str` / 二进制 `Bytes` 直接返回与传入** | `G-02` | 建立跨 FFI 边界的安全拥有权返回协议（宿主分配回调 `ace_alloc_owned` 或 `{ptr, len, drop_fn, ctx}` 托管销毁），支持 `Bytes`/`&[u8]` 原始二进制（允许任意 `0x00` 与非 UTF-8 字节）零编码传入与直接返回；在 `avc` / `avrs` 核心 L1 上做 dogfooding 验证（新增返回 `Bytes`/`str` 与双参数版本，保留旧兼容符号） | `av-core`、`foreign-contract`、`collections-runtime`、`auto-bindgen`、`stdlib/ace/{avc,avrs}` | 含 `\0` 与非 UTF-8 二进制载荷完整往返；零内存泄漏（宿主/provider 双侧分配销毁计数对账）；`avc`/`avrs` 实用化升级回归全绿 |
+| **`FFI-1B`：完整标量类型矩阵**（✅ `PLAN-1304` 已完成） | `G-03` | 在保持 `LaneKind`（937）冻结的前提下，通过 `ResourceSig::wide_scalars`、`PhysLane::F32`/`PhysRet::Xmm0F32`、`ResKind`/`ResOut`、`auto-bindgen` (`c_import`/`rust_import`)、`av-core` Win64 GP+FP 动态分发（含栈溢出与 `foreign.char` 检查）及 `native` Cranelift 直调全面开放 `u32`/`i64`/`u64`/`f32`/`f64`/`char`/`void` | `foreign-contract`、`core`、`source-query`、`lowering`、`av-core`、`native`、`auto-bindgen`、`abi` | `ffi_1b_wide_scalars_1304` + `foreign_exec`：`u32`/`i64`/`u64` 越 32 位边界、`f32`/`f64` 寄存器+栈溢出混排与 `-0.0` 位精确保留、Unicode 标量含 `'🚀'` 与无效代理 `0xD800` 负控、`void`、`fallible i64` 在 `AV/C`/`AV/Rust`/`AC` 全绿 |
+| **`FFI-1C`：拥有权 `str` / 二进制 `Bytes` 直接返回与传入**（✅ `PLAN-1305` 已完成） | `G-02` | 建立 `AceOwnedBuf` `{ptr, len, cap, drop}` 跨界零泄漏所有权转移协议、新增 `ResKind::ViewBytes`（`List<u8>` / `&[u8]` / `const ace_byte_t*, uint64_t`）、`ResOut::{OwnedStr, OwnedBytes}`（pure & fallible）、`ResourceSig::owned_bytes`、`auto-bindgen` `Str`/`Bytes` 双向导入、`Str -> str` 隐式借用适配，并在 `avc/fs` 与 `avrs/file` 新增 `*_file_rename2` / `*_file_read_str` / `*_file_write_bytes` / `*_file_read_bytes`（保留全部遗留符号兼容） | `foreign-contract`、`core`、`av-core`、`text-runtime`、`collections-runtime`、`native`、`auto-bindgen`、`abi`、`stdlib/ace/{avc,avrs}` | `ffi_1c_owned_str_bytes_1305`（`V-01 AV/C`、`V-02 AV/Rust`、`V-03 AC` Cranelift PE、`V-04 avc/avrs` dogfooding）：含 `0x00`/`0xFF`/`0xFE` 与 `'🚀'` 往返、fallible trap、无效 UTF-8 `"foreign.utf8"` 负控与 `g_allocs == g_drops` 零泄漏全绿 |
 
 ---
 
@@ -60,7 +60,7 @@ flowchart LR
 
 | 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
 |---|---|---|---|---|
-| **`FFI-2A`：`#[repr(C)]` 结构体与枚举跨界互操作** | `G-04` | 扩展 `FieldKind::source_ok()` 至完整标量/嵌套子结构体/定长数组；支持 C `enum`/bitflags 映射；支持跨 FFI 边界按值传入（<=8B 寄存器与 >8B 间接传递）、按值返回（sret）及只读/可变借用指针 | `abi/src/layout.rs`、`foreign-contract`、`auto-bindgen`、`core`、`native` | 对拍真实 MSVC `cl.exe` `sizeof`/`alignof`/结构体按值传回（`cl` oracle 与 Cranelift/AV 结果逐字节一致） |
+| **`FFI-2A`：`#[repr(C)]` 结构体与枚举跨界互操作**（✅ `PLAN-1306` 已完成） | `G-04` | 保持 937 `LaneKind` 与 939 `FieldKind`/`ResKind::Rec` 兼容；新增 `CFieldType`（10 种标量、嵌套 `Struct`、`Array`）、`CStructDef::layout()`（MSVC x64 对齐/偏移/尾填充）、`CEnumDef`、`ResKind::{RecVal, RecPtr, CEnum}`、`ResOut::{RecVal, CEnum}` 与 `ResourceSig::repr_c`，打通 `auto-bindgen` (`c_import` 多行 `typedef struct`/`enum`/位掩码与 `rust_import` `#[repr(C)]`/`#[repr(i32\|u32)]`)、`core`、`av-core`（Win64 寄存器 `<=8B` 2 的幂 vs 间接与隐藏 `sret` + `Mut`/`Out` 原子回写 + `foreign.{bool,char,array-len}`）与 `native` Cranelift PE | `foreign-contract`、`core`、`av-core`、`native`、`auto-bindgen`、`abi`、`a2x-{rust,python,c}` | `ffi_2a_repr_c_struct_enum_1306`：`v01` 真实 MSVC `cl.exe` `sizeof`/`__alignof`/`offsetof` 逐字节对拍 + `v02 AV/C`（含边界/Trap 原子性）+ `v03 AV/Rust` + `v04 AC` Cranelift 原生 PE 一致通过 |
 | **`FFI-2B`：类型化不透明句柄 RAII 与结构化错误** | `G-05`, `G-06` | 将 `extern type Handle` 升级为编译器已知的名义不透明资源类型（不同句柄类型编译期不可混传），支持绑定 `drop` / `close` 在作用域退出/早期 `return`/panic 清理时自动调用；支持外函数错误返回直接映射为 `Result<T, E>` / `Option<T>`（对接后缀 `?`） | `core/src/source`、`lowering`、`foreign-contract`、`av-core`、`native` | 跨句柄类型误用编译期拒绝；作用域退出自动触发 C/Rust deleter 计数 == 1；`Result<str, i32>`/`Result<Handle, i32>` 错误分支零泄漏 |
 | **`FFI-2C`：`auto-bindgen` 零注释自动导入真实 `.h` 与 Rust Crate** | `G-07` | C 侧接入标准 C 解析（preprocessor + clang/C AST 提取），不再强制手写 `// auto-ffi-c fn`；Rust 侧解析 crate 公共符号/签名（`syn` / rustdoc JSON），不再强制手写 `//! auto-ffi` 注释；对不可自动证明安全性的裸指针函数标注明确 `unsafe` / capability 门 | `crates/auto-bindgen/src/{c_import,rust_import,extractor}.rs`、`abi/src/rust_provider.rs` | 直接对**未修改的** `sqlite3.h` 子集与第三方 `zstd.h` 以及外部 Rust crate 生成可编译、可执行的 `use.c`/`use.rs` 绑定并跑通 |
 

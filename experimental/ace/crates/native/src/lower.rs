@@ -29,8 +29,8 @@ use ace_av_core::contract::{AV_DATA_PROFILE, AV_OWNED_PROFILE};
 use ace_av_core::mir::*;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{
-    types, AbiParam, FuncRef, InstBuilder, MemFlags, Signature, StackSlot, StackSlotData, TrapCode,
-    Value,
+    types, AbiParam, BlockArg, FuncRef, InstBuilder, MemFlags, Signature, StackSlot,
+    StackSlotData, TrapCode, Value,
 };
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{Linkage, Module};
@@ -143,6 +143,15 @@ impl LowerMode {
         matches!(
             self,
             LowerMode::Console | LowerMode::Sched | LowerMode::Language
+        )
+    }
+
+    /// PLAN-1305: `List<u8>` collections primitives are also lowered on
+    /// `Numeric` foreign units (`ViewBytes`/`OwnedBytes`).
+    pub fn allows_collections(self) -> bool {
+        matches!(
+            self,
+            LowerMode::Stateful | LowerMode::Numeric | LowerMode::Language
         )
     }
 }
@@ -403,7 +412,9 @@ pub fn emit_function_with(
             // print intrinsics' call slots). No instruction may READ a
             // Unit slot — verify already forces every consumer to be
             // unit-typed; the token simply carries no machine value.
-            Some(MirType::Unit) if mode.allows_unit_result(conv) => SlotRep::Token,
+            Some(MirType::Unit) if mode.allows_unit_result(conv) || mode.wide_carriers() => {
+                SlotRep::Token
+            }
             // PLAN-891 typed carriers: I64/U64/F64 ride I64, F32 rides
             // I32 (low 32 bits, 4-byte storage). Logical kinds stay
             // distinct in admission/fingerprints; the carrier is machine
@@ -604,6 +615,64 @@ pub fn emit_function_with(
         // slot starts as a zeroed pointer; machine params then overwrite
         // the param slots. Scalar-only units emit nothing here.
         fx.emit_entry_zeroing()?;
+        if fx.mode == LowerMode::Numeric
+            && f.name == "d_main"
+            && unit.funcs.iter().any(|uf| {
+                uf.blocks.iter().any(|b| {
+                    b.instrs.iter().any(|ins| {
+                        matches!(
+                            ins,
+                            MirInstr::ListNew { .. }
+                                | MirInstr::ListLen { .. }
+                                | MirInstr::ListCap { .. }
+                                | MirInstr::ListGet { .. }
+                                | MirInstr::ListPush { .. }
+                                | MirInstr::ListInsert { .. }
+                                | MirInstr::ListSet { .. }
+                                | MirInstr::ListRemove { .. }
+                        ) || matches!(ins, MirInstr::ForeignCall { declaration, .. } if declaration.resource().is_some_and(|r| {
+                            fn has_arr(d: &ace_foreign_contract::resource::CStructDef) -> bool {
+                                d.fields.iter().any(|(_, t)| match t {
+                                    ace_foreign_contract::resource::CFieldType::Array { .. } => true,
+                                    ace_foreign_contract::resource::CFieldType::Struct(s) => has_arr(s),
+                                    _ => false,
+                                })
+                            }
+                            r.params.iter().any(|p| match p {
+                                ace_foreign_contract::ResKind::ViewBytes => true,
+                                ace_foreign_contract::ResKind::RecVal(d)
+                                | ace_foreign_contract::ResKind::RecPtr { def: d, .. } => has_arr(d),
+                                _ => false,
+                            }) || matches!(
+                                &r.form,
+                                ace_foreign_contract::ResourceForm::Pure {
+                                    ret: ace_foreign_contract::ResOut::OwnedBytes
+                                } | ace_foreign_contract::ResourceForm::Fallible {
+                                    out: Some(ace_foreign_contract::ResOut::OwnedBytes),
+                                    ..
+                                }
+                            ) || matches!(
+                                &r.form,
+                                ace_foreign_contract::ResourceForm::Pure {
+                                    ret: ace_foreign_contract::ResOut::RecVal(d)
+                                } | ace_foreign_contract::ResourceForm::Fallible {
+                                    out: Some(ace_foreign_contract::ResOut::RecVal(d)),
+                                    ..
+                                } if has_arr(d)
+                            )
+                        }))
+                    })
+                })
+            })
+        {
+            let zero64 = fx.fb.ins().iconst(types::I64, 0);
+            let st = fx.coll_i32_call(
+                "mn_coll_init_hosted",
+                &[types::I64, types::I64],
+                &[zero64, zero64],
+            )?;
+            fx.negative_guard(st)?;
+        }
         let mut pi = usize::from(fx.mode == LowerMode::Stateful);
         for (si, s) in f.slots.iter().enumerate() {
             if s.kind != SlotKind::Param {
@@ -1092,7 +1161,8 @@ fn sweep_order(
                 | MirInstr::Aggregate { dst, .. }
                 | MirInstr::VariantPack { dst, .. }
                 | MirInstr::VariantProject { dst, .. }
-                | MirInstr::Call { dst, .. } => vec![*dst],
+                | MirInstr::Call { dst, .. }
+                | MirInstr::ForeignCall { dst, .. } => vec![*dst],
                 MirInstr::FieldSet { root, .. } | MirInstr::VariantSwitch { root, .. } => {
                     vec![*root]
                 }
@@ -2926,8 +2996,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let carrier = self.i64_to_carrier(i64v, dt);
             return self.def_num(dst, carrier);
         }
-        // float → float: f32→f64 exact; f64→f32 round-to-nearest with a
+        // float → float: same-type identity keeps raw carrier;
+        // f32→f64 exact; f64→f32 round-to-nearest with a
         // finite-overflow trap (a finite input whose result is ±Inf).
+        if st == dt {
+            return self.def_num(dst, v);
+        }
         let f = self.num_f(v, st);
         let out = if dt == NumTy::F64 {
             self.fb.ins().fpromote(types::F64, f)
@@ -3569,7 +3643,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     | MirType::List(_)
                     | MirType::Variant(_)
                     | MirType::Object { .. }
-                        if self.mode == LowerMode::Stateful =>
+                        if self.mode.allows_collections() =>
                     {
                         let d = self.agg_addr(*dst)?;
                         let s = self.agg_addr(*src)?;
@@ -3737,7 +3811,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         }
                         // PLAN-891: wide arguments cross on their integer
                         // bit carrier — one machine value per argument.
-                        MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
+                        MirType::I8
+                        | MirType::U8
+                        | MirType::U32
+                        | MirType::I64
+                        | MirType::U64
+                        | MirType::F32
+                        | MirType::F64
                             if self.mode.wide_carriers() =>
                         {
                             argv.push(self.fb.use_var(self.v_wide(*arg)?));
@@ -3798,7 +3878,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.def_scalar(*dst, v)?;
                     }
                     // PLAN-891: a wide result lands on its carrier slot.
-                    MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
+                    MirType::I8
+                    | MirType::U8
+                    | MirType::U32
+                    | MirType::I64
+                    | MirType::U64
+                    | MirType::F32
+                    | MirType::F64
                         if self.mode.wide_carriers() =>
                     {
                         let call = self.emit_checked_call(r, &argv, channel)?;
@@ -3896,7 +3982,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let v = self.fb.use_var(self.v_wide(op)?);
                             self.fb.ins().store(MemFlags::trusted(), v, dst_addr, off);
                         }
-                        MirType::F32 => {
+                        MirType::I8 | MirType::U8 | MirType::U32 | MirType::F32 => {
                             let v = self.fb.use_var(self.v_wide(op)?);
                             self.fb.ins().store(MemFlags::trusted(), v, dst_addr, off);
                         }
@@ -3971,7 +4057,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             .load(types::I64, MemFlags::trusted(), base_addr, off);
                         self.def_wide(*dst, v)?;
                     }
-                    MirType::F32 => {
+                    MirType::I8 | MirType::U8 | MirType::U32 | MirType::F32 => {
                         let v = self
                             .fb
                             .ins()
@@ -4079,7 +4165,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let v = self.fb.use_var(self.v_wide(*value)?);
                         self.fb.ins().store(flags, v, root_addr, off);
                     }
-                    MirType::F32 => {
+                    MirType::I8 | MirType::U8 | MirType::U32 | MirType::F32 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
                         self.fb.ins().store(flags, v, root_addr, off);
                     }
@@ -4609,7 +4695,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             // The collections runtime owns the nodes; the lane only moves
             // `Cell { bits, owned }` images. str/record elements need the
             // owned-node interop and stay refused by name (T-01b2).
-            MirInstr::ListNew { dst, cap, .. } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListNew { dst, cap, .. } if self.mode.allows_collections() => {
                 let addr = self.agg_addr(*dst)?;
                 let cap = self.fb.ins().iconst(types::I64, i64::from(*cap));
                 let r = self.coll_i32_call(
@@ -4618,18 +4704,20 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[addr, cap],
                 )?;
                 self.negative_guard_reason(r, 11)?;
-                // PLAN-1097 T-03c: bind the list to its descriptor so the
-                // JSON runtime knows the element type of an immediate cell.
-                let bits = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
-                self.bind_node_type(bits, 3, 1, self.slot_ty(*dst), 31)?;
+                if self.mode == LowerMode::Stateful {
+                    // PLAN-1097 T-03c: bind the list to its descriptor so the
+                    // JSON runtime knows the element type of an immediate cell.
+                    let bits = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+                    self.bind_node_type(bits, 3, 1, self.slot_ty(*dst), 31)?;
+                }
             }
-            MirInstr::ListLen { dst, src } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListLen { dst, src } if self.mode.allows_collections() => {
                 let bits = self.list_bits(*src)?;
                 let r = self.coll_i32_call("mn_coll_list_len", &[types::I64], &[bits])?;
                 self.negative_guard_reason(r, 12)?;
                 self.def_scalar(*dst, r)?;
             }
-            MirInstr::ListPush { root, value } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListPush { root, value } if self.mode.allows_collections() => {
                 let bits = self.list_bits(*root)?;
                 let len = self.coll_i32_call("mn_coll_list_len", &[types::I64], &[bits])?;
                 self.negative_guard(len)?;
@@ -4641,7 +4729,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard(r)?;
             }
-            MirInstr::ListInsert { root, index, value } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListInsert { root, index, value } if self.mode.allows_collections() => {
                 // PLAN-1097（025 真语料）：the checked `insert(i, v)` form —
                 // the same runtime entry ListPush uses, with the source index.
                 let bits = self.list_bits(*root)?;
@@ -4654,7 +4742,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard(r)?;
             }
-            MirInstr::ListSet { root, index, value } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListSet { root, index, value } if self.mode.allows_collections() => {
                 let bits = self.list_bits(*root)?;
                 let idx = self.index_i32(*index)?;
                 let cell = self.element_cell(*value)?;
@@ -4665,7 +4753,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard_reason(r, 13)?;
             }
-            MirInstr::ListGet { dst, base, index } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListGet { dst, base, index } if self.mode.allows_collections() => {
                 let bits = self.list_bits(*base)?;
                 let idx = self.index_i32(*index)?;
                 let out = self.scratch_cell();
@@ -4686,7 +4774,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 // `pxs[i]` is exactly this read.
                 self.def_element_from_cell(*dst, addr)?;
             }
-            MirInstr::ListRemove { dst, root, index } if self.mode == LowerMode::Stateful => {
+            MirInstr::ListRemove { dst, root, index } if self.mode.allows_collections() => {
                 // PLAN-1097 T-03b: `remove` transfers the element out of the
                 // list, so the destination takes the cell image (a `str`
                 // element is copied into an owned node, a list/Dyn element
@@ -5802,6 +5890,333 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// * wide results (i64/u64/handle) - CHECKED conversion to the
     ///   internal i32; out of range is the named resource rejection
     ///   status -2147483646 (`resource.wide-range`), never a truncation.
+    fn validate_char_scalar(&mut self, w: Value) -> Result<(), String> {
+        let lo = self.fb.ins().iconst(types::I32, 0xD800);
+        let hi = self.fb.ins().iconst(types::I32, 0xDFFF);
+        let max = self.fb.ins().iconst(types::I32, 0x10FFFF);
+        let ge_lo = self
+            .fb
+            .ins()
+            .icmp(IntCC::UnsignedGreaterThanOrEqual, w, lo);
+        let le_hi = self.fb.ins().icmp(IntCC::UnsignedLessThanOrEqual, w, hi);
+        let is_surr = self.fb.ins().band(ge_lo, le_hi);
+        let too_big = self.fb.ins().icmp(IntCC::UnsignedGreaterThan, w, max);
+        let bad = self.fb.ins().bor(is_surr, too_big);
+        let status = self.fb.ins().iconst(types::I32, -2147483647i64);
+        self.foreign_failure_on(bad, status)
+    }
+
+    fn emit_pack_c_field(
+        &mut self,
+        fty: &ace_foreign_contract::resource::CFieldType,
+        ace_mir_ty: u32,
+        ace_addr: Value,
+        c_addr: Value,
+    ) -> Result<(), String> {
+        use ace_foreign_contract::resource::CFieldType;
+        use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
+        let flags = cranelift_codegen::ir::MemFlags::trusted();
+        match fty {
+            CFieldType::I8 | CFieldType::U8 => {
+                let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
+                let b = self.fb.ins().ireduce(types::I8, w);
+                self.fb.ins().store(flags, b, c_addr, 0);
+            }
+            CFieldType::Bool => {
+                let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
+                let bad = self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, w, 1);
+                let status = self.fb.ins().iconst(types::I32, -2147483647i64);
+                self.foreign_failure_on(bad, status)?;
+                let b = self.fb.ins().ireduce(types::I8, w);
+                self.fb.ins().store(flags, b, c_addr, 0);
+            }
+            CFieldType::Char => {
+                let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
+                self.validate_char_scalar(w)?;
+                self.fb.ins().store(flags, w, c_addr, 0);
+            }
+            CFieldType::I32 | CFieldType::U32 | CFieldType::F32 | CFieldType::CEnum { .. } => {
+                let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
+                self.fb.ins().store(flags, w, c_addr, 0);
+            }
+            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 => {
+                let w = self.fb.ins().load(types::I64, flags, ace_addr, 0);
+                self.fb.ins().store(flags, w, c_addr, 0);
+            }
+            CFieldType::Struct(sub) => {
+                self.emit_pack_c_struct(sub, ace_mir_ty, ace_addr, c_addr)?;
+            }
+            CFieldType::Array { elem, len } => {
+                let elem_mir_ty = match self.mir_type(ace_mir_ty)? {
+                    MirType::List(lr) => lr.elem,
+                    other => {
+                        return Err(format!(
+                            "repr(C) array field MIR type {ace_mir_ty} ({other:?}) is not List"
+                        ))
+                    }
+                };
+                let (elem_c_sz, _) = elem.size_align()?;
+                let list_bits = self.fb.ins().load(types::I64, flags, ace_addr, 0);
+                let actual_len =
+                    self.coll_i32_call("mn_coll_list_len", &[types::I64], &[list_bits])?;
+                self.negative_guard_reason(actual_len, 12)?;
+                let want_len = self.fb.ins().iconst(types::I32, i64::from(*len));
+                let bad_len = self.fb.ins().icmp(IntCC::NotEqual, actual_len, want_len);
+                let len_st = self.fb.ins().iconst(types::I32, -2147483645i64);
+                self.foreign_failure_on(bad_len, len_st)?;
+
+                let elem_cell = self.scratch_cell();
+                let elem_cell_addr = self.fb.ins().stack_addr(types::I64, elem_cell, 0);
+                let ace_elem_sz = if let Some(MirType::Record(er)) = self.unit.types.get(elem_mir_ty as usize) {
+                    let er_c = er.clone();
+                    layout::record_layout(self.unit, elem_mir_ty, &er_c, &mut self.layouts)
+                        .map_err(|e| format!("array struct elem layout: {e:?}"))?
+                        .size
+                        .max(8) as u32
+                } else {
+                    8
+                };
+                let ace_elem_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    ace_elem_sz,
+                    3,
+                ));
+                let ace_elem_addr = self.fb.ins().stack_addr(types::I64, ace_elem_ss, 0);
+
+                let hdr = self.fb.create_block();
+                let body = self.fb.create_block();
+                let exit = self.fb.create_block();
+                self.fb.append_block_param(hdr, types::I32);
+                let zero_idx = self.fb.ins().iconst(types::I32, 0);
+                self.fb.ins().jump(hdr, &[BlockArg::Value(zero_idx)]);
+
+                self.fb.switch_to_block(hdr);
+                let idx = self.fb.block_params(hdr)[0];
+                let cond = self.fb.ins().icmp(IntCC::SignedLessThan, idx, want_len);
+                self.fb.ins().brif(cond, body, &[], exit, &[]);
+
+                self.fb.switch_to_block(body);
+                let st = self.coll_i32_call(
+                    "mn_coll_list_get",
+                    &[types::I64, types::I64, types::I32],
+                    &[elem_cell_addr, list_bits, idx],
+                )?;
+                self.negative_guard_reason(st, 14)?;
+                let cell_bits = self.fb.ins().load(types::I64, flags, elem_cell_addr, 0);
+                if matches!(&**elem, CFieldType::Struct(_)) {
+                    self.def_record_node(ace_elem_addr, cell_bits, elem_mir_ty)?;
+                } else if matches!(&**elem, CFieldType::I64 | CFieldType::U64 | CFieldType::F64) {
+                    self.fb.ins().store(flags, cell_bits, ace_elem_addr, 0);
+                } else {
+                    let w32 = self.fb.ins().ireduce(types::I32, cell_bits);
+                    self.fb.ins().store(flags, w32, ace_elem_addr, 0);
+                }
+                let idx64 = self.fb.ins().uextend(types::I64, idx);
+                let c_off = self.fb.ins().imul_imm(idx64, i64::from(elem_c_sz));
+                let c_elem_addr = self.fb.ins().iadd(c_addr, c_off);
+                self.emit_pack_c_field(elem, elem_mir_ty, ace_elem_addr, c_elem_addr)?;
+                self.drop_cell(elem_cell_addr)?;
+                let next_idx = self.fb.ins().iadd_imm(idx, 1);
+                self.fb.ins().jump(hdr, &[BlockArg::Value(next_idx)]);
+
+                self.fb.seal_block(hdr);
+                self.fb.seal_block(body);
+                self.fb.seal_block(exit);
+                self.fb.switch_to_block(exit);
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_pack_c_struct(
+        &mut self,
+        def: &ace_foreign_contract::resource::CStructDef,
+        mir_rec_ty: u32,
+        ace_addr: Value,
+        c_addr: Value,
+    ) -> Result<(), String> {
+        let r = match self.mir_type(mir_rec_ty)? {
+            MirType::Record(r) | MirType::RecordView(r) => r.clone(),
+            other => {
+                return Err(format!(
+                    "repr(C) pack MIR type {mir_rec_ty} ({other:?}) is not a record"
+                ))
+            }
+        };
+        let ace_layout = layout::record_layout(self.unit, mir_rec_ty, &r, &mut self.layouts)
+            .map_err(|e| format!("repr(C) pack ace layout: {e:?}"))?;
+        let c_layout = def.layout()?;
+        for (idx, ((_, fty), fd)) in def.fields.iter().zip(&r.fields).enumerate() {
+            let a_off = ace_layout.field_off[idx] as i32;
+            let c_off = c_layout.field_offsets[idx] as i32;
+            let a_ptr = self.addr_plus(ace_addr, a_off);
+            let c_ptr = self.addr_plus(c_addr, c_off);
+            self.emit_pack_c_field(fty, fd.ty, a_ptr, c_ptr)?;
+        }
+        Ok(())
+    }
+
+    fn emit_unpack_c_field(
+        &mut self,
+        fty: &ace_foreign_contract::resource::CFieldType,
+        ace_mir_ty: u32,
+        c_addr: Value,
+        ace_addr: Value,
+    ) -> Result<(), String> {
+        use ace_foreign_contract::resource::CFieldType;
+        use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
+        let flags = cranelift_codegen::ir::MemFlags::trusted();
+        match fty {
+            CFieldType::I8 => {
+                let b = self.fb.ins().load(types::I8, flags, c_addr, 0);
+                let w = self.fb.ins().sextend(types::I32, b);
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::U8 => {
+                let b = self.fb.ins().load(types::I8, flags, c_addr, 0);
+                let w = self.fb.ins().uextend(types::I32, b);
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::Bool => {
+                let b = self.fb.ins().load(types::I8, flags, c_addr, 0);
+                let w = self.fb.ins().uextend(types::I32, b);
+                let bad = self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, w, 1);
+                let status = self.fb.ins().iconst(types::I32, -2147483647i64);
+                self.foreign_failure_on(bad, status)?;
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::Char => {
+                let w = self.fb.ins().load(types::I32, flags, c_addr, 0);
+                self.validate_char_scalar(w)?;
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::I32 | CFieldType::U32 | CFieldType::F32 | CFieldType::CEnum { .. } => {
+                let w = self.fb.ins().load(types::I32, flags, c_addr, 0);
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 => {
+                let w = self.fb.ins().load(types::I64, flags, c_addr, 0);
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::Struct(sub) => {
+                self.emit_unpack_c_struct(sub, ace_mir_ty, c_addr, ace_addr)?;
+            }
+            CFieldType::Array { elem, len } => {
+                let elem_mir_ty = match self.mir_type(ace_mir_ty)? {
+                    MirType::List(lr) => lr.elem,
+                    other => {
+                        return Err(format!(
+                            "repr(C) array field MIR type {ace_mir_ty} ({other:?}) is not List"
+                        ))
+                    }
+                };
+                let (elem_c_sz, _) = elem.size_align()?;
+                let new_list_cell = self.scratch_cell();
+                let new_list_addr = self.fb.ins().stack_addr(types::I64, new_list_cell, 0);
+                let cap_val = self.fb.ins().iconst(types::I64, i64::from(*len));
+                let st_new = self.coll_i32_call(
+                    "mn_coll_list_new",
+                    &[types::I64, types::I64],
+                    &[new_list_addr, cap_val],
+                )?;
+                self.negative_guard_reason(st_new, 11)?;
+                let new_list_bits = self.fb.ins().load(types::I64, flags, new_list_addr, 0);
+
+                let elem_cell = self.scratch_cell();
+                let elem_cell_addr = self.fb.ins().stack_addr(types::I64, elem_cell, 0);
+                let ace_elem_sz = if let Some(MirType::Record(er)) = self.unit.types.get(elem_mir_ty as usize) {
+                    let er_c = er.clone();
+                    layout::record_layout(self.unit, elem_mir_ty, &er_c, &mut self.layouts)
+                        .map_err(|e| format!("array struct elem layout: {e:?}"))?
+                        .size
+                        .max(8) as u32
+                } else {
+                    8
+                };
+                let ace_elem_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    ace_elem_sz,
+                    3,
+                ));
+                let ace_elem_addr = self.fb.ins().stack_addr(types::I64, ace_elem_ss, 0);
+
+                let hdr = self.fb.create_block();
+                let body = self.fb.create_block();
+                let exit = self.fb.create_block();
+                self.fb.append_block_param(hdr, types::I32);
+                let want_len = self.fb.ins().iconst(types::I32, i64::from(*len));
+                let zero_idx = self.fb.ins().iconst(types::I32, 0);
+                self.fb.ins().jump(hdr, &[BlockArg::Value(zero_idx)]);
+
+                self.fb.switch_to_block(hdr);
+                let idx = self.fb.block_params(hdr)[0];
+                let cond = self.fb.ins().icmp(IntCC::SignedLessThan, idx, want_len);
+                self.fb.ins().brif(cond, body, &[], exit, &[]);
+
+                self.fb.switch_to_block(body);
+                let idx64 = self.fb.ins().uextend(types::I64, idx);
+                let c_off = self.fb.ins().imul_imm(idx64, i64::from(elem_c_sz));
+                let c_elem_addr = self.fb.ins().iadd(c_addr, c_off);
+                self.emit_unpack_c_field(elem, elem_mir_ty, c_elem_addr, ace_elem_addr)?;
+                if matches!(&**elem, CFieldType::Struct(_)) {
+                    self.fill_record_node(elem_mir_ty, ace_elem_addr, elem_cell_addr)?;
+                } else if matches!(&**elem, CFieldType::I64 | CFieldType::U64 | CFieldType::F64) {
+                    let bits = self.fb.ins().load(types::I64, flags, ace_elem_addr, 0);
+                    self.store_cell(elem_cell_addr, bits);
+                } else {
+                    let w32 = self.fb.ins().load(types::I32, flags, ace_elem_addr, 0);
+                    let bits = self.fb.ins().uextend(types::I64, w32);
+                    self.store_cell(elem_cell_addr, bits);
+                }
+                let st_ins = self.coll_i32_call(
+                    "mn_coll_list_insert",
+                    &[types::I64, types::I32, types::I64],
+                    &[new_list_bits, idx, elem_cell_addr],
+                )?;
+                self.negative_guard(st_ins)?;
+                let next_idx = self.fb.ins().iadd_imm(idx, 1);
+                self.fb.ins().jump(hdr, &[BlockArg::Value(next_idx)]);
+
+                self.fb.seal_block(hdr);
+                self.fb.seal_block(body);
+                self.fb.seal_block(exit);
+                self.fb.switch_to_block(exit);
+
+                self.drop_cell(ace_addr)?;
+                self.copy_cell(new_list_addr, ace_addr);
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_unpack_c_struct(
+        &mut self,
+        def: &ace_foreign_contract::resource::CStructDef,
+        mir_rec_ty: u32,
+        c_addr: Value,
+        ace_addr: Value,
+    ) -> Result<(), String> {
+        let r = match self.mir_type(mir_rec_ty)? {
+            MirType::Record(r) | MirType::RecordView(r) => r.clone(),
+            other => {
+                return Err(format!(
+                    "repr(C) unpack MIR type {mir_rec_ty} ({other:?}) is not a record"
+                ))
+            }
+        };
+        let ace_layout = layout::record_layout(self.unit, mir_rec_ty, &r, &mut self.layouts)
+            .map_err(|e| format!("repr(C) unpack ace layout: {e:?}"))?;
+        let c_layout = def.layout()?;
+        for (idx, ((_, fty), fd)) in def.fields.iter().zip(&r.fields).enumerate() {
+            let a_off = ace_layout.field_off[idx] as i32;
+            let c_off = c_layout.field_offsets[idx] as i32;
+            let c_ptr = self.addr_plus(c_addr, c_off);
+            let a_ptr = self.addr_plus(ace_addr, a_off);
+            self.emit_unpack_c_field(fty, fd.ty, c_ptr, a_ptr)?;
+        }
+        Ok(())
+    }
+
     fn emit_resource_foreign_call(
         &mut self,
         res: &ace_foreign_contract::resource::ResourceSig,
@@ -5811,10 +6226,34 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         args: &[u32],
         callbacks: &[(u16, String)],
     ) -> Result<(), String> {
-        use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, ViewRole};
+        use ace_foreign_contract::resource::{
+            win64_is_register_sized, ResKind, ResOut, ResourceForm, ViewRole,
+        };
         use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
         const WIDE_RANGE_STATUS: i64 = -2147483646;
         let mut values: Vec<Value> = Vec::new();
+        let sret_slot_addr: Option<(ace_foreign_contract::resource::CStructDef, Value)> =
+            if let ResourceForm::Pure {
+                ret: ResOut::RecVal(def),
+            } = &res.form
+            {
+                let cl = def.layout()?;
+                if !win64_is_register_sized(cl.size) {
+                    let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                    let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        cl.size.max(1),
+                        align_log2,
+                    ));
+                    let addr = self.fb.ins().stack_addr(types::I64, ss, 0);
+                    values.push(addr);
+                    Some((def.clone(), addr))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
         if let ResourceForm::Fallible { ctx: Some(_), .. } = res.form {
             if let Some(symbol) = &declaration.context_symbol {
                 let data = self
@@ -5830,8 +6269,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             shadow: Value,
             size: u64,
         }
+        struct ReprCShadow {
+            def: ace_foreign_contract::resource::CStructDef,
+            mir_ty: u32,
+            ace_addr: Value,
+            c_addr: Value,
+        }
         let mut shadows: Vec<RecShadow> = Vec::new();
+        let mut repr_c_shadows: Vec<ReprCShadow> = Vec::new();
         let mut acquired_out: Vec<Value> = Vec::new();
+        let mut acquired_bytes: Vec<(Value, Value)> = Vec::new();
         for (i, p) in res.params.iter().enumerate() {
             let slot = args[i];
             match p {
@@ -5858,6 +6305,36 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let len = self.use_len(slot)?;
                     values.push(ptr);
                     values.push(self.fb.ins().uextend(types::I64, len));
+                }
+                ResKind::ViewBytes if res.owned_bytes => {
+                    let list_bits = self.list_bits(slot)?;
+                    let ptr_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let len_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let ptr_addr = self.fb.ins().stack_addr(types::I64, ptr_ss, 0);
+                    let len_addr = self.fb.ins().stack_addr(types::I64, len_ss, 0);
+                    let st = self.coll_i32_call(
+                        "ace_foreign_bytes_from_list",
+                        &[types::I64, types::I64, types::I64],
+                        &[list_bits, ptr_addr, len_addr],
+                    )?;
+                    let st_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, st, 0);
+                    self.foreign_failure_on(st_bad, st)?;
+                    let p = self.fb.ins().stack_load(types::I64, ptr_ss, 0);
+                    let l = self.fb.ins().stack_load(types::I64, len_ss, 0);
+                    values.push(p);
+                    values.push(l);
+                    acquired_bytes.push((p, l));
+                }
+                ResKind::ViewBytes => {
+                    return Err("ViewBytes resource lane requires `owned_bytes`".into());
                 }
                 ResKind::OutBytes => {
                     let buf_id = self.fb.use_var(self.v_scalar(slot)?);
@@ -5954,17 +6431,125 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         }
                     }
                 }
+                ResKind::RecVal(def) => {
+                    if !res.repr_c {
+                        return Err("foreign by-value struct requires `repr_c`".into());
+                    }
+                    let ace_addr = self.view_addr(slot)?;
+                    let ace_ty = self.slot_ty(slot);
+                    let cl = def.layout()?;
+                    let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                    let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        cl.size.max(1),
+                        align_log2,
+                    ));
+                    let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
+                    let zero = self.fb.ins().iconst(types::I8, 0);
+                    let flags = cranelift_codegen::ir::MemFlags::trusted();
+                    for off in 0..cl.size {
+                        self.fb.ins().store(flags, zero, c_addr, off as i32);
+                    }
+                    self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr)?;
+                    if win64_is_register_sized(cl.size) {
+                        let rty = match cl.size {
+                            1 => types::I8,
+                            2 => types::I16,
+                            4 => types::I32,
+                            8 => types::I64,
+                            _ => unreachable!(),
+                        };
+                        values.push(self.fb.ins().stack_load(rty, ss, 0));
+                    } else {
+                        values.push(c_addr);
+                    }
+                }
+                ResKind::RecPtr { def, role } => {
+                    if !res.repr_c {
+                        return Err("foreign repr(C) pointer requires `repr_c`".into());
+                    }
+                    let ace_addr = self.view_addr(slot)?;
+                    let ace_ty = self.slot_ty(slot);
+                    let cl = def.layout()?;
+                    let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                    let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        cl.size.max(1),
+                        align_log2,
+                    ));
+                    let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
+                    let zero = self.fb.ins().iconst(types::I8, 0);
+                    let flags = cranelift_codegen::ir::MemFlags::trusted();
+                    for off in 0..cl.size {
+                        self.fb.ins().store(flags, zero, c_addr, off as i32);
+                    }
+                    if *role != ViewRole::Out {
+                        self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr)?;
+                    }
+                    values.push(c_addr);
+                    if matches!(role, ViewRole::Mut | ViewRole::Out) {
+                        repr_c_shadows.push(ReprCShadow {
+                            def: def.clone(),
+                            mir_ty: ace_ty,
+                            ace_addr,
+                            c_addr,
+                        });
+                    }
+                }
+                ResKind::CEnum(def) => {
+                    if !res.repr_c {
+                        return Err("foreign enum param requires `repr_c`".into());
+                    }
+                    let v = if def.unsigned {
+                        self.fb.use_var(self.v_wide(slot)?)
+                    } else {
+                        self.fb.use_var(self.v_scalar(slot)?)
+                    };
+                    values.push(v);
+                }
                 ResKind::Handle { .. } => {
                     let v = self.fb.use_var(self.v_scalar(slot)?);
                     values.push(self.fb.ins().sextend(types::I64, v));
                 }
                 // PLAN-939 S07: typed-peer-only wide lanes have no
-                // checked-source marshalling (the contract validator
-                // rejects them for source sigs; fail closed here).
-                ResKind::BufViewI64 | ResKind::I64 => {
+                // checked-source marshalling unless `res.wide_scalars` (`FFI-1B`).
+                ResKind::BufViewI64 => {
                     return Err(
                         "typed-peer-only resource lane has no checked-source marshalling".into(),
                     );
+                }
+                ResKind::U32 | ResKind::I64 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char
+                    if !res.wide_scalars =>
+                {
+                    return Err(
+                        "wide scalar resource lane requires `wide_scalars`".into(),
+                    );
+                }
+                ResKind::U32 | ResKind::I64 | ResKind::U64 => {
+                    let v = self.fb.use_var(self.v_wide(slot)?);
+                    values.push(v);
+                }
+                ResKind::Char => {
+                    let v = self.fb.use_var(self.v_scalar(slot)?);
+                    values.push(v);
+                }
+                ResKind::F32 => {
+                    let bits = self.fb.use_var(self.v_wide(slot)?);
+                    let f = self.fb.ins().bitcast(
+                        types::F32,
+                        cranelift_codegen::ir::MemFlags::new(),
+                        bits,
+                    );
+                    values.push(f);
+                }
+                ResKind::F64 => {
+                    let bits = self.fb.use_var(self.v_wide(slot)?);
+                    let f = self.fb.ins().bitcast(
+                        types::F64,
+                        cranelift_codegen::ir::MemFlags::new(),
+                        bits,
+                    );
+                    values.push(f);
                 }
                 ResKind::Callback { .. } => {
                     // PLAN-939 S06: the NAMED target rides the instruction;
@@ -5997,23 +6582,229 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.fb.ins().ireduce(types::I32, $wide)
             }};
         }
+        macro_rules! release_acquired_bytes {
+            () => {{
+                if !acquired_bytes.is_empty() {
+                    let rel = self.rt_ref(
+                        "ace_foreign_bytes_release",
+                        &[types::I64, types::I64],
+                        &[],
+                    )?;
+                    for (bp, bl) in &acquired_bytes {
+                        self.fb.ins().call(rel, &[*bp, *bl]);
+                    }
+                }
+            }};
+        }
+        macro_rules! alloc_zero_owned_buf {
+            () => {{
+                let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    32,
+                    3,
+                ));
+                let addr = self.fb.ins().stack_addr(types::I64, ss, 0);
+                let z = self.fb.ins().iconst(types::I64, 0);
+                let flags = cranelift_codegen::ir::MemFlags::trusted();
+                for off in [0i32, 8, 16, 24] {
+                    self.fb.ins().store(flags, z, addr, off);
+                }
+                addr
+            }};
+        }
+        macro_rules! adopt_owned_result {
+            ($buf_addr:expr, $is_str:expr) => {{
+                if $is_str {
+                    let out_len_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        4,
+                        2,
+                    ));
+                    let out_len_addr = self.fb.ins().stack_addr(types::I64, out_len_ss, 0);
+                    let adopt = self.rt_ref(
+                        "ace_foreign_owned_str_adopt",
+                        &[types::I64, types::I64],
+                        &[types::I64],
+                    )?;
+                    let call = self.fb.ins().call(adopt, &[$buf_addr, out_len_addr]);
+                    let p = self.fb.inst_results(call)[0];
+                    let l = self.fb.ins().stack_load(types::I32, out_len_ss, 0);
+                    let zero = self.fb.ins().iconst(types::I32, 0);
+                    let bad = self.fb.ins().icmp(IntCC::SignedLessThan, l, zero);
+                    self.foreign_failure_on(bad, l)?;
+                    self.replace_owned_text(dst, p, l)?;
+                } else {
+                    let out_cell = self.agg_addr(dst)?;
+                    self.drop_cell(out_cell)?;
+                    let st = self.coll_i32_call(
+                        "ace_foreign_owned_bytes_adopt",
+                        &[types::I64, types::I64],
+                        &[$buf_addr, out_cell],
+                    )?;
+                    let bad = self.fb.ins().icmp_imm(IntCC::NotEqual, st, 0);
+                    self.foreign_failure_on(bad, st)?;
+                }
+            }};
+        }
+        macro_rules! commit_repr_c_shadows {
+            () => {{
+                for sh in &repr_c_shadows {
+                    self.emit_unpack_c_struct(&sh.def, sh.mir_ty, sh.c_addr, sh.ace_addr)?;
+                }
+            }};
+        }
         match &res.form {
             ResourceForm::Pure { ret } => {
+                if matches!(ret, ResOut::OwnedStr | ResOut::OwnedBytes) {
+                    if !res.owned_bytes {
+                        return Err("owned Str/Bytes return requires `owned_bytes`".into());
+                    }
+                    let buf_addr = alloc_zero_owned_buf!();
+                    values.push(buf_addr);
+                    let _ = self.fb.ins().call(reference, &values);
+                    release_acquired_bytes!();
+                    adopt_owned_result!(buf_addr, matches!(ret, ResOut::OwnedStr));
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
                 let call = self.fb.ins().call(reference, &values);
-                let result = self.fb.inst_results(call)[0];
+                release_acquired_bytes!();
+                if matches!(ret, ResOut::Void) {
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
+                let raw_ret = self.fb.inst_results(call)[0];
+                if let ResOut::RecVal(def) = ret {
+                    if !res.repr_c {
+                        return Err("foreign by-value struct return requires `repr_c`".into());
+                    }
+                    let dst_addr = self.agg_addr(dst)?;
+                    let dst_ty = self.slot_ty(dst);
+                    if let Some((sdef, saddr)) = sret_slot_addr.as_ref() {
+                        self.emit_unpack_c_struct(sdef, dst_ty, *saddr, dst_addr)?;
+                    } else {
+                        let cl = def.layout()?;
+                        let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                        let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                            StackSlotKind::ExplicitSlot,
+                            cl.size.max(1),
+                            align_log2,
+                        ));
+                        self.fb.ins().stack_store(raw_ret, ss, 0);
+                        let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
+                        self.emit_unpack_c_struct(def, dst_ty, c_addr, dst_addr)?;
+                    }
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
+                if let ResOut::CEnum(def) = ret {
+                    if !res.repr_c {
+                        return Err("foreign enum return requires `repr_c`".into());
+                    }
+                    if def.unsigned {
+                        self.def_wide(dst, raw_ret)?;
+                    } else {
+                        self.def_scalar(dst, raw_ret)?;
+                    }
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
+                if res.wide_scalars || res.owned_bytes || res.repr_c {
+                    match ret {
+                        ResOut::I32 => {
+                            if !acquired_out.is_empty() {
+                                for buf_id in &acquired_out {
+                                    let mut cmt_sig = Signature::new(self.conv);
+                                    cmt_sig.params.push(AbiParam::new(types::I32));
+                                    cmt_sig.params.push(AbiParam::new(types::I32));
+                                    cmt_sig.returns.push(AbiParam::new(types::I32));
+                                    let cmt_id = self
+                                        .om
+                                        .declare_function(
+                                            "ace_foreign_out_commit",
+                                            Linkage::Import,
+                                            &cmt_sig,
+                                        )
+                                        .map_err(|e| format!("declare ace_foreign_out_commit: {e}"))?;
+                                    let cmt_ref = self.om.declare_func_in_func(cmt_id, self.fb.func);
+                                    let cmt_call = self.fb.ins().call(cmt_ref, &[*buf_id, raw_ret]);
+                                    let cmt_st = self.fb.inst_results(cmt_call)[0];
+                                    let cmt_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, cmt_st, 0);
+                                    self.foreign_failure_on(cmt_bad, cmt_st)?;
+                                }
+                            }
+                            self.def_scalar(dst, raw_ret)?;
+                        }
+                        ResOut::Bool => {
+                            let bad = self
+                                .fb
+                                .ins()
+                                .icmp_imm(IntCC::UnsignedGreaterThan, raw_ret, 1);
+                            let status = self.fb.ins().iconst(types::I32, -2147483647i64);
+                            self.foreign_failure_on(bad, status)?;
+                            let b = self.fb.ins().uextend(types::I32, raw_ret);
+                            self.def_scalar(dst, b)?;
+                        }
+                        ResOut::U32 | ResOut::I64 | ResOut::U64 => {
+                            self.def_wide(dst, raw_ret)?;
+                        }
+                        ResOut::F32 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I32,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                raw_ret,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::F64 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I64,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                raw_ret,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::Char => {
+                            self.validate_char_scalar(raw_ret)?;
+                            self.def_scalar(dst, raw_ret)?;
+                        }
+                        ResOut::Handle { .. } => {
+                            let narrowed = checked_narrow!(raw_ret, false);
+                            self.def_scalar(dst, narrowed)?;
+                        }
+                        ResOut::Void
+                        | ResOut::OwnedStr
+                        | ResOut::OwnedBytes
+                        | ResOut::RecVal(_)
+                        | ResOut::CEnum(_) => unreachable!(),
+                    }
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
                 let result = match ret {
-                    ResOut::I32 => result,
+                    ResOut::I32 => raw_ret,
                     ResOut::Bool => {
                         let bad = self
                             .fb
                             .ins()
-                            .icmp_imm(IntCC::UnsignedGreaterThan, result, 1);
+                            .icmp_imm(IntCC::UnsignedGreaterThan, raw_ret, 1);
                         let status = self.fb.ins().iconst(types::I32, -2147483647i64);
                         self.foreign_failure_on(bad, status)?;
-                        self.fb.ins().uextend(types::I32, result)
+                        self.fb.ins().uextend(types::I32, raw_ret)
                     }
-                    ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(result, false),
-                    ResOut::U64 => checked_narrow!(result, true),
+                    ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(raw_ret, false),
+                    ResOut::U64 => checked_narrow!(raw_ret, true),
+                    ResOut::U32
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Char
+                    | ResOut::Void
+                    | ResOut::OwnedStr
+                    | ResOut::OwnedBytes
+                    | ResOut::RecVal(_)
+                    | ResOut::CEnum(_) => {
+                        return Err("wide/owned return requires `wide_scalars`/`owned_bytes`".into());
+                    }
                 };
                 for buf_id in &acquired_out {
                     let mut cmt_sig = Signature::new(self.conv);
@@ -6031,15 +6822,98 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.foreign_failure_on(cmt_bad, cmt_st)?;
                 }
                 self.def_scalar(dst, result)?;
+                commit_repr_c_shadows!();
             }
             ResourceForm::Fallible { out, .. } => {
                 let Some(lane) = out else {
                     return Err("resource fallible entry without a value out".into());
                 };
+                if let ResOut::RecVal(def) = lane {
+                    if !res.repr_c {
+                        return Err("foreign fallible struct out requires `repr_c`".into());
+                    }
+                    let cl = def.layout()?;
+                    let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                    let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        cl.size.max(1),
+                        align_log2,
+                    ));
+                    let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
+                    let zero = self.fb.ins().iconst(types::I8, 0);
+                    let flags = cranelift_codegen::ir::MemFlags::trusted();
+                    for off in 0..cl.size {
+                        self.fb.ins().store(flags, zero, c_addr, off as i32);
+                    }
+                    values.push(c_addr);
+                    let call = self.fb.ins().call(reference, &values);
+                    let status = self.fb.inst_results(call)[0];
+                    release_acquired_bytes!();
+                    let bad = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+                    self.foreign_failure_on(bad, status)?;
+                    let dst_addr = self.agg_addr(dst)?;
+                    let dst_ty = self.slot_ty(dst);
+                    self.emit_unpack_c_struct(def, dst_ty, c_addr, dst_addr)?;
+                    for sh in shadows {
+                        self.copy_bytes_aligned(sh.orig, sh.shadow, sh.size, true);
+                    }
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
+                if matches!(lane, ResOut::OwnedStr | ResOut::OwnedBytes) {
+                    if !res.owned_bytes {
+                        return Err("owned Str/Bytes fallible out requires `owned_bytes`".into());
+                    }
+                    let buf_addr = alloc_zero_owned_buf!();
+                    values.push(buf_addr);
+                    let call = self.fb.ins().call(reference, &values);
+                    let status = self.fb.inst_results(call)[0];
+                    release_acquired_bytes!();
+                    let bad = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+                    let fail_blk = self.fb.create_block();
+                    let ok_blk = self.fb.create_block();
+                    self.fb.ins().brif(bad, fail_blk, &[], ok_blk, &[]);
+                    self.fb.seal_block(fail_blk);
+                    self.fb.seal_block(ok_blk);
+                    self.fb.switch_to_block(fail_blk);
+                    let dr = self.rt_ref("ace_foreign_owned_buf_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(dr, &[buf_addr]);
+                    let mut fsig = Signature::new(self.conv);
+                    fsig.params.push(AbiParam::new(types::I32));
+                    let fid = self
+                        .om
+                        .declare_function("ace_foreign_fail", Linkage::Import, &fsig)
+                        .map_err(|e| format!("declare foreign failure transport: {e}"))?;
+                    let fref = self.om.declare_func_in_func(fid, self.fb.func);
+                    self.fb.ins().call(fref, &[status]);
+                    self.fb.ins().trap(TrapCode::user(1).expect("valid trap"));
+                    self.fb.switch_to_block(ok_blk);
+                    adopt_owned_result!(buf_addr, matches!(lane, ResOut::OwnedStr));
+                    for sh in shadows {
+                        self.copy_bytes_aligned(sh.orig, sh.shadow, sh.size, true);
+                    }
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
                 let (pointee, width, align) = match lane {
                     ResOut::I32 => (types::I32, 4u32, 2u8),
+                    ResOut::U32 | ResOut::Char if res.wide_scalars => (types::I32, 4u32, 2u8),
+                    ResOut::CEnum(_) if res.repr_c => (types::I32, 4u32, 2u8),
+                    ResOut::F32 if res.wide_scalars => (types::F32, 4u32, 2u8),
                     ResOut::Bool => (types::I8, 1, 0),
                     ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => (types::I64, 8, 3),
+                    ResOut::F64 if res.wide_scalars => (types::F64, 8, 3),
+                    ResOut::U32
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Char
+                    | ResOut::Void
+                    | ResOut::OwnedStr
+                    | ResOut::OwnedBytes
+                    | ResOut::RecVal(_)
+                    | ResOut::CEnum(_) => {
+                        return Err("wide/owned fallible out requires `wide_scalars`/`owned_bytes`".into());
+                    }
                 };
                 let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                     StackSlotKind::ExplicitSlot,
@@ -6049,12 +6923,69 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 values.push(self.fb.ins().stack_addr(types::I64, ss, 0));
                 let call = self.fb.ins().call(reference, &values);
                 let status = self.fb.inst_results(call)[0];
+                release_acquired_bytes!();
                 let bad = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
                 self.foreign_failure_on(bad, status)?;
                 // SUCCESS continuation: commit every shadow back to its
                 // caller storage exactly once (V-04); a failure never
                 // reaches here (the transport trapped).
                 let loaded = self.fb.ins().stack_load(pointee, ss, 0);
+                if res.wide_scalars || res.owned_bytes || res.repr_c {
+                    match lane {
+                        ResOut::I32 => self.def_scalar(dst, loaded)?,
+                        ResOut::CEnum(def) => {
+                            if def.unsigned {
+                                self.def_wide(dst, loaded)?;
+                            } else {
+                                self.def_scalar(dst, loaded)?;
+                            }
+                        }
+                        ResOut::Bool => {
+                            let bad = self
+                                .fb
+                                .ins()
+                                .icmp_imm(IntCC::UnsignedGreaterThan, loaded, 1);
+                            let st = self.fb.ins().iconst(types::I32, -2147483647i64);
+                            self.foreign_failure_on(bad, st)?;
+                            let b = self.fb.ins().uextend(types::I32, loaded);
+                            self.def_scalar(dst, b)?;
+                        }
+                        ResOut::U32 | ResOut::I64 | ResOut::U64 => self.def_wide(dst, loaded)?,
+                        ResOut::F32 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I32,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                loaded,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::F64 => {
+                            let bits = self.fb.ins().bitcast(
+                                types::I64,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                loaded,
+                            );
+                            self.def_wide(dst, bits)?;
+                        }
+                        ResOut::Char => {
+                            self.validate_char_scalar(loaded)?;
+                            self.def_scalar(dst, loaded)?;
+                        }
+                        ResOut::Handle { .. } => {
+                            let narrowed = checked_narrow!(loaded, false);
+                            self.def_scalar(dst, narrowed)?;
+                        }
+                        ResOut::Void
+                        | ResOut::OwnedStr
+                        | ResOut::OwnedBytes
+                        | ResOut::RecVal(_) => unreachable!(),
+                    }
+                    for sh in shadows {
+                        self.copy_bytes_aligned(sh.orig, sh.shadow, sh.size, true);
+                    }
+                    commit_repr_c_shadows!();
+                    return Ok(());
+                }
                 let result = match lane {
                     ResOut::I32 => loaded,
                     ResOut::Bool => {
@@ -6068,6 +6999,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(loaded, false),
                     ResOut::U64 => checked_narrow!(loaded, true),
+                    ResOut::U32
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Char
+                    | ResOut::Void
+                    | ResOut::OwnedStr
+                    | ResOut::OwnedBytes
+                    | ResOut::RecVal(_)
+                    | ResOut::CEnum(_) => {
+                        unreachable!()
+                    }
                 };
                 for buf_id in &acquired_out {
                     let mut cmt_sig = Signature::new(self.conv);
@@ -6088,6 +7030,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 for sh in shadows {
                     self.copy_bytes_aligned(sh.orig, sh.shadow, sh.size, true);
                 }
+                commit_repr_c_shadows!();
             }
         }
         Ok(())

@@ -5,7 +5,7 @@ feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
 updated_at: 2026-12-08
-plan_revision: 2
+plan_revision: 3
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components:
@@ -185,6 +185,20 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · merge / Rust 准备失败。`cargo t lexer parser infer ownership vm s2s a2r a2r-compile a2r-actor-tests a2ts ace-source ace-syntax ace-semantics ace-lowering ace-aac-syntax ace-aac-bridge ace-av ace-native ace-a2x --prepare-only --debug-tools` 退出 2，墙钟 470.4343468 秒。13 个 nextest 档案已生成，准备 `ace-native` 的 `collections-runtime-inprocess` 时失败，未执行用例。`ace-collections-runtime` 的 `in-process` 构建报 `E0425: cannot find function … ExitProcess`，位于 `src/lib.rs:4531`。当前候选和主分支的相关文件相同，调用源于 PLAN-1252 `a1ce994f8d`。修复需要补齐进程内调度器对既有 guest trap 的使用规则，已请用户决定是否纳入当前计划。
 
 - 2026-12-08 · merge / 补记 Gen1 Case 完整准备退出 0，墙钟 1639.4618199 秒，Windows 原生驱动、编译驱动和 pinned tools 清单均生成。原候选的 Case 与 Rust 准备记录留存。AutoLang 刷新至基面 `a9eff69104aee7178482539cfb8bf6dea7d5580b`，候选 `c4d5d4879dcfe2f107e3284a452da0513b020c07`。六个计划补丁逐项 `range-diff` 等价，代码基面额外变化定位在 PLAN-1303 的八个 FFI 相关文件。运行前按新基面刷新 Case 预备，15:00 检查时 PLAN-1143 的 Gen1 准备仍占用机器（PID 37052）。
+
+- 2026-12-08 · r3 · 用户确认纳入 Windows 进程内调度器的编译阻断修复。调度器在错误记录不可用时复用 collections runtime 的终止分派，独立 PE 保留退出码 70，进程内模式走既有 guest trap。新增受验范围包括两种构建配置及其终止判据。SD-02 补记此行为。原独立复审继续作为未改源码的证据，新增差量在合并前独立复审。
+
+- 2026-12-08 · r3 work · AutoLang 提交 `1b3ab7e3f94e8fee0f21ee374ad39505babb40a1`，基面 `c029075ae8`。刷新基面只带入计划记录，七个补丁经 `range-diff` 核对等价。`cargo build --locked --offline --manifest-path experimental/ace/Cargo.toml -p ace-collections-runtime --profile runtime-dev` 两种配置均退出 0，`--features in-process --target-dir experimental/ace/target-runtime-ip` 用时 2.1272443 秒，独立运行库 0.9491755 秒。Windows 一次性探针直接调用 `mn_coll_sched_spawn`，在未注册错误记录时提交非法邮箱容量。独立运行时打印原诊断并退出 70，0.0615237 秒。进程内运行时打印同一诊断，宿主探针捕获 `STATUS_ILLEGAL_INSTRUCTION` 并用 42 标记观测成功，0.0503962 秒。探针首轮链接碰到 Rust 标准库与 no_std 静态库的 panic 符号冲突，改用独立入口并补齐 Windows SDK 链接库后通过。定向证据交独立复审。
+
+- 2026-12-08 · `stage: review` · r3 · `review_scope: final` · `outcome: pass` · `next: merge`。独立重放新增终止路径 2/2，分别观察到独立 PE 退出 70、进程内宿主捕获 `0xC000001D`，两路原诊断一致。复审核对了正常错误记录分支、原 collections 清理顺序、SD-02 增量和已审六个补丁的等价性。Case 与 Rust 的冻结门禁继续由 merge 验证。[r3 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-windows-进程内修复复审)。
+
+- 2026-12-08 · r3 merge / 冻结准备。主检出 D 盘一度无可用空间，工具策略拒绝删除计划工作树的增量目录。仅压缩该工作树的两份可重建增量缓存，按 NTFS 收据合计减少 13,593,618,204 字节，源码和测试产物内容保持原样。冻结准备启动时的 AutoLang 为 `9373be05aac0c10528ff16d9a934e6f6fd48dddc`，在 `6eba0027c4` 上七个补丁等价。AutoUI 在 `334404d4` 上三个补丁等价，提交 `481e27779975bbd0b202a4c7d69dafb8307a7b7b`。AutoDown 与只读 AutoWeb 身份保持原复审记录。
+
+- 2026-12-08 · r3 merge / 资源等待与 Gen1。15:59:26 开始冻结候选的 Case 专用运行库与工具准备，运行库退出 0（2.0786659 秒），Debug 准备器与 worker 构建退出 0（75.7065723 秒）。16:07:15 生成 Windows Gen1 原生 PE，编译驱动继续准备。PLAN-1007 并行从 16:02:08 执行 `ace-av`，liveness 检查确认该 nextest 进程于 16:32 不再活动。Rust 与 Case 的准备和执行按同一候选排队，先重新核对机器占用。准备期间主分支又合入 AutoScape 024，落地前需核对其中 AV/APE 变化。
+
+- 2026-12-08 · r3 merge / 新冻结候选 Gen1 定向实跑。`prepare-gen1` 退出 0（2617.0633348 秒），同一候选的 Gen1 编译、桥和 worker 均有绑定清单。`gen1-worker` 接收 V-03 的同一源码（BLAKE3 `398d0ab0d17bf729bcdc05fe8bdfb61d016eedc0d18c0c9642915097ec0799a6`），实际编译和链接 Windows PE（BLAKE3 `411e2de247a96e7456ab2ce264ef0a0549ba41f3a6ff7365d4ed91739ae1a630`）。PE 退出码 42、标准错误为空、标准输出逐字节为 `before\nother\nafter\n42\n`，worker 退出 0，总用时 0.8689862 秒。此为一项定向用例。整组验证仍在等 PLAN-1007 自 16:38:23 启动的 `ace-av` 补跑结束。
+
+- 2026-12-08 · r3 merge / 更新到 PLAN-1305 后的基面。用户确认在其他任务结束后优先为 PLAN-1299 留出验证时段。PLAN-1305 在调度器旧终止函数后追加了 FFI 辅助代码，和删除旧函数发生文本冲突。已保留这 2495 字节新增 FFI 代码，逐字节与基面一致，AutoLang 刷新至 `f5d507d4b3cd5832577a4ddb80837f743d0d88fe`（基面 `c7490d0d9c`）。原六个补丁等价，第七个补丁只改变删除项的上下文。两种 Debug 运行库重新构建通过（进程内 1.2443648 秒，独立 1.4179622 秒）。真实 Windows 终止探针 2/2，分别 0.0498081 和 0.0502586 秒；独立复审另行执行 2/2，分别 0.0090211 和 0.0042109 秒。新基面的整组验证仍在等 PLAN-1007 补跑和 PLAN-1143 自举。原候选的 Gen1 数据保留为定向验收证据。[冲突解决复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-基面冲突解决复审)。
 
 ## 10. 待澄清事项
 

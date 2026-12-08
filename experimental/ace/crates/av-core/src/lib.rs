@@ -46,8 +46,8 @@ pub mod span_map;
 
 pub use abc::{decode_abc, encode_abc, AbcDecodeError, DecodedAbc};
 pub use abc_verify::{
-    verify_abc, verify_abc_bytes, verify_compact_abc, verify_compact_abc_bytes, AbcAdmissionError,
-    LoadedModule,
+    admit_unit_mir, verify_abc, verify_abc_bytes, verify_compact_abc, verify_compact_abc_bytes,
+    AbcAdmissionError, LoadedModule,
 };
 pub use av::{
     execute, execute_entry, execute_entry_reference, execute_platform, execute_program,

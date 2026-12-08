@@ -5,7 +5,7 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 14
+plan_revision: 16
 current_step: 11
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
@@ -17,6 +17,10 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r16（C01-AV收证与独立复审，仍为11/24）：冻结提交`c031c21cf8`上跑齐五个固定组并在同一提交补跑`ace-av`未到达的67例，适用用例全部有终态。**没有由C01-AV引入的失败**；仍红的5例（`wave9b_1278`、`wave9c_1279`、`stdlib_autodown_1291_ffi_parity_coverage`、`p116_bool…`、及负载下超预算的crypto两例）已逐项定性：4例在基线`7c934ddd17`上以相同方式失败，crypto两例单独重放通过。`cargo t ace-av`如实记红（截止超时＋基线存量）。**与批准口径字面有出入**：口径写“唯一失败为`wave9b_1278`”，现在基线存量是5个（另外4个由合并新master/1299带入），**待用户确认是否接受**。独立复审完成：补代次安全用例、修`av.rs`4段格式漂移；C01-AV代码到`22de3b29de`。C01-AV标为已复审（证据口径待确认）；T-C01整体未完（C01-A2R未做）。未合并。
+
+2026-12-08 r15（C01-AV片3c，仍为11/24）：用户裁定改走更小路径——`ret=unit`用`f.wait`语句完成，复用`SchedAwait`与closures profile零宽临时槽，方案A降为后备；provider继续返回`i32`启动状态，`ret=unit`只声明等待类型。**复用路径成立**：`f.wait`→`__sched_await(f)`→现有`SchedAwait`，无新opcode/指令，`mir.unit-placement`不变；r14的A/B/C选择作废。验收：源码级17例、真实管线4例通过（冻结提交`c031c21cf8`）。**落地顺序变更**：`plan-1299-dev`已并入本分支，PLAN-1299须先合并。**未收齐**：冻结提交上的固定组——D盘可用空间不足2GiB被入口守卫拒绝（盘上另有会话在构建），待空间释放后补跑；C01-AV暂不标reviewed。未合并。
 
 2026-12-08 r14（C01-AV片3b，仍为11/24）：用户裁定——drain维持现有语义（结案）；固定组允许本阶段一次性例外（冻结提交上分段全覆盖、唯一失败须可归因于基线存量）；先补齐`ret=unit`。`ret=unit`已做到MIR边界（合同`EventUnit`、定型、bindgen、启动shim、加载器；分支提交3fac52bf74），但**源码层卡住**：语法没有“`await`作语句”，且类型化MIR禁止unit占槽而`SchedAwait`必带结果槽——需要一个不带结果槽的await指令（wire新opcode）。这是设计选择，**未擅自实施，等用户在方案A/B/C中裁定**（设计76 §10.6）。固定组未在冻结提交上重跑（冻结要等`ret=unit`定案）。未合并。
 
@@ -162,7 +166,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
 | [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
 | [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
-| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1、片2a/2b/2c已提交，源码层与真实provider启动半程可用；片3（`ret=unit`等）、固定组、review未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
+| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**C01-AV已复审（r16，`ret=unit`经`f.wait`结案；固定组证据口径待用户确认）；C01-A2R未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
 | [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
@@ -184,6 +188,75 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r16交接：stage=work（phase C / C01-AV已复审，口径待确认）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。**停止点**：固定组证据的口径与批准字面有出入（基线存量5例而非1例），请用户确认；确认后进C01-A2R。落地顺序：PLAN-1299须先合并（`plan-1299-dev`已并入本分支；1299当前在rebase，头`f5d507d4b3`，本分支合入的是其旧头`7c934ddd17`，合并前需再对齐）。
+
+### C01-AV冻结收证与独立复审（2026-12-08）
+
+**冻结提交**`c031c21cf8`；其后`79f3f0783a`（`av.rs`事件臂rustfmt排版，漂移回到基线的50段）、`12680b9f50`（代次安全用例）、`22de3b29de`（设计76 §10.8）。后三者不改语义；固定组证据取自`c031c21cf8`。
+
+**固定组**（`python scripts/fixed-tests.py ace-source ace-foreign-contract auto-bindgen ace-abi ace-av`，`--prepare-only`后`--run-prepared`，总耗时1958秒；收据`plan-artifacts/plan-1007/freeze-receipts/results.json`，日志`logs/c01av-freeze-*.log`）：
+
+| 组 | 首跑 | 补跑 |
+|---|---|---|
+| ace-foreign-contract | 通过 | — |
+| auto-bindgen | 通过 | — |
+| ace-abi | 405/407（8跳过） | 缺`ace_std_sqlite.dll`的2例补建后2/2通过 |
+| ace-source | 1326/1327（1跳过） | `p116`仍红 |
+| ace-av | 1800秒截止，到达2358/2425：2345通过、12失败、1忽略 | 未到达67例＋11失败共78例同配置补跑：74通过、4失败 |
+
+**仍红5例的定性**：
+
+- 基线存量4例：`wave9b_1278`；`wave9c_1279`、`stdlib_autodown_1291_ffi_parity_coverage`、`p116_bool_properties_emit_the_boolean_branch_shape`——后三例在**基线检出`7c934ddd17`**（本分支去掉1007改动）上以相同方式失败（`i64: A2xCollElem`未满足；avc模块21≠20；每分支压入0≠2）。基线检出建在`D:/autostack/.wt/lang-1007/auto-lang-base`，wt-guard clean后已移除。
+- 负载1例：`crypto_x509_1245`首跑与补跑均超时间预算；`crypto_1229`同样。两例单独串行重放通过（8.4s、90s）。
+- 补跑中转绿6例（`error_testing_1237`、`sys973_v03`、`v02_d06`、`wave9a_1276`为负载；`sqlite_1301`×3为缺DLL）。
+
+**口径**：批准的是“适用用例全部有终态且唯一失败可归因于`wave9b_1278`”。实际基线存量为5例——`wave9c_1279`、`stdlib_autodown_1291`、`p116`来自合并进来的新master与1299分支，`crypto`两例是负载。按“新增失败先查明”已全部查明，均非C01-AV引入；但字面上超出了批准的口径，**未擅自视为已接受**。`cargo t ace-av`如实记红。
+
+**独立复审**：
+
+1. 验收逐条核对——语言级等待、非I32载荷、取消、迟到完成、重放、drain有用例；**代次安全没有直接用例**，已补（端口id跨运行相同，旧代次完成`DropLate`，新运行不被唤醒）。事件用例18/18。
+2. 健康——改动文件零新增编译警告（现存4条警告在未触碰文件，基线自带）；无调试打印/冲突标记；`av.rs`有4段我的代码漂移，已修，其余逐文件与基线相同。
+3. 遗漏/延后/workaround——无。`rust_import.rs`的`unreachable!("filtered above")`核对为不可达。
+
+**过程记录**：固定组入口三次未能启动/中断——先是D盘可用空间低于2GiB守卫，其后磁盘清理与准备构建两次相撞（构建缓存被删）；清理结束后重跑成功。本计划未清理任何非自有目录。
+
+**债务候选**（merge时入KNOWN-DEBT）：D-1007-06、D-1007-07（见r15）；D-1007-08固定组准备步骤不构建`ace-sqlite-provider`，`sqlite_1301`三例与abi两例在冻结配置下必然先红；D-1007-09`ace-av`在负载下撞1800秒截止，HTTP重用例饥饿（本轮补跑78例即耗时1853秒）。
+
+2026-12-08 r15交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。**停止点**：固定组证据因磁盘空间未收齐（见下），收齐并独立复审后才标C01-AV reviewed、才进C01-A2R。
+
+### r14后用户裁定（2026-12-08）
+
+`ret=unit`先走更小路径：`f.wait`语句＋现有`SchedAwait`＋closures profile零宽临时槽；源码与PLAN-1299对齐；A（无结果槽指令）只作走不通时的后备。保留unit作业的启动拒绝通道：Rust provider继续返回`i32`启动状态，`ret=unit`单独声明等待结果。验收同时覆盖`Unit`完成后恰好恢复一次、启动拒绝时`.wait`返回具名错误。
+
+### C01-AV片3c收据（2026-12-08）：`ret=unit`经`f.wait`结案
+
+**结论**：复用路径经源码、MIR、ABC、AV执行跑通，r14“卡在MIR边界”的判断的前提（需要具名槽或新指令）不成立——`f.wait`作语句的结果槽是`SlotKind::Temp`，PLAN-964已放行。设计76 §10.7。
+
+**改动**（计划分支）：
+
+- `7ae9dd0e51` 合并`plan-1299-dev`（`.wait`语法），无冲突；唯一重叠文件`core/src/source/resolve.rs`自动合并。合并同时把本分支带到当前master。
+- `0e30033104` bindgen：事件provider返回一律`-> i32`，`ret=unit`只声明等待类型，`()`返回按`rust-import.domain`拒绝；shim对unit作业透传启动状态。事件用例的`await`全部迁为`.wait`。新增源码级3例、真实管线2例。事件用例的启动记录由全局改为每次运行一份（并行隔离缺陷，既有用例此前侥幸未触发）。
+- `c031c21cf8` 复审修正：删除过期注释与常量。**冻结提交**。
+
+**验证**（`c031c21cf8`；合并与迁移部分在`0e30033104`上执行，两者差异仅bindgen注释/常量与一条测试注释，`cargo test -p auto-bindgen`在`c031c21cf8`重跑24/0）：
+
+| 项 | 结果 |
+|---|---|
+| `cargo test -p auto-bindgen` | 24通过/0失败 |
+| `cargo test -p ace-av --test p1007_event_ports` | 17通过/0失败，连跑6次稳定 |
+| `cargo test -p ace-abi --test conformance p1007_event` | 4通过/0失败（真实rustc cdylib） |
+| 格式 | 4个改动rs文件`rustfmt --check`干净 |
+| 固定组`ace-source`/`ace-foreign-contract`/`auto-bindgen`/`ace-abi`/`ace-av` | **未执行**：`fixed-tests.py --prepare-only`被守卫拒绝（`less than 2 GiB free before Cargo workload`）；D盘681G已用约679G，可用在1.7–5.6GiB间波动，另有会话在构建 |
+
+**验收覆盖**：`let f = p1007_start(1001)`＋`f.wait`——`Unit`完成后恢复一次、端口释放一次、二次完成`DropLate`、信号唤醒<150ms；拒绝（-7）与启动失败（1）在`.wait`处具名报错且其后代码不执行；真实管线`begin(-5)`→`status -5`、`begin(1)`停驻至取消。负控：绑定/打印unit等待的值被拒。
+
+**独立复审发现**（已修）：过期注释、常量`ok_arm`、一条测试注释与所测内容不符。无遗漏子项；无workaround。
+
+**债务候选**（merge时入KNOWN-DEBT；该文件master上有用户未提交改动，不在worktree改）：
+
+1. D-1007-06：`let f = <事件调用>`后不等待不报错（i32与unit事件相同），future由drain关闭。1299的“不得丢弃未等待future”只约束裸调用语句。本阶段不收紧。
+2. D-1007-07：真实管线上“`Unit`完成后恰好恢复一次”未覆盖——真DLL完成端口需C02的`ace_port_complete`；真实管线只覆盖到停驻与拒绝。
 
 2026-12-08 r14交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。**停止点**：`ret=unit`的源码层需要新增MIR指令或放宽PLAN-862不变量，待用户裁定；裁定前C01-AV不标reviewed、不进C01-A2R。
 

@@ -98,16 +98,276 @@ impl FieldKind {
     }
 }
 
+/// PLAN-1306 (`FFI-2A`): C/Rust `#[repr(C)]` field types supported across the FFI boundary.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum CFieldType {
+    I8,
+    U8,
+    I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+    Bool,
+    Char,
+    CEnum {
+        name: String,
+        #[serde(default)]
+        unsigned: bool,
+    },
+    Struct(CStructDef),
+    Array {
+        elem: Box<CFieldType>,
+        len: u32,
+    },
+}
+
+/// PLAN-1306 (`FFI-2A`): Nominal `#[repr(C)]` struct definition for zero-copy FFI interop.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CStructDef {
+    pub name: String,
+    pub fields: Vec<(String, CFieldType)>,
+}
+
+/// Computed Windows x64 MSVC `#[repr(C)]` struct layout.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct CStructLayout {
+    pub size: u32,
+    pub align: u32,
+    pub field_offsets: Vec<u32>,
+}
+
+/// Nominal `#[repr(i32)]` / `#[repr(u32)]` C enum or bitflags definition.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CEnumDef {
+    pub name: String,
+    #[serde(default)]
+    pub unsigned: bool,
+    pub variants: Vec<(String, i64)>,
+}
+
+/// Returns true iff Windows x64 ABI passes/returns a struct of `size` bytes by value in a GP register.
+pub fn win64_is_register_sized(size: u32) -> bool {
+    matches!(size, 1 | 2 | 4 | 8)
+}
+
+fn align_up_u32(val: u32, align: u32) -> Result<u32, String> {
+    let rem = val % align;
+    if rem == 0 {
+        Ok(val)
+    } else {
+        val.checked_add(align - rem)
+            .ok_or_else(|| "cstruct size overflow".to_string())
+    }
+}
+
+impl CFieldType {
+    pub fn spell(&self) -> String {
+        match self {
+            CFieldType::I8 => "i8".into(),
+            CFieldType::U8 => "u8".into(),
+            CFieldType::I32 => "i32".into(),
+            CFieldType::U32 => "u32".into(),
+            CFieldType::I64 => "i64".into(),
+            CFieldType::U64 => "u64".into(),
+            CFieldType::F32 => "f32".into(),
+            CFieldType::F64 => "f64".into(),
+            CFieldType::Bool => "bool".into(),
+            CFieldType::Char => "char".into(),
+            CFieldType::CEnum { name, .. } => format!("enum:{name}"),
+            CFieldType::Struct(s) => format!("struct:{}", s.name),
+            CFieldType::Array { elem, len } => format!("[{};{}]", elem.spell(), len),
+        }
+    }
+
+    pub fn validate(&self, depth: usize) -> Result<(), String> {
+        if depth > 16 {
+            return Err("cstruct nesting depth exceeds 16".into());
+        }
+        match self {
+            CFieldType::I8
+            | CFieldType::U8
+            | CFieldType::I32
+            | CFieldType::U32
+            | CFieldType::I64
+            | CFieldType::U64
+            | CFieldType::F32
+            | CFieldType::F64
+            | CFieldType::Bool
+            | CFieldType::Char => Ok(()),
+            CFieldType::CEnum { name, .. } => {
+                if !ident(name) {
+                    return Err(format!("cenum field type `{name}` must be an identifier"));
+                }
+                Ok(())
+            }
+            CFieldType::Struct(s) => s.validate_depth(depth + 1),
+            CFieldType::Array { elem, len } => {
+                if *len == 0 || *len > 1024 {
+                    return Err(format!(
+                        "carray length {len} outside supported bounds 1..=1024"
+                    ));
+                }
+                elem.validate(depth + 1)
+            }
+        }
+    }
+
+    pub fn size_align(&self) -> Result<(u32, u32), String> {
+        match self {
+            CFieldType::I8 | CFieldType::U8 | CFieldType::Bool => Ok((1, 1)),
+            CFieldType::I32
+            | CFieldType::U32
+            | CFieldType::F32
+            | CFieldType::Char
+            | CFieldType::CEnum { .. } => Ok((4, 4)),
+            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 => Ok((8, 8)),
+            CFieldType::Struct(s) => {
+                let l = s.layout()?;
+                Ok((l.size, l.align))
+            }
+            CFieldType::Array { elem, len } => {
+                if *len == 0 || *len > 1024 {
+                    return Err(format!("carray length {len} outside 1..=1024"));
+                }
+                let (es, ea) = elem.size_align()?;
+                let sz = es
+                    .checked_mul(*len)
+                    .ok_or_else(|| "carray size overflow".to_string())?;
+                if sz > 65536 {
+                    return Err(format!("carray size {sz} exceeds 65536"));
+                }
+                Ok((sz, ea))
+            }
+        }
+    }
+}
+
+impl CStructDef {
+    pub fn validate(&self) -> Result<(), String> {
+        self.validate_depth(0)
+    }
+
+    fn validate_depth(&self, depth: usize) -> Result<(), String> {
+        if depth > 16 {
+            return Err(format!("cstruct `{}` nesting depth exceeds 16", self.name));
+        }
+        if !ident(&self.name) {
+            return Err(format!("cstruct name `{}` must be an identifier", self.name));
+        }
+        if self.fields.is_empty() {
+            return Err(format!("cstruct `{}` must declare at least one field", self.name));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for (fname, fty) in &self.fields {
+            if !ident(fname) {
+                return Err(format!(
+                    "cstruct `{}` field `{fname}` must be an identifier",
+                    self.name
+                ));
+            }
+            if !names.insert(fname.as_str()) {
+                return Err(format!(
+                    "cstruct `{}` duplicate field `{fname}`",
+                    self.name
+                ));
+            }
+            fty.validate(depth + 1)?;
+        }
+        let l = self.layout()?;
+        if l.size > 65536 {
+            return Err(format!(
+                "cstruct `{}` size {} exceeds 65536 bytes",
+                self.name, l.size
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn layout(&self) -> Result<CStructLayout, String> {
+        if self.fields.is_empty() {
+            return Err(format!("cstruct `{}` has no fields", self.name));
+        }
+        let mut off: u32 = 0;
+        let mut max_align: u32 = 1;
+        let mut field_offsets = Vec::with_capacity(self.fields.len());
+        for (_, fty) in &self.fields {
+            let (fsize, falign) = fty.size_align()?;
+            off = align_up_u32(off, falign)?;
+            field_offsets.push(off);
+            off = off
+                .checked_add(fsize)
+                .ok_or_else(|| "cstruct size overflow".to_string())?;
+            max_align = max_align.max(falign);
+        }
+        let size = align_up_u32(off, max_align)?;
+        Ok(CStructLayout {
+            size,
+            align: max_align,
+            field_offsets,
+        })
+    }
+}
+
+impl CEnumDef {
+    pub fn validate(&self) -> Result<(), String> {
+        if !ident(&self.name) {
+            return Err(format!("cenum `{}` must be an identifier", self.name));
+        }
+        if self.variants.is_empty() {
+            return Err(format!("cenum `{}` must declare at least one variant", self.name));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (vname, val) in &self.variants {
+            if !ident(vname) {
+                return Err(format!("cenum `{}` variant `{vname}` must be an identifier", self.name));
+            }
+            if !seen.insert(vname.as_str()) {
+                return Err(format!("cenum `{}` duplicate variant `{vname}`", self.name));
+            }
+            if self.unsigned {
+                if u32::try_from(*val).is_err() {
+                    return Err(format!(
+                        "unsigned cenum `{}`::{vname} value {val} out of u32 range",
+                        self.name
+                    ));
+                }
+            } else if i32::try_from(*val).is_err() {
+                return Err(format!(
+                    "signed cenum `{}`::{vname} value {val} out of i32 range",
+                    self.name
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One resource-declaration parameter kind. The `spell()` forms are the
 /// canonical signature tokens (comparison key between two sigs).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ResKind {
     I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
     Bool,
+    Char,
     /// Borrowed UTF-8 text view (byte length; NUL is data, not a
     /// terminator; encoding validated before any call).
     ViewText,
+    /// PLAN-1305 (`FFI-1C`): checked borrowed raw binary byte view
+    /// `{const uint8_t *ptr, u64 len}` (`&[u8]` in Rust,
+    /// `const ace_byte_t* data, uint64_t len` in C; arbitrary 0x00 and
+    /// non-UTF-8 bytes permitted, `List<u8>` in Auto).
+    ViewBytes,
     /// PLAN-1064 T-FRAME: checked writable byte output borrow `{uint8_t *dst, u64 cap}`
     /// (`&mut [u8]` in Rust, `uint8_t* dst, uint64_t cap` in C; noescape,
     /// host-pinned across the call, only `0 <= n <= cap` published).
@@ -118,10 +378,6 @@ pub enum ResKind {
     /// multiplication is checked before any access; existing i32 list
     /// memory is never reinterpreted as i64 elements.
     BufViewI64,
-    /// PLAN-939 S07 typed-peer-only lane: bare wide i64 scalar (the
-    /// original wide callback's ctx seed and friends). A checked SOURCE
-    /// declaration cannot spell it (named rejection).
-    I64,
     /// View of nominal record `rec` with role.
     Rec {
         rec: String,
@@ -129,6 +385,15 @@ pub enum ResKind {
         fields: Vec<(String, FieldKind)>,
         role: ViewRole,
     },
+    /// PLAN-1306 (`FFI-2A`): `#[repr(C)]` struct passed by value (GP reg if <=8B pow2, else indirect ptr).
+    RecVal(CStructDef),
+    /// PLAN-1306 (`FFI-2A`): `#[repr(C)]` struct passed by pointer (`const`/`mut`/`out`).
+    RecPtr {
+        def: CStructDef,
+        role: ViewRole,
+    },
+    /// PLAN-1306 (`FFI-2A`): C `enum` / bitflags (`i32` or `u32`).
+    CEnum(CEnumDef),
     /// Opaque handle owned by `provider` (physical i64).
     Handle {
         provider: String,
@@ -146,12 +411,21 @@ impl ResKind {
     pub fn spell(&self) -> String {
         match self {
             ResKind::I32 => "i32".into(),
+            ResKind::U32 => "u32".into(),
             ResKind::I64 => "i64".into(),
+            ResKind::U64 => "u64".into(),
+            ResKind::F32 => "f32".into(),
+            ResKind::F64 => "f64".into(),
             ResKind::Bool => "bool".into(),
+            ResKind::Char => "char".into(),
             ResKind::ViewText => "view str".into(),
+            ResKind::ViewBytes => "view bytes".into(),
             ResKind::OutBytes => "out bytes".into(),
             ResKind::BufViewI64 => "view i64s".into(),
             ResKind::Rec { rec, role, .. } => format!("{rec}.{}", role.spell()),
+            ResKind::RecVal(def) => format!("recval:{}", def.name),
+            ResKind::RecPtr { def, role } => format!("recptr:{}.{}", def.name, role.spell()),
+            ResKind::CEnum(def) => format!("enum:{}", def.name),
             ResKind::Handle { provider } => format!("handle:{provider}"),
             ResKind::Callback { ctx } => {
                 format!("callback:{}", if *ctx { "ctx" } else { "noctx" })
@@ -164,14 +438,31 @@ impl ResKind {
     /// to the adjacent i64 ctx lane).
     pub fn phys_args(&self) -> usize {
         match self {
-            ResKind::I32 | ResKind::I64 | ResKind::Bool | ResKind::Rec { .. }
+            ResKind::I32
+            | ResKind::U32
+            | ResKind::I64
+            | ResKind::U64
+            | ResKind::F32
+            | ResKind::F64
+            | ResKind::Bool
+            | ResKind::Char
+            | ResKind::Rec { .. }
+            | ResKind::RecVal(_)
+            | ResKind::RecPtr { .. }
+            | ResKind::CEnum(_)
             | ResKind::Handle { .. } => 1,
-            ResKind::ViewText | ResKind::OutBytes | ResKind::BufViewI64 => 2,
+            ResKind::ViewText
+            | ResKind::ViewBytes
+            | ResKind::OutBytes
+            | ResKind::BufViewI64 => 2,
             ResKind::Callback { .. } => 1,
         }
     }
     pub fn is_rec_role(&self, role: ViewRole) -> bool {
-        matches!(self, ResKind::Rec { role: r, .. } if *r == role)
+        matches!(
+            self,
+            ResKind::Rec { role: r, .. } | ResKind::RecPtr { role: r, .. } if *r == role
+        )
     }
 }
 
@@ -184,8 +475,21 @@ impl ResKind {
 pub enum ResOut {
     I32,
     Bool,
+    U32,
     I64,
     U64,
+    F32,
+    F64,
+    Char,
+    Void,
+    /// PLAN-1305 (`FFI-1C`): owned UTF-8 `Str` returned via trailing `AceOwnedBuf*`.
+    OwnedStr,
+    /// PLAN-1305 (`FFI-1C`): owned raw binary `List<u8>`/`Bytes` returned via trailing `AceOwnedBuf*`.
+    OwnedBytes,
+    /// PLAN-1306 (`FFI-2A`): `#[repr(C)]` struct returned by value (`RAX` / `sret` / fallible `out`).
+    RecVal(CStructDef),
+    /// PLAN-1306 (`FFI-2A`): C `enum` / bitflags return (`i32` or `u32`).
+    CEnum(CEnumDef),
     Handle {
         provider: String,
     },
@@ -196,8 +500,17 @@ impl ResOut {
         match self {
             ResOut::I32 => "i32".into(),
             ResOut::Bool => "bool".into(),
+            ResOut::U32 => "u32".into(),
             ResOut::I64 => "i64".into(),
             ResOut::U64 => "u64".into(),
+            ResOut::F32 => "f32".into(),
+            ResOut::F64 => "f64".into(),
+            ResOut::Char => "char".into(),
+            ResOut::Void => "void".into(),
+            ResOut::OwnedStr => "owned Str".into(),
+            ResOut::OwnedBytes => "owned Bytes".into(),
+            ResOut::RecVal(def) => format!("recval:{}", def.name),
+            ResOut::CEnum(def) => format!("enum:{}", def.name),
             ResOut::Handle { provider } => format!("handle:{provider}"),
         }
     }
@@ -249,6 +562,20 @@ pub struct ResourceSig {
     /// byte-identically).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub typed_peer: bool,
+    /// PLAN-1304 (`FFI-1B`): enables the full scalar matrix
+    /// (`u32`/`i64`/`u64`/`f32`/`f64`/`char`/`void`) directly on checked
+    /// source foreign calls without checked i32 narrowing. Absent = false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide_scalars: bool,
+    /// PLAN-1305 (`FFI-1C`): enables raw binary `ViewBytes` (`List<u8>`) params
+    /// and owned `Str`/`Bytes` returns via trailing `AceOwnedBuf*` out-pointer.
+    /// Absent = false (legacy manifests digest byte-identically).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owned_bytes: bool,
+    /// PLAN-1306 (`FFI-2A`): enables `#[repr(C)]` struct (`RecVal`/`RecPtr`)
+    /// and `enum` (`CEnum`) cross-boundary interop. Absent = false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repr_c: bool,
 }
 
 impl ResourceSig {
@@ -266,6 +593,21 @@ impl ResourceSig {
         for (i, p) in self.params.iter().enumerate() {
             match p {
                 ResKind::I32 | ResKind::Bool | ResKind::ViewText => {}
+                ResKind::ViewBytes => {
+                    if !self.owned_bytes {
+                        return Err(format!(
+                            "resource.params[{i}]: view bytes requires owned_bytes (FFI-1C)"
+                        ));
+                    }
+                }
+                ResKind::U32 | ResKind::U64 | ResKind::F32 | ResKind::F64 | ResKind::Char => {
+                    if !self.wide_scalars {
+                        return Err(format!(
+                            "resource.params[{i}]: {:?} requires wide_scalars (FFI-1B)",
+                            p
+                        ));
+                    }
+                }
                 ResKind::OutBytes => {
                     if !self.noescape {
                         return Err(format!(
@@ -273,7 +615,16 @@ impl ResourceSig {
                         ));
                     }
                 }
-                ResKind::BufViewI64 | ResKind::I64 => {
+                ResKind::I64 => {
+                    if !self.typed_peer && !self.wide_scalars {
+                        return Err(format!(
+                            "resource.params[{i}]: {:?} is typed-peer only (a checked source \
+                             declaration cannot spell the wide lane)",
+                            p
+                        ));
+                    }
+                }
+                ResKind::BufViewI64 => {
                     if !self.typed_peer {
                         return Err(format!(
                             "resource.params[{i}]: {:?} is typed-peer only (a checked source \
@@ -330,6 +681,24 @@ impl ResourceSig {
                         }
                     }
                 }
+                ResKind::RecVal(def) | ResKind::RecPtr { def, .. } => {
+                    if !self.repr_c {
+                        return Err(format!(
+                            "resource.params[{i}]: repr(C) struct `{}` requires repr_c (FFI-2A)",
+                            def.name
+                        ));
+                    }
+                    def.validate()?;
+                }
+                ResKind::CEnum(def) => {
+                    if !self.repr_c {
+                        return Err(format!(
+                            "resource.params[{i}]: enum `{}` requires repr_c (FFI-2A)",
+                            def.name
+                        ));
+                    }
+                    def.validate()?;
+                }
                 ResKind::Handle { provider } => {
                     if !ident(provider) {
                         return Err(format!(
@@ -368,24 +737,102 @@ impl ResourceSig {
         }
         match &self.form {
             ResourceForm::Pure { ret } => {
-                if let ResOut::Handle { provider } = ret {
-                    if !ident(provider) {
-                        return Err("resource.ret: handle provider must be an identifier".into());
+                match ret {
+                    ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char | ResOut::Void
+                        if !self.wide_scalars =>
+                    {
+                        return Err(format!(
+                            "resource.ret: {} requires wide_scalars (FFI-1B)",
+                            ret.spell()
+                        ));
                     }
+                    ResOut::OwnedStr | ResOut::OwnedBytes if !self.owned_bytes => {
+                        return Err(format!(
+                            "resource.ret: {} requires owned_bytes (FFI-1C)",
+                            ret.spell()
+                        ));
+                    }
+                    ResOut::RecVal(def) => {
+                        if !self.repr_c {
+                            return Err(format!(
+                                "resource.ret: struct `{}` requires repr_c (FFI-2A)",
+                                def.name
+                            ));
+                        }
+                        def.validate()?;
+                    }
+                    ResOut::CEnum(def) => {
+                        if !self.repr_c {
+                            return Err(format!(
+                                "resource.ret: enum `{}` requires repr_c (FFI-2A)",
+                                def.name
+                            ));
+                        }
+                        def.validate()?;
+                    }
+                    ResOut::Handle { provider } => {
+                        if !ident(provider) {
+                            return Err(
+                                "resource.ret: handle provider must be an identifier".into(),
+                            );
+                        }
+                    }
+                    _ => {}
                 }
                 // A pure entry has no failure path to hang the atomic
-                // commit on — mut/out record views require the fallible
-                // form (plan §5.3).
+                // commit on — legacy mut/out record views require the
+                // fallible form (plan §5.3). Repr-C pointers (`RecPtr`)
+                // on `repr_c` signatures are permitted in Pure functions
+                // (they still copy/commit through a C shadow buffer).
                 for (i, p) in self.params.iter().enumerate() {
-                    if p.is_rec_role(ViewRole::Mut) || p.is_rec_role(ViewRole::Out) {
-                        return Err(format!(
-                            "resource.params[{i}]: mut/out record views require a fallible \
-                             (atomic) form — a pure entry cannot spell the failure invariant"
-                        ));
+                    if let ResKind::Rec { role, .. } = p {
+                        if matches!(role, ViewRole::Mut | ViewRole::Out) {
+                            return Err(format!(
+                                "resource.params[{i}]: mut/out record views require a fallible \
+                                 (atomic) form — a pure entry cannot spell the failure invariant"
+                            ));
+                        }
                     }
                 }
             }
             ResourceForm::Fallible { out, .. } => {
+                if let Some(ResOut::Void) = out {
+                    return Err("resource.out: fallible value out cannot be void".into());
+                }
+                if let Some(o) = out {
+                    if matches!(o, ResOut::OwnedStr | ResOut::OwnedBytes) && !self.owned_bytes {
+                        return Err(format!(
+                            "resource.out: {} requires owned_bytes (FFI-1C)",
+                            o.spell()
+                        ));
+                    }
+                    if let ResOut::RecVal(def) = o {
+                        if !self.repr_c {
+                            return Err(format!(
+                                "resource.out: struct `{}` requires repr_c (FFI-2A)",
+                                def.name
+                            ));
+                        }
+                        def.validate()?;
+                    }
+                    if let ResOut::CEnum(def) = o {
+                        if !self.repr_c {
+                            return Err(format!(
+                                "resource.out: enum `{}` requires repr_c (FFI-2A)",
+                                def.name
+                            ));
+                        }
+                        def.validate()?;
+                    }
+                    if matches!(o, ResOut::U32 | ResOut::F32 | ResOut::F64 | ResOut::Char)
+                        && !self.wide_scalars
+                    {
+                        return Err(format!(
+                            "resource.out: {} requires wide_scalars (FFI-1B)",
+                            o.spell()
+                        ));
+                    }
+                }
                 if let Some(ResOut::Handle { provider }) = out {
                     if !ident(provider) {
                         return Err("resource.out: handle provider must be an identifier".into());
@@ -405,6 +852,22 @@ impl ResourceSig {
                     );
                 }
             }
+        }
+        let extra_slots = match &self.form {
+            ResourceForm::Pure { ret } => match ret {
+                ResOut::OwnedStr | ResOut::OwnedBytes => 1,
+                ResOut::RecVal(def) => {
+                    let l = def.layout()?;
+                    usize::from(!win64_is_register_sized(l.size))
+                }
+                _ => 0,
+            },
+            ResourceForm::Fallible { ctx, out } => {
+                usize::from(ctx.is_some()) + usize::from(out.is_some())
+            }
+        };
+        if self.phys_param_count() + extra_slots > 16 {
+            return Err("resource.params: total physical ABI slots exceed 16".into());
         }
         Ok(())
     }
@@ -454,7 +917,94 @@ mod tests {
             atomic: false,
             noescape: false,
             typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
         }
+    }
+
+    #[test]
+    fn repr_c_layout_and_gates_preserve_legacy_digest() {
+        let legacy = sig(
+            vec![ResKind::ViewText],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        let json_legacy = serde_json::to_string(&legacy).unwrap();
+        assert!(!json_legacy.contains("repr_c"));
+
+        let small3 = CStructDef {
+            name: "Small3".into(),
+            fields: vec![
+                ("a".into(), CFieldType::U8),
+                ("b".into(), CFieldType::U8),
+                ("c".into(), CFieldType::U8),
+            ],
+        };
+        let l3 = small3.layout().unwrap();
+        assert_eq!((l3.size, l3.align), (3, 1));
+        assert_eq!(l3.field_offsets, vec![0, 1, 2]);
+        assert!(!win64_is_register_sized(l3.size));
+
+        let mixed = CStructDef {
+            name: "MixedPad".into(),
+            fields: vec![
+                ("b".into(), CFieldType::Bool),
+                ("x".into(), CFieldType::I32),
+                ("c".into(), CFieldType::I8),
+                ("big".into(), CFieldType::I64),
+                ("f".into(), CFieldType::F32),
+            ],
+        };
+        let lm = mixed.layout().unwrap();
+        assert_eq!((lm.size, lm.align), (32, 8));
+        assert_eq!(lm.field_offsets, vec![0, 4, 8, 16, 24]);
+
+        let nested = CStructDef {
+            name: "Nested".into(),
+            fields: vec![
+                ("tag".into(), CFieldType::U8),
+                ("s".into(), CFieldType::Struct(small3.clone())),
+                ("arr".into(), CFieldType::Array { elem: Box::new(CFieldType::U8), len: 4 }),
+                ("e".into(), CFieldType::CEnum { name: "Color".into(), unsigned: false }),
+            ],
+        };
+        let ln = nested.layout().unwrap();
+        assert_eq!((ln.size, ln.align), (12, 4));
+        assert_eq!(ln.field_offsets, vec![0, 1, 4, 8]);
+
+        let mut bad = sig(vec![ResKind::RecVal(small3.clone())], ResourceForm::Pure { ret: ResOut::I32 });
+        assert!(bad.validate().unwrap_err().contains("repr_c"));
+        bad.repr_c = true;
+        assert!(bad.validate().is_ok());
+    }
+
+    #[test]
+    fn owned_bytes_contract_gates_and_legacy_digest_preserved() {
+        let legacy = sig(
+            vec![ResKind::ViewText],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        let json_legacy = serde_json::to_string(&legacy).unwrap();
+        assert!(!json_legacy.contains("owned_bytes"));
+        assert!(!json_legacy.contains("wide_scalars"));
+
+        let mut bad_param = sig(
+            vec![ResKind::ViewBytes],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        assert!(bad_param.validate().unwrap_err().contains("owned_bytes"));
+        bad_param.owned_bytes = true;
+        assert!(bad_param.validate().is_ok());
+
+        let mut bad_ret = sig(
+            vec![ResKind::ViewText],
+            ResourceForm::Pure {
+                ret: ResOut::OwnedStr,
+            },
+        );
+        assert!(bad_ret.validate().unwrap_err().contains("owned_bytes"));
+        bad_ret.owned_bytes = true;
+        assert!(bad_ret.validate().is_ok());
     }
 
     #[test]
