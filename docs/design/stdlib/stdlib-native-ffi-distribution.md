@@ -75,5 +75,5 @@ Offline 预置与 Online 下载使用**完全相同的制品包格式、目录�
 ## 5. 推荐拆解 Plan 路线（待正式取号）
 
 1. **Plan A（快赢，[PLAN-1298](../../plans/archive/1298-m2-json-self-implemented-convergence.md) 已归档完成）**：JSON 统一收口自研，`stdlib/ace/avrs/json.rs.at` 已剥离 `serde_json` 依赖，改为零外部 crate 的纯 Rust RFC 8259 解析器。
-2. **Plan B（环节 2 + 环节 1 Offline 闭环）**：落地环节 2 统一本地发现/校验/加载协议、升级 `ace_std_sqlite` C-ABI（多句柄 + 参数化）、消除 `AUTO_ACE_TLS_PROVIDER` 必需环境变量、完成安装包 Offline 预置与构建器按需同级拷贝。
+2. **Plan B（环节 2 + 环节 1 Offline 闭环，[PLAN-1300](../../plans/archive/1300-m2-stdlib-native-ffi-offline-loader.md) 已归档完成）**：已落地 `ace-stdlib-native`（`resolve_library` 四级只读发现与 SHA-256 校验、`build_offline_pack_dir` / `import_offline_pack_dir` / `stage_for_app_output`、`prepare-stdlib-native`）、`ace-sqlite-provider`（`ace_std_sqlite` 多句柄参数化 C-ABI）与 `ace_tls_abi_version`，并接入 `av-core`、`collections-runtime/src/pio_net.rs`、`a2x-rust/src/rt.rs`，消除独立产物对 `AUTO_ACE_TLS_PROVIDER` 的依赖。
 3. **Plan C（二期 Online 扩展）**：接入 `auto-man` 云端拉取/镜像/离线导入与多平台交叉制品分发，随后再评估 `libzstd` 默认化与 `pac.at` 可选 FFI 配置。

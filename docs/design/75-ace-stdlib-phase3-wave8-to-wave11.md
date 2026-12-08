@@ -72,5 +72,5 @@
 > 以下条目为基于现状审计提出的下一阶段演进候选方向，仅作设计与立项讨论输入，不代表已立项或已实现能力；详细审计依据见 [ACE/Native 标准库自研与 FFI 边界审计](../specs/stdlib/design/ace-native-vs-ffi-audit.md)，分发与加载方案见专题设计 [标准库原生 FFI 依赖分发与本地加载架构](stdlib/stdlib-native-ffi-distribution.md)（2026-12-08 用户裁定：每模块先固定默认实现、暂缓 `pac.at` 切换，供给层先 Offline 后 Online `auto-man`，与消费层解耦）。
 
 1. **JSON 统一收口自研（[PLAN-1298](../plans/archive/1298-m2-json-self-implemented-convergence.md) 已归档完成）**：主线标准库统一使用纯 Auto / 自研 `#![no_std]` 及零依赖纯 Rust RFC 8259 JSON 实现，剥离标准库对 `serde_json` 的依赖。
-2. **环节 2 统一本地加载 + 环节 1 Offline 预置（`tls` / `sqlite`）**：建立四级本地发现与 SHA-256 校验加载协议，随安装包预置本机 C-ABI 动态库并支持随产物拷贝，消除手工环境变量依赖。
+2. **环节 2 统一本地加载 + 环节 1 Offline 预置（[PLAN-1300](../plans/archive/1300-m2-stdlib-native-ffi-offline-loader.md) 已归档完成）**：已建立四级本地发现与 SHA-256 校验加载协议（`ace-stdlib-native`），提供 Offline 制品包构建/导入与 `ace_std_sqlite` 多句柄参数化 C-ABI（`ace-sqlite-provider`），并接入 `av-core`、`collections-runtime/src/pio_net.rs` 与 `a2x-rust/src/rt.rs`，消除手工环境变量依赖。
 3. **二期 Online `auto-man` 与可选 FFI 扩展（`zstd` / `pac.at`）**：后续接入 `auto-man` 按目标平台从云端/镜像自动下载交叉与可选制品包，再开放 `pac.at` 模块级切换。
