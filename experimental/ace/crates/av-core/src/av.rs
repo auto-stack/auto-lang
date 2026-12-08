@@ -5152,8 +5152,21 @@ fn dispatch_with_host<V: ModuleView>(
                         ));
                     }
                     let callable = table.callable_of(declaration);
-                    if !matches!(callable, Some(crate::foreign_exec::ForeignCallable::Owned(_)))
-                        && (args.is_empty() || args.len() > 4)
+                    let is_dynamic = matches!(
+                        callable,
+                        Some(crate::foreign_exec::ForeignCallable::Dynamic(_))
+                    );
+                    if is_dynamic {
+                        if args.len() > 16 {
+                            return Some(ExecOutcome::Infra(
+                                "foreign.arity: dynamic foreign call admits at most 16 parameters"
+                                    .into(),
+                            ));
+                        }
+                    } else if !matches!(
+                        callable,
+                        Some(crate::foreign_exec::ForeignCallable::Owned(_))
+                    ) && (args.is_empty() || args.len() > 4)
                     {
                         return Some(ExecOutcome::Infra(
                             "foreign.arity: the AV foreign domain admits one view plus up to three scalar lanes"
@@ -5293,6 +5306,84 @@ fn dispatch_with_host<V: ModuleView>(
                                 ));
                             };
                             table.dispatch_view_out_bytes(declaration, &[], buf_id, cancel)
+                        }
+                        Some(crate::foreign_exec::ForeignCallable::Dynamic(_)) => {
+                            use crate::foreign_exec::DynamicArg;
+                            use ace_foreign_contract::resource::ResKind;
+
+                            let Some(sig) = declaration.resource() else {
+                                return Some(ExecOutcome::Infra(
+                                    "foreign.signature: dynamic call requires ResourceSig".into(),
+                                ));
+                            };
+                            if args.len() != sig.params.len() {
+                                return Some(ExecOutcome::Infra(format!(
+                                    "foreign.arity: expected {} args, got {}",
+                                    sig.params.len(),
+                                    args.len()
+                                )));
+                            }
+                            enum SlotArg<'a> {
+                                I32(i32),
+                                Bool(bool),
+                                View(ForeignView<'a>),
+                                OutBytes(i32),
+                            }
+                            let mut held = Vec::with_capacity(args.len());
+                            for (param, slot) in sig.params.iter().zip(args.iter()) {
+                                let val = &frame.slots[*slot as usize];
+                                match param {
+                                    ResKind::I32 => match val {
+                                        Value::I32(n) => held.push(SlotArg::I32(*n)),
+                                        Value::Bool(b) => held.push(SlotArg::I32(*b as i32)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected I32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::Bool => match val {
+                                        Value::Bool(b) => held.push(SlotArg::Bool(*b)),
+                                        Value::I32(n) => held.push(SlotArg::Bool(*n != 0)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected Bool, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    ResKind::ViewText => match foreign_view(val) {
+                                        Ok(v) => held.push(SlotArg::View(v)),
+                                        Err(out) => return Some(out),
+                                    },
+                                    ResKind::OutBytes => match val {
+                                        Value::I32(buf_id) => held.push(SlotArg::OutBytes(*buf_id)),
+                                        other => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: out-buffer handle must be I32, got {}",
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
+                                    other => {
+                                        return Some(ExecOutcome::Infra(format!(
+                                            "foreign.lane: unsupported dynamic param {}",
+                                            other.spell()
+                                        )))
+                                    }
+                                }
+                            }
+                            let dyn_args: Vec<DynamicArg<'_>> = held
+                                .iter()
+                                .map(|h| match h {
+                                    SlotArg::I32(n) => DynamicArg::I32(*n),
+                                    SlotArg::Bool(b) => DynamicArg::Bool(*b),
+                                    SlotArg::View(v) => DynamicArg::ViewText(v.bytes()),
+                                    SlotArg::OutBytes(id) => DynamicArg::OutBytes(*id),
+                                })
+                                .collect();
+                            table.dispatch_dynamic(declaration, &dyn_args, cancel)
                         }
                         _ => {
                             let input = &frame.slots[args[0] as usize];

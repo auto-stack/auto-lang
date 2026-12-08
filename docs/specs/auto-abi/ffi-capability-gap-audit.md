@@ -39,7 +39,7 @@
 
 | # | 缺口项 | 当前限制（源码事实） | 缺失的影响 | 目标形态 |
 |---|---|---|---|---|
-| **G-01** | **通用多参数 ABI 与动态/原生分发** | `ForeignCallable` 写死 12 个变体；`use.c`/`use.rs` 仅支 `(str)`、`(str, i32)`、`(str, i32, i32)` 等极窄组合 | 连 `(str, str)->i32`（`rename`/`env_set`）、`(i32, i32, i32)`、多于 3 参数的函数都无法直接声明，只能靠字符串编码拼接 | 基于通用签名描述符的动态 trampoline（AV）与 Cranelift 直接降级（AC），支持任意参数数量与顺序 |
+| **G-01** | **通用多参数 ABI 与动态/原生分发**（`PLAN-1303` 已完成 `FFI-1A`） | 保留 12 个遗留变体兼容；`PLAN-1303` 新增 `ForeignCallable::Dynamic(DynamicCallable)` 与 `dispatch_dynamic`，取消 `use.rs` 4 参数与单 `&str` 限制，开放 `0..=16` 参数 / `<=16` ABI 槽位通用分发（含双 `str`、栈溢出多参、多 `ViewText`） | ~~多参数/双字符串无法直接声明~~ → **已打通**：`AV/C`、`AV/Rust` 与 `AC` Cranelift 原生 PE 一致通过 | 基于通用签名描述符的动态 trampoline（AV）与 Cranelift 直接降级（AC），支持任意参数数量与顺序 |
 | **G-02** | **直接返回拥有权 `str` / 原始二进制 `Bytes`（含入参 `&[u8]`）** | `CRet` 为 `I32 \| Bool \| Opaque`；`RustFnForm` 无字符串/字节返回值；输入仅 UTF-8 `ViewText` | 读文件/TCP/进程/SQLite 文本列必须写全局缓存后逐字节 `read_byte(idx)` 取回；非 UTF-8 二进制压缩/网络帧传参受限 | 统一的跨界拥有权返回协议（宿主分配回调或 `{ptr, len, drop_fn}` 托管），支持直接返回与零额外编码传入 `str` / `Bytes` |
 | **G-03** | **完整标量类型矩阵（`i64`/`u64`/`u32`/`f32`/`f64`/`char`/`void`）** | `resource.rs` 源码域封死 `I32`/`Bool`；`lane.rs` 排除 `f32`/`void` | 64 位时间戳、文件偏移/大小、`size_t` 必须拆成 `hi`/`lo` 两个 `i32`；音视频/图形/科学计算库必需的 `f32`/`f64` 与无返回值 `void` 无法直接调用 | 全部固定宽度整数、单/双精度浮点、`char` 与 `void` 在 AV/AC/A2R/A2C 全线一等通过 |
 
