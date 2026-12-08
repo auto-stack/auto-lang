@@ -32,7 +32,7 @@ pub mod load;
 pub mod probe;
 pub mod receipt;
 pub mod recipe;
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 mod rust_project;
 pub mod selection;
 

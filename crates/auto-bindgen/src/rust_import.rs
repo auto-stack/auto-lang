@@ -1288,6 +1288,16 @@ pub fn to_manual_manifest_for_target(
             manifest.target
         ));
     }
+    let (contract_target, contract_callconv) = match expected_target {
+        F0_TARGET => (ace_foreign_contract::plan::TARGET, "windows-x64"),
+        F0_LINUX_TARGET => (
+            ace_foreign_contract::plan::LINUX_TARGET,
+            ace_foreign_contract::plan::LINUX_CALLCONV,
+        ),
+        other => {
+            return Err(format!("rust-import.target: unsupported target `{other}`"));
+        }
+    };
     let mut functions = Vec::with_capacity(manifest.functions.len());
     let mut effects = Vec::new();
     let mut declarations = Vec::new();
@@ -1409,9 +1419,9 @@ pub fn to_manual_manifest_for_target(
         provider: manifest.provider.clone(),
         header_digest: header_digest.into(),
         physical_table_digest: physical_table_digest.into(),
-        target: ace_foreign_contract::plan::TARGET.into(),
+        target: contract_target.into(),
         profile: ace_foreign_contract::plan::PROFILE.into(),
-        callconv: "windows-x64".into(),
+        callconv: contract_callconv.into(),
         direction: "source-import".into(),
         facts: InterfaceFacts {
             format: FACTS_FORMAT.into(),
@@ -2082,5 +2092,50 @@ mod p1007_event_unit_tests {
         assert!(ev_shim.contains("pub fn ace_port_complete("));
         assert!(ev_shim.contains("pub fn ace_port_complete_view("));
         assert!(ev_shim.contains("pub fn ace_sub_push_view("));
+    }
+
+    #[test]
+    fn linux_target_manifest_uses_linux_target_and_sysv64_callconv() {
+        let linux_src = format!(
+            "//! auto-ffi provider f0_text/1 target={F0_LINUX_TARGET} profile=f0-text.v1\n\
+             // auto-ffi fn text_byte_len symbol=f0.text.byte_len.v1 form=pure ret=i32\n\
+             pub fn text_byte_len(s: &str) -> i32 {{ s.as_bytes().len() as i32 }}\n"
+        );
+        let m = import(&linux_src).expect("linux import");
+        assert_eq!(m.target, F0_LINUX_TARGET);
+        let shim = generate_shim(&m);
+        let manual = to_manual_manifest_for_target(
+            &m,
+            "p1007-linux/1",
+            &provider_digest(&linux_src),
+            &shim_digest(&shim),
+            F0_LINUX_TARGET,
+        )
+        .expect("linux manual manifest");
+        assert_eq!(manual.target, "x86_64-unknown-linux-gnu");
+        assert_eq!(manual.callconv, "sysv64");
+        assert!(manual.validate().is_ok());
+
+        let mismatch = to_manual_manifest_for_target(
+            &m,
+            "p1007-linux/1",
+            &provider_digest(&linux_src),
+            &shim_digest(&shim),
+            "x86_64-unknown-linux-musl",
+        )
+        .unwrap_err();
+        assert!(mismatch.contains("frozen F0 target"), "{mismatch}");
+
+        let mut musl_manifest = m.clone();
+        musl_manifest.target = "x86_64-unknown-linux-musl".into();
+        let unsupported = to_manual_manifest_for_target(
+            &musl_manifest,
+            "p1007-linux/1",
+            &provider_digest(&linux_src),
+            &shim_digest(&shim),
+            "x86_64-unknown-linux-musl",
+        )
+        .unwrap_err();
+        assert!(unsupported.contains("rust-import.target"), "{unsupported}");
     }
 }

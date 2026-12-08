@@ -655,9 +655,12 @@ impl ManualManifest {
                     .into(),
             );
         }
-        if self.target != crate::plan::TARGET
+        let valid_target_callconv = (self.target == crate::plan::TARGET
+            && self.callconv == "windows-x64")
+            || (self.target == crate::plan::LINUX_TARGET
+                && self.callconv == crate::plan::LINUX_CALLCONV);
+        if !valid_target_callconv
             || self.profile != crate::plan::PROFILE
-            || self.callconv != "windows-x64"
             || self.direction != "source-import"
         {
             return Err("foreign.abi: unsupported target/profile/callconv/direction".into());
@@ -1766,5 +1769,33 @@ mod tests {
             assert!(ManualManifest::decode(&serde_json::to_vec(&candidate).unwrap()).is_err());
         }
         assert!(m.admit(&h).is_ok());
+    }
+
+    #[test]
+    fn linux_target_and_sysv64_callconv_validate_and_reject_mismatches() {
+        let (mut linux, mut host) = fixture();
+        linux.target = crate::plan::LINUX_TARGET.into();
+        linux.callconv = crate::plan::LINUX_CALLCONV.into();
+        host.target = crate::plan::LINUX_TARGET.into();
+        host.contract_digest = linux.contract_digest().unwrap();
+        assert!(linux.validate().is_ok());
+        assert!(linux.clone().admit(&host).is_ok());
+
+        // Mismatched (target, callconv) pairs or unknown Linux targets stay rejected.
+        for (target, callconv) in [
+            (crate::plan::LINUX_TARGET, "windows-x64"),
+            (crate::plan::TARGET, crate::plan::LINUX_CALLCONV),
+            ("x86_64-unknown-linux-musl", crate::plan::LINUX_CALLCONV),
+            ("aarch64-unknown-linux-gnu", crate::plan::LINUX_CALLCONV),
+        ] {
+            let mut bad = linux.clone();
+            bad.target = target.into();
+            bad.callconv = callconv.into();
+            assert_eq!(
+                bad.validate().unwrap_err(),
+                "foreign.abi: unsupported target/profile/callconv/direction",
+                "pair ({target}, {callconv}) must be rejected"
+            );
+        }
     }
 }
