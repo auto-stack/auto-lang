@@ -1181,8 +1181,8 @@ pub struct CollTables {
     /// PLAN-1134（D-1134-2/C）：数值提升跨度（legacy widget ∪ legacy 包 store 体）。
     numeric_promote_spans: Vec<Span>,
     generated_world_dialect: bool,
-    /// PLAN-1134（T-02）：AGE 两面接受 `~T`/`Future<T>` 声明与 `.await`——
-    /// `VT::Deferred(sig)` 只作**文档类型**（调用点必须 `.await` 才能得到
+    /// PLAN-1134（T-02）：AGE 两面接受 `~T`/`Future<T>` 声明与 `.wait`——
+    /// `VT::Deferred(sig)` 只作**文档类型**（调用点必须 `.wait` 才能得到
     /// payload；运行时该值仍是 payload，不用 scheduler 的 future id）。
     age_future: bool,
     age_widget_numeric_casts: std::cell::Cell<bool>,
@@ -2545,7 +2545,7 @@ pub(crate) fn resolve_detailed_in_mode(
     coll.shell_host = shell_host;
     // AGE 组件面（`compile_program_parts_age`）声明的能力：元素视图放行。
     coll.elem_view_admission = elem_view;
-    // PLAN-1134（T-02）：AGE 两面的 `~T`/`.await`（组件面由 elem_view 标识，
+    // PLAN-1134（T-02）：AGE 两面的 `~T`/`.wait`（组件面由 elem_view 标识，
     // 包面由 age_package 标识）。
     coll.age_future = elem_view || coll.age_package;
     // PLAN-118（用户裁定①，088 ColorPicker 准入）：AGE **包面**与组件面同享
@@ -8082,7 +8082,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                     .unwrap_or(VT::I32)
             }
             ExprKind::Field { base, name } => {
-                let VT::Rec(ri) = self.infer_closure_expr(base, locals) else {
+                let base = self.infer_closure_expr(base, locals);
+                if name.name == "wait" {
+                    if let Some(result) = self.wait_result_type(base) {
+                        return result;
+                    }
+                }
+                let VT::Rec(ri) = base else {
                     return VT::I32;
                 };
                 self.records
@@ -8126,15 +8132,31 @@ impl<'a, 's> FnResolver<'a, 's> {
     fn infer_recv_vt_for_expect(&self, expr: &ast::Expr) -> Option<VT> {
         match &expr.kind {
             ExprKind::Var(id) => self.lookup(&id.name).map(|l| self.locals[l.0].vt),
-            ExprKind::Field { base, name } => match self.infer_recv_vt_for_expect(base)? {
-                VT::Rec(ri) => self.records[ri]
-                    .fields
-                    .iter()
-                    .find(|f| f.name == name.name)
-                    .map(|f| f.vt),
-                _ => None,
-            },
+            ExprKind::Field { base, name } => {
+                let base = self.infer_recv_vt_for_expect(base)?;
+                match base {
+                    VT::Rec(ri) => self.records[ri]
+                        .fields
+                        .iter()
+                        .find(|f| f.name == name.name)
+                        .map(|f| f.vt),
+                    _ if name.name == "wait" => self.wait_result_type(base),
+                    _ => None,
+                }
+            }
             ExprKind::Call { callee, .. } => self.sigs.get(&callee.name).map(|s| s.result),
+            _ => None,
+        }
+    }
+
+    fn wait_result_type(&self, base: VT) -> Option<VT> {
+        let scheduler = !self.coll.age_future
+            && (self.profile.is_auto_language() || self.profile.is_scheduler());
+        match base {
+            VT::Deferred(signature) if scheduler || self.coll.age_future => {
+                Some(self.coll.function_types[signature].result)
+            }
+            VT::Future(task) if scheduler => Some(self.coll.sched_tasks[task].reply),
             _ => None,
         }
     }
@@ -19959,7 +19981,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 || symbol.starts_with("__sched_go_")
                                 || matches!(*symbol, "__sched_stop" | "__sched_sleep" | "__sched_detach"));
                     // PLAN-1173: on the AGE surface, discarding a `~T` deferred
-                    // call as a bare expression statement without `.await` is a
+                    // call as a bare expression statement without `.wait` is a
                     // named front-door rejection (never silently accepted).
                     if self.coll.age_future
                         && !is_root_tail
@@ -19967,7 +19989,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     {
                         self.bind_err(
                             "source.age.await",
-                            "a deferred `~T` value must be explicitly `.await`ed; do not discard an unawaited future",
+                            "a deferred `~T` value must be explicitly `.wait`ed; do not discard an unawaited future",
                             *span,
                         );
                     }
@@ -20970,7 +20992,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             // here means a non-scheduler face carried one through — named
             // rejection, never a silent drop.
             ExprKind::Await(inner) => {
-                // PLAN-1134（T-02）：AGE 两面的 `.await`——把 `~T`/`Future<T>`
+                // PLAN-1134（T-02）：AGE 两面的 `.wait`——把 `~T`/`Future<T>`
                 // 的文档类型（`VT::Deferred`）换成 payload 值类型。运行时该值
                 // 已由 `Http` 车道在**调用内部**挂起并续跑产出（`await` 本身
                 // 不发射节点）；没有 `~T` 的表达式是具名错型。AGE 分支必须在
@@ -20988,7 +21010,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                     self.bind_err(
                         "source.age.await",
-                        "`.await` needs a `~T` (deferred) value on the AGE surface",
+                        "`.wait` needs a `~T` (deferred) value on the AGE surface",
                         e.span,
                     );
                     return ResolvedExpr {
@@ -24464,6 +24486,27 @@ impl<'a, 's> FnResolver<'a, 's> {
                     dest,
                 } => {
                     let mut base = std::mem::replace(&mut out[bslot], dummy_resolved());
+                    if let ("wait", Some(result)) =
+                        (name.name.as_str(), self.wait_result_type(base.vt))
+                    {
+                        if self.coll.age_future {
+                            base.vt = self.node_ty(span, result);
+                            base.span = span;
+                            out[dest] = base;
+                        } else {
+                            out[dest] = self.scheduler_operation(
+                                "__sched_await",
+                                vec![ResolvedArg {
+                                    span: base.span,
+                                    value: base,
+                                    moved: false,
+                                    name: None,
+                                }],
+                                span,
+                            );
+                        }
+                        continue;
+                    }
                     if self.age_option_record_type(base.vt).is_some() {
                         let presence = self.age_option_place(&base)
                             .and_then(|place| self.age_option_presence.get(&place).copied());
@@ -24536,14 +24579,22 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                     }
                     let VT::Rec(ri) = base.vt else {
-                        self.bind_err(
-                            "source.type-mismatch",
-                            format!(
-                                "field access requires a record-typed value, found `{}`",
-                                base.vt.as_str()
-                            ),
-                            name.span,
-                        );
+                        if name.name == "wait" && self.coll.age_future {
+                            self.bind_err(
+                                "source.age.await",
+                                "`.wait` needs a `~T` (deferred) value on the AGE surface",
+                                name.span,
+                            );
+                        } else {
+                            self.bind_err(
+                                "source.type-mismatch",
+                                format!(
+                                    "field access requires a record-typed value, found `{}`",
+                                    base.vt.as_str()
+                                ),
+                                name.span,
+                            );
+                        }
                         out[dest] = ResolvedExpr {
                             span,
                             vt: VT::I32,
@@ -29053,7 +29104,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     _ => {
                         self.bind_err(
                             "source.sched-argument",
-                            "`await` takes an `ask` future",
+                            "`.wait` requires a Future",
                             args[0].span,
                         );
                         return named_i32(call_span);

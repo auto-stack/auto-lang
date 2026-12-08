@@ -32,8 +32,8 @@ fn add(a int, b int) ~int {
 }
 
 fn compute(a int, b int) ~int {
-    var d int = double(a).await
-    var s int = add(d, b).await
+    var d int = double(a).wait
+    var s int = add(d, b).wait
     s
 }
 
@@ -42,8 +42,8 @@ fn delay_value(v int) ~int {
 }
 
 fn pipeline(n int) ~int {
-    var step1 int = delay_value(n).await
-    var step2 int = double(step1).await
-    var step3 int = add(step2, 1).await
+    var step1 int = delay_value(n).wait
+    var step2 int = double(step1).wait
+    var step3 int = add(step2, 1).wait
     step3
 }

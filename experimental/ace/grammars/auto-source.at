@@ -4078,9 +4078,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [scalar, scalar-instances, scalar-ct, scalar-modules, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, collections, closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { bang() {} unary-expr(field: "operand", same-line: true) }
             alt(profiles: [scalar, scalar-instances, scalar-modules, packages-modules, packages-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, age-package, config-document, auto-packages]) { minus() {} unary-expr(field: "operand", same-line: true) }
             alt(profiles: [scalar, scalar-instances, scalar-modules, packages-modules, packages-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, age-package, config-document, auto-packages]) { bang() {} unary-expr(field: "operand", same-line: true) }
-            // PLAN-968: `await <expr>` / `go <expr>` prefix operators
-            // (scheduler face only; operand anchored to the same line).
-            alt(profiles: [scheduler, auto]) { r-await() {} expr(field: "operand", same-line: true) }
+            // Scheduler prefix; waiting is a typed dot member.
             alt(profiles: [scheduler, auto]) { r-go() {} expr(field: "operand", same-line: true) }
             // PLAN-117（U05 029 真语料）：age-package 的表达式面接受 if 表达式
             // 操作数（computed 值 `c => if … { } else { }`、handler RHS 等）——
@@ -4147,7 +4145,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dot(same-line: true) r-view(same-line: true, field: "member") }
             // PLAN-965（M2-A）：`May.nil` 变体无载荷成员后缀（`nil` 为保留 token）。
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dot(same-line: true) r-nil(same-line: true, field: "member") }
-            alt(profiles: [auto, age-component, age-package]) { dot(same-line: true) r-await(field: "member") }
             alt(profiles: [auto]) { dot(same-line: true) r-go(field: "member") }
             // PLAN-968: `Task.spawn` — the reserved `spawn` as a method
             // member (scheduler face only).

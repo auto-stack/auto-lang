@@ -164,7 +164,7 @@ examples 计数均不构成覆盖证明。跨仓不可读/owner 未明/未发布
   wire 以 `LANG_FAIL=0x40` + `Terminator::LangFail` 承载。本节只挂接来源，不改 SD-01 的分类口径，
   也不把任何行标为 implemented；状态提升仍只引用 965 归档收据。
 - **部分覆盖与具名边界**：
-  - L-29（async 块 `~{}`/`.await`/`.go`）**不在本包交付**，调度与流所有权归 PLAN-968 T-08；
+  - L-29（async 块 `~{}`/`.wait`/`.go`）**不在本包交付**，调度与流所有权归 PLAN-968 T-08；
     `yield` 只在 `~Iter<T>` 生成器内合法（`source.yield-outside-generator`），不得据此宣称
     async 面已实现。
   - L-18 的 `Cover`/`StructPattern` 形与 L-21 的 nil 字面量归 964/后续，本包只交付 aggregates

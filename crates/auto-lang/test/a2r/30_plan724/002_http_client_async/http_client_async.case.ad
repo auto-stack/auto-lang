@@ -8,8 +8,8 @@ entry-mode: "program"
 path: "http_client_async.at"
 ```auto
 // PLAN-724 T-01/T-06: async-context HTTP client lowering matrix.
-// main contains .await -> async main (tokio); all surfaces take the async
-// facade path (*_async(...).await). One-layer helper: fetch_and_summarize.
+// main contains .wait -> async main (tokio); all surfaces take the async
+// facade path (*_async(...).wait). One-layer helper: fetch_and_summarize.
 
 fn fetch_and_summarize(url str) ~str {
     let res = http.post(url, "async-post-payload")
@@ -29,10 +29,10 @@ fn main() {
     print("get header:", ct)
 
     // 2. async two-arg post through a one-layer ~ helper (await at call)
-    let body = fetch_and_summarize(base).await
+    let body = fetch_and_summarize(base).wait
     print("helper body:", body)
 
-    // 3. async builder chain: send becomes send_async().await
+    // 3. async builder chain: send becomes send_async().wait
     let req = http.request("POST", base)
     let req2 = req.header("X-Plan724", "async-builder")
     let req3 = req2.body("async-builder-payload")

@@ -109,7 +109,7 @@ pub fn fetch_proxy(url str) ~str {
 pub fn chat_stream(sid str) ~Stream<str> {
     let session = db.get_session(sid)
     for {
-        let token = llm.next_token(session).await   // await 外部 I/O
+        let token = llm.next_token(session).wait   // await 外部 I/O
         if token == "[DONE]" { return }
         yield token                                   // 推一帧
     }

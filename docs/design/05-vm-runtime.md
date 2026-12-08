@@ -76,7 +76,7 @@ Auto uses a four-phase concurrency architecture:
 
 **Phase 1 -- Actor Foundation**: Static `task` blocks with entity-private state (no shared locks). Messages via typed enums through implicit mailboxes. `TaskSystem.start()` hands the main thread to the scheduler; all code after it is unreachable.
 
-**Phase 2 -- Async Suspension**: `~T` type (async blueprint), `.await` suspension, `TaskSystem.run(~{...})` for synchronous bridging, `ask(msg).await` / `reply` for bidirectional RPC via implicit oneshot channels. Back-pressure via `.send(msg).await`.
+**Phase 2 -- Async Suspension**: `~T` type (async blueprint), `.wait` suspension, `TaskSystem.run(~{...})` for synchronous bridging, `ask(msg).wait` / `reply` for bidirectional RPC via implicit oneshot channels. Back-pressure via `.send(msg).wait`.
 
 **Phase 3 -- Polymorphic Routing**: Implicit union types from `on` blocks, explicit `MessageContext` parameter (`on(ctx)`), literal matching, type capture, guard clauses. `ctx.reply(payload)` replaces the `reply` keyword.
 

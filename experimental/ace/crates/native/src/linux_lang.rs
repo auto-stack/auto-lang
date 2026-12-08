@@ -1023,7 +1023,7 @@ fn build_stdlib_ac_linux_inner(
     Ok(lang_err)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::path::PathBuf;
@@ -1219,7 +1219,7 @@ mod tests {
 
     #[test]
     fn scheduler_task_routes_to_sched_arm_instead_of_native_unsupported() {
-        let src = "task Q { on { n int -> { reply(n + 1) } } }\nfn main() int { let h = Task.spawn(\"Q\", 1); let n = await h.ask(41); h.stop(); return n }\n";
+        let src = "task Q { on { n int -> { reply(n + 1) } } }\nfn main() int { let h = Task.spawn(\"Q\", 1); let n = h.ask(41).wait; h.stop(); return n }\n";
         let dir = test_workdir("sched-arm");
         let out_elf = dir.join("out.elf");
         let missing_lib = dir.join("nonexistent-sched.a");

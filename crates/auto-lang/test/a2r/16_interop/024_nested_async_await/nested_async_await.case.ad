@@ -7,9 +7,9 @@ entry-mode: "program"
 ### Auto
 path: "nested_async_await.at"
 ```auto
-// Plan 394 Phase C: nested async fn .await inside ~{} (a2r structural golden).
+// Plan 394 Phase C: nested async fn .wait inside ~{} (a2r structural golden).
 // VM-only natives (delay_async/future_all) are not in a2r scope; this corpus
-// pins composition of internal async fns → async move + .await.
+// pins composition of internal async fns → async move + .wait.
 
 fn work(n int) ~int {
     return n
@@ -17,9 +17,9 @@ fn work(n int) ~int {
 
 fn main() {
     let f = ~{
-        work(1).await + work(2).await
+        work(1).wait + work(2).wait
     }
-    print(f.await)
+    print(f.wait)
 }
 ```
 

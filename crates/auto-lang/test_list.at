@@ -50,16 +50,16 @@ fn main() {
     }
 
     // 单个Future，等待结果，此时user1的类型是User
-    let user1 = fetch_user(1).await
+    let user1 = fetch_user(1).wait
 
     // 单个Future，不等待结果，此时`.go`返回的仍然是个Future
     let future2 = fetch_user(2).go
 
     // 此时可以去做其他的事情
-    let user3 = fetch_user(3).await
+    let user3 = fetch_user(3).wait
 
     // 最后，等待future2结束
-    let user2 = future2.await
+    let user2 = future2.wait
 
 }
 

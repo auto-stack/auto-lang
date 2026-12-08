@@ -13,7 +13,7 @@ fn get_value() ~int {
 }
 
 fn main() {
-    let val = get_value().await
+    let val = get_value().wait
     print(val)
 }
 ```

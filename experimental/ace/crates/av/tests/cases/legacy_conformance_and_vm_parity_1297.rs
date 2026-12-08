@@ -51,7 +51,7 @@ fn p1297_cookbook_rt_001_tokio_macro_case() {
 }
 
 fn main() ~void {
-    let result = fetch_network_request().await
+    let result = fetch_network_request().wait
     print(f"Result: ${result}")
     assert(true)
 }

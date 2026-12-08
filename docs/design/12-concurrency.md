@@ -9,7 +9,7 @@
 - The 4-phase async architecture (plan-317, current-state audit 2026-09-07
   per the archived plan's verification notes): Phase 1 actor handler execution
   engine + Phase 3 lazy yield/SSE (2026-06-18, `actor_tests`/`actor_state_tests`
-  13 green); Phase 2 `~{}.await` out-of-line bytecode (plan-348 Task 22,
+  13 green); Phase 2 `~{}.wait` out-of-line bytecode (plan-348 Task 22,
   `plan348_concurrency_tests::test_task22_*`); Phase 4 async HTTP server
   `serve_async` (wired into `lib.rs` live path). Tokio M:N scheduling +
   actor mailboxes are the VM's production concurrency model (`vm/scheduler.rs`,
@@ -102,8 +102,8 @@ Introduces non-blocking time primitives and implicit bidirectional channels.
 
 **`~T` Async Type:**
 - Any block or function prefixed with `~` returns a `~T` (future/state machine)
-- `.await` on `~T` suspends the current task and yields CPU to other tasks
-- Type dimension reduction: `~T` + `.await` → `T`
+- A pending `~T` suspends the current execution chain at `.wait`. Other ready chains continue running, and the original chain resumes when the result is ready.
+- Type dimension reduction: `~T` + `.wait` → `T`
 
 **`ask` / `reply` Mechanism:**
 
@@ -126,7 +126,7 @@ task WebWorker {
     on {
         ProcessRequest => {
             // ask() creates implicit oneshot channel, returns ~User
-            let user = DBManager.ask(QueryUser(1001)).await.?
+            let user = DBManager.ask(QueryUser(1001)).wait.?
             print("Got user: ${user.name}")
         }
     }
@@ -140,7 +140,7 @@ pub enum DBMsg {
     QueryUser(i32, tokio::sync::oneshot::Sender<User>),
 }
 
-// ask().await degrades to:
+// ask().wait degrades to:
 let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
 DBMANAGER_TX.try_send(DBMsg::QueryUser(1001, reply_tx))?;
 let user = reply_rx.await?;
@@ -149,17 +149,17 @@ let user = reply_rx.await?;
 let _ = reply_tx.send(user_info);
 ```
 
-**Backpressure via `.await`:**
+**Backpressure via `.wait`:**
 ```auto
 // If mailbox is full, sender suspends instead of failing
-Logger.send(LogData("message")).await.?
+Logger.send(LogData("message")).wait.?
 ```
 
 **Sync Bridge (`TaskSystem.run`):**
 ```auto
 // Execute async block in synchronous context (e.g., during boot)
 let config_url = TaskSystem.run(~{
-    let json = http_get("config.json").await.?
+    let json = http_get("config.json").wait.?
     return parse_url(json)
 }).?
 ```
@@ -221,7 +221,7 @@ Lightweight fork for fine-grained parallelism without full task ceremony.
 ```auto
 // .go spawns a lightweight concurrent unit
 let handle = compute_heavy(data).go
-let result = handle.await
+let result = handle.wait
 
 // Structured concurrency: go blocks auto-join on scope exit
 fn process(items List<int>) {
@@ -253,8 +253,8 @@ fn process(items List<int>) {
 
 **a2c (Embedded/C):**
 - Compiler generates stackless coroutine state machines
-- Each `.await` becomes a `switch-case` state transition
-- Local variables surviving across `.await` are promoted to task struct fields
+- Each `.wait` becomes a `switch-case` state transition
+- Local variables surviving across `.wait` are promoted to task struct fields
 - Oneshot channels degrade to FreeRTOS Queues or Task Notifications
 
 ### Lifetime Scoping

@@ -231,7 +231,7 @@ impl<'a> Disassembler<'a> {
             | OpCode::RECV
             | OpCode::TRY_RECV
             | OpCode::TASK_LOOP
-            | OpCode::AWAIT_FUTURE
+            | OpCode::AWAIT_FUTURE | OpCode::WAIT_PROPERTY
             | OpCode::POLL_FUTURE
             | OpCode::CONSTRUCT_INSTANCE
             | OpCode::CREATE_LIST_INT

@@ -207,6 +207,7 @@ fn v02_expr_variants() {
                 "fetch",
                 vec![Arg::Pos(Expr::Str(name("url")))],
             ))),
+            property: false,
         })]),
         return_type: Some(Type::StrSlice),
     };
