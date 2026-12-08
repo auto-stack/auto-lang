@@ -614,9 +614,10 @@ fn add_model(
         match filter {
             WidgetRuntimeFilter::EagerAll => {}
             WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => {
-                let keep = eager_handlers
-                    .get(comp_key)
-                    .is_some_and(|set| set.contains(&handler.msg));
+                let keep = handler.msg.starts_with("__")
+                    || eager_handlers
+                        .get(comp_key)
+                        .is_some_and(|set| set.contains(&handler.msg));
                 if !keep {
                     if !handler.msg.starts_with("St_") {
                         let target_message = thin_store_delegation(handler)
@@ -646,9 +647,12 @@ fn add_model(
         if let Some(target_msg) = thin_store_delegation(handler) {
             let target_allowed = match filter {
                 WidgetRuntimeFilter::EagerAll => true,
-                WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => eager_handlers
-                    .get(comp_key)
-                    .is_some_and(|set| set.contains(target_msg)),
+                WidgetRuntimeFilter::LazyStartup { eager_handlers, .. } => {
+                    target_msg.starts_with("__")
+                        || eager_handlers
+                            .get(comp_key)
+                            .is_some_and(|set| set.contains(target_msg))
+                }
                 WidgetRuntimeFilter::SingleHandler { keep_handlers, .. } => {
                     keep_handlers.contains(target_msg)
                 }

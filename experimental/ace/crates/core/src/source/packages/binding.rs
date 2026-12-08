@@ -1197,7 +1197,7 @@ fn bind_packages_face_with(
                     let keep = eager_handlers.get(&key);
                     let set = drop_hv.entry(component.module.clone()).or_default();
                     for (hi, h) in component.node.handlers.iter().enumerate() {
-                        if !keep.is_some_and(|k| k.contains(&h.msg)) {
+                        if !h.msg.starts_with("__") && !keep.is_some_and(|k| k.contains(&h.msg)) {
                             set.insert(format!(
                                 "{}{}_{}",
                                 crate::source::age_package::AGE_PACKAGE_HANDLER_PREFIX,

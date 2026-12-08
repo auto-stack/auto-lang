@@ -1997,6 +1997,91 @@ pub struct PackageLazyHints {
     pub component_queues: BTreeMap<(String, String), (bool, bool, bool)>,
 }
 
+/// Scan bare `.Message(...)` calls inside a store handler body while ignoring comments and strings.
+pub fn scan_dot_message_calls_in_body(body: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(len);
+            }
+            b'"' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'"' {
+                        break;
+                    }
+                }
+            }
+            b'\'' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'\'' {
+                        break;
+                    }
+                }
+            }
+            b'.' => {
+                let prev_ident_or_delim = i > 0
+                    && (bytes[i - 1].is_ascii_alphanumeric()
+                        || bytes[i - 1] == b'_'
+                        || bytes[i - 1] == b')'
+                        || bytes[i - 1] == b']');
+                if !prev_ident_or_delim {
+                    let mut j = i + 1;
+                    while j < len && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < len && bytes[j].is_ascii_uppercase() {
+                        let m_start = j;
+                        j += 1;
+                        while j < len && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                            j += 1;
+                        }
+                        let m_end = j;
+                        while j < len && bytes[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                        if j < len && bytes[j] == b'(' {
+                            out.insert(body[m_start..m_end].to_string());
+                        }
+                    }
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
 /// Scan `<alias>.<HandlerName>(` calls inside a handler body while ignoring comments and strings.
 pub fn scan_store_calls_in_body(body: &str, aliases: &[&str]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -2408,6 +2493,23 @@ pub fn compute_handler_store_closure(
             }
         }
     }
+    if seed_messages.contains("__VIEW__") {
+        let view_slices = comp
+            .view
+            .iter()
+            .chain(comp.named_views.iter().map(|(_, b)| b));
+        for v_slice in view_slices {
+            for callee in scan_store_calls_in_body(v_slice.span.slice(comp_src), &["store", "self"]) {
+                for (s_mod, store) in &imported_stores {
+                    if store.handlers.iter().any(|sh| sh.message == callee)
+                        && visited_store_msgs.insert((s_mod.clone(), callee.clone()))
+                    {
+                        store_queue.push((s_mod.clone(), callee.clone()));
+                    }
+                }
+            }
+        }
+    }
 
     while let Some((s_mod, msg_name)) = store_queue.pop() {
         let Some(s_tree) = trees.get(&s_mod) else {
@@ -2431,7 +2533,9 @@ pub fn compute_handler_store_closure(
                     store.name, sh.message, sh.body.hash
                 ));
                 let body = sh.body.span.slice(s_src);
-                for callee in scan_store_calls_in_body(body, &["store", "self"]) {
+                let mut callees = scan_store_calls_in_body(body, &["store", "self"]);
+                callees.extend(scan_dot_message_calls_in_body(body));
+                for callee in callees {
                     if store.handlers.iter().any(|cand| cand.message == callee)
                         && visited_store_msgs.insert((s_mod.clone(), callee.clone()))
                     {

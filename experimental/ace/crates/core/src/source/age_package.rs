@@ -2177,7 +2177,15 @@ pub fn compile_age_package_widget_runtime_lazy(
                     let TopItemSkeleton::Component(comp) = item else {
                         continue;
                     };
-                    let seeds = detect_eager_seed_messages(mod_src, comp, is_root_mod);
+                    let mut seeds = detect_eager_seed_messages(mod_src, comp, is_root_mod);
+                    let view_has_lambda = comp
+                        .view
+                        .iter()
+                        .chain(comp.named_views.iter().map(|(_, b)| b))
+                        .any(|v| v.span.slice(mod_src).contains("=>"));
+                    if view_has_lambda {
+                        seeds.insert("__VIEW__".to_string());
+                    }
                     let (comp_keep, _) = compute_handler_store_closure(
                         &trees,
                         &sources,
