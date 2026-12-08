@@ -181,6 +181,33 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 
 ## 9. 复审记录与执行证据
 
+### C01-AV独立复审记录（2026-12-08，范围`e18087b61c..a09ff7119d`）
+
+**方式**：只读复审任务，逐项对照设计76 §8–§10与本计划三份收据；不构建、不运行，通过与否只核对测试是否存在且断言是否成立。**结论：yes-with-follow-ups，尚不能标reviewed**——固定组未出结果、片3未做、下列发现未处理。
+
+**核实为真的部分**（按代码阅读）：无丢唤醒（`complete`持锁插入并通知，`wait_events`在同一互斥量下先查后等）；虚假唤醒不会自旋；事件端口每条 settle路径恰好释放一次，失败的启动被二次cancel是无害空操作；有界墓碑不会淘汰活端口；探针与`c01a-probe`无残留；新增范围内无`todo!`/`dbg!`/`println!`/`#[allow]`；合并入口此前无人以`(Scheduler, Some(provider))`调用，且不会二次脱糖；`FnFact`的32处构造点中除bindgen外全部写`None`，既有manifest字节不变。
+
+**发现**：
+
+| ID | 级别 | 内容 |
+|---|---|---|
+| F1 | major | drain把main退出后仍未决的外部端口置为`Failed("external job cancelled: main finished")`，而用户未提异议、按建议实施的规则是“沿用drain，端口置Closed，等待方得到task closed without replying”。这是一处**未标为待用户知悉的偏离**，与§10.1的opcode偏离不同，我没有把它当偏离提出来 |
+| F2 | major（潜伏） | `source_sig_readonly`没有事件分支：typecheck与HIR定型看到事件函数结果是`I32`，而resolve把调用点定为`Deferred`，两个权威对同一声明不一致。现有用例未踩到 |
+| F3 | minor | “启动status为正数＝启动失败”已实现，但provider作者能读到的文档（`EventStartFn`、bindgen报错文案、设计76 §9.2样例）都没写 |
+| F4 | minor | `ctx`写死为0 |
+| F5 | minor | 事件调用臂把非Panic的拒绝一律写成笼统的“rejected before it started”，丢了具名错误码 |
+| F6 | minor | drain那段的`origin:`字面量缩进错位；收据里“`av.rs`格式漂移与基线相同”一句对此不成立 |
+| F7 | minor | drain之后、teardown之前，迟到的完成仍判`Publish`而非`DropLate`；只经注册表API可观察，对等待方无影响，但与§9.3“之后到达的完成按DropLate丢弃”不完全一致 |
+| F8 | minor | 非调度模块里调用事件函数返回具名`Infra`，但没有用例覆盖 |
+| F9 | nit | 被拒/失败的启动仍把端口id留在`ext`里 |
+| F10 | nit | bindgen里新增了一个有守卫的`unreachable!` |
+| F11 | nit | `FnFact`是`deny_unknown_fields`且`FACTS_FORMAT`未升版：旧二进制读到带`completion`的新manifest会硬拒绝（仅前向兼容） |
+| F12 | nit | 测试里一处跨行的panic字符串 |
+
+**需在规范沉淀时更新的行**：`m2-host.md:34`（合同仍写`completion-port/1`）与`:222`（完成形态无`complete_event`）；`auto-bindgen/project.md:20-25`（形态与参数域）；`m2-scheduler.md:36-38`（`await`只描述任务应答端口，且须写明仅AV）；`av-rust-provider-coverage.md:124`（B-10）。
+
+**处理计划**：固定组结束后处理F1–F9；F1按用户裁定处理（见下方待决）。F2、F3、F5–F9进片3；F10–F12与F11的版本边界随规范沉淀。
+
 2026-12-08 r12交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=固定组`ace-av`结果→C01-AV片3→独立复审→C01-A2R。
 
 ### C01-AV片2c收据（2026-12-08）
