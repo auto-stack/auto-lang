@@ -164,6 +164,9 @@ pub enum Completion {
     /// Like [`Completion::Event`], but the awaited value is `unit`: the
     /// job only reports that it happened.
     EventUnit,
+    /// PLAN-1007 C03: like [`Completion::Event`], but the awaited value is
+    /// a host-registered read-only [`crate::ForeignView`] handle (`ret=view`).
+    EventView,
 }
 
 /// The neutral interface facts object.

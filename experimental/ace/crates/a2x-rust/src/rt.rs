@@ -4218,10 +4218,16 @@ mod tests_1248 {
     #[test]
     fn a2r_platform_rt_covers_all_platform_source_ops() {
         let rt = super::platform_rt_source();
+        let sched_rt = include_str!("sched_rt.txt");
         let mut missing = Vec::new();
         for op in ace_core::source::platform_io::PLATFORM_SOURCE_OPS {
             let sig = format!("pub fn a2x_{}(", op.callee);
-            if !rt.contains(&sig) {
+            let target = if op.capability == ace_core::source::platform_io::CAP_VIEW {
+                sched_rt
+            } else {
+                rt.as_str()
+            };
+            if !target.contains(&sig) {
                 missing.push(op.callee);
             }
         }

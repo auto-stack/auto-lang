@@ -40,6 +40,8 @@ pub const CAP_SIGNAL: &str = "platform.signal";
 pub const CAP_THREAD: &str = "platform.thread";
 pub const CAP_ATOMIC: &str = "platform.atomic";
 pub const CAP_SQLITE: &str = "platform.sqlite";
+/// PLAN-1007 T-C03: provider-owned read-only large buffer view primitives.
+pub const CAP_VIEW: &str = "platform.view";
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlatformSourceOp {
@@ -1299,6 +1301,62 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         params: P_4I32,
         result: VT::I32,
         capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "view_len",
+        symbol: "auto.platform.view.len.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_at",
+        symbol: "auto.platform.view.at.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_slice",
+        symbol: "auto.platform.view.slice.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_share",
+        symbol: "auto.platform.view.share.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_materialize",
+        symbol: "auto.platform.view.materialize.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_buf_at",
+        symbol: "auto.platform.view.buf_at.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_buf_free",
+        symbol: "auto.platform.view.buf_free.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
+    },
+    PlatformSourceOp {
+        callee: "view_close",
+        symbol: "auto.platform.view.close.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_VIEW,
     },
 ];
 

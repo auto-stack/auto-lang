@@ -307,7 +307,11 @@ impl SourceDecl {
     pub fn is_event(&self) -> bool {
         matches!(
             self.function.completion,
-            Some(crate::Completion::Event | crate::Completion::EventUnit)
+            Some(
+                crate::Completion::Event
+                    | crate::Completion::EventUnit
+                    | crate::Completion::EventView
+            )
         )
     }
 
@@ -316,6 +320,12 @@ impl SourceDecl {
     /// awaited value; this says which one `await` yields.
     pub fn is_event_unit(&self) -> bool {
         self.function.completion == Some(crate::Completion::EventUnit)
+    }
+
+    /// PLAN-1007 C03: an event job whose awaited value is a `ForeignView`
+    /// handle (`ret=view`).
+    pub fn is_event_view(&self) -> bool {
+        self.function.completion == Some(crate::Completion::EventView)
     }
 
     pub fn source_result_kind(&self) -> SourceResultKind {

@@ -662,7 +662,7 @@ pub unsafe fn bind_rust_exports(
         use auto_bindgen::rust_import::{RustCompletion, RustFnForm, RustParam};
         let callable = if matches!(
             f.completion,
-            Some(RustCompletion::Event | RustCompletion::EventUnit)
+            Some(RustCompletion::Event | RustCompletion::EventUnit | RustCompletion::EventView)
         ) {
             // PLAN-1007 C01: a provider-completed job. The export only
             // starts it; the provider completes the port from its thread.

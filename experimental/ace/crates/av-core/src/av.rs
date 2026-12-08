@@ -774,10 +774,14 @@ fn execute_module_impl_with_host(
             && !(crate::shell_host::is_shell_symbol(&h.symbol)
                 && h.symbol != crate::shell_host::RUN)
         });
-    let needs_platform = m
+    let needs_platform = m.host_imports.iter().any(|h| {
+        crate::platform_io::is_platform_symbol(&h.symbol)
+            && !h.symbol.starts_with("auto.platform.view.")
+    });
+    let needs_view = m
         .host_imports
         .iter()
-        .any(|h| crate::platform_io::is_platform_symbol(&h.symbol));
+        .any(|h| h.symbol.starts_with("auto.platform.view."));
     let needs_config = m
         .host_imports
         .iter()
@@ -801,6 +805,12 @@ fn execute_module_impl_with_host(
     if needs_platform && platform.is_none() {
         return (
             ExecOutcome::Infra("host.unauthorized: explicit platform provider required".into()),
+            ExecTrace::default(),
+        );
+    }
+    if needs_view && foreign.is_none() {
+        return (
+            ExecOutcome::Infra("host.unauthorized: explicit foreign view table required".into()),
             ExecTrace::default(),
         );
     }
@@ -4719,10 +4729,14 @@ fn dispatch_with_host<V: ModuleView>(
             && !(crate::shell_host::is_shell_symbol(&h.symbol)
                 && h.symbol != crate::shell_host::RUN)
         });
-    let needs_platform = v
+    let needs_platform = v.host_imports().iter().any(|h| {
+        crate::platform_io::is_platform_symbol(&h.symbol)
+            && !h.symbol.starts_with("auto.platform.view.")
+    });
+    let needs_view = v
         .host_imports()
         .iter()
-        .any(|h| crate::platform_io::is_platform_symbol(&h.symbol));
+        .any(|h| h.symbol.starts_with("auto.platform.view."));
     let needs_config = v
         .host_imports()
         .iter()
@@ -4740,6 +4754,11 @@ fn dispatch_with_host<V: ModuleView>(
     if !in_callback && needs_platform && platform.is_none() {
         return Some(ExecOutcome::Infra(
             "host.unauthorized: no platform provider".into(),
+        ));
+    }
+    if !in_callback && needs_view && foreign.is_none() {
+        return Some(ExecOutcome::Infra(
+            "host.unauthorized: no foreign view table".into(),
         ));
     }
     let started = st
@@ -10194,6 +10213,170 @@ fn dispatch_with_host<V: ModuleView>(
                         }
                         continue;
                     }
+                    if h.symbol.starts_with("auto.platform.view.") {
+                        if st.frames.len() >= limits.max_frames {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::Frames,
+                                message: "view call exceeds call depth".into(),
+                            });
+                        }
+                        if CancelCheck::poll(cancel) {
+                            return Some(ExecOutcome::Cancelled);
+                        }
+                        let Some(table) = foreign.as_deref_mut() else {
+                            return Some(ExecOutcome::Infra(
+                                "view.host: no foreign view table attached".into(),
+                            ));
+                        };
+                        let views = table.views();
+                        let arg_i32s: Result<Vec<i32>, ExecOutcome> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter()
+                                .map(|s| match &fr.slots[*s as usize] {
+                                    Value::I32(n) => Ok(*n),
+                                    other => Err(ExecOutcome::Infra(format!(
+                                        "view.host: expected i32 argument, got {}",
+                                        other.type_name()
+                                    ))),
+                                })
+                                .collect()
+                        };
+                        let arg_i32s = match arg_i32s {
+                            Ok(v) => v,
+                            Err(out) => return Some(out),
+                        };
+                        let span = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                        let non_neg = |n: i32| -> Result<u64, ExecOutcome> {
+                            u64::try_from(n).map_err(|_| ExecOutcome::Error {
+                                message: format!("view.out-of-bounds: negative argument {n}"),
+                                span,
+                            })
+                        };
+                        let view_err = |e: crate::foreign_exec::ViewError| ExecOutcome::Error {
+                            message: e.to_string(),
+                            span,
+                        };
+                        let result_i32: i32 = match h.symbol.as_str() {
+                            "auto.platform.view.len.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.len(vid) {
+                                    Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.at.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                let idx = match non_neg(arg_i32s[1]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.at(vid, idx) {
+                                    Ok(b) => b as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.slice.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                let off = match non_neg(arg_i32s[1]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                let len = match non_neg(arg_i32s[2]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.slice(vid, off, len) {
+                                    Ok(child) => child as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.share.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.share(vid) {
+                                    Ok(shared) => shared as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.materialize.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.materialize_handle(vid) {
+                                    Ok((buf_id, bytes)) => {
+                                        let next = st.slot_bytes.saturating_add(bytes as usize);
+                                        if next > limits.max_slot_bytes {
+                                            let _ = views.buf_free(buf_id);
+                                            return Some(ExecOutcome::Resource {
+                                                kind: ResourceKind::SlotBytes,
+                                                message: "view materialization exceeds execution memory budget".into(),
+                                            });
+                                        }
+                                        st.slot_bytes = next;
+                                        buf_id
+                                    }
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.buf_at.v1" => {
+                                let idx = match non_neg(arg_i32s[1]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.buf_at(arg_i32s[0], idx) {
+                                    Ok(b) => b as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.buf_free.v1" => {
+                                let freed_bytes = views.buf_len(arg_i32s[0]).unwrap_or(0) as usize;
+                                match views.buf_free(arg_i32s[0]) {
+                                    Ok(()) => {
+                                        st.slot_bytes = st.slot_bytes.saturating_sub(freed_bytes);
+                                        0
+                                    }
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.close.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.close(vid) {
+                                    Ok(()) => 0,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            _ => {
+                                return Some(ExecOutcome::Infra("host.unknown-symbol".into()));
+                            }
+                        };
+                        if let Err(out) =
+                            commit_slot_write(st, *dst as usize, Value::I32(result_i32), limits)
+                        {
+                            return Some(out);
+                        }
+                        if started.elapsed() > limits.wall {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::ExecutionWall,
+                                message: "view call exceeded wall budget".into(),
+                            });
+                        }
+                        continue;
+                    }
                     let Some(spec) = crate::platform_io::lookup_symbol(&h.symbol) else {
                         return Some(ExecOutcome::Infra("host.unknown-symbol".into()));
                     };
@@ -11061,6 +11244,16 @@ impl SchedTables {
         self.ports[port as usize - 1] = match value {
             ace_foreign_contract::PortValue::I32(v) => SchedPortState::Published(Value::I32(v)),
             ace_foreign_contract::PortValue::Unit => SchedPortState::Published(Value::Unit),
+            ace_foreign_contract::PortValue::View(id) => match i32::try_from(id) {
+                Ok(v) => SchedPortState::Published(Value::I32(v)),
+                Err(_) => SchedPortState::Failed {
+                    message: "view handle exceeds i32 range".into(),
+                    origin: crate::contract::LanguageErrorOrigin {
+                        kind: crate::contract::LanguageErrorKind::Explicit,
+                        span: None,
+                    },
+                },
+            },
             ace_foreign_contract::PortValue::Status(status) => SchedPortState::Failed {
                 message: format!("external job failed with status {status}"),
                 origin: crate::contract::LanguageErrorOrigin {

@@ -27,6 +27,8 @@ pub const CATEGORY_THREAD: &str = "platform.thread/1";
 pub const CATEGORY_SYS_INFO: &str = "platform.sys.info/1";
 pub const CATEGORY_DL: &str = "platform.dl/1";
 pub const CATEGORY_SQLITE: &str = "platform.sqlite/1";
+/// PLAN-1007 T-C03: provider-owned read-only large buffer view primitives.
+pub const CATEGORY_VIEW: &str = "platform.view/1";
 /// PLAN-1040: the Linux direct-syscall internal probe seam (category
 /// `platform.probe/1`). NOT a public file API — the full public File/path
 /// contract stays PLAN-973's. These ops exist so the 1040 acceptance can
@@ -69,6 +71,8 @@ pub const CAP_SQLITE: &str = "platform.sqlite";
 pub const CAP_SIGNAL: &str = "platform.signal";
 pub const CAP_THREAD: &str = "platform.thread";
 pub const CAP_ATOMIC: &str = "platform.atomic";
+/// PLAN-1007 T-C03: provider-owned read-only large buffer view capability.
+pub const CAP_VIEW: &str = "platform.view";
 /// PLAN-982 (Q-982-2 ruling (a), step 1): the narrow argv-read grant. It
 /// satisfies the per-run argv op AND the two cmdline-read imports (reading
 /// the process command line IS an argv read), without opening the spawn
@@ -546,6 +550,14 @@ pub enum PlatformOpKind {
     SqliteReset,
     SqliteFinalize,
     SqliteLastErrorInto,
+    ViewLen,
+    ViewAt,
+    ViewSlice,
+    ViewShare,
+    ViewMaterialize,
+    ViewBufAt,
+    ViewBufFree,
+    ViewClose,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2699,6 +2711,102 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         capability: CAP_SQLITE,
         params: P_4I32,
         param_dirs: D_4,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewLen,
+        callee: "view_len",
+        symbol: "auto.platform.view.len.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewAt,
+        callee: "view_at",
+        symbol: "auto.platform.view.at.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewSlice,
+        callee: "view_slice",
+        symbol: "auto.platform.view.slice.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewShare,
+        callee: "view_share",
+        symbol: "auto.platform.view.share.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewMaterialize,
+        callee: "view_materialize",
+        symbol: "auto.platform.view.materialize.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewBufAt,
+        callee: "view_buf_at",
+        symbol: "auto.platform.view.buf_at.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewBufFree,
+        callee: "view_buf_free",
+        symbol: "auto.platform.view.buf_free.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewClose,
+        callee: "view_close",
+        symbol: "auto.platform.view.close.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
         len_unit: LenUnit::None,
         origin: HandleOrigin::None,
         max_call_bytes: 0,
@@ -10437,6 +10545,18 @@ impl PlatformResourceLedger {
                 as_i32(&args[2])?,
                 as_i32(&args[3])?,
             ),
+            PlatformOpKind::ViewLen
+            | PlatformOpKind::ViewAt
+            | PlatformOpKind::ViewSlice
+            | PlatformOpKind::ViewShare
+            | PlatformOpKind::ViewMaterialize
+            | PlatformOpKind::ViewBufAt
+            | PlatformOpKind::ViewBufFree
+            | PlatformOpKind::ViewClose => {
+                return Err(HostError::Io(
+                    "view.host: must be dispatched through ForeignViewTable".into(),
+                ))
+            }
         };
         // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
         // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`

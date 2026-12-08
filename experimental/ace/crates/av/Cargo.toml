@@ -75,6 +75,10 @@ name = "p1007_event_ports"
 path = "tests/p1007_event_ports.rs"
 
 [[test]]
+name = "p1007_foreign_views"
+path = "tests/p1007_foreign_views.rs"
+
+[[test]]
 name = "conformance"
 path = "tests/conformance.rs"
 

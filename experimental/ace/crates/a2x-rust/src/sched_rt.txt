@@ -272,14 +272,31 @@ fn complete_event_port(event_port: u64, kind: u8, value: i32) -> A2xEventDisposi
                         SchedValue::I(0)
                     }
                 }
+                3 => {
+                    if entry.is_unit {
+                        SchedValue::LangErr(
+                            "external event payload mismatch: expected unit".to_string(),
+                        )
+                    } else {
+                        SchedValue::I(value)
+                    }
+                }
                 _ => SchedValue::LangErr(format!("external event unknown completion kind {kind}")),
             };
             entry.tx.take().map(|tx| (tx, payload))
         } else if reg.event_tombstones.contains(&event_port)
             || ((event_port >> 32) > 0 && (event_port >> 32) < reg.generation)
         {
+            drop(reg);
+            if kind == 3 {
+                let _ = a2x_view_close_raw(value as u64);
+            }
             return A2xEventDisposition::DropLate;
         } else {
+            drop(reg);
+            if kind == 3 {
+                let _ = a2x_view_close_raw(value as u64);
+            }
             return A2xEventDisposition::UnknownPort;
         }
     };
@@ -288,10 +305,18 @@ fn complete_event_port(event_port: u64, kind: u8, value: i32) -> A2xEventDisposi
             if tx.send(payload).is_ok() {
                 A2xEventDisposition::Publish
             } else {
+                if kind == 3 {
+                    let _ = a2x_view_close_raw(value as u64);
+                }
                 A2xEventDisposition::DropLate
             }
         }
-        None => A2xEventDisposition::DropLate,
+        None => {
+            if kind == 3 {
+                let _ = a2x_view_close_raw(value as u64);
+            }
+            A2xEventDisposition::DropLate
+        }
     }
 }
 
@@ -305,6 +330,10 @@ pub fn a2x_sched_event_complete_status(event_port: u64, status: i32) -> A2xEvent
 
 pub fn a2x_sched_event_complete_unit(event_port: u64) -> A2xEventDisposition {
     complete_event_port(event_port, 2, 0)
+}
+
+pub fn a2x_sched_event_complete_view(event_port: u64, view_id: u64) -> A2xEventDisposition {
+    complete_event_port(event_port, 3, view_id as i32)
 }
 
 #[no_mangle]
@@ -668,6 +697,7 @@ pub fn a2x_sched_drain() {
     }
     reg.port_to_event.clear();
     reg.generation = reg.generation.saturating_add(1);
+    let next_generation = reg.generation;
     reg.next_event_seq = 1;
     // Close the mailboxes first: buffered messages still deliver on the
     // receivers, then recv reports closure; the stop flags follow so the
@@ -688,5 +718,406 @@ pub fn a2x_sched_drain() {
     }
     for h in go_handles {
         let _ = h.join();
+    }
+    a2x_view_advance_generation(next_generation);
+}
+
+// ---- PLAN-1007 T-C03: ForeignView & ByteView runtime (A2R parity) ----
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct A2xForeignView {
+    pub ptr: *const u8,
+    pub len: u64,
+    pub owner: u64,
+    pub generation: u64,
+}
+
+pub type A2xViewReleaseFn = unsafe extern "C" fn(owner: u64);
+
+struct A2xOwnerBacking {
+    ptr: usize,
+    len: u64,
+    owner_token: u64,
+    generation: u64,
+    refcount: usize,
+    release: A2xViewReleaseFn,
+    released: bool,
+}
+
+struct A2xViewSlot {
+    owner_key: u64,
+    offset: u64,
+    len: u64,
+    generation: u64,
+    closed: bool,
+}
+
+struct A2xViewTableInner {
+    current_generation: u64,
+    next_owner_key: u64,
+    next_view_id: u64,
+    next_buf_id: i32,
+    max_bytes: u64,
+    max_live_views: usize,
+    live_resident_bytes: u64,
+    live_view_count: usize,
+    materialized_count: u64,
+    materialized_bytes: u64,
+    owners: std::collections::BTreeMap<u64, A2xOwnerBacking>,
+    views: std::collections::BTreeMap<u64, A2xViewSlot>,
+    materialized_bufs: std::collections::BTreeMap<i32, Vec<u8>>,
+}
+
+fn view_table() -> &'static std::sync::Mutex<A2xViewTableInner> {
+    static VIEWS: std::sync::OnceLock<std::sync::Mutex<A2xViewTableInner>> =
+        std::sync::OnceLock::new();
+    VIEWS.get_or_init(|| {
+        std::sync::Mutex::new(A2xViewTableInner {
+            current_generation: 1,
+            next_owner_key: 1,
+            next_view_id: 1,
+            next_buf_id: 1,
+            max_bytes: 64 * 1024 * 1024,
+            max_live_views: 256,
+            live_resident_bytes: 0,
+            live_view_count: 0,
+            materialized_count: 0,
+            materialized_bytes: 0,
+            owners: std::collections::BTreeMap::new(),
+            views: std::collections::BTreeMap::new(),
+            materialized_bufs: std::collections::BTreeMap::new(),
+        })
+    })
+}
+
+pub fn a2x_view_set_budget(max_bytes: u64, max_live_views: usize) {
+    let mut vt = view_table().lock().unwrap();
+    vt.max_bytes = max_bytes;
+    vt.max_live_views = max_live_views;
+}
+
+pub fn a2x_view_stats() -> (u64, usize, u64, u64) {
+    let vt = view_table().lock().unwrap();
+    (
+        vt.live_resident_bytes,
+        vt.live_view_count,
+        vt.materialized_count,
+        vt.materialized_bytes,
+    )
+}
+
+pub fn a2x_view_register(desc: A2xForeignView, release: A2xViewReleaseFn) -> Result<u64, &'static str> {
+    let err: &'static str;
+    {
+        let mut vt = view_table().lock().unwrap();
+        if desc.generation != vt.current_generation {
+            err = "view.stale-generation";
+        } else if desc.len > 0 && desc.ptr.is_null() {
+            err = "view.null-pointer";
+        } else if desc.len > i32::MAX as u64 {
+            err = "view.out-of-bounds";
+        } else if vt.live_view_count >= vt.max_live_views || vt.next_view_id > i32::MAX as u64 {
+            err = "view.budget-count";
+        } else if vt
+            .live_resident_bytes
+            .checked_add(desc.len)
+            .is_none_or(|b| b > vt.max_bytes)
+        {
+            err = "view.budget-bytes";
+        } else {
+            let owner_key = vt.next_owner_key;
+            vt.next_owner_key += 1;
+            let view_id = vt.next_view_id;
+            vt.next_view_id += 1;
+            vt.live_resident_bytes = vt.live_resident_bytes.saturating_add(desc.len);
+            vt.live_view_count += 1;
+            vt.owners.insert(
+                owner_key,
+                A2xOwnerBacking {
+                    ptr: desc.ptr as usize,
+                    len: desc.len,
+                    owner_token: desc.owner,
+                    generation: desc.generation,
+                    refcount: 1,
+                    release,
+                    released: false,
+                },
+            );
+            vt.views.insert(
+                view_id,
+                A2xViewSlot {
+                    owner_key,
+                    offset: 0,
+                    len: desc.len,
+                    generation: desc.generation,
+                    closed: false,
+                },
+            );
+            return Ok(view_id);
+        }
+    }
+    unsafe { release(desc.owner) };
+    Err(err)
+}
+
+fn live_view_slot<'a>(
+    vt: &'a A2xViewTableInner,
+    view_id: u64,
+) -> Result<&'a A2xViewSlot, &'static str> {
+    let slot = vt.views.get(&view_id).ok_or("view.unknown")?;
+    if slot.generation != vt.current_generation {
+        return Err("view.stale-generation");
+    }
+    if slot.closed {
+        return Err("view.closed");
+    }
+    Ok(slot)
+}
+
+pub fn a2x_view_close_raw(view_id: u64) -> Result<(), &'static str> {
+    let release_call: Option<(A2xViewReleaseFn, u64)>;
+    {
+        let mut vt = view_table().lock().unwrap();
+        let current_generation = vt.current_generation;
+        let slot = vt.views.get_mut(&view_id).ok_or("view.unknown")?;
+        if slot.generation != current_generation {
+            return Err("view.stale-generation");
+        }
+        if slot.closed {
+            return Err("view.closed");
+        }
+        slot.closed = true;
+        let owner_key = slot.owner_key;
+        vt.live_view_count = vt.live_view_count.saturating_sub(1);
+        let owner = vt.owners.get_mut(&owner_key).ok_or("view.closed")?;
+        owner.refcount = owner.refcount.saturating_sub(1);
+        if owner.refcount == 0 && !owner.released {
+            owner.released = true;
+            let owner_len = owner.len;
+            release_call = Some((owner.release, owner.owner_token));
+            vt.live_resident_bytes = vt.live_resident_bytes.saturating_sub(owner_len);
+        } else {
+            release_call = None;
+        }
+    }
+    if let Some((rel_fn, owner_token)) = release_call {
+        unsafe { rel_fn(owner_token) };
+    }
+    Ok(())
+}
+
+pub fn a2x_view_advance_generation(new_generation: u64) {
+    let mut to_release = Vec::new();
+    {
+        let mut vt = view_table().lock().unwrap();
+        if vt.current_generation == new_generation {
+            return;
+        }
+        vt.current_generation = new_generation;
+        for slot in vt.views.values_mut() {
+            slot.closed = true;
+        }
+        for owner in vt.owners.values_mut() {
+            if !owner.released {
+                owner.released = true;
+                owner.refcount = 0;
+                to_release.push((owner.release, owner.owner_token));
+            }
+        }
+        vt.live_resident_bytes = 0;
+        vt.live_view_count = 0;
+        vt.materialized_bufs.clear();
+    }
+    for (rel_fn, owner_token) in to_release {
+        unsafe { rel_fn(owner_token) };
+    }
+}
+
+pub fn a2x_view_reject_write(view_id: u64) -> Result<(), &'static str> {
+    let vt = view_table().lock().unwrap();
+    let _ = live_view_slot(&vt, view_id)?;
+    Err("view.read-only")
+}
+
+pub fn a2x_view_len(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    let vt = view_table().lock().unwrap();
+    match live_view_slot(&vt, vid) {
+        Ok(slot) => i32::try_from(slot.len).unwrap_or(i32::MAX),
+        Err(code) => a2x_sched_fail(code),
+    }
+}
+
+pub fn a2x_view_at(v: i32, i: i32) -> i32 {
+    let (Ok(vid), Ok(idx)) = (u64::try_from(v), u64::try_from(i)) else {
+        a2x_sched_fail("view.out-of-bounds: negative argument");
+    };
+    let vt = view_table().lock().unwrap();
+    let slot = match live_view_slot(&vt, vid) {
+        Ok(s) => s,
+        Err(code) => a2x_sched_fail(code),
+    };
+    if idx >= slot.len {
+        a2x_sched_fail("view.out-of-bounds");
+    }
+    let Some(owner) = vt.owners.get(&slot.owner_key) else {
+        a2x_sched_fail("view.closed");
+    };
+    if owner.released {
+        a2x_sched_fail("view.closed");
+    }
+    let Some(byte_off) = slot.offset.checked_add(idx) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    let b = unsafe { *(owner.ptr as *const u8).add(byte_off as usize) };
+    b as i32
+}
+
+pub fn a2x_view_slice(v: i32, off: i32, len: i32) -> i32 {
+    let (Ok(vid), Ok(off_u), Ok(len_u)) =
+        (u64::try_from(v), u64::try_from(off), u64::try_from(len))
+    else {
+        a2x_sched_fail("view.out-of-bounds: negative argument");
+    };
+    let mut vt = view_table().lock().unwrap();
+    let (owner_key, parent_off, parent_len, generation) = match live_view_slot(&vt, vid) {
+        Ok(s) => (s.owner_key, s.offset, s.len, s.generation),
+        Err(code) => a2x_sched_fail(code),
+    };
+    if off_u.checked_add(len_u).is_none_or(|end| end > parent_len) {
+        a2x_sched_fail("view.out-of-bounds");
+    }
+    if vt.live_view_count >= vt.max_live_views || vt.next_view_id > i32::MAX as u64 {
+        a2x_sched_fail("view.budget-count");
+    }
+    let Some(child_off) = parent_off.checked_add(off_u) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    let Some(owner) = vt.owners.get_mut(&owner_key) else {
+        a2x_sched_fail("view.closed");
+    };
+    if owner.released {
+        a2x_sched_fail("view.closed");
+    }
+    owner.refcount += 1;
+    let child_id = vt.next_view_id;
+    vt.next_view_id += 1;
+    vt.live_view_count += 1;
+    vt.views.insert(
+        child_id,
+        A2xViewSlot {
+            owner_key,
+            offset: child_off,
+            len: len_u,
+            generation,
+            closed: false,
+        },
+    );
+    child_id as i32
+}
+
+pub fn a2x_view_share(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    let mut vt = view_table().lock().unwrap();
+    let (owner_key, off, len, generation) = match live_view_slot(&vt, vid) {
+        Ok(s) => (s.owner_key, s.offset, s.len, s.generation),
+        Err(code) => a2x_sched_fail(code),
+    };
+    if vt.live_view_count >= vt.max_live_views || vt.next_view_id > i32::MAX as u64 {
+        a2x_sched_fail("view.budget-count");
+    }
+    let Some(owner) = vt.owners.get_mut(&owner_key) else {
+        a2x_sched_fail("view.closed");
+    };
+    if owner.released {
+        a2x_sched_fail("view.closed");
+    }
+    owner.refcount += 1;
+    let child_id = vt.next_view_id;
+    vt.next_view_id += 1;
+    vt.live_view_count += 1;
+    vt.views.insert(
+        child_id,
+        A2xViewSlot {
+            owner_key,
+            offset: off,
+            len,
+            generation,
+            closed: false,
+        },
+    );
+    child_id as i32
+}
+
+pub fn a2x_view_materialize(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    let mut vt = view_table().lock().unwrap();
+    let (owner_key, off, len) = match live_view_slot(&vt, vid) {
+        Ok(s) => (s.owner_key, s.offset, s.len),
+        Err(code) => a2x_sched_fail(code),
+    };
+    let bytes = {
+        let Some(owner) = vt.owners.get(&owner_key) else {
+            a2x_sched_fail("view.closed");
+        };
+        if owner.released {
+            a2x_sched_fail("view.closed");
+        }
+        if len == 0 {
+            Vec::new()
+        } else {
+            let slice = unsafe {
+                std::slice::from_raw_parts(
+                    (owner.ptr as *const u8).add(off as usize),
+                    len as usize,
+                )
+            };
+            slice.to_vec()
+        }
+    };
+    vt.materialized_count += 1;
+    vt.materialized_bytes = vt.materialized_bytes.saturating_add(len);
+    let buf_id = vt.next_buf_id;
+    vt.next_buf_id += 1;
+    vt.materialized_bufs.insert(buf_id, bytes);
+    buf_id
+}
+
+pub fn a2x_view_buf_at(buf: i32, i: i32) -> i32 {
+    let Ok(idx) = usize::try_from(i) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    let vt = view_table().lock().unwrap();
+    let Some(b) = vt.materialized_bufs.get(&buf) else {
+        a2x_sched_fail("view.unknown-buf");
+    };
+    let Some(byte) = b.get(idx) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    *byte as i32
+}
+
+pub fn a2x_view_buf_free(buf: i32) -> i32 {
+    let mut vt = view_table().lock().unwrap();
+    if vt.materialized_bufs.remove(&buf).is_none() {
+        a2x_sched_fail("view.unknown-buf");
+    }
+    0
+}
+
+pub fn a2x_view_close(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    match a2x_view_close_raw(vid) {
+        Ok(()) => 0,
+        Err(code) => a2x_sched_fail(code),
     }
 }

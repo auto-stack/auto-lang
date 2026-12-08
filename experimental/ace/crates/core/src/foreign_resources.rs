@@ -882,4 +882,23 @@ mod tests {
         assert_eq!(s.params, vec![VT::I32]);
         assert_eq!(s.result, VT::I32);
     }
+
+    #[test]
+    fn event_view_types_as_deferred_handle() {
+        let mut d = decl(
+            vec![ResKind::I32],
+            ResourceForm::Pure { ret: ResOut::I32 },
+            false,
+            false,
+        );
+        d.function.completion = Some(ace_foreign_contract::Completion::EventView);
+        let mut fns = Vec::new();
+        let s = source_sig(&d, &[], &mut fns).unwrap();
+        let sr = source_sig_readonly(&d, &[], &fns).unwrap();
+        assert_eq!(s, sr);
+        match s.result {
+            VT::Deferred(idx) => assert_eq!(fns[idx].result, VT::I32),
+            other => panic!("expected Deferred(() -> I32), got {other:?}"),
+        }
+    }
 }

@@ -49,6 +49,7 @@ pub mod port;
 pub mod py_ops;
 pub mod resource;
 pub mod typed;
+pub mod view;
 pub mod work;
 
 pub use facts::{
@@ -62,6 +63,11 @@ pub use resource::{
     RESOURCE_SIG_FORMAT,
 };
 pub use typed::{TotalityEvidence, TypedBodyFamily, TypedDecl, TypedDecls, TYPED_DECLS_FORMAT};
+pub use view::{
+    check_index_bounds, check_residency_budget, check_slice_bounds, check_view_access, ForeignView,
+    ViewEvent, ViewReleaseFn, ViewReleaseReason, ViewResidencyBudget, DEFAULT_MAX_LIVE_VIEWS,
+    DEFAULT_MAX_VIEW_RESIDENT_BYTES, VIEW_FORMAT,
+};
 
 /// blake3, hex-encoded — the digest form shared with the 797 probe's
 /// semref/descriptor fingerprints (same 64-char shape).

@@ -28214,8 +28214,14 @@ impl<'a, 's> FnResolver<'a, 's> {
             // PLAN-1078: the Auto face admits the same platform reserved
             // names (authority still checked at the runtime admission layer).
             || self.profile == SourceProfile::Auto
+            // PLAN-1007 T-C03: scheduler face admits `platform.view` ops on
+            // opaque view handles returned by completion-event ports.
+            || self.profile == SourceProfile::Scheduler
         {
-            if let Some(op) = super::platform_io::lookup_callee(&callee.name) {
+            if let Some(op) = super::platform_io::lookup_callee(&callee.name).filter(|op| {
+                self.profile != SourceProfile::Scheduler
+                    || op.capability == super::platform_io::CAP_VIEW
+            }) {
                 if rargs.len() != op.params.len() || rargs.iter().any(|a| a.name.is_some()) {
                     self.bind_err(
                         "source.platform-argument",

@@ -93,6 +93,9 @@ pub enum RustCompletion {
     Event,
     /// An event job whose awaited value is `unit` (`ret=unit`).
     EventUnit,
+    /// PLAN-1007 C03: an event job whose awaited value is a read-only
+    /// `ForeignView` handle (`ret=view`).
+    EventView,
 }
 
 impl RustCompletion {
@@ -285,10 +288,10 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
         let completion = match a.form.as_str() {
             "complete_sync" => Some(RustCompletion::Sync),
             "complete_async" => Some(RustCompletion::Async),
-            "complete_event" => Some(if a.ret.as_deref() == Some("unit") {
-                RustCompletion::EventUnit
-            } else {
-                RustCompletion::Event
+            "complete_event" => Some(match a.ret.as_deref() {
+                Some("unit") => RustCompletion::EventUnit,
+                Some("view") => RustCompletion::EventView,
+                _ => RustCompletion::Event,
             }),
             _ => None,
         };
@@ -312,7 +315,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             .count();
         if matches!(
             completion,
-            Some(RustCompletion::Event | RustCompletion::EventUnit)
+            Some(RustCompletion::Event | RustCompletion::EventUnit | RustCompletion::EventView)
         ) {
             let source_args = &params[params.len().min(2)..];
             let shape_ok = params.first() == Some(&RustParam::EventCtx)
@@ -346,7 +349,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             ("pure", Some("i32"), "i32") => RustFnForm::PureI32,
             ("pure", Some("bool"), "bool") => RustFnForm::PureBool,
             ("complete_sync" | "complete_async" | "complete_event", None, "i32")
-            | ("complete_event", Some("unit"), "i32") => RustFnForm::PureI32,
+            | ("complete_event", Some("unit" | "view"), "i32") => RustFnForm::PureI32,
             ("fallible", None, "Option<i32>") => RustFnForm::FallibleI32 { errors: a.errors },
             (form, want, got) => {
                 return Err(err(
@@ -564,12 +567,12 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
         form.as_str(),
         "complete_sync" | "complete_async" | "complete_event"
     ) {
-        // An event start may declare `ret=unit`: the job only reports that
-        // it happened, the wait yields no value. The start status stays i32.
-        let event_unit = form == "complete_event" && ret.as_deref() == Some("unit");
+        // An event start may declare `ret=unit` (no awaited value) or
+        // `ret=view` (awaited `ForeignView` handle). The start status stays i32.
+        let event_ret = form == "complete_event" && matches!(ret.as_deref(), Some("unit" | "view"));
         if owned_type.is_some()
             || frame.is_some()
-            || (ret.is_some() && !event_unit)
+            || (ret.is_some() && !event_ret)
             || !errors.is_empty()
         {
             return Err(err(
@@ -980,7 +983,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
     for f in &manifest.functions {
         if matches!(
             f.completion,
-            Some(RustCompletion::Event | RustCompletion::EventUnit)
+            Some(RustCompletion::Event | RustCompletion::EventUnit | RustCompletion::EventView)
         ) {
             emit_event_fn(&mut out, f);
             continue;
@@ -1361,6 +1364,9 @@ pub fn to_manual_manifest_for_target(
                 Some(RustCompletion::Event) => Some(ace_foreign_contract::Completion::Event),
                 Some(RustCompletion::EventUnit) => {
                     Some(ace_foreign_contract::Completion::EventUnit)
+                }
+                Some(RustCompletion::EventView) => {
+                    Some(ace_foreign_contract::Completion::EventView)
                 }
                 _ => None,
             },
@@ -2018,5 +2024,30 @@ mod p1007_event_unit_tests {
         ))
         .unwrap_err();
         assert_eq!(sync.code, "rust-import.completion");
+    }
+
+    #[test]
+    fn view_event_imports_with_start_status_and_event_view_completion() {
+        let source = src(
+            " ret=view",
+            "pub fn start(_ctx: i64, _port: u64, topic: i32) -> i32 { 0 }",
+        );
+        let m = import(&source).expect("imports");
+        assert_eq!(m.functions[0].completion, Some(RustCompletion::EventView));
+        let shim = generate_shim(&m);
+        assert!(shim.contains("Ok(status) => status,"), "{shim}");
+        assert!(shim.contains("start(ctx, port, a0)"), "{shim}");
+        let manual = to_manual_manifest(
+            &m,
+            "p1007-review/1",
+            &provider_digest(&source),
+            &shim_digest(&shim),
+        )
+        .expect("manual manifest");
+        let fact = &manual.facts.functions[0];
+        assert_eq!(
+            fact.completion,
+            Some(ace_foreign_contract::Completion::EventView)
+        );
     }
 }
