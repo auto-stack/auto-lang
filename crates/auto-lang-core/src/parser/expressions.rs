@@ -336,25 +336,14 @@ impl<'a> Parser<'a> {
             .into());
         }
 
-        let known_field = match &receiver {
-            Expr::Ident(name) => self.infer_ctx.literal_object_has_field(name, "wait"),
-            Expr::Object(pairs) => pairs.iter().any(|pair| pair.key.name() == Some("wait")),
-            _ => false,
-        };
-        let field = Expr::Dot(Box::new(receiver), "wait".into());
-        if known_field
-            || !matches!(
-                crate::infer::infer_expr(&mut self.infer_ctx, &field),
-                Type::Unknown
-            )
+        let field = Name::from("wait");
+        if crate::infer::expr::contextual_field_type(&mut self.infer_ctx, &receiver, &field)
+            .is_some()
         {
-            return Ok(field);
+            return Ok(Expr::Dot(Box::new(receiver), field));
         }
-        let Expr::Dot(receiver, _) = field else {
-            unreachable!()
-        };
         Ok(Expr::Await {
-            expr: receiver,
+            expr: Box::new(receiver),
             property: true,
         })
     }
@@ -1149,7 +1138,7 @@ impl<'a> Parser<'a> {
                     match op {
                         Op::Asn => {
                             if let Expr::Ident(name) = &lhs {
-                                self.infer_ctx.retain_literal_object_fields(name, &rhs);
+                                self.infer_ctx.retain_known_object_fields(name, &rhs);
                             }
                             lhs = Expr::Bina(Box::new(lhs), op, Box::new(rhs));
                         }

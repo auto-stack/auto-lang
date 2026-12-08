@@ -50,9 +50,9 @@ pub struct InferenceContext {
     /// 最内层作用域在最后
     pub scopes: Vec<HashMap<Name, Type>>,
 
-    // Object literals have no structural Type yet. Keep the named fields
-    // that each binding is known to have for contextual property lookup.
-    literal_object_fields: HashMap<(usize, Name), Vec<Name>>,
+    // Keep fields from record literals and constructors for contextual
+    // property lookup, separate from the binding's inferred type.
+    known_object_fields: HashMap<(usize, Name), Vec<(Name, Type)>>,
 
     /// Plan 514 W1（447-① 债①）：具名 fn 体作用域的索引栈（scopes 下标）。
     /// 嵌套具名 fn 不捕获外层 fn 局部（Rust 嵌套 fn 语义）；此前 lookup_type
@@ -92,7 +92,7 @@ impl InferenceContext {
             type_env: HashMap::new(),
             constraints: Vec::new(),
             scopes: Vec::new(),
-            literal_object_fields: HashMap::new(),
+            known_object_fields: HashMap::new(),
             fn_scope_idxs: Vec::new(),
             current_ret: None,
             database: std::sync::Arc::new(std::sync::RwLock::new(Database::new())),
@@ -111,7 +111,7 @@ impl InferenceContext {
             type_env: HashMap::new(),
             constraints: Vec::new(),
             scopes: Vec::new(),
-            literal_object_fields: HashMap::new(),
+            known_object_fields: HashMap::new(),
             fn_scope_idxs: Vec::new(),
             current_ret: None,
             database,
@@ -130,7 +130,7 @@ impl InferenceContext {
             type_env: HashMap::new(),
             constraints: Vec::new(),
             scopes: Vec::new(),
-            literal_object_fields: HashMap::new(),
+            known_object_fields: HashMap::new(),
             fn_scope_idxs: Vec::new(),
             current_ret: None,
             database: std::sync::Arc::new(std::sync::RwLock::new(Database::new())),
@@ -180,7 +180,7 @@ impl InferenceContext {
     /// * `name` - 变量名
     /// * `ty` - 变量类型
     pub fn bind_var(&mut self, name: Name, ty: Type) {
-        self.literal_object_fields
+        self.known_object_fields
             .remove(&(self.scopes.len(), name.clone()));
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name, ty);
@@ -191,31 +191,50 @@ impl InferenceContext {
 
     pub(crate) fn bind_store(&mut self, name: Name, store: &Store) {
         let fields = match (&store.kind, &store.expr) {
-            (StoreKind::Let | StoreKind::Const | StoreKind::Var, Expr::Object(pairs)) => Some(
-                pairs
-                    .iter()
-                    .filter_map(|pair| pair.key.name().map(Name::from))
-                    .collect(),
-            ),
             (StoreKind::Let | StoreKind::Const, Expr::Ident(source)) => {
-                self.literal_object_fields(source).map(<[Name]>::to_vec)
+                self.object_fields_for_binding(source).map(<[(Name, Type)]>::to_vec)
+            }
+            (StoreKind::Let | StoreKind::Const | StoreKind::Var, expr) => {
+                Self::direct_object_fields(expr)
             }
             _ => None,
         };
         self.bind_var(name.clone(), store.ty.clone());
         if let Some(fields) = fields {
-            self.literal_object_fields
+            self.known_object_fields
                 .insert((self.scopes.len(), name), fields);
         }
     }
 
-    pub(crate) fn literal_object_has_field(&self, name: &Name, field: &str) -> bool {
-        self.literal_object_fields(name)
-            .is_some_and(|fields| fields.iter().any(|name| name.as_str() == field))
+    fn direct_object_fields(expr: &Expr) -> Option<Vec<(Name, Type)>> {
+        match expr {
+            Expr::Object(pairs) => Some(
+                pairs
+                    .iter()
+                    .filter_map(|pair| pair.key.name().map(|name| (name.into(), Type::Unknown)))
+                    .collect(),
+            ),
+            Expr::Node(node) => match &*node.typ.borrow() {
+                Type::User(decl) | Type::CStruct(decl) => Some(
+                    decl.members
+                        .iter()
+                        .map(|member| (member.name.clone(), member.ty.clone()))
+                        .collect(),
+                ),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
-    fn literal_object_fields(&self, name: &Name) -> Option<&[Name]> {
-        self.literal_object_fields
+    pub(crate) fn known_object_field(&self, name: &Name, field: &Name) -> Option<Type> {
+        self.object_fields_for_binding(name)?
+            .iter()
+            .find_map(|(name, ty)| (name == field).then(|| ty.clone()))
+    }
+
+    fn object_fields_for_binding(&self, name: &Name) -> Option<&[(Name, Type)]> {
+        self.known_object_fields
             .get(&(self.binding_scope(name), name.clone()))
             .map(Vec::as_slice)
     }
@@ -230,13 +249,26 @@ impl InferenceContext {
             .map_or(0, |(depth, _)| depth + 1)
     }
 
-    pub(crate) fn retain_literal_object_fields(&mut self, name: &Name, rhs: &Expr) {
+    pub(crate) fn retain_known_object_fields(&mut self, name: &Name, rhs: &Expr) {
         let key = (self.binding_scope(name), name.clone());
-        if let Some(fields) = self.literal_object_fields.get_mut(&key) {
-            if let Expr::Object(pairs) = rhs {
-                fields.retain(|field| pairs.iter().any(|pair| pair.key.name() == Some(field.as_str())));
+        if let Some(fields) = self.known_object_fields.get_mut(&key) {
+            if let Some(rhs_fields) = Self::direct_object_fields(rhs) {
+                fields.retain_mut(|(name, ty)| {
+                    let Some((_, rhs_ty)) = rhs_fields.iter().find(|(field, _)| field == name)
+                    else {
+                        return false;
+                    };
+                    if !matches!(
+                        (&*ty, rhs_ty),
+                        (Type::User(left), Type::User(right))
+                            | (Type::CStruct(left), Type::CStruct(right)) if left.name == right.name
+                    ) {
+                        *ty = Type::Unknown;
+                    }
+                    true
+                });
             } else {
-                self.literal_object_fields.remove(&key);
+                self.known_object_fields.remove(&key);
             }
         }
     }
@@ -384,7 +416,7 @@ impl InferenceContext {
     /// 调用此函数前应该确保有作用域可弹出，否则会 panic。
     pub fn pop_scope(&mut self) {
         let depth = self.scopes.len();
-        self.literal_object_fields
+        self.known_object_fields
             .retain(|(scope, _), _| *scope != depth);
         self.scopes.pop().expect("No scope to pop");
     }
@@ -602,7 +634,7 @@ impl InferenceContext {
         self.type_env.clear();
         self.constraints.clear();
         self.scopes.clear();
-        self.literal_object_fields.clear();
+        self.known_object_fields.clear();
         self.current_ret = None;
         self.errors.clear();
         self.warnings.clear();
