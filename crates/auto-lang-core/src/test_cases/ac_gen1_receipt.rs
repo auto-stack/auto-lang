@@ -271,13 +271,17 @@ impl ClReceipt {
         for (name, digest) in [
             ("tools", &self.tool_identity.tools_manifest_blake3),
             ("compile", &self.tool_identity.compile_manifest_blake3),
-            ("driver", &self.tool_identity.driver_manifest_blake3),
         ] {
             if !is_sha256(digest) {
                 errors.push(format!(
                     "receipt {name} manifest digest is not a 64-hex identity"
                 ));
             }
+        }
+        if (self.generation == "gen1" || !self.tool_identity.driver_manifest_blake3.is_empty())
+            && !is_sha256(&self.tool_identity.driver_manifest_blake3)
+        {
+            errors.push("receipt driver manifest digest is not a 64-hex identity".into());
         }
         if self.rows_total != self.rows.len() {
             errors.push(format!(

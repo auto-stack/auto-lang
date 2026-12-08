@@ -2917,6 +2917,19 @@ mod tests {
                 }
             }
         }
+        let driver_manifest_blake3 = if generation != "gen1" {
+            if let Some(boot_dir) = std::env::var_os("AAC1054_CL_BOOT_DIR").map(PathBuf::from) {
+                assert!(
+                    boot_dir.is_absolute(),
+                    "AAC1054_CL_BOOT_DIR must be absolute"
+                );
+                manifest_blake3(&boot_dir, &format!("{generation}.manifest"))
+            } else {
+                manifest_blake3(&prep, "driver.manifest")
+            }
+        } else {
+            manifest_blake3(&prep, "driver.manifest")
+        };
         let mut receipt = ClReceipt {
             schema: CL_RECEIPT_SCHEMA.into(),
             generation: generation.into(),
@@ -2926,7 +2939,7 @@ mod tests {
                 gen1_dir: prep.display().to_string(),
                 tools_manifest_blake3: manifest_blake3(&prep, "tools.manifest"),
                 compile_manifest_blake3: manifest_blake3(&prep, "compile.manifest"),
-                driver_manifest_blake3: manifest_blake3(&prep, "driver.manifest"),
+                driver_manifest_blake3,
             },
             rows_total: 0,
             denominator: 0,
