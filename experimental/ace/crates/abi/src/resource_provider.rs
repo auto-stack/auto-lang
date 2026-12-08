@@ -70,6 +70,7 @@ fn resource_fn(
             typed_peer: false,
             wide_scalars: false,
             owned_bytes: false,
+            repr_c: false,
         }),
     }
 }

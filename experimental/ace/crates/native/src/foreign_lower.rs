@@ -183,9 +183,29 @@ pub fn resource_signature_with(
     res: &ace_foreign_contract::resource::ResourceSig,
     conv: CallConv,
 ) -> Result<Signature, String> {
-    use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+    use ace_foreign_contract::resource::{
+        win64_is_register_sized, ResKind, ResOut, ResourceForm,
+    };
     res.validate()?;
     let mut signature = Signature::new(conv);
+    let win64_reg_ty = |sz: u32| -> types::Type {
+        match sz {
+            1 => types::I8,
+            2 => types::I16,
+            4 => types::I32,
+            8 => types::I64,
+            _ => unreachable!("win64_is_register_sized covers 1|2|4|8"),
+        }
+    };
+    if let ResourceForm::Pure {
+        ret: ResOut::RecVal(def),
+    } = &res.form
+    {
+        let layout = def.layout()?;
+        if !win64_is_register_sized(layout.size) {
+            signature.params.push(AbiParam::new(types::I64));
+        }
+    }
     if let ResourceForm::Fallible { ctx: Some(_), .. } = res.form {
         signature.params.push(AbiParam::new(types::I64));
     }
@@ -199,8 +219,16 @@ pub fn resource_signature_with(
                 signature.params.push(AbiParam::new(types::I64));
                 signature.params.push(AbiParam::new(types::I64));
             }
-            ResKind::Rec { .. } | ResKind::Handle { .. } => {
+            ResKind::Rec { .. } | ResKind::RecPtr { .. } | ResKind::Handle { .. } => {
                 signature.params.push(AbiParam::new(types::I64))
+            }
+            ResKind::RecVal(def) => {
+                let sz = def.layout()?.size;
+                if win64_is_register_sized(sz) {
+                    signature.params.push(AbiParam::new(win64_reg_ty(sz)));
+                } else {
+                    signature.params.push(AbiParam::new(types::I64));
+                }
             }
             // PLAN-939 S07 typed-peer wide lanes (real physical forms:
             // element view = ptr + u64 element count; bare wide i64).
@@ -209,7 +237,9 @@ pub fn resource_signature_with(
                 signature.params.push(AbiParam::new(types::I64));
             }
             ResKind::I64 | ResKind::U64 => signature.params.push(AbiParam::new(types::I64)),
-            ResKind::U32 | ResKind::Char => signature.params.push(AbiParam::new(types::I32)),
+            ResKind::U32 | ResKind::Char | ResKind::CEnum(_) => {
+                signature.params.push(AbiParam::new(types::I32))
+            }
             ResKind::F32 => signature.params.push(AbiParam::new(types::F32)),
             ResKind::F64 => signature.params.push(AbiParam::new(types::F64)),
             ResKind::Callback { .. } => signature.params.push(AbiParam::new(types::I64)),
@@ -221,14 +251,25 @@ pub fn resource_signature_with(
             ResOut::OwnedStr | ResOut::OwnedBytes => {
                 signature.params.push(AbiParam::new(types::I64));
             }
+            ResOut::RecVal(def) => {
+                let sz = def.layout()?.size;
+                let rty = if win64_is_register_sized(sz) {
+                    win64_reg_ty(sz)
+                } else {
+                    types::I64
+                };
+                signature.returns.push(AbiParam::new(rty));
+            }
             other => {
                 signature.returns.push(AbiParam::new(match other {
-                    ResOut::I32 | ResOut::U32 | ResOut::Char => types::I32,
+                    ResOut::I32 | ResOut::U32 | ResOut::Char | ResOut::CEnum(_) => types::I32,
                     ResOut::Bool => types::I8,
                     ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => types::I64,
                     ResOut::F32 => types::F32,
                     ResOut::F64 => types::F64,
-                    ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => unreachable!(),
+                    ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes | ResOut::RecVal(_) => {
+                        unreachable!()
+                    }
                 }));
             }
         },

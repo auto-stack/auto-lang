@@ -269,6 +269,24 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                 };
                 all.push((format!("p{i}_{tag}_{rec}"), PhysLane::I64, SlotBank::Gp));
             }
+            ResKind::RecVal(def) => {
+                all.push((format!("p{i}_val_{}", def.name), PhysLane::I64, SlotBank::Gp));
+            }
+            ResKind::RecPtr { def, role } => {
+                let tag = match role {
+                    ViewRole::Out => "out",
+                    _ => "view",
+                };
+                all.push((format!("p{i}_{tag}_{}", def.name), PhysLane::I64, SlotBank::Gp));
+            }
+            ResKind::CEnum(def) => {
+                let lane = if def.unsigned {
+                    PhysLane::U32
+                } else {
+                    PhysLane::I32
+                };
+                all.push((format!("p{i}_enum_{}", def.name), lane, SlotBank::Gp));
+            }
             ResKind::Handle { .. } => all.push((format!("p{i}_h"), PhysLane::I64, SlotBank::Gp)),
             ResKind::Callback { .. } => all.push((format!("p{i}_fn"), PhysLane::I64, SlotBank::Gp)),
         }
@@ -281,6 +299,11 @@ fn project_resource(res: &crate::resource::ResourceSig) -> Result<PhysForm, Stri
                 crate::resource::ResOut::OwnedStr | crate::resource::ResOut::OwnedBytes
             ) {
                 all.push(("out0_buf".into(), PhysLane::I64, SlotBank::Gp));
+            } else if let crate::resource::ResOut::RecVal(def) = ret {
+                let sz = def.layout()?.size;
+                if !crate::resource::win64_is_register_sized(sz) {
+                    all.insert(0, ("sret0_ptr".into(), PhysLane::I64, SlotBank::Gp));
+                }
             }
             Ok(PhysForm::Pure {
                 params: classify(&all),
@@ -316,6 +339,24 @@ fn resource_ret_lane(ret: &crate::resource::ResOut) -> PhysRet {
         ResOut::F32 => PhysRet::Xmm0F32,
         ResOut::F64 => PhysRet::Xmm0F64,
         ResOut::Char => PhysRet::RaxCharU32,
+        ResOut::CEnum(e) => {
+            if e.unsigned {
+                PhysRet::RaxU32
+            } else {
+                PhysRet::RaxI32
+            }
+        }
+        ResOut::RecVal(def) => {
+            if def
+                .layout()
+                .map(|l| crate::resource::win64_is_register_sized(l.size))
+                .unwrap_or(false)
+            {
+                PhysRet::RaxU64
+            } else {
+                PhysRet::Void
+            }
+        }
         ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => PhysRet::Void,
     }
 }
@@ -326,9 +367,18 @@ fn resource_out_lane(out: &crate::resource::ResOut) -> PhysLane {
         ResOut::I32 => PhysLane::I32,
         ResOut::Bool => PhysLane::BoolU8,
         ResOut::U32 => PhysLane::U32,
-        ResOut::I64 | ResOut::Handle { .. } | ResOut::OwnedStr | ResOut::OwnedBytes => {
-            PhysLane::I64
+        ResOut::CEnum(e) => {
+            if e.unsigned {
+                PhysLane::U32
+            } else {
+                PhysLane::I32
+            }
         }
+        ResOut::I64
+        | ResOut::Handle { .. }
+        | ResOut::OwnedStr
+        | ResOut::OwnedBytes
+        | ResOut::RecVal(_) => PhysLane::I64,
         ResOut::U64 => PhysLane::U64,
         ResOut::F32 => PhysLane::F32,
         ResOut::F64 => PhysLane::F64,

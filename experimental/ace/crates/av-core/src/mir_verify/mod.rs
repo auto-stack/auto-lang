@@ -2993,7 +2993,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 }
                 if let Some(res) = declaration
                     .resource()
-                    .filter(|r| r.wide_scalars || r.owned_bytes)
+                    .filter(|r| r.wide_scalars || r.owned_bytes || r.repr_c)
                 {
                     for (arg, param) in args.iter().zip(res_params) {
                         let ty = slot_ty_of(f, *arg, sp, "foreign arg")?;
@@ -3021,6 +3021,16 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             ResKind::Rec { .. } => {
                                 matches!(mt, Some(MirType::Record(_) | MirType::RecordView(_)))
                             }
+                            ResKind::RecVal(_) | ResKind::RecPtr { .. } if res.repr_c => {
+                                matches!(mt, Some(MirType::Record(_) | MirType::RecordView(_)))
+                            }
+                            ResKind::CEnum(def) if res.repr_c => {
+                                if def.unsigned {
+                                    matches!(mt, Some(MirType::U32))
+                                } else {
+                                    matches!(mt, Some(MirType::I32))
+                                }
+                            }
                             ResKind::Callback { .. } => matches!(mt, Some(MirType::Closure(_))),
                             ResKind::BufViewI64
                             | ResKind::ViewBytes
@@ -3029,7 +3039,10 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             | ResKind::U64
                             | ResKind::F32
                             | ResKind::F64
-                            | ResKind::Char => false,
+                            | ResKind::Char
+                            | ResKind::RecVal(_)
+                            | ResKind::RecPtr { .. }
+                            | ResKind::CEnum(_) => false,
                         };
                         if !ok {
                             return Err(err(
@@ -3057,6 +3070,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             Some(MirType::List(list_ref))
                                 if self.module.types.get(list_ref.elem as usize) == Some(&MirType::U8)
                         ),
+                        SRK::RecVal => matches!(dst_mt, Some(MirType::Record(_))),
                     };
                     if !dst_ok {
                         return Err(err(

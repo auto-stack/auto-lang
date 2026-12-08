@@ -1445,7 +1445,7 @@ fn emit_unit_coff_mode(
                 });
                 let has_owned_bytes = declaration
                     .resource()
-                    .is_some_and(|r| r.wide_scalars || r.owned_bytes);
+                    .is_some_and(|r| r.wide_scalars || r.owned_bytes || r.repr_c);
                 if matches!(
                     declaration.function.form,
                     ace_foreign_contract::FnForm::Fallible { .. }

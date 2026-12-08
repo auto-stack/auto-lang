@@ -101,6 +101,8 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
             ResOut::F64 => "double".to_string(),
             ResOut::Char => "uint32_t".to_string(),
             ResOut::Void | ResOut::OwnedStr | ResOut::OwnedBytes => "void".to_string(),
+            ResOut::RecVal(def) => def.name.clone(),
+            ResOut::CEnum(def) => def.name.clone(),
         },
         ResourceForm::Fallible { .. } => "int32_t".to_string(),
     };
@@ -153,6 +155,12 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
                 push(&mut out, "uint64_t");
             }
             ResKind::Callback { .. } => push(&mut out, "long long (*cb)(long long, long long)"),
+            ResKind::RecVal(def) => push(&mut out, &def.name),
+            ResKind::CEnum(def) => push(&mut out, &def.name),
+            ResKind::RecPtr { def, role } => match role {
+                ViewRole::Const => push(&mut out, &format!("const {} *", def.name)),
+                ViewRole::Mut | ViewRole::Out => push(&mut out, &format!("{} *", def.name)),
+            },
         }
     }
     if let ResourceForm::Fallible {
@@ -160,16 +168,18 @@ pub fn resource_prototype(declaration: &SourceDecl) -> String {
     } = &res.form
     {
         let c = match lane {
-            ResOut::I32 => "int32_t *",
-            ResOut::U32 | ResOut::Char => "uint32_t *",
-            ResOut::Bool => "uint8_t *",
-            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => "long long *",
-            ResOut::F32 => "float *",
-            ResOut::F64 => "double *",
-            ResOut::OwnedStr | ResOut::OwnedBytes => "void *",
-            ResOut::Void => unreachable!("fallible out validated non-void"),
+            ResOut::I32 => "int32_t *".to_string(),
+            ResOut::U32 | ResOut::Char => "uint32_t *".to_string(),
+            ResOut::Bool => "uint8_t *".to_string(),
+            ResOut::I64 | ResOut::U64 | ResOut::Handle { .. } => "long long *".to_string(),
+            ResOut::F32 => "float *".to_string(),
+            ResOut::F64 => "double *".to_string(),
+            ResOut::OwnedStr | ResOut::OwnedBytes => "void *".to_string(),
+            ResOut::Void => unreachable!("Fallible out is Never Void"),
+            ResOut::RecVal(def) => format!("{} *", def.name),
+            ResOut::CEnum(def) => format!("{} *", def.name),
         };
-        push(&mut out, c);
+        push(&mut out, &c);
     }
     out.push_str(");");
     out

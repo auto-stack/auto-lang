@@ -4424,6 +4424,139 @@ fn record_set_val(root: &Value, path: &[u16], val: Value) -> Option<Value> {
     )))
 }
 
+fn av_field_to_cval(
+    ty: &ace_foreign_contract::resource::CFieldType,
+    val: &Value,
+) -> Result<crate::foreign_exec::CVal, ExecOutcome> {
+    use crate::foreign_exec::CVal;
+    use ace_foreign_contract::resource::CFieldType;
+    match (ty, val) {
+        (CFieldType::I8, Value::I8(n)) => Ok(CVal::I8(*n)),
+        (CFieldType::U8, Value::U8(n)) => Ok(CVal::U8(*n)),
+        (CFieldType::I32, Value::I32(n)) => Ok(CVal::I32(*n)),
+        (CFieldType::U32, Value::U32(n)) => Ok(CVal::U32(*n)),
+        (CFieldType::I64, Value::I64(n)) => Ok(CVal::I64(*n)),
+        (CFieldType::U64, Value::U64(n)) => Ok(CVal::U64(*n)),
+        (CFieldType::F32, Value::F32(f)) => Ok(CVal::F32(*f)),
+        (CFieldType::F64, Value::F64(f)) => Ok(CVal::F64(*f)),
+        (CFieldType::Bool, Value::Bool(b)) => Ok(CVal::Bool(*b)),
+        (CFieldType::Char, Value::Char(c)) => Ok(CVal::Char(*c)),
+        (CFieldType::CEnum { unsigned: false, .. }, Value::I32(n)) => Ok(CVal::I32(*n)),
+        (CFieldType::CEnum { unsigned: true, .. }, Value::U32(n)) => Ok(CVal::U32(*n)),
+        (CFieldType::Struct(sub), _) => av_record_to_cval(sub, val),
+        (CFieldType::Array { elem, .. }, Value::List(h)) => {
+            let b = h.rc.borrow();
+            let mut items = Vec::with_capacity(b.elems.len());
+            for el in &b.elems {
+                items.push(av_field_to_cval(elem, el)?);
+            }
+            Ok(CVal::Array(items))
+        }
+        _ => Err(ExecOutcome::Infra(format!(
+            "foreign.lane: expected {} field value, got {}",
+            ty.spell(),
+            val.type_name()
+        ))),
+    }
+}
+
+fn av_record_to_cval(
+    def: &ace_foreign_contract::resource::CStructDef,
+    val: &Value,
+) -> Result<crate::foreign_exec::CVal, ExecOutcome> {
+    let Value::Record(rec) = val else {
+        return Err(ExecOutcome::Infra(format!(
+            "foreign.lane: expected record `{}`, got {}",
+            def.name,
+            val.type_name()
+        )));
+    };
+    if rec.fields.len() != def.fields.len() {
+        return Err(ExecOutcome::Infra(format!(
+            "foreign.lane: record `{}` has {} fields, expected {}",
+            def.name,
+            rec.fields.len(),
+            def.fields.len()
+        )));
+    }
+    let mut out = Vec::with_capacity(def.fields.len());
+    for ((_, fty), fval) in def.fields.iter().zip(&rec.fields) {
+        out.push(av_field_to_cval(fty, fval)?);
+    }
+    Ok(crate::foreign_exec::CVal::Struct(out))
+}
+
+fn cval_to_av_value(
+    v: &dyn ModuleView,
+    func_idx: u32,
+    mir_ty: u32,
+    cval: &crate::foreign_exec::CVal,
+    st: &mut LoopState,
+) -> Result<Value, ExecOutcome> {
+    use crate::foreign_exec::CVal;
+    match cval {
+        CVal::I8(n) => Ok(Value::I8(*n)),
+        CVal::U8(n) => Ok(Value::U8(*n)),
+        CVal::I32(n) => Ok(Value::I32(*n)),
+        CVal::U32(n) => Ok(Value::U32(*n)),
+        CVal::I64(n) => Ok(Value::I64(*n)),
+        CVal::U64(n) => Ok(Value::U64(*n)),
+        CVal::F32(f) => Ok(Value::F32(*f)),
+        CVal::F64(f) => Ok(Value::F64(*f)),
+        CVal::Bool(b) => Ok(Value::Bool(*b)),
+        CVal::Char(c) => Ok(Value::Char(*c)),
+        CVal::Struct(items) => {
+            let field_tys: Vec<u32> = match v.mir_type_of(func_idx, mir_ty) {
+                Some(MirType::Record(r) | MirType::RecordView(r)) => {
+                    r.fields.iter().map(|fd| fd.ty).collect()
+                }
+                _ => {
+                    return Err(ExecOutcome::Infra(format!(
+                        "foreign.lane: MIR type {} is not a record for CStruct unpack",
+                        mir_ty
+                    )))
+                }
+            };
+            if field_tys.len() != items.len() {
+                return Err(ExecOutcome::Infra(format!(
+                    "foreign.lane: record field count {} != unpacked count {}",
+                    field_tys.len(),
+                    items.len()
+                )));
+            }
+            let mut fields = Vec::with_capacity(items.len());
+            for (fty, item) in field_tys.into_iter().zip(items) {
+                fields.push(cval_to_av_value(v, func_idx, fty, item, st)?);
+            }
+            Ok(Value::Record(std::rc::Rc::new(
+                crate::contract::RecordValue { ty: mir_ty, fields },
+            )))
+        }
+        CVal::Array(items) => {
+            let elem_ty = match v.mir_type_of(func_idx, mir_ty) {
+                Some(MirType::List(lref)) => lref.elem,
+                _ => {
+                    return Err(ExecOutcome::Infra(format!(
+                        "foreign.lane: MIR type {} is not a list for C array unpack",
+                        mir_ty
+                    )))
+                }
+            };
+            let mut elems = Vec::with_capacity(items.len());
+            for item in items {
+                elems.push(cval_to_av_value(v, func_idx, elem_ty, item, st)?);
+            }
+            let cap = elems.len();
+            let handle = st.arena.try_alloc_list(elems, cap).map_err(|attempt| {
+                ExecOutcome::Infra(format!(
+                    "fault-injected at owned allocation attempt #{attempt}"
+                ))
+            })?;
+            Ok(Value::List(handle))
+        }
+    }
+}
+
 fn has_invoke_handler(v: &dyn ModuleView, st: &LoopState) -> bool {
     st.frames.iter().rev().any(|frame| {
         v.fn_at(frame.func)
@@ -5183,6 +5316,7 @@ fn dispatch_with_host<V: ModuleView>(
                         });
                     }
                     let frame = st.frames.last().expect("frame");
+                    let mut dynamic_mut_updates: Vec<(usize, crate::foreign_exec::CVal)> = Vec::new();
                     let dispatched = match callable {
                         Some(crate::foreign_exec::ForeignCallable::Completion { .. }) => {
                             let &[input] = args.as_slice() else {
@@ -5335,6 +5469,9 @@ fn dispatch_with_host<V: ModuleView>(
                                 View(ForeignView<'a>),
                                 Bytes(Vec<u8>),
                                 OutBytes(i32),
+                                RecVal(crate::foreign_exec::CVal),
+                                RecPtr(Option<crate::foreign_exec::CVal>),
+                                CEnum(u32),
                             }
                             let mut held = Vec::with_capacity(args.len());
                             for (param, slot) in sig.params.iter().zip(args.iter()) {
@@ -5451,6 +5588,35 @@ fn dispatch_with_host<V: ModuleView>(
                                             )))
                                         }
                                     },
+                                    ResKind::RecVal(def) if sig.repr_c => {
+                                        match av_record_to_cval(def, val) {
+                                            Ok(cv) => held.push(SlotArg::RecVal(cv)),
+                                            Err(out) => return Some(out),
+                                        }
+                                    }
+                                    ResKind::RecPtr { def, role } if sig.repr_c => {
+                                        if *role == ace_foreign_contract::resource::ViewRole::Out {
+                                            held.push(SlotArg::RecPtr(None));
+                                        } else {
+                                            match av_record_to_cval(def, val) {
+                                                Ok(cv) => held.push(SlotArg::RecPtr(Some(cv))),
+                                                Err(out) => return Some(out),
+                                            }
+                                        }
+                                    }
+                                    ResKind::CEnum(def) if sig.repr_c => match (def.unsigned, val) {
+                                        (true, Value::U32(n)) => held.push(SlotArg::CEnum(*n)),
+                                        (false, Value::I32(n)) => {
+                                            held.push(SlotArg::CEnum(*n as u32))
+                                        }
+                                        (_, other) => {
+                                            return Some(ExecOutcome::Infra(format!(
+                                                "foreign.lane: expected {} enum integer, got {}",
+                                                if def.unsigned { "U32" } else { "I32" },
+                                                other.type_name()
+                                            )))
+                                        }
+                                    },
                                     other => {
                                         return Some(ExecOutcome::Infra(format!(
                                             "foreign.lane: unsupported dynamic param {}",
@@ -5473,9 +5639,18 @@ fn dispatch_with_host<V: ModuleView>(
                                     SlotArg::View(v) => DynamicArg::ViewText(v.bytes()),
                                     SlotArg::Bytes(b) => DynamicArg::ViewBytes(b.as_slice()),
                                     SlotArg::OutBytes(id) => DynamicArg::OutBytes(*id),
+                                    SlotArg::RecVal(cv) => DynamicArg::RecVal(cv),
+                                    SlotArg::RecPtr(opt_cv) => DynamicArg::RecPtr(opt_cv.as_ref()),
+                                    SlotArg::CEnum(raw) => DynamicArg::CEnum(*raw),
                                 })
                                 .collect();
-                            table.dispatch_dynamic(declaration, &dyn_args, cancel)
+                            match table.dispatch_dynamic_with_muts(declaration, &dyn_args, cancel) {
+                                Ok((d, muts)) => {
+                                    dynamic_mut_updates = muts;
+                                    Ok(d)
+                                }
+                                Err(e) => Err(e),
+                            }
                         }
                         _ => {
                             let input = &frame.slots[args[0] as usize];
@@ -5502,7 +5677,43 @@ fn dispatch_with_host<V: ModuleView>(
                             table.dispatch_view_scalars(declaration, view.bytes(), &scalars)
                         }
                     };
+                    for (param_idx, updated_cval) in dynamic_mut_updates {
+                        let target_slot = args[param_idx] as usize;
+                        let target_ty = func.slots[target_slot].ty;
+                        let built = match cval_to_av_value(v, func_idx, target_ty, &updated_cval, st)
+                        {
+                            Ok(val) => val,
+                            Err(out) => return Some(out),
+                        };
+                        let mut visited = 0u64;
+                        let deep = built.deep_size(&mut visited) as usize;
+                        if let Err(out) = owned_alloc_precheck(st, deep, target_slot, limits) {
+                            return Some(out);
+                        }
+                        if let Err(out) = commit_slot_write(st, target_slot, built, limits) {
+                            return Some(out);
+                        }
+                    }
                     match dispatched {
+                        Ok(
+                            crate::foreign_exec::ForeignDispatch::PureRecVal(cval)
+                            | crate::foreign_exec::ForeignDispatch::FallibleRecVal(0, cval),
+                        ) => {
+                            let dst_ty = func.slots[*dst as usize].ty;
+                            let built = match cval_to_av_value(v, func_idx, dst_ty, &cval, st) {
+                                Ok(val) => val,
+                                Err(out) => return Some(out),
+                            };
+                            let mut visited = 0u64;
+                            let deep = built.deep_size(&mut visited) as usize;
+                            if let Err(out) = owned_alloc_precheck(st, deep, *dst as usize, limits)
+                            {
+                                return Some(out);
+                            }
+                            if let Err(out) = commit_slot_write(st, *dst as usize, built, limits) {
+                                return Some(out);
+                            }
+                        }
                         Ok(crate::foreign_exec::ForeignDispatch::PureI32(n)) => {
                             if let Err(out) =
                                 commit_slot_write(st, *dst as usize, Value::I32(n), limits)
@@ -5587,7 +5798,8 @@ fn dispatch_with_host<V: ModuleView>(
                             crate::foreign_exec::ForeignDispatch::Fallible(_status, _)
                             | crate::foreign_exec::ForeignDispatch::FallibleWide(_status, _)
                             | crate::foreign_exec::ForeignDispatch::FallibleOwnedStr(_status, _)
-                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(_status, _),
+                            | crate::foreign_exec::ForeignDispatch::FallibleOwnedBytes(_status, _)
+                            | crate::foreign_exec::ForeignDispatch::FallibleRecVal(_status, _),
                         ) => {
                             // Structured failure: a checked guest failure
                             // for the named status (the error-model table

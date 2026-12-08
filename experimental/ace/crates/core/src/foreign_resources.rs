@@ -38,7 +38,7 @@
 use crate::hir;
 use crate::source::resolve::{ClosureFnType, ResolvedRecord, VT};
 use ace_foreign_contract::manual::{SourceDecl, SourceResultKind};
-use ace_foreign_contract::resource::{FieldKind, ResKind, ViewRole};
+use ace_foreign_contract::resource::{CFieldType, CStructDef, FieldKind, ResKind, ViewRole};
 
 /// Diagnostic code for resource-declaration/source mismatches.
 pub const CODE_RECORD: &str = "source.foreign.record";
@@ -144,8 +144,104 @@ fn lookup_u8_list(lists: &[VT]) -> Result<VT, (&'static str, String)> {
         ))
 }
 
+fn cfield_matches_vt(
+    ty: &CFieldType,
+    vt: VT,
+    records: &[ResolvedRecord],
+    lists: Option<&[VT]>,
+) -> Result<bool, (&'static str, String)> {
+    Ok(match ty {
+        CFieldType::I8 => vt == VT::I8,
+        CFieldType::U8 => vt == VT::U8,
+        CFieldType::I32 => vt == VT::I32,
+        CFieldType::U32 => vt == VT::U32,
+        CFieldType::I64 => vt == VT::I64,
+        CFieldType::U64 => vt == VT::U64,
+        CFieldType::F32 => vt == VT::F32,
+        CFieldType::F64 => vt == VT::F64,
+        CFieldType::Bool => vt == VT::Bool,
+        CFieldType::Char => vt == VT::Char,
+        CFieldType::CEnum { unsigned, .. } => {
+            if *unsigned {
+                vt == VT::U32
+            } else {
+                vt == VT::I32
+            }
+        }
+        CFieldType::Struct(sub) => {
+            let sub_idx = cstruct_record_index(sub, records, lists)?;
+            vt == VT::Rec(sub_idx)
+        }
+        CFieldType::Array { elem, .. } => {
+            let Some(list_tbl) = lists else {
+                return Err((
+                    CODE_PROFILE_SUBSET,
+                    "foreign array field requires a collections profile".into(),
+                ));
+            };
+            match vt {
+                VT::List(li) => {
+                    let Some(&elem_vt) = list_tbl.get(li) else {
+                        return Ok(false);
+                    };
+                    cfield_matches_vt(elem, elem_vt, records, lists)?
+                }
+                _ => false,
+            }
+        }
+    })
+}
+
+/// FFI-2A: Nominal lookup for a `#[repr(C)]` struct definition with exact
+/// field name, order, and type closure match (including nested structs and
+/// fixed-length arrays mapped to `List<T>`).
+pub fn cstruct_record_index(
+    def: &CStructDef,
+    records: &[ResolvedRecord],
+    lists: Option<&[VT]>,
+) -> Result<usize, (&'static str, String)> {
+    let Some(i) = records.iter().position(|r| r.name == def.name) else {
+        return Err((
+            CODE_RECORD,
+            format!(
+                "foreign repr(C) record `{}` names no source record type",
+                def.name
+            ),
+        ));
+    };
+    let r = &records[i];
+    if r.fields.len() != def.fields.len() {
+        return Err((
+            CODE_RECORD,
+            format!(
+                "foreign repr(C) record `{}` declares {} fields but the source record has {}",
+                def.name,
+                def.fields.len(),
+                r.fields.len()
+            ),
+        ));
+    }
+    for (src, (name, ty)) in r.fields.iter().zip(&def.fields) {
+        if src.name != *name || !cfield_matches_vt(ty, src.vt, records, lists)? {
+            return Err((
+                CODE_RECORD,
+                format!(
+                    "foreign repr(C) record `{}` field closure differs from the source record (`{}`: {} vs declared `{}`: {})",
+                    def.name,
+                    src.name,
+                    src.vt.as_str(),
+                    name,
+                    ty.spell()
+                ),
+            ));
+        }
+    }
+    Ok(i)
+}
+
 fn result_vt_with(
     decl: &SourceDecl,
+    records: &[ResolvedRecord],
     lists: Option<&mut Vec<VT>>,
 ) -> Result<VT, (&'static str, String)> {
     Ok(match decl.source_result_kind() {
@@ -168,6 +264,30 @@ fn result_vt_with(
             };
             intern_u8_list(lists)
         }
+        SourceResultKind::RecVal => {
+            let Some(res) = decl.resource() else {
+                return Err((
+                    CODE_SHAPE,
+                    "foreign record return requires a resource signature".into(),
+                ));
+            };
+            let def = match &res.form {
+                ace_foreign_contract::resource::ResourceForm::Pure {
+                    ret: ace_foreign_contract::resource::ResOut::RecVal(d),
+                }
+                | ace_foreign_contract::resource::ResourceForm::Fallible {
+                    out: Some(ace_foreign_contract::resource::ResOut::RecVal(d)),
+                    ..
+                } => d,
+                _ => {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign record return missing RecVal outcome".into(),
+                    ));
+                }
+            };
+            VT::Rec(cstruct_record_index(def, records, lists.as_deref().map(|v| v.as_slice()))?)
+        }
         // Not reachable for admitted source declarations (exactly one
         // value out is required); defensively spelled as the status lane.
         SourceResultKind::UnitStatus => VT::I32,
@@ -176,6 +296,7 @@ fn result_vt_with(
 
 fn result_vt_readonly(
     decl: &SourceDecl,
+    records: &[ResolvedRecord],
     lists: Option<&[VT]>,
 ) -> Result<VT, (&'static str, String)> {
     Ok(match decl.source_result_kind() {
@@ -197,6 +318,30 @@ fn result_vt_readonly(
                 ));
             };
             lookup_u8_list(lists)?
+        }
+        SourceResultKind::RecVal => {
+            let Some(res) = decl.resource() else {
+                return Err((
+                    CODE_SHAPE,
+                    "foreign record return requires a resource signature".into(),
+                ));
+            };
+            let def = match &res.form {
+                ace_foreign_contract::resource::ResourceForm::Pure {
+                    ret: ace_foreign_contract::resource::ResOut::RecVal(d),
+                }
+                | ace_foreign_contract::resource::ResourceForm::Fallible {
+                    out: Some(ace_foreign_contract::resource::ResOut::RecVal(d)),
+                    ..
+                } => d,
+                _ => {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign record return missing RecVal outcome".into(),
+                    ));
+                }
+            };
+            VT::Rec(cstruct_record_index(def, records, lists)?)
         }
         SourceResultKind::UnitStatus => VT::I32,
     })
@@ -260,6 +405,38 @@ pub fn source_sig_with_lists(
                 VT::Rec(record_index(rec, fields, records)?),
                 matches!(role, ViewRole::Mut | ViewRole::Out),
             ),
+            ResKind::RecVal(def) => {
+                if !res.repr_c {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign by-value struct lane requires `repr_c`".into(),
+                    ));
+                }
+                let ro_lists = lists.as_deref().map(|v| v.as_slice());
+                (VT::Rec(cstruct_record_index(def, records, ro_lists)?), false)
+            }
+            ResKind::RecPtr { def, role } => {
+                if !res.repr_c {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign repr(C) pointer lane requires `repr_c`".into(),
+                    ));
+                }
+                let ro_lists = lists.as_deref().map(|v| v.as_slice());
+                (
+                    VT::Rec(cstruct_record_index(def, records, ro_lists)?),
+                    matches!(role, ViewRole::Mut | ViewRole::Out),
+                )
+            }
+            ResKind::CEnum(def) => {
+                if !res.repr_c {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign C enum lane requires `repr_c`".into(),
+                    ));
+                }
+                (if def.unsigned { VT::U32 } else { VT::I32 }, false)
+            }
             ResKind::Handle { .. } => (VT::I32, false),
             // PLAN-939 S07: typed-peer-only wide lanes have NO checked
             // source mapping (the contract validator rejects them for
@@ -298,7 +475,7 @@ pub fn source_sig_with_lists(
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt_with(decl, lists)?,
+        result: result_vt_with(decl, records, lists)?,
     })
 }
 
@@ -358,6 +535,36 @@ pub fn source_sig_readonly_with_lists(
                 VT::Rec(record_index(rec, fields, records)?),
                 matches!(role, ViewRole::Mut | ViewRole::Out),
             ),
+            ResKind::RecVal(def) => {
+                if !res.repr_c {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign by-value struct lane requires `repr_c`".into(),
+                    ));
+                }
+                (VT::Rec(cstruct_record_index(def, records, lists)?), false)
+            }
+            ResKind::RecPtr { def, role } => {
+                if !res.repr_c {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign repr(C) pointer lane requires `repr_c`".into(),
+                    ));
+                }
+                (
+                    VT::Rec(cstruct_record_index(def, records, lists)?),
+                    matches!(role, ViewRole::Mut | ViewRole::Out),
+                )
+            }
+            ResKind::CEnum(def) => {
+                if !res.repr_c {
+                    return Err((
+                        CODE_SHAPE,
+                        "foreign C enum lane requires `repr_c`".into(),
+                    ));
+                }
+                (if def.unsigned { VT::U32 } else { VT::I32 }, false)
+            }
             ResKind::Handle { .. } => (VT::I32, false),
             // PLAN-939 S07: typed-peer-only wide lanes have NO checked
             // source mapping (the contract validator rejects them for
@@ -398,7 +605,7 @@ pub fn source_sig_readonly_with_lists(
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt_readonly(decl, lists)?,
+        result: result_vt_readonly(decl, records, lists)?,
     })
 }
 
@@ -565,7 +772,7 @@ pub fn body_foreign_plan(
                     let owner = arg_of(lane as usize).and_then(|a| view_owner(body, a));
                     cred.view_borrows.push((lane, owner));
                 }
-                ResKind::Rec { role, .. } => match role {
+                ResKind::Rec { role, .. } | ResKind::RecPtr { role, .. } => match role {
                     ViewRole::Const => {
                         let owner = arg_of(lane as usize).and_then(|a| view_owner(body, a));
                         cred.view_borrows.push((lane, owner));
@@ -574,6 +781,7 @@ pub fn body_foreign_plan(
                         cred.exclusive.push(lane);
                     }
                 },
+                ResKind::RecVal(_) | ResKind::CEnum(_) => {}
                 ResKind::Handle { provider } => {
                     cred.handles_in.push((lane, provider.clone()));
                 }
@@ -670,6 +878,7 @@ mod tests {
                     typed_peer: false,
                     wide_scalars: false,
                     owned_bytes: false,
+                    repr_c: false,
                 }),
             },
             effects: vec!["checked".into()],

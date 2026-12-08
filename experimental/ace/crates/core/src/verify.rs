@@ -2065,6 +2065,16 @@ fn check_foreign_declarations(
                         ResKind::ViewText => is_str(u),
                         ResKind::ViewBytes if res.owned_bytes => is_bytes_list(u),
                         ResKind::Rec { rec, .. } => is_rec(u, rec),
+                        ResKind::RecVal(def) | ResKind::RecPtr { def, .. } if res.repr_c => {
+                            is_rec(u, &def.name)
+                        }
+                        ResKind::CEnum(def) if res.repr_c => {
+                            if def.unsigned {
+                                is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32))
+                            } else {
+                                lane(u) == Some(ace_foreign_contract::LaneKind::I32)
+                            }
+                        }
                         ResKind::Callback { .. } => is_cb(u),
                         ResKind::U32 if res.wide_scalars => is_builtin(u, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
                         ResKind::I64 if res.wide_scalars => is_builtin(u, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),
@@ -2081,9 +2091,13 @@ fn check_foreign_declarations(
                         | ResKind::U64
                         | ResKind::F32
                         | ResKind::F64
-                        | ResKind::Char => false,
+                        | ResKind::Char
+                        | ResKind::RecVal(_)
+                        | ResKind::RecPtr { .. }
+                        | ResKind::CEnum(_) => false,
                     };
                     use ace_foreign_contract::manual::SourceResultKind as SRK;
+                    use ace_foreign_contract::resource::{ResOut, ResourceForm};
                     let result_ok = match declaration.source_result_kind() {
                         SRK::Bool => lane(&sig.result) == Some(ace_foreign_contract::LaneKind::Bool),
                         SRK::U32 => is_builtin(&sig.result, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
@@ -2095,6 +2109,16 @@ fn check_foreign_declarations(
                         SRK::Void => matches!(sig.result, hir::TypeUse::Builtin(hir::BuiltinType::Unit)),
                         SRK::OwnedStr => is_str_owned(&sig.result),
                         SRK::OwnedBytes => is_bytes_list(&sig.result),
+                        SRK::RecVal => match &res.form {
+                            ResourceForm::Pure {
+                                ret: ResOut::RecVal(def),
+                            }
+                            | ResourceForm::Fallible {
+                                out: Some(ResOut::RecVal(def)),
+                                ..
+                            } => res.repr_c && is_rec(&sig.result, &def.name),
+                            _ => false,
+                        },
                         SRK::I32 | SRK::UnitStatus => {
                             lane(&sig.result) == Some(ace_foreign_contract::LaneKind::I32)
                         }

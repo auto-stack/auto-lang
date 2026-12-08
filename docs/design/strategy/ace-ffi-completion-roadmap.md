@@ -29,7 +29,7 @@ flowchart LR
   BASE["当前基线: F0 12 变体 + PLAN-1301/1302"] --> FFI1A["FFI-1A: 通用多参数 ABI 与分发"]
   FFI1A --> FFI1B["FFI-1B: 完整标量 i64/u64/u32/f32/f64/char/void"]
   FFI1A --> FFI1C["FFI-1C: Owned str / Bytes 直接传参与返回"]
-  FFI1B --> FFI2A["FFI-2A: repr(C) 结构体与枚举跨界"]
+  FFI1B --> FFI2A["✅ FFI-2A: repr(C) 结构体与枚举跨界 (PLAN-1306)"]
   FFI1C --> FFI2B["FFI-2B: 类型化不透明句柄 RAII + Result/Option"]
   FFI2A --> FFI2C["FFI-2C: auto-bindgen 零注释解析 .h / Rust crate"]
   FFI2B --> FFI2C
@@ -60,7 +60,7 @@ flowchart LR
 
 | 切片 | 覆盖缺口 | 核心交付内容 | 主要涉及 Crate / 文件 | 验收门禁（Oracle） |
 |---|---|---|---|---|
-| **`FFI-2A`：`#[repr(C)]` 结构体与枚举跨界互操作** | `G-04` | 扩展 `FieldKind::source_ok()` 至完整标量/嵌套子结构体/定长数组；支持 C `enum`/bitflags 映射；支持跨 FFI 边界按值传入（<=8B 寄存器与 >8B 间接传递）、按值返回（sret）及只读/可变借用指针 | `abi/src/layout.rs`、`foreign-contract`、`auto-bindgen`、`core`、`native` | 对拍真实 MSVC `cl.exe` `sizeof`/`alignof`/结构体按值传回（`cl` oracle 与 Cranelift/AV 结果逐字节一致） |
+| **`FFI-2A`：`#[repr(C)]` 结构体与枚举跨界互操作**（✅ `PLAN-1306` 已完成） | `G-04` | 保持 937 `LaneKind` 与 939 `FieldKind`/`ResKind::Rec` 兼容；新增 `CFieldType`（10 种标量、嵌套 `Struct`、`Array`）、`CStructDef::layout()`（MSVC x64 对齐/偏移/尾填充）、`CEnumDef`、`ResKind::{RecVal, RecPtr, CEnum}`、`ResOut::{RecVal, CEnum}` 与 `ResourceSig::repr_c`，打通 `auto-bindgen` (`c_import` 多行 `typedef struct`/`enum`/位掩码与 `rust_import` `#[repr(C)]`/`#[repr(i32\|u32)]`)、`core`、`av-core`（Win64 寄存器 `<=8B` 2 的幂 vs 间接与隐藏 `sret` + `Mut`/`Out` 原子回写 + `foreign.{bool,char,array-len}`）与 `native` Cranelift PE | `foreign-contract`、`core`、`av-core`、`native`、`auto-bindgen`、`abi`、`a2x-{rust,python,c}` | `ffi_2a_repr_c_struct_enum_1306`：`v01` 真实 MSVC `cl.exe` `sizeof`/`__alignof`/`offsetof` 逐字节对拍 + `v02 AV/C`（含边界/Trap 原子性）+ `v03 AV/Rust` + `v04 AC` Cranelift 原生 PE 一致通过 |
 | **`FFI-2B`：类型化不透明句柄 RAII 与结构化错误** | `G-05`, `G-06` | 将 `extern type Handle` 升级为编译器已知的名义不透明资源类型（不同句柄类型编译期不可混传），支持绑定 `drop` / `close` 在作用域退出/早期 `return`/panic 清理时自动调用；支持外函数错误返回直接映射为 `Result<T, E>` / `Option<T>`（对接后缀 `?`） | `core/src/source`、`lowering`、`foreign-contract`、`av-core`、`native` | 跨句柄类型误用编译期拒绝；作用域退出自动触发 C/Rust deleter 计数 == 1；`Result<str, i32>`/`Result<Handle, i32>` 错误分支零泄漏 |
 | **`FFI-2C`：`auto-bindgen` 零注释自动导入真实 `.h` 与 Rust Crate** | `G-07` | C 侧接入标准 C 解析（preprocessor + clang/C AST 提取），不再强制手写 `// auto-ffi-c fn`；Rust 侧解析 crate 公共符号/签名（`syn` / rustdoc JSON），不再强制手写 `//! auto-ffi` 注释；对不可自动证明安全性的裸指针函数标注明确 `unsafe` / capability 门 | `crates/auto-bindgen/src/{c_import,rust_import,extractor}.rs`、`abi/src/rust_provider.rs` | 直接对**未修改的** `sqlite3.h` 子集与第三方 `zstd.h` 以及外部 Rust crate 生成可编译、可执行的 `use.c`/`use.rs` 绑定并跑通 |
 

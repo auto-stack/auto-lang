@@ -85,7 +85,9 @@ fn py_out(out: &ResOut) -> (&'static str, PyOutMap) {
         | ResOut::Char
         | ResOut::Void
         | ResOut::OwnedStr
-        | ResOut::OwnedBytes => ("", PyOutMap::Unsupported),
+        | ResOut::OwnedBytes
+        | ResOut::RecVal(_)
+        | ResOut::CEnum(_) => ("", PyOutMap::Unsupported),
     }
 }
 
@@ -252,6 +254,7 @@ mod tests_1250 {
                     typed_peer: false,
                     wide_scalars: false,
                     owned_bytes: false,
+                    repr_c: false,
                 }),
             },
             effects: vec![],

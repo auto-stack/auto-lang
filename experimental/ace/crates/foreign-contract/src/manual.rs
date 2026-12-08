@@ -307,6 +307,15 @@ impl SourceDecl {
                         ResOut::OwnedBytes if res.owned_bytes => {
                             return SourceResultKind::OwnedBytes;
                         }
+                        ResOut::OwnedStr | ResOut::OwnedBytes => {}
+                        ResOut::RecVal(_) => return SourceResultKind::RecVal,
+                        ResOut::CEnum(e) => {
+                            return if e.unsigned {
+                                SourceResultKind::U32
+                            } else {
+                                SourceResultKind::I32
+                            };
+                        }
                         _ => {}
                     }
                     if res.wide_scalars {
@@ -320,7 +329,10 @@ impl SourceDecl {
                             ResOut::F64 => SourceResultKind::F64,
                             ResOut::Char => SourceResultKind::Char,
                             ResOut::Void => SourceResultKind::Void,
-                            ResOut::OwnedStr | ResOut::OwnedBytes => SourceResultKind::Void,
+                            ResOut::OwnedStr
+                            | ResOut::OwnedBytes
+                            | ResOut::RecVal(_)
+                            | ResOut::CEnum(_) => SourceResultKind::Void,
                         }
                     } else {
                         match ret {
@@ -353,6 +365,7 @@ pub enum SourceResultKind {
     Void,
     OwnedStr,
     OwnedBytes,
+    RecVal,
     /// Fallible status-only entry: the source call has no result value
     /// (its failure path is the trap/error channel).
     UnitStatus,
@@ -1310,7 +1323,7 @@ mod tests {
     #[test]
     fn resource_manifest_admits_projects_and_restores() {
         use crate::resource::{
-            FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_CAP,
+            ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP,
             RESOURCE_SIG_FORMAT,
         };
         let mut m = fixture().0;
@@ -1339,6 +1352,7 @@ mod tests {
                 typed_peer: false,
                 wide_scalars: false,
                 owned_bytes: false,
+                repr_c: false,
             }),
         }];
         m.declarations = vec![ManualDecl {
