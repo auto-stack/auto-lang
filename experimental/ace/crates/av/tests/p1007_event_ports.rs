@@ -34,10 +34,10 @@ const PLAIN_SYMBOL: &str = "p1007_plain_v1";
 const UNIT_SYMBOL: &str = "p1007_start_v1";
 
 /// Scheduler source that calls the event function the way a user does.
-const SOURCE_ONE: &str = "task W {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\nfn main() {\n let f = p1007_fetch(1001)\n let v = await f\n print(v)\n}\n";
+const SOURCE_ONE: &str = "task W {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\nfn main() {\n let f = p1007_fetch(1001)\n let v = f.wait\n print(v)\n}\n";
 
 /// Compiles scheduler source against the admitted provider: the combined
-/// entry (task/await surface plus a foreign provider).
+/// entry (task/surface.wait plus a foreign provider).
 fn compile_event(src: &str, table: &ForeignStubTable) -> Result<ace_av_core::LoadedModule, String> {
     let m = manifest();
     let admitted = m.clone().admit(&authority(&m)).expect("admits");
@@ -73,7 +73,7 @@ const ONE: &str = "
 fn main() {
  let h = Task.spawn(\"Q\", 16)
  let f = h.ask(1001)
- let v = await f
+ let v = f.wait
  print(v)
 }
 ";
@@ -196,15 +196,37 @@ fn authority(m: &ManualManifest) -> HostAuthority {
     }
 }
 
-/// Every event job the provider was asked to start: (port, args).
-static STARTED: Mutex<Vec<(u64, Vec<i32>)>> = Mutex::new(Vec::new());
+/// Every event job ONE run's provider was asked to start: (port, args).
+/// The cases run in parallel, so the log is per run: `fresh_table` puts it
+/// on the calling thread, `execute` copies it onto the provider thread.
+struct StartLog {
+    entries: Mutex<Vec<(u64, Vec<i32>)>>,
+}
+
+thread_local! {
+    static LOG: std::cell::RefCell<Option<Arc<StartLog>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn with_log<T>(f: impl FnOnce(&StartLog) -> T) -> T {
+    LOG.with(|slot| {
+        f(slot
+            .borrow()
+            .as_ref()
+            .expect("no run on this thread: call fresh_table first"))
+    })
+}
 
 /// The provider's start function. Message 2001 is refused with -7 and
 /// message 3001 fails to start (status 1, what the generated shim reports
 /// for a panic); the job never starts in either case.
 unsafe extern "C" fn start_fetch(_ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {
     let args: Vec<i32> = (0..argc).map(|i| *args.add(i as usize)).collect();
-    STARTED.lock().expect("started").push((port, args.clone()));
+    with_log(|log| {
+        log.entries
+            .lock()
+            .expect("started")
+            .push((port, args.clone()))
+    });
     match args.first() {
         Some(2001) => -7,
         Some(3001) => 1,
@@ -213,7 +235,11 @@ unsafe extern "C" fn start_fetch(_ctx: i64, port: u64, args: *const i32, argc: u
 }
 
 fn fresh_table() -> (ForeignStubTable, SourceDecl) {
-    STARTED.lock().expect("started").clear();
+    LOG.with_borrow_mut(|slot| {
+        *slot = Some(Arc::new(StartLog {
+            entries: Mutex::new(Vec::new()),
+        }))
+    });
     let m = manifest();
     let admitted = m.clone().admit(&authority(&m)).expect("admits");
     let decl = admitted
@@ -354,7 +380,11 @@ fn execute(
         std::process::abort();
     });
     // The provider arm runs on its own thread; the executor stays here.
-    let provider = std::thread::spawn(move || arm(ports));
+    let log = LOG.with(|slot| slot.borrow().clone());
+    let provider = std::thread::spawn(move || {
+        LOG.with_borrow_mut(|slot| *slot = log);
+        arm(ports)
+    });
     let started = Instant::now();
     let mut host = ConsoleCapture::default();
     let (outcome, _) = execute_console_foreign(
@@ -403,14 +433,18 @@ fn run(
 
 fn wait_started(count: usize) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while STARTED.lock().expect("started").len() < count {
+    while with_log(|log| log.entries.lock().expect("started").len()) < count {
         assert!(Instant::now() < deadline, "provider was not asked to start");
         std::thread::sleep(Duration::from_millis(2));
     }
 }
 
 fn first_port() -> u64 {
-    STARTED.lock().expect("started")[0].0
+    with_log(|log| log.entries.lock().expect("started")[0].0)
+}
+
+fn started_count() -> usize {
+    with_log(|log| log.entries.lock().expect("started").len())
 }
 
 fn delivered(run: &Run, stdout: &str) {
@@ -433,3 +467,6 @@ fn is_released(e: &PortEvent) -> bool {
 
 #[path = "p1007_event_cases.rs"]
 mod cases;
+
+/// Scheduler source that waits a unit job as a statement.
+const SOURCE_UNIT: &str = "task W {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\nfn main() {\n let f = p1007_start(1001)\n f.wait\n print(\"done\")\n}\n";

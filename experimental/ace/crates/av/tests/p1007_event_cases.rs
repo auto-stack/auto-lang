@@ -235,7 +235,7 @@ fn source_level_event_call_compiles_and_awaits() {
 fn source_level_negative_controls() {
     let (table, _decl) = fresh_table();
     // An event result used as its value without `await`.
-    let unawaited = SOURCE_ONE.replace("let v = await f\n print(v)", "print(f)");
+    let unawaited = SOURCE_ONE.replace("let v = f.wait\n print(v)", "print(f)");
     assert!(
         compile_event(&unawaited, &table).is_err(),
         "an unawaited event result must not type as its value"
@@ -244,12 +244,12 @@ fn source_level_negative_controls() {
     let plain_awaited = SOURCE_ONE.replace("p1007_fetch(1001)", "p1007_plain(1001)");
     assert!(
         compile_event(&plain_awaited, &table).is_err(),
-        "await on a non-event foreign result must stay rejected"
+        "on.wait a non-event foreign result must stay rejected"
     );
 }
 
 /// A POSITIVE start status (the generated shim's panic report) must fail
-/// the await too: nobody is going to complete the port.
+/// the too.wait: nobody is going to complete the port.
 #[test]
 fn failed_start_fails_the_await_and_releases_once() {
     let (mut table, decl) = fresh_table();
@@ -312,10 +312,7 @@ fn event_call_outside_the_scheduler_surface_is_a_named_infra() {
         }
         other => panic!("{other:?}\n{:?}", r.events),
     }
-    assert!(
-        STARTED.lock().expect("started").is_empty(),
-        "the job never starts"
-    );
+    assert_eq!(started_count(), 0, "the job never starts");
 }
 
 /// The drain ruling: an event job that outlives main is closed exactly
@@ -324,7 +321,7 @@ fn event_call_outside_the_scheduler_surface_is_a_named_infra() {
 fn event_job_outliving_main_is_closed_by_the_drain() {
     let (mut table, _decl) = fresh_table();
     let source = format!(
-        "{TASK}fn waiter() {{\n let f = p1007_fetch(1001)\n let v = await f\n}}\nfn main() {{\n go waiter()\n}}\n"
+        "{TASK}fn waiter() {{\n let f = p1007_fetch(1001)\n let v = f.wait\n}}\nfn main() {{\n go waiter()\n}}\n"
     );
     let module = compile_event(&source, &table).expect("the source compiles");
     let ports = table.completion_ports();
@@ -351,4 +348,90 @@ fn event_job_outliving_main_is_closed_by_the_drain() {
         CompletionDisposition::DropLate
     );
     assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// A unit job (`ret=unit`) at SOURCE level: `f.wait` as a statement yields
+/// no value, the chain resumes exactly once when the job completes.
+#[test]
+fn source_level_unit_job_waits_as_a_statement() {
+    let (mut table, _decl) = fresh_table();
+    let module = compile_event(SOURCE_UNIT, &table).expect("the source compiles");
+    let r = execute(
+        &mut table,
+        module,
+        &Arc::new(CancelFlag::new(false)),
+        |ports| {
+            wait_started(1);
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(
+                ports.complete(first_port(), PortValue::Unit),
+                CompletionDisposition::Publish
+            );
+            acted()
+        },
+    );
+    // Resumed exactly once: the print ran one time, after the completion.
+    delivered(&r, "done\n");
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+    assert!(
+        since_triggered(&r) < Duration::from_millis(150),
+        "{:?}",
+        r.elapsed
+    );
+    // A second completion of the same job is a late drop.
+    assert_eq!(
+        table
+            .completion_ports()
+            .complete(first_port(), PortValue::Unit),
+        CompletionDisposition::DropLate
+    );
+}
+
+/// A unit job that refuses to start: the start status is still named, and
+/// `f.wait` is where the caller learns it.
+#[test]
+fn source_level_unit_job_refusal_fails_the_wait() {
+    for (message, needle) in [(2001, "status -7"), (3001, "failed to start")] {
+        let (mut table, _decl) = fresh_table();
+        let module = compile_event(
+            &SOURCE_UNIT.replace("p1007_start(1001)", &format!("p1007_start({message})")),
+            &table,
+        )
+        .expect("the source compiles");
+        let r = execute(
+            &mut table,
+            module,
+            &Arc::new(CancelFlag::new(false)),
+            |_ports| {
+                wait_started(1);
+                None
+            },
+        );
+        match &r.outcome {
+            ExecOutcome::Error { message, .. } => {
+                assert!(message.contains(needle), "{message}")
+            }
+            other => panic!("{other:?}\n{:?}", r.events),
+        }
+        assert_eq!(r.stdout, "", "the code after the wait never ran");
+        assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+    }
+}
+
+/// SOURCE level negative controls for the unit job: its wait yields nothing,
+/// so the result cannot be bound or used.
+#[test]
+fn source_level_unit_job_negative_controls() {
+    let (table, _decl) = fresh_table();
+    let bound = SOURCE_UNIT.replace(" f.wait\n", " let v = f.wait\n print(v)\n");
+    assert!(
+        compile_event(&bound, &table).is_err(),
+        "a unit wait must not bind a value"
+    );
+    // Its value cannot be printed either: the wait yields nothing.
+    let printed = SOURCE_UNIT.replace(" print(\"done\")", " print(f.wait)");
+    assert!(
+        compile_event(&printed, &table).is_err(),
+        "a unit wait must not be used as a value"
+    );
 }

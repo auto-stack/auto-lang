@@ -341,3 +341,29 @@ bindgen 24例（新增2例）通过；回归全绿。
 - 方案C：`ret=unit`不在C01交付，登记为具名缺口。此时`EventUnit`在合同/bindgen/定型/加载器层成立，只是源码层不可达。
 
 未采纳的做法：把unit在类型层伪装成i32（类型不诚实）。
+
+### 10.7 `ret=unit`结案：`f.wait`语句复用`SchedAwait`（2026-12-08）
+
+**用户裁定**：先走更小的路径——用`f.wait`语句完成`ret=unit`，复用现有`SchedAwait`与closures profile的零宽临时槽；源码与PLAN-1299对齐（等待统一写`.wait`）。方案A（无结果槽指令）只作这条路径走不通时的后备。同时**保留unit作业的启动拒绝通道**：Rust provider继续返回`i32`启动状态，`ret=unit`只声明等待到的类型。
+
+**结果：复用路径成立，§10.6的卡点消失，A/B/C均未采纳，无新增opcode、无新增MIR指令、`mir.unit-placement`不变。**
+
+| 层 | 实际情况 |
+|---|---|
+| 源码 | `f.wait`作语句由PLAN-1299引入：`sched_desugar`把它改写为`__sched_await(f)`，CST项目接受它作表达式语句 |
+| 定型 | `EventUnit`给出`Deferred(()->Unit)`，`.wait`从`Deferred`取结果类型＝unit |
+| MIR | 降级为现有`SchedAwait`，结果槽是`SlotKind::Temp`；PLAN-862禁止的是**具名**unit槽，PLAN-964已允许closures profile的零宽临时槽——正是本路径 |
+| ABC | 现有opcode，编解码无改动 |
+| AV | `PortValue::Unit`→`Value::Unit`，恢复一次；启动状态非0时`.wait`处给出具名错误 |
+
+**对§10.6表格的一处更正**：bindgen不再接受provider写`-> ()`。provider的返回**一律**是启动状态（`-> i32`），`ret=unit`只声明等待到的类型；`()`返回的函数按签名域拒绝（`rust-import.domain`）。理由：把正常返回统一映射成0会丢掉具名的启动拒绝。
+
+**验收**（源码级`ace-av --test p1007_event_ports` 17例，真实管线`ace-abi` `p1007_event_provider` 4例）：
+
+- `let f = p1007_start(1001)`＋`f.wait`：`Unit`完成后恰好恢复一次，端口释放一次，第二次完成是`DropLate`，唤醒走信号（<150ms）。
+- 启动拒绝（-7）与启动失败（1）：`.wait`处分别得到“status -7”与“failed to start”，等待之后的代码不执行，端口释放一次。真实管线同样覆盖拒绝（`begin(-5)`→“status -5”）与接受后停驻。
+- 负控：绑定unit等待的值、把unit等待当值打印，均被拒。
+
+**依赖与顺序**：`.wait`语法在PLAN-1299分支（已复审，T-07待合并）。为跑通真管线，`plan-1299-dev`已并入`plan-1007-dev`（`7ae9dd0e51`，无冲突）；因此**PLAN-1299须先于PLAN-1007的C01落地**。
+
+**债务候选**：`let f = <事件调用>`之后不等待并不报错（i32事件与unit事件相同），该future由drain关闭。这是既有行为，1299的“不得丢弃未等待future”规则只管裸调用语句，不管绑定后的局部量；不在本阶段收紧。

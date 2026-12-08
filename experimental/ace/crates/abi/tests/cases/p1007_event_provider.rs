@@ -31,7 +31,9 @@ impl Drop for Scope {
 
 /// Both functions take the host lanes `(ctx: i64, port: u64)`. `refuse`
 /// answers the negative status it is given; `accept` answers 0 and the
-/// job stays pending (nobody completes it in this leg).
+/// job stays pending (nobody completes it in this leg). `begin` is a UNIT
+/// job (`ret=unit`): its return is still the start status, the wait yields
+/// no value.
 const PROVIDER: &str = r#"//! auto-ffi provider p1007_event/1 target=x86_64-pc-windows-msvc profile=f0-text.v1
 //!
 //! PLAN-1007 C01: event starts.
@@ -46,6 +48,11 @@ pub fn refuse(_ctx: i64, _port: u64, code: i32) -> i32 {
 // auto-ffi fn accept symbol=p1007.accept.v1 form=complete_event
 pub fn accept(_ctx: i64, _port: u64, _w: i32) -> i32 {
     0
+}
+
+// auto-ffi fn begin symbol=p1007.begin.v1 form=complete_event ret=unit
+pub fn begin(_ctx: i64, _port: u64, code: i32) -> i32 {
+    if code < 0 { code } else { 0 }
 }
 "#;
 
@@ -69,12 +76,24 @@ fn real_provider(tag: &str) -> RealProvider {
     let build =
         ace_abi::rust_provider::build_source(&scope, PROVIDER).expect("the Rust provider builds");
     assert!(
+        build.manifest.functions.iter().all(|f| matches!(
+            f.completion,
+            Some(
+                auto_bindgen::rust_import::RustCompletion::Event
+                    | auto_bindgen::rust_import::RustCompletion::EventUnit
+            )
+        )),
+        "every function imports as an event start"
+    );
+    assert_eq!(
         build
             .manifest
             .functions
             .iter()
-            .all(|f| f.completion == Some(auto_bindgen::rust_import::RustCompletion::Event)),
-        "both functions import as event starts"
+            .filter(|f| f.completion == Some(auto_bindgen::rust_import::RustCompletion::EventUnit))
+            .count(),
+        1,
+        "exactly `begin` is the unit job"
     );
     let authority = ace_abi::rust_provider::f0_authority(&build, 1);
     let environment = build.manual.clone().admit(&authority).expect("admits");
@@ -169,7 +188,7 @@ fn run(source: &str, tag: &str, cancel_after: Option<Duration>) -> (ExecOutcome,
 /// status fails the await, exactly as the in-process stub does.
 #[test]
 fn real_event_start_refusal_fails_the_await() {
-    let source = format!("{TASK}fn main() {{\n let f = refuse(8)\n let v = await f\n}}\n");
+    let source = format!("{TASK}fn main() {{\n let f = refuse(8)\n let v = f.wait\n}}\n");
     let (outcome, _) = run(&source, "refuse", None);
     match outcome {
         ExecOutcome::Error { message, .. } => {
@@ -183,12 +202,40 @@ fn real_event_start_refusal_fails_the_await() {
 /// the port (nobody completes it here) until the host cancels.
 #[test]
 fn real_event_start_parks_the_chain_until_cancel() {
-    let source = format!("{TASK}fn main() {{\n let f = accept(640)\n let v = await f\n}}\n");
+    let source = format!("{TASK}fn main() {{\n let f = accept(640)\n let v = f.wait\n}}\n");
     let (outcome, elapsed) = run(&source, "accept", Some(Duration::from_millis(300)));
     assert!(
         matches!(outcome, ExecOutcome::Cancelled),
         "expected the parked chain to be cancelled, got {outcome:?}"
     );
     // It really parked: the run lived until the cancel.
+    assert!(elapsed >= Duration::from_millis(300), "{elapsed:?}");
+}
+
+/// A unit job that REFUSES through the REAL generated shim: the start
+/// status survives `ret=unit`, and `f.wait` is where it is named.
+#[test]
+fn real_unit_job_refusal_fails_the_wait() {
+    let source = format!("{TASK}fn main() {{\n let f = begin(-5)\n f.wait\n}}\n");
+    let (outcome, _) = run(&source, "unit-refuse", None);
+    match outcome {
+        ExecOutcome::Error { message, .. } => {
+            assert!(message.contains("status -5"), "{message}");
+        }
+        other => panic!("expected the refusal to fail the wait, got {other:?}"),
+    }
+}
+
+/// An accepted unit job through the REAL generated shim: `f.wait` as a
+/// statement parks the chain (nobody completes it in this leg) until the
+/// host cancels.
+#[test]
+fn real_unit_job_wait_parks_the_chain_until_cancel() {
+    let source = format!("{TASK}fn main() {{\n let f = begin(1)\n f.wait\n}}\n");
+    let (outcome, elapsed) = run(&source, "unit-accept", Some(Duration::from_millis(300)));
+    assert!(
+        matches!(outcome, ExecOutcome::Cancelled),
+        "expected the parked chain to be cancelled, got {outcome:?}"
+    );
     assert!(elapsed >= Duration::from_millis(300), "{elapsed:?}");
 }
