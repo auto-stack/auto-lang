@@ -421,3 +421,51 @@ bindgen 24例（新增2例）通过；回归全绿。
 - 验收逐条对照：语言级等待（i32、unit）✔；非I32载荷（`Unit`）✔；取消✔；迟到完成`DropLate`✔；`drain`关闭后台事件✔；代次安全（相同低32位seq、跨代次`DropLate`不唤醒新运行）✔；真实cdylib管线✔。
 - 健康：改动现有文件（`foreign_bridge.rs`、`lower_coll.rs`、`lower.rs`、`provider.rs`、`p1007_event_provider.rs`）`rustfmt --check`漂移段数与基线`22de3b29de`逐文件相同（3/6/1/0/0）；新建`p1007_event_ports_a2r.rs`已`rustfmt`且`--check`通过；`ace-a2x-rust --tests`与`ace-abi --test conformance`零新增警告；diff内无调试打印/冲突标记/workaround。
 - 至此T-C01（C01-AV＋C01-A2R）两步均已完成并独立复审，native lane仍保持具名缺口。
+
+## 11. T-C03 实施与独立复审（2026-12-08）
+
+**实现**（分支提交`4a8eeaf9e0`，基面`ff5b996c4a`）：落地provider持有、代次受限、引用计数、只读、可跨`.wait`/task保活的大容量缓冲视图（`ForeignView` / `ByteView`）及相关平台原语，覆盖AV与A2R双端（`ace-native`保持诚实具名不支持`ERR_UNSUPPORTED`）。
+
+### 11.1 合同与分层改动
+
+| 层 | 改动 |
+|---|---|
+| `ace-foreign-contract` | 新增`view.rs`（`VIEW_FORMAT = "autoabi.contract.foreign-view/1"`、`ForeignView`、`ViewReleaseFn`、`ViewResidencyBudget`（默认64 MiB / 256 views）、`ViewReleaseReason`、`ViewEvent`与纯结构校验）；`port.rs`升级`PORT_FORMAT = "autoabi.contract.completion-port/3"`并新增`PortValue::View(u64)`；`facts.rs`与`manual.rs`新增`Completion::EventView`与`SourceDecl::is_event_view()` |
+| `auto-bindgen` / `ace-core` | `rust_import.rs`识别`form=complete_event ret=view`生成`RustCompletion::EventView`；`foreign_resources.rs`将`EventView`定型为延迟等待句柄；`source/platform_io.rs`、`source/resolve.rs`为`SourceProfile::Scheduler`按`CAP_VIEW = "platform.view"`准入8个只读视图原语（`view_len`、`view_at`、`view_slice`、`view_share`、`view_materialize`、`view_buf_at`、`view_buf_free`、`view_close`） |
+| `ace-av-core` / `ace-av` | `platform_io.rs`与`mir_verify/mod.rs`注册`CATEGORY_VIEW = "platform.view/1"`、`CAP_VIEW`及8个`PlatformOpKind::View*`；`foreign_exec.rs`实现`ForeignViewTable`（代次检验、引用计数、字节/视图驻留预算、显式物化与只读/越界/关闭拒绝）并接入`CompletionPorts`（`DropLate`即时释放）与`ForeignSession`；`av.rs`与`host.rs`放行`auto.platform.view.*`走`ForeignViewTable`派发而不误触发外部`platform` provider闸门；`foreign_source.rs`识别`RustCompletion::EventView` |
+| `ace-a2x-rust` / `ace-native` | `sched_rt.txt`新增`A2xForeignView`、`A2xViewTable`、`a2x_sched_event_complete_view`、代次推进清空与8个`a2x_view_*`函数；`rt.rs`补齐`CAP_VIEW`对`sched_rt.txt`的覆盖校验；`native/src/platform_io.rs`为`ViewLen..ViewClose`补充`shim_symbol_for`、`is_sys973_kind`与`SYS973_KINDS`具名不支持桩 |
+
+### 11.2 释放恰好一次（Release-Exactly-Once）生命周期矩阵
+
+核对`ForeignViewTable`与`A2xViewTable`全部6条生命周期路径，`release(owner_token)`均在**退出内部`Mutex`锁之后**通过`owner.released`幂等守卫触发且仅触发一次：
+
+| 路径 | 触发点 | 结果 |
+|---|---|---|
+| 1. 正常关闭 | 最后一个持有句柄`view_close(v)` | `refcount` 1→0，`released=true`，释放锁后调用`release` 1次 |
+| 2. 切片＋跨task共享 | `view_slice`/`view_share`递增`refcount`；先关原句柄保留`refcount=1`，最后持有者关闭 | 前次关闭`release=0`，最后持有者关闭时调用`release` 1次 |
+| 3. 取消／迟到端口完成 | `CompletionPorts::complete`/`ace_a2r_port_complete`命中`DropLate`并带`PortValue::View` | 立即按`LateOrCancelled`关闭视图并调用`release` 1次 |
+| 4. 会话退出／代次推进 | `teardown` / `bump_generation` / `a2x_sched_drain`调用`release_all_owners_locked`或`a2x_view_advance_generation` | 回收全部未释放owner，设`released=true`并清理物化缓冲，锁外逐个调用`release` 1次 |
+| 5. 显式物化后关闭视图 | `view_materialize(v)`拷贝到独立宿主缓冲，随后`view_close(v)` | `view_close(v)`立即调用`release` 1次；物化缓冲继续可读直至`view_buf_free`或teardown |
+| 6. 注册／预算拒绝 | 过期代次、超出`max_bytes`或`max_live_views` | `register`不插入表项，退出锁后直接调用`release(desc.owner)` 1次 |
+
+### 11.3 定向验证（终稿格式化后提交`4a8eeaf9e0`重跑全绿）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av --test p1007_foreign_views` | 7通过/0失败（4 MiB跨`.wait`零拷贝且`run_bytes()==0`、跨task `view_slice`+`view_share`引用计数、`view_materialize`单次计数且晚于`view_close`可读、`DropLate`释放、teardown释放未闭句柄、字节/视图数预算拒绝、已关闭/越界/过期代次/只写写拒绝负控） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test p1007_foreign_views_a2r` | 3通过/0失败（4 MiB零拷贝跨`.wait`与`view_slice`/`view_share`/`view_materialize`、取消+迟到`DropLate`与`drain`清理释放1次、过期代次/越界/已关闭负控） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av --test p1007_event_ports` | 18通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --test p1007_event_ports_a2r` | 12通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-foreign-contract` | 58 lib＋3 conformance通过/0失败 |
+| `cargo test -j 2 --manifest-path Cargo.toml -p auto-bindgen` | 25通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance p1007_event` | 7通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-av-core --lib` | 115通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-a2x-rust --lib` | 6通过/0失败 |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-native --lib -- --skip linux_lang` | 34通过/0失败（8个`linux_lang`按2026-11-14 Windows排除Linux裁定跳过；未跳过时仅`scheduler_task_routes_to_sched_arm_instead_of_native_unsupported`因含pre-1299 `await`语法报错） |
+| `cargo test -j 2 --manifest-path experimental/ace/Cargo.toml -p ace-core --lib` | 156通过/0失败/1 ignored |
+
+### 11.4 独立复审
+
+- 格式健康：全部新建`.rs`文件（`foreign-contract/src/view.rs`、`av/tests/p1007_foreign_views.rs`、`a2x-rust/tests/p1007_foreign_views_a2r.rs`）经`rustfmt`后`--check`为0漂移；全部修改文件（`av.rs` 50、`host.rs` 3、`av-core/platform_io.rs` 56、`foreign_exec.rs` 0、`foreign-contract/lib.rs` 0、`rust_import.rs` 0、`rt.rs` 0、`foreign_resources.rs` 0、`core/platform_io.rs` 0、`foreign_source.rs` 27、`native/platform_io.rs` 6）保持或低于基线`ff5b996c4a`漂移数，已修复`resolve.rs:28218`及`host.rs:334`/`av.rs:810`/`platform_io.rs:10552`引入的4处格式漂移并在修复后重跑全部11项测试通过。
+- 编译与代码健康：移除`OwnerBacking::generation`未使用字段警告后，所有改动文件与新增测试零新增编译警告；`git diff ff5b996c4a`扫描无调试打印、无冲突标记、无临时workaround；6条生命周期路径全部锁外释放且只触发一次。
+- 下一步按r8顺序进`T-C02`（真实provider线程通过`ace_port_complete`与有界订阅队列异步发布完成）。
