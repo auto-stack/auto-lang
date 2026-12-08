@@ -305,7 +305,17 @@ impl SourceDecl {
     /// PLAN-1007 C01: this call starts a provider-completed job whose
     /// result is awaited (the source call yields a deferred value).
     pub fn is_event(&self) -> bool {
-        self.function.completion == Some(crate::Completion::Event)
+        matches!(
+            self.function.completion,
+            Some(crate::Completion::Event | crate::Completion::EventUnit)
+        )
+    }
+
+    /// An event job whose awaited value is `unit`. For every event entry
+    /// the resource `ret` lane is the START status (i32), never the
+    /// awaited value; this says which one `await` yields.
+    pub fn is_event_unit(&self) -> bool {
+        self.function.completion == Some(crate::Completion::EventUnit)
     }
 
     pub fn source_result_kind(&self) -> SourceResultKind {

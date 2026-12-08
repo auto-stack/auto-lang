@@ -184,7 +184,11 @@ pub fn source_sig(
         // PLAN-1007 C01: the call starts the job; `await` yields the value.
         let sig = ClosureFnType {
             params: Vec::new(),
-            result: result_vt(decl),
+            result: if decl.is_event_unit() {
+                VT::Unit
+            } else {
+                result_vt(decl)
+            },
         };
         let idx = match function_types.iter().position(|s| *s == sig) {
             Some(i) => i,
@@ -269,7 +273,11 @@ pub fn source_sig_readonly(
         // already be there (the signature pass ran first).
         let sig = ClosureFnType {
             params: Vec::new(),
-            result: result_vt(decl),
+            result: if decl.is_event_unit() {
+                VT::Unit
+            } else {
+                result_vt(decl)
+            },
         };
         match function_types.iter().position(|s| *s == sig) {
             Some(i) => VT::Deferred(i),

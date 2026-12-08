@@ -161,6 +161,9 @@ pub enum Completion {
     /// call only starts the job: its result is an awaited value (the
     /// calling chain parks), never a plain `i32`.
     Event,
+    /// Like [`Completion::Event`], but the awaited value is `unit`: the
+    /// job only reports that it happened.
+    EventUnit,
 }
 
 /// The neutral interface facts object.

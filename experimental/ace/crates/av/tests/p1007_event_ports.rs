@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 const SYMBOL: &str = "p1007_fetch_v1";
 /// The non-event control function of the same provider.
 const PLAIN_SYMBOL: &str = "p1007_plain_v1";
+/// The unit job of the same provider (`ret=unit`).
+const UNIT_SYMBOL: &str = "p1007_start_v1";
 
 /// Scheduler source that calls the event function the way a user does.
 const SOURCE_ONE: &str = "task W {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\nfn main() {\n let f = p1007_fetch(1001)\n let v = await f\n print(v)\n}\n";
@@ -113,6 +115,26 @@ fn manifest() -> ManualManifest {
                         typed_peer: false,
                     }),
                 },
+                // A unit job: same start shape, the awaited value is unit.
+                // The resource `ret` stays the START status lane.
+                FnFact {
+                    completion: Some(Completion::EventUnit),
+                    symbol: UNIT_SYMBOL.into(),
+                    form: FnForm::Pure {
+                        params: vec![LaneKind::I32],
+                        ret: LaneKind::I32,
+                    },
+                    error_model: None,
+                    semantic_ref: None,
+                    resource: Some(ResourceSig {
+                        format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
+                        params: vec![ResKind::I32],
+                        form: ResourceForm::Pure { ret: ResOut::I32 },
+                        atomic: false,
+                        noescape: true,
+                        typed_peer: false,
+                    }),
+                },
                 // The control: same shape, an ordinary synchronous i32.
                 FnFact {
                     completion: None,
@@ -144,6 +166,11 @@ fn manifest() -> ManualManifest {
                 context_symbol: None,
                 source_name: "p1007_fetch".into(),
                 symbol: SYMBOL.into(),
+            },
+            ManualDecl {
+                context_symbol: None,
+                source_name: "p1007_start".into(),
+                symbol: UNIT_SYMBOL.into(),
             },
             ManualDecl {
                 context_symbol: None,
@@ -196,16 +223,24 @@ fn fresh_table() -> (ForeignStubTable, SourceDecl) {
         .expect("declared")
         .clone();
     let mut table = ForeignStubTable::new(1);
-    table
-        .insert(ForeignStub {
-            provider: decl.provider.clone(),
-            symbol: decl.function.symbol.clone(),
-            content_version: decl.content_version.clone(),
-            generation: 1,
-            callable: ForeignCallable::Event { start: start_fetch },
-            frame: false,
-        })
-        .expect("binds");
+    // Both event declarations (the i32 job and the unit job) share the
+    // provider's start function.
+    for event in admitted
+        .source_declarations_ref()
+        .iter()
+        .filter(|d| d.is_event())
+    {
+        table
+            .insert(ForeignStub {
+                provider: event.provider.clone(),
+                symbol: event.function.symbol.clone(),
+                content_version: event.content_version.clone(),
+                generation: 1,
+                callable: ForeignCallable::Event { start: start_fetch },
+                frame: false,
+            })
+            .expect("binds");
+    }
     (table, decl)
 }
 

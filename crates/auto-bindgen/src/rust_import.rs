@@ -90,6 +90,8 @@ pub enum RustCompletion {
     /// thread; the source call only starts the job and its result is
     /// awaited (the calling chain parks, the executor thread does not).
     Event,
+    /// An event job whose awaited value is `unit` (`ret=unit`).
+    EventUnit,
 }
 
 impl RustCompletion {
@@ -282,7 +284,11 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
         let completion = match a.form.as_str() {
             "complete_sync" => Some(RustCompletion::Sync),
             "complete_async" => Some(RustCompletion::Async),
-            "complete_event" => Some(RustCompletion::Event),
+            "complete_event" => Some(if a.ret.as_deref() == Some("unit") {
+                RustCompletion::EventUnit
+            } else {
+                RustCompletion::Event
+            }),
             _ => None,
         };
         if matches!(
@@ -303,17 +309,26 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             .iter()
             .filter(|p| matches!(p, RustParam::EventCtx | RustParam::EventPort))
             .count();
-        if completion == Some(RustCompletion::Event) {
+        if matches!(
+            completion,
+            Some(RustCompletion::Event | RustCompletion::EventUnit)
+        ) {
             let source_args = &params[params.len().min(2)..];
             let shape_ok = params.first() == Some(&RustParam::EventCtx)
                 && params.get(1) == Some(&RustParam::EventPort)
                 && (1..=4).contains(&source_args.len())
                 && source_args.iter().all(|p| *p == RustParam::I32);
-            if !shape_ok || ret_kind != "i32" {
+            // The awaited value: `i32` (default) or `unit` (`ret=unit`,
+            // the Rust fn returns `()`).
+            let ret_ok = match completion {
+                Some(RustCompletion::EventUnit) => ret_kind == "()",
+                _ => ret_kind == "i32",
+            };
+            if !shape_ok || !ret_ok {
                 return Err(err(
                     "rust-import.completion",
                     format!(
-                        "fn `{}` needs (ctx: i64, port: u64, i32...) -> i32 (1-4 source arguments) for an event port; return 0 = accepted, negative = refused (positive is reserved for a failed start)",
+                        "fn `{}` needs (ctx: i64, port: u64, i32...) -> i32, or -> () with ret=unit, (1-4 source arguments) for an event port; return 0 = accepted, negative = refused (positive is reserved for a failed start)",
                         a.rust_name
                     ),
                 ));
@@ -333,9 +348,8 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             }
             ("pure", Some("i32"), "i32") => RustFnForm::PureI32,
             ("pure", Some("bool"), "bool") => RustFnForm::PureBool,
-            ("complete_sync" | "complete_async" | "complete_event", None, "i32") => {
-                RustFnForm::PureI32
-            }
+            ("complete_sync" | "complete_async" | "complete_event", None, "i32")
+            | ("complete_event", Some("unit"), "()") => RustFnForm::PureI32,
             ("fallible", None, "Option<i32>") => RustFnForm::FallibleI32 { errors: a.errors },
             (form, want, got) => {
                 return Err(err(
@@ -553,7 +567,14 @@ fn parse_fn_annotation(body: &str, idx: usize) -> Result<FnAnnotation, ImportErr
         form.as_str(),
         "complete_sync" | "complete_async" | "complete_event"
     ) {
-        if owned_type.is_some() || frame.is_some() || ret.is_some() || !errors.is_empty() {
+        // An event start may declare `ret=unit`: the job reports that it
+        // happened, `await` yields no value.
+        let event_unit = form == "complete_event" && ret.as_deref() == Some("unit");
+        if owned_type.is_some()
+            || frame.is_some()
+            || (ret.is_some() && !event_unit)
+            || !errors.is_empty()
+        {
             return Err(err(
                 "rust-import.completion",
                 format!(
@@ -843,6 +864,9 @@ fn require_pub_fn_signature(
     }
     match ret {
         "i32" | "bool" | "Option<i32>" => Ok((params, ret.to_string())),
+        // `()` is an event START's unit job (`ret=unit`); import() ties it
+        // to that form, so a bare unit fn elsewhere is still rejected there.
+        "()" if host_lanes > 0 => Ok((params, ret.to_string())),
         "String" => Err(err(
             "rust-import.owned-text",
             format!("fn `{name}` returns an owned String; owned text crossing needs the allocator lane (T-13/T-15)"),
@@ -960,7 +984,10 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
         out.push_str(CALLBACK_SHIM_PRELUDE);
     }
     for f in &manifest.functions {
-        if f.completion == Some(RustCompletion::Event) {
+        if matches!(
+            f.completion,
+            Some(RustCompletion::Event | RustCompletion::EventUnit)
+        ) {
             emit_event_fn(&mut out, f);
             continue;
         }
@@ -1123,11 +1150,19 @@ fn emit_event_fn(out: &mut String, f: &RustFnEntry) {
     for (i, _) in args.iter().enumerate() {
         body.push_str(&format!("    let a{i} = unsafe {{ *args.add({i}) }};\n"));
     }
+    // A unit job has started once it returns; a value job's own return IS
+    // the start status.
+    let ok_arm = if f.completion == Some(RustCompletion::EventUnit) {
+        "        Ok(()) => 0,\n"
+    } else {
+        "        Ok(status) => status,\n"
+    };
     out.push_str(&format!(
-        "#[no_mangle]\npub extern \"C\" fn {export}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {{\n    if argc != {argc} {{ return -1; }}\n{body}    match std::panic::catch_unwind(|| {name}(ctx, port, {call})) {{\n        Ok(status) => status,\n        Err(_) => 1,\n    }}\n}}\n\n",
+        "#[no_mangle]\npub extern \"C\" fn {export}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32 {{\n    if argc != {argc} {{ return -1; }}\n{body}    match std::panic::catch_unwind(|| {name}(ctx, port, {call})) {{\n{ok_arm}        Err(_) => 1,\n    }}\n}}\n\n",
         export = f.export,
         argc = args.len(),
         body = body,
+        ok_arm = ok_arm,
         name = f.rust_name,
         call = args.join(", "),
     ));
@@ -1316,8 +1351,13 @@ pub fn to_manual_manifest(
         functions.push(FnFact {
             // Only the EVENT kind is written: `None` keeps every earlier
             // manifest's bytes and digest identical.
-            completion: (f.completion == Some(RustCompletion::Event))
-                .then_some(ace_foreign_contract::Completion::Event),
+            completion: match f.completion {
+                Some(RustCompletion::Event) => Some(ace_foreign_contract::Completion::Event),
+                Some(RustCompletion::EventUnit) => {
+                    Some(ace_foreign_contract::Completion::EventUnit)
+                }
+                _ => None,
+            },
             symbol: f.export.clone(),
             form,
             error_model,
@@ -1900,5 +1940,69 @@ pub fn size(s: &str) -> i32 {{ 0 }}
             .all(|f| f.completion.is_none()));
         let json = serde_json::to_string(&manual.facts.functions[0]).unwrap();
         assert!(!json.contains("completion"), "{json}");
+    }
+}
+
+/// PLAN-1007 T-C01 (C01-AV part 3b): `ret=unit` event jobs.
+#[cfg(test)]
+mod p1007_event_unit_tests {
+    use super::*;
+
+    const HEADER: &str =
+        "//! auto-ffi provider p1007u/1 target=x86_64-pc-windows-msvc profile=p.v1\n";
+
+    fn src(annotation_ret: &str, fn_src: &str) -> String {
+        format!(
+            "{HEADER}// auto-ffi fn start symbol=p1007.start.v1 form=complete_event{annotation_ret}\n{fn_src}\n"
+        )
+    }
+
+    #[test]
+    fn unit_event_imports_and_its_shim_always_starts() {
+        let source = src(
+            " ret=unit",
+            "pub fn start(_ctx: i64, _port: u64, code: i32) -> () {}",
+        );
+        let m = import(&source).expect("imports");
+        assert_eq!(m.functions[0].completion, Some(RustCompletion::EventUnit));
+        let shim = generate_shim(&m);
+        assert!(shim.contains("Ok(()) => 0,"), "{shim}");
+        assert!(shim.contains("start(ctx, port, a0)"), "{shim}");
+        let manual = to_manual_manifest(
+            &m,
+            "p1007u-review/1",
+            &provider_digest(&source),
+            &shim_digest(&shim),
+        )
+        .expect("manual manifest");
+        let fact = &manual.facts.functions[0];
+        assert_eq!(
+            fact.completion,
+            Some(ace_foreign_contract::Completion::EventUnit)
+        );
+    }
+
+    #[test]
+    fn unit_event_rejects_mismatched_shapes_by_name() {
+        // ret=unit on a fn that returns a value
+        let value = import(&src(
+            " ret=unit",
+            "pub fn start(_ctx: i64, _port: u64, code: i32) -> i32 { 0 }",
+        ))
+        .unwrap_err();
+        assert_eq!(value.code, "rust-import.completion");
+        // a unit fn without ret=unit
+        let bare = import(&src(
+            "",
+            "pub fn start(_ctx: i64, _port: u64, code: i32) -> () {}",
+        ))
+        .unwrap_err();
+        assert_eq!(bare.code, "rust-import.completion");
+        // ret=unit on the other completion forms stays rejected
+        let sync = import(&format!(
+            "{HEADER}// auto-ffi fn s symbol=p1007.s.v1 form=complete_sync ret=unit\npub fn s(x: i32) {{}}\n"
+        ))
+        .unwrap_err();
+        assert_eq!(sync.code, "rust-import.completion");
     }
 }
