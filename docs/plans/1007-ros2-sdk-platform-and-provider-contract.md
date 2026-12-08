@@ -5,8 +5,8 @@ feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
 updated_at: 2026-12-08
-plan_revision: 9
-current_step: 10
+plan_revision: 10
+current_step: 11
 total_steps: 24
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-08 r10（T-C01拆分并开工，11/24）：用户裁定**AV先行、然后A2R**（native未裁定，登记具名缺口）；T-C01拆为C01-AV与C01-A2R，各自独立复审。C01-AV片1已提交（分支890e3b78ca）：合同`PortValue::Unit`、注册表事件端口与唤醒、AV调度循环让provider完成的作业**挂起链而不是阻塞执行器线程**；9个执行器用例全绿、5轮稳定，默认构建无回归。**对设计76 §3.1有一处待用户知悉的偏差**：不新增opcode/MIR指令，复用“端口＋await”（设计76 §10.1）。源码层尚不可用（片2/片3未做）。固定组`ace-av`未在本次改动上重跑。未独立review、未合并。
 
 2026-12-08 r9（T-C01a完成，10/24）：隔离探针表明执行器**无需重构调度循环**即可对外部完成端口正确挂起/唤醒——在“无可运行链”分支前加一个“存在外部挂起则阻塞”的闸，唤醒仍走原有wake pass；虚拟时钟在外部等待期间冻结。十个用例全绿、5轮稳定。探针以feature `c01a-probe`隔离，默认关闭，不进产品。结论与设计输入见设计76 §8与§9“C01a探针收据”。本步未做独立review；固定组`ace-av`未完整通过（1800秒截止，2235/2298跑完，1例失败为基线存量），不充PASS。next=T-C01。
 
@@ -152,7 +154,7 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 | [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
 | [x] T-C00 | C/design | 用户裁定2026-12-07（r7） | 为五项ACE能力缺口撰写架构设计文档并登记设计索引：逐项合同、与967/968/978规范的衔接、代码插入点、分步与正负控；**用户确认设计后才允许实施** | 设计评审；未确认不写代码 |
 | [x] T-C01a | C/work | r8裁定 | 隔离探针（不进产品）：用可控模拟provider验证执行器对外部完成端口能否正确挂起/唤醒——完成早于挂起、挂起后完成、取消与完成竞争、会话关闭后迟到、多任务同时等待；验收=无丢唤醒、无重复恢复、空闲无忙轮询、关闭能退出；记录外部事件与虚拟时钟的交错规则并验证同一轨迹可重放。若需重构调度循环，先回报证据与方案再定C01范围 | C01进入条件 |
-| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行 | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
+| [ ] T-C01 | C/work | C01a结论；r9裁定AV先行（**in progress：C01-AV片1已提交，片2/片3未做**） | 外部事件唤醒：Auto能在语言级等待原生事件/完成端口（含非I32载荷），取消与代次安全。**r9拆分**：C01-AV先行（合同、`form=complete_event`、`SchedAwaitExternal`、AV执行器、轨迹），C01-A2R紧随其后，各自独立复审；native未裁定，登记具名缺口。范围见设计76 §9 | AC-C |
 | [ ] T-C02 | C/work | C00确认 | 外部线程事件进入宿主的安全通道：由执行器tick派发、不跨线程直接重入；替代现行“跨线程回调具名拒绝”；具体范围以C00设计为准 | AC-C |
 | [ ] T-C03 | C/work | C00确认 | provider持有、代次受限、可跨await/队列保活的只读大容量缓冲视图与owner转移/显式物化；具体范围以C00设计为准 | AC-C；DP-03/04 |
 | [ ] T-C04 | C/work | C00确认 | Linux上的provider装载、宿主facade与构建/运行目标；具体范围以C00设计为准 | AC-C |
@@ -174,6 +176,24 @@ phase C为r7新增，任务文字在C00设计确认后按设计细化；细化�
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-08 r10交接：stage=work（phase C / C01-AV）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 11/24。next=C01-AV片2（源码层类型与bindgen）→片3→独立复审→C01-A2R。
+
+### C01-AV片1收据（2026-12-08）
+
+**裁定**：AV先行，然后A2R（用户，2026-12-08）；native AC未裁定，不在C01内声称。
+
+**改动**（计划分支）：`890e3b78ca`——`foreign-contract/src/port.rs`（`PortValue::Unit`，`PORT_FORMAT`→`completion-port/2`）、`av-core/src/foreign_exec.rs`（事件端口、`wait_events`/`wake`、重放、有界墓碑、`ForeignCallable::Event`与`start_event`）、`av-core/src/av.rs`（调度循环的外部端口：`ForeignCall`的Event臂、`SchedAwait`先拉取、wake pass刷新、空闲时在注册表上等待、drain与收尾）、`av/tests/p1007_event_ports.rs`＋`p1007_event_cases.rs`（9例）；探针`av_ext_probe.rs`、`c01a_ext_probe.rs`与feature `c01a-probe`已删除。`38cc92f7c3`——设计76 §10。
+
+**对设计76 §3.1的偏差（待用户知悉）**：不新增`__sched_await_port`/`SchedAwaitExternal`/新opcode，外部作业复用“端口＋`await`”。依据：`await`对任何`Deferred`都成立；AV调度lane本就允许调度指令与foreign调用共存（§3.1引用的`admit_sched_unit`拒绝是native lane的行为）；§3.1称空闲的ABC区`0x4C-0x53`实际已全部占用。详见设计76 §10.1。
+
+**结果**（`cargo test -p ace-av --test p1007_event_ports -- --test-threads=1`）：9通过/0失败，连续5轮一致。覆盖：挂起后完成由信号唤醒；完成早于挂起被保留；启动被拒与status完成令`await`具名失败；经`wake`与未经`wake`的取消都能退出；运行结束后迟到`DropLate`；按记录重放一致；重放耗尽为具名`Infra`。每个场景断言端口恰好释放一次。
+
+**默认构建回归**：`cargo test -p ace-av-core --lib` 115通过/0失败（全量库测试）；`cargo test -p ace-av --features test-case-batch -- sched` 19通过/0失败；`cargo test -p ace-foreign-contract`全通过；`cargo check -p ace-av-core`警告与基线相同（3条存量）。**未跑**：固定组`ace-av`（留到C01-AV冻结提交）；native/A2R lane。
+
+**过程中自己引入并纠正的缺陷**：（1）`wake()`初版只让等待重新计时，取消实际仍靠轮询；（2）`cancel`初版直接删端口条目，使2个存量完成端口用例变红（迟到完成从`DropLate`变成`UnknownPort`），已恢复墓碑。两者都由测试暴露，不是推断。
+
+**片1的边界**：用例在MIR层把`ask`替换成`ForeignCall`后执行，未经源码层类型检查；源码里`let f = fetch(1)`的类型仍是`int`，`await f`会被resolve拒绝。`ret=unit`只在合同与注册表支持。未做：源码级可用性（片2）、源码级正负控（片3）、独立review、固定组、规范沉淀。
 
 2026-12-08 r9交接：stage=work（phase C / C01a完成）；outcome=in_progress；execution_authorized=A＋phase C；merge_authorized=false；Plan保持executing 10/24。next=T-C01（范围按设计76 §3.1与§8的设计输入细化后实施）。未独立review、未合并。
 
@@ -295,7 +315,7 @@ r2授权：本轮开始A；stage=work，outcome=in_progress，execution_authoriz
 
 ## 10. 待澄清事项与停止点
 
-2026-12-08 r9后：C01a未触发“先回报再定C01范围”的停止点（探针未表明需要重构调度循环），C01按r8授权继续；### r9用户裁定（2026-12-08，C01交付顺序）
+2026-12-08 r10后：C01-AV片1已提交但源码层尚不可用；设计76 §10.1的“不新增opcode”偏差待用户知悉——若要求保留独立opcode，执行器逻辑可原样移入新指令的执行臂。仍待用户决定的只剩B批实施授权与merge授权（以及是否把native排入C01）。此前记录：C01a未触发“先回报再定C01范围”的停止点（探针未表明需要重构调度循环），C01按r8授权继续；### r9用户裁定（2026-12-08，C01交付顺序）
 
 AV先行，然后做A2R。native AC未裁定：C01不在native上声称，登记为具名缺口。两条规则未提异议，按建议实施。C01拆为C01-AV与C01-A2R两步，各自独立复审（设计76 §9.5）。
 
