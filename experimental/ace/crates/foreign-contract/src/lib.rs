@@ -41,6 +41,7 @@
 //! is a DIFFERENT domain and is never aliased onto these public lanes.
 
 pub mod codec;
+pub mod event_host;
 pub mod facts;
 pub mod lane;
 pub mod manual;
@@ -51,6 +52,16 @@ pub mod resource;
 pub mod typed;
 pub mod view;
 pub mod work;
+
+pub use event_host::{
+    validate_event_host_ctx, AceEventHostCtx, SubOverflowPolicy, DISPOSITION_DROP_LATE,
+    DISPOSITION_INVALID_CTX, DISPOSITION_PUBLISH, DISPOSITION_UNKNOWN_PORT,
+    DISPOSITION_VIEW_REJECTED, EVENT_HOST_ABI_FORMAT, EVENT_HOST_MAGIC, EVENT_HOST_VERSION,
+    EVENT_KIND_I32, EVENT_KIND_STATUS, EVENT_KIND_UNIT, EVENT_KIND_VIEW, SUB_PUSH_CLOSED,
+    SUB_PUSH_DROPPED_CANCELLED, SUB_PUSH_DROPPED_NEWEST, SUB_PUSH_ENQUEUED,
+    SUB_PUSH_EVICTED_OLDEST, SUB_PUSH_INVALID_CTX, SUB_PUSH_UNKNOWN, SUB_PUSH_VIEW_REJECTED,
+    SUB_QUEUE_FORMAT,
+};
 
 pub use facts::{
     Completion, ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, FACTS_FORMAT,

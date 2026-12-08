@@ -63,6 +63,7 @@ pub enum ViewReleaseReason {
     PublishRefused,
     Cancelled,
     DroppedFrame,
+    DroppedOverflow,
     SessionTeardown,
     BudgetRejected,
     GenerationMismatch,

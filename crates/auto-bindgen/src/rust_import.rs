@@ -980,6 +980,14 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
     {
         out.push_str(CALLBACK_SHIM_PRELUDE);
     }
+    if manifest.functions.iter().any(|f| {
+        matches!(
+            f.completion,
+            Some(RustCompletion::Event | RustCompletion::EventUnit | RustCompletion::EventView)
+        )
+    }) {
+        out.push_str(EVENT_SHIM_PRELUDE);
+    }
     for f in &manifest.functions {
         if matches!(
             f.completion,
@@ -1129,6 +1137,8 @@ fn emit_completion_fn(out: &mut String, f: &RustFnEntry) {
         name = f.rust_name,
     ));
 }
+
+const EVENT_SHIM_PRELUDE: &str = include_str!("event_shim_prelude.rs");
 
 /// PLAN-1007 C01: an event START export. The host registers the port and
 /// hands its id in; the provider keeps it and completes it (exactly once)
@@ -2049,5 +2059,28 @@ mod p1007_event_unit_tests {
             fact.completion,
             Some(ace_foreign_contract::Completion::EventView)
         );
+    }
+
+    #[test]
+    fn event_shim_prelude_emits_only_for_event_manifests() {
+        let non_event = import(&format!(
+            "{HEADER}// auto-ffi fn add_one symbol=p1007.add_one.v1 form=pure ret=i32\npub fn add_one(_s: &str) -> i32 {{ 1 }}\n"
+        ))
+        .expect("imports");
+        let non_event_shim = generate_shim(&non_event);
+        assert!(
+            !non_event_shim.contains("ace_port_complete"),
+            "non-event F0 shim must stay byte-identical"
+        );
+
+        let ev = import(&src(
+            "",
+            "pub fn start(_ctx: i64, _port: u64, x: i32) -> i32 { x }",
+        ))
+        .expect("imports");
+        let ev_shim = generate_shim(&ev);
+        assert!(ev_shim.contains("pub fn ace_port_complete("));
+        assert!(ev_shim.contains("pub fn ace_port_complete_view("));
+        assert!(ev_shim.contains("pub fn ace_sub_push_view("));
     }
 }
