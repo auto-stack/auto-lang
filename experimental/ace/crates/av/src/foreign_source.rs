@@ -864,6 +864,44 @@ pub unsafe fn bind_rust_exports(
             })
             .map_err(|e| e.to_string())?;
     }
+    let manifest_exports: std::collections::BTreeSet<&str> = manifest
+        .functions
+        .iter()
+        .map(|f| f.export.as_str())
+        .collect();
+    for fact in &manual.facts.functions {
+        if manifest_exports.contains(fact.symbol.as_str()) {
+            continue;
+        }
+        let sym = export_of(library, &fact.symbol)?;
+        let Some(sig) = fact.resource.as_ref() else {
+            return Err(format!(
+                "foreign.signature: missing ResourceSig for {}",
+                fact.symbol
+            ));
+        };
+        if !ace_av_core::foreign_exec::is_dynamic_admissible(sig) {
+            return Err(format!(
+                "foreign.unsupported-shape: `{}` has signature outside dynamic dispatch domain",
+                fact.symbol
+            ));
+        }
+        table
+            .insert(ace_av_core::foreign_exec::ForeignStub {
+                provider: manual.provider.clone(),
+                symbol: fact.symbol.clone(),
+                content_version: manual.facts.content_version.clone(),
+                generation,
+                callable: ace_av_core::foreign_exec::ForeignCallable::Dynamic(
+                    ace_av_core::foreign_exec::DynamicCallable {
+                        addr: sym as usize,
+                        sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
+                    },
+                ),
+                frame: false,
+            })
+            .map_err(|e| e.to_string())?;
+    }
     register_handle_drop_symbols(library, &manual.provider, manual, table)?;
     Ok(())
 }

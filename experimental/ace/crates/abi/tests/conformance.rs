@@ -126,3 +126,6 @@ mod ffi_2a_repr_c_struct_enum_1306;
 #[cfg(windows)]
 #[path = "cases/ffi_2b_typed_handle_raii_result_1307.rs"]
 mod ffi_2b_typed_handle_raii_result_1307;
+#[cfg(windows)]
+#[path = "cases/ffi_2c_auto_bindgen_1308.rs"]
+mod ffi_2c_auto_bindgen_1308;

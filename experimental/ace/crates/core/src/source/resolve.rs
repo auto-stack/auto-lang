@@ -2315,24 +2315,34 @@ pub fn validate_foreign_declarations(
     foreign: &ace_foreign_contract::manual::AdmittedForeign,
     capabilities: &[String],
 ) -> Result<(), Vec<Diagnostic>> {
-    if !capabilities
+    let missing_cap = if !capabilities
         .iter()
         .any(|c| c == ace_foreign_contract::manual::SOURCE_CAP)
-        || foreign
+    {
+        Some(ace_foreign_contract::manual::SOURCE_CAP.to_string())
+    } else {
+        foreign
             .manifest()
             .facts
             .capabilities
             .iter()
-            .any(|c| !capabilities.contains(c))
-    {
+            .find(|c| !capabilities.contains(c))
+            .cloned()
+    };
+    if let Some(missing) = missing_cap {
         let span = names
             .first()
             .map(|(_, span, _)| *span)
             .unwrap_or(Span { start: 0, end: 0 });
+        let msg = if missing == ace_foreign_contract::manual::SOURCE_CAP {
+            "foreign.scalar capability is required".to_string()
+        } else {
+            format!("foreign capability `{missing}` is required")
+        };
         return Err(vec![Diagnostic::new(
             Stage::Bind,
             "source.foreign-capability",
-            "foreign.scalar capability is required",
+            msg,
             span,
         )]);
     }
