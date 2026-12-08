@@ -15,54 +15,54 @@ use super::{
 use super::watch::{self, Watch, Watched};
 
 pub(super) struct ChildrenProgram {
-    root: usize,
-    root_model: u32,
-    root_watches: Vec<Watch>,
-    components: BTreeMap<usize, Child>,
-    sites: BTreeMap<(usize, usize), Site>,
-    scratch: Vec<u32>,
-    entries: Vec<u32>,
-    host_messages: BTreeSet<String>,
+    pub(super) root: usize,
+    pub(super) root_model: u32,
+    pub(super) root_watches: Vec<Watch>,
+    pub(super) components: BTreeMap<usize, Child>,
+    pub(super) sites: BTreeMap<(usize, usize), Site>,
+    pub(super) scratch: Vec<u32>,
+    pub(super) entries: Vec<u32>,
+    pub(super) host_messages: BTreeSet<String>,
 }
 
-struct Child {
-    initialize: Option<String>,
-    inputs: Vec<u32>,
-    model: Option<u32>,
-    name: String,
-    field_names: Vec<(String, String)>,
-    view: String,
-    handlers: BTreeMap<String, String>,
-    context_handler: Option<String>,
+pub(super) struct Child {
+    pub(super) initialize: Option<String>,
+    pub(super) inputs: Vec<u32>,
+    pub(super) model: Option<u32>,
+    pub(super) name: String,
+    pub(super) field_names: Vec<(String, String)>,
+    pub(super) view: String,
+    pub(super) handlers: BTreeMap<String, String>,
+    pub(super) context_handler: Option<String>,
     /// PLAN-1135: handler the host reports the visible item range to.
-    viewport_handler: Option<String>,
-    watches: Vec<Watch>,
-    timers: Vec<Timer>,
-    forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
-    outbound: Option<Outbound>,
-    focus_field: Option<usize>,
-    navigation_field: Option<usize>,
-    store: Vec<StoreFields>,
+    pub(super) viewport_handler: Option<String>,
+    pub(super) watches: Vec<Watch>,
+    pub(super) timers: Vec<Timer>,
+    pub(super) forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
+    pub(super) outbound: Option<Outbound>,
+    pub(super) focus_field: Option<usize>,
+    pub(super) navigation_field: Option<usize>,
+    pub(super) store: Vec<StoreFields>,
 }
 
-struct StoreFields {
-    from_root: Vec<(usize, usize)>,
-    to_root: Vec<(usize, usize)>,
+pub(super) struct StoreFields {
+    pub(super) from_root: Vec<(usize, usize)>,
+    pub(super) to_root: Vec<(usize, usize)>,
 }
 
-struct Timer {
-    message: String,
-    every_ms: u32,
-    condition: Option<String>,
+pub(super) struct Timer {
+    pub(super) message: String,
+    pub(super) every_ms: u32,
+    pub(super) condition: Option<String>,
 }
 
-struct Site {
-    node: usize,
-    props: Vec<Property>,
-    channels: BTreeMap<String, String>,
+pub(super) struct Site {
+    pub(super) node: usize,
+    pub(super) props: Vec<Property>,
+    pub(super) channels: BTreeMap<String, String>,
 }
 
-enum Property {
+pub(super) enum Property {
     Evaluated(String),
     Scoped {
         name: String,
@@ -71,9 +71,9 @@ enum Property {
     },
 }
 
-struct Outbound {
-    field: usize,
-    messages: BTreeMap<String, Vec<String>>,
+pub(super) struct Outbound {
+    pub(super) field: usize,
+    pub(super) messages: BTreeMap<String, Vec<String>>,
 }
 
 /// PLAN-120：一个已挂载的受检子件实例。`position` 是它在包面视图里的渲染
