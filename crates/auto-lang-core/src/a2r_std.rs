@@ -1589,6 +1589,102 @@ pub mod ape {
             .to_string(),
         }
     }
+
+    /// PLAN-1296: dual-track LSP documentSymbol + syntax outline fallback.
+    pub fn code_editor_ape_lsp_symbols(
+        key: impl AsRef<str>,
+        file_path: impl AsRef<str>,
+    ) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_lsp_symbols(key.as_ref(), file_path.as_ref()),
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "file_path": file_path.as_ref(),
+                "source": "none",
+                "symbols": [],
+                "outline": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1296: LSP definition / references navigation.
+    pub fn code_editor_ape_lsp_navigate(
+        key: impl AsRef<str>,
+        file_path: impl AsRef<str>,
+        mode: impl AsRef<str>,
+        line: i64,
+        col: i64,
+    ) -> String {
+        let l = line.max(0) as usize;
+        let c = col.max(0) as usize;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_lsp_navigate(key.as_ref(), file_path.as_ref(), mode.as_ref(), l, c)
+            }
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "file_path": file_path.as_ref(),
+                "mode": mode.as_ref(),
+                "locations": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1296: LSP document formatting.
+    pub fn code_editor_ape_lsp_format(
+        key: impl AsRef<str>,
+        file_path: impl AsRef<str>,
+        tab_size: i64,
+        insert_spaces: bool,
+    ) -> String {
+        let ts = tab_size.max(1) as u32;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_lsp_format(key.as_ref(), file_path.as_ref(), ts, insert_spaces)
+            }
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "file_path": file_path.as_ref(),
+                "revision": 0,
+                "edits": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1296: document lifecycle event hook (`did_open|did_change|did_save|did_close`).
+    pub fn code_editor_ape_doc_event(
+        key: impl AsRef<str>,
+        kind: impl AsRef<str>,
+        file_path: impl AsRef<str>,
+    ) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_doc_event(key.as_ref(), kind.as_ref(), file_path.as_ref())
+            }
+            None => serde_json::json!({
+                "ok": false,
+                "key": key.as_ref(),
+                "kind": kind.as_ref(),
+                "file_path": file_path.as_ref(),
+                "revision": 0,
+                "dispatched_plugins": [],
+                "lsp_notified": false,
+                "stale_skipped": false,
+                "debounced": false,
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1715,5 +1811,32 @@ mod plan988_byte_tests {
             serde_json::from_str(&super::ape::code_editor_ape_decorations("ed", 0, 50)).unwrap();
         assert_eq!(dec["ok"], false);
         assert_eq!(dec["items"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn plan1296_ape_lsp_and_doc_event_defaults() {
+        let syms: serde_json::Value =
+            serde_json::from_str(&super::ape::code_editor_ape_lsp_symbols("ed", "a.at")).unwrap();
+        assert_eq!(syms["ok"], false);
+        assert_eq!(syms["source"], "none");
+
+        let nav: serde_json::Value = serde_json::from_str(
+            &super::ape::code_editor_ape_lsp_navigate("ed", "a.at", "definition", 0, 0),
+        )
+        .unwrap();
+        assert_eq!(nav["ok"], false);
+        assert_eq!(nav["mode"], "definition");
+
+        let fmt: serde_json::Value =
+            serde_json::from_str(&super::ape::code_editor_ape_lsp_format("ed", "a.at", 4, true))
+                .unwrap();
+        assert_eq!(fmt["ok"], false);
+        assert_eq!(fmt["edits"].as_array().unwrap().len(), 0);
+
+        let ev: serde_json::Value =
+            serde_json::from_str(&super::ape::code_editor_ape_doc_event("ed", "did_save", "a.at"))
+                .unwrap();
+        assert_eq!(ev["ok"], false);
+        assert_eq!(ev["kind"], "did_save");
     }
 }

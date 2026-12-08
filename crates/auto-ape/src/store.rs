@@ -701,6 +701,34 @@ impl Catalog {
             .collect()
     }
 
+    pub fn matching_document_event(
+        &self,
+        event_prefix: &str,
+        language: &str,
+        suffix: &str,
+    ) -> Vec<String> {
+        let lang_ev = (!language.is_empty()).then(|| format!("{event_prefix}:{language}"));
+        let suf_ev = (!suffix.is_empty()).then(|| format!("{event_prefix}:{suffix}"));
+        let wild_ev = format!("{event_prefix}:*");
+        let mut out = Vec::new();
+        for record in self.plugins.values() {
+            if !record.authorized {
+                continue;
+            }
+            let matched = record.active.activation_events().iter().any(|ev| {
+                ev == &wild_ev
+                    || lang_ev.as_deref().is_some_and(|l| ev == l)
+                    || suf_ev.as_deref().is_some_and(|s| ev.eq_ignore_ascii_case(s))
+            });
+            if matched {
+                out.push(record.active.id().to_string());
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
     pub fn select_contribution(
         &self,
         point: &str,
