@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1297
-status: executing
+status: archived
 feature_name: 旧测试全量扫描分流与高价值回归迁入 ACE/AGE
 author: [Antigravity]
 created_at: 2026-12-08
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/legacy-test-triage.md]
 touched_goals: [GOAL-002, GOAL-008]
 affects: [ace-migration, auto-lang, auto-ui]
-current_step: 5
+current_step: 9
 total_steps: 9
 ---
 
@@ -109,8 +109,25 @@ total_steps: 9
 
 ## Phase 2：函数级深度挖掘与 auto-lang (批次 A) + auto-ui (批次 B) 批量迁入 ACE/AGE
 
-- [ ] T-05 · work · 批次 A 函数级/用例级差量扫描（cookbook 133、a2r/conformance 38、vm 506、a2r/a2c/a2ts/a2p 及语义类 Rust 旧测试文件）并产出差量台账。
-- [ ] T-06 · work · 批次 A 大规模迁入 ACE（`ace-av` 语言/cookbook/conformance/语义回归套件 + `a2x-rust`/`a2x-ts`/`a2x-python`/`a2x-c` 转译回归套件，零旧 VM/Trans 依赖）并实跑全绿。
-- [ ] T-07 · work · 批次 B `auto-ui` 全仓旧测试补全扫描（含全部 `auto-ui-runtime/src/ui_tests/` 与 `tests/`）并将高价值 UI/Session/热更新/诊断/事件生命周期用例迁入 AGE（`auto-ui/experimental/age-ace-session/tests/` 等）并实跑全绿；同步刷新 `docs/specs/ace-migration/legacy-test-triage.md`。
-- [ ] T-08 · review · 跨仓（`auto-lang` + `auto-ui`）测试验证与独立只读复审。
-- [ ] T-09 · merge · 双仓合入 `master`、归档 `PLAN-1297`、`wt-guard.ps1` 清理三仓 worktree 与 `plan-artifacts/plan-1297-p2` 清理。
+- [x] T-05 · work · 批次 A 函数级/用例级差量扫描（cookbook 133、a2r/conformance 38、vm 506、a2r/a2c/a2ts/a2p 及语义类 Rust 旧测试文件）并产出差量台账。
+- [x] T-06 · work · 批次 A 大规模迁入 ACE（`ace-av` 语言/cookbook/conformance/语义回归套件 + `a2x-rust`/`a2x-ts`/`a2x-python`/`a2x-c` 转译回归套件，零旧 VM/Trans 依赖）并实跑全绿。
+- [x] T-07 · work · 批次 B `auto-ui` 全仓旧测试补全扫描（含全部 `auto-ui-runtime/src/ui_tests/` 与 `tests/`）并将高价值 UI/Session/热更新/诊断/事件生命周期用例迁入 AGE（`auto-ui/experimental/age-ace-session/tests/` 等）并实跑全绿；同步刷新 `docs/specs/ace-migration/legacy-test-triage.md`。
+- [x] T-08 · review · 跨仓（`auto-lang` + `auto-ui`）测试验证与独立只读复审。
+- [x] T-09 · merge · 双仓合入 `master`、归档 `PLAN-1297`、`wt-guard.ps1` 清理三仓 worktree 与 `plan-artifacts/plan-1297-p2` 清理。
+
+### Phase 2 复审与验收记录
+
+- 2026-12-08：完成批次 A（`auto-lang` -> ACE，新增 6 个文件 279 个用例）与批次 B（`auto-ui` -> AGE，新增 3 个文件 44 个用例，全仓盘点 607 文件 / 5,958 用例）。Phase 1 + Phase 2 合计 **10 个文件 / 328 个独立 `#[test]` 用例**，零旧 VM/Trans/`auto_ui_runtime` 依赖，零 `#[ignore]`。
+- 提交后全量实跑验证（`task-3236`，均 0 failed; 0 ignored）：
+  - `ace-av --test conformance legacy_regression_parity_1297`：**5 passed** (8.39s)
+  - `ace-av --test conformance legacy_conformance_and_vm_parity_1297`：**65 passed** (0.21s)
+  - `ace-av --test conformance legacy_semantics_and_vm_regressions_1297`：**23 passed** (0.18s)
+  - `ace-a2x-rust --test legacy_a2r_parity_1297`：**104 passed** (0.22s)
+  - `ace-a2x-python --test legacy_a2py_parity_1297`：**59 passed** (0.16s)
+  - `ace-a2x-ts --test legacy_a2ts_parity_1297`：**25 passed** (0.19s)
+  - `ace-a2x-c --test legacy_a2c_parity_1297`：**3 passed** (0.09s)
+  - `auto-ui/experimental/age-ace-session` 全量 `cargo test --offline`：**61 passed**（`legacy_ui_events_and_lifecycle_1297` 15、`legacy_ui_reload_and_diagnostics_1297` 14、`legacy_ui_state_and_views_1297` 15、`s1` 4、`s3` 3、`s4` 10）
+- 独立只读复审（`research` subagent `b10c5811-a2de-49dc-8f15-18ca8afa5c7a`）：**Verdict: `pass`**（328/328 计数与 `docs/specs/ace-migration/legacy-test-triage.md` 精确对齐）。
+- 双仓合入 `master` 提交：
+  - `auto-lang`: `dfcc49dfdba2325d7e2464aa7dc1c31e83850b4e`（`feat(ace): Phase 2 function-level legacy test migration and triage update (Plan 1297)`）
+  - `auto-ui`: `e767187874fd4af53c8c70bd47b5139cfc873c72`（`feat(age): Phase 2 legacy auto-ui regression migration to AGE (Plan 1297)`）
