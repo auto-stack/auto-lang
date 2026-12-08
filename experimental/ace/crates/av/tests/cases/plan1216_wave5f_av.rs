@@ -280,3 +280,65 @@ fn dyn_direct_missing_field_without_coalesce_still_traps_object_missing() {
         "expected ObjectMissing, got: {err}"
     );
 }
+
+
+#[test]
+fn slot_bytes_reclaimed_when_overwriting_large_slot_in_loop() {
+    use ace_av::age_package::live_session::WidgetProgram;
+    use ace_av_core::ExecLimits;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let app_src = r#"widget App {
+    msg { Run }
+    model {
+        var total int = 0
+    }
+    view {
+        text .total {}
+    }
+    on {
+        .Run -> {
+            var i int = 0
+            while i < 400 {
+                var s str = "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789"
+                s = ""
+                i = i + 1
+            }
+            .total = i
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let compiled = compile_age_package_widget_runtime(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("compile slot_bytes loop test");
+    let program = WidgetProgram::prepare(&compiled, "app::app").expect("prepare");
+    let limits = ExecLimits {
+        max_slot_bytes: 16 * 1024,
+        ..Default::default()
+    };
+    let session = program
+        .open(1, &limits)
+        .expect("open session");
+    session
+        .dispatch("Run", &[], &limits)
+        .expect("loop shrinking slot should not exhaust 16 KiB slot_bytes budget");
+    let view = format!(
+        "{:?}",
+        session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap()
+    );
+    assert!(view.contains("\"400\""), "unexpected view: {view}");
+}

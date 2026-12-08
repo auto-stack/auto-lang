@@ -3284,6 +3284,8 @@ fn commit_slot_write(
         }
         st.slot_bytes += delta;
         st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(st.slot_bytes as u64);
+    } else if old > new {
+        st.slot_bytes = st.slot_bytes.saturating_sub(old - new);
     }
     let dying = std::mem::replace(&mut fr.slots[slot], val);
     // (the frame borrow ends at the replace above — NLL)
