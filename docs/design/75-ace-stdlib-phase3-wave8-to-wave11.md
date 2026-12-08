@@ -10,6 +10,7 @@
   - [Design 46: CAP 跨生态编程架构](46-context-profile-capability-cross-ecosystem.md)
   - [ACE M2 交付路线 §45](strategy/ace-m2-delivery-roadmap.md#45-三期标准库演进wave-8--wave-11design-752026-12-07)
   - [六端支持矩阵与裸机体积基线](../specs/stdlib/design/ace-six-backend-matrix.md)
+- [ACE/Native 标准库自研与 FFI 边界审计](../specs/stdlib/design/ace-native-vs-ffi-audit.md)
   - [六端闭环与 `std.specs` 规范](../specs/stdlib/design/ace-six-backend-closure.md)
   - [领域迁移差额与发行就绪合同](../specs/stdlib/design/ace-domain-migration-readiness.md)
   - [已知债与风险台账](../plans/KNOWN-DEBT-AND-RISKS.md)
@@ -63,3 +64,13 @@
 1. **零退化与向后冻结**：Wave 8–11 任何运行时齐平与新模块扩展不得破坏现有 97 个冻结模块的签名字节与纯 Auto 裸机 PE `<= 512 KiB`（零额外 OS DLL）门禁。
 2. **四位一体接线**：每个新增/扩展模块同步登记 `stdlib.rs`、`ace-six-backend-matrix.md`、`gen_ace_stdlib_api_docs.py --check` 与 `docs/specs/stdlib/design/` 规范文档。
 3. **真实目标端实跑**：`A2PY`、`A2R`、`A2C`、`A2TS` 均须通过真实解释器/编译器执行验证（CPython / `rustc --edition 2021` / `cl` or `clang` / Node or `tsc`），禁止仅以 emit 成功代替运行验收。
+
+---
+
+## 3. 后 Wave 14 演进方向（待设计与立项）
+
+> 以下条目为基于现状审计提出的下一阶段演进候选方向，仅作设计与立项讨论输入，不代表已立项或已实现能力；详细审计依据见 [ACE/Native 标准库自研与 FFI 边界审计](../specs/stdlib/design/ace-native-vs-ffi-audit.md)，分发与加载方案见专题设计 [标准库原生 FFI 依赖分发与本地加载架构](stdlib/stdlib-native-ffi-distribution.md)（2026-12-08 用户裁定：每模块先固定默认实现、暂缓 `pac.at` 切换，供给层先 Offline 后 Online `auto-man`，与消费层解耦）。
+
+1. **JSON 统一收口自研（[PLAN-1298](../plans/archive/1298-m2-json-self-implemented-convergence.md) 已归档完成）**：主线标准库统一使用纯 Auto / 自研 `#![no_std]` 及零依赖纯 Rust RFC 8259 JSON 实现，剥离标准库对 `serde_json` 的依赖。
+2. **环节 2 统一本地加载 + 环节 1 Offline 预置（`tls` / `sqlite`）**：建立四级本地发现与 SHA-256 校验加载协议，随安装包预置本机 C-ABI 动态库并支持随产物拷贝，消除手工环境变量依赖。
+3. **二期 Online `auto-man` 与可选 FFI 扩展（`zstd` / `pac.at`）**：后续接入 `auto-man` 按目标平台从云端/镜像自动下载交叉与可选制品包，再开放 `pac.at` 模块级切换。

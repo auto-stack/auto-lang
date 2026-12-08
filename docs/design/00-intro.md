@@ -146,6 +146,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 
 专题设计：[标准库后端覆盖与单AV多provider](stdlib/backend-provider-coverage.md)——Draft 0.5（2026-11-16）；六主路径及原A2C、平铺来源/#in；普通math/io/net/JSON自有Auto实现，高级外部引擎显式FFI，Linux完整分母延期移交1063，Windows覆盖保持。
 
+专题设计：[标准库原生 FFI 依赖分发与本地加载架构](stdlib/stdlib-native-ffi-distribution.md)——Draft 0.1（2026-12-08，用户裁定）；每模块先固定最优默认实现（暂缓 `pac.at` 切换）、JSON 自研收口，供给层（环节 1：Offline 安装包预置优先 → Online `auto-man` 云端拉取扩展）与消费层（环节 2：统一本地发现/校验/加载）解耦，待立项实施。
+
 **模块子目录**：[documents/](documents/README.md)——文档与在线体验大模块（website/书籍/Playground
 线的需求级设计，slug 命名不带号；域级概要章待目录整体重组时补立，2026-09-07 用户裁定）。
 
