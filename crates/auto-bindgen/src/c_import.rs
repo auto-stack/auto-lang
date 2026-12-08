@@ -1124,6 +1124,7 @@ pub fn to_manual_manifest(
             }
         };
         functions.push(FnFact {
+            completion: None,
             symbol: entry.name.clone(),
             form,
             error_model,

@@ -705,6 +705,7 @@ mod frame_identity_1129_tests {
     #[test]
     fn an_undeclared_frame_changes_no_signature() {
         let fact = ace_foreign_contract::FnFact {
+            completion: None,
             symbol: "s".into(),
             form: ace_foreign_contract::FnForm::Pure {
                 params: Vec::new(),

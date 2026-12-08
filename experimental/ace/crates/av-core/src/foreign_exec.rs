@@ -2489,6 +2489,7 @@ mod tests {
                 },
                 functions: vec![
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_byte_len_v1".into(),
                         form: FnForm::Pure {
                             params: vec![],
@@ -2499,6 +2500,7 @@ mod tests {
                         resource: Some(sig(ResourceForm::Pure { ret: ResOut::I32 })),
                     },
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_is_ascii_v1".into(),
                         form: FnForm::Pure {
                             params: vec![],
@@ -2509,6 +2511,7 @@ mod tests {
                         resource: Some(sig(ResourceForm::Pure { ret: ResOut::Bool })),
                     },
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_first_byte_v1".into(),
                         form: FnForm::Fallible {
                             ctx: None,
@@ -2526,6 +2529,7 @@ mod tests {
                         })),
                     },
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_panic_probe_v1".into(),
                         form: FnForm::Pure {
                             params: vec![],

@@ -147,6 +147,7 @@ fn a2py_keeps_the_named_rejection_outside_the_frozen_domain() {
     };
     let mut wider = build.manual.clone();
     wider.facts.functions.push(ace_foreign_contract::FnFact {
+        completion: None,
         symbol: "f0_record_view".into(),
         form: ace_foreign_contract::FnForm::Pure {
             params: vec![],

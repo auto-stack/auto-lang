@@ -51,7 +51,9 @@ pub mod resource;
 pub mod typed;
 pub mod work;
 
-pub use facts::{ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, FACTS_FORMAT};
+pub use facts::{
+    Completion, ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, FACTS_FORMAT,
+};
 pub use lane::{LaneKind, LaneValue, PhysLane};
 pub use plan::{PhysFn, PhysForm, PhysParam, PhysRet, PhysicalPlan, SlotClass, PLAN_FORMAT};
 pub use port::{completion_disposition, CompletionDisposition, PortEvent, PortValue, PORT_FORMAT};

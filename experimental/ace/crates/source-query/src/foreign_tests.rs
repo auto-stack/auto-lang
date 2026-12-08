@@ -25,6 +25,7 @@ fn environment() -> AdmittedForeign {
                 id: "review/header-938".into(),
             },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "provider_add".into(),
                 form: FnForm::Pure {
                     params: vec![LaneKind::I32, LaneKind::I32],

@@ -59,6 +59,7 @@ fn manifest() -> ManualManifest {
                 id: "p1007-event/1".into(),
             },
             functions: vec![FnFact {
+                completion: None,
                 symbol: SYMBOL.into(),
                 form: FnForm::Pure {
                     params: vec![LaneKind::I32],

@@ -677,6 +677,7 @@ pub mod tests_support {
             content_version: "v".into(),
             source: FactsSource::Typed { id: "t937".into() },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "t937_mix".into(),
                 form: FnForm::Pure {
                     params: vec![

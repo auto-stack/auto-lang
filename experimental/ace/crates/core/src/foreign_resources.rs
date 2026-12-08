@@ -180,10 +180,27 @@ pub fn source_sig(
         params.push(vt);
         mut_params.push(is_mut);
     }
+    let result = if decl.is_event() {
+        // PLAN-1007 C01: the call starts the job; `await` yields the value.
+        let sig = ClosureFnType {
+            params: Vec::new(),
+            result: result_vt(decl),
+        };
+        let idx = match function_types.iter().position(|s| *s == sig) {
+            Some(i) => i,
+            None => {
+                function_types.push(sig);
+                function_types.len() - 1
+            }
+        };
+        VT::Deferred(idx)
+    } else {
+        result_vt(decl)
+    };
     Ok(ForeignSourceSig {
         params,
         mut_params,
-        result: result_vt(decl),
+        result,
     })
 }
 
@@ -492,6 +509,7 @@ mod tests {
             physical_table_digest: "b".repeat(64),
             context_symbol: None,
             function: FnFact {
+                completion: None,
                 symbol: "t939".into(),
                 form: FnForm::Pure {
                     params: vec![],

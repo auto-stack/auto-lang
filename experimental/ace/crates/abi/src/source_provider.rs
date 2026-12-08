@@ -115,6 +115,7 @@ impl Review {
                     }
                 });
                 manifest.facts.functions.push(FnFact {
+                    completion: None,
                     symbol: symbol.into(),
                     form,
                     error_model,
@@ -226,6 +227,7 @@ pub fn reviewed_add_manifest() -> ManualManifest {
             content_version: "add-v1".into(),
             source: FactsSource::Typed { id: REVIEW.into() },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "provider_add".into(),
                 form: FnForm::Pure {
                     params: vec![LaneKind::I32, LaneKind::I32],

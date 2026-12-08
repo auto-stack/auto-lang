@@ -1204,6 +1204,7 @@ pub fn to_manual_manifest(
             _ => resource,
         };
         functions.push(FnFact {
+            completion: None,
             symbol: f.export.clone(),
             form,
             error_model,
