@@ -5,7 +5,7 @@ feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
 updated_at: 2026-12-08
-plan_revision: 2
+plan_revision: 3
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components:
@@ -185,6 +185,12 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · merge / Rust 准备失败。`cargo t lexer parser infer ownership vm s2s a2r a2r-compile a2r-actor-tests a2ts ace-source ace-syntax ace-semantics ace-lowering ace-aac-syntax ace-aac-bridge ace-av ace-native ace-a2x --prepare-only --debug-tools` 退出 2，墙钟 470.4343468 秒。13 个 nextest 档案已生成，准备 `ace-native` 的 `collections-runtime-inprocess` 时失败，未执行用例。`ace-collections-runtime` 的 `in-process` 构建报 `E0425: cannot find function … ExitProcess`，位于 `src/lib.rs:4531`。当前候选和主分支的相关文件相同，调用源于 PLAN-1252 `a1ce994f8d`。修复需要补齐进程内调度器对既有 guest trap 的使用规则，已请用户决定是否纳入当前计划。
 
 - 2026-12-08 · merge / 补记 Gen1 Case 完整准备退出 0，墙钟 1639.4618199 秒，Windows 原生驱动、编译驱动和 pinned tools 清单均生成。原候选的 Case 与 Rust 准备记录留存。AutoLang 刷新至基面 `a9eff69104aee7178482539cfb8bf6dea7d5580b`，候选 `c4d5d4879dcfe2f107e3284a452da0513b020c07`。六个计划补丁逐项 `range-diff` 等价，代码基面额外变化定位在 PLAN-1303 的八个 FFI 相关文件。运行前按新基面刷新 Case 预备，15:00 检查时 PLAN-1143 的 Gen1 准备仍占用机器（PID 37052）。
+
+- 2026-12-08 · r3 · 用户确认纳入 Windows 进程内调度器的编译阻断修复。调度器在错误记录不可用时复用 collections runtime 的终止分派，独立 PE 保留退出码 70，进程内模式走既有 guest trap。新增受验范围包括两种构建配置及其终止判据。SD-02 补记此行为。原独立复审继续作为未改源码的证据，新增差量在合并前独立复审。
+
+- 2026-12-08 · r3 work · AutoLang 提交 `1b3ab7e3f94e8fee0f21ee374ad39505babb40a1`，基面 `c029075ae8`。刷新基面只带入计划记录，七个补丁经 `range-diff` 核对等价。`cargo build --locked --offline --manifest-path experimental/ace/Cargo.toml -p ace-collections-runtime --profile runtime-dev` 两种配置均退出 0，`--features in-process --target-dir experimental/ace/target-runtime-ip` 用时 2.1272443 秒，独立运行库 0.9491755 秒。Windows 一次性探针直接调用 `mn_coll_sched_spawn`，在未注册错误记录时提交非法邮箱容量。独立运行时打印原诊断并退出 70，0.0615237 秒。进程内运行时打印同一诊断，宿主探针捕获 `STATUS_ILLEGAL_INSTRUCTION` 并用 42 标记观测成功，0.0503962 秒。探针首轮链接碰到 Rust 标准库与 no_std 静态库的 panic 符号冲突，改用独立入口并补齐 Windows SDK 链接库后通过。定向证据交独立复审。
+
+- 2026-12-08 · `stage: review` · r3 · `review_scope: final` · `outcome: pass` · `next: merge`。独立重放新增终止路径 2/2，分别观察到独立 PE 退出 70、进程内宿主捕获 `0xC000001D`，两路原诊断一致。复审核对了正常错误记录分支、原 collections 清理顺序、SD-02 增量和已审六个补丁的等价性。Case 与 Rust 的冻结门禁继续由 merge 验证。[r3 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r3-windows-进程内修复复审)。
 
 ## 10. 待澄清事项
 

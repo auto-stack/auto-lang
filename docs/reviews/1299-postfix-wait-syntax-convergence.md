@@ -1,6 +1,6 @@
 # PLAN-1299 独立复审
 
-最新结论为 [第三次终审通过](#第三次终审)，适用于当前冻结候选。
+第三次终审通过后的 Windows 门禁增量也已通过独立复审，见 [r3 Windows 进程内修复复审](#r3-windows-进程内修复复审)。
 
 ## 第一次终审
 
@@ -52,3 +52,11 @@
 - AC-04。核对 AutoUI 025、AutoDown 编辑器、Jade Garden 及正文和示例迁移。SD-01～SD-03 与规范当前状态变更一致。提交身份、现有编译警告归属、格式和调试输出均已核对。
 
 终审无未解决发现。合并阶段继续验证冻结的职责组和 Case 并集、落地身份、归档和清理。
+
+## r3 Windows 进程内修复复审
+
+2026-12-08，`plan_revision: 3`，`review_scope: final`，`outcome: pass`。AutoLang `1b3ab7e3f94e8fee0f21ee374ad39505babb40a1`（基面 `c029075ae8`），AutoUI `f0a472520b1f60dccfd56704853aec64860d6cd6`、AutoDown `94a2693bdc92edda54fa171d730c71b3b8d8afc2`、AutoWeb `9f2f1d47f78917a0f5fe77d0319fb14d0a1a6d0d`。四棵树干净。
+
+- 独立重放真实 `mn_coll_sched_spawn` 的两个 Windows 终止探针。非法邮箱容量均输出 `sched: task mailbox capacity must be at least 1`。独立进程退出 70（0.2001242 秒），进程内宿主捕获 `0xC000001D` 并以 42 标记观测成功（0.115979 秒）。收据 SHA256 `ed6ff70c7e2cfcdf5a979dcddcdb59ded8b473acb3877b02b4b0f578b5366158`。
+- 源码保留已注册错误记录的分支及原 `mn_coll_abort` 清理与日志路径。无记录时走同一终止分派。SD-02 规范增量与实测一致。
+- 原六个语言补丁 `range-diff` 6/6 等价，AC-01～AC-04 与 SD-01～SD-03 的结论继续有效。冻结门禁须覆盖基面新增的 PLAN-1303 FFI 文件和后续合入内容。
