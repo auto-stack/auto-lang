@@ -330,7 +330,7 @@ impl<'a> Analysis<'a> {
             | Expr::BoxExpr(value)
             | Expr::ArcExpr(value)
             | Expr::Yield(value)
-            | Expr::Await { expr: value }
+            | Expr::Await { expr: value, .. }
             | Expr::Go { expr: value } => self.walk_expr(value)?,
             Expr::Bina(left, _, right)
             | Expr::NullCoalesce(left, right)

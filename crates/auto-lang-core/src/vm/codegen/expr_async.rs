@@ -140,7 +140,7 @@ impl Codegen {
                 });
             }
             // Future completion from the `.wait` property.
-            Expr::Await { expr } => {
+            Expr::Await { expr, property } => {
                 // Check if the inner expression is a synchronous native call
                 // that doesn't return a Future (e.g., http.post_sync, http.post_bearer)
                 let mut skip_await = false;
@@ -172,31 +172,33 @@ impl Codegen {
 
                 // Compile the inner expression (should evaluate to a Future)
                 self.compile_expr(expr)?;
+                let inner = match self.infer_expr_type(expr) {
+                    Type::GenericInstance(inst) if inst.base_name.as_str() == "Future" => {
+                        inst.args.into_iter().next()
+                    }
+                    _ => None,
+                };
 
-                if skip_await {
-                    // Synchronous native — already pushed the result, no await needed
-                } else {
-                    // Emit AWAIT_FUTURE to wait for the future's completion
-                    self.emit(OpCode::AWAIT_FUTURE);
+                if !skip_await {
+                    self.emit(if *property && inner.is_none() {
+                        OpCode::WAIT_PROPERTY
+                    } else {
+                        OpCode::AWAIT_FUTURE
+                    });
                 }
                 // Unwrap the inner type from Future<T> for type-aware dispatch
-                if let Type::GenericInstance(ref inst) = self.infer_expr_type(expr) {
-                    if inst.base_name.as_ref() == "Future" {
-                        if let Some(inner) = inst.args.first() {
-                            self.last_expr_type = match inner {
-                                Type::StrFixed(_)
-                                | Type::StrOwned
-                                | Type::CStrLit
-                                | Type::StrSlice => ObjectType::String,
-                                Type::Float => ObjectType::Float,
-                                Type::Double => ObjectType::Double,
-                                Type::Int | Type::I64 => ObjectType::Int,
-                                Type::Uint | Type::U64 | Type::USize => ObjectType::Uint,
-                                Type::Bool => ObjectType::Bool,
-                                _ => ObjectType::NestedObject,
-                            };
+                if let Some(inner) = inner {
+                    self.last_expr_type = match inner {
+                        Type::StrFixed(_) | Type::StrOwned | Type::CStrLit | Type::StrSlice => {
+                            ObjectType::String
                         }
-                    }
+                        Type::Float => ObjectType::Float,
+                        Type::Double => ObjectType::Double,
+                        Type::Int | Type::I64 => ObjectType::Int,
+                        Type::Uint | Type::U64 | Type::USize => ObjectType::Uint,
+                        Type::Bool => ObjectType::Bool,
+                        _ => ObjectType::NestedObject,
+                    };
                 }
             }
             // Plan 126: Go expression - expr.go (spawn background task)

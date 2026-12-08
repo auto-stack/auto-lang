@@ -580,7 +580,7 @@ fn emit_expr(e: &Expr, depth: usize, out: &mut String) -> AutoResult<()> {
             out.push('.');
             out.push_str(field.as_str());
         }
-        Expr::Await { expr } => {
+        Expr::Await { expr, .. } => {
             out.push('(');
             emit_expr(expr, depth, out)?;
             out.push_str(").wait");
