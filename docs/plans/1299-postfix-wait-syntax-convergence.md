@@ -180,6 +180,12 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 - 2026-12-08 · merge / 占用等待。14:12 起，PLAN-1007 的 `cargo t ace-av` 已进入 nextest 实跑（PID 10756），PLAN-1143 的自举准备运行 `prepare-gen1`（PID 26936）。另有 AutoScape 构建在同一机器完成。上述占用与等待时间单列，冻结 Rust 固定组和 Case 组尚未开始。已核实三个主分支的待合入文件与当时的主检出未提交文件没有交集。
 
+- 2026-12-08 · merge / 冻结候选 `7c934ddd17857fcae11ca036a7ddbbaec349d7f5`。两次文档基面刷新经 `range-diff` 核对六个工作补丁等价，代码、固定组配置和受审规范增量字节一致。六个 Case 组 `cargo t … --prepare-only` 退出 0，墙钟 652.5502298 秒。补跑 Case 专用 `runtime-release` 运行库构建退出 0，墙钟 2.9375185 秒，Gen1 Windows 原生链接成功，编译驱动继续准备。此后主分支合入 PLAN-1303，修改了 AV 和 ABI 源码，合并门禁须刷新实际受影响的证据。
+
+- 2026-12-08 · merge / Rust 准备失败。`cargo t lexer parser infer ownership vm s2s a2r a2r-compile a2r-actor-tests a2ts ace-source ace-syntax ace-semantics ace-lowering ace-aac-syntax ace-aac-bridge ace-av ace-native ace-a2x --prepare-only --debug-tools` 退出 2，墙钟 470.4343468 秒。13 个 nextest 档案已生成，准备 `ace-native` 的 `collections-runtime-inprocess` 时失败，未执行用例。`ace-collections-runtime` 的 `in-process` 构建报 `E0425: cannot find function … ExitProcess`，位于 `src/lib.rs:4531`。当前候选和主分支的相关文件相同，调用源于 PLAN-1252 `a1ce994f8d`。修复需要补齐进程内调度器对既有 guest trap 的使用规则，已请用户决定是否纳入当前计划。
+
+- 2026-12-08 · merge / 补记 Gen1 Case 完整准备退出 0，墙钟 1639.4618199 秒，Windows 原生驱动、编译驱动和 pinned tools 清单均生成。原候选的 Case 与 Rust 准备记录留存。AutoLang 刷新至基面 `a9eff69104aee7178482539cfb8bf6dea7d5580b`，候选 `c4d5d4879dcfe2f107e3284a452da0513b020c07`。六个计划补丁逐项 `range-diff` 等价，代码基面额外变化定位在 PLAN-1303 的八个 FFI 相关文件。运行前按新基面刷新 Case 预备，15:00 检查时 PLAN-1143 的 Gen1 准备仍占用机器（PID 37052）。
+
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
