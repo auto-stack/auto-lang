@@ -106,7 +106,7 @@ bool→int if 壳/宽度归一）必须命中**独立声明的契约表**（ADAP
 Vec<T>→[]T 按名身份；Null 哨兵返回族（parse/get/get_at 的 JsonValue? 面）
 与 producer 的 &Value 表示是登记的适配。
 
-签名证据显式含 mode：async producer 与调用点 `.await` 双向核对为证据，
+签名证据显式含 mode：async producer 与调用点 `.wait` 双向核对为证据，
 错配=漂移；`impl AsRef<str>` 视图适配与不透明资源类型（FileResponse/
 Upload*/Response/HTTPStream）按名身份，适配变体写入证明单独记录。
 

@@ -1189,54 +1189,21 @@ fib().take(10).foreach(|n| println(n))
 
 ## 异步
 
-> **注意**：异步功能尚未实现，以下是设计规范。
+返回类型 `~T` 表示函数返回一个 Future。用属性关键字 `.wait` 取得 `T`。等待尚未完成的 Future 时，当前执行链挂起，其他就绪链继续运行。结果就绪后，原执行链从等待点恢复。
 
-Auto 语言支持异步编程模型，类似于 JavaScript 的 async/await 或 Rust 的 async/await。
-
-```rust
-// 任意函数
-fn fetch(url str) str {
-    // ...
+```auto
+fn work(n int) ~int {
+    return n + 1
 }
 
-// do 关键字表示异步调用
-let r = do fetch("https://api.github.com")
-
-// 返回的是一个 Future，需要等待结果
-println(wait r)
-
-// 多个异步调用
-let tasks = for i in 1..10 {
-    do fetch(f"https://api.github.com/${i}")
+fn main() int {
+    let f = work(41)
+    let id = f.wait
+    return id
 }
-// 等待所有任务都完成（或者超时）
-let results = wait tasks
-println(results)
 ```
 
-**异步关键字**：
-
-- `do` - 异步调用函数，返回 Future
-- `wait` - 等待 Future 完成，获取结果
-- `async` - 标记异步函数（可选）
-
-**并发模式**：
-
-```rust
-// 并发执行多个任务
-let tasks = [
-    do fetch("url1"),
-    do fetch("url2"),
-    do fetch("url3")
-]
-let results = wait tasks
-
-// 超时等待
-let results = wait tasks timeout 5000  // 5 秒超时
-
-// 选择第一个完成的
-let result = wait race tasks
-```
+异步块 `~{ ... }` 也返回 Future。原来的源码写法 `await f` 和 `f.await` 统一迁移为 `f.wait`。
 
 ---
 

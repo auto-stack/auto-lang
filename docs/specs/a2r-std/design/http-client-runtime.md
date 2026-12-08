@@ -38,7 +38,7 @@ close()/Drop → finalize(Cancelled) + abort 生产者（幂等、不复活）
   `post_sync/post_bearer(_sync)` **按元数分派**，返回形状独立
   （Response vs 认证 tuple），不冲突。
 - 同步上下文走 `*_blocking`/同步桥接；async 上下文（`~T`/Future 返回 fn、
-  含 `.await` 的 main、generator body、`.go` 块）由 a2r 发射器选择
+  含 `.wait` 的 main、generator body、`.go` 块）由 a2r 发射器选择
   `*_async().await` 面（见 [http-client-lowering](../../auto-lang/trans/design/http-client-lowering.md)）。
 - **同步桥接是响亮边界**：async 上下文内调用 `*_blocking`/同步流 next 被
   tokio 嵌套执行检测 panic（不做静默阻塞兜底、不给源位置诊断——转译期

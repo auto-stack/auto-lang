@@ -431,7 +431,7 @@ P0: 框架就绪 → P1: 纯字符串/编码 → P2: 数据结构与算法 → P
 **入口条件**：P3 出口条件满足，特别是 `use.rs` 一致性已验证。
 
 **工作内容**：
-- 复刻 `reqwest` 同步子集：`get`/`post`/`Client`，用 Auto 的 async/`.await` 包装 `use.rs reqwest`
+- 复刻 `reqwest` 同步子集：`get`/`post`/`Client`，用 Auto 的异步函数和 `.wait` 包装 `use.rs reqwest`
 - 复刻 `tokio` 任务子集：`spawn`/`join`/`channel`，用 Auto 的 task 模型包装 `use.rs tokio`
 - async 测试需要特殊处理：三方都跑同一组 async 测试，输出规范化需处理异步完成的顺序问题
 - 运行 `auto-parity reqwest tokio`

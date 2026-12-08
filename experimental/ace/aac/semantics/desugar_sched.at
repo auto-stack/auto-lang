@@ -1,7 +1,7 @@
 // AAC scheduler & async desugaring (PLAN-1252 T-04c):
 // Compiles `task`, `#[single]`, `Task.spawn`, `TaskRef<M>`, `Future<T>`,
 // `send`/`ask`/`reply`/`stop`/`sleep`, `~{ ... }`, `fn ... ~T`, `#[async]`,
-// `await`/`go` into `__sched_*` intrinsics and driver functions.
+// `.wait`/`go` into `__sched_*` intrinsics and driver functions.
 
 use app.paged.paged_get
 use app.paged.paged_len
@@ -42,11 +42,11 @@ fn ds_postfix_steps(pg List<int>, ast List<List<int>>, links List<List<int>>, pf
             var sub = first_child(links, ch)
             for (sub >= 0) {
                 let sk = kind(pg, ast, sub)
-                if (sk == "postfix-step" || sk == "r-await" || sk == "r-go") { out.push(sub) }
+                if (sk == "postfix-step" || sk == "r-go") { out.push(sub) }
                 sub = next_sibling(links, sub)
             }
         } else {
-            if (ck == "postfix-step" || ck == "r-await" || ck == "r-go") { out.push(ch) }
+            if (ck == "postfix-step" || ck == "r-go") { out.push(ch) }
         }
         ch = next_sibling(links, ch)
     }
@@ -78,6 +78,22 @@ fn ds_descendant_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             continue
         }
         break
+    }
+    return -1
+}
+
+fn ds_async_block_body(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
+    var start = start_of(ast, node)
+    var cur = node
+    for (cur >= 0 && start_of(ast, cur) == start) {
+        if (kind(pg, ast, cur) == "async-block") {
+            return child_with_role(pg, ast, links, cur, "body")
+        }
+        cur = first_child(links, cur)
+        if (cur >= 0 && kind(pg, ast, cur) == "lparen") {
+            cur = next_sibling(links, cur)
+            if (cur >= 0) { start = start_of(ast, cur) }
+        }
     }
     return -1
 }
@@ -199,7 +215,7 @@ pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>
     var row = 0
     for (row < total) {
         let k = kind(pg, ast, row)
-        if (k == "task-item" || k == "async-block" || k == "go-stmt" || k == "reply-stmt" || k == "r-await" || k == "r-go") {
+        if (k == "task-item" || k == "async-block" || k == "go-stmt" || k == "reply-stmt" || k == "r-go") {
             return true
         }
         if (k == "tilde-ty") {
@@ -208,6 +224,7 @@ pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>
         }
         if (k == "ident") {
             let sp = spelling(src, ast, row)
+            if (sp == "wait" && kind(pg, ast, parent(ast, row)) == "postfix-step") { return true }
             if (sp == "TaskRef" || sp == "Future" || sp == "sleep" || sp == "Task" || sp == "__sched_spawn") { return true }
             if (sp.len() > 7 && sp.slice(0, 7) == "__task_") { return true }
             if (sp.len() > 14 && sp.slice(0, 14) == "__single_task_") { return true }
@@ -401,13 +418,16 @@ fn ds_wrap_async_fn(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         }
     } else {
         if (body_n >= 0) {
+            // The next round resolves waits before erasing the Future type
+            // to its scheduler handle representation.
+            let future_type = "Future<" + iret + ">"
             if (ty_n >= 0) {
-                ds_insert_edit(edits, arena, start_of(ast, ty_n), end_of(ast, ty_n), "int", fuel, deadline)
+                ds_insert_edit(edits, arena, start_of(ast, ty_n), end_of(ast, ty_n), future_type, fuel, deadline)
             } else {
                 if (td >= 0) {
-                    ds_insert_edit(edits, arena, start_of(ast, td), start_of(ast, body_n), "int ", fuel, deadline)
+                    ds_insert_edit(edits, arena, start_of(ast, td), start_of(ast, body_n), future_type + " ", fuel, deadline)
                 } else {
-                    ds_insert_edit(edits, arena, start_of(ast, body_n), start_of(ast, body_n), "int ", fuel, deadline)
+                    ds_insert_edit(edits, arena, start_of(ast, body_n), start_of(ast, body_n), future_type + " ", fuel, deadline)
                 }
             }
             let btxt = ds_trim(span_text(src, start_of(ast, body_n) + 1, end_of(ast, body_n) - 1))
@@ -706,6 +726,7 @@ fn ds_infer_future_inner(
     links List<List<int>>,
     src List<List<int>>,
     expr_n int,
+    receiver Str,
     afn_meta List<List<int>>,
     afn_sarena List<List<int>>,
     fvar_meta List<List<int>>,
@@ -713,7 +734,7 @@ fn ds_infer_future_inner(
     tmsg_meta List<List<int>>,
     tmsg_sarena List<List<int>>
 ) Str {
-    let raw = ds_trim(span_text(src, start_of(ast, expr_n), end_of(ast, expr_n)))
+    let raw = ds_strip_outer_parens(receiver)
     let lk = ds_lookup_kv(fvar_meta, fvar_sarena, raw.clone())
     if (lk.len() > 0) { return lk }
     // Check call callee: foo(...) -> afn_meta
@@ -729,23 +750,37 @@ fn ds_infer_future_inner(
         let recv_msg = ds_lookup_kv(tmsg_meta, tmsg_sarena, htxt.clone())
         if (recv_msg.len() > 0) { return recv_msg }
     }
-    // Check xs[0] -> fvar_meta["xs"]
+    // Check calls with arguments in the receiver span and indexed Future lists.
     var bi = 0
     for (bi < raw.len()) {
-        if (raw.slice(bi, bi + 1) == "[") {
+        let ch = raw.slice(bi, bi + 1)
+        if (ch == "(") {
+            let callee = ds_trim(raw.slice(0, bi).clone())
+            let fret = ds_lookup_kv(afn_meta, afn_sarena, callee.clone())
+            if (fret.len() > 0) { return fret }
+            if (callee.len() > 4 && callee.slice(callee.len() - 4, callee.len()) == ".ask") {
+                return "int"
+            }
+            break
+        }
+        if (ch == "[") {
             let base = ds_trim(raw.slice(0, bi).clone())
             let lv = ds_lookup_kv(fvar_meta, fvar_sarena, base)
             if (lv.len() > 0) { return lv }
             break
         }
-        if (raw.slice(bi, bi + 1) == ".") {
+        if (ch == ".") {
             let rest = ds_trim(raw.slice(bi + 1, raw.len()).clone())
             let fv = ds_lookup_kv(fvar_meta, fvar_sarena, rest)
             if (fv.len() > 0) { return fv }
         }
         bi = bi + 1
     }
-    return "int"
+    if (raw.len() >= 2 && raw.slice(0, 2) == "~{") {
+        let body = ds_async_block_body(pg, ast, links, expr_n)
+        if (body >= 0) { return ds_infer_async_block_ret(pg, ast, links, src, body) }
+    }
+    return ""
 }
 
 pub fn desugar_scheduler(
@@ -864,7 +899,7 @@ pub fn desugar_scheduler(
             let val_n = child_with_role(pg, ast, links, row, "value")
             if (nm_n >= 0 && val_n >= 0) {
                 let vnm = spelling(src, ast, nm_n)
-                let vtxt = ds_trim(span_text(src, start_of(ast, val_n), end_of(ast, val_n)))
+                let vtxt = ds_strip_outer_parens(span_text(src, start_of(ast, val_n), end_of(ast, val_n)))
                 if ((vtxt.len() > 11 && vtxt.slice(0, 11) == "Task.spawn(") || (vtxt.len() > 21 && vtxt.slice(0, 21) == "__sched_spawn(\"__task")) {
                     // Extract task name from first string arg
                     var q1 = 11
@@ -884,14 +919,11 @@ pub fn desugar_scheduler(
                     }
                 } else {
                     if (vtxt.len() >= 2 && vtxt.slice(0, 2) == "~{") {
-                    let ab = child_with_kind(pg, ast, links, val_n, "async-block")
-                    if (ab >= 0) {
-                        let abody = child_with_role(pg, ast, links, ab, "body")
+                        let abody = ds_async_block_body(pg, ast, links, val_n)
                         if (abody >= 0) {
                             let iret = ds_infer_async_block_ret(pg, ast, links, src, abody)
                             ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), iret)
                         }
-                    }
                     } else {
                     // Check if RHS calls an async fn or returns TaskRef
                     var pi = 0
@@ -899,9 +931,20 @@ pub fn desugar_scheduler(
                     if (pi < vtxt.len()) {
                         let cname = ds_trim(vtxt.slice(0, pi).clone())
                         let af = ds_lookup_kv(afn_meta, afn_sarena, cname.clone())
-                        if (af.len() > 0) { ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), af) }
+                        if (af.len() > 0) {
+                            ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), af)
+                        } else {
+                            if (cname.len() >= 4 && cname.slice(cname.len() - 4, cname.len()) == ".ask") {
+                                ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), "int")
+                            }
+                        }
                         let tf = ds_lookup_kv(tvar_meta, tvar_sarena, cname)
                         if (tf.len() > 0) { ds_put_kv(tvar_meta, tvar_sarena, vnm.clone(), tf) }
+                    } else {
+                        let future_inner = ds_lookup_kv(fvar_meta, fvar_sarena, vtxt.clone())
+                        if (future_inner.len() > 0) {
+                            ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), future_inner)
+                        }
                     }
                 }
                 }
@@ -1060,7 +1103,7 @@ pub fn desugar_scheduler(
         row = row + 1
     }
 
-    // 2e: async-block `~{ ... }`, `go-stmt`, `reply-stmt`, `sleep(...)`, `Task.spawn`, handle methods, `.await`, `.go`, `await ...`
+    // 2e: async-block `~{ ... }`, `go-stmt`, `reply-stmt`, `sleep(...)`, `Task.spawn`, handle methods, `.wait`, `.go`
     row = 0
     for (row < total) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -1159,17 +1202,7 @@ pub fn desugar_scheduler(
             }
         } else {
             if (k == "unary-expr") {
-            let aw = child_with_kind(pg, ast, links, row, "r-await")
-            if (aw >= 0) {
-                let op_n = next_sibling(links, aw)
-                if (op_n >= 0) {
-                    let inner_txt = ds_trim(span_text(src, start_of(ast, op_n), end_of(ast, row)))
-                    let iret = ds_infer_future_inner(pg, ast, links, src, op_n, afn_meta, afn_sarena, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
-                    let h = ds_await_helper_name(iret)
-                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), h + "(" + inner_txt + ")", fuel, deadline)
-                }
-            } else {
-                let go_kw = child_with_kind(pg, ast, links, row, "r-go")
+            let go_kw = child_with_kind(pg, ast, links, row, "r-go")
                 if (go_kw >= 0) {
                     let op_n = next_sibling(links, go_kw)
                     if (op_n >= 0) {
@@ -1195,19 +1228,22 @@ pub fn desugar_scheduler(
                         }
                     }
                 }
-            }
         } else {
             if (k == "postfix-expr" || k == "postfix") {
             let steps = ds_postfix_steps(pg, ast, links, row)
             if (steps.len() > 0) {
                 let last_step = steps.get(steps.len() - 1)
-                let aw_tok = child_with_kind(pg, ast, links, last_step, "r-await")
+                let member = child_with_role(pg, ast, links, last_step, "member")
                 let go_tok = child_with_kind(pg, ast, links, last_step, "r-go")
-                if (aw_tok >= 0) {
+                let enclosing = parent(ast, row)
+                let method_call = enclosing >= 0 && kind(pg, ast, enclosing) == "call" && call_postfix(pg, ast, links, enclosing) == row
+                if (member >= 0 && spelling(src, ast, member) == "wait" && !method_call) {
                     let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, last_step)))
-                    let iret = ds_infer_future_inner(pg, ast, links, src, row, afn_meta, afn_sarena, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
-                    let h = ds_await_helper_name(iret)
-                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), h + "(" + recv_txt + ")", fuel, deadline)
+                    let iret = ds_infer_future_inner(pg, ast, links, src, row, recv_txt.clone(), afn_meta, afn_sarena, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
+                    if (iret.len() > 0) {
+                        let h = ds_await_helper_name(iret)
+                        ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), h + "(" + recv_txt + ")", fuel, deadline)
+                    }
                 } else {
                     if (go_tok >= 0) {
                         let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, last_step)))

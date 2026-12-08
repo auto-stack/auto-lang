@@ -262,7 +262,7 @@ per-op 诊断消费）。
   `p107_legacy_chart_coordinates_widen_integer_offsets_to_float`）。
 - **`List<float>`/`List<f32>`**：`type-arg` 的 float/f32 臂增 `age-package`——产品预处理
   （`normalize_store_model`）把 `[]float` 改写成 `List<float>`，这是产品路径的真实形状。
-- **`~T`/`.await`**：AGE 两面（component/package）接受 `~T`/`Future<T>` 结果注解与 `.await`
+- **`~T`/`.wait`**：AGE 两面（component/package）接受 `~T`/`Future<T>` 结果注解与 `.wait`
   后缀；包面 `ret-ty` 同开 `?T`（`~?T` 客户端）。`~T` 是文档类型（见 SD-01）。
 - **grammar-id（重冻结）**：`age-package` `5554fc45…` → `22ac5ada…`（`.as` 别名 + `type-arg`
   float）→ `d49aca94bcb5d68a1470d12e0db02147cf2cecc7eb508412310ba31eaf3d975b`

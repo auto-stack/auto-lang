@@ -12,7 +12,7 @@
 
 ## async 上下文判定（in_async_ctx）
 
-以下位置发射为 async 上下文：返回 `~T`/`Future` 的 fn、含 `.await` 的
+以下位置发射为 async 上下文：返回 `~T`/`Future` 的 fn、含 `.wait` 的
 main（`is_main_with_await`）、generator body（async_stream）、`.go`
 spawn 块。其余为同步上下文——HTTP 调用走内核同步桥接面。同步声明的
 helper 被 async 路径调用属**不支持组合**：运行期由内核同步桥接的 tokio

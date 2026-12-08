@@ -12,7 +12,7 @@ path: "main.at"
 
 ```auto
 task Q { on { n int -> { reply(n + 1) } } }
-fn main() int { let h = Task.spawn("Q", 1); let n = await h.ask(41); h.stop(); return n }
+fn main() int { let h = Task.spawn("Q", 1); let n = h.ask(41).wait; h.stop(); return n }
 ```
 
 ### Probe av
@@ -74,7 +74,7 @@ path: "main.at"
 
 ```auto
 task Q { on { n int -> { reply(n + 1) } } }
-fn request() int { let h = Task.spawn("Q", 1); let n = await h.ask(41); h.stop(); return n }
+fn request() int { let h = Task.spawn("Q", 1); let n = h.ask(41).wait; h.stop(); return n }
 fn main() int { return request() }
 ```
 
@@ -136,7 +136,7 @@ entry-mode: "program"
 path: "main.at"
 
 ```auto
-fn main() int { let f = ~{ 40 + 2 }; return f.await }
+fn main() int { let f = ~{ 40 + 2 }; return f.wait }
 ```
 
 ### Probe av
@@ -1406,7 +1406,7 @@ path: "main.at"
 ```auto
 fn work(n int) ~int { return n + 1 }
 fn make() List<Future<int>> { return [work(18), work(22)] }
-fn main() int { let xs = make(); return xs[0].await + xs[1].await }
+fn main() int { let xs = make(); return xs[0].wait + xs[1].wait }
 ```
 
 ### Probe av
@@ -1463,7 +1463,7 @@ path: "main.at"
 ```auto
 type Job { future Future<int> }
 fn work(n int) ~int { return n }
-fn accept(j Job) int { return j.future.await }
+fn accept(j Job) int { return j.future.wait }
 fn main() int { return accept(Job { future: work(42) }) }
 ```
 
@@ -1656,7 +1656,7 @@ fn main() int {
    print(text)
    42
  }
- return f.await
+ return f.wait
 }
 ```
 
@@ -1724,7 +1724,7 @@ task T {
  count = 40
  on { n int -> { reply(count + n) } }
 }
-fn main() int { let h = Task.spawn("T", 1); return h.ask(2).await }
+fn main() int { let h = Task.spawn("T", 1); return h.ask(2).wait }
 ```
 
 ### Probe av
@@ -1780,13 +1780,13 @@ task Root {
  on {
   n int -> {
    let child = Task.spawn("Leaf", 1)
-   let value = child.ask(n).await
+   let value = child.ask(n).wait
    child.stop()
    reply(value)
   }
  }
 }
-fn main() int { let h = Task.spawn("Root", 1); return h.ask(41).await }
+fn main() int { let h = Task.spawn("Root", 1); return h.ask(41).wait }
 ```
 
 ### Probe av
@@ -1838,7 +1838,7 @@ path: "main.at"
 
 ```auto
 task T { on { n int if n < 0 -> { reply(0) }; else -> { reply(42) } } }
-fn main() int { let h = Task.spawn("T", 1); return await h.ask(1) }
+fn main() int { let h = Task.spawn("T", 1); return h.ask(1).wait }
 ```
 
 ### Probe av
@@ -1937,7 +1937,7 @@ path: "main.at"
 
 ```auto
 task T { on { n int -> { print(n) } } }
-fn main() int { let h = Task.spawn("T", 1); return h.ask(42).await }
+fn main() int { let h = Task.spawn("T", 1); return h.ask(42).wait }
 ```
 
 ### Probe a2py
@@ -1995,7 +1995,7 @@ entry-mode: "program"
 path: "main.at"
 
 ```auto
-fn main() int { let f = ~{ 42 }; print(f.await); return f.await }
+fn main() int { let f = ~{ 42 }; print(f.wait); return f.wait }
 ```
 
 ### Probe av
@@ -2187,7 +2187,7 @@ fn main() int {
   try { let unused = complain() } catch e { print(e) }
   return result
  }
- return f.await
+ return f.wait
 }
 ```
 
@@ -2379,7 +2379,7 @@ path: "main.at"
 ```auto
 
 fn main() {
-    var result int = ~{ 42 }.await
+    var result int = ~{ 42 }.wait
     print(result.to(str))
 }
 ```
@@ -2446,7 +2446,7 @@ path: "main.at"
 fn main() {
     var x int = 0
     ~{ x = 1 }.go
-    var y int = ~{ 7 }.await
+    var y int = ~{ 7 }.wait
     print(y.to(str))
     print(x.to(str))
 }
@@ -2520,7 +2520,7 @@ fn fetch_network_request() ~uint {
 }
 
 fn main() ~void {
-    let result = fetch_network_request().await
+    let result = fetch_network_request().wait
     print(f"Result: ${result}")
     assert(true)
 }
@@ -2571,7 +2571,7 @@ path: "main.at"
 ```auto
 fn leaf() ~int { fail("future failed") }
 fn main() int {
- try { return leaf().await } catch e {
+ try { return leaf().wait } catch e {
   if e == "future failed" { return 42 }
  }
  return 0
@@ -2631,7 +2631,7 @@ path: "main.at"
 
 ```auto
 fn leaf() ~int { fail("future failed") }
-fn main() int { return leaf().await }
+fn main() int { return leaf().wait }
 ```
 
 ### Probe av
@@ -2687,7 +2687,7 @@ path: "main.at"
 
 ```auto
 fn wait(text str) ~int { print(text); return 42 }
-fn main() int { return wait("borrowed").await }
+fn main() int { return wait("borrowed").wait }
 ```
 
 ### Probe av
@@ -2733,7 +2733,7 @@ path: "main.at"
 ```auto
 fn leaf() ~int { eprint("denied"); return 1 }
 fn main() int {
-    try { return leaf().await } catch e { return 42 }
+    try { return leaf().wait } catch e { return 42 }
     return 0
 }
 ```
@@ -2789,7 +2789,7 @@ fn main() int {
  let discarded = h.ask(42)
  discarded.go
  h.stop()
- return discarded.await
+ return discarded.wait
 }
 ```
 
@@ -2850,7 +2850,7 @@ path: "main.at"
 fn work(n int) ~int { return n + 1 }
 fn main() int {
     let f = work(41)
-    let v = await f
+    let v = f.wait
     return v
 }
 ```
@@ -2906,4 +2906,97 @@ exit: 0
 
 ```text
 value:42
+```
+
+## Case: 430-wait-suspends-one-chain
+id: "av.parity.1090.wait-chain-interleave"
+tags: ["av-language-parity", "plan-1299"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+task Worker {
+    on {
+        n int -> {
+            print("other")
+            reply(n + 1)
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("Worker", 1)
+    print("before")
+    let f = h.ask(41)
+    let value = f.wait
+    print("after")
+    print(value)
+    h.stop()
+    return value
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+before
+other
+after
+42
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+before
+other
+after
+42
+value:42
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+before
+other
+after
+42
+value:42
+```
+
+#### stderr
+
+```text
 ```

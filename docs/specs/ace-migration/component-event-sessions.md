@@ -130,9 +130,9 @@ get/get_json/post/post_json/put/put_json/patch/patch_json/delete；
 
 ### 可挂起事件与终态（PLAN-1134 已验）
 
-- **写法不变**：`on event -> { … }` 仍是唯一事件面；等待用后缀 `.await`，`~T`/`Future<T>`
-  只作**结果文档类型**（函数体 `return` 仍是 payload；未 `.await` 就当 `T` 用具名
-  `source.type-mismatch`；非 `~T` 值 `.await` 记 `source.age.await`；前缀 `await` 不在作者面）。
+- **写法不变**：`on event -> { … }` 仍是唯一事件面；等待用后缀 `.wait`，`~T`/`Future<T>`
+  只作**结果文档类型**（函数体 `return` 仍是 payload；未 `.wait` 就当 `T` 用具名
+  `source.type-mismatch`；非 `~T` 值 `.wait` 记 `source.age.await`；前缀 `await` 不在作者面）。
 - **单步挂起**：handler 在 Http 上挂起时帧交还宿主（哨兵 `PARKED`），
   `take_parked`/`resume_parked_event` 登记并每拍推进一段；续跑重走该事件原本的派发入口
   （根或子实例）。

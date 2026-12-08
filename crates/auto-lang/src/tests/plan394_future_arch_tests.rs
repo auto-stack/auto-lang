@@ -85,7 +85,7 @@ mod plan394 {
     #[test]
     fn a1_top_level_external_await() {
         let out = run("fn main() {\n\
-             \x20   let r = delay_async(42).await\n\
+             \x20   let r = delay_async(42).wait\n\
              \x20   print(f\"${r}\")\n\
              }\n")
         .expect("A1 program must run");
@@ -97,7 +97,7 @@ mod plan394 {
     fn a2_suspend_does_not_block_other_tasks() {
         // delay 用 60ms：另一任务纯计算应先跑完；结果仍来自 await。
         let out = run("fn main() {\n\
-             \x20   let r = delay_async(60).await\n\
+             \x20   let r = delay_async(60).wait\n\
              \x20   print(f\"done ${r}\")\n\
              }\n")
         .expect("A2 program must run");
@@ -108,8 +108,8 @@ mod plan394 {
     #[test]
     fn a3_sequential_external_awaits() {
         let out = run("fn main() {\n\
-             \x20   let a = delay_async(20).await\n\
-             \x20   let b = delay_async(30).await\n\
+             \x20   let a = delay_async(20).wait\n\
+             \x20   let b = delay_async(30).wait\n\
              \x20   print(f\"${a + b}\")\n\
              }\n")
         .expect("A3 program must run");
@@ -120,7 +120,7 @@ mod plan394 {
     #[test]
     fn a4_failed_external_await_yields_null() {
         let out = run("fn main() {\n\
-             \x20   let r = fail_async(\"boom\").await\n\
+             \x20   let r = fail_async(\"boom\").wait\n\
              \x20   if r == null {\n\
              \x20       print(\"null\")\n\
              \x20   } else {\n\
@@ -140,7 +140,7 @@ mod plan394 {
              \x20   let f = ~{\n\
              \x20       1 + 2\n\
              \x20   }\n\
-             \x20   let r = f.await\n\
+             \x20   let r = f.wait\n\
              \x20   print(f\"${r}\")\n\
              }\n")
         .expect("R2 program must run");
@@ -153,7 +153,7 @@ mod plan394 {
              \x20       var b = 7\n\
              \x20       a * 10 + b\n\
              \x20   }\n\
-             \x20   print(f\"${f.await}\")\n\
+             \x20   print(f\"${f.wait}\")\n\
              }\n")
         .expect("R2-locals program must run");
         // 已知债：命名局部在 ~{} 内当前返回错误值；钉住不回归为 panic，
@@ -183,17 +183,17 @@ mod plan394 {
     fn b1_nested_external_await_in_async_block() {
         let out1 = run("fn main() {\n\
              \x20   let f = ~{\n\
-             \x20       delay_async(42).await\n\
+             \x20       delay_async(42).wait\n\
              \x20   }\n\
-             \x20   print(f\"${f.await}\")\n\
+             \x20   print(f\"${f.wait}\")\n\
              }\n")
         .expect("B1-single program must run");
         assert_eq!(out1, "42\n");
         let out = run("fn main() {\n\
              \x20   let f = ~{\n\
-             \x20       delay_async(20).await * 100 + delay_async(30).await\n\
+             \x20       delay_async(20).wait * 100 + delay_async(30).wait\n\
              \x20   }\n\
-             \x20   print(f\"${f.await}\")\n\
+             \x20   print(f\"${f.wait}\")\n\
              }\n")
         .expect("B1 program must run");
         assert_eq!(out, "2030\n");
@@ -204,9 +204,9 @@ mod plan394 {
     fn b2_stack_frame_integrity() {
         let out = run("fn main() {\n\
              \x20   let f = ~{\n\
-             \x20       delay_async(1).await + delay_async(2).await + delay_async(3).await\n\
+             \x20       delay_async(1).wait + delay_async(2).wait + delay_async(3).wait\n\
              \x20   }\n\
-             \x20   print(f\"${f.await}\")\n\
+             \x20   print(f\"${f.wait}\")\n\
              }\n")
         .expect("B2 program must run");
         assert_eq!(out, "6\n");
@@ -239,7 +239,7 @@ mod plan394 {
         // which made the old 200 ms assertion fail under parallel test load.
         let concurrent_start = std::time::Instant::now();
         let concurrent = run("fn main() {\n\
-             \x20   let r = future_all([delay_async(120), delay_async(240), delay_async(360)]).await\n\
+             \x20   let r = future_all([delay_async(120), delay_async(240), delay_async(360)]).wait\n\
              \x20   print(f\"${r}\")\n\
              }\n")
         .expect("C1 concurrent program must run");
@@ -254,9 +254,9 @@ mod plan394 {
 
         let sequential_start = std::time::Instant::now();
         let sequential = run("fn main() {\n\
-             \x20   let a = delay_async(120).await\n\
-             \x20   let b = delay_async(240).await\n\
-             \x20   let c = delay_async(360).await\n\
+             \x20   let a = delay_async(120).wait\n\
+             \x20   let b = delay_async(240).wait\n\
+             \x20   let c = delay_async(360).wait\n\
              \x20   print(f\"${a} ${b} ${c}\")\n\
              }\n")
         .expect("C1 sequential control program must run");
@@ -276,7 +276,7 @@ mod plan394 {
     #[test]
     fn c2_future_race() {
         let out = run("fn main() {\n\
-             \x20   let r = future_race([delay_async(80), delay_async(20)]).await\n\
+             \x20   let r = future_race([delay_async(80), delay_async(20)]).wait\n\
              \x20   print(f\"${r}\")\n\
              }\n")
         .expect("C2 program must run");

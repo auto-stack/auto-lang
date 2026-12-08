@@ -2,7 +2,7 @@
 
 Status: delivered (M2-A slice; PLAN-968, reviewed commit aa630a2eb).
 Scope: `task`/`on` actor declarations, `Task.spawn`, handle `send`/`ask`/`stop`,
-`reply`, `await`, `go`, `sleep`, bounded mailboxes, virtual timers, and the
+`reply`, `.wait`, `go`, `sleep`, bounded mailboxes, virtual timers, and the
 orderly stop-hook drain — with the same observable semantics on the AV lane
 (deterministic cooperative scheduler) and the a2r lane (Rust emit: std threads
 + bounded channels). Source front door: `auto.source.scheduler.draft`
@@ -33,9 +33,10 @@ mailbox (buffered deliveries always precede the stop hook).
 - Handles/futures are monomorphic per task (`VT::Task(i)`/`VT::Future(i)`);
   at runtime both are opaque i32 ids. Mailbox capacity = the spawn argument;
   a full mailbox parks the SENDER (bounded backpressure, FIFO delivery).
-- `ask` opens a 1-based reply port; `reply(v)` publishes on the current
-  message's port (send-mode reply = named run-stage error); `await` parks the
-  caller until publication (ports are single-consumer).
+- `ask` opens a 1-based reply port. `reply(v)` publishes on the current message's
+  port. A reply in send mode raises a named runtime error. `future.wait` parks the
+  caller until publication. Other ready chains continue running. Reply ports are
+  single-consumer.
 - `sleep(ms)` parks on a virtual clock (AV) / real thread sleep (a2r);
   program exit runs the orderly drain: mailboxes close (buffered messages
   still deliver), stop flags wake drivers, stop hooks run, all threads join.
@@ -63,13 +64,13 @@ mailbox (buffered deliveries always precede the stop hook).
 
 ## Ordinary Auto on AV (PLAN-1090)
 
-The ordinary Auto source entry supports lazy async blocks and `~T` functions, with prefix and suffix `await` and `go`. A future owns its captured environment across suspension. It can travel through function calls, return values, lists, and records. `TaskRef<T>` checks the mailbox payload type at bind time. Ordinary functions and handlers can spawn tasks, and records can carry task references. An `ask` through a typed handle requires a consistent reply type for actors sharing its mailbox payload type.
+The ordinary Auto source entry supports lazy async blocks and `~T` functions, with `future.wait` and the existing `go` forms. A future owns its captured environment across suspension. It can travel through function calls, return values, lists, and records. `TaskRef<T>` checks the mailbox payload type at bind time. Ordinary functions and handlers can spawn tasks, and records can carry task references. An `ask` through a typed handle requires a consistent reply type for actors sharing its mailbox payload type.
 
 A full mailbox parks the sender until capacity is available. Stop drains accepted messages in FIFO order before the stop hook. Closed sends, missing replies, and repeated consumption report named errors. A late reply leaves a consumed port closed. Cancellation releases retained text and futures. `SCHED_FUTURE` and `SCHED_DETACH` extend the fixed ABC instructions, and the ordinary AV MIR lowering identity is 8. The entry and type restrictions above apply to the frozen scheduler profile. [PLAN-1090](../../plans/archive/1090-av-parity-tasks-async-and-actors.md)
 
 ## A2R Language-Channel Parity Additions (PLAN-1222, SD-02)
 
-- **Cross-thread `LangError` catch propagation**: `sched_rt.txt` / `coll.rs` adds `SchedValue::LangErr(String)` and `a2x_sched_await_lang` / `a2x_sched_await_any_lang`; uncaught traps in detached `go` wrappers exit with status 70 (`"sched: async body trapped: ..."`), while `await`ed tasks re-raise `AutoTrap::LangError` into the caller's `try/catch` (`av.parity.1090.recovery-after-error`).
+- **Cross-thread `LangError` catch propagation**: `sched_rt.txt` / `coll.rs` adds `SchedValue::LangErr(String)` and `a2x_sched_await_lang` / `a2x_sched_await_any_lang`; uncaught traps in detached `go` wrappers exit with status 70 (`"sched: async body trapped: ..."`), while waiting on a task re-raises `AutoTrap::LangError` into the caller's `try/catch` (`av.parity.1090.recovery-after-error`).
 - **Composite actor payloads**: `SchedValue::Any(SendAny)` with `a2x_v_any<T>` / `a2x_un_any<T>` transports `Ty::Variant` and `Ty::Record` across actor mailboxes (`legacy.23_actor.007_named_variants`, `legacy.23_actor.012_external_enum_msg`).
 - **Unreplied `ask` convergence**: `a2x_sched_recv()` and `a2x_sched_stopping()` clear `TASK_REPLY` when leaving an arm without calling `reply(...)`, dropping the reply `Sender` immediately so the caller receives `"sched: task closed without replying"` (`av.parity.1090.unreplied`).
 - **OS-thread concurrency boundary**: Because A2R executes tasks on OS threads (`std::thread::spawn`), deterministic cross-task stdout interleaving (`one\ntwo` in `av.parity.1090.typed-handle-return`) is outside A2R's concurrency contract and is not enabled on the A2R lane.

@@ -7,7 +7,7 @@ task Q {
 }
 fn main() {
     let h = Task.spawn("Q", 16)
-    let v = await h.ask(41)
+    let v = h.ask(41).wait
     print("reply:")
     print(v)
 }

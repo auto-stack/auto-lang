@@ -117,7 +117,7 @@ Type ~45 变体 / Op 39 / 辅助枚举 20+），legacy 双证 = `auto-lang-core/
 | L-26 | if/else、for（Iter 6 形 for_.rs:16）、while/loop/break/continue/return | 规范已定 | 真实支持；**已知边界**：非 range/array 索引 for 不支持（stmt_emit.rs:2476）、continue 个别循环变体（:2846） | 部分（If/While/Loop/ForIn/Return/Break/Continue :416-450） | 965 §0；for-in 已 IV（collections 域 864） |
 | L-27 | try/catch/finally（try_.rs:15；stmt_emit.rs:116） | 规范已定 | 真实支持 | 无 | 965 §0/T-08（catch 权限政策继承） |
 | L-28 | `.?` 错误传播（:370；expr_control.rs:115） | 规范已定 | 真实支持 | 无 | 965 §0 |
-| L-29 | async 块 `~{}` / `.await` / `.go`（:399/405/411；expr_async.rs:15/143/204） | 规范已定 | 真实支持 | 无 | 968 §0（967 交完成端口） |
+| L-29 | async 块 `~{}` / `.wait` / `.go`（expr_async.rs） | 规范已定 | 真实支持 | 无 | 968 §0（967 交完成端口），PLAN-1299 统一等待拼写 |
 | L-30 | yield（:417；expr_async.rs:222） | 规范已定 | 真实支持 | 无 | 965 §0（生成器）；调度/流所有权 968 T-08 |
 | L-31 | reply（ask/reply :220；stmt_emit.rs:1420） | 规范已定 | 真实支持 | 无 | 968 §0（ask/reply） |
 

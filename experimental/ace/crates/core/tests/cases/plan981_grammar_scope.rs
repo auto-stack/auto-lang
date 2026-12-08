@@ -109,7 +109,7 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
         ),
         (
             SourceProfile::Scheduler,
-            "a754245126086d250f19856e7779d4bc8dbe56a5a78ff8662f0b959df82902d9",
+            "6622a449576d7e8952807918dbf12089866da81961d3db02fc313682ed2abd71",
         ),
         // R65-5（2026-11-16）：**980 WEB #6i（`b043117b8`）的语法域扩**是本次身份
         // 变化的唯一原因，语义差如实记录（不是"把哈希替成当前值"）：
@@ -250,7 +250,7 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // age-package profile 规范化后字节不变）——
             // c94f79d2… → 本值；收尾当时 10 个非 AGE 邻居中仅 D-1190-05 已登记的
             // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
-            "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2",
+            "4e25bfde7c6f1c856f8daff97adb461946d3a33cc6861dd13b8b69c205a8c172",
         ),
         (
             SourceProfile::AgeH0,
@@ -443,7 +443,7 @@ fn p981_age_package_grammar_id_is_frozen() {
         // `profiles: [age-package]`; 3077950b… → 本值。本波未动 age-component；其与冻结
         // 表的差来自上文 5a/5c/5d/5l 改共用规则时漏记，见 AgeComponent 条目的重基线注记
         //（上文 5c 注记"其余 profile 逐字节不变"据此更正）。
-        "2277fcd2d103963ffafcb9392afd1469dd90fb17a32758eb1dc3dadb39c476d7"
+        "69d145315c33a48855f10cf21e4f6fd7b96eb8890abc1fff2c20fb0e29af4bac"
     );
 }
 
@@ -454,6 +454,6 @@ fn p981_age_component_grammar_id_is_frozen() {
     // 与上表 AgeComponent 条目同值（PLAN-1216 2026-12-06 具名重基线，见该条注记）。
     assert_eq!(
         id_of(SourceProfile::AgeComponent),
-        "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2"
+        "4e25bfde7c6f1c856f8daff97adb461946d3a33cc6861dd13b8b69c205a8c172"
     );
 }

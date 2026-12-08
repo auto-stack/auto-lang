@@ -625,7 +625,7 @@ impl<'a> Parser<'a> {
                 let is_special = matches!(
                     tok.kind,
                     TokenKind::As | TokenKind::To | TokenKind::Await | TokenKind::Go
-                );
+                ) || (tok.kind == TokenKind::Ident && tok.text.as_str() == "wait");
                 self.lexer.push_token(tok);
                 is_special
             } else {

@@ -54,7 +54,7 @@ fn plan724_golden_http_client_sync() {
     assert_golden(SYNC_CASE_DIR, "http_client_sync");
 }
 
-/// T-06 golden：async 上下文全矩阵发射形态冻结（~helper/.await/stream）。
+/// T-06 golden：async 上下文全矩阵发射形态冻结（~helper/.wait/stream）。
 #[test]
 fn plan724_golden_http_client_async() {
     assert_golden(ASYNC_CASE_DIR, "http_client_async");
@@ -78,7 +78,7 @@ fn fetch(url str) ~str {
 }
 fn main() {
     let b = http.post("http://x", "y")
-    let c = fetch("http://x").await
+    let c = fetch("http://x").wait
 }
 "#;
     let mut rcode = crate::trans::rust::transpile_rust("probe", async_src).unwrap();
@@ -111,7 +111,7 @@ fn main() {
 }
 
 /// T-06 发射断言：同步上下文 builder `.send()` 保持同步形态；async 上下文
-/// 变量绑定 builder 的 `.send()` 升级为 `send_async().await`。
+/// 变量绑定 builder 的 `.send()` 升级为 `send_async().wait`。
 #[test]
 fn plan724_probe_builder_send_context_dispatch() {
     let sync_src = r#"
@@ -133,7 +133,7 @@ fn tick() ~str {
     return "t"
 }
 fn main() {
-    let w = tick().await
+    let w = tick().wait
     let b = http.request("GET", "http://x")
     let r = b.send()
     let c = http.get("http://x")
@@ -174,7 +174,7 @@ fn tick() ~str {
     return "t"
 }
 fn main() {
-    let w = tick().await
+    let w = tick().wait
     let s = http.get_stream("http://x")
     let c = stream_next(s)
 }
@@ -322,7 +322,7 @@ mod e2e {
         assert!(stdout.contains("chunk: plan724-ok"), "stdout: {stdout}");
     }
 
-    /// 必选矩阵：async main（~helper + .await + 流 for-in + 认证 async 面）。
+    /// 必选矩阵：async main（~helper + .wait + 流 for-in + 认证 async 面）。
     #[test]
     fn http_e2e_plan724_async_client_matrix() {
         let (port, _done) = spawn_stub();

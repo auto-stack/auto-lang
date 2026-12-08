@@ -177,7 +177,7 @@ fn classify_r2a_marker(marker: &str) -> Option<&'static str> {
         _ if inner.starts_with("dyn ") => "dyn-trait",
         _ if inner.starts_with("impl ") => "impl-trait",
         _ if inner.starts_with('|') => "closure",
-        _ if inner.starts_with(".await") => "await",
+        _ if inner.starts_with(".wait") || inner.starts_with(".await") => "await",
         _ if inner.starts_with('(') => "tuple-type",
         _ if inner.ends_with(')') && inner.contains("!(") => "macro-call",
         _ => "lossy-marker",
@@ -1216,7 +1216,7 @@ impl R2aTrans {
             syn::Expr::Async(_) => "/* async block */".into(),
             syn::Expr::Await(await_expr) => {
                 let base = self.expr_to_string(&await_expr.base);
-                format!("{} /* .await */", base)
+                format!("{} /* .wait */", base)
             }
 
             syn::Expr::Repeat(repeat) => {
@@ -2569,6 +2569,15 @@ impl Flyer for Pigeon {
     #[test]
     fn test_r2a_036_async_fn() {
         test_r2a_file("16_interop/001_async_fn");
+    }
+
+    #[test]
+    fn rust_await_uses_auto_wait_in_the_unsupported_marker() {
+        let src = "async fn work(future: i32) -> i32 { future.await }";
+        let output = transpile_r2a("wait", src).unwrap();
+        assert!(output.contains("future /* .wait */"), "{output}");
+        let error = transpile_r2a_checked("wait", src).unwrap_err();
+        assert!(error.to_string().contains("await@"), "{error}");
     }
 
     #[test]
