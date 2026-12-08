@@ -312,3 +312,32 @@ C01据此拆为两步，各自独立复审：
 **固定组`ace-av`在`a09ff7119d`上**：整组未通过——1800秒截止被杀，执行2242/2310；唯一失败是基线存量`wave9b_1278`。未到达的68例用同一配置单独补跑，**68/68通过**。覆盖因此完整（2310个全部有终态），但组作为门禁仍是红的：截止超时与存量失败均不属于本步，本步未修。
 
 **待merge时沉淀的规范行**：`m2-host.md:34`与`:222`、`auto-bindgen/project.md:20-25`、`m2-scheduler.md:36-38`、`av-rust-provider-coverage.md:124`。
+
+### 10.6 用户裁定（2026-12-08）与`ret=unit`的卡点
+
+**裁定**：（1）drain维持现有语义——main退出时未决外部端口与无人应答的ask同样置`Closed`，等待方收到“task closed without replying”，迟到完成记为`DropLate`；结案。（2）固定组允许本阶段一次性例外：代码冻结后，在同一提交、同一测试配置下补跑未到达的用例；适用用例全部有终态且唯一失败仍可归因为基线存量`wave9b_1278`，即接受本阶段的验证证据。`cargo t ace-av`仍如实记红，超时与存量失败单独跟踪；出现新增失败则先查明再放行。（3）`ret=unit`按原范围补齐；宿主导出`ace_port_complete`仍归C02。顺序：补齐`ret=unit`→在冻结提交上收齐证据并独立复审→标记C01-AV已复审→C01-A2R。
+
+**`ret=unit`已做到MIR边界**（`3fac52bf74`）：
+
+| 层 | 状态 |
+|---|---|
+| 合同 | `Completion::EventUnit`；`is_event()`覆盖两种，`is_event_unit()`区分 |
+| 定型 | 事件条目的资源`ret`是**启动status通道**（i32），不是`await`到的值；`await`到的值由完成种类决定：`Event`→i32，`EventUnit`→unit |
+| bindgen | `form=complete_event ret=unit`，provider写`-> ()`；仅在带宿主通道时放行`()`返回；shim对unit作业固定返回0（已启动） |
+| 加载器 | `EventUnit`导出绑成`ForeignCallable::Event` |
+| 执行器 | `PortValue::Unit`→`Published(Value::Unit)`（片1已有） |
+
+bindgen 24例（新增2例）通过；回归全绿。
+
+**卡点：源码写不出unit的`await`。** 两层原因，都不是疏漏而是既有设计：
+
+1. 源码语法没有“`await`作语句”的形式。`await`只能出现在表达式里；调度面走CST语法项目，表达式语句的起始token只允许ident/true/false/int。`let v = await f`能过语法，但——
+2. 类型化MIR禁止unit占槽（PLAN-862 `mir.unit-placement`：“unit是零宽的，只能是入口返回操作数”），而`SchedAwait`必然带结果槽。
+
+所以需要**一个不带结果槽的await指令**，wire上加一个opcode（`0x5A`起可用）。这与§10.1“不新增opcode”的简化相抵：i32载荷不需要新指令，unit载荷需要。**这是设计选择，未擅自实施**：
+
+- 方案A：新增`MirInstr::SchedAwaitUnit`（无dst）＋opcode；改动面为`mir.rs`、`ownership.rs`、`mir_verify`、`abc.rs`编解码、`instr_spec`助记符、`av.rs`执行臂与`is_scheduler_instruction`、降级分支，以及两套解析器（CST与手写）放行await语句；A2R/native日后再接。
+- 方案B：放宽`mir.unit-placement`，允许零宽临时槽。改动小，但动了PLAN-862的不变量（“其余槽不得为unit——那会是一个unit类型的值”）。
+- 方案C：`ret=unit`不在C01交付，登记为具名缺口。此时`EventUnit`在合同/bindgen/定型/加载器层成立，只是源码层不可达。
+
+未采纳的做法：把unit在类型层伪装成i32（类型不诚实）。
