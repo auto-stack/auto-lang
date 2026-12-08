@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1299
-status: executing
+status: reviewed
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
@@ -236,6 +236,10 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - 2026-12-08 · r4 merge / Case 并集退出 1（653.4713 秒，结果 SHA256 `ffdc56a0d13927729ecf78c3b93245cc9304cddb8aafa19a453fdb30331b6613`）。调度器 11/11、A2R 545/545、A2PY 624/624、Gen1 29/29。AV 625/626，`py.float-args.1129.torch-lr-computed` 的 console preparation 达到原时限。AC 527/528，`av.parity.1084.boxed-nil-arithmetic-script-catch` 在构建入口诊断 `mn.unsupported.mn.invoke`（`Invoke follows no fallible instruction`）。四条通过组按原口径计入，两个失败组阻止合并。
 
 - 2026-12-08 · r5 work / 合入基面的文法同步。AutoLang 基面刷新至 `0a20f2d1027e538c49ecc2947a0d191b619be733`，候选 `e03842ced0c7a4dd9dbe87525cb22d43aac42c36`。两份 AgeComponent 断言使用同一编译指纹，AgePackage 按编译产物同步。保留 PLAN-1307 Aggregates 指纹及 `extern type` 规则。AAC 的 `auto`、`age-package`、`aac` 重新生成，另外五个嵌入程序逐字节相同。六个原修复补丁和 r4 Debug 补丁保持等价，已有 Cargo 锁变更由最新主线承接；首个源码补丁另解决了冻结身份冲突。工具重放和新增差量复审进行中。
+
+- 2026-12-08 · `stage: review` · r5 · `review_scope: focused` · `outcome: pass`。独立复核 `e03842ced0c7a4dd9dbe87525cb22d43aac42c36` 的全部 18 个文法身份和 16 个冻结断言。新语法数据共 388997 字节，官方生成器重新生成后逐字节一致（SHA256 `66cd6ee5a437dcdba05d3dd1842ae84382d6ffcd698089d5ccdc8edc68e8b8f9`）。新候选的三个调度语义及语法诊断用例、五个冻结文法用例和一个 AAC 数据身份测试全部通过（75.2008 秒）。官方生成器 36.9614 秒，退出 0。[r5 独立复审](../reviews/1299-postfix-wait-syntax-convergence.md#r5-文法与重基差量复审)。
+
+- 2026-12-08 · r5 merge / 尚未合入。定向重放确认最新候选上的 AGE 帮助函数 `.to_int().unwrap_or(0)` 仍报类型不匹配，布尔属性原金样仍报分支属性键计数不符，两条单测独立退出 101。r4 全并集还记录了 AC `Invoke` 失败与 AV 截止未完成的用例。等待是否扩展源代码修复范围的裁定，保留三仓候选和冻结证据。AC-05、T-07 尚未完成。
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。

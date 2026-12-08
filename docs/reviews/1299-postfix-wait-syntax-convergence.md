@@ -79,3 +79,9 @@
 
 - 独立重放两份 `/nodefaultlib` Debug PE，各 7/7。应用同目录优先、显式 override 直接和嵌套路径、legacy 回退、显式目录失败时关闭、未配置及无效 legacy 路径分别得到 121、122、123、124、92、1、92。证据 SHA256 `718bc4a864927a49fdfd5b559f9555d30c7fca34b084ee3313bdc337ed16e40`。原库负控在同一探针上只缺 `__chkstk`。有效容量、NUL 终止、ABI、错误码和缓存分支逐项核对一致，未发现新增编译警告或警告抑制。
 - 独立复核重基冲突。保留 PLAN-156 对 AGE `type` 成员的识别和已有嵌套数据投影，也保留 PLAN-1299 的 `.wait` 迁移诊断。其余七个补丁在 `range-diff` 中逐项等价。完整冻结门禁仍由 merge 验证。
+## r5 文法与重基差量复审
+
+2026-12-08，`review_scope: focused`，`outcome: pass`。AutoLang `e03842ced0c7a4dd9dbe87525cb22d43aac42c36`，基面 `0a20f2d1027e538c49ecc2947a0d191b619be733`。
+
+- 独立重新计算冻结源码的 18 个文法身份，16 项字面断言匹配。两份 AgeComponent 断言仍使用同一内容身份，保留 AgePackage、Aggregates 与 Scheduler 等其余检查。重新生成的 388997 字节与提交完全一致。官方生成器亦重放得到 SHA256 `66cd6ee5a437dcdba05d3dd1842ae84382d6ffcd698089d5ccdc8edc68e8b8f9`。仅 `auto`、`age-package`、`aac` 的内嵌程序变动，规范记录了 AGE 赋值可选分号和包面视图调用。
+- 重基保留七个已审修复补丁，包含 r4 Windows Debug 链接修复。锁文件补丁 `7b42b05aaf` 的内容已由 `f0dcb0302a` 覆盖。预备调度、语言语法及文法定向命令 9/9。与等待语法无关的门禁失败保留独立记录，当前无合并结论。
