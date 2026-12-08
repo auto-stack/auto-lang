@@ -208,3 +208,42 @@ fn exhausted_replay_is_a_named_error() {
     assert!(r.elapsed < Duration::from_secs(2), "{:?}", r.elapsed);
     assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
 }
+
+/// SOURCE level: a user calls the event function and awaits its result.
+/// No instruction is rewritten — this is the combined compile entry.
+#[test]
+fn source_level_event_call_compiles_and_awaits() {
+    let (mut table, _decl) = fresh_table();
+    let module = compile_event(SOURCE_ONE, &table).expect("the source compiles");
+    let r = execute(
+        &mut table,
+        module,
+        &Arc::new(CancelFlag::new(false)),
+        |ports| {
+            wait_started(1);
+            std::thread::sleep(Duration::from_millis(100));
+            ports.complete(first_port(), PortValue::I32(9));
+            acted()
+        },
+    );
+    delivered(&r, "9\n");
+    assert_eq!(count(&r, is_released), 1, "{:?}", r.events);
+}
+
+/// SOURCE level negative controls: an event result is only a future.
+#[test]
+fn source_level_negative_controls() {
+    let (table, _decl) = fresh_table();
+    // An event result used as its value without `await`.
+    let unawaited = SOURCE_ONE.replace("let v = await f\n print(v)", "print(f)");
+    assert!(
+        compile_event(&unawaited, &table).is_err(),
+        "an unawaited event result must not type as its value"
+    );
+    // An ordinary i32 result cannot be awaited.
+    let plain_awaited = SOURCE_ONE.replace("p1007_fetch(1001)", "p1007_plain(1001)");
+    assert!(
+        compile_event(&plain_awaited, &table).is_err(),
+        "await on a non-event foreign result must stay rejected"
+    );
+}

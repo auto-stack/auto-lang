@@ -19,7 +19,8 @@ use ace_foreign_contract::manual::{
 };
 use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm, ResourceSig};
 use ace_foreign_contract::{
-    CompletionDisposition, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
+    Completion, CompletionDisposition, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind,
+    FACTS_FORMAT,
 };
 use ace_foreign_contract::{PortEvent, PortValue};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +28,41 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SYMBOL: &str = "p1007_fetch_v1";
+/// The non-event control function of the same provider.
+const PLAIN_SYMBOL: &str = "p1007_plain_v1";
+
+/// Scheduler source that calls the event function the way a user does.
+const SOURCE_ONE: &str = "task W {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\nfn main() {\n let f = p1007_fetch(1001)\n let v = await f\n print(v)\n}\n";
+
+/// Compiles scheduler source against the admitted provider: the combined
+/// entry (task/await surface plus a foreign provider).
+fn compile_event(src: &str, table: &ForeignStubTable) -> Result<ace_av_core::LoadedModule, String> {
+    let m = manifest();
+    let admitted = m.clone().admit(&authority(&m)).expect("admits");
+    let caps = [
+        ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+        ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+    ];
+    let compiled = ace_core::source::adapter::compile_scheduler_source_with_foreign(
+        src, "probe.at", &caps, &admitted,
+    )
+    .map_err(|ds| {
+        ds.iter()
+            .map(|d| d.render("probe.at", src))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let mir = ace_lowering::lower_checked_closures(&compiled.checked, "d_main", 0)
+        .map_err(|e| format!("lower: {e:?}"))?;
+    verify_mir(&mir).map_err(|e| format!("mir: {e:?}"))?;
+    let flat = encode_abc(&mir)
+        .map_err(|e| format!("encode: {e:?}"))?
+        .to_flat();
+    let decoded = ace_av_core::decode_abc(&flat).map_err(|e| format!("decode: {e:?}"))?;
+    // A module with foreign calls is admitted against the bound provider.
+    ace_av_core::abc_verify::verify_abc_foreign(decoded, &mir.owner, table)
+        .map_err(|e| format!("admit: {e}"))
+}
 
 const TASK: &str = "task Q {\n on {\n n int -> {\n reply(n + 1)\n }\n }\n}\n";
 
@@ -58,35 +94,63 @@ fn manifest() -> ManualManifest {
             source: FactsSource::Typed {
                 id: "p1007-event/1".into(),
             },
-            functions: vec![FnFact {
-                completion: None,
-                symbol: SYMBOL.into(),
-                form: FnForm::Pure {
-                    params: vec![LaneKind::I32],
-                    ret: LaneKind::I32,
+            functions: vec![
+                FnFact {
+                    completion: Some(Completion::Event),
+                    symbol: SYMBOL.into(),
+                    form: FnForm::Pure {
+                        params: vec![LaneKind::I32],
+                        ret: LaneKind::I32,
+                    },
+                    error_model: None,
+                    semantic_ref: None,
+                    resource: Some(ResourceSig {
+                        format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
+                        params: vec![ResKind::I32],
+                        form: ResourceForm::Pure { ret: ResOut::I32 },
+                        atomic: false,
+                        noescape: true,
+                        typed_peer: false,
+                    }),
                 },
-                error_model: None,
-                semantic_ref: None,
-                resource: Some(ResourceSig {
-                    format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
-                    params: vec![ResKind::I32],
-                    form: ResourceForm::Pure { ret: ResOut::I32 },
-                    atomic: false,
-                    noescape: true,
-                    typed_peer: false,
-                }),
-            }],
+                // The control: same shape, an ordinary synchronous i32.
+                FnFact {
+                    completion: None,
+                    symbol: PLAIN_SYMBOL.into(),
+                    form: FnForm::Pure {
+                        params: vec![LaneKind::I32],
+                        ret: LaneKind::I32,
+                    },
+                    error_model: None,
+                    semantic_ref: None,
+                    resource: Some(ResourceSig {
+                        format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
+                        params: vec![ResKind::I32],
+                        form: ResourceForm::Pure { ret: ResOut::I32 },
+                        atomic: false,
+                        noescape: true,
+                        typed_peer: false,
+                    }),
+                },
+            ],
             effects: vec!["checked".into()],
             capabilities: vec![
                 ace_foreign_contract::manual::SOURCE_CAP.into(),
                 ace_foreign_contract::resource::RESOURCE_CAP.into(),
             ],
         },
-        declarations: vec![ManualDecl {
-            context_symbol: None,
-            source_name: "p1007_fetch".into(),
-            symbol: SYMBOL.into(),
-        }],
+        declarations: vec![
+            ManualDecl {
+                context_symbol: None,
+                source_name: "p1007_fetch".into(),
+                symbol: SYMBOL.into(),
+            },
+            ManualDecl {
+                context_symbol: None,
+                source_name: "p1007_plain".into(),
+                symbol: PLAIN_SYMBOL.into(),
+            },
+        ],
     }
 }
 
@@ -210,6 +274,21 @@ fn run_with(
         + 'static,
 ) -> Run {
     let module = load(src, decl, table);
+    execute(table, module, cancel, arm)
+}
+
+type Arm = dyn FnOnce(Arc<ace_av_core::foreign_exec::CompletionPorts>) -> Option<Instant> + Send;
+
+/// Runs an already loaded module on this thread under the watchdog; the
+/// provider arm runs on its own thread.
+fn execute(
+    table: &mut ForeignStubTable,
+    module: ace_av_core::LoadedModule,
+    cancel: &Arc<CancelFlag>,
+    arm: impl FnOnce(Arc<ace_av_core::foreign_exec::CompletionPorts>) -> Option<Instant>
+        + Send
+        + 'static,
+) -> Run {
     let ports = table.completion_ports();
     ports.enable_observation();
     ports.take_events();
