@@ -2463,6 +2463,26 @@ pub fn compile_language_source_with_foreign(
     )
 }
 
+/// PLAN-1007 C01: scheduler source (task/await) against an explicitly
+/// admitted foreign provider — the combined entry; `compile_scheduler_source`
+/// admits no provider and `compile_language_source_with_foreign` is not
+/// the scheduler surface.
+pub fn compile_scheduler_source_with_foreign(
+    src: &str,
+    module_path: &str,
+    capabilities: &[String],
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<CompiledSource, Vec<Diagnostic>> {
+    compile_source_with_foreign(
+        src,
+        module_path,
+        capabilities,
+        foreign,
+        SourceProfile::Scheduler,
+        true,
+    )
+}
+
 /// The A2PY script source admits the Python provider only for an actual
 /// `use.py` import. Pure Auto scripts use the same List graft and source
 /// coordinates without carrying unused Python declarations into the view.
@@ -3630,9 +3650,31 @@ fn compile_program_observed_inner(
     age_eq: bool,
     elem_view: bool,
 ) -> Result<SourceParts, Vec<Diagnostic>> {
+    // PLAN-1007 C01: a scheduler module may call an admitted foreign
+    // provider. Its scheduler surface (task/await desugar) is produced
+    // here, exactly as `compile_scheduler_source` does without a provider.
+    let (desugared, sched_surface) = if profile == SourceProfile::Scheduler && foreign.is_some() {
+        match super::sched_desugar::desugar_program(program) {
+            Ok((program, sched)) => (Some(program), Some(sched)),
+            Err(ds) => return Err(ds),
+        }
+    } else {
+        (None, None)
+    };
+    let program = desugared.as_ref().unwrap_or(program);
     // The explicit provider supplies checked foreign facts to the
-    // aggregates and ordinary Auto faces. Plain sources never add it.
+    // aggregates, ordinary Auto and scheduler faces. Plain sources never
+    // add it.
     let resolved_in = match (profile, foreign) {
+        (SourceProfile::Scheduler, Some(env)) => super::resolve::resolve_with_sched_foreign_source(
+            program,
+            capabilities,
+            env,
+            profile,
+            sched_surface
+                .as_ref()
+                .expect("a scheduler profile with a provider desugars first"),
+        ),
         (SourceProfile::Aggregates | SourceProfile::Auto, Some(env)) => {
             super::resolve::resolve_with_foreign_source(
                 program,

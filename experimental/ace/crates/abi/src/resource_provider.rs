@@ -49,6 +49,7 @@ fn resource_fn(
     error_codes: Option<Vec<(i32, &'static str)>>,
 ) -> FnFact {
     FnFact {
+        completion: None,
         symbol: symbol.into(),
         // The scalar form is inert for resource entries; the resource sig
         // is the single authoritative form.

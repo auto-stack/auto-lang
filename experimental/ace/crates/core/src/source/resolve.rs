@@ -2072,6 +2072,47 @@ pub(crate) fn resolve_with_foreign_source(
     })
 }
 
+/// PLAN-1007 C01: a SCHEDULER module (task/await surface) that calls an
+/// admitted foreign provider. Same supply as
+/// [`resolve_with_foreign_source`]; the scheduler surface rides along so
+/// `await` on a provider-completed call type-checks like an ask future.
+pub(crate) fn resolve_with_sched_foreign_source(
+    program: &ast::Program,
+    capabilities: &[String],
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+    surface: SourceProfile,
+    sched: &super::sched_desugar::SchedSurface,
+) -> Result<ResolvedProgram, Vec<Diagnostic>> {
+    let supply = ForeignOnlySupply::new(foreign);
+    let (fns, records, coll, _) = resolve_detailed_in_mode(
+        program,
+        capabilities,
+        surface,
+        None,
+        Some(&supply),
+        Some(sched),
+        false,
+        None,
+        false,
+        None,
+        None,
+    )?;
+    Ok(ResolvedProgram {
+        foreign_slots: Vec::new(),
+        foreign: foreign.source_declarations(),
+        fns,
+        records,
+        lists: coll.lists,
+        tuples: coll.tuples,
+        variants: coll.variants,
+        function_types: coll.function_types,
+        objects: coll.objects,
+        extern_handles: coll.extern_handles,
+        sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
+    })
+}
+
 pub fn resolve_text_record_with_foreign(
     program: &ast::Program,
     capabilities: &[String],
@@ -28321,8 +28362,14 @@ impl<'a, 's> FnResolver<'a, 's> {
             // PLAN-1078: the Auto face admits the same platform reserved
             // names (authority still checked at the runtime admission layer).
             || self.profile == SourceProfile::Auto
+            // PLAN-1007 T-C03: scheduler face admits `platform.view` ops on
+            // opaque view handles returned by completion-event ports.
+            || self.profile == SourceProfile::Scheduler
         {
-            if let Some(op) = super::platform_io::lookup_callee(&callee.name) {
+            if let Some(op) = super::platform_io::lookup_callee(&callee.name).filter(|op| {
+                self.profile != SourceProfile::Scheduler
+                    || op.capability == super::platform_io::CAP_VIEW
+            }) {
                 if rargs.len() != op.params.len() || rargs.iter().any(|a| a.name.is_some()) {
                     self.bind_err(
                         "source.platform-argument",

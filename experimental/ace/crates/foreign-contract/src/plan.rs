@@ -28,6 +28,8 @@ pub const PLAN_FORMAT: &str = "autoabi.contract.plan/1";
 pub const DOMAIN: &str = "autoabi";
 pub const DOMAIN_VERSION: &str = "0.1";
 pub const TARGET: &str = "x86_64-pc-windows-msvc";
+pub const LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
+pub const LINUX_CALLCONV: &str = "sysv64";
 pub const PROFILE: &str = "autoabi.win-x64.v0.1-candidate";
 pub const PACKING: &str = "natural-align";
 
@@ -761,6 +763,7 @@ pub mod tests_support {
             content_version: "v".into(),
             source: FactsSource::Typed { id: "t937".into() },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "t937_mix".into(),
                 form: FnForm::Pure {
                     params: vec![

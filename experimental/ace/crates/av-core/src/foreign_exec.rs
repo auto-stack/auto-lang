@@ -56,6 +56,16 @@ pub type OwnedHandleFn = unsafe extern "C" fn(handle: i64) -> i32;
 pub type GuestCallbackFn = extern "C" fn(ctx: i64, item: i64) -> i64;
 pub type CallbackI32Fn = unsafe extern "C" fn(GuestCallbackFn, i64, i32) -> i32;
 pub type CompletionI32Fn = unsafe extern "C" fn(i32, *mut i32) -> i32;
+/// PLAN-1007 C01: an event job START. The host registers an event port,
+/// hands its id to the provider and returns; the provider completes it
+/// from its own thread through the completion registry, exactly once.
+/// Returns 0 = accepted, negative = named refusal (the await fails with
+/// that status), positive = the start failed (reserved; the generated
+/// shim reports a provider panic as 1) — a non-zero status means nobody
+/// will complete the port. `args` are the source-visible i32 arguments in
+/// order.
+pub type EventStartFn =
+    unsafe extern "C" fn(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32;
 
 #[derive(Clone, Copy, Debug)]
 pub enum OwnedOpen {
@@ -145,6 +155,11 @@ pub enum ForeignCallable {
     Completion {
         call: CompletionI32Fn,
         asynchronous: bool,
+    },
+    /// PLAN-1007 C01: a job the PROVIDER completes (never the executor
+    /// thread): the calling chain parks on the event port instead.
+    Event {
+        start: EventStartFn,
     },
     /// PLAN-1303 (FFI-1A): Universal multi-arg C-ABI callable (up to 16 params / 16 u64 words).
     Dynamic(DynamicCallable),
@@ -1371,6 +1386,10 @@ pub struct ForeignStubTable {
     out_expected_origin: String,
     python_error_observers: Option<Box<[SourceDecl; 2]>>,
     completion_ports: std::sync::Arc<CompletionPorts>,
+    views: std::sync::Arc<ForeignViewTable>,
+    subscriptions: std::sync::Arc<EventSubTable>,
+    event_host_id: u64,
+    event_host_ctx: i64,
     owned_handles: std::collections::BTreeMap<i32, OwnedHandle>,
     symbol_addrs: std::collections::BTreeMap<(String, String), usize>,
     code_lease: Option<std::sync::Arc<dyn std::fmt::Debug + Send + Sync>>,
@@ -1390,13 +1409,29 @@ struct OwnedHandle {
 
 impl Drop for ForeignStubTable {
     fn drop(&mut self) {
+        unregister_av_event_host(self.event_host_id);
+        self.subscriptions
+            .close_all(&self.views, &self.completion_ports);
+        self.completion_ports
+            .bind_session_generation(self.current_generation.saturating_add(1));
         crate::callback_bridge::drop_session(self.session_id);
         self.release_owned_handles();
+        self.views.teardown();
     }
 }
 
 impl ForeignStubTable {
     pub fn new(current_generation: u64) -> Self {
+        let views = std::sync::Arc::new(ForeignViewTable::new(current_generation));
+        let completion_ports =
+            std::sync::Arc::new(CompletionPorts::with_observation(current_generation, false));
+        completion_ports.attach_views(std::sync::Arc::clone(&views));
+        let subscriptions = std::sync::Arc::new(EventSubTable::new(current_generation));
+        let (event_host_id, event_host_ctx) = register_av_event_host(
+            std::sync::Arc::downgrade(&completion_ports),
+            std::sync::Arc::downgrade(&views),
+            std::sync::Arc::downgrade(&subscriptions),
+        );
         let session_id = crate::callback_bridge::allocate_session_id(current_generation);
         Self {
             entries: Vec::new(),
@@ -1409,16 +1444,29 @@ impl ForeignStubTable {
             out_expected_owner: "av".into(),
             out_expected_origin: "guest".into(),
             python_error_observers: None,
-            completion_ports: std::sync::Arc::new(CompletionPorts::with_observation(
-                current_generation,
-                false,
-            )),
+            completion_ports,
+            views,
+            subscriptions,
+            event_host_id,
+            event_host_ctx,
             owned_handles: std::collections::BTreeMap::new(),
             symbol_addrs: std::collections::BTreeMap::new(),
             code_lease: None,
             completion_worker_busy: Default::default(),
             session_id,
         }
+    }
+
+    pub fn views(&self) -> std::sync::Arc<ForeignViewTable> {
+        std::sync::Arc::clone(&self.views)
+    }
+
+    pub fn subscriptions(&self) -> std::sync::Arc<EventSubTable> {
+        std::sync::Arc::clone(&self.subscriptions)
+    }
+
+    pub fn event_host_ctx(&self) -> i64 {
+        self.event_host_ctx
     }
 
     pub fn set_out_context(&mut self, owner: impl Into<String>, origin: impl Into<String>) {
@@ -1622,6 +1670,12 @@ impl ForeignStubTable {
         crate::callback_bridge::set_session_generation(self.session_id, self.current_generation);
         self.completion_ports
             .bind_session_generation(self.current_generation);
+        self.subscriptions.advance_generation(
+            self.current_generation,
+            &self.views,
+            &self.completion_ports,
+        );
+        self.views.advance_generation(self.current_generation);
         self.release_owned_handles();
     }
 
@@ -1796,6 +1850,17 @@ impl ForeignStubTable {
                                 && sig.params == [ResKind::I32]
                                 && sig.form == (ResourceForm::Pure { ret: ResOut::I32 })
                         }))
+                    || matches!(e.callable, ForeignCallable::Event { .. }
+                    if declaration.logical.starts_with("rust/")
+                        && declaration.resource().is_some_and(|sig| {
+                            use ace_foreign_contract::{ResKind, ResOut, ResourceForm};
+                            // (i32...) -> i32, at most four scalars; the
+                            // ctx/port lanes are the host's, never source-visible.
+                            sig.noescape
+                                && (1..=4).contains(&sig.params.len())
+                                && sig.params.iter().all(|k| *k == ResKind::I32)
+                                && sig.form == (ResourceForm::Pure { ret: ResOut::I32 })
+                        }))
                     || matches!(e.callable, ForeignCallable::Dynamic(d)
                     if declaration.resource().is_some_and(|sig| {
                         is_dynamic_admissible(sig) && d.sig_hash == resource_sig_hash(sig)
@@ -1951,6 +2016,7 @@ impl ForeignStubTable {
             ForeignCallable::Owned(_)
                 | ForeignCallable::Callback(_)
                 | ForeignCallable::Completion { .. }
+                | ForeignCallable::Event { .. }
                 | ForeignCallable::Dynamic(_)
         ) {
             self.rejected_count += 1;
@@ -2004,6 +2070,7 @@ impl ForeignStubTable {
                 | ForeignCallable::Owned(_)
                 | ForeignCallable::Callback(_)
                 | ForeignCallable::Completion { .. }
+                | ForeignCallable::Event { .. }
                 | ForeignCallable::Dynamic(_) => {
                     panic!("out-buffer/dynamic callable must dispatch via its dedicated path")
                 }
@@ -2073,6 +2140,70 @@ impl ForeignStubTable {
             ));
         }
         Ok(ForeignDispatch::PureI32(result))
+    }
+
+    /// The session's completion registry (shared with the provider side).
+    pub fn completion_ports(&self) -> std::sync::Arc<CompletionPorts> {
+        self.completion_ports.clone()
+    }
+
+    /// PLAN-1007 C01: start an event job. Registers an EVENT port on the
+    /// session's registry, gives its id to the provider, and returns
+    /// `(port, status)` — 0 = accepted, negative = named refusal. The
+    /// provider completes the port from its own thread; nothing here
+    /// waits.
+    pub(crate) fn start_event(
+        &mut self,
+        declaration: &SourceDecl,
+        args: &[i32],
+    ) -> Result<(u64, i32), ForeignExecError> {
+        let index = self.lookup(declaration).map_err(|failure| {
+            self.rejected_count += 1;
+            ForeignExecError::Reject(failure)
+        })?;
+        let (generation, callable) = (self.entries[index].generation, self.entries[index].callable);
+        if generation != self.current_generation {
+            self.rejected_count += 1;
+            return Err(reject(
+                "foreign.generation",
+                "event provider binding is stale",
+            ));
+        }
+        let ForeignCallable::Event { start } = callable else {
+            self.rejected_count += 1;
+            return Err(reject("foreign.lane", "expected an event callable"));
+        };
+        let _provider = crate::host::ProviderScope::enter()
+            .ok_or_else(|| reject("foreign.reentry", "event provider reentry is forbidden"))?;
+        let port = self
+            .completion_ports
+            .register_event(&declaration.function.symbol);
+        let mut scalars = [0i32; 4];
+        for (slot, arg) in scalars.iter_mut().zip(args) {
+            *slot = *arg;
+        }
+        let host_ctx = self.event_host_ctx;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            start(host_ctx, port, scalars.as_ptr(), args.len() as u8)
+        }));
+        // The provider ran either way: count the call before any failure.
+        self.callee_count += 1;
+        let status = outcome.map_err(|_| {
+            self.completion_ports.cancel(port);
+            ForeignExecError::Panic("event provider panicked while starting a job".into())
+        })?;
+        if self.take_panic_flag() {
+            self.rejected_count += 1;
+            self.completion_ports.cancel(port);
+            return Err(ForeignExecError::Panic("event provider panicked".into()));
+        }
+        if status != 0 {
+            // A refusal (negative) or a failed start (positive — the
+            // generated shim reports a panic as 1) settles the port here:
+            // nothing will complete it.
+            self.completion_ports.cancel(port);
+        }
+        Ok((port, status))
     }
 
     pub(crate) fn dispatch_completion(
@@ -3591,6 +3722,11 @@ impl ForeignSession {
         self.table.completion_ports.clone()
     }
 
+    /// Host table of provider-owned read-only buffer views for this session.
+    pub fn views(&self) -> std::sync::Arc<ForeignViewTable> {
+        self.table.views()
+    }
+
     /// Bind admitted stubs at the CURRENT generation. The caller owns
     /// admission (the manifest admit + the loaded exports); this layer
     /// never invents identity.
@@ -3651,6 +3787,9 @@ impl ForeignSession {
 #[derive(Debug)]
 pub struct CompletionPorts {
     inner: std::sync::Mutex<PortRegistryInner>,
+    /// PLAN-1007 C01: an event port published, or the registry woken —
+    /// the executor parked on external ports waits here instead of polling.
+    wake: std::sync::Condvar,
 }
 
 fn completion_value(status: i32, value: i32) -> ace_foreign_contract::PortValue {
@@ -3668,12 +3807,40 @@ struct PortRegistryInner {
     open: std::collections::BTreeMap<u64, OpenPort>,
     observe_events: bool,
     events: Vec<ace_foreign_contract::PortEvent>,
+    /// PLAN-1007 C01: completions of event ports, kept until the consumer
+    /// takes them (a Rust completion export is consumed by its caller
+    /// directly and never lands here).
+    published: std::collections::BTreeMap<u64, ace_foreign_contract::PortValue>,
+    /// PLAN-1007 C01: replay mode — the parked executor feeds completions
+    /// from this recorded order instead of waiting for a provider thread.
+    replay: Option<std::collections::VecDeque<(u64, ace_foreign_contract::PortValue)>>,
+    /// PLAN-1007 C01: consumed event ports, oldest first (see
+    /// [`CompletionPorts::EVENT_TOMBSTONES`]).
+    settled: std::collections::VecDeque<u64>,
+    /// PLAN-1007 T-C03: optional view table so late/cancelled `PortValue::View`
+    /// completions release their owner backing once instead of leaking.
+    views: Option<std::sync::Arc<ForeignViewTable>>,
+}
+
+/// How [`CompletionPorts::wait_events`] returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventWait {
+    /// One of the awaited ports has a published completion.
+    Published,
+    /// Nothing published: the host woke the registry or the timeout passed.
+    TimedOut,
+    /// Replay mode: the record is used up while an awaited port is still
+    /// unpublished.
+    ReplayExhausted,
 }
 
 #[derive(Debug)]
 struct OpenPort {
     released: bool,
     pinned_generation: u64,
+    /// PLAN-1007 C01: an event port keeps its published completion until
+    /// the consumer takes it; a Rust completion export settles at publish.
+    event: bool,
 }
 
 impl CompletionPorts {
@@ -3689,33 +3856,27 @@ impl CompletionPorts {
                 open: std::collections::BTreeMap::new(),
                 observe_events,
                 events: Vec::new(),
+                published: std::collections::BTreeMap::new(),
+                replay: None,
+                settled: std::collections::VecDeque::new(),
+                views: None,
             }),
+            wake: std::sync::Condvar::new(),
         }
     }
 
-    fn enable_observation(&self) {
+    pub fn attach_views(&self, views: std::sync::Arc<ForeignViewTable>) {
+        self.inner.lock().expect("port registry").views = Some(views);
+    }
+
+    pub fn enable_observation(&self) {
         self.inner.lock().expect("port registry").observe_events = true;
     }
 
     /// Register a port for `symbol` at the CURRENT generation (the port
     /// pins the generation; a later teardown/rebind drops its lateness).
     pub fn register(&self, symbol: &str) -> u64 {
-        let mut inner = self.inner.lock().expect("port registry");
-        let port = inner.next_port;
-        inner.next_port += 1;
-        let pinned_generation = inner.generation;
-        inner.open.insert(
-            port,
-            OpenPort {
-                released: false,
-                pinned_generation,
-            },
-        );
-        inner.record(|| ace_foreign_contract::PortEvent::Registered {
-            port,
-            symbol: symbol.to_string(),
-        });
-        port
+        self.inner.lock().expect("port registry").allocate(symbol)
     }
 
     /// An arriving completion: publish, drop-late, or named-unknown —
@@ -3725,26 +3886,126 @@ impl CompletionPorts {
         port: u64,
         value: ace_foreign_contract::PortValue,
     ) -> CompletionDisposition {
-        let mut inner = self.inner.lock().expect("port registry");
-        let Some(open) = inner.open.get(&port) else {
-            return CompletionDisposition::UnknownPort;
+        let (disposition, views_to_drop) = {
+            let mut inner = self.inner.lock().expect("port registry");
+            let disposition = inner.complete(port, value);
+            let views_to_drop = if disposition != CompletionDisposition::Publish {
+                if let ace_foreign_contract::PortValue::View(view_id) = value {
+                    inner.views.clone().map(|v| (v, view_id))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            (disposition, views_to_drop)
         };
-        let pinned = open.pinned_generation;
-        let cancelled = open.released;
-        let disposition =
-            ace_foreign_contract::completion_disposition(true, cancelled, pinned, inner.generation);
-        match disposition {
-            CompletionDisposition::Publish => {
-                inner.record(|| ace_foreign_contract::PortEvent::Published { port, value });
-                inner.open.remove(&port);
-                inner.record(|| ace_foreign_contract::PortEvent::Released { port });
-            }
-            CompletionDisposition::DropLate => {
-                inner.record(|| ace_foreign_contract::PortEvent::LateDropped { port, value });
-            }
-            CompletionDisposition::UnknownPort => {}
+        if let Some((views, view_id)) = views_to_drop {
+            let _ = views
+                .close_with_reason(view_id, ace_foreign_contract::ViewReleaseReason::Cancelled);
         }
+        self.wake.notify_all();
         disposition
+    }
+
+    /// PLAN-1007 C01: an event port. Same generation pinning and rule
+    /// table as [`Self::register`], but a published completion is KEPT
+    /// until the consumer takes it — the executor parks a chain on it and
+    /// resumes that chain on its own thread. The port releases exactly
+    /// once: at [`Self::take_event`], at [`Self::cancel`], or at teardown.
+    pub fn register_event(&self, symbol: &str) -> u64 {
+        let mut inner = self.inner.lock().expect("port registry");
+        let port = inner.allocate(symbol);
+        inner.open.get_mut(&port).expect("fresh port").event = true;
+        port
+    }
+
+    /// The published completion of an event port, consuming it: the one
+    /// release of a settled event port. `None` = not published (yet).
+    pub fn take_event(&self, port: u64) -> Option<ace_foreign_contract::PortValue> {
+        let mut inner = self.inner.lock().expect("port registry");
+        let value = inner.published.remove(&port)?;
+        let open = inner.open.get_mut(&port).expect("a published port is open");
+        open.released = true;
+        inner.record(|| ace_foreign_contract::PortEvent::Released { port });
+        inner.settle(port);
+        Some(value)
+    }
+
+    /// Blocks the calling thread until one of `ports` has a published
+    /// completion, the host wakes the registry (a cancel), or `timeout`
+    /// passes. In replay mode the recorded completions are fed in order;
+    /// an exhausted record while `ports` are still unpublished is
+    /// [`EventWait::ReplayExhausted`] — a replay never waits for a thread
+    /// that does not exist.
+    pub fn wait_events(&self, ports: &[u64], timeout: std::time::Duration) -> EventWait {
+        let mut inner = self.inner.lock().expect("port registry");
+        loop {
+            if ports.iter().any(|p| inner.published.contains_key(p)) {
+                return EventWait::Published;
+            }
+            let replay = if let Some(replay) = inner.replay.as_mut() {
+                replay.pop_front()
+            } else {
+                None
+            };
+            match replay {
+                Some((port, value)) => {
+                    let _ = inner.complete(port, value);
+                    continue;
+                }
+                None if inner.replay.is_some() => return EventWait::ReplayExhausted,
+                None => {}
+            }
+            let (guarded, _result) = self
+                .wake
+                .wait_timeout(inner, timeout)
+                .expect("port registry");
+            inner = guarded;
+            let published = ports.iter().any(|p| inner.published.contains_key(p));
+            if published {
+                return EventWait::Published;
+            }
+            // Woken with nothing published for us: the host's cancel
+            // signal (or the timeout). The caller re-checks its state and
+            // comes back here if it still has reason to wait.
+            return EventWait::TimedOut;
+        }
+    }
+
+    /// Wake every waiter: the executor re-checks the host cancel flag.
+    pub fn wake(&self) {
+        self.wake.notify_all();
+    }
+
+    /// The most recent consumed event ports: a duplicate completion for
+    /// one of them is a LATE drop, not an unknown port. Bounded — a
+    /// duplicate older than this window classifies as unknown; nothing is
+    /// ever published either way.
+    pub const EVENT_TOMBSTONES: usize = 4096;
+
+    /// Replay mode: completions arrive in this recorded order whenever the
+    /// executor would otherwise wait for a provider thread.
+    pub fn set_event_replay(&self, order: Vec<(u64, ace_foreign_contract::PortValue)>) {
+        self.inner.lock().expect("port registry").replay = Some(order.into_iter().collect());
+        self.wake.notify_all();
+    }
+
+    /// The published completions so far, in causal order — the record a
+    /// later run replays. Needs observation enabled
+    /// ([`ForeignSession::completion_ports`]).
+    pub fn event_order(&self) -> Vec<(u64, ace_foreign_contract::PortValue)> {
+        use ace_foreign_contract::PortEvent;
+        self.inner
+            .lock()
+            .expect("port registry")
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                PortEvent::Published { port, value } => Some((*port, *value)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Cancel a port: every later completion drops. The cancel releases
@@ -3761,8 +4022,28 @@ impl CompletionPorts {
             return false;
         }
         open.released = true;
+        let event = open.event;
+        // A completion published but not yet taken dies with the port.
+        let removed_val = inner.published.remove(&port);
+        let views_to_drop = match removed_val {
+            Some(ace_foreign_contract::PortValue::View(view_id)) => {
+                inner.views.clone().map(|v| (v, view_id))
+            }
+            _ => None,
+        };
+        if event {
+            // The tombstone of an event port is bounded
+            // (`EVENT_TOMBSTONES`); a completion export's is not.
+            inner.settle(port);
+        }
         inner.record(|| ace_foreign_contract::PortEvent::Cancelled { port });
         inner.record(|| ace_foreign_contract::PortEvent::Released { port });
+        drop(inner);
+        if let Some((views, view_id)) = views_to_drop {
+            let _ = views
+                .close_with_reason(view_id, ace_foreign_contract::ViewReleaseReason::Cancelled);
+        }
+        self.wake.notify_all();
         true
     }
 
@@ -3783,8 +4064,18 @@ impl CompletionPorts {
     /// Session teardown/rebind: every open port dies — late completions
     /// observe the moved generation and drop.
     pub fn teardown(&mut self) {
-        let inner = self.inner.get_mut().expect("port registry");
-        inner.advance_generation(inner.generation + 1);
+        let stale_views = {
+            let inner = self.inner.get_mut().expect("port registry");
+            let next = inner.generation + 1;
+            inner.advance_generation(next)
+        };
+        for (views, view_id) in stale_views {
+            let _ = views.close_with_reason(
+                view_id,
+                ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+            );
+        }
+        self.wake.notify_all();
     }
 
     /// PLAN-967 T-13: FUTURE-PORT WIRING — bind the port registry to a
@@ -3794,10 +4085,18 @@ impl CompletionPorts {
     /// drives register/complete/cancel; the SESSION owns the generation
     /// axis.
     pub fn bind_session_generation(&self, session_generation: u64) {
-        self.inner
+        let stale_views = self
+            .inner
             .lock()
             .expect("port registry")
             .advance_generation(session_generation);
+        for (views, view_id) in stale_views {
+            let _ = views.close_with_reason(
+                view_id,
+                ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+            );
+        }
+        self.wake.notify_all();
     }
 
     /// PLAN-967 T-13: the current binding generation (the session's).
@@ -3817,17 +4116,93 @@ impl CompletionPorts {
 }
 
 impl PortRegistryInner {
+    fn allocate(&mut self, symbol: &str) -> u64 {
+        let port = self.next_port;
+        self.next_port += 1;
+        let pinned_generation = self.generation;
+        self.open.insert(
+            port,
+            OpenPort {
+                released: false,
+                pinned_generation,
+                event: false,
+            },
+        );
+        self.record(|| ace_foreign_contract::PortEvent::Registered {
+            port,
+            symbol: symbol.to_string(),
+        });
+        port
+    }
+
+    /// One arriving completion under the frozen rule table.
+    fn complete(
+        &mut self,
+        port: u64,
+        value: ace_foreign_contract::PortValue,
+    ) -> CompletionDisposition {
+        let Some(open) = self.open.get(&port) else {
+            return CompletionDisposition::UnknownPort;
+        };
+        let pinned = open.pinned_generation;
+        let event = open.event;
+        let already_published = event && self.published.contains_key(&port);
+        let cancelled = open.released || already_published;
+        let disposition =
+            ace_foreign_contract::completion_disposition(true, cancelled, pinned, self.generation);
+        match disposition {
+            CompletionDisposition::Publish => {
+                self.record(|| ace_foreign_contract::PortEvent::Published { port, value });
+                if event {
+                    self.published.insert(port, value);
+                } else {
+                    self.open.remove(&port);
+                    self.record(|| ace_foreign_contract::PortEvent::Released { port });
+                }
+            }
+            CompletionDisposition::DropLate => {
+                self.record(|| ace_foreign_contract::PortEvent::LateDropped { port, value });
+            }
+            CompletionDisposition::UnknownPort => {}
+        }
+        disposition
+    }
+
+    /// Keep `port` as a settled tombstone, dropping the oldest beyond the
+    /// bound so a long session never grows one entry per event job.
+    fn settle(&mut self, port: u64) {
+        self.settled.push_back(port);
+        while self.settled.len() > CompletionPorts::EVENT_TOMBSTONES {
+            if let Some(old) = self.settled.pop_front() {
+                self.open.remove(&old);
+            }
+        }
+    }
+
     fn record(&mut self, event: impl FnOnce() -> ace_foreign_contract::PortEvent) {
         if self.observe_events {
             self.events.push(event());
         }
     }
 
-    fn advance_generation(&mut self, generation: u64) {
+    fn advance_generation(
+        &mut self,
+        generation: u64,
+    ) -> Vec<(std::sync::Arc<ForeignViewTable>, u64)> {
         if self.generation == generation {
-            return;
+            return Vec::new();
         }
         self.generation = generation;
+        let mut stale_views = Vec::new();
+        if let Some(views) = self.views.as_ref() {
+            for val in self.published.values() {
+                if let ace_foreign_contract::PortValue::View(view_id) = val {
+                    stale_views.push((std::sync::Arc::clone(views), *view_id));
+                }
+            }
+        }
+        self.published.clear();
+        self.replay = None;
         for (&port, entry) in &mut self.open {
             if !entry.released {
                 entry.released = true;
@@ -3837,10 +4212,1281 @@ impl PortRegistryInner {
                 }
             }
         }
+        stale_views
+    }
+}
+
+/// PLAN-1007 T-C03: error from [`ForeignViewTable`] operations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl std::fmt::Display for ViewError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for ViewError {}
+
+#[derive(Debug)]
+struct OwnerBacking {
+    ptr: usize,
+    len: u64,
+    owner_token: u64,
+    refcount: usize,
+    release: ace_foreign_contract::ViewReleaseFn,
+    released: bool,
+}
+
+#[derive(Debug)]
+struct ViewSlot {
+    owner_key: u64,
+    offset: u64,
+    len: u64,
+    generation: u64,
+    closed: bool,
+}
+
+#[derive(Debug)]
+struct ViewTableInner {
+    current_generation: u64,
+    next_owner_key: u64,
+    next_view_id: u64,
+    next_buf_id: i32,
+    budget: ace_foreign_contract::ViewResidencyBudget,
+    live_resident_bytes: u64,
+    live_view_count: usize,
+    materialized_count: u64,
+    materialized_bytes: u64,
+    observe_events: bool,
+    events: Vec<ace_foreign_contract::ViewEvent>,
+    owners: std::collections::BTreeMap<u64, OwnerBacking>,
+    views: std::collections::BTreeMap<u64, ViewSlot>,
+    materialized_bufs: std::collections::BTreeMap<i32, Vec<u8>>,
+}
+
+/// Host-side registry of provider-owned, generation-bound, refcounted
+/// read-only buffer views (`ForeignView`).
+#[derive(Debug)]
+pub struct ForeignViewTable {
+    inner: std::sync::Mutex<ViewTableInner>,
+}
+
+impl ForeignViewTable {
+    pub fn new(current_generation: u64) -> Self {
+        Self::with_budget(
+            current_generation,
+            ace_foreign_contract::ViewResidencyBudget::default(),
+            false,
+        )
+    }
+
+    pub fn with_budget(
+        current_generation: u64,
+        budget: ace_foreign_contract::ViewResidencyBudget,
+        observe_events: bool,
+    ) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(ViewTableInner {
+                current_generation,
+                next_owner_key: 1,
+                next_view_id: 1,
+                next_buf_id: 1,
+                budget,
+                live_resident_bytes: 0,
+                live_view_count: 0,
+                materialized_count: 0,
+                materialized_bytes: 0,
+                observe_events,
+                events: Vec::new(),
+                owners: std::collections::BTreeMap::new(),
+                views: std::collections::BTreeMap::new(),
+                materialized_bufs: std::collections::BTreeMap::new(),
+            }),
+        }
+    }
+
+    pub fn enable_observation(&self) {
+        self.inner.lock().expect("view table").observe_events = true;
+    }
+
+    pub fn set_budget(&self, budget: ace_foreign_contract::ViewResidencyBudget) {
+        self.inner.lock().expect("view table").budget = budget;
+    }
+
+    pub fn live_resident_bytes(&self) -> u64 {
+        self.inner.lock().expect("view table").live_resident_bytes
+    }
+
+    pub fn live_view_count(&self) -> usize {
+        self.inner.lock().expect("view table").live_view_count
+    }
+
+    pub fn materialized_count(&self) -> u64 {
+        self.inner.lock().expect("view table").materialized_count
+    }
+
+    pub fn materialized_bytes(&self) -> u64 {
+        self.inner.lock().expect("view table").materialized_bytes
+    }
+
+    pub fn events(&self) -> Vec<ace_foreign_contract::ViewEvent> {
+        self.inner.lock().expect("view table").events.clone()
+    }
+
+    /// Register a provider-owned read-only view descriptor.
+    ///
+    /// If validation or residency budget rejects the descriptor, the host
+    /// invokes `release(desc.owner)` **exactly once** outside the lock before
+    /// returning the named `ViewError`.
+    pub fn register(
+        &self,
+        desc: ace_foreign_contract::ForeignView,
+        release: ace_foreign_contract::ViewReleaseFn,
+    ) -> Result<u64, ViewError> {
+        let err: ViewError;
+        let release_reason: ace_foreign_contract::ViewReleaseReason;
+        {
+            let mut inner = self.inner.lock().expect("view table");
+            if desc.generation != inner.current_generation {
+                err = ViewError {
+                    code: "view.stale-generation",
+                    message: format!(
+                        "view generation {} does not match session generation {}",
+                        desc.generation, inner.current_generation
+                    ),
+                };
+                release_reason = ace_foreign_contract::ViewReleaseReason::GenerationMismatch;
+            } else if desc.len > 0 && desc.ptr.is_null() {
+                err = ViewError {
+                    code: "view.null-pointer",
+                    message: "non-empty foreign view cannot carry a null pointer".into(),
+                };
+                release_reason = ace_foreign_contract::ViewReleaseReason::InvalidDescriptor;
+            } else if desc.len > i32::MAX as u64 {
+                err = ViewError {
+                    code: "view.out-of-bounds",
+                    message: "foreign view length exceeds i32 handle range".into(),
+                };
+                release_reason = ace_foreign_contract::ViewReleaseReason::InvalidDescriptor;
+            } else if let Err(code) = ace_foreign_contract::check_residency_budget(
+                inner.live_resident_bytes,
+                inner.live_view_count,
+                desc.len,
+                inner.budget,
+            ) {
+                err = ViewError {
+                    code,
+                    message: format!(
+                        "foreign view residency budget exceeded (live_bytes={}, live_views={}, add={})",
+                        inner.live_resident_bytes, inner.live_view_count, desc.len
+                    ),
+                };
+                release_reason = ace_foreign_contract::ViewReleaseReason::BudgetRejected;
+            } else if inner.next_view_id > i32::MAX as u64 {
+                err = ViewError {
+                    code: "view.budget-count",
+                    message: "view id space exhausted".into(),
+                };
+                release_reason = ace_foreign_contract::ViewReleaseReason::BudgetRejected;
+            } else {
+                let owner_key = inner.next_owner_key;
+                inner.next_owner_key += 1;
+                let view_id = inner.next_view_id;
+                inner.next_view_id += 1;
+                inner.live_resident_bytes = inner.live_resident_bytes.saturating_add(desc.len);
+                inner.live_view_count += 1;
+                inner.owners.insert(
+                    owner_key,
+                    OwnerBacking {
+                        ptr: desc.ptr as usize,
+                        len: desc.len,
+                        owner_token: desc.owner,
+                        refcount: 1,
+                        release,
+                        released: false,
+                    },
+                );
+                inner.views.insert(
+                    view_id,
+                    ViewSlot {
+                        owner_key,
+                        offset: 0,
+                        len: desc.len,
+                        generation: desc.generation,
+                        closed: false,
+                    },
+                );
+                if inner.observe_events {
+                    inner
+                        .events
+                        .push(ace_foreign_contract::ViewEvent::Registered {
+                            view_id,
+                            owner: desc.owner,
+                            len: desc.len,
+                            generation: desc.generation,
+                        });
+                }
+                return Ok(view_id);
+            }
+            if inner.observe_events {
+                inner
+                    .events
+                    .push(ace_foreign_contract::ViewEvent::Rejected {
+                        code: err.code,
+                        detail: err.message.clone(),
+                    });
+                inner
+                    .events
+                    .push(ace_foreign_contract::ViewEvent::OwnerReleased {
+                        owner: desc.owner,
+                        reason: release_reason,
+                    });
+            }
+        }
+        unsafe { release(desc.owner) };
+        Err(err)
+    }
+
+    pub fn len(&self, view_id: u64) -> Result<u64, ViewError> {
+        let inner = self.inner.lock().expect("view table");
+        let slot = Self::live_slot(&inner, view_id)?;
+        Ok(slot.len)
+    }
+
+    pub fn at(&self, view_id: u64, index: u64) -> Result<u8, ViewError> {
+        let inner = self.inner.lock().expect("view table");
+        let slot = Self::live_slot(&inner, view_id)?;
+        ace_foreign_contract::check_index_bounds(slot.len, index).map_err(|code| ViewError {
+            code,
+            message: format!("index {index} out of bounds for view len {}", slot.len),
+        })?;
+        let owner = inner.owners.get(&slot.owner_key).ok_or_else(|| ViewError {
+            code: "view.closed",
+            message: "view owner has been released".into(),
+        })?;
+        if owner.released {
+            return Err(ViewError {
+                code: "view.closed",
+                message: "view owner has been released".into(),
+            });
+        }
+        let byte_off = slot.offset.checked_add(index).ok_or_else(|| ViewError {
+            code: "view.out-of-bounds",
+            message: "view offset overflow".into(),
+        })?;
+        let byte = unsafe { *(owner.ptr as *const u8).add(byte_off as usize) };
+        Ok(byte)
+    }
+
+    pub fn slice(&self, view_id: u64, offset: u64, len: u64) -> Result<u64, ViewError> {
+        let mut inner = self.inner.lock().expect("view table");
+        let (owner_key, parent_offset, parent_len, generation) = {
+            let slot = Self::live_slot(&inner, view_id)?;
+            (slot.owner_key, slot.offset, slot.len, slot.generation)
+        };
+        ace_foreign_contract::check_slice_bounds(parent_len, offset, len).map_err(|code| {
+            ViewError {
+                code,
+                message: format!("slice ({offset}, {len}) out of bounds for view len {parent_len}"),
+            }
+        })?;
+        if inner.live_view_count >= inner.budget.max_live_views
+            || inner.next_view_id > i32::MAX as u64
+        {
+            return Err(ViewError {
+                code: "view.budget-count",
+                message: "live view count budget exceeded".into(),
+            });
+        }
+        let child_offset = parent_offset.checked_add(offset).ok_or_else(|| ViewError {
+            code: "view.out-of-bounds",
+            message: "slice offset overflow".into(),
+        })?;
+        let owner_token = {
+            let owner = inner.owners.get_mut(&owner_key).ok_or_else(|| ViewError {
+                code: "view.closed",
+                message: "view owner has been released".into(),
+            })?;
+            if owner.released {
+                return Err(ViewError {
+                    code: "view.closed",
+                    message: "view owner has been released".into(),
+                });
+            }
+            owner.refcount += 1;
+            owner.owner_token
+        };
+        let child_id = inner.next_view_id;
+        inner.next_view_id += 1;
+        inner.live_view_count += 1;
+        inner.views.insert(
+            child_id,
+            ViewSlot {
+                owner_key,
+                offset: child_offset,
+                len,
+                generation,
+                closed: false,
+            },
+        );
+        if inner.observe_events {
+            inner.events.push(ace_foreign_contract::ViewEvent::Sliced {
+                parent_id: view_id,
+                child_id,
+                owner: owner_token,
+                offset,
+                len,
+            });
+        }
+        Ok(child_id)
+    }
+
+    pub fn share(&self, view_id: u64) -> Result<u64, ViewError> {
+        let mut inner = self.inner.lock().expect("view table");
+        let (owner_key, offset, len, generation) = {
+            let slot = Self::live_slot(&inner, view_id)?;
+            (slot.owner_key, slot.offset, slot.len, slot.generation)
+        };
+        if inner.live_view_count >= inner.budget.max_live_views
+            || inner.next_view_id > i32::MAX as u64
+        {
+            return Err(ViewError {
+                code: "view.budget-count",
+                message: "live view count budget exceeded".into(),
+            });
+        }
+        let (owner_token, new_refcount) = {
+            let owner = inner.owners.get_mut(&owner_key).ok_or_else(|| ViewError {
+                code: "view.closed",
+                message: "view owner has been released".into(),
+            })?;
+            if owner.released {
+                return Err(ViewError {
+                    code: "view.closed",
+                    message: "view owner has been released".into(),
+                });
+            }
+            owner.refcount += 1;
+            (owner.owner_token, owner.refcount)
+        };
+        let child_id = inner.next_view_id;
+        inner.next_view_id += 1;
+        inner.live_view_count += 1;
+        inner.views.insert(
+            child_id,
+            ViewSlot {
+                owner_key,
+                offset,
+                len,
+                generation,
+                closed: false,
+            },
+        );
+        if inner.observe_events {
+            inner.events.push(ace_foreign_contract::ViewEvent::Shared {
+                parent_id: view_id,
+                child_id,
+                owner: owner_token,
+                refcount: new_refcount,
+            });
+        }
+        Ok(child_id)
+    }
+
+    /// Explicit materialization (`to_bytes`): copies the view window once.
+    pub fn to_bytes(&self, view_id: u64) -> Result<Vec<u8>, ViewError> {
+        let mut inner = self.inner.lock().expect("view table");
+        let (owner_key, offset, len) = {
+            let slot = Self::live_slot(&inner, view_id)?;
+            (slot.owner_key, slot.offset, slot.len)
+        };
+        let bytes = {
+            let owner = inner.owners.get(&owner_key).ok_or_else(|| ViewError {
+                code: "view.closed",
+                message: "view owner has been released".into(),
+            })?;
+            if owner.released {
+                return Err(ViewError {
+                    code: "view.closed",
+                    message: "view owner has been released".into(),
+                });
+            }
+            if len == 0 {
+                Vec::new()
+            } else {
+                let slice = unsafe {
+                    std::slice::from_raw_parts(
+                        (owner.ptr as *const u8).add(offset as usize),
+                        len as usize,
+                    )
+                };
+                slice.to_vec()
+            }
+        };
+        inner.materialized_count += 1;
+        inner.materialized_bytes = inner.materialized_bytes.saturating_add(len);
+        if inner.observe_events {
+            inner
+                .events
+                .push(ace_foreign_contract::ViewEvent::Materialized {
+                    view_id,
+                    bytes: len,
+                });
+        }
+        Ok(bytes)
+    }
+
+    pub fn materialize_handle(&self, view_id: u64) -> Result<(i32, u64), ViewError> {
+        let bytes = self.to_bytes(view_id)?;
+        let len = bytes.len() as u64;
+        let mut inner = self.inner.lock().expect("view table");
+        let buf_id = inner.next_buf_id;
+        inner.next_buf_id = inner.next_buf_id.checked_add(1).ok_or_else(|| ViewError {
+            code: "view.budget-count",
+            message: "materialized buffer handle space exhausted".into(),
+        })?;
+        inner.materialized_bufs.insert(buf_id, bytes);
+        Ok((buf_id, len))
+    }
+
+    pub fn buf_len(&self, buf_id: i32) -> Result<u64, ViewError> {
+        let inner = self.inner.lock().expect("view table");
+        let buf = inner
+            .materialized_bufs
+            .get(&buf_id)
+            .ok_or_else(|| ViewError {
+                code: "view.unknown-buf",
+                message: format!("unknown materialized buffer `{buf_id}`"),
+            })?;
+        Ok(buf.len() as u64)
+    }
+
+    pub fn buf_at(&self, buf_id: i32, index: u64) -> Result<u8, ViewError> {
+        let inner = self.inner.lock().expect("view table");
+        let buf = inner
+            .materialized_bufs
+            .get(&buf_id)
+            .ok_or_else(|| ViewError {
+                code: "view.unknown-buf",
+                message: format!("unknown materialized buffer `{buf_id}`"),
+            })?;
+        let idx = usize::try_from(index).map_err(|_| ViewError {
+            code: "view.out-of-bounds",
+            message: "buffer index out of bounds".into(),
+        })?;
+        buf.get(idx).copied().ok_or_else(|| ViewError {
+            code: "view.out-of-bounds",
+            message: format!(
+                "index {index} out of bounds for materialized buffer len {}",
+                buf.len()
+            ),
+        })
+    }
+
+    pub fn buf_free(&self, buf_id: i32) -> Result<(), ViewError> {
+        let mut inner = self.inner.lock().expect("view table");
+        if inner.materialized_bufs.remove(&buf_id).is_none() {
+            return Err(ViewError {
+                code: "view.unknown-buf",
+                message: format!("unknown materialized buffer `{buf_id}`"),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn reject_write(&self, view_id: u64) -> Result<(), ViewError> {
+        let inner = self.inner.lock().expect("view table");
+        let _ = Self::live_slot(&inner, view_id)?;
+        Err(ViewError {
+            code: "view.read-only",
+            message: "foreign byte views are read-only; materialize via to_bytes to mutate".into(),
+        })
+    }
+
+    pub fn close(&self, view_id: u64) -> Result<(), ViewError> {
+        self.close_with_reason(
+            view_id,
+            ace_foreign_contract::ViewReleaseReason::LastHolderClosed,
+        )
+    }
+
+    pub fn close_with_reason(
+        &self,
+        view_id: u64,
+        reason: ace_foreign_contract::ViewReleaseReason,
+    ) -> Result<(), ViewError> {
+        let release_call: Option<(ace_foreign_contract::ViewReleaseFn, u64)>;
+        {
+            let mut inner = self.inner.lock().expect("view table");
+            let current_generation = inner.current_generation;
+            let slot = inner.views.get_mut(&view_id).ok_or_else(|| ViewError {
+                code: "view.unknown",
+                message: format!("unknown view `{view_id}`"),
+            })?;
+            if slot.generation != current_generation {
+                return Err(ViewError {
+                    code: "view.stale-generation",
+                    message: "view generation is stale".into(),
+                });
+            }
+            if slot.closed {
+                return Err(ViewError {
+                    code: "view.closed",
+                    message: format!("view `{view_id}` is already closed"),
+                });
+            }
+            slot.closed = true;
+            let owner_key = slot.owner_key;
+            inner.live_view_count = inner.live_view_count.saturating_sub(1);
+            let (remaining_refs, owner_token, maybe_release) = {
+                let owner = inner
+                    .owners
+                    .get_mut(&owner_key)
+                    .expect("owner present for open view");
+                owner.refcount = owner.refcount.saturating_sub(1);
+                let rem = owner.refcount;
+                let tok = owner.owner_token;
+                let rel = if rem == 0 && !owner.released {
+                    owner.released = true;
+                    Some((owner.release, tok, owner.len))
+                } else {
+                    None
+                };
+                (rem, tok, rel)
+            };
+            if let Some((rel_fn, tok, owner_len)) = maybe_release {
+                inner.live_resident_bytes = inner.live_resident_bytes.saturating_sub(owner_len);
+                release_call = Some((rel_fn, tok));
+            } else {
+                release_call = None;
+            }
+            if inner.observe_events {
+                inner.events.push(ace_foreign_contract::ViewEvent::Closed {
+                    view_id,
+                    remaining_refs,
+                });
+                if release_call.is_some() {
+                    inner
+                        .events
+                        .push(ace_foreign_contract::ViewEvent::OwnerReleased {
+                            owner: owner_token,
+                            reason,
+                        });
+                }
+            }
+        }
+        if let Some((rel_fn, owner_token)) = release_call {
+            unsafe { rel_fn(owner_token) };
+        }
+        Ok(())
+    }
+
+    fn release_all_owners_locked(
+        inner: &mut ViewTableInner,
+    ) -> Vec<(ace_foreign_contract::ViewReleaseFn, u64)> {
+        for slot in inner.views.values_mut() {
+            slot.closed = true;
+        }
+        let mut to_release = Vec::new();
+        for owner in inner.owners.values_mut() {
+            if !owner.released {
+                owner.released = true;
+                owner.refcount = 0;
+                to_release.push((owner.release, owner.owner_token));
+            }
+        }
+        if inner.observe_events {
+            for &(_, owner_token) in &to_release {
+                inner
+                    .events
+                    .push(ace_foreign_contract::ViewEvent::OwnerReleased {
+                        owner: owner_token,
+                        reason: ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+                    });
+            }
+        }
+        inner.live_resident_bytes = 0;
+        inner.live_view_count = 0;
+        inner.materialized_bufs.clear();
+        to_release
+    }
+
+    pub fn teardown(&self) {
+        let to_release = {
+            let mut inner = self.inner.lock().expect("view table");
+            Self::release_all_owners_locked(&mut inner)
+        };
+        for (rel_fn, owner_token) in to_release {
+            unsafe { rel_fn(owner_token) };
+        }
+    }
+
+    pub fn advance_generation(&self, new_generation: u64) {
+        let to_release = {
+            let mut inner = self.inner.lock().expect("view table");
+            if inner.current_generation == new_generation {
+                return;
+            }
+            inner.current_generation = new_generation;
+            Self::release_all_owners_locked(&mut inner)
+        };
+        for (rel_fn, owner_token) in to_release {
+            unsafe { rel_fn(owner_token) };
+        }
+    }
+
+    fn live_slot<'a>(inner: &'a ViewTableInner, view_id: u64) -> Result<&'a ViewSlot, ViewError> {
+        let slot = inner.views.get(&view_id).ok_or_else(|| ViewError {
+            code: "view.unknown",
+            message: format!("unknown view `{view_id}`"),
+        })?;
+        ace_foreign_contract::check_view_access(
+            !slot.closed,
+            slot.generation,
+            inner.current_generation,
+        )
+        .map_err(|code| ViewError {
+            code,
+            message: if slot.generation != inner.current_generation {
+                format!(
+                    "view `{view_id}` belongs to stale generation {} (current {})",
+                    slot.generation, inner.current_generation
+                )
+            } else {
+                format!("view `{view_id}` is closed")
+            },
+        })?;
+        Ok(slot)
     }
 }
 
 use ace_foreign_contract::CompletionDisposition;
+
+/// PLAN-1007 T-C02: thread-safe bounded subscription queues backed by AV
+/// completion ports and [`ForeignViewTable`]. Lock order rule: NEVER hold the
+/// `EventSubTable` mutex while calling [`CompletionPorts`] or
+/// [`ForeignViewTable`], and NEVER invoke a [`ViewReleaseFn`] under any lock.
+#[derive(Debug)]
+pub struct EventSubTable {
+    inner: std::sync::Mutex<EventSubInner>,
+}
+
+#[derive(Debug)]
+struct EventSubInner {
+    current_generation: u64,
+    next_sub_id: u64,
+    subs: std::collections::BTreeMap<u64, SubChannel>,
+}
+
+#[derive(Debug)]
+struct SubChannel {
+    capacity: usize,
+    overflow: ace_foreign_contract::SubOverflowPolicy,
+    closed: bool,
+    queue: std::collections::VecDeque<SubItem>,
+    waiter_port: Option<u64>,
+    dropped_count: u64,
+    enqueued_count: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum SubItem {
+    I32(i32),
+    View(u64),
+}
+
+impl EventSubTable {
+    pub fn new(current_generation: u64) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(EventSubInner {
+                current_generation,
+                next_sub_id: 1,
+                subs: std::collections::BTreeMap::new(),
+            }),
+        }
+    }
+
+    pub fn open(&self, capacity: u32, overflow: ace_foreign_contract::SubOverflowPolicy) -> u64 {
+        if capacity == 0 {
+            return 0;
+        }
+        let mut inner = self.inner.lock().expect("event sub table");
+        let id = inner.next_sub_id;
+        inner.next_sub_id += 1;
+        inner.subs.insert(
+            id,
+            SubChannel {
+                capacity: capacity as usize,
+                overflow,
+                closed: false,
+                queue: std::collections::VecDeque::with_capacity(capacity.min(256) as usize),
+                waiter_port: None,
+                dropped_count: 0,
+                enqueued_count: 0,
+            },
+        );
+        id
+    }
+
+    pub fn recv_bind(&self, sub_id: u64, port: u64, ports: &CompletionPorts) -> i32 {
+        let front_item = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            let Some(ch) = inner.subs.get_mut(&sub_id) else {
+                return -1;
+            };
+            if let Some(item) = ch.queue.pop_front() {
+                Some(item)
+            } else if ch.closed {
+                return -2;
+            } else if ch.waiter_port.is_some() {
+                return -3;
+            } else {
+                ch.waiter_port = Some(port);
+                return 0;
+            }
+        };
+        if let Some(item) = front_item {
+            let val = match item {
+                SubItem::I32(v) => ace_foreign_contract::PortValue::I32(v),
+                SubItem::View(vid) => ace_foreign_contract::PortValue::View(vid),
+            };
+            let _ = ports.complete(port, val);
+        }
+        0
+    }
+
+    pub fn push_i32(
+        &self,
+        sub_id: u64,
+        value: i32,
+        ports: &CompletionPorts,
+        views: &ForeignViewTable,
+    ) -> i32 {
+        enum Action {
+            Immediate(i32),
+            Deliver {
+                port: u64,
+                value: i32,
+            },
+            Done {
+                code: i32,
+                evicted_view: Option<u64>,
+            },
+        }
+        let action = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            let Some(ch) = inner.subs.get_mut(&sub_id) else {
+                return ace_foreign_contract::SUB_PUSH_UNKNOWN;
+            };
+            if ch.closed {
+                Action::Immediate(ace_foreign_contract::SUB_PUSH_CLOSED)
+            } else if let Some(port) = ch.waiter_port.take() {
+                Action::Deliver { port, value }
+            } else if ch.queue.len() >= ch.capacity {
+                match ch.overflow {
+                    ace_foreign_contract::SubOverflowPolicy::DropOldest => {
+                        let evicted = ch.queue.pop_front();
+                        ch.dropped_count += 1;
+                        ch.queue.push_back(SubItem::I32(value));
+                        ch.enqueued_count += 1;
+                        let evicted_view = match evicted {
+                            Some(SubItem::View(vid)) => Some(vid),
+                            _ => None,
+                        };
+                        Action::Done {
+                            code: ace_foreign_contract::SUB_PUSH_EVICTED_OLDEST,
+                            evicted_view,
+                        }
+                    }
+                    ace_foreign_contract::SubOverflowPolicy::DropNewest => {
+                        ch.dropped_count += 1;
+                        Action::Immediate(ace_foreign_contract::SUB_PUSH_DROPPED_NEWEST)
+                    }
+                }
+            } else {
+                ch.queue.push_back(SubItem::I32(value));
+                ch.enqueued_count += 1;
+                Action::Immediate(ace_foreign_contract::SUB_PUSH_ENQUEUED)
+            }
+        };
+        match action {
+            Action::Immediate(code) => code,
+            Action::Deliver { port, value } => {
+                if ports.complete(port, ace_foreign_contract::PortValue::I32(value))
+                    == CompletionDisposition::Publish
+                {
+                    ace_foreign_contract::SUB_PUSH_ENQUEUED
+                } else {
+                    ace_foreign_contract::SUB_PUSH_DROPPED_CANCELLED
+                }
+            }
+            Action::Done { code, evicted_view } => {
+                if let Some(vid) = evicted_view {
+                    let _ = views.close_with_reason(
+                        vid,
+                        ace_foreign_contract::ViewReleaseReason::DroppedOverflow,
+                    );
+                }
+                code
+            }
+        }
+    }
+
+    pub fn push_view(
+        &self,
+        sub_id: u64,
+        desc: ace_foreign_contract::ForeignView,
+        release: ace_foreign_contract::ViewReleaseFn,
+        views: &ForeignViewTable,
+        ports: &CompletionPorts,
+    ) -> i32 {
+        let precheck = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            if let Some(ch) = inner.subs.get_mut(&sub_id) {
+                if ch.closed {
+                    Some(ace_foreign_contract::SUB_PUSH_CLOSED)
+                } else if ch.waiter_port.is_none()
+                    && ch.queue.len() >= ch.capacity
+                    && ch.overflow == ace_foreign_contract::SubOverflowPolicy::DropNewest
+                {
+                    ch.dropped_count += 1;
+                    Some(ace_foreign_contract::SUB_PUSH_DROPPED_NEWEST)
+                } else {
+                    None
+                }
+            } else {
+                Some(ace_foreign_contract::SUB_PUSH_UNKNOWN)
+            }
+        };
+        if let Some(code) = precheck {
+            unsafe { release(desc.owner) };
+            return code;
+        }
+        let Ok(vid) = views.register(desc, release) else {
+            return ace_foreign_contract::SUB_PUSH_VIEW_REJECTED;
+        };
+        enum PostReg {
+            Unknown(u64),
+            Closed(u64),
+            Deliver {
+                port: u64,
+                vid: u64,
+            },
+            Done {
+                code: i32,
+                close_view: Option<(u64, ace_foreign_contract::ViewReleaseReason)>,
+            },
+        }
+        let post = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            if let Some(ch) = inner.subs.get_mut(&sub_id) {
+                if ch.closed {
+                    PostReg::Closed(vid)
+                } else if let Some(port) = ch.waiter_port.take() {
+                    PostReg::Deliver { port, vid }
+                } else if ch.queue.len() >= ch.capacity {
+                    match ch.overflow {
+                        ace_foreign_contract::SubOverflowPolicy::DropOldest => {
+                            let evicted = ch.queue.pop_front();
+                            ch.dropped_count += 1;
+                            ch.queue.push_back(SubItem::View(vid));
+                            ch.enqueued_count += 1;
+                            let close_view = match evicted {
+                                Some(SubItem::View(old_vid)) => Some((
+                                    old_vid,
+                                    ace_foreign_contract::ViewReleaseReason::DroppedOverflow,
+                                )),
+                                _ => None,
+                            };
+                            PostReg::Done {
+                                code: ace_foreign_contract::SUB_PUSH_EVICTED_OLDEST,
+                                close_view,
+                            }
+                        }
+                        ace_foreign_contract::SubOverflowPolicy::DropNewest => {
+                            ch.dropped_count += 1;
+                            PostReg::Done {
+                                code: ace_foreign_contract::SUB_PUSH_DROPPED_NEWEST,
+                                close_view: Some((
+                                    vid,
+                                    ace_foreign_contract::ViewReleaseReason::DroppedOverflow,
+                                )),
+                            }
+                        }
+                    }
+                } else {
+                    ch.queue.push_back(SubItem::View(vid));
+                    ch.enqueued_count += 1;
+                    PostReg::Done {
+                        code: ace_foreign_contract::SUB_PUSH_ENQUEUED,
+                        close_view: None,
+                    }
+                }
+            } else {
+                PostReg::Unknown(vid)
+            }
+        };
+        match post {
+            PostReg::Unknown(vid) => {
+                let _ = views.close_with_reason(
+                    vid,
+                    ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+                );
+                ace_foreign_contract::SUB_PUSH_UNKNOWN
+            }
+            PostReg::Closed(vid) => {
+                let _ = views.close_with_reason(
+                    vid,
+                    ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+                );
+                ace_foreign_contract::SUB_PUSH_CLOSED
+            }
+            PostReg::Deliver { port, vid } => {
+                if ports.complete(port, ace_foreign_contract::PortValue::View(vid))
+                    == CompletionDisposition::Publish
+                {
+                    ace_foreign_contract::SUB_PUSH_ENQUEUED
+                } else {
+                    ace_foreign_contract::SUB_PUSH_DROPPED_CANCELLED
+                }
+            }
+            PostReg::Done { code, close_view } => {
+                if let Some((ev_vid, reason)) = close_view {
+                    let _ = views.close_with_reason(ev_vid, reason);
+                }
+                code
+            }
+        }
+    }
+
+    pub fn close(&self, sub_id: u64, views: &ForeignViewTable, ports: &CompletionPorts) -> i32 {
+        let drained = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            let Some(ch) = inner.subs.get_mut(&sub_id) else {
+                return -1;
+            };
+            ch.closed = true;
+            let waiter = ch.waiter_port.take();
+            let items: Vec<SubItem> = ch.queue.drain(..).collect();
+            (waiter, items)
+        };
+        if let Some(port) = drained.0 {
+            let _ = ports.complete(port, ace_foreign_contract::PortValue::Status(-2));
+        }
+        for item in drained.1 {
+            if let SubItem::View(vid) = item {
+                let _ = views.close_with_reason(
+                    vid,
+                    ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+                );
+            }
+        }
+        0
+    }
+
+    pub fn close_all(&self, views: &ForeignViewTable, ports: &CompletionPorts) {
+        let drained: Vec<(Option<u64>, Vec<SubItem>)> = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            inner
+                .subs
+                .values_mut()
+                .map(|ch| {
+                    ch.closed = true;
+                    (ch.waiter_port.take(), ch.queue.drain(..).collect())
+                })
+                .collect()
+        };
+        for (waiter, items) in drained {
+            if let Some(port) = waiter {
+                let _ = ports.complete(port, ace_foreign_contract::PortValue::Status(-2));
+            }
+            for item in items {
+                if let SubItem::View(vid) = item {
+                    let _ = views.close_with_reason(
+                        vid,
+                        ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+                    );
+                }
+            }
+        }
+    }
+
+    pub fn advance_generation(
+        &self,
+        new_generation: u64,
+        views: &ForeignViewTable,
+        ports: &CompletionPorts,
+    ) {
+        let drained: Vec<(Option<u64>, Vec<SubItem>)> = {
+            let mut inner = self.inner.lock().expect("event sub table");
+            inner.current_generation = new_generation;
+            let subs = std::mem::take(&mut inner.subs);
+            subs.into_values()
+                .map(|mut ch| (ch.waiter_port.take(), ch.queue.drain(..).collect()))
+                .collect()
+        };
+        for (waiter, items) in drained {
+            if let Some(port) = waiter {
+                let _ = ports.complete(port, ace_foreign_contract::PortValue::Status(-2));
+            }
+            for item in items {
+                if let SubItem::View(vid) = item {
+                    let _ = views.close_with_reason(
+                        vid,
+                        ace_foreign_contract::ViewReleaseReason::SessionTeardown,
+                    );
+                }
+            }
+        }
+    }
+
+    pub fn dropped_count(&self, sub_id: u64) -> Option<u64> {
+        self.inner
+            .lock()
+            .expect("event sub table")
+            .subs
+            .get(&sub_id)
+            .map(|ch| ch.dropped_count)
+    }
+
+    pub fn enqueued_count(&self, sub_id: u64) -> Option<u64> {
+        self.inner
+            .lock()
+            .expect("event sub table")
+            .subs
+            .get(&sub_id)
+            .map(|ch| ch.enqueued_count)
+    }
+
+    pub fn queue_len(&self, sub_id: u64) -> Option<usize> {
+        self.inner
+            .lock()
+            .expect("event sub table")
+            .subs
+            .get(&sub_id)
+            .map(|ch| ch.queue.len())
+    }
+
+    pub fn live_sub_count(&self) -> usize {
+        self.inner
+            .lock()
+            .expect("event sub table")
+            .subs
+            .values()
+            .filter(|ch| !ch.closed)
+            .count()
+    }
+}
+
+struct AvEventHostEntry {
+    ports: std::sync::Weak<CompletionPorts>,
+    views: std::sync::Weak<ForeignViewTable>,
+    subs: std::sync::Weak<EventSubTable>,
+}
+
+#[derive(Default)]
+struct AvEventHostRegistry {
+    next_id: u64,
+    entries: std::collections::BTreeMap<u64, AvEventHostEntry>,
+    pinned_ctxs: Vec<&'static ace_foreign_contract::AceEventHostCtx>,
+}
+
+static AV_EVENT_HOSTS: std::sync::OnceLock<std::sync::Mutex<AvEventHostRegistry>> =
+    std::sync::OnceLock::new();
+
+fn av_event_hosts() -> &'static std::sync::Mutex<AvEventHostRegistry> {
+    AV_EVENT_HOSTS.get_or_init(|| std::sync::Mutex::new(AvEventHostRegistry::default()))
+}
+
+fn lookup_av_event_host(
+    host_id: u64,
+) -> Option<(
+    std::sync::Arc<CompletionPorts>,
+    std::sync::Arc<ForeignViewTable>,
+    std::sync::Arc<EventSubTable>,
+)> {
+    let reg = av_event_hosts().lock().expect("av event host registry");
+    let entry = reg.entries.get(&host_id)?;
+    let ports = entry.ports.upgrade()?;
+    let views = entry.views.upgrade()?;
+    let subs = entry.subs.upgrade()?;
+    Some((ports, views, subs))
+}
+
+fn register_av_event_host(
+    ports: std::sync::Weak<CompletionPorts>,
+    views: std::sync::Weak<ForeignViewTable>,
+    subs: std::sync::Weak<EventSubTable>,
+) -> (u64, i64) {
+    let mut reg = av_event_hosts().lock().expect("av event host registry");
+    reg.next_id += 1;
+    let host_id = reg.next_id;
+    let ctx_box = Box::new(ace_foreign_contract::AceEventHostCtx {
+        magic: ace_foreign_contract::EVENT_HOST_MAGIC,
+        version: ace_foreign_contract::EVENT_HOST_VERSION,
+        _reserved: 0,
+        host_id,
+        complete: av_event_complete,
+        complete_view: av_event_complete_view,
+        sub_open: av_event_sub_open,
+        sub_push_i32: av_event_sub_push_i32,
+        sub_push_view: av_event_sub_push_view,
+        sub_recv_bind: av_event_sub_recv_bind,
+        sub_close: av_event_sub_close,
+    });
+    let leaked: &'static ace_foreign_contract::AceEventHostCtx = Box::leak(ctx_box);
+    let ctx_addr = leaked as *const ace_foreign_contract::AceEventHostCtx as i64;
+    reg.pinned_ctxs.push(leaked);
+    reg.entries
+        .insert(host_id, AvEventHostEntry { ports, views, subs });
+    (host_id, ctx_addr)
+}
+
+fn unregister_av_event_host(host_id: u64) {
+    if let Ok(mut reg) = av_event_hosts().lock() {
+        reg.entries.remove(&host_id);
+    }
+}
+
+fn disposition_to_code(d: CompletionDisposition) -> i32 {
+    match d {
+        CompletionDisposition::Publish => ace_foreign_contract::DISPOSITION_PUBLISH,
+        CompletionDisposition::DropLate => ace_foreign_contract::DISPOSITION_DROP_LATE,
+        CompletionDisposition::UnknownPort => ace_foreign_contract::DISPOSITION_UNKNOWN_PORT,
+    }
+}
+
+unsafe extern "C" fn av_event_complete(host_id: u64, port: u64, kind: u8, value: i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((ports, _, _)) = lookup_av_event_host(host_id) else {
+            return ace_foreign_contract::DISPOSITION_DROP_LATE;
+        };
+        let pv = match kind {
+            ace_foreign_contract::EVENT_KIND_I32 => ace_foreign_contract::PortValue::I32(value),
+            ace_foreign_contract::EVENT_KIND_STATUS => {
+                ace_foreign_contract::PortValue::Status(value)
+            }
+            ace_foreign_contract::EVENT_KIND_UNIT => ace_foreign_contract::PortValue::Unit,
+            ace_foreign_contract::EVENT_KIND_VIEW => {
+                ace_foreign_contract::PortValue::View(u64::from(value as u32))
+            }
+            _ => ace_foreign_contract::PortValue::Status(-1),
+        };
+        disposition_to_code(ports.complete(port, pv))
+    }))
+    .unwrap_or(ace_foreign_contract::DISPOSITION_DROP_LATE)
+}
+
+unsafe extern "C" fn av_event_complete_view(
+    host_id: u64,
+    port: u64,
+    ptr: *const u8,
+    len: u64,
+    owner: u64,
+    generation: u64,
+    release: ace_foreign_contract::ViewReleaseFn,
+) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((ports, views, _)) = lookup_av_event_host(host_id) else {
+            release(owner);
+            return ace_foreign_contract::DISPOSITION_DROP_LATE;
+        };
+        let desc = ace_foreign_contract::ForeignView {
+            ptr,
+            len,
+            owner,
+            generation,
+        };
+        let Ok(vid) = views.register(desc, release) else {
+            let _ = ports.complete(port, ace_foreign_contract::PortValue::Status(-12));
+            return ace_foreign_contract::DISPOSITION_VIEW_REJECTED;
+        };
+        disposition_to_code(ports.complete(port, ace_foreign_contract::PortValue::View(vid)))
+    }))
+    .unwrap_or(ace_foreign_contract::DISPOSITION_DROP_LATE)
+}
+
+unsafe extern "C" fn av_event_sub_open(host_id: u64, capacity: u32, overflow_policy: u8) -> u64 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((_, _, subs)) = lookup_av_event_host(host_id) else {
+            return 0;
+        };
+        let Some(policy) = ace_foreign_contract::SubOverflowPolicy::from_u8(overflow_policy) else {
+            return 0;
+        };
+        subs.open(capacity, policy)
+    }))
+    .unwrap_or(0)
+}
+
+unsafe extern "C" fn av_event_sub_push_i32(host_id: u64, sub_id: u64, value: i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((ports, views, subs)) = lookup_av_event_host(host_id) else {
+            return ace_foreign_contract::SUB_PUSH_CLOSED;
+        };
+        subs.push_i32(sub_id, value, &ports, &views)
+    }))
+    .unwrap_or(ace_foreign_contract::SUB_PUSH_CLOSED)
+}
+
+unsafe extern "C" fn av_event_sub_push_view(
+    host_id: u64,
+    sub_id: u64,
+    ptr: *const u8,
+    len: u64,
+    owner: u64,
+    generation: u64,
+    release: ace_foreign_contract::ViewReleaseFn,
+) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((ports, views, subs)) = lookup_av_event_host(host_id) else {
+            release(owner);
+            return ace_foreign_contract::SUB_PUSH_CLOSED;
+        };
+        let desc = ace_foreign_contract::ForeignView {
+            ptr,
+            len,
+            owner,
+            generation,
+        };
+        subs.push_view(sub_id, desc, release, &views, &ports)
+    }))
+    .unwrap_or(ace_foreign_contract::SUB_PUSH_CLOSED)
+}
+
+unsafe extern "C" fn av_event_sub_recv_bind(host_id: u64, sub_id: u64, port: u64) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((ports, _, subs)) = lookup_av_event_host(host_id) else {
+            return -2;
+        };
+        subs.recv_bind(sub_id, port, &ports)
+    }))
+    .unwrap_or(-2)
+}
+
+unsafe extern "C" fn av_event_sub_close(host_id: u64, sub_id: u64) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some((ports, views, subs)) = lookup_av_event_host(host_id) else {
+            return -2;
+        };
+        subs.close(sub_id, &views, &ports)
+    }))
+    .unwrap_or(-2)
+}
+
+/// Host C-ABI export delegating through an opaque `ctx: i64` (`AceEventHostCtx`)
+/// so external provider threads complete ports without re-entering Auto.
+#[no_mangle]
+pub extern "C" fn ace_port_complete(ctx: i64, port: u64, kind: u8, value: i32) -> i32 {
+    let Some(table) = (unsafe { ace_foreign_contract::validate_event_host_ctx(ctx) }) else {
+        return ace_foreign_contract::DISPOSITION_INVALID_CTX;
+    };
+    unsafe { (table.complete)(table.host_id, port, kind, value) }
+}
 
 #[cfg(test)]
 mod tests {
@@ -3930,6 +5576,7 @@ mod tests {
                 },
                 functions: vec![
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_byte_len_v1".into(),
                         form: FnForm::Pure {
                             params: vec![],
@@ -3940,6 +5587,7 @@ mod tests {
                         resource: Some(sig(ResourceForm::Pure { ret: ResOut::I32 })),
                     },
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_is_ascii_v1".into(),
                         form: FnForm::Pure {
                             params: vec![],
@@ -3950,6 +5598,7 @@ mod tests {
                         resource: Some(sig(ResourceForm::Pure { ret: ResOut::Bool })),
                     },
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_first_byte_v1".into(),
                         form: FnForm::Fallible {
                             ctx: None,
@@ -3967,6 +5616,7 @@ mod tests {
                         })),
                     },
                     FnFact {
+                        completion: None,
                         symbol: "f0_text_panic_probe_v1".into(),
                         form: FnForm::Pure {
                             params: vec![],
@@ -4565,6 +6215,7 @@ mod tests {
                 } else {
                     None
                 },
+                completion: None,
                 semantic_ref: None,
                 resource: Some(sig.clone()),
             });
@@ -4781,6 +6432,7 @@ mod tests {
                 } else {
                     None
                 },
+                completion: None,
                 semantic_ref: None,
                 resource: Some(sig.clone()),
             });
@@ -5273,6 +6925,7 @@ mod tests {
                 } else {
                     None
                 },
+                completion: None,
                 semantic_ref: None,
                 resource: Some(sig.clone()),
             });
@@ -5547,6 +7200,7 @@ mod tests {
                 } else {
                     None
                 },
+                completion: None,
                 semantic_ref: None,
                 resource: Some(sig.clone()),
             });

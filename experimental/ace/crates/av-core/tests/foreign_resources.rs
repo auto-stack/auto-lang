@@ -97,6 +97,7 @@ fn declaration() -> SourceDecl {
         physical_table_digest: "b".repeat(64),
         context_symbol: None,
         function: FnFact {
+            completion: None,
             symbol: "c_add".into(),
             form: FnForm::Pure {
                 params: vec![LaneKind::I32; 2],

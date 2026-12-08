@@ -71,6 +71,18 @@ sha2 = "0.10"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 
 [[test]]
+name = "p1007_event_ports"
+path = "tests/p1007_event_ports.rs"
+
+[[test]]
+name = "p1007_foreign_views"
+path = "tests/p1007_foreign_views.rs"
+
+[[test]]
+name = "p1007_event_provider_threads"
+path = "tests/p1007_event_provider_threads.rs"
+
+[[test]]
 name = "conformance"
 path = "tests/conformance.rs"
 

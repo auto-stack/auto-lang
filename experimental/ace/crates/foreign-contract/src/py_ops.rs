@@ -23,7 +23,9 @@
 //! that path.
 
 use crate::manual::{AdmittedForeign, HostAuthority, ManualDecl, ManualManifest, SOURCE_CAP};
-use crate::resource::{ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP, RESOURCE_SIG_FORMAT};
+use crate::resource::{
+    ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+};
 use crate::{ErrorModel, FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT};
 
 /// Review identity of the neutral declaration contract (never the AV
@@ -197,6 +199,7 @@ pub fn language_manifest() -> ManualManifest {
             ),
         };
         functions.push(FnFact {
+            completion: None,
             symbol: d.symbol.to_string(),
             form,
             error_model,

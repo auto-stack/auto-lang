@@ -1274,6 +1274,7 @@ fn append_unsafe_fns_to_manual(
                 ret: ret_lane,
             },
             error_model: None,
+            completion: None,
             semantic_ref: None,
             resource: Some(ResourceSig {
                 format: RESOURCE_SIG_FORMAT.into(),

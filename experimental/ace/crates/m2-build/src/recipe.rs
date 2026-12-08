@@ -165,7 +165,10 @@ impl SdkRecipe {
                     format!("payload file `{rel}` is not declared in the recipe"),
                 ));
             }
+            #[cfg(windows)]
             let full = root.join(PathBuf::from(rel.replace('/', "\\")));
+            #[cfg(not(windows))]
+            let full = root.join(rel);
             if let Some(parent) = full.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| {
                     M2Reject::new(

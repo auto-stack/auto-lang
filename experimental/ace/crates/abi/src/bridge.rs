@@ -1738,6 +1738,7 @@ pub fn run_source_export(
                     .collect()
             };
             Ok(FnFact {
+                completion: None,
                 symbol: s.public_symbol.clone(),
                 form: FnForm::Fallible {
                     ctx: Some(true),

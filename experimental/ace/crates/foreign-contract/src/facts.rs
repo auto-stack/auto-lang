@@ -138,12 +138,35 @@ pub struct FnFact {
     /// bytes and digests byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<crate::resource::ResourceSig>,
+    /// PLAN-1007 C01: set for completion-port functions. `None` keeps the
+    /// wire bytes and digests byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion: Option<Completion>,
 }
 
 impl FnFact {
     pub fn is_resource(&self) -> bool {
         self.resource.is_some()
     }
+}
+
+/// PLAN-1007 C01: how a completion-port function settles.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Completion {
+    /// Runs on the calling thread.
+    Sync,
+    /// Runs on a host-owned worker; the caller's thread waits.
+    Async,
+    /// The PROVIDER completes the port from its own thread. The source
+    /// call only starts the job: its result is an awaited value (the
+    /// calling chain parks), never a plain `i32`.
+    Event,
+    /// Like [`Completion::Event`], but the awaited value is `unit`: the
+    /// job only reports that it happened.
+    EventUnit,
+    /// PLAN-1007 C03: like [`Completion::Event`], but the awaited value is
+    /// a host-registered read-only [`crate::ForeignView`] handle (`ret=view`).
+    EventView,
 }
 
 /// The neutral interface facts object.
@@ -300,7 +323,10 @@ pub(crate) fn validate_functions(
                     validate_error_table(&f.symbol, m)?;
                 }
             }
-            if !capabilities.iter().any(|c| c == crate::resource::RESOURCE_CAP) {
+            if !capabilities
+                .iter()
+                .any(|c| c == crate::resource::RESOURCE_CAP)
+            {
                 return Err(format!(
                     "resource entry '{}' requires the {} capability",
                     f.symbol,
@@ -409,6 +435,7 @@ mod tests {
                 id: "typed-1".into(),
             },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "t937_mix".into(),
                 form: FnForm::Pure {
                     params: vec![
@@ -525,6 +552,7 @@ mod tests {
         let mut scalar = typed_facts();
         scalar.capabilities = f.capabilities.clone();
         let plain = serde_json::to_string(&FnFact {
+            completion: None,
             symbol: "s".into(),
             form: FnForm::Pure {
                 params: vec![],

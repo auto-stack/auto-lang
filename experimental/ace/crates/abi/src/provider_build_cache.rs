@@ -163,17 +163,28 @@ impl ProviderBuildCache {
     /// PUT a built product set under its identity.
     pub fn put(&self, build: &RustProviderBuild, shim_source: &str) -> Result<BuildRecord, String> {
         let identity = BuildIdentity::of(build, shim_source);
+        let (import_lib, runtime_note) = if cfg!(target_os = "linux") {
+            (
+                String::new(),
+                "linux-glibc:elf-dt-needed (dynamic glibc, ELF-verified)".to_string(),
+            )
+        } else {
+            (
+                build
+                    .cdylib
+                    .with_file_name("f0_text_provider.dll.lib")
+                    .display()
+                    .to_string(),
+                RUNTIME_NOTE.to_string(),
+            )
+        };
         let record = BuildRecord {
             schema: RECORD_SCHEMA.into(),
             identity: identity.clone(),
             cdylib: build.cdylib.display().to_string(),
             staticlib: build.staticlib.display().to_string(),
-            import_lib: build
-                .cdylib
-                .with_file_name("f0_text_provider.dll.lib")
-                .display()
-                .to_string(),
-            runtime_note: RUNTIME_NOTE.into(),
+            import_lib,
+            runtime_note,
         };
         let key = ace_artifacts::identity::QueryKey {
             layer: BUILD_LAYER.id,

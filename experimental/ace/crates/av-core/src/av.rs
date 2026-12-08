@@ -774,10 +774,14 @@ fn execute_module_impl_with_host(
             && !(crate::shell_host::is_shell_symbol(&h.symbol)
                 && h.symbol != crate::shell_host::RUN)
         });
-    let needs_platform = m
+    let needs_platform = m.host_imports.iter().any(|h| {
+        crate::platform_io::is_platform_symbol(&h.symbol)
+            && !h.symbol.starts_with("auto.platform.view.")
+    });
+    let needs_view = m
         .host_imports
         .iter()
-        .any(|h| crate::platform_io::is_platform_symbol(&h.symbol));
+        .any(|h| h.symbol.starts_with("auto.platform.view."));
     let needs_config = m
         .host_imports
         .iter()
@@ -801,6 +805,12 @@ fn execute_module_impl_with_host(
     if needs_platform && platform.is_none() {
         return (
             ExecOutcome::Infra("host.unauthorized: explicit platform provider required".into()),
+            ExecTrace::default(),
+        );
+    }
+    if needs_view && foreign.is_none() {
+        return (
+            ExecOutcome::Infra("host.unauthorized: explicit foreign view table required".into()),
             ExecTrace::default(),
         );
     }
@@ -5235,10 +5245,14 @@ fn dispatch_with_host<V: ModuleView>(
             && !(crate::shell_host::is_shell_symbol(&h.symbol)
                 && h.symbol != crate::shell_host::RUN)
         });
-    let needs_platform = v
+    let needs_platform = v.host_imports().iter().any(|h| {
+        crate::platform_io::is_platform_symbol(&h.symbol)
+            && !h.symbol.starts_with("auto.platform.view.")
+    });
+    let needs_view = v
         .host_imports()
         .iter()
-        .any(|h| crate::platform_io::is_platform_symbol(&h.symbol));
+        .any(|h| h.symbol.starts_with("auto.platform.view."));
     let needs_config = v
         .host_imports()
         .iter()
@@ -5256,6 +5270,11 @@ fn dispatch_with_host<V: ModuleView>(
     if !in_callback && needs_platform && platform.is_none() {
         return Some(ExecOutcome::Infra(
             "host.unauthorized: no platform provider".into(),
+        ));
+    }
+    if !in_callback && needs_view && foreign.is_none() {
+        return Some(ExecOutcome::Infra(
+            "host.unauthorized: no foreign view table".into(),
         ));
     }
     let started = st
@@ -5701,6 +5720,88 @@ fn dispatch_with_host<V: ModuleView>(
                     let frame = st.frames.last().expect("frame");
                     let mut dynamic_mut_updates: Vec<(usize, crate::foreign_exec::CVal)> = Vec::new();
                     let dispatched = match callable {
+                        Some(crate::foreign_exec::ForeignCallable::Event { .. }) => {
+                            // PLAN-1007 C01: start the job; the provider
+                            // completes it from its own thread. The result
+                            // slot gets the port id (an awaited future), so
+                            // the chain parks at `await`, not here.
+                            let Some(tables_arc) = st.sched.clone() else {
+                                return Some(ExecOutcome::Infra(
+                                    "foreign.lane: an event job needs the scheduler execution lane (await its result)".into(),
+                                ));
+                            };
+                            let mut scalars = Vec::with_capacity(args.len());
+                            for arg in args.iter() {
+                                let Value::I32(value) = frame.slots[*arg as usize] else {
+                                    return Some(ExecOutcome::Infra(
+                                        "foreign.lane: event job arguments must be I32".into(),
+                                    ));
+                                };
+                                scalars.push(value);
+                            }
+                            let job = table.start_event(declaration, &scalars);
+                            let mut t = tables_arc.lock().expect("sched tables");
+                            if t.completion.is_none() {
+                                t.completion = Some(table.completion_ports());
+                            }
+                            let port_id = t.ports.len() as i32 + 1;
+                            let state = match &job {
+                                Ok((_, status)) if *status < 0 => SchedPortState::Failed {
+                                    message: format!("external job refused with status {status}"),
+                                    origin: crate::contract::LanguageErrorOrigin {
+                                        kind: crate::contract::LanguageErrorKind::Explicit,
+                                        span: None,
+                                    },
+                                },
+                                // The provider's start failed (the generated
+                                // shim reports a panic as a positive status):
+                                // nobody will complete the port.
+                                Ok((_, status)) if *status > 0 => SchedPortState::Failed {
+                                    message: format!(
+                                        "event provider failed to start the job (status {status})"
+                                    ),
+                                    origin: crate::contract::LanguageErrorOrigin {
+                                        kind: crate::contract::LanguageErrorKind::Explicit,
+                                        span: None,
+                                    },
+                                },
+                                Ok(_) => SchedPortState::Pending,
+                                Err(error) => SchedPortState::Failed {
+                                    message: match error {
+                                        crate::foreign_exec::ForeignExecError::Panic(message) => {
+                                            format!("event provider panicked: {message}")
+                                        }
+                                        // Keep the named rejection: the code
+                                        // says WHY the job never started.
+                                        crate::foreign_exec::ForeignExecError::Reject(rejected) => {
+                                            format!(
+                                                "event job was rejected before it started ({}: {})",
+                                                rejected.code, rejected.message
+                                            )
+                                        }
+                                        other => format!("event job did not start ({other:?})"),
+                                    },
+                                    origin: crate::contract::LanguageErrorOrigin {
+                                        kind: crate::contract::LanguageErrorKind::Explicit,
+                                        span: None,
+                                    },
+                                },
+                            };
+                            t.ports.push(state);
+                            // Only an ACCEPTED job has a port somebody may
+                            // still complete; a refused or failed start
+                            // already released its registry port.
+                            if let Ok((event, 0)) = &job {
+                                t.ext.insert(port_id, *event);
+                            }
+                            drop(t);
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, Value::I32(port_id), limits)
+                            {
+                                return Some(out);
+                            }
+                            continue;
+                        }
                         Some(crate::foreign_exec::ForeignCallable::Completion { .. }) => {
                             let &[input] = args.as_slice() else {
                                 return Some(ExecOutcome::Infra(
@@ -10771,6 +10872,11 @@ fn dispatch_with_host<V: ModuleView>(
                         });
                     }
                     let mut t = tables_arc.lock().expect("sched tables");
+                    // PLAN-1007 C01: a completion that arrived before this
+                    // park is observed here — the chain never suspends.
+                    if let Some(registry) = t.completion.clone() {
+                        t.pull_event(pv, &registry);
+                    }
                     let state = t.take_completion(pv as usize - 1).expect("checked reply port");
                     match state {
                         SchedPortState::Deferred { .. } | SchedPortState::Pending => {
@@ -10779,6 +10885,9 @@ fn dispatch_with_host<V: ModuleView>(
                                     .push(SchedSpawnReq::deferred(entry, Some(pv)));
                             }
                             t.ports[pv as usize - 1] = SchedPortState::Pending;
+                            if t.ext.contains_key(&pv) {
+                                t.ext_awaiting.insert(pv);
+                            }
                             drop(t);
                             st.sched_park = Some(SchedPark::AwaitPort(pv));
                             st.frames.last_mut().expect("frame present").ip -= 1;
@@ -11301,6 +11410,170 @@ fn dispatch_with_host<V: ModuleView>(
                             return Some(ExecOutcome::Resource {
                                 kind: ResourceKind::ExecutionWall,
                                 message: "configuration call exceeded wall budget".into(),
+                            });
+                        }
+                        continue;
+                    }
+                    if h.symbol.starts_with("auto.platform.view.") {
+                        if st.frames.len() >= limits.max_frames {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::Frames,
+                                message: "view call exceeds call depth".into(),
+                            });
+                        }
+                        if CancelCheck::poll(cancel) {
+                            return Some(ExecOutcome::Cancelled);
+                        }
+                        let Some(table) = foreign.as_deref_mut() else {
+                            return Some(ExecOutcome::Infra(
+                                "view.host: no foreign view table attached".into(),
+                            ));
+                        };
+                        let views = table.views();
+                        let arg_i32s: Result<Vec<i32>, ExecOutcome> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter()
+                                .map(|s| match &fr.slots[*s as usize] {
+                                    Value::I32(n) => Ok(*n),
+                                    other => Err(ExecOutcome::Infra(format!(
+                                        "view.host: expected i32 argument, got {}",
+                                        other.type_name()
+                                    ))),
+                                })
+                                .collect()
+                        };
+                        let arg_i32s = match arg_i32s {
+                            Ok(v) => v,
+                            Err(out) => return Some(out),
+                        };
+                        let span = span_of(func, flat).map(|sp| v.map_span(func_idx, sp));
+                        let non_neg = |n: i32| -> Result<u64, ExecOutcome> {
+                            u64::try_from(n).map_err(|_| ExecOutcome::Error {
+                                message: format!("view.out-of-bounds: negative argument {n}"),
+                                span,
+                            })
+                        };
+                        let view_err = |e: crate::foreign_exec::ViewError| ExecOutcome::Error {
+                            message: e.to_string(),
+                            span,
+                        };
+                        let result_i32: i32 = match h.symbol.as_str() {
+                            "auto.platform.view.len.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.len(vid) {
+                                    Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.at.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                let idx = match non_neg(arg_i32s[1]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.at(vid, idx) {
+                                    Ok(b) => b as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.slice.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                let off = match non_neg(arg_i32s[1]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                let len = match non_neg(arg_i32s[2]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.slice(vid, off, len) {
+                                    Ok(child) => child as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.share.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.share(vid) {
+                                    Ok(shared) => shared as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.materialize.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.materialize_handle(vid) {
+                                    Ok((buf_id, bytes)) => {
+                                        let next = st.slot_bytes.saturating_add(bytes as usize);
+                                        if next > limits.max_slot_bytes {
+                                            let _ = views.buf_free(buf_id);
+                                            return Some(ExecOutcome::Resource {
+                                                kind: ResourceKind::SlotBytes,
+                                                message: "view materialization exceeds execution memory budget".into(),
+                                            });
+                                        }
+                                        st.slot_bytes = next;
+                                        buf_id
+                                    }
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.buf_at.v1" => {
+                                let idx = match non_neg(arg_i32s[1]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.buf_at(arg_i32s[0], idx) {
+                                    Ok(b) => b as i32,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.buf_free.v1" => {
+                                let freed_bytes = views.buf_len(arg_i32s[0]).unwrap_or(0) as usize;
+                                match views.buf_free(arg_i32s[0]) {
+                                    Ok(()) => {
+                                        st.slot_bytes = st.slot_bytes.saturating_sub(freed_bytes);
+                                        0
+                                    }
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            "auto.platform.view.close.v1" => {
+                                let vid = match non_neg(arg_i32s[0]) {
+                                    Ok(v) => v,
+                                    Err(out) => return Some(out),
+                                };
+                                match views.close(vid) {
+                                    Ok(()) => 0,
+                                    Err(e) => return Some(view_err(e)),
+                                }
+                            }
+                            _ => {
+                                return Some(ExecOutcome::Infra("host.unknown-symbol".into()));
+                            }
+                        };
+                        if let Err(out) =
+                            commit_slot_write(st, *dst as usize, Value::I32(result_i32), limits)
+                        {
+                            return Some(out);
+                        }
+                        if started.elapsed() > limits.wall {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::ExecutionWall,
+                                message: "view call exceeded wall budget".into(),
                             });
                         }
                         continue;
@@ -12137,9 +12410,61 @@ struct SchedTables {
     clock_ms: u64,
     /// (deadline, chain id) sleep timers.
     timers: Vec<(u64, usize)>,
+    /// PLAN-1007 C01: externally completed ports — scheduler port id →
+    /// the session completion registry's event port.
+    ext: std::collections::BTreeMap<i32, u64>,
+    /// Event ports a chain is currently parked on.
+    ext_awaiting: std::collections::BTreeSet<i32>,
+    /// The session's completion registry, bound by the first event job.
+    completion: Option<std::sync::Arc<crate::foreign_exec::CompletionPorts>>,
 }
 
+/// PLAN-1007 C01: the bound on a host cancel that does not wake the
+/// completion registry. A host that cancels an execution parked on an
+/// event port calls [`crate::foreign_exec::CompletionPorts::wake`]; this
+/// timeout is only the fallback for one that does not.
+const EVENT_CANCEL_FALLBACK: std::time::Duration = std::time::Duration::from_millis(250);
+
 impl SchedTables {
+    /// PLAN-1007 C01: move a published completion of event port `port`
+    /// into its slot, so the ordinary await/wake logic resumes the chain.
+    fn pull_event(&mut self, port: i32, registry: &crate::foreign_exec::CompletionPorts) {
+        let Some(event) = self.ext.get(&port).copied() else {
+            return;
+        };
+        if !matches!(
+            self.ports.get(port as usize - 1),
+            Some(SchedPortState::Pending)
+        ) {
+            return;
+        }
+        let Some(value) = registry.take_event(event) else {
+            return;
+        };
+        self.ext_awaiting.remove(&port);
+        self.ports[port as usize - 1] = match value {
+            ace_foreign_contract::PortValue::I32(v) => SchedPortState::Published(Value::I32(v)),
+            ace_foreign_contract::PortValue::Unit => SchedPortState::Published(Value::Unit),
+            ace_foreign_contract::PortValue::View(id) => match i32::try_from(id) {
+                Ok(v) => SchedPortState::Published(Value::I32(v)),
+                Err(_) => SchedPortState::Failed {
+                    message: "view handle exceeds i32 range".into(),
+                    origin: crate::contract::LanguageErrorOrigin {
+                        kind: crate::contract::LanguageErrorKind::Explicit,
+                        span: None,
+                    },
+                },
+            },
+            ace_foreign_contract::PortValue::Status(status) => SchedPortState::Failed {
+                message: format!("external job failed with status {status}"),
+                origin: crate::contract::LanguageErrorOrigin {
+                    kind: crate::contract::LanguageErrorKind::Explicit,
+                    span: None,
+                },
+            },
+        };
+    }
+
     fn take_completion(&mut self, index: usize) -> Option<SchedPortState> {
         let state = std::mem::replace(self.ports.get_mut(index)?, SchedPortState::Taken);
         if let SchedPortState::Deferred { bytes, .. } = &state {
@@ -12312,6 +12637,16 @@ fn execute_sched_with_providers(
     let (outcome, mut trace) =
         execute_scheduled(module, limits, cancel, host, foreign, tables.clone());
     let mut tables = tables.lock().expect("sched tables");
+    // PLAN-1007 C01: event ports nobody consumed (cancel, drain, error)
+    // are released here — the registry releases a port exactly once.
+    let events: Vec<u64> = tables.ext.values().copied().collect();
+    if let Some(registry) = tables.completion.clone() {
+        for event in events {
+            registry.cancel(event);
+        }
+    }
+    tables.ext.clear();
+    tables.ext_awaiting.clear();
     tables.tasks.clear();
     tables.ports.clear();
     let mut facts = tables.facts;
@@ -12511,6 +12846,17 @@ fn execute_scheduled(
         }
 
         // 3) wake pass: parked chains whose condition is now met run again.
+        // PLAN-1007 C01: completions the provider published since the
+        // last pass land in their ports; the wake pass below resumes them.
+        {
+            let mut t = tables.lock().expect("sched tables");
+            if let Some(registry) = t.completion.clone() {
+                let waiting: Vec<i32> = t.ext_awaiting.iter().copied().collect();
+                for p in waiting {
+                    t.pull_event(p, &registry);
+                }
+            }
+        }
         let mut woke = false;
         for ch in chains.iter_mut() {
             if ch.done.is_some() {
@@ -12554,6 +12900,47 @@ fn execute_scheduled(
             .filter(|&i| chains[i].done.is_none() && chains[i].park.is_none())
             .collect();
         if runnable.is_empty() {
+            // PLAN-1007 C01a probe: a chain suspended on an external port
+            // (main still running) blocks on the completion registry BEFORE
+            // the virtual clock is advanced — external waiting never moves
+            // virtual time.
+            // PLAN-1007 C01: a chain parked on an event port (main still
+            // running) SUSPENDS the executor on the completion registry
+            // instead of stalling its thread. Nothing of the guest runs
+            // while it waits; the provider only signals.
+            if main_outcome.is_none() {
+                let parked = {
+                    let t = tables.lock().expect("sched tables");
+                    let waiting: Vec<u64> = t
+                        .ext_awaiting
+                        .iter()
+                        .filter(|p| {
+                            matches!(t.ports.get(**p as usize - 1), Some(SchedPortState::Pending))
+                        })
+                        .filter_map(|p| t.ext.get(p).copied())
+                        .collect();
+                    (t.completion.clone(), waiting)
+                };
+                if let (Some(registry), waiting) = parked {
+                    if !waiting.is_empty() {
+                        // Returns as soon as one of them is published (or
+                        // the host wakes the registry for a cancel).
+                        match registry.wait_events(&waiting, EVENT_CANCEL_FALLBACK) {
+                            crate::foreign_exec::EventWait::ReplayExhausted => {
+                                let trace = take_trace(&mut chains);
+                                return (
+                                    ExecOutcome::Infra(
+                                        "event replay exhausted: a chain still awaits an event port"
+                                            .into(),
+                                    ),
+                                    trace,
+                                );
+                            }
+                            _ => continue,
+                        }
+                    }
+                }
+            }
             // Everyone is parked or done. Advance the virtual clock to the
             // earliest pending timer; if none can fire, this is quiescence.
             let now = { tables.lock().expect("sched tables").clock_ms };
@@ -12593,11 +12980,29 @@ fn execute_scheduled(
                                 continue;
                             }
                             let mut closed = false;
-                            for state in &mut t.ports {
-                                if matches!(state, SchedPortState::Pending) {
-                                    *state = SchedPortState::Closed;
-                                    closed = true;
+                            let closed_ports: Vec<i32> = t
+                                .ports
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, state)| matches!(state, SchedPortState::Pending))
+                                .map(|(index, _)| index as i32 + 1)
+                                .collect();
+                            for port in &closed_ports {
+                                // PLAN-1007 C01: an event job that outlived
+                                // main gets the SAME drain as an unanswered
+                                // ask — `Closed`, and the waiter sees the
+                                // ordinary "closed without replying" error.
+                                // Its registry port is released here, so a
+                                // completion arriving after the drain is a
+                                // late drop from this point on.
+                                if let Some(event) = t.ext.get(port).copied() {
+                                    t.ext_awaiting.remove(port);
+                                    if let Some(registry) = t.completion.clone() {
+                                        registry.cancel(event);
+                                    }
                                 }
+                                t.ports[*port as usize - 1] = SchedPortState::Closed;
+                                closed = true;
                             }
                             if closed {
                                 continue;

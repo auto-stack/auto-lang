@@ -239,6 +239,7 @@ mod tests_1250 {
             physical_table_digest: "p1".into(),
             context_symbol: None,
             function: FnFact {
+                completion: None,
                 symbol: format!("sym_{name}"),
                 form: FnForm::Pure {
                     params: vec![],

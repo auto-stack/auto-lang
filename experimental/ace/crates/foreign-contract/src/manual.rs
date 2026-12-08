@@ -121,13 +121,18 @@ impl SourceDecl {
             add(version.capacity());
         }
         if let Some(res) = &self.function.resource {
-            add(res.params.capacity().saturating_mul(std::mem::size_of::<
-                crate::resource::ResKind,
-            >()));
+            add(res
+                .params
+                .capacity()
+                .saturating_mul(std::mem::size_of::<crate::resource::ResKind>()));
             for p in &res.params {
                 if let crate::resource::ResKind::Rec { rec, fields, .. } = p {
                     add(rec.capacity());
-                    add(fields.capacity().saturating_mul(std::mem::size_of::<(String, crate::resource::FieldKind)>()));
+                    add(fields
+                        .capacity()
+                        .saturating_mul(
+                            std::mem::size_of::<(String, crate::resource::FieldKind)>(),
+                        ));
                     for (name, _) in fields {
                         add(name.capacity());
                     }
@@ -303,6 +308,32 @@ impl SourceDecl {
     /// Source-result kind: I32/Bool for scalar decls; for resource decls
     /// the resource out lane (checked-converted to the internal i32 where
     /// the physical lane is wide — see the bridge conversion contract).
+    /// PLAN-1007 C01: this call starts a provider-completed job whose
+    /// result is awaited (the source call yields a deferred value).
+    pub fn is_event(&self) -> bool {
+        matches!(
+            self.function.completion,
+            Some(
+                crate::Completion::Event
+                    | crate::Completion::EventUnit
+                    | crate::Completion::EventView
+            )
+        )
+    }
+
+    /// An event job whose awaited value is `unit`. For every event entry
+    /// the resource `ret` lane is the START status (i32), never the
+    /// awaited value; this says which one `await` yields.
+    pub fn is_event_unit(&self) -> bool {
+        self.function.completion == Some(crate::Completion::EventUnit)
+    }
+
+    /// PLAN-1007 C03: an event job whose awaited value is a `ForeignView`
+    /// handle (`ret=view`).
+    pub fn is_event_view(&self) -> bool {
+        self.function.completion == Some(crate::Completion::EventView)
+    }
+
     pub fn source_result_kind(&self) -> SourceResultKind {
         use crate::resource::{ResOut, ResourceForm, StructuredReturn};
         match self.resource() {
@@ -654,11 +685,7 @@ fn manual_facts(
         );
     }
     for f in functions {
-        let required = match f
-            .resource
-            .as_ref()
-            .map(|r| &r.form)
-        {
+        let required = match f.resource.as_ref().map(|r| &r.form) {
             Some(crate::resource::ResourceForm::Pure { .. }) => format!("pure:{}", f.symbol),
             Some(crate::resource::ResourceForm::Fallible { .. }) => "checked".into(),
             None => match f.form {
@@ -674,9 +701,7 @@ fn manual_facts(
             Some(crate::resource::ResourceForm::Fallible { .. }) => false,
             None => matches!(f.form, FnForm::Pure { .. }),
         };
-        if !effects.contains(&required)
-            && !(is_pure && effects.iter().any(|e| e == "checked"))
-        {
+        if !effects.contains(&required) && !(is_pure && effects.iter().any(|e| e == "checked")) {
             return Err("foreign.effect: missing explicit totality/error evidence".into());
         }
     }
@@ -698,9 +723,12 @@ impl ManualManifest {
                     .into(),
             );
         }
-        if self.target != crate::plan::TARGET
+        let valid_target_callconv = (self.target == crate::plan::TARGET
+            && self.callconv == "windows-x64")
+            || (self.target == crate::plan::LINUX_TARGET
+                && self.callconv == crate::plan::LINUX_CALLCONV);
+        if !valid_target_callconv
             || self.profile != crate::plan::PROFILE
-            || self.callconv != "windows-x64"
             || self.direction != "source-import"
         {
             return Err("foreign.abi: unsupported target/profile/callconv/direction".into());
@@ -1324,6 +1352,7 @@ mod tests {
                     id: "manual/review/c-provider-v1".into(),
                 },
                 functions: vec![FnFact {
+                    completion: None,
                     symbol: "c_add".into(),
                     form: FnForm::Pure {
                         params: vec![LaneKind::I32, LaneKind::I32],
@@ -1331,7 +1360,7 @@ mod tests {
                     },
                     error_model: None,
                     semantic_ref: None,
-                resource: None,
+                    resource: None,
                 }],
                 effects: vec!["pure:c_add".into()],
                 capabilities: vec![SOURCE_CAP.into()],
@@ -1369,6 +1398,7 @@ mod tests {
         m.facts.capabilities = vec![SOURCE_CAP.into(), RESOURCE_CAP.into()];
         m.facts.effects = vec!["pure:t939_byte_length".into()];
         m.facts.functions = vec![FnFact {
+            completion: None,
             symbol: "t939_byte_length".into(),
             // Authoritative form is the resource sig; the scalar form is
             // ignored for resource entries.
@@ -1381,9 +1411,7 @@ mod tests {
             resource: Some(ResourceSig {
                 format: RESOURCE_SIG_FORMAT.into(),
                 params: vec![ResKind::ViewText],
-                form: ResourceForm::Pure {
-                    ret: ResOut::U64,
-                },
+                form: ResourceForm::Pure { ret: ResOut::U64 },
                 atomic: false,
                 noescape: false,
                 typed_peer: false,
@@ -1419,7 +1447,10 @@ mod tests {
         let decl = admitted.source_declarations_ref()[0].clone();
         assert!(decl.resource().is_some());
         assert_eq!(decl.arity(), 1);
-        assert_eq!(decl.source_result_kind(), crate::manual::SourceResultKind::I32);
+        assert_eq!(
+            decl.source_result_kind(),
+            crate::manual::SourceResultKind::I32
+        );
         assert_eq!(decl.resource().unwrap().phys_param_count(), 2);
         // pages restore fail-closed against the same authority
         let pages = admitted.pages().clone();
@@ -1434,10 +1465,7 @@ mod tests {
         nocap.facts.capabilities = vec![SOURCE_CAP.into()];
         let mut host_nc = host.clone();
         host_nc.capabilities.remove(RESOURCE_CAP);
-        assert!(nocap
-            .validate()
-            .unwrap_err()
-            .contains("foreign.resource"));
+        assert!(nocap.validate().unwrap_err().contains("foreign.resource"));
     }
 
     #[test]
@@ -1830,5 +1858,33 @@ mod tests {
             assert!(ManualManifest::decode(&serde_json::to_vec(&candidate).unwrap()).is_err());
         }
         assert!(m.admit(&h).is_ok());
+    }
+
+    #[test]
+    fn linux_target_and_sysv64_callconv_validate_and_reject_mismatches() {
+        let (mut linux, mut host) = fixture();
+        linux.target = crate::plan::LINUX_TARGET.into();
+        linux.callconv = crate::plan::LINUX_CALLCONV.into();
+        host.target = crate::plan::LINUX_TARGET.into();
+        host.contract_digest = linux.contract_digest().unwrap();
+        assert!(linux.validate().is_ok());
+        assert!(linux.clone().admit(&host).is_ok());
+
+        // Mismatched (target, callconv) pairs or unknown Linux targets stay rejected.
+        for (target, callconv) in [
+            (crate::plan::LINUX_TARGET, "windows-x64"),
+            (crate::plan::TARGET, crate::plan::LINUX_CALLCONV),
+            ("x86_64-unknown-linux-musl", crate::plan::LINUX_CALLCONV),
+            ("aarch64-unknown-linux-gnu", crate::plan::LINUX_CALLCONV),
+        ] {
+            let mut bad = linux.clone();
+            bad.target = target.into();
+            bad.callconv = callconv.into();
+            assert_eq!(
+                bad.validate().unwrap_err(),
+                "foreign.abi: unsupported target/profile/callconv/direction",
+                "pair ({target}, {callconv}) must be rejected"
+            );
+        }
     }
 }
