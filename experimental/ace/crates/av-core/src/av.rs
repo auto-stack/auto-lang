@@ -1642,14 +1642,14 @@ pub fn execute_program_http_resumable_with_widget_host(
             (st, values)
         }
     };
-    let Some(slot) = prog.code().iter().position(|c| c.name() == def_id) else {
-        let out = ExecOutcome::Infra(format!(
-            "entry-at: function `{def_id}` is not linked in this snapshot"
-        ));
-        finish_trace(&mut st, limits);
-        return HttpEntryOutcome::Completed(out, st.trace);
+    let slot = match prog.resolve_or_compile_entry(def_id) {
+        Ok(slot) => slot,
+        Err(msg) => {
+            finish_trace(&mut st, limits);
+            return HttpEntryOutcome::Completed(ExecOutcome::Infra(msg), st.trace);
+        }
     };
-    let view = prog.unit_view_at(slot as u32);
+    let view = prog.unit_view_at(slot);
     let out = match dispatch(&view, limits, cancel, &values, &mut st, slice, false) {
         Some(out) => out,
         None => {
@@ -1846,7 +1846,7 @@ impl PausedRun {
     /// (a synthesized or span-less instruction).
     pub fn debug_position(&self) -> Option<DebugPosition> {
         let fr = self.state.frames.last()?;
-        let code = self.prog.code().get(fr.func as usize)?;
+        let code = self.prog.code_at(fr.func as usize)?;
         let m = code.unit().module();
         let f = m.funcs.first()?;
         let flat = f.block_base(fr.block) + fr.ip as u32;
@@ -1878,7 +1878,7 @@ impl PausedRun {
     pub fn debug_snapshot(&self) -> DebugSnapshot {
         let mut frames = Vec::with_capacity(self.state.frames.len());
         for fr in &self.state.frames {
-            let Some(code) = self.prog.code().get(fr.func as usize) else {
+            let Some(code) = self.prog.code_at(fr.func as usize) else {
                 frames.push(DebugFrame {
                     function: format!("<missing code #{}>", fr.func),
                     module: String::new(),
@@ -1960,7 +1960,7 @@ impl PausedRun {
         if !self.state.closure_envs.contains_key(&handle) {
             return None;
         }
-        Some((self.prog.code().get(frame.func as usize)?.name(), handle))
+        Some((self.prog.code_at(frame.func as usize)?.name(), handle))
     }
 
     /// The paused chain's owned-text ledger — the read-only seam for
@@ -2449,6 +2449,14 @@ pub(crate) trait ModuleView {
     /// Resolve a call site's callee to a function slot (None = an
     /// admission violation: unresolved import or foreign index space).
     fn resolve_callee(&self, func: u32, callee: &CalleeRef) -> Option<u32>;
+    /// Checked callee resolution supporting on-demand `CompileLazy`
+    /// materialization on lazy snapshots while preserving `resolve_callee`
+    /// parity on eager snapshots.
+    fn resolve_callee_checked(&self, func: u32, callee: &CalleeRef) -> Result<u32, String> {
+        self.resolve_callee(func, callee).ok_or_else(|| {
+            format!("callee resolution failed in func #{func}: {callee:?}")
+        })
+    }
     /// PLAN-981（IF-981-GFX-HOST-PORT）：a guest import's symbol. Host
     /// dispatch reads it BEFORE callee resolution — AGE graphics calls never
     /// resolve to a guest function; an unresolved graphics import is a host
@@ -6231,14 +6239,9 @@ fn dispatch_with_host<V: ModuleView>(
                     // TRACE instructions at closure assembly; an
                     // unresolved callee (import or foreign index space) is
                     // an admission violation in every view.
-                    let target = match v.resolve_callee(func_idx, callee) {
-                        Some(t) => t,
-                        None => {
-                            return Some(ExecOutcome::Infra(format!(
-                                "callee resolution failed in func #{}: {:?}",
-                                func_idx, callee
-                            )))
-                        }
+                    let target = match v.resolve_callee_checked(func_idx, callee) {
+                        Ok(t) => t,
+                        Err(msg) => return Some(ExecOutcome::Infra(msg)),
                     };
                     if st.frames.len() >= limits.max_frames {
                         return Some(ExecOutcome::Resource {
@@ -6391,14 +6394,9 @@ fn dispatch_with_host<V: ModuleView>(
                     callee,
                     captures,
                 } => {
-                    let target = match v.resolve_callee(func_idx, callee) {
-                        Some(t) => t,
-                        None => {
-                            return Some(ExecOutcome::Infra(format!(
-                                "closure callee resolution failed in func #{}: {:?}",
-                                func_idx, callee
-                            )))
-                        }
+                    let target = match v.resolve_callee_checked(func_idx, callee) {
+                        Ok(t) => t,
+                        Err(msg) => return Some(ExecOutcome::Infra(msg)),
                     };
                     // Reserve a process-unique handle before capture commit.
                     // Live environments never cross process boundaries.

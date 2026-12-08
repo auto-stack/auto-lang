@@ -71,7 +71,10 @@ pub use contract::{
 pub use function_code::{FunctionCode, SharedFunctionCode};
 pub use mir::{MirModule, MirModuleUncheckedMarker, TraceEvent};
 pub use mir_verify::{verify_mir, verify_mir_with_deadline, CheckedMir, MirVerifyError};
-pub use program_snapshot::ProgramSnapshot;
+pub use program_snapshot::{
+    BindingTarget, LazyCompileHook, LazyCompileOutput, LazyCompileRequest, LazyGlobalDef,
+    LazyUnitId, ProgramSnapshot,
+};
 pub use span_map::SpanSegments;
 pub mod foreign_exec;
 pub mod frame_allocation;
