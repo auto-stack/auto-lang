@@ -190,18 +190,31 @@ impl InferenceContext {
     }
 
     pub(crate) fn bind_store(&mut self, name: Name, store: &Store) {
+        let fields = match (&store.kind, &store.expr) {
+            (StoreKind::Let | StoreKind::Const, Expr::Object(pairs)) => Some(
+                pairs
+                    .iter()
+                    .filter_map(|pair| pair.key.name().map(Name::from))
+                    .collect(),
+            ),
+            (StoreKind::Let | StoreKind::Const, Expr::Ident(source)) => {
+                self.literal_object_fields(source).map(<[Name]>::to_vec)
+            }
+            _ => None,
+        };
         self.bind_var(name.clone(), store.ty.clone());
-        if let (StoreKind::Let | StoreKind::Const, Expr::Object(pairs)) = (&store.kind, &store.expr) {
-            let fields = pairs
-                .iter()
-                .filter_map(|pair| pair.key.name().map(Name::from))
-                .collect();
+        if let Some(fields) = fields {
             self.literal_object_fields
                 .insert((self.scopes.len(), name), fields);
         }
     }
 
     pub(crate) fn literal_object_has_field(&self, name: &Name, field: &str) -> bool {
+        self.literal_object_fields(name)
+            .is_some_and(|fields| fields.iter().any(|name| name.as_str() == field))
+    }
+
+    fn literal_object_fields(&self, name: &Name) -> Option<&[Name]> {
         let boundary = self.fn_scope_idxs.last().copied().unwrap_or(0);
         let scope = self.scopes
             .iter()
@@ -209,9 +222,7 @@ impl InferenceContext {
             .rev()
             .find(|(depth, vars)| *depth >= boundary && vars.contains_key(name))
             .map_or(0, |(depth, _)| depth + 1);
-        self.literal_object_fields
-            .get(&(scope, name.clone()))
-            .is_some_and(|fields| fields.iter().any(|name| name.as_str() == field))
+        self.literal_object_fields.get(&(scope, name.clone())).map(Vec::as_slice)
     }
 
     /// 添加类型约束

@@ -252,18 +252,30 @@ fn wait(n int) ~int { return n + 1 }
 fn main() {
     let data = Data { wait: 7 }
     let object = { wait: 11 }
+    let alias = object
+    var mutable = { wait: 12 }
+    mutable = { wait: 13 }
     let f = wait(34)
     print(data.wait)
     print(object.wait)
+    print(alias.wait)
+    print(mutable.wait)
     print(f.wait)
 }
 "#;
         let (_, stdout) = run_with_capture(code).expect("ordinary field and async wait");
-        assert_eq!(stdout, "7\n11\n35\n");
+        assert_eq!(stdout, "7\n11\n11\n13\n35\n");
 
         let invalid = "fn main() { print((42).wait) }";
         let error = run_with_capture(invalid).expect_err("literal is not a Future");
         assert!(format!("{error:?}").contains("requires a Future"), "{error:?}");
+        for invalid in [
+            "fn main() { let n = 42; print(n.wait) }",
+            "fn main() { var obj = { ready: 7 }; print(obj.wait) }",
+        ] {
+            let error = run_with_capture(invalid).expect_err("receiver has no wait property");
+            assert!(format!("{error:?}").contains("requires a Future"), "{error:?}");
+        }
     }
 
     /// Task 22: `.go` spawn followed by `.wait` on another block in the same

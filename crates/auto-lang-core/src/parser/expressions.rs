@@ -353,7 +353,10 @@ impl<'a> Parser<'a> {
         let Expr::Dot(receiver, _) = field else {
             unreachable!()
         };
-        Ok(Expr::Await { expr: receiver })
+        Ok(Expr::Await {
+            expr: receiver,
+            property: true,
+        })
     }
 
     fn retired_await_error(&self) -> AutoError {

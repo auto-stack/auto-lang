@@ -437,7 +437,7 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
             Type::Unknown
         }
         // Await unwraps Future<T> to T
-        Expr::Await { expr } => {
+        Expr::Await { expr, .. } => {
             let future_ty = infer_expr(ctx, expr);
             // Extract inner type from Future<T>
             match future_ty {

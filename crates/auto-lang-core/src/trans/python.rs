@@ -373,7 +373,7 @@ impl PythonTrans {
             Expr::ErrorPropagate(e) => self.expr(e, sink),
 
             // Plan 213 Task 7: Await expression expr.await -> await expr
-            Expr::Await { expr } => {
+            Expr::Await { expr, .. } => {
                 sink.body.write(b"await ")?;
                 self.expr(expr, sink)
             }

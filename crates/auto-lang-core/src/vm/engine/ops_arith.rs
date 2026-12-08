@@ -11,10 +11,31 @@ impl AutoVM {
     ) -> Result<StepResult, VMError> {
         match op {
             // Plan 073: Object field access (obj.field)
-            OpCode::GET_FIELD => {
+            OpCode::GET_FIELD | OpCode::WAIT_PROPERTY => {
                 use crate::vm::generic_registry::GenericInstanceData;
-                let field_idx = self.flash.read_u32(task.ip);
-                task.ip += 4;
+                let wait_property = op == OpCode::WAIT_PROPERTY;
+                let field_idx = if wait_property {
+                    let receiver = task.ram.peek_nv(0);
+                    if Self::decode_future_handle(receiver)
+                        .is_some_and(|id| auto_val::is_future(receiver) || self.futures.contains_key(&id))
+                    {
+                        return self.ops_flow(task, OpCode::AWAIT_FUTURE, op_byte);
+                    }
+                    if !auto_val::is_object(receiver)
+                        && !(auto_val::is_i32(receiver)
+                            && self.heap_objects.contains_key(&(auto_val::decode_i32(receiver) as u64)))
+                    {
+                        self.rc_release(task.ram.pop_nv());
+                        return Err(VMError::RuntimeError(
+                            "`.wait` requires a Future or a field named `wait`".into(),
+                        ));
+                    }
+                    0
+                } else {
+                    let field_idx = self.flash.read_u32(task.ip);
+                    task.ip += 4;
+                    field_idx
+                };
 
                 // Pop object ID from stack
                 let receiver_nv;
@@ -64,7 +85,9 @@ impl AutoVM {
 
                 // Get field name from strings pool (Plan 073: Now uses RwLock)
                 let strings = self.strings.read().unwrap();
-                let field_name = if let Some(field_bytes) = strings.get(field_idx as usize) {
+                let field_name = if wait_property {
+                    "wait".to_string()
+                } else if let Some(field_bytes) = strings.get(field_idx as usize) {
                     String::from_utf8_lossy(field_bytes).to_string()
                 } else {
                     drop(strings);
@@ -210,6 +233,13 @@ impl AutoVM {
                                     task.ram.push_i32(0);
                                 }
                             }
+                        } else if wait_property {
+                            drop(heap_obj);
+                            drop(heap_ref);
+                            self.rc_release(receiver_nv);
+                            return Err(VMError::RuntimeError(
+                                "`.wait` requires a Future or a field named `wait`".into(),
+                            ));
                         } else {
                             // PLAN-053 P-053-6: 缺键读 null（对齐
                             // PLAN-044 __json_object 缺键语义与 web 轨
@@ -435,6 +465,11 @@ impl AutoVM {
                             task.ram.push_i32(0);
                         }
                     }
+                } else if wait_property {
+                    self.rc_release(receiver_nv);
+                    return Err(VMError::RuntimeError(
+                        "`.wait` requires a Future or a field named `wait`".into(),
+                    ));
                 } else {
                     // Object not found - push 0 as error sentinel
                     task.ram.push_i32(0);
