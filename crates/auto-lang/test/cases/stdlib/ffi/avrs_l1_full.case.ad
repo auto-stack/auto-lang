@@ -3,7 +3,7 @@ id: ace.stdlib.ffi.avrs_l1_full
 
 ### Probe stdlib-ffi
 backend: "avrs"
-modules: ["atomic", "console", "dl", "dns", "entropy", "env", "file", "fsx", "http", "info", "ipc", "json", "math", "net", "netpoll", "process", "rand", "signal", "str", "thread", "time", "tty", "udp"]
+modules: ["atomic", "console", "dl", "dns", "entropy", "env", "file", "fsx", "http", "info", "ipc", "json", "math", "net", "netpoll", "process", "rand", "signal", "sqlite", "str", "thread", "time", "tty", "udp"]
 exit: 1293
 
 ```auto
@@ -71,6 +71,17 @@ fn main() int {
     // json (PLAN-1298 zero-dep self-implemented RFC 8259)
     if (!json_is_valid("{\"rows\":3,\"base\":6}") || json_is_valid("{\"rows\":}") || json_is_valid("[1,]") || json_is_valid("01") || json_is_valid("\"a\nb\"")) { return -20 }
     if (json_sum_ints("{\"rows\":3,\"base\":6}") != 9 || json_sum_ints("{\"a\":1,\"a\":5,\"b\":-2}") != 3 || json_sum_ints("{\"\\u0061\":4,\"s\":\"hi\\n\"}") != 4 || json_sum_ints("[1,2]") != -1 || json_sum_ints("{\"rows\":}") != -1) { return -21 }
+
+    // sqlite (PLAN-1301 zero-dep ace_std_sqlite via stdlib-native)
+    if (avrs_sqlite_abi_version("k") != 1) { return -22 }
+    let db = avrs_sqlite_open(":memory:")
+    if (db <= 0 || avrs_sqlite_exec("CREATE TABLE items(k INT, v TEXT)", db) != 0) { return -23 }
+    let ins = avrs_sqlite_prepare("INSERT INTO items VALUES (?1, ?2)", db)
+    if (ins <= 0 || avrs_sqlite_bind_int("1:42", ins) != 0 || avrs_sqlite_bind_text("2:rust", ins) != 0 || avrs_sqlite_step("k", ins) != 0 || avrs_sqlite_finalize("k", ins) != 0) { return -24 }
+    let sel = avrs_sqlite_prepare("SELECT k, v FROM items WHERE k=?1", db)
+    if (sel <= 0 || avrs_sqlite_bind_int("1:42", sel) != 0 || avrs_sqlite_step("k", sel) != 1) { return -25 }
+    if (avrs_sqlite_column_int("0", sel) != 42 || avrs_sqlite_column_text_len("1", sel) != 4 || avrs_sqlite_column_text_byte("k", 0) != 114) { return -26 }
+    if (avrs_sqlite_finalize("k", sel) != 0 || avrs_sqlite_close("k", db) != 0) { return -27 }
 
     return 1293
 }

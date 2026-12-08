@@ -27,6 +27,38 @@ impl Drop for Scope {
     }
 }
 
+struct EnvGuard {
+    key: &'static str,
+    prev: Option<std::ffi::OsString>,
+}
+impl EnvGuard {
+    fn set(key: &'static str, val: &std::path::Path) -> Self {
+        let prev = std::env::var_os(key);
+        std::env::set_var(key, val);
+        Self { key, prev }
+    }
+}
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        if let Some(v) = &self.prev {
+            std::env::set_var(self.key, v);
+        } else {
+            std::env::remove_var(self.key);
+        }
+    }
+}
+
+fn find_built_dll(name: &str) -> PathBuf {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for sub in ["../../target/debug", "../../target/debug/deps"] {
+        let p = manifest_dir.join(sub).join(name);
+        if p.is_file() {
+            return p;
+        }
+    }
+    panic!("missing built provider dll {name} (run `cargo build -p ace-sqlite-provider -p ace-tls-stream-provider`)");
+}
+
 fn scope(tag: &str) -> Scope {
     let root = std::env::temp_dir().join(format!("p1293-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -205,24 +237,40 @@ fn stdlib_autodown_ffi_1293_exec() {
         .expect("delivered_avc_modules")
         .into_iter()
         .collect();
-    assert_eq!(avc_all.len(), 20, "avc modules: {avc_all:?}");
+    assert_eq!(avc_all.len(), 21, "avc modules: {avc_all:?}");
 
     let avrs_all: BTreeSet<String> = delivered_avrs_modules()
         .expect("delivered_avrs_modules")
         .into_iter()
         .collect();
-    assert_eq!(avrs_all.len(), 24, "avrs modules: {avrs_all:?}");
-    assert!(avrs_all.contains("json") && avrs_all.contains("tls"));
-    let json_rs = std::fs::read_to_string(delivered_avrs_dir().join("json.rs.at"))
-        .expect("read avrs/json.rs.at");
-    assert!(
-        ace_abi::rust_provider::provider_dep_specs(&json_rs)
-            .expect("provider_dep_specs(json.rs.at)")
-            .is_empty(),
-        "PLAN-1298: avrs/json.rs.at must have zero external crate deps"
-    );
+    assert_eq!(avrs_all.len(), 25, "avrs modules: {avrs_all:?}");
+    assert!(avrs_all.contains("json") && avrs_all.contains("tls") && avrs_all.contains("sqlite"));
+    for mod_name in ["json.rs.at", "sqlite.rs.at"] {
+        let rs_src = std::fs::read_to_string(delivered_avrs_dir().join(mod_name))
+            .unwrap_or_else(|e| panic!("read avrs/{mod_name}: {e}"));
+        assert!(
+            ace_abi::rust_provider::provider_dep_specs(&rs_src)
+                .unwrap_or_else(|e| panic!("provider_dep_specs({mod_name}): {e}"))
+                .is_empty(),
+            "avrs/{mod_name} must have zero external crate deps"
+        );
+    }
 
     let root = scope("ffi-autodown");
+    let pack_root = root.join("offline_pack");
+    let sqlite_dll = find_built_dll("ace_std_sqlite.dll");
+    let tls_dll = find_built_dll("ace_tls_stream_provider.dll");
+    ace_stdlib_native::build_offline_pack_dir(
+        &pack_root,
+        ace_stdlib_native::host_target_triple(),
+        ace_stdlib_native::DEFAULT_TOOLCHAIN_VERSION,
+        &[
+            (ace_stdlib_native::NativeLibId::Sqlite, &sqlite_dll),
+            (ace_stdlib_native::NativeLibId::Tls, &tls_dll),
+        ],
+    )
+    .expect("build offline pack");
+    let _env_guard = EnvGuard::set("AUTO_STDLIB_NATIVE_DIR", &pack_root);
     let tmp_str = root.to_string_lossy().replace('\\', "/");
     let overlong = "x".repeat(4100);
 
@@ -234,7 +282,7 @@ fn stdlib_autodown_ffi_1293_exec() {
         match case.backend.as_str() {
             "avc" => {
                 let case_mods: BTreeSet<String> = case.modules.iter().cloned().collect();
-                assert_eq!(case_mods, avc_all, "{} must cover all 20 avc modules", case.id);
+                assert_eq!(case_mods, avc_all, "{} must cover all 21 avc modules", case.id);
                 let mod_refs: Vec<&str> = case.modules.iter().map(String::as_str).collect();
                 let mut sess = open_delivered_avc_session(&root.join("avc"), &mod_refs, 1)
                     .expect("open_delivered_avc_session");
@@ -247,7 +295,7 @@ fn stdlib_autodown_ffi_1293_exec() {
                 );
             }
             "avrs" => {
-                assert_eq!(case.modules.len(), 23, "{} must cover 23 zero-dep avrs modules", case.id);
+                assert_eq!(case.modules.len(), 24, "{} must cover 24 zero-dep avrs modules", case.id);
                 let avrs_mods: BTreeSet<String> = case.modules.iter().cloned().collect();
                 let diff: BTreeSet<String> = avrs_all.difference(&avrs_mods).cloned().collect();
                 assert_eq!(

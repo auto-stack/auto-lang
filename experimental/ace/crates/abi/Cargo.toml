@@ -63,6 +63,7 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 ace-a2x-python = { path = "../a2x-python" }
 ace-a2x-rust = { path = "../a2x-rust" }
+ace-stdlib-native = { path = "../stdlib-native" }
 
 [[bin]]
 name = "abi-worker"

@@ -39,6 +39,7 @@ pub const CAP_DL: &str = "platform.dl";
 pub const CAP_SIGNAL: &str = "platform.signal";
 pub const CAP_THREAD: &str = "platform.thread";
 pub const CAP_ATOMIC: &str = "platform.atomic";
+pub const CAP_SQLITE: &str = "platform.sqlite";
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlatformSourceOp {
@@ -1193,6 +1194,111 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         params: P_I32,
         result: VT::I32,
         capability: CAP_DL,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_open",
+        symbol: "auto.platform.sqlite.open.v1",
+        params: P_STR,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_close",
+        symbol: "auto.platform.sqlite.close.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_exec",
+        symbol: "auto.platform.sqlite.exec.v1",
+        params: P_I32_STR,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_prepare",
+        symbol: "auto.platform.sqlite.prepare.v1",
+        params: P_I32_STR,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_bind_int",
+        symbol: "auto.platform.sqlite.bind_int.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_bind_text",
+        symbol: "auto.platform.sqlite.bind_text.v1",
+        params: P_STR_2I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_bind_null",
+        symbol: "auto.platform.sqlite.bind_null.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_step",
+        symbol: "auto.platform.sqlite.step.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_column_count",
+        symbol: "auto.platform.sqlite.column_count.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_column_type",
+        symbol: "auto.platform.sqlite.column_type.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_column_int",
+        symbol: "auto.platform.sqlite.column_int.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_column_text_into",
+        symbol: "auto.platform.sqlite.column_text_into.v1",
+        params: P_5I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_reset",
+        symbol: "auto.platform.sqlite.reset.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_finalize",
+        symbol: "auto.platform.sqlite.finalize.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
+    },
+    PlatformSourceOp {
+        callee: "pio_sqlite_last_error_into",
+        symbol: "auto.platform.sqlite.last_error_into.v1",
+        params: P_4I32,
+        result: VT::I32,
+        capability: CAP_SQLITE,
     },
 ];
 
