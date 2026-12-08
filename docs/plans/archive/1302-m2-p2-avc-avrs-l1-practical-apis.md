@@ -1,7 +1,7 @@
 ---
 id: 1302
 title: "M2 P2: AV/C and AV/Rust L1 Practical APIs (Handle-Based & Bulk I/O)"
-status: executing
+status: archived
 created: 2026-12-08
 owner: agent
 branch: plan-1302-dev
@@ -39,9 +39,25 @@ Following `PLAN-1300` (offline native FFI loader) and `PLAN-1301` (`sqlite` / `t
 
 ## 3. Task Checklist
 
-- [ ] **T-01**: Allocate `PLAN-1302`, commit plan skeleton on `master`, create `D:/autostack/.wt/lang-1302/{auto-lang,auto-down}` and `D:/autostack/plan-artifacts/plan-1302/`.
-- [ ] **T-02**: Implement practical handle-based & bulk APIs in `stdlib/ace/avc/{fs,io,net,process,env}.{at,c.at}`.
-- [ ] **T-03**: Implement symmetric practical APIs in `stdlib/ace/avrs/{file,net,process,env}.{at,rs.at}` with zero external crates.
-- [ ] **T-04**: Add `avc_avrs_l1_practical_1302` conformance tests and expand `avc_l1_full.case.ad` / `avrs_l1_full.case.ad`.
-- [ ] **T-05**: Regenerate ACE stdlib API docs and update matrix/audit docs; run all verification gates.
-- [ ] **T-06**: Review, merge `--no-ff` to `master`, archive plan, clean artifacts and worktrees.
+- [x] **T-01**: Allocate `PLAN-1302`, commit plan skeleton on `master`, create `D:/autostack/.wt/lang-1302/{auto-lang,auto-down}` and `D:/autostack/plan-artifacts/plan-1302/`.
+- [x] **T-02**: Implement practical handle-based & bulk APIs in `stdlib/ace/avc/{fs,io,net,process,env}.{at,c.at}`.
+- [x] **T-03**: Implement symmetric practical APIs in `stdlib/ace/avrs/{file,net,process,env}.{at,rs.at}` with zero external crates.
+- [x] **T-04**: Add `avc_avrs_l1_practical_1302` conformance tests and expand `avc_l1_full.case.ad` / `avrs_l1_full.case.ad`.
+- [x] **T-05**: Regenerate ACE stdlib API docs and update matrix/audit docs; run all verification gates.
+- [x] **T-06**: Review, merge `--no-ff` to `master`, archive plan, clean artifacts and worktrees.
+
+## 4. Verification & Review Record
+
+- **Commits**: `846fa16119` on `plan-1302-dev`, merged `--no-ff` into `master`.
+- **Verification Gates** (all exited 0 in `D:\autostack\.wt\lang-1302\auto-lang`):
+  - `cargo build --manifest-path experimental/ace/Cargo.toml -p ace-sqlite-provider -p ace-tls-stream-provider` -> PASS
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avc_avrs_l1_practical_1302` -> 2 passed, 0 failed (`p2_1302_v01_avc_practical_file_tcp_proc_env`, `p2_1302_v02_avrs_practical_file_tcp_proc_env`)
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avc_1219` -> PASS
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avrs_l1_1290` -> PASS
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance stdlib_autodown_ffi_1293` -> PASS
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance project_ffi_avc_avrs_1247` -> PASS
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235` -> 3 passed, 0 failed
+  - `python scripts/gen_ace_stdlib_api_docs.py --check` -> OK (`143304 bytes`)
+- **Review & Cleanup**:
+  - Backwards compatibility preserved on all pre-existing `avc_*` and `avrs` symbols; `avrs` `provider_dep_specs` remains empty (zero external crates).
+  - `D:/autostack/plan-artifacts/plan-1302/` deleted; `wt-guard.ps1` verified `clean` on both worktrees prior to removal.
