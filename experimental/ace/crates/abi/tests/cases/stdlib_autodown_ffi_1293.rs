@@ -1,5 +1,5 @@
 //! PLAN-1293 (Wave 14-B): Executable FFI AutoDown corpus runner (`ffi/ffi.suite.ad`)
-//! covering delivered `AV/C` (20 modules) and `AV/Rust` (24 modules, 22 pure-std executed + `json`/`tls` verified).
+//! covering delivered `AV/C` (20 modules) and `AV/Rust` (24 modules, 23 zero-dep pure-std executed + `tls` verified).
 #![cfg(windows)]
 
 use ace_abi::rust_provider::{
@@ -213,6 +213,14 @@ fn stdlib_autodown_ffi_1293_exec() {
         .collect();
     assert_eq!(avrs_all.len(), 24, "avrs modules: {avrs_all:?}");
     assert!(avrs_all.contains("json") && avrs_all.contains("tls"));
+    let json_rs = std::fs::read_to_string(delivered_avrs_dir().join("json.rs.at"))
+        .expect("read avrs/json.rs.at");
+    assert!(
+        ace_abi::rust_provider::provider_dep_specs(&json_rs)
+            .expect("provider_dep_specs(json.rs.at)")
+            .is_empty(),
+        "PLAN-1298: avrs/json.rs.at must have zero external crate deps"
+    );
 
     let root = scope("ffi-autodown");
     let tmp_str = root.to_string_lossy().replace('\\', "/");
@@ -239,7 +247,14 @@ fn stdlib_autodown_ffi_1293_exec() {
                 );
             }
             "avrs" => {
-                assert_eq!(case.modules.len(), 22, "{} must cover 22 pure-std avrs modules", case.id);
+                assert_eq!(case.modules.len(), 23, "{} must cover 23 zero-dep avrs modules", case.id);
+                let avrs_mods: BTreeSet<String> = case.modules.iter().cloned().collect();
+                let diff: BTreeSet<String> = avrs_all.difference(&avrs_mods).cloned().collect();
+                assert_eq!(
+                    diff,
+                    BTreeSet::from(["tls".to_string()]),
+                    "only tls may remain outside zero-dep avrs_l1_full"
+                );
                 let avrs_root = root.join("avrs");
                 std::fs::create_dir_all(&avrs_root).unwrap();
                 let avrs_dir = delivered_avrs_dir();
@@ -272,7 +287,7 @@ fn stdlib_autodown_ffi_1293_exec() {
     }
 
     eprintln!(
-        "[stdlib_autodown_ffi_1293] PASS: avc={} modules, avrs={} modules (22 pure-std executed + json/tls) in {:.2}s",
+        "[stdlib_autodown_ffi_1293] PASS: avc={} modules, avrs={} modules (23 zero-dep executed + tls) in {:.2}s",
         avc_all.len(),
         avrs_all.len(),
         t0.elapsed().as_secs_f64()
