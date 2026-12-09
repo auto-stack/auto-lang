@@ -38,11 +38,21 @@ pub struct AutoInstanceDemands {
     pub constructors: Vec<AutoEnumDemand>,
 }
 
+/// Phase 3 (`SP3-B`, `PLAN-1313`): scoped discovery result carrying both
+/// discovered instance demands and the exact list of owner keys actually
+/// walked in this round (enables metered dirty-owner worklist scheduling).
+pub struct AutoInstanceDiscovery {
+    pub demands: AutoInstanceDemands,
+    pub resolved_owners: Vec<String>,
+}
+
 pub(super) struct InstanceProbe<'a> {
     templates: &'a BTreeMap<String, FnItem>,
     enums: &'a BTreeMap<String, EnumItem>,
+    only_owners: Option<&'a BTreeSet<String>>,
     constructors: RefCell<Vec<AutoEnumDemand>>,
     demands: RefCell<Vec<AutoInstanceDemand>>,
+    resolved_owners: RefCell<Vec<String>>,
     body_diagnostics: Cell<usize>,
     owner: RefCell<String>,
 }
@@ -69,12 +79,19 @@ impl InstanceProbe<'_> {
             .append(&mut tables.enum_type_requests);
     }
 
+    pub(super) fn should_resolve_body(&self, owner_key: &str) -> bool {
+        self.only_owners
+            .map_or(true, |set| set.contains(owner_key))
+    }
+
     pub(super) fn begin_body(&self, name: &str, owner: Option<&str>, diagnostics: usize) {
         self.body_diagnostics.set(diagnostics);
-        *self.owner.borrow_mut() = match owner {
+        let owner_key = match owner {
             Some(owner) => format!("{owner}.{name}"),
             None => name.to_owned(),
         };
+        self.resolved_owners.borrow_mut().push(owner_key.clone());
+        *self.owner.borrow_mut() = owner_key;
     }
 }
 
@@ -87,11 +104,28 @@ pub fn discover_auto_instance_calls(
     enums: &BTreeMap<String, EnumItem>,
     capabilities: &[String],
 ) -> Result<AutoInstanceDemands, Vec<Diagnostic>> {
+    discover_auto_instance_calls_for_owners(program, templates, enums, capabilities, None)
+        .map(|discovery| discovery.demands)
+}
+
+/// Phase 3 (`SP3-B`, `PLAN-1313`): discover generic instance calls/constructors
+/// while walking ONLY the bodies listed in `only_owners` (or all bodies when
+/// `only_owners` is `None`). Returns both the demands and the exact set of
+/// owner keys actually walked.
+pub fn discover_auto_instance_calls_for_owners(
+    program: &Program,
+    templates: &BTreeMap<String, FnItem>,
+    enums: &BTreeMap<String, EnumItem>,
+    capabilities: &[String],
+    only_owners: Option<&BTreeSet<String>>,
+) -> Result<AutoInstanceDiscovery, Vec<Diagnostic>> {
     let probe = InstanceProbe {
         templates,
         enums,
+        only_owners,
         constructors: RefCell::new(Vec::new()),
         demands: RefCell::new(Vec::new()),
+        resolved_owners: RefCell::new(Vec::new()),
         body_diagnostics: Cell::new(0),
         owner: RefCell::new(String::new()),
     };
@@ -112,12 +146,16 @@ pub fn discover_auto_instance_calls(
     .expect("instance discovery never publishes a resolved program");
     let calls = probe.demands.into_inner();
     let constructors = probe.constructors.into_inner();
+    let resolved_owners = probe.resolved_owners.into_inner();
     if calls.is_empty() && constructors.is_empty() && !diagnostics.is_empty() {
         Err(diagnostics)
     } else {
-        Ok(AutoInstanceDemands {
-            calls,
-            constructors,
+        Ok(AutoInstanceDiscovery {
+            demands: AutoInstanceDemands {
+                calls,
+                constructors,
+            },
+            resolved_owners,
         })
     }
 }
@@ -813,4 +851,46 @@ pub(super) fn enum_type_annotation(
         span,
     ));
     Some(VT::I32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::{parse_program_with, ast::Item};
+
+    #[test]
+    fn scoped_owner_discovery_walks_only_requested_owners() {
+        let src = r#"
+fn id<T>(x T) T { return x }
+fn sibling_a() int { return 1 }
+fn sibling_b() int { return 2 }
+fn main() int { return id(42) }
+"#;
+        let mut prog = parse_program_with(src, SourceProfile::Auto).expect("parse");
+        let mut templates = BTreeMap::new();
+        for item in &prog.items {
+            if let Item::Fn(f) = item {
+                if !f.type_params.is_empty() {
+                    templates.insert(f.name.name.clone(), f.clone());
+                }
+            }
+        }
+        prog.items.retain(|item| !matches!(item, Item::Fn(f) if !f.type_params.is_empty()));
+        let enums = BTreeMap::new();
+        let caps = ["ac.source.language.av/v1".to_string()];
+
+        let only_main: BTreeSet<String> = ["main".to_string()].into_iter().collect();
+        let scoped = discover_auto_instance_calls_for_owners(
+            &prog,
+            &templates,
+            &enums,
+            &caps,
+            Some(&only_main),
+        )
+        .expect("scoped discovery");
+        assert_eq!(scoped.resolved_owners, vec!["main".to_string()]);
+        assert_eq!(scoped.demands.calls.len(), 1);
+        assert_eq!(scoped.demands.calls[0].callee, "id");
+        assert_eq!(scoped.demands.calls[0].owner, "main");
+    }
 }

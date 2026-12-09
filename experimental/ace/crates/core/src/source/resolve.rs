@@ -23,7 +23,10 @@ mod agg_lower;
 
 #[path = "resolve_instances.rs"]
 mod instances;
-pub use instances::{discover_auto_instance_calls, AutoInstanceDemand, AutoInstanceDemands, AutoEnumDemand};
+pub use instances::{
+    discover_auto_instance_calls, discover_auto_instance_calls_for_owners, AutoEnumDemand,
+    AutoInstanceDemand, AutoInstanceDemands, AutoInstanceDiscovery,
+};
 
 /// Value type of the profile: `int`/`i32` are the same exact signed 32-bit
 /// type; `bool` is distinct with no implicit conversions.
@@ -3435,13 +3438,20 @@ pub(crate) fn resolve_detailed_in_mode(
             }
             continue;
         }
-        crate::body_work::record_resolve(&f.name.name);
         if let Some(probe) = instance_probe {
             let owner = fn_owner[i]
                 .map(|record| records[record].name.as_str())
                 .or_else(|| fn_vowner[i].map(|variant| coll.variants[variant].name.as_str()));
+            let owner_key = match owner {
+                Some(o) => format!("{o}.{}", f.name.name),
+                None => f.name.name.clone(),
+            };
+            if !probe.should_resolve_body(&owner_key) {
+                continue;
+            }
             probe.begin_body(&f.name.name, owner, diags.len());
         }
+        crate::body_work::record_resolve(&f.name.name);
         let lambdas_before = closure_fns.len();
         let mut sites = Vec::new();
         let gen_meta = agg_iter_reg.gen_fns.get(&i).copied();

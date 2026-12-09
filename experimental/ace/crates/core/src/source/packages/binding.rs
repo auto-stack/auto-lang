@@ -127,6 +127,17 @@ impl BoundPackages {
         }
         PackageDiagnostic { module, diagnostic }
     }
+    /// Native `(ModuleId, LocalSpan)` location preserving module-relative offsets.
+    pub fn locate_module_span(&self, diagnostic: &Diagnostic) -> super::graph::ModuleSpan {
+        let located = self.locate(diagnostic.clone());
+        super::graph::ModuleSpan {
+            module: super::graph::ModuleId(located.module),
+            span: crate::source::item_tree::LocalSpan {
+                start: located.diagnostic.span.start,
+                end: located.diagnostic.span.end,
+            },
+        }
+    }
     /// 模块键的段起点（扁平坐标）。
     pub fn segment_start(&self, key: &str) -> Option<usize> {
         self.segments
@@ -186,7 +197,7 @@ fn valid_module_id(id: &str, face: Faces) -> bool {
 /// 无圆点的 id 既可能是根文件（`main.at`）也可能是目录入口，binder 无法从 id 区分，
 /// 因此两种候选都给出，由调用方按**实际存在的模块**裁决：根文件里写 `super.x`
 /// 不会命中任何模块而具名拒，目录入口则命中兄弟模块。
-fn resolve_super_candidates(owner_module: &str, path: &[String]) -> Option<Vec<Vec<String>>> {
+pub(super) fn resolve_super_candidates(owner_module: &str, path: &[String]) -> Option<Vec<Vec<String>>> {
     let ups = path.iter().take_while(|s| s.as_str() == "super").count();
     if ups != 1 {
         // 仅支持单个 `super`；`super.super` 越出本层，具名拒。
