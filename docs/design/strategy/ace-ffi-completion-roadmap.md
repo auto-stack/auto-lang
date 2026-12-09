@@ -1,6 +1,6 @@
 # ACE FFI 能力补全路线图（ACE FFI Completion Route）
 
-> **状态**：`completed` · 全部 8 个交付切片已完成（2026-12-09，`PLAN-1303` ～ `PLAN-1310`）
+> **状态**：`completed (Phase 1~3 + 加固)` · 主线 8 切片及 Post-FFI-3B 优先加固（`PLAN-1303` ～ `PLAN-1312`）已完成；Phase 4+ 长远优化已规划留档（**暂缓立项**，按需触发）
 > **现状审计基线**：[ACE FFI 语言能力差距审计](../../specs/auto-abi/ffi-capability-gap-audit.md)（G-01 ～ G-10）
 > **关联架构与下游消费**：
 > - [Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构](../41-interface-metadata-and-foreign-abi.md)
@@ -36,6 +36,11 @@ flowchart LR
   FFI2B --> FFI3A["✅ FFI-3A: 通用闭包/userdata 回调（含可存储/跨线程） (PLAN-1309)"]
   FFI2C --> FFI3B["✅ FFI-3B: 类型化切片 &[T] / 异步 FFI / 四端统一门禁 (PLAN-1310)"]
   FFI3A --> FFI3B
+  FFI3B --> P1311["✅ P0 异步安全与生命周期加固 (PLAN-1311)"]
+  P1311 --> P1312["✅ i16/u16 + 结构体指针/CStr + Rust impl 方法 (PLAN-1312)"]
+  P1312 -.->|"Phase 4A · 暂缓"| FFI4A["⏳ FFI-4A: SysV/ARM64 ABI 与非 Windows 回调/异步端口"]
+  P1312 -.->|"Phase 4B · 暂缓"| FFI4B["⏳ FFI-4B: A2R/A2C 回调/RAII/Result 与异步 CancelScope"]
+  P1312 -.->|"Phase 4C · 暂缓"| FFI4C["⏳ FFI-4C: 大型生态扩展与 TypedSlice 零拷贝"]
 ```
 
 ---
@@ -90,4 +95,29 @@ flowchart LR
 ## 5. 启动纪律（Plan 建档约定）
 
 - 本路线实施时按 **1 个切片 = 1 个独立 Plan**（或依实际改动量拆分为小 Plan）在 `D:/autostack/.wt/lang-<NNN>/auto-lang` 专属 worktree 中推进，遵循 `AGENTS.md` 的 L1/L2 流程与独立复审门禁。
-- 推荐立即启动的首个实施计划：**`FFI-1A`（通用多参数 ABI 与动态/原生分发）**，并同步规划好 `FFI-1B` 与 `FFI-1C` 的接口契约衔接，避免 `ForeignSignature` 反复返工。
+- **阶段收口（2026-12-09）**：Phase 1～3（`PLAN-1303`～`1310`）及 Post-FFI-3B 加固（`PLAN-1311`～`1312`）已全部合入 `master` 并归档；以下 Phase 4+ 长远优化项**暂不立项实施**，仅作架构与能力演进基线留档，待出现跨平台发布、A2R/A2C 生产化或重生态需求时再按优先级拆包重启。
+
+---
+
+## 6. Post-FFI-3B 加固记录与长远优化路线（Phase 4+ · 暂缓实施）
+
+### 6.1 已完成的 Post-FFI-3B 加固与覆盖补齐
+
+| 计划 | 状态 | 核心交付与验证结论 |
+|---|---|---|
+| [`PLAN-1311`](../../plans/archive/1311-ffi-p0-async-safety-hardening.md) | ✅ `archived` | **P0 异步并发与生命周期加固**：`ResourceSig::validate()` 拒绝 `async_completion` 携带借用/栈生命周期参数并锁定 `phys_param_count() <= 16`；AV `ASYNC_WAIT_REGISTRY` 禁止未完成槽位驱逐（`cancel_flag` 防 UAF，`MAX_LIVE_ASYNC_WAITS = 4096`）；AC `collections-runtime` 扩至 `ACE_ASYNC_PORT_CAP = 256`、`CANCELLED` 仅由 `ace_async_port_complete` 回收（累计 `late_dropped`）并引入 `GetTickCount64` 单调截止时间，`native` 延后 `release_acquired_bytes!()` 至 `ace_async_port_wait` / `ace_async_port_abort_submit` 之后。 |
+| [`PLAN-1312`](../../plans/archive/1312-ffi-i16-u16-struct-ptr-cstr-rust-impl.md) | ✅ `archived` | **`i16`/`u16` + 结构体指针/`const char*` 字段 + Rust `impl` 方法**：新增 `CFieldType::{I16, U16, RawPtr, CStr}`、`SliceElem::{I16, U16}`、递归 `requires_unsafe_raw_ptr()`（`UNSAFE_RAW_PTR_CAP` 门控）、`async_completion` 对含 `CStr` 结构体拒收；`rust_auto_import` / `rust_import` 新增 `RustImplCall` 自动拍平公开 `impl Type` 方法为 `Type_method(...)`；打通 `AV`/`AC`/`A2R`/`A2C` 四端 `I16`/`U16`/`RawPtr`/`CStr` 封送及 `AV`/`AC` Rust `impl` 实测。 |
+
+### 6.2 长远优化路线（Deferred Backlog）
+
+| 阶段 | 优先级 | 编号 | 目标与技术路线 | 触发条件 |
+|---|---|---|---|---|
+| **Phase 4A：跨平台 ABI 与 Trampoline 完备化** | P1 | `FFI-4A.1` | **AV 动态分发器多平台化**：消除 `av-core/src/foreign_exec.rs` `invoke_c_dynamic` 对 Win64 4 槽 `fp_mask_0_3` 的硬编码，按目标 ABI 分类规则实现 Linux/macOS SysV AMD64（前 6 GP 进 `RDI..R9`、前 8 FP 独立进 `XMM0..XMM7`）与 ARM64 AAPCS64（8 GP + 8 FP）分发。 | 启动 Linux/macOS AV 外部 FFI 交付时 |
+| | P1 | `FFI-4A.2` | **跨平台结构体按值 ABI**：在 `foreign-contract` / `av-core` / `native` 中抽象目标 ABI 结构分类器，解除 `win64_is_register_sized` 单一规则，支持 SysV AMD64（`<=16B` eightbyte 分类至 `RAX/RDX/XMM0/XMM1`）与 AAPCS64（HFA / 16B）。 | 启动非 Windows `#[repr(C)]` FFI 验证时 |
+| | P1 | `FFI-4A.3` | **非 Windows 回调 Trampoline 与 POSIX 异步端口**：为 `av-core::callback_bridge` 补齐 SysV AMD64 与 AArch64 机器码 trampoline（并放宽无 userdata 回调 64 槽静态上限）；为 `collections-runtime` 补齐非 Windows POSIX (`pthread_mutex`/`pthread_cond` + `CLOCK_MONOTONIC`) `ace_async_port_wait` 实现。 | 非 Windows `FFI-3A/3B` 门禁开启时 |
+| **Phase 4B：四后端完全齐平与异步调度融合** | P2 | `FFI-4B.1` | **`A2R` / `A2C` 通用闭包回调（`GeneralCallback`）**：在 `a2x-rust` 与 `a2x-c` 补齐 `ResKind::GeneralCallback`（同步栈闭包与跨线程可存储 lease 桥接），不再直接拒收。 | `A2R`/`A2C` 消费含回调的第三方 C/Rust 库时 |
+| | P2 | `FFI-4B.2` | **`A2R` / `A2C` RAII 句柄与结构化 `Result`/`Option`**：为 `A2R`/`A2C` 的 `TypedHandle` 生成真实作用域析构包装（Rust RAII `Drop` wrapper / C scoped cleanup），并将 `StructuredReturn::{ResultI32, Option}` 映射为可捕获 `Result<T, i32>` / `Option<T>` 变体，取代 `AutoTrap::Foreign` / `ace_foreign_fail` (`exit(70)`)。 | `A2R`/`A2C` 作为生产发布后端承载外部资源管理时 |
+| | P2 | `FFI-4B.3` | **异步 FFI 取消、超时与语言调度器融合**：解除 `AC` 固定 `timeout_ms = -1` 及 `A2R`/`A2C` 无限阻塞等待，将异步 FFI 句柄接入语言级 `CancelScope`、显式超时与多异步调用并发 `select` / scheduler 非阻塞挂起。 | 异步网络/IO 标准库统一合入语言调度器时 |
+| **Phase 4C：大型生态覆盖与零拷贝深化** | P3 | `FFI-4C.1` | **C 类型与头文件表面再扩面**：在 `CFieldType` 中补齐嵌套句柄/回调指针字段及 `usize`/`isize`，并评估支持 C `union`、bitfields、受控变参（如 `printf`/`ioctl`）、`extern` 全局变量与简单函数式 `#define` 宏；按需放宽 `ResourceSig::params` 16 物理槽硬上限。 | 对接 Vulkan/Win32/POSIX 等重型 C SDK 时 |
+| | P3 | `FFI-4C.2` | **Rust 自动导入深度覆盖**：在 `impl Type` 拍平基础上，补齐 `pub use` 跨模块重导出发现、`Option<T>` / `Vec<T>` / `String` 常见所有权参数适配、显式白名单泛型单态化 shim，以及原生 Rust `async fn` 自动桥接至 `CompletionPorts`。 | 直接消费复杂 crates.io Rust 生态库时 |
+| | P3 | `FFI-4C.3` | **大缓冲区零拷贝与 pinned 异步协议**：消除 `AV` 每次 `TypedSlice` 调用堆分配 `AlignedBuf` 拷贝与 `A2R`/`A2C` 对非 fallible `&mut [T]` 的无条件 shadow 拷贝（提供可验证对齐切片直借通道）；为异步 FFI 引入显式 owned/pinned buffer 协议以支撑零拷贝大载荷异步 I/O。 | 音视频帧、张量或高吞吐流式 I/O 成为瓶颈时 |

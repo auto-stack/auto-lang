@@ -1,6 +1,6 @@
 # ACE FFI 语言能力差距审计（2026-12-08）
 
-> **状态**：`active` · 现状审计（2026-12-08，`PLAN-1301` / `PLAN-1302` 交付后基于源码盘点）
+> **状态**：`closed (base + P0/P3a)` · 基线审计 G-01 ～ G-10（`PLAN-1303`～`1310`）及 Post-FFI-3B 优先加固项（`PLAN-1311`、`PLAN-1312`）已全部闭环；长远优化留档见 **§5**（暂缓立项）
 > **关联文档**：
 > - [auto-abi 现状总览](project.md)
 > - [Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构](../../design/41-interface-metadata-and-foreign-abi.md)
@@ -70,3 +70,29 @@
 2. **零改造接入系统/第三方 C 库**：`libzstd`、`sqlite3.h`、图形/音视频 SDK 可不改上游源码直接经 `use.c` 消费，支撑“纯 Auto 自研基线 + 可选标准 FFI 加速”的双模架构。
 3. **Rust 生态零包装复用**：普通 `use.rs` 可直接导出并调用常规 Rust crate 的函数与结构，无需每函数手工维护两处签名注释。
 4. **端到端互操作对称**：同一套 `.at` 外部声明可在 `AV` 解释执行与 `AC`（Cranelift 直调）/ `A2R` / `A2C` 下保持一致类型与错误语义。
+
+---
+
+## 5. Post-FFI-3B 深度审计与长远优化项（2026-12-09，暂缓立项）
+
+在 `PLAN-1310` 完成后，对全链路源码（`foreign-contract` / `auto-bindgen` / `av-core` / `collections-runtime` / `ace-native` / `a2x-rust` / `a2x-c`）执行了二轮隐藏缺陷盘点。其中高优先项已通过 [`PLAN-1311`](../../plans/archive/1311-ffi-p0-async-safety-hardening.md) 与 [`PLAN-1312`](../../plans/archive/1312-ffi-i16-u16-struct-ptr-cstr-rust-impl.md) 闭环，其余长远优化项按优先级留档并**暂缓实施**（已同步写入 [ACE FFI 能力补全路线图 §6](../../design/strategy/ace-ffi-completion-roadmap.md#6-post-ffi-3b-%E5%8A%A0%E5%9B%BA%E8%AE%B0%E5%BD%95%E4%B8%8E%E9%95%BF%E8%BF%9C%E4%BC%98%E5%8C%96%E8%B7%AF%E7%BA%BFphase-4--%E6%9A%82%E7%BC%93%E5%AE%9E%E6%96%BD)）：
+
+### 5.1 已闭环 Post-FFI-3B 项
+
+| 编号 | 原发现缺陷 | 闭环计划与结果 |
+|---|---|---|
+| **`D-01`** | Async FFI 在取消/超时路径下借用缓冲与 `cancel_flag` UAF；`ace_native` 过早 `release_acquired_bytes!()`；AC 64 槽复用重置 `cancel_flag` 与非单调超时 | ✅ [`PLAN-1311`](../../plans/archive/1311-ffi-p0-async-safety-hardening.md) 已闭环 |
+| **`D-02`** | `CFieldType`/`SliceElem` 缺少 `i16`/`u16`；结构体缺少指针/`const char*` 字段及递归 `UNSAFE_RAW_PTR_CAP` 门控；`rust_auto_import` 跳过公开 `impl Type` 方法 | ✅ [`PLAN-1312`](../../plans/archive/1312-ffi-i16-u16-struct-ptr-cstr-rust-impl.md) 已闭环 |
+
+### 5.2 长远优化留档清单（`L-01` ～ `L-08` · 状态：`deferred`）
+
+| 编号 | 优先级 | 现状定位（代码基线） | 长远优化方向 |
+|---|---|---|---|
+| **`L-01`** | P1 | `av-core/src/foreign_exec.rs` `invoke_c_dynamic` 依赖 Win64 4 槽 `fp_mask_0_3`，第 5 槽起按 `u64` 传递 | 为 SysV AMD64（6 GP + 8 XMM）与 AAPCS64（8 GP + 8 FP）补齐目标无关动态参数分类分发 |
+| **`L-02`** | P1 | `resource.rs` 与 `ace-native/src/foreign_lower.rs` 使用 `win64_is_register_sized`（`1\|2\|4\|8` 字节进 GP，其余 `sret`/间接） | 实现 SysV AMD64（`<=16B` eightbyte 分类至 `RAX/RDX/XMM0/XMM1`）与 AAPCS64 结构体按值传参/返回 |
+| **`L-03`** | P1 | `av-core::callback_bridge` 机器码 trampoline 仅覆盖 `windows + x86_64`（无 userdata 池 64 槽）；`collections-runtime` `ace_async_port_wait` 在非 Windows 返回 `INVALID` | 补齐 SysV AMD64 / AArch64 回调 trampoline（并扩槽位）及 POSIX `pthread_cond` + `CLOCK_MONOTONIC` 异步等待 |
+| **`L-04`** | P2 | `a2x-rust/src/foreign_bridge.rs` 与 `a2x-c/src/{lower_coll,lower_rt}.rs` 仍拒收 `ResKind::GeneralCallback` | 在 `A2R`/`A2C` 实现通用同步/可存储闭包桥，对齐 `AV`/`AC` |
+| **`L-05`** | P2 | `A2R`/`A2C` 中 `TypedHandle` 退化为原始 `i64`/`long long` 无自动析构，`StructuredReturn` 以 `AutoTrap::Foreign`/`exit(70)` 终止 | 为 `A2R`/`A2C` 补齐 RAII 句柄释放包装及可捕获 `Result<T, i32>` / `Option<T>` 错误映射 |
+| **`L-06`** | P2 | `AC` (`timeout_ms = -1`)、`A2R` (`Condvar::wait`) 与 `A2C` (`0xFFFFFFFFu`) 异步等待为无限阻塞，未接语言级并发/取消 | 将异步 FFI 等待对接 `CancelScope`、显式超时与多异步 `select` / scheduler 协同挂起 |
+| **`L-07`** | P3 | C 结构体仍缺句柄/回调字段、`usize`/`isize`、`union`、位域、变参 `...`、`extern` 全局变量与函数式 `#define` 宏；`ResourceSig::params` 上限 16 物理槽；`rust_auto_import` 跳过 `pub use`/泛型/`async fn`/`Option`/`Vec`/`String` | 按真实大型生态（Vulkan/Win32/crates.io）需求逐步扩展 C/Rust 导入支持面与放宽槽位上限 |
+| **`L-08`** | P3 | `AV` 每次 `TypedSlice` 分配 `AlignedBuf` 并拷贝；`A2R`/`A2C` 对 `&mut [T]` 固定分配 shadow buffer；异步 FFI 禁止借用指针 | 引入大缓冲区真零拷贝直借路径与异步 FFI 显式 owned/pinned buffer 协议 |

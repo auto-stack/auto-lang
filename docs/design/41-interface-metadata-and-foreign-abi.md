@@ -2,13 +2,13 @@
 status: proposed
 describes: target-state
 created_at: 2026-10-15
-updated_at: 2026-11-13
+updated_at: 2026-12-09
 implemented_by_plans: []
 ---
 
 # Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构
 
-> **2026-12-08 FFI 语言能力审计与补全路线（现状 + 演进）**：基于实际源码的 FFI 语言级能力差距盘点（通用多参数、拥有权 `str`/`Bytes` 返回、`i64`/`f32`/`f64`/`void`、`repr(C)` 结构体/枚举、RAII 句柄、无注释 `.h`/Rust crate 导入、通用闭包回调与异步 FFI）见 [ACE FFI 语言能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md)；三阶段专项演进路线见 [ACE FFI 能力补全路线图](strategy/ace-ffi-completion-roadmap.md)。
+> **2026-12-09 FFI 能力补全收口与长远演进约束（现状 + 演进）**：`PLAN-1303`～`1312` 已完成通用多参数、全标量（含 `i16`/`u16`）、拥有权 `str`/`Bytes`、`repr(C)` 结构体（含 `RawPtr`/`CStr` 字段）与枚举、`extern type` RAII/`Result`、无注释 C/Rust（含 `impl` 方法）导入、通用闭包回调、TypedSlice、异步 FFI（含 P0 生命周期加固）及四端基线一致性；详见 [ACE FFI 语言能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md)、[ACE FFI 能力补全路线图](strategy/ace-ffi-completion-roadmap.md) 及本文 **§13（长远演进约束）**。
 
 > **2026-11-13 ABI兼容补充（仅目标态/文档）**：用户明确Rust库与生成shim共同构建，经目标C ABI独立分发；构建缓存与运行兼容身份分离，见§5.1及[PLAN-967 r10](../plans/967-ace-m2-host.md)。不承诺任意Rust产物跨编译器版本兼容，不改现有实现/Specs或M1合同。
 
@@ -282,3 +282,15 @@ D2从显式typed declaration manifest注入受限source环境，不在统一CST�
 各包首例即文件化TestCase+独立C头/调用者/被调用者及手算oracle，实际调用有callee计数；错误domain/target/packing/签名/权限/provider在调用前拒且计数0，不以UB作负控。元数据提取/adapter/目标函数/tool生产分别计P，非读者P及其payload I/O均0；R只深验既有页，不隐藏求解或编译。D1typed/checked输入恢复与D2/3 source恢复分别验收，不相互冒认；后两包含restart后无预热首编辑、首错误→修复→再恢复。
 
 全部包沿Design40 ManagedStore/lease和797原更严限额、六场景×30及P90≤2000ms，source域继承自身原样本/预算；daily emit/admit不隐式spawn，显式ABI认证需实际compile/link/run。资源包有界收敛及真实最后owner pin，不宣称进程重启/重跑为HMR。929、934–936的source/query/实例/CT页各有owner，公共H与正式采样单写/单实例，写面顺序不新增无关语义依赖。完整CA-D交付后最终CA-E/ARCH组合签章仍需另立，不预占号；M2当前所有应用host接管/旧实现disable依然是v0.6硬门。
+
+---
+
+## 13. FFI 能力补全收口与长远演进约束（2026-12-09，target-state）
+
+经 [ACE FFI 能力补全路线图](strategy/ace-ffi-completion-roadmap.md)（`PLAN-1303`～`1310`）与后续加固切片 [`PLAN-1311`](../plans/archive/1311-ffi-p0-async-safety-hardening.md) / [`PLAN-1312`](../plans/archive/1312-ffi-i16-u16-struct-ptr-cstr-rust-impl.md) 落地后，Windows x64 目标上的 C/Rust 通用多参数、全标量（含 `i16`/`u16`）、所有权 `str`/`Bytes`、带指针/`const char*` 字段的 `#[repr(C)]` struct/enum、名义 `extern type` RAII 句柄、`Result`/`Option`、无注释 `.h` 与 Rust crate（含 `impl` 方法）导入、可存储/跨线程回调、`TypedSlice`、异步 FFI P0 安全与四端基础一致性均已闭环。以下约束仅作为**暂缓立项的 Phase 4+ 长远优化目标态边界**（未分配 Plan，不扩大当前验收范围）：
+
+| 演进域 | 目标态架构约束 | 不得绕过的红线 |
+|---|---|---|
+| **目标 ABI 抽象（Phase 4A · P1）** | `Foreign Interface IR` / `av-core` 动态分发与 `native` 降级应抽象出目标相关的寄存器分类器（`TargetAbiClassify`：Win64、SysV AMD64、AAPCS64），统一管理 GP/FP 独立槽位与结构体按值（`<=16B` eightbyte / HFA / 隐式 `sret`）规约；`callback_bridge` 机器码 trampoline 与 `collections-runtime` 异步端口等待原语按平台实现（POSIX `pthread_cond` + `CLOCK_MONOTONIC`）。 | 不得将 Win64 `win64_is_register_sized` 或 4 槽 `fp_mask_0_3` 假设继续当成跨平台通用表示；新平台不得跳过独立 C `sizeof`/`alignof`/传参 oracle。 |
+| **四端高阶语义对齐（Phase 4B · P2）** | `A2R` 与 `A2C` 长期演进需将 `GeneralCallback`、`TypedHandle` 作用域析构（Rust `Drop` / C cleanup）与 `StructuredReturn`（可捕获 `Result`/`Option`）从“阻塞/trap 退化”提升到与 `AV`/`AC` 一致的语言级语义；`AC`/`A2R`/`A2C` 异步完成路径需接入有限超时、`CancelScope` 与并发等待调度。 | `A2R`/`A2C` 析构与 `Result` 错误通道不得破坏原有普通类型的值语义；禁止仅凭函数名猜测析构函数。 |
+| **重生态与零拷贝深化（Phase 4C · P3）** | 大型 C/Rust 生态扩展（结构体句柄/回调字段、`usize`/`isize`、`union`、bitfield、受控 varargs、`extern` 全局变量、函数式宏、>16 物理槽、`pub use`/泛型单态化/原生 `async fn`）须继续通过 `auto-bindgen` 显式能力门控（`foreign.unsafe-raw-ptr` 等）分级暴露；大载荷 `TypedSlice` 与未来零拷贝异步 I/O 必须引入显式 pinned/owned 缓冲租约契约，保持与 `PLAN-1311` 对借用悬垂指针的 fail-closed 防线一致。 | 不得为追求零拷贝重新放开 `async_completion` 对栈借用指针的传递；任何零拷贝直借通道须同时满足 `AV`/`AC` 对齐与可撤回生命周期证明。 |
