@@ -1067,6 +1067,7 @@ name = "auto-gen"
 version = "0.1.0"
 dependencies = [
  "auto-gen-core",
+ "auto-lang-ace-host",
  "auto-lang-core",
  "auto-val",
  "clap",

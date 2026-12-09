@@ -7,7 +7,7 @@ mod notebook;
 mod project;
 mod routes;
 
-mod vm_runner;
+mod ace_runner;
 
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::FromRef;
@@ -83,7 +83,6 @@ async fn main() {
     let api_routes = Router::new()
         .route("/api/run", post(routes::run::run_handler))
         .route("/api/test", post(routes::test::test_handler))
-        .route("/api/run_abt", post(routes::run_abt::run_abt_handler))
         .route("/api/run_code", post(routes::run_code::run_code_handler))
         .route("/api/trans", post(routes::trans::trans_handler))
         .route("/api/examples", get(routes::examples::examples_handler))

@@ -1,8 +1,8 @@
+use crate::ace_template::{atom_to_bindings, render_ace_template};
 use crate::data::LoadedData;
-use auto_gen_core::{GenError, GenResult, SourceLocation};
+use auto_gen_core::{GenError, GenResult};
 use auto_lang_core::ast::Code;
 use auto_lang_core::atom::Atom;
-use auto_lang_core::interpreter::AutoInterpreter;
 use auto_val::AutoStr;
 use std::path::PathBuf;
 
@@ -78,54 +78,24 @@ impl TemplateEngine {
 
     /// Render a template with the given data
     pub fn render(&self, template: &Template, data: &Atom) -> GenResult<AutoStr> {
-        let mut interp = AutoInterpreter::new().with_fstr_note(self.fstr_note);
-        interp.merge_atom(data);
-
-        // Execute the Auto script as a template
-        let result = interp.eval_template("", &template.source).map_err(|e| {
-            GenError::TemplateSyntaxError {
-                location: SourceLocation::new(
-                    PathBuf::from(format!("template:{}", template.name)),
-                    0,
-                    0,
-                ),
-                message: e.to_string(),
-            }
-        })?;
-
-        Ok(result.to_astr())
+        let bindings = atom_to_bindings(data)?;
+        let out = render_ace_template(&template.name, &template.source, self.fstr_note, &bindings)?;
+        Ok(self.filter_use_statements(out.into()))
     }
 
-    /// Render a template using an existing interpreter (with data already loaded)
+    /// Render a template using extracted data bindings
     pub fn render_with_data(
         &self,
         template: &Template,
         loaded_data: &LoadedData,
     ) -> GenResult<AutoStr> {
-        // Get mutable access to the shared interpreter
-        let mut interp = loaded_data.interp.borrow_mut();
-
-        // TODO: Add lib_paths support to AutoInterpreter
-        // if !self.lib_paths.is_empty() {
-        //     interp.set_lib_paths(self.lib_paths.clone());
-        // }
-
-        // Use the interpreter to evaluate the template
-        let result = interp.eval_template("", &template.source).map_err(|e| {
-            GenError::TemplateSyntaxError {
-                location: SourceLocation::new(
-                    PathBuf::from(format!("template:{}", template.name)),
-                    0,
-                    0,
-                ),
-                message: e.to_string(),
-            }
-        })?;
-
-        // Post-process: filter out `use` statement lines from output
-        let filtered = self.filter_use_statements(result.to_astr());
-
-        Ok(filtered)
+        let out = render_ace_template(
+            &template.name,
+            &template.source,
+            self.fstr_note,
+            &loaded_data.bindings,
+        )?;
+        Ok(self.filter_use_statements(out.into()))
     }
 
     /// Filter out `use` statement lines from the output

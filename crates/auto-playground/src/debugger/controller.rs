@@ -1,9 +1,10 @@
-use auto_lang_core::vm::debugger::{DebugContext, DebuggerAction, DebuggerController};
+use auto_lang_core::{
+    AceBreakpoint, AceDebugCommand, AceDebugSnapshot, AceDebugStop, AceDeclaration,
+    AceProjectOutcome, AceSpan,
+};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
-/// Commands sent from the WebSocket session to the controller
+/// Commands sent from the WebSocket session to the controller.
 #[derive(Debug, Clone)]
 pub enum DebugCommand {
     Continue,
@@ -13,7 +14,19 @@ pub enum DebugCommand {
     Stop,
 }
 
-/// Serializable VM state sent to the frontend when paused
+impl DebugCommand {
+    pub fn to_ace(&self) -> Option<AceDebugCommand> {
+        match self {
+            DebugCommand::Continue => Some(AceDebugCommand::Continue),
+            DebugCommand::Step => Some(AceDebugCommand::Step),
+            DebugCommand::StepOver => Some(AceDebugCommand::StepOver),
+            DebugCommand::StepOut => Some(AceDebugCommand::StepOut),
+            DebugCommand::Stop => None,
+        }
+    }
+}
+
+/// Serializable debug state sent to the frontend when paused or finished.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DebugState {
     pub status: DebugStatus,
@@ -35,9 +48,7 @@ pub enum DebugStatus {
     Paused,
     #[allow(dead_code)]
     Running,
-    #[allow(dead_code)]
     Finished,
-    #[allow(dead_code)]
     Error,
 }
 
@@ -70,224 +81,195 @@ pub struct RegisterInfo {
     pub sp: usize,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-enum DebugMode {
-    Run,
-    Step,
-    StepOver,
-    StepOut,
-}
-
-/// Network-aware debugger controller for the Playground.
-/// Bridges VM execution (sync) with WebSocket frontend (async) via channels.
-pub struct PlaygroundController {
-    breakpoints: Arc<Mutex<HashSet<u32>>>,
-    cmd_rx: Mutex<std::sync::mpsc::Receiver<DebugCommand>>,
-    state_tx: tokio::sync::mpsc::Sender<DebugState>,
-    mode: Arc<Mutex<DebugMode>>,
-    depth_at_pause: Arc<Mutex<usize>>,
-    last_line: Arc<Mutex<u32>>,
-    stop_requested: Arc<Mutex<bool>>,
-    has_started: Arc<AtomicBool>,
-    output_buffer: Option<Arc<std::sync::RwLock<String>>>,
-}
-
-impl PlaygroundController {
-    pub fn new(
-        cmd_rx: std::sync::mpsc::Receiver<DebugCommand>,
-        state_tx: tokio::sync::mpsc::Sender<DebugState>,
-        output_buffer: Option<Arc<std::sync::RwLock<String>>>,
-    ) -> (Self, Arc<Mutex<HashSet<u32>>>) {
-        let breakpoints = Arc::new(Mutex::new(HashSet::new()));
-        let controller = Self {
-            breakpoints: breakpoints.clone(),
-            cmd_rx: Mutex::new(cmd_rx),
-            state_tx,
-            mode: Arc::new(Mutex::new(DebugMode::Run)),
-            depth_at_pause: Arc::new(Mutex::new(0)),
-            last_line: Arc::new(Mutex::new(0)),
-            stop_requested: Arc::new(Mutex::new(false)),
-            has_started: Arc::new(AtomicBool::new(false)),
-            output_buffer,
-        };
-        (controller, breakpoints)
-    }
-
-    /// Update last_line to the current line — used when resuming to avoid
-    /// re-hitting the same breakpoint immediately after Continue.
-    fn set_resumed_line(&self, line: u32) {
-        *self.last_line.lock().unwrap() = line;
-    }
-}
-
-impl DebuggerController for PlaygroundController {
-    fn should_pause(&mut self, ctx: &DebugContext) -> bool {
-        if *self.stop_requested.lock().unwrap() {
-            return true;
+/// Map a 0-based byte offset in `source` to a 1-based line number.
+pub(crate) fn offset_to_line(source: &str, byte_offset: usize) -> u32 {
+    let clamped = byte_offset.min(source.len());
+    let mut line = 1u32;
+    for (idx, b) in source.as_bytes().iter().take(clamped).enumerate() {
+        let _ = idx;
+        if *b == b'\n' {
+            line += 1;
         }
+    }
+    line
+}
 
-        match *self.mode.lock().unwrap() {
-            DebugMode::Run => {
-                if !self.has_started.swap(true, Ordering::SeqCst) {
-                    // First instruction: pause to let frontend set breakpoints
-                    return true;
-                }
-                // In Run mode, pause only at breakpoints.
-                // Skip the line we just resumed from so that Continue doesn't
-                // immediately re-pause on the same breakpoint.
-                let resumed_line = *self.last_line.lock().unwrap();
-                if ctx.line > 0 && ctx.line == resumed_line {
-                    return false;
-                }
-                let hit = self.breakpoints.lock().unwrap().contains(&ctx.line);
-                if hit {
-                    // Remember this line so that subsequent instructions on
-                    // the same line don't re-trigger the breakpoint.
-                    *self.last_line.lock().unwrap() = ctx.line;
-                }
-                hit
-            }
-            DebugMode::Step => {
-                // Step Into: pause when source line changes (enters new line or new function)
-                let mut last_line = self.last_line.lock().unwrap();
-                if ctx.line == *last_line || ctx.line == 0 {
-                    false
-                } else {
-                    *last_line = ctx.line;
-                    true
-                }
-            }
-            DebugMode::StepOver => {
-                let target_depth = *self.depth_at_pause.lock().unwrap();
-                let current_depth = ctx.call_stack.len();
-                if current_depth > target_depth {
-                    // Inside a function call — keep running
-                    false
-                } else if current_depth < target_depth {
-                    // Returned from function — pause
-                    true
-                } else {
-                    // Same depth — pause when source line changes
-                    let mut last_line = self.last_line.lock().unwrap();
-                    let changed = ctx.line != *last_line && ctx.line > 0;
-                    if changed {
-                        *last_line = ctx.line;
+/// Compute the `[start, end)` byte span for a 1-based line number in `source`.
+pub(crate) fn line_byte_span(source: &str, target_line: u32) -> Option<AceSpan> {
+    if target_line == 0 {
+        return None;
+    }
+    let mut cur_line = 1u32;
+    let mut line_start = 0usize;
+    for (idx, b) in source.as_bytes().iter().enumerate() {
+        if cur_line == target_line && *b == b'\n' {
+            return Some(AceSpan {
+                start: line_start as u64,
+                end: (idx + 1) as u64,
+            });
+        }
+        if *b == b'\n' {
+            cur_line += 1;
+            line_start = idx + 1;
+        }
+    }
+    if cur_line == target_line && line_start <= source.len() {
+        Some(AceSpan {
+            start: line_start as u64,
+            end: (source.len().max(line_start + 1)) as u64,
+        })
+    } else {
+        None
+    }
+}
+
+/// Map 1-based line numbers into `AceBreakpoint` entries against declarations from `check_ace_project`.
+pub(crate) fn resolve_ace_breakpoints(
+    source: &str,
+    lines: &HashSet<u32>,
+    declarations: &[AceDeclaration],
+) -> Vec<AceBreakpoint> {
+    let mut sorted_lines: Vec<u32> = lines.iter().copied().collect();
+    sorted_lines.sort_unstable();
+    sorted_lines
+        .into_iter()
+        .filter_map(|line| {
+            let span = line_byte_span(source, line)?;
+            let decl = declarations
+                .iter()
+                .filter(|d| d.module == "app::main")
+                .filter_map(|d| {
+                    let s = d.span?;
+                    if s.start <= span.start {
+                        Some((s.start, d))
+                    } else {
+                        None
                     }
-                    changed
-                }
-            }
-            DebugMode::StepOut => {
-                let target_depth = *self.depth_at_pause.lock().unwrap();
-                ctx.call_stack.len() < target_depth
-            }
-        }
-    }
+                })
+                .max_by_key(|(start, _)| *start)
+                .map(|(_, d)| d)
+                .or_else(|| {
+                    declarations
+                        .iter()
+                        .find(|d| d.module == "app::main" && d.name == "main")
+                })
+                .or_else(|| declarations.iter().find(|d| d.module == "app::main"));
+            let (module, symbol) = match decl {
+                Some(d) => (d.module.clone(), d.symbol.clone()),
+                None => ("app::main".to_string(), "d_main".to_string()),
+            };
+            Some(AceBreakpoint {
+                module,
+                symbol,
+                span: Some(span),
+            })
+        })
+        .collect()
+}
 
-    fn on_pause(&mut self, ctx: &DebugContext) -> DebuggerAction {
-        // Build and send state to frontend
-        let state = build_debug_state(ctx, self.output_buffer.clone());
-        let _ = self.state_tx.try_send(state);
-
-        // Wait for next command from frontend
-        let rx = self.cmd_rx.lock().unwrap();
-        while let Ok(cmd) = rx.recv() {
-            match cmd {
-                DebugCommand::Continue => {
-                    *self.mode.lock().unwrap() = DebugMode::Run;
-                    self.set_resumed_line(ctx.line);
-                    return DebuggerAction::Continue;
-                }
-                DebugCommand::Step => {
-                    *self.mode.lock().unwrap() = DebugMode::Step;
-                    *self.depth_at_pause.lock().unwrap() = ctx.call_stack.len();
-                    *self.last_line.lock().unwrap() = ctx.line;
-                    return DebuggerAction::Step;
-                }
-                DebugCommand::StepOver => {
-                    *self.mode.lock().unwrap() = DebugMode::StepOver;
-                    *self.depth_at_pause.lock().unwrap() = ctx.call_stack.len();
-                    *self.last_line.lock().unwrap() = ctx.line;
-                    return DebuggerAction::Step;
-                }
-                DebugCommand::StepOut => {
-                    *self.mode.lock().unwrap() = DebugMode::StepOut;
-                    *self.depth_at_pause.lock().unwrap() = ctx.call_stack.len();
-                    return DebuggerAction::Step;
-                }
-                DebugCommand::Stop => {
-                    *self.stop_requested.lock().unwrap() = true;
-                    return DebuggerAction::Quit;
-                }
-            }
-        }
-
-        // Channel closed — stop
-        DebuggerAction::Quit
+pub(crate) fn outcome_summary(outcome: &AceProjectOutcome) -> (DebugStatus, Option<String>, Option<String>) {
+    match outcome {
+        AceProjectOutcome::Success { value, .. } => (
+            DebugStatus::Finished,
+            Some(format!("{value:?}")),
+            None,
+        ),
+        AceProjectOutcome::Diagnostic {
+            stage,
+            code,
+            message,
+            ..
+        } => (
+            DebugStatus::Error,
+            None,
+            Some(format!("[{stage}:{code}] {message}")),
+        ),
+        AceProjectOutcome::Denied { code, message }
+        | AceProjectOutcome::HostFailure { code, message } => (
+            DebugStatus::Error,
+            None,
+            Some(format!("{code}: {message}")),
+        ),
+        AceProjectOutcome::ResourceDenied { kind, message } => (
+            DebugStatus::Error,
+            None,
+            Some(format!("resource {kind}: {message}")),
+        ),
+        AceProjectOutcome::Cancelled => (DebugStatus::Finished, None, None),
     }
 }
 
-fn build_debug_state(
-    ctx: &DebugContext,
-    output_buffer: Option<Arc<std::sync::RwLock<String>>>,
-) -> DebugState {
-    let stack: Vec<String> = ctx.task.ram.raw[..ctx.task.ram.sp.min(256)]
+pub(crate) fn snapshot_to_debug_state(source: &str, snap: &AceDebugSnapshot) -> DebugState {
+    let stop_label = match snap.stop {
+        AceDebugStop::Entry => "entry",
+        AceDebugStop::Breakpoint { .. } => "breakpoint",
+        AceDebugStop::Step => "step",
+        AceDebugStop::StepOver => "step_over",
+        AceDebugStop::StepOut => "step_out",
+        AceDebugStop::Finished => "finished",
+    };
+
+    let (status, result, err_msg) = match (&snap.stop, &snap.outcome) {
+        (AceDebugStop::Finished, Some(outcome)) => outcome_summary(outcome),
+        (AceDebugStop::Finished, None) => (DebugStatus::Finished, None, None),
+        _ => (DebugStatus::Paused, None, None),
+    };
+
+    let current_line = snap
+        .frames
+        .last()
+        .and_then(|f| f.span)
+        .map(|sp| offset_to_line(source, sp.start as usize))
+        .unwrap_or(0);
+
+    let call_stack: Vec<CallFrameInfo> = snap
+        .frames
         .iter()
-        .map(|v| v.to_string())
-        .collect();
-
-    let call_stack: Vec<CallFrameInfo> = ctx
-        .task
-        .call_stack
-        .iter()
-        .map(|f| CallFrameInfo {
-            fn_name: f.fn_name.clone(),
-            line: f.line,
-            return_ip: f.return_ip,
-            bp: f.old_bp,
-            n_args: 0,
-            n_locals: 0,
+        .map(|f| {
+            let line = f
+                .span
+                .map(|sp| offset_to_line(source, sp.start as usize))
+                .unwrap_or(0);
+            CallFrameInfo {
+                fn_name: Some(f.function.clone()),
+                line,
+                return_ip: 0,
+                bp: 0,
+                n_args: 0,
+                n_locals: f.locals.len(),
+            }
         })
         .collect();
 
-    let locals: Vec<LocalInfo> = (0..ctx.task.current_fn_n_locals)
-        .map(|i| {
-            let val = ctx.task.ram.read_i32(ctx.task.bp + 1 + i);
-            LocalInfo { index: i, value: val }
-        })
-        .collect();
+    let mut stack = Vec::new();
+    let mut locals = Vec::new();
+    if let Some(top) = snap.frames.last() {
+        for local in &top.locals {
+            stack.push(format!("{} = {}", local.name, local.value));
+            locals.push(LocalInfo {
+                index: local.slot as usize,
+                value: local.value.parse::<i32>().unwrap_or(0),
+            });
+        }
+    }
 
-    let n_args = ctx.task.current_fn_n_args;
-    let args: Vec<ArgInfo> = (0..n_args)
-        .map(|i| {
-            // args are at bp - n_args - 1 + i
-            // (accounting for return_addr at bp-1 and old_bp at bp)
-            let offset = ctx.task.bp - n_args + i;
-            let val = ctx.task.ram.read_i32(offset);
-            ArgInfo { index: i, value: val }
-        })
-        .collect();
-
-    let stdout = output_buffer
-        .as_ref()
-        .map(|buf| buf.read().unwrap().clone())
-        .unwrap_or_default();
-
+    let n_locals = locals.len();
     DebugState {
-        status: DebugStatus::Paused,
-        line: ctx.line,
-        ip: ctx.ip,
-        op: ctx.current_op.to_mnemonic().to_string(),
+        status,
+        line: current_line,
+        ip: snap.steps as usize,
+        op: stop_label.to_string(),
         stack,
         call_stack,
         locals,
-        args,
+        args: Vec::new(),
         registers: RegisterInfo {
-            ip: ctx.task.ip,
-            bp: ctx.task.bp,
-            sp: ctx.task.ram.sp,
+            ip: snap.steps as usize,
+            bp: snap.frames.len(),
+            sp: n_locals,
         },
-        stdout,
-        stderr: String::new(),
-        result: None,
+        stdout: String::new(),
+        stderr: err_msg.unwrap_or_default(),
+        result,
     }
 }

@@ -1,4 +1,5 @@
 // Modules
+mod ace_template;
 mod data;
 mod generator;
 mod template;
@@ -148,11 +149,16 @@ impl AutoGen {
     }
 
     fn gen_one_str(&self, mold: &Mold) -> AutoStr {
-        let mut interp = auto_lang_core::interpreter::AutoInterpreter::new().with_fstr_note(self.note);
-        interp.merge_atom(&self.data);
-        let result = interp.eval_template("", &mold.code);
-        match result {
-            Ok(result) => result.to_astr(),
+        let bindings = match crate::ace_template::atom_to_bindings(&self.data) {
+            Ok(b) => b,
+            Err(e) => {
+                println!("error: {}", e);
+                return mold.code.clone();
+            }
+        };
+        match crate::ace_template::render_ace_template(&mold.name, &mold.code, self.note, &bindings)
+        {
+            Ok(result) => result.into(),
             Err(e) => {
                 println!("error: {}", e);
                 mold.code.clone()
@@ -161,17 +167,17 @@ impl AutoGen {
     }
 
     fn gen_one(&self, mold: &Mold, out_file: &AutoPath) {
-        let mut interp = auto_lang_core::interpreter::AutoInterpreter::new().with_fstr_note(self.note);
-        interp.merge_atom(&self.data);
-        let result = interp.eval_template("", &mold.code);
-        match result {
-            Ok(result) => {
-                let out_str = result.to_astr();
+        let bindings = crate::ace_template::atom_to_bindings(&self.data).unwrap_or_else(|e| {
+            panic!("failed to convert data atom: {e}");
+        });
+        match crate::ace_template::render_ace_template(&mold.name, &mold.code, self.note, &bindings)
+        {
+            Ok(out_str) => {
                 // Legacy guard feed lives in auto-gen-core as the single
                 // byte-exact definition (PLAN-791): join without trailing
                 // newline, exact marker prefixes, absent file passes input
                 // through.
-                let feeded = auto_gen_core::feed_guarded_legacy(&out_file.path(), out_str);
+                let feeded = auto_gen_core::feed_guarded_legacy(&out_file.path(), out_str.into());
                 std::fs::write(out_file.path(), feeded.as_bytes()).unwrap();
                 println!("generated: {}", out_file.to_astr());
             }
@@ -240,12 +246,15 @@ impl OneGen {
     }
 
     pub fn gen(&self) -> AutoResult<()> {
-        let mut interp = auto_lang_core::interpreter::AutoInterpreter::new().with_fstr_note(self.note);
-        interp.merge_atom(&self.data);
-        let result = interp.eval_template("", &self.mold.code);
-        match result {
-            Ok(result) => {
-                let out_str = result.to_astr();
+        let bindings = crate::ace_template::atom_to_bindings(&self.data)
+            .map_err(|e| -> auto_val::AutoError { e.to_string().into() })?;
+        match crate::ace_template::render_ace_template(
+            &self.mold.name,
+            &self.mold.code,
+            self.note,
+            &bindings,
+        ) {
+            Ok(out_str) => {
                 let path = self.out.join(self.mold.name.clone());
                 let parent_dir = path.parent();
                 if !parent_dir.is_dir() {

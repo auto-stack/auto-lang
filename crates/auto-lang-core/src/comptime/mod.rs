@@ -9,11 +9,8 @@
 //!
 //! # Architecture
 //!
-//! The CTEE uses the existing `VmInterpreter` for expression evaluation, rather than
-//! implementing a separate evaluator. This approach:
-//! - Reuses the mature, tested VM infrastructure
-//! - Supports all language features automatically
-//! - Distinguishes compile-time vs runtime via `comptime_mode` flag
+//! The CTEE evaluates static literals, builtins, and arithmetic/logical
+//! expressions directly over AST, delegating non-static expressions to ACE.
 //!
 //! # Example
 //!

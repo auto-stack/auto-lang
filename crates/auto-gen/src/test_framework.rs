@@ -102,104 +102,14 @@ pub fn parse_gen_test_file(content: &str) -> Result<Vec<GenTestCase>, String> {
     Ok(cases)
 }
 
-/// Convert Atom format data to AutoLang let statements
-///
-/// Atom format: name: "value"  or  name: [1, 2, 3]  or  name: { key: value }
-/// AutoLang: let name = "value"  or  let name = [1, 2, 3]  or  let name = { key: value }
-fn convert_atom_to_let(data: &str) -> String {
-    let mut result = String::new();
-    let lines: Vec<&str> = data.lines().collect();
-    let mut i = 0;
-
-    while i < lines.len() {
-        let line = lines[i].trim();
-
-        // Skip empty lines
-        if line.is_empty() {
-            i += 1;
-            continue;
-        }
-
-        // Check if line contains colon (Atom format)
-        if let Some(colon_pos) = line.find(':') {
-            let name = line[..colon_pos].trim();
-            let value_part = line[colon_pos + 1..].trim();
-
-            // Check if value starts with [ or { (multi-line array/object)
-            if value_part.starts_with('[') || value_part.starts_with('{') {
-                // Find the closing bracket/brace
-                let opener = if value_part.starts_with('[') {
-                    '['
-                } else {
-                    '{'
-                };
-                let closer = if value_part.starts_with('[') {
-                    ']'
-                } else {
-                    '}'
-                };
-
-                let mut full_value = String::from(value_part);
-                let mut depth = full_value.chars().filter(|&c| c == opener).count() as i32
-                    - full_value.chars().filter(|&c| c == closer).count() as i32;
-
-                // Collect lines until we find the closing bracket/brace
-                while depth > 0 && i + 1 < lines.len() {
-                    i += 1;
-                    let trimmed = lines[i].trim();
-
-                    // Add comma before the line if needed (not after [ or {)
-                    if !full_value.ends_with('[')
-                        && !full_value.ends_with('{')
-                        && !trimmed.starts_with(']')
-                        && !trimmed.starts_with('}')
-                    {
-                        full_value.push_str(", ");
-                    } else {
-                        full_value.push(' ');
-                    }
-
-                    full_value.push_str(trimmed);
-                    depth += lines[i].chars().filter(|&c| c == opener).count() as i32
-                        - lines[i].chars().filter(|&c| c == closer).count() as i32;
-                }
-
-                result.push_str(&format!("let {} = {}\n", name, full_value));
-            } else {
-                // Simple single-line value
-                result.push_str(&format!("let {} = {}\n", name, value_part));
-            }
-        } else {
-            // Keep as-is (might already be AutoLang code)
-            result.push_str(line);
-            result.push('\n');
-        }
-
-        i += 1;
-    }
-
-    result
-}
-
 /// Run a single generation test case
 pub fn run_gen_test(test: &GenTestCase) -> Result<(), String> {
-    use auto_lang_core::interpreter::AutoInterpreter;
-
-    // Create interpreter and evaluate data code first
-    let mut inter = AutoInterpreter::new();
-
-    // Convert Atom format to let statements if needed
-    let data_code = convert_atom_to_let(&test.data);
-
-    // Now evaluate the template with the populated interpreter by providing the prior let declarations
-    let result = inter
-        .eval_template(&data_code, &test.template)
-        .map_err(|e| {
-            let report = miette::Report::new(e).with_source_code(test.template.clone());
-            format!("Failed to render template:\n{:?}", report)
-        })?;
-
-    let output = result.to_astr();
+    let bindings = match auto_lang_core::atom::AtomReader::new().parse(&test.data) {
+        Ok(atom) => crate::ace_template::atom_to_bindings(&atom).map_err(|e| e.to_string())?,
+        Err(_) => Vec::new(),
+    };
+    let output = crate::ace_template::render_ace_template(&test.name, &test.template, '$', &bindings)
+        .map_err(|e| format!("Failed to render template: {e}"))?;
 
     // Compare with expected (normalize whitespace)
     let normalized_output = normalize_output(&output);

@@ -1,22 +1,18 @@
 //! AST Transformer for Compile-Time Execution - Plan 095
 //!
 //! Transforms AST by evaluating `#if`, `#for`, `#is`, and `#{}` constructs.
-//! Uses VmInterpreter for expression evaluation.
+//! Evaluates static/builtin expressions directly and delegates complex comptime to ACE.
 
 use crate::ast::{Code, Expr, HashBrace, HashFor, HashIf, HashIfElse, HashIs, HashIsBranch, Stmt};
 use crate::error::{AutoResult, ComptimeError};
-use crate::interpreter::VmInterpreter;
-use auto_val::Value;
+use auto_val::{Op, Value};
 use miette::SourceSpan;
 use std::collections::HashMap;
 
 /// Compile-Time Execution Engine
 ///
-/// Transforms the AST by evaluating compile-time constructs.
-/// Uses an embedded `VmInterpreter` for expression evaluation.
+/// Transforms the AST by evaluating compile-time constructs without AutoVM.
 pub struct CTEE {
-    /// Embedded VM interpreter for expression evaluation
-    vm: VmInterpreter,
     /// Built-in compile-time constants (OS, ARCH, DEBUG, etc.)
     builtins: HashMap<String, Value>,
     /// Target platform OS
@@ -35,7 +31,6 @@ impl CTEE {
     /// Create a new CTEE with default settings
     pub fn new() -> Self {
         let mut ctee = Self {
-            vm: VmInterpreter::new(),
             builtins: HashMap::new(),
             target_os: std::env::consts::OS.to_string(),
             target_arch: std::env::consts::ARCH.to_string(),
@@ -206,7 +201,7 @@ impl CTEE {
         Ok(vec![Stmt::Expr(expr)])
     }
 
-    /// Evaluate an expression at compile time using VmInterpreter
+    /// Evaluate an expression at compile time (static builtins/ops or ACE)
     fn eval_expr(&mut self, expr: &Expr) -> AutoResult<Value> {
         // Check for compile_error() call - Plan 095 Task 5.2
         if let Expr::Call(call) = expr {
@@ -249,15 +244,80 @@ impl CTEE {
                 if let Some(value) = self.builtins.get(&name_str) {
                     return Ok(value.clone());
                 }
-                // Fall through to VM evaluation
+            }
+
+            Expr::Unary(op, inner) => {
+                let v = self.eval_expr(inner)?;
+                return match op {
+                    Op::Sub => Ok(match v {
+                        Value::Int(i) => Value::Int(-i),
+                        Value::I64(i) => Value::I64(-i),
+                        Value::Float(f) => Value::Float(-f),
+                        Value::Double(d) => Value::Double(-d),
+                        other => auto_val::sub(Value::Int(0), other),
+                    }),
+                    Op::Not | Op::Bang => Ok(Value::Bool(!Self::is_truthy(&v))),
+                    _ => Err(ComptimeError::CompileError {
+                        message: format!("unsupported comptime unary op: {op:?}"),
+                        span: SourceSpan::new(0usize.into(), 0usize.into()),
+                    }
+                    .into()),
+                };
+            }
+
+            Expr::Bina(lhs, op, rhs) => {
+                let l = self.eval_expr(lhs)?;
+                let r = self.eval_expr(rhs)?;
+                let val = match op {
+                    Op::Add => auto_val::add(l, r),
+                    Op::Sub => auto_val::sub(l, r),
+                    Op::Mul => auto_val::mul(l, r),
+                    Op::Div => auto_val::div(l, r),
+                    Op::Mod => auto_val::mod_(l, r),
+                    Op::Eq => Value::Bool(Self::values_equal(&l, &r)),
+                    Op::Neq => Value::Bool(!Self::values_equal(&l, &r)),
+                    Op::Lt => Value::Bool(val_to_f64(&l) < val_to_f64(&r)),
+                    Op::Le => Value::Bool(val_to_f64(&l) <= val_to_f64(&r)),
+                    Op::Gt => Value::Bool(val_to_f64(&l) > val_to_f64(&r)),
+                    Op::Ge => Value::Bool(val_to_f64(&l) >= val_to_f64(&r)),
+                    Op::And => Value::Bool(Self::is_truthy(&l) && Self::is_truthy(&r)),
+                    Op::Or => Value::Bool(Self::is_truthy(&l) || Self::is_truthy(&r)),
+                    _ => {
+                        return Err(ComptimeError::CompileError {
+                            message: format!("unsupported comptime binary op: {op:?}"),
+                            span: SourceSpan::new(0usize.into(), 0usize.into()),
+                        }
+                        .into())
+                    }
+                };
+                return Ok(val);
             }
 
             _ => {}
         }
 
-        // For complex expressions, convert to code and run via VmInterpreter
-        let code = format!("{}\n", expr);
-        self.vm.run(&code)
+        // For non-static expressions, delegate to ACE if an ACE executor is installed.
+        if crate::ace_entry::ace_executor_installed() {
+            let src = format!("fn main() {{ {} }}", expr);
+            let report = crate::ace_entry::run_ace(
+                crate::ace_entry::AceEngineChoice::AceAV,
+                &crate::ace_entry::AceRequest::simple(&src),
+            );
+            return match report.outcome {
+                crate::ace_entry::AceOutcome::Success { value: v, .. } => Ok(ace_value_to_val(v)),
+                other => Err(ComptimeError::CompileError {
+                    message: format!("comptime ACE evaluation failed: {other:?}"),
+                    span: SourceSpan::new(0usize.into(), 0usize.into()),
+                }
+                .into()),
+            };
+        }
+
+        Err(ComptimeError::CompileError {
+            message: format!("cannot evaluate non-static comptime expression: {expr}"),
+            span: SourceSpan::new(0usize.into(), 0usize.into()),
+        }
+        .into())
     }
 
     /// Check if a value is truthy
@@ -312,6 +372,38 @@ impl CTEE {
             Value::Float(f) => Expr::Double(*f as f64, "".into()),
             _ => Expr::Nil,
         }
+    }
+}
+
+fn val_to_f64(v: &Value) -> f64 {
+    match v {
+        Value::Int(i) => *i as f64,
+        Value::Uint(u) => *u as f64,
+        Value::I64(i) => *i as f64,
+        Value::I8(i) => *i as f64,
+        Value::U8(u) | Value::Byte(u) => *u as f64,
+        Value::USize(u) => *u as f64,
+        Value::Float(f) => *f,
+        Value::Double(d) => *d,
+        Value::Bool(b) => if *b { 1.0 } else { 0.0 },
+        _ => 0.0,
+    }
+}
+
+fn ace_value_to_val(v: crate::ace_entry::AceValue) -> Value {
+    use crate::ace_entry::AceValue;
+    match v {
+        AceValue::Unit | AceValue::Opaque(_) => Value::Nil,
+        AceValue::Bool(b) => Value::Bool(b),
+        AceValue::I8(i) => Value::Int(i as i32),
+        AceValue::U8(u) => Value::Byte(u),
+        AceValue::I32(i) => Value::Int(i),
+        AceValue::U32(u) => Value::Uint(u),
+        AceValue::I64(i) => Value::I64(i),
+        AceValue::U64(u) => Value::I64(u as i64),
+        AceValue::F32(f) => Value::Float(f as f64),
+        AceValue::F64(f) => Value::Double(f),
+        AceValue::Char(c) => Value::Char(c),
     }
 }
 
@@ -371,5 +463,25 @@ mod tests {
         } else {
             panic!("Expected Expr statement");
         }
+    }
+
+    #[test]
+    fn test_comptime_static_unary_and_binary_eval() {
+        use crate::parser::Parser;
+
+        let mut ctee = CTEE::new();
+        let mut parser = Parser::from("!(1 + 2 == 4) && (10 > 3)");
+        let ast = parser.parse().unwrap();
+        let Stmt::Expr(expr) = ast.stmts.first().unwrap() else {
+            panic!("expected Expr");
+        };
+        assert_eq!(ctee.eval_expr(expr).unwrap(), Value::Bool(true));
+
+        let mut parser = Parser::from("-42");
+        let ast = parser.parse().unwrap();
+        let Stmt::Expr(expr) = ast.stmts.first().unwrap() else {
+            panic!("expected Expr");
+        };
+        assert_eq!(ctee.eval_expr(expr).unwrap(), Value::Int(-42));
     }
 }
