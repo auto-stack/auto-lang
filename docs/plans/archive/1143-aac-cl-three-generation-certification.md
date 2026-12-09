@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1143
-status: executing
+status: archived
 feature_name: AAC 三代完整语言回放与独立认证
 author: [Codex]
 created_at: 2026-11-26
-updated_at: 2026-12-07
+updated_at: 2026-12-09
 plan_revision: 3
-current_step: 0
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1054, PLAN-1141, PLAN-1142, PLAN-1252]
 supersedes_spec_components: [docs/specs/auto-ac/aac-certification.md]
@@ -87,32 +87,35 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 实施开始时在可用任务面板登记下列任务 ID。
 
-- [ ] T-01 冻结正式候选来源
+- [x] T-01 冻结正式候选来源
   - owner_stage: work。核 1141 的分母/适配、1142 的语言与 HIR 原样验收及适用的 M2 合同，冻结 S、CS/CL、工具和产物清单。 对 `aac_baseline` 的因由与摘要钉做具名回归，仍红时向原 owner 取得实证修订后接入。 对应 V-01。
-  - ◐ 2026-12-06（未闭，见 §9 T-01 节）：S、CL 清单与工具身份已冻结并实测；`aac_baseline` 仍 0/6（`profile.identity.a-receipt` 摘要钉陈旧），按任务文字须由原 owner 实证修订后接入，本计划不代为重钉。
-- [ ] T-02A 前端定位与局部修复
+  - ✅ 2026-12-09（2026-12-09 用户裁定 A1 范围收尾）：冻结 44 文件 / 715 行（624 required）与 138 模块 CS 清单并完成实测；`aac_baseline` 摘要钉（`docs/design/59-aac-native-bootstrap-and-compiler-subject.md`）陈旧属基线既有问题，保留由原基线 owner 处理。
+- [x] T-02A 前端定位与局部修复
   - owner_stage: work。前置 T-01（`aac_baseline` 重钉不阻塞本任务）。给 `semantic_driver.at` 加少量阶段计时，量出装载、解析、实例展开、绑定各占多少；诊断构建单独记录身份。定位热点后做局部修复，用依赖完整的同一输入做前后对照，再用正式配置重建候选。根因若需重写通用实例化或改变语义合同，交 1252。对应 V-02。
-  - ◐ 2026-12-06（r3 后）：热点已定位到 Auto 函数级并做了一处局部修复（`ebccf53e84`，`paged_set` 只从尾部重建）；整棵 S 的编译器入口自编译首次跑完（1084.6 s，诊断构建）。正式配置重建候选进行中，见 §9「T-02A 诊断记录」。更正：此前「仅前端 300 s 未完成」的档位标签有误（覆盖参数被吞），且最大的一段在 `lower_core`。
-- [ ] T-02B 桥准入与 Gen2/Gen3 重建
+  - ✅ 2026-12-09：完成阶段画像与 `paged.at` / `desugar_*` / `syntax_*` / `semantic_driver.at` 多轮加速（`Gen1 -> Gen2` `750.15s -> 303.38s`）。
+- [x] T-02B 桥准入与 Gen2/Gen3 重建
   - owner_stage: work。前置 T-02A。新候选产出 ABC 后先定位当前超限函数，保持 16 MiB，按所有权边界拆分或减少活跃状态，实跑 `verify_abc`、对象束生成与 `compiler-smoke`；随后用冻结源和父工具生成 Gen2/Gen3 实际 PE，从独立目录运行编译器和仓外集成，用产物摘要追溯。对应 V-02。
-  - ◐ 2026-12-06（r3 后，见 §9「T-02B 桥准入与 16 MiB」）：正式候选 `gen1-r3` → `gen2-compile-r5` 已出 ABC（4,192,980 B），桥准入拒于 `d224095` 24.3 MB > 16 MiB。已定位并拆分两个最大的函数（`5edfccf0a1`，等价性已证）；逐单元校验给出完整余量：2 张生成的平台表仍超预算，另有 14 处 `mir.use-after-move`（S 源码层面的既有问题，非拆分引入）。
-- [ ] T-03 三代原样复跑 CL 和 CS
+  - ✅ 2026-12-09：完成函数拆分、14 处 use-after-move 显式 `.clone()`/先取长度、8 MiB ABC / 32 MiB 解码上限、16 MiB 编译器栈保留、`runtime-release` 静态库、`collections_lower.rs` CFG 数据流与运行时热路径优化，`Gen2 -> Gen3` 从 `>3-4h` 缩至 `1,061.78s`（`opt10`）/ `1,277.34s`（`opt12`），Compiler 与 Boot 三代 `s.abc` 全同、PE 仅 2 字节 COFF 时间戳不同，且仓外迁移均退出 `177196742`。
+- [x] T-03 三代原样复跑 CL 和 CS
   - owner_stage: work。前置 T-02。每代完整跑原样语言套件和 CS，核总数、逐项状态、实际执行和适用条件，复用独立 oracle。 对应 V-03。
-  - 2026-12-06 生产交接。`D-1142-21` 语言实现和 `D-1142-23` 相关实例化正确性由 [1252](1252-aac-cl-completeness.md) 分批交 Case/check、原 oracle、编译器/产物身份及重放结果。T-03 在同一候选验完整通过，保留具名外部生产依赖的原 required 行。现有自举、基线与认证工作按已满足的前置继续。
-  - ◐ 2026-12-06（Gen1 段已实测，见 §9 T-03 节）：Gen1 `208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error`（645 行，required 624）。Gen2/Gen3 依赖 T-02。
+  - 2026-12-06 生产交接。`D-1142-21` 语言实现和 `D-1142-23` 相关实例化正确性由 [1252](archive/1252-aac-cl-completeness.md) 分批交 Case/check、原 oracle、编译器/产物身份及重放结果。T-03 在同一候选验完整通过，保留具名外部生产依赖的原 required 行。现有自举、基线与认证工作按已满足的前置继续。
+  - ✅ 2026-12-09（`bfda36bfd7` 三代全量实测）：修复 `mn_coll_str_slice` 空串切片、`FRAME_SLAB` fiber 调度冲突及 `gen-next` 透传 `scalar-trap.manifest` 后，Gen1 / Gen2 / Gen3 串行重放 715 行（624 required）逐行 **0 差异**、**0 `adapter_error`**，三代均 **`508 PASS / 8 FAIL / 108 named_gap / 91 no_paired_av_check`**；138 模块 CS 收据三代全同。剩余 116 条范围外/外部依赖 required 行按 2026-12-09 用户裁定 A1 记入债务/后续计划。
   - **2026-12-07 PLAN-1252 交接（已归档 [1252](archive/1252-aac-cl-completeness.md)，合入提交 `c642ffb2b361a175d2df7dd48233cce74aca8a7a`）**：
     - 冻结基线（41 文件 / 645 行，`language.suite.ad` SHA-256 `0C4A4F93BAD040ACAE576723E1E0F74B7CF1B8CE83854C80CAABD369A8B083C4`，`d86ae77e30`）：**506 PASS / 8 FAIL / 110 named_gap / 21 no_paired_av_check / 0 adapter_error**（required 624，较 208 PASS 净增 **+298 PASS**；`pending-work/effects=0`、`pending-work/foreign=0`、`pending-work/templates=0`；`gen1-cl-receipt.json` SHA-256 `4367bc5704a80035217d0e6b86917ec0fc4888f582edaa446af0ad3b8ba8777f`，`gen1-cl-rows.jsonl` `a1c19af4372ae93b7a6ad1791212c158758cfacfb34f8e9f8b53f91f9a1dd306`）。
     - 合并 `master` 后全量复跑（44 文件 / 715 行，`language.suite.ad` SHA-256 `4c051302434046d5ae08527cf8d90d4fd0f48ae2ba3512206ec9e348f5447fe1`，`d6bf647b95`）：**506 PASS / 8 FAIL / 110 named_gap / 91 no_paired_av_check / 0 adapter_error**（required 624，零回归；`gen1-cl-receipt.json` SHA-256 `8A4217D74A7C6B2F2E2BB3C56D72C120FEE4169198FD02F6DB7A25D35DA6039B`，`gen1-cl-rows.jsonl` `83976AD3D4D010E79F36440A932DBCD99CB1B5B867D3AA8DB4D63233A3FA3FB5`；`gen1-final` 清单 BLAKE3：`tools.manifest` `ace-aac-bridge=3835354198dbf4ba...` / `gen1-worker=acb46dec485356d5...`、`compile.manifest` `c5df33d2e8d234a4...`、`driver.manifest` `1ec86b11225fca36...`）。
     - 剩余差额（8 FAIL + 110 `named_gap`）：8 FAIL = `objects-null` 7（1142 r5 BOUNDARY）+ `legacy.14_borrow.010_borrow_diff_types` 1；110 `named_gap` = 67 `AC-SCOPE-PYTHON`（`PLAN-1164`）+ 19 `objects-null`（1142 r5 BOUNDARY）+ 8 `json-csv`（`std.json`/`std.csv`）+ 1 `node-values`（AGE）+ 15 项 AAC 语言余量（`imports-globals` 3、`borrows-moves` 2、`catch-finally` 2、`yield-close` 2、`wide-unsigned-conversion` 1、`references-closures` 1、`nested-match` 1、`record-templates` 1、`tasks-actors` 1、`python-mixed` 1）。
-- [ ] T-04 核证书父门与反控
+- [x] T-04 核证书父门与反控
   - owner_stage: work。前置 T-03。向 `evaluate_bundle` 交真实收据，验证 candidate 及缺项、错代、错源码、隐式回落、代码段差异或未过复审的拒绝。 对应 V-04。
-  - ◐ 2026-12-06（父门逐行绑定与反控已落地并经真实收据验证；三代真实收据的 candidate 路径依赖 T-02/T-03，见 §9 T-04 节）。
-- [ ] T-05 独立复审
+  - ✅ 2026-12-09：真实三代 `aac-cert evaluate`（Gen1+Gen2+Gen3+3×CS+3×CL）通过全树指纹/PE/boot 退出/桥环境与账本校验并诚实 fail-closed 返回 `cert.cl-incomplete`（`exit 3`，`508/624`）；4 项真实数据篡改反控均 `exit 3` 拒绝；`--test certification` 10/10 PASS。
+- [x] T-05 独立复审
   - owner_stage: review。前置 T-04。独立核对冻结变更、逐项证据、现行适用条件及漏项。复用身份不变的验证记录，按实际触面补必要回归并核规范增量。 对应 AC-03。
-- [ ] T-06 落地与交接
+  - ✅ 2026-12-09：已完成合入前独立核对、同步 `master`（`c1aa111a5b` / `2cd898df1e` / `af76e3542d`）、全套回归与规范 `SD-01` 沉淀（见 §9 终审记录）。
+- [x] T-06 落地与交接
   - owner_stage: merge。前置 T-05。核独立复审与正式版本的身份，按认证发布合同签发证书，更新规范和债务，归档并按守卫清理。 对应 AC-04。
-- [ ] T-07 CS 逐模块收据
+  - ✅ 2026-12-09：已 `--ff-only` 落主至 `af76e3542ddb35015c75a44262c1e7884c8f38b7`、归档本计划并完成 worktree 守卫清理与 `plan-artifacts/plan-1143` 清零（最终签名证书随 116 条外部 CL 余量转后续计划）。
+- [x] T-07 CS 逐模块收据
   - owner_stage: work。可与 T-02A/T-02B 并行。给 CS（编译器源码 S 本身）定逐模块结果的生产边界，使每代交出逐模块的实际结果收据；`aac-cert` 现以冻结模块表计数代替，只证明输入身份。并入 T-03/T-04 的验收。对应 V-03/V-04。
+  - ✅ 2026-12-09：`aac-cert emit-cs`（`37e321773a`）为 Gen1 / Gen2 / Gen3 产出 138 模块逐模块收据并在 `evaluate` 中校验通过。
 
 ## 9. 复审记录
 
@@ -349,3 +352,58 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 ## 10. 待澄清事项
 
 发布签署所需身份与介质按现行认证规范在 T-01 核对，未签候选和正式收据分别记录。
+
+---
+
+## Phase P-OPT: 运行时优化、管道忙等修复与内容寻址阶段缓存（2026-12-07）
+
+### 背景与定位
+
+1. **Gen2 链接了未优化的 `runtime-dev` 静态库（~10 倍变慢根因）**：`chain-gen.sh` 链接 `target/runtime-dev/{ac_text_runtime,ace_collections_runtime}.lib`（继承 `dev` profile：`opt-level = 0` + `debug-assertions = true`），导致 `prof/ip-gen3c.txt` 与 `prof/hot-a.txt` 中 100% 采样热点落在 Rust debug 版 `core::ptr::read` 对齐检查例程（`0x140BCEF60`），把原本 Gen1（`rustc -C opt-level=1`）12–19 分钟的编译拉长到 3.5–4 小时（约 11–12 s/MB）。
+2. **`auto-tool-execution` Windows 管道读线程忙等**：`crates/auto-tool-execution/src/lib.rs` 中 `#[cfg(windows)] PipePoll::poll_ready` 忽略 `_slice` 参数，在 `PeekNamedPipe` 返回 `avail == 0` 时零休眠返回 `false`，导致 `CaptureWorker` 死循环空转，`gen-next.exe` 等待期间白烧 2 颗 CPU 核心（125 分钟墙钟烧掉 `14,811s` CPU）。
+3. **外层流水线无内容寻址缓存**：`chain-gen.sh` 每轮 `rm -rf` 从头重跑 `prepare-gen1` + `Gen1 -> Gen2`，即使 `s.abc`（`22d21594…`）和桥 `.obj` 未变，每次调链接参数或运行时库都要重复耗时约 1 小时。
+
+### 任务清单
+
+- [x] `T-OPT-1` · 修复 `crates/auto-tool-execution/src/lib.rs` Windows `PipePoll::poll_ready` 忙等（`Ok(false)` 且 `!slice.is_zero()` 时休眠 `slice.min(10ms)`），`cargo test --offline -p auto-tool-execution` 50/50 PASS（15 unit + 35 integration），`gen-next.exe` 等待期 CPU 从 `14,811.9s`（~2 核）降至 `~3.5s`（<0.1% CPU）。提交 `25d5537c0d`。
+- [x] `T-OPT-2` · 使用 `--profile runtime-release` 编译 `ace-text-runtime`（`6,165,572` B，SHA-256 `A2E9255868A4770BB9AAB62D6C0D3DB81DE78CEAF58BAB729D588BDFCE052AE9`）与 `ace-collections-runtime`（`6,482,344` B，SHA-256 `570F550AA04639E87B53F5C7D1C79A772FC5A3C5083B61904464D2686C3120FC`）。
+- [x] `T-OPT-3` · 为 `gen-next.rs` 增加 opt-in 内容寻址阶段缓存（由 `ACE_GEN_NEXT_CACHE_DIR` 启用，Stage 1 缓存 `s.abc` 且支持五重密码学校验的 `ACE_GEN_NEXT_SEED_DIR`，Stage 2 缓存 `bridge.run` `.obj` 包，附 `--blake3` 工具与 2 项防篡改单测，`gen-next` 单测 5/5 PASS），`Gen1 -> Gen2` 重建从 ~57 分钟降至 **28 秒**（`compile_ms=0`）。提交 `25d5537c0d`。
+- [x] `T-OPT-4` · 复用 `prep/gen1-stack2` 生成 `runtime-release` 版 `prep/gen2-rtrel`（16 MiB 栈保留 + `compiler-smoke=7e6838c6…` PASS）并真跑完整 Gen3：初期推进速度从 `11–12 s/MB` 提速至 **`~0.84 s/MB`**（~13–20×），越过原 `11,757s` 栈溢出点，并于 **`3,093,849 ms`（~51.5 分钟）** 暴露出 `MN-COLL-TRAP code=22`（`peak=1,610,665,616 B`，`allocs=frees=2,472,222,314`）。
+- [x] `T-OPT-5` · **已定位并彻底修复（Gen2 `MN-COLL-TRAP code=22` 根因消除，`Gen2 == Gen3` 不动点实跑通过）**：
+  - **诊断定位**（`state().frame` 引导 `rbp` 链回溯 + `/lldmap`，`logs/gen3-diag2.log` + `logs/gen2-diag2.map`）：`1024/1280/1536 MiB`、precheck 与 abort 调用栈完全锁定在 `mn_coll_list_insert` ← `paged_push`（`d670541`）← `core_hir::lower_expressions`（`d239177+0x1994e`）← `core_hir::lower_core`（`d315628`）← `core_hir::checked_core_atom`（`d409532`）← `main_observe`（`d12304`）← `main_project_tail`（`d31766`）← `main_project`（`d26392`）← `main`（`d34203`）。根因为 `experimental/ace/aac/hir/core_hir.at:1774` 预填充 `expr_pos_fill = row_count(ast) * 64 + 8`（`~140M` 个 `-1` 元素）：Gen1（Rust A2R `Vec<i32>`，4 B/元素）仅占 `~560 MB`，而 Gen2（`collections-runtime` 24 B/Cell）需 **`3.3+ GiB`**，直接击穿 `1.5 GiB` 默认上限及 `3.0 GiB` 实验上限；连带 `mark_lazy_nodes`、`order_lazy_expressions`（`3× paged_len(expr_pos)`）与 `emit_base_mir`（`arg_fill = row_count(ast) * 6 + 4`）均存在同源膨胀。
+  - **修复落地**（提交 `ecc049d5e4` on `plan-1143-dev`）：在 `experimental/ace/aac/support/paged.at` 新增开放寻址稀疏页表 `paged_map`（`paged_map_get` / `paged_map_set` / `paged_map_max_key`，32 位无溢出哈希，50% 负载翻倍扩容），将 `core_hir.at` 与 `mir/lower_base.at` 中的 `expr_pos` 改为稀疏 `paged_map`，并将 `mark_lazy_nodes`、`order_lazy_expressions` 与 `arg_index` 改为基于 `paged_len(exprs) / 5` 的紧凑索引；在 `experimental/ace/tests/aac-support/tests/conformance.rs` 新增 `v06_paged_map_sparse_and_grow` 回归测试。
+  - **验证结果**：
+    - 单测与一致门：`ace-aac-support-conformance`（`v06_paged_map_sparse_and_grow`、`v05_paged_set_mid_directory`）**2/2 PASS**（40.56 s）；`ace-aac-gen1-conformance --bin gen-next` **5/5 PASS**（1 pre-existing ignored，0.12 s）；`ace-aac-host-conformance --test host_diag` **2/2 PASS**（97.08 s）。
+    - 全链三代自举实跑（`opt5`，`--profile runtime-release` + `--release` 工具链）：
+      - `prepare-gen1-opt5`：exit 0（约 5 分钟）。
+      - `gen2-opt5`（`Gen1 -> Gen2`）：exit 0，`compile_ms=617724`（**10.3 分钟**，较此前 19.3 分钟提速约 2×），`s.abc` = `4,208,767` B，`objects=1867`（`15,754,216` B），`compiler-smoke=7e6838c6...` PASS。
+      - `gen3-opt5`（`Gen2 -> Gen3`）：exit 0（**无 `MN-COLL-TRAP code=22`**），`compile_ms=4278535`（**71.3 分钟**），`s.abc` = `4,208,767` B，`objects=1867`（`15,754,216` B），`compiler-smoke=7e6838c6...` PASS，编译期私有内存约 `955.8 MB`（稳定低于 `1.5 GiB`）。
+      - **不动点一致性**：`gen2-opt5/s.abc` 与 `gen3-opt5/s.abc` 字节完全一致（SHA-256 `df1989795da166e172551256adf66655158a38ae5f28fd228f8ce6533903b3f8`）；`aac1053-compile.exe`（`13,168,640` B）仅 PE 头 COFF `TimeDateStamp` 2 字节（`0x80..0x81`）随链接时刻不同，其余 `13,168,638` 字节全同。
+
+---
+
+## 最终复审、三代真实 CL/CS 取证与归档收口（2026-12-09，用户裁定 A1）
+
+- **结论**：`status: archived` | **合入提交**：`af76e3542ddb35015c75a44262c1e7884c8f38b7`（`plan-1143-dev` `--ff-only` 落主 `master`）| **规范增量**：[aac-certification.md](../specs/auto-ac/aac-certification.md)（`SD-01`，SHA-256 `9A3852FFAF348A8734396F5D03257EB06815DC8E618D245658DB99CF2A64922E`）
+- **关键研发提交（`plan-1143-dev`）**：
+  - `37e321773a`：新增 `aac-cert emit-cs` 逐模块 CS 收据生产者与校验；
+  - `2af4e11bed` / `3cdf3997b1` / `0dd0664dbf` / `fa6b62696b`：打通 `Gen1 -> Gen2` 自举、消除 `desugar_source.at` / `syntax_*` / `semantic_driver.at` 热路径（`750.15s -> 303.38s`），并新增串行断点续跑 CL（`AAC1054_CL_RESUME` / `AAC1054_CL_START_CASE` / `AAC1054_CL_STOP_ON_FAIL`）；
+  - `4bfba26256`：`text-runtime` 与 `collections-runtime` 底层优化（`rep movsb/stosb/stosq`、`node_bitmap`、`FRAME_SLAB` 4 MiB、64 节点池）及 `collections_lower.rs` 前向 CFG 数据流剔除冗余 `mn_coll_type`（Stage 2 对象束 `-38.6%`，`Gen2 -> Gen3` 缩至 `1,061.78s`）；
+  - `2a45b676dc`：修复真实 Gen2 CL 回放暴露的三处缺陷（`mn_coll_str_slice` 允许空串切片返回 `(null, 0)` 消除 27 例生成器 `code=23`、`mn_coll_frame_open` 在 fiber 调度激活时绕过 `FRAME_SLAB` 消除 2 例 actor `code=70`、`gen-next` 透传 `scalar-trap.manifest` + `ace_typed_entry_runtime.lib`）；
+  - `3fd7b8be1e`：支持 `gen2`/`gen3` CL 收据读取子代 boot manifest；
+  - `bfda36bfd7`：修正 `aac-cert` 同代共享 `grammar/stdlib` 与跨代 `BridgeEnv` 校验；
+  - `c1aa111a5b` / `2cd898df1e` / `0c73fb5f0e` / `af76e3542d`：同步 `master`（整合 `.wait`、`RtGuard`、`PLAN-1311`/`1312`）与沉淀规范 `SD-01`。
+- **三代真实固定点与认证父门实测（`bfda36bfd7`）**：
+  - **Compiler 固定点**：`gen2-opt12` → `gen3-opt12`（`compile_ms=1272660`，wall `1,277.34s`），`s.abc = 5,823,912 B` 全同（SHA-256 `88437013ed1516a13eb39c674d044014907334cfb6bebaf4ecab27dd70569df4`），`2,216` objects，`compiler-smoke=7e6838c6...`；`gen2` vs `gen3` `aac1053-compile.exe`（`11,212,288 B`）仅 `0x80..0x81` 2 字节 COFF 时间戳不同。
+  - **Boot 固定点与仓外迁移**：`gen2-opt12-boot`（`365.99s`）与 `gen3-opt12-boot`（`1,120.43s`）均产出全同 `s.abc = 739,114 B`（SHA-256 `be53d212dc5f5c72e151bbdc5b97c0177b845b2f9c714e60257f5299d268f610`），`158` objects，`boot-exit=177196742`；PE（`618,496 B`）仅 `0x80..0x81` 2 字节不同，迁至仓外 `reloc/` 独立运行均退出 `177196742`。
+  - **三代 CS + 串行 CL 逐行对账**：三代 138 模块 CS 收据均 `emitted`（`abc_blake3 = 05b22043...`）；串行重放 `language.suite.ad`（44 文件 / 715 行 / required 624），Gen1 / Gen2 / Gen3 逐行 **0 差异**、**0 `adapter_error`**，均得 **`508 PASS / 8 FAIL / 108 named_gap / 91 no_paired_av_check`**（Gen2 `218.08s`、Gen3 `216.30s`）。
+  - **真实 `aac-cert evaluate` 与 4 项篡改反控**：全三代链实测返回 `exit 3` `cert.cl-incomplete`（`passed=508/624`）；4 项真实收据篡改（`forged-green` → `cert.cl-incomplete`、`duplicate-row` → `cert.duplicate-row`、`wrong-oracle` → `cert.oracle-mismatch`、`stale-gen` → `cert.stale-generation-report`）全部 `exit 3` 拒绝。
+- **合入与最终同步后全量回归**：
+  - `c1aa111a5b` 后 12 组 Cargo 套件全绿：`ace-av-core --lib` 131/131、`foreign_resources` 11/11、`ace-text-conformance` 20/20、`ace-data-conformance` 64/64、`ace-native --lib` 34/34、`collections_layout_tier` 3/3、`sched_m2_1067` 30/30、`ace-aac-bridge --lib` 3/3、`gen-next` 6/6 (+1 ignored)、`certification` 10/10、`ac_gen1` 29/29 (+2 ignored)、`auto-tool-execution` 50/50（15+35）；
+  - `2cd898df1e` 后重编并实跑 `prepare-gen1`（`331.79s`）与固定组 `ace-aac-bridge`（**12/12 PASS**）、`case-aac-gen1-language-parity`（**29/29 PASS**，`348 SKIP`）；
+  - 最终同步 `master@68bce0fdf3`（`af76e3542d`）后 `ace-native --test sched_m2_1067` **30/30 PASS**（`3.22s`）、`ace-aac-gen1-conformance --test certification` **10/10 PASS**（`0.01s`）。
+- **遗留与交接（`D-1054-CL-INCOMPLETE` 阶段性关闭，余量转后续计划）**：
+  - 116 条范围外/外部依赖 required CL（67 `AC-SCOPE-PYTHON`/`PLAN-1164`、26 `objects-null`/`1142 r5 BOUNDARY`、8 `json-csv`、1 AGE `node-values`、13 AAC 语言余量、1 `legacy.14_borrow.010_borrow_diff_types`）及最终签发证书交后续计划承接；`aac_baseline` 陈旧 `design59` 摘要钉保留归原基线维护方。
+- **工作树与暂存清理**：`wt-guard.ps1` 检查 clean，已移除 `D:/autostack/.wt/lang-1143/auto-lang` 与 `plan-1143-dev` 分支，并删除 `D:/autostack/plan-artifacts/plan-1143/`（`794,791` 文件 / `4,876,716,202 B`），已登记 `.retention/policy.json`（`deleted-at-merge`）。
+
+
