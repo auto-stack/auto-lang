@@ -103,7 +103,7 @@ pub fn transpile_back_module_to_rs_with_proofs(
     let handle = std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
         .spawn(move || -> Result<(String, Vec<auto_lang_core::stdlib_assembly::reference::ReferenceProof>), String> {
-            let (mut sink, references) = auto_lang_core::trans::rust::transpile_rust_full_with_options(
+            let (mut sink, references) = crate::rust_backend::transpile_rust_full_with_options(
                 AutoStr::from(module.as_str()),
                 &content,
                 None,
@@ -138,6 +138,50 @@ pub fn transpile_back_module_to_rs_with_proofs(
 ///   regardless of return position (`rust.rs:1184`), no owned-Vec rewrite.
 /// - str param → String field missing `.to_string()` : no such logic in a2r.
 /// Do NOT delete these rewrites unless the a2r root cause is fixed first.
+/// Single-line Rust code-region scanner (excludes string/char literals and
+/// line/block comments). Extracted from `RustTrans::code_region_mask` (PLAN-1315).
+pub fn rust_code_region_mask(line: &str) -> Vec<bool> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum St {
+        Code,
+        Str,
+        Char,
+        LineComment,
+        BlockComment,
+    }
+    let bytes = line.as_bytes();
+    let mut mask = vec![false; bytes.len()];
+    let mut st = St::Code;
+    let mut i = 0;
+    while i < bytes.len() {
+        match st {
+            St::Code => match bytes[i] {
+                b'"' => st = St::Str,
+                b'\'' => st = St::Char,
+                b'/' if bytes.get(i + 1) == Some(&b'/') => st = St::LineComment,
+                b'/' if bytes.get(i + 1) == Some(&b'*') => st = St::BlockComment,
+                _ => mask[i] = true,
+            },
+            St::Str | St::Char => {
+                if bytes[i] == b'\\' {
+                    i += 1;
+                } else if bytes[i] == if st == St::Str { b'"' } else { b'\'' } {
+                    st = St::Code;
+                }
+            }
+            St::LineComment => {}
+            St::BlockComment => {
+                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    i += 1;
+                    st = St::Code;
+                }
+            }
+        }
+        i += 1;
+    }
+    mask
+}
+
 /// Generated backends use the embedded standard library from auto-lang-core.
 /// Qualify the transpiler preamble and paths while preserving standalone faces.
 pub fn qualify_a2r_std(code: String) -> String {
@@ -157,7 +201,7 @@ pub fn qualify_a2r_std(code: String) -> String {
             if !l.contains("a2r_std") {
                 return l.to_string();
             }
-            let mask = auto_lang_core::trans::rust::RustTrans::code_region_mask(l);
+            let mask = rust_code_region_mask(l);
             let is_use_line = l.trim_start().starts_with("use ");
             let bytes = l.as_bytes();
             // Plan 742 R4 (F-742-R4-01): code-region identity is NOT module
@@ -258,7 +302,7 @@ fn replace_in_code_regions(code: &str, from: &str, to: &str) -> String {
             if !l.contains(from) {
                 return l.to_string();
             }
-            let mask = auto_lang_core::trans::rust::RustTrans::code_region_mask(l);
+            let mask = rust_code_region_mask(l);
             let bytes = l.as_bytes();
             let mut out = String::with_capacity(l.len());
             let mut i = 0;
@@ -285,7 +329,7 @@ fn replace_in_code_regions(code: &str, from: &str, to: &str) -> String {
 pub fn code_region_mask_text(text: &str) -> Vec<bool> {
     text.split('\n')
         .flat_map(|l| {
-            let mut m = auto_lang_core::trans::rust::RustTrans::code_region_mask(l);
+            let mut m = rust_code_region_mask(l);
             m.push(false); // the '\n' separator itself
             m
         })

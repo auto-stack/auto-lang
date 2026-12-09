@@ -1,7 +1,6 @@
 use auto_gen_core::{GenError, GenResult};
-use auto_lang_core::atom::Atom;
-use auto_lang_core::interpreter::AutoInterpreter;
-use auto_val::{Shared, Value};
+use auto_lang_ace_host::template::TemplateValue;
+use auto_lang_core::atom::{Atom, AtomReader};
 use std::path::PathBuf;
 
 /// Data source for the code generator
@@ -12,14 +11,15 @@ pub enum DataSource {
     Atom(Atom),
 }
 
-/// Loaded data with interpreter context
+/// Loaded data with extracted ACE template bindings
 pub struct LoadedData {
-    pub interp: Shared<AutoInterpreter>,
+    pub atom: Option<Atom>,
+    pub bindings: Vec<(String, TemplateValue)>,
 }
 
 /// Loads data from various sources
 pub struct DataLoader {
-    /// Library search paths for `use` statements (TODO: implement in AutoInterpreter)
+    /// Library search paths reserved for future `use` resolution.
     lib_paths: Vec<PathBuf>,
 }
 
@@ -55,11 +55,10 @@ impl DataLoader {
     pub fn load(&self, source: DataSource) -> GenResult<LoadedData> {
         match source {
             DataSource::Atom(atom) => {
-                // Create an interpreter and merge the atom data
-                let mut interp = AutoInterpreter::new();
-                interp.merge_atom(&atom);
+                let bindings = crate::ace_template::atom_to_bindings(&atom)?;
                 Ok(LoadedData {
-                    interp: auto_val::shared(interp),
+                    atom: Some(atom),
+                    bindings,
                 })
             }
             DataSource::AutoFile(path) => {
@@ -74,38 +73,13 @@ impl DataLoader {
     }
 
     fn parse_auto_to_data(&self, code: &str, _path: PathBuf) -> GenResult<LoadedData> {
-        // Evaluate the Auto code
-        let mut interp = AutoInterpreter::new();
-
-        // TODO: Add lib_paths support to AutoInterpreter
-        // if !self.lib_paths.is_empty() {
-        //     interp.set_lib_paths(self.lib_paths.clone());
-        // }
-
-        let value = interp.eval(code);
-
-        // Check for errors
-        let value = value.map_err(|e| GenError::Other(format!("Eval error: {}", e)))?;
-
-        // Try to convert to Atom if it's a Node or Array
-        let atom = match value {
-            Value::Node(n) => Atom::new(Value::Node(n))
-                .map_err(|e| GenError::Other(format!("Failed to create atom from node: {}", e)))?,
-            Value::Array(a) => Atom::new(Value::Array(a))
-                .map_err(|e| GenError::Other(format!("Failed to create atom from array: {}", e)))?,
-            // For other types, the data should be in the interpreter already
-            _ => {
-                return Ok(LoadedData {
-                    interp: auto_val::shared(interp),
-                });
-            }
-        };
-
-        // Merge the atom data into the interpreter
-        interp.merge_atom(&atom);
-
+        let atom = AtomReader::new()
+            .parse(code)
+            .map_err(|e| GenError::Other(format!("Eval error: {e}")))?;
+        let bindings = crate::ace_template::atom_to_bindings(&atom)?;
         Ok(LoadedData {
-            interp: auto_val::shared(interp),
+            atom: Some(atom),
+            bindings,
         })
     }
 }

@@ -124,27 +124,17 @@ impl CodeGenerator {
         Ok(report)
     }
 
-    /// Load a library file (.at) and merge its definitions into the interpreter
+    /// Validate library file readability (library definitions remain isolated from template scope per PLAN-791 contract).
     fn load_lib_file(
         &self,
         lib_path: &PathBuf,
-        loaded_data: &mut LoadedData,
+        _loaded_data: &mut LoadedData,
     ) -> Result<(), GenError> {
-        // Read the library file
-        let lib_code =
+        let _lib_code =
             std::fs::read_to_string(lib_path).map_err(|e| GenError::TemplateLoadError {
                 path: lib_path.clone(),
                 reason: e.to_string(),
             })?;
-
-        // Get mutable access to the shared interpreter
-        let mut interp = loaded_data.interp.borrow_mut();
-
-        // Evaluate the library code to load function definitions
-        let _result = interp.eval(&lib_code);
-
-        // The functions defined in the library are now in the interpreter
-
         Ok(())
     }
 }

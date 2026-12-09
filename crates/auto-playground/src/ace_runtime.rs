@@ -11,6 +11,15 @@
 
 use auto_lang_core::{ace_session_op, AceSessionOp, AceSessionOutcome, AceSessionReport};
 
+/// Install (or confirm) the synchronous ACE executor & project executor for
+/// single-file runs, project runs, tests, and debug sessions (idempotent).
+pub fn ensure_ace_host() {
+    static ACE_HOST: std::sync::Once = std::sync::Once::new();
+    ACE_HOST.call_once(|| {
+        let _ = auto_lang_ace_host::install();
+    });
+}
+
 /// 安装（或确认已安装）ACE 会话宿主。返回是否可用；失败时调用方必须把
 /// 会话操作当作具名失败呈现，绝不再落到旧 REPL。
 ///

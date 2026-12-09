@@ -1,10 +1,11 @@
+use crate::ace_runner::collect_project_example_modules;
+use crate::ace_runtime::ensure_ace_host;
+use crate::error::AppError;
+use crate::project::{project_examples_dir, ProjectFile};
+use auto_lang_core::s2s::SourceMapEntry;
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use crate::error::AppError;
-use crate::project::{prepare_project_temp_dir, project_examples_dir, ProjectFile};
-use auto_lang_core::s2s::SourceMapEntry;
 use std::collections::HashMap;
-use std::io::Write;
 
 #[derive(Deserialize)]
 pub struct TransRequest {
@@ -36,30 +37,40 @@ pub async fn trans_handler(
     let project_dir = req.project_dir.clone();
     let req_files = req.files.clone();
 
-    let (files, source_map) = tokio::task::spawn_blocking(move || match project_dir {
-        Some(dir) => match target.as_str() {
-            "rust" => transpile_rust_project(&source, &dir, req_files.as_deref()),
-            "c" => transpile_project_merged(&source, &dir, "c", transpile_c, req_files.as_deref()),
-            "python" => transpile_project_merged(&source, &dir, "py", transpile_python, req_files.as_deref()),
-            "javascript" => transpile_project_merged(&source, &dir, "js", transpile_javascript, req_files.as_deref()),
-            "typescript" => transpile_project_merged(&source, &dir, "ts", transpile_typescript, req_files.as_deref()),
-            _ => Err(AppError::Internal(format!(
-                "Project examples do not support target: {target}"
-            ))),
-        },
-        None => {
-            let (code, source_map) = match target.as_str() {
-                "rust" => transpile_rust(&source),
-                "c" => transpile_c(&source),
-                "python" => transpile_python(&source),
-                "javascript" => transpile_javascript(&source),
-                "typescript" => transpile_typescript(&source),
-                "abt" | "bytecode" => transpile_abt(&source),
-                _ => return Err(AppError::Internal(format!("Unknown target: {target}"))),
-            }?;
-            let path = format!("playground.{}", target_to_extension(&target));
-            let file_source_map = source_map.clone();
-            Ok((vec![TransFile { path, code, source_map: Some(file_source_map) }], source_map))
+    let (files, source_map) = tokio::task::spawn_blocking(move || {
+        ensure_ace_host();
+        match project_dir {
+            Some(dir) => match target.as_str() {
+                "rust" => transpile_rust_project(&source, &dir, req_files.as_deref()),
+                "c" => transpile_c_project(&source, &dir, req_files.as_deref()),
+                "python" => transpile_project_merged(&source, &dir, "py", transpile_python, req_files.as_deref()),
+                "javascript" => transpile_project_merged(&source, &dir, "js", transpile_javascript, req_files.as_deref()),
+                "typescript" => transpile_project_merged(&source, &dir, "ts", transpile_typescript, req_files.as_deref()),
+                _ => Err(AppError::Internal(format!(
+                    "Project examples do not support target: {target}"
+                ))),
+            },
+            None => {
+                let (code, source_map) = match target.as_str() {
+                    "rust" => transpile_rust(&source),
+                    "c" => transpile_c(&source),
+                    "python" => transpile_python(&source),
+                    "javascript" => transpile_javascript(&source),
+                    "typescript" => transpile_typescript(&source),
+                    "abt" | "bytecode" => transpile_abt(&source),
+                    _ => return Err(AppError::Internal(format!("Unknown target: {target}"))),
+                }?;
+                let path = format!("playground.{}", target_to_extension(&target));
+                let file_source_map = source_map.clone();
+                Ok((
+                    vec![TransFile {
+                        path,
+                        code,
+                        source_map: Some(file_source_map),
+                    }],
+                    source_map,
+                ))
+            }
         }
     })
     .await
@@ -88,56 +99,52 @@ pub fn transpile_rust_project(
     project_dir: &str,
     files: Option<&[ProjectFile]>,
 ) -> Result<(Vec<TransFile>, Vec<SourceMapEntry>), AppError> {
-    use auto_lang_core::trans::rust::transpile_rust_project as auto_transpile_rust_project;
+    let modules = collect_project_example_modules(source, project_dir, files)?;
+    let fileset = auto_lang_ace_host::rust_transpile::transpile_package_rust(&modules, "main")
+        .map_err(|(code, msg)| AppError::CompileError(format!("{code}: {msg}")))?;
 
-    let temp_dir = prepare_project_temp_dir(source, project_dir, files)?;
-    let main_path = temp_dir.join("main.at");
-
-    let result = auto_transpile_rust_project(&main_path.to_string_lossy())
-        .map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    // Best-effort cleanup
-    let _ = std::fs::remove_dir_all(&temp_dir);
-
-    // Order: Cargo.toml first, then entry file (main.rs), then remaining .rs files.
-    let mut files: Vec<TransFile> = Vec::new();
-    if let Some((code, source_map)) = result.get("Cargo.toml") {
-        files.push(TransFile {
-            path: "Cargo.toml".into(),
-            code: String::from_utf8_lossy(code).to_string(),
-            source_map: Some(source_map.clone()),
-        });
-    }
-    let mut remaining: Vec<(String, Vec<u8>, Vec<SourceMapEntry>)> = result
+    let mut out: Vec<TransFile> = fileset
+        .files
         .into_iter()
-        .filter(|(k, _)| k != "Cargo.toml")
-        .map(|(k, (code, source_map))| (k, code, source_map))
+        .filter(|f| f.name != "manifest.txt")
+        .map(|f| TransFile {
+            path: f.name,
+            code: f.text,
+            source_map: None,
+        })
         .collect();
-    remaining.sort_by(|a, b| {
-        // main.rs first, then alphabetical
-        if a.0 == "main.rs" {
+    out.sort_by(|a, b| {
+        if a.path == "main.rs" {
             std::cmp::Ordering::Less
-        } else if b.0 == "main.rs" {
+        } else if b.path == "main.rs" {
             std::cmp::Ordering::Greater
         } else {
-            a.0.cmp(&b.0)
+            a.path.cmp(&b.path)
         }
     });
-    for (path, code, source_map) in remaining {
-        files.push(TransFile {
-            path,
-            code: String::from_utf8_lossy(&code).to_string(),
-            source_map: Some(source_map),
-        });
-    }
+    Ok((out, Vec::new()))
+}
 
-    // Aggregate a best-effort project-level source map for backwards compatibility.
-    let source_map: Vec<SourceMapEntry> = files
-        .iter()
-        .filter_map(|f| f.source_map.clone())
-        .flat_map(|sm| sm.into_iter())
+pub fn transpile_c_project(
+    source: &str,
+    project_dir: &str,
+    files: Option<&[ProjectFile]>,
+) -> Result<(Vec<TransFile>, Vec<SourceMapEntry>), AppError> {
+    let modules = collect_project_example_modules(source, project_dir, files)?;
+    let fileset = auto_lang_ace_host::c_transpile::transpile_package_c(&modules, "main")
+        .map_err(|(code, msg)| AppError::CompileError(format!("{code}: {msg}")))?;
+
+    let out = fileset
+        .files
+        .into_iter()
+        .filter(|f| f.name != "manifest.txt")
+        .map(|f| TransFile {
+            path: f.name,
+            code: f.text,
+            source_map: None,
+        })
         .collect();
-    Ok((files, source_map))
+    Ok((out, Vec::new()))
 }
 
 /// For non-Rust targets we merge all project `.at` files into a single source
@@ -330,91 +337,94 @@ fn merge_project_source(
 }
 
 pub fn transpile_rust(source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
-    use auto_lang_core::trans::rust::transpile_rust as auto_transpile_rust;
-    use auto_lang_core::trans::Sink;
-
-    let mut sink: Sink = auto_transpile_rust("playground", source)
+    let fileset =
+        auto_lang_ace_host::rust_transpile::transpile_scalar_source(source, "playground", "main")
+            .map_err(|e| AppError::CompileError(e.to_string()))?;
+    let merged = auto_lang_ace_host::rust_transpile::merge_fileset(&fileset)
         .map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    let source_map = sink.source_map.clone();
-    let output = sink.done().map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok((String::from_utf8_lossy(output).to_string(), source_map))
+    Ok((merged, Vec::new()))
 }
 
-pub fn transpile_abt(source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
-    let (vm, _, _, _) = auto_lang_core::create_vm_from_source(source)
-        .map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    let strings = vm.strings.read().map_err(|e| AppError::Internal(e.to_string()))?;
-    let abt = auto_lang_core::vm::abt::disasm::disassemble_flash(&vm.flash, Some(&strings));
-    let (text, source_map) = abt.to_string_with_source_map();
-    Ok((text, source_map))
+pub fn transpile_abt(_source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
+    Err(AppError::CompileError(
+        "ace.target/retired: legacy ABT/bytecode disassembly has been retired".to_string(),
+    ))
 }
 
 pub fn transpile_c(source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
-    use auto_lang_core::trans::c::transpile_c as auto_transpile_c;
+    let modules = vec![("main".to_string(), source.to_string())];
+    let fileset = auto_lang_ace_host::c_transpile::transpile_package_c(&modules, "main")
+        .map_err(|(code, msg)| AppError::CompileError(format!("{code}: {msg}")))?;
 
-    let mut sink = auto_transpile_c("playground", source)
-        .map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    let source_map = sink.source_map.clone();
-
-    // For single-file playground output, inline header content directly
-    // instead of generating a separate .h file with #include "playground.h"
-    let mut output = Vec::new();
-    if !sink.header.is_empty() {
-        output.append(&mut sink.header);
-        output.write(b"\n").unwrap();
+    let mut combined = String::new();
+    for f in &fileset.files {
+        if f.name.ends_with(".h") {
+            combined.push_str(&format!("// --- {} ---\n{}\n", f.name, f.text));
+        }
     }
-    output.append(&mut sink.body);
-
-    Ok((String::from_utf8_lossy(&output).to_string(), source_map))
+    for f in &["generated.c", "main.c"] {
+        if let Some(found) = fileset.files.iter().find(|item| item.name == *f) {
+            combined.push_str(&format!("// --- {} ---\n{}\n", found.name, found.text));
+        }
+    }
+    if combined.is_empty() {
+        for f in &fileset.files {
+            if f.name != "manifest.txt" {
+                combined.push_str(&f.text);
+                combined.push('\n');
+            }
+        }
+    }
+    Ok((combined, Vec::new()))
 }
 
 pub fn transpile_python(source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
-    use auto_lang_core::trans::{Sink, Trans};
-    use auto_lang_core::trans::python::PythonTrans;
-    use auto_lang_core::Parser;
-
-    let mut parser = Parser::from(source);
-    let ast = parser.parse().map_err(|e| AppError::CompileError(e.to_string()))?;
-    let mut sink = Sink::new("playground".into());
-    let mut trans = PythonTrans::new("playground".into());
-    trans.trans(ast, &mut sink).map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    let source_map = sink.source_map.clone();
-    let output = sink.done().map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok((String::from_utf8_lossy(output).to_string(), source_map))
+    let fileset = auto_lang_ace_host::python_transpile::transpile_scalar_source(
+        source,
+        "playground",
+        "main",
+    )
+    .map_err(|e| AppError::CompileError(e.to_string()))?;
+    let code = fileset
+        .files
+        .iter()
+        .filter(|f| f.name != "manifest.txt" && f.name.ends_with(".py"))
+        .map(|f| format!("# --- {} ---\n{}", f.name, f.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((code, Vec::new()))
 }
 
 pub fn transpile_javascript(source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
-    use auto_lang_core::trans::{Sink, Trans};
-    use auto_lang_core::trans::javascript::JavaScriptTrans;
-    use auto_lang_core::Parser;
-
-    let mut parser = Parser::from(source);
-    let ast = parser.parse().map_err(|e| AppError::CompileError(e.to_string()))?;
-    let mut sink = Sink::new("playground".into());
-    let mut trans = JavaScriptTrans::new("playground".into());
-    trans.trans(ast, &mut sink).map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    let source_map = sink.source_map.clone();
-    let output = sink.done().map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok((String::from_utf8_lossy(output).to_string(), source_map))
+    let fileset = auto_lang_ace_host::script_transpile::transpile_scalar_source(
+        source,
+        "playground",
+        "main",
+    )
+    .map_err(|e| AppError::CompileError(e.to_string()))?;
+    let code = fileset
+        .files
+        .iter()
+        .filter(|f| f.name != "manifest.txt" && f.name.ends_with(".js"))
+        .map(|f| format!("// --- {} ---\n{}", f.name, f.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((code, Vec::new()))
 }
 
 pub fn transpile_typescript(source: &str) -> Result<(String, Vec<SourceMapEntry>), AppError> {
-    use auto_lang_core::trans::{Sink, Trans};
-    use auto_lang_core::trans::typescript::TypeScriptTrans;
-    use auto_lang_core::Parser;
-
-    let mut parser = Parser::from(source);
-    let ast = parser.parse().map_err(|e| AppError::CompileError(e.to_string()))?;
-    let mut sink = Sink::new("playground".into());
-    let mut trans = TypeScriptTrans::new("playground".into());
-    trans.trans(ast, &mut sink).map_err(|e| AppError::CompileError(e.to_string()))?;
-
-    let source_map = sink.source_map.clone();
-    let output = sink.done().map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok((String::from_utf8_lossy(output).to_string(), source_map))
+    let fileset = auto_lang_ace_host::script_transpile::transpile_typescript_source(
+        source,
+        "playground",
+        "main",
+    )
+    .map_err(|e| AppError::CompileError(e.to_string()))?;
+    let code = fileset
+        .files
+        .iter()
+        .filter(|f| f.name != "manifest.txt" && f.name.ends_with(".ts"))
+        .map(|f| format!("// --- {} ---\n{}", f.name, f.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((code, Vec::new()))
 }

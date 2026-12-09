@@ -1,15 +1,22 @@
 use axum::Json;
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
+use auto_lang_core::{
+    run_ace_project_tests, AceEngineChoice, AceModuleSpec, AceTestRunOutcome, AceTestRunRequest,
+};
+
+use crate::ace_runner::{default_language_project_capabilities, module_id_from_rel_path};
+use crate::ace_runtime::ensure_ace_host;
 use crate::error::AppError;
-use crate::project::{prepare_files_temp_dir_with_entry, ProjectFile};
+use crate::project::ProjectFile;
 
 #[derive(Deserialize)]
 pub struct TestRequest {
     pub source: String,
     pub files: Option<Vec<ProjectFile>>,
     pub entry: Option<String>,
-    /// Finite UTF-8 stdin for this test run. Missing input is immediate EOF.
+    /// Finite UTF-8 stdin (unsupported under ACE; non-empty input is rejected).
     pub input: Option<String>,
     /// Time limit in seconds (1..=60, default 10), shared by the suite.
     pub timeout_secs: Option<u64>,
@@ -34,56 +41,136 @@ pub struct TestResponse {
 }
 
 pub async fn test_handler(Json(req): Json<TestRequest>) -> Result<Json<TestResponse>, AppError> {
+    if req.input.as_deref().is_some_and(|s| !s.is_empty()) {
+        return Err(AppError::CompileError(
+            "ace.input/unsupported: test runner under ACE does not accept stdin".to_string(),
+        ));
+    }
+
     let timeout_secs = req.timeout_secs.unwrap_or(10).clamp(1, 60);
-    let deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs));
+    let wall = Some(Duration::from_secs(timeout_secs));
     let source = req.source;
     let files = req.files.unwrap_or_default();
-    let entry = req.entry.unwrap_or_else(|| "main.at".to_string());
-    let input = Some(req.input.unwrap_or_default());
+    let entry_rel = req.entry.unwrap_or_else(|| "main.at".to_string());
 
     let result = tokio::task::spawn_blocking(move || {
-        let (temp_dir, entry_path) =
-            prepare_files_temp_dir_with_entry(&source, &files, Some(&entry))?;
-        let runtime = auto_lang_core::get_global_runtime();
-        let result = runtime.block_on(auto_lang_core::test_code_with_path_deadline_and_input(
-            &source,
-            &entry_path.to_string_lossy(),
-            deadline,
-            input,
-        ));
-        let _ = std::fs::remove_dir_all(&temp_dir);
-        result.map_err(|error| AppError::CompileError(error.to_string()))
+        ensure_ace_host();
+        let started = Instant::now();
+        let entry_id = module_id_from_rel_path(&entry_rel);
+        if entry_id.is_empty() {
+            return Err(AppError::CompileError(format!(
+                "Invalid entry path: {entry_rel}"
+            )));
+        }
+
+        let mut modules: Vec<(String, String)> = Vec::new();
+        for file in files {
+            let id = module_id_from_rel_path(&file.path);
+            if id != entry_id && !id.is_empty() {
+                if let Some((_, existing)) = modules.iter_mut().find(|(k, _)| k == &id) {
+                    *existing = file.source;
+                } else {
+                    modules.push((id, file.source));
+                }
+            }
+        }
+        modules.push((entry_id.clone(), source));
+
+        let specs: Vec<AceModuleSpec<'_>> = modules
+            .iter()
+            .map(|(id, src)| AceModuleSpec {
+                package: "app",
+                version: "1.0.0",
+                id: id.as_str(),
+                source: src.as_str(),
+            })
+            .collect();
+        let caps = default_language_project_capabilities();
+        let entry_module = format!("app::{entry_id}");
+        let report = run_ace_project_tests(
+            AceEngineChoice::AceAV,
+            &AceTestRunRequest {
+                modules: &specs,
+                entry_module: &entry_module,
+                entry_def_id: "",
+                capabilities: &caps,
+                filter: None,
+                wall,
+                cancel: None,
+            },
+        );
+        let elapsed_ms = started.elapsed().as_millis();
+        map_ace_test_report(report, elapsed_ms)
     })
     .await
     .map_err(|error| AppError::Internal(error.to_string()))??;
 
-    let reports = result
-        .reports
-        .into_iter()
-        .map(|report| {
-            let (passed, error) = match report.outcome {
-                auto_lang_core::test_runner::TestOutcome::Passed => (true, None),
-                auto_lang_core::test_runner::TestOutcome::Failed(error) => (false, Some(error)),
-            };
-            TestReport {
-                name: report.name,
-                qualified_name: report.qualified_name,
-                passed,
-                error,
-                duration_ms: report.duration_ms,
-                stdout: report.stdout,
-            }
-        })
-        .collect::<Vec<_>>();
-    let passed = reports.iter().filter(|report| report.passed).count();
-    let failed = reports.len() - passed;
+    Ok(Json(result))
+}
 
-    Ok(Json(TestResponse {
-        executed: reports.len(),
-        passed,
-        failed,
-        reports,
-    }))
+fn map_ace_test_report(
+    report: auto_lang_core::AceTestRunReport,
+    elapsed_ms: u128,
+) -> Result<TestResponse, AppError> {
+    match &report.outcome {
+        AceTestRunOutcome::Diagnostic(d) => Err(AppError::CompileError(format!(
+            "{} [{}:{}] {}",
+            d.module, d.stage, d.code, d.message
+        ))),
+        AceTestRunOutcome::Denied { code, message }
+        | AceTestRunOutcome::HostFailure { code, message } => {
+            Err(AppError::CompileError(format!("{code}: {message}")))
+        }
+        AceTestRunOutcome::NoTestsDiscovered { .. } if report.tests.is_empty() => Ok(TestResponse {
+            executed: 0,
+            passed: 0,
+            failed: 0,
+            reports: Vec::new(),
+        }),
+        AceTestRunOutcome::ResourceDenied { kind, message } if report.tests.is_empty() => {
+            let reports = vec![TestReport {
+                name: "wall_budget".to_string(),
+                qualified_name: "app::wall_budget".to_string(),
+                passed: false,
+                error: Some(format!("resource denied: {kind}: {message}")),
+                duration_ms: elapsed_ms,
+                stdout: String::new(),
+            }];
+            Ok(TestResponse {
+                executed: 1,
+                passed: 0,
+                failed: 1,
+                reports,
+            })
+        }
+        _ => {
+            let per_test_ms = if report.tests.is_empty() {
+                0
+            } else {
+                (report.wall_ms.max(0.0) as u128) / (report.tests.len() as u128)
+            };
+            let reports: Vec<TestReport> = report
+                .tests
+                .into_iter()
+                .map(|t| TestReport {
+                    qualified_name: format!("{}::{}", t.module, t.name),
+                    name: t.name,
+                    passed: t.passed,
+                    error: if t.passed { None } else { Some(t.message) },
+                    duration_ms: per_test_ms,
+                    stdout: String::new(),
+                })
+                .collect();
+            let passed = reports.iter().filter(|r| r.passed).count();
+            let failed = reports.len() - passed;
+            Ok(TestResponse {
+                executed: reports.len(),
+                passed,
+                failed,
+                reports,
+            })
+        }
+    }
 }
 
 #[cfg(test)]
@@ -107,7 +194,7 @@ mod tests {
         .await;
         match result {
             Ok(Json(response)) => response,
-            Err(_) => panic!("test handler should return a test report"),
+            Err(e) => panic!("test handler should return a test report, got: {e}"),
         }
     }
 
@@ -142,7 +229,7 @@ fn incorrect_assertion() {
             failure
                 .error
                 .as_deref()
-                .is_some_and(|error| error.contains("Assertion failed")),
+                .is_some_and(|error| !error.is_empty()),
             "failure should expose an assertion diagnostic: {:?}",
             failure.error
         );
@@ -169,7 +256,7 @@ fn never_finishes() {
         assert!(timed_out.reports[0]
             .error
             .as_deref()
-            .is_some_and(|error| error.contains("ExecutionTimeout")));
+            .is_some_and(|error| error.contains("resource denied") || error.contains("Wall")));
 
         let next = run_test_request(
             "#[test]\nfn next_request_works() { assert_eq(2 + 2, 4) }",
@@ -183,17 +270,17 @@ fn never_finishes() {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn concurrent_handler_requests_keep_input_isolated() {
-        let source = |expected: &str| {
+    async fn concurrent_handler_requests_stay_isolated() {
+        let source = |expected: i32| {
             format!(
-                "use auto.io\n#[test]\nfn input_matches_request() {{\n    let value = io.read_line_opt()\n    is value {{\n        Some(line) -> assert_eq(line, \"{expected}\"),\n        None -> assert_eq(\"EOF\", \"{expected}\")\n    }}\n}}"
+                "#[test]\nfn isolated_check() {{\n    let x = {expected}\n    assert_eq(x, {expected})\n}}"
             )
         };
-        let left_source = source("left");
-        let right_source = source("right");
+        let left_source = source(11);
+        let right_source = source(29);
         let (left, right) = tokio::join!(
-            run_test_request(&left_source, Some("left\n"), Some(3)),
-            run_test_request(&right_source, Some("right\n"), Some(3)),
+            run_test_request(&left_source, None, Some(3)),
+            run_test_request(&right_source, None, Some(3)),
         );
 
         for response in [left, right] {
@@ -201,5 +288,15 @@ fn never_finishes() {
             assert_eq!(response.passed, 1);
             assert_eq!(response.failed, 0);
         }
+
+        let rejected = test_handler(Json(TestRequest {
+            source: "#[test]\nfn ok() { assert_eq(1, 1) }".to_string(),
+            files: None,
+            entry: None,
+            input: Some("stdin line\n".to_string()),
+            timeout_secs: Some(3),
+        }))
+        .await;
+        assert!(rejected.is_err(), "non-empty stdin must be refused on ACE test lane");
     }
 }

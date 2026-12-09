@@ -1048,7 +1048,7 @@ fn plan730_golden_upload_lowering_matrix() {
     let name = "http_upload";
     let src = std::fs::read_to_string(full.join(format!("{name}.at"))).expect("case .at");
     let mut rcode =
-        auto_lang::trans::rust::transpile_rust_with_source_dir(&full, name, &src).expect("transpile");
+        auto_generation_core::rust_backend::transpile_rust_with_source_dir(&full, name, &src).expect("transpile");
     let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
     let expected =
         std::fs::read_to_string(full.join(format!("{name}.expected.rs"))).unwrap_or_default();
@@ -1071,7 +1071,7 @@ fn sync_caller(req UploadRequest) UploadReceipt {
     return http.upload_error(500, "unreachable")
 }
 "#;
-    let err = match auto_lang::trans::rust::transpile_rust("plan730_sync_probe", src) {
+    let err = match auto_generation_core::rust_backend::transpile_rust("plan730_sync_probe", src) {
         Err(e) => e,
         Ok(_) => panic!("sync ctx upload_receive must be diagnosed, not emitted"),
     };
@@ -1095,7 +1095,7 @@ fn main() {
 }
 "#;
     let mut rcode =
-        auto_lang::trans::rust::transpile_rust("plan730_type_probe", src).expect("transpile");
+        auto_generation_core::rust_backend::transpile_rust("plan730_type_probe", src).expect("transpile");
     let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
     assert!(rs.contains("-> a2r_std::http::UploadReceipt"), "{rs}");
     assert!(rs.contains("req: a2r_std::http::UploadRequest"), "{rs}");

@@ -562,12 +562,15 @@ fn escape_auto_str(s: &str) -> String {
     out
 }
 
-fn build_prelude(bindings: &[(String, TemplateValue)]) -> Result<(String, String), TemplateError> {
+fn build_prelude(
+    bindings: &[(String, TemplateValue)],
+) -> Result<(String, String, HashSet<String>), TemplateError> {
     if bindings.is_empty() {
-        return Ok((String::new(), String::new()));
+        return Ok((String::new(), String::new(), HashSet::new()));
     }
     let mut builder = SchemaBuilder::new();
     let mut lowered: Vec<(&str, TplType, &TemplateValue)> = Vec::with_capacity(bindings.len());
+    let mut bool_bindings = HashSet::new();
     let mut seen = HashSet::new();
     for (name, val) in bindings {
         validate_ident(name, "binding")?;
@@ -579,6 +582,9 @@ fn build_prelude(bindings: &[(String, TemplateValue)]) -> Result<(String, String
             ));
         }
         let ty = builder.infer_value(val, name)?;
+        if ty == TplType::Bool {
+            bool_bindings.insert(name.clone());
+        }
         lowered.push((name.as_str(), ty, val));
     }
 
@@ -592,7 +598,7 @@ fn build_prelude(bindings: &[(String, TemplateValue)]) -> Result<(String, String
     for helper in &builder.helpers {
         types_and_helpers.push_str(helper);
     }
-    Ok((types_and_helpers, stmts))
+    Ok((types_and_helpers, stmts, bool_bindings))
 }
 
 // ---------------------------------------------------------------------------
@@ -728,17 +734,102 @@ fn parse_text_line(line: &str, note: char) -> Result<Vec<LinePart>, TemplateErro
     Ok(parts)
 }
 
-fn flip_template(template: &str, note: char) -> Result<String, TemplateError> {
+fn is_ascii_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes().enumerate().all(|(k, b)| {
+            if k == 0 {
+                b.is_ascii_alphabetic() || b == b'_'
+            } else {
+                b.is_ascii_alphanumeric() || b == b'_'
+            }
+        })
+}
+
+fn parse_indexed_for_line(code_line: &str) -> Option<(String, String, String)> {
+    let trimmed = code_line.trim();
+    let rest = trimmed.strip_prefix("for ")?.strip_suffix('{')?.trim();
+    let (vars_part, iter_part) = rest.split_once(" in ")?;
+    let (idx_raw, val_raw) = vars_part.split_once(',')?;
+    let idx = idx_raw.trim();
+    let val = val_raw.trim();
+    let iter = iter_part.trim();
+    if is_ascii_ident(idx) && is_ascii_ident(val) && !iter.is_empty() {
+        Some((idx.to_string(), val.to_string(), iter.to_string()))
+    } else {
+        None
+    }
+}
+
+fn count_braces_outside_strings(line: &str) -> (usize, usize) {
+    let mut opens = 0usize;
+    let mut closes = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in line.chars() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '{' => opens += 1,
+            '}' => closes += 1,
+            _ => {}
+        }
+    }
+    (opens, closes)
+}
+
+fn format_tpl_expr(expr: &str, bool_bindings: &HashSet<String>, used_bool: &mut bool) -> String {
+    if bool_bindings.contains(expr.trim()) {
+        *used_bool = true;
+        format!("__tpl_bool({})", expr.trim())
+    } else {
+        expr.to_string()
+    }
+}
+
+fn flip_template(
+    template: &str,
+    note: char,
+    bool_bindings: &HashSet<String>,
+) -> Result<(String, bool), TemplateError> {
     let normalized = template.replace("\r\n", "\n");
     if normalized.is_empty() {
-        return Ok(String::new());
+        return Ok((String::new(), false));
     }
     let code_prefix = format!("{note} ");
     let mut out = String::new();
+    let mut used_bool = false;
+    let mut depth = 0usize;
+    let mut indexed_loops: Vec<(usize, String)> = Vec::new();
 
     for line in normalized.lines() {
         let trimmed = line.trim_start();
         if let Some(code_line) = trimmed.strip_prefix(&code_prefix) {
+            if let Some((idx, val, iter)) = parse_indexed_for_line(code_line) {
+                indexed_loops.push((depth, idx.clone()));
+                out.push_str(&format!("var {idx} = 0\nfor {val} in {iter} {{\n"));
+                depth += 1;
+                continue;
+            }
+            let code_trimmed = code_line.trim_start();
+            let (opens, closes) = count_braces_outside_strings(code_line);
+            if code_trimmed.starts_with('}') && depth > 0 {
+                if let Some((loop_depth, _)) = indexed_loops.last() {
+                    if *loop_depth == depth - 1 && opens == 0 {
+                        let (_, idx) = indexed_loops.pop().unwrap();
+                        out.push_str(&format!("{idx} = {idx} + 1\n"));
+                    }
+                }
+            }
+            depth = depth.saturating_add(opens).saturating_sub(closes);
             out.push_str(code_line);
             out.push('\n');
             continue;
@@ -754,7 +845,8 @@ fn flip_template(template: &str, note: char) -> Result<String, TemplateError> {
                     out.push_str(&format!("print({})\n", escape_auto_str(s)));
                 }
                 LinePart::Expr(expr) => {
-                    out.push_str(&format!("print(__fstr({expr}))\n"));
+                    let rendered = format_tpl_expr(expr, bool_bindings, &mut used_bool);
+                    out.push_str(&format!("print(__fstr({rendered}))\n"));
                 }
             }
         } else {
@@ -762,13 +854,13 @@ fn flip_template(template: &str, note: char) -> Result<String, TemplateError> {
                 .iter()
                 .map(|p| match p {
                     LinePart::Literal(s) => escape_auto_str(s),
-                    LinePart::Expr(expr) => expr.clone(),
+                    LinePart::Expr(expr) => format_tpl_expr(expr, bool_bindings, &mut used_bool),
                 })
                 .collect();
             out.push_str(&format!("print(__fstr({}))\n", args.join(", ")));
         }
     }
-    Ok(out)
+    Ok((out, used_bool))
 }
 
 // ---------------------------------------------------------------------------
@@ -864,8 +956,14 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, TemplateError> {
 
 /// Render a template with ACE AV and return the captured output + receipt.
 pub fn eval_template(request: &TemplateRequest<'_>) -> Result<TemplateReport, TemplateError> {
-    let (types, stmts) = build_prelude(&request.bindings)?;
-    let body = flip_template(request.template, request.note)?;
+    let (mut types, stmts, bool_bindings) = build_prelude(&request.bindings)?;
+    let (body, used_bool) = flip_template(request.template, request.note, &bool_bindings)?;
+
+    if used_bool {
+        types.push_str(
+            "fn __tpl_bool(b bool) str {\n    if b {\n        return \"true\"\n    }\n    return \"false\"\n}\n",
+        );
+    }
 
     if body.is_empty() && types.is_empty() && stmts.is_empty() {
         return Ok(TemplateReport {
@@ -1039,5 +1137,20 @@ $ }";
 
         let bad_syntax = eval_template(&TemplateRequest::new("$ for ( {")).unwrap_err();
         assert_ne!(bad_syntax.code, "");
+    }
+
+    #[test]
+    fn renders_bool_interpolation_and_indexed_for() {
+        let req = TemplateRequest::new(
+            "ready=$is_ready\n$ if is_ready {\nON\n$ }\n$ for i, v in values {\n[$i]=$v\n$ }",
+        )
+        .with_binding("is_ready", TemplateValue::Bool(true))
+        .with_binding(
+            "values",
+            TemplateValue::List(vec![TemplateValue::Int(10), TemplateValue::Int(20)]),
+        );
+        let rep = eval_template(&req).expect("bool and indexed for");
+        assert_eq!(rep.output, "ready=true\nON\n[0]=10\n[1]=20\n");
+        assert_eq!(rep.legacy_dispatches, 0);
     }
 }

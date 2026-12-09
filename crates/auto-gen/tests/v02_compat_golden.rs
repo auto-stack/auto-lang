@@ -219,8 +219,8 @@ fn builder_output_name_golden() {
     assert_tree_matches_golden("builder_output_name", tmp.path());
 }
 
-/// AutoFile data with `let` statements: render error is COLLECTED in the
-/// report (batch semantics), no output file is written.
+/// PLAN-1315: AutoFile data with `let` statements missing template variables:
+/// ACE bind error is COLLECTED in the report (batch semantics), no output file is written.
 #[test]
 fn autofile_let_error_reported() {
     let tmp = tempfile::tempdir().unwrap();
@@ -234,7 +234,7 @@ fn autofile_let_error_reported() {
     assert_eq!(report.errors.len(), 1);
     let msg = format!("{}", report.errors[0]);
     assert!(
-        msg.contains("Undefined variable: name"),
+        msg.contains("source.undefined") && msg.contains("name"),
         "unexpected error: {msg}"
     );
     assert!(
@@ -243,19 +243,40 @@ fn autofile_let_error_reported() {
     );
 }
 
-/// AutoCode data in atom syntax hits the same scope-mismatch arm.
+/// PLAN-1315: pure-AST `AtomReader` now binds top-level `Pair` syntax
+/// (`name: "x"`, `version: 2`) into `Atom::Obj`, so matching templates succeed;
+/// missing keys still fail per-template with `source.undefined` and write 0 files.
 #[test]
 fn autocode_atom_error_reported() {
     let tmp = tempfile::tempdir().unwrap();
-    let report = run_case(
+    let mut gen = CodeGenerator::new(GeneratorConfig {
+        output_dir: tmp.path().to_path_buf(),
+        ..Default::default()
+    });
+    let report = gen
+        .generate(&GenerationSpec {
+            data_source: DataSource::AutoCode("name: \"x\"\nversion: 2\n".to_string()),
+            templates: vec![tpl("hello.txt.at")],
+            lib_files: vec![],
+            lib_paths: vec![],
+        })
+        .unwrap_or_else(|e| panic!("generate returned top-level error: {e}"));
+    assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
+    assert_eq!(report.files_generated.len(), 1);
+    let rendered = fs::read_to_string(tmp.path().join("hello.txt")).unwrap();
+    assert_eq!(rendered, "Hello, x!\nV: 2");
+
+    let tmp_err = tempfile::tempdir().unwrap();
+    let err_report = run_case(
         "autocode_atom_error",
-        tmp.path(),
-        DataSource::AutoCode("name: \"x\"\nversion: 2\n".to_string()),
+        tmp_err.path(),
+        DataSource::AutoCode("other: \"x\"\n".to_string()),
         vec![tpl("hello.txt.at")],
     );
-    assert!(report.files_generated.is_empty());
-    assert_eq!(report.errors.len(), 1);
-    assert!(format!("{}", report.errors[0]).contains("Undefined variable"));
+    assert!(err_report.files_generated.is_empty());
+    assert_eq!(err_report.errors.len(), 1);
+    let msg = format!("{}", err_report.errors[0]);
+    assert!(msg.contains("source.undefined"), "unexpected error: {msg}");
 }
 
 /// A missing data file is a TOP-LEVEL error (stage boundary: load failures
@@ -305,8 +326,7 @@ fn missing_template_error_in_report() {
     );
 }
 
-/// fstr_note quirk: with `fstr_note: '@'` the shared-interpreter render keeps
-/// the default note, so `@name` stays literal in the output bytes.
+/// PLAN-1315: ACE template honors `fstr_note: '@'`, interpolating `@name`.
 #[test]
 fn fstr_note_shared_interp_quirk() {
     let tmp = tempfile::tempdir().unwrap();
@@ -344,7 +364,7 @@ fn lib_files_definitions_invisible_to_templates() {
     assert_eq!(report.errors.len(), 1);
     let msg = format!("{}", report.errors[0]);
     assert!(
-        msg.contains("Undefined variable: greet"),
+        msg.contains("source.undefined") && msg.contains("greet"),
         "expected the lib function to be invisible to the template, got: {msg}"
     );
 }
@@ -513,6 +533,6 @@ fn cli_failing_lookup_exit1() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stdout.contains("Generated 0 files"), "stdout: {stdout}");
     assert!(stderr.contains("Errors occurred"), "stderr: {stderr}");
-    assert!(stderr.contains("Undefined variable"), "stderr: {stderr}");
+    assert!(stderr.contains("source.undefined"), "stderr: {stderr}");
     assert!(fs::read_dir(tmp.path()).unwrap().count() == 0);
 }

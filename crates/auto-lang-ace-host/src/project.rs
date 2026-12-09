@@ -328,7 +328,17 @@ fn execute_project(request: &AceProjectRequest<'_>) -> AceProjectReport {
         ));
     }
 
-    // Entry leg.
+    // Entry leg (`entry_def_id: ""` skips entry execution for test-only runs).
+    if request.entry_def_id.is_empty() {
+        return finish(
+            AceProjectOutcome::Success {
+                value: auto_lang_core::AceValue::Unit,
+                steps: 0,
+            },
+            tests,
+            0,
+        );
+    }
     if cancelled() {
         return finish(AceProjectOutcome::Cancelled, tests, 0);
     }
