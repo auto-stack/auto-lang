@@ -1143,21 +1143,7 @@ pub fn shim_test_run_a2r_dir(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VME
 // Plan 349 step7's async HTTP)
 // ============================================================================
 
-/// Plan 349 table consolidation: payload shape for the unified async result
-/// table. Each variant corresponds to a former specialized table.
-pub enum AsyncResult {
-    /// Body string (former ASYNC_HTTP_RESULTS / ASYNC_IO_RESULTS).
-    Body(String),
-    /// Structured HTTP response (former ASYNC_HTTP_RESULTS_HANDLE).
-    Structured {
-        status: u16,
-        headers: Vec<(String, String)>,
-        body: Vec<u8>,
-    },
-    /// Auth-bearing HTTP response (former ASYNC_HTTP_RESULTS_AUTH).
-    /// status is i32 to match LAST_HTTP_STATUS.
-    Auth { status: i32, body: String },
-}
+pub use crate::host_runtime::async_http::AsyncResult;
 
 /// Plan 394 Phase C: extract future ids from a stack list (array literal → ListData<Value>).
 fn pop_future_ids_from_list(task: &mut AutoTask, vm: &AutoVM) -> Result<Vec<u32>, VMError> {

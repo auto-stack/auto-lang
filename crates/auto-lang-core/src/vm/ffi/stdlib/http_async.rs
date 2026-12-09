@@ -464,46 +464,8 @@ pub(crate) fn spawn_async_http_handle(
 // （ok=true 时 body=响应体；否则 body=错误文案）——回填段 JSON.parse 一次
 // 取全部语义，空体/失败可区分。
 
-/// 一条已完成的异步消息桥请求（派生线程 → 渲染层订阅泵）。
-pub struct HttpMsgDone {
-    /// 目标 store 名（IcedMessage.widget；空 = 根 handler）。
-    pub widget: String,
-    /// 已编码回填事件串：`{handler}\u{1F}s\u{1F}{json}`（PLAN-765 T-02 起
-    /// 入队侧单缓冲预编码——事件前缀与 JSON 转义体写进同一块按容量预留的
-    /// 缓冲，渲染层泵零拷贝直投 IcedMessage.event）。JSON 形如
-    /// `{"ok":bool,"status":u16,"body":str}`。
-    pub event: String,
-}
-
-impl HttpMsgDone {
-    /// 拆出 (handler 名, JSON 载荷)——首个 `\u{1F}` 段前 = handler 名。
-    pub fn split_event(&self) -> (&str, &str) {
-        match self.event.split_once('\u{1F}') {
-            Some((name, rest)) => (name, rest.strip_prefix("s\u{1F}").unwrap_or(rest)),
-            None => (self.event.as_str(), ""),
-        }
-    }
-}
-
-fn http_msg_queue() -> &'static std::sync::Mutex<std::collections::VecDeque<HttpMsgDone>> {
-    static Q: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<HttpMsgDone>>> =
-        std::sync::OnceLock::new();
-    Q.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::new()))
-}
-
-/// 渲染层泵取一条已完成的回填消息（非阻塞；一次 update 一条，防 handler
-/// 重入——对齐 poll_shell_events 语义）。
-pub fn http_msg_poll_one() -> Option<HttpMsgDone> {
-    http_msg_queue().lock().ok().and_then(|mut q| q.pop_front())
-}
-
-/// 仅供测试：清空队列（生产面渲染层是唯一消费者）。
-// PLAN-814: 跨 crate 测试支持面（上层测试引用）
-pub fn http_msg_queue_clear() {
-    if let Ok(mut q) = http_msg_queue().lock() {
-        q.clear();
-    }
-}
+use crate::host_runtime::async_http::http_msg_queue;
+pub use crate::host_runtime::async_http::{http_msg_poll_one, http_msg_queue_clear, HttpMsgDone};
 
 /// 消息桥 GET：复用 plain-handle 族同款 send 汇聚路径（默认 query 注入 +
 /// 相对 URL 基址展开 + 默认 header 快照），完成即推队列。PLAN-705 T-03:

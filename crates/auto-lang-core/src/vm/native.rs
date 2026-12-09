@@ -3106,18 +3106,7 @@ pub fn shim_sha2_drop(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
 // stubs; open_url really opens the OS browser. copy_text is routed by the
 // codegen to auto.clipboard.set_text (Plan 418) and has no shim here.
 
-/// PLAN-095 T-04: `ui.focus(target_key)` 请求槽（进程级，renderer update
-/// 轮询消费）。native 无 bridge 状态写面——经全局槽递交，命中/缺失结果由
-/// renderer 落 `__focus_result` 状态（"ok" / "miss:<key>"）可观察。
-pub static UI_FOCUS_REQUEST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// renderer 侧取走一次聚焦请求（take 语义，防重复消费）。
-pub fn take_ui_focus_request() -> Option<String> {
-    UI_FOCUS_REQUEST
-        .lock()
-        .ok()
-        .and_then(|mut slot| slot.take())
-}
+pub use crate::host_runtime::ui_focus::{take_ui_focus_request, UI_FOCUS_REQUEST};
 
 // Plan 240: File I/O opaque shims
 

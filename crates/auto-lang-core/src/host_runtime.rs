@@ -1,7 +1,10 @@
-//! VM-free host runtime utilities, capabilities, and shims extracted from `vm/` (PLAN-1314).
+//! VM-free host runtime utilities, capabilities, and shims extracted from `vm/` (PLAN-1314 / PLAN-1316).
+pub mod async_http;
+pub mod autodown_engine;
 pub mod backend_abi;
 pub mod budget_policy;
 pub mod c_ffi_manifest;
+pub mod dep_track;
 pub mod exit_audit;
 pub mod host_bridge;
 pub mod host_capabilities;
@@ -10,7 +13,9 @@ pub mod http_service_messages;
 pub mod http_shims;
 pub mod native_intrinsics;
 pub mod request_context;
+pub mod shell_bridge;
 pub mod shell_shims;
 pub mod storage;
 pub mod time_shims;
 pub mod ui_console;
+pub mod ui_focus;
