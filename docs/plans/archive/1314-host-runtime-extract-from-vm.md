@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1314
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: 从 vm/ 与 trans/ 中剥离共享宿主运行时与 ACE lowering（Track 1）
 author: [Antigravity]
 created_at: 2026-12-09
@@ -9,11 +9,11 @@ depends_on: [PLAN-1277]
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
-new_spec_components: []
+new_spec_components: [host_runtime, s2s]
 touched_goals: [GOAL-002, GOAL-008]
 
-affects: [auto-lang-core, auto-man, auto-web, auto-ui, auto-shell]
-current_step: 0
+affects: [auto-lang-core, auto-man, auto-web, auto-ui, auto-os, auto-shell, auto-musk]
+current_step: 5
 total_steps: 5
 ---
 
@@ -72,15 +72,26 @@ total_steps: 5
 
 ## 执行步骤
 
-- [ ] T-01 · work · 梳理并创建中立模块树，迁移 `budget_policy`、`host_capabilities`、`ui_console`、`backend_abi`、`host_bridge` 及 `http_server`/shim 等非 VM 代码。
-- [ ] T-02 · work · 将 `trans::auto_s2s` 与 `SourceMapEntry`/`source_line_for_output` 迁出 `trans/`。
-- [ ] T-03 · work · 抽离 `stdlib_assembly` 与 `auto-man/cmd_stdlib.rs` 所需的纯元数据（脱离 `AutoVM` 执行类型）。
-- [ ] T-04 · work · 切换 `auto-man`、`auto-web`、`auto-ui`（含 `ui_gen/rust.rs`、`shell-pack`）、`auto-os`、`auto-shell`、`auto-lang-ace-host` 引用路径。
-- [ ] T-05 · review/merge · 全 6 仓离线检查与测试验证，独立复审并合入。
+- [x] T-01 · work · 梳理并创建中立模块树 `crates/auto-lang-core/src/host_runtime/`（15 个子模块：从 `vm/` 迁入 `backend_abi`、`budget_policy`、`ui_console`、`host_bridge`、`host_capabilities`、`request_context`、`http_service_{launch,messages}`、`exit_audit`、`storage`，并新建 `c_ffi_manifest`、`http_shims`、`native_intrinsics`、`shell_shims`、`time_shims`），迁移窗口期内在 `vm/` 保留薄兼容转发。
+- [x] T-02 · work · 将 `trans::auto_s2s`、`trans::emit`、`trans::py_known`、`trans::s2s_rules` 及 `SourceMapEntry` 迁入 `crates/auto-lang-core/src/s2s/`（零 `crate::vm`/`crate::trans` 引用），并在 `trans` 保留薄兼容转发。
+- [x] T-03 · work · 边界核定：`stdlib_assembly` 的 VM 绑定校验器、`vm/ffi/http_*` 的 `AutoVM`/`AutoTask` shim、`auto-man/cmd_stdlib.rs` 的 `BIGVM_NATIVES` 注册面与 `auto-web/src/lib.rs` 的 `vm::*` 兼容再导出均直接耦合 `AutoVM`/`VirtualFlash`/`Codegen` 执行态类型，按作用域留在旧引擎随 `PLAN-1315`/`1316`/`1317` 整批退役；`auto-lang-core/src/a2r_std.rs`、`test_cases/a2r.rs`、`bare_native_intrinsics_parity_with_host_runtime` 及非 VM 元数据/manifest 路径已全部切入 `host_runtime`。
+- [x] T-04 · work · 切换 7 仓引用路径并保持 `Cargo.lock` 洁净：`auto-lang`（`auto-lang-core`、`auto-lang`、`auto-lang-ace-host/tests/p977_reverse_s2s.rs`、`auto-playground/src/routes/{notebook,trans}.rs`）、`auto-man`（5 文件）、`auto-web`（3 文件）、`auto-ui`（47 文件含 `ui_gen/rust.rs` 生成模板与 `shell-pack`）、`auto-os`（`host/desktop/src/health.rs`）、`auto-shell`（`ash-server/src/backend.rs`）、`auto-musk`（`extern_impl.rs`、`tests/canvas_studio_contract.rs`）。
+- [x] T-05 · review/merge · 全 7 仓离线验证、独立复审、`--ff-only` 合入、9 个 worktree 安全清理与归档完成。
 
 ## 复审记录
 
 - 2026-12-09：stage: drafting，自 PLAN-1277 Track 1 拆出建档。
+- 2026-12-09（review → merged → archived）：
+  - **边界零残留校验**：`rg -n "crate::(vm|trans)\b"` 扫描 `host_runtime*`、`s2s*`、`a2r_std.rs` 返回 0 匹配；`auto-ui/crates` 已无已迁符号残余引用。
+  - **验证汇总**：
+    - `auto-lang`（合入提交 `fba92a66c3453ea62fbb816a738a35d1ca9c7c28`）：`auto-lang-core --lib host_runtime`（7 passed）、`s2s`（12 passed）、`bare_native_intrinsics_parity_with_host_runtime`（1 passed）、`auto-lang-ace-host --test p977_reverse_s2s`（3 passed）、`auto-lang --lib --tests`（79+4+2+1=86 passed, 0 failed）、`cargo check --offline -p auto-playground`（exit 0）、`cargo t http stdlib ffi`（`PASS`, executed=230, `gate_passed: true`, wall=46.76s）。
+    - `auto-man`（`d89abba9ced4187592375ee5fc94e50b23b0f1b6`）：`cargo check --offline --workspace` exit 0。
+    - `auto-web`（`aedf059206cfd490371be5c7c6ad11f00368709f`）：`cargo test --offline -p auto-web --lib image_pipeline_vm_http_tests`（1 passed）+ `cargo check --offline --workspace --tests` exit 0。
+    - `auto-ui`（`80276b08c00cff087de00e822597c6912bd82673`）：47 个文件切换；`cargo check --offline -p shell-pack -p auto-ui-dialect -p auto-ui-compiler -p auto-ui-runtime -p auto-ui-tools --tests` exit 0；`cargo test --offline -p shell-pack`（4 passed）；`cargo test --offline -p auto-ui-compiler --lib storage`（3 passed）。
+    - `auto-os`（`c181457367b76ef6ea1399ee9785019002c24b86`）：`cargo check --offline --workspace` exit 0。
+    - `auto-shell`（`a882ac59e3796a8836e9d569ee8e42303c096c31`）：`ash-gui/ash-server` `cargo check --offline` exit 0。
+    - `auto-musk`（`eaa712a8dcc193999041496f19f309dc13041d40`）：`musk` lib/bin 编译通过且 `cargo test --offline -p musk --test canvas_studio_contract vmhost`（3 passed）；工作区全 `--tests` 中 `parity_*` 集成测试存在与本次无关的既有主干漂移（`StartRunRequest`/`chat_runs` 字段）。
+  - **路径对账与清理**：7 仓 `--ff-only` 合入默认分支后，`wt-guard.ps1` 对全部 9 个 worktree（7 业务仓 + 只读 `auto-down`、`auto-ai`）均报告 `clean` 并安全移除，`plan-1314-dev` 7 分支删除，`D:/autostack/.wt/lang-1314` 与 `D:/autostack/plan-artifacts/plan-1314`（files=0, bytes=0）整目录删除。
 
 ## 待澄清事项
 
