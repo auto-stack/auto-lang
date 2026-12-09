@@ -47,31 +47,19 @@ pub fn shim_env_track() -> String {
 /// storage.get(key) → stored value, or "" if absent (mirrors JS localStorage).
 #[auto_macros::rust_fn("Storage.get")]
 pub fn shim_storage_get(key: String) -> String {
-    storage_load();
-    super::STORAGE_MAP
-        .lock()
-        .unwrap()
-        .get(&key)
-        .cloned()
-        .unwrap_or_default()
+    crate::host_runtime::storage::shim_storage_get(key)
 }
 
 /// storage.set(key, value) → persists (file-backed; see Plan 438 M2 note).
 #[auto_macros::rust_fn("Storage.set")]
 pub fn shim_storage_set(key: String, value: String) {
-    storage_load();
-    storage_mark_dirty(&key);
-    super::STORAGE_MAP.lock().unwrap().insert(key, value);
-    storage_persist();
+    crate::host_runtime::storage::shim_storage_set(key, value);
 }
 
 /// storage.remove(key) → drops the entry.
 #[auto_macros::rust_fn("Storage.remove")]
 pub fn shim_storage_remove(key: String) {
-    storage_load();
-    super::STORAGE_MAP.lock().unwrap().remove(&key);
-    storage_mark_dirty(&key);
-    storage_persist();
+    crate::host_runtime::storage::shim_storage_remove(key);
 }
 
 /// Get the local data directory (e.g. ~/.local/share on Unix, %APPDATA% on Windows)
@@ -104,37 +92,27 @@ pub fn shim_env_home_dir() -> String {
 /// attachments/872/binding-table.md 族四）。
 #[auto_macros::rust_fn("Time.now_ms")]
 pub fn shim_time_now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    crate::host_runtime::time_shims::shim_time_now_ms()
 }
 
 /// Get current time in seconds since Unix epoch（生效实现=本纯 shim，id 1201，
 /// unwrap/时钟不可用 panic；nv `unwrap_or(0)` 版被覆盖——PLAN-872 族四同上）。
 #[auto_macros::rust_fn("Time.now_sec")]
 pub fn shim_time_now_sec() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
+    crate::host_runtime::time_shims::shim_time_now_sec()
 }
 
 /// Sleep for specified milliseconds
 #[auto_macros::rust_fn("Time.sleep_ms")]
 pub fn shim_time_sleep_ms(ms: i32) {
-    std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    crate::host_runtime::time_shims::shim_time_sleep_ms(ms);
 }
 
 /// Get current timestamp as a string (seconds since epoch)（生效实现=本纯
 /// shim，id 1205，unwrap 语义同上——PLAN-872 族四）。
 #[auto_macros::rust_fn("Time.now")]
 pub fn shim_time_now() -> String {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        .to_string()
+    crate::host_runtime::time_shims::shim_time_now()
 }
 
 /// Plan 394 Phase A fixture: `test.delay_async(ms) -> Future` (External).

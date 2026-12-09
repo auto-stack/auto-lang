@@ -14,11 +14,11 @@
 
 use crate::ast::{Arg, Args, Call, Code, Expr, Stmt, Type, UseKind};
 use crate::error::AutoResult;
-use crate::trans::py_known::{expr_is_py, PyKnowledge};
+use crate::s2s::py_known::{expr_is_py, PyKnowledge};
 
 /// A1/A2 + B1/B2/B3/B4 规则（一条 transform，链式注册于 builtin_rules）。
 pub fn rule_ab_family(code: &mut Code) -> AutoResult<bool> {
-    let k = crate::trans::py_known::analyze(code);
+    let k = crate::s2s::py_known::analyze(code);
     let mut changed = false;
     for stmt in code.stmts.iter_mut() {
         if let Stmt::Fn(f) = stmt {
@@ -226,7 +226,7 @@ fn mk_call(name: &str, args: Vec<Arg>) -> Expr {
 
 /// Plan 560 T06: B5 切片族 + B6 len + A5 闭包包裹 + D7 句柄 print。
 pub fn rule_b5_b6_a5_d7(code: &mut Code) -> AutoResult<bool> {
-    let k = crate::trans::py_known::analyze(code);
+    let k = crate::s2s::py_known::analyze(code);
     let mut changed = false;
     for stmt in code.stmts.iter_mut() {
         if let Stmt::Fn(f) = stmt {
@@ -441,7 +441,7 @@ fn build_slice_call(start: Expr, end: Expr, step: Option<Expr>) -> Expr {
 /// `!`/`&&`/`||` 操作数）→ py_truthy 包裹（GIL bool——多元素张量按
 /// Python 抛；Auto 值真值语义零打扰）。
 pub fn rule_c34_truthy(code: &mut Code) -> AutoResult<bool> {
-    let k = crate::trans::py_known::analyze(code);
+    let k = crate::s2s::py_known::analyze(code);
     let mut changed = false;
     for stmt in code.stmts.iter_mut() {
         if let Stmt::Fn(f) = stmt {

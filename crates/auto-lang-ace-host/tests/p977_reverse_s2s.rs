@@ -1,6 +1,6 @@
 //! PLAN-977 B-REVERSE-V: s2s 改写源在 ACE 公开前门上的真实执行证据。
 //!
-//! 链：Auto 源 → `auto_lang_core::trans::auto_s2s::lower_source_for_ace`
+//! 链：Auto 源 → `auto_lang_core::s2s::auto_s2s::lower_source_for_ace`
 //! （规则重写 + ACE 规范形 + 行级 source map）→ `auto_lang_core::run_ace`
 //! （ACE AV 执行器 = M2 唯一执行器）→ 独立手算值。
 //!
@@ -14,8 +14,8 @@
 
 use std::time::Instant;
 
-use auto_lang_core::trans::auto_s2s::{lower_source, lower_source_for_ace};
-use auto_lang_core::trans::emit::source_line_for_output;
+use auto_lang_core::s2s::auto_s2s::{lower_source, lower_source_for_ace};
+use auto_lang_core::s2s::emit::source_line_for_output;
 use auto_lang_core::{
     run_ace, run_ace_named, AceEngineChoice, AceOutcome, AceRequest, AceRunReport, AceValue,
 };

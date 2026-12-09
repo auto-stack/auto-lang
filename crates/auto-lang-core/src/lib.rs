@@ -115,6 +115,8 @@ pub mod stdlib_assembly;
 pub mod target;
 pub mod test_cases;
 pub mod test_runner;
+pub mod host_runtime;
+pub mod s2s;
 pub mod trans;
 pub mod util;
 pub mod vm;
@@ -245,7 +247,7 @@ pub async fn execute_autovm_with_deadline_and_input(
     let code: &str = if path.map(|p| p.ends_with(".as")).unwrap_or(false)
         && !code.lines().any(|l| l.trim_start().starts_with("#[rust]"))
     {
-        _lowered_owned = crate::trans::auto_s2s::lower_source(code)?;
+        _lowered_owned = crate::s2s::auto_s2s::lower_source(code)?;
         &_lowered_owned
     } else {
         code

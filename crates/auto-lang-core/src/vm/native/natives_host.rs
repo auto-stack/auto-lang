@@ -490,61 +490,7 @@ pub fn shim_code_editor_ape_action(task: &mut AutoTask, vm: &AutoVM) -> Result<(
 }
 
 /// Native fallback for `code_editor_ape_diff` when no host APE provider is bound.
-pub(crate) fn fallback_native_ape_diff(
-    path_a: &str,
-    path_b: &str,
-    ctx: usize,
-    hide_unimportant: bool,
-) -> String {
-    use auto_text_core::diff::envelope::{diff_files_envelope_ext, DiffExtOptions};
-    use std::path::Path;
-
-    let ctx = if ctx == 0 { 3 } else { ctx };
-    let err_json = |msg: &str| {
-        serde_json::json!({
-            "hunks": [],
-            "rows": [],
-            "adds": 0,
-            "dels": 0,
-            "important_adds": 0,
-            "important_dels": 0,
-            "unimportant_hunks": 0,
-            "truncated": false,
-            "degraded": false,
-            "err": msg,
-            "active_provider": "",
-            "active_filter": "",
-            "ape_notice": serde_json::Value::Null,
-        })
-        .to_string()
-    };
-    if !Path::new(path_a).is_file() {
-        return err_json(&format!("文件不存在: {path_a}"));
-    }
-    if !Path::new(path_b).is_file() {
-        return err_json(&format!("文件不存在: {path_b}"));
-    }
-    match (
-        std::fs::read_to_string(path_a),
-        std::fs::read_to_string(path_b),
-    ) {
-        (Ok(a), Ok(b)) => {
-            let env = diff_files_envelope_ext(
-                &a,
-                &b,
-                &DiffExtOptions {
-                    ctx,
-                    hide_unimportant,
-                    ..Default::default()
-                },
-            );
-            let mut body = env.trim_end_matches('}').to_string();
-            body.push_str(",\"active_provider\":\"\",\"active_filter\":\"\",\"ape_notice\":null}");
-            body
-        }
-        (Err(e), _) | (_, Err(e)) => err_json(&format!("读取失败: {e}")),
-    }
-}
+pub(crate) use crate::host_runtime::host_capabilities::fallback_native_ape_diff;
 
 /// `code_editor_ape_diff_catalog() -> String` — PLAN-1239 authorized `diff.provider/v1` and `diff.filter/v1` catalog JSON.
 pub fn shim_code_editor_ape_diff_catalog(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {

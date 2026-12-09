@@ -2258,8 +2258,7 @@ fn extract_path(s: String) -> String {
 // Net Functions (ID 2100-2199)
 // ============================================================================
 
-/// Global handle counter for net resources
-pub(crate) static NET_HANDLE_COUNTER: AtomicU64 = AtomicU64::new(1);
+pub(crate) use crate::host_runtime::http_shims::NET_HANDLE_COUNTER;
 
 /// Plan 312: Global HTTP route table — (method, path_pattern) → fn_name.
 /// Populated at VM startup from CompiledPackage.api_routes, consulted by
@@ -2320,11 +2319,7 @@ thread_local! {
 // HTTP Functions (ID 2200-2299)
 // ============================================================================
 
-// HTTP Response data stored in thread-local
-thread_local! {
-    static HTTP_RESPONSES: std::cell::RefCell<std::collections::HashMap<u64, HttpResponseData>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
+pub(crate) use crate::host_runtime::http_shims::{HttpResponseData, HTTP_RESPONSES};
 
 // PLAN-707 T-04：旧 thread-local HTTP_STREAMS（reqwest::blocking Response
 // 表）退役——外部流统一迁入全局 `http_stream::STREAMS` 资源表（异步生产、
@@ -2362,45 +2357,20 @@ pub struct AsyncStreamHandle {
 // key = stream_id（从 NET_HANDLE_COUNTER 分配，全局唯一，故 HTTP 流与 IO 流合表无冲突）。
 // 用 Mutex<HashMap> 而非 thread_local，因为 tokio::spawn 的 future 与 VM
 // task 可能在不同异步上下文（虽同线程，但 Mutex 更稳妥）。
+pub use crate::host_runtime::http_shims::MIDDLEWARE_CHAIN;
 lazy_static::lazy_static! {
     pub(crate) static ref ASYNC_STREAMS: std::sync::Mutex<std::collections::HashMap<u64, Arc<AsyncStreamHandle>>> =
         std::sync::Mutex::new(std::collections::HashMap::new());
     // Plan 352: Session storage (in-memory, process-lifetime).
     pub(crate) static ref SESSIONS: std::sync::Mutex<std::collections::HashMap<String, String>> =
         std::sync::Mutex::new(std::collections::HashMap::new());
-    // Plan 352: Middleware chain — list of VM fn addresses to execute before handler.
-    pub static ref MIDDLEWARE_CHAIN: std::sync::Mutex<Vec<String>> =
-        std::sync::Mutex::new(Vec::new());
     // Plan 352: Template engine — compiled templates (name → template string).
     pub(crate) static ref TEMPLATES: std::sync::Mutex<std::collections::HashMap<String, String>> =
         std::sync::Mutex::new(std::collections::HashMap::new());
 }
 
-/// Plan 341: 分配一个新的异步流 id。
-pub fn alloc_async_id() -> u64 {
-    NET_HANDLE_COUNTER.fetch_add(1, Ordering::SeqCst)
-}
-
-/// PLAN-698 T-02/SD-02: VM 侧进程内 SSE 事件总线——生成 Axum 工程
-/// events.rs 模板（api_gen::generate_events_rs）的运行面镜像：同款
-/// `broadcast::channel(256)`，发送失败（无订阅者）忽略。
-pub(crate) static EVENT_BUS: std::sync::LazyLock<tokio::sync::broadcast::Sender<String>> =
-    std::sync::LazyLock::new(|| {
-        let (tx, _rx) = tokio::sync::broadcast::channel(256);
-        tx
-    });
-
-/// 向 VM 事件总线广播一条 SSE 事件 JSON（http_server 的 POST publisher
-/// 臂调用；对齐生成侧 `crate::events::broadcast`）。
-pub fn bus_broadcast(json: String) {
-    let _ = EVENT_BUS.send(json);
-}
-
-/// 测试专用：领取一个总线订阅者（http_server publisher 臂单测收流用）。
-#[doc(hidden)]
-pub fn bus_subscribe_for_test() -> tokio::sync::broadcast::Receiver<String> {
-    EVENT_BUS.subscribe()
-}
+pub use crate::host_runtime::http_shims::{alloc_async_id, bus_broadcast, bus_subscribe_for_test};
+pub(crate) use crate::host_runtime::http_shims::EVENT_BUS;
 
 // Plan 195: RequestBuilder data storage
 #[derive(Debug, Clone)]
@@ -2428,14 +2398,6 @@ struct HttpRequestBuilderData {
     build_error: Option<String>,
 }
 
-/// HTTP Response data
-#[derive(Debug, Clone, Default)]
-struct HttpResponseData {
-    status: u16,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
-}
-
 /// Compatibility SDK entry: use the same explicit host as the language shim.
 /// Bind/host failures retain this legacy unit-return API's diagnostic behavior.
 pub fn run_http_server_blocking(vm: &AutoVM, addr: &str) {
@@ -2444,38 +2406,7 @@ pub fn run_http_server_blocking(vm: &AutoVM, addr: &str) {
     }
 }
 
-/// Plan 346 3c: server-side lookup of a pending response by handle. Lets the
-/// HTTP server serve a handler-returned Response object (status/headers/body,
-/// e.g. from `http.response.redirect(url, 302)` or `http.response()` +
-/// `response_status`) instead of JSON-encoding the raw handle integer.
-/// Returns None for ints that are not response handles.
-pub fn lookup_http_response(handle: u64) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> {
-    HTTP_RESPONSES.with(|r| {
-        r.borrow()
-            .get(&handle)
-            .map(|res| (res.status, res.headers.clone(), res.body.clone()))
-    })
-}
-
-/// Plan 442 C2: allocate + store a structured HTTP response and return its
-/// handle. The http_server's response-object path (`lookup_http_response`)
-/// recognizes the handle and writes status/headers/body directly, instead of
-/// JSON-encoding the raw handle. Mirrors `shim_http_response_redirect`'s
-/// allocation convention (NET_HANDLE_COUNTER + thread-local HTTP_RESPONSES).
-pub fn insert_http_response(status: u16, headers: Vec<(String, String)>, body: Vec<u8>) -> u64 {
-    let handle = NET_HANDLE_COUNTER.fetch_add(1, Ordering::SeqCst);
-    HTTP_RESPONSES.with(|r| {
-        r.borrow_mut().insert(
-            handle,
-            HttpResponseData {
-                status,
-                headers,
-                body,
-            },
-        );
-    });
-    handle
-}
+pub use crate::host_runtime::http_shims::{insert_http_response, lookup_http_response};
 
 // ============================================================================
 // Plan 352: Session management natives

@@ -12,8 +12,8 @@
 
 use crate::ast::Code;
 use crate::error::AutoResult;
-use crate::trans::emit::EmitDialect;
-use crate::trans::SourceMapEntry;
+use crate::s2s::emit::EmitDialect;
+use crate::s2s::SourceMapEntry;
 
 /// 一条 lowering 规则。设计 §3 边界目录按 `A1..F4` 编号键控。
 ///
@@ -35,24 +35,24 @@ pub fn builtin_rules() -> Vec<LoweringRule> {
         // kwargs→py_call）。链式序：后续 C/E 族规则在其后注册。
         LoweringRule {
             id: "A1/A2+B1-B4",
-            transform: crate::trans::s2s_rules::rule_ab_family,
+            transform: crate::s2s::s2s_rules::rule_ab_family,
         },
         // Plan 560 T06: B5 切片族 + B6 len + A5 闭包包裹 + D7 句柄 print。
         LoweringRule {
             id: "B5/B6/A5/D7",
-            transform: crate::trans::s2s_rules::rule_b5_b6_a5_d7,
+            transform: crate::s2s::s2s_rules::rule_b5_b6_a5_d7,
         },
         // Plan 560 T08: C3/C4 句柄真值（if/while/and/or/not → py_truthy）。
         LoweringRule {
             id: "C3/C4",
-            transform: crate::trans::s2s_rules::rule_c34_truthy,
+            transform: crate::s2s::s2s_rules::rule_c34_truthy,
         },
         // Plan 567 T09（P560-D2）: 隐式 !T 传播（桥调用→may+.?、用户
         // 函数调用点+.?；无 use.py 文件零改写）。链尾注册——看见前序
         // 规则的全部桥改写产物。
         LoweringRule {
             id: "E1",
-            transform: crate::trans::s2s_rules::rule_err_propagate,
+            transform: crate::s2s::s2s_rules::rule_err_propagate,
         },
     ]
 }
@@ -81,7 +81,7 @@ pub fn lower_source_with_map(src: &str) -> AutoResult<(String, Vec<SourceMapEntr
 /// 产物面 = ACE 执行器（M2 唯一执行器）frontend 接受的规范 Auto 源：
 /// fn 返回类型不带历史 `->`（见 [`EmitDialect::AceCanonical`]）。调用方
 /// 把产物连同 map 交给 ACE 门（`auto_lang_core::run_ace`），诊断位置用
-/// [`crate::trans::emit::source_line_for_output`] 回到原源行。
+/// [`crate::s2s::emit::source_line_for_output`] 回到原源行。
 pub fn lower_source_for_ace(src: &str) -> AutoResult<(String, Vec<SourceMapEntry>)> {
     lower_in(src, EmitDialect::AceCanonical)
 }
@@ -92,7 +92,7 @@ fn lower_in(src: &str, dialect: EmitDialect) -> AutoResult<(String, Vec<SourceMa
     for rule in builtin_rules() {
         (rule.transform)(&mut code)?;
     }
-    let (text, map) = crate::trans::emit::emit_code_with_map(&code, dialect)?;
+    let (text, map) = crate::s2s::emit::emit_code_with_map(&code, dialect)?;
     let map = refine_map_with_source(src, &text, &map);
     Ok((text, map))
 }
@@ -228,7 +228,7 @@ fn main() {
         let mut code = parser.parse().unwrap();
         let changed = (rule.transform)(&mut code).unwrap();
         assert!(changed, "规则必须命中");
-        let out = crate::trans::emit::emit_code(&code).unwrap();
+        let out = crate::s2s::emit::emit_code(&code).unwrap();
         assert!(out.contains("interop_len("), "注入即生效: {}", out);
         assert!(!out.contains("obj_len"), "{}", out);
         // 产物必须仍可解析
@@ -471,7 +471,7 @@ fn main() {
         assert_eq!(map.len(), canonical.lines().count(), "每行都要有条目");
 
         let at = |line: usize| {
-            crate::trans::emit::source_line_for_output(&map, line)
+            crate::s2s::emit::source_line_for_output(&map, line)
                 .unwrap_or_else(|| panic!("产物行 {} 无映射", line))
         };
         // 产物行：1 fn fib / 2 if / 3 return n / 4 } / 5 return fib(..) /
@@ -495,7 +495,7 @@ fn main() {
         let (out, map) = lower_source_with_map(src).unwrap();
         assert!(out.contains("py_call_may(t, \"sum\").?"), "{}", out);
         assert_eq!(map.len(), out.lines().count());
-        let at = |line: usize| crate::trans::emit::source_line_for_output(&map, line).unwrap();
+        let at = |line: usize| crate::s2s::emit::source_line_for_output(&map, line).unwrap();
         assert_eq!(at(1), 1, "use 行");
         assert_eq!(at(3), 3, "未改写的 var 行精确");
         assert_eq!(at(4), 2, "改写行回落到 fn main 起点行");

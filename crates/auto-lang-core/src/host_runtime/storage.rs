@@ -1,6 +1,5 @@
 //! PLAN-884 T-04：storage 后备（STORAGE_MAP/DIRTY + 文件装载/合并写 + host 发布面）
-//! 自 stdlib 壳迁入。
-use super::*;
+//! 自 stdlib 壳迁入 host_runtime（PLAN-1314）。
 
 // ── Plan 401: localStorage-style key/value store (Storage module) ────────
 // The VM/iced path has no browser, so back storage.get/set by an in-process
@@ -173,6 +172,28 @@ pub fn storage_host_publish(key: &str, value: String) {
 pub fn storage_host_read(key: &str) -> Option<String> {
     storage_load();
     STORAGE_MAP.lock().unwrap().get(key).cloned()
+}
+
+/// storage.get(key) -> stored value, or "" if absent (mirrors JS localStorage).
+pub fn shim_storage_get(key: String) -> String {
+    storage_load();
+    STORAGE_MAP.lock().unwrap().get(&key).cloned().unwrap_or_default()
+}
+
+/// storage.set(key, value) -> persists (file-backed KV).
+pub fn shim_storage_set(key: String, value: String) {
+    storage_load();
+    storage_mark_dirty(&key);
+    STORAGE_MAP.lock().unwrap().insert(key, value);
+    storage_persist();
+}
+
+/// storage.remove(key) -> drops the entry.
+pub fn shim_storage_remove(key: String) {
+    storage_load();
+    STORAGE_MAP.lock().unwrap().remove(&key);
+    storage_mark_dirty(&key);
+    storage_persist();
 }
 
 /// PLAN-028：host-side 新鲜读——绕开 load-once `or_insert` 的首读冻结

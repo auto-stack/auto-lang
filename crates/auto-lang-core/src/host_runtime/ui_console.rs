@@ -51,8 +51,11 @@ pub fn ui_console_clear() {
 mod tests {
     use super::*;
 
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn ring_caps_and_orders_newest_first() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         ui_console_clear();
         for i in 0..(CAP + 50) {
             ui_console_push(&format!("line-{i}"));
@@ -72,6 +75,7 @@ mod tests {
 
     #[test]
     fn clear_empties() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         ui_console_push("x");
         ui_console_clear();
         assert_eq!(ui_console_lines(DEFAULT_LINES), "");

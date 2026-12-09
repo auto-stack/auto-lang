@@ -3,31 +3,16 @@ use crate::AutoResult;
 use auto_val::AutoStr;
 use std::io::{self, Write};
 
-pub mod auto_s2s; // Plan 555 T07: s2s 改写器（脚本糖 → 正常模式桥）
+pub use crate::s2s::{auto_s2s, emit, py_known, s2s_rules, SourceMapEntry};
 pub mod c;
-pub mod emit; // Plan 560 T02: AST → Auto 源发射器（s2s 产物面）
 pub mod escape;
 pub mod gdscript;
 pub mod javascript;
-pub mod py_known; // Plan 560 T05: 静态 py-known 分析（规则/窥孔共用）
 pub mod python;
 pub mod r2a;
 pub mod rust;
-pub mod s2s_rules;
 pub mod tscn;
-pub mod typescript; // Plan 560 T05+: s2s lowering 规则批
-
-/// A single entry in the source map, mapping a source line to an output line.
-/// Both line numbers are 1-based.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct SourceMapEntry {
-    pub source_line: usize,
-    pub output_line: usize,
-    /// Optional source file path/name that this entry originates from.
-    /// Used by multi-file project transpilers to map output lines back to
-    /// the correct input module.
-    pub source_file: Option<String>,
-}
+pub mod typescript;
 
 pub struct Sink {
     pub name: AutoStr,

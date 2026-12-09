@@ -14,15 +14,14 @@ mod bridge;
 pub(crate) mod program_metadata;
 pub use program_metadata::CompilationMetadataGuard;
 /// Framework-neutral, owned messages shared by network and local VM owners.
-pub mod messages;
+pub use crate::host_runtime::http_service_messages as messages;
 pub use bridge::VmHttpBridge;
-mod launch;
-pub use launch::*;
+pub use crate::host_runtime::http_service_launch::*;
 
 // Transitional compatibility input for existing Man assembly. New hosts use
 // the explicit launch context; this take happens at invocation entry only.
 pub(crate) fn invocation_launch() -> Option<HttpServiceLaunch> {
-    if launch::launch_context_is_bound() {
+    if crate::host_runtime::http_service_launch::launch_context_is_bound() {
         return current_http_service_launch();
     }
     current_http_service_launch().or_else(|| {

@@ -273,22 +273,7 @@ fn insert_image_ticket_handle(
 /// Resolve renderer-neutral media content for an HTTP request. Network wire
 /// assembly belongs to the serving adapter, not this language primitive.
 // PLAN-814: 811 前残留门（体纯 auto-media-core，renderer 中性）随 Core 迁 SDK 去门
-pub fn media_response_for_vm_request(
-    method: &str,
-    path: &str,
-    if_none_match: Option<&str>,
-) -> Option<auto_media_core::image_pipeline::MediaHttpResponse> {
-    if !path.starts_with("/api/__auto/media/") {
-        return None;
-    }
-    let path = path.split_once('?').map(|(path, _)| path).unwrap_or(path);
-    Some(auto_media_core::image_pipeline::media_http_response(
-        auto_media_core::image_pipeline::global_media_registry(),
-        method,
-        path,
-        if_none_match,
-    ))
-}
+pub use crate::host_runtime::http_shims::media_response_for_vm_request;
 
 /// PLAN-884 T-04：自 stdlib 壳 register_stdlib_ffi 按域迁入的注册组
 /// （连续原语句切片，序=原序）。注册序是 plan872 有效绑定的载荷，不得重排。

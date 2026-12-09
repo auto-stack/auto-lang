@@ -162,6 +162,8 @@ pub use auto_lang_core::target;
 pub use auto_lang_core::token;
 pub use auto_lang_core::trait_checker;
 // Plan 087: Type registry for REPL
+pub use auto_lang_core::host_runtime;
+pub use auto_lang_core::s2s;
 pub use auto_lang_core::trans;
 pub use auto_lang_core::type_registry;
 // Plan 109: AutoDown Document Format

@@ -2,7 +2,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 use crate::project::{prepare_project_temp_dir, project_examples_dir, ProjectFile};
-use auto_lang_core::trans::SourceMapEntry;
+use auto_lang_core::s2s::SourceMapEntry;
 use std::collections::HashMap;
 use std::io::Write;
 

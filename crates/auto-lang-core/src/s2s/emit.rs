@@ -16,7 +16,7 @@ use crate::ast::{
     Arg, Args, Body, Call, Code, Expr, Fn, For, If, Iter, Stmt, Store, StoreKind, Try, Use, UseKind,
 };
 use crate::error::{AutoError, AutoResult};
-use crate::trans::SourceMapEntry;
+use crate::s2s::SourceMapEntry;
 
 /// PLAN-977 B-REVERSE-I: 发射方言。
 ///

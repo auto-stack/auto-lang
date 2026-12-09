@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub mod abt;
-pub mod budget_policy;
+pub use crate::host_runtime::budget_policy;
 pub mod builder;
 pub mod channel;
 pub mod codegen;
@@ -75,13 +75,13 @@ pub mod pattern_matcher;
 pub mod native_catalog;
 // Plan 019 批次八: autodown_* 文档 natives（JSON 传输；feature autodown 门控）。
 pub mod autodown_natives;
-pub mod host_bridge;
+pub use crate::host_runtime::host_bridge;
 // PLAN-779: 宿主能力装配点（frame provider 接口 + 进程默认；core 不引 UI）。
 pub mod host_capabilities;
 pub mod native;
 pub mod shell_bridge;
 // Plan 061:外部后端 cdylib 插件 ABI(merged 模式,BackendRegistry + 装载器)
-pub mod backend_abi;
+pub use crate::host_runtime::backend_abi;
 pub mod native_registry;
 pub mod opcode;
 // Plan 203 Phase 1: Qualified name type for canonical native function identification
@@ -102,7 +102,7 @@ pub mod virt_memory; // Plan 555 T05/T06: ForeignObject 协议 + 分发组合子
 pub mod object_data;
 
 // Plan 413 follow-up: in-app console ring buffer (print/console_log sink)
-pub mod ui_console;
+pub use crate::host_runtime::ui_console;
 
 // Plan 094: Hybrid FFI Bridge
 pub mod ffi;

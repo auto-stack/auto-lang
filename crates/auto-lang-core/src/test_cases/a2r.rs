@@ -81,7 +81,7 @@ pub fn run_check(
                 if target.is_empty() {
                     continue;
                 }
-                let builtin = crate::vm::ffi::c_ffi::load_builtin_manifest(&target).is_some();
+                let builtin = crate::host_runtime::c_ffi_manifest::load_builtin_manifest(&target).is_some();
                 let on_disk = !target.contains("..")
                     && project_dir
                         .join(target.replace('/', std::path::MAIN_SEPARATOR_STR))

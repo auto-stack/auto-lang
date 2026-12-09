@@ -1939,29 +1939,7 @@ pub fn shim_time_now(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
 /// Non-Windows + test-visible core: cfg(windows) FFI one-call; elsewhere a
 /// false no-op. Exposed (not only a shim body) so the a2r/merged rust
 /// emission (`vm_builtin_host_call` arm) links the same implementation.
-pub fn shell_add_recent(path: &str) -> bool {
-    #[cfg(windows)]
-    {
-        #[link(name = "shell32")]
-        extern "system" {
-            fn SHAddToRecentDocs(flags: u32, path: *const core::ffi::c_void);
-        }
-        const SHARD_PATHW: u32 = 0x0000_0002;
-        if path.is_empty() {
-            return false;
-        }
-        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe {
-            SHAddToRecentDocs(SHARD_PATHW, wide.as_ptr() as *const core::ffi::c_void);
-        }
-        true
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = path;
-        false
-    }
-}
+pub use crate::host_runtime::shell_shims::shell_add_recent;
 
 // ── Plan 428 P1: code folding natives ─────────────────────────────────
 

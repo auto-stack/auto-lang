@@ -534,27 +534,7 @@ fn create_c_shim(
     })
 }
 
-/// Load a built-in manifest JSON from the embedded c_bindings directory.
-///
-/// Returns `None` if the header is not recognized.
-pub fn load_builtin_manifest(header: &str) -> Option<CHeaderManifest> {
-    // First try the extractor (hard-coded definitions)
-    if let Some(m) = auto_bindgen::extractor::get_builtin_manifest(header) {
-        return Some(m);
-    }
-    // Strip angle brackets if present
-    let clean = header.trim_start_matches('<').trim_end_matches('>');
-    auto_bindgen::extractor::get_builtin_manifest(clean)
-}
-
-/// Plan 597 (004 §5③): load a manifest from a JSON file path (non-builtin
-/// datasets, e.g. the autoterm engine scalar subset shipped next to a
-/// fixture). Resolution is as-given (absolute or CWD-relative) — callers
-/// that need source-relative placement must resolve beforehand.
-pub fn load_manifest_file(path: &str) -> Option<CHeaderManifest> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
-}
+pub use crate::host_runtime::c_ffi_manifest::{load_builtin_manifest, load_manifest_file};
 
 #[cfg(test)]
 mod tests {

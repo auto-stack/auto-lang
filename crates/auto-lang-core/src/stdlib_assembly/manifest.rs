@@ -413,12 +413,12 @@ pub fn provider_inputs(target: AssemblyTarget) -> Vec<ProviderInput> {
                 include_str!("../vm/ffi/stdlib/request_root.rs"),
             ),
             (
-                "vm/ffi/stdlib/storage.rs",
-                include_str!("../vm/ffi/stdlib/storage.rs"),
+                "host_runtime/storage.rs",
+                include_str!("../host_runtime/storage.rs"),
             ),
             (
-                "vm/ffi/stdlib/exit_audit.rs",
-                include_str!("../vm/ffi/stdlib/exit_audit.rs"),
+                "host_runtime/exit_audit.rs",
+                include_str!("../host_runtime/exit_audit.rs"),
             ),
             (
                 "vm/ffi/stdlib/http_async.rs",

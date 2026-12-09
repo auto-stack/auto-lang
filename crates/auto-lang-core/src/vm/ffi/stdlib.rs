@@ -2215,10 +2215,23 @@ mod bus_subscribe_tests {
 // ---- PLAN-884 T-04：基础设施域（原样搬移出壳） ----
 mod request_root;
 pub use request_root::*;
-mod storage;
-pub use storage::*;
-mod exit_audit;
-pub use exit_audit::*;
+pub use crate::host_runtime::storage::{
+    storage_host_publish, storage_host_read, storage_host_read_fresh, storage_raw_remove,
+    storage_raw_set,
+};
+pub(crate) use crate::host_runtime::storage::{
+    storage_load, storage_mark_dirty, storage_persist, storage_raw_get, STORAGE_MAP,
+};
+pub use crate::host_runtime::exit_audit::{
+    exit_audit, exit_audit_path, install_exit_audit_panic_hook,
+};
+#[cfg(windows)]
+pub use crate::host_runtime::exit_audit::{
+    install_exit_process_trace, install_native_crash_audit,
+};
+pub(crate) use crate::host_runtime::exit_audit::{
+    backtrace_requested, exit_audit_to, format_panic_report, print_panic_tolerant,
+};
 mod http_async;
 pub use http_async::*;
 mod rust_stdlib_dispatch;

@@ -1261,7 +1261,7 @@ pub mod frame {
     /// （无泵进程/纯 SDK）按通道语义"未捕获=0"。
     pub fn begin_ms() -> i32 {
         narrow_i32(
-            crate::vm::host_capabilities::process_default_frame_provider()
+            crate::host_runtime::host_capabilities::process_default_frame_provider()
                 .map(|p| p.begin_ms())
                 .unwrap_or(0),
         )
@@ -1272,7 +1272,7 @@ pub mod frame {
     /// 供值端口同 [`begin_ms`]（PLAN-814 frame 清边后单源）。
     pub fn present_ms() -> i32 {
         narrow_i32(
-            crate::vm::host_capabilities::process_default_frame_provider()
+            crate::host_runtime::host_capabilities::process_default_frame_provider()
                 .map(|p| p.present_ms())
                 .unwrap_or(0),
         )
@@ -1340,7 +1340,7 @@ pub mod diff {
         // 进程默认端口（a2r 编译轨无 VM 实例句柄；UI 宿主经
         // install_ui_host_capabilities 安装 adapter）。判错优先 key_a 先
         //（冻结序）；缺 provider = 无法找到相应 editor。
-        let pair = match crate::vm::host_capabilities::process_default_editor_snapshot_provider() {
+        let pair = match crate::host_runtime::host_capabilities::process_default_editor_snapshot_provider() {
             Some(provider) => match (provider.snapshot(key_a), provider.snapshot(key_b)) {
                 (Some(sa), Some(sb)) => DiffSnapshotsPair::Both(sa, sb),
                 (None, _) => DiffSnapshotsPair::Missing(key_a.to_string()),
@@ -1358,7 +1358,7 @@ pub mod diff {
 
     /// PLAN-1239: query authorized `diff.provider/v1` and `diff.filter/v1` catalog JSON.
     pub fn code_editor_ape_diff_catalog() -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_diff_catalog(),
             None => "{\"providers\":[],\"filters\":[],\"err\":\"\"}".to_string(),
         }
@@ -1374,11 +1374,11 @@ pub mod diff {
         hide_unimportant: bool,
     ) -> String {
         let ctx_u = ctx.max(0) as usize;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_diff(path_a, path_b, ctx_u, provider_id, filter_id, hide_unimportant)
             }
-            None => crate::vm::native::fallback_native_ape_diff(
+            None => crate::host_runtime::host_capabilities::fallback_native_ape_diff(
                 path_a,
                 path_b,
                 ctx_u,
@@ -1395,7 +1395,7 @@ pub mod ape {
         tab_type: impl AsRef<str>,
         init_json: impl AsRef<str>,
     ) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_tab_open(plugin_id.as_ref(), tab_type.as_ref(), init_json.as_ref())
             }
@@ -1408,7 +1408,7 @@ pub mod ape {
         action: impl AsRef<str>,
         payload_json: impl AsRef<str>,
     ) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_tab_event(tab_id.as_ref(), action.as_ref(), payload_json.as_ref())
             }
@@ -1420,7 +1420,7 @@ pub mod ape {
     }
 
     pub fn code_editor_ape_tab_close(tab_id: impl AsRef<str>) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_tab_close(tab_id.as_ref()),
             None => format!(
                 "{{\"ok\":false,\"tab_id\":{},\"closed\":false,\"err\":\"ape host disabled\"}}",
@@ -1430,7 +1430,7 @@ pub mod ape {
     }
 
     pub fn code_editor_ape_tab_view(tab_id: impl AsRef<str>) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_tab_view(tab_id.as_ref()),
             None => format!(
                 "{{\"ok\":false,\"tab_id\":{},\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}}",
@@ -1441,7 +1441,7 @@ pub mod ape {
 
     /// PLAN-1244: query authorized `process.task/v1` task catalog JSON.
     pub fn code_editor_ape_task_catalog() -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_task_catalog(),
             None => "{\"tasks\":[],\"err\":\"\"}".to_string(),
         }
@@ -1454,7 +1454,7 @@ pub mod ape {
         args_json: impl AsRef<str>,
         workspace_root: impl AsRef<str>,
     ) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_task_run(
                 plugin_id.as_ref(),
                 task_id.as_ref(),
@@ -1482,7 +1482,7 @@ pub mod ape {
     /// PLAN-1244: incrementally poll a `process.task/v1` run.
     pub fn code_editor_ape_task_poll(run_id: impl AsRef<str>, since_seq: i64) -> String {
         let seq = since_seq.max(0) as u64;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_task_poll(run_id.as_ref(), seq),
             None => serde_json::json!({
                 "ok": false,
@@ -1504,7 +1504,7 @@ pub mod ape {
 
     /// PLAN-1244: cancel and reap a running `process.task/v1` task.
     pub fn code_editor_ape_task_cancel(run_id: impl AsRef<str>) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_task_cancel(run_id.as_ref()),
             None => serde_json::json!({
                 "ok": false,
@@ -1525,7 +1525,7 @@ pub mod ape {
     ) -> String {
         let start = start_line.max(0) as usize;
         let end = end_line.max(0) as usize;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_syntax_viewport(key.as_ref(), start, end, carry_state.as_ref())
             }
@@ -1552,7 +1552,7 @@ pub mod ape {
     ) -> String {
         let start = start_line.max(0) as usize;
         let end = end_line.max(0) as usize;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_folding(key.as_ref(), start, end),
             None => serde_json::json!({
                 "ok": false,
@@ -1575,7 +1575,7 @@ pub mod ape {
     ) -> String {
         let start = start_line.max(0) as usize;
         let end = end_line.max(0) as usize;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_decorations(key.as_ref(), start, end),
             None => serde_json::json!({
                 "ok": false,
@@ -1595,7 +1595,7 @@ pub mod ape {
         key: impl AsRef<str>,
         file_path: impl AsRef<str>,
     ) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => provider.ape_lsp_symbols(key.as_ref(), file_path.as_ref()),
             None => serde_json::json!({
                 "ok": false,
@@ -1620,7 +1620,7 @@ pub mod ape {
     ) -> String {
         let l = line.max(0) as usize;
         let c = col.max(0) as usize;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_lsp_navigate(key.as_ref(), file_path.as_ref(), mode.as_ref(), l, c)
             }
@@ -1644,7 +1644,7 @@ pub mod ape {
         insert_spaces: bool,
     ) -> String {
         let ts = tab_size.max(1) as u32;
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_lsp_format(key.as_ref(), file_path.as_ref(), ts, insert_spaces)
             }
@@ -1666,7 +1666,7 @@ pub mod ape {
         kind: impl AsRef<str>,
         file_path: impl AsRef<str>,
     ) -> String {
-        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+        match crate::host_runtime::host_capabilities::process_default_code_editor_host_provider() {
             Some(provider) => {
                 provider.ape_doc_event(key.as_ref(), kind.as_ref(), file_path.as_ref())
             }

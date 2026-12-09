@@ -163,24 +163,7 @@ pub fn async_http_result_ready(request_id: u64) -> bool {
 /// Absolute URLs and the env being unset are passed through unchanged.
 /// PLAN-099 T-05: `pub(crate)`——iced 渲染器 `load_image_bytes` 的相对图片
 /// URL（`/api/canvas/frame?...`）复用同一展开，双端同词汇。
-pub fn resolve_http_base_url(url: &str) -> String {
-    if !url.starts_with('/') {
-        return url.to_string();
-    }
-    if let Ok(base) = std::env::var("AUTO_HTTP_BASE") {
-        let base = base.trim().trim_end_matches('/').to_string();
-        if !base.is_empty() {
-            return format!("{}{}", base, url);
-        }
-    }
-    if let Ok(port) = std::env::var("AUTO_HTTP_PORT") {
-        let port = port.trim();
-        if !port.is_empty() {
-            return format!("http://127.0.0.1:{}{}", port, url);
-        }
-    }
-    url.to_string()
-}
+pub use crate::host_runtime::http_shims::resolve_http_base_url;
 
 /// PLAN-027(线程 churn 归零):api.* json 请求的发射路径。原为每请求
 /// `std::thread::spawn`(双层线程时代 160 线程/s;PLAN-027 内层坍缩后

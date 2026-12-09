@@ -2743,6 +2743,20 @@ mod plan423_p5_tests {
         dropped.sort();
         assert_eq!(dropped, vec!["oob".to_string(), "poisoned".to_string()]);
     }
+
+    #[test]
+    fn bare_native_intrinsics_parity_with_host_runtime() {
+        let vm_keys: std::collections::BTreeSet<&str> = bare_native_intrinsics()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let host_keys: std::collections::BTreeSet<&str> =
+            crate::host_runtime::native_intrinsics::bare_native_intrinsic_names()
+                .iter()
+                .copied()
+                .collect();
+        assert_eq!(vm_keys, host_keys);
+    }
 }
 
 // ---- PLAN-843 结构拆分：语法族主题模块（原单文件热点，纯搬移） ----

@@ -1,5 +1,8 @@
-//! PLAN-884 T-04：exit-audit / crash-trace 基础设施自 stdlib 壳迁入。
-use super::*;
+//! PLAN-884 T-04：exit-audit / crash-trace 基础设施（PLAN-1314 迁入 host_runtime）。
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf as StdPathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// PLAN-575 D1 退出审计路径：env `AUTO_DESKTOP_EXIT_LOG` 优先（空串视为未
 /// 设），缺省 `%LOCALAPPDATA%/auto-desktop/exit-audit.log`（无 LOCALAPPDATA
