@@ -668,7 +668,6 @@ mod plan814_build_input_boundary {
             "crates/auto-ui-compiler/",
             "crates/auto-ui-runtime/",
             "crates/auto-ui-dialect/",
-            "crates/a2r-actor-tests/",
             "dependency/auto-down/",
         ];
         let offenders: Vec<&str> = BUILD_INPUTS

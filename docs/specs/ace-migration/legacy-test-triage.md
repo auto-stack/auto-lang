@@ -90,7 +90,7 @@
 | `crates/auto-lang/src/tests/plan077_integration_tests.rs` | 50 | `DROP-LEGACY` | Legacy AutoVM/A2R/A2C/A2TS/AAVM internal test |
 | `crates/auto-lang/src/tests/plan082_shell_query_tests.rs` | 5 | `ALREADY-COVERED` | experimental/ace/crates/av/tests/cases/plan1150_shell_host.rs (v11_records_from_shell_query_read_by_index_and_field, v12_an_empty_query_is_an_empty_list, shell_run_writes_its_streams_to_the_console_and_returns_the_status, without_an_attached_host_the_builtin_fails_closed) |
 | `crates/auto-lang/src/tests/plan1066_a_slice.rs` | 6 | `ALREADY-COVERED` | experimental/ace/tests/conformance/tests/governance.rs |
-| `crates/auto-lang/src/tests/plan1066_b_slice.rs` | 17 | `KEEP-NON-LEGACY` | PLAN-1066 N-family document authority controls |
+| `crates/auto-lang/src/tests/plan1066_b_slice.rs` | 17 | `DELETE-RETIRED` | PLAN-1066 N-family legacy runner document-authority controls (retired in PLAN-1277 Wave 3 alongside `vm_file_tests`/`a2r_tests`/`legacy_doc`) |
 | `crates/auto-lang/src/tests/plan320_tests.rs` | 7 | `ALREADY-COVERED` | 15_generics/list-methods.case.ad |
 | `crates/auto-lang/src/tests/plan341_tests.rs` | 3 | `MIGRATED-1297` | MIGRATED (Async HTTP SSE streaming reception (http_sse_next)) -> `experimental/ace/crates/av/tests/cases/legacy_regression_parity_1297.rs::p1297_http_sse_utf8_split_across_tcp_chunks` |
 | `crates/auto-lang/src/tests/plan348_concurrency_tests.rs` | 10 | `ALREADY-COVERED` | 17_async/tasks-actors.case.ad + native/tests/sched_m2_1067.rs |

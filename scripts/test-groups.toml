@@ -25,8 +25,8 @@ args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib"]
 # resource_events/source_diag_tests 等 58 例），legacy 守卫持续红。改为族式排除
 # `test_cases::(ac|abi|sema|ace_)`——与 ace-adapters 的正向选择同构、与
 # run_rust 守卫前缀一致，新 ACE 模块自动划归显式 ACE 职责组，不再靠手工清单。
-expression = "not(test(/^(?:test_cases::ac|test_cases::abi::|test_cases::sema::|test_cases::ace_|tests::a2r_tests::|tests::a2ts_tests::|tests::book_listing_tests::|tests::plan724_http_client_tests::e2e::|tests::plan727_http_transfer_tests::e2e::)/))"
-tools = ["case-parent"]
+expression = "not(test(/^(?:test_cases::ac|test_cases::abi::|test_cases::sema::|test_cases::ace_)/))"
+tools = []
 domain = "legacy"
 all = false
 
@@ -47,7 +47,7 @@ title = "解析及语法集成"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^parser::/) or test(/^ast_parse_ext::/) or test(/^tests::(plan_088_parser_tests|test_parser_arrow|test_generic_parse|plan442_parser_regress_tests|plan789_lex_extraction)::/)"
+expression = "test(/^parser::/) or test(/^ast_parse_ext::/) or test(/^tests::plan789_lex_extraction::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -58,7 +58,7 @@ title = "类型推导"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^(infer|typeck|types|trait_checker|type_registry)::/) or test(/^tests::(infer_tests|generic_spec_tests|generic_tests|const_generic_tests|const_generic_integration_tests|monomorphize_tests)::/)"
+expression = "test(/^(infer|typeck|types|trait_checker|type_registry)::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -69,74 +69,8 @@ title = "所有权"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^ownership::/) or test(/^tests::ownership_tests::/)"
+expression = "test(/^ownership::/)"
 tools = []
-domain = "legacy"
-all = false
-
-[[group]]
-name = "vm"
-title = "VM完整行为组"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^vm::/) or test(/^tests::(vm_[A-Za-z_0-9]*|list_tests|string_tests|mem_tests|memory_tests|actor_tests|actor_state_tests|generator_tests|storage_tests|storage_strategy_tests|stdlib_tests|trait_vm_tests)::/) or test(/^tests::(actor_state_tests|actor_tests|dstr_tests|generator_tests|list_growth_tests|list_tests|listdata_heap_object_tests|may_tests|mem_tests|memory_quick_test|memory_tests|plan046_obj_natives_tests|plan348_concurrency_tests|plan707_cancel_tests|plan707_client_tests|plan707_wait_tests|string_tests|trait_vm_tests|vm_functions_tests|vm_tests|vm_types_tests)::/)"
-tools = ["case-parent"]
-domain = "legacy"
-all = false
-
-[[group]]
-name = "a2r-compile"
-title = "PLAN-1066 T-06 显式 250 项真实 rustc 编译门（文档源；默认与日常组均不选择）"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^tests::a2r_tests::a2r_rustc_real_compile_gate$/)"
-tools = ["case-parent"]
-domain = "legacy"
-all = false
-
-[[group]]
-name = "a2r"
-title = "Rust转译及语料"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::rust::/) or test(/^tests::(a2r_tests|a2r_c_abi_gates|a2r_std_signature_parity|fs_tree_parity|read_text_range_parity)::/)"
-tools = ["case-parent"]
-domain = "legacy"
-all = false
-
-[[group]]
-name = "a2c"
-title = "C转译及语料"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::c::/) or test(/^tests::a2c_tests::/)"
-tools = ["case-parent"]
-domain = "legacy"
-all = false
-
-[[group]]
-name = "a2py"
-title = "Python转译"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::(python|py_known)::/) or test(/^tests::plan569_py_dispatch_tests::/)"
-tools = []
-domain = "legacy"
-all = false
-
-[[group]]
-name = "a2ts"
-title = "TypeScript转译及语料"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::(typescript|javascript)::/) or test(/^tests::(a2ts_tests|a2ts_directed_probes)::/)"
-tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -149,7 +83,7 @@ args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".c
 # PLAN-906: e2e 家族（729/730/734/736/776 及 781 的 http 腿、707 relay）迁
 # test/fixtures/modularity/lang-web-e2e/（需 Web 宿主，四仓 fixture 门驱动）；
 # 此处保留客户端面（724/727/755）与非 http 的 781 budget。
-expression = "test(/^(sse|http_service_config|http_upload_service|http_file_service|back_proxy_tests)::/) or test(/^vm::ffi::stdlib::http::/) or test(/^tests::plan(724|727|755|781)_/)"
+expression = "test(/^(sse|http_service_config|http_upload_service|http_file_service|back_proxy_tests)::/) or test(/^vm::ffi::stdlib::http::/) or test(/^tests::plan755_/)"
 tools = []
 domain = "legacy"
 all = false
@@ -160,19 +94,8 @@ title = "AutoDown语法"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^autodown::/) or test(/^tests::(autodown_tests|auto_down_vm_server_probe_tests)::/)"
+expression = "test(/^autodown::/) or test(/^tests::autodown_tests::/)"
 tools = []
-domain = "legacy"
-all = false
-
-[[group]]
-name = "corpus"
-title = "VM/Cookbook/书稿完整语料"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^tests::(vm_file_tests|cookbook_vm_tests|conformance_tests|book_listing_tests|plan1066_a_slice|diag_scope)::/)"
-tools = ["case-parent"]
 domain = "legacy"
 all = false
 
@@ -184,20 +107,9 @@ workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
 # PLAN-1014 T-03：同 daily 的族式 ACE 排除（见 daily 组注释）。
 expression = "not(test(/^(?:test_cases::ac|test_cases::abi::|test_cases::sema::|test_cases::ace_)/))"
-tools = ["case-parent"]
-domain = "legacy"
-all = false
-
-[[group]]
-name = "aavm"
-title = "AAVM/AA2R已忽略实验"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^tests::aavm/)"
 tools = []
 domain = "legacy"
-all = true
+all = false
 
 [[group]]
 name = "a2r-std"
@@ -216,17 +128,6 @@ title = "Cargo包 shim-metadata"
 runner = "nextest"
 workspace = "."
 args = ["-p", "shim-metadata", "--tests", "--lib"]
-expression = "all()"
-tools = []
-domain = "legacy"
-all = true
-
-[[group]]
-name = "a2r-actor-tests"
-title = "Cargo包 a2r-actor-tests"
-runner = "nextest"
-workspace = "."
-args = ["-p", "a2r-actor-tests", "--tests", "--lib"]
 expression = "all()"
 tools = []
 domain = "legacy"
@@ -1654,7 +1555,7 @@ title = "标准库与装配"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^(stdlib_assembly|file_session)::/) or test(/^vm::ffi::stdlib::/) or test(/^tests::(stdlib_tests|plan738_stdlib_assembly_tests|plan738_assembly_probe_tests|plan872_builtin_semantics_tests)::/)"
+expression = "test(/^(stdlib_assembly|file_session)::/) or test(/^vm::ffi::stdlib::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -1687,7 +1588,7 @@ title = "FFI与互操作"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^vm::ffi::/) or test(/^libs::/) or test(/^tests::(ffi_tests|ffi_dual_tests|ffi_dep_parity_tests)::/)"
+expression = "test(/^vm::ffi::/) or test(/^libs::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -1698,7 +1599,7 @@ title = "数据库与存储"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^database::/) or test(/^tests::(storage_tests|storage_strategy_tests|storage_integration_tests|default_storage_tests|plan746_pg_mem_tests)::/)"
+expression = "test(/^database::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -1731,7 +1632,7 @@ title = "SDK接口与宿主集成"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^api::/) or test(/^tests::(unified_api_tests|unified_registry_tests)::/)"
+expression = "test(/^api::/)"
 tools = []
 domain = "legacy"
 all = false

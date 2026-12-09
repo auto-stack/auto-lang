@@ -729,23 +729,6 @@ pub(crate) mod tests; // PLAN-726 T-02: heavy_gate 机器闸门跨档共用(crat
 // Plan 446 批一 (C1-2) parse 错误定位换算回归：随 positioned_parse_errors
 // 实装迁 auto-ui-runtime::dynamic_build（PLAN-814 T-04）。
 
-// Plan 510 / P499-7: native ID 撞号(Log×Shell 1800-1803)回归钉 +
-// 字符串池 over-release 记账回归。
-#[cfg(test)]
-#[path = "tests/plan510_pool_tests.rs"]
-mod plan510_pool_tests;
-
-// PLAN-608 T05：CALL_SPEC 内联分发区不可达臂路由守护 + 未知方法兜底
-// 行为金样（registry 覆盖回退使死臂复活时先红——push 臂=UAF 面）。
-#[cfg(test)]
-#[path = "tests/plan608_dispatch_golden_tests.rs"]
-mod plan608_dispatch_golden_tests;
-
-// Plan 394：External future 真挂起架构（Phase A 门禁 + B/C 骨架）。
-#[cfg(test)]
-#[path = "tests/plan394_future_arch_tests.rs"]
-mod plan394_future_arch_tests;
-
 // os-007 avatar 家族渲染探针随 PLAN-900 迁 auto-ui（ui::dynamic 域）。
 // os-007 breadcrumb 折叠环守卫随 PLAN-900 迁 auto-ui（ui::dynamic 域）。
 

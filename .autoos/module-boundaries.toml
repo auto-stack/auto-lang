@@ -98,7 +98,6 @@ schema = "module-boundaries/1"
 # lang-monolith/lang-infra/man/tool/UI（runtime-no-compiler-ui-man 规则）。
 "auto-terminal-core" = "runtime"
 # 测试域。
-"a2r-actor-tests" = "test"
 # 工程工具域：man 核心 / man 生态（模板生成）。
 "auto-man" = "man"
 "auto-gen" = "man-ecosystem"

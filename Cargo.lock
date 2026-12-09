@@ -3,13 +3,6 @@
 version = 4
 
 [[package]]
-name = "a2r-actor-tests"
-version = "0.1.0"
-dependencies = [
- "auto-lang-core",
-]
-
-[[package]]
 name = "a2r-std"
 version = "0.1.0"
 dependencies = [

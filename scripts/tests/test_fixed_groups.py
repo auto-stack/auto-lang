@@ -228,13 +228,13 @@ class FixedGroups(unittest.TestCase):
             fixed.select(['parse_typo'], self.value, self.groups)
 
     def test_compatible_native_modules_merge_once_not_by_leaf(self):
-        groups = fixed.select(['parser', 'vm', 'parser'], self.value, self.groups)
+        groups = fixed.select(['parser', 'infer', 'parser'], self.value, self.groups)
         calls = fixed.invocations(groups)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]['groups'], ['parser', 'vm'])
-        self.assertEqual(calls[0]['tools'], ['case-parent'])
+        self.assertEqual(calls[0]['groups'], ['parser', 'infer'])
+        self.assertEqual(calls[0]['tools'], [])
         self.assertIn('parser::', calls[0]['expression'])
-        self.assertIn('vm::', calls[0]['expression'])
+        self.assertIn('infer', calls[0]['expression'])
 
     def test_parser_http_union_keeps_parallel_scheduler_and_http_resource_limit(self):
         group = fixed.invocations([self.groups['parser'], self.groups['http']])[0]
@@ -1161,8 +1161,8 @@ class FixedGroups(unittest.TestCase):
         self.assertIn('--ignore-default-filter', fixed.nextest_args(parser))
 
     def test_non_ace_scope_has_no_experimental_target_or_tools(self):
-        for name, tools in {'daily': ['case-parent'], 'parser': [], 'vm': ['case-parent'],
-                            'a2r': ['case-parent'], 'lexer': []}.items():
+        for name, tools in {'daily': [], 'parser': [], 'infer': [],
+                            'autodown': [], 'lexer': []}.items():
             group = self.groups[name]
             self.assertEqual(group['domain'], 'legacy')
             self.assertEqual(group['tools'], tools)
@@ -1205,7 +1205,13 @@ class FixedGroups(unittest.TestCase):
 
     def test_legacy_compat_groups_are_retired(self):
         # PLAN-898: tm/tier compat groups and aliases are deleted entirely.
-        self.assertFalse({'legacy-tv', 'legacy-tt', 'legacy-tb', 'legacy-th'} & set(self.groups))
+        # PLAN-1277 Wave 3: legacy VM/Trans/corpus/aavm/a2r-actor-tests groups retired.
+        retired = {
+            'legacy-tv', 'legacy-tt', 'legacy-tb', 'legacy-th',
+            'vm', 'a2r', 'a2r-compile', 'a2c', 'a2py', 'a2ts',
+            'corpus', 'aavm', 'a2r-actor-tests',
+        }
+        self.assertFalse(retired & set(self.groups))
 
     def test_invalid_navigation_cannot_inject_a_filter(self):
         with self.assertRaises(ValueError):
@@ -1213,20 +1219,15 @@ class FixedGroups(unittest.TestCase):
 
     def test_milestone_not_implicitly_enabled_even_for_ignored_replay(self):
         with mock.patch.dict('os.environ', {}, clear=True):
-            expression = fixed.invocations([self.groups['aavm']])[0]['expression']
+            expression = fixed.invocations([self.groups['parser']])[0]['expression']
         self.assertIn('not test(=tests::aavm2_t3::', expression)
 
     def test_explicit_ignored_replay_cannot_disable_unrelated_defaults(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             fixed.main(['parser', '--ignored', '--select-only'])
 
-    def test_self_hosting_declarations_keep_code_but_all_are_ignored(self):
-        import re
-        for path in (ROOT / 'crates/auto-lang/src/tests').glob('aavm*.rs'):
-            text = path.read_text(encoding='utf-8')
-            for match in re.finditer(r'#\[test\][\s\S]*?(?=\bfn\s)', text):
-                before = text[max(0, match.start()-160):match.start()]
-                self.assertIn('ignore', before + match[0], str(path))
+    def test_self_hosting_legacy_tests_are_retired(self):
+        self.assertEqual(list((ROOT / 'crates/auto-lang/src/tests').glob('aavm*.rs')), [])
 
 
 class CacheOwnership(unittest.TestCase):
@@ -1806,44 +1807,6 @@ class IncrementalGovernance(unittest.TestCase):
         payload = json.loads(captured.getvalue())
         self.assertEqual(payload['mode'], 'preview')
         self.assertEqual(payload['caches'][0]['files'], 1)
-
-
-class ExplicitCompileGate(unittest.TestCase):
-    """PLAN-1066 T-06/NC-15: the 250-input rustc gate is an explicit replay.
-
-    The gate must be `#[ignore]`d (no daily rustc spawn) and reachable only
-    through the explicit `a2r-compile` group, which is `all=false`, carries no
-    tools, and is absent from the daily and `all` selections.
-    """
-
-    def setUp(self):
-        import tomllib
-        self.document = tomllib.loads((ROOT / 'scripts/test-groups.toml').read_text(encoding='utf-8'))
-        self.groups = {g['name']: g for g in self.document['group']}
-        self.source = (ROOT / 'crates/auto-lang/src/tests/a2r_tests.rs').read_text(encoding='utf-8')
-
-    def test_gate_is_ignored_with_a_named_reason(self):
-        marker = 'fn a2r_rustc_real_compile_gate()'
-        index = self.source.index(marker)
-        attributes = self.source[:index].splitlines()[-4:]
-        ignore = [line for line in attributes if line.strip().startswith('#[ignore')]
-        self.assertTrue(ignore, 'the 250-input rustc gate must stay #[ignore]d')
-        self.assertIn('a2r-compile', ignore[-1], 'the ignore reason must name the explicit group')
-
-    def test_compile_group_is_explicit_and_separate_from_daily(self):
-        group = self.groups.get('a2r-compile')
-        self.assertIsNotNone(group, 'a2r-compile group must be registered')
-        self.assertFalse(group['all'])
-        self.assertEqual(group['domain'], 'legacy')
-        self.assertEqual(group['tools'], ['case-parent'])
-        self.assertEqual(group['expression'],
-                         'test(/^tests::a2r_tests::a2r_rustc_real_compile_gate$/)')
-        sets = self.document.get('sets', {})
-        for name in ('daily', 'all'):
-            self.assertNotIn('a2r-compile', sets.get(name, []),
-                             'a2r-compile must not join %s' % name)
-        self.assertFalse(self.groups['a2r-compile'].get('respect_default_filter'))
-        self.assertTrue(self.groups['a2r'].get('all') is False)
 
 
 class ActiveDocumentCaseEntries(unittest.TestCase):

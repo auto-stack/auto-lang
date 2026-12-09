@@ -3,15 +3,6 @@
   "config_sha256": "75d76e912ff902638452d8a17ec4ce89b6e1b7fd47a42a7fea6ac9f6c790ca74",
   "declared_edges": [
     {
-      "dep_key": "auto-lang-core",
-      "from": "a2r-actor-tests",
-      "kind": "normal",
-      "optional": false,
-      "target": null,
-      "to": "auto-lang-core",
-      "to_scope": "member"
-    },
-    {
       "dep_key": "auto-generation-core",
       "from": "auto-api-gen",
       "kind": "normal",
