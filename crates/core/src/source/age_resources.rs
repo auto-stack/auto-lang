@@ -32,8 +32,13 @@ pub const SCENE_ASSET_LOAD_SYMBOL: &str = "age.scene3d.load.v1";
 pub const SCENE_ASSET_PORT: &str = "SceneAsset";
 pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
 pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
+pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_PBR_MATERIALS: usize = 512;
+pub const MAX_INSTANCED_BATCH: usize = 16_384;
+pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
+    "box", "sphere", "cylinder", "cone", "capsule", "plane", "torus",
+];
 
 /// 一条 AGE 资源服务声明。
 #[derive(Clone, Copy, Debug)]
@@ -480,6 +485,8 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "pbrMaterial",
     "directionalLight",
     "directionalSet",
+    "primitive3d",
+    "instancedMesh",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -506,6 +513,13 @@ pub enum AttrValueKind {
     ClipFlag,
     ClipFloat,
     ClipIndex,
+    ProceduralKind,
+    ProceduralFloat,
+    ProceduralInt,
+    ProceduralBool,
+    ProceduralVec3,
+    ProceduralColor,
+    ProceduralTransformFn,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -554,6 +568,34 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             "shadow_caster" => Some(PbrIndex),
             _ => None,
         },
+        "primitive3d" => {
+            return match key {
+                "kind" => Some(AttrValueKind::ProceduralKind),
+                "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
+                | "tube" => Some(AttrValueKind::ProceduralFloat),
+                "segments" | "width_segments" | "height_segments" | "radial_segments"
+                | "cap_segments" | "tubular_segments" => Some(AttrValueKind::ProceduralInt),
+                "double_sided" => Some(AttrValueKind::ProceduralBool),
+                "position" | "rotation" | "scale" => Some(AttrValueKind::ProceduralVec3),
+                "color" => Some(AttrValueKind::ProceduralColor),
+                _ => None,
+            };
+        }
+        "instancedMesh" => {
+            return match key {
+                "kind" => Some(AttrValueKind::ProceduralKind),
+                "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
+                | "tube" | "time" => Some(AttrValueKind::ProceduralFloat),
+                "segments" | "width_segments" | "height_segments" | "radial_segments"
+                | "cap_segments" | "tubular_segments" | "count" => {
+                    Some(AttrValueKind::ProceduralInt)
+                }
+                "double_sided" => Some(AttrValueKind::ProceduralBool),
+                "transform" => Some(AttrValueKind::ProceduralTransformFn),
+                "color" => Some(AttrValueKind::ProceduralColor),
+                _ => None,
+            };
+        }
         _ => {}
     }
     if element == "shape2d" && key == "rgba" {
@@ -594,6 +636,14 @@ pub fn is_opaque_pbr_row(kind: &str) -> bool {
     matches!(kind, "pbrMaterial" | "directionalLight" | "directionalSet")
 }
 
+pub fn is_procedural_instancing_row(kind: &str) -> bool {
+    matches!(kind, "primitive3d" | "instancedMesh")
+}
+
+pub fn is_procedural_primitive_kind(kind: &str) -> bool {
+    PROCEDURAL_PRIMITIVE_KINDS.contains(&kind)
+}
+
 /// 该 3D 叶种类拼写是否合法（`cylinder3d`/`model3d`/`group3d`）。
 pub fn is_3d_element(kind: &str) -> bool {
     AGE_3D_ELEMENT_KINDS.contains(&kind)
@@ -614,7 +664,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     if matches!(element, "group2d" | "player3d" | "mob3d") {
         return matches!(key, "position" | "visible");
     }
-    if element == "tilemap" || is_opaque_pbr_row(element) {
+    if element == "tilemap" || is_opaque_pbr_row(element) || is_procedural_instancing_row(element) {
         return scene_attr_value_kind(element, key).is_some();
     }
     let is_2d_leaf = element == "shape2d";

@@ -2657,6 +2657,23 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                                     items.push(crate::source::ast::Item::Fn(function));
                                 }
                             }
+                            AttrValueKind::ProceduralKind
+                            | AttrValueKind::ProceduralFloat
+                            | AttrValueKind::ProceduralInt
+                            | AttrValueKind::ProceduralBool
+                            | AttrValueKind::ProceduralVec3
+                            | AttrValueKind::ProceduralColor
+                            | AttrValueKind::ProceduralTransformFn => {
+                                let evaluators =
+                                    crate::source::age_package::procedural_scene_value_functions(
+                                        &node, node_index, state_instances, scene, attr, kind,
+                                        &name,
+                                    )?;
+                                for (value, function) in evaluators {
+                                    scene_fns.push(value);
+                                    items.push(crate::source::ast::Item::Fn(function));
+                                }
+                            }
                             AttrValueKind::SceneAssetSelection
                                 if !matches!(&attr.value.kind, crate::source::ast::ExprKind::StrLit(_)) =>
                             {

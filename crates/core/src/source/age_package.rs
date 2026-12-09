@@ -41,9 +41,11 @@ use crate::verify::CheckedModule;
 
 mod live_view;
 mod pbr;
+mod procedural;
 pub(crate) use pbr::stateful_scene_value_functions;
 pub(crate) use pbr::event_scene_value_functions;
 pub use pbr::EventSceneValue;
+pub(crate) use procedural::procedural_scene_value_functions;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
@@ -574,6 +576,15 @@ pub enum AgeSceneElement {
     PbrMaterial,
     PbrDirectionalLight,
     PbrDirectionalSet,
+    /// Procedural 3D primitive (`primitive3d`) with CPU/GPU geometry + transform.
+    Primitive3d {
+        kind: String,
+    },
+    /// GPU-instanced procedural mesh batch (`instancedMesh`).
+    InstancedMesh {
+        kind: String,
+        color_is_fn: bool,
+    },
     /// 冻结 3D 叶（`cylinder3d` / `model3d` / `group3d`）。
     Element3d,
     /// 作者定义的 AGE node 实例化，已解析到声明模块。
@@ -7140,6 +7151,11 @@ fn resolve_scene_elements(
     for comp in packaged {
         pbr::check_profile(&comp.node.view.scene_components, capabilities)
             .map_err(|diagnostic| vec![diagnostic])?;
+        procedural::check_profile(&comp.node.view.scene_components, capabilities)
+            .map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
@@ -7169,6 +7185,35 @@ fn resolve_scene_elements(
                 AgeSceneElement::PbrDirectionalLight
             } else if row.kind == "directionalSet" {
                 AgeSceneElement::PbrDirectionalSet
+            } else if row.kind == "primitive3d" {
+                let kind = row
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.key == "kind")
+                    .and_then(|attr| match &attr.value.kind {
+                        ExprKind::StrLit(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                AgeSceneElement::Primitive3d { kind }
+            } else if row.kind == "instancedMesh" {
+                let kind = row
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.key == "kind")
+                    .and_then(|attr| match &attr.value.kind {
+                        ExprKind::StrLit(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                let color_is_fn = row
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.key == "color")
+                    .is_some_and(|attr| {
+                        matches!(&attr.value.kind, ExprKind::Var(_) | ExprKind::Field { .. })
+                    });
+                AgeSceneElement::InstancedMesh { kind, color_is_fn }
             } else if row.kind == "model3d"
                 && row.attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance" | "pbr")
                     || super::age_resources::clip_attr_kind(&attr.key).is_some())

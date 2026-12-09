@@ -14,10 +14,12 @@ const MATH_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/math.at");
 const TEXT_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/text.at");
 const LIST_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/list.at");
 const AGE_MATH_SOURCE: &str = include_str!("../../../../../stdlib/ace/age/math.at");
+const AGE_MATH3D_SOURCE: &str = include_str!("../../../../../stdlib/ace/age/math3d.at");
 const JSON_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/json.at");
 const JSON_AUTO_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/json_auto.at");
 const CSV_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/csv.at");
 pub(super) const AGE_MATH_MODULE: &str = "std::age_math";
+pub(super) const AGE_MATH3D_MODULE: &str = "std::age_math3d";
 
 pub(crate) fn auto_json_source() -> &'static str {
     static COMBINED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -103,6 +105,24 @@ pub(super) fn is_age_math_input(input: &PackageModuleInput) -> bool {
         && input.id == "age_math"
         && input.version == STDLIB_VERSION
         && input.source == AGE_MATH_SOURCE
+        && input.provider.is_none()
+}
+
+pub(super) fn age_math3d_input() -> PackageModuleInput {
+    PackageModuleInput {
+        package: STDLIB_PACKAGE.into(),
+        version: STDLIB_VERSION.into(),
+        id: "age_math3d".into(),
+        source: AGE_MATH3D_SOURCE.into(),
+        provider: None,
+    }
+}
+
+pub(super) fn is_age_math3d_input(input: &PackageModuleInput) -> bool {
+    input.package == STDLIB_PACKAGE
+        && input.id == "age_math3d"
+        && input.version == STDLIB_VERSION
+        && input.source == AGE_MATH3D_SOURCE
         && input.provider.is_none()
 }
 

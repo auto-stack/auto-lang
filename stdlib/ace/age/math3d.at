@@ -1,0 +1,384 @@
+// Pure Auto f32 3D math operations for the AGE package surface (PLAN-163 T-02).
+// Self-contained pure-Auto float arithmetic so AV, AC, and A2R execute identical steps.
+
+pub type Vec3 {
+    x float
+    y float
+    z float
+}
+
+pub type Quat {
+    x float
+    y float
+    z float
+    w float
+}
+
+// Column-major 4x4 matrix: mCR is column C, row R (matches glam::Mat4 & WGSL mat4x4<f32>).
+pub type Mat4 {
+    m00 float
+    m01 float
+    m02 float
+    m03 float
+    m10 float
+    m11 float
+    m12 float
+    m13 float
+    m20 float
+    m21 float
+    m22 float
+    m23 float
+    m30 float
+    m31 float
+    m32 float
+    m33 float
+}
+
+pub fn clamp(x float, lo float, hi float) float {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+pub fn lerp(a float, b float, t float) float {
+    return a + (b - a) * t
+}
+
+pub fn deg_to_rad(deg float) float {
+    return deg * 0.017453292519943295
+}
+
+pub fn sin(x float) float {
+    let r float = principal_angle(x)
+    if r > 1.5707963267948966 {
+        return sin_series(3.141592653589793 - r)
+    }
+    if r < -1.5707963267948966 {
+        return sin_series(-3.141592653589793 - r)
+    }
+    return sin_series(r)
+}
+
+pub fn cos(x float) float {
+    let r float = principal_angle(x)
+    if r > 1.5707963267948966 {
+        return -cos_series(3.141592653589793 - r)
+    }
+    if r < -1.5707963267948966 {
+        return -cos_series(-3.141592653589793 - r)
+    }
+    return cos_series(r)
+}
+
+pub fn atan2(y float, x float) float {
+    let ax float = abs_val(x)
+    let ay float = abs_val(y)
+    if ax == 0.0 {
+        if ay == 0.0 { return y }
+        if y < 0.0 { return -1.5707963267948966 }
+        return 1.5707963267948966
+    }
+    if ay > ax {
+        return signed_angle(y, x, 1.5707963267948966 - atan_unit(ax / ay))
+    }
+    return signed_angle(y, x, atan_unit(ay / ax))
+}
+
+pub fn sqrt(x float) float {
+    if x <= 0.0 { return 0.0 }
+    if x - x != 0.0 { return x }
+    return sqrt_normalize(x, 1.0)
+}
+
+fn abs_val(x float) float {
+    if x < 0.0 { return 0.0 - x }
+    return x
+}
+
+fn principal_angle(x float) float {
+    let r float = x % 6.283185307179586
+    if r < -3.141592653589793 { return r + 6.283185307179586 }
+    if r > 3.141592653589793 { return r - 6.283185307179586 }
+    return r
+}
+
+fn sin_series(x float) float {
+    return trig_series(x * x, x, 2.0, x, 6)
+}
+
+fn cos_series(x float) float {
+    return trig_series(x * x, 1.0, 1.0, 1.0, 6)
+}
+
+fn trig_series(x2 float, term float, order float, sum float, left int) float {
+    if left == 0 { return sum }
+    let next float = term * (-x2 / (order * (order + 1.0)))
+    return trig_series(x2, next, order + 2.0, sum + next, left - 1)
+}
+
+fn signed_angle(y float, x float, acute float) float {
+    if x < 0.0 {
+        if y < 0.0 { return acute - 3.141592653589793 }
+        return 3.141592653589793 - acute
+    }
+    if y < 0.0 { return -acute }
+    return acute
+}
+
+fn atan_unit(x float) float {
+    if x > 0.4142135623730951 {
+        let r float = (x - 1.0) / (x + 1.0)
+        return 0.7853981633974483 + atan_series(r * r, r, 3.0, r, 9)
+    }
+    return atan_series(x * x, x, 3.0, x, 9)
+}
+
+fn atan_series(x2 float, power float, order float, sum float, left int) float {
+    if left == 0 { return sum }
+    let next float = -power * x2
+    return atan_series(x2, next, order + 2.0, sum + next / order, left - 1)
+}
+
+fn sqrt_normalize(x float, scale float) float {
+    if x >= 1.0 { return sqrt_normalize(x * 0.25, scale * 2.0) }
+    if x < 0.25 { return sqrt_normalize(x * 4.0, scale * 0.5) }
+    return scale * sqrt_newton(x, 0.5, 6)
+}
+
+fn sqrt_newton(x float, guess float, left int) float {
+    if left == 0 { return guess }
+    return sqrt_newton(x, (guess + x / guess) * 0.5, left - 1)
+}
+
+// ---- Vec3 ----
+
+pub fn vec3(x float, y float, z float) Vec3 {
+    return Vec3 { x: x, y: y, z: z }
+}
+
+pub fn vec3_zero() Vec3 {
+    return Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+pub fn vec3_one() Vec3 {
+    return Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+}
+
+pub fn vec3_add(a Vec3, b Vec3) Vec3 {
+    return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+pub fn vec3_sub(a Vec3, b Vec3) Vec3 {
+    return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+pub fn vec3_scale(v Vec3, s float) Vec3 {
+    return Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }
+}
+
+pub fn vec3_dot(a Vec3, b Vec3) float {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn vec3_cross(a Vec3, b Vec3) Vec3 {
+    return Vec3 {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x
+    }
+}
+
+pub fn vec3_length_sq(v Vec3) float {
+    return v.x * v.x + v.y * v.y + v.z * v.z
+}
+
+pub fn vec3_length(v Vec3) float {
+    return sqrt(vec3_length_sq(v))
+}
+
+pub fn vec3_normalize_or_zero(v Vec3) Vec3 {
+    let len float = vec3_length(v)
+    if len <= 0.0 { return vec3_zero() }
+    let inv float = 1.0 / len
+    return Vec3 { x: v.x * inv, y: v.y * inv, z: v.z * inv }
+}
+
+pub fn vec3_lerp(a Vec3, b Vec3, t float) Vec3 {
+    return Vec3 {
+        x: lerp(a.x, b.x, t),
+        y: lerp(a.y, b.y, t),
+        z: lerp(a.z, b.z, t)
+    }
+}
+
+// ---- Quat ----
+
+pub fn quat(x float, y float, z float, w float) Quat {
+    return Quat { x: x, y: y, z: z, w: w }
+}
+
+pub fn quat_identity() Quat {
+    return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+}
+
+pub fn quat_from_axis_angle(axis Vec3, rad float) Quat {
+    let len float = vec3_length(axis)
+    if len <= 0.0 { return quat_identity() }
+    let inv float = 1.0 / len
+    let half float = rad * 0.5
+    let s float = sin(half)
+    let c float = cos(half)
+    return Quat {
+        x: axis.x * inv * s,
+        y: axis.y * inv * s,
+        z: axis.z * inv * s,
+        w: c
+    }
+}
+
+pub fn quat_from_euler_xyz(rx float, ry float, rz float) Quat {
+    let hx float = rx * 0.5
+    let hy float = ry * 0.5
+    let hz float = rz * 0.5
+    let qx Quat = Quat { x: sin(hx), y: 0.0, z: 0.0, w: cos(hx) }
+    let qy Quat = Quat { x: 0.0, y: sin(hy), z: 0.0, w: cos(hy) }
+    let qz Quat = Quat { x: 0.0, y: 0.0, z: sin(hz), w: cos(hz) }
+    return quat_mul(quat_mul(qx, qy), qz)
+}
+
+pub fn quat_mul(a Quat, b Quat) Quat {
+    return Quat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+pub fn quat_normalize_or_zero(q Quat) Quat {
+    let len_sq float = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    if len_sq <= 0.0 { return Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 } }
+    let inv float = 1.0 / sqrt(len_sq)
+    return Quat { x: q.x * inv, y: q.y * inv, z: q.z * inv, w: q.w * inv }
+}
+
+pub fn quat_slerp(a Quat, b Quat, t float) Quat {
+    let qa Quat = quat_normalize_or_zero(a)
+    let qb_raw Quat = quat_normalize_or_zero(b)
+    let qa_len float = qa.x * qa.x + qa.y * qa.y + qa.z * qa.z + qa.w * qa.w
+    let qb_len float = qb_raw.x * qb_raw.x + qb_raw.y * qb_raw.y + qb_raw.z * qb_raw.z + qb_raw.w * qb_raw.w
+    if qa_len <= 0.0 || qb_len <= 0.0 { return quat_identity() }
+
+    var dot float = qa.x * qb_raw.x + qa.y * qb_raw.y + qa.z * qb_raw.z + qa.w * qb_raw.w
+    var qb Quat = qb_raw
+    if dot < 0.0 {
+        qb = Quat { x: 0.0 - qb_raw.x, y: 0.0 - qb_raw.y, z: 0.0 - qb_raw.z, w: 0.0 - qb_raw.w }
+        dot = 0.0 - dot
+    }
+    if dot > 0.9995 {
+        return quat_normalize_or_zero(Quat {
+            x: lerp(qa.x, qb.x, t),
+            y: lerp(qa.y, qb.y, t),
+            z: lerp(qa.z, qb.z, t),
+            w: lerp(qa.w, qb.w, t)
+        })
+    }
+    let d float = clamp(dot, -1.0, 1.0)
+    let theta_0 float = atan2(sqrt(1.0 - d * d), d)
+    let theta float = theta_0 * t
+    let sin_theta float = sin(theta)
+    let sin_theta_0 float = sin(theta_0)
+    let s0 float = cos(theta) - d * sin_theta / sin_theta_0
+    let s1 float = sin_theta / sin_theta_0
+    return Quat {
+        x: qa.x * s0 + qb.x * s1,
+        y: qa.y * s0 + qb.y * s1,
+        z: qa.z * s0 + qb.z * s1,
+        w: qa.w * s0 + qb.w * s1
+    }
+}
+
+pub fn quat_rotate_vec3(q Quat, v Vec3) Vec3 {
+    let u Vec3 = Vec3 { x: q.x, y: q.y, z: q.z }
+    let uv Vec3 = vec3_cross(u, v)
+    let uuv Vec3 = vec3_cross(u, uv)
+    return vec3_add(v, vec3_scale(vec3_add(vec3_scale(uv, q.w), uuv), 2.0))
+}
+
+// ---- Mat4 ----
+
+pub fn mat4_identity() Mat4 {
+    return Mat4 {
+        m00: 1.0, m01: 0.0, m02: 0.0, m03: 0.0,
+        m10: 0.0, m11: 1.0, m12: 0.0, m13: 0.0,
+        m20: 0.0, m21: 0.0, m22: 1.0, m23: 0.0,
+        m30: 0.0, m31: 0.0, m32: 0.0, m33: 1.0
+    }
+}
+
+pub fn mat4_from_trs(pos Vec3, rot Quat, scale Vec3) Mat4 {
+    var q Quat = quat_normalize_or_zero(rot)
+    if q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w <= 0.0 {
+        q = quat_identity()
+    }
+    let xx float = q.x * q.x
+    let yy float = q.y * q.y
+    let zz float = q.z * q.z
+    let xy float = q.x * q.y
+    let xz float = q.x * q.z
+    let yz float = q.y * q.z
+    let wx float = q.w * q.x
+    let wy float = q.w * q.y
+    let wz float = q.w * q.z
+
+    return Mat4 {
+        m00: (1.0 - 2.0 * (yy + zz)) * scale.x,
+        m01: 2.0 * (xy + wz) * scale.x,
+        m02: 2.0 * (xz - wy) * scale.x,
+        m03: 0.0,
+        m10: 2.0 * (xy - wz) * scale.y,
+        m11: (1.0 - 2.0 * (xx + zz)) * scale.y,
+        m12: 2.0 * (yz + wx) * scale.y,
+        m13: 0.0,
+        m20: 2.0 * (xz + wy) * scale.z,
+        m21: 2.0 * (yz - wx) * scale.z,
+        m22: (1.0 - 2.0 * (xx + yy)) * scale.z,
+        m23: 0.0,
+        m30: pos.x,
+        m31: pos.y,
+        m32: pos.z,
+        m33: 1.0
+    }
+}
+
+pub fn mat4_mul(a Mat4, b Mat4) Mat4 {
+    return Mat4 {
+        m00: a.m00 * b.m00 + a.m10 * b.m01 + a.m20 * b.m02 + a.m30 * b.m03,
+        m01: a.m01 * b.m00 + a.m11 * b.m01 + a.m21 * b.m02 + a.m31 * b.m03,
+        m02: a.m02 * b.m00 + a.m12 * b.m01 + a.m22 * b.m02 + a.m32 * b.m03,
+        m03: a.m03 * b.m00 + a.m13 * b.m01 + a.m23 * b.m02 + a.m33 * b.m03,
+
+        m10: a.m00 * b.m10 + a.m10 * b.m11 + a.m20 * b.m12 + a.m30 * b.m13,
+        m11: a.m01 * b.m10 + a.m11 * b.m11 + a.m21 * b.m12 + a.m31 * b.m13,
+        m12: a.m02 * b.m10 + a.m12 * b.m11 + a.m22 * b.m12 + a.m32 * b.m13,
+        m13: a.m03 * b.m10 + a.m13 * b.m11 + a.m23 * b.m12 + a.m33 * b.m13,
+
+        m20: a.m00 * b.m20 + a.m10 * b.m21 + a.m20 * b.m22 + a.m30 * b.m23,
+        m21: a.m01 * b.m20 + a.m11 * b.m21 + a.m21 * b.m22 + a.m31 * b.m23,
+        m22: a.m02 * b.m20 + a.m12 * b.m21 + a.m22 * b.m22 + a.m32 * b.m23,
+        m23: a.m03 * b.m20 + a.m13 * b.m21 + a.m23 * b.m22 + a.m33 * b.m23,
+
+        m30: a.m00 * b.m30 + a.m10 * b.m31 + a.m20 * b.m32 + a.m30 * b.m33,
+        m31: a.m01 * b.m30 + a.m11 * b.m31 + a.m21 * b.m32 + a.m31 * b.m33,
+        m32: a.m02 * b.m30 + a.m12 * b.m31 + a.m22 * b.m32 + a.m32 * b.m33,
+        m33: a.m03 * b.m30 + a.m13 * b.m31 + a.m23 * b.m32 + a.m33 * b.m33
+    }
+}
+
+pub fn mat4_transform_point(m Mat4, p Vec3) Vec3 {
+    return Vec3 {
+        x: m.m00 * p.x + m.m10 * p.y + m.m20 * p.z + m.m30,
+        y: m.m01 * p.x + m.m11 * p.y + m.m21 * p.z + m.m31,
+        z: m.m02 * p.x + m.m12 * p.y + m.m22 * p.z + m.m32
+    }
+}

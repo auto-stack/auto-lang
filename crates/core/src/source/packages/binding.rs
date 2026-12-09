@@ -1090,6 +1090,21 @@ fn bind_packages_face_with(
         augmented.push(math);
     }
     if face == Faces::Age
+        && units.iter().any(|(key, unit)| needs_age_math3d(key, unit, &units))
+    {
+        let math3d = super::stdlib::age_math3d_input();
+        let syntax = parse_package_source_age(&math3d.source, caps, budget, scenario, 0)
+            .map_err(|mut ds| PackageDiagnostic {
+                module: super::stdlib::AGE_MATH3D_MODULE.into(),
+                diagnostic: ds.remove(0),
+            })?;
+        let key = super::stdlib::AGE_MATH3D_MODULE;
+        total = total.checked_add(math3d.source.len()).filter(|total| *total <= budget.work_bytes)
+            .ok_or_else(|| fail(key, "source.resource", "module input byte budget", zero))?;
+        units.insert(key.into(), syntax);
+        augmented.push(math3d);
+    }
+    if face == Faces::Age
         && !units.contains_key("std::json")
         && units.values().any(|unit| unit.imports.iter().any(|import| {
             matches!(import.path.as_slice(), [package, module, ..] if package == "std" && module == "json")
@@ -1686,6 +1701,31 @@ fn needs_age_math(
         && !units.contains_key(&unit_key(split_key(key).0, "math"))
 }
 
+fn needs_age_math3d(
+    key: &str,
+    unit: &PackageSyntax,
+    units: &BTreeMap<String, PackageSyntax>,
+) -> bool {
+    let uses_explicit_std = unit.imports.iter().any(|import| {
+        import.path.len() >= 2
+            && import.path[0] == super::stdlib::STDLIB_PACKAGE
+            && import.path[1] == "age_math3d"
+    });
+    let uses_instanced_mesh = unit.age_components.iter().any(|component| {
+        component
+            .0
+            .view
+            .scene_components
+            .iter()
+            .any(|row| row.kind == "instancedMesh")
+    });
+    let uses_implicit = (unit.referenced.contains("math3d") || uses_instanced_mesh)
+        && !unit.imports.iter().any(|import| import.bound_name() == "math3d")
+        && !unit.declarations.contains_key("math3d")
+        && !units.contains_key(&unit_key(split_key(key).0, "math3d"));
+    key != super::stdlib::AGE_MATH3D_MODULE && (uses_explicit_std || uses_implicit)
+}
+
 /// PLAN-981（W1 跨模块实例身份，2026-11-18 第六批）：场景定向事件的**包级**
 /// 声明级核对。
 ///
@@ -1931,7 +1971,9 @@ fn bind_package_syntax_inner(
                 &input.version,
                 &input.source,
             )
-            && !(face == Faces::Age && super::stdlib::is_age_math_input(input))
+            && !(face == Faces::Age
+                && (super::stdlib::is_age_math_input(input)
+                    || super::stdlib::is_age_math3d_input(input)))
         {
             return Err(fail(
                 &key,
@@ -2709,6 +2751,32 @@ fn bind_package_syntax_inner(
             let target = super::stdlib::AGE_MATH_MODULE.to_string();
             binds.insert(
                 "math".into(),
+                BoundImport {
+                    symbol: target.clone(),
+                    is_type: false,
+                    is_const: false,
+                    is_module: true,
+                },
+            );
+            edges.get_mut(key).unwrap().insert(target);
+        }
+        if face == Faces::Age
+            && (unit.referenced.contains("math3d")
+                || unit.age_components.iter().any(|component| {
+                    component
+                        .0
+                        .view
+                        .scene_components
+                        .iter()
+                        .any(|row| row.kind == "instancedMesh")
+                }))
+            && !unit.imports.iter().any(|import| import.bound_name() == "math3d")
+            && !unit.declarations.contains_key("math3d")
+            && !units.contains_key(&unit_key(split_key(key).0, "math3d"))
+        {
+            let target = super::stdlib::AGE_MATH3D_MODULE.to_string();
+            binds.insert(
+                "math3d".into(),
                 BoundImport {
                     symbol: target.clone(),
                     is_type: false,
@@ -4242,7 +4310,7 @@ impl<'a> Walker<'a> {
         // PLAN-1188（T-06）：`mod.Type` / `dir.mod.Type` 模块限定类型名
         // （仅 auto_language 面；覆盖类型注解、`List<mod.Type>`、`?mod.Type`
         // 与 `mod.Enum.Arm` 模式限定符）。
-        if self.auto_language {
+        if self.auto_language || (self.age && name.name.starts_with("math3d.")) {
             if let Some((mod_part, type_part)) = name.name.rsplit_once('.') {
                 let segs: Vec<&str> = mod_part.split('.').collect();
                 if let Some(target_key) = self.resolve_module_segments(&segs, name.span)? {
