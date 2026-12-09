@@ -256,8 +256,8 @@ def worker_env(repo_root: Path) -> tuple[dict[str, str], dict[str, Any]]:
     ext = ".exe" if os.name == "nt" else ""
     tools: dict[str, Any] = {}
     candidates = {
-        "AC_AV_CASE_WORKER": repo_root / "experimental/ace/target/release" / f"av-worker{ext}",
-        "AC_MN_CASE_WORKER": repo_root / "experimental/ace/target/release" / f"mn-worker{ext}",
+        "AC_AV_CASE_WORKER": repo_root / "target/release" / f"av-worker{ext}",
+        "AC_MN_CASE_WORKER": repo_root / "target/release" / f"mn-worker{ext}",
     }
     for env_key, default_bin in candidates.items():
         chosen = env.get(env_key)

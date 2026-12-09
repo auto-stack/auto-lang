@@ -7,7 +7,7 @@ keywords = ["ace", "av", "facade", "sdk"]
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-ace-session-host = { path = "../../experimental/ace/crates/ace-session-host" }
+ace-session-host = { path = "../ace-session-host" }
 # The neutral public contract (request/result/authorization/close). No
 # ACE crate is a dependency of auto-lang-core itself; this bridge is the
 # ONLY place the two sides meet.
@@ -16,27 +16,27 @@ auto-lang-core = { path = "../auto-lang-core" }
 # The ACE AV spine frozen by PLAN-969 E0 (T-E0-I): query_entry compile
 # seam, MIR lowering + wire admission, the executor, and (Windows) the
 # F0 Rust provider build/load/admission chain.
-ace-av = { path = "../../experimental/ace/crates/av" }
-ace-av-core = { path = "../../experimental/ace/crates/av-core" }
-ace-core = { path = "../../experimental/ace/crates/core" }
-ace-abi = { path = "../../experimental/ace/crates/abi" }
-ace-foreign-contract = { path = "../../experimental/ace/crates/foreign-contract" }
-ace-source-query = { path = "../../experimental/ace/crates/source-query" }
+ace-av = { path = "../av" }
+ace-av-core = { path = "../av-core" }
+ace-core = { path = "../core" }
+ace-abi = { path = "../abi" }
+ace-foreign-contract = { path = "../foreign-contract" }
+ace-source-query = { path = "../source-query" }
 # PLAN-1117 T-02：语言通道的 CT 准备钩子（与 a2x-worker 的 language 车道同一
 # 单门：MemoryEnvelopeSink + prepare_auto_ct）。
-ace-source-cte = { path = "../../experimental/ace/crates/source-cte" }
-ace-lowering = { path = "../../experimental/ace/crates/lowering" }
+ace-source-cte = { path = "../source-cte" }
+ace-lowering = { path = "../lowering" }
 # PLAN-982 982/RUST：（无缓存）A2R 目标提供者的驱动面——Checked → view → lower →
 # FileSet；产品经本桥消费，不直接依赖 ACE 目标 crate。
-ace-a2x-core = { path = "../../experimental/ace/crates/a2x-core" }
-ace-a2x-rust = { path = "../../experimental/ace/crates/a2x-rust" }
+ace-a2x-core = { path = "../a2x-core" }
+ace-a2x-rust = { path = "../a2x-rust" }
 # PLAN-982（982/PY）：A2Py 的宿主驱动面。
-ace-a2x-python = { path = "../../experimental/ace/crates/a2x-python" }
+ace-a2x-python = { path = "../a2x-python" }
 # PLAN-982（982/WEBTARGET）：A2TS/A2JS 的宿主驱动面。
-ace-a2x-ts = { path = "../../experimental/ace/crates/a2x-ts" }
+ace-a2x-ts = { path = "../a2x-ts" }
 # PLAN-982（982/C）：包级 A2C 渲染器——ace-a2x-c 发射 + a2x-store 包会话。
-ace-a2x-c = { path = "../../experimental/ace/crates/a2x-c" }
-ace-a2x-store = { path = "../../experimental/ace/crates/a2x-store" }
+ace-a2x-c = { path = "../a2x-c" }
+ace-a2x-store = { path = "../a2x-store" }
 
 [dependencies.serde]
 version = "1"

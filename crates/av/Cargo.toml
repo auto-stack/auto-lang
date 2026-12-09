@@ -1,0 +1,93 @@
+[package]
+autotests = false
+name = "ace-av"
+version = "0.1.0"
+edition = "2021"
+description = "PLAN-798 auto-av-probe: managed cache units, native cross-check reference, driver/observations and the bounded worker for the ac-av vertical probe. HIR→MIR lowering is consumed from the shared auto-mir-lower crate (PLAN-868)."
+publish = false
+
+[features]
+default = []
+# Explicit test tooling; absent from ordinary worker builds.
+test-case-batch = []
+# PLAN-1098 T-06: explicit toolchain-certification cases (real rustc/cl/py legs).
+test-toolchain = []
+
+[dependencies]
+# PLAN-936（T-11）：CT 需求的产品接线（av → source-cte 单向；服务永不反依
+# 赖 av/native——其 manifest 断言之）。
+ace-source-cte = { path = "../source-cte" }
+auto-tool-execution = { path = "../auto-tool-execution" }
+# PLAN-1093: prepared foreign providers — pure manifest/shim derivation
+# (the provider cdylib is built in an explicit prepare lane and loaded
+# here; no compiler runs in the ordinary worker).
+auto-bindgen = { path = "../auto-bindgen" }
+ace-av-core = { path = "../av-core" }
+# PLAN-1093: the foreign manual manifest contract (prepared providers).
+ace-foreign-contract = { path = "../foreign-contract" }
+ace-lowering = { path = "../lowering" }
+ace-semantics-contract = { path = "../semantics-contract" }
+ace-core = { path = "../core" }
+ace-artifacts = { path = "../artifacts" }
+ace-syntax-runtime = { path = "../syntax-runtime" }
+ace-syntax-grammar = { path = "../syntax-grammar" }
+ace-syntax-core = { path = "../syntax-core" }
+# PLAN-934 T-08: the fact-driven scalar source entry (product seam).
+ace-source-query = { path = "../source-query" }
+rusqlite = { version = "0.30", features = ["bundled"] }
+base64 = "0.22"
+blake3 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# PLAN-820 F820-R1-02: parent-side per-PID private-bytes polling (the same
+# windows-sys surface ac-artifact-probe's sysinfo uses).
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    # PLAN-1093: prepared foreign provider DLL loading (LoadLibraryW).
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+# PLAN-950 cross-consumer conformance lives on the AV side, preserving
+# the A2X production and test prohibition on depending on this executor.
+ace-a2x-rust = { path = "../a2x-rust" }
+ace-a2x-store = { path = "../a2x-store" }
+# PLAN-960 four-end packages conformance (dev-only): the C provider, the
+# cl.exe runner and the native mn driver.
+ace-a2x-c = { path = "../a2x-c" }
+ace-a2x-python = { path = "../a2x-python" }
+ace-a2x-ts = { path = "../a2x-ts" }
+ace-a2x-worker = { path = "../a2x-worker" }
+ace-native = { path = "../native" }
+ace-stdlib-native = { path = "../stdlib-native" }
+# PLAN-934 T-02: the bounded fact-driven source chain runs in this
+# consumer's conformance suite (dev-only; the product path is T-08).
+# PLAN-827: seed-identity receipts (SHA256 over the frozen AP fixture bytes).
+sha2 = "0.10"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+
+[[test]]
+name = "p1007_event_ports"
+path = "tests/p1007_event_ports.rs"
+
+[[test]]
+name = "p1007_foreign_views"
+path = "tests/p1007_foreign_views.rs"
+
+[[test]]
+name = "p1007_event_provider_threads"
+path = "tests/p1007_event_provider_threads.rs"
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+# PLAN-1150 V-06: host values are released when the run ends. The proof
+# needs a counting allocator, so it is its own binary.
+[[test]]
+name = "p1150_release"
+path = "tests/p1150_release.rs"

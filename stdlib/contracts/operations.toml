@@ -152,7 +152,7 @@ ownership = "view; no ownership change"
 requirements = []
 profile = "Existing Windows x64 only; legacy source or explicitly named ACE finite profile"
 oracle = "true; A != B; embedded NUL distinguishes suffix"
-source = "experimental/ace/crates/text-runtime/src/lib.rs ac_rt_text_eq; language operator"
+source = "crates/text-runtime/src/lib.rs ac_rt_text_eq; language operator"
 followup = "PLAN-945"
 
 [[operations]]
@@ -174,7 +174,7 @@ ownership = "new independent owner; allocation failure preserves input"
 requirements = ["alloc"]
 profile = "Existing Windows x64 only; legacy source or explicitly named ACE finite profile"
 oracle = "Independent bytes; dropping original preserves cloned value"
-source = "stdlib/auto/clone.at; experimental/ace/crates/text-runtime/src/lib.rs ac_rt_own_clone"
+source = "stdlib/auto/clone.at; crates/text-runtime/src/lib.rs ac_rt_own_clone"
 followup = "PLAN-945"
 
 [[operations]]
@@ -196,7 +196,7 @@ ownership = "view; no ownership change"
 requirements = []
 profile = "Existing Windows x64 only; legacy source or explicitly named ACE finite profile"
 oracle = "[2,4,8] -> 3"
-source = "stdlib/auto/list.at; experimental/ace/crates/collections-runtime/CONTRACT.md"
+source = "stdlib/auto/list.at; crates/collections-runtime/CONTRACT.md"
 followup = "PLAN-946"
 
 [[operations]]
@@ -218,7 +218,7 @@ ownership = "view; no ownership change"
 requirements = []
 profile = "Existing Windows x64 only; legacy source or explicitly named ACE finite profile"
 oracle = "Ok(42) -> true; Err(7) -> false"
-source = "stdlib/auto/result.at; experimental/ace/crates/collections-runtime/CONTRACT.md"
+source = "stdlib/auto/result.at; crates/collections-runtime/CONTRACT.md"
 followup = "PLAN-946"
 
 [[operations]]
@@ -240,7 +240,7 @@ ownership = "view; no ownership change"
 requirements = ["console"]
 profile = "Existing Windows x64 only; legacy source or explicitly named ACE finite profile"
 oracle = "Exact UTF-8 output; ungranted host dispatch count zero"
-source = "stdlib/auto/io.at; experimental/ace/crates/av-core/src/host.rs console/1"
+source = "stdlib/auto/io.at; crates/av-core/src/host.rs console/1"
 followup = "PLAN-947"
 
 [[operations]]

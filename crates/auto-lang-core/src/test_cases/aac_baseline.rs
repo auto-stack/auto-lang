@@ -258,7 +258,7 @@ pub fn frozen_stage_values() -> Vec<(&'static str, &'static str)> {
     vec![
         ("stage-test.case-format-owner", "auto-down"),
         ("stage-test.case-producer", "auto-lang"),
-        ("stage-test.worker", "experimental/ace/crates/case-worker"),
+        ("stage-test.worker", "crates/case-worker"),
         ("stage-test.driver-policy", "first-user-work-task"),
         ("stage-test.evidence-policy", "auto-stage-run-required"),
         ("stage-test.cross-repo", "provenance-pinned"),

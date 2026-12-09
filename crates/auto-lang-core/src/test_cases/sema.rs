@@ -91,7 +91,7 @@ fn locate_worker() -> Result<PathBuf, String> {
                 "sema-worker worker not located: no experimental/ace above the crate and no SEMA_CASE_WORKER override".to_string(),
             );
         };
-        let m = d.join("experimental/ace").join("Cargo.toml");
+        let m = if d.join("crates/semantics-store/Cargo.toml").is_file() { d.join("Cargo.toml") } else { d.join("nonexistent-cargo-toml") };
         if m.is_file() {
             break m;
         }

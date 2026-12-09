@@ -718,13 +718,11 @@ mod plan814_build_input_boundary {
     fn assembly_contract_source_is_in_sdk_identity_without_backend_sources() {
         assert!(BUILD_INPUTS
             .iter()
-            .any(|(id, _)| *id == "experimental/ace/crates/semantics-contract/src/assembly.rs"));
+            .any(|(id, _)| *id == "crates/semantics-contract/src/assembly.rs"));
+        const NON_CONTRACT_ACE_PREFIXES: &[&str] = &["crates/a2x-c/", "crates/a2x-core/", "crates/a2x-python/", "crates/a2x-rust/", "crates/a2x-store/", "crates/a2x-ts/", "crates/a2x-worker/", "crates/aac-bridge/", "crates/abi/", "crates/ace-session-host/", "crates/artifacts/", "crates/av/", "crates/av-core/", "crates/case-worker/", "crates/collections-runtime/", "crates/comptime/", "crates/comptime-contract/", "crates/comptime-core/", "crates/core/", "crates/data-runtime/", "crates/foreign-contract/", "crates/lowering/", "crates/m2-build/", "crates/native/", "crates/sched-runtime/", "crates/semantics/", "crates/semantics-store/", "crates/source-cte/", "crates/source-query/", "crates/sqlite-provider/", "crates/stdlib-native/", "crates/syntax-artifacts/", "crates/syntax-core/", "crates/syntax-grammar/", "crates/syntax-runtime/", "crates/text-runtime/", "crates/tls-stream-provider/", "crates/trace-runtime/", "crates/typed-entry-runtime/"];
         let offenders: Vec<_> = BUILD_INPUTS
             .iter()
-            .filter(|(id, _)| {
-                id.starts_with("experimental/ace/")
-                    && !id.starts_with("experimental/ace/crates/semantics-contract/")
-            })
+            .filter(|(id, _)| NON_CONTRACT_ACE_PREFIXES.iter().any(|p| id.starts_with(p)))
             .collect();
         assert!(
             offenders.is_empty(),

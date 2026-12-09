@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / 'target/debug/test-case-pilot.exe'
 WORKER = Path(os.environ.get('AC_AV_CASE_WORKER',
-              ROOT / 'experimental/ace/target-batch/release/av-worker.exe'))
+              ROOT / 'target/test-tools/batch/release/av-worker.exe'))
 
 
 @unittest.skipUnless(os.name == 'nt' and EXE.is_file() and WORKER.is_file(),

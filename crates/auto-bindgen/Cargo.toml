@@ -11,5 +11,5 @@ clap = { workspace = true, features = ["derive"] }
 # PLAN-967 F0: the Rust importer projects onto the shared foreign contract
 # (same path-dependency pattern auto-lang-core already uses for
 # ace-semantics-contract); no second FFI model is introduced.
-ace-foreign-contract = { path = "../../experimental/ace/crates/foreign-contract" }
+ace-foreign-contract = { path = "../foreign-contract" }
 syn = { version = "2", features = ["full"] }

@@ -255,8 +255,8 @@ class FixedGroups(unittest.TestCase):
 
     def test_ace_module_groups_exclude_formal_performance(self):
         regular = [g for g in self.groups.values()
-                   if g['runner'] == 'nextest' and g['workspace'] == 'experimental/ace'
-                   and g['name'] not in ('ace-perf', 'ace-linux')]
+                   if g['runner'] == 'nextest' and g['domain'] == 'ace'
+                   and g['name'] not in ('ace-perf', 'ace-linux', 'ace-adapters', 'ace-facade', 'ase-m0')]
         self.assertTrue(regular)
         for group in regular:
             with self.subTest(group=group['name']):
@@ -356,7 +356,7 @@ class FixedGroups(unittest.TestCase):
         args = self.groups['ace-perf']['args']
         packages = {args[i + 1] for i, arg in enumerate(args[:-1]) if arg == '-p'}
         owners = set()
-        for relative in subprocess.check_output(['git', 'ls-files', 'experimental/ace/**/*.rs'], cwd=ROOT, text=True).splitlines():
+        for relative in subprocess.check_output(['git', 'ls-files', 'crates/**/*.rs', 'tests/**/*.rs'], cwd=ROOT, text=True).splitlines():
             source = ROOT / relative
             # Only tracked source; never descend build outputs for ownership.
             if 'target' in source.relative_to(ROOT).parts or 'target-batch' in source.relative_to(ROOT).parts:
@@ -389,10 +389,10 @@ class FixedGroups(unittest.TestCase):
             [g['name'] for g in selected],
             ['ace-workspace', 'ace-adapters', 'ace-batch', 'ace-facade'],
         )
-        self.assertEqual(selected[0]['workspace'], 'experimental/ace')
+        self.assertEqual(selected[0]['workspace'], '.')
         batch = fixed.invocations([selected[2]])[0]
         argv = fixed.nextest_args(batch)
-        self.assertTrue(argv[argv.index('--target-dir') + 1].endswith('target-batch'))
+        self.assertEqual(Path(argv[argv.index('--target-dir') + 1]), ROOT / 'target/test-tools/batch')
         self.assertIn('test-case-batch', batch['args'])
         self.assertIn('batch-av', batch['tools'])
         self.assertNotIn('daily', [g['name'] for g in selected])
@@ -1062,8 +1062,7 @@ class FixedGroups(unittest.TestCase):
         # the root nor... the ACE workspace has the package but lacks the member.
         self.assertEqual(unmatched_package_operators(original, members['experimental/ase-m0']),
                          ['^(ace-aac-support-conformance)$', '^(auto-lang)$'])
-        self.assertEqual(unmatched_package_operators(original, members['.']), ['^(ace-aac-support-conformance)$'])
-        self.assertEqual(unmatched_package_operators(original, members['experimental/ace']), ['^(auto-lang)$'])
+        self.assertEqual(unmatched_package_operators(original, members['.']), [])
 
     def test_aac_groups_keep_their_bounded_group_and_its_binding(self):
         # PLAN-1108 V-02: each AAC family runs at most four cases at once; the
@@ -1080,8 +1079,8 @@ class FixedGroups(unittest.TestCase):
             args = self.groups[name]['args']
             package = args[args.index('-p') + 1]
             with self.subTest(group=name):
-                self.assertEqual(self.groups[name]['workspace'], 'experimental/ace')
-                self.assertEqual(fixed.config_file(self.groups[name]), '../../.config/nextest-full.toml')
+                self.assertEqual(self.groups[name]['workspace'], '.')
+                self.assertEqual(fixed.config_file(self.groups[name]), '.config/nextest-full.toml')
                 self.assertEqual(bound(config, name, package), (4, 1))
                 without_limit = copy.deepcopy(config)
                 del without_limit['test-groups'][name]
@@ -1115,8 +1114,8 @@ class FixedGroups(unittest.TestCase):
     def test_shared_target_does_not_redirect_nested_shim_builds(self):
         group = fixed.invocations([self.groups['ace-native']])[0]
         args = fixed.nextest_args(group)
-        self.assertEqual(args[args.index('--target-dir') + 1], str(ROOT / 'experimental/ace/target'))
-        self.assertFalse((ROOT / 'experimental/ace/crates/native/.cargo/config.toml').exists())
+        self.assertEqual(args[args.index('--target-dir') + 1], str(ROOT / 'target'))
+        self.assertFalse((ROOT / 'crates/native/.cargo/config.toml').exists())
 
     def test_outer_target_override_does_not_leak_to_private_build_consumers(self):
         import os
@@ -1132,10 +1131,10 @@ class FixedGroups(unittest.TestCase):
                     argv, _, env = call.args[:3]
                     self.assertEqual(argv[argv.index('--target-dir') + 1], str(target.resolve()))
                     self.assertNotIn('CARGO_TARGET_DIR', env)
-            for name, directory in [('ace-native', 'target'), ('ace-batch', 'target-batch')]:
+            for name, directory in [('ace-native', 'target'), ('ace-batch', 'target/test-tools/batch')]:
                 argv = fixed.nextest_args(fixed.invocations([self.groups[name]])[0])
                 self.assertEqual(argv.count('--target-dir'), 1)
-                self.assertEqual(argv[argv.index('--target-dir') + 1], str(ROOT / 'experimental/ace' / directory))
+                self.assertEqual(argv[argv.index('--target-dir') + 1], str(ROOT / directory))
 
     def test_ace_declaration_in_legacy_group_fails_before_execution(self):
         doc = self.enumeration()
@@ -1926,10 +1925,10 @@ class PreparedRunGate(unittest.TestCase):
             'toolchain': toolchain_marker(),
             'invocations': [{
                 'index': 0, 'groups': ['ace-lowering'], 'runner': 'nextest',
-                'workspace': 'experimental/ace', 'domain': 'ace',
+                'workspace': '.', 'domain': 'ace',
                 'expression': 'all()', 'expressions': ['all()'],
                 'tools': [], 'tool_env': {}, 'receipts': [],
-                'config_file': '../../.config/nextest-full.toml',
+                'config_file': '.config/nextest-full.toml',
                 'nextest_config': fixed.nextest_config_identity(
                     fixed.invocations([fixed.configuration()[1]['ace-lowering']])[0]),
                 'archive': {'path': str(archive),
@@ -1974,7 +1973,7 @@ class PreparedRunGate(unittest.TestCase):
             self.assertNotIn('--config-file', argv)
 
     def test_prepared_manifest_binds_the_nextest_configuration(self):
-        path = (fixed.ROOT / 'experimental/ace/../../.config/nextest-full.toml').resolve()
+        path = (fixed.ROOT / '.config/nextest-full.toml').resolve()
         with tempfile.TemporaryDirectory() as temp:
             manifest = self._manifest(temp)
             entry = manifest['invocations'][0]
@@ -2238,7 +2237,7 @@ class PerformanceSelection(unittest.TestCase):
     """PLAN-1098 T-03: formal timing cases are selected by ace-perf only."""
 
     def test_syntax_perf_cases_live_under_the_performance_module(self):
-        source = (ROOT / 'experimental/ace/crates/syntax-core/tests/cases/perf.rs').read_text(encoding='utf-8')
+        source = (ROOT / 'crates/syntax-core/tests/cases/perf.rs').read_text(encoding='utf-8')
         self.assertIn('mod performance {', source)
         self.assertNotIn('mod perf {', source)
 
@@ -2246,7 +2245,7 @@ class PerformanceSelection(unittest.TestCase):
         # PLAN-1098 T-06 (Q row): the bench smoke is one multi-axis run with the
         # original 3 samples; it lives under performance:: so the daily group
         # never pays its wall time.
-        source = (ROOT / 'experimental/ace/crates/av/tests/cases/resources_tier.rs').read_text(encoding='utf-8')
+        source = (ROOT / 'crates/av/tests/cases/resources_tier.rs').read_text(encoding='utf-8')
         module = source.find('mod performance {')
         case = source.find('fn av_turnaround_six_scenarios_smoke(')
         self.assertGreater(module, 0)
@@ -2258,12 +2257,10 @@ class PerformanceSelection(unittest.TestCase):
                     if g['expression'].strip() == 'test(/(^|::)performance::/)']
         self.assertEqual(positive, ['ace-perf'])
         for group in groups.values():
-            # Root-workspace ACE groups (ace-facade/ace-adapters) select all() by
-            # design and own no formal performance cases; the ACE workspace
-            # groups must exclude performance:: from their daily entry.
+            # Facade/adapter/ase-m0 groups own no formal performance cases;
+            # promoted ACE crate groups must exclude performance:: from daily entry.
             if (group['domain'] == 'ace' and group['runner'] == 'nextest'
-                    and group['workspace'] == 'experimental/ace'
-                    and group['name'] not in ('ace-perf', 'ace-linux')):
+                    and group['name'] not in ('ace-perf', 'ace-linux', 'ace-adapters', 'ace-facade', 'ase-m0')):
                 self.assertIn('not test(/(^|::)performance::/)', group['expression'], group['name'])
 
 
@@ -2280,17 +2277,17 @@ class ToolchainSplit(unittest.TestCase):
             self.assertNotIn('ace-toolchain', [g['name'] for g in fixed.select(selection, value, groups)])
 
     def test_toolchain_cases_are_feature_gated_in_source(self):
-        harness = (ROOT / 'experimental/ace/crates/a2x-worker/tests/conformance.rs').read_text(encoding='utf-8')
+        harness = (ROOT / 'crates/a2x-worker/tests/conformance.rs').read_text(encoding='utf-8')
         # The modules stay compiled (daily tests consume their data tables);
         # only the certification test bodies are gated.
         self.assertIn('mod a2c_rt_cert;', harness)
         for name in ('a2c_cert', 'a2c_coll_cert', 'a2c_rt_cert', 'cert_coll_904', 'cert_rt_902',
                      'worker_ct_frontdoor_958'):
-            source = (ROOT / ('experimental/ace/crates/a2x-worker/tests/cases/%s.rs' % name)).read_text(encoding='utf-8')
+            source = (ROOT / ('crates/a2x-worker/tests/cases/%s.rs' % name)).read_text(encoding='utf-8')
             self.assertIn('#[cfg(feature = "test-toolchain")]', source, name)
             self.assertEqual(source.count('#[cfg(feature = "test-toolchain")]'),
                              source.count('#[test]'), name + ' has an ungated test')
-        host = (ROOT / 'experimental/ace/tests/conformance/tests/host/rust_lowering.rs').read_text(encoding='utf-8')
+        host = (ROOT / 'tests/conformance/tests/host/rust_lowering.rs').read_text(encoding='utf-8')
         for case in ('a2r_hir_certify_leg_all_cases_pass', 'a2r_hir_certify_negative_controls_reject'):
             self.assertIn('#[cfg(feature = "test-toolchain")]\n#[test]\nfn ' + case, host)
 
@@ -2317,7 +2314,7 @@ class ToolchainSplit(unittest.TestCase):
         expression = groups['ace-toolchain']['expression']
         self.assertIn('ace-av', groups['ace-toolchain']['args'])
         for module, cases in self.AV_TOOLCHAIN_CASES.items():
-            source = (ROOT / ('experimental/ace/crates/av/tests/cases/%s.rs' % module)).read_text(encoding='utf-8')
+            source = (ROOT / ('crates/av/tests/cases/%s.rs' % module)).read_text(encoding='utf-8')
             for case in cases:
                 with self.subTest(case=case):
                     self.assertIn('#[cfg(feature = "test-toolchain")]\n#[test]\nfn ' + case + '(', source)
@@ -2326,7 +2323,7 @@ class ToolchainSplit(unittest.TestCase):
         # feature (discovery: 1428 -> 1411, the 19 rows above minus 2 added).
 
     def test_ace_av_declares_the_toolchain_feature(self):
-        manifest = (ROOT / 'experimental/ace/crates/av/Cargo.toml').read_text(encoding='utf-8')
+        manifest = (ROOT / 'crates/av/Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('test-toolchain = []', manifest)
 
 

@@ -52,6 +52,8 @@ dependencies = [
  "ace-a2x-core",
  "ace-core",
  "ace-foreign-contract",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -61,6 +63,7 @@ dependencies = [
  "ace-a2x-core",
  "ace-core",
  "ace-foreign-contract",
+ "libloading",
 ]
 
 [[package]]
@@ -88,11 +91,147 @@ dependencies = [
 ]
 
 [[package]]
+name = "ace-a2x-worker"
+version = "0.1.0"
+dependencies = [
+ "ace-a2x-c",
+ "ace-a2x-core",
+ "ace-a2x-python",
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-a2x-ts",
+ "ace-abi",
+ "ace-artifacts",
+ "ace-core",
+ "ace-foreign-contract",
+ "ace-source-cte",
+ "ace-source-query",
+ "auto-bindgen",
+ "auto-tool-execution",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "ace-aac-bridge"
+version = "0.1.0"
+dependencies = [
+ "ace-aac-host-conformance",
+ "ace-abi",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-foreign-contract",
+ "ace-lowering",
+ "ace-native",
+ "ace-source-query",
+ "auto-tool-execution",
+ "base64 0.22.1",
+ "blake3",
+ "libloading",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "ace-aac-gen1-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-aac-bridge",
+ "ace-aac-host-conformance",
+ "ace-aac-syntax-conformance",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-native",
+ "ace-source-query",
+ "ace-syntax-grammar",
+ "auto-test-case",
+ "auto-tool-execution",
+ "blake3",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "ace-aac-host-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-lowering",
+ "ace-m2-build",
+ "ace-native",
+ "ace-source-query",
+ "blake3",
+ "sha2",
+]
+
+[[package]]
+name = "ace-aac-incremental-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-artifacts",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-source-query",
+ "blake3",
+]
+
+[[package]]
+name = "ace-aac-support-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-artifacts",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-source-query",
+ "blake3",
+ "sha2",
+]
+
+[[package]]
+name = "ace-aac-syntax-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-aac-bridge",
+ "ace-aac-host-conformance",
+ "ace-abi",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-lowering",
+ "ace-native",
+ "ace-source-query",
+ "ace-syntax-grammar",
+ "ace-syntax-runtime",
+ "auto-tool-execution",
+ "blake3",
+ "serde_json",
+]
+
+[[package]]
 name = "ace-abi"
 version = "0.1.0"
 dependencies = [
  "ace-a2x-c",
  "ace-a2x-core",
+ "ace-a2x-python",
+ "ace-a2x-rust",
  "ace-a2x-store",
  "ace-artifacts",
  "ace-av",
@@ -103,6 +242,7 @@ dependencies = [
  "ace-native",
  "ace-semantics-contract",
  "ace-source-query",
+ "ace-stdlib-native",
  "auto-bindgen",
  "base64 0.22.1",
  "blake3",
@@ -111,6 +251,7 @@ dependencies = [
  "cranelift-module",
  "cranelift-object",
  "object 0.37.3",
+ "rustls",
  "serde",
  "serde_json",
  "target-lexicon 0.13.5",
@@ -135,14 +276,22 @@ dependencies = [
 name = "ace-av"
 version = "0.1.0"
 dependencies = [
+ "ace-a2x-c",
+ "ace-a2x-python",
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-a2x-ts",
+ "ace-a2x-worker",
  "ace-artifacts",
  "ace-av-core",
  "ace-core",
  "ace-foreign-contract",
  "ace-lowering",
+ "ace-native",
  "ace-semantics-contract",
  "ace-source-cte",
  "ace-source-query",
+ "ace-stdlib-native",
  "ace-syntax-core",
  "ace-syntax-grammar",
  "ace-syntax-runtime",
@@ -151,8 +300,10 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "windows-sys 0.59.0",
 ]
 
@@ -166,17 +317,114 @@ dependencies = [
 ]
 
 [[package]]
+name = "ace-case-worker"
+version = "0.1.0"
+dependencies = [
+ "ace-artifacts",
+ "ace-core",
+ "ace-native",
+ "ace-syntax-grammar",
+ "ace-syntax-runtime",
+ "auto-tool-execution",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "ace-collections-runtime"
+version = "0.1.0"
+dependencies = [
+ "ace-text-runtime",
+]
+
+[[package]]
+name = "ace-comptime"
+version = "0.1.0"
+dependencies = [
+ "ace-artifacts",
+ "ace-av",
+ "ace-av-core",
+ "ace-comptime-contract",
+ "ace-comptime-core",
+ "ace-core",
+ "ace-lowering",
+ "ace-native",
+ "ace-semantics",
+ "ace-semantics-contract",
+ "ace-source-cte",
+ "base64 0.22.1",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "ace-comptime-contract"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "ace-comptime-core"
+version = "0.1.0"
+dependencies = [
+ "ace-comptime-contract",
+ "ace-core",
+ "ace-semantics",
+ "ace-semantics-contract",
+ "serde_json",
+]
+
+[[package]]
+name = "ace-conformance"
+version = "0.1.0"
+dependencies = [
+ "auto-lang-core",
+ "auto-test-case",
+ "auto-tool-execution",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "ace-core"
 version = "0.1.0"
 dependencies = [
+ "ace-core",
  "ace-foreign-contract",
  "ace-syntax-grammar",
  "ace-syntax-runtime",
  "anyhow",
+ "auto-tool-execution",
+ "object 0.37.3",
  "serde",
  "serde_json",
  "windows-sys 0.59.0",
 ]
+
+[[package]]
+name = "ace-data-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-core",
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-module",
+ "cranelift-object",
+ "target-lexicon 0.13.5",
+]
+
+[[package]]
+name = "ace-data-runtime"
+version = "0.1.0"
 
 [[package]]
 name = "ace-foreign-contract"
@@ -194,6 +442,29 @@ version = "0.1.0"
 dependencies = [
  "ace-av-core",
  "ace-core",
+]
+
+[[package]]
+name = "ace-m2-build"
+version = "0.1.0"
+dependencies = [
+ "ace-a2x-c",
+ "ace-a2x-core",
+ "ace-a2x-python",
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-abi",
+ "ace-artifacts",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-foreign-contract",
+ "ace-native",
+ "ace-source-cte",
+ "ace-source-query",
+ "rustls",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -223,6 +494,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ace-sched-runtime"
+version = "0.1.0"
+dependencies = [
+ "ace-text-runtime",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ace-semantics"
 version = "0.1.0"
 dependencies = [
@@ -235,6 +514,19 @@ name = "ace-semantics-contract"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ace-semantics-store"
+version = "0.1.0"
+dependencies = [
+ "ace-artifacts",
+ "ace-core",
+ "ace-semantics",
+ "ace-semantics-contract",
+ "base64 0.22.1",
  "serde",
  "serde_json",
 ]
@@ -283,11 +575,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "ace-sqlite-provider"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+]
+
+[[package]]
+name = "ace-stdlib-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-a2x-rust",
+ "ace-a2x-store",
+ "ace-av",
+ "ace-av-core",
+ "ace-core",
+ "ace-semantics-contract",
+ "ace-source-query",
+ "auto-lang-core",
+ "auto-tool-execution",
+ "serde_json",
+]
+
+[[package]]
 name = "ace-stdlib-native"
 version = "0.1.0"
 dependencies = [
+ "libloading",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -308,6 +625,7 @@ version = "0.1.0"
 dependencies = [
  "ace-artifacts",
  "ace-core",
+ "ace-syntax-artifacts",
  "ace-syntax-grammar",
  "ace-syntax-runtime",
 ]
@@ -326,8 +644,42 @@ dependencies = [
 name = "ace-syntax-runtime"
 version = "0.1.0"
 dependencies = [
+ "ace-syntax-grammar",
  "blake3",
 ]
+
+[[package]]
+name = "ace-text-conformance"
+version = "0.1.0"
+dependencies = [
+ "ace-core",
+ "auto-tool-execution",
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-module",
+ "cranelift-object",
+ "target-lexicon 0.13.5",
+]
+
+[[package]]
+name = "ace-text-runtime"
+version = "0.1.0"
+
+[[package]]
+name = "ace-tls-stream-provider"
+version = "0.1.0"
+dependencies = [
+ "rustls",
+ "rustls-native-certs",
+]
+
+[[package]]
+name = "ace-trace-runtime"
+version = "0.1.0"
+
+[[package]]
+name = "ace-typed-entry-runtime"
+version = "0.1.0"
 
 [[package]]
 name = "addr2line"
@@ -5715,6 +6067,18 @@ dependencies = [
  "rustls-webpki",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "rustls-native-certs"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dab5152771c58876a2146916e53e35057e1a4dfa2b9df0f0305b07f611fdea4d"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
 ]
 
 [[package]]

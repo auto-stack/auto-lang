@@ -12,28 +12,28 @@
       "target": "target"
     },
     "av": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-av",
       "binaries": [
         "av-worker"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_AV_CASE_WORKER"
     },
     "batch-av": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-av",
       "binaries": [
         "av-worker"
       ],
       "profile": "debug",
       "features": "test-case-batch",
-      "target": "experimental/ace/target-batch",
+      "target": "target/test-tools/batch",
       "env": "AC_AV_CASE_WORKER"
     },
     "av-regular": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-av",
       "binaries": [
         "av-worker"
@@ -42,114 +42,114 @@
       "target": "target/test-tools/regular"
     },
     "ac": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-case-worker",
       "binaries": [
         "ace-case-worker"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_CASE_WORKER"
     },
     "mn": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-native",
       "binaries": [
         "mn-worker"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_MN_CASE_WORKER"
     },
     "mn-collections": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-native",
       "binaries": [
         "mn-collections-worker"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_MN_COLLECTIONS_CASE_WORKER"
     },
     "cte": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-comptime",
       "binaries": [
         "ace-comptime-worker"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_CTE_CASE_WORKER"
     },
     "abi": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-abi",
       "binaries": [
         "abi-worker"
       ],
       "profile": "release",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ABI_CASE_WORKER"
     },
     "sema": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-semantics-store",
       "binaries": [
         "sema-worker"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "SEMA_CASE_WORKER"
     },
     "a2x": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-a2x-worker",
       "binaries": [
         "a2x-worker"
       ],
       "profile": "release",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_A2X_HIR_WORKER"
     },
     "a2x-python-debug": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-a2x-worker",
       "binaries": ["a2x-worker"],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "AC_A2X_HIR_WORKER"
     },
     "trace-runtime": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-trace-runtime",
       "binaries": [],
       "artifacts": [
         "ace_trace_runtime.lib"
       ],
       "profile": "runtime-dev",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ACE_TRACE_RUNTIME_LIB"
     },
     "text-runtime": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-text-runtime",
       "binaries": [],
       "artifacts": [
         "ac_text_runtime.lib"
       ],
       "profile": "runtime-release",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ACE_TEXT_RUNTIME_LIB"
     },
     "data-runtime": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-data-runtime",
       "binaries": [],
       "artifacts": [
         "ace_data_runtime.lib"
       ],
       "profile": "runtime-release",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ACE_DATA_RUNTIME_LIB"
     },
     "execution-fixture": {
@@ -164,18 +164,18 @@
       "env": "AUTO_TOOL_EXECUTION_FIXTURE"
     },
     "collections-runtime": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-collections-runtime",
       "binaries": [],
       "artifacts": [
         "ace_collections_runtime.lib"
       ],
       "profile": "runtime-release",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ACE_COLLECTIONS_RUNTIME_LIB"
     },
     "collections-runtime-inprocess": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-collections-runtime",
       "binaries": [],
       "artifacts": [
@@ -183,39 +183,39 @@
       ],
       "profile": "runtime-release",
       "features": "in-process",
-      "target": "experimental/ace/target-runtime-ip",
+      "target": "target/test-tools/runtime-ip",
       "env": "ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB"
     },
     "store-gc": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-artifacts",
       "binaries": [
         "store-gc"
       ],
       "profile": "release",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ACE_STORE_GC_BIN"
     },
     "native-runtimes": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-native",
       "binaries": [
         "runtime-warm"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "warm": [
         "runtime-warm"
       ]
     },
     "av-providers": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-abi",
       "binaries": [
         "prepare-av-providers"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "dir_env": "ACE_AV_PROVIDER_ROOT",
       "warm_env": {
         "ACE_AV_C_PROVIDER_DIR": "crates/foreign-contract/c/parity1093_c"
@@ -225,27 +225,27 @@
       ]
     },
     "avrs-tls-provider": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-abi",
       "binaries": [
         "prepare-avrs-tls"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "dir_env": "ACE_AVRS_TLS_PROVIDER_ROOT",
       "warm": [
         "prepare-avrs-tls"
       ]
     },
     "tls-stream-provider": {
-      "workspace": "experimental/ace",
+      "workspace": ".",
       "package": "ace-tls-stream-provider",
       "binaries": [],
       "artifacts": [
         "ace_tls_stream_provider.dll"
       ],
       "profile": "debug",
-      "target": "experimental/ace/target",
+      "target": "target",
       "env": "ACE_TLS_STREAM_PROVIDER_DLL"
     }
   }

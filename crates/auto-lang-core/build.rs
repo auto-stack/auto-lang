@@ -75,7 +75,7 @@ fn main() {
     // 清单全命中）。
     for crate_name in IDENTITY_SOURCE_CRATES {
         let dir = if *crate_name == "ace-semantics-contract" {
-            root.join("experimental/ace/crates/semantics-contract")
+            root.join("crates/semantics-contract")
         } else if *crate_name == "auto-web-contract" {
             std::path::PathBuf::from(
                 std::env::var("DEP_AUTO_WEB_CONTRACT_ROOT")
@@ -86,7 +86,7 @@ fn main() {
         };
         if dir.is_dir() {
             let prefix = if *crate_name == "ace-semantics-contract" {
-                "experimental/ace/crates/semantics-contract".into()
+                "crates/semantics-contract".into()
             } else {
                 format!("crates/{crate_name}")
             };

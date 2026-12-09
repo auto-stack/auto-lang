@@ -23,7 +23,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-pki-types = "1"
 webpki-roots = "0.26"
 
-ace-av-core = { path = "../../experimental/ace/crates/av-core", optional = true }
-ace-core = { path = "../../experimental/ace/crates/core", optional = true }
-ace-lowering = { path = "../../experimental/ace/crates/lowering", optional = true }
-ace-source-query = { path = "../../experimental/ace/crates/source-query", optional = true }
+ace-av-core = { path = "../av-core", optional = true }
+ace-core = { path = "../core", optional = true }
+ace-lowering = { path = "../lowering", optional = true }
+ace-source-query = { path = "../source-query", optional = true }

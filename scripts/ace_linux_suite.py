@@ -67,7 +67,7 @@ def sha256(path):
 def load_group(path):
     groups = tomllib.loads(path.read_text(encoding='utf-8'))['group']
     group, = (item for item in groups if item['name'] == 'ace-linux')
-    if (group['workspace'] != 'experimental/ace'
+    if (group['workspace'] != '.'
             or group['args'] != ['-p', 'ace-native', '--test', 'linux']
             or group['expression'] != f'test(/{NAMESPACE}/)'):
         raise ValueError('bundle requires the declared ace-native Linux integration target')

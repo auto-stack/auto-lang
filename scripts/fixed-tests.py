@@ -137,10 +137,15 @@ def nextest_config_identity(group):
 
 def nextest_args(group, ignored=False):
     args = [*group['args'], '--ignore-default-filter', '-E', group['expression']]
-    if group['workspace'].startswith('experimental/'):
-        # ACE tests/workers share this tree; batch remains a distinct target.
-        # Native runtime profiles/triples remain explicit at their real consumers.
-        args += ['--target-dir', str(ROOT / ('experimental/ace/target-batch' if group['groups'] == ['ace-batch'] else 'experimental/ace/target'))]
+    if group['groups'] == ['ace-batch']:
+        # Batch preserves a distinct target-dir for ace-av/test-case-batch features.
+        args += ['--target-dir', str(ROOT / 'target/test-tools/batch')]
+    elif group['workspace'].startswith('experimental/'):
+        # Keep standalone experimental workspaces (e.g. experimental/ase-m0) isolated.
+        args += ['--target-dir', str(ROOT / group['workspace'] / 'target')]
+    elif group['domain'] == 'ace' and not any(g in ('ace-adapters', 'ace-facade') for g in group['groups']):
+        # Promoted ACE groups share root target instead of inheriting outer CARGO_TARGET_DIR.
+        args += ['--target-dir', str(ROOT / 'target')]
     elif owned_target_override():
         args += ['--target-dir', str(owned_target_override())]
     if 'aavm' in group['groups'] and os.environ.get('T3_MILESTONE') == '1':

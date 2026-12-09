@@ -33,7 +33,7 @@ use super::avm::Verdict;
 pub const MAX_STREAM_BYTES: usize = 1 << 20;
 
 /// Locate (and on first use build) the worker binary. Env override first;
-/// otherwise find `experimental/ace/crates/case-worker` from this crate's source
+/// otherwise find `crates/case-worker` from this crate's source
 /// root and `cargo build --release` it (a warm no-op rebuild is ~1s).
 pub fn worker_binary() -> Result<PathBuf, String> {
     if std::env::var("AUTO_TEST_DOMAIN").as_deref() == Ok("legacy") {
@@ -60,11 +60,11 @@ fn locate_worker() -> Result<PathBuf, String> {
     let manifest = loop {
         let Some(d) = dir else {
             return Err(
-                "ac-case-worker not located: no experimental/ace/crates/case-worker above the crate and no AC_CASE_WORKER override".to_string(),
+                "ac-case-worker not located: no crates/case-worker above the crate and no AC_CASE_WORKER override".to_string(),
             );
         };
         let m = d
-            .join("experimental/ace/crates/case-worker")
+            .join("crates/case-worker")
             .join("Cargo.toml");
         if m.is_file() {
             break m;
@@ -1245,7 +1245,7 @@ fn trace_marks_lib() -> Result<PathBuf, String> {
     CACHE
         .get_or_init(|| {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../experimental/ace/crates/trace-runtime");
+                .join("../trace-runtime");
             let out = Command::new("cargo")
                 .args(["build", "--locked", "--profile", "runtime-dev"])
                 .current_dir(&dir)

@@ -18,7 +18,7 @@
         "binary": "ace-av::conformance",
         "test": "function_incremental::performance::v07_512_revisions_bounded_history_stable_watermark",
         "fn": "v07_512_revisions_bounded_history_stable_watermark",
-        "source_file": "experimental/ace/crates/av/tests/cases/function_incremental.rs"
+        "source_file": "crates/av/tests/cases/function_incremental.rs"
       },
       "groups": {
         "responsibility": "ace-av",
@@ -43,7 +43,7 @@
         "binary": "ace-av::conformance",
         "test": "function_incremental::performance::v07_full_storage_axis_512_edits_gc_restart_sentinel",
         "fn": "v07_full_storage_axis_512_edits_gc_restart_sentinel",
-        "source_file": "experimental/ace/crates/av/tests/cases/function_incremental.rs"
+        "source_file": "crates/av/tests/cases/function_incremental.rs"
       },
       "groups": {
         "responsibility": "ace-av",
@@ -68,7 +68,7 @@
         "binary": "ace-comptime::conformance",
         "test": "cte_resources_tests::performance::resources_real_watermark_gc_physical_delete_and_converge",
         "fn": "resources_real_watermark_gc_physical_delete_and_converge",
-        "source_file": "experimental/ace/crates/comptime/tests/cases/cte_resources_tests.rs"
+        "source_file": "crates/comptime/tests/cases/cte_resources_tests.rs"
       },
       "groups": {
         "responsibility": "ace-comptime",
@@ -93,7 +93,7 @@
         "binary": "ace-comptime::conformance",
         "test": "cte_resources_tests::performance::resources_thirty_two_mib_pages_and_512_distinct_revisions",
         "fn": "resources_thirty_two_mib_pages_and_512_distinct_revisions",
-        "source_file": "experimental/ace/crates/comptime/tests/cases/cte_resources_tests.rs"
+        "source_file": "crates/comptime/tests/cases/cte_resources_tests.rs"
       },
       "groups": {
         "responsibility": "ace-comptime",
@@ -118,7 +118,7 @@
         "binary": "ace-comptime::conformance",
         "test": "cte_turnaround_tests::performance::cte_turnaround_injected_spike_control_is_red",
         "fn": "cte_turnaround_injected_spike_control_is_red",
-        "source_file": "experimental/ace/crates/comptime/tests/cases/cte_turnaround_tests.rs"
+        "source_file": "crates/comptime/tests/cases/cte_turnaround_tests.rs"
       },
       "groups": {
         "responsibility": "ace-comptime",
@@ -143,7 +143,7 @@
         "binary": "ace-comptime::conformance",
         "test": "cte_turnaround_tests::performance::cte_turnaround_resident_degrade_gate_and_control",
         "fn": "cte_turnaround_resident_degrade_gate_and_control",
-        "source_file": "experimental/ace/crates/comptime/tests/cases/cte_turnaround_tests.rs"
+        "source_file": "crates/comptime/tests/cases/cte_turnaround_tests.rs"
       },
       "groups": {
         "responsibility": "ace-comptime",
@@ -168,7 +168,7 @@
         "binary": "ace-native::conformance",
         "test": "resources_tier::performance::mir_native_resources_cold_set_churn_gc_convergence",
         "fn": "mir_native_resources_cold_set_churn_gc_convergence",
-        "source_file": "experimental/ace/crates/native/tests/cases/resources_tier.rs"
+        "source_file": "crates/native/tests/cases/resources_tier.rs"
       },
       "groups": {
         "responsibility": "ace-native",
@@ -193,7 +193,7 @@
         "binary": "ace-semantics-store::conformance",
         "test": "sema_budget_pressure::performance::sema_budget_deep_chain_4096_full_path",
         "fn": "sema_budget_deep_chain_4096_full_path",
-        "source_file": "experimental/ace/crates/semantics-store/tests/cases/sema_budget_pressure.rs"
+        "source_file": "crates/semantics-store/tests/cases/sema_budget_pressure.rs"
       },
       "groups": {
         "responsibility": "ace-semantics",
@@ -218,7 +218,7 @@
         "binary": "ace-syntax-artifacts::conformance",
         "test": "syntax_budget::performance::syntax_budget_64mib_streaming_small_queries",
         "fn": "syntax_budget_64mib_streaming_small_queries",
-        "source_file": "experimental/ace/crates/syntax-artifacts/tests/cases/syntax_budget.rs"
+        "source_file": "crates/syntax-artifacts/tests/cases/syntax_budget.rs"
       },
       "groups": {
         "responsibility": "ace-syntax",
@@ -243,7 +243,7 @@
         "binary": "ace-conformance::conformance",
         "test": "tests::av_protocol::performance::ac_av_probe_formal_turnaround_gates",
         "fn": "ac_av_probe_formal_turnaround_gates",
-        "source_file": "experimental/ace/tests/conformance/tests/host/av_protocol.rs"
+        "source_file": "tests/conformance/tests/host/av_protocol.rs"
       },
       "groups": {
         "responsibility": "ace-host",
@@ -268,7 +268,7 @@
         "binary": "ace-conformance::conformance",
         "test": "tests::mir_native_protocol::performance::mir_native_turnaround_body_edit_gate",
         "fn": "mir_native_turnaround_body_edit_gate",
-        "source_file": "experimental/ace/tests/conformance/tests/host/mir_native_protocol.rs"
+        "source_file": "tests/conformance/tests/host/mir_native_protocol.rs"
       },
       "groups": {
         "responsibility": "ace-host",
@@ -293,7 +293,7 @@
         "binary": "ace-av::conformance",
         "test": "resources_tier::performance::av_resources_32mib_product_random_read_and_churn",
         "fn": "av_resources_32mib_product_random_read_and_churn",
-        "source_file": "experimental/ace/crates/av/tests/cases/resources_tier.rs"
+        "source_file": "crates/av/tests/cases/resources_tier.rs"
       },
       "groups": {
         "responsibility": "ace-av",
@@ -318,7 +318,7 @@
         "binary": "ace-conformance::conformance",
         "test": "tests::mir_native_protocol::performance::mir_native_turnaround_signature_rebuild_gate",
         "fn": "mir_native_turnaround_signature_rebuild_gate",
-        "source_file": "experimental/ace/tests/conformance/tests/host/mir_native_protocol.rs"
+        "source_file": "tests/conformance/tests/host/mir_native_protocol.rs"
       },
       "groups": {
         "responsibility": "ace-host",

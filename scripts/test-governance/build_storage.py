@@ -99,7 +99,7 @@ def inspect(path, retired_source=None):
         if os.path.lexists(parent) and reparse(parent):
             raise ValueError('reparse point/ancestor refused: ' + str(parent))
     target = lexical.resolve(strict=True)
-    allowed = target in {ROOT / 'target', ROOT / 'target/test-tools/regular', ROOT / 'target/test-tools/batch', ROOT / 'experimental/ace/target-batch'} or (
+    allowed = target in {ROOT / 'target', ROOT / 'target/test-tools/regular', ROOT / 'target/test-tools/batch', ROOT / 'target/test-tools/runtime-ip'} or (
         target.is_relative_to(ROOT / 'experimental') and target.name == 'target'
         and (target.parent / 'Cargo.toml').is_file())
     stale_leases = []
@@ -367,7 +367,7 @@ def admit_incremental_root(target, policy):
     resolved = lexical.resolve(strict=True)
     meta = {'leases': [], 'kind': 'this-checkout'}
     allowed = resolved in {ROOT / 'target', ROOT / 'target/test-tools/regular', ROOT / 'target/test-tools/batch',
-                           ROOT / 'experimental/ace/target-batch'} or (
+                           ROOT / 'target/test-tools/runtime-ip'} or (
         resolved.is_relative_to(ROOT / 'experimental') and resolved.name == 'target'
         and (resolved.parent / 'Cargo.toml').is_file())
     if not allowed and generated_consumer_root(resolved):

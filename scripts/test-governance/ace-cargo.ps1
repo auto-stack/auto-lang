@@ -7,7 +7,7 @@ function Convert-AceCargoArguments {
     # even when a verifier starts in the language checkout.
     if(($CargoArguments -match '^ace-').Count){
         $manifestIndex=[Array]::IndexOf($CargoArguments,'--manifest-path')
-        $workspaceManifest=Join-Path $PSScriptRoot '../../experimental/ace/Cargo.toml'
+        $workspaceManifest=Join-Path $PSScriptRoot '../../Cargo.toml'
         if($manifestIndex -ge 0){$CargoArguments[$manifestIndex+1]=$workspaceManifest}
         else {$CargoArguments = @($CargoArguments[0], '--manifest-path', $workspaceManifest) + @($CargoArguments | Select-Object -Skip 1)}
     }

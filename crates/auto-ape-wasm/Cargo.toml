@@ -9,6 +9,6 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ace-av-core = { path = "../../experimental/ace/crates/av-core" }
+ace-av-core = { path = "../av-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

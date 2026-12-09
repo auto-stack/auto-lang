@@ -977,7 +977,7 @@ fn worker_file_sha256(exe: &Path) -> Result<String, String> {
 /// Locate (and on first use build) the mn worker binary. Env override
 /// first (read on EVERY call — the fault-injection test seam must stay
 /// injectable after the real binary was memoized); otherwise find
-/// `experimental/ace/crates/native` above this crate's source root and build
+/// `crates/native` above this crate's source root and build
 /// its worker release under the contained, bounded build discipline (same
 /// shape as the av worker build).
 pub fn worker_binary() -> Result<PathBuf, String> {
@@ -1007,10 +1007,10 @@ fn locate_worker_exn() -> Result<PathBuf, String> {
     let manifest = loop {
         let Some(d) = dir else {
             return Err(
-                "mn worker not located: no experimental/ace/crates/native above the crate and no AC_MN_CASE_WORKER override".to_string(),
+                "mn worker not located: no crates/native above the crate and no AC_MN_CASE_WORKER override".to_string(),
             );
         };
-        let m = d.join("experimental/ace/crates/native").join("Cargo.toml");
+        let m = d.join("crates/native").join("Cargo.toml");
         if m.is_file() {
             break m;
         }
@@ -1174,7 +1174,7 @@ fn worker_binary_for(recipe: &str) -> Result<PathBuf, String> {
         .get_or_init(|| {
             let mut dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")));
             while let Some(root) = dir {
-                let manifest = root.join("experimental/ace/crates/native/Cargo.toml");
+                let manifest = root.join("crates/native/Cargo.toml");
                 if manifest.is_file() {
                     return build_worker_named(&manifest, "mn-collections-worker");
                 }

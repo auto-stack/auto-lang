@@ -13,10 +13,10 @@ description = "ASE M0: strict app:// resolution and one-shot headless AV loading
 [workspace]
 
 [dependencies]
-ace-core = { path = "../ace/crates/core" }
-ace-source-query = { path = "../ace/crates/source-query" }
-ace-av = { path = "../ace/crates/av" }
-ace-av-core = { path = "../ace/crates/av-core" }
+ace-core = { path = "../../crates/core" }
+ace-source-query = { path = "../../crates/source-query" }
+ace-av = { path = "../../crates/av" }
+ace-av-core = { path = "../../crates/av-core" }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 # PLAN-1119：AutoWeb v1 部署描述严格解析（serde derive 重复键/未知字段拒绝）。

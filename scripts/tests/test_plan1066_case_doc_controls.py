@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GROUP = ROOT / 'crates/auto-lang/test/cases/ace-m2/scheduler'
 CLI = ROOT / 'target/debug/auto-case.exe'
 WORKER = Path(os.environ.get('AC_AV_CASE_WORKER',
-                             ROOT / 'experimental/ace/target/release/av-worker.exe'))
+                             ROOT / 'target/release/av-worker.exe'))
 SUITE = ('```test-suite\n'
          'suite { schema: "autolang.suite/2", id: "ace-m2-scheduler-968", include: [\n'
          '  "scheduler.document.case.ad",\n] }\n```\n')

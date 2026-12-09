@@ -134,7 +134,7 @@ pub fn freeze_corpus_manifest(
 
 /// Locate (and on first use build) the gen1-worker binary. Env override
 /// first (read on EVERY call — the fault-injection seam stays injectable);
-/// otherwise find `experimental/ace/tests/aac-gen1` above this crate's
+/// otherwise find `tests/aac-gen1` above this crate's
 /// source root and build its worker under the contained, bounded build
 /// discipline (debug profile — the daily lane; same shape as the av
 /// worker build).
@@ -162,13 +162,13 @@ fn locate_worker() -> Result<PathBuf, String> {
     let crate_dir = loop {
         let Some(d) = dir else {
             return Err(
-                "gen1 worker not located: no experimental/ace/tests/aac-gen1 above the crate and no AC_GEN1_WORKER override".to_string(),
+                "gen1 worker not located: no tests/aac-gen1 above the crate and no AC_GEN1_WORKER override".to_string(),
             );
         };
-        if d.join("experimental/ace/tests/aac-gen1/Cargo.toml")
+        if d.join("tests/aac-gen1/Cargo.toml")
             .is_file()
         {
-            break d.join("experimental/ace/tests/aac-gen1");
+            break d.join("tests/aac-gen1");
         }
         dir = d.parent();
     };
