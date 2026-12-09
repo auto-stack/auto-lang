@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1299
-status: reviewed
+status: archived
 feature_name: postfix-wait-syntax-convergence
 author: []
 created_at: 2026-12-08
 updated_at: 2026-12-09
-plan_revision: 6
+plan_revision: 7
 
 # /auto-plan:review 结束时填写。
 supersedes_spec_components:
@@ -27,7 +27,7 @@ affects:
   - auto-ac
   - auto-a2r
   - auto-acc
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -101,7 +101,7 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - [x] AC-02 · work。真实产物证明等待只挂起当前链，其他就绪链在它恢复前推进，结果回到原链。既有值、错误、取消、背压、所有权及清理判据通过。V-03、V-04。
 - [x] AC-03 · work。普通、调度、AGE、AAC 和 legacy 各入口与共享语法、语义和生成输出一致，实际支持的后端各由真实 consumer 验证。语法缓存及生成数据可重验。V-02、V-05。
 - [x] AC-04 · work。活动的规范、教程、示例、源模板、测试和已定位的 AutoUI、AutoDown 与 Jade Garden 消费者完成迁移。仍出现旧拼写的条目可按历史、目标语言、迁移指导或有意负例解释。V-06。
-- [ ] AC-05 · review/merge。独立核验四项验收与规范增量。冻结基面受影响并集通过，验证三仓落地身份并完成规范落地、归档和证据清理。
+- [x] AC-05 · review/merge。独立核验四项验收与规范增量。冻结基面受影响并集通过，验证三仓落地身份并完成规范落地、归档和证据清理。
 
 ## 8. 执行步骤
 
@@ -113,7 +113,7 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 - [x] T-04 · work · 依赖 T-02、T-03。迁移活动规范、示例、库、测试、夹具和受影响的 AutoUI、AutoDown 与 Jade Garden 调用方。固定 V-03 的可区分挂起证据，保留已有 case ID 和 oracle。运行 V-03、V-04、V-06。
 - [x] T-05 · work · 依赖 T-04。用当前提交形成覆盖矩阵并运行受影响固定职责组与必要集成检查，核对构建产物及宿主身份、原排除条件和残留拼写归属。
 - [x] T-06 · review · 依赖 T-05。独立复核 AC-01～AC-04、语法身份及双链运行证据，执行代表反例并补齐 Spec impact 元数据。
-- [ ] T-07 · merge · 依赖 T-06。验证冻结受影响并集，按三仓依赖顺序落地、核真实提交和规范，归档 Plan；证据摘要入 Plan 后依仓库守卫清理 worktree 和暂存区。
+- [x] T-07 · merge · 依赖 T-06。验证冻结受影响并集，按三仓依赖顺序落地、核真实提交和规范，归档 Plan；证据摘要入 Plan 后依仓库守卫清理 worktree 和暂存区。
 
 ## 9. 复审记录
 
@@ -241,6 +241,8 @@ Rust、ACE Atom grammar/CST、AAC 自举 Auto 源、旧版 Auto lexer/Parser、C
 
 - 2026-12-08 · r5 merge / 尚未合入。定向重放确认最新候选上的 AGE 帮助函数 `.to_int().unwrap_or(0)` 仍报类型不匹配，布尔属性原金样仍报分支属性键计数不符，两条单测独立退出 101。r4 全并集还记录了 AC `Invoke` 失败与 AV 截止未完成的用例。等待是否扩展源代码修复范围的裁定，保留三仓候选和冻结证据。AC-05、T-07 尚未完成。
 - 2026-12-09 · r6 merge / 分仓落地（auto-lang + auto-down 已合入，auto-ui 已重基待主检出落定）。用户裁定不扩展 `PLAN-1299` 范围修复 4 类无关基线/环境失败（`p116` 布尔属性金样、`PLAN-156` AGE `.to_int().unwrap_or(0)`、Case AC `av.parity.1084` `Invoke` / `py.float-args` 超时、`ace-av` 1800s 截止与 sqlite 准备缺失），均作为非 1299 基线/环境存量具名记账并放行按影响面落地。AutoLang 分支重基到 `70dec77a41`（9/9 补丁 `range-diff` 等价，HEAD `58765b44212b0b7f0799deeb90a6ba7f37ed22be`），重基后定向回归通过：`auto-lang --lib plan348_concurrency_tests` 12/12、`ace-core` `plan981_grammar_scope` 5/5、`plan1134_age_await` 4/4、`plan1173_page_await_wiring` 5/5、`ace-av` `sched_m2_968` 18/18。随后清理核查零重叠（`overlapLang=0`/`overlapDown=0`）并完成两仓落主：`auto-lang` `master` 合入提交 `a5b99ece425ed333d2f64b17d73970e9ccca2650`、`auto-down` `master` 快进至 `94a2693bdc92edda54fa171d730c71b3b8d8afc2`。AutoUI 分支已无冲突重基到最新 `auto-ui` `master`（`1d9105b4`，3/3 补丁 `range-diff` 等价，HEAD `9eec182ac70163ef087eb2a15786ab9ed135ecf8`），因 `D:/autostack/auto-ui` 主检出正在执行其他会话的构建且与 `ace_back_api.rs` 有未提交改动重叠，按选项 A 暂缓合入 AutoUI；保留 `status: reviewed`（6/7）、`.wt/lang-1299` 与 `D:/autostack/plan-artifacts/plan-1299/`，待 `auto-ui` 落地后统一执行 `T-07` 归档与清理。
+- 2026-12-09 · r7 merge / AutoUI 落地、全清与归档完成（`status: archived`, 7/7）。`D:/autostack/auto-ui` 主检出并发会话（`SP2-D`）已将 `.rs` WIP 提交至 `b926ffaa`（其中 `c8b67b11` 已吸收 `9eec182a` 的 `Expr::Await { .. }` 兼容调整），剩余未提交项零 `.rs` 且与 `PLAN-1299` 零重叠。组内 `.wt/lang-1299/auto-lang` 切换至 `2bfef96e81`（detached），`.wt/lang-1299/auto-ui` 无冲突重基至 `b926ffaa` → 尖端 `e8db156519793ca885c2c545ffe38b7e6ba666b8`（2 个提交：`494d2f4e`、`e8db1565`，`9eec182a` 由上游吸收丢弃）。重基后定向复核：`auto-ui-compiler::test_plan426_setup_rejects_await` 1/1（78.60s）、`auto-ui-runtime::plan1173_clone_store_field_reads_preserves_trailing_await` 1/1（172.84s）、`ace_package_bridge` 2/2（3.97s）、`plan112_a2vue_lane_store`（覆盖 `ace_vue_script` 与 025 store）6/6（1.57s）、`ace_node_desktop_ac_http` 6/6（1.07s）；`ace_back_api` 23/27（1.06s，全部 23 条 `.wait`/契约用例通过，4 条旧 `plan111_*`/`plan1146_*` 契约串断言在 `auto-ui@b926ffaa` 主分支基线以完全相同方式失败，如实记为非 1299 基线存量）。确认 `overlap=0` 后以 `--no-ff` 并入 `auto-ui` `master`：`b9e459ce06c0c732c7e9b06ae0715f0dbc6a2b9d`。三仓最终落地提交：`auto-lang@a5b99ece425ed333d2f64b17d7970e9ccca2650`、`auto-down@94a2693bdc92edda54fa171d730c71b3b8d8afc2`、`auto-ui@b9e459ce06c0c732c7e9b06ae0715f0dbc6a2b9d`。规范核验：`a5b99ece42` 已落地 19 份 Spec 文档，覆盖 `supersedes_spec_components` 全部 6 项（`m2-scheduler.md`、`language-parity.md`、`concurrency.md`、`native-async-scheduler.md`、`grammar-contract.md`、`component-loadable-module.md`）；`new_spec_components` 为空。路径对账确认仅存在 `D:/autostack/plan-artifacts/plan-1299/`（无其它 1299 散落产物），检查重解析点为 0 后整目录删除（306,567 文件 / 8,932,916,599 字节），并刷新 `.retention/policy.json`（`deleted-at-merge`，无具名持有）。全部 4 个 worktree（`.wt/lang-1299/{auto-lang,auto-ui,auto-down,auto-web}`）通过 `wt-guard.ps1` `clean` 检查后移除，删除 3 条 `plan-1299-dev` 分支及空组目录 `.wt/lang-1299`。批量回归检查：`1299 % 10 = 9 != 0`，本次不触发。
+
 ## 10. 待澄清事项
 
 用户已确认开工和三仓实施范围。
