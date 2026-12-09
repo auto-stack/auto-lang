@@ -1,7 +1,7 @@
 # auto-ac: AAC 同源代际固定点与独立认证基线
 
-> **Status**: experimental（Phases 1–3 scoped milestone，PLAN-1054）
-> **当前认证结论**：`UnsignedCandidate`（PE 导入白名单与 `Gen2 == Gen3` 有界确定性已验证；完整 CL/签名证书因 [D-1054-CL-INCOMPLETE](../../plans/KNOWN-DEBT-AND-RISKS.md) 保持 `cert.cl-incomplete` 拒绝，未签发完整 AAC 证书，也不阻塞 M2）。
+> **Status**: experimental（Phases 1–3 scoped milestone，PLAN-1054；三代真实 CL/CS 对账与自举加速收口，PLAN-1143）
+> **当前认证结论**：三代 `Gen1 → Gen2 → Gen3` 同源固定点（Boot 与 Compiler 均 2 字节 COFF `TimeDateStamp` 外全同）及三代逐行完全一致 CL（`508 PASS / 8 FAIL / 108 named_gap / 91 no_paired_av_check / 0 adapter_error`，required 624）与 138 模块 CS 逐模块账本已实证落地；`aac-cert evaluate` 在完整三代真实数据上按契约 fail-closed 返回 `cert.cl-incomplete`（剩余 116 条外部边界/范围外项及最终签章转后续计划，不阻塞 M2）。
 
 ## 1. 同源代际编译链与已交付能力（PLAN-1054 Phases 1–3）
 
@@ -39,3 +39,21 @@
   `MnError::MirVerify` 后 `aac-bridge` 的 `native_failure` 未覆盖该变体，master
   自身无法构建；已补为 `FailureKind::Admission`（与 `abc_admission_failure` 对
   同类校验失败的映射一致）。归属 PLAN-1223 的收尾核对。
+
+## 5. 三代真实 CL/CS 全量对账、自举提速与父门收口（SD-01，PLAN-1143）
+
+在 Windows x64 MSVC（`windows-x64-msvc`）上，于冻结三代链完成全量实测验收与父门闭环：
+
+- **三代 Byte-for-Byte 同源固定点与 PE 确定性**：
+  - **Compiler 入口**：`Gen1 → Gen2`（`opt7`，Stage 1 `303.38 s`，较原 `750.15 s` 提速 `2.47×`）与 `Gen2 → Gen3`（`opt10` `1,061.78 s` / `opt12` `1,277.34 s`，较原 `>3–4 h` 提速 `>10×`）均产出字节完全一致 `s.abc`（`5,823,912 B`，SHA-256 `88437013ed1516a13eb39c674d044014907334cfb6bebaf4ecab27dd70569df4`，`2,216` objects，Stage 2 object bundle `14,241,927 B`，`compiler-smoke = 7e6838c6...`）；`gen2` vs `gen3` `aac1053-compile.exe`（`11,212,288 B`）仅 COFF `TimeDateStamp` 2 字节（`0x80..0x81`）不同。
+  - **Boot 入口**：`gen2-opt12-boot`（`365.99 s`）与 `gen3-opt12-boot`（`1,120.43 s`）均产出字节一致 `s.abc`（`739,114 B`，SHA-256 `be53d212dc5f5c72e151bbdc5b97c0177b845b2f9c714e60257f5299d268f610`，`158` objects，`boot-exit = 177196742`）；`gen2` vs `gen3` `aac1054-gen{2,3}.exe`（`618,496 B`）同样仅 `0x80..0x81` 2 字节不同，且迁至仓外 `reloc/` 目录独立运行均返回 `177196742`。
+- **三代逐行一致 CL 与 138 模块 CS 账本**：
+  - **CS（T-07）**：`aac-cert emit-cs` 为 Gen1 / Gen2 / Gen3 产出 138 模块（`boot/` + `compile/`）逐模块收据（`abc_blake3 = 05b22043...`），盘上源码哈希与冻结树一致。
+  - **CL（T-03）**：串行重放现行 `language.suite.ad`（44 文件 / 715 行 / required 624），Gen1 / Gen2 / Gen3 逐行 **0 差异**，均实测 **`508 PASS / 8 FAIL / 108 named_gap / 91 no_paired_av_check / 0 adapter_error`**（Gen2 `218.08 s`、Gen3 `216.30 s`）。
+- **独立父门实测与篡改反控（T-04）**：
+  - `aac-cert evaluate` 在完整三代真实链（Gen1 + Gen2 Boot/Compile + Gen3 Boot/Compile + 3 份 CS + 3 份 CL）上完成全树指纹、manifest、实跑 boot 退出码、shared `grammar/stdlib` + cross-gen `BridgeEnv` 与逐行账本校验，诚实 fail-closed 返回 `cert.cl-incomplete`（`exit 3`，`passed=508/624`）。
+  - 4 项真实数据篡改反控均 `exit 3` 拒绝：去非 PASS 伪造全绿 → `cert.cl-incomplete`、重复行 → `cert.duplicate-row`、篡改 `oracle_sha256` → `cert.oracle-mismatch`、跨代冒用报告 → `cert.stale-generation-report`。
+- **关键基建与运行时修复**：
+  - ABC 输入与解码上限调至 `MAX_ABC_INPUT_BYTES = 8 MiB`（`MAX_DECODED_MODULE_BYTES = 32 MiB`，源码/HIR 输入保持 `4 MiB`），自举编译器映像栈保留 `COMPILER_STACK_RESERVE = 16 MiB`；默认发布运行库切换 `--profile runtime-release` 并引入 `gen-next` 内容寻址阶段缓存（`ACE_GEN_NEXT_CACHE_DIR`）、`auto-tool-execution` Windows 管道等待休眠修复、CL 串行断点续跑（`AAC1054_CL_RESUME` / `START_CASE` / `STOP_ON_FAIL`）、`mn_coll_str_slice` 空串切片允许 `(null, 0)`、`mn_coll_frame_open` 在 fiber 调度激活时绕过 `FRAME_SLAB`、以及 `gen-next` 透传 `scalar-trap.manifest` 与 `ace_typed_entry_runtime.lib`。
+- **明确移交与范围外剩余项**：
+  - 116 条未过 required CL（67 `AC-SCOPE-PYTHON` / `PLAN-1164`、26 `objects-null` / `1142 r5 BOUNDARY`、8 `json-csv`、1 `node-values`、13 AAC 语言余量、1 `legacy.14_borrow.010_borrow_diff_types`）及最终签发证书转后续计划承接；`aac_baseline` 中 `docs/design/59-aac-native-bootstrap-and-compiler-subject.md` 摘要钉陈旧问题保留归原基线维护方处理。
