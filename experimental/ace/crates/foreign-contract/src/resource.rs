@@ -1126,8 +1126,34 @@ impl ResourceSig {
                 }
             }
         }
-        if self.async_completion && self.params.len() > 13 {
-            return Err("resource.async_completion: at most 13 explicit parameters allowed".into());
+        if self.async_completion {
+            if self.params.len() > 13 {
+                return Err(
+                    "resource.async_completion: at most 13 explicit parameters allowed".into(),
+                );
+            }
+            if self.phys_param_count() > 16 {
+                return Err("resource.async_completion: physical slot count exceeds 16".into());
+            }
+            for (i, p) in self.params.iter().enumerate() {
+                if matches!(
+                    p,
+                    ResKind::ViewText
+                        | ResKind::ViewBytes
+                        | ResKind::OutBytes
+                        | ResKind::BufViewI64
+                        | ResKind::Rec { .. }
+                        | ResKind::RecPtr { .. }
+                        | ResKind::TypedSlice { .. }
+                        | ResKind::Callback { .. }
+                        | ResKind::GeneralCallback(_)
+                ) {
+                    return Err(format!(
+                        "resource.async_completion: borrowed/stack-lifetime parameter params[{i}] ({}) is forbidden on async entries",
+                        p.spell()
+                    ));
+                }
+            }
         }
         match &self.form {
             ResourceForm::Pure { ret } => {
@@ -1762,8 +1788,26 @@ mod tests {
         assert_eq!(s.phys_param_count(), 3);
 
         s.async_completion = true;
-        assert!(s.validate().is_ok());
-        let json = serde_json::to_string(&s).unwrap();
+        let borrowed_err = s.validate().unwrap_err();
+        assert!(
+            borrowed_err.contains("async_completion") && borrowed_err.contains("borrowed"),
+            "unexpected err: {borrowed_err}"
+        );
+
+        let mut async_ok = sig(
+            vec![
+                ResKind::I32,
+                ResKind::RawPtr {
+                    elem: SliceElem::I32,
+                    mutable: true,
+                },
+            ],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        async_ok.typed_slices = true;
+        async_ok.async_completion = true;
+        assert!(async_ok.validate().is_ok());
+        let json = serde_json::to_string(&async_ok).unwrap();
         assert!(json.contains("typed_slices") && json.contains("async_completion"));
 
         let legacy = sig(
@@ -1772,5 +1816,44 @@ mod tests {
         );
         let jleg = serde_json::to_string(&legacy).unwrap();
         assert!(!jleg.contains("typed_slices") && !jleg.contains("async_completion"));
+    }
+
+    #[test]
+    fn async_completion_rejects_all_borrowed_params() {
+        let borrowed_cases = vec![
+            ResKind::ViewText,
+            ResKind::ViewBytes,
+            ResKind::RecPtr {
+                def: CStructDef {
+                    name: "Pt".into(),
+                    fields: vec![("x".into(), CFieldType::I32)],
+                },
+                role: ViewRole::Const,
+            },
+            ResKind::TypedSlice {
+                elem: SliceElem::I32,
+                role: ViewRole::Const,
+            },
+            ResKind::GeneralCallback(CallbackSig {
+                params: vec![CallbackVal::I32],
+                ret: CallbackVal::I32,
+                mode: CallbackMode::Sync,
+                userdata_pos: None,
+            }),
+        ];
+        for lane in borrowed_cases {
+            let mut s = sig(vec![lane], ResourceForm::Pure { ret: ResOut::I32 });
+            s.owned_bytes = true;
+            s.repr_c = true;
+            s.typed_slices = true;
+            s.general_callbacks = true;
+            s.noescape = true;
+            s.async_completion = true;
+            let e = s.validate().unwrap_err();
+            assert!(
+                e.contains("async_completion") && e.contains("borrowed"),
+                "expected borrowed rejection, got: {e}"
+            );
+        }
     }
 }

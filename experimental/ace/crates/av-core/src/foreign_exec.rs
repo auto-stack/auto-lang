@@ -3405,6 +3405,23 @@ impl ForeignStubTable {
             drop_fn: None,
         };
         let (dispatch, ok_to_commit) = if sig.async_completion {
+            if args.iter().any(|a| {
+                matches!(
+                    a,
+                    DynamicArg::ViewText(_)
+                        | DynamicArg::ViewBytes(_)
+                        | DynamicArg::OutBytes(_)
+                        | DynamicArg::RecPtr(_)
+                        | DynamicArg::TypedSlice { .. }
+                        | DynamicArg::GeneralCallback { .. }
+                )
+            }) {
+                self.rejected_count += 1;
+                return Err(ForeignExecError::Reject(reject_err(
+                    "foreign.async-borrowed",
+                    "async completion foreign call cannot take borrowed/stack-lifetime parameters",
+                )));
+            }
             if crate::av::CancelCheck::poll(cancel) {
                 return Err(ForeignExecError::Cancelled);
             }
@@ -3412,7 +3429,11 @@ impl ForeignStubTable {
                 return Err(ForeignExecError::Wall);
             }
             let ports = self.completion_ports.clone();
-            let (slot_id, port, waiter) = register_async_wait(&ports, &declaration.function.symbol);
+            let (slot_id, port, waiter) =
+                register_async_wait(&ports, &declaration.function.symbol).map_err(|r| {
+                    self.rejected_count += 1;
+                    ForeignExecError::Reject(r)
+                })?;
             words[wlen] = async_done_trampoline as *const () as usize as u64;
             words[wlen + 1] = slot_id;
             words[wlen + 2] = (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize as u64;
@@ -4414,6 +4435,8 @@ struct AsyncWaitEntry {
     waiter: std::sync::Arc<AsyncWaitState>,
 }
 
+const MAX_LIVE_ASYNC_WAITS: usize = 4096;
+
 struct AsyncWaitRegistry {
     next_id: u64,
     slots: std::collections::BTreeMap<u64, AsyncWaitEntry>,
@@ -4434,20 +4457,24 @@ fn async_wait_registry() -> &'static std::sync::Mutex<AsyncWaitRegistry> {
 fn register_async_wait(
     ports: &std::sync::Arc<CompletionPorts>,
     symbol: &str,
-) -> (u64, u64, std::sync::Arc<AsyncWaitState>) {
-    let port = ports.register(symbol);
+) -> Result<(u64, u64, std::sync::Arc<AsyncWaitState>), ForeignReject> {
     let waiter = std::sync::Arc::new(AsyncWaitState {
         cancel_flag: std::sync::atomic::AtomicU8::new(0),
         result: std::sync::Mutex::new(None),
         cv: std::sync::Condvar::new(),
     });
     let mut reg = async_wait_registry().lock().expect("async wait registry");
+    if reg.slots.len() >= MAX_LIVE_ASYNC_WAITS {
+        return Err(reject_err(
+            "foreign.async-capacity",
+            format!(
+                "too many in-flight or uncompleted async FFI slots ({MAX_LIVE_ASYNC_WAITS})"
+            ),
+        ));
+    }
+    let port = ports.register(symbol);
     let id = reg.next_id;
     reg.next_id = reg.next_id.wrapping_add(1).max(1);
-    if reg.slots.len() > 1024 {
-        reg.slots
-            .retain(|_, e| e.waiter.cancel_flag.load(std::sync::atomic::Ordering::Acquire) == 0);
-    }
     reg.slots.insert(
         id,
         AsyncWaitEntry {
@@ -4456,7 +4483,16 @@ fn register_async_wait(
             waiter: waiter.clone(),
         },
     );
-    (id, port, waiter)
+    Ok((id, port, waiter))
+}
+
+#[cfg(test)]
+fn async_wait_registry_len() -> usize {
+    async_wait_registry()
+        .lock()
+        .expect("async wait registry")
+        .slots
+        .len()
 }
 
 fn cancel_async_wait(slot_id: u64, ports: &CompletionPorts, port: u64) {
@@ -8049,6 +8085,40 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, ace_foreign_contract::PortEvent::LateDropped { .. })),
             "expected LateDropped port event after cancel, got {events:?}"
+        );
+    }
+
+    #[test]
+    fn async_wait_cancel_flag_survives_cancel_until_late_completion() {
+        use std::sync::{atomic::Ordering, Arc};
+
+        let base_len = async_wait_registry_len();
+        let ports = Arc::new(CompletionPorts::new(1));
+        ports.enable_observation();
+        let (slot_id, port, waiter) = register_async_wait(&ports, "p1311.async.op").unwrap();
+        assert_eq!(async_wait_registry_len(), base_len + 1);
+        let cancel_ptr = (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize;
+
+        // Simulate waiter timeout/cancellation: drop waiter handle on caller side
+        // while keeping registry entry alive so worker polling `cancel_ptr` stays sound.
+        waiter.cancel_flag.store(1, Ordering::SeqCst);
+        ports.cancel(port);
+        drop(waiter);
+
+        // Slot remains registered until worker fires `async_done_trampoline`.
+        assert_eq!(async_wait_registry_len(), base_len + 1);
+        let observed = unsafe { &*(cancel_ptr as *const std::sync::atomic::AtomicU8) }
+            .load(Ordering::Acquire);
+        assert_eq!(observed, 1);
+
+        unsafe { async_done_trampoline(slot_id, 0, 777) };
+        assert_eq!(async_wait_registry_len(), base_len);
+        let events = ports.take_events();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, ace_foreign_contract::PortEvent::LateDropped { .. })),
+            "expected LateDropped after late trampoline completion, got {events:?}"
         );
     }
 }
