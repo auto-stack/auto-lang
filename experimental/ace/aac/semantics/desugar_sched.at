@@ -878,6 +878,7 @@ fn ds_sched_pass1(
     afn_sarena List<List<int>>,
     fvar_meta List<List<int>>,
     fvar_sarena List<List<int>>,
+    locals List<List<int>>,
     tvar_meta List<List<int>>,
     tvar_sarena List<List<int>>,
     tmsg_meta List<List<int>>,
@@ -1254,6 +1255,7 @@ fn ds_sched_pass2e(
     afn_sarena List<List<int>>,
     fvar_meta List<List<int>>,
     fvar_sarena List<List<int>>,
+    locals List<List<int>>,
     tvar_meta List<List<int>>,
     tvar_sarena List<List<int>>,
     tmsg_meta List<List<int>>,
@@ -1543,6 +1545,7 @@ pub fn desugar_scheduler(
     var afn_sarena = paged_new()
     var fvar_meta = paged_new()
     var fvar_sarena = paged_new()
+    var locals = paged_new()
     var tvar_meta = paged_new()
     var tvar_sarena = paged_new()
     var tmsg_meta = paged_new()
@@ -1553,12 +1556,12 @@ pub fn desugar_scheduler(
 
     let total = row_count(ast)
 
-    let p1 = ds_sched_pass1(pg, ast, links, src, total, task_meta, task_sarena, afn_meta, afn_sarena, fvar_meta, fvar_sarena, tvar_meta, tvar_sarena, tmsg_meta, tmsg_sarena, arm_meta, arm_sarena, arm_types, fuel, deadline)
+    let p1 = ds_sched_pass1(pg, ast, links, src, total, task_meta, task_sarena, afn_meta, afn_sarena, fvar_meta, fvar_sarena, locals, tvar_meta, tvar_sarena, tmsg_meta, tmsg_sarena, arm_meta, arm_sarena, arm_types, fuel, deadline)
     if (p1 != 0) { return p1 }
 
     let p2ad = ds_sched_pass2_a_to_d(pg, ast, links, src, total, edits, arena, task_meta, task_sarena, arm_meta, arm_sarena, arm_types, fuel, deadline)
     if (p2ad == 1) { return 0 }
     if (p2ad != 0) { return p2ad }
 
-    return ds_sched_pass2e(pg, ast, links, src, total, edits, arena, task_meta, task_sarena, afn_meta, afn_sarena, fvar_meta, fvar_sarena, tvar_meta, tvar_sarena, tmsg_meta, tmsg_sarena, fuel, deadline)
+    return ds_sched_pass2e(pg, ast, links, src, total, edits, arena, task_meta, task_sarena, afn_meta, afn_sarena, fvar_meta, fvar_sarena, locals, tvar_meta, tvar_sarena, tmsg_meta, tmsg_sarena, fuel, deadline)
 }
