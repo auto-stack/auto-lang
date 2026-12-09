@@ -617,6 +617,16 @@ impl ExtensionRegistry {
             host_id: "autodown".into(),
             allowed_payloads: vec![Payload::Resource],
         });
+        for point in [
+            crate::editor_view::SYNTAX_V2_POINT,
+            crate::editor_view::FOLDING_POINT,
+        ] {
+            let _ = reg.register(ExtensionPointDescriptor {
+                id: point.into(),
+                host_id: "autodown".into(),
+                allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
+            });
+        }
         reg
     }
 

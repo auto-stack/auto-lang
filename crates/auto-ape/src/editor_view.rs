@@ -177,6 +177,8 @@ struct ViewportSyntaxRulesWire {
     string_delimiters: Vec<char>,
     #[serde(default = "default_true")]
     highlight_numbers: bool,
+    #[serde(default)]
+    ignore_case: bool,
 }
 
 fn default_true() -> bool {
@@ -190,6 +192,7 @@ pub struct ViewportSyntaxRules {
     block_comment: Option<BlockCommentRule>,
     string_delimiters: Vec<char>,
     highlight_numbers: bool,
+    ignore_case: bool,
 }
 
 impl ViewportSyntaxRules {
@@ -213,7 +216,12 @@ impl ViewportSyntaxRules {
             if w.word.is_empty() || w.word.len() > 64 || !w.word.chars().all(word_char) {
                 return Err(Error::Resource("invalid viewport syntax word".into()));
             }
-            if words.insert(w.word, w.category).is_some() {
+            let key = if wire.ignore_case {
+                w.word.to_ascii_lowercase()
+            } else {
+                w.word
+            };
+            if words.insert(key, w.category).is_some() {
                 return Err(Error::Resource("duplicate viewport syntax word".into()));
             }
         }
@@ -239,6 +247,7 @@ impl ViewportSyntaxRules {
             block_comment: wire.block_comment,
             string_delimiters: wire.string_delimiters,
             highlight_numbers: wire.highlight_numbers,
+            ignore_case: wire.ignore_case,
         })
     }
 
@@ -352,7 +361,12 @@ impl ViewportSyntaxRules {
                     j += c.len_utf8();
                 }
                 let word = &text[i..j];
-                if let Some(&category) = self.words.get(word) {
+                let lookup_category = if self.ignore_case {
+                    self.words.get(&word.to_ascii_lowercase()).copied()
+                } else {
+                    self.words.get(word).copied()
+                };
+                if let Some(category) = lookup_category {
                     push_token(&mut tokens, i, j, category)?;
                 } else if self.highlight_numbers && word.bytes().all(|b| b.is_ascii_digit()) {
                     push_token(&mut tokens, i, j, Category::Number)?;

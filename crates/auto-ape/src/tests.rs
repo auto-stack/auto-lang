@@ -4817,4 +4817,56 @@ fn document_event_dispatcher_hooks_debounce_and_stale_fence() {
     assert_eq!(saved.dispatched_plugins, vec!["acme.save-hook"]);
 }
 
+#[test]
+fn viewport_syntax_ignore_case_and_case_sensitive_default() {
+    use crate::{Category, ViewportSyntaxRequest, ViewportSyntaxRules};
+    let ci_json = br#"{"words":[{"word":"SELECT","category":"keyword"},{"word":"FROM","category":"keyword"}],"ignore_case":true}"#;
+    let ci_rules = ViewportSyntaxRules::parse(ci_json).unwrap();
+    let req = ViewportSyntaxRequest {
+        document_revision: 1,
+        language: "sql".into(),
+        start_line: 0,
+        text: "select id From users; SELECT 1".into(),
+        carry_state: None,
+    };
+    let resp = ci_rules.highlight_viewport(&req).unwrap();
+    let matched: Vec<(&str, Category)> = resp
+        .tokens
+        .iter()
+        .map(|t| (&req.text[t.start..t.end], t.category))
+        .collect();
+    assert_eq!(
+        matched,
+        vec![
+            ("select", Category::Keyword),
+            ("From", Category::Keyword),
+            ("SELECT", Category::Keyword),
+            ("1", Category::Number),
+        ]
+    );
+
+    // Default remains case-sensitive when ignore_case is omitted.
+    let cs_json = br#"{"words":[{"word":"SELECT","category":"keyword"}]}"#;
+    let cs_rules = ViewportSyntaxRules::parse(cs_json).unwrap();
+    let cs_resp = cs_rules.highlight_viewport(&req).unwrap();
+    let cs_matched: Vec<&str> = cs_resp
+        .tokens
+        .iter()
+        .map(|t| &req.text[t.start..t.end])
+        .collect();
+    assert_eq!(cs_matched, vec!["SELECT", "1"]);
+}
+
+#[test]
+fn autodown_registry_admits_v2_points_and_rejects_v1_syntax() {
+    use crate::{
+        ExtensionRegistry, FOLDING_POINT, OUTLINE_POINT, SYNTAX_POINT, SYNTAX_V2_POINT,
+    };
+    let reg = ExtensionRegistry::autodown_default();
+    assert!(reg.get(OUTLINE_POINT).is_some());
+    assert!(reg.get(SYNTAX_V2_POINT).is_some());
+    assert!(reg.get(FOLDING_POINT).is_some());
+    assert!(reg.get(SYNTAX_POINT).is_none());
+}
+
 
