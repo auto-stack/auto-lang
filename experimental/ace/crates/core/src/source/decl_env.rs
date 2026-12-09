@@ -888,6 +888,7 @@ pub fn decl_env_restore_with_foreign(
         objects: Vec::new(),
         extern_handles: Vec::new(),
         sched_tasks: Vec::new(),
+        task_messages: Vec::new(),
         age_future: false,
     };
     Ok(checked_env_from_parts_profile(

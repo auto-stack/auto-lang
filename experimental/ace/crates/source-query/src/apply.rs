@@ -672,6 +672,7 @@ pub fn bind_with_facts(
                 objects: Vec::new(),
                             extern_handles: Vec::new(),
                             sched_tasks: Vec::new(),
+                            task_messages: Vec::new(),
                             age_future: false,
             },
             Vec::new(),

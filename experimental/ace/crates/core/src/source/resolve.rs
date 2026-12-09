@@ -1127,6 +1127,8 @@ pub struct ResolvedProgram {
     /// PLAN-968: the scheduler task type table (scheduler face only;
     /// `VT::Task(i)`/`VT::Future(i)` index here).
     pub sched_tasks: Vec<SchedTaskType>,
+    /// Ordinary `TaskRef<T>` mailbox message payload types (`VT::TaskRef(i)` indexes here).
+    pub task_messages: Vec<VT>,
     /// PLAN-1134 / PLAN-1226: true when `~T` / `Future<T>` is an AGE
     /// document-only deferred type (no scheduler future handle).
     pub age_future: bool,
@@ -1728,6 +1730,7 @@ pub fn resolve_closures_cached(
             objects: coll.objects,
             extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
+            task_messages: coll.task_messages,
             age_future: coll.age_future,
         },
         warm.out,
@@ -1778,6 +1781,7 @@ pub(crate) fn resolve_closures_env(
                 function_types: coll.function_types,
                 objects: coll.objects,
                 sched_tasks: coll.sched_tasks,
+                task_messages: coll.task_messages,
                 age_future: coll.age_future,
                 extern_handles: coll.extern_handles,
             },
@@ -1866,6 +1870,7 @@ fn resolve_source_program(
             objects: coll.objects,
             extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
+            task_messages: coll.task_messages,
             age_future: coll.age_future,
         },
         numeric_casts,
@@ -1913,6 +1918,7 @@ pub(crate) fn resolve_with_view_mode(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        task_messages: coll.task_messages,
         age_future: coll.age_future,
         extern_handles: coll.extern_handles,
     })
@@ -1939,6 +1945,7 @@ pub fn resolve_with_sched(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        task_messages: coll.task_messages,
         age_future: coll.age_future,
         extern_handles: coll.extern_handles,
     })
@@ -2067,6 +2074,7 @@ pub(crate) fn resolve_with_foreign_source(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        task_messages: coll.task_messages,
         age_future: coll.age_future,
         extern_handles: coll.extern_handles,
     })
@@ -2109,6 +2117,7 @@ pub(crate) fn resolve_with_sched_foreign_source(
         objects: coll.objects,
         extern_handles: coll.extern_handles,
         sched_tasks: coll.sched_tasks,
+        task_messages: coll.task_messages,
         age_future: coll.age_future,
     })
 }
@@ -2146,6 +2155,7 @@ pub fn resolve_text_record_with_foreign(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        task_messages: coll.task_messages,
         age_future: coll.age_future,
         extern_handles: coll.extern_handles,
     })
@@ -2189,6 +2199,7 @@ pub fn resolve_with_supply(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        task_messages: coll.task_messages,
         age_future: coll.age_future,
         extern_handles: coll.extern_handles,
     })
@@ -4609,6 +4620,7 @@ pub fn resolve_env_with_sched(
             objects: coll.objects,
             extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
+            task_messages: coll.task_messages,
             age_future: coll.age_future,
         },
         rec_index: ix.rec_index,
@@ -4669,6 +4681,7 @@ pub fn resolve_env_with_supply(
             objects: coll.objects,
             extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
+            task_messages: coll.task_messages,
             age_future: coll.age_future,
         },
         rec_index: ix.rec_index,

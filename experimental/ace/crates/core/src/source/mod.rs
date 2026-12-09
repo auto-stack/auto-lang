@@ -59,7 +59,9 @@ pub mod py;
 pub mod resolve;
 pub mod sched_desugar;
 /// PLAN-1124：单文件标准库嫁接的按名引用分析（JSON/CSV 公开名）。
-mod stdlib_refs;
+pub mod stdlib_refs;
+/// Phase 3 (`SP3-A`): content-addressed global type interner across all 26 `VT` variants.
+pub mod type_interner;
 pub mod typecheck;
 
 pub use adapter::{
@@ -95,6 +97,7 @@ pub use parser::{
     parse_closure_fragment, parse_function_fragment, parse_method_fragment,
     parse_program_with_handwritten, parser_is_oracle_gated,
 };
+pub use type_interner::{GlobalTypeInterner, PortableType, TypeId};
 pub use resolve::{
     env_fn_body_identity, env_fn_count, env_fn_names, env_fn_regions, env_free_fn_index,
     env_method_index, env_note_cold_walks, recheck_function, resolve_closures_cached, resolve_env,

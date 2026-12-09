@@ -1028,6 +1028,7 @@ pub fn restore_context(
             objects: Vec::new(),
             extern_handles: Vec::new(),
             sched_tasks: Vec::new(),
+            task_messages: Vec::new(),
             age_future: false,
         },
         rec_index,
