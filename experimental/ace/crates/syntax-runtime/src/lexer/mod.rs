@@ -6,7 +6,7 @@
 //!
 //! checkpoint 含完整 mode/未闭合 token 状态（PLAN-787 §5.1：不能只有 offset）。
 
-use crate::program::{GrammarProgram, Matcher, RtError, TokenId};
+use crate::program::{GrammarProgram, IndentSpec, Matcher, RtError, TokenId};
 use crate::snapshot::Snapshot;
 use std::collections::{BTreeMap, HashSet};
 
@@ -39,6 +39,13 @@ pub enum MidToken {
         /// token 原始起始行（1-based）。
         start_line: u32,
         quote: u8,
+        escape_pending: bool,
+    },
+    DelimStr {
+        start: u64,
+        /// token 原始起始行（1-based）。
+        start_line: u32,
+        rule: u32,
         escape_pending: bool,
     },
     Block {
@@ -88,6 +95,20 @@ impl CompiledScanner {
                         )));
                     };
                     buckets[b0 as usize].push(i as u32);
+                }
+                Matcher::LiteralIgnoreCase(s) => {
+                    let Some(&b0) = s.as_bytes().first() else {
+                        return Err(RtError::InvalidProgram(format!(
+                            "scan rule #{} (`{name}`): empty literal",
+                            i
+                        )));
+                    };
+                    let lo = b0.to_ascii_lowercase();
+                    let hi = b0.to_ascii_uppercase();
+                    buckets[lo as usize].push(i as u32);
+                    if hi != lo {
+                        buckets[hi as usize].push(i as u32);
+                    }
                 }
                 Matcher::Charset { first, .. } => {
                     if first.non_ascii {
@@ -143,6 +164,21 @@ impl CompiledScanner {
                     buckets[b0 as usize].push(i as u32);
                 }
                 Matcher::StringLit { quote, .. } => buckets[*quote as usize].push(i as u32),
+                Matcher::DelimitedString { start, end, .. } => {
+                    let Some(&b0) = start.as_bytes().first() else {
+                        return Err(RtError::InvalidProgram(format!(
+                            "scan rule #{} (`{name}`): empty delimiter start",
+                            i
+                        )));
+                    };
+                    if end.is_empty() {
+                        return Err(RtError::InvalidProgram(format!(
+                            "scan rule #{} (`{name}`): empty delimiter end",
+                            i
+                        )));
+                    }
+                    buckets[b0 as usize].push(i as u32);
+                }
             }
         }
         // 各桶内 literal 类按长度降序稳定排序（同长保持声明序），
@@ -199,10 +235,13 @@ impl CompiledScanner {
 
 fn lit_len(m: &Matcher) -> usize {
     match m {
-        Matcher::Literal(s) | Matcher::LineComment(s) | Matcher::LineText { start: s, .. } => {
-            s.len()
+        Matcher::Literal(s)
+        | Matcher::LiteralIgnoreCase(s)
+        | Matcher::LineComment(s)
+        | Matcher::LineText { start: s, .. } => s.len(),
+        Matcher::BlockComment { start, .. } | Matcher::DelimitedString { start, .. } => {
+            start.len()
         }
-        Matcher::BlockComment { start, .. } => start.len(),
         _ => 0,
     }
 }
@@ -344,12 +383,14 @@ impl<'p, 's> Scanner<'p, 's> {
     pub fn next_token(&mut self) -> Result<Option<Token>, RtError> {
         let mid_start = self.mid.as_ref().map(|m| match m {
             MidToken::Str { start, .. } => *start,
+            MidToken::DelimStr { start, .. } => *start,
             MidToken::Block { start, .. } => *start,
         });
         let start = mid_start.unwrap_or(self.w.pos);
         // mid 恢复：token 行 = 原始起始行（F787-R3-04），非 checkpoint 当前行。
         let line = match &self.mid {
             Some(MidToken::Str { start_line, .. }) => *start_line,
+            Some(MidToken::DelimStr { start_line, .. }) => *start_line,
             Some(MidToken::Block { start_line, .. }) => *start_line,
             None => self.w.line,
         };
@@ -461,6 +502,9 @@ impl<'p, 's> Scanner<'p, 's> {
             Matcher::Literal(s) => self
                 .try_literal(at, s.as_bytes())?
                 .map(|_| (s.len() as u64, false)),
+            Matcher::LiteralIgnoreCase(s) => self
+                .try_literal_ignore_case(at, s.as_bytes())?
+                .map(|_| (s.len() as u64, false)),
             Matcher::Charset {
                 first,
                 cont,
@@ -510,6 +554,16 @@ impl<'p, 's> Scanner<'p, 's> {
                     None
                 }
             }
+            Matcher::DelimitedString { start, end, escape } => {
+                if let Some(()) = self.try_literal(at, start.as_bytes())? {
+                    let sb_len = start.len() as u64;
+                    let eb = end.as_bytes().to_vec();
+                    let esc = *escape;
+                    self.scan_delim_string(at, sb_len, &eb, esc)?
+                } else {
+                    None
+                }
+            }
         };
         Ok(matched.map(|(len, error)| Matched {
             rule: ri,
@@ -522,6 +576,16 @@ impl<'p, 's> Scanner<'p, 's> {
         for (k, &c) in lit.iter().enumerate() {
             if self.w.byte(at + k as u64)? != Some(c) {
                 return Ok(None);
+            }
+        }
+        Ok(Some(()))
+    }
+
+    fn try_literal_ignore_case(&mut self, at: u64, lit: &[u8]) -> Result<Option<()>, RtError> {
+        for (k, &c) in lit.iter().enumerate() {
+            match self.w.byte(at + k as u64)? {
+                Some(b) if b.eq_ignore_ascii_case(&c) => {}
+                _ => return Ok(None),
             }
         }
         Ok(Some(()))
@@ -645,6 +709,38 @@ impl<'p, 's> Scanner<'p, 's> {
         }
     }
 
+    fn scan_delim_string(
+        &mut self,
+        at: u64,
+        start_len: u64,
+        eb: &[u8],
+        escape: bool,
+    ) -> Result<Option<(u64, bool)>, RtError> {
+        let mut i = at + start_len;
+        let mut pending = false;
+        loop {
+            match self.w.byte(i)? {
+                None => return Ok(Some((self.snap_len() - at, true))),
+                Some(b) => {
+                    if pending {
+                        pending = false;
+                        i += 1;
+                        continue;
+                    }
+                    if escape && b == b'\\' {
+                        pending = true;
+                        i += 1;
+                        continue;
+                    }
+                    if self.try_literal(i, eb)? == Some(()) {
+                        return Ok(Some((i + eb.len() as u64 - at, false)));
+                    }
+                    i += 1;
+                }
+            }
+        }
+    }
+
     fn resume_mid(&mut self, mid: MidToken, at: u64) -> Result<Option<Matched>, RtError> {
         // mid 状态由 checkpoint 恢复设置：从 at 继续，直到闭合或 EOF；
         // token 覆盖 [mid.start(), 闭合点)，长度相对 at（Token.start=mid 起点，
@@ -690,6 +786,58 @@ impl<'p, 's> Scanner<'p, 's> {
                                 return Ok(Some(Matched {
                                     rule: ri,
                                     len: i + 1 - start,
+                                    error: false,
+                                }));
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+            }
+            MidToken::DelimStr {
+                start,
+                start_line: _,
+                rule,
+                escape_pending,
+            } => {
+                let (eb, escape) =
+                    match self.p.scanner.rules.get(rule as usize).map(|r| &r.matcher) {
+                        Some(Matcher::DelimitedString { end, escape, .. }) => {
+                            (end.as_bytes().to_vec(), *escape)
+                        }
+                        _ => {
+                            return Err(RtError::InvalidProgram(
+                                "checkpoint mid-delim-str has invalid rule".into(),
+                            ))
+                        }
+                    };
+                let mut i = at;
+                let mut pending = escape_pending;
+                loop {
+                    match self.w.byte(i)? {
+                        None => {
+                            let end = self.snap_len();
+                            return Ok(Some(Matched {
+                                rule,
+                                len: end - start,
+                                error: true,
+                            }));
+                        }
+                        Some(b) => {
+                            if pending {
+                                pending = false;
+                                i += 1;
+                                continue;
+                            }
+                            if escape && b == b'\\' {
+                                pending = true;
+                                i += 1;
+                                continue;
+                            }
+                            if self.try_literal(i, &eb)? == Some(()) {
+                                return Ok(Some(Matched {
+                                    rule,
+                                    len: i + eb.len() as u64 - start,
                                     error: false,
                                 }));
                             }
@@ -826,11 +974,143 @@ pub(crate) fn lex_with_slots(
         .as_ref()
         .map(|m| match m {
             MidToken::Str { start, .. } => *start,
+            MidToken::DelimStr { start, .. } => *start,
             MidToken::Block { start, .. } => *start,
         })
         .unwrap_or(cp.offset);
     out.scanned_bytes = sc.w.pos.saturating_sub(resume_start);
+    if cp.offset == 0 && cp.mid.is_none() {
+        if let Some(ref ind) = p.indent {
+            apply_indent_stack(snap, &mut out, ind);
+        }
+    }
     Ok(out)
+}
+
+/// Schema v2: 确定性缩进栈后处理（Python/YAML 风格无损 INDENT/DEDENT 注入）。
+fn apply_indent_stack(snap: &Snapshot, out: &mut LexOutput, ind: &IndentSpec) {
+    let raw = std::mem::take(&mut out.tokens);
+    let mut stack: Vec<u32> = vec![0];
+    let mut line_buf: Vec<Token> = Vec::new();
+    let eof = snap.len();
+
+    let flush_line = |line_toks: &mut Vec<Token>,
+                      out: &mut LexOutput,
+                      stack: &mut Vec<u32>| {
+        if line_toks.is_empty() {
+            return;
+        }
+        let first_code = line_toks.iter().position(|t| {
+            t.token != ind.ws && Some(t.token) != ind.comment && t.token != ind.newline
+        });
+        let Some(first_code_idx) = first_code else {
+            // 空行或纯注释行：换行符降级为 ws trivia，不触发缩进变化。
+            for mut t in line_toks.drain(..) {
+                if t.token == ind.newline {
+                    t.token = ind.ws;
+                }
+                out.tokens.push(t);
+            }
+            return;
+        };
+        let mut col = 0u32;
+        let tw = ind.tab_width.max(1) as u32;
+        for t in &line_toks[..first_code_idx] {
+            if t.token == ind.ws {
+                if let Ok(bytes) = snap.read_bytes(t.start, t.end) {
+                    for b in bytes {
+                        match b {
+                            b' ' => col += 1,
+                            b'\t' => col += tw - (col % tw),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        let line_start_pos = line_toks[0].start;
+        let line_start_line = line_toks[0].line;
+        let first_code_pos = line_toks[first_code_idx].start;
+        let first_code_line = line_toks[first_code_idx].line;
+        let ended_with_nl = line_toks.last().map(|t| t.token == ind.newline).unwrap_or(false);
+        let end_line = line_toks.last().map(|t| t.line).unwrap_or(line_start_line);
+        let top = *stack.last().unwrap();
+        if col > top {
+            out.tokens.extend(line_toks.drain(..first_code_idx));
+            stack.push(col);
+            out.tokens.push(Token {
+                token: ind.indent,
+                start: first_code_pos,
+                end: first_code_pos,
+                line: first_code_line,
+                error: false,
+            });
+            out.tokens.extend(line_toks.drain(..));
+        } else if col < top {
+            while let Some(&lvl) = stack.last() {
+                if lvl <= col {
+                    break;
+                }
+                stack.pop();
+                out.tokens.push(Token {
+                    token: ind.dedent,
+                    start: line_start_pos,
+                    end: line_start_pos,
+                    line: line_start_line,
+                    error: false,
+                });
+            }
+            if *stack.last().unwrap() != col {
+                out.diags.push(LexDiag {
+                    message: format!(
+                        "unindent level {col} does not match any outer indentation level"
+                    ),
+                    start: line_start_pos,
+                    end: first_code_pos,
+                });
+                out.tokens.push(Token {
+                    token: ind.dedent,
+                    start: line_start_pos,
+                    end: line_start_pos,
+                    line: line_start_line,
+                    error: true,
+                });
+            }
+            out.tokens.extend(line_toks.drain(..));
+        } else {
+            out.tokens.extend(line_toks.drain(..));
+        }
+        if !ended_with_nl {
+            out.tokens.push(Token {
+                token: ind.newline,
+                start: eof,
+                end: eof,
+                line: end_line,
+                error: false,
+            });
+        }
+    };
+
+    for t in raw {
+        let is_nl = t.token == ind.newline;
+        line_buf.push(t);
+        if is_nl {
+            flush_line(&mut line_buf, out, &mut stack);
+        }
+    }
+    flush_line(&mut line_buf, out, &mut stack);
+
+    let eof_line = out.tokens.last().map(|t| t.line).unwrap_or(1);
+    while stack.len() > 1 {
+        stack.pop();
+        out.tokens.push(Token {
+            token: ind.dedent,
+            start: eof,
+            end: eof,
+            line: eof_line,
+            error: false,
+        });
+    }
 }
 
 /// 生成 checkpoint 列表（token 边界且 mode 回到初始、无未闭合状态）。

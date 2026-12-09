@@ -78,6 +78,7 @@ pub enum VtDump {
     /// closures dump — the aggregates surface owns objects; kept for
     /// VT totality).
     Object(usize),
+    ExternHandle(usize),
     /// PLAN-964: the nil value kind.
     Nil,
     Dyn,
@@ -325,6 +326,7 @@ fn vt_dump(v: VT) -> VtDump {
         // PLAN-964: object/nil never occur in a closures dump (the
         // closures surface admits no objects) — map structurally.
         VT::Object(i) => VtDump::Object(i),
+        VT::ExternHandle(i) => VtDump::ExternHandle(i),
         VT::Nil => VtDump::Nil,
         VT::Dyn => VtDump::Dyn,
     }
@@ -580,6 +582,7 @@ fn vt_in(d: VtDump) -> VT {
         VtDump::F64 => VT::F64,
         // PLAN-964: object/nil (totality; never in a closures dump).
         VtDump::Object(i) => VT::Object(i),
+        VtDump::ExternHandle(i) => VT::ExternHandle(i),
         VtDump::Nil => VT::Nil,
         VtDump::Dyn => VT::Dyn,
     }
@@ -1023,6 +1026,7 @@ pub fn restore_context(
             variants,
             function_types,
             objects: Vec::new(),
+            extern_handles: Vec::new(),
             sched_tasks: Vec::new(),
             age_future: false,
         },

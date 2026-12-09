@@ -1,4 +1,4 @@
-// PLAN-1285 Wave 11-C: AV/C SQLite C-FFI provider fragment (self-contained C11 in-memory SQL engine).
+// PLAN-1301: AV/C SQLite C-FFI provider fragment backed by real `ace_std_sqlite` via stdlib-native.
 // --- HEADER ---
 // auto-ffi-c fn avc_sqlite_open form=pure ret=i32
 int avc_sqlite_open(const uint8_t* data, uint64_t len);
@@ -12,130 +12,289 @@ int __avc_sqlite_query_i32_impl(const uint8_t* data, uint64_t len);
 // auto-ffi-c fn avc_sqlite_close form=pure ret=i32
 int avc_sqlite_close(const uint8_t* data, uint64_t len);
 int __avc_sqlite_close_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_sqlite_abi_version form=pure ret=i32
+int avc_sqlite_abi_version(const uint8_t* data, uint64_t len);
+int __avc_sqlite_abi_version_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_sqlite_open_handle form=pure ret=i32
+int avc_sqlite_open_handle(const uint8_t* data, uint64_t len);
+int __avc_sqlite_open_handle_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_sqlite_close_handle form=pure ret=i32
+int avc_sqlite_close_handle(const uint8_t* data, uint64_t len, int32_t conn);
+int __avc_sqlite_close_handle_impl(const uint8_t* data, uint64_t len, int32_t conn);
+// auto-ffi-c fn avc_sqlite_exec_on form=pure ret=i32
+int avc_sqlite_exec_on(const uint8_t* data, uint64_t len, int32_t conn);
+int __avc_sqlite_exec_on_impl(const uint8_t* data, uint64_t len, int32_t conn);
+// auto-ffi-c fn avc_sqlite_prepare form=pure ret=i32
+int avc_sqlite_prepare(const uint8_t* data, uint64_t len, int32_t conn);
+int __avc_sqlite_prepare_impl(const uint8_t* data, uint64_t len, int32_t conn);
+// auto-ffi-c fn avc_sqlite_bind_int form=pure ret=i32
+int avc_sqlite_bind_int(const uint8_t* data, uint64_t len, int32_t stmt);
+int __avc_sqlite_bind_int_impl(const uint8_t* data, uint64_t len, int32_t stmt);
+// auto-ffi-c fn avc_sqlite_bind_text form=pure ret=i32
+int avc_sqlite_bind_text(const uint8_t* data, uint64_t len, int32_t stmt);
+int __avc_sqlite_bind_text_impl(const uint8_t* data, uint64_t len, int32_t stmt);
+// auto-ffi-c fn avc_sqlite_step form=pure ret=i32
+int avc_sqlite_step(const uint8_t* data, uint64_t len, int32_t stmt);
+int __avc_sqlite_step_impl(const uint8_t* data, uint64_t len, int32_t stmt);
+// auto-ffi-c fn avc_sqlite_column_int form=pure ret=i32
+int avc_sqlite_column_int(const uint8_t* data, uint64_t len, int32_t stmt);
+int __avc_sqlite_column_int_impl(const uint8_t* data, uint64_t len, int32_t stmt);
+// auto-ffi-c fn avc_sqlite_column_text_len form=pure ret=i32
+int avc_sqlite_column_text_len(const uint8_t* data, uint64_t len, int32_t stmt);
+int __avc_sqlite_column_text_len_impl(const uint8_t* data, uint64_t len, int32_t stmt);
+// auto-ffi-c fn avc_sqlite_column_text_byte form=pure ret=i32
+int avc_sqlite_column_text_byte(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_sqlite_column_text_byte_impl(const uint8_t* data, uint64_t len, int32_t idx);
+// auto-ffi-c fn avc_sqlite_finalize form=pure ret=i32
+int avc_sqlite_finalize(const uint8_t* data, uint64_t len, int32_t stmt);
+int __avc_sqlite_finalize_impl(const uint8_t* data, uint64_t len, int32_t stmt);
 
 // --- IMPL ---
-#include <ctype.h>
-#include <stdio.h>
-#include <stdlib.h>
+typedef uint32_t (*avc_sq_abi_fn)(void);
+typedef int32_t (*avc_sq_open_fn)(const uint8_t*, size_t);
+typedef int32_t (*avc_sq_close_fn)(int32_t);
+typedef int32_t (*avc_sq_exec_fn)(int32_t, const uint8_t*, size_t);
+typedef int32_t (*avc_sq_prep_fn)(int32_t, const uint8_t*, size_t);
+typedef int32_t (*avc_sq_bi_fn)(int32_t, int32_t, int64_t);
+typedef int32_t (*avc_sq_bt_fn)(int32_t, int32_t, const uint8_t*, size_t);
+typedef int32_t (*avc_sq_step_fn)(int32_t);
+typedef int64_t (*avc_sq_ci_fn)(int32_t, int32_t);
+typedef int32_t (*avc_sq_ctxt_fn)(int32_t, int32_t, uint8_t*, size_t);
+typedef int32_t (*avc_sq_fin_fn)(int32_t);
 
-typedef struct {
-    int used;
-    int64_t id;
-    int32_t val;
-    char label[64];
-} AvcSqlRow;
+static int g_avc_sq_loaded = 0;
+static int g_avc_sq_err = -99;
+static avc_sq_abi_fn g_avc_sq_abi = NULL;
+static avc_sq_open_fn g_avc_sq_open = NULL;
+static avc_sq_close_fn g_avc_sq_close = NULL;
+static avc_sq_exec_fn g_avc_sq_exec = NULL;
+static avc_sq_prep_fn g_avc_sq_prep = NULL;
+static avc_sq_bi_fn g_avc_sq_bi = NULL;
+static avc_sq_bt_fn g_avc_sq_bt = NULL;
+static avc_sq_step_fn g_avc_sq_step = NULL;
+static avc_sq_ci_fn g_avc_sq_ci = NULL;
+static avc_sq_ctxt_fn g_avc_sq_ctxt = NULL;
+static avc_sq_fin_fn g_avc_sq_fin = NULL;
 
-static int g_avc_sql_open = 0;
-static AvcSqlRow g_avc_sql_rows[64];
+static int32_t g_avc_sq_legacy_conn = 0;
+static uint8_t g_avc_sq_text_buf[4096];
+static int32_t g_avc_sq_text_len = 0;
 
-static int avc_sql_ci_starts(const char* s, const char* prefix) {
-    while (*prefix) {
-        if (tolower((unsigned char)*s) != tolower((unsigned char)*prefix)) return 0;
-        s++;
-        prefix++;
+static int avc_sq_ensure(void) {
+    if (g_avc_sq_loaded) return (g_avc_sq_open != NULL) ? 0 : g_avc_sq_err;
+    g_avc_sq_loaded = 1;
+#ifdef _WIN32
+    HMODULE h = NULL;
+    char ov[2048];
+    DWORD ov_n = GetEnvironmentVariableA("AUTO_STDLIB_NATIVE_DIR", ov, sizeof(ov));
+    if (ov_n > 0 && ov_n < sizeof(ov)) {
+        char cand[2560];
+        snprintf(cand, sizeof(cand), "%s\\ace_std_sqlite.dll", ov);
+        h = LoadLibraryA(cand);
+        if (!h) {
+            snprintf(cand, sizeof(cand), "%s\\stdlib-native\\x86_64-pc-windows-msvc\\ace_std_sqlite.dll", ov);
+            h = LoadLibraryA(cand);
+        }
+        if (!h) { g_avc_sq_err = -8; return -8; }
+    } else {
+        char leg[2048];
+        DWORD leg_n = GetEnvironmentVariableA("AUTO_ACE_SQLITE_PROVIDER", leg, sizeof(leg));
+        if (leg_n > 0 && leg_n < sizeof(leg)) {
+            h = LoadLibraryA(leg);
+            if (!h) { g_avc_sq_err = -8; return -8; }
+        } else {
+            char exe[2048];
+            DWORD en = GetModuleFileNameA(NULL, exe, sizeof(exe));
+            if (en > 0 && en < sizeof(exe)) {
+                char* sl = strrchr(exe, '\\');
+                if (sl) {
+                    *sl = '\0';
+                    char mf[2560];
+                    snprintf(mf, sizeof(mf), "%s\\stdlib-native.manifest.json", exe);
+                    if (GetFileAttributesA(mf) != INVALID_FILE_ATTRIBUTES) {
+                        char cand[2560];
+                        snprintf(cand, sizeof(cand), "%s\\ace_std_sqlite.dll", exe);
+                        h = LoadLibraryA(cand);
+                    }
+                    if (!h) {
+                        snprintf(mf, sizeof(mf), "%s\\stdlib-native\\x86_64-pc-windows-msvc\\manifest.json", exe);
+                        if (GetFileAttributesA(mf) != INVALID_FILE_ATTRIBUTES) {
+                            char cand[2560];
+                            snprintf(cand, sizeof(cand), "%s\\stdlib-native\\x86_64-pc-windows-msvc\\ace_std_sqlite.dll", exe);
+                            h = LoadLibraryA(cand);
+                        }
+                    }
+                }
+            }
+        }
     }
-    return 1;
+    if (!h) { g_avc_sq_err = -99; return -99; }
+    g_avc_sq_abi = (avc_sq_abi_fn)GetProcAddress(h, "ace_sqlite_abi_version");
+    if (!g_avc_sq_abi || g_avc_sq_abi() != 1) { g_avc_sq_err = -8; return -8; }
+    g_avc_sq_open = (avc_sq_open_fn)GetProcAddress(h, "ace_sqlite_open");
+    g_avc_sq_close = (avc_sq_close_fn)GetProcAddress(h, "ace_sqlite_close");
+    g_avc_sq_exec = (avc_sq_exec_fn)GetProcAddress(h, "ace_sqlite_exec");
+    g_avc_sq_prep = (avc_sq_prep_fn)GetProcAddress(h, "ace_sqlite_prepare");
+    g_avc_sq_bi = (avc_sq_bi_fn)GetProcAddress(h, "ace_sqlite_bind_int");
+    g_avc_sq_bt = (avc_sq_bt_fn)GetProcAddress(h, "ace_sqlite_bind_text");
+    g_avc_sq_step = (avc_sq_step_fn)GetProcAddress(h, "ace_sqlite_step");
+    g_avc_sq_ci = (avc_sq_ci_fn)GetProcAddress(h, "ace_sqlite_column_int");
+    g_avc_sq_ctxt = (avc_sq_ctxt_fn)GetProcAddress(h, "ace_sqlite_column_text");
+    g_avc_sq_fin = (avc_sq_fin_fn)GetProcAddress(h, "ace_sqlite_finalize");
+    if (!g_avc_sq_open || !g_avc_sq_close || !g_avc_sq_exec || !g_avc_sq_prep ||
+        !g_avc_sq_bi || !g_avc_sq_bt || !g_avc_sq_step || !g_avc_sq_ci || !g_avc_sq_ctxt || !g_avc_sq_fin) {
+        g_avc_sq_open = NULL;
+        g_avc_sq_err = -8;
+        return -8;
+    }
+    return 0;
+#else
+    (void)g_avc_sq_abi;
+    g_avc_sq_err = -99;
+    return -99;
+#endif
 }
 
-static const char* avc_sql_skip_ws(const char* s) {
-    while (*s && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) s++;
-    return s;
+static int avc_sq_parse_i32_prefix(const uint8_t* data, uint64_t len, int32_t* out, uint64_t* next_pos) {
+    if (!data || len == 0) return -1;
+    uint64_t i = 0;
+    int neg = 0;
+    if (data[0] == '-') { neg = 1; i = 1; }
+    if (i >= len || data[i] < '0' || data[i] > '9') return -1;
+    int64_t acc = 0;
+    while (i < len && data[i] >= '0' && data[i] <= '9') {
+        acc = acc * 10 + (data[i] - '0');
+        i++;
+    }
+    *out = (int32_t)(neg ? -acc : acc);
+    if (next_pos) *next_pos = i;
+    return 0;
 }
 
-int __avc_sqlite_open_impl(const uint8_t* data, uint64_t len) {
-    char path[4096];
-    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+int __avc_sqlite_abi_version_impl(const uint8_t* data, uint64_t len) {
+    (void)data; (void)len;
+    int rc = avc_sq_ensure();
     if (rc != 0) return rc;
-    if (path[0] == '\0') return -2;
-    memset(g_avc_sql_rows, 0, sizeof(g_avc_sql_rows));
-    g_avc_sql_open = 1;
+    return (int)g_avc_sq_abi();
+}
+
+int __avc_sqlite_open_handle_impl(const uint8_t* data, uint64_t len) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    return g_avc_sq_open(data, (size_t)len);
+}
+
+int __avc_sqlite_close_handle_impl(const uint8_t* data, uint64_t len, int32_t conn) {
+    (void)data; (void)len;
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    return g_avc_sq_close(conn);
+}
+
+int __avc_sqlite_exec_on_impl(const uint8_t* data, uint64_t len, int32_t conn) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    return g_avc_sq_exec(conn, data, (size_t)len);
+}
+
+int __avc_sqlite_prepare_impl(const uint8_t* data, uint64_t len, int32_t conn) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    return g_avc_sq_prep(conn, data, (size_t)len);
+}
+
+int __avc_sqlite_bind_int_impl(const uint8_t* data, uint64_t len, int32_t stmt) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    int32_t idx = 0;
+    uint64_t pos = 0;
+    if (avc_sq_parse_i32_prefix(data, len, &idx, &pos) != 0 || pos >= len || data[pos] != ':') return -7;
+    int32_t val = 0;
+    uint64_t end = 0;
+    if (avc_sq_parse_i32_prefix(data + pos + 1, len - (pos + 1), &val, &end) != 0 || pos + 1 + end != len) return -7;
+    return g_avc_sq_bi(stmt, idx, (int64_t)val);
+}
+
+int __avc_sqlite_bind_text_impl(const uint8_t* data, uint64_t len, int32_t stmt) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    int32_t idx = 0;
+    uint64_t pos = 0;
+    if (avc_sq_parse_i32_prefix(data, len, &idx, &pos) != 0 || pos >= len || data[pos] != ':') return -7;
+    return g_avc_sq_bt(stmt, idx, data + pos + 1, (size_t)(len - (pos + 1)));
+}
+
+int __avc_sqlite_step_impl(const uint8_t* data, uint64_t len, int32_t stmt) {
+    (void)data; (void)len;
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    return g_avc_sq_step(stmt);
+}
+
+int __avc_sqlite_column_int_impl(const uint8_t* data, uint64_t len, int32_t stmt) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    int32_t col = 0;
+    uint64_t end = 0;
+    if (avc_sq_parse_i32_prefix(data, len, &col, &end) != 0 || end != len) return -7;
+    return (int)g_avc_sq_ci(stmt, col);
+}
+
+int __avc_sqlite_column_text_len_impl(const uint8_t* data, uint64_t len, int32_t stmt) {
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    int32_t col = 0;
+    uint64_t end = 0;
+    if (avc_sq_parse_i32_prefix(data, len, &col, &end) != 0 || end != len) return -7;
+    int32_t n = g_avc_sq_ctxt(stmt, col, g_avc_sq_text_buf, sizeof(g_avc_sq_text_buf));
+    if (n >= 0) g_avc_sq_text_len = n;
+    return n;
+}
+
+int __avc_sqlite_column_text_byte_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    (void)data; (void)len;
+    if (idx < 0 || idx >= g_avc_sq_text_len) return -1;
+    return (int)g_avc_sq_text_buf[idx];
+}
+
+int __avc_sqlite_finalize_impl(const uint8_t* data, uint64_t len, int32_t stmt) {
+    (void)data; (void)len;
+    int rc = avc_sq_ensure();
+    if (rc != 0) return rc;
+    return g_avc_sq_fin(stmt);
+}
+
+// Legacy compatibility wrappers (single default connection)
+int __avc_sqlite_open_impl(const uint8_t* data, uint64_t len) {
+    if (g_avc_sq_legacy_conn > 0 && g_avc_sq_close) {
+        g_avc_sq_close(g_avc_sq_legacy_conn);
+        g_avc_sq_legacy_conn = 0;
+    }
+    int rc = __avc_sqlite_open_handle_impl(data, len);
+    if (rc <= 0) return rc;
+    g_avc_sq_legacy_conn = rc;
     return 1;
 }
 
 int __avc_sqlite_exec_impl(const uint8_t* data, uint64_t len) {
-    if (!g_avc_sql_open) return -1;
-    char sql[4096];
-    int rc = avc_copy_cstr(data, len, sql, sizeof(sql));
-    if (rc != 0) return rc;
-    const char* p = avc_sql_skip_ws(sql);
-    if (avc_sql_ci_starts(p, "CREATE TABLE")) {
-        return 0;
-    }
-    if (avc_sql_ci_starts(p, "INSERT INTO")) {
-        const char* vp = strstr(p, "VALUES");
-        if (!vp) vp = strstr(p, "values");
-        if (!vp) return -2;
-        vp = strchr(vp, '(');
-        if (!vp) return -2;
-        int64_t id = 0;
-        int32_t val = 0;
-        if (sscanf(vp + 1, " %lld , %d", &id, &val) < 2) return -2;
-        for (int i = 0; i < 64; i++) {
-            if (!g_avc_sql_rows[i].used) {
-                g_avc_sql_rows[i].used = 1;
-                g_avc_sql_rows[i].id = id;
-                g_avc_sql_rows[i].val = val;
-                return 1;
-            }
-        }
-        return -8;
-    }
-    if (avc_sql_ci_starts(p, "DELETE")) {
-        int changes = 0;
-        for (int i = 0; i < 64; i++) {
-            if (g_avc_sql_rows[i].used) {
-                g_avc_sql_rows[i].used = 0;
-                changes++;
-            }
-        }
-        return changes;
-    }
-    return -2;
+    if (g_avc_sq_legacy_conn <= 0) return -1;
+    return __avc_sqlite_exec_on_impl(data, len, g_avc_sq_legacy_conn);
 }
 
 int __avc_sqlite_query_i32_impl(const uint8_t* data, uint64_t len) {
-    if (!g_avc_sql_open) return -1;
-    char sql[4096];
-    int rc = avc_copy_cstr(data, len, sql, sizeof(sql));
-    if (rc != 0) return rc;
-    const char* p = avc_sql_skip_ws(sql);
-    if (avc_sql_ci_starts(p, "SELECT COUNT(*)")) {
-        int cnt = 0;
-        for (int i = 0; i < 64; i++) {
-            if (g_avc_sql_rows[i].used) cnt++;
-        }
-        return cnt;
-    }
-    if (avc_sql_ci_starts(p, "SELECT SUM(val)") || avc_sql_ci_starts(p, "SELECT SUM(VAL)")) {
-        int sum = 0;
-        for (int i = 0; i < 64; i++) {
-            if (g_avc_sql_rows[i].used) sum += g_avc_sql_rows[i].val;
-        }
-        return sum;
-    }
-    if (avc_sql_ci_starts(p, "SELECT")) {
-        const char* wp = strstr(p, "WHERE id=");
-        if (wp) {
-            int64_t target = _atoi64(wp + 9);
-            for (int i = 0; i < 64; i++) {
-                if (g_avc_sql_rows[i].used && g_avc_sql_rows[i].id == target) {
-                    return g_avc_sql_rows[i].val;
-                }
-            }
-            return -2;
-        }
-        for (int i = 0; i < 64; i++) {
-            if (g_avc_sql_rows[i].used) return g_avc_sql_rows[i].val;
-        }
-        return -2;
-    }
-    return -2;
+    if (g_avc_sq_legacy_conn <= 0) return -1;
+    int32_t stmt = __avc_sqlite_prepare_impl(data, len, g_avc_sq_legacy_conn);
+    if (stmt <= 0) return stmt;
+    int32_t step_rc = g_avc_sq_step(stmt);
+    int32_t out = (step_rc == 1) ? (int32_t)g_avc_sq_ci(stmt, 0) : -3;
+    g_avc_sq_fin(stmt);
+    return out;
 }
 
 int __avc_sqlite_close_impl(const uint8_t* data, uint64_t len) {
-    (void)data;
-    (void)len;
-    if (!g_avc_sql_open) return -1;
-    g_avc_sql_open = 0;
-    return 1;
+    (void)data; (void)len;
+    if (g_avc_sq_legacy_conn <= 0) return 0;
+    int rc = __avc_sqlite_close_handle_impl(data, len, g_avc_sq_legacy_conn);
+    g_avc_sq_legacy_conn = 0;
+    return (rc == 0) ? 1 : rc;
 }

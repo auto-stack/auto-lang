@@ -843,6 +843,18 @@ fn encode_checkpoint(out: &mut Vec<u8>, cp: &ScanCheckpoint) {
             out.push(*quote);
             out.push(*escape_pending as u8);
         }
+        Some(MidToken::DelimStr {
+            start,
+            start_line,
+            rule,
+            escape_pending,
+        }) => {
+            out.push(3);
+            out.extend_from_slice(&start.to_le_bytes());
+            out.extend_from_slice(&start_line.to_le_bytes());
+            out.extend_from_slice(&rule.to_le_bytes());
+            out.push(*escape_pending as u8);
+        }
         Some(MidToken::Block {
             start,
             start_line,
@@ -895,6 +907,22 @@ fn decode_checkpoint(b: &[u8]) -> Result<(ScanCheckpoint, usize), String> {
                 start,
                 start_line,
                 depth,
+            })
+        }
+        3 => {
+            if b.len() < i + 17 {
+                return Err("mid-delim-str truncated".into());
+            }
+            let start = u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+            let start_line = u32::from_le_bytes(b[i + 8..i + 12].try_into().unwrap());
+            let rule = u32::from_le_bytes(b[i + 12..i + 16].try_into().unwrap());
+            let escape_pending = b[i + 16] != 0;
+            i += 17;
+            Some(MidToken::DelimStr {
+                start,
+                start_line,
+                rule,
+                escape_pending,
             })
         }
         k => return Err(format!("bad mid tag {k}")),
@@ -1649,6 +1677,8 @@ impl<'s> CstView<'s> {
                 node_lo: 0,
             }],
             block_decl: vec![bd],
+            reuse_units: Vec::new(),
+            reparsed_reuse_units: 0,
             diags: self.manifest_diags_for(d.origin),
             total_len: self.total_len(),
         })

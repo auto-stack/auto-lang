@@ -311,6 +311,29 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::DlSym => "mn_pio_dl_sym",
         PlatformOpKind::DlCall => "mn_pio_dl_call",
         PlatformOpKind::DlClose => "mn_pio_dl_close",
+        PlatformOpKind::SqliteOpen => "mn_pio_sqlite_open",
+        PlatformOpKind::SqliteClose => "mn_pio_sqlite_close",
+        PlatformOpKind::SqliteExec => "mn_pio_sqlite_exec",
+        PlatformOpKind::SqlitePrepare => "mn_pio_sqlite_prepare",
+        PlatformOpKind::SqliteBindInt => "mn_pio_sqlite_bind_int",
+        PlatformOpKind::SqliteBindText => "mn_pio_sqlite_bind_text",
+        PlatformOpKind::SqliteBindNull => "mn_pio_sqlite_bind_null",
+        PlatformOpKind::SqliteStep => "mn_pio_sqlite_step",
+        PlatformOpKind::SqliteColumnCount => "mn_pio_sqlite_column_count",
+        PlatformOpKind::SqliteColumnType => "mn_pio_sqlite_column_type",
+        PlatformOpKind::SqliteColumnInt => "mn_pio_sqlite_column_int",
+        PlatformOpKind::SqliteColumnTextInto => "mn_pio_sqlite_column_text_into",
+        PlatformOpKind::SqliteReset => "mn_pio_sqlite_reset",
+        PlatformOpKind::SqliteFinalize => "mn_pio_sqlite_finalize",
+        PlatformOpKind::SqliteLastErrorInto => "mn_pio_sqlite_last_error_into",
+        PlatformOpKind::ViewLen => "mn_pio_view_len",
+        PlatformOpKind::ViewAt => "mn_pio_view_at",
+        PlatformOpKind::ViewSlice => "mn_pio_view_slice",
+        PlatformOpKind::ViewShare => "mn_pio_view_share",
+        PlatformOpKind::ViewMaterialize => "mn_pio_view_materialize",
+        PlatformOpKind::ViewBufAt => "mn_pio_view_buf_at",
+        PlatformOpKind::ViewBufFree => "mn_pio_view_buf_free",
+        PlatformOpKind::ViewClose => "mn_pio_view_close",
     }
 }
 
@@ -435,6 +458,29 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | DlSym
             | DlCall
             | DlClose
+            | SqliteOpen
+            | SqliteClose
+            | SqliteExec
+            | SqlitePrepare
+            | SqliteBindInt
+            | SqliteBindText
+            | SqliteBindNull
+            | SqliteStep
+            | SqliteColumnCount
+            | SqliteColumnType
+            | SqliteColumnInt
+            | SqliteColumnTextInto
+            | SqliteReset
+            | SqliteFinalize
+            | SqliteLastErrorInto
+            | ViewLen
+            | ViewAt
+            | ViewSlice
+            | ViewShare
+            | ViewMaterialize
+            | ViewBufAt
+            | ViewBufFree
+            | ViewClose
     )
 }
 
@@ -588,6 +634,29 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::DlSym,
     PlatformOpKind::DlCall,
     PlatformOpKind::DlClose,
+    PlatformOpKind::SqliteOpen,
+    PlatformOpKind::SqliteClose,
+    PlatformOpKind::SqliteExec,
+    PlatformOpKind::SqlitePrepare,
+    PlatformOpKind::SqliteBindInt,
+    PlatformOpKind::SqliteBindText,
+    PlatformOpKind::SqliteBindNull,
+    PlatformOpKind::SqliteStep,
+    PlatformOpKind::SqliteColumnCount,
+    PlatformOpKind::SqliteColumnType,
+    PlatformOpKind::SqliteColumnInt,
+    PlatformOpKind::SqliteColumnTextInto,
+    PlatformOpKind::SqliteReset,
+    PlatformOpKind::SqliteFinalize,
+    PlatformOpKind::SqliteLastErrorInto,
+    PlatformOpKind::ViewLen,
+    PlatformOpKind::ViewAt,
+    PlatformOpKind::ViewSlice,
+    PlatformOpKind::ViewShare,
+    PlatformOpKind::ViewMaterialize,
+    PlatformOpKind::ViewBufAt,
+    PlatformOpKind::ViewBufFree,
+    PlatformOpKind::ViewClose,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
@@ -2340,6 +2409,7 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetSystemTimeAsFileTime",
     "HeapAlloc",
@@ -2371,8 +2441,9 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "WakeAllConditionVariable",
 ];
 
-/// PLAN-1218: ordinary net-capable AC PEs may also dynamically load the explicit
-/// TLS stream provider DLL (`AUTO_ACE_TLS_PROVIDER`) via `LoadLibraryW` / `GetProcAddress`.
+/// PLAN-1218 / PLAN-1300: ordinary net-capable AC PEs may also dynamically load
+/// the TLS stream provider DLL (sibling via `GetModuleFileNameW`, `AUTO_STDLIB_NATIVE_DIR`,
+/// or `AUTO_ACE_TLS_PROVIDER`) via `LoadLibraryW` / `GetProcAddress`.
 /// Non-net PEs audited by `audit_ordinary_pe_imports` still forbid these symbols.
 pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
     "ExitProcess",
@@ -2408,6 +2479,7 @@ pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetProcAddress",
     "GetSystemTimeAsFileTime",
@@ -2552,6 +2624,7 @@ pub const ALLOWED_ORDINARY_NETX_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetProcAddress",
     "GetSystemTimeAsFileTime",
@@ -2659,6 +2732,7 @@ pub const ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS: &[&str] = &[
     "GetFileInformationByHandle",
     "GetFileSizeEx",
     "GetFinalPathNameByHandleW",
+    "GetModuleFileNameW",
     "GetProcessHeap",
     "GetSystemTimeAsFileTime",
     "HeapAlloc",
@@ -2681,6 +2755,7 @@ pub const ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS: &[&str] = &[
     "FindNextChangeNotification",
     "FindCloseChangeNotification",
     "LoadLibraryA",
+    "LoadLibraryW",
     "GetProcAddress",
     "FreeLibrary",
     "GetOverlappedResult",

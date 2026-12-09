@@ -84,7 +84,7 @@ Python（a2p）、JavaScript（a2j）、GDScript（a2gd）及 Godot 场景（tsc
   透传不变,告警面 env 门控 `AUTO_WARN_UNRESOLVED_TYPES=1`(默认静默,全量
   跑实测非类型标识常规性抵达该兜底)。
 - a2r HTTP 客户端 typed 发射（PLAN-724）：`http.*` 客户端面从分散特判
-  收敛为**上下文感知分派**——async 上下文（~T/Future fn、含 .await 的
+  收敛为**上下文感知分派**——async 上下文（~T/Future fn、含 .wait 的
   main、generator body、.go）选 `*_async().await` 内核面，同步上下文走
   同步桥接；两参普通 post 与三参认证按元数分流；builder 链/重绑定感知
   `send_async`；流生产者/方法/自由函数/for-in 按变量分型发射。分派表与

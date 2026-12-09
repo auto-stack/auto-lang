@@ -1299,9 +1299,13 @@ pub fn audit_elf_dependencies(elf_bytes: &[u8]) -> Result<ElfDependencyReport, M
                 let st_name = u32_at(sym) as usize;
                 let st_info = elf_bytes[sym + 4];
                 let st_shndx = u16_at(sym + 6);
+                const STB_WEAK: u8 = 2;
                 let binding = st_info >> 4;
-                if st_shndx == 0 && binding != STB_LOCAL {
-                    // SHN_UNDEF + non-local = an unresolved external.
+                if st_shndx == 0 && binding != STB_LOCAL && binding != STB_WEAK {
+                    // SHN_UNDEF + non-local, non-weak = an unresolved external.
+                    // Weak undefined symbols in a PT_INTERP/PT_DYNAMIC-free
+                    // static ELF (e.g. musl/std optional syscall probes)
+                    // resolve to 0 at link time.
                     if let Some(tail) = strtab.get(st_name..) {
                         if let Some(end) = tail.iter().position(|b| *b == 0) {
                             let name = String::from_utf8_lossy(&tail[..end]).into_owned();

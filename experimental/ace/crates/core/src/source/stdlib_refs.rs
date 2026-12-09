@@ -64,6 +64,7 @@ pub(crate) fn declared_names(program: &Program) -> BTreeSet<String> {
             Item::Store(s) => Some(&s.name),
             Item::Task(t) => Some(&t.name),
             Item::Node(n) => Some(&n.name),
+            Item::ExternType(et) => Some(&et.name),
             Item::UseRs(_) | Item::UsePy(_) => None,
         })
         .map(|id| id.name.clone())
@@ -619,7 +620,7 @@ impl Refs {
                     });
                 }
             }
-            Item::Node(_) | Item::UseRs(_) | Item::UsePy(_) => {}
+            Item::Node(_) | Item::ExternType(_) | Item::UseRs(_) | Item::UsePy(_) => {}
         }
     }
 }

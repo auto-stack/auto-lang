@@ -1,0 +1,7 @@
+# PLAN-1293 — Executable ACE FFI AutoDown Suite (AV/C + AV/Rust)
+```test-suite
+suite { schema: "autolang.suite/2", id: "ace-stdlib-ffi", include: [
+  "avc_l1_full.case.ad",
+  "avrs_l1_full.case.ad",
+] }
+```

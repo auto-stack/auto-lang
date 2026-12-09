@@ -78,6 +78,9 @@ function _json_entries(base) {
 }
 
 function a2x_obj_get(base, key) {
+  if (base instanceof A2xList) {
+    return a2x_list_get(base, _json_key(key));
+  }
   if (base instanceof A2xDyn && base.type[0] === "list") {
     return a2x_dyn_pack(a2x_list_get(base.value, _json_key(key)), base.type[1]);
   }
@@ -88,6 +91,10 @@ function a2x_obj_get(base, key) {
 }
 
 function a2x_obj_set(base, key, value) {
+  if (base instanceof A2xList) {
+    a2x_list_set(base, _json_key(key), value);
+    return;
+  }
   if (base instanceof A2xDyn && base.type[0] === "list") {
     a2x_list_set(base.value, _json_key(key), a2x_dyn_take(value, base.type[1]));
     return;

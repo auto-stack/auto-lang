@@ -293,10 +293,41 @@ mod job {
     }
 }
 
-/// Non-Windows stub: the prototype's link/run path is Windows-only; the
-/// executor requires containment, so every spawn is rejected with a
-/// controlled error instead of running unbounded.
-#[cfg(not(windows))]
+/// Unix process-group containment: child is placed in its own process group
+/// (`pgid == pid`) before exec; dropping the guard sends `SIGKILL` to `-pgid`
+/// so no grandchild escapes holding stdout/stderr pipes.
+#[cfg(unix)]
+mod job {
+    use std::process::Child;
+
+    pub struct JobGuard {
+        pgid: i32,
+    }
+
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+
+    impl JobGuard {
+        pub fn for_child(child: &Child) -> Option<JobGuard> {
+            let pgid = i32::try_from(child.id()).ok().filter(|&pid| pid > 0)?;
+            Some(JobGuard { pgid })
+        }
+    }
+
+    impl Drop for JobGuard {
+        fn drop(&mut self) {
+            const SIGKILL: i32 = 9;
+            unsafe {
+                let _ = kill(-self.pgid, SIGKILL);
+            }
+        }
+    }
+}
+
+/// Non-Windows, non-Unix fallback: the executor requires containment, so
+/// every spawn is rejected with a controlled error instead of running unbounded.
+#[cfg(not(any(windows, unix)))]
 mod job {
     use std::process::Child;
 
@@ -574,6 +605,11 @@ fn run_captured_inner_buffers(
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(job::CREATE_SUSPENDED);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
     if stdin_bytes.is_some() {
         cmd.stdin(Stdio::piped());
@@ -1295,10 +1331,15 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn captured_observer_failure_or_panic_reaps_real_child_and_open_file() {
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
+        struct ScratchGuard(PathBuf);
+        impl Drop for ScratchGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = std::env::var_os("AUTO_TEST_SCRATCH_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch"))
             .join(format!(
                 "capture-observer-{}-{}",
                 std::process::id(),
@@ -1307,6 +1348,7 @@ mod tests {
                     .unwrap()
                     .as_nanos()
             ));
+        let _guard = ScratchGuard(root.clone());
         std::fs::create_dir_all(&root).unwrap();
         for panic in [false, true] {
             let held = root.join(format!("held-{panic}.bin"));

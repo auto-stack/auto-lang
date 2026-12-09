@@ -190,3 +190,127 @@ fn p120_checked_package_handler_fragment_emits_widget_host_calls() {
         );
     }
 }
+
+#[test]
+fn p154_text_scan_trim_and_object_get_without_json_cap_work_in_widget_fragments() {
+    let source = r#"
+widget Demo {
+    msg { Run }
+    model {
+        rows List = [{ label: "  alpha  ", val: 10 }]
+        out str = ""
+    }
+    on {
+        .Run -> {
+            for r in .rows {
+                var t str = f"${r.label}"
+                .out = t.trim()
+            }
+        }
+    }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: source.into(),
+            provider: None,
+        }],
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("widget with ObjectCtor/ObjectGet and .trim() compiles");
+    let view = SemanticView::from_checked_age_package(&compiled.checked)
+        .expect("semantic view");
+    let context = FragmentProgramContext::from_view(&view);
+    let handler = view
+        .functions()
+        .iter()
+        .find(|f| f.source_name.contains("handler"))
+        .expect("handler function");
+    let code = emit_widget_function_body_fragment(&view, handler, &context)
+        .expect("widget handler lowers without json.value/1 capability");
+    let text = code.text.join("\n");
+    assert!(
+        text.contains("a2x_str_trim("),
+        "expected a2x_str_trim in lowered fragment, got:\n{text}"
+    );
+    assert!(
+        !text.contains("a2x_mark_b("),
+        ".trim() must not mislower to a2x_mark_b:\n{text}"
+    );
+    assert!(
+        text.contains("a2x_obj_get("),
+        "expected a2x_obj_get in lowered fragment, got:\n{text}"
+    );
+}
+
+#[test]
+fn p154_text_scan_runtime_helpers_execute_in_node() {
+    let dir = scratch_dir("p154-text-scan");
+    let script = format!(
+        "import assert from 'node:assert/strict';\n{}\n{}",
+        ace_a2x_ts::script_widget_runtime_body(),
+        r#"
+const raw = a2x_str_lit("  Hello 中  ");
+const trimmed = a2x_str_trim(raw);
+assert.equal(a2x_str_utf8(trimmed), "Hello 中");
+assert.equal(a2x_str_trim_len(raw), 7);
+const upper = a2x_str_upper(trimmed);
+assert.equal(a2x_str_utf8(upper), "HELLO 中");
+a2x_str_free(trimmed);
+a2x_str_free(upper);
+"#
+    );
+    let (ok, output) = run_node(&dir, "text_scan.mjs", &script);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "node text scan test failed:\n{output}");
+}
+
+#[test]
+fn p154_widget_http_post_lowers_cleanly() {
+    let source = r#"
+widget Demo {
+    msg { Send }
+    model {
+        out str = ""
+    }
+    on {
+        .Send -> {
+            .out = Http.post("/api/v1/test", "{}")
+        }
+    }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: source.into(),
+            provider: None,
+        }],
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("widget with Http.post compiles");
+    let view = SemanticView::from_checked_age_package(&compiled.checked)
+        .expect("semantic view");
+    let context = FragmentProgramContext::from_view(&view);
+    let handler = view
+        .functions()
+        .iter()
+        .find(|f| f.source_name.contains("handler"))
+        .expect("handler function");
+    let code = emit_widget_function_body_fragment(&view, handler, &context)
+        .expect("Http.post lowers cleanly");
+    let text = code.text.join("\n");
+    assert!(
+        text.contains("yield { url: a2x_str_utf8("),
+        "expected suspending yield for Http.post, got:\n{text}"
+    );
+}

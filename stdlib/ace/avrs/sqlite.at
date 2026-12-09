@@ -1,0 +1,13 @@
+// PLAN-1301: AV/Rust `sqlite` contract face backed by `ace_std_sqlite` via stdlib-native (zero external crate deps).
+pub spec fn avrs_sqlite_abi_version(tag str) int
+pub spec fn avrs_sqlite_open(path str) int
+pub spec fn avrs_sqlite_close(tag str, conn int) int
+pub spec fn avrs_sqlite_exec(sql str, conn int) int
+pub spec fn avrs_sqlite_prepare(sql str, conn int) int
+pub spec fn avrs_sqlite_bind_int(idx_colon_val str, stmt int) int
+pub spec fn avrs_sqlite_bind_text(idx_colon_val str, stmt int) int
+pub spec fn avrs_sqlite_step(tag str, stmt int) int
+pub spec fn avrs_sqlite_column_int(col_str str, stmt int) int
+pub spec fn avrs_sqlite_column_text_len(col_str str, stmt int) int
+pub spec fn avrs_sqlite_column_text_byte(tag str, idx int) int
+pub spec fn avrs_sqlite_finalize(tag str, stmt int) int

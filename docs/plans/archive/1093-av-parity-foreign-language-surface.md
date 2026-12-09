@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-19
 plan_revision: 3
-current_step: 7
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1078, PLAN-1079, PLAN-1081, PLAN-1086, PLAN-1087, PLAN-1090, PLAN-1092]
 supersedes_spec_components: [docs/specs/ace-migration/m2-denominator.md, docs/specs/auto-bindgen/project.md, docs/specs/auto-av/language-parity.md, docs/specs/auto-test-case/feature-organized-corpus.md]
@@ -21,13 +21,13 @@ affects: [ace, auto-av, auto-test-case]
 
 ### 2026-11-19 r3 · AV-ONLY与检查级#ignore（用户补充，仅规划）
 
-用户明确1078–1096此轮只开发/验AV；共享源码保留，AC/A2R/A2C/A2PY等非AV检查在本轮不执行、不作为work/review/merge门，采用检查小节`#ignore`暂缓，后续对应后端任务逐项打开。规则见[共享语料AV阶段策略](../design/testing/ace-feature-organized-autodown-corpus.md)；原非AV义务/预期/来源/owner保留，忽略不充PASS，也不阻本包AV出口。本次仍只改计划，不改实际测试或实现。
+用户明确1078–1096此轮只开发/验AV；共享源码保留，AC/A2R/A2C/A2PY等非AV检查在本轮不执行、不作为work/review/merge门，采用检查小节`#ignore`暂缓，后续对应后端任务逐项打开。规则见[共享语料AV阶段策略](../../design/testing/ace-feature-organized-autodown-corpus.md)；原非AV义务/预期/来源/owner保留，忽略不充PASS，也不阻本包AV出口。本次仍只改计划，不改实际测试或实现。
 
 ### 2026-11-19 r2 · 按语言特性集中、同源多后端（仅规划）
 
-用户新增组织要求适用于本包全部公共语言测试：[共享语料设计](../design/testing/ace-feature-organized-autodown-corpus.md)为本次合同增量。唯一活跃作者根改为`crates/auto-lang/test/cases/language/`，本包拟写`ffi/imports-callbacks.case.ad`；按语言行为命名，不再建立AV/后端/计划号作者副本。保原case ID与72例整体需求、原独立预期、任务ID和进度；本轮不搬任何实际用例、不施工。
+用户新增组织要求适用于本包全部公共语言测试：[共享语料设计](../../design/testing/ace-feature-organized-autodown-corpus.md)为本次合同增量。唯一活跃作者根改为`crates/auto-lang/test/cases/language/`，本包拟写`ffi/imports-callbacks.case.ad`；按语言行为命名，不再建立AV/后端/计划号作者副本。保原case ID与72例整体需求、原独立预期、任务ID和进度；本轮不搬任何实际用例、不施工。
 
-AV–AutoVM语言齐平路线批次 **AVP-15**，r3，仅设计/计划；本轮用户授权研究和编订系列计划及AutoDown代码用例，**未授权此轮施工**。全部0/8，拟新增接口、路径、case和命令均未执行。总路线见[AV语言齐平设计与执行路线](../design/strategy/av-autovm-language-parity.md)。
+AV–AutoVM语言齐平路线批次 **AVP-15**，r3，仅设计/计划；本轮用户授权研究和编订系列计划及AutoDown代码用例，**未授权此轮施工**。全部0/8，拟新增接口、路径、case和命令均未执行。总路线见[AV语言齐平设计与执行路线](../../design/strategy/av-autovm-language-parity.md)。
 
 ## 1. 目标
 
@@ -59,8 +59,8 @@ AutoDown文档式`.case.ad`、现有auto-test-case/auto-case/worker/固定Cargo�
 
 既有来源与边界：
 
-- [strlen.case.ad](../../crates/auto-lang/test/vm/17_cffi/001_strlen/strlen.case.ad)（既有输入/oracle；当前适用证据须按身份重核）。
-- [f0-rust-ffi-967.document.case.ad](../../crates/auto-lang/test/cases/ace-m2/f0-rust-ffi-967/f0-rust-ffi-967.document.case.ad)（既有输入/oracle；当前适用证据须按身份重核）。
+- [strlen.case.ad](../../../crates/auto-lang/test/vm/17_cffi/001_strlen/strlen.case.ad)（既有输入/oracle；当前适用证据须按身份重核）。
+- [f0-rust-ffi-967.document.case.ad](../../../crates/auto-lang/test/cases/ace-m2/f0-rust-ffi-967/f0-rust-ffi-967.document.case.ad)（既有输入/oracle；当前适用证据须按身份重核）。
 
 旧义务入口族：17_cffi；18_ffi；19_rust_std；20_permission；20_rust_ffi；ffi_dual语言接面；旧callback/ffi Rust tests。这里只给可定位种子，**不以种子替全部旧行**；AVP-00按真实discovery/check及Rust内联/仓外语言切片补全映射。本轮静态扫描vm目录506份文档与1066历史active数相同，不证明其发现/角色/实际结果恒等。
 
@@ -68,10 +68,10 @@ AutoDown文档式`.case.ad`、现有auto-test-case/auto-case/worker/固定Cargo�
 
 | 源 | SHA256 |
 |---|---|
-| [source_foreign.rs](../../experimental/ace/crates/abi/src/source_foreign.rs) | `b0ebc5fe5882655ae26b9ef662d1a73663a19d65e975063b52c5cd8a1c50e4b1` |
-| [py_session.rs](../../experimental/ace/crates/abi/src/py_session.rs) | `50579af08e481ed6d19a76880eda436ba43bb9f7b3d978e95902899b59d8277f` |
-| [resolve.rs](../../experimental/ace/crates/core/src/source/resolve.rs) | `54978de5495b2ada8f019a86e5b3623537f1b2d997d5ca274ce11cc20a88ea68` |
-| [av.rs](../../experimental/ace/crates/av-core/src/av.rs) | `2ad814939c0b9ec8b7da0e09383d0c621bd88697415fd31a4b0c5c21e856139c` |
+| [source_foreign.rs](../../../experimental/ace/crates/abi/src/source_foreign.rs) | `b0ebc5fe5882655ae26b9ef662d1a73663a19d65e975063b52c5cd8a1c50e4b1` |
+| [py_session.rs](../../../experimental/ace/crates/abi/src/py_session.rs) | `50579af08e481ed6d19a76880eda436ba43bb9f7b3d978e95902899b59d8277f` |
+| [resolve.rs](../../../experimental/ace/crates/core/src/source/resolve.rs) | `54978de5495b2ada8f019a86e5b3623537f1b2d997d5ca274ce11cc20a88ea68` |
+| [av.rs](../../../experimental/ace/crates/av-core/src/av.rs) | `2ad814939c0b9ec8b7da0e09383d0c621bd88697415fd31a4b0c5c21e856139c` |
 
 硬依赖：PLAN-1078, PLAN-1079, PLAN-1081, PLAN-1086, PLAN-1087, PLAN-1090, PLAN-1092；实际外部接口：967 C/Rust provider生成与资源账、1064 bytes已交切片。依赖只按本包所需正式切片，不反等1068/985/B、完整AAC或完整UI/GPU产品。982配置producer、967 provider生成、971测试发现各由原owner只生产一次。
 
@@ -87,16 +87,16 @@ AutoDown文档式`.case.ad`、现有auto-test-case/auto-case/worker/固定Cargo�
 
 ### FC · 唯一作者、旧义务与多端检查
 
-依[共享语料合同](../design/testing/ace-feature-organized-autodown-corpus.md)，同一公共Case一份Auto/工程闭包，AV、AC、A2R等分别追加目标检查及独立实际结果。已有稳定ID/check ID保留或在原→新映射明确承接；相同文件名/输出、不同路径/模式/授权、不同错误阶段与资源角色不能自动合并。Source/fixture修改使全部实际依赖目标失效，单目标oracle修改不得改其它目标预期；不从AV实际值生成expected。
+依[共享语料合同](../../design/testing/ace-feature-organized-autodown-corpus.md)，同一公共Case一份Auto/工程闭包，AV、AC、A2R等分别追加目标检查及独立实际结果。已有稳定ID/check ID保留或在原→新映射明确承接；相同文件名/输出、不同路径/模式/授权、不同错误阶段与资源角色不能自动合并。Source/fixture修改使全部实际依赖目标失效，单目标oracle修改不得改其它目标预期；不从AV实际值生成expected。
 
 本包T-01/02先认领原case/check/角色和canonical位置，T-03/04只复用/按需扩现有作者、引用、选择与报告机制，T-05完成本特性迁移并核原义务守恒，T-06核所有活跃消费者及结果身份，T-07/08按本revision复审/落主。迁移表拟`language/migration/legacy-map.tsv`（数据映射，不作新注册器），由1078建立，本包只维护所属行。规则包括FC-01..07；不据新canonical文件较少删旧分母，也不移动/改写历史M1签章输入。其它目标未交时本包保AV独立出口、将目标pending交其原owner，不反等1068/全部AAC。
 
 ### 输入、真实代码路径与所有权
 
-- [source_foreign.rs](../../experimental/ace/crates/abi/src/source_foreign.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
-- [py_session.rs](../../experimental/ace/crates/abi/src/py_session.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
-- [resolve.rs](../../experimental/ace/crates/core/src/source/resolve.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
-- [av.rs](../../experimental/ace/crates/av-core/src/av.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
+- [source_foreign.rs](../../../experimental/ace/crates/abi/src/source_foreign.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
+- [py_session.rs](../../../experimental/ace/crates/abi/src/py_session.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
+- [resolve.rs](../../../experimental/ace/crates/core/src/source/resolve.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
+- [av.rs](../../../experimental/ace/crates/av-core/src/av.rs)：复用/修改当前生产路径；先按本包T-01核所需符号和调用者。
 
 拟新增/迁入的长期作者位置为`crates/auto-lang/test/cases/language/ffi/imports-callbacks.case.ad`。按本包Case的实际语言主题分配，不能按计划编号生成新副本；若目录已有等价Case，复用并扩其check而不另造源。`crates/auto-lang/test/cases/language.suite.ad`由1078建立公共选择，后续只增canonical引用。旧语料先按共享设计逐case/check/角色判等、迁入唯一作者并切消费者；新旧对照窗口完成后不留双活作者。原位置只保具名冻结历史，禁止继续当新代码作者源。所有未交required目标仍保pending/owner，不因未注册而计PASS。
 
@@ -128,7 +128,7 @@ AutoDown文档式`.case.ad`、现有auto-test-case/auto-case/worker/固定Cargo�
 | V-FC-MIGRATE | work / T-01/02/05/06 | 原case/check/条件/判决角色→canonical映射完整；非等价邻例、错误/资源/恢复角色不丢；suite、worker/内联/工具读者均切唯一活跃作者，旧副本仅具名历史。 |
 | V-FC-TARGET | work / T-04..06 | AV oracle变异、重复活Case ID/AV旧活入口残留、零条有效AV/缺AV required检查必红；AC/A2X oracle不符或缺工具在#ignore/未选时不进入AV门。非AV完整目标oracle/emit-vs-run控制留给其启用阶段。 |
 
-[本包旧VM文档逐项清单](../design/strategy/av-autovm-legacy-case-map.md#plan-1093-原文档清单)静态主承接 **70份**；原case/check与完整AutoDown源码均可逐项打开，未运行。该数不包含Rust内联/外部语言角色与新增case，T-01复核后不得漏项或把smoke当完整语义证据。
+[本包旧VM文档逐项清单](../../design/strategy/av-autovm-legacy-case-map.md#plan-1093-原文档清单)静态主承接 **70份**；原case/check与完整AutoDown源码均可逐项打开，未运行。该数不包含Rust内联/外部语言角色与新增case，T-01复核后不得漏项或把smoke当完整语义证据。
 
 ### 不变量、入口与观察
 
@@ -303,18 +303,18 @@ cargo t case-av-language-parity ace-source ace-av ace-abi ace-foreign-contract
 | T-07 | review | T-06 | 独立上下文逐AC追源码→消费者→实际oracle；扫遗漏/未批准延后/临时兼容，必要反例重放；不因勾选或主exit0信任结果。 另独立核AC-FC，实际输入/目标/迁移/消费者与反控均须成立。 AV-ONLY：本轮仅AV门，非AV检查#ignore/未选，不以AC/A2X结果阻本包。 | AC-07、AC-FC、AC-AV-ONLY |
 | T-08 | merge | T-07 pass及实施/合入授权 | 按已审Spec增量落主、归档并交正式接口；计划内折证据、清统一材料/guard后移除唯一工作树，不动其它会话文件。 并交本包canonical引用/迁移映射及已验目标来源，公共作者规则由1078统一沉淀。 AV-ONLY：本轮仅AV门，非AV检查#ignore/未选，不以AC/A2X结果阻本包。 | AC-08、AC-FC、AC-AV-ONLY |
 
-本轮任务状态（全部未施工）：
+归档任务状态（8/8 完成）：
 
 - [x] **T-01** work：冻结旧/新输入、规范差异与边界；70 份旧文档清单逐项核对；canonical 位置定案；指纹按新身份复核（见 §9）。
 - [x] **T-02** work：普通 AV foreign 绑定/派发（prepared provider 闭包）、`use.c <header>` 拼写、CStr 桥；三正例真实运行（见 §9）。
 - [x] **T-03** work：panic 不跨 C ABI unwind 验证；资源/授权边界与缺 provider 具名拒绝（见 §9）。
 - [x] **T-04** work：默认标准库无 libc 依赖；显式 use.c 真库可测；未知 provider 具名阻塞；FFI-PROVIDER-MUTATION 变异 oracle 完成（见 §9）。
-- [x] **T-05** work：canonical 作者 `language/ffi/imports-callbacks.case.ad` + suite 引用 + 70 行迁移；元控制（错 oracle 红、缺 provider 具名失败）验证（见 §9）。
+- [x] **T-05** work：[canonical FFI 作者](../../../crates/auto-lang/test/cases/language/19_ffi/imports-callbacks.case.ad) + [suite 引用](../../../crates/auto-lang/test/cases/language.suite.ad) + [70 行迁移](../../../crates/auto-lang/test/cases/language/migration/legacy-map.tsv)；元控制（错 oracle 红、缺 provider 具名失败）验证（见 §9）。
 - [x] **T-06** work：冻结提交；全量 AV 视图 510/510 绿；受影响固定组运行并区分基面红（见 §9）。
 - [x] **T-07** review：独立逐 AC 核验通过，见 §9 复审收据。
 - [x] **T-08** merge：落主/归档/清理完成，见 §9 merge 收据。
 
-下一执行入口：核主检出/本包r1与依赖正式来源，创建唯一专属树后从T-01开始；闭合依赖不等于本轮已批准执行。依赖缺失先做不依赖它的输入审计，不能补假PASS。新发现的高风险未定语义先有界探测/决策，超本包目标则显式修订/拆Plan，保全部旧义务。
+历史施工前置（已完成，本计划不再进入 work）：核主检出/本包r1与依赖正式来源，创建唯一专属树后从T-01开始；闭合依赖不等于本轮已批准执行。依赖缺失先做不依赖它的输入审计，不能补假PASS。新发现的高风险未定语义先有界探测/决策，超本包目标则显式修订/拆Plan，保全部旧义务。
 
 ## 9. 复审记录
 
@@ -374,7 +374,14 @@ cargo t case-av-language-parity ace-source ace-av ace-abi ace-foreign-contract
 - `prepared`：复审基线 300d8e585（reviewed_commit），规范增量已在 worktree 提交。
 - `landed`：master 未前进（仍 5e5121dac），`git merge --ff-only plan-1093-dev` 线性快进至 300d8e585（无 merge commit）；随后归档簿记提交 fe62fe369（archive 移动 + 旧路径删除 + AC/T-08 勾选）。
 - `canonical_verified`：四份规范落主，SHA-256：language-parity.md `78488296…`、m2-denominator.md `3f718951…`、auto-bindgen/project.md `f744a944…`、feature-organized-corpus.md `fc521089…`（均含 PLAN-1093 增量节）。
-- `archived`：`docs/plans/archive/1093-av-parity-foreign-language-surface.md`，status archived，current_step 7/8（T-01..T-08 全 done；AC 全勾选），delivered。
+- `archived`：`docs/plans/archive/1093-av-parity-foreign-language-surface.md`，status archived，T-01..T-08 全 done；AC 全勾选（归档时 `current_step` 误记 7，本次收尾据任务记录更正为 8），delivered。
 - `cleaned`：wt-guard clean 后 `git worktree remove` + `git branch -d plan-1093-dev`；`D:/autostack/plan-artifacts/plan-1093/` 整目录按 delete-at-merge 删除（证据已折入本计划 §9 各收据；构建中间产物随 worktree 删除，不回收）。登记表 `.retention/policy.json` 刷新。
 - 批回归：`.last-batch-regression.json` last_covered_plan_id=1109、时间戳 2026-11-21 04:20Z——本计划 1093 < 1109 且收据 <48h，不触发。
 - 落主后主检出仅存其它会话的 docs 簿记 WIP（未触碰）。
+
+### 2026-12-02 归档收尾复核（r3，纯文档）
+
+- `git merge-base --is-ancestor` 确认复审提交 `300d8e585` 与归档提交 `fe62fe369` 均在 `master`；`git log --first-parent` 核对原线性落主。四份规范在 `300d8e585` 的 Git blob SHA-256 与原 `canonical_verified` 收据全部匹配；未修改规范语义或原验收。
+- 归档仍为 `archived`，8 个任务和 10 个 AC 勾选保留。修复归档双向链接，并区分 70 条旧 VM 义务（阶段 `#ignore`）与 5 条实际通过的普通 AV 检查。
+- `plan-1093-dev` 和计划 worktree 均不存在，计划材料目录已删且登记表无在途或持有记录；原空组目录经 `wt-guard.ps1` 报 clean 后非递归移除。主检出其它会话文档改动不纳入本次提交。
+- 运行证据复用 r3 冻结提交；本次只校验文档与 Git 落点，未重跑 AV/Cargo 门。主检出未见本地 `target/debug/auto.exe` 或 ACE worker 产物，没有核验可运行二进制或声称已重建。

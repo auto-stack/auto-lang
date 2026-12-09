@@ -1,0 +1,49 @@
+# Wave 14-A Domain 5: Numerics, Datetime & URL (`bigint`, `decimal`, `stats`, `linalg`, `datetime`, `tz`, `url`)
+
+## Case: pure-numerics-math
+id: "ace.stdlib.pure.numerics_math"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.bigint.bi_from_int
+use std.bigint.bi_add
+use std.bigint.bi_to_str
+use std.decimal.dec_from_int
+use std.decimal.dec_scale
+use std.stats.STATS_OK
+use std.stats.STATS_ERR_EMPTY
+use std.linalg.LA_OK
+use std.linalg.LA_ERR_SINGULAR
+use std.datetime.is_leap_year
+use std.datetime.days_in_month
+use std.tz.tz_fixed
+use std.url.url_encode
+
+fn main() int {
+    let a = bi_from_int(1200)
+    let b = bi_from_int(345)
+    if (bi_to_str(bi_add(a, b)) != "1545") { return 1 }
+    let d = dec_from_int(42)
+    if (dec_scale(d) != 0) { return 2 }
+    if (STATS_OK() != 0 || STATS_ERR_EMPTY() >= 0) { return 3 }
+    if (LA_OK() != 0 || LA_ERR_SINGULAR() >= 0) { return 4 }
+    if (!is_leap_year(2024) || is_leap_year(2025)) { return 5 }
+    if (days_in_month(2024, 2) != 29) { return 6 }
+    var tzo = List<int>.new()
+    if (tz_fixed(28800, tzo) != 0) { return 7 }
+    if (url_encode("a b") != "a%20b") { return 8 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["bigint", "decimal", "stats", "linalg", "datetime", "tz", "url"]

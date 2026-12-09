@@ -140,6 +140,8 @@
 | `std.info` | `sysx` (opt-in) | supported | `avc/info` | `avrs/info` | supported | supported | supported | supported | `platform.sys.info` |
 | `std.sysplat_dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.dl` |
 | `std.dl` | `dl` (opt-in) | supported | `avc/dl` | `avrs/dl` | supported | supported | supported | supported | `platform.dl` |
+| `std.sysplat_sqlite` | `sqlite` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sqlite` |
+| `std.sqlite` | `sqlite` (opt-in) | supported | `avc/sqlite_c` | `avrs/sqlite` | supported | supported | supported | supported | `platform.sqlite` |
 
 ## 3. L1 AV/C 与 AV/Rust 原生 Provider 骨架（`stdlib/ace/avc/` & `stdlib/ace/avrs/`）
 
@@ -161,6 +163,7 @@
 | `stdlib/ace/avrs/{str,math,file,env,time,process,entropy}.rs.at` | AV/Rust 核心/系统/进程/熵原语（Windows + Linux musl） | `avrs_stdlib_1114` + `project_ffi_1247` + Linux VM |
 | `stdlib/ace/avrs/{thread,atomic,udp,ipc,dns,dl,fsx,info,signal,tty}.rs.at` | AV/Rust 并发/原子/UDP/IPC/DNS/DL/FSX/Info/Signal/TTY 原语（保留 `tls`） | `wave13b_avrs_l1_1290` |
 | `stdlib/ace/avc/{netpoll,http}.c.at` & `stdlib/ace/avrs/{netpoll,http}.rs.at` | `netpoll` loopback readiness (`WSAPoll`/TCP) + `http` loopback HTTP/1.1 200（`AV/C` 20 + `AV/Rust` 24 L1 齐平） | `wave13c_avc_avrs_net_http_1291` |
+| `stdlib/ace/avc/{sqlite_c,tls}.c.at` & `stdlib/ace/avrs/sqlite.rs.at` | `PLAN-1301` P1：`avc/sqlite_c` 替换为真实 `ace_std_sqlite.dll`、新增 `avc/tls`（21 模块）与零依赖 `avrs/sqlite`（25 模块） | `avc_1219` + `avrs_l1_1290` + `stdlib_autodown_ffi_1293` |
 
 ## 4. L4 场景装配 Profile 与裸机体积基线（`stdlib_matrix_audit_1235` 实测）
 
@@ -177,3 +180,12 @@
   - `v02_iter`（`bytes + text + collections_ext + iter`）：`224,256` B（`219.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
 - **CAP 声明式弹性装配 Profile（PLAN-1282，对接 Design 46）**：
   - `assemble_stdlib_for_cap_profile(profile, app_files, entry, ctx)` 支持五大 Profile：`mcu-static@1`（仅 `mcu.noalloc`/`mcu.hal`，`< 64 KiB` PE 门禁）、`bare-metal@1`（纯 Auto `<= 512 KiB`，零 `sys.*`）、`wasm-sandbox@1`（零 OS 沙箱）、`cli-tool@1`（基础 `sys.*`，禁止 `io.http`/`io.netpoll`/`io.signal`/`os.dl`）与 `server@1`（完整 L1 + opt-in 集合），跨域调用 fail-closed 返回 `cap.profile-forbidden`。
+
+## 5. Wave 14 标准库 AutoDown 全量测试矩阵与统一门禁（`cargo t ace-stdlib-full`）
+
+- **统一门禁入口**（`scripts/test-groups.toml`）：`cargo t ace-stdlib-full` 串联 `ace-stdlib-conformance`、`ace-av`（`stdlib_autodown_` + `stdlib_matrix_audit_1235`）与 `ace-abi`（`avc_1219` + `wave13` + `stdlib_autodown_ffi_1293`）。
+- **纯 Auto 六端深度语料（PLAN-1292，Wave 14-A）**：`crates/auto-lang/test/cases/stdlib/pure/*.case.ad`（13 个用例）真实 `use std.<mod>.*` 覆盖并实跑全部 `84/84` `stdlib_assembled_files`（`av`/`ac`/`a2r`/`a2py`/`a2c`/`a2ts`），Runner 自动校验传递依赖裁剪与 `PE <= 512 KiB` + 零 OS DLL。
+- **L1 系统能力多端 + 负控（PLAN-1293，Wave 14-B）**：`crates/auto-lang/test/cases/stdlib/sys/*.case.ad` 覆盖全部 `19/19` L1 系统模块；`sys/core_a2x.case.ad` 与 `sys/file_fs_a2x.case.ad` 实跑 `av`+`ac`+`a2r`+`a2py` 四端（含文件缺失反例）；`sys/negative_grants.case.ad` 验证 3 条无授权 `host.unauthorized` fail-closed 拦截。
+- **可执行 FFI AutoDown（PLAN-1293，Wave 14-B；PLAN-1298 / PLAN-1301 / PLAN-1302 更新）**：`crates/auto-lang/test/cases/stdlib/ffi/ffi.suite.ad`（`avc_l1_full.case.ad` + `avrs_l1_full.case.ad`）由 `stdlib_autodown_ffi_1293` 直接加载并实跑 `AV/C`（21/21 模块，含真实 `sqlite_c` + `tls` 与 `PLAN-1302` 句柄/批量 I/O）与 `AV/Rust`（24 零依赖模块实跑〔含 `json` + `sqlite` + `PLAN-1302` 句柄/批量 I/O〕+ `tls` 共 25/25 模块校验，含 NUL/空串/超长/未设环境变量反例）。
+
+> **延伸审计**：各模块自研实现与 C/Rust FFI 外部库依赖边界、必要性评估及下一阶段可选 FFI 演进议题见 [ACE/Native 标准库自研与 FFI 边界审计](ace-native-vs-ffi-audit.md)（2026-12-08）。

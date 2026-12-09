@@ -1,0 +1,57 @@
+# Wave 14-A Domain 12: MCU & Embedded Protocols (`mcu`, `crc`, `cobs`, `slip`, `mqtt`, `modbus`, `hal_specs`)
+
+## Case: pure-mcu-protocols
+id: "ace.stdlib.pure.mcu_protocols"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.mcu.mcu_mask_alloc
+use std.mcu.mcu_mask_set
+use std.crc.crc8_smbus
+use std.crc.crc16_modbus
+use std.cobs.cobs_encode
+use std.cobs.cobs_decode
+use std.slip.slip_encode
+use std.slip.slip_decode
+use std.mqtt.mqtt_encode_varlen
+use std.modbus.modbus_rtu_read_holding_req
+use std.hal_specs.HAL_SPEC_VERSION
+use std.hal_specs.gpio_new
+
+fn main() int {
+    let slot = mcu_mask_alloc(0, 8)
+    if (slot != 0 || mcu_mask_set(0, 0) != 1) { return 1 }
+    var d = List<int>.new()
+    d.push(1)
+    d.push(0)
+    d.push(2)
+    if (crc8_smbus(d) < 0 || crc16_modbus(d) < 0) { return 2 }
+    var co = List<int>.new()
+    if (cobs_encode(d, co) != 0) { return 3 }
+    var cd = List<int>.new()
+    if (cobs_decode(co, cd) != 0 || cd.len() != 3) { return 4 }
+    var so = List<int>.new()
+    if (slip_encode(d, so) != 0) { return 5 }
+    var sd = List<int>.new()
+    if (slip_decode(so, sd) != 0 || sd.len() != 3) { return 6 }
+    var mq = List<int>.new()
+    if (mqtt_encode_varlen(300, mq) != 0 || mq.len() != 2) { return 7 }
+    var mb = List<int>.new()
+    if (modbus_rtu_read_holding_req(1, 0, 2, mb) != 0 || mb.len() != 8) { return 8 }
+    let g = gpio_new(13, 1)
+    if (HAL_SPEC_VERSION() < 1 || g.len() == 0) { return 9 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["mcu", "crc", "cobs", "slip", "mqtt", "modbus", "hal_specs"]

@@ -588,7 +588,7 @@ impl<'p> EscapeAnalyzer<'p> {
                 }
             }
 
-            Expr::Await { expr: inner } => {
+            Expr::Await { expr: inner, .. } => {
                 // A value living across an await point cannot be a stack borrow.
                 let mut captured = Vec::new();
                 self.gather_var_refs(inner, &mut captured);

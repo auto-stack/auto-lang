@@ -731,6 +731,176 @@ pub fn shim_code_editor_ape_task_cancel(task: &mut AutoTask, vm: &AutoVM) -> Res
     Ok(())
 }
 
+/// `code_editor_ape_syntax_viewport(key, start_line, end_line, carry_state) -> String` — PLAN-1295.
+pub fn shim_code_editor_ape_syntax_viewport(
+    task: &mut AutoTask,
+    vm: &AutoVM,
+) -> Result<(), VMError> {
+    let carry_state = pop_string_arg(task, vm);
+    let end_line = pop_arg_i32(task).max(0) as usize;
+    let start_line = pop_arg_i32(task).max(0) as usize;
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_syntax_viewport(&key, start_line, end_line, &carry_state),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "plugin_id": "",
+            "generation": 0,
+            "revision": 0,
+            "start_line": start_line,
+            "tokens": [],
+            "next_state": serde_json::Value::Null,
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_folding(key, start_line, end_line) -> String` — PLAN-1295.
+pub fn shim_code_editor_ape_folding(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let end_line = pop_arg_i32(task).max(0) as usize;
+    let start_line = pop_arg_i32(task).max(0) as usize;
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_folding(&key, start_line, end_line),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "plugin_id": "",
+            "generation": 0,
+            "revision": 0,
+            "ranges": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_decorations(key, start_line, end_line) -> String` — PLAN-1295.
+pub fn shim_code_editor_ape_decorations(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let end_line = pop_arg_i32(task).max(0) as usize;
+    let start_line = pop_arg_i32(task).max(0) as usize;
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_decorations(&key, start_line, end_line),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "plugin_id": "",
+            "generation": 0,
+            "revision": 0,
+            "items": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_lsp_symbols(key, file_path) -> String` — PLAN-1296.
+pub fn shim_code_editor_ape_lsp_symbols(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let file_path = pop_string_arg(task, vm);
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_lsp_symbols(&key, &file_path),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "file_path": file_path,
+            "source": "none",
+            "symbols": [],
+            "outline": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_lsp_navigate(key, file_path, mode, line, col) -> String` — PLAN-1296.
+pub fn shim_code_editor_ape_lsp_navigate(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let col = pop_arg_i32(task).max(0) as usize;
+    let line = pop_arg_i32(task).max(0) as usize;
+    let mode = pop_string_arg(task, vm);
+    let file_path = pop_string_arg(task, vm);
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_lsp_navigate(&key, &file_path, &mode, line, col),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "file_path": file_path,
+            "mode": mode,
+            "locations": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_lsp_format(key, file_path, tab_size, insert_spaces) -> String` — PLAN-1296.
+pub fn shim_code_editor_ape_lsp_format(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let insert_spaces = auto_val::decode_bool(task.ram.pop_nv());
+    let tab_size = pop_arg_i32(task).max(1) as u32;
+    let file_path = pop_string_arg(task, vm);
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_lsp_format(&key, &file_path, tab_size, insert_spaces),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "file_path": file_path,
+            "revision": 0,
+            "edits": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_doc_event(key, kind, file_path) -> String` — PLAN-1296.
+pub fn shim_code_editor_ape_doc_event(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let file_path = pop_string_arg(task, vm);
+    let kind = pop_string_arg(task, vm);
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_doc_event(&key, &kind, &file_path),
+        None => serde_json::json!({
+            "ok": false,
+            "key": key,
+            "kind": kind,
+            "file_path": file_path,
+            "revision": 0,
+            "dispatched_plugins": [],
+            "lsp_notified": false,
+            "stale_skipped": false,
+            "debounced": false,
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
 /// `clipboard_text() -> String` (empty when the clipboard is unavailable).
 pub fn shim_clipboard_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
     match vm.native_interface.clipboard_text_provider() {

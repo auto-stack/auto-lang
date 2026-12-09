@@ -17,6 +17,11 @@ pub fn f0_provider_source() -> &'static str {
     include_str!("../rustside/f0_text.rs")
 }
 
+/// PLAN-1007 T-C05: the ROS2 Humble (`rclrs`) Linux provider source.
+pub fn ros2_humble_provider_source() -> &'static str {
+    include_str!("../rustside/ros2_humble.rs")
+}
+
 /// One built provider: the cdylib plus every identity the host needs to
 /// admit and load it.
 #[derive(Clone)]
@@ -32,6 +37,46 @@ pub struct RustProviderBuild {
     pub rustc_identity: String,
 }
 
+/// Host Rust target triple for `auto_bindgen::rust_import`.
+pub fn host_rust_target() -> &'static str {
+    if cfg!(target_os = "linux") {
+        auto_bindgen::rust_import::F0_LINUX_TARGET
+    } else {
+        auto_bindgen::rust_import::F0_TARGET
+    }
+}
+
+/// Platform dynamic library file name for a `cdylib` crate name.
+pub fn cdylib_filename(crate_name: &str) -> String {
+    if cfg!(target_os = "linux") {
+        format!("lib{crate_name}.so")
+    } else {
+        format!("{crate_name}.dll")
+    }
+}
+
+/// Platform static library file name for a `staticlib` crate name.
+pub fn staticlib_filename(crate_name: &str) -> String {
+    if cfg!(target_os = "linux") {
+        format!("lib{crate_name}.a")
+    } else {
+        format!("{crate_name}.lib")
+    }
+}
+
+/// Host-targeted copy of [`f0_provider_source`] (`target=x86_64-unknown-linux-gnu` on Linux).
+pub fn f0_text_provider_source_for_host() -> String {
+    let raw = f0_provider_source();
+    if cfg!(target_os = "linux") {
+        raw.replace(
+            &format!("target={}", auto_bindgen::rust_import::F0_TARGET),
+            &format!("target={}", auto_bindgen::rust_import::F0_LINUX_TARGET),
+        )
+    } else {
+        raw.to_string()
+    }
+}
+
 /// Reconstruct the source-bound description of an existing provider artifact.
 /// The consumer verifies the artifact against its selected digest before load.
 pub fn describe_rust_provider(
@@ -40,15 +85,17 @@ pub fn describe_rust_provider(
     cdylib: PathBuf,
     staticlib: PathBuf,
 ) -> Result<RustProviderBuild, String> {
+    let target = host_rust_target();
     let manifest = auto_bindgen::rust_import::import(source)
         .map_err(|e| format!("{}: {}", e.code, e.message))?;
     let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
     let provider_digest = auto_bindgen::rust_import::provider_digest(source);
-    let manual = auto_bindgen::rust_import::to_manual_manifest(
+    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
         &manifest,
         "f0-rust-provider/1",
         &provider_digest,
         &auto_bindgen::rust_import::shim_digest(&shim_source),
+        target,
     )?;
     Ok(RustProviderBuild {
         cdylib,
@@ -69,7 +116,86 @@ pub fn rustc_identity(cwd: &Path) -> Result<String, String> {
     Ok(stdout.trim().to_owned())
 }
 
+/// Physical facts of a prepared Linux x86_64 ELF64 shared library, read without loading it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElfCdylibInfo {
+    pub exports: Vec<String>,
+    pub needed: Vec<String>,
+    pub soname: Option<String>,
+}
+
+/// Inspect an x86_64 little-endian ELF64 shared object (`ET_DYN`) without loading it.
+pub fn inspect_rust_elf_cdylib(bytes: &[u8]) -> Result<ElfCdylibInfo, String> {
+    use object::read::elf::{Dyn as _, ElfFile64};
+    use object::{Object, ObjectSymbol};
+
+    let file = object::File::parse(bytes).map_err(|err| err.to_string())?;
+    if file.format() != object::BinaryFormat::Elf
+        || file.architecture() != object::Architecture::X86_64
+        || !file.is_little_endian()
+        || !file.is_64()
+        || file.kind() != object::ObjectKind::Dynamic
+    {
+        return Err("expected an x86_64 little-endian ELF64 shared object (ET_DYN)".into());
+    }
+
+    let mut exports = Vec::new();
+    for symbol in file.dynamic_symbols() {
+        if !symbol.is_definition() {
+            continue;
+        }
+        let name = symbol.name().map_err(|err| err.to_string())?;
+        if !name.is_empty() {
+            exports.push(name.to_string());
+        }
+    }
+    exports.sort();
+    exports.dedup();
+
+    let elf = ElfFile64::<object::LittleEndian>::parse(bytes).map_err(|err| err.to_string())?;
+    let endian = elf.endian();
+    let sections = elf.elf_section_table();
+    let mut needed = Vec::new();
+    let mut soname = None;
+    if let Some((dyn_entries, strtab_idx)) = sections
+        .dynamic(endian, bytes)
+        .map_err(|err| err.to_string())?
+    {
+        let strings = sections
+            .strings(endian, bytes, strtab_idx)
+            .map_err(|err| err.to_string())?;
+        for entry in dyn_entries {
+            if entry.d_tag(endian) == u64::from(object::elf::DT_NULL) {
+                break;
+            }
+            match entry.tag32(endian) {
+                Some(object::elf::DT_NEEDED) => {
+                    let s = entry
+                        .string(endian, strings)
+                        .map_err(|err| err.to_string())?;
+                    needed.push(String::from_utf8_lossy(s).into_owned());
+                }
+                Some(object::elf::DT_SONAME) => {
+                    let s = entry
+                        .string(endian, strings)
+                        .map_err(|err| err.to_string())?;
+                    soname = Some(String::from_utf8_lossy(s).into_owned());
+                }
+                _ => {}
+            }
+        }
+    }
+    needed.sort();
+    needed.dedup();
+    Ok(ElfCdylibInfo {
+        exports,
+        needed,
+        soname,
+    })
+}
+
 /// Physical facts of a prepared Windows/MSVC provider, read without loading it.
+#[cfg(windows)]
 pub fn inspect_rust_cdylib(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), String> {
     use object::Object;
 
@@ -99,6 +225,13 @@ pub fn inspect_rust_cdylib(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), S
     Ok((exports, libraries))
 }
 
+/// Physical facts of a prepared Linux/glibc provider `.so`, read without loading it.
+#[cfg(target_os = "linux")]
+pub fn inspect_rust_cdylib(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), String> {
+    let info = inspect_rust_elf_cdylib(bytes)?;
+    Ok((info.exports, info.needed))
+}
+
 fn run_rustc(args: &[&str], cwd: &Path) -> Result<(i32, String, String), String> {
     // PLAN-967 T-11 (V-ABI-CROSS): an explicit second-toolchain override;
     // the default stays the ambient rustc; identity is recorded per build.
@@ -126,7 +259,7 @@ fn run_rustc(args: &[&str], cwd: &Path) -> Result<(i32, String, String), String>
 /// shim (one rustc closure). `root` is the caller-owned scratch root
 /// (plan-artifacts scope for tests).
 pub fn build_f0(root: &Path) -> Result<RustProviderBuild, String> {
-    build_source(root, f0_provider_source())
+    build_source(root, &f0_text_provider_source_for_host())
 }
 
 /// Same build closure for a (possibly edited) provider source — the
@@ -154,8 +287,8 @@ fn source_provider(
     let mut build = describe_rust_provider(
         source,
         prepared_rustc.unwrap_or_default().to_owned(),
-        out.join("f0_text_provider.dll"),
-        out.join("f0_text_provider.lib"),
+        out.join(cdylib_filename("f0_text_provider")),
+        out.join(staticlib_filename("f0_text_provider")),
     )?;
     if prepared_rustc.is_none() {
         let src = crate_dir.join("src");
@@ -200,22 +333,25 @@ fn source_provider(
                 out.display()
             ));
         }
-        let (code, _out, err) = run_rustc(
-            &[
-                "--edition",
-                "2021",
-                "--crate-type",
-                "cdylib",
-                "--crate-name",
-                "f0_text_provider",
-                "--cap-lints",
-                "allow",
-                "src/lib.rs",
-                "--out-dir",
-                out.to_str().ok_or("non-utf8 out dir")?,
-            ],
-            &crate_dir,
-        )?;
+        let mut cdylib_args = vec![
+            "--edition",
+            "2021",
+            "--crate-type",
+            "cdylib",
+            "--crate-name",
+            "f0_text_provider",
+            "--cap-lints",
+            "allow",
+            "src/lib.rs",
+            "--out-dir",
+            out.to_str().ok_or("non-utf8 out dir")?,
+        ];
+        if cfg!(target_os = "linux") {
+            // Match Windows MSVC (which separates DWARF/PDB out of the DLL) so
+            // Linux cdylibs stay within M2Build's 8 MiB hex-receipt staging budget.
+            cdylib_args.extend(["-C", "strip=debuginfo"]);
+        }
+        let (code, _out, err) = run_rustc(&cdylib_args, &crate_dir)?;
         if code != 0 {
             return Err(format!("rustc cdylib build failed: {err}"));
         }
@@ -290,19 +426,91 @@ pub fn build_raw_cdylib(root: &Path, source: &str, crate_name: &str) -> Result<P
     if code != 0 {
         return Err(format!("rustc cdylib build failed: {err}"));
     }
-    let dll = out.join(format!("{crate_name}.dll"));
+    let dll = out.join(cdylib_filename(crate_name));
     if !dll.is_file() {
         return Err(format!("cdylib not produced at {}", dll.display()));
     }
     Ok(dll)
 }
 
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+mod linux_dl {
+    use core::ffi::{c_char, c_int, c_void};
+    use std::ffi::{CStr, CString};
+    use std::path::Path;
+
+    const RTLD_LOCAL: c_int = 0;
+    const RTLD_NOW: c_int = 2;
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> c_int;
+        fn dlerror() -> *const c_char;
+    }
+
+    fn take_dlerror() -> String {
+        let ptr = unsafe { dlerror() };
+        if ptr.is_null() {
+            "unknown dlerror".into()
+        } else {
+            unsafe { CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+
+    pub(super) fn open(path: &Path) -> Result<*mut c_void, String> {
+        let raw = path.to_str().ok_or("non-utf8 path")?;
+        if !raw.contains('/') {
+            return Err(format!(
+                "foreign.load: provider path must include a directory separator (refusing implicit search for `{raw}`)"
+            ));
+        }
+        if !path.is_file() {
+            return Err(format!("foreign.load: provider file not found at {raw}"));
+        }
+        let cpath =
+            CString::new(raw).map_err(|_| "foreign.load: provider path contains interior NUL")?;
+        unsafe {
+            let _ = dlerror();
+        }
+        let handle = unsafe { dlopen(cpath.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
+        if handle.is_null() {
+            return Err(format!("dlopen failed for {raw}: {}", take_dlerror()));
+        }
+        Ok(handle)
+    }
+
+    pub(super) fn symbol(handle: *mut c_void, name: &str) -> Option<*const c_void> {
+        let Ok(cname) = CString::new(name) else {
+            return None;
+        };
+        let sym = unsafe { dlsym(handle, cname.as_ptr()) };
+        if sym.is_null() {
+            None
+        } else {
+            Some(sym as *const c_void)
+        }
+    }
+
+    pub(super) fn close(handle: *mut c_void) {
+        if !handle.is_null() {
+            unsafe {
+                dlclose(handle);
+            }
+        }
+    }
+}
+
 /// A raw loaded library: keeps the OS handle alive; resolves one symbol
 /// at a time; dropping frees exactly once.
+#[cfg(windows)]
 pub struct RawLibrary {
     library: windows_sys::Win32::Foundation::HMODULE,
 }
 
+#[cfg(windows)]
 impl RawLibrary {
     pub fn load(path: &Path) -> Result<Self, String> {
         let wide: Vec<u16> = path
@@ -329,6 +537,7 @@ impl RawLibrary {
     }
 }
 
+#[cfg(windows)]
 impl Drop for RawLibrary {
     fn drop(&mut self) {
         if !self.library.is_null() {
@@ -336,6 +545,52 @@ impl Drop for RawLibrary {
                 windows_sys::Win32::Foundation::FreeLibrary(self.library as _);
             }
         }
+    }
+}
+
+/// A raw loaded shared library on Linux/glibc (`dlopen` with `RTLD_NOW | RTLD_LOCAL`).
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+pub struct RawLibrary {
+    library: *mut core::ffi::c_void,
+}
+
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+impl RawLibrary {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        Ok(Self {
+            library: linux_dl::open(path)?,
+        })
+    }
+
+    /// Resolve an exported symbol (raw pointer).
+    pub fn symbol(&self, name: &str) -> Option<*const core::ffi::c_void> {
+        linux_dl::symbol(self.library, name)
+    }
+}
+
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+impl Drop for RawLibrary {
+    fn drop(&mut self) {
+        linux_dl::close(self.library);
+        self.library = core::ptr::null_mut();
+    }
+}
+
+/// Fail-closed placeholder on musl Linux targets where dynamic `dlopen` is unsupported.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+pub struct RawLibrary;
+
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+impl RawLibrary {
+    pub fn load(_path: &Path) -> Result<Self, String> {
+        Err(
+            "foreign.load: musl Linux target does not support dynamic provider dlopen; use x86_64-unknown-linux-gnu"
+                .into(),
+        )
+    }
+
+    pub fn symbol(&self, _name: &str) -> Option<*const core::ffi::c_void> {
+        None
     }
 }
 
@@ -355,10 +610,11 @@ pub fn f0_authority(
         target: build.manual.target.clone(),
         capabilities: build.manual.facts.capabilities.iter().cloned().collect(),
         available_symbols: build
-            .manifest
+            .manual
+            .facts
             .functions
             .iter()
-            .map(|f| f.export.clone())
+            .map(|f| f.symbol.clone())
             .collect(),
         binding_generation,
     }
@@ -375,6 +631,7 @@ pub fn f0_c_source() -> &'static str {
 
 /// One imported C provider: the derived manifest plus the compiled real
 /// provider object (cl.exe, observed include closure).
+#[cfg(windows)]
 pub struct CProvider {
     pub manifest: ace_foreign_contract::manual::ManualManifest,
     pub object: std::path::PathBuf,
@@ -389,6 +646,7 @@ pub struct CProvider {
 /// preprocessed declarations, admit it, and compile `<root>/<name>.c`
 /// with cl.exe (returning the observed include closure). Every identity
 /// derives from the project files; no hand-written manifest exists.
+#[cfg(windows)]
 pub fn open_c_provider(root: &Path, name: &str) -> Result<CProvider, String> {
     let header_path = root.join(format!("{name}.h"));
     let source_path = root.join(format!("{name}.c"));
@@ -481,6 +739,7 @@ pub fn open_c_provider(root: &Path, name: &str) -> Result<CProvider, String> {
 }
 
 /// The C provider's host authority (header digest = provider identity).
+#[cfg(windows)]
 pub fn c_authority(
     provider: &CProvider,
     binding_generation: u64,
@@ -529,6 +788,7 @@ pub fn py_bridge_provider_source() -> &'static str {
 
 /// The T-01-frozen interpreter home (overridable; the only supported
 /// CPython for v1 is the 3.14 x64 GIL build installed there).
+#[cfg(windows)]
 pub fn py_home() -> String {
     std::env::var("AUTO_PYTHON_HOME").unwrap_or_else(|_| "C:/Python314".to_string())
 }
@@ -536,6 +796,7 @@ pub fn py_home() -> String {
 /// Ensure `python314.dll` is resolvable when the provider cdylib is
 /// loaded (LoadLibraryW searches PATH; the Python home is prepended
 /// idempotently before any provider load).
+#[cfg(windows)]
 pub fn ensure_python_dll_path() {
     let home = py_home();
     let path = std::env::var("PATH").unwrap_or_default();
@@ -551,6 +812,7 @@ pub fn ensure_python_dll_path() {
 /// The prepared py-bridge build: a persistent build root under the OS
 /// temp dir keyed by the provider and generated shim bytes,
 /// guarded by a lock file so concurrent runners cannot race the unit.
+#[cfg(windows)]
 pub fn py_bridge_shared_build() -> Result<&'static RustProviderBuild, String> {
     static BUILD: std::sync::OnceLock<Result<RustProviderBuild, String>> =
         std::sync::OnceLock::new();
@@ -634,6 +896,7 @@ pub fn py_bridge_shared_build() -> Result<&'static RustProviderBuild, String> {
 }
 
 /// Read the explicitly prepared AV Python provider without building anything.
+#[cfg(windows)]
 pub fn load_prepared_py_bridge(root: &Path) -> Result<RustProviderBuild, String> {
     fn prepared_error(message: impl std::fmt::Display) -> String {
         format!("foreign.prepared: Python provider: {message}")
@@ -676,6 +939,7 @@ pub fn load_prepared_py_bridge(root: &Path) -> Result<RustProviderBuild, String>
 
 /// Open the py-bridge provider as a foreign session at `generation`
 /// (interpreter DLL resolution first, then the shared prepared build).
+#[cfg(windows)]
 pub fn open_py_bridge_session(generation: u64) -> Result<F0Session, String> {
     ensure_python_dll_path();
     let build = py_bridge_shared_build()?;
@@ -822,15 +1086,17 @@ fn build_cargo_provider_with_lock(
     provider_source: &str,
     lock: Option<&str>,
 ) -> Result<RustProviderBuild, String> {
+    let target = host_rust_target();
     let manifest = auto_bindgen::rust_import::import(provider_source)
         .map_err(|e| format!("{}: {}", e.code, e.message))?;
     let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
     let provider_digest = auto_bindgen::rust_import::provider_digest(provider_source);
-    let manual = auto_bindgen::rust_import::to_manual_manifest(
+    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
         &manifest,
         "f0-rust-provider/1",
         &provider_digest,
         &auto_bindgen::rust_import::shim_digest(&shim_source),
+        target,
     )?;
 
     let dir = root.join("cargo-unit");
@@ -864,6 +1130,9 @@ path = \"src/lib.rs\"
     // budget, which a debug rustls + ring unit (~3.1 MiB of DLL) cannot
     // cross; at `opt-level = "s"` it is ~1.7 MiB.
     toml.push_str("\n[workspace]\n\n[profile.dev.package.\"*\"]\nopt-level = \"s\"\n");
+    if cfg!(target_os = "linux") {
+        toml.push_str("\n[profile.dev]\nstrip = \"debuginfo\"\n");
+    }
     std::fs::write(dir.join("Cargo.toml"), toml).map_err(|e| e.to_string())?;
     if let Some(lock) = lock {
         std::fs::write(dir.join("Cargo.lock"), lock).map_err(|e| e.to_string())?;
@@ -912,14 +1181,14 @@ path = \"src/lib.rs\"
         ));
     }
     let out = dir.join("target/debug");
-    let cdylib = out.join("provider_unit.dll");
+    let cdylib = out.join(cdylib_filename("provider_unit"));
     if !cdylib.is_file() {
         return Err(format!(
             "f0.cargo-build: cdylib not produced at {}",
             cdylib.display()
         ));
     }
-    let staticlib = out.join("provider_unit.lib");
+    let staticlib = out.join(staticlib_filename("provider_unit"));
     if !staticlib.is_file() {
         return Err(format!(
             "f0.cargo-build: staticlib not produced at {}",
@@ -973,6 +1242,7 @@ pub fn sqlite_version_of(sqlite_dir: &Path) -> Result<String, String> {
 /// Locate the PINNED SQLite amalgamation by CONTENT: the cargo registry
 /// source whose sqlite3.h declares exactly `expected`. Pinning is a
 /// content fact, not a directory-name guess.
+#[cfg(windows)]
 pub fn locate_pinned_sqlite(expected: &str) -> Result<PathBuf, String> {
     let home = std::env::var("USERPROFILE")
         .map_err(|_| "f0.sqlite-missing: no USERPROFILE".to_string())?;
@@ -1102,6 +1372,7 @@ pub fn stage_pinned_sqlite(root: &Path, sqlite_dir: &Path) -> Result<(), String>
 /// The SDK include closure a full-CRT C compilation needs, derived from
 /// the same discovery as the lib dirs: `<sdk>/Lib/<ver>/um/x64` ->
 /// `<sdk>/Include/<ver>/{ucrt,um,shared,winrt,cppwinrt}`.
+#[cfg(windows)]
 pub fn sdk_include_dirs() -> Vec<PathBuf> {
     let Ok(um) = ace_core::link::find_sdk_um_dir() else {
         return Vec::new();
@@ -1128,6 +1399,7 @@ pub fn sdk_include_dirs() -> Vec<PathBuf> {
 /// full SDK include closure — the pinned amalgamation compiles ONCE and
 /// both the provider DLL and the independent oracle link the same
 /// object (test-cost: the 9MiB TU dominates the case's wall time).
+#[cfg(windows)]
 pub fn compile_c_unit(root: &Path, source: &Path) -> Result<PathBuf, String> {
     let dir = root.join("c-units");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1188,6 +1460,7 @@ pub fn compile_c_unit(root: &Path, source: &Path) -> Result<PathBuf, String> {
 /// sources, compiled by the same real cl into a standalone exe — a
 /// separate process sharing NO FFI machinery with the provider under
 /// test (only the pinned library bytes).
+#[cfg(windows)]
 pub fn build_c_oracle(
     root: &Path,
     main_c: &str,
@@ -1277,6 +1550,7 @@ pub fn build_c_oracle(
 /// in the rustup toolchains dir; both locations are probed and the
 /// first differing identity wins. A missing second toolchain is None
 /// (the caller records a NAMED pending, never a PASS).
+#[cfg(windows)]
 pub fn locate_second_toolchain() -> Option<PathBuf> {
     let ambient = std::process::Command::new("rustc")
         .arg("--version")
@@ -1467,8 +1741,8 @@ pub fn build_avrs_provider(root: &Path, composed: &str) -> Result<RustProviderBu
         build_source(&build_root, composed)
     } else {
         let (dir_rel, base) = ("cargo-unit/target/debug", "provider_unit");
-        let cdylib = build_root.join(dir_rel).join(format!("{base}.dll"));
-        let staticlib = build_root.join(dir_rel).join(format!("{base}.lib"));
+        let cdylib = build_root.join(dir_rel).join(cdylib_filename(base));
+        let staticlib = build_root.join(dir_rel).join(staticlib_filename(base));
         if cdylib.is_file() && staticlib.is_file() {
             describe_rust_provider(composed, rustc_identity(&build_root)?, cdylib, staticlib)
         } else {
@@ -1678,8 +1952,8 @@ fn closure_paths(root: &Path) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let products = root.join("cargo-unit/target/debug");
     (
         root.join("closure.json"),
-        products.join("provider_unit.dll"),
-        products.join("provider_unit.lib"),
+        products.join(cdylib_filename("provider_unit")),
+        products.join(staticlib_filename("provider_unit")),
         root.join("cargo-unit/Cargo.lock"),
     )
 }
@@ -1927,6 +2201,7 @@ pub fn open_project_session(
 /// PLAN-967 T-12 (V-COVERAGE AV-C): build the C provider as a REAL DLL
 /// (cl /LD with an export .def listing the manifest symbols) so the AV
 /// stub table can load and dispatch it exactly like the Rust lane.
+#[cfg(windows)]
 pub fn build_c_dll(provider: &CProvider, root: &Path) -> Result<std::path::PathBuf, String> {
     build_c_dll_with(provider, root, &[], &[])
 }
@@ -1936,6 +2211,7 @@ pub fn build_c_dll(provider: &CProvider, root: &Path) -> Result<std::path::PathB
 /// (sqlite3.c compiles as its own TU beside the provider) and needs the
 /// full SDK include closure (the amalgamation uses CRT + windows
 /// headers; the freestanding provider object never did).
+#[cfg(windows)]
 pub fn build_c_dll_with(
     provider: &CProvider,
     root: &Path,
@@ -1973,13 +2249,37 @@ pub fn build_c_dll_with(
     )
     .map_err(|e| format!("stage provider.h: {e}"))?;
     let dll_name = format!("{}_provider", provider.manifest.provider);
-    let mut def = format!("LIBRARY {dll_name}\nEXPORTS\n");
+    let dll_name = format!("{dll_name}");
+    let mut exports = std::collections::BTreeSet::<String>::new();
     for f in &provider.manifest.facts.functions {
-        def.push_str(&format!(
-            "  {}
-",
-            f.symbol
-        ));
+        exports.insert(f.symbol.clone());
+        if let Some(sig) = &f.resource {
+            for p in &sig.params {
+                if let ace_foreign_contract::resource::ResKind::TypedHandle { def, .. } = p {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+            }
+            match &sig.form {
+                ace_foreign_contract::resource::ResourceForm::Pure {
+                    ret: ace_foreign_contract::resource::ResOut::TypedHandle(def),
+                }
+                | ace_foreign_contract::resource::ResourceForm::Fallible {
+                    out: Some(ace_foreign_contract::resource::ResOut::TypedHandle(def)),
+                    ..
+                } => {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut def = format!("LIBRARY {dll_name}\nEXPORTS\n");
+    for sym in exports {
+        def.push_str(&format!("  {sym}\n"));
     }
     def.push_str("  ace_foreign_fail\n");
     std::fs::write(dir.join("exports.def"), def).map_err(|e| e.to_string())?;
@@ -2160,19 +2460,42 @@ pub struct LoadedRustProvider {
     _library: std::sync::Arc<RustLibrary>,
 }
 
+#[cfg(windows)]
 #[derive(Debug)]
 struct RustLibrary(windows_sys::Win32::Foundation::HMODULE);
 
-// The OS library reference stays live until the last background caller
-// returns, and FreeLibrary accepts that reference on the worker thread.
+#[cfg(windows)]
 unsafe impl Send for RustLibrary {}
+#[cfg(windows)]
 unsafe impl Sync for RustLibrary {}
 
+#[cfg(windows)]
 impl Drop for RustLibrary {
     fn drop(&mut self) {
         unsafe { windows_sys::Win32::Foundation::FreeLibrary(self.0 as _) };
     }
 }
+
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+#[derive(Debug)]
+struct RustLibrary(*mut core::ffi::c_void);
+
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+unsafe impl Send for RustLibrary {}
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+unsafe impl Sync for RustLibrary {}
+
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+impl Drop for RustLibrary {
+    fn drop(&mut self) {
+        linux_dl::close(self.0);
+        self.0 = core::ptr::null_mut();
+    }
+}
+
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[derive(Debug)]
+struct RustLibrary;
 
 /// Load the built cdylib in-process and resolve its exports into the AV
 /// stub table at `generation`.
@@ -2180,6 +2503,7 @@ pub fn load(build: &RustProviderBuild, generation: u64) -> Result<LoadedRustProv
     load_provider(build, generation, false)
 }
 
+#[cfg(windows)]
 fn load_provider(
     build: &RustProviderBuild,
     generation: u64,
@@ -2227,6 +2551,42 @@ fn load_provider(
         )?;
     }
     Ok(loaded)
+}
+
+#[cfg(all(target_os = "linux", not(target_env = "musl")))]
+fn load_provider(
+    build: &RustProviderBuild,
+    generation: u64,
+    _sdk_local: bool,
+) -> Result<LoadedRustProvider, String> {
+    let library = linux_dl::open(&build.cdylib)?;
+    let mut loaded = LoadedRustProvider {
+        table: ace_av_core::foreign_exec::ForeignStubTable::new(generation),
+        _library: std::sync::Arc::new(RustLibrary(library)),
+    };
+    loaded.table.pin_code_image(loaded._library.clone());
+    unsafe {
+        ace_av::foreign_source::bind_rust_exports(
+            library,
+            &build.manifest,
+            &build.manual,
+            generation,
+            &mut loaded.table,
+        )?;
+    }
+    Ok(loaded)
+}
+
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+fn load_provider(
+    _build: &RustProviderBuild,
+    _generation: u64,
+    _sdk_local: bool,
+) -> Result<LoadedRustProvider, String> {
+    Err(
+        "foreign.load: musl Linux target does not support dynamic provider dlopen; use x86_64-unknown-linux-gnu"
+            .into(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -2277,7 +2637,17 @@ pub fn compose_avc_provider(
          typedef unsigned char uint8_t;\n\
          typedef unsigned long long uint64_t;\n\
          typedef int int32_t;\n\
-         typedef unsigned char bool;\n\n"
+         typedef unsigned char bool;\n\
+         typedef uint8_t ace_byte_t;\n\
+         #ifndef ACE_OWNED_BUF_DEFINED\n\
+         #define ACE_OWNED_BUF_DEFINED\n\
+         typedef struct AceOwnedBuf {{\n\
+             uint8_t* ptr;\n\
+             uint64_t len;\n\
+             uint64_t cap;\n\
+             void (*drop)(uint8_t*, uint64_t, uint64_t);\n\
+         }} AceOwnedBuf;\n\
+         #endif\n\n"
     );
     let mut forwarder = String::from("#include \"avc.h\"\n\n");
     let mut impl_source = String::from(
@@ -2300,6 +2670,16 @@ pub fn compose_avc_provider(
          #include <unistd.h>\n\
          #endif\n\n\
          typedef unsigned char bool;\n\n\
+         typedef uint8_t ace_byte_t;\n\
+         #ifndef ACE_OWNED_BUF_DEFINED\n\
+         #define ACE_OWNED_BUF_DEFINED\n\
+         typedef struct AceOwnedBuf {\n\
+             uint8_t* ptr;\n\
+             uint64_t len;\n\
+             uint64_t cap;\n\
+             void (*drop)(uint8_t*, uint64_t, uint64_t);\n\
+         } AceOwnedBuf;\n\
+         #endif\n\n\
          static int avc_copy_cstr(const uint8_t* data, uint64_t len, char* out, size_t cap) {\n\
              if (!data && len > 0) return -1;\n\
              if (len == 0) return -2;\n\
@@ -2354,13 +2734,24 @@ pub fn compose_avc_provider(
                             } else {
                                 params_str
                                     .split(',')
-                                    .filter_map(|p| p.split_whitespace().last())
+                                    .filter_map(|p| {
+                                        p.split_whitespace()
+                                            .last()
+                                            .map(|n| n.trim_start_matches('*'))
+                                    })
                                     .collect()
                             };
-                            forwarder.push_str(&format!(
-                                "{ret_ty} {fn_name}({params_str}) {{\n    return __{fn_name}_impl({});\n}}\n",
-                                call_args.join(", ")
-                            ));
+                            if ret_ty == "void" {
+                                forwarder.push_str(&format!(
+                                    "void {fn_name}({params_str}) {{\n    __{fn_name}_impl({});\n}}\n",
+                                    call_args.join(", ")
+                                ));
+                            } else {
+                                forwarder.push_str(&format!(
+                                    "{ret_ty} {fn_name}({params_str}) {{\n    return __{fn_name}_impl({});\n}}\n",
+                                    call_args.join(", ")
+                                ));
+                            }
                         }
                     }
                 }
@@ -2381,6 +2772,7 @@ pub fn compose_avc_provider(
 
 /// Live AV/C stdlib session: compiled C provider DLL + admitted manifest +
 /// populated `ForeignStubTable`.
+#[cfg(windows)]
 pub struct AvcSession {
     pub provider: CProvider,
     pub dll: PathBuf,
@@ -2391,6 +2783,7 @@ pub struct AvcSession {
 
 /// Compose, compile (`cl /EP` + `cl /LD`), load, and bind the delivered
 /// `stdlib/ace/avc/` modules into a live AV `ForeignStubTable`.
+#[cfg(windows)]
 pub fn open_delivered_avc_session(
     root: &Path,
     modules: &[&str],
@@ -2419,6 +2812,35 @@ pub fn open_delivered_avc_session(
     let mut table = ForeignStubTable::new(generation);
 
     for decl in admitted.source_declarations_ref() {
+        if let Some(res) = decl.resource() {
+            for p in &res.params {
+                if let ResKind::TypedHandle { def, .. } = p {
+                    if let Some(ds) = &def.drop_symbol {
+                        let dptr = library
+                            .symbol(ds)
+                            .ok_or_else(|| format!("avc.export-missing: `{ds}`"))?;
+                        table.register_symbol(&provider.manifest.provider, ds, dptr as usize);
+                    }
+                }
+            }
+            match &res.form {
+                ResourceForm::Pure {
+                    ret: ResOut::TypedHandle(def),
+                }
+                | ResourceForm::Fallible {
+                    out: Some(ResOut::TypedHandle(def)),
+                    ..
+                } => {
+                    if let Some(ds) = &def.drop_symbol {
+                        let dptr = library
+                            .symbol(ds)
+                            .ok_or_else(|| format!("avc.export-missing: `{ds}`"))?;
+                        table.register_symbol(&provider.manifest.provider, ds, dptr as usize);
+                    }
+                }
+                _ => {}
+            }
+        }
         let symbol = decl.function.symbol.as_str();
         let ptr = library
             .symbol(symbol)
@@ -2451,7 +2873,7 @@ pub fn open_delivered_avc_session(
                     unsafe extern "C" fn(*const u8, u64, i32, i32) -> i32,
                 >(ptr))
             },
-            ([ResKind::ViewText], ResourceForm::Fallible { .. }) => unsafe {
+            ([ResKind::ViewText], ResourceForm::Fallible { out: None | Some(ResOut::I32), .. }) => unsafe {
                 ForeignCallable::FallibleOutI32(std::mem::transmute::<
                     *const core::ffi::c_void,
                     unsafe extern "C" fn(*const u8, u64, *mut i32) -> i32,
@@ -2463,6 +2885,12 @@ pub fn open_delivered_avc_session(
                     unsafe extern "C" fn(*const u8, u64, *mut u8, u64) -> i32,
                 >(ptr))
             },
+            _ if ace_av_core::foreign_exec::is_dynamic_admissible(res) => {
+                ForeignCallable::Dynamic(ace_av_core::foreign_exec::DynamicCallable {
+                    addr: ptr as usize,
+                    sig_hash: ace_av_core::foreign_exec::resource_sig_hash(res),
+                })
+            }
             other => {
                 return Err(format!("avc.unsupported-shape `{symbol}`: {other:?}"));
             }
@@ -2486,4 +2914,618 @@ pub fn open_delivered_avc_session(
         admitted,
         table,
     })
+}
+
+#[cfg(test)]
+mod elf_inspect_1007_tests {
+    use super::*;
+
+    fn push_shdr(
+        buf: &mut Vec<u8>,
+        sh_name: u32,
+        sh_type: u32,
+        sh_offset: u64,
+        sh_size: u64,
+        sh_link: u32,
+        sh_info: u32,
+        sh_entsize: u64,
+    ) {
+        buf.extend_from_slice(&sh_name.to_le_bytes());
+        buf.extend_from_slice(&sh_type.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes()); // sh_flags
+        buf.extend_from_slice(&0u64.to_le_bytes()); // sh_addr
+        buf.extend_from_slice(&sh_offset.to_le_bytes());
+        buf.extend_from_slice(&sh_size.to_le_bytes());
+        buf.extend_from_slice(&sh_link.to_le_bytes());
+        buf.extend_from_slice(&sh_info.to_le_bytes());
+        buf.extend_from_slice(&8u64.to_le_bytes()); // sh_addralign
+        buf.extend_from_slice(&sh_entsize.to_le_bytes());
+    }
+
+    fn build_synthetic_elf64(
+        e_type: u16,
+        e_machine: u16,
+        exports: &[&str],
+        needed: &[&str],
+        soname: Option<&str>,
+    ) -> Vec<u8> {
+        let mut dynstr = vec![0u8];
+        let mut push_str = |s: &str| -> u32 {
+            let off = dynstr.len() as u32;
+            dynstr.extend_from_slice(s.as_bytes());
+            dynstr.push(0);
+            off
+        };
+
+        let mut dynsym = vec![0u8; 24]; // STN_UNDEF
+        for name in exports {
+            let off = push_str(name);
+            dynsym.extend_from_slice(&off.to_le_bytes()); // st_name
+            dynsym.push(0x12); // st_info: STB_GLOBAL | STT_FUNC
+            dynsym.push(0); // st_other
+            dynsym.extend_from_slice(&1u16.to_le_bytes()); // st_shndx (defined)
+            dynsym.extend_from_slice(&0u64.to_le_bytes()); // st_value
+            dynsym.extend_from_slice(&16u64.to_le_bytes()); // st_size
+        }
+
+        let mut dynamic = Vec::new();
+        for lib in needed {
+            let off = u64::from(push_str(lib));
+            dynamic.extend_from_slice(&u64::from(object::elf::DT_NEEDED).to_le_bytes());
+            dynamic.extend_from_slice(&off.to_le_bytes());
+        }
+        if let Some(so) = soname {
+            let off = u64::from(push_str(so));
+            dynamic.extend_from_slice(&u64::from(object::elf::DT_SONAME).to_le_bytes());
+            dynamic.extend_from_slice(&off.to_le_bytes());
+        }
+        dynamic.extend_from_slice(&u64::from(object::elf::DT_NULL).to_le_bytes());
+        dynamic.extend_from_slice(&0u64.to_le_bytes());
+
+        let mut shstrtab = vec![0u8];
+        let mut push_sh = |s: &str| -> u32 {
+            let off = shstrtab.len() as u32;
+            shstrtab.extend_from_slice(s.as_bytes());
+            shstrtab.push(0);
+            off
+        };
+        let n_dynstr = push_sh(".dynstr");
+        let n_dynsym = push_sh(".dynsym");
+        let n_dynamic = push_sh(".dynamic");
+        let n_shstrtab = push_sh(".shstrtab");
+
+        let mut out = vec![0u8; 64];
+        let dynstr_off = out.len() as u64;
+        out.extend_from_slice(&dynstr);
+        while out.len() % 8 != 0 {
+            out.push(0);
+        }
+        let dynsym_off = out.len() as u64;
+        out.extend_from_slice(&dynsym);
+        let dynamic_off = out.len() as u64;
+        out.extend_from_slice(&dynamic);
+        let shstr_off = out.len() as u64;
+        out.extend_from_slice(&shstrtab);
+        while out.len() % 8 != 0 {
+            out.push(0);
+        }
+        let shoff = out.len() as u64;
+
+        // Sections 0..4
+        push_shdr(&mut out, 0, 0, 0, 0, 0, 0, 0);
+        push_shdr(
+            &mut out,
+            n_dynstr,
+            3,
+            dynstr_off,
+            dynstr.len() as u64,
+            0,
+            0,
+            0,
+        );
+        push_shdr(
+            &mut out,
+            n_dynsym,
+            11,
+            dynsym_off,
+            dynsym.len() as u64,
+            1,
+            1,
+            24,
+        );
+        push_shdr(
+            &mut out,
+            n_dynamic,
+            6,
+            dynamic_off,
+            dynamic.len() as u64,
+            1,
+            0,
+            16,
+        );
+        push_shdr(
+            &mut out,
+            n_shstrtab,
+            3,
+            shstr_off,
+            shstrtab.len() as u64,
+            0,
+            0,
+            0,
+        );
+
+        // ELF64 header
+        out[0..4].copy_from_slice(b"\x7fELF");
+        out[4] = 2; // ELFCLASS64
+        out[5] = 1; // ELFDATA2LSB
+        out[6] = 1; // EV_CURRENT
+        out[16..18].copy_from_slice(&e_type.to_le_bytes());
+        out[18..20].copy_from_slice(&e_machine.to_le_bytes());
+        out[20..24].copy_from_slice(&1u32.to_le_bytes());
+        out[40..48].copy_from_slice(&shoff.to_le_bytes());
+        out[52..54].copy_from_slice(&64u16.to_le_bytes());
+        out[58..60].copy_from_slice(&64u16.to_le_bytes());
+        out[60..62].copy_from_slice(&5u16.to_le_bytes());
+        out[62..64].copy_from_slice(&4u16.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn elf_inspector_extracts_exports_needed_and_soname() {
+        let so = build_synthetic_elf64(
+            object::elf::ET_DYN,
+            object::elf::EM_X86_64,
+            &["z_sym", "a_sym", "a_sym"],
+            &["libm.so.6", "libc.so.6", "libc.so.6"],
+            Some("libprovider.so.1"),
+        );
+        let info = inspect_rust_elf_cdylib(&so).expect("valid ELF64 SO");
+        assert_eq!(info.exports, vec!["a_sym", "z_sym"]);
+        assert_eq!(info.needed, vec!["libc.so.6", "libm.so.6"]);
+        assert_eq!(info.soname.as_deref(), Some("libprovider.so.1"));
+    }
+
+    #[test]
+    fn elf_inspector_rejects_wrong_arch_kind_and_corrupt_bytes() {
+        let aarch64 = build_synthetic_elf64(
+            object::elf::ET_DYN,
+            object::elf::EM_AARCH64,
+            &["a_sym"],
+            &["libc.so.6"],
+            None,
+        );
+        assert!(inspect_rust_elf_cdylib(&aarch64)
+            .unwrap_err()
+            .contains("ELF64"));
+
+        let rel = build_synthetic_elf64(
+            object::elf::ET_REL,
+            object::elf::EM_X86_64,
+            &["a_sym"],
+            &[],
+            None,
+        );
+        assert!(inspect_rust_elf_cdylib(&rel)
+            .unwrap_err()
+            .contains("ET_DYN"));
+
+        assert!(inspect_rust_elf_cdylib(b"MZ\x90\x00not_elf").is_err());
+        assert!(inspect_rust_elf_cdylib(&[0x7f, b'E', b'L', b'F', 2]).is_err());
+    }
+
+    #[test]
+    fn ros2_humble_imports_as_linux_manifest_and_rejects_tampered_shape() {
+        let src = ros2_humble_provider_source();
+        let manifest = auto_bindgen::rust_import::import(src).expect("ros2_humble source imports");
+        assert_eq!(manifest.provider, "ros2_humble");
+        assert_eq!(manifest.target, auto_bindgen::rust_import::F0_LINUX_TARGET);
+        let deps = provider_dep_specs(src).expect("parse ros2_humble deps");
+        let dep_names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(dep_names, vec!["rclrs", "ros-env", "async-std"]);
+        let digest = auto_bindgen::rust_import::provider_digest(src);
+        let shim = auto_bindgen::rust_import::generate_shim(&manifest);
+        let shim_dg = auto_bindgen::rust_import::shim_digest(&shim);
+        let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
+            &manifest,
+            "f0-rust-provider/1",
+            &digest,
+            &shim_dg,
+            auto_bindgen::rust_import::F0_LINUX_TARGET,
+        )
+        .expect("ros2_humble admits under Linux target");
+        assert!(manual.facts.functions.len() >= 10);
+
+        let tampered = src.replacen(
+            "// auto-ffi fn ros_add_two_ints symbol=ros2.add_two_ints.v1 form=complete_event",
+            "// auto-ffi fn ros_add_two_ints symbol=ros2.add_two_ints.v1 form=pure ret=i32",
+            1,
+        );
+        assert!(
+            auto_bindgen::rust_import::import(&tampered).is_err(),
+            "tampered event-host signature under pure form must fail loudly"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1308 (`FFI-2C`): Annotation-free C header & external Rust crate import
+// ---------------------------------------------------------------------------
+
+/// Result of importing an unmodified C header + C implementation sources/objects.
+#[cfg(windows)]
+pub struct CAutoProvider {
+    pub provider: CProvider,
+    pub shim_source: Option<PathBuf>,
+    pub shim_object: Option<PathBuf>,
+    pub extra_objects: Vec<PathBuf>,
+    pub report: auto_bindgen::c_auto_import::CAutoImportReport,
+}
+
+/// Preprocess an unmodified C header, automatically extract declarations/shims
+/// via `auto_bindgen::c_auto_import`, and compile any `.c` units + shim `.c`.
+#[cfg(windows)]
+pub fn open_c_provider_auto(
+    root: &Path,
+    header_path: &Path,
+    c_inputs: &[PathBuf],
+    extra_includes: &[PathBuf],
+    config: &auto_bindgen::c_auto_import::CAutoImportConfig,
+) -> Result<CAutoProvider, String> {
+    if !header_path.is_file() {
+        return Err(format!(
+            "c-auto.header-missing: header not found at {}",
+            header_path.display()
+        ));
+    }
+    let header_dir = header_path.parent().unwrap_or(root);
+    let header_name = header_path
+        .file_name()
+        .ok_or("header path without file name")?
+        .to_string_lossy()
+        .into_owned();
+    let preprocessed = crate::ctool::preprocess_c_with_includes(header_path, header_dir, extra_includes)
+        .map_err(|e| format!("c-auto.preprocess: {e}"))?;
+    let output = auto_bindgen::c_auto_import::import_c_auto(&preprocessed, &header_name, config)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+
+    let build_dir = root.join(format!(".c-auto-build-{}", config.provider));
+    std::fs::create_dir_all(&build_dir).map_err(|e| e.to_string())?;
+
+    let mut include_chain = Vec::with_capacity(extra_includes.len() + 1);
+    include_chain.push(header_dir.to_path_buf());
+    include_chain.extend(extra_includes.iter().cloned());
+
+    let mut compiled_objs = Vec::new();
+    for input in c_inputs {
+        if !input.is_file() {
+            return Err(format!(
+                "c-auto.input-missing: C input not found at {}",
+                input.display()
+            ));
+        }
+        if input.extension().and_then(|e| e.to_str()) == Some("obj") {
+            compiled_objs.push(input.clone());
+        } else {
+            let stem = input
+                .file_stem()
+                .ok_or("C source without stem")?
+                .to_string_lossy();
+            let obj_path = build_dir.join(format!("{stem}.obj"));
+            crate::ctool::compile_c_with_includes(input, header_dir, extra_includes, &obj_path)
+                .map_err(|e| format!("c-auto.compile `{}`: {e}", input.display()))?;
+            compiled_objs.push(obj_path);
+        }
+    }
+
+    let (shim_source_path, shim_object_path) = if let Some(shim_src) = &output.shim_source {
+        let sp = build_dir.join("auto_cshim.c");
+        std::fs::write(&sp, shim_src).map_err(|e| e.to_string())?;
+        let so = build_dir.join("auto_cshim.obj");
+        crate::ctool::compile_c_with_includes(&sp, header_dir, extra_includes, &so)
+            .map_err(|e| format!("c-auto.shim-compile: {e}"))?;
+        (Some(sp), Some(so))
+    } else {
+        (None, None)
+    };
+
+    let primary_obj = shim_object_path
+        .clone()
+        .or_else(|| compiled_objs.first().cloned())
+        .ok_or("c-auto.missing-object: at least one C source, object, or shim is required")?;
+
+    let mut extra_objects = Vec::new();
+    for obj in compiled_objs {
+        if obj != primary_obj {
+            extra_objects.push(obj);
+        }
+    }
+
+    let provider_digest = ace_foreign_contract::blake3_hex(preprocessed.as_bytes());
+    Ok(CAutoProvider {
+        provider: CProvider {
+            manifest: output.manifest,
+            object: primary_obj,
+            include_closure: include_chain,
+            provider_digest,
+            constants: output.constants,
+        },
+        shim_source: shim_source_path,
+        shim_object: shim_object_path,
+        extra_objects,
+        report: output.report,
+    })
+}
+
+/// Link an auto-imported C provider (primary object + extra objects + shim) into a Win64 DLL
+/// exporting every admitted function symbol and handle drop symbol.
+#[cfg(windows)]
+pub fn build_c_auto_dll(
+    auto: &CAutoProvider,
+    root: &Path,
+    extra_includes: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let dir = root.join(format!("c-auto-dll-{}", auto.provider.manifest.provider));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dll_name = format!("{}_auto_provider", auto.provider.manifest.provider);
+
+    let mut exports = std::collections::BTreeSet::<String>::new();
+    for f in &auto.provider.manifest.facts.functions {
+        exports.insert(f.symbol.clone());
+        if let Some(sig) = &f.resource {
+            for p in &sig.params {
+                if let ace_foreign_contract::resource::ResKind::TypedHandle { def, .. } = p {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+            }
+            match &sig.form {
+                ace_foreign_contract::resource::ResourceForm::Pure {
+                    ret: ace_foreign_contract::resource::ResOut::TypedHandle(def),
+                }
+                | ace_foreign_contract::resource::ResourceForm::Fallible {
+                    out: Some(ace_foreign_contract::resource::ResOut::TypedHandle(def)),
+                    ..
+                } => {
+                    if let Some(ds) = &def.drop_symbol {
+                        exports.insert(ds.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut def = format!("LIBRARY {dll_name}\nEXPORTS\n");
+    for sym in exports {
+        def.push_str(&format!("  {sym}\n"));
+    }
+    def.push_str("  ace_foreign_fail\n");
+    std::fs::write(dir.join("exports.def"), def).map_err(|e| e.to_string())?;
+
+    let fail_c = dir.join("failure_runtime.c");
+    std::fs::write(
+        &fail_c,
+        "void ace_foreign_fail(int status);\n\
+         __declspec(dllimport) void __stdcall ExitProcess(unsigned int code);\n\
+         void ace_foreign_fail(int status) { (void)status; ExitProcess(70); }\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let fail_obj = dir.join("failure_runtime.obj");
+    crate::ctool::compile_c(&fail_c, &dir, &fail_obj)
+        .map_err(|e| format!("c-auto.failure-rt: {e}"))?;
+
+    let tool = crate::ctool::find_cl().map_err(|e| format!("cl: {e}"))?;
+    let msvc_root = tool
+        .cl_exe
+        .ancestors()
+        .nth(4)
+        .ok_or("cannot derive MSVC root from cl path")?;
+    let msvc_include = msvc_root.join("include");
+    let dll = dir.join(format!("{dll_name}.dll"));
+
+    let mut cmd = std::process::Command::new(&tool.cl_exe);
+    cmd.current_dir(&dir);
+    cmd.args(["-nologo", "-LD"])
+        .arg(format!("-I{}", msvc_include.display()))
+        .arg(&auto.provider.object)
+        .arg(&fail_obj);
+    for inc in extra_includes {
+        cmd.arg(format!("-I{}", inc.display()));
+    }
+    for extra in &auto.extra_objects {
+        cmd.arg(extra);
+    }
+    if let Some(shim_obj) = &auto.shim_object {
+        if *shim_obj != auto.provider.object {
+            cmd.arg(shim_obj);
+        }
+    }
+    cmd.arg(format!("-Fe:{}", dll.display()))
+        .arg("-link")
+        .arg("kernel32.lib")
+        .arg("libcmt.lib")
+        .arg(format!("-DEF:{}", dir.join("exports.def").display()))
+        .arg(format!("-LIBPATH:{}", msvc_root.join("lib/x64").display()));
+    if let Ok(sdk_um) = ace_core::link::find_sdk_um_dir() {
+        if let Some(ucrt) = sdk_um
+            .parent()
+            .and_then(|um| um.parent())
+            .map(|lib| lib.join("ucrt/x64"))
+        {
+            cmd.arg(format!("-LIBPATH:{}", ucrt.display()));
+        }
+        cmd.arg(format!("-LIBPATH:{}", sdk_um.display()));
+    }
+
+    let run = ace_core::link::run_deadlined_typed(
+        &mut cmd,
+        std::time::Duration::from_secs(300),
+        ace_core::link::CaptureCaps {
+            stdout_max: 1 << 16,
+            stderr_max: 1 << 16,
+        },
+        vec![],
+    )
+    .map_err(|e| format!("cl /LD spawn: {e:?}"))?;
+    if run.exit_code != Some(0) {
+        return Err(format!(
+            "cl /LD failed ({:?}) for {}:\n{}\n{}",
+            run.exit_code,
+            dll.display(),
+            String::from_utf8_lossy(&run.stdout).trim(),
+            String::from_utf8_lossy(&run.stderr).trim()
+        ));
+    }
+    if !dll.is_file() {
+        return Err(format!("DLL not produced at {}", dll.display()));
+    }
+    Ok(dll)
+}
+
+fn parse_cargo_pkg_meta(cargo_toml: &str) -> (Option<String>, Option<String>) {
+    let mut in_pkg = false;
+    let mut name = None;
+    let mut version = None;
+    for raw in cargo_toml.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_pkg = line == "[package]";
+            continue;
+        }
+        if !in_pkg {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim();
+            let val = v.trim().trim_matches('"').trim_matches('\'');
+            if key == "name" && !val.is_empty() {
+                name = Some(val.replace('-', "_"));
+            } else if key == "version" && !val.is_empty() {
+                version = Some(val.to_string());
+            }
+        }
+    }
+    (name, version)
+}
+
+/// Automatically import an unmodified standalone Rust crate (`Cargo.toml` + `src/lib.rs`),
+/// compile it as `--crate-type=rlib`, and compile the generated `cdylib`+`staticlib` shim crate.
+pub fn open_rust_crate_auto(
+    root: &Path,
+    crate_dir: &Path,
+    config: &auto_bindgen::rust_auto_import::RustAutoImportConfig,
+) -> Result<(RustProviderBuild, auto_bindgen::rust_auto_import::RustAutoImportReport), String> {
+    let cargo_toml_path = crate_dir.join("Cargo.toml");
+    let lib_rs_path = crate_dir.join("src/lib.rs");
+    if !cargo_toml_path.is_file() {
+        return Err(format!(
+            "rust-auto.crate-missing: Cargo.toml not found at {}",
+            cargo_toml_path.display()
+        ));
+    }
+    if !lib_rs_path.is_file() {
+        return Err(format!(
+            "rust-auto.lib-missing: src/lib.rs not found at {}",
+            lib_rs_path.display()
+        ));
+    }
+    let cargo_toml = std::fs::read_to_string(&cargo_toml_path)
+        .map_err(|e| format!("rust-auto.read Cargo.toml: {e}"))?;
+    let lib_rs = std::fs::read_to_string(&lib_rs_path)
+        .map_err(|e| format!("rust-auto.read src/lib.rs: {e}"))?;
+    let (pkg_name_opt, pkg_ver_opt) = parse_cargo_pkg_meta(&cargo_toml);
+    let crate_name = pkg_name_opt.unwrap_or_else(|| config.provider.replace('-', "_"));
+
+    let mut eff_config = config.clone();
+    if let Some(ver) = pkg_ver_opt {
+        if eff_config.version == "1.0" {
+            eff_config.version = ver;
+        }
+    }
+
+    let output = auto_bindgen::rust_auto_import::import_rust_auto_for_crate(
+        &lib_rs,
+        &crate_name,
+        &eff_config,
+    )
+    .map_err(|e| format!("{}: {}", e.code, e.message))?;
+
+    let build_dir = root.join(format!("rust-auto-{}", eff_config.provider));
+    let out_dir = build_dir.join("out");
+    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+
+    let rustc_id = rustc_identity(root)?;
+    let rlib_path = out_dir.join(format!("lib{crate_name}.rlib"));
+    let (code, stdout, stderr) = run_rustc(
+        &[
+            "--edition",
+            "2021",
+            "--crate-type=rlib",
+            "--crate-name",
+            &crate_name,
+            lib_rs_path.to_str().ok_or("non-utf8 lib.rs path")?,
+            "-o",
+            rlib_path.to_str().ok_or("non-utf8 rlib path")?,
+        ],
+        &build_dir,
+    )?;
+    if code != 0 {
+        return Err(format!(
+            "rust-auto.rustc-rlib failed ({code}):\n{stdout}\n{stderr}"
+        ));
+    }
+
+    let shim_path = build_dir.join("shim.rs");
+    std::fs::write(&shim_path, &output.shim_source).map_err(|e| e.to_string())?;
+
+    let shim_crate = format!("{}_auto_shim", eff_config.provider);
+    let cdylib = out_dir.join(format!("{shim_crate}.dll"));
+    let staticlib = out_dir.join(format!("{shim_crate}.lib"));
+    let extern_arg = format!("{crate_name}={}", rlib_path.to_str().ok_or("non-utf8 rlib")?);
+    let lib_dep = format!("dependency={}", out_dir.to_str().ok_or("non-utf8 out dir")?);
+
+    let (code, stdout, stderr) = run_rustc(
+        &[
+            "--edition",
+            "2021",
+            "--crate-type=cdylib",
+            "--crate-type=staticlib",
+            "--crate-name",
+            &shim_crate,
+            "--extern",
+            &extern_arg,
+            "-L",
+            &lib_dep,
+            "--out-dir",
+            out_dir.to_str().ok_or("non-utf8 out dir")?,
+            shim_path.to_str().ok_or("non-utf8 shim.rs path")?,
+        ],
+        &build_dir,
+    )?;
+    if code != 0 {
+        return Err(format!(
+            "rust-auto.rustc-cdylib failed ({code}):\n{stdout}\n{stderr}"
+        ));
+    }
+    if !cdylib.is_file() {
+        return Err(format!(
+            "rust-auto.cdylib-missing: expected {}",
+            cdylib.display()
+        ));
+    }
+
+    let build = RustProviderBuild {
+        cdylib,
+        staticlib,
+        manifest: output.manifest,
+        shim_source: output.shim_source,
+        manual: output.manual,
+        provider_digest: auto_bindgen::rust_import::provider_digest(&lib_rs),
+        rustc_identity: rustc_id,
+    };
+    Ok((build, output.report))
 }

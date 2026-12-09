@@ -176,6 +176,7 @@ pub fn mini_program() -> GrammarProgram {
         name: name.into(),
         alts,
         recover,
+        reuse: false,
     };
     let grammar_rules = vec![
         // program := decl*（ListPlain：项间跳过 `;` 分隔）
@@ -388,6 +389,7 @@ pub fn mini_program() -> GrammarProgram {
             name_field: "name".into(),
             params_field: Some("params".into()),
         }),
+        indent: None,
         identity: crate::identity::PackageIdentity {
             name: String::new(),
             grammar_id: crate::identity::GrammarId(String::new()),

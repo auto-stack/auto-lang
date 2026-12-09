@@ -20,7 +20,11 @@
 //! controlled real provider in `ace-abi`'s fixtures.
 
 /// The completion-port contract identity (version = the string).
-pub const PORT_FORMAT: &str = "autoabi.contract.completion-port/1";
+/// PLAN-1007 C01: `/2` adds [`PortValue::Unit`] (an event port that
+/// reports "happened" with no value). `/3` (T-C03) adds [`PortValue::View`]
+/// (a host-registered read-only buffer view handle). `/1` consumers see no
+/// change for the `I32`/`Status` lanes.
+pub const PORT_FORMAT: &str = "autoabi.contract.completion-port/3";
 
 /// The result lane a completion may carry (the F0-shaped value lanes;
 /// wider lanes join with the resource domain, never by silent widening).
@@ -30,6 +34,10 @@ pub enum PortValue {
     /// A structured failure: a named negative status (the error-model
     /// table stays the naming authority).
     Status(i32),
+    /// PLAN-1007 C01: an event completed with no value (`ret=unit` job).
+    Unit,
+    /// PLAN-1007 C03: a host-registered read-only buffer view handle.
+    View(u64),
 }
 
 impl PortValue {
@@ -37,6 +45,8 @@ impl PortValue {
         match self {
             PortValue::I32(v) => format!("i32:{v}"),
             PortValue::Status(s) => format!("status:{s}"),
+            PortValue::Unit => "unit".to_string(),
+            PortValue::View(id) => format!("view:{id}"),
         }
     }
 }
@@ -118,6 +128,8 @@ mod tests {
     fn value_lanes_spell_stably() {
         assert_eq!(PortValue::I32(9).spell(), "i32:9");
         assert_eq!(PortValue::Status(-1).spell(), "status:-1");
+        assert_eq!(PortValue::Unit.spell(), "unit");
+        assert_eq!(PortValue::View(42).spell(), "view:42");
         assert_ne!(PortValue::I32(0), PortValue::Status(0));
     }
 }

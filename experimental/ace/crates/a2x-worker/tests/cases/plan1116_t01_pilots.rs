@@ -166,14 +166,14 @@ fn t01_probe_generator_close_finally() {
 fn t01_probe_task_ask_reply() {
     // 1090 corpus: ask-reply (exit 42 on AV).
     let src = "task Q { on { n int -> { reply(n + 1) } } }\n\
-               fn main() int { let h = Task.spawn(\"Q\", 1); let n = await h.ask(41); h.stop(); return n }";
+               fn main() int { let h = Task.spawn(\"Q\", 1); let n = h.ask(41).wait; h.stop(); return n }";
     println!("PROBE task-ask => {}", probe("task-ask", src, &[LANG_CAP]));
 }
 
 #[test]
 fn t01_probe_async_block() {
     // 1090 corpus: async-block-value (exit 42 on AV).
-    let src = "fn main() int { let f = ~{ 40 + 2 }; return f.await }";
+    let src = "fn main() int { let f = ~{ 40 + 2 }; return f.wait }";
     println!("PROBE async-block => {}", probe("async-block", src, &[LANG_CAP]));
 }
 
@@ -195,7 +195,7 @@ fn t02_probe_future_list() {
     // 1090 corpus: future-list (exit 42).
     let src = "fn work(n int) ~int { return n + 1 }\n\
                fn make() List<Future<int>> { return [work(18), work(22)] }\n\
-               fn main() int { let xs = make(); return xs[0].await + xs[1].await }";
+               fn main() int { let xs = make(); return xs[0].wait + xs[1].wait }";
     println!("PROBE future-list => {}", probe("future-list", src, &[LANG_CAP]));
 }
 
@@ -216,7 +216,7 @@ fn t02_probe_owned_capture() {
                  print(text)\n\
                  42\n\
                }\n\
-               return f.await\n\
+               return f.wait\n\
                }";
     println!("PROBE owned-capture => {}", probe("owned-capture", src, &[LANG_CAP, "console.stdout", "console.stderr"]));
 }
@@ -228,7 +228,7 @@ fn t02_probe_start_default() {
                count = 40\n\
                on { n int -> { reply(count + n) } }\n\
                }\n\
-               fn main() int { let h = Task.spawn(\"T\", 1); return h.ask(2).await }";
+               fn main() int { let h = Task.spawn(\"T\", 1); return h.ask(2).wait }";
     println!("PROBE start-default => {}", probe("start-default", src, &[LANG_CAP]));
 }
 
@@ -240,13 +240,13 @@ fn t02_probe_handler_spawn() {
                 on {\n\
                  n int -> {\n\
                   let child = Task.spawn(\"Leaf\", 1)\n\
-                  let value = child.ask(n).await\n\
+                  let value = child.ask(n).wait\n\
                   child.stop()\n\
                   reply(value)\n\
                  }\n\
                 }\n\
                }\n\
-               fn main() int { let h = Task.spawn(\"Root\", 1); return h.ask(41).await }";
+               fn main() int { let h = Task.spawn(\"Root\", 1); return h.ask(41).wait }";
     println!("PROBE handler-spawn => {}", probe("handler-spawn", src, &[LANG_CAP]));
 }
 
@@ -312,7 +312,7 @@ fn t02_probe_fifo_capacity() {
 fn t02_probe_spawn_outside_main() {
     // 1090 corpus: spawn-outside-main (exit 42).
     let src = "task Q { on { n int -> { reply(n + 1) } } }\n\
-               fn request() int { let h = Task.spawn(\"Q\", 1); let n = await h.ask(41); h.stop(); return n }\n\
+               fn request() int { let h = Task.spawn(\"Q\", 1); let n = h.ask(41).wait; h.stop(); return n }\n\
                fn main() int { return request() }";
     let out = probe("spawn-outside-main", src, &[LANG_CAP]);
     println!("PROBE spawn-outside-main => {out}");

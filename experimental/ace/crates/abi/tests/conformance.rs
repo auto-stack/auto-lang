@@ -1,3 +1,6 @@
+#[path = "../src/test_scratch.rs"]
+mod test_scratch;
+
 #[path = "cases/binding.rs"]
 mod binding;
 #[path = "cases/c_import.rs"]
@@ -46,6 +49,9 @@ mod resource;
 mod resource_recovery;
 #[path = "cases/sys973_av_foreign.rs"]
 mod sys973_av_foreign;
+// PLAN-1007 T-C01 (C01-AV part 2c): an event provider through the real pipeline.
+#[path = "cases/p1007_event_provider.rs"]
+mod p1007_event_provider;
 
 #[path = "cases/out_frame_1064.rs"]
 mod out_frame_1064;
@@ -102,3 +108,33 @@ mod project_ffi_avc_avrs_1247;
 #[cfg(windows)]
 #[path = "cases/netpoll_1234.rs"]
 mod netpoll_1234;
+#[cfg(windows)]
+#[path = "cases/stdlib_autodown_ffi_1293.rs"]
+mod stdlib_autodown_ffi_1293;
+#[cfg(windows)]
+#[path = "cases/avc_avrs_l1_practical_1302.rs"]
+mod avc_avrs_l1_practical_1302;
+#[cfg(windows)]
+#[path = "cases/ffi_1a_multiarg_1303.rs"]
+mod ffi_1a_multiarg_1303;
+#[cfg(windows)]
+#[path = "cases/ffi_1b_wide_scalars_1304.rs"]
+mod ffi_1b_wide_scalars_1304;
+#[cfg(windows)]
+#[path = "cases/ffi_1c_owned_str_bytes_1305.rs"]
+mod ffi_1c_owned_str_bytes_1305;
+#[cfg(windows)]
+#[path = "cases/ffi_2a_repr_c_struct_enum_1306.rs"]
+mod ffi_2a_repr_c_struct_enum_1306;
+#[cfg(windows)]
+#[path = "cases/ffi_2b_typed_handle_raii_result_1307.rs"]
+mod ffi_2b_typed_handle_raii_result_1307;
+#[cfg(windows)]
+#[path = "cases/ffi_2c_auto_bindgen_1308.rs"]
+mod ffi_2c_auto_bindgen_1308;
+#[cfg(windows)]
+#[path = "cases/ffi_3a_general_callback_1309.rs"]
+mod ffi_3a_general_callback_1309;
+#[cfg(windows)]
+#[path = "cases/ffi_3b_slice_async_parity_1310.rs"]
+mod ffi_3b_slice_async_parity_1310;

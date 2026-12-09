@@ -225,14 +225,19 @@ fn is_foreign_call_expr(call: &Expr) -> bool {
     is_foreign_call_expr_in(call, &[])
 }
 
+pub(super) fn wait_receiver(expr: &Expr) -> &Expr {
+    match &expr.kind {
+        ExprKind::Await(inner) => inner,
+        ExprKind::Field { base, name } if name.name == "wait" => base,
+        _ => expr,
+    }
+}
+
 /// PLAN-1273：`declared` 是本单元声明的顶层 `fn` 名。调用已声明函数不是域外
 /// 效果——函数体内的 `Http` 宿主调用由它在位挂起/恢复（PLAN-108）；未声明的
-/// 裸名照旧是域外（handler 缺席）。`f(x).await` 按对 `f` 的调用看。
+/// 裸名照旧是域外（handler 缺席）。`f(x).wait` 按对 `f` 的调用看。
 fn is_foreign_call_expr_in(call: &Expr, declared: &[String]) -> bool {
-    let awaited = match &call.kind {
-        ExprKind::Await(inner) => inner.as_ref(),
-        _ => call,
-    };
+    let awaited = wait_receiver(call);
     if let ExprKind::Call { callee, .. } = &awaited.kind {
         if declared.iter().any(|name| name == &callee.name) {
             return false;
@@ -397,13 +402,29 @@ fn checked_guard(expr: &Expr) -> Option<bool> {
         return None;
     };
     if matches!(op, BinOp::And | BinOp::Or) {
-        let left = checked_guard(lhs)?;
-        let right = checked_guard(rhs)?;
-        return Some(if *op == BinOp::And {
-            left && right
-        } else {
-            left || right
-        });
+        let left = checked_guard(lhs);
+        let right = checked_guard(rhs);
+        return match op {
+            BinOp::And => {
+                if left == Some(false) || right == Some(false) {
+                    Some(false)
+                } else if left == Some(true) && right == Some(true) {
+                    Some(true)
+                } else {
+                    None
+                }
+            }
+            BinOp::Or => {
+                if left == Some(true) || right == Some(true) {
+                    Some(true)
+                } else if left == Some(false) && right == Some(false) {
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
     }
     let ExprKind::StrLit(track) = &rhs.kind else {
         return None;
@@ -6020,6 +6041,7 @@ pub(crate) fn handler_check_fn(
             channels: &h.channel_calls,
             span: h.span,
             allow_outbound: true,
+            owner_ordinal: Some(handler_index),
         },
     )
 }
@@ -6047,6 +6069,7 @@ pub(crate) fn watch_check_fn(
             channels: &[],
             span: row.span,
             allow_outbound: false,
+            owner_ordinal: None,
         },
     )
     .ok_or_else(|| {
@@ -6065,6 +6088,7 @@ struct Behavior<'a> {
     channels: &'a [ComponentChannelCall],
     span: Span,
     allow_outbound: bool,
+    owner_ordinal: Option<usize>,
 }
 
 fn strip_store_call_markers(stmts: &mut Vec<Stmt>, seq: &mut usize) {
@@ -6274,7 +6298,7 @@ fn behavior_check_fn(
         allow_focus: has_focus,
         allow_navigation: has_navigation,
         emit_send_as_call: package_lists,
-        owner_ordinal: Some(handler_index),
+        owner_ordinal: behavior.owner_ordinal,
         ..Default::default()
     };
     if has_outbound {
@@ -7200,13 +7224,9 @@ fn hook_stmts_lower(
                     )]);
                 }
                 // PLAN-1273：调用本单元声明的 `fn`（含丢弃返回值的语句位
-                // 调用与其 `.await` 拼写）放行；被局部量/形参/字段遮蔽的名字不算。
-                let declared_fn_call = match &value.kind {
+                // 调用与其 `.wait` 拼写）放行；被局部量/形参/字段遮蔽的名字不算。
+                let declared_fn_call = match &wait_receiver(value).kind {
                     ExprKind::Call { callee, .. } => Some(callee.name.as_str()),
-                    ExprKind::Await(inner) => match &inner.kind {
-                        ExprKind::Call { callee, .. } => Some(callee.name.as_str()),
-                        _ => None,
-                    },
                     _ => None,
                 }
                 .is_some_and(|name| {
@@ -8854,6 +8874,7 @@ fn hidden_name_conflict(items: &[Item]) -> Option<Diagnostic> {
             Item::Store(s) => Some(&s.name),
             Item::Task(t) => Some(&t.name),
             Item::Node(n) => Some(&n.name),
+            Item::ExternType(et) => Some(&et.name),
             Item::UseRs(_) => None,
             Item::UsePy(_) => None,
         };

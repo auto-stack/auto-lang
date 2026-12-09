@@ -1243,7 +1243,10 @@ impl ClosureFacts for ModuleScanFacts {
                                     hir::TypeUse::Ref(tid)
                                         if matches!(
                                             module.types.get(tid.0 as usize).map(|t| &t.kind),
-                                            Some(hir::TypeKind::Object { .. })
+                                            Some(
+                                                hir::TypeKind::Object { .. }
+                                                | hir::TypeKind::ExternHandle { .. }
+                                            )
                                         )
                                 )
                         }
@@ -3289,7 +3292,8 @@ fn hir_record_reaches_resource(m: &hir::Module, root: hir::TypeId) -> bool {
             | Some(hir::TypeKind::Variant { .. })
             | Some(hir::TypeKind::Closure(_))
             | Some(hir::TypeKind::Function(_))
-            | Some(hir::TypeKind::Object { .. }) => return true,
+            | Some(hir::TypeKind::Object { .. })
+            | Some(hir::TypeKind::ExternHandle { .. }) => return true,
             Some(hir::TypeKind::Record(shape)) => {
                 for f in &shape.fields {
                     match f.ty {
@@ -3655,6 +3659,12 @@ fn collections_type_idx_of(
                     let e = collections_type_idx_of(elem, m, out, memo, visiting)?;
                     Ok(out.intern_type(MirType::Object { elem: e }))
                 }
+                hir::TypeKind::ExternHandle { name } => {
+                    Ok(out.intern_type(MirType::ExternHandle(ExternHandleRef {
+                        owner_module: m.id_text.clone(),
+                        name: name.clone(),
+                    })))
+                }
                 other => Err(AdapterError::uns(
                     "lower.type-use",
                     format!("type kind {:?} is outside the av.collections/1 source surface", other),
@@ -3797,6 +3807,12 @@ fn owned_type_idx_of(
                 hir::TypeKind::Object { elem } => {
                     let e = owned_type_idx_of(elem, m, out, memo, visiting)?;
                     Ok(out.intern_type(MirType::Object { elem: e }))
+                }
+                hir::TypeKind::ExternHandle { name } => {
+                    Ok(out.intern_type(MirType::ExternHandle(ExternHandleRef {
+                        owner_module: m.id_text.clone(),
+                        name: name.clone(),
+                    })))
                 }
                 // PLAN-117（round-26）：collections 域事件文档的 List 类型表
                 // 条目（view-data 初值 `[]` 物化 = List(Dyn)；与 collections
@@ -4248,7 +4264,8 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
                     | Some(hir::TypeKind::Variant { .. })
                     | Some(hir::TypeKind::Closure(_))
                     | Some(hir::TypeKind::Function(_))
-                    | Some(hir::TypeKind::Object { .. }) => true,
+                    | Some(hir::TypeKind::Object { .. })
+                    | Some(hir::TypeKind::ExternHandle { .. }) => true,
                     // PLAN-1035 (F34): a record owns when its field closure
                     // reaches a resource leaf (the Str-only walk missed
                     // List/Variant/closure carriers — a List-only record
@@ -4931,7 +4948,9 @@ k 0
                 | MirInstr::CallClosure { .. }
                 | MirInstr::ListGet { .. }
                 | MirInstr::ListPlace { .. }
+                | MirInstr::ObjectGet { .. }
                 | MirInstr::ForeignCall { .. }
+                | MirInstr::PlatformCall { .. }
                 | MirInstr::HttpCall { .. }
                 | MirInstr::SchedAwait { .. }
         );
@@ -5818,15 +5837,25 @@ k 0
                                 };
                                 *dest = slot;
                             }
+                            let ensure_text_view = |this: &mut Self, slot: SlotId| -> Result<SlotId, AdapterError> {
+                                let ty_idx = this.slot_ty_all(slot);
+                                if matches!(this.out.types.get(ty_idx as usize), Some(MirType::Str)) {
+                                    this.owned_text_view(slot, sp)
+                                } else {
+                                    Ok(slot)
+                                }
+                            };
                             let dst = self.temp_ty(ty)?;
                             let instr = match ordered.as_slice() {
                                 [Some(text), Some(pattern), Some(start)]
                                     if symbol == "__ace_text_find" =>
                                 {
+                                    let text = ensure_text_view(self, *text)?;
+                                    let pattern = ensure_text_view(self, *pattern)?;
                                     MirInstr::StrFind {
                                         dst,
-                                        text: *text,
-                                        pattern: *pattern,
+                                        text,
+                                        pattern,
                                         start: *start,
                                     }
                                 }
@@ -5836,13 +5865,16 @@ k 0
                                         "__ace_text_trim" | "__ace_text_trim_len"
                                     ) =>
                                 {
-                                    MirInstr::StrTrim { dst, view: *view }
+                                    let view = ensure_text_view(self, *view)?;
+                                    MirInstr::StrTrim { dst, view }
                                 }
                                 [Some(view)] if symbol == "__ace_text_upper" => {
-                                    MirInstr::StrUpper { dst, view: *view }
+                                    let view = ensure_text_view(self, *view)?;
+                                    MirInstr::StrUpper { dst, view }
                                 }
                                 [Some(view)] if symbol == "__ace_text_lower" => {
-                                    MirInstr::StrLower { dst, view: *view }
+                                    let view = ensure_text_view(self, *view)?;
+                                    MirInstr::StrLower { dst, view }
                                 }
                                 _ => {
                                     return Err(AdapterError::inv(
@@ -5951,7 +5983,15 @@ k 0
                             }
                         }
                         callbacks.sort_by_key(|(lane, _)| *lane);
-                        let dst = self.temp_ty(ty)?;
+                        let dst = if matches!(
+                            self.body.exprs[eid.0 as usize].ty,
+                            hir::TypeUse::Builtin(hir::BuiltinType::Unit)
+                        ) {
+                            let u = self.out.intern_type(MirType::Unit);
+                            self.temp_ty(u)?
+                        } else {
+                            self.temp_ty(ty)?
+                        };
                         // PLAN-939: a Rec Mut/Out lane's shadow commit lands
                         // in the BORROW TEMP's storage (the emitter's V-04
                         // success continuation). Propagate the mutated temp

@@ -105,6 +105,7 @@ impl<'a> Parser<'a> {
 
         // Prefix
         let lhs = match self.kind() {
+            TokenKind::Await => return Err(self.retired_await_error()),
             // if expression
             TokenKind::If => self.if_expr()?,
             // unary
@@ -302,6 +303,59 @@ impl<'a> Parser<'a> {
         self.expr_pratt_with_left(lhs, min_power)
     }
 
+    fn next_token_kind(&mut self) -> AutoResult<TokenKind> {
+        let token = self.lexer.next()?;
+        let kind = token.kind;
+        self.lexer.push_token(token);
+        Ok(kind)
+    }
+
+    fn wait_postfix(&mut self, receiver: Expr) -> AutoResult<Expr> {
+        if matches!(
+            receiver,
+            Expr::Int(_)
+                | Expr::Uint(_)
+                | Expr::I8(_)
+                | Expr::U8(_)
+                | Expr::I64(_)
+                | Expr::U64(_)
+                | Expr::Byte(_)
+                | Expr::Float(..)
+                | Expr::Double(..)
+                | Expr::Bool(_)
+                | Expr::Char(_)
+                | Expr::Str(_)
+                | Expr::CStr(_)
+                | Expr::Nil
+                | Expr::Null
+        ) {
+            return Err(SyntaxError::Generic {
+                message: "`.wait` requires a Future".into(),
+                span: pos_to_span(self.cur.pos),
+            }
+            .into());
+        }
+
+        let field = Name::from("wait");
+        if crate::infer::expr::contextual_field_type(&mut self.infer_ctx, &receiver, &field)
+            .is_some()
+        {
+            return Ok(Expr::Dot(Box::new(receiver), field));
+        }
+        Ok(Expr::Await {
+            expr: Box::new(receiver),
+            property: true,
+        })
+    }
+
+    fn retired_await_error(&self) -> AutoError {
+        SyntaxError::Generic {
+            message: "use `future.wait` to wait for a Future".to_string(),
+            span: pos_to_span(self.cur.pos),
+        }
+        .into()
+    }
+
     /// Parse a path expression (identifier with optional member access)
     /// Used for hold expressions to parse paths like `obj.field.subfield`
     /// Stops before keywords like 'as', 'in', etc.
@@ -365,7 +419,8 @@ impl<'a> Parser<'a> {
         while self.is_kind(TokenKind::Dot) {
             // Plan 162: Check for .as(Type) / .to(Type) — peek at next token
             let next_is_as_or_to = if let Ok(tok) = self.lexer.next() {
-                let is_special = matches!(tok.kind, TokenKind::As | TokenKind::To);
+                let is_special = matches!(tok.kind, TokenKind::As | TokenKind::To | TokenKind::Await)
+                    || (tok.kind == TokenKind::Ident && tok.text.as_str() == "wait");
                 self.lexer.push_token(tok);
                 is_special
             } else {
@@ -974,14 +1029,21 @@ impl<'a> Parser<'a> {
                 }
                 _ => {
                     // Regular infix operators need rhs
-                    // Plan 124: Special case for Dot operator - check for .await before parsing rhs
-                    if matches!(op, Op::Dot) && self.is_kind(TokenKind::Await) {
-                        // .await suffix - consume the 'await' token
-                        self.next();
-                        lhs = Expr::Await {
-                            expr: Box::new(lhs),
-                        };
-                        continue;
+                    if matches!(op, Op::Dot) {
+                        if self.is_kind(TokenKind::Await) {
+                            return Err(self.retired_await_error());
+                        }
+                        if self.is_kind(TokenKind::Ident)
+                            && self.cur.text.as_str() == "wait"
+                            && !matches!(
+                                self.next_token_kind()?,
+                                TokenKind::LParen | TokenKind::Asn
+                            )
+                        {
+                            lhs = self.wait_postfix(lhs)?;
+                            self.next();
+                            continue;
+                        }
                     }
                     // Plan 126: .go postfix operator - spawn background task
                     if matches!(op, Op::Dot) && self.is_kind(TokenKind::Go) {
@@ -1074,6 +1136,12 @@ impl<'a> Parser<'a> {
                     self.in_dot_rhs = saved_dot_rhs;
                     let rhs = rhs_res?;
                     match op {
+                        Op::Asn => {
+                            if let Expr::Ident(name) = &lhs {
+                                self.infer_ctx.retain_known_object_fields(name, &rhs);
+                            }
+                            lhs = Expr::Bina(Box::new(lhs), op, Box::new(rhs));
+                        }
                         Op::Range => {
                             lhs = Expr::Range(Range {
                                 start: Box::new(lhs),

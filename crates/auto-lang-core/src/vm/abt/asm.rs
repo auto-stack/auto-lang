@@ -201,7 +201,7 @@ fn instruction_size(instr: &AbtInstruction) -> usize {
         | OpCode::RECV
         | OpCode::TRY_RECV
         | OpCode::TASK_LOOP
-        | OpCode::AWAIT_FUTURE
+        | OpCode::AWAIT_FUTURE | OpCode::WAIT_PROPERTY
         | OpCode::POLL_FUTURE
         | OpCode::CONSTRUCT_INSTANCE
         | OpCode::CREATE_LIST_INT
@@ -379,7 +379,7 @@ fn emit_operands(
         | OpCode::CREATE_SOME | OpCode::CREATE_ERR
         | OpCode::CREATE_RANGE | OpCode::CREATE_RANGE_EQ
         | OpCode::CHAN_NEW | OpCode::RECV | OpCode::TRY_RECV
-        | OpCode::TASK_LOOP | OpCode::AWAIT_FUTURE | OpCode::POLL_FUTURE
+        | OpCode::TASK_LOOP | OpCode::AWAIT_FUTURE | OpCode::WAIT_PROPERTY | OpCode::POLL_FUTURE
         | OpCode::CONSTRUCT_INSTANCE
         | OpCode::CREATE_LIST_INT | OpCode::CREATE_LIST_STR | OpCode::CREATE_LIST_BOOL
         | OpCode::CREATE_LIST_INT_INLINE | OpCode::CREATE_LIST_STR_INLINE

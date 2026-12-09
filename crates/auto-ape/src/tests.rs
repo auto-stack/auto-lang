@@ -4055,3 +4055,766 @@ fn process_task_problem_matcher_parsing_and_bounds() {
         .collect();
     assert_eq!(parse_task_problems("rustc", &flood).len(), MAX_DIAGNOSTICS);
 }
+
+#[test]
+fn editor_syntax_v2_viewport_carry_state_and_negative_controls() {
+    use crate::editor_view::{
+        validate_viewport_syntax_response, ViewportSyntaxRequest, ViewportSyntaxResponse,
+        ViewportSyntaxRules, MAX_VIEWPORT_BYTES,
+    };
+    use crate::{Category, Error, Token};
+
+    let rules = ViewportSyntaxRules::parse(
+        br#"{
+            "words": [{"word": "fn", "category": "keyword"}],
+            "line_comments": ["//"],
+            "block_comment": {"start": "/*", "end": "*/"},
+            "string_delimiters": ["\""],
+            "highlight_numbers": true
+        }"#,
+    )
+    .unwrap();
+
+    // Slice 1 opens a block comment without closing it -> next_state = Some("block_comment").
+    let req1 = ViewportSyntaxRequest {
+        document_revision: 7,
+        language: "auto".into(),
+        start_line: 0,
+        text: "fn a() /* unclosed\n".into(),
+        carry_state: None,
+    };
+    let resp1 = rules.highlight_viewport(&req1).unwrap();
+    assert_eq!(resp1.next_state.as_deref(), Some("block_comment"));
+    assert_eq!(resp1.tokens.len(), 2);
+    assert_eq!(resp1.tokens[0].category, Category::Keyword);
+    assert_eq!(resp1.tokens[1].category, Category::Comment);
+
+    // Slice 2 continues block comment from carry_state, closes it, then highlights number 42.
+    let req2 = ViewportSyntaxRequest {
+        document_revision: 7,
+        language: "auto".into(),
+        start_line: 1,
+        text: "still comment */ 42\n".into(),
+        carry_state: resp1.next_state.clone(),
+    };
+    let resp2 = rules.highlight_viewport(&req2).unwrap();
+    assert_eq!(resp2.next_state, None);
+    assert_eq!(resp2.tokens[0].category, Category::Comment);
+    assert_eq!(resp2.tokens[1].category, Category::Number);
+
+    // Negative controls: stale revision, out-of-bounds/non-UTF-8 token, oversized slice.
+    let stale = ViewportSyntaxResponse {
+        document_revision: 6,
+        start_line: 1,
+        tokens: vec![],
+        next_state: None,
+    };
+    assert!(matches!(
+        validate_viewport_syntax_response(&req2, &stale),
+        Err(Error::Conflict(_))
+    ));
+
+    let multibyte_req = ViewportSyntaxRequest {
+        document_revision: 7,
+        language: "auto".into(),
+        start_line: 0,
+        text: "你好".into(),
+        carry_state: None,
+    };
+    let bad_utf8 = ViewportSyntaxResponse {
+        document_revision: 7,
+        start_line: 0,
+        tokens: vec![Token {
+            start: 0,
+            end: 1,
+            category: Category::Keyword,
+        }],
+        next_state: None,
+    };
+    assert!(matches!(
+        validate_viewport_syntax_response(&multibyte_req, &bad_utf8),
+        Err(Error::Result)
+    ));
+
+    let oversized = ViewportSyntaxRequest {
+        document_revision: 7,
+        language: "auto".into(),
+        start_line: 0,
+        text: "a".repeat(MAX_VIEWPORT_BYTES + 1),
+        carry_state: None,
+    };
+    assert!(matches!(
+        rules.highlight_viewport(&oversized),
+        Err(Error::Budget(_))
+    ));
+}
+
+#[test]
+fn editor_folding_v1_strategies_and_negative_controls() {
+    use crate::editor_view::{
+        validate_folding_response, FoldingKind, FoldingRange, FoldingRequest, FoldingResponse,
+        FoldingRules, MAX_FOLDING_RANGES,
+    };
+    use crate::Error;
+
+    let rules = FoldingRules::parse(
+        br##"[
+            {"strategy": "marker_pair", "start_prefix": "// #region", "end_prefix": "// #endregion", "kind": "region", "collapsed_text": "..."},
+            {"strategy": "delimiter_pair", "open": "{", "close": "}", "kind": "block"},
+            {"strategy": "indent_block", "min_indent_step": 2, "ignore_blank_lines": true, "comment_prefixes": ["#"], "kind": "block"}
+        ]"##,
+    )
+    .unwrap();
+
+    let req = FoldingRequest {
+        document_revision: 3,
+        language: "auto".into(),
+        start_line: 0,
+        total_lines: 7,
+        text: "// #region demo\nfn main() {\n  let x = 1\n}\n// #endregion\n".into(),
+    };
+    let resp = rules.fold(&req).unwrap();
+    assert!(resp.ranges.iter().any(|r| r.start_line == 0 && r.end_line == 4 && r.kind == FoldingKind::Region));
+    assert!(resp.ranges.iter().any(|r| r.start_line == 1 && r.end_line == 3 && r.kind == FoldingKind::Block));
+
+    // Indent block only
+    let indent_rules = FoldingRules::parse(
+        br#"[{"strategy": "indent_block", "min_indent_step": 2, "kind": "block"}]"#,
+    )
+    .unwrap();
+    let indent_req = FoldingRequest {
+        document_revision: 1,
+        language: "python".into(),
+        start_line: 0,
+        total_lines: 4,
+        text: "def f():\n  a = 1\n  b = 2\nreturn\n".into(),
+    };
+    let indent_resp = indent_rules.fold(&indent_req).unwrap();
+    assert_eq!(indent_resp.ranges.len(), 1);
+    assert_eq!(indent_resp.ranges[0].start_line, 0);
+    assert_eq!(indent_resp.ranges[0].end_line, 2);
+
+    // Negative controls: start >= end, out of bounds, unsorted/duplicate, too many ranges.
+    let bad_order = FoldingResponse {
+        document_revision: 3,
+        ranges: vec![
+            FoldingRange { start_line: 2, end_line: 3, kind: FoldingKind::Block, collapsed_text: None },
+            FoldingRange { start_line: 2, end_line: 4, kind: FoldingKind::Block, collapsed_text: None },
+        ],
+    };
+    assert!(matches!(validate_folding_response(&req, &bad_order), Err(Error::Result)));
+
+    let inverted = FoldingResponse {
+        document_revision: 3,
+        ranges: vec![FoldingRange { start_line: 3, end_line: 3, kind: FoldingKind::Block, collapsed_text: None }],
+    };
+    assert!(matches!(validate_folding_response(&req, &inverted), Err(Error::Result)));
+
+    let flood = FoldingResponse {
+        document_revision: 3,
+        ranges: (0..=MAX_FOLDING_RANGES)
+            .map(|i| FoldingRange { start_line: i, end_line: i + 1, kind: FoldingKind::Block, collapsed_text: None })
+            .collect(),
+    };
+    assert!(matches!(validate_folding_response(&req, &flood), Err(Error::Budget(_))));
+}
+
+#[test]
+fn editor_decoration_v1_validation_and_negative_controls() {
+    use crate::editor_view::{
+        validate_decoration_response, DecorationItem, DecorationKind, DecorationRequest,
+        DecorationResponse, DecorationRules, DecorationTone, MAX_DECORATIONS,
+    };
+    use crate::Error;
+
+    let rules = DecorationRules::parse(
+        br#"[
+            {"needle": "TODO", "kind": "gutter_badge", "text": "TODO", "tone": "warning", "hover": "Pending item", "action_id": "open_todo"},
+            {"needle": "let x", "match_prefix_only": true, "kind": "inlay_hint", "text": ": int", "tone": "muted"}
+        ]"#,
+    )
+    .unwrap();
+
+    let req = DecorationRequest {
+        document_revision: 9,
+        language: "auto".into(),
+        file_path: Some("src/main.at".into()),
+        start_line: 10,
+        end_line: 12,
+        text: "  let x = 1\n// TODO fix\n".into(),
+    };
+    let resp = rules.decorate(&req).unwrap();
+    assert_eq!(resp.items.len(), 2);
+    assert_eq!(resp.items[0].line, 10);
+    assert_eq!(resp.items[0].kind, DecorationKind::InlayHint);
+    assert_eq!(resp.items[0].col_byte, Some(7));
+    assert_eq!(resp.items[1].line, 11);
+    assert_eq!(resp.items[1].kind, DecorationKind::GutterBadge);
+
+    // Negative controls: unsafe markup, non-UTF-8 col_byte, out-of-viewport line, oversized count.
+    assert!(matches!(
+        DecorationRules::parse(br#"[{"needle":"x","kind":"line_end","text":"<script>alert(1)</script>","tone":"info"}]"#),
+        Err(Error::Resource(_))
+    ));
+
+    let utf8_req = DecorationRequest {
+        document_revision: 9,
+        language: "auto".into(),
+        file_path: None,
+        start_line: 0,
+        end_line: 1,
+        text: "你好".into(),
+    };
+    let bad_col = DecorationResponse {
+        document_revision: 9,
+        items: vec![DecorationItem {
+            line: 0,
+            col_byte: Some(1),
+            kind: DecorationKind::InlayHint,
+            text: "x".into(),
+            tone: DecorationTone::Info,
+            hover: None,
+            action_id: None,
+        }],
+    };
+    assert!(matches!(validate_decoration_response(&utf8_req, &bad_col), Err(Error::Result)));
+
+    let out_of_range = DecorationResponse {
+        document_revision: 9,
+        items: vec![DecorationItem {
+            line: 12,
+            col_byte: None,
+            kind: DecorationKind::LineEnd,
+            text: "blame".into(),
+            tone: DecorationTone::Muted,
+            hover: None,
+            action_id: None,
+        }],
+    };
+    assert!(matches!(validate_decoration_response(&req, &out_of_range), Err(Error::Result)));
+
+    let flood = DecorationResponse {
+        document_revision: 9,
+        items: vec![
+            DecorationItem {
+                line: 10,
+                col_byte: None,
+                kind: DecorationKind::LineEnd,
+                text: "a".into(),
+                tone: DecorationTone::Muted,
+                hover: None,
+                action_id: None,
+            };
+            MAX_DECORATIONS + 1
+        ],
+    };
+    assert!(matches!(validate_decoration_response(&req, &flood), Err(Error::Budget(_))));
+}
+
+#[test]
+fn editor_view_apepkg_and_dev_templates_roundtrip() {
+    use crate::{Command, ExtensionRegistry, PackageStore};
+    use tempfile::TempDir;
+    let dir = TempDir::new().unwrap();
+    for (name, tpl) in [
+        ("v2", crate::DevTemplate::SyntaxV2),
+        ("fold", crate::DevTemplate::Folding),
+        ("decor", crate::DevTemplate::Decoration),
+    ] {
+        let proj = dir.path().join(name);
+        crate::init_plugin_project(&proj, &format!("acme.{name}"), tpl).unwrap();
+        let report = crate::test_plugin_project(&proj).unwrap();
+        assert!(report.manifest_ok);
+        assert!(report.permission_guard_ok);
+        assert!(report.utf8_budget_ok);
+        assert!(report.apepkg_roundtrip_ok);
+
+        let apkg = dir.path().join(format!("{name}.apepkg"));
+        crate::store::pack_apepkg(&proj.join("pac.at"), &proj.join("payload"), &apkg).unwrap();
+        let store = PackageStore::for_host(dir.path().join(format!("store_{name}")), "autoedit").unwrap();
+        let cat = store
+            .apply_with(0, Command::Install(&apkg), |pkg, _| {
+                ExtensionRegistry::autoedit_default().verify_package("autoedit", pkg)
+            })
+            .unwrap();
+        assert_eq!(cat.summaries().len(), 1);
+    }
+
+    // Multi-contribution pack with editor.decoration/v1 + process.task/v1 must be admitted together.
+    let multi = dir.path().join("multi");
+    std::fs::create_dir_all(&multi).unwrap();
+    std::fs::write(multi.join("decor.json"), br#"[{"needle":"TODO","kind":"gutter_badge","text":"TODO","tone":"warning"}]"#).unwrap();
+    std::fs::write(multi.join("tasks.json"), br#"[{"id":"auto.check","title":"Check","command":"auto"}]"#).unwrap();
+    let pac = multi.join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.auto-dev"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["process.task"]
+  contributes: [
+    { id: "decor", point: "editor.decoration/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "decor.json" },
+    { id: "tasks", point: "process.task/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "tasks.json" }
+  ]
+}"#,
+    )
+    .unwrap();
+    let multi_apkg = dir.path().join("multi.apepkg");
+    crate::store::pack_apepkg(&pac, &multi, &multi_apkg).unwrap();
+    let pkg = crate::store::inspect_apepkg(&multi_apkg).unwrap();
+    ExtensionRegistry::autoedit_default()
+        .verify_package("autoedit", &pkg)
+        .unwrap();
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn editor_view_abc_execution_cancel_and_permission_gate() {
+    use crate::av::compile_text_str_abc;
+    use crate::editor_view::{
+        DecorationProvider, DecorationRequest, FoldingProvider, FoldingRequest,
+        ViewportSyntaxProvider, ViewportSyntaxRequest,
+    };
+    use crate::{Category, Error, ExtensionRegistry, Payload};
+    use std::sync::atomic::AtomicBool;
+    use tempfile::TempDir;
+
+    let syn_src = br#"fn main(input str) str {
+        return "{\"document_revision\":4,\"start_line\":0,\"tokens\":[{\"start\":0,\"end\":2,\"category\":\"keyword\"}],\"next_state\":null}"
+    }"#;
+    let syn_abc = compile_text_str_abc(syn_src).unwrap();
+    let syn_prov = ViewportSyntaxProvider::prepare(Payload::Abc, &syn_abc).unwrap();
+    let syn_req = ViewportSyntaxRequest {
+        document_revision: 4,
+        language: "auto".into(),
+        start_line: 0,
+        text: "fn a()".into(),
+        carry_state: None,
+    };
+    let syn_resp = syn_prov
+        .highlight_viewport_with_cancel(&syn_req, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(syn_resp.tokens.len(), 1);
+    assert_eq!(syn_resp.tokens[0].category, Category::Keyword);
+
+    // Pre-cancelled flag aborts cleanly.
+    assert!(matches!(
+        syn_prov.highlight_viewport_with_cancel(&syn_req, &AtomicBool::new(true)),
+        Err(Error::Cancelled)
+    ));
+
+    // Infinite loop hits AV step/wall budget.
+    let loop_src = br#"fn main(input str) str {
+        while true {}
+        return "{}"
+    }"#;
+    let loop_abc = compile_text_str_abc(loop_src).unwrap();
+    let loop_prov = ViewportSyntaxProvider::prepare(Payload::Abc, &loop_abc).unwrap();
+    assert!(matches!(
+        loop_prov.highlight_viewport_with_cancel(&syn_req, &AtomicBool::new(false)),
+        Err(Error::Budget(_))
+    ));
+
+    // Folding ABC provider.
+    let fold_src = br#"fn main(input str) str {
+        return "{\"document_revision\":2,\"ranges\":[{\"start_line\":0,\"end_line\":2,\"kind\":\"block\"}]}"
+    }"#;
+    let fold_abc = compile_text_str_abc(fold_src).unwrap();
+    let fold_prov = FoldingProvider::prepare(Payload::Abc, &fold_abc).unwrap();
+    let fold_req = FoldingRequest {
+        document_revision: 2,
+        language: "auto".into(),
+        start_line: 0,
+        total_lines: 4,
+        text: "fn a() {\n  let x = 1\n}\n".into(),
+    };
+    let fold_resp = fold_prov
+        .fold_with_cancel(&fold_req, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(fold_resp.ranges.len(), 1);
+
+    // Decoration ABC provider.
+    let dec_src = br#"fn main(input str) str {
+        return "{\"document_revision\":5,\"items\":[{\"line\":0,\"kind\":\"line_end\",\"text\":\"Alice, 2d\",\"tone\":\"muted\"}]}"
+    }"#;
+    let dec_abc = compile_text_str_abc(dec_src).unwrap();
+    let dec_prov = DecorationProvider::prepare(Payload::Abc, &dec_abc).unwrap();
+    let dec_req = DecorationRequest {
+        document_revision: 5,
+        language: "auto".into(),
+        file_path: Some("src/a.at".into()),
+        start_line: 0,
+        end_line: 1,
+        text: "let x = 1\n".into(),
+    };
+    let dec_resp = dec_prov
+        .decorate_with_cancel(&dec_req, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(dec_resp.items[0].text, "Alice, 2d");
+
+    // Missing code.abc permission on Abc contribution must be rejected.
+    let dir = TempDir::new().unwrap();
+    let pkg_dir = dir.path().join("no_perm");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::write(pkg_dir.join("dec.abc"), &dec_abc).unwrap();
+    let pac = pkg_dir.join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.no-abc-perm"
+  version: "1.0.0"
+  host: "autoedit"
+  contributes: [{ id: "dec", point: "editor.decoration/v1", language: "auto", suffixes: [".at"], payload: "abc", file: "dec.abc" }]
+}"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("no_perm.apepkg");
+    crate::store::pack_apepkg(&pac, &pkg_dir, &apkg).unwrap();
+    let pkg = crate::store::inspect_apepkg(&apkg).unwrap();
+    assert!(matches!(
+        ExtensionRegistry::autoedit_default().verify_package("autoedit", &pkg),
+        Err(Error::Permission(_))
+    ));
+}
+
+#[test]
+fn lsp_utf16_coords_symbols_locations_and_formatting_validation() {
+    use crate::lsp::{
+        byte_offset_to_lsp_pos, lsp_pos_to_byte_offset, lsp_text_edits_to_action_batch,
+        parse_lsp_document_symbols, parse_lsp_locations, path_to_file_uri,
+        project_lsp_symbols_to_outline, LspPosition, MAX_LSP_SYMBOL_DEPTH,
+    };
+    use crate::Error;
+    use std::path::Path;
+
+    let text = "fn 你好() {\r\n    let x = \"😀\";\r\n}\r\n";
+    let emoji_line = 1u32;
+    // "    let x = \"" is 13 UTF-16 code units; "😀" is 2 UTF-16 code units (4 UTF-8 bytes).
+    let before_emoji = lsp_pos_to_byte_offset(text, LspPosition { line: emoji_line, character: 13 }).unwrap();
+    assert_eq!(&text[before_emoji..before_emoji + 4], "😀");
+    let after_emoji = lsp_pos_to_byte_offset(text, LspPosition { line: emoji_line, character: 15 }).unwrap();
+    assert_eq!(&text[after_emoji..after_emoji + 2], "\";");
+    // Splitting surrogate pair at character 14 must return None.
+    assert!(lsp_pos_to_byte_offset(text, LspPosition { line: emoji_line, character: 14 }).is_none());
+    assert_eq!(
+        byte_offset_to_lsp_pos(text, after_emoji),
+        Some(LspPosition { line: emoji_line, character: 15 })
+    );
+    assert!(path_to_file_uri(Path::new("C:\\repo\\main.at")).starts_with("file:///C:/repo/main.at"));
+
+    // Hierarchical DocumentSymbol[] + Outline projection
+    let syms_json = serde_json::json!([
+        {
+            "name": "你好",
+            "kind": 12,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 2, "character": 1 } },
+            "selectionRange": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 5 } },
+            "children": [
+                {
+                    "name": "x",
+                    "kind": 13,
+                    "range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 17 } },
+                    "selectionRange": { "start": { "line": 1, "character": 8 }, "end": { "line": 1, "character": 9 } }
+                }
+            ]
+        }
+    ]);
+    let syms = parse_lsp_document_symbols(&syms_json).unwrap();
+    assert_eq!(syms.len(), 1);
+    assert_eq!(syms[0].children.len(), 1);
+    let outline = project_lsp_symbols_to_outline(text, &syms);
+    assert_eq!(outline.len(), 2);
+    assert_eq!(outline[0].title, "你好");
+    assert_eq!(outline[0].level, 1);
+    assert_eq!(outline[1].title, "x");
+    assert_eq!(outline[1].level, 2);
+
+    // Depth negative control
+    let mut deep = serde_json::json!({
+        "name": "leaf",
+        "kind": 12,
+        "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }
+    });
+    for _ in 0..=MAX_LSP_SYMBOL_DEPTH {
+        deep = serde_json::json!({
+            "name": "node",
+            "kind": 12,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } },
+            "children": [deep]
+        });
+    }
+    assert!(matches!(
+        parse_lsp_document_symbols(&serde_json::json!([deep])),
+        Err(Error::Budget(_))
+    ));
+
+    // LocationLink[] + Formatting TextEdit[] validation
+    let locs = parse_lsp_locations(&serde_json::json!([
+        {
+            "targetUri": "file:///C:/repo/main.at",
+            "targetRange": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 2 } },
+            "targetSelectionRange": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 5 } }
+        }
+    ]))
+    .unwrap();
+    assert_eq!(locs.len(), 1);
+    assert_eq!(locs[0].range.start.character, 3);
+
+    let batch = lsp_text_edits_to_action_batch(
+        text,
+        5,
+        &serde_json::json!([
+            { "range": { "start": { "line": 1, "character": 8 }, "end": { "line": 1, "character": 9 } }, "newText": "y" }
+        ]),
+    )
+    .unwrap();
+    assert_eq!(batch.base_revision, 5);
+    assert_eq!(batch.edits.len(), 1);
+    assert_eq!(batch.edits[0].new_text, "y");
+
+    // Overlapping edits must be rejected.
+    let overlap = lsp_text_edits_to_action_batch(
+        text,
+        5,
+        &serde_json::json!([
+            { "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 5 } }, "newText": "a" },
+            { "range": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 6 } }, "newText": "b" }
+        ]),
+    );
+    assert!(matches!(overlap, Err(Error::Result)));
+}
+
+#[test]
+fn lsp_session_manager_deep_bridge_and_revoke_reap() {
+    use crate::lsp::{LspPosition, LspServerSpec, LspSessionManager, CAP_PROCESS_LSP};
+    use crate::{Command, ExtensionRegistry, PackageStore};
+    use std::collections::BTreeSet;
+    use tempfile::TempDir;
+
+    let dir = TempDir::new().unwrap();
+    let mock_py = dir.path().join("mock_lsp.py");
+    std::fs::write(
+        &mock_py,
+        r#"import json, sys
+
+def read_msg():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        s = line.decode("utf-8").strip()
+        if not s:
+            break
+        if ":" in s:
+            k, v = s.split(":", 1)
+            headers[k.strip().lower()] = v.strip()
+    n = int(headers.get("content-length", "0"))
+    body = sys.stdin.buffer.read(n)
+    return json.loads(body.decode("utf-8"))
+
+def send_msg(obj):
+    raw = json.dumps(obj).encode("utf-8")
+    sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw)
+    sys.stdout.buffer.flush()
+
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get("method")
+    mid = msg.get("id")
+    if method == "initialize":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": {"capabilities": {"documentSymbolProvider": True}}})
+    elif method == "textDocument/documentSymbol":
+        send_msg({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": msg["params"]["textDocument"]["uri"], "diagnostics": []}})
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"name": "main", "kind": 12, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 2, "character": 1}}, "selectionRange": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}}}]})
+    elif method == "textDocument/definition":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"uri": msg["params"]["textDocument"]["uri"], "range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}}}]})
+    elif method == "textDocument/references":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"uri": msg["params"]["textDocument"]["uri"], "range": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 6}}}]})
+    elif method == "textDocument/formatting":
+        send_msg({"jsonrpc": "2.0", "id": mid, "result": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 2}}, "newText": "fn"}]})
+"#,
+    )
+    .unwrap();
+
+    let pkg_dir = dir.path().join("lsp_pkg");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let spec = LspServerSpec {
+        id: "acme.lsp".into(),
+        language: "auto".into(),
+        command: "python".into(),
+        args: vec!["-u".into(), "mock_lsp.py".into()],
+        binary_sha256: None,
+        initialization_options: None,
+    };
+    std::fs::write(pkg_dir.join("lsp.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+    let pac = pkg_dir.join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.lsp-pack"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["process.lsp"]
+  contributes: [{ id: "lsp", point: "language.lsp/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "lsp.json" }]
+}"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("acme.lsp-pack.apepkg");
+    crate::store::pack_apepkg(&pac, &pkg_dir, &apkg).unwrap();
+
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            ExtensionRegistry::autoedit_default().verify_package("autoedit", pkg)
+        })
+        .unwrap();
+
+    let mut mgr = LspSessionManager::new();
+    let mut granted = BTreeSet::new();
+    granted.insert(CAP_PROCESS_LSP.to_string());
+    let gen = cat.summaries()[0].generation;
+    let key = LspSessionManager::session_key("acme.lsp-pack", "auto", dir.path());
+
+    mgr.ensure_session(
+        "acme.lsp-pack",
+        gen,
+        &spec,
+        &granted,
+        Some(&["python"]),
+        None,
+        dir.path(),
+    )
+    .unwrap();
+    assert_eq!(mgr.active_count(), 1);
+
+    let doc_text = "fn main() {\n  main()\n}\n";
+    let uri = "file:///C:/repo/main.at";
+    mgr.sync_document(&key, uri, "auto", 1, doc_text).unwrap();
+    mgr.notify_save(&key, uri, Some(doc_text)).unwrap();
+
+    let proc = mgr.get_mut(&key).unwrap();
+    let syms = proc.document_symbols(uri).unwrap();
+    assert_eq!(syms.len(), 1);
+    assert_eq!(syms[0].name, "main");
+    let defs = proc.definition(uri, LspPosition { line: 1, character: 2 }).unwrap();
+    assert_eq!(defs.len(), 1);
+    let refs = proc.references(uri, LspPosition { line: 0, character: 3 }, false).unwrap();
+    assert_eq!(refs.len(), 1);
+    let fmt = proc.formatting(uri, 4, true, doc_text, 1).unwrap();
+    assert_eq!(fmt.edits.len(), 1);
+
+    // Revoking package kills and removes the LSP child session.
+    let revoked = store.apply(cat.revision(), Command::Revoke("acme.lsp-pack")).unwrap();
+    let reaped = mgr.reconcile_catalog(&revoked);
+    assert_eq!(reaped, vec![key]);
+    assert_eq!(mgr.active_count(), 0);
+}
+
+#[test]
+fn document_event_dispatcher_hooks_debounce_and_stale_fence() {
+    use crate::abi::{DocumentEvent, DocumentEventDispatcher, DocumentEventKind};
+    use crate::pkg::validate_activation_event;
+    use crate::{Command, ExtensionRegistry, PackageStore};
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    validate_activation_event("on_did_save:.at").unwrap();
+    validate_activation_event("on_did_change:auto").unwrap();
+    validate_activation_event("on_did_open:*").unwrap();
+    validate_activation_event("on_did_close:.rs").unwrap();
+    assert!(validate_activation_event("on_did_save:../bad").is_err());
+
+    let dir = TempDir::new().unwrap();
+    let pkg_dir = dir.path().join("hook_pkg");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::write(pkg_dir.join("cmds.json"), br#"[{"id":"fmt.save","title":"Format on Save"}]"#).unwrap();
+    let pac = pkg_dir.join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.save-hook"
+  version: "1.0.0"
+  host: "autoedit"
+  activation_events: ["on_did_save:.at", "on_did_change:auto"]
+  contributes: [{ id: "cmd", point: "editor.command/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "cmds.json" }]
+}"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("acme.save-hook.apepkg");
+    crate::store::pack_apepkg(&pac, &pkg_dir, &apkg).unwrap();
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            ExtensionRegistry::autoedit_default().verify_package("autoedit", pkg)
+        })
+        .unwrap();
+
+    let mut dispatcher = DocumentEventDispatcher::with_debounce(Duration::from_secs(60));
+    let c1 = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidChange,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 2,
+            text_bytes: 10,
+        },
+    );
+    assert_eq!(c1.dispatched_plugins, vec!["acme.save-hook"]);
+    assert!(!c1.stale_skipped && !c1.debounced);
+
+    // Older or equal revision -> stale_skipped
+    let stale = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidChange,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 2,
+            text_bytes: 10,
+        },
+    );
+    assert!(stale.stale_skipped);
+    assert!(stale.dispatched_plugins.is_empty());
+
+    // Higher revision within 60s window -> debounced
+    let debounced = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidChange,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 3,
+            text_bytes: 12,
+        },
+    );
+    assert!(debounced.debounced);
+    assert!(debounced.dispatched_plugins.is_empty());
+
+    // DidSave is never debounced
+    let saved = dispatcher.dispatch(
+        &cat,
+        &DocumentEvent {
+            kind: DocumentEventKind::DidSave,
+            uri: "file:///a.at".into(),
+            language: "auto".into(),
+            suffix: ".at".into(),
+            revision: 3,
+            text_bytes: 12,
+        },
+    );
+    assert_eq!(saved.dispatched_plugins, vec!["acme.save-hook"]);
+}
+
+

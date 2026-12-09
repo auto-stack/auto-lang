@@ -2,3 +2,5 @@
 pub spec fn avc_io_mkdir(path str) int
 pub spec fn avc_io_rmdir(path str) int
 pub spec fn avc_io_is_dir(path str) bool
+// PLAN-1302 T-02: Directory entry count (excluding '.' and '..').
+pub spec fn avc_io_dir_count(path str) int

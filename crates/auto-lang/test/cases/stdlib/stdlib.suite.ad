@@ -1,18 +1,26 @@
-# PLAN-1286 / PLAN-1287 — ACE Stdlib Universal Cross-Backend AutoDown Corpus
+# PLAN-1286 / PLAN-1288 / PLAN-1292 — ACE Stdlib Universal Cross-Backend AutoDown Corpus
 ```test-suite
 suite { schema: "autolang.suite/2", id: "ace-stdlib-universal", include: [
   "pure/smoke.case.ad",
-  "pure/core_math_text.case.ad",
-  "pure/collections_algo.case.ad",
-  "pure/encoding_formats.case.ad",
-  "pure/crypto_net_wire.case.ad",
-  "pure/mcu_embedded.case.ad",
-  "pure/devtools_observability.case.ad",
+  "pure/core_primitives.case.ad",
+  "pure/core_containers.case.ad",
+  "pure/text_terminal.case.ad",
+  "pure/collections_iter.case.ad",
+  "pure/numerics_math.case.ad",
+  "pure/formats_structured.case.ad",
+  "pure/formats_archive.case.ad",
+  "pure/cli_runtime.case.ad",
+  "pure/crypto_core.case.ad",
+  "pure/net_protocols.case.ad",
+  "pure/auth_db_obs.case.ad",
+  "pure/mcu_protocols.case.ad",
   "sys/fs_file_path.case.ad",
   "sys/env_time_rand_info.case.ad",
   "sys/process_signal_tty.case.ad",
   "sys/concurrency_thread_atomic.case.ad",
   "sys/net_http_dns_udp_ipc_dl.case.ad",
   "sys/core_a2x.case.ad",
+  "sys/file_fs_a2x.case.ad",
+  "sys/negative_grants.case.ad",
 ] }
 ```

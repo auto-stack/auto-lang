@@ -20,7 +20,7 @@ widget App {
 
     on {
         .Init -> {
-            .current = ws_load_current().await
+            .current = ws_load_current().wait
         }
     }
 

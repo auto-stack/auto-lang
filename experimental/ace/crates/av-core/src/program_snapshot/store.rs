@@ -137,8 +137,7 @@ impl ProgramSnapshot {
         if !self.initialized()
             || self.host_inputs.contains(&layout.cell)
             || !self
-                .globals
-                .get(layout.cell as usize)
+                .global_at(layout.cell as usize)
                 .is_some_and(|global| {
                     global.mutable && global.name == layout.name && global.ty == layout.model
                 })

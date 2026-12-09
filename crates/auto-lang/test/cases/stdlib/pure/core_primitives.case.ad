@@ -1,0 +1,55 @@
+# Wave 14-A Domain 1: Core Primitives (`list`, `math`, `text`, `char`, `conv`, `hash`, `bytes`)
+
+## Case: pure-core-primitives
+id: "ace.stdlib.pure.core_primitives"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.list.sum
+use std.math.square
+use std.text.equal
+use std.text.byte_len
+use std.char.is_digit
+use std.char.is_alpha_ascii
+use std.conv.from_int
+use std.conv.to_int
+use std.hash.codepoint_hash
+use std.bytes.to_hex
+use std.bytes.to_base64
+
+fn main() int {
+    var xs = List<int>.new()
+    xs.push(10)
+    xs.push(20)
+    xs.push(12)
+    if (sum(xs) != 42) { return 1 }
+    if (square(9) != 81) { return 2 }
+    if (!equal("ace", "ace") || equal("ace", "bad")) { return 3 }
+    if (byte_len("auto") != 4) { return 4 }
+    if (!is_digit('7') || is_digit('x')) { return 5 }
+    if (!is_alpha_ascii('Z') || is_alpha_ascii('9')) { return 6 }
+    if (from_int(123) != "123") { return 7 }
+    let bad = to_int("not_num")
+    is bad {
+        Some(_v) -> { return 8 }
+        None -> {}
+    }
+    let z i64 = 0
+    if (codepoint_hash("abc") == z) { return 9 }
+    if (to_hex("ab") != "6162") { return 10 }
+    if (to_base64("auto") != "YXV0bw==") { return 11 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["list", "math", "text", "char", "conv", "hash", "bytes"]

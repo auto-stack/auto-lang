@@ -128,11 +128,11 @@ fn ordinary_source_child_effective_versions_941() {
     }
     if let Some(path) = std::env::var_os("AUTO_PLAN_941_CT_CHILD_OBSERVATIONS") {
         let path = std::path::PathBuf::from(path);
-        let scope = (std::env::var_os("AUTO_PLAN_941_SCOPE_ROOT")
+        let scope_raw = std::env::var_os("AUTO_PLAN_941_SCOPE_ROOT")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::Path::new("D:/autostack/plan-artifacts/plan-941").to_path_buf()))
-            .canonicalize()
-            .unwrap();
+            .unwrap_or_else(|| std::env::temp_dir().join("ace-test-scratch").join("plan-941"));
+        std::fs::create_dir_all(&scope_raw).unwrap();
+        let scope = scope_raw.canonicalize().unwrap();
         assert!(path
             .parent()
             .unwrap()

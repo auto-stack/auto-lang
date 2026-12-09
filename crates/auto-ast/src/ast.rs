@@ -400,10 +400,11 @@ pub enum Expr {
         body: Body,
         return_type: Option<Type>, // Type inference will fill this
     },
-    /// Await expression: expr.await
-    /// Unwraps Future<T> to T
+    /// Future completion through `expr.wait`, or a legacy explicit await.
     Await {
         expr: Box<Expr>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        property: bool,
     },
     /// Plan 126: Go expression: expr.go
     /// Spawns async block to background worker pool
@@ -541,7 +542,10 @@ impl fmt::Display for Expr {
                 }
                 write!(f, ")")
             }
-            Expr::Await { expr } => write!(f, "({}.await)", expr),
+            Expr::Await { expr, property } => {
+                let member = if *property { "wait" } else { "await" };
+                write!(f, "({expr}.{member})")
+            }
             // Plan 126: .go postfix operator for spawning background tasks
             Expr::Go { expr } => write!(f, "({}.go)", expr),
             // Plan 321: yield expression
@@ -1092,7 +1096,7 @@ impl ToNode for Expr {
                 }
                 node
             }
-            Expr::Await { expr } => {
+            Expr::Await { expr, .. } => {
                 let mut node = AutoNode::new("await");
                 node.add_kid(expr.to_node());
                 node

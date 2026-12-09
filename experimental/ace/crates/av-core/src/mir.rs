@@ -131,6 +131,8 @@ pub enum MirType {
     Object {
         elem: TypeIdx,
     },
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle (`extern type`).
+    ExternHandle(ExternHandleRef),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -151,6 +153,13 @@ pub struct RecordTypeRef {
     pub owner_module: String,
     pub name: String,
     pub fields: Vec<MirFieldDef>,
+}
+
+/// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle identity (`extern type`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ExternHandleRef {
+    pub owner_module: String,
+    pub name: String,
 }
 
 /// PLAN-822: element type reference of a `List<T>` type.
@@ -1080,7 +1089,9 @@ impl MirBlock {
             | MirInstr::CallClosure { dst, .. }
             | MirInstr::ListGet { dst, .. }
             | MirInstr::ListPlace { dst, .. }
+            | MirInstr::ObjectGet { dst, .. }
             | MirInstr::ForeignCall { dst, .. }
+            | MirInstr::PlatformCall { dst, .. }
             | MirInstr::HttpCall { dst, .. }
             | MirInstr::SchedAwait { dst, .. } => Some(*dst),
             _ => None,
@@ -1408,7 +1419,8 @@ impl MirModule {
             | MirType::Closure(_)
             | MirType::Dyn
             | MirType::Nil
-            | MirType::Object { .. } => None,
+            | MirType::Object { .. }
+            | MirType::ExternHandle(_) => None,
         }
     }
 
@@ -1623,6 +1635,7 @@ impl MirModule {
                 // one inline element type index (like List/Place).
                 MirType::Nil => 0,
                 MirType::Object { .. } => 0,
+                MirType::ExternHandle(eh) => eh.owner_module.len() + eh.name.len() + STR * 2,
                 MirType::Variant(v) => {
                     v.owner_module.len()
                         + v.name.len()

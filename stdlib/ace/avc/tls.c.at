@@ -1,0 +1,162 @@
+// PLAN-1301: AV/C TLS C-FFI provider fragment backed by `ace_tls_stream_provider` via stdlib-native.
+// --- HEADER ---
+// auto-ffi-c fn avc_tls_abi_version form=pure ret=i32
+int avc_tls_abi_version(const uint8_t* data, uint64_t len);
+int __avc_tls_abi_version_impl(const uint8_t* data, uint64_t len);
+// auto-ffi-c fn avc_tls_connect form=pure ret=i32
+int avc_tls_connect(const uint8_t* data, uint64_t len, int32_t deadline_ms);
+int __avc_tls_connect_impl(const uint8_t* data, uint64_t len, int32_t deadline_ms);
+// auto-ffi-c fn avc_tls_write form=pure ret=i32
+int avc_tls_write(const uint8_t* data, uint64_t len, int32_t sid);
+int __avc_tls_write_impl(const uint8_t* data, uint64_t len, int32_t sid);
+// auto-ffi-c fn avc_tls_read_len form=pure ret=i32
+int avc_tls_read_len(const uint8_t* data, uint64_t len, int32_t sid);
+int __avc_tls_read_len_impl(const uint8_t* data, uint64_t len, int32_t sid);
+// auto-ffi-c fn avc_tls_read_byte form=pure ret=i32
+int avc_tls_read_byte(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_tls_read_byte_impl(const uint8_t* data, uint64_t len, int32_t idx);
+// auto-ffi-c fn avc_tls_close form=pure ret=i32
+int avc_tls_close(const uint8_t* data, uint64_t len, int32_t sid);
+int __avc_tls_close_impl(const uint8_t* data, uint64_t len, int32_t sid);
+
+// --- IMPL ---
+typedef uint32_t (*avc_tls_abi_fn)(void);
+typedef int32_t (*avc_tls_conn_fn)(const uint8_t*, size_t, uint16_t, const uint8_t*, size_t, int32_t);
+typedef int32_t (*avc_tls_write_fn)(int32_t, const uint8_t*, size_t, int32_t);
+typedef int32_t (*avc_tls_read_fn)(int32_t, uint8_t*, size_t, int32_t);
+typedef int32_t (*avc_tls_close_fn)(int32_t);
+
+static int g_avc_tls_loaded = 0;
+static int g_avc_tls_err = -99;
+static avc_tls_abi_fn g_avc_tls_abi = NULL;
+static avc_tls_conn_fn g_avc_tls_conn = NULL;
+static avc_tls_write_fn g_avc_tls_write = NULL;
+static avc_tls_read_fn g_avc_tls_read = NULL;
+static avc_tls_close_fn g_avc_tls_close = NULL;
+
+static uint8_t g_avc_tls_buf[4096];
+static int32_t g_avc_tls_buf_len = 0;
+
+static int avc_tls_ensure(void) {
+    if (g_avc_tls_loaded) return (g_avc_tls_conn != NULL) ? 0 : g_avc_tls_err;
+    g_avc_tls_loaded = 1;
+#ifdef _WIN32
+    HMODULE h = NULL;
+    char ov[2048];
+    DWORD ov_n = GetEnvironmentVariableA("AUTO_STDLIB_NATIVE_DIR", ov, sizeof(ov));
+    if (ov_n > 0 && ov_n < sizeof(ov)) {
+        char cand[2560];
+        snprintf(cand, sizeof(cand), "%s\\ace_tls_stream_provider.dll", ov);
+        h = LoadLibraryA(cand);
+        if (!h) {
+            snprintf(cand, sizeof(cand), "%s\\stdlib-native\\x86_64-pc-windows-msvc\\ace_tls_stream_provider.dll", ov);
+            h = LoadLibraryA(cand);
+        }
+        if (!h) { g_avc_tls_err = -8; return -8; }
+    } else {
+        char leg[2048];
+        DWORD leg_n = GetEnvironmentVariableA("AUTO_ACE_TLS_PROVIDER", leg, sizeof(leg));
+        if (leg_n > 0 && leg_n < sizeof(leg)) {
+            h = LoadLibraryA(leg);
+            if (!h) { g_avc_tls_err = -8; return -8; }
+        } else {
+            char exe[2048];
+            DWORD en = GetModuleFileNameA(NULL, exe, sizeof(exe));
+            if (en > 0 && en < sizeof(exe)) {
+                char* sl = strrchr(exe, '\\');
+                if (sl) {
+                    *sl = '\0';
+                    char mf[2560];
+                    snprintf(mf, sizeof(mf), "%s\\stdlib-native.manifest.json", exe);
+                    if (GetFileAttributesA(mf) != INVALID_FILE_ATTRIBUTES) {
+                        char cand[2560];
+                        snprintf(cand, sizeof(cand), "%s\\ace_tls_stream_provider.dll", exe);
+                        h = LoadLibraryA(cand);
+                    }
+                    if (!h) {
+                        snprintf(mf, sizeof(mf), "%s\\stdlib-native\\x86_64-pc-windows-msvc\\manifest.json", exe);
+                        if (GetFileAttributesA(mf) != INVALID_FILE_ATTRIBUTES) {
+                            char cand[2560];
+                            snprintf(cand, sizeof(cand), "%s\\stdlib-native\\x86_64-pc-windows-msvc\\ace_tls_stream_provider.dll", exe);
+                            h = LoadLibraryA(cand);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!h) { g_avc_tls_err = -99; return -99; }
+    g_avc_tls_abi = (avc_tls_abi_fn)GetProcAddress(h, "ace_tls_abi_version");
+    if (!g_avc_tls_abi || g_avc_tls_abi() != 1) { g_avc_tls_err = -8; return -8; }
+    g_avc_tls_conn = (avc_tls_conn_fn)GetProcAddress(h, "ace_tls_connect");
+    g_avc_tls_write = (avc_tls_write_fn)GetProcAddress(h, "ace_tls_write");
+    g_avc_tls_read = (avc_tls_read_fn)GetProcAddress(h, "ace_tls_read");
+    g_avc_tls_close = (avc_tls_close_fn)GetProcAddress(h, "ace_tls_close");
+    if (!g_avc_tls_conn || !g_avc_tls_write || !g_avc_tls_read || !g_avc_tls_close) {
+        g_avc_tls_conn = NULL;
+        g_avc_tls_err = -8;
+        return -8;
+    }
+    return 0;
+#else
+    (void)g_avc_tls_abi;
+    g_avc_tls_err = -99;
+    return -99;
+#endif
+}
+
+int __avc_tls_abi_version_impl(const uint8_t* data, uint64_t len) {
+    (void)data; (void)len;
+    int rc = avc_tls_ensure();
+    if (rc != 0) return rc;
+    return (int)g_avc_tls_abi();
+}
+
+int __avc_tls_connect_impl(const uint8_t* data, uint64_t len, int32_t deadline_ms) {
+    int rc = avc_tls_ensure();
+    if (rc != 0) return rc;
+    if (!data || len == 0) return -2;
+    uint64_t p1 = 0;
+    while (p1 < len && data[p1] != '\n') p1++;
+    if (p1 >= len || p1 == 0) return -2;
+    uint64_t p2 = p1 + 1;
+    while (p2 < len && data[p2] != '\n') p2++;
+    if (p2 <= p1 + 1) return -2;
+    int32_t port = 0;
+    for (uint64_t i = p1 + 1; i < p2; ++i) {
+        if (data[i] < '0' || data[i] > '9') return -2;
+        port = port * 10 + (data[i] - '0');
+    }
+    if (port <= 0 || port > 65535) return -2;
+    const uint8_t* trust = (p2 + 1 < len) ? (data + p2 + 1) : (const uint8_t*)"";
+    size_t trust_len = (p2 + 1 < len) ? (size_t)(len - (p2 + 1)) : 0;
+    return g_avc_tls_conn(data, (size_t)p1, (uint16_t)port, trust, trust_len, deadline_ms);
+}
+
+int __avc_tls_write_impl(const uint8_t* data, uint64_t len, int32_t sid) {
+    int rc = avc_tls_ensure();
+    if (rc != 0) return rc;
+    return g_avc_tls_write(sid, data, (size_t)len, 5000);
+}
+
+int __avc_tls_read_len_impl(const uint8_t* data, uint64_t len, int32_t sid) {
+    (void)data; (void)len;
+    int rc = avc_tls_ensure();
+    if (rc != 0) return rc;
+    int32_t n = g_avc_tls_read(sid, g_avc_tls_buf, sizeof(g_avc_tls_buf), 5000);
+    if (n >= 0) g_avc_tls_buf_len = n;
+    return n;
+}
+
+int __avc_tls_read_byte_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    (void)data; (void)len;
+    if (idx < 0 || idx >= g_avc_tls_buf_len) return -1;
+    return (int)g_avc_tls_buf[idx];
+}
+
+int __avc_tls_close_impl(const uint8_t* data, uint64_t len, int32_t sid) {
+    (void)data; (void)len;
+    int rc = avc_tls_ensure();
+    if (rc != 0) return rc;
+    return g_avc_tls_close(sid);
+}

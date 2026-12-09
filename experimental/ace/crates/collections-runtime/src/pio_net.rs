@@ -79,6 +79,7 @@ extern "system" {
     fn QueryPerformanceCounter(out: *mut i64) -> i32;
     fn QueryPerformanceFrequency(out: *mut i64) -> i32;
     fn GetEnvironmentVariableW(name: *const u16, buf: *mut u16, size: u32) -> u32;
+    fn GetModuleFileNameW(hmodule: isize, lp_filename: *mut u16, n_size: u32) -> u32;
     fn LoadLibraryW(lpLibFileName: *const u16) -> isize;
     fn GetProcAddress(hModule: isize, lpProcName: *const u8) -> *const core::ffi::c_void;
     fn CreateNamedPipeW(
@@ -700,9 +701,139 @@ struct NativeTlsFns {
     close: extern "C" fn(i32) -> i32,
 }
 
+static mut TLS_MOD_DONE: bool = false;
+static mut TLS_MOD_HANDLE: isize = 0;
+static mut TLS_MOD_ERR: i32 = -99;
+
 static mut TLS_INIT_DONE: bool = false;
 static mut TLS_FNS: Option<NativeTlsFns> = None;
 static mut TLS_INIT_ERR: i32 = -99;
+
+unsafe fn join_w16(dir: &[u16], suffix: &[u16], out: &mut [u16]) -> bool {
+    if dir.len() + 1 + suffix.len() + 1 > out.len() {
+        return false;
+    }
+    let mut pos = 0usize;
+    for &u in dir {
+        out[pos] = u;
+        pos += 1;
+    }
+    if pos > 0 && out[pos - 1] != b'\\' as u16 && out[pos - 1] != b'/' as u16 {
+        out[pos] = b'\\' as u16;
+        pos += 1;
+    }
+    for &u in suffix {
+        out[pos] = u;
+        pos += 1;
+    }
+    out[pos] = 0;
+    true
+}
+
+unsafe fn resolve_tls_dll_handle() -> Result<isize, i32> {
+    if TLS_MOD_DONE {
+        return if TLS_MOD_HANDLE != 0 {
+            Ok(TLS_MOD_HANDLE)
+        } else {
+            Err(TLS_MOD_ERR)
+        };
+    }
+    TLS_MOD_DONE = true;
+
+    const DLL_W16: [u16; 27] = [
+        b'a' as u16, b'c' as u16, b'e' as u16, b'_' as u16,
+        b't' as u16, b'l' as u16, b's' as u16, b'_' as u16,
+        b's' as u16, b't' as u16, b'r' as u16, b'e' as u16, b'a' as u16, b'm' as u16, b'_' as u16,
+        b'p' as u16, b'r' as u16, b'o' as u16, b'v' as u16, b'i' as u16, b'd' as u16, b'e' as u16, b'r' as u16,
+        b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16,
+    ];
+
+    // Reuse the path buffers across search tiers to keep the Debug stack
+    // frame below the Windows stack-probe threshold in this CRT-free runtime.
+    let mut path = [0u16; 520];
+    let mut candidate = [0u16; 640];
+
+    // Tier 1: App sibling (<exe_dir>\ace_tls_stream_provider.dll)
+    let exe_len = GetModuleFileNameW(0, path.as_mut_ptr(), path.len() as u32) as usize;
+    if exe_len > 0 && exe_len < path.len() {
+        let mut sep = None;
+        for i in (0..exe_len).rev() {
+            if path[i] == b'\\' as u16 || path[i] == b'/' as u16 {
+                sep = Some(i);
+                break;
+            }
+        }
+        if let Some(idx) = sep {
+            if join_w16(&path[..idx], &DLL_W16, &mut candidate[..600]) {
+                let h = LoadLibraryW(candidate.as_ptr());
+                if h != 0 {
+                    TLS_MOD_HANDLE = h;
+                    return Ok(h);
+                }
+            }
+        }
+    }
+
+    // Tier 2: AUTO_STDLIB_NATIVE_DIR (fail-closed when set)
+    const OVERRIDE_VAR: [u16; 23] = [
+        b'A' as u16, b'U' as u16, b'T' as u16, b'O' as u16, b'_' as u16,
+        b'S' as u16, b'T' as u16, b'D' as u16, b'L' as u16, b'I' as u16, b'B' as u16, b'_' as u16,
+        b'N' as u16, b'A' as u16, b'T' as u16, b'I' as u16, b'V' as u16, b'E' as u16, b'_' as u16,
+        b'D' as u16, b'I' as u16, b'R' as u16, 0,
+    ];
+    let ov_n =
+        GetEnvironmentVariableW(OVERRIDE_VAR.as_ptr(), path.as_mut_ptr(), path.len() as u32) as usize;
+    if ov_n > 0 && ov_n < path.len() {
+        if join_w16(&path[..ov_n], &DLL_W16, &mut candidate) {
+            let h = LoadLibraryW(candidate.as_ptr());
+            if h != 0 {
+                TLS_MOD_HANDLE = h;
+                return Ok(h);
+            }
+        }
+        const NESTED_PREFIX: [u16; 37] = [
+            b's' as u16, b't' as u16, b'd' as u16, b'l' as u16, b'i' as u16, b'b' as u16, b'-' as u16,
+            b'n' as u16, b'a' as u16, b't' as u16, b'i' as u16, b'v' as u16, b'e' as u16, b'\\' as u16,
+            b'x' as u16, b'8' as u16, b'6' as u16, b'_' as u16, b'6' as u16, b'4' as u16, b'-' as u16,
+            b'p' as u16, b'c' as u16, b'-' as u16, b'w' as u16, b'i' as u16, b'n' as u16, b'd' as u16,
+            b'o' as u16, b'w' as u16, b's' as u16, b'-' as u16, b'm' as u16, b's' as u16, b'v' as u16,
+            b'c' as u16, b'\\' as u16,
+        ];
+        let mut nested_suffix = [0u16; 64];
+        nested_suffix[..37].copy_from_slice(&NESTED_PREFIX);
+        nested_suffix[37..64].copy_from_slice(&DLL_W16);
+        if join_w16(&path[..ov_n], &nested_suffix, &mut candidate) {
+            let h = LoadLibraryW(candidate.as_ptr());
+            if h != 0 {
+                TLS_MOD_HANDLE = h;
+                return Ok(h);
+            }
+        }
+        TLS_MOD_ERR = OS_FAILED;
+        return Err(OS_FAILED);
+    }
+
+    // Tier 3: Legacy AUTO_ACE_TLS_PROVIDER
+    const VAR_NAME: [u16; 22] = [
+        b'A' as u16, b'U' as u16, b'T' as u16, b'O' as u16, b'_' as u16,
+        b'A' as u16, b'C' as u16, b'E' as u16, b'_' as u16,
+        b'T' as u16, b'L' as u16, b'S' as u16, b'_' as u16,
+        b'P' as u16, b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, b'R' as u16,
+        0,
+    ];
+    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path.as_mut_ptr(), path.len() as u32);
+    if n == 0 || n as usize >= path.len() {
+        TLS_MOD_ERR = -99;
+        return Err(-99);
+    }
+    let h = LoadLibraryW(path.as_ptr());
+    if h == 0 {
+        TLS_MOD_ERR = OS_FAILED;
+        return Err(OS_FAILED);
+    }
+    TLS_MOD_HANDLE = h;
+    Ok(h)
+}
 
 unsafe fn resolve_tls_provider() -> Result<NativeTlsFns, i32> {
     if TLS_INIT_DONE {
@@ -712,25 +843,13 @@ unsafe fn resolve_tls_provider() -> Result<NativeTlsFns, i32> {
         };
     }
     TLS_INIT_DONE = true;
-    // UTF-16 "AUTO_ACE_TLS_PROVIDER\0"
-    const VAR_NAME: [u16; 22] = [
-        b'A' as u16, b'U' as u16, b'T' as u16, b'O' as u16, b'_' as u16,
-        b'A' as u16, b'C' as u16, b'E' as u16, b'_' as u16,
-        b'T' as u16, b'L' as u16, b'S' as u16, b'_' as u16,
-        b'P' as u16, b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, b'R' as u16,
-        0,
-    ];
-    let mut path_w16 = [0u16; 520];
-    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path_w16.as_mut_ptr(), path_w16.len() as u32);
-    if n == 0 || n as usize >= path_w16.len() {
-        TLS_INIT_ERR = -99;
-        return Err(-99);
-    }
-    let h = LoadLibraryW(path_w16.as_ptr());
-    if h == 0 {
-        TLS_INIT_ERR = OS_FAILED;
-        return Err(OS_FAILED);
-    }
+    let h = match resolve_tls_dll_handle() {
+        Ok(h) => h,
+        Err(e) => {
+            TLS_INIT_ERR = e;
+            return Err(e);
+        }
+    };
     let p_conn = GetProcAddress(h, b"ace_tls_connect\0".as_ptr());
     let p_write = GetProcAddress(h, b"ace_tls_write\0".as_ptr());
     let p_read = GetProcAddress(h, b"ace_tls_read\0".as_ptr());
@@ -1710,26 +1829,10 @@ pub unsafe extern "system" fn mn_pio_net_tls_srv_open(
     if spec_ptr.is_null() || spec_len <= 0 || !(0..=65535).contains(&port) {
         return INVALID_VALUE;
     }
-    let mut env_buf = [0u16; 512];
-    let env_name: [u16; 21] = [
-        b'A' as u16, b'U' as u16, b'T' as u16, b'O' as u16, b'_' as u16, b'A' as u16, b'C' as u16,
-        b'E' as u16, b'_' as u16, b'T' as u16, b'L' as u16, b'S' as u16, b'_' as u16, b'P' as u16,
-        b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, 0,
-    ];
-    let _ = env_name;
-    let n = GetEnvironmentVariableW(
-        b"A\0U\0T\0O\0_\0A\0C\0E\0_\0T\0L\0S\0_\0P\0R\0O\0V\0I\0D\0E\0R\0\0\0".as_ptr()
-            as *const u16,
-        env_buf.as_mut_ptr(),
-        env_buf.len() as u32,
-    );
-    if n == 0 || n as usize >= env_buf.len() {
-        return -99;
-    }
-    let h = LoadLibraryW(env_buf.as_ptr());
-    if h == 0 {
-        return OS_FAILED;
-    }
+    let h = match resolve_tls_dll_handle() {
+        Ok(h) => h,
+        Err(e) => return e,
+    };
     let p = GetProcAddress(h, b"ace_tls_server_open\0".as_ptr());
     if p.is_null() {
         return -99;
@@ -1747,20 +1850,10 @@ pub unsafe extern "system" fn mn_pio_net_tls_srv_io(
     len: i32,
     timeout_ms: i32,
 ) -> i32 {
-    let mut env_buf = [0u16; 512];
-    let n = GetEnvironmentVariableW(
-        b"A\0U\0T\0O\0_\0A\0C\0E\0_\0T\0L\0S\0_\0P\0R\0O\0V\0I\0D\0E\0R\0\0\0".as_ptr()
-            as *const u16,
-        env_buf.as_mut_ptr(),
-        env_buf.len() as u32,
-    );
-    if n == 0 || n as usize >= env_buf.len() {
-        return -99;
-    }
-    let mod_h = LoadLibraryW(env_buf.as_ptr());
-    if mod_h == 0 {
-        return OS_FAILED;
-    }
+    let mod_h = match resolve_tls_dll_handle() {
+        Ok(h) => h,
+        Err(e) => return e,
+    };
     let p = GetProcAddress(mod_h, b"ace_tls_server_io\0".as_ptr());
     if p.is_null() {
         return -99;

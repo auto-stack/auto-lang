@@ -2193,6 +2193,55 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 PortParamSpec { ty: "int", direction: ParamDirection::View },
             ], "int", "Status"),
             mk("dl.close", "std.platform", "dl_close", vec![PortParamSpec { ty: "int", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.open", "std.platform", "sqlite_open", vec![PortParamSpec { ty: "str", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.close", "std.platform", "sqlite_close", vec![PortParamSpec { ty: "int", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.exec", "std.platform", "sqlite_exec", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "str", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.prepare", "std.platform", "sqlite_prepare", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "str", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.bind_int", "std.platform", "sqlite_bind_int", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.bind_text", "std.platform", "sqlite_bind_text", vec![
+                PortParamSpec { ty: "str", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.bind_null", "std.platform", "sqlite_bind_null", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.step", "std.platform", "sqlite_step", vec![PortParamSpec { ty: "int", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.column_count", "std.platform", "sqlite_column_count", vec![PortParamSpec { ty: "int", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.column_type", "std.platform", "sqlite_column_type", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.column_int", "std.platform", "sqlite_column_int", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.column_text_into", "std.platform", "sqlite_column_text_into", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
+            mk("sqlite.reset", "std.platform", "sqlite_reset", vec![PortParamSpec { ty: "int", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.finalize", "std.platform", "sqlite_finalize", vec![PortParamSpec { ty: "int", direction: ParamDirection::View }], "int", "Status"),
+            mk("sqlite.last_error_into", "std.platform", "sqlite_last_error_into", vec![
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+                PortParamSpec { ty: "int", direction: ParamDirection::View },
+            ], "int", "Status"),
             mk(
                 "console.say",
                 "std.io",

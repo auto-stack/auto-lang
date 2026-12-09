@@ -1334,7 +1334,7 @@ pub fn __a2r_view(owner: &'static str) -> usize {\n    __a2r_step();\n    __a2r_
             }
             Expr::Index(t, i) => Self::expr_has_yield(t) || Self::expr_has_yield(i),
             Expr::Array(elems) | Expr::Tuple(elems) => elems.iter().any(Self::expr_has_yield),
-            Expr::Await { expr: e } | Expr::Go { expr: e } => Self::expr_has_yield(e),
+            Expr::Await { expr: e, .. } | Expr::Go { expr: e } => Self::expr_has_yield(e),
             _ => false,
         }
     }

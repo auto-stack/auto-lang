@@ -105,11 +105,16 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             //     （`with expr as name { … }`，Python 上下文管理器）；
             //   - 只有 aggregates 移动（前值 ea0f50bc…→96383c1a…），其余
             //     13 面逐字节不变（本表逐行冻结，任何邻居漂移都会红）。
-            "21772e885fa316bcb974a44f9175c0efb3778bb1945d0afd9062aab9ba5423e7",
+            // PLAN-1307（2026-12-08）：`extern type <Name>` 语法前门（FFI-2B 句柄类型声明）
+            // 通过 `r-extern` 与 `extern-type-item` 加入 CST `program` 声明 alt 列表，
+            // 仅门控 `profiles: [aggregates, auto, auto-packages]`；只有 aggregates（与未
+            // 冻结的 auto/auto-packages）的 grammar id 移动（21772e88…→984f0c48…），
+            // 其余 13 个冻结面逐字节不变。
+            "984f0c487cd8fbdc4f6d76e1dbbbdb236ca33ef832c5bfda8d8dea8ab0afd794",
         ),
         (
             SourceProfile::Scheduler,
-            "a754245126086d250f19856e7779d4bc8dbe56a5a78ff8662f0b959df82902d9",
+            "6622a449576d7e8952807918dbf12089866da81961d3db02fc313682ed2abd71",
         ),
         // R65-5（2026-11-16）：**980 WEB #6i（`b043117b8`）的语法域扩**是本次身份
         // 变化的唯一原因，语义差如实记录（不是"把哈希替成当前值"）：
@@ -250,7 +255,9 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // age-package profile 规范化后字节不变）——
             // c94f79d2… → 本值；收尾当时 10 个非 AGE 邻居中仅 D-1190-05 已登记的
             // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
-            "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2",
+            // PLAN-156（8715f99dfb）为 AGE 的普通赋值和软关键字赋值加入可选分号。
+            // 此处冻结它与 PLAN-1299 的 .wait 规则合在一起编译得到的 AgeComponent。
+            "c176b55e3a3d33c501c5ad9bb0873e996440cdec08859035b1e0c95d79395ceb",
         ),
         (
             SourceProfile::AgeH0,
@@ -443,7 +450,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // `profiles: [age-package]`; 3077950b… → 本值。本波未动 age-component；其与冻结
         // 表的差来自上文 5a/5c/5d/5l 改共用规则时漏记，见 AgeComponent 条目的重基线注记
         //（上文 5c 注记"其余 profile 逐字节不变"据此更正）。
-        "2277fcd2d103963ffafcb9392afd1469dd90fb17a32758eb1dc3dadb39c476d7"
+        // PLAN-156 adds AGE assignment terminators and a package-only view call
+        // arm. This identity also includes the PLAN-1299 .wait rules.
+        "3df9b9b9208c5c69311fb292fa5d3a3e4a34ea4f9ba9afeffdd324034e010ed3"
     );
 }
 
@@ -454,6 +463,6 @@ fn p981_age_component_grammar_id_is_frozen() {
     // 与上表 AgeComponent 条目同值（PLAN-1216 2026-12-06 具名重基线，见该条注记）。
     assert_eq!(
         id_of(SourceProfile::AgeComponent),
-        "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2"
+        "c176b55e3a3d33c501c5ad9bb0873e996440cdec08859035b1e0c95d79395ceb"
     );
 }

@@ -49,6 +49,7 @@ fn resource_fn(
     error_codes: Option<Vec<(i32, &'static str)>>,
 ) -> FnFact {
     FnFact {
+        completion: None,
         symbol: symbol.into(),
         // The scalar form is inert for resource entries; the resource sig
         // is the single authoritative form.
@@ -68,6 +69,14 @@ fn resource_fn(
             atomic,
             noescape,
             typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         }),
     }
 }

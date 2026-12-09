@@ -23,6 +23,14 @@ fn make_decl(name: &str, symbol: &str, params: Vec<ResKind>, form: ResourceForm)
         atomic: false,
         noescape: true,
         typed_peer: false,
+        wide_scalars: false,
+        owned_bytes: false,
+        repr_c: false,
+        typed_handles: false,
+        structured_error: None,
+        general_callbacks: false,
+        typed_slices: false,
+        async_completion: false,
     };
     SourceDecl {
         name: name.to_string(),
@@ -34,6 +42,7 @@ fn make_decl(name: &str, symbol: &str, params: Vec<ResKind>, form: ResourceForm)
         physical_table_digest: "p1".to_string(),
         context_symbol: None,
         function: FnFact {
+            completion: None,
             symbol: symbol.to_string(),
             form: FnForm::Pure {
                 params: vec![],

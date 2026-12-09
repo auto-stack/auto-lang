@@ -235,6 +235,7 @@ dependencies = [
  "ace-native",
  "ace-semantics-contract",
  "ace-source-query",
+ "ace-stdlib-native",
  "auto-bindgen",
  "base64 0.22.1",
  "blake3",
@@ -283,6 +284,7 @@ dependencies = [
  "ace-semantics-contract",
  "ace-source-cte",
  "ace-source-query",
+ "ace-stdlib-native",
  "ace-syntax-core",
  "ace-syntax-grammar",
  "ace-syntax-runtime",
@@ -303,6 +305,7 @@ name = "ace-av-core"
 version = "0.1.0"
 dependencies = [
  "ace-foreign-contract",
+ "ace-stdlib-native",
  "serde_json",
 ]
 
@@ -565,6 +568,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ace-sqlite-provider"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+]
+
+[[package]]
 name = "ace-stdlib-conformance"
 version = "0.1.0"
 dependencies = [
@@ -578,6 +588,16 @@ dependencies = [
  "auto-lang-core",
  "auto-tool-execution",
  "serde_json",
+]
+
+[[package]]
+name = "ace-stdlib-native"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -920,6 +940,7 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

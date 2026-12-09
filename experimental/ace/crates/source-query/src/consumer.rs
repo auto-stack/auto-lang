@@ -253,6 +253,68 @@ pub fn compile_record_product(
     )
 }
 
+/// PLAN-1304 (`FFI-1B`): aggregates profile entry for foreign modules with
+/// wide scalars (`u32`/`i64`/`u64`/`f32`/`f64`/`char`/`unit`).
+pub fn compile_aggregates_product(
+    src: &str,
+    module_path: &str,
+    capabilities: &[String],
+    _package: &str,
+    _module: &str,
+    session: &mut crate::session::SourceQuerySession,
+) -> Result<ProductCompile, Vec<Diagnostic>> {
+    let program = ace_core::source::parse_program_with(src, SourceProfile::Aggregates)
+        .map_err(|d| vec![d])?;
+    let compiled = match session.foreign() {
+        Some(environment) => ace_core::source::compile_aggregates_source_with_foreign(
+            src,
+            module_path,
+            capabilities,
+            environment,
+        )?,
+        None => ace_core::source::compile_aggregates_source(src, module_path, capabilities)?,
+    };
+    Ok(ProductCompile {
+        compiled,
+        lane: CompileLane::Facts,
+        applied: Vec::new(),
+        supply: Default::default(),
+        instances: Vec::new(),
+        program,
+    })
+}
+
+/// PLAN-1309 (`FFI-3A`): Auto-profile foreign product entry enabling closures
+/// alongside wide scalars and foreign resources for native `AC` compilation.
+pub fn compile_auto_foreign_product(
+    src: &str,
+    module_path: &str,
+    capabilities: &[String],
+    _package: &str,
+    _module: &str,
+    session: &mut crate::session::SourceQuerySession,
+) -> Result<ProductCompile, Vec<Diagnostic>> {
+    let program = ace_core::source::parse_program_with(src, SourceProfile::Auto)
+        .map_err(|d| vec![d])?;
+    let compiled = match session.foreign() {
+        Some(environment) => ace_core::source::compile_language_source_with_foreign(
+            src,
+            module_path,
+            capabilities,
+            environment,
+        )?,
+        None => ace_core::source::compile_language_source(src, module_path, capabilities)?,
+    };
+    Ok(ProductCompile {
+        compiled,
+        lane: CompileLane::Facts,
+        applied: Vec::new(),
+        supply: Default::default(),
+        instances: Vec::new(),
+        program,
+    })
+}
+
 fn compile_profile_product(
     src: &str,
     module_path: &str,

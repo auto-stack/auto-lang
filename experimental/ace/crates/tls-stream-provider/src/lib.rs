@@ -116,6 +116,11 @@ fn classify_io_tls_error(err: &std::io::Error) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn ace_tls_abi_version() -> u32 {
+    1
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn ace_tls_connect(
     host_ptr: *const u8,
     host_len: usize,

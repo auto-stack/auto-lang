@@ -23,7 +23,7 @@
 | [PLAN-1090](../../plans/archive/1090-av-parity-tasks-async-and-actors.md) | 13 | 13 份原源码及其 stdout 预期已通过 AV。非 AV 参照保留原条件 |
 | [PLAN-1091](../../plans/archive/1091-av-parity-comptime-and-macros.md) | 0 | 待AVP-00核角色，未执行 |
 | [PLAN-1092](../../plans/1092-av-parity-attributes-and-metadata.md) | 0 | 待AVP-00核角色，未执行 |
-| [PLAN-1093](../../plans/1093-av-parity-foreign-language-surface.md) | 70 | 待AVP-00核角色，未执行 |
+| [PLAN-1093](../../plans/archive/1093-av-parity-foreign-language-surface.md) | 70 | 70 条旧 VM 义务保留为阶段 #ignore；普通 AV 的 5 条检查通过（见归档收据） |
 | [PLAN-1094](../../plans/1094-av-parity-script-and-python-protocols.md) | 7 | 待AVP-00核角色，未执行 |
 | [PLAN-1095](../../plans/1095-av-parity-ordinary-project-composition.md) | 129 | 待AVP-00核角色，未执行 |
 | [PLAN-1096](../../plans/1096-av-parity-full-language-certification.md) | 0 | 待AVP-00核角色，未执行 |

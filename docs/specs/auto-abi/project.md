@@ -115,3 +115,8 @@ P90≤2000ms；计时和原资源、正确性约束详见 [conformance-cache.md]
   臂=D-960-1 后继）；TP=S07/S05/S06 原宽形态；797 原公开形态逐条有位。
   真实残余见 KNOWN-DEBT D-939-CE-1/D-939-AX-1/D-939-PERF-1——不冒通用
   FFI/M1 通过。
+
+## 2026-12-08 增量：ACE FFI 能力差距审计与补全路线
+
+- 截至 `PLAN-1301` / `PLAN-1302`，`use.c` / `use.rs` 在语言 ABI 层面仍停留在早期 F0 固定 `ForeignCallable` 枚举（缺通用多参数、缺拥有权 `str`/`Bytes` 返回、缺 `i64`/`u64`/`f32`/`f64`/`void`、`repr(C)` struct/enum、RAII 句柄、零注释导入等）。
+- 十项语言能力缺口现状审计见 [ACE FFI 语言能力差距审计](ffi-capability-gap-audit.md)；后续三阶段（`FFI-1` ～ `FFI-3`）演进规划见 [ACE FFI 能力补全路线图](../../design/strategy/ace-ffi-completion-roadmap.md)。

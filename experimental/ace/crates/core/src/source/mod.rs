@@ -45,6 +45,8 @@ pub mod field_manifest;
 pub mod fstr;
 /// PLAN-1080：普通 Auto 面无类型签名补全遍（parse 与 resolve 之间）。
 pub(crate) mod infer;
+/// Phase 2 (`SP2-B`): Tier A module declaration skeleton scanner & incremental index.
+pub mod item_tree;
 pub mod json_encode_synth;
 pub mod map_synth;
 #[cfg(any(test, feature = "legacy-syntax-oracle"))]
@@ -79,6 +81,11 @@ pub use config_document::{
     ConfigFor, ConfigIf, ConfigLine, ConfigNode, ConfigNodeId, ConfigPair, ConfigPairValue,
     ConfigVar, InjectValue, CONFIG_DOCUMENT_DOMAIN, CONFIG_DOCUMENT_ENTRY_NAME,
     CONFIG_DOCUMENT_HIDDEN_PREFIX, CONFIG_DOCUMENT_VALUE_SCHEMA,
+};
+pub use item_tree::{
+    scan_module_item_tree, stub_untouched_handlers, BodySlice, ContentHash, ExportEntry,
+    ExportKind, HandlerSkeleton, IncrementalPackageIndex, LocalSpan, ModuleItemTree,
+    ModuleUpdateDiff, NegativeDep,
 };
 pub use parser::{parse_program, parse_program_with};
 // PLAN-929（T-10）：旧手写 parser 面（整源/三片段/词法）退役为差分 oracle——

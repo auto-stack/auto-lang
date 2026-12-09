@@ -1253,7 +1253,7 @@ impl<'a> Parser<'a> {
             Meta::Store(ref store) => {
                 use crate::ast::Name;
                 let name_obj = Name::from(name);
-                self.infer_ctx.bind_var(name_obj, store.ty.clone());
+                self.infer_ctx.bind_store(name_obj, store);
             }
             // 函数声明 - 注册到 fn_registry 和 TypeStore
             Meta::Fn(ref fn_decl) => {

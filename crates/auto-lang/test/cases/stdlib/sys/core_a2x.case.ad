@@ -2,7 +2,7 @@
 id: ace.stdlib.sys.core_a2x
 
 ### Probe stdlib-multi
-backends: ["av", "a2r", "a2py"]
+backends: ["av", "ac", "a2r", "a2py"]
 profile: "sys"
 zero_os_dlls: false
 max_pe_bytes: none

@@ -14,6 +14,7 @@ import time
 
 from ace_linux_suite import (
     AV_WORKER_BINARY,
+    AV_WORKER_GNU_BINARY,
     CONFIG,
     LANGUAGE_PLAN,
     LANGUAGE_SCHEMA,
@@ -32,6 +33,8 @@ ACE = ROOT / 'experimental' / 'ace'
 NATIVE = ACE / 'crates' / 'native'
 LANGUAGE_SUITE = ROOT / 'crates' / 'auto-lang' / 'test' / 'cases' / 'language.suite.ad'
 ZIG_TARGET = 'x86_64-linux-musl'
+GNU_TARGET = 'x86_64-unknown-linux-gnu'
+GNU_ZIG_TARGET = 'x86_64-linux-gnu.2.38'
 LANGUAGE_RECIPES = {
     'ac-av/language-source-run-v1': 'av',
     'ac-av/collections-source-run-v1': 'av',
@@ -117,6 +120,173 @@ def cross_env(zig, work):
     return cc, env
 
 
+def cross_gnu_env(zig, work):
+    cc = work / 'zig-cc-gnu.cmd'
+    ar = work / 'zig-ar-gnu.cmd'
+    cc.write_text(f'@"{zig}" cc -target {GNU_ZIG_TARGET} %*\n', encoding='ascii')
+    ar.write_text(f'@"{zig}" ar %*\n', encoding='ascii')
+    env = {**os.environ, 'RUSTC_WRAPPER': '', 'RUSTC_WORKSPACE_WRAPPER': '',
+           'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER': str(cc),
+           'CC_x86_64_unknown_linux_gnu': str(cc), 'CFLAGS_x86_64_unknown_linux_gnu': '-fPIC',
+           'AR_x86_64_unknown_linux_gnu': str(ar), 'CRATE_CC_NO_DEFAULTS': '1',
+           'ZIG_GLOBAL_CACHE_DIR': str(work / 'zig-cache'),
+           'ZIG_LOCAL_CACHE_DIR': str(work / 'zig-local')}
+    for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS'):
+        env.pop(name, None)
+    return cc, env
+
+
+def _prepare_foreign_providers(output, prep, *, zig, providers):
+    _, gnu_env = cross_gnu_env(zig, prep.work)
+    av_worker_gnu = prep.cargo(
+        ['build', '--target', GNU_TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
+        AV_WORKER_BINARY, env=gnu_env,
+    )
+    shutil.copyfile(av_worker_gnu, output / AV_WORKER_GNU_BINARY)
+    check_elf(output / AV_WORKER_GNU_BINARY, static=False)
+
+    if 'py' in providers or 'f0_text' in providers or 'parity1093_c' in providers:
+        foreign_prep = prep.cargo(
+            ['build', '-p', 'ace-av', '--example', 'ace-linux-foreign-prep'],
+            'ace-linux-foreign-prep',
+        )
+        rustc_id = prep.checked(['rustc', '-Vv'])
+
+    if 'py' in providers:
+        pyo3_matches = sorted((Path.home() / '.cargo' / 'registry' / 'src').glob('*/pyo3-0.29*'))
+        if not pyo3_matches:
+            raise ValueError('cached pyo3-0.29* crate not found in ~/.cargo/registry/src')
+        crate_dir = prep.work / 'py-bridge-crate'
+        provider_root = output / 'providers' / 'py'
+        prep_json = json.loads(prep.checked([
+            foreign_prep,
+            '--provider', 'py',
+            '--crate-dir', crate_dir,
+            '--provider-root', provider_root,
+            '--rustc-identity', rustc_id,
+            '--pyo3-path', pyo3_matches[0],
+        ]))
+        cfg_path = prep.work / 'pyo3-linux-314.cfg'
+        cfg_path.write_text(
+            'implementation=CPython\nversion=3.14\nshared=true\nabi3=false\n'
+            'lib_name=python3.14\nsuppress_build_script_link_lines=true\n'
+            'pointer_width=64\nbuild_flags=\n',
+            encoding='ascii',
+        )
+        py_env = {
+            **gnu_env,
+            'PYO3_CONFIG_FILE': str(cfg_path),
+            'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS': '-C link-arg=-Wl,--allow-shlib-undefined',
+        }
+        prep.checked(
+            ['cargo', 'build', '--release', '--offline', '--target', GNU_TARGET,
+             '--manifest-path', crate_dir / 'Cargo.toml'],
+            cwd=crate_dir, env=py_env,
+        )
+        built_so = crate_dir / 'target' / GNU_TARGET / 'release' / 'libpy_bridge.so'
+        dest_so = provider_root / 'out' / 'libpy_bridge.so'
+        shutil.copyfile(built_so, dest_so)
+        check_elf(dest_so, static=False)
+        descriptor = {
+            'schema': 'plan1093.provider-descriptor/1',
+            'kind': 'rust',
+            'provider': 'py',
+            'dll': 'libpy_bridge.so',
+            'stamp': 'py-build-stamp.txt',
+            'source_b64': prep_json['source_b64'],
+            'rustc_identity': rustc_id,
+            'artifact_sha256': sha256(dest_so),
+        }
+        (provider_root / 'py.descriptor.json').write_text(
+            json.dumps(descriptor, indent=2) + '\n', encoding='utf-8'
+        )
+
+    if 'f0_text' in providers:
+        crate_dir = prep.work / 'f0-text-crate'
+        provider_root = output / 'providers' / 'f0_text'
+        prep_json = json.loads(prep.checked([
+            foreign_prep,
+            '--provider', 'f0_text',
+            '--crate-dir', crate_dir,
+            '--provider-root', provider_root,
+            '--rustc-identity', rustc_id,
+        ]))
+        prep.checked(
+            ['cargo', 'build', '--release', '--offline', '--target', GNU_TARGET,
+             '--manifest-path', crate_dir / 'Cargo.toml'],
+            cwd=crate_dir, env=gnu_env,
+        )
+        _, musl_env = cross_env(zig, prep.work)
+        musl_env = dict(musl_env)
+        musl_env['CARGO_PROFILE_RELEASE_PANIC'] = 'abort'
+        prep.checked(
+            ['cargo', 'build', '--release', '--offline', '--target', TARGET,
+             '--manifest-path', crate_dir / 'Cargo.toml'],
+            cwd=crate_dir, env=musl_env,
+        )
+        built_so = crate_dir / 'target' / GNU_TARGET / 'release' / 'libf0_text_provider.so'
+        dest_so = provider_root / 'out' / 'libf0_text_provider.so'
+        shutil.copyfile(built_so, dest_so)
+        check_elf(dest_so, static=False)
+        built_a = crate_dir / 'target' / TARGET / 'release' / 'libf0_text_provider.a'
+        dest_a = provider_root / 'out' / 'libf0_text_provider.a'
+        shutil.copyfile(built_a, dest_a)
+        descriptor = {
+            'schema': 'plan1093.provider-descriptor/1',
+            'kind': 'rust',
+            'provider': 'f0_text',
+            'dll': 'libf0_text_provider.so',
+            'lib': 'libf0_text_provider.a',
+            'stamp': 'f0-build-stamp.txt',
+            'source_b64': prep_json['source_b64'],
+            'rustc_identity': rustc_id,
+            'artifact_sha256': sha256(dest_so),
+        }
+        (provider_root / 'f0_text.descriptor.json').write_text(
+            json.dumps(descriptor, indent=2) + '\n', encoding='utf-8'
+        )
+
+    if 'parity1093_c' in providers:
+        provider_root = output / 'providers' / 'parity1093_c'
+        c_dir = ROOT / 'experimental' / 'ace' / 'crates' / 'foreign-contract' / 'c' / 'parity1093_c'
+        prep_json = json.loads(prep.checked([
+            foreign_prep,
+            '--provider', 'parity1093_c',
+            '--crate-dir', prep.work / 'c-unused',
+            '--provider-root', provider_root,
+            '--rustc-identity', rustc_id,
+        ]))
+        dest_so = provider_root / 'libparity1093_c.so'
+        prep.checked([
+            zig, 'cc', '-target', 'x86_64-linux-gnu.2.38', '-shared', '-fPIC', '-O2',
+            '-I', c_dir,
+            c_dir / 'parity1093_c.c',
+            c_dir / 'parity1093_c_impl.c',
+            '-o', dest_so,
+        ])
+        check_elf(dest_so, static=False)
+        obj1 = prep.work / 'parity1093_c.o'
+        obj2 = prep.work / 'parity1093_c_impl.o'
+        prep.checked([zig, 'cc', '-target', 'x86_64-linux-musl', '-O2', '-I', c_dir, '-c', c_dir / 'parity1093_c.c', '-o', obj1])
+        prep.checked([zig, 'cc', '-target', 'x86_64-linux-musl', '-O2', '-I', c_dir, '-c', c_dir / 'parity1093_c_impl.c', '-o', obj2])
+        dest_a = provider_root / 'libparity1093_c.a'
+        prep.checked([zig, 'ar', 'rcs', dest_a, obj1, obj2])
+        descriptor = {
+            'schema': 'plan1093.provider-descriptor/1',
+            'kind': 'c',
+            'provider': 'parity1093_c',
+            'dll': 'libparity1093_c.so',
+            'lib': 'libparity1093_c.a',
+            'manifest_b64': prep_json['manifest_b64'],
+            'provider_digest': prep_json['provider_digest'],
+            'source_b64': prep_json['source_b64'],
+            'artifact_sha256': sha256(dest_so),
+        }
+        (provider_root / 'parity1093_c.descriptor.json').write_text(
+            json.dumps(descriptor, indent=2) + '\n', encoding='utf-8'
+        )
+
+
 def generate(route, worker, source, bundle, prep, zig, cc, env):
     out = prep.work / route
     request = {'op': 'daily-emit' if route == 'a2r' else 'daily-emit-c', 'profile': 'language',
@@ -197,7 +367,7 @@ def _source_uses(sources):
     return uses
 
 
-def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, cc, env):
+def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, worker, cc, env):
     t_start = time.monotonic()
     auto_case = prep.cargo(
         ['build', '-p', 'auto-lang', '--bin', 'auto-case'],
@@ -261,6 +431,19 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     lang_work.mkdir(parents=True, exist_ok=True)
     ac_env = {**os.environ, 'AC741_RUST_LLD': str(win_lld)}
 
+    foreign_providers = set()
+    for _, raw in selected_raw:
+        sem = raw['semantic']
+        if sem['check']['skip'] is not None:
+            continue
+        bindings = sem['options']['probe_bindings']
+        for lane_key in ('av', 'native', 'a2x_hir'):
+            fb = (bindings.get(lane_key) or {}).get('foreign')
+            if fb and fb.get('provider'):
+                foreign_providers.add(fb['provider'])
+    if foreign_providers:
+        _prepare_foreign_providers(output, prep, zig=zig, providers=sorted(foreign_providers))
+
     plan_rows = []
     expected_cells = []
     case_files = {}
@@ -301,6 +484,35 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
             'oracle_sha256': origin['oracle_sha256'],
             'expect': sem['expect'],
         }
+        foreign_binding = av_b.get('foreign') or nat_b.get('foreign') or a2x_b.get('foreign')
+        if foreign_binding is not None:
+            row_entry['foreign'] = foreign_binding
+        if av_b.get('error_kind') is not None:
+            row_entry['error_kind'] = av_b['error_kind']
+        if av_b.get('error_span') is not None:
+            row_entry['error_span'] = av_b['error_span']
+        im = case.get('import_module')
+        if im is not None:
+            row_entry['import_module'] = {
+                'path': im['virtual_path'],
+                'text': im['text'],
+                'sha256': im['sha256'],
+            }
+        python_ref_cases = {
+            'py.float-args.1129.torch-lr-computed': (
+                'crates/auto-lang/test/cases/ace-m2/python-1129/float_args_ref.py',
+                '340-torch-lr-computed',
+            ),
+        }
+        if case['id'] in python_ref_cases and backend == 'av':
+            ref_rel, ref_arg = python_ref_cases[case['id']]
+            ref_text = (ROOT / ref_rel).read_text(encoding='utf-8')
+            row_entry['python_reference'] = {
+                'path': ref_rel,
+                'case_arg': ref_arg,
+                'text': ref_text,
+                'sha256': hashlib.sha256(ref_text.encode('utf-8')).hexdigest(),
+            }
         if state == 'SKIP':
             row_entry['prepared'] = {'status': 'skipped'}
             plan_rows.append(row_entry)
@@ -354,6 +566,18 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                 ac_req['project'] = {'entry_path': project['entry_path'],
                                      'files': [{'path': f['path'], 'text': f['text']}
                                                for f in project['files']]}
+            if row_entry.get('foreign') is not None:
+                f_spec = row_entry['foreign']
+                ac_req['foreign'] = {
+                    'kind': f_spec['kind'],
+                    'provider': f_spec['provider'],
+                    'artifact_root': str(output / 'providers' / f_spec['provider']),
+                }
+                sysroot = prep.checked(['rustc', '--print', 'sysroot']).strip()
+                sc_dir = Path(sysroot) / 'lib' / 'rustlib' / TARGET / 'lib' / 'self-contained'
+                extra_libs = [str(p) for p in (sc_dir / 'libc.a', sc_dir / 'libunwind.a') if p.is_file()]
+                if extra_libs:
+                    ac_req['extra_libs'] = extra_libs
             proc = prep.run([ac_lang_builder], env=ac_env, payload=json.dumps(ac_req))
             dt = time.monotonic() - t0
             phase_timings['ac_build_seconds'] += dt
@@ -413,6 +637,13 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                 if package_modules:
                     req['files'] = package_modules
                 req['package'] = 'app'
+            if row_entry.get('foreign') is not None:
+                f_spec = row_entry['foreign']
+                req['foreign'] = {
+                    'kind': f_spec['kind'],
+                    'provider': f_spec['provider'],
+                    'artifact_root': str(output / 'providers' / f_spec['provider']),
+                }
             proc = prep.run([worker], payload=json.dumps(req))
             t_emit = time.monotonic() - t0
             phase_timings['a2r_emit_seconds'] += t_emit
@@ -448,12 +679,18 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                 t1 = time.monotonic()
                 artifact_name = f'lang-{idx:03d}-a2r.elf'
                 out_elf = output / artifact_name
-                cproc = prep.run(
-                    ['rustc', '--edition', '2021', '--target', TARGET,
-                     '-C', f'linker={cc}', '-C', 'linker-flavor=gcc', '-C', 'link-self-contained=no',
-                     '-o', out_elf, emit_dir / 'main.rs'],
-                    env=env,
-                )
+                rustc_cmd = [
+                    'rustc', '--edition', '2021', '--target', TARGET,
+                    '-C', f'linker={cc}', '-C', 'linker-flavor=gcc', '-C', 'link-self-contained=no',
+                    '-o', out_elf, emit_dir / 'main.rs',
+                ]
+                if row_entry.get('foreign') is not None:
+                    f_prov = row_entry['foreign']['provider']
+                    if f_prov == 'f0_text':
+                        rustc_cmd.extend(['-L', f'native={output / "providers" / f_prov / "out"}', '-l', 'static=f0_text_provider'])
+                    elif f_prov == 'parity1093_c':
+                        rustc_cmd.extend(['-L', f'native={output / "providers" / f_prov}', '-l', 'static=parity1093_c'])
+                cproc = prep.run(rustc_cmd, env=env)
                 t_comp = time.monotonic() - t1
                 phase_timings['a2r_compile_seconds'] += t_comp
                 if cproc.returncode != 0:
@@ -631,7 +868,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
             language_summary = _prepare_language_corpus(
                 output, prep,
                 modules=language_modules, cases=language_cases,
-                win_lld=win_lld, worker=worker, cc=cc, env=env,
+                zig=zig, win_lld=win_lld, worker=worker, cc=cc, env=env,
             )
             schema = LANGUAGE_SCHEMA
         if stdlib_spec is not None:

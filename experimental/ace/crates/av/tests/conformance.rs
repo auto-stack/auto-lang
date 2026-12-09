@@ -573,3 +573,11 @@ mod wave11b_observability_1284;
 mod wave11c_db_standalone_1285;
 #[path = "cases/stdlib_autodown_runner_1286.rs"]
 mod stdlib_autodown_runner_1286;
+#[path = "cases/legacy_regression_parity_1297.rs"]
+mod legacy_regression_parity_1297;
+#[path = "cases/legacy_conformance_and_vm_parity_1297.rs"]
+mod legacy_conformance_and_vm_parity_1297;
+#[path = "cases/legacy_semantics_and_vm_regressions_1297.rs"]
+mod legacy_semantics_and_vm_regressions_1297;
+#[path = "cases/sqlite_1301.rs"]
+mod sqlite_1301;

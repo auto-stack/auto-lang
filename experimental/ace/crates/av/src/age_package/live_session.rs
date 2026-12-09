@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use ace_av_core::contract::{ExecOutcome, Value, TEXT_RUNTIME_CAPABILITY};
+use ace_av_core::contract::{ExecOutcome, StrHandle, Value, TEXT_RUNTIME_CAPABILITY};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::http_client::HttpProvider;
 pub use ace_av_core::widget_host::WidgetHostProvider;
@@ -36,11 +36,18 @@ use ace_core::source::age_component::ImportedStore;
 use super::{live_view, CancelFlag, ComponentFieldValue, ExecLimits, WidgetViewItem};
 use crate::component_event_sessions::field_value_to_arg;
 
+mod cache;
 mod children;
+mod lazy;
 mod store;
 mod watch;
+pub use cache::{
+    compute_widget_package_cache_key, WidgetCacheStats, WidgetCacheStore,
+    WIDGET_PROGRAM_CACHE_VERSION,
+};
 use children::{Children, ChildrenProgram};
 pub use children::ChildInstance;
+pub use lazy::{LazyHandlerSpec, WidgetLazyConfig, WidgetLazyStats};
 pub use store::{WidgetStoreLease, WidgetStoreOwner};
 
 /// Verified code is shared by all mounts. Each session owns its model and other cells.
@@ -49,6 +56,7 @@ type BtreePayload = BTreeMap<String, (String, Vec<String>)>;
 pub struct WidgetProgram {
     mir: MirModule,
     codes: Vec<Arc<FunctionCode>>,
+    init_names: Vec<String>,
     init: String,
     view: String,
     timers: Vec<Option<String>>,
@@ -68,6 +76,8 @@ pub struct WidgetProgram {
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
     store: Vec<ImportedStore>,
+    lazy_entries: Vec<String>,
+    lazy_backend: Option<Arc<lazy::WidgetLazyBackend>>,
 }
 
 pub struct WidgetSession {
@@ -182,6 +192,24 @@ impl WidgetProgram {
     /// Compile a second-stage AV program from the checked interactive package.
     /// The entry widget must own a model and have no required host inputs.
     pub fn prepare(compiled: &AgePackageCompilation, entry: &str) -> Result<Arc<Self>, String> {
+        Self::prepare_with(compiled, entry, None)
+    }
+
+    /// Phase 2 (`SP2-C`): Prepare a `WidgetProgram` with on-demand lazy handler compilation
+    /// and Phase 1 `ManagedStore` integration.
+    pub fn prepare_lazy(
+        compiled: &AgePackageCompilation,
+        entry: &str,
+        config: WidgetLazyConfig,
+    ) -> Result<Arc<Self>, String> {
+        Self::prepare_with(compiled, entry, Some(config))
+    }
+
+    fn prepare_with(
+        compiled: &AgePackageCompilation,
+        entry: &str,
+        lazy_config: Option<WidgetLazyConfig>,
+    ) -> Result<Arc<Self>, String> {
         let (index, root) = compiled
             .description
             .components
@@ -206,8 +234,10 @@ impl WidgetProgram {
                 .as_deref()
                 .ok_or("entry widget has no model")?,
         )?;
+        let t_lower = std::time::Instant::now();
         let mut mir = ace_lowering::lower_checked_age_package(&compiled.checked, &init_def, 0x981)
             .map_err(|error| format!("lower widget runtime: {error:?}"))?;
+        let lower_ms = t_lower.elapsed().as_millis();
         let init_target = find_function(&mir, &init_def)?;
         let init_signature = mir
             .sig_of(mir.funcs[init_target as usize].sig)
@@ -300,6 +330,78 @@ impl WidgetProgram {
         if host_replies.len() != host_messages.len() {
             return Err("a host reply binding has no checked handler".into());
         }
+        let lazy_closure_hashes: BTreeMap<(usize, String), String> = if let Some(cfg) = &lazy_config {
+            use ace_core::source::item_tree::{
+                compute_handler_store_closure, scan_module_item_tree, ModuleItemTree,
+            };
+            use std::collections::BTreeSet;
+            let mut trees: BTreeMap<String, ModuleItemTree> = BTreeMap::new();
+            let mut sources: BTreeMap<String, &str> = BTreeMap::new();
+            for unit in &cfg.inputs {
+                let k = format!("{}::{}", unit.package, unit.id);
+                sources.insert(k.clone(), unit.source.as_str());
+                if let Ok(t) = scan_module_item_tree(&k, &unit.source) {
+                    trees.insert(k, t);
+                }
+            }
+            let mut hashes = BTreeMap::new();
+            for rt in &compiled.widget_runtime {
+                if rt.lazy_handlers.is_empty() {
+                    continue;
+                }
+                let Some(comp_desc) = compiled.description.components.get(rt.node) else {
+                    continue;
+                };
+                for lh in &rt.lazy_handlers {
+                    let mut seeds = BTreeSet::new();
+                    seeds.insert(lh.message.clone());
+                    let (_, chash) = compute_handler_store_closure(
+                        &trees,
+                        &sources,
+                        &comp_desc.module,
+                        &comp_desc.name,
+                        &seeds,
+                    );
+                    hashes.insert((rt.node, lh.message.clone()), chash);
+                }
+            }
+            hashes
+        } else {
+            BTreeMap::new()
+        };
+        let mut lazy_specs: BTreeMap<String, LazyHandlerSpec> = BTreeMap::new();
+        if lazy_config.is_some() {
+            for lh in &runtime.lazy_handlers {
+                if host_messages.contains_key(lh.message.as_str()) {
+                    return Err(format!(
+                        "host reply binding handler `{}` cannot be lazy",
+                        lh.message
+                    ));
+                }
+                let entry_name = format!(
+                    "d_{AGE_PACKAGE_HIDDEN_PREFIX}lazy_root_handler_{}",
+                    lh.message
+                );
+                handlers.insert(lh.message.clone(), entry_name.clone());
+                let closure_hash = lazy_closure_hashes
+                    .get(&(index, lh.message.clone()))
+                    .cloned()
+                    .unwrap_or_else(|| lh.message.clone());
+                lazy_specs.insert(
+                    entry_name.clone(),
+                    LazyHandlerSpec {
+                        node: index,
+                        component_module: entry.to_owned(),
+                        component_name: root.name.clone(),
+                        message: lh.message.clone(),
+                        entry_name,
+                        input_cells: vec![model_cell as u32],
+                        model_cell: model_cell as u32,
+                        closure_hash,
+                    },
+                );
+            }
+        }
         let requires_child_state = compiled.widget_refs.values().flatten().any(|site| {
             site.properties
                 .iter()
@@ -325,7 +427,17 @@ impl WidgetProgram {
                     || !runtime.watches.is_empty()
                     || (runtime.node != index && !runtime.timers.is_empty())
             }))
-            .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
+            .then(|| {
+                let mut specs_opt = lazy_config.as_ref().map(|_| &mut lazy_specs);
+                ChildrenProgram::prepare_with(
+                    compiled,
+                    &mut mir,
+                    index,
+                    model_cell as u32,
+                    lazy_config.as_ref().map(|_| &lazy_closure_hashes),
+                    &mut specs_opt,
+                )
+            })
             .transpose()?;
         // PLAN-110：宿主键入经 `value: .field` 回写模型（与旧车道「先写绑定字段、
         // 再跑 handler 体」同语义）。入口是合成并受检的 MIR 函数，不是宿主直写单元。
@@ -342,6 +454,7 @@ impl WidgetProgram {
         }
         let mut entries = handlers
             .values()
+            .filter(|name| !lazy_specs.contains_key(*name))
             .chain(timers.iter().flatten())
             .chain(std::iter::once(&view))
             .chain(child_views.values())
@@ -397,9 +510,12 @@ impl WidgetProgram {
                 .collect::<Result<Vec<_>, _>>()?,
         );
         live_view::retain_closures(&mut mir, &entries)?;
-        let uses_http = mir.funcs.iter().flat_map(|function| &function.blocks)
+        let mir_uses_http = mir.funcs.iter().flat_map(|function| &function.blocks)
             .flat_map(|block| &block.instrs)
             .any(|instruction| matches!(instruction, MirInstr::HttpCall { .. }));
+        let uses_http = mir_uses_http
+            || compiled.lazy_hints.as_ref().is_some_and(|h| h.uses_http);
+        let t_admit = std::time::Instant::now();
         ace_av_core::mir_verify::verify_mir(&mir).map_err(|error| {
             if let MirVerifyError::Invalid { span: Some(span), .. } = &error {
                 // Spans keep their original function coordinates when the
@@ -412,23 +528,57 @@ impl WidgetProgram {
             }
             format!("verify widget runtime MIR: {error:?}")
         })?;
-        let wire = crate::wire::WireCodec::LegacyAbc;
+        let verify_mir_ms = t_admit.elapsed().as_millis();
+        let t_split = std::time::Instant::now();
+        let init_names = mir
+            .init
+            .iter()
+            .map(|&index| mir.funcs[index as usize].name.clone())
+            .collect::<Vec<_>>();
         let codes = crate::cache::split_units(&mir)?
             .into_iter()
             .map(|unit| {
-                let name = &unit.funcs[0].name;
-                let bytes = wire
-                    .encode(&unit)
-                    .map_err(|error| format!("encode `{name}`: {error:?}"))?;
-                let loaded = wire
-                    .admit_bytes(&bytes, &unit.owner)
+                let name = unit.funcs[0].name.clone();
+                let owner = unit.owner.clone();
+                let loaded = ace_av_core::admit_unit_mir(unit, &owner)
                     .map_err(|error| format!("admit `{name}`: {error:?}"))?;
                 FunctionCode::admit_unit(loaded, 0).map(Arc::new)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if std::env::var_os("AUTO_AV_CACHE_DIAG").is_some() {
+            eprintln!(
+                "[ace-phase-av] lower_ms={} verify_mir_ms={} admit_ms={} units={}",
+                lower_ms,
+                verify_mir_ms,
+                t_split.elapsed().as_millis(),
+                codes.len(),
+            );
+        }
+        let lazy_entries: Vec<String> = lazy_specs.keys().cloned().collect();
+        let lazy_backend = if let (Some(config), false) = (lazy_config, lazy_specs.is_empty()) {
+            let hints = compiled.lazy_hints.clone().unwrap_or_default();
+            Some(Arc::new(lazy::WidgetLazyBackend {
+                config,
+                hints,
+                startup_owner: mir.owner.clone(),
+                startup_capabilities: mir.capabilities.clone(),
+                startup_types: mir.types.clone(),
+                startup_globals: mir.globals.clone(),
+                specs: lazy_specs,
+                compiled_cache: Mutex::new(BTreeMap::new()),
+                appended_globals: Mutex::new(Vec::new()),
+                metrics: Arc::new(lazy::WidgetLazyMetrics::new(
+                    compiled.eager_emitted_handlers,
+                    lazy_entries.len(),
+                )),
+            }))
+        } else {
+            None
+        };
         Ok(Arc::new(Self {
             mir,
             codes,
+            init_names,
             init,
             view,
             timers,
@@ -448,7 +598,14 @@ impl WidgetProgram {
                 root.fields.len() + usize::from(runtime.outbound) + usize::from(runtime.focus),
             ),
             store: root.imported_stores.clone(),
+            lazy_entries,
+            lazy_backend,
         }))
+    }
+
+    /// Return current lazy compilation statistics if this program was prepared lazily.
+    pub fn lazy_stats(&self) -> Option<WidgetLazyStats> {
+        self.lazy_backend.as_ref().map(|b| b.stats())
     }
 
     /// PLAN-110（Q8）：带记录载荷入口的根消息 → 字段名（声明序）。
@@ -559,26 +716,35 @@ impl WidgetProgram {
 
     /// Link a generation-local session without running any entry.
     fn link(self: &Arc<Self>, generation: u64, viewport_width: i32) -> Result<WidgetSession, String> {
-        let inits = self
-            .mir
-            .init
-            .iter()
-            .map(|&index| self.mir.funcs[index as usize].name.clone())
-            .collect::<Vec<_>>();
         let host_inputs = self
             .host_replies
             .values()
             .map(|reply| reply.cell)
             .collect::<Vec<_>>();
-        let snapshot = ProgramSnapshot::link_with_host_inputs(
-            self.codes.clone(),
-            &self.init,
-            generation,
-            vec![SpanSegments::default(); self.codes.len()],
-            &self.mir,
-            &inits,
-            &host_inputs,
-        )?;
+        let snapshot = if let Some(backend) = &self.lazy_backend {
+            ProgramSnapshot::link_lazy(
+                self.codes.clone(),
+                &self.init,
+                generation,
+                vec![SpanSegments::default(); self.codes.len()],
+                &self.mir.globals,
+                Some(&self.mir),
+                &self.init_names,
+                &host_inputs,
+                &self.lazy_entries,
+                Arc::new(lazy::WidgetSessionLazyHook(Arc::clone(backend))),
+            )?
+        } else {
+            ProgramSnapshot::link_with_host_inputs(
+                self.codes.clone(),
+                &self.init,
+                generation,
+                vec![SpanSegments::default(); self.codes.len()],
+                &self.mir,
+                &self.init_names,
+                &host_inputs,
+            )?
+        };
         Ok(WidgetSession {
             program: Arc::clone(self),
             snapshot,
@@ -597,6 +763,29 @@ impl WidgetProgram {
 }
 
 impl WidgetSession {
+    /// Number of on-demand compilations performed by this session's snapshot.
+    pub fn lazy_compile_count(&self) -> u64 {
+        self.snapshot.lazy_compile_count()
+    }
+
+    /// Returns `true` if root handler `message` has been compiled & materialized in this session.
+    pub fn is_handler_compiled(&self, message: &str) -> bool {
+        self.program
+            .handlers
+            .get(message)
+            .is_some_and(|entry| self.snapshot.is_materialized(entry))
+    }
+
+    /// Returns `true` if child component `node`'s handler `message` has been compiled & materialized.
+    pub fn is_child_handler_compiled(&self, node: usize, message: &str) -> bool {
+        self.program
+            .children
+            .as_ref()
+            .and_then(|c| c.components.get(&node))
+            .and_then(|child| child.handlers.get(message))
+            .is_some_and(|entry| self.snapshot.is_materialized(entry))
+    }
+
     /// Run the initializer, then `Init` when the package declares it.
     fn start(&self, limits: &ExecLimits) -> Result<(), String> {
         self.execute(&self.program.init, &[], limits)?;
@@ -1300,6 +1489,44 @@ impl WidgetSession {
             })
             .collect()
     }
+
+    pub fn set_root_scalars(
+        &self,
+        patches: &[(String, ComponentFieldValue)],
+    ) -> Result<Vec<String>, String> {
+        if patches.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.transaction(|| {
+            let mut changed = Vec::with_capacity(patches.len());
+            for (name, field_val) in patches {
+                let st_name = format!("st_{name}");
+                let index = self
+                    .program
+                    .fields
+                    .iter()
+                    .position(|(field, _)| field == name || field == &st_name)
+                    .ok_or_else(|| format!("state field '{name}' is not available"))?;
+                let value = match field_val {
+                    ComponentFieldValue::Int(v) => Value::I32(*v),
+                    ComponentFieldValue::Bool(v) => Value::Bool(*v),
+                    ComponentFieldValue::F32(v) => Value::F32(*v),
+                    ComponentFieldValue::F64(v) => Value::F64(*v),
+                    ComponentFieldValue::Str(text) => {
+                        Value::Str(StrHandle::detached(text.as_bytes().to_vec().into_boxed_slice()))
+                    }
+                };
+                self.snapshot.set_record_field(
+                    &self.program.mir,
+                    self.program.model_cell as u32,
+                    index,
+                    value,
+                )?;
+                changed.push(name.clone());
+            }
+            Ok(changed)
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1379,6 +1606,20 @@ fn add_cell_call(
     inputs: &[u32],
     output: Option<u32>,
 ) -> Result<String, String> {
+    let name = format!(
+        "d_{AGE_PACKAGE_HIDDEN_PREFIX}session_entry_{}",
+        mir.funcs.len()
+    );
+    add_cell_call_named(mir, target, inputs, output, name)
+}
+
+pub(super) fn add_cell_call_named(
+    mir: &mut MirModule,
+    target: u32,
+    inputs: &[u32],
+    output: Option<u32>,
+    name: String,
+) -> Result<String, String> {
     let function = &mir.funcs[target as usize];
     let signature = mir.sig_of(function.sig).ok_or("missing checked widget signature")?.clone();
     let args = signature.params.get(inputs.len()..).ok_or("missing checked widget inputs")?;
@@ -1387,10 +1628,6 @@ fn add_cell_call(
     if output.is_some_and(|cell| mir.globals[cell as usize].ty != signature.result) {
         return Err(format!("checked widget result does not match its cell in {}", function.name));
     }
-    let name = format!(
-        "d_{AGE_PACKAGE_HIDDEN_PREFIX}session_entry_{}",
-        mir.funcs.len()
-    );
     let params = args
         .iter()
         .map(|&ty| {

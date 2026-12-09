@@ -63,11 +63,24 @@ ace-a2x-python = { path = "../a2x-python" }
 ace-a2x-ts = { path = "../a2x-ts" }
 ace-a2x-worker = { path = "../a2x-worker" }
 ace-native = { path = "../native" }
+ace-stdlib-native = { path = "../stdlib-native" }
 # PLAN-934 T-02: the bounded fact-driven source chain runs in this
 # consumer's conformance suite (dev-only; the product path is T-08).
 # PLAN-827: seed-identity receipts (SHA256 over the frozen AP fixture bytes).
 sha2 = "0.10"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+
+[[test]]
+name = "p1007_event_ports"
+path = "tests/p1007_event_ports.rs"
+
+[[test]]
+name = "p1007_foreign_views"
+path = "tests/p1007_foreign_views.rs"
+
+[[test]]
+name = "p1007_event_provider_threads"
+path = "tests/p1007_event_provider_threads.rs"
 
 [[test]]
 name = "conformance"

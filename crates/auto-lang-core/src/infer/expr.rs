@@ -253,7 +253,10 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
         }
 
         // ========== Node 表达式 ==========
-        Expr::Node(_node) => Type::Unknown,
+        Expr::Node(node) => match &*node.typ.borrow() {
+            ty @ (Type::User(_) | Type::CStruct(_)) => ty.clone(),
+            _ => Type::Unknown,
+        },
 
         // ========== Borrow 表达式 (Phase 3) ==========
         Expr::View(expr) => {
@@ -333,60 +336,8 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
 
         // ========== Dot expression (Plan 056: Phase 1 + Plan 089) ==========
         Expr::Dot(object, field) => {
-            // Dot expression: object.field or Type.method
-            // Phase 089: Add field type lookup using the type store
-
             let object_ty = infer_expr(ctx, object);
-
-            // Check if field is "type" (special case for type reflection)
-            if field.as_ref() == "type" {
-                return object_ty.clone();
-            }
-
-            // Look up field type in type declaration
-            match object_ty {
-                // User-defined type with direct type declaration
-                Type::User(type_decl) => {
-                    // Search for field in type's members
-                    for member in &type_decl.members {
-                        if member.name == *field {
-                            return member.ty.clone();
-                        }
-                    }
-                    // Field not found
-                    Type::Unknown
-                }
-
-                // Generic instance (e.g., List<int>, Pair<T, U>)
-                Type::GenericInstance(inst) => {
-                    // Look up the base type declaration from the type store
-                    if let Some(base_decl) = ctx.lookup_type_decl(&inst.base_name) {
-                        // Search for field in base type's members
-                        for member in &base_decl.members {
-                            if member.name == *field {
-                                // Phase 089: Type parameter substitution
-                                // Replace generic type parameters with concrete types from the instance
-                                // Example: For Point<T> { x T }, accessing Point<int>.x should return int
-                                let field_ty = member.ty.clone();
-                                // Extract type parameter names (only Type params, not Const params)
-                                let type_param_names: Vec<crate::ast::Name> = base_decl
-                                    .generic_params
-                                    .iter()
-                                    .filter_map(|p| match p {
-                                        crate::ast::GenericParam::Type(tp) => Some(tp.name.clone()),
-                                        crate::ast::GenericParam::Const(_) => None,
-                                    })
-                                    .collect();
-                                return field_ty.substitute(&type_param_names, &inst.args);
-                            }
-                        }
-                    }
-                    Type::Unknown
-                }
-
-                // Other types don't support field access
-                _ => Type::Unknown,
-            }
+            inferred_field_type(ctx, object_ty, field).unwrap_or(Type::Unknown)
         }
 
         // ========== Router Navigation (Plan 105) ==========
@@ -434,7 +385,7 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
             Type::Unknown
         }
         // Await unwraps Future<T> to T
-        Expr::Await { expr } => {
+        Expr::Await { expr, .. } => {
             let future_ty = infer_expr(ctx, expr);
             // Extract inner type from Future<T>
             match future_ty {
@@ -506,6 +457,62 @@ pub fn infer_expr(ctx: &mut InferenceContext, expr: &Expr) -> Type {
         // ========== Plan 223: is as expression ==========
         // Type inference not implemented — return unknown for now
         Expr::Is(_) => Type::Unknown,
+    }
+}
+
+// Contextual property recognition may consult a constructor's fields
+// without changing the general inference for unannotated bindings.
+pub(crate) fn contextual_field_type(
+    ctx: &mut InferenceContext,
+    object: &Expr,
+    field: &Name,
+) -> Option<Type> {
+    let object_ty = match object {
+        Expr::Object(pairs) => {
+            return pairs
+                .iter()
+                .any(|pair| pair.key.name() == Some(field.as_str()))
+                .then_some(Type::Unknown);
+        }
+        Expr::Ident(name) => {
+            if let Some(ty) = ctx.known_object_field(name, field) {
+                return Some(ty);
+            }
+            infer_expr(ctx, object)
+        }
+        Expr::Node(node) => node.typ.borrow().clone(),
+        Expr::Dot(receiver, member) => contextual_field_type(ctx, receiver, member)?,
+        _ => infer_expr(ctx, object),
+    };
+    let object_ty = match object_ty {
+        Type::CStruct(decl) => Type::User(decl),
+        ty => ty,
+    };
+    inferred_field_type(ctx, object_ty, field)
+}
+
+fn inferred_field_type(ctx: &InferenceContext, object_ty: Type, field: &Name) -> Option<Type> {
+    if field.as_ref() == "type" {
+        return Some(object_ty);
+    }
+    match object_ty {
+        Type::User(type_decl) => type_decl
+            .find_member(field.as_str())
+            .map(|member| member.ty.clone()),
+        Type::GenericInstance(inst) => {
+            let decl = ctx.lookup_type_decl(&inst.base_name)?;
+            let member = decl.find_member(field.as_str())?;
+            let type_param_names: Vec<Name> = decl
+                .generic_params
+                .iter()
+                .filter_map(|param| match param {
+                    crate::ast::GenericParam::Type(param) => Some(param.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            Some(member.ty.clone().substitute(&type_param_names, &inst.args))
+        }
+        _ => None,
     }
 }
 

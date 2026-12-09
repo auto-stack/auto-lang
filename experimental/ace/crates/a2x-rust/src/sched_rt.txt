@@ -110,6 +110,21 @@ struct TaskEntry {
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum A2xEventDisposition {
+    Publish = 0,
+    DropLate = 1,
+    UnknownPort = 2,
+}
+
+struct EventPortEntry {
+    generation: u64,
+    is_unit: bool,
+    tx: Option<std::sync::mpsc::Sender<SchedValue>>,
+}
+
+const MAX_EVENT_TOMBSTONES: usize = 4096;
+
 struct SchedRegistry {
     tasks: Vec<TaskEntry>,
     /// Ask awaiters by 1-based port id.
@@ -121,6 +136,15 @@ struct SchedRegistry {
     /// `await`/`detach` discriminate by sign.
     lazy_futures: Vec<Option<LazyFuture>>,
     go_threads: Vec<std::thread::JoinHandle<()>>,
+    /// PLAN-1007 C01-A2R: external event ports keyed by generation-tagged
+    /// u64 port id (`(generation << 32) | seq`).
+    generation: u64,
+    next_event_seq: u32,
+    draining: bool,
+    event_ports: std::collections::HashMap<u64, EventPortEntry>,
+    port_to_event: std::collections::HashMap<i32, u64>,
+    event_tombstones_order: std::collections::VecDeque<u64>,
+    event_tombstones: std::collections::HashSet<u64>,
 }
 
 struct LazyFuture {
@@ -134,8 +158,221 @@ struct LazyFuture {
 fn registry() -> &'static std::sync::Mutex<SchedRegistry> {
     static REG: std::sync::OnceLock<std::sync::Mutex<SchedRegistry>> = std::sync::OnceLock::new();
     REG.get_or_init(|| {
-        std::sync::Mutex::new(SchedRegistry { tasks: Vec::new(), awaiters: Vec::new(), lazy_futures: Vec::new(), go_threads: Vec::new() })
+        std::sync::Mutex::new(SchedRegistry {
+            tasks: Vec::new(),
+            awaiters: Vec::new(),
+            lazy_futures: Vec::new(),
+            go_threads: Vec::new(),
+            generation: 1,
+            next_event_seq: 1,
+            draining: false,
+            event_ports: std::collections::HashMap::new(),
+            port_to_event: std::collections::HashMap::new(),
+            event_tombstones_order: std::collections::VecDeque::new(),
+            event_tombstones: std::collections::HashSet::new(),
+        })
     })
+}
+
+fn record_event_tombstone(reg: &mut SchedRegistry, event_port: u64) {
+    if reg.event_tombstones.insert(event_port) {
+        reg.event_tombstones_order.push_back(event_port);
+        while reg.event_tombstones_order.len() > MAX_EVENT_TOMBSTONES {
+            if let Some(evicted) = reg.event_tombstones_order.pop_front() {
+                reg.event_tombstones.remove(&evicted);
+            }
+        }
+    }
+}
+
+pub fn a2x_sched_event_start(
+    start: unsafe extern "C" fn(i64, u64, *const i32, u8) -> i32,
+    args: &[i32],
+    is_unit: bool,
+) -> i32 {
+    let (port_id, event_port, draining) = {
+        let mut reg = registry().lock().unwrap();
+        let port_id = reg.awaiters.len() as i32 + 1;
+        if reg.draining {
+            let (tx, rx) = std::sync::mpsc::channel::<SchedValue>();
+            drop(tx);
+            reg.awaiters.push(Some(rx));
+            return port_id;
+        }
+        let seq = reg.next_event_seq;
+        reg.next_event_seq = reg.next_event_seq.wrapping_add(1).max(1);
+        let gen = reg.generation;
+        let event_port = (gen << 32) | (seq as u64);
+        let (rtx, rrx) = std::sync::mpsc::channel::<SchedValue>();
+        reg.event_ports.insert(
+            event_port,
+            EventPortEntry {
+                generation: gen,
+                is_unit,
+                tx: Some(rtx),
+            },
+        );
+        reg.port_to_event.insert(port_id, event_port);
+        reg.awaiters.push(Some(rrx));
+        (port_id, event_port, false)
+    };
+    let _ = draining;
+    let host_ctx = &A2X_EVENT_HOST_CTX as *const A2xEventHostCtx as i64;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        start(host_ctx, event_port, args.as_ptr(), args.len() as u8)
+    }));
+    let err_msg = match outcome {
+        Ok(0) => return port_id,
+        Ok(status) if status < 0 => format!("external job refused with status {status}"),
+        Ok(status) => format!("event provider failed to start the job (status {status})"),
+        Err(_) => "event provider panicked: event provider panicked while starting a job".to_string(),
+    };
+    let mut reg = registry().lock().unwrap();
+    if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+        let _ = entry.tx.take();
+    }
+    reg.port_to_event.remove(&port_id);
+    record_event_tombstone(&mut reg, event_port);
+    let (etx, erx) = std::sync::mpsc::channel::<SchedValue>();
+    let _ = etx.send(SchedValue::LangErr(err_msg));
+    drop(etx);
+    let idx = (port_id - 1) as usize;
+    if idx < reg.awaiters.len() {
+        reg.awaiters[idx] = Some(erx);
+    }
+    port_id
+}
+
+fn complete_event_port(event_port: u64, kind: u8, value: i32) -> A2xEventDisposition {
+    let delivery = {
+        let mut reg = registry().lock().unwrap();
+        if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+            record_event_tombstone(&mut reg, event_port);
+            reg.port_to_event.retain(|_, v| *v != event_port);
+            if entry.generation != reg.generation {
+                let _ = entry.tx.take();
+                return A2xEventDisposition::DropLate;
+            }
+            let payload = match kind {
+                0 => {
+                    if entry.is_unit {
+                        SchedValue::LangErr(
+                            "external event payload mismatch: expected unit".to_string(),
+                        )
+                    } else {
+                        SchedValue::I(value)
+                    }
+                }
+                1 => SchedValue::LangErr(format!("external job failed with status {value}")),
+                2 => {
+                    if !entry.is_unit {
+                        SchedValue::LangErr(
+                            "external event payload mismatch: expected i32".to_string(),
+                        )
+                    } else {
+                        SchedValue::I(0)
+                    }
+                }
+                3 => {
+                    if entry.is_unit {
+                        SchedValue::LangErr(
+                            "external event payload mismatch: expected unit".to_string(),
+                        )
+                    } else {
+                        SchedValue::I(value)
+                    }
+                }
+                _ => SchedValue::LangErr(format!("external event unknown completion kind {kind}")),
+            };
+            entry.tx.take().map(|tx| (tx, payload))
+        } else if reg.event_tombstones.contains(&event_port)
+            || ((event_port >> 32) > 0 && (event_port >> 32) < reg.generation)
+        {
+            drop(reg);
+            if kind == 3 {
+                let _ = a2x_view_close_raw(value as u64);
+            }
+            return A2xEventDisposition::DropLate;
+        } else {
+            drop(reg);
+            if kind == 3 {
+                let _ = a2x_view_close_raw(value as u64);
+            }
+            return A2xEventDisposition::UnknownPort;
+        }
+    };
+    match delivery {
+        Some((tx, payload)) => {
+            if tx.send(payload).is_ok() {
+                A2xEventDisposition::Publish
+            } else {
+                if kind == 3 {
+                    let _ = a2x_view_close_raw(value as u64);
+                }
+                A2xEventDisposition::DropLate
+            }
+        }
+        None => {
+            if kind == 3 {
+                let _ = a2x_view_close_raw(value as u64);
+            }
+            A2xEventDisposition::DropLate
+        }
+    }
+}
+
+pub fn a2x_sched_event_complete_i32(event_port: u64, value: i32) -> A2xEventDisposition {
+    complete_event_port(event_port, 0, value)
+}
+
+pub fn a2x_sched_event_complete_status(event_port: u64, status: i32) -> A2xEventDisposition {
+    complete_event_port(event_port, 1, status)
+}
+
+pub fn a2x_sched_event_complete_unit(event_port: u64) -> A2xEventDisposition {
+    complete_event_port(event_port, 2, 0)
+}
+
+pub fn a2x_sched_event_complete_view(event_port: u64, view_id: u64) -> A2xEventDisposition {
+    complete_event_port(event_port, 3, view_id as i32)
+}
+
+#[no_mangle]
+pub extern "C" fn ace_a2r_port_complete(port: u64, kind: u8, value: i32) -> i32 {
+    complete_event_port(port, kind, value) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn ace_port_complete(ctx: i64, port: u64, kind: u8, value: i32) -> i32 {
+    if ctx == 0 {
+        return -1;
+    }
+    let addr = ctx as usize;
+    if addr < 4096 || addr % std::mem::align_of::<A2xEventHostCtx>() != 0 {
+        return -1;
+    }
+    let table = unsafe { &*(addr as *const A2xEventHostCtx) };
+    if table.magic != 0x4143_4545_5654_0001 || table.version != 1 {
+        return -1;
+    }
+    unsafe { (table.complete)(table.host_id, port, kind, value) }
+}
+
+pub fn a2x_sched_cancel_event(event_port: u64) -> bool {
+    let mut reg = registry().lock().unwrap();
+    if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+        let _ = entry.tx.take();
+        reg.port_to_event.retain(|_, v| *v != event_port);
+        record_event_tombstone(&mut reg, event_port);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn a2x_sched_reset_for_next_run() {
+    let mut reg = registry().lock().unwrap();
+    reg.draining = false;
 }
 
 thread_local! {
@@ -446,6 +683,12 @@ pub fn a2x_sched_detach(handle: i32) -> i32 {
         if idx < reg.awaiters.len() {
             reg.awaiters[idx] = None;
         }
+        if let Some(event_port) = reg.port_to_event.remove(&port) {
+            if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+                let _ = entry.tx.take();
+            }
+            record_event_tombstone(&mut reg, event_port);
+        }
     }
     0
 }
@@ -463,6 +706,16 @@ pub fn a2x_sched_stop(handle: i32) -> i32 {
 /// the mailboxes (buffered messages still deliver), join every thread.
 pub fn a2x_sched_drain() {
     let mut reg = registry().lock().unwrap();
+    reg.draining = true;
+    let drained_events: Vec<(u64, EventPortEntry)> = reg.event_ports.drain().collect();
+    for (event_port, mut entry) in drained_events {
+        let _ = entry.tx.take();
+        record_event_tombstone(&mut reg, event_port);
+    }
+    reg.port_to_event.clear();
+    reg.generation = reg.generation.saturating_add(1);
+    let next_generation = reg.generation;
+    reg.next_event_seq = 1;
     // Close the mailboxes first: buffered messages still deliver on the
     // receivers, then recv reports closure; the stop flags follow so the
     // drivers' stop hooks run at the end of their loops.
@@ -483,4 +736,795 @@ pub fn a2x_sched_drain() {
     for h in go_handles {
         let _ = h.join();
     }
+    a2x_sub_close_all();
+    a2x_view_advance_generation(next_generation);
+}
+
+// ---- PLAN-1007 T-C03: ForeignView & ByteView runtime (A2R parity) ----
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct A2xForeignView {
+    pub ptr: *const u8,
+    pub len: u64,
+    pub owner: u64,
+    pub generation: u64,
+}
+
+pub type A2xViewReleaseFn = unsafe extern "C" fn(owner: u64);
+
+struct A2xOwnerBacking {
+    ptr: usize,
+    len: u64,
+    owner_token: u64,
+    generation: u64,
+    refcount: usize,
+    release: A2xViewReleaseFn,
+    released: bool,
+}
+
+struct A2xViewSlot {
+    owner_key: u64,
+    offset: u64,
+    len: u64,
+    generation: u64,
+    closed: bool,
+}
+
+struct A2xViewTableInner {
+    current_generation: u64,
+    next_owner_key: u64,
+    next_view_id: u64,
+    next_buf_id: i32,
+    max_bytes: u64,
+    max_live_views: usize,
+    live_resident_bytes: u64,
+    live_view_count: usize,
+    materialized_count: u64,
+    materialized_bytes: u64,
+    owners: std::collections::BTreeMap<u64, A2xOwnerBacking>,
+    views: std::collections::BTreeMap<u64, A2xViewSlot>,
+    materialized_bufs: std::collections::BTreeMap<i32, Vec<u8>>,
+}
+
+fn view_table() -> &'static std::sync::Mutex<A2xViewTableInner> {
+    static VIEWS: std::sync::OnceLock<std::sync::Mutex<A2xViewTableInner>> =
+        std::sync::OnceLock::new();
+    VIEWS.get_or_init(|| {
+        std::sync::Mutex::new(A2xViewTableInner {
+            current_generation: 1,
+            next_owner_key: 1,
+            next_view_id: 1,
+            next_buf_id: 1,
+            max_bytes: 64 * 1024 * 1024,
+            max_live_views: 256,
+            live_resident_bytes: 0,
+            live_view_count: 0,
+            materialized_count: 0,
+            materialized_bytes: 0,
+            owners: std::collections::BTreeMap::new(),
+            views: std::collections::BTreeMap::new(),
+            materialized_bufs: std::collections::BTreeMap::new(),
+        })
+    })
+}
+
+pub fn a2x_view_set_budget(max_bytes: u64, max_live_views: usize) {
+    let mut vt = view_table().lock().unwrap();
+    vt.max_bytes = max_bytes;
+    vt.max_live_views = max_live_views;
+}
+
+pub fn a2x_view_stats() -> (u64, usize, u64, u64) {
+    let vt = view_table().lock().unwrap();
+    (
+        vt.live_resident_bytes,
+        vt.live_view_count,
+        vt.materialized_count,
+        vt.materialized_bytes,
+    )
+}
+
+pub fn a2x_view_register(desc: A2xForeignView, release: A2xViewReleaseFn) -> Result<u64, &'static str> {
+    let err: &'static str;
+    {
+        let mut vt = view_table().lock().unwrap();
+        if desc.generation != vt.current_generation {
+            err = "view.stale-generation";
+        } else if desc.len > 0 && desc.ptr.is_null() {
+            err = "view.null-pointer";
+        } else if desc.len > i32::MAX as u64 {
+            err = "view.out-of-bounds";
+        } else if vt.live_view_count >= vt.max_live_views || vt.next_view_id > i32::MAX as u64 {
+            err = "view.budget-count";
+        } else if vt
+            .live_resident_bytes
+            .checked_add(desc.len)
+            .is_none_or(|b| b > vt.max_bytes)
+        {
+            err = "view.budget-bytes";
+        } else {
+            let owner_key = vt.next_owner_key;
+            vt.next_owner_key += 1;
+            let view_id = vt.next_view_id;
+            vt.next_view_id += 1;
+            vt.live_resident_bytes = vt.live_resident_bytes.saturating_add(desc.len);
+            vt.live_view_count += 1;
+            vt.owners.insert(
+                owner_key,
+                A2xOwnerBacking {
+                    ptr: desc.ptr as usize,
+                    len: desc.len,
+                    owner_token: desc.owner,
+                    generation: desc.generation,
+                    refcount: 1,
+                    release,
+                    released: false,
+                },
+            );
+            vt.views.insert(
+                view_id,
+                A2xViewSlot {
+                    owner_key,
+                    offset: 0,
+                    len: desc.len,
+                    generation: desc.generation,
+                    closed: false,
+                },
+            );
+            return Ok(view_id);
+        }
+    }
+    unsafe { release(desc.owner) };
+    Err(err)
+}
+
+fn live_view_slot<'a>(
+    vt: &'a A2xViewTableInner,
+    view_id: u64,
+) -> Result<&'a A2xViewSlot, &'static str> {
+    let slot = vt.views.get(&view_id).ok_or("view.unknown")?;
+    if slot.generation != vt.current_generation {
+        return Err("view.stale-generation");
+    }
+    if slot.closed {
+        return Err("view.closed");
+    }
+    Ok(slot)
+}
+
+pub fn a2x_view_close_raw(view_id: u64) -> Result<(), &'static str> {
+    let release_call: Option<(A2xViewReleaseFn, u64)>;
+    {
+        let mut vt = view_table().lock().unwrap();
+        let current_generation = vt.current_generation;
+        let slot = vt.views.get_mut(&view_id).ok_or("view.unknown")?;
+        if slot.generation != current_generation {
+            return Err("view.stale-generation");
+        }
+        if slot.closed {
+            return Err("view.closed");
+        }
+        slot.closed = true;
+        let owner_key = slot.owner_key;
+        vt.live_view_count = vt.live_view_count.saturating_sub(1);
+        let owner = vt.owners.get_mut(&owner_key).ok_or("view.closed")?;
+        owner.refcount = owner.refcount.saturating_sub(1);
+        if owner.refcount == 0 && !owner.released {
+            owner.released = true;
+            let owner_len = owner.len;
+            release_call = Some((owner.release, owner.owner_token));
+            vt.live_resident_bytes = vt.live_resident_bytes.saturating_sub(owner_len);
+        } else {
+            release_call = None;
+        }
+    }
+    if let Some((rel_fn, owner_token)) = release_call {
+        unsafe { rel_fn(owner_token) };
+    }
+    Ok(())
+}
+
+pub fn a2x_view_advance_generation(new_generation: u64) {
+    let mut to_release = Vec::new();
+    {
+        let mut vt = view_table().lock().unwrap();
+        if vt.current_generation == new_generation {
+            return;
+        }
+        vt.current_generation = new_generation;
+        for slot in vt.views.values_mut() {
+            slot.closed = true;
+        }
+        for owner in vt.owners.values_mut() {
+            if !owner.released {
+                owner.released = true;
+                owner.refcount = 0;
+                to_release.push((owner.release, owner.owner_token));
+            }
+        }
+        vt.live_resident_bytes = 0;
+        vt.live_view_count = 0;
+        vt.materialized_bufs.clear();
+    }
+    for (rel_fn, owner_token) in to_release {
+        unsafe { rel_fn(owner_token) };
+    }
+}
+
+pub fn a2x_view_reject_write(view_id: u64) -> Result<(), &'static str> {
+    let vt = view_table().lock().unwrap();
+    let _ = live_view_slot(&vt, view_id)?;
+    Err("view.read-only")
+}
+
+pub fn a2x_view_len(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    let vt = view_table().lock().unwrap();
+    match live_view_slot(&vt, vid) {
+        Ok(slot) => i32::try_from(slot.len).unwrap_or(i32::MAX),
+        Err(code) => a2x_sched_fail(code),
+    }
+}
+
+pub fn a2x_view_at(v: i32, i: i32) -> i32 {
+    let (Ok(vid), Ok(idx)) = (u64::try_from(v), u64::try_from(i)) else {
+        a2x_sched_fail("view.out-of-bounds: negative argument");
+    };
+    let vt = view_table().lock().unwrap();
+    let slot = match live_view_slot(&vt, vid) {
+        Ok(s) => s,
+        Err(code) => a2x_sched_fail(code),
+    };
+    if idx >= slot.len {
+        a2x_sched_fail("view.out-of-bounds");
+    }
+    let Some(owner) = vt.owners.get(&slot.owner_key) else {
+        a2x_sched_fail("view.closed");
+    };
+    if owner.released {
+        a2x_sched_fail("view.closed");
+    }
+    let Some(byte_off) = slot.offset.checked_add(idx) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    let b = unsafe { *(owner.ptr as *const u8).add(byte_off as usize) };
+    b as i32
+}
+
+pub fn a2x_view_slice(v: i32, off: i32, len: i32) -> i32 {
+    let (Ok(vid), Ok(off_u), Ok(len_u)) =
+        (u64::try_from(v), u64::try_from(off), u64::try_from(len))
+    else {
+        a2x_sched_fail("view.out-of-bounds: negative argument");
+    };
+    let mut vt = view_table().lock().unwrap();
+    let (owner_key, parent_off, parent_len, generation) = match live_view_slot(&vt, vid) {
+        Ok(s) => (s.owner_key, s.offset, s.len, s.generation),
+        Err(code) => a2x_sched_fail(code),
+    };
+    if off_u.checked_add(len_u).is_none_or(|end| end > parent_len) {
+        a2x_sched_fail("view.out-of-bounds");
+    }
+    if vt.live_view_count >= vt.max_live_views || vt.next_view_id > i32::MAX as u64 {
+        a2x_sched_fail("view.budget-count");
+    }
+    let Some(child_off) = parent_off.checked_add(off_u) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    let Some(owner) = vt.owners.get_mut(&owner_key) else {
+        a2x_sched_fail("view.closed");
+    };
+    if owner.released {
+        a2x_sched_fail("view.closed");
+    }
+    owner.refcount += 1;
+    let child_id = vt.next_view_id;
+    vt.next_view_id += 1;
+    vt.live_view_count += 1;
+    vt.views.insert(
+        child_id,
+        A2xViewSlot {
+            owner_key,
+            offset: child_off,
+            len: len_u,
+            generation,
+            closed: false,
+        },
+    );
+    child_id as i32
+}
+
+pub fn a2x_view_share(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    let mut vt = view_table().lock().unwrap();
+    let (owner_key, off, len, generation) = match live_view_slot(&vt, vid) {
+        Ok(s) => (s.owner_key, s.offset, s.len, s.generation),
+        Err(code) => a2x_sched_fail(code),
+    };
+    if vt.live_view_count >= vt.max_live_views || vt.next_view_id > i32::MAX as u64 {
+        a2x_sched_fail("view.budget-count");
+    }
+    let Some(owner) = vt.owners.get_mut(&owner_key) else {
+        a2x_sched_fail("view.closed");
+    };
+    if owner.released {
+        a2x_sched_fail("view.closed");
+    }
+    owner.refcount += 1;
+    let child_id = vt.next_view_id;
+    vt.next_view_id += 1;
+    vt.live_view_count += 1;
+    vt.views.insert(
+        child_id,
+        A2xViewSlot {
+            owner_key,
+            offset: off,
+            len,
+            generation,
+            closed: false,
+        },
+    );
+    child_id as i32
+}
+
+pub fn a2x_view_materialize(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    let mut vt = view_table().lock().unwrap();
+    let (owner_key, off, len) = match live_view_slot(&vt, vid) {
+        Ok(s) => (s.owner_key, s.offset, s.len),
+        Err(code) => a2x_sched_fail(code),
+    };
+    let bytes = {
+        let Some(owner) = vt.owners.get(&owner_key) else {
+            a2x_sched_fail("view.closed");
+        };
+        if owner.released {
+            a2x_sched_fail("view.closed");
+        }
+        if len == 0 {
+            Vec::new()
+        } else {
+            let slice = unsafe {
+                std::slice::from_raw_parts(
+                    (owner.ptr as *const u8).add(off as usize),
+                    len as usize,
+                )
+            };
+            slice.to_vec()
+        }
+    };
+    vt.materialized_count += 1;
+    vt.materialized_bytes = vt.materialized_bytes.saturating_add(len);
+    let buf_id = vt.next_buf_id;
+    vt.next_buf_id += 1;
+    vt.materialized_bufs.insert(buf_id, bytes);
+    buf_id
+}
+
+pub fn a2x_view_buf_at(buf: i32, i: i32) -> i32 {
+    let Ok(idx) = usize::try_from(i) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    let vt = view_table().lock().unwrap();
+    let Some(b) = vt.materialized_bufs.get(&buf) else {
+        a2x_sched_fail("view.unknown-buf");
+    };
+    let Some(byte) = b.get(idx) else {
+        a2x_sched_fail("view.out-of-bounds");
+    };
+    *byte as i32
+}
+
+pub fn a2x_view_buf_free(buf: i32) -> i32 {
+    let mut vt = view_table().lock().unwrap();
+    if vt.materialized_bufs.remove(&buf).is_none() {
+        a2x_sched_fail("view.unknown-buf");
+    }
+    0
+}
+
+pub fn a2x_view_close(v: i32) -> i32 {
+    let Ok(vid) = u64::try_from(v) else {
+        a2x_sched_fail("view.out-of-bounds: negative view handle");
+    };
+    match a2x_view_close_raw(vid) {
+        Ok(()) => 0,
+        Err(code) => a2x_sched_fail(code),
+    }
+}
+
+// ---- PLAN-1007 T-C02: AceEventHostCtx & bounded subscription queues (A2R) ----
+
+#[repr(C)]
+pub struct A2xEventHostCtx {
+    pub magic: u64,
+    pub version: u32,
+    pub _reserved: u32,
+    pub host_id: u64,
+    pub complete: unsafe extern "C" fn(host_id: u64, port: u64, kind: u8, value: i32) -> i32,
+    pub complete_view: unsafe extern "C" fn(
+        host_id: u64,
+        port: u64,
+        ptr: *const u8,
+        len: u64,
+        owner: u64,
+        generation: u64,
+        release: A2xViewReleaseFn,
+    ) -> i32,
+    pub sub_open: unsafe extern "C" fn(host_id: u64, capacity: u32, overflow_policy: u8) -> u64,
+    pub sub_push_i32: unsafe extern "C" fn(host_id: u64, sub_id: u64, value: i32) -> i32,
+    pub sub_push_view: unsafe extern "C" fn(
+        host_id: u64,
+        sub_id: u64,
+        ptr: *const u8,
+        len: u64,
+        owner: u64,
+        generation: u64,
+        release: A2xViewReleaseFn,
+    ) -> i32,
+    pub sub_recv_bind: unsafe extern "C" fn(host_id: u64, sub_id: u64, port: u64) -> i32,
+    pub sub_close: unsafe extern "C" fn(host_id: u64, sub_id: u64) -> i32,
+}
+
+unsafe impl Sync for A2xEventHostCtx {}
+
+static A2X_EVENT_HOST_CTX: A2xEventHostCtx = A2xEventHostCtx {
+    magic: 0x4143_4545_5654_0001,
+    version: 1,
+    _reserved: 0,
+    host_id: 1,
+    complete: a2x_host_complete,
+    complete_view: a2x_host_complete_view,
+    sub_open: a2x_host_sub_open,
+    sub_push_i32: a2x_host_sub_push_i32,
+    sub_push_view: a2x_host_sub_push_view,
+    sub_recv_bind: a2x_host_sub_recv_bind,
+    sub_close: a2x_host_sub_close,
+};
+
+#[derive(Clone, Copy)]
+enum A2xSubItem {
+    I32(i32),
+    View(u64),
+}
+
+struct A2xSubChannel {
+    capacity: usize,
+    drop_oldest: bool,
+    closed: bool,
+    queue: std::collections::VecDeque<A2xSubItem>,
+    waiter_port: Option<u64>,
+    dropped_count: u64,
+}
+
+struct A2xSubInner {
+    next_sub_id: u64,
+    subs: std::collections::BTreeMap<u64, A2xSubChannel>,
+}
+
+fn a2x_sub_table() -> &'static std::sync::Mutex<A2xSubInner> {
+    static SUBS: std::sync::OnceLock<std::sync::Mutex<A2xSubInner>> = std::sync::OnceLock::new();
+    SUBS.get_or_init(|| {
+        std::sync::Mutex::new(A2xSubInner {
+            next_sub_id: 1,
+            subs: std::collections::BTreeMap::new(),
+        })
+    })
+}
+
+pub fn a2x_sub_dropped_count(sub_id: u64) -> Option<u64> {
+    a2x_sub_table()
+        .lock()
+        .unwrap()
+        .subs
+        .get(&sub_id)
+        .map(|c| c.dropped_count)
+}
+
+pub fn a2x_sub_close_all() {
+    let drained: Vec<(Option<u64>, Vec<A2xSubItem>)> = {
+        let mut st = a2x_sub_table().lock().unwrap();
+        st.subs
+            .values_mut()
+            .map(|ch| {
+                ch.closed = true;
+                (ch.waiter_port.take(), ch.queue.drain(..).collect())
+            })
+            .collect()
+    };
+    for (waiter, items) in drained {
+        if let Some(port) = waiter {
+            let _ = complete_event_port(port, 1, -2);
+        }
+        for item in items {
+            if let A2xSubItem::View(vid) = item {
+                let _ = a2x_view_close_raw(vid);
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn a2x_host_complete(_host_id: u64, port: u64, kind: u8, value: i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        complete_event_port(port, kind, value) as i32
+    }))
+    .unwrap_or(1)
+}
+
+unsafe extern "C" fn a2x_host_complete_view(
+    _host_id: u64,
+    port: u64,
+    ptr: *const u8,
+    len: u64,
+    owner: u64,
+    generation: u64,
+    release: A2xViewReleaseFn,
+) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let desc = A2xForeignView {
+            ptr,
+            len,
+            owner,
+            generation,
+        };
+        let Ok(vid) = a2x_view_register(desc, release) else {
+            let _ = complete_event_port(port, 1, -12);
+            return -2;
+        };
+        complete_event_port(port, 3, vid as i32) as i32
+    }))
+    .unwrap_or(1)
+}
+
+unsafe extern "C" fn a2x_host_sub_open(_host_id: u64, capacity: u32, overflow_policy: u8) -> u64 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if capacity == 0 || overflow_policy > 1 {
+            return 0;
+        }
+        let mut st = a2x_sub_table().lock().unwrap();
+        let id = st.next_sub_id;
+        st.next_sub_id += 1;
+        st.subs.insert(
+            id,
+            A2xSubChannel {
+                capacity: capacity as usize,
+                drop_oldest: overflow_policy == 0,
+                closed: false,
+                queue: std::collections::VecDeque::with_capacity(capacity.min(256) as usize),
+                waiter_port: None,
+                dropped_count: 0,
+            },
+        );
+        id
+    }))
+    .unwrap_or(0)
+}
+
+unsafe extern "C" fn a2x_host_sub_push_i32(_host_id: u64, sub_id: u64, value: i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        enum Action {
+            Immediate(i32),
+            Deliver { port: u64, value: i32 },
+            Done { code: i32, evicted_view: Option<u64> },
+        }
+        let act = {
+            let mut st = a2x_sub_table().lock().unwrap();
+            let Some(ch) = st.subs.get_mut(&sub_id) else {
+                return 4;
+            };
+            if ch.closed {
+                Action::Immediate(3)
+            } else if let Some(port) = ch.waiter_port.take() {
+                Action::Deliver { port, value }
+            } else if ch.queue.len() >= ch.capacity {
+                if ch.drop_oldest {
+                    let evicted = ch.queue.pop_front();
+                    ch.dropped_count += 1;
+                    ch.queue.push_back(A2xSubItem::I32(value));
+                    let evicted_view = match evicted {
+                        Some(A2xSubItem::View(vid)) => Some(vid),
+                        _ => None,
+                    };
+                    Action::Done {
+                        code: 1,
+                        evicted_view,
+                    }
+                } else {
+                    ch.dropped_count += 1;
+                    Action::Immediate(2)
+                }
+            } else {
+                ch.queue.push_back(A2xSubItem::I32(value));
+                Action::Immediate(0)
+            }
+        };
+        match act {
+            Action::Immediate(c) => c,
+            Action::Deliver { port, value } => {
+                if complete_event_port(port, 0, value) == A2xEventDisposition::Publish {
+                    0
+                } else {
+                    5
+                }
+            }
+            Action::Done { code, evicted_view } => {
+                if let Some(vid) = evicted_view {
+                    let _ = a2x_view_close_raw(vid);
+                }
+                code
+            }
+        }
+    }))
+    .unwrap_or(3)
+}
+
+unsafe extern "C" fn a2x_host_sub_push_view(
+    _host_id: u64,
+    sub_id: u64,
+    ptr: *const u8,
+    len: u64,
+    owner: u64,
+    generation: u64,
+    release: A2xViewReleaseFn,
+) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let pre = {
+            let mut st = a2x_sub_table().lock().unwrap();
+            if let Some(ch) = st.subs.get_mut(&sub_id) {
+                if ch.closed {
+                    Some(3)
+                } else if ch.waiter_port.is_none()
+                    && ch.queue.len() >= ch.capacity
+                    && !ch.drop_oldest
+                {
+                    ch.dropped_count += 1;
+                    Some(2)
+                } else {
+                    None
+                }
+            } else {
+                Some(4)
+            }
+        };
+        if let Some(code) = pre {
+            release(owner);
+            return code;
+        }
+        let desc = A2xForeignView {
+            ptr,
+            len,
+            owner,
+            generation,
+        };
+        let Ok(vid) = a2x_view_register(desc, release) else {
+            return -2;
+        };
+        enum Post {
+            Closed(u64),
+            Deliver { port: u64, vid: u64 },
+            Done { code: i32, close_view: Option<u64> },
+        }
+        let post = {
+            let mut st = a2x_sub_table().lock().unwrap();
+            let Some(ch) = st.subs.get_mut(&sub_id) else {
+                drop(st);
+                let _ = a2x_view_close_raw(vid);
+                return 4;
+            };
+            if ch.closed {
+                Post::Closed(vid)
+            } else if let Some(port) = ch.waiter_port.take() {
+                Post::Deliver { port, vid }
+            } else if ch.queue.len() >= ch.capacity {
+                if ch.drop_oldest {
+                    let evicted = ch.queue.pop_front();
+                    ch.dropped_count += 1;
+                    ch.queue.push_back(A2xSubItem::View(vid));
+                    let close_view = match evicted {
+                        Some(A2xSubItem::View(old_vid)) => Some(old_vid),
+                        _ => None,
+                    };
+                    Post::Done {
+                        code: 1,
+                        close_view,
+                    }
+                } else {
+                    ch.dropped_count += 1;
+                    Post::Done {
+                        code: 2,
+                        close_view: Some(vid),
+                    }
+                }
+            } else {
+                ch.queue.push_back(A2xSubItem::View(vid));
+                Post::Done {
+                    code: 0,
+                    close_view: None,
+                }
+            }
+        };
+        match post {
+            Post::Closed(vid) => {
+                let _ = a2x_view_close_raw(vid);
+                3
+            }
+            Post::Deliver { port, vid } => {
+                if complete_event_port(port, 3, vid as i32) == A2xEventDisposition::Publish {
+                    0
+                } else {
+                    5
+                }
+            }
+            Post::Done { code, close_view } => {
+                if let Some(ev_vid) = close_view {
+                    let _ = a2x_view_close_raw(ev_vid);
+                }
+                code
+            }
+        }
+    }))
+    .unwrap_or(3)
+}
+
+unsafe extern "C" fn a2x_host_sub_recv_bind(_host_id: u64, sub_id: u64, port: u64) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let front = {
+            let mut st = a2x_sub_table().lock().unwrap();
+            let Some(ch) = st.subs.get_mut(&sub_id) else {
+                return -1;
+            };
+            if let Some(item) = ch.queue.pop_front() {
+                Some(item)
+            } else if ch.closed {
+                return -2;
+            } else if ch.waiter_port.is_some() {
+                return -3;
+            } else {
+                ch.waiter_port = Some(port);
+                return 0;
+            }
+        };
+        if let Some(item) = front {
+            match item {
+                A2xSubItem::I32(v) => {
+                    let _ = complete_event_port(port, 0, v);
+                }
+                A2xSubItem::View(vid) => {
+                    let _ = complete_event_port(port, 3, vid as i32);
+                }
+            }
+        }
+        0
+    }))
+    .unwrap_or(-2)
+}
+
+unsafe extern "C" fn a2x_host_sub_close(_host_id: u64, sub_id: u64) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let drained = {
+            let mut st = a2x_sub_table().lock().unwrap();
+            let Some(ch) = st.subs.get_mut(&sub_id) else {
+                return -1;
+            };
+            ch.closed = true;
+            (ch.waiter_port.take(), ch.queue.drain(..).collect::<Vec<_>>())
+        };
+        if let Some(port) = drained.0 {
+            let _ = complete_event_port(port, 1, -2);
+        }
+        for item in drained.1 {
+            if let A2xSubItem::View(vid) = item {
+                let _ = a2x_view_close_raw(vid);
+            }
+        }
+        0
+    }))
+    .unwrap_or(-2)
 }

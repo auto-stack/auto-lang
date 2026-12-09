@@ -146,6 +146,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 
 专题设计：[标准库后端覆盖与单AV多provider](stdlib/backend-provider-coverage.md)——Draft 0.5（2026-11-16）；六主路径及原A2C、平铺来源/#in；普通math/io/net/JSON自有Auto实现，高级外部引擎显式FFI，Linux完整分母延期移交1063，Windows覆盖保持。
 
+专题设计：[标准库原生 FFI 依赖分发与本地加载架构](stdlib/stdlib-native-ffi-distribution.md)——Draft 0.1（2026-12-08，用户裁定）；每模块先固定最优默认实现（暂缓 `pac.at` 切换）、JSON 自研收口，供给层（环节 1：Offline 安装包预置优先 → Online `auto-man` 云端拉取扩展）与消费层（环节 2：统一本地发现/校验/加载）解耦，待立项实施。
+
 **模块子目录**：[documents/](documents/README.md)——文档与在线体验大模块（website/书籍/Playground
 线的需求级设计，slug 命名不带号；域级概要章待目录整体重组时补立，2026-09-07 用户裁定）。
 
@@ -231,6 +233,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 
 2026-11-19 AV语言专线：[AV与AutoVM语言齐平设计、AutoDown测试与执行路线](strategy/av-autovm-language-parity.md)。PLAN-1078–1096分批补共享前门/AV语言及普通工程组合，最终向1068/985-B交正式来源；仅规划，既有M2-A收据与UI/AGE产品门保持。
 
+2026-12-08 ACE FFI 能力补全专线：[ACE FFI 能力补全路线图](strategy/ace-ffi-completion-roadmap.md)（对应审计：[ACE FFI 语言能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md)）。分 `FFI-1`（多参数/完整标量/`str` 与 `Bytes` 返回）、`FFI-2`（`repr(C)` 结构体与枚举/RAII 句柄/`Result`/零注释导入）、`FFI-3`（通用闭包回调/切片/异步与四端收口）三阶段补齐 FFI 语言能力。
+
 2026-10-16跨路线阶段入口：[v0.6总体矩阵](../roadmap-v0.6.md#7-v06路线阶段与拆分边界矩阵2026-10-16)。以下专题只补目标态，当前能力仍查Spec；候选不自动成为发布门禁，机器人算法暂不纳入，下一条独立路线待讨论。
 
 | 专题 | 归位与复用 | 状态 |
@@ -272,6 +276,10 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [mobile-jetpack-strategy](strategy/mobile-jetpack-strategy.md) | 移动：Android+iOS 统一 Jetpack Compose（不做 SwiftUI），排鸿蒙后 | 📝 Draft 骨架（2026-09-06，待扩充） |
 | [ros2-ecosystem-strategy](strategy/ros2-ecosystem-strategy.md) | 实际工作Auto ROS2 SDK当前入口；旧通信/bridge/C绑定方案留档 | 2026-11-12；1007-A已开工，B及官方首组/其余计划未实施 |
 | [ros2-sdk-delivery-roadmap](strategy/ros2-sdk-delivery-roadmap.md) | R0–R5：平台/provider、类型、运行时、双端工具、真实任务/UI、Autonix终验 | r5；1007共17项（A01/A04已完成），1008–1012各6项，1018/1019共17项；8包合计64项；ROS数据适配/计量为本版义务 |
+| [ACE外部事件、载荷视图与Linux provider](76-ace-external-events-views-and-linux-provider.md) | ROS2 SDK能力阶段：事件端口与外部挂起、provider持有只读视图、dlopen装载、ROS2 provider ABI；三lane落点与分步验证 | confirmed r2（2026-12-08，PLAN-1007 T-C00）；C01a探针完成（§8，无需重构调度循环） |
+| [ROS2 provider与传感器数据边界](ros2/provider-feasibility.md) | 原生rclrs候选、ROSIDL/二进制缓冲区、QoS/时钟、官方示例库存与方向、数据路径复制计量与Autonix部署准入 | PLAN-1007 r2 A批（r2=2026-12-07增补A03反向/A05/A07/A08）；分支研究合同，未合并，非ACE/SDK交付 |
+| [ROS2官方示例有限输入切片](ros2/official-example-input.md) | T-B05冻结的实验平台/工具链、13项Humble包与IDL身份、ACE正式来源、API/数据路径/拒绝合同与T-B01/B02/B06收据（暂存SD-02） | PLAN-1007 Phase B（T-B05/T-B06已独立复审；设备/Autonix仍pending，待T-B07合入） |
+| [ROS2平台、通用预算与Provider正式合同](ros2/platform-and-provider-contract.md) | T-B03/B04冻结：常见示例+通用传感器样本、PC/Aunix(`x86_64`)与RK3588/S100P(`aarch64`目标)矩阵、DP预算、负控与1008–1019交接（暂存SD-01/SD-DATA） | PLAN-1007 Phase B Reviewed（含T-05整计划独立复审PASS；T-B07/T-06待PLAN-1299落主与master清理） |
 | [native-backend-strategy](strategy/native-backend-strategy.md) | Native 战略：当前 AC/ACC/Cranelift 分期 + 历史自主生态/开发形态/fork-rustc 论证 | 2026-10-04 文首对齐新路线；旧阶段顺序保留为历史 |
 | [thirdgen-internet-strategy](strategy/thirdgen-internet-strategy.md) | 第三代互联网（AI+XR）：AutoGraphics/创造入口；Godot参考/可选实验，旧静态缝合论证留档 | 📝 2026-10-16对齐后续讨论，阶段见autographics-forge-v06 |
 | [script-mode-interop](strategy/script-mode-interop.md) | 脚本模式互操作（AutoScript .as 糖→py 桥 lowering/错误模型/null 体系） | 📝 Draft（裁决闭环，待立项） |

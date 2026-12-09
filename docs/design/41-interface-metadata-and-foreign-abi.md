@@ -8,6 +8,8 @@ implemented_by_plans: []
 
 # Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构
 
+> **2026-12-08 FFI 语言能力审计与补全路线（现状 + 演进）**：基于实际源码的 FFI 语言级能力差距盘点（通用多参数、拥有权 `str`/`Bytes` 返回、`i64`/`f32`/`f64`/`void`、`repr(C)` 结构体/枚举、RAII 句柄、无注释 `.h`/Rust crate 导入、通用闭包回调与异步 FFI）见 [ACE FFI 语言能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md)；三阶段专项演进路线见 [ACE FFI 能力补全路线图](strategy/ace-ffi-completion-roadmap.md)。
+
 > **2026-11-13 ABI兼容补充（仅目标态/文档）**：用户明确Rust库与生成shim共同构建，经目标C ABI独立分发；构建缓存与运行兼容身份分离，见§5.1及[PLAN-967 r10](../plans/967-ace-m2-host.md)。不承诺任意Rust产物跨编译器版本兼容，不改现有实现/Specs或M1合同。
 
 > **2026-11-05 CA-E接续**：[941最终组合验收](../plans/941-ace-m1-expanded-and-architecture-acceptance.md)已正式规划，设计见[Design51 §16](51-shared-a2x-and-hir-to-rust.md#16-ca-earch最终组合验收2026-11-05target-state)。937已交付不代938/939；总门分别验证typed/source方向、布局/调用/资源/独立认证与恢复依赖，缺项不签M1。下方CA-D初订及“CA-E未立项”为历史，不改797 candidate/descriptor3。

@@ -105,3 +105,289 @@ pub fn file_remove(path: &str) -> i32 {
         Err(e) => avrs_map_io_err(&e),
     }
 }
+
+fn avrs_file_handles() -> &'static std::sync::Mutex<Vec<Option<std::fs::File>>> {
+    static HANDLES: std::sync::OnceLock<std::sync::Mutex<Vec<Option<std::fs::File>>>> =
+        std::sync::OnceLock::new();
+    HANDLES.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn avrs_file_read_buf() -> &'static std::sync::Mutex<Vec<u8>> {
+    static BUF: std::sync::OnceLock<std::sync::Mutex<Vec<u8>>> = std::sync::OnceLock::new();
+    BUF.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+// auto-ffi fn avrs_file_open symbol=avrs.file.open.v1 form=pure ret=i32
+pub fn avrs_file_open(path: &str, mode: i32) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    match mode {
+        0 => { opts.read(true); }
+        1 => { opts.write(true).create(true).truncate(true); }
+        2 => { opts.append(true).create(true); }
+        3 => { opts.read(true).write(true); }
+        _ => return -2,
+    }
+    let f = match opts.open(path) {
+        Ok(f) => f,
+        Err(e) => return avrs_map_io_err(&e),
+    };
+    let mut guard = match avrs_file_handles().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    for (i, slot) in guard.iter_mut().enumerate() {
+        if slot.is_none() {
+            *slot = Some(f);
+            return (i + 1) as i32;
+        }
+    }
+    if guard.len() >= 64 {
+        return -8;
+    }
+    guard.push(Some(f));
+    guard.len() as i32
+}
+
+// auto-ffi fn avrs_file_write symbol=avrs.file.write.v1 form=pure ret=i32
+pub fn avrs_file_write(payload: &str, handle: i32) -> i32 {
+    use std::io::Write;
+    if handle < 1 {
+        return -2;
+    }
+    let mut guard = match avrs_file_handles().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    let slot = match guard.get_mut((handle - 1) as usize) {
+        Some(Some(f)) => f,
+        _ => return -2,
+    };
+    let bytes = payload.as_bytes();
+    match slot.write_all(bytes) {
+        Ok(()) => bytes.len() as i32,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_read_chunk symbol=avrs.file.read_chunk.v1 form=pure ret=i32
+pub fn avrs_file_read_chunk(max_len_tag: &str, handle: i32) -> i32 {
+    use std::io::Read;
+    if handle < 1 {
+        return -2;
+    }
+    let want: usize = if max_len_tag.is_empty() {
+        65536
+    } else {
+        match max_len_tag.parse::<usize>() {
+            Ok(n) if n > 0 => n.min(65536),
+            _ => return -2,
+        }
+    };
+    let mut tmp = vec![0u8; want];
+    let n = {
+        let mut guard = match avrs_file_handles().lock() {
+            Ok(g) => g,
+            Err(_) => return -8,
+        };
+        let slot = match guard.get_mut((handle - 1) as usize) {
+            Some(Some(f)) => f,
+            _ => return -2,
+        };
+        match slot.read(&mut tmp) {
+            Ok(n) => n,
+            Err(e) => return avrs_map_io_err(&e),
+        }
+    };
+    tmp.truncate(n);
+    if let Ok(mut buf) = avrs_file_read_buf().lock() {
+        *buf = tmp;
+    }
+    n as i32
+}
+
+// auto-ffi fn avrs_file_read_buf_byte symbol=avrs.file.read_buf_byte.v1 form=pure ret=i32
+pub fn avrs_file_read_buf_byte(_tag: &str, idx: i32) -> i32 {
+    if idx < 0 {
+        return -1;
+    }
+    let buf = match avrs_file_read_buf().lock() {
+        Ok(b) => b,
+        Err(_) => return -1,
+    };
+    match buf.get(idx as usize) {
+        Some(b) => *b as i32,
+        None => -1,
+    }
+}
+
+// auto-ffi fn avrs_file_seek symbol=avrs.file.seek.v1 form=pure ret=i32
+pub fn avrs_file_seek(offset_str: &str, handle: i32) -> i32 {
+    use std::io::{Seek, SeekFrom};
+    if handle < 1 || offset_str.is_empty() {
+        return -2;
+    }
+    let off = match offset_str.parse::<u64>() {
+        Ok(v) => v,
+        Err(_) => return -2,
+    };
+    let mut guard = match avrs_file_handles().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    let slot = match guard.get_mut((handle - 1) as usize) {
+        Some(Some(f)) => f,
+        _ => return -2,
+    };
+    match slot.seek(SeekFrom::Start(off)) {
+        Ok(_) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_flush symbol=avrs.file.flush.v1 form=pure ret=i32
+pub fn avrs_file_flush(_tag: &str, handle: i32) -> i32 {
+    use std::io::Write;
+    if handle < 1 {
+        return -2;
+    }
+    let mut guard = match avrs_file_handles().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    let slot = match guard.get_mut((handle - 1) as usize) {
+        Some(Some(f)) => f,
+        _ => return -2,
+    };
+    match slot.flush() {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_close symbol=avrs.file.close.v1 form=pure ret=i32
+pub fn avrs_file_close(_tag: &str, handle: i32) -> i32 {
+    if handle < 1 {
+        return -2;
+    }
+    let mut guard = match avrs_file_handles().lock() {
+        Ok(g) => g,
+        Err(_) => return -8,
+    };
+    match guard.get_mut((handle - 1) as usize) {
+        Some(slot) if slot.is_some() => {
+            *slot = None;
+            0
+        }
+        _ => -2,
+    }
+}
+
+// auto-ffi fn avrs_file_rename symbol=avrs.file.rename.v1 form=pure ret=i32
+pub fn avrs_file_rename(src_dst: &str) -> i32 {
+    let Some((src, dst)) = src_dst.split_once('\n') else {
+        return -2;
+    };
+    if let Err(code) = avrs_check_path(src) {
+        return code;
+    }
+    if let Err(code) = avrs_check_path(dst) {
+        return code;
+    }
+    match std::fs::rename(src, dst) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_dir_mkdir symbol=avrs.dir.mkdir.v1 form=pure ret=i32
+pub fn avrs_dir_mkdir(path: &str) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
+    match std::fs::create_dir(path) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_dir_rmdir symbol=avrs.dir.rmdir.v1 form=pure ret=i32
+pub fn avrs_dir_rmdir(path: &str) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
+    match std::fs::remove_dir(path) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_dir_is_dir symbol=avrs.dir.is_dir.v1 form=pure ret=bool
+pub fn avrs_dir_is_dir(path: &str) -> bool {
+    if avrs_check_path(path).is_err() {
+        return false;
+    }
+    std::path::Path::new(path).is_dir()
+}
+
+// auto-ffi fn avrs_dir_count symbol=avrs.dir.count.v1 form=pure ret=i32
+pub fn avrs_dir_count(path: &str) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
+    match std::fs::read_dir(path) {
+        Ok(rd) => {
+            let mut count = 0i32;
+            for ent in rd {
+                if ent.is_ok() {
+                    count += 1;
+                }
+            }
+            count
+        }
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_rename2 symbol=avrs.file.rename2.v1 form=pure ret=i32
+pub fn avrs_file_rename2(src: &str, dst: &str) -> i32 {
+    if let Err(code) = avrs_check_path(src) {
+        return code;
+    }
+    if let Err(code) = avrs_check_path(dst) {
+        return code;
+    }
+    match std::fs::rename(src, dst) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_read_str symbol=avrs.file.read_str.v1 form=fallible ret=Str errors=invalid:-2,nul:-7,io:-8,long:-9
+pub fn avrs_file_read_str(path: &str) -> Option<String> {
+    if avrs_check_path(path).is_err() {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+// auto-ffi fn avrs_file_write_bytes symbol=avrs.file.write_bytes.v1 form=pure ret=i32
+pub fn avrs_file_write_bytes(path: &str, data: &[u8]) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
+    match std::fs::write(path, data) {
+        Ok(()) => 0,
+        Err(e) => avrs_map_io_err(&e),
+    }
+}
+
+// auto-ffi fn avrs_file_read_bytes symbol=avrs.file.read_bytes.v1 form=fallible ret=Bytes errors=invalid:-2,nul:-7,io:-8,long:-9
+pub fn avrs_file_read_bytes(path: &str) -> Option<Vec<u8>> {
+    if avrs_check_path(path).is_err() {
+        return None;
+    }
+    std::fs::read(path).ok()
+}

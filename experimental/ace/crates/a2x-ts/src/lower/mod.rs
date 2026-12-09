@@ -1318,19 +1318,28 @@ impl<'v, 'a> Cx<'v, 'a> {
                 ));
             }
             return match (op.symbol, eval_args) {
+                ("auto.http.get.v1", [url]) => {
+                    let url = self.lower_expr(*url)?;
+                    Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), method: 'GET' }})))"))
+                }
                 ("auto.http.get-json.v1", [url]) => {
                     let url = self.lower_expr(*url)?;
                     Ok(format!("a2x_json_parse((yield a2x_str_utf8({url})))"))
                 }
-                ("auto.http.post-json.v1", [url, json]) => {
+                ("auto.http.post.v1" | "auto.http.post-json.v1", [url, json]) => {
                     let url = self.lower_expr(*url)?;
                     let json = self.lower_expr(*json)?;
                     Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}) }})))"))
                 }
-                ("auto.http.put-json.v1", [url, json]) => {
+                ("auto.http.put.v1" | "auto.http.put-json.v1", [url, json]) => {
                     let url = self.lower_expr(*url)?;
                     let json = self.lower_expr(*json)?;
                     Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}), method: 'PUT' }})))"))
+                }
+                ("auto.http.patch.v1" | "auto.http.patch-json.v1", [url, json]) => {
+                    let url = self.lower_expr(*url)?;
+                    let json = self.lower_expr(*json)?;
+                    Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}), method: 'PATCH' }})))"))
                 }
                 ("auto.http.delete.v1", [url]) => {
                     let url = self.lower_expr(*url)?;
@@ -1356,31 +1365,49 @@ impl<'v, 'a> Cx<'v, 'a> {
                 return Ok(format!("{helper}({})", args.join(", ")));
             }
         }
-        // 1) trace marks
-        if let Some(sym) = self.view.trace_symbol(target) {
-            let suffix = if sym == "hir.test.mark_a" { "a" } else { "b" };
+        // 1) text scan intrinsics (checked BEFORE trace_symbol because semantic_view
+        // registers __ace_text_* in trace_defs as `"hir.text.scan"`).
+        if let Some(sym) = self.view.text_scan_symbol(target) {
+            match sym {
+                "__ace_text_find" => {
+                    let mut slots = Vec::with_capacity(eval_args.len());
+                    for arg in eval_args {
+                        slots.push(self.lower_expr(*arg)?);
+                    }
+                    let args = place_args(&slots, bindings, 3);
+                    return Ok(format!("a2x_str_find({})", args.join(", ")));
+                }
+                "__ace_text_lower" | "__ace_text_upper" | "__ace_text_trim"
+                | "__ace_text_trim_len" => {
+                    let [text] = eval_args else {
+                        return Err(A2xReject::new(
+                            "a2x.internal",
+                            format!("invalid `{sym}` argument count"),
+                        ));
+                    };
+                    let text = self.lower_expr(*text)?;
+                    let helper = match sym {
+                        "__ace_text_lower" => "a2x_str_lower",
+                        "__ace_text_upper" => "a2x_str_upper",
+                        "__ace_text_trim" => "a2x_str_trim",
+                        "__ace_text_trim_len" => "a2x_str_trim_len",
+                        _ => unreachable!(),
+                    };
+                    return Ok(format!("{helper}({text})"));
+                }
+                _ => {}
+            }
+        }
+        // 2) trace marks
+        if let Some(suffix) = match self.view.trace_symbol(target) {
+            Some("hir.test.mark_a") => Some("a"),
+            Some("hir.test.mark_b") => Some("b"),
+            _ => None,
+        } {
             for a in eval_args {
                 self.lower_expr(*a)?;
             }
             return Ok(format!("a2x_mark_{suffix}()"));
-        }
-        if self.view.is_text_find(target) {
-            let mut slots = Vec::with_capacity(eval_args.len());
-            for arg in eval_args {
-                slots.push(self.lower_expr(*arg)?);
-            }
-            let args = place_args(&slots, bindings, 3);
-            return Ok(format!("a2x_str_find({})", args.join(", ")));
-        }
-        if self.view.text_scan_symbol(target) == Some("__ace_text_lower") {
-            let [text] = eval_args else {
-                return Err(A2xReject::new(
-                    "a2x.internal",
-                    "invalid lowercase argument count",
-                ));
-            };
-            let text = self.lower_expr(*text)?;
-            return Ok(format!("a2x_str_lower({text})"));
         }
         let view = self.view;
         if view.is_age_package() && self.lang == ScriptLang::JavaScript {

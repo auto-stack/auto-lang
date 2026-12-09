@@ -963,6 +963,71 @@ class FixedGroups(unittest.TestCase):
                 wrong_msg = suite.judge_language_a2r(row, out, out, out, {}, 'r2')
             self.assertEqual(wrong_msg['result'], 'FAIL')
 
+    def test_linux_language_admits_providers_and_rejects_bad_so_elf(self):
+        import ace_linux_suite as suite
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            # Dynamic ELF64 ET_DYN header (e_type=3, e_machine=62)
+            dyn_elf = bytearray(64)
+            dyn_elf[:7] = b'\x7fELF\x02\x01\x01'
+            dyn_elf[16:18] = (3).to_bytes(2, 'little')
+            dyn_elf[18:20] = (62).to_bytes(2, 'little')
+            so_path = bundle / 'providers' / 'py' / 'out' / 'libpy_bridge.so'
+            so_path.parent.mkdir(parents=True, exist_ok=True)
+            so_path.write_bytes(bytes(dyn_elf))
+            suite.check_elf(so_path, static=False)
+            bad_so = bundle / 'providers' / 'py' / 'out' / 'bad.so'
+            bad_so.write_bytes(b'MZ' + b'\x00' * 62)
+            with self.assertRaisesRegex(ValueError, 'not a little-endian ELF64 artifact'):
+                suite.check_elf(bad_so, static=False)
+
+    def test_linux_language_admits_and_rejects_drifted_import_module(self):
+        import ace_linux_suite as suite
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            mod_text = 'x = 42\n'
+            mod_sha = hashlib.sha256(mod_text.encode('utf-8')).hexdigest()
+            src_text = 'fn main() int { return 0 }\n'
+            src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+            row = {
+                'case': 'c1', 'check': 'av', 'backend': 'av', 'state': 'RUN',
+                'source_text': src_text, 'source_sha256': src_sha,
+                'import_module': {'path': 'm/mod.py', 'text': mod_text, 'sha256': mod_sha},
+            }
+            plan = {'schema': 'ace-linux-language-plan/1', 'expected_cells': [['c1', 'av', 'av']], 'rows': [row]}
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            admitted = suite.admit_language_plan(bundle, {'files': {}})
+            self.assertEqual(admitted['rows'][0]['import_module']['sha256'], mod_sha)
+            row['import_module']['text'] = 'x = 99\n'
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'import_module SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
+    def test_linux_language_python_reference_checks_drift_and_1ulp_bound(self):
+        import ace_linux_suite as suite
+        self.assertEqual(suite._f32_ulp_distance('0.2370201', '0.23702012'), 1)
+        self.assertGreater(suite._f32_ulp_distance('0.2370201', '0.2370205'), 1)
+        self.assertIsNone(suite._f32_ulp_distance('torch.Size([4, 1])', 'torch.Size([4, 1])'))
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            ref_text = 'print("ok")\n'
+            ref_sha = hashlib.sha256(ref_text.encode('utf-8')).hexdigest()
+            src_text = 'fn main() int { return 0 }\n'
+            src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+            row = {
+                'case': 'c1', 'check': 'av', 'backend': 'av', 'state': 'RUN',
+                'source_text': src_text, 'source_sha256': src_sha,
+                'python_reference': {'path': 'ref.py', 'case_arg': 'x', 'text': ref_text, 'sha256': ref_sha},
+            }
+            plan = {'schema': 'ace-linux-language-plan/1', 'expected_cells': [['c1', 'av', 'av']], 'rows': [row]}
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            admitted = suite.admit_language_plan(bundle, {'files': {}})
+            self.assertEqual(admitted['rows'][0]['python_reference']['sha256'], ref_sha)
+            row['python_reference']['text'] = 'print("tampered")\n'
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'python_reference SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)

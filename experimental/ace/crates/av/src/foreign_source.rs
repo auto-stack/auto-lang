@@ -7,13 +7,13 @@
 //! in-process and runs the checked Auto source through the shared
 //! admitted-foreign front door.
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 use std::path::{Path, PathBuf};
 
 use ace_av_core::abc::encode_abc;
 use ace_av_core::av::{execute_console_foreign, CancelFlag, ExecLimits, ExecTrace};
 use ace_av_core::contract::ExecOutcome;
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub};
 use ace_av_core::foreign_exec::ForeignStubTable;
 use ace_av_core::mir_verify::MirVerifyError;
@@ -90,7 +90,13 @@ fn diag(code: &str, message: impl Into<String>) -> Json {
 }
 
 #[cfg(windows)]
-fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, String> {
+type LibHandle = windows_sys::Win32::Foundation::HMODULE;
+
+#[cfg(all(unix, not(target_env = "musl")))]
+type LibHandle = *mut core::ffi::c_void;
+
+#[cfg(windows)]
+fn load_library(path: &Path) -> Result<LibHandle, String> {
     let wide: Vec<u16> = path
         .to_string_lossy()
         .encode_utf16()
@@ -106,7 +112,7 @@ fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, 
 
 #[cfg(windows)]
 fn export_of(
-    library: windows_sys::Win32::Foundation::HMODULE,
+    library: LibHandle,
     name: &str,
 ) -> Result<unsafe extern "system" fn() -> isize, String> {
     let bytes: Vec<u8> = name.bytes().chain(std::iter::once(0)).collect();
@@ -115,19 +121,73 @@ fn export_of(
 }
 
 #[cfg(windows)]
-fn free_library(library: windows_sys::Win32::Foundation::HMODULE) {
+fn free_library(library: LibHandle) {
     unsafe {
         windows_sys::Win32::Foundation::FreeLibrary(library as _);
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(unix, not(target_env = "musl")))]
+unsafe extern "C" {
+    fn dlopen(filename: *const core::ffi::c_char, flags: core::ffi::c_int) -> *mut core::ffi::c_void;
+    fn dlsym(
+        handle: *mut core::ffi::c_void,
+        symbol: *const core::ffi::c_char,
+    ) -> *mut core::ffi::c_void;
+    fn dlclose(handle: *mut core::ffi::c_void) -> core::ffi::c_int;
+    fn dlerror() -> *const core::ffi::c_char;
+}
+
+#[cfg(all(unix, not(target_env = "musl")))]
+fn load_library(path: &Path) -> Result<LibHandle, String> {
+    use std::ffi::{CStr, CString};
+    use std::os::unix::ffi::OsStrExt;
+    const RTLD_NOW: core::ffi::c_int = 2;
+    const RTLD_GLOBAL: core::ffi::c_int = 0x100;
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| format!("invalid provider path {}", path.display()))?;
+    let library = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
+    if library.is_null() {
+        let err = unsafe {
+            let p = dlerror();
+            if p.is_null() {
+                "unknown dlopen error".to_string()
+            } else {
+                CStr::from_ptr(p).to_string_lossy().into_owned()
+            }
+        };
+        return Err(format!("dlopen failed for {}: {err}", path.display()));
+    }
+    Ok(library)
+}
+
+#[cfg(all(unix, not(target_env = "musl")))]
+fn export_of(library: LibHandle, name: &str) -> Result<*const core::ffi::c_void, String> {
+    use std::ffi::CString;
+    let c_name = CString::new(name).map_err(|_| format!("invalid export `{name}`"))?;
+    let sym = unsafe { dlsym(library, c_name.as_ptr()) };
+    if sym.is_null() {
+        return Err(format!("export `{name}` missing from the provider shared object"));
+    }
+    Ok(sym as *const core::ffi::c_void)
+}
+
+#[cfg(all(unix, not(target_env = "musl")))]
+fn free_library(library: LibHandle) {
+    if !library.is_null() {
+        unsafe {
+            let _ = dlclose(library);
+        }
+    }
+}
+
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn sha256_hex(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read artifact {}: {e}", path.display()))?;
     Ok(ace_core::runtime_contract::sha256_hex(&bytes))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD
@@ -136,7 +196,7 @@ fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
 }
 
 /// Resolve the prepared closure for the declared provider.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 pub fn load_provider(
     spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
@@ -234,11 +294,17 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
             let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
             let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
             let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-            let manual = auto_bindgen::rust_import::to_manual_manifest(
+            let expected = if manifest.target == auto_bindgen::rust_import::F0_LINUX_TARGET {
+                auto_bindgen::rust_import::F0_LINUX_TARGET
+            } else {
+                auto_bindgen::rust_import::F0_TARGET
+            };
+            let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
                 &manifest,
                 "f0-rust-provider/1",
                 &provider_digest,
                 &shim_digest,
+                expected,
             )
             .map_err(|e| diag("foreign.manifest", e))?;
             let rustc_identity = descriptor.rustc_identity.as_deref().ok_or_else(|| {
@@ -251,7 +317,8 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                 .dll
                 .clone()
                 .unwrap_or_else(|| "f0_text_provider.dll".to_string());
-            let lib_name = descriptor
+            #[cfg_attr(not(windows), allow(unused_variables))]
+    let lib_name = descriptor
                 .lib
                 .clone()
                 .unwrap_or_else(|| "f0_text_provider.lib".to_string());
@@ -350,7 +417,8 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                     ),
                 ));
             }
-            let lib_name = descriptor
+            #[cfg_attr(not(windows), allow(unused_variables))]
+    let lib_name = descriptor
                 .lib
                 .clone()
                 .unwrap_or_else(|| format!("{}.lib", descriptor.provider));
@@ -410,20 +478,20 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
     }
 }
 
-/// Prepared providers currently use the Windows DLL loader.
-#[cfg(not(windows))]
+/// Prepared providers require either Windows LoadLibrary or Linux glibc dlopen.
+#[cfg(not(any(windows, all(unix, not(target_env = "musl")))))]
 pub fn load_provider(
     _spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
     Err(diag(
         "foreign.platform",
-        "prepared foreign providers require the Windows DLL loader",
+        "prepared foreign providers require the Windows DLL loader or Linux glibc dlopen",
     ))
 }
 
 /// Derive the Rust provider manifest from the frozen source (pure) and
 /// load the PREPARED cdylib (stamp + sha verified; no compiler here).
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn load_prepared_rust(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -437,14 +505,26 @@ fn load_prepared_rust(
             .map_err(|e| diag("foreign.source", format!("{e}")))?;
     let manifest = auto_bindgen::rust_import::import(&provider_source)
         .map_err(|e| diag("foreign.import", format!("{}: {}", e.code, e.message)))?;
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::rust_import::F0_TARGET
+    } else {
+        auto_bindgen::rust_import::F0_LINUX_TARGET
+    };
+    if manifest.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!("provider target `{}` does not match host `{expected_target}`", manifest.target),
+        ));
+    }
     let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
     let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
     let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-    let manual = auto_bindgen::rust_import::to_manual_manifest(
+    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
         &manifest,
         "f0-rust-provider/1",
         &provider_digest,
         &shim_digest,
+        expected_target,
     )
     .map_err(|e| diag("foreign.manifest", e))?;
     let rustc_identity = descriptor
@@ -455,6 +535,7 @@ fn load_prepared_rust(
         .dll
         .clone()
         .unwrap_or_else(|| "f0_text_provider.dll".to_string());
+    #[cfg_attr(not(windows), allow(unused_variables))]
     let lib_name = descriptor
         .lib
         .clone()
@@ -466,12 +547,16 @@ fn load_prepared_rust(
     let out = root.join("out");
     let stamp_path = out.join(&stamp_name);
     let stamp = format!("{provider_digest}\n{shim_digest}\n{rustc_identity}\n");
+    #[cfg(windows)]
+    let has_import_lib = out.join(&lib_name).is_file();
+    #[cfg(not(windows))]
+    let has_import_lib = true;
     let prepared = stamp_path.is_file()
         && std::fs::read_to_string(&stamp_path)
             .map(|s| s == stamp)
             .unwrap_or(false)
         && out.join(&dll_name).is_file()
-        && out.join(&lib_name).is_file();
+        && has_import_lib;
     if !prepared {
         return Err(diag(
             "foreign.prepared",
@@ -523,17 +608,17 @@ fn load_prepared_rust(
     Ok((admitted, table))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 #[derive(Debug)]
-struct PreparedRustLibrary(windows_sys::Win32::Foundation::HMODULE);
+struct PreparedRustLibrary(LibHandle);
 
-// A LoadLibrary reference may be held and freed on any worker thread.
-#[cfg(windows)]
+// A loaded dynamic library reference may be held and freed on any worker thread.
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 unsafe impl Send for PreparedRustLibrary {}
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 unsafe impl Sync for PreparedRustLibrary {}
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 impl Drop for PreparedRustLibrary {
     fn drop(&mut self) {
         free_library(self.0);
@@ -546,9 +631,9 @@ impl Drop for PreparedRustLibrary {
 /// `library` must be the pinned image built from the checked `manifest` and
 /// its generated C shim. The table must keep that image leased through the
 /// lifetime of every bound entry.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 pub unsafe fn bind_rust_exports(
-    library: windows_sys::Win32::Foundation::HMODULE,
+    library: LibHandle,
     manifest: &auto_bindgen::rust_import::RustProviderManifest,
     manual: &ace_foreign_contract::manual::ManualManifest,
     generation: u64,
@@ -575,7 +660,29 @@ pub unsafe fn bind_rust_exports(
             .filter(|p| matches!(p, auto_bindgen::rust_import::RustParam::I32))
             .count();
         use auto_bindgen::rust_import::{RustCompletion, RustFnForm, RustParam};
-        let callable = if let Some(mode) = f.completion {
+        let callable = if matches!(
+            f.completion,
+            Some(RustCompletion::Event | RustCompletion::EventUnit | RustCompletion::EventView)
+        ) {
+            // PLAN-1007 C01: a provider-completed job. The export only
+            // starts it; the provider completes the port from its thread.
+            if f.params.first() != Some(&RustParam::EventCtx)
+                || f.params.get(1) != Some(&RustParam::EventPort)
+                || f.form != RustFnForm::PureI32
+                || f.owned.is_some()
+                || f.frame.is_some()
+            {
+                return Err(format!(
+                    "foreign.signature: invalid Rust event export {}",
+                    f.export
+                ));
+            }
+            ace_av_core::foreign_exec::ForeignCallable::Event {
+                start: unsafe {
+                    std::mem::transmute::<_, ace_av_core::foreign_exec::EventStartFn>(sym)
+                },
+            }
+        } else if let Some(mode) = f.completion {
             if f.params != [RustParam::I32]
                 || f.form != RustFnForm::PureI32
                 || f.owned.is_some()
@@ -641,9 +748,42 @@ pub unsafe fn bind_rust_exports(
             };
             ForeignCallable::Owned(operation)
         } else {
-            match f.form {
+            let views = f
+                .params
+                .iter()
+                .filter(|p| matches!(p, RustParam::ViewUtf8))
+                .count();
+            let frame_call = f.params.contains(&RustParam::FrameCall);
+            let only_legacy_params = f.params.iter().all(|p| {
+                matches!(
+                    p,
+                    RustParam::ViewUtf8
+                        | RustParam::FrameCall
+                        | RustParam::I32
+                        | RustParam::Bool
+                        | RustParam::OutBytes
+                )
+            });
+            let mut matched_sig = manual
+                .facts
+                .functions
+                .iter()
+                .find(|mf| mf.symbol == f.export)
+                .and_then(|mf| mf.resource.as_ref());
+            let has_ffi2b = matched_sig
+                .as_ref()
+                .is_some_and(|s| {
+                    s.typed_handles
+                        || s.structured_error.is_some()
+                        || s.general_callbacks
+                        || s.typed_slices
+                        || s.async_completion
+                });
+            let legacy_leading_scalars =
+                !has_ffi2b && only_legacy_params && ((views == 1 && view_first) || frame_call);
+            match &f.form {
                 auto_bindgen::rust_import::RustFnForm::PureI32
-                    if view_first && has_out_bytes && scalars == 0 =>
+                    if view_first && has_out_bytes && scalars == 0 && f.params.len() == 2 =>
                 unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewOutBytesToI32(
                         std::mem::transmute::<
@@ -657,7 +797,9 @@ pub unsafe fn bind_rust_exports(
                         std::mem::transmute::<_, unsafe extern "C" fn(*mut u8, u64) -> i32>(sym),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::PureI32 if view_first && scalars == 2 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureI32
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 2 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32I32ToI32(
                         std::mem::transmute::<
                             _,
@@ -665,10 +807,9 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
-                // PLAN-1114: the `(view, i32) -> i32` lane — before the
-                // view-only default, so the scalar lane is never dropped
-                // from the transmute (the T-11 family's bool twin shape).
-                auto_bindgen::rust_import::RustFnForm::PureI32 if view_first && scalars == 1 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureI32
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32ToI32(
                         std::mem::transmute::<
                             _,
@@ -676,27 +817,33 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::PureI32 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureI32
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 0 && f.params.len() == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::PureI32(std::mem::transmute::<
                         _,
                         unsafe extern "C" fn(*const u8, u64) -> i32,
                     >(sym))
                 },
-                auto_bindgen::rust_import::RustFnForm::PureBool if view_first && scalars == 1 => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureBool
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32ToBool(
                         std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64, i32) -> u8>(
                             sym,
                         ),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::PureBool => unsafe {
+                auto_bindgen::rust_import::RustFnForm::PureBool
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 0 && f.params.len() == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::PureBool(std::mem::transmute::<
                         _,
                         unsafe extern "C" fn(*const u8, u64) -> u8,
                     >(sym))
                 },
                 auto_bindgen::rust_import::RustFnForm::FallibleI32 { .. }
-                    if view_first && scalars == 1 =>
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 1 =>
                 unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::ViewI32FallibleI32(
                         std::mem::transmute::<
@@ -705,7 +852,9 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
-                auto_bindgen::rust_import::RustFnForm::FallibleI32 { .. } => unsafe {
+                auto_bindgen::rust_import::RustFnForm::FallibleI32 { .. }
+                    if legacy_leading_scalars && !has_out_bytes && scalars == 0 && f.params.len() == 1 =>
+                unsafe {
                     ace_av_core::foreign_exec::ForeignCallable::FallibleOutI32(
                         std::mem::transmute::<
                             _,
@@ -713,6 +862,23 @@ pub unsafe fn bind_rust_exports(
                         >(sym),
                     )
                 },
+                _ => {
+                    let Some(sig) = matched_sig.take() else {
+                        return Err(format!("foreign.signature: missing ResourceSig for {}", f.export));
+                    };
+                    if !ace_av_core::foreign_exec::is_dynamic_admissible(sig) {
+                        return Err(format!(
+                            "foreign.unsupported-shape: `{}` has signature outside dynamic dispatch domain",
+                            f.export
+                        ));
+                    }
+                    ace_av_core::foreign_exec::ForeignCallable::Dynamic(
+                        ace_av_core::foreign_exec::DynamicCallable {
+                            addr: sym as usize,
+                            sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
+                        },
+                    )
+                }
             }
         };
         table
@@ -726,13 +892,52 @@ pub unsafe fn bind_rust_exports(
             })
             .map_err(|e| e.to_string())?;
     }
+    let manifest_exports: std::collections::BTreeSet<&str> = manifest
+        .functions
+        .iter()
+        .map(|f| f.export.as_str())
+        .collect();
+    for fact in &manual.facts.functions {
+        if manifest_exports.contains(fact.symbol.as_str()) {
+            continue;
+        }
+        let sym = export_of(library, &fact.symbol)?;
+        let Some(sig) = fact.resource.as_ref() else {
+            return Err(format!(
+                "foreign.signature: missing ResourceSig for {}",
+                fact.symbol
+            ));
+        };
+        if !ace_av_core::foreign_exec::is_dynamic_admissible(sig) {
+            return Err(format!(
+                "foreign.unsupported-shape: `{}` has signature outside dynamic dispatch domain",
+                fact.symbol
+            ));
+        }
+        table
+            .insert(ace_av_core::foreign_exec::ForeignStub {
+                provider: manual.provider.clone(),
+                symbol: fact.symbol.clone(),
+                content_version: manual.facts.content_version.clone(),
+                generation,
+                callable: ace_av_core::foreign_exec::ForeignCallable::Dynamic(
+                    ace_av_core::foreign_exec::DynamicCallable {
+                        addr: sym as usize,
+                        sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
+                    },
+                ),
+                frame: false,
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    register_handle_drop_symbols(library, &manual.provider, manual, table)?;
     Ok(())
 }
 
 /// Load a prepared C provider closure (manifest JSON + DLL) and map its
 /// entries onto the AV stub table. The physical param shapes live in the
 /// resource signature; the frozen domain admits the ViewText scalar pair.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn load_prepared_c(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -786,6 +991,25 @@ fn load_prepared_c(
             format!(
                 "prepared C header source hashes to {} but the closure declares {provider_digest}",
                 ace_foreign_contract::blake3_hex(&header_source)
+            ),
+        ));
+    }
+    let header_text = std::str::from_utf8(&header_source)
+        .map_err(|e| diag("foreign.source", format!("header is not utf-8: {e}")))?;
+    let expected_target = if cfg!(windows) {
+        auto_bindgen::c_import::C_TARGET
+    } else {
+        auto_bindgen::c_import::C_LINUX_TARGET
+    };
+    let parsed_header =
+        auto_bindgen::c_import::parse_provider_header_for_target(header_text, expected_target)
+            .map_err(|e| diag("foreign.manifest", format!("{}: {}", e.code, e.message)))?;
+    if parsed_header.target != expected_target {
+        return Err(diag(
+            "foreign.manifest",
+            format!(
+                "provider target `{}` does not match host `{expected_target}`",
+                parsed_header.target
             ),
         ));
     }
@@ -847,6 +1071,16 @@ fn load_prepared_c(
                     ),
                 )
             },
+            _ if ace_av_core::foreign_exec::is_dynamic_admissible(sig) => {
+                let ptr = export_of(library, &f.symbol).map_err(|e| {
+                    free_library(library);
+                    diag("foreign.load", e)
+                })?;
+                ForeignCallable::Dynamic(ace_av_core::foreign_exec::DynamicCallable {
+                    addr: ptr as usize,
+                    sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
+                })
+            }
             _ => {
                 free_library(library);
                 return Err(diag(
@@ -872,18 +1106,66 @@ fn load_prepared_c(
                 diag("foreign.load", e.to_string())
             })?;
     }
+    if let Err(e) = register_handle_drop_symbols(library, &manifest.provider, &manifest, &mut table)
+    {
+        free_library(library);
+        return Err(diag("foreign.load", e));
+    }
     Ok((admitted, table))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn diag_wrap(code: &'static str) -> impl Fn(String) -> Json {
     move |message| diag(code, message)
 }
 
+/// Resolve and register every unique handle `drop_symbol` from `manual` into `table`.
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+fn register_handle_drop_symbols(
+    library: LibHandle,
+    provider: &str,
+    manual: &ace_foreign_contract::manual::ManualManifest,
+    table: &mut ForeignStubTable,
+) -> Result<(), String> {
+    use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+    let mut syms = std::collections::BTreeSet::<String>::new();
+    for f in &manual.facts.functions {
+        let Some(sig) = &f.resource else {
+            continue;
+        };
+        for p in &sig.params {
+            if let ResKind::TypedHandle { def, .. } = p {
+                if let Some(ds) = &def.drop_symbol {
+                    syms.insert(ds.clone());
+                }
+            }
+        }
+        match &sig.form {
+            ResourceForm::Pure {
+                ret: ResOut::TypedHandle(def),
+            }
+            | ResourceForm::Fallible {
+                out: Some(ResOut::TypedHandle(def)),
+                ..
+            } => {
+                if let Some(ds) = &def.drop_symbol {
+                    syms.insert(ds.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    for sym in syms {
+        let ptr = export_of(library, &sym)?;
+        table.register_symbol(provider, sym, ptr as usize);
+    }
+    Ok(())
+}
+
 /// The F0 panic-flag export a generated Rust shim always provides.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn bind_rust_panic_flag(
-    library: windows_sys::Win32::Foundation::HMODULE,
+    library: LibHandle,
     table: &mut ForeignStubTable,
 ) -> Result<(), String> {
     let flag_sym = export_of(library, "f0_panic_flag")?;

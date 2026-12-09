@@ -1,0 +1,101 @@
+## Case: ace.stdlib.ffi.avc_l1_full
+id: ace.stdlib.ffi.avc_l1_full
+
+### Probe stdlib-ffi
+backend: "avc"
+modules: ["atomic", "dl", "dns", "env", "fs", "fsx", "http", "info", "io", "ipc", "net", "netpoll", "process", "rand", "signal", "sqlite_c", "thread", "time", "tls", "tty", "udp"]
+exit: 1293
+
+```auto
+use.c avc
+
+fn main() int {
+    // fs + io (positive + negative NUL / empty / overlong / missing)
+    let dir = "$TMPDIR/avc_io_dir"
+    if (avc_io_mkdir(dir) != 0 || !avc_io_is_dir(dir) || avc_io_rmdir(dir) != 0) { return -1 }
+
+    let p = "$TMPDIR/avc_1293.bin"
+    var acc = avc_file_write_byte(p, 65)
+    acc = acc + avc_file_append_byte(p, 0)
+    let flen = avc_file_read_len(p)
+    let b0 = avc_file_read_byte(p, 0)
+    let b1 = avc_file_read_byte(p, 1)
+    let eof = avc_file_read_byte(p, 2)
+    let miss = avc_file_read_len("$TMPDIR/avc_1293.missing")
+    let nul_err = avc_file_read_len("$TMPDIR/avc\0bad")
+    let empty_err = avc_file_read_len("")
+    let long_err = avc_file_read_len("$OVERLONG")
+    let rm = avc_file_remove(p)
+    if (acc != 0 || flen != 2 || b0 != 65 || b1 != 0 || eof != -1 || miss != -8 || nul_err != -7 || empty_err != -2 || long_err != -9 || rm != 0) {
+        return -2
+    }
+
+    // process + env + time + rand
+    if (avc_proc_pid("t") <= 0 || avc_proc_cwd_len("t") <= 0) { return -3 }
+    if (!avc_proc_env_has("PATH") || avc_proc_env_len("PATH") <= 0) { return -4 }
+    if (avc_proc_env_len("AUTO_AVC_UNSET_1293") != -203 || avc_proc_env_len("BAD=NAME") != -7 || avc_proc_env_len("BAD\0NAME") != -7) { return -5 }
+    if (avc_time_mono_ms_lo("t") == -8 || avc_time_unix_ms_hi("t") <= 0) { return -6 }
+    if (avc_rand_u31("s") < 0 || avc_rand_range("s", 100) < 0 || avc_rand_range("s", 0) != -2) { return -7 }
+
+    // thread + atomic + signal + info + tty
+    if (avc_thread_cpu_count("t") < 1 || avc_thread_yield_now("t") != 0 || avc_thread_sleep_ms("t", 1) != 0 || avc_thread_sleep_ms("t", -1) >= 0) { return -8 }
+    let slot = avc_atomic_new("k", 10)
+    if (slot != 1 || avc_atomic_load("k", slot) != 10 || avc_atomic_store("1", 20) != 0 || avc_atomic_fetch_add("1", 5) != 20 || avc_atomic_cas("1:25", 99) != 1 || avc_atomic_load("k", slot) != 99 || avc_atomic_release("k", slot) != 0) { return -9 }
+    if (avc_signal_install_sigint("k") != 0 || avc_signal_pending_sigint("k") != 0 || avc_signal_reset_sigint("k") != 0) { return -10 }
+    if (avc_info_cpu_count("k") < 1 || avc_info_page_size("k") < 4096 || avc_info_os_kind("k") != 1) { return -11 }
+    let _tty_rc = avc_tty_is_tty("k", 1)
+    let _tty_cols = avc_tty_cols("k", 1)
+
+    // fsx
+    let fx = "$TMPDIR/avc_fx_seed.txt"
+    let fx_link = "$TMPDIR/avc_fx_link.txt"
+    let _wr = avc_file_write_byte(fx, 90)
+    if (avc_fsx_lstat_kind(fx) != 1 || avc_fsx_lstat_kind("$TMPDIR/avc_fx_missing.txt") != 0 || avc_fsx_hard_link("$TMPDIR/avc_fx_seed.txt\n$TMPDIR/avc_fx_link.txt") != 0 || avc_fsx_lstat_kind(fx_link) != 1 || avc_fsx_set_readonly(fx, 1) != 0 || avc_fsx_set_readonly(fx, 0) != 0) {
+        return -12
+    }
+    let _rm1 = avc_file_remove(fx_link)
+    let _rm2 = avc_file_remove(fx)
+
+    // net + udp + ipc + dns + dl + netpoll + http
+    if (!avc_net_parse_ipv4_ok("127.0.0.1") || avc_net_ipv4_octet("127.0.0.1", 0) != 127) { return -13 }
+    if (avc_udp_loopback_probe("t", 0) != 4 || avc_udp_loopback_probe("t", -1) != -2) { return -14 }
+    if (avc_ipc_pipe_roundtrip("t", 1293) != 1293) { return -15 }
+    if (avc_dns_localhost_ok("127.0.0.1") != 1 || avc_dns_localhost_ok("localhost") != 1 || avc_dns_localhost_ok("") >= 0 || avc_dns_localhost_ok("a\0b") >= 0) { return -16 }
+    if (avc_dl_self_open_ok("t") != 1) { return -17 }
+    if (avc_netpoll_flag_read("k") != 1 || avc_netpoll_flag_write("k") != 2 || avc_netpoll_loopback_ready("k", 2000) != 3) { return -18 }
+    if (avc_http_loopback_get_status("/healthz") != 200) { return -19 }
+
+    // sqlite_c + tls (PLAN-1301 real ace_std_sqlite & ace_tls_stream_provider via stdlib-native)
+    if (avc_sqlite_abi_version("k") != 1 || avc_tls_abi_version("k") != 1) { return -20 }
+    if (avc_sqlite_open(":memory:") != 1) { return -20 }
+    if (avc_sqlite_exec("CREATE TABLE items (id INT, val INT)") != 0) { return -21 }
+    if (avc_sqlite_exec("INSERT INTO items VALUES (1, 1293)") != 1) { return -22 }
+    if (avc_sqlite_query_i32("SELECT val FROM items WHERE id=1") != 1293) { return -23 }
+    if (avc_sqlite_close("ok") != 1) { return -24 }
+
+    let db2 = avc_sqlite_open_handle(":memory:")
+    if (db2 <= 0) { return -25 }
+    if (avc_sqlite_exec_on("CREATE TABLE p(k INT, v TEXT)", db2) != 0) { return -26 }
+    let st = avc_sqlite_prepare("INSERT INTO p VALUES (?1, ?2)", db2)
+    if (st <= 0 || avc_sqlite_bind_int("1:9", st) != 0 || avc_sqlite_bind_text("2:ok", st) != 0 || avc_sqlite_step("k", st) != 0 || avc_sqlite_finalize("k", st) != 0) { return -27 }
+    let q = avc_sqlite_prepare("SELECT v FROM p WHERE k=?1", db2)
+    if (q <= 0 || avc_sqlite_bind_int("1:9", q) != 0 || avc_sqlite_step("k", q) != 1) { return -28 }
+    if (avc_sqlite_column_text_len("0", q) != 2 || avc_sqlite_column_text_byte("k", 0) != 111 || avc_sqlite_finalize("k", q) != 0 || avc_sqlite_close_handle("k", db2) != 0) { return -29 }
+
+    // PLAN-1302 practical L1 bulk/handle smoke checks
+    let d1302 = "$TMPDIR/avc_1302_dir"
+    let f1302 = "$TMPDIR/avc_1302_dir/a.txt"
+    let f1302b = "$TMPDIR/avc_1302_dir/b.txt"
+    if (avc_io_mkdir(d1302) != 0) { return -30 }
+    let hw = avc_file_open(f1302, 1)
+    if (hw <= 0 || avc_file_write("hello", hw) != 5 || avc_file_flush("t", hw) != 0 || avc_file_close("t", hw) != 0) { return -31 }
+    if (avc_io_dir_count(d1302) != 1 || avc_file_rename("$TMPDIR/avc_1302_dir/a.txt\n$TMPDIR/avc_1302_dir/b.txt") != 0) { return -32 }
+    let hr = avc_file_open(f1302b, 0)
+    if (hr <= 0 || avc_file_seek("2", hr) != 0 || avc_file_read_chunk("3", hr) != 3 || avc_file_read_buf_byte("t", 0) != 108 || avc_file_close("t", hr) != 0) { return -33 }
+    let _rm3 = avc_file_remove(f1302b)
+    let _rm4 = avc_io_rmdir(d1302)
+    if (avc_env_set("ACE_AVC_1302=yes") != 0 || avc_env_get_byte("ACE_AVC_1302", 0) != 121 || avc_env_remove("ACE_AVC_1302") != 0) { return -34 }
+
+    return 1293
+}
+```

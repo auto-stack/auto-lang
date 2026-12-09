@@ -93,6 +93,15 @@ impl TargetProvider for RustTargetProvider {
         // keeps the historical named rejection.
         let mut foreign_bridge = String::new();
         for decl in view.foreign_declarations() {
+            if decl.is_event() && !view.has_sched_ops() {
+                return Err(A2xReject::new(
+                    "a2r.foreign-unsupported",
+                    format!(
+                        "foreign event entry `{}` requires a scheduler module",
+                        decl.name
+                    ),
+                ));
+            }
             foreign_bridge.push_str(&crate::foreign_bridge::wrapper_source(decl)?);
         }
         let marks: Vec<&'static str> = view.trace_symbols().into_iter().collect();

@@ -182,6 +182,12 @@ export declare function a2x_str_utf8(x: A2xText): string;
 export declare function a2x_str_find(text: A2xText, pattern: A2xText, start: number): number;
 /** Convert text to lowercase using Unicode full-string casing. */
 export declare function a2x_str_lower(x: A2xText): A2xOwnedStr;
+/** Convert text to uppercase using Unicode full-string casing. */
+export declare function a2x_str_upper(x: A2xText): A2xOwnedStr;
+/** Trim leading and trailing Unicode whitespace. */
+export declare function a2x_str_trim(x: A2xText): A2xOwnedStr;
+/** Unicode scalar count after trimming leading and trailing whitespace. */
+export declare function a2x_str_trim_len(x: A2xText): number;
 /** Unicode scalar (code point) count. */
 export declare function a2x_str_len(x: A2xText): number;
 /** UTF-8 byte count. */

@@ -195,8 +195,8 @@ widget AwaitProbe {
     }
     view { col { text "await" } }
     on {
-        .Load -> { .n = code().await }
-        .Double -> { .n = code().await + code().await }
+        .Load -> { .n = code().wait }
+        .Double -> { .n = code().wait + code().wait }
         .Plain -> { .s = title() }
     }
 }
@@ -1002,8 +1002,8 @@ fn an_in_place_element_replace_before_a_pending_call_is_rolled_back() {
 }
 
 /// PLAN-1173 (V-01/V-02 native PE): a multi-unit `back::api` + `store` + `app`
-/// page with both a bare awaited statement (`create_card(...).await`) and an
-/// awaited value read (`latest_title().await`).
+/// page with both a bare awaited statement (`create_card(...).wait`) and an
+/// awaited value read (`latest_title().wait`).
 /// - Suspends on the bare awaited statement without committing `.status`.
 /// - Replays after the first journaled answer and suspends on the second await.
 /// - Commits once when the second answer arrives.
@@ -1036,8 +1036,8 @@ store BoardStore {
     on {
         .Add -> {
             .latest = "(saving)"
-            create_card("draft").await
-            .latest = latest_title().await
+            create_card("draft").wait
+            .latest = latest_title().wait
             .commits = .commits + 1
         }
     }
@@ -1087,7 +1087,7 @@ widget App {
     assert_eq!(lane.read_str("st_latest"), "(empty)");
     assert_eq!(lane.read_int("st_commits"), 0);
 
-    // 1) First attempt suspends at the bare awaited `create_card("draft").await`.
+    // 1) First attempt suspends at the bare awaited `create_card("draft").wait`.
     assert_eq!(lane.call("Add"), acmod_host::SUSPENDED);
     assert_eq!(
         lane.read_str("st_latest"),
@@ -1096,7 +1096,7 @@ widget App {
     );
     assert_eq!(lane.read_int("st_commits"), 0);
 
-    // Journal the bare statement reply; replay reaches `latest_title().await` and suspends.
+    // Journal the bare statement reply; replay reaches `latest_title().wait` and suspends.
     with_host(|h| {
         h.journal.insert((1, 1), 0);
         h.results.insert((1, 1), "ok".to_string());

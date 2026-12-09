@@ -1,0 +1,102 @@
+## Case: ace.stdlib.ffi.avrs_l1_full
+id: ace.stdlib.ffi.avrs_l1_full
+
+### Probe stdlib-ffi
+backend: "avrs"
+modules: ["atomic", "console", "dl", "dns", "entropy", "env", "file", "fsx", "http", "info", "ipc", "json", "math", "net", "netpoll", "process", "rand", "signal", "sqlite", "str", "thread", "time", "tty", "udp"]
+exit: 1293
+
+```auto
+use.rs avrs
+
+fn main() int {
+    // str + math + console + rand + entropy
+    if (str_byte_len("A\0B") != 3 || char_at("ABC", 1) != 66) { return -1 }
+    if (abs(-42) != 42) { return -2 }
+    if (console_write("ok") != 2) { return -3 }
+    if (rand_next("seed", 7) < 0) { return -4 }
+    if (entropy_u31("k1") < 0 || entropy_byte("k2", 1) < 0 || entropy_byte("k2", 1) > 255) { return -5 }
+
+    // file (positive + negative missing / NUL / empty / overlong)
+    let p = "$TMPDIR/avrs_1293.bin"
+    var acc = file_write_byte(p, 65)
+    acc = acc + file_append_byte(p, 0)
+    let flen = file_read_len(p)
+    let b0 = file_read_byte(p, 0)
+    let b1 = file_read_byte(p, 1)
+    let eof = file_read_byte(p, 2)
+    let miss = file_read_len("$TMPDIR/avrs_1293.missing")
+    let nul_err = file_read_len("$TMPDIR/avrs\0bad")
+    let empty_err = file_read_len("")
+    let long_err = file_read_len("$OVERLONG")
+    let rm = file_remove(p)
+    if (acc != 0 || flen != 2 || b0 != 65 || b1 != 0 || eof != -1 || miss != -8 || nul_err != -7 || empty_err != -2 || long_err != -9 || rm != 0) {
+        return -6
+    }
+
+    // env + time + process
+    if (!env_has("PATH") || env_get_len("PATH") <= 0 || env_get_len("AUTO_AVRS_UNSET_1293") != -203) { return -7 }
+    var clk = clock_open()
+    let lo = clock_ms_lo(clk)
+    let hi = clock_ms_hi(clk)
+    if (clock_close(clk) != 0 || lo <= 0 || hi <= 0) { return -8 }
+    if (process_pid("") <= 0 || process_cwd_len("") <= 0) { return -9 }
+
+    // thread + atomic + signal + info + tty
+    if (avrs_thread_spawn_inc("k", 7) != 17 || avrs_thread_yield_now("k") != 0 || avrs_thread_parallelism("k") < 1) { return -10 }
+    let slot = avrs_atomic_new("k", 10)
+    if (slot != 1 || avrs_atomic_load("k", slot) != 10 || avrs_atomic_store("1", 20) != 0 || avrs_atomic_fetch_add("1", 5) != 20 || avrs_atomic_cas("1:25", 99) != 1 || avrs_atomic_load("k", slot) != 99 || avrs_atomic_release("k", slot) != 0) { return -11 }
+    if (avrs_signal_reset("k") != 0 || avrs_signal_raise_soft("k", 2) != 0 || avrs_signal_pending("k") != 2 || avrs_signal_reset("k") != 0) { return -12 }
+    if (avrs_info_cpu_count("k") < 1 || avrs_info_page_size("k") < 4096 || avrs_info_os_kind("k") != 1) { return -13 }
+    let _tty_rc = avrs_tty_is_tty("k", 1)
+    let _tty_cols = avrs_tty_cols("k", 1)
+
+    // fsx
+    let fx = "$TMPDIR/avrs_fx_seed.txt"
+    let fx_link = "$TMPDIR/avrs_fx_link.txt"
+    let _wr = file_write_byte(fx, 90)
+    if (avrs_fsx_lstat_kind(fx) != 1 || avrs_fsx_lstat_kind("$TMPDIR/avrs_fx_missing.txt") != 0 || avrs_fsx_hard_link("$TMPDIR/avrs_fx_seed.txt\n$TMPDIR/avrs_fx_link.txt") != 0 || avrs_fsx_lstat_kind(fx_link) != 1 || avrs_fsx_set_readonly(fx, 1) != 0 || avrs_fsx_set_readonly(fx, 0) != 0) {
+        return -14
+    }
+    let _rm1 = file_remove(fx_link)
+    let _rm2 = file_remove(fx)
+
+    // net + udp + ipc + dns + dl + netpoll + http
+    if (net_loopback_echo("hi") != 2) { return -15 }
+    if (avrs_udp_loopback_roundtrip("udp1293") != 7 || avrs_ipc_loopback_roundtrip("ipc1293") != 7) { return -16 }
+    if (avrs_dns_resolve_count("localhost") < 1 || !avrs_dns_is_ipv4("127.0.0.1") || avrs_dl_probe_system("kernel32.dll") != 1) { return -17 }
+    if (avrs_netpoll_flag_read("k") != 1 || avrs_netpoll_flag_write("k") != 2 || avrs_netpoll_loopback_ready("k", 2000) != 3) { return -18 }
+    if (avrs_http_loopback_get_status("/healthz") != 200) { return -19 }
+
+    // json (PLAN-1298 zero-dep self-implemented RFC 8259)
+    if (!json_is_valid("{\"rows\":3,\"base\":6}") || json_is_valid("{\"rows\":}") || json_is_valid("[1,]") || json_is_valid("01") || json_is_valid("\"a\nb\"")) { return -20 }
+    if (json_sum_ints("{\"rows\":3,\"base\":6}") != 9 || json_sum_ints("{\"a\":1,\"a\":5,\"b\":-2}") != 3 || json_sum_ints("{\"\\u0061\":4,\"s\":\"hi\\n\"}") != 4 || json_sum_ints("[1,2]") != -1 || json_sum_ints("{\"rows\":}") != -1) { return -21 }
+
+    // sqlite (PLAN-1301 zero-dep ace_std_sqlite via stdlib-native)
+    if (avrs_sqlite_abi_version("k") != 1) { return -22 }
+    let db = avrs_sqlite_open(":memory:")
+    if (db <= 0 || avrs_sqlite_exec("CREATE TABLE items(k INT, v TEXT)", db) != 0) { return -23 }
+    let ins = avrs_sqlite_prepare("INSERT INTO items VALUES (?1, ?2)", db)
+    if (ins <= 0 || avrs_sqlite_bind_int("1:42", ins) != 0 || avrs_sqlite_bind_text("2:rust", ins) != 0 || avrs_sqlite_step("k", ins) != 0 || avrs_sqlite_finalize("k", ins) != 0) { return -24 }
+    let sel = avrs_sqlite_prepare("SELECT k, v FROM items WHERE k=?1", db)
+    if (sel <= 0 || avrs_sqlite_bind_int("1:42", sel) != 0 || avrs_sqlite_step("k", sel) != 1) { return -25 }
+    if (avrs_sqlite_column_int("0", sel) != 42 || avrs_sqlite_column_text_len("1", sel) != 4 || avrs_sqlite_column_text_byte("k", 0) != 114) { return -26 }
+    if (avrs_sqlite_finalize("k", sel) != 0 || avrs_sqlite_close("k", db) != 0) { return -27 }
+
+    // PLAN-1302 practical L1 bulk/handle smoke checks
+    let d1302 = "$TMPDIR/avrs_1302_dir"
+    let f1302 = "$TMPDIR/avrs_1302_dir/a.txt"
+    let f1302b = "$TMPDIR/avrs_1302_dir/b.txt"
+    if (avrs_dir_mkdir(d1302) != 0 || !avrs_dir_is_dir(d1302)) { return -28 }
+    let hw = avrs_file_open(f1302, 1)
+    if (hw <= 0 || avrs_file_write("hello", hw) != 5 || avrs_file_flush("t", hw) != 0 || avrs_file_close("t", hw) != 0) { return -29 }
+    if (avrs_dir_count(d1302) != 1 || avrs_file_rename("$TMPDIR/avrs_1302_dir/a.txt\n$TMPDIR/avrs_1302_dir/b.txt") != 0) { return -30 }
+    let hr = avrs_file_open(f1302b, 0)
+    if (hr <= 0 || avrs_file_seek("2", hr) != 0 || avrs_file_read_chunk("3", hr) != 3 || avrs_file_read_buf_byte("t", 0) != 108 || avrs_file_close("t", hr) != 0) { return -31 }
+    let _rm3 = file_remove(f1302b)
+    let _rm4 = avrs_dir_rmdir(d1302)
+    if (env_set("ACE_AVRS_1302=yes") != 0 || env_get_byte("ACE_AVRS_1302", 0) != 121 || env_remove("ACE_AVRS_1302") != 0) { return -32 }
+
+    return 1293
+}
+```

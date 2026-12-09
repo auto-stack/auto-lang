@@ -398,6 +398,16 @@ fn compile_c_output(
 /// compile path (macros/includes/target come from the real preprocessor,
 /// never from text scanning). Returns the preprocessed text.
 pub fn preprocess_c(header: &Path, include_dir: &Path) -> Result<String, CToolError> {
+    preprocess_c_with_includes(header, include_dir, &[])
+}
+
+/// Preprocess a real header with additional include paths (SDK/library dirs)
+/// and an expanded 8 MiB stdout cap for full upstream headers (e.g. sqlite3.h).
+pub fn preprocess_c_with_includes(
+    header: &Path,
+    include_dir: &Path,
+    extra_includes: &[PathBuf],
+) -> Result<String, CToolError> {
     let tool = find_cl()?;
     let msvc_root = tool
         .cl_exe
@@ -414,8 +424,61 @@ pub fn preprocess_c(header: &Path, include_dir: &Path) -> Result<String, CToolEr
     let mut cmd = Command::new(&tool.cl_exe);
     cmd.args(["/nologo", "/EP"]);
     cmd.arg(format!("-I{}", include_dir.display()));
+    for inc in extra_includes {
+        cmd.arg(format!("-I{}", inc.display()));
+    }
     cmd.arg(format!("-I{}", msvc_include.display()));
     cmd.arg(header);
+    let captured = crate::ctool_capture::run_observed(
+        &mut cmd,
+        COMPILE_DEADLINE,
+        ace_core::link::CaptureCaps {
+            stdout_max: 8 << 20,
+            stderr_max: TOOL_STREAM_MAX,
+        },
+        None,
+        || Ok(()),
+    )
+    .map_err(|e| match e {
+        crate::ctool_capture::CaptureError::Resource(message) => CToolError(message),
+        crate::ctool_capture::CaptureError::Subprocess(e) => CToolError(format!("cl spawn: {e:?}")),
+    })?;
+    let run = captured.value;
+    if run.exit_code != Some(0) {
+        return Err(CToolError(format!(
+            "cl /EP exited {:?} for {}:\n{}",
+            run.exit_code,
+            header.display(),
+            String::from_utf8_lossy(&run.stderr).trim()
+        )));
+    }
+    String::from_utf8(run.stdout)
+        .map_err(|e| CToolError(format!("preprocessed output not UTF-8: {e}")))
+}
+
+/// Compile one C source with additional include directories into `obj_out`.
+pub fn compile_c_with_includes(
+    src: &Path,
+    include_dir: &Path,
+    extra_includes: &[PathBuf],
+    obj_out: &Path,
+) -> Result<(), CToolError> {
+    let tool = find_cl()?;
+    let msvc_root = tool
+        .cl_exe
+        .ancestors()
+        .nth(4)
+        .ok_or_else(|| CToolError("cannot derive MSVC root from cl path".into()))?;
+    let msvc_include = msvc_root.join("include");
+    let mut cmd = Command::new(&tool.cl_exe);
+    cmd.args(CL_FLAGS);
+    cmd.arg(format!("-I{}", include_dir.display()));
+    for inc in extra_includes {
+        cmd.arg(format!("-I{}", inc.display()));
+    }
+    cmd.arg(format!("-I{}", msvc_include.display()));
+    cmd.arg(src);
+    cmd.arg(format!("-Fo:{}", obj_out.display()));
     let captured = crate::ctool_capture::run_observed(
         &mut cmd,
         COMPILE_DEADLINE,
@@ -433,15 +496,14 @@ pub fn preprocess_c(header: &Path, include_dir: &Path) -> Result<String, CToolEr
     let run = captured.value;
     if run.exit_code != Some(0) {
         return Err(CToolError(format!(
-            "cl /EP exited {:?} for {}:
-{}",
+            "cl exited {:?} for {}:\n{}\n{}",
             run.exit_code,
-            header.display(),
+            src.display(),
+            String::from_utf8_lossy(&run.stdout).trim(),
             String::from_utf8_lossy(&run.stderr).trim()
         )));
     }
-    String::from_utf8(run.stdout)
-        .map_err(|e| CToolError(format!("preprocessed output not UTF-8: {e}")))
+    Ok(())
 }
 
 /// Stable toolchain fingerprint for cache keys and receipts (cl identity
@@ -466,12 +528,7 @@ mod tests {
     #[test]
     fn real_c_object_output_spends_each_production_and_rejects_the_next_before_launch() {
         use ace_source_query::resources::{OutputLimits, Resources};
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!("object-output-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("object-output");
         let source = root.join("value.c");
         let object = root.join("value.obj");
         std::fs::write(&source, "int value(void) { return 42; }\n").unwrap();
@@ -546,17 +603,7 @@ mod tests {
                 "resource failure poisoned the cache"
             );
             assert_eq!(resources.stats().current, baseline);
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let root = std::path::PathBuf::from(
-                std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(|| {
-                    std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests")
-                }),
-            )
-            .join(format!("discovery-budget-{}-{stamp}", std::process::id()));
-            std::fs::create_dir_all(&root).unwrap();
+            let root = crate::test_scratch::ScratchDir::new("discovery-budget");
             let source = root.join("provider.c");
             let object = root.join("provider.obj");
             std::fs::write(&source, "int provider(void) { return 42; }\n").unwrap();
@@ -637,19 +684,7 @@ mod tests {
 
     #[test]
     fn real_compile_dependency_admission_keeps_resource_kind_and_allows_repair() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::path::PathBuf::from(std::env::var_os("AUTO_TEST_SCRATCH_ROOT").unwrap_or_else(
-                || std::ffi::OsString::from("D:/autostack/plan-artifacts/plan-938/tests"),
-            ))
-            .join(format!(
-                "real-dependency-admission-{}-{stamp}",
-                std::process::id()
-            ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_scratch::ScratchDir::new("real-dependency-admission");
         let source = root.join("dependency.c");
         let object = root.join("dependency.obj");
         std::fs::write(

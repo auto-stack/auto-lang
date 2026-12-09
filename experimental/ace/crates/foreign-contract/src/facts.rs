@@ -138,12 +138,35 @@ pub struct FnFact {
     /// bytes and digests byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<crate::resource::ResourceSig>,
+    /// PLAN-1007 C01: set for completion-port functions. `None` keeps the
+    /// wire bytes and digests byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion: Option<Completion>,
 }
 
 impl FnFact {
     pub fn is_resource(&self) -> bool {
         self.resource.is_some()
     }
+}
+
+/// PLAN-1007 C01: how a completion-port function settles.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Completion {
+    /// Runs on the calling thread.
+    Sync,
+    /// Runs on a host-owned worker; the caller's thread waits.
+    Async,
+    /// The PROVIDER completes the port from its own thread. The source
+    /// call only starts the job: its result is an awaited value (the
+    /// calling chain parks), never a plain `i32`.
+    Event,
+    /// Like [`Completion::Event`], but the awaited value is `unit`: the
+    /// job only reports that it happened.
+    EventUnit,
+    /// PLAN-1007 C03: like [`Completion::Event`], but the awaited value is
+    /// a host-registered read-only [`crate::ForeignView`] handle (`ret=view`).
+    EventView,
 }
 
 /// The neutral interface facts object.
@@ -300,11 +323,53 @@ pub(crate) fn validate_functions(
                     validate_error_table(&f.symbol, m)?;
                 }
             }
-            if !capabilities.iter().any(|c| c == crate::resource::RESOURCE_CAP) {
+            if !capabilities
+                .iter()
+                .any(|c| c == crate::resource::RESOURCE_CAP)
+            {
                 return Err(format!(
                     "resource entry '{}' requires the {} capability",
                     f.symbol,
                     crate::resource::RESOURCE_CAP
+                ));
+            }
+            if res.params.iter().any(|p| {
+                matches!(
+                    p,
+                    crate::resource::ResKind::GeneralCallback(cb)
+                        if cb.mode == crate::resource::CallbackMode::Storable
+                )
+            }) && !capabilities
+                .iter()
+                .any(|c| c == crate::resource::STORABLE_CALLBACK_CAP)
+            {
+                return Err(format!(
+                    "resource entry '{}' uses a storable callback and requires the {} capability",
+                    f.symbol,
+                    crate::resource::STORABLE_CALLBACK_CAP
+                ));
+            }
+            if res.params.iter().any(|p| {
+                matches!(p, crate::resource::ResKind::RawPtr { .. })
+            }) && !capabilities
+                .iter()
+                .any(|c| c == crate::resource::UNSAFE_RAW_PTR_CAP)
+            {
+                return Err(format!(
+                    "resource entry '{}' exposes raw pointers and requires the {} capability",
+                    f.symbol,
+                    crate::resource::UNSAFE_RAW_PTR_CAP
+                ));
+            }
+            if res.async_completion
+                && !capabilities
+                    .iter()
+                    .any(|c| c == crate::resource::ASYNC_FFI_CAP)
+            {
+                return Err(format!(
+                    "resource entry '{}' is async and requires the {} capability",
+                    f.symbol,
+                    crate::resource::ASYNC_FFI_CAP
                 ));
             }
             continue;
@@ -393,6 +458,7 @@ mod tests {
                 id: "typed-1".into(),
             },
             functions: vec![FnFact {
+                completion: None,
                 symbol: "t937_mix".into(),
                 form: FnForm::Pure {
                     params: vec![
@@ -492,6 +558,14 @@ mod tests {
             atomic: false,
             noescape: false,
             typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
         });
         // missing foreign.resource capability -> named reject
         let e = f.validate().unwrap_err();
@@ -503,6 +577,7 @@ mod tests {
         let mut scalar = typed_facts();
         scalar.capabilities = f.capabilities.clone();
         let plain = serde_json::to_string(&FnFact {
+            completion: None,
             symbol: "s".into(),
             form: FnForm::Pure {
                 params: vec![],
@@ -514,6 +589,43 @@ mod tests {
         })
         .unwrap();
         assert!(!plain.contains("resource"));
+
+        // PLAN-1309: storable callback requires explicit STORABLE_CALLBACK_CAP
+        let mut st = typed_facts();
+        st.capabilities.push("foreign.resource".into());
+        st.functions[0].resource = Some(ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![ResKind::GeneralCallback(
+                crate::resource::CallbackSig {
+                    params: vec![crate::resource::CallbackVal::I32],
+                    ret: crate::resource::CallbackVal::I32,
+                    userdata_pos: Some(1),
+                    mode: crate::resource::CallbackMode::Storable,
+                },
+            )],
+            form: ResourceForm::Pure {
+                ret: crate::resource::ResOut::I32,
+            },
+            atomic: false,
+            noescape: false,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: true,
+            typed_slices: false,
+            async_completion: false,
+        });
+        let err = st.validate().unwrap_err();
+        assert!(
+            err.contains(crate::resource::STORABLE_CALLBACK_CAP),
+            "expected STORABLE_CALLBACK_CAP error, got {err}"
+        );
+        st.capabilities
+            .push(crate::resource::STORABLE_CALLBACK_CAP.into());
+        assert!(st.validate().is_ok());
     }
 
     #[test]

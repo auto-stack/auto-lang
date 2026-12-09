@@ -70,6 +70,7 @@ enum PyOutMap {
     I32,
     Bool,
     CheckedI32,
+    Unsupported,
 }
 
 fn py_out(out: &ResOut) -> (&'static str, PyOutMap) {
@@ -78,6 +79,16 @@ fn py_out(out: &ResOut) -> (&'static str, PyOutMap) {
         ResOut::Bool => ("c_uint8", PyOutMap::Bool),
         ResOut::I64 | ResOut::Handle { .. } => ("c_int64", PyOutMap::CheckedI32),
         ResOut::U64 => ("c_uint64", PyOutMap::CheckedI32),
+        ResOut::U32
+        | ResOut::F32
+        | ResOut::F64
+        | ResOut::Char
+        | ResOut::Void
+        | ResOut::OwnedStr
+        | ResOut::OwnedBytes
+        | ResOut::RecVal(_)
+        | ResOut::CEnum(_)
+        | ResOut::TypedHandle(_) => ("", PyOutMap::Unsupported),
     }
 }
 
@@ -127,11 +138,17 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
     let (ret_c, fallible, out_c, out_map) = match &res.form {
         ResourceForm::Pure { ret } => {
             let (c_ty, map) = py_out(ret);
+            if matches!(map, PyOutMap::Unsupported) {
+                return Err(reject("a return lane outside the A2PY bridge domain"));
+            }
             (c_ty, false, "", map)
         }
         ResourceForm::Fallible { out: None, .. } => ("c_int", true, "", PyOutMap::None),
         ResourceForm::Fallible { out: Some(out), .. } => {
             let (c_ty, map) = py_out(out);
+            if matches!(map, PyOutMap::Unsupported) {
+                return Err(reject("an out lane outside the A2PY bridge domain"));
+            }
             argtypes.push(format!("POINTER({c_ty})"));
             ("c_int", true, c_ty, map)
         }
@@ -170,7 +187,7 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
                     PyOutMap::I32 => "__out.value",
                     PyOutMap::Bool => "bool(__out.value)",
                     PyOutMap::CheckedI32 => "_a2x_checked_i32(__out.value)",
-                    PyOutMap::None => unreachable!(),
+                    PyOutMap::None | PyOutMap::Unsupported => unreachable!(),
                 };
                 out.push_str(&format!(
                     "def {wrapper_name}({params}):\n{prep}    __out = _a2x_ct.{out_c}(0)\n    __status = {fn_var}({call_args})\n    if __status != 0:\n        raise A2xForeignStatus(__status)\n    return {ret_expr}\n\n",
@@ -190,7 +207,7 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
                 "_a2x_checked_i32({fn_var}({call_args}))",
                 call_args = call_args.join(", ")
             ),
-            PyOutMap::None => unreachable!(),
+            PyOutMap::None | PyOutMap::Unsupported => unreachable!(),
         };
         out.push_str(&format!(
             "def {wrapper_name}({params}):\n{prep}    return {ret_expr}\n\n",
@@ -222,6 +239,7 @@ mod tests_1250 {
             physical_table_digest: "p1".into(),
             context_symbol: None,
             function: FnFact {
+                completion: None,
                 symbol: format!("sym_{name}"),
                 form: FnForm::Pure {
                     params: vec![],
@@ -236,6 +254,14 @@ mod tests_1250 {
                     atomic: false,
                     noescape: true,
                     typed_peer: false,
+                    wide_scalars: false,
+                    owned_bytes: false,
+                    repr_c: false,
+                    typed_handles: false,
+                    structured_error: None,
+                    general_callbacks: false,
+                    typed_slices: false,
+                    async_completion: false,
                 }),
             },
             effects: vec![],

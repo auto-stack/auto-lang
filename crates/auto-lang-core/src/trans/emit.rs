@@ -241,6 +241,12 @@ fn type_source(ty: &crate::ast::Type) -> AutoResult<String> {
         Type::CStrLit => "cstr".into(),
         Type::List(elem) => format!("List<{}>", type_source(elem)?),
         Type::Map(k, v) => format!("Map<{}, {}>", type_source(k)?, type_source(v)?),
+        Type::GenericInstance(inst) if inst.base_name.as_str() == "Future" => {
+            let [inner] = inst.args.as_slice() else {
+                return Err(unsupported("Future type arity"));
+            };
+            format!("Future<{}>", type_source(inner)?)
+        }
         Type::Option(inner) => format!("?{}", type_source(inner)?),
         Type::Result(inner) => format!("!{}", type_source(inner)?),
         Type::Slice(st) => format!("[]{}", type_source(&st.elem)?),
@@ -573,6 +579,11 @@ fn emit_expr(e: &Expr, depth: usize, out: &mut String) -> AutoResult<()> {
             emit_expr(obj, depth, out)?;
             out.push('.');
             out.push_str(field.as_str());
+        }
+        Expr::Await { expr, .. } => {
+            out.push('(');
+            emit_expr(expr, depth, out)?;
+            out.push_str(").wait");
         }
         Expr::Range(r) => {
             emit_expr(&r.start, depth, out)?;

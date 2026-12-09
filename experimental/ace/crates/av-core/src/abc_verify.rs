@@ -78,6 +78,64 @@ pub fn verify_abc(
     verify_abc_with(decoded, expected_owner, None)
 }
 
+/// Admit an in-memory single-function `MirModule` unit through the same full
+/// verification, owner re-stamp, profile/version check, and closure checks as
+/// [`verify_abc`], avoiding redundant encode -> decode wire churn on the cold
+/// compilation path while preserving identical semantic admission.
+pub fn admit_unit_mir(
+    unit: MirModule,
+    expected_owner: &crate::mir::OwnerScope,
+) -> Result<LoadedModule, AbcAdmissionError> {
+    if !unit.is_unit {
+        return Err(AbcAdmissionError::Identity(
+            "unit admission requires is_unit kind".into(),
+        ));
+    }
+    let (version, profile) = match unit.profile.as_str() {
+        crate::contract::AV_PROFILE => (crate::abc::ABC_VERSION, crate::abc::ABC_PROFILE_CORE_I32),
+        crate::contract::AV_DATA_PROFILE => {
+            (crate::contract::ABC_DATA_VERSION, crate::contract::ABC_PROFILE_DATA)
+        }
+        crate::contract::AV_OWNED_PROFILE => {
+            (crate::contract::ABC_OWNED_VERSION, crate::contract::ABC_PROFILE_OWNED)
+        }
+        crate::contract::AV_COLLECTIONS_PROFILE => (
+            crate::contract::ABC_COLLECTIONS_VERSION,
+            crate::contract::ABC_PROFILE_COLLECTIONS,
+        ),
+        crate::contract::AV_CLOSURES_PROFILE => (
+            crate::contract::ABC_CLOSURES_VERSION,
+            crate::contract::ABC_PROFILE_CLOSURES,
+        ),
+        crate::contract::AV_DYNAMIC_PROFILE => (
+            crate::contract::ABC_DYNAMIC_VERSION,
+            crate::contract::ABC_PROFILE_DYNAMIC,
+        ),
+        crate::contract::AV_ENTRY_UNIT_PROFILE => (
+            crate::contract::ABC_ENTRY_UNIT_VERSION,
+            crate::contract::ABC_PROFILE_ENTRY_UNIT,
+        ),
+        crate::contract::AV_HOST_CONSOLE_PROFILE => (
+            crate::contract::ABC_HOST_CONSOLE_VERSION,
+            crate::contract::ABC_PROFILE_HOST_CONSOLE,
+        ),
+        other => {
+            return Err(AbcAdmissionError::Identity(format!(
+                "unit profile `{other}` is not an admitted profile"
+            )));
+        }
+    };
+    verify_abc_with(
+        DecodedAbc {
+            version,
+            profile,
+            module: unit,
+        },
+        expected_owner,
+        None,
+    )
+}
+
 /// PLAN-967 F0: the admitted foreign variant. With a stub table, a
 /// foreign-profile module is admitted when EVERY `ForeignCall`
 /// declaration matches a current-generation stub entry (exact

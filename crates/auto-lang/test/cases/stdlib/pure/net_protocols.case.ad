@@ -1,0 +1,48 @@
+# Wave 14-A Domain 10: Network & Wire Protocols (`netaddr`, `wsframe`, `httprouter`, `protobuf`, `hpack`, `http2`, `jwt`)
+
+## Case: pure-net-protocols
+id: "ace.stdlib.pure.net_protocols"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.netaddr.ipv4_parse
+use std.netaddr.ipv4_is_loopback
+use std.wsframe.WS_OP_TEXT
+use std.httprouter.router_new
+use std.httprouter.router_add
+use std.httprouter.http_should_keep_alive
+use std.protobuf.pb_zigzag_enc
+use std.protobuf.pb_zigzag_dec
+use std.hpack.HPACK_OK
+use std.http2.H2_FRAME_DATA
+use std.jwt.JWT_ERR_FORMAT
+
+fn main() int {
+    var oct = List<int>.new()
+    if (ipv4_parse("127.0.0.1", oct) != 0 || !ipv4_is_loopback(oct, 0)) { return 1 }
+    var bad_oct = List<int>.new()
+    if (ipv4_parse("999.0.0.1", bad_oct) == 0) { return 2 }
+    if (WS_OP_TEXT() != 1) { return 3 }
+    var rt = router_new()
+    if (router_add(rt, "GET", "/ping", "pong") < 0) { return 4 }
+    if (!http_should_keep_alive("HTTP/1.1", "")) { return 5 }
+    let zz = pb_zigzag_enc(-42)
+    if (pb_zigzag_dec(zz) != -42) { return 6 }
+    if (HPACK_OK() != 0) { return 7 }
+    if (H2_FRAME_DATA() != 0) { return 8 }
+    if (JWT_ERR_FORMAT() >= 0) { return 9 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["netaddr", "wsframe", "httprouter", "protobuf", "hpack", "http2", "jwt"]

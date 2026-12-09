@@ -85,6 +85,9 @@ pub enum VT {
     U64,
     F32,
     F64,
+    /// PLAN-1307 (FFI-2B): nominal opaque handle type by index into
+    /// [`CollTables::extern_handles`] / [`ResolvedProgram::extern_handles`].
+    ExternHandle(usize),
 }
 
 impl VT {
@@ -110,6 +113,7 @@ impl VT {
             VT::Variant(_) => "variant",
             VT::Function(_) => "function",
             VT::Object(_) => "object",
+            VT::ExternHandle(_) => "extern_handle",
             VT::Nil => "nil",
             VT::Dyn => "Dyn",
             // PLAN-968 scheduler handle types (opaque i32 ids at runtime).
@@ -123,7 +127,12 @@ impl VT {
     /// resource leaf). Copyable element types copy out; owned ones move.
     pub fn is_owned_coll(self, prog: &ResolvedProgram) -> bool {
         match self {
-            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) | VT::Object(_) => true,
+            VT::StrOwned
+            | VT::List(_)
+            | VT::Variant(_)
+            | VT::Function(_)
+            | VT::Object(_)
+            | VT::ExternHandle(_) => true,
             VT::Rec(ri) => record_reaches_resource(ri, &prog.records, &prog.tuples),
             VT::Tuple(ti) => prog
                 .tuples
@@ -1082,6 +1091,13 @@ impl ResolvedProgram {
     }
 }
 
+/// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle (`extern type Foo`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedExternHandle {
+    pub name: String,
+    pub name_span: Span,
+}
+
 pub struct ResolvedProgram {
     /// Stable process-local foreign call slots. Empty means the cold declaration
     /// order. Removed names remain tombstones; additions append without touching
@@ -1106,6 +1122,8 @@ pub struct ResolvedProgram {
     /// PLAN-964 (L-16/L-20): object element types (structural,
     /// deduplicated). `VT::Object(i)` indexes here.
     pub objects: Vec<VT>,
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handles (`VT::ExternHandle(i)`).
+    pub extern_handles: Vec<ResolvedExternHandle>,
     /// PLAN-968: the scheduler task type table (scheduler face only;
     /// `VT::Task(i)`/`VT::Future(i)` index here).
     pub sched_tasks: Vec<SchedTaskType>,
@@ -1163,8 +1181,8 @@ pub struct CollTables {
     /// PLAN-1134（D-1134-2/C）：数值提升跨度（legacy widget ∪ legacy 包 store 体）。
     numeric_promote_spans: Vec<Span>,
     generated_world_dialect: bool,
-    /// PLAN-1134（T-02）：AGE 两面接受 `~T`/`Future<T>` 声明与 `.await`——
-    /// `VT::Deferred(sig)` 只作**文档类型**（调用点必须 `.await` 才能得到
+    /// PLAN-1134（T-02）：AGE 两面接受 `~T`/`Future<T>` 声明与 `.wait`——
+    /// `VT::Deferred(sig)` 只作**文档类型**（调用点必须 `.wait` 才能得到
     /// payload；运行时该值仍是 payload，不用 scheduler 的 future id）。
     age_future: bool,
     age_widget_numeric_casts: std::cell::Cell<bool>,
@@ -1203,6 +1221,9 @@ pub struct CollTables {
     /// PLAN-964 (L-16/L-20): object element types (structural,
     /// deduplicated; `VT::Object(i)` indexes here).
     pub objects: Vec<VT>,
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handles (`extern type <Name>`).
+    pub extern_handles: Vec<ResolvedExternHandle>,
+    extern_handle_names: BTreeMap<String, usize>,
 
     /// PLAN-1083: scalar `= N` enums — enum name to (arm, value) pairs;
     /// `Color.Red` resolves as the plain int constant.
@@ -1333,6 +1354,10 @@ impl CollTables {
     /// Rebuild the name index after restoring a saved table (recheck path).
     pub(crate) fn reindex_variant(&mut self, name: &str, idx: usize) {
         self.variant_names.insert(name.to_string(), idx);
+    }
+
+    pub(crate) fn extern_handle_by_name(&self, name: &str) -> Option<usize> {
+        self.extern_handle_names.get(name).copied()
     }
 }
 
@@ -1642,6 +1667,7 @@ pub(crate) fn decl_context_fp(program: &ast::Program, src: &str) -> u64 {
             ast::Item::Task(t) => mix(&src[t.span.start..t.span.end], &mut h),
             // PLAN-1095: node declarations hash by their full region too.
             ast::Item::Node(n) => mix(&src[n.span.start..n.span.end], &mut h),
+            ast::Item::ExternType(et) => mix(&src[et.span.start..et.span.end], &mut h),
             // PLAN-960: module globals never reach the single-module closures
             // cache (the packages binder lowers them to init functions); their
             // declaration text is still part of the context identity.
@@ -1700,6 +1726,7 @@ pub fn resolve_closures_cached(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -1752,6 +1779,7 @@ pub(crate) fn resolve_closures_env(
                 objects: coll.objects,
                 sched_tasks: coll.sched_tasks,
                 age_future: coll.age_future,
+                extern_handles: coll.extern_handles,
             },
             rec_index: ix.rec_index,
             sigs: ix.sigs,
@@ -1836,6 +1864,7 @@ fn resolve_source_program(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -1885,6 +1914,7 @@ pub(crate) fn resolve_with_view_mode(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 /// PLAN-968: resolve a desugared scheduler-surface program with its task
@@ -1910,6 +1940,7 @@ pub fn resolve_with_sched(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2037,6 +2068,48 @@ pub(crate) fn resolve_with_foreign_source(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
+    })
+}
+
+/// PLAN-1007 C01: a SCHEDULER module (task/await surface) that calls an
+/// admitted foreign provider. Same supply as
+/// [`resolve_with_foreign_source`]; the scheduler surface rides along so
+/// `await` on a provider-completed call type-checks like an ask future.
+pub(crate) fn resolve_with_sched_foreign_source(
+    program: &ast::Program,
+    capabilities: &[String],
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+    surface: SourceProfile,
+    sched: &super::sched_desugar::SchedSurface,
+) -> Result<ResolvedProgram, Vec<Diagnostic>> {
+    let supply = ForeignOnlySupply::new(foreign);
+    let (fns, records, coll, _) = resolve_detailed_in_mode(
+        program,
+        capabilities,
+        surface,
+        None,
+        Some(&supply),
+        Some(sched),
+        false,
+        None,
+        false,
+        None,
+        None,
+    )?;
+    Ok(ResolvedProgram {
+        foreign_slots: Vec::new(),
+        foreign: foreign.source_declarations(),
+        fns,
+        records,
+        lists: coll.lists,
+        tuples: coll.tuples,
+        variants: coll.variants,
+        function_types: coll.function_types,
+        objects: coll.objects,
+        extern_handles: coll.extern_handles,
+        sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2074,6 +2147,7 @@ pub fn resolve_text_record_with_foreign(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2116,6 +2190,7 @@ pub fn resolve_with_supply(
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
         age_future: coll.age_future,
+        extern_handles: coll.extern_handles,
     })
 }
 
@@ -2186,6 +2261,7 @@ pub fn validate_foreign_context(
             ast::Item::Task(t) => (t.name.name.as_str(), t.name.span, false),
             // PLAN-1095: node names participate (not callable).
             ast::Item::Node(n) => (n.name.name.as_str(), n.name.span, false),
+            ast::Item::ExternType(et) => (et.name.name.as_str(), et.name.span, false),
             // PLAN-960: module globals are callable-surface declarations for
             // the foreign directory (name/spans only; accessors are not fns).
             ast::Item::Const(c) => (c.name.name.as_str(), c.name.span, false),
@@ -2280,24 +2356,34 @@ pub fn validate_foreign_declarations(
     foreign: &ace_foreign_contract::manual::AdmittedForeign,
     capabilities: &[String],
 ) -> Result<(), Vec<Diagnostic>> {
-    if !capabilities
+    let missing_cap = if !capabilities
         .iter()
         .any(|c| c == ace_foreign_contract::manual::SOURCE_CAP)
-        || foreign
+    {
+        Some(ace_foreign_contract::manual::SOURCE_CAP.to_string())
+    } else {
+        foreign
             .manifest()
             .facts
             .capabilities
             .iter()
-            .any(|c| !capabilities.contains(c))
-    {
+            .find(|c| !capabilities.contains(c))
+            .cloned()
+    };
+    if let Some(missing) = missing_cap {
         let span = names
             .first()
             .map(|(_, span, _)| *span)
             .unwrap_or(Span { start: 0, end: 0 });
+        let msg = if missing == ace_foreign_contract::manual::SOURCE_CAP {
+            "foreign.scalar capability is required".to_string()
+        } else {
+            format!("foreign capability `{missing}` is required")
+        };
         return Err(vec![Diagnostic::new(
             Stage::Bind,
             "source.foreign-capability",
-            "foreign.scalar capability is required",
+            msg,
             span,
         )]);
     }
@@ -2500,7 +2586,7 @@ pub(crate) fn resolve_detailed_in_mode(
     coll.shell_host = shell_host;
     // AGE 组件面（`compile_program_parts_age`）声明的能力：元素视图放行。
     coll.elem_view_admission = elem_view;
-    // PLAN-1134（T-02）：AGE 两面的 `~T`/`.await`（组件面由 elem_view 标识，
+    // PLAN-1134（T-02）：AGE 两面的 `~T`/`.wait`（组件面由 elem_view 标识，
     // 包面由 age_package 标识）。
     coll.age_future = elem_view || coll.age_package;
     // PLAN-118（用户裁定①，088 ColorPicker 准入）：AGE **包面**与组件面同享
@@ -2545,6 +2631,24 @@ pub(crate) fn resolve_detailed_in_mode(
                 name_span: t.name.span,
                 fields: Vec::new(),
                 methods: Vec::new(),
+            });
+        } else if let ast::Item::ExternType(et) = item {
+            if rec_index.contains_key(&et.name.name)
+                || coll.extern_handle_names.contains_key(&et.name.name)
+            {
+                diags.push(Diagnostic::new(
+                    Stage::Bind,
+                    "source.duplicate",
+                    format!("type `{}` is declared more than once", et.name.name),
+                    et.name.span,
+                ));
+                continue;
+            }
+            let idx = coll.extern_handles.len();
+            coll.extern_handle_names.insert(et.name.name.clone(), idx);
+            coll.extern_handles.push(ResolvedExternHandle {
+                name: et.name.name.clone(),
+                name_span: et.name.span,
             });
         }
     }
@@ -2885,7 +2989,7 @@ pub(crate) fn resolve_detailed_in_mode(
             // lower to hoisted py_import calls in the script body).
             ast::Item::UsePy(_) => {}
             // PLAN-1095: node declarations declare no ordinary function.
-            ast::Item::Node(_) => {}
+            ast::Item::Node(_) | ast::Item::ExternType(_) => {}
             ast::Item::Type(t) => {
                 for m in &t.methods {
                     fn_receiver.push(m.receiver);
@@ -3204,10 +3308,14 @@ pub(crate) fn resolve_detailed_in_mode(
             // PLAN-939: ONE resource-aware mapping (scalar decls are its
             // special case) — records must exist with the exact nominal
             // closure; the callback closure type is interned here.
-            let sig = match crate::foreign_resources::source_sig(
+            let allow_lists = surface.is_collections();
+            let sig = match crate::foreign_resources::source_sig_full(
                 declaration,
                 &records,
+                &coll.extern_handles,
                 &mut coll.function_types,
+                if allow_lists { Some(&mut coll.lists) } else { None },
+                if allow_lists { Some(&mut coll.variants) } else { None },
             ) {
                 Ok(s) => s,
                 Err((code, message)) => {
@@ -3218,7 +3326,9 @@ pub(crate) fn resolve_detailed_in_mode(
                     // not require every record type to exist in every
                     // module that admits it. Any other mapping failure is
                     // still a hard diagnostic.
-                    if code == crate::foreign_resources::CODE_RECORD {
+                    if code == crate::foreign_resources::CODE_RECORD
+                        || code == crate::foreign_resources::CODE_PROFILE_SUBSET
+                    {
                         continue;
                     }
                     diags.push(Diagnostic::new(
@@ -4200,6 +4310,8 @@ pub struct ForeignContext {
     /// type interned (append-only over the environment's table) — grafted
     /// with the sigs and committed with them.
     pub(crate) function_types: Vec<ClosureFnType>,
+    /// PLAN-1305: list element types (for `List<u8>` bytes foreign lanes).
+    pub(crate) lists: Vec<VT>,
 }
 impl ForeignContext {
     pub fn prepare(
@@ -4246,24 +4358,34 @@ impl ForeignContext {
             sigs.remove(&old.name);
         }
         let mut function_types = env.program.function_types.clone();
+        let mut lists = env.program.lists.clone();
+        let mut variants = env.program.variants.clone();
         for declaration in &declarations {
             let index = slots
                 .iter()
                 .position(|n| n == &declaration.name)
                 .expect("reserved slot");
-            // PLAN-939: the same resource-aware mapping as the cold pass —
-            // INCLUDING subset callability: a record view naming no type in
-            // THIS module is not callable here (the call site resolves as
-            // an unknown function); a whole-surface manifest must not
-            // require every record type in every module that admits it.
-            let sig = match crate::foreign_resources::source_sig(
+            let sig = match crate::foreign_resources::source_sig_full(
                 declaration,
                 &env.program.records,
+                &env.program.extern_handles,
                 &mut function_types,
+                if env.profile.is_collections() {
+                    Some(&mut lists)
+                } else {
+                    None
+                },
+                if env.profile.is_collections() {
+                    Some(&mut variants)
+                } else {
+                    None
+                },
             ) {
                 Ok(s) => s,
                 Err((code, message)) => {
-                    if code == crate::foreign_resources::CODE_RECORD {
+                    if code == crate::foreign_resources::CODE_RECORD
+                        || code == crate::foreign_resources::CODE_PROFILE_SUBSET
+                    {
                         continue;
                     }
                     return Err(vec![Diagnostic::new(
@@ -4293,6 +4415,7 @@ impl ForeignContext {
             slots,
             sigs,
             function_types,
+            lists,
         })
     }
     pub fn validate(&self, env: &CheckedEnv) -> Result<(), Vec<Diagnostic>> {
@@ -4330,12 +4453,14 @@ impl ForeignContext {
                     &mut self.env.program.function_types,
                     &mut self.context.function_types,
                 );
+                std::mem::swap(&mut self.env.program.lists, &mut self.context.lists);
             }
         }
         std::mem::swap(&mut env.program.foreign, &mut self.declarations);
         std::mem::swap(&mut env.program.foreign_slots, &mut self.slots);
         std::mem::swap(&mut env.sigs, &mut self.sigs);
         std::mem::swap(&mut env.program.function_types, &mut self.function_types);
+        std::mem::swap(&mut env.program.lists, &mut self.lists);
         let graft = Graft { env, context: self };
         Ok(f(graft.env))
     }
@@ -4482,6 +4607,7 @@ pub fn resolve_env_with_sched(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -4541,6 +4667,7 @@ pub fn resolve_env_with_supply(
             variants: coll.variants,
             function_types: coll.function_types,
             objects: coll.objects,
+            extern_handles: coll.extern_handles,
             sched_tasks: coll.sched_tasks,
             age_future: coll.age_future,
         },
@@ -5075,6 +5202,7 @@ pub(crate) fn resolve_lambda_in_context(
             agg_tmp_counter: 0,
             expr_diverged: false,
             gen_try_finals: Vec::new(),
+            foreign_consume: BTreeMap::new(),
         };
         r.lambda_body(
             params,
@@ -6114,6 +6242,9 @@ fn vt_of_ann_coll(
                 }
                 VT::Variant(coll.variant_by_name(&id.name).expect("checked name"))
             }
+            None if coll.extern_handle_by_name(&id.name).is_some() => {
+                VT::ExternHandle(coll.extern_handle_by_name(&id.name).expect("checked extern handle"))
+            }
             None if id.name == "List" => {
                 // PLAN-118：裸 `List`（无类型实参）按 model_list_type 同款先例
                 // 归 List<Str>——paint_color 内联 fn 的 `pxs List` 形参消费
@@ -6200,10 +6331,20 @@ fn vt_of_ann_coll(
             ("Box", 1) if coll.aggregates_admission => {
                 let elem = vt_of_ann_coll(&args[0], rec_index, coll, diags, TypePos::Local);
                 match elem {
-                    VT::StrOwned | VT::I32 | VT::Bool | VT::Char | VT::I8 | VT::U8 | VT::U32
-                    | VT::I64 | VT::U64 | VT::F32 | VT::F64 | VT::Rec(_) | VT::Variant(_) => {
-                        VT::List(coll.intern_list(elem))
-                    }
+                    VT::StrOwned
+                    | VT::I32
+                    | VT::Bool
+                    | VT::Char
+                    | VT::I8
+                    | VT::U8
+                    | VT::U32
+                    | VT::I64
+                    | VT::U64
+                    | VT::F32
+                    | VT::F64
+                    | VT::Rec(_)
+                    | VT::Variant(_)
+                    | VT::ExternHandle(_) => VT::List(coll.intern_list(elem)),
                     VT::List(_) => reject(
                         diags,
                         VT::I32,
@@ -6267,6 +6408,7 @@ fn vt_of_ann_coll(
                     | VT::F32
                     | VT::F64
                     | VT::Object(_)
+                    | VT::ExternHandle(_)
                     | VT::Dyn
                         if coll.aggregates_admission =>
                     {
@@ -6484,6 +6626,7 @@ pub(crate) fn iter_record_name(elem: VT) -> String {
         VT::Function(f) => format!("f{f}"),
         VT::Tuple(t) => format!("t{t}"),
         VT::Object(o) => format!("o{o}"),
+        VT::ExternHandle(h) => format!("eh{h}"),
         VT::Nil => "nil".to_string(),
         VT::Dyn => "dyn".to_string(),
         VT::I8 => "i8".to_string(),
@@ -6633,6 +6776,8 @@ struct FnResolver<'a, 's> {
     /// Borrow-capturing closures are restricted to direct calls through a
     /// local binding; any value read is an escape.
     borrowed_closure_locals: BTreeSet<LocalRef>,
+    /// PLAN-1307 (`FFI-2B`): per-foreign-callee `consume` parameter flags.
+    foreign_consume: BTreeMap<String, Vec<bool>>,
     /// PLAN-864: active `for-in` iterations — (iterated local, element
     /// type). Method resolution rejects structural modification of the
     /// iterated list inside the body (`source.iterate-mutate`).
@@ -6915,6 +7060,33 @@ fn resolve_fn_reuse<'a, 's>(
             })
             .unwrap_or(false),
         borrowed_closure_locals: BTreeSet::new(),
+        foreign_consume: supply
+            .and_then(|s| s.foreign())
+            .map(|f| {
+                f.source_declarations_ref()
+                    .iter()
+                    .filter_map(|d| {
+                        d.resource().map(|r| {
+                            (
+                                d.name.clone(),
+                                r.params
+                                    .iter()
+                                    .map(|p| {
+                                        matches!(
+                                            p,
+                                            ace_foreign_contract::resource::ResKind::TypedHandle {
+                                                consume: true,
+                                                ..
+                                            }
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         records,
         rec_index,
         coll,
@@ -7951,7 +8123,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                     .unwrap_or(VT::I32)
             }
             ExprKind::Field { base, name } => {
-                let VT::Rec(ri) = self.infer_closure_expr(base, locals) else {
+                let base = self.infer_closure_expr(base, locals);
+                if name.name == "wait" {
+                    if let Some(result) = self.wait_result_type(base) {
+                        return result;
+                    }
+                }
+                let VT::Rec(ri) = base else {
                     return VT::I32;
                 };
                 self.records
@@ -7995,15 +8173,31 @@ impl<'a, 's> FnResolver<'a, 's> {
     fn infer_recv_vt_for_expect(&self, expr: &ast::Expr) -> Option<VT> {
         match &expr.kind {
             ExprKind::Var(id) => self.lookup(&id.name).map(|l| self.locals[l.0].vt),
-            ExprKind::Field { base, name } => match self.infer_recv_vt_for_expect(base)? {
-                VT::Rec(ri) => self.records[ri]
-                    .fields
-                    .iter()
-                    .find(|f| f.name == name.name)
-                    .map(|f| f.vt),
-                _ => None,
-            },
+            ExprKind::Field { base, name } => {
+                let base = self.infer_recv_vt_for_expect(base)?;
+                match base {
+                    VT::Rec(ri) => self.records[ri]
+                        .fields
+                        .iter()
+                        .find(|f| f.name == name.name)
+                        .map(|f| f.vt),
+                    _ if name.name == "wait" => self.wait_result_type(base),
+                    _ => None,
+                }
+            }
             ExprKind::Call { callee, .. } => self.sigs.get(&callee.name).map(|s| s.result),
+            _ => None,
+        }
+    }
+
+    fn wait_result_type(&self, base: VT) -> Option<VT> {
+        let scheduler = !self.coll.age_future
+            && (self.profile.is_auto_language() || self.profile.is_scheduler());
+        match base {
+            VT::Deferred(signature) if scheduler || self.coll.age_future => {
+                Some(self.coll.function_types[signature].result)
+            }
+            VT::Future(task) if scheduler => Some(self.coll.sched_tasks[task].reply),
             _ => None,
         }
     }
@@ -12037,6 +12231,105 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    fn is_dyn_field_chain_root(&self, mut expr_ast: &ast::Expr) -> bool {
+        if !self.admits_age_host_primitives() {
+            return false;
+        }
+        let mut has_field = false;
+        while let ExprKind::Field { base, .. } = &expr_ast.kind {
+            has_field = true;
+            expr_ast = base;
+        }
+        if !has_field {
+            return false;
+        }
+        let ExprKind::Var(id) = &expr_ast.kind else {
+            return false;
+        };
+        let Some(local) = self.lookup(&id.name) else {
+            return false;
+        };
+        matches!(self.locals[local.0].vt, VT::Dyn | VT::Object(_))
+    }
+
+    fn resolve_dyn_coalesce_lhs(
+        &mut self,
+        expr_ast: &ast::Expr,
+        expect: Option<VT>,
+    ) -> ResolvedExpr {
+        if let ExprKind::Field { base, name } = &expr_ast.kind {
+            if self.is_dyn_field_chain_root(expr_ast) {
+                let key = Self::object_field_key(name);
+                if key.vt == VT::Str {
+                    let span = expr_ast.span;
+                    let base_val = self.resolve_dyn_coalesce_lhs(base, None);
+                    let base_dyn = Self::coerce_dynamic(base_val, VT::Dyn);
+                    let base_local = self.agg_temp("dyn_chain_base", VT::Dyn, false, span);
+                    self.emit_stmt(RStmt::Let {
+                        local: base_local,
+                        value: base_dyn,
+                        span,
+                    });
+                    let has_key = super::json_ops::lookup_callee("json.has_key", &[VT::Dyn, VT::Str])
+                        .expect("checked JSON key presence operation");
+                    self.used_intrinsics.insert(has_key.symbol);
+                    let present = ResolvedExpr {
+                        span,
+                        vt: VT::Bool,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol: has_key.symbol,
+                            args: vec![
+                                ResolvedExpr {
+                                    span,
+                                    vt: VT::Dyn,
+                                    kind: RExprKind::ReadLocal(base_local),
+                                },
+                                key.clone(),
+                            ],
+                        },
+                    };
+                    let out_local = self.agg_temp("dyn_chain_val", VT::Dyn, true, span);
+                    let nil_dyn = self.dummy_of(VT::Dyn, span);
+                    self.emit_stmt(RStmt::Let {
+                        local: out_local,
+                        value: nil_dyn,
+                        span,
+                    });
+                    let fetched = Self::object_get(
+                        ResolvedExpr {
+                            span,
+                            vt: VT::Dyn,
+                            kind: RExprKind::ReadLocal(base_local),
+                        },
+                        key,
+                        VT::Dyn,
+                        span,
+                    );
+                    self.emit_stmt(RStmt::If {
+                        cond: present,
+                        then: RBlock {
+                            stmts: vec![RStmt::Assign {
+                                local: out_local,
+                                path: Vec::new(),
+                                value: fetched,
+                                span,
+                            }],
+                            span,
+                        },
+                        els: None,
+                        span,
+                    });
+                    return ResolvedExpr {
+                        span,
+                        vt: VT::Dyn,
+                        kind: RExprKind::ReadLocal(out_local),
+                    };
+                }
+            }
+        }
+        self.expr_with_context(expr_ast, expect, false)
+    }
+
     fn resolve_unwrap_or(
         &mut self,
         lhs_ast: &ast::Expr,
@@ -12051,7 +12344,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             // 可空形态（Dyn/Nil/Variant——JSON 值域 B-05 的落点）具名拒，
             // 不再走 `unreachable!` panic（bin_op_vt）。
             if self.profile.is_text() || self.profile.is_collections() {
-                let lhs = self.expr_with_context(lhs_ast, None, false);
+                let lhs = self.resolve_dyn_coalesce_lhs(lhs_ast, None);
                 match lhs.vt {
                     // PLAN-117（B-05 S1a）：Dyn 左值（json.parse 链）走运行时
                     // null 判等折叠——resolve_dyn_coalesce 既有机制（PLAN-964/
@@ -12115,7 +12408,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             );
             VT::Variant(vi)
         });
-        let lhs = self.expr_with_context(lhs_ast, opt_expect, false);
+        let lhs = self.resolve_dyn_coalesce_lhs(lhs_ast, opt_expect);
         if self.profile.is_auto_language() {
             if lhs.vt == VT::Nil {
                 self.eval_for_effect(lhs);
@@ -14663,7 +14956,9 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     fn vt_is_coll_owned(&self, vt: VT) -> bool {
         match vt {
-            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) => true,
+            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) | VT::ExternHandle(_) => {
+                true
+            }
             // PLAN-1035 (F34): a record owns iff its field closure reaches a
             // resource leaf — Str OR List OR Variant OR closure env OR a
             // tuple aggregate carrying one (the Str-only walk was the hole).
@@ -14755,6 +15050,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             | VT::F32
             | VT::F64
             | VT::Object(_)
+            | VT::ExternHandle(_)
             | VT::Dyn
                 if self.coll.aggregates_admission =>
             {
@@ -19726,7 +20022,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 || symbol.starts_with("__sched_go_")
                                 || matches!(*symbol, "__sched_stop" | "__sched_sleep" | "__sched_detach"));
                     // PLAN-1173: on the AGE surface, discarding a `~T` deferred
-                    // call as a bare expression statement without `.await` is a
+                    // call as a bare expression statement without `.wait` is a
                     // named front-door rejection (never silently accepted).
                     if self.coll.age_future
                         && !is_root_tail
@@ -19734,7 +20030,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     {
                         self.bind_err(
                             "source.age.await",
-                            "a deferred `~T` value must be explicitly `.await`ed; do not discard an unawaited future",
+                            "a deferred `~T` value must be explicitly `.wait`ed; do not discard an unawaited future",
                             *span,
                         );
                     }
@@ -20737,7 +21033,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             // here means a non-scheduler face carried one through — named
             // rejection, never a silent drop.
             ExprKind::Await(inner) => {
-                // PLAN-1134（T-02）：AGE 两面的 `.await`——把 `~T`/`Future<T>`
+                // PLAN-1134（T-02）：AGE 两面的 `.wait`——把 `~T`/`Future<T>`
                 // 的文档类型（`VT::Deferred`）换成 payload 值类型。运行时该值
                 // 已由 `Http` 车道在**调用内部**挂起并续跑产出（`await` 本身
                 // 不发射节点）；没有 `~T` 的表达式是具名错型。AGE 分支必须在
@@ -20755,7 +21051,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                     self.bind_err(
                         "source.age.await",
-                        "`.await` needs a `~T` (deferred) value on the AGE surface",
+                        "`.wait` needs a `~T` (deferred) value on the AGE surface",
                         e.span,
                     );
                     return ResolvedExpr {
@@ -21378,14 +21674,25 @@ impl<'a, 's> FnResolver<'a, 's> {
             ExprKind::Var(id) => match self.lookup(&id.name) {
                 Some(l) => {
                     if self.moved_locals.contains(&l) {
-                        self.bind_err(
-                            "source.closure-use-after-move",
-                            format!(
-                                "local `{}` was moved into a closure and cannot be used",
-                                id.name
-                            ),
-                            id.span,
-                        );
+                        if matches!(self.locals[l.0].vt, VT::ExternHandle(_)) {
+                            self.bind_err(
+                                "source.handle-use-after-move",
+                                format!(
+                                    "handle local `{}` was consumed and cannot be used",
+                                    id.name
+                                ),
+                                id.span,
+                            );
+                        } else {
+                            self.bind_err(
+                                "source.closure-use-after-move",
+                                format!(
+                                    "local `{}` was moved into a closure and cannot be used",
+                                    id.name
+                                ),
+                                id.span,
+                            );
+                        }
                     }
                     if self.borrowed_closure_locals.contains(&l) {
                         self.bind_err(
@@ -21693,11 +22000,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                 Some(l) => {
                     let vt = self.locals[l.0].vt;
                     self.invalidate_age_option(l, &[]);
-                    if !matches!(vt, VT::Rec(_)) {
+                    if !matches!(vt, VT::Rec(_) | VT::List(_)) {
                         self.bind_err(
                             "source.type-mismatch",
                             format!(
-                                "`.mut` requires a record-typed local, `{}` is `{}`",
+                                "`.mut` requires a record or list-typed local, `{}` is `{}`",
                                 name.name,
                                 vt.as_str()
                             ),
@@ -24220,6 +24527,27 @@ impl<'a, 's> FnResolver<'a, 's> {
                     dest,
                 } => {
                     let mut base = std::mem::replace(&mut out[bslot], dummy_resolved());
+                    if let ("wait", Some(result)) =
+                        (name.name.as_str(), self.wait_result_type(base.vt))
+                    {
+                        if self.coll.age_future {
+                            base.vt = self.node_ty(span, result);
+                            base.span = span;
+                            out[dest] = base;
+                        } else {
+                            out[dest] = self.scheduler_operation(
+                                "__sched_await",
+                                vec![ResolvedArg {
+                                    span: base.span,
+                                    value: base,
+                                    moved: false,
+                                    name: None,
+                                }],
+                                span,
+                            );
+                        }
+                        continue;
+                    }
                     if self.age_option_record_type(base.vt).is_some() {
                         let presence = self.age_option_place(&base)
                             .and_then(|place| self.age_option_presence.get(&place).copied());
@@ -24292,14 +24620,22 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                     }
                     let VT::Rec(ri) = base.vt else {
-                        self.bind_err(
-                            "source.type-mismatch",
-                            format!(
-                                "field access requires a record-typed value, found `{}`",
-                                base.vt.as_str()
-                            ),
-                            name.span,
-                        );
+                        if name.name == "wait" && self.coll.age_future {
+                            self.bind_err(
+                                "source.age.await",
+                                "`.wait` needs a `~T` (deferred) value on the AGE surface",
+                                name.span,
+                            );
+                        } else {
+                            self.bind_err(
+                                "source.type-mismatch",
+                                format!(
+                                    "field access requires a record-typed value, found `{}`",
+                                    base.vt.as_str()
+                                ),
+                                name.span,
+                            );
+                        }
                         out[dest] = ResolvedExpr {
                             span,
                             vt: VT::I32,
@@ -25041,9 +25377,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // Dyn 按对侧具体类型 DYN_TAKE（Eq/Ne 判空已分流；结果型
                     // 运算随对侧类型参与统一）。
                     if l.vt == VT::Dyn && r.vt != VT::Dyn && r.vt != VT::Unit {
-                        l = Self::coerce_dynamic(l, r.vt);
+                        l = self.coerce_expected_dynamic(l, r.vt);
                     } else if r.vt == VT::Dyn && l.vt != VT::Dyn && l.vt != VT::Unit {
-                        r = Self::coerce_dynamic(r, l.vt);
+                        r = self.coerce_expected_dynamic(r, l.vt);
                     }
                     if self.profile.is_auto_language() && matches!(op, BinOp::Eq | BinOp::Ne) {
                         if let Some(guard) = self
@@ -25101,9 +25437,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                         l = Self::coerce_dynamic(l, ty);
                         r = Self::coerce_dynamic(r, ty);
                     } else if l.vt == VT::Dyn {
-                        l = Self::coerce_dynamic(l, r.vt);
+                        l = self.coerce_expected_dynamic(l, r.vt);
                     } else if r.vt == VT::Dyn {
-                        r = Self::coerce_dynamic(r, l.vt);
+                        r = self.coerce_expected_dynamic(r, l.vt);
                     }
                     // PLAN-964 (L-22): Eq/Ne over an owned text value and a
                     // string literal — the literal defaults to the borrow
@@ -26259,6 +26595,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 let auto_opt_to_int = self.profile.is_auto_language()
                     && !self.coll.legacy_age_widget_at(span)
+                    && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                     && name.name == "to_int"
                     && args.is_empty()
                     && to_word.is_none()
@@ -26339,6 +26676,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
             if self.profile.is_auto_language()
                 && !self.coll.legacy_age_widget_at(span)
+                && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                 && recv.vt.is_text()
                 && name.name == "to_int"
                 && args.is_empty()
@@ -28024,8 +28362,14 @@ impl<'a, 's> FnResolver<'a, 's> {
             // PLAN-1078: the Auto face admits the same platform reserved
             // names (authority still checked at the runtime admission layer).
             || self.profile == SourceProfile::Auto
+            // PLAN-1007 T-C03: scheduler face admits `platform.view` ops on
+            // opaque view handles returned by completion-event ports.
+            || self.profile == SourceProfile::Scheduler
         {
-            if let Some(op) = super::platform_io::lookup_callee(&callee.name) {
+            if let Some(op) = super::platform_io::lookup_callee(&callee.name).filter(|op| {
+                self.profile != SourceProfile::Scheduler
+                    || op.capability == super::platform_io::CAP_VIEW
+            }) {
                 if rargs.len() != op.params.len() || rargs.iter().any(|a| a.name.is_some()) {
                     self.bind_err(
                         "source.platform-argument",
@@ -28178,6 +28522,23 @@ impl<'a, 's> FnResolver<'a, 's> {
                 &rargs,
                 call_span,
             );
+            if let Some(consume_flags) = self.foreign_consume.get(&callee.name) {
+                for (i, a) in rargs.iter_mut().enumerate() {
+                    let pos = if a.name.is_some() {
+                        sig.param_names
+                            .iter()
+                            .position(|n| Some(n) == a.name.as_ref().map(|x| &x.name))
+                    } else {
+                        Some(i)
+                    };
+                    if pos.is_some_and(|p| consume_flags.get(p).copied() == Some(true)) {
+                        if let RExprKind::ReadLocal(l) = a.value.kind {
+                            self.moved_locals.insert(l);
+                            a.moved = true;
+                        }
+                    }
+                }
+            }
             return ResolvedExpr {
                 span: call_span,
                 vt: self.node_ty(call_span, sig.result),
@@ -28790,7 +29151,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     _ => {
                         self.bind_err(
                             "source.sched-argument",
-                            "`await` takes an `ask` future",
+                            "`.wait` requires a Future",
                             args[0].span,
                         );
                         return named_i32(call_span);

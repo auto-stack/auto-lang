@@ -140,6 +140,7 @@ fn vt_name(v: &ace_core::source::resolve::VT) -> &'static str {
         VT::Object(_) => "object",
         VT::Nil => "nil",
         VT::Dyn => "dyn",
+        VT::ExternHandle(_) => "extern_handle",
     }
 }
 
@@ -180,9 +181,10 @@ pub fn project(prog: &core_ast::Program, package: &str, module: &str) -> Result<
             // PLAN-960: module globals are not functions; their accessor
             // pseudo-signatures live in the resolver, not the fn summary.
             core_ast::Item::Const(_) | core_ast::Item::Store(_) => {}
-            // PLAN-967 F0: the import frontdoor projects nothing.
+            // PLAN-967 F0 / PLAN-1307: the import / extern handle declarations project nothing.
             core_ast::Item::UseRs(_) => {}
             core_ast::Item::UsePy(_) => {}
+            core_ast::Item::ExternType(_) => {}
             // PLAN-968: task declarations desugar before this projection
             // on the scheduler face; nothing to project here.
             core_ast::Item::Task(_) => {}
@@ -308,9 +310,10 @@ pub fn project_body_scoped_with_caps(
             // PLAN-960: module globals are not functions; their accessor
             // pseudo-signatures live in the resolver, not the fn summary.
             core_ast::Item::Const(_) | core_ast::Item::Store(_) => {}
-            // PLAN-967 F0: the import frontdoor projects nothing.
+            // PLAN-967 F0 / PLAN-1307: the import / extern handle declarations project nothing.
             core_ast::Item::UseRs(_) => {}
             core_ast::Item::UsePy(_) => {}
+            core_ast::Item::ExternType(_) => {}
             // PLAN-968: task declarations desugar before this projection
             // on the scheduler face; nothing to project here.
             core_ast::Item::Task(_) => {}

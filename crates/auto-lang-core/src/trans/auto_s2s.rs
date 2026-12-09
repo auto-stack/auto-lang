@@ -199,6 +199,15 @@ fn main() {
         assert!(once.contains("obj_len(xs)"), "{}", once);
     }
 
+    #[test]
+    fn test_s2s_future_wait_roundtrip() {
+        let source = "fn work(n int) ~int { return n + 1 }\nfn main() { let f = work(41); print(f.wait) }";
+        let auto = lower_source(source).expect("emit a Future and its wait");
+        assert!(auto.contains(".wait"), "{auto}");
+        let (_, stdout) = crate::run_with_capture(&auto).expect("execute emitted Auto");
+        assert_eq!(stdout, "42\n");
+    }
+
     /// 可扩展性：注入一条测试规则（调用名 obj_len → interop_len）即生效
     /// ——证明规则表注册点真的被消费（AST 帧形）。
     #[test]

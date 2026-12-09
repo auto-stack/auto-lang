@@ -1,0 +1,63 @@
+// ACE system library — opt-in SQLite 3 platform shim (PLAN-1301).
+// Isolated in stdlib_sqlite_files() so CAP_SQLITE = "platform.sqlite"
+// is NEVER required by ordinary or non-sqlite consumers.
+
+pub fn pf_sqlite_open(path Str) int {
+    return pio_sqlite_open(path)
+}
+
+pub fn pf_sqlite_close(conn int) int {
+    return pio_sqlite_close(conn)
+}
+
+pub fn pf_sqlite_exec(conn int, sql Str) int {
+    return pio_sqlite_exec(conn, sql)
+}
+
+pub fn pf_sqlite_prepare(conn int, sql Str) int {
+    return pio_sqlite_prepare(conn, sql)
+}
+
+pub fn pf_sqlite_bind_int(stmt int, idx int, val int) int {
+    return pio_sqlite_bind_int(stmt, idx, val)
+}
+
+pub fn pf_sqlite_bind_text(val Str, stmt int, idx int) int {
+    return pio_sqlite_bind_text(val, stmt, idx)
+}
+
+pub fn pf_sqlite_bind_null(stmt int, idx int) int {
+    return pio_sqlite_bind_null(stmt, idx)
+}
+
+pub fn pf_sqlite_step(stmt int) int {
+    return pio_sqlite_step(stmt)
+}
+
+pub fn pf_sqlite_column_count(stmt int) int {
+    return pio_sqlite_column_count(stmt)
+}
+
+pub fn pf_sqlite_column_type(stmt int, col int) int {
+    return pio_sqlite_column_type(stmt, col)
+}
+
+pub fn pf_sqlite_column_int(stmt int, col int) int {
+    return pio_sqlite_column_int(stmt, col)
+}
+
+pub fn pf_sqlite_column_text_into(stmt int, col int, region int, off int, cap int) int {
+    return pio_sqlite_column_text_into(stmt, col, region, off, cap)
+}
+
+pub fn pf_sqlite_reset(stmt int) int {
+    return pio_sqlite_reset(stmt)
+}
+
+pub fn pf_sqlite_finalize(stmt int) int {
+    return pio_sqlite_finalize(stmt)
+}
+
+pub fn pf_sqlite_last_error_into(conn int, region int, off int, cap int) int {
+    return pio_sqlite_last_error_into(conn, region, off, cap)
+}

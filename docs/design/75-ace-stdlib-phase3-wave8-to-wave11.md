@@ -10,6 +10,7 @@
   - [Design 46: CAP 跨生态编程架构](46-context-profile-capability-cross-ecosystem.md)
   - [ACE M2 交付路线 §45](strategy/ace-m2-delivery-roadmap.md#45-三期标准库演进wave-8--wave-11design-752026-12-07)
   - [六端支持矩阵与裸机体积基线](../specs/stdlib/design/ace-six-backend-matrix.md)
+- [ACE/Native 标准库自研与 FFI 边界审计](../specs/stdlib/design/ace-native-vs-ffi-audit.md)
   - [六端闭环与 `std.specs` 规范](../specs/stdlib/design/ace-six-backend-closure.md)
   - [领域迁移差额与发行就绪合同](../specs/stdlib/design/ace-domain-migration-readiness.md)
   - [已知债与风险台账](../plans/KNOWN-DEBT-AND-RISKS.md)
@@ -52,9 +53,9 @@
 | **Wave 13** | **[PLAN-1289 · 13-A AV/C L1 高级系统原语补齐](../plans/archive/1289-m2-wave13a-avc-l1-system-primitives.md)** | 在 `stdlib/ace/avc/` 补齐 `fsx`/`info`/`tty`/`signal`/`atomic` 与 `process` 管道（13→18 模块），真实 C DLL 全绿 | 缩小 `AV/C` 与 `ACE/Native` 的系统原语差距 | **`archived（6/6 已完成，18 AV/C 模块全绿）`** |
 | **Wave 13** | **[PLAN-1290 · 13-B AV/Rust L1 并发/网络/系统齐平](../plans/archive/1290-m2-wave13b-avrs-l1-parity.md)** | 在 `stdlib/ace/avrs/` 补齐 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（12→22 模块，保留 `tls`） | 消除 `AV/Rust` 与 `AV/C` 的不对称缺口 | **`archived（6/6 已完成，22 AV/Rust 模块全绿）`** |
 | **Wave 13** | **[PLAN-1291 · 13-C AV/C & AV/Rust 网络/HTTP 闭环与矩阵齐平](../plans/archive/1291-m2-wave13c-avc-avrs-netpoll-http-parity.md)** | 补齐 `AV/C`（20 模块）与 `AV/Rust`（24 模块）的 `netpoll` 与 `http` loopback 关键路径，接入 `stdlib_autodown_1291_ffi_parity_coverage` 并升级 `ace-six-backend-matrix.md §2` | 实现 Native / C-FFI / Rust-FFI 三套标准库 L1 能力面真正齐平 | **`archived（6/6 已完成，Wave 13 3/3 收官）`** |
-| **Wave 14** | **[PLAN-1292 · 14-A 84/84 纯 Auto 深度 AutoDown 语料](../plans/1292-m2-wave14a-pure-auto-84-deep-autodown.md)** | 将全部 84 个纯 Auto 模块逐一写入真实 `use std.<mod>.*` 正反例并六端（`av`/`ac`/`a2r`/`a2py`/`a2c`/`a2ts`）实跑，Runner 增加传递闭包裁剪与真实 `use` 集合 `84/84` 断言 | 消除纯 Auto 语料只声明 `covers:` 未逐模块实调的深度缺口 | `executing` |
-| **Wave 14** | **14-B · L1 多端实跑、权限负控与可执行 FFI AutoDown 语料** | 扩展 `sys/*.case.ad` 到 `av`+`ac`+`a2r`+`a2py`、补全权限拒绝/错误码负控用例，新增 `ffi/ffi.suite.ad` 与 `stdlib_autodown_ffi_1293` 实跑 `AV/C`（20）与 `AV/Rust`（24） | 实现 L1 系统能力多端 + 负控 + FFI 原生双端 AutoDown 闭环 | `planned` |
-| **Wave 14** | **14-C · 统一 `cargo t ace-stdlib-full` 标准库回归门禁** | 在 `scripts/test-groups.toml` 注册 `ace-stdlib-full` 统一门禁（串联 `ace-stdlib-conformance`、`stdlib_autodown_*`、`stdlib_matrix_audit_1235`、`avc_1219`、`wave13`、`stdlib_autodown_ffi_1293`） | 一条命令覆盖标准库全部跨端、矩阵与 FFI 回归 | `planned` |
+| **Wave 14** | **[PLAN-1292 · 14-A 84/84 纯 Auto 深度 AutoDown 语料](../plans/archive/1292-m2-wave14a-pure-auto-84-deep-autodown.md)** | 将全部 84 个纯 Auto 模块逐一写入真实 `use std.<mod>.*` 正反例并六端（`av`/`ac`/`a2r`/`a2py`/`a2c`/`a2ts`）实跑，Runner 增加传递闭包裁剪与真实 `use` 集合 `84/84` 断言 | 消除纯 Auto 语料只声明 `covers:` 未逐模块实调的深度缺口 | **`archived（6/6 已完成，84/84 真实 use 六端全绿）`** |
+| **Wave 14** | **[PLAN-1293 · 14-B L1 多端实跑、权限负控与可执行 FFI AutoDown 语料](../plans/archive/1293-m2-wave14b-sys-multibackend-negative-ffi-autodown.md)** | 扩展 `sys/*.case.ad` 到 `av`+`ac`+`a2r`+`a2py`、补全权限拒绝/错误码负控用例，新增 `ffi/ffi.suite.ad` 与 `stdlib_autodown_ffi_1293` 实跑 `AV/C`（20）与 `AV/Rust`（24） | 实现 L1 系统能力多端 + 负控 + FFI 原生双端 AutoDown 闭环 | **`archived（sys 四端 + 3×host.unauthorized + AV/C 20 + AV/Rust 24 全绿）`** |
+| **Wave 14** | **[PLAN-1294 · 14-C 统一 `cargo t ace-stdlib-full` 标准库回归门禁](../plans/archive/1294-m2-wave14c-unified-stdlib-test-gate.md)** | 在 `scripts/test-groups.toml` 注册 `ace-stdlib-full` 统一门禁（串联 `ace-stdlib-conformance`、`stdlib_autodown_*`、`stdlib_matrix_audit_1235`、`avc_1219`、`wave13`、`stdlib_autodown_ffi_1293`） | 一条命令覆盖标准库全部跨端、矩阵与 FFI 回归（Wave 14 3/3 完成） | **`archived（ace-stdlib-full 15/15 + infra-fixed 全绿）`** |
 
 ---
 
@@ -63,3 +64,13 @@
 1. **零退化与向后冻结**：Wave 8–11 任何运行时齐平与新模块扩展不得破坏现有 97 个冻结模块的签名字节与纯 Auto 裸机 PE `<= 512 KiB`（零额外 OS DLL）门禁。
 2. **四位一体接线**：每个新增/扩展模块同步登记 `stdlib.rs`、`ace-six-backend-matrix.md`、`gen_ace_stdlib_api_docs.py --check` 与 `docs/specs/stdlib/design/` 规范文档。
 3. **真实目标端实跑**：`A2PY`、`A2R`、`A2C`、`A2TS` 均须通过真实解释器/编译器执行验证（CPython / `rustc --edition 2021` / `cl` or `clang` / Node or `tsc`），禁止仅以 emit 成功代替运行验收。
+
+---
+
+## 3. 后 Wave 14 演进方向（待设计与立项）
+
+> 以下条目为基于现状审计提出的下一阶段演进候选方向，仅作设计与立项讨论输入，不代表已立项或已实现能力；详细审计依据见 [ACE/Native 标准库自研与 FFI 边界审计](../specs/stdlib/design/ace-native-vs-ffi-audit.md)，分发与加载方案见专题设计 [标准库原生 FFI 依赖分发与本地加载架构](stdlib/stdlib-native-ffi-distribution.md)（2026-12-08 用户裁定：每模块先固定默认实现、暂缓 `pac.at` 切换，供给层先 Offline 后 Online `auto-man`，与消费层解耦）。
+
+1. **JSON 统一收口自研（[PLAN-1298](../plans/archive/1298-m2-json-self-implemented-convergence.md) 已归档完成）**：主线标准库统一使用纯 Auto / 自研 `#![no_std]` 及零依赖纯 Rust RFC 8259 JSON 实现，剥离标准库对 `serde_json` 的依赖。
+2. **环节 2 统一本地加载 + 环节 1 Offline 预置（[PLAN-1300](../plans/archive/1300-m2-stdlib-native-ffi-offline-loader.md) 已归档完成）**：已建立四级本地发现与 SHA-256 校验加载协议（`ace-stdlib-native`），提供 Offline 制品包构建/导入与 `ace_std_sqlite` 多句柄参数化 C-ABI（`ace-sqlite-provider`），并接入 `av-core`、`collections-runtime/src/pio_net.rs` 与 `a2x-rust/src/rt.rs`，消除手工环境变量依赖。
+3. **二期 Online `auto-man` 与可选 FFI 扩展（`zstd` / `pac.at`）**：后续接入 `auto-man` 按目标平台从云端/镜像自动下载交叉与可选制品包，再开放 `pac.at` 模块级切换。

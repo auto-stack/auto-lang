@@ -1,0 +1,13 @@
+[package]
+name = "ace-sqlite-provider"
+version = "0.1.0"
+edition = "2021"
+description = "PLAN-1300: Self-contained C-ABI SQLite 3 provider (multi-handle, parameterized, bundled amalgamation)"
+publish = false
+
+[lib]
+name = "ace_std_sqlite"
+crate-type = ["cdylib"]
+
+[dependencies]
+rusqlite = { version = "0.30", features = ["bundled"] }

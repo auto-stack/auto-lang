@@ -401,11 +401,8 @@ impl ViewBody<'_> {
                     let tag = site.map_or(element.tag.as_str(), |site| site.authored_node.as_str());
                     self.emit(
                         stmts,
-                        "element",
-                        [
-                            literal(tag, span),
-                            literal(&span.start.to_string(), span),
-                        ],
+                        &format!("\u{1f}E\u{1f}{tag}\u{1f}{}", span.start),
+                        [],
                     );
                     if let Some(label) = &element.label {
                         self.emit(stmts, "label", [display(scope.rename(label)?)]);
@@ -445,7 +442,7 @@ impl ViewBody<'_> {
                         typed_prop_keys.as_ref(),
                         None,
                     )?;
-                    self.emit(stmts, "end", [literal(tag, span)]);
+                    self.emit(stmts, &format!("\u{1f}X\u{1f}{tag}"), []);
                 }
                 // A closed child evaluates its typed props separately, but
                 // its host still needs the authored identity to mount it.
@@ -628,7 +625,6 @@ impl ViewBody<'_> {
         stmts: &mut Vec<Stmt>,
     ) -> Result<(), Vec<Diagnostic>> {
         let span = entry.span;
-        let prop = |value| [literal(&entry.key, span), value];
         if entry.is_event && !matches!(entry.value, ComponentEntryValue::ChildEvent(_)) {
             return self.event(entry, element_tag, scope, stmts);
         }
@@ -727,7 +723,7 @@ impl ViewBody<'_> {
                     },
                     span,
                 };
-                self.emit(stmts, "property", prop(owned));
+                self.emit(stmts, &format!("\u{1f}P\u{1f}{}", entry.key), [owned]);
             }
             ComponentEntryValue::Lambda { .. } => {
                 return Err(view_error("an inline event lambda", span))
@@ -746,12 +742,12 @@ impl ViewBody<'_> {
         boolean: bool,
     ) -> Result<(), Vec<Diagnostic>> {
         let span = entry.span;
-        let property = |value| [literal(&entry.key, span), value];
+        let prop_op = format!("\u{1f}P\u{1f}{}", entry.key);
         if boolean {
             let mut then = Vec::new();
             let mut els = Vec::new();
-            self.emit(&mut then, "property", property(literal("true", span)));
-            self.emit(&mut els, "property", property(literal("false", span)));
+            self.emit(&mut then, &prop_op, [literal("true", span)]);
+            self.emit(&mut els, &prop_op, [literal("false", span)]);
             stmts.push(if_stmt(scope.rename(value)?, then, els, value.span));
         } else if is_list_value(value, scope.node) {
             // PLAN-1190 (026 `PaginationControl (pageSizes: .pageSizes)`):
@@ -764,7 +760,7 @@ impl ViewBody<'_> {
                 ExprKind::StrLit(_) => value.clone(),
                 _ => display(scope.rename(value)?),
             };
-            self.emit(stmts, "property", property(value));
+            self.emit(stmts, &prop_op, [value]);
         }
         Ok(())
     }

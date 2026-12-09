@@ -1,0 +1,70 @@
+## Case: ace.stdlib.sys.neg_no_file_grant
+id: ace.stdlib.sys.neg_no_file_grant
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: []
+covers: []
+modules: []
+expect_error: "host.unauthorized"
+exit: 0
+
+```auto
+use std.file.exists
+
+fn main() int {
+    if (exists("nonexistent_1293.txt")) { return 1 }
+    return 0
+}
+```
+
+## Case: ace.stdlib.sys.neg_no_env_grant
+id: ace.stdlib.sys.neg_no_env_grant
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: []
+covers: []
+modules: []
+expect_error: "host.unauthorized"
+exit: 0
+
+```auto
+use std.env.get
+
+fn main() int {
+    let v = get("PATH")
+    if (v.len() > 0) { return 1 }
+    return 0
+}
+```
+
+## Case: ace.stdlib.sys.neg_no_proc_grant
+id: ace.stdlib.sys.neg_no_proc_grant
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: []
+covers: []
+modules: []
+expect_error: "host.unauthorized"
+exit: 0
+
+```auto
+use std.process.current_dir
+
+fn main() int {
+    let cwd = current_dir()
+    if (cwd.len() > 0) { return 1 }
+    return 0
+}
+```

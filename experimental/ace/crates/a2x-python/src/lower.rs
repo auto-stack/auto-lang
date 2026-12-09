@@ -3292,6 +3292,21 @@ pub(crate) fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "dl.sym" => "dl.sym",
         "dl.call" => "dl.call",
         "dl.close" => "dl.close",
+        "sqlite.open" => "sqlite.open",
+        "sqlite.close" => "sqlite.close",
+        "sqlite.exec" => "sqlite.exec",
+        "sqlite.prepare" => "sqlite.prepare",
+        "sqlite.bind_int" => "sqlite.bind_int",
+        "sqlite.bind_text" => "sqlite.bind_text",
+        "sqlite.bind_null" => "sqlite.bind_null",
+        "sqlite.step" => "sqlite.step",
+        "sqlite.column_count" => "sqlite.column_count",
+        "sqlite.column_type" => "sqlite.column_type",
+        "sqlite.column_int" => "sqlite.column_int",
+        "sqlite.column_text_into" => "sqlite.column_text_into",
+        "sqlite.reset" => "sqlite.reset",
+        "sqlite.finalize" => "sqlite.finalize",
+        "sqlite.last_error_into" => "sqlite.last_error_into",
         other => {
             return Err(A2xReject::unsupported_expr(format!(
                 "platform operation `{other}` has no python port"

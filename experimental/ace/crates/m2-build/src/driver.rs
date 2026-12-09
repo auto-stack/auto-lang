@@ -277,11 +277,11 @@ impl M2Build {
             .rust_provider
             .as_ref()
             .filter(|_| target == TargetKind::Av);
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
         let provider = rust_inputs
             .map(|provider| crate::rust_project::prepare(&self.scratch, inputs, provider))
             .transpose()?;
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
         if let Some(provider) = &provider {
             identity.grammar_identity = format!(
                 "av.closures/1 abc/{} foreign-project/1",
@@ -290,11 +290,11 @@ impl M2Build {
             identity.provider_build = Some(provider.identity.clone());
             identity.provider_artifact_sha256 = Some(provider.artifact_sha256.clone());
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, all(target_os = "linux", not(target_env = "musl")))))]
         if rust_inputs.is_some() {
             return Err(M2Reject::new(
                 "m2build.rust-target",
-                "this Rust shim ABI requires Windows/MSVC",
+                "this Rust shim ABI requires Windows/MSVC or Linux/glibc",
             ));
         }
         let key = ace_artifacts::identity::QueryKey {
@@ -330,7 +330,7 @@ impl M2Build {
         }
         // MISS: real producer work per lane.
         let (products, run, mut counts) = match target {
-            #[cfg(windows)]
+            #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
             TargetKind::Av if provider.is_some() => {
                 let provider = provider.as_ref().expect("guarded provider");
                 let (run, mut products) =
@@ -809,7 +809,7 @@ impl M2Build {
     ) -> Result<SdkRecipe, M2Reject> {
         let (recipe, payload) = self.pack_sdk(inputs, targets, providers, grant)?;
         if Self::packs_rust(inputs, targets) {
-            #[cfg(windows)]
+            #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
             crate::rust_project::publish_sdk(out_dir, &recipe, &payload)?;
             return Ok(recipe);
         }
@@ -989,15 +989,20 @@ impl M2Build {
             &entry_symbol,
             &ace_a2x_core::sha256::sha256_hex(format!("{entry_symbol}()->i32").as_bytes()),
         );
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
         if pack_rust {
             let (rust_selection, requirements) =
                 crate::rust_project::selection(&payload_files, grant)?;
+            let dep_detail = if cfg!(target_os = "linux") {
+                "ELF DT_NEEDED of the selected Rust provider"
+            } else {
+                "PE import of the selected Rust provider"
+            };
             for library in &requirements.runtime_dependencies {
                 run_deps.push(RunDependency {
                     name: library.clone(),
                     kind: "system-lib".into(),
-                    detail: "PE import of the selected Rust provider".into(),
+                    detail: dep_detail.into(),
                 });
             }
             let provider_build = provenance
@@ -1061,12 +1066,12 @@ impl M2Build {
                     .iter()
                     .any(|artifact| artifact.path == AV_RUST_PROGRAM_PATH))
         {
-            #[cfg(windows)]
+            #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
             return crate::rust_project::run_sdk(sdk_root, &recipe, &files, grant);
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, all(target_os = "linux", not(target_env = "musl")))))]
             return Err(M2Reject::new(
                 "m2build.rust-target",
-                "this Rust shim ABI requires Windows/MSVC",
+                "this Rust shim ABI requires Windows/MSVC or Linux/glibc",
             ));
         }
         // Admission 1: the selection (per-run grant; precise pin).

@@ -31,6 +31,9 @@ pub enum DevTemplate {
     DiffProvider,
     EditorTab,
     ProcessTask,
+    SyntaxV2,
+    Folding,
+    Decoration,
 }
 
 impl DevTemplate {
@@ -45,6 +48,9 @@ impl DevTemplate {
             "diff-provider" | "diff_provider" => Ok(Self::DiffProvider),
             "editor-tab" | "editor_tab" => Ok(Self::EditorTab),
             "process-task" | "process_task" => Ok(Self::ProcessTask),
+            "syntax-v2" | "syntax_v2" => Ok(Self::SyntaxV2),
+            "folding" => Ok(Self::Folding),
+            "decoration" => Ok(Self::Decoration),
             other => Err(Error::Manifest(format!("unknown dev template: {other}"))),
         }
     }
@@ -60,6 +66,9 @@ impl DevTemplate {
             Self::DiffProvider => "diff-provider",
             Self::EditorTab => "editor-tab",
             Self::ProcessTask => "process-task",
+            Self::SyntaxV2 => "syntax-v2",
+            Self::Folding => "folding",
+            Self::Decoration => "decoration",
         }
     }
 }
@@ -191,6 +200,30 @@ pub fn init_plugin_project(
                 "  permissions: [\"process.task\"]\n",
                 "fn task_name() str {\n    return \"auto.check\"\n}\n",
             ),
+            DevTemplate::SyntaxV2 => (
+                r#"    { id: "syntax-v2", point: "editor.syntax/v2", language: "demo", suffixes: [".demo"], payload: "resource", file: "syntax_v2.json" }"#,
+                "payload/syntax_v2.json",
+                r#"{"words":[{"word":"fn","category":"keyword"}],"line_comments":["//"],"block_comment":{"start":"/*","end":"*/"},"string_delimiters":["\""]}"#,
+                "autoedit",
+                "",
+                "fn highlight_v2() str {\n    return \"viewport\"\n}\n",
+            ),
+            DevTemplate::Folding => (
+                r#"    { id: "folding", point: "editor.folding/v1", language: "demo", suffixes: [".demo"], payload: "resource", file: "folding.json" }"#,
+                "payload/folding.json",
+                r#"[{"strategy":"marker_pair","start_prefix":"// #region","end_prefix":"// #endregion","kind":"region"}]"#,
+                "autoedit",
+                "",
+                "fn fold_kind() str {\n    return \"region\"\n}\n",
+            ),
+            DevTemplate::Decoration => (
+                r#"    { id: "decoration", point: "editor.decoration/v1", language: "demo", suffixes: [".demo"], payload: "resource", file: "decorations.json" }"#,
+                "payload/decorations.json",
+                r#"[{"needle":"TODO","kind":"gutter_badge","text":"TODO","tone":"warning"}]"#,
+                "autoedit",
+                "",
+                "fn decoration_tone() str {\n    return \"warning\"\n}\n",
+            ),
         };
 
     let pac_at = format!(
@@ -214,10 +247,13 @@ pub fn init_plugin_project(
 
 /// Runs manifest, permission-guard, UTF-8/CRLF budget, and `.apepkg` roundtrip contract tests.
 pub fn test_plugin_project(project_dir: &Path) -> Result<DevTestReport, Error> {
+    static TEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let pac_path = project_dir.join("pac.at");
+    let seq = TEST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let scratch = std::env::temp_dir().join(format!(
-        "ape-dev-test-{}",
-        std::process::id()
+        "ape-dev-test-{}-{}",
+        std::process::id(),
+        seq
     ));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch)?;

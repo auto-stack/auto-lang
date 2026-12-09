@@ -1,0 +1,131 @@
+// ACE system library — opt-in capability-gated SQLite 3 database client (PLAN-1301).
+// Backed by ace_std_sqlite (via stdlib-native on AV/AC/A2R) and sqlite3 (on A2PY).
+
+use std.bytes.decode_utf8
+use std.sysplat_sqlite.pf_sqlite_bind_int
+use std.sysplat_sqlite.pf_sqlite_bind_null
+use std.sysplat_sqlite.pf_sqlite_bind_text
+use std.sysplat_sqlite.pf_sqlite_close
+use std.sysplat_sqlite.pf_sqlite_column_count
+use std.sysplat_sqlite.pf_sqlite_column_int
+use std.sysplat_sqlite.pf_sqlite_column_text_into
+use std.sysplat_sqlite.pf_sqlite_column_type
+use std.sysplat_sqlite.pf_sqlite_exec
+use std.sysplat_sqlite.pf_sqlite_finalize
+use std.sysplat_sqlite.pf_sqlite_last_error_into
+use std.sysplat_sqlite.pf_sqlite_open
+use std.sysplat_sqlite.pf_sqlite_prepare
+use std.sysplat_sqlite.pf_sqlite_reset
+use std.sysplat_sqlite.pf_sqlite_step
+
+pub fn SQLITE_OK() int { return 0 }
+pub fn SQLITE_ROW() int { return 1 }
+pub fn SQLITE_DONE() int { return 0 }
+pub fn SQLITE_TYPE_INT() int { return 1 }
+pub fn SQLITE_TYPE_FLOAT() int { return 2 }
+pub fn SQLITE_TYPE_TEXT() int { return 3 }
+pub fn SQLITE_TYPE_BLOB() int { return 4 }
+pub fn SQLITE_TYPE_NULL() int { return 5 }
+pub fn SQLITE_ERR_UNAVAILABLE() int { return -99 }
+
+pub fn sqlite_open(path Str) int {
+    return pf_sqlite_open(path)
+}
+
+pub fn sqlite_open_memory() int {
+    return pf_sqlite_open(":memory:")
+}
+
+pub fn sqlite_close(conn int) int {
+    return pf_sqlite_close(conn)
+}
+
+pub fn sqlite_exec(conn int, sql Str) int {
+    return pf_sqlite_exec(conn, sql)
+}
+
+pub fn sqlite_prepare(conn int, sql Str) int {
+    return pf_sqlite_prepare(conn, sql)
+}
+
+pub fn sqlite_bind_int(stmt int, idx int, val int) int {
+    return pf_sqlite_bind_int(stmt, idx, val)
+}
+
+pub fn sqlite_bind_text(stmt int, idx int, val Str) int {
+    return pf_sqlite_bind_text(val, stmt, idx)
+}
+
+pub fn sqlite_bind_null(stmt int, idx int) int {
+    return pf_sqlite_bind_null(stmt, idx)
+}
+
+pub fn sqlite_step(stmt int) int {
+    return pf_sqlite_step(stmt)
+}
+
+pub fn sqlite_column_count(stmt int) int {
+    return pf_sqlite_column_count(stmt)
+}
+
+pub fn sqlite_column_type(stmt int, col int) int {
+    return pf_sqlite_column_type(stmt, col)
+}
+
+pub fn sqlite_column_int(stmt int, col int) int {
+    return pf_sqlite_column_int(stmt, col)
+}
+
+pub fn sqlite_column_text(stmt int, col int) Str {
+    let reg = mem_alloc(4096)
+    if (reg < 0) { return "" }
+    let n = pf_sqlite_column_text_into(stmt, col, reg, 0, 4096)
+    if (n <= 0) {
+        let _f = mem_free(reg)
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(mem_read_u8(reg, i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn sqlite_reset(stmt int) int {
+    return pf_sqlite_reset(stmt)
+}
+
+pub fn sqlite_finalize(stmt int) int {
+    return pf_sqlite_finalize(stmt)
+}
+
+pub fn sqlite_last_error(conn int) Str {
+    let reg = mem_alloc(1024)
+    if (reg < 0) { return "" }
+    let n = pf_sqlite_last_error_into(conn, reg, 0, 1024)
+    if (n <= 0) {
+        let _f = mem_free(reg)
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(mem_read_u8(reg, i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

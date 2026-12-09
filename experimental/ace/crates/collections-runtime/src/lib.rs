@@ -24,9 +24,12 @@ mod pio_linux_sysx;
 #[cfg(windows)]
 mod pio_net;
 #[cfg(windows)]
+mod pio_sqlite;
+#[cfg(windows)]
 mod pio_sysx;
 
 use core::ptr::{null_mut, read, write};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(windows)]
 extern "system" {
@@ -35,6 +38,17 @@ extern "system" {
     #[cfg(not(feature = "in-process"))]
     fn ExitProcess(code: u32) -> !;
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
+    fn GetCurrentThreadId() -> u32;
+    fn GetProcessHeap() -> isize;
+    fn HeapAlloc(heap: isize, flags: u32, bytes: usize) -> *mut u8;
+    fn TlsAlloc() -> u32;
+    fn TlsGetValue(index: u32) -> *mut u8;
+    fn TlsSetValue(index: u32, val: *mut u8) -> i32;
+    fn AcquireSRWLockExclusive(lock: *mut usize);
+    fn ReleaseSRWLockExclusive(lock: *mut usize);
+    fn InitializeConditionVariable(cv: *mut usize);
+    fn SleepConditionVariableSRW(cv: *mut usize, srw: *mut usize, dw_ms: u32, flags: u32) -> i32;
+    fn WakeAllConditionVariable(cv: *mut usize);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -370,6 +384,8 @@ const CLOSURE: u32 = 5;
 const DYNAMIC: u32 = 6;
 const DYN_TYPE: i32 = -30;
 const OBJECT: u32 = 7;
+/// PLAN-1307 (`FFI-2B`): opaque typed foreign handle with optional RAII deleter.
+const FOREIGN_HANDLE: u32 = 8;
 const OBJECT_MISSING: i32 = -31;
 const OBJECT_CYCLE: i32 = -32;
 const OBJECT_DUPLICATE: i32 = -33;
@@ -850,6 +866,7 @@ fn kind_word(kind: u32) -> &'static [u8] {
         LIST => b"list",
         TAGGED => b"tagged",
         CLOSURE => b"closure",
+        FOREIGN_HANDLE => b"extern_handle",
         _ => b"?",
     }
 }
@@ -1251,6 +1268,16 @@ unsafe fn drain_drop_stack(stack: &mut *mut Node) {
             TAGGED => {
                 if !(*p).moved {
                     enqueue((*p).payload, stack);
+                }
+            }
+            FOREIGN_HANDLE => {
+                if (*p).type_fp[1] != 0 && (*p).type_fp[0] != 0 && !(*p).data.is_null() {
+                    (*p).type_fp[1] = 0;
+                    let raw = (*p).data as usize as i64;
+                    (*p).data = null_mut();
+                    let drop_fn: extern "C" fn(i64) =
+                        core::mem::transmute((*p).type_fp[0] as usize);
+                    drop_fn(raw);
                 }
             }
             _ => {
@@ -1714,6 +1741,7 @@ pub unsafe extern "system" fn mn_coll_share(dst: *mut Cell, src: *const Cell) ->
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_drop(c: *mut Cell) {
+    let _g = RtGuard::enter();
     if !state().observe {
         let old = read(c);
         if old.owned == 0 {
@@ -2831,6 +2859,7 @@ pub unsafe extern "system" fn mn_coll_field_get(dst: *mut Cell, bits: u64, index
 
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_list_new(dst: *mut Cell, cap: u64) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         if cap as usize > LIST_CAP {
             return Err(RESOURCE);
@@ -2854,6 +2883,7 @@ pub unsafe extern "system" fn mn_coll_list_len(bits: u64) -> i32 {
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_list_insert(bits: u64, index: i32, src: *mut Cell) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, LIST)?;
         if index < 0 || index as usize > (*p).len {
@@ -2917,6 +2947,7 @@ pub unsafe extern "system" fn mn_coll_list_insert(bits: u64, index: i32, src: *m
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_list_get(dst: *mut Cell, bits: u64, index: i32) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, LIST)?;
         if index < 0 || index as usize >= (*p).len {
@@ -2952,6 +2983,7 @@ pub unsafe extern "system" fn mn_coll_list_peek(dst: *mut Cell, bits: u64, index
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_list_remove(dst: *mut Cell, bits: u64, index: i32) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, LIST)?;
         if index < 0 || index as usize >= (*p).len {
@@ -2978,6 +3010,7 @@ pub unsafe extern "system" fn mn_coll_list_remove(dst: *mut Cell, bits: u64, ind
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_list_set(bits: u64, index: i32, src: *mut Cell) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, LIST)?;
         if index < 0 || index as usize >= (*p).len {
@@ -3777,6 +3810,7 @@ pub unsafe extern "system" fn mn_coll_env_prepare(
     sig_id: u64,
     owner_id: u64,
 ) -> i32 {
+    let _g = RtGuard::enter();
     match env_prepare_inner(len as usize, code_ptr, sig_id, owner_id) {
         Ok(p) => {
             write(out_prep, p as u64);
@@ -3794,6 +3828,16 @@ pub unsafe extern "system" fn mn_coll_env_stage_move(
     index: u64,
     src: *const Cell,
 ) -> i32 {
+    let _g = RtGuard::enter();
+    status(env_stage_move(prep as *mut Node, index as usize, src))
+}
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_env_stage_share(
+    prep: u64,
+    index: u64,
+    src: *const Cell,
+) -> i32 {
+    let _g = RtGuard::enter();
     status(env_stage_move(prep as *mut Node, index as usize, src))
 }
 #[no_mangle]
@@ -3802,14 +3846,17 @@ pub unsafe extern "system" fn mn_coll_env_stage_clone(
     index: u64,
     src: *const Cell,
 ) -> i32 {
+    let _g = RtGuard::enter();
     status(env_stage_clone(prep as *mut Node, index as usize, src))
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_env_discard(prep: u64) {
+    let _g = RtGuard::enter();
     env_discard_inner(prep as *mut Node)
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_env_commit(dst: *mut Cell, prep: u64) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let value = env_publish(prep as *mut Node)?;
         commit(dst, value);
@@ -3821,6 +3868,7 @@ pub unsafe extern "system" fn mn_coll_env_commit(dst: *mut Cell, prep: u64) -> i
 /// ownership; Copy fields (owned=0) copy their bits.
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_env_get(dst: *mut Cell, bits: u64, field: u64) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, CLOSURE)?;
         let i = field as usize;
@@ -3843,6 +3891,7 @@ pub unsafe extern "system" fn mn_coll_env_get(dst: *mut Cell, bits: u64, field: 
 /// returned pointer is the callee bound into THIS linked image.
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_closure_target(bits: u64, sig_id: u64) -> u64 {
+    let _g = RtGuard::enter();
     let Ok(p) = of_kind(bits, CLOSURE) else {
         line(b"MN-COLL-CLOSURE refusal=", 1);
         return 0;
@@ -3854,19 +3903,14 @@ pub unsafe extern "system" fn mn_coll_closure_target(bits: u64, sig_id: u64) -> 
     (*p).epoch += 1;
     (*p).type_fp[0]
 }
-/// Body-prologue pin: the environment outlives its last closure owner for
-/// the duration of an in-flight call; the matching unpin finalizes a parked
-/// env.
-#[no_mangle]
-pub unsafe extern "system" fn mn_coll_env_pin(bits: u64) -> i32 {
+unsafe fn env_pin_inner(bits: u64) -> i32 {
     status((|| {
         let p = of_kind(bits, CLOSURE)?;
         (*p).disc = (*p).disc.checked_add(1).ok_or(RESOURCE)? as u32;
         Ok(())
     })())
 }
-#[no_mangle]
-pub unsafe extern "system" fn mn_coll_env_unpin(bits: u64) -> i32 {
+unsafe fn env_unpin_inner(bits: u64) -> i32 {
     status((|| {
         let p = of_kind(bits, CLOSURE)?;
         if (*p).disc == 0 {
@@ -3881,6 +3925,19 @@ pub unsafe extern "system" fn mn_coll_env_unpin(bits: u64) -> i32 {
         }
         Ok(())
     })())
+}
+/// Body-prologue pin: the environment outlives its last closure owner for
+/// the duration of an in-flight call; the matching unpin finalizes a parked
+/// env.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_env_pin(bits: u64) -> i32 {
+    let _g = RtGuard::enter();
+    env_pin_inner(bits)
+}
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_env_unpin(bits: u64) -> i32 {
+    let _g = RtGuard::enter();
+    env_unpin_inner(bits)
 }
 
 #[repr(C)]
@@ -3945,6 +4002,9 @@ unsafe fn clone_value(input: Cell) -> Result<Cell, i32> {
         return Ok(input);
     }
     let root = node(input.bits)?;
+    if (*root).kind == FOREIGN_HANDLE {
+        return Err(INVALID);
+    }
     if matches!((*root).kind, DYNAMIC | OBJECT) {
         retain(input)?;
         return Ok(input);
@@ -3970,6 +4030,9 @@ unsafe fn clone_value(input: Cell) -> Result<Cell, i32> {
                 write(clone_child((*w).dest, index), child);
             } else {
                 let source = node(child.bits)?;
+                if (*source).kind == FOREIGN_HANDLE {
+                    return Err(INVALID);
+                }
                 if matches!((*source).kind, DYNAMIC | OBJECT) {
                     retain(child)?;
                     write(clone_child((*w).dest, index), child);
@@ -3994,6 +4057,7 @@ unsafe fn clone_value(input: Cell) -> Result<Cell, i32> {
 
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_clone(dst: *mut Cell, src: *const Cell) -> i32 {
+    let _g = RtGuard::enter();
     status((|| {
         let input = read(src);
         validate(input)?;
@@ -4210,6 +4274,10 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     line(b"MN-COLL-TRAP code=", code.unsigned_abs() as u64);
     emit_lang_trap_line(code);
     mn_coll_summary();
+    abort_execution()
+}
+
+unsafe fn abort_execution() -> ! {
     #[cfg(all(not(feature = "in-process"), windows))]
     {
         ExitProcess(70)
@@ -4749,40 +4817,150 @@ pub unsafe extern "system" fn mn_coll_dyn_result(
 
 static mut CURRENT_ENV: u64 = 0;
 
+// PLAN-1309: reentrant per-thread lock guarding shared runtime state (`STATE`,
+// closure envs, lists, and callback leases) across foreign worker threads
+// without holding any lock across user closure calls.
+static RT_LOCK_OWNER: AtomicU32 = AtomicU32::new(0);
+static mut RT_LOCK_DEPTH: u32 = 0;
+static mut RT_LOCK_SRW: usize = 0;
+
+#[cfg(windows)]
+const TLS_OUT_OF_INDEXES: u32 = 0xFFFF_FFFF;
+#[cfg(windows)]
+static CURRENT_ENV_TLS: AtomicU32 = AtomicU32::new(TLS_OUT_OF_INDEXES);
+#[cfg(windows)]
+static mut TLS_INIT_SRW: usize = 0;
+
+struct RtGuard(bool);
+
+impl RtGuard {
+    #[inline]
+    unsafe fn enter() -> Self {
+        #[cfg(windows)]
+        {
+            let tid = GetCurrentThreadId();
+            if RT_LOCK_OWNER.load(Ordering::Acquire) == tid {
+                let d = core::ptr::addr_of_mut!(RT_LOCK_DEPTH);
+                *d += 1;
+                return Self(false);
+            }
+            AcquireSRWLockExclusive(core::ptr::addr_of_mut!(RT_LOCK_SRW));
+            RT_LOCK_OWNER.store(tid, Ordering::Release);
+            *core::ptr::addr_of_mut!(RT_LOCK_DEPTH) = 1;
+            Self(true)
+        }
+        #[cfg(not(windows))]
+        {
+            Self(false)
+        }
+    }
+}
+
+impl Drop for RtGuard {
+    #[inline]
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            let tid = GetCurrentThreadId();
+            if RT_LOCK_OWNER.load(Ordering::Relaxed) != tid {
+                return;
+            }
+            let d = core::ptr::addr_of_mut!(RT_LOCK_DEPTH);
+            *d -= 1;
+            if *d == 0 {
+                RT_LOCK_OWNER.store(0, Ordering::Release);
+                ReleaseSRWLockExclusive(core::ptr::addr_of_mut!(RT_LOCK_SRW));
+            }
+        }
+        let _ = self.0;
+    }
+}
+
+#[cfg(windows)]
+unsafe fn tls_slot_alloc(slot: &AtomicU32) -> u32 {
+    let cur = slot.load(Ordering::Acquire);
+    if cur != TLS_OUT_OF_INDEXES {
+        return cur;
+    }
+    AcquireSRWLockExclusive(core::ptr::addr_of_mut!(TLS_INIT_SRW));
+    let again = slot.load(Ordering::Acquire);
+    let idx = if again != TLS_OUT_OF_INDEXES {
+        again
+    } else {
+        let allocated = TlsAlloc();
+        slot.store(allocated, Ordering::Release);
+        allocated
+    };
+    ReleaseSRWLockExclusive(core::ptr::addr_of_mut!(TLS_INIT_SRW));
+    idx
+}
+
+#[cfg(windows)]
+unsafe fn tls_thread_buf(slot: &AtomicU32, bytes: usize) -> *mut u8 {
+    let idx = tls_slot_alloc(slot);
+    if idx == TLS_OUT_OF_INDEXES {
+        return null_mut();
+    }
+    let existing = TlsGetValue(idx);
+    if !existing.is_null() {
+        return existing;
+    }
+    let heap = GetProcessHeap();
+    let mem = HeapAlloc(heap, 8 /* HEAP_ZERO_MEMORY */, bytes);
+    if !mem.is_null() {
+        let _ = TlsSetValue(idx, mem);
+    }
+    mem
+}
+
+pub(crate) unsafe fn current_env_ptr_mut() -> *mut u64 {
+    #[cfg(windows)]
+    {
+        let p = tls_thread_buf(&CURRENT_ENV_TLS, core::mem::size_of::<u64>());
+        if !p.is_null() {
+            return p.cast::<u64>();
+        }
+    }
+    core::ptr::addr_of_mut!(CURRENT_ENV)
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_closure_enter(
     closure: *const Cell,
     prev_env_out: *mut u64,
 ) -> u64 {
-    let cur = *core::ptr::addr_of!(CURRENT_ENV);
+    let _g = RtGuard::enter();
+    let cur_ptr = current_env_ptr_mut();
+    let cur = *cur_ptr;
     write(prev_env_out, cur);
     let c = read(closure);
-    if c.owned == 1 {
-        let Ok(p) = of_kind(c.bits, CLOSURE) else {
-            return 0;
-        };
-        if mn_coll_env_pin(c.bits) != 0 {
+    if let Ok(p) = of_kind(c.bits, CLOSURE) {
+        if env_pin_inner(c.bits) != 0 {
             return 0;
         }
-        *core::ptr::addr_of_mut!(CURRENT_ENV) = c.bits;
+        *cur_ptr = c.bits;
         (*p).type_fp[0]
-    } else {
+    } else if c.owned == 0 {
         c.bits
+    } else {
+        0
     }
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_closure_leave(closure: *const Cell, prev_env: u64) {
-    *core::ptr::addr_of_mut!(CURRENT_ENV) = prev_env;
+    let _g = RtGuard::enter();
+    *current_env_ptr_mut() = prev_env;
     let c = read(closure);
-    if c.owned == 1 {
-        let _ = mn_coll_env_unpin(c.bits);
+    if of_kind(c.bits, CLOSURE).is_ok() {
+        let _ = env_unpin_inner(c.bits);
     }
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_cur_env_get(dst: *mut Cell, field: u64) -> i32 {
-    let cur = *core::ptr::addr_of!(CURRENT_ENV);
+    let _g = RtGuard::enter();
+    let cur = *current_env_ptr_mut();
     mn_coll_env_get(dst, cur, field)
 }
 
@@ -4793,7 +4971,7 @@ pub(crate) unsafe fn sched_frame_ptr_mut() -> *mut *mut Frame {
 
 #[cfg(windows)]
 pub(crate) unsafe fn sched_current_env_ptr_mut() -> *mut u64 {
-    core::ptr::addr_of_mut!(CURRENT_ENV)
+    current_env_ptr_mut()
 }
 
 #[cfg(windows)]
@@ -4811,7 +4989,793 @@ pub(crate) unsafe fn sched_write_out(buf: &[u8]) {
     write_out(buf);
 }
 
+// ---------------------------------------------------------------------------
+// PLAN-1305 (`FFI-1C`): native foreign raw-bytes (`List<u8>`) helpers.
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+pub struct AceOwnedBuf {
+    pub ptr: *mut u8,
+    pub len: u64,
+    pub cap: u64,
+    pub drop_fn: Option<unsafe extern "system" fn(*mut u8, u64, u64)>,
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_bytes_from_list(
+    list_bits: u64,
+    out_ptr: *mut *mut u8,
+    out_len: *mut u64,
+) -> i32 {
+    status((|| {
+        let p = of_kind(list_bits, LIST)?;
+        let n = (*p).len;
+        if n == 0 {
+            write(out_ptr, null_mut());
+            write(out_len, 0);
+            return Ok(());
+        }
+        let buf = allocate(n, SEAM_GLOBAL)?;
+        let cells = (*p).data.cast::<Cell>();
+        for i in 0..n {
+            let c = read(cells.add(i));
+            write(buf.add(i), (c.bits & 0xFF) as u8);
+        }
+        write(out_ptr, buf);
+        write(out_len, n as u64);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_bytes_release(ptr: *mut u8, _len: u64) {
+    let _g = RtGuard::enter();
+    if !ptr.is_null() {
+        let _ = free(ptr);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_utf8_check(ptr: *const u8, len: u64) -> i32 {
+    if len == 0 {
+        return 0;
+    }
+    if ptr.is_null() {
+        return INVALID;
+    }
+    let slice = core::slice::from_raw_parts(ptr, len as usize);
+    if core::str::from_utf8(slice).is_ok() {
+        0
+    } else {
+        INVALID
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_bytes_to_list(
+    ptr: *const u8,
+    len: u64,
+    out_cell: *mut Cell,
+) -> i32 {
+    let _g = RtGuard::enter();
+    if out_cell.is_null() {
+        return INVALID;
+    }
+    if len > LIST_CAP as u64 {
+        return RESOURCE;
+    }
+    if len > 0 && ptr.is_null() {
+        return INVALID;
+    }
+    let r = mn_coll_list_new(out_cell, len);
+    if r != 0 {
+        return r;
+    }
+    let list_bits = (*out_cell).bits;
+    for i in 0..len as usize {
+        let mut elem = Cell {
+            bits: u64::from(read(ptr.add(i))),
+            owned: 0,
+        };
+        let ri = mn_coll_list_insert(list_bits, i as i32, &mut elem);
+        if ri != 0 {
+            mn_coll_drop(out_cell);
+            return ri;
+        }
+    }
+    0
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1309 (FFI-3A): Callback lease registry & per-thread sync stack
+// ---------------------------------------------------------------------------
+
+const ACE_CB_LEASE_CAP: usize = 256;
+const ACE_CB_SYNC_CAP: usize = 64;
+const ACE_CB_POOL_CAP: usize = 8;
+
+#[derive(Clone, Copy)]
+struct CbLeaseSlot {
+    active: bool,
+    revoked: bool,
+    storable: bool,
+    in_flight: u32,
+    generation: u32,
+    closure: Cell,
+}
+
+const EMPTY_CB_SLOT: CbLeaseSlot = CbLeaseSlot {
+    active: false,
+    revoked: false,
+    storable: false,
+    in_flight: 0,
+    generation: 1,
+    closure: EMPTY,
+};
+
+static mut CB_SLOTS: [CbLeaseSlot; ACE_CB_LEASE_CAP] = [EMPTY_CB_SLOT; ACE_CB_LEASE_CAP];
+static mut CB_POOL_TOKENS: [u64; ACE_CB_POOL_CAP] = [0; ACE_CB_POOL_CAP];
+static mut CB_REJECTED: u64 = 0;
+static mut CB_LAST_TOKEN: u64 = 0;
+
+#[repr(C)]
+struct CbSyncStack {
+    len: usize,
+    tokens: [u64; ACE_CB_SYNC_CAP],
+}
+
 #[cfg(windows)]
-pub(crate) unsafe fn sched_abort_exit(code: u32) -> ! {
-    ExitProcess(code)
+static CB_SYNC_TLS: AtomicU32 = AtomicU32::new(TLS_OUT_OF_INDEXES);
+static mut CB_SYNC_FALLBACK: CbSyncStack = CbSyncStack {
+    len: 0,
+    tokens: [0; ACE_CB_SYNC_CAP],
+};
+
+unsafe fn sync_stack_ptr() -> *mut CbSyncStack {
+    #[cfg(windows)]
+    {
+        let p = tls_thread_buf(&CB_SYNC_TLS, core::mem::size_of::<CbSyncStack>());
+        if !p.is_null() {
+            return p.cast::<CbSyncStack>();
+        }
+    }
+    core::ptr::addr_of_mut!(CB_SYNC_FALLBACK)
+}
+
+#[inline]
+fn encode_cb_token(idx: usize, gen: u32) -> u64 {
+    ((gen as u64) << 32) | ((idx as u64) + 1)
+}
+
+#[inline]
+fn decode_cb_token(token: u64) -> Option<(usize, u32)> {
+    let slot_1based = (token & 0xFFFF_FFFF) as u32;
+    let gen = (token >> 32) as u32;
+    if slot_1based == 0 || gen == 0 {
+        return None;
+    }
+    let idx = (slot_1based - 1) as usize;
+    if idx >= ACE_CB_LEASE_CAP {
+        return None;
+    }
+    Some((idx, gen))
+}
+
+unsafe fn cb_clear_pool_token(token: u64) {
+    let pool = core::ptr::addr_of_mut!(CB_POOL_TOKENS);
+    for slot in (*pool).iter_mut() {
+        if *slot == token {
+            *slot = 0;
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_register(closure: *const Cell, storable: i32) -> u64 {
+    let _g = RtGuard::enter();
+    if closure.is_null() {
+        return 0;
+    }
+    let c = read(closure);
+    let mut stored = c;
+    if of_kind(c.bits, CLOSURE).is_ok() {
+        stored.owned = 1;
+        if retain(stored).is_err() {
+            return 0;
+        }
+    } else if c.owned == 1 {
+        if validate(c).is_err() || retain(c).is_err() {
+            return 0;
+        }
+    } else if validate(c).is_err() {
+        return 0;
+    }
+    let slots = &mut *core::ptr::addr_of_mut!(CB_SLOTS);
+    for (idx, slot) in slots.iter_mut().enumerate() {
+        if !slot.active && slot.in_flight == 0 {
+            if slot.closure.bits != 0 {
+                let old = slot.closure;
+                slot.closure = EMPTY;
+                release(old);
+            }
+            slot.active = true;
+            slot.revoked = false;
+            slot.storable = storable != 0;
+            if slot.generation == 0 {
+                slot.generation = 1;
+            }
+            slot.closure = stored;
+            let token = encode_cb_token(idx, slot.generation);
+            *core::ptr::addr_of_mut!(CB_LAST_TOKEN) = token;
+            return token;
+        }
+    }
+    if stored.owned == 1 {
+        release(stored);
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_enter(
+    token: u64,
+    prev_env_out: *mut u64,
+    closure_out: *mut Cell,
+) -> u64 {
+    let _g = RtGuard::enter();
+    let Some((idx, gen)) = decode_cb_token(token) else {
+        *core::ptr::addr_of_mut!(CB_REJECTED) += 1;
+        return 0;
+    };
+    let slots = &mut *core::ptr::addr_of_mut!(CB_SLOTS);
+    let slot = &mut slots[idx];
+    if !slot.active || slot.revoked || slot.generation != gen {
+        *core::ptr::addr_of_mut!(CB_REJECTED) += 1;
+        return 0;
+    }
+    let c = slot.closure;
+    let cur_ptr = current_env_ptr_mut();
+    let prev = *cur_ptr;
+    if !prev_env_out.is_null() {
+        write(prev_env_out, prev);
+    }
+    if !closure_out.is_null() {
+        write(closure_out, c);
+    }
+    let is_closure_node;
+    let code_ptr = if let Ok(p) = of_kind(c.bits, CLOSURE) {
+        is_closure_node = true;
+        if env_pin_inner(c.bits) != 0 {
+            *core::ptr::addr_of_mut!(CB_REJECTED) += 1;
+            return 0;
+        }
+        *cur_ptr = c.bits;
+        (*p).type_fp[0]
+    } else if c.owned == 0 {
+        is_closure_node = false;
+        c.bits
+    } else {
+        *core::ptr::addr_of_mut!(CB_REJECTED) += 1;
+        return 0;
+    };
+    if code_ptr == 0 {
+        *cur_ptr = prev;
+        if is_closure_node {
+            let _ = env_unpin_inner(c.bits);
+        }
+        *core::ptr::addr_of_mut!(CB_REJECTED) += 1;
+        return 0;
+    }
+    slot.in_flight += 1;
+    code_ptr
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_leave(
+    token: u64,
+    prev_env: u64,
+    closure: *const Cell,
+) {
+    let _g = RtGuard::enter();
+    *current_env_ptr_mut() = prev_env;
+    if !closure.is_null() {
+        let c = read(closure);
+        if of_kind(c.bits, CLOSURE).is_ok() {
+            let _ = env_unpin_inner(c.bits);
+        }
+    }
+    if let Some((idx, _)) = decode_cb_token(token) {
+        let slots = &mut *core::ptr::addr_of_mut!(CB_SLOTS);
+        let slot = &mut slots[idx];
+        if slot.in_flight > 0 {
+            slot.in_flight -= 1;
+        }
+        if slot.revoked && slot.in_flight == 0 && slot.closure.bits != 0 {
+            let dead = slot.closure;
+            slot.closure = EMPTY;
+            release(dead);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_revoke(token: u64) -> i32 {
+    let _g = RtGuard::enter();
+    let Some((idx, gen)) = decode_cb_token(token) else {
+        return 0;
+    };
+    let slots = &mut *core::ptr::addr_of_mut!(CB_SLOTS);
+    let slot = &mut slots[idx];
+    if !slot.active || slot.generation != gen {
+        return 0;
+    }
+    slot.active = false;
+    slot.revoked = true;
+    slot.generation = slot.generation.wrapping_add(1).max(1);
+    cb_clear_pool_token(token);
+    if slot.in_flight == 0 && slot.closure.bits != 0 {
+        let dead = slot.closure;
+        slot.closure = EMPTY;
+        release(dead);
+    }
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_revoke_all() {
+    let _g = RtGuard::enter();
+    let slots = &mut *core::ptr::addr_of_mut!(CB_SLOTS);
+    for (idx, slot) in slots.iter_mut().enumerate() {
+        if slot.active {
+            let token = encode_cb_token(idx, slot.generation);
+            slot.active = false;
+            slot.revoked = true;
+            slot.generation = slot.generation.wrapping_add(1).max(1);
+            cb_clear_pool_token(token);
+            if slot.in_flight == 0 && slot.closure.bits != 0 {
+                let dead = slot.closure;
+                slot.closure = EMPTY;
+                release(dead);
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_advance_gen() {
+    ace_cb_lease_revoke_all();
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_rejected_count() -> u64 {
+    let _g = RtGuard::enter();
+    *core::ptr::addr_of!(CB_REJECTED)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_lease_last_token() -> u64 {
+    let _g = RtGuard::enter();
+    *core::ptr::addr_of!(CB_LAST_TOKEN)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_has_active() -> i32 {
+    let _g = RtGuard::enter();
+    let slots = &*core::ptr::addr_of!(CB_SLOTS);
+    i32::from(slots.iter().any(|s| s.active))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_sync_push(token: u64) -> i32 {
+    let stk = sync_stack_ptr();
+    if (*stk).len >= ACE_CB_SYNC_CAP {
+        return RESOURCE;
+    }
+    let idx = (*stk).len;
+    (*stk).tokens[idx] = token;
+    (*stk).len = idx + 1;
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_sync_current() -> u64 {
+    let stk = sync_stack_ptr();
+    if (*stk).len == 0 {
+        0
+    } else {
+        (*stk).tokens[(*stk).len - 1]
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_sync_pop(token: u64) {
+    let stk = sync_stack_ptr();
+    if (*stk).len > 0 {
+        let top = (*stk).len - 1;
+        if (*stk).tokens[top] == token {
+            (*stk).tokens[top] = 0;
+            (*stk).len = top;
+            return;
+        }
+        for i in (0..(*stk).len).rev() {
+            if (*stk).tokens[i] == token {
+                (*stk).tokens[i] = 0;
+                (*stk).len = i;
+                return;
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_pool_alloc(token: u64) -> i64 {
+    let _g = RtGuard::enter();
+    let pool = &mut *core::ptr::addr_of_mut!(CB_POOL_TOKENS);
+    for (i, slot) in pool.iter_mut().enumerate() {
+        if *slot == 0 {
+            *slot = token;
+            return i as i64;
+        }
+    }
+    -1
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_cb_pool_token(pool_idx: u64) -> u64 {
+    let _g = RtGuard::enter();
+    let pool = &*core::ptr::addr_of!(CB_POOL_TOKENS);
+    let idx = pool_idx as usize;
+    if idx < ACE_CB_POOL_CAP {
+        pool[idx]
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_owned_bytes_adopt(
+    buf: *mut AceOwnedBuf,
+    out_cell: *mut Cell,
+) -> i32 {
+    struct Guard(*mut AceOwnedBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.0.is_null() {
+                    if let Some(df) = (*self.0).drop_fn.take() {
+                        df((*self.0).ptr, (*self.0).len, (*self.0).cap);
+                    }
+                    (*self.0).ptr = null_mut();
+                    (*self.0).len = 0;
+                    (*self.0).cap = 0;
+                }
+            }
+        }
+    }
+    if buf.is_null() || out_cell.is_null() {
+        return INVALID;
+    }
+    let _guard = Guard(buf);
+    let ptr = (*buf).ptr;
+    let len = (*buf).len;
+    if len > LIST_CAP as u64 {
+        return RESOURCE;
+    }
+    if len > 0 && ptr.is_null() {
+        return INVALID;
+    }
+    let r = mn_coll_list_new(out_cell, len);
+    if r != 0 {
+        return r;
+    }
+    let list_bits = (*out_cell).bits;
+    for i in 0..len as usize {
+        let mut elem = Cell {
+            bits: u64::from(read(ptr.add(i))),
+            owned: 0,
+        };
+        let ri = mn_coll_list_insert(list_bits, i as i32, &mut elem);
+        if ri != 0 {
+            mn_coll_drop(out_cell);
+            return ri;
+        }
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_handle_new(
+    dst: *mut Cell,
+    raw: i64,
+    drop_fn: usize,
+) -> i32 {
+    status((|| {
+        if dst.is_null() || raw == 0 {
+            return Err(INVALID);
+        }
+        let p = new_node(FOREIGN_HANDLE, 0, 0)?;
+        (*p).data = raw as usize as *mut u8;
+        (*p).type_fp[0] = drop_fn as u64;
+        (*p).type_fp[1] = 1;
+        commit(dst, owner(p));
+        ev_own(dst, false);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_handle_raw(src: *const Cell, out: *mut i64) -> i32 {
+    status((|| {
+        if src.is_null() || out.is_null() {
+            return Err(INVALID);
+        }
+        let input = read(src);
+        validate(input)?;
+        if input.owned == 0 {
+            return Err(INVALID);
+        }
+        let p = of_kind(input.bits, FOREIGN_HANDLE)?;
+        if (*p).type_fp[1] == 0 || (*p).data.is_null() {
+            return Err(INVALID);
+        }
+        write(out, (*p).data as usize as i64);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_handle_take(src: *const Cell, out: *mut i64) -> i32 {
+    status((|| {
+        if src.is_null() || out.is_null() {
+            return Err(INVALID);
+        }
+        let input = read(src);
+        validate(input)?;
+        if input.owned == 0 {
+            return Err(INVALID);
+        }
+        let p = of_kind(input.bits, FOREIGN_HANDLE)?;
+        if (*p).type_fp[1] == 0 || (*p).data.is_null() {
+            return Err(INVALID);
+        }
+        let raw = (*p).data as usize as i64;
+        (*p).type_fp[1] = 0;
+        (*p).data = null_mut();
+        write(out, raw);
+        Ok(())
+    })())
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1310 (FFI-3B): Typed slice raw buffers & async completion port table
+// ---------------------------------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_raw_alloc(bytes: u64) -> *mut u8 {
+    let _g = RtGuard::enter();
+    let alloc_bytes = (bytes as usize).max(8);
+    match allocate(alloc_bytes, SEAM_GLOBAL) {
+        Ok(ptr) => {
+            core::ptr::write_bytes(ptr, 0, alloc_bytes);
+            ptr
+        }
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_raw_free(ptr: *mut u8) {
+    let _g = RtGuard::enter();
+    if !ptr.is_null() {
+        let _ = free(ptr);
+    }
+}
+
+const ACE_ASYNC_PORT_CAP: usize = 64;
+const ASYNC_STATE_FREE: u8 = 0;
+const ASYNC_STATE_PENDING: u8 = 1;
+const ASYNC_STATE_COMPLETED: u8 = 2;
+const ASYNC_STATE_CANCELLED: u8 = 3;
+
+#[derive(Clone, Copy)]
+struct AsyncPortSlot {
+    generation: u32,
+    state: u8,
+    status: i32,
+    value: i64,
+    cancel_flag: u8,
+}
+
+impl AsyncPortSlot {
+    const fn empty() -> Self {
+        Self {
+            generation: 0,
+            state: ASYNC_STATE_FREE,
+            status: 0,
+            value: 0,
+            cancel_flag: 0,
+        }
+    }
+}
+
+static mut ACE_ASYNC_PORTS: [AsyncPortSlot; ACE_ASYNC_PORT_CAP] =
+    [AsyncPortSlot::empty(); ACE_ASYNC_PORT_CAP];
+static mut ACE_ASYNC_SRW: usize = 0;
+static mut ACE_ASYNC_CV: usize = 0;
+static ACE_ASYNC_CV_INIT: AtomicU32 = AtomicU32::new(0);
+static ACE_ASYNC_LATE_DROPPED: core::sync::atomic::AtomicU64 =
+    core::sync::atomic::AtomicU64::new(0);
+
+#[cfg(windows)]
+#[inline]
+unsafe fn async_ports_lock() {
+    AcquireSRWLockExclusive(core::ptr::addr_of_mut!(ACE_ASYNC_SRW));
+    if ACE_ASYNC_CV_INIT.load(Ordering::Acquire) == 0 {
+        InitializeConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
+        ACE_ASYNC_CV_INIT.store(1, Ordering::Release);
+    }
+}
+
+#[cfg(windows)]
+#[inline]
+unsafe fn async_ports_unlock() {
+    ReleaseSRWLockExclusive(core::ptr::addr_of_mut!(ACE_ASYNC_SRW));
+}
+
+#[cfg(not(windows))]
+#[inline]
+unsafe fn async_ports_lock() {}
+
+#[cfg(not(windows))]
+#[inline]
+unsafe fn async_ports_unlock() {}
+
+#[inline]
+fn encode_async_slot_id(idx: usize, gen: u32) -> u64 {
+    ((idx as u64) & 0xFF) | ((gen as u64) << 8)
+}
+
+#[inline]
+fn decode_async_slot_id(slot_id: u64) -> (usize, u32) {
+    ((slot_id & 0xFF) as usize, (slot_id >> 8) as u32)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_open() -> u64 {
+    async_ports_lock();
+    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
+    let idx = slots
+        .iter()
+        .position(|s| s.state == ASYNC_STATE_FREE)
+        .or_else(|| {
+            slots
+                .iter()
+                .position(|s| s.state == ASYNC_STATE_CANCELLED || s.state == ASYNC_STATE_COMPLETED)
+        });
+    let Some(i) = idx else {
+        async_ports_unlock();
+        return 0;
+    };
+    let next_gen = slots[i].generation.wrapping_add(1).max(1);
+    slots[i] = AsyncPortSlot {
+        generation: next_gen,
+        state: ASYNC_STATE_PENDING,
+        status: 0,
+        value: 0,
+        cancel_flag: 0,
+    };
+    let sid = encode_async_slot_id(i, next_gen);
+    async_ports_unlock();
+    sid
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ace_async_port_complete(ctx: u64, status: i32, value: i64) {
+    let (idx, gen) = decode_async_slot_id(ctx);
+    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 {
+        return;
+    }
+    async_ports_lock();
+    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
+    let slot = &mut slots[idx];
+    if slot.generation != gen {
+        ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
+        async_ports_unlock();
+        return;
+    }
+    if slot.state == ASYNC_STATE_PENDING {
+        slot.state = ASYNC_STATE_COMPLETED;
+        slot.status = status;
+        slot.value = value;
+        #[cfg(windows)]
+        WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
+    } else {
+        ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
+    }
+    async_ports_unlock();
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_done_fn() -> usize {
+    ace_async_port_complete as *const () as usize
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_cancel_flag_ptr(slot_id: u64) -> *const u8 {
+    let (idx, _) = decode_async_slot_id(slot_id);
+    if idx >= ACE_ASYNC_PORT_CAP {
+        return core::ptr::null();
+    }
+    let slots = &*core::ptr::addr_of!(ACE_ASYNC_PORTS);
+    core::ptr::addr_of!(slots[idx].cancel_flag)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_cancel(slot_id: u64) {
+    let (idx, gen) = decode_async_slot_id(slot_id);
+    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 {
+        return;
+    }
+    async_ports_lock();
+    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
+    let slot = &mut slots[idx];
+    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
+        slot.state = ASYNC_STATE_CANCELLED;
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(slot.cancel_flag), 1);
+        #[cfg(windows)]
+        WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
+    }
+    async_ports_unlock();
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_wait(
+    slot_id: u64,
+    timeout_ms: i32,
+    out_status: *mut i32,
+    out_value: *mut i64,
+) -> i32 {
+    let (idx, gen) = decode_async_slot_id(slot_id);
+    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 || out_status.is_null() || out_value.is_null() {
+        return INVALID;
+    }
+    async_ports_lock();
+    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
+    #[cfg(windows)]
+    {
+        let wait_ms = if timeout_ms < 0 { 0xFFFF_FFFFu32 } else { timeout_ms as u32 };
+        while slots[idx].generation == gen && slots[idx].state == ASYNC_STATE_PENDING {
+            let ok = SleepConditionVariableSRW(
+                core::ptr::addr_of_mut!(ACE_ASYNC_CV),
+                core::ptr::addr_of_mut!(ACE_ASYNC_SRW),
+                wait_ms,
+                0,
+            );
+            if ok == 0 && slots[idx].generation == gen && slots[idx].state == ASYNC_STATE_PENDING {
+                slots[idx].state = ASYNC_STATE_CANCELLED;
+                core::ptr::write_volatile(core::ptr::addr_of_mut!(slots[idx].cancel_flag), 1);
+                async_ports_unlock();
+                return -2147483641;
+            }
+        }
+    }
+    let slot = &mut slots[idx];
+    if slot.generation != gen || slot.state == ASYNC_STATE_CANCELLED {
+        async_ports_unlock();
+        return -2147483641;
+    }
+    if slot.state == ASYNC_STATE_COMPLETED {
+        write(out_status, slot.status);
+        write(out_value, slot.value);
+        slot.state = ASYNC_STATE_FREE;
+        async_ports_unlock();
+        return 0;
+    }
+    async_ports_unlock();
+    INVALID
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_late_dropped_count() -> u64 {
+    ACE_ASYNC_LATE_DROPPED.load(Ordering::SeqCst)
 }

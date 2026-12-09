@@ -1,16 +1,10 @@
 use super::{js_string, Cx};
 use ace_a2x_core::{A2xReject, Ty};
-use ace_core::{hir, source::json_ops::JSON_CAPABILITY};
+use ace_core::hir;
 
 impl Cx<'_, '_> {
     pub(super) fn widget_json_enabled(&self) -> bool {
-        self.lang == crate::ScriptLang::JavaScript
-            && self.view.is_age_package()
-            && self
-                .view
-                .capabilities
-                .iter()
-                .any(|cap| cap == JSON_CAPABILITY)
+        self.lang == crate::ScriptLang::JavaScript && self.view.is_age_package()
     }
 
     pub(super) fn lower_widget_json_expr(

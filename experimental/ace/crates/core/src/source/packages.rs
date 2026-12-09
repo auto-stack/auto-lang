@@ -453,7 +453,7 @@ pub fn parse_package_source_age(
     scenario: &super::age_component::ComponentScenario,
     node_base: usize,
 ) -> Result<PackageSyntax, Vec<Diagnostic>> {
-    parse_package_source_age_with_style_dependencies(src, capabilities, budget, scenario, node_base, false, None)
+    parse_package_source_age_with_style_dependencies(src, capabilities, budget, scenario, node_base, false, None, false)
 }
 
 pub(crate) struct AgeStoreImports<'a> {
@@ -560,6 +560,30 @@ pub fn project_age_package_unit(
     capabilities: &[String],
     budget: FrontBudget,
 ) -> Result<PackageSyntax, Vec<Diagnostic>> {
+    project_age_package_unit_mode(source, package, units, capabilities, budget, false)
+}
+
+/// Like [`project_age_package_unit`], but skips emitting static scenario replay
+/// functions (`__age_state_*`, `text_fns`, `hv_*`, `wv_*`, `event_*`, `view_*`)
+/// when only the component / import AST skeleton is inspected.
+pub fn project_age_package_unit_skeleton(
+    source: &str,
+    package: &str,
+    units: &[PackageModuleInput],
+    capabilities: &[String],
+    budget: FrontBudget,
+) -> Result<PackageSyntax, Vec<Diagnostic>> {
+    project_age_package_unit_mode(source, package, units, capabilities, budget, true)
+}
+
+fn project_age_package_unit_mode(
+    source: &str,
+    package: &str,
+    units: &[PackageModuleInput],
+    capabilities: &[String],
+    budget: FrontBudget,
+    skip_static_scenario_fns: bool,
+) -> Result<PackageSyntax, Vec<Diagnostic>> {
     require_packages_capabilities(capabilities)?;
     let mut modules = BTreeSet::new();
     let mut stores = BTreeMap::new();
@@ -587,7 +611,7 @@ pub fn project_age_package_unit(
             }
         }
     }
-    super::cst::parse_packages_front_age(
+    super::cst::parse_packages_front_age_with(
         source,
         budget,
         &super::age_component::ComponentScenario { instances: 0, ops: Vec::new() },
@@ -599,6 +623,7 @@ pub fn project_age_package_unit(
             stores: &stores,
             projection_errors: Some(&projection_errors),
         }),
+        skip_static_scenario_fns,
     )
 }
 
@@ -610,17 +635,19 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
     node_base: usize,
     defer_styles: bool,
     store_imports: Option<AgeStoreImports<'_>>,
+    skip_static_scenario_fns: bool,
 ) -> Result<PackageSyntax, Vec<Diagnostic>> {
     if let Err(ds) = require_packages_capabilities(capabilities) {
         return Err(ds);
     }
-    let mut syntax = super::cst::parse_packages_front_age(
+    let syntax = super::cst::parse_packages_front_age_with(
         src,
         budget,
         scenario,
         node_base,
         defer_styles,
         store_imports,
+        skip_static_scenario_fns,
     )?;
     // PLAN-1097 T-03b: the AGE author face marks a missing return annotation
     // as `Inferred` instead of rejecting at parse time. Completion runs in the
@@ -630,7 +657,10 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
 }
 
 mod binding;
-pub(crate) use binding::{assemble_standalone_auto, bind_packages_age_mode, is_age_state_getter_symbol};
+pub(crate) use binding::{
+    assemble_standalone_auto, bind_packages_age_mode, bind_packages_age_mode_filtered,
+    is_age_state_getter_symbol,
+};
 pub use binding::{
     bind_package_syntax, bind_package_syntax_aggregates, bind_package_syntax_assembled,
     bind_package_syntax_assembled_aggregates, bind_packages, bind_packages_age,
@@ -658,8 +688,8 @@ pub use stdlib::{
     is_frozen_std_assembled_module, is_frozen_std_module, is_frozen_std_sys_module,
     auto_csv_input, auto_json_input, stdlib_aggregates_inputs, stdlib_assembled_files,
     stdlib_dl_files, stdlib_http_files, stdlib_inputs, stdlib_netpoll_files, stdlib_netx_files,
-    stdlib_signal_files, stdlib_sys_argv_process_source, stdlib_sys_files, stdlib_sysx_files,
-    stdlib_thread_files, unwired_reason,
+    stdlib_signal_files, stdlib_sqlite_files, stdlib_sys_argv_process_source, stdlib_sys_files,
+    stdlib_sysx_files, stdlib_thread_files, unwired_reason,
     STDLIB_PACKAGE, STDLIB_RESERVED, STDLIB_UNWIRED, STDLIB_VERSION,
 };
 

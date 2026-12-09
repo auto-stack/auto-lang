@@ -311,6 +311,15 @@ pub enum Item {
     /// node view text is observed via the 979 producer; no renderer, no
     /// event/scene lanes). Resolve/typecheck/lower never see the body.
     Node(NodeItem),
+    /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle declaration (`extern type Foo`).
+    ExternType(ExternTypeItem),
+}
+
+/// PLAN-1307 (`FFI-2B`): `extern type <Name>` nominal opaque handle declaration.
+#[derive(Clone, Debug)]
+pub struct ExternTypeItem {
+    pub name: Ident,
+    pub span: Span,
 }
 
 /// PLAN-1095: a `node <Name> { ... }` declaration (ordinary Auto face).
@@ -332,6 +341,7 @@ impl Item {
             Self::UsePy(item) => item.span,
             Self::Task(item) => item.span,
             Self::Node(item) => item.span,
+            Self::ExternType(item) => item.span,
         }
     }
 }

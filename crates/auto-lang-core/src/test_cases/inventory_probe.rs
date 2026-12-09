@@ -7,38 +7,62 @@ use auto_test_case::ir::ResolvedOracle;
 /// Debug string or an `is_some` boolean.
 pub(super) fn options_bindings(options: &Options) -> serde_json::Value {
     serde_json::json!({
-        "av":options.probe_av.as_ref().map(|v| serde_json::json!({
-            "entry":v.entry, "caps":v.caps, "session":v.session, "profile":v.profile,
-            "resource":v.resource.as_ref().map(|r| serde_json::json!({
-                "profile":r.profile, "max_steps":r.max_steps, "wall_ms":r.wall_ms,
-                "cancel_after_ms":r.cancel_after_ms,
-            })),
-            "invalidation":v.invalidation.as_ref().map(|d| serde_json::json!({
-                "stable_defs":d.stable_defs,"rebuilt_defs":d.rebuilt_defs,
-            })),
-        })),
-        "native":options.probe_mn.as_ref().map(|v| serde_json::json!({
-            "entry":v.entry, "caps":v.caps, "session":v.session, "diagnostics":v.diagnostics,
-            "resource":v.resource.as_ref().map(|r| serde_json::json!({
-                "budget_bytes":r.budget_bytes,"cancel_after_work":r.cancel_after_work,
-                "fail_nth":r.fail_nth,"fail_seam":r.fail_seam,"fail_text_nth":r.fail_text_nth,
-                "fail_ledger_nth":r.fail_ledger_nth,
-            })),
-            "declaration":v.declaration.as_ref().map(|d| serde_json::json!({
-                "min_frontend_invalidations":d.min_frontend_invalidations,
-                "max_codegen_units":d.max_codegen_units,"stable_defs":d.stable_defs,
-            })),
-            "typed":v.typed.as_ref().map(|t| serde_json::json!({"fixture":t.fixture,"args":t.args})),
-            "history":v.history.as_ref().map(|h| serde_json::json!({
-                "min_cache_hit_coff":h.min_cache_hit_coff,
-            })),
-            "turnaround":v.turnaround.as_ref().map(|t| serde_json::json!({
-                "p90_max_ms":t.p90_max_ms,"min_edits":t.min_edits,
-            })),
-        })),
-        "a2x_hir":options.probe_a2x_hir.as_ref().map(|v| serde_json::json!({
-            "profile":v.profile,"entry":v.entry,"caps":v.caps,
-        })),
+        "av":options.probe_av.as_ref().map(|v| {
+            let mut obj = serde_json::json!({
+                "entry":v.entry, "caps":v.caps, "session":v.session, "profile":v.profile,
+                "resource":v.resource.as_ref().map(|r| serde_json::json!({
+                    "profile":r.profile, "max_steps":r.max_steps, "wall_ms":r.wall_ms,
+                    "cancel_after_ms":r.cancel_after_ms,
+                })),
+                "invalidation":v.invalidation.as_ref().map(|d| serde_json::json!({
+                    "stable_defs":d.stable_defs,"rebuilt_defs":d.rebuilt_defs,
+                })),
+            });
+            if let Some(f) = &v.foreign {
+                obj["foreign"] = serde_json::json!({"kind": f.kind, "provider": f.provider});
+            }
+            if let Some(ek) = &v.error_kind {
+                obj["error_kind"] = serde_json::json!(ek);
+            }
+            if let Some((start, end)) = v.error_span {
+                obj["error_span"] = serde_json::json!([start, end]);
+            }
+            obj
+        }),
+        "native":options.probe_mn.as_ref().map(|v| {
+            let mut obj = serde_json::json!({
+                "entry":v.entry, "caps":v.caps, "session":v.session, "diagnostics":v.diagnostics,
+                "resource":v.resource.as_ref().map(|r| serde_json::json!({
+                    "budget_bytes":r.budget_bytes,"cancel_after_work":r.cancel_after_work,
+                    "fail_nth":r.fail_nth,"fail_seam":r.fail_seam,"fail_text_nth":r.fail_text_nth,
+                    "fail_ledger_nth":r.fail_ledger_nth,
+                })),
+                "declaration":v.declaration.as_ref().map(|d| serde_json::json!({
+                    "min_frontend_invalidations":d.min_frontend_invalidations,
+                    "max_codegen_units":d.max_codegen_units,"stable_defs":d.stable_defs,
+                })),
+                "typed":v.typed.as_ref().map(|t| serde_json::json!({"fixture":t.fixture,"args":t.args})),
+                "history":v.history.as_ref().map(|h| serde_json::json!({
+                    "min_cache_hit_coff":h.min_cache_hit_coff,
+                })),
+                "turnaround":v.turnaround.as_ref().map(|t| serde_json::json!({
+                    "p90_max_ms":t.p90_max_ms,"min_edits":t.min_edits,
+                })),
+            });
+            if let Some(f) = &v.foreign {
+                obj["foreign"] = serde_json::json!({"kind": f.kind, "provider": f.provider});
+            }
+            obj
+        }),
+        "a2x_hir":options.probe_a2x_hir.as_ref().map(|v| {
+            let mut obj = serde_json::json!({
+                "profile":v.profile,"entry":v.entry,"caps":v.caps,
+            });
+            if let Some(f) = &v.foreign {
+                obj["foreign"] = serde_json::json!({"kind": f.kind, "provider": f.provider});
+            }
+            obj
+        }),
         "cte":options.probe_cte.as_ref().map(|v| serde_json::json!({
             "entry":v.entry,"caps":v.caps,"session":v.session,
         })),

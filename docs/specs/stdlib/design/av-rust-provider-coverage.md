@@ -80,7 +80,7 @@
 
 | 操作 | 来源 | 平台 | Rust 体来源/迁移 | 验证入口 |
 |---|---|---|---|---|
-| json.json_is_valid / json_sum_ints | R（显式外库）| W | 钉版 serde_json =1.0.151（`dep` 注解=MIX-07 干净工程规则；坏输入=具名 -1 解析失败值）| `v03_avrs_json_external_library_and_rand` |
+| json.json_is_valid / json_sum_ints | R（零外库自研）| W | **PLAN-1298 收口自研**：零外部 crate 依赖纯 Rust RFC 8259 递归下降解析（已移除 `serde_json =1.0.151`；坏输入/非对象根=具名 `-1`）| `v03_avrs_json_external_library_and_rand` + `stdlib_autodown_ffi_1293` |
 | json 共享算法（escape/parse/path 族）| S | W | 975 std/json.at 纯 Auto 单源（Rs 车道不复制算法）| 975 复用 |
 | rand.rand_next | R | W | splitmix64 非凭据 PRNG 步（Plan 250 裁定：凭据熵不入此面；OS 熵=973 bcrypt native）| 同上（确定性/可区分性断言）|
 | sqlite | X | W | 967 钉版 3.46.0 C provider（975 已交 lane；use.c 面）| db_975 复用 |

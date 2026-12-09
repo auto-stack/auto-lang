@@ -15,6 +15,10 @@ use crate::vm::native::{
     NATIVE_CODE_EDITOR_APE_TAB_OPEN, NATIVE_CODE_EDITOR_APE_TAB_VIEW,
     NATIVE_CODE_EDITOR_APE_TASK_CANCEL, NATIVE_CODE_EDITOR_APE_TASK_CATALOG,
     NATIVE_CODE_EDITOR_APE_TASK_POLL, NATIVE_CODE_EDITOR_APE_TASK_RUN,
+    NATIVE_CODE_EDITOR_APE_DECORATIONS, NATIVE_CODE_EDITOR_APE_DOC_EVENT,
+    NATIVE_CODE_EDITOR_APE_FOLDING, NATIVE_CODE_EDITOR_APE_LSP_FORMAT,
+    NATIVE_CODE_EDITOR_APE_LSP_NAVIGATE, NATIVE_CODE_EDITOR_APE_LSP_SYMBOLS,
+    NATIVE_CODE_EDITOR_APE_SYNTAX_VIEWPORT,
     NATIVE_CODE_EDITOR_APE_OUTLINE, NATIVE_CODE_EDITOR_APE_STATE, NATIVE_CODE_EDITOR_COPY,
     NATIVE_CODE_EDITOR_CURSOR_COL, NATIVE_CODE_EDITOR_CURSOR_LINE,
     NATIVE_CODE_EDITOR_CUT, NATIVE_CODE_EDITOR_DELTA, NATIVE_CODE_EDITOR_EDIT,
@@ -729,6 +733,34 @@ fn build_bare_native_intrinsics() -> HashMap<String, u16> {
     intrinsics.insert(
         "code_editor_ape_task_cancel".to_string(),
         NATIVE_CODE_EDITOR_APE_TASK_CANCEL,
+    );
+    intrinsics.insert(
+        "code_editor_ape_syntax_viewport".to_string(),
+        NATIVE_CODE_EDITOR_APE_SYNTAX_VIEWPORT,
+    );
+    intrinsics.insert(
+        "code_editor_ape_folding".to_string(),
+        NATIVE_CODE_EDITOR_APE_FOLDING,
+    );
+    intrinsics.insert(
+        "code_editor_ape_decorations".to_string(),
+        NATIVE_CODE_EDITOR_APE_DECORATIONS,
+    );
+    intrinsics.insert(
+        "code_editor_ape_lsp_symbols".to_string(),
+        NATIVE_CODE_EDITOR_APE_LSP_SYMBOLS,
+    );
+    intrinsics.insert(
+        "code_editor_ape_lsp_navigate".to_string(),
+        NATIVE_CODE_EDITOR_APE_LSP_NAVIGATE,
+    );
+    intrinsics.insert(
+        "code_editor_ape_lsp_format".to_string(),
+        NATIVE_CODE_EDITOR_APE_LSP_FORMAT,
+    );
+    intrinsics.insert(
+        "code_editor_ape_doc_event".to_string(),
+        NATIVE_CODE_EDITOR_APE_DOC_EVENT,
     );
     // Plan 428 P1: code folding natives (view state).
     intrinsics.insert(

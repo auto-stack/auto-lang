@@ -72,8 +72,8 @@ fn wave13b_avrs_l1_1290() {
         mods,
         vec![
             "atomic", "console", "dl", "dns", "entropy", "env", "file", "fsx", "http", "info",
-            "ipc", "json", "math", "net", "netpoll", "process", "rand", "signal", "str", "thread",
-            "time", "tls", "tty", "udp"
+            "ipc", "json", "math", "net", "netpoll", "process", "rand", "signal", "sqlite", "str",
+            "thread", "time", "tls", "tty", "udp"
         ]
     );
 

@@ -386,6 +386,7 @@ pub fn apply_facts_to_resolved(
             // PLAN-967 F0: the import frontdoor carries no body facts.
             Item::UseRs(_) => Ok(String::new()),
             Item::UsePy(_) => Ok(String::new()),
+            Item::ExternType(_) => Ok(String::new()),
             Item::Enum(_) => Err(ApplyError::Profile {
                 what: "enum declaration",
             }),
@@ -649,6 +650,7 @@ pub fn bind_with_facts(
             // PLAN-967 F0: the import frontdoor declares no function.
             Item::UseRs(_) => {}
             Item::UsePy(_) => {}
+            Item::ExternType(_) => {}
             // PLAN-968: task declarations declare no free function here.
             Item::Task(_) => {}
             // PLAN-1095: node declarations declare no free function here.
@@ -668,6 +670,7 @@ pub fn bind_with_facts(
                 variants: Vec::new(),
                 function_types: Vec::new(),
                 objects: Vec::new(),
+                            extern_handles: Vec::new(),
                             sched_tasks: Vec::new(),
                             age_future: false,
             },

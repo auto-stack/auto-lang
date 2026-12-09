@@ -3,7 +3,7 @@
 //! 回来后从原处继续。未声明的裸名、宿主通道调用、被局部量遮蔽的名字保持施工前行为。
 //!
 //! 判据（可区分错误实现）：
-//! ① 语句位调用（丢弃返回值）与其 `.await` 拼写都在场，恢复后**后续语句**才执行；
+//! ① 语句位调用（丢弃返回值）与其 `.wait` 拼写都在场，恢复后**后续语句**才执行；
 //! ② 同一 handler 里先后两次后端调用按序各挂起一次，后者读到前者的结果；
 //! ③ 赋值右值位调用 + 循环体内调用；
 //! ④ 挂起不跨会话残留；
@@ -127,7 +127,7 @@ fn finish_and_resume(
 }
 
 /// ①：语句位调用（丢弃返回值）在场；后续语句在恢复之后才执行。
-/// （`.await` 拼写在普通函数上被 `source.age.await` 拒——合同方言由 prep 剥掉。）
+/// （`.wait` 拼写在普通函数上被 `source.age.await` 拒——合同方言由 prep 剥掉。）
 #[test]
 fn plan1273_statement_calls_stay_present_and_continue_after_resume() {
     let src = app("            persist(1)\n            .b = 7\n");
@@ -146,10 +146,10 @@ fn plan1273_statement_calls_stay_present_and_continue_after_resume() {
     assert_eq!(state(&mut session), (0, 7), "the statement after the call runs once, after the result");
 }
 
-/// ①b：普通函数上写 `.await` 被具名拒（prep 必须剥掉调用点的 `.await`）。
+/// ①b：普通函数上写 `.wait` 被具名拒（prep 必须剥掉调用点的 `.wait`）。
 #[test]
 fn plan1273_await_on_a_plain_function_is_refused_by_name() {
-    let err = match compile(&app("            persist(1).await\n")) {
+    let err = match compile(&app("            persist(1).wait\n")) {
         Ok(_) => panic!("`.await` on a non-deferred function must be refused"),
         Err(e) => e,
     };

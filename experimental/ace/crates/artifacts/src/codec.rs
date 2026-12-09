@@ -342,7 +342,8 @@ pub fn encode_bundle(bundle: &Bundle) -> Result<Vec<u8>, CodecError> {
                 // domain, which this core/scalar artifact codec never sees.
                 | TypeKind::Nil
                 | TypeKind::Dyn
-                | TypeKind::Object { .. } => {
+                | TypeKind::Object { .. }
+                | TypeKind::ExternHandle { .. } => {
                     return Err(CodecError::UnsupportedFeature(
                         "type kind outside core/scalar subset",
                     ))
@@ -1558,9 +1559,10 @@ pub fn build_decl_summary(program: &ace_core::source::ast::Program, module: &str
             // PLAN-960: module globals are not functions in the summary;
             // the packages lane's accessor signatures come from resolve.
             Item::Const(_) | Item::Store(_) => {}
-            // PLAN-967 F0: the import frontdoor adds no fn summary.
+            // PLAN-967 F0 / PLAN-1307: the import / extern handle declarations add no fn summary.
             Item::UseRs(_) => {}
             Item::UsePy(_) => {}
+            Item::ExternType(_) => {}
             // PLAN-968: task declarations synthesize their driver
             // functions at the desugar stage; the pre-desugar summary
             // carries only the task name (no free functions).

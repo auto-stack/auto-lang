@@ -295,6 +295,11 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
                 Value::Object(object) => object.borrow().entries.iter().any(|(entry, _)| {
                     entry.text_bytes() == Some(key.as_ref())
                 }),
+                Value::Record(_) => matches!(
+                    object.ty(),
+                    crate::dynamic::DynType::Record { fields, .. }
+                        if fields.iter().any(|f| f.name.as_bytes() == key.as_ref())
+                ),
                 // PLAN-1190 (041 dock-layout): a JSON **text** operand is
                 // parsed first — the VM dialect's `has_key(stringify(obj), key)`.
                 Value::Str(handle) => json_text_has_key(handle.bytes(), key.as_ref()),

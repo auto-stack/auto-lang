@@ -4,11 +4,11 @@
 
 fn main() {
     // Async with timeout pattern
-    let result = long_operation().await
+    let result = long_operation().wait
     print(result)
 
     // Timeout pattern using guard
-    let data = fetch_with_timeout("api/data", 5000).await
+    let data = fetch_with_timeout("api/data", 5000).wait
     is data {
         Ok(d) -> print(d)
         Err(e) -> print(f"Timeout or error: $e")

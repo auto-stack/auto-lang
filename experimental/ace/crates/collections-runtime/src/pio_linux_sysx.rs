@@ -553,3 +553,94 @@ pub unsafe extern "system" fn mn_pio_dl_call(_sh: i32, _argc: i32, _arg0: i32) -
 pub unsafe extern "system" fn mn_pio_dl_close(_dh: i32) -> i32 {
     UNSUPPORTED
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_open(_path_ptr: *const u8, _path_len: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_close(_conn: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_exec(_conn: i32, _sql_ptr: *const u8, _sql_len: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_prepare(_conn: i32, _sql_ptr: *const u8, _sql_len: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_bind_int(_stmt: i32, _idx: i32, _val: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_bind_text(
+    _val_ptr: *const u8,
+    _val_len: i32,
+    _stmt: i32,
+    _idx: i32,
+) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_bind_null(_stmt: i32, _idx: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_step(_stmt: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_column_count(_stmt: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_column_type(_stmt: i32, _col: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_column_int(_stmt: i32, _col: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_column_text_into(
+    _stmt: i32,
+    _col: i32,
+    _reg: i32,
+    _off: i32,
+    _cap: i32,
+) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_reset(_stmt: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_finalize(_stmt: i32) -> i32 {
+    UNSUPPORTED
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_sqlite_last_error_into(
+    _conn: i32,
+    _reg: i32,
+    _off: i32,
+    _cap: i32,
+) -> i32 {
+    UNSUPPORTED
+}

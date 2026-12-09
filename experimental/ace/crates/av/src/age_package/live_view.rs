@@ -364,6 +364,43 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
     while let Some(cell) = cells.next() {
         let operation = text(cell)?;
         match operation {
+            op if op.starts_with("\u{1f}E\u{1f}") => {
+                let mut parts = op["\u{1f}E\u{1f}".len()..].splitn(2, '\u{1f}');
+                let tag = parts.next().ok_or_else(|| invalid("missing element tag"))?.to_owned();
+                let site = parts
+                    .next()
+                    .ok_or_else(|| invalid("missing element site"))?
+                    .parse::<usize>()
+                    .map_err(|_| invalid("invalid element site"))?;
+                frames.push(WidgetElement {
+                    tag,
+                    site,
+                    loop_key: None,
+                    projected_slot: false,
+                    label: None,
+                    properties: Vec::new(),
+                    value_field: None,
+                    events: Vec::new(),
+                    children: Vec::new(),
+                });
+            }
+            op if op.starts_with("\u{1f}X\u{1f}") => {
+                let tag = &op["\u{1f}X\u{1f}".len()..];
+                let element = frames.pop().ok_or_else(|| invalid("unexpected end"))?;
+                if element.tag != tag {
+                    return Err(invalid("unbalanced elements"));
+                }
+                children(&mut root, &mut frames).push(WidgetViewItem::Element(element));
+            }
+            op if op.starts_with("\u{1f}P\u{1f}") => {
+                let name = &op["\u{1f}P\u{1f}".len()..];
+                let current = frames
+                    .last_mut()
+                    .ok_or_else(|| invalid("attribute without an element"))?;
+                current
+                    .properties
+                    .push((name.to_owned(), next(&mut cells)?.to_owned()));
+            }
             "element" => {
                 let tag = next(&mut cells)?.to_owned();
                 let site = number(next(&mut cells)?)?;
@@ -459,6 +496,12 @@ fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>) -> Result<W
                 return Err(invalid("invalid input event placeholder"));
             }
             args.push(ComponentFieldValue::Str(String::new()));
+        } else if ty == "event-arg-0" {
+            if value == "onseek" {
+                args.push(ComponentFieldValue::F32(0.0));
+            } else {
+                args.push(ComponentFieldValue::Str(String::new()));
+            }
         } else {
             args.push(scalar(ty, value)?);
         }
@@ -485,6 +528,16 @@ pub(super) fn scalar(ty: &str, value: &str) -> Result<ComponentFieldValue, Strin
                 value
                     .parse()
                     .map_err(|_| invalid("invalid integer payload"))?,
+            ),
+            "float" | "f32" => ComponentFieldValue::F32(
+                value
+                    .parse()
+                    .map_err(|_| invalid("invalid float payload"))?,
+            ),
+            "double" | "f64" => ComponentFieldValue::F64(
+                value
+                    .parse()
+                    .map_err(|_| invalid("invalid double payload"))?,
             ),
             _ => return Err(invalid("unknown payload type")),
     })

@@ -26,13 +26,16 @@ pub mod testkit;
 
 /// 语法配置 schema 版本字符串（参与 GrammarId）。
 pub const GRAMMAR_SCHEMA_VERSION_STR: &str = "ac787/grammar-schema/1";
+pub const GRAMMAR_SCHEMA_VERSION_V2_STR: &str = "ac787/grammar-schema/2";
 
 /// 运行时（执行器）版本，参与 A01/A02/A03 产物 key。
 pub const RUNTIME_VERSION: &str = "ac-syntax-rt/1";
 
 /// 词法 scanner ABI 版本（checkpoint 布局语义），参与 A02 key。
 pub const SCANNER_ABI_VERSION: &str = "ac-syntax-scanner/2";
+pub const SCANNER_ABI_VERSION_V3: &str = "ac-syntax-scanner/3";
 
 /// 解析器 ABI 版本（规则程序语义），参与 A03 key。
 /// 3：PLAN-979 增加槽位限定拼写（`Atom::CtxName`）——旧执行器不能解释。
 pub const PARSER_ABI_VERSION: &str = "ac-syntax-parser/3";
+pub const PARSER_ABI_VERSION_V4: &str = "ac-syntax-parser/4";

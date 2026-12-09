@@ -2,7 +2,7 @@
 //! Reads one JSON request on stdin and emits one JSON outcome on stdout.
 
 use ace_native::linux_lang::{
-    build_direct_ac_linux_project_with_sched, build_direct_ac_linux_with_sched,
+    build_direct_ac_linux_project_with_sched, build_direct_ac_linux_with_foreign,
 };
 use serde::Deserialize;
 use std::io::Read as _;
@@ -29,6 +29,11 @@ struct Request {
     /// PLAN-1261: preserve `.as` (auto-script) vs `.at` module path on single-file cases.
     #[serde(default)]
     virtual_path: Option<String>,
+    /// PLAN-1272: optional foreign provider binding and extra static libraries.
+    #[serde(default)]
+    foreign: Option<ace_av::foreign_source::ForeignSpec>,
+    #[serde(default)]
+    extra_libs: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -82,7 +87,7 @@ fn main() {
                 .as_deref()
                 .or_else(|| req.source_path.file_name().and_then(|s| s.to_str()))
                 .unwrap_or("mn.at");
-            build_direct_ac_linux_with_sched(
+            build_direct_ac_linux_with_foreign(
                 &req.recipe,
                 &src,
                 module_path,
@@ -93,6 +98,8 @@ fn main() {
                 &req.text_lib_linux,
                 &req.collections_lib_linux,
                 req.sched_lib_linux.as_deref(),
+                req.foreign.as_ref(),
+                &req.extra_libs,
                 nonce,
             )
         }

@@ -1,5 +1,18 @@
-// PLAN-1285 Wave 11-C: AV/C SQLite / relational C-FFI contract face.
+// PLAN-1285 / PLAN-1301: AV/C SQLite C-FFI contract face backed by real `ace_std_sqlite.dll`.
+// Legacy single-handle compat + multi-handle parameterized API.
 pub spec fn avc_sqlite_open(path str) int
 pub spec fn avc_sqlite_exec(sql str) int
 pub spec fn avc_sqlite_query_i32(sql str) int
 pub spec fn avc_sqlite_close(ack str) int
+pub spec fn avc_sqlite_abi_version(tag str) int
+pub spec fn avc_sqlite_open_handle(path str) int
+pub spec fn avc_sqlite_close_handle(tag str, conn int) int
+pub spec fn avc_sqlite_exec_on(sql str, conn int) int
+pub spec fn avc_sqlite_prepare(sql str, conn int) int
+pub spec fn avc_sqlite_bind_int(idx_colon_val str, stmt int) int
+pub spec fn avc_sqlite_bind_text(idx_colon_val str, stmt int) int
+pub spec fn avc_sqlite_step(tag str, stmt int) int
+pub spec fn avc_sqlite_column_int(col_str str, stmt int) int
+pub spec fn avc_sqlite_column_text_len(col_str str, stmt int) int
+pub spec fn avc_sqlite_column_text_byte(tag str, idx int) int
+pub spec fn avc_sqlite_finalize(tag str, stmt int) int

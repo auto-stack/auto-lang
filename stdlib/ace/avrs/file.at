@@ -13,3 +13,23 @@ pub spec fn file_read_len(path str) int
 pub spec fn file_read_byte(path str, idx int) int
 pub spec fn file_exists(path str) bool
 pub spec fn file_remove(path str) int
+
+// PLAN-1302 T-03: Practical handle-based file & directory I/O.
+pub spec fn avrs_file_open(path str, mode int) int
+pub spec fn avrs_file_write(payload str, handle int) int
+pub spec fn avrs_file_read_chunk(max_len_tag str, handle int) int
+pub spec fn avrs_file_read_buf_byte(tag str, idx int) int
+pub spec fn avrs_file_seek(offset_str str, handle int) int
+pub spec fn avrs_file_flush(tag str, handle int) int
+pub spec fn avrs_file_close(tag str, handle int) int
+pub spec fn avrs_file_rename(src_dst str) int
+pub spec fn avrs_dir_mkdir(path str) int
+pub spec fn avrs_dir_rmdir(path str) int
+pub spec fn avrs_dir_is_dir(path str) bool
+pub spec fn avrs_dir_count(path str) int
+
+// PLAN-1305 (FFI-1C): Owned Str & Raw Binary Bytes direct file I/O.
+pub spec fn avrs_file_rename2(src str, dst str) int
+pub spec fn avrs_file_read_str(path str) Str
+pub spec fn avrs_file_write_bytes(path str, data List<u8>) int
+pub spec fn avrs_file_read_bytes(path str) List<u8>

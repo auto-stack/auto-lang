@@ -26,6 +26,9 @@ pub const CATEGORY_TTY: &str = "platform.tty/1";
 pub const CATEGORY_THREAD: &str = "platform.thread/1";
 pub const CATEGORY_SYS_INFO: &str = "platform.sys.info/1";
 pub const CATEGORY_DL: &str = "platform.dl/1";
+pub const CATEGORY_SQLITE: &str = "platform.sqlite/1";
+/// PLAN-1007 T-C03: provider-owned read-only large buffer view primitives.
+pub const CATEGORY_VIEW: &str = "platform.view/1";
 /// PLAN-1040: the Linux direct-syscall internal probe seam (category
 /// `platform.probe/1`). NOT a public file API — the full public File/path
 /// contract stays PLAN-973's. These ops exist so the 1040 acceptance can
@@ -64,9 +67,12 @@ pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
 pub const CAP_SYS_INFO: &str = "platform.sys.info";
 pub const CAP_DL: &str = "platform.dl";
+pub const CAP_SQLITE: &str = "platform.sqlite";
 pub const CAP_SIGNAL: &str = "platform.signal";
 pub const CAP_THREAD: &str = "platform.thread";
 pub const CAP_ATOMIC: &str = "platform.atomic";
+/// PLAN-1007 T-C03: provider-owned read-only large buffer view capability.
+pub const CAP_VIEW: &str = "platform.view";
 /// PLAN-982 (Q-982-2 ruling (a), step 1): the narrow argv-read grant. It
 /// satisfies the per-run argv op AND the two cmdline-read imports (reading
 /// the process command line IS an argv read), without opening the spawn
@@ -529,6 +535,29 @@ pub enum PlatformOpKind {
     DlSym,
     DlCall,
     DlClose,
+    SqliteOpen,
+    SqliteClose,
+    SqliteExec,
+    SqlitePrepare,
+    SqliteBindInt,
+    SqliteBindText,
+    SqliteBindNull,
+    SqliteStep,
+    SqliteColumnCount,
+    SqliteColumnType,
+    SqliteColumnInt,
+    SqliteColumnTextInto,
+    SqliteReset,
+    SqliteFinalize,
+    SqliteLastErrorInto,
+    ViewLen,
+    ViewAt,
+    ViewSlice,
+    ViewShare,
+    ViewMaterialize,
+    ViewBufAt,
+    ViewBufFree,
+    ViewClose,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2506,6 +2535,282 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         origin: HandleOrigin::None,
         max_call_bytes: 0,
     },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteOpen,
+        callee: "pio_sqlite_open",
+        symbol: "auto.platform.sqlite.open.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_STR,
+        param_dirs: D_1,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::None,
+        max_call_bytes: MAX_PROBE_PATH_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteClose,
+        callee: "pio_sqlite_close",
+        symbol: "auto.platform.sqlite.close.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteExec,
+        callee: "pio_sqlite_exec",
+        symbol: "auto.platform.sqlite.exec.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32_STR,
+        param_dirs: D_2,
+        len_unit: LenUnit::Utf8Bytes,
+        origin: HandleOrigin::None,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqlitePrepare,
+        callee: "pio_sqlite_prepare",
+        symbol: "auto.platform.sqlite.prepare.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32_STR,
+        param_dirs: D_2,
+        len_unit: LenUnit::Utf8Bytes,
+        origin: HandleOrigin::None,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteBindInt,
+        callee: "pio_sqlite_bind_int",
+        symbol: "auto.platform.sqlite.bind_int.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteBindText,
+        callee: "pio_sqlite_bind_text",
+        symbol: "auto.platform.sqlite.bind_text.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_STR_2I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::Utf8Bytes,
+        origin: HandleOrigin::None,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteBindNull,
+        callee: "pio_sqlite_bind_null",
+        symbol: "auto.platform.sqlite.bind_null.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteStep,
+        callee: "pio_sqlite_step",
+        symbol: "auto.platform.sqlite.step.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteColumnCount,
+        callee: "pio_sqlite_column_count",
+        symbol: "auto.platform.sqlite.column_count.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteColumnType,
+        callee: "pio_sqlite_column_type",
+        symbol: "auto.platform.sqlite.column_type.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteColumnInt,
+        callee: "pio_sqlite_column_int",
+        symbol: "auto.platform.sqlite.column_int.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteColumnTextInto,
+        callee: "pio_sqlite_column_text_into",
+        symbol: "auto.platform.sqlite.column_text_into.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_5I32,
+        param_dirs: D_5,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteReset,
+        callee: "pio_sqlite_reset",
+        symbol: "auto.platform.sqlite.reset.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteFinalize,
+        callee: "pio_sqlite_finalize",
+        symbol: "auto.platform.sqlite.finalize.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SqliteLastErrorInto,
+        callee: "pio_sqlite_last_error_into",
+        symbol: "auto.platform.sqlite.last_error_into.v1",
+        category: CATEGORY_SQLITE,
+        capability: CAP_SQLITE,
+        params: P_4I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewLen,
+        callee: "view_len",
+        symbol: "auto.platform.view.len.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewAt,
+        callee: "view_at",
+        symbol: "auto.platform.view.at.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewSlice,
+        callee: "view_slice",
+        symbol: "auto.platform.view.slice.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewShare,
+        callee: "view_share",
+        symbol: "auto.platform.view.share.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewMaterialize,
+        callee: "view_materialize",
+        symbol: "auto.platform.view.materialize.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewBufAt,
+        callee: "view_buf_at",
+        symbol: "auto.platform.view.buf_at.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewBufFree,
+        callee: "view_buf_free",
+        symbol: "auto.platform.view.buf_free.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ViewClose,
+        callee: "view_close",
+        symbol: "auto.platform.view.close.v1",
+        category: CATEGORY_VIEW,
+        capability: CAP_VIEW,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
 ];
 
 pub fn lookup_callee(callee: &str) -> Option<&'static PlatformOpSpec> {
@@ -2715,6 +3020,51 @@ pub trait PlatformIoBackend {
         -99
     }
     fn dl_close(&mut self, _dh: i32) -> i32 {
+        -99
+    }
+    fn sqlite_open(&mut self, _path: &[u8]) -> i32 {
+        -99
+    }
+    fn sqlite_close(&mut self, _conn: i32) -> i32 {
+        -99
+    }
+    fn sqlite_exec(&mut self, _conn: i32, _sql: &[u8]) -> i32 {
+        -99
+    }
+    fn sqlite_prepare(&mut self, _conn: i32, _sql: &[u8]) -> i32 {
+        -99
+    }
+    fn sqlite_bind_int(&mut self, _stmt: i32, _idx: i32, _val: i32) -> i32 {
+        -99
+    }
+    fn sqlite_bind_text(&mut self, _val: &[u8], _stmt: i32, _idx: i32) -> i32 {
+        -99
+    }
+    fn sqlite_bind_null(&mut self, _stmt: i32, _idx: i32) -> i32 {
+        -99
+    }
+    fn sqlite_step(&mut self, _stmt: i32) -> i32 {
+        -99
+    }
+    fn sqlite_column_count(&mut self, _stmt: i32) -> i32 {
+        -99
+    }
+    fn sqlite_column_type(&mut self, _stmt: i32, _col: i32) -> i32 {
+        -99
+    }
+    fn sqlite_column_int(&mut self, _stmt: i32, _col: i32) -> i32 {
+        -99
+    }
+    fn sqlite_column_text_into(&mut self, _stmt: i32, _col: i32, _out: &mut [u8]) -> i32 {
+        -99
+    }
+    fn sqlite_reset(&mut self, _stmt: i32) -> i32 {
+        -99
+    }
+    fn sqlite_finalize(&mut self, _stmt: i32) -> i32 {
+        -99
+    }
+    fn sqlite_last_error_into(&mut self, _conn: i32, _out: &mut [u8]) -> i32 {
         -99
     }
     /// PLAN-1218: streaming TLS transport port (explicit provider; -99 = unsupported).
@@ -3491,6 +3841,115 @@ pub struct Win32PlatformIo {
     >,
     pub dl_libs: std::cell::RefCell<Vec<Option<isize>>>,
     pub dl_syms: std::cell::RefCell<Vec<Option<usize>>>,
+    /// PLAN-1301: optional explicit path to `ace_std_sqlite.dll` and tracked handles for Drop cleanup.
+    pub sqlite_provider_path: Option<std::path::PathBuf>,
+    pub sqlite_conns: std::cell::RefCell<Vec<i32>>,
+    pub sqlite_stmts: std::cell::RefCell<Vec<i32>>,
+}
+
+#[derive(Clone, Copy)]
+struct AvSqliteProviderFns {
+    open: unsafe extern "C" fn(*const u8, usize) -> i32,
+    close: extern "C" fn(i32) -> i32,
+    exec: unsafe extern "C" fn(i32, *const u8, usize) -> i32,
+    prepare: unsafe extern "C" fn(i32, *const u8, usize) -> i32,
+    bind_int: extern "C" fn(i32, i32, i64) -> i32,
+    bind_text: unsafe extern "C" fn(i32, i32, *const u8, usize) -> i32,
+    bind_null: extern "C" fn(i32, i32) -> i32,
+    step: extern "C" fn(i32) -> i32,
+    column_count: extern "C" fn(i32) -> i32,
+    column_type: extern "C" fn(i32, i32) -> i32,
+    column_int: extern "C" fn(i32, i32) -> i64,
+    column_text: unsafe extern "C" fn(i32, i32, *mut u8, usize) -> i32,
+    reset: extern "C" fn(i32) -> i32,
+    finalize: extern "C" fn(i32) -> i32,
+    last_error: unsafe extern "C" fn(i32, *mut u8, usize) -> i32,
+}
+
+#[cfg(windows)]
+fn win32_load_sqlite_provider(path: &std::path::Path) -> Option<AvSqliteProviderFns> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, AvSqliteProviderFns>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(&fns) = guard.get(path) {
+            return Some(fns);
+        }
+    }
+    if !path.is_file() {
+        return None;
+    }
+    let mut w16: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
+    w16.push(0);
+    unsafe {
+        let h = win32::LoadLibraryW(w16.as_ptr());
+        if h == 0 {
+            return None;
+        }
+        let p_abi = win32::GetProcAddress(h, b"ace_sqlite_abi_version\0".as_ptr());
+        if p_abi.is_null() {
+            return None;
+        }
+        let abi_fn: extern "C" fn() -> u32 = core::mem::transmute(p_abi);
+        if abi_fn() != 1 {
+            return None;
+        }
+        let p_open = win32::GetProcAddress(h, b"ace_sqlite_open\0".as_ptr());
+        let p_close = win32::GetProcAddress(h, b"ace_sqlite_close\0".as_ptr());
+        let p_exec = win32::GetProcAddress(h, b"ace_sqlite_exec\0".as_ptr());
+        let p_prep = win32::GetProcAddress(h, b"ace_sqlite_prepare\0".as_ptr());
+        let p_bi = win32::GetProcAddress(h, b"ace_sqlite_bind_int\0".as_ptr());
+        let p_bt = win32::GetProcAddress(h, b"ace_sqlite_bind_text\0".as_ptr());
+        let p_bn = win32::GetProcAddress(h, b"ace_sqlite_bind_null\0".as_ptr());
+        let p_step = win32::GetProcAddress(h, b"ace_sqlite_step\0".as_ptr());
+        let p_cc = win32::GetProcAddress(h, b"ace_sqlite_column_count\0".as_ptr());
+        let p_ct = win32::GetProcAddress(h, b"ace_sqlite_column_type\0".as_ptr());
+        let p_ci = win32::GetProcAddress(h, b"ace_sqlite_column_int\0".as_ptr());
+        let p_ctxt = win32::GetProcAddress(h, b"ace_sqlite_column_text\0".as_ptr());
+        let p_rst = win32::GetProcAddress(h, b"ace_sqlite_reset\0".as_ptr());
+        let p_fin = win32::GetProcAddress(h, b"ace_sqlite_finalize\0".as_ptr());
+        let p_err = win32::GetProcAddress(h, b"ace_sqlite_last_error\0".as_ptr());
+        if p_open.is_null()
+            || p_close.is_null()
+            || p_exec.is_null()
+            || p_prep.is_null()
+            || p_bi.is_null()
+            || p_bt.is_null()
+            || p_bn.is_null()
+            || p_step.is_null()
+            || p_cc.is_null()
+            || p_ct.is_null()
+            || p_ci.is_null()
+            || p_ctxt.is_null()
+            || p_rst.is_null()
+            || p_fin.is_null()
+            || p_err.is_null()
+        {
+            return None;
+        }
+        let fns = AvSqliteProviderFns {
+            open: core::mem::transmute(p_open),
+            close: core::mem::transmute(p_close),
+            exec: core::mem::transmute(p_exec),
+            prepare: core::mem::transmute(p_prep),
+            bind_int: core::mem::transmute(p_bi),
+            bind_text: core::mem::transmute(p_bt),
+            bind_null: core::mem::transmute(p_bn),
+            step: core::mem::transmute(p_step),
+            column_count: core::mem::transmute(p_cc),
+            column_type: core::mem::transmute(p_ct),
+            column_int: core::mem::transmute(p_ci),
+            column_text: core::mem::transmute(p_ctxt),
+            reset: core::mem::transmute(p_rst),
+            finalize: core::mem::transmute(p_fin),
+            last_error: core::mem::transmute(p_err),
+        };
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(path.to_path_buf(), fns);
+        }
+        Some(fns)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -3578,16 +4037,71 @@ impl Win32PlatformIo {
 
     #[cfg(windows)]
     fn resolve_tls_provider(&self) -> Result<AvTlsProviderFns, i32> {
-        let path = self
-            .tls_provider_path
-            .clone()
-            .or_else(|| {
-                std::env::var_os("AUTO_ACE_TLS_PROVIDER")
-                    .filter(|s| !s.is_empty())
-                    .map(std::path::PathBuf::from)
-            })
-            .ok_or(-99)?;
+        let path = if let Some(explicit) = &self.tls_provider_path {
+            explicit.clone()
+        } else {
+            let ctx = ace_stdlib_native::ResolveContext::from_host_env();
+            if ctx.override_dir.is_some() {
+                match ace_stdlib_native::resolve_library(ace_stdlib_native::NativeLibId::Tls, &ctx)
+                {
+                    Ok(resolved) => resolved.path,
+                    Err(ace_stdlib_native::StdlibNativeError::NotFound { .. }) => return Err(-99),
+                    Err(_) => return Err(-8),
+                }
+            } else if let Some(legacy) = std::env::var_os("AUTO_ACE_TLS_PROVIDER")
+                .filter(|s| !s.is_empty())
+                .map(std::path::PathBuf::from)
+            {
+                legacy
+            } else {
+                match ace_stdlib_native::resolve_library(ace_stdlib_native::NativeLibId::Tls, &ctx)
+                {
+                    Ok(resolved) => resolved.path,
+                    Err(ace_stdlib_native::StdlibNativeError::NotFound { .. }) => return Err(-99),
+                    Err(_) => return Err(-8),
+                }
+            }
+        };
         win32_load_tls_provider(&path).ok_or(-8)
+    }
+
+    /// PLAN-1301: configure the explicit SQLite provider DLL for this run.
+    pub fn set_sqlite_provider(&mut self, path: std::path::PathBuf) {
+        self.sqlite_provider_path = Some(path);
+    }
+
+    #[cfg(windows)]
+    fn resolve_sqlite_provider(&self) -> Result<AvSqliteProviderFns, i32> {
+        let path = if let Some(explicit) = &self.sqlite_provider_path {
+            explicit.clone()
+        } else {
+            let ctx = ace_stdlib_native::ResolveContext::from_host_env();
+            if ctx.override_dir.is_some() {
+                match ace_stdlib_native::resolve_library(
+                    ace_stdlib_native::NativeLibId::Sqlite,
+                    &ctx,
+                ) {
+                    Ok(resolved) => resolved.path,
+                    Err(ace_stdlib_native::StdlibNativeError::NotFound { .. }) => return Err(-99),
+                    Err(_) => return Err(-8),
+                }
+            } else if let Some(legacy) = std::env::var_os("AUTO_ACE_SQLITE_PROVIDER")
+                .filter(|s| !s.is_empty())
+                .map(std::path::PathBuf::from)
+            {
+                legacy
+            } else {
+                match ace_stdlib_native::resolve_library(
+                    ace_stdlib_native::NativeLibId::Sqlite,
+                    &ctx,
+                ) {
+                    Ok(resolved) => resolved.path,
+                    Err(ace_stdlib_native::StdlibNativeError::NotFound { .. }) => return Err(-99),
+                    Err(_) => return Err(-8),
+                }
+            }
+        };
+        win32_load_sqlite_provider(&path).ok_or(-8)
     }
 }
 
@@ -3610,6 +4124,16 @@ impl Drop for Win32PlatformIo {
             for slot in sessions.iter_mut() {
                 if let Some(sid) = slot.take() {
                     let _ = (fns.close)(sid);
+                }
+            }
+            if !self.sqlite_stmts.borrow().is_empty() || !self.sqlite_conns.borrow().is_empty() {
+                if let Ok(sq) = self.resolve_sqlite_provider() {
+                    for sid in self.sqlite_stmts.borrow_mut().drain(..) {
+                        let _ = (sq.finalize)(sid);
+                    }
+                    for cid in self.sqlite_conns.borrow_mut().drain(..) {
+                        let _ = (sq.close)(cid);
+                    }
                 }
             }
         }
@@ -4368,6 +4892,157 @@ impl PlatformIoBackend for Win32PlatformIo {
         libs[idx] = None;
         let ok = unsafe { FreeLibrary(h) };
         if ok == 0 { ERR_OS_FAILED } else { 0 }
+    }
+
+    #[cfg(windows)]
+    fn sqlite_open(&mut self, path: &[u8]) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        let rc = unsafe { (fns.open)(path.as_ptr(), path.len()) };
+        if rc > 0 {
+            self.sqlite_conns.borrow_mut().push(rc);
+        }
+        rc
+    }
+
+    #[cfg(windows)]
+    fn sqlite_close(&mut self, conn: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        let rc = (fns.close)(conn);
+        if rc == 0 {
+            self.sqlite_conns.borrow_mut().retain(|&c| c != conn);
+        }
+        rc
+    }
+
+    #[cfg(windows)]
+    fn sqlite_exec(&mut self, conn: i32, sql: &[u8]) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        unsafe { (fns.exec)(conn, sql.as_ptr(), sql.len()) }
+    }
+
+    #[cfg(windows)]
+    fn sqlite_prepare(&mut self, conn: i32, sql: &[u8]) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        let rc = unsafe { (fns.prepare)(conn, sql.as_ptr(), sql.len()) };
+        if rc > 0 {
+            self.sqlite_stmts.borrow_mut().push(rc);
+        }
+        rc
+    }
+
+    #[cfg(windows)]
+    fn sqlite_bind_int(&mut self, stmt: i32, idx: i32, val: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.bind_int)(stmt, idx, val as i64)
+    }
+
+    #[cfg(windows)]
+    fn sqlite_bind_text(&mut self, val: &[u8], stmt: i32, idx: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        unsafe { (fns.bind_text)(stmt, idx, val.as_ptr(), val.len()) }
+    }
+
+    #[cfg(windows)]
+    fn sqlite_bind_null(&mut self, stmt: i32, idx: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.bind_null)(stmt, idx)
+    }
+
+    #[cfg(windows)]
+    fn sqlite_step(&mut self, stmt: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.step)(stmt)
+    }
+
+    #[cfg(windows)]
+    fn sqlite_column_count(&mut self, stmt: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.column_count)(stmt)
+    }
+
+    #[cfg(windows)]
+    fn sqlite_column_type(&mut self, stmt: i32, col: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.column_type)(stmt, col)
+    }
+
+    #[cfg(windows)]
+    fn sqlite_column_int(&mut self, stmt: i32, col: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.column_int)(stmt, col) as i32
+    }
+
+    #[cfg(windows)]
+    fn sqlite_column_text_into(&mut self, stmt: i32, col: i32, out: &mut [u8]) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        unsafe { (fns.column_text)(stmt, col, out.as_mut_ptr(), out.len()) }
+    }
+
+    #[cfg(windows)]
+    fn sqlite_reset(&mut self, stmt: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        (fns.reset)(stmt)
+    }
+
+    #[cfg(windows)]
+    fn sqlite_finalize(&mut self, stmt: i32) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        let rc = (fns.finalize)(stmt);
+        if rc == 0 {
+            self.sqlite_stmts.borrow_mut().retain(|&s| s != stmt);
+        }
+        rc
+    }
+
+    #[cfg(windows)]
+    fn sqlite_last_error_into(&mut self, conn: i32, out: &mut [u8]) -> i32 {
+        let fns = match self.resolve_sqlite_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        unsafe { (fns.last_error)(conn, out.as_mut_ptr(), out.len()) }
     }
 
     #[cfg(windows)]
@@ -9826,6 +10501,62 @@ impl PlatformResourceLedger {
                 backend.dl_call(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
             }
             PlatformOpKind::DlClose => backend.dl_close(as_i32(&args[0])?),
+            PlatformOpKind::SqliteOpen => backend.sqlite_open(as_str_bytes(&args[0])?),
+            PlatformOpKind::SqliteClose => backend.sqlite_close(as_i32(&args[0])?),
+            PlatformOpKind::SqliteExec => {
+                backend.sqlite_exec(as_i32(&args[0])?, as_str_bytes(&args[1])?)
+            }
+            PlatformOpKind::SqlitePrepare => {
+                backend.sqlite_prepare(as_i32(&args[0])?, as_str_bytes(&args[1])?)
+            }
+            PlatformOpKind::SqliteBindInt => {
+                backend.sqlite_bind_int(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::SqliteBindText => backend.sqlite_bind_text(
+                as_str_bytes(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
+            PlatformOpKind::SqliteBindNull => {
+                backend.sqlite_bind_null(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::SqliteStep => backend.sqlite_step(as_i32(&args[0])?),
+            PlatformOpKind::SqliteColumnCount => backend.sqlite_column_count(as_i32(&args[0])?),
+            PlatformOpKind::SqliteColumnType => {
+                backend.sqlite_column_type(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::SqliteColumnInt => {
+                backend.sqlite_column_int(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::SqliteColumnTextInto => self.op_sqlite_column_text_into(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+            ),
+            PlatformOpKind::SqliteReset => backend.sqlite_reset(as_i32(&args[0])?),
+            PlatformOpKind::SqliteFinalize => backend.sqlite_finalize(as_i32(&args[0])?),
+            PlatformOpKind::SqliteLastErrorInto => self.op_sqlite_last_error_into(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::ViewLen
+            | PlatformOpKind::ViewAt
+            | PlatformOpKind::ViewSlice
+            | PlatformOpKind::ViewShare
+            | PlatformOpKind::ViewMaterialize
+            | PlatformOpKind::ViewBufAt
+            | PlatformOpKind::ViewBufFree
+            | PlatformOpKind::ViewClose => {
+                return Err(HostError::Io(
+                    "view.host: must be dispatched through ForeignViewTable".into(),
+                ))
+            }
         };
         // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
         // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`
@@ -14405,6 +15136,55 @@ impl PlatformResourceLedger {
         }
         let out = unsafe { core::slice::from_raw_parts_mut(base, max_len as usize) };
         backend.sys_info_str(kind, out)
+    }
+
+    fn op_sqlite_column_text_into(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        stmt: i32,
+        col: i32,
+        reg: i32,
+        off: i32,
+        cap: i32,
+    ) -> i32 {
+        if off < 0 || cap < 0 || cap > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let end = match (off as usize).checked_add(cap as usize) {
+            Some(v) if v <= logical => v,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        let _ = end;
+        let out = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), cap as usize) };
+        backend.sqlite_column_text_into(stmt, col, out)
+    }
+
+    fn op_sqlite_last_error_into(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        conn: i32,
+        reg: i32,
+        off: i32,
+        cap: i32,
+    ) -> i32 {
+        if off < 0 || cap < 0 || cap > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let end = match (off as usize).checked_add(cap as usize) {
+            Some(v) if v <= logical => v,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        let _ = end;
+        let out = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), cap as usize) };
+        backend.sqlite_last_error_into(conn, out)
     }
 
     pub fn cleanup(&mut self, backend: &mut dyn PlatformIoBackend) {

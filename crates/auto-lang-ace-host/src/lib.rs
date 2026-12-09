@@ -23,17 +23,17 @@
 //! are created and closed inside the request — cross-request warm
 //! sessions, edits and async are NOT part of this slice.
 
-// PLAN-086: `shell_bridge` and the pure/console ACE lanes compile on both
-// Windows and Linux; the `ace-abi` F0 provider lane and Win32 platform
-// backends remain `#[cfg(windows)]`.
+// PLAN-1007 T-C04: the `ace-abi` F0 provider lane compiles and loads via
+// `dlopen(RTLD_NOW | RTLD_LOCAL)` on glibc Linux in addition to Windows.
+// Win32 sys-stdlib argv script lane remains `#[cfg(windows)]`.
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 use std::collections::HashMap;
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 use std::sync::atomic::AtomicBool;
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 use std::sync::RwLock;
 use std::sync::{Arc, OnceLock};
 
@@ -68,10 +68,10 @@ pub const ENGINE_ID: &str = "av";
 // Host-owned provider registry
 // ---------------------------------------------------------------------------
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 use std::sync::atomic::Ordering;
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 struct ProviderEntry {
     build: ace_abi::rust_provider::RustProviderBuild,
     /// Revoked entries refuse every request BEFORE any dispatch until the
@@ -83,7 +83,7 @@ struct ProviderEntry {
 }
 
 struct HostExecutor {
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
     providers: RwLock<HashMap<String, Arc<ProviderEntry>>>,
 }
 
@@ -92,7 +92,7 @@ static EXECUTOR: OnceLock<Arc<HostExecutor>> = OnceLock::new();
 fn host() -> &'static Arc<HostExecutor> {
     EXECUTOR.get_or_init(|| {
         Arc::new(HostExecutor {
-            #[cfg(windows)]
+            #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
             providers: RwLock::new(HashMap::new()),
         })
     })
@@ -124,7 +124,7 @@ pub fn shutdown() -> bool {
 /// `text_first_byte`) from its source and register it under `name`.
 /// `root` is the caller-owned scratch root for the rustc build products
 /// (transient scratch; not plan evidence).
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn build_f0_text_provider(name: &str, root: &Path) -> Result<(), String> {
     build_f0_text_providers(&[name], root)
 }
@@ -132,7 +132,7 @@ pub fn build_f0_text_provider(name: &str, root: &Path) -> Result<(), String> {
 /// Build the frozen F0 text provider ONCE and register it under every
 /// name in `names` (separate host identities sharing one build unit —
 /// used to prove authorization isolation between identities).
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn build_f0_text_providers(names: &[&str], root: &Path) -> Result<(), String> {
     let build = ace_abi::rust_provider::build_f0(root)
         .map_err(|e| format!("F0 provider build failed: {e}"))?;
@@ -142,7 +142,7 @@ pub fn build_f0_text_providers(names: &[&str], root: &Path) -> Result<(), String
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 fn register_built_provider(
     name: &str,
     build: &ace_abi::rust_provider::RustProviderBuild,
@@ -171,7 +171,7 @@ fn register_built_provider(
 
 /// Field-wise copy of an already-built provider unit (registry entries
 /// own their copy; the build products on disk are shared read-only).
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 fn clone_build(
     build: &ace_abi::rust_provider::RustProviderBuild,
 ) -> ace_abi::rust_provider::RustProviderBuild {
@@ -194,7 +194,7 @@ fn clone_build(
 /// disk ⇒ no rustc); `root` is the caller-owned scratch root. Returns
 /// the built cdylib path (hosts load it to install their own
 /// side-channel exports — same module, LoadLibraryW refcounting).
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn register_source_provider(name: &str, root: &Path, source: &str) -> Result<PathBuf, String> {
     let build = ace_abi::rust_provider::build_source(root, source)
         .map_err(|e| format!("source provider build failed: {e}"))?;
@@ -204,7 +204,7 @@ pub fn register_source_provider(name: &str, root: &Path, source: &str) -> Result
 }
 
 /// Admit a provider from previously built source-bound artifacts, without compiling.
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn register_prepared_source_provider(
     name: &str,
     root: &Path,
@@ -217,7 +217,7 @@ pub fn register_prepared_source_provider(
 }
 
 /// Report whether the provider is registered and currently admits requests.
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn provider_is_admitted(name: &str) -> bool {
     lookup_provider(name).is_some_and(|entry| !entry.revoked.load(Ordering::SeqCst))
 }
@@ -225,21 +225,21 @@ pub fn provider_is_admitted(name: &str) -> bool {
 /// Revoke a provider: every later request naming it is refused before any
 /// dispatch until [`readmit_provider`]. Returns whether an admitted
 /// provider was revoked.
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn revoke_provider(name: &str) -> bool {
     lookup_provider(name).is_some_and(|entry| !entry.revoked.swap(true, Ordering::SeqCst))
 }
 
 /// Readmit a revoked provider (the exact-fix path: the SAME public door
 /// serves again after the host restores authority).
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn readmit_provider(name: &str) -> bool {
     lookup_provider(name).is_some_and(|entry| entry.revoked.swap(false, Ordering::SeqCst))
 }
 
 /// Tear a provider down entirely (host close): the registration dies and
 /// later requests report `ace.provider/unknown`.
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 pub fn teardown_provider(name: &str) -> bool {
     let Ok(mut providers) = host().providers.write() else {
         return false;
@@ -247,7 +247,7 @@ pub fn teardown_provider(name: &str) -> bool {
     providers.remove(name).is_some()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 fn lookup_provider(name: &str) -> Option<Arc<ProviderEntry>> {
     let providers = host().providers.read().ok()?;
     providers.get(name).cloned()
@@ -883,7 +883,7 @@ impl HostExecutor {
     /// round-182 通道）。编译/授权与 [`Self::run_console`] 同纪律；执行用
     /// `execute_entry_text_platform`（console 捕获 + 平台后台；纯 console
     /// 脚本无平台操作，grants 即 console 面）。
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn run_console_text(&self, request: &AceRequest<'_>, texts: &[&[u8]]) -> AceRunReport {
         let compiled = match ace_core::source::compile_host_console_source(
             request.source,
@@ -910,7 +910,10 @@ impl HostExecutor {
         };
         let mut cap = ace_av::console_host::ConsoleCapture::default();
         let fallback = CancelFlag::new(false);
+        #[cfg(windows)]
         let mut backend = ace_av_core::platform_io::Win32PlatformIo::default();
+        #[cfg(target_os = "linux")]
+        let mut backend = ace_av_core::platform_io::LinuxPlatformIo::default();
         let result = ace_av_core::av::execute_entry_text_platform(
             &loaded,
             &limits_from(request),
@@ -940,12 +943,12 @@ impl HostExecutor {
         out
     }
 
-    /// 非 Windows：console 文本入口缺席（Win32 平台后台不可用）⇒ 具名拒绝。
-    #[cfg(not(windows))]
+    /// 非 Windows / 非 Linux：console 文本入口缺席 ⇒ 具名拒绝。
+    #[cfg(not(any(windows, target_os = "linux")))]
     fn run_console_text(&self, _request: &AceRequest<'_>, _texts: &[&[u8]]) -> AceRunReport {
         denied_report(
             "ace.text/console-unavailable",
-            "the console text entry requires the Win32 platform backend; this target has none",
+            "the console text entry requires a Win32 or Linux platform backend; this target has none",
         )
     }
 
@@ -1006,17 +1009,19 @@ impl HostExecutor {
         out
     }
 
-    // -- F0 Rust provider lane (Windows: the provider build/load chain) ----
+    // -- F0 Rust provider lane (Windows & Linux glibc: build/load chain) ---
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, all(target_os = "linux", not(target_env = "musl")))))]
     fn run_foreign(&self, _request: &AceRequest<'_>, name: &str) -> AceRunReport {
         denied_report(
             "ace.provider/unsupported",
-            format!("foreign provider `{name}` is only supported on Windows in this bridge"),
+            format!(
+                "foreign provider `{name}` requires Windows/MSVC or Linux/glibc in this bridge"
+            ),
         )
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
     fn run_foreign(&self, request: &AceRequest<'_>, name: &str) -> AceRunReport {
         let Some(entry) = lookup_provider(name) else {
             return host_report(
@@ -1140,5 +1145,72 @@ impl HostExecutor {
                 Some(rejected),
             ),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux", not(target_env = "musl")))]
+mod linux_provider_tests {
+    use super::*;
+    use auto_lang_core::AceEngineChoice;
+
+    #[test]
+    fn linux_host_executor_f0_provider_lifecycle_works() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let name = "p1007_linux_host_f0";
+        build_f0_text_provider(name, dir.path()).expect("build and register F0 on Linux");
+        assert!(provider_is_admitted(name));
+
+        let _ = install();
+        let caps = [
+            ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+            ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+        ];
+        let mut req =
+            AceRequest::simple("use.rs f0_text\nfn main() int { return text_byte_len(\"abc\") }");
+        req.capabilities = &caps;
+        req.grants = &caps;
+        req.provider = Some(name);
+
+        let out = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        assert!(
+            matches!(
+                out.outcome,
+                AceOutcome::Success {
+                    value: AceValue::I32(3),
+                    ..
+                }
+            ),
+            "{out:?}"
+        );
+
+        assert!(revoke_provider(name));
+        assert!(!provider_is_admitted(name));
+        let denied = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        assert!(
+            matches!(&denied.outcome, AceOutcome::Denied { code, .. } if code == "ace.provider/revoked"),
+            "{denied:?}"
+        );
+
+        assert!(readmit_provider(name));
+        assert!(provider_is_admitted(name));
+        let out2 = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        assert!(
+            matches!(
+                out2.outcome,
+                AceOutcome::Success {
+                    value: AceValue::I32(3),
+                    ..
+                }
+            ),
+            "{out2:?}"
+        );
+
+        assert!(teardown_provider(name));
+        assert!(!provider_is_admitted(name));
+        let unknown = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        assert!(
+            matches!(&unknown.outcome, AceOutcome::HostFailure { code, .. } if code == "ace.provider/unknown"),
+            "{unknown:?}"
+        );
     }
 }

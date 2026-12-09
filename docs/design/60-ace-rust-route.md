@@ -16,7 +16,7 @@ Rust provider 的实现语言、执行后端和目标平台各自有身份。AV/
 ## 2. 从 AV 计划接什么
 
 - [1078](../plans/archive/1078-av-parity-baseline-and-autodown.md) 已交普通 AV 入口和共享语料测试。按语言特性保留唯一 Auto 源，用各目标自己的 check 和独立 expected。Rust 路线逐项领走 A2R 检查；1078–1096 继续签它们的 AV-only 范围。
-- [1093](../plans/1093-av-parity-foreign-language-surface.md) 负责普通 AV 的公共 `use.c`/`use.rs`、外部句柄、显式转换、回调和共享准入。967/1043 已有 Rust shim、资源 owner 与有限装配，包含 `open_assembled_rs_provider_session` 和真实调用。1113 用已交的窄入口做合法试点，按 1093 的正式切片接普通工程和仓外分发。1093 可用自己的已交 967 fixture 继续验证。
+- [1093](../plans/archive/1093-av-parity-foreign-language-surface.md) 负责普通 AV 的公共 `use.c`/`use.rs`、外部句柄、显式转换、回调和共享准入。967/1043 已有 Rust shim、资源 owner 与有限装配，包含 `open_assembled_rs_provider_session` 和真实调用。1113 用已交的窄入口做合法试点，按 1093 的正式切片接普通工程和仓外分发。1093 可用自己的已交 967 fixture 继续验证。
 - 1079–1088、1091–1092 的值域、调用、模块、所有权、错误、泛型和编译期能力供 1115。1089/1090 的生成器/调度、1093 的外部声明、[1095](../plans/1095-av-parity-ordinary-project-composition.md) 的工程组合供 1116。[1094](../plans/1094-av-parity-script-and-python-protocols.md) 只接通用语义切片，Python 专用能力沿原路线验收。
 - [1096](../plans/1096-av-parity-full-language-certification.md) 对账全 AV 语言，1117 用其正式适用行核替换候选。1113–1116 按实际接口阶段推进。AC 路线继续按原 Plan 交机器码与共享能力，Rust 路线仅在实际消费的共享输入上依赖它。
 

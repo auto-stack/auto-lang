@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::{addr_of, addr_of_mut, null_mut, read, write};
 
 use crate::{
-    mn_coll_closure_enter, mn_coll_closure_leave, sched_abort_exit, sched_cell_clone_into,
+    abort_execution, mn_coll_closure_enter, mn_coll_closure_leave, sched_cell_clone_into,
     sched_cell_drop_slot, sched_current_env_ptr_mut, sched_frame_ptr_mut, sched_write_out, Cell,
     Frame, EMPTY,
 };
@@ -225,7 +225,7 @@ unsafe fn set_lang_error_bytes(msg: &[u8]) {
         sched_write_out(b"sched: ");
         sched_write_out(msg);
         sched_write_out(b"\n");
-        sched_abort_exit(70);
+        abort_execution();
     }
     let mut rec = read(le);
     if rec.flag != 0 && rec.ptr != 0 {

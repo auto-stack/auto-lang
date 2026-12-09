@@ -264,6 +264,23 @@ impl<'a, 'r> Verifier<'a, 'r> {
     fn numeric_surface(&self) -> bool {
         self.is_data || self.is_owned || self.collections_surface()
     }
+    fn has_void_foreign(&self) -> bool {
+        self.module.funcs.iter().any(|fn_| {
+            fn_.blocks.iter().any(|b| {
+                b.instrs.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        MirInstr::ForeignCall { declaration, .. }
+                            if declaration.resource().is_some_and(|r| r.wide_scalars)
+                                && matches!(
+                                    declaration.source_result_kind(),
+                                    ace_foreign_contract::manual::SourceResultKind::Void
+                                )
+                    )
+                })
+            })
+        })
+    }
     fn tick(&mut self, n: u64) -> Result<(), MirVerifyError> {
         self.steps += n;
         if self.steps > MAX_VERIFY_WORK_STEPS {
@@ -597,6 +614,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 MirType::Unit
                     if !self.is_entry_unit
                         && !self.is_closures
+                        && !self.has_void_foreign()
                         && !(self.dynamic_values()
                             && self
                                 .module
@@ -944,7 +962,14 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 // module-level foreign caps even when THIS unit's function
                 // has no foreign call of its own (e.g. a callback target
                 // fn); the grant was admitted with the environment.
-                || (self.is_owned && c == ace_foreign_contract::resource::RESOURCE_CAP)
+                || ((self.is_owned || self.is_closures)
+                    && matches!(
+                        c.as_str(),
+                        ace_foreign_contract::resource::RESOURCE_CAP
+                            | ace_foreign_contract::resource::STORABLE_CALLBACK_CAP
+                            | ace_foreign_contract::resource::UNSAFE_RAW_PTR_CAP
+                            | ace_foreign_contract::resource::ASYNC_FFI_CAP
+                    ))
                 // PLAN-981 B-W1（IF-981-PROOF-AV）：AGE 资源服务能力（2D/3D）
                 // ——AGE 包声明资源端口（g01 的 `resources.*`）即携带；观察
                 // 车道把端口构造 lower 成 record Aggregate（无 IO/宿主授予）。
@@ -1021,6 +1046,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         | crate::platform_io::CAP_FS_ADV
                         | crate::platform_io::CAP_SYS_INFO
                         | crate::platform_io::CAP_DL
+                        | crate::platform_io::CAP_SQLITE
+                        | crate::platform_io::CAP_VIEW
                         // PLAN-982 (Q-982-2 (a) step 1): the narrow argv-read
                         // grant (the per-run argv op; the cmdline-read imports
                         // accept it at the run-time grant ledger).
@@ -1661,6 +1688,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
             // slots under the source move/clone discipline. `Fn` (the
             // borrowed callable view) stays rejected.
             Some(MirType::Closure(_)) if self.collections_surface() => true,
+            // PLAN-1307 (`FFI-2B`): an ExternHandle is an owned resource leaf.
+            Some(MirType::ExternHandle(_)) if self.collections_surface() => true,
             _ => false,
         };
         if !ok {
@@ -2972,21 +3001,246 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         }
                     }
                 }
-                for (arg, lane) in args.iter().zip(declaration.params()) {
-                    let ty = slot_ty_of(f, *arg, sp, "foreign arg")?;
-                    if !matches_lane(ty, *lane) {
+                if let Some(res) = declaration
+                    .resource()
+                    .filter(|r| {
+                        r.wide_scalars
+                            || r.owned_bytes
+                            || r.repr_c
+                            || r.typed_handles
+                            || r.structured_error.is_some()
+                            || r.general_callbacks
+                    })
+                {
+                    for (arg, param) in args.iter().zip(res_params) {
+                        let ty = slot_ty_of(f, *arg, sp, "foreign arg")?;
+                        let mt = self.module.types.get(ty as usize);
+                        let ok = match param {
+                            ResKind::I32 | ResKind::Handle { .. } | ResKind::OutBytes => {
+                                matches!(mt, Some(MirType::I32))
+                            }
+                            ResKind::Bool => matches!(mt, Some(MirType::Bool)),
+                            ResKind::U32 if res.wide_scalars => matches!(mt, Some(MirType::U32)),
+                            ResKind::I64 if res.wide_scalars => matches!(mt, Some(MirType::I64)),
+                            ResKind::U64 if res.wide_scalars => matches!(mt, Some(MirType::U64)),
+                            ResKind::F32 if res.wide_scalars => matches!(mt, Some(MirType::F32)),
+                            ResKind::F64 if res.wide_scalars => matches!(mt, Some(MirType::F64)),
+                            ResKind::Char if res.wide_scalars => matches!(mt, Some(MirType::Char)),
+                            ResKind::ViewText => {
+                                matches!(mt, Some(MirType::Str | MirType::StrView))
+                            }
+                            ResKind::ViewBytes if res.owned_bytes => matches!(
+                                mt,
+                                Some(MirType::List(list_ref))
+                                    if self.module.types.get(list_ref.elem as usize)
+                                        == Some(&MirType::U8)
+                            ),
+                            ResKind::Rec { .. } => {
+                                matches!(mt, Some(MirType::Record(_) | MirType::RecordView(_)))
+                            }
+                            ResKind::RecVal(_) | ResKind::RecPtr { .. } if res.repr_c => {
+                                matches!(mt, Some(MirType::Record(_) | MirType::RecordView(_)))
+                            }
+                            ResKind::CEnum(def) if res.repr_c => {
+                                if def.unsigned {
+                                    matches!(mt, Some(MirType::U32))
+                                } else {
+                                    matches!(mt, Some(MirType::I32))
+                                }
+                            }
+                            ResKind::TypedHandle { def, .. } if res.typed_handles => {
+                                matches!(mt, Some(MirType::ExternHandle(eh)) if eh.name == def.name)
+                            }
+                            ResKind::Callback { .. } => matches!(mt, Some(MirType::Closure(_))),
+                            ResKind::GeneralCallback(cb) if res.general_callbacks => {
+                                use ace_foreign_contract::resource::CallbackVal;
+                                let cb_mt_ok = |tidx: u32, cv: &CallbackVal| -> bool {
+                                    let cmt = self.module.types.get(tidx as usize);
+                                    match cv {
+                                        CallbackVal::I32 => matches!(cmt, Some(MirType::I32)),
+                                        CallbackVal::U32 => matches!(cmt, Some(MirType::U32)),
+                                        CallbackVal::I64 | CallbackVal::RawPtr => {
+                                            matches!(cmt, Some(MirType::I64))
+                                        }
+                                        CallbackVal::U64 => matches!(cmt, Some(MirType::U64)),
+                                        CallbackVal::F32 => matches!(cmt, Some(MirType::F32)),
+                                        CallbackVal::F64 => matches!(cmt, Some(MirType::F64)),
+                                        CallbackVal::Bool => matches!(cmt, Some(MirType::Bool)),
+                                        CallbackVal::Char => matches!(cmt, Some(MirType::Char)),
+                                        CallbackVal::ViewText => {
+                                            matches!(cmt, Some(MirType::Str | MirType::StrView))
+                                        }
+                                        CallbackVal::ViewBytes => matches!(
+                                            cmt,
+                                            Some(MirType::List(list_ref))
+                                                if self.module.types.get(list_ref.elem as usize)
+                                                    == Some(&MirType::U8)
+                                        ),
+                                        CallbackVal::Void => matches!(cmt, Some(MirType::Unit)),
+                                    }
+                                };
+                                matches!(
+                                    mt,
+                                    Some(MirType::Closure(fn_sig))
+                                        if fn_sig.params.len() == cb.params.len()
+                                            && fn_sig.params.iter().zip(&cb.params).all(|(p, cv)| cb_mt_ok(*p, cv))
+                                            && cb_mt_ok(fn_sig.result, &cb.ret)
+                                )
+                            }
+                            ResKind::TypedSlice { elem, .. } if res.typed_slices => {
+                                use ace_foreign_contract::resource::SliceElem;
+                                matches!(
+                                    mt,
+                                    Some(MirType::List(list_ref))
+                                        if match (elem, self.module.types.get(list_ref.elem as usize)) {
+                                            (SliceElem::I8, Some(MirType::I8))
+                                            | (SliceElem::U8, Some(MirType::U8))
+                                            | (SliceElem::I32, Some(MirType::I32))
+                                            | (SliceElem::U32, Some(MirType::U32))
+                                            | (SliceElem::I64, Some(MirType::I64))
+                                            | (SliceElem::U64, Some(MirType::U64))
+                                            | (SliceElem::F32, Some(MirType::F32))
+                                            | (SliceElem::F64, Some(MirType::F64))
+                                            | (SliceElem::Bool, Some(MirType::Bool))
+                                            | (SliceElem::Char, Some(MirType::Char)) => true,
+                                            (SliceElem::Rec(_), Some(MirType::Record(_))) => true,
+                                            _ => false,
+                                        }
+                                )
+                            }
+                            ResKind::RawPtr { .. } if res.typed_slices => {
+                                matches!(mt, Some(MirType::U64))
+                            }
+                            ResKind::GeneralCallback(_)
+                            | ResKind::TypedSlice { .. }
+                            | ResKind::RawPtr { .. }
+                            | ResKind::BufViewI64
+                            | ResKind::ViewBytes
+                            | ResKind::U32
+                            | ResKind::I64
+                            | ResKind::U64
+                            | ResKind::F32
+                            | ResKind::F64
+                            | ResKind::Char
+                            | ResKind::RecVal(_)
+                            | ResKind::RecPtr { .. }
+                            | ResKind::CEnum(_)
+                            | ResKind::TypedHandle { .. } => false,
+                        };
+                        if !ok {
+                            return Err(err(
+                                "mir.foreign-type",
+                                "foreign wide/owned argument type mismatch".into(),
+                            ));
+                        }
+                    }
+                    let dst_ty = slot_ty_of(f, *dst, sp, "foreign dst")?;
+                    let dst_mt = self.module.types.get(dst_ty as usize);
+                    use ace_foreign_contract::manual::SourceResultKind as SRK;
+                    let inner_res_out = match &res.form {
+                        ResourceForm::Pure { ret }
+                        | ResourceForm::Fallible { out: Some(ret), .. } => Some(ret),
+                        ResourceForm::Fallible { out: None, .. } => None,
+                    };
+                    let matches_res_out = |mt: Option<&MirType>, out: Option<&ResOut>| match out {
+                        None => matches!(mt, Some(MirType::I32)),
+                        Some(ResOut::I32) => matches!(mt, Some(MirType::I32)),
+                        Some(ResOut::Bool) => matches!(mt, Some(MirType::Bool)),
+                        Some(ResOut::U32) => matches!(mt, Some(MirType::U32)),
+                        Some(ResOut::I64) => matches!(mt, Some(MirType::I64)),
+                        Some(ResOut::U64) => matches!(mt, Some(MirType::U64)),
+                        Some(ResOut::F32) => matches!(mt, Some(MirType::F32)),
+                        Some(ResOut::F64) => matches!(mt, Some(MirType::F64)),
+                        Some(ResOut::Char) => matches!(mt, Some(MirType::Char)),
+                        Some(ResOut::OwnedStr) => matches!(mt, Some(MirType::Str)),
+                        Some(ResOut::OwnedBytes) => matches!(
+                            mt,
+                            Some(MirType::List(list_ref))
+                                if self.module.types.get(list_ref.elem as usize) == Some(&MirType::U8)
+                        ),
+                        Some(ResOut::RecVal(_)) => matches!(mt, Some(MirType::Record(_))),
+                        Some(ResOut::TypedHandle(def)) => {
+                            matches!(mt, Some(MirType::ExternHandle(eh)) if eh.name == def.name)
+                        }
+                        Some(ResOut::Void) => matches!(mt, Some(MirType::Unit)),
+                        Some(ResOut::CEnum(def)) => {
+                            if def.unsigned {
+                                matches!(mt, Some(MirType::U32))
+                            } else {
+                                matches!(mt, Some(MirType::I32))
+                            }
+                        }
+                        Some(ResOut::Handle { .. }) => matches!(mt, Some(MirType::I32)),
+                    };
+                    let dst_ok = match declaration.source_result_kind() {
+                        SRK::I32 | SRK::UnitStatus => matches!(dst_mt, Some(MirType::I32)),
+                        SRK::Bool => matches!(dst_mt, Some(MirType::Bool)),
+                        SRK::U32 => matches!(dst_mt, Some(MirType::U32)),
+                        SRK::I64 => matches!(dst_mt, Some(MirType::I64)),
+                        SRK::U64 => matches!(dst_mt, Some(MirType::U64)),
+                        SRK::F32 => matches!(dst_mt, Some(MirType::F32)),
+                        SRK::F64 => matches!(dst_mt, Some(MirType::F64)),
+                        SRK::Char => matches!(dst_mt, Some(MirType::Char)),
+                        SRK::Void => matches!(dst_mt, Some(MirType::Unit)),
+                        SRK::OwnedStr => matches!(dst_mt, Some(MirType::Str)),
+                        SRK::OwnedBytes => matches!(
+                            dst_mt,
+                            Some(MirType::List(list_ref))
+                                if self.module.types.get(list_ref.elem as usize) == Some(&MirType::U8)
+                        ),
+                        SRK::RecVal => matches!(dst_mt, Some(MirType::Record(_))),
+                        SRK::TypedHandle => matches_res_out(dst_mt, inner_res_out),
+                        SRK::ResultI32 => match dst_mt {
+                            Some(MirType::Variant(v)) => {
+                                let ok_arm = v.arms.iter().find(|a| a.name == "Ok");
+                                let err_arm = v.arms.iter().find(|a| a.name == "Err");
+                                ok_arm.is_some_and(|a| {
+                                    let p_mt = a.payload.and_then(|ti| self.module.types.get(ti as usize));
+                                    matches_res_out(p_mt, inner_res_out)
+                                }) && err_arm.is_some_and(|a| {
+                                    matches!(
+                                        a.payload.and_then(|ti| self.module.types.get(ti as usize)),
+                                        Some(MirType::I32)
+                                    )
+                                })
+                            }
+                            _ => false,
+                        },
+                        SRK::Option => match dst_mt {
+                            Some(MirType::Variant(v)) => {
+                                let some_arm = v.arms.iter().find(|a| a.name == "Some");
+                                let none_arm = v.arms.iter().find(|a| a.name == "None");
+                                some_arm.is_some_and(|a| {
+                                    let p_mt = a.payload.and_then(|ti| self.module.types.get(ti as usize));
+                                    matches_res_out(p_mt, inner_res_out)
+                                }) && none_arm.is_some_and(|a| a.payload.is_none())
+                            }
+                            _ => false,
+                        },
+                    };
+                    if !dst_ok {
                         return Err(err(
                             "mir.foreign-type",
-                            "foreign argument logical type mismatch".into(),
+                            "foreign wide/owned result type mismatch".into(),
                         ));
                     }
-                }
-                let ty = slot_ty_of(f, *dst, sp, "foreign dst")?;
-                if !matches_lane(ty, declaration.result()) {
-                    return Err(err(
-                        "mir.foreign-type",
-                        "foreign result logical type mismatch".into(),
-                    ));
+                } else {
+                    for (arg, lane) in args.iter().zip(declaration.params()) {
+                        let ty = slot_ty_of(f, *arg, sp, "foreign arg")?;
+                        if !matches_lane(ty, *lane) {
+                            return Err(err(
+                                "mir.foreign-type",
+                                "foreign argument logical type mismatch".into(),
+                            ));
+                        }
+                    }
+                    let ty = slot_ty_of(f, *dst, sp, "foreign dst")?;
+                    if !matches_lane(ty, declaration.result()) {
+                        return Err(err(
+                            "mir.foreign-type",
+                            "foreign result logical type mismatch".into(),
+                        ));
+                    }
                 }
             }
             MirInstr::Call { callee, dst, args } => {
@@ -5163,7 +5417,22 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 // call's discarded result slot (`bump()` effect statements)
                 // or a unit-result closure's own return operand.
                 let closures_call_temp = self.is_closures && s.kind == SlotKind::Temp;
-                if !entry_unit && !closures_call_temp {
+                let foreign_void_temp = s.kind == SlotKind::Temp
+                    && f.blocks.iter().any(|b| {
+                        b.instrs.iter().any(|ins| {
+                            matches!(
+                                ins,
+                                MirInstr::ForeignCall { declaration, dst, .. }
+                                    if *dst == si as u32
+                                        && declaration.resource().is_some_and(|r| r.wide_scalars)
+                                        && matches!(
+                                            declaration.source_result_kind(),
+                                            ace_foreign_contract::manual::SourceResultKind::Void
+                                        )
+                            )
+                        })
+                    });
+                if !entry_unit && !closures_call_temp && !foreign_void_temp {
                     return Err(MirVerifyError::inv(
                         "mir.unit-placement",
                         format!(

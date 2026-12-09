@@ -186,6 +186,12 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                 text(&mut h, "nil");
                 (0, 0)
             }
+            MirType::ExternHandle(eh) => {
+                text(&mut h, "extern_handle");
+                text(&mut h, &eh.owner_module);
+                text(&mut h, &eh.name);
+                (8, 0)
+            }
             // PLAN-1163 (T-03): the language lane's Unit value is a kind-0
             // (immediate) zero-representation token; the cell word stays
             // zero. Never a payload or a field.

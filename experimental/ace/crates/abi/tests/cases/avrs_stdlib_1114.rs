@@ -52,9 +52,8 @@ fn scope(tag: &str) -> Scope {
 /// PLAN-1123 prepared-closure lane (`avrs_tls_1123`), and staging it here
 /// would compile it inside these cases; `stage_modules` stages the named
 /// subset — a consumer selects its modules (the composed provider is a
-/// function of the selected layers; the dep-carrying json fragment routes
-/// the whole unit through cargo, so the dependency-free batches stage
-/// without it and keep their per-case budget on the fast rustc path).
+/// function of the selected layers; `json` is zero-dep self-implemented
+/// since PLAN-1298 and stays on the fast rustc path).
 fn stage_modules(root: &Path, modules: &[&str], extra: &[(&str, &str)]) {
     for module in modules {
         for suffix in ["at", "rs.at"] {
@@ -474,25 +473,39 @@ fn v02_avrs_closed_handle_rejected() {
 // neighbor with the optional artifacts removed.
 // ---------------------------------------------------------------------------
 
-/// V-03 json + rand legs: the EXPLICIT EXTERNAL LIBRARY (pinned
-/// serde_json =1.0.151) really runs — object int values sum through the
-/// real dependency, valid/invalid documents are distinguished, bad input
-/// is the NAMED parse-failure value (-1); the PRNG step is deterministic
-/// per (tag, seed) and distinguishing across inputs.
+/// V-03 json + rand legs: the zero-dep self-implemented RFC 8259 JSON
+/// parser (PLAN-1298) really runs — object int values sum, duplicate keys
+/// overwrite, valid/invalid documents (leading zero, trailing comma,
+/// surrogate pair) are distinguished, bad input or non-object root is
+/// the NAMED parse-failure value (-1); the PRNG step is deterministic per
+/// (tag, seed) and distinguishing across inputs.
 #[test]
 fn v03_avrs_json_external_library_and_rand() {
+    let json_rs = std::fs::read_to_string(avrs_dir().join("json.rs.at")).unwrap();
+    assert!(
+        ace_abi::rust_provider::provider_dep_specs(&json_rs)
+            .unwrap()
+            .is_empty(),
+        "PLAN-1298: avrs/json.rs.at must carry zero external crate deps"
+    );
     let root = scope("v03-data");
     stage(&root, &[]);
     let (mut session, _) =
         open_assembled_rs_stdlib_session(&root, "app::main", &mut rs_ctx(), 1)
-            .expect("the dep-carrying composed unit builds through cargo");
+            .expect("the zero-dep composed unit builds through rustc");
     let app = r#"use.rs avrs
 fn main() int {
     var acc = 0
     if json_is_valid("{\"rows\":3,\"base\":6}") { acc = acc + 1 }
     if json_is_valid("{\"rows\":}") { acc = acc + 100 }
+    if json_is_valid("[1,]") { acc = acc + 100 }
+    if json_is_valid("01") { acc = acc + 100 }
+    if !json_is_valid("[\"\\uD83D\\uDE00\"]") { acc = acc + 100 }
+    if json_is_valid("[\"\\uD83D\"]") { acc = acc + 100 }
     acc = acc + json_sum_ints("{\"rows\":3,\"base\":6}")
     var bad = json_sum_ints("{\"rows\":}")
+    var arr = json_sum_ints("[1,2]")
+    var dup = json_sum_ints("{\"a\":1,\"a\":5}")
     var r1 = rand_next("avrs", 1)
     var r2 = rand_next("avrs", 1)
     var r3 = rand_next("avrs", 2)
@@ -500,6 +513,7 @@ fn main() int {
     if r1 == r2 { same = 1 }
     var distinct = 0
     if r1 != r3 { distinct = 1 }
+    if arr != -1 || dup != 5 { return -99 }
     return acc * 1000 + (bad + 1) * 100 + same * 10 + distinct
 }"#;
     // valid(+1) invalid(+0) sum(9) bad(-1) | same(1: the PRNG step is

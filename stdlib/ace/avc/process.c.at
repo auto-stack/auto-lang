@@ -24,6 +24,22 @@ int __avc_proc_exit_normalize_impl(const uint8_t* data, uint64_t len, int32_t co
 int avc_proc_pipe_capture_len(const uint8_t* data, uint64_t len);
 int __avc_proc_pipe_capture_len_impl(const uint8_t* data, uint64_t len);
 
+// auto-ffi-c fn avc_proc_cwd_byte form=pure ret=i32
+int avc_proc_cwd_byte(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_proc_cwd_byte_impl(const uint8_t* data, uint64_t len, int32_t idx);
+
+// auto-ffi-c fn avc_proc_run_capture form=pure ret=i32
+int avc_proc_run_capture(const uint8_t* data, uint64_t len);
+int __avc_proc_run_capture_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_proc_capture_len form=pure ret=i32
+int avc_proc_capture_len(const uint8_t* data, uint64_t len);
+int __avc_proc_capture_len_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_proc_capture_byte form=pure ret=i32
+int avc_proc_capture_byte(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_proc_capture_byte_impl(const uint8_t* data, uint64_t len, int32_t idx);
+
 // --- IMPL ---
 int __avc_proc_pid_impl(const uint8_t* data, uint64_t len) {
     (void)data;
@@ -106,4 +122,71 @@ int __avc_proc_pipe_capture_len_impl(const uint8_t* data, uint64_t len) {
 #endif
     if (status < 0) return -8;
     return total;
+}
+
+#define AVC_PROC_C_BUF_CAP 65536
+static uint8_t avc_proc_c_buf[AVC_PROC_C_BUF_CAP];
+static int avc_proc_c_buf_len = 0;
+
+int __avc_proc_cwd_byte_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    (void)data;
+    (void)len;
+    if (idx < 0) return -1;
+    char buf[4096];
+#ifdef _WIN32
+    DWORD n = GetCurrentDirectoryA((DWORD)sizeof(buf), buf);
+    if (n == 0 || n >= (DWORD)sizeof(buf)) return -8;
+    if ((uint32_t)idx >= n) return -1;
+    return (int)(uint8_t)buf[idx];
+#else
+    if (!getcwd(buf, sizeof(buf))) return -8;
+    size_t n = strlen(buf);
+    if ((size_t)idx >= n) return -1;
+    return (int)(uint8_t)buf[idx];
+#endif
+}
+
+int __avc_proc_run_capture_impl(const uint8_t* data, uint64_t len) {
+    char cmd[4096];
+    int rc = avc_copy_cstr(data, len, cmd, sizeof(cmd));
+    if (rc != 0) return rc;
+    avc_proc_c_buf_len = 0;
+#ifdef _WIN32
+    FILE* fp = _popen(cmd, "rb");
+#else
+    FILE* fp = popen(cmd, "r");
+#endif
+    if (!fp) return -8;
+    char tmp[512];
+    size_t n = 0;
+    while ((n = fread(tmp, 1, sizeof(tmp), fp)) > 0) {
+        int space = AVC_PROC_C_BUF_CAP - avc_proc_c_buf_len;
+        if (space > 0) {
+            size_t take = n < (size_t)space ? n : (size_t)space;
+            memcpy(avc_proc_c_buf + avc_proc_c_buf_len, tmp, take);
+            avc_proc_c_buf_len += (int)take;
+        }
+    }
+#ifdef _WIN32
+    int status = _pclose(fp);
+    if (status < 0) return -8;
+    return (int)((unsigned int)status & 0xFFu);
+#else
+    int status = pclose(fp);
+    if (status < 0) return -8;
+    return (int)((unsigned int)((status >> 8) & 0xFF));
+#endif
+}
+
+int __avc_proc_capture_len_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    return avc_proc_c_buf_len;
+}
+
+int __avc_proc_capture_byte_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    (void)data;
+    (void)len;
+    if (idx < 0 || idx >= avc_proc_c_buf_len) return -1;
+    return (int)avc_proc_c_buf[idx];
 }

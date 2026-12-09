@@ -1,0 +1,65 @@
+# Wave 14-A Domain 7: Compression, Archive & Binary Encoding (`gzip`, `lz4`, `zstd`, `archive`, `tar`, `zipwrite`, `binenc`)
+
+## Case: pure-formats-archive
+id: "ace.stdlib.pure.formats_archive"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.gzip.gzip_writer_new
+use std.lz4.lz4_compress_block
+use std.lz4.lz4_decompress_block
+use std.zstd.zstd_is_valid_frame
+use std.zstd.zstd_compress_frame
+use std.archive.zip_reader_open_bytes
+use std.tar.tar_writer_new
+use std.tar.tar_writer_add_file
+use std.zipwrite.zipw_new
+use std.zipwrite.zipw_add_stored
+use std.binenc.base32_encode
+use std.binenc.base32_decode
+
+fn main() int {
+    let gw = gzip_writer_new()
+    if (gw.len() == 0) { return 1 }
+
+    var src = List<int>.new()
+    src.push(65)
+    src.push(66)
+    src.push(67)
+    src.push(68)
+    var lz_out = List<int>.new()
+    if (lz4_compress_block(src, lz_out) < 0) { return 2 }
+    var lz_back = List<int>.new()
+    if (lz4_decompress_block(lz_out, 64, lz_back) != 0 || lz_back.len() != 4) { return 3 }
+
+    var z_out = List<int>.new()
+    if (zstd_compress_frame(src, z_out) < 0 || !zstd_is_valid_frame(z_out)) { return 4 }
+
+    var bad_zip = List<int>.new()
+    bad_zip.push(1)
+    let zr = zip_reader_open_bytes(bad_zip)
+    if (zr.len() == 0) { return 5 }
+
+    var tw = tar_writer_new()
+    if (tar_writer_add_file(tw, "a.txt", src, 420) != 0) { return 6 }
+    var zw = zipw_new()
+    if (zipw_add_stored(zw, "a.txt", src) != 0) { return 7 }
+
+    let b32 = base32_encode(src)
+    var b32_out = List<int>.new()
+    if (base32_decode(b32, b32_out) != 0 || b32_out.len() != 4) { return 8 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["gzip", "lz4", "zstd", "archive", "tar", "zipwrite", "binenc"]

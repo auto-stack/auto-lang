@@ -12,7 +12,14 @@ int __avc_io_rmdir_impl(const uint8_t* data, uint64_t len);
 bool avc_io_is_dir(const uint8_t* data, uint64_t len);
 bool __avc_io_is_dir_impl(const uint8_t* data, uint64_t len);
 
+// auto-ffi-c fn avc_io_dir_count form=pure ret=i32
+int avc_io_dir_count(const uint8_t* data, uint64_t len);
+int __avc_io_dir_count_impl(const uint8_t* data, uint64_t len);
+
 // --- IMPL ---
+#ifndef _WIN32
+#include <dirent.h>
+#endif
 int __avc_io_mkdir_impl(const uint8_t* data, uint64_t len) {
     char path[4096];
     int rc = avc_copy_cstr(data, len, path, sizeof(path));
@@ -45,5 +52,43 @@ bool __avc_io_is_dir_impl(const uint8_t* data, uint64_t len) {
     struct stat st;
     if (stat(path, &st) != 0) return 0;
     return S_ISDIR(st.st_mode) ? 1 : 0;
+#endif
+}
+
+int __avc_io_dir_count_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    size_t plen = strlen(path);
+    if (plen + 3 >= sizeof(path)) return -9;
+    char pattern[4096];
+    memcpy(pattern, path, plen);
+    if (plen > 0 && pattern[plen - 1] != '\\' && pattern[plen - 1] != '/') {
+        pattern[plen++] = '\\';
+    }
+    pattern[plen++] = '*';
+    pattern[plen] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return -8;
+    int count = 0;
+    do {
+        if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+        count++;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return count;
+#else
+    DIR* d = opendir(path);
+    if (!d) return -8;
+    int count = 0;
+    struct dirent* ent = NULL;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        count++;
+    }
+    closedir(d);
+    return count;
 #endif
 }

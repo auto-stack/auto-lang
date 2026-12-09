@@ -1059,6 +1059,28 @@ pub fn link_elf_with_libs(
     support_libs: &[PathBuf],
     link_receipt_extra: &str,
 ) -> Result<ElfLink, MnError> {
+    link_elf_with_libs_opts(
+        objects,
+        entry_wrapper,
+        entry_symbol,
+        workdir,
+        support_libs,
+        link_receipt_extra,
+        false,
+    )
+}
+
+/// `link_elf_with_libs` with optional `--allow-multiple-definition` for linking
+/// `std` Rust foreign staticlibs alongside the freestanding `no_std` text runtime.
+pub fn link_elf_with_libs_opts(
+    objects: &[ObjectInput],
+    entry_wrapper: &[u8],
+    entry_symbol: &str,
+    workdir: &Path,
+    support_libs: &[PathBuf],
+    link_receipt_extra: &str,
+    allow_multiple_definition: bool,
+) -> Result<ElfLink, MnError> {
     let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
     if total > MAX_LINK_INPUT_BYTES {
         return Err(MnError::Resource(
@@ -1142,6 +1164,9 @@ pub fn link_elf_with_libs(
         cmd.args(["-flavor", "ld"]);
     }
     cmd.arg(format!("--entry={entry_symbol}"));
+    if allow_multiple_definition {
+        cmd.arg("--allow-multiple-definition");
+    }
     cmd.arg("-o").arg(&tmp_exe).args(&stage).args(support_libs);
     let caps = CaptureCaps {
         stdout_max: STREAM_CAP,

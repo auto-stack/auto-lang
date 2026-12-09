@@ -193,9 +193,28 @@ fn main() int {{
 #[test]
 fn fs_1185_v02_walk_glob_and_junction_av() {
     let t0 = Instant::now();
+    struct JunctionFixtureGuard {
+        ext_root: PathBuf,
+        junc: PathBuf,
+    }
+    impl Drop for JunctionFixtureGuard {
+        fn drop(&mut self) {
+            if self.junc.exists() {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/c", "rmdir", &self.junc.to_string_lossy().replace('/', "\\")])
+                    .output();
+            }
+            let _ = std::fs::remove_dir_all(&self.ext_root);
+        }
+    }
     // Link fixture lives strictly OUTSIDE any git worktree.
-    let ext_root = PathBuf::from("D:\\autostack\\plan-artifacts\\plan-1185\\v02_junction_fixture");
+    let ext_root =
+        std::env::temp_dir().join(format!("ace-1185-junction-fixture-{}", std::process::id()));
     let junc = ext_root.join("tree\\sub\\junc_target");
+    let _fixture_guard = JunctionFixtureGuard {
+        ext_root: ext_root.clone(),
+        junc: junc.clone(),
+    };
     if junc.exists() {
         let _ = std::process::Command::new("cmd")
             .args(["/c", "rmdir", &junc.to_string_lossy().replace('/', "\\")])
