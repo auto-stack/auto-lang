@@ -41,6 +41,7 @@ pub mod consumer;
 pub mod facts;
 pub mod frontend;
 pub mod full_facts;
+pub mod generic_query;
 pub mod host;
 pub mod ident;
 pub mod instance_host;
@@ -81,6 +82,14 @@ pub use full_facts::{
     FULL_LOGICAL_DOMAIN, FULL_PAGE_CODEC_VERSION, FULL_PAGE_MAGIC, FULL_SIG_DOMAIN, FULL_SQ_ALGO,
     FULL_SQ_LAYER, FULL_SQ_PRODUCER, FULL_SQ_PROFILE, FULL_SQ_ROOT_KIND, FULL_SQ_SCHEMA,
 };
+pub use generic_query::{
+    decode_generic_instance_page, encode_generic_instance_page, generic_template_logical,
+    portable_type_of_ann, run_auto_instantiation_with_metrics, store_generic_instance_key,
+    GenericInstanceAnswer, GenericInstanceKey, GenericInstanceKind, GenericInstancePage,
+    GenericQueryCounters, GenericQuerySession, ManagedGenericInstanceSink, GENERIC_INST_KEY_DOMAIN,
+    GENERIC_INST_LAYER, GENERIC_INST_PRODUCER, GENERIC_INST_ROOT_KIND, GENERIC_INST_SCHEMA,
+    GENERIC_PAGE_CODEC_VERSION, GENERIC_PAGE_MAGIC,
+};
 pub use host::{
     Candidate, CommitError, CurrentRecord, FlightError, MemorySink, PageSink, QueryHost, QueryView,
     TargetHandle,
@@ -95,7 +104,8 @@ pub use instance_host::{
     InstanceSink, ManagedInstanceSink, MemoryInstanceSink, INSTANCE_LAYER, INSTANCE_ROOT_KIND,
 };
 pub use instances::{
-    instantiate_auto_program, instantiate_program, instantiate_program_limited, InstanceArg, InstanceRecord, InstanceTy,
+    instantiate_auto_program, instantiate_auto_program_metered, instantiate_program,
+    instantiate_program_limited, AutoInstanceMetrics, InstanceArg, InstanceRecord, InstanceTy,
     InstantiateOutcome, INSTANCES_ALGO, INSTANCES_KEY_DOMAIN, INSTANCES_LOGICAL_DOMAIN,
     INSTANCES_PRODUCER, INSTANCES_SCHEMA,
 };

@@ -372,7 +372,7 @@ fn concretize(
     concrete
 }
 
-fn materialize_instance(
+pub(crate) fn materialize_instance(
     template: &FnItem,
     subst_ann: &impl Fn(&TypeAnn) -> TypeAnn,
     consts: &[InstanceConstArg],
@@ -445,7 +445,10 @@ fn ty_ref_of(ty: &InstanceTy, span: Span) -> TypeRef {
 }
 
 /// 声明序替换：已声明类型参数 → 具体类型词；嵌套类型形状递归。
-fn substitute_annotation(a: &TypeAnn, lookup: &impl Fn(&Ident) -> Option<TypeRef>) -> TypeAnn {
+pub(crate) fn substitute_annotation(
+    a: &TypeAnn,
+    lookup: &impl Fn(&Ident) -> Option<TypeRef>,
+) -> TypeAnn {
     match &a.kind {
         TypeRef::TyVar(id) => match lookup(id) {
             Some(kind) => TypeAnn { kind, span: a.span },
@@ -885,21 +888,40 @@ fn program_has_value_call(prog: &Program) -> bool {
     found
 }
 
+/// Phase 3 (`SP3-B`, `PLAN-1313`): metering counters for incremental
+/// dirty-owner generic instantiation rounds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AutoInstanceMetrics {
+    pub rounds: usize,
+    pub bodies_walked: usize,
+    pub instances_created: usize,
+}
+
 /// Expand ordinary Auto source from real binder argument types. The worklist
-/// only rewrites calls after their inputs resolve, then replays the concrete
-/// program. No provisional call body reaches Checked HIR or the cache.
+/// only rewrites calls after their inputs resolve, then replays only the dirty
+/// callers + newly materialized instances. No provisional call body reaches Checked
+/// HIR or the cache.
 pub fn instantiate_auto_program(
     program: &mut Program,
     module_path: &str,
     capabilities: &[String],
 ) -> Result<(), Vec<Diagnostic>> {
-    instantiate_auto_program_scoped(program, capabilities, |name| {
+    instantiate_auto_program_metered(program, module_path, capabilities).map(|_| ())
+}
+
+/// Same as [`instantiate_auto_program`], returning round / body-walk metrics.
+pub fn instantiate_auto_program_metered(
+    program: &mut Program,
+    module_path: &str,
+    capabilities: &[String],
+) -> Result<AutoInstanceMetrics, Vec<Diagnostic>> {
+    instantiate_auto_program_scoped_metered(program, capabilities, |name| {
         sq_hash(
             "ac1088/local-template/v1",
             &[module_path.as_bytes(), name.as_bytes()],
         )
     })
-    .map(|_| ())
+    .map(|(_, metrics)| metrics)
 }
 
 fn method_members(item: &mut Item) -> Option<(&str, &mut Vec<FnItem>)> {
@@ -950,7 +972,7 @@ fn register_auto_methods(
     Ok(())
 }
 
-fn verify_auto_bound(
+pub(crate) fn verify_auto_bound(
     items: &[Item],
     template: &str,
     param: &ace_core::source::ast::TypeParamDecl,
@@ -1027,7 +1049,7 @@ fn find_bound_record<'a>(
 
 type EnumCallRewrites = BTreeMap<(String, u32, u32), (String, String)>;
 
-fn materialize_enum_instance(
+pub(crate) fn materialize_enum_instance(
     template: &ace_core::source::ast::EnumItem,
     name: &str,
     types: &BTreeMap<String, TypeAnn>,
@@ -1152,7 +1174,16 @@ pub(crate) fn instantiate_auto_program_scoped(
     capabilities: &[String],
     template_identity: impl Fn(&str) -> String,
 ) -> Result<AutoInstanceOrigins, Vec<Diagnostic>> {
-    use ace_core::source::resolve::discover_auto_instance_calls;
+    instantiate_auto_program_scoped_metered(program, capabilities, template_identity)
+        .map(|(origins, _)| origins)
+}
+
+pub(crate) fn instantiate_auto_program_scoped_metered(
+    program: &mut Program,
+    capabilities: &[String],
+    template_identity: impl Fn(&str) -> String,
+) -> Result<(AutoInstanceOrigins, AutoInstanceMetrics), Vec<Diagnostic>> {
+    use ace_core::source::resolve::discover_auto_instance_calls_for_owners;
     use std::time::Instant;
 
     let mut templates = BTreeMap::new();
@@ -1210,16 +1241,32 @@ pub(crate) fn instantiate_auto_program_scoped(
     // synthesizer needs their names for fields still written `Box<int>`.
     let enum_templates: BTreeSet<String> = enums.keys().cloned().collect();
     let mut origins = AutoInstanceOrigins::default();
+    let mut metrics = AutoInstanceMetrics::default();
     let limit = ProduceLimits::default();
     let start = Instant::now();
     let mut steps = 0;
+    let mut dirty_owners: Option<BTreeSet<String>> = None;
     loop {
-        origins
-            .records
-            .extend(ace_core::source::cst::materialize_auto_record_instances(
-                program,
-                &record_templates,
-            )?);
+        let prev_rec_count = origins.records.len();
+        let new_records = ace_core::source::cst::materialize_auto_record_instances(
+            program,
+            &record_templates,
+        )?;
+        let mut next_dirty: BTreeSet<String> = BTreeSet::new();
+        for rec_name in new_records.keys() {
+            metrics.instances_created += 1;
+            if let Some(Item::Type(record)) = program
+                .items
+                .iter()
+                .find(|item| matches!(item, Item::Type(r) if &r.name.name == rec_name))
+            {
+                for m in &record.methods {
+                    next_dirty.insert(format!("{rec_name}.{}", m.name.name));
+                }
+            }
+        }
+        let materialized_new_records = !new_records.is_empty() || origins.records.len() != prev_rec_count;
+        origins.records.extend(new_records);
         ace_core::source::json_encode_synth::synthesize_json_encodable_methods_with_enums(
             program,
             &enum_templates,
@@ -1234,14 +1281,31 @@ pub(crate) fn instantiate_auto_program_scoped(
                 )?;
             }
         }
-        let demands = discover_auto_instance_calls(program, &templates, &enums, capabilities)?;
+        // If new record types were just synthesized in Round 2+, any body
+        // referencing their field types might need re-check; otherwise walk
+        // ONLY `dirty_owners` (`None` on Round 1).
+        let round_filter = if materialized_new_records && metrics.rounds > 0 {
+            None
+        } else {
+            dirty_owners.as_ref()
+        };
+        let discovery = discover_auto_instance_calls_for_owners(
+            program,
+            &templates,
+            &enums,
+            capabilities,
+            round_filter,
+        )?;
+        metrics.rounds += 1;
+        metrics.bodies_walked += discovery.resolved_owners.len();
+        let demands = discovery.demands;
         let Some(first_span) = demands
             .calls
             .first()
             .map(|d| d.call)
             .or_else(|| demands.constructors.first().map(|d| d.call))
         else {
-            return Ok(origins);
+            return Ok((origins, metrics));
         };
         steps += (demands.calls.len() + demands.constructors.len()) as u64;
         if steps > limit.max_steps || start.elapsed() >= limit.wall {
@@ -1252,6 +1316,7 @@ pub(crate) fn instantiate_auto_program_scoped(
                 first_span,
             )]);
         }
+        let mut fallback_full_round = false;
         let mut enum_rewrites = BTreeMap::new();
         for demand in demands.constructors {
             let template = &enums[&demand.template];
@@ -1284,15 +1349,22 @@ pub(crate) fn instantiate_auto_program_scoped(
                         &name,
                         &mut instance.methods,
                     )?;
+                    for m in &instance.methods {
+                        next_dirty.insert(format!("{name}.{}", m.name.name));
+                    }
+                    metrics.instances_created += 1;
                     program.items.push(Item::Enum(instance));
                     entry.insert(name)
                 }
             };
             if let Some(owner) = demand.owner {
+                next_dirty.insert(owner.clone());
                 enum_rewrites.insert(
                     (owner, demand.call.start as u32, demand.call.end as u32),
                     (demand.template, name.clone()),
                 );
+            } else {
+                fallback_full_round = true;
             }
         }
         let mut rewrites = BTreeMap::new();
@@ -1398,9 +1470,12 @@ pub(crate) fn instantiate_auto_program_scoped(
                 } else {
                     program.items.push(Item::Fn(concrete));
                 }
-                origins.functions.insert(concrete_key, demand.callee.clone());
+                origins.functions.insert(concrete_key.clone(), demand.callee.clone());
+                next_dirty.insert(concrete_key);
+                metrics.instances_created += 1;
                 name
             });
+            next_dirty.insert(demand.owner.clone());
             rewrites.insert(
                 (
                     demand.owner,
@@ -1431,6 +1506,11 @@ pub(crate) fn instantiate_auto_program_scoped(
                 Span { start: 0, end: 0 },
             )]);
         }
+        dirty_owners = if fallback_full_round {
+            None
+        } else {
+            Some(next_dirty)
+        };
     }
 }
 

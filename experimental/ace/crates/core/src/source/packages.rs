@@ -657,6 +657,10 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
 }
 
 mod binding;
+pub mod graph;
+pub use graph::{
+    LazyPackageGraph, ModuleDiagnostic, ModuleId, ModuleSpan, PackageExport, SubgraphInitPlan,
+};
 pub(crate) use binding::{
     assemble_standalone_auto, bind_packages_age_mode, bind_packages_age_mode_filtered,
     is_age_state_getter_symbol,
