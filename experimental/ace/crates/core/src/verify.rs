@@ -381,25 +381,126 @@ pub fn verify_closures_function(
     def_index: usize,
     ctx: &ClosuresVerifyContext,
 ) -> Result<CheckedFunction, Vec<Diagnostic>> {
+    check_closures_domain_for_fn(bundle, "closures")?;
+    let unit = unit_name_for_def(bundle, def_index);
+    crate::body_work::record_attempt(crate::body_work::Stage::HirVerify, &unit);
+    verify_function_impl(bundle, def_index, Some(ctx), false)
+}
+
+/// Phase 3 (`SP3-A`, `PLAN-1312`): unified single-function verifier for Ordinary
+/// Auto (`SourceProfile::Auto` / `HirDomain::Closures`). Supports both free
+/// functions and record/enum methods against the module declaration context.
+///
+/// Preserves Invariant `I-2`: if `closures` is `None`, non-closure bodies receive
+/// empty `ClosureBodyFacts`, while any body containing `CreateClosure` or a
+/// `Capture` local is rejected with `"verify.closure-context"`.
+pub fn verify_auto_language_function(
+    bundle: &hir::Bundle,
+    def_index: usize,
+    closures: Option<&ClosuresVerifyContext>,
+) -> Result<CheckedFunction, Vec<Diagnostic>> {
+    check_closures_domain_for_fn(bundle, "auto-language")?;
+    let unit = unit_name_for_def(bundle, def_index);
+    crate::body_work::record_attempt(crate::body_work::Stage::HirVerify, &unit);
+    verify_function_impl_with(
+        bundle,
+        def_index,
+        closures,
+        VerifyFnOptions {
+            foreign_allowed: false,
+            ordinary_auto: true,
+            age_eq: false,
+            elem_view_owned: false,
+            allow_methods: true,
+        },
+    )
+}
+
+/// Phase 3 (`SP3-A`, `PLAN-1312`): single-function verifier for AGE dynamic /
+/// package Auto helpers (`age_eq = true`, configurable `elem_view_owned`).
+pub fn verify_auto_language_age_function(
+    bundle: &hir::Bundle,
+    def_index: usize,
+    closures: Option<&ClosuresVerifyContext>,
+    elem_view_owned: bool,
+) -> Result<CheckedFunction, Vec<Diagnostic>> {
+    check_closures_domain_for_fn(bundle, "auto-language-age")?;
+    let unit = unit_name_for_def(bundle, def_index);
+    crate::body_work::record_attempt(crate::body_work::Stage::HirVerify, &unit);
+    verify_function_impl_with(
+        bundle,
+        def_index,
+        closures,
+        VerifyFnOptions {
+            foreign_allowed: false,
+            ordinary_auto: true,
+            age_eq: true,
+            elem_view_owned,
+            allow_methods: true,
+        },
+    )
+}
+
+/// Phase 3 (`SP3-A`, `PLAN-1312`): single-function verifier for Ordinary Auto
+/// modules carrying admitted foreign declarations (`py`/FFI lanes).
+pub fn verify_foreign_auto_language_function(
+    bundle: &hir::Bundle,
+    def_index: usize,
+    environment: &ace_foreign_contract::manual::AdmittedForeign,
+    closures: Option<&ClosuresVerifyContext>,
+) -> Result<CheckedFunction, Vec<Diagnostic>> {
+    check_closures_domain_for_fn(bundle, "foreign auto-language")?;
+    check_foreign_declarations(bundle, environment)?;
+    let unit = unit_name_for_def(bundle, def_index);
+    crate::body_work::record_attempt(crate::body_work::Stage::HirVerify, &unit);
+    verify_function_impl_with(
+        bundle,
+        def_index,
+        closures,
+        VerifyFnOptions {
+            foreign_allowed: true,
+            ordinary_auto: true,
+            age_eq: false,
+            elem_view_owned: false,
+            allow_methods: true,
+        },
+    )
+}
+
+#[derive(Clone, Copy, Debug)]
+struct VerifyFnOptions {
+    foreign_allowed: bool,
+    ordinary_auto: bool,
+    age_eq: bool,
+    elem_view_owned: bool,
+    allow_methods: bool,
+}
+
+fn check_closures_domain_for_fn(
+    bundle: &hir::Bundle,
+    lane: &str,
+) -> Result<(), Vec<Diagnostic>> {
     if bundle.domain != HirDomain::Closures {
         return Err(vec![Diagnostic::new(
             Stage::Verify,
             "verify.domain",
             format!(
-                "closures single-function verification requires the closures domain, not `{}`",
+                "{lane} single-function verification requires the closures domain, not `{}`",
                 bundle.domain.as_str()
             ),
             Span { start: 0, end: 0 },
         )]);
     }
-    let unit = bundle
+    Ok(())
+}
+
+fn unit_name_for_def(bundle: &hir::Bundle, def_index: usize) -> String {
+    bundle
         .modules
         .first()
         .and_then(|m| m.defs.get(def_index))
         .map(|d| d.id_text.clone())
-        .unwrap_or_default();
-    crate::body_work::record_attempt(crate::body_work::Stage::HirVerify, &unit);
-    verify_function_impl(bundle, def_index, Some(ctx), false)
+        .unwrap_or_default()
 }
 
 fn verify_function_impl(
@@ -407,6 +508,26 @@ fn verify_function_impl(
     def_index: usize,
     closures: Option<&ClosuresVerifyContext>,
     foreign_allowed: bool,
+) -> Result<CheckedFunction, Vec<Diagnostic>> {
+    verify_function_impl_with(
+        bundle,
+        def_index,
+        closures,
+        VerifyFnOptions {
+            foreign_allowed,
+            ordinary_auto: false,
+            age_eq: false,
+            elem_view_owned: false,
+            allow_methods: false,
+        },
+    )
+}
+
+fn verify_function_impl_with(
+    bundle: &hir::Bundle,
+    def_index: usize,
+    closures: Option<&ClosuresVerifyContext>,
+    opts: VerifyFnOptions,
 ) -> Result<CheckedFunction, Vec<Diagnostic>> {
     if bundle.modules.len() != 1 {
         return Err(vec![Diagnostic::new(
@@ -421,13 +542,12 @@ fn verify_function_impl(
     }
     let m = &bundle.modules[0];
     let mut v = Verifier {
-        elem_view_owned: false,
-        foreign_allowed,
+        elem_view_owned: opts.elem_view_owned,
+        foreign_allowed: opts.foreign_allowed,
         diags: Vec::new(),
         closures_ctx: closures.map(|c| c.view()),
         domain: bundle.domain,
-
-        age_eq: false,
+        age_eq: opts.age_eq,
     };
     // Context construction mirrors `check_module`: type bounds first, then
     // the text-kind isolation gate, the type map, and the signature table
@@ -512,7 +632,9 @@ fn verify_function_impl(
         hir::DefKind::Function { name, body, .. } => (*body, name.clone()),
         // PLAN-902: record-domain methods verify per body like functions
         // (receiver = signature params[0]); other domains keep the gate.
-        hir::DefKind::Method { name, body, .. } if bundle.domain == HirDomain::Record => {
+        hir::DefKind::Method { name, body, .. }
+            if bundle.domain == HirDomain::Record || opts.allow_methods =>
+        {
             (*body, name.clone())
         }
         hir::DefKind::Method { .. } => {
@@ -572,16 +694,37 @@ fn verify_function_impl(
         // Collections rules (view-escape / pattern-scrutinee / discarded
         // eval) and, for the closures domain, the borrow-closure non-escape
         // discipline this dispatch owns (`check_closure_borrow_rules`).
-        v.check_collections_rules(m, Some(body_id), false);
+        v.check_collections_rules(m, Some(body_id), opts.ordinary_auto);
     }
-    // PLAN-912 §5.2: the closures cross-body obligations against the
-    // resident registry, and the verifier-computed closure facts.
+    // PLAN-912 §5.2 & PLAN-1312 (`I-2`): closures cross-body obligations
+    // against the resident registry, rejecting closure-creating/capturing
+    // bodies when `closures` is `None`.
     let mut closure_facts = None;
-    if let Some(ctx) = closures {
-        if v.diags.is_empty() {
+    if v.diags.is_empty() {
+        if let Some(ctx) = closures {
             closure_facts = v
                 .check_closures_function_rules(m, def, body, ctx)
                 .map(Box::new);
+        } else if opts.ordinary_auto {
+            let has_create_closure = body
+                .exprs
+                .iter()
+                .any(|e| matches!(e.kind, hir::ExprKind::CreateClosure { .. }));
+            let has_capture_local = body
+                .locals
+                .iter()
+                .any(|l| l.role == hir::LocalRole::Capture);
+            if has_create_closure || has_capture_local {
+                v.error(
+                    "verify.closure-context",
+                    format!(
+                        "function `{name}` creates or captures a closure and requires a checked `ClosuresVerifyContext`"
+                    ),
+                    def.span,
+                );
+            } else {
+                closure_facts = Some(Box::new(ClosureBodyFacts::default()));
+            }
         }
     }
     if v.diags.is_empty() {
@@ -633,7 +776,11 @@ fn verify_function_impl(
             domain: bundle.domain,
             intrinsics,
             resource_plan: None,
-            foreign_rows: None,
+            foreign_rows: if opts.foreign_allowed {
+                Some(crate::foreign_resources::body_foreign_plan(m, body))
+            } else {
+                None
+            },
             excl_adds: std::collections::BTreeSet::new(),
             body_digest: crate::collections_facts::body_content_digest(body),
             coll_facts: if matches!(bundle.domain, HirDomain::Collections | HirDomain::Closures) {
@@ -9058,5 +9205,105 @@ pub fn verify_host_console(bundle: hir::Bundle) -> Result<CheckedModule, Vec<Dia
         Ok(checked)
     } else {
         Err(diags)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_language_function_verifies_free_fn_and_method_without_closures_ctx() {
+        let src = r#"
+enum Maybe {
+    None
+    Some(int)
+}
+
+type Counter {
+    val int
+}
+
+ext Counter {
+    fn add(n int) int {
+        return .val + n
+    }
+}
+
+fn helper(c Counter, x int) int {
+    let m = Maybe.Some(x)
+    is m {
+        Maybe.Some(v) -> return c.add(v)
+        Maybe.None -> return 0
+    }
+}
+
+fn main() int {
+    let c = Counter(5)
+    return helper(c, 37)
+}
+"#;
+        let caps = ["ac.source.language.av/v1".to_string()];
+        let compiled =
+            crate::source::compile_language_source(src, "app.at", &caps).expect("compile auto");
+        let bundle = compiled.checked.bundle();
+        let m = &bundle.modules[0];
+
+        let helper_idx = m
+            .defs
+            .iter()
+            .position(|d| d.id_text == "d_helper")
+            .expect("d_helper");
+        let helper_cf =
+            verify_auto_language_function(bundle, helper_idx, None).expect("verify d_helper");
+        assert!(helper_cf.closure_facts().is_some());
+        assert!(helper_cf.coll_facts().is_some());
+
+        let method_idx = m
+            .defs
+            .iter()
+            .position(|d| matches!(d.kind, hir::DefKind::Method { .. }))
+            .expect("Counter::add method");
+        let method_cf =
+            verify_auto_language_function(bundle, method_idx, None).expect("verify method");
+        assert!(method_cf.closure_facts().is_some());
+
+        // Same functions under AGE verification entry also pass cleanly.
+        let age_cf = verify_auto_language_age_function(bundle, helper_idx, None, true)
+            .expect("verify age helper");
+        assert!(age_cf.coll_facts().is_some());
+    }
+
+    #[test]
+    fn auto_language_function_rejects_closures_when_ctx_is_none_and_accepts_with_ctx() {
+        let src = r#"
+fn main() int {
+    let base = 40
+    var inc = (x int) => { return x + base }
+    return inc(2)
+}
+"#;
+        let caps = ["ac.source.language.av/v1".to_string()];
+        let compiled =
+            crate::source::compile_language_source(src, "closures.at", &caps).expect("compile");
+        let bundle = compiled.checked.bundle();
+        let m = &bundle.modules[0];
+        let main_idx = m
+            .defs
+            .iter()
+            .position(|d| d.id_text == "d_main")
+            .expect("d_main");
+
+        let diags = verify_auto_language_function(bundle, main_idx, None)
+            .expect_err("closure body without ctx must reject");
+        assert!(
+            diags.iter().any(|d| d.code == "verify.closure-context"),
+            "expected verify.closure-context, got {diags:?}"
+        );
+
+        let ctx = ClosuresVerifyContext::from_checked(&compiled.checked).expect("build ctx");
+        let ok = verify_auto_language_function(bundle, main_idx, Some(&ctx))
+            .expect("closure body with ctx must pass");
+        assert!(!ok.closure_facts().expect("facts").sites.is_empty());
     }
 }

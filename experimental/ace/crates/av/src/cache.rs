@@ -2226,3 +2226,109 @@ pub type Counters = BTreeMap<String, u64>;
 pub fn open_store(root: &Path) -> Result<ManagedStore, CacheError> {
     Ok(ManagedStore::open(root)?)
 }
+
+#[cfg(test)]
+mod plan1312_tests {
+    use crate::closures_session::ClosuresUpdateSession;
+    use ace_av_core::abc::encode_abc;
+    use ace_av_core::abc_verify::verify_abc_bytes;
+    use ace_av_core::av::{execute, CancelFlag, ExecLimits};
+    use ace_av_core::contract::{ExecOutcome, Value};
+    use ace_av_core::mir_verify::verify_mir;
+    use ace_core::hir;
+    use ace_core::source::compile_language_source;
+    use ace_core::verify::{verify_auto_language_function, ClosuresVerifyContext};
+    use ace_lowering::{lower_checked_auto_language, lower_function_auto_unit_checked};
+
+    #[test]
+    fn sp3a_ge_eq_unit_pipeline_matches_whole_module_av_execution() {
+        let src = r#"
+enum Maybe {
+    None
+    Some(int)
+}
+
+type Counter {
+    val int
+}
+
+ext Counter {
+    fn bump(delta int) int {
+        return .val + delta
+    }
+}
+
+fn helper(c Counter, xs List<int>) int {
+    let m = Maybe.Some(c.bump(xs.get(0)))
+    is m {
+        Maybe.Some(v) -> return v + 1
+        Maybe.None -> return 0
+    }
+}
+
+fn main() int {
+    let xs = List<int>.new()
+    xs.push(5)
+    let c = Counter(10)
+    let base = helper(c, xs)
+    var add = (n int) => { return n + base }
+    return add(26)
+}
+"#;
+        let caps = ["ac.source.language.av/v1".to_string()];
+        let compiled = compile_language_source(src, "ge_eq.at", &caps).expect("compile");
+        let bundle = compiled.checked.bundle();
+
+        // Whole-module reference result.
+        let whole_mir =
+            lower_checked_auto_language(&compiled.checked, "main", 1).expect("whole lower");
+        verify_mir(&whole_mir).expect("whole verify_mir");
+        let whole_bytes = encode_abc(&whole_mir).expect("whole encode").to_flat();
+        let loaded = verify_abc_bytes(&whole_bytes, &whole_mir.owner).expect("whole admit");
+        let (whole_outcome, _trace) = execute(&loaded, &ExecLimits::default(), &CancelFlag::new(false));
+        let whole_val = match whole_outcome {
+            ExecOutcome::Success {
+                value: Value::I32(v),
+                ..
+            } => v,
+            other => panic!("unexpected whole-module AV outcome: {other:?}"),
+        };
+        assert_eq!(whole_val, 42);
+
+        // Single-function incremental verify + lower + session link + execute.
+        let module = &bundle.modules[0];
+        let ctx = ClosuresVerifyContext::from_checked(&compiled.checked).expect("ctx");
+        let mut units = Vec::new();
+        for (di, def) in module.defs.iter().enumerate() {
+            let has_closure = match &def.kind {
+                hir::DefKind::Function { body, .. } | hir::DefKind::Method { body, .. } => {
+                    let b = &module.bodies[body.0 as usize];
+                    b.exprs
+                        .iter()
+                        .any(|e| matches!(e.kind, hir::ExprKind::CreateClosure { .. }))
+                        || b.locals.iter().any(|l| l.role == hir::LocalRole::Capture)
+                }
+                _ => continue,
+            };
+            let cred = verify_auto_language_function(
+                bundle,
+                di,
+                if has_closure { Some(&ctx) } else { None },
+            )
+            .expect("verify auto unit");
+            let mir = lower_function_auto_unit_checked(bundle, &cred, &[], 1)
+                .expect("lower auto unit");
+            let unit_name = mir.funcs[0].name.clone();
+            units.push((unit_name, mir));
+        }
+
+        let submitted: Vec<(&str, ace_av_core::mir::MirModule)> =
+            units.iter().map(|(n, m)| (n.as_str(), m.clone())).collect();
+        let mut session = ClosuresUpdateSession::new(None, "d_main");
+        let outcome = session
+            .apply_revision(&submitted)
+            .expect("apply single-fn units");
+        assert!(outcome.gate.pass(), "gate: {:?}", outcome.gate);
+        assert_eq!(outcome.value, Some(whole_val));
+    }
+}

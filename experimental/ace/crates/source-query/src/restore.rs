@@ -157,6 +157,7 @@ pub fn restore_bind(
                 objects: Vec::new(),
                             extern_handles: Vec::new(),
                             sched_tasks: Vec::new(),
+                            task_messages: Vec::new(),
                             age_future: false,
             },
             Vec::new(),

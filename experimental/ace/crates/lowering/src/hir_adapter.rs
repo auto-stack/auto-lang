@@ -1083,6 +1083,76 @@ pub fn lower_function_closures_unit_checked(
     capabilities: &[String],
     source_snapshot: u64,
 ) -> Result<MirModule, AdapterError> {
+    let checked = validate_checked_unit(bundle, credential, false)?;
+    lower_function_closures_unit_with(
+        bundle,
+        credential.def_id_text(),
+        capabilities,
+        source_snapshot,
+        &checked,
+        false,
+    )
+}
+
+/// Phase 3 (`SP3-A`, `PLAN-1312`): lower ONE checked Ordinary Auto unit
+/// (free function or record/enum method) using a verifier-minted credential
+/// (`verify_auto_language_function` / `verify_foreign_auto_language_function`).
+pub fn lower_function_auto_unit_checked(
+    bundle: &hir::Bundle,
+    credential: &ace_core::verify::CheckedFunction,
+    capabilities: &[String],
+    source_snapshot: u64,
+) -> Result<MirModule, AdapterError> {
+    let checked = validate_checked_unit(bundle, credential, true)?;
+    lower_function_closures_unit_with(
+        bundle,
+        credential.def_id_text(),
+        capabilities,
+        source_snapshot,
+        &checked,
+        true,
+    )
+}
+
+/// Phase 3 (`SP3-A`, `PLAN-1312`): lower ONE checked AGE Auto/package unit
+/// using a verifier-minted credential (`verify_auto_language_age_function`).
+/// Applies the `av.dynamic/1` envelope matching [`lower_checked_age_package`].
+pub fn lower_function_age_unit_checked(
+    bundle: &hir::Bundle,
+    credential: &ace_core::verify::CheckedFunction,
+    capabilities: &[String],
+    source_snapshot: u64,
+) -> Result<MirModule, AdapterError> {
+    let mut out = lower_function_auto_unit_checked(bundle, credential, capabilities, source_snapshot)?;
+    out.owner.schema = ace_av_core::contract::MIR_DYNAMIC_SCHEMA.to_string();
+    out.profile = ace_av_core::contract::AV_DYNAMIC_PROFILE.to_string();
+    if !out
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::SHARED_COLLECTION_ARGS_CAPABILITY)
+    {
+        out.capabilities
+            .push(ace_av_core::contract::SHARED_COLLECTION_ARGS_CAPABILITY.into());
+    }
+    if !out
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY)
+        && !out.capabilities.iter().any(|c| c == AGE_ELEM_VIEW_CAPABILITY)
+    {
+        out.capabilities.push(AGE_ELEM_VIEW_CAPABILITY.into());
+    }
+    for function in &mut out.funcs {
+        function.owner.schema.clone_from(&out.owner.schema);
+    }
+    Ok(out)
+}
+
+fn validate_checked_unit<'a>(
+    bundle: &'a hir::Bundle,
+    credential: &'a ace_core::verify::CheckedFunction,
+    allow_methods: bool,
+) -> Result<CheckedClosureFacts<'a>, AdapterError> {
     if credential.domain() != hir::HirDomain::Closures {
         return Err(AdapterError::uns(
             "lower.domain",
@@ -1096,7 +1166,7 @@ pub fn lower_function_closures_unit_checked(
         return Err(AdapterError::inv(
             "lower.closure-facts",
             format!(
-                "credential for `{}` carries no closure facts; only `verify_closures_function` mints a lowerable closures credential",
+                "credential for `{}` carries no closure facts; use a closures/auto single-function verifier credential",
                 credential.def_id_text()
             ),
         ));
@@ -1114,9 +1184,6 @@ pub fn lower_function_closures_unit_checked(
             ),
         ));
     }
-    // The document's target body must BE the credential's body (span-free
-    // content digest) — a same-owner different-body document cannot borrow
-    // another body's facts (PLAN-904 V-13 rule carried to lowering).
     let target = module
         .defs
         .iter()
@@ -1127,7 +1194,12 @@ pub fn lower_function_closures_unit_checked(
                 format!("no function named `{}` in module", credential.def_id_text()),
             )
         })?;
-    if let hir::DefKind::Function { body, .. } = &target.kind {
+    let body_opt = match &target.kind {
+        hir::DefKind::Function { body, .. } => Some(*body),
+        hir::DefKind::Method { body, .. } if allow_methods => Some(*body),
+        _ => None,
+    };
+    if let Some(body) = body_opt {
         let doc_body = module.bodies.get(body.0 as usize).ok_or_else(|| {
             AdapterError::inv("lower.body-ref", format!("body {} out of range", body.0))
         })?;
@@ -1141,18 +1213,10 @@ pub fn lower_function_closures_unit_checked(
             ));
         }
     }
-    let checked = CheckedClosureFacts {
+    Ok(CheckedClosureFacts {
         facts,
         target: credential.def_id_text().to_string(),
-    };
-    lower_function_closures_unit_with(
-        bundle,
-        credential.def_id_text(),
-        capabilities,
-        source_snapshot,
-        &checked,
-        false,
-    )
+    })
 }
 
 /// One environment field as lowering consumes it (PLAN-912): HIR type, body
@@ -1372,6 +1436,19 @@ fn lower_function_closures_unit_with(
     };
     let mut out = MirModule::closures_unit(owner);
     out.capabilities = capabilities.to_vec();
+    if language
+        && module
+            .types
+            .iter()
+            .any(|t| matches!(t.kind, hir::TypeKind::Dyn | hir::TypeKind::Nil))
+        && !out
+            .capabilities
+            .iter()
+            .any(|c| c == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY)
+    {
+        out.capabilities
+            .push(ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.to_owned());
+    }
 
     // PLAN-1163 (T-03): the ordinary-language bundle declares its
     // externals (print/… intrinsics) as module defs. The unit lowering
@@ -1384,7 +1461,7 @@ fn lower_function_closures_unit_with(
             hir::DefKind::Function { .. } | hir::DefKind::Intrinsic { .. } => {}
             // PLAN-1170 (T-04): record language are ordinary units on the
             // language lane (the whole-module path's PLAN-1080 rule).
-            hir::DefKind::Method { .. } if language => {}
+            hir::DefKind::Method { .. } | hir::DefKind::Foreign { .. } if language => {}
             _ => {
                 return Err(AdapterError::uns(
                     "lower.function-kind",
@@ -1476,10 +1553,37 @@ fn lower_function_closures_unit_with(
             // (`StrFind`/`StrTrim`/… — the whole-module path's rule); no
             // CalleeRef, no host declaration. The frozen callers
             // (`language = false`) keep the named host-table rejection.
-            hir::DefKind::Intrinsic { symbol, ty, .. } => {
-                let text_scan =
-                    language && ace_core::source::adapter::text_scan_signature(symbol).is_some();
-                if !text_scan {
+            hir::DefKind::Foreign { .. } if language => {}
+            hir::DefKind::Intrinsic { symbol, effect, ty } => {
+                if let Some(_) = language
+                    .then(|| ace_core::source::adapter::text_scan_signature(symbol))
+                    .flatten()
+                {
+                    let cap = if matches!(symbol.as_str(), "__ace_text_upper" | "__ace_text_lower") {
+                        ace_av_core::contract::TEXT_CASE_CAPABILITY
+                    } else {
+                        ace_av_core::contract::TEXT_SCAN_CAPABILITY
+                    };
+                    if !out.capabilities.iter().any(|value| value == cap) {
+                        out.capabilities.push(cap.into());
+                    }
+                } else if language && ace_core::py_ops::is_py_lane_intrinsic(symbol) {
+                } else if language
+                    && (symbol.starts_with("module.global.")
+                        || matches!(symbol.as_str(), "hir.test.mark_a" | "hir.test.mark_b"))
+                {
+                    let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
+                    let idx = out.intern_import(MirImport {
+                        symbol: symbol.clone(),
+                        effect: match effect {
+                            hir::Effect::Observable => Effect::Observable,
+                            hir::Effect::Pure => Effect::Pure,
+                        },
+                        sig,
+                        env: None,
+                    });
+                    def_map.insert(def_index, CalleeRef::Import(idx));
+                } else {
                     closures_unit_declare_intrinsic(module, def_index, *ty, symbol, &mut out)?;
                 }
             }
@@ -1491,7 +1595,7 @@ fn lower_function_closures_unit_with(
             }
         }
     }
-    let function = lower_function_with(
+    let function = lower_function_with_emission(
         module,
         &mut out,
         di as u32,
@@ -1504,6 +1608,9 @@ fn lower_function_closures_unit_with(
         true,
         &BTreeMap::new(),
         facts,
+        None,
+        language,
+        false,
     )?;
     out.funcs.push(function);
     out.entry = 0;

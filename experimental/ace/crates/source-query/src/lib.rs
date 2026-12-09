@@ -40,6 +40,7 @@ pub mod catalog;
 pub mod consumer;
 pub mod facts;
 pub mod frontend;
+pub mod full_facts;
 pub mod host;
 pub mod ident;
 pub mod instance_host;
@@ -72,6 +73,13 @@ pub use consumer::{
 pub use facts::{
     BindingFact, FactsError, FnSigFacts, InferBodyFacts, NegativeDep, NodeFact, PortableDiag,
     PortableTy,
+};
+pub use full_facts::{
+    decode_full_page, encode_full_page, full_owner_logical, produce_full_body_facts,
+    produce_full_fn_sig, store_full_key, FullBindingFact, FullBodyFacts, FullFnSigFacts,
+    FullNodeFact, FullQueryKey, FullReceiver, ManagedFullSink, FULL_BODY_DOMAIN, FULL_KEY_DOMAIN,
+    FULL_LOGICAL_DOMAIN, FULL_PAGE_CODEC_VERSION, FULL_PAGE_MAGIC, FULL_SIG_DOMAIN, FULL_SQ_ALGO,
+    FULL_SQ_LAYER, FULL_SQ_PRODUCER, FULL_SQ_PROFILE, FULL_SQ_ROOT_KIND, FULL_SQ_SCHEMA,
 };
 pub use host::{
     Candidate, CommitError, CurrentRecord, FlightError, MemorySink, PageSink, QueryHost, QueryView,
