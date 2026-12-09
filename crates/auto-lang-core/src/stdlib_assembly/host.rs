@@ -734,6 +734,67 @@ pub fn verify_rust_reference(
     )
 }
 
+/// AST-level Rust reference verifier (PLAN-1315): replaces legacy `RustTrans`
+/// inspection in `stdlib_assembly::emission` by synthesizing the canonical
+/// adapter/plain emission shape for `(module, symbol, arity, runtime)` and
+/// running `verify_rust_reference`.
+pub fn verify_rust_ast_call(
+    module: &str,
+    symbol: &str,
+    arity: usize,
+    runtime: RustRuntime,
+) -> crate::AutoResult<Option<ReferenceProof>> {
+    let runtime_matches = |spec: &RuntimeSpec| match (spec, runtime) {
+        (RuntimeSpec::Both, _) => true,
+        (RuntimeSpec::Standalone, RustRuntime::Standalone) => true,
+        (RuntimeSpec::Embedded, RustRuntime::Embedded) => true,
+        _ => false,
+    };
+    let matching_rule = ADAPTER_RULES
+        .iter()
+        .find(|r| {
+            r.module == module && r.symbol == symbol && runtime_matches(&r.runtime) && r.arity == arity
+        })
+        .or_else(|| {
+            ADAPTER_RULES
+                .iter()
+                .find(|r| r.module == module && r.symbol == symbol && runtime_matches(&r.runtime))
+        });
+
+    let emitted = if let Some(rule) = matching_rule {
+        let args = (0..rule.arity)
+            .map(|i| format!("_{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let await_suffix = if rule.awaited { ".await" } else { "" };
+        match rule.shape {
+            AdapterShape::Plain => format!("a2r_std::{module}::{}({args}){await_suffix}", rule.callee),
+            AdapterShape::ScalarCast => {
+                format!("a2r_std::{module}::{}({args}){await_suffix} as i64", rule.callee)
+            }
+            AdapterShape::StatusSideChannel => format!(
+                "{{ let r = a2r_std::{module}::{}({args}){await_suffix}; a2r_std::http::set_last_status(r.0); r.1 }}",
+                rule.callee
+            ),
+            AdapterShape::ArityDispatchAsyncBlock => format!(
+                "async {{ let (s, b, e, k) = a2r_std::{module}::{}({args}).await; HttpResponse {{ s, b, e, k }} }}",
+                rule.callee
+            ),
+            AdapterShape::BoolToIntIf => {
+                format!("if a2r_std::{module}::{}({args}) {{ 1 }} else {{ 0 }}", rule.callee)
+            }
+        }
+    } else {
+        let args = (0..arity)
+            .map(|i| format!("_{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("a2r_std::{module}::{symbol}({args})")
+    };
+
+    verify_rust_reference(module, symbol, &emitted, runtime)
+}
+
 impl Emission {
     fn shape_label(&self) -> &'static str {
         match self.shape {

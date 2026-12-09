@@ -103,7 +103,7 @@ pub fn transpile_back_module_to_rs_with_proofs(
     let handle = std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
         .spawn(move || -> Result<(String, Vec<auto_lang_core::stdlib_assembly::reference::ReferenceProof>), String> {
-            let (mut sink, references) = auto_lang_core::trans::rust::transpile_rust_full_with_options(
+            let (mut sink, references) = crate::rust_backend::transpile_rust_full_with_options(
                 AutoStr::from(module.as_str()),
                 &content,
                 None,

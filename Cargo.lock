@@ -1089,13 +1089,17 @@ dependencies = [
 name = "auto-generation-core"
 version = "0.1.0"
 dependencies = [
+ "auto-bindgen",
  "auto-lang-core",
  "auto-project-model",
  "auto-val",
+ "lazy_static",
+ "miette",
  "regex",
  "semver",
  "serde_json",
  "sha2",
+ "syn 2.0.119",
  "tempfile",
  "toml 0.8.23",
 ]

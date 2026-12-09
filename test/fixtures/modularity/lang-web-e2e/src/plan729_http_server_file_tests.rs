@@ -7,7 +7,7 @@
 //! - e2e wire/生命周期矩阵在 `http_e2e_plan729_*`（`test-http-e2e` 串行档，
 //!   T-06/T-07 增补）。
 
-use auto_lang::trans::rust::transpile_rust_with_source_dir;
+use auto_generation_core::rust_backend::transpile_rust_with_source_dir;
 use std::fs::read_to_string;
 use std::path::PathBuf;
 
@@ -68,7 +68,7 @@ fn main() {
     let b = http.file_response("root", "y.bin", "{\"etag\":\"\\\"e\\\"\"}")
 }
 "#;
-    let mut rcode = auto_lang::trans::rust::transpile_rust("plan729_probe", src).expect("transpile");
+    let mut rcode = auto_generation_core::rust_backend::transpile_rust("plan729_probe", src).expect("transpile");
     let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
     assert!(rs.contains("a2r_std::http::file_response("), "{rs}");
     // options 字面量字节保真（含转义引号）。
@@ -92,7 +92,7 @@ fn main() {
 }
 "#;
     let mut rcode =
-        auto_lang::trans::rust::transpile_rust("plan729_async_probe", src).expect("transpile");
+        auto_generation_core::rust_backend::transpile_rust("plan729_async_probe", src).expect("transpile");
     let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
     assert!(
         rs.contains("a2r_std::http::file_response("),
@@ -116,7 +116,7 @@ fn main() {
     let f = helper("a")
 }
 "#;
-    let mut rcode = auto_lang::trans::rust::transpile_rust("plan729_type_map", src).expect("transpile");
+    let mut rcode = auto_generation_core::rust_backend::transpile_rust("plan729_type_map", src).expect("transpile");
     let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
     assert!(
         rs.contains("-> a2r_std::http::FileResponse"),

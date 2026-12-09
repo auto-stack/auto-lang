@@ -6,9 +6,13 @@ license = "MIT"
 
 [dependencies]
 auto-lang-core = { path = "../auto-lang-core" }
+auto-bindgen = { path = "../auto-bindgen" }
 auto-project-model = { path = "../auto-project-model" }
 auto-val = { path = "../auto-val" }
+lazy_static = "1.4"
+miette = { workspace = true }
 sha2 = "0.10"
+syn = { version = "2", features = ["full", "parsing", "printing", "visit"] }
 toml = "0.8"
 semver = "1"
 regex = "1"

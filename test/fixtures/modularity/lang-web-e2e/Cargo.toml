@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 auto-lang = { path = "../../../../../auto-lang/crates/auto-lang" }
+auto-generation-core = { path = "../../../../../auto-lang/crates/auto-generation-core" }
 a2r-std = { path = "../../../../../auto-lang/crates/a2r-std" }
 auto-lang-core = { path = "../../../../../auto-lang/crates/auto-lang-core" }
 auto-val = { path = "../../../../../auto-lang/crates/auto-val", features = ["serde"] }
