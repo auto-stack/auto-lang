@@ -7876,6 +7876,65 @@ impl<'a> Engine<'a> {
                     .field_child(content, "label")
                     .map(|l| self.project_expr_sync(l));
                 let mut items = self.collect_view_items(content, texts, text_role);
+                // SP3-C: unwrap `button ident { style: ..., onclick: ... }` parsed as a trailing
+                // CtorNamed expression in `label` position (mirrors `text g { ... }`).
+                let mut unwrapped_ctor: Option<(Ident, Vec<(String, Expr, Span)>)> = None;
+                if let Some(Expr {
+                    kind: ExprKind::CtorNamed { ty, args, fields },
+                    ..
+                }) = &label
+                {
+                    if args.is_empty() && !fields.is_empty() {
+                        let restored = fields
+                            .iter()
+                            .map(|f| (f.name.name.clone(), f.value.clone(), f.span))
+                            .collect();
+                        unwrapped_ctor = Some((ty.clone(), restored));
+                    }
+                }
+                if let Some((ty, fields)) = unwrapped_ctor {
+                    label = Some(Expr {
+                        span: ty.span,
+                        kind: ExprKind::Var(ty),
+                    });
+                    for (key, mut value, field_span) in fields {
+                        let is_event = key.starts_with("on");
+                        let prefix_has_dot = self
+                            .cx
+                            .spelling_by_range(field_span.start as u64, value.span.start as u64)
+                            .trim_end()
+                            .ends_with('.');
+                        if is_event && self.cx.age_face && prefix_has_dot {
+                            if let ExprKind::Call { callee, args } = &value.kind {
+                                let dot = Span {
+                                    start: value.span.start.saturating_sub(1),
+                                    end: value.span.start,
+                                };
+                                value = Expr {
+                                    span: Span {
+                                        start: dot.start,
+                                        end: value.span.end,
+                                    },
+                                    kind: ExprKind::MethodCall {
+                                        recv: Box::new(Expr {
+                                            span: dot,
+                                            kind: ExprKind::Var(Ident { name: "self".into(), span: dot }),
+                                        }),
+                                        name: callee.clone(),
+                                        args: args.clone(),
+                                        instance: None,
+                                    },
+                                };
+                            }
+                        }
+                        items.push(ComponentViewItem::Entry(ComponentViewEntry {
+                            key,
+                            is_event,
+                            value: ComponentEntryValue::Expr(value),
+                            span: field_span,
+                        }));
+                    }
+                }
                 let tag_name = self.cx.spelling(tag);
                 // Media hosts supply their declared arguments. Text editors
                 // supply the document at the explicit oninput placeholder.

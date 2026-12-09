@@ -5,8 +5,8 @@
 use super::{unit_key, PackageDiagnostic, PackageModuleInput};
 use crate::atom_text::{Diagnostic, Stage};
 use crate::source::item_tree::{
-    scan_module_item_tree, ContentHash, ExportKind, LocalSpan, ModuleItemTree, NegativeDep,
-    TopItemSkeleton, UseSkeleton,
+    instantiate_style_template, scan_module_item_tree, ContentHash, ExportKind, LocalSpan,
+    ModuleItemTree, NegativeDep, StyleDefKind, TopItemSkeleton, UseSkeleton,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -664,6 +664,128 @@ impl LazyPackageGraph {
             visited_modules: visited,
         })
     }
+
+    fn find_style_def(
+        &mut self,
+        module: &ModuleId,
+        name: &str,
+        require_pub: bool,
+        mod_visiting: &mut BTreeSet<ModuleId>,
+    ) -> Option<(ModuleId, StyleDefKind)> {
+        if !mod_visiting.insert(module.clone()) {
+            return None;
+        }
+        let tree = match self.ensure_scanned(module) {
+            Ok(t) => t.clone(),
+            Err(_) => {
+                mod_visiting.remove(module);
+                return None;
+            }
+        };
+        for item in tree.items.iter().rev() {
+            if let TopItemSkeleton::Style(st) = item {
+                if st.name == name {
+                    mod_visiting.remove(module);
+                    if !require_pub || st.is_pub {
+                        return Some((module.clone(), st.def.clone()));
+                    } else {
+                        return None;
+                    }
+                }
+            }
+        }
+        for u in &tree.uses {
+            if require_pub && !u.is_pub {
+                continue;
+            }
+            let Some((target, item_opt)) = self.resolve_use_target(module, u) else {
+                continue;
+            };
+            let orig_name = if let Some(item) = &item_opt {
+                let bound = u.alias.as_deref().unwrap_or(item.as_str());
+                if bound == name {
+                    item.as_str()
+                } else {
+                    continue;
+                }
+            } else if u.symbols.is_empty() {
+                if u.alias.is_some() {
+                    continue;
+                }
+                name
+            } else if let Some(sym) = u.symbols.iter().find(|s| {
+                if u.symbols.len() == 1 {
+                    u.alias.as_deref().unwrap_or(s.as_str()) == name
+                } else {
+                    s.as_str() == name
+                }
+            }) {
+                sym.as_str()
+            } else {
+                continue;
+            };
+            let cross = target != *module;
+            if let Some(found) =
+                self.find_style_def(&target, orig_name, require_pub || cross, mod_visiting)
+            {
+                mod_visiting.remove(module);
+                return Some(found);
+            }
+        }
+        mod_visiting.remove(module);
+        None
+    }
+
+    fn resolve_style_literal_inner(
+        &mut self,
+        from_module: &ModuleId,
+        name: &str,
+        visiting: &mut BTreeSet<(ModuleId, String)>,
+    ) -> Option<String> {
+        if !visiting.insert((from_module.clone(), name.to_string())) {
+            return None;
+        }
+        let (def_mod, def) =
+            self.find_style_def(from_module, name, false, &mut BTreeSet::new())?;
+        match def {
+            StyleDefKind::Literal(lit) => Some(lit),
+            StyleDefKind::Alias(target) => {
+                self.resolve_style_literal_inner(&def_mod, &target, visiting)
+            }
+            StyleDefKind::Call { callee, args_text } => {
+                let (_, callee_def) =
+                    self.find_style_def(&def_mod, &callee, false, &mut BTreeSet::new())?;
+                if let StyleDefKind::Template { params, template } = callee_def {
+                    instantiate_style_template(&params, &template, &args_text)
+                } else {
+                    None
+                }
+            }
+            StyleDefKind::Template { .. } | StyleDefKind::Opaque => None,
+        }
+    }
+
+    /// Lazily resolve a style constant/alias/recipe call visible from `from_module`,
+    /// scanning only `from_module` and transitively referenced `use` targets (`G-DEMAND`).
+    pub fn resolve_style_literal(&mut self, from_module: &ModuleId, name: &str) -> Option<String> {
+        self.resolve_style_literal_inner(from_module, name, &mut BTreeSet::new())
+    }
+
+    /// Resolve all local style declarations in `module` into a `name -> "\"...\""` map.
+    pub fn resolve_module_styles(&mut self, module: &ModuleId) -> BTreeMap<String, String> {
+        let Ok(tree) = self.ensure_scanned(module).cloned() else {
+            return BTreeMap::new();
+        };
+        let mut out = BTreeMap::new();
+        for item in &tree.items {
+            if let TopItemSkeleton::Style(st) = item {
+                if let Some(lit) = self.resolve_style_literal(module, &st.name) {
+                    out.insert(st.name.clone(), lit);
+                }
+            }
+        }
+        out
+    }
 }
 
 trait ModuleInputExt {
@@ -1038,5 +1160,88 @@ mod tests {
         let mspan = bound.locate_module_span(&flat_diag);
         assert_eq!(mspan.module, ModuleId::new("app", "mid"));
         assert_eq!(mspan.span.slice(mid_src), &mid_src[4..8]);
+    }
+
+    #[test]
+    fn sp3c_lazy_package_graph_resolves_styles_across_modules_without_scanning_unrelated() {
+        let stylekit_base = pkg_input(
+            "stylekit",
+            "base",
+            r#"
+pub style base_card = "rounded border"
+pub style badge(cls str = "hover:bg-blue-500") = "px-2 {cls}"
+"#,
+        );
+        let stylekit = pkg_input(
+            "stylekit",
+            "styles",
+            r#"
+use stylekit.base: base_card, badge
+pub style alias_card = base_card
+pub style heading(size: str = "lg", weight str = "bold") = "text-{size} font-{weight}"
+pub style chip = badge
+style secret_style = "hidden"
+"#,
+        );
+        let unused = pkg_input(
+            "app",
+            "unused",
+            "style never_touched = \"bg-red-500\"\nfn broken(\n",
+        );
+        let main = pkg_input(
+            "app",
+            "main",
+            r#"
+use stylekit.styles: alias_card, heading, secret_style
+use stylekit.base: badge
+style card = alias_card
+style hero_title = heading(size: "2xl", weight: "hover:font-bold")
+style hover_pos = badge("hover:bg-sky-500")
+style hover_default = badge()
+style bad_cycle_a = bad_cycle_b
+style bad_cycle_b = bad_cycle_a
+style try_secret = secret_style
+"#,
+        );
+        let mut graph = LazyPackageGraph::new(vec![stylekit_base, stylekit, unused, main]);
+        let main_id = ModuleId::new("app", "main");
+
+        assert_eq!(
+            graph.resolve_style_literal(&main_id, "card").as_deref(),
+            Some("\"rounded border\"")
+        );
+        assert_eq!(
+            graph.resolve_style_literal(&main_id, "hero_title").as_deref(),
+            Some("\"text-2xl font-hover:font-bold\"")
+        );
+        assert_eq!(
+            graph.resolve_style_literal(&main_id, "hover_pos").as_deref(),
+            Some("\"px-2 hover:bg-sky-500\"")
+        );
+        assert_eq!(
+            graph.resolve_style_literal(&main_id, "hover_default").as_deref(),
+            Some("\"px-2 hover:bg-blue-500\"")
+        );
+        assert_eq!(graph.resolve_style_literal(&main_id, "try_secret"), None);
+        assert_eq!(graph.resolve_style_literal(&main_id, "bad_cycle_a"), None);
+
+        let resolved = graph.resolve_module_styles(&main_id);
+        assert_eq!(resolved.get("card").map(String::as_str), Some("\"rounded border\""));
+        assert_eq!(
+            resolved.get("hero_title").map(String::as_str),
+            Some("\"text-2xl font-hover:font-bold\"")
+        );
+        assert_eq!(
+            resolved.get("hover_pos").map(String::as_str),
+            Some("\"px-2 hover:bg-sky-500\"")
+        );
+        assert!(!resolved.contains_key("try_secret"));
+
+        // `app::unused` must remain unscanned (`G-DEMAND`) even though it has syntax errors!
+        assert!(
+            !graph.scanned_modules().contains(&ModuleId::new("app", "unused")),
+            "unrelated module must stay unscanned: {:?}",
+            graph.scanned_modules()
+        );
     }
 }
