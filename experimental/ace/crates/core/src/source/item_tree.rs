@@ -216,11 +216,27 @@ pub struct GlobalSkeleton {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+pub enum StyleDefKind {
+    Literal(String),
+    Alias(String),
+    Template {
+        params: Vec<(String, Option<String>)>,
+        template: String,
+    },
+    Call {
+        callee: String,
+        args_text: String,
+    },
+    Opaque,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StyleSkeleton {
     pub name: String,
     pub is_pub: bool,
     pub span: LocalSpan,
     pub content_hash: ContentHash,
+    pub def: StyleDefKind,
 }
 
 /// One sliced `.Msg[(params)] -> { ... }` (or single-line expression) arm inside `on { ... }`.
@@ -1497,12 +1513,16 @@ pub fn scan_module_item_tree(module_id: &str, source: &str) -> Result<ModuleItem
                     start: start_pos,
                     end: end_pos,
                 };
+                let def = parse_style_def_decl(span.slice(source))
+                    .map(|(_, d)| d)
+                    .unwrap_or(StyleDefKind::Opaque);
                 record_decl(name, name_span);
                 items.push(TopItemSkeleton::Style(StyleSkeleton {
                     name: name.to_string(),
                     is_pub,
                     span,
                     content_hash: normalized_hash(span.slice(source)),
+                    def,
                 }));
             }
             Some("store") => {
@@ -2597,6 +2617,818 @@ pub fn compute_handler_store_closure(
     (keep_by_mod, closure_hash)
 }
 
+fn is_style_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .enumerate()
+            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
+}
+
+fn extract_quoted_style_literal(tail: &str) -> Option<String> {
+    let v = tail.trim();
+    if !v.starts_with('"') {
+        return None;
+    }
+    let bytes = v.as_bytes();
+    let mut i = 1;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let ch = v[i..].chars().next()?;
+        let cur = i;
+        i += ch.len_utf8();
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '"' => {
+                let after = v[cur + 1..].trim_start();
+                if !after.is_empty() && !after.starts_with("//") {
+                    return None;
+                }
+                return Some(v[..=cur].to_string());
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_outside_quotes(text: &str, sep: char) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped {
+            escaped = false;
+            cur.push(ch);
+            continue;
+        }
+        match ch {
+            '\\' if in_quotes => {
+                escaped = true;
+                cur.push(ch);
+            }
+            '"' => {
+                in_quotes = !in_quotes;
+                cur.push(ch);
+            }
+            c if c == sep && !in_quotes => {
+                out.push(std::mem::take(&mut cur));
+            }
+            c => cur.push(c),
+        }
+    }
+    if in_quotes {
+        return None;
+    }
+    out.push(cur);
+    Some(out)
+}
+
+fn strip_line_comment_outside_quotes(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut in_quotes = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if in_quotes {
+            if escaped {
+                escaped = false;
+            } else if ch == b'\\' {
+                escaped = true;
+            } else if ch == b'"' {
+                in_quotes = false;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'"' {
+            in_quotes = true;
+            i += 1;
+            continue;
+        }
+        if ch == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return &text[..i];
+        }
+        i += 1;
+    }
+    text
+}
+
+fn find_matching_paren_outside_quotes(text: &str, open_idx: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if bytes.get(open_idx) != Some(&b'(') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let mut i = open_idx;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_quotes {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_quotes = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_quotes = true,
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn split_once_outside_quotes(text: &str, sep: char) -> Option<(&str, &str)> {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for (idx, ch) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if in_quotes => escaped = true,
+            '"' => in_quotes = !in_quotes,
+            c if c == sep && !in_quotes => {
+                return Some((&text[..idx], &text[idx + ch.len_utf8()..]));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn unquote_style_lit(lit: &str) -> String {
+    let s = lit.trim();
+    s.strip_prefix('"')
+        .and_then(|x| x.strip_suffix('"'))
+        .unwrap_or(s)
+        .to_string()
+}
+
+fn parse_style_arg(raw: &str) -> Option<(Option<String>, String)> {
+    let t = raw.trim();
+    let (key, value) = match split_once_outside_quotes(t, ':') {
+        Some((k_raw, v_raw)) => {
+            let k = k_raw.trim();
+            if !is_style_ident(k) {
+                return None;
+            }
+            (Some(k.to_string()), v_raw.trim())
+        }
+        None => (None, t),
+    };
+    Some((key, unquote_style_lit(&extract_quoted_style_literal(value)?)))
+}
+
+/// Parse a top-level `style` or `pub style` declaration string into `(name, StyleDefKind)`.
+/// Supports literals, identifier aliases, parameterized templates (`p: str = "d"` / `p str = "d"`),
+/// and recipe calls (`callee(args)`).
+pub fn parse_style_def_decl(decl_text: &str) -> Option<(String, StyleDefKind)> {
+    let trimmed = decl_text.trim();
+    let after_pub = trimmed
+        .strip_prefix("pub")
+        .filter(|s| s.starts_with(char::is_whitespace))
+        .map(str::trim_start)
+        .unwrap_or(trimmed);
+    let rest = after_pub.strip_prefix("style")?.trim_start();
+    let (head, rhs) = match rest.find('(') {
+        Some(open) => {
+            // Check whether `=` appears before `(` (meaning `name = callee(args)` instead of template header).
+            if let Some(eq_before) = rest[..open].find('=') {
+                (&rest[..eq_before], &rest[eq_before + 1..])
+            } else {
+                let close = find_matching_paren_outside_quotes(rest, open)?;
+                let after = &rest[close + 1..];
+                let eq_rel = after.find('=')?;
+                let eq = close + 1 + eq_rel;
+                (&rest[..eq], &rest[eq + 1..])
+            }
+        }
+        None => rest.split_once('=')?,
+    };
+    let head = head.trim();
+    if let Some(open) = head.find('(') {
+        let close = head.rfind(')')?;
+        if close + 1 != head.len() {
+            return None;
+        }
+        let name = head[..open].trim();
+        if !is_style_ident(name) {
+            return None;
+        }
+        let template = extract_quoted_style_literal(rhs)?;
+        let mut params = Vec::new();
+        for raw in split_outside_quotes(&head[open + 1..close], ',')? {
+            let part = raw.trim();
+            if part.is_empty() {
+                continue;
+            }
+            let (param_head, default_raw_opt) = match split_once_outside_quotes(part, '=') {
+                Some((h, d)) => (h.trim(), Some(d.trim())),
+                None => (part, None),
+            };
+            let (pname, ty) = match param_head.split_once(':') {
+                Some((n, t)) => (n.trim(), t.trim()),
+                None => {
+                    let (n, t) = param_head.split_once(char::is_whitespace)?;
+                    (n.trim(), t.trim())
+                }
+            };
+            if !is_style_ident(pname) || (ty != "str" && ty != "Str") {
+                return None;
+            }
+            let default = match default_raw_opt {
+                Some(d) => Some(unquote_style_lit(&extract_quoted_style_literal(d)?)),
+                None => None,
+            };
+            params.push((pname.to_string(), default));
+        }
+        return Some((name.to_string(), StyleDefKind::Template { params, template }));
+    }
+
+    let name = head;
+    if !is_style_ident(name) {
+        return None;
+    }
+    if let Some(lit) = extract_quoted_style_literal(rhs) {
+        return Some((name.to_string(), StyleDefKind::Literal(lit)));
+    }
+    let rhs_code = strip_line_comment_outside_quotes(rhs).trim();
+    if rhs_code.is_empty() {
+        return None;
+    }
+    match rhs_code.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        Some(0) => None,
+        Some(i) if rhs_code[i..].starts_with('(') => {
+            let close = find_matching_paren_outside_quotes(rhs_code, i)?;
+            if !rhs_code[close + 1..].trim().is_empty() {
+                return None;
+            }
+            let callee = &rhs_code[..i];
+            if !is_style_ident(callee) {
+                return None;
+            }
+            Some((
+                name.to_string(),
+                StyleDefKind::Call {
+                    callee: callee.to_string(),
+                    args_text: rhs_code[i + 1..close].to_string(),
+                },
+            ))
+        }
+        Some(_) => None,
+        None => Some((name.to_string(), StyleDefKind::Alias(rhs_code.to_string()))),
+    }
+}
+
+/// Instantiate a [`StyleDefKind::Template`] with named/positional/default arguments.
+/// Returns a quoted string literal `"..."` if all template placeholders expand cleanly.
+pub fn instantiate_style_template(
+    params: &[(String, Option<String>)],
+    template: &str,
+    args_text: &str,
+) -> Option<String> {
+    let mut bound: Vec<Option<String>> = vec![None; params.len()];
+    for raw in split_outside_quotes(args_text, ',')? {
+        if raw.trim().is_empty() {
+            continue;
+        }
+        let (key, lit) = parse_style_arg(&raw)?;
+        match key {
+            Some(k) => {
+                let i = params.iter().position(|(n, _)| *n == k)?;
+                bound[i] = Some(lit);
+            }
+            None => {
+                let i = bound.iter().position(|b| b.is_none())?;
+                bound[i] = Some(lit);
+            }
+        }
+    }
+    let mut out = template.to_string();
+    for ((name, default), value) in params.iter().zip(bound) {
+        let value = value.or_else(|| default.clone())?;
+        out = out.replace(&format!("{{{name}}}"), &value);
+    }
+    if out.contains('{') || out.contains('}') {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Resolve local [`TopItemSkeleton::Style`] items from a Tier A tree against `dep_styles`
+/// in declaration order, returning `(resolved_name_and_literal, parametric_local_names)`.
+pub fn resolve_local_styles_from_tree(
+    tree: &ModuleItemTree,
+    dep_styles: &BTreeMap<String, StyleDefKind>,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let mut known: Vec<(String, StyleDefKind)> = Vec::new();
+    let mut resolved: Vec<(String, String)> = Vec::new();
+    let mut parametric_locals: Vec<String> = Vec::new();
+    for item in &tree.items {
+        let TopItemSkeleton::Style(st) = item else {
+            continue;
+        };
+        match &st.def {
+            StyleDefKind::Template { .. } => {
+                known.push((st.name.clone(), st.def.clone()));
+                parametric_locals.push(st.name.clone());
+            }
+            StyleDefKind::Literal(lit) => {
+                known.push((st.name.clone(), st.def.clone()));
+                resolved.push((st.name.clone(), lit.clone()));
+            }
+            StyleDefKind::Alias(target) => {
+                let found = known
+                    .iter()
+                    .rev()
+                    .find(|(k, _)| k == target)
+                    .map(|(_, d)| d)
+                    .or_else(|| dep_styles.get(target))
+                    .cloned();
+                if let Some(StyleDefKind::Literal(lit)) = found {
+                    known.push((st.name.clone(), StyleDefKind::Literal(lit.clone())));
+                    resolved.push((st.name.clone(), lit));
+                }
+            }
+            StyleDefKind::Call { callee, args_text } => {
+                let found = known
+                    .iter()
+                    .rev()
+                    .find(|(k, _)| k == callee)
+                    .map(|(_, d)| d)
+                    .or_else(|| dep_styles.get(callee))
+                    .cloned();
+                if let Some(StyleDefKind::Template { params, template }) = found {
+                    if let Some(lit) = instantiate_style_template(&params, &template, args_text) {
+                        known.push((st.name.clone(), StyleDefKind::Literal(lit.clone())));
+                        resolved.push((st.name.clone(), lit));
+                    }
+                }
+            }
+            StyleDefKind::Opaque => {}
+        }
+    }
+    (resolved, parametric_locals)
+}
+
+/// One parsed field declaration header inside a `model { ... }` slice.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ModelFieldSkeleton {
+    pub name: String,
+    pub ty_text: Option<String>,
+    pub is_empty_list_init: bool,
+    pub is_legacy_list_kw: bool,
+    pub is_bracket_list: bool,
+    pub span: LocalSpan,
+}
+
+/// Extract shallow [`ModelFieldSkeleton`] records inside a `model { ... }` [`BodySlice`].
+pub fn scan_model_field_skeletons(source: &str, model_slice: &BodySlice) -> Vec<ModelFieldSkeleton> {
+    let slice_start = model_slice.span.start.min(source.len());
+    let slice_end = model_slice.span.end.min(source.len());
+    if slice_start >= slice_end {
+        return Vec::new();
+    }
+    let slice = &source[slice_start..slice_end];
+    let inner_rel_start = slice.find('{').map(|i| i + 1).unwrap_or(0);
+    let inner_rel_end = slice.rfind('}').unwrap_or(slice.len());
+    if inner_rel_start >= inner_rel_end {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut offset = slice_start + inner_rel_start;
+    for raw_line in source[slice_start + inner_rel_start..slice_start + inner_rel_end].split_inclusive('\n') {
+        let line_len = raw_line.len();
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("var ") {
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            if let (Some(name), Some(after)) = (parts.next(), parts.next()) {
+                if is_style_ident(name) {
+                    let after = after.trim_start();
+                    let span = LocalSpan {
+                        start: offset,
+                        end: offset + line.len(),
+                    };
+                    if let Some(init_raw) = after.strip_prefix('=') {
+                        let init_code = strip_line_comment_outside_quotes(init_raw).trim();
+                        out.push(ModelFieldSkeleton {
+                            name: name.to_string(),
+                            ty_text: None,
+                            is_empty_list_init: init_code == "[]",
+                            is_legacy_list_kw: false,
+                            is_bracket_list: false,
+                            span,
+                        });
+                    } else if let Some(first) = after.chars().next() {
+                        if first.is_ascii_alphabetic() || first == '[' {
+                            let ty_end = after.find(char::is_whitespace).unwrap_or(after.len());
+                            let ty = &after[..ty_end];
+                            let tail_code = strip_line_comment_outside_quotes(&after[ty_end..]).trim();
+                            let is_empty = tail_code
+                                .strip_prefix('=')
+                                .is_some_and(|rhs| rhs.trim() == "[]");
+                            let is_legacy_list_kw = ty == "list";
+                            let is_bracket_list = ty.starts_with("[]");
+                            out.push(ModelFieldSkeleton {
+                                name: name.to_string(),
+                                ty_text: Some(ty.to_string()),
+                                is_empty_list_init: is_empty,
+                                is_legacy_list_kw,
+                                is_bracket_list,
+                                span,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        offset += line_len;
+    }
+    out
+}
+
+/// Return the sole [`StoreSkeleton`] of a module iff it has `model { ... }` and zero widgets/nodes.
+pub fn extract_pure_store_skeleton(tree: &ModuleItemTree) -> Option<&StoreSkeleton> {
+    let mut stores = tree.items.iter().filter_map(|item| match item {
+        TopItemSkeleton::Store(s) => Some(s),
+        _ => None,
+    });
+    let has_component = tree
+        .items
+        .iter()
+        .any(|item| matches!(item, TopItemSkeleton::Component(_)));
+    if has_component {
+        return None;
+    }
+    let store = stores.next()?;
+    if stores.next().is_some() || store.model.is_none() {
+        return None;
+    }
+    Some(store)
+}
+
+/// Per-module Tier A diagnostic summary of which legacy `ace_source_prep` rewrites still apply.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct ModulePrepAudit {
+    pub is_pure_store: bool,
+    pub has_widget_or_node: bool,
+    pub style_decl_count: usize,
+    pub style_alias_or_call_count: usize,
+    pub untyped_empty_list_fields: Vec<String>,
+    pub legacy_list_kw_fields: Vec<String>,
+    pub bracket_list_fields: Vec<String>,
+    pub fn_empty_list_locals: Vec<(String, LocalSpan)>,
+    pub has_legacy_list_local: bool,
+    pub has_list_str_spelling: bool,
+    pub has_bare_button_label: bool,
+    pub has_view_plain_interp: bool,
+    pub has_vm_native_calls: bool,
+    pub has_storage_calls: bool,
+    pub has_view_fns: bool,
+    pub has_store_handler_control_flow: bool,
+    pub has_useweb: bool,
+}
+
+impl ModulePrepAudit {
+    /// Returns `true` when the module uses clean modern `.at` syntax and needs zero cross-body or legacy rewrites.
+    pub fn is_native_clean(&self) -> bool {
+        self.style_alias_or_call_count == 0
+            && self.untyped_empty_list_fields.is_empty()
+            && self.legacy_list_kw_fields.is_empty()
+            && self.bracket_list_fields.is_empty()
+            && self.fn_empty_list_locals.is_empty()
+            && !self.has_legacy_list_local
+            && !self.has_list_str_spelling
+            && !self.has_bare_button_label
+            && !self.has_view_plain_interp
+            && !self.has_vm_native_calls
+            && !self.has_storage_calls
+            && !self.has_view_fns
+            && !self.has_store_handler_control_flow
+            && !self.has_useweb
+    }
+}
+
+fn contains_token_outside_comments_and_strings(src: &str, needles: &[&str]) -> bool {
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            if let Some(end) = src[i + 2..].find("*/") {
+                i = i + 2 + end + 2;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if b == b'"' || b == b'`' {
+            let q = b;
+            i += 1;
+            let mut esc = false;
+            while i < bytes.len() {
+                let c = bytes[i];
+                i += 1;
+                if esc {
+                    esc = false;
+                } else if c == b'\\' {
+                    esc = true;
+                } else if c == q {
+                    break;
+                }
+            }
+            continue;
+        }
+        let rest = &src[i..];
+        for needle in needles {
+            if rest.starts_with(needle) {
+                return true;
+            }
+        }
+        i += src[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+    }
+    false
+}
+
+fn body_has_bare_button_label(slice: &str) -> bool {
+    for line in slice.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("button ") {
+            if let Some(label) = rest.trim_end().strip_suffix('{').map(str::trim) {
+                if is_style_ident(label) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn body_has_plain_interp(slice: &str) -> bool {
+    if !slice.contains("${") {
+        return false;
+    }
+    let bytes = slice.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            if let Some(end) = slice[i + 2..].find("*/") {
+                i = i + 2 + end + 2;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if b == b'`' {
+            i += 1;
+            let mut esc = false;
+            while i < bytes.len() {
+                let c = bytes[i];
+                i += 1;
+                if esc {
+                    esc = false;
+                } else if c == b'\\' {
+                    esc = true;
+                } else if c == b'`' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if b == b'"' {
+            let prev_is_ident = i > 0
+                && matches!(bytes[i - 1], b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_');
+            i += 1;
+            let mut esc = false;
+            let mut found = false;
+            while i < bytes.len() {
+                let c = bytes[i];
+                if esc {
+                    esc = false;
+                    i += 1;
+                    continue;
+                }
+                if c == b'\\' {
+                    esc = true;
+                    i += 1;
+                    continue;
+                }
+                if c == b'"' {
+                    i += 1;
+                    break;
+                }
+                if c == b'$' && bytes.get(i + 1) == Some(&b'{') && !prev_is_ident {
+                    found = true;
+                }
+                i += 1;
+            }
+            if found {
+                return true;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn scan_untyped_empty_list_locals_in_slice(
+    source: &str,
+    slice: &BodySlice,
+    out: &mut Vec<(String, LocalSpan)>,
+    has_legacy_list_local: &mut bool,
+) {
+    let start = slice.span.start.min(source.len());
+    let end = slice.span.end.min(source.len());
+    if start >= end {
+        return;
+    }
+    let mut offset = start;
+    for raw_line in source[start..end].split_inclusive('\n') {
+        let len = raw_line.len();
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with("//") {
+            if let Some(decl) = trimmed.strip_prefix("var ").or_else(|| trimmed.strip_prefix("let ")) {
+                if let Some((name, val)) = decl.split_once('=') {
+                    let name_t = name.trim();
+                    let val_code = strip_line_comment_outside_quotes(val).trim();
+                    if is_style_ident(name_t) && val_code == "[]" {
+                        out.push((
+                            name_t.to_string(),
+                            LocalSpan {
+                                start: offset,
+                                end: offset + line.len(),
+                            },
+                        ));
+                    } else if val_code == "[]" {
+                        let mut parts = name_t.split_whitespace();
+                        if let (Some(ident), Some(ty)) = (parts.next(), parts.next()) {
+                            if is_style_ident(ident) && ty == "list" && parts.next().is_none() {
+                                *has_legacy_list_local = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        offset += len;
+    }
+}
+
+/// Audit a module's Tier A skeleton and sliced declarations to classify which legacy `ace_source_prep`
+/// passes still apply vs whether the module is already native-clean.
+pub fn audit_module_prep(source: &str, tree: &ModuleItemTree) -> ModulePrepAudit {
+    let mut audit = ModulePrepAudit::default();
+    let pure_store = extract_pure_store_skeleton(tree);
+    audit.is_pure_store = pure_store.is_some();
+
+    for item in &tree.items {
+        match item {
+            TopItemSkeleton::Style(st) => {
+                audit.style_decl_count += 1;
+                if matches!(st.def, StyleDefKind::Alias(_) | StyleDefKind::Call { .. }) {
+                    audit.style_alias_or_call_count += 1;
+                }
+            }
+            TopItemSkeleton::Fn(f) => {
+                if let Some(body) = &f.body {
+                    scan_untyped_empty_list_locals_in_slice(
+                        source,
+                        body,
+                        &mut audit.fn_empty_list_locals,
+                        &mut audit.has_legacy_list_local,
+                    );
+                }
+            }
+            TopItemSkeleton::Store(s) => {
+                if let Some(model) = &s.model {
+                    for f in scan_model_field_skeletons(source, model) {
+                        if f.ty_text.is_none() && f.is_empty_list_init {
+                            audit.untyped_empty_list_fields.push(f.name.clone());
+                        }
+                        if f.is_legacy_list_kw {
+                            audit.legacy_list_kw_fields.push(f.name.clone());
+                        }
+                        if f.is_bracket_list {
+                            audit.bracket_list_fields.push(f.name.clone());
+                        }
+                    }
+                }
+                for h in &s.handlers {
+                    let body = h.body.span.slice(source);
+                    if !audit.has_legacy_list_local
+                        && contains_token_outside_comments_and_strings(body, &["list = []"])
+                    {
+                        audit.has_legacy_list_local = true;
+                    }
+                    if !audit.has_store_handler_control_flow
+                        && contains_token_outside_comments_and_strings(
+                            body,
+                            &["return", "break", "continue", ".pop("],
+                        )
+                    {
+                        audit.has_store_handler_control_flow = true;
+                    }
+                }
+                for helper in &s.helpers {
+                    if let Some(body) = &helper.body {
+                        scan_untyped_empty_list_locals_in_slice(
+                            source,
+                            body,
+                            &mut audit.fn_empty_list_locals,
+                            &mut audit.has_legacy_list_local,
+                        );
+                    }
+                }
+            }
+            TopItemSkeleton::Component(c) => {
+                audit.has_widget_or_node = true;
+                if let Some(model) = &c.model {
+                    for f in scan_model_field_skeletons(source, model) {
+                        if f.ty_text.is_none() && f.is_empty_list_init {
+                            audit.untyped_empty_list_fields.push(f.name.clone());
+                        }
+                        if f.is_legacy_list_kw {
+                            audit.legacy_list_kw_fields.push(f.name.clone());
+                        }
+                        if f.is_bracket_list {
+                            audit.bracket_list_fields.push(f.name.clone());
+                        }
+                    }
+                }
+                for v in c.view.iter().chain(c.named_views.iter().map(|(_, b)| b)) {
+                    let slice = v.span.slice(source);
+                    if !audit.has_bare_button_label && body_has_bare_button_label(slice) {
+                        audit.has_bare_button_label = true;
+                    }
+                    if !audit.has_view_plain_interp && body_has_plain_interp(slice) {
+                        audit.has_view_plain_interp = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    audit.has_list_str_spelling =
+        source.contains("List<str>") && contains_token_outside_comments_and_strings(source, &["List<str>"]);
+    audit.has_vm_native_calls = (source.contains("dialog_open(")
+        || source.contains("dialog_save(")
+        || source.contains("file_basename("))
+        && contains_token_outside_comments_and_strings(
+            source,
+            &["dialog_open(", "dialog_save(", "file_basename("],
+        );
+    audit.has_storage_calls = (source.contains("storage.") || source.contains("Time.now_sec("))
+        && contains_token_outside_comments_and_strings(
+            source,
+            &["storage.get(", "storage.set(", "Time.now_sec("],
+        );
+    audit.has_view_fns =
+        source.contains("view fn ") && contains_token_outside_comments_and_strings(source, &["view fn "]);
+    audit.has_useweb = (source.contains("use.web") || source.contains(".vue\""))
+        && (contains_token_outside_comments_and_strings(source, &["use.web"])
+            || source.lines().any(|l| !l.trim_start().starts_with("//") && l.contains(".vue\"")));
+    audit
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2919,5 +3751,111 @@ ext Str { fn trim_extra() int { return 0 } }
             elapsed_ms < 100,
             "Tier A scan of auto-edit should be < 100ms, took {elapsed_ms}ms"
         );
+    }
+
+    #[test]
+    fn sp3c_style_def_kind_parses_and_resolves_local_and_dep_styles() {
+        let src = r#"
+pub style base = "px-2 py-1" // comment
+style alias_base = base
+style badge(bg: str = "bg-blue-500", text str = "text-white") = "rounded {bg} {text}"
+style chip(cls str = "hover:bg-blue-500") = "px-2 {cls}"
+style info_badge = badge("bg-sky-500")
+style hover_pos_badge = badge("hover:bg-blue-500")
+style hover_named_badge = badge(bg: "hover:bg-sky-500")
+style chip_default = chip()
+style card = dep_recipe(size: "xl")
+"#;
+        let tree = scan_module_item_tree("app::styles", src).unwrap();
+        let mut deps = BTreeMap::new();
+        let (_, dep_def) =
+            parse_style_def_decl(r#"pub style dep_recipe(size: str = "md") = "p-4 text-{size}""#)
+                .unwrap();
+        deps.insert("dep_recipe".to_string(), dep_def);
+
+        let (resolved, parametric) = resolve_local_styles_from_tree(&tree, &deps);
+        assert_eq!(parametric, vec!["badge".to_string(), "chip".to_string()]);
+        assert_eq!(
+            resolved,
+            vec![
+                ("base".to_string(), "\"px-2 py-1\"".to_string()),
+                ("alias_base".to_string(), "\"px-2 py-1\"".to_string()),
+                (
+                    "info_badge".to_string(),
+                    "\"rounded bg-sky-500 text-white\"".to_string()
+                ),
+                (
+                    "hover_pos_badge".to_string(),
+                    "\"rounded hover:bg-blue-500 text-white\"".to_string()
+                ),
+                (
+                    "hover_named_badge".to_string(),
+                    "\"rounded hover:bg-sky-500 text-white\"".to_string()
+                ),
+                (
+                    "chip_default".to_string(),
+                    "\"px-2 hover:bg-blue-500\"".to_string()
+                ),
+                ("card".to_string(), "\"p-4 text-xl\"".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn sp3c_audit_module_prep_distinguishes_clean_vs_legacy_modules() {
+        let clean = r#"
+style card = "rounded p-2"
+widget App {
+    model {
+        var items List<Str> = []
+        var count int = 0
+    }
+    view {
+        text f"Count: ${.count}" { style: card }
+    }
+}
+fn helper() List<Str> {
+    var xs List<Str> = []
+    return xs
+}
+"#;
+        let clean_tree = scan_module_item_tree("app::clean", clean).unwrap();
+        let clean_audit = audit_module_prep(clean, &clean_tree);
+        assert!(clean_audit.is_native_clean(), "{clean_audit:?}");
+        assert!(!clean_audit.is_pure_store);
+        assert!(clean_audit.has_widget_or_node);
+
+        let legacy_store = r#"
+store LegacyStore {
+    model {
+        var rows = []
+        var legacy list = []
+        var tags []str = []
+    }
+    on {
+        .Load -> {
+            var p Str = file_basename("/a/b.txt")
+            if p == "" { return }
+        }
+    }
+}
+"#;
+        let store_tree = scan_module_item_tree("app::legacy", legacy_store).unwrap();
+        let store_audit = audit_module_prep(legacy_store, &store_tree);
+        assert!(store_audit.is_pure_store);
+        assert!(extract_pure_store_skeleton(&store_tree).is_some());
+        assert!(!store_audit.is_native_clean());
+        assert_eq!(store_audit.untyped_empty_list_fields, vec!["rows".to_string()]);
+        assert_eq!(store_audit.legacy_list_kw_fields, vec!["legacy".to_string()]);
+        assert_eq!(store_audit.bracket_list_fields, vec!["tags".to_string()]);
+        assert!(store_audit.has_vm_native_calls);
+        assert!(store_audit.has_store_handler_control_flow);
+
+        let mixed = r#"
+store S { model { var x int = 0 } }
+widget W { view { text "ok" {} } }
+"#;
+        let mixed_tree = scan_module_item_tree("app::mixed", mixed).unwrap();
+        assert!(extract_pure_store_skeleton(&mixed_tree).is_none());
     }
 }

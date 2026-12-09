@@ -207,3 +207,56 @@ fn p980_style_word_stays_a_legal_identifier() {
     let src = "node App {\n    model {\n        var style int = 1\n    }\n    view {\n        text \"x\" {}\n    }\n}\n";
     compile(src).expect("`style` is not reserved outside the declaration head");
 }
+
+#[test]
+fn sp3c_native_bare_button_label_compiles_without_prep_rewrite() {
+    let src = r#"
+node App {
+    msg { Pick(str), Reset }
+    model {
+        var cats List<Str> = ["all", "rust"]
+        var picked Str = ""
+    }
+    on {
+        .Pick(cat) -> { .picked = cat.clone() }
+        .Reset -> { .picked = "" }
+    }
+    view {
+        for cat in .cats {
+            button cat { style: "px-2", onclick: .Pick(cat) }
+        }
+        for cat in .cats {
+            button cat { onclick: .Reset }
+        }
+    }
+}
+"#;
+    let out = compile(src).expect("bare ident button label inside for-loop compiles natively without prep");
+    assert_eq!(out.description.components[0].view_events.len(), 2);
+}
+
+#[test]
+fn sp3c_native_view_plain_interp_compiles_via_compile_age_package() {
+    let src = r#"
+widget Counter {
+    model {
+        var keep Str = "${not_view}"
+        var count int = 0
+    }
+    view {
+        text "Count: ${.count}" {}
+    }
+    on {
+        .Inc -> {
+            var s Str = "${not_view_either}"
+            .count += 1
+        }
+    }
+    msg { Inc }
+}
+"#;
+    let out = compile(src).expect("plain interpolated string in view compiles natively via compile_age_package");
+    assert!(out.atom_text.contains("${not_view}"));
+    assert!(out.atom_text.contains("${not_view_either}"));
+    assert!(out.atom_text.contains("Count: "));
+}

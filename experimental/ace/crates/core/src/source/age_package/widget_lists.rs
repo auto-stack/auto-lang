@@ -465,7 +465,7 @@ fn project_variant(
     let piece = unit.pieces.first().expect("widget has an original syntax piece");
     let tree = piece.tree.clone().expect("widget retains its CST");
     let (package, _) = module.split_once("::").expect("bound module key");
-    project_packages_front_with_widget_lists(
+    let mut next = project_packages_front_with_widget_lists(
         &piece.source,
         vec![tree],
         piece.tokens.clone(),
@@ -480,7 +480,9 @@ fn project_variant(
     .map_err(|mut diagnostics| PackageDiagnostic {
         module: module.into(),
         diagnostic: diagnostics.remove(0),
-    })
+    })?;
+    next.source_hash = unit.source_hash.clone();
+    Ok(next)
 }
 
 fn append_variant(

@@ -366,10 +366,54 @@ pub(crate) fn desugar_fstrings_auto(src: &str) -> Result<(String, Vec<SourceRewr
 
 /// PLAN-1215 (`A30 auto-get`): `age-package` parses `f"..."` natively via `age-format-string`,
 /// so only backtick template strings `` `...` `` are desugared to `__fstr(...)` with span rewrites.
+/// SP3-C (`PLAN-1314`): promote plain `"text ${expr}"` inside `view { ... }` blocks to
+/// `f"text ${expr}"` before backtick desugaring so `age-format-string` parses them natively.
 pub(crate) fn desugar_backticks_age(src: &str) -> Result<(String, Vec<SourceRewrite>), FStrError> {
-    let mut edits = Vec::new();
-    let output = desugar_fstrings_dialect(src, false, true, true, false, Some(&mut edits))?;
-    Ok((output, edits))
+    let (promoted, promo_edits) = promote_view_interpolated_strings_with_rewrites(src);
+    let mut bt_edits = Vec::new();
+    let output = desugar_fstrings_dialect(&promoted, false, true, true, false, Some(&mut bt_edits))
+        .map_err(|mut err| {
+            if !promo_edits.is_empty() {
+                err.span = restore_span(&promo_edits, err.span);
+            }
+            err
+        })?;
+    if promo_edits.is_empty() {
+        return Ok((output, bt_edits));
+    }
+    if bt_edits.is_empty() {
+        return Ok((output, promo_edits));
+    }
+    let mut combined = Vec::with_capacity(promo_edits.len() + bt_edits.len());
+    for bt in &bt_edits {
+        let orig = restore_span(
+            &promo_edits,
+            crate::atom_text::Span {
+                start: bt.original.start,
+                end: bt.original.end,
+            },
+        );
+        combined.push(SourceRewrite {
+            original: orig.start..orig.end,
+            projected: bt.projected.clone(),
+        });
+    }
+    for p in &promo_edits {
+        let mut delta: isize = 0;
+        for bt in &bt_edits {
+            if bt.original.end <= p.projected.start {
+                delta += bt.projected.len() as isize - bt.original.len() as isize;
+            }
+        }
+        let proj_start = (p.projected.start as isize + delta) as usize;
+        let proj_end = (p.projected.end as isize + delta) as usize;
+        combined.push(SourceRewrite {
+            original: p.original.clone(),
+            projected: proj_start..proj_end,
+        });
+    }
+    combined.sort_by_key(|e| e.projected.start);
+    Ok((output, combined))
 }
 
 /// PLAN-1188（T-04）：判断 `pos` 处的反引号是否紧跟 `fn` 关键字（即 PLAN-1136 的
@@ -1049,6 +1093,282 @@ mod tests {
         assert_eq!(err.span.end, empty_interp.find('}').unwrap() + 1);
         assert!(err.message.contains("empty"));
     }
+
+    #[test]
+    fn sp3c_promote_view_interpolated_strings_promotes_only_view_blocks() {
+        let src = r#"widget Counter {
+    model {
+        var keep str = "${not_view}"
+        var count int = 0
+    }
+    view {
+        text "Count: ${.count}" {}
+        text f"Already: ${.count}" {}
+        text "Escaped: \${.count}" {}
+        text "${{.shown}}" {}
+        text `${.count}` {}
+    }
+    on {
+        .Inc -> {
+            var s str = "${not_view_either}"
+        }
+    }
+}"#;
+        let out = promote_view_interpolated_strings(src);
+        assert!(out.contains(r#"var keep str = "${not_view}""#));
+        assert!(out.contains(r#"text f"Count: ${.count}" {}"#));
+        assert!(out.contains(r#"text f"Already: ${.count}" {}"#));
+        assert!(out.contains(r#"text "Escaped: \${.count}" {}"#));
+        assert!(out.contains(r#"text "${{.shown}}" {}"#));
+        assert!(out.contains("text `${.count}` {}"));
+        assert!(out.contains(r#"var s str = "${not_view_either}""#));
+
+        let desugared = desugar_widget_source(src).unwrap();
+        assert!(desugared.contains(r#"__fstr("Count: ", .count)"#), "{desugared}");
+    }
+
+    #[test]
+    fn sp3c_desugar_backticks_age_promotes_view_interp_and_composes_span_rewrites() {
+        let src = concat!(
+            "widget Counter {\n",
+            "    model { var keep str = \"${not_view}\" }\n",
+            "    view {\n",
+            "        let ch = '{'\n",
+            "        text \"Count: ${.count}\" {}\n",
+            "        text `Tick: ${.tick}` {}\n",
+            "    }\n",
+            "    on { .Inc -> { var tail = \"END\" } }\n",
+            "}\n",
+        );
+        let (out, edits) = desugar_backticks_age(src).unwrap();
+        assert!(out.contains("var keep str = \"${not_view}\""));
+        assert!(out.contains("text f\"Count: ${.count}\" {}"));
+        assert!(out.contains("text __fstr(\"Tick: \", .tick) {}"));
+
+        // Bytes before, between, and after both edits must map back exactly to `src`.
+        let check_slice = |needle: &str| {
+            let p_start = out.find(needle).unwrap();
+            let p_end = p_start + needle.len();
+            let restored = restore_span(
+                &edits,
+                crate::atom_text::Span {
+                    start: p_start,
+                    end: p_end,
+                },
+            );
+            assert_eq!(&src[restored.start..restored.end], needle, "needle={needle}");
+        };
+        check_slice("keep");
+        check_slice("Count: ${.count}");
+        check_slice("\"END\"");
+    }
+}
+
+/// Promote plain `"text ${expr}"` strings inside `view { ... }` blocks to `f"text ${expr}"`
+/// while leaving `model {}`, `on {}`, `f"..."`, backticks, char literals, and comments untouched.
+pub fn promote_view_interpolated_strings(src: &str) -> String {
+    promote_view_interpolated_strings_with_rewrites(src).0
+}
+
+pub(crate) fn promote_view_interpolated_strings_with_rewrites(
+    src: &str,
+) -> (String, Vec<SourceRewrite>) {
+    if !src.contains("${") {
+        return (src.to_string(), Vec::new());
+    }
+    let bytes = src.as_bytes();
+    let mut out = String::with_capacity(src.len() + 32);
+    let mut edits = Vec::new();
+    let mut i = 0usize;
+    let mut brace_depth = 0usize;
+    let mut view_depth: Option<usize> = None;
+    let mut pending_view = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            let end = src[i..].find('\n').map(|off| i + off).unwrap_or(bytes.len());
+            out.push_str(&src[i..end]);
+            i = end;
+            continue;
+        }
+
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            let end = src[i + 2..]
+                .find("*/")
+                .map(|off| i + 2 + off + 2)
+                .unwrap_or(bytes.len());
+            out.push_str(&src[i..end]);
+            i = end;
+            continue;
+        }
+
+        if b == b'\'' {
+            pending_view = false;
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'\\' => {
+                        i += 1;
+                        if i < bytes.len() {
+                            i += src[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+                        }
+                    }
+                    b'\'' => {
+                        i += 1;
+                        break;
+                    }
+                    b'\n' => break,
+                    _ => i += 1,
+                }
+            }
+            let end = i.min(bytes.len());
+            out.push_str(&src[start..end]);
+            i = end;
+            continue;
+        }
+
+        if b == b'`' {
+            pending_view = false;
+            let start = i;
+            i += 1;
+            let mut escaped = false;
+            while i < bytes.len() {
+                let ch = src[i..].chars().next().unwrap_or(char::REPLACEMENT_CHARACTER);
+                i += ch.len_utf8();
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '`' {
+                    break;
+                }
+            }
+            out.push_str(&src[start..i]);
+            continue;
+        }
+
+        if b == b'"' {
+            pending_view = false;
+            let prev_is_ident = i > 0
+                && matches!(
+                    bytes[i - 1],
+                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_'
+                );
+            let start = i;
+            i += 1;
+            let mut escaped = false;
+            let mut has_interp = false;
+            let mut has_invalid_interp = false;
+            let mut in_interp = false;
+            let mut interp_empty = true;
+            let mut interp_depth = 0usize;
+            while i < bytes.len() {
+                let ch = src[i..].chars().next().unwrap_or(char::REPLACEMENT_CHARACTER);
+                i += ch.len_utf8();
+                if escaped {
+                    escaped = false;
+                    if in_interp && !ch.is_whitespace() {
+                        interp_empty = false;
+                    }
+                    continue;
+                }
+                if ch == '\\' {
+                    escaped = true;
+                    continue;
+                }
+                if in_interp {
+                    if ch == '{' {
+                        if interp_empty {
+                            has_invalid_interp = true;
+                            in_interp = false;
+                        } else {
+                            interp_depth += 1;
+                        }
+                    } else if ch == '}' {
+                        if interp_depth == 0 {
+                            if !interp_empty {
+                                has_interp = true;
+                            }
+                            in_interp = false;
+                        } else {
+                            interp_depth -= 1;
+                        }
+                    } else if ch == '"' {
+                        has_interp = false;
+                        break;
+                    } else if !ch.is_whitespace() {
+                        interp_empty = false;
+                    }
+                    continue;
+                }
+                if ch == '$' && bytes.get(i) == Some(&b'{') {
+                    in_interp = true;
+                    interp_empty = true;
+                    interp_depth = 0;
+                    i += 1;
+                    continue;
+                }
+                if ch == '"' {
+                    break;
+                }
+            }
+            if view_depth.is_some() && !prev_is_ident && has_interp && !has_invalid_interp {
+                let proj_start = out.len();
+                out.push('f');
+                edits.push(SourceRewrite {
+                    original: start..start,
+                    projected: proj_start..proj_start + 1,
+                });
+            }
+            out.push_str(&src[start..i]);
+            continue;
+        }
+
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &src[start..i];
+            out.push_str(word);
+            pending_view = view_depth.is_none() && word == "view";
+            continue;
+        }
+
+        if b == b'{' {
+            brace_depth += 1;
+            if pending_view && view_depth.is_none() {
+                view_depth = Some(brace_depth);
+            }
+            pending_view = false;
+            out.push('{');
+            i += 1;
+            continue;
+        }
+
+        if b == b'}' {
+            pending_view = false;
+            if view_depth == Some(brace_depth) {
+                view_depth = None;
+            }
+            brace_depth = brace_depth.saturating_sub(1);
+            out.push('}');
+            i += 1;
+            continue;
+        }
+
+        if !b.is_ascii_whitespace() {
+            pending_view = false;
+        }
+        let ch = src[i..].chars().next().unwrap_or(char::REPLACEMENT_CHARACTER);
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, edits)
 }
 
 /// PLAN-105 T-02（U03 真语料）：widget 工程源**统一** f-string 脱糖入口——
@@ -1056,6 +1376,7 @@ mod tests {
 /// 车道只脱反引号形，传统 AutoUI 源（012/013/016 的 `f"…${.x}…"`）解析期
 /// 直接回滚。span 边界沿 PLAN-964：f-string 内部可能移位，外部字节保持。
 pub fn desugar_widget_source(src: &str) -> Result<String, String> {
-    let backticked = desugar_fstrings_widget(src)?;
+    let promoted = promote_view_interpolated_strings(src);
+    let backticked = desugar_fstrings_widget(&promoted)?;
     desugar_fstrings(&backticked)
 }
