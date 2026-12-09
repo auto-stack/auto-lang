@@ -125,42 +125,7 @@ fn push_string(task: &mut AutoTask, vm: &AutoVM, s: &str) -> Result<(), VMError>
 // 设时先触发 UI 宿主装配钩子（上层安装器注册真实引擎；纯 SDK 无钩子=
 // 原构建错误语义保持，catalog 表恒稳定）。
 
-/// autodown 文档引擎端口（对象安全；方法面 = 原实现 mod 的 fn 面）。
-pub trait AutodownEngine: Send + Sync {
-    fn parse_to_json(&self, src: &str, is_final: bool) -> Result<String, String>;
-    fn serialize_from_json(&self, doc: &str, emit_ids: bool) -> Result<String, String>;
-    fn text_from_json(&self, doc: &str, block_id: &str) -> Result<String, String>;
-    fn find_in_json(&self, doc: &str, block_id: &str) -> Result<bool, String>;
-    fn insert_text_json(
-        &self,
-        doc: &str,
-        block_id: &str,
-        offset: i64,
-        text: &str,
-    ) -> Result<String, String>;
-    fn insert_template_json(
-        &self,
-        doc: &str,
-        md: &str,
-        parent_id: &str,
-        index: i64,
-    ) -> Result<String, String>;
-    /// 编辑壳当前全文（key 未注册/引擎无编辑面 → None=空串语义保持）。
-    fn editor_text(&self, key: &str) -> Option<String>;
-}
-
-static AUTODOWN_ENGINE: std::sync::RwLock<Option<std::sync::Arc<dyn AutodownEngine>>> =
-    std::sync::RwLock::new(None);
-
-/// 注册 autodown 引擎（显式注册权威——上层 autodown feature 装配点调用；
-/// 纯 SDK 不注册，natives 保持构建错误回退）。
-pub fn set_autodown_engine(engine: std::sync::Arc<dyn AutodownEngine>) {
-    *AUTODOWN_ENGINE.write().unwrap() = Some(engine);
-}
-
-fn autodown_engine() -> Option<std::sync::Arc<dyn AutodownEngine>> {
-    AUTODOWN_ENGINE.read().unwrap().clone()
-}
+pub use crate::host_runtime::autodown_engine::{autodown_engine, set_autodown_engine, AutodownEngine};
 
 // 桩/实现切换：引擎端口供值；槽未设先触发 UI 宿主装配钩子（上层真实
 // 引擎经其 autodown feature 注册——直达 native 调用亦成立，R3-04 探针

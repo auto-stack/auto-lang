@@ -215,3 +215,14 @@ pub fn storage_host_read_fresh(key: &str) -> Option<String> {
     }
     STORAGE_MAP.lock().unwrap().get(key).cloned()
 }
+
+// P487-2 test serializer for storage tests touching process-wide STORAGE_MAP / AUTO_VM_STORAGE_FILE.
+static STORAGE_TEST_SERIALIZER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Lock guard serializing storage tests across parallel test threads.
+pub fn lock_storage_for_test() -> std::sync::MutexGuard<'static, ()> {
+    match STORAGE_TEST_SERIALIZER.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}

@@ -975,20 +975,7 @@ Content-Length: 2
     }
 }
 
-// P487-2 债家族的测试面收敛：存储测试共用进程级 STORAGE_MAP 与
-// AUTO_VM_STORAGE_FILE env，并行线程互踩。凡触碰 storage 的测试
-// （含 renderer 侧 t2_isolate_storage 家族）先取此锁串行化。
-// PLAN-814: 跨 crate 测试支持面（上层测试引用）
-static STORAGE_TEST_SERIALIZER: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// 取存储测试串行锁（持有至返回的 guard 亡）。
-// PLAN-814: 跨 crate 测试支持面（上层测试引用）
-pub fn lock_storage_for_test() -> std::sync::MutexGuard<'static, ()> {
-    match STORAGE_TEST_SERIALIZER.lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    }
-}
+pub use crate::host_runtime::storage::lock_storage_for_test;
 
 // F-759-R2（PLAN-759 落地后审核）:AUTO_HTTP_BASE 的进程内修改者
 // （plan606 photo stub 锚定 + 本模块 http_base_url_resolution）共用同一
