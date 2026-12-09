@@ -50,6 +50,7 @@ extern "system" {
     fn InitializeConditionVariable(cv: *mut usize);
     fn SleepConditionVariableSRW(cv: *mut usize, srw: *mut usize, dw_ms: u32, flags: u32) -> i32;
     fn WakeAllConditionVariable(cv: *mut usize);
+    fn GetTickCount64() -> u64;
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -5284,7 +5285,7 @@ pub unsafe extern "system" fn ace_foreign_raw_free(ptr: *mut u8) {
     }
 }
 
-const ACE_ASYNC_PORT_CAP: usize = 64;
+const ACE_ASYNC_PORT_CAP: usize = 256;
 const ASYNC_STATE_FREE: u8 = 0;
 const ASYNC_STATE_PENDING: u8 = 1;
 const ASYNC_STATE_COMPLETED: u8 = 2;
@@ -5359,12 +5360,7 @@ pub unsafe extern "system" fn ace_async_port_open() -> u64 {
     let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
     let idx = slots
         .iter()
-        .position(|s| s.state == ASYNC_STATE_FREE)
-        .or_else(|| {
-            slots
-                .iter()
-                .position(|s| s.state == ASYNC_STATE_CANCELLED || s.state == ASYNC_STATE_COMPLETED)
-        });
+        .position(|s| s.state == ASYNC_STATE_FREE);
     let Some(i) = idx else {
         async_ports_unlock();
         return 0;
@@ -5402,6 +5398,9 @@ pub unsafe extern "C" fn ace_async_port_complete(ctx: u64, status: i32, value: i
         slot.value = value;
         #[cfg(windows)]
         WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
+    } else if slot.state == ASYNC_STATE_CANCELLED {
+        slot.state = ASYNC_STATE_FREE;
+        ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
     } else {
         ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
     }
@@ -5456,8 +5455,30 @@ pub unsafe extern "system" fn ace_async_port_wait(
     let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
     #[cfg(windows)]
     {
-        let wait_ms = if timeout_ms < 0 { 0xFFFF_FFFFu32 } else { timeout_ms as u32 };
+        let deadline = if timeout_ms < 0 {
+            None
+        } else {
+            Some(GetTickCount64().wrapping_add(timeout_ms as u64))
+        };
         while slots[idx].generation == gen && slots[idx].state == ASYNC_STATE_PENDING {
+            let wait_ms = match deadline {
+                None => 0xFFFF_FFFFu32,
+                Some(dl) => {
+                    let now = GetTickCount64();
+                    if now >= dl {
+                        slots[idx].state = ASYNC_STATE_CANCELLED;
+                        core::ptr::write_volatile(core::ptr::addr_of_mut!(slots[idx].cancel_flag), 1);
+                        async_ports_unlock();
+                        return -2147483641;
+                    }
+                    let rem = dl.wrapping_sub(now);
+                    if rem > u32::MAX as u64 {
+                        u32::MAX
+                    } else {
+                        rem as u32
+                    }
+                }
+            };
             let ok = SleepConditionVariableSRW(
                 core::ptr::addr_of_mut!(ACE_ASYNC_CV),
                 core::ptr::addr_of_mut!(ACE_ASYNC_SRW),
@@ -5471,21 +5492,52 @@ pub unsafe extern "system" fn ace_async_port_wait(
                 return -2147483641;
             }
         }
+        let slot = &mut slots[idx];
+        if slot.generation != gen || slot.state == ASYNC_STATE_CANCELLED {
+            async_ports_unlock();
+            return -2147483641;
+        }
+        if slot.state == ASYNC_STATE_COMPLETED {
+            write(out_status, slot.status);
+            write(out_value, slot.value);
+            slot.state = ASYNC_STATE_FREE;
+            async_ports_unlock();
+            return 0;
+        }
+        async_ports_unlock();
+        INVALID
     }
+    #[cfg(not(windows))]
+    {
+        let _ = (idx, gen, timeout_ms, slots);
+        async_ports_unlock();
+        -2147483646
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_abort_submit(slot_id: u64) {
+    let (idx, gen) = decode_async_slot_id(slot_id);
+    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 {
+        return;
+    }
+    async_ports_lock();
+    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
     let slot = &mut slots[idx];
-    if slot.generation != gen || slot.state == ASYNC_STATE_CANCELLED {
-        async_ports_unlock();
-        return -2147483641;
-    }
-    if slot.state == ASYNC_STATE_COMPLETED {
-        write(out_status, slot.status);
-        write(out_value, slot.value);
+    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(slot.cancel_flag), 1);
         slot.state = ASYNC_STATE_FREE;
-        async_ports_unlock();
-        return 0;
     }
     async_ports_unlock();
-    INVALID
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_async_port_free_count() -> u64 {
+    async_ports_lock();
+    let slots = &*core::ptr::addr_of!(ACE_ASYNC_PORTS);
+    let free = slots.iter().filter(|s| s.state == ASYNC_STATE_FREE).count() as u64;
+    async_ports_unlock();
+    free
 }
 
 #[no_mangle]
