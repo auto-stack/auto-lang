@@ -1060,6 +1060,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
             (Ty::Char, _) | (_, CFieldType::Char) => {
                 format!("char::from_u32({src}.{fname}).unwrap_or('\\0')")
             }
+            (_, CFieldType::I16) => format!("{src}.{fname} as i32"),
+            (_, CFieldType::U16) => format!("{src}.{fname} as u32"),
+            (_, CFieldType::RawPtr) => format!("{src}.{fname}"),
+            (_, CFieldType::CStr) => format!(
+                "{{ let __p = {src}.{fname} as usize as *const std::ffi::c_char; if __p.is_null() {{ A2xStr::empty() }} else {{ let __s = unsafe {{ std::ffi::CStr::from_ptr(__p).to_str().unwrap_or(\"\") }}; a2x_str_from_lit(__s).unwrap_or_else(|_| A2xStr::empty()) }} }}"
+            ),
             _ => format!("{src}.{fname}"),
         }
     }
@@ -1069,6 +1075,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         fname: &str,
         fty: Ty,
         abi_ty: &ace_foreign_contract::resource::CFieldType,
+        cstr_keep: Option<&str>,
     ) -> String {
         use ace_foreign_contract::resource::CFieldType;
         match (fty, abi_ty) {
@@ -1076,6 +1083,18 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 format!("if {src}.{fname} {{ 1u8 }} else {{ 0u8 }}")
             }
             (Ty::Char, _) | (_, CFieldType::Char) => format!("{src}.{fname} as u32"),
+            (_, CFieldType::I16) => format!("{src}.{fname} as i16"),
+            (_, CFieldType::U16) => format!("{src}.{fname} as u16"),
+            (_, CFieldType::RawPtr) => format!("{src}.{fname}"),
+            (_, CFieldType::CStr) => {
+                if let Some(ck) = cstr_keep {
+                    format!(
+                        "{{ let __cs = std::ffi::CString::new({src}.{fname}.as_str()).expect(\"cstr nul\"); let __p = __cs.as_ptr() as usize as u64; {ck}.push(__cs); __p }}"
+                    )
+                } else {
+                    "0u64".to_string()
+                }
+            }
             _ => format!("{src}.{fname}"),
         }
     }
@@ -1123,6 +1142,31 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
         }
 
+        let any_cstr = lanes.iter().any(|l| match l {
+            ResKind::RecVal(d) | ResKind::RecPtr { def: d, .. } => d.contains_cstr(),
+            ResKind::TypedSlice {
+                elem: SliceElem::Rec(d),
+                ..
+            } => d.contains_cstr(),
+            _ => false,
+        });
+        let ck_var = if any_cstr {
+            let var = format!("_cstr_keep_{}", id.0);
+            out.push(RStmt::CollLet {
+                name: var.clone(),
+                ty_str: "Vec<std::ffi::CString>".into(),
+                mutable: true,
+                init: RExpr::CollCall {
+                    func: "Vec::new".into(),
+                    turbo: None,
+                    args: vec![],
+                },
+            });
+            Some(var)
+        } else {
+            None
+        };
+
         let mut args = Vec::with_capacity(lanes.len());
         let mut post_writebacks: Vec<RExpr> = Vec::new();
         for (i, lane) in lanes.iter().enumerate() {
@@ -1166,22 +1210,29 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         let pack_fn = format!("_a2x_spack_{}_{}", id.0, i);
                         let mut pack_fields = Vec::with_capacity(rec.fields.len());
                         let mut unpack_fields = Vec::with_capacity(rec.fields.len());
+                        let has_cstr = def.contains_cstr();
+                        let ck_param = if has_cstr { Some("_ck") } else { None };
                         for (fi, f) in rec.fields.iter().enumerate() {
                             let fname = format!("f_{}", sanitize(&f.name));
                             let abi_ft = &def.fields[fi].1;
                             pack_fields.push(format!(
                                 "{fname}: {}",
-                                Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft)
+                                Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft, ck_param)
                             ));
                             unpack_fields.push(format!(
                                 "d.{fname} = {};",
                                 Self::abi_to_rust_field_expr("s", &fname, f.ty, abi_ft)
                             ));
                         }
+                        let ck_sig = if has_cstr {
+                            ", _ck: &mut Vec<std::ffi::CString>"
+                        } else {
+                            ""
+                        };
                         self.emit_raw_fn_once(
                             out,
                             format!(
-                                "fn {pack_fn}(xs: &A2xList<{rname}>) -> Vec<{abi_ty}> {{\n\
+                                "fn {pack_fn}(xs: &A2xList<{rname}>{ck_sig}) -> Vec<{abi_ty}> {{\n\
                                  \x20   a2x_coll_list_as_slice(xs).iter().map(|e| {abi_ty} {{ {} }}).collect()\n\
                                  }}",
                                 pack_fields.join(", ")
@@ -1212,6 +1263,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 mutable: false,
                                 init: list_expr,
                             });
+                            let mut pack_args = vec![RExpr::Local(list_ro_name.clone())];
+                            if has_cstr {
+                                if let Some(ref ck) = ck_var {
+                                    pack_args.push(RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(ck.clone())),
+                                    });
+                                }
+                            }
                             out.push(RStmt::CollLet {
                                 name: sh.clone(),
                                 ty_str: format!("Vec<{abi_ty}>"),
@@ -1219,7 +1278,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 init: RExpr::CollCall {
                                     func: sh_init_fn,
                                     turbo: None,
-                                    args: vec![RExpr::Local(list_ro_name.clone())],
+                                    args: pack_args,
                                 },
                             });
                             args.push(RExpr::RefMut {
@@ -1236,6 +1295,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 ],
                             });
                         } else {
+                            let mut pack_args = vec![list_expr];
+                            if has_cstr {
+                                if let Some(ref ck) = ck_var {
+                                    pack_args.push(RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(ck.clone())),
+                                    });
+                                }
+                            }
                             out.push(RStmt::CollLet {
                                 name: sh.clone(),
                                 ty_str: format!("Vec<{abi_ty}>"),
@@ -1243,7 +1310,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 init: RExpr::CollCall {
                                     func: pack_fn,
                                     turbo: None,
-                                    args: vec![list_expr],
+                                    args: pack_args,
                                 },
                             });
                             args.push(RExpr::Ref {
@@ -1283,32 +1350,47 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     let pack_fn = format!("_a2x_rpack_{}_{}", id.0, i);
                     let mut pack_fields = Vec::with_capacity(rec.fields.len());
                     let mut unpack_fields = Vec::with_capacity(rec.fields.len());
+                    let has_cstr = def.contains_cstr();
+                    let ck_param = if has_cstr { Some("_ck") } else { None };
                     for (fi, f) in rec.fields.iter().enumerate() {
                         let fname = format!("f_{}", sanitize(&f.name));
                         let abi_ft = &def.fields[fi].1;
                         pack_fields.push(format!(
                             "{fname}: {}",
-                            Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft)
+                            Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft, ck_param)
                         ));
                         unpack_fields.push(format!(
                             "d.{fname} = {};",
                             Self::abi_to_rust_field_expr("s", &fname, f.ty, abi_ft)
                         ));
                     }
+                    let ck_sig = if has_cstr {
+                        ", _ck: &mut Vec<std::ffi::CString>"
+                    } else {
+                        ""
+                    };
                     self.emit_raw_fn_once(
                         out,
                         format!(
-                            "fn {pack_fn}(e: &{rname}) -> {abi_ty} {{ {abi_ty} {{ {} }} }}",
+                            "fn {pack_fn}(e: &{rname}{ck_sig}) -> {abi_ty} {{ {abi_ty} {{ {} }} }}",
                             pack_fields.join(", ")
                         ),
                     );
                     match lane {
                         ResKind::RecVal(_) => {
                             let rref = self.rec_borrow_rexpr(arg_id, false, out)?;
+                            let mut pack_args = vec![rref];
+                            if has_cstr {
+                                if let Some(ref ck) = ck_var {
+                                    pack_args.push(RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(ck.clone())),
+                                    });
+                                }
+                            }
                             args.push(RExpr::CollCall {
                                 func: pack_fn,
                                 turbo: None,
-                                args: vec![rref],
+                                args: pack_args,
                             });
                         }
                         ResKind::RecPtr {
@@ -1317,6 +1399,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         } => {
                             let rref = self.rec_borrow_rexpr(arg_id, false, out)?;
                             let sh = format!("_recsh_{}_{}", id.0, i);
+                            let mut pack_args = vec![rref];
+                            if has_cstr {
+                                if let Some(ref ck) = ck_var {
+                                    pack_args.push(RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(ck.clone())),
+                                    });
+                                }
+                            }
                             out.push(RStmt::CollLet {
                                 name: sh.clone(),
                                 ty_str: abi_ty,
@@ -1324,7 +1414,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 init: RExpr::CollCall {
                                     func: pack_fn,
                                     turbo: None,
-                                    args: vec![rref],
+                                    args: pack_args,
                                 },
                             });
                             args.push(RExpr::Ref {
@@ -1348,6 +1438,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 mutable: false,
                                 init: rmut,
                             });
+                            let mut pack_args = vec![RExpr::Local(rname_var.clone())];
+                            if has_cstr {
+                                if let Some(ref ck) = ck_var {
+                                    pack_args.push(RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(ck.clone())),
+                                    });
+                                }
+                            }
                             let sh = format!("_recsh_{}_{}", id.0, i);
                             out.push(RStmt::CollLet {
                                 name: sh.clone(),
@@ -1356,7 +1454,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 init: RExpr::CollCall {
                                     func: pack_fn,
                                     turbo: None,
-                                    args: vec![RExpr::Local(rname_var.clone())],
+                                    args: pack_args,
                                 },
                             });
                             args.push(RExpr::RefMut {

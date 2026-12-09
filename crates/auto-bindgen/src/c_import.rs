@@ -1012,9 +1012,17 @@ fn parse_c_field_base_ty(
     cenums: &std::collections::BTreeMap<String, CEnumDef>,
 ) -> Option<CFieldType> {
     let ty = raw_ty.trim();
+    if ty == "const char*" || ty == "const char *" {
+        return Some(CFieldType::CStr);
+    }
+    if ty.ends_with('*') {
+        return Some(CFieldType::RawPtr);
+    }
     match ty {
         "int8_t" | "signed char" => Some(CFieldType::I8),
         "uint8_t" | "unsigned char" => Some(CFieldType::U8),
+        "int16_t" | "short" | "signed short" => Some(CFieldType::I16),
+        "uint16_t" | "unsigned short" => Some(CFieldType::U16),
         "int" | "int32_t" | "signed int" => Some(CFieldType::I32),
         "unsigned int" | "uint32_t" => Some(CFieldType::U32),
         "int64_t" | "long long" => Some(CFieldType::I64),
@@ -1054,8 +1062,13 @@ fn parse_cstruct_fields(
         if member.is_empty() {
             continue;
         }
-        let (ty_part, name_part) = member.rsplit_once(' ')?;
-        let name_part = name_part.trim();
+        let (raw_ty, mut name_part) = member.rsplit_once(' ')?;
+        let mut ty_part = raw_ty.trim().to_string();
+        name_part = name_part.trim();
+        while let Some(rest) = name_part.strip_prefix('*') {
+            ty_part.push('*');
+            name_part = rest.trim();
+        }
         if let Some((arr_name, rest_len)) = name_part.split_once('[') {
             let len_str = rest_len.strip_suffix(']')?.trim();
             let len: u32 = len_str.parse().ok()?;
@@ -1063,7 +1076,7 @@ fn parse_cstruct_fields(
             if !is_c_ident(arr_name) || len == 0 || len > 1024 {
                 return None;
             }
-            let elem = parse_c_field_base_ty(ty_part, cstructs, cenums)?;
+            let elem = parse_c_field_base_ty(&ty_part, cstructs, cenums)?;
             fields.push((
                 arr_name.to_string(),
                 CFieldType::Array {
@@ -1075,7 +1088,7 @@ fn parse_cstruct_fields(
             if !is_c_ident(name_part) {
                 return None;
             }
-            let fty = parse_c_field_base_ty(ty_part, cstructs, cenums)?;
+            let fty = parse_c_field_base_ty(&ty_part, cstructs, cenums)?;
             fields.push((name_part.to_string(), fty));
         }
     }
@@ -1557,6 +1570,8 @@ fn parse_function(line: &str) -> Option<CDecl> {
                     let scalar_slice = |s: &str| -> Option<SliceElem> {
                         match s {
                             "int8_t" => Some(SliceElem::I8),
+                            "int16_t" => Some(SliceElem::I16),
+                            "uint16_t" => Some(SliceElem::U16),
                             "int32_t" | "int" => Some(SliceElem::I32),
                             "uint32_t" => Some(SliceElem::U32),
                             "int64_t" => Some(SliceElem::I64),
@@ -3120,6 +3135,10 @@ pub fn to_manual_manifest(
             symbol: entry.name.clone(),
         });
     }
+    let any_raw_ptr = any_raw_ptr
+        || functions
+            .iter()
+            .any(|f| f.resource.as_ref().is_some_and(|r| r.requires_unsafe_raw_ptr()));
     let m = ManualManifest {
         schema: MANUAL_SCHEMA_V2.into(),
         review_id: review_id.into(),

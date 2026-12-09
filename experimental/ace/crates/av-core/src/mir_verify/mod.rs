@@ -3095,6 +3095,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                         if match (elem, self.module.types.get(list_ref.elem as usize)) {
                                             (SliceElem::I8, Some(MirType::I8))
                                             | (SliceElem::U8, Some(MirType::U8))
+                                            | (SliceElem::I16, Some(MirType::I32))
+                                            | (SliceElem::U16, Some(MirType::U32))
                                             | (SliceElem::I32, Some(MirType::I32))
                                             | (SliceElem::U32, Some(MirType::U32))
                                             | (SliceElem::I64, Some(MirType::I64))

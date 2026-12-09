@@ -915,6 +915,8 @@ fn ast_to_cfield_type(
     match ty {
         CTypeAst::Prim(CPrim::I8 | CPrim::SChar) => Some(CFieldType::I8),
         CTypeAst::Prim(CPrim::U8 | CPrim::UChar) => Some(CFieldType::U8),
+        CTypeAst::Prim(CPrim::I16) => Some(CFieldType::I16),
+        CTypeAst::Prim(CPrim::U16) => Some(CFieldType::U16),
         CTypeAst::Prim(CPrim::I32) => Some(CFieldType::I32),
         CTypeAst::Prim(CPrim::U32) => Some(CFieldType::U32),
         CTypeAst::Prim(CPrim::I64) => Some(CFieldType::I64),
@@ -923,6 +925,12 @@ fn ast_to_cfield_type(
         CTypeAst::Prim(CPrim::F64) => Some(CFieldType::F64),
         CTypeAst::Prim(CPrim::Bool) => Some(CFieldType::Bool),
         CTypeAst::Prim(CPrim::Char) => Some(CFieldType::Char),
+        CTypeAst::Ptr { is_const: true, inner }
+            if matches!(**inner, CTypeAst::Prim(CPrim::Char)) =>
+        {
+            Some(CFieldType::CStr)
+        }
+        CTypeAst::Ptr { .. } => Some(CFieldType::RawPtr),
         CTypeAst::Array { elem, len: Some(n) } => Some(CFieldType::Array {
             elem: Box::new(ast_to_cfield_type(elem, cstructs, struct_tags, cenums)?),
             len: *n,
@@ -1408,6 +1416,8 @@ fn slice_elem_from_c_ty(
     match ty {
         CTypeAst::Prim(CPrim::I8 | CPrim::SChar) => Some(SliceElem::I8),
         CTypeAst::Prim(CPrim::U8 | CPrim::UChar) => Some(SliceElem::U8),
+        CTypeAst::Prim(CPrim::I16) => Some(SliceElem::I16),
+        CTypeAst::Prim(CPrim::U16) => Some(SliceElem::U16),
         CTypeAst::Prim(CPrim::I32) => Some(SliceElem::I32),
         CTypeAst::Prim(CPrim::U32) => Some(SliceElem::U32),
         CTypeAst::Prim(CPrim::I64) => Some(SliceElem::I64),
@@ -1921,34 +1931,6 @@ pub fn import_c_auto(
             continue;
         }
 
-        if needs_shim {
-            if mapped_params
-                .iter()
-                .any(|(_, p, _)| matches!(p, MappedParam::CStr))
-                || matches!(mapped_ret, MappedRet::OwnedCStr)
-            {
-                uses_cstr_helper = true;
-            }
-            emit_c_auto_shim_fn(
-                &mut shim_bodies,
-                &fn_decl.name,
-                &export_symbol,
-                &mapped_params,
-                &mapped_ret,
-                &ret_ty,
-            );
-        }
-
-        let is_unsafe = needs_unsafe_ptr_shim;
-        if is_unsafe {
-            any_unsafe = true;
-        }
-        let safety = if is_unsafe {
-            SafetyClass::UnsafeRawPtr
-        } else {
-            SafetyClass::Safe
-        };
-
         let (res_out, fn_ret_lane) = match &mapped_ret {
             MappedRet::Direct(ro, lk) => (ro.clone(), *lk),
             MappedRet::OwnedCStr => (ResOut::OwnedStr, LaneKind::I32),
@@ -1991,6 +1973,61 @@ pub fn import_c_auto(
             .iter()
             .any(|k| matches!(k, ResKind::TypedSlice { .. } | ResKind::RawPtr { .. }));
 
+        let res_sig = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: res_params,
+            form: ResourceForm::Pure { ret: res_out },
+            atomic: false,
+            noescape: fn_noescape,
+            typed_peer: false,
+            wide_scalars: uses_wide,
+            owned_bytes: uses_owned_bytes,
+            repr_c: uses_repr_c,
+            typed_handles: uses_typed_handles,
+            structured_error: None,
+            general_callbacks: uses_general_callbacks,
+            typed_slices: uses_typed_slices,
+            async_completion: false,
+        };
+        let struct_has_raw_ptr = res_sig.requires_unsafe_raw_ptr();
+        if struct_has_raw_ptr && !config.allow_unsafe {
+            report.skipped.push(CSkippedSymbol {
+                name: fn_decl.name.clone(),
+                reason: CSkipReason::UnsafeRawPtr(
+                    "struct parameter/return contains raw pointer field".into(),
+                ),
+            });
+            continue;
+        }
+
+        if needs_shim {
+            if mapped_params
+                .iter()
+                .any(|(_, p, _)| matches!(p, MappedParam::CStr))
+                || matches!(mapped_ret, MappedRet::OwnedCStr)
+            {
+                uses_cstr_helper = true;
+            }
+            emit_c_auto_shim_fn(
+                &mut shim_bodies,
+                &fn_decl.name,
+                &export_symbol,
+                &mapped_params,
+                &mapped_ret,
+                &ret_ty,
+            );
+        }
+
+        let is_unsafe = needs_unsafe_ptr_shim || struct_has_raw_ptr;
+        if is_unsafe {
+            any_unsafe = true;
+        }
+        let safety = if is_unsafe {
+            SafetyClass::UnsafeRawPtr
+        } else {
+            SafetyClass::Safe
+        };
+
         fn_facts.push(FnFact {
             symbol: export_symbol.clone(),
             form: FnForm::Pure {
@@ -2000,22 +2037,7 @@ pub fn import_c_auto(
             error_model: None,
             completion: None,
             semantic_ref: None,
-            resource: Some(ResourceSig {
-                format: RESOURCE_SIG_FORMAT.into(),
-                params: res_params,
-                form: ResourceForm::Pure { ret: res_out },
-                atomic: false,
-                noescape: fn_noescape,
-                typed_peer: false,
-                wide_scalars: uses_wide,
-                owned_bytes: uses_owned_bytes,
-                repr_c: uses_repr_c,
-                typed_handles: uses_typed_handles,
-                structured_error: None,
-                general_callbacks: uses_general_callbacks,
-                typed_slices: uses_typed_slices,
-                async_completion: false,
-            }),
+            resource: Some(res_sig),
         });
         effects.push(format!("pure:{export_symbol}"));
         declarations.push(ManualDecl {
@@ -2565,6 +2587,61 @@ mod tests {
         assert!(matches!(
             &f_vecs.params[0],
             ResKind::TypedSlice { elem: SliceElem::Rec(d), role: ViewRole::Mut } if d.name == "Vec2"
+        ));
+    }
+
+    #[test]
+    fn struct_ptr_cstr_and_i16_u16_auto_import() {
+        let header = r#"
+        typedef struct { int16_t seq; uint16_t port; const char* tag; } SafeMsg;
+        typedef struct { int16_t seq; uint16_t port; const char* tag; void* user_ctx; } PktPtr;
+        SafeMsg make_safe(SafeMsg m);
+        PktPtr bounce_pkt(PktPtr p);
+        int32_t sum_i16(const int16_t* xs, size_t n);
+        void bump_u16(uint16_t* ys, size_t m);
+        "#;
+        let cfg_safe = CAutoImportConfig::new("pkt_safe");
+        let out_safe = import_c_auto(header, "pkt.h", &cfg_safe).expect("safe import");
+        assert!(out_safe
+            .report
+            .imported
+            .iter()
+            .any(|s| s.source_name == "make_safe" && s.safety == SafetyClass::Safe));
+        assert!(out_safe
+            .report
+            .skipped
+            .iter()
+            .any(|s| s.name == "bounce_pkt" && matches!(s.reason, CSkipReason::UnsafeRawPtr(_))));
+        assert!(out_safe
+            .manifest
+            .facts
+            .capabilities
+            .iter()
+            .all(|c| c != UNSAFE_RAW_PTR_CAP));
+
+        let mut cfg_unsafe = CAutoImportConfig::new("pkt_unsafe");
+        cfg_unsafe.allow_unsafe = true;
+        let out_unsafe = import_c_auto(header, "pkt.h", &cfg_unsafe).expect("unsafe import");
+        assert!(out_unsafe
+            .manifest
+            .facts
+            .capabilities
+            .iter()
+            .any(|c| c == UNSAFE_RAW_PTR_CAP));
+        assert!(out_unsafe
+            .report
+            .imported
+            .iter()
+            .any(|s| s.source_name == "bounce_pkt" && s.safety == SafetyClass::UnsafeRawPtr));
+        let sum_sig = out_unsafe.manifest.facts.functions[2].resource.as_ref().unwrap();
+        assert!(matches!(
+            &sum_sig.params[0],
+            ResKind::TypedSlice { elem: SliceElem::I16, role: ViewRole::Const }
+        ));
+        let bump_sig = out_unsafe.manifest.facts.functions[3].resource.as_ref().unwrap();
+        assert!(matches!(
+            &bump_sig.params[0],
+            ResKind::TypedSlice { elem: SliceElem::U16, role: ViewRole::Mut }
         ));
     }
 }

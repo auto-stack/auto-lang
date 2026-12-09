@@ -9,12 +9,13 @@
 use crate::c_auto_import::SafetyClass;
 use crate::rust_import::{
     generate_shim, provider_digest, shim_digest, to_manual_manifest_for_target, ImportError,
-    RustFnEntry, RustFnForm, RustParam, RustProviderManifest, WideScalarKind, IMPORT_FORMAT,
+    RustFnEntry, RustFnForm, RustImplCall, RustParam, RustProviderManifest, WideScalarKind,
+    IMPORT_FORMAT,
 };
 use ace_foreign_contract::manual::{ManualDecl, ManualManifest, MANUAL_SCHEMA_V2, SOURCE_CAP};
 use ace_foreign_contract::resource::{
     CEnumDef, CFieldType, CStructDef, OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig,
-    ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT, UNSAFE_RAW_PTR_CAP,
+    SliceElem, ViewRole, RESOURCE_CAP, RESOURCE_SIG_FORMAT, UNSAFE_RAW_PTR_CAP,
 };
 use ace_foreign_contract::{FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT};
 use std::collections::{BTreeMap, BTreeSet};
@@ -182,11 +183,20 @@ fn syn_to_cfield_type(
                 len,
             })
         }
+        Type::Ptr(p) => {
+            if p.mutability.is_none() && type_last_ident(&p.elem).as_deref() == Some("c_char") {
+                Some(CFieldType::CStr)
+            } else {
+                Some(CFieldType::RawPtr)
+            }
+        }
         Type::Path(_) => {
             let name = type_last_ident(ty)?;
             match name.as_str() {
                 "i8" => Some(CFieldType::I8),
                 "u8" => Some(CFieldType::U8),
+                "i16" => Some(CFieldType::I16),
+                "u16" => Some(CFieldType::U16),
                 "i32" => Some(CFieldType::I32),
                 "u32" => Some(CFieldType::U32),
                 "i64" => Some(CFieldType::I64),
@@ -211,6 +221,70 @@ fn syn_to_cfield_type(
         }
         _ => None,
     }
+}
+
+fn syn_to_slice_elem(ty: &Type, structs: &BTreeMap<String, CStructDef>) -> Option<SliceElem> {
+    let name = type_last_ident(ty)?;
+    match name.as_str() {
+        "i8" => Some(SliceElem::I8),
+        "u8" => Some(SliceElem::U8),
+        "i16" => Some(SliceElem::I16),
+        "u16" => Some(SliceElem::U16),
+        "i32" => Some(SliceElem::I32),
+        "u32" => Some(SliceElem::U32),
+        "i64" => Some(SliceElem::I64),
+        "u64" => Some(SliceElem::U64),
+        "f32" => Some(SliceElem::F32),
+        "f64" => Some(SliceElem::F64),
+        "bool" => Some(SliceElem::Bool),
+        "char" => Some(SliceElem::Char),
+        _ => structs.get(&name).map(|s| SliceElem::Rec(s.clone())),
+    }
+}
+
+fn resolve_self_syn_type(ty: &Type, self_name: &str) -> Type {
+    let mut cloned = ty.clone();
+    match &mut cloned {
+        Type::Path(tp) => {
+            for seg in &mut tp.path.segments {
+                if seg.ident == "Self" {
+                    seg.ident = syn::Ident::new(self_name, seg.ident.span());
+                }
+                if let PathArguments::AngleBracketed(ab) = &mut seg.arguments {
+                    for arg in &mut ab.args {
+                        if let GenericArgument::Type(inner) = arg {
+                            *inner = resolve_self_syn_type(inner, self_name);
+                        }
+                    }
+                }
+            }
+        }
+        Type::Reference(r) => *r.elem = resolve_self_syn_type(&r.elem, self_name),
+        Type::Ptr(p) => *p.elem = resolve_self_syn_type(&p.elem, self_name),
+        Type::Slice(s) => *s.elem = resolve_self_syn_type(&s.elem, self_name),
+        Type::Array(a) => *a.elem = resolve_self_syn_type(&a.elem, self_name),
+        _ => {}
+    }
+    cloned
+}
+
+fn rust_entry_requires_unsafe(entry: &RustFnEntry) -> bool {
+    let param_unsafe = entry.params.iter().any(|p| match p {
+        RustParam::RawPtr { .. } => true,
+        RustParam::RecVal(def) | RustParam::RecPtr { def, .. } => def.contains_raw_ptr(),
+        RustParam::TypedSlice {
+            elem: SliceElem::Rec(def),
+            ..
+        } => def.contains_raw_ptr(),
+        _ => false,
+    });
+    let ret_unsafe = match &entry.form {
+        RustFnForm::PureStruct { def } | RustFnForm::FallibleStruct { def, .. } => {
+            def.contains_raw_ptr()
+        }
+        _ => false,
+    };
+    param_unsafe || ret_unsafe
 }
 
 fn single_generic_arg(seg: &syn::PathSegment) -> Option<&Type> {
@@ -432,14 +506,53 @@ fn import_rust_auto_inner(
     let mut safe_functions: Vec<RustFnEntry> = Vec::new();
     let mut unsafe_fns: Vec<UnsafeRustFnMeta> = Vec::new();
 
+    struct SynFnWork<'a> {
+        source_name: String,
+        sig: &'a syn::Signature,
+        impl_type: Option<String>,
+        impl_method: Option<String>,
+    }
+
+    let mut work: Vec<SynFnWork<'_>> = Vec::new();
     for item in &file.items {
-        let Item::Fn(func) = item else {
-            continue;
-        };
-        if !matches!(func.vis, Visibility::Public(_)) {
-            continue;
+        match item {
+            Item::Fn(func) if matches!(func.vis, Visibility::Public(_)) => {
+                work.push(SynFnWork {
+                    source_name: func.sig.ident.to_string(),
+                    sig: &func.sig,
+                    impl_type: None,
+                    impl_method: None,
+                });
+            }
+            Item::Impl(imp) if imp.trait_.is_none() && imp.generics.params.is_empty() => {
+                let Some(type_name) = type_last_ident(&imp.self_ty) else {
+                    continue;
+                };
+                if !opaque_struct_names.contains(&type_name) && !structs.contains_key(&type_name) {
+                    continue;
+                }
+                for impl_item in &imp.items {
+                    if let syn::ImplItem::Fn(m) = impl_item {
+                        if !matches!(m.vis, Visibility::Public(_)) {
+                            continue;
+                        }
+                        let method_name = m.sig.ident.to_string();
+                        work.push(SynFnWork {
+                            source_name: format!("{type_name}_{method_name}"),
+                            sig: &m.sig,
+                            impl_type: Some(type_name.clone()),
+                            impl_method: Some(method_name),
+                        });
+                    }
+                }
+            }
+            _ => {}
         }
-        let fn_name = func.sig.ident.to_string();
+    }
+
+    for item_fn in work {
+        let fn_name = item_fn.source_name;
+        let sig = item_fn.sig;
         if !config.allows_symbol(&fn_name) {
             report.skipped.push(RustSkippedSymbol {
                 name: fn_name,
@@ -447,21 +560,21 @@ fn import_rust_auto_inner(
             });
             continue;
         }
-        if !func.sig.generics.params.is_empty() {
+        if !sig.generics.params.is_empty() {
             report.skipped.push(RustSkippedSymbol {
                 name: fn_name,
                 reason: RustSkipReason::Generic,
             });
             continue;
         }
-        if func.sig.asyncness.is_some() {
+        if sig.asyncness.is_some() {
             report.skipped.push(RustSkippedSymbol {
                 name: fn_name,
                 reason: RustSkipReason::AsyncFn,
             });
             continue;
         }
-        if func.sig.variadic.is_some() {
+        if sig.variadic.is_some() {
             report.skipped.push(RustSkippedSymbol {
                 name: fn_name,
                 reason: RustSkipReason::Variadic,
@@ -469,12 +582,12 @@ fn import_rust_auto_inner(
             continue;
         }
 
-        let is_unsafe_fn = func.sig.unsafety.is_some();
-        let has_raw_ptr_param = func.sig.inputs.iter().any(|arg| {
+        let is_unsafe_fn = sig.unsafety.is_some();
+        let has_raw_ptr_param = sig.inputs.iter().any(|arg| {
             matches!(arg, syn::FnArg::Typed(pt) if matches!(&*pt.ty, Type::Ptr(_)))
         });
         let has_raw_ptr_ret = matches!(
-            &func.sig.output,
+            &sig.output,
             ReturnType::Type(_, ty) if matches!(&**ty, Type::Ptr(_))
         );
 
@@ -494,8 +607,16 @@ fn import_rust_auto_inner(
         }
 
         if is_unsafe_fn || has_raw_ptr_param || has_raw_ptr_ret {
+            if item_fn.impl_type.is_some() {
+                report.skipped.push(RustSkippedSymbol {
+                    name: fn_name,
+                    reason: RustSkipReason::UnsafeRawPtr("unsafe impl method not in safe domain".into()),
+                });
+                continue;
+            }
             match build_unsafe_rust_fn(
-                func,
+                &fn_name,
+                sig,
                 &config.provider,
                 &structs,
                 &enums,
@@ -520,26 +641,72 @@ fn import_rust_auto_inner(
             continue;
         }
 
-        // Map safe function parameters
+        // Map safe function or inherent impl method parameters
         let mut params = Vec::new();
         let mut param_err: Option<RustSkipReason> = None;
-        for arg in &func.sig.inputs {
-            let syn::FnArg::Typed(pt) = arg else {
-                param_err = Some(RustSkipReason::UnsupportedParamType("self".into()));
-                break;
-            };
-            match map_safe_rust_param(
-                &pt.ty,
-                &structs,
-                &enums,
-                &opaque_struct_names,
-                &mut handles_map,
-                &config.provider,
-            ) {
-                Some(rp) => params.push(rp),
-                None => {
-                    param_err = Some(RustSkipReason::UnsupportedParamType(format_syn_type(&pt.ty)));
-                    break;
+        let mut unbox_self = false;
+        for arg in &sig.inputs {
+            match arg {
+                syn::FnArg::Receiver(recv) => {
+                    let Some(tname) = item_fn.impl_type.as_deref() else {
+                        param_err = Some(RustSkipReason::UnsupportedParamType("self".into()));
+                        break;
+                    };
+                    if let Some(sdef) = structs.get(tname) {
+                        if recv.reference.is_some() {
+                            params.push(RustParam::RecPtr {
+                                def: sdef.clone(),
+                                role: if recv.mutability.is_some() {
+                                    ViewRole::Mut
+                                } else {
+                                    ViewRole::Const
+                                },
+                            });
+                        } else {
+                            params.push(RustParam::RecVal(sdef.clone()));
+                        }
+                    } else if let Some(def) = get_or_register_handle(tname, &mut handles_map) {
+                        if recv.reference.is_some() {
+                            params.push(RustParam::TypedHandle {
+                                def,
+                                consume: false,
+                                is_mut: recv.mutability.is_some(),
+                            });
+                        } else {
+                            unbox_self = true;
+                            params.push(RustParam::TypedHandle {
+                                def,
+                                consume: true,
+                                is_mut: false,
+                            });
+                        }
+                    } else {
+                        param_err = Some(RustSkipReason::UnsupportedParamType("self".into()));
+                        break;
+                    }
+                }
+                syn::FnArg::Typed(pt) => {
+                    let resolved_ty = if let Some(tname) = item_fn.impl_type.as_deref() {
+                        resolve_self_syn_type(&pt.ty, tname)
+                    } else {
+                        (*pt.ty).clone()
+                    };
+                    match map_safe_rust_param(
+                        &resolved_ty,
+                        &structs,
+                        &enums,
+                        &opaque_struct_names,
+                        &mut handles_map,
+                        &config.provider,
+                    ) {
+                        Some(rp) => params.push(rp),
+                        None => {
+                            param_err = Some(RustSkipReason::UnsupportedParamType(
+                                format_syn_type(&resolved_ty),
+                            ));
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -551,10 +718,16 @@ fn import_rust_auto_inner(
             continue;
         }
 
-        let ret_ty_opt = match &func.sig.output {
+        let resolved_ret_storage = match &sig.output {
             ReturnType::Default => None,
-            ReturnType::Type(_, ty) => Some(&**ty),
+            ReturnType::Type(_, ty) => Some(if let Some(tname) = item_fn.impl_type.as_deref() {
+                resolve_self_syn_type(ty, tname)
+            } else {
+                (**ty).clone()
+            }),
         };
+        let ret_ty_opt = resolved_ret_storage.as_ref();
+        let mut box_return = false;
         let (form, structured_error) = match map_safe_rust_ret(
             ret_ty_opt,
             &structs,
@@ -563,6 +736,8 @@ fn import_rust_auto_inner(
             &mut handles_map,
             &config.provider,
             &get_or_register_handle,
+            item_fn.impl_type.as_deref(),
+            &mut box_return,
         ) {
             Some(pair) => pair,
             None => {
@@ -577,6 +752,15 @@ fn import_rust_auto_inner(
             }
         };
 
+        let impl_call = match (&item_fn.impl_type, &item_fn.impl_method) {
+            (Some(tname), Some(mname)) => Some(RustImplCall {
+                type_name: tname.clone(),
+                method_name: mname.clone(),
+                box_return,
+                unbox_self,
+            }),
+            _ => None,
+        };
         let export = sanitize_export_name(&config.provider, &fn_name);
         let entry = RustFnEntry {
             rust_name: fn_name.clone(),
@@ -589,12 +773,27 @@ fn import_rust_auto_inner(
             completion: None,
             structured_error,
             async_completion: false,
+            impl_call,
         };
+        let is_unsafe_struct = rust_entry_requires_unsafe(&entry);
+        if is_unsafe_struct && !config.allow_unsafe {
+            report.skipped.push(RustSkippedSymbol {
+                name: fn_name,
+                reason: RustSkipReason::UnsafeRawPtr(
+                    "struct parameter/return contains raw pointer field".into(),
+                ),
+            });
+            continue;
+        }
         safe_functions.push(entry);
         report.imported.push(RustImportedSymbol {
             source_name: fn_name,
             export_symbol: export,
-            safety: SafetyClass::Safe,
+            safety: if is_unsafe_struct {
+                SafetyClass::UnsafeRawPtr
+            } else {
+                SafetyClass::Safe
+            },
         });
     }
 
@@ -693,6 +892,14 @@ fn map_safe_rust_param(
                     }
                 }
             }
+            if let Type::Slice(sl) = &*r.elem {
+                if let Some(elem) = syn_to_slice_elem(&sl.elem, structs) {
+                    return Some(RustParam::TypedSlice {
+                        elem,
+                        role: if is_mut { ViewRole::Mut } else { ViewRole::Const },
+                    });
+                }
+            }
             let name = type_last_ident(&r.elem)?;
             if let Some(s) = structs.get(&name) {
                 return Some(RustParam::RecPtr {
@@ -740,6 +947,8 @@ fn map_safe_rust_param(
                 return None;
             }
             match name.as_str() {
+                "i16" => Some(RustParam::I16),
+                "u16" => Some(RustParam::U16),
                 "i32" => Some(RustParam::I32),
                 "u32" => Some(RustParam::U32),
                 "i64" => Some(RustParam::I64),
@@ -771,6 +980,8 @@ fn map_safe_rust_ret<F>(
     handles: &mut BTreeMap<String, OpaqueHandleDef>,
     provider: &str,
     register_handle: &F,
+    impl_type: Option<&str>,
+    box_return: &mut bool,
 ) -> Option<(RustFnForm, Option<ace_foreign_contract::resource::StructuredReturn>)>
 where
     F: Fn(&str, &mut BTreeMap<String, OpaqueHandleDef>) -> Option<OpaqueHandleDef>,
@@ -810,7 +1021,29 @@ where
             }
             return None;
         }
+        if impl_type.is_some_and(|t| t == iname) && opaque_names.contains(&iname) {
+            let def = register_handle(&iname, handles)?;
+            *box_return = true;
+            return Some((
+                RustFnForm::FallibleTypedHandle {
+                    def,
+                    is_result: false,
+                    errors: default_errs(),
+                },
+                Some(ace_foreign_contract::resource::StructuredReturn::Option),
+            ));
+        }
         let form = match iname.as_str() {
+            "i16" => RustFnForm::FallibleWide {
+                ret: WideScalarKind::I16,
+                errors: default_errs(),
+                is_result: false,
+            },
+            "u16" => RustFnForm::FallibleWide {
+                ret: WideScalarKind::U16,
+                errors: default_errs(),
+                is_result: false,
+            },
             "i32" => RustFnForm::FallibleI32 {
                 errors: default_errs(),
                 is_result: false,
@@ -918,7 +1151,29 @@ where
             }
             return None;
         }
+        if impl_type.is_some_and(|t| t == oname) && opaque_names.contains(&oname) {
+            let def = register_handle(&oname, handles)?;
+            *box_return = true;
+            return Some((
+                RustFnForm::FallibleTypedHandle {
+                    def,
+                    is_result: true,
+                    errors: default_errs(),
+                },
+                Some(ace_foreign_contract::resource::StructuredReturn::ResultI32),
+            ));
+        }
         let form = match oname.as_str() {
+            "i16" => RustFnForm::FallibleWide {
+                ret: WideScalarKind::I16,
+                errors: default_errs(),
+                is_result: true,
+            },
+            "u16" => RustFnForm::FallibleWide {
+                ret: WideScalarKind::U16,
+                errors: default_errs(),
+                is_result: true,
+            },
             "i32" => RustFnForm::FallibleI32 {
                 errors: default_errs(),
                 is_result: true,
@@ -1000,9 +1255,16 @@ where
         }
         return None;
     }
+    if impl_type.is_some_and(|t| t == name) && opaque_names.contains(&name) {
+        let def = register_handle(&name, handles)?;
+        *box_return = true;
+        return Some((RustFnForm::PureTypedHandle { def }, None));
+    }
 
     let _ = provider;
     let form = match name.as_str() {
+        "i16" => RustFnForm::PureI16,
+        "u16" => RustFnForm::PureU16,
         "i32" => RustFnForm::PureI32,
         "bool" => RustFnForm::PureBool,
         "u32" => RustFnForm::PureU32,
@@ -1029,20 +1291,21 @@ where
 }
 
 fn build_unsafe_rust_fn(
-    func: &syn::ItemFn,
+    fn_name: &str,
+    sig: &syn::Signature,
     provider: &str,
     structs: &BTreeMap<String, CStructDef>,
     enums: &BTreeMap<String, CEnumDef>,
     opaque_names: &BTreeSet<String>,
     handles: &mut BTreeMap<String, OpaqueHandleDef>,
 ) -> Result<UnsafeRustFnMeta, RustSkipReason> {
-    let fn_name = func.sig.ident.to_string();
+    let fn_name = fn_name.to_string();
     let mut params = Vec::new();
     let mut wide = false;
     let mut repr_c = false;
     let mut typed_handles = false;
 
-    for (idx, arg) in func.sig.inputs.iter().enumerate() {
+    for (idx, arg) in sig.inputs.iter().enumerate() {
         let syn::FnArg::Typed(pt) = arg else {
             return Err(RustSkipReason::UnsupportedParamType("self".into()));
         };
@@ -1066,6 +1329,11 @@ fn build_unsafe_rust_fn(
             return Err(RustSkipReason::UnsupportedParamType(format_syn_type(&pt.ty)));
         };
         let (res, c_ty, cast) = match &rp {
+            RustParam::I16 => (ResKind::I32, "i32".into(), format!("p{idx} as i16")),
+            RustParam::U16 => {
+                wide = true;
+                (ResKind::U32, "u32".into(), format!("p{idx} as u16"))
+            }
             RustParam::I32 => (ResKind::I32, "i32".into(), format!("p{idx}")),
             RustParam::U32 => {
                 wide = true;
@@ -1121,7 +1389,7 @@ fn build_unsafe_rust_fn(
         });
     }
 
-    let (ret_is_void, ret_is_raw_ptr, ret_res, ret_c_ty) = match &func.sig.output {
+    let (ret_is_void, ret_is_raw_ptr, ret_res, ret_c_ty) = match &sig.output {
         ReturnType::Default => (true, false, ResOut::Void, "()".into()),
         ReturnType::Type(_, ty) if is_unit_type(ty) => (true, false, ResOut::Void, "()".into()),
         ReturnType::Type(_, ty) if matches!(&**ty, Type::Ptr(_)) => {
@@ -1408,5 +1676,77 @@ pub unsafe fn raw_peek(p: *const u8) -> i32 { if p.is_null() { 0 } else { *p as 
             .iter()
             .any(|s| s.source_name == "raw_peek" && s.safety == SafetyClass::UnsafeRawPtr));
         assert!(unsafe_out.shim_source.contains("__auto_rs_my_crate_raw_peek"));
+    }
+
+    #[test]
+    fn imports_rust_impl_methods_i16_u16_and_cstr_ptr_fields() {
+        let src = r#"
+use std::ffi::c_char;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Vec2 {
+    pub x: i16,
+    pub y: u16,
+    pub label: *const c_char,
+}
+
+impl Vec2 {
+    pub fn make(x: i16, y: u16) -> Self {
+        Self { x, y, label: std::ptr::null() }
+    }
+    pub fn sum_xy(&self) -> i32 {
+        (self.x as i32) + (self.y as i32)
+    }
+    pub fn shift(&mut self, dx: i16) {
+        self.x += dx;
+    }
+}
+
+pub struct Accum {
+    total: i32,
+}
+
+impl Accum {
+    pub fn new(init: i16) -> Self {
+        Self { total: init as i32 }
+    }
+    pub fn try_new(init: i16) -> Result<Self, i32> {
+        if init < 0 { Err(-5) } else { Ok(Self { total: init as i32 }) }
+    }
+    pub fn add(&mut self, delta: i16) -> i16 {
+        self.total += delta as i32;
+        self.total as i16
+    }
+    pub fn read(&self) -> i32 {
+        self.total
+    }
+    pub fn into_total(self) -> i32 {
+        self.total
+    }
+}
+"#;
+        let cfg = RustAutoImportConfig::new("impl_mod");
+        let out = import_rust_auto(src, &cfg).expect("rust_auto_import impl methods");
+        for expected in [
+            "Vec2_make",
+            "Vec2_sum_xy",
+            "Vec2_shift",
+            "Accum_new",
+            "Accum_try_new",
+            "Accum_add",
+            "Accum_read",
+            "Accum_into_total",
+        ] {
+            assert!(
+                out.report.imported.iter().any(|s| s.source_name == expected),
+                "missing imported method `{expected}` in {:?}",
+                out.report
+            );
+        }
+        assert!(out.shim_source.contains("Accum::new("));
+        assert!(out.shim_source.contains("Box::new(Accum::new("));
+        assert!(out.shim_source.contains("Accum::into_total("));
+        assert!(out.shim_source.contains("Vec2::sum_xy("));
     }
 }

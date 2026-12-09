@@ -116,6 +116,8 @@ impl FieldKind {
 pub enum CFieldType {
     I8,
     U8,
+    I16,
+    U16,
     I32,
     U32,
     I64,
@@ -124,6 +126,8 @@ pub enum CFieldType {
     F64,
     Bool,
     Char,
+    RawPtr,
+    CStr,
     CEnum {
         name: String,
         #[serde(default)]
@@ -182,6 +186,8 @@ impl CFieldType {
         match self {
             CFieldType::I8 => "i8".into(),
             CFieldType::U8 => "u8".into(),
+            CFieldType::I16 => "i16".into(),
+            CFieldType::U16 => "u16".into(),
             CFieldType::I32 => "i32".into(),
             CFieldType::U32 => "u32".into(),
             CFieldType::I64 => "i64".into(),
@@ -190,6 +196,8 @@ impl CFieldType {
             CFieldType::F64 => "f64".into(),
             CFieldType::Bool => "bool".into(),
             CFieldType::Char => "char".into(),
+            CFieldType::RawPtr => "rawptr".into(),
+            CFieldType::CStr => "cstr".into(),
             CFieldType::CEnum { name, .. } => format!("enum:{name}"),
             CFieldType::Struct(s) => format!("struct:{}", s.name),
             CFieldType::Array { elem, len } => format!("[{};{}]", elem.spell(), len),
@@ -203,6 +211,8 @@ impl CFieldType {
         match self {
             CFieldType::I8
             | CFieldType::U8
+            | CFieldType::I16
+            | CFieldType::U16
             | CFieldType::I32
             | CFieldType::U32
             | CFieldType::I64
@@ -210,7 +220,9 @@ impl CFieldType {
             | CFieldType::F32
             | CFieldType::F64
             | CFieldType::Bool
-            | CFieldType::Char => Ok(()),
+            | CFieldType::Char
+            | CFieldType::RawPtr
+            | CFieldType::CStr => Ok(()),
             CFieldType::CEnum { name, .. } => {
                 if !ident(name) {
                     return Err(format!("cenum field type `{name}` must be an identifier"));
@@ -232,12 +244,15 @@ impl CFieldType {
     pub fn size_align(&self) -> Result<(u32, u32), String> {
         match self {
             CFieldType::I8 | CFieldType::U8 | CFieldType::Bool => Ok((1, 1)),
+            CFieldType::I16 | CFieldType::U16 => Ok((2, 2)),
             CFieldType::I32
             | CFieldType::U32
             | CFieldType::F32
             | CFieldType::Char
             | CFieldType::CEnum { .. } => Ok((4, 4)),
-            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 => Ok((8, 8)),
+            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 | CFieldType::RawPtr | CFieldType::CStr => {
+                Ok((8, 8))
+            }
             CFieldType::Struct(s) => {
                 let l = s.layout()?;
                 Ok((l.size, l.align))
@@ -257,9 +272,35 @@ impl CFieldType {
             }
         }
     }
+
+    pub fn contains_raw_ptr(&self) -> bool {
+        match self {
+            CFieldType::RawPtr => true,
+            CFieldType::Struct(s) => s.contains_raw_ptr(),
+            CFieldType::Array { elem, .. } => elem.contains_raw_ptr(),
+            _ => false,
+        }
+    }
+
+    pub fn contains_cstr(&self) -> bool {
+        match self {
+            CFieldType::CStr => true,
+            CFieldType::Struct(s) => s.contains_cstr(),
+            CFieldType::Array { elem, .. } => elem.contains_cstr(),
+            _ => false,
+        }
+    }
 }
 
 impl CStructDef {
+    pub fn contains_raw_ptr(&self) -> bool {
+        self.fields.iter().any(|(_, ft)| ft.contains_raw_ptr())
+    }
+
+    pub fn contains_cstr(&self) -> bool {
+        self.fields.iter().any(|(_, ft)| ft.contains_cstr())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         self.validate_depth(0)
     }
@@ -498,6 +539,8 @@ impl CallbackSig {
 pub enum SliceElem {
     I8,
     U8,
+    I16,
+    U16,
     I32,
     U32,
     I64,
@@ -513,6 +556,7 @@ impl SliceElem {
     pub fn elem_layout(&self) -> Result<(u32, u32), String> {
         match self {
             SliceElem::I8 | SliceElem::U8 | SliceElem::Bool => Ok((1, 1)),
+            SliceElem::I16 | SliceElem::U16 => Ok((2, 2)),
             SliceElem::I32 | SliceElem::U32 | SliceElem::F32 | SliceElem::Char => Ok((4, 4)),
             SliceElem::I64 | SliceElem::U64 | SliceElem::F64 => Ok((8, 8)),
             SliceElem::Rec(def) => {
@@ -537,6 +581,8 @@ impl SliceElem {
         match self {
             SliceElem::I8 => "i8".into(),
             SliceElem::U8 => "u8".into(),
+            SliceElem::I16 => "i16".into(),
+            SliceElem::U16 => "u16".into(),
             SliceElem::I32 => "i32".into(),
             SliceElem::U32 => "u32".into(),
             SliceElem::I64 => "i64".into(),
@@ -553,6 +599,8 @@ impl SliceElem {
         match self {
             SliceElem::I8 => "int8_t".into(),
             SliceElem::U8 => "uint8_t".into(),
+            SliceElem::I16 => "int16_t".into(),
+            SliceElem::U16 => "uint16_t".into(),
             SliceElem::I32 => "int32_t".into(),
             SliceElem::U32 => "uint32_t".into(),
             SliceElem::I64 => "int64_t".into(),
@@ -927,6 +975,38 @@ pub struct ResourceSig {
 }
 
 impl ResourceSig {
+    fn any_struct(&self, pred: impl Fn(&CStructDef) -> bool) -> bool {
+        let in_params = self.params.iter().any(|p| match p {
+            ResKind::RecVal(def) | ResKind::RecPtr { def, .. } => pred(def),
+            ResKind::TypedSlice {
+                elem: SliceElem::Rec(def),
+                ..
+            } => pred(def),
+            _ => false,
+        });
+        let in_ret = match &self.form {
+            ResourceForm::Pure { ret: ResOut::RecVal(def) } => pred(def),
+            ResourceForm::Fallible {
+                out: Some(ResOut::RecVal(def)),
+                ..
+            } => pred(def),
+            _ => false,
+        };
+        in_params || in_ret
+    }
+
+    /// True when any parameter or return value exposes an unchecked raw pointer
+    /// (`ResKind::RawPtr` or a `CStructDef` containing `CFieldType::RawPtr`).
+    pub fn requires_unsafe_raw_ptr(&self) -> bool {
+        self.params.iter().any(|p| matches!(p, ResKind::RawPtr { .. }))
+            || self.any_struct(CStructDef::contains_raw_ptr)
+    }
+
+    /// True when any parameter or return struct contains a `CFieldType::CStr` field.
+    pub fn contains_cstr(&self) -> bool {
+        self.any_struct(CStructDef::contains_cstr)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.format != RESOURCE_SIG_FORMAT {
             return Err(format!(
@@ -1152,6 +1232,14 @@ impl ResourceSig {
                         "resource.async_completion: borrowed/stack-lifetime parameter params[{i}] ({}) is forbidden on async entries",
                         p.spell()
                     ));
+                }
+                if let ResKind::RecVal(def) = p {
+                    if def.contains_cstr() {
+                        return Err(format!(
+                            "resource.async_completion: by-value struct parameter params[{i}] (`{}`) with CStr field has call-scoped allocation and is forbidden on async entries",
+                            def.name
+                        ));
+                    }
                 }
             }
         }
@@ -1855,5 +1943,37 @@ mod tests {
                 "expected borrowed rejection, got: {e}"
             );
         }
+    }
+
+    #[test]
+    fn cfield_i16_u16_raw_ptr_cstr_layout_and_gates() {
+        let pkt = CStructDef {
+            name: "Packet1312".into(),
+            fields: vec![
+                ("seq".into(), CFieldType::I16),
+                ("port".into(), CFieldType::U16),
+                ("tag".into(), CFieldType::CStr),
+                ("ctx".into(), CFieldType::RawPtr),
+            ],
+        };
+        let l = pkt.layout().unwrap();
+        assert_eq!((l.size, l.align), (24, 8));
+        assert_eq!(l.field_offsets, vec![0, 2, 8, 16]);
+        assert!(pkt.contains_raw_ptr());
+        assert!(pkt.contains_cstr());
+
+        assert_eq!(SliceElem::I16.elem_layout().unwrap(), (2, 2));
+        assert_eq!(SliceElem::U16.elem_layout().unwrap(), (2, 2));
+        assert_eq!(SliceElem::I16.c_type_name(), "int16_t");
+        assert_eq!(SliceElem::U16.c_type_name(), "uint16_t");
+
+        let mut s = sig(vec![ResKind::RecVal(pkt.clone())], ResourceForm::Pure { ret: ResOut::I32 });
+        s.repr_c = true;
+        assert!(s.validate().is_ok());
+        assert!(s.requires_unsafe_raw_ptr());
+
+        s.async_completion = true;
+        let async_err = s.validate().unwrap_err();
+        assert!(async_err.contains("CStr"), "unexpected err: {async_err}");
     }
 }

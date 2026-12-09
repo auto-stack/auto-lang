@@ -6252,6 +6252,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         ace_mir_ty: u32,
         ace_addr: Value,
         c_addr: Value,
+        acquired_raw_bufs: &mut Vec<Value>,
     ) -> Result<(), String> {
         use ace_foreign_contract::resource::CFieldType;
         use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
@@ -6261,6 +6262,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
                 let b = self.fb.ins().ireduce(types::I8, w);
                 self.fb.ins().store(flags, b, c_addr, 0);
+            }
+            CFieldType::I16 | CFieldType::U16 => {
+                let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
+                let h = self.fb.ins().ireduce(types::I16, w);
+                self.fb.ins().store(flags, h, c_addr, 0);
             }
             CFieldType::Bool => {
                 let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
@@ -6279,12 +6285,31 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let w = self.fb.ins().load(types::I32, flags, ace_addr, 0);
                 self.fb.ins().store(flags, w, c_addr, 0);
             }
-            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 => {
+            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 | CFieldType::RawPtr => {
                 let w = self.fb.ins().load(types::I64, flags, ace_addr, 0);
                 self.fb.ins().store(flags, w, c_addr, 0);
             }
+            CFieldType::CStr => {
+                let str_ptr = self.fb.ins().load(types::I64, flags, ace_addr, 0);
+                let str_len = self.fb.ins().load(types::I32, flags, ace_addr, 8);
+                let ptr_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let out_ptr_addr = self.fb.ins().stack_addr(types::I64, ptr_ss, 0);
+                let st = self.coll_i32_call(
+                    "ace_foreign_cstr_from_bytes",
+                    &[types::I64, types::I32, types::I64],
+                    &[str_ptr, str_len, out_ptr_addr],
+                )?;
+                self.negative_guard_reason(st, 14)?;
+                let cstr_ptr = self.fb.ins().load(types::I64, flags, out_ptr_addr, 0);
+                self.fb.ins().store(flags, cstr_ptr, c_addr, 0);
+                acquired_raw_bufs.push(cstr_ptr);
+            }
             CFieldType::Struct(sub) => {
-                self.emit_pack_c_struct(sub, ace_mir_ty, ace_addr, c_addr)?;
+                self.emit_pack_c_struct(sub, ace_mir_ty, ace_addr, c_addr, acquired_raw_bufs)?;
             }
             CFieldType::Array { elem, len } => {
                 let elem_mir_ty = match self.mir_type(ace_mir_ty)? {
@@ -6313,6 +6338,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         .map_err(|e| format!("array struct elem layout: {e:?}"))?
                         .size
                         .max(8) as u32
+                } else if matches!(&**elem, CFieldType::CStr) {
+                    16
                 } else {
                     8
                 };
@@ -6345,7 +6372,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let cell_bits = self.fb.ins().load(types::I64, flags, elem_cell_addr, 0);
                 if matches!(&**elem, CFieldType::Struct(_)) {
                     self.def_record_node(ace_elem_addr, cell_bits, elem_mir_ty)?;
-                } else if matches!(&**elem, CFieldType::I64 | CFieldType::U64 | CFieldType::F64) {
+                } else if matches!(&**elem, CFieldType::CStr) {
+                    let st_v = self.coll_i32_call(
+                        "mn_coll_str_view",
+                        &[types::I64, types::I64],
+                        &[cell_bits, ace_elem_addr],
+                    )?;
+                    self.negative_guard_reason(st_v, 14)?;
+                } else if matches!(
+                    &**elem,
+                    CFieldType::I64 | CFieldType::U64 | CFieldType::F64 | CFieldType::RawPtr
+                ) {
                     self.fb.ins().store(flags, cell_bits, ace_elem_addr, 0);
                 } else {
                     let w32 = self.fb.ins().ireduce(types::I32, cell_bits);
@@ -6354,7 +6391,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let idx64 = self.fb.ins().uextend(types::I64, idx);
                 let c_off = self.fb.ins().imul_imm(idx64, i64::from(elem_c_sz));
                 let c_elem_addr = self.fb.ins().iadd(c_addr, c_off);
-                self.emit_pack_c_field(elem, elem_mir_ty, ace_elem_addr, c_elem_addr)?;
+                self.emit_pack_c_field(
+                    elem,
+                    elem_mir_ty,
+                    ace_elem_addr,
+                    c_elem_addr,
+                    acquired_raw_bufs,
+                )?;
                 self.drop_cell(elem_cell_addr)?;
                 let next_idx = self.fb.ins().iadd_imm(idx, 1);
                 self.fb.ins().jump(hdr, &[BlockArg::Value(next_idx)]);
@@ -6374,6 +6417,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         mir_rec_ty: u32,
         ace_addr: Value,
         c_addr: Value,
+        acquired_raw_bufs: &mut Vec<Value>,
     ) -> Result<(), String> {
         let r = match self.mir_type(mir_rec_ty)? {
             MirType::Record(r) | MirType::RecordView(r) => r.clone(),
@@ -6391,7 +6435,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let c_off = c_layout.field_offsets[idx] as i32;
             let a_ptr = self.addr_plus(ace_addr, a_off);
             let c_ptr = self.addr_plus(c_addr, c_off);
-            self.emit_pack_c_field(fty, fd.ty, a_ptr, c_ptr)?;
+            self.emit_pack_c_field(fty, fd.ty, a_ptr, c_ptr, acquired_raw_bufs)?;
         }
         Ok(())
     }
@@ -6417,6 +6461,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let w = self.fb.ins().uextend(types::I32, b);
                 self.fb.ins().store(flags, w, ace_addr, 0);
             }
+            CFieldType::I16 => {
+                let h = self.fb.ins().load(types::I16, flags, c_addr, 0);
+                let w = self.fb.ins().sextend(types::I32, h);
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::U16 => {
+                let h = self.fb.ins().load(types::I16, flags, c_addr, 0);
+                let w = self.fb.ins().uextend(types::I32, h);
+                self.fb.ins().store(flags, w, ace_addr, 0);
+            }
             CFieldType::Bool => {
                 let b = self.fb.ins().load(types::I8, flags, c_addr, 0);
                 let w = self.fb.ins().uextend(types::I32, b);
@@ -6434,9 +6488,33 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let w = self.fb.ins().load(types::I32, flags, c_addr, 0);
                 self.fb.ins().store(flags, w, ace_addr, 0);
             }
-            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 => {
+            CFieldType::I64 | CFieldType::U64 | CFieldType::F64 | CFieldType::RawPtr => {
                 let w = self.fb.ins().load(types::I64, flags, c_addr, 0);
                 self.fb.ins().store(flags, w, ace_addr, 0);
+            }
+            CFieldType::CStr => {
+                let cptr = self.fb.ins().load(types::I64, flags, c_addr, 0);
+                let len = self.coll_i32_call("ace_foreign_cstr_len", &[types::I64], &[cptr])?;
+                self.negative_guard_reason(len, 14)?;
+                let empty_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let empty_addr = self.fb.ins().stack_addr(types::I64, empty_ss, 0);
+                let z8 = self.fb.ins().iconst(types::I8, 0);
+                self.fb.ins().store(flags, z8, empty_addr, 0);
+                let zero64 = self.fb.ins().iconst(types::I64, 0);
+                let is_null = self.fb.ins().icmp(IntCC::Equal, cptr, zero64);
+                let safe_ptr = self.fb.ins().select(is_null, empty_addr, cptr);
+                let (p, l) = self.abic_call(
+                    "ac_rt_own_from_lit",
+                    &[types::I64, types::I32],
+                    &[safe_ptr, len],
+                )?;
+                self.negative_guard_reason(l, 14)?;
+                self.fb.ins().store(flags, p, ace_addr, 0);
+                self.fb.ins().store(flags, l, ace_addr, 8);
             }
             CFieldType::Struct(sub) => {
                 self.emit_unpack_c_struct(sub, ace_mir_ty, c_addr, ace_addr)?;
@@ -6470,6 +6548,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         .map_err(|e| format!("array struct elem layout: {e:?}"))?
                         .size
                         .max(8) as u32
+                } else if matches!(&**elem, CFieldType::CStr) {
+                    16
                 } else {
                     8
                 };
@@ -6500,7 +6580,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.emit_unpack_c_field(elem, elem_mir_ty, c_elem_addr, ace_elem_addr)?;
                 if matches!(&**elem, CFieldType::Struct(_)) {
                     self.fill_record_node(elem_mir_ty, ace_elem_addr, elem_cell_addr)?;
-                } else if matches!(&**elem, CFieldType::I64 | CFieldType::U64 | CFieldType::F64) {
+                } else if matches!(&**elem, CFieldType::CStr) {
+                    let p = self.fb.ins().load(types::I64, flags, ace_elem_addr, 0);
+                    let l = self.fb.ins().load(types::I32, flags, ace_elem_addr, 8);
+                    let st_lit = self.coll_i32_call(
+                        "mn_coll_literal",
+                        &[types::I64, types::I64, types::I32],
+                        &[elem_cell_addr, p, l],
+                    )?;
+                    self.negative_guard(st_lit)?;
+                } else if matches!(
+                    &**elem,
+                    CFieldType::I64 | CFieldType::U64 | CFieldType::F64 | CFieldType::RawPtr
+                ) {
                     let bits = self.fb.ins().load(types::I64, flags, ace_elem_addr, 0);
                     self.store_cell(elem_cell_addr, bits);
                 } else {
@@ -6611,6 +6703,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         elem_mir_ty: u32,
         cell_addr: Value,
         c_elem_addr: Value,
+        acquired_raw_bufs: &mut Vec<Value>,
     ) -> Result<(), String> {
         use ace_foreign_contract::resource::SliceElem;
         use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
@@ -6620,6 +6713,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             SliceElem::I8 | SliceElem::U8 => {
                 let b = self.fb.ins().ireduce(types::I8, bits);
                 self.fb.ins().store(flags, b, c_elem_addr, 0);
+            }
+            SliceElem::I16 | SliceElem::U16 => {
+                let h = self.fb.ins().ireduce(types::I16, bits);
+                self.fb.ins().store(flags, h, c_elem_addr, 0);
             }
             SliceElem::Bool => {
                 let w32 = self.fb.ins().ireduce(types::I32, bits);
@@ -6659,7 +6756,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 ));
                 let ace_elem_addr = self.fb.ins().stack_addr(types::I64, ace_ss, 0);
                 self.def_record_node(ace_elem_addr, bits, elem_mir_ty)?;
-                self.emit_pack_c_struct(def, elem_mir_ty, ace_elem_addr, c_elem_addr)?;
+                self.emit_pack_c_struct(
+                    def,
+                    elem_mir_ty,
+                    ace_elem_addr,
+                    c_elem_addr,
+                    acquired_raw_bufs,
+                )?;
             }
         }
         Ok(())
@@ -6685,6 +6788,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             SliceElem::U8 => {
                 let b = self.fb.ins().load(types::I8, flags, c_elem_addr, 0);
                 let bits = self.fb.ins().uextend(types::I64, b);
+                self.store_cell(cell_addr, bits);
+            }
+            SliceElem::I16 => {
+                let h = self.fb.ins().load(types::I16, flags, c_elem_addr, 0);
+                let w = self.fb.ins().sextend(types::I32, h);
+                let bits = self.fb.ins().uextend(types::I64, w);
+                self.store_cell(cell_addr, bits);
+            }
+            SliceElem::U16 => {
+                let h = self.fb.ins().load(types::I16, flags, c_elem_addr, 0);
+                let bits = self.fb.ins().uextend(types::I64, h);
                 self.store_cell(cell_addr, bits);
             }
             SliceElem::Bool => {
@@ -6985,7 +7099,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     for off in 0..cl.size {
                         self.fb.ins().store(flags, zero, c_addr, off as i32);
                     }
-                    self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr)?;
+                    self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr, &mut acquired_raw_bufs)?;
                     if win64_is_register_sized(cl.size) {
                         let rty = match cl.size {
                             1 => types::I8,
@@ -7019,7 +7133,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.ins().store(flags, zero, c_addr, off as i32);
                     }
                     if *role != ViewRole::Out {
-                        self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr)?;
+                        self.emit_pack_c_struct(
+                            def,
+                            ace_ty,
+                            ace_addr,
+                            c_addr,
+                            &mut acquired_raw_bufs,
+                        )?;
                     }
                     values.push(c_addr);
                     if matches!(role, ViewRole::Mut | ViewRole::Out) {
@@ -7260,6 +7380,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             elem_mir_ty,
                             elem_cell_addr,
                             c_elem_addr,
+                            &mut acquired_raw_bufs,
                         )?;
                         self.drop_cell(elem_cell_addr)?;
                         let next_idx = self.fb.ins().iadd_imm(idx, 1);

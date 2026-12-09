@@ -37,10 +37,10 @@ pub fn compile_source_units(
     // text-record domain and lowers through the owned-profile shared
     // entry (str views + nominal records live there); scalar manifests
     // keep the exact 938 product and lowering path.
-    let uses_general_callbacks = environment
+    let uses_auto_language = environment
         .source_declarations_ref()
         .iter()
-        .any(|d| d.resource().is_some_and(|r| r.general_callbacks));
+        .any(|d| d.resource().is_some_and(|r| r.general_callbacks || r.contains_cstr()));
     let uses_aggregates = environment
         .source_declarations_ref()
         .iter()
@@ -60,7 +60,7 @@ pub fn compile_source_units(
         .source_declarations_ref()
         .iter()
         .any(|d| d.resource().is_some());
-    let (product, mir) = if uses_general_callbacks {
+    let (product, mir) = if uses_auto_language {
         let product = ace_source_query::compile_auto_foreign_product(
             source,
             module,

@@ -169,6 +169,8 @@ fn slice_elem_vt(
     Ok(match elem {
         SliceElem::I8 => VT::I8,
         SliceElem::U8 => VT::U8,
+        SliceElem::I16 => VT::I32,
+        SliceElem::U16 => VT::U32,
         SliceElem::I32 => VT::I32,
         SliceElem::U32 => VT::U32,
         SliceElem::I64 => VT::I64,
@@ -190,6 +192,8 @@ fn cfield_matches_vt(
     Ok(match ty {
         CFieldType::I8 => vt == VT::I8,
         CFieldType::U8 => vt == VT::U8,
+        CFieldType::I16 => vt == VT::I32,
+        CFieldType::U16 => vt == VT::U32,
         CFieldType::I32 => vt == VT::I32,
         CFieldType::U32 => vt == VT::U32,
         CFieldType::I64 => vt == VT::I64,
@@ -198,6 +202,8 @@ fn cfield_matches_vt(
         CFieldType::F64 => vt == VT::F64,
         CFieldType::Bool => vt == VT::Bool,
         CFieldType::Char => vt == VT::Char,
+        CFieldType::RawPtr => vt == VT::U64,
+        CFieldType::CStr => matches!(vt, VT::Str | VT::StrOwned),
         CFieldType::CEnum { unsigned, .. } => {
             if *unsigned {
                 vt == VT::U32

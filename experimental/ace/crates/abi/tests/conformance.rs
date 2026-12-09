@@ -138,3 +138,6 @@ mod ffi_3a_general_callback_1309;
 #[cfg(windows)]
 #[path = "cases/ffi_3b_slice_async_parity_1310.rs"]
 mod ffi_3b_slice_async_parity_1310;
+#[cfg(windows)]
+#[path = "cases/ffi_i16_ptr_cstr_impl_1312.rs"]
+mod ffi_i16_ptr_cstr_impl_1312;

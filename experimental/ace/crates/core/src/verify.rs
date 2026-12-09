@@ -2271,6 +2271,8 @@ fn check_foreign_declarations(
                                 hir::TypeKind::List { elem: le } => match elem {
                                     SliceElem::I8 => is_builtin(le, hir::BuiltinType::I8, |tk| matches!(tk, hir::TypeKind::I8)),
                                     SliceElem::U8 => is_builtin(le, hir::BuiltinType::U8, |tk| matches!(tk, hir::TypeKind::U8)),
+                                    SliceElem::I16 => lane(le) == Some(ace_foreign_contract::LaneKind::I32),
+                                    SliceElem::U16 => is_builtin(le, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
                                     SliceElem::I32 => lane(le) == Some(ace_foreign_contract::LaneKind::I32),
                                     SliceElem::U32 => is_builtin(le, hir::BuiltinType::U32, |tk| matches!(tk, hir::TypeKind::U32)),
                                     SliceElem::I64 => is_builtin(le, hir::BuiltinType::I64, |tk| matches!(tk, hir::TypeKind::I64)),

@@ -212,6 +212,8 @@ pub enum DynamicArg<'a> {
 pub enum CVal {
     I8(i8),
     U8(u8),
+    I16(i16),
+    U16(u16),
     I32(i32),
     U32(u32),
     I64(i64),
@@ -220,6 +222,7 @@ pub enum CVal {
     F64(f64),
     Bool(bool),
     Char(char),
+    CStr(String),
     Struct(Vec<CVal>),
     Array(Vec<CVal>),
 }
@@ -278,6 +281,7 @@ fn pack_c_field(
     ty: &ace_foreign_contract::resource::CFieldType,
     val: &CVal,
     buf: &mut [u8],
+    cstrs: &mut Vec<std::ffi::CString>,
 ) -> Result<(), ForeignReject> {
     use ace_foreign_contract::resource::CFieldType;
     match (ty, val) {
@@ -287,6 +291,14 @@ fn pack_c_field(
         }
         (CFieldType::U8, CVal::U8(v)) => {
             buf[0] = *v;
+            Ok(())
+        }
+        (CFieldType::I16, CVal::I16(v)) => {
+            buf[..2].copy_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (CFieldType::U16, CVal::U16(v)) => {
+            buf[..2].copy_from_slice(&v.to_le_bytes());
             Ok(())
         }
         (CFieldType::I32, CVal::I32(v)) => {
@@ -303,6 +315,22 @@ fn pack_c_field(
         }
         (CFieldType::U64, CVal::U64(v)) => {
             buf[..8].copy_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (CFieldType::RawPtr, CVal::U64(v)) => {
+            buf[..8].copy_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (CFieldType::CStr, CVal::CStr(s)) => {
+            let cs = std::ffi::CString::new(s.as_str()).map_err(|_| {
+                reject_err(
+                    "foreign.cstr-nul",
+                    "CStr struct field string contains interior NUL byte",
+                )
+            })?;
+            let ptr_val = cs.as_ptr() as usize as u64;
+            cstrs.push(cs);
+            buf[..8].copy_from_slice(&ptr_val.to_le_bytes());
             Ok(())
         }
         (CFieldType::F32, CVal::F32(v)) => {
@@ -329,7 +357,7 @@ fn pack_c_field(
             buf[..4].copy_from_slice(&v.to_le_bytes());
             Ok(())
         }
-        (CFieldType::Struct(sub), _) => pack_c_struct(sub, val, buf),
+        (CFieldType::Struct(sub), _) => pack_c_struct_with_cstrs(sub, val, buf, cstrs),
         (CFieldType::Array { elem, len }, CVal::Array(items)) => {
             if items.len() != *len as usize {
                 return Err(reject_err(
@@ -347,7 +375,7 @@ fn pack_c_field(
             let elem_sz = elem_sz as usize;
             for (i, item) in items.iter().enumerate() {
                 let start = i * elem_sz;
-                pack_c_field(elem, item, &mut buf[start..start + elem_sz])?;
+                pack_c_field(elem, item, &mut buf[start..start + elem_sz], cstrs)?;
             }
             Ok(())
         }
@@ -366,10 +394,26 @@ fn unpack_c_field(
     match ty {
         CFieldType::I8 => Ok(CVal::I8(buf[0] as i8)),
         CFieldType::U8 => Ok(CVal::U8(buf[0])),
+        CFieldType::I16 => Ok(CVal::I16(i16::from_le_bytes(buf[..2].try_into().unwrap()))),
+        CFieldType::U16 => Ok(CVal::U16(u16::from_le_bytes(buf[..2].try_into().unwrap()))),
         CFieldType::I32 => Ok(CVal::I32(i32::from_le_bytes(buf[..4].try_into().unwrap()))),
         CFieldType::U32 => Ok(CVal::U32(u32::from_le_bytes(buf[..4].try_into().unwrap()))),
         CFieldType::I64 => Ok(CVal::I64(i64::from_le_bytes(buf[..8].try_into().unwrap()))),
-        CFieldType::U64 => Ok(CVal::U64(u64::from_le_bytes(buf[..8].try_into().unwrap()))),
+        CFieldType::U64 | CFieldType::RawPtr => {
+            Ok(CVal::U64(u64::from_le_bytes(buf[..8].try_into().unwrap())))
+        }
+        CFieldType::CStr => {
+            let ptr = u64::from_le_bytes(buf[..8].try_into().unwrap());
+            if ptr == 0 {
+                Ok(CVal::CStr(String::new()))
+            } else {
+                let cstr = unsafe { std::ffi::CStr::from_ptr(ptr as *const std::ffi::c_char) };
+                let s = cstr.to_str().map_err(|_| {
+                    reject_err("foreign.utf8", "C struct CStr field is not valid UTF-8")
+                })?;
+                Ok(CVal::CStr(s.to_owned()))
+            }
+        }
         CFieldType::F32 => Ok(CVal::F32(f32::from_bits(u32::from_le_bytes(
             buf[..4].try_into().unwrap(),
         )))),
@@ -424,6 +468,18 @@ pub fn pack_c_struct(
     val: &CVal,
     buf: &mut [u8],
 ) -> Result<(), ForeignReject> {
+    let mut local_cstrs = Vec::new();
+    pack_c_struct_with_cstrs(def, val, buf, &mut local_cstrs)
+}
+
+/// FFI-2A / PLAN-1312: Marshal a recursive `CVal::Struct` into MSVC x64 C memory,
+/// storing any synthesized `CString` buffers into caller-owned `cstrs` keepalive.
+pub fn pack_c_struct_with_cstrs(
+    def: &ace_foreign_contract::resource::CStructDef,
+    val: &CVal,
+    buf: &mut [u8],
+    cstrs: &mut Vec<std::ffi::CString>,
+) -> Result<(), ForeignReject> {
     let CVal::Struct(fields) = val else {
         return Err(reject_err(
             "foreign.lane",
@@ -459,7 +515,7 @@ pub fn pack_c_struct(
         let (fsz, _) = fty.size_align().map_err(|m| reject_err("foreign.layout", m))?;
         let off = off as usize;
         let fsz = fsz as usize;
-        pack_c_field(fty, fval, &mut buf[off..off + fsz])?;
+        pack_c_field(fty, fval, &mut buf[off..off + fsz], cstrs)?;
     }
     Ok(())
 }
@@ -512,6 +568,8 @@ pub fn unpack_slice_elem(
     match elem {
         SliceElem::I8 => Ok(CVal::I8(buf[0] as i8)),
         SliceElem::U8 => Ok(CVal::U8(buf[0])),
+        SliceElem::I16 => Ok(CVal::I16(i16::from_le_bytes(buf[..2].try_into().unwrap()))),
+        SliceElem::U16 => Ok(CVal::U16(u16::from_le_bytes(buf[..2].try_into().unwrap()))),
         SliceElem::I32 => Ok(CVal::I32(i32::from_le_bytes(buf[..4].try_into().unwrap()))),
         SliceElem::U32 => Ok(CVal::U32(u32::from_le_bytes(buf[..4].try_into().unwrap()))),
         SliceElem::I64 => Ok(CVal::I64(i64::from_le_bytes(buf[..8].try_into().unwrap()))),
@@ -3212,6 +3270,7 @@ impl ForeignStubTable {
         let mut out_rec_buf: Option<(ace_foreign_contract::resource::CStructDef, AlignedBuf)> =
             None;
         let mut rec_bufs: Vec<AlignedBuf> = Vec::new();
+        let mut cstr_keepalive: Vec<std::ffi::CString> = Vec::new();
         let mut mut_targets: Vec<(usize, ace_foreign_contract::resource::CStructDef, usize)> =
             Vec::new();
         let mut mut_slice_targets: Vec<(
@@ -3295,10 +3354,11 @@ impl ForeignStubTable {
                             self.rejected_count += 1;
                             reject("foreign.layout", m)
                         })?;
-                    pack_c_struct(def, cval, buf.as_mut_slice()).map_err(|r| {
-                        self.rejected_count += 1;
-                        ForeignExecError::Reject(r)
-                    })?;
+                    pack_c_struct_with_cstrs(def, cval, buf.as_mut_slice(), &mut cstr_keepalive)
+                        .map_err(|r| {
+                            self.rejected_count += 1;
+                            ForeignExecError::Reject(r)
+                        })?;
                     if win64_is_register_sized(layout.size) {
                         let mut tmp = [0u8; 8];
                         tmp[..sz].copy_from_slice(&buf.as_slice()[..sz]);
@@ -3321,7 +3381,13 @@ impl ForeignStubTable {
                         })?;
                     if *role != ViewRole::Out {
                         let cval = opt_val.expect("validated above");
-                        pack_c_struct(def, cval, buf.as_mut_slice()).map_err(|r| {
+                        pack_c_struct_with_cstrs(
+                            def,
+                            cval,
+                            buf.as_mut_slice(),
+                            &mut cstr_keepalive,
+                        )
+                        .map_err(|r| {
                             self.rejected_count += 1;
                             ForeignExecError::Reject(r)
                         })?;

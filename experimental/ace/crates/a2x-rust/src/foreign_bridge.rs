@@ -48,10 +48,12 @@ fn cfield_rust_ty(ft: &CFieldType, abi_mod: &str) -> Result<String, A2xReject> {
     Ok(match ft {
         CFieldType::I8 => "i8".to_string(),
         CFieldType::U8 | CFieldType::Bool => "u8".to_string(),
+        CFieldType::I16 => "i16".to_string(),
+        CFieldType::U16 => "u16".to_string(),
         CFieldType::I32 => "i32".to_string(),
         CFieldType::U32 | CFieldType::Char => "u32".to_string(),
         CFieldType::I64 => "i64".to_string(),
-        CFieldType::U64 => "u64".to_string(),
+        CFieldType::U64 | CFieldType::RawPtr | CFieldType::CStr => "u64".to_string(),
         CFieldType::F32 => "f32".to_string(),
         CFieldType::F64 => "f64".to_string(),
         CFieldType::CEnum { unsigned, .. } => {
@@ -110,6 +112,8 @@ fn slice_elem_rust_wrap_ty(elem: &SliceElem, abi_mod: &str) -> Result<String, A2
     Ok(match elem {
         SliceElem::I8 => "i8".to_string(),
         SliceElem::U8 => "u8".to_string(),
+        SliceElem::I16 => "i32".to_string(),
+        SliceElem::U16 => "u32".to_string(),
         SliceElem::I32 => "i32".to_string(),
         SliceElem::U32 => "u32".to_string(),
         SliceElem::I64 => "i64".to_string(),
@@ -126,6 +130,8 @@ fn slice_elem_c_abi_ty(elem: &SliceElem, abi_mod: &str) -> Result<String, A2xRej
     Ok(match elem {
         SliceElem::I8 => "i8".to_string(),
         SliceElem::U8 | SliceElem::Bool => "u8".to_string(),
+        SliceElem::I16 => "i16".to_string(),
+        SliceElem::U16 => "u16".to_string(),
         SliceElem::I32 => "i32".to_string(),
         SliceElem::U32 | SliceElem::Char => "u32".to_string(),
         SliceElem::I64 => "i64".to_string(),
@@ -405,6 +411,24 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
                                 ));
                                 call_args.push(format!("sh_{i}.len() as u64"));
                             }
+                            SliceElem::I16 => {
+                                pre_stmts.push(format!(
+                                    "    let sh_{i}: Vec<i16> = p{i}.iter().map(|&v| v as i16).collect();"
+                                ));
+                                call_args.push(format!(
+                                    "if sh_{i}.is_empty() {{ core::ptr::null() }} else {{ sh_{i}.as_ptr() }}"
+                                ));
+                                call_args.push(format!("sh_{i}.len() as u64"));
+                            }
+                            SliceElem::U16 => {
+                                pre_stmts.push(format!(
+                                    "    let sh_{i}: Vec<u16> = p{i}.iter().map(|&v| v as u16).collect();"
+                                ));
+                                call_args.push(format!(
+                                    "if sh_{i}.is_empty() {{ core::ptr::null() }} else {{ sh_{i}.as_ptr() }}"
+                                ));
+                                call_args.push(format!("sh_{i}.len() as u64"));
+                            }
                             _ => {
                                 call_args.push(format!(
                                     "if p{i}.is_empty() {{ core::ptr::null() }} else {{ p{i}.as_ptr() }}"
@@ -432,6 +456,22 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
                                 ));
                                 post_commit_stmts.push(format!(
                                     "    for &s in &sh_{i} {{ if char::from_u32(s).is_none() {{ return Err(AutoTrap::Foreign(-2)); }} }}\n    for (d, &s) in p{i}.iter_mut().zip(sh_{i}.iter()) {{ *d = char::from_u32(s).unwrap(); }}"
+                                ));
+                            }
+                            SliceElem::I16 => {
+                                pre_stmts.push(format!(
+                                    "    let mut sh_{i}: Vec<i16> = p{i}.iter().map(|&v| v as i16).collect();"
+                                ));
+                                post_commit_stmts.push(format!(
+                                    "    for (d, &s) in p{i}.iter_mut().zip(sh_{i}.iter()) {{ *d = s as i32; }}"
+                                ));
+                            }
+                            SliceElem::U16 => {
+                                pre_stmts.push(format!(
+                                    "    let mut sh_{i}: Vec<u16> = p{i}.iter().map(|&v| v as u16).collect();"
+                                ));
+                                post_commit_stmts.push(format!(
+                                    "    for (d, &s) in p{i}.iter_mut().zip(sh_{i}.iter()) {{ *d = s as u32; }}"
                                 ));
                             }
                             _ => {
