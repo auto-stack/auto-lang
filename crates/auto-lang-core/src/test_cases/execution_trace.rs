@@ -294,7 +294,7 @@ pub fn cookbook_doc_identity(
             name.rsplit('_').next().unwrap_or(name)
         ))
     });
-    let stem = doc_path
+    let _stem = doc_path
         .file_name()
         .map(|file| {
             file.to_string_lossy()
@@ -302,18 +302,9 @@ pub fn cookbook_doc_identity(
                 .to_string()
         })
         .unwrap_or_default();
-    let declares_oracle = crate::legacy_doc_for_trans::load_case(case_dir, &stem)
+    let declares_oracle = std::fs::read_to_string(&doc_path)
         .ok()
-        .map(|entry| {
-            entry.result_text("cookbook-stdout").is_some()
-                || entry
-                    .case
-                    .spec
-                    .checks
-                    .first()
-                    .is_some_and(|check| check.expect.result.is_some())
-        })
-        .unwrap_or(false);
+        .is_some_and(|text| text.contains("cookbook-stdout") || text.contains("expect.result"));
     serde_json::json!({
         "family":"legacy-cookbook-vm",
         "id":format!("{category}/{name}"),

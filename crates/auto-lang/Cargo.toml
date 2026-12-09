@@ -227,36 +227,7 @@ insta = { version = "1", features = ["yaml"] }
 # iced_test（其 matches_image 即用 png 落盘/读盘），不新增编译单元。
 png = "0.18"
 
-[[bench]]
-name = "incremental_transpile_bench"
-harness = false
-
 # ============================================================================
 # Integration tests
 # ============================================================================
-
-# ============================================================================
-# Examples（PLAN-900：28 个 UI examples 迁 auto-ui-runtime/examples；仅剩
-# a2r_step*/run_vm_test 4 个非 UI 项，仍走 build-examples 门）
-# ============================================================================
-
-[[example]]
-name = "run_vm_test"
-path = "examples/run_vm_test.rs"
-required-features = ["build-examples"]
-
-[[example]]
-name = "a2r_step02"
-path = "examples/a2r_step02.rs"
-required-features = ["build-examples"]
-
-[[example]]
-name = "a2r_step03"
-path = "examples/a2r_step03.rs"
-required-features = ["build-examples"]
-
-[[example]]
-name = "a2r_step04"
-path = "examples/a2r_step04.rs"
-required-features = ["build-examples"]
 

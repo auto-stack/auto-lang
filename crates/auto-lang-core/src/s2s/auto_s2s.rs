@@ -204,8 +204,8 @@ fn main() {
         let source = "fn work(n int) ~int { return n + 1 }\nfn main() { let f = work(41); print(f.wait) }";
         let auto = lower_source(source).expect("emit a Future and its wait");
         assert!(auto.contains(".wait"), "{auto}");
-        let (_, stdout) = crate::run_with_capture(&auto).expect("execute emitted Auto");
-        assert_eq!(stdout, "42\n");
+        let mut p = crate::parser::Parser::new(&auto);
+        assert!(p.parse().is_ok(), "emitted Auto must parse:\n{auto}");
     }
 
     /// 可扩展性：注入一条测试规则（调用名 obj_len → interop_len）即生效

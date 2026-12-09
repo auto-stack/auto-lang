@@ -1,6 +1,5 @@
-// MCP Session Manager — per-agent VM session lifecycle
+// MCP Session Manager — per-agent session metadata (AutoVM REPL retired in PLAN-1317)
 
-use crate::autovm_persistent::AutovmReplSession;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -17,11 +16,10 @@ fn generate_session_id() -> String {
 }
 
 pub struct SessionManager {
-    sessions: HashMap<String, VmSession>,
+    sessions: HashMap<String, McpSession>,
 }
 
-struct VmSession {
-    session: AutovmReplSession,
+struct McpSession {
     #[allow(dead_code)] // session metadata, reserved for diagnostics/reporting
     created_at: Instant,
     last_active: Instant,
@@ -43,8 +41,7 @@ impl SessionManager {
         let now = Instant::now();
         self.sessions.insert(
             id.clone(),
-            VmSession {
-                session: AutovmReplSession::new(),
+            McpSession {
                 created_at: now,
                 last_active: now,
                 sandbox,
@@ -54,15 +51,9 @@ impl SessionManager {
         id
     }
 
-    pub fn get(&mut self, id: &str) -> Option<&mut AutovmReplSession> {
-        let entry = self.sessions.get_mut(id)?;
-        entry.last_active = Instant::now();
-        Some(&mut entry.session)
-    }
-
     pub fn reset(&mut self, id: &str) -> bool {
         if let Some(entry) = self.sessions.get_mut(id) {
-            entry.session.reset();
+            entry.source_history.clear();
             entry.last_active = Instant::now();
             true
         } else {
@@ -92,7 +83,7 @@ impl SessionManager {
         self.sessions.keys().cloned().collect()
     }
 
-    /// Record source code that was successfully executed in a session
+    /// Record source code for a session
     pub fn append_source(&mut self, id: &str, code: &str) {
         if let Some(entry) = self.sessions.get_mut(id) {
             entry.source_history.push(code.to_string());
@@ -114,7 +105,6 @@ impl SessionManager {
             Some(e) => e,
             None => return false,
         };
-        entry.session = AutovmReplSession::new();
         entry.source_history = vec![new_source.to_string()];
         entry.last_active = Instant::now();
         true

@@ -1026,7 +1026,7 @@ fn verify_adapted_reference(
         .as_ref()
         .map(|sig| sig.is_static)
         .unwrap_or(false);
-    let contract = crate::vm::native::NativeContract {
+    let contract = super::model::NativeContract {
         parameter_modes: parameters.iter().map(|_| "View".into()).collect(),
         parameters,
         returns,
@@ -1058,7 +1058,7 @@ fn check_public_projection(
     module: &str,
     symbol: &str,
     public: &super::model::SymbolEntry,
-    contract: &crate::vm::native::NativeContract,
+    contract: &super::model::NativeContract,
     rule: &AdapterRule,
 ) -> crate::AutoResult<()> {
     let signature = public
@@ -1231,7 +1231,7 @@ fn verify_plain_reference(
         .as_ref()
         .map(|sig| sig.is_static)
         .unwrap_or(false);
-    let contract = crate::vm::native::NativeContract {
+    let contract = super::model::NativeContract {
         parameter_modes: parameters.iter().map(|_| "View".into()).collect(),
         parameters,
         returns,

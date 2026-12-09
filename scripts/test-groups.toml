@@ -83,7 +83,7 @@ args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".c
 # PLAN-906: e2e 家族（729/730/734/736/776 及 781 的 http 腿、707 relay）迁
 # test/fixtures/modularity/lang-web-e2e/（需 Web 宿主，四仓 fixture 门驱动）；
 # 此处保留客户端面（724/727/755）与非 http 的 781 budget。
-expression = "test(/^(sse|http_service_config|http_upload_service|http_file_service|back_proxy_tests)::/) or test(/^vm::ffi::stdlib::http::/) or test(/^tests::plan755_/)"
+expression = "test(/^(sse|http_service_config|http_upload_service|http_file_service|back_proxy_tests)::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -1555,7 +1555,7 @@ title = "标准库与装配"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^(stdlib_assembly|file_session)::/) or test(/^vm::ffi::stdlib::/)"
+expression = "test(/^(stdlib_assembly|file_session)::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -1588,7 +1588,7 @@ title = "FFI与互操作"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^vm::ffi::/) or test(/^libs::/)"
+expression = "test(/^libs::/)"
 tools = []
 domain = "legacy"
 all = false
@@ -1638,34 +1638,12 @@ domain = "legacy"
 all = false
 
 [[group]]
-name = "a2js"
-title = "JavaScript转译"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::javascript::/)"
-tools = []
-domain = "legacy"
-all = false
-
-[[group]]
-name = "a2gd"
-title = "GDScript转译"
-runner = "nextest"
-workspace = "."
-args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::(gdscript|tscn)::/)"
-tools = []
-domain = "legacy"
-all = false
-
-[[group]]
 name = "s2s"
 title = "源码重写与发射"
 runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang", "-p", "auto-lang-core", "--lib", "--config-file", ".config/nextest-full.toml"]
-expression = "test(/^trans::(auto_s2s|emit|s2s_rules)::/)"
+expression = "test(/^s2s::/)"
 tools = []
 domain = "legacy"
 all = false

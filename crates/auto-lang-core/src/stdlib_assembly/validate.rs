@@ -95,143 +95,6 @@ pub fn canonical_native_name(module: &str, sym: &SymbolEntry) -> String {
     }
 }
 
-/// 六核心 #[vm] 声明 × 实际注册/绑定面校验（AC-03：name→ID resolution 与
-/// NativeInterface 真实 shim 绑定同时成立才 Supported；避免 name 存在即绿）。
-///
-/// `registry`/`shims` 应为生产 init 同款构造（register_builtin_natives 的
-/// 磁盘扫描面 + register_std_shims/register_stdlib_ffi 手工面）。
-pub fn validate_core_vm_bindings(
-    inventory: &StdlibInventory,
-    registry: &crate::vm::native_registry::AutoVMNativeRegistry,
-    shims: &crate::vm::native::NativeInterface,
-    environment: Environment,
-) -> Vec<CoreSymbolValidation> {
-    let mut out = Vec::new();
-    for module in CORE_MODULES {
-        let Some(m) = inventory.module(module) else {
-            continue;
-        };
-        for layer in &m.layers {
-            if !matches!(layer.kind, LayerKind::Public | LayerKind::Vm) {
-                continue;
-            }
-            for sym in &layer.symbols {
-                if !matches!(sym.kind, SymbolKind::Fn | SymbolKind::Method)
-                    || !(sym.is_vm_decl || (layer.kind == LayerKind::Public && sym.is_pub))
-                {
-                    continue;
-                }
-                let native_name = public_native_name(module, sym);
-                let id = registry
-                    .get_id(&native_name)
-                    .or_else(|| shims.resolve(&native_name));
-                let resolved = id.is_some();
-                let bound = id.is_some_and(|i| shims.get(i).is_some());
-                let io_contract = if *module == "io" && sym.kind == SymbolKind::Method {
-                    crate::vm::init_io_module();
-                    let method = sym.name.strip_prefix("File.").unwrap_or("");
-                    let registry = crate::vm::VM_REGISTRY.lock().unwrap();
-                    if method == "open" {
-                        registry
-                            .get_function("auto.io", "File.open")
-                            .filter(|entry| {
-                                std::ptr::fn_addr_eq(
-                                    entry.func,
-                                    crate::vm::io::open as crate::vm::VmFunction,
-                                )
-                            })
-                            .and_then(|_| crate::vm::io::method_contract(method))
-                    } else {
-                        registry.get_method("File", method).and_then(|selected| {
-                            crate::vm::io::selected_method_contract(method, *selected)
-                        })
-                    }
-                } else {
-                    None
-                };
-                let bound = bound || io_contract.is_some();
-                let resolved = resolved || io_contract.is_some();
-                let mut verification = if bound {
-                    VerificationLevel::Bound
-                } else if resolved {
-                    VerificationLevel::Resolved
-                } else {
-                    VerificationLevel::Declared
-                };
-                let (status, reason) = if environment == Environment::Browser {
-                    (
-                        CoreSymbolStatus::Unsupported,
-                        Some("no browser provider/adapter is registered for this symbol".into()),
-                    )
-                } else if *module == "io" && sym.name == "File.read_buf" {
-                    (
-                        CoreSymbolStatus::DeclaredStub,
-                        Some(
-                            "VmModule read_buf_method is an explicit immutable-buffer stub".into(),
-                        ),
-                    )
-                } else if sym.has_body && !sym.is_vm_decl {
-                    (
-                        CoreSymbolStatus::Supported,
-                        Some("Auto body selected; host signature not claimed".into()),
-                    )
-                } else if let Some(contract) = io_contract
-                    .as_ref()
-                    .or_else(|| id.and_then(|i| shims.contract(i)))
-                {
-                    match signature_matches(module, sym, contract, layer.kind) {
-                        Ok(()) if bound => {
-                            verification = VerificationLevel::SignatureChecked;
-                            (CoreSymbolStatus::Supported, None)
-                        }
-                        Ok(()) => (
-                            CoreSymbolStatus::Unverified,
-                            Some("producer contract has no callable binding".into()),
-                        ),
-                        Err(reason) => (CoreSymbolStatus::Unverified, Some(reason)),
-                    }
-                } else if bound {
-                    (
-                        CoreSymbolStatus::Unverified,
-                        Some(
-                            "callee bound; independent logical producer signature unavailable"
-                                .into(),
-                        ),
-                    )
-                } else if resolved {
-                    (
-                        CoreSymbolStatus::Unverified,
-                        Some("native name registered but no bound callee".into()),
-                    )
-                } else {
-                    (
-                        CoreSymbolStatus::DeclaredStub,
-                        Some("declaration has no selected callee".into()),
-                    )
-                };
-                out.push(CoreSymbolValidation {
-                    module: (*module).into(),
-                    source_file: layer.file.clone(),
-                    public_symbol: layer.kind == LayerKind::Public,
-                    symbol: sym.name.clone(),
-                    native_name,
-                    resolved,
-                    bound,
-                    arity: sym.arity,
-                    verification,
-                    status,
-                    reason,
-                });
-            }
-        }
-    }
-    out.sort_by(|a, b| (&a.module, &a.symbol).cmp(&(&b.module, &b.symbol)));
-    out
-}
-
-/// CLI and production consumers use the same target/environment/closure gate.
-/// Parse failures in requested modules must not disappear behind an empty
-/// symbol list. Unsupported host providers never pass through the VM checker.
 pub fn requested_diagnostics(
     inventory: &StdlibInventory,
     target: super::model::AssemblyTarget,
@@ -374,10 +237,15 @@ pub fn public_native_name(module: &str, sym: &SymbolEntry) -> String {
     }
     if sym.kind == SymbolKind::Method {
         if let Some((owner, method)) = sym.name.split_once('.') {
-            if let Some((_, prefix)) = crate::vm::native_registry::TYPE_CANONICAL_MAP
-                .iter()
-                .find(|(short, _)| *short == owner)
-            {
+            let prefix = match owner {
+                "Str" => Some("auto.str"),
+                "CStr" => Some("auto.cstr"),
+                "List" | "ListData" => Some("auto.list"),
+                "Obj" | "Object" => Some("auto.obj"),
+                "May" | "Option" | "Result" => Some("auto.may"),
+                _ => None,
+            };
+            if let Some(prefix) = prefix {
                 return format!("{prefix}.{method}");
             }
         }
@@ -410,7 +278,7 @@ pub(crate) fn normalize_host_type(ty: &str) -> String {
 pub fn signature_matches(
     module: &str,
     sym: &SymbolEntry,
-    contract: &crate::vm::native::NativeContract,
+    contract: &super::model::NativeContract,
     kind: LayerKind,
 ) -> Result<(), String> {
     let signature = sym
@@ -478,97 +346,6 @@ pub fn signature_matches(
     Ok(())
 }
 
-/// ID 别名冲突检测（AC-03：ID 复用只限明确别名）。合法别名两形：
-/// ① NATIVE_ID_ENTRIES 声明组——catalog (name,id) 表是手工维护的声明面，
-///    同 id 全部名字都在该 id 的声明组内（如 file/fs 族裁决②保留的别名）；
-/// ② 短别名——某名字恰为另一名字的末段。
-/// 两形皆非的共 id = 两 callee 争 ID，报 conflict 而非 last-writer-wins。
-///
-/// PLAN-738 T-06：结构化组（`IdConflictGroup`）供 CLI 按模块前缀分诊；
-/// `id_alias_conflicts` 保持诊断视图。
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct IdConflictGroup {
-    pub id: u16,
-    pub names: Vec<String>,
-}
-
-pub fn id_alias_conflict_groups(
-    registry: &crate::vm::native_registry::AutoVMNativeRegistry,
-) -> Vec<IdConflictGroup> {
-    use crate::vm::native_catalog::NATIVE_ID_ENTRIES;
-    use std::collections::{HashMap, HashSet};
-
-    // 声明组：id → NATIVE_ID_ENTRIES 中该 id 的名字集
-    let mut declared: HashMap<u16, HashSet<&str>> = HashMap::new();
-    for (name, id) in NATIVE_ID_ENTRIES {
-        declared.entry(*id).or_default().insert(name);
-    }
-
-    let mut by_id: HashMap<u16, Vec<String>> = HashMap::new();
-    for name in registry.get_function_names() {
-        if let Some(id) = registry.get_id(&name) {
-            by_id.entry(id).or_default().push(name);
-        }
-    }
-    let mut out = Vec::new();
-    let mut ids: Vec<_> = by_id.keys().copied().collect();
-    ids.sort();
-    for id in ids {
-        let mut names = by_id[&id].clone();
-        names.sort();
-        if names.len() < 2 {
-            continue;
-        }
-        // 合法形①：全部名字都在声明组内
-        let all_declared = names.iter().all(|n| {
-            declared
-                .get(&id)
-                .map(|s| s.contains(n.as_str()))
-                .unwrap_or(false)
-        });
-        // 合法形②：排序后相邻名字互为末段别名
-        let short_aliased = names.windows(2).all(|w| {
-            let (a, b) = (w[0].as_str(), w[1].as_str());
-            a.rsplit('.').next() == Some(b) || b.rsplit('.').next() == Some(a) || a == b
-        });
-        let canonical_alias = names
-            .iter()
-            .map(|name| {
-                if !name.starts_with("auto.") {
-                    if let Some(canonical) = crate::vm::native::NativeInterface::to_canonical(name)
-                    {
-                        return canonical;
-                    }
-                }
-                name.clone()
-            })
-            .collect::<HashSet<_>>()
-            .len()
-            == 1;
-        if !all_declared && !short_aliased && !canonical_alias {
-            out.push(IdConflictGroup { id, names });
-        }
-    }
-    out
-}
-
-pub fn id_alias_conflicts(
-    registry: &crate::vm::native_registry::AutoVMNativeRegistry,
-) -> Vec<AssemblyDiagnostic> {
-    id_alias_conflict_groups(registry)
-        .into_iter()
-        .map(|g| AssemblyDiagnostic {
-            code: code::NATIVE_ID_CONFLICT.to_string(),
-            module: format!("id:{}", g.id),
-            file: None,
-            message: format!(
-                "multiple unrelated names share native id {}: {:?}",
-                g.id, g.names
-            ),
-        })
-        .collect()
-}
-
 /// 六核心符号状态 → 诊断视图（供 CLI --check / manifest 消费；Supported
 /// 不出诊断，Unsupported/DeclaredStub/Unverified 各自带原因）。
 pub fn core_status_diagnostics(
@@ -601,142 +378,4 @@ pub fn core_status_diagnostics(
         });
     }
     out
-}
-
-/// PLAN-738 T-07（AC-05/AC-01）：六核心「公开符号 × target × environment」
-/// 能力矩阵（§5.6 最终报告的机器面）。
-///
-/// - vm 腿：`validate_core_vm_bindings` 符号级分类（native/browser 两环境）；
-/// - rust / c 腿：provider 目录逐模块 claim（当前目录粒度=模块级；符号级
-///   provider 元数据属公共面重写/D3b）+ 该模块公共层公开符号名册。
-/// 矩阵完整性契约：六模块 × 四格（vm.native/vm.browser/rust/c）全部在册；
-/// 非 Supported 格必有原因（reason/claim.reason 非空）。
-pub fn core_target_env_matrix(
-    inventory: &StdlibInventory,
-    registry: &crate::vm::native_registry::AutoVMNativeRegistry,
-    shims: &crate::vm::native::NativeInterface,
-) -> serde_json::Value {
-    let v_native = validate_core_vm_bindings(inventory, registry, shims, Environment::Native);
-    let v_browser = validate_core_vm_bindings(inventory, registry, shims, Environment::Browser);
-    let catalog = super::providers::load_catalog().ok();
-
-    let symbol_json = |v: &CoreSymbolValidation| {
-        serde_json::json!({
-            "symbol": v.symbol,
-            "native_name": v.native_name,
-            "status": v.status,
-            "verification": v.verification,
-            "reason": v.reason,
-        })
-    };
-
-    let modules: serde_json::Map<String, serde_json::Value> = CORE_MODULES
-        .iter()
-        .map(|m| {
-            let mut native_cell: Vec<_> = v_native
-                .iter()
-                .filter(|v| v.module == *m && v.public_symbol)
-                .map(symbol_json)
-                .collect();
-            let mut browser_cell: Vec<_> = v_browser
-                .iter()
-                .filter(|v| v.module == *m && v.public_symbol)
-                .map(symbol_json)
-                .collect();
-            let public_symbols: Vec<String> = inventory
-                .module(m)
-                .map(|mi| {
-                    mi.layers
-                        .iter()
-                        .filter(|l| l.kind == LayerKind::Public)
-                        .flat_map(|l| l.symbols.iter().filter(|s| s.is_pub))
-                        .map(|s| s.name.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
-            // Types and physical fields share the public denominator with callables.
-            // They carry declaration evidence only until a target layout is proven.
-            for symbol in &public_symbols {
-                for (cell, environment) in [(&mut native_cell, Environment::Native),
-                    (&mut browser_cell, Environment::Browser)] {
-                    if !cell.iter().any(|entry| entry["symbol"] == symbol.as_str()) {
-                        cell.push(serde_json::json!({
-                            "symbol": symbol, "native_name": null,
-                            "status": if environment == Environment::Browser { "unsupported" } else { "unverified" },
-                            "verification": "declared",
-                            "reason": if environment == Environment::Browser { "no browser layout adapter is registered" }
-                                else { "physical type/field representation has declaration evidence only" },
-                        }));
-                    }
-                }
-            }
-            let claim = |target: &str| {
-                catalog
-                    .as_ref()
-                    .and_then(|c| {
-                        c.providers
-                            .iter()
-                            .find(|p| p.module == *m && p.target == target)
-                    })
-                    .map(|p| {
-                        serde_json::json!({
-                            "status": p.status,
-                            "kind": p.kind,
-                            "locator": p.locator,
-                            "reason": p.reason,
-                        })
-                    })
-                    .unwrap_or(serde_json::json!({
-                        "status": "unverified",
-                        "kind": "none",
-                        "locator": null,
-                        "reason": "no catalog claim for this target",
-                    }))
-            };
-            (
-                m.to_string(),
-                serde_json::json!({
-                    "vm": { "native": native_cell, "browser": browser_cell },
-                    "rust": { "claim": claim("rust"), "public_symbols": public_symbols,
-                        "native": host_cell(inventory, m, "rust", Environment::Native),
-                        "browser": host_cell(inventory, m, "rust", Environment::Browser) },
-                    "c": { "claim": claim("c"), "public_symbols": public_symbols,
-                        "native": host_cell(inventory, m, "c", Environment::Native),
-                        "browser": host_cell(inventory, m, "c", Environment::Browser) },
-                }),
-            )
-        })
-        .collect();
-
-    serde_json::json!({
-        "schema_version": 1,
-        "core_modules": CORE_MODULES,
-        "modules": modules,
-    })
-}
-
-fn host_cell(
-    inventory: &StdlibInventory,
-    module: &str,
-    target: &str,
-    environment: Environment,
-) -> Vec<serde_json::Value> {
-    let catalog = super::providers::load_catalog().ok();
-    let claim = catalog.as_ref().and_then(|c| {
-        c.providers
-            .iter()
-            .find(|p| p.module == module && p.target == target)
-    });
-    inventory.module(module).into_iter().flat_map(|m| &m.layers)
-        .filter(|l| l.kind == LayerKind::Public).flat_map(|l| &l.symbols)
-        .filter(|s| s.is_pub).map(|symbol| {
-            let unsupported = environment == Environment::Browser || claim.is_some_and(|c| c.status == "unsupported");
-            serde_json::json!({
-                "symbol": symbol.name, "source_file": format!("stdlib/auto/{module}.at"),
-                "status": if unsupported { "unsupported" } else { "unverified" },
-                "verification": "declared",
-                "reason": if environment == Environment::Browser { "no browser host adapter is registered" }
-                    else { claim.and_then(|c| c.reason.as_deref()).unwrap_or("independent host producer signature and routing require verification") },
-            })
-        }).collect()
 }

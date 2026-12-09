@@ -1209,7 +1209,7 @@ class FixedGroups(unittest.TestCase):
         retired = {
             'legacy-tv', 'legacy-tt', 'legacy-tb', 'legacy-th',
             'vm', 'a2r', 'a2r-compile', 'a2c', 'a2py', 'a2ts',
-            'corpus', 'aavm', 'a2r-actor-tests',
+            'a2js', 'a2gd', 'corpus', 'aavm', 'a2r-actor-tests',
         }
         self.assertFalse(retired & set(self.groups))
 

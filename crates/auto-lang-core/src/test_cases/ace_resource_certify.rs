@@ -45,7 +45,6 @@ use super::ace_certify::{
     capture_toolchain_contained, compile, run_capped_with_env, BUILD_TOOLCHAIN_IDENTITY,
     COMPILE_WALL, DEPS_CLOSURE, RUN_WALL, RUSTC_FLAG_TOKENS,
 };
-use crate::trans::rust::{transpile_rust_with_source_dir_profiles, IntProfile, ResourceProfile};
 use auto_test_case::sha256::{hex, sha256};
 use std::path::{Path, PathBuf};
 
@@ -55,8 +54,6 @@ pub const OBSERVE_PROFILE_ID: &str = "legacy-a2r.resources-observe/1";
 pub const CHECKED_PROFILE_ID: &str = "legacy-a2r.checked-i32/1";
 pub const TYPED_FAIL_EXIT: i64 = 71;
 pub const TRAP_EXIT: i64 = 70;
-/// Emit needs more than a default thread stack (mirrors the a2r adapter).
-const EMIT_STACK_BYTES: usize = 128 * 1024 * 1024;
 
 pub struct ResourceCertifyArgs {
     pub corpus: PathBuf,
@@ -602,52 +599,8 @@ fn compile_wrapped(
     Ok(exe)
 }
 
-fn profiles_of(leg: &SceneLeg) -> (IntProfile, ResourceProfile) {
-    let int = if leg.profiles.iter().any(|p| p == CHECKED_PROFILE_ID) {
-        IntProfile::CheckedI32
-    } else {
-        IntProfile::LegacyI64
-    };
-    let res = if leg.profiles.iter().any(|p| p == OBSERVE_PROFILE_ID) {
-        ResourceProfile::Observe
-    } else {
-        ResourceProfile::None
-    };
-    (int, res)
-}
-
-fn emit_leg(corpus: &Path, leg: &SceneLeg) -> Result<Vec<u8>, String> {
-    let source_path = corpus.join(&leg.source);
-    let source = std::fs::read_to_string(&source_path)
-        .map_err(|e| format!("read leg source {}: {e}", leg.source))?;
-    let source_dir = source_path
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| corpus.to_path_buf());
-    let module = leg.module.clone();
-    let (int_profile, res_profile) = profiles_of(leg);
-    let handle = std::thread::Builder::new()
-        .stack_size(EMIT_STACK_BYTES)
-        .spawn(move || {
-            let mut sink = transpile_rust_with_source_dir_profiles(
-                &source_dir,
-                &module,
-                &source,
-                int_profile,
-                res_profile,
-            )?;
-            let bytes = sink.done()?.clone();
-            Ok::<_, crate::error::AutoError>(bytes)
-        })
-        .map_err(|e| format!("spawn emit thread: {e}"))?;
-    match handle.join() {
-        Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(e)) => Err(format!("a2r emit failed for {}: {e}", leg.id)),
-        Err(payload) => Err(format!(
-            "emit thread panicked: {}",
-            super::avm::panic_message(&payload)
-        )),
-    }
+fn emit_leg(_corpus: &Path, _leg: &SceneLeg) -> Result<Vec<u8>, String> {
+    Err("ace.trans/retired: legacy Auto->Rust transpiler retired by PLAN-1317".into())
 }
 
 // One leg's full run matrix. Returns a human-readable summary line per run.

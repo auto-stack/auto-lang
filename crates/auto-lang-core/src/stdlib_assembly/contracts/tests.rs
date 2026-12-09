@@ -9,7 +9,7 @@ fn real() -> (std::path::PathBuf, StdlibInventory) {
 
 #[test]
 fn real_inventory_consumes_contracts_and_preserves_denominators() {
-    let (_, mut inv) = real();
+    let (_, inv) = real();
     let errors: Vec<_> = inv
         .diagnostics
         .iter()
@@ -58,22 +58,6 @@ fn real_inventory_consumes_contracts_and_preserves_denominators() {
         .rows
         .iter()
         .any(|r| r.status == "missing_contract"));
-    let interface = crate::vm::native::NativeInterface::production();
-    audit_providers(&mut inv, &interface);
-    for name in ["auto.str.byte_len", "Str.byte_len", "auto.str.parse_int"] {
-        assert!(
-            inv.contracts
-                .native_bindings
-                .iter()
-                .any(|b| b.name == name && b.bound),
-            "{name}"
-        );
-    }
-    assert!(inv
-        .contracts
-        .native_bindings
-        .iter()
-        .all(|b| b.verification != "executed"));
     let errors: Vec<_> = inv
         .diagnostics
         .iter()
@@ -81,7 +65,13 @@ fn real_inventory_consumes_contracts_and_preserves_denominators() {
         .collect();
     assert!(errors.is_empty(), "{errors:#?}");
     assert!(!providers::load_catalog().unwrap().providers.is_empty());
-    println!("CONTRACT943 files={} failed_layers={} callable_and_failed_rows={} native_alias_rows={} operations={}", inv.files_total, failed, inv.contracts.rows.len(), inv.contracts.native_bindings.len(), inv.contracts.operations.len());
+    println!(
+        "CONTRACT943 files={} failed_layers={} callable_and_failed_rows={} operations={}",
+        inv.files_total,
+        failed,
+        inv.contracts.rows.len(),
+        inv.contracts.operations.len()
+    );
     if let Ok(path) = std::env::var("PLAN943_INVENTORY_OUTPUT") {
         std::fs::write(path, serde_json::to_vec_pretty(&inv).unwrap()).unwrap();
     }
@@ -261,7 +251,7 @@ fn decode_and_policy_boundaries_fail_closed() {
 
 #[test]
 fn native_alias_control_and_unverified_candidate_proofs() {
-    let (_, mut inv) = real();
+    let (_, inv) = real();
     let policy_only = inv
         .contracts
         .operation_proofs
@@ -280,73 +270,17 @@ fn native_alias_control_and_unverified_candidate_proofs() {
         .unwrap();
     assert_eq!(
         native.signature_status,
-        "producer_signature_checked_semantics_unverified"
+        "policy_only_signature_unverified"
     );
-    inv.contracts
-        .operations
-        .iter_mut()
-        .find(|op| op.id == "text.byte_length")
-        .unwrap()
-        .native = Some("Str.byte_len".into());
-    let interface = crate::vm::native::NativeInterface::production();
-    audit_providers(&mut inv, &interface);
-    assert!(!inv.diagnostics.iter().any(|d| d.code == INVALID));
-}
-
-#[test]
-fn all_registered_aliases_survive_one_native_id() {
-    let temporary = tempfile::tempdir().unwrap();
-    let mut inv = loader::scan_inventory(temporary.path());
-    let mut interface = crate::vm::native::NativeInterface::new();
-    interface.register(6800, |_task, _vm| Ok(()));
-    interface.register_name("user.fixture.original", 6800);
-    interface.register_name("user.fixture.alias", 6800);
-    interface.register_name("user.fixture.third", 6800);
-    // Neither spelling belongs to the catalogue or the global registry.
-    // The previous id_to_name() projection necessarily dropped one of them.
-    audit_providers(&mut inv, &interface);
-    for name in [
-        "user.fixture.original",
-        "user.fixture.alias",
-        "user.fixture.third",
-    ] {
-        assert!(inv
-            .contracts
-            .native_bindings
-            .iter()
-            .any(|b| b.name == name && b.id == Some(6800) && b.bound && b.producer.is_none()));
-    }
-    let interface = crate::vm::native::NativeInterface::production();
-    audit_providers(&mut inv, &interface);
-    let reported: BTreeSet<_> = inv
+    let source_checked = inv
         .contracts
-        .native_bindings
+        .operation_proofs
         .iter()
-        .map(|b| b.name.as_str())
-        .collect();
-    assert!(interface
-        .registered_names()
-        .all(|name| reported.contains(name)));
-    for name in interface.registered_names() {
-        let row = inv
-            .contracts
-            .native_bindings
-            .iter()
-            .find(|b| b.name == name)
-            .unwrap();
-        let id = interface.resolve(name).unwrap();
-        assert_eq!(row.id, Some(id));
-        assert_eq!(row.bound, interface.get(id).is_some());
-        assert_eq!(
-            row.producer.as_deref(),
-            interface.contract(id).map(|c| c.producer.as_str())
-        );
-    }
-    let first = serde_json::to_value(&inv.contracts.native_bindings).unwrap();
-    audit_providers(&mut inv, &interface);
+        .find(|p| p.operation == "math.min")
+        .unwrap();
     assert_eq!(
-        first,
-        serde_json::to_value(&inv.contracts.native_bindings).unwrap()
+        source_checked.signature_status,
+        "source_signature_checked_semantics_unverified"
     );
 }
 

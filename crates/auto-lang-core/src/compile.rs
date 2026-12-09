@@ -80,17 +80,8 @@ pub const BUILTIN_OPAQUE_CRATES: &[&str] = &[
     "ndarray",
 ];
 
-/// Plan 430: shim 包 manifest 的自由函数签名 → D2 元数据注册。
-fn register_manifest_function_sigs(crate_name: &str, manifest_json: &str) {
-    if let Ok(man) = serde_json::from_str::<shim_metadata::emit_cdylib::ShimManifest>(manifest_json)
-    {
-        for f in &man.functions {
-            crate::vm::ffi::dep_methods::register_function_sig(
-                crate_name, &f.name, &f.params, &f.ret,
-            );
-        }
-    }
-}
+/// Plan 430: legacy VM dep_methods signature registration retired in PLAN-1317.
+fn register_manifest_function_sigs(_crate_name: &str, _manifest_json: &str) {}
 
 use auto_val::AutoStr;
 
@@ -256,33 +247,10 @@ pub struct CompileSession {
     /// Plan 167: Tracks modules currently being loaded (for circular dependency detection)
     loading_stack: Vec<String>,
 
-    /// Cross-module function calls: compiled dependency modules
-
-    /// 跨模块函数调用:已编译的依赖模块（pub(crate)：PLAN-738 T-05 早退
-    /// 一致性测试消费——命中路径须证明本 epoch bytecode 已补全）
-    pub compiled_modules: Vec<crate::vm::loader::Module>,
-
-    /// PLAN-013 T1: `#[vm]` (body-less) fn names declared by compiled dep
-    /// modules (e.g. term.vm.at engine shims). Seeded into the root codegen
-    /// so imported bare calls route to the native instead of the stub.
-    pub vm_fn_names: std::collections::HashSet<String>,
-
-    /// Plan 346: Generic registries from compiled dependency modules.
-    /// These are merged into the main module's generic_registry at link time
-    /// so that cross-module generic types (e.g. List<Note> in db.at where Note
-    /// is defined in api.at) resolve correctly at runtime.
-    pub dep_generic_registry: std::cell::RefCell<crate::vm::generic_registry::GenericRegistry>,
-
-    /// Plan 346: Object metadata pools from compiled dependency modules.
-    /// Merged into the main module's pools at link time so object literals
-    /// in dep modules (e.g. Note { id: 0, ... }) resolve correctly.
-    pub dep_object_keys: std::cell::RefCell<Vec<Vec<auto_val::ValueKey>>>,
-    pub dep_object_types: std::cell::RefCell<Vec<Vec<crate::vm::codegen::ObjectType>>>,
-
     /// Directories where source files have been found (for multi-dir module resolution)
     source_dirs: Vec<std::path::PathBuf>,
 
-    /// Paths of modules already compiled to bytecode (to avoid duplicate compilation)
+    /// Paths of modules already resolved/loaded in this session
     compiled_module_paths: HashSet<String>,
 
     /// Plan 212b Task 2: Rust imports collected from use.rust statements
@@ -346,14 +314,6 @@ impl Clone for CompileSession {
 
             loading_stack: Vec::new(),
 
-            compiled_modules: Vec::new(),
-            vm_fn_names: std::collections::HashSet::new(),
-            dep_generic_registry: std::cell::RefCell::new(
-                crate::vm::generic_registry::GenericRegistry::new(),
-            ),
-            dep_object_keys: std::cell::RefCell::new(Vec::new()),
-            dep_object_types: std::cell::RefCell::new(Vec::new()),
-
             source_dirs: self.source_dirs.clone(),
 
             compiled_module_paths: HashSet::new(),
@@ -401,14 +361,6 @@ impl CompileSession {
 
             loading_stack: Vec::new(),
 
-            compiled_modules: Vec::new(),
-            vm_fn_names: std::collections::HashSet::new(),
-            dep_generic_registry: std::cell::RefCell::new(
-                crate::vm::generic_registry::GenericRegistry::new(),
-            ),
-            dep_object_keys: std::cell::RefCell::new(Vec::new()),
-            dep_object_types: std::cell::RefCell::new(Vec::new()),
-
             source_dirs: Vec::new(),
 
             compiled_module_paths: HashSet::new(),
@@ -453,16 +405,13 @@ impl CompileSession {
 
     /// PLAN-738 T-05：本 session 是否已有装载产物（任一装载面非空）。
     fn has_loaded_modules(&self) -> bool {
-        !self.compiled_modules.is_empty()
-            || !self.compiled_module_paths.is_empty()
-            || !self.layer_selections.is_empty()
+        !self.compiled_module_paths.is_empty() || !self.layer_selections.is_empty()
     }
 
     fn loaded_module_count(&self) -> usize {
         self.layer_selections
             .len()
             .max(self.compiled_module_paths.len())
-            .max(self.compiled_modules.len())
     }
 
     /// PLAN-738 T-03/T-05：层选择记录（AssemblyManifest v0 seam，T-06
@@ -560,14 +509,6 @@ impl CompileSession {
 
     pub fn cache_stats(&self) -> crate::module_cache::CacheStats {
         self.auto_cache.stats()
-    }
-
-    /// Get number of cached modules (Plan 085 Phase 5)
-
-    /// Take all compiled dependency modules (for cross-module linking)
-
-    pub fn take_compiled_modules(&mut self) -> Vec<crate::vm::loader::Module> {
-        std::mem::take(&mut self.compiled_modules)
     }
 
     /// Get reference to the database (for sharing with Evaler)
@@ -703,26 +644,11 @@ impl CompileSession {
                     } else if !use_stmt.items.is_empty() {
                         for item in &use_stmt.items {
                             let full_path = format!("{}::{}", use_stmt.module, item);
-
                             store.register_rust_type(item.as_str(), full_path);
-
-                            // Plan 192: Register methods in VM native registry for runtime dispatch
-
-                            if let Ok(mut registry) =
-                                crate::vm::native_registry::BIGVM_NATIVES.lock()
-                            {
-                                registry.register_rust_type_methods(item.as_str());
-                            }
                         }
                     } else {
                         if let Some(short_name) = use_stmt.module.rsplit("::").next() {
                             store.register_rust_type(short_name, use_stmt.module.as_str());
-
-                            if let Ok(mut registry) =
-                                crate::vm::native_registry::BIGVM_NATIVES.lock()
-                            {
-                                registry.register_rust_type_methods(short_name);
-                            }
                         }
                     }
                 }
@@ -910,19 +836,13 @@ impl CompileSession {
         }
 
         // Plan 212b Task 2: Compile deps that have rust imports
-        // Phase 2.1: Convert function names to FunctionShim descriptors with signatures
+        // Phase 2.1: Convert function names to FunctionShim descriptors
         if let Some(ref sandbox) = self.sandbox {
-            use crate::ffi::resolve_signature;
-            use auto_cache::sandbox::{FunctionShim, ShimType};
+            use auto_cache::sandbox::FunctionShim;
 
-            // PLAN-596 T4:词法推导 mono 实例表(dep crate 泛型函数/方法单态化)
             let mono = derive_mono_instances(source);
             for (crate_name, functions) in &self.rust_imports {
                 if self.declared_crates.contains(crate_name) {
-                    // Plan 430 C2: 先构建方法 shim 包(nightly rustdoc → 生成 → cdylib)。
-                    // manifest 的自由函数签名同时注册为 D2 元数据;nightly 缺失时降级跳过。
-                    // 失败必须留痕(430 复审修复:此前 .ok() 静默吞错,
-                    // 用户只见"方法不可用"而无因)——降级走自由函数路径但不失语。
                     match sandbox.compile_dep_methods(
                         crate_name,
                         &self.build_dep_source(crate_name),
@@ -945,113 +865,14 @@ impl CompileSession {
                         }
                     }
 
-                    // Plan 430 C2: 大写开头的是类型导入(use.rust foo::{Type}),
-                    // 走方法 shim 包,不进自由函数 wrapper(避免生成无法编译的 auto_Type 包装)。
                     let free_fns: Vec<&String> = functions
                         .iter()
                         .filter(|f| !f.chars().next().map(|c| c.is_uppercase()).unwrap_or(false))
                         .collect();
-                    // PLAN-596 T4:有**实例条目**的自由函数不建 string_to_string 兜底 shim
-                    // (泛型原名无 D2 签名,兜底 shim 必编译失败,徒增剔环轮次)。
-                    // 判定依据 D2 实例签名实存,而非 mono 表覆盖——词法推导对
-                    // 非泛型函数也会收录(全字面量调用即档),mono 覆盖≠泛型。
-                    let base_fns: Vec<&String> = free_fns
+                    let shims: Vec<FunctionShim> = free_fns
                         .iter()
-                        .filter(|f| {
-                            !mono.get(f.as_str()).is_some_and(|labels| {
-                                labels.iter().any(|l| {
-                                    resolve_signature(crate_name, &format!("{f}__{l}")).is_some()
-                                })
-                            })
-                        })
-                        .copied()
+                        .map(|func| FunctionShim::string_to_string(func))
                         .collect();
-                    let shims: Vec<FunctionShim> = base_fns
-                        .iter()
-                        .map(|func| match resolve_signature(crate_name, func) {
-                            Some(sig) => {
-                                let param_types: Vec<ShimType> = sig
-                                    .params
-                                    .iter()
-                                    .map(|t| match t {
-                                        crate::ffi::RustType::Void => ShimType::Void,
-                                        crate::ffi::RustType::Bool => ShimType::Bool,
-                                        crate::ffi::RustType::Int => ShimType::I32,
-                                        crate::ffi::RustType::Long => ShimType::I64,
-                                        crate::ffi::RustType::Float
-                                        | crate::ffi::RustType::Double => ShimType::F64,
-                                        crate::ffi::RustType::String => ShimType::CString,
-                                        _ => ShimType::CString,
-                                    })
-                                    .collect();
-                                let return_type = match sig.returns {
-                                    crate::ffi::RustType::Void => ShimType::Void,
-                                    crate::ffi::RustType::Bool => ShimType::Bool,
-                                    crate::ffi::RustType::Int => ShimType::I32,
-                                    crate::ffi::RustType::Long => ShimType::I64,
-                                    crate::ffi::RustType::Float | crate::ffi::RustType::Double => {
-                                        ShimType::F64
-                                    }
-                                    crate::ffi::RustType::String => ShimType::CString,
-                                    _ => ShimType::CString,
-                                };
-                                FunctionShim {
-                                    name: (*func).clone(),
-                                    param_types,
-                                    return_type,
-                                    body_override: None,
-                                    returns_result: false,
-                                    call_name: None,
-                                }
-                            }
-                            None => FunctionShim::string_to_string(func),
-                        })
-                        .collect();
-                    // PLAN-596 T4:mono 实例 shim——D2 已注册实例签名(方法包
-                    // manifest 的实例 FunctionEntry),按实例名建 shim、call_name
-                    // 指回泛型原名(212 侧发射 crate::{原名}(args),rustc 推断单态化)
-                    let mut shims = shims;
-                    for func in &free_fns {
-                        if let Some(labels) = mono.get(func.as_str()) {
-                            for label in labels {
-                                let inst_name = format!("{func}__{label}");
-                                if let Some(sig) = resolve_signature(crate_name, &inst_name) {
-                                    let param_types: Vec<ShimType> = sig
-                                        .params
-                                        .iter()
-                                        .map(|t| match t {
-                                            crate::ffi::RustType::Void => ShimType::Void,
-                                            crate::ffi::RustType::Bool => ShimType::Bool,
-                                            crate::ffi::RustType::Int => ShimType::I32,
-                                            crate::ffi::RustType::Long => ShimType::I64,
-                                            crate::ffi::RustType::Float
-                                            | crate::ffi::RustType::Double => ShimType::F64,
-                                            crate::ffi::RustType::String => ShimType::CStringOwned,
-                                            _ => ShimType::CString,
-                                        })
-                                        .collect();
-                                    let return_type = match sig.returns {
-                                        crate::ffi::RustType::Void => ShimType::Void,
-                                        crate::ffi::RustType::Bool => ShimType::Bool,
-                                        crate::ffi::RustType::Int => ShimType::I32,
-                                        crate::ffi::RustType::Long => ShimType::I64,
-                                        crate::ffi::RustType::Float
-                                        | crate::ffi::RustType::Double => ShimType::F64,
-                                        crate::ffi::RustType::String => ShimType::CString,
-                                        _ => ShimType::CString,
-                                    };
-                                    shims.push(FunctionShim {
-                                        name: inst_name,
-                                        param_types,
-                                        return_type,
-                                        body_override: None,
-                                        returns_result: false,
-                                        call_name: Some((*func).clone()),
-                                    });
-                                }
-                            }
-                        }
-                    }
 
                     let dep_source = self.build_dep_source(crate_name);
 
@@ -1231,23 +1052,6 @@ impl CompileSession {
     ///
 
     /// # Example
-
-    /// ```ignore
-
-    /// let session = CompileSession::new();
-
-    /// let bridge = session.create_rust_ffi_bridge()?;
-
-    /// bridge.load_rust_crate("serde", "1.0.193")?;
-
-    /// bridge.register_function("serde", "from_str", signature)?;
-
-    /// ```
-
-    pub fn create_rust_ffi_bridge(&self) -> Result<crate::ffi::RustFfiBridge, AutoError> {
-        crate::ffi::RustFfiBridge::new()
-            .map_err(|e| AutoError::Msg(format!("Failed to create Rust FFI bridge: {:?}", e)))
-    }
 
     /// Plan 092 Phase 6: Get list of declared crates
 
@@ -1585,25 +1389,11 @@ impl CompileSession {
 
             drop(store);
 
-            // bytecode 补全（同 fresh 守卫：本 epoch 未编译过才编译）
-
             let path_key = module_root
                 .canonicalize()
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|_| module_root.to_string_lossy().to_string());
-
-            if !self.compiled_module_paths.contains(&path_key)
-                && self.assembly.target == crate::stdlib_assembly::model::AssemblyTarget::Vm
-            {
-                let module_code =
-                    self.compile_module_to_bytecode(&module_source, &segments[0].file)?;
-
-                if !module_code.exports.is_empty() || module_code.has_globals {
-                    self.compiled_modules.push(module_code);
-                }
-
-                self.compiled_module_paths.insert(path_key);
-            }
+            self.compiled_module_paths.insert(path_key);
 
             // manifest 记录（本 epoch 与 fresh 路径同构；字节边界 = 公共段
             // 长度 + 分隔换行，与存储时合并源形状一致）
@@ -1679,32 +1469,12 @@ impl CompileSession {
             &module_source,
         );
 
-        // Cross-module function calls: compile module to bytecode
-        // Skip if already compiled (avoid duplicate symbols)
         let path_key = root_path
             .canonicalize()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| root_path.to_string_lossy().to_string());
-        // Plan 545: 该模块的导出函数名（bytecode exports 键），供
-        // TypeStore.modules 登记（wildcard 平铺映射/限定查找消费）。
-        let module_export_fns: Vec<String>;
-        if !self.compiled_module_paths.contains(&path_key)
-            && self.assembly.target == crate::stdlib_assembly::model::AssemblyTarget::Vm
-        {
-            let module_code =
-                self.compile_module_to_bytecode(&module_source, &root_path.to_string_lossy())?;
-            module_export_fns = module_code.exports.keys().cloned().collect();
-            // Plan 348 E1: retain a module if it exports functions OR declares
-            // top-level globals (var/const). Previously a const/var-only module
-            // was dropped (empty exports), so its STORE_GLOBAL init code never
-            // ran and the globals stayed invisible across module boundaries.
-            if !module_code.exports.is_empty() || module_code.has_globals {
-                self.compiled_modules.push(module_code);
-            }
-            self.compiled_module_paths.insert(path_key);
-        } else {
-            module_export_fns = Vec::new();
-        }
+        self.compiled_module_paths.insert(path_key);
+        let module_export_fns: Vec<String> = Vec::new();
 
         // Phase 5 / PLAN-738 T-05（AC-06）: 存入 AutoCache——段级指纹条目：
         // 公共段+选定层段各自 FNV 指纹、选定层存在性台账、provider schema、
@@ -1900,145 +1670,6 @@ impl CompileSession {
         }
 
         Ok(type_store)
-    }
-
-    /// Compile a module's source code to bytecode (for cross-module function calls)
-
-    fn compile_module_to_bytecode(
-        &mut self,
-
-        source: &str,
-
-        path: &str,
-    ) -> AutoResult<crate::vm::loader::Module> {
-        use crate::vm::codegen::Codegen;
-
-        use crate::vm::opcode::OpCode;
-
-        let mut parser = Parser::new_with_type_store(source, self.type_store.clone());
-
-        let ast = parser
-            .parse()
-            .map_err(|e| crate::error::attach_source(e, path.to_string(), source.to_string()))?;
-
-        // Plan 345: compute module name early (needed for global qualification).
-        let module_name = path
-            .replace('\\', "/")
-            .rsplit('/')
-            .next()
-            .unwrap_or("unknown")
-            .trim_end_matches(".at")
-            .trim_end_matches(".auto")
-            .to_string();
-
-        let mut codegen = Codegen::new_with_type_store(self.type_store.clone());
-        codegen.assembly_context = self.assembly;
-
-        // Plan 345: set module context so global variables get qualified keys
-        // (e.g. "db.notes" instead of "notes"), providing cross-module isolation.
-        codegen.current_module = module_name.clone();
-
-        // PLAN-983 r25/F-R5：依赖模块的顶层 init 任务从模块代码起点 spawn
-        // （Store 就地编译、无包装 fn）——若起点无帧头，任务以 sp=0 起步，
-        // 首个带实参的 native 调用撞 shim 的参数边界算式
-        // （num_locals+1）被误判无参（db 模块 List<Note>.new([..]) 静默得
-        // 空列表）。镜像主模块 script wrapper 的帧头：FN_PROLOG(0,16)+
-        // RESERVE_STACK(16)——sp 起步 17，边界算式成立。
-        codegen.emit_op(crate::vm::opcode::OpCode::FN_PROLOG);
-        codegen.emit_byte(0);
-        codegen.emit_byte(16);
-        codegen.emit_op(crate::vm::opcode::OpCode::RESERVE_STACK);
-        codegen.emit_byte(16);
-
-        // PLAN-093 (G-7) 修正：Use 必须最先编译——解析器把 ext 块合并进
-        // `type X`（AST 中 Ext 消失），合并后的方法随 TypeDecl pass 编码；
-        // Use 原在 pass3 才处理 → 方法体内 import_scope 恒空 → 裸名 reloc
-        // 链接失败（"Use a `use` statement to import" 实证）。use 无依赖
-        // TypeDecl 的面，提到最前安全。
-        for stmt in &ast.stmts {
-            if let crate::ast::Stmt::Use(_) = stmt {
-                codegen.compile_stmt(stmt)?;
-            }
-        }
-
-        // Plan 346 revert: compile ALL statements in declaration order (Type,
-        // Store, Fn, Use) as normal top-level bytecode — do NOT wrap Store
-        // into __module_init. The __module_init approach broke object literal
-        // indices (db module's Note{} literals referenced wrong object_keys
-        // pool indices after string/pool merge). By compiling in-place, all
-        // pools (strings, object_keys, object_types) are self-consistent within
-        // the module. The module's top-level var init code runs when __module_init
-        // is called from execute_autovm_with_path (which spawns a task at the
-        // module's code start address — Store code is at the top before Fn code).
-        // Plan 442 C2: pre-register top-level var/const NAMES as globals so
-        // methods compiled in the TypeDecl pass below (which runs BEFORE the
-        // Store pass) resolve module-level const/var references — musk
-        // backend's tool decls (`const spawn_relay_schema` referenced by
-        // `fn parameters()` inside the tool type). Registration-only: the
-        // Store pass still emits the init code (and global_inits recording is
-        // main-module-only, unused on the dep-module path).
-        for stmt in &ast.stmts {
-            if let crate::ast::Stmt::Store(store) = stmt {
-                if matches!(
-                    store.kind,
-                    crate::ast::StoreKind::Var | crate::ast::StoreKind::Const
-                ) {
-                    codegen.global_vars.insert(store.name.as_str().to_string());
-                }
-            }
-        }
-        for stmt in &ast.stmts {
-            match stmt {
-                crate::ast::Stmt::TypeDecl(_) | crate::ast::Stmt::EnumDecl(_) => {
-                    codegen.compile_stmt(stmt)?;
-                }
-                _ => {}
-            }
-        }
-        // Compile Store (var) statements — these go into the module's top-level
-        // bytecode, before function definitions. They use STORE_GLOBAL with
-        // module-qualified keys (e.g. "db.notes").
-        for stmt in &ast.stmts {
-            if let crate::ast::Stmt::Store(_) = stmt {
-                codegen.compile_stmt(stmt)?;
-            }
-        }
-        // Compile Fn, Ext (Use already compiled first above — do NOT
-        // re-process, double handle_use_import/import 记录虽幂等，但
-        // rust-import 臂的 rust_native_map 扩展与诊断会重复)。
-        for stmt in &ast.stmts {
-            match stmt {
-                crate::ast::Stmt::Fn(_) | crate::ast::Stmt::Ext(_) => {
-                    codegen.compile_stmt(stmt)?;
-                }
-                _ => {}
-            }
-        }
-
-        codegen.code.push(OpCode::HALT as u8);
-        self.assembly_references
-            .extend(codegen.assembly_references.iter().cloned());
-
-        // Plan 346: Merge this module's generic_registry + object pools into
-        // the session so they can be combined with the main module's at link time.
-        self.dep_generic_registry
-            .borrow_mut()
-            .merge(&codegen.generic_registry);
-        self.dep_object_keys
-            .borrow_mut()
-            .extend(codegen.object_keys.iter().cloned());
-        self.dep_object_types
-            .borrow_mut()
-            .extend(codegen.object_types.iter().cloned());
-
-        // PLAN-013 T1: surface this module's `#[vm]` (body-less) fn names so
-        // the root codegen can prefer the declared native over the stub when
-        // an imported bare call would otherwise shadow it (Plan 347 arm).
-        for name in &codegen.vm_fn_names {
-            self.vm_fn_names.insert(name.clone());
-        }
-
-        Ok(codegen.finish(module_name))
     }
 
     /// Compile source code and index it into the database

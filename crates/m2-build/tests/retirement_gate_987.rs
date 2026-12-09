@@ -187,3 +187,34 @@ fn p987_b01_relocated_sdk_zero_legacy_av_and_native() {
         .expect("run Native");
     assert_eq!(nat_run.exit_code, Some(14), "Native B01 must return 14");
 }
+
+#[test]
+fn p1317_zero_legacy_engine_files_physically_absent() {
+    let core_src = repo_root().join("crates/auto-lang-core/src");
+    let retired = [
+        "vm",
+        "vm.rs",
+        "trans",
+        "trans.rs",
+        "interpreter",
+        "execution_engine.rs",
+        "script_entry.rs",
+        "autovm_client.rs",
+        "autovm_daemon.rs",
+        "autovm_persistent.rs",
+        "autovm_repl.rs",
+        "runtime.rs",
+        "multi_mode.rs",
+        "test_runner.rs",
+        "legacy_doc_for_trans.rs",
+        "entry",
+        "entry.rs",
+    ];
+    for rel in retired {
+        assert!(
+            !core_src.join(rel).exists(),
+            "retired legacy engine path must remain physically absent: {}",
+            core_src.join(rel).display()
+        );
+    }
+}

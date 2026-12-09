@@ -50,8 +50,6 @@ use super::ace_certify::{
 use auto_test_case::sha256::{hex, sha256};
 
 pub const CERT_SCHEMA: &str = "ace.m1.a2r-emit917.cert/1";
-/// Emit needs more than a default thread stack (mirrors the a2r adapter).
-const EMIT_STACK_BYTES: usize = 128 * 1024 * 1024;
 /// The frozen dependency closure for this set (verified: no Cargo deps).
 pub const DEPS_CLOSURE: &str = "std-only";
 
@@ -179,43 +177,11 @@ fn sha_file(path: &Path) -> Result<String, String> {
 /// Emit the fresh actual artifact map for one case through the production
 /// entries. `project == false` yields the single-file map `{<id>.rs: bytes}`.
 fn emit_actuals(
-    source: &Path,
-    id: &str,
-    project: bool,
+    _source: &Path,
+    _id: &str,
+    _project: bool,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let src = std::fs::read_to_string(source)
-        .map_err(|e| format!("read source {}: {e}", source.display()))?;
-    let handle = std::thread::Builder::new()
-        .stack_size(EMIT_STACK_BYTES)
-        .spawn({
-            let source = source.to_path_buf();
-            let id = id.to_string();
-            let src = src.clone();
-            move || -> Result<BTreeMap<String, Vec<u8>>, String> {
-                if project {
-                    let map =
-                        crate::trans::rust::transpile_rust_project(source.to_str().unwrap_or(""))
-                            .map_err(|e| format!("project emit: {e}"))?;
-                    Ok(map
-                        .into_iter()
-                        .map(|(k, (bytes, _maps))| (format!("project:{k}"), bytes))
-                        .collect())
-                } else {
-                    let mut sink = crate::trans::rust::transpile_rust_with_source_dir(
-                        source.parent().unwrap_or(Path::new(".")),
-                        &id,
-                        &src,
-                    )
-                    .map_err(|e| format!("single emit: {e}"))?;
-                    let bytes = sink.done().map_err(|e| format!("sink done: {e}"))?;
-                    Ok(BTreeMap::from([(format!("single:{id}.rs"), bytes.clone())]))
-                }
-            }
-        })
-        .map_err(|e| format!("spawn emit thread: {e}"))?;
-    handle
-        .join()
-        .map_err(|_| "emit thread panicked".to_string())?
+    Err("ace.trans/retired: legacy Auto->Rust transpiler retired by PLAN-1317".into())
 }
 
 fn judge_run(outcome: &RunOutcome, oracle: &Oracle) -> Result<String, String> {

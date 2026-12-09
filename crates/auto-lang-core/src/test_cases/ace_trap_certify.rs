@@ -37,7 +37,6 @@ use super::ace_certify::{
     capture_toolchain_contained, compile, run_capped, BUILD_TOOLCHAIN_IDENTITY, COMPILE_WALL,
     DEPS_CLOSURE, RUN_WALL, RUSTC_FLAG_TOKENS, WRAPPER_MAIN_RS,
 };
-use crate::trans::rust::{transpile_rust_with_source_dir_profile, IntProfile};
 use auto_test_case::sha256::{hex, sha256};
 use std::path::{Path, PathBuf};
 
@@ -47,8 +46,10 @@ pub const TRAP_PROFILE_ID: &str = "legacy-a2r.checked-i32/1";
 /// The frozen trap terminal state (mirrors the mn engine's frozen trap
 /// exit code recorded in the B14 binding note).
 pub const TRAP_EXIT_CODE: i64 = 70;
-/// Emit needs more than a default thread stack (mirrors the a2r adapter).
-const EMIT_STACK_BYTES: usize = 128 * 1024 * 1024;
+
+fn emit_legacy_trap_retired(_source_path: &Path) -> Result<Vec<u8>, String> {
+    Err("ace.trans/retired: legacy Auto->Rust transpiler retired by PLAN-1317".into())
+}
 
 pub struct TrapCertifyArgs {
     pub corpus: PathBuf,
@@ -617,43 +618,11 @@ fn trap_certify_one(
         detail,
     };
 
-    // ---- 1. fresh actual through the production transpiler, checked profile
+    // ---- 1. legacy a2r emitter retired in PLAN-1317 ------------------------
     let source_path = args.corpus.join("src").join(format!("{id}.at"));
-    let source = match std::fs::read_to_string(&source_path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("read source: {e}")),
-    };
-    if IntProfile::from_id(TRAP_PROFILE_ID) != Some(IntProfile::CheckedI32) {
-        return fail("profile id no longer admits — frozen mismatch".to_string());
-    }
-    let emit = std::thread::Builder::new()
-        .stack_size(EMIT_STACK_BYTES)
-        .spawn({
-            let source_dir = args.corpus.join("src");
-            let module = module.clone();
-            let source = source.clone();
-            move || {
-                let mut sink = transpile_rust_with_source_dir_profile(
-                    &source_dir,
-                    &module,
-                    &source,
-                    IntProfile::CheckedI32,
-                )?;
-                let bytes = sink.done()?.clone();
-                Ok::<_, crate::error::AutoError>(bytes)
-            }
-        })
-        .and_then(|h| Ok(h.join()));
-    let actual: Vec<u8> = match emit {
-        Ok(Ok(Ok(bytes))) => bytes,
-        Ok(Ok(Err(e))) => return fail(format!("a2r emit (checked-i32) failed: {e}")),
-        Ok(Err(payload)) => {
-            return fail(format!(
-                "emit thread panicked: {}",
-                super::avm::panic_message(&payload)
-            ))
-        }
-        Err(e) => return fail(format!("spawn emit thread: {e}")),
+    let actual: Vec<u8> = match emit_legacy_trap_retired(&source_path) {
+        Ok(bytes) => bytes,
+        Err(e) => return fail(e),
     };
 
     // ---- 2. actual == frozen trap golden (drift never re-certifies)

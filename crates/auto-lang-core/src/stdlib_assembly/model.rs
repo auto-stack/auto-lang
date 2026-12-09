@@ -6,6 +6,19 @@ use serde::Serialize;
 
 pub const INVENTORY_SCHEMA_VERSION: u32 = 3;
 
+/// Independent host/adapter signature contract recorded in [`super::reference::ReferenceProof`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Serialize)]
+pub struct NativeContract {
+    pub parameters: Vec<String>,
+    pub returns: String,
+    pub producer: String,
+    pub receiver: Option<String>,
+    pub is_static: bool,
+    pub generics: Vec<String>,
+    pub parameter_modes: Vec<String>,
+    pub error_shape: String,
+}
+
 /// 装配执行/发射目标（计划 §5.2：目标与环境分别记录；Vue 前端不改变后端目标）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

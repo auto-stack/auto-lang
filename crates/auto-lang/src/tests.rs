@@ -3,6 +3,5 @@ mod autodown_tests;
 mod diag_scope;
 mod env_restore;
 mod error_tests;
-mod plan755_http_contract_tests;
 mod plan789_lex_extraction;
 mod syn_report_929;

@@ -220,51 +220,16 @@ impl McpServer {
             Some(id) => id.to_string(),
             None => return ToolResult::error("Missing required parameter: session_id"),
         };
-        let code = match args.get("code").and_then(|v| v.as_str()) {
-            Some(c) => c.to_string(),
+        let _code = match args.get("code").and_then(|v| v.as_str()) {
+            Some(c) => c,
             None => return ToolResult::error("Missing required parameter: code"),
         };
 
-        let session = match self.sessions.get(&session_id) {
-            Some(s) => s,
-            None => return ToolResult::error(format!("Session not found: {}", session_id)),
-        };
-
-        match session.run(&code) {
-            Ok(output) => {
-                let result_value = session
-                    .format_last_result()
-                    .or_else(|| session.get_last_result().map(|v| v.to_string()));
-
-                // Record successful source for patch/snapshot
-                self.sessions.append_source(&session_id, &code);
-
-                ToolResult::text(
-                    serde_json::to_string(&json!({
-                        "status": "ok",
-                        "output": output,
-                        "value": result_value,
-                        "diagnostics": []
-                    }))
-                    .unwrap(),
-                )
-            }
-            Err(e) => {
-                let err_str = format!("{}", e);
-                ToolResult::text(
-                    serde_json::to_string(&json!({
-                        "status": "error",
-                        "output": null,
-                        "value": null,
-                        "diagnostics": [{
-                            "severity": "error",
-                            "message": err_str
-                        }]
-                    }))
-                    .unwrap(),
-                )
-            }
+        if !self.sessions.exists(&session_id) {
+            return ToolResult::error(format!("Session not found: {}", session_id));
         }
+
+        ToolResult::error("ace.mcp/vm-retired: legacy AutoVM MCP evaluation retired by PLAN-1317")
     }
 
     fn tool_session_reset(&mut self, args: serde_json::Value) -> ToolResult {
@@ -313,45 +278,13 @@ impl McpServer {
             Some(id) => id.to_string(),
             None => return ToolResult::error("Missing required parameter: session_id"),
         };
-        let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("all");
+        let _kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("all");
 
-        let session = match self.sessions.get(&session_id) {
-            Some(s) => s,
-            None => return ToolResult::error(format!("Session not found: {}", session_id)),
-        };
-
-        let stats = session.stats();
-        let mut result = json!({
-            "session_id": session_id,
-            "stats": {
-                "bytecode_size": stats.bytecode_size,
-                "heap_objects": stats.heap_objects,
-                "arrays": stats.arrays
-            }
-        });
-
-        if kind == "functions" || kind == "all" {
-            result["functions"] = serde_json::to_value(
-                session
-                    .functions()
-                    .into_iter()
-                    .map(|f| json!({"name": f}))
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap();
-        }
-        if kind == "variables" || kind == "all" {
-            result["variables"] = serde_json::to_value(
-                session
-                    .locals()
-                    .into_iter()
-                    .map(|v| json!({"name": v}))
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap();
+        if !self.sessions.exists(&session_id) {
+            return ToolResult::error(format!("Session not found: {}", session_id));
         }
 
-        ToolResult::text(serde_json::to_string(&result).unwrap())
+        ToolResult::error("ace.mcp/vm-retired: legacy AutoVM MCP inspection retired by PLAN-1317")
     }
 
     // ── Phase 2: auto_typecheck ──
@@ -473,32 +406,9 @@ impl McpServer {
         // Rebuild session with patched source
         self.sessions.rebuild_with_source(&session_id, &patched);
 
-        // Re-execute the patched source
-        let session = match self.sessions.get(&session_id) {
-            Some(s) => s,
-            None => return ToolResult::error("Session lost during rebuild"),
-        };
-
-        match session.run(&patched) {
-            Ok(output) => ToolResult::text(
-                serde_json::to_string(&json!({
-                    "status": "ok",
-                    "message": format!("Patched '{}' and rebuilt session", old_name),
-                    "output": output,
-                    "diagnostics": []
-                }))
-                .unwrap(),
-            ),
-            Err(e) => ToolResult::text(
-                serde_json::to_string(&json!({
-                    "status": "error",
-                    "message": "Patch parsed OK but execution failed",
-                    "output": null,
-                    "diagnostics": [{"severity": "error", "message": format!("{}", e)}]
-                }))
-                .unwrap(),
-            ),
-        }
+        ToolResult::error(
+            "ace.mcp/vm-retired: legacy AutoVM MCP execution retired by PLAN-1317",
+        )
     }
 
     // ── Phase 3: auto_snapshot ──

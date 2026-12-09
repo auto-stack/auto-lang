@@ -2,7 +2,6 @@ use crate::ace_config::{
     AceConfigOutcome, AceConfigRequest, ConfigContext, ConfigEngineChoice, ConfigValue,
 };
 use crate::eval_config_with_ace;
-use crate::eval_config_with_vm;
 use crate::AutoResult;
 use auto_val::Obj;
 use auto_val::{AutoPath, AutoStr, Node, Value};
@@ -29,16 +28,7 @@ impl AutoConfigReader {
     }
 
     pub fn parse(&mut self, code: impl Into<AutoStr>) -> AutoResult<AutoConfig> {
-        let code = code.into();
-
-        // Plan 091: Use AutoVM without Universe
-        let result = eval_config_with_vm(code.as_str(), &self.args)?;
-
-        Ok(AutoConfig {
-            code: code.to_string(),
-            root: result.to_node(),
-            args: self.args.clone(),
-        })
+        AutoConfig::from_code(code.into(), &self.args)
     }
 
     pub fn read(&mut self, path: impl Into<PathBuf>) -> AutoResult<AutoConfig> {
@@ -89,36 +79,29 @@ impl AutoConfig {
 
     pub fn from_code(code: impl Into<String>, args: &Obj) -> AutoResult<Self> {
         let code = code.into();
-
-        // Plan 091: Use AutoVM without Universe
-        let result = eval_config_with_vm(&code, args)?;
-
-        if let Value::Node(root) = result {
-            Ok(Self {
-                code: code.clone(),
-                args: args.clone(),
-                root: *root,
-            })
-        } else {
-            // For empty config files (Nil result), return an empty root Node instead of error
-            if matches!(result, Value::Nil) {
-                return Ok(Self {
-                    code: code.clone(),
-                    args: args.clone(),
-                    root: auto_val::Node::new("root"),
-                });
+        if args.iter().all(|(_, v)| is_ace_scalar(v)) {
+            let context = config_context_from_args(args)?;
+            let request = AceConfigRequest {
+                source: code.as_str(),
+                virtual_path: "<config>",
+                context: &context,
+                limits: crate::ace_config::ConfigEvalLimits::default(),
+                cancel: None,
+            };
+            let report = eval_config_with_ace(&request);
+            match &report.outcome {
+                AceConfigOutcome::HostFailure { code: err_code, .. }
+                    if err_code == "ace.host/executor-unregistered" => {}
+                _ => return Self::project_ace_report(code, args, report),
             }
-
-            Err(format!("Invalid config result: {}", result.repr()).into())
         }
+        Self::from_code_ast(code, args)
     }
 
     /// Parse a configuration document with an **explicit** engine choice.
     ///
-    /// `LegacyVm` is exactly [`AutoConfig::from_code`] (unchanged behaviour).
-    /// `AceAv` evaluates through the installed ACE executor and never falls
-    /// back to the legacy engine: every non-success terminal state is a named
-    /// error.
+    /// `LegacyVm` is retired in PLAN-1317 (`ace.config/vm-retired`);
+    /// `AceAv` evaluates through the installed ACE executor.
     pub fn from_code_with_engine(
         code: impl Into<String>,
         args: &Obj,
@@ -126,7 +109,10 @@ impl AutoConfig {
     ) -> AutoResult<Self> {
         let code = code.into();
         match engine {
-            ConfigEngineChoice::LegacyVm => Self::from_code(code, args),
+            ConfigEngineChoice::LegacyVm => Err(crate::error::AutoError::Msg(
+                "ace.config/vm-retired: legacy AutoVM config engine retired by PLAN-1317"
+                    .to_string(),
+            )),
             ConfigEngineChoice::AceAv => Self::from_code_ace(code, args, "<config>"),
         }
     }
@@ -138,7 +124,10 @@ impl AutoConfig {
         engine: ConfigEngineChoice,
     ) -> AutoResult<Self> {
         match engine {
-            ConfigEngineChoice::LegacyVm => Self::from_file(path, args),
+            ConfigEngineChoice::LegacyVm => Err(crate::error::AutoError::Msg(
+                "ace.config/vm-retired: legacy AutoVM config engine retired by PLAN-1317"
+                    .to_string(),
+            )),
             ConfigEngineChoice::AceAv => {
                 let code = std::fs::read_to_string(path).map_err(|e| {
                     format!("Failed to read config file {}: {}", path.display(), e)
@@ -146,6 +135,15 @@ impl AutoConfig {
                 Self::from_code_ace(code, args, &path.display().to_string())
             }
         }
+    }
+
+    fn from_code_ast(code: String, args: &Obj) -> AutoResult<Self> {
+        let root = config_ast::eval_config_ast(&code, args)?;
+        Ok(Self {
+            code,
+            root,
+            args: args.clone(),
+        })
     }
 
     /// The ACE configuration path: explicit request → owned document → the
@@ -160,6 +158,14 @@ impl AutoConfig {
             cancel: None,
         };
         let report = eval_config_with_ace(&request);
+        Self::project_ace_report(code, args, report)
+    }
+
+    fn project_ace_report(
+        code: String,
+        args: &Obj,
+        report: crate::ace_config::AceConfigReport,
+    ) -> AutoResult<Self> {
         match report.outcome {
             AceConfigOutcome::Success { document, .. } => {
                 let root = document.to_auto_val_node().map_err(|e| {
@@ -534,6 +540,378 @@ fn config_value_from_auto_val(value: &Value) -> AutoResult<ConfigValue> {
             )))
         }
     })
+}
+
+fn is_ace_scalar(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Bool(_)
+            | Value::Char(_)
+            | Value::Str(_)
+            | Value::String(_)
+            | Value::Int(_)
+            | Value::Uint(_)
+            | Value::I8(_)
+            | Value::U8(_)
+            | Value::Byte(_)
+            | Value::I64(_)
+            | Value::USize(_)
+    )
+}
+
+mod config_ast {
+    use crate::ast::{Arg, Body, Expr, Key, Node as AstNode, Pair, Stmt};
+    use crate::AutoResult;
+    use auto_val::{Node as ValNode, Obj, Op, Value};
+    use std::collections::{HashMap, HashSet};
+
+    pub(super) fn eval_config_ast(code: &str, args: &Obj) -> AutoResult<ValNode> {
+        let mut parser = crate::parser::Parser::from(code);
+        parser.compile_dest = crate::parser::CompileDest::Config;
+        if let Some(port) = args.get_str("port") {
+            parser.define_config_globals(port.as_str());
+        }
+        parser.skip_check = true;
+        let ast = parser.parse()?;
+
+        let mut env: HashMap<String, Value> = HashMap::new();
+        env.insert("on".to_string(), Value::Bool(true));
+        env.insert("off".to_string(), Value::Bool(false));
+        let mut injected = HashSet::new();
+        for (key, value) in args.iter() {
+            let name = key
+                .name()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| format!("{key:?}"));
+            env.insert(name.clone(), value.clone());
+            injected.insert(name);
+        }
+
+        let mut root = ValNode::new("root");
+        for stmt in &ast.stmts {
+            apply_stmt_to_node(stmt, &mut root, &mut env, &injected)?;
+        }
+        Ok(root)
+    }
+
+    fn apply_stmt_to_node(
+        stmt: &Stmt,
+        out: &mut ValNode,
+        env: &mut HashMap<String, Value>,
+        injected: &HashSet<String>,
+    ) -> AutoResult<()> {
+        match stmt {
+            Stmt::EmptyLine(_) | Stmt::Comment(_) | Stmt::Use(_) => {}
+            Stmt::Expr(Expr::Pair(pair)) => {
+                let (k, v) = eval_pair(pair, env)?;
+                out.set_prop(k.as_str(), v.clone());
+                if !injected.contains(&k) {
+                    env.insert(k, v);
+                }
+            }
+            Stmt::Store(store) => {
+                let v = eval_expr(&store.expr, env)?;
+                if !injected.contains(store.name.as_str()) {
+                    env.insert(store.name.to_string(), v);
+                }
+            }
+            Stmt::Node(child) | Stmt::Expr(Expr::Node(child)) => {
+                out.add_kid(eval_ast_node(child, env, injected)?);
+            }
+            Stmt::Block(body) => {
+                for inner in &body.stmts {
+                    apply_stmt_to_node(inner, out, env, injected)?;
+                }
+            }
+            Stmt::If(if_stmt) => {
+                for br in &if_stmt.branches {
+                    if eval_expr(&br.cond, env)?.to_bool() {
+                        for inner in &br.body.stmts {
+                            apply_stmt_to_node(inner, out, env, injected)?;
+                        }
+                        return Ok(());
+                    }
+                }
+                if let Some(body) = &if_stmt.else_ {
+                    for inner in &body.stmts {
+                        apply_stmt_to_node(inner, out, env, injected)?;
+                    }
+                }
+            }
+            Stmt::Expr(expr) => match eval_expr(expr, env)? {
+                Value::Node(kid) => out.add_kid(*kid),
+                Value::Obj(obj) => {
+                    for (k, v) in obj.iter() {
+                        if let Some(name) = k.name() {
+                            out.set_prop(name, v.clone());
+                            let name_s = name.to_string();
+                            if !injected.contains(&name_s) {
+                                env.insert(name_s, v.clone());
+                            }
+                        }
+                    }
+                }
+                Value::Pair(k, v) => {
+                    out.set_prop(k, *v);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn eval_body(body: &Body, env: &mut HashMap<String, Value>) -> AutoResult<Value> {
+        let mut last = Value::Nil;
+        for stmt in &body.stmts {
+            last = match stmt {
+                Stmt::EmptyLine(_) | Stmt::Comment(_) | Stmt::Use(_) => Value::Nil,
+                Stmt::Expr(Expr::Pair(pair)) => {
+                    let (k, v) = eval_pair(pair, env)?;
+                    Value::pair(k, v)
+                }
+                Stmt::Expr(expr) => eval_expr(expr, env)?,
+                Stmt::Node(node) => Value::node(eval_ast_node(node, env, &HashSet::new())?),
+                Stmt::Store(store) => {
+                    let v = eval_expr(&store.expr, env)?;
+                    env.insert(store.name.to_string(), v);
+                    Value::Nil
+                }
+                Stmt::Block(inner) => eval_body(inner, env)?,
+                Stmt::If(if_stmt) => {
+                    let mut out = Value::Nil;
+                    let mut matched = false;
+                    for br in &if_stmt.branches {
+                        if eval_expr(&br.cond, env)?.to_bool() {
+                            out = eval_body(&br.body, env)?;
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if !matched {
+                        if let Some(el) = &if_stmt.else_ {
+                            out = eval_body(el, env)?;
+                        }
+                    }
+                    out
+                }
+                _ => Value::Nil,
+            };
+        }
+        Ok(last)
+    }
+
+    fn eval_ast_node(
+        ast_node: &AstNode,
+        env: &mut HashMap<String, Value>,
+        injected: &HashSet<String>,
+    ) -> AutoResult<ValNode> {
+        let mut out = ValNode::new(ast_node.name.as_str());
+        let mut identity: Option<String> = if !ast_node.id.is_empty() {
+            Some(ast_node.id.to_string())
+        } else {
+            None
+        };
+
+        let mut next_arg = 0usize;
+        for arg in &ast_node.args.args {
+            match arg {
+                Arg::Pos(expr) => {
+                    let v = eval_expr(expr, env)?;
+                    if next_arg == 0 {
+                        if let Value::Str(ref s) = v {
+                            identity.get_or_insert_with(|| s.as_str().to_string());
+                        }
+                    }
+                    out.set_prop(format!("_arg{next_arg}"), v);
+                    next_arg += 1;
+                }
+                Arg::Pair(k, expr) => {
+                    let v = eval_expr(expr, env)?;
+                    out.set_prop(k.as_str(), v);
+                }
+                Arg::Name(name) => {
+                    let s = name.to_string();
+                    if next_arg == 0 {
+                        identity.get_or_insert_with(|| s.clone());
+                    }
+                    out.set_prop(format!("_arg{next_arg}"), Value::str(s));
+                    next_arg += 1;
+                }
+            }
+        }
+        if let Some(id) = identity {
+            out.id = id.into();
+        }
+
+        for stmt in &ast_node.body.stmts {
+            apply_stmt_to_node(stmt, &mut out, env, injected)?;
+        }
+        Ok(out)
+    }
+
+    fn eval_pair(pair: &Pair, env: &mut HashMap<String, Value>) -> AutoResult<(String, Value)> {
+        let val = eval_expr(&pair.value, env)?;
+        let key = match &pair.key {
+            Key::NamedKey(name) => name.to_string(),
+            Key::StrKey(s) => s.to_string(),
+            Key::IntKey(i) => i.to_string(),
+            Key::BoolKey(b) => b.to_string(),
+        };
+        Ok((key, val))
+    }
+
+    fn val_to_f64(v: &Value) -> f64 {
+        match v {
+            Value::Int(i) => *i as f64,
+            Value::Uint(u) => *u as f64,
+            Value::I64(i) => *i as f64,
+            Value::I8(i) => *i as f64,
+            Value::U8(u) | Value::Byte(u) => *u as f64,
+            Value::USize(u) => *u as f64,
+            Value::Float(f) => *f,
+            Value::Double(d) => *d,
+            Value::Bool(b) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            _ => 0.0,
+        }
+    }
+
+    fn eval_expr(expr: &Expr, env: &mut HashMap<String, Value>) -> AutoResult<Value> {
+        match expr {
+            Expr::Nil | Expr::Null | Expr::None => Ok(Value::Nil),
+            Expr::Bool(b) => Ok(Value::Bool(*b)),
+            Expr::Int(i) => Ok(Value::Int(*i)),
+            Expr::I8(i) => Ok(Value::Int(*i as i32)),
+            Expr::U8(u) | Expr::Byte(u) => Ok(Value::Int(*u as i32)),
+            Expr::Uint(u) => Ok(Value::Uint(*u)),
+            Expr::I64(i) => Ok(Value::I64(*i)),
+            Expr::U64(u) => Ok(Value::I64(*u as i64)),
+            Expr::Float(f, _) => Ok(Value::Float(*f)),
+            Expr::Double(d, _) => Ok(Value::Double(*d)),
+            Expr::Char(c) => Ok(Value::Char(*c)),
+            Expr::Str(s) | Expr::CStr(s) => Ok(Value::Str(s.clone())),
+            Expr::Ident(name) | Expr::GenName(name) => Ok(env
+                .get(name.as_str())
+                .cloned()
+                .unwrap_or_else(|| Value::Str(name.clone()))),
+            Expr::Dot(object, field) => {
+                let base = eval_expr(object, env)?;
+                let key = field.as_str();
+                Ok(match base {
+                    Value::Obj(obj) => obj.get(key).unwrap_or(Value::Nil),
+                    Value::Node(node) => node.get_prop(key),
+                    Value::Array(arr) if key == "len" => Value::Int(arr.len() as i32),
+                    Value::Str(s) if key == "len" => Value::Int(s.len() as i32),
+                    Value::String(s) if key == "len" => Value::Int(s.len() as i32),
+                    _ => Value::Nil,
+                })
+            }
+            Expr::FStr(fstr) => {
+                let mut rendered = String::new();
+                for part in &fstr.parts {
+                    let val = eval_expr(part, env)?;
+                    match val {
+                        Value::Str(s) => rendered.push_str(s.as_str()),
+                        Value::String(s) => rendered.push_str(s.as_str()),
+                        Value::Nil => {}
+                        other => rendered.push_str(other.to_astr().as_str()),
+                    }
+                }
+                Ok(Value::str(rendered))
+            }
+            Expr::Array(items) => {
+                let mut arr = auto_val::Array::new();
+                for item in items {
+                    arr.push(eval_expr(item, env)?);
+                }
+                Ok(Value::Array(arr))
+            }
+            Expr::Object(pairs) => {
+                let mut obj = Obj::new();
+                for p in pairs {
+                    let (k, v) = eval_pair(p, env)?;
+                    obj.set(k, v);
+                }
+                Ok(Value::obj(obj))
+            }
+            Expr::Pair(pair) => {
+                let (k, v) = eval_pair(pair, env)?;
+                Ok(Value::pair(k, v))
+            }
+            Expr::Node(node) => Ok(Value::node(eval_ast_node(node, env, &HashSet::new())?)),
+            Expr::Block(body) => eval_body(body, env),
+            Expr::Unary(op, inner) => {
+                let v = eval_expr(inner, env)?;
+                match op {
+                    Op::Sub => Ok(match v {
+                        Value::Int(i) => Value::Int(-i),
+                        Value::I64(i) => Value::I64(-i),
+                        Value::Float(f) => Value::Float(-f),
+                        Value::Double(d) => Value::Double(-d),
+                        other => auto_val::sub(Value::Int(0), other),
+                    }),
+                    Op::Not | Op::Bang => Ok(Value::Bool(!v.to_bool())),
+                    other => Err(crate::error::AutoError::Msg(format!(
+                        "Unsupported unary op {other:?} in AutoConfig"
+                    ))),
+                }
+            }
+            Expr::Bina(lhs, op, rhs) => {
+                let l = eval_expr(lhs, env)?;
+                let r = eval_expr(rhs, env)?;
+                Ok(match op {
+                    Op::Add => auto_val::add(l, r),
+                    Op::Sub => auto_val::sub(l, r),
+                    Op::Mul => auto_val::mul(l, r),
+                    Op::Div => {
+                        if val_to_f64(&r) == 0.0 {
+                            return Err(crate::error::AutoError::Msg("division by zero".into()));
+                        }
+                        auto_val::div(l, r)
+                    }
+                    Op::Mod => {
+                        if val_to_f64(&r) == 0.0 {
+                            return Err(crate::error::AutoError::Msg("division by zero".into()));
+                        }
+                        auto_val::mod_(l, r)
+                    }
+                    Op::Eq => Value::Bool(l == r),
+                    Op::Neq => Value::Bool(l != r),
+                    Op::Lt => Value::Bool(val_to_f64(&l) < val_to_f64(&r)),
+                    Op::Le => Value::Bool(val_to_f64(&l) <= val_to_f64(&r)),
+                    Op::Gt => Value::Bool(val_to_f64(&l) > val_to_f64(&r)),
+                    Op::Ge => Value::Bool(val_to_f64(&l) >= val_to_f64(&r)),
+                    Op::And => Value::Bool(l.to_bool() && r.to_bool()),
+                    Op::Or => Value::Bool(l.to_bool() || r.to_bool()),
+                    other => {
+                        return Err(crate::error::AutoError::Msg(format!(
+                            "Unsupported binary op {other:?} in AutoConfig"
+                        )))
+                    }
+                })
+            }
+            Expr::If(if_stmt) => {
+                for br in &if_stmt.branches {
+                    if eval_expr(&br.cond, env)?.to_bool() {
+                        return eval_body(&br.body, env);
+                    }
+                }
+                match &if_stmt.else_ {
+                    Some(body) => eval_body(body, env),
+                    None => Ok(Value::Nil),
+                }
+            }
+            other => Err(crate::error::AutoError::Msg(format!(
+                "Unsupported expression in AutoConfig: {other}"
+            ))),
+        }
+    }
 }
 #[cfg(test)]
 mod tests {

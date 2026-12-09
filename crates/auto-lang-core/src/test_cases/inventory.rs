@@ -16,6 +16,7 @@ use auto_test_case::suite::apply_defaults;
 mod helpers;
 #[path = "inventory_probe.rs"]
 mod probe;
+#[allow(dead_code)]
 #[path = "inventory_wrappers.rs"]
 mod wrappers;
 
@@ -37,111 +38,9 @@ pub fn parent_contract_inventory() -> serde_json::Value {
     })
 }
 
-/// Production file discoverers shared with entry.rs and sys_env.rs. Discovery
-/// never claims that a Rust wrapper selected or executed the returned cases.
-pub fn legacy_inventory(test_root: &Path) -> Result<serde_json::Value, String> {
-    use crate::legacy_doc_for_trans::{self, CanonicalVmCases};
-    use crate::test_runner;
-    use auto_test_case::sha256::{hex, sha256};
-    fn file(path: &Path) -> Result<serde_json::Value, String> {
-        if !path.is_file() {
-            return Ok(serde_json::json!({"path":path,"present":false,"sha256":null}));
-        }
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(serde_json::json!({"path":path,"present":true,"sha256":hex(&sha256(&bytes))}))
-    }
-    if !test_root.is_dir() {
-        return Err("legacy test input root missing".into());
-    }
-    // PLAN-1066 T-08 (NC-19/NC-26): a migration entry's inventory identity is
-    // its DOCUMENT — the author source and the oracle carrier — not the frozen
-    // `.at`/`.as`/`.expected.*` sidecars. No sidecar path or hash is read here:
-    // a removed document shows up as `present:false` with its path instead of
-    // falling back to a sidecar, and a polluted sidecar cannot change identity.
-    fn document_entry(
-        case_dir: &Path,
-        stem: &str,
-        family: &str,
-        id: &str,
-        canonical: Option<&CanonicalVmCases>,
-    ) -> Result<serde_json::Value, String> {
-        let (doc_path, source_path, checks) =
-            match legacy_doc_for_trans::read_case(case_dir, stem, canonical) {
-                Ok(doc) => {
-                    let source_path = doc.source_path().to_string();
-                    let checks = doc
-                        .check_ids()
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect::<Vec<_>>();
-                    (doc.document_path, source_path, checks)
-                }
-                Err(_) => (
-                    legacy_doc_for_trans::doc_path(case_dir, stem),
-                    format!("{stem}.at"),
-                    Vec::new(),
-                ),
-            };
-        let document = file(&doc_path)?;
-        let oracles: Vec<serde_json::Value> = checks
-            .iter()
-            .map(|check| {
-                serde_json::json!({
-                    "channel": check,
-                    "path": doc_path,
-                    "present": document["present"],
-                    "sha256": document["sha256"],
-                })
-            })
-            .collect();
-        Ok(serde_json::json!({
-            "family": family,
-            "id": id,
-            "source": document,
-            "source_path": source_path,
-            "document_checks": checks,
-            "oracles": oracles,
-        }))
-    }
-    let mut rows = Vec::new();
-    let canonical = CanonicalVmCases::new(test_root);
-    for case in test_runner::discover_vm_tests(&test_root.join("vm")) {
-        let stem = crate::legacy_doc_for_trans::case_stem(&case.dir)
-            .ok_or_else(|| format!("{}: no case stem", case.name))?;
-        let mut row = document_entry(&case.dir, &stem, "vm", &case.name, Some(&canonical))?;
-        row["bootstrap"] = serde_json::json!(case.is_bootstrap);
-        rows.push(row);
-    }
-    for (dir, name) in [("a2r", "a2r"), ("cookbook", "cookbook")] {
-        for case in test_runner::discover_a2r_tests(&test_root.join(dir), name) {
-            let stem = crate::legacy_doc_for_trans::case_stem(&case.dir)
-                .ok_or_else(|| format!("{}: no case stem", case.name))?;
-            rows.push(document_entry(&case.dir, &stem, name, &case.name, None)?);
-        }
-    }
-    for case in test_runner::discover_a2c_tests(&test_root.join("a2c")) {
-        let stem = crate::legacy_doc_for_trans::case_stem(&case.dir)
-            .ok_or_else(|| format!("{}: no case stem", case.name))?;
-        rows.push(document_entry(&case.dir, &stem, "a2c", &case.name, None)?);
-    }
-    for case in test_runner::discover_a2ts_tests(&test_root.join("a2ts")) {
-        let stem = crate::legacy_doc_for_trans::case_stem(&case.dir)
-            .ok_or_else(|| format!("{}: no case stem", case.name))?;
-        rows.push(document_entry(&case.dir, &stem, "a2ts", &case.name, None)?);
-    }
-    rows.sort_by_key(|r| {
-        (
-            r["family"].as_str().unwrap().to_owned(),
-            r["id"].as_str().unwrap().to_owned(),
-        )
-    });
-    if rows.is_empty() {
-        return Err("legacy runtime discovery selected zero cases".into());
-    }
-    Ok(
-        serde_json::json!({"schema":"test-legacy-inventory/1","scope":"discovery","executed":0,
-                         "root":test_root,"cases":rows,"wrapper_inventory":wrappers::discover(test_root)?}),
-    )
+/// Legacy vm/trans `test_runner` inventory retired in PLAN-1317.
+pub fn legacy_inventory(_test_root: &Path) -> Result<serde_json::Value, String> {
+    Err("ace.inventory/legacy-retired: legacy vm/trans test_runner inventory retired by PLAN-1317".into())
 }
 
 pub fn suite_inventory(path: &Path, limits: &Limits) -> Result<serde_json::Value, String> {

@@ -176,58 +176,8 @@ pub fn stdlib_assembly_fingerprint(
     )));
     // Host implementations are build inputs, independently of the .at API.
     mix(fnv1a64(include_str!("../a2r_std.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/crash_trace.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/file_io.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/http_client.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/image.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/math.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/sqlite.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/strings_json.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/sys_env.rs")));
-    // PLAN-884 T-04：基础设施域文件入指纹闭包（迁移源不得静默缺列）。
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/request_root.rs")));
     mix(fnv1a64(include_str!("../host_runtime/storage.rs")));
     mix(fnv1a64(include_str!("../host_runtime/exit_audit.rs")));
-    mix(fnv1a64(include_str!("../vm/ffi/stdlib/http_async.rs")));
-    mix(fnv1a64(include_str!(
-        "../vm/ffi/stdlib/rust_stdlib_dispatch.rs"
-    )));
-    mix(fnv1a64(include_str!("../vm/native_catalog.rs")));
-    // PLAN-884 T-05：call_inner 主题拆分文件入指纹闭包。
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_bare_builtins.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_bina_methods.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_dot_methods.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_generic_fallback.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_macro_shapes.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_module_methods.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_tag_ctor.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_task.rs"
-    )));
-    mix(fnv1a64(include_str!(
-        "../trans/rust/call_emit/call_value_ctors.rs"
-    )));
-    // PLAN-884 T-06：主题算法模块入指纹闭包。
-    mix(fnv1a64(include_str!("../trans/rust/semantics.rs")));
-    mix(fnv1a64(include_str!("../trans/rust/semantics/walk.rs")));
-    mix(fnv1a64(include_str!("../trans/rust/ast_scans.rs")));
-    mix(fnv1a64(include_str!("../trans/rust/merged_fixes.rs")));
-    mix(fnv1a64(include_str!("../trans/rust/post_fixes.rs")));
     mix(match target {
         super::model::AssemblyTarget::Vm => 1,
         super::model::AssemblyTarget::Rust => 2,
@@ -355,7 +305,7 @@ pub fn scan_inventory(root: &Path) -> StdlibInventory {
     diagnostics.extend(contract_diagnostics);
     diagnostics.sort_by(|a, b| diag_sort(a).cmp(&diag_sort(b)));
 
-    let mut inv = StdlibInventory {
+    let inv = StdlibInventory {
         schema_version: INVENTORY_SCHEMA_VERSION,
         root: PORTABLE_ROOT.to_string(),
         files_total,
@@ -363,14 +313,6 @@ pub fn scan_inventory(root: &Path) -> StdlibInventory {
         diagnostics,
         contracts,
     };
-    if !inv.contracts.operations.is_empty() {
-        super::contracts::audit_providers(
-            &mut inv,
-            &crate::vm::native::NativeInterface::production(),
-        );
-        inv.diagnostics
-            .sort_by(|a, b| diag_sort(a).cmp(&diag_sort(b)));
-    }
     inv.assert_sorted();
     inv
 }
