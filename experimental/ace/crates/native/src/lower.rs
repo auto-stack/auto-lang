@@ -7489,7 +7489,6 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
 
             let call = self.fb.ins().call(reference, &values);
             let submit_st = self.fb.inst_results(call)[0];
-            release_acquired_bytes!();
 
             let st_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                 StackSlotKind::ExplicitSlot,
@@ -7515,8 +7514,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             self.fb.seal_block(sub_err);
 
             self.fb.switch_to_block(sub_err);
-            let cancel_ref = self.rt_ref("ace_async_port_cancel", &[types::I64], &[])?;
+            let cancel_ref = self.rt_ref("ace_async_port_abort_submit", &[types::I64], &[])?;
             self.fb.ins().call(cancel_ref, &[slot_id]);
+            release_acquired_bytes!();
             self.fb.ins().jump(
                 ready,
                 &[
@@ -7532,6 +7532,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 &[types::I64, types::I32, types::I64, types::I64],
                 &[slot_id, inf_ms, st_addr, val_addr],
             )?;
+            release_acquired_bytes!();
             let wait_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, wait_rc, 0);
             self.foreign_failure_on(wait_bad, wait_rc)?;
             let done_st = self.fb.ins().stack_load(types::I32, st_ss, 0);

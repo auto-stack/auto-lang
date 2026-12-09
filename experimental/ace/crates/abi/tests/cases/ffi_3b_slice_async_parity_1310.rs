@@ -1236,6 +1236,180 @@ int main(void) {
     assert_eq!(a2c_val, EXPECTED, "A2C expected {EXPECTED}, got {a2c_val}");
 }
 
+// =========================================================================
+// V-06: PLAN-1311 P0 Async Safety & Port Reclamation Hardening
+// =========================================================================
+
+#[test]
+fn v06_p0_async_safety_hardening_1311() {
+    use ace_foreign_contract::resource::{
+        CFieldType, CStructDef, CallbackMode, CallbackSig, CallbackVal, ResKind, ResOut,
+        ResourceForm, ResourceSig, SliceElem, ViewRole,
+    };
+
+    let root = scope("v06");
+
+    // 1) AC Cranelift Win64 PE verifies port cap=256, non-eviction of CANCELLED slots,
+    //    reclamation only on ace_async_port_complete, abort_submit reclamation, and
+    //    bounded Wait timeout (-2147483641).
+    let prov_dir = root.join("p1311_prov");
+    std::fs::create_dir_all(&prov_dir).unwrap();
+    std::fs::write(
+        prov_dir.join("p1311_ac.h"),
+        "// auto-ffi-c provider p1311_ac/1 target=x86_64-pc-windows-msvc\n\
+         // auto-ffi-c fn c1311_check_port_hardening form=pure ret=i32\n\
+         int c1311_check_port_hardening(void);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        prov_dir.join("p1311_ac.c"),
+        "int c1311_check_port_hardening(void) { return 0; }\n",
+    )
+    .unwrap();
+    let provider = open_c_provider(&prov_dir, "p1311_ac").expect("open p1311_ac");
+    let authority = c_authority(&provider, 1);
+    let admitted = provider
+        .manifest
+        .clone()
+        .admit(&authority)
+        .expect("admit p1311_ac");
+
+    // 2) Borrowed & callback params must be rejected when async_completion = true
+    let borrowed_cases = [
+        ("view_bytes", ResKind::ViewBytes),
+        ("view_text", ResKind::ViewText),
+        ("buf_i64", ResKind::BufViewI64),
+        (
+            "typed_slice",
+            ResKind::TypedSlice {
+                elem: SliceElem::I32,
+                role: ViewRole::Const,
+            },
+        ),
+        (
+            "rec_ptr",
+            ResKind::RecPtr {
+                def: CStructDef {
+                    name: "Pt1311".into(),
+                    fields: vec![("x".into(), CFieldType::I32)],
+                },
+                role: ViewRole::Const,
+            },
+        ),
+        (
+            "callback",
+            ResKind::GeneralCallback(CallbackSig {
+                params: vec![CallbackVal::I32],
+                ret: CallbackVal::I32,
+                mode: CallbackMode::Sync,
+                userdata_pos: None,
+            }),
+        ),
+    ];
+    for (tag, kind) in borrowed_cases {
+        let sig = ResourceSig {
+            format: "ac.foreign.resource/v1".into(),
+            params: vec![kind],
+            form: ResourceForm::Pure { ret: ResOut::I32 },
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: true,
+            owned_bytes: true,
+            repr_c: true,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: true,
+            typed_slices: true,
+            async_completion: true,
+        };
+        assert!(
+            sig.validate().is_err(),
+            "async_completion=true must reject {tag}"
+        );
+    }
+
+    let c_path = root.join("p1311_ac_impl.c");
+    std::fs::write(
+        &c_path,
+        "#include <stdint.h>\n\
+         extern uint64_t __stdcall ace_async_port_open(void);\n\
+         extern void __stdcall ace_async_port_cancel(uint64_t slot_id);\n\
+         extern void __stdcall ace_async_port_abort_submit(uint64_t slot_id);\n\
+         extern void ace_async_port_complete(uint64_t ctx, int32_t status, long long value);\n\
+         extern int32_t __stdcall ace_async_port_wait(uint64_t slot_id, int32_t timeout_ms, int32_t* out_status, long long* out_value);\n\
+         extern uint64_t __stdcall ace_async_port_late_dropped_count(void);\n\
+         extern uint64_t __stdcall ace_async_port_free_count(void);\n\
+         int c1311_check_port_hardening(void) {\n\
+             uint64_t free0 = ace_async_port_free_count();\n\
+             if (free0 < 256) return -1;\n\
+             uint64_t s1 = ace_async_port_open();\n\
+             if (!s1) return -2;\n\
+             ace_async_port_cancel(s1);\n\
+             if (ace_async_port_free_count() != free0 - 1) return -3;\n\
+             uint64_t held[256];\n\
+             int held_n = 0;\n\
+             for (int i = 0; i < 255; ++i) {\n\
+                 uint64_t s = ace_async_port_open();\n\
+                 if (!s) return -4;\n\
+                 held[held_n++] = s;\n\
+             }\n\
+             if (ace_async_port_open() != 0) return -5;\n\
+             uint64_t ld_before = ace_async_port_late_dropped_count();\n\
+             ace_async_port_complete(s1, 0, 999);\n\
+             if (ace_async_port_late_dropped_count() != ld_before + 1) return -6;\n\
+             if (ace_async_port_free_count() != 1) return -7;\n\
+             uint64_t s_reused = ace_async_port_open();\n\
+             if (!s_reused) return -8;\n\
+             ace_async_port_cancel(s_reused);\n\
+             ace_async_port_complete(s_reused, 0, 0);\n\
+             for (int i = 0; i < held_n; ++i) {\n\
+                 ace_async_port_cancel(held[i]);\n\
+                 ace_async_port_complete(held[i], 0, 0);\n\
+             }\n\
+             if (ace_async_port_free_count() != free0) return -9;\n\
+             uint64_t s_to = ace_async_port_open();\n\
+             if (!s_to) return -10;\n\
+             int32_t out_st = 0;\n\
+             long long out_val = 0;\n\
+             int32_t wrc = ace_async_port_wait(s_to, 15, &out_st, &out_val);\n\
+             if (wrc != -2147483641) return -11;\n\
+             ace_async_port_complete(s_to, 0, 0);\n\
+             if (ace_async_port_free_count() != free0) return -12;\n\
+             uint64_t s_abort = ace_async_port_open();\n\
+             if (!s_abort) return -13;\n\
+             ace_async_port_abort_submit(s_abort);\n\
+             if (ace_async_port_free_count() != free0) return -14;\n\
+             return 42;\n\
+         }\n",
+    )
+    .unwrap();
+
+    let obj_path = compile_c_unit(&root, &c_path).expect("compile p1311_ac obj");
+    let caps = vec![
+        "ac.source.language.av/v1".to_string(),
+        SOURCE_CAP.to_string(),
+        RESOURCE_CAP.to_string(),
+        ASYNC_FFI_CAP.to_string(),
+    ];
+    let ac_app = r#"
+use.c p1311_ac
+
+fn main() int {
+    return c1311_check_port_hardening()
+}
+"#;
+    let exit_code = run_ac_pe(
+        &root,
+        "p1311_port_hardening",
+        ac_app,
+        &caps,
+        &admitted,
+        &[("p1311_ac", &obj_path)],
+    );
+    assert_eq!(exit_code, 42, "AC port hardening expected 42, got {exit_code}");
+}
+
 fn find_cl_command() -> Command {
     if let Ok(p) = std::env::var("CC") {
         return Command::new(p);
