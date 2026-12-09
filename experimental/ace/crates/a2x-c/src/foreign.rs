@@ -144,6 +144,8 @@ pub fn slice_elem_c_type(elem: &ace_foreign_contract::resource::SliceElem) -> St
     match elem {
         SliceElem::I8 => "int8_t".to_string(),
         SliceElem::U8 | SliceElem::Bool => "uint8_t".to_string(),
+        SliceElem::I16 => "int16_t".to_string(),
+        SliceElem::U16 => "uint16_t".to_string(),
         SliceElem::I32 => "int32_t".to_string(),
         SliceElem::U32 | SliceElem::Char => "uint32_t".to_string(),
         SliceElem::I64 => "long long".to_string(),
@@ -646,12 +648,16 @@ fn cstruct_field_decl(
     match ft {
         CFieldType::I8 => format!("int8_t {name}"),
         CFieldType::U8 | CFieldType::Bool => format!("uint8_t {name}"),
+        CFieldType::I16 => format!("int16_t {name}"),
+        CFieldType::U16 => format!("uint16_t {name}"),
         CFieldType::I32 => format!("int32_t {name}"),
         CFieldType::U32 | CFieldType::Char => format!("uint32_t {name}"),
         CFieldType::I64 => format!("long long {name}"),
         CFieldType::U64 => format!("unsigned long long {name}"),
         CFieldType::F32 => format!("float {name}"),
         CFieldType::F64 => format!("double {name}"),
+        CFieldType::RawPtr => format!("void *{name}"),
+        CFieldType::CStr => format!("const char *{name}"),
         CFieldType::CEnum { name: ename, .. } => format!("{ename} {name}"),
         CFieldType::Struct(def) => format!("{} {name}", def.name),
         CFieldType::Array { elem, len } => {

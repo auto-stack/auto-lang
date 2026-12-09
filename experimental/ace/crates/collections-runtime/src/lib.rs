@@ -5285,6 +5285,65 @@ pub unsafe extern "system" fn ace_foreign_raw_free(ptr: *mut u8) {
     }
 }
 
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_cstr_from_bytes(
+    ptr: *const u8,
+    len: i32,
+    out_ptr: *mut u64,
+) -> i32 {
+    status((|| {
+        if out_ptr.is_null() || len < 0 {
+            return Err(INVALID);
+        }
+        let ulen = len as usize;
+        if ulen > 0 {
+            if ptr.is_null() {
+                return Err(INVALID);
+            }
+            let slice = core::slice::from_raw_parts(ptr, ulen);
+            if slice.iter().any(|&b| b == 0) {
+                return Err(INVALID);
+            }
+        }
+        let alloc_sz = ulen.checked_add(1).ok_or(RESOURCE)?.max(8);
+        let buf = allocate(alloc_sz, SEAM_GLOBAL)?;
+        core::ptr::write_bytes(buf, 0, alloc_sz);
+        if ulen > 0 {
+            core::ptr::copy_nonoverlapping(ptr, buf, ulen);
+        }
+        core::ptr::write(buf.add(ulen), 0u8);
+        write(out_ptr, buf as usize as u64);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn ace_foreign_cstr_len(cptr: u64) -> i32 {
+    if cptr == 0 {
+        return 0;
+    }
+    let ptr = cptr as usize as *const u8;
+    const MAX_CSTR_SCAN: usize = 16 * 1024 * 1024;
+    let mut len = 0usize;
+    while len < MAX_CSTR_SCAN {
+        if *ptr.add(len) == 0 {
+            break;
+        }
+        len += 1;
+    }
+    if len == MAX_CSTR_SCAN {
+        return RESOURCE;
+    }
+    let bytes = core::slice::from_raw_parts(ptr, len);
+    if core::str::from_utf8(bytes).is_err() {
+        return INVALID;
+    }
+    if len > i32::MAX as usize {
+        return RESOURCE;
+    }
+    len as i32
+}
+
 const ACE_ASYNC_PORT_CAP: usize = 256;
 const ASYNC_STATE_FREE: u8 = 0;
 const ASYNC_STATE_PENDING: u8 = 1;

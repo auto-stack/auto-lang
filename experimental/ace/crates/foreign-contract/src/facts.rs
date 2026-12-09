@@ -349,11 +349,10 @@ pub(crate) fn validate_functions(
                     crate::resource::STORABLE_CALLBACK_CAP
                 ));
             }
-            if res.params.iter().any(|p| {
-                matches!(p, crate::resource::ResKind::RawPtr { .. })
-            }) && !capabilities
-                .iter()
-                .any(|c| c == crate::resource::UNSAFE_RAW_PTR_CAP)
+            if res.requires_unsafe_raw_ptr()
+                && !capabilities
+                    .iter()
+                    .any(|c| c == crate::resource::UNSAFE_RAW_PTR_CAP)
             {
                 return Err(format!(
                     "resource entry '{}' exposes raw pointers and requires the {} capability",

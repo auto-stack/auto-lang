@@ -4482,10 +4482,18 @@ fn av_field_to_cval(
     match (ty, val) {
         (CFieldType::I8, Value::I8(n)) => Ok(CVal::I8(*n)),
         (CFieldType::U8, Value::U8(n)) => Ok(CVal::U8(*n)),
+        (CFieldType::I16, Value::I32(n)) => Ok(CVal::I16(*n as i16)),
+        (CFieldType::U16, Value::U32(n)) => Ok(CVal::U16(*n as u16)),
         (CFieldType::I32, Value::I32(n)) => Ok(CVal::I32(*n)),
         (CFieldType::U32, Value::U32(n)) => Ok(CVal::U32(*n)),
         (CFieldType::I64, Value::I64(n)) => Ok(CVal::I64(*n)),
-        (CFieldType::U64, Value::U64(n)) => Ok(CVal::U64(*n)),
+        (CFieldType::U64 | CFieldType::RawPtr, Value::U64(n)) => Ok(CVal::U64(*n)),
+        (CFieldType::CStr, Value::Str(h)) => {
+            let text = std::str::from_utf8(h.bytes()).map_err(|_| {
+                ExecOutcome::Infra("foreign.utf8: non-UTF8 string in CStr field".into())
+            })?;
+            Ok(CVal::CStr(text.to_string()))
+        }
         (CFieldType::F32, Value::F32(f)) => Ok(CVal::F32(*f)),
         (CFieldType::F64, Value::F64(f)) => Ok(CVal::F64(*f)),
         (CFieldType::Bool, Value::Bool(b)) => Ok(CVal::Bool(*b)),
@@ -4539,6 +4547,7 @@ fn av_pack_typed_slice(
     elem: &ace_foreign_contract::resource::SliceElem,
     role: ace_foreign_contract::resource::ViewRole,
     val: &Value,
+    cstrs: &mut Vec<std::ffi::CString>,
 ) -> Result<(Vec<u8>, usize, usize), ExecOutcome> {
     use ace_foreign_contract::resource::{SliceElem, ViewRole};
     let Value::List(h) = val else {
@@ -4563,6 +4572,8 @@ fn av_pack_typed_slice(
         match (elem, item) {
             (SliceElem::I8, Value::I8(n)) => dst[0] = *n as u8,
             (SliceElem::U8, Value::U8(n)) => dst[0] = *n,
+            (SliceElem::I16, Value::I32(n)) => dst.copy_from_slice(&(*n as i16).to_le_bytes()),
+            (SliceElem::U16, Value::U32(n)) => dst.copy_from_slice(&(*n as u16).to_le_bytes()),
             (SliceElem::I32, Value::I32(n)) => dst.copy_from_slice(&n.to_le_bytes()),
             (SliceElem::U32, Value::U32(n)) => dst.copy_from_slice(&n.to_le_bytes()),
             (SliceElem::I64, Value::I64(n)) => dst.copy_from_slice(&n.to_le_bytes()),
@@ -4573,7 +4584,7 @@ fn av_pack_typed_slice(
             (SliceElem::Char, Value::Char(c)) => dst.copy_from_slice(&(*c as u32).to_le_bytes()),
             (SliceElem::Rec(def), _) => {
                 let cv = av_record_to_cval(def, item)?;
-                crate::foreign_exec::pack_c_struct(def, &cv, dst)
+                crate::foreign_exec::pack_c_struct_with_cstrs(def, &cv, dst, cstrs)
                     .map_err(|r| ExecOutcome::Infra(format!("{}: {}", r.code, r.message)))?;
             }
             (_, other) => {
@@ -4598,6 +4609,8 @@ fn cval_to_av_value(
     match cval {
         CVal::I8(n) => Ok(Value::I8(*n)),
         CVal::U8(n) => Ok(Value::U8(*n)),
+        CVal::I16(n) => Ok(Value::I32(i32::from(*n))),
+        CVal::U16(n) => Ok(Value::U32(u32::from(*n))),
         CVal::I32(n) => Ok(Value::I32(*n)),
         CVal::U32(n) => Ok(Value::U32(*n)),
         CVal::I64(n) => Ok(Value::I64(*n)),
@@ -4606,6 +4619,7 @@ fn cval_to_av_value(
         CVal::F64(f) => Ok(Value::F64(*f)),
         CVal::Bool(b) => Ok(Value::Bool(*b)),
         CVal::Char(c) => Ok(Value::Char(*c)),
+        CVal::CStr(s) => Ok(Value::Str(st.arena.alloc(s.as_bytes()))),
         CVal::Struct(items) => {
             let field_tys: Vec<u32> = match v.mir_type_of(func_idx, mir_ty) {
                 Some(MirType::Record(r) | MirType::RecordView(r)) => {
@@ -6020,6 +6034,7 @@ fn dispatch_with_host<V: ModuleView>(
                             let mut sync_cb_guards: Vec<crate::callback_bridge::SyncLeaseGuard> =
                                 Vec::new();
                             let mut snapshot_mod: Option<std::sync::Arc<MirModule>> = None;
+                            let mut cstr_keepalive: Vec<std::ffi::CString> = Vec::new();
                             let mut held = Vec::with_capacity(args.len());
                             for (param, slot) in sig.params.iter().zip(args.iter()) {
                                 let val = &frame.slots[*slot as usize];
@@ -6255,7 +6270,12 @@ fn dispatch_with_host<V: ModuleView>(
                                         });
                                     }
                                     ResKind::TypedSlice { elem, role } if sig.typed_slices => {
-                                        match av_pack_typed_slice(elem, *role, val) {
+                                        match av_pack_typed_slice(
+                                            elem,
+                                            *role,
+                                            val,
+                                            &mut cstr_keepalive,
+                                        ) {
                                             Ok((bytes, len, elem_size)) => {
                                                 held.push(SlotArg::TypedSlice {
                                                     bytes,

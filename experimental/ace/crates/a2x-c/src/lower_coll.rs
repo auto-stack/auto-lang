@@ -714,13 +714,38 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                     let rec_decl = self.view.record(ri).ok_or_else(|| {
                         A2xReject::new("a2x.internal", "unknown record type index")
                     })?;
-                    let v = self.expr(arg_id)?;
+                    let is_ptr_expr = match &self.f.body.exprs[arg_id.0 as usize].kind {
+                        hir::ExprKind::BorrowView { .. } | hir::ExprKind::BorrowMut { .. } => true,
+                        hir::ExprKind::ReadLocal { local } => matches!(
+                            self.passes.get(&local.0),
+                            Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
+                        ),
+                        _ => false,
+                    };
+                    let rct = c_record_name(&rec_decl.name);
+                    let rvar = self.fresh_temp();
+                    if is_ptr_expr {
+                        let rp = self.coll_rec_ptr_expr(arg_id)?;
+                        self.out.push(format!("const {rct} *{rvar} = {rp};"));
+                    } else {
+                        let rv_val = self.fresh_temp();
+                        let v = self.expr(arg_id)?;
+                        self.out.push(format!("const {rct} {rv_val} = {v};"));
+                        self.out.push(format!("const {rct} *{rvar} = &{rv_val};"));
+                    }
                     let sh = self.fresh_temp();
                     self.out.push(format!("{} {sh} = {{0}};", def.name));
                     for (fi, f) in rec_decl.fields.iter().enumerate() {
-                        if let Some((cname, _)) = def.fields.get(fi) {
+                        if let Some((cname, fty)) = def.fields.get(fi) {
                             let fname = format!("f_{}", sanitize(&f.name));
-                            self.out.push(format!("{sh}.{cname} = ({v}).{fname};"));
+                            emit_a2c_pack_c_field(
+                                &mut self.out,
+                                &mut free_stmts,
+                                fty,
+                                &format!("{sh}.{cname}"),
+                                &format!("{rvar}->{fname}"),
+                                &format!("{sh}_{fi}"),
+                            );
                         }
                     }
                     arguments.push(sh);
@@ -746,9 +771,16 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             let rct = c_record_name(&rec_decl.name);
                             self.out.push(format!("const {rct} *{rvar} = {rp};"));
                             for (fi, f) in rec_decl.fields.iter().enumerate() {
-                                if let Some((cname, _)) = def.fields.get(fi) {
+                                if let Some((cname, fty)) = def.fields.get(fi) {
                                     let fname = format!("f_{}", sanitize(&f.name));
-                                    self.out.push(format!("{sh}.{cname} = {rvar}->{fname};"));
+                                    emit_a2c_pack_c_field(
+                                        &mut self.out,
+                                        &mut free_stmts,
+                                        fty,
+                                        &format!("{sh}.{cname}"),
+                                        &format!("{rvar}->{fname}"),
+                                        &format!("{sh}_{fi}"),
+                                    );
                                 }
                             }
                             arguments.push(format!("&{sh}"));
@@ -760,18 +792,29 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             self.out.push(format!("{rct} *{rvar} = {rp};"));
                             if *role == ViewRole::Mut {
                                 for (fi, f) in rec_decl.fields.iter().enumerate() {
-                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                    if let Some((cname, fty)) = def.fields.get(fi) {
                                         let fname = format!("f_{}", sanitize(&f.name));
-                                        self.out.push(format!("{sh}.{cname} = {rvar}->{fname};"));
+                                        emit_a2c_pack_c_field(
+                                            &mut self.out,
+                                            &mut free_stmts,
+                                            fty,
+                                            &format!("{sh}.{cname}"),
+                                            &format!("{rvar}->{fname}"),
+                                            &format!("{sh}_{fi}"),
+                                        );
                                     }
                                 }
                             }
                             arguments.push(format!("&{sh}"));
                             for (fi, f) in rec_decl.fields.iter().enumerate() {
-                                if let Some((cname, _)) = def.fields.get(fi) {
+                                if let Some((cname, fty)) = def.fields.get(fi) {
                                     let fname = format!("f_{}", sanitize(&f.name));
-                                    commit_stmts
-                                        .push(format!("{rvar}->{fname} = {sh}.{cname};"));
+                                    emit_a2c_unpack_c_field(
+                                        &mut commit_stmts,
+                                        fty,
+                                        &format!("{rvar}->{fname}"),
+                                        &format!("{sh}.{cname}"),
+                                    );
                                 }
                             }
                         }
@@ -814,12 +857,23 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                                 self.out.push(format!(
                                     "for (size_t {idx} = 0; {idx} < {lp_var}->len; {idx}++) {{"
                                 ));
+                                let mut dummy_free = Vec::new();
                                 for (fi, f) in rec_decl.fields.iter().enumerate() {
-                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                    if let Some((cname, fty)) = def.fields.get(fi) {
                                         let fname = format!("f_{}", sanitize(&f.name));
-                                        self.out.push(format!(
-                                            "    {sh}[{idx}].{cname} = {lp_var}->data[{idx}].{fname};"
-                                        ));
+                                        if matches!(fty, ace_foreign_contract::resource::CFieldType::CStr) {
+                                            free_stmts.push(format!(
+                                                "for (size_t _fi_{sh}_{fi} = 0; _fi_{sh}_{fi} < {lp_var}->len; _fi_{sh}_{fi}++) {{ free((void *){sh}[_fi_{sh}_{fi}].{cname}); }}"
+                                            ));
+                                        }
+                                        emit_a2c_pack_c_field(
+                                            &mut self.out,
+                                            &mut dummy_free,
+                                            fty,
+                                            &format!("    {sh}[{idx}].{cname}"),
+                                            &format!("{lp_var}->data[{idx}].{fname}"),
+                                            &format!("{sh}_{fi}"),
+                                        );
                                     }
                                 }
                                 self.out.push("}".into());
@@ -831,11 +885,14 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                                     "for (size_t {widx} = 0; {widx} < {lp_var}->len; {widx}++) {{"
                                 ));
                                 for (fi, f) in rec_decl.fields.iter().enumerate() {
-                                    if let Some((cname, _)) = def.fields.get(fi) {
+                                    if let Some((cname, fty)) = def.fields.get(fi) {
                                         let fname = format!("f_{}", sanitize(&f.name));
-                                        commit_stmts.push(format!(
-                                            "    {lp_var}->data[{widx}].{fname} = {sh}[{widx}].{cname};"
-                                        ));
+                                        emit_a2c_unpack_c_field(
+                                            &mut commit_stmts,
+                                            fty,
+                                            &format!("    {lp_var}->data[{widx}].{fname}"),
+                                            &format!("{sh}[{widx}].{cname}"),
+                                        );
                                     }
                                 }
                                 commit_stmts.push("}".into());
@@ -844,7 +901,12 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             arguments.push(format!("(uint64_t)({lp_var}->len)"));
                         }
                         _ => {
-                            if !is_mut && !matches!(elem, SliceElem::Bool) {
+                            if !is_mut
+                                && !matches!(
+                                    elem,
+                                    SliceElem::Bool | SliceElem::I16 | SliceElem::U16
+                                )
+                            {
                                 arguments.push(format!(
                                     "({qual}{c_elem_ty} *)({lp_var}->data)"
                                 ));
@@ -971,9 +1033,14 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
             })?;
             out.push(format!("{rty_c} {dst_var} = {{0}};"));
             for (fi, f) in rec_decl.fields.iter().enumerate() {
-                if let Some((cname, _)) = def.fields.get(fi) {
+                if let Some((cname, fty)) = def.fields.get(fi) {
                     let fname = format!("f_{}", sanitize(&f.name));
-                    out.push(format!("{dst_var}.{fname} = {c_src}.{cname};"));
+                    emit_a2c_unpack_c_field(
+                        out,
+                        fty,
+                        &format!("{dst_var}.{fname}"),
+                        &format!("{c_src}.{cname}"),
+                    );
                 }
             }
             Ok(())
@@ -2459,6 +2526,53 @@ fn c_str_lit(value: &str) -> String {
 
 fn is_lit(body: &hir::Body, id: hir::ExprId) -> bool {
     matches!(body.exprs[id.0 as usize].kind, hir::ExprKind::StrLit { .. })
+}
+
+fn emit_a2c_pack_c_field(
+    out: &mut Vec<String>,
+    free_stmts: &mut Vec<String>,
+    ft: &ace_foreign_contract::resource::CFieldType,
+    dst_lval: &str,
+    src_rval: &str,
+    tag: &str,
+) {
+    use ace_foreign_contract::resource::CFieldType;
+    match ft {
+        CFieldType::I16 => out.push(format!("{dst_lval} = (int16_t)({src_rval});")),
+        CFieldType::U16 => out.push(format!("{dst_lval} = (uint16_t)({src_rval});")),
+        CFieldType::RawPtr => out.push(format!("{dst_lval} = (void *)(uintptr_t)({src_rval});")),
+        CFieldType::CStr => {
+            let sv = format!("_a2c_s_{tag}");
+            let cv = format!("_a2c_c_{tag}");
+            out.push(format!("char *{cv} = NULL;"));
+            out.push(format!(
+                "{{ a2x_str {sv} = {src_rval}; {cv} = (char *)malloc({sv}.len + 1); if (!{cv}) ace_foreign_fail(-2147483645); if ({sv}.len > 0 && {sv}.data) memcpy({cv}, {sv}.data, {sv}.len); {cv}[{sv}.len] = '\\0'; }}"
+            ));
+            out.push(format!("{dst_lval} = {cv};"));
+            free_stmts.push(format!("if ({cv}) free({cv});"));
+        }
+        _ => out.push(format!("{dst_lval} = {src_rval};")),
+    }
+}
+
+fn emit_a2c_unpack_c_field(
+    out: &mut Vec<String>,
+    ft: &ace_foreign_contract::resource::CFieldType,
+    dst_lval: &str,
+    src_rval: &str,
+) {
+    use ace_foreign_contract::resource::CFieldType;
+    match ft {
+        CFieldType::I16 => out.push(format!("{dst_lval} = (int32_t)({src_rval});")),
+        CFieldType::U16 => out.push(format!("{dst_lval} = (uint32_t)({src_rval});")),
+        CFieldType::RawPtr => {
+            out.push(format!("{dst_lval} = (uint64_t)(uintptr_t)({src_rval});"))
+        }
+        CFieldType::CStr => out.push(format!(
+            "{{ const char *_acp = {src_rval}; if (a2x_str_from_lit((const uint8_t *)(_acp ? _acp : \"\"), _acp ? strlen(_acp) : 0, &({dst_lval})) != A2X_TRAP_NONE) ace_foreign_fail(-2147483645); }}"
+        )),
+        _ => out.push(format!("{dst_lval} = {src_rval};")),
+    }
 }
 
 #[cfg(test)]

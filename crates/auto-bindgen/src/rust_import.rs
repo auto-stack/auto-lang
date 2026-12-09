@@ -62,6 +62,16 @@ pub struct RustProviderManifest {
     pub handles: Vec<OpaqueHandleDef>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RustImplCall {
+    pub type_name: String,
+    pub method_name: String,
+    #[serde(default)]
+    pub box_return: bool,
+    #[serde(default)]
+    pub unbox_self: bool,
+}
+
 /// One imported provider function.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RustFnEntry {
@@ -92,6 +102,8 @@ pub struct RustFnEntry {
     pub structured_error: Option<StructuredReturn>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub async_completion: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impl_call: Option<RustImplCall>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +173,8 @@ pub const FRAME_FORMATS: [&str; 3] = [FRAME_FORMAT, FRAME_FORMAT_V2, FRAME_FORMA
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WideScalarKind {
     Bool,
+    I16,
+    U16,
     U32,
     I64,
     U64,
@@ -173,7 +187,8 @@ impl WideScalarKind {
     fn c_ty(self) -> &'static str {
         match self {
             WideScalarKind::Bool => "u8",
-            WideScalarKind::U32 | WideScalarKind::Char => "u32",
+            WideScalarKind::I16 => "i32",
+            WideScalarKind::U16 | WideScalarKind::U32 | WideScalarKind::Char => "u32",
             WideScalarKind::I64 => "i64",
             WideScalarKind::U64 => "u64",
             WideScalarKind::F32 => "f32",
@@ -184,7 +199,7 @@ impl WideScalarKind {
     fn zero_expr(self) -> &'static str {
         match self {
             WideScalarKind::Bool => "0",
-            WideScalarKind::U32 | WideScalarKind::Char => "0",
+            WideScalarKind::I16 | WideScalarKind::U16 | WideScalarKind::U32 | WideScalarKind::Char => "0",
             WideScalarKind::I64 | WideScalarKind::U64 => "0",
             WideScalarKind::F32 | WideScalarKind::F64 => "0.0",
         }
@@ -193,7 +208,8 @@ impl WideScalarKind {
     fn to_c_expr(self, val: &str) -> String {
         match self {
             WideScalarKind::Bool => format!("{val} as u8"),
-            WideScalarKind::Char => format!("{val} as u32"),
+            WideScalarKind::I16 => format!("{val} as i32"),
+            WideScalarKind::U16 | WideScalarKind::Char => format!("{val} as u32"),
             _ => val.to_string(),
         }
     }
@@ -201,7 +217,8 @@ impl WideScalarKind {
     fn to_res_out(self) -> ResOut {
         match self {
             WideScalarKind::Bool => ResOut::Bool,
-            WideScalarKind::U32 => ResOut::U32,
+            WideScalarKind::I16 => ResOut::I32,
+            WideScalarKind::U16 | WideScalarKind::U32 => ResOut::U32,
             WideScalarKind::I64 => ResOut::I64,
             WideScalarKind::U64 => ResOut::U64,
             WideScalarKind::F32 => ResOut::F32,
@@ -217,6 +234,8 @@ pub enum RustParam {
     ViewUtf8,
     ViewBytes,
     OutBytes,
+    I16,
+    U16,
     I32,
     U32,
     I64,
@@ -270,6 +289,8 @@ pub enum RustParam {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RustFnForm {
     /// `(...) -> i32`.
+    PureI16,
+    PureU16,
     PureI32,
     /// `(...) -> bool` (physical 0/1 byte lane).
     PureBool,
@@ -372,9 +393,21 @@ fn parse_rust_cfield_ty(
             len,
         });
     }
+    let compact_ptr: String = ty.chars().filter(|c| !c.is_whitespace()).collect();
+    if matches!(
+        compact_ptr.as_str(),
+        "*constc_char" | "*conststd::ffi::c_char" | "*conststd::os::raw::c_char"
+    ) {
+        return Some(CFieldType::CStr);
+    }
+    if compact_ptr.starts_with("*const") || compact_ptr.starts_with("*mut") {
+        return Some(CFieldType::RawPtr);
+    }
     match ty.as_str() {
         "i8" => Some(CFieldType::I8),
         "u8" => Some(CFieldType::U8),
+        "i16" => Some(CFieldType::I16),
+        "u16" => Some(CFieldType::U16),
         "i32" => Some(CFieldType::I32),
         "u32" => Some(CFieldType::U32),
         "i64" => Some(CFieldType::I64),
@@ -1128,6 +1161,7 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
             completion,
             structured_error,
             async_completion: a.async_completion,
+            impl_call: None,
         });
     }
     validate_owned_entries(&functions)?;
@@ -1567,6 +1601,8 @@ fn slice_elem_from_rust_ty(
     match s {
         "i8" => Some(SliceElem::I8),
         "u8" => Some(SliceElem::U8),
+        "i16" => Some(SliceElem::I16),
+        "u16" => Some(SliceElem::U16),
         "i32" => Some(SliceElem::I32),
         "u32" => Some(SliceElem::U32),
         "i64" => Some(SliceElem::I64),
@@ -2431,6 +2467,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     | RustParam::TypedHandle { .. }
                     | RustParam::TypedSlice { .. }
                     | RustParam::RawPtr { .. }
+                    | RustParam::I16
+                    | RustParam::U16
                     | RustParam::U32
                     | RustParam::I64
                     | RustParam::U64
@@ -2467,6 +2505,14 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         args_rust.push_str(&format!(
                             "if cap{i} == 0 || dst{i}.is_null() {{ &mut [] }} else {{ unsafe {{ std::slice::from_raw_parts_mut(dst{i}, cap{i} as usize) }} }}"
                         ));
+                    }
+                    RustParam::I16 => {
+                        params_c.push_str(&format!("p{i}: i32"));
+                        args_rust.push_str(&format!("p{i} as i16"));
+                    }
+                    RustParam::U16 => {
+                        params_c.push_str(&format!("p{i}: u32"));
+                        args_rust.push_str(&format!("p{i} as u16"));
                     }
                     RustParam::I32 => {
                         params_c.push_str(&format!("p{i}: i32"));
@@ -2526,8 +2572,15 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         let hname = &def.name;
                         params_c.push_str(&format!("p{i}: i64"));
                         if *consume {
+                            let unbox = if i == 0
+                                && f.impl_call.as_ref().is_some_and(|ic| ic.unbox_self)
+                            {
+                                "*"
+                            } else {
+                                ""
+                            };
                             args_rust.push_str(&format!(
-                                "{{ assert_ne!(p{i}, 0, \"null consumed handle\"); unsafe {{ Box::from_raw(p{i} as *mut {hname}) }} }}"
+                                "{{ assert_ne!(p{i}, 0, \"null consumed handle\"); {unbox}unsafe {{ Box::from_raw(p{i} as *mut {hname}) }} }}"
                             ));
                         } else if *is_mut {
                             args_rust.push_str(&format!(
@@ -2584,6 +2637,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         let rust_elem = match elem {
                             SliceElem::I8 => "i8",
                             SliceElem::U8 => "u8",
+                            SliceElem::I16 => "i16",
+                            SliceElem::U16 => "u16",
                             SliceElem::I32 => "i32",
                             SliceElem::U32 => "u32",
                             SliceElem::I64 => "i64",
@@ -2610,6 +2665,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         let rust_elem = match elem {
                             SliceElem::I8 => "i8",
                             SliceElem::U8 => "u8",
+                            SliceElem::I16 => "i16",
+                            SliceElem::U16 => "u16",
                             SliceElem::I32 => "i32",
                             SliceElem::U32 => "u32",
                             SliceElem::I64 => "i64",
@@ -2654,6 +2711,11 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
             }
             _ => 0,
         };
+        let callee = match &f.impl_call {
+            Some(ic) => format!("{}::{}", ic.type_name, ic.method_name),
+            None => f.rust_name.clone(),
+        };
+        let box_return = f.impl_call.as_ref().is_some_and(|ic| ic.box_return);
         let needs_unwind_safe = f.params.iter().any(|p| {
             matches!(
                 p,
@@ -2675,19 +2737,28 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
         };
         match &f.form {
             RustFnForm::PureI32 => {
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i32 {{\n    match {call} {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
                     export = f.export,
                 ));
             }
-            RustFnForm::PureU32
+            RustFnForm::PureI16 => {
+                let call = catch_wrap(&format!("{callee}({args_rust}) as i32"));
+                out.push_str(&format!(
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i32 {{\n    match {call} {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
+                    export = f.export,
+                ));
+            }
+            RustFnForm::PureU16
+            | RustFnForm::PureU32
             | RustFnForm::PureI64
             | RustFnForm::PureU64
             | RustFnForm::PureF32
             | RustFnForm::PureF64
             | RustFnForm::PureChar => {
                 let kind = match &f.form {
+                    RustFnForm::PureU16 => WideScalarKind::U16,
                     RustFnForm::PureU32 => WideScalarKind::U32,
                     RustFnForm::PureI64 => WideScalarKind::I64,
                     RustFnForm::PureU64 => WideScalarKind::U64,
@@ -2699,14 +2770,14 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 let c_ty = kind.c_ty();
                 let zero = kind.zero_expr();
                 let ret_expr = kind.to_c_expr("v");
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {c_ty} {{\n    match {call} {{\n        Ok(v) => {ret_expr},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {zero} }}\n    }}\n}}\n\n",
                     export = f.export,
                 ));
             }
             RustFnForm::PureVoid => {
-                let call = catch_wrap(&format!("{name}({args_rust});", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust});"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) {{\n    match {call} {{\n        Ok(()) => {{}}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2715,21 +2786,24 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
             RustFnForm::PureStruct { def } => {
                 let sname = &def.name;
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {sname} {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); unsafe {{ std::mem::MaybeUninit::<{sname}>::zeroed().assume_init() }} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {sname} {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {callee}({args_rust}) }})) {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); unsafe {{ std::mem::MaybeUninit::<{sname}>::zeroed().assume_init() }} }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::PureEnum { def } => {
                 let raw_ty = if def.unsigned { "u32" } else { "i32" };
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {raw_ty} {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n        Ok(v) => v as {raw_ty},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> {raw_ty} {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {callee}({args_rust}) }})) {{\n        Ok(v) => v as {raw_ty},\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::PureTypedHandle { .. } => {
-                let call = catch_wrap(&format!("Box::into_raw({name}({args_rust})) as i64", name = f.rust_name));
+                let ret_handle = if box_return {
+                    format!("Box::into_raw(Box::new({callee}({args_rust}))) as i64")
+                } else {
+                    format!("Box::into_raw({callee}({args_rust})) as i64")
+                };
+                let call = catch_wrap(&ret_handle);
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i64 {{\n    match {call} {{\n        Ok(v) => v,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2741,13 +2815,17 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     ", out: *mut i64".to_string()
                 };
+                let box_v = if box_return { "Box::new(v)" } else { "v" };
                 let ok_arms = if *is_result {
-                    "        Ok(Ok(v)) => { let raw = Box::into_raw(v) as i64; if !out.is_null() { unsafe { *out = raw; } } 0 }\n        Ok(Err(e)) => { if !out.is_null() { unsafe { *out = 0; } } if e == 0 { -1 } else { e } }"
+                    format!(
+                        "        Ok(Ok(v)) => {{ let raw = Box::into_raw({box_v}) as i64; if !out.is_null() {{ unsafe {{ *out = raw; }} }} 0 }}\n        Ok(Err(e)) => {{ if !out.is_null() {{ unsafe {{ *out = 0; }} }} if e == 0 {{ -1 }} else {{ e }} }}"
+                    )
                 } else {
-                    "        Ok(Some(v)) => { let raw = Box::into_raw(v) as i64; if !out.is_null() { unsafe { *out = raw; } } 0 }\n        Ok(None) => { if !out.is_null() { unsafe { *out = 0; } } __NONE_CODE }"
+                    format!(
+                        "        Ok(Some(v)) => {{ let raw = Box::into_raw({box_v}) as i64; if !out.is_null() {{ unsafe {{ *out = raw; }} }} 0 }}\n        Ok(None) => {{ if !out.is_null() {{ unsafe {{ *out = 0; }} }} {none_code} }}"
+                    )
                 };
-                let ok_arms = ok_arms.replace("__NONE_CODE", &none_code.to_string());
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = 0; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2759,7 +2837,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     format!("        Ok(Some(())) => 0,\n        Ok(None) => {none_code},")
                 };
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2779,9 +2857,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 };
                 let ok_arms = ok_arms.replace("__NONE_CODE", &none_code.to_string());
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {callee}({args_rust}) }})) {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::FallibleEnum { def, is_result, .. } => {
@@ -2801,9 +2878,8 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     )
                 };
                 out.push_str(&format!(
-                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {name}({args_rust}) }})) {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
+                    "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{ {callee}({args_rust}) }})) {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
-                    name = f.rust_name,
                 ));
             }
             RustFnForm::FallibleI32 { is_result, .. } => {
@@ -2817,7 +2893,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     format!("        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = v; }} }} 0 }}\n        Ok(None) => {none_code},")
                 };
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2836,14 +2912,14 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     format!("        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = {write_expr}; }} }} 0 }}\n        Ok(None) => {none_code},")
                 };
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
                 ));
             }
             RustFnForm::PureBool => {
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}) -> u8 {{\n    match {call} {{\n        Ok(v) => v as u8,\n        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); 0 }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2860,7 +2936,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 } else {
                     "v"
                 };
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) {{\n    match {call} {{\n        Ok(v) => if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -2887,7 +2963,7 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                         "        Ok(Some(v)) => {{ if !out.is_null() {{ unsafe {{ *out = __ace_rust_vec_to_owned_buf({convert}); }} }} 0 }}\n        Ok(None) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} {none_code} }}"
                     )
                 };
-                let call = catch_wrap(&format!("{name}({args_rust})", name = f.rust_name));
+                let call = catch_wrap(&format!("{callee}({args_rust})"));
                 out.push_str(&format!(
                     "#[no_mangle]\npub extern \"C\" fn {export}({params_c}{out_param}) -> i32 {{\n    match {call} {{\n{ok_arms}\n        Err(_) => {{ if !out.is_null() {{ unsafe {{ *out = AceOwnedBuf {{ ptr: std::ptr::null_mut(), len: 0, cap: 0, drop: None }}; }} }} __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); {none_code} }}\n    }}\n}}\n\n",
                     export = f.export,
@@ -3044,6 +3120,7 @@ fn emit_frame_fn(out: &mut String, f: &RustFnEntry) {
             name = f.rust_name,
         )),
         RustFnForm::FallibleWide { .. }
+        | RustFnForm::PureU16
         | RustFnForm::PureU32
         | RustFnForm::PureI64
         | RustFnForm::PureU64
@@ -3062,6 +3139,9 @@ fn emit_frame_fn(out: &mut String, f: &RustFnEntry) {
         | RustFnForm::FallibleEnum { .. }
         | RustFnForm::FallibleTypedHandle { .. }
         | RustFnForm::FallibleVoid { .. } => {
+            unreachable!("frame fn stays within legacy i32/bool forms")
+        }
+        RustFnForm::PureI16 => {
             unreachable!("frame fn stays within legacy i32/bool forms")
         }
     }
@@ -3131,8 +3211,8 @@ pub fn to_manual_manifest_for_target(
                 RustParam::ViewUtf8 | RustParam::FrameCall => ResKind::ViewText,
                 RustParam::ViewBytes => ResKind::ViewBytes,
                 RustParam::OutBytes => ResKind::OutBytes,
-                RustParam::I32 => ResKind::I32,
-                RustParam::U32 => ResKind::U32,
+                RustParam::I16 | RustParam::I32 => ResKind::I32,
+                RustParam::U16 | RustParam::U32 => ResKind::U32,
                 RustParam::I64 => ResKind::I64,
                 RustParam::U64 => ResKind::U64,
                 RustParam::F32 => ResKind::F32,
@@ -3166,7 +3246,7 @@ pub fn to_manual_manifest_for_target(
             })
             .collect();
         let (form, error_model, resource, effect) = match &f.form {
-            RustFnForm::PureI32 => (
+            RustFnForm::PureI16 | RustFnForm::PureI32 => (
                 FnForm::Pure {
                     params: vec![],
                     ret: LaneKind::I32,
@@ -3184,7 +3264,8 @@ pub fn to_manual_manifest_for_target(
                 ResourceForm::Pure { ret: ResOut::Bool },
                 format!("pure:{}", f.export),
             ),
-            RustFnForm::PureU32
+            RustFnForm::PureU16
+            | RustFnForm::PureU32
             | RustFnForm::PureI64
             | RustFnForm::PureU64
             | RustFnForm::PureF32
@@ -3192,7 +3273,7 @@ pub fn to_manual_manifest_for_target(
             | RustFnForm::PureChar
             | RustFnForm::PureVoid => {
                 let res_ret = match &f.form {
-                    RustFnForm::PureU32 => ResOut::U32,
+                    RustFnForm::PureU16 | RustFnForm::PureU32 => ResOut::U32,
                     RustFnForm::PureI64 => ResOut::I64,
                     RustFnForm::PureU64 => ResOut::U64,
                     RustFnForm::PureF32 => ResOut::F32,
@@ -3460,7 +3541,8 @@ pub fn to_manual_manifest_for_target(
         ) || lanes.iter().any(|k| matches!(k, ResKind::ViewBytes));
         let wide_scalars = !matches!(
             f.form,
-            RustFnForm::PureI32
+            RustFnForm::PureI16
+                | RustFnForm::PureI32
                 | RustFnForm::PureBool
                 | RustFnForm::FallibleI32 { .. }
                 | RustFnForm::PureOwnedStr
@@ -3578,7 +3660,7 @@ pub fn to_manual_manifest_for_target(
     let any_raw_ptr = functions.iter().any(|f| {
         f.resource
             .as_ref()
-            .is_some_and(|r| r.params.iter().any(|p| matches!(p, ResKind::RawPtr { .. })))
+            .is_some_and(|r| r.requires_unsafe_raw_ptr())
     });
     let any_async = functions
         .iter()
