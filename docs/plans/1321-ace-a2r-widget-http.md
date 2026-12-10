@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1321
-status: execution_done
+status: executing
 plan_revision: 1
 feature_name: ace-a2r-widget-http
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-ui-runtime]
-current_step: 3
+current_step: 0
 total_steps: 3
 ---
 
@@ -52,15 +52,15 @@ Windows 定向编译及回归测试。用带受检 AV 后端的页面夹具检�
 
 ## 7. 验收标准
 
-- AC-01（work，已通过）真实受检包生成可加载的 Rust 模块，GET 返回动态值，POST 返回文本，缺少后端时返回具名错误。
-- AC-02（work，已通过）真实桌面窗口点击经 Rust 模块执行 GET 和 POST，merged 和 split 均将 `项目🐦!` 发布到受检视图。进程内测试计量成功链共发出两次 HTTP 请求。
-- AC-03（work，已记录）auto-edit 真实入口编译越过 `get-json`，停在动态值到 `list` 的 Rust 降阶，未创建窗口。
+- AC-01（work，旧候选已通过，当前候选待验）真实受检包生成可加载的 Rust 模块，GET 返回动态值，POST 返回文本，缺少后端时返回具名错误。
+- AC-02（work，旧候选已通过，当前候选待验）真实桌面窗口点击经 Rust 模块执行 GET 和 POST，merged 和 split 均将 `项目🐦!` 发布到受检视图。进程内测试计量成功链共发出两次 HTTP 请求。
+- AC-03（work，旧候选已记录，当前候选待复验）auto-edit 真实入口编译越过 `get-json`，停在动态值到 `list` 的 Rust 降阶，未创建窗口。
 
 ## 8. 执行步骤
 
-- [x] T-01（work）在 auto-lang 的 `crates/core/src/source/age_package.rs` 和 `crates/a2x-rust` 接入受检 HTTP JSON 所需的校验事实、Rust 降阶和模块 ABI，验证 AC-01。
-- [x] T-02（work，依赖 T-01）在 auto-ui 的 `ace_a2r_guest.rs`、`ace_node_desktop.rs` 和包桥接中接入现有 provider，检查实际按钮派发并验证 AC-02。
-- [x] T-03（work，依赖 T-02）用改版工具实跑 auto-edit 并记录 AC-03。
+- [ ] T-01（work）在 auto-lang 的 `crates/core/src/source/age_package.rs` 和 `crates/a2x-rust` 接入受检 HTTP JSON 所需的校验事实、Rust 降阶和模块 ABI，验证 AC-01。
+- [ ] T-02（work，依赖 T-01）在 auto-ui 的 `ace_a2r_guest.rs`、`ace_node_desktop.rs` 和包桥接中接入现有 provider，检查实际按钮派发并验证 AC-02。
+- [ ] T-03（work，依赖 T-02）用改版工具实跑 auto-edit 并记录 AC-03。
 
 工作树组为 `C:/Users/zhaop/.codex/worktrees/lang-1321`，分支为 auto-lang `plan-1321-dev` 和 auto-ui `codex/plan-1321-ace-a2r-http`。auto-down 和 auto-web 用同组固定版本。
 
@@ -75,6 +75,18 @@ work 阶段完成，`plan_revision: 1`。auto-lang `e697b29fbe`，auto-ui `ef861
 
 上述日志和真实窗口证据位于 `D:/autostack/plan-artifacts/plan-1321`。固定组详细结果也位于语言工作树的 `target/test-groups/run-ge8pd_xa/results.json`。
 
+### 2026-12-10 独立复审交接
+
+`stage: review`，`review_scope: final`，`outcome: needs_fix`，绑定原 r1 合同、AutoLang `ec0572fcf5` / `e697b29fbe`、AutoUI `fcd93e1c`。此次审查独立于原实施会话。删码后主线已有不同的 HTTP ABI；待复验面为 AC-01/02/03。禁止把旧冻结工具的通过记录用作当前联合候选证据。[正式复审记录](../reviews/1321-a2r-widget-http-baseline-review.md)
+
+恢复工作使用原工作树组，基于删码后主线复用 `a2r.http.bind.v1`，仅移植缺失的受检按钮派发与状态回写。每日用例检查当前帧根操作与负控，由独立的工具准备与窗口运行保留 GET/POST 的真实端到端断言。依次补 AutoUI 定向验证、merged/split 和 AutoEdit 实跑、受影响固定组及最终复审。
+
+`stage: work` 部分复验。当前候选只沿用主线 `a2r.http.bind.v1` 编译器与共享 provider。AutoUI 复用 checked package 的 HTTP 能力判定、根 action 的当前帧和目标核验、Rust handler 结果的 scalar 投影。日常用例不调用 `load_package` 的隐式构建。
+
+- `cargo test --locked --offline -j 3 -p auto-ui-runtime --features ace-bridge --lib checked_http_root_action_rejects_stale_or_unknown_targets -- --test-threads=1`，1/1，通过根动作正例与过期/未知点击反例。编译报告 2m28s，运行 0.20s，总墙钟 149.584s，机器占用等候 16.573s。发现/清理未单独计时。旧依赖警告单记。
+- 同一 AutoUI 测试二进制执行 `ui::ace_state_bridge::plan1134_ --test-threads=1`，5/5，含缺后端具名拒绝、split/merged provider 与结构化请求。复用前一构建，执行 0.08s，总墙钟 0.230s，发现/清理未分测。
+- 此次依赖固定在 auto-down `6cdc2630`、auto-web `60ff12fb`。AutoUI 工具构建及两种拓扑的 Rust 点击实跑待验。
+
 ## 10. 待澄清事项
 
-当前无。以实际运行诊断记录 HTTP 切片以外的启动阻塞。
+合入前须完成复审记录提出的当前主线行为复验。以实际 AutoEdit 诊断记录 HTTP 切片以外的启动阻塞。
