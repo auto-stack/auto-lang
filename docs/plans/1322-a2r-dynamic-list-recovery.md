@@ -92,6 +92,8 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 - T-02 同一新工具实跑 `auto-edit@b46d850` 的真实 merged 入口，98.287s / rc=1，首错 `intrinsic auto.widget.console.clear.v1 is outside the compute surface`，已越过列表恢复和列表装箱。当前 `AC-02` 已实测，console 宿主归 PLAN-1323。
 - `stage: work` · `outcome: execution_done`。r2 实现 `a710dbc8fe`、`2bc9ad60ad`，新增借用断言及定向证据 `e8ef67932d`。工作步骤 2/2。完整 Windows `cargo t ace-a2x`、独立最终复审和合并待执行，且跨仓候选身份须同时满足本记录。
 
+- `stage: review` · 当前只完成定向与代码审查。`cargo t ace-a2x --select-only` 核对选中六个固定包和 Windows 排除条件。选择结果无执行项，完整组需等机器上正在运行的 AutoEdit 大型 Rust 模块构建释放。见 [复审记录](../reviews/1322-a2r-dynamic-list-recovery-review.md)。
+
 ## 10. 待澄清事项
 
 当前无。HTTP 或列表转换之外的新缺口根据真实启动诊断记录。
