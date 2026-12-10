@@ -1,41 +1,80 @@
 ---
 plan_id: PLAN-1321
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: execution_done
+plan_revision: 1
 feature_name: ace-a2r-widget-http
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-10
-
-# /auto-plan:review 结束时填写：
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
-total_steps: 0
+touched_goals: []
+affects: [ace-a2x, auto-ui-runtime]
+current_step: 3
+total_steps: 3
 ---
 
-# [PLAN-1321] ace-a2r-widget-http
+# [PLAN-1321] ACE/A2R 桌面 HTTP JSON
 
-## 变更摘要
+## 0. 变更摘要
 
-## 目标
+实现 auto-edit Design 005 Wave 2 的 HTTP 切片。用户在本会话明确授权实现并实测。
 
-## 架构方案
+## 1. 目标
 
-## 需求分析与背景调查
-（从 docs/specs/overview.md 与相关 module spec 取材）
+让受检桌面包的 Rust 前端执行 GET JSON 和 POST JSON，通过 AutoUI 现有 ACE/AV 后端完成请求。用 auto-edit 真实启动入口测到首个阻塞或可用界面。
 
-## 详细设计
+## 2. 架构方案
 
-## 测试设计
+受检 AGE 包 → A2X 语义与 Rust 降阶 → 生成模块的 C ABI → AutoUI HTTP provider → merged 会话或 split 回环代理。HTTP 能力继续从受检包事实获得。
 
-## 验收标准
+## 3. 技术栈
 
-## 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+Rust、ACE HIR、Windows 桌面运行时。对应仓库基线为 auto-lang 0f5dacd52f、auto-ui edc21f24、auto-edit b46d850。
 
-## 复审记录
+## 4. 需求分析与背景调查
 
-## 待澄清事项
+源约定见 auto-edit `docs/designs/005-ace-a2r-rs-route.md` §4.2。现有 A2R 包编译在 `auto.http.get-json.v1` 报 `a2x.unsupported-expr`。auto-ui `1b78559c` 已实现受检 AV 后端。PLAN-169 的 RenderQueue 和在途 Clipboard 改动在本切片之外。
+
+## 5. 详细设计
+
+GET 将 JSON 响应转换为动态值。POST 透传 JSON 文本并返回响应文本，服务请求每次调用执行一次。包入口仅授予受检 HTTP/JSON 能力。通用 compute 和旧模块入口保持既有调用约定。
+
+受检包通过版本化模块导出绑定宿主。桌面根控件的普通激活事件进入 Rust 处理器，经受检视图投影已修改的标量字段。HTTP 由共享 provider 的工作线程执行，Rust 处理器同步等待结果，沿用受检 HTTP 超时。JSON 值以有界版本化载荷跨模块，编译器生成的 POST 客户端可复用其中的解析和序列化。
+
+### 规范增量
+
+- SD-01 对应 auto-edit `docs/designs/005-ace-a2r-rs-route.md` §4.2。ACE/A2R 桌面包从拒绝 HTTP JSON 变为经受检宿主执行 GET 和 POST JSON。验证见 AC-01 和 AC-02。设计进度在评审时据证据回填。
+
+## 6. 测试设计
+
+Windows 定向编译及回归测试。用带受检 AV 后端的页面夹具检查 GET 的 JSON 字段、POST 请求体和返回值、请求次数、merged / split 路由和错误。单独执行 auto-edit A2R 真实启动。保留标准输出和错误输出。
+
+## 7. 验收标准
+
+- AC-01（work，已通过）真实受检包生成可加载的 Rust 模块，GET 返回动态值，POST 返回文本，缺少后端时返回具名错误。
+- AC-02（work，已通过）真实桌面窗口点击经 Rust 模块执行 GET 和 POST，merged 和 split 均将 `项目🐦!` 发布到受检视图。进程内测试计量成功链共发出两次 HTTP 请求。
+- AC-03（work，已记录）auto-edit 真实入口编译越过 `get-json`，停在动态值到 `list` 的 Rust 降阶，未创建窗口。
+
+## 8. 执行步骤
+
+- [x] T-01（work）在 auto-lang 的 `crates/core/src/source/age_package.rs` 和 `crates/a2x-rust` 接入受检 HTTP JSON 所需的校验事实、Rust 降阶和模块 ABI，验证 AC-01。
+- [x] T-02（work，依赖 T-01）在 auto-ui 的 `ace_a2r_guest.rs`、`ace_node_desktop.rs` 和包桥接中接入现有 provider，检查实际按钮派发并验证 AC-02。
+- [x] T-03（work，依赖 T-02）用改版工具实跑 auto-edit 并记录 AC-03。
+
+工作树组为 `C:/Users/zhaop/.codex/worktrees/lang-1321`，分支为 auto-lang `plan-1321-dev` 和 auto-ui `codex/plan-1321-ace-a2r-http`。auto-down 和 auto-web 用同组固定版本。
+
+## 9. 复审记录
+
+work 阶段完成，`plan_revision: 1`。auto-lang `e697b29fbe`，auto-ui `ef8618d7` 和 `fcd93e1c`。依赖 checkout 为 auto-down `72e5eca`、auto-web `589326f`。真实应用为 auto-edit `b46d850`，启动时使用独立 profile 和模块缓存。独立复审与合并待办。
+
+- AC-01 使用 `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_a2r_guest::tests`，7 项通过，0.47 秒。缺失后端具名失败，同一实例随后成功完成 GET、POST 与 UTF-8 响应解析，实际进程内请求计数为 2。证据为 `test-a2r-guest-reviewed.log`。
+- AC-02 使用同一工具的 `--internal-vm-exec-ace`、`AUTO_UI_ENGINE=a2r` 和 `AUTO_UI_SCRIPT=2:click:0:0`。merged 为进程内，split 为回环，均录得 `guest_dispatches=1`、`frames_rendered=21` 和 `out="项目🐦!"`。负控 `probe-merged-final/evidence.json` 在修补按钮入口前记录到相同状态与 `guest_dispatches=0`。最终记录为 `proved-merged/evidence.json` 和 `proved-split/evidence.json`。按钮派发回归 `a2r_http_package_click_dispatches_to_rust_and_projects_state` 通过，0.89 秒。共享 provider 回归 5 项通过，0.02 秒。
+- AC-03 使用同一真实桌面入口和 `AUTO_UI_BACK_TOPOLOGY=merged`。最终诊断 `a2x.unsupported-op`，内容为 `dyn recover to list`，指向 `crates/a2x-rust/src/lower_coll.rs` 的动态值转换。诊断见 `auto-edit-a2r-verified/stderr.txt`。
+- Windows 固定组 `cargo t ace-a2x` 在编译器提交上运行，659 通过、1 失败、15 跳过。唯一失败是 A2PY 平台原语计数断言，期望 172、实际 180。在仅登记计划的主检出 `a4f84bb2c3` 单独重跑得到同样失败。测试执行 72.385 秒。证据为 `test-ace-a2x-committed.log` 和 `test-python-baseline.log`。
+
+上述日志和真实窗口证据位于 `D:/autostack/plan-artifacts/plan-1321`。固定组详细结果也位于语言工作树的 `target/test-groups/run-ge8pd_xa/results.json`。
+
+## 10. 待澄清事项
+
+当前无。以实际运行诊断记录 HTTP 切片以外的启动阻塞。
