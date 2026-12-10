@@ -71,6 +71,14 @@ total_steps: 3
 
 2026-12-10 · `stage: new | plan_id: auto-lang/PLAN-1328 | plan_revision: 1 | status: drafting`。与功能修复 [PLAN-1327](1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 解耦单列，避免性能优化改动与功能修复互相阻塞复审。
 
+2026-12-11 · 用户确认冷编译超时由本计划跟进。PLAN-1327 的固定候选（AutoLang `8023082a24`、AutoUI `06567f76`）在同一全量审计中复现以下数据。T-01 对三例统计字节与清理调用构成，T-03 用同 pin 复测超时及首帧，并保留原计划的控制应用。
+
+| 应用 | 生成 Rust 字节 | 进程耗时 | 结果 |
+|---|---:|---:|---|
+| Launcher | 63,453,247 | 240.416 秒 | 达到启动预算 |
+| Jade Edit | 53,907,050 | 240.220 秒 | 达到启动预算 |
+| File Manager | 79,793,912 | 240.302 秒 | 达到启动预算 |
+
 ## 9. 待澄清事项
 
 - `err_frees` 收敛后是否同步减少 `rustc` debuginfo（或维持当前 debuginfo 合同），T-01 实测字节构成后再定，优先消除源码重复膨胀本身。
