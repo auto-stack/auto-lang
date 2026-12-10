@@ -246,11 +246,33 @@ pub fn lower_coll_fn_channel(
             ),
         )
     })?;
+    // Lowering asks about binding mutability for each local and temporary.
+    // Index the verified cleanup schedule once, leaving the cleanup order intact.
+    let mut freed_locals: std::collections::HashSet<_> =
+        facts.replace_frees.values().copied().collect();
+    for free in facts.exit_frees.values().flatten() {
+        if let FreeRef::Local(local) = *free {
+            freed_locals.insert(local);
+        }
+    }
+    let mut freed_temps = std::collections::HashSet::new();
+    for free in facts.err_frees.values().flatten() {
+        match *free {
+            FreeRef::Local(local) => {
+                freed_locals.insert(local);
+            }
+            FreeRef::Temp(expr, _) => {
+                freed_temps.insert(expr);
+            }
+        }
+    }
     let mut w = CollLower {
         shared_list_params: std::collections::HashSet::new(),
         view,
         f,
         facts,
+        freed_locals,
+        freed_temps,
         locals: Vec::new(),
         loop_stack: Vec::new(),
         clones: Vec::new(),
@@ -558,6 +580,8 @@ struct CollLower<'a, 'v> {
     view: &'v SemanticView<'a>,
     f: &'v FnFacts<'a>,
     facts: &'v CollectionsBodyFacts,
+    freed_locals: std::collections::HashSet<u32>,
+    freed_temps: std::collections::HashSet<u32>,
     locals: Vec<hir::LocalDef>,
     /// PLAN-1036 (AUDIT-1024 F35): the enclosing loops' (id, body block) —
     /// a `continue` must pay the same back-edge poll as the fall-through.
@@ -3375,19 +3399,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
         Ok(RExpr::Local(name))
     }
 
-    /// Whether this expr id appears in any error free set (its temp may
-    /// be freed on an error path, so its binding must be `mut`).
     /// Whether a LOCAL appears in any free schedule (its binding needs
     /// `mut` for the explicit free, independent of source mutability).
     fn local_needs_mut(&self, local: u32) -> bool {
-        let in_frees = self.facts.exit_frees.values().any(|set| {
-            set.iter()
-                .any(|r| matches!(r, FreeRef::Local(l) if *l == local))
-        }) || self.facts.err_frees.values().any(|set| {
-            set.iter()
-                .any(|r| matches!(r, FreeRef::Local(l) if *l == local))
-        }) || self.facts.replace_frees.values().any(|&l| l == local);
-        in_frees
+        self.freed_locals.contains(&local)
             || self
                 .locals
                 .get(local as usize)
@@ -3395,11 +3410,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 .unwrap_or(false)
     }
 
+    /// An error-path free needs a mutable temp binding.
     fn temp_needs_mut(&self, id: hir::ExprId) -> bool {
-        self.facts.err_frees.values().any(|set| {
-            set.iter()
-                .any(|r| matches!(r, FreeRef::Temp(e, _) if *e == id.0))
-        })
+        self.freed_temps.contains(&id.0)
     }
 
     /// Emit an infallible value into a typed temp (no Wrap).
