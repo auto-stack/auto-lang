@@ -1,8 +1,8 @@
 fn main() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(4)
-        .unwrap();
+        .nth(2)
+        .expect("the conformance crate is under tests/conformance");
     println!(
         "cargo:rustc-env=AUTO_LANG_HOST_DIR={}",
         root.join("crates/auto-lang").display()
