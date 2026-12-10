@@ -37,6 +37,25 @@ impl PackageAvTarget {
         product: &PackageProduct,
         entry: &str,
     ) -> Result<Self, String> {
+        Self::link_entry(path, product, entry, false)
+    }
+
+    /// Link only the code reachable from the entry and module initializers.
+    /// Host import authorization still runs on every linked unit.
+    pub fn cold_script_entry(
+        path: &Path,
+        product: &PackageProduct,
+        entry: &str,
+    ) -> Result<Self, String> {
+        Self::link_entry(path, product, entry, true)
+    }
+
+    fn link_entry(
+        path: &Path,
+        product: &PackageProduct,
+        entry: &str,
+        entry_closure_only: bool,
+    ) -> Result<Self, String> {
         let bound = &product.bound;
         let init_names: Vec<String> = bound
             .module_init_order
@@ -45,7 +64,7 @@ impl PackageAvTarget {
             .collect();
         // PLAN-946（T-02）：aggregates packages 线（std.list 承载面）走
         // closures-superset 家族降落 + init 链；plain/ct 线保持原 owned 面。
-        let mir = if product.compiled.profile == ace_core::source::AUTO_SOURCE_PROFILE {
+        let mut mir = if product.compiled.profile == ace_core::source::AUTO_SOURCE_PROFILE {
             ace_lowering::lower_checked_auto_language_with_init(
                 &product.compiled.checked,
                 entry,
@@ -68,6 +87,9 @@ impl PackageAvTarget {
             )
         }
         .map_err(|e| format!("{e:?}"))?;
+        if entry_closure_only {
+            crate::entry_closure::retain_closures(&mut mir, &[])?;
+        }
         let slot_names: std::collections::BTreeMap<String, Vec<Option<String>>> = mir
             .funcs
             .iter()

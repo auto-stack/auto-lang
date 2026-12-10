@@ -53,6 +53,8 @@ pub use auto_ace_config::{config, config_document, mcp_server};
 /// `auto_host_runtime::AceEngineChoice::AceAV`).
 mod debug;
 pub mod project;
+#[cfg(windows)]
+pub mod project_script;
 pub mod python_transpile;
 pub mod rust_transpile;
 pub mod script_transpile;

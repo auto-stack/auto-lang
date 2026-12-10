@@ -2561,7 +2561,7 @@ fn bind_package_syntax_inner(
             if face == Faces::Auto
                 && ((i.path.len() == 2
                     && i.path[0] == super::stdlib::STDLIB_PACKAGE
-                    && matches!(i.path[1].as_str(), "json" | "csv"))
+                    && matches!(i.path[1].as_str(), "json" | "csv" | "env"))
                     || (i.path.len() == 3
                         && i.path[0] == super::stdlib::STDLIB_PACKAGE
                         && i.path[1] == "encoding"
