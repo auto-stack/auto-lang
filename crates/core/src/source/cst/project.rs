@@ -403,11 +403,21 @@ pub(crate) fn project_program_with_caps(
         if !av_visible {
             continue;
         }
+        if kind == k.tag_item.unwrap_or(u32::MAX) {
+            let span = first_leaf_span(&eng.cx, node);
+            eng.cx.reject(span, || {
+                Diagnostic::new(
+                    Stage::Text,
+                    "source.legacy-tag-declaration",
+                    "the `tag` declaration was retired; use `enum`",
+                    span,
+                )
+            });
+            continue;
+        }
         if kind == k.fn_item
             || kind == k.type_item.unwrap_or(u32::MAX)
             || kind == k.enum_item.unwrap_or(u32::MAX)
-            // PLAN-962（T-08）：tag/union 声明同走声明项门。
-            || kind == k.tag_item.unwrap_or(u32::MAX)
             || kind == k.union_item.unwrap_or(u32::MAX)
             || Some(kind) == const_item_kind
             || Some(kind) == var_item_kind
@@ -474,12 +484,9 @@ pub(crate) fn project_program_with_caps(
                 }
                 items.push(Item::Fn(function));
             } else if kind == k.enum_item.unwrap_or(u32::MAX)
-                || kind == k.tag_item.unwrap_or(u32::MAX)
                 || kind == k.union_item.unwrap_or(u32::MAX)
             {
-                // PLAN-962（T-08）：tag = enum 别名；union = tagged 安全联合
-                // ——同构投影到 Enum AST（union 的读语义由变体 guard 承载：
-                // 非活动臂 is-分支不匹配）。
+                // Union arms use the same guarded variant representation as enums.
                 items.push(Item::Enum(eng.run_enum_item(node)));
             } else if Some(kind) == age_let_item_kind {
                 // PLAN-981（IF-981-ORIGINAL）：模块级 `let` 无注解，类型由**初值**
@@ -3009,10 +3016,7 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
             } else if text == "true" || text == "false" {
                 self.i += 1;
-            } else if matches!(text, "tag" | "ext" | "has" | "spec" | "spawn") && self.cx.age_face {
-                // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它
-                // 当表达式名（`button tag`——标签按钮的标签就是循环值）。文法
-                // 只在两个 AGE 面开了这个原子，投影同开口；其它面仍按关键字拒。
+            } else if matches!(text, "ext" | "has" | "spec" | "spawn") && self.cx.age_face {
                 self.i += 1;
             } else if text == "!" {
                 if wide {
@@ -14092,15 +14096,11 @@ impl<'a> Engine<'a> {
                 }));
                 return;
             }
-            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它当
-            // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
-            // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
-            if (ck == self.cx.k.tok_r_tag && self.cx.age_face)
-                || ((ck == self.cx.k.tok_r_spec
-                    || ck == self.cx.k.tok_r_spawn
-                    || ck == self.cx.k.tok_r_ext
-                    || ck == self.cx.k.tok_r_has)
-                    && self.cx.profile == SourceProfile::AgePackage)
+            if (ck == self.cx.k.tok_r_spec
+                || ck == self.cx.k.tok_r_spawn
+                || ck == self.cx.k.tok_r_ext
+                || ck == self.cx.k.tok_r_has)
+                && self.cx.profile == SourceProfile::AgePackage
             {
                 let span = self.cx.span_of(c);
                 self.vals.push(Val::E(Expr {
@@ -14409,7 +14409,6 @@ impl<'a> Engine<'a> {
                     && (mk == self.cx.k.tok_r_link
                         || mk == self.cx.k.tok_r_task
                         || mk == self.cx.k.tok_r_ext
-                        || mk == self.cx.k.tok_r_tag
                         || mk == self.cx.k.tok_r_has))
                 || ((self.cx.profile.is_age_family() || self.cx.age_face)
                     && mk == self.cx.k.tok_type_kw)

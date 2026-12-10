@@ -30,38 +30,39 @@ fn id_of(p: SourceProfile) -> String {
 /// 断言消息只说"与记录的冻结值相同"，不断言"与交付前相同"，避免对那一行说谎。
 #[test]
 fn p981_grammar_ids_match_the_recorded_frozen_values() {
-    // (profile, frozen id at SOURCE delivery)
+    // PLAN-1331: the shared scanner changed when tag and copy became identifiers.
+    // Freeze the newly measured IDs for every affected profile.
     for (p, frozen) in [
         (
             SourceProfile::Core,
-            "2296b4c559beab291d66080f912d69dc48c616fe3d6d3d13530e639a7f08f01d",
+            "5408d0f29cbd6034b4880a47962d538dde2bba11d53ee8e45df6575116daf781",
         ),
         (
             SourceProfile::Scalar,
-            "fecc2ef49ea80cbee8edf07ee95d2e6dfdf955e3d90fa2baacc39fa448d5375e",
+            "c6105d6196fe36b4b8e7113bfedfb5a24858ddb9376787f3bc62d935dfaa00c4",
         ),
         (
             SourceProfile::Text,
-            "7ba3cb83c7e96c93d8e902b95919cc87655fc79c6f96a2a8e60e7287f2022ece",
+            "1ed07f2b0788b8544afcebece314649c33e6fd7a7c5cdb5a4c0fd0c401666df5",
         ),
         (
             SourceProfile::Record,
-            "00158ab07c08588e2381d589031b5d21977a597b2ced2bf8f31ed992efd5e346",
+            "a7f11f19acc8cf23440d17e0cc155978ebad2fe675e86edba1fccc9b45a5b2a1",
         ),
         // PLAN-975（T-03 MODULE text 侧，`52d2720dd`）：`r-pub`/`public-fn` 准入 `text-record`（使 `sqlite.at` 单源服务 packages/foreign 双 lane），
         // 该面 grammar id 由基线 `d820ae7fe3a0a1c02e06d5a6fa5887a8264cc350e488298ac1bd45762ec8e752` 变为下述 post-change 值；
         // 其余 13 个 profile 逐字节未变（下表全部仍与冻结值相等）。
         (
             SourceProfile::TextRecord,
-            "7c6e25f20d51aee5e6d6b57d1044b72e403b234714d21b6a4a424e7099b6e444",
+            "41600cf8b2a641f4a3938517a33de25a351fec2e1d128a4f8c9e194fdf9e6f2f",
         ),
         (
             SourceProfile::EntryUnit,
-            "74b9f29af50afcf90568feeac06d1306fdc406fa25990d825875b2f289854fd7",
+            "1631b6a0cfd797ad73a4d12d5953081510726c50c9c74a28bc2e5f6d9443cf93",
         ),
         (
             SourceProfile::HostConsole,
-            "69615a6a506ebd926dafcb7164068956f39af8183996667a1c7e0bfa5c8f61ac",
+            "e17b63f94c76f9886cc2d82138fc44dd6e43a9a40000150b967a523aafde78f0",
         ),
         // PLAN-1083（AVP-05 类型/模式刀）：enum-arm 增 auto 面多元组载荷尾/
         // 命名字段载荷/`= N` 判别/臂后逗号吸收 + enum 体 fn 成员 + agg 臂
@@ -72,7 +73,7 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
         // HostConsole/age-* 实测不变）。
         (
             SourceProfile::Collections,
-            "e320297e9fd301fc828f17c67658cc6f06475f827d1347490f70d15055c5e017",
+            "42806bd60c5d725841be35eb906e460311c974324fcd0f0127010c7b99d37fd4",
         ),
         // D-1190-05：Closures、Aggregates、Scheduler 的身份随共享
         // `object-key` 规则两次迁移。PLAN-1097 `083f8d661d` 为对象键位
@@ -82,11 +83,11 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
         // PLAN-1182 和 PLAN-1206 合入前后，这三面的身份均相同。
         (
             SourceProfile::Closures,
-            "8907cd3a1d72e298c5d1c235813a12307da828104af025aac162d091a0fe2f4a",
+            "cd42874994543e4adf7c78211c32f69e0d9555d0847220c26ffec630bc92a4d8",
         ),
         (
             SourceProfile::Numeric,
-            "40f108201b7398b880bf0d20a7295aa63fc8acaef238a19b0b8cca5628fbc3ac",
+            "eb06894bebd8296e6c6e61f790aa2387ca64b39c7d67fada49590f347665914c",
         ),
         (
             SourceProfile::Aggregates,
@@ -110,11 +111,11 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // 仅门控 `profiles: [aggregates, auto, auto-packages]`；只有 aggregates（与未
             // 冻结的 auto/auto-packages）的 grammar id 移动（21772e88…→984f0c48…），
             // 其余 13 个冻结面逐字节不变。
-            "984f0c487cd8fbdc4f6d76e1dbbbdb236ca33ef832c5bfda8d8dea8ab0afd794",
+            "d96548329b1dae0f90956a65ec8107df7c22ba1605339a2a3a991f32b9c85678",
         ),
         (
             SourceProfile::Scheduler,
-            "6622a449576d7e8952807918dbf12089866da81961d3db02fc313682ed2abd71",
+            "0e12363284bcfa17f50426f2cf55d5196b949d8e3cfe2c69156a8300e137e552",
         ),
         // R65-5（2026-11-16）：**980 WEB #6i（`b043117b8`）的语法域扩**是本次身份
         // 变化的唯一原因，语义差如实记录（不是"把哈希替成当前值"）：
@@ -257,13 +258,13 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
             // PLAN-156（8715f99dfb）为 AGE 的普通赋值和软关键字赋值加入可选分号。
             // 此处冻结它与 PLAN-1299 的 .wait 规则合在一起编译得到的 AgeComponent。
-            "c176b55e3a3d33c501c5ad9bb0873e996440cdec08859035b1e0c95d79395ceb",
+            "1961994b5623da641a1ae4f1265880196ad885e5464ba80de2961f8dffee09ba",
         ),
         (
             SourceProfile::AgeH0,
             // PLAN-1095（2026-11-22 具名重基线）：同上——H0 面与 auto 共享
             // node 规则门控，前值 70d732d6… → 本值；语义不变。
-            "62332a74fb6951bf05c89a3659dce4ea2d331cade28736871382a345e329dc1f",
+            "9651eb39d5d0e899fdadf00521745eb69596c7da552ef4a7db818c3277e59f47",
         ),
     ] {
         assert_eq!(
@@ -452,7 +453,7 @@ fn p981_age_package_grammar_id_is_frozen() {
         //（上文 5c 注记"其余 profile 逐字节不变"据此更正）。
         // PLAN-156 adds AGE assignment terminators and a package-only view call
         // arm. This identity also includes the PLAN-1299 .wait rules.
-        "3df9b9b9208c5c69311fb292fa5d3a3e4a34ea4f9ba9afeffdd324034e010ed3"
+        "63a09123124e192faf0ebdd239c05fe1f40cec7f2176d99da10893d0503bfe96"
     );
 }
 
@@ -463,6 +464,6 @@ fn p981_age_component_grammar_id_is_frozen() {
     // 与上表 AgeComponent 条目同值（PLAN-1216 2026-12-06 具名重基线，见该条注记）。
     assert_eq!(
         id_of(SourceProfile::AgeComponent),
-        "c176b55e3a3d33c501c5ad9bb0873e996440cdec08859035b1e0c95d79395ceb"
+        "1961994b5623da641a1ae4f1265880196ad885e5464ba80de2961f8dffee09ba"
     );
 }

@@ -189,7 +189,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         r-await { literal: "await" }
         r-catch { literal: "catch" }
         r-const { literal: "const" }
-        r-copy { literal: "copy" }
         r-dep { literal: "dep" }
         r-ext { literal: "ext" }
         r-extern(profiles: [aggregates, auto, auto-packages]) { literal: "extern" }
@@ -222,7 +221,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         r-super2 { literal: "super2" }
         r-super3 { literal: "super3" }
         r-super4 { literal: "super4" }
-        r-tag { literal: "tag" }
         r-take(profiles: [core, scalar, text, record, record-instances, text-record-instances, text-record, config-document, age-h0, entry-unit, host-console, collections, closures, numeric, aggregates, scheduler, scalar-instances, scalar-modules, packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, scalar-ct]) { literal: "take" }
         r-task { literal: "task" }
         r-to { literal: "to" }
@@ -312,6 +310,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
     // 旧作者源兼容别名——是否接纳由调用方的兼容配置决定（关闭 = 受控拒绝），
     // 不自动回落旧引擎。
     contextual(version: 1) {
+        name(retired-tag-head) { spelling: "tag", token: "ident", role: "retired-tag", profiles: [aggregates, auto, scheduler, auto-packages] }
         name(age-node-head) { spelling: "node", token: "ident", role: "node", profiles: [age-h0, age-component, age-package, auto] }
         name(age-widget-head) { spelling: "widget", token: "ident", role: "node", profiles: [age-h0, age-component, age-package, auto] }
         name(age-view-head) { spelling: "view", token: "r-view", role: "view", profiles: [age-h0, age-component, age-package, auto] }
@@ -431,9 +430,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // `#if/#is/#for`（谓词域=显式目标 sys 事实）。
             alt(profiles: [packages-ct, packages-aggregates-ct, packages-aggregates-ct, auto, auto-packages]) { ct-item() {} }
             alt(profiles: [collections, aggregates, auto, scheduler, auto-packages]) { enum-item() {} }
-            // PLAN-962（T-08，L-13/L-12）：`tag N { ... }` = enum 声明别名
-            //（旧 statements.rs:662 同义）；`union N { f T; ... }` = tagged
-            // 安全联合（一字段一臂，语义新定——读非活动臂 = guard 失败）。
+            // The retired declaration is recognized here for its migration diagnostic.
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tag-item() {} }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { union-item() {} }
             // PLAN-968: `task <Name> { ... }` actor declaration.
@@ -934,8 +931,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-1216 Wave 5d (`A06` tetris_store.at `var spawn []int = ...`): `spawn`
             // is a soft keyword in `age-package` (`task-item` is absent).
             alt(profiles: [age-package]) { r-spawn() {} }
-            // PLAN-1216 Wave 5o (`A10`/`A26`): allow soft keywords `tag`, `ext`, `has` as handler parameter names.
-            alt(profiles: [age-package]) { r-tag() {} }
+            // PLAN-1216 Wave 5o (`A10`/`A26`): allow soft keywords `ext` and `has` as handler parameter names.
             alt(profiles: [age-package]) { r-ext() {} }
             alt(profiles: [age-package]) { r-has() {} }
         }
@@ -995,11 +991,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             many { age-view-item() {} }
             rbrace() {}
         }
-        // PLAN-111：`tag` 是软关键字，作者仍拿它当循环变量名（023 的
-        // `for tag in .tags`）。
         age-view-for-value(profiles: [age-component, age-package]) {
             alt { ident(field: "name") {} }
-            alt { r-tag(field: "name") {} }
         }
         age-view-for-index(profiles: [age-component, age-package]) {
             ident(field: "name") comma() {}
@@ -1470,10 +1463,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { r-spawn() {} }
             alt { r-ext() {} }
             alt { r-has() {} }
-            alt { r-tag() {} }
         }
         // PLAN-1216 Wave 5o (`A26`/`A10`): package-only `let` / assignment forms
-        // admitting soft keywords (`ext`, `has`, `tag`, `spawn`) without altering
+        // admitting soft keywords (`ext`, `has`, `spawn`) without altering
         // shared `age-on-let` / `age-on-assign` grammar hashes on `age-component`.
         age-on-let-soft(profiles: [age-package]) {
             let(field: "kw") {}
@@ -2320,7 +2312,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { r-await(field: "name") }
             alt { r-catch(field: "name") }
             alt { r-const(field: "name") }
-            alt { r-copy(field: "name") }
             alt { r-dep(field: "name") }
             alt { r-ext(field: "name") }
             alt { r-finally(field: "name") }
@@ -2344,7 +2335,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { r-super2(field: "name") }
             alt { r-super3(field: "name") }
             alt { r-super4(field: "name") }
-            alt { r-tag(field: "name") }
             alt { r-task(field: "name") }
             alt { r-to(field: "name") }
             alt { r-try(field: "name") }
@@ -3289,10 +3279,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto, auto-packages]) { static-method(field: "static_method") }
             alt(profiles: [auto, auto-packages]) { view-method(field: "method") }
         }
-        // PLAN-962（T-08）：tag/union 声明形（与 enum-item 同构；投影复用
-        // Enum AST——union 语义=tagged 变体由 resolve 面定义）。
-        tag-item(recover: true, profiles: [aggregates, auto, scheduler, auto-packages]) {
-            r-tag(field: "kw")
+        // Match the old declaration without reserving its leading identifier.
+        tag-item(profiles: [aggregates, auto, scheduler, auto-packages]) {
+            name(of: "retired-tag-head", field: "kw")
             ident(field: "name")
             lbrace() {}
             list { enum-arm() {} }
@@ -3478,7 +3467,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         cfg-doc-key(profiles: [config-document]) {
             alt { ident(field: "key") {} }
             alt { str-lit(field: "key") {} }
-            alt { r-tag(field: "key") {} }
             alt { type-kw(field: "key") {} }
         }
         cfg-json-key(profiles: [config-document]) {
@@ -4168,7 +4156,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // `.spawn` 未声明在表里时按共享 resolve 的未定义拒，不静默）。
             alt(profiles: [age-component, age-package]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-ext(same-line: true, field: "member") }
-            alt(profiles: [age-package]) { dot(same-line: true) r-tag(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-has(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, collections, closures, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { dot(same-line: true) r-move(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document]) { dot(same-line: true) r-to(same-line: true) lparen(same-line: true) ident(field: "word") rparen() {} }
@@ -4358,10 +4345,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { true-kw(field: "kw") }
             alt { false-kw(field: "kw") }
             alt { ident() {} }
-            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者仍把
-            // 它当表达式名（`button tag`——上一条循环绑定的标签按钮）。只开
-            // 两个 AGE 面；`tag` 声明形（tag-item）不在 AGE 面，无歧义。
-            alt(profiles: [age-component, age-package]) { r-tag() {} }
             // PLAN-1216 Wave 5c (`A14` map_view.at `json.parse(spec)`): `spec`
             // is a soft keyword in `age-package` (no `spec-item` in this profile).
             alt(profiles: [age-package]) { r-spec() {} }
@@ -4549,7 +4532,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // object-key position — flow-diagram's `{ from: …, to: … }` edge
             // records otherwise fell back out of the whole model list.
             alt { r-to(field: "key") }
-            alt(profiles: [age-package]) { r-tag(field: "key") }
             alt(profiles: [age-package]) { r-ext(field: "key") }
             alt(profiles: [age-package]) { r-has(field: "key") }
             alt(profiles: [auto, auto-packages]) { int-lit(field: "key") }
