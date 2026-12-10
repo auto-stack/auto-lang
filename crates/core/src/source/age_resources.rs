@@ -33,13 +33,19 @@ pub const SCENE_ASSET_PORT: &str = "SceneAsset";
 pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
 pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
 pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v1";
+pub const CAP_AGE3D_LIGHTING_ENV: &str = "age3d.lighting-env.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
+pub const MAX_DIR_LIGHTS: usize = 4;
+pub const MAX_POINT_LIGHTS: usize = 16;
+pub const MAX_SPOT_LIGHTS: usize = 8;
 pub const MAX_PBR_MATERIALS: usize = 512;
 pub const MAX_INSTANCED_BATCH: usize = 16_384;
 pub const MAX_SURFACE_INSTANCES: usize = 65_536;
 pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
     "box", "sphere", "cylinder", "cone", "capsule", "plane", "torus",
 ];
+pub const ENV_LIGHT_KINDS: &[&str] = &["room", "sky", "studio"];
+pub const FOG_MODES: &[&str] = &["linear", "exp2", "height"];
 
 /// 一条 AGE 资源服务声明。
 #[derive(Clone, Copy, Debug)]
@@ -488,6 +494,13 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "directionalSet",
     "primitive3d",
     "instancedMesh",
+    "hemisphereLight",
+    "pointLight",
+    "spotLight",
+    "sky3d",
+    "envLight",
+    "fog3d",
+    "camera3d",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -521,6 +534,10 @@ pub enum AttrValueKind {
     ProceduralVec3,
     ProceduralColor,
     ProceduralTransformFn,
+    LightingFloat,
+    LightingVec3,
+    LightingEnvKind,
+    LightingFogMode,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -552,7 +569,10 @@ pub fn attr_value_kind(key: &str) -> Option<AttrValueKind> {
 
 /// Classify tile-map keys along the same scene-column path as other leaves.
 pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> {
-    use AttrValueKind::{PbrFloat, PbrIndex, PbrMaterialRef, PbrVec3};
+    use AttrValueKind::{
+        LightingEnvKind, LightingFloat, LightingFogMode, LightingVec3, PbrFloat, PbrIndex,
+        PbrMaterialRef, PbrVec3,
+    };
     match element {
         "pbrMaterial" => return match key {
             "base_color_linear" | "emissive" => Some(PbrVec3),
@@ -569,15 +589,54 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             "shadow_caster" => Some(PbrIndex),
             _ => None,
         },
+        "hemisphereLight" => return match key {
+            "sky_color" | "ground_color" => Some(LightingVec3),
+            "energy" => Some(LightingFloat),
+            _ => None,
+        },
+        "pointLight" => return match key {
+            "position" | "color" => Some(LightingVec3),
+            "energy" | "distance" | "decay" => Some(LightingFloat),
+            _ => None,
+        },
+        "spotLight" => return match key {
+            "position" | "target" | "color" => Some(LightingVec3),
+            "energy" | "distance" | "decay" | "angle" | "penumbra" => Some(LightingFloat),
+            _ => None,
+        },
+        "sky3d" => return match key {
+            "sun_direction" => Some(LightingVec3),
+            "turbidity" | "rayleigh" | "mie_coefficient" | "mie_directional_g" | "exposure" => {
+                Some(LightingFloat)
+            }
+            _ => None,
+        },
+        "envLight" => return match key {
+            "kind" => Some(LightingEnvKind),
+            "intensity" => Some(LightingFloat),
+            "sky_color" | "ground_color" | "horizon_color" => Some(LightingVec3),
+            _ => None,
+        },
+        "fog3d" => return match key {
+            "mode" => Some(LightingFogMode),
+            "color" => Some(LightingVec3),
+            "near" | "far" | "density" | "height_min" | "height_max" => Some(LightingFloat),
+            _ => None,
+        },
+        "camera3d" => return match key {
+            "eye" | "target" => Some(LightingVec3),
+            "fov" => Some(LightingFloat),
+            _ => None,
+        },
         "primitive3d" => {
             return match key {
                 "kind" => Some(AttrValueKind::ProceduralKind),
                 "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
-                | "tube" => Some(AttrValueKind::ProceduralFloat),
+                | "tube" | "metallic" | "roughness" => Some(AttrValueKind::ProceduralFloat),
                 "segments" | "width_segments" | "height_segments" | "radial_segments"
                 | "cap_segments" | "tubular_segments" => Some(AttrValueKind::ProceduralInt),
                 "double_sided" => Some(AttrValueKind::ProceduralBool),
-                "position" | "rotation" | "scale" => Some(AttrValueKind::ProceduralVec3),
+                "position" | "rotation" | "scale" | "emissive" => Some(AttrValueKind::ProceduralVec3),
                 "color" => Some(AttrValueKind::ProceduralColor),
                 _ => None,
             };
@@ -586,7 +645,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             return match key {
                 "kind" => Some(AttrValueKind::ProceduralKind),
                 "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
-                | "tube" | "time" => Some(AttrValueKind::ProceduralFloat),
+                | "tube" | "time" | "metallic" | "roughness" => Some(AttrValueKind::ProceduralFloat),
                 "segments" | "width_segments" | "height_segments" | "radial_segments"
                 | "cap_segments" | "tubular_segments" | "count" => {
                     Some(AttrValueKind::ProceduralInt)
@@ -594,6 +653,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
                 "double_sided" => Some(AttrValueKind::ProceduralBool),
                 "transform" => Some(AttrValueKind::ProceduralTransformFn),
                 "color" => Some(AttrValueKind::ProceduralColor),
+                "emissive" => Some(AttrValueKind::ProceduralVec3),
                 _ => None,
             };
         }
@@ -641,6 +701,21 @@ pub fn is_procedural_instancing_row(kind: &str) -> bool {
     matches!(kind, "primitive3d" | "instancedMesh")
 }
 
+pub fn is_lighting_env_row(kind: &str) -> bool {
+    matches!(
+        kind,
+        "hemisphereLight" | "pointLight" | "spotLight" | "sky3d" | "envLight" | "fog3d" | "camera3d"
+    )
+}
+
+pub fn is_env_light_kind(kind: &str) -> bool {
+    ENV_LIGHT_KINDS.contains(&kind)
+}
+
+pub fn is_fog_mode(mode: &str) -> bool {
+    FOG_MODES.contains(&mode)
+}
+
 pub fn is_procedural_primitive_kind(kind: &str) -> bool {
     PROCEDURAL_PRIMITIVE_KINDS.contains(&kind)
 }
@@ -665,7 +740,11 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     if matches!(element, "group2d" | "player3d" | "mob3d") {
         return matches!(key, "position" | "visible");
     }
-    if element == "tilemap" || is_opaque_pbr_row(element) || is_procedural_instancing_row(element) {
+    if element == "tilemap"
+        || is_opaque_pbr_row(element)
+        || is_procedural_instancing_row(element)
+        || is_lighting_env_row(element)
+    {
         return scene_attr_value_kind(element, key).is_some();
     }
     let is_2d_leaf = element == "shape2d";

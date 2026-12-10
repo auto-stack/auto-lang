@@ -39,9 +39,11 @@ use super::SourceProfile;
 use crate::atom_text::{Diagnostic, Span};
 use crate::verify::CheckedModule;
 
+mod lighting_env;
 mod live_view;
 mod pbr;
 mod procedural;
+pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use pbr::stateful_scene_value_functions;
 pub(crate) use pbr::event_scene_value_functions;
 pub use pbr::EventSceneValue;
@@ -585,6 +587,17 @@ pub enum AgeSceneElement {
         kind: String,
         color_is_fn: bool,
     },
+    HemisphereLight,
+    PointLight,
+    SpotLight,
+    Sky3d,
+    EnvLight {
+        kind: String,
+    },
+    Fog3d {
+        mode: String,
+    },
+    Camera3d,
     /// 冻结 3D 叶（`cylinder3d` / `model3d` / `group3d`）。
     Element3d,
     /// 作者定义的 AGE node 实例化，已解析到声明模块。
@@ -7156,6 +7169,11 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        lighting_env::check_profile(&comp.node.view.scene_components, capabilities)
+            .map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
@@ -7185,6 +7203,38 @@ fn resolve_scene_elements(
                 AgeSceneElement::PbrDirectionalLight
             } else if row.kind == "directionalSet" {
                 AgeSceneElement::PbrDirectionalSet
+            } else if row.kind == "hemisphereLight" {
+                AgeSceneElement::HemisphereLight
+            } else if row.kind == "pointLight" {
+                AgeSceneElement::PointLight
+            } else if row.kind == "spotLight" {
+                AgeSceneElement::SpotLight
+            } else if row.kind == "sky3d" {
+                AgeSceneElement::Sky3d
+            } else if row.kind == "envLight" {
+                let kind = row
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.key == "kind")
+                    .and_then(|attr| match &attr.value.kind {
+                        ExprKind::StrLit(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| "room".to_string());
+                AgeSceneElement::EnvLight { kind }
+            } else if row.kind == "fog3d" {
+                let mode = row
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.key == "mode")
+                    .and_then(|attr| match &attr.value.kind {
+                        ExprKind::StrLit(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                AgeSceneElement::Fog3d { mode }
+            } else if row.kind == "camera3d" {
+                AgeSceneElement::Camera3d
             } else if row.kind == "primitive3d" {
                 let kind = row
                     .attrs

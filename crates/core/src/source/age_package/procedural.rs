@@ -6,7 +6,7 @@ use crate::source::age_component::{
 use crate::source::age_h0::text_diag;
 use crate::source::age_resources::{
     is_procedural_instancing_row, is_procedural_primitive_kind, AttrValueKind,
-    CAP_AGE3D_PROCEDURAL_INSTANCING,
+    CAP_AGE3D_LIGHTING_ENV, CAP_AGE3D_PROCEDURAL_INSTANCING,
 };
 use crate::source::ast::{
     Arg, Expr, ExprKind, FnItem, Ident, Param, ParamMode, TypeAnn, TypeRef, TypeWord,
@@ -33,31 +33,7 @@ pub(crate) fn procedural_scene_value_functions(
                 AttrValueKind::ProceduralBool => TypeWord::Bool,
                 _ => unreachable!(),
             };
-            let mut evaluators = Vec::with_capacity(instances);
-            for instance in 0..instances {
-                let binding = FieldBinding::state_at(node_index, instance, node);
-                let value = rename_expr(&attr.value, binding, &node.fields)?;
-                let fn_name = format!("{name}_proc_{instance}_0");
-                let function = typed_scene_fn(
-                    &fn_name,
-                    &value,
-                    value.span,
-                    Vec::new(),
-                    TypeRef::Builtin(ty),
-                );
-                evaluators.push((
-                    AgeSceneValueFn {
-                        row: row.name.clone(),
-                        attr: attr.key.clone(),
-                        component: None,
-                        fn_name,
-                        params: 0,
-                        pbr_instance: Some(instance),
-                    },
-                    function,
-                ));
-            }
-            Ok(evaluators)
+            synthesize_scalar(node, node_index, instances, row, attr, name, ty)
         }
         AttrValueKind::ProceduralVec3 => synthesize_vec3(node, node_index, instances, row, attr, name),
         AttrValueKind::ProceduralColor => match &attr.value.kind {
@@ -78,7 +54,43 @@ pub(crate) fn procedural_scene_value_functions(
     }
 }
 
-fn synthesize_vec3(
+pub(super) fn synthesize_scalar(
+    node: &ComponentNode,
+    node_index: usize,
+    instances: usize,
+    row: &ComponentSceneInstance,
+    attr: &ComponentSceneAttr,
+    name: &str,
+    ty: TypeWord,
+) -> Result<Vec<(AgeSceneValueFn, FnItem)>, Vec<Diagnostic>> {
+    let mut evaluators = Vec::with_capacity(instances);
+    for instance in 0..instances {
+        let binding = FieldBinding::state_at(node_index, instance, node);
+        let value = rename_expr(&attr.value, binding, &node.fields)?;
+        let fn_name = format!("{name}_proc_{instance}_0");
+        let function = typed_scene_fn(
+            &fn_name,
+            &value,
+            value.span,
+            Vec::new(),
+            TypeRef::Builtin(ty),
+        );
+        evaluators.push((
+            AgeSceneValueFn {
+                row: row.name.clone(),
+                attr: attr.key.clone(),
+                component: None,
+                fn_name,
+                params: 0,
+                pbr_instance: Some(instance),
+            },
+            function,
+        ));
+    }
+    Ok(evaluators)
+}
+
+pub(super) fn synthesize_vec3(
     node: &ComponentNode,
     node_index: usize,
     instances: usize,
@@ -296,6 +308,15 @@ pub(super) fn check_profile(
                 kind_attr.value.span,
             ));
         }
+        if attrs.contains("metallic") || attrs.contains("roughness") || attrs.contains("emissive") {
+            if !capabilities.iter().any(|cap| cap == CAP_AGE3D_LIGHTING_ENV) {
+                return Err(text_diag(
+                    "source.age.lighting-capability",
+                    "metallic / roughness / emissive on procedural geometry require age3d.lighting-env.v1",
+                    row.span,
+                ));
+            }
+        }
         if row.kind == "instancedMesh" {
             for required in ["count", "transform"] {
                 if !attrs.contains(required) {
@@ -329,6 +350,15 @@ pub(super) fn check_profile(
                             attr.value.span,
                         ));
                     }
+                    "emissive"
+                        if !matches!(&attr.value.kind, ExprKind::TupleLit(parts) if parts.len() == 3) =>
+                    {
+                        return Err(text_diag(
+                            "source.age.procedural-value",
+                            "`emissive` requires three Float expressions",
+                            attr.value.span,
+                        ));
+                    }
                     _ => {}
                 }
             }
@@ -336,7 +366,7 @@ pub(super) fn check_profile(
             for attr in &row.attrs {
                 if matches!(
                     attr.key.as_str(),
-                    "position" | "rotation" | "scale" | "color"
+                    "position" | "rotation" | "scale" | "color" | "emissive"
                 ) && !matches!(&attr.value.kind, ExprKind::TupleLit(parts) if parts.len() == 3)
                 {
                     return Err(text_diag(

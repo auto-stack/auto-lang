@@ -583,3 +583,5 @@ mod legacy_semantics_and_vm_regressions_1297;
 mod sqlite_1301;
 #[path = "cases/plan163_procedural_instancing.rs"]
 mod plan163_procedural_instancing;
+#[path = "cases/plan164_lighting_env.rs"]
+mod plan164_lighting_env;

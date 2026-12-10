@@ -23,12 +23,18 @@ use ace_core::source::age_package::{
     AgeWidgetProperty, AgeWidgetRef,
 };
 
+mod lighting_env;
 mod live_view;
 mod opaque_pbr;
 mod procedural_instancing;
 mod scene_asset;
 mod scene_values;
 mod transform_clips;
+pub use lighting_env::{
+    observe_lighting_env, ObservedCamera3d, ObservedDirLight, ObservedEnvLight, ObservedFog3d,
+    ObservedHemisphereLight, ObservedLightingEnvScene, ObservedPointLight, ObservedSky3d,
+    ObservedSpotLight,
+};
 pub use transform_clips::{observe_transform_clips, project_transform_clips, ObservedTransformClip};
 mod tilemap;
 pub use scene_asset::{observe_scene_asset_rows, project_scene_asset_rows, ObservedSceneAssetRow};
@@ -148,7 +154,14 @@ pub fn observe_age_package_layout_inputs(
                     ace_core::source::age_package::AgeSceneElement::TileMap(_)
                     | ace_core::source::age_package::AgeSceneElement::PbrDirectionalSet
                     | ace_core::source::age_package::AgeSceneElement::Primitive3d { .. }
-                    | ace_core::source::age_package::AgeSceneElement::InstancedMesh { .. })
+                    | ace_core::source::age_package::AgeSceneElement::InstancedMesh { .. }
+                    | ace_core::source::age_package::AgeSceneElement::HemisphereLight
+                    | ace_core::source::age_package::AgeSceneElement::PointLight
+                    | ace_core::source::age_package::AgeSceneElement::SpotLight
+                    | ace_core::source::age_package::AgeSceneElement::Sky3d
+                    | ace_core::source::age_package::AgeSceneElement::EnvLight { .. }
+                    | ace_core::source::age_package::AgeSceneElement::Fog3d { .. }
+                    | ace_core::source::age_package::AgeSceneElement::Camera3d)
                     || matches!(&row.element,
                         ace_core::source::age_package::AgeSceneElement::SceneAsset(asset)
                         if asset.has_clip)

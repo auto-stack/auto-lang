@@ -5,8 +5,8 @@ use crate::source::age_component::{
 };
 use crate::source::age_h0::text_diag;
 use crate::source::age_resources::{
-    is_opaque_pbr_row, scene_attr_value_kind, AttrValueKind, CAP_AGE3D_OPAQUE_PBR, MAX_PBR_LIGHTS,
-    MAX_PBR_MATERIALS,
+    is_opaque_pbr_row, scene_attr_value_kind, AttrValueKind, CAP_AGE3D_LIGHTING_ENV,
+    CAP_AGE3D_OPAQUE_PBR, MAX_PBR_LIGHTS, MAX_PBR_MATERIALS,
 };
 use crate::source::ast::{Expr, ExprKind, FnItem, TypeRef, TypeWord};
 use std::collections::BTreeSet;
@@ -150,6 +150,13 @@ pub(super) fn check_profile(
     }) else {
         return Ok(());
     };
+    let has_pbr_specific = rows.iter().any(|row| {
+        matches!(row.kind.as_str(), "pbrMaterial" | "directionalSet")
+            || (row.kind == "model3d" && row.attrs.iter().any(|attr| attr.key == "pbr"))
+    });
+    if capabilities.iter().any(|cap| cap == CAP_AGE3D_LIGHTING_ENV) && !has_pbr_specific {
+        return Ok(());
+    }
     let diagnostic = |row: &ComponentSceneInstance, detail: &str| {
         text_diag("source.age.pbr-unsupported", detail, row.span)
     };

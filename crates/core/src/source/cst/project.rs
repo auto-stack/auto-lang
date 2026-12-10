@@ -6337,6 +6337,18 @@ impl<'a> Engine<'a> {
                                     span,
                                 )
                             });
+                        } else if !is_view_3d
+                            && crate::source::age_resources::is_lighting_env_row(&kind)
+                        {
+                            let span = self.cx.span_of(kind_leaf);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.lighting-exit",
+                                    "lighting-env rows require a view-3d exit",
+                                    span,
+                                )
+                            });
                         } else if !is_view_3d && kind == "model3d"
                             && attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance")
                                 || crate::source::age_resources::clip_attr_kind(&attr.key).is_some())

@@ -44,6 +44,9 @@ pub struct ObservedPrimitive3d {
     pub rotation: [f32; 3],
     pub scale: [f32; 3],
     pub color: [f32; 3],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive: [f32; 3],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +58,9 @@ pub struct ObservedInstancedMesh {
     pub time: f32,
     pub transforms: Vec<[f32; 16]>,
     pub colors: Vec<[f32; 3]>,
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive: [f32; 3],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +149,7 @@ pub fn observe_procedural_instancing(
                 } else {
                     [0.85, 0.85, 0.85]
                 };
+                let (metallic, roughness, emissive) = read_surface_pbr(row, &mut values)?;
                 primitives.push(ObservedPrimitive3d {
                     name: row.name.clone(),
                     span: row.span,
@@ -151,6 +158,9 @@ pub fn observe_procedural_instancing(
                     rotation,
                     scale,
                     color,
+                    metallic,
+                    roughness,
+                    emissive,
                 });
             }
             AgeSceneElement::InstancedMesh { kind, color_is_fn } => {
@@ -223,6 +233,7 @@ pub fn observe_procedural_instancing(
                     vec![[0.85, 0.85, 0.85]; count]
                 };
 
+                let (metallic, roughness, emissive) = read_surface_pbr(row, &mut values)?;
                 instanced.push(ObservedInstancedMesh {
                     name: row.name.clone(),
                     span: row.span,
@@ -231,6 +242,9 @@ pub fn observe_procedural_instancing(
                     time,
                     transforms,
                     colors,
+                    metallic,
+                    roughness,
+                    emissive,
                 });
             }
             _ => {}
@@ -254,6 +268,42 @@ fn read_opt_float(
     } else {
         Ok(None)
     }
+}
+
+fn read_surface_pbr(
+    row: &ace_core::source::age_package::AgeSceneRow,
+    values: &mut SceneValues<'_>,
+) -> Result<(f32, f32, [f32; 3]), String> {
+    let metallic = if has(row, "metallic") {
+        let m = values.float(row, "metallic", None)?;
+        if !(0.0..=1.0).contains(&m) {
+            return Err(format!(
+                "source.age.lighting-domain: `{}`.metallic ({m}) must be in [0, 1]",
+                row.name
+            ));
+        }
+        m
+    } else {
+        0.0
+    };
+    let roughness = if has(row, "roughness") {
+        let r = values.float(row, "roughness", None)?;
+        if !(0.04..=1.0).contains(&r) {
+            return Err(format!(
+                "source.age.lighting-domain: `{}`.roughness ({r}) must be in [0.04, 1]",
+                row.name
+            ));
+        }
+        r
+    } else {
+        0.55
+    };
+    let emissive = if has(row, "emissive") {
+        values.vector(row, "emissive")?
+    } else {
+        [0.0, 0.0, 0.0]
+    };
+    Ok((metallic, roughness, emissive))
 }
 
 fn read_int(
