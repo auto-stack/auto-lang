@@ -1132,16 +1132,34 @@ mod tests_1255 {
     use ace_core::source::platform_io::PLATFORM_SOURCE_OPS;
 
     #[test]
-    fn a2py_covers_all_157_platform_source_ops_and_keeps_pure_zero_bloat() {
-        assert_eq!(
-            PLATFORM_SOURCE_OPS.len(),
-            172,
-            "expected 172 PLATFORM_SOURCE_OPS"
-        );
+    fn a2py_platform_catalog_covers_ports_and_rejects_foreign_views() {
+        use std::collections::BTreeSet;
+
+        // These ports need the foreign view table that AV attaches to an
+        // invocation. A2PY's ctypes bridge has no such table.
+        let unsupported = BTreeSet::from([
+            "auto.platform.view.len.v1",
+            "auto.platform.view.at.v1",
+            "auto.platform.view.slice.v1",
+            "auto.platform.view.share.v1",
+            "auto.platform.view.materialize.v1",
+            "auto.platform.view.buf_at.v1",
+            "auto.platform.view.buf_free.v1",
+            "auto.platform.view.close.v1",
+        ]);
+        let mut rejected = BTreeSet::new();
         let pure_rt = python_runtime_source(&[]);
         let catalog = default_stdlib_port_catalog(&pure_rt);
-        let mut covered = 0usize;
         for op in PLATFORM_SOURCE_OPS {
+            if unsupported.contains(op.symbol) {
+                let error = platform_port_id(op.symbol).expect_err(op.symbol);
+                let operation = op.symbol.strip_prefix("auto.platform.").unwrap();
+                let operation = operation.strip_suffix(".v1").unwrap();
+                assert_eq!(error.code, "a2x.unsupported-expr");
+                assert_eq!(error.detail, format!("platform operation `{operation}` has no python port"));
+                rejected.insert(op.symbol);
+                continue;
+            }
             let port_id = platform_port_id(op.symbol)
                 .unwrap_or_else(|e| panic!("missing platform_port_id for {}: {e:?}", op.symbol));
             let port = catalog
@@ -1159,9 +1177,8 @@ mod tests_1255 {
                 pure_rt.contains(&needle) || PY_PLATFORM_RT_EXT.contains(&needle),
                 "missing PORT_SPECS entry in Python runtime for `{port_id}`"
             );
-            covered += 1;
         }
-        assert_eq!(covered, 172);
+        assert_eq!(rejected, unsupported);
         assert!(
             !pure_rt.contains("_A2X_EXT_PORT_SPECS"),
             "pure non-sys Python runtime must not include rt_sys_ext"
