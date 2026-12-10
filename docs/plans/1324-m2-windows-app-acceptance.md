@@ -241,6 +241,10 @@ T-03 入口和源码来源定向验证。`cargo build -p auto --features ace-can
 
 T-03 AutoEdit 权限负控。复用已验证的 1327 隔离安装，在 ACE/AV merged 中文文档编辑后由 Windows 只读属性拒绝写入。`588cd0d` 虽保留原字节却显示 `saved`（49.290 秒）。受检 `File.write_text` 的契约为 `Unit`，首次尝试直接比较返回码在 Verify 具名拒绝；`16fed8d` 采用原契约的盘面读回，前端仅在成功时清除 dirty 并运行保存钩子。同一实机负控通过（44.180 秒），显示 `save failed`、原字节保留、恢复写权限后无需重复输入即可保存并逐字节比对，正常关闭。记录分别在 `auto-edit/av-merged-readonly-baseline-1324`、`auto-edit/av-merged-readonly-fix-1324` 和 `auto-edit/av-merged-readonly-readback-1324`。新源 pin 的常规编辑回归和同发行候选 A2R 仍待验证。
 
+T-03 后续常规回归。`16fed8d` 在 1327 隔离安装通过 AV merged/split 的真实打开、切换、全文替换保存、关页重开和非法 UTF-8 拒写，分别 53.594 / 64.010 秒，均正常退出。收据 `auto-edit/av-{merged,split}-save-readback-confirmed-1324`。重放在盘面变化后还等待保存处理器确认，再检查标签关闭。T-02 同时把此前识别出的 `File.write_text` 无写结果语义用于 os-config 主题持久化（`5abc5f9`），拒写须核对读回，完整配置应用的验证仍待执行。候选编译依赖链接的 `checked_settings_keys_preserve_order_and_terminal_handles_are_scoped` 通过，实际派发用时 0.21 秒，见 `settings-av-api/run.log`。
+
+T-03 候选实际安装。AutoUI `a2223ad4` 的 `auto-ui-tool` 构建通过，959.407 秒。`scripts/man-install.py install` 及 `verify --profile ace-candidate` 对与 AutoMan `4b57691` 配对的双工具包通过，校验 5,697 个文件，见 `rs-install-verify.log`。安装中 `auto run -r rs` 已由真实工具进入受检 A2R merged 包车道，编译及首帧仍在观察。该配对安装首轮 013 生成在 UI compiler 的开发依赖路径投影失败，另有合并后端的旧箭头注入导致端点编译拒绝。AutoUI `157365ba` 按候选 SDK 已规范化的路径验证投影，保留后端源签名语法。对真正安装 SDK 的 6 份清单重复投影验证幂等，并以所装候选实际编译依赖转译真 Todo `api.at` 的端点体，均通过（`todo-delivery/installed-projection-probe`）。配对工具重建、正式重生成和应用交互待验证。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
