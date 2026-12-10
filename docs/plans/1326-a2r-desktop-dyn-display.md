@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1326
-status: executing
+status: execution_done
 plan_revision: 1
 feature_name: a2r-desktop-dyn-display
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 0
+current_step: 3
 total_steps: 3
 ---
 
@@ -56,13 +56,21 @@ ACE HIR、A2R、Rust dev、AutoOS Windows 冷缓存 A2R 审计。
 
 ## 8. 执行步骤
 
-- [ ] T-01（work）实现并验证 `TextDisplay` 运行时类型选择，覆盖 AC-01。
-- [ ] T-02（work）构建同 pin 候选并复跑 Launcher、Video Player、Photo Gallery，覆盖 AC-01 和 AC-02。
-- [ ] T-03（work）运行同口径 28 应用审计，提交前后比较，覆盖 AC-03。
+- [x] T-01（work）实现并验证 `TextDisplay` 运行时类型选择，覆盖 AC-01。
+- [x] T-02（work）构建同 pin 候选并复跑 Launcher、Video Player、Photo Gallery，覆盖 AC-01 和 AC-02。
+- [x] T-03（work）运行同口径 28 应用审计，提交前后比较，覆盖 AC-03。
 
 ## 9. 复审记录
 
 stage: new · revision: 1 · outcome: pass · next: work。候选验证冻结在 PLAN-095 依赖上。实现位于 `C:/Users/zhaop/.codex/worktrees/lang-1326/auto-lang`，分支 `codex/plan-1326-dev`。
+
+stage: work · revision: 1 · outcome: pass · next: review。修复提交 `7296fd8727`，相对冻结 AutoLang `d6aa2f1bdf` 仅修改动态显示选择和回归夹具。AutoOS `db7a6f8` 保留原候选源码和应用 pin，外部仓、MPV、编译器及每应用 240 秒预算与 PLAN-095 一致。相同测试脚本先跑三个应用，再跑全量。
+
+- AC-01 小型 checked AGE 包修复前可重现 `E0308`。定向用例本体 0.39 s，包含基线构建的命令为 124.265 s。修复后的 event-module 定向测试 4 过、2 原有忽略，命令 4.925 s。完整固定组也通过改动用例（0.603 s）。三个真实应用的旧编译报错位置在新生成 Rust 中均变为 `a2x_str_display_dyn(&operand)`，原始位置见 `display-sites.json`。
+- AC-02 dev 候选三次构建合计 599.742 s，V-NEG 5/5（6.592 s）。三例共 278.282 s，输入预检 8.151 s。Video Player 和 Photo Gallery 出首帧，Launcher 240.367 s 编译超时。
+- AC-03 全量 28/28（1048.570 s，输入预检 3.836 s）。新增通过两个媒体应用，Launcher 240.293 s 编译超时。原始分布为 6 首帧、7 ACE/AV 后端、7 A2R 降阶或模块、3 前端绑定、2 生成 Rust 编译、1 编译超时、2 会话首帧期限。两项原通过应用的独立冷缓存复测均通过（合计 16.971 s），合并证据确认 8/28，净新增 2 个。
+- `ace-a2x` 固定组 660 过、9 失败、15 跳过。固定组资源等待 123.094 s，构建准备 166.164 s，发现 20.744 s，执行子命令 104.292 s，整个已备产物运行 125.954 s。9 个用例 ID 与三类诊断的计数逐一匹配 PLAN-1322 的 `fixed-current` 原始收据。共享红灯仍开放。
+- 原始证据与复跑命令位于 `D:/autostack/plan-artifacts/plan-1326` 下的 `comparison.md`、`three-apps/report.json`、`full-audit/report.json` 和 `frame-recheck/report.json`。AutoOS 债务登记已回链本计划。
 
 ## 10. 待澄清事项
 
