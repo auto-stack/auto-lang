@@ -2302,6 +2302,7 @@ pub fn compile_age_package_widget_runtime_lazy(
             let filter = WidgetRuntimeFilter::LazyStartup {
                 eager_handlers,
                 queue_overrides: hints.component_queues.clone(),
+                view_data_overrides: hints.view_data_overrides.clone(),
             };
             let mut compiled = compile_age_package_mode_with(
                 &stubbed_inputs,
@@ -2380,7 +2381,17 @@ pub fn compile_age_package_widget_runtime_lazy(
             let mut stub_keep_by_mod = keep_by_mod.clone();
             add_payload_inference_stub_keeps(&trees, &sources, &mut stub_keep_by_mod);
 
-            let stub_views = !target_message.starts_with("__");
+            let has_widget_list_param = trees.iter().any(|(mod_key, tree)| {
+                let mod_src = sources.get(mod_key).copied().unwrap_or("");
+                tree.items.iter().any(|item| match item {
+                    TopItemSkeleton::Component(c) => {
+                        let head = c.head_span.slice(mod_src);
+                        head.contains("List") || head.contains("[]")
+                    }
+                    _ => false,
+                })
+            });
+            let stub_views = !target_message.starts_with("__") && !has_widget_list_param;
             let stubbed_inputs: Vec<PackageModuleInput> = inputs
                 .iter()
                 .map(|unit| {
@@ -2415,6 +2426,7 @@ pub fn compile_age_package_widget_runtime_lazy(
                 target_component: target_component.clone(),
                 keep_handlers,
                 queue_overrides: hints.component_queues.clone(),
+                view_data_overrides: hints.view_data_overrides.clone(),
             };
             let mut compiled = compile_age_package_mode_with(
                 &stubbed_inputs,

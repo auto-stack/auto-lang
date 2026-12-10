@@ -9554,13 +9554,21 @@ pub(super) fn handler_reads_view_data(
 /// `List` (`List<Dyn>`) model fields so state mutation, iteration, and read-back
 /// share one authoritative state-root cell. Read-only scalar view-data lists
 /// (such as `p1153`'s `var rows = [1, 2]`) remain in `view_data`.
-pub(super) fn materialize_mutable_view_data_lists(node: &mut ComponentNode) {
+pub(super) fn materialize_mutable_view_data_lists(
+    node: &mut ComponentNode,
+    extra_usage: Option<(&std::collections::BTreeSet<String>, &std::collections::BTreeSet<String>)>,
+) {
     use super::ast::ExprKind;
     if node.view_data.is_empty() {
         return;
     }
     let mut mutated: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut iterated: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if let Some((extra_mutated, _)) = extra_usage {
+        for field in extra_mutated {
+            mutated.insert(field.clone());
+        }
+    }
     fn self_field_name(expr: &Expr) -> Option<&str> {
         let ExprKind::Field { base, name } = &expr.kind else {
             return None;
@@ -9628,13 +9636,32 @@ pub(super) fn materialize_mutable_view_data_lists(node: &mut ComponentNode) {
             *slot |= used;
         }
     }
+    if let Some((_, extra_used)) = extra_usage {
+        for (slot, vd) in node.view_data.iter().enumerate() {
+            if extra_used.contains(&vd.name) {
+                read_by_handler[slot] = true;
+            }
+        }
+    }
     let old_vd = std::mem::take(&mut node.view_data);
     let mut kept_vd = Vec::with_capacity(old_vd.len());
     for (vd, is_read) in old_vd.into_iter().zip(read_by_handler) {
         let already_field = node.fields.iter().any(|f| f.name == vd.name);
-        let init_opt = (!already_field)
-            .then(|| view_data_init_expr(&vd.literal))
-            .flatten();
+        let is_empty_list = vd
+            .literal
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .eq("[]".chars());
+        let init_opt = if already_field {
+            None
+        } else if is_empty_list {
+            Some(Expr {
+                kind: ExprKind::ArrayLit(Vec::new()),
+                span: vd.span,
+            })
+        } else {
+            view_data_init_expr(&vd.literal)
+        };
         let promote = match init_opt.as_ref().map(|e| &e.kind) {
             Some(ExprKind::ArrayLit(elems)) => {
                 mutated.contains(&vd.name)
@@ -9648,7 +9675,12 @@ pub(super) fn materialize_mutable_view_data_lists(node: &mut ComponentNode) {
         };
         if promote {
             if let Some(init) = init_opt {
-                node.fields.push(ComponentField {
+                let imported_store_fields: std::collections::HashSet<&str> = node
+                    .imported_stores
+                    .iter()
+                    .flat_map(|store| store.fields.iter().map(String::as_str))
+                    .collect();
+                let new_field = ComponentField {
                     name: vd.name,
                     ty: "List".to_string(),
                     ty_span: vd.span,
@@ -9662,7 +9694,18 @@ pub(super) fn materialize_mutable_view_data_lists(node: &mut ComponentNode) {
                     init,
                     mutable: true,
                     span: vd.span,
-                });
+                };
+                // Match `admit_typed_model_data`'s `span.start` ordering for the widget's
+                // own fields while keeping inlined store fields at the end.
+                let insert_at = node
+                    .fields
+                    .iter()
+                    .position(|f| {
+                        imported_store_fields.contains(f.name.as_str())
+                            || f.span.start > new_field.span.start
+                    })
+                    .unwrap_or(node.fields.len());
+                node.fields.insert(insert_at, new_field);
                 continue;
             }
         }

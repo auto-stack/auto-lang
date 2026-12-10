@@ -130,7 +130,7 @@ pub(super) fn add_widget_views(
             // 缺席，真窗装载报 "entry component has no checked view"。惰性
             // view-data 字段在属性值位已按只读内联，根部同样放行。
             || (!node.view_data.is_empty() && !(is_live_root && node.legacy_widget))
-            || (!(is_live_root && node.legacy_widget)
+            || (!is_live_root
                 && !handles_root_timers
                 && !has_host_bindings
                 && sites.is_none()

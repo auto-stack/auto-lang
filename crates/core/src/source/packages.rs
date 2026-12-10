@@ -458,12 +458,19 @@ pub fn parse_package_source_age(
 
 pub(crate) struct AgeStoreImports<'a> {
     pub package: &'a str,
+    pub module_key: &'a str,
     pub modules: &'a BTreeSet<String>,
     pub stores: &'a BTreeMap<String, Vec<super::age_component::ComponentStore>>,
     pub projection_errors: Option<&'a BTreeMap<String, String>>,
+    pub view_data_overrides: Option<&'a BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
 }
 
 impl AgeStoreImports<'_> {
+    pub fn view_data_override(&self, component: &str) -> Option<(&BTreeSet<String>, &BTreeSet<String>)> {
+        self.view_data_overrides?
+            .get(&(self.module_key.to_owned(), component.to_owned()))
+            .map(|(mutated, used)| (mutated, used))
+    }
     pub fn resolve(
         &self,
         module: &str,
@@ -619,9 +626,11 @@ fn project_age_package_unit_mode(
         false,
         Some(AgeStoreImports {
             package,
+            module_key: "",
             modules: &modules,
             stores: &stores,
             projection_errors: Some(&projection_errors),
+            view_data_overrides: None,
         }),
         skip_static_scenario_fns,
     )

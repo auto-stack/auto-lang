@@ -35,12 +35,27 @@ pub enum WidgetRuntimeFilter {
         eager_handlers: BTreeMap<(String, String), BTreeSet<String>>,
         /// Per `(module_key, component_name)`: `(outbound, focus, navigation)` from unstubbed sources.
         queue_overrides: BTreeMap<(String, String), (bool, bool, bool)>,
+        /// Per `(module_key, component_name)`: `(mutated_fields, used_fields)` from unstubbed handlers + stores.
+        view_data_overrides: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>,
     },
     SingleHandler {
         target_component: (String, String),
         keep_handlers: BTreeSet<String>,
         queue_overrides: BTreeMap<(String, String), (bool, bool, bool)>,
+        view_data_overrides: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>,
     },
+}
+
+impl WidgetRuntimeFilter {
+    pub(crate) fn view_data_overrides(
+        &self,
+    ) -> Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>> {
+        match self {
+            Self::EagerAll => None,
+            Self::LazyStartup { view_data_overrides, .. }
+            | Self::SingleHandler { view_data_overrides, .. } => Some(view_data_overrides),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
