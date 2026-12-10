@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1326
-status: execution_done
+status: reviewed
 plan_revision: 1
 feature_name: a2r-desktop-dyn-display
 author: []
@@ -9,7 +9,7 @@ updated_at: 2026-12-10
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
-affects: []
+affects: [ace-a2x]
 current_step: 3
 total_steps: 3
 ---
@@ -71,6 +71,8 @@ stage: work · revision: 1 · outcome: pass · next: review。修复提交 `7296
 - AC-03 全量 28/28（1048.570 s，输入预检 3.836 s）。新增通过两个媒体应用，Launcher 240.293 s 编译超时。原始分布为 6 首帧、7 ACE/AV 后端、7 A2R 降阶或模块、3 前端绑定、2 生成 Rust 编译、1 编译超时、2 会话首帧期限。两项原通过应用的独立冷缓存复测均通过（合计 16.971 s），合并证据确认 8/28，净新增 2 个。
 - `ace-a2x` 固定组 660 过、9 失败、15 跳过。固定组资源等待 123.094 s，构建准备 166.164 s，发现 20.744 s，执行子命令 104.292 s，整个已备产物运行 125.954 s。9 个用例 ID 与三类诊断的计数逐一匹配 PLAN-1322 的 `fixed-current` 原始收据。共享红灯仍开放。
 - 原始证据与复跑命令位于 `D:/autostack/plan-artifacts/plan-1326` 下的 `comparison.md`、`three-apps/report.json`、`full-audit/report.json` 和 `frame-recheck/report.json`。AutoOS 债务登记已回链本计划。
+
+stage: review · scope: final · outcome: pass · reviewed_commit: e1f7c2c0ea0a84bd7443bf233e19852b8e9f6809 · next: merge。同步 PLAN-1322 交付基面后，完整 ace-a2x 670 通过、0 失败、15 跳过。三例 Windows 定向复跑保留两项首帧通过和 Launcher 冷编译边界。[复审记录](../reviews/1326-a2r-desktop-dyn-display-review.md)。
 
 ## 10. 待澄清事项
 
