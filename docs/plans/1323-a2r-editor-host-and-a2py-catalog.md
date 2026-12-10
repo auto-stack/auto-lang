@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-ui-runtime]
-current_step: 2
+current_step: 3
 total_steps: 3
 ---
 
@@ -71,7 +71,7 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 ## 8. 执行步骤
 
 - [x] T-01 接入编译器与现有 widget 宿主，验证 AC-01。
-- [ ] T-02 校对 A2PY 目录并运行覆盖测试，验证 AC-02。A2PY 分项通过，完整固定组门禁在复审后重新开放。
+- [x] T-02 校对 A2PY 目录并运行覆盖测试，验证 AC-02。修复后的完整 `ace-a2x` 固定组通过。
 - [x] T-03 基于同组 AutoUI 构建并实测 auto-edit，验证 AC-03。
 
 工作树组为 `C:/Users/zhaop/.codex/worktrees/lang-1323`。
@@ -80,6 +80,20 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 
 new 阶段完成，版本 1。由本会话执行 work。\n
 2026-12-10 · stage: review · review_scope: final · outcome: needs_fix。冻结 auto-lang `efe782b213`、AutoUI `37b6c206`。保留 AC-01/02/03 的原分项证据。完整 ace-a2x 仍有 8 项失败，另发现本计划改动的一个每日用例在体内调用 rustc。下一步按 F-1323-01 至 F-1323-03 修复并复审。当前保留分支与工作树。[正式评审](../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md)
+
+### 2026-12-10 评审修复与语言门禁
+
+`stage: work` · F-1323-01/02/03 修复提交 `12c8c20463`，语言验证冻结在 `3f9f670243`，准备指纹 `490cb487455528df8e1169382cb3f766b1fe446f6a9cf2f1eaaf232dfc196062`。标量入口略过没有受检调用或回调引用的包内生成视图，保留初始化链。Web 源码守卫区分生成字面量与编译器的真实 Rust 标识符引用，对其他禁止项保留原检查。动态值用例在日常组验证生成代码，在显式构建腿交给真 rustc。
+
+| 验证 | 执行结果 | 准备 | 发现 | 执行 | 清理 | 总墙钟 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ace-a2x-worker::conformance` 与 `ace-a2x-rust::plan1074_event_module` 定向 | 10 通过，277 未选，覆盖原 8 项及 manifest 守卫和动态值发射 | Debug 编译 106 秒 | 未单列 | 1.606 秒 | 未单列 | 115.614 秒 |
+| `fixed-tests.py ace-a2x --prepare-only --debug-tools` 后 `--run-prepared` | 671 通过，16 按条件跳过 | 165.725 秒 | 未单列 | 82.509 秒 | 未单列 | 执行命令 126.663 秒 |
+| `plan1074_event_module` 显式构建腿 | 动态属性编译 0.381 秒、str/bool/i64 DLL 编译加载 0.455 秒，2 通过、7 未选 | Debug 编译 31.800 秒 | 未单列 | 0.456 秒 | 含用例内清理 | 39.656 秒 |
+
+定向资源等待 250.120 秒，固定组资源等待 57.650 秒。固定组其余本计划用例分别为 A2PY 端口目录 0.030 秒、编辑器宿主发射 0.258 秒、标题绑定 0.131 秒、动态值发射 0.239 秒。原始记录在 `D:/autostack/plan-artifacts/plan-1323/repair`。本次联合基面的 AutoUI 消费复验和实窗复验仍在进行。
+
+PLAN-1322 落主后以 `4011765282` 为新实施基面。复用其 A2PY 目录提交 `e99704c9a9` 和标量包及 Web 边界修复 `cf00499c33`。保留主线嵌套动态列表恢复及 PLAN-1323 临时列表的可变借用。旧候选的 AutoUI 8 项及 Unicode 探针通过，旧候选的真窗试跑在窗口打开前停止，以便重新验证新联合基面。
 
 ## 10. 待澄清事项
 
