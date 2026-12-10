@@ -121,7 +121,11 @@ pub fn transpile_handler_body_source_with_proofs(
             .map(|p| (p.name.clone(), p.ty.clone()))
             .collect(),
     };
-    let (lines, refs) = ace_a2x_rust::web_lib::emit_handler_body(body_source, &opts)?;
+    // A boolean API return uses the same contextual projection as a typed
+    // boolean return in a companion module.
+    let return_type = (endpoint.return_type == "bool").then_some("bool");
+    let (lines, refs) =
+        ace_a2x_rust::web_lib::emit_handler_body_with_return(body_source, &opts, return_type)?;
     let proofs = verify_web_stdlib_refs(&refs)?;
     Ok((lines, proofs))
 }

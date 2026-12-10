@@ -326,6 +326,14 @@ pub fn emit_handler_body(
     body_source: &str,
     opts: &WebLibOptions,
 ) -> Result<(Vec<String>, Vec<WebStdlibRef>), String> {
+    emit_handler_body_with_return(body_source, opts, None)
+}
+
+pub fn emit_handler_body_with_return(
+    body_source: &str,
+    opts: &WebLibOptions,
+    return_type: Option<&str>,
+) -> Result<(Vec<String>, Vec<WebStdlibRef>), String> {
     let mut synthetic = String::new();
     for (name, fields) in &opts.known_types {
         synthetic.push_str("type ");
@@ -363,7 +371,10 @@ pub fn emit_handler_body(
         })
         .ok_or_else(|| "failed to extract synthetic handler body".to_string())?;
 
-    let mut ctx = FnCtx::new(&handler.params, RType::Unknown);
+    let ret_ty = return_type
+        .map(|ty| RType::from_str_spec(ty, false))
+        .unwrap_or(RType::Unknown);
+    let mut ctx = FnCtx::new(&handler.params, ret_ty);
     ctx.async_ctx = opts.async_ctx;
     for (name, ty) in &opts.known_params {
         ctx.locals
@@ -2072,6 +2083,26 @@ impl WebEmitter {
         Ok(format!("{}({})", name, arg_strs.join(", ")))
     }
 
+    fn emit_json_as_bool(
+        &mut self,
+        value: &Expr,
+        ctx: &mut FnCtx,
+        expected: Option<&RType>,
+    ) -> Result<String, String> {
+        let value = self.emit_expr(value, ctx, None)?;
+        let projected =
+            format!("if a2r_std::json::as_bool(&({value})) {{ 1_i64 }} else {{ 0_i64 }}");
+        self.record_stdlib_call("json", "JsonValue.as_bool", projected.clone());
+        // The numeric projection is the public API. Keep existing predicate
+        // call sites working when the surrounding expression demands bool.
+        let expression = if expected == Some(&RType::Bool) {
+            format!("(({projected}) != 0)")
+        } else {
+            format!("({projected})")
+        };
+        Ok(expression)
+    }
+
     fn emit_method_call(
         &mut self,
         recv: &Expr,
@@ -2102,6 +2133,12 @@ impl WebEmitter {
                 && !self.globals.contains_key(mod_raw)
             {
                 let std_mod = if mod_raw == "Env" { "env" } else { mod_raw };
+                if std_mod == "json" && method == "as_bool" {
+                    let [value] = args else {
+                        return Err("json.as_bool expects one argument".to_string());
+                    };
+                    return self.emit_json_as_bool(arg_expr(value), ctx, expected);
+                }
                 let mut arg_strs = Vec::with_capacity(args.len());
                 if std_mod == "http" && method.starts_with("upload_") {
                     for (idx, a) in args.iter().enumerate() {
@@ -2214,8 +2251,14 @@ impl WebEmitter {
             }
         }
 
-        let r_str = self.emit_expr(recv, ctx, None)?;
         let r_ty = self.guess_expr_type(recv, &ctx.locals);
+        if r_ty == RType::JsonValue && method == "as_bool" {
+            if !args.is_empty() {
+                return Err("JsonValue.as_bool expects no arguments".to_string());
+            }
+            return self.emit_json_as_bool(recv, ctx, expected);
+        }
+        let r_str = self.emit_expr(recv, ctx, None)?;
         match method {
             "len" if args.is_empty() => {
                 let base = if r_str.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -2368,6 +2411,11 @@ impl WebEmitter {
                     match (m.name.as_str(), name.name.as_str()) {
                         ("json", "parse") => return RType::JsonValue,
                         ("json", "parse_opt") => return RType::Option(Box::new(RType::JsonValue)),
+                        ("json", "as_bool")
+                            if !locals.contains_key("json") && !self.globals.contains_key("json") =>
+                        {
+                            return RType::I64;
+                        }
                         ("sqlite", "open") => return RType::SqliteDb,
                         ("time", "now_sec" | "now_ms") => return RType::I64,
                         ("Env" | "env", "get" | "get_or") | ("rand", "secure_hex") => {
@@ -2378,6 +2426,7 @@ impl WebEmitter {
                     }
                 }
                 match name.name.as_str() {
+                    "as_bool" if self.guess_expr_type(recv, locals) == RType::JsonValue => RType::I64,
                     "len" | "char_at" | "parse" => RType::I64,
                     "slice" | "to_string" | "trim" | "to_lowercase" | "to_uppercase" | "replace" => {
                         RType::StringOwned

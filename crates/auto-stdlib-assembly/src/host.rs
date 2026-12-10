@@ -384,6 +384,21 @@ const ADAPTER_RULES: &[AdapterRule] = &[
         extension_params: &[],
         public_return: "void",
     },
+    AdapterRule {
+        shape: AdapterShape::BoolToIntIf,
+        module: "json",
+        symbol: "JsonValue.as_bool",
+        runtime: RuntimeSpec::Both,
+        callee: "as_bool",
+        arity: 1,
+        awaited: false,
+        producer_async: false,
+        producer_return: ProducerReturn::Scalar("bool"),
+        param_facades: &[],
+        public_params: &["JsonValue"],
+        extension_params: &[],
+        public_return: "int",
+    },
     // —— json.has_key bool→int 适配壳（发射臂注释在案的既有语义适配：
     // 公共面 int，Rust producer bool；Value 面与 str-receiver 视图两条）。——
     AdapterRule {
