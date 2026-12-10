@@ -208,6 +208,7 @@ pub struct Receipt {
     /// `i64` words (context, callback). Indices are entry ordinals.
     pub candidate_symbols: Vec<Option<String>>,
     pub scene_reads: Vec<SceneRead>,
+    pub batch_reads: Vec<BatchRead>,
     pub graphics_hook: Option<String>,
     /// Every state cell's export, in receipt order.
     pub cell_symbols: Vec<String>,
@@ -687,6 +688,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         }
     }
     let scene_reads = parse_scene_reads(&value, &mut symbols, &state_mode)?;
+    let batch_reads = parse_batch_reads(&value, &mut symbols, &state_mode)?;
     let graphics_hook = value
         .get("graphics_hook")
         .map(|hook| {
@@ -833,6 +835,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         entry_symbols,
         candidate_symbols,
         scene_reads,
+        batch_reads,
         graphics_hook,
         cell_symbols,
         entries: entry_frames,
@@ -966,6 +969,61 @@ fn parse_package_sources(value: &serde_json::Value) -> Result<Option<PackageSour
         entry: entry.into(),
         modules: sources,
     }))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchRead {
+    pub ordinal: u32,
+    pub row: String,
+    pub attr: String,
+    pub width: usize,
+    pub symbol: String,
+}
+
+fn parse_batch_reads(
+    value: &serde_json::Value,
+    symbols: &mut BTreeSet<String>,
+    state_mode: &str,
+) -> Result<Vec<BatchRead>, MnError> {
+    let Some(rows) = value.get("batch_reads") else {
+        return Ok(Vec::new());
+    };
+    if state_mode != STATE_MODE_ROOT {
+        return Err(mismatch("batch reads require a state root"));
+    }
+    let rows = rows
+        .as_array()
+        .ok_or_else(|| mismatch("batch_reads is not an array"))?;
+    let mut reads = Vec::with_capacity(rows.len());
+    let mut seen = BTreeSet::new();
+    for (ordinal, read) in rows.iter().enumerate() {
+        let text = |key| {
+            row_field(read, "batch_reads", key)?
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .ok_or_else(|| mismatch(format!("empty or invalid batch_reads[].{key}")))
+        };
+        let row = text("row")?;
+        let attr = text("attr")?;
+        let width = row_field(read, "batch_reads", "width")?
+            .as_u64()
+            .filter(|w| *w == 3 || *w == 16)
+            .ok_or_else(|| mismatch("batch_reads[].width must be 3 or 16"))?
+            as usize;
+        let symbol = crate::acmod_state::batch_read_symbol(ordinal);
+        if text("symbol")? != symbol || !symbols.insert(symbol.clone()) || !seen.insert((row, attr))
+        {
+            return Err(mismatch(format!("invalid or repeated batch read {ordinal}")));
+        }
+        reads.push(BatchRead {
+            ordinal: ordinal as u32,
+            row: row.into(),
+            attr: attr.into(),
+            width,
+            symbol,
+        });
+    }
+    Ok(reads)
 }
 
 fn parse_scene_reads(

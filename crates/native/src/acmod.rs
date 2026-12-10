@@ -592,7 +592,17 @@ fn build_root_from_program(
         .scene_values
         .iter()
         .any(|read| read.attr == ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA);
-    if host.uses_assets() || host.uses_graphics() || reads_materials {
+    let reads_scene_or_batch =
+        !program.scene_values.is_empty() || !program.batch_values.is_empty();
+    let has_pkg_init = program
+        .checked
+        .module_globals()
+        .is_some_and(|g| !g.init_fns.is_empty());
+    if host.uses_assets()
+        || host.uses_graphics()
+        || reads_materials
+        || (reads_scene_or_batch && has_pkg_init)
+    {
         let globals = program.checked.module_globals().ok_or_else(|| {
             MnError::Unsupported(
                 "acmod.state.asset-initializer",
@@ -887,6 +897,41 @@ fn build_root_from_program(
             bytes,
         });
     }
+    for (ordinal, batch) in program.batch_values.iter().enumerate() {
+        let function = module
+            .funcs
+            .iter()
+            .find(|f| f.name == batch.def_id)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "acmod.scene.batch",
+                    format!(
+                        "batch evaluator {} is absent from the lowered closure",
+                        batch.def_id
+                    ),
+                )
+            })?;
+        entry_host(
+            &module,
+            &host,
+            &root_layout,
+            &batch.def_id,
+            AcmodEntryKind::Text,
+        )?;
+        let target = symbols::function_symbol(&module.owner, &batch.def_id);
+        let symbol = crate::acmod_state::batch_read_symbol(ordinal);
+        let bytes = crate::acmod_state::emit_scene_batch_record_coff(
+            &module,
+            &target,
+            function.sig,
+            &symbol,
+            batch.width,
+        )?;
+        objects.push(ObjectInput {
+            name: symbol,
+            bytes,
+        });
+    }
     if let Some((name, def)) = &graphics_hook {
         let function = module
             .funcs
@@ -935,6 +980,7 @@ fn build_root_from_program(
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(entries.iter().filter_map(|e| e.candidate.clone()));
     exports.extend((0..program.scene_values.len()).map(crate::acmod_state::scene_read_symbol));
+    exports.extend((0..program.batch_values.len()).map(crate::acmod_state::batch_read_symbol));
     if graphics_hook.is_some() {
         exports.push(crate::acmod_state::GRAPHICS_HOOK_SYMBOL.into());
         exports.push(crate::acmod_state::GRAPHICS_CANDIDATE_SYMBOL.into());
@@ -1183,6 +1229,7 @@ pub fn build_root_package_with_node(
         handlers: checked.handlers,
         text_def_ids: checked.text_def_ids,
         scene_values: checked.scene_values,
+        batch_values: checked.batch_values,
         init_def_id: "d___age_ev_init".to_string(),
         seed_def_id: "d___age_ev_seed".to_string(),
         cell_names: checked.cell_names,
@@ -1292,6 +1339,20 @@ fn receipt_json_root(
                 scene_read_kind(read.ty).as_str(),
                 crate::acmod_state::scene_read_symbol(ordinal),
                 if ordinal + 1 == program.scene_values.len() { "" } else { "," }
+            ));
+        }
+        out.push_str("  ],\n");
+    }
+    if !program.batch_values.is_empty() {
+        out.push_str("  \"batch_reads\": [\n");
+        for (ordinal, batch) in program.batch_values.iter().enumerate() {
+            out.push_str(&format!(
+                "    {{\"row\": \"{}\", \"attr\": \"{}\", \"width\": {}, \"symbol\": \"{}\"}}{}\n",
+                json_escape(&batch.row),
+                json_escape(&batch.attr),
+                batch.width,
+                crate::acmod_state::batch_read_symbol(ordinal),
+                if ordinal + 1 == program.batch_values.len() { "" } else { "," }
             ));
         }
         out.push_str("  ],\n");

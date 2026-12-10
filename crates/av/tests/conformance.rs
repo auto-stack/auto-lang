@@ -587,3 +587,5 @@ mod plan163_procedural_instancing;
 mod plan164_lighting_env;
 #[path = "cases/plan165_materials_postfx.rs"]
 mod plan165_materials_postfx;
+#[path = "cases/plan170_w1_ac_a2r_parity.rs"]
+mod plan170_w1_ac_a2r_parity;

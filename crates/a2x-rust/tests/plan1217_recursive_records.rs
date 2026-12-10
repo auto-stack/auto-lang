@@ -62,6 +62,7 @@ fn compile_and_assemble_tree_program(tree_util_src: &str, page_src: &str) -> Str
         handlers: checked.handlers,
         text_def_ids: checked.text_def_ids,
         scene_values: checked.scene_values,
+        batch_values: checked.batch_values,
         init_def_id: "d___age_ev_init".to_string(),
         seed_def_id: "d___age_ev_seed".to_string(),
         cell_names: checked.cell_names,

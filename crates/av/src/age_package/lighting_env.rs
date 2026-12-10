@@ -1,8 +1,13 @@
+use ace_av_core::contract::Value;
 use ace_core::atom_text::Span;
-use ace_core::source::age_package::{AgePackageCompilation, AgeSceneElement, AgeSceneRow};
+use ace_core::source::age_package::{
+    AgePackageCompilation, AgePackageComponent, AgePackageDescription, AgeSceneElement, AgeSceneRow,
+};
 use ace_core::source::age_resources::{MAX_DIR_LIGHTS, MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS};
 
-use super::procedural_instancing::{observe_procedural_instancing, ObservedProceduralScene};
+use super::procedural_instancing::{
+    observe_procedural_instancing, project_procedural_instancing, ObservedProceduralScene,
+};
 use super::scene_values::{has, SceneValues};
 use super::ExecLimits;
 
@@ -161,6 +166,23 @@ fn check_range(row: &AgeSceneRow, key: &str, v: f32, min: f32, max: f32) -> Resu
     Ok(())
 }
 
+fn has_lighting_rows(component: &AgePackageComponent) -> bool {
+    component.scene.iter().any(|row| {
+        matches!(
+            &row.element,
+            AgeSceneElement::HemisphereLight
+                | AgeSceneElement::PbrDirectionalLight
+                | AgeSceneElement::PointLight
+                | AgeSceneElement::SpotLight
+                | AgeSceneElement::Sky3d
+                | AgeSceneElement::EnvLight { .. }
+                | AgeSceneElement::Fog3d { .. }
+                | AgeSceneElement::Camera3d
+                | AgeSceneElement::PostFx3d { .. }
+        )
+    })
+}
+
 /// Evaluate checked lighting, sky, IBL, fog, camera, and procedural/instanced geometry in one pass.
 pub fn observe_lighting_env(
     compiled: &AgePackageCompilation,
@@ -175,28 +197,54 @@ pub fn observe_lighting_env(
         .get(component_index)
         .ok_or("source.age.lighting-component: unknown package component")?;
 
-    let has_lighting_rows = component.scene.iter().any(|row| {
-        matches!(
-            &row.element,
-            AgeSceneElement::HemisphereLight
-                | AgeSceneElement::PbrDirectionalLight
-                | AgeSceneElement::PointLight
-                | AgeSceneElement::SpotLight
-                | AgeSceneElement::Sky3d
-                | AgeSceneElement::EnvLight { .. }
-                | AgeSceneElement::Fog3d { .. }
-                | AgeSceneElement::Camera3d
-                | AgeSceneElement::PostFx3d { .. }
-        )
-    });
-
     let procedural =
         observe_procedural_instancing(compiled, component_index, instance, time_override, limits)?;
-    if procedural.is_none() && !has_lighting_rows {
+    if procedural.is_none() && !has_lighting_rows(component) {
         return Ok(None);
     }
 
     let mut values = SceneValues::new(compiled, component, instance, limits, "lighting");
+    project_lighting_values(component, procedural, &mut values)
+}
+
+/// Project checked lighting, sky, IBL, fog, camera, postfx, and procedural geometry
+/// from any backend (`AV`, `AC`, or `A2R`) via host-provided scalar and batch readers.
+pub fn project_lighting_env<R, B>(
+    description: &AgePackageDescription,
+    component_index: usize,
+    time_override: Option<f32>,
+    mut read: R,
+    batch: B,
+) -> Result<Option<ObservedLightingEnvScene>, String>
+where
+    R: FnMut(&str, &str, Option<usize>) -> Result<Value, String>,
+    B: FnMut(&str, &str, usize, f32, usize) -> Result<Vec<Vec<f32>>, String>,
+{
+    let component = description
+        .components
+        .get(component_index)
+        .ok_or("source.age.lighting-component: unknown package component")?;
+
+    let procedural = project_procedural_instancing(
+        description,
+        component_index,
+        time_override,
+        &mut read,
+        batch,
+    )?;
+    if procedural.is_none() && !has_lighting_rows(component) {
+        return Ok(None);
+    }
+
+    let mut values = SceneValues::host(component, "lighting", &mut read);
+    project_lighting_values(component, procedural, &mut values)
+}
+
+fn project_lighting_values(
+    component: &AgePackageComponent,
+    procedural: Option<ObservedProceduralScene>,
+    values: &mut SceneValues<'_>,
+) -> Result<Option<ObservedLightingEnvScene>, String> {
     let mut camera = None;
     let mut hemisphere = None;
     let mut directionals = Vec::new();
@@ -213,10 +261,10 @@ pub fn observe_lighting_env(
                 if hemisphere.is_some() {
                     return Err("source.age.lighting-budget: duplicate hemisphereLight".into());
                 }
-                let sky_color = read_vec3_or(&mut values, row, "sky_color", [0.6, 0.8, 1.0])?;
+                let sky_color = read_vec3_or(values, row, "sky_color", [0.6, 0.8, 1.0])?;
                 let ground_color =
-                    read_vec3_or(&mut values, row, "ground_color", [0.25, 0.2, 0.15])?;
-                let energy = read_f32_or(&mut values, row, "energy", 1.0)?;
+                    read_vec3_or(values, row, "ground_color", [0.25, 0.2, 0.15])?;
+                let energy = read_f32_or(values, row, "energy", 1.0)?;
                 check_range(row, "energy", energy, 0.0, 8.0)?;
                 hemisphere = Some(ObservedHemisphereLight {
                     name: row.name.clone(),
@@ -239,8 +287,8 @@ pub fn observe_lighting_env(
                         row.name
                     ));
                 }
-                let color = read_vec3_or(&mut values, row, "color", [1.0, 1.0, 1.0])?;
-                let energy = read_f32_or(&mut values, row, "energy", 1.0)?;
+                let color = read_vec3_or(values, row, "color", [1.0, 1.0, 1.0])?;
+                let energy = read_f32_or(values, row, "energy", 1.0)?;
                 check_range(row, "energy", energy, 0.0, 8.0)?;
                 directionals.push(ObservedDirLight {
                     name: row.name.clone(),
@@ -257,10 +305,10 @@ pub fn observe_lighting_env(
                     ));
                 }
                 let position = values.vector(row, "position")?;
-                let color = read_vec3_or(&mut values, row, "color", [1.0, 1.0, 1.0])?;
-                let energy = read_f32_or(&mut values, row, "energy", 1.0)?;
-                let distance = read_f32_or(&mut values, row, "distance", 0.0)?;
-                let decay = read_f32_or(&mut values, row, "decay", 2.0)?;
+                let color = read_vec3_or(values, row, "color", [1.0, 1.0, 1.0])?;
+                let energy = read_f32_or(values, row, "energy", 1.0)?;
+                let distance = read_f32_or(values, row, "distance", 0.0)?;
+                let decay = read_f32_or(values, row, "decay", 2.0)?;
                 check_range(row, "energy", energy, 0.0, 100.0)?;
                 if distance < 0.0 || !distance.is_finite() {
                     return Err(format!(
@@ -286,7 +334,7 @@ pub fn observe_lighting_env(
                     ));
                 }
                 let position = values.vector(row, "position")?;
-                let target = read_vec3_or(&mut values, row, "target", [0.0, 0.0, 0.0])?;
+                let target = read_vec3_or(values, row, "target", [0.0, 0.0, 0.0])?;
                 let diff = [
                     target[0] - position[0],
                     target[1] - position[1],
@@ -298,12 +346,12 @@ pub fn observe_lighting_env(
                         row.name
                     ));
                 }
-                let color = read_vec3_or(&mut values, row, "color", [1.0, 1.0, 1.0])?;
-                let energy = read_f32_or(&mut values, row, "energy", 1.0)?;
-                let distance = read_f32_or(&mut values, row, "distance", 0.0)?;
-                let decay = read_f32_or(&mut values, row, "decay", 2.0)?;
-                let angle = read_f32_or(&mut values, row, "angle", 0.5235988)?;
-                let penumbra = read_f32_or(&mut values, row, "penumbra", 0.15)?;
+                let color = read_vec3_or(values, row, "color", [1.0, 1.0, 1.0])?;
+                let energy = read_f32_or(values, row, "energy", 1.0)?;
+                let distance = read_f32_or(values, row, "distance", 0.0)?;
+                let decay = read_f32_or(values, row, "decay", 2.0)?;
+                let angle = read_f32_or(values, row, "angle", 0.5235988)?;
+                let penumbra = read_f32_or(values, row, "penumbra", 0.15)?;
                 check_range(row, "energy", energy, 0.0, 100.0)?;
                 if distance < 0.0 || !distance.is_finite() {
                     return Err(format!(
@@ -332,18 +380,18 @@ pub fn observe_lighting_env(
                     return Err("source.age.lighting-budget: duplicate sky3d".into());
                 }
                 let sun_direction =
-                    read_vec3_or(&mut values, row, "sun_direction", [0.3, 0.4, -0.85])?;
+                    read_vec3_or(values, row, "sun_direction", [0.3, 0.4, -0.85])?;
                 if len_sq(sun_direction) <= 0.00000001 {
                     return Err(format!(
                         "source.age.lighting-domain: `{}`.sun_direction must be non-zero",
                         row.name
                     ));
                 }
-                let turbidity = read_f32_or(&mut values, row, "turbidity", 4.0)?;
-                let rayleigh = read_f32_or(&mut values, row, "rayleigh", 2.0)?;
-                let mie_coefficient = read_f32_or(&mut values, row, "mie_coefficient", 0.005)?;
-                let mie_directional_g = read_f32_or(&mut values, row, "mie_directional_g", 0.8)?;
-                let exposure = read_f32_or(&mut values, row, "exposure", 0.5)?;
+                let turbidity = read_f32_or(values, row, "turbidity", 4.0)?;
+                let rayleigh = read_f32_or(values, row, "rayleigh", 2.0)?;
+                let mie_coefficient = read_f32_or(values, row, "mie_coefficient", 0.005)?;
+                let mie_directional_g = read_f32_or(values, row, "mie_directional_g", 0.8)?;
+                let exposure = read_f32_or(values, row, "exposure", 0.5)?;
                 check_range(row, "turbidity", turbidity, 1.0, 20.0)?;
                 check_range(row, "rayleigh", rayleigh, 0.0, 10.0)?;
                 check_range(row, "mie_coefficient", mie_coefficient, 0.0, 0.1)?;
@@ -364,13 +412,13 @@ pub fn observe_lighting_env(
                 if env.is_some() {
                     return Err("source.age.lighting-budget: duplicate envLight".into());
                 }
-                let intensity = read_f32_or(&mut values, row, "intensity", 1.0)?;
+                let intensity = read_f32_or(values, row, "intensity", 1.0)?;
                 check_range(row, "intensity", intensity, 0.0, 4.0)?;
-                let sky_color = read_vec3_or(&mut values, row, "sky_color", [0.8, 0.88, 1.0])?;
+                let sky_color = read_vec3_or(values, row, "sky_color", [0.8, 0.88, 1.0])?;
                 let ground_color =
-                    read_vec3_or(&mut values, row, "ground_color", [0.18, 0.16, 0.15])?;
+                    read_vec3_or(values, row, "ground_color", [0.18, 0.16, 0.15])?;
                 let horizon_color =
-                    read_vec3_or(&mut values, row, "horizon_color", [0.55, 0.65, 0.78])?;
+                    read_vec3_or(values, row, "horizon_color", [0.55, 0.65, 0.78])?;
                 env = Some(ObservedEnvLight {
                     name: row.name.clone(),
                     span: row.span,
@@ -385,12 +433,12 @@ pub fn observe_lighting_env(
                 if fog.is_some() {
                     return Err("source.age.lighting-budget: duplicate fog3d".into());
                 }
-                let color = read_vec3_or(&mut values, row, "color", [0.5, 0.6, 0.7])?;
-                let near = read_f32_or(&mut values, row, "near", 5.0)?;
-                let far = read_f32_or(&mut values, row, "far", 30.0)?;
-                let density = read_f32_or(&mut values, row, "density", 0.04)?;
-                let height_min = read_f32_or(&mut values, row, "height_min", -1.0)?;
-                let height_max = read_f32_or(&mut values, row, "height_max", 4.0)?;
+                let color = read_vec3_or(values, row, "color", [0.5, 0.6, 0.7])?;
+                let near = read_f32_or(values, row, "near", 5.0)?;
+                let far = read_f32_or(values, row, "far", 30.0)?;
+                let density = read_f32_or(values, row, "density", 0.04)?;
+                let height_min = read_f32_or(values, row, "height_min", -1.0)?;
+                let height_max = read_f32_or(values, row, "height_max", 4.0)?;
                 if mode == "linear" && (!near.is_finite() || !far.is_finite() || near >= far || near < 0.0) {
                     return Err(format!(
                         "source.age.lighting-domain: `{}` linear fog requires 0 <= near < far",
@@ -424,8 +472,8 @@ pub fn observe_lighting_env(
                 if camera.is_some() {
                     return Err("source.age.lighting-budget: duplicate camera3d".into());
                 }
-                let eye = read_vec3_or(&mut values, row, "eye", [0.0, 4.0, 10.0])?;
-                let target = read_vec3_or(&mut values, row, "target", [0.0, 0.0, 0.0])?;
+                let eye = read_vec3_or(values, row, "eye", [0.0, 4.0, 10.0])?;
+                let target = read_vec3_or(values, row, "target", [0.0, 0.0, 0.0])?;
                 let diff = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
                 if len_sq(diff) <= 0.00000001 {
                     return Err(format!(
@@ -433,7 +481,7 @@ pub fn observe_lighting_env(
                         row.name
                     ));
                 }
-                let fov = read_f32_or(&mut values, row, "fov", 45.0)?;
+                let fov = read_f32_or(values, row, "fov", 45.0)?;
                 check_range(row, "fov", fov, 10.0, 120.0)?;
                 camera = Some(ObservedCamera3d {
                     name: row.name.clone(),
@@ -447,15 +495,15 @@ pub fn observe_lighting_env(
                 if postfx.is_some() {
                     return Err("source.age.postfx-budget: duplicate postfx3d".into());
                 }
-                let exposure = read_f32_or(&mut values, row, "exposure", 1.0)?;
+                let exposure = read_f32_or(values, row, "exposure", 1.0)?;
                 let bloom_enabled = if has(row, "bloom_enabled") {
                     values.boolean(row, "bloom_enabled")?
                 } else {
                     false
                 };
-                let bloom_threshold = read_f32_or(&mut values, row, "bloom_threshold", 1.0)?;
-                let bloom_strength = read_f32_or(&mut values, row, "bloom_strength", 0.5)?;
-                let bloom_radius = read_f32_or(&mut values, row, "bloom_radius", 0.5)?;
+                let bloom_threshold = read_f32_or(values, row, "bloom_threshold", 1.0)?;
+                let bloom_strength = read_f32_or(values, row, "bloom_strength", 0.5)?;
+                let bloom_radius = read_f32_or(values, row, "bloom_radius", 0.5)?;
                 for (k, v, min, max) in [
                     ("exposure", exposure, 0.05, 8.0),
                     ("bloom_threshold", bloom_threshold, 0.0, 10.0),

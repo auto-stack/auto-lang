@@ -102,6 +102,7 @@ pub struct EventModuleSource {
     /// RGBA components, hierarchy/editor transforms). Empty on the UI
     /// component/package lane.
     pub scene_reads: Vec<ModuleSceneRead>,
+    pub batch_reads: Vec<ModuleBatchRead>,
     /// PLAN-1187: exported argument-free graphics hook name (`a2r.hook.v1`), if any.
     pub graphics_hook: Option<String>,
     /// PLAN-1187: exported camera getters (`a2r.camera.<name>.v1`).
@@ -116,6 +117,16 @@ pub struct ModuleSceneRead {
     pub attr: String,
     pub axis: Option<u32>,
     pub kind: &'static str,
+    pub symbol: String,
+}
+
+/// One exported AGE instanced batch read (`a2r.batch.<ord>.v1`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleBatchRead {
+    pub ordinal: u32,
+    pub row: String,
+    pub attr: String,
+    pub width: u32,
     pub symbol: String,
 }
 
@@ -744,11 +755,40 @@ pub fn assemble_event_program_module(
         });
     }
 
+    let mut batch_reads = Vec::new();
+    for (ordinal, batch) in program.batch_values.iter().enumerate() {
+        let name = rust_fn_name(batch.def_id.strip_prefix("d_").unwrap_or(&batch.def_id));
+        let symbol = format!("a2r.batch.{ordinal}.v1");
+        let pack_expr = match batch.width {
+            16 => "[v.f_m00, v.f_m01, v.f_m02, v.f_m03, v.f_m10, v.f_m11, v.f_m12, v.f_m13, v.f_m20, v.f_m21, v.f_m22, v.f_m23, v.f_m30, v.f_m31, v.f_m32, v.f_m33]",
+            3 => "[v.f_x, v.f_y, v.f_z]",
+            other => {
+                return Err(reject(
+                    "a2r.module.batch-width",
+                    format!("batch read `{}` has unsupported width {other}", batch.attr),
+                ))
+            }
+        };
+        let w = batch.width;
+        let code = format!(
+            "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_batch_{ordinal}(i: i32, t_bits: u32, out: *mut f32, cap: i32) -> i32 {{\n    if out.is_null() || cap < {w} {{\n        return -30;\n    }}\n    match {name}(i, f32::from_bits(t_bits)) {{\n        Ok(v) => {{\n            let arr = {pack_expr};\n            unsafe {{ std::ptr::copy_nonoverlapping(arr.as_ptr(), out, {w}); }}\n            {w} as i32\n        }}\n        Err(_) => -1,\n    }}\n}}\n\n"
+        );
+        lib.push_str(&code);
+        batch_reads.push(ModuleBatchRead {
+            ordinal: ordinal as u32,
+            row: batch.row.clone(),
+            attr: batch.attr.clone(),
+            width: w as u32,
+            symbol,
+        });
+    }
+
     Ok(EventModuleSource {
         lib_rs: lib,
         entries,
         cells,
         scene_reads,
+        batch_reads,
         graphics_hook: None,
         cameras: Vec::new(),
     })

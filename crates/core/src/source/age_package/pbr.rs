@@ -8,7 +8,9 @@ use crate::source::age_resources::{
     is_opaque_pbr_row, scene_attr_value_kind, AttrValueKind, CAP_AGE3D_LIGHTING_ENV,
     CAP_AGE3D_OPAQUE_PBR, MAX_PBR_LIGHTS, MAX_PBR_MATERIALS,
 };
-use crate::source::ast::{Expr, ExprKind, FnItem, TypeRef, TypeWord};
+use crate::source::ast::{
+    Arg, Expr, ExprKind, FnItem, Ident, Param, ParamMode, TypeAnn, TypeRef, TypeWord,
+};
 use std::collections::BTreeSet;
 
 fn typed_parts(
@@ -16,18 +18,34 @@ fn typed_parts(
     kind: AttrValueKind,
 ) -> Result<Vec<(Option<usize>, &Expr)>, Vec<Diagnostic>> {
     let values = match (kind, &attr.value.kind) {
-        (AttrValueKind::PbrVec3, ExprKind::TupleLit(parts)) if parts.len() == 3 => parts
+        (
+            AttrValueKind::PbrVec3
+            | AttrValueKind::ProceduralVec3
+            | AttrValueKind::LightingVec3,
+            ExprKind::TupleLit(parts),
+        ) if parts.len() == 3 => parts
             .iter()
             .enumerate()
             .map(|(i, expr)| (Some(i), expr))
             .collect(),
-        (AttrValueKind::PbrVec3, _) => {
+        (
+            AttrValueKind::PbrVec3
+            | AttrValueKind::ProceduralVec3
+            | AttrValueKind::LightingVec3,
+            _,
+        ) => {
             return Err(vec![text_diag(
                 "source.age.pbr-value",
                 format!("`{}` requires three Float expressions", attr.key),
                 attr.value.span,
             )])
         }
+        (AttrValueKind::ProceduralColor, ExprKind::TupleLit(parts)) if parts.len() == 3 => parts
+            .iter()
+            .enumerate()
+            .map(|(i, expr)| (Some(i), expr))
+            .collect(),
+        (AttrValueKind::ProceduralColor, _) => Vec::new(),
         _ => vec![(None, &attr.value)],
     };
     Ok(values)
@@ -36,9 +54,14 @@ fn typed_parts(
 fn value_type(kind: AttrValueKind) -> (TypeWord, &'static str) {
     match kind {
         AttrValueKind::ClipText => (TypeWord::StrOwned, "clip"),
-        AttrValueKind::ClipFlag => (TypeWord::Bool, "clip"),
-        AttrValueKind::ClipFloat => (TypeWord::Float, "clip"),
-        AttrValueKind::ClipIndex => (TypeWord::I32, "clip"),
+        AttrValueKind::ClipFlag | AttrValueKind::ProceduralBool | AttrValueKind::PostFxBool => {
+            (TypeWord::Bool, "clip")
+        }
+        AttrValueKind::ClipFloat
+        | AttrValueKind::ProceduralFloat
+        | AttrValueKind::LightingFloat
+        | AttrValueKind::PostFxFloat => (TypeWord::Float, "clip"),
+        AttrValueKind::ClipIndex | AttrValueKind::ProceduralInt => (TypeWord::I32, "clip"),
         AttrValueKind::PbrIndex => (TypeWord::I32, "pbr"),
         _ => (TypeWord::Float, "pbr"),
     }
@@ -94,6 +117,16 @@ pub struct EventSceneValue {
     pub ty: TypeWord,
 }
 
+/// Source coordinates and record width (`16` for `Mat4`, `3` for `Vec3`) of
+/// one per-instance batch evaluator function `(int, float) -> Record`.
+#[derive(Clone, Debug)]
+pub struct EventBatchValue {
+    pub row: String,
+    pub attr: String,
+    pub width: usize,
+    pub def_id: String,
+}
+
 pub(crate) fn event_scene_value_functions(
     node: &ComponentNode,
 ) -> Result<Vec<(EventSceneValue, FnItem)>, Vec<Diagnostic>> {
@@ -107,11 +140,26 @@ pub(crate) fn event_scene_value_functions(
                 | AttrValueKind::ClipText
                 | AttrValueKind::ClipFlag
                 | AttrValueKind::ClipFloat
-                | AttrValueKind::ClipIndex),
+                | AttrValueKind::ClipIndex
+                | AttrValueKind::ProceduralFloat
+                | AttrValueKind::ProceduralInt
+                | AttrValueKind::ProceduralBool
+                | AttrValueKind::ProceduralVec3
+                | AttrValueKind::ProceduralColor
+                | AttrValueKind::LightingFloat
+                | AttrValueKind::LightingVec3
+                | AttrValueKind::PostFxFloat
+                | AttrValueKind::PostFxBool),
             ) = scene_attr_value_kind(&row.kind, &attr.key)
             else {
                 continue;
             };
+            if kind == AttrValueKind::ProceduralColor
+                && row.kind == "instancedMesh"
+                && !matches!(&attr.value.kind, ExprKind::TupleLit(_))
+            {
+                continue;
+            }
             let (ty, _) = value_type(kind);
             for (axis, expression) in typed_parts(attr, kind)? {
                 let expression = rename_expr(expression, FieldBinding::GlobalCell, &node.fields)?;
@@ -137,6 +185,104 @@ pub(crate) fn event_scene_value_functions(
         }
     }
     Ok(values)
+}
+
+pub(crate) fn event_batch_value_functions(
+    node: &ComponentNode,
+) -> Result<Vec<(EventBatchValue, FnItem)>, Vec<Diagnostic>> {
+    let mut batches = Vec::new();
+    for row in &node.view.scene_components {
+        if row.kind != "instancedMesh" {
+            continue;
+        }
+        for attr in &row.attrs {
+            let (width, ret_type_name) = match attr.key.as_str() {
+                "transform" => (16usize, "math3d.Mat4"),
+                "color" if matches!(&attr.value.kind, ExprKind::Var(_) | ExprKind::Field { .. }) => {
+                    (3usize, "math3d.Vec3")
+                }
+                _ => continue,
+            };
+            let span = attr.value.span;
+            let i_arg = Arg::Pos(Expr {
+                span,
+                kind: ExprKind::Var(Ident {
+                    name: "__i".into(),
+                    span,
+                }),
+            });
+            let t_arg = Arg::Pos(Expr {
+                span,
+                kind: ExprKind::Var(Ident {
+                    name: "__t".into(),
+                    span,
+                }),
+            });
+            let call_expr = match &attr.value.kind {
+                ExprKind::Var(callee) => Expr {
+                    span,
+                    kind: ExprKind::Call {
+                        callee: callee.clone(),
+                        args: vec![i_arg, t_arg],
+                    },
+                },
+                ExprKind::Field { base, name: field } => Expr {
+                    span,
+                    kind: ExprKind::MethodCall {
+                        recv: base.clone(),
+                        name: field.clone(),
+                        args: vec![i_arg, t_arg],
+                        instance: None,
+                    },
+                },
+                _ => continue,
+            };
+            let fn_name = format!("__age_ev_batch_{}", batches.len());
+            let params = vec![
+                Param {
+                    name: Ident {
+                        name: "__i".into(),
+                        span,
+                    },
+                    ty: TypeAnn {
+                        kind: TypeRef::Builtin(TypeWord::I32),
+                        span,
+                    },
+                    mode: ParamMode::Default,
+                    default: None,
+                    span,
+                },
+                Param {
+                    name: Ident {
+                        name: "__t".into(),
+                        span,
+                    },
+                    ty: TypeAnn {
+                        kind: TypeRef::Builtin(TypeWord::Float),
+                        span,
+                    },
+                    mode: ParamMode::Default,
+                    default: None,
+                    span,
+                },
+            ];
+            let ret = TypeRef::Record(Ident {
+                name: ret_type_name.to_string(),
+                span,
+            });
+            let function = typed_scene_fn(&fn_name, &call_expr, span, params, ret);
+            batches.push((
+                EventBatchValue {
+                    row: row.name.clone(),
+                    attr: attr.key.clone(),
+                    width,
+                    def_id: crate::source::adapter::free_fn_def_id(&fn_name),
+                },
+                function,
+            ));
+        }
+    }
+    Ok(batches)
 }
 
 /// Validate the topology in the shared front door, before any host sees it.

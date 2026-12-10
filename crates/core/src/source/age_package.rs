@@ -47,8 +47,8 @@ mod procedural;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
 pub(crate) use pbr::stateful_scene_value_functions;
-pub(crate) use pbr::event_scene_value_functions;
-pub use pbr::EventSceneValue;
+pub(crate) use pbr::{event_batch_value_functions, event_scene_value_functions};
+pub use pbr::{EventBatchValue, EventSceneValue};
 pub(crate) use procedural::procedural_scene_value_functions;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
@@ -1040,6 +1040,7 @@ pub struct PackageEventChecked {
     pub handlers: Vec<crate::source::age_component::ComponentEventHandlerOut>,
     pub text_def_ids: Vec<String>,
     pub scene_values: Vec<EventSceneValue>,
+    pub batch_values: Vec<EventBatchValue>,
     pub cell_names: Vec<String>,
     pub text_leaf_count: usize,
     pub list_fields: Vec<bool>,
@@ -1100,6 +1101,9 @@ fn import_symbol_map(
         }
     }
     for (symbol, (package, module, name)) in &bound.type_origins {
+        if package == "std" && module == "age_math3d" {
+            map.insert(format!("math3d.{name}"), (symbol.clone(), true));
+        }
         let key = format!("{package}::{module}");
         if key == entry || module == entry {
             map.entry(name.clone()).or_insert((symbol.clone(), true));
@@ -2122,6 +2126,7 @@ pub fn compile_age_package_event_program_with_node(
         handlers: derived.handlers,
         text_def_ids: derived.text_def_ids,
         scene_values: derived.scene_values,
+        batch_values: derived.batch_values,
         cell_names: derived.cell_names,
         text_leaf_count: derived.text_leaf_count,
         list_fields: derived.list_fields,
