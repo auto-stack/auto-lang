@@ -31,6 +31,8 @@ pub struct JsonSourceOp {
 }
 
 const P_TEXT: &[VT] = &[VT::Str];
+const P_TEXT_TEXT: &[VT] = &[VT::Str, VT::Str];
+const P_TEXT_INT: &[VT] = &[VT::Str, VT::I32];
 /// PLAN-117（round-23，029 真语料④）：`json.stringify(value)` 的参数是
 /// json 值域任意值（Dyn 承载；Object/List/标量在调用点 coerce）。
 const P_VALUE: &[VT] = &[VT::Dyn];
@@ -53,6 +55,32 @@ pub const JSON_SOURCE_OPS: &[JsonSourceOp] = &[
         symbol: "auto.json.parse.v1",
         params: P_TEXT,
         result: VT::Dyn,
+    },
+    // The legacy backend methods accept serialized JSON and return JSON
+    // fragments. They share the same checked JSON capability as parse.
+    JsonSourceOp {
+        callee: "json.type_of",
+        symbol: "auto.json.type-of.v1",
+        params: P_TEXT,
+        result: VT::StrOwned,
+    },
+    JsonSourceOp {
+        callee: "json.get",
+        symbol: "auto.json.get.v1",
+        params: P_TEXT_TEXT,
+        result: VT::StrOwned,
+    },
+    JsonSourceOp {
+        callee: "json.get_at",
+        symbol: "auto.json.get-at.v1",
+        params: P_TEXT_INT,
+        result: VT::StrOwned,
+    },
+    JsonSourceOp {
+        callee: "json.len",
+        symbol: "auto.json.len.v1",
+        params: P_TEXT,
+        result: VT::I32,
     },
     JsonSourceOp {
         callee: "json.stringify",
