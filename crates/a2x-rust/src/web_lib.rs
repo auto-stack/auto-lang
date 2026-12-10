@@ -1334,6 +1334,7 @@ impl WebEmitter {
                 ..
             } => {
                 ctx.loop_depth += 1;
+                let iter_ty = self.guess_expr_type(iter, &ctx.locals);
                 let iter_s = if let ExprKind::Range {
                     start,
                     end,
@@ -1347,12 +1348,15 @@ impl WebEmitter {
                     } else {
                         format!("({}..{})", a, b)
                     }
+                } else if iter_ty.is_string_like() && value.is_none() {
+                    let text = self.emit_expr(iter, ctx, None)?;
+                    format!("({text}).chars()")
                 } else {
                     self.emit_expr_owned(iter, ctx, None)?
                 };
-                let iter_ty = self.guess_expr_type(iter, &ctx.locals);
                 let elem_ty = match iter_ty {
                     RType::List(inner) => *inner,
+                    ty if ty.is_string_like() => RType::Char,
                     _ => RType::Unknown,
                 };
                 let pat = if let Some(val) = value {
@@ -2320,6 +2324,11 @@ impl WebEmitter {
         }
         let r_str = self.emit_expr(recv, ctx, None)?;
         match method {
+            "as" if r_ty == RType::Char && args.len() == 1
+                && matches!(&arg_expr(&args[0]).kind, ExprKind::TypeWordArg(TypeWord::Int | TypeWord::I64)) =>
+            {
+                Ok(format!("({r_str} as u32 as i64)"))
+            }
             "sub" | "substr" if r_ty.is_string_like() && args.len() == 2 => {
                 let start = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
                 let end_or_length = self.emit_expr(arg_expr(&args[1]), ctx, None)?;
@@ -2461,7 +2470,7 @@ impl WebEmitter {
                 }
                 RType::Unknown
             }
-            ExprKind::Method { recv, name, .. } | ExprKind::MethodCall { recv, name, .. } => {
+            ExprKind::Method { recv, name, args } | ExprKind::MethodCall { recv, name, args, .. } => {
                 if let ExprKind::GenericType { name: gname, args } = &recv.kind {
                     if gname.name == "List" && name.name == "new" {
                         let inner = args
@@ -2500,6 +2509,12 @@ impl WebEmitter {
                     }
                 }
                 match name.name.as_str() {
+                    "as" if args.len() == 1
+                        && self.guess_expr_type(recv, locals) == RType::Char
+                        && matches!(&arg_expr(&args[0]).kind, ExprKind::TypeWordArg(TypeWord::Int | TypeWord::I64)) =>
+                    {
+                        RType::I64
+                    }
                     "as_bool" if self.guess_expr_type(recv, locals) == RType::JsonValue => RType::I64,
                     "len" | "char_at" | "parse" => RType::I64,
                     "slice" | "sub" | "substr" | "lower" | "to_string" | "trim" | "to_lowercase" | "to_uppercase" | "replace" => {

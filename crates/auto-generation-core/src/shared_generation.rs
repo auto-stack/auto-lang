@@ -1013,6 +1013,21 @@ mod backend_diagnostic_tests {
     }
 
     #[test]
+    fn web_text_iteration_casts_each_unicode_scalar_to_int() {
+        let source = r#"
+pub fn first(text str) int {
+    for c in text {
+        return c as int
+    }
+    return 0
+}
+"#;
+        let (rust, _) = transpile_back_module_to_rs_with_proofs("char_probe", source, None).unwrap();
+        assert!(rust.contains("for c in (text).chars()"), "{rust}");
+        assert!(rust.contains("(c as u32 as i64)"), "{rust}");
+    }
+
+    #[test]
     fn bearer_post_uses_the_verified_producer_for_each_context() {
         let body = r#"return http.post_bearer("http://localhost", "{}", "key")"#;
         let source = format!("fn request() str {{ {body} }}");
