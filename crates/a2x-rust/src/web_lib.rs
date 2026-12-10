@@ -2103,6 +2103,44 @@ impl WebEmitter {
         Ok(expression)
     }
 
+    fn emit_json_value_call(
+        &mut self,
+        method: &str,
+        args: &[Arg],
+        ctx: &mut FnCtx,
+    ) -> Result<String, String> {
+        let (value, argument) = match (method, args) {
+            ("get" | "get_at", [value, argument]) => (value, Some(argument)),
+            ("encode" | "as_string" | "as_int" | "len", [value]) => (value, None),
+            _ => return Err(format!("invalid arguments for json.{method}")),
+        };
+        let value = self.emit_expr(arg_expr(value), ctx, None)?;
+        let mut arguments = format!("&({value})");
+        if let Some(argument) = argument {
+            let argument = self.emit_expr(arg_expr(argument), ctx, None)?;
+            if method == "get_at" {
+                arguments.push_str(&format!(", usize::try_from({argument}).unwrap_or(usize::MAX)"));
+            } else {
+                arguments.push_str(&format!(", &({argument})"));
+            }
+        }
+        let call = format!("a2r_std::json::{method}({arguments})");
+        let symbol = if method == "encode" {
+            method.to_owned()
+        } else {
+            format!("JsonValue.{method}")
+        };
+        if matches!(method, "get" | "get_at") {
+            // The verified lookup returns a borrowed nullable Value. Materialize
+            // an owned Value for the Auto expression using Rust's Clone.
+            self.record_stdlib_call("json", &symbol, call.clone());
+            return Ok(format!("{call}.clone()"));
+        }
+        let emitted = if method == "len" { format!("({call} as i64)") } else { call };
+        self.record_stdlib_call("json", &symbol, emitted.clone());
+        Ok(emitted)
+    }
+
     fn emit_method_call(
         &mut self,
         recv: &Expr,
@@ -2138,6 +2176,11 @@ impl WebEmitter {
                         return Err("json.as_bool expects one argument".to_string());
                     };
                     return self.emit_json_as_bool(arg_expr(value), ctx, expected);
+                }
+                if std_mod == "json"
+                    && matches!(method, "encode" | "get" | "get_at" | "as_string" | "as_int" | "len")
+                {
+                    return self.emit_json_value_call(method, args, ctx);
                 }
                 let mut arg_strs = Vec::with_capacity(args.len());
                 if std_mod == "http" && method.starts_with("upload_") {
@@ -2411,10 +2454,15 @@ impl WebEmitter {
                     match (m.name.as_str(), name.name.as_str()) {
                         ("json", "parse") => return RType::JsonValue,
                         ("json", "parse_opt") => return RType::Option(Box::new(RType::JsonValue)),
-                        ("json", "as_bool")
+                        ("json", method)
                             if !locals.contains_key("json") && !self.globals.contains_key("json") =>
                         {
-                            return RType::I64;
+                            match method {
+                                "get" | "get_at" => return RType::JsonValue,
+                                "as_bool" | "as_int" | "len" => return RType::I64,
+                                "as_string" | "encode" => return RType::StringOwned,
+                                _ => {}
+                            }
                         }
                         ("sqlite", "open") => return RType::SqliteDb,
                         ("time", "now_sec" | "now_ms") => return RType::I64,

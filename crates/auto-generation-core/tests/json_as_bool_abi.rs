@@ -76,3 +76,30 @@ pub fn probe(text str) bool {
     assert!(proofs.iter().any(|proof| proof.symbol == "JsonValue.as_bool"
         && proof.verification == VerificationLevel::SignatureChecked));
 }
+
+#[test]
+fn json_web_lookups_and_encoding_prove_the_borrowed_producer() {
+    let source = r#"
+use auto.json
+
+pub fn lookup(text str, index int) str {
+    let value = json.parse(text)
+    let items = json.get(value, "items")
+    let item = json.get_at(items, index)
+    let number = json.as_int(item)
+    let count = json.len(items)
+    let label = json.as_string(json.get(value, "label"))
+    return json.encode(number + count) + json.encode(label)
+}
+"#;
+    let (rust, proofs) = transpile_back_module_to_rs_with_proofs("json_probe", source, None)
+        .expect("emit and prove the checked JSON calls");
+    for symbol in ["encode", "JsonValue.get", "JsonValue.get_at", "JsonValue.as_int", "JsonValue.as_string", "JsonValue.len"] {
+        assert!(proofs.iter().any(|p| p.symbol == symbol
+            && p.verification == VerificationLevel::SignatureChecked), "{symbol}: {rust}");
+    }
+    assert!(rust.contains("get(&(value), &(\"items\"))"), "{rust}");
+    assert!(rust.contains(".clone()"), "{rust}");
+    assert!(rust.contains("usize::try_from(index).unwrap_or(usize::MAX)"), "{rust}");
+    assert!(rust.contains("encode(&("), "{rust}");
+}
