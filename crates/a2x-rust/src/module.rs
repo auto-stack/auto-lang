@@ -502,7 +502,7 @@ fn assemble_event_program_module_inner(
             _ => None,
         });
         let spec = if let Some(id) = record {
-            seed_decoder(&view, Ty::Record(id), &mut record_decoders)?;
+            crate::lower_coll::dyn_record_decoder(&view, Ty::Record(id), &mut record_decoders)?;
             SeedSpec::Record { id, cell: name }
         } else {
             seed_spec(&field.0, &field.1)?
@@ -984,89 +984,6 @@ fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
     }
 }
 
-/// Decode the seed's JSON with the checked record layout. Type information
-/// comes from the lowered cell and never from guest-supplied bytes.
-fn seed_decoder(
-    view: &SemanticView<'_>,
-    ty: Ty,
-    helpers: &mut std::collections::BTreeMap<u32, String>,
-) -> Result<String, A2xReject> {
-    use crate::lower_coll::rust_ty_str;
-
-    let (id, body) = match ty {
-        Ty::Record(id) => {
-            let name = format!("a2r_seed_decode_{id}");
-            if helpers.contains_key(&id) {
-                return Ok(name);
-            }
-            helpers.insert(id, String::new());
-            let record = view.record(id).ok_or_else(|| {
-                reject(
-                    "a2r.module.payload",
-                    "seed record is absent from the checked type table",
-                )
-            })?;
-            let mut fields = String::new();
-            for field in &record.fields {
-                let decode = seed_decoder(view, field.ty, helpers)?;
-                let rust_name = crate::lower::sanitize(&field.name);
-                fields.push_str(&format!(
-                    "        f_{rust_name}: {decode}(&a2x_dyn_get(value, &a2x_dyn_str_view({:?})?)?, depth + 1)?,\n",
-                    field.name
-                ));
-            }
-            (
-                id,
-                format!(
-                    "    a2x_dyn_as_object(value)?;\n    Ok({} {{\n{fields}    }})\n",
-                    rust_ty_str(view, ty)
-                ),
-            )
-        }
-        Ty::List(id) => {
-            let name = format!("a2r_seed_decode_{id}");
-            if helpers.contains_key(&id) {
-                return Ok(name);
-            }
-            helpers.insert(id, String::new());
-            let decode = seed_decoder(view, view.list_elem(id)?, helpers)?;
-            (
-                id,
-                format!("    a2x_dyn_unpack_list_with(value, |item| {decode}(item, depth + 1))\n"),
-            )
-        }
-        other => {
-            let func = match other {
-                Ty::I32 => "a2x_dyn_as_int",
-                Ty::I64 => "a2x_dyn_as_i64",
-                Ty::U64 => "a2x_dyn_as_u64",
-                Ty::Bool => "a2x_dyn_as_bool",
-                Ty::F32 => "a2x_dyn_as_f32",
-                Ty::F64 => "a2x_dyn_as_f64",
-                Ty::StrOwned => "a2x_dyn_as_str",
-                Ty::Object(_) => "a2x_dyn_take_object",
-                Ty::Dyn => "a2x_dyn_share",
-                _ => {
-                    return Err(reject(
-                        "a2r.module.payload",
-                        format!(
-                            "unsupported record seed member of type `{}`",
-                            view.ty_name(other)
-                        ),
-                    ))
-                }
-            };
-            return Ok(format!("(|v, _depth| {func}(v))"));
-        }
-    };
-    let name = format!("a2r_seed_decode_{id}");
-    let rust_ty = rust_ty_str(view, ty);
-    helpers.insert(id, format!(
-        "fn {name}(value: &A2xDyn, depth: u32) -> A2xResult<{rust_ty}> {{\n    if depth > A2X_MAX_DYN_DEPTH {{ return Err(AutoTrap::Budget); }}\n{body}}}\n"
-    ));
-    Ok(name)
-}
-
 fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
     let mut params = Vec::new();
     let mut args = Vec::new();
@@ -1082,7 +999,7 @@ fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
                 ));
                 if let SeedSpec::Record { id, cell } = spec {
                     bindings.push_str(&format!(
-                        "        let r{index} = a2r_seed_decode_{id}(&a2x_json_parse(s{index})?, 0)?;\n"
+                        "        let r{index} = a2x_dyn_decode_{id}(&a2x_json_parse(s{index})?, 0)?;\n"
                     ));
                     record_writes.push_str(&format!("        unsafe {{ {cell} = r{index}; }}\n"));
                 } else {

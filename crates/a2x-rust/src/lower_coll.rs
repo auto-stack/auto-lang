@@ -503,6 +503,83 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> Result<RExpr, A2xRe
     })
 }
 
+/// Generate recovery helpers from the checked record and list layouts.
+pub(crate) fn dyn_record_decoder(
+    view: &SemanticView<'_>,
+    ty: Ty,
+    helpers: &mut std::collections::BTreeMap<u32, String>,
+) -> Result<String, A2xReject> {
+    let (id, body) = match ty {
+        Ty::Record(id) => {
+            let name = format!("a2x_dyn_decode_{id}");
+            if helpers.contains_key(&id) {
+                return Ok(name);
+            }
+            helpers.insert(id, String::new());
+            let record = view.record(id).ok_or_else(|| {
+                A2xReject::new(
+                    "a2x.internal",
+                    "record is absent from the checked type table",
+                )
+            })?;
+            let mut fields = String::new();
+            for field in &record.fields {
+                let decode = dyn_record_decoder(view, field.ty, helpers)?;
+                let rust_name = crate::lower::sanitize(&field.name);
+                fields.push_str(&format!(
+                    "        f_{rust_name}: {decode}(&a2x_dyn_get(value, &a2x_dyn_str_view({:?})?)?, depth + 1)?,\n",
+                    field.name
+                ));
+            }
+            (
+                id,
+                format!(
+                    "    a2x_dyn_as_object(value)?;\n    Ok({} {{\n{fields}    }})\n",
+                    rust_ty_str(view, ty)
+                ),
+            )
+        }
+        Ty::List(id) => {
+            let name = format!("a2x_dyn_decode_{id}");
+            if helpers.contains_key(&id) {
+                return Ok(name);
+            }
+            helpers.insert(id, String::new());
+            let decode = dyn_record_decoder(view, view.list_elem(id)?, helpers)?;
+            (
+                id,
+                format!("    a2x_dyn_unpack_list_with(value, |item| {decode}(item, depth + 1))\n"),
+            )
+        }
+        other => {
+            let func = match other {
+                Ty::I32 => "a2x_dyn_as_int",
+                Ty::I64 => "a2x_dyn_as_i64",
+                Ty::U64 => "a2x_dyn_as_u64",
+                Ty::Bool => "a2x_dyn_as_bool",
+                Ty::F32 => "a2x_dyn_as_f32",
+                Ty::F64 => "a2x_dyn_as_f64",
+                Ty::StrOwned => "a2x_dyn_as_str",
+                Ty::Object(_) => "a2x_dyn_take_object",
+                Ty::Dyn => "a2x_dyn_share",
+                _ => {
+                    return Err(A2xReject::unsupported_op(format!(
+                        "cannot recover a dynamic record field of type `{}`",
+                        view.ty_name(other)
+                    )))
+                }
+            };
+            return Ok(format!("(|v, _depth| {func}(v))"));
+        }
+    };
+    let name = format!("a2x_dyn_decode_{id}");
+    let rust_ty = rust_ty_str(view, ty);
+    helpers.insert(id, format!(
+        "fn {name}(value: &A2xDyn, depth: u32) -> A2xResult<{rust_ty}> {{\n    if depth > A2X_MAX_DYN_DEPTH {{ return Err(AutoTrap::Budget); }}\n{body}}}\n"
+    ));
+    Ok(name)
+}
+
 fn dyn_scalar_recovery(ty: Ty) -> Option<&'static str> {
     match ty {
         Ty::I32 => Some("a2x_dyn_as_int"),
@@ -4956,6 +5033,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             args.push(RExpr::Ref { inner: Box::new(v) });
                         }
                     } else if modes.get(param_idx) == Some(&hir::ParamMode::View)
+                        && matches!(param_tys.get(param_idx), Some(Ty::Dyn | Ty::Object(_)))
+                    {
+                        // Rust carries dynamic view arguments by value. Share
+                        // the handle while the caller's binding remains live.
+                        let (owned, _) = self.ensure_owned_dyn(*a, param_tys[param_idx], v, out);
+                        args.push(owned);
+                    } else if modes.get(param_idx) == Some(&hir::ParamMode::View)
                         && matches!(param_ty_cache(&self, target, param_idx), Some(Ty::Variant(_)))
                     {
                         // PLAN-1115 (T-05): a variant passed under View mode
@@ -5282,6 +5366,22 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     return self.pack_expr_to_dyn(operand, o, from, out);
                 }
                 // Dyn -> T: the checked recover (type mismatch = DynType).
+                if matches!(to, Ty::Record(_)) {
+                    let mut decoders = std::collections::BTreeMap::new();
+                    let func = dyn_record_decoder(self.view, to, &mut decoders)?;
+                    for helper in decoders.into_values() {
+                        self.emit_raw_fn_once(out, helper);
+                    }
+                    return self.coll_temp(
+                        id,
+                        rust_ty_str(self.view, to),
+                        RExpr::Call {
+                            func,
+                            args: vec![RExpr::Ref { inner: Box::new(o) }, RExpr::I32Lit(0)],
+                        },
+                        out,
+                    );
+                }
                 let func = if let Ty::List(list) = to {
                     self.dyn_list_recovery(list, out)?
                 } else {

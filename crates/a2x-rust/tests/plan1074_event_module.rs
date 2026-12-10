@@ -713,7 +713,8 @@ node RecordProbe {
     view { text "Rows" {} }
     on {
         .Save -> {
-            .result = json.stringify(.row)
+            let rebuilt Row = json.parse(json.stringify(.row))
+            .result = json.stringify(rebuilt)
             .count = .row.values.len()
         }
     }
