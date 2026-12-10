@@ -390,3 +390,25 @@ fn main() int { return 0 }";
         outcome => panic!("expected migration diagnostic, got {outcome:?}"),
     }
 }
+
+
+#[test]
+fn p1331_invalid_local_after_valid_list_and_else_if_points_to_the_name() {
+    let source = r#"pub fn probe(arg int) int {
+    var content []int = []
+    if arg == 0 { return 0 }
+    else if arg == 1 { return 1 }
+    let if = 7
+    return content.len()
+}
+"#;
+    let errors = ace_core::source::packages::parse_package_source_auto(
+        source,
+        ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+    )
+    .unwrap_err();
+    let error = &errors[0];
+    assert_eq!(error.code, "source.unsupported", "{error:?}");
+    assert!(error.message.contains("keyword `if` cannot be used as a name"), "{error:?}");
+    assert_eq!(&source[error.span.start..error.span.end], "if", "{error:?}");
+}

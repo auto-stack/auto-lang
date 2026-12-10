@@ -2264,8 +2264,19 @@ impl<'c, 'a> Walker<'c, 'a> {
                     return Some(self.name_error(ng, ntext, nsp, "local name"));
                 }
                 self.i += 1;
-                // 注解
-                if let Some((asp, ag, atext, _)) = self.cur() {
+                // The recovered error region can start at a valid list annotation.
+                let annotation = self.i;
+                while self.cx.profile.is_auto_language()
+                    && matches!(self.cur(), Some((_, _, "[", _)))
+                    && matches!(self.at(self.i + 1), Some((_, _, "]", _)))
+                {
+                    self.i += 2;
+                }
+                if self.i != annotation {
+                    if let Some(d) = self.walk_closure_param_type() {
+                        return Some(d);
+                    }
+                } else if let Some((asp, ag, atext, _)) = self.cur() {
                     let is_type = atext == "int" || atext == "i32" || atext == "bool";
                     // PLAN-928（T-04）：collections 词域——Str/char(closures) 收，
                     // 小写 str/char 拒；text 面三词全收。
@@ -2335,7 +2346,7 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
                 self.sep_check()
             }
-            "if" => {
+            "if" => loop {
                 self.i += 1;
                 if let Some(d) = self.walk_condition() {
                     return Some(d);
@@ -2348,6 +2359,11 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
                 if matches!(self.cur(), Some((_, _, "else", _))) {
                     self.i += 1;
+                    if matches!(self.cx.profile, SourceProfile::Auto | SourceProfile::AgePackage)
+                        && matches!(self.cur(), Some((_, _, "if", _)))
+                    {
+                        continue;
+                    }
                     if let Some(d) = self.expect_text("{") {
                         return Some(d);
                     }
@@ -2355,8 +2371,8 @@ impl<'c, 'a> Walker<'c, 'a> {
                         return Some(d);
                     }
                 }
-                self.sep_check()
-            }
+                break self.sep_check();
+            },
             "while" => {
                 // PLAN-984 (B-SHELL): plain `while` is part of the Auto
                 // language face; the other wide faces keep the refusal.
@@ -3078,6 +3094,11 @@ impl<'c, 'a> Walker<'c, 'a> {
                     )
                 };
                 return Some(self.unsupported(msg, sp));
+            } else if text == "["
+                && self.cx.profile.is_auto_language()
+                && matches!(self.at(self.i + 1), Some((_, _, "]", _)))
+            {
+                self.i += 2;
             } else if text == "(" {
                 if self.cx.profile.is_closures() && self.closure_header_ahead_tokens(self.i) {
                     // F-941-11（PLAN-941 r8）：`( 参数 ) =>` lambda 头——镜像旧
