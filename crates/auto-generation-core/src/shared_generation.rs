@@ -1085,6 +1085,19 @@ pub fn make_row(title str) Row {
     }
 
     #[test]
+    fn web_module_uses_its_function_return_type_for_waits_and_preserves_tag_as_a_parameter() {
+        let source = r#"
+fn sync_request(tag str) str { return http.post_bearer(tag, "{}", "key") }
+fn async_request(tag str) ~str { return http.post_bearer(tag, "{}", "key") }
+"#;
+        let (code, proofs) = transpile_back_module_to_rs_with_proofs("probe", source, None).unwrap();
+        assert!(code.contains("fn sync_request(tag: &str)"), "{code}");
+        assert!(code.contains("async fn async_request(tag: &str)"), "{code}");
+        assert_eq!(code.matches(".await").count(), 1, "{code}");
+        assert_eq!(proofs.len(), 2);
+    }
+
+    #[test]
     fn rejected_call_reports_symbol_and_backend_module() {
         // Unknown calls must still identify the rejected name and module;
         // type_of is now supported by the native Rust runtime (PLAN-956).

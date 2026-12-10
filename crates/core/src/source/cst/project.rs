@@ -1531,7 +1531,7 @@ fn walk_fn_item_ex(
             }
             {
                 let (sp, g, text) = at(i);
-                if g != k.tok_ident {
+                if g != k.tok_ident && !(g == k.tok_r_tag && cx.profile.is_auto_language()) {
                     if g == k.tok_r_move || g == k.tok_r_to || is_kw_leaf(g, &k) || text == "fn" {
                         return (
                             i,
@@ -2263,7 +2263,9 @@ impl<'c, 'a> Walker<'c, 'a> {
                     // PLAN-928（T-04）：collections 词域——Str/char(closures) 收，
                     // 小写 str/char 拒；text 面三词全收。
                     let coll_ok = self.cx.profile.is_collections()
-                        && (atext == "Str" || (atext == "char" && self.cx.profile.is_closures()));
+                        && (atext == "Str"
+                            || (atext == "str" && self.cx.profile.is_auto_language())
+                            || (atext == "char" && self.cx.profile.is_closures()));
                     let admits_text = self.cx.profile.is_text();
                     if ag == k.tok_ident
                         && !admits_text
@@ -14095,7 +14097,7 @@ impl<'a> Engine<'a> {
             // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它当
             // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
             // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
-            if (ck == self.cx.k.tok_r_tag && self.cx.age_face)
+            if (ck == self.cx.k.tok_r_tag && (self.cx.age_face || self.cx.profile.is_auto_language()))
                 || ((ck == self.cx.k.tok_r_spec
                     || ck == self.cx.k.tok_r_spawn
                     || ck == self.cx.k.tok_r_ext

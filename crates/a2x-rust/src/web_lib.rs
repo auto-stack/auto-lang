@@ -364,6 +364,7 @@ pub fn emit_handler_body(
         .ok_or_else(|| "failed to extract synthetic handler body".to_string())?;
 
     let mut ctx = FnCtx::new(&handler.params, RType::Unknown);
+    ctx.async_ctx = opts.async_ctx;
     for (name, ty) in &opts.known_params {
         ctx.locals
             .insert(name.clone(), RType::from_str_spec(ty, false));
@@ -1018,11 +1019,10 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let mut out = String::new();
         let vis = if is_pub { "pub " } else { "" };
-        let async_kw = if self.async_ctx && owner.is_none() {
-            "async "
-        } else {
-            ""
-        };
+        let async_body = declared_async_body(f);
+        let body = async_body.unwrap_or(&f.body);
+        let async_ctx = async_body.is_some() || (self.async_ctx && owner.is_none());
+        let async_kw = if async_ctx { "async " } else { "" };
         let mut param_strs = Vec::new();
         if owner.is_some() {
             match f.receiver {
@@ -1064,9 +1064,10 @@ impl WebEmitter {
         ));
 
         let mut ctx = FnCtx::new(&f.params, ret_ty.clone());
-        ctx.analyze_block(&f.body, &self.globals);
-        let stmts_len = f.body.stmts.len();
-        for (idx, stmt) in f.body.stmts.iter().enumerate() {
+        ctx.async_ctx = async_ctx;
+        ctx.analyze_block(body, &self.globals);
+        let stmts_len = body.stmts.len();
+        for (idx, stmt) in body.stmts.iter().enumerate() {
             let is_tail = idx + 1 == stmts_len && ret_ty != RType::Unit;
             let lines = self.emit_stmt(stmt, &mut ctx, is_tail)?;
             for l in lines {
@@ -1841,7 +1842,7 @@ impl WebEmitter {
             ExprKind::MutArg { name } => Ok(format!("&mut {}", escape_rust_ident(&name.name))),
             ExprKind::Await(inner) => {
                 let s = self.emit_expr(inner, ctx, None)?;
-                if self.async_ctx {
+                if ctx.async_ctx {
                     Ok(format!("({}).await", s))
                 } else {
                     Ok(s)
@@ -2100,7 +2101,7 @@ impl WebEmitter {
                 }
                 if std_mod == "http" && method == "post_bearer" {
                     let args = arg_strs.join(", ");
-                    let request = if self.async_ctx {
+                    let request = if ctx.async_ctx {
                         format!("a2r_std::http::post_bearer({args}).await")
                     } else {
                         format!("a2r_std::http::post_bearer_sync({args})")
@@ -2116,7 +2117,7 @@ impl WebEmitter {
                 } else {
                     format!("a2r_std::{}::{}({})", std_mod, method, arg_strs.join(", "))
                 };
-                let needs_await = self.async_ctx
+                let needs_await = ctx.async_ctx
                     && std_mod == "http"
                     && matches!(
                         method,
@@ -2403,6 +2404,29 @@ impl WebEmitter {
     }
 }
 
+// The ordinary package projector wraps a declared `~T` body in a scheduler
+// thunk. Rust's async function supplies the same deferred function body.
+fn declared_async_body(function: &FnItem) -> Option<&Block> {
+    if !matches!(&function.ret.kind, TypeRef::Generic { name, .. } if name.name == "Future") {
+        return None;
+    }
+    let [Stmt::Return { value, .. }] = function.body.stmts.as_slice() else {
+        return None;
+    };
+    let ExprKind::Call { callee, args } = &value.kind else { return None };
+    if callee.name != "__sched_future" || value.span != function.span {
+        return None;
+    }
+    let [Arg::Pos(thunk)] = args.as_slice() else { return None };
+    let ExprKind::Closure { move_capture: true, params, body, .. } = &thunk.kind else {
+        return None;
+    };
+    match body.as_ref() {
+        ClosureBody::Block(block) if params.is_empty() => Some(block),
+        _ => None,
+    }
+}
+
 struct FnCtx {
     locals: HashMap<String, RType>,
     mutated_vars: HashSet<String>,
@@ -2411,6 +2435,7 @@ struct FnCtx {
     try_depth: usize,
     loop_depth: usize,
     is_expr_tail: bool,
+    async_ctx: bool,
 }
 
 impl FnCtx {
@@ -2423,6 +2448,7 @@ impl FnCtx {
             try_depth: 0,
             loop_depth: 0,
             is_expr_tail: false,
+            async_ctx: false,
         }
     }
 
@@ -2445,6 +2471,7 @@ impl FnCtx {
             try_depth: 0,
             loop_depth: 0,
             is_expr_tail: false,
+            async_ctx: false,
         }
     }
 

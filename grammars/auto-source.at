@@ -2829,6 +2829,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         params { param() {} many { param-tail() {} } opt(profiles: [auto, auto-packages]) { comma() {} } }
         param-tail { comma() {} param() {} }
         param {
+            alt(profiles: [auto, auto-packages]) {
+                opt { r-move(field: "mode") }
+                opt { mut(field: "mode") }
+                r-tag(field: "name") {}
+                opt { ann-ty(field: "ty") }
+                opt { param-default(field: "default") }
+            }
             // PLAN-1080（D-04）：普通 Auto 语言面收纳旧无类型形参
             // （`fn add(a, b) { … }`）——注解步可选，形参类型由投影/resolve
             // 按体内推导与调用点一致性检查得出；冻结窄面保持必选注解形
@@ -2884,7 +2891,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
             alt(profiles: [auto, auto-packages]) { paren-generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
-            alt(profiles: [auto]) { future-ty(field: "tilde") }
+            alt(profiles: [auto, auto-packages]) { future-ty(field: "tilde") }
             // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
             alt(profiles: [age-component, age-package]) { age-future-ty(field: "tilde") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { err-ty(field: "err") }
@@ -2924,7 +2931,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
             alt(profiles: [auto, auto-packages]) { paren-generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
-            alt(profiles: [auto]) { future-ty(field: "tilde") }
+            alt(profiles: [auto, auto-packages]) { future-ty(field: "tilde") }
             // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
             alt(profiles: [age-component, age-package]) { age-future-ty(field: "tilde") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { err-ty(field: "err") }
@@ -3049,7 +3056,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             tilde(field: "t")
             generic-ty(field: "generic")
         }
-        future-ty(profiles: [auto]) {
+        future-ty(profiles: [auto, auto-packages]) {
             tilde(field: "t")
             err-inner(field: "inner")
         }
@@ -4358,10 +4365,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { true-kw(field: "kw") }
             alt { false-kw(field: "kw") }
             alt { ident() {} }
-            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者仍把
-            // 它当表达式名（`button tag`——上一条循环绑定的标签按钮）。只开
-            // 两个 AGE 面；`tag` 声明形（tag-item）不在 AGE 面，无歧义。
-            alt(profiles: [age-component, age-package]) { r-tag() {} }
+            // `tag` is an identifier in expression position. Ordinary Auto
+            // still recognizes `tag` declarations in item position.
+            alt(profiles: [age-component, age-package, auto, auto-packages]) { r-tag() {} }
             // PLAN-1216 Wave 5c (`A14` map_view.at `json.parse(spec)`): `spec`
             // is a soft keyword in `age-package` (no `spec-item` in this profile).
             alt(profiles: [age-package]) { r-spec() {} }
