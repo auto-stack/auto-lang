@@ -51,6 +51,25 @@ fn p1_dynamic_object_lowers_on_the_language_channel() {
     assert!(program.entry.ends_with("main"), "{}", program.entry);
 }
 
+#[test]
+fn dynamic_list_recovery_uses_the_checked_element_type() {
+    let compiled = compile_ordinary(
+        r#"fn main() int {
+    let source = { items: [19, 23] }
+    let items List<int> = source.items
+    return items.get(0) + items.get(1)
+}"#,
+        "main.at",
+    );
+    let view = SemanticView::from_checked(&compiled.checked).unwrap();
+    let program = ace_a2x_rust::lower_language_program(&view, "main").unwrap();
+    let lowered = ace_a2x_rust::print_program(&program);
+    assert!(
+        lowered.contains("a2x_dyn_unpack_list_i32("),
+        "{lowered}"
+    );
+}
+
 /// P2（1084 显式 null，T-03 翻绿点）：Nil 族整链绿。
 #[test]
 fn p2_nil_lowers_on_the_language_channel() {

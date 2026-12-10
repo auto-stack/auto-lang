@@ -445,6 +445,10 @@ pub fn a2x_dyn_as_list(v: &A2xDyn) -> A2xResult<A2xDynList> {
     match v { A2xDyn::List(l) => Ok(std::rc::Rc::clone(l)), _ => Err(AutoTrap::DynType) }
 }
 
+pub fn a2x_dyn_take_object(value: &A2xDyn) -> A2xResult<A2xDyn> {
+    a2x_dyn_as_object(value).map(A2xDyn::Object)
+}
+
 /// Pack a TYPED (static) dyn-element list into the shared dynamic list
 /// (elements move; the source list is consumed).
 pub fn a2x_dyn_pack_list(mut l: A2xList<A2xDyn>) -> A2xResult<A2xDyn> {
@@ -1122,8 +1126,8 @@ fn a2x_dyn_unpack_list_with<E: A2xCollElem>(
     let A2xDyn::List(src) = v else {
         return Err(AutoTrap::DynType);
     };
+    let items = src.try_borrow().map_err(|_| AutoTrap::DynType)?;
     let mut dst = a2x_coll_list_new::<E>()?;
-    let items = src.borrow();
     for item in items.iter() {
         let converted = match conv(item) {
             Ok(c) => c,
@@ -1388,7 +1392,11 @@ pub fn a2x_coll_list_push<E: A2xCollElem>(l: &mut A2xList<E>, v: E) -> A2xResult
     }
     let cap = l.box_mut().map_or(0, |b| b.capacity());
     if need > cap {
-        l.reserve_exact_cap(1)?;
+        if let Err(error) = l.reserve_exact_cap(1) {
+            let mut v = v;
+            v.a2x_elem_free();
+            return Err(error);
+        }
     }
     if let Err(e) = coll_charge(2, "list-push") {
         let mut v = v;

@@ -481,6 +481,20 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> Result<RExpr, A2xRe
     })
 }
 
+fn dyn_scalar_recovery(ty: Ty) -> Option<&'static str> {
+    match ty {
+        Ty::I32 => Some("a2x_dyn_as_int"),
+        Ty::Bool => Some("a2x_dyn_as_bool"),
+        Ty::Char => Some("a2x_dyn_as_char"),
+        Ty::Str | Ty::StrOwned => Some("a2x_dyn_as_str"),
+        Ty::F32 => Some("a2x_dyn_as_f32"),
+        Ty::F64 => Some("a2x_dyn_as_f64"),
+        Ty::I64 => Some("a2x_dyn_as_i64"),
+        Ty::U64 => Some("a2x_dyn_as_u64"),
+        _ => None,
+    }
+}
+
 /// A static object-key literal's runtime rendering.
 fn key_lit(k: &ace_core::hir::ObjectKey) -> RExpr {
     use ace_core::hir::ObjectKey;
@@ -1181,6 +1195,42 @@ impl<'a, 'v> CollLower<'a, 'v> {
             return;
         }
         out.push(RStmt::RawFn { text });
+    }
+
+    /// Specialize the list materializer using the checked HIR element type.
+    fn dyn_list_recovery(&self, list: u32, out: &mut Vec<RStmt>) -> Result<String, A2xReject> {
+        let element = self.view.list_elem(list)?;
+        let recover = match element {
+            Ty::List(inner) => self.dyn_list_recovery(inner, out)?,
+            Ty::Object(_) => "a2x_dyn_take_object".into(),
+            ty => {
+                let unpack = match ty {
+                    Ty::Dyn | Ty::Nil => "a2x_dyn_unpack_list",
+                    Ty::I32 => "a2x_dyn_unpack_list_i32",
+                    Ty::Bool => "a2x_dyn_unpack_list_bool",
+                    Ty::Char => "a2x_dyn_unpack_list_char",
+                    Ty::Str | Ty::StrOwned => "a2x_dyn_unpack_list_str",
+                    Ty::F32 => "a2x_dyn_unpack_list_f32",
+                    Ty::F64 => "a2x_dyn_unpack_list_f64",
+                    other => {
+                        return Err(A2xReject::unsupported_op(format!(
+                            "A2R cannot recover dynamic list elements as `{}`",
+                            rust_ty_str(self.view, other)
+                        )));
+                    }
+                };
+                return Ok(unpack.into());
+            }
+        };
+        let name = format!("__a2x_dyn_take_list_{list}");
+        let result_ty = rust_ty_str(self.view, Ty::List(list));
+        self.emit_raw_fn_once(
+            out,
+            format!(
+                "fn {name}(value: &A2xDyn) -> A2xResult<{result_ty}> {{\n    a2x_dyn_unpack_list_with(value, {recover})\n}}"
+            ),
+        );
+        Ok(name)
     }
 
     #[inline(never)]
@@ -5090,42 +5140,21 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     return self.pack_expr_to_dyn(operand, o, from, out);
                 }
                 // Dyn -> T: the checked recover (type mismatch = DynType).
-                let func = match to {
-                    Ty::I32 => "a2x_dyn_as_int",
-                    Ty::Bool => "a2x_dyn_as_bool",
-                    Ty::Char => "a2x_dyn_as_char",
-                    Ty::StrOwned | Ty::Str => "a2x_dyn_as_str",
-                    Ty::F32 => "a2x_dyn_as_f32",
-                    Ty::F64 => "a2x_dyn_as_f64",
-                    Ty::I64 => "a2x_dyn_as_i64",
-                    Ty::U64 => "a2x_dyn_as_u64",
-                    Ty::List(list_id) => match self.view.list_elem(list_id)? {
-                        Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_dyn_unpack_list",
-                        Ty::I32 => "a2x_dyn_unpack_list_i32",
-                        Ty::Bool => "a2x_dyn_unpack_list_bool",
-                        Ty::Char => "a2x_dyn_unpack_list_char",
-                        Ty::Str | Ty::StrOwned => "a2x_dyn_unpack_list_str",
-                        Ty::F32 => "a2x_dyn_unpack_list_f32",
-                        Ty::F64 => "a2x_dyn_unpack_list_f64",
-                        other => {
-                            return Err(A2xReject::unsupported_op(format!(
-                                "dyn recover to `List<{}>` awaits the dyn-conversion unit (PLAN-1115 debt)",
-                                other.as_str()
-                            )))
-                        }
-                    },
-                    _ => {
-                        return Err(A2xReject::unsupported_op(format!(
+                let func = if let Ty::List(list) = to {
+                    self.dyn_list_recovery(list, out)?
+                } else {
+                    dyn_scalar_recovery(to).map(str::to_owned).ok_or_else(|| {
+                        A2xReject::unsupported_op(format!(
                             "dyn recover to `{}` awaits the dyn-conversion unit (PLAN-1115 debt)",
                             to.as_str()
-                        )))
-                    }
+                        ))
+                    })?
                 };
                 self.coll_temp(
                     id,
                     rust_ty_str(self.view, to),
                     RExpr::Call {
-                        func: func.into(),
+                        func,
                         args: vec![RExpr::Ref { inner: Box::new(o) }],
                     },
                     out,
