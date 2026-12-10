@@ -261,6 +261,10 @@ T-02 外置后端实装业务通过。`6c911fe` 越过 `fetchDesktopCfgSafe` 后
 
 T-03 013 第三版。正式 SDK 校验 5,698 个文件，生成、资源检查、锁定均通过，原指纹源码缺失已越过。应用编译在生成的 `main.rs` 实际检出 10 条错误（`todo-delivery/rs-route-installed-r3-1324/app-build.log`），归为合并模块内属性位置、`TodoCompletion` 名义类型被生成为 JSON 别名以及对按值形参误加引用。`b6d43fe3` 把内部属性留在生成模块首部并把服务完成结构加入 013 后端声明，基于已安装生成器验证得到 `TodoCompletion { request, ok, status, rows: Vec<Todo> }`。`f7e0d3bb` 按生成目标函数签名匹配模块调用，用第三版实际失败 Rust 的 `update/delete/remove_completed/set_all_todos` 形态定向复验通过。第四版使用这些源重新配对构建和安装。应用业务及旧包恢复仍待完成。
 
+T-02 同一隔离状态经 `auto run -r av` 的 merged 入口也显示界面并读回 `mode: "dark"`，工具记录进程内受检后端，正常退出，用时 5.122 秒。见 `os-config/installed-r2-settings-business-1324/merged-receipt.json`。
+
+T-03 四、五版交付。第四版实际从安装 SDK 生成、校验、锁定，通过第三版的全部编译故障，剩两处消息派生所需的 `TodoCompletion: PartialEq` 缺失（`todo-delivery/rs-route-installed-r4-1324/app-build.log`）。`b7fcc7cd` 正式生成 API 值类型的相等比较，使嵌套的 `Todo` 与 `TodoCompletion` 可用于消息比较。第五版正在按同生成入口重放。第四版安装对旧 `-r vm`、`-r rs --server vm`、`-r rs --render-queue` 均具名拒绝，分别为 0.15 / 0.33 / 0.17 秒，收据 `installed-r4-route-negatives/receipt.json`。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
