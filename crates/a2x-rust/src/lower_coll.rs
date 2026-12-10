@@ -397,8 +397,8 @@ pub fn lower_coll_fn_channel(
 
 /// PLAN-1115 (T-03): pack a typed value into the dynamic representation
 /// by its own static type (identity for the dynamic family).
-fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
-    match ty {
+fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> Result<RExpr, A2xReject> {
+    Ok(match ty {
         Ty::Dyn | Ty::Nil | Ty::Object(_) => v,
         Ty::I32 => RExpr::PlainCall {
             func: "a2x_dyn_int".into(),
@@ -410,6 +410,26 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
         },
         Ty::Char => RExpr::PlainCall {
             func: "a2x_dyn_char".into(),
+            args: vec![v],
+        },
+        Ty::F32 => RExpr::Call {
+            func: "a2x_dyn_pack_f32".into(),
+            args: vec![v],
+        },
+        Ty::F64 => RExpr::Call {
+            func: "a2x_dyn_pack_f64".into(),
+            args: vec![v],
+        },
+        Ty::I64 => RExpr::Call {
+            func: "a2x_dyn_pack_i64".into(),
+            args: vec![v],
+        },
+        Ty::U64 => RExpr::Call {
+            func: "a2x_dyn_pack_u64".into(),
+            args: vec![v],
+        },
+        Ty::U32 => RExpr::Call {
+            func: "a2x_dyn_pack_u32".into(),
             args: vec![v],
         },
         // owned text packs as a COPY (read semantics — the operand local
@@ -435,22 +455,30 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
             let func = match elem {
                 Ty::I32 => "a2x_dyn_pack_list_i32",
                 Ty::Bool => "a2x_dyn_pack_list_bool",
+                Ty::Char => "a2x_dyn_pack_list_char",
                 Ty::Str | Ty::StrOwned => "a2x_dyn_pack_list_str",
-                _ => "a2x_dyn_pack_list",
+                Ty::F32 => "a2x_dyn_pack_list_f32",
+                Ty::F64 => "a2x_dyn_pack_list_f64",
+                Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_dyn_pack_list",
+                other => {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "cannot pack `List<{}>` into `A2xDyn`",
+                        other.as_str()
+                    )))
+                }
             };
             RExpr::Call {
                 func: func.into(),
                 args: vec![v],
             }
         }
-        // Everything else (records, variants, numerics via the catch-all,
-        // closures) does not enter the dynamic domain on this slice — the
-        // lowering rejects by name at the pack site.
-        _ => {
-            let _ = v;
-            unreachable!("pack_to_dyn is only called for packable operand types")
+        other => {
+            return Err(A2xReject::unsupported_expr(format!(
+                "cannot pack `{}` into `A2xDyn`",
+                other.as_str()
+            )))
         }
-    }
+    })
 }
 
 /// A static object-key literal's runtime rendering.
@@ -4286,23 +4314,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             let arg_id = eval_args[0];
                             let o = self.expr(arg_id, out)?;
                             let from = root_ty_of(self, arg_id)?;
-                            if !matches!(
-                                from,
-                                Ty::Dyn
-                                    | Ty::Nil
-                                    | Ty::Object(_)
-                                    | Ty::I32
-                                    | Ty::Bool
-                                    | Ty::Char
-                                    | Ty::Str
-                                    | Ty::StrOwned
-                                    | Ty::List(_)
-                            ) {
-                                return Err(A2xReject::unsupported_expr(format!(
-                                    "`{sym}` operand type `{}` cannot be packed into `A2xDyn`",
-                                    from.as_str()
-                                )));
-                            }
                             if matches!(from, Ty::List(_)) {
                                 if let hir::ExprKind::ReadLocal { local } =
                                     &self.f.body.exprs[arg_id.0 as usize].kind
@@ -4310,7 +4321,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                     self.moved_locals.insert(local.0);
                                 }
                             }
-                            let packed = pack_to_dyn(self.view, o, from);
+                            let packed = pack_to_dyn(self.view, o, from)?;
                             let dyn_val = if matches!(packed, RExpr::Local(_)) {
                                 packed
                             } else {
@@ -4922,7 +4933,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             self.moved_locals.insert(local.0);
                         }
                     }
-                    return Ok(pack_to_dyn(self.view, o, from));
+                    return pack_to_dyn(self.view, o, from);
                 }
                 // Dyn -> T: the checked recover (type mismatch = DynType).
                 let func = match to {
@@ -4930,6 +4941,25 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     Ty::Bool => "a2x_dyn_as_bool",
                     Ty::Char => "a2x_dyn_as_char",
                     Ty::StrOwned | Ty::Str => "a2x_dyn_as_str",
+                    Ty::F32 => "a2x_dyn_as_f32",
+                    Ty::F64 => "a2x_dyn_as_f64",
+                    Ty::I64 => "a2x_dyn_as_i64",
+                    Ty::U64 => "a2x_dyn_as_u64",
+                    Ty::List(list_id) => match self.view.list_elem(list_id)? {
+                        Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_dyn_unpack_list",
+                        Ty::I32 => "a2x_dyn_unpack_list_i32",
+                        Ty::Bool => "a2x_dyn_unpack_list_bool",
+                        Ty::Char => "a2x_dyn_unpack_list_char",
+                        Ty::Str | Ty::StrOwned => "a2x_dyn_unpack_list_str",
+                        Ty::F32 => "a2x_dyn_unpack_list_f32",
+                        Ty::F64 => "a2x_dyn_unpack_list_f64",
+                        other => {
+                            return Err(A2xReject::unsupported_op(format!(
+                                "dyn recover to `List<{}>` awaits the dyn-conversion unit (PLAN-1115 debt)",
+                                other.as_str()
+                            )))
+                        }
+                    },
                     _ => {
                         return Err(A2xReject::unsupported_op(format!(
                             "dyn recover to `{}` awaits the dyn-conversion unit (PLAN-1115 debt)",
@@ -4964,7 +4994,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             self.moved_locals.insert(local.0);
                         }
                     }
-                    vals.push(pack_to_dyn(self.view, v, aty));
+                    vals.push(pack_to_dyn(self.view, v, aty)?);
                 }
                 let obj_name = format!("e{}_obj", id.0);
                 out.push(RStmt::CollLet {
@@ -5004,7 +5034,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let b = self.expr(base, out)?;
                 let k = self.expr(key, out)?;
                 let kty = root_ty_of(self, key)?;
-                let k = pack_to_dyn(self.view, k, kty);
+                let k = pack_to_dyn(self.view, k, kty)?;
                 self.coll_temp(
                     id,
                     "A2xDyn".into(),
@@ -5022,10 +5052,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let b = self.expr(base, out)?;
                 let k = self.expr(key, out)?;
                 let kty = root_ty_of(self, key)?;
-                let k = pack_to_dyn(self.view, k, kty);
+                let k = pack_to_dyn(self.view, k, kty)?;
                 let v = self.expr(value, out)?;
                 let vty = root_ty_of(self, value)?;
-                let v = pack_to_dyn(self.view, v, vty);
+                let v = pack_to_dyn(self.view, v, vty)?;
                 let v = if matches!(vty, Ty::Dyn | Ty::Object(_)) && matches!(v, RExpr::Local(_)) {
                     self.wrap(
                         id,
@@ -5540,7 +5570,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     let b = self.expr(list, out)?;
                     let i = self.expr(index, out)?;
                     let ity = root_ty_of(self, index)?;
-                    let k = pack_to_dyn(self.view, i, ity);
+                    let k = pack_to_dyn(self.view, i, ity)?;
                     let ty = self.view.resolve_use_ty(e.ty)?;
                     let inner = match ty {
                         Ty::Dyn | Ty::Object(_) => "A2xDyn",

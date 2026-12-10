@@ -380,3 +380,88 @@ widget HttpJsonProbe {
     assert!(emitted.lib_rs.contains("a2x_json_object_i32("));
     assert!(emitted.lib_rs.contains("a2x_json_object_text("));
 }
+
+#[test]
+fn a2r_dyn_unpack_list_and_typed_list_lower_cleanly() {
+    const SRC: &str = r#"
+widget DynListProbe {
+    msg { Load }
+    model {
+        var total int = 0
+        var count int = 0
+    }
+    view { text "probe" {} }
+    on {
+        .Load -> {
+            let rows List = json.parse("[10, 20, 30]")
+            .count = rows.len()
+            let nums []int = json.parse("[10, 20, 30]")
+            var acc int = 0
+            for n in nums {
+                acc = acc + n
+            }
+            .total = acc
+        }
+    }
+}
+"#;
+    let units = vec![ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: SRC.into(),
+        provider: None,
+    }];
+    let caps = vec![
+        "ac.runtime.text.v1".to_string(),
+        "json.value/1".to_string(),
+        ace_core::source::packages::PACKAGES_CAPABILITY.to_string(),
+    ];
+    let mut checked = ace_core::source::age_package::compile_age_package_event_program(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps,
+        None,
+        true,
+    )
+    .expect("dyn list probe compiles");
+    let mut plan = checked
+        .checked
+        .module_globals()
+        .cloned()
+        .unwrap_or_default();
+    for (index, symbol) in checked.cell_names.iter().enumerate() {
+        if !plan.facts.iter().any(|f| &f.symbol == symbol) {
+            plan.facts.push(ace_core::verify::GlobalFact {
+                symbol: symbol.clone(),
+                name: checked
+                    .fields
+                    .get(index)
+                    .map(|f| f.0.clone())
+                    .unwrap_or_else(|| symbol.clone()),
+                mutable: true,
+            });
+        }
+    }
+    checked.checked.set_module_globals(plan);
+    let program = ace_core::source::age_component::ComponentEventProgram {
+        checked: checked.checked,
+        fields: checked.fields,
+        handlers: checked.handlers,
+        text_def_ids: checked.text_def_ids,
+        scene_values: checked.scene_values,
+        batch_values: checked.batch_values,
+        init_def_id: "d___age_ev_init".to_string(),
+        seed_def_id: "d___age_ev_seed".to_string(),
+        cell_names: checked.cell_names,
+        text_leaf_count: checked.text_leaf_count,
+        list_fields: checked.list_fields,
+        absent_handlers: checked.absent_handlers,
+        hir_profile: checked.hir_profile,
+    };
+    let emitted = assemble_event_program_module(&program, "s_dyn_list", "s_dyn_list")
+        .expect("dyn -> list lowers cleanly on A2R");
+    assert!(emitted.lib_rs.contains("a2x_dyn_unpack_list("));
+    assert!(emitted.lib_rs.contains("a2x_dyn_unpack_list_i32("));
+}
