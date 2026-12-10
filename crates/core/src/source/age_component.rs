@@ -10811,23 +10811,66 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
     if !root_record_fields() {
         return;
     }
+    fn is_packable_scalar(ty: &str) -> bool {
+        matches!(
+            ty,
+            "int" | "i32" | "bool" | "str" | "Str" | "f32" | "float" | "f64" | "double"
+        )
+    }
+    fn ann_local_type(ann: &TypeAnn, records: &[String]) -> Option<(Option<String>, bool)> {
+        match &ann.kind {
+            TypeRef::Builtin(word) => match word {
+                TypeWord::Int => Some((Some("int".to_string()), false)),
+                TypeWord::I32 => Some((Some("i32".to_string()), false)),
+                TypeWord::Bool => Some((Some("bool".to_string()), false)),
+                TypeWord::Str => Some((Some("str".to_string()), false)),
+                TypeWord::StrOwned => Some((Some("Str".to_string()), false)),
+                TypeWord::Float => Some((Some("f32".to_string()), false)),
+                TypeWord::Double | TypeWord::F64 => Some((Some("f64".to_string()), false)),
+                _ => None,
+            },
+            TypeRef::Record(id) => {
+                if matches!(id.name.as_str(), "List" | "list" | "Dyn") {
+                    Some((None, true))
+                } else if records.iter().any(|r| r == &id.name) {
+                    Some((Some(id.name.clone()), false))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+    fn lookup_var<'a>(
+        name: &str,
+        params: &'a [(String, String)],
+        locals: &'a [(String, Option<String>, bool)],
+    ) -> Option<(Option<&'a str>, bool)> {
+        if let Some((_, ty, is_dyn)) = locals.iter().rev().find(|(n, _, _)| n == name) {
+            return Some((ty.as_deref(), *is_dyn));
+        }
+        if let Some((_, ty)) = params.iter().find(|(p, _)| p == name) {
+            if matches!(ty.as_str(), "List" | "list" | "Dyn") {
+                return Some((None, true));
+            }
+            return Some((Some(ty.as_str()), false));
+        }
+        None
+    }
     fn expr_elem_type(
         e: &Expr,
         params: &[(String, String)],
+        locals: &[(String, Option<String>, bool)],
         records: &[String],
     ) -> Option<String> {
         match &e.kind {
             ExprKind::CtorNamed { ty, .. } if records.iter().any(|r| r == &ty.name) => {
                 Some(ty.name.clone())
             }
-            ExprKind::Var(v) => params
-                .iter()
-                .find(|(p, _)| p == &v.name)
-                .map(|(_, ty)| ty.clone())
-                .filter(|ty| {
-                    records.iter().any(|r| r == ty)
-                        || matches!(ty.as_str(), "int" | "i32" | "bool" | "str" | "Str" | "f32" | "f64")
-                }),
+            ExprKind::Var(v) => lookup_var(&v.name, params, locals)
+                .and_then(|(ty, is_dyn)| (!is_dyn).then_some(ty).flatten())
+                .map(|ty| ty.to_string())
+                .filter(|ty| records.iter().any(|r| r == ty) || is_packable_scalar(ty)),
             ExprKind::StrLit(_) => Some("str".to_string()),
             ExprKind::IntLit(_) => Some("int".to_string()),
             ExprKind::BoolLit(_) => Some("bool".to_string()),
@@ -10838,8 +10881,8 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
         stmts: &[ComponentStmt],
         field: &str,
         params: &[(String, String)],
+        locals: &mut Vec<(String, Option<String>, bool)>,
         records: &[String],
-        allow_dyn_objects: bool,
         inferred: &mut Option<String>,
         ambiguous: &mut bool,
         dyn_assigned: &mut bool,
@@ -10891,11 +10934,40 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                 _ => false,
             }
         }
+        fn widen_to_dyn(
+            inferred: &mut Option<String>,
+            dyn_assigned: &mut bool,
+            ambiguous: &mut bool,
+        ) {
+            if let Some(prev) = inferred.as_deref() {
+                if is_packable_scalar(prev) {
+                    *inferred = None;
+                    *dyn_assigned = true;
+                } else {
+                    *ambiguous = true;
+                }
+            } else {
+                *dyn_assigned = true;
+            }
+        }
         for st in stmts {
             if *ambiguous {
                 return;
             }
             match st {
+                ComponentStmt::Let {
+                    name, ann, value, ..
+                } => {
+                    if dynamic_source(value) {
+                        locals.push((name.name.clone(), None, true));
+                    } else if let Some((ty, is_dyn)) =
+                        ann.as_ref().and_then(|a| ann_local_type(a, records))
+                    {
+                        locals.push((name.name.clone(), ty, is_dyn));
+                    } else if let Some(ty) = expr_elem_type(value, params, locals, records) {
+                        locals.push((name.name.clone(), Some(ty), false));
+                    }
+                }
                 ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
                     if let ExprKind::Method { recv, name, args }
                     | ExprKind::MethodCall { recv, name, args, .. } = &call.kind
@@ -10911,17 +10983,28 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                             if let [crate::source::ast::Arg::Pos(arg)
                             | crate::source::ast::Arg::MovePos(arg)] = args.as_slice()
                             {
-                                match expr_elem_type(arg, params, records) {
-                                    Some(ty) if !*dyn_assigned => match inferred {
+                                let dyn_local = matches!(
+                                    &arg.kind,
+                                    ExprKind::Var(v)
+                                        if lookup_var(&v.name, params, locals)
+                                            .is_some_and(|(_, is_dyn)| is_dyn)
+                                );
+                                match expr_elem_type(arg, params, locals, records) {
+                                    Some(ty) if *dyn_assigned => {
+                                        if !is_packable_scalar(&ty) {
+                                            *ambiguous = true;
+                                        }
+                                    }
+                                    Some(ty) => match inferred {
                                         None => *inferred = Some(ty),
                                         Some(prev) if prev == &ty => {}
                                         Some(_) => *ambiguous = true,
                                     },
-                                    _ if inferred.is_none()
-                                        && (matches!(arg.kind, ExprKind::ObjectLit { .. })
-                                            || dynamic_source(arg)) =>
+                                    None if matches!(arg.kind, ExprKind::ObjectLit { .. })
+                                        || dynamic_source(arg)
+                                        || dyn_local =>
                                     {
-                                        *dyn_assigned = true;
+                                        widen_to_dyn(inferred, dyn_assigned, ambiguous);
                                     }
                                     _ => *ambiguous = true,
                                 }
@@ -10934,16 +11017,27 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                 ComponentStmt::Assign(a) if a.field == field => match &a.rhs.kind {
                     ExprKind::ArrayLit(items) => {
                         for item in items {
-                            match expr_elem_type(item, params, records) {
-                                Some(ty) if !*dyn_assigned => match inferred {
+                            let dyn_local = matches!(
+                                &item.kind,
+                                ExprKind::Var(v)
+                                    if lookup_var(&v.name, params, locals)
+                                        .is_some_and(|(_, is_dyn)| is_dyn)
+                            );
+                            match expr_elem_type(item, params, locals, records) {
+                                Some(ty) if *dyn_assigned => {
+                                    if !is_packable_scalar(&ty) {
+                                        *ambiguous = true;
+                                    }
+                                }
+                                Some(ty) => match inferred {
                                     None => *inferred = Some(ty),
                                     Some(prev) if prev == &ty => {}
                                     Some(_) => *ambiguous = true,
                                 },
-                                _ if inferred.is_none()
-                                    && matches!(item.kind, ExprKind::ObjectLit { .. }) =>
+                                None if matches!(item.kind, ExprKind::ObjectLit { .. })
+                                    || dyn_local =>
                                 {
-                                    *dyn_assigned = true;
+                                    widen_to_dyn(inferred, dyn_assigned, ambiguous);
                                 }
                                 _ => *ambiguous = true,
                             }
@@ -10951,94 +11045,96 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     }
                     // PLAN-1175 (D-1097-24): a whole-list assignment from a
                     // dynamic producer marks the field `Dyn`-elemented unless
-                    // a concrete push already proved an element type.
+                    // a concrete record push already proved a record element type.
                     _ if dynamic_source(&a.rhs) => {
-                        if inferred.is_some() {
-                            *ambiguous = true;
-                        } else {
-                            *dyn_assigned = true;
-                        }
+                        widen_to_dyn(inferred, dyn_assigned, ambiguous);
                     }
-                    // PLAN-1190 (026): on untyped `List = []` fields, helper
+                    // PLAN-1190 (026): on untyped `[]` / `List` fields, helper
                     // calls such as `copy_records(.customers)` or
-                    // `browse_columns(...)` return `List<Dyn>` on the package
-                    // face; leaving the field as default `List<StrOwned>` would
-                    // fail checked unboxing at runtime.
-                    ExprKind::Call { .. } if allow_dyn_objects => {
-                        if inferred.is_some() {
-                            *ambiguous = true;
-                        } else {
-                            *dyn_assigned = true;
-                        }
+                    // `lc_block_rows_of(...)` return `List<Dyn>` on the package
+                    // face; leaving bare `[]` unresolved or `List` as
+                    // `List<StrOwned>` rejects or fails unboxing at runtime.
+                    ExprKind::Call { .. } => {
+                        widen_to_dyn(inferred, dyn_assigned, ambiguous);
                     }
                     // A bare `List` local fed by a dynamic producer
                     // (`.ranked = data` where `let data List = json.parse(..)`).
                     ExprKind::Var(v) => {
-                        if inferred.is_some() {
-                            *ambiguous = true;
+                        if v.name != "self" {
+                            widen_to_dyn(inferred, dyn_assigned, ambiguous);
                         } else {
-                            *dyn_assigned = v.name != "self";
+                            *ambiguous = true;
                         }
                     }
                     _ => *ambiguous = true,
                 },
                 ComponentStmt::If { then, els, .. } => {
+                    let saved = locals.len();
                     walk_stmts(
                         then,
                         field,
                         params,
+                        locals,
                         records,
-                        allow_dyn_objects,
                         inferred,
                         ambiguous,
                         dyn_assigned,
                     );
+                    locals.truncate(saved);
                     if let Some(e) = els {
+                        let saved_els = locals.len();
                         walk_stmts(
                             e,
                             field,
                             params,
+                            locals,
                             records,
-                            allow_dyn_objects,
                             inferred,
                             ambiguous,
                             dyn_assigned,
                         );
+                        locals.truncate(saved_els);
                     }
                 }
                 ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                    let saved = locals.len();
                     walk_stmts(
                         body,
                         field,
                         params,
+                        locals,
                         records,
-                        allow_dyn_objects,
                         inferred,
                         ambiguous,
                         dyn_assigned,
                     );
+                    locals.truncate(saved);
                 }
                 ComponentStmt::Try { body, catch, .. } => {
+                    let saved = locals.len();
                     walk_stmts(
                         body,
                         field,
                         params,
+                        locals,
                         records,
-                        allow_dyn_objects,
                         inferred,
                         ambiguous,
                         dyn_assigned,
                     );
+                    locals.truncate(saved);
+                    let saved_catch = locals.len();
                     walk_stmts(
                         catch,
                         field,
                         params,
+                        locals,
                         records,
-                        allow_dyn_objects,
                         inferred,
                         ambiguous,
                         dyn_assigned,
                     );
+                    locals.truncate(saved_catch);
                 }
                 _ => {}
             }
@@ -11071,12 +11167,13 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     ann.as_ref().map(|(ty, _)| (name.clone(), ty.trim().to_string()))
                 })
                 .collect();
+            let mut locals = Vec::new();
             walk_stmts(
                 &h.stmts,
                 &f.name,
                 &params,
+                &mut locals,
                 records,
-                is_list_word,
                 &mut inferred,
                 &mut ambiguous,
                 &mut dyn_assigned,

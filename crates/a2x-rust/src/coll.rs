@@ -1160,6 +1160,20 @@ pub fn a2x_dyn_unpack_list_f32(v: &A2xDyn) -> A2xResult<A2xList<f32>> {
 pub fn a2x_dyn_unpack_list_f64(v: &A2xDyn) -> A2xResult<A2xList<f64>> {
     a2x_dyn_unpack_list_with(v, a2x_dyn_as_f64)
 }
+pub fn a2x_str_display_dyn(v: &A2xDyn) -> A2xResult<A2xStr> {
+    match v {
+        A2xDyn::Nil => a2x_str_from_lit("nil"),
+        A2xDyn::Int(i) => a2x_str_display_i32(*i),
+        A2xDyn::Bool(b) => a2x_str_display_bool(*b),
+        A2xDyn::Char(c) => {
+            let mut buf = [0u8; 4];
+            a2x_str_from_lit(c.encode_utf8(&mut buf))
+        }
+        A2xDyn::Str(s) => a2x_str_clone(s.as_str()),
+        A2xDyn::List(_) => a2x_str_from_lit("[list]"),
+        A2xDyn::Object(_) => a2x_str_from_lit("[object]"),
+    }
+}
 "#;
 
 /// Language-channel-only runtime addition: the checked mutable element

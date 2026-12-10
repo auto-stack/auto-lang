@@ -465,3 +465,125 @@ widget DynListProbe {
     assert!(emitted.lib_rs.contains("a2x_dyn_unpack_list("));
     assert!(emitted.lib_rs.contains("a2x_dyn_unpack_list_i32("));
 }
+
+#[test]
+fn a2r_dyn_share_list_push_object_ctor_and_display_compile_with_rustc() {
+    const SRC: &str = r#"
+widget DynShareProbe {
+    msg { Run }
+    model {
+        var out str = ""
+        var count int = 0
+        var items List = []
+    }
+    view { text "probe" {} }
+    on {
+        .Run -> {
+            let dyn_val = json.parse("{\"k\":42}")
+            let copy_a = dyn_val
+            let copy_b = dyn_val
+            .out = f"{dyn_val}"
+            var acc List = []
+            acc.push(copy_a)
+            acc.push(copy_b)
+            acc.push(acc[0])
+            let extras []int = [1, 2, 3]
+            var summary List = []
+            if .count >= 0 {
+                summary.push({ name: "g", members: extras })
+            }
+            .count = extras.len() + acc.len() + summary.len()
+            .items = summary
+        }
+    }
+}
+"#;
+    let units = vec![ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: SRC.into(),
+        provider: None,
+    }];
+    let caps = vec![
+        "ac.runtime.text.v1".to_string(),
+        "json.value/1".to_string(),
+        ace_core::source::packages::PACKAGES_CAPABILITY.to_string(),
+    ];
+    let mut checked = ace_core::source::age_package::compile_age_package_event_program(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps,
+        None,
+        true,
+    )
+    .expect("dyn share probe compiles");
+    let mut plan = checked
+        .checked
+        .module_globals()
+        .cloned()
+        .unwrap_or_default();
+    for (index, symbol) in checked.cell_names.iter().enumerate() {
+        if !plan.facts.iter().any(|f| &f.symbol == symbol) {
+            plan.facts.push(ace_core::verify::GlobalFact {
+                symbol: symbol.clone(),
+                name: checked
+                    .fields
+                    .get(index)
+                    .map(|f| f.0.clone())
+                    .unwrap_or_else(|| symbol.clone()),
+                mutable: true,
+            });
+        }
+    }
+    checked.checked.set_module_globals(plan);
+    let program = ace_core::source::age_component::ComponentEventProgram {
+        checked: checked.checked,
+        fields: checked.fields,
+        handlers: checked.handlers,
+        text_def_ids: checked.text_def_ids,
+        scene_values: checked.scene_values,
+        batch_values: checked.batch_values,
+        init_def_id: "d___age_ev_init".to_string(),
+        seed_def_id: "d___age_ev_seed".to_string(),
+        cell_names: checked.cell_names,
+        text_leaf_count: checked.text_leaf_count,
+        list_fields: checked.list_fields,
+        absent_handlers: checked.absent_handlers,
+        hir_profile: checked.hir_profile,
+    };
+    let emitted = assemble_event_program_module(&program, "s_dyn_share", "s_dyn_share")
+        .expect("dyn share, list push, object ctor, and display lower cleanly on A2R");
+    assert!(emitted.lib_rs.contains("a2x_str_display_dyn("));
+    assert!(emitted.lib_rs.contains("a2x_dyn_share("));
+    assert!(emitted.lib_rs.contains("a2x_dyn_clone("));
+
+    let tmp = std::env::temp_dir();
+    let pid = std::process::id();
+    let rs_path = tmp.join(format!("p1115_dyn_share_{pid}.rs"));
+    let rmeta_path = tmp.join(format!("libp1115_dyn_share_{pid}.rmeta"));
+    std::fs::write(&rs_path, &emitted.lib_rs).expect("write generated rust module");
+    let out = std::process::Command::new("rustc")
+        .args([
+            "--edition",
+            "2021",
+            "--crate-type",
+            "cdylib",
+            "--emit=metadata",
+            "-A",
+            "warnings",
+            "-o",
+        ])
+        .arg(&rmeta_path)
+        .arg(&rs_path)
+        .output()
+        .expect("invoke rustc");
+    let _ = std::fs::remove_file(&rs_path);
+    let _ = std::fs::remove_file(&rmeta_path);
+    assert!(
+        out.status.success(),
+        "generated rust module failed rustc:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

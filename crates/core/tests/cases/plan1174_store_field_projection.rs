@@ -349,3 +349,121 @@ widget App {
     )
     .expect("bare list with dynamic assignment + dynamic push must project cleanly");
 }
+
+#[test]
+fn bare_store_list_with_helper_call_assign_projects_to_dyn_list() {
+    let helper = r#"
+pub fn make_rows() List {
+    var out List = []
+    return out
+}
+"#;
+    let store = r#"
+use helper: make_rows
+
+store EditorStore {
+    model {
+        var rows = []
+    }
+    msg { Refresh }
+    on {
+        .Refresh -> {
+            .rows = make_rows()
+        }
+    }
+}
+"#;
+    let app = r#"
+use editor_store: EditorStore
+
+widget App {
+    msg { Refresh }
+    model { var ok bool = true }
+    view { text "editor" {} }
+    on {
+        .Refresh -> { store.Refresh() }
+    }
+}
+"#;
+    compile_units(
+        &[
+            unit("app", "app", app),
+            unit("app", "editor_store", store),
+            unit("app", "helper", helper),
+        ],
+        "app::app",
+    )
+    .expect("bare list assigned from helper Call must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_dyn_local_push_projects_to_dyn_list() {
+    let store = r#"
+store PendingStore {
+    model {
+        var pending = []
+    }
+    msg { Send }
+    on {
+        .Send -> {
+            var p = json.parse("{\"id\":1,\"state\":\"sending\"}")
+            .pending.push(p)
+        }
+    }
+}
+"#;
+    let app = r#"
+use pending_store: PendingStore
+
+widget App {
+    msg { Send }
+    model { var ok bool = true }
+    view { text "pending" {} }
+    on {
+        .Send -> { store.Send() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "pending_store", store)],
+        "app::app",
+    )
+    .expect("bare list pushed with json.parse local must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_mixed_dyn_and_scalar_int_push_projects_to_dyn_list() {
+    let store = r#"
+store DeckStore {
+    model {
+        var stock_cards = []
+    }
+    msg { Deal }
+    on {
+        .Deal -> {
+            let snap = json.parse("{\"stock\":[1,2]}")
+            .stock_cards = snap.stock
+            var card_back int = 99
+            .stock_cards.push(card_back)
+        }
+    }
+}
+"#;
+    let app = r#"
+use deck_store: DeckStore
+
+widget App {
+    msg { Deal }
+    model { var ok bool = true }
+    view { text "deck" {} }
+    on {
+        .Deal -> { store.Deal() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "deck_store", store)],
+        "app::app",
+    )
+    .expect("bare list mixing dynamic source and scalar int push must project cleanly");
+}
