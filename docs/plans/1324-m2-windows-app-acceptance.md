@@ -257,6 +257,10 @@ T-02 实装入口定位。使用第二版配对安装和实际外置 DLL，公�
 
 T-03 013 实际 Windows 构建。第二版官方交付的 `cargo build --locked --offline -p todo` 到 `auto-stdlib-assembly` 拒绝缺少 `include_str!` 输入 `crates/auto-macros/src/lib.rs`，exit 101（`todo-delivery/rs-route-installed-r2-1324/retry/app-build.log`）。扫描该交付包 crate 的 `src` / `build.rs` 中字面量 `include_str!`、`include_bytes!` 与 `include!`，此为唯一未找到的包内路径。AutoMan `48c0008` 与 AutoUI `0a02f869` 把原文件作为发行和交付的编译期输入纳入校验，ACE 候选继续不把该宏 crate 装入 Cargo workspace。第三版工具、正式安装及实际构建正在重放。
 
+T-02 外置后端实装业务通过。`6c911fe` 越过 `fetchDesktopCfgSafe` 后，下一处失败为 `loadAccent` 404。`797b757` 的外置 DLL 通过当前宿主 ABI 装载，补全四项主题偏好，使用原状态路径与锁内原子写。以第二版配对安装和该 DLL 从公开 ACE/AV split 入口重放，16.336 秒显示设置窗口，实际展开 `Acceptance` 组后出现隔离注册模块，受检回环 `modulesCount` 返回 10，和非空列表项数一致。主题从 light 写 dark，非法值保留原字节和其他字段，正常重开后从真实后端读回 dark。见 `os-config/installed-r2-settings-business-1324/{receipt,restart-receipt}.json`。AutoOS 注册桌面装配、全配置 API 与坏配置仍须按 AC-02 复验。
+
+T-03 013 第三版。正式 SDK 校验 5,698 个文件，生成、资源检查、锁定均通过，原指纹源码缺失已越过。应用编译在生成的 `main.rs` 实际检出 10 条错误（`todo-delivery/rs-route-installed-r3-1324/app-build.log`），归为合并模块内属性位置、`TodoCompletion` 名义类型被生成为 JSON 别名以及对按值形参误加引用。`b6d43fe3` 把内部属性留在生成模块首部并把服务完成结构加入 013 后端声明，基于已安装生成器验证得到 `TodoCompletion { request, ok, status, rows: Vec<Todo> }`。`f7e0d3bb` 按生成目标函数签名匹配模块调用，用第三版实际失败 Rust 的 `update/delete/remove_completed/set_all_todos` 形态定向复验通过。第四版使用这些源重新配对构建和安装。应用业务及旧包恢复仍待完成。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
