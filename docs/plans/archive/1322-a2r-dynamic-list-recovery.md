@@ -118,4 +118,4 @@ AutoEdit 的控制台、编辑器宿主原语和成功实窗由 PLAN-1323 关闭
 
 ## 11. 交付与清理
 
-复审与规范提交 `807431775459514f5e8b2d513fa6b976019a3fa7` 已 fast-forward 到 `master`。已核验规范 Git blob `23d6daeaea2a280939aaccc82d4f134a9dedff5d` 和受测实现。报告见 [交付记录](../reports/1322-delivery.md)。归档后待守卫核验工作树和暂存区清理。
+复审与规范提交 `807431775459514f5e8b2d513fa6b976019a3fa7` 已 fast-forward 到 `master`。已核验规范 Git blob `23d6daeaea2a280939aaccc82d4f134a9dedff5d` 和受测实现。报告见 [交付记录](../reports/1322-delivery.md)。守卫检查确认工作树与暂存区均无重解析点。检查四个组内仓的 Git 注册，清除了 AutoLang 合入分支和最后的空组目录。`D:/autostack/plan-artifacts/plan-1322` 含 35672 个文件、18822670085 字节。递归删除命令被自动执行策略拦截，记录具名保留 `ACE-M2-1322-CLEANUP-POLICY`，等可用清理路径删除暂存目录。已交付的源、规范和精简验证证据见归档与交付报告。
