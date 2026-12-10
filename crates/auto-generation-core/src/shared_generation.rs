@@ -996,6 +996,23 @@ mod backend_diagnostic_tests {
     use super::transpile_back_module_to_rs_with_proofs;
 
     #[test]
+    fn web_legacy_text_uses_end_or_length_and_preserves_log_calls() {
+        let source = r#"
+    pub fn probe(text str, start int, other int) str {
+        let first = text.sub(start, other)
+        let second = text.substr(start, other)
+        print("storage", first)
+        return first + second.lower()
+    }
+    "#;
+        let (rust, _) = transpile_back_module_to_rs_with_proofs("text_probe", source, None).unwrap();
+        assert!(rust.contains("str_slice(&(text), start, other)"), "{rust}");
+        assert!(rust.contains("str_substr(&(text), start, other)"), "{rust}");
+        assert!(rust.contains("println!(\"{} {}\", \"storage\", first)"), "{rust}");
+        assert!(rust.contains("(second).to_lowercase()"), "{rust}");
+    }
+
+    #[test]
     fn bearer_post_uses_the_verified_producer_for_each_context() {
         let body = r#"return http.post_bearer("http://localhost", "{}", "key")"#;
         let source = format!("fn request() str {{ {body} }}");

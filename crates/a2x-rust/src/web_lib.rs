@@ -2048,14 +2048,31 @@ impl WebEmitter {
     }
 
     fn emit_call(&mut self, name: &str, args: &[Arg], ctx: &mut FnCtx) -> Result<String, String> {
-        let is_known = self.fn_sigs.contains_key(name)
+        let declared = self.fn_sigs.contains_key(name)
             || self.imported_items.contains(name)
             || self.types.contains_key(name)
             || self.enums.contains(name)
-            || ctx.locals.contains_key(name)
-            || BUILTIN_CALLABLES.contains(&name);
-        if !is_known {
+            || ctx.locals.contains_key(name);
+        if !declared && !BUILTIN_CALLABLES.contains(&name) {
             return Err(format!("{}.at: undefined function: {}", self.module_name, name));
+        }
+        if name == "print" && !declared {
+            if args.is_empty() {
+                return Ok("println!()".to_owned());
+            }
+            let mut format = Vec::with_capacity(args.len());
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                let value = arg_expr(arg);
+                let ty = self.guess_expr_type(value, &ctx.locals);
+                format.push(match ty {
+                    RType::List(_) | RType::Option(_) | RType::User(_) | RType::Tuple(_)
+                    | RType::Result(_) => "{:?}",
+                    _ => "{}",
+                });
+                values.push(self.emit_expr(value, ctx, None)?);
+            }
+            return Ok(format!("println!({:?}, {})", format.join(" "), values.join(", ")));
         }
         if name == "type_of" && args.len() == 1 {
             let a = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
@@ -2303,6 +2320,15 @@ impl WebEmitter {
         }
         let r_str = self.emit_expr(recv, ctx, None)?;
         match method {
+            "sub" | "substr" if r_ty.is_string_like() && args.len() == 2 => {
+                let start = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
+                let end_or_length = self.emit_expr(arg_expr(&args[1]), ctx, None)?;
+                let intrinsic = if method == "sub" { "str_slice" } else { "str_substr" };
+                Ok(format!("a2r_std::str::{intrinsic}(&({r_str}), {start}, {end_or_length})"))
+            }
+            "lower" if r_ty.is_string_like() && args.is_empty() => {
+                Ok(format!("({r_str}).to_lowercase()"))
+            }
             "len" if args.is_empty() => {
                 let base = if r_str.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                     r_str
@@ -2476,7 +2502,7 @@ impl WebEmitter {
                 match name.name.as_str() {
                     "as_bool" if self.guess_expr_type(recv, locals) == RType::JsonValue => RType::I64,
                     "len" | "char_at" | "parse" => RType::I64,
-                    "slice" | "to_string" | "trim" | "to_lowercase" | "to_uppercase" | "replace" => {
+                    "slice" | "sub" | "substr" | "lower" | "to_string" | "trim" | "to_lowercase" | "to_uppercase" | "replace" => {
                         RType::StringOwned
                     }
                     "contains" | "starts_with" | "ends_with" => RType::Bool,
