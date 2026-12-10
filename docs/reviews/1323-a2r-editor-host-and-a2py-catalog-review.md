@@ -43,5 +43,37 @@ SD-01 涉及事件模块接入现有 widget host，SD-02 涉及已有 A2PY 平�
 | 历史明确构建腿 `plan1074_event_module --include-ignored` | 8 通过，复用 | 21.330 秒 | 未单列 | 0.770 秒 | 未单列 | 未单列 |
 
 历史固定组的新增编辑器检查用时 0.102 秒、标题检查 0.100 秒、A2PY 目录检查 0.050 秒。最终修改的 `i64` 构建腿及动态属性构建腿只保留了整组执行时间，正式复审须补其独立计时。原 8 项固定组收据见 `D:/autostack/plan-artifacts/plan-1323/fixed-ace-a2x-title/0/run.stdout`，交叉收据见 `D:/autostack/plan-artifacts/plan-1322/fixed-current/0/run.stdout`。
-\n
+
 在原基线和评审提交间核对了包前端、隐藏视图生成、两个 PLAN-981 用例源文件，以及共同标量降阶入口，均未变化。记录见同目录的 baseline-path-identity.log。原基线上的七项 Rust 原生重放在本轮未运行。21:12–21:22 期间，PLAN-1322 与 PLAN-1326 先后占用 Cargo 和 rustc，评审未启动另一轮准备或完整组。以上两份独立固定组的实际关闭诊断与源码等价核验足以判定门禁仍失败。完整门禁和最终联合候选回归在修复后执行。
+
+## 最终复审 · 2026-12-10
+
+`plan_revision: 1` · `review_scope: final` · `outcome: pass`。Codex 在同一会话执行单独的复核步骤，核对冻结差异、原失败输入、实际执行和规范，两仓均无另行指派的复审者。
+
+| 仓库 | 联合候选的基面 | 实测提交 |
+|---|---|---|
+| AutoLang · `plan-1323-dev` | `8b9ec7db9d`，包括 PLAN-1326 的已审动态显示修复 | `7947a766bfb055490c1617f2b15625dce2efcebc` |
+| AutoUI · `codex/plan-1323-editor-host` | `316fd7cddc7763c5912802a33a595f9c5ca09b34`，包括 PLAN-179 | `4a6de6674979fc9f5c8cf259e94499d98577af6f` |
+
+计划合同见 [§5–8](../plans/1323-a2r-editor-host-and-a2py-catalog.md#5-详细设计)。同组相对路径依赖为 AutoWeb `60ff12fbaaf1d86a3855f9db62eefcee2edc7c64` 和 AutoDown `6cdc26304a4c5273a33fe8ab7b13cd5729fd8207`。真实源码为 AutoEdit `b46d85067da3876da9e35bf364d0ec35812f61cc`。AutoLang 准备指纹 `d1cf75ff42f0eb21d6e8c1b5a17ed33598bfa01945664c425ac3a6fbd2398554`，固定组配置 `13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564`。两仓 Cargo.lock Git blob 分别为 `2b480cf7dcec44b3a6d4b312f20466bf90afb12f`、`7b26eb4a7090b45cb25260fb0ba8c7cbe97a38eb`。
+
+| 验收 | 实际行为和证据 |
+|---|---|
+| AC-01 · 受检编辑器宿主 | 核对受检能力、生成绑定、host 参数及 AV provider。Windows merged 探针调用 `console.clear`、`editor.set-text` 及 `editor.text`，一次实际 Rust guest dispatch，读回 `中文🦉`，错误数为 0。 |
+| AC-02 · A2PY 目录 | `a2py_platform_catalog_covers_ports_and_rejects_foreign_views` 据当前目录检查参数、实际平台 port 发射和纯运行时边界，八项外部 view table 操作继续具名拒绝。CPython 平台运行时及纯程序负控也在固定组通过。 |
+| AC-03 · 真实 AutoEdit | `AUTO_UI_ENGINE=a2r`、`AUTO_UI_BACK_TOPOLOGY=merged`，真实包生成 Rust 并加载 DLL。首窗约 295.324 秒。stdout 为 `topology: merged (in-process backend, zero TCP)`。渲染树和像素核对文件树、编辑器、标签、右侧工具栏、文件菜单标签与快捷键。 |
+
+F-1323-01 关闭。Web 发射器可向下游写入 `a2r_std` 字面量，编译器源码标识符和 manifest 依赖仍受查，原源码守卫实际通过 0.121 秒。F-1323-02 关闭。独立标量入口只跳过已识别的包内生成视图，受检调用、闭包、回调和初始化引用保留。四项 `plan981_age_package_a2r` 与三项 `plan981_rust_public` 的原生 Rust oracle 均按原用例执行，分别通过 1.762、1.586、1.291、3.156 秒及 1.140、1.121、2.185 秒。F-1323-03 关闭。每日回归检查实际发射的 handler，包含主线 PLAN-1326 的动态输入和静态整数对照。同时保留显式 Rust 编译和带符号 64 位模型读回。
+
+| 实际命令或范围 | 结果 | 准备 | 发现 | 执行 | 清理 | 总墙钟 |
+|---|---|---|---|---|---|---|
+| `fixed-tests.py ace-a2x --prepare-only --debug-tools` 后 `--run-prepared` | 672 PASS、0 FAIL、13 条件排除（含显式构建腿） | 51.150 秒，另等资源 47.021 秒 | 20.861 秒 | nextest 进程 106.182 秒 | 未单列 | 已备产物执行 127.839 秒 |
+| `plan1074_event_module --run-ignored ignored-only`，动态属性与 str/bool/i64 两条显式编译用例 | 2 PASS，7 未选 | 11.260 秒 | 未单列 | 0.413 秒 | 计入用例 | 13.125 秒 |
+| AutoUI `cargo build --locked --offline -j 4 -p auto-ui-tools --bin auto-ui-tool` 与 `auto-ui-runtime --features ace-bridge --lib -E 'test(/ace_a2r_guest::tests/)'` | 8 PASS，1515 未选 | 50.791 秒 | 未单列 | 1.026 秒 | 未单列 | 48.389 秒 |
+| Windows 编辑器探针及 AutoEdit 真窗 | Rust Unicode 探针及真实包各通过 | 用同一次候选工具构建 | 不适用 | 探针 2.189 秒，实窗 295.324 秒 | 独立退出 | 见实际进程记录 |
+
+新增或修改的语言用例独立计时为编辑器 import 0.096 秒、标题别名 0.104 秒、动态值引用与静态对照 0.220 秒、A2PY 平台目录 0.078 秒、动态模块 Rust 编译 0.338 秒、i64 DLL 编译和读回 0.413 秒。生成 Rust 的显式编译成本计入用例，日常路径对本计划新改用例只做受检源码降阶。AutoEdit 冷启动属于真实应用验收。Windows 固定组保留原有 Linux/WSL 和专项条件。已对冻结 Rust 差异运行 `git diff --check`，与此前准备记录对照检查编译器告警类别。
+
+规范增量确认 [SD-01 A2R 编辑器宿主](../specs/ace-migration/m2-autoui.md#2026-12-10-plan-1323--受检-a2r-桌面编辑器宿主) 与 [SD-02 A2PY 宿主服务覆盖](../specs/stdlib/design/ace-six-backend-matrix.md#2-l1-系统与宿主服务模块stdlib_sys_files--按需-opt-in-集合)。实际验收覆盖 Windows ACE/A2R merged、编辑器/控制台宿主及目录边界。Windows 安装态与逐应用业务签收在 PLAN-1324，阶段批量回归按 M2 路线执行。允许合入以上冻结代码和规范增量、归档并清理本计划分支与工作树。
+
+Win32 运行态由实际 MCP 渲染树、截图和 `a2rmod.dll` 加载副本确认。生成 Rust 69,800,037 字节，DLL 72,108,032 字节。窗口标题 `Auto UI`。编辑器与文件下拉截图 SHA-256 分别为 `E80BC262149DF3AA832BD85B1C7121278ACDFA684B4FE0AB3E793ADF9FD6C500` 和 `B34E8700098B7F3FF6A64629496807CFEF5485E403FF1B05CDF26D0FDA61D2D4`。

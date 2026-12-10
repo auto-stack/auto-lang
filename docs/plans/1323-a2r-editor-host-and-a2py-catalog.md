@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1323
-status: execution_done
+status: reviewed
 plan_revision: 1
 feature_name: a2r-editor-host-and-a2py-catalog
 author: []
@@ -98,6 +98,8 @@ PLAN-1322 落主后以 `4011765282` 为新实施基面。复用其 A2PY 目录�
 ### 最终联合候选验证
 
 `stage: work` · `outcome: pass`。基于主线 PLAN-1322、PLAN-1326 和 AutoUI PLAN-179 冻结验证。AutoLang `7947a766bf` 保留本计划的编辑器宿主、宽整数播种、受检动态列表可变借用，并保留 PLAN-1326 的动态显示准入和静态负控。AutoUI `4a6de667` 承接 guest 接线。Windows 完整固定组 672 通过、0 失败、13 条件排除。两项显式 Rust 编译与 AutoUI 8 项集成测试通过。实机探针读回 `中文🦉`。同组 AutoEdit 使用进程内 ACE/AV 后端，约 295.324 秒完成窗口与菜单测量，编辑器及工具栏正常。重基前准备曾在格式修整前停止一次，另一次固定组在 PLAN-1326 入主后停止，均使用当前联合候选的完整新证据。
+
+`stage: review` · `review_scope: final` · `outcome: pass` · r1。正式复审接受 AutoLang `7947a766bf` 和 AutoUI `4a6de667` 的联合证据和规范增量，F-1323-01、02、03 均关闭。下一步按冻结候选合入、归档并清理。[最终复审](../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md#最终复审--2026-12-10)
 
 ## 10. 待澄清事项
 
