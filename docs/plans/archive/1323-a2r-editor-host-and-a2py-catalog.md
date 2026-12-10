@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1323
-status: reviewed
+status: archived
 plan_revision: 1
 feature_name: a2r-editor-host-and-a2py-catalog
 author: []
@@ -42,8 +42,8 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 
 ### 规范增量
 
-- SD-01 对应 `crates/a2x-core/src/semantic_view.rs`、`crates/a2x-rust/src/module.rs`、AutoUI 的 `ace_a2r_guest.rs`。事件模块通过 AV 共享 provider 调用受检编辑器宿主。验证见 AC-01。[规范](../specs/ace-migration/m2-autoui.md#2026-12-10-plan-1323--受检-a2r-桌面编辑器宿主)
-- SD-02 对应 `crates/a2x-python/src/rt_sys_ext.rs`。覆盖断言保持真实 port 映射和参数检查，向外部 view table 能力保留具名拒绝。验证见 AC-02。[六后端矩阵](../specs/stdlib/design/ace-six-backend-matrix.md)
+- SD-01 对应 `crates/a2x-core/src/semantic_view.rs`、`crates/a2x-rust/src/module.rs`、AutoUI 的 `ace_a2r_guest.rs`。事件模块通过 AV 共享 provider 调用受检编辑器宿主。验证见 AC-01。[规范](../../specs/ace-migration/m2-autoui.md#2026-12-10-plan-1323--受检-a2r-桌面编辑器宿主)
+- SD-02 对应 `crates/a2x-python/src/rt_sys_ext.rs`。覆盖断言保持真实 port 映射和参数检查，向外部 view table 能力保留具名拒绝。验证见 AC-02。[六后端矩阵](../../specs/stdlib/design/ace-six-backend-matrix.md)
 
 ## 6. 测试设计
 
@@ -79,7 +79,7 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 ## 9. 复审记录
 
 new 阶段完成，版本 1。由本会话执行 work。
-2026-12-10 · stage: review · review_scope: final · outcome: needs_fix。冻结 auto-lang `efe782b213`、AutoUI `37b6c206`。保留 AC-01/02/03 的原分项证据。完整 ace-a2x 仍有 8 项失败，另发现本计划改动的一个每日用例在体内调用 rustc。下一步按 F-1323-01 至 F-1323-03 修复并复审。当前保留分支与工作树。[正式评审](../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md)
+2026-12-10 · stage: review · review_scope: final · outcome: needs_fix。冻结 auto-lang `efe782b213`、AutoUI `37b6c206`。保留 AC-01/02/03 的原分项证据。完整 ace-a2x 仍有 8 项失败，另发现本计划改动的一个每日用例在体内调用 rustc。下一步按 F-1323-01 至 F-1323-03 修复并复审。当前保留分支与工作树。[正式评审](../../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md)
 
 ### 2026-12-10 评审修复与语言门禁
 
@@ -99,8 +99,12 @@ PLAN-1322 落主后以 `4011765282` 为新实施基面。复用其 A2PY 目录�
 
 `stage: work` · `outcome: pass`。基于主线 PLAN-1322、PLAN-1326 和 AutoUI PLAN-179 冻结验证。AutoLang `7947a766bf` 保留本计划的编辑器宿主、宽整数播种、受检动态列表可变借用，并保留 PLAN-1326 的动态显示准入和静态负控。AutoUI `4a6de667` 承接 guest 接线。Windows 完整固定组 672 通过、0 失败、13 条件排除。两项显式 Rust 编译与 AutoUI 8 项集成测试通过。实机探针读回 `中文🦉`。同组 AutoEdit 使用进程内 ACE/AV 后端，约 295.324 秒完成窗口与菜单测量，编辑器及工具栏正常。重基前准备曾在格式修整前停止一次，另一次固定组在 PLAN-1326 入主后停止，均使用当前联合候选的完整新证据。
 
-`stage: review` · `review_scope: final` · `outcome: pass` · r1。正式复审接受 AutoLang `7947a766bf` 和 AutoUI `4a6de667` 的联合证据和规范增量，F-1323-01、02、03 均关闭。下一步按冻结候选合入、归档并清理。[最终复审](../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md#最终复审--2026-12-10)
+`stage: review` · `review_scope: final` · `outcome: pass` · r1。正式复审接受 AutoLang `7947a766bf` 和 AutoUI `4a6de667` 的联合证据和规范增量，F-1323-01、02、03 均关闭。下一步按冻结候选合入、归档并清理。[最终复审](../../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md#最终复审--2026-12-10)
 
 ## 10. 待澄清事项
 
 Windows ACE/A2R merged 启动与本计划回归验收通过。安装态与应用业务归 PLAN-1324。
+
+### 合入与归档
+
+两仓已通过本地快进合入，AutoLang 实施 0c08a624cc，AutoUI 实施 4a6de667。最终原生窗口证据约 295.324 秒。当前规范增量落地，用户的原有工作区改动独立保留。详细检查和状态见 [交付报告](../reports/1323-delivery.md)。

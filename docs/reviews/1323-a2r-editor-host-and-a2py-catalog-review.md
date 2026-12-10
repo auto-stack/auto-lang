@@ -11,7 +11,7 @@
 | auto-lang · `plan-1323-dev` | `d6aa2f1bdf4c461416aaa6fddf1ed130608dbad0`，同 `f81dae3668` 的实现 | `efe782b21374dbc591b310016403933824c9560f`，实现截至 `d054df298a` |
 | auto-ui · `codex/plan-1323-editor-host` | `d50a3ac340f99f215f1faf78b2db3511a38866a1` | `37b6c206d801f249129697bea2018444cb801aad` |
 
-语言工作树 `C:/Users/zhaop/.codex/worktrees/lang-1323/auto-lang` 干净。AutoUI 专用工作树在评审前已从登记中移除，分支和提交仍可核验，使用 Git 对象读取冻结差异。原始实窗依赖为 auto-edit `b46d850`、auto-web `60ff12f`、auto-down `6cdc263`。评审合同为冻结提交中的 [Plan 第 5–8 节](../plans/1323-a2r-editor-host-and-a2py-catalog.md#5-详细设计)。两仓主分支均已前移，最终联合候选须对当时的主分支和依赖重新验证。
+语言工作树 `C:/Users/zhaop/.codex/worktrees/lang-1323/auto-lang` 干净。AutoUI 专用工作树在评审前已从登记中移除，分支和提交仍可核验，使用 Git 对象读取冻结差异。原始实窗依赖为 auto-edit `b46d850`、auto-web `60ff12f`、auto-down `6cdc263`。评审合同为冻结提交中的 [Plan 第 5–8 节](../plans/archive/1323-a2r-editor-host-and-a2py-catalog.md#5-详细设计)。两仓主分支均已前移，最终联合候选须对当时的主分支和依赖重新验证。
 
 ## 验收核对
 
@@ -55,7 +55,7 @@ SD-01 涉及事件模块接入现有 widget host，SD-02 涉及已有 A2PY 平�
 | AutoLang · `plan-1323-dev` | `8b9ec7db9d`，包括 PLAN-1326 的已审动态显示修复 | `7947a766bfb055490c1617f2b15625dce2efcebc` |
 | AutoUI · `codex/plan-1323-editor-host` | `316fd7cddc7763c5912802a33a595f9c5ca09b34`，包括 PLAN-179 | `4a6de6674979fc9f5c8cf259e94499d98577af6f` |
 
-计划合同见 [§5–8](../plans/1323-a2r-editor-host-and-a2py-catalog.md#5-详细设计)。同组相对路径依赖为 AutoWeb `60ff12fbaaf1d86a3855f9db62eefcee2edc7c64` 和 AutoDown `6cdc26304a4c5273a33fe8ab7b13cd5729fd8207`。真实源码为 AutoEdit `b46d85067da3876da9e35bf364d0ec35812f61cc`。AutoLang 准备指纹 `d1cf75ff42f0eb21d6e8c1b5a17ed33598bfa01945664c425ac3a6fbd2398554`，固定组配置 `13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564`。两仓 Cargo.lock Git blob 分别为 `2b480cf7dcec44b3a6d4b312f20466bf90afb12f`、`7b26eb4a7090b45cb25260fb0ba8c7cbe97a38eb`。
+计划合同见 [§5–8](../plans/archive/1323-a2r-editor-host-and-a2py-catalog.md#5-详细设计)。同组相对路径依赖为 AutoWeb `60ff12fbaaf1d86a3855f9db62eefcee2edc7c64` 和 AutoDown `6cdc26304a4c5273a33fe8ab7b13cd5729fd8207`。真实源码为 AutoEdit `b46d85067da3876da9e35bf364d0ec35812f61cc`。AutoLang 准备指纹 `d1cf75ff42f0eb21d6e8c1b5a17ed33598bfa01945664c425ac3a6fbd2398554`，固定组配置 `13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564`。两仓 Cargo.lock Git blob 分别为 `2b480cf7dcec44b3a6d4b312f20466bf90afb12f`、`7b26eb4a7090b45cb25260fb0ba8c7cbe97a38eb`。
 
 | 验收 | 实际行为和证据 |
 |---|---|

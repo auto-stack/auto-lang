@@ -41,7 +41,7 @@ total_steps: 5
 
 - **并发边界与去重约定**：
   - [PLAN-1326](archive/1326-a2r-desktop-dyn-display.md)（`archived`）已交付动态值 `TextDisplay`；本计划在 `030-video-player`/`029-photo-gallery` 动工前先核对 `PLAN-1326` 合入状态，避免在 `lower_coll.rs` 同一函数重复编辑。
-  - [PLAN-1323](1323-a2r-editor-host-and-a2py-catalog.md)（`drafting`）主攻 `auto.widget.editor.set-text.v1` 与编辑器宿主；本计划仅负责 `auto.widget.console.clear.v1` 与 `auto.widget.time.now-ms.v1`，互不冲突。
+  - [PLAN-1323](archive/1323-a2r-editor-host-and-a2py-catalog.md)（`archived`）已交付编辑器宿主，实机探针同时覆盖 `auto.widget.console.clear.v1`。本计划按原验收合同核对应用的控制台和时钟调用，开始修改前先核对现有接线。
   - 本仓本地基线 `0dd7f876`/`3672c3a4`/`2e94fabd` 已落地 [PLAN-1321](archive/1321-ace-a2r-widget-http.md) 与 [PLAN-1322](archive/1322-a2r-dynamic-list-recovery.md) 的核心 A2R 能力，本计划不重复造轮子。
 - **审计证据（`auto-os` 28 应用 120s 审计最新 23 个失败项中的语言/编译器侧清单）**：
   - `rustc` 报错（4）：`030-video-player`（`E0308`）、`029-photo-gallery`（`E0308`）、`026-database`（`E0596`）、`auto-get`（`E0106`）。
