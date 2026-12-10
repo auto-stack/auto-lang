@@ -107,6 +107,11 @@ total_steps: 5
 - 扩展到 `av_backend` 测试文件时，既有 12 示例中的 `017-chat` 在 `pub` 处被拒。用前一版 AutoUI 已保留库调用相同入口与相同示例路径复现了同一 span 和诊断，见 `base-chat-demo.log`。Sys Monitor 的 `sys.*` 采样和 kill 已在原共享宿主桥，不需要重复接线。
 - 候选构建开始前将 app、依赖仓和 AutoOS 提交写入材料目录。构建完成后再次对账并由 `ui-desktop --ace-stamp-candidate` 为每个二进制写 SHA-256。第一轮候选冻结后发现标量 seed 缺陷，终止自己的未盖章构建并保留首轮输入，使用上述提交重新开始候选构建。
 
+2026-12-11 · 首轮 28 个 active ACE App 均有终态，输入回读 `verified`，耗时 1092.203 秒。三候选二进制 SHA-256 匹配，V-NEG/B-A01 5/5。首帧 6/28，和 PLAN-1326 的原始同口径 6/28 持平。新增 Paint、Syslog，通过集合掉出 Minesweeper、Sys Monitor。Launcher 和 Jade Edit 达到 240 秒启动上限。Calendar 通过旧移动诊断和 11 字派发上限后，停在后端 `back::db` 的 `auto` 模块导入。Charts 与 RealWorld 也越过原来具名记录与 seed 阻断，停在各自后端源绑定。见材料 `audit-28-first-candidate.md` 与 `audit-28/report.json`。
+
+- AutoMusk 与 Sys Monitor 发生同一运行形态，宿主同步等待拖过 AV 的 2 秒执行片。AutoUI `06567f76` 由后台线程执行网络及系统采样，沿现有挂起/续跑机制，job 由当次后端请求持有。延迟 2.2 秒的回环响应正确回传 418 和正文，另一个 JSON/文件/环境用例通过，两个新用例合计 2.33 秒。全 `av_backend` 文件 5 通过、1 个既有 Chat 示例源码拒绝，4.97 秒。
+- AutoLang `8023082a24` 在只读动态形参上保持调用者句柄，解决 Weather 的 Rust 按值误移动。File Manager 触发动态值恢复到具名 record，改为与 seed 共用受检布局解码器。事件模块日常用例 7 通过、4 个显式构建用例单独执行且 4/4 通过，共 2.38 秒。具名记录用例覆盖 `record → JSON → record`、seed 和原记录继续可读。已核对 `COLL_TRAPS_FROZEN` 原文一致。宽 handler 候选 DLL 派发测试通过，0.36 秒，验证混合载荷和缺参拒绝。
+
 ## 9. 待澄清事项
 
 - `sys.*`（`025-sys-monitor`）与 `auto.env`（`036-tetris`）在 `auto-ui` `av_backend` 是否已有部分托管实现或需同步开端接能力，T-03 开工前先只读核对 `auto-ui` 与 `ace-av-core`。
