@@ -1754,7 +1754,8 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                         && message.payload.iter().any(|ty| ty == "Vec3")
                 }) && node.view.scene_components.iter().any(|row| {
                     row.kind == "cameraController3d"
-                        || row.attrs.iter().any(|attr| attr.key == "pickable")
+                        || (crate::source::age_resources::supports_pickable(&row.kind)
+                            && row.attrs.iter().any(|attr| attr.key == "pickable"))
                 }) {
                     node.payload_records.push("Vec3".into());
                 }

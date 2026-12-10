@@ -585,7 +585,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         LightingEnvKind, LightingFloat, LightingFogMode, LightingVec3, PbrFloat, PbrIndex,
         PbrMaterialRef, PbrVec3,
     };
-    if key == "pickable" && matches!(element, "primitive3d" | "model3d" | "instancedMesh") {
+    if key == "pickable" && supports_pickable(element) {
         return Some(AttrValueKind::InteractionBool);
     }
     match element {
@@ -742,6 +742,10 @@ pub fn is_procedural_instancing_row(kind: &str) -> bool {
 
 pub(crate) fn is_raycast_message(name: &str) -> bool {
     matches!(name, "RaycastMove" | "RaycastDown" | "RaycastUp")
+}
+
+pub fn supports_pickable(kind: &str) -> bool {
+    matches!(kind, "primitive3d" | "model3d" | "instancedMesh")
 }
 
 pub fn is_lighting_env_row(kind: &str) -> bool {

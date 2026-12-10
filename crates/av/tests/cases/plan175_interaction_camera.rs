@@ -160,4 +160,102 @@ fn plan175_interaction_camera_uses_checked_values_and_capability() {
     );
     let bad_pickable = source.replace("pickable: true", "pickable: 3");
     assert!(compile(&bad_pickable, caps).is_err());
+
+    let component_parameter = r#"node Child(pickable: bool) {
+        view-2d {
+            shape2d marker {
+                kind: quad
+                position: (0.0, 0.0)
+                size: (10.0, 10.0)
+            }
+        }
+    }
+    node World {
+        view-2d { Child marker { pickable: true } }
+    }"#;
+    compile(component_parameter, &[])
+        .expect("a custom node parameter named pickable retains the prior rules");
+}
+
+#[test]
+fn plan175_resident_pointer_events_preserve_accumulated_scene_state() {
+    let source = r#"use std.age_math3d.Vec3
+
+node World {
+    msg {
+        RaycastMove(bool, str, int, Vec3, Vec3, float)
+        RaycastUp(bool, str, int, Vec3, Vec3, float)
+    }
+    model { var total float = 0.0 }
+    on {
+        .RaycastUp() -> { .total = .total + 1.0 }
+        .RaycastMove(hit bool, id str, instance int, point Vec3, normal Vec3, distance float) -> {
+            if hit && id == "cube" && instance == -1 && normal.z == 1.0 {
+                .total = .total + point.x + distance
+            }
+        }
+    }
+    view-3d {
+        primitive3d cube {
+            kind: "box"
+            position: (.total, 0.0, 0.0)
+            pickable: true
+        }
+    }
+}"#;
+    let caps = [
+        PACKAGES_CAPABILITY,
+        CAP_AGE3D_PROCEDURAL_INSTANCING,
+        CAP_AGE3D_INTERACTION_CAMERA,
+    ]
+    .map(str::to_owned);
+    let input = PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "main".into(),
+        source: source.into(),
+        provider: None,
+    };
+    let limits = ExecLimits::default();
+    let session =
+        ace_av::age_package::InteractionEventSession::open(&[input], "app::main", "World", &caps)
+            .expect("compile a resident interaction root");
+    let send = || {
+        session.pick(
+            "RaycastMove",
+            true,
+            "cube",
+            -1,
+            [0.5, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            1.25,
+            &limits,
+        )
+    };
+    for _ in 0..128 {
+        session
+            .transaction(send)
+            .expect("advance the same resident model");
+    }
+    assert!(matches!(
+        session.read("cube", "position", Some(0), &limits).unwrap(),
+        ace_av_core::contract::Value::F32(value) if value == 224.0
+    ));
+    assert!(session
+        .transaction(|| {
+            send()?;
+            Err::<(), _>("synthetic surface admission failure".into())
+        })
+        .is_err());
+    assert!(matches!(
+        session.read("cube", "position", Some(0), &limits).unwrap(),
+        ace_av_core::contract::Value::F32(value) if value == 224.0
+    ));
+    session
+        .pick("RaycastUp", false, "", -1, [0.0; 3], [0.0; 3], 0.0, &limits)
+        .expect("an explicit empty binding discards the wire payload");
+    assert!(matches!(
+        session.read("cube", "position", Some(0), &limits).unwrap(),
+        ace_av_core::contract::Value::F32(value) if value == 225.0
+    ));
 }

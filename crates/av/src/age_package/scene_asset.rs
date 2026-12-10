@@ -43,21 +43,44 @@ pub fn observe_interaction_models(
     component_index: usize,
     limits: &ExecLimits,
 ) -> Result<Vec<ObservedInteractionModel3d>, String> {
-    let mut models: Vec<_> = observe_scene_asset_rows(compiled, component_index)?
-        .into_iter()
-        .map(|row| ObservedInteractionModel3d {
-            name: row.name,
-            path: row.path,
-            instance: Some(row.instance),
-            position: row.position,
+    let rows = observe_scene_asset_rows(compiled, component_index)?;
+    let component = &compiled.description.components[component_index];
+    let mut values = SceneValues::new(compiled, component, 0, limits, "interaction-camera");
+    interaction_models(&compiled.description, component, rows, &mut values)
+}
+
+pub fn project_interaction_models(
+    description: &AgePackageDescription,
+    index: usize,
+    mut read: impl FnMut(&str, &str, Option<usize>) -> Result<Value, String>,
+) -> Result<Vec<ObservedInteractionModel3d>, String> {
+    let rows = project_scene_asset_rows(description, index)?;
+    let component = &description.components[index];
+    let mut values = SceneValues::host(component, "interaction-camera", &mut read);
+    interaction_models(description, component, rows, &mut values)
+}
+
+fn interaction_models(
+    description: &AgePackageDescription,
+    component: &ace_core::source::age_package::AgePackageComponent,
+    rows: Vec<ObservedSceneAssetRow>,
+    values: &mut SceneValues<'_>,
+) -> Result<Vec<ObservedInteractionModel3d>, String> {
+    let mut models = Vec::new();
+    for asset in rows {
+        let row = component.scene.iter().find(|row| row.name == asset.name)
+            .ok_or("source.age.interaction-camera-binding: missing selected asset row")?;
+        models.push(ObservedInteractionModel3d {
+            name: asset.name,
+            path: asset.path,
+            instance: Some(asset.instance),
+            position: asset.position,
             scale: [1.0; 3],
             yaw: 0.0,
             pitch: 0.0,
-            pickable: row.pickable,
-        })
-        .collect();
-    let component = &compiled.description.components[component_index];
-    let mut values = SceneValues::new(compiled, component, 0, limits, "interaction-camera");
+            pickable: has(row, "pickable") && values.boolean(row, "pickable")?,
+        });
+    }
     for row in &component.scene {
         if row.kind != "model3d" || !matches!(&row.element, AgeSceneElement::Element3d) {
             continue;
@@ -68,7 +91,7 @@ pub fn observe_interaction_models(
         let AgeResourceTarget::Resource { module, name, port } = &reference.target else {
             return Err(values.error(row, "model", "expected a declared GLB resource"));
         };
-        let path = compiled.description.resources.iter().find(|resource| {
+        let path = description.resources.iter().find(|resource| {
             &resource.module == module && &resource.name == name && &resource.port == port
                 && resource.op == MODEL3D_GLB_SYMBOL
         }).and_then(|resource| resource.symbol.clone())

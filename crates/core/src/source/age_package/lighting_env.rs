@@ -4,7 +4,7 @@ use crate::atom_text::Diagnostic;
 use crate::source::age_component::{ComponentNode, ComponentSceneAttr, ComponentSceneInstance};
 use crate::source::age_h0::text_diag;
 use crate::source::age_resources::{
-    is_env_light_kind, is_fog_mode, is_lighting_env_row, is_raycast_message, AttrValueKind,
+    is_env_light_kind, is_fog_mode, is_lighting_env_row, is_raycast_message, supports_pickable, AttrValueKind,
     CAP_AGE3D_INTERACTION_CAMERA, CAP_AGE3D_LIGHTING_ENV, MAX_DIR_LIGHTS, MAX_POINT_LIGHTS,
     MAX_SPOT_LIGHTS,
 };
@@ -34,23 +34,28 @@ pub(crate) fn lighting_env_scene_value_functions(
             synthesize_vec3(node, node_index, instances, row, attr, name)
         }
         AttrValueKind::InteractionTarget => {
-            let mut projected = attr.clone();
-            if !matches!(&attr.value.kind, ExprKind::TupleLit(_)) {
-                let span = attr.value.span;
-                projected.value.kind = ExprKind::TupleLit(
-                    ["x", "y", "z"].into_iter().map(|field| Expr {
-                        span,
-                        kind: ExprKind::Field {
-                            base: Box::new(attr.value.clone()),
-                            name: Ident { name: field.into(), span },
-                        },
-                    }).collect(),
-                );
-            }
+            let projected = interaction_target_attr(attr);
             synthesize_vec3(node, node_index, instances, row, &projected, name)
         }
         _ => Ok(Vec::new()),
     }
+}
+
+pub(super) fn interaction_target_attr(attr: &ComponentSceneAttr) -> ComponentSceneAttr {
+    let mut projected = attr.clone();
+    if !matches!(&attr.value.kind, ExprKind::TupleLit(_)) {
+        let span = attr.value.span;
+        projected.value.kind = ExprKind::TupleLit(
+            ["x", "y", "z"].into_iter().map(|field| Expr {
+                span,
+                kind: ExprKind::Field {
+                    base: Box::new(attr.value.clone()),
+                    name: Ident { name: field.into(), span },
+                },
+            }).collect(),
+        );
+    }
+    projected
 }
 
 fn check_str_enum(
@@ -81,7 +86,7 @@ pub(super) fn check_interaction_profile(
     let mut interaction_seen = false;
     for row in rows {
         let controller = row.kind == "cameraController3d";
-        let pickable = row.attrs.iter().find(|attr| attr.key == "pickable");
+        let pickable = row.attrs.iter().find(|attr| attr.key == "pickable" && supports_pickable(&row.kind));
         if !controller && pickable.is_none() {
             continue;
         }

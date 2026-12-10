@@ -23,6 +23,8 @@ use ace_core::source::age_package::{
     AgeWidgetProperty, AgeWidgetRef,
 };
 
+mod interaction_events;
+pub use interaction_events::InteractionEventSession;
 mod lighting_env;
 mod live_view;
 mod opaque_pbr;
@@ -38,7 +40,7 @@ pub use lighting_env::{
 pub use transform_clips::{observe_transform_clips, project_transform_clips, ObservedTransformClip};
 mod tilemap;
 pub use scene_asset::{observe_scene_asset_rows, project_scene_asset_rows, ObservedSceneAssetRow};
-pub use scene_asset::{observe_interaction_models, ObservedInteractionModel3d};
+pub use scene_asset::{observe_interaction_models, project_interaction_models, ObservedInteractionModel3d};
 pub use opaque_pbr::{observe_opaque_pbr, project_opaque_pbr, ObservedDirectionalLight, ObservedOpaquePbr, ObservedPbrMaterial};
 pub use procedural_instancing::{
     observe_procedural_instancing, procedural_instancing_limits, project_procedural_instancing,
