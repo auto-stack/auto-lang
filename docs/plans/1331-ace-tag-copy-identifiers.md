@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1331
-status: drafting
+status: reviewed
 feature_name: ace-tag-copy-identifiers
 author: []
 created_at: 2026-12-10
-updated_at: 2026-12-10
-plan_revision: 1
-supersedes_spec_components: []
+updated_at: 2026-12-11
+plan_revision: 2
+supersedes_spec_components: [docs/specs/ace-migration/m2-aggregates.md]
 new_spec_components: []
 touched_goals: []
 affects: [ace-migration]
-current_step: 0
+current_step: 4
 total_steps: 5
 ---
 
@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-承接 AutoPub PLAN-006 A2/A6。`tag` 可作普通标识符是已裁定行为。`tag Name { … }` 的兼容处置与 `copy` 解除保留在本计划提出，待确认。连带核查内容为局部绑定失败时诊断定位错误。
+承接 AutoPub PLAN-006 A2/A6。`tag` 可作普通标识符是已裁定行为。`tag Name { … }` 退役并给出 `enum` 迁移诊断，`copy` 解除保留。连带核查内容为局部绑定失败时诊断定位错误。
 
 ## 1. 目标
 
@@ -38,12 +38,12 @@ Rust、`grammars/*.at`、ACE CST/语法 profile、ACE AV、普通项目执行入
 - `grammars/auto-source.at` 中 `tag-item` 与 enum 声明共享 AST 投影，`union-item` 独立。AGE 的 `for tag`、`button tag`、`.tag`、参数和配置键已有特定位置准入。当前基线采样找到两处真实跟踪 `tag Name { … }` 源码夹具，见 `crates/core/tests/fixtures/aggregates_962/v08_union_tag_branch.at` 与 `crates/auto-lang/test/a2p/02_types/005_tag/tag.at`，T-01 续查生成器、文档和消费仓。
 - 当前搜索中 `r-copy` 在三张 grammar 中预留，在 `auto-source.at` 的 AGE 名位置已可匹配，尚未找到消费它作为所有权运算的生产式。复制语义由 Copy 类型分类与 `.clone()` 等通道承担。T-01 针对支持 profile 复核此结论。
 - AutoPub 的现有 Windows 探针在双模块最小样例中，`let tag` 与 `let copy` 都以 `expected local name` 拒绝。以 `tag Mark { Hit(int); Miss(int) }`、`enum Mark { Hit(int); Miss(int) }` 分别替换，项目门均接受。本次未在当前 master 重编译。较大函数中错误漂到 `else if` 或较早的 `var content` 是报告观察，未独立复现。
-- 用户已裁定释放 `tag`，对别名与 `copy` 的实施选择见 §10。按 AutoLang L1 流程，实施前需确认合同。
+- 用户已批准实施并裁定两词解除保留，旧声明退役。
 
 ## 5. 详细设计
 
-1. `tag` 在普通 Auto 语法中的局部、形参、成员与其他普通标识符位置都应合法。提议普通 Auto 源码及包面用 `enum Name { … }` 作为正式声明拼法，遇见旧 `tag Name { … }` 给出原位迁移提示。若发现当前受支持的外部消费者依赖旧拼法，提交已验证的迁移清单和影响，再决定当次移除或仅在声明位接受。旧测试面与 AGE 各自的历史合同由 T-01 列明。
-2. 提议释放 `copy` 为普通 Auto 标识符。若找到正式语法角色，只在该位置保留上下文义。现有 Copy 类型分类、方法、显式移动及借用诊断按原规则验证。
+1. `tag` 在普通 Auto 语法中的局部、形参、成员与其他普通标识符位置都应合法。普通 Auto 源码及包面用 `enum Name { … }` 作为正式声明拼法，遇见旧 `tag Name { … }` 给出原位迁移提示。若发现消费者依赖旧拼法，按所处仓库记录或执行 `enum` 迁移。旧测试面与 AGE 其他语法由 T-01 核对。
+2. 释放 `copy` 为普通 Auto 标识符。现有 Copy 类型分类、方法、显式移动及借用诊断按原规则验证。
 3. 覆盖报告的 `else if` 和提前出现的 `var content []PubBlock = []` 正控。若现存错位单因新接受的合法名字消失，同时用真正非法的绑定验证位置。若同源的语法恢复错误仍可复现，修正跨度。范围扩大到通用恢复机制时，由 work 写出独立复现与影响边界。
 
 ### 规范增量
@@ -57,31 +57,48 @@ Rust、`grammars/*.at`、ACE CST/语法 profile、ACE AV、普通项目执行入
 - V-01，经 ACE 单源与普通项目入口执行 `let tag = 7`、`var copy = 5`、形参、字段、引用和同名作用域。函数或报告返回值断言实际计算结果，另测其他仍保留的关键字被拒。
 - V-02，实际枚举 payload 及 `is` 分支返回不同值，`union` 同类正控，旧 `tag Name` 按最终裁定判断接受或具名迁移诊断。ACE 冻结 profile 的 grammar id 若发生改变，单列预期变化及基线差异，避免把所有指纹更新当成同一改动。
 - V-03，AGE 真实模板和已有 probe 的循环、成员、参数和配置键继续通过。真实坏源错误落到坏 token 或声明，完整函数里的合法列表初始化和 `else if` 对照通过。
-- Work 从 `crates/core/tests/cases/plan981_grammar_scope.rs`、Plan 962 fixtures 及项目 API 一起验证。冻结固定组拟为 `cargo t ace-syntax ace-source ace-facade`，若共享 AST 或 verifier/lowering 产生语义 delta，则依据实际 diff 补 `ace-semantics ace-lowering ace-av` 或相应消费者组。新增验收均未执行。
+- Work 从 `crates/core/tests/cases/plan981_grammar_scope.rs`、Plan 962 fixtures 及项目 API 一起验证。冻结固定组拟为 `cargo t ace-syntax ace-source ace-facade`，若共享 AST 或 verifier/lowering 产生语义 delta，则依据实际 diff 补 `ace-semantics ace-lowering ace-av` 或相应消费者组。截至本轮，§9 已消费两项项目入口回归、语法与 AGE 定向回归以及聚合枚举/union 执行见证。冻结固定组并集留待审查和合入。
 
 ## 7. 验收标准
 
 - **AC-01** 普通 ACE 中 `tag` 在标识符位置可绑定，相关用例经入口执行。V-01。
-- **AC-02** 按最终裁定处理 `copy`，验证标识符和所有权对照。V-01。
-- **AC-03** `tag Name` 有最终裁定对应的接受或原位迁移诊断，`enum`、`union`、AGE 现行行为通过。V-02/V-03。
+- **AC-02** `copy` 作为普通标识符，验证标识符和所有权对照。V-01。
+- **AC-03** `tag Name` 在原位给出改用 `enum` 的迁移诊断，`enum`、`union`、AGE 现行行为通过。V-02/V-03。
 - **AC-04** 完整模板形状中 `else if` 与有初始化的列表声明不会被错误定罪，真正语法错误指向写错位置。V-03。
 - **AC-05** 独立复审验收、兼容范围、grammar identity 和规范增量，提交后通过固定组门。
 
 ## 8. 执行步骤
 
-- [ ] T-01 work，查 `grammars/auto-source.at`、`auto-core.at`、`auto-scalar.at` 与 `crates/core/src/source/cst/` 的 token/规则投影及各 profile 使用。冻结兼容样例与写入范围，AC-01/02/03。
-- [ ] T-02 work，按裁定调整两词、迁移提示及语法正负控。依赖 T-01，AC-01/02/03。
-- [ ] T-03 work，按模板最小复现核对录入错误 span，补普通包和 AGE 消费者检查。依赖 T-02，AC-03/04。
-- [ ] T-04 review，独立检查 acceptance、诊断和 grammar identity，核规范增量。依赖 T-03，AC-05。
+- [x] T-01 work，查 `grammars/auto-source.at`、`auto-core.at`、`auto-scalar.at` 与 `crates/core/src/source/cst/` 的 token/规则投影及各 profile 使用。冻结兼容样例与写入范围，AC-01/02/03。
+- [x] T-02 work，按裁定调整两词、迁移提示及语法正负控。依赖 T-01，AC-01/02/03。
+- [x] T-03 work，按模板最小复现核对录入错误 span，补普通包和 AGE 消费者检查。依赖 T-02，AC-03/04。
+- [x] T-04 review，独立检查 acceptance、诊断和 grammar identity，核规范增量。依赖 T-03，AC-05。
 - [ ] T-05 merge，冻结运行并集，合入、沉淀规范并归档清理。依赖 T-04，AC-05。
 
-worktree `D:/autostack/.wt/lang-1331/auto-lang`。实施后将证据放 `D:/autostack/plan-artifacts/plan-1331/` 并登记。
+worktree `C:/Users/zhaop/.codex/worktrees/lang-1331/auto-lang`。实施后将证据放 `D:/autostack/plan-artifacts/plan-1331/` 并登记。
 
 ## 9. 复审记录
 
+`stage: work | PLAN-1331 | r2 | outcome: pass | next: review`。实现提交 `ff08c91a55`、`f0e49e3331`，基面 `380cab507b`。去掉三张语法里的保留 token，旧声明在声明位以普通标识 token 匹配并具名拒绝。修改前后的同编译器散列对照为 22/22 变化，原冻结表与基面实算一致。原位跨度断言精确切出 `tag`。AV 聚合夹具把旧别名迁到 `enum`，保留 union 与 payload 分支 oracle。
+
+| 定向范围 | 执行与结果 | 构建 | 发现／运行／清理 |
+| --- | --- | --- | --- |
+| `nextest -p auto-lang-ace-host --test p984_embed -E test(p1331_)` 初次 | 2 通过，4 未选 | 118 s | 运行 0.137 s；发现及清理独立时间未观测 |
+| `ace-core/conformance` 981 语法身份与 111 AGE 名绑定 | 首次 5 例 2 通过、3 个新散列预期差；同编译器重算前后值后 7 通过，1172 未选 | 重算后重放构建 11.24 s | 运行 2.267 s；发现及清理独立时间未观测 |
+| 冻结提交 `p984_embed` 两例与 AV `v08_union_tag_branch_family` | 3 通过，2216 未选 | 66 s | 运行 0.411 s；发现及清理独立时间未观测 |
+
+初批两例在第一提交分别耗时 0.176 s（迁移诊断）和 0.263 s（标识符与模板式函数执行）。Cargo 警告来自未改的基线项目文件。固定组统一验证按测试占用门另排。
+
+`stage: work | PLAN-1331 | r2 | outcome: in progress`。用户批准实施。两词均解除保留，退役旧声明并提示 enum。 工作树采用 Codex 分组路径，AutoLang 基面 `380cab507b`。
+
 `stage: new | PLAN-1331 | r1 | outcome: blocked | next: user（确认 §10 与实施）→ work（T-01）`。初查证据见 §4。
+
+
+`stage: review | PLAN-1331 | r2 | outcome: needs_fix → work replay pass`。独立构造负控发现合法的 `var content []int = []` 会被错误恢复抢作首诊断。修复让恢复游走处理此类型/初值及合法 `else if` 形式，仍在关键字 `if` 处返回原有的保留字错误。首次修复用例已指向正确位置，继续修正用例以核对原诊断码。提交 `f0e49e3331` 前定向回放 3/3（4 未选），按用例顺序 0.090/0.090/0.152 s，构建 13.40 s，执行 0.243 s。
+
+
+`stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `f0e49e3331`。项目入口、旧声明诊断、非法局部名三例复跑通过，其他验证见 §9。 [复审记录](../reviews/1331-ace-tag-copy-identifiers-review.md)。
 
 ## 10. 待澄清事项
 
-1. 建议普通 Auto 退役 `tag Name { … }` 别名并提示迁移到 `enum`。若需要过渡，可以只在声明位置接受旧拼法，仍释放普通标识符。由用户裁定。
-2. 建议 `copy` 取消保留，只在查实仍有语法用途的上下文内保留。由用户裁定。
+用户已裁定退役 `tag Name { … }` 并给出 `enum` 迁移提示，`tag` 与 `copy` 均解除保留。
