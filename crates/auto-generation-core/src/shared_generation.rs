@@ -1098,6 +1098,21 @@ fn async_request(tag str) ~str { return http.post_bearer(tag, "{}", "key") }
     }
 
     #[test]
+    fn backend_source_accepts_static_imports_after_types_and_preserves_multiline_text() {
+        let source = r#"
+pub type Row { title str }
+use auto.env
+pub fn join() str {
+    return env.get("BODY") + "
+" + "end"
+}
+"#;
+        let (code, _) = transpile_back_module_to_rs_with_proofs("probe", source, None).unwrap();
+        assert!(code.contains("a2r_std::env::get(\"BODY\")"), "{code}");
+        assert!(code.contains("\"\\n\""), "{code}");
+    }
+
+    #[test]
     fn rejected_call_reports_symbol_and_backend_module() {
         // Unknown calls must still identify the rejected name and module;
         // type_of is now supported by the native Rust runtime (PLAN-956).

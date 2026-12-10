@@ -1,5 +1,5 @@
 //! Web / backend Rust library emission powered directly by the ACE frontend
-//! (`ace_core::source::packages::parse_package_source_auto`).
+//! (`ace_core::source::packages::parse_web_package_source`).
 //!
 //! Replaces the legacy `auto-generation-core::rust_backend` transpiler for Web
 //! `src/back/*.at` companion modules and inline `#[api]` handler bodies (PLAN-1320 Wave 4).
@@ -12,7 +12,7 @@ use ace_core::source::ast::{
     Param, ParamMode, PlaceOp, PlaceStep, Receiver, Stmt, TypeAnn, TypeRef, TypeWord,
 };
 use ace_core::source::cst::FrontBudget;
-use ace_core::source::packages::{parse_package_source_auto, PackageImport, PackageSyntax};
+use ace_core::source::packages::{parse_web_package_source, PackageImport, PackageSyntax};
 
 /// Options controlling Rust library / handler body emission.
 #[derive(Debug, Clone, Default)]
@@ -307,7 +307,7 @@ const STDLIB_MODULES: &[&str] = &[
 /// Emit a complete Web / backend `.at` module as idiomatic Rust library code.
 pub fn emit_web_module(source: &str, opts: &WebLibOptions) -> Result<WebLibOutput, String> {
     let normalized = normalize_back_source(source);
-    let syntax = parse_package_source_auto(&normalized, FrontBudget::WORK_OWNED_64MIB)
+    let syntax = parse_web_package_source(&normalized, FrontBudget::WORK_OWNED_64MIB)
         .map_err(|diags| format_parse_errors(&opts.module_name, &normalized, &diags))?;
 
     let mut emitter = WebEmitter::new(opts);
@@ -348,7 +348,7 @@ pub fn emit_handler_body(
         norm_body
     ));
 
-    let syntax = parse_package_source_auto(&synthetic, FrontBudget::WORK_OWNED_64MIB)
+    let syntax = parse_web_package_source(&synthetic, FrontBudget::WORK_OWNED_64MIB)
         .map_err(|diags| format_parse_errors(&opts.module_name, &synthetic, &diags))?;
 
     let mut emitter = WebEmitter::new(opts);
@@ -410,7 +410,7 @@ fn normalize_type_token(raw: &str) -> String {
 fn normalize_back_source(src: &str) -> String {
     let no_attrs = strip_api_attr_lines(src);
     let types_fixed = rewrite_record_alias_types(&no_attrs);
-    let slices_fixed = rewrite_slice_annotations(&types_fixed);
+    let slices_fixed = rewrite_legacy_literals_and_slices(&types_fixed);
     rewrite_empty_typed_list_inits(&slices_fixed)
 }
 
@@ -502,7 +502,7 @@ fn split_top_level_commas(s: &str) -> Vec<&str> {
     out
 }
 
-fn rewrite_slice_annotations(src: &str) -> String {
+fn rewrite_legacy_literals_and_slices(src: &str) -> String {
     let mut out = String::with_capacity(src.len() + 32);
     let mut i = 0usize;
     let bytes = src.as_bytes();
@@ -519,6 +519,11 @@ fn rewrite_slice_annotations(src: &str) -> String {
             continue;
         }
         if in_str {
+            if matches!(b, b'\n' | b'\r') {
+                out.push_str(if b == b'\n' { "\\n" } else { "\\r" });
+                i += 1;
+                continue;
+            }
             let ch = src[i..].chars().next().unwrap();
             out.push(ch);
             if b == b'\\' && i + 1 < bytes.len() {
@@ -719,7 +724,7 @@ impl WebEmitter {
                 continue;
             };
             let norm = normalize_back_source(&text);
-            let Ok(comp_syntax) = parse_package_source_auto(&norm, FrontBudget::WORK_OWNED_64MIB) else {
+            let Ok(comp_syntax) = parse_web_package_source(&norm, FrontBudget::WORK_OWNED_64MIB) else {
                 continue;
             };
             for item in &comp_syntax.program.items {
@@ -864,6 +869,25 @@ impl WebEmitter {
             return ty;
         }
         self.guess_expr_type(init, &HashMap::new())
+    }
+
+    fn http_resource_rust_type(&self, ty: &RType) -> Option<String> {
+        let RType::User(name) = ty else { return None };
+        let resource = if let Some(qualified) = name.strip_prefix("http.") {
+            qualified
+        } else {
+            let imported_from_http = self.stdlib_imports.iter().any(|(module, symbol)| {
+                module == "http" && symbol == name
+            });
+            if self.types.contains_key(name) || self.enums.contains(name)
+                || (self.imported_items.contains(name) && !imported_from_http)
+            {
+                return None;
+            }
+            name
+        };
+        matches!(resource, "FileResponse" | "UploadRequest" | "UploadSession" | "UploadReceipt")
+            .then(|| format!("a2r_std::http::{resource}"))
     }
 
     fn emit_module(&mut self, syntax: &PackageSyntax) -> Result<String, String> {
@@ -1040,7 +1064,8 @@ impl WebEmitter {
             let ty_text = if pty == RType::StrView && p.mode == ParamMode::Mut {
                 "&mut String".to_string()
             } else {
-                format!("{}{}", mut_kw, pty.to_rust_param())
+                let ty = self.http_resource_rust_type(&pty).unwrap_or_else(|| pty.to_rust_param());
+                format!("{mut_kw}{ty}")
             };
             param_strs.push(format!("{}: {}", escape_rust_ident(&p.name.name), ty_text));
         }
@@ -1049,7 +1074,8 @@ impl WebEmitter {
         let ret_str = if ret_ty == RType::Unit {
             String::new()
         } else {
-            format!(" -> {}", ret_ty.to_rust_storage())
+            let ty = self.http_resource_rust_type(&ret_ty).unwrap_or_else(|| ret_ty.to_rust_storage());
+            format!(" -> {ty}")
         };
 
         let indent = if owner.is_some() { "    " } else { "" };
@@ -1130,7 +1156,10 @@ impl WebEmitter {
                 ctx.locals.insert(name.name.clone(), decl_ty.clone());
                 let ann_str = match &decl_ty {
                     RType::Unknown => String::new(),
-                    other => format!(": {}", other.to_rust_storage()),
+                    other => {
+                        let ty = self.http_resource_rust_type(other).unwrap_or_else(|| other.to_rust_storage());
+                        format!(": {ty}")
+                    }
                 };
                 Ok(vec![format!(
                     "let {}{}{ann_str} = {};",
@@ -2077,12 +2106,16 @@ impl WebEmitter {
                 if std_mod == "http" && method.starts_with("upload_") {
                     for (idx, a) in args.iter().enumerate() {
                         let arg_e = arg_expr(a);
-                        if method == "upload_metadata" && idx == 0 {
+                        if idx == 0 && matches!(method, "upload_metadata" | "upload_receive" | "upload_commit" | "upload_reject") {
                             if let ExprKind::Var(id) = &arg_e.kind {
                                 ctx.consume_use(&id.name);
                             }
                             let s = self.emit_expr(arg_e, ctx, None)?;
-                            arg_strs.push(format!("&{}", s));
+                            if method == "upload_metadata" {
+                                arg_strs.push(format!("&{s}"));
+                            } else {
+                                arg_strs.push(s);
+                            }
                         } else {
                             arg_strs.push(self.emit_expr_as_arg(arg_e, ctx, None)?);
                         }

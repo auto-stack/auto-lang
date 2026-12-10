@@ -6,7 +6,7 @@ author: [codex]
 created_at: 2026-12-10
 updated_at: 2026-12-10
 plan_revision: 1
-current_step: 1
+current_step: 2
 total_steps: 6
 depends_on: [auto-lang/PLAN-1325]
 supersedes_spec_components: []
@@ -64,7 +64,7 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 实施树 `C:/Users/zhaop/.codex/worktrees/lang-1329/auto-lang`，分支 `codex/lang-1329-notes-merged-backend`。
 
 - [x] T-01 · work · 双端诊断对账和边界登记，AC-01/02。
-- [ ] T-02 · work · 同步与异步选择、限定伴生签名与借用，V-01/02。
+- [x] T-02 · work · 同步与异步选择、限定伴生签名与借用，V-01/02。
 - [ ] T-03 · work · File/Upload 身份和 wrapper 生产，V-03。
 - [ ] T-04 · work · 双端编译、固定组及实际 Notes 消费预检，V-04。
 - [ ] T-05 · review · 绑定版本独立复核，AC-03。
@@ -80,6 +80,7 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 - 完整 Notes `db.at` 先前的 `str` 诊断来自记录构造器末尾逗号触发的恢复分支。普通 Auto 和 Auto 包语法现接收该拼写，既有 AGE package 规则继续适用。真实 `db.at` 在两端均生成 31,909 字节并收集 18 份严格装配证明。该检查覆盖一个共享模块，完整 API、HTTP 资源后端和 Notes 二进制尚待验证。
 - 原始输出 `D:/autostack/plan-artifacts/plan-1329/auto-lang/{windows,linux}-backend-verified.log`、`{windows,linux}-runtime-verified.log`、`{windows,linux}-current-notes-db.log`。
 - 后续候选将已有 `~T` 类型语法接入普通 Auto 包，按函数声明使用 Rust 异步体发射，并在形参和值位置允许 `tag`。Windows 共享生成组执行 8 例全部通过，包含同模块同步和 `~str` 函数正确选择 producer。真实资源模块及 Linux 后续候选的证据各自记录。
+- Web 后端的静态导入可位于类型声明之后，普通包绑定仍执行原有导入顺序规则。Web 预处理对旧换行字面量保留原内容。真实 HTTP 资源在生成 Rust 中引用宿主类型，同名自定义记录保留其类型，上传能力按值传递一次。两端共享生成组各 9 过，实际发射、编译与运行各 3 过，资源用例覆盖文件描述符与 HTTP 409 拒绝收据。完整上传和 Notes 产品构建仍待复跑。见 `{windows,linux}-backend-resources.log` 和 `{windows,linux}-runtime-resources.log`。
 
 ## 10. 待澄清事项
 
