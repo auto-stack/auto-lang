@@ -13,7 +13,7 @@
 | [987](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 独立 auto-vm crate、旧测试组及具名旧链已移除，冻结候选仓外 E2E 已验。AutoLang 交付 `e963353073`。[交付报告](../../plans/reports/987-delivery.md) · [原签章收据](../../specs/ace-migration/m2-retirement.md) |
 | [1274](../../plans/archive/1274-windows-ace-cli-legacy-retirement.md) / [1275](../../plans/archive/1275-windows-ace-ui-vue-retirement.md) | 已归档 | CLI、服务、Shell、Rust 生成默认切换。默认 Vue 生成、Iced/动态 UI 和桌面后端迁移。AutoShell 默认走 AV。[1274 交付](../../plans/reports/1274-delivery.md) |
 | [1277](../../plans/archive/1277-ace-age-experimental-promotion.md)、1297、1314–1320 | 已归档 | ACE/AGE 生产代码移出 `experimental/`，迁移测试与宿主，移除旧 AutoVM、旧 Rust 后端及旧前端核心 crates。1320 六仓交付记录含删码后 AutoShell 编译与 Man/Web 安装。[1320 验证](../../plans/archive/1320-autoui-ace-frontend-and-core-deletion.md#验证记录) |
-| [1321](../../plans/archive/1321-ace-a2r-widget-http.md) → [1322](../../plans/1322-a2r-dynamic-list-recovery.md) | 1321 已归档 **3/3**，1322 复审 `needs_fix` **1/2** | 1321 已交桌面 HTTP JSON 的两种拓扑。1322 的动态列表实窗与别名负控通过，完整 `ace-a2x` **661 过、9 失败、15 跳过**，共享回归通过后复审合入。 |
+| [1321](../../plans/archive/1321-ace-a2r-widget-http.md) → [1322](../../plans/archive/1322-a2r-dynamic-list-recovery.md) | 1321 已归档 **3/3**，1322 已归档 **2/2** | 1321 已交桌面 HTTP JSON 的两种拓扑。1322 的动态列表实窗与别名负控通过，完整 `ace-a2x` **670 通过、0 失败、15 跳过**。 |
 | [1323](../../plans/1323-a2r-editor-host-and-a2py-catalog.md) | 工作树 **3/3**，待复审 | 宿主探针已执行 `console.clear` 和编辑器读写。AutoEdit 已有真实 merged A2R 窗口和菜单结果，固定组差额与合入仍待收尾。 |
 | [1324](../../plans/1324-m2-windows-app-acceptance.md) | 草案 **0/6** | 收口 os-config 后端、013 AddTodo，消费 1323 的 AutoEdit 收据并逐 App 补验。 |
 | Linux ACE 1063、1258–1272、AGE AG-031、AutoUI 153 | 已归档 | 基线覆盖 Linux 标准库、语言/FFI、AGE 和 Wayland。1258–1272 覆盖 715 Case、1,812 检查。按候选身份复用收据并补实际消费变化。[1272](../../plans/archive/1272-ace-linux-language-ffi-closeout.md) · [AG-031](../../../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
@@ -25,7 +25,7 @@
 
 ### Windows 退役与版本验收顺序
 
-1. **1321 → 1322 → 1323。** 两个已实施分支依次审查、合并和验证，再交 AutoEdit 正式宿主调用与真实 A2R 启动。API/编译器/宿主的共享触面由实际实现计划持有。
+1. **1321 → 1322 → 1323。** 1321、1322 已审查合入。1323 在新的主线基面复用共享修复，验证 AutoEdit 正式宿主调用与真实 A2R 启动后合入。
 2. **Windows 1324 App 矩阵。** 盘点 App、解决 os-config 后端、复验 013 AddTodo 可先行。os-config 缺口由 1324 T-02 正式接手。AutoEdit 由 1323 修宿主、1324 T-03 验实际包，`jade-edit` 单列。AutoUI 155 待复审归档，172 的 40/40 示例提供启动证据，`os-config` 的 404 和应用全量业务仍须实测。已归档的 1273 之 015 Notes `--source` 后端，在受影响候选重放原 handler。[1324 逐 App 矩阵](../../plans/1324-m2-windows-app-acceptance.md#5-详细设计) · [1273](../../plans/archive/1273-age-source-backend-wiring.md)
 3. **Linux 专用环境联合验收。** OS-062 与 Autonix 001 可并行完成各自预验证，再用同一发布候选对账 ACE/AGE、图形宿主、桌面、应用、真实安装及恢复证据。Linux 应用按本版支持范围逐格核验。
 4. **最终候选打标。** 现有批量台账覆盖到 1255。到期 `cargo t all` 必须在主检出单实例执行并覆盖最终采用的交付。Windows、Linux、正式安装、逐 App 业务、故障恢复和旧链负控经独立复核全部通过后才进入 [v0.6-M2 打标关口](../../roadmap-v0.6.md#v06-m2-tag-gate)。

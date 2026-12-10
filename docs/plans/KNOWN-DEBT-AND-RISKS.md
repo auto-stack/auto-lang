@@ -360,6 +360,12 @@ PLAN-1051 的 `a2849cf3d6` 为 `ace-aac-bridge` 设置 `all = true`。在主检�
 | F34 | P1 | 资源分类差额；不强求各表示owned相同 | [1035](1035-ace-aggregate-resource-classification.md) | RES-01 | 技术未知/修复未闭 |
 | F35 | P1 | continue绕回边poll；运行影响待量化 | [1036](1036-ace-loop-latch-and-cooperative-poll.md) | LOOP-03 | 技术未知/修复未闭 |
 
+### D-1322-A2X-GATE — Windows ACE/A2X 共享回归阻断（2026-12-10，关闭）
+
+- PLAN-1322 r2 先前的 Windows `ace-a2x` 为 661 PASS、9 FAIL、15 SKIP。最终冻结组 670 PASS、0 FAIL、15 SKIP，A2PY catalog、Web Rust 源边界与七项 PLAN-981 原判据均通过。
+- A2PY 按实际端口表核对并保留八个外部视图拒绝。Web 守卫区分发射文本和编译器依赖。独立标量入口仅省略未被引用的受检生成视图。
+- 修复 `cf00499c3390b7d08878d3170f5c685e01f14cb5` 已合入。重现条件与结果见 [PLAN-1322](archive/1322-a2r-dynamic-list-recovery.md#9-复审记录) 和 [最终复审](../reviews/1322-a2r-dynamic-list-recovery-review.md#最终复审--2026-12-10)。
+
 ### D-1015-UI-ADD — 013静态生成AddTodo输入未同步（2026-11-12，M2 AutoUI修复项，开放）
 
 - owner：auto-ui源/生成器域；依据[1015归档§10.5](archive/1015-split-refactor-closeout-supplement-and-contract-alignment.md#10-待澄清事项)所记用户裁定“回owner修复后消费”。1015有限完成/两债关闭不等该生产能力实现。

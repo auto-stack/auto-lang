@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1322
-status: reviewed
+status: archived
 plan_revision: 2
 feature_name: a2r-dynamic-list-recovery
 author: []
@@ -74,7 +74,7 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 - AutoUI 的 `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_a2r_guest::tests` 共 7 项通过，0.53 秒。固定组 `ace-a2x` 共 660 通过、1 失败、15 跳过，执行 83.132 秒。唯一失败为 PLAN-1321 已在主检出复现的 A2PY 平台原语计数，期望 172，实际 180。见 `test-ui-a2r.log` 与 `fixed-ace-a2x-roundtrip/results.json`。
 - auto-edit 的首轮 merged 验证通过列表恢复后，在复用文件树列表 `g` 时报 `use-after-move`，已修复。第二轮真实启动越过该处，在 `call target not admitted (def #1388)` 退出。临时诊断构建解析出 `auto.widget.editor.set-text.v1`，见 `auto-edit-merged-diagnostic/stderr.txt`。诊断修改已撤回并恢复正常工具构建。
 
-实测与测试记录均保留在 `D:/autostack/plan-artifacts/plan-1322`。
+原实测与测试记录生成于 `D:/autostack/plan-artifacts/plan-1322`。
 
 ### 2026-12-10 删码后基面复审与适配
 
@@ -92,13 +92,13 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 - T-02 同一新工具实跑 `auto-edit@b46d850` 的真实 merged 入口，98.287s / rc=1，首错 `intrinsic auto.widget.console.clear.v1 is outside the compute surface`，已越过列表恢复和列表装箱。当前 `AC-02` 已实测，console 宿主归 PLAN-1323。
 - `stage: work` · `outcome: execution_done`。r2 实现 `a710dbc8fe`、`2bc9ad60ad`，新增借用断言及定向证据 `e8ef67932d`。工作步骤 2/2。完整 Windows `cargo t ace-a2x`、独立最终复审和合并待执行，且跨仓候选身份须同时满足本记录。
 
-- `stage: review` · 当前只完成定向与代码审查。`cargo t ace-a2x --select-only` 核对选中六个固定包和 Windows 排除条件。选择结果无执行项，完整组需等机器上正在运行的 AutoEdit 大型 Rust 模块构建释放。见 [复审记录](../reviews/1322-a2r-dynamic-list-recovery-review.md)。
+- `stage: review` · 当前只完成定向与代码审查。`cargo t ace-a2x --select-only` 核对选中六个固定包和 Windows 排除条件。选择结果无执行项，完整组需等机器上正在运行的 AutoEdit 大型 Rust 模块构建释放。见 [复审记录](../../reviews/1322-a2r-dynamic-list-recovery-review.md)。
 
 ### 2026-12-10 完整固定组与复审裁决
 
 `stage: review` · `review_scope: final` · `outcome: needs_fix`。对 `plan-1322-dev@743883cc2d` 执行同一冻结源的 `ace-a2x`，**661 PASS、9 FAIL、15 SKIP**，Linux/WSL 与正式性能腿按原合同排除。Windows `--prepare-only` 墙钟 563.814s，等待其他构建 305.193s。`--run-prepared` 发现 20.780s，完整执行进程 107.493s，nextest 用例执行 87.256s，命令墙钟 129.246s，清理未分测。只有选择结果的尝试明确返回 `PREPARATION_REQUIRED`，已用正式准备/运行入口恢复。日志 `fixed-current-prep.log`、`fixed-current/results.json`。
 
-失败为 A2PY catalog 1 项（172/180）、Web Rust 源码边界 1 项（`a2r_std`）、PLAN-981 7 项（隐藏视图的 `ListNew` 进入标量计算）。工作树上 T-02 返回未完成，已有实窗、错误回滚、资源与别名证据随 §9 保留。未授予合并放行。A2PY 的同因修复已有 PLAN-1323 提交，另八项在独立的 1323 运行里也以一致首错出现。修复共享门后，以本计划实现在最终基面复验并重新提交审查。[复审记录](../reviews/1322-a2r-dynamic-list-recovery-review.md)
+失败为 A2PY catalog 1 项（172/180）、Web Rust 源码边界 1 项（`a2r_std`）、PLAN-981 7 项（隐藏视图的 `ListNew` 进入标量计算）。工作树上 T-02 返回未完成，已有实窗、错误回滚、资源与别名证据随 §9 保留。未授予合并放行。A2PY 的同因修复已有 PLAN-1323 提交，另八项在独立的 1323 运行里也以一致首错出现。修复共享门后，以本计划实现在最终基面复验并重新提交审查。[复审记录](../../reviews/1322-a2r-dynamic-list-recovery-review.md)
 
 ### 2026-12-10 共享回归修复复验
 
@@ -108,10 +108,14 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 
 `stage: work` · `outcome: execution_done`。共享修复落在 `cf00499c3390b7d08878d3170f5c685e01f14cb5`，定向验收维持 2/2。用 `python scripts/fixed-tests.py ace-a2x --run-prepared <plan-1322>/fixed-repair-prep/prepared.json --out <plan-1322>/fixed-repair-run` 执行冻结组。**670 PASS、0 FAIL、15 SKIP**，子调用校验通过。准备清单 12 个具名条件排除，含 Windows 下 Linux/WSL、性能与专项条件。按实际 `nextest` 汇总记 15 跳过。机器占用等待 2586.038s，发现 22.341s，完整执行进程 122.925s，测试用例执行 101.657s，命令墙钟 146.685s，清理未分测。执行收据 SHA-256 `1c308de1af91cf7385b5b84db4811671881001b6a367d1c8e60d9171ae3e8fee`。
 
-`stage: review` · `review_scope: final` · `outcome: pass`。旧 9 红逐项复测通过。规则仍覆盖 A2PY 平台目录及外部 view 拒绝、Web 编译器禁用依赖和源码引用、PLAN-981 实跑 Rust 原判据。受测树已原样提交为 `a44b9b2d15f32a2a1f05ed2f6ddc16ca8eb3f846`。重基目标 `3080fc14247ca19559b4ecff911d6cfe44a753f3` 仅有文档变化，`git range-diff` 九个提交等价，固定 runner 的全部源、配置、锁文件字节对账一致。复审实现 `cf00499c3390b7d08878d3170f5c685e01f14cb5`。2/2 可合入。详见 [复审记录](../reviews/1322-a2r-dynamic-list-recovery-review.md)。
+`stage: review` · `review_scope: final` · `outcome: pass`。旧 9 红逐项复测通过。规则仍覆盖 A2PY 平台目录及外部 view 拒绝、Web 编译器禁用依赖和源码引用、PLAN-981 实跑 Rust 原判据。受测树已原样提交为 `a44b9b2d15f32a2a1f05ed2f6ddc16ca8eb3f846`。重基目标 `3080fc14247ca19559b4ecff911d6cfe44a753f3` 仅有文档变化，`git range-diff` 九个提交等价，固定 runner 的全部源、配置、锁文件字节对账一致。复审实现 `cf00499c3390b7d08878d3170f5c685e01f14cb5`。2/2 可合入。详见 [复审记录](../../reviews/1322-a2r-dynamic-list-recovery-review.md)。
 
 **留档的实窗输入与结果。** `auto-ui-tool --internal-vm-exec-ace <app.at>` 使用 `AUTO_UI_ENGINE=a2r` 和 `AUTO_UI_BACK_TOPOLOGY=merged`，原 §9 脚本依次点击 Fetch、BadElement、BadSource。后端 `/api/get_rows` 返回 `[["中文","🐦"],["kept"]]`。Fetch 读取动态原列表与对象别名，恢复 `List<List<Str>>` 后向副本追加 `new`，要求原列表和别名仍为两项、副本为三项，窗口显示 `中文🐦`。两项反例为 `["valid",7] -> List<Str>` 和 `{"item":"text"} -> List`，都保留上一帧。实窗证据 SHA-256 `922602de25d7e137f2d5936506780f9674a37e5aa70992fae8eeed24af8e0918`，两项运行时负控 `15f651c83f12c5933c66db1f3ce57dca637938b181c6d7ba2193534ae397d603`，AutoEdit 首错 `5b7364d1607fb854d5e25874a9222f7924094a27b9104f1f0216b4bb039e8387`。
 
 ## 10. 后续计划
 
 AutoEdit 的控制台、编辑器宿主原语和成功实窗由 PLAN-1323 关闭，1323 重基时沿用已交付的共享回归修复。发行安装后的 AutoEdit 和其余 Windows App 业务验收由 PLAN-1324 逐项关闭。
+
+## 11. 交付与清理
+
+复审与规范提交 `807431775459514f5e8b2d513fa6b976019a3fa7` 已 fast-forward 到 `master`。已核验规范 Git blob `23d6daeaea2a280939aaccc82d4f134a9dedff5d` 和受测实现。报告见 [交付记录](../reports/1322-delivery.md)。归档后待守卫核验工作树和暂存区清理。
