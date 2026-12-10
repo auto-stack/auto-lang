@@ -1556,3 +1556,7 @@ AutoEdit 的文件树越过动态列表恢复及再次装箱后进入宿主原�
 受检 A2R 桌面事件中的 `TextDisplay` 按值表示选择显示助手。动态值借用 `A2xDyn` 调用 `a2x_str_display_dyn`，列表元素已有的借用可以直接传递。静态 `i32` 继续走整数助手，显示沿用现有动态格式规则和模块 ABI。
 
 Windows 应用定向复验见 [PLAN-1326 交付记录](../../plans/reports/1326-delivery.md)。
+
+### 2026-12-10 PLAN-1323 · 受检 A2R 桌面编辑器宿主
+
+受检的 A2R 桌面事件模块通过 `a2r.widget.bind.v1` 绑定共享 widget 宿主。编译器按 `WidgetHostOp` 核对声明的 `widget.editor/1` 或 `widget.host/1` 能力，宿主按同一目录验证参数和结果。编辑器文本以同步 UTF-8 传入，返回字节由调用方复制并持有。控制台及编辑器操作通过 AV 共享分发器交给 AutoUI provider。桌面包的有符号 64 位模型状态以 `i64` 播种和读回。

@@ -42,8 +42,8 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 
 ### 规范增量
 
-- SD-01 对应 `crates/a2x-core/src/semantic_view.rs`、`crates/a2x-rust/src/module.rs`、AutoUI 的 `ace_a2r_guest.rs`。事件模块对受检编辑器宿主从拒绝转为通过 AV 共享 provider 调用。验证见 AC-01。
-- SD-02 对应 `crates/a2x-python/src/rt_sys_ext.rs`。覆盖断言保持真实 port 映射和参数检查，向外部 view table 能力保留具名拒绝。验证见 AC-02。
+- SD-01 对应 `crates/a2x-core/src/semantic_view.rs`、`crates/a2x-rust/src/module.rs`、AutoUI 的 `ace_a2r_guest.rs`。事件模块通过 AV 共享 provider 调用受检编辑器宿主。验证见 AC-01。[规范](../specs/ace-migration/m2-autoui.md#2026-12-10-plan-1323--受检-a2r-桌面编辑器宿主)
+- SD-02 对应 `crates/a2x-python/src/rt_sys_ext.rs`。覆盖断言保持真实 port 映射和参数检查，向外部 view table 能力保留具名拒绝。验证见 AC-02。[六后端矩阵](../specs/stdlib/design/ace-six-backend-matrix.md)
 
 ## 6. 测试设计
 
