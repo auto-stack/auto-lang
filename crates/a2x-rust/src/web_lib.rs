@@ -746,13 +746,19 @@ impl WebEmitter {
                             .iter()
                             .map(|p| RType::from_type_ann(&p.ty, true))
                             .collect();
-                        let ret = RType::from_type_ann(&f.ret, false);
+                        let ret = self.function_return_type(f);
                         let sig = FnSig { params, ret };
                         self.companion_fn_sigs
                             .entry(m.clone())
                             .or_default()
                             .insert(f.name.name.clone(), sig.clone());
-                        self.fn_sigs.entry(f.name.name.clone()).or_insert(sig);
+                        if self.imported_modules.get(&m)
+                            .is_some_and(|names| names.contains(&f.name.name))
+                        {
+                            self.fn_sigs.insert(f.name.name.clone(), sig);
+                        } else {
+                            self.fn_sigs.entry(f.name.name.clone()).or_insert(sig);
+                        }
                     }
                     Item::Type(t) => {
                         let fields = t
@@ -849,7 +855,7 @@ impl WebEmitter {
                         .iter()
                         .map(|p| RType::from_type_ann(&p.ty, true))
                         .collect();
-                    let ret = RType::from_type_ann(&f.ret, false);
+                    let ret = self.function_return_type(f);
                     self.fn_sigs
                         .insert(f.name.name.clone(), FnSig { params, ret });
                 }
@@ -1081,7 +1087,7 @@ impl WebEmitter {
             param_strs.push(format!("{}: {}", escape_rust_ident(&p.name.name), ty_text));
         }
 
-        let ret_ty = RType::from_type_ann(&f.ret, false);
+        let ret_ty = self.function_return_type(f);
         let ret_str = if ret_ty == RType::Unit {
             String::new()
         } else {
@@ -1116,6 +1122,33 @@ impl WebEmitter {
         }
         out.push_str(&format!("{}}}\n", indent));
         Ok(out)
+    }
+
+    fn function_return_type(&self, function: &FnItem) -> RType {
+        if function.ret.kind != TypeRef::Inferred {
+            return RType::from_type_ann(&function.ret, false);
+        }
+        if block_has_matching_return(&function.body, |expr| !is_bare_return(expr)) {
+            return RType::Unknown;
+        }
+        if block_has_matching_return(&function.body, is_bare_return) {
+            return RType::Unit;
+        }
+        let Some(Stmt::ExprStmt { value, .. }) = function.body.stmts.last() else {
+            return RType::Unit;
+        };
+        let mut locals: HashMap<String, RType> = function.params.iter()
+            .map(|param| (param.name.name.clone(), RType::from_type_ann(&param.ty, true)))
+            .collect();
+        for stmt in &function.body.stmts {
+            if let Stmt::Let { name, ann, value, .. } = stmt {
+                let ty = ann.as_ref()
+                    .map(|annotation| RType::from_type_ann(annotation, false))
+                    .unwrap_or_else(|| self.guess_expr_type(value, &locals));
+                locals.insert(name.name.clone(), ty);
+            }
+        }
+        self.guess_expr_type(value, &locals)
     }
 
     fn emit_stmt(
@@ -1265,8 +1298,7 @@ impl WebEmitter {
                 Ok(vec![format!("let ({}) = {};", lhs.join(", "), val_s)])
             }
             Stmt::Return { value, .. } => {
-                let is_bare = matches!(&value.kind, ExprKind::TupleLit(v) if v.is_empty());
-                if is_bare || ctx.ret_ty == RType::Unit {
+                if is_bare_return(value) || ctx.ret_ty == RType::Unit {
                     if ctx.try_depth > 0 {
                         return Ok(vec!["return Some(());".to_string()]);
                     }
@@ -2355,6 +2387,13 @@ impl WebEmitter {
             "lower" if r_ty.is_string_like() && args.is_empty() => {
                 Ok(format!("({r_str}).to_lowercase()"))
             }
+            "find" if r_ty.is_string_like() && args.len() == 1 => {
+                let pattern = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
+                Ok(format!("a2r_std::str::str_find(&({r_str}), &({pattern}))"))
+            }
+            "to_int" if r_ty.is_string_like() && args.is_empty() => {
+                Ok(format!("({r_str}).parse::<i64>().unwrap_or(0)"))
+            }
             "len" if args.is_empty() => {
                 let base = if r_str.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                     r_str
@@ -2517,6 +2556,7 @@ impl WebEmitter {
                             }
                         }
                         ("sqlite", "open") => return RType::SqliteDb,
+                        ("fs", "delete") => return RType::I64,
                         ("time", "now_sec" | "now_ms") => return RType::I64,
                         ("Env" | "env", "get" | "get_or") | ("rand", "secure_hex") => {
                             return RType::StringOwned
@@ -2533,6 +2573,9 @@ impl WebEmitter {
                         RType::I64
                     }
                     "as_bool" if self.guess_expr_type(recv, locals) == RType::JsonValue => RType::I64,
+                    "find" if self.guess_expr_type(recv, locals).is_string_like() => RType::I64,
+                    "to_int" if self.guess_expr_type(recv, locals).is_string_like() => RType::I64,
+                    "exec" if self.guess_expr_type(recv, locals) == RType::SqliteDb => RType::I64,
                     "len" | "char_at" | "parse" => RType::I64,
                     "slice" | "sub" | "substr" | "lower" | "to_string" | "trim" | "to_lowercase" | "to_uppercase" | "replace" => {
                         RType::StringOwned
@@ -2830,13 +2873,22 @@ fn collect_expr_reads_and_muts(
 }
 
 fn block_has_return(block: &Block) -> bool {
+    block_has_matching_return(block, |_| true)
+}
+
+fn is_bare_return(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::TupleLit(items) if items.is_empty())
+}
+
+fn block_has_matching_return(block: &Block, predicate: fn(&Expr) -> bool) -> bool {
     block.stmts.iter().any(|s| match s {
-        Stmt::Return { .. } => true,
+        Stmt::Return { value, .. } => predicate(value),
         Stmt::If { then, els, .. } => {
-            block_has_return(then) || els.as_ref().is_some_and(block_has_return)
+            block_has_matching_return(then, predicate)
+                || els.as_ref().is_some_and(|body| block_has_matching_return(body, predicate))
         }
         Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
-            block_has_return(body)
+            block_has_matching_return(body, predicate)
         }
         Stmt::Try {
             body,
@@ -2844,9 +2896,9 @@ fn block_has_return(block: &Block) -> bool {
             finally,
             ..
         } => {
-            block_has_return(body)
-                || catch.as_ref().is_some_and(|c| block_has_return(&c.body))
-                || finally.as_ref().is_some_and(block_has_return)
+            block_has_matching_return(body, predicate)
+                || catch.as_ref().is_some_and(|c| block_has_matching_return(&c.body, predicate))
+                || finally.as_ref().is_some_and(|body| block_has_matching_return(body, predicate))
         }
         _ => false,
     })

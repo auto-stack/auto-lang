@@ -1002,6 +1002,9 @@ mod backend_diagnostic_tests {
         let first = text.sub(start, other)
         let second = text.substr(start, other)
         print("storage", first)
+        if first.find(second) < 0 {
+            return first
+        }
         return first + second.lower()
     }
     "#;
@@ -1010,6 +1013,7 @@ mod backend_diagnostic_tests {
         assert!(rust.contains("str_substr(&(text), start, other)"), "{rust}");
         assert!(rust.contains("println!(\"{} {}\", \"storage\", first)"), "{rust}");
         assert!(rust.contains("(second).to_lowercase()"), "{rust}");
+        assert!(rust.contains("a2r_std::str::str_find(&(first), &(second))"), "{rust}");
     }
 
     #[test]
@@ -1048,6 +1052,35 @@ pub fn probe(path str) int {
         assert!(rust.contains("(a2r_std::http::last_status() as i64)"), "{rust}");
         assert!(rust.contains("check((db).clone())"), "{rust}");
         assert!(proofs.iter().any(|proof| proof.module == "http" && proof.symbol == "last_status"));
+    }
+
+    #[test]
+    fn web_infers_omitted_effect_and_tail_types_and_prefers_named_imports() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("other.at"), "pub fn lookup(cursor str) int { return cursor.len() }").unwrap();
+        std::fs::write(dir.path().join("selected.at"), "pub fn lookup(cursor int) int { return cursor }").unwrap();
+        let source = r#"
+use other
+use selected: lookup
+
+fn optional_seed(enabled bool) {
+    if enabled == false { return }
+    print("seed")
+}
+
+pub fn effect_then_value(db SqliteDb) {
+    optional_seed(false)
+    db.exec("SELECT 1")
+}
+
+pub fn parse_and_lookup(cursor str) int {
+    return lookup(cursor.to_int())
+}
+"#;
+        let (rust, _) = transpile_back_module_to_rs_with_proofs("inferred", source, Some(dir.path().into())).unwrap();
+        assert!(rust.contains("fn optional_seed(enabled: bool)  {"), "{rust}");
+        assert!(rust.contains("fn effect_then_value(db: a2r_std::sqlite::SqliteDb)  -> i64"), "{rust}");
+        assert!(rust.contains("return lookup((cursor).parse::<i64>().unwrap_or(0));"), "{rust}");
     }
 
     #[test]
