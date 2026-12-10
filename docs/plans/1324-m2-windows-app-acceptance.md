@@ -221,6 +221,8 @@ AutoEdit 后续定向验收仍钉同一安装与 `588cd0d`。ACE/AV split 通过
 
 对账 PLAN-1327 首轮 28 个显式 A2R merged 应用诊断，28 个应用源 SHA 与 T-01 匹配，首帧 6 通过、22 条诊断（1092.203 秒）。`t04-diagnostic-a2r-crosswalk.json` 绑定原报告摘要、候选哈希与矩阵行，记录 A01 退役迁移、A29 native 和独立 AutoEdit 不在该批次。实际安装的业务格待按各应用原有入口和断言逐项核准。
 
+013 正式安装入口另有可复现的供料断点。同一隔离安装以 `auto gen <013-project> -r rust --delivery-root <bundle>` 在 0.792 秒拒绝生产者 SDK。安装 manifest 的 profile 为 `ace-candidate`；`auto-generation-core/src/source_owner.rs` 交付的 UI 来源与语言 SDK 校验接受 `full`，入包检查还要求实际发行 SDK 已退役的 `crates/auto-lang`。正式产物需要可用的受检 Rust 生成与依赖闭包，需与 AutoMan/AutoLang/AutoUI 发布归口一并核定。保留已生成的隔离探针供实际 AddTodo 行为诊断，原 A→B→恢复 A 交付收据仍待补齐。见 `todo-delivery/installed-generation-1327/receipt.json`。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
