@@ -483,6 +483,8 @@ widget DynShareProbe {
             let copy_a = dyn_val
             let copy_b = dyn_val
             .out = f"{dyn_val}"
+            .out = dyn_val.k.str()
+            .out = .count.str()
             var acc List = []
             acc.push(copy_a)
             acc.push(copy_b)
@@ -555,7 +557,8 @@ widget DynShareProbe {
     };
     let emitted = assemble_event_program_module(&program, "s_dyn_share", "s_dyn_share")
         .expect("dyn share, list push, object ctor, and display lower cleanly on A2R");
-    assert!(emitted.lib_rs.contains("a2x_str_display_dyn("));
+    assert!(emitted.lib_rs.contains("match a2x_str_display_dyn("));
+    assert!(emitted.lib_rs.contains("match a2x_str_display_i32("));
     assert!(emitted.lib_rs.contains("a2x_dyn_share("));
     assert!(emitted.lib_rs.contains("a2x_dyn_clone("));
 

@@ -349,6 +349,11 @@ impl<'a> SemanticView<'a> {
         Self::from_checked_module(checked, false, true)
     }
 
+    /// Whether the checked AGE view admits event-program display expressions.
+    pub fn allows_event_text_display(&self) -> bool {
+        self.event_text_display
+    }
+
     /// Admit the checked expressions used by the AGE package fragment.
     pub fn from_checked_age_package(checked: &'a CheckedModule) -> Result<Self, A2xReject> {
         if checked.domain() == hir::HirDomain::Closures

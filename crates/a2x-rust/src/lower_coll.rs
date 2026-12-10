@@ -4983,11 +4983,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 Ok(o)
             }
             hir::ExprKind::TextDisplay { operand } => {
-                // PLAN-1168 T-03: the language channel renders every
-                // printable scalar (the ordinary corpus prints u64/f64 and
-                // the wide forms); other channels keep the frozen i32
-                // display.
                 let oty = root_ty_of(self, operand)?;
+                // Event modules include the dynamic runtime even though
+                // their functions use collections lowering.
+                let dyn_display = (self.lang_channel || self.view.allows_event_text_display())
+                    && matches!(oty, Ty::Dyn | Ty::Nil | Ty::Object(_));
                 // PLAN-1168 T-03: the ordinary face's `?int` display — AV
                 // renders the PAYLOAD of `Some` (e.g. an f-string `$val`),
                 // never a variant name. Only the Some(i32)/None shape is
@@ -5011,6 +5011,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let option_func = option_display.is_some();
                 let func: String = if let Some(f) = option_display {
                     f
+                } else if dyn_display {
+                    "a2x_str_display_dyn".to_string()
                 } else if self.lang_channel {
                     match oty {
                         Ty::Bool => "a2x_str_display_bool".to_string(),
@@ -5019,7 +5021,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         Ty::U32 => "a2x_str_display_u32".to_string(),
                         Ty::F64 => "a2x_str_display_f64".to_string(),
                         Ty::F32 => "a2x_str_display_f32".to_string(),
-                        Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_str_display_dyn".to_string(),
                         _ => "a2x_str_display_i32".to_string(),
                     }
                 } else {
@@ -5031,14 +5032,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         _ => "a2x_str_display_i32".to_string(),
                     }
                 };
-                // PLAN-968: the scheduler f-string chain renders an i32
-                // into an owned buffer.
                 let o = self.expr(operand, out)?;
-                let o = if option_func
-                    || (self.lang_channel
-                        && matches!(oty, Ty::Dyn | Ty::Nil | Ty::Object(_))
-                        && !self.is_borrowed_dyn_expr(operand))
-                {
+                let o = if option_func || (dyn_display && !self.is_borrowed_dyn_expr(operand)) {
                     // the synthesized helper takes the value by reference
                     RExpr::Ref { inner: Box::new(o) }
                 } else {
