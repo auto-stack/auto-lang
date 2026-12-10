@@ -98,7 +98,7 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 | AutoMan `plan1330_project_script_cli` 三例，加 PLAN-982 单文件双输入正控 | 两次分别核出 stdlib 入口能力及受检文本能力接线遗漏并修正；最终 4 通过，3 未选 | 最终 18.95 s | 运行 9.091 s；新增例 0.139/1.333/2.625 s |
 | AutoDown 真实模板先行回跑，未组合 PLAN-1331 | 原文件初次诊断落在 `ir` 语法；副本补公开性及导入顺序并临时绕开 2 个旧保留词后，真实 CLI 到 `academic.at` 的 `source.view-escape`，退 1，stdout 0 bytes；无 env 占位件 | 复用刚构建 AutoMan | 两次子进程墙钟 1.882 s、4.524 s |
 
-组合验证随后使用相同真实源、真实环境变量及同级独立 `probe.at`，临时副本只补公开性与导入顺序。
+组合验证使用相同真实源、真实环境变量及同级独立 `probe.at`，临时副本只补公开性与导入顺序。AutoPub 的方言探针也已完成，SHA-256 `271e7afbb680b5e29bb969018b6dfd9db1cae1819c89b75c662d6d85f093c9b2`。在同一报告副本的 A/B 对照中，`shell.script-dialect/1` 关闭（1.716 s）与开启（1.735 s）均退出 1，第一处为同一个 `academic.at:63` 的记录视图。此次方言对照沿用 AutoPub 报告的 env 占位，生产入口复跑使用真实 env。
 
 `stage: work | PLAN-1330 | r2 | outcome: in progress`。用户批准实施，A5 继续采用只读视图规则，入口接通后真实出版模板回跑，语义扩展另行裁定。 工作树采用 Codex 分组路径，AutoLang 基面 `380cab507b`。
 
@@ -109,4 +109,4 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 
 ## 10. 待澄清事项
 
-- AutoPub 方言实验初查时仍在排队。T-04 回读其实际结果，并按普通 Auto 与方言分别归因。A5 的语义扩展需要真实模板证据与后续语言裁定。
+- 已分别验证普通生产入口和 AutoPub 方言探针。A5 仍按批准的只读规则执行。真实模板在 `academic.at:63` 受阻，是否扩大语义留待后续语言裁定。
