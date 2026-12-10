@@ -181,6 +181,16 @@ fn plan175_interaction_camera_uses_checked_values_and_capability() {
 fn plan175_resident_pointer_events_preserve_accumulated_scene_state() {
     let source = r#"use std.age_math3d.Vec3
 
+var next_index int = -7
+
+fn current_index() float { return next_index.to(f32) }
+
+fn take_index() int {
+    let index = next_index
+    next_index = next_index + 1
+    return index
+}
+
 node World {
     msg {
         RaycastMove(bool, str, int, Vec3, Vec3, float)
@@ -195,14 +205,14 @@ node World {
         .RaycastMove(hit bool, id str, instance int, point Vec3, normal Vec3, distance float) -> {
             if hit && id == "cube" && instance == -1 && normal.z == 1.0 {
                 .total = .total + point.x + distance
-                .samples.push(instance)
+                .samples.push(take_index())
             }
         }
     }
     view-3d {
         primitive3d cube {
             kind: "box"
-            position: (.total, .samples.len().to(f32), 0.0)
+            position: (.total, .samples.len().to(f32), current_index())
             pickable: true
         }
     }
@@ -224,6 +234,10 @@ node World {
     let session =
         ace_av::age_package::InteractionEventSession::open(&[input], "app::main", "World", &caps)
             .expect("compile a resident interaction root");
+    assert!(matches!(
+        session.read("cube", "position", Some(2), &limits).unwrap(),
+        ace_av_core::contract::Value::F32(value) if value == -7.0
+    ));
     let send = || {
         session.pick(
             "RaycastMove",
@@ -258,6 +272,10 @@ node World {
     assert!(matches!(
         session.read("cube", "position", Some(1), &limits).unwrap(),
         ace_av_core::contract::Value::F32(value) if value == 128.0
+    ));
+    assert!(matches!(
+        session.read("cube", "position", Some(2), &limits).unwrap(),
+        ace_av_core::contract::Value::F32(value) if value == 121.0
     ));
     session
         .pick("RaycastUp", false, "", -1, [0.0; 3], [0.0; 3], 0.0, &limits)

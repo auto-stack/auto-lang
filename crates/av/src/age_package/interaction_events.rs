@@ -18,7 +18,6 @@ use ace_core::source::age_package::{
     EventSceneValue,
 };
 use ace_core::source::packages::PackageModuleInput;
-use ace_core::source::SourceProfile;
 
 use super::{project_lighting_env, ObservedLightingEnvScene};
 
@@ -47,13 +46,14 @@ impl InteractionEventSession {
         )
         .map_err(|diagnostics| format!("{diagnostics:?}"))?;
         let init = "d___age_ev_init";
-        let lower = if checked.hir_profile == SourceProfile::Auto {
-            ace_lowering::lower_checked_auto_language_with_init
-        } else {
-            ace_lowering::lower_checked_owned_with_init
-        };
-        let mut mir = lower(&checked.checked, init, 0, &[init.to_owned()])
+        let mut mir = ace_lowering::lower_checked_age_package(&checked.checked, init, 0)
             .map_err(|error| format!("interaction-camera.event-lower: {error:?}"))?;
+        let event_init = mir
+            .funcs
+            .iter()
+            .position(|function| function.name == init)
+            .ok_or("interaction-camera.event-lower: missing scene initializer")?;
+        mir.init.push(event_init as u32);
         for cap in [AGE_ELEM_VIEW_CAPABILITY, TEXT_RUNTIME_CAPABILITY] {
             if !mir.capabilities.iter().any(|present| present == cap) {
                 mir.capabilities.push(cap.to_owned());
