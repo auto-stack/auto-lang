@@ -165,6 +165,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 32 | [AutoUI Repo Extraction](32-autoui-repo-extraction.md) | AutoUI 仓分离总方案（三件套+双插件缝）：方言插件（Dialect trait 补完）+ auto-man cargo 式插件缝 + 五阶段拆仓路线 + 函数级迁移勘定账。📝 方案稿（2026-09-20 立档待评审；DEBTS `拆仓-候选` 登记，下一版规划实施） |
 | 38 | [AutoUI Features & System Services](38-autoui-features-and-system-services.md) | Widget / Blueprint / Feature / App 与横向 System Service：功能包命名、分散 UI 贡献、scoped 命令/状态、裁剪与跨 App 复用、服务治理、编辑/知识能力纵向抽取。📝 调研与架构草案（2026-10-14；未冻结/实施） |
 | 47 | [AutoUI State, Design & Feature Architecture](47-autoui-state-design-and-feature-architecture.md) | 原RFC输入；2026-11-04在auto-ui立041实例/042 Reload研究，主题045–047按038实测接续；未实施新Feature/Service |
+| 77 | [AutoUI Compiler 切 ACE 前端与旧前端清零架构](77-autoui-compiler-ace-frontend-cutover.md) | `auto-ui-dialect`/`auto-ui-compiler`/`auto-lsp`/`auto-ui-{runtime,tools}` 切 ACE CST+IR，`ace-a2x-rust` 承接 Web 库发射并物理删除 `rust_backend/` 与 `auto-lang-core`/`auto-ast`/`auto-lex`/`auto-parser-api` | frozen (PLAN-1320 T-00，2026-12-10) |
 
 **需求级设计子目录**（各篇头部有归位注记，保留原 Design NN 对应）：
 

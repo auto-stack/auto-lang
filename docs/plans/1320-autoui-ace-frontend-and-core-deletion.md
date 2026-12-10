@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1320
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: auto-ui-compiler 切 ACE 前端与旧前端体系最终物理删除（L2）
 author: [Antigravity]
 created_at: 2026-12-10
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: [GOAL-002, GOAL-008]
 
 affects: [auto-lang-core, auto-ast, auto-lex, auto-parser-api, auto-lang, auto-ui-compiler, auto-lsp, auto-ui-tools, auto-man, auto-web]
-current_step: 0
+current_step: 1
 total_steps: 4
 ---
 
@@ -65,7 +65,7 @@ total_steps: 4
 
 ## 执行步骤
 
-- [ ] T-00 · design · 撰写并冻结 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`（并登记于 `docs/design/00-intro.md`）。
+- [x] T-00 · design · 撰写并冻结 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`（并登记于 `docs/design/00-intro.md`）。
 - [ ] T-01 · work · 将 `auto-ui-compiler`、`auto-lsp` 与 `auto-ui-tools` 全部迁移至 ACE 前端体系，并扩展 `ace-a2x-rust` Web 库发射承接 `shared_generation.rs`/`auto-web/api_gen.rs`。
 - [ ] T-02 · work · 物理删除剩余 `crates/auto-generation-core/src/rust_backend/` 与 `crates/auto-lang-core`/`crates/auto-ast`/`crates/auto-lex`/`crates/auto-parser-api` 及旧 `crates/auto-lang` 冗余门面。
 - [ ] T-03 · review/merge · 更新安装脚本与测试组配置，完成全 7 仓冷编、测试、`man-install`/`web-install` 终验并独立复审归档。
