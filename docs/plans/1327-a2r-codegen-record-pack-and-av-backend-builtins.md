@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1327
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: a2r-codegen-record-pack-and-av-backend-builtins
 author: []
 created_at: 2026-12-10
@@ -9,7 +9,7 @@ plan_revision: 1
 depends_on:
   - archive/1321-ace-a2r-widget-http
   - archive/1322-a2r-dynamic-list-recovery
-  - 1326-a2r-desktop-dyn-display
+  - archive/1326-a2r-desktop-dyn-display
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
@@ -92,6 +92,8 @@ total_steps: 5
 ## 8. 复审记录
 
 2026-12-10 · `stage: new | plan_id: auto-lang/PLAN-1327 | plan_revision: 1 | status: drafting`。建立时已核对并发在途计划 `PLAN-1326`（`executing`）与 `PLAN-1323`（`drafting`）之改面边界。
+
+2026-12-10 · `stage: work | status: executing`。用户授权本聊天实施。执行分支 `codex/lang-1327-a2r-codegen`，工作树 `C:/Users/zhaop/.codex/worktrees/lang-1327/auto-lang`，基线 `b7e8fa5665`。开工时未发现其他 PLAN-1327 实施分支、工作树或在途聊天。AutoOS PLAN-096 仍为 `drafting`，AC-04 等待其落地。
 
 ## 9. 待澄清事项
 
