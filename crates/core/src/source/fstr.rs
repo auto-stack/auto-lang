@@ -1162,12 +1162,49 @@ mod tests {
         check_slice("Count: ${.count}");
         check_slice("\"END\"");
     }
+
+    #[test]
+    fn sp3c_promote_view_interpolated_strings_skips_style_entries() {
+        let src = r#"widget Panel {
+    view {
+        col {
+            style: "w-full max-h-[${.__panel_max_h}px]"
+            my_style: "val ${.x}"
+            text "Count: ${.count}" {}
+        }
+    }
+}"#;
+        let out = promote_view_interpolated_strings(src);
+        assert!(
+            out.contains(r#"style: "w-full max-h-[${.__panel_max_h}px]""#),
+            "{out}"
+        );
+        assert!(out.contains(r#"my_style: f"val ${.x}""#), "{out}");
+        assert!(out.contains(r#"text f"Count: ${.count}" {}"#), "{out}");
+    }
 }
 
 /// Promote plain `"text ${expr}"` strings inside `view { ... }` blocks to `f"text ${expr}"`
 /// while leaving `model {}`, `on {}`, `f"..."`, backticks, char literals, and comments untouched.
 pub fn promote_view_interpolated_strings(src: &str) -> String {
     promote_view_interpolated_strings_with_rewrites(src).0
+}
+
+fn preceded_by_style_colon(prefix: &[u8]) -> bool {
+    let mut k = prefix.len();
+    while k > 0 && matches!(prefix[k - 1], b' ' | b'\t') {
+        k -= 1;
+    }
+    if k == 0 || prefix[k - 1] != b':' {
+        return false;
+    }
+    k -= 1;
+    while k > 0 && matches!(prefix[k - 1], b' ' | b'\t') {
+        k -= 1;
+    }
+    k >= 5
+        && &prefix[k - 5..k] == b"style"
+        && (k == 5 || !is_ident_char(prefix[k - 6]))
 }
 
 pub(crate) fn promote_view_interpolated_strings_with_rewrites(
@@ -1315,7 +1352,12 @@ pub(crate) fn promote_view_interpolated_strings_with_rewrites(
                     break;
                 }
             }
-            if view_depth.is_some() && !prev_is_ident && has_interp && !has_invalid_interp {
+            if view_depth.is_some()
+                && !prev_is_ident
+                && has_interp
+                && !has_invalid_interp
+                && !preceded_by_style_colon(&bytes[..start])
+            {
                 let proj_start = out.len();
                 out.push('f');
                 edits.push(SourceRewrite {

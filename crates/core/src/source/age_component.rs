@@ -10325,24 +10325,36 @@ fn type_ann_holds_list(ty: &TypeAnn) -> bool {
 /// `math.<f>(args)` 改写成对 `__age_math_<f>` 的调用。库外名字具名拒。
 const AGE_MATH_PREFIX: &str = "__age_math_";
 
-/// 嫁接源 + 库内登记的函数名（源序）。
+/// 嫁接源 + 库内登记的公开函数名（源序）。
 fn age_math_graft() -> &'static (String, Vec<String>) {
     static GRAFT: std::sync::OnceLock<(String, Vec<String>)> = std::sync::OnceLock::new();
     GRAFT.get_or_init(|| {
         let src = super::packages::stdlib::age_math_source();
         let mut names: Vec<String> = Vec::new();
-        let mut at = 0usize;
-        while let Some(i) = src[at..].find("pub fn ") {
-            let head = at + i + 7;
-            let rest = &src[head..];
-            let len = rest
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            let name = &rest[..len];
-            if !name.is_empty() && !names.iter().any(|n| n == name) {
-                names.push(name.to_string());
+        let mut all_fn_names: Vec<String> = Vec::new();
+        for line in src.lines() {
+            let trimmed = line.trim_start();
+            let rest = if let Some(r) = trimmed.strip_prefix("pub fn ") {
+                Some((r, true))
+            } else if let Some(r) = trimmed.strip_prefix("fn ") {
+                Some((r, false))
+            } else {
+                None
+            };
+            if let Some((rest, is_pub)) = rest {
+                let len = rest
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(rest.len());
+                let name = &rest[..len];
+                if !name.is_empty() {
+                    if is_pub && !names.iter().any(|n| n == name) {
+                        names.push(name.to_string());
+                    }
+                    if !all_fn_names.iter().any(|n| n == name) {
+                        all_fn_names.push(name.to_string());
+                    }
+                }
             }
-            at = head + len.max(1);
         }
         // 库里以文档登记、执行体由 [`ROUND_FAMILY`] 铸成的合同名（`round`）。
         for def in ROUND_FAMILY {
@@ -10350,21 +10362,25 @@ fn age_math_graft() -> &'static (String, Vec<String>) {
                 names.push(def.name.to_string());
             }
         }
-        // 登记名 = 库的公开函数（`pub fn`）＋文档登记的 `round`。
-        // 标识符级前缀改写：前面不是 `.` 的库内函数名（声明位与调用位同形）。
+        // 登记名 = 库的公开函数（`pub fn`）＋文档登记的 `round`；
+        // 标识符级前缀改写覆盖全部库内函数（含私有 helper），跳过 `//` 注释与 `.` 成员位。
         let bytes = src.as_bytes();
-        let mut out = String::with_capacity(src.len() + 16 * names.len());
+        let mut out = String::with_capacity(src.len() + 16 * all_fn_names.len());
         let mut i = 0usize;
         while i < bytes.len() {
             let c = bytes[i];
-            if c.is_ascii_alphabetic() || c == b'_' {
+            if c == b'/' && bytes.get(i + 1) == Some(&b'/') {
+                let end = src[i..].find('\n').map(|off| i + off).unwrap_or(bytes.len());
+                out.push_str(&src[i..end]);
+                i = end;
+            } else if c.is_ascii_alphabetic() || c == b'_' {
                 let start = i;
                 while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                     i += 1;
                 }
                 let word = &src[start..i];
                 let dotted = start > 0 && bytes[start - 1] == b'.';
-                if !dotted && names.iter().any(|n| n == word) {
+                if !dotted && all_fn_names.iter().any(|n| n == word) {
                     out.push_str(AGE_MATH_PREFIX);
                 }
                 out.push_str(word);
@@ -10390,26 +10406,44 @@ pub(crate) fn age_math_callee(name: &str) -> Option<String> {
         .then(|| format!("{AGE_MATH_PREFIX}{name}"))
 }
 
+fn age_math_f32_items() -> Result<&'static [Item], Vec<Diagnostic>> {
+    static ITEMS: std::sync::OnceLock<Result<Vec<Item>, Vec<Diagnostic>>> =
+        std::sync::OnceLock::new();
+    let res = ITEMS.get_or_init(|| {
+        let (graft_src, _) = age_math_graft();
+        super::cst::parse_packages_front_age_with(
+            graft_src,
+            FrontBudget::WORK_OWNED_64MIB,
+            &ComponentScenario {
+                instances: 1,
+                ops: Vec::new(),
+            },
+            0,
+            false,
+            None,
+            false,
+        )
+        .map(|syntax| syntax.program.items)
+    });
+    match res {
+        Ok(items) => Ok(items.as_slice()),
+        Err(ds) => Err(ds.clone()),
+    }
+}
+
 fn age_math_graft_items(used: &[String]) -> Result<Vec<Item>, Vec<Diagnostic>> {
     let (_, names) = age_math_graft();
     let mut needed: Vec<String> = used.to_vec();
     needed.retain(|n| names.iter().any(|c| c == n));
-    // 组件面只给 f64 的 `round` 铸执行体；库里其余名字（f32 族）在组件面没有
-    // 可编译拼写（组件面前门不收 `float`）——点名拒绝，不落到通用的名字解析。
-    if let Some(other) = needed.iter().find(|n| n.as_str() != "round") {
-        return Err(vec![text_diag(
-            "source.import.unsupported",
-            format!(
-                "`math.{other}` is registered on the AGE package face only; the component face wires `math.round` (checked f64)"
-            ),
-            Span { start: 0, end: 0 },
-        )]);
+    let mut out = Vec::new();
+    // 组件面前门的 fn 文法不收 `double`，`round` 仍直接按 [`ROUND_FAMILY`] 铸 f64 AST。
+    if needed.iter().any(|n| n.as_str() == "round") {
+        out.extend(ROUND_FAMILY.iter().map(|f| f.item()));
     }
-    // 组件面前门的 fn 文法不收 `double`，也没有哪条通用文法认 `x double` 形的
-    // f64 参数——所以这里不解析库源，直接按 [`ROUND_FAMILY`] 的定义铸 AST。
-    // 合同（签名、无副作用、中点远离零）登记在 `stdlib/ace/age/math.at` 的文档块，
-    // 那里没有 `round` 函数；这里的结果对照 `f64::round`。
-    Ok(ROUND_FAMILY.iter().map(|f| f.item()).collect())
+    if needed.iter().any(|n| n.as_str() != "round") {
+        out.extend(age_math_f32_items()?.iter().cloned());
+    }
+    Ok(out)
 }
 
 /// 组件面嫁接用的 f64 函数定义（名字不带前缀；[`MathFnDef::item`] 加前缀）。
@@ -13519,5 +13553,36 @@ widget App {
                         && name.name == "dark_mode"
             ),
             "expected design[mode].cond to keep local self.dark_mode, got: {cond:?}"
+        );
+    }
+
+    #[test]
+    fn math_f32_floor_and_pow_compile_on_component_lane() {
+        let src = r#"widget CalcProbe {
+    msg { Eval }
+    model {
+        var x float = 3.7
+        var y float = 2.0
+        var out float = 0.0
+    }
+    view { text "ok" {} }
+    on {
+        .Eval -> {
+            .out = math.floor(.x) + math.pow(.y, 3.0)
+        }
+    }
+}"#;
+        let program = compile_component_event_program(
+            src,
+            "calc_probe",
+            LegacyWidgetAlias::Accept,
+            &[],
+            None,
+            false,
+        )
+        .unwrap_or_else(|ds| panic!("math.floor / math.pow should compile: {ds:?}"));
+        assert!(
+            program.handlers.iter().any(|h| h.msg == "Eval"),
+            "Eval handler missing"
         );
     }

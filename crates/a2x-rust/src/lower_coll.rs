@@ -4192,6 +4192,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             };
                             return self.coll_temp(id, "i32".to_string(), call, out);
                         }
+                        "auto.widget.clipboard.set-text.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`clipboard.set_text` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let text = self.operand_str_view(eval_args[0], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_clipboard_set_text".to_string(),
+                                args: vec![text],
+                            };
+                            return self.coll_temp(id, "bool".to_string(), call, out);
+                        }
                         other => {
                             return Err(A2xReject::unsupported_expr(format!(
                                 "widget host intrinsic `{other}` is outside the A2R runtime surface"
@@ -5609,8 +5623,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
         // must skip it. Marked moved AFTER the read is lowered (the
         // use-after-move guard must not see this very read).
         let ce_ty = ce.ty;
-        let moved_owned_read = match &ce.kind {
-            hir::ExprKind::ReadLocal { local } => self
+        let mut read_expr = child;
+        while let Some(ex) = self.f.body.exprs.get(read_expr.0 as usize) {
+            if let hir::ExprKind::DynCast { operand, test_nil: false } = ex.kind {
+                let from_dyn = root_ty_of(self, operand)
+                    .map(|t| matches!(t, Ty::Dyn | Ty::Nil | Ty::Object(_)))
+                    .unwrap_or(false);
+                let to_dyn = self
+                    .view
+                    .resolve_use_ty(ex.ty)
+                    .map(|t| matches!(t, Ty::Dyn | Ty::Nil | Ty::Object(_)))
+                    .unwrap_or(false);
+                if from_dyn && to_dyn {
+                    read_expr = operand;
+                    continue;
+                }
+            }
+            break;
+        }
+        let moved_owned_read = match self.f.body.exprs.get(read_expr.0 as usize).map(|e| &e.kind) {
+            Some(hir::ExprKind::ReadLocal { local }) => self
                 .local_ty(*local)
                 .ok()
                 .and_then(|ty| self.owned_kind_of_ty(ty))

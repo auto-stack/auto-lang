@@ -2405,6 +2405,7 @@ fn collect_trace_defs(
                 "auto.widget.storage.get.v1"
                     | "auto.widget.storage.set.v1"
                     | "auto.widget.time.now-sec.v1"
+                    | "auto.widget.clipboard.set-text.v1"
             ) {
                 widget_host_defs.push((def_index, symbol.clone()));
                 continue;

@@ -4209,6 +4209,18 @@ pub fn a2x_widget_time_now_sec() -> A2xResult<i32> {
     Ok(i32::try_from(secs.min(i32::MAX as u64)).unwrap_or(i32::MAX))
 }
 
+static A2R_WIDGET_CLIPBOARD: std::sync::OnceLock<std::sync::Mutex<String>> =
+    std::sync::OnceLock::new();
+
+pub fn a2x_widget_clipboard_set_text(text: &str) -> A2xResult<bool> {
+    if text.len() > 1_048_576 {
+        return Err(AutoTrap::Foreign(-1103));
+    }
+    let lock = A2R_WIDGET_CLIPBOARD.get_or_init(|| std::sync::Mutex::new(String::new()));
+    *lock.lock().map_err(|_| AutoTrap::Foreign(-1104))? = text.to_string();
+    Ok(true)
+}
+
 "##
     .to_string()
 }

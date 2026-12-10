@@ -3074,6 +3074,23 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 },
                 Ty::I32,
             )),
+            "auto.widget.clipboard.set-text.v1" => {
+                if eval_args.len() != 1 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`clipboard.set_text` expects 1 argument, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (t, tt) = self.lower_view_value(eval_args[0], out)?;
+                let text = self.as_str_form(t, tt);
+                Ok((
+                    RExpr::Call {
+                        func: "a2x_widget_clipboard_set_text".to_string(),
+                        args: vec![text],
+                    },
+                    Ty::Bool,
+                ))
+            }
             other => Err(A2xReject::unsupported_expr(format!(
                 "widget host intrinsic `{other}` is outside the A2R runtime surface"
             ))),
