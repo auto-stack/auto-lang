@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1325
-status: drafting
+status: execution_done
 feature_name: JSON 布尔转换的 Rust ABI 与装配校验
 author: [codex]
 created_at: 2026-12-10
@@ -11,7 +11,7 @@ supersedes_spec_components:
 new_spec_components: []
 touched_goals: []
 affects: [stdlib-assembly, json, a2r, web-generation]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -41,7 +41,7 @@ Auto API 源 → ACE Web Rust 发射器 → JSON 宿主调用加 bool→int 适�
 
 ## 5. 详细设计
 
-沿用现有严格契约机制，只为经实形核对的 as_bool 调用接入适配。校验继续拒绝直接返回 bool 的未适配发射，以及错误参数、错误返回和错误包装。覆盖 JsonValue 正常接收者和实际受支持的调用拼写；任何字符串视图变体须以独立 producer 实形与既有调用证据为准。显式需要 bool 的下游以公开返回值构造谓词。保持其他 JSON 符号的现有行为。
+沿用现有严格契约机制，只为经实形核对的 as_bool 调用接入适配。校验继续拒绝直接返回 bool 的未适配发射，以及错误参数、错误返回和错误包装。覆盖 JsonValue 接收者与模块限定调用。发射器先构造并记录公开的 0/1 投影，在显式 bool 上下文中用该投影与 0 比较，保留已有谓词调用。其他 JSON 符号及字符串视图变体沿原支持边界。
 
 ### 规范增量
 
@@ -64,15 +64,22 @@ SD-01 · docs/specs/stdlib/design/backend-assembly.md · 从登记 as_bool 未�
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 追踪现行发射路由和严格 proof，实现 ABI 保持的适配并验证真实发射与负控。AC-01。
-- [ ] T-02 · work · 运行受影响固定组及双平台最小复现，绑定版本和产物。AC-01、AC-02。
-- [ ] T-03 · work · 冻结提交与证据，准备 SD-01 和 OS-062 兼容组合交接。AC-01、AC-02。
+实施树 `C:/Users/zhaop/.codex/worktrees/lang-1325/auto-lang`，分支 `codex/plan-1325-dev`，基线 `46defd9cb6`。双平台材料归 `D:/autostack/plan-artifacts/plan-1325/`。
+
+- [x] T-01 · work · 追踪现行发射路由和严格 proof，实现 ABI 保持的适配并验证真实发射与负控。AC-01。
+- [x] T-02 · work · 运行受影响固定组及双平台最小复现，绑定版本和产物。AC-01、AC-02。
+- [x] T-03 · work · 冻结提交与证据，准备 SD-01 和 OS-062 兼容组合交接。AC-01、AC-02。
 - [ ] T-04 · review · 独立复核，绑定提交及 Plan revision。依赖 T-03，AC-03。
 - [ ] T-05 · merge · 落地、规范沉淀、归档及回填 OS-062。依赖 T-04，AC-04。
 
 ## 9. 复审记录
 
 - 2026-12-10 · stage: new · PLAN-1325 r1 · outcome: pass · next: work。用户已授权 ABI 保持的修复和双平台最小复现，OS-062 产品验收仍归该计划。
+- 2026-12-10 · stage: work · V-01/V-02。Windows、Ubuntu WSL 各 3/3 通过。Windows 三例单跑 0.166、0.069、0.100 s，Linux 对应三例 0.232、0.144、0.309 s。分别覆盖伴生模块中的限定函数与 receiver、真实 inline API 布尔返回、严格校验对裸 bool 与坏包装的拒绝。测试日志 `{windows,linux}-cases.log`。
+- 2026-12-10 · stage: work · V-03。两端从同一最小 Auto API 经生产共用 `transpile_handler_body_source_with_proofs` 发射，编译并执行生成代码。true、false、null、数值 2、字符串 "true"、无效 JSON 分别核验 int 以及 bool 谓词，Windows PE 与 Linux ELF 各通过 12/12。Windows 生成/编译/执行总墙钟 3.521 s，Linux 21.774 s，单独运行测试与编译分离。独立探针的返回表达式括号产生编译警告，行为断言通过。日志 `windows-minimal-2.log`、`linux-minimal.log`。
+- 2026-12-10 · stage: work · OS-062 消费预检。用相同候选在 Windows 和 Linux 各检查 Notes `6479472` 的 72 个真实 API/伴生源单元，64 项通过，共有 6 份 `JsonValue.as_bool` 签名证明。两端余 8 项同错（5 个 `http.post_bearer` 异步/发射模式不匹配，`assets/db` 的 `str` 与 `repository` 的 `tag` 解析）。本预检直接调用生成/装配入口，范围止于源码生成。日志 `{windows,linux}-notes-backend-preflight.log`。
+- 2026-12-10 · stage: work · Windows 固定组 `cargo t auto-stdlib-assembly auto-generation-core` 在候选 `6615fcfe1334bc47a21502fd51dc8120e02b6612` 上通过。装配 40/40，准备与发现合计 112.173 s，执行 4.642 s。生成核心 48/48，准备与发现合计 76.727 s，执行 1.892 s。两组均无排除，清理未分测。命令总墙钟 196.331 s，机器占用另等 204 s。收据 `windows-fixed/results.json`。
+- 2026-12-10 · stage: work · outcome: execution_done · code commit `6615fcfe1334bc47a21502fd51dc8120e02b6612` · next: independent review。SD-01 待复核。OS-062 原 SDK 已回移相同值接收者适配 `38ad29b55e`，Notes Linux 严格后端预检 72/72，30 份证明。Notes `565cb09` 将布尔消费显式保持为 0/1 比较。该依赖集成和产品双格由 OS-062 继续。
 
 ## 10. 待澄清事项
 
