@@ -9,13 +9,13 @@
 //!    写明 "never a silent drop and never a legacy-VM route"——第二例钉住它，
 //!    因为**请求内容送不进程序**是 983 必须先补的那块面。
 
-use auto_lang_core::{run_ace, AceEngineChoice, AceOutcome, AceRequest};
+use auto_host_runtime::{run_ace, AceEngineChoice, AceOutcome, AceRequest};
 
 fn install() {
     auto_lang_ace_host::install().expect("the host executor installs");
 }
 
-fn run(entry: &str, source: &str) -> auto_lang_core::AceRunReport {
+fn run(entry: &str, source: &str) -> auto_host_runtime::AceRunReport {
     let request = AceRequest {
         entry_def_id: entry,
         ..AceRequest::simple(source)

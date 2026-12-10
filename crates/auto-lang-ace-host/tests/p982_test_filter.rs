@@ -10,7 +10,7 @@
 //! ⑤限定名形（`app::filt::good`）与裸名形同命中。
 
 use auto_lang_ace_host::install;
-use auto_lang_core::{
+use auto_host_runtime::{
     run_ace_project_tests, AceEngineChoice, AceModuleSpec, AceTestRunOutcome, AceTestRunRequest,
 };
 

@@ -1,5 +1,5 @@
 //! PLAN-971 B (T-02): the permanent source-level DEBUG fixture (V-01,
-//! V-05) over the public explicit-ACE debug gate (`auto_lang_core::
+//! V-05) over the public explicit-ACE debug gate (`auto_host_runtime::
 //! start_ace_debug` + this bridge's reference host over the 960 packages
 //! lane).
 //!
@@ -26,7 +26,7 @@
 use std::time::Duration;
 
 use auto_lang_ace_host::install;
-use auto_lang_core::{
+use auto_host_runtime::{
     check_ace_project, packages_capabilities, start_ace_debug, start_ace_debug_named,
     AceBreakpoint, AceCheckOutcome, AceCheckRequest, AceDebugCommand, AceDebugRequest,
     AceDebugSnapshot, AceDebugStop, AceEngineChoice, AceModuleSpec, AceProjectOutcome, AceValue,

@@ -10,3 +10,4 @@
 //! UI 领域节点由 auto-ui-dialect 拥有；本 crate 不承载 UI 兼容变体。
 
 pub mod ast;
+pub mod resolver;

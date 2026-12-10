@@ -1,6 +1,6 @@
 //! PLAN-969 E0 (T-E0-I/V): the public facade cases V-E0-DISPATCH /
 //! V-E0-CLOSE / V-E0-SOURCE, driven through the REAL public door
-//! (`auto_lang_core::run_ace` + this bridge's executor) — no label
+//! (`auto_host_runtime::run_ace` + this bridge's executor) — no label
 //! checks, every assertion observes the dispatched result, counters,
 //! authorization state or named refusal.
 //!
@@ -11,7 +11,7 @@
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use auto_lang_core::{
+use auto_host_runtime::{
     run_ace, run_ace_named, AceEngineChoice, AceOutcome, AceRequest, AceRunReport, AceSpan,
     AceValue,
 };

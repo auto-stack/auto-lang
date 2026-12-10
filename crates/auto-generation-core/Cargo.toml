@@ -5,6 +5,8 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
+auto-api-contract = { path = "../auto-api-contract" }
+auto-host-runtime = { path = "../auto-host-runtime" }
 auto-lang-core = { path = "../auto-lang-core" }
 auto-bindgen = { path = "../auto-bindgen" }
 auto-project-model = { path = "../auto-project-model" }

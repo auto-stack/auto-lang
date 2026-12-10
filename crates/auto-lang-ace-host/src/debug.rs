@@ -31,7 +31,7 @@ use ace_core::source::cst::FrontBudget;
 use ace_core::source::packages::PackageModuleInput;
 use ace_source_query::modules::packages::compile_package_product;
 
-use auto_lang_core::{
+use auto_host_runtime::{
     AceBreakpoint, AceDebugCommand, AceDebugFrame, AceDebugLocal, AceDebugRequest, AceDebugSession,
     AceDebugSnapshot, AceDebugStartError, AceDebugStop, AceModuleSpec, AceProjectOutcome, AceSpan,
 };
@@ -62,7 +62,7 @@ pub(crate) fn start(
     ) {
         Ok(product) => product,
         Err(diags) => {
-            let diagnostic = diags.first().map(|d| auto_lang_core::AceDiagnostic {
+            let diagnostic = diags.first().map(|d| auto_host_runtime::AceDiagnostic {
                 module: d.module.clone(),
                 stage: d.diagnostic.stage.as_str().to_string(),
                 code: d.diagnostic.code.clone(),

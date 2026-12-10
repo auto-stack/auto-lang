@@ -92,6 +92,7 @@ shim-metadata = { path = "../shim-metadata" }
 # PLAN-901：TestCase 协议核心转常驻依赖（原 optional + test-cases feature
 # 门拍平；auto-case/ace-certify/test-case-pilot 三 bin 默认即真实形态）。
 auto-test-case = { path = "../auto-test-case" }
+auto-test-cases = { path = "../auto-test-cases" }
 # Plan 216: C FFI Bindgen manifest types
 auto-bindgen = { path = "../auto-bindgen" }
 # PLAN-808: terminal host-domain core — owned cells/geometry contract, runtime

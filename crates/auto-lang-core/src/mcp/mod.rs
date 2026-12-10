@@ -6,10 +6,7 @@
 
 /// PLAN-970: the explicit-ACE session MCP server (the legacy server above
 /// is untouched; retirement belongs to PLAN-987).
-pub mod ace_server;
-pub mod protocol;
+pub use auto_host_runtime::mcp::{ace_server, protocol, session_manager, AceMcpServer};
 pub mod server;
-pub mod session_manager;
 
-pub use ace_server::AceMcpServer;
 pub use server::McpServer;

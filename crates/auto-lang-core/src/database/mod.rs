@@ -24,13 +24,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-// Plan 134: UI Artifact support
-mod ui_artifact;
-pub use ui_artifact::{UIArtifact, UIBackend};
-
-// Plan 134: UI Cache for persistent incremental compilation
-mod ui_cache;
-pub use ui_cache::{set_generator_fingerprint, UICache};
+// Plan 134: UI Artifact & Cache (owned by auto-host-runtime, PLAN-1319)
+pub use auto_host_runtime::database::{
+    set_generator_fingerprint, UIArtifact, UIBackend, UICache,
+};
 
 // =============================================================================
 // Stable Identifiers

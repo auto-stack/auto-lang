@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 use auto_lang_ace_host::shell_bridge::{
     run_shell_script, ShellHost, ShellHostError, ShellRun, StateValue, NO_STATE_CARRY,
 };
-use auto_lang_core::{AceOutcome, AceRequest, AceRunReport};
+use auto_host_runtime::{AceOutcome, AceRequest, AceRunReport};
 
 const ROWS: &str = r#"[{"name":"a.txt","n":3},{"name":"b.txt","n":4}]"#;
 

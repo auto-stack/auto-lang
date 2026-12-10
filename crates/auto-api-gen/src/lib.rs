@@ -17,7 +17,7 @@
 //! UI-tool dependency.
 //!
 //! Boundaries:
-//! - depends on the language SDK (`auto-lang-core`) for api/ast/trans/config
+//! - depends on the language SDK (`auto-api-contract`, `auto-generation-core`, `auto-ace-config`) for api/ast/trans/config
 //!   and `auto-project-model` for the `rust_sidecar` declaration single source (PLAN-831 T-05);
 //! - never depends on `auto-man` or `auto-ui-tools` (facade direction only:
 //!   those crates re-export from here);

@@ -12,6 +12,7 @@ members = [
     # Plan 768: AutoDown TestCase protocol core (dependency-light; adapters
     # live in auto-lang/src/test_cases and depend on this crate).
     "crates/auto-test-case",
+    "crates/auto-test-cases",
     "crates/auto-gen",
     # PLAN-791: interpreter-free generation core (guard/output/error/report);
     # auto-gen stays the Auto executable-template adapter over it.
@@ -27,11 +28,15 @@ members = [
     # PLAN-814: 纯语言 SDK——非 UI 语言栈单一来源（use_scanner 起步，
     # parser/compile/VM/trans 随 T-02..T-06 迁入）；normal/build/dev 闭包
     # 无 UI 实现/Man（闭包钉：test/fixtures/modularity/language-sdk-consumer）。
+    "crates/auto-host-runtime",
     "crates/auto-lang-core",
     # PLAN-969 E0 (T-E0-I): the reference explicit-ACE executor bridge
     # (auto-lang-core's neutral ace_entry contract over the ACE AV spine).
     # NOT a dependency of auto-lang/auto-lang-core — ordinary daily groups
     # never build it; its tests run in the explicit ace-facade group.
+    "crates/auto-ace-config",
+    "crates/auto-s2s",
+    "crates/auto-stdlib-assembly",
     "crates/auto-lang-ace-host",
     "crates/auto-ace-session",
     # PLAN-807: text foundation crate (persistent rope, file-backed paging,
@@ -93,6 +98,7 @@ members = [
     # PLAN-815 T-04: API generation core — single-algorithm api_gen +
     # rust_sidecar effect adapter + shared rust workspace layout, extracted
     # from auto-man (owner: lang-service-adapter; man/ui域双消费).
+    "crates/auto-api-contract",
     "crates/auto-api-gen",
     "crates/auto-generation-core",
     # "crates/xdm-gen",  # Temporarily disabled: broken dependency paths + gitignored

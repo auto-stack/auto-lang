@@ -8,7 +8,7 @@
 //! 逐请求文本）；argv 同用腿由 man 侧真 CLI 套件持有（本档为宿主门证据）。
 
 use auto_lang_ace_host::run_sys_script;
-use auto_lang_core::{AceConsoleReport, AceOutcome, AceRequest};
+use auto_host_runtime::{AceConsoleReport, AceOutcome, AceRequest};
 
 fn sys_run(source: &str, input: Option<&str>, args: &[&str]) -> (AceOutcome, AceConsoleReport) {
     let request = AceRequest {

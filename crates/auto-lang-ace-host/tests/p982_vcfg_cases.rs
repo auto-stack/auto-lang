@@ -15,11 +15,11 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, Once};
 
-use auto_lang_core::ace_config::{
+use auto_host_runtime::ace_config::{
     AceConfigOutcome, AceConfigReport, AceConfigRequest, ConfigContext, ConfigDocument,
     ConfigEvalLimits, ConfigValue,
 };
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::eval_config_with_ace;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static INSTALL: Once = Once::new();
@@ -124,7 +124,7 @@ window: "fit"
     }
 }
 
-fn prop_of(node: &auto_lang_core::ace_config::ConfigNode, key: &str) -> ConfigValue {
+fn prop_of(node: &auto_host_runtime::ace_config::ConfigNode, key: &str) -> ConfigValue {
     node.props
         .iter()
         .find(|(k, _)| k == key)
@@ -541,7 +541,7 @@ fn p982_vcfg_limit_budgets_are_real() {
 // ---------------------------------------------------------------------------
 #[test]
 fn p982_vcfg_identity_tracks_context() {
-    use auto_lang_core::ace_config::ConfigIdentity;
+    use auto_host_runtime::ace_config::ConfigIdentity;
     let _g = setup();
     let src = "name: \"id\"\n";
     let base = empty_context();

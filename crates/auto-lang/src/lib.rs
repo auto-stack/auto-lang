@@ -70,7 +70,7 @@ pub use auto_lang_core::http_service_config; // PLAN-906: 合同单源迁语言�
                                                                                                                // Plan 096 Phase 0: Scenario-based compilation
                                                                                                                // Plan 768: AutoDown TestCase adapters (avm/run, a2r/emit) + runner
                                                                                                                // orchestration; depends on the dependency-light `auto-test-case` core.
-pub use auto_lang_core::test_cases;
+pub use auto_test_cases as test_cases;
 // PLAN-900：aura/ui_ast/a2ui/design_tokens/ui_gen/generator_fingerprint
 // 再导出随去 auto-ui 依赖退役——单源在 auto-ui-compiler（crate 根路径
 // auto_ui_compiler::* 自 PLAN-814 起即正式公开面）。

@@ -29,7 +29,7 @@ use ace_source_query::modules::packages::{
     compile_package_product, compile_package_product_auto, PackageProduct,
 };
 
-use auto_lang_core::{
+use auto_host_runtime::{
     AceCheckOutcome, AceCheckReport, AceCheckRequest, AceDeclaration, AceDiagnostic, AceModuleSpec,
     AceProjectExecutor, AceProjectOutcome, AceProjectReport, AceProjectRequest, AceSpan,
     AceTestOutcome,
@@ -49,7 +49,7 @@ static PROJECT_HOST: OnceLock<Arc<ProjectHost>> = OnceLock::new();
 /// The process singleton (`crate::install()` registers it under the
 /// neutral project-executor registry; same-pointer installs are
 /// idempotent).
-pub fn project_host() -> Arc<dyn auto_lang_core::AceProjectExecutor> {
+pub fn project_host() -> Arc<dyn auto_host_runtime::AceProjectExecutor> {
     PROJECT_HOST.get_or_init(|| Arc::new(ProjectHost)).clone()
 }
 
@@ -64,8 +64,8 @@ impl AceProjectExecutor for ProjectHost {
 
     fn start_debug(
         &self,
-        request: &auto_lang_core::AceDebugRequest<'_>,
-    ) -> Result<Box<dyn auto_lang_core::AceDebugSession>, auto_lang_core::AceDebugStartError> {
+        request: &auto_host_runtime::AceDebugRequest<'_>,
+    ) -> Result<Box<dyn auto_host_runtime::AceDebugSession>, auto_host_runtime::AceDebugStartError> {
         crate::debug::start(request)
     }
 }
@@ -282,7 +282,7 @@ fn execute_project(request: &AceProjectRequest<'_>) -> AceProjectReport {
             tests,
             exit_code,
             diag_count,
-            wall_ms: 0.0, // filled by auto_lang_core::run_ace_project
+            wall_ms: 0.0, // filled by auto_host_runtime::run_ace_project
         }
     };
 
@@ -332,7 +332,7 @@ fn execute_project(request: &AceProjectRequest<'_>) -> AceProjectReport {
     if request.entry_def_id.is_empty() {
         return finish(
             AceProjectOutcome::Success {
-                value: auto_lang_core::AceValue::Unit,
+                value: auto_host_runtime::AceValue::Unit,
                 steps: 0,
             },
             tests,

@@ -23,7 +23,7 @@
 #![cfg(windows)]
 
 use auto_lang_ace_host::{install, ENGINE_ID};
-use auto_lang_core::{
+use auto_host_runtime::{
     check_ace_project, check_ace_project_named, packages_capabilities, run_ace_project_tests,
     run_ace_project_tests_named, AceCheckOutcome, AceCheckRequest, AceEngineChoice, AceModuleSpec,
     AceTestRunOutcome, AceTestRunRequest,

@@ -1,0 +1,15 @@
+[package]
+name = "auto-ace-config"
+version = "0.1.0"
+edition = "2021"
+description = "ACE-backed AutoConfig, config document evaluator, Atom parser, and MCP server (PLAN-1319; zero legacy auto-lang-core deps)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+auto-host-runtime = { path = "../auto-host-runtime" }
+auto-atom = { path = "../auto-atom" }
+auto-val = { path = "../auto-val", features = ["serde"] }
+ace-core = { path = "../core" }
+ace-av-core = { path = "../av-core" }
+ace-lowering = { path = "../lowering" }
+serde_json = { workspace = true }

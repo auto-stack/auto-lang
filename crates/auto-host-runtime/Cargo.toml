@@ -1,0 +1,52 @@
+[package]
+name = "auto-host-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Neutral host runtime, ACE facade contracts, a2r_std, SSE, file_session, paths, and config primitives with zero legacy frontend/AST dependencies (PLAN-1319)"
+license = "MIT"
+
+[features]
+default = []
+code-editor = []
+streaming-http = ["dep:tokio-util"]
+
+[dependencies]
+a2r-std = { path = "../a2r-std" }
+auto-ace-session = { path = "../auto-ace-session" }
+auto-atom = { path = "../auto-atom" }
+auto-bindgen = { path = "../auto-bindgen" }
+auto-diagnostics = { path = "../auto-diagnostics" }
+auto-media-core = { path = "../auto-media-core", default-features = false, features = ["image-codec"] }
+auto-terminal-core = { path = "../auto-terminal-core" }
+auto-text-core = { path = "../auto-text-core" }
+auto-val = { path = "../auto-val", features = ["serde"] }
+auto-web-contract = { path = "../auto-web-contract", version = "=0.1.0" }
+
+cap-fs-ext = "4.0.3"
+cap-std = "4.0.3"
+dirs = { workspace = true }
+fastrand = "2.4.1"
+futures = "0.3"
+inventory = "0.3"
+lazy_static = "1.4"
+libloading = "0.8"
+log = { workspace = true }
+normalize-path = { workspace = true }
+regex = "1"
+reqwest = { version = "0.12", features = ["blocking", "json", "stream", "multipart", "cookies", "gzip", "brotli"] }
+roxmltree = { workspace = true }
+same-file = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"], optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO", "Wdk_Storage_FileSystem"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple", target_os = "redox"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }

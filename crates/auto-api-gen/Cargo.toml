@@ -8,8 +8,8 @@ license = "MIT"
 [dependencies]
 # PLAN-906: auto-web 依赖退役（vue/axum 生成归 auto_web 直连；本 crate 仅保留 tauri 腿）。
 auto-generation-core = { path = "../auto-generation-core", version = "=0.1.0" }
-# Language SDK single source (api/ast/compile/trans/config/http services).
-auto-lang-core = { path = "../auto-lang-core" }
+auto-api-contract = { path = "../auto-api-contract" }
+auto-ace-config = { path = "../auto-ace-config" }
 # rust_sidecar declaration single source (SidecarDecl parsing).
 auto-project-model = { path = "../auto-project-model" }
 auto-val = { path = "../auto-val" }

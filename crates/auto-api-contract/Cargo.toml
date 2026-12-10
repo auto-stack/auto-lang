@@ -1,0 +1,12 @@
+[package]
+name = "auto-api-contract"
+version = "0.1.0"
+edition = "2021"
+description = "API contract extraction, transport classification, and target generators for api.at (PLAN-1319; zero legacy auto-lang-core deps)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+auto-val = { path = "../auto-val", features = ["serde"] }
+auto-diagnostics = { path = "../auto-diagnostics" }
+serde = { workspace = true }
+serde_json = { workspace = true }

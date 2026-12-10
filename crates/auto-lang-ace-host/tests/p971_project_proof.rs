@@ -1,6 +1,6 @@
 //! PLAN-971 B-PROOF-I/V (A batch): the permanent V-A-PROOF fixture — one
 //! REAL multi-file project roundtrip through the public explicit-ACE
-//! PROJECT gate (`auto_lang_core::run_ace_project` + this bridge's
+//! PROJECT gate (`auto_host_runtime::run_ace_project` + this bridge's
 //! reference host over the 960 packages lane).
 //!
 //! Oracle (frozen by the T-01 freeze record, PLAN-971 §5): values of a
@@ -23,7 +23,7 @@
 use std::sync::atomic::AtomicBool;
 
 use auto_lang_ace_host::{install, ENGINE_ID};
-use auto_lang_core::{
+use auto_host_runtime::{
     packages_capabilities, run_ace_project, run_ace_project_named, AceEngineChoice, AceModuleSpec,
     AceProjectOutcome, AceProjectRequest, AceValue,
 };

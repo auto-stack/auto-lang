@@ -1,9 +1,9 @@
 //! PLAN-969 E0 (T-E0-I): the reference explicit-ACE executor bridge.
 //!
 //! This crate is the executable side of the public facade frozen in
-//! `auto_lang_core::ace_entry` (`AceRequest`/`AceOutcome`/`run_ace`):
+//! `auto_host_runtime::ace_entry` (`AceRequest`/`AceOutcome`/`run_ace`):
 //! the host calls [`install()`] once and every
-//! `auto_lang_core::run_ace(AceEngineChoice::AceAV, ..)` request is
+//! `auto_host_runtime::run_ace(AceEngineChoice::AceAV, ..)` request is
 //! served here — synchronously, on the caller's (UI main) thread, with
 //! per-run authorization/identity re-checks and no path into the legacy
 //! AutoVM.
@@ -42,15 +42,15 @@ use ace_av_core::contract::{fnv1a64, ExecOutcome, Value};
 use ace_av_core::mir::MirModule;
 use ace_core::atom_text::Diagnostic;
 use ace_core::verify::CheckedModule;
-use auto_lang_core::{
+use auto_host_runtime::{
     AceConsoleReport, AceExecutor, AceOutcome, AceRequest, AceRunReport, AceSpan, AceValue,
 };
 
-/// PLAN-982（B-CONFIG-I E6）：配置文档桥（AceExecutor::eval_config）。
+/// PLAN-982（B-CONFIG-I E6）：配置文档与 MCP 桥接由平台无关的 `auto-ace-config` 提供。
 pub mod c_transpile;
-pub mod config_document;
+pub use auto_ace_config::{config, config_document, mcp_server};
 /// The engine identity this bridge serves (matches
-/// `auto_lang_core::AceEngineChoice::AceAV`).
+/// `auto_host_runtime::AceEngineChoice::AceAV`).
 mod debug;
 pub mod project;
 pub mod python_transpile;
@@ -117,14 +117,14 @@ fn host() -> &'static Arc<HostExecutor> {
 /// intentionally does not touch it, so E0 consumers keep their close
 /// semantics unchanged.
 pub fn install() -> Result<(), String> {
-    auto_lang_core::install_ace_executor(host().clone() as Arc<dyn AceExecutor>)?;
-    auto_lang_core::install_ace_project_executor(project::project_host())
+    auto_host_runtime::install_ace_executor(host().clone() as Arc<dyn AceExecutor>)?;
+    auto_host_runtime::install_ace_project_executor(project::project_host())
 }
 
 /// Release the installed executor (host close; see
-/// `auto_lang_core::shutdown_ace_executor`).
+/// `auto_host_runtime::shutdown_ace_executor`).
 pub fn shutdown() -> bool {
-    auto_lang_core::shutdown_ace_executor()
+    auto_host_runtime::shutdown_ace_executor()
 }
 
 /// Build the frozen F0 text provider (`text_byte_len`/`text_is_ascii`/
@@ -315,8 +315,8 @@ impl AceExecutor for HostExecutor {
     /// 且失败不回退旧配置引擎。
     fn eval_config(
         &self,
-        request: &auto_lang_core::ace_config::AceConfigRequest<'_>,
-    ) -> auto_lang_core::ace_config::AceConfigReport {
+        request: &auto_host_runtime::ace_config::AceConfigRequest<'_>,
+    ) -> auto_host_runtime::ace_config::AceConfigReport {
         config_document::eval_request(request)
     }
 
@@ -367,7 +367,7 @@ fn report(
         diag_count,
         callee_count: callee,
         rejected_count: rejected,
-        wall_ms: 0.0, // filled by auto_lang_core::run_ace (whole-request wall)
+        wall_ms: 0.0, // filled by auto_host_runtime::run_ace (whole-request wall)
         console: None,
     }
 }
@@ -1158,7 +1158,7 @@ impl HostExecutor {
 #[cfg(all(test, target_os = "linux", not(target_env = "musl")))]
 mod linux_provider_tests {
     use super::*;
-    use auto_lang_core::AceEngineChoice;
+    use auto_host_runtime::AceEngineChoice;
 
     #[test]
     fn linux_host_executor_f0_provider_lifecycle_works() {
@@ -1178,7 +1178,7 @@ mod linux_provider_tests {
         req.grants = &caps;
         req.provider = Some(name);
 
-        let out = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        let out = auto_host_runtime::run_ace(AceEngineChoice::AceAV, &req);
         assert!(
             matches!(
                 out.outcome,
@@ -1192,7 +1192,7 @@ mod linux_provider_tests {
 
         assert!(revoke_provider(name));
         assert!(!provider_is_admitted(name));
-        let denied = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        let denied = auto_host_runtime::run_ace(AceEngineChoice::AceAV, &req);
         assert!(
             matches!(&denied.outcome, AceOutcome::Denied { code, .. } if code == "ace.provider/revoked"),
             "{denied:?}"
@@ -1200,7 +1200,7 @@ mod linux_provider_tests {
 
         assert!(readmit_provider(name));
         assert!(provider_is_admitted(name));
-        let out2 = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        let out2 = auto_host_runtime::run_ace(AceEngineChoice::AceAV, &req);
         assert!(
             matches!(
                 out2.outcome,
@@ -1214,7 +1214,7 @@ mod linux_provider_tests {
 
         assert!(teardown_provider(name));
         assert!(!provider_is_admitted(name));
-        let unknown = auto_lang_core::run_ace(AceEngineChoice::AceAV, &req);
+        let unknown = auto_host_runtime::run_ace(AceEngineChoice::AceAV, &req);
         assert!(
             matches!(&unknown.outcome, AceOutcome::HostFailure { code, .. } if code == "ace.provider/unknown"),
             "{unknown:?}"

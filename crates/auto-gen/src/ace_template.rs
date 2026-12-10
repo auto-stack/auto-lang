@@ -3,7 +3,7 @@
 
 use auto_gen_core::{GenError, GenResult, SourceLocation};
 use auto_lang_ace_host::template::{eval_template, TemplateError, TemplateRequest, TemplateValue};
-use auto_lang_core::atom::Atom;
+use auto_atom::Atom;
 use auto_val::Value;
 use std::path::PathBuf;
 

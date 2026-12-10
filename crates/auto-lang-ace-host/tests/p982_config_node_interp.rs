@@ -11,8 +11,8 @@
 
 use std::sync::Mutex;
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 /// 用例共享**进程级**环境变量（节点位插值开关），必须串行。
 static LOCK: Mutex<()> = Mutex::new(());

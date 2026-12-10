@@ -1,6 +1,6 @@
 //! PLAN-970 T-02/T-03 fixtures: the REAL consumer of the ACE session
 //! contract — the reference bridge (`session_bridge`) installed as the
-//! process host, driven through the neutral `auto_lang_core` session
+//! process host, driven through the neutral `auto_host_runtime` session
 //! facade exactly like the daemon/MCP surfaces drive it.
 //!
 //! Every assertion is an independent oracle (hand-computed values, not
@@ -9,7 +9,7 @@
 
 #![cfg(windows)]
 
-use auto_lang_core::{
+use auto_host_runtime::{
     ace_session_cleanup_expired, ace_session_create, ace_session_list, ace_session_op,
     shutdown_ace_session_host, AceSessionLimits, AceSessionOp, AceSessionOutcome, AceSessionValue,
 };
@@ -47,7 +47,7 @@ impl Drop for Host {
     }
 }
 
-fn ok_of(r: &auto_lang_core::AceSessionReport) {
+fn ok_of(r: &auto_host_runtime::AceSessionReport) {
     match &r.outcome {
         AceSessionOutcome::Ok => {}
         AceSessionOutcome::Diagnostic { code, diagnostics } => {
@@ -57,7 +57,7 @@ fn ok_of(r: &auto_lang_core::AceSessionReport) {
     }
 }
 
-fn eval(host_session: &str, input: &str) -> auto_lang_core::AceSessionReport {
+fn eval(host_session: &str, input: &str) -> auto_host_runtime::AceSessionReport {
     let r = ace_session_op(
         host_session,
         AceSessionOp::Eval {

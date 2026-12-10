@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::AtomicBool;
 
 use auto_lang_ace_host::shell_bridge::{run_shell_script, ShellHost, ShellHostError, ShellRun};
-use auto_lang_core::{AceOutcome, AceRequest, AceRunReport};
+use auto_host_runtime::{AceOutcome, AceRequest, AceRunReport};
 
 const PILOT: &str = r#"var rows = shell_query("ls | sort .name")
 print(rows[0].name + ":" + rows[1].name)

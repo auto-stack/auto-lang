@@ -13,11 +13,11 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use auto_lang_core::{run_ace, run_ace_named, AceEngineChoice, AceOutcome, AceRequest, AceValue};
+use auto_host_runtime::{run_ace, run_ace_named, AceEngineChoice, AceOutcome, AceRequest, AceValue};
 
 /// Write a source file and run it through the public door (the
 /// file-producer shape the facade serves).
-fn run_file(path: &std::path::Path) -> auto_lang_core::AceRunReport {
+fn run_file(path: &std::path::Path) -> auto_host_runtime::AceRunReport {
     let source = std::fs::read_to_string(path).expect("fixture file reads");
     run_ace(AceEngineChoice::AceAV, &AceRequest::simple(&source))
 }

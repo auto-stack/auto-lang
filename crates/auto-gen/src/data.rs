@@ -1,6 +1,7 @@
+use auto_ace_config::config::parse_atom;
+use auto_atom::Atom;
 use auto_gen_core::{GenError, GenResult};
 use auto_lang_ace_host::template::TemplateValue;
-use auto_lang_core::atom::{Atom, AtomReader};
 use std::path::PathBuf;
 
 /// Data source for the code generator
@@ -73,8 +74,7 @@ impl DataLoader {
     }
 
     fn parse_auto_to_data(&self, code: &str, _path: PathBuf) -> GenResult<LoadedData> {
-        let atom = AtomReader::new()
-            .parse(code)
+        let atom = parse_atom(code)
             .map_err(|e| GenError::Other(format!("Eval error: {e}")))?;
         let bindings = crate::ace_template::atom_to_bindings(&atom)?;
         Ok(LoadedData {

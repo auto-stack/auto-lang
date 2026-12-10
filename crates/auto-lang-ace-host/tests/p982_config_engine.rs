@@ -4,11 +4,11 @@
 //! SDK 消费面（`AutoConfig::from_code_with_engine(.., AceAv)` 投影出原值/顺序/
 //! 重复），以及"每次请求后配置会话必须已关闭"的清理纪律。
 
-use auto_lang_core::ace_config::{
+use auto_host_runtime::ace_config::{
     AceConfigOutcome, AceConfigRequest, ConfigEngineChoice, ConfigValue,
 };
-use auto_lang_core::config::AutoConfig;
-use auto_lang_core::eval_config_with_ace;
+use auto_lang_ace_host::config::AutoConfig;
+use auto_host_runtime::eval_config_with_ace;
 use auto_val::Obj;
 
 fn bridge_ready() {
@@ -17,7 +17,7 @@ fn bridge_ready() {
 
 #[test]
 fn p982_config_engine_through_the_real_bridge() {
-    let _ = auto_lang_core::shutdown_ace_executor();
+    let _ = auto_host_runtime::shutdown_ace_executor();
     bridge_ready();
 
     // ---- 1. 桥面：真实文档求值到 owned 文档 ---------------------------------
@@ -145,7 +145,7 @@ dep("kernel") {
 
     // ---- 4b. context 注入：args 在文档里按名可见，on/off 内建 --------------
     let inject_src = "var local_port = \"linux\"\nif port == \"win32\" { x: 1 } else { x: 2 }\ntoggle: on\nchosen: local_port\n";
-    let context = auto_lang_core::ace_config::ConfigContext {
+    let context = auto_host_runtime::ace_config::ConfigContext {
         args: vec![
             ("port".to_string(), ConfigValue::Text("win32".to_string())),
             ("feature".to_string(), ConfigValue::Bool(true)),
@@ -190,7 +190,7 @@ dep("kernel") {
     .expect("the SDK passes the context through");
     assert_eq!(sdk_config.root.get_prop("x").to_astr().as_str(), "1");
     // 不能精确承载的注入种类：具名拒绝（不静默丢弃、不截断）。
-    let bad_context = auto_lang_core::ace_config::ConfigContext {
+    let bad_context = auto_host_runtime::ace_config::ConfigContext {
         args: vec![("ratio".to_string(), ConfigValue::f64(1.5))],
         ..Default::default()
     };
@@ -209,7 +209,7 @@ dep("kernel") {
     }
 
     // ---- 5. 无桥：具名拒（不是回退，也不是静默成功） ------------------------
-    let _ = auto_lang_core::shutdown_ace_executor();
+    let _ = auto_host_runtime::shutdown_ace_executor();
     let unregistered = eval_config_with_ace(&AceConfigRequest::simple("name: \"x\"\n"));
     match &unregistered.outcome {
         AceConfigOutcome::HostFailure { code, .. } => {

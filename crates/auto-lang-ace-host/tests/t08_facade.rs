@@ -23,7 +23,7 @@
 //! - args/stdin — explicit request inputs with NAMED refusals until the
 //!   AV lanes exist (`ace.args/unsupported` / `ace.input/unsupported`).
 
-use auto_lang_core::{run_ace, AceEngineChoice, AceOutcome, AceRequest, AceValue};
+use auto_host_runtime::{run_ace, AceEngineChoice, AceOutcome, AceRequest, AceValue};
 
 /// AC-06/V-08: a REAL legacy ABT program text through the ACE door is a
 /// CONTROLLED source rejection — the door compiles Auto source only;

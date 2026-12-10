@@ -6,8 +6,8 @@
 //!
 //! 未来支持后，本用例会自动要求"取到数值"，即**测试先行**。
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 fn run(source: &str, prop: &str) -> Result<Option<ConfigValue>, String> {
     let _ = auto_lang_ace_host::install();
