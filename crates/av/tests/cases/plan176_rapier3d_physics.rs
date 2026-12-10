@@ -156,7 +156,7 @@ fn plan176_shared_schema_projects_physics_and_rejects_invalid_rows() {
 fn plan176_typed_trigger_payload_and_resident_transaction() {
     let source = format!("use resources: model_asset\n{SOURCE}").replace(
         "primitive3d gate_mesh { kind: \"box\" }",
-        "model3d gate_mesh { model: model_asset }",
+        "model3d gate_mesh {\n            model: model_asset\n            position: (3.0, .entered, 0.0)\n        }",
     );
     let mut assets = input("let model_asset = model3d.glb(\"scene.glb\")\n");
     assets.id = "resources".into();
@@ -185,6 +185,10 @@ fn plan176_typed_trigger_payload_and_resident_transaction() {
             .unwrap()
     };
     assert!(matches!(read(), Value::F32(value) if value == 0.0));
+    assert!(matches!(
+        resident.read("gate_mesh", "position", Some(0), &limits).unwrap(),
+        Value::F32(3.0)
+    ));
     let rejected = resident.transaction(&limits, || {
         dispatch()?;
         Err::<(), _>("reject publication".into())
@@ -193,6 +197,10 @@ fn plan176_typed_trigger_payload_and_resident_transaction() {
     assert!(matches!(read(), Value::F32(value) if value == 0.0));
     resident.transaction(&limits, dispatch).unwrap();
     assert!(matches!(read(), Value::F32(value) if value == 1.0));
+    assert!(matches!(
+        resident.read("gate_mesh", "position", Some(1), &limits).unwrap(),
+        Value::F32(1.0)
+    ));
     resident
         .physics_event(PhysicsMessage::TriggerExit, &gate, &player, &limits)
         .unwrap();

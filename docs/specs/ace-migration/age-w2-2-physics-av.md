@@ -14,7 +14,7 @@
 
 本地 `CollisionStart`、`CollisionEnd`、`TriggerEnter`、`TriggerExit` 消息的有效载荷均为 `(str, int, str, int)`。参数依次给出第一方刚体名和实例序号、第二方刚体名和实例序号。普通刚体序号为 `-1`。触发器优先放在第一方，其他成对状态以刚体标识排序。可在 `on` 中处理消息并更新视图。AV 会话与物理帧同时提交或回滚。
 
-模型的 GLB 资源由视口资产宿主根据受检声明绑定。驻留 AV 事件程序求值处理器和场景字段，模型文件在资产宿主装载。
+模型的 GLB 资源由视口资产宿主根据受检声明绑定。驻留 AV 程序求值处理器和场景字段，模型文件在资产宿主装载。带 `model:` 的 `model3d` 可用 Float 表达式为 `position`、`scale`、`yaw` 和 `pitch` 提供作者变换。`position` 使用三分量元组，`scale` 接受标量或三分量元组。静态和带处理器的场景沿用同一个资源投影入口。
 
 宿主通过 `PhysicsCommand` 传入 `ApplyImpulse`、`SetLinearVelocity`、`TeleportBody`、`CharacterMove`、`VehicleDrive`。刚体命令使用 `PhysicsBodyRef { name, instance }`，角色和载具命令使用控制器声明名。`CharacterMove` 接受世界 XZ 平面上的速度和单次跳跃标志。油门和转向范围为 `[-1, 1]`，刹车范围为 `[0, 1]`。位置和速度以 `[x, y, z]` 传输，定位旋转以 `[x, y, z, w]` 传输。
 

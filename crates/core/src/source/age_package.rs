@@ -47,7 +47,7 @@ pub mod physics3d;
 mod procedural;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
-pub(crate) use pbr::stateful_scene_value_functions;
+pub(crate) use pbr::{model_pose_value_kind, stateful_scene_value_functions};
 pub(crate) use pbr::{event_batch_value_functions, event_scene_value_functions};
 pub use pbr::{EventBatchValue, EventSceneValue};
 pub(crate) use procedural::procedural_scene_value_functions;

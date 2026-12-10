@@ -130,25 +130,31 @@ pub struct EventBatchValue {
     pub def_id: String,
 }
 
+pub(crate) fn model_pose_value_kind(attr: &ComponentSceneAttr) -> Option<AttrValueKind> {
+    match attr.key.as_str() {
+        "position" => Some(AttrValueKind::LightingVec3),
+        "scale" if matches!(&attr.value.kind, ExprKind::TupleLit(_)) => {
+            Some(AttrValueKind::LightingVec3)
+        }
+        "scale" | "yaw" | "pitch" => Some(AttrValueKind::LightingFloat),
+        _ => None,
+    }
+}
+
 pub(crate) fn event_scene_value_functions(
     node: &ComponentNode,
 ) -> Result<Vec<(EventSceneValue, FnItem)>, Vec<Diagnostic>> {
     let mut values = Vec::new();
-    let interaction = node.view.scene_components.iter().any(|row| {
-        row.kind == "cameraController3d"
+    let reads_model_pose = node.view.scene_components.iter().any(|row| {
+        matches!(row.kind.as_str(), "cameraController3d" | "physicsWorld3d")
             || (super::super::age_resources::supports_pickable(&row.kind)
                 && row.attrs.iter().any(|attr| attr.key == "pickable"))
     });
     for row in &node.view.scene_components {
         for attr in &row.attrs {
             let kind = scene_attr_value_kind(&row.kind, &attr.key);
-            let kind = if interaction && row.kind == "model3d" && kind == Some(AttrValueKind::Value) {
-                match attr.key.as_str() {
-                    "position" => Some(AttrValueKind::LightingVec3),
-                    "scale" if matches!(&attr.value.kind, ExprKind::TupleLit(_)) => Some(AttrValueKind::LightingVec3),
-                    "scale" | "yaw" | "pitch" => Some(AttrValueKind::LightingFloat),
-                    _ => kind,
-                }
+            let kind = if reads_model_pose && row.kind == "model3d" && kind == Some(AttrValueKind::Value) {
+                model_pose_value_kind(attr).or(kind)
             } else {
                 kind
             };

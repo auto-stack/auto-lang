@@ -2465,7 +2465,15 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                         function.params.splice(..0, widget_inputs.iter().cloned());
                     }
                 }
+                let physics = node
+                    .view
+                    .scene_components
+                    .iter()
+                    .any(|row| row.kind == "physicsWorld3d");
                 for (si, scene) in node.view.scene_components.iter().enumerate() {
+                    let physics_model = physics
+                        && scene.kind == "model3d"
+                        && scene.attrs.iter().any(|attr| attr.key == "model");
                     // PLAN-981：属性名在**一行内必须唯一**。此前重复键被静默接受，
                     // 后值覆盖前值、零诊断——写两遍 `kind:` 的作者得不到任何反馈。
                     let mut seen_keys: std::collections::BTreeMap<&str, Span> =
@@ -2549,6 +2557,10 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             &scene.kind,
                             &attr.key,
                         ) {
+                            Some(AttrValueKind::Value) if physics_model => {
+                                crate::source::age_package::model_pose_value_kind(attr)
+                                    .unwrap_or(AttrValueKind::Value)
+                            }
                             Some(k) => k,
                             None if is_component_instance => {
                                 crate::source::age_resources::AttrValueKind::Value
