@@ -49,6 +49,37 @@ fn scratch() -> std::path::PathBuf {
 }
 
 #[test]
+fn editor_intrinsics_emit_typed_widget_host_imports() {
+    let source = r#"node Editor {
+    msg { Update }
+    model { var result str = "" }
+    view { text "Editor" {} }
+    on {
+        .Update -> {
+            let written = code_editor_set_text("probe", "你好")
+            if written {
+                .result = code_editor_text("probe")
+            }
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "editor.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_owned(), "widget.editor/1".to_owned()],
+        None,
+        true,
+    ).unwrap();
+    let module = assemble_event_program_module(&program, "probe", "probe").unwrap();
+    assert!(module.lib_rs.contains("a2r.widget.bind.v1"));
+    assert!(module.lib_rs.contains(
+        "a2r_widget_call(\"auto.widget.editor.set-text.v1\", &[widget_abi::Arg::text(arg0), widget_abi::Arg::text(arg1)])"
+    ));
+    assert!(module.lib_rs.contains("a2r_widget_read_text(&text)"));
+}
+
+#[test]
 #[ignore = "explicit build lane: invokes rustc; daily tier consumes the published module"]
 fn plan1074_event_module_builds_and_loads() {
     let program = compile_component_event_program_allow_stateless(

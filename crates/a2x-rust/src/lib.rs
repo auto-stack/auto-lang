@@ -33,6 +33,7 @@ pub mod provider;
 pub mod rt;
 pub mod rt_sys_ext;
 pub mod target;
+pub mod widget_abi;
 pub mod web_lib;
 
 pub use artifacts::{

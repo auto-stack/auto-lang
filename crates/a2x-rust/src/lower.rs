@@ -3058,6 +3058,37 @@ impl<'v, 'a> FnLowering<'v, 'a> {
         eval_args: &[hir::ExprId],
         out: &mut Vec<RStmt>,
     ) -> Result<(RExpr, Ty), A2xReject> {
+        if let Some(op) = crate::module::widget_import(symbol) {
+            use ace_core::source::resolve::VT;
+            let mut args = Vec::new();
+            for (arg, ty) in eval_args.iter().zip(op.params) {
+                let (value, found) = self.lower_view_value(*arg, out)?;
+                args.push(if *ty == VT::Str {
+                    self.as_str_form(value, found)
+                } else {
+                    value
+                });
+            }
+            let ret = match op.result {
+                VT::Unit => Ty::Unit,
+                VT::I32 => Ty::I32,
+                VT::I64 => Ty::I64,
+                VT::Bool => Ty::Bool,
+                VT::StrOwned => Ty::StrOwned,
+                _ => {
+                    return Err(A2xReject::unsupported_op(format!(
+                        "unsupported A2R widget output for {symbol}"
+                    )));
+                }
+            };
+            return Ok((
+                RExpr::Call {
+                    func: crate::module::widget_import_name(symbol),
+                    args,
+                },
+                ret,
+            ));
+        }
         match symbol {
             "auto.widget.storage.get.v1" => {
                 if eval_args.len() != 1 {

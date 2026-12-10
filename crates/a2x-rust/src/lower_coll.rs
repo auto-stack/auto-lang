@@ -4365,6 +4365,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
                 if let Some(sym) = self.view.widget_host_symbol(target) {
                     let sym = sym.to_string();
+                    if let Some(op) = crate::module::widget_import(&sym) {
+                        let mut args = Vec::new();
+                        for (arg, ty) in eval_args.iter().zip(op.params) {
+                            args.push(if *ty == ace_core::source::resolve::VT::Str {
+                                self.operand_str_view(*arg, out)?
+                            } else {
+                                self.expr(*arg, out)?
+                            });
+                        }
+                        let ty = self.view.resolve_use_ty(e.ty)?;
+                        return self.coll_temp(
+                            id,
+                            rust_ty_str(self.view, ty),
+                            RExpr::Call {
+                                func: crate::module::widget_import_name(&sym),
+                                args,
+                            },
+                            out,
+                        );
+                    }
                     match sym.as_str() {
                         "auto.widget.storage.get.v1" => {
                             if eval_args.len() != 1 {

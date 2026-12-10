@@ -405,7 +405,7 @@ impl<'a> SemanticView<'a> {
             py_defs,
             resource_defs,
             widget_host_defs,
-        ) = collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package)?;
+        ) = collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package, event_text_display)?;
         let http_suspending = if age_package {
             checked_http_callers(module, &functions)?
         } else {
@@ -555,7 +555,7 @@ impl<'a> SemanticView<'a> {
             py_defs,
             resource_defs,
             widget_host_defs,
-        ) = collect_trace_defs(module, bundle, false, false)?;
+        ) = collect_trace_defs(module, bundle, false, false, false)?;
         // PLAN-902 T-03: the credential's OWN verified resource plan
         // serves the one admitted function (lookup-checked by body
         // index — a mismatched plan can never leak to another body).
@@ -2249,6 +2249,7 @@ fn collect_trace_defs(
     bundle: &hir::Bundle,
     allow_py_lane: bool,
     age_package: bool,
+    event_program: bool,
 ) -> Result<
     (
         Vec<(usize, &'static str)>,
@@ -2330,7 +2331,7 @@ fn collect_trace_defs(
                 }
                 continue;
             }
-            if age_package {
+            if age_package || event_program {
                 if let Some(op) = widget_host_ops::by_symbol(symbol) {
                     if !bundle
                         .requires
@@ -2341,6 +2342,9 @@ fn collect_trace_defs(
                             "Widget host intrinsic `{symbol}` requires `{}`",
                             op.capability,
                         )));
+                    }
+                    if event_program {
+                        widget_host_defs.push((def_index, symbol.clone()));
                     }
                     continue;
                 }

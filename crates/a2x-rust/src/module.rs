@@ -561,6 +561,21 @@ pub fn assemble_event_program_module(
     }
     lib.push('\n');
     lib.push_str(&crate::rt::age_host_runtime_source());
+    let widget_imports: Vec<_> = program.checked.bundle().modules[0]
+        .defs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, _)| widget_import(view.widget_host_symbol(index)?))
+        .collect();
+    if !widget_imports.is_empty() {
+        lib.push_str("\nmod widget_abi {\n");
+        lib.push_str(include_str!("widget_abi.rs"));
+        lib.push_str("}\n");
+        lib.push_str(include_str!("widget_runtime.txt"));
+        for op in widget_imports {
+            emit_widget_import(&mut lib, op)?;
+        }
+    }
     if lowered.coll {
         lib.push('\n');
         lib.push_str(crate::rt::age_dyn_json_http_runtime_source());
@@ -796,6 +811,61 @@ pub fn assemble_event_program_module(
         graphics_hook: None,
         cameras: Vec::new(),
     })
+}
+
+pub(crate) fn widget_import(
+    symbol: &str,
+) -> Option<&'static ace_core::source::widget_host_ops::WidgetHostOp> {
+    match symbol {
+        "auto.widget.storage.get.v1" | "auto.widget.storage.set.v1"
+        | "auto.widget.time.now-sec.v1" | "auto.widget.clipboard.set-text.v1" => None,
+        _ => ace_core::source::widget_host_ops::by_symbol(symbol),
+    }
+}
+
+pub(crate) fn widget_import_name(symbol: &str) -> String {
+    format!("a2r_import_{}", crate::lower::sanitize(symbol))
+}
+
+fn emit_widget_import(
+    lib: &mut String,
+    op: &ace_core::source::widget_host_ops::WidgetHostOp,
+) -> Result<(), A2xReject> {
+    use ace_core::source::resolve::VT;
+    let mut params = Vec::new();
+    let mut packed = Vec::new();
+    for (index, param) in op.params.iter().enumerate() {
+        let (ty, pack) = match param {
+            VT::Str => ("&str", "text"),
+            VT::I32 => ("i32", "int"),
+            VT::Bool => ("bool", "boolean"),
+            VT::F32 => ("f32", "float"),
+            _ => {
+                return Err(A2xReject::unsupported_op(format!(
+                    "unsupported A2R widget input for {}", op.symbol
+                )));
+            }
+        };
+        params.push(format!("arg{index}: {ty}"));
+        packed.push(format!("widget_abi::Arg::{pack}(arg{index})"));
+    }
+    let (ty, result) = match op.result {
+        VT::Unit => ("()", "Ok(())"),
+        VT::I32 => ("i32", "Ok(word as i32)"),
+        VT::I64 => ("i64", "Ok(word)"),
+        VT::Bool => ("bool", "Ok(word != 0)"),
+        VT::StrOwned => ("A2xStr", "a2r_widget_read_text(&text)"),
+        _ => {
+            return Err(A2xReject::unsupported_op(format!(
+                "unsupported A2R widget output for {}", op.symbol
+            )));
+        }
+    };
+    lib.push_str(&format!(
+        "\nfn {}({}) -> A2xResult<{ty}> {{\n    let (word, text) = a2r_widget_call({:?}, &[{}])?;\n    {result}\n}}\n",
+        widget_import_name(op.symbol), params.join(", "), op.symbol, packed.join(", "),
+    ));
+    Ok(())
 }
 
 struct SeedSpec {
