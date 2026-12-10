@@ -370,16 +370,21 @@ pub fn assemble_event_program_module(
     let unused_selectors: std::collections::HashSet<_> = view
         .functions()
         .iter()
-        .filter(|f| f.source_name.contains("___age_state_") && !referenced_defs.contains(&f.def_index))
+        .filter(|f| {
+            f.source_name.contains("___age_state_") && !referenced_defs.contains(&f.def_index)
+        })
         .map(|f| rust_fn_name(f.source_name))
         .collect();
-    lowered.functions.retain(|f| {
-        !unused_selectors.contains(&f.name) || lowered.init_fns.contains(&f.name)
-    });
+    lowered
+        .functions
+        .retain(|f| !unused_selectors.contains(&f.name) || lowered.init_fns.contains(&f.name));
     // Package specialization can retain an unused variant with a borrowed
     // payload. No Rust declaration is needed when nothing refers to it.
     lowered.variants.retain(|variant| {
-        !variant.arms.iter().any(|(_, payload)| *payload == Some(Ty::Str))
+        !variant
+            .arms
+            .iter()
+            .any(|(_, payload)| *payload == Some(Ty::Str))
             || view.references_type(variant.type_index)
     });
 
@@ -836,8 +841,10 @@ pub(crate) fn widget_import(
     symbol: &str,
 ) -> Option<&'static ace_core::source::widget_host_ops::WidgetHostOp> {
     match symbol {
-        "auto.widget.storage.get.v1" | "auto.widget.storage.set.v1"
-        | "auto.widget.time.now-sec.v1" | "auto.widget.clipboard.set-text.v1" => None,
+        "auto.widget.storage.get.v1"
+        | "auto.widget.storage.set.v1"
+        | "auto.widget.time.now-sec.v1"
+        | "auto.widget.clipboard.set-text.v1" => None,
         _ => ace_core::source::widget_host_ops::by_symbol(symbol),
     }
 }
@@ -861,7 +868,8 @@ fn emit_widget_import(
             VT::F32 => ("f32", "float"),
             _ => {
                 return Err(A2xReject::unsupported_op(format!(
-                    "unsupported A2R widget input for {}", op.symbol
+                    "unsupported A2R widget input for {}",
+                    op.symbol
                 )));
             }
         };
@@ -876,7 +884,8 @@ fn emit_widget_import(
         VT::StrOwned => ("A2xStr", "a2r_widget_read_text(&text)"),
         _ => {
             return Err(A2xReject::unsupported_op(format!(
-                "unsupported A2R widget output for {}", op.symbol
+                "unsupported A2R widget output for {}",
+                op.symbol
             )));
         }
     };

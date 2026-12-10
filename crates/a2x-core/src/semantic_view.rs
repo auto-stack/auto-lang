@@ -405,7 +405,13 @@ impl<'a> SemanticView<'a> {
             py_defs,
             resource_defs,
             widget_host_defs,
-        ) = collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package, event_text_display)?;
+        ) = collect_trace_defs(
+            module,
+            bundle,
+            checked.py_ops().is_some(),
+            age_package,
+            event_text_display,
+        )?;
         let http_suspending = if age_package {
             checked_http_callers(module, &functions)?
         } else {

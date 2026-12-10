@@ -67,10 +67,14 @@ fn editor_intrinsics_emit_typed_widget_host_imports() {
         source,
         "editor.at",
         LegacyWidgetAlias::Accept,
-        &["ac.runtime.text.v1".to_owned(), "widget.editor/1".to_owned()],
+        &[
+            "ac.runtime.text.v1".to_owned(),
+            "widget.editor/1".to_owned(),
+        ],
         None,
         true,
-    ).unwrap();
+    )
+    .unwrap();
     let module = assemble_event_program_module(&program, "probe", "probe").unwrap();
     assert!(module.lib_rs.contains("a2r.widget.bind.v1"));
     assert!(module.lib_rs.contains(
@@ -100,10 +104,14 @@ fn text_fallback_keeps_the_original_owned_title_available() {
     }
 }"#;
     let program = compile_component_event_program_allow_stateless(
-        source, "title.at", LegacyWidgetAlias::Accept,
+        source,
+        "title.at",
+        LegacyWidgetAlias::Accept,
         &["ac.runtime.text.v1".to_owned(), "json.value/1".to_owned()],
-        None, true,
-    ).unwrap();
+        None,
+        true,
+    )
+    .unwrap();
     assemble_event_program_module(&program, "probe", "probe").unwrap();
 }
 
@@ -208,7 +216,13 @@ fn plan1074_event_module_str_bool_cells() {
     assert_eq!(module.cells.len(), 4);
     assert!(module.cells.iter().any(|c| c.name == "name" && c.str_cell));
     let cell_symbol = |name: &str| {
-        module.cells.iter().find(|c| c.name == name).unwrap().symbol.as_bytes()
+        module
+            .cells
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .symbol
+            .as_bytes()
     };
     let dir = scratch();
     let lib_rs = dir.join("lib.rs");
@@ -234,7 +248,8 @@ fn plan1074_event_module_str_bool_cells() {
             lib.get(b"a2r.seed.v1").unwrap();
         let set: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.call.2.v1").unwrap();
         let count: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("count")).unwrap();
-        let name: Symbol<extern "C" fn(*mut u8, i32) -> i32> = lib.get(cell_symbol("name")).unwrap();
+        let name: Symbol<extern "C" fn(*mut u8, i32) -> i32> =
+            lib.get(cell_symbol("name")).unwrap();
         let dark: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("dark")).unwrap();
         let stamp: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("stamp")).unwrap();
         let mut buf = [0u8; 64];
@@ -251,7 +266,11 @@ fn plan1074_event_module_str_bool_cells() {
         let replacement = "Zed";
         assert_eq!(
             seed(
-                5, replacement.as_ptr() as i64, replacement.len() as i32, 1, -5_000_000_000,
+                5,
+                replacement.as_ptr() as i64,
+                replacement.len() as i32,
+                1,
+                -5_000_000_000,
             ),
             0,
             "seed status"
@@ -631,7 +650,9 @@ widget DynShareProbe {
 #[test]
 fn a2r_dyn_share_list_push_object_ctor_and_display() {
     let source = dyn_share_list_module_source();
-    let (_, handler) = source.split_once("fn fn___age_ev_on_Run(").expect("Run handler");
+    let (_, handler) = source
+        .split_once("fn fn___age_ev_on_Run(")
+        .expect("Run handler");
     let (handler, _) = handler.split_once("\n}").expect("end of Run handler");
     assert!(handler.contains("match a2x_str_display_dyn(&e"));
     assert!(handler.contains("match a2x_str_display_i32("));

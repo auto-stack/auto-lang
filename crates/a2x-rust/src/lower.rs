@@ -789,7 +789,9 @@ pub fn lower_program<'a>(
     Ok(program)
 }
 
-pub(crate) fn referenced_function_defs(view: &SemanticView<'_>) -> std::collections::HashSet<usize> {
+pub(crate) fn referenced_function_defs(
+    view: &SemanticView<'_>,
+) -> std::collections::HashSet<usize> {
     view.functions()
         .iter()
         .flat_map(|function| &function.body.exprs)
