@@ -107,6 +107,9 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 
 `stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `259934fc16` (AutoLang combined), `810dc77` (AutoMan)。组合 CLI 3/3，构建 43.15 s，执行 2.985 s。真实原模板退出 1（3.633 s），停止于 office_book 导入顺序。只补公开性与顺序后的真实模板退出 1（5.472 s），首处 academic.at:63 的只读元素传值。stdout 均为 0 字节。A5 按裁定保留。 [复审记录](../reviews/1330-ace-multimodule-script-host-review.md)。
 
+
+`stage: merge | r2 | outcome: gate queued`。共同候选本轮已准备到 `c8b4eb447f`，按仓库规则等待同机其他构建和测试离开后运行 8 个固定组、7 个调用的 Windows 合入门。已验证的候选与复审的 `crates/`、`grammars/` 树逐字节一致。队列日志 `D:/autostack/plan-artifacts/plan-1330/merge-gate-queue.log`。合入、归档和清理尚待门禁结果。
+
 ## 10. 待澄清事项
 
 - 已分别验证普通生产入口和 AutoPub 方言探针。A5 仍按批准的只读规则执行。真实模板在 `academic.at:63` 受阻，是否扩大语义留待后续语言裁定。

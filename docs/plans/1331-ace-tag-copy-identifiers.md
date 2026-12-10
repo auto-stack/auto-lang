@@ -99,6 +99,9 @@ worktree `C:/Users/zhaop/.codex/worktrees/lang-1331/auto-lang`。实施后将证
 
 `stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `f0e49e3331`。项目入口、旧声明诊断、非法局部名三例复跑通过，其他验证见 §9。 [复审记录](../reviews/1331-ace-tag-copy-identifiers-review.md)。
 
+
+`stage: merge | r2 | outcome: gate queued`。共同候选本轮已准备到 `c8b4eb447f`，按仓库规则等待同机其他构建和测试离开后运行 8 个固定组、7 个调用的 Windows 合入门。已验证的候选与复审的 `crates/`、`grammars/` 树逐字节一致。队列日志 `D:/autostack/plan-artifacts/plan-1330/merge-gate-queue.log`。合入、归档和清理尚待门禁结果。
+
 ## 10. 待澄清事项
 
 用户已裁定退役 `tag Name { … }` 并给出 `enum` 迁移提示，`tag` 与 `copy` 均解除保留。
