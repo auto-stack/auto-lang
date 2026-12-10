@@ -1,0 +1,54 @@
+# PLAN-1327 · ACE A2R 与 AV 后端复审
+
+2026-12-11 · `plan_revision: 2` · `review_scope: final` · `outcome: blocked`。冻结后由本聊天的 Codex 复核。同一助手参与了实施和复核，本记录签发阻断结论。
+
+## 冻结基线
+
+| 仓库 | 分支与基线 | 冻结提交 |
+| --- | --- | --- |
+| AutoLang | `codex/lang-1327-a2r-codegen`，`f94058ac7c491068d26aa57a125b7218884a2642` | `407efe3fc005467b5cc9326f6a680fc31be626b7` |
+| AutoUI | `codex/ui-for-lang-1327`，`f505bf21957ec4a18d34b26eca86156bd6564aaf` | `4797803c1b1130dff9b2eead7dc62ff141fcd4fe` |
+
+组目录为 `C:/Users/zhaop/.codex/worktrees/lang-1327`。两仓候选干净，冻结差异通过 `git diff --check`。r2 验收合同 SHA-256 为 `355f66d02e843d995d91aa62ee028adae26b9c11f228af3ddc109afc78b9c9fa`。首轮固定组和 AV 补跑使用 AutoLang `870f11e619269fb25b72bc0c23311951995b44e2`，生产代码与 `407efe3fc0` 一致。两提交间只修 `tests/conformance/build.rs`，复验范围为受影响的 Rust lowering 组。上述提交包含 PLAN-175 的主线生产变化。28 应用历史候选及各仓、app 的 pin 见 `review-frozen-inputs.json` 和 `candidate-http-repair.*-pins.json`。
+
+## 验收核对
+
+| 验收 | 证据与限制 |
+| --- | --- |
+| AC-01 | A2R 固定组 673/673。Rust lowering 4/4。AutoUI A2R guest 日常 4/4、显式构建 5/5。新增受检 HTTP 续跑与 JSON、文件、环境用例 2/2。AutoLang 全固定组门禁失败，明细见下节。AutoUI `av_backend` 全文件 5/6，`017-chat` demo 的 `pub` 源码准入失败已在 PLAN-1323 基线复现，诊断 span 323..326。 |
+| AC-02 | 具名记录 seed、动态打包及往返由 `plan1074_event_module.rs` 的发射断言和显式 DLL 用例覆盖，原记录保持可读。宽事件以 AutoUI 宿主加载混合参数 DLL 并拒绝错参。历史 28 应用审计中 Video Player、Photo Gallery 达到首帧，Calendar、Chat、Database、AutoGet、Weather、Charts、RealWorld 跨过原前端阻断，Jade Edit、File Manager 已触达生成 Rust 的冷编译。 |
+| AC-03 | AutoUI 两项定向覆盖 HTTP 418 的长请求续跑与正文、受检 JSON 片段、文件和环境读取。历史候选中 AutoMusk、Paint、Sys Monitor 达到首帧，Jade Garden 和 Tetris 进入后端源码类型诊断。 |
+| AC-04 | 历史冻结候选为 AutoLang `8023082a24`、AutoUI `06567f76` 和 AutoOS `1945bd6eb39ec9f660ea7be2990e4b33753d636b`。工具 SHA-256 与提交回读 verified，V-NEG/B-A01 5/5，28 项全有终态，9 项首帧通过。同步 PLAN-175 后的产品候选仍待重盖章、复跑 V-NEG/B-A01 与全量，历史数据仅作为对照。 |
+
+SD-01 和 SD-02 在冻结 AutoLang 提交的 `docs/specs/ace-migration/m2-autoui.md` 中。核对了 `pack_to_dyn` 与具名布局解码、`module.rs` 的短/宽 handler 符号、AutoUI `ace_a2r_guest.rs` 的宽事件分派和 `native_proxy/av_backend/host.rs` 的挂起/续跑。`COLL_TRAPS_FROZEN` 值不变。规范增量在候选分支待发布。
+
+## 固定回归结果
+
+| 固定组 | 选择 | 通过 | 失败 | 未终态 |
+| --- | ---: | ---: | ---: | ---: |
+| `ace-source` | 1362 | 1359 | 3 | 0 |
+| `ace-av` | 2487 | 2463 | 24 | 0 |
+| `ace-a2x` | 673 | 673 | 0 | 0 |
+| `ace-rust-lowering` | 4 | 4 | 0 | 0 |
+| 合计 | 4526 | 4499 | 27 | 0 |
+
+排除 16 项沿用原配置。首轮全组 debug 准备 791.744 秒，执行墙钟 1988.699 秒，退出 1。AV 触达 1800.020 秒的组预算，有 429 项未终态。用归档和原选择精确补跑，保留首次工具参数和二进制 ID 选择错误的空跑记录。有效补跑先得到 400/432 终态，再将余项和准备失败分批复跑至完整覆盖。三项 SQLite 失败中两项在显式准备 provider 后通过。累计按测试 ID 去重，保留原组门禁和所有复验收据。第二次补跑有 29 项停在 `runtime-dev` 原生集合库准备检查。随后以原 `cargo t` 流程重新准备归档和原生库并定向复验，均已越过准备检查。
+
+- `ace-source` 3 项与 PLAN-175 主线历史收据首诊断一致。用例属 `plan116_bool_property`、`plan1216_wave4g`、`plan981_g2_hooks`。分别涉及布尔分支单次触发、`.to_int` 与 `Option` 类型、`Sweep2D` 端口准入。
+- AV 首轮 22 项均在历史主线收据找到同名同首诊断。收口后的 24 项中，19 项沿用这批失败，另有 API 生成文档漂移和 AV/C FFI 数量 21/20，均有 PLAN-175 基线对照。最后 3 项是 SQLite `__chkstk` 链接失败，以及 `wave9b_numerics_1278`、`wave9c_protocols_1279` 的生成 Rust `E0277`。后一对用例的 `List<f64>` 和 `List<i64>` 在集合运行时缺少元素实现。与基线核对，运行时选择及相关 trait 源块、原生 SQLite 实现和三项测试输入一致。本轮两仓基线未执行这三项的单独测试，不能把新出现的实际诊断计作已复现的基线失败。
+- `ace-rust-lowering` 首轮 4 项都打开了迁移前计算出的错误目录。`407efe3fc0` 修正 `CARGO_MANIFEST_DIR` 上溯层数，原输出断言和输入均保留。官方 `cargo t` 重准备 23.989 秒，发现 1.077 秒，测试进程 6.130 秒，总执行墙钟 8.142 秒，4/4，子事件绑定通过。
+- AutoUI guest 显式准备 376.669 秒，日常和构建两段测试分别 0.07 和 1.88 秒，两次执行墙钟合计 2.391 秒。宽事件单项测试 0.52 秒，墙钟 1.479 秒。后端模块显式准备 85.086 秒，新增 HTTP 2.27 秒、JSON/文件/环境 0.06 秒，完整文件测试 3.73 秒。
+
+官方 `cargo t ace-av` 重准备 46.872 秒，定向 `stdlib_list_946_native_end_pop` 通过，单例 0.603 秒，执行墙钟 18.820 秒。基于同一已校验归档，按原选择精确筛出 29 项原生准备失败和 1 项系统进程预算失败。29 项并行补测 26 通过、3 失败，执行墙钟 235.142 秒。单独的标准库语料用例通过，测试 1195.577 秒，执行墙钟 1206.931 秒。系统进程预算用例在本次复验通过。最后两份补跑为 `review-av-runtime-remaining-results/results.json` 和 `review-av-runtime-corpus-results/results.json`，均保留实际子事件绑定。
+
+## 可复跑材料
+
+`D:/autostack/plan-artifacts/plan-1327/` 下保留 `review-fixed-prepared/prepared.json`、`review-fixed-results/results.json`、`review-fixed-av-replay-complete/replay.json`、`review-fixed-av-replay-tail/replay.json`、原始日志与 `review-fixed-coverage.md`。`python -B assemble-fixed-coverage.py` 根据这些收据重新计数。目录中还保留应用的 `run-audit.py`、盖章候选 SHA-256 和 `audit-28-final/report.json`。
+
+在固定的 AutoLang 工作树中，首轮使用 `cargo t ace-source ace-av ace-a2x ace-rust-lowering --prepare-only --debug-tools --out <新准备目录>`，再以 `cargo t ace-source ace-av ace-a2x ace-rust-lowering --run-prepared <新准备目录>/prepared.json --out <新结果目录>` 执行。配置 SHA-256 为 `13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564`，使用 Windows debug，`NEXTEST_TEST_THREADS=12`。首轮收据与补跑输入绑定 `870f11e619`。验证 harness 修复时以 `407efe3fc0` 显式准备并单独运行 `ace-rust-lowering`。本轮未更改用例的时间上限、固定组选择或断言。
+
+## 裁决和交接
+
+AC-01 的固定组通过条件未满足。PLAN 保持 `executing`，保留分支、工作树和证据，合并与归档未执行。继续复审需要使要求的固定组门禁通过，并核对通过的冻结候选。
+
+历史审计中的 15 项源码诊断和 Minesweeper 首帧波动已记入 AutoOS PLAN-096（`74839c3`）。Launcher、Jade Edit、File Manager 的冷编译超时和生成 Rust 字节数已记入 AutoLang PLAN-1328（`a421d61ecf`）。

@@ -167,3 +167,7 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 ## 9. 待澄清事项
 
 - `sys.*`（`025-sys-monitor`）与 `auto.env`（`036-tetris`）在 `auto-ui` `av_backend` 是否已有部分托管实现或需同步开端接能力，T-03 开工前先只读核对 `auto-ui` 与 `ace-av-core`。
+
+### r2 固定回归复审
+
+2026-12-11 · `stage: review | plan_revision: 2 | outcome: blocked | status: executing`。本轮冻结 AutoLang `407efe3fc005467b5cc9326f6a680fc31be626b7` 和 AutoUI `4797803c1b1130dff9b2eead7dc62ff141fcd4fe`。四个固定组共选择 4,526 项，4,499 通过、27 失败、0 未终态。AC-01 阻断，T-04 保持打开。同步主线后的 28 应用候选待重建和复验，T-05 保持打开。[复审记录](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md)
