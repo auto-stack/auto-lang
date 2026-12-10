@@ -557,23 +557,16 @@ fn assemble_event_program_module_inner(
                 format!("incompatible Wave 2 event payload for `{}`", handler.msg),
             ));
         }
-        if params.len() > 6 && !packed {
-            return Err(reject(
-                "a2r.module.payload",
-                format!(
-                    "handler `{}` takes {} call words; the A2R call frames carry at most six",
-                    handler.msg,
-                    params.len()
-                ),
-            ));
-        }
+        let symbol = if packed {
+            format!("a2r.w2.call.{next_ordinal}.v1")
+        } else if params.len() > 6 {
+            format!("a2r.call.{next_ordinal}.frame.v1")
+        } else {
+            format!("a2r.call.{next_ordinal}.v1")
+        };
         entries.push(ModuleEntry {
             ordinal: next_ordinal,
-            symbol: if packed {
-                format!("a2r.w2.call.{next_ordinal}.v1")
-            } else {
-                format!("a2r.call.{next_ordinal}.v1")
-            },
+            symbol,
             def_id: handler.def_id.clone(),
             kind: ModuleEntryKind::Handler,
             msg: Some(handler.msg.clone()),
@@ -1174,6 +1167,22 @@ fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
                 let _ = other;
             }
         }
+    }
+    if entry.symbol.ends_with(".frame.v1") {
+        // An array frame preserves the per-word bit representation without
+        // requiring one host ABI function type for every wide signature.
+        let count = params.len();
+        let mut frame_bindings = vec![
+            format!("    if words.is_null() || count != {count} {{ return -1; }}"),
+            "    let words = unsafe { std::slice::from_raw_parts(words, count) };".into(),
+        ];
+        for (index, param) in params.iter().enumerate() {
+            let (_, ty) = param.split_once(": ").expect("typed handler carrier");
+            frame_bindings.push(format!("    let {param} = words[{index}] as {ty};"));
+        }
+        frame_bindings.append(&mut bindings);
+        bindings = frame_bindings;
+        params = vec!["words: *const i64".into(), "count: usize".into()];
     }
     let binding_text = if bindings.is_empty() {
         String::new()
