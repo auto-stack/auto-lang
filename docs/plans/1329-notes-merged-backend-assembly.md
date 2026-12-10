@@ -83,6 +83,7 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 - Web 后端的静态导入可位于类型声明之后，普通包绑定仍执行原有导入顺序规则。Web 预处理对旧换行字面量保留原内容。真实 HTTP 资源在生成 Rust 中引用宿主类型，同名自定义记录保留其类型，上传能力按值传递一次。两端共享生成组各 9 过，实际发射、编译与运行各 3 过，资源用例覆盖文件描述符与 HTTP 409 拒绝收据。完整上传和 Notes 产品构建仍待复跑。见 `{windows,linux}-backend-resources.log` 和 `{windows,linux}-runtime-resources.log`。
 - Notes `565cb09` 的 8 个同源后端模块在 Windows 和 Linux 均通过严格装配。双端各 345 份证明，逐模块发射字节数和证明数一致，见 `{windows,linux}-notes-module-resources.log`。Windows 整包随后进入独立 AutoWeb 混合模板状态判定，见 OS-062 的同源记录。
 - 候选 `d427d6e43c` 将未声明载荷依赖的处理器体保留条件下沉到共享剪枝入口。Windows 和 Linux 最小复现均通过，验证路线发现时从 `.draft_body = v` 推断 `FpEditDraft(str)`，已声明载荷及带注解的冷体继续剪枝。见 `{windows,linux}-ace-payload.log`。Windows Notes 完整 ACE 回归待消费该候选。
+- 新 SDK 产品检查发现旧 `9e45b3ee` 的 Iced 工作区 patch 和 PLAN-1325 数值适配均未进入该组合。本分支以 `afd0b9a2b9` 和 `d09e596c1c` 纳入两项，保留 HTTP 调用的原异步上下文。Windows 和 Linux 的 JSON 装配组在 `d5820fce09` 对应实现上各 4/4。两个实际发射物运行用例也各 2/2，保留借用 lookup 的所有权、对象/整数/Unicode 序列化、布尔公开 0/1、缺失/负索引的空值约定。Windows 用同版本 serde_json 的实际归档重新链接。日志 `windows-json-web-abi-checked.log`、`linux-json-web-abi.log`、`windows-json-runtime-linked.log` 和 `linux-json-runtime-checked.log`。
 
 ## 10. 待澄清事项
 
