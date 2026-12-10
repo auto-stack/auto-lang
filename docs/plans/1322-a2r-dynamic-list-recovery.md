@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1322
-status: execution_done
+status: executing
 plan_revision: 2
 feature_name: a2r-dynamic-list-recovery
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x]
-current_step: 2
+current_step: 1
 total_steps: 2
 ---
 
@@ -58,7 +58,7 @@ Rust、ACE/A2X、Windows 桌面。auto-lang 基于 PLAN-1321 的 `ec0572fcf5`，
 ## 8. 执行步骤
 
 - [x] T-01（work）在 `crates/a2x-rust/src/lower_coll.rs` 与 `coll.rs` 实现并验证 AC-01。
-- [x] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
+- [ ] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
 
 工作树为 `C:/Users/zhaop/.codex/worktrees/lang-1322/auto-lang`，分支 `plan-1322-dev`。同组 auto-ui、auto-down、auto-web 作为固定依赖。输出在 `D:/autostack/plan-artifacts/plan-1322`。
 
@@ -94,6 +94,12 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 
 - `stage: review` · 当前只完成定向与代码审查。`cargo t ace-a2x --select-only` 核对选中六个固定包和 Windows 排除条件。选择结果无执行项，完整组需等机器上正在运行的 AutoEdit 大型 Rust 模块构建释放。见 [复审记录](../reviews/1322-a2r-dynamic-list-recovery-review.md)。
 
+### 2026-12-10 完整固定组与复审裁决
+
+`stage: review` · `review_scope: final` · `outcome: needs_fix`。对 `plan-1322-dev@743883cc2d` 执行同一冻结源的 `ace-a2x`，**661 PASS、9 FAIL、15 SKIP**，Linux/WSL 与正式性能腿按原合同排除。Windows `--prepare-only` 墙钟 563.814s，等待其他构建 305.193s。`--run-prepared` 发现 20.780s，完整执行进程 107.493s，nextest 用例执行 87.256s，命令墙钟 129.246s，清理未分测。只有选择结果的尝试明确返回 `PREPARATION_REQUIRED`，已用正式准备/运行入口恢复。日志 `fixed-current-prep.log`、`fixed-current/results.json`。
+
+失败为 A2PY catalog 1 项（172/180）、Web Rust 源码边界 1 项（`a2r_std`）、PLAN-981 7 项（隐藏视图的 `ListNew` 进入标量计算）。工作树上 T-02 返回未完成，已有实窗、错误回滚、资源与别名证据随 §9 保留。未授予合并放行。A2PY 的同因修复已有 PLAN-1323 提交，另八项在独立的 1323 运行里也以一致首错出现。修复共享门后，以本计划实现在最终基面复验并重新提交审查。[复审记录](../reviews/1322-a2r-dynamic-list-recovery-review.md)
+
 ## 10. 待澄清事项
 
-当前无。HTTP 或列表转换之外的新缺口根据真实启动诊断记录。
+共享 A2X 失败需要生产路径修复或已审核的上游依赖。保持完整支持分母和关闭条件，等 `ace-a2x` 在最终代码和输入身份上全部绿后提交合并。
