@@ -1312,6 +1312,25 @@ impl WebEmitter {
                 let val_str = self.emit_expr_owned(value, ctx, target_ty.as_ref())?;
                 if target.path.is_empty() {
                     if let Some(g) = self.globals.get(&target.base.name) {
+                        // A literal self-increment needs one shared lock. A
+                        // guard used by the RHS would live through assignment.
+                        if let ExprKind::Binary { op: BinOp::Add, lhs, rhs } = &value.kind {
+                            if let (ExprKind::Var(source), ExprKind::IntLit(increment)) =
+                                (&lhs.kind, &rhs.kind)
+                            {
+                                if source.name == target.base.name
+                                    && matches!(
+                                        g.ty,
+                                        RType::I64 | RType::I32 | RType::U32 | RType::U64 | RType::I8 | RType::U8
+                                    )
+                                {
+                                    return Ok(vec![format!(
+                                        "*{}.lock().unwrap() += {};",
+                                        g.rust_ident, increment
+                                    )]);
+                                }
+                            }
+                        }
                         return Ok(vec![format!("*{}.lock().unwrap() = {};", g.rust_ident, val_str)]);
                     }
                     Ok(vec![format!("{} = {};", escape_rust_ident(&target.base.name), val_str)])
@@ -3204,6 +3223,24 @@ fn escape_rust_ident(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emits_global_literal_increment_with_one_lock() {
+        let source = r#"
+var nextid int = 4
+
+pub fn advance() {
+    nextid = nextid + 1
+}
+"#;
+        let emitted = emit_web_module(source, &WebLibOptions::default()).expect("emit increment");
+        assert!(
+            emitted.rust_code.contains("*NEXTID.lock().unwrap() += 1;"),
+            "{}",
+            emitted.rust_code
+        );
+        assert_eq!(emitted.rust_code.matches("NEXTID.lock()").count(), 1);
+    }
 
     #[test]
     fn emits_works_record_alias_and_stdlib_calls() {
