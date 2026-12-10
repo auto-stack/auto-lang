@@ -596,14 +596,33 @@ pub fn try_ensure_workspace_for(
     // The UI runtime has a distinct owner. An installed combined SDK is
     // accepted only with its managed ownership and file receipt; development
     // uses an explicit UI root or the sibling checkout, never a lang shadow.
-    let ui_dependencies = if needs_ui {
+    let (ui_dependencies, ui_patches) = if needs_ui {
         let auto_ui_runtime_rel = compute_auto_ui_runtime_rel_path(&auto_lang_rel, &ws_dir)?;
-        format!(
+        let dependencies = format!(
             "auto-ui-runtime = {{ path = \"{auto_ui_runtime_rel}\" }}\n\
              iced = {{ version = \"0.14\", features = [\"tokio\", \"advanced\"] }}\n"
-        )
+        );
+        // Cargo reads patches from the consumer workspace root, not from the
+        // dependency's workspace. Use the same resolved UI checkout for both.
+        let runtime_path = ws_dir.join(&auto_ui_runtime_rel);
+        let patch_root = runtime_path
+            .parent()
+            .ok_or("producer UI runtime 源路径无效")?
+            .join("patches");
+        let mut patches = String::new();
+        for name in ["iced_widget", "iced_wgpu"] {
+            let source = patch_root.join(name);
+            if source.join("Cargo.toml").is_file() {
+                if patches.is_empty() {
+                    patches.push_str("\n[patch.crates-io]\n");
+                }
+                let rel = toml::Value::String(compute_relative_path(&ws_dir, &source));
+                patches.push_str(&format!("{name} = {{ path = {rel} }}\n"));
+            }
+        }
+        (dependencies, patches)
     } else {
-        String::new()
+        (String::new(), String::new())
     };
     let auto_host_runtime_rel =
         auto_lang_rel.replace("crates/auto-lang", "crates/auto-host-runtime");
@@ -665,7 +684,7 @@ hyper = {{ version = "1", features = ["http1", "server"] }}
 hyper-util = {{ version = "0.1", features = ["tokio", "server-auto", "service", "http1"] }}
 serde = {{ version = "1", features = ["derive"] }}
 tower-http = {{ version = "0.5", features = ["cors"] }}
-{profile_block}"#
+{profile_block}{ui_patches}"#
     );
 
     // PLAN-910: never rewrite unchanged bytes — the manifest/config are part
@@ -1004,6 +1023,15 @@ mod plan842_tests {
                 manifest.contains("auto-ui-runtime = { path = "),
                 "{manifest}"
             );
+            let parsed: toml::Value = manifest.parse().unwrap();
+            let ui = PathBuf::from(std::env::var_os("AUTO_UI_SOURCE_ROOT").unwrap());
+            for name in ["iced_widget", "iced_wgpu"] {
+                let path = parsed["patch"]["crates-io"][name]["path"].as_str().unwrap();
+                assert_eq!(
+                    ws.join(path).canonicalize().unwrap(),
+                    ui.join("crates/patches").join(name).canonicalize().unwrap()
+                );
+            }
             return;
         }
         let tmp = tempfile::tempdir().unwrap();
@@ -1036,6 +1064,15 @@ mod plan842_tests {
             )
             .unwrap();
             fs::write(package.join("src/lib.rs"), "").unwrap();
+        }
+        for name in ["iced_widget", "iced_wgpu"] {
+            let patch = ui.join("crates/patches").join(name);
+            fs::create_dir_all(&patch).unwrap();
+            fs::write(
+                patch.join("Cargo.toml"),
+                format!("[package]\nname = \"{name}\"\nversion = \"0.14.0\"\n"),
+            )
+            .unwrap();
         }
         // A back member that references auto-web through the workspace.
         let back = ws.join("app-back");
