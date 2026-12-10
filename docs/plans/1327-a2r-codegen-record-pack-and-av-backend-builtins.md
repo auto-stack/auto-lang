@@ -95,6 +95,12 @@ total_steps: 5
 
 2026-12-10 · `stage: work | status: executing`。用户授权本聊天实施。执行分支 `codex/lang-1327-a2r-codegen`，工作树 `C:/Users/zhaop/.codex/worktrees/lang-1327/auto-lang`，基线 `b7e8fa5665`。开工时未发现其他 PLAN-1327 实施分支、工作树或在途聊天。AutoOS PLAN-096 仍为 `drafting`，AC-04 等待其落地。
 
+2026-12-10 · 进度记录。AutoUI 配套工作树 `C:/Users/zhaop/.codex/worktrees/lang-1327/auto-ui`，分支 `codex/ui-for-lang-1327`，基线 `4a6de6674979fc9f5c8cf259e94499d98577af6f`。AutoOS 合成基线 `1945bd6eb39ec9f660ea7be2990e4b33753d636b`，28 个 active repo 的 `pac.at` 齐全。独立 Reader PLAN-012 工作树也在改 `av_backend` 的文件响应边界，双方代码留在各自分支，合入前需按主干重放并复验。
+
+- T-01 原封阻断复查。既有 PLAN-1323 工具上，Chat、Database 和 AutoGet 越过前端，分别在 `back::repository` 源语法、`back::db` 未知模块 `auto`、`back/api.at` 源语法停住。Calendar 和 Jade Edit 越过原编译器诊断，分别在 `OpenEdit` 11 字和 `St_DraftSettleOf` 8 字传参处达到旧调用槽上限。此结果使用单独的诊断探针，正式候选和全量通过数待审计。另见材料 `phase1-plan1323-app-probe/probes.json`。
+- T-02 编译器实现 `55bb7060ef`。保留小载荷入口并使用受检记录布局为 seed 解码 JSON。两组产物显式准备后，`plan1074_event_module` 7 通过、4 个显式构建项排除，运行 0.239 秒；`plan1217_recursive_records` 3 通过，运行 2.525 秒；显式 `record_seed_and_pack_round_trip` 通过，DLL 构建、加载、调用及清理共 0.742 秒。首次 fixture 使用了包模式之外的 record 别名语法，修正后第二次显式构建暴露了 record 全局读绑定和写回所有权，修复后二进制往返断言通过。Windows 链接副产物已纳入测试路径清理。四个 app 的首帧仍待核对。
+- 材料目录 `D:/autostack/plan-artifacts/plan-1327/` 已登记，包含定向日志及固定源码和 gitlink 的审计入口 `run-audit.py`。
+
 ## 9. 待澄清事项
 
 - `sys.*`（`025-sys-monitor`）与 `auto.env`（`036-tetris`）在 `auto-ui` `av_backend` 是否已有部分托管实现或需同步开端接能力，T-03 开工前先只读核对 `auto-ui` 与 `ace-av-core`。
