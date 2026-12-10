@@ -1,7 +1,0 @@
-fn main() {
-    let output = "30,Alice\n25,Bob"
-    assert(output.contains("Alice"))
-    assert(output.contains("Bob"))
-    print("30,Alice")
-    print("25,Bob")
-}

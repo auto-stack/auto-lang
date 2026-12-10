@@ -1,6 +1,0 @@
-use auto.str: str
-
-fn main() {
-    let s1 str = "Hello"
-    print(s1)
-}

@@ -1,5 +1,0 @@
-// VM function declarations for system operations
-// These are implemented in Rust in crates/auto-lang/src/libs/sys.rs
-
-#[vm]
-fn getpid() int

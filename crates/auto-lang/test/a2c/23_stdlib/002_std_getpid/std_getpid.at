@@ -1,6 +1,0 @@
-use auto.sys: getpid
-
-fn main() {
-    let pid = getpid()
-    print("Pid is:", pid)
-}

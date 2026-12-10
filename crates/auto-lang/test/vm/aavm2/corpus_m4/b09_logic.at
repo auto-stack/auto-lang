@@ -1,7 +1,0 @@
-fn main() {
-    let a = true
-    let b = false
-    if a && b || !b {
-        print(1)
-    }
-}

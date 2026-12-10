@@ -1,7 +1,0 @@
-// CC bundled C++ library demo (simulated)
-
-fn main() {
-    print("Compiling src/hello.cpp -> hello_cpp")
-    print("C++ says: Hello from C++!")
-    assert(true)
-}

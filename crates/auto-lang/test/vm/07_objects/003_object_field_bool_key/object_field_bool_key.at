@@ -1,2 +1,0 @@
-var a = { true: 2, false: 4 }
-a.false

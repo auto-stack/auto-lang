@@ -240,7 +240,8 @@ fn p982b_config_face_registry_discipline() {
         AceConfigOutcome::HostFailure { .. }
     ));
 
-    // ---- 7. Engine names are explicit; the legacy name is never implicit.
+    // ---- 7. Engine names are explicit; the legacy name refuses with `ace.config/vm-retired`.
     assert_eq!(ConfigEngineChoice::AceAv.as_str(), "av");
-    assert_eq!(ConfigEngineChoice::LegacyVm.as_str(), "legacy-vm");
+    let legacy_err = auto_lang_core::ace_config::parse_config_engine("legacy-vm").unwrap_err();
+    assert!(legacy_err.contains("ace.config/vm-retired"), "{legacy_err}");
 }

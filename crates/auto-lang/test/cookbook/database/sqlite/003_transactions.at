@@ -1,9 +1,0 @@
-// SQLite transactions demo (simulated)
-
-fn main() {
-    print("INSERT cats Michi (Black), Nori (Orange)")
-    print("Transaction committed")
-    print("INSERT cat Bacon (Brown)")
-    print("Transaction rolled back")
-    assert(true)
-}

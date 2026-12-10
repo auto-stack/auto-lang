@@ -1,7 +1,0 @@
-fn main() {
-    let result = Ok("hello")
-    is result {
-        Ok(val) -> assert(val == "hello"),
-        Err(e) -> assert(false)
-    }
-}

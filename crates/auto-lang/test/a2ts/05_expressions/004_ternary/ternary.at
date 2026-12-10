@@ -1,5 +1,0 @@
-fn main() {
-    let x = 10
-    let result = x > 5
-    print(result)
-}

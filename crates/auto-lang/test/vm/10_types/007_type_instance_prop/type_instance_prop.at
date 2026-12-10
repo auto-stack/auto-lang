@@ -1,3 +1,0 @@
-type Point { x int }
-var a = Point { x: 42 }
-a.x

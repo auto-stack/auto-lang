@@ -1,6 +1,0 @@
-use.rs log::error
-
-fn main() {
-    #error("something went wrong")
-    assert(true)
-}

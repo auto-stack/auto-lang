@@ -1,3 +1,0 @@
-var obj = { items: [1, 2, 3] }
-obj.items[0] = 10
-obj.items[0]

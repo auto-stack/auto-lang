@@ -1,1 +1,0 @@
-(ext str (fn len (params) int (body 0)))

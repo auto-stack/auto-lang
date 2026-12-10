@@ -1,6 +1,0 @@
-fn main() {
-    var v = [99, 98, 97, 3, 2, 1, 0]
-    v.sort()
-    assert(v[0] == 0)
-    assert(v[6] == 99)
-}

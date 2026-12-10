@@ -1,9 +1,0 @@
-dep chrono
-use.rs chrono::{Utc, Duration}
-
-fn main() {
-    let now = Utc.now()
-    print(f"Current time: $now")
-    let future = now.checked_add_signed(Duration.days(30))
-    assert(true)
-}

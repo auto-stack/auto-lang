@@ -1,9 +1,0 @@
-dep regex
-use.rs regex::Regex
-
-fn main() {
-    let re = Regex.new("#\\w+").unwrap()
-    let text = "Love #rust and #programming!"
-    let matches = re.captures_iter(text)
-    assert(matches.len() == 2)
-}

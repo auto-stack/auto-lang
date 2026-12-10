@@ -1,3 +1,0 @@
-let arr [3]int = [100, 200, 300]
-let x = arr[1]
-x

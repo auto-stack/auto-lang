@@ -1,3 +1,0 @@
-let s1 = "first"
-let s2 = s1.move
-s2

@@ -1,7 +1,0 @@
-dep regex
-use.rs regex::Regex
-
-fn main() {
-    let re = Regex.new("\\d+")
-    let is_match = re.is_match("abc123")
-}

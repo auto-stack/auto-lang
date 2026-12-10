@@ -2,7 +2,7 @@ row_id	family	obligation	successor	phase	disposition	evidence_state	evidence_ref
 L-01	L	数值字面量int族	961	A	named-replacement	landed	docs/specs/ace-migration/m2-numbers.md:b776a27d841e0abe
 L-02	L	float/double字面量	961	A	named-replacement	landed	docs/specs/ace-migration/m2-numbers.md:b776a27d841e0abe
 L-03	L	byte/char/CStr字面量	961	A	named-replacement	landed	docs/specs/ace-migration/m2-numbers.md:b776a27d841e0abe
-L-04	L	i128/f32后缀(无此形守卫)	959	A	inherited	landed	docs/specs/ace-migration/m2-denominator.md:eb6b9afa1caeefee
+L-04	L	i128/f32后缀(无此形守卫)	959	A	inherited	landed	docs/specs/ace-migration/m2-denominator.md:74e924166831684f
 L-05	L	位运算/移位/符号扩展	961	A	inherited	landed	docs/specs/ace-migration/m2-numbers.md:b776a27d841e0abe
 L-06	L	.view/.mut/.move	962	A	named-replacement	landed	docs/specs/ace-migration/m2-aggregates.md:203f496d1020457e
 L-07	L	Hold	962	A	inherited	landed	docs/specs/ace-migration/m2-aggregates.md:203f496d1020457e
@@ -27,9 +27,9 @@ L-25	L	命名实参	963	A	named-replacement	landed	docs/specs/ace-migration/m2-g
 L-26	L	if/else/for/while/loop/jump/return	965	A	named-replacement	landed	docs/specs/ace-migration/m2-control-effects.md:aa4859b5add8f74f
 L-27	L	try/catch/finally	965	A	inherited	landed	docs/specs/ace-migration/m2-control-effects.md:aa4859b5add8f74f
 L-28	L	.?错误传播	965	A	inherited	landed	docs/specs/ace-migration/m2-control-effects.md:aa4859b5add8f74f
-L-29	L	async块/.await/.go	968	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:3ca57992d5efe8e6
+L-29	L	async块/.await/.go	968	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:52b44623049f8fa2
 L-30	L	yield	965	A	inherited	landed	docs/specs/ace-migration/m2-control-effects.md:aa4859b5add8f74f
-L-31	L	reply(ask/reply)	968	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:3ca57992d5efe8e6
+L-31	L	reply(ask/reply)	968	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:52b44623049f8fa2
 L-32	L	#if/#for/#is/#{}语句级	966	A	inherited	landed	docs/specs/ace-migration/m2-metaprogramming.md:5add4013b1c982ba
 L-33	L	#{}表达式级	966	A	named-replacement	landed	docs/specs/ace-migration/m2-metaprogramming.md:5add4013b1c982ba
 L-34	L	宏#name()	966	A	inherited	landed	docs/specs/ace-migration/m2-metaprogramming.md:5add4013b1c982ba
@@ -41,10 +41,10 @@ L-39	L	spec(trait声明)	963	A	inherited	landed	docs/specs/ace-migration/m2-gene
 L-40	L	ext/impl	963	A	inherited	landed	docs/specs/ace-migration/m2-generics.md:9e162e7a424a378c
 L-41	L	全局store let/var/const/shared/CVar	960	A	inherited	landed	docs/specs/ace-migration/m2-modules.md:59eb54512c513203
 L-42	L	泛型type/const参数/turbofish	963	A	inherited	landed	docs/specs/ace-migration/m2-generics.md:9e162e7a424a378c
-L-43	L	TaskDef/on=>事件	968	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:3ca57992d5efe8e6
+L-43	L	TaskDef/on=>事件	968	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:52b44623049f8fa2
 L-44	L	Node语句/表达式+OnEvents/SceneDecl	979/977/980	A	inherited	landed	docs/specs/ace-migration/m2-schema.md:1ab3508b3edcd351
-L-45	L	NavCall路由调用	980	B	inherited	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
-L-46	L	spread/set字面量/when-match/global(无此形守卫)	959	A	inherited	landed	docs/specs/ace-migration/m2-denominator.md:eb6b9afa1caeefee
+L-45	L	NavCall路由调用	980	B	inherited	landed	docs/specs/ace-migration/m2-autoui.md:44b27108779e1ed3
+L-46	L	spread/set字面量/when-match/global(无此形守卫)	959	A	inherited	landed	docs/specs/ace-migration/m2-denominator.md:74e924166831684f
 L-47	L	调用语义:动态调用/方法分派/管道	963	A	named-replacement	landed	docs/specs/ace-migration/m2-generics.md:9e162e7a424a378c
 L-48	L	索引/place赋值/复合赋值	962	A	named-replacement	landed	docs/specs/ace-migration/m2-aggregates.md:203f496d1020457e
 L-49	L	cast as / 转换 to	961	A	inherited	landed	docs/specs/ace-migration/m2-numbers.md:b776a27d841e0abe
@@ -66,13 +66,13 @@ S-15	S	storage域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.m
 S-16	S	net/http/sse/url域	948/974/983	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-network.md:2bb9b1975b369ec0
 S-17	S	sqlite域	975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:9c71d3d15809c996
 S-18	S	redis域	975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:9c71d3d15809c996
-S-19	S	task/async/sched(timer)域	947/968/973/974	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:3ca57992d5efe8e6
+S-19	S	task/async/sched(timer)域	947/968/973/974	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:52b44623049f8fa2
 S-20	S	media(image)域	980/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 S-21	S	terminal域	984/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 S-22	S	clipboard/dialog/dnd/i18n/frame宿主面	967/980	A	inherited	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 S-23	S	ui.at/widget/aura域	979/980	A	inherited	landed	docs/specs/ace-migration/m2-schema.md:1ab3508b3edcd351
 S-24	S	test.at/test_mod域	971	A	inherited	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-S-25	S	c面(stdio.c/stdlib.c装配)	982/987	B	named-replacement	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
+S-25	S	c面(stdio.c/stdlib.c装配)	982/987	B	named-replacement	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
 FFI-M2-01	FFI	公共use.c/use.rs绑定前门	967	A	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 FFI-M2-02	FFI	C importer(预处理/布局/callback)	967	A	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 FFI-M2-03	FFI	Rust API元数据→C兼容shim	967	A	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
@@ -99,8 +99,8 @@ A-07	AENTRY	#[test]/shim入口	971	AB	inherited	landed	docs/specs/ace-migration/
 A-08	AENTRY	仓内二进制(playground/auto-case)	969/971/987	AB	inherited	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 A-09	AENTRY	引擎选择分派	969/987	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
 A-10	AENTRY	pub use vm整包直连	967/980/983	AB	named-replacement	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
-A-11	AENTRY	AutoInterpreter	982	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
-A-12	AENTRY	a2r_std中立保留	959	B	inherited	landed	docs/specs/ace-migration/m2-denominator.md:eb6b9afa1caeefee
+A-11	AENTRY	AutoInterpreter	982	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
+A-12	AENTRY	a2r_std中立保留	959	B	inherited	landed	docs/specs/ace-migration/m2-denominator.md:74e924166831684f
 B-01	BENTRY	A2R Rust目标	969/980/982/983	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
 B-02	BENTRY	A2C C目标	982	AB	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:87caeba4bb5a53f1
 B-03	BENTRY	A2PY Python目标	977/1042	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
@@ -110,54 +110,54 @@ B-06	BENTRY	SCENE目标	977	AB	user-deferred	pending
 B-07	BENTRY	其余相邻目标	977	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
 B-08	BENTRY	r2a反向	977	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
 B-09	BENTRY	s2s同构	977	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
-B-10	BENTRY	escape未接线(退役候选)	987	B	internal-retire	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
+B-10	BENTRY	escape未接线(退役候选)	987	B	internal-retire	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
 B-11	BENTRY	相邻发射器	972-975/987	AB	inherited	landed	docs/specs/ace-migration/m2-stdlib-core.md:55d4e94104568fe6
-C-01	C	auto-ui vm/Iced	980/NATIVE	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
-C-02	C	vue双档	980/WEB+RUST	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
-C-03	C	tauri	980/TAURI	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
-C-04	C	rust静态	980/RUST	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
+C-01	C	auto-ui vm/Iced	980/NATIVE	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:44b27108779e1ed3
+C-02	C	vue双档	980/WEB+RUST	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:44b27108779e1ed3
+C-03	C	tauri	980/TAURI	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:44b27108779e1ed3
+C-04	C	rust静态	980/RUST	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:44b27108779e1ed3
 C-05	C	jet/ark	980/JET/ARK	B	product-B	pending	
 C-06	C	vscode模式	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 C-07	C	VM内部直连面	967/980	AB	product-B	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
-C-08	C	冻结SDK	981/987	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
-C-09	C	aura	980/DIALECT	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:309da91f9d442bc3
+C-08	C	冻结SDK	981/987	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
+C-09	C	aura	980/DIALECT	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:44b27108779e1ed3
 C-10	C	auto-ui测试	985/980	B	product-B	landed	docs/specs/ace-migration/m2-three-backend-parity.md:94ec964eaeb3792e
-C-11	C	auto-ui安装	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-D-01	D	new/init/build/gen命令族	982/CONFIG	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
-D-02	D	ui/bp/wizard/add命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
-D-03	D	fetch/deps/device/export/info命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
-D-04	D	run/service命令	982/EXEC	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
+C-11	C	auto-ui安装	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
+D-01	D	new/init/build/gen命令族	982/CONFIG	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
+D-02	D	ui/bp/wizard/add命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
+D-03	D	fetch/deps/device/export/info命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
+D-04	D	run/service命令	982/EXEC	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
 D-05	D	test/test:ui命令	982/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-D-06	D	watch命令	982/DEVSDK	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
+D-06	D	watch命令	982/DEVSDK	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
 D-07	D	old-repl/serve/req/mcp命令	970/971/967	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-D-08	D	trans/c/rust/python等转译命令	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
+D-08	D	trans/c/rust/python等转译命令	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
 D-09	D	debug/cffi/stdlib/docs等命令	971/967/973/975	B	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-E-01	E	auto-web端口/嵌入面	983/PORT	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-E-02	E	AV服务线程模型	983/AVSERVICE	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-E-03	E	生成Rust轨	983/GENERATED	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-E-04	E	四仓TCP闭环	983/CONSUMERS	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-E-05	E	serve/dispatch/parked owner	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-E-06	E	api_gen嵌入消费	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
-F-01	F	OS host/desktop	OS064/HOST	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+E-01	E	auto-web端口/嵌入面	983/PORT	B	product-B	landed	docs/specs/ace-migration/m2-web.md:4d00af6b065051ca
+E-02	E	AV服务线程模型	983/AVSERVICE	B	product-B	landed	docs/specs/ace-migration/m2-web.md:4d00af6b065051ca
+E-03	E	生成Rust轨	983/GENERATED	B	product-B	landed	docs/specs/ace-migration/m2-web.md:4d00af6b065051ca
+E-04	E	四仓TCP闭环	983/CONSUMERS	B	product-B	landed	docs/specs/ace-migration/m2-web.md:4d00af6b065051ca
+E-05	E	serve/dispatch/parked owner	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:4d00af6b065051ca
+E-06	E	api_gen嵌入消费	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:4d00af6b065051ca
+F-01	F	OS host/desktop	OS064/HOST	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
 F-02	F	OS Apps载体	OS064	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-03	F	jade-garden	OS064/983	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-04	F	auto-musk	OS064/A02	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-05	F	auto-edit	984/EDIT	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
-F-06	F	auto-gen	982/TEMPLATE	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:aa30b6f0ad74780c
+F-06	F	auto-gen	982/TEMPLATE	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:2339be18b7fea0ac
 F-07	F	auto-vscode	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-10	F	book harness(11 .at含#[test])	984/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:8fad3e0237058b7a
-F-12	F	安装脚本	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:054ac0e97aa293c2
+F-12	F	安装脚本	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
 F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-14	F	20个auto-*应用仓+config	OS064/984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
-F-15	F	零引擎引用账(守卫)	959	B	inherited	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
-K-01	K	man-install.py	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-K-02	K	autographics冻结SDK×2	981/987	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
-K-03	K	notes vendor副本	OS064	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:9023a03ca21b4534
-K-04	K	web-install.py	983/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-K-05	K	musk install.sh	OS064	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-K-06	K	C:/Users/zhaop/.auto现存安装	986/987	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-K-07	K	本机引擎二进制	OS064/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
-K-08	K	启动/脚本硬编码	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:25e1fd2d2b645401
+F-15	F	零引擎引用账(守卫)	959	B	inherited	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
+K-01	K	man-install.py	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
+K-02	K	autographics冻结SDK×2	981/987	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
+K-03	K	notes vendor副本	OS064	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
+K-04	K	web-install.py	983/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
+K-05	K	musk install.sh	OS064	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
+K-06	K	C:/Users/zhaop/.auto现存安装	986/987	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
+K-07	K	本机引擎二进制	OS064/986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
+K-08	K	启动/脚本硬编码	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6

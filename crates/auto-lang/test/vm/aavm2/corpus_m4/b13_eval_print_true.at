@@ -1,6 +1,0 @@
-// recycled from 99_bootstrap/040_eval_fn_call
-// Plan 525 W1:裸 bool print 断言恢复(P474 过渡形态收口)——VBool 载体
-// 落地后 print(true) 两侧形态对齐 true/false(宿主 native.rs tag==3 臂)。
-fn main() {
-    print(true)
-}

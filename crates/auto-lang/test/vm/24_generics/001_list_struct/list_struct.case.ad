@@ -1,5 +1,0 @@
-# Canonical VM case
-
-[legacy.24_generics.001_list_struct](../../../cases/language/15_generics/spec-methods.case.ad)
-
-The language migration map resolves this path to the case and its original VM check.

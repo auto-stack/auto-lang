@@ -1,15 +1,15 @@
 row_id	kind	key	value	unit	note
 profile.identity.a-receipt	identity	a-receipt	docs/specs/ace-migration/m2-certification.md:045340642830E6B0	path:sha16	PLAN-985 T-A05 正式 M2A-08 收据（delivery 95c7fbad8）；G-AAC 开工门
-profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:FF5D4EA565C630B7	path:sha16	AAC 主体/需求审计设计（1047 阶段重绑）
+profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:02CB9DB639A36646	path:sha16	AAC 主体/需求审计设计（1047 阶段重绑）
 profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-roadmap.md:63CDD3D65C5CBA2F	path:sha16	AAC 落地与独立验收路线（1047 阶段重绑）
-profile.identity.source-mod	identity	source-mod	experimental/ace/crates/core/src/source/mod.rs:9FE6539888B6950E	path:sha16	前端源码身份（1055 接 PLAN-105）
-profile.identity.source-hir	identity	source-hir	experimental/ace/crates/core/src/hir.rs:94660140BF9346CD	path:sha16	受检 HIR 源码身份（1047 阶段重绑）
-profile.identity.mir	identity	mir	experimental/ace/crates/av-core/src/mir.rs:0DA8B530BA8F5D92	path:sha16	共享 Typed MIR 源码身份（1055，含 1090 与 PLAN-105）
-profile.identity.source-query	identity	source-query	experimental/ace/crates/source-query/src/lib.rs:FB71ABCC2DF0EFB3	path:sha16	语义事实/查询源码身份（1047 阶段重绑）
-profile.identity.grammar	identity	grammar	experimental/ace/grammars/auto-source.at:C1799115D850B116	path:sha16	共享语法单文件规则源（1055，含 1090 与 PLAN-105）
+profile.identity.source-mod	identity	source-mod	crates/core/src/source/mod.rs:EF5D4B378C268783	path:sha16	前端源码身份（1055 接 PLAN-105）
+profile.identity.source-hir	identity	source-hir	crates/core/src/hir.rs:5E3F102AA3EBCDC3	path:sha16	受检 HIR 源码身份（1047 阶段重绑）
+profile.identity.mir	identity	mir	crates/av-core/src/mir.rs:5FAE7EA04E6A5C58	path:sha16	共享 Typed MIR 源码身份（1055，含 1090 与 PLAN-105）
+profile.identity.source-query	identity	source-query	crates/source-query/src/lib.rs:3AF0D034603E848A	path:sha16	语义事实/查询源码身份（1047 阶段重绑）
+profile.identity.grammar	identity	grammar	grammars/auto-source.at:52C82B2FCD4ECE76	path:sha16	共享语法单文件规则源（1055，含 1090 与 PLAN-105）
 profile.identity.spec-ac-project	identity	spec-ac-project	docs/specs/auto-ac/project.md:F3D7772555F7239D	path:sha16	AC 项目 Spec（1047 阶段重绑）
 profile.identity.spec-hir-stage	identity	spec-hir-stage	docs/specs/auto-hir/stage-contract.md:B46561B267826F0E	path:sha16	HIR 阶段合同 Spec（1055）
-profile.identity.spec-abi	identity	spec-abi	docs/specs/auto-abi/project.md:8B75935B41FA1882	path:sha16	AutoABI 候选 profile Spec（1047 阶段重绑）
+profile.identity.spec-abi	identity	spec-abi	docs/specs/auto-abi/project.md:6DFBDFB4402A325A	path:sha16	AutoABI 候选 profile Spec（1047 阶段重绑）
 profile.host	profile	host	windows-x64	axis	首版独立 AAC 基线 host（x86_64-pc-windows-msvc）
 profile.target	profile	target	windows-x64	axis	首版 target 与 host 同轴；host≠target 场景属后续扩面
 profile.abi	profile	abi	autoabi-windows-x64	profile	AutoABI 候选 profile（candidate 状态，非生产 ABI 冻结）

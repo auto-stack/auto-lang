@@ -1,8 +1,0 @@
-fn calculate() ?float {
-    let pi = 3.14159
-    pi
-}
-
-fn main() {
-    let result = calculate()
-}

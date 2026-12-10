@@ -1,8 +1,0 @@
-dep unicode_segmentation
-use.rs unicode_segmentation::UnicodeSegmentation
-
-fn main() {
-    let text = "hello world"
-    let count = text.len()
-    assert(count == 11)
-}

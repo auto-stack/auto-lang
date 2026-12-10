@@ -1,8 +1,0 @@
-fn main() {
-    // Simplified test: use a regular list to simulate heapless buffer
-    var buf = List.new()
-    buf.push(1)
-    buf.push(2)
-    buf.push(3)
-    assert(buf.len() == 3)
-}

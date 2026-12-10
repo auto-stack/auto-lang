@@ -1,5 +1,0 @@
-use.rs std::time::Duration
-fn main() {
-    let d = Duration.from_secs(5)
-    print("ok")
-}

@@ -1,5 +1,0 @@
-# Canonical VM case
-
-[legacy.28_enum_methods.005_generic_enum_method](../../../cases/language/15_generics/spec-methods.case.ad)
-
-The language migration map resolves this path to the case and its original VM check.

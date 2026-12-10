@@ -1,9 +1,0 @@
-fn fetch_data() ~int {
-    let result = 42.wait
-    return result
-}
-
-fn main() {
-    let data = fetch_data()
-    print(data)
-}

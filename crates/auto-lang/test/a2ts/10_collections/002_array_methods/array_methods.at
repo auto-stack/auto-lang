@@ -1,5 +1,0 @@
-fn main() {
-    let arr = [10, 20, 30]
-    var len = arr.len()
-    print(len)
-}

@@ -1,9 +1,0 @@
-dep num
-use.rs num::Complex
-
-fn main() {
-    let z = Complex.new(3.0, 4.0)
-    let r = z.norm()
-    let theta = z.arg()
-    assert(r == 5.0)
-}

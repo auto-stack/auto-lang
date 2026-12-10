@@ -5,7 +5,7 @@ pub use auto_lang_core::{
     pac_declares_dep, pac_dep_version_violation, pac_workspace_member_dir, parse,
     parse_preserve_error, resolve_module_path, script_args, set_error_limit,
     set_external_back_root, set_script_args, set_ui_host_install_hook, store_name_snake,
-    strip_line_block_comments, take_use_diags, use_diag, vm_thread_stack_size, STORE_EXTRA_FILES,
+    strip_line_block_comments, take_use_diags, use_diag, compiler_thread_stack_size, STORE_EXTRA_FILES,
 };
 
 // Plan 565 P0: counting global allocator for memory attribution — installed

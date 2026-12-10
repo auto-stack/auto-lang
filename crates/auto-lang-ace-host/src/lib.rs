@@ -64,6 +64,13 @@ pub use ace_session_host as session_bridge;
 
 pub const ENGINE_ID: &str = "av";
 
+/// Parse Auto source via the ACE front-end parser and return a debug summary.
+pub fn parse_source_ast_debug(code: &str) -> Result<String, String> {
+    ace_core::source::parser::parse_program(code)
+        .map(|program| format!("{program:#?}"))
+        .map_err(|diag| format!("{}: {} ({})", diag.stage.as_str(), diag.message, diag.code))
+}
+
 // ---------------------------------------------------------------------------
 // Host-owned provider registry
 // ---------------------------------------------------------------------------

@@ -1,9 +1,0 @@
-use auto.io: File
-
-
-fn main() {
-    let file = File.open(c"Cargo.toml")
-    let s = file.read_text()
-    print(s)
-    file.close()
-}

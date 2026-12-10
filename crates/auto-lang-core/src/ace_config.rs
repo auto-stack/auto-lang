@@ -54,14 +54,8 @@ pub const CONFIG_RECEIPT_SCHEMA: &str = "auto.config/eval/1";
 pub const CONFIG_ENGINE_ID: &str = "av";
 
 /// How a configuration evaluation may be served.
-///
-/// `LegacyVm` is the pre-migration engine (`eval_config_with_vm`); it stays an
-/// **explicit** choice while the product migrates and is never selected as a
-/// retry of a failed `AceAv` request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigEngineChoice {
-    /// The legacy VM configuration engine (explicit migration-period choice).
-    LegacyVm,
     /// The ACE AV configuration-document evaluation.
     AceAv,
 }
@@ -70,20 +64,21 @@ impl ConfigEngineChoice {
     /// Canonical public name accepted by name-driven hosts.
     pub fn as_str(&self) -> &'static str {
         match self {
-            ConfigEngineChoice::LegacyVm => "legacy-vm",
             ConfigEngineChoice::AceAv => "av",
         }
     }
 }
 
-/// Parse an explicit configuration engine name. Unknown names are a named
-/// refusal; no name selects the legacy engine implicitly.
+/// Parse an explicit configuration engine name. Legacy and unknown names are
+/// refused by name.
 pub fn parse_config_engine(name: &str) -> Result<ConfigEngineChoice, String> {
     match name {
         "av" | "ace-av" | "ace" => Ok(ConfigEngineChoice::AceAv),
-        "legacy" | "legacy-vm" | "vm" => Ok(ConfigEngineChoice::LegacyVm),
+        "legacy" | "legacy-vm" | "vm" => Err(
+            "ace.config/vm-retired: legacy AutoVM config engine is retired; use `av`".to_string(),
+        ),
         other => Err(format!(
-            "unknown configuration engine `{other}`: the accepted names are [av, legacy-vm]"
+            "unknown configuration engine `{other}`: the accepted names are [av]"
         )),
     }
 }
@@ -1186,11 +1181,8 @@ mod tests {
     fn p982b_engine_names_are_explicit() {
         assert_eq!(parse_config_engine("av"), Ok(ConfigEngineChoice::AceAv));
         assert_eq!(parse_config_engine("ace-av"), Ok(ConfigEngineChoice::AceAv));
-        assert_eq!(
-            parse_config_engine("legacy-vm"),
-            Ok(ConfigEngineChoice::LegacyVm)
-        );
-        assert_eq!(ConfigEngineChoice::LegacyVm.as_str(), "legacy-vm");
+        let legacy_err = parse_config_engine("legacy-vm").unwrap_err();
+        assert!(legacy_err.contains("ace.config/vm-retired"), "{legacy_err}");
         assert_eq!(ConfigEngineChoice::AceAv.as_str(), "av");
         // Unknown names refuse; there is no implicit engine.
         assert!(parse_config_engine("autovm").is_err());

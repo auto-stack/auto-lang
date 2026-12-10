@@ -1,4 +1,0 @@
-var list = List.new(1, 2, 3, 4, 5)
-var len = list.len()
-list.drop()
-len

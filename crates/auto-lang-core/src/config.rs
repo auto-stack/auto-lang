@@ -100,7 +100,6 @@ impl AutoConfig {
 
     /// Parse a configuration document with an **explicit** engine choice.
     ///
-    /// `LegacyVm` is retired in PLAN-1317 (`ace.config/vm-retired`);
     /// `AceAv` evaluates through the installed ACE executor.
     pub fn from_code_with_engine(
         code: impl Into<String>,
@@ -109,10 +108,6 @@ impl AutoConfig {
     ) -> AutoResult<Self> {
         let code = code.into();
         match engine {
-            ConfigEngineChoice::LegacyVm => Err(crate::error::AutoError::Msg(
-                "ace.config/vm-retired: legacy AutoVM config engine retired by PLAN-1317"
-                    .to_string(),
-            )),
             ConfigEngineChoice::AceAv => Self::from_code_ace(code, args, "<config>"),
         }
     }
@@ -124,10 +119,6 @@ impl AutoConfig {
         engine: ConfigEngineChoice,
     ) -> AutoResult<Self> {
         match engine {
-            ConfigEngineChoice::LegacyVm => Err(crate::error::AutoError::Msg(
-                "ace.config/vm-retired: legacy AutoVM config engine retired by PLAN-1317"
-                    .to_string(),
-            )),
             ConfigEngineChoice::AceAv => {
                 let code = std::fs::read_to_string(path).map_err(|e| {
                     format!("Failed to read config file {}: {}", path.display(), e)

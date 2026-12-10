@@ -1,2 +1,0 @@
-let args = Process.args()
-print(args)

@@ -1,2 +1,0 @@
-var name = "auto"
-f"hello $name, now!"

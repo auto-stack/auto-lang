@@ -1,9 +1,0 @@
-use.rs std::fs::File
-use.rs std::process::Command
-use.rs std::process::Stdio
-
-fn main() {
-    let result = Command.new("echo").arg("test output").output()
-    let stdout = result.stdout
-    assert(stdout.len() > 0)
-}

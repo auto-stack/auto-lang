@@ -1,6 +1,0 @@
-use.rs std::thread
-
-fn main() {
-    let cores = thread.available_parallelism()
-    assert(cores >= 1)
-}

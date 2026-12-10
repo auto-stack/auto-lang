@@ -1,8 +1,0 @@
-use.rs std::error::Error
-
-fn main() ! {
-    let msg = "hello"
-    let result = Ok(msg.to_string())
-    let val = result.?
-    assert(val == "hello")
-}

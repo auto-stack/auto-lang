@@ -1,8 +1,0 @@
-use.c <math.h>
-
-fn.c sqrt(x double) double
-
-fn main() {
-    let x = 4.0d
-    let y double = sqrt(x)
-}

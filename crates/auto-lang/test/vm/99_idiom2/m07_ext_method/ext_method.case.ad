@@ -1,5 +1,0 @@
-# Canonical VM case
-
-[legacy.99_idiom2.m07_ext_method](../../../cases/language/15_generics/spec-methods.case.ad)
-
-The language migration map resolves this path to the case and its original VM check.

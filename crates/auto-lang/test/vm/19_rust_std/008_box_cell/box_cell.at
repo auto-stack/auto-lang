@@ -1,8 +1,0 @@
-use.rs std::boxed::Box
-use.rs std::cell::RefCell
-fn main() {
-    let b = Box.new(42)
-    print(b)
-    let cell = RefCell.new(0)
-    print(cell)
-}

@@ -1,7 +1,0 @@
-// Position tracking for source code locations
-
-type Pos {
-    line int   // 1-based line number
-    at int     // 0-based column offset
-    total int  // 0-based byte offset from start of source
-}

@@ -1,9 +1,0 @@
-fn main() {
-    // Simplified: test CSV string construction
-    let output = "name,age\nAlice,30\nBob,25"
-    assert(output.contains("Alice"))
-    assert(output.contains("Bob"))
-    print("name,age")
-    print("Alice,30")
-    print("Bob,25")
-}

@@ -1,8 +1,0 @@
-dep chrono
-use.rs chrono::{Utc, Local}
-
-fn main() {
-    let utc_time = Utc.now()
-    let local_time = Local.now()
-    assert(true)
-}

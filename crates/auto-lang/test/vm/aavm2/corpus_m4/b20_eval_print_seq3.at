@@ -1,3 +1,0 @@
-// recycled from 99_bootstrap/047_eval_multi_fn
-print(10)
-print(20)

@@ -1,3 +1,0 @@
-let a = true
-let b = false
-a || b && a

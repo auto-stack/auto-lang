@@ -586,7 +586,6 @@ pub use gc::GarbageCollector;
 pub use fingerprint::{Fingerprint, CompilationTarget, TranspilationLang};
 pub use aie_bridge::{AieBridge, HashUtils};
 pub use automan::AutoManCache;
-pub use trans::{CTranspilationCache, RustTranspilationCache, BytecodeCache};
 
 // Public modules
 pub mod storage;
@@ -594,7 +593,6 @@ pub mod gc;
 pub mod fingerprint;
 pub mod aie_bridge;
 pub mod automan;
-pub mod trans;
 
 #[cfg(test)]
 mod tests {

@@ -284,7 +284,7 @@ fn front_end(source: String, caps: Vec<String>) -> Compiled {
 fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
     let source = source.to_string();
     let spawned = std::thread::Builder::new()
-        .stack_size(auto_lang_core::vm_thread_stack_size())
+        .stack_size(auto_lang_core::compiler_thread_stack_size())
         .spawn(move || front_end(source, lane_capabilities()));
     // An executor infrastructure failure, not an authorization refusal: the
     // same code is a `HostFailure` everywhere else in this crate.

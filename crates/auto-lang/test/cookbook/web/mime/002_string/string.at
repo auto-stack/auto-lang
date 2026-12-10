@@ -1,9 +1,0 @@
-dep mime
-use.rs mime::Mime
-
-fn main() {
-    let mime = "text/html".parse().unwrap()
-    print(f"MIME: ${mime}")
-    let is_text = mime.type_() == mime.TEXT
-    assert(is_text == true)
-}

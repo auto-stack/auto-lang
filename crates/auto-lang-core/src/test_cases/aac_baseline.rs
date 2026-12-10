@@ -413,7 +413,7 @@ fn validate_profile(text: &str, root: &Path) -> Result<AdmissionReport, String> 
                         value,
                         root,
                         &row_id,
-                        &["docs/specs/", "docs/design/", "experimental/"],
+                        &["docs/specs/", "docs/design/", "crates/", "grammars/", "experimental/"],
                     )?;
                 }
                 report.identity_rows += 1;

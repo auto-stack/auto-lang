@@ -1,9 +1,0 @@
-dep syslog
-dep log
-use.rs syslog::BasicLogger
-use.rs syslog::Facility
-
-fn main() {
-    print("syslog configured")
-    assert(true)
-}

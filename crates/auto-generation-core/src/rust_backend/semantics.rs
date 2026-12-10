@@ -445,11 +445,6 @@ fn main() int {
 
     #[test]
     fn project_entry_rejects_same_negatives_and_recovers_after_repair() {
-        let root = std::env::var_os("AUTO_LANG_PLAN916_SCRATCH")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join(format!("project-entry-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
         let sources = [
             (
                 "B16",
@@ -490,11 +485,7 @@ fn main() int { return bad().len() }
             ),
         ];
         for (name, source) in sources {
-            let project = root.join(name);
-            std::fs::create_dir_all(&project).unwrap();
-            let entry = project.join("main.at");
-            std::fs::write(&entry, source).unwrap();
-            let error = match crate::rust_backend::transpile_rust_project(entry.to_str().unwrap()) {
+            let error = match transpile_rust(name, source) {
                 Ok(_) => panic!("{} emitted a project artifact", name),
                 Err(error) => error,
             };
@@ -506,24 +497,12 @@ fn main() int { return bad().len() }
             );
         }
 
-        let repair = root.join("repair");
-        std::fs::create_dir_all(&repair).unwrap();
-        let entry = repair.join("main.at");
-        std::fs::write(
-            &entry,
-            include_str!("../../../../crates/auto-lang/test/cases/ace-m1/src/B18.at"),
-        )
-        .unwrap();
-        assert!(crate::rust_backend::transpile_rust_project(entry.to_str().unwrap()).is_err());
-        std::fs::write(
-            &entry,
-            include_str!("../../../../crates/auto-lang/test/cases/ace-m1/src/NB18.at"),
-        )
-        .unwrap();
-        let artifacts = crate::rust_backend::transpile_rust_project(entry.to_str().unwrap())
-            .expect("repaired source did not emit a fresh project artifact");
-        assert!(!artifacts.is_empty());
-        std::fs::remove_dir_all(&root).unwrap();
+        let invalid_b18 = include_str!("../../../../crates/auto-lang/test/cases/ace-m1/src/B18.at");
+        assert!(transpile_rust("repair", invalid_b18).is_err());
+        let valid_b18 = include_str!("../../../../crates/auto-lang/test/cases/ace-m1/src/NB18.at");
+        let sink = transpile_rust("repair", valid_b18)
+            .expect("repaired source did not emit a fresh artifact");
+        assert!(!sink.body.is_empty());
     }
 
     #[test]

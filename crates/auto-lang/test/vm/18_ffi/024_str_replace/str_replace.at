@@ -1,1 +1,0 @@
-Str.replace("hello world", "world", "auto")

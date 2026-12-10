@@ -414,25 +414,298 @@ fn main() {
     /// parse→emit→re-parse 幂等。发射器覆盖面的实弹靶场。
     #[test]
     fn test_s2s_py_suite_corpus_roundtrip() {
-        let corpus = [
-            "test/parity/libs/python/py_math/tests/auto/math.as",
-            "test/parity/libs/python/py_torch_infer/tests/auto/infer.as",
-            "test/parity/libs/python/py_torch_train/tests/auto/train.as",
-            "test/parity/libs/python/py_numpy/tests/auto/numpy.as",
-            "test/parity/libs/python/py_torch/tests/auto/torch.as",
+        let corpus: &[(&str, &str)] = &[
+            (
+                "math.as",
+                r##"// py_math Auto test — TAP output format (Plan 369 Python parity).
+use.py math: ceil, floor, factorial, trunc, isqrt, sqrt, pow, log2, log10, isfinite, isinf, isnan, sin, cos, gcd, lcm, pi, e
+
+fn tap_ok(n int, name str) {
+    print("ok " + n.to(str) + " - " + name)
+}
+
+fn tap_not_ok(n int, name str, diag str) {
+    print("not ok " + n.to(str) + " - " + name + " # " + diag)
+}
+
+fn main() {
+    if ceil(3.2) == 4 { tap_ok(1, "test_ceil") } else { tap_not_ok(1, "test_ceil", "got " + ceil(3.2).to(str)) }
+    if floor(3.8) == 3 { tap_ok(2, "test_floor") } else { tap_not_ok(2, "test_floor", "got " + floor(3.8).to(str)) }
+    if factorial(5) == 120 { tap_ok(3, "test_factorial") } else { tap_not_ok(3, "test_factorial", "got " + factorial(5).to(str)) }
+    if trunc(3.7) == 3 { tap_ok(4, "test_trunc") } else { tap_not_ok(4, "test_trunc", "got " + trunc(3.7).to(str)) }
+    if isqrt(17) == 4 { tap_ok(5, "test_isqrt") } else { tap_not_ok(5, "test_isqrt", "got " + isqrt(17).to(str)) }
+    if sqrt(16).to(int) == 4 { tap_ok(6, "test_sqrt_int") } else { tap_not_ok(6, "test_sqrt_int", "got " + sqrt(16).to(str)) }
+    if pow(2, 10).to(int) == 1024 { tap_ok(7, "test_pow_int") } else { tap_not_ok(7, "test_pow_int", "got " + pow(2, 10).to(str)) }
+    if log2(8).to(int) == 3 { tap_ok(8, "test_log2") } else { tap_not_ok(8, "test_log2", "got " + log2(8).to(str)) }
+    if log10(1000).to(int) == 3 { tap_ok(9, "test_log10") } else { tap_not_ok(9, "test_log10", "got " + log10(1000).to(str)) }
+    if isfinite(5) == 1 { tap_ok(10, "test_isfinite") } else { tap_not_ok(10, "test_isfinite", "got " + isfinite(5).to(str)) }
+    if isinf(5) == 0 { tap_ok(11, "test_isinf") } else { tap_not_ok(11, "test_isinf", "got " + isinf(5).to(str)) }
+    if isnan(5) == 0 { tap_ok(12, "test_isnan") } else { tap_not_ok(12, "test_isnan", "got " + isnan(5).to(str)) }
+    if sin(0).to(int) == 0 { tap_ok(13, "test_sin_zero") } else { tap_not_ok(13, "test_sin_zero", "got " + sin(0).to(str)) }
+    if cos(0).to(int) == 1 { tap_ok(14, "test_cos_zero") } else { tap_not_ok(14, "test_cos_zero", "got " + cos(0).to(str)) }
+    if gcd(12, 8) == 4 { tap_ok(15, "test_gcd_two_arg") } else { tap_not_ok(15, "test_gcd_two_arg", "got " + gcd(12, 8).to(str)) }
+    if gcd(48, 36) == 12 { tap_ok(16, "test_gcd_larger") } else { tap_not_ok(16, "test_gcd_larger", "got " + gcd(48, 36).to(str)) }
+    if lcm(4, 6) == 12 { tap_ok(17, "test_lcm_two_arg") } else { tap_not_ok(17, "test_lcm_two_arg", "got " + lcm(4, 6).to(str)) }
+    if lcm(3, 4) == 12 { tap_ok(18, "test_lcm_coprime") } else { tap_not_ok(18, "test_lcm_coprime", "got " + lcm(3, 4).to(str)) }
+    var ps = pi.to(str)
+    if ps == "3.141592653589793" { tap_ok(19, "test_pi_constant") } else { tap_not_ok(19, "test_pi_constant", "got " + ps) }
+    var es = e.to(str)
+    if es == "2.718281828459045" { tap_ok(20, "test_e_constant") } else { tap_not_ok(20, "test_e_constant", "got " + es) }
+}
+"##,
+            ),
+            (
+                "infer.as",
+                r##"// py_torch_infer Auto test — TAP output format (Plan 539 W1 inference idioms parity).
+use.py torch: arange, randn
+use.py importlib: import_module
+
+fn tap_ok(n int, name str) {
+    print("ok " + n.to(str) + " - " + name)
+}
+
+fn tap_not_ok(n int, name str, diag str) {
+    print("not ok " + n.to(str) + " - " + name + " # " + diag)
+}
+
+fn main() {
+    var torch = import_module("torch")
+    var t = arange(6)
+    var a1 = t + 1
+    if py_float(py_call(a1, "sum")) == 21 { tap_ok(1, "test_add_scalar") } else { tap_not_ok(1, "test_add_scalar", "got " + py_float(py_call(a1, "sum")).to(str)) }
+    var a2 = t * 2
+    if py_float(py_call(a2, "sum")) == 30 { tap_ok(2, "test_mul_scalar") } else { tap_not_ok(2, "test_mul_scalar", "got " + py_float(py_call(a2, "sum")).to(str)) }
+    var base = t + 10
+    var a3 = base - t
+    if py_float(py_call(a3, "sum")) == 60 { tap_ok(3, "test_sub_tensors") } else { tap_not_ok(3, "test_sub_tensors", "got " + py_float(py_call(a3, "sum")).to(str)) }
+    var a4 = t / 2
+    if py_float(py_call(a4, "sum")) == 7.5 { tap_ok(4, "test_div_scalar") } else { tap_not_ok(4, "test_div_scalar", "got " + py_float(py_call(a4, "sum")).to(str)) }
+    var a5 = -t
+    if py_float(py_call(a5, "sum")) == -15 { tap_ok(5, "test_neg") } else { tap_not_ok(5, "test_neg", "got " + py_float(py_call(a5, "sum")).to(str)) }
+    var a6 = t * t
+    if py_float(py_call(a6, "sum")) == 55 { tap_ok(6, "test_mul_elementwise") } else { tap_not_ok(6, "test_mul_elementwise", "got " + py_float(py_call(a6, "sum")).to(str)) }
+    var a7 = 2 * t
+    if py_float(py_call(a7, "sum")) == 30 { tap_ok(7, "test_reflect_mul") } else { tap_not_ok(7, "test_reflect_mul", "got " + py_float(py_call(a7, "sum")).to(str)) }
+    var a8 = t == t
+    if py_float(py_call(a8, "sum")) == 6 { tap_ok(8, "test_eq_elementwise") } else { tap_not_ok(8, "test_eq_elementwise", "got " + py_float(py_call(a8, "sum")).to(str)) }
+    var ma = py_call(arange(6), "reshape", 2, 3)
+    var mb = py_call(arange(6), "reshape", 3, 2)
+    var mm = py_matmul(ma, mb)
+    var mm00 = py_getitem(py_getitem(mm, 0), 1)
+    if py_float(mm00) == 13 { tap_ok(9, "test_matmul") } else { tap_not_ok(9, "test_matmul", "got " + py_float(mm00).to(str)) }
+    var sl = py_slice(null, 1)
+    var row0 = py_getitem(mm, sl)
+    var row1 = py_getitem(mm, 1)
+    if py_float(py_call(row0, "sum")) == 23 { tap_ok(10, "test_getitem_slice") } else { tap_not_ok(10, "test_getitem_slice", "got " + py_float(py_call(row0, "sum")).to(str)) }
+    py_setitem(ma, 0, 0, 100)
+    if py_float(py_call(ma, "sum")) == 115 { tap_ok(11, "test_setitem") } else { tap_not_ok(11, "test_setitem", "got " + py_float(py_call(ma, "sum")).to(str)) }
+    var tensor_cls = py_getattr(torch, "tensor")
+    var t12 = py_call0(tensor_cls, [1, 2, 3])
+    if py_float(py_call(t12, "sum")) == 6 { tap_ok(12, "test_call0") } else { tap_not_ok(12, "test_call0", "got " + py_float(py_call(t12, "sum")).to(str)) }
+    var g2 = py_call(arange(6), "reshape", 2, 3)
+    var cols = py_call(g2, "sum", dim: 0)
+    if py_float(py_call(cols, "sum")) == 15 { tap_ok(13, "test_kwargs_dim") } else { tap_not_ok(13, "test_kwargs_dim", "got " + py_float(py_call(cols, "sum")).to(str)) }
+    var ng = py_call0(py_getattr(torch, "no_grad"))
+    var ygrad = 1
+    py_with(ng, () => {
+        var x = arange(3) / 1
+        py_call(x, "requires_grad_", true)
+        var y = x * 2
+        ygrad = py_getattr(y, "requires_grad").to(int)
+    })
+    if ygrad == 0 { tap_ok(14, "test_with_no_grad") } else { tap_not_ok(14, "test_with_no_grad", "got " + ygrad.to(str)) }
+    var bad = py_call_may(t, "no_such_method")
+    var msg = bad.?("fallback")
+    if msg.to(str) == "fallback" { tap_ok(15, "test_may_exception") } else { tap_not_ok(15, "test_may_exception", "got " + msg.to(str)) }
+    var good = py_call_may(t, "sum")
+    var total = good.?(-1)
+    if py_float(total) == 15 { tap_ok(16, "test_may_ok") } else { tap_not_ok(16, "test_may_ok", "got " + py_float(total).to(str)) }
+    var nv = null
+    if nv.to(str) == "None" { tap_ok(17, "test_print_none") } else { tap_not_ok(17, "test_print_none", "got " + nv.to(str)) }
+    var ng2 = py_call0(py_getattr(torch, "no_grad"))
+    var ygrad2 = 1
+    with ng2 as g2c {
+        var x2 = arange(3) / 1
+        py_call(x2, "requires_grad_", true)
+        var y2 = x2 * 2
+        ygrad2 = py_getattr(y2, "requires_grad").to(int)
+    }
+    if ygrad2 == 0 { tap_ok(18, "test_with_as_sugar") } else { tap_not_ok(18, "test_with_as_sugar", "got " + ygrad2.to(str)) }
+}
+"##,
+            ),
+            (
+                "train.as",
+                r##"// py_torch_train Auto test — TAP output format (Plan 539 W2 training-loop parity).
+use.py torch: manual_seed, arange, randn, tensor, zeros
+use.py torch.nn: Linear
+use.py torch.optim: SGD
+use.py importlib: import_module
+use.py builtins: dict
+
+fn tap_ok(n int, name str) {
+    print("ok " + n.to(str) + " - " + name)
+}
+
+fn tap_not_ok(n int, name str, diag str) {
+    print("not ok " + n.to(str) + " - " + name + " # " + diag)
+}
+
+fn main() {
+    var torch = import_module("torch")
+    var nn = import_module("torch.nn")
+    manual_seed(0)
+    var layer = Linear(2, 3, bias: false)
+    var w = py_getattr(layer, "weight")
+    var shape = py_getattr(w, "shape")
+    var dims = 0
+    for d in shape { dims = dims + 1 }
+    var d0 = shape[0]
+    if dims == 2 { if py_float(d0) == 3 {
+        tap_ok(1, "test_linear_kwargs_shape")
+    } else { tap_not_ok(1, "test_linear_kwargs_shape", "d0 " + py_float(d0).to(str)) } } else {
+        tap_not_ok(1, "test_linear_kwargs_shape", "dims " + dims.to(str))
+    }
+    var b = py_getattr(layer, "bias")
+    if b == null { tap_ok(2, "test_linear_bias_null") } else { tap_not_ok(2, "test_linear_bias_null", "not null") }
+    var x = randn(4, 2)
+    var y = py_call0(layer, x)
+    var yshape = py_getattr(y, "shape")
+    var rows = 0
+    for r in yshape { rows = rows + 1 }
+    if py_float(yshape[0]) == 4 { if py_float(yshape[1]) == 3 {
+        tap_ok(3, "test_forward_shape")
+    } else { tap_not_ok(3, "test_forward_shape", "c1 " + py_float(yshape[1]).to(str)) } } else {
+        tap_not_ok(3, "test_forward_shape", "r0 " + py_float(yshape[0]).to(str))
+    }
+    manual_seed(0)
+    var model = Linear(2, 1, bias: false)
+    var xin = py_call(arange(8), "reshape", 4, 2) / 2
+    var target = py_call0(py_getattr(torch, "ones"), 4, 1)
+    var loss_fn = py_call0(py_getattr(nn, "MSELoss"))
+    var params = py_call(py_getattr(model, "parameters"), "__call__")
+    var opt = SGD(params, lr: 0.1)
+    var first_loss = 0.0
+    var i = 0
+    while i < 60 {
+        var out = py_call0(model, xin)
+        var loss = py_call0(loss_fn, out, target)
+        py_call(opt, "zero_grad")
+        py_call(loss, "backward")
+        py_call(opt, "step")
+        if i == 0 { first_loss = py_float(loss) }
+        i = i + 1
+    }
+    var out2 = py_call0(model, xin)
+    var lf = py_float(py_call0(loss_fn, out2, target))
+    if lf < first_loss { if lf < 1 {
+        tap_ok(4, "test_train_converges")
+    } else { tap_not_ok(4, "test_train_converges", "lf " + lf.to(str)) } } else {
+        tap_not_ok(4, "test_train_converges", "l0 " + first_loss.to(str) + " lf " + lf.to(str))
+    }
+    var s = py_call0(py_getattr(torch, "tensor"), [2.0, 3.0])
+    var total = py_float(py_call(s, "sum"))
+    if total == 5 { tap_ok(5, "test_item_scalar") } else { tap_not_ok(5, "test_item_scalar", "got " + total.to(str)) }
+    var bad = py_call_may(model, "no_such_method")
+    var msg = bad.?("E")
+    if msg.to(str) == "E" { tap_ok(6, "test_may_exception") } else { tap_not_ok(6, "test_may_exception", msg.to(str)) }
+    var t7 = py_call0(py_getattr(torch, "tensor"), [10, 20, 30])
+    var s7 = py_call(t7, "sum")
+    var s7f = py_float(py_call(t7, "sum"))
+    if s7f == 60 { tap_ok(7, "test_list_arg_roundtrip") } else { tap_not_ok(7, "test_list_arg_roundtrip", "got " + s7f.to(str)) }
+    var m8 = py_call0(py_getattr(torch, "zeros"), 2, 5)
+    var sz = py_call(m8, "size")
+    var nd = 0
+    for d8 in sz { nd = nd + 1 }
+    if nd == 2 { if py_float(sz[0]) == 2 { if py_float(sz[1]) == 5 {
+        tap_ok(8, "test_tuple_flatten")
+    } else { tap_not_ok(8, "test_tuple_flatten", "c " + py_float(sz[1]).to(str)) } } else {
+        tap_not_ok(8, "test_tuple_flatten", "r " + py_float(sz[0]).to(str))
+    } } else { tap_not_ok(8, "test_tuple_flatten", "nd " + nd.to(str)) }
+    var d9 = dict(mode: 7, rank: 9)
+    var mode = py_getitem(d9, "mode")
+    var sd = py_call(model, "state_dict")
+    var sdl = py_call(sd, "__len__")
+    if mode == 7 { if sdl == 1 {
+        tap_ok(9, "test_state_dict_getitem")
+    } else { tap_not_ok(9, "test_state_dict_getitem", "len " + sdl.to(str)) } } else {
+        tap_not_ok(9, "test_state_dict_getitem", "mode " + mode.to(str))
+    }
+    var ng = py_call0(py_getattr(torch, "no_grad"))
+    var gflag = 1
+    py_with(ng, () => {
+        var xg = py_call0(py_getattr(torch, "arange"), 3)
+        var xg2 = py_call(arange(3), "float")
+        py_call(xg2, "requires_grad_", true)
+        var yg = xg2 * 2
+        gflag = py_getattr(yg, "requires_grad").to(int)
+    })
+    if gflag == 0 { tap_ok(10, "test_no_grad_inference") } else { tap_not_ok(10, "test_no_grad_inference", "g " + gflag.to(str)) }
+}
+"##,
+            ),
+            (
+                "numpy.as",
+                r##"// py_numpy Auto test — TAP output format (Plan 461 Python sci-compute parity).
+use.py numpy: sin, sqrt, sum, dot, arange
+
+fn tap_ok(n int, name str) {
+    print("ok " + n.to(str) + " - " + name)
+}
+
+fn tap_not_ok(n int, name str, diag str) {
+    print("not ok " + n.to(str) + " - " + name + " # " + diag)
+}
+
+fn main() {
+    if sin(0.0).to(int) == 0 { tap_ok(1, "test_sin_zero") } else { tap_not_ok(1, "test_sin_zero", "got " + sin(0.0).to(str)) }
+    if sqrt(16.0).to(int) == 4 { tap_ok(2, "test_sqrt") } else { tap_not_ok(2, "test_sqrt", "got " + sqrt(16.0).to(str)) }
+    if sum(arange(5)).to(int) == 10 { tap_ok(3, "test_arange_sum") } else { tap_not_ok(3, "test_arange_sum", "got " + sum(arange(5)).to(str)) }
+    if py_call(arange(5), "mean").to(int) == 2 { tap_ok(4, "test_arange_mean") } else { tap_not_ok(4, "test_arange_mean", "got " + py_call(arange(5), "mean").to(str)) }
+    if py_call(arange(9), "max").to(int) == 8 { tap_ok(5, "test_arange_max") } else { tap_not_ok(5, "test_arange_max", "got " + py_call(arange(9), "max").to(str)) }
+    if dot(arange(3), arange(3)).to(int) == 5 { tap_ok(6, "test_dot") } else { tap_not_ok(6, "test_dot", "got " + dot(arange(3), arange(3)).to(str)) }
+    var m = py_call(arange(12), "reshape", 3, 4)
+    var shape = py_getattr(m, "shape")
+    if py_call(shape, "__getitem__", 0).to(int) == 3 { tap_ok(7, "test_reshape_rows") } else { tap_not_ok(7, "test_reshape_rows", "got " + py_call(shape, "__getitem__", 0).to(str)) }
+    if py_call(shape, "__getitem__", 1).to(int) == 4 { tap_ok(8, "test_reshape_cols") } else { tap_not_ok(8, "test_reshape_cols", "got " + py_call(shape, "__getitem__", 1).to(str)) }
+    if py_call(arange(3), "__str__").to(str) == "[0 1 2]" { tap_ok(9, "test_array_str") } else { tap_not_ok(9, "test_array_str", "got " + py_call(arange(3), "__str__").to(str)) }
+    if py_getattr(py_getattr(arange(3), "dtype"), "name").to(str) == "int64" { tap_ok(10, "test_dtype_str") } else { tap_not_ok(10, "test_dtype_str", "got " + py_getattr(py_getattr(arange(3), "dtype"), "name").to(str)) }
+}
+"##,
+            ),
+            (
+                "torch.as",
+                r##"// py_torch Auto test — TAP output format (Plan 461 Python sci-compute parity).
+use.py torch: arange, ones, zeros, linspace, relu, abs
+
+fn tap_ok(n int, name str) {
+    print("ok " + n.to(str) + " - " + name)
+}
+
+fn tap_not_ok(n int, name str, diag str) {
+    print("not ok " + n.to(str) + " - " + name + " # " + diag)
+}
+
+fn main() {
+    if py_float(py_call(arange(5), "sum")) == 10 { tap_ok(1, "test_arange_sum") } else { tap_not_ok(1, "test_arange_sum", "got " + py_float(py_call(arange(5), "sum")).to(str)) }
+    if py_float(py_call(ones(4), "sum")) == 4 { tap_ok(2, "test_ones_sum") } else { tap_not_ok(2, "test_ones_sum", "got " + py_float(py_call(ones(4), "sum")).to(str)) }
+    if py_float(py_call(zeros(3), "sum")) == 0 { tap_ok(3, "test_zeros_sum") } else { tap_not_ok(3, "test_zeros_sum", "got " + py_float(py_call(zeros(3), "sum")).to(str)) }
+    var neg = linspace(0.0, -4.0, 5)
+    if py_float(py_call(relu(neg), "sum")) == 0 { tap_ok(4, "test_relu_sum") } else { tap_not_ok(4, "test_relu_sum", "got " + py_float(py_call(relu(neg), "sum")).to(str)) }
+    if py_float(py_call(abs(neg), "sum")) == 10 { tap_ok(5, "test_abs_sum") } else { tap_not_ok(5, "test_abs_sum", "got " + py_float(py_call(abs(neg), "sum")).to(str)) }
+    if py_call(py_call(linspace(0.0, 1.0, 5), "type"), "__str__").to(str) == "torch.FloatTensor" { tap_ok(6, "test_type_float_str") } else { tap_not_ok(6, "test_type_float_str", "got " + py_call(py_call(linspace(0.0, 1.0, 5), "type"), "__str__").to(str)) }
+    if py_call(py_call(arange(5), "type"), "__str__").to(str) == "torch.LongTensor" { tap_ok(7, "test_type_str") } else { tap_not_ok(7, "test_type_str", "got " + py_call(py_call(arange(5), "type"), "__str__").to(str)) }
+}
+"##,
+            ),
         ];
-        let manifest = env!("CARGO_MANIFEST_DIR");
-        for rel in corpus {
-            let path = std::path::Path::new(manifest).join("../../").join(rel);
-            let Ok(src) = std::fs::read_to_string(&path) else {
-                panic!("corpus missing: {}", path.display());
-            };
-            let once = lower_source(&src).unwrap_or_else(|e| panic!("{}: lower 失败: {}", rel, e));
+        for (name, src) in corpus {
+            let once = lower_source(src).unwrap_or_else(|e| panic!("{name}: lower 失败: {e}"));
             let mut p = crate::parser::Parser::new(&once);
-            assert!(p.parse().is_ok(), "{}: 产物不可再解析:\n{}", rel, once);
+            assert!(p.parse().is_ok(), "{name}: 产物不可再解析:\n{once}");
             let twice =
-                lower_source(&once).unwrap_or_else(|e| panic!("{}: 二次 lower 失败: {}", rel, e));
-            assert_eq!(twice, once, "{}: 不幂等", rel);
+                lower_source(&once).unwrap_or_else(|e| panic!("{name}: 二次 lower 失败: {e}"));
+            assert_eq!(twice, once, "{name}: 不幂等");
         }
     }
 

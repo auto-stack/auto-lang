@@ -23,8 +23,8 @@ pub fn get_global_runtime() -> Arc<tokio::runtime::Runtime> {
         .clone()
 }
 
-/// Thread stack size for execution threads (`RUST_MIN_STACK` >= 4 MiB override, default 16 MiB).
-pub fn vm_thread_stack_size() -> usize {
+/// Thread stack size for compiler/execution threads (`RUST_MIN_STACK` >= 4 MiB override, default 16 MiB).
+pub fn compiler_thread_stack_size() -> usize {
     std::env::var("RUST_MIN_STACK")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -221,9 +221,6 @@ pub fn resolve_module_path(base_dir: &std::path::Path, module: &str) -> Option<s
     if let Some(p) = probe(base_dir) {
         return Some(p);
     }
-    if let Some(p) = crate::util::find_aavm_module(&module.replace('.', "/"), base_dir) {
-        return Some(p);
-    }
     if let Some(parent) = base_dir.parent() {
         if let Some(p) = probe(parent) {
             return Some(p);
@@ -350,7 +347,7 @@ pub fn resolve_module_path(base_dir: &std::path::Path, module: &str) -> Option<s
 pub fn find_project_root(from: &std::path::Path) -> Option<std::path::PathBuf> {
     let mut dir = from;
     loop {
-        if dir.join("packages/aavm").is_dir() || dir.join("Cargo.toml").is_file() {
+        if dir.join("Cargo.toml").is_file() {
             return Some(dir.to_path_buf());
         }
         dir = dir.parent()?;

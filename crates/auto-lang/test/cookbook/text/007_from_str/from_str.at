@@ -1,8 +1,0 @@
-fn parse_parts(s str) {
-    var parts = s.split(",")
-    assert(parts.len() == 2)
-}
-
-fn main() {
-    parse_parts("hello,world")
-}

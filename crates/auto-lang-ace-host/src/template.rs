@@ -564,13 +564,14 @@ fn escape_auto_str(s: &str) -> String {
 
 fn build_prelude(
     bindings: &[(String, TemplateValue)],
-) -> Result<(String, String, HashSet<String>), TemplateError> {
+) -> Result<(String, String, HashSet<String>, HashSet<String>), TemplateError> {
     if bindings.is_empty() {
-        return Ok((String::new(), String::new(), HashSet::new()));
+        return Ok((String::new(), String::new(), HashSet::new(), HashSet::new()));
     }
     let mut builder = SchemaBuilder::new();
     let mut lowered: Vec<(&str, TplType, &TemplateValue)> = Vec::with_capacity(bindings.len());
     let mut bool_bindings = HashSet::new();
+    let mut empty_list_bindings = HashSet::new();
     let mut seen = HashSet::new();
     for (name, val) in bindings {
         validate_ident(name, "binding")?;
@@ -585,6 +586,10 @@ fn build_prelude(
         if ty == TplType::Bool {
             bool_bindings.insert(name.clone());
         }
+        if matches!(val, TemplateValue::List(items) if items.iter().all(|v| matches!(v, TemplateValue::Nil)))
+        {
+            empty_list_bindings.insert(name.clone());
+        }
         lowered.push((name.as_str(), ty, val));
     }
 
@@ -598,7 +603,7 @@ fn build_prelude(
     for helper in &builder.helpers {
         types_and_helpers.push_str(helper);
     }
-    Ok((types_and_helpers, stmts, bool_bindings))
+    Ok((types_and_helpers, stmts, bool_bindings, empty_list_bindings))
 }
 
 // ---------------------------------------------------------------------------
@@ -795,10 +800,21 @@ fn format_tpl_expr(expr: &str, bool_bindings: &HashSet<String>, used_bool: &mut 
     }
 }
 
+fn parse_for_iter_name(code_line: &str) -> Option<&str> {
+    let rest = code_line.trim().strip_prefix("for ")?.strip_suffix('{')?.trim();
+    let (vars_part, iter_part) = rest.split_once(" in ")?;
+    let iter = iter_part.trim();
+    if vars_part.trim().is_empty() || !is_ascii_ident(iter) {
+        return None;
+    }
+    Some(iter)
+}
+
 fn flip_template(
     template: &str,
     note: char,
     bool_bindings: &HashSet<String>,
+    empty_list_bindings: &HashSet<String>,
 ) -> Result<(String, bool), TemplateError> {
     let normalized = template.replace("\r\n", "\n");
     if normalized.is_empty() {
@@ -809,10 +825,26 @@ fn flip_template(
     let mut used_bool = false;
     let mut depth = 0usize;
     let mut indexed_loops: Vec<(usize, String)> = Vec::new();
+    let mut skip_depth: Option<usize> = None;
 
     for line in normalized.lines() {
         let trimmed = line.trim_start();
         if let Some(code_line) = trimmed.strip_prefix(&code_prefix) {
+            if let Some(target) = skip_depth {
+                let (opens, closes) = count_braces_outside_strings(code_line);
+                depth = depth.saturating_add(opens).saturating_sub(closes);
+                if depth <= target {
+                    skip_depth = None;
+                }
+                continue;
+            }
+            if let Some(iter) = parse_for_iter_name(code_line) {
+                if empty_list_bindings.contains(iter) {
+                    skip_depth = Some(depth);
+                    depth += 1;
+                    continue;
+                }
+            }
             if let Some((idx, val, iter)) = parse_indexed_for_line(code_line) {
                 indexed_loops.push((depth, idx.clone()));
                 out.push_str(&format!("var {idx} = 0\nfor {val} in {iter} {{\n"));
@@ -832,6 +864,9 @@ fn flip_template(
             depth = depth.saturating_add(opens).saturating_sub(closes);
             out.push_str(code_line);
             out.push('\n');
+            continue;
+        }
+        if skip_depth.is_some() {
             continue;
         }
         if trimmed == format!("{note}") {
@@ -905,7 +940,7 @@ fn compile_frontend(source: String) -> Compiled {
 fn compile_on_vm_stack(source: &str) -> Result<MirModule, TemplateError> {
     let source = source.to_string();
     let spawned = std::thread::Builder::new()
-        .stack_size(auto_lang_core::vm_thread_stack_size())
+        .stack_size(auto_lang_core::compiler_thread_stack_size())
         .spawn(move || compile_frontend(source));
     let joined = spawned
         .map_err(|e| {
@@ -956,8 +991,13 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, TemplateError> {
 
 /// Render a template with ACE AV and return the captured output + receipt.
 pub fn eval_template(request: &TemplateRequest<'_>) -> Result<TemplateReport, TemplateError> {
-    let (mut types, stmts, bool_bindings) = build_prelude(&request.bindings)?;
-    let (body, used_bool) = flip_template(request.template, request.note, &bool_bindings)?;
+    let (mut types, stmts, bool_bindings, empty_list_bindings) = build_prelude(&request.bindings)?;
+    let (body, used_bool) = flip_template(
+        request.template,
+        request.note,
+        &bool_bindings,
+        &empty_list_bindings,
+    )?;
 
     if used_bool {
         types.push_str(
@@ -1151,6 +1191,18 @@ $ }";
         );
         let rep = eval_template(&req).expect("bool and indexed for");
         assert_eq!(rep.output, "ready=true\nON\n[0]=10\n[1]=20\n");
+        assert_eq!(rep.legacy_dispatches, 0);
+    }
+
+    #[test]
+    fn skips_empty_list_for_loop_referencing_object_fields() {
+        let tpl = "header\n@ for dev in devices {\n@ if dev.icf {\nicf=@dev.icf\n@ }\n@ }\nfooter: @project\n";
+        let req = TemplateRequest::new(tpl)
+            .with_note('@')
+            .with_binding("project", TemplateValue::Str("demo".into()))
+            .with_binding("devices", TemplateValue::List(vec![]));
+        let rep = eval_template(&req).expect("empty list loop");
+        assert_eq!(rep.output, "header\nfooter: demo\n");
         assert_eq!(rep.legacy_dispatches, 0);
     }
 }

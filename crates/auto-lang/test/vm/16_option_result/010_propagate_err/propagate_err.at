@@ -1,3 +1,0 @@
-let x = Err("error")
-let y = x.?
-y

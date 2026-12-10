@@ -1,5 +1,0 @@
-let opt = Some(42)
-is opt {
-  Some(v) -> v
-  None -> 0
-}

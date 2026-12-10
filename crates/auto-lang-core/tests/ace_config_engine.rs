@@ -126,18 +126,12 @@ fn p982b_explicit_ace_config_path() {
     let source = "name: \"p982b\"\n";
     let _ = shutdown_ace_executor();
 
-    // ---- 1. The legacy engine is retired in PLAN-1317 (`ace.config/vm-retired`).
-    let err = AutoConfig::from_code_with_engine(
-        source,
-        &Obj::new(),
-        auto_lang_core::ace_config::ConfigEngineChoice::LegacyVm,
-    )
-    .map(|_| ())
-    .expect_err("legacy VM config engine is retired in PLAN-1317");
-    let legacy_msg = format!("{err}");
+    // ---- 1. Legacy engine names are retired (`ace.config/vm-retired`).
+    let err = auto_lang_core::ace_config::parse_config_engine("legacy-vm")
+        .expect_err("legacy VM config engine is retired");
     assert!(
-        legacy_msg.contains("ace.config/vm-retired"),
-        "expected ace.config/vm-retired refusal, got: {legacy_msg}"
+        err.contains("ace.config/vm-retired"),
+        "expected ace.config/vm-retired refusal, got: {err}"
     );
 
     // ---- 2. No executor: the ACE path is a NAMED error, the legacy path is
@@ -248,17 +242,6 @@ fn p982b_explicit_ace_config_path() {
     .map(|_| ())
     .expect_err("no executor: the file path refuses too");
     assert!(format!("{err}").contains("ace.host/executor-unregistered"));
-    let file_err = AutoConfig::from_file_with_engine(
-        &path,
-        &Obj::new(),
-        auto_lang_core::ace_config::ConfigEngineChoice::LegacyVm,
-    )
-    .map(|_| ())
-    .expect_err("legacy VM file path is retired in PLAN-1317");
-    assert!(
-        format!("{file_err}").contains("ace.config/vm-retired"),
-        "expected ace.config/vm-retired refusal, got: {file_err}"
-    );
     let _ = std::fs::remove_dir_all(&dir);
 
     // ---- 8. The success outcome is a real success (not a silent empty one).

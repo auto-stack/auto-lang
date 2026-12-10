@@ -1,3 +1,0 @@
-let s1 = "hello"
-let s2 = "world"
-[s1.view, s2.view]

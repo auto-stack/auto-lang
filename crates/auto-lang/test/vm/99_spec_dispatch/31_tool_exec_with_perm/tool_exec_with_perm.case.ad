@@ -1,5 +1,0 @@
-# Canonical VM case
-
-[legacy.99_spec_dispatch.31_tool_exec_with_perm](../../../cases/language/15_generics/spec-dispatch.case.ad)
-
-The language migration map resolves this path to the case and its original VM check.

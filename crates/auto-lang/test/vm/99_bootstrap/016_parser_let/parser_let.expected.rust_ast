@@ -1,1 +1,0 @@
-(code (let (name x) (type int) (int 1)))

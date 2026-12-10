@@ -1,7 +1,0 @@
-// recycled from 99_bootstrap/046_eval_closure
-// Plan 525 W1:双 bool print 断言恢复(P474 过渡形态收口)——true/false
-// 两形态各一行(镜像宿主 print(TAG_BOOL) 形态)。
-fn main() {
-    print(true)
-    print(false)
-}

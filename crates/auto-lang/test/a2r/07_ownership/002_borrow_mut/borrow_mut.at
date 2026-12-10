@@ -1,7 +1,0 @@
-// Test mut (mutable borrow) expression
-fn main() {
-    var s = String.from("hello")
-    let mut_ref = s.mut
-    mut_ref.append(" world")
-    print(s)  // s is modified in place
-}
