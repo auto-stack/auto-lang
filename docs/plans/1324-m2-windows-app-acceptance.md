@@ -235,6 +235,8 @@ T-04 对账 1327 最终审计 `audit-28-final/report.json`，28 个应用源 pin
 
 T-02 宿主定向验证。AutoUI `a2223ad4` 保留原系统信息提供者，`cfb7c45f` 增加受检 API 派发覆盖。以本计划 `host.rs` 和候选的实际编译依赖执行探针，有序且包含转义的键、非法对象文本、平台数据目录、未拥有的句柄和回环 JSON POST 的方法、请求头、请求体、响应均通过。显式加载本地 AutoTerm DLL 后，真实终端创建、调尺寸、命令回显、跨会话拒绝和会话析构清理在 0.477 秒通过。未安装 DLL 时报告缺失且启动返回 0。收据 `settings-host-probe/terminal-runtime-with-dll.json` 记录 DLL SHA-256。实际配置应用和正式包里的 DLL 装配仍待验收。
 
+T-02 外置后端核账。`os-config/api-crosswalk.json` 按源码 SHA 对账 55 个前端导入，本地声明覆盖全部（54 个 `#[api]` 和 1 个类型），外置 `.at` 声明缺 7 个终端函数及 `SysDiskItem` 类型，外置库目前仍有 17 个原生注册。`resolve_back_api` 优先读取本地契约。`f4ff3bf` 把外置库的 ABI 及原有原子写入/锁操作迁到正式 `auto-host-runtime`，保留既有原生注册与配置数据格式。锁定的 Windows Cargo 依赖解析通过，无旧 `auto-lang` 包。外置库编译、注册调用和未覆盖 API 走受检后端的实测待完成。收据位于 `os-config/native-backend-metadata.json`。
+
 T-03 入口和源码来源定向验证。`cargo build -p auto --features ace-candidate` 通过（离线单 job，dev 无调试符号，1461.776 秒）。以该 `auto.exe` 和 AutoMan `4b57691` 的后端样例重放 `-r " RS " --no-merge`，同时开启候选门、设置继承引擎 `ace` 并指定缺失工具。1.001 秒进入 `engine=a2r, topology=split` 后按工具发现错误退出。`sdk-source-owner-probe` 用变更后的源码校验器读已验证的 1327 安装 SDK，通过包哈希核对和 `auto-ui-runtime`、`auto-ui-tools`、`auto-web` 归属检查。收据见 `rs-cli-checked-split-negative.json` 与 `sdk-source-owner-probe/receipt.json`。正式 AutoUI 工具构建和配对安装进行中，实机业务验收待其完成。
 
 ## 10. 待澄清事项
