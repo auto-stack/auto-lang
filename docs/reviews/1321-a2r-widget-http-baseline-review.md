@@ -3,7 +3,7 @@
 - `stage: review` · `review_scope: final` · `outcome: needs_fix` · 2026-12-10
 - 复审人：本会话 Codex。原工作由独立会话完成。本次为已提交原始候选的静态完整性复审，不签发最终通过。
 - 原候选：AutoLang `plan-1321-dev@ec0572fcf5ac50ce436cbd69f56ac38e6ef85ffb`，实现 `e697b29fbe`。AutoUI `codex/plan-1321-ace-a2r-http@fcd93e1c`，含 `ef8618d7`。依赖 auto-down `72e5eca`、auto-web `589326f`、auto-edit `b46d850`。
-- 当前合入基面：AutoLang `d6aa2f1bdf`，AutoUI `d50a3ac3`。核对的是 [1321 §5–8](../plans/1321-ace-a2r-widget-http.md#7-验收标准) 及其中 Design 005 的行为合同。
+- 当前合入基面：AutoLang `d6aa2f1bdf`，AutoUI `d50a3ac3`。核对的是 [1321 §5–8](../plans/archive/1321-ace-a2r-widget-http.md#7-验收标准) 及其中 Design 005 的行为合同。
 
 ## 发现
 

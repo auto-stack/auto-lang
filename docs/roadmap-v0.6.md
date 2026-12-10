@@ -9,7 +9,7 @@ v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付�
 | 路线 | 本版目标 | 继续阅读 |
 |---|---|---|
 | 1. 项目拆分与重构 | 完成 M1 的仓库与构建边界收口，验收真实产品的构建和交付。 | [收口战略](design/strategy/modularization-and-refactoring-strategy.md) · [路线进度与下一批](plans/reports/v06-extraction-execution-roadmap.md) · [试读：从 1001 的调试策略研究到 1003 的生产切换](plans/reports/v06-extraction-execution-roadmap.md#生成工程的调试策略) |
-| 2. ACE（M1、M2） | M1 引擎基础已交付。M2 已于 2026-12-07 在 Windows 生产范围签章，完成产品接管、发行切换及旧链退役。 | [M1 实施路线](design/strategy/ace-implementation-handoff.md) · [M2 签章与后续](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next) |
+| 2. ACE（M1、M2） | M1 引擎基础已交付。Windows 默认切换、ACE/AGE 转正与旧链删码已合入。M2 联合签收还需 Windows 逐 App 补验、Linux 安装态联验及最终批量回归。 | [M1 实施路线](design/strategy/ace-implementation-handoff.md) · [M2 交付路线](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next) |
 | 3. AGE（M1、M2） | AGE M2 联合验收已于 2026-12-06 归档，覆盖 AGE 语法、ACE 接入、2D/3D 增强以及与实际应用和桌面 UI 的融合。 | [AGE 两阶段路线](../../auto-ui/docs/design/autographics/age-three-milestones-and-ace-m2.md) · [AG-031 验收](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
 | 4. Linux 发行版与 App 强化 | 交付 Linux 发行版，完善 AutoOS 应用的实际使用能力。版本所含发行范围、应用清单与验收场景由本路线核定。 | [发行版仓库路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) · [App 基础能力盘点](../../auto-os/docs/research/apps/basic-capability-audit-20261029.md) · [应用强化与 Linux 移植分期](../../auto-os/docs/research/apps/linux-mvp-priorities.md) |
 
@@ -18,20 +18,31 @@ v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付�
 ## 联合里程碑与正式发布
 
 - **v0.6-M1** 汇合拆分与重构 M1、ACE M1 与 AGE M1。拆分路线 1006/989/1015 已归档，本地已有 `v0.6-ACE-M1`、`v0.6-AGE-M1` 两个独立标签。联合标签按最终跨仓清单和适用回归证据核定。013 静态生成 AddTodo 按原裁定进入 M2 补证。[M1 收口记录](plans/reports/split-refactor-m1-closeout-2026-11-12.md)
-- **正式 v0.6** 汇合已签章的 ACE M2、已验收的 AGE M2、Linux 发行版与 App 强化，以及 ROS2 SDK 的交付结果。最后冻结同版跨仓候选并联合验收。
+- **正式 v0.6** 汇合 ACE M2 退役补证、已验收的 AGE M2、Linux 发行版与 App 强化，以及 ROS2 SDK 的交付结果。最后冻结同版跨仓候选并联合验收。
+
+<a id="v06-m2-tag-gate"></a>
+
+### v0.6-M2 打标前的实施顺序（2026-12-10）
+
+本地阶段标签 `v0.6-ACE-M2` 解引用到 `58a1046b52`，冻结 985–987 的 Windows 阶段收据。1274/1275、1277 和 1314–1320 已归档，正式 ACE/AGE 入口与旧链删码已落主。联合标签 `v0.6-M2` 待以下关口全部通过。[ACE M2 交付记录](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)
+
+1. **1321 已合入，继续 1322 → 1323。** 1321 已交 Windows 桌面 HTTP JSON，merged 与 split 均实窗通过。1322 对齐合入基面，保留动态列表检查、装箱与源列表别名语义。1323 承接 AutoEdit 的 console 与编辑器宿主原语，以及 A2PY catalog 差额，实跑 AutoEdit 后交 Windows App 终验。[1321](plans/archive/1321-ace-a2r-widget-http.md) · [1322](plans/1322-a2r-dynamic-list-recovery.md) · [1323](plans/1323-a2r-editor-host-and-a2py-catalog.md)
+2. **由 1324 收 Windows App 补验。** `os-config` 后端注册与发行装配归 1324 T-02。AutoEdit 消费 1323 的合入结果，和 013 静态生成 AddTodo 一同归 1324 T-03。按 OS-064 A01–A30、PLAN-959 原支持消费者、发行清单与独立 AutoEdit 逐格对账。从无旧链的候选干净生成、构建和安装，经真实默认入口验证业务操作、数据重开、失败恢复和退出。前置的 App 盘点、`os-config` 与 013 修复可按写入边界先行。正式 Windows 候选复验依赖步骤 1 完成。[逐 App 验收矩阵](plans/1324-m2-windows-app-acceptance.md#5-详细设计)
+3. **收 Linux 桌面安装态联验。** Linux ACE 标准库 1063、语言/FFI 1258–1272、AGE AG-031 和 AutoUI Wayland 153 已有各自冻结收据。Notes 的 `.wait` 候选已越过原语法阻塞，当前等待 PLAN-1325 修复 `JsonValue.as_bool` 的 Rust 生成签名漂移。OS-062 在专用 NixOS/COSMIC 环境完成 Counter/Notes 的 independent 与 RQ 两格、真实输入、持久化和退出回收，再按 Autonix 001 的安装候选验空盘安装、硬盘启动、更新、回滚和本版 App。Linux 的独立准备、开发验证可以先行。联合收据使用与 Windows 一致的共享源版本，变更的 ACE/AGE 消费路径在对应平台复验。[1325](plans/1325-json-as-bool-assembly-abi.md) · [OS-062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) · [Autonix 001](https://github.com/auto-stack/auto-os-distro/blob/main/docs/plans/001-nixos-cosmic-iso.md) · [ACE 1272](plans/archive/1272-ace-linux-language-ffi-closeout.md)
+4. **批量回归、独立复核和打标。** 1320 触发的 `master` 单实例 `cargo t all` 已到期，允许先测删码基线。打标时批量收据必须覆盖最终采用的 AutoLang 提交，版本有变则补足到期门。记录实际结果并更新台账，逐条处理既有红项和新增回归，Windows 依裁定排除 Linux/WSL 义务，由 Linux 专用环境提供结果。冻结各仓提交、锁文件、发行件摘要和支持格。独立核对 Windows 与 Linux 的安装、业务、恢复、旧链负控及已有裁定，全部适用项通过后才建立 `v0.6-M2`。[批量回归台账](plans/.last-batch-regression.json)
 
 <a id="v06-joint-acceptance"></a>
 
-### 2026-12-07 · 正式 v0.6 联验顺序
+### 2026-12-10 · 正式 v0.6 联验顺序
 
-ACE 的 985、986、987 和 AGE 的 AG-031 已完成各自职责。当前按下表推进，批量回归、产品补证、Linux 发行和 ROS2 可按各自实际依赖并行。
+正式 `v0.6` 在联合 M2 的基础上接收 ROS2 SDK 和本版其余发行验收。ROS2 可按自身依赖并行推进。
 
 | 事项 | 当前状态 | 下一步与交付条件 |
 |---|---|---|
-| ACE / AGE 收据与批量回归 | ACE 的 987 **9/9**，账本 **159 已落地、3 经裁定延期**。AG-031 **10/10**，候选 21/21 门通过并已独立复审。语言默认分支的正式批量回归收据覆盖至 1180。 | 补跑覆盖 987 的到期单实例 `cargo t all`。联合候选复用身份与实际消费链有效的 ACE/AGE 收据，产品或依赖身份有变化时补验受影响入口。[ACE 签章](plans/reports/987-delivery.md) · [AG-031 收据](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) · [批量回归台账](plans/.last-batch-regression.json) |
-| AutoUI 产品补证 | `D-1015-UI-ADD` 仍开放，未找到已关闭该合同的正式收据。另有 1273 实施中 **1/6**，负责 015 Notes 的 `--source` 后端接入。 | 先按现有合同核对 013 的实际 Rust 交付包。若仍可复现，交 AutoUI 源/生成器 owner 定向修复并复验 A→B→恢复 A 的新增与勾选，或取得明确范围裁定。1273 按原计划推进，纳入联合候选的相关改动复验对应 015 入口。[013 债务](plans/KNOWN-DEBT-AND-RISKS.md#d-1015-ui-add--013静态生成addtodo输入未同步2026-11-12m2-autoui修复项开放) · [1273](plans/1273-age-source-backend-wiring.md) |
-| Linux 发行版与 App | Autonix M1 有可启动预览，完整安装与恢复待验。发行仓 M2 已验品牌候选，应用迁移待执行。OS-062 为草案 **0/13**。 | 发行仓先验空盘安装、硬盘启动、更新和回退。OS-062 可按实际环境提前验 Counter/Notes 的原生 Rust、RQHost 与 Nix 安装。随后按本版核定清单逐个验 Linux 应用与发行镜像。Linux ACE 语言覆盖按独立批次交付，发行与 ROS2 取其实际所需能力。[Autonix 路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) · [OS-062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) · [ACE Linux 批次](design/testing/ace-feature-organized-autodown-corpus.md#已立项的实施顺序) |
-| ROS2 SDK | 1007 实施中 **2/17**，1008、1009、1010、1011、1012、1018、1019 为草案。 | 先由 1007 交平台、provider 与示例所需的正式接口。1008 类型生成与 1009 运行时按同版接口推进，汇合至 1010。之后 **1018 → 1019 → 1011 → 1012**，最终验 R06-01..12 的真实工作流、Autonix 装配与质量预算。[ROS2 执行路线](design/strategy/ros2-sdk-delivery-roadmap.md#首组计划的可消费顺序) · [专项验收矩阵](design/57-auto-ros2-sdk.md) |
+| ACE / AGE 收据与批量回归 | 987 已归档 **9/9**，冻结账本 **159 已落地、3 经裁定延期**。AG-031 **10/10**，候选 21/21 门通过。当前批量收据覆盖到 1255，未覆盖 1320。 | 按 M2 关口补最终批量回归和实际消费链复验。[987 收据](plans/reports/987-delivery.md) · [AG-031 收据](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) · [批量回归台账](plans/.last-batch-regression.json) |
+| Windows 应用与发行 | 旧链默认切换和物理删除已经交付。OS-095 对 28 个 ACE App 统一跑 A2R 首帧，6 项通过、22 项有诊断。 | 1324 将诊断逐项映射到发行声明支持的模式并复验实际默认入口，解决适用格缺口，收口 `V06-ACE-04`。[Windows 补验](plans/1324-m2-windows-app-acceptance.md) · [OS-095](../../auto-os/docs/plans/095-ace-candidate-a2r-audit.md) |
+| Linux 发行版与 App | OS-062 实际工作树 **3/13**。Counter 两格已在 COSMIC/Wayland 启动。Notes `.wait` 候选已过语法检查，Rust 后端生成待 1325 修复 JSON 返回类型漂移。Autonix 001 **5/10**，已有可启动预览。 | 交 OS-062 与 Autonix 的安装态、业务、失败恢复证据，并按本版核定清单逐个验 Linux 应用与发行镜像。[OS-062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) · [Autonix 路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) |
+| ROS2 SDK | 1007 已归档 **24/24**。1008、1009、1010、1018、1019、1011 和 1012 为草案。 | 1008 类型生成及 1009 运行时消费 1007 同版接口，汇合至 1010；再按 **1018 → 1019 → 1011 → 1012** 交 R06-01..12 的真实工作流、Autonix 装配与质量预算。[1007](plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) · [ROS2 执行路线](design/strategy/ros2-sdk-delivery-roadmap.md#首组计划的可消费顺序) |
 | 正式版本联合验收 | 待上列适用结果汇合。 | 冻结各仓提交、依赖与产物校验值，逐项核支持范围和批准延期，补验跨仓组合并完成独立复审。按发布流程签收和打标。 |
 
 <a id="7-v06路线阶段与拆分边界矩阵2026-10-16"></a>

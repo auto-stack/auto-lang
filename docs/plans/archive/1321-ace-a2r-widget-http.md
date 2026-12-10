@@ -101,6 +101,8 @@ r2 按目前已落地主线归并重复实现。AC-03 的既有「通过 HTTP �
 
 `stage: merge` · `landed` · `canonical_verified`。AutoUI `1b8235a43501dd61de5da61febe2b16f5c1d9c71` 与 AutoLang `324dc6be649701a3e7f8cf7c72817296ecff36e0` 快进进入各自 `master`。AutoLang `HEAD:crates` 与删码后原基面一致。AutoUI `HEAD:crates` 与实际工具构建源码树一致。验证与复审见 §9，[交付报告](../reports/1321-delivery.md)和[当前规范](../../specs/ace-migration/m2-autoui.md#2026-12-10-plan-1321--受检桌面包的-a2r-http-json-点击)。归档后检查工作树、原始证据归属和清理预条件。
 
+交付后对 AutoLang、AutoUI、AutoDown、AutoWeb 工作树分别验证已落主、`wt-guard.ps1` 为 clean 后移除。已删除两个合并分支。`D:/autostack/plan-artifacts/plan-1321` 的根路径、归属和 reparse point 均已核查，实存 45,440 文件、23,222,609,420 字节。自动命令策略拒绝了含递归产物移除的调用，暂存区清理待获可用的受管删除途径，原始材料完整保留。该清理记录随归档保留。
+
 ## 10. 待澄清事项
 
 AutoEdit 的 console 与编辑器宿主调用归 PLAN-1323。产品完整验收见 PLAN-1324。
