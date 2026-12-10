@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -87,6 +87,63 @@ AutoOS 桌面 `host/desktop/src/main.rs` 的 `--ace-engine` 默认取 `AUTO_OS_A
 | A30 AutoGet | 下载中心冷启，双消费者共享一个 `downloads.fpack/1`，重开读回任务与回执，错误主体被拒绝。 |
 | AutoEdit | 接收 1323 的正式宿主路径，验证 ACE/AV 原用法和 ACE/A2R 的 merged 及发行声明支持的 split。确认 `set-text` 实际更新编辑缓冲区。打开文件、加载文件树、切换文档、编辑保存和重开读回。坏路径或不带能力的请求受控拒绝，原内容保留，关闭清理后端。 |
 
+### T-01 · 首轮候选与验收矩阵
+
+Windows 候选源码身份如下。安装包验证阶段按实际构建收据复核这些提交及产品修复产生的新身份。路径依赖取专用组中的同级工作树。安装根、配置、业务样本以及临时日志统一进入本计划暂存目录。
+
+| 仓库 | Git 提交 | Cargo.lock SHA-256 |
+|---|---|---|
+| auto-lang | `ae2b31e2e0cc6ef953123110d16d97a27251fb17` | `84d357e9f286e69fda7f7330f30a1371c8470b2bbdc08ea878a57fe3b781860d` |
+| auto-ui | `4a6de6674979fc9f5c8cf259e94499d98577af6f` | `05acc2bf4e38846fd18957b8c14488b99c2778a17f8ef9beb832c34ad4b74235` |
+| auto-man | `43dacdec10643a3d8dce41a108c0ac9e95406a54` | `0172789a1e997d20ee31995c9a244778d4dcb3c53ef0534aa318af8294031929` |
+| auto-web | `60ff12fbaaf1d86a3855f9db62eefcee2edc7c64` | `476a0cdf75d2cb9ee822f6918fdba9a1a614686d68e128aca99354b257e63365` |
+| auto-down | `6cdc26304a4c5273a33fe8ab7b13cd5729fd8207` | 该仓根无锁文件 |
+| auto-os | `1945bd6eb39ec9f660ea7be2990e4b33753d636b` | `8b75f2648449693e883938bac1978a07b6bf14c510085c3dfcad45157dfe927d` |
+| auto-edit | `b46d85067da3876da9e35bf364d0ec35812f61cc` | 该仓根无锁文件 |
+
+AutoOS 发行目录 `apps.manifest` blob 为 `b5ee6907537a12e79d81e3c94835ac411cc7db71`，SHA-256 `9c4e0f8eb7805bc6c5863edca6b7ca0c786a873a06db06ef4b1c597ee07b8be8`，29 个 active 中 28 个 ACE、1 个 native。OS-064 A01 以正式桌面的旧 pin 迁移和 A13 业务读回验收。独立 AutoEdit 另列，得到 31 个产品行。另把 959/1274/1275 的 13 个 CLI、生成、SDK、服务及桌面组合入口作为独立收据点处理。业务判据逐项取 §5 首表与 OS-064 的原始输入。关联收据 `t01-scope.json` 的 SHA-256 为 `233075c94d2eb75cd898cde8719347c7e33aeab431b327a98611c61cc18a5bc9`。
+
+| 产品 ID | 发行登记 | 候选源码 | OS-095 历史显式 A2R 首帧 |
+|---|---|---|---|
+| A01 · kanban | 经 A13 迁移 | A13 实际包 | 不适用 |
+| A02 · auto-musk | `../auto-musk/front/ace` | `ff1c8a465592` | ace/av-backend |
+| A03 · jade-garden | `../auto-down/jade-garden/front/ace` | `6cdc26304a4c` | ace/av-backend |
+| A04 · auto-term | `apps/auto-term/app` | `241073d2ff1e` | ace/av-backend |
+| A05 · 037-klondike | `apps/auto-solitaire` | `6d545f420f90` | source |
+| A06 · 036-tetris | `apps/auto-tetris` | `e1629d545731` | ace/av-backend |
+| A07 · 038-minesweeper | `apps/auto-minesweeper` | `d73328bc766e` | pass |
+| A08 · 028-launcher | `apps/auto-launcher` | `92ff75c33267` | rustc |
+| A09 · 039-syslog | `apps/auto-syslog` | `1945bd6eb39e` | pass |
+| A10 · jade-edit | `../jade-edit` | `52fc8fdee6ef` | a2r |
+| A11 · 011-calculator | `apps/auto-calc` | `685888623f67` | pass |
+| A12 · 012-clock | `apps/auto-clock` | `bb8684d01ce4` | pass |
+| A13 · 013-todo | `apps/auto-todo` | `239b3a6addb9` | ace/av-backend |
+| A14 · 014-weather | `apps/auto-weather` | `d8952aa7d51c` | a2r |
+| A15 · 015-notes | `apps/auto-notes` | `99840140def5` | source |
+| A16 · 016-calendar | `apps/auto-calendar` | `27318d5e8206` | a2r |
+| A17 · 017-chat | `apps/auto-chat` | `3b433f53ff95` | a2r |
+| A18 · 018-book-reader | `apps/auto-reader` | `e47132904cbf` | source |
+| A19 · 023-realworld | `apps/auto-blog` | `bb0b5915f86a` | a2r |
+| A20 · 030-video-player | `apps/auto-video` | `d42318bb279f` | rustc |
+| A21 · 020-music-player | `apps/auto-music` | `60aa1a244a31` | pass |
+| A22 · 029-photo-gallery | `apps/auto-photos` | `d9b0b96bb616` | rustc |
+| A23 · 031-paint | `apps/auto-paint` | `bea698c920bb` | ace/av-backend |
+| A24 · 025-sys-monitor | `apps/auto-monitor` | `5b3a43c1a439` | pass |
+| A25 · 026-database | `apps/auto-database` | `4074075c2d21` | rustc |
+| A26 · 027-file-manager | `apps/auto-explorer` | `62152dea5630` | a2r |
+| A27 · 024-charts | `apps/auto-charts` | `e68bd2055ee0` | a2r |
+| A28 · os-config | `apps/auto-os-config/auto` | `2e1b8cda10a6` | ace/av-backend |
+| A29 · auto-scape | `apps/auto-scape` | `33fb87aba83d` | 未纳入 28 个 ACE 入口 |
+| A30 · auto-get | `apps/auto-get` | `ec841ef89c47` | rustc |
+| AutoEdit · auto-edit | `specs/auto-edit` | `b46d85067da3` | 1323 已验 merged 首窗 |
+
+首轮命令按实际产品入口配置。Windows SDK 从各仓正式安装脚本装入专用根，按清单校验后运行。AutoOS 首先通过安装的 `ui-desktop.exe` 和发行注册进入应用。OS-095 28 项首帧结果只用于定向复现，当前候选的正式业务均待跑。
+
+- AutoEdit AV merged/split 使用安装后的 `auto.exe run -r av` 和 `auto.exe run -r av --no-merge`。ACE/A2R 当前公开 Iced 入口为 `auto.exe run -r iced`。按已承诺的拓扑分别配置 `AUTO_UI_BACK_TOPOLOGY=merged` 或 `split`，并回读实际路由与进程身份。
+- AutoEdit 使用隔离项目树与配置。实际打开两个不同内容的文件，确认文件树、切换、正文修改、保存后的磁盘字节和重开读回。坏路径与能力拒绝使原始字节保持。关闭前后回读后端活动和资源归属。
+- 013 AddTodo 使用原真实源、公开 AutoMan Rust 生成调用和实际 A→B→还原 A 交付操作。每格唯一 marker 走输入和提交，列表恰增一条并实际勾选；单独记录 096 应用源码供料和 AutoUI 生成器缺口。
+- A28 首次定向重放受检后端源与 `modulesCount`。先依据 096 的供料记录区分语法、API 注册和完整产品派发，再完成本计划的安装后读写和真实 UI 检查。
+
 ### os-config 专项
 
 T-02 先用 `auto/pac.at`、`auto/src/front/modules_store.at`、`auto/src/back/api.at`、`auto-os-config-back/api.at` 和实际 dispatch 日志重建后端来源表。把已声明、实际调用、已注册、发行装入逐个对账。AutoUI 172 的 17/54 与 `modulesCount` 404 是复现起点，实际分母以该候选为准。按产品既有 API 语义补齐正式 ACE/原生派发、真正缺失的注册和装包。用含多模块、多分组的已知配置验证准确计数和分组映射，再走实际 UI 读写。另用坏配置和缺后端验证受控失败与错误诊断。
@@ -120,7 +177,7 @@ OS-095 首帧审计在 `auto-os@f7d226d`、`auto-os-config@2e1b8cd` 的 merged �
 
 ## 8. 执行步骤
 
-- [ ] **T-01（work）** 按 OS-064 §5–7、959/1274/1275 及发行 manifest 冻结分母、命令和 oracle，锁定删码后基面与 Windows 产品 owner。验 AC-01。
+- [x] **T-01（work）** 按 OS-064 §5–7、959/1274/1275 及发行 manifest 冻结分母、命令和 oracle，锁定删码后基面与 Windows 产品 owner。验 AC-01。
 - [ ] **T-02（work，依赖 T-01）** 由 `auto-os-config` 实现并自验正式后端迁移、API 注册和包来源，`auto-os` 验桌面装配。按 V-02 关闭 AC-02；需要通用桥修复时交 `auto-ui` 的相应触面 owner。
 - [ ] **T-03（work，依赖 T-01，AutoEdit 正式复验依赖 1321→1322→1323 落主）** 由 AutoUI 源/生成器 owner 解决 013 的实际绑定差额，App owner 执行三阶段 AddTodo。由 AutoEdit owner 消费 1323 落地候选，按 V-03 验完整业务。验 AC-03。
 - [ ] **T-04（work，依赖 T-02/T-03）** 清洁构建和安装采用同一候选的 Windows 发布与应用包，从真实桌面或 CLI 入口逐格执行 V-01/V-04，登记失败归口并复验。验 AC-01/04。
@@ -134,6 +191,8 @@ AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `
 2026-12-10 · `stage: new`，`PLAN-1324`，`plan_revision: 1`，`outcome: pass`。依据用户本轮路线图与逐 App 验收要求及本计划 §4 的冻结收据。`next: work`，按 §8 前置开始，当前无实现或运行收据。
 
 2026-12-10 · `stage: work` · `PLAN-1324 r1` · 开工。用户授权按 1324 → 029 的顺序执行，由当前 Codex 会话持有 1324。专用工作树位于 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `codex/plan-1324-dev`，起始提交 `ac9cb2e0326dc0a33086d375ef73b8e1de7567df`。冻结业务矩阵、候选及公开入口后做 T-02 与 T-03。AutoOS PLAN-096 负责 os-config 源码和后端统一供料，1324 负责实际安装成果及 Windows 产品验收。T-01 的计划进度在完成核对后记录。
+
+2026-12-10 · `stage: work` · `T-01`。按 §5 冻结首轮源码、发行入口与原有业务判据。逐项映射 29 个 active App，加入 A01 退役迁移和独立 AutoEdit，另登记 13 个 CLI、服务和桌面组合收据点。检查候选源码对象全部可读取，OS-095 28 项首帧同清单匹配；历史 6 项首帧和 22 项诊断均保留原基线和作用域。范围与身份脚本执行 5.980 秒，通过。此轮没有产品运行结果。T-02 由 096 的 os-config 源码和后端供料以及本计划安装后验收共同闭合。T-03 先构建正式候选并重放 AutoEdit，同时核对 013 的真实生成入口。
 
 ## 10. 待澄清事项
 
