@@ -304,16 +304,17 @@ pub fn fn_symbol(package: &str, module: &str, name: &str, entry: &str) -> String
     }
 }
 
+pub(crate) fn unqualified_fn_symbol(symbol: &str) -> Option<&str> {
+    let (size, suffix) = symbol.strip_prefix('p')?.split_once('_')?;
+    let module = suffix.get(size.parse::<usize>().ok()?..)?.strip_prefix('m')?;
+    let (encoded, module) = module.strip_prefix('h').map_or((false, module), |rest| (true, rest));
+    let (size, suffix) = module.split_once('_')?;
+    let size = size.parse::<usize>().ok()?.checked_mul(if encoded { 2 } else { 1 })?;
+    suffix.get(size..)?.strip_prefix('_')
+}
+
 pub(crate) fn is_age_state_getter_symbol(symbol: &str) -> bool {
-    let unqualified = || {
-        let (size, suffix) = symbol.strip_prefix('p')?.split_once('_')?;
-        let module = suffix.get(size.parse::<usize>().ok()?..)?.strip_prefix('m')?;
-        let (encoded, module) = module.strip_prefix('h').map_or((false, module), |rest| (true, rest));
-        let (size, suffix) = module.split_once('_')?;
-        let size = size.parse::<usize>().ok()?.checked_mul(if encoded { 2 } else { 1 })?;
-        suffix.get(size..)?.strip_prefix('_')
-    };
-    unqualified().unwrap_or(symbol).starts_with("__age_state_")
+    unqualified_fn_symbol(symbol).unwrap_or(symbol).starts_with("__age_state_")
 }
 /// type 符号：`t{包长}_{包}m{模块长}_{模块}_{名}`。
 pub fn type_symbol(package: &str, module: &str, name: &str) -> String {

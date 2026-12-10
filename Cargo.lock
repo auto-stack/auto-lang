@@ -102,6 +102,7 @@ dependencies = [
  "auto-bindgen",
  "auto-tool-execution",
  "base64 0.22.1",
+ "proc-macro2",
  "serde",
  "serde_json",
  "sha2",

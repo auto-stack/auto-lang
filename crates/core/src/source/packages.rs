@@ -681,7 +681,7 @@ pub use graph::{
 };
 pub(crate) use binding::{
     assemble_standalone_auto, bind_packages_age_mode, bind_packages_age_mode_filtered,
-    is_age_state_getter_symbol,
+    is_age_state_getter_symbol, unqualified_fn_symbol,
 };
 pub use binding::{
     bind_package_syntax, bind_package_syntax_aggregates, bind_package_syntax_assembled,

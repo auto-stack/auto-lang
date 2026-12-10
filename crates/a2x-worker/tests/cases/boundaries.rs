@@ -10,6 +10,7 @@
 //! * SOURCE face — no a2x source file references forbidden modules/symbols
 //!   (mir_lower, av executor, cranelift, the old trans/ast-database).
 
+use proc_macro2::{TokenStream, TokenTree};
 use std::path::PathBuf;
 
 fn workspace_root() -> PathBuf {
@@ -64,6 +65,7 @@ fn manifest_face_only_sanctioned_dependencies() {
         "tempfile", // PLAN-1110: the python-script run observation temp
         // dir + native error-run scratch — rust-lang utility crate,
         // no backend/frontend/executor stack
+        "proc-macro2", // Test-only lexer for distinguishing emitted Rust from host references.
         "libloading", // PLAN-1074: test-only loader for the A2R event-module build
                       // lane (a dev-dependency; no backend/frontend/executor stack)
     ];
@@ -109,6 +111,17 @@ fn manifest_face_only_sanctioned_dependencies() {
     }
 }
 
+fn contains_identifier(tokens: TokenStream, name: &str) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Group(group) => contains_identifier(group.stream(), name),
+        TokenTree::Ident(ident) => {
+            let ident = ident.to_string();
+            ident.strip_prefix("r#").unwrap_or(&ident) == name
+        }
+        _ => false,
+    })
+}
+
 #[test]
 fn source_face_no_forbidden_references() {
     let forbidden = [
@@ -151,8 +164,18 @@ fn source_face_no_forbidden_references() {
                 scanned += 1;
                 let text = std::fs::read_to_string(&p).unwrap();
                 for needle in forbidden {
+                    let forbidden_reference = if needle == "a2r_std"
+                        && p == workspace_root().join("crates/a2x-rust/src/web_lib.rs")
+                    {
+                        // PLAN-1320 emits this path into the downstream Cargo
+                        // project. It remains forbidden as a compiler dependency
+                        // or an identifier in the compiler's own Rust code.
+                        contains_identifier(text.parse().expect("lex Web Rust emitter"), needle)
+                    } else {
+                        text.contains(needle)
+                    };
                     assert!(
-                        !text.contains(needle),
+                        !forbidden_reference,
                         "{} references forbidden `{}`",
                         p.display(),
                         needle

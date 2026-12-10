@@ -924,6 +924,12 @@ impl<'a> SemanticView<'a> {
             .map(|(_, sym, is_set)| (sym.as_str(), *is_set))
     }
 
+    /// A binder-generated live view belonging to a checked AGE package.
+    pub fn is_package_widget_view(&self, function: &FnFacts<'_>) -> bool {
+        self.globals_plan.is_some()
+            && ace_core::source::age_package::is_widget_view_fn_symbol(function.source_name)
+    }
+
     /// Whether the view was admitted for checked AGE package emission.
     pub fn is_age_package(&self) -> bool {
         self.age_package

@@ -37,6 +37,7 @@ serde_json = "1"
 tempfile = "3"
 
 [dev-dependencies]
+proc-macro2 = "1"
 # PLAN-1116 T-03: the foreign probe derives the prepared-closure digests
 # with the SAME importer the worker binds (no second importer).
 auto-bindgen = { path = "../auto-bindgen" }

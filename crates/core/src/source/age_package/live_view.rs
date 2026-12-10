@@ -24,6 +24,24 @@ pub fn widget_view_fn_name_at(node: usize, instance: usize) -> String {
     format!("{AGE_PACKAGE_HIDDEN_PREFIX}widget_view_{node}_{instance}")
 }
 
+/// Recognize the binder-qualified helper that projects a live widget view.
+pub fn is_widget_view_fn_symbol(symbol: &str) -> bool {
+    let Some(name) = crate::source::packages::unqualified_fn_symbol(symbol) else {
+        return false;
+    };
+    let Some((node, instance)) = name
+        .strip_prefix(AGE_PACKAGE_HIDDEN_PREFIX)
+        .and_then(|name| name.strip_prefix("widget_view_"))
+        .and_then(|indices| indices.split_once('_'))
+    else {
+        return false;
+    };
+    let (Ok(node), Ok(instance)) = (node.parse::<usize>(), instance.parse::<usize>()) else {
+        return false;
+    };
+    name == widget_view_fn_name_at(node, instance)
+}
+
 pub fn widget_timer_fn_name_at(node: usize, instance: usize, timer: usize) -> String {
     format!("{AGE_PACKAGE_HIDDEN_PREFIX}widget_timer_{node}_{instance}_{timer}")
 }

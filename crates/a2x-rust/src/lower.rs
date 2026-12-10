@@ -766,9 +766,37 @@ pub fn lower_program<'a>(
     entry_name: &str,
 ) -> Result<RustProgram, A2xReject> {
     let entry = view.entry(entry_name)?;
-    let mut p = lower_functions(view)?;
-    p.entry = rust_fn_name(entry.source_name);
-    Ok(p)
+    let mut program = if view.functions().iter().any(|function| view.is_package_widget_view(function)) {
+        // A package can carry live render exports that are not part of its
+        // scalar entry. Keep referenced helpers so the scalar surface still
+        // rejects unsupported work reachable through a call or callback.
+        let referenced: std::collections::BTreeSet<_> = view
+            .functions()
+            .iter()
+            .flat_map(|function| &function.body.exprs)
+            .filter_map(|expr| match &expr.kind {
+                hir::ExprKind::Call { callee, .. }
+                | hir::ExprKind::CreateClosure { callee, .. }
+                | hir::ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
+                _ => None,
+            })
+            .collect();
+        let initializers = view.global_init_fns();
+        lower_functions_filtered(
+            view,
+            |function| {
+                !view.is_package_widget_view(function)
+                    || function.def_index == entry.def_index
+                    || referenced.contains(&function.def_index)
+                    || initializers.contains(&function.source_name)
+            },
+            false,
+        )?
+    } else {
+        lower_functions(view)?
+    };
+    program.entry = rust_fn_name(entry.source_name);
+    Ok(program)
 }
 
 /// Whether a param of this type+mode passes by reference.

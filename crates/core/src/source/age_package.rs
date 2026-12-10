@@ -53,7 +53,7 @@ pub(crate) use procedural::procedural_scene_value_functions;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
-pub use live_view::{widget_timer_fn_name_at, widget_view_fn_name_at, ImageSurfaceEventPayload};
+pub use live_view::{is_widget_view_fn_symbol, widget_timer_fn_name_at, widget_view_fn_name_at, ImageSurfaceEventPayload};
 pub(crate) use widget_runtime::{add_widget_runtime_state, runtime_computed_name, WidgetRuntimeFilter};
 pub use widget_runtime::{
     widget_timer_interval_ms, AgeWidgetRuntimeComponent, AgeWidgetRuntimeHandler,
