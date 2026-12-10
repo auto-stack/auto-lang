@@ -2680,6 +2680,9 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             AttrValueKind::LightingEnvKind
                             | AttrValueKind::LightingFogMode
                             | AttrValueKind::LightingFloat
+                            | AttrValueKind::InteractionBool
+                            | AttrValueKind::InteractionLiteral
+                            | AttrValueKind::InteractionTarget
                             | AttrValueKind::LightingVec3 => {
                                 let evaluators =
                                     crate::source::age_package::lighting_env_scene_value_functions(

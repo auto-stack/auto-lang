@@ -600,6 +600,10 @@ pub enum AgeSceneElement {
         mode: String,
     },
     Camera3d,
+    CameraController3d {
+        mode: String,
+        target_node: Option<String>,
+    },
     PostFx3d {
         tonemapping: String,
     },
@@ -7232,6 +7236,11 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        lighting_env::check_interaction_profile(&comp.node, capabilities)
+            .map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
@@ -7293,6 +7302,17 @@ fn resolve_scene_elements(
                 AgeSceneElement::Fog3d { mode }
             } else if row.kind == "camera3d" {
                 AgeSceneElement::Camera3d
+            } else if row.kind == "cameraController3d" {
+                let literal = |key| row.attrs.iter().find_map(|attr| {
+                    match &attr.value.kind {
+                        ExprKind::StrLit(value) if attr.key == key => Some(value.clone()),
+                        _ => None,
+                    }
+                });
+                AgeSceneElement::CameraController3d {
+                    mode: literal("mode").unwrap_or_else(|| "orbit".into()),
+                    target_node: literal("target_node"),
+                }
             } else if row.kind == "postfx3d" {
                 let tonemapping = row
                     .attrs

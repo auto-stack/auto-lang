@@ -34,6 +34,7 @@ pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
 pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
 pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v1";
 pub const CAP_AGE3D_LIGHTING_ENV: &str = "age3d.lighting-env.v1";
+pub const CAP_AGE3D_INTERACTION_CAMERA: &str = "age3d.interaction-camera.v1";
 pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
@@ -504,6 +505,7 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "envLight",
     "fog3d",
     "camera3d",
+    "cameraController3d",
     "postfx3d",
 ];
 
@@ -542,6 +544,9 @@ pub enum AttrValueKind {
     LightingVec3,
     LightingEnvKind,
     LightingFogMode,
+    InteractionLiteral,
+    InteractionBool,
+    InteractionTarget,
     PostFxFloat,
     PostFxBool,
     PostFxString,
@@ -580,6 +585,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         LightingEnvKind, LightingFloat, LightingFogMode, LightingVec3, PbrFloat, PbrIndex,
         PbrMaterialRef, PbrVec3,
     };
+    if key == "pickable" && matches!(element, "primitive3d" | "model3d" | "instancedMesh") {
+        return Some(AttrValueKind::InteractionBool);
+    }
     match element {
         "pbrMaterial" => return match key {
             "base_color_linear" | "emissive" => Some(PbrVec3),
@@ -633,6 +641,14 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         "camera3d" => return match key {
             "eye" | "target" => Some(LightingVec3),
             "fov" => Some(LightingFloat),
+            _ => None,
+        },
+        "cameraController3d" => return match key {
+            "mode" | "target_node" => Some(AttrValueKind::InteractionLiteral),
+            "target" => Some(AttrValueKind::InteractionTarget),
+            "distance" | "min_distance" | "max_distance" | "yaw" | "pitch" | "min_pitch"
+            | "max_pitch" | "damping" | "move_speed" | "look_sensitivity" => Some(LightingFloat),
+            "auto_rotate" | "pointer_lock" => Some(AttrValueKind::InteractionBool),
             _ => None,
         },
         "postfx3d" => return match key {

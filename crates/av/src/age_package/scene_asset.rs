@@ -5,9 +5,11 @@ use ace_core::source::age_package::{
     AgePackageCompilation, AgePackageDescription, AgePbrMaterialBinding, AgeResourceTarget,
     AgeSceneElement,
 };
-use ace_core::source::age_resources::{SCENE_ASSET_LOAD_SYMBOL, SCENE_ASSET_PORT};
+use ace_core::source::age_resources::{MODEL3D_GLB_SYMBOL, SCENE_ASSET_LOAD_SYMBOL, SCENE_ASSET_PORT};
 
 use super::{execute_value, resolve_symbol, Value};
+use super::scene_values::{has, SceneValues};
+use super::ExecLimits;
 
 /// A checked scene row with the original paths and the actual AV offset.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +22,78 @@ pub struct ObservedSceneAssetRow {
     pub instance: String,
     pub instance_span: Span,
     pub position: [f32; 3],
+    pub pickable: bool,
     pub pbr_material: Option<AgePbrMaterialBinding>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObservedInteractionModel3d {
+    pub name: String,
+    pub path: String,
+    pub instance: Option<String>,
+    pub position: [f32; 3],
+    pub scale: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub pickable: bool,
+}
+
+pub fn observe_interaction_models(
+    compiled: &AgePackageCompilation,
+    component_index: usize,
+    limits: &ExecLimits,
+) -> Result<Vec<ObservedInteractionModel3d>, String> {
+    let mut models: Vec<_> = observe_scene_asset_rows(compiled, component_index)?
+        .into_iter()
+        .map(|row| ObservedInteractionModel3d {
+            name: row.name,
+            path: row.path,
+            instance: Some(row.instance),
+            position: row.position,
+            scale: [1.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            pickable: row.pickable,
+        })
+        .collect();
+    let component = &compiled.description.components[component_index];
+    let mut values = SceneValues::new(compiled, component, 0, limits, "interaction-camera");
+    for row in &component.scene {
+        if row.kind != "model3d" || !matches!(&row.element, AgeSceneElement::Element3d) {
+            continue;
+        }
+        let reference = component.resource_refs.iter()
+            .find(|reference| reference.row == row.name && reference.attr == "model")
+            .ok_or_else(|| values.error(row, "model", "missing checked model binding"))?;
+        let AgeResourceTarget::Resource { module, name, port } = &reference.target else {
+            return Err(values.error(row, "model", "expected a declared GLB resource"));
+        };
+        let path = compiled.description.resources.iter().find(|resource| {
+            &resource.module == module && &resource.name == name && &resource.port == port
+                && resource.op == MODEL3D_GLB_SYMBOL
+        }).and_then(|resource| resource.symbol.clone())
+            .ok_or_else(|| values.error(row, "model", "expected a checked GLB path"))?;
+        let position = if has(row, "position") { values.vector(row, "position")? } else { [0.0; 3] };
+        let scale = match row.attrs.iter().find(|(attr, _)| attr == "scale") {
+            Some((_, value)) if matches!(&value.kind, ace_core::source::ast::ExprKind::TupleLit(_)) =>
+                values.vector(row, "scale")?,
+            Some(_) => [values.float(row, "scale", None)?; 3],
+            None => [1.0; 3],
+        };
+        let yaw = if has(row, "yaw") { values.float(row, "yaw", None)? } else { 0.0 };
+        let pitch = if has(row, "pitch") { values.float(row, "pitch", None)? } else { 0.0 };
+        models.push(ObservedInteractionModel3d {
+            name: row.name.clone(),
+            path,
+            instance: None,
+            position,
+            scale,
+            yaw,
+            pitch,
+            pickable: has(row, "pickable") && values.boolean(row, "pickable")?,
+        });
+    }
+    Ok(models)
 }
 
 pub fn observe_scene_asset_rows(
@@ -29,6 +102,8 @@ pub fn observe_scene_asset_rows(
 ) -> Result<Vec<ObservedSceneAssetRow>, String> {
     let rows = project_scene_asset_rows(&compiled.description, component_index)?;
     let component = &compiled.description.components[component_index];
+    let limits = ExecLimits::default();
+    let mut values = SceneValues::new(compiled, component, 0, &limits, "interaction-camera");
     let assets = component.scene.iter().filter_map(|row| match &row.element {
         AgeSceneElement::SceneAsset(selection) => Some((row, selection)),
         _ => None,
@@ -36,6 +111,7 @@ pub fn observe_scene_asset_rows(
     rows.into_iter()
         .zip(assets)
         .map(|(mut row, (original, selection))| {
+            row.pickable = has(original, "pickable") && values.boolean(original, "pickable")?;
             let error = |detail| {
                 format!(
                     "source.age.scene-asset-binding @{}..{}: {detail}",
@@ -163,6 +239,7 @@ pub fn project_scene_asset_rows(
                 instance: selection.instance.clone(),
                 instance_span: selection.instance_span,
                 position,
+                pickable: false,
                 pbr_material: selection.pbr_material.clone(),
             })
         })
