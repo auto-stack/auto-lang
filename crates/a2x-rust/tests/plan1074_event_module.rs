@@ -534,8 +534,7 @@ widget DynListProbe {
     assert!(emitted.lib_rs.contains("a2x_dyn_unpack_list_i32("));
 }
 
-#[test]
-fn a2r_dyn_share_list_push_object_ctor_and_display_compile_with_rustc() {
+fn dyn_share_list_module_source() -> String {
     const SRC: &str = r#"
 widget DynShareProbe {
     msg { Run }
@@ -626,16 +625,28 @@ widget DynShareProbe {
     };
     let emitted = assemble_event_program_module(&program, "s_dyn_share", "s_dyn_share")
         .expect("dyn share, list push, object ctor, and display lower cleanly on A2R");
-    assert!(emitted.lib_rs.contains("match a2x_str_display_dyn(&e"));
-    assert!(emitted.lib_rs.contains("match a2x_str_display_i32("));
-    assert!(emitted.lib_rs.contains("a2x_dyn_share("));
-    assert!(emitted.lib_rs.contains("a2x_dyn_clone("));
+    emitted.lib_rs
+}
 
-    let tmp = std::env::temp_dir();
-    let pid = std::process::id();
-    let rs_path = tmp.join(format!("p1115_dyn_share_{pid}.rs"));
-    let rmeta_path = tmp.join(format!("libp1115_dyn_share_{pid}.rmeta"));
-    std::fs::write(&rs_path, &emitted.lib_rs).expect("write generated rust module");
+#[test]
+fn a2r_dyn_share_list_push_object_ctor_and_display() {
+    let source = dyn_share_list_module_source();
+    let (_, handler) = source.split_once("fn fn___age_ev_on_Run(").expect("Run handler");
+    let (handler, _) = handler.split_once("\n}").expect("end of Run handler");
+    assert!(handler.contains("match a2x_str_display_dyn(&e"));
+    assert!(handler.contains("match a2x_str_display_i32("));
+    assert!(handler.contains("a2x_dyn_share("));
+    assert!(handler.contains("a2x_dyn_clone("));
+}
+
+#[test]
+#[ignore = "explicit build lane: invokes rustc on the generated dynamic module"]
+fn a2r_dyn_share_list_push_object_ctor_and_display_compile_with_rustc() {
+    let source = dyn_share_list_module_source();
+    let dir = scratch();
+    let rs_path = dir.join("lib.rs");
+    let rmeta_path = dir.join("libdyn_share.rmeta");
+    std::fs::write(&rs_path, source).expect("write generated rust module");
     let out = std::process::Command::new("rustc")
         .args([
             "--edition",
@@ -653,6 +664,7 @@ widget DynShareProbe {
         .expect("invoke rustc");
     let _ = std::fs::remove_file(&rs_path);
     let _ = std::fs::remove_file(&rmeta_path);
+    let _ = std::fs::remove_dir(dir);
     assert!(
         out.status.success(),
         "generated rust module failed rustc:\n{}",

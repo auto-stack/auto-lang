@@ -770,17 +770,7 @@ pub fn lower_program<'a>(
         // A package can carry live render exports that are not part of its
         // scalar entry. Keep referenced helpers so the scalar surface still
         // rejects unsupported work reachable through a call or callback.
-        let referenced: std::collections::BTreeSet<_> = view
-            .functions()
-            .iter()
-            .flat_map(|function| &function.body.exprs)
-            .filter_map(|expr| match &expr.kind {
-                hir::ExprKind::Call { callee, .. }
-                | hir::ExprKind::CreateClosure { callee, .. }
-                | hir::ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
-                _ => None,
-            })
-            .collect();
+        let referenced = referenced_function_defs(view);
         let initializers = view.global_init_fns();
         lower_functions_filtered(
             view,
@@ -797,6 +787,19 @@ pub fn lower_program<'a>(
     };
     program.entry = rust_fn_name(entry.source_name);
     Ok(program)
+}
+
+pub(crate) fn referenced_function_defs(view: &SemanticView<'_>) -> std::collections::HashSet<usize> {
+    view.functions()
+        .iter()
+        .flat_map(|function| &function.body.exprs)
+        .filter_map(|expr| match &expr.kind {
+            hir::ExprKind::Call { callee, .. }
+            | hir::ExprKind::CreateClosure { callee, .. }
+            | hir::ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Whether a param of this type+mode passes by reference.

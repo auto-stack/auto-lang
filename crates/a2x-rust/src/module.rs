@@ -26,11 +26,10 @@
 //! `a2r.module.payload`; no payload is silently dropped.
 
 use ace_a2x_core::{A2xReject, SemanticView, Ty};
-use ace_core::hir::ExprKind;
 use ace_core::source::age_component::ComponentEventProgram;
 use ace_core::source::ast::TypeWord;
 
-use crate::lower::{lower_functions, rust_fn_name};
+use crate::lower::{lower_functions, referenced_function_defs, rust_fn_name};
 use crate::print::print_program;
 use crate::rt::record_text_runtime_source;
 
@@ -367,17 +366,7 @@ pub fn assemble_event_program_module(
     // The package also carries scenario selectors for the AV view. The C
     // event module exposes its own cells and does not export those selectors.
     // Keep any selector still referenced by checked code or the init chain.
-    let referenced_defs: std::collections::HashSet<_> = view
-        .functions()
-        .iter()
-        .flat_map(|f| &f.body.exprs)
-        .filter_map(|expr| match &expr.kind {
-            ExprKind::Call { callee, .. }
-            | ExprKind::CreateClosure { callee, .. }
-            | ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
-            _ => None,
-        })
-        .collect();
+    let referenced_defs = referenced_function_defs(&view);
     let unused_selectors: std::collections::HashSet<_> = view
         .functions()
         .iter()
