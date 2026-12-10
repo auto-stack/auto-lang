@@ -1,7 +1,7 @@
 ---
 plan_id: PLAN-1322
-status: execution_done
-plan_revision: 1
+status: executing
+plan_revision: 2
 feature_name: a2r-dynamic-list-recovery
 author: []
 created_at: 2026-12-10
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x]
-current_step: 2
+current_step: 1
 total_steps: 2
 ---
 
@@ -52,13 +52,13 @@ Rust、ACE/A2X、Windows 桌面。auto-lang 基于 PLAN-1321 的 `ec0572fcf5`，
 
 ## 7. 验收标准
 
-- AC-01（work，已通过）真实 merged 桌面探针执行列表转换并保留顺序、文本和原列表，错误的顶层类型与元素类型均失败。生成运行时中直接验证 `DynType` 和部分列表清理。
-- AC-02（work，已实测）auto-edit merged 越过列表转换和列表装箱错误。编译仍停在编辑器宿主原语 `auto.widget.editor.set-text.v1`，未创建窗口。
+- AC-01（work，当前主线通过）真实 merged 桌面探针执行列表转换并保留顺序、文本和原列表，错误的顶层类型与元素类型均失败。生成运行时中直接验证 `DynType` 和部分列表清理。
+- AC-02（work，当前主线待复验）auto-edit merged 越过列表转换和列表装箱错误。编译仍停在编辑器宿主原语 `auto.widget.editor.set-text.v1`，未创建窗口。
 
 ## 8. 执行步骤
 
 - [x] T-01（work）在 `crates/a2x-rust/src/lower_coll.rs` 与 `coll.rs` 实现并验证 AC-01。
-- [x] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
+- [ ] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
 
 工作树为 `C:/Users/zhaop/.codex/worktrees/lang-1322/auto-lang`，分支 `plan-1322-dev`。同组 auto-ui、auto-down、auto-web 作为固定依赖。输出在 `D:/autostack/plan-artifacts/plan-1322`。
 
@@ -75,6 +75,21 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 - auto-edit 的首轮 merged 验证通过列表恢复后，在复用文件树列表 `g` 时报 `use-after-move`，已修复。第二轮真实启动越过该处，在 `call target not admitted (def #1388)` 退出。临时诊断构建解析出 `auto.widget.editor.set-text.v1`，见 `auto-edit-merged-diagnostic/stderr.txt`。诊断修改已撤回并恢复正常工具构建。
 
 实测与测试记录均保留在 `D:/autostack/plan-artifacts/plan-1322`。
+
+### 2026-12-10 删码后基面复审与适配
+
+原候选 `0d991d3a0d` 基于 1321 旧 ABI 和删码前的编译器。正式 1321 已归档，AutoUI `1b8235a4`，AutoLang `1fd598bc56`。将 1322 在原工作树重放，保留现有 `a2x_dyn_unpack_list_with` 和标量转换，补嵌套 typed list 与 object 元素的选择。列表装箱统一以借用读取，保留已有单精度、双精度与 char 的受支持路径及读后使用语义。合并冲突解决后候选为 `43cf23f6f5`，旧候选业务和固定组日志继续保留历史。影响到新的编译器候选，T-01/T-02 重新开放。
+
+- 当前目标：先重跑 `plan1115_t01_pilots` 的动态列表和原基本语义，再用同组工具重放真实 merged JSON 列表探针及 AutoEdit 首错。随后执行完整受影响 `ace-a2x`，依实际差额复审和合并。
+- 同组入口来源：AutoUI `1b8235a4`、AutoDown `6cdc2630`、AutoWeb `60ff12fb`，AutoEdit `b46d850`。AutoLang 工作树中新代码合并后有针对性复验尚未完成。
+
+### 2026-12-10 当前候选定向复验
+
+- `cargo test --locked --offline -j 2 -p ace-a2x-rust --test plan1115_t01_pilots -- --test-threads=1`，16/16。编译 37.14s，执行 0.22s，命令墙钟 37.529s。新增的普通源入口检查单独重放，含启动和退出约 0.16s。
+- `cargo build --locked --offline -j 2 -p auto-ui-tools --bin auto-ui-tool`，rc=0，墙钟 199.100s。工具 SHA-256 `8b005b735e7c1853daa3fd4d50d2db7f23ab8d423532029db90bd8b36386c181`，同组 AutoUI `1b8235a4`。
+- 该工具以 `AUTO_UI_ENGINE=a2r`、`AUTO_UI_BACK_TOPOLOGY=merged` 和 `AUTO_UI_SCRIPT=2:click:0:0,8:click:0:1,14:click:0:2` 运行原 `list-probe`。4.232s / rc=0，真实窗口显示 `中文🐦`，Rust handler 成功派发一次，错误元素与错误顶层类型分别回滚。探针实际包含嵌套列表恢复、源别名读回及新列表写入。
+- 使用该次真实生成 Rust 模块附加原清理与别名控制，将辅助调用对齐主线 `a2x_dyn_unpack_list_*`。`rustc --edition 2021 --test` 准备 0.491s，运行命令 0.080s，2/2。独立重放各约 0.01s，验证错误前缀释放、输入别名保留及改动恢复后副本时原列表不变。上述发现与清理未分测。
+- T-01 当前候选的行为已验证。T-02 的真实 AutoEdit 重放和完整 `ace-a2x` 仍待完成。
 
 ## 10. 待澄清事项
 

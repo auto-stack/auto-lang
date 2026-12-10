@@ -70,6 +70,10 @@ fn dynamic_list_recovery_uses_the_checked_element_type() {
         lowered.contains("a2x_dyn_unpack_list_i32("),
         "{lowered}"
     );
+    assert!(
+        lowered.contains("a2x_dyn_pack_list_i32(&"),
+        "{lowered}"
+    );
 }
 
 /// P2（1084 显式 null，T-03 翻绿点）：Nil 族整链绿。
