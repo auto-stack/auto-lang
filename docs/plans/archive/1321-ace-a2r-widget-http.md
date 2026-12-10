@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1321
-status: reviewed
+status: archived
 plan_revision: 2
 feature_name: ace-a2r-widget-http
 author: []
@@ -77,7 +77,7 @@ work 阶段完成，`plan_revision: 1`。auto-lang `e697b29fbe`，auto-ui `ef861
 
 ### 2026-12-10 独立复审交接
 
-`stage: review`，`review_scope: final`，`outcome: needs_fix`，绑定原 r1 合同、AutoLang `ec0572fcf5` / `e697b29fbe`、AutoUI `fcd93e1c`。此次审查独立于原实施会话。删码后主线已有不同的 HTTP ABI；待复验面为 AC-01/02/03。禁止把旧冻结工具的通过记录用作当前联合候选证据。[正式复审记录](../reviews/1321-a2r-widget-http-baseline-review.md)
+`stage: review`，`review_scope: final`，`outcome: needs_fix`，绑定原 r1 合同、AutoLang `ec0572fcf5` / `e697b29fbe`、AutoUI `fcd93e1c`。此次审查独立于原实施会话。删码后主线已有不同的 HTTP ABI；待复验面为 AC-01/02/03。禁止把旧冻结工具的通过记录用作当前联合候选证据。[正式复审记录](../../reviews/1321-a2r-widget-http-baseline-review.md)
 
 恢复工作使用原工作树组，基于删码后主线复用 `a2r.http.bind.v1`，仅移植缺失的受检按钮派发与状态回写。每日用例检查当前帧根操作与负控，由独立的工具准备与窗口运行保留 GET/POST 的真实端到端断言。依次补 AutoUI 定向验证、merged/split 和 AutoEdit 实跑、受影响固定组及最终复审。
 
@@ -95,7 +95,11 @@ r2 按目前已落地主线归并重复实现。AC-03 的既有「通过 HTTP �
 - `auto-ui-tool --internal-vm-exec-ace <probe>/src/front/app.at`，`AUTO_UI_ENGINE=a2r`、`AUTO_UI_SCRIPT=2:click:0:0`。merged 3.680s / 36 帧，split 2.533s / 37 帧，各 rc=0 / Rust handler 1 次 / 点击后显示 `项目🐦!`。
 - 带后端状态的加强控制中，GET `read()` 和 POST `echo()` 各增加一个计数。额外只读 `countHits()` 验证准确计数为 2。merged 6.613s / 36 帧，split 5.455s / 35 帧，各 rc=0 / Rust handler 1 次 / `项目🐦!`。入口 traces 核对实际拓扑，脚本自动退出。每项时间包含其本次准备和清理，各阶段未单独计时。
 - 同一新工具实跑 `D:/autostack/auto-edit/specs/auto-edit/src/front/app.at` merged，99.619s / rc=1。首错为 `intrinsic auto.widget.console.clear.v1 is outside the compute surface`，实质归 1323 宿主能力范围。该结果满足本计划的诊断口径，保留 AutoEdit 实窗验收于 1323/1324。
-- `stage: review` · `review_scope: final` · `outcome: pass`。核实 r2 三条 AC、受影响代码与文档增量，冻结修复后的跨仓身份。旧工具收据与旧组红按历史保留。此前独立于原实现的基线审查及本次复验签发见 [1321 复审记录](../reviews/1321-a2r-widget-http-baseline-review.md)。`next: merge`。
+- `stage: review` · `review_scope: final` · `outcome: pass`。核实 r2 三条 AC、受影响代码与文档增量，冻结修复后的跨仓身份。旧工具收据与旧组红按历史保留。此前独立于原实现的基线审查及本次复验签发见 [1321 复审记录](../../reviews/1321-a2r-widget-http-baseline-review.md)。`next: merge`。
+
+### 2026-12-10 交付
+
+`stage: merge` · `landed` · `canonical_verified`。AutoUI `1b8235a43501dd61de5da61febe2b16f5c1d9c71` 与 AutoLang `324dc6be649701a3e7f8cf7c72817296ecff36e0` 快进进入各自 `master`。AutoLang `HEAD:crates` 与删码后原基面一致。AutoUI `HEAD:crates` 与实际工具构建源码树一致。验证与复审见 §9，[交付报告](../reports/1321-delivery.md)和[当前规范](../../specs/ace-migration/m2-autoui.md#2026-12-10-plan-1321--受检桌面包的-a2r-http-json-点击)。归档后检查工作树、原始证据归属和清理预条件。
 
 ## 10. 待澄清事项
 
