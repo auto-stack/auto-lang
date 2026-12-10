@@ -249,6 +249,14 @@ T-03 AutoEdit A2R 首帧和业务分格。实装公开命令 `auto run -r rs` �
 
 T-03 013 配对更新。装入 `157365ba` 重建工具配对后，清除本次进程的工具覆盖，`auto gen <013-project> -r rust --delivery-root <bundle>` 通过，生成 3,147 个文件。随包 `verify.py` 的资源与主题完整性检查通过，`cargo generate-lockfile --offline` 通过。生成源码含实际 CRUD 端点和 `TodoStoreMsg::SetInput` 转发。见 `todo-delivery/rs-route-installed-r2-1324/retry/progress.log`。应用构建、业务输入、勾选及 A/B/恢复 A 仍待验收。
 
+T-03 A2R split 冷启复验。相同配对安装及应用 pin 以 `auto run -r rs --no-merge` 在 530.216 秒出首帧，工具日志确认回环地址和受检后端。文件树逐一打开两文档通过，但切回 A 再次超时，和 merged 定位相同。见 `auto-edit/a2r-installed-split-1324/receipt.json`。两种部署形式的首帧均有实机证据，标签切换与后续业务仍未验收。
+
+T-02 原生装载复验。`auto-os-config-back` 在 `5abc5f9` 以 Windows `cargo build --locked --offline -p auto-os-config-back` 构建外置 DLL 和服务，279.988 秒通过。以正式 `auto-host-runtime` 装入真实 DLL（SHA-256 `d0226c5ab1cc8bd97fd7e7bb2bcd807452c954be0f3439d3f58b50ae2edb159c`），17 项既有注册到位。隔离注册表的模块和分组可读，配置写入有旧值备份，非法 JSON 拒绝且字节不变，卸载并重新装入 DLL 可读回新值。见 `os-config/native-abi-probe`。整套桌面安装、前端实际 `modulesCount` 以及 AV 主题读写真值仍待 1327 配对候选复验。
+
+T-02 实装入口定位。使用第二版配对安装和实际外置 DLL，公开 `auto run -r av --no-merge` 正常识别 `pac.at` 外置目录、加载 DLL 并创建受检回环后端，15.683 秒在 `modulesCount` 收到原合同所述 404（`os-config/installed-r2-probe`）。`b28890d` 补前端模块侧栏的 10 项原生查询注册，真实注册函数测试覆盖顺序、分组成员、归一化 ID、独立项、越界和坏输入。以相同编译依赖构建此版 DLL 重放后越过 `modulesCount`，15.649 秒在下一项 `fetchDesktopCfgSafe` 收到具名 404（`os-config/installed-r2-native-projection-probe`）。`6c911fe` 补原生桌面配置投影和字段读取，接续复验。
+
+T-03 013 实际 Windows 构建。第二版官方交付的 `cargo build --locked --offline -p todo` 到 `auto-stdlib-assembly` 拒绝缺少 `include_str!` 输入 `crates/auto-macros/src/lib.rs`，exit 101（`todo-delivery/rs-route-installed-r2-1324/retry/app-build.log`）。扫描该交付包 crate 的 `src` / `build.rs` 中字面量 `include_str!`、`include_bytes!` 与 `include!`，此为唯一未找到的包内路径。AutoMan `48c0008` 与 AutoUI `0a02f869` 把原文件作为发行和交付的编译期输入纳入校验，ACE 候选继续不把该宏 crate 装入 Cargo workspace。第三版工具、正式安装及实际构建正在重放。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
