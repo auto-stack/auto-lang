@@ -1078,7 +1078,7 @@ fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
                 params.push(format!("ptr{index}: i64"));
                 params.push(format!("len{index}: i32"));
                 bindings.push_str(&format!(
-                    "        let s{index} = if len{index} == 0 {{ \"\" }} else {{\n            if ptr{index} == 0 || len{index} < 0 {{ return Err(AutoTrap::DynType); }}\n            let bytes = unsafe {{ std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize) }};\n            std::str::from_utf8(bytes).map_err(|_| AutoTrap::DynType)?\n        }};\n"
+                    "        let s{index} = if len{index} == 0 {{ \"\" }} else {{\n            if ptr{index} == 0 || len{index} < 0 {{ return Err(AutoTrap::Foreign(-1107)); }}\n            let bytes = unsafe {{ std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize) }};\n            std::str::from_utf8(bytes).map_err(|_| AutoTrap::Foreign(-1107))?\n        }};\n"
                 ));
                 if let SeedSpec::Record { id, cell } = spec {
                     bindings.push_str(&format!(
