@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1322
-status: executing
+status: execution_done
 plan_revision: 2
 feature_name: a2r-dynamic-list-recovery
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x]
-current_step: 1
+current_step: 2
 total_steps: 2
 ---
 
@@ -53,12 +53,12 @@ Rust、ACE/A2X、Windows 桌面。auto-lang 基于 PLAN-1321 的 `ec0572fcf5`，
 ## 7. 验收标准
 
 - AC-01（work，当前主线通过）真实 merged 桌面探针执行列表转换并保留顺序、文本和原列表，错误的顶层类型与元素类型均失败。生成运行时中直接验证 `DynType` 和部分列表清理。
-- AC-02（work，当前主线待复验）auto-edit merged 越过列表转换和列表装箱错误。编译仍停在编辑器宿主原语 `auto.widget.editor.set-text.v1`，未创建窗口。
+- AC-02（work，当前候选已实测）auto-edit merged 越过列表转换和列表装箱错误。记录 HTTP 与列表之后的宿主原语首错。原候选为 `auto.widget.editor.set-text.v1`，当前候选为 `auto.widget.console.clear.v1`，均未创建窗口。
 
 ## 8. 执行步骤
 
 - [x] T-01（work）在 `crates/a2x-rust/src/lower_coll.rs` 与 `coll.rs` 实现并验证 AC-01。
-- [ ] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
+- [x] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
 
 工作树为 `C:/Users/zhaop/.codex/worktrees/lang-1322/auto-lang`，分支 `plan-1322-dev`。同组 auto-ui、auto-down、auto-web 作为固定依赖。输出在 `D:/autostack/plan-artifacts/plan-1322`。
 
@@ -89,7 +89,8 @@ work 阶段完成列表切片，独立复审和合并待办。编译器提交为
 - `cargo build --locked --offline -j 2 -p auto-ui-tools --bin auto-ui-tool`，rc=0，墙钟 199.100s。工具 SHA-256 `8b005b735e7c1853daa3fd4d50d2db7f23ab8d423532029db90bd8b36386c181`，同组 AutoUI `1b8235a4`。
 - 该工具以 `AUTO_UI_ENGINE=a2r`、`AUTO_UI_BACK_TOPOLOGY=merged` 和 `AUTO_UI_SCRIPT=2:click:0:0,8:click:0:1,14:click:0:2` 运行原 `list-probe`。4.232s / rc=0，真实窗口显示 `中文🐦`，Rust handler 成功派发一次，错误元素与错误顶层类型分别回滚。探针实际包含嵌套列表恢复、源别名读回及新列表写入。
 - 使用该次真实生成 Rust 模块附加原清理与别名控制，将辅助调用对齐主线 `a2x_dyn_unpack_list_*`。`rustc --edition 2021 --test` 准备 0.491s，运行命令 0.080s，2/2。独立重放各约 0.01s，验证错误前缀释放、输入别名保留及改动恢复后副本时原列表不变。上述发现与清理未分测。
-- T-01 当前候选的行为已验证。T-02 的真实 AutoEdit 重放和完整 `ace-a2x` 仍待完成。
+- T-02 同一新工具实跑 `auto-edit@b46d850` 的真实 merged 入口，98.287s / rc=1，首错 `intrinsic auto.widget.console.clear.v1 is outside the compute surface`，已越过列表恢复和列表装箱。当前 `AC-02` 已实测，console 宿主归 PLAN-1323。
+- `stage: work` · `outcome: execution_done`。r2 实现 `a710dbc8fe`、`2bc9ad60ad`，新增借用断言及定向证据 `e8ef67932d`。工作步骤 2/2。完整 Windows `cargo t ace-a2x`、独立最终复审和合并待执行，且跨仓候选身份须同时满足本记录。
 
 ## 10. 待澄清事项
 
