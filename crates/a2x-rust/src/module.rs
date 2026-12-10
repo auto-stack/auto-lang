@@ -876,8 +876,8 @@ struct SeedSpec {
 
 fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
     match ty {
-        "int" | "i32" => Ok(SeedSpec {
-            carriers: vec!["i32"],
+        "int" | "i32" | "i64" => Ok(SeedSpec {
+            carriers: vec![if ty == "i64" { "i64" } else { "i32" }],
             convert: "p".to_string(),
         }),
         "bool" => Ok(SeedSpec {
@@ -895,7 +895,7 @@ fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
         other => Err(reject(
             "a2r.module.payload",
             format!(
-                "seed field `{name}` has type `{other}` — this slice carries int/bool/float/str only"
+                "seed field `{name}` has type `{other}` — this slice carries int/i64/bool/float/str only"
             ),
         )),
     }
@@ -916,6 +916,10 @@ fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
                 } else {
                     args.push(format!("p{index}"));
                 }
+            }
+            ["i64"] => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("p{index}"));
             }
             ["i64", "i32"] => {
                 params.push(format!("ptr{index}: i64"));

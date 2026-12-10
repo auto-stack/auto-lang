@@ -172,7 +172,7 @@ fn plan1074_event_module_builds_and_loads() {
 
 /// The same build lane for a `str`/`bool` model: owned string cells free the
 /// old buffer before a write, the getter copies the current bytes, and the
-/// seed entry crosses a borrowed string pair.
+/// seed entry crosses a borrowed string pair and preserves a 64-bit cell.
 #[test]
 #[ignore = "explicit build lane: invokes rustc; daily tier consumes the published module"]
 fn plan1074_event_module_str_bool_cells() {
@@ -187,6 +187,8 @@ fn plan1074_event_module_str_bool_cells() {
         var count int = 0
         var name str = "Auto"
         var dark bool = false
+        var stamp i64 = 0
+        var items []int = []
     }
     view { text "x" }
     on {
@@ -201,10 +203,13 @@ fn plan1074_event_module_str_bool_cells() {
         None,
         true,
     )
-    .expect("str/bool event program compiles");
+    .expect("str/bool/i64 event program compiles");
     let module = assemble_event_program_module(&program, "probe", "probe").expect("module");
-    assert_eq!(module.cells.len(), 3);
+    assert_eq!(module.cells.len(), 4);
     assert!(module.cells.iter().any(|c| c.name == "name" && c.str_cell));
+    let cell_symbol = |name: &str| {
+        module.cells.iter().find(|c| c.name == name).unwrap().symbol.as_bytes()
+    };
     let dir = scratch();
     let lib_rs = dir.join("lib.rs");
     std::fs::write(&lib_rs, &module.lib_rs).expect("write lib.rs");
@@ -225,12 +230,13 @@ fn plan1074_event_module_str_bool_cells() {
     unsafe {
         let lib = Library::new(&dll).expect("load cdylib");
         let init: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.init.v1").unwrap();
-        let seed: Symbol<extern "C" fn(i32, i64, i32, i32) -> i32> =
+        let seed: Symbol<extern "C" fn(i32, i64, i32, i32, i64) -> i32> =
             lib.get(b"a2r.seed.v1").unwrap();
         let set: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.call.2.v1").unwrap();
-        let count: Symbol<extern "C" fn() -> i64> = lib.get(b"a2r.cell.0.v1").unwrap();
-        let name: Symbol<extern "C" fn(*mut u8, i32) -> i32> = lib.get(b"a2r.str.1.v1").unwrap();
-        let dark: Symbol<extern "C" fn() -> i64> = lib.get(b"a2r.cell.2.v1").unwrap();
+        let count: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("count")).unwrap();
+        let name: Symbol<extern "C" fn(*mut u8, i32) -> i32> = lib.get(cell_symbol("name")).unwrap();
+        let dark: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("dark")).unwrap();
+        let stamp: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("stamp")).unwrap();
         let mut buf = [0u8; 64];
         assert_eq!(init(), 0, "init status");
         assert_eq!(count(), 0, "initial count");
@@ -244,12 +250,15 @@ fn plan1074_event_module_str_bool_cells() {
         assert_eq!(&buf[..n as usize], b"S", "name after Set");
         let replacement = "Zed";
         assert_eq!(
-            seed(5, replacement.as_ptr() as i64, replacement.len() as i32, 1),
+            seed(
+                5, replacement.as_ptr() as i64, replacement.len() as i32, 1, -5_000_000_000,
+            ),
             0,
             "seed status"
         );
         assert_eq!(count(), 5, "count seeded");
         assert_eq!(dark(), 1, "dark seeded");
+        assert_eq!(stamp(), -5_000_000_000, "i64 stamp seeded");
         let n = name(buf.as_mut_ptr(), buf.len() as i32);
         assert_eq!(&buf[..n as usize], b"Zed", "name seeded");
     }
