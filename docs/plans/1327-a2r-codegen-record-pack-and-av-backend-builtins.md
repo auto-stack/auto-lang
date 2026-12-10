@@ -101,6 +101,12 @@ total_steps: 5
 - T-02 编译器实现 `55bb7060ef`。保留小载荷入口并使用受检记录布局为 seed 解码 JSON。两组产物显式准备后，`plan1074_event_module` 7 通过、4 个显式构建项排除，运行 0.239 秒；`plan1217_recursive_records` 3 通过，运行 2.525 秒；显式 `record_seed_and_pack_round_trip` 通过，DLL 构建、加载、调用及清理共 0.742 秒。首次 fixture 使用了包模式之外的 record 别名语法，修正后第二次显式构建暴露了 record 全局读绑定和写回所有权，修复后二进制往返断言通过。Windows 链接副产物已纳入测试路径清理。四个 app 的首帧仍待核对。
 - 材料目录 `D:/autostack/plan-artifacts/plan-1327/` 已登记，包含定向日志及固定源码和 gitlink 的审计入口 `run-audit.py`。
 
+2026-12-10 · 兼容实现与定向复测。AutoLang `1e9feba210`、`ead7bc1780`、`d1fa30c1f1` 和 AutoUI `0dcc56c0`、`7f1fde31`、`33b86900` 为本轮候选输入。宽 handler 使用单独的数组帧符号，原有短入口继续由既有直接调用承载。首次宽帧真 DLL 构建发现 T-02 的非法文本载荷分支错误引用标量运行时没有的 `DynType`，已改用共有的 `Foreign` 错误，等待新产物复验宽帧。
+
+- 受检 AV 后端两个定向用例验证 JSON 片段、临时文件、环境读取和真实回环 HTTP 418 状态及正文。最初 HTTP 回环 fixture 在 Windows 上偶发读到 TCP 重置或 `WouldBlock`。完整读完请求头并把 accepted socket 切回阻塞模式后，同一运行时二进制重新链接 fixture 三轮均通过，每轮 0.760、0.450、0.410 秒。最后一项 fixture-only 调整在候选 pin 冻结后验证，待当前候选审计读取完成再落入测试源码。
+- 扩展到 `av_backend` 测试文件时，既有 12 示例中的 `017-chat` 在 `pub` 处被拒。用前一版 AutoUI 已保留库调用相同入口与相同示例路径复现了同一 span 和诊断，见 `base-chat-demo.log`。Sys Monitor 的 `sys.*` 采样和 kill 已在原共享宿主桥，不需要重复接线。
+- 候选构建开始前将 app、依赖仓和 AutoOS 提交写入材料目录。构建完成后再次对账并由 `ui-desktop --ace-stamp-candidate` 为每个二进制写 SHA-256。第一轮候选冻结后发现标量 seed 缺陷，终止自己的未盖章构建并保留首轮输入，使用上述提交重新开始候选构建。
+
 ## 9. 待澄清事项
 
 - `sys.*`（`025-sys-monitor`）与 `auto.env`（`036-tetris`）在 `auto-ui` `av_backend` 是否已有部分托管实现或需同步开端接能力，T-03 开工前先只读核对 `auto-ui` 与 `ace-av-core`。
