@@ -176,6 +176,10 @@ pub fn vec3_scale(v Vec3, s float) Vec3 {
     return Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }
 }
 
+pub fn vec3_neg(v Vec3) Vec3 {
+    return Vec3 { x: 0.0 - v.x, y: 0.0 - v.y, z: 0.0 - v.z }
+}
+
 pub fn vec3_dot(a Vec3, b Vec3) float {
     return a.x * b.x + a.y * b.y + a.z * b.z
 }
@@ -312,6 +316,24 @@ pub fn mat4_identity() Mat4 {
         m00: 1.0, m01: 0.0, m02: 0.0, m03: 0.0,
         m10: 0.0, m11: 1.0, m12: 0.0, m13: 0.0,
         m20: 0.0, m21: 0.0, m22: 1.0, m23: 0.0,
+        m30: 0.0, m31: 0.0, m32: 0.0, m33: 1.0
+    }
+}
+
+pub fn mat4_from_translation(t Vec3) Mat4 {
+    return Mat4 {
+        m00: 1.0, m01: 0.0, m02: 0.0, m03: 0.0,
+        m10: 0.0, m11: 1.0, m12: 0.0, m13: 0.0,
+        m20: 0.0, m21: 0.0, m22: 1.0, m23: 0.0,
+        m30: t.x, m31: t.y, m32: t.z, m33: 1.0
+    }
+}
+
+pub fn mat4_from_scale(s Vec3) Mat4 {
+    return Mat4 {
+        m00: s.x, m01: 0.0, m02: 0.0, m03: 0.0,
+        m10: 0.0, m11: s.y, m12: 0.0, m13: 0.0,
+        m20: 0.0, m21: 0.0, m22: s.z, m23: 0.0,
         m30: 0.0, m31: 0.0, m32: 0.0, m33: 1.0
     }
 }

@@ -9,7 +9,7 @@ use ace_av_core::mir::{
     MirModule, MirSlot, MirType, RecordTypeRef, SlotKind, Terminator,
 };
 use ace_core::source::age_package::{AgePackageCompilation, AgePackageComponent, AgeSceneElement};
-use ace_core::source::age_resources::MAX_INSTANCED_BATCH;
+use ace_core::source::age_resources::{MAX_INSTANCED_BATCH, MAX_SURFACE_INSTANCES};
 use ace_lowering::lower_checked_age_package;
 
 use super::live_view;
@@ -109,10 +109,19 @@ pub fn observe_procedural_instancing(
     let mut base_mir: Option<MirModule> = None;
     let mut primitives = Vec::new();
     let mut instanced = Vec::new();
+    let mut total_instances = 0usize;
 
     for row in &component.scene {
         match &row.element {
             AgeSceneElement::Primitive3d { kind } => {
+                total_instances = total_instances
+                    .checked_add(1)
+                    .filter(|n| *n <= MAX_SURFACE_INSTANCES)
+                    .ok_or_else(|| {
+                        format!(
+                            "source.age.procedural-budget: total surface instances exceed {MAX_SURFACE_INSTANCES}"
+                        )
+                    })?;
                 let spec = read_primitive_spec(kind, row, &mut values)?;
                 let position = if has(row, "position") {
                     values.vector(row, "position")?
@@ -154,6 +163,14 @@ pub fn observe_procedural_instancing(
                     ));
                 }
                 let count = count_i32 as usize;
+                total_instances = total_instances
+                    .checked_add(count)
+                    .filter(|n| *n <= MAX_SURFACE_INSTANCES)
+                    .ok_or_else(|| {
+                        format!(
+                            "source.age.procedural-budget: total surface instances exceed {MAX_SURFACE_INSTANCES}"
+                        )
+                    })?;
                 let time = match time_override {
                     Some(t) => t,
                     None if has(row, "time") => values.float(row, "time", None)?,

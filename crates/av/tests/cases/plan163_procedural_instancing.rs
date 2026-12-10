@@ -120,6 +120,17 @@ fn check() str {{
     let vlerp Vec3 = math3d.vec3_lerp(math3d.vec3(0.0, 2.0, 4.0), math3d.vec3(4.0, 6.0, 8.0), 0.25)
     if !near(vlerp.x, 1.0) || !near(vlerp.y, 3.0) || !near(vlerp.z, 5.0) {{ return "vlerp" }}
 
+    let vneg Vec3 = math3d.vec3_neg(math3d.vec3(1.0, -2.0, 3.5))
+    if !near(vneg.x, -1.0) || !near(vneg.y, 2.0) || !near(vneg.z, -3.5) {{ return "vneg" }}
+
+    let mt Mat4 = math3d.mat4_from_translation(math3d.vec3(3.0, -4.0, 5.0))
+    let pt Vec3 = math3d.mat4_transform_point(mt, math3d.vec3(1.0, 2.0, 3.0))
+    if !near(pt.x, 4.0) || !near(pt.y, -2.0) || !near(pt.z, 8.0) {{ return "mtrans" }}
+
+    let ms Mat4 = math3d.mat4_from_scale(math3d.vec3(2.0, 3.0, 4.0))
+    let ps Vec3 = math3d.mat4_transform_point(ms, math3d.vec3(1.5, -1.0, 0.5))
+    if !near(ps.x, 3.0) || !near(ps.y, -3.0) || !near(ps.z, 2.0) {{ return "mscale" }}
+
     return "ok"
 }}
 "#,
@@ -420,6 +431,108 @@ node BadNan {
     assert!(
         err_nan.contains("procedural-nonfinite") || err_nan.contains("did not succeed"),
         "unexpected nan error: {err_nan}"
+    );
+
+    let inf_src = r#"use std.age_math3d.Mat4
+fn inf_place(i int, t float) Mat4 {
+    let a = 10000000000.0
+    let b = a * a
+    let huge = b * b
+    return math3d.mat4_from_translation(math3d.vec3(huge, 0.0, 0.0))
+}
+node BadInf {
+    view-3d {
+        instancedMesh m {
+            kind: "box"
+            count: 2
+            transform: inf_place
+        }
+    }
+}
+"#;
+    let compiled_inf = compile_age_package_with_scenario(
+        &[input("main", inf_src)],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[
+            PACKAGES_CAPABILITY.into(),
+            CAP_AGE3D_PROCEDURAL_INSTANCING.into(),
+        ],
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![],
+        },
+    )
+    .expect("inf source compiles");
+    let err_inf = observe_procedural_instancing(&compiled_inf, 0, 0, None, &ExecLimits::default())
+        .expect_err("Inf matrix must be rejected by nonfinite guard");
+    assert!(
+        err_inf.contains("source.age.procedural-nonfinite"),
+        "expected procedural-nonfinite, got: {err_inf}"
+    );
+    let err_time_nan = observe_procedural_instancing(
+        &compiled_inf,
+        0,
+        0,
+        Some(f32::NAN),
+        &ExecLimits::default(),
+    )
+    .expect_err("NaN time_override must be rejected");
+    assert!(err_time_nan.contains("source.age.procedural-nonfinite"));
+
+    // Cumulative surface instance budget > 65536 across 5 batches fails fast before execution
+    let multi_budget_src = r#"use std.age_math3d.Mat4
+fn id_place(i int, t float) Mat4 { return math3d.mat4_identity() }
+node OverSurface {
+    view-3d {
+        instancedMesh b0 {
+            kind: "box"
+            count: 16384
+            transform: id_place
+        }
+        instancedMesh b1 {
+            kind: "box"
+            count: 16384
+            transform: id_place
+        }
+        instancedMesh b2 {
+            kind: "box"
+            count: 16384
+            transform: id_place
+        }
+        instancedMesh b3 {
+            kind: "box"
+            count: 16384
+            transform: id_place
+        }
+        instancedMesh b4 {
+            kind: "box"
+            count: 1
+            transform: id_place
+        }
+    }
+}
+"#;
+    let compiled_multi = compile_age_package_with_scenario(
+        &[input("main", multi_budget_src)],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[
+            PACKAGES_CAPABILITY.into(),
+            CAP_AGE3D_PROCEDURAL_INSTANCING.into(),
+        ],
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![],
+        },
+    )
+    .expect("multi-batch module compiles");
+    let err_multi =
+        observe_procedural_instancing(&compiled_multi, 0, 0, None, &ExecLimits::default())
+            .expect_err("cumulative > 65536 surface instances must fail fast");
+    assert!(
+        err_multi.contains("source.age.procedural-budget"),
+        "expected procedural-budget, got: {err_multi}"
     );
 }
 

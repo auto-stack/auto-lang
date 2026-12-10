@@ -36,6 +36,7 @@ pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_PBR_MATERIALS: usize = 512;
 pub const MAX_INSTANCED_BATCH: usize = 16_384;
+pub const MAX_SURFACE_INSTANCES: usize = 65_536;
 pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
     "box", "sphere", "cylinder", "cone", "capsule", "plane", "torus",
 ];
