@@ -4,7 +4,7 @@ status: executing               # drafting → executing → execution_done → 
 feature_name: a2r-codegen-record-pack-and-av-backend-builtins
 author: []
 created_at: 2026-12-10
-updated_at: 2026-12-10
+updated_at: 2026-12-11
 plan_revision: 1
 depends_on:
   - archive/1321-ace-a2r-widget-http
@@ -17,7 +17,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [a2x-rust, ace-core, ace-av-core]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -83,9 +83,9 @@ total_steps: 5
 
 ## 7. 执行步骤
 
-- [ ] **T-01**（Phase 1）修复 `a2x-rust` 剩余 4 个 `rustc` 错（`E0308`/`E0596`/`E0106`）、接入 `console.clear`/`time.now-ms` intrinsic 并修复 `016-calendar` `use-after-move`。
-- [ ] **T-02**（Phase 2）实现具名 `record -> A2xDyn` 打包合成与 `seed` record 字段支持，并补齐单测。
-- [ ] **T-03**（Phase 3）在 `ace-core` / `ace-av-core` 补齐 `json.*` + 后端 `http`、`fs.write`、`sys.*`、`auto.env` 受检后端原语（先做并发边界核查后再改共享表）。
+- [x] **T-01**（Phase 1）修复 `a2x-rust` 剩余 4 个 `rustc` 错（`E0308`/`E0596`/`E0106`）、接入 `console.clear`/`time.now-ms` intrinsic 并修复 `016-calendar` `use-after-move`。
+- [x] **T-02**（Phase 2）实现具名 `record -> A2xDyn` 打包合成与 `seed` record 字段支持，并补齐单测。
+- [x] **T-03**（Phase 3）在 `ace-core` / `ace-av-core` 补齐 `json.*` + 后端 `http`、`fs.write`、`sys.*`、`auto.env` 受检后端原语（先做并发边界核查后再改共享表）。
 - [ ] **T-04** 运行 `ace-a2x-rust`、`ace-core`、`ace-av` 与 `auto-ui-runtime` 相关测试（禁止非必要跑 `cargo t`/`docs_gen`）。
 - [ ] **T-05** 重建并盖章 `auto-os/.auto/ace-candidate/`，验证 `test_v_neg_and_ba01.py`（5/5）并执行 28 应用 A2R 审计对照，复审后归档。
 
@@ -111,6 +111,34 @@ total_steps: 5
 
 - AutoMusk 与 Sys Monitor 发生同一运行形态，宿主同步等待拖过 AV 的 2 秒执行片。AutoUI `06567f76` 由后台线程执行网络及系统采样，沿现有挂起/续跑机制，job 由当次后端请求持有。延迟 2.2 秒的回环响应正确回传 418 和正文，另一个 JSON/文件/环境用例通过，两个新用例合计 2.33 秒。全 `av_backend` 文件 5 通过、1 个既有 Chat 示例源码拒绝，4.97 秒。
 - AutoLang `8023082a24` 在只读动态形参上保持调用者句柄，解决 Weather 的 Rust 按值误移动。File Manager 触发动态值恢复到具名 record，改为与 seed 共用受检布局解码器。事件模块日常用例 7 通过、4 个显式构建用例单独执行且 4/4 通过，共 2.38 秒。具名记录用例覆盖 `record → JSON → record`、seed 和原记录继续可读。已核对 `COLL_TRAPS_FROZEN` 原文一致。宽 handler 候选 DLL 派发测试通过，0.36 秒，验证混合载荷和缺参拒绝。
+
+2026-12-11 · 最终固定候选验证。AutoLang `8023082a2464d2a2046cb6997c70d2f2048fb2ba`、AutoUI `06567f765a73ea06918a16fb5e37a409d8d055a2`、AutoOS `1945bd6eb39ec9f660ea7be2990e4b33753d636b`。使用在位的 28 个 app pin 和同组依赖，构建三个 debug 工具并盖章。auto、auto-ui-tool、ui-desktop 分别构建 50.838、66.993、54.101 秒，SHA-256 核验及 V-NEG/B-A01 5/5。定向复测末尾发现三个工作树被移除，导致该轮提交回读失败。按原提交恢复工作树后重新进行最后一轮全量，28 个应用都有终态，输入回读 `verified`。
+
+- **AC-02**：Video Player、Photo Gallery 均发布首帧。Calendar、Chat、Database、AutoGet 越过原前端诊断，当前失败位于应用后端。Jade Edit 生成带控制台宿主导入的 53.9 MB Rust，并进入冷编译；宽派发 DLL 探针通过。Weather、Charts、RealWorld 越过原具名记录或 seed 诊断并达到后端。File Manager 生成 79.8 MB Rust，冷启动到达 240 秒上限。
+- **AC-03**：AutoMusk、Paint、Sys Monitor 发布首帧。Jade Garden 首个诊断为 `back::api` 中 `List<Str>` 的 HOF 元素域，Tetris 首个诊断为 `back::db` 对 `str` 的下标。宿主定向测试覆盖所补 JSON、HTTP、文件、环境和长任务续跑。
+- **AC-04 未达标**：按 PLAN-095 的原 2 秒首帧窗口和 240 秒启动上限，全量 1077.309 秒，9/28。对照 PLAN-1326 原始全量 6/28，新增 Calculator、Paint、Syslog、AutoMusk，Minesweeper 全量零帧。同候选单独冷跑 Minesweeper 时，原窗口发布 19 帧，耗时 3.927 秒，15 秒窗口亦通过。剩余还有 12 个 AV 后端诊断、3 个前端源码诊断，以及 Launcher、Jade Edit、File Manager 三个冷启动超时。AutoOS PLAN-096 和 AutoLang PLAN-1328 均仍是 `drafting`。AutoOS 启动债务已更新。
+- 在 `C:/Users/zhaop/.codex/worktrees/lang-1327/auto-os` 中运行 `python -B D:/autostack/plan-artifacts/plan-1327/run-audit.py --candidate-name candidate-http-repair --output-dir D:/autostack/plan-artifacts/plan-1327/audit-28-final-replay` 复跑。候选盖章、输入 pin、逐应用 stdout/stderr 和校验结果均在材料目录；汇总为 `audit-28-final.md`，原始数据为 `audit-28-final/report.json`。
+
+### 定向测试与剩余验收
+
+测试绑定上述候选提交。明确需要编译生成 Rust 的测试在单独的构建验证环节运行。未采集的阶段耗时记为未计。
+
+| 实际范围 | 执行结果 | 准备秒 | 发现 | 测试秒 | 清理 | 总墙钟 |
+|---|---|---:|---|---:|---|---|
+| `ace-a2x-rust --lib` | 日常 10 通过，显式编译 2 通过 | 9.814 | 未计 | 0.07 + 0.31 + 0.51 | 含于测试 | 未计 |
+| `plan1074_event_module` | 日常 7 通过，显式构建 4 通过 | 4.78 | 未计 | 0.28 + 2.38 | 含于测试 | 未计 |
+| `ace-core --lib`，`source::` 与 `json` 筛选 | 151 通过，33 排除 | 52.035 | 未计 | 4.57 | 未计 | 未计 |
+| `ace-av-core --lib`，`legacy_json_text_budget_and_missing_values` | 1 通过，132 排除 | 19.158 | 未计 | 0.00（libtest 显示） | 含于测试 | 未计 |
+| `plan1217_recursive_records`，显式构建 | 3 通过 | 3.904 | 未计 | 1.38 | 含于测试 | 5.573 |
+| `ace-av --lib`，`age_package::live_session::tests` | 21 通过，47 排除 | 110.157 | 未计 | 1.48 | 未计 | 未计 |
+| `auto-ui-runtime --lib`，`ui::ace_a2r_guest::tests` | 日常 4 通过，显式构建 5 通过 | 104.303 | 未计 | 0.09 + 2.16 | 含于测试 | 未计 |
+| `auto-ui-runtime`，`av_backend` | 2 个新增用例均通过，整组 5 通过、1 个基线已有失败 | 未计 | 未计 | 2.33 / 4.97 | 含于测试 | 未计 |
+| `test_v_neg_and_ba01.py` | 5 通过 | 已复用盖章候选 | 未计 | 未计 | 未计 | 未计 |
+| 28 个 active ACE 应用冷跑 | 9 通过、19 未通过 | 已复用盖章候选 | 未计 | 1077.309 | 含于审计 | 1077.309 |
+
+新增 `record_seed_and_pack_emit_checked_layout` 在 0.28 秒的日常范围内通过，`record_seed_and_pack_round_trip` 最终单例 0.88 秒，`wide_handler_frame_dispatches_mixed_payload` 单例 0.36 秒。后端的 `checked_backend_legacy_http_keeps_status_and_body` 和 `checked_backend_supports_legacy_json_file_and_env_operations` 两例串行合计 2.33 秒。其余新增 JSON 单例的 libtest 时间见表。所有新增用例均在 10 秒内。`COLL_TRAPS_FROZEN` 保持原值。AV 后端整组的遗留失败为 017-chat demo 的 `pub` 源码准入，前序 PLAN-1323 库同诊断、同 span。
+
+`stage: work`，revision 1，状态保持 `executing`。T-01 到 T-03 已有提交及应用或定向复测证据。T-04 的完整固定回归组待跑，T-05 的 28 应用审计已留档，AC-04、复审和合入尚未完成。准备统一回归时检测到 AutoUI PLAN-175 的 AutoLang `cargo-nextest` 仍在执行，PID 27408；本轮执行了上表的单包定向验证。代码保存在 `codex/lang-1327-a2r-codegen` 和 `codex/ui-for-lang-1327`。
 
 ## 9. 待澄清事项
 
