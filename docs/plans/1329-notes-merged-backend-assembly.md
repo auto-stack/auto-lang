@@ -81,6 +81,8 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 - 原始输出 `D:/autostack/plan-artifacts/plan-1329/auto-lang/{windows,linux}-backend-verified.log`、`{windows,linux}-runtime-verified.log`、`{windows,linux}-current-notes-db.log`。
 - 后续候选将已有 `~T` 类型语法接入普通 Auto 包，按函数声明使用 Rust 异步体发射，并在形参和值位置允许 `tag`。Windows 共享生成组执行 8 例全部通过，包含同模块同步和 `~str` 函数正确选择 producer。真实资源模块及 Linux 后续候选的证据各自记录。
 - Web 后端的静态导入可位于类型声明之后，普通包绑定仍执行原有导入顺序规则。Web 预处理对旧换行字面量保留原内容。真实 HTTP 资源在生成 Rust 中引用宿主类型，同名自定义记录保留其类型，上传能力按值传递一次。两端共享生成组各 9 过，实际发射、编译与运行各 3 过，资源用例覆盖文件描述符与 HTTP 409 拒绝收据。完整上传和 Notes 产品构建仍待复跑。见 `{windows,linux}-backend-resources.log` 和 `{windows,linux}-runtime-resources.log`。
+- Notes `565cb09` 的 8 个同源后端模块在 Windows 和 Linux 均通过严格装配。双端各 345 份证明，逐模块发射字节数和证明数一致，见 `{windows,linux}-notes-module-resources.log`。Windows 整包随后进入独立 AutoWeb 混合模板状态判定，见 OS-062 的同源记录。
+- 候选 `d427d6e43c` 将未声明载荷依赖的处理器体保留条件下沉到共享剪枝入口。Windows 和 Linux 最小复现均通过，验证路线发现时从 `.draft_body = v` 推断 `FpEditDraft(str)`，已声明载荷及带注解的冷体继续剪枝。见 `{windows,linux}-ace-payload.log`。Windows Notes 完整 ACE 回归待消费该候选。
 
 ## 10. 待澄清事项
 
