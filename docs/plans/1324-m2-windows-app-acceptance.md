@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -21,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-2026-12-10 r1。承接 PLAN-1320 物理删码后的 Windows 产品验收差额，落实 AutoUI PLAN-172 的 `os-config` 交接，并将 AutoEdit 和 013 AddTodo 的专项收据纳入同一 Windows 候选。当前阶段为计划起草。
+2026-12-10 r1。承接 PLAN-1320 物理删码后的 Windows 产品验收差额，落实 AutoUI PLAN-172 的 `os-config` 交接，并将 AutoEdit 和 013 AddTodo 的专项收据纳入同一 Windows 候选。当前开展 T-01 候选与验收矩阵冻结。
 
 ## 1. 目标
 
@@ -127,13 +127,15 @@ OS-095 首帧审计在 `auto-os@f7d226d`、`auto-os-config@2e1b8cd` 的 merged �
 - [ ] **T-05（review，依赖 T-04）** 独立核应用分母、所有已知缺口的真实 dispatch、逐格业务 oracle 和安装后负控，绑定计划 revision 和实际候选。验 AC-04/05。
 - [ ] **T-06（merge，依赖 T-05）** 核落主身份和变化触面，交 Windows 收据、关闭相关债务、更新路线图并归档。联合签收按路线图汇合 Linux 和批量回归收据。验 AC-05。
 
-AutoLang 使用 `D:/autostack/.wt/lang-1324/auto-lang`，分支 `plan-1324-dev`，触及外仓时使用同组兄弟工作树。计划材料统一登记在 `D:/autostack/plan-artifacts/plan-1324`。
+AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `codex/plan-1324-dev`，触及外仓时使用同组兄弟工作树。计划材料统一登记在 `D:/autostack/plan-artifacts/plan-1324`。
 
 ## 9. 复审记录
 
 2026-12-10 · `stage: new`，`PLAN-1324`，`plan_revision: 1`，`outcome: pass`。依据用户本轮路线图与逐 App 验收要求及本计划 §4 的冻结收据。`next: work`，按 §8 前置开始，当前无实现或运行收据。
 
+2026-12-10 · `stage: work` · `PLAN-1324 r1` · 开工。用户授权按 1324 → 029 的顺序执行，由当前 Codex 会话持有 1324。专用工作树位于 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `codex/plan-1324-dev`，起始提交 `ac9cb2e0326dc0a33086d375ef73b8e1de7567df`。冻结业务矩阵、候选及公开入口后做 T-02 与 T-03。AutoOS PLAN-096 负责 os-config 源码和后端统一供料，1324 负责实际安装成果及 Windows 产品验收。T-01 的计划进度在完成核对后记录。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
-- 1323 的当前分支仍是计划骨架。1324 的 AutoEdit 产品终验依赖 1323 正式实现、独立复审及落主收据。
+- 1323 已完成正式复审、两仓落主及归档。1324 使用其交付能力验证实际发行入口、编辑保存与失败恢复。
