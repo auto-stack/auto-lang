@@ -79,6 +79,8 @@ total_steps: 3
 | Jade Edit | 53,907,050 | 240.220 秒 | 达到启动预算 |
 | File Manager | 79,793,912 | 240.302 秒 | 达到启动预算 |
 
+2026-12-11 · PLAN-1327 同步 PLAN-175 后，以相同 app pin 和 240 秒冷启动预算复验。上述三例均生成与历史记录字节数一致的 Rust 文件，耗时分别为 Launcher 240.209 秒、Jade Edit 240.199 秒、File Manager 240.412 秒。固定输入与原始报告见 `D:/autostack/plan-artifacts/plan-1327/audit-28-review.md` 和 `audit-28-review/report.json`。
+
 ## 9. 待澄清事项
 
 - `err_frees` 收敛后是否同步减少 `rustc` debuginfo（或维持当前 debuginfo 合同），T-01 实测字节构成后再定，优先消除源码重复膨胀本身。

@@ -18,7 +18,7 @@
 | AC-01 | A2R 固定组 673/673。Rust lowering 4/4。AutoUI A2R guest 日常 4/4、显式构建 5/5。新增受检 HTTP 续跑与 JSON、文件、环境用例 2/2。AutoLang 全固定组门禁失败，明细见下节。AutoUI `av_backend` 全文件 5/6，`017-chat` demo 的 `pub` 源码准入失败已在 PLAN-1323 基线复现，诊断 span 323..326。 |
 | AC-02 | 具名记录 seed、动态打包及往返由 `plan1074_event_module.rs` 的发射断言和显式 DLL 用例覆盖，原记录保持可读。宽事件以 AutoUI 宿主加载混合参数 DLL 并拒绝错参。历史 28 应用审计中 Video Player、Photo Gallery 达到首帧，Calendar、Chat、Database、AutoGet、Weather、Charts、RealWorld 跨过原前端阻断，Jade Edit、File Manager 已触达生成 Rust 的冷编译。 |
 | AC-03 | AutoUI 两项定向覆盖 HTTP 418 的长请求续跑与正文、受检 JSON 片段、文件和环境读取。历史候选中 AutoMusk、Paint、Sys Monitor 达到首帧，Jade Garden 和 Tetris 进入后端源码类型诊断。 |
-| AC-04 | 历史冻结候选为 AutoLang `8023082a24`、AutoUI `06567f76` 和 AutoOS `1945bd6eb39ec9f660ea7be2990e4b33753d636b`。工具 SHA-256 与提交回读 verified，V-NEG/B-A01 5/5，28 项全有终态，9 项首帧通过。同步 PLAN-175 后的产品候选仍待重盖章、复跑 V-NEG/B-A01 与全量，历史数据仅作为对照。 |
+| AC-04 | 在表列 AutoLang、AutoUI 和 AutoOS `1945bd6eb39ec9f660ea7be2990e4b33753d636b` 重建、盖章并复跑。同一批 28 个 app pin 全部有终态，SHA-256 匹配，V-NEG/B-A01 5/5，提交及入口回读 `verified`，首帧 10/28。相比历史候选 9/28，Minesweeper 恢复，原 9 个通过项全部保持通过。 |
 
 SD-01 和 SD-02 在冻结 AutoLang 提交的 `docs/specs/ace-migration/m2-autoui.md` 中。核对了 `pack_to_dyn` 与具名布局解码、`module.rs` 的短/宽 handler 符号、AutoUI `ace_a2r_guest.rs` 的宽事件分派和 `native_proxy/av_backend/host.rs` 的挂起/续跑。`COLL_TRAPS_FROZEN` 值不变。规范增量在候选分支待发布。
 
@@ -40,6 +40,14 @@ SD-01 和 SD-02 在冻结 AutoLang 提交的 `docs/specs/ace-migration/m2-autoui
 - AutoUI guest 显式准备 376.669 秒，日常和构建两段测试分别 0.07 和 1.88 秒，两次执行墙钟合计 2.391 秒。宽事件单项测试 0.52 秒，墙钟 1.479 秒。后端模块显式准备 85.086 秒，新增 HTTP 2.27 秒、JSON/文件/环境 0.06 秒，完整文件测试 3.73 秒。
 
 官方 `cargo t ace-av` 重准备 46.872 秒，定向 `stdlib_list_946_native_end_pop` 通过，单例 0.603 秒，执行墙钟 18.820 秒。基于同一已校验归档，按原选择精确筛出 29 项原生准备失败和 1 项系统进程预算失败。29 项并行补测 26 通过、3 失败，执行墙钟 235.142 秒。单独的标准库语料用例通过，测试 1195.577 秒，执行墙钟 1206.931 秒。系统进程预算用例在本次复验通过。最后两份补跑为 `review-av-runtime-remaining-results/results.json` 和 `review-av-runtime-corpus-results/results.json`，均保留实际子事件绑定。
+
+## 28 应用复验
+
+三个 debug 工具 `auto`、`auto-ui-tool`、`ui-desktop` 分别构建 81.434、87.509、77.523 秒，AutoOS 健康检查为 28 个 active repo、0 个缺 `pac.at`。2 秒首帧窗口与 240 秒启动预算保持一致。全量 1158.487 秒，10 项首帧通过，12 项 AV 后端源码诊断、3 项前端源码诊断、3 项冷启动超时。所有失败应用的首个诊断与历史候选一致。Video Player 4 帧，Photo Gallery 5 帧，Minesweeper 14 帧。Launcher 240.209 秒、Jade Edit 240.199 秒、File Manager 240.412 秒，生成文件大小分别为 63,453,247、53,907,050、79,793,912 字节。
+
+`audit-28-review.md` 与 `audit-28-review/report.json` 记录逐应用过程和冻结输入。原始报告 SHA-256 为 `41e8288222b68f30b8b20da127a315e823efbba377f34e6dfbba32a7d584d4eb`。在组内 AutoOS 检出执行 `python -B D:/autostack/plan-artifacts/plan-1327/run-audit.py --candidate-name candidate-review --output-dir <新结果目录>` 可用同一盖章候选复跑。
+
+本轮冻结后 PLAN-176 又向 AutoLang 主线交付至 `a336297821`，AutoUI 主线推进至 `22502f4e`。上表证据绑定本轮冻结提交。恢复最终复审时需要同步交付基线并验证受影响的组与联合候选。
 
 ## 可复跑材料
 
