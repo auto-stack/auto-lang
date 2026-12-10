@@ -5,7 +5,7 @@ feature_name: a2r-codegen-record-pack-and-av-backend-builtins
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-11
-plan_revision: 1
+plan_revision: 2
 depends_on:
   - archive/1321-ace-a2r-widget-http
   - archive/1322-a2r-dynamic-list-recovery
@@ -29,7 +29,7 @@ total_steps: 5
 
 ## 1. 目标
 
-在语言与编译器仓 `auto-lang` 内按三阶段消除当前 28 应用 A2R 审计及 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md)（71/71 AV 画廊）暴露的共享语言/运行时阻断，使 28 个 active ACE 应用中除纯体量性能项（`028-launcher`，见 [PLAN-1328](1328-a2r-module-size-and-compile-time.md)）和 App 自身源码项（见 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md)）外全部通过 A2R 编译与首帧验收。
+修复 28 应用 A2R 审计暴露的共享编译器与宿主阻断，冻结当前交付的代码与验证基线。应用源码与后端源码兼容项由 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 跟进，生成 Rust 的冷编译超时由 [PLAN-1328](1328-a2r-module-size-and-compile-time.md) 跟进。
 
 ## 2. 架构方案
 
@@ -68,26 +68,31 @@ total_steps: 5
   - `sys` 模块采样原语（`processes` / `disks` / `users` / `kill` 等，解除 `025-sys-monitor` 阻断）
   - `auto.env` 模块（解除 `036-tetris` 阻断）
 
+### 规范增量
+
+- **SD-01**：在 docs/specs/ace-migration/m2-autoui.md 补充受检 A2R 具名记录与动态值、JSON seed 及宽 handler 调用契约。原有短 handler 符号继续用于最多六个调用字。关联 AC-01、AC-02。
+- **SD-02**：同一桌面规范补充 merged AV 后端承载的 JSON 文本与宿主操作，以及 HTTP、系统操作挂起后的续跑。关联 AC-01、AC-03。交付不宣称剩余应用已达到首帧。
+
 ## 5. 测试设计
 
-- **单元测试（`auto-lang`）**：`cargo test --offline -p ace-a2x-rust`（含 `rustc --emit=metadata` 编译验证新增用例与 `collections_and_language_runtime_sources_both_compile_with_rustc`）、`cargo test --offline -p ace-core --lib`、`cargo test --offline -p ace-av`。
+- **AutoLang 固定回归**：cargo t ace-source ace-av ace-a2x ace-rust-lowering 使用固定组并集。先显式准备 debug 工具和归档，再执行冻结收据。Rust 元数据、动态库往返、释放检查等需构建的专项回归单独测量。
 - **宿主集成测试（`auto-ui`）**：`cargo test --offline -p auto-ui-runtime --features ace-bridge --lib ui::ace_a2r_guest` 与 `av_backend`。
 - **端到端基线门（`auto-os`）**：重编并盖章 `auto-os/.auto/ace-candidate/`（`auto-ui-tool.exe` + `ui-desktop.exe --features ace-min`），运行 `python scripts/tests/test_v_neg_and_ba01.py`（5/5）与 28 应用 A2R 审计脚本。
 
 ## 6. 验收标准
 
-- **AC-01**：`ace-a2x-rust`、`ace-core`、`ace-av` 与 `ui::ace_a2r_guest` 全部定向单测通过且零回归；`COLL_TRAPS_FROZEN` 未被修改。
+- **AC-01**：完整 AutoLang 固定组、AutoUI A2R guest 与新增受检后端用例通过。保留适用的原始平台与专项条件，COLL_TRAPS_FROZEN 不变。对扩大测试面发现的基线失败，保留原诊断和同输入对照证据。
 - **AC-02**：Phase 1 目标（`030`、`029`、`026`、`auto-get`、`jade-edit`、`017`、`016`）全部跨过当前前端阻断；Phase 2 目标（`014`、`027`、`024`、`023`）全部跨过 `record` 打包/`seed` 阻断。
 - **AC-03**：Phase 3 目标（`auto-musk`、`jade-garden`、`031-paint`、`025-sys-monitor`、`036-tetris`）跨过 `back/api.at` 原语阻断。
-- **AC-04**：配合 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 落地后，28 应用 A2R 审计目标除 `028-launcher` 性能项（见 [PLAN-1328](1328-a2r-module-size-and-compile-time.md)）外达到全通（27/28+），交接至 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) 与 [PLAN-1324](1324-m2-windows-app-acceptance.md)。
+- **AC-04**：盖章候选在固定的 28 个 app pin 上完成全量审计，所有工具通过 SHA-256，提交回读 verified，V-NEG/B-A01 5/5，保留实际首帧计数和逐应用失败。全通目标由 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 与 [PLAN-1328](1328-a2r-module-size-and-compile-time.md) 推进，Minesweeper 的全量首帧波动纳入 PLAN-096 的回归证据。
 
 ## 7. 执行步骤
 
 - [x] **T-01**（Phase 1）修复 `a2x-rust` 剩余 4 个 `rustc` 错（`E0308`/`E0596`/`E0106`）、接入 `console.clear`/`time.now-ms` intrinsic 并修复 `016-calendar` `use-after-move`。
 - [x] **T-02**（Phase 2）实现具名 `record -> A2xDyn` 打包合成与 `seed` record 字段支持，并补齐单测。
 - [x] **T-03**（Phase 3）在 `ace-core` / `ace-av-core` 补齐 `json.*` + 后端 `http`、`fs.write`、`sys.*`、`auto.env` 受检后端原语（先做并发边界核查后再改共享表）。
-- [ ] **T-04** 运行 `ace-a2x-rust`、`ace-core`、`ace-av` 与 `auto-ui-runtime` 相关测试（禁止非必要跑 `cargo t`/`docs_gen`）。
-- [ ] **T-05** 重建并盖章 `auto-os/.auto/ace-candidate/`，验证 `test_v_neg_and_ba01.py`（5/5）并执行 28 应用 A2R 审计对照，复审后归档。
+- [ ] **T-04** 执行完整固定组并集、AutoUI A2R guest 和后端回归，读回复审基线与实际运行结果。
+- [ ] **T-05** 核对冻结候选、V-NEG/B-A01 与 28 应用完整审计，记录两个后续计划的交接。复审通过后合入并归档。
 
 ## 8. 复审记录
 
@@ -139,6 +144,8 @@ total_steps: 5
 新增 `record_seed_and_pack_emit_checked_layout` 在 0.28 秒的日常范围内通过，`record_seed_and_pack_round_trip` 最终单例 0.88 秒，`wide_handler_frame_dispatches_mixed_payload` 单例 0.36 秒。后端的 `checked_backend_legacy_http_keeps_status_and_body` 和 `checked_backend_supports_legacy_json_file_and_env_operations` 两例串行合计 2.33 秒。其余新增 JSON 单例的 libtest 时间见表。所有新增用例均在 10 秒内。`COLL_TRAPS_FROZEN` 保持原值。AV 后端整组的遗留失败为 017-chat demo 的 `pub` 源码准入，前序 PLAN-1323 库同诊断、同 span。
 
 `stage: work`，revision 1，状态保持 `executing`。T-01 到 T-03 已有提交及应用或定向复测证据。T-04 的完整固定回归组待跑，T-05 的 28 应用审计已留档，AC-04、复审和合入尚未完成。准备统一回归时检测到 AutoUI PLAN-175 的 AutoLang `cargo-nextest` 仍在执行，PID 27408；本轮执行了上表的单包定向验证。代码保存在 `codex/lang-1327-a2r-codegen` 和 `codex/ui-for-lang-1327`。
+
+2026-12-11 · stage new，revision 2，outcome pass，next work。用户明确授权跑完固定回归，复审通过后合并，剩余源码与冷编译分别移交 PLAN-096、PLAN-1328。三项实现与历史审计证据保留；完整固定组尚未执行。经核对，本轮无独立指派的终审者，复审将另起一轮核对冻结代码、完整回归与规范增量。
 
 ## 9. 待澄清事项
 
