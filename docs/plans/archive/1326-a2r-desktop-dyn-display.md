@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1326
-status: reviewed
+status: archived
 plan_revision: 1
 feature_name: a2r-desktop-dyn-display
 author: []
@@ -34,7 +34,7 @@ ACE HIR、A2R、Rust dev、AutoOS Windows 冷缓存 A2R 审计。
 
 ## 4. 需求分析与背景调查
 
-参考 [AutoOS PLAN-095](../../../auto-os/docs/plans/archive/095-ace-candidate-a2r-audit.md) 和 [审计报告](../../../auto-os/docs/reports/plan-095-a2r-audit.md)。报告中的生成代码将 `ObjectGet` 发射为 `A2xDyn`，随后的 `TextDisplay` 调度为 `a2x_str_display_i32`，导致三例 E0308。用户已授权实现与复验。原审计 AutoLang 是 `d6aa2f1bdf4c461416aaa6fddf1ed130608dbad0`。该版本至当前 master 的 `crates/a2x-rust` 及 `crates/core` 无已有内容变化。
+参考 [AutoOS PLAN-095](../../../../auto-os/docs/plans/archive/095-ace-candidate-a2r-audit.md) 和 [审计报告](../../../../auto-os/docs/reports/plan-095-a2r-audit.md)。报告中的生成代码将 `ObjectGet` 发射为 `A2xDyn`，随后的 `TextDisplay` 调度为 `a2x_str_display_i32`，导致三例 E0308。用户已授权实现与复验。原审计 AutoLang 是 `d6aa2f1bdf4c461416aaa6fddf1ed130608dbad0`。该版本至当前 master 的 `crates/a2x-rust` 及 `crates/core` 无已有内容变化。
 
 ## 5. 详细设计
 
@@ -72,7 +72,9 @@ stage: work · revision: 1 · outcome: pass · next: review。修复提交 `7296
 - `ace-a2x` 固定组 660 过、9 失败、15 跳过。固定组资源等待 123.094 s，构建准备 166.164 s，发现 20.744 s，执行子命令 104.292 s，整个已备产物运行 125.954 s。9 个用例 ID 与三类诊断的计数逐一匹配 PLAN-1322 的 `fixed-current` 原始收据。共享红灯仍开放。
 - 原始证据与复跑命令位于 `D:/autostack/plan-artifacts/plan-1326` 下的 `comparison.md`、`three-apps/report.json`、`full-audit/report.json` 和 `frame-recheck/report.json`。AutoOS 债务登记已回链本计划。
 
-stage: review · scope: final · outcome: pass · reviewed_commit: e1f7c2c0ea0a84bd7443bf233e19852b8e9f6809 · next: merge。同步 PLAN-1322 交付基面后，完整 ace-a2x 670 通过、0 失败、15 跳过。三例 Windows 定向复跑保留两项首帧通过和 Launcher 冷编译边界。[复审记录](../reviews/1326-a2r-desktop-dyn-display-review.md)。
+stage: review · scope: final · outcome: pass · reviewed_commit: e1f7c2c0ea0a84bd7443bf233e19852b8e9f6809 · next: merge。同步 PLAN-1322 交付基面后，完整 ace-a2x 670 通过、0 失败、15 跳过。三例 Windows 定向复跑保留两项首帧通过和 Launcher 冷编译边界。[复审记录](../../reviews/1326-a2r-desktop-dyn-display-review.md)。
+
+stage: merge · outcome: pass · landed: d4403fc1ffe5abd09efc96b79b8a1442e4b05a95 · canonical_verified: m2-autoui 的 PLAN-1326 条目。[交付记录](../reports/1326-delivery.md)。Launcher 冷编译证据具名交给 PLAN-1328。既有 PLAN-1320 批量回归到期事项见 [M2 路线](../../roadmap-v0.6.md)。
 
 ## 10. 待澄清事项
 
