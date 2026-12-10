@@ -4,7 +4,7 @@ status: executing              # drafting → executing → execution_done → r
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
-updated_at: 2026-12-10
+updated_at: 2026-12-11
 plan_revision: 1
 
 # /auto-plan:review 结束时填写：
@@ -165,7 +165,7 @@ OS-095 首帧审计在 `auto-os@f7d226d`、`auto-os-config@2e1b8cd` 的 merged �
 | V-03 | AutoEdit 实际工具/包完成编辑与读回，覆盖宿主派发和权限负控。013 使用实际生成的 A、B 和恢复 A 包验证独立输入、列表增量和勾选。 | AC-03 |
 | V-04 | 在发布候选中复核确认过的所有行、适用 `default`/`all-features` 构建、真实安装/重装和历史版本恢复。确认旧路径恢复仅使用隔离的旧版本产物。独立使用原入口重放缺证、修复与身份变化的格。 | AC-04、AC-05 |
 
-上述用例尚未执行。实际命令与选定固定组按 T-01/T-04 的触面登记，ACE 共享路径变更明确补 `cargo t ace-a2x` 或其实际涉及的组和真实消费者验证。主检出单实例 `cargo t all` 归 M2 批量回归关口，本计划提交可复用的 Windows 候选身份。
+T-01 范围已冻结。V-02 与 V-03 的定向重放见 §9，正式同源收据仍待补齐。实际命令与选定固定组按 T-01/T-04 的触面登记，ACE 共享路径变更明确补 `cargo t ace-a2x` 或其实际涉及的组和真实消费者验证。主检出单实例 `cargo t all` 归 M2 批量回归关口，本计划提交可复用的 Windows 候选身份。
 
 ## 7. 验收标准
 
@@ -203,6 +203,17 @@ AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `
 T-02 补测。隔离诊断副本用受检 `dynamic` 替换旧签名拼写，从相同 AV 入口复跑 104.870 秒，未出现未知类型诊断。随后记录 162 条旧 JSON 原语拒绝，分别为 `get` 84、`type_of` 28、`len` 27、`get_at` 16、`keys` 7，同时有未解析的 HTTP 和 Term 宿主。对生产合并源采用与该诊断副本字节一致的 15 项签名变更，提交 `aa266b726bd091125d2840f9ed05f2ace3f609d0`，外置契约的动态签名保持原先形式待单独核验。公共 JSON/HTTP 与在途 PLAN-1327 的修复重合。T-02 仍需同源受检派发、终端桥和实际装包。
 
 T-03 补测。以 Git 导出 013 的旧 A、旧 B 和当前源码三份，每份 6 个业务源文件逐一验证 Git 字节。各自使用同版本主题，投影只改 pac 的 Vue 渲染声明为 Rust。通过归档前保留的 AutoMan 工具（AutoOS 095，SHA-256 `0aa2cfb5e02a700f497a46190772426fa47742c3cadd07361d5809a0443e2d1b`）和与当前语言代码、UI 字节对账的 1323 AutoUI 工具，对当前源码执行 `auto gen <project> -r rust --delivery-root <staging-bundle>`，109.453 秒生成 5,817 个文件，随包资源校验 1.010 秒通过。由生成的 `View::input` 和 `AppMsg::SetInput` 静态确认向 `TodoStoreMsg::SetInput` 转发。实际编译、输入、提交、勾选及回退仍待验证。
+
+T-02/T-03 候选重放。使用 PLAN-1327 已打戳的临时构建（AutoLang `d1fa30c1f19b6dd5cf93c0ffca8f93a7c2228940`、AutoUI `33b8690090555b01ba9dc6b5fe436411fa68865f`），经官方 `man-install.py install --profile ace-candidate --candidate-dir ...` 安装至隔离根，`verify --profile ace-candidate` 校验 5,457 个文件。安装 manifest SHA-256 `2a5c020201c3cfd847dc47e06b3ec093df6ad4318f8b528241dd1d81a487843b`。该候选承载定向诊断，正式同源 Windows 产品验收仍待复验。
+
+| 模块与实际范围 | 本轮实际结果 | 证据与耗时 |
+|---|---|---|
+| os-config · 受检 merged 源装载 | 1327 消除了多数文本 JSON 和基本 HTTP 的源准入问题。运行仍在 Bind 阶段退出，剩余包括 JSON 键枚举、JSON POST、主题数据目录和 7 项 Term 宿主。 | `os-config/plan1327-diagnostic` 12.080 秒。大写 `Http.post_json` 的绑定诊断消失，但 AV 后端私有 HTTP worker 仅接受合成宿主地址，尚无实际网络派发证据。 |
+| os-config · DELETE 源签名 | 独立仓提交 `62fb25a`，按已支持的一参响应接口判状态。首轮的双参绑定错误消失，余下 44 条诊断。 | `os-config/delete-response-probe` 33.552 秒。脱离原装配的标准库导入试探均留作诊断，未纳入应用。 |
+| AutoEdit · 官方安装内 ACE/AV merged | 原提交 `b46d850` 能实际打开两文件，替换中文文本后保存多余的 `efore`。原因是全文编辑端点接收 UTF-8 字节偏移，调用以 Unicode 字符数作结束偏移。独立分支提交 `588cd0d2946a570ebdb874e1fece491245faf001`，两处全文编辑改用 `len_bytes()`。 | `auto-edit/av-merged-save-staged-1327` 76.860 秒，原文件 26 字节，误写 31 字节，预期 25 字节；`auto-edit/av-merged-unicode-fix-1327` 46.209 秒，修后逐字节一致。 |
+| AutoEdit · 同安装同修复源完整正控与部分负控 | 文件树打开 A/B、用原标签复用 A 的缓冲区、替换保存、关闭文档后从文件树重新打开并验证保存标记、非法 UTF-8 保存受控拒绝且原字节保留。应用正常退出。 | `auto-edit/av-merged-reopen-1327` 47.225 秒，各业务段 9.045 / 2.183 / 9.201 / 3.493 / 0.482 秒。冷启和应用关闭计入总时间。坏路径/缺能力、A2R 和所修 EOL 触面仍待确认。 |
+
+首轮统一安装准备等待同机现有 Cargo/nextest 工作约 55 分钟，期间没有启动该构建；AutoEdit 修复换 pin 后撤销原排队命令。1327 隔离安装仍可供定向复验。独立 A2R 准备按当前修复源和工具身份执行，冷启停留/测试等待与同机构建占用分别记录。
 
 ## 10. 待澄清事项
 
