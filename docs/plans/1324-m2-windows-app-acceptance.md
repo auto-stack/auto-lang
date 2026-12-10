@@ -233,6 +233,10 @@ T-02 受检后端。os-config `d15e330` 把三处仅需判断存在性的键操�
 
 T-04 对账 1327 最终审计 `audit-28-final/report.json`，28 个应用源 pin 与本计划 T-01 匹配，1077.309 秒，首帧 9 项通过、12 项 AV 后端诊断、3 项源码诊断、1 项会话诊断、3 项超时。对账见 `t04-final-1327-crosswalk.json`。该批次无安装后业务收据。
 
+T-02 宿主定向验证。AutoUI `a2223ad4` 保留原系统信息提供者，`cfb7c45f` 增加受检 API 派发覆盖。以本计划 `host.rs` 和候选的实际编译依赖执行探针，有序且包含转义的键、非法对象文本、平台数据目录、未拥有的句柄和回环 JSON POST 的方法、请求头、请求体、响应均通过。显式加载本地 AutoTerm DLL 后，真实终端创建、调尺寸、命令回显、跨会话拒绝和会话析构清理在 0.477 秒通过。未安装 DLL 时报告缺失且启动返回 0。收据 `settings-host-probe/terminal-runtime-with-dll.json` 记录 DLL SHA-256。实际配置应用和正式包里的 DLL 装配仍待验收。
+
+T-03 入口和源码来源定向验证。`cargo build -p auto --features ace-candidate` 通过（离线单 job，dev 无调试符号，1461.776 秒）。以该 `auto.exe` 和 AutoMan `4b57691` 的后端样例重放 `-r " RS " --no-merge`，同时开启候选门、设置继承引擎 `ace` 并指定缺失工具。1.001 秒进入 `engine=a2r, topology=split` 后按工具发现错误退出。`sdk-source-owner-probe` 用变更后的源码校验器读已验证的 1327 安装 SDK，通过包哈希核对和 `auto-ui-runtime`、`auto-ui-tools`、`auto-web` 归属检查。收据见 `rs-cli-checked-split-negative.json` 与 `sdk-source-owner-probe/receipt.json`。正式 AutoUI 工具构建和配对安装进行中，实机业务验收待其完成。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
