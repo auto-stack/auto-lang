@@ -19,20 +19,9 @@
 
 use std::cell::RefCell;
 
-pub use ::a2r_std::json_condition;
+pub use ::a2r_std::{json_condition, json_display};
 pub use ::a2r_std::type_of;
 pub use ::a2r_std::{hash, str, uuid, zip};
-
-/// Dynamic values use Auto's unquoted string form in string concatenation.
-pub fn json_display(value: &serde_json::Value) -> String {
-    if value.is_null() {
-        panic!("TypeError: unsupported operand type(s) for +: 'str' and 'NoneType'");
-    }
-    value
-        .as_str()
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| value.to_string())
-}
 
 /// Extension trait to provide stable `as_str()` for String/&str.
 /// In Rust 1.93, String::as_str() is stable but str::as_str() is still unstable (E0658).
@@ -742,7 +731,7 @@ pub mod fs {
         ::a2r_std::fs::copy(src.as_ref(), dst.as_ref()) as i64
     }
 
-    pub use ::a2r_std::fs::{copy_int, read_int_bytes};
+    pub use ::a2r_std::fs::{copy_int, read_int_bytes, size, write_int_bytes};
 
     pub fn read_bytes(path: impl AsRef<str>) -> Vec<u8> {
         std::fs::read(path.as_ref()).unwrap_or_default()

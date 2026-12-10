@@ -84,6 +84,36 @@ fn verify_web_stdlib_refs(
     Ok(proofs)
 }
 
+pub struct ScopedWebApi {
+    pub rust_code: String,
+    pub calls: std::collections::BTreeMap<String, String>,
+    pub proofs: Vec<auto_stdlib_assembly::reference::ReferenceProof>,
+}
+
+pub use ace_a2x_rust::web_lib::WebApiError;
+
+pub fn transpile_scoped_web_api(
+    path: &Path,
+    source: &str,
+    api: &ApiModule,
+) -> Result<Option<ScopedWebApi>, WebApiError> {
+    let opts = ace_a2x_rust::web_lib::WebLibOptions {
+        module_name: path.file_stem().unwrap_or_default().to_string_lossy().into(),
+        source_dir: path.parent().map(Path::to_path_buf),
+        ..Default::default()
+    };
+    let endpoints = api.endpoints.iter().map(|e| e.fn_name.as_str()).collect();
+    let Some(output) = ace_a2x_rust::web_lib::emit_scoped_web_api(source, &opts, &endpoints)? else {
+        return Ok(None);
+    };
+    let proofs = verify_web_stdlib_refs(&output.module.stdlib_refs).map_err(WebApiError::Emit)?;
+    Ok(Some(ScopedWebApi {
+        rust_code: output.module.rust_code,
+        calls: output.calls,
+        proofs,
+    }))
+}
+
 /// Transpile a raw captured handler body string into indented Rust lines and
 /// collect embedded stdlib reference proofs (PLAN-1320 ACE cutover).
 pub fn transpile_handler_body_source_with_proofs(
