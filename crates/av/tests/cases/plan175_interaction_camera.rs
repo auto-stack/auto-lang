@@ -35,11 +35,16 @@ fn compile(source: &str, caps: &[&str]) -> Result<AgePackageCompilation, String>
 #[test]
 fn plan175_math3d_matches_unsigned_and_floating_references() {
     fn mix(x: u32) -> u32 {
-        let x = (x ^ (x >> 16)).wrapping_mul(0x045d_9f3b);
-        let x = (x ^ (x >> 16)).wrapping_mul(0x045d_9f3b);
-        x ^ (x >> 16)
+        x.wrapping_mul(x.wrapping_mul(2).wrapping_add(1))
+            .rotate_left(16)
+            .wrapping_mul(73_244_475)
+            .wrapping_add(1_442_695_041)
     }
-    let hash = |seed, x, y, z| mix(mix(mix(mix(seed) ^ x) ^ y) ^ z);
+    let hash = |seed, x, y, z| {
+        let a = mix(seed).wrapping_add(x);
+        let b = mix(a).wrapping_add(y);
+        mix(mix(b).wrapping_add(z))
+    };
     let corner = |x: i32, y: i32, z: i32| {
         f64::from(hash(23, x as u32, y as u32, z as u32) >> 8) / 16_777_216.0
     };

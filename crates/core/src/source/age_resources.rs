@@ -796,6 +796,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_procedural_instancing_row(element)
         || is_lighting_env_row(element)
         || is_postfx_row(element)
+        || element == "cameraController3d"
     {
         return scene_attr_value_kind(element, key).is_some();
     }
@@ -807,7 +808,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     }
     match key {
         "kind" => is_2d_leaf,
-        "asset" | "instance" | "pbr" => element == "model3d",
+        "asset" | "instance" | "pbr" | "pickable" => element == "model3d",
         key if clip_attr_kind(key).is_some() => element == "model3d",
         // 3D 专属
         "yaw" | "pitch" | "model" => is_3d,

@@ -79,21 +79,26 @@ fn wrap_u32(value i64) i64 {
 }
 
 fn mix_u32(value i64) i64 {
-    let a = ((value / 65536i64) ^ value) * 73244475i64 % 4294967296i64
-    let b = ((a / 65536i64) ^ a) * 73244475i64 % 4294967296i64
-    return (b / 65536i64) ^ b
+    // x * (2x + 1) modulo 2^32 is a permutation. Split into 16-bit limbs
+    // to retain exact products in i64, then exchange limbs before mixing again.
+    let lo = value % 65536i64
+    let hi = value / 65536i64
+    let cross = (hi * (4i64 * lo + 1i64)) % 65536i64
+    let mixed = wrap_u32(lo * (2i64 * lo + 1i64) + cross * 65536i64)
+    let rotated = (mixed % 65536i64) * 65536i64 + mixed / 65536i64
+    return wrap_u32(rotated * 73244475i64 + 1442695041i64)
 }
 
 pub fn hash_u32(seed i64, x i64, y i64, z i64) i64 {
-    let a = mix_u32(wrap_u32(seed)) ^ wrap_u32(x)
-    let b = mix_u32(a) ^ wrap_u32(y)
-    return mix_u32(mix_u32(b) ^ wrap_u32(z))
+    let a = wrap_u32(mix_u32(wrap_u32(seed)) + wrap_u32(x))
+    let b = wrap_u32(mix_u32(a) + wrap_u32(y))
+    return mix_u32(wrap_u32(mix_u32(b) + wrap_u32(z)))
 }
 
 fn unit_from_hash(hash i64) float {
     // Keep the top 24 bits so rounding never produces 1.0.
     let bits = hash / 256i64
-    return bits.as(float) * 0.000000059604644775390625
+    return bits.to(f32) * 0.000000059604644775390625
 }
 
 pub fn rand01(seed i64, index i64) float {
@@ -101,8 +106,8 @@ pub fn rand01(seed i64, index i64) float {
 }
 
 fn lattice_floor(value float) i64 {
-    let trunc = value.as(i64)
-    if value < trunc.as(float) { return trunc - 1i64 }
+    let trunc = value.to(i64)
+    if value < trunc.to(f32) { return trunc - 1i64 }
     return trunc
 }
 
@@ -128,9 +133,9 @@ pub fn value_noise3(x float, y float, z float, seed i64) float {
     let ix = lattice_floor(px)
     let iy = lattice_floor(py)
     let iz = lattice_floor(pz)
-    let sx = smoothstep(0.0, 1.0, px - ix.as(float))
-    let sy = smoothstep(0.0, 1.0, py - iy.as(float))
-    let sz = smoothstep(0.0, 1.0, pz - iz.as(float))
+    let sx = smoothstep(0.0, 1.0, px - ix.to(f32))
+    let sy = smoothstep(0.0, 1.0, py - iy.to(f32))
+    let sz = smoothstep(0.0, 1.0, pz - iz.to(f32))
     let near = noise_plane(seed, ix, iy, iz, sx, sy)
     if sz == 0.0 { return near }
     return lerp(near, noise_plane(seed, ix, iy, iz + 1i64, sx, sy), sz)
