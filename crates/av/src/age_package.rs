@@ -32,8 +32,8 @@ mod scene_values;
 mod transform_clips;
 pub use lighting_env::{
     observe_lighting_env, ObservedCamera3d, ObservedDirLight, ObservedEnvLight, ObservedFog3d,
-    ObservedHemisphereLight, ObservedLightingEnvScene, ObservedPointLight, ObservedSky3d,
-    ObservedSpotLight,
+    ObservedHemisphereLight, ObservedLightingEnvScene, ObservedPointLight, ObservedPostFx3d,
+    ObservedSky3d, ObservedSpotLight,
 };
 pub use transform_clips::{observe_transform_clips, project_transform_clips, ObservedTransformClip};
 mod tilemap;

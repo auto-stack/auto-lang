@@ -41,9 +41,11 @@ use crate::verify::CheckedModule;
 
 mod lighting_env;
 mod live_view;
+mod materials_postfx;
 mod pbr;
 mod procedural;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
+pub(crate) use materials_postfx::postfx_scene_value_functions;
 pub(crate) use pbr::stateful_scene_value_functions;
 pub(crate) use pbr::event_scene_value_functions;
 pub use pbr::EventSceneValue;
@@ -598,6 +600,9 @@ pub enum AgeSceneElement {
         mode: String,
     },
     Camera3d,
+    PostFx3d {
+        tonemapping: String,
+    },
     /// 冻结 3D 叶（`cylinder3d` / `model3d` / `group3d`）。
     Element3d,
     /// 作者定义的 AGE node 实例化，已解析到声明模块。
@@ -7174,6 +7179,11 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        materials_postfx::check_profile(&comp.node.view.scene_components, capabilities)
+            .map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
@@ -7235,6 +7245,17 @@ fn resolve_scene_elements(
                 AgeSceneElement::Fog3d { mode }
             } else if row.kind == "camera3d" {
                 AgeSceneElement::Camera3d
+            } else if row.kind == "postfx3d" {
+                let tonemapping = row
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.key == "tonemapping")
+                    .and_then(|attr| match &attr.value.kind {
+                        ExprKind::StrLit(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| "aces".to_string());
+                AgeSceneElement::PostFx3d { tonemapping }
             } else if row.kind == "primitive3d" {
                 let kind = row
                     .attrs

@@ -100,6 +100,13 @@ impl<'a> SceneValues<'a> {
         }
     }
 
+    pub(super) fn boolean(&mut self, row: &AgeSceneRow, key: &str) -> Result<bool, String> {
+        match self.read(row, key, None)? {
+            Value::Bool(value) => Ok(value),
+            _ => Err(self.error(row, key, "expected Bool")),
+        }
+    }
+
     pub(super) fn vector(&mut self, row: &AgeSceneRow, key: &str) -> Result<[f32; 3], String> {
         Ok([
             self.float(row, key, Some(0))?,

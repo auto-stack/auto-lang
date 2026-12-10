@@ -585,3 +585,5 @@ mod sqlite_1301;
 mod plan163_procedural_instancing;
 #[path = "cases/plan164_lighting_env.rs"]
 mod plan164_lighting_env;
+#[path = "cases/plan165_materials_postfx.rs"]
+mod plan165_materials_postfx;

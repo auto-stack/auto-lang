@@ -34,6 +34,7 @@ pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
 pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
 pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v1";
 pub const CAP_AGE3D_LIGHTING_ENV: &str = "age3d.lighting-env.v1";
+pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
 pub const MAX_POINT_LIGHTS: usize = 16;
@@ -46,6 +47,8 @@ pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
 ];
 pub const ENV_LIGHT_KINDS: &[&str] = &["room", "sky", "studio"];
 pub const FOG_MODES: &[&str] = &["linear", "exp2", "height"];
+pub const BLEND_MODES: &[&str] = &["opaque", "normal", "additive", "multiply"];
+pub const TONEMAPPING_MODES: &[&str] = &["none", "linear", "reinhard", "aces", "agx"];
 
 /// 一条 AGE 资源服务声明。
 #[derive(Clone, Copy, Debug)]
@@ -501,6 +504,7 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "envLight",
     "fog3d",
     "camera3d",
+    "postfx3d",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -538,6 +542,9 @@ pub enum AttrValueKind {
     LightingVec3,
     LightingEnvKind,
     LightingFogMode,
+    PostFxFloat,
+    PostFxBool,
+    PostFxString,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -628,11 +635,23 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             "fov" => Some(LightingFloat),
             _ => None,
         },
+        "postfx3d" => return match key {
+            "tonemapping" => Some(AttrValueKind::PostFxString),
+            "exposure" | "bloom_threshold" | "bloom_strength" | "bloom_radius" => {
+                Some(AttrValueKind::PostFxFloat)
+            }
+            "bloom_enabled" => Some(AttrValueKind::PostFxBool),
+            _ => None,
+        },
         "primitive3d" => {
             return match key {
                 "kind" => Some(AttrValueKind::ProceduralKind),
                 "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
                 | "tube" | "metallic" | "roughness" => Some(AttrValueKind::ProceduralFloat),
+                "opacity" | "normal_scale" => Some(AttrValueKind::PostFxFloat),
+                "transparent" => Some(AttrValueKind::PostFxBool),
+                "blending" | "albedo_map" | "normal_map" | "roughness_map" | "metallic_map"
+                | "emissive_map" => Some(AttrValueKind::PostFxString),
                 "segments" | "width_segments" | "height_segments" | "radial_segments"
                 | "cap_segments" | "tubular_segments" => Some(AttrValueKind::ProceduralInt),
                 "double_sided" => Some(AttrValueKind::ProceduralBool),
@@ -646,6 +665,10 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
                 "kind" => Some(AttrValueKind::ProceduralKind),
                 "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
                 | "tube" | "time" | "metallic" | "roughness" => Some(AttrValueKind::ProceduralFloat),
+                "opacity" | "normal_scale" => Some(AttrValueKind::PostFxFloat),
+                "transparent" => Some(AttrValueKind::PostFxBool),
+                "blending" | "albedo_map" | "normal_map" | "roughness_map" | "metallic_map"
+                | "emissive_map" => Some(AttrValueKind::PostFxString),
                 "segments" | "width_segments" | "height_segments" | "radial_segments"
                 | "cap_segments" | "tubular_segments" | "count" => {
                     Some(AttrValueKind::ProceduralInt)
@@ -716,6 +739,18 @@ pub fn is_fog_mode(mode: &str) -> bool {
     FOG_MODES.contains(&mode)
 }
 
+pub fn is_postfx_row(kind: &str) -> bool {
+    kind == "postfx3d"
+}
+
+pub fn is_blend_mode(mode: &str) -> bool {
+    BLEND_MODES.contains(&mode)
+}
+
+pub fn is_tonemapping_mode(mode: &str) -> bool {
+    TONEMAPPING_MODES.contains(&mode)
+}
+
 pub fn is_procedural_primitive_kind(kind: &str) -> bool {
     PROCEDURAL_PRIMITIVE_KINDS.contains(&kind)
 }
@@ -744,6 +779,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_opaque_pbr_row(element)
         || is_procedural_instancing_row(element)
         || is_lighting_env_row(element)
+        || is_postfx_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
     }

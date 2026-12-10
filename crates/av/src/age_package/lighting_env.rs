@@ -95,6 +95,18 @@ pub struct ObservedCamera3d {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ObservedPostFx3d {
+    pub name: String,
+    pub span: Span,
+    pub tonemapping: String,
+    pub exposure: f32,
+    pub bloom_enabled: bool,
+    pub bloom_threshold: f32,
+    pub bloom_strength: f32,
+    pub bloom_radius: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ObservedLightingEnvScene {
     pub module: String,
     pub procedural: Option<ObservedProceduralScene>,
@@ -106,6 +118,7 @@ pub struct ObservedLightingEnvScene {
     pub sky: Option<ObservedSky3d>,
     pub env: Option<ObservedEnvLight>,
     pub fog: Option<ObservedFog3d>,
+    pub postfx: Option<ObservedPostFx3d>,
 }
 
 fn read_f32_or(
@@ -173,6 +186,7 @@ pub fn observe_lighting_env(
                 | AgeSceneElement::EnvLight { .. }
                 | AgeSceneElement::Fog3d { .. }
                 | AgeSceneElement::Camera3d
+                | AgeSceneElement::PostFx3d { .. }
         )
     });
 
@@ -191,6 +205,7 @@ pub fn observe_lighting_env(
     let mut sky = None;
     let mut env = None;
     let mut fog = None;
+    let mut postfx = None;
 
     for row in &component.scene {
         match &row.element {
@@ -428,6 +443,43 @@ pub fn observe_lighting_env(
                     fov,
                 });
             }
+            AgeSceneElement::PostFx3d { tonemapping } => {
+                if postfx.is_some() {
+                    return Err("source.age.postfx-budget: duplicate postfx3d".into());
+                }
+                let exposure = read_f32_or(&mut values, row, "exposure", 1.0)?;
+                let bloom_enabled = if has(row, "bloom_enabled") {
+                    values.boolean(row, "bloom_enabled")?
+                } else {
+                    false
+                };
+                let bloom_threshold = read_f32_or(&mut values, row, "bloom_threshold", 0.85)?;
+                let bloom_strength = read_f32_or(&mut values, row, "bloom_strength", 0.45)?;
+                let bloom_radius = read_f32_or(&mut values, row, "bloom_radius", 0.5)?;
+                for (k, v, min, max) in [
+                    ("exposure", exposure, 0.05, 8.0),
+                    ("bloom_threshold", bloom_threshold, 0.0, 10.0),
+                    ("bloom_strength", bloom_strength, 0.0, 4.0),
+                    ("bloom_radius", bloom_radius, 0.0, 2.0),
+                ] {
+                    if !v.is_finite() || v < min || v > max {
+                        return Err(format!(
+                            "source.age.postfx-domain: `{}`.{k} ({v}) outside [{min}, {max}]",
+                            row.name
+                        ));
+                    }
+                }
+                postfx = Some(ObservedPostFx3d {
+                    name: row.name.clone(),
+                    span: row.span,
+                    tonemapping: tonemapping.clone(),
+                    exposure,
+                    bloom_enabled,
+                    bloom_threshold,
+                    bloom_strength,
+                    bloom_radius,
+                });
+            }
             _ => {}
         }
     }
@@ -443,5 +495,6 @@ pub fn observe_lighting_env(
         sky,
         env,
         fog,
+        postfx,
     }))
 }

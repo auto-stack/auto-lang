@@ -8,8 +8,11 @@ use ace_av_core::mir::{
     BinOp, CalleeRef, FnSig, ListTypeRef, MirBlock, MirConst, MirFieldDef, MirFunction, MirInstr,
     MirModule, MirSlot, MirType, RecordTypeRef, SlotKind, Terminator,
 };
-use ace_core::source::age_package::{AgePackageCompilation, AgePackageComponent, AgeSceneElement};
+use ace_core::source::age_package::{
+    AgePackageCompilation, AgePackageComponent, AgeSceneElement, AgeSceneRow,
+};
 use ace_core::source::age_resources::{MAX_INSTANCED_BATCH, MAX_SURFACE_INSTANCES};
+use ace_core::source::ast::ExprKind;
 use ace_lowering::lower_checked_age_package;
 
 use super::live_view;
@@ -47,6 +50,15 @@ pub struct ObservedPrimitive3d {
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
+    pub opacity: f32,
+    pub transparent: bool,
+    pub blending: String,
+    pub normal_scale: f32,
+    pub albedo_map: Option<String>,
+    pub normal_map: Option<String>,
+    pub roughness_map: Option<String>,
+    pub metallic_map: Option<String>,
+    pub emissive_map: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +73,15 @@ pub struct ObservedInstancedMesh {
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
+    pub opacity: f32,
+    pub transparent: bool,
+    pub blending: String,
+    pub normal_scale: f32,
+    pub albedo_map: Option<String>,
+    pub normal_map: Option<String>,
+    pub roughness_map: Option<String>,
+    pub metallic_map: Option<String>,
+    pub emissive_map: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,7 +170,7 @@ pub fn observe_procedural_instancing(
                 } else {
                     [0.85, 0.85, 0.85]
                 };
-                let (metallic, roughness, emissive) = read_surface_pbr(row, &mut values)?;
+                let pbr = read_surface_pbr(row, &mut values)?;
                 primitives.push(ObservedPrimitive3d {
                     name: row.name.clone(),
                     span: row.span,
@@ -158,9 +179,18 @@ pub fn observe_procedural_instancing(
                     rotation,
                     scale,
                     color,
-                    metallic,
-                    roughness,
-                    emissive,
+                    metallic: pbr.metallic,
+                    roughness: pbr.roughness,
+                    emissive: pbr.emissive,
+                    opacity: pbr.opacity,
+                    transparent: pbr.transparent,
+                    blending: pbr.blending,
+                    normal_scale: pbr.normal_scale,
+                    albedo_map: pbr.albedo_map,
+                    normal_map: pbr.normal_map,
+                    roughness_map: pbr.roughness_map,
+                    metallic_map: pbr.metallic_map,
+                    emissive_map: pbr.emissive_map,
                 });
             }
             AgeSceneElement::InstancedMesh { kind, color_is_fn } => {
@@ -233,7 +263,7 @@ pub fn observe_procedural_instancing(
                     vec![[0.85, 0.85, 0.85]; count]
                 };
 
-                let (metallic, roughness, emissive) = read_surface_pbr(row, &mut values)?;
+                let pbr = read_surface_pbr(row, &mut values)?;
                 instanced.push(ObservedInstancedMesh {
                     name: row.name.clone(),
                     span: row.span,
@@ -242,9 +272,18 @@ pub fn observe_procedural_instancing(
                     time,
                     transforms,
                     colors,
-                    metallic,
-                    roughness,
-                    emissive,
+                    metallic: pbr.metallic,
+                    roughness: pbr.roughness,
+                    emissive: pbr.emissive,
+                    opacity: pbr.opacity,
+                    transparent: pbr.transparent,
+                    blending: pbr.blending,
+                    normal_scale: pbr.normal_scale,
+                    albedo_map: pbr.albedo_map,
+                    normal_map: pbr.normal_map,
+                    roughness_map: pbr.roughness_map,
+                    metallic_map: pbr.metallic_map,
+                    emissive_map: pbr.emissive_map,
                 });
             }
             _ => {}
@@ -270,10 +309,35 @@ fn read_opt_float(
     }
 }
 
+struct SurfacePbrProps {
+    metallic: f32,
+    roughness: f32,
+    emissive: [f32; 3],
+    opacity: f32,
+    transparent: bool,
+    blending: String,
+    normal_scale: f32,
+    albedo_map: Option<String>,
+    normal_map: Option<String>,
+    roughness_map: Option<String>,
+    metallic_map: Option<String>,
+    emissive_map: Option<String>,
+}
+
+fn read_str_attr(row: &AgeSceneRow, key: &str) -> Option<String> {
+    row.attrs.iter().find(|(k, _)| k == key).and_then(|(_, expr)| {
+        if let ExprKind::StrLit(s) = &expr.kind {
+            Some(s.clone())
+        } else {
+            None
+        }
+    })
+}
+
 fn read_surface_pbr(
-    row: &ace_core::source::age_package::AgeSceneRow,
+    row: &AgeSceneRow,
     values: &mut SceneValues<'_>,
-) -> Result<(f32, f32, [f32; 3]), String> {
+) -> Result<SurfacePbrProps, String> {
     let metallic = if has(row, "metallic") {
         let m = values.float(row, "metallic", None)?;
         if !(0.0..=1.0).contains(&m) {
@@ -303,7 +367,50 @@ fn read_surface_pbr(
     } else {
         [0.0, 0.0, 0.0]
     };
-    Ok((metallic, roughness, emissive))
+    let opacity = if has(row, "opacity") {
+        let o = values.float(row, "opacity", None)?;
+        if !(0.0..=1.0).contains(&o) {
+            return Err(format!(
+                "source.age.postfx-domain: `{}`.opacity ({o}) must be in [0, 1]",
+                row.name
+            ));
+        }
+        o
+    } else {
+        1.0
+    };
+    let transparent = if has(row, "transparent") {
+        values.boolean(row, "transparent")?
+    } else {
+        false
+    };
+    let blending = read_str_attr(row, "blending").unwrap_or_else(|| "opaque".to_string());
+    let normal_scale = if has(row, "normal_scale") {
+        let ns = values.float(row, "normal_scale", None)?;
+        if !(0.0..=4.0).contains(&ns) {
+            return Err(format!(
+                "source.age.postfx-domain: `{}`.normal_scale ({ns}) must be in [0, 4]",
+                row.name
+            ));
+        }
+        ns
+    } else {
+        1.0
+    };
+    Ok(SurfacePbrProps {
+        metallic,
+        roughness,
+        emissive,
+        opacity,
+        transparent,
+        blending,
+        normal_scale,
+        albedo_map: read_str_attr(row, "albedo_map"),
+        normal_map: read_str_attr(row, "normal_map"),
+        roughness_map: read_str_attr(row, "roughness_map"),
+        metallic_map: read_str_attr(row, "metallic_map"),
+        emissive_map: read_str_attr(row, "emissive_map"),
+    })
 }
 
 fn read_int(
