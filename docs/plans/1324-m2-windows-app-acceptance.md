@@ -223,6 +223,8 @@ AutoEdit 后续定向验收仍钉同一安装与 `588cd0d`。ACE/AV split 通过
 
 013 正式安装入口另有可复现的供料断点。同一隔离安装以 `auto gen <013-project> -r rust --delivery-root <bundle>` 在 0.792 秒拒绝生产者 SDK。安装 manifest 的 profile 为 `ace-candidate`；`auto-generation-core/src/source_owner.rs` 交付的 UI 来源与语言 SDK 校验接受 `full`，入包检查还要求实际发行 SDK 已退役的 `crates/auto-lang`。正式产物需要可用的受检 Rust 生成与依赖闭包，需与 AutoMan/AutoLang/AutoUI 发布归口一并核定。保留已生成的隔离探针供实际 AddTodo 行为诊断，原 A→B→恢复 A 交付收据仍待补齐。见 `todo-delivery/installed-generation-1327/receipt.json`。
 
+A2R 包模式隔离诊断使用同一安装的 `auto-ui-tool.exe --internal-vm-exec-ace <app.at>`，显式设 `AUTO_UI_ENGINE=a2r` 与 merged。确认进入包车道，已生成 69,817,747 字节 Rust，仍在 `rustc` 编译阶段时触及 480 秒首帧预算并回收，收据共 483.005 秒。该次没有窗口和业务证据；与公开 `-r rs` 的参数准入故障分别跟踪。Todo 基于源码生成的探针已排队等待机器资源，独立于正式安装生成受限的诊断。基础验收进度保持 1/6。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
