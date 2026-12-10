@@ -203,7 +203,10 @@ impl<'a> Attributes<'a> {
         if (shape != "sphere" && self.values.contains_key("emit_radius"))
             || (shape != "box" && self.values.contains_key("emit_half_extents"))
         {
-            return Err(self.error("emit_shape", "shape parameters that match the selected emitter shape"));
+            return Err(self.error(
+                "emit_shape",
+                "shape parameters that match the selected emitter shape",
+            ));
         }
         let shape = match shape.as_str() {
             "sphere" => ParticleShape::Sphere(self.read(
