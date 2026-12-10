@@ -1,41 +1,85 @@
 ---
 plan_id: PLAN-1323
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: execution_done
+plan_revision: 1
 feature_name: a2r-editor-host-and-a2py-catalog
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-10
-
-# /auto-plan:review 结束时填写：
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
-total_steps: 0
+touched_goals: []
+affects: [ace-a2x, auto-ui-runtime]
+current_step: 3
+total_steps: 3
 ---
 
-# [PLAN-1323] a2r-editor-host-and-a2py-catalog
+# [PLAN-1323] A2R 桌面宿主调用和 A2PY 平台目录校验
 
-## 变更摘要
+## 0. 变更摘要
 
-## 目标
+修复 auto-edit 在 ACE/A2R 启动时遇到的编辑器宿主调用缺口，并检查 A2PY 平台目录回归。
 
-## 架构方案
+## 1. 目标
 
-## 需求分析与背景调查
-（从 docs/specs/overview.md 与相关 module spec 取材）
+受检 A2R 桌面模块能够调用共享编辑器宿主，实测 auto-edit 的 merged 启动。A2PY 平台测试核对每个已有 port 与明确的 foreign view 边界。
 
-## 详细设计
+## 2. 架构方案
 
-## 测试设计
+按 `WidgetHostOp` 校验类型和 capability，生成 Rust 模块的类型化调用，经版本化 C ABI 接入 AV 已有的 `widget_host::dispatch` 和 AutoUI provider。
 
-## 验收标准
+## 3. 技术栈
 
-## 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668`、auto-ui `d50a3ac3`、auto-edit `b46d850`。
 
-## 复审记录
+## 4. 需求分析与背景调查
 
-## 待澄清事项
+用户授权检查并解决上轮失败。auto-edit Design 005 §4.2 与 PLAN-1322 启动证据定位到 `auto.widget.editor.set-text.v1`。主分支已有 HTTP 和列表的独立更新。A2PY 的 172 项断言早于八个 `platform.view` 原语，这些原语在 AV 中依赖外部会话 view table。
+
+## 5. 详细设计
+
+保留普通 compute 的原有准入。受检事件模块按目录生成文本、整数、布尔与浮点参数，宿主以同一目录验证入口，结果留在各自分配器。由现有 provider 执行编辑器操作。
+
+### 规范增量
+
+- SD-01 对应 `crates/a2x-core/src/semantic_view.rs`、`crates/a2x-rust/src/module.rs`、AutoUI 的 `ace_a2r_guest.rs`。事件模块对受检编辑器宿主从拒绝转为通过 AV 共享 provider 调用。验证见 AC-01。
+- SD-02 对应 `crates/a2x-python/src/rt_sys_ext.rs`。覆盖断言保持真实 port 映射和参数检查，向外部 view table 能力保留具名拒绝。验证见 AC-02。
+
+## 6. 测试设计
+
+分别验证生成 Rust 的实际宿主读取与写入、当前 A2PY 单元和固定组、真实 auto-edit 启动。证据目录为 `D:/autostack/plan-artifacts/plan-1323`。
+
+## 7. 验收标准
+
+- AC-01（work，已通过）A2R 桌面进程真正执行编辑器写入和读回，观测 Rust handler 计数及 Unicode 文本。
+- AC-02（work，已通过）A2PY 平台测试覆盖所有已支持的 port 及八个具名拒绝，保留纯运行时断言。
+- AC-03（work，已通过）实测 auto-edit merged，成功时确认窗口并保留，失败时定位实际错误。
+
+### 实测记录
+
+- A2R 桌面探针实际执行 `console.clear`、`editor.set-text` 和 `editor.text`。`widget-probe-merged-final/evidence.json` 记录 `engine=a2r`、一次 guest dispatch、22 帧、读回 `中文🦉`，无派发错误。编译器端 `editor_intrinsics_emit_typed_widget_host_imports` 通过。
+- auto-edit 首次越过 widget 宿主准入后，文本绑定 `var ttitle str = title` 又导致 A2R 将后续仍需读取的 `title` 误记为已移动。修复并保留了显式移动语义。事件模块测试 6 通过、2 忽略。Windows merged 探针 `title-probe-fixed/evidence.json` 记录一次 Rust 派发和回退值 `waiting title`，无派发错误。
+- `cargo test -p ace-a2x-python --lib -j 6 --offline` 5 通过。固定组 `fixed-tests.py ace-a2x` 在同一代码修订上运行 671 项，663 通过、8 失败、另有 15 跳过。A2PY 目录检查通过。七个 PLAN-981 的包用例在标量 `lower_program` 路径拒绝生成的 `hidden_widget_view` 中的 `ListNew`。另有 source-face guard 命中基线已存在的 `web_lib.rs` 中的 `a2r_std`。见 `test-fixed-a2x-final.log` 及 `fixed-ace-a2x-title/0/run.stdout`。
+- 真实 auto-edit 全包编译排除了标题绑定误报，随后在 `st_fprobe_begin` 处拒绝 `i64` seed。Windows 进程线程采样显示该轮冷启动的大部分采样落在 Rust 降阶的局部量和临时量可变性判断，重复扫描同一份 verifier 清理表。现在每个函数建立一次索引，保持清理顺序。隐藏记录清理用例通过。
+- 支持 `i64` seed 与 AutoUI 状态读回。真实 rustc 产出的 DLL 通过签名 `(i32, i64, i32, i32, i64)` 同时播种文本、布尔和 `-5000000000`，按导出元数据读回完整有符号整数。桌面探针 `i64-probe-merged-v2/evidence.json` 同样确认一次 Rust 派发读回 `stamp=17`，无错误。事件模块测试含手动构建腿 8 项全部通过，Rust 库 12 项全部通过。
+- `auto-edit-merged-v3` 生成 396,928,449 字节 Rust 源码，真实 `rustc` 的私有内存增至 22,182,694,912 字节。为释放本机内存，终止了本次试验的 rustc 子进程。已输出的诊断包含 17 个 Dyn 文本格式化类型错配、一个动态解包列表临时量缺少可变绑定，以及未使用的借用文本 variant 的两个生命周期诊断。详见 `auto-edit-merged-v3/stderr.txt` 与 `rustc-interrupted.json`。
+- 尝试按 handler 字段缩减模型复制时，真实应用暴露了 store 调用扩展阶段的隐式全量提交和读回，已撤回该方案。最终保留原有事务逻辑，在 A2R 事件模块中避免发射没有受检调用的视图场景查询函数，并修复上述三个 Rust 降阶问题。带 Rust 编译的事件模块测试 8 项全部通过，包含真实应用所用的对象属性动态文本拼接。
+- 使用 auto-lang `d054df298a` 与 AutoUI `37b6c206` 构建 Windows `auto-ui-tool`，以 `AUTO_UI_ENGINE=a2r`、`AUTO_UI_BACK_TOPOLOGY=merged` 启动真实 auto-edit `b46d850`。冷启动在不到 6 分 30 秒内绘制界面。Rust 产物 69,803,530 字节，比上次少约 82%。模块 DLL 编译并加载成功，stdout 记录 `topology: merged (in-process backend, zero TCP)`。
+- 实查 Windows 原生窗口、MCP 渲染快照和屏幕像素。文件树、标签页、中文编辑正文与右侧工具栏正常显示。“文件”下拉有不透明底色、菜单项标签和右对齐快捷键。关闭下拉，保留窗口。截图位于 `auto-edit-merged-v5/auto-edit-ace-a2r-merged.png`（SHA-256 `CB6B13D7CE7C3A3BFBE8C309E3E50E92FF9ACAEB6D6231BB199AE3E9F1FB25F6`）及 `auto-edit-merged-v5/auto-edit-file-menu.png`（SHA-256 `8F34B93FFA912986D3474B971E65B525470593B9A435C04EF0358927CED62C7E`）。
+- auto-lang 实现提交为 `4c3f28dcb9`、`065a1df912`、`5e00854dc9`、`8a8bb248a1`、`8080a1cfa6`、`d054df298a`。auto-ui 提交为 `f30c1d37`、`37b6c206`。目标构建目录和验证产物均在登记过的计划材料目录内。
+
+## 8. 执行步骤
+
+- [x] T-01 接入编译器与现有 widget 宿主，验证 AC-01。
+- [x] T-02 校对 A2PY 目录并运行覆盖测试，验证 AC-02。
+- [x] T-03 基于同组 AutoUI 构建并实测 auto-edit，验证 AC-03。
+
+工作树组为 `C:/Users/zhaop/.codex/worktrees/lang-1323`。
+
+## 9. 复审记录
+
+new 阶段完成，版本 1。由本会话执行 work。
+
+## 10. 待澄清事项
+
+本计划的启动与分项回归验收完成。固定组仍需分别处理七项 PLAN-981 包计算入口对隐藏视图列表的拒绝，以及一项 Web Rust 源码边界检查。改动已提交到专用分支，后续 review 和 merge 均待执行。
