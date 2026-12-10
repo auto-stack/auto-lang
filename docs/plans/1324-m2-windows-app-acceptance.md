@@ -215,6 +215,12 @@ T-02/T-03 候选重放。使用 PLAN-1327 已打戳的临时构建（AutoLang `d
 
 首轮统一安装准备等待同机现有 Cargo/nextest 工作约 55 分钟，期间没有启动该构建；AutoEdit 修复换 pin 后撤销原排队命令。1327 隔离安装仍可供定向复验。独立 A2R 准备按当前修复源和工具身份执行，冷启停留/测试等待与同机构建占用分别记录。
 
+AutoEdit 后续定向验收仍钉同一安装与 `588cd0d`。ACE/AV split 通过与 merged 相同的 5 项真实交互，运行 64.979 秒并正常退出，路由证据显示受检回环后端。另在 merged 通过中文文本 LF→CRLF 转换并逐字节保存（53.817 秒），打开不存在的文件走具名错误且两份对照文件不变（38.751 秒）。收据分别位于 `auto-edit/av-split-reopen-1327`、`auto-edit/av-merged-eol-1327` 和 `auto-edit/av-merged-bad-path-1327`。合约中的缺能力负控仍待验证。
+
+真实安装的 AutoEdit A2R 公开入口复现以下差额。 `auto run -r iced` 的 merged/split 请求分别在 3.021 / 3.113 秒被 `ace.iced/multi-unit-unsupported` 拒绝。AutoEdit Design 005 的包模式入口 `auto run -r rs` 返回 `Unknown render target: 'rs'`（3.044 秒）。旧提示中的 `AUTO_UI_ENGINE=a2r auto run -r vm` 在 Windows 按退役规则返回 `ace.ui/vm-retired`（2.876 秒）。`-r av` 的请求守卫显式选 ACE/AV。包模式工具入口可做隔离诊断，正式公开入口仍需 AutoMan 与 AutoUI-tools 接线才能验收。
+
+对账 PLAN-1327 首轮 28 个显式 A2R merged 应用诊断，28 个应用源 SHA 与 T-01 匹配，首帧 6 通过、22 条诊断（1092.203 秒）。`t04-diagnostic-a2r-crosswalk.json` 绑定原报告摘要、候选哈希与矩阵行，记录 A01 退役迁移、A29 native 和独立 AutoEdit 不在该批次。实际安装的业务格待按各应用原有入口和断言逐项核准。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
