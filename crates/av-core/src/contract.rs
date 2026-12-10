@@ -755,7 +755,7 @@ pub struct MutRefV {
 /// STRUCTURAL change (realloc, element insert/remove shift) so stale
 /// places can be detected; `cap` is the spare capacity in slots;
 /// `elems` are the element values in index order.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ListBuf {
     pub id: u64,
     pub epoch: u64,

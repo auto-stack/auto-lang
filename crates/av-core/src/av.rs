@@ -2291,6 +2291,12 @@ pub(crate) struct GlobalValue {
 }
 
 impl GlobalValue {
+    pub(crate) fn closure_environment(
+        &self,
+    ) -> Option<&std::rc::Rc<std::cell::RefCell<crate::closures::ClosureEnv>>> {
+        self.closure.as_ref().map(|entry| &entry.env)
+    }
+
     pub(crate) fn plain(value: Value) -> Self {
         Self {
             value,

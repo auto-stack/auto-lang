@@ -27,6 +27,7 @@ use crate::mir::{
 };
 use std::sync::Arc;
 
+mod heap_transaction;
 mod host_input;
 mod lazy;
 mod saved_cells;
@@ -304,6 +305,27 @@ impl ProgramSnapshot {
             self.initialization.set(initialization);
         }
         result
+    }
+
+    /// Restore mutable containers reachable from globals when an event fails.
+    /// Keep object and list identities, since several cells can refer to the
+    /// same allocation. The checkpoint is bounded by the scene's slot budget.
+    pub fn with_global_heap_transaction<T>(
+        &self,
+        limits: &crate::av::ExecLimits,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let checkpoint = {
+            let cells = self.cells.borrow();
+            heap_transaction::HeapCheckpoint::capture(cells.iter().flatten(), limits)?
+        };
+        self.with_global_transaction(|| {
+            let result = operation();
+            if result.is_err() {
+                checkpoint.restore();
+            }
+            result
+        })
     }
 
     /// Run a global transaction with an isolated list buffer at one cell.

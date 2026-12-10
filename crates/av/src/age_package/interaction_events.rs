@@ -92,9 +92,11 @@ impl InteractionEventSession {
 
     pub fn transaction<T>(
         &self,
+        limits: &ExecLimits,
         operation: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
-        self.snapshot.with_global_transaction(operation)
+        self.snapshot
+            .with_global_heap_transaction(limits, operation)
     }
 
     fn execute(

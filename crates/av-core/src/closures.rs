@@ -537,7 +537,7 @@ impl EnvPlan {
 /// owned aggregate: fields release in REVERSE capture order (creation
 /// LIFO, the 821/822 cleanup law); each buffer reports its free exactly
 /// once through the delivered handle drops.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ClosureEnv {
     fields: Vec<Value>,
     /// R1-F01: per-field moved-out flags — a MoveFromEnv capture TAKES the

@@ -186,19 +186,23 @@ node World {
         RaycastMove(bool, str, int, Vec3, Vec3, float)
         RaycastUp(bool, str, int, Vec3, Vec3, float)
     }
-    model { var total float = 0.0 }
+    model {
+        var total float = 0.0
+        var samples List<int> = []
+    }
     on {
         .RaycastUp() -> { .total = .total + 1.0 }
         .RaycastMove(hit bool, id str, instance int, point Vec3, normal Vec3, distance float) -> {
             if hit && id == "cube" && instance == -1 && normal.z == 1.0 {
                 .total = .total + point.x + distance
+                .samples.push(instance)
             }
         }
     }
     view-3d {
         primitive3d cube {
             kind: "box"
-            position: (.total, 0.0, 0.0)
+            position: (.total, .samples.len().to(f32), 0.0)
             pickable: true
         }
     }
@@ -234,7 +238,7 @@ node World {
     };
     for _ in 0..128 {
         session
-            .transaction(send)
+            .transaction(&limits, send)
             .expect("advance the same resident model");
     }
     assert!(matches!(
@@ -242,7 +246,7 @@ node World {
         ace_av_core::contract::Value::F32(value) if value == 224.0
     ));
     assert!(session
-        .transaction(|| {
+        .transaction(&limits, || {
             send()?;
             Err::<(), _>("synthetic surface admission failure".into())
         })
@@ -250,6 +254,10 @@ node World {
     assert!(matches!(
         session.read("cube", "position", Some(0), &limits).unwrap(),
         ace_av_core::contract::Value::F32(value) if value == 224.0
+    ));
+    assert!(matches!(
+        session.read("cube", "position", Some(1), &limits).unwrap(),
+        ace_av_core::contract::Value::F32(value) if value == 128.0
     ));
     session
         .pick("RaycastUp", false, "", -1, [0.0; 3], [0.0; 3], 0.0, &limits)
