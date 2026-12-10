@@ -1,0 +1,97 @@
+---
+plan_id: PLAN-1330
+status: drafting
+feature_name: ace-multimodule-script-host
+author: []
+created_at: 2026-12-10
+updated_at: 2026-12-10
+plan_revision: 1
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []
+affects: [ace-migration, stdlib]
+current_step: 0
+total_steps: 6
+---
+
+# [PLAN-1330] ACE 多模块脚本入口、环境变量和控制台
+
+## 0. 变更摘要
+
+承接 AutoPub PLAN-006 报告 A1、A3、A4。AutoLang 交付多模块执行宿主与标准库装配，AutoMan 交付 `auto <file>` 消费接线。A5 在入口接通后用真实模板定量核对，语言语义提案另行裁定。A2、A6 由 [PLAN-1331](1331-ace-tag-copy-identifiers.md) 负责。
+
+## 1. 目标
+
+Windows 下，AutoPub 能通过真实 ACE CLI 入口执行由入口及其导入闭包组成的出版任务，读取调用进程提供的环境变量，获得完整 JSON stdout、独立 stderr 和可判定的进程状态。入口宿主与 CLI 分别提供回归证据。模板发布仍由 AutoPub/AutoDown 消费方验收。
+
+## 2. 架构方案
+
+沿用项目编译、包绑定、AV 链接和每次运行的执行预算。给生产脚本调用提供显式 I/O 配置，复用现有按能力装配、AV 控制台和平台执行入口。先冻结 AutoLang/AutoMan 接口与无 I/O 项目调用的兼容合同，再接 AutoMan 文件入口。宿主项目 API 及 CLI 行为分别验证。
+
+## 3. 技术栈
+
+Rust、ACE Auto 普通包编译与 AV、ACE 原生标准库、AutoMan 命令行、真实 Windows 子进程。
+
+## 4. 需求分析与背景调查
+
+- [全局总览](../specs/overview.md)、[ACE 项目与工具规范](../specs/ace-migration/m2-tools.md)、[宿主规范](../specs/ace-migration/m2-host.md)、[标准库装配](../specs/stdlib/design/ace-binding-and-assembly.md)。外部源证据为 [AutoPub PLAN-006 报告](D:/autostack/plan-artifacts/plan-006/ACE引擎语法问题报告.md) §2、§4–6、§8–11。
+- AutoMan 主线 `crates/auto/src/ace_candidate.rs` 的 `run_script_on_ace` 与 `run_sys_script_lane` 分别提交单源。探针 `e5e5f4d` 以顶格文本匹配分流、扫描同级文件，能够跑通基本多模块，仍需解决无关文件、路径、能力传递和 CLI 用户可见行为。现有 `crates/auto-man-runtime/src/rust_engine.rs::discover_project_modules` 提供根边界与模块身份规则，现行实现在根内收全量文件。
+- `crates/auto-host-runtime/src/ace_entry.rs::AceProjectRequest` 携带模块、入口、测试和编译能力；`crates/auto-lang-ace-host/src/project.rs::compile_project` 只消费请求模块。`crates/source-query/src/modules/packages.rs` 已有 `assemble_auto_package_stdlib_inputs`、`assemble_stdlib_for_cap_profile`，包括 `std.env` 所属 sys 装配。普通 Auto 与 aggregates 入口形和导入规则需先用真包链验证，能力选择须区分编译依赖与运行授权。
+- `project.rs::run_entry` 走无 provider 的 `execute_generation`。`crates/av/src/modules/packages.rs::PackageAvTarget::run_platform_value_with` 和 `auto-lang-ace-host/src/lib.rs` 的 sys 路径已有执行预算、console capture 及平台 backend 的接点。接入时保留 stdout、stderr、返回值、错误和取消各自的观察通道。
+- 初查用 AutoPub 现有 Windows 探针二进制（未启用脚本方言）新建临时双模块，`return probe()` 退出 0，`env` 为 `source.module-missing`，`print` 到执行期为 `host.unauthorized: no provider`，普通记录元素传值为 `source.view-escape`。这组结果没有使用主线重编译，也没有走完出版模板。
+- 本次授权为调查、复现和起草。实施依 AutoLang L1 规则等用户确认。T-04 在 AutoMan 独立确认其主线接口、计划约定和写入范围，保持 AutoPub 探针工作树归消费方所有。
+
+## 5. 详细设计
+
+1. **模块闭包。** 生产脚本用受检导入及模块身份发现依赖。使根目录只影响可发现范围，绑定以入口可达闭包为准。覆盖冒号导入及实现支持的模块路径，校验规范化根、重名、缺失和显式引用非法模块。目录里的独立探针、非法文件名和未引用的错误源码可与脚本共存。使用同一规则跨 console/sys 两车道分流，向 CLI 保留原入口形、输入、配置诊断、退出和引擎身份语义。
+2. **环境变量。** 优先复用已交付的 `std.env` 源及按需装配。为旧脚本的 `use env: get` 接既有 Auto 模块导入规则支持的标准库短名，用户明确提供的同名模块按既有优先级解析。实现范围覆盖项目入口 `env.get` 和已定义的缺失键空文本语义。Windows 上验证中文及空值。宿主显式提供或许可读环境的能力，CLI 按其现有进程环境契约接入。核对 `platform.env` 同时包含 get/set/remove 的事实，并用真正的运行边界确保读权限无法写入或移除进程环境，同时核对额外平台授信。无授权请求仍由编译、链接或宿主给出可验证的拒绝。
+3. **输出。** 复用现有控制台 provider、预算和捕获结构。宿主返回分别捕获的 stdout/stderr，CLI 将脚本 stdout 直接交给消费者，ACE 诊断及 CLI 信息走其专属输出路径，JSON 用调用方收到的原始 stdout 校验。保持入口剩余墙钟、取消和 scratch 释放。
+4. **A5 回跑。** PLAN-864 的拥有型迭代视图仍是只读投影。已复现 `id(xs[0].clone())`、`len_of(row.token.clone())`、克隆记录绑定到局部后 `len_of(local.token)` 在 AutoPub 探针可通过，直接 `len_of(row.token)` 在 verifier 拒绝。记录和文本快照按类型使用，`str` 返回不能直接返回变为 `Str` 的克隆，数字字段直接读。对真实模板用开关成对定位，记录实际受阻位置、接收/返回类型、现有可用改法及 stdout oracle。PLAN-1182 自动克隆检测整项文本视图，无法覆盖记录或字段投影，其能力键还会开启其他脚本语义，保留为实验对照。若真实模板仍显示成规模阻塞，另提优先只读文本形参投影、其次脚本专用可克隆记录快照的分项方案，核查别名、生命周期、复制成本、普通 Auto 负控和容器原值。循环中直接修改拥有型元素、全局放宽 view-escape、改变 `.clone()` 返回类型均无本计划契约。AutoDown 模板的 `pub`、导入顺序和独立 `probe.at` 由来源方按现有规则处理。
+
+   临时副本实证（普通 Auto、沿用报告的 `env` 占位模块）：`academic.at:63` 改成 `to_pub(b.clone())` 后，首次诊断推进到 `ir.at:439` 的 `index_or` 从 `[]str` 返回 `xs[i]`。单独重放 `index_or`，返回 `Str` 且分别克隆列表取值与 `fallback` 的版本执行成功，保留 `str` 签名的直接 `.clone()` 版本在 verifier 拒绝。把 `Str` 版本应用到模板副本后，首次诊断推进到 `ir.at:510` 的 `authors.push(value)`，错误为 `source.move-required`。后续移交应核对拥有值转移与原值后续使用，模板全程结果未验。
+
+### 规范增量
+
+- **SD-01** [m2-tools.md](../specs/ace-migration/m2-tools.md) 项目入口从纯运行结果扩为可显式配置的脚本控制台与按执行授权装配的系统模块，记录兼容的纯项目/测试/检查调用。对应 AC-01、AC-02、AC-04。
+- **SD-02** [m2-host.md](../specs/ace-migration/m2-host.md) 记录项目脚本环境读取、console 捕获、取消与授权边界。对应 AC-02、AC-04。
+- **SD-03** AutoMan 消费接口及 CLI 规范的目标章节由 T-01 按主线核定。记录入口闭包与两条 CLI 车道的行为。对应 AC-03、AC-05。
+
+## 6. 测试设计
+
+| 用例 | 真实入口与判定 |
+| --- | --- |
+| V-01 | 项目 API，经真实标准库和 AV，入口导入同级 helper 与 env。子进程提供有值、中文、空值及缺失键。按捕获字节核对 stdout JSON，stderr 核对独立标记，报告值单独核对。 |
+| V-02 | 同一宿主路径，空授权的 print/env 明确拒绝。只读授权下尝试 set/remove，验证拒绝及标记值。测试取消、墙钟、预算、scratch 回收，复验纯项目、检测与独立测试。 |
+| V-03 | 真实 `auto <file>` 两条 ACE 车道。多级可达导入；不相关 `probe.at`、连字符文件和坏源不进入闭包；导入缺失、身份冲突或越界给出原模块与定位。另检查单文件、stdin、argv、配置错误与预算现有基线。 |
+| V-04 | 真实 AutoPub 出版调用或等价真实模板入口，验证子进程 stdout 整体可解析并对照 JSON 字段、stderr 和退出状态。视图核对单列方言开关、已有稳定写法及下一阻塞。 |
+
+定向测试从 `p971_project_proof`、`p971_tool_face`、`p982_sys_text_entry`、`p982_script_stdin_console` 与新增具名用例开始。最终固定组并集拟为 `cargo t auto-host-runtime ace-facade ace-host ace-console ace-source`，修改共享 stdlib 装配时加 `ace-stdlib`，修改 AV 平台执行时加 `ace-av`。CLI 在 AutoMan worktree 执行命令入口集成。Windows/Linux 按仓库裁定执行各自腿，Linux/WSL 结果不计入 Windows PASS。新增验收均未执行。
+
+## 7. 验收标准
+
+- **AC-01** 项目入口按需取得真实 env 标准库依赖，支持用户模块、标准短名及既有全名进入正确声明，缺失和重名可定位。V-01/V-03。
+- **AC-02** 宿主输出、返回和诊断独立，读环境授权无需写权限，未授权及超限均有区分度。V-01/V-02。
+- **AC-03** AutoMan 两条脚本车道正式接入口导入闭包，入口之外的独立脚本不影响执行。V-03。
+- **AC-04** 保留无 I/O 请求、单文件、测试检查、墙钟、取消和当前平台边界。V-02/V-03。
+- **AC-05** 交付实际 CLI 的 JSON stdout 与 `AutoPub PLAN-006` 回跑记录。真实模板如有后续语法或语义阻塞，逐例记录并归属。本项的宿主正例不能代替出版模板通过。V-04。
+- **AC-06** 独立复审核对 AC、拒绝正负控、健康与规范增量，提交后完成固定组门和产品 CLI 验收。
+
+## 8. 执行步骤
+
+- [ ] T-01 work，冻结包编译、std 闭包装配、入口 I/O 和 AutoMan 接口，使用 `packages.rs`、`ace_entry.rs`、`project.rs` 确认当前支持与缺口。AC-01 至 AC-04。
+- [ ] T-02 work，按需装配 `stdlib/ace/sys/env.at` 与平台依赖，完成读权限及 resolve/execute 正负控。依赖 T-01，AC-01/02。
+- [ ] T-03 work，项目宿主接 console/provider、诊断与执行预算，从现有 API 运行 V-01/V-02。依赖 T-01，AC-02/04。
+- [ ] T-04 work，AutoMan 在同组兄弟 worktree 对接，运行 V-03/V-04，输出 A5 的逐例结果。依赖 T-02/T-03，AC-03/05。
+- [ ] T-05 review，独立审查验收与跨仓接口、规范增量、各处故障回退及源码健康。依赖 T-04，AC-06。
+- [ ] T-06 merge，冻结合入证据、回填规范、归档清理，并检查批量回归触发条件。依赖 T-05，AC-06。
+
+AutoLang worktree `D:/autostack/.wt/lang-1330/auto-lang`，AutoMan 同组兄弟目录，将测试材料登记于 `D:/autostack/plan-artifacts/plan-1330/`。分支依各仓约定。工作树、材料目录与测试均待实施授权。
+
+## 9. 复审记录
+
+`stage: new | PLAN-1330 | r1 | outcome: pass | next: user（确认实施范围）→ work（T-01）`。已有探针结果见 §4、§5。这里的 pass 只表示计划起草完成。
+
+## 10. 待澄清事项
+
+- 实施前由用户确认本计划，AutoMan 发布接线按其仓库流程执行。
+- AutoPub 方言实验初查时仍在排队。T-04 回读其实际结果，并按普通 Auto 与方言分别归因。A5 的语义扩展需要真实模板证据与后续语言裁定。
