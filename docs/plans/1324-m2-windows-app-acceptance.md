@@ -194,6 +194,12 @@ AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `
 
 2026-12-10 · `stage: work` · `T-01`。按 §5 冻结首轮源码、发行入口与原有业务判据。逐项映射 29 个 active App，加入 A01 退役迁移和独立 AutoEdit，另登记 13 个 CLI、服务和桌面组合收据点。检查候选源码对象全部可读取，OS-095 28 项首帧同清单匹配；历史 6 项首帧和 22 项诊断均保留原基线和作用域。范围与身份脚本执行 5.980 秒，通过。此轮没有产品运行结果。T-02 由 096 的 os-config 源码和后端供料以及本计划安装后验收共同闭合。T-03 先构建正式候选并重放 AutoEdit，同时核对 013 的真实生成入口。
 
+2026-12-10 · `stage: work` · T-02/T-03 进展。os-config 工作树 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-os-config`，分支 `codex/plan-1324-config-backend`。从发行 gitlink `2e1b8cda` 对账，合并后端 54 个具名 HTTP API；原生桥有 17 个字面量 host-call 注册；模块侧栏 11 个导入中，直接在该注册表出现的为 `fetchModulesRaw`。这些统计是静态来源证据，实际 API 派发仍需安装后验证。
+
+以当前同源受检 AutoUI 工具进行隔离 AV merged 启动。基线在 34.479 秒后以 `source.syntax` 拒绝参数名 `spec`。工作提交 `8937b7b0cc1ed498ce56bac23a14f6ca19b9efa7` 在两个后端面各改 37 处局部绑定或引用，API 名称和返回协议保持原样。同入口重放 44.269 秒，越过语法错误后在 Bind 阶段明确拒绝旧类型 `any`。依现行受检值表示继续迁移，T-02 保持未完成。
+
+013 Gallery 固定源 `4a6de667` 已接 `value: .store.input` → `oninput: .SetInput` → `store.SetInput(text)`，保留真实 Enter 提交和 `store.AddTodo()`。旧 A/B 的源码快照没有该显式转发，原发布恢复合同继续逐格核对。当前只完成身份与源码对账。已将首轮 AutoEdit 正式安装及真实界面业务脚本排入本轮执行队列，等待同机构建占用释放。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
