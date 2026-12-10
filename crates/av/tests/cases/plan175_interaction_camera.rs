@@ -75,7 +75,7 @@ fn plan175_math3d_matches_unsigned_and_floating_references() {
     let expected_fbm =
         (noise(-1.25, 0.875, 0.0) + noise(-2.5, 1.75, 0.0) * 0.5 + noise(-5.0, 3.5, 0.0) * 0.25)
             / 1.75;
-    let expected_damp = 2.0 + (0.8_f64 * 0.3).exp_m1() * -7.0;
+    let expected_damp = 2.0 - (-(0.8_f64 * 0.3)).exp_m1() * 7.0;
     let expected_hash = hash(23, (-91_i32) as u32, 91, 17);
     let source = format!(
         r#"
