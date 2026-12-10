@@ -397,8 +397,8 @@ pub fn lower_coll_fn_channel(
 
 /// PLAN-1115 (T-03): pack a typed value into the dynamic representation
 /// by its own static type (identity for the dynamic family).
-fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
-    match ty {
+fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> Result<RExpr, A2xReject> {
+    Ok(match ty {
         Ty::Dyn | Ty::Nil | Ty::Object(_) => v,
         Ty::I32 => RExpr::PlainCall {
             func: "a2x_dyn_int".into(),
@@ -410,6 +410,26 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
         },
         Ty::Char => RExpr::PlainCall {
             func: "a2x_dyn_char".into(),
+            args: vec![v],
+        },
+        Ty::F32 => RExpr::Call {
+            func: "a2x_dyn_pack_f32".into(),
+            args: vec![v],
+        },
+        Ty::F64 => RExpr::Call {
+            func: "a2x_dyn_pack_f64".into(),
+            args: vec![v],
+        },
+        Ty::I64 => RExpr::Call {
+            func: "a2x_dyn_pack_i64".into(),
+            args: vec![v],
+        },
+        Ty::U64 => RExpr::Call {
+            func: "a2x_dyn_pack_u64".into(),
+            args: vec![v],
+        },
+        Ty::U32 => RExpr::Call {
+            func: "a2x_dyn_pack_u32".into(),
             args: vec![v],
         },
         // owned text packs as a COPY (read semantics — the operand local
@@ -435,22 +455,30 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
             let func = match elem {
                 Ty::I32 => "a2x_dyn_pack_list_i32",
                 Ty::Bool => "a2x_dyn_pack_list_bool",
+                Ty::Char => "a2x_dyn_pack_list_char",
                 Ty::Str | Ty::StrOwned => "a2x_dyn_pack_list_str",
-                _ => "a2x_dyn_pack_list",
+                Ty::F32 => "a2x_dyn_pack_list_f32",
+                Ty::F64 => "a2x_dyn_pack_list_f64",
+                Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_dyn_pack_list",
+                other => {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "cannot pack `List<{}>` into `A2xDyn`",
+                        other.as_str()
+                    )))
+                }
             };
             RExpr::Call {
                 func: func.into(),
                 args: vec![v],
             }
         }
-        // Everything else (records, variants, numerics via the catch-all,
-        // closures) does not enter the dynamic domain on this slice — the
-        // lowering rejects by name at the pack site.
-        _ => {
-            let _ = v;
-            unreachable!("pack_to_dyn is only called for packable operand types")
+        other => {
+            return Err(A2xReject::unsupported_expr(format!(
+                "cannot pack `{}` into `A2xDyn`",
+                other.as_str()
+            )))
         }
-    }
+    })
 }
 
 /// A static object-key literal's runtime rendering.
@@ -720,6 +748,155 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
         }
         Ok(i)
+    }
+
+    fn is_borrowed_dyn_expr(&self, mut id: hir::ExprId) -> bool {
+        while let Some(ex) = self.f.body.exprs.get(id.0 as usize) {
+            if let hir::ExprKind::DynCast { operand, test_nil: false } = ex.kind {
+                let from_dyn = root_ty_of(self, operand)
+                    .map(|t| matches!(t, Ty::Dyn | Ty::Nil | Ty::Object(_)))
+                    .unwrap_or(false);
+                let to_dyn = self
+                    .view
+                    .resolve_use_ty(ex.ty)
+                    .map(|t| matches!(t, Ty::Dyn | Ty::Nil | Ty::Object(_)))
+                    .unwrap_or(false);
+                if from_dyn && to_dyn {
+                    id = operand;
+                    continue;
+                }
+            }
+            break;
+        }
+        matches!(
+            self.f.body.exprs.get(id.0 as usize).map(|e| &e.kind),
+            Some(hir::ExprKind::ListGet { list, .. })
+                if matches!(
+                    self.list_elem_of(*list),
+                    Ok(Ty::Dyn | Ty::Object(_) | Ty::Nil)
+                )
+        )
+    }
+
+    fn read_local_unwrapping_dyn_cast(&self, mut id: hir::ExprId) -> Option<hir::LocalId> {
+        while let Some(ex) = self.f.body.exprs.get(id.0 as usize) {
+            match ex.kind {
+                hir::ExprKind::Move { inner } => {
+                    id = inner;
+                    continue;
+                }
+                hir::ExprKind::DynCast {
+                    operand,
+                    test_nil: false,
+                } => {
+                    let from_dyn = root_ty_of(self, operand)
+                        .map(|t| matches!(t, Ty::Dyn | Ty::Nil | Ty::Object(_)))
+                        .unwrap_or(false);
+                    let to_dyn = self
+                        .view
+                        .resolve_use_ty(ex.ty)
+                        .map(|t| matches!(t, Ty::Dyn | Ty::Nil | Ty::Object(_)))
+                        .unwrap_or(false);
+                    if from_dyn && to_dyn {
+                        id = operand;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            break;
+        }
+        match self.f.body.exprs.get(id.0 as usize).map(|e| &e.kind) {
+            Some(hir::ExprKind::ReadLocal { local }) => Some(*local),
+            _ => None,
+        }
+    }
+
+    fn ensure_owned_dyn(
+        &mut self,
+        expr_id: hir::ExprId,
+        ty: Ty,
+        val: RExpr,
+        out: &mut Vec<RStmt>,
+    ) -> (RExpr, bool) {
+        if !matches!(ty, Ty::Dyn | Ty::Object(_)) || !matches!(&val, RExpr::Local(_)) {
+            return (val, false);
+        }
+        if self.is_borrowed_dyn_expr(expr_id) {
+            let seq = self.copy_seq;
+            self.copy_seq += 1;
+            let name = format!("e{}_dyn_{}", expr_id.0, seq);
+            out.push(RStmt::CollLet {
+                name: name.clone(),
+                ty_str: "A2xDyn".into(),
+                mutable: false,
+                init: self.wrap(
+                    expr_id,
+                    RExpr::Call {
+                        func: "a2x_dyn_clone".into(),
+                        args: vec![val],
+                    },
+                ),
+            });
+            return (RExpr::Local(name), true);
+        }
+        if self.read_local_unwrapping_dyn_cast(expr_id).is_some() {
+            return (
+                self.wrap(
+                    expr_id,
+                    RExpr::Call {
+                        func: "a2x_dyn_share".into(),
+                        args: vec![RExpr::Ref {
+                            inner: Box::new(val),
+                        }],
+                    },
+                ),
+                true,
+            );
+        }
+        (val, false)
+    }
+
+    fn pack_expr_to_dyn(
+        &mut self,
+        expr_id: hir::ExprId,
+        v: RExpr,
+        ty: Ty,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        if matches!(ty, Ty::Dyn | Ty::Object(_)) {
+            let (v, _) = self.ensure_owned_dyn(expr_id, ty, v, out);
+            return pack_to_dyn(self.view, v, ty);
+        }
+        if let Ty::List(list_id) = ty {
+            if let Some(local) = self.read_local_unwrapping_dyn_cast(expr_id) {
+                let elem = self.view.list_elem(list_id)?;
+                let arg = if self.alias_list_local_id(local.0) {
+                    v
+                } else {
+                    RExpr::Ref { inner: Box::new(v) }
+                };
+                let seq = self.copy_seq;
+                self.copy_seq += 1;
+                let name = format!("e{}_pl_{}", expr_id.0, seq);
+                out.push(RStmt::CollLet {
+                    name: name.clone(),
+                    ty_str: rust_ty_str(self.view, ty),
+                    mutable: true,
+                    init: self.wrap(
+                        expr_id,
+                        RExpr::CollCall {
+                            func: "a2x_coll_list_clone".into(),
+                            turbo: Some(rust_ty_str(self.view, elem)),
+                            args: vec![arg],
+                        },
+                    ),
+                });
+                self.moved_locals.remove(&local.0);
+                return pack_to_dyn(self.view, RExpr::Local(name), ty);
+            }
+        }
+        pack_to_dyn(self.view, v, ty)
     }
 
     /// PLAN-1168 T-03: whether this text operand renders as a BORROWED view
@@ -1690,6 +1867,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // loop-carried value) must not move the source: the
                     // verifier still schedules the source's own free. Deep
                     // copy the scrutinee instead.
+                    let mut scrutinee_cloned = false;
                     if self
                         .locals
                         .get(local.0 as usize)
@@ -1702,35 +1880,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 self.copy_for_live_source(*value, src.0, v.clone(), &mut out)
                             {
                                 v = cloned;
+                                scrutinee_cloned = true;
                             }
                         }
                     }
                     // PLAN-1168 T-03: a DYNAMIC value bound from a dyn
-                    // element read is an owned slot receiving the shared
-                    // borrow view. The shared handle clones (objects/lists
-                    // keep identity, so later field writes reach the
-                    // element's object); the resolver's place-operand temp
-                    // and a for-in element binding both take this path.
-                    let dyn_elem_read = matches!(
-                        &self.f.body.exprs[value.0 as usize].kind,
-                        hir::ExprKind::ListGet { list, .. }
-                            if matches!(
-                                self.list_elem_of(*list),
-                                Ok(Ty::Dyn | Ty::Object(_) | Ty::Nil)
-                            )
-                    );
-                    if matches!(ty, Ty::Dyn | Ty::Object(_))
-                        && dyn_elem_read
-                        && matches!(&v, RExpr::Local(_))
-                    {
-                        v = self.wrap(
-                            *value,
-                            RExpr::Call {
-                                func: "a2x_dyn_clone".into(),
-                                args: vec![v],
-                            },
-                        );
-                    }
+                    // element read or live local receives its own cloned/shared
+                    // handle so the source local stays live for later reads.
+                    let dyn_shared = if !scrutinee_cloned {
+                        let (v_next, shared) = self.ensure_owned_dyn(*value, ty, v, &mut out);
+                        v = v_next;
+                        shared
+                    } else {
+                        false
+                    };
                     // PLAN-1168 T-03: an OWNED record/variant slot bound from
                     // a list-element READ receives the borrow view — clone
                     // through the record/variant deep-clone helper.
@@ -1771,30 +1934,35 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                     if matches!(ty, Ty::List(_)) && self.alias_list_local(*value).is_some() {
                         v = self.ensure_owned_list(*value, ty, v, &mut out)?;
-                    } else if let hir::ExprKind::ReadLocal { local: src } =
-                        &self.f.body.exprs[value.0 as usize].kind
-                    {
-                        let src_ty = self.local_ty(*src).ok();
-                        if src_ty.is_some_and(|t| self.owned_kind_of_ty(t).is_some())
-                            && src.0 != local.0
+                    } else if !dyn_shared {
+                        if let hir::ExprKind::ReadLocal { local: src } =
+                            &self.f.body.exprs[value.0 as usize].kind
                         {
-                            let is_scrutinee = self
-                                .locals
-                                .get(local.0 as usize)
-                                .is_some_and(|d| d.name.starts_with("__agg_is_scr_"));
-                            if !is_scrutinee
-                                && (self.is_borrowed_record_param(src.0)
-                                    || self.local_from_outer_branch(src.0))
+                            let src_ty = self.local_ty(*src).ok();
+                            if src_ty.is_some_and(|t| self.owned_kind_of_ty(t).is_some())
+                                && src.0 != local.0
                             {
-                                if let Some(cloned) =
-                                    self.copy_for_live_source(*value, src.0, v.clone(), &mut out)
+                                let is_scrutinee = self
+                                    .locals
+                                    .get(local.0 as usize)
+                                    .is_some_and(|d| d.name.starts_with("__agg_is_scr_"));
+                                if !is_scrutinee
+                                    && (self.is_borrowed_record_param(src.0)
+                                        || self.local_from_outer_branch(src.0))
                                 {
-                                    v = cloned;
-                                } else {
+                                    if let Some(cloned) = self.copy_for_live_source(
+                                        *value,
+                                        src.0,
+                                        v.clone(),
+                                        &mut out,
+                                    ) {
+                                        v = cloned;
+                                    } else {
+                                        self.moved_locals.insert(src.0);
+                                    }
+                                } else if !is_scrutinee {
                                     self.moved_locals.insert(src.0);
                                 }
-                            } else if !is_scrutinee {
-                                self.moved_locals.insert(src.0);
                             }
                         }
                     }
@@ -2028,6 +2196,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     } else {
                         v
                     };
+                    if let Some(tty) = target_ty {
+                        if matches!(tty, Ty::Dyn | Ty::Object(_)) {
+                            let (v_next, dyn_shared) = self.ensure_owned_dyn(*value, tty, v, &mut out);
+                            v = v_next;
+                            if dyn_shared {
+                                src_read = None;
+                            }
+                        }
+                    }
                     if let Some(src) = src_read {
                         if self.should_clone_owned_local(src) {
                             if let Some(cloned) =
@@ -2676,6 +2853,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     args: vec![arg],
                 }
             }
+            Ty::Dyn | Ty::Object(_) => RExpr::Call {
+                func: "a2x_dyn_share".into(),
+                args: vec![RExpr::Ref {
+                    inner: Box::new(v),
+                }],
+            },
             Ty::StrOwned => RExpr::StrFn {
                 func: "a2x_str_clone".into(),
                 args: vec![RExpr::AsStr {
@@ -4206,6 +4389,171 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             };
                             return self.coll_temp(id, "bool".to_string(), call, out);
                         }
+                        "auto.http.get.v1" | "auto.http.delete.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let url = self.operand_str_view(eval_args[0], out)?;
+                            let func = if sym == "auto.http.get.v1" {
+                                "a2x_widget_http_get"
+                            } else {
+                                "a2x_widget_http_delete"
+                            };
+                            let call = RExpr::Call {
+                                func: func.to_string(),
+                                args: vec![url],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
+                        "auto.http.get-json.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let url = self.operand_str_view(eval_args[0], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_http_get_json".to_string(),
+                                args: vec![url],
+                            };
+                            return self.coll_temp(id, "A2xDyn".to_string(), call, out);
+                        }
+                        "auto.http.post.v1"
+                        | "auto.http.post-json.v1"
+                        | "auto.http.put.v1"
+                        | "auto.http.put-json.v1"
+                        | "auto.http.patch.v1"
+                        | "auto.http.patch-json.v1" => {
+                            if eval_args.len() != 2 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects 2 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let url = self.operand_str_view(eval_args[0], out)?;
+                            let body = self.operand_str_view(eval_args[1], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_http_send".to_string(),
+                                args: vec![RExpr::StrLit(sym), url, body],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
+                        "auto.json.parse.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`json.parse` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let raw = self.operand_str_view(eval_args[0], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_json_parse".to_string(),
+                                args: vec![raw],
+                            };
+                            return self.coll_temp(id, "A2xDyn".to_string(), call, out);
+                        }
+                        "auto.json.stringify.v1"
+                        | "auto.json.has-key.v1"
+                        | "auto.json.number-f32.v1" => {
+                            let expected_args = if sym == "auto.json.has-key.v1" { 2 } else { 1 };
+                            if eval_args.len() != expected_args {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects {expected_args} argument(s), got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let arg_id = eval_args[0];
+                            let o = self.expr(arg_id, out)?;
+                            let from = root_ty_of(self, arg_id)?;
+                            if matches!(from, Ty::List(_)) {
+                                if let hir::ExprKind::ReadLocal { local } =
+                                    &self.f.body.exprs[arg_id.0 as usize].kind
+                                {
+                                    self.moved_locals.insert(local.0);
+                                }
+                            }
+                            let packed = pack_to_dyn(self.view, o, from)?;
+                            let dyn_val = if matches!(packed, RExpr::Local(_)) {
+                                packed
+                            } else {
+                                let dname = format!("e{}_d", id.0);
+                                let init = if packed.is_fallible_root() {
+                                    self.wrap(arg_id, packed)
+                                } else {
+                                    packed
+                                };
+                                out.push(RStmt::CollLet {
+                                    name: dname.clone(),
+                                    ty_str: "A2xDyn".to_string(),
+                                    mutable: false,
+                                    init,
+                                });
+                                RExpr::Local(dname)
+                            };
+                            let val_ref = RExpr::Ref {
+                                inner: Box::new(dyn_val),
+                            };
+                            match sym.as_str() {
+                                "auto.json.stringify.v1" => {
+                                    let call = RExpr::Call {
+                                        func: "a2x_json_stringify".to_string(),
+                                        args: vec![val_ref],
+                                    };
+                                    return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                                }
+                                "auto.json.has-key.v1" => {
+                                    let key = self.operand_str_view(eval_args[1], out)?;
+                                    let call = RExpr::Call {
+                                        func: "a2x_json_has_key".to_string(),
+                                        args: vec![val_ref, key],
+                                    };
+                                    return self.coll_temp(id, "bool".to_string(), call, out);
+                                }
+                                _ => {
+                                    let call = RExpr::Call {
+                                        func: "a2x_json_number_f32".to_string(),
+                                        args: vec![val_ref],
+                                    };
+                                    return self.coll_temp(id, "f32".to_string(), call, out);
+                                }
+                            }
+                        }
+                        "auto.json.object-i32.v1" => {
+                            if eval_args.len() != 3 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`json.object_i32` expects 3 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let raw = self.operand_str_view(eval_args[0], out)?;
+                            let key = self.operand_str_view(eval_args[1], out)?;
+                            let fb = self.expr(eval_args[2], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_json_object_i32".to_string(),
+                                args: vec![raw, key, fb],
+                            };
+                            return self.coll_temp(id, "i32".to_string(), call, out);
+                        }
+                        "auto.json.object-text.v1" => {
+                            if eval_args.len() != 3 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`json.object_text` expects 3 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let raw = self.operand_str_view(eval_args[0], out)?;
+                            let key = self.operand_str_view(eval_args[1], out)?;
+                            let fb = self.operand_str_view(eval_args[2], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_json_object_text".to_string(),
+                                args: vec![raw, key, fb],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
                         other => {
                             return Err(A2xReject::unsupported_expr(format!(
                                 "widget host intrinsic `{other}` is outside the A2R runtime surface"
@@ -4644,6 +4992,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         Ty::U32 => "a2x_str_display_u32".to_string(),
                         Ty::F64 => "a2x_str_display_f64".to_string(),
                         Ty::F32 => "a2x_str_display_f32".to_string(),
+                        Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_str_display_dyn".to_string(),
                         _ => "a2x_str_display_i32".to_string(),
                     }
                 } else {
@@ -4658,8 +5007,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // PLAN-968: the scheduler f-string chain renders an i32
                 // into an owned buffer.
                 let o = self.expr(operand, out)?;
-                let o = if option_func {
-                    // the synthesized helper takes the variant by reference
+                let o = if option_func
+                    || (self.lang_channel
+                        && matches!(oty, Ty::Dyn | Ty::Nil | Ty::Object(_))
+                        && !self.is_borrowed_dyn_expr(operand))
+                {
+                    // the synthesized helper takes the value by reference
                     RExpr::Ref { inner: Box::new(o) }
                 } else {
                     o
@@ -4731,16 +5084,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     return Ok(o);
                 }
                 if matches!(to, Ty::Dyn | Ty::Nil | Ty::Object(_)) {
-                    // T -> Dyn: pack by the operand's own type (a consumed
-                    // owned LIST operand dies at the pack).
-                    if matches!(from, Ty::List(_)) {
-                        if let hir::ExprKind::ReadLocal { local } =
-                            &self.f.body.exprs[operand.0 as usize].kind
-                        {
-                            self.moved_locals.insert(local.0);
-                        }
-                    }
-                    return Ok(pack_to_dyn(self.view, o, from));
+                    // T -> Dyn: pack by the operand's own type (owned lists
+                    // clone when a live local feeds the pack so the caller's
+                    // list stays valid and never leaks or double-moves).
+                    return self.pack_expr_to_dyn(operand, o, from, out);
                 }
                 // Dyn -> T: the checked recover (type mismatch = DynType).
                 let func = match to {
@@ -4748,6 +5095,25 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     Ty::Bool => "a2x_dyn_as_bool",
                     Ty::Char => "a2x_dyn_as_char",
                     Ty::StrOwned | Ty::Str => "a2x_dyn_as_str",
+                    Ty::F32 => "a2x_dyn_as_f32",
+                    Ty::F64 => "a2x_dyn_as_f64",
+                    Ty::I64 => "a2x_dyn_as_i64",
+                    Ty::U64 => "a2x_dyn_as_u64",
+                    Ty::List(list_id) => match self.view.list_elem(list_id)? {
+                        Ty::Dyn | Ty::Nil | Ty::Object(_) => "a2x_dyn_unpack_list",
+                        Ty::I32 => "a2x_dyn_unpack_list_i32",
+                        Ty::Bool => "a2x_dyn_unpack_list_bool",
+                        Ty::Char => "a2x_dyn_unpack_list_char",
+                        Ty::Str | Ty::StrOwned => "a2x_dyn_unpack_list_str",
+                        Ty::F32 => "a2x_dyn_unpack_list_f32",
+                        Ty::F64 => "a2x_dyn_unpack_list_f64",
+                        other => {
+                            return Err(A2xReject::unsupported_op(format!(
+                                "dyn recover to `List<{}>` awaits the dyn-conversion unit (PLAN-1115 debt)",
+                                other.as_str()
+                            )))
+                        }
+                    },
                     _ => {
                         return Err(A2xReject::unsupported_op(format!(
                             "dyn recover to `{}` awaits the dyn-conversion unit (PLAN-1115 debt)",
@@ -4774,15 +5140,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 for a in &eval_args {
                     let v = self.expr(*a, out)?;
                     let aty = root_ty_of(self, *a)?;
-                    // a consumed owned LIST operand dies at the pack.
-                    if matches!(aty, Ty::List(_)) {
-                        if let hir::ExprKind::ReadLocal { local } =
-                            &self.f.body.exprs[a.0 as usize].kind
-                        {
-                            self.moved_locals.insert(local.0);
-                        }
-                    }
-                    vals.push(pack_to_dyn(self.view, v, aty));
+                    vals.push(self.pack_expr_to_dyn(*a, v, aty, out)?);
                 }
                 let obj_name = format!("e{}_obj", id.0);
                 out.push(RStmt::CollLet {
@@ -4822,7 +5180,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let b = self.expr(base, out)?;
                 let k = self.expr(key, out)?;
                 let kty = root_ty_of(self, key)?;
-                let k = pack_to_dyn(self.view, k, kty);
+                let k = pack_to_dyn(self.view, k, kty)?;
                 self.coll_temp(
                     id,
                     "A2xDyn".into(),
@@ -4840,21 +5198,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let b = self.expr(base, out)?;
                 let k = self.expr(key, out)?;
                 let kty = root_ty_of(self, key)?;
-                let k = pack_to_dyn(self.view, k, kty);
+                let k = pack_to_dyn(self.view, k, kty)?;
                 let v = self.expr(value, out)?;
                 let vty = root_ty_of(self, value)?;
-                let v = pack_to_dyn(self.view, v, vty);
-                let v = if matches!(vty, Ty::Dyn | Ty::Object(_)) && matches!(v, RExpr::Local(_)) {
-                    self.wrap(
-                        id,
-                        RExpr::Call {
-                            func: "a2x_dyn_share".into(),
-                            args: vec![RExpr::Ref { inner: Box::new(v) }],
-                        },
-                    )
-                } else {
-                    v
-                };
+                let v = self.pack_expr_to_dyn(value, v, vty, out)?;
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap(
                         id,
@@ -5358,7 +5705,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     let b = self.expr(list, out)?;
                     let i = self.expr(index, out)?;
                     let ity = root_ty_of(self, index)?;
-                    let k = pack_to_dyn(self.view, i, ity);
+                    let k = pack_to_dyn(self.view, i, ity)?;
                     let ty = self.view.resolve_use_ty(e.ty)?;
                     let inner = match ty {
                         Ty::Dyn | Ty::Object(_) => "A2xDyn",
@@ -5650,6 +5997,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
             _ => None,
         };
         let lowered = self.expr(child, out)?;
+        let cty = self.view.resolve_use_ty(ce_ty)?;
+        if matches!(cty, Ty::Dyn | Ty::Object(_)) {
+            let (owned, _) = self.ensure_owned_dyn(child, cty, lowered, out);
+            return Ok(owned);
+        }
         if let Some(local) = moved_owned_read {
             // PLAN-1145 T-02: an owned slot that CONSUMES its operand is
             // the A2R form of a move. When the source binding is read
@@ -5665,7 +6017,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
             self.moved_locals.insert(local);
             return Ok(lowered);
         }
-        let cty = self.view.resolve_use_ty(ce_ty)?;
         self.ensure_owned_list(child, cty, lowered, out)
     }
 

@@ -1754,7 +1754,10 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                 crate::source::age_component::inline_computed_members(&mut node)?;
                 // PLAN-1190（026）：在 handler 中被写或按对象行迭代的 view-data 列表
                 // 升格为可变 `List` model 字段；其余只读 view-data 仍走 PLAN-1153 局部物化。
-                crate::source::age_component::materialize_mutable_view_data_lists(&mut node);
+                let extra_vd = store_imports
+                    .as_ref()
+                    .and_then(|stores| stores.view_data_override(&node.name.name));
+                crate::source::age_component::materialize_mutable_view_data_lists(&mut node, extra_vd);
                 // PLAN-1153（026）：handler 里非待定面的 view-data 读解析到物化局部。
                 crate::source::age_component::rewrite_package_handler_view_data_reads(&mut node);
                 if !node.fields.iter().any(|field| field.name == "store") {

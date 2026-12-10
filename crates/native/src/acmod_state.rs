@@ -200,6 +200,10 @@ pub fn scene_read_symbol(ordinal: usize) -> String {
     format!("acmod.scene.{ordinal}.v1")
 }
 
+pub fn batch_read_symbol(ordinal: usize) -> String {
+    format!("acmod.batch.{ordinal}.v1")
+}
+
 /// The deferred-free queue must hold every release one call can issue: the
 /// superseded values of `GlobalSet`/`GlobalTake`, the exiting owned
 /// temporaries of the function, and the str cells the release pass walks. A
@@ -897,6 +901,119 @@ pub(crate) fn emit_scalar_read_coff(
                 .brif(failed, rejected, &[status.into()], store, &[]);
             fb.switch_to_block(store);
             fb.ins().store(MemFlags::new(), value, out, 0);
+            fb.ins().return_(&[n]);
+            fb.switch_to_block(rejected);
+            let status = fb.block_params(rejected)[0];
+            fb.ins().return_(&[status]);
+        }
+    )?;
+    om.finish()
+        .emit()
+        .map_err(|error| MnError::Backend(error.to_string()))
+}
+
+/// Publish a per-instance batch evaluator `(state, i, t_bits, out, cap) -> i32`
+/// returning a column-major Mat4 (`width = 16`) or Vec3 (`width = 3`) packed
+/// as contiguous `f32` bytes (`width * 4`).
+pub fn emit_scene_batch_record_coff(
+    module: &MirModule,
+    target: &str,
+    ty: u32,
+    wrapper: &str,
+    width: usize,
+) -> Result<Vec<u8>, MnError> {
+    let byte_len = width
+        .checked_mul(4)
+        .filter(|b| *b > 0 && *b <= i32::MAX as usize)
+        .ok_or_else(|| MnError::Unsupported("acmod.scene.batch", "invalid batch width".into()))?;
+    let Some(mir_sig) = module.sig_of(ty) else {
+        return Err(MnError::Unsupported(
+            "acmod.scene.batch",
+            format!("missing MIR signature for batch evaluator {target}"),
+        ));
+    };
+    let Some(MirType::Record(rec)) = module.types.get(mir_sig.result as usize) else {
+        return Err(MnError::Unsupported(
+            "acmod.scene.batch",
+            format!("batch evaluator {target} must return a Record"),
+        ));
+    };
+    let mut cache = std::collections::BTreeMap::new();
+    let rec_layout = crate::layout::record_layout(module, mir_sig.result, rec, &mut cache)?;
+    let expected_offsets = (0..width).all(|k| rec_layout.field_off.get(k) == Some(&((k * 4) as u64)));
+    let all_f32 = rec.fields.len() == width
+        && rec
+            .fields
+            .iter()
+            .all(|f| matches!(module.types.get(f.ty as usize), Some(MirType::F32)));
+    if !all_f32 || rec_layout.size != byte_len as u64 || !expected_offsets {
+        return Err(MnError::Unsupported(
+            "acmod.scene.batch",
+            format!("batch evaluator {target} record layout does not match {width} contiguous f32 fields"),
+        ));
+    }
+
+    let signature = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    let params: Vec<_> = signature
+        .params
+        .iter()
+        .map(|param| param.value_type)
+        .collect();
+    let results: Vec<_> = signature
+        .returns
+        .iter()
+        .map(|param| param.value_type)
+        .collect();
+    // Expect stateful wrapper args: (state: i64, i: i32, t_bits: i32, out: i64) -> status: i32
+    if params != [types::I64, types::I32, types::I32, types::I64] || results != [types::I32] {
+        return Err(MnError::Unsupported(
+            "acmod.scene.batch",
+            format!("invalid stateful batch evaluator signature for {target}"),
+        ));
+    }
+
+    let isa = emit::make_isa()?;
+    let builder = ObjectBuilder::new(isa, "acmod-batch-read", default_libcall_names())
+        .map_err(|error| MnError::Backend(format!("object builder: {error}")))?;
+    let mut om = ObjectModule::new(builder);
+    let callee = om
+        .declare_function(target, Linkage::Import, &signature)
+        .map_err(|error| MnError::Backend(format!("declare {target}: {error}")))?;
+    define_export!(
+        om,
+        wrapper,
+        vec![
+            AbiParam::new(types::I64),
+            AbiParam::new(types::I32),
+            AbiParam::new(types::I32),
+            AbiParam::new(types::I64),
+            AbiParam::new(types::I32),
+        ],
+        vec![AbiParam::new(types::I32)],
+        |fb| {
+            let args = entry_params(&fb);
+            let (state, inst_idx, t_bits, out, cap) = (args[0], args[1], args[2], args[3], args[4]);
+            let rejected = fb.create_block();
+            fb.append_block_param(rejected, types::I32);
+            let execute = fb.create_block();
+            let done = fb.create_block();
+            let n = fb.ins().iconst(types::I32, byte_len as i64);
+            let bad_cap = fb.ins().icmp(IntCC::SignedLessThan, cap, n);
+            let null = fb.ins().icmp_imm(IntCC::Equal, out, 0);
+            let invalid = fb.ins().bor(bad_cap, null);
+            let bad_status = fb
+                .ins()
+                .iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
+            fb.ins()
+                .brif(invalid, rejected, &[bad_status.into()], execute, &[]);
+            fb.switch_to_block(execute);
+            let callee = om.declare_func_in_func(callee, fb.func);
+            let call = fb.ins().call(callee, &[state, inst_idx, t_bits, out]);
+            let status = fb.inst_results(call)[0];
+            let failed = fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+            fb.ins()
+                .brif(failed, rejected, &[status.into()], done, &[]);
+            fb.switch_to_block(done);
             fb.ins().return_(&[n]);
             fb.switch_to_block(rejected);
             let status = fb.block_params(rejected)[0];

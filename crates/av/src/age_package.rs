@@ -31,17 +31,17 @@ mod scene_asset;
 mod scene_values;
 mod transform_clips;
 pub use lighting_env::{
-    observe_lighting_env, ObservedCamera3d, ObservedDirLight, ObservedEnvLight, ObservedFog3d,
-    ObservedHemisphereLight, ObservedLightingEnvScene, ObservedPointLight, ObservedPostFx3d,
-    ObservedSky3d, ObservedSpotLight,
+    observe_lighting_env, project_lighting_env, ObservedCamera3d, ObservedDirLight,
+    ObservedEnvLight, ObservedFog3d, ObservedHemisphereLight, ObservedLightingEnvScene,
+    ObservedPointLight, ObservedPostFx3d, ObservedSky3d, ObservedSpotLight,
 };
 pub use transform_clips::{observe_transform_clips, project_transform_clips, ObservedTransformClip};
 mod tilemap;
 pub use scene_asset::{observe_scene_asset_rows, project_scene_asset_rows, ObservedSceneAssetRow};
 pub use opaque_pbr::{observe_opaque_pbr, project_opaque_pbr, ObservedDirectionalLight, ObservedOpaquePbr, ObservedPbrMaterial};
 pub use procedural_instancing::{
-    observe_procedural_instancing, procedural_instancing_limits, ObservedInstancedMesh,
-    ObservedPrimitive3d, ObservedPrimitiveSpec, ObservedProceduralScene,
+    observe_procedural_instancing, procedural_instancing_limits, project_procedural_instancing,
+    ObservedInstancedMesh, ObservedPrimitive3d, ObservedPrimitiveSpec, ObservedProceduralScene,
 };
 pub use tilemap::{observe_tilemap_rows, project_tilemap_rows, ObservedTileMapRow};
 pub mod live_session;

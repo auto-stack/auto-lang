@@ -3091,6 +3091,93 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                     Ty::Bool,
                 ))
             }
+            "auto.http.get.v1" | "auto.http.delete.v1" => {
+                if eval_args.len() != 1 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`{symbol}` expects 1 argument, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (u, ut) = self.lower_view_value(eval_args[0], out)?;
+                let url = self.as_str_form(u, ut);
+                let func = if symbol == "auto.http.get.v1" {
+                    "a2x_widget_http_get"
+                } else {
+                    "a2x_widget_http_delete"
+                };
+                Ok((
+                    RExpr::Call {
+                        func: func.to_string(),
+                        args: vec![url],
+                    },
+                    Ty::StrOwned,
+                ))
+            }
+            "auto.http.post.v1"
+            | "auto.http.post-json.v1"
+            | "auto.http.put.v1"
+            | "auto.http.put-json.v1"
+            | "auto.http.patch.v1"
+            | "auto.http.patch-json.v1" => {
+                if eval_args.len() != 2 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`{symbol}` expects 2 arguments, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (u, ut) = self.lower_view_value(eval_args[0], out)?;
+                let url = self.as_str_form(u, ut);
+                let (b, bt) = self.lower_view_value(eval_args[1], out)?;
+                let body = self.as_str_form(b, bt);
+                Ok((
+                    RExpr::Call {
+                        func: "a2x_widget_http_send".to_string(),
+                        args: vec![RExpr::StrLit(symbol.to_string()), url, body],
+                    },
+                    Ty::StrOwned,
+                ))
+            }
+            "auto.json.object-i32.v1" => {
+                if eval_args.len() != 3 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`json.object_i32` expects 3 arguments, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (r, rt) = self.lower_view_value(eval_args[0], out)?;
+                let raw = self.as_str_form(r, rt);
+                let (k, kt) = self.lower_view_value(eval_args[1], out)?;
+                let key = self.as_str_form(k, kt);
+                let (fb, _) = self.lower_pure(eval_args[2], out)?;
+                Ok((
+                    RExpr::Call {
+                        func: "a2x_json_object_i32".to_string(),
+                        args: vec![raw, key, fb],
+                    },
+                    Ty::I32,
+                ))
+            }
+            "auto.json.object-text.v1" => {
+                if eval_args.len() != 3 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`json.object_text` expects 3 arguments, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (r, rt) = self.lower_view_value(eval_args[0], out)?;
+                let raw = self.as_str_form(r, rt);
+                let (k, kt) = self.lower_view_value(eval_args[1], out)?;
+                let key = self.as_str_form(k, kt);
+                let (f, ft) = self.lower_view_value(eval_args[2], out)?;
+                let fb = self.as_str_form(f, ft);
+                Ok((
+                    RExpr::Call {
+                        func: "a2x_json_object_text".to_string(),
+                        args: vec![raw, key, fb],
+                    },
+                    Ty::StrOwned,
+                ))
+            }
             other => Err(A2xReject::unsupported_expr(format!(
                 "widget host intrinsic `{other}` is outside the A2R runtime surface"
             ))),

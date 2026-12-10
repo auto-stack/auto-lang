@@ -278,3 +278,192 @@ widget App {
         "expected source.type-mismatch, got: {diags:?}"
     );
 }
+
+#[test]
+fn bare_store_list_with_object_lit_pushes_projects_to_dyn_list() {
+    let store = r#"
+store GridStore {
+    model {
+        var cells = []
+    }
+    msg { Reset }
+    on {
+        .Reset -> {
+            .cells = []
+            .cells.push({ x: 1, kind: "empty" })
+        }
+    }
+}
+"#;
+    let app = r#"
+use grid_store: GridStore
+
+widget App {
+    msg { Reset }
+    model { var ok bool = true }
+    view { text "grid" {} }
+    on {
+        .Reset -> { store.Reset() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "grid_store", store)],
+        "app::app",
+    )
+    .expect("bare list with anonymous ObjectLit pushes must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_dynamic_assign_and_dynamic_push_projects_to_dyn_list() {
+    let store = r#"
+store ChatStore {
+    model {
+        var messages = []
+    }
+    msg { Load }
+    on {
+        .Load -> {
+            let sr = json.parse("{\"items\":[],\"message\":{\"id\":1}}")
+            .messages = sr.items
+            .messages.push(sr.message)
+        }
+    }
+}
+"#;
+    let app = r#"
+use chat_store: ChatStore
+
+widget App {
+    msg { Load }
+    model { var ok bool = true }
+    view { text "chat" {} }
+    on {
+        .Load -> { store.Load() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "chat_store", store)],
+        "app::app",
+    )
+    .expect("bare list with dynamic assignment + dynamic push must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_helper_call_assign_projects_to_dyn_list() {
+    let helper = r#"
+pub fn make_rows() List {
+    var out List = []
+    return out
+}
+"#;
+    let store = r#"
+use helper: make_rows
+
+store EditorStore {
+    model {
+        var rows = []
+    }
+    msg { Refresh }
+    on {
+        .Refresh -> {
+            .rows = make_rows()
+        }
+    }
+}
+"#;
+    let app = r#"
+use editor_store: EditorStore
+
+widget App {
+    msg { Refresh }
+    model { var ok bool = true }
+    view { text "editor" {} }
+    on {
+        .Refresh -> { store.Refresh() }
+    }
+}
+"#;
+    compile_units(
+        &[
+            unit("app", "app", app),
+            unit("app", "editor_store", store),
+            unit("app", "helper", helper),
+        ],
+        "app::app",
+    )
+    .expect("bare list assigned from helper Call must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_dyn_local_push_projects_to_dyn_list() {
+    let store = r#"
+store PendingStore {
+    model {
+        var pending = []
+    }
+    msg { Send }
+    on {
+        .Send -> {
+            var p = json.parse("{\"id\":1,\"state\":\"sending\"}")
+            .pending.push(p)
+        }
+    }
+}
+"#;
+    let app = r#"
+use pending_store: PendingStore
+
+widget App {
+    msg { Send }
+    model { var ok bool = true }
+    view { text "pending" {} }
+    on {
+        .Send -> { store.Send() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "pending_store", store)],
+        "app::app",
+    )
+    .expect("bare list pushed with json.parse local must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_mixed_dyn_and_scalar_int_push_projects_to_dyn_list() {
+    let store = r#"
+store DeckStore {
+    model {
+        var stock_cards = []
+    }
+    msg { Deal }
+    on {
+        .Deal -> {
+            let snap = json.parse("{\"stock\":[1,2]}")
+            .stock_cards = snap.stock
+            var card_back int = 99
+            .stock_cards.push(card_back)
+        }
+    }
+}
+"#;
+    let app = r#"
+use deck_store: DeckStore
+
+widget App {
+    msg { Deal }
+    model { var ok bool = true }
+    view { text "deck" {} }
+    on {
+        .Deal -> { store.Deal() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "deck_store", store)],
+        "app::app",
+    )
+    .expect("bare list mixing dynamic source and scalar int push must project cleanly");
+}

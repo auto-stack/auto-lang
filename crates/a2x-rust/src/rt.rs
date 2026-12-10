@@ -4221,8 +4221,684 @@ pub fn a2x_widget_clipboard_set_text(text: &str) -> A2xResult<bool> {
     Ok(true)
 }
 
+// ---- A2R widget-host HTTP bridge & scalar JSON helpers ----
+pub type A2rHttpWriteFn = unsafe extern "C" fn(*mut u8, *const u8, usize);
+pub type A2rHttpCallback = unsafe extern "C" fn(
+    usize,
+    *const u8,
+    usize,
+    *const u8,
+    usize,
+    *const u8,
+    usize,
+    *mut u8,
+    A2rHttpWriteFn,
+) -> i32;
+
+static mut A2R_HTTP_CTX: usize = 0;
+static mut A2R_HTTP_CB: Option<A2rHttpCallback> = None;
+
+#[export_name = "a2r.http.bind.v1"]
+pub extern "C" fn a2r_http_bind(ctx: usize, cb: usize) -> i32 {
+    unsafe {
+        A2R_HTTP_CTX = ctx;
+        A2R_HTTP_CB = if cb == 0 {
+            None
+        } else {
+            Some(std::mem::transmute::<usize, A2rHttpCallback>(cb))
+        };
+    }
+    0
+}
+
+unsafe extern "C" fn a2r_http_vec_write(out_vec: *mut u8, ptr: *const u8, len: usize) {
+    if out_vec.is_null() || (ptr.is_null() && len > 0) {
+        return;
+    }
+    let buf = &mut *(out_vec as *mut Vec<u8>);
+    if len > 0 {
+        buf.extend_from_slice(std::slice::from_raw_parts(ptr, len));
+    }
+}
+
+pub fn a2x_widget_http_call(symbol: &str, url: &str, body: &str) -> A2xResult<A2xStr> {
+    if url.len() > 1_048_576 || body.len() > 1_048_576 {
+        return Err(AutoTrap::Foreign(-1103));
+    }
+    let (ctx, cb) = unsafe { (A2R_HTTP_CTX, A2R_HTTP_CB) };
+    let Some(cb) = cb else {
+        return Err(AutoTrap::Foreign(-1101));
+    };
+    let mut out_bytes: Vec<u8> = Vec::new();
+    let rc = unsafe {
+        cb(
+            ctx,
+            symbol.as_ptr(),
+            symbol.len(),
+            url.as_ptr(),
+            url.len(),
+            body.as_ptr(),
+            body.len(),
+            (&mut out_bytes as *mut Vec<u8>) as *mut u8,
+            a2r_http_vec_write,
+        )
+    };
+    if rc != 0 {
+        return Err(AutoTrap::Foreign(rc));
+    }
+    let text = std::str::from_utf8(&out_bytes).map_err(|_| AutoTrap::Foreign(-1108))?;
+    a2x_str_clone(text)
+}
+
+pub fn a2x_widget_http_get(url: &str) -> A2xResult<A2xStr> {
+    a2x_widget_http_call("auto.http.get.v1", url, "")
+}
+
+pub fn a2x_widget_http_delete(url: &str) -> A2xResult<A2xStr> {
+    a2x_widget_http_call("auto.http.delete.v1", url, "")
+}
+
+pub fn a2x_widget_http_send(symbol: &str, url: &str, body: &str) -> A2xResult<A2xStr> {
+    a2x_widget_http_call(symbol, url, body)
+}
+
+struct A2rScalarJson<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> A2rScalarJson<'a> {
+    fn ws(&mut self) {
+        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n') {
+            self.i += 1;
+        }
+    }
+
+    fn string(&mut self) -> Option<String> {
+        if *self.b.get(self.i)? != b'"' {
+            return None;
+        }
+        self.i += 1;
+        let mut out = String::new();
+        while self.i < self.b.len() {
+            let ch = self.b[self.i];
+            self.i += 1;
+            match ch {
+                b'"' => return Some(out),
+                b'\\' => {
+                    let esc = *self.b.get(self.i)?;
+                    self.i += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let hex = std::str::from_utf8(self.b.get(self.i..self.i + 4)?).ok()?;
+                            let u = u16::from_str_radix(hex, 16).ok()?;
+                            self.i += 4;
+                            if (0xD800..=0xDBFF).contains(&u) {
+                                if self.b.get(self.i..self.i + 2) != Some(b"\\u") {
+                                    return None;
+                                }
+                                self.i += 2;
+                                let hex2 = std::str::from_utf8(self.b.get(self.i..self.i + 4)?).ok()?;
+                                let u2 = u16::from_str_radix(hex2, 16).ok()?;
+                                self.i += 4;
+                                if !(0xDC00..=0xDFFF).contains(&u2) {
+                                    return None;
+                                }
+                                let cp = 0x10000 + (((u as u32 - 0xD800) << 10) | (u2 as u32 - 0xDC00));
+                                out.push(char::from_u32(cp)?);
+                            } else {
+                                out.push(char::from_u32(u as u32)?);
+                            }
+                        }
+                        _ => return None,
+                    }
+                }
+                c if c < 0x20 => return None,
+                c if c < 0x80 => out.push(c as char),
+                _ => {
+                    self.i -= 1;
+                    let s = std::str::from_utf8(&self.b[self.i..]).ok()?;
+                    let c = s.chars().next()?;
+                    self.i += c.len_utf8();
+                    out.push(c);
+                }
+            }
+        }
+        None
+    }
+
+    fn skip_num(&mut self) -> Option<&'a str> {
+        let start = self.i;
+        if self.b.get(self.i) == Some(&b'-') {
+            self.i += 1;
+        }
+        match self.b.get(self.i).copied()? {
+            b'0' => self.i += 1,
+            b'1'..=b'9' => {
+                while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                    self.i += 1;
+                }
+            }
+            _ => return None,
+        }
+        if self.b.get(self.i) == Some(&b'.') {
+            self.i += 1;
+            if !self.b.get(self.i).is_some_and(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
+            }
+        }
+        if matches!(self.b.get(self.i), Some(b'e' | b'E')) {
+            self.i += 1;
+            if matches!(self.b.get(self.i), Some(b'+' | b'-')) {
+                self.i += 1;
+            }
+            if !self.b.get(self.i).is_some_and(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
+            }
+        }
+        std::str::from_utf8(&self.b[start..self.i]).ok()
+    }
+
+    fn skip_val(&mut self, depth: usize) -> Option<()> {
+        if depth > 64 {
+            return None;
+        }
+        self.ws();
+        match *self.b.get(self.i)? {
+            b'"' => {
+                self.string()?;
+                Some(())
+            }
+            b'n' => {
+                if self.b.get(self.i..self.i + 4) == Some(b"null") {
+                    self.i += 4;
+                    Some(())
+                } else {
+                    None
+                }
+            }
+            b't' => {
+                if self.b.get(self.i..self.i + 4) == Some(b"true") {
+                    self.i += 4;
+                    Some(())
+                } else {
+                    None
+                }
+            }
+            b'f' => {
+                if self.b.get(self.i..self.i + 5) == Some(b"false") {
+                    self.i += 5;
+                    Some(())
+                } else {
+                    None
+                }
+            }
+            b'[' => {
+                self.i += 1;
+                self.ws();
+                if self.b.get(self.i) == Some(&b']') {
+                    self.i += 1;
+                    return Some(());
+                }
+                loop {
+                    self.skip_val(depth + 1)?;
+                    self.ws();
+                    match *self.b.get(self.i)? {
+                        b',' => self.i += 1,
+                        b']' => {
+                            self.i += 1;
+                            return Some(());
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'{' => {
+                self.i += 1;
+                self.ws();
+                if self.b.get(self.i) == Some(&b'}') {
+                    self.i += 1;
+                    return Some(());
+                }
+                loop {
+                    self.ws();
+                    self.string()?;
+                    self.ws();
+                    if *self.b.get(self.i)? != b':' {
+                        return None;
+                    }
+                    self.i += 1;
+                    self.skip_val(depth + 1)?;
+                    self.ws();
+                    match *self.b.get(self.i)? {
+                        b',' => self.i += 1,
+                        b'}' => {
+                            self.i += 1;
+                            return Some(());
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            _ => {
+                self.skip_num()?;
+                Some(())
+            }
+        }
+    }
+
+    fn find_top_value(&mut self, target_key: &str) -> Option<()> {
+        self.ws();
+        if *self.b.get(self.i)? != b'{' {
+            return None;
+        }
+        self.i += 1;
+        self.ws();
+        if self.b.get(self.i) == Some(&b'}') {
+            return None;
+        }
+        loop {
+            self.ws();
+            let k = self.string()?;
+            self.ws();
+            if *self.b.get(self.i)? != b':' {
+                return None;
+            }
+            self.i += 1;
+            self.ws();
+            if k == target_key {
+                return Some(());
+            }
+            self.skip_val(1)?;
+            self.ws();
+            match *self.b.get(self.i)? {
+                b',' => self.i += 1,
+                _ => return None,
+            }
+        }
+    }
+}
+
+pub fn a2x_json_object_i32(raw: &str, key: &str, fallback: i32) -> A2xResult<i32> {
+    if raw.len() > 1_048_576 {
+        return Err(AutoTrap::Foreign(-1109));
+    }
+    let mut p = A2rScalarJson { b: raw.as_bytes(), i: 0 };
+    if p.find_top_value(key).is_some() {
+        if let Some(num) = p.skip_num() {
+            if let Ok(n) = num.parse::<i64>() {
+                if let Ok(v) = i32::try_from(n) {
+                    return Ok(v);
+                }
+            }
+        }
+    }
+    Ok(fallback)
+}
+
+pub fn a2x_json_object_text(raw: &str, key: &str, fallback: &str) -> A2xResult<A2xStr> {
+    if raw.len() > 1_048_576 {
+        return Err(AutoTrap::Foreign(-1109));
+    }
+    let mut p = A2rScalarJson { b: raw.as_bytes(), i: 0 };
+    if p.find_top_value(key).is_some() {
+        if let Some(s) = p.string() {
+            return a2x_str_clone(&s);
+        }
+    }
+    a2x_str_clone(fallback)
+}
+
 "##
     .to_string()
+}
+
+pub fn age_dyn_json_http_runtime_source() -> &'static str {
+    r##"
+// ---- A2R checked JSON (Dyn/Object/List) + Http.get_json runtime ----
+struct A2rJsonParser<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> A2rJsonParser<'a> {
+    fn ws(&mut self) {
+        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n') {
+            self.i += 1;
+        }
+    }
+
+    fn string(&mut self) -> A2xResult<String> {
+        if self.b.get(self.i) != Some(&b'"') {
+            return Err(AutoTrap::Foreign(-1107));
+        }
+        self.i += 1;
+        let mut out = String::new();
+        while self.i < self.b.len() {
+            let ch = self.b[self.i];
+            self.i += 1;
+            match ch {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    let esc = *self.b.get(self.i).ok_or(AutoTrap::Foreign(-1107))?;
+                    self.i += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let slice = self.b.get(self.i..self.i + 4).ok_or(AutoTrap::Foreign(-1107))?;
+                            let hex = std::str::from_utf8(slice).map_err(|_| AutoTrap::Foreign(-1107))?;
+                            let u = u16::from_str_radix(hex, 16).map_err(|_| AutoTrap::Foreign(-1107))?;
+                            self.i += 4;
+                            if (0xD800..=0xDBFF).contains(&u) {
+                                if self.b.get(self.i..self.i + 2) != Some(b"\\u") {
+                                    return Err(AutoTrap::Foreign(-1107));
+                                }
+                                self.i += 2;
+                                let slice2 = self.b.get(self.i..self.i + 4).ok_or(AutoTrap::Foreign(-1107))?;
+                                let hex2 = std::str::from_utf8(slice2).map_err(|_| AutoTrap::Foreign(-1107))?;
+                                let u2 = u16::from_str_radix(hex2, 16).map_err(|_| AutoTrap::Foreign(-1107))?;
+                                self.i += 4;
+                                if !(0xDC00..=0xDFFF).contains(&u2) {
+                                    return Err(AutoTrap::Foreign(-1107));
+                                }
+                                let cp = 0x10000 + (((u as u32 - 0xD800) << 10) | (u2 as u32 - 0xDC00));
+                                out.push(char::from_u32(cp).ok_or(AutoTrap::Foreign(-1107))?);
+                            } else {
+                                out.push(char::from_u32(u as u32).ok_or(AutoTrap::Foreign(-1107))?);
+                            }
+                        }
+                        _ => return Err(AutoTrap::Foreign(-1107)),
+                    }
+                }
+                c if c < 0x20 => return Err(AutoTrap::Foreign(-1107)),
+                c if c < 0x80 => out.push(c as char),
+                _ => {
+                    self.i -= 1;
+                    let s = std::str::from_utf8(&self.b[self.i..]).map_err(|_| AutoTrap::Foreign(-1107))?;
+                    let c = s.chars().next().ok_or(AutoTrap::Foreign(-1107))?;
+                    self.i += c.len_utf8();
+                    out.push(c);
+                }
+            }
+        }
+        Err(AutoTrap::Foreign(-1107))
+    }
+
+    fn number(&mut self) -> A2xResult<A2xDyn> {
+        let start = self.i;
+        if self.b.get(self.i) == Some(&b'-') {
+            self.i += 1;
+        }
+        match self.b.get(self.i).copied() {
+            Some(b'0') => self.i += 1,
+            Some(b'1'..=b'9') => {
+                while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                    self.i += 1;
+                }
+            }
+            _ => return Err(AutoTrap::Foreign(-1107)),
+        }
+        let mut is_float = false;
+        if self.b.get(self.i) == Some(&b'.') {
+            is_float = true;
+            self.i += 1;
+            if !self.b.get(self.i).is_some_and(|c| c.is_ascii_digit()) {
+                return Err(AutoTrap::Foreign(-1107));
+            }
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
+            }
+        }
+        if matches!(self.b.get(self.i), Some(b'e' | b'E')) {
+            is_float = true;
+            self.i += 1;
+            if matches!(self.b.get(self.i), Some(b'+' | b'-')) {
+                self.i += 1;
+            }
+            if !self.b.get(self.i).is_some_and(|c| c.is_ascii_digit()) {
+                return Err(AutoTrap::Foreign(-1107));
+            }
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
+            }
+        }
+        let s = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| AutoTrap::Foreign(-1107))?;
+        if !is_float {
+            if let Ok(n) = s.parse::<i32>() {
+                return Ok(a2x_dyn_int(n));
+            }
+        }
+        Ok(a2x_dyn_str(a2x_str_clone(s)?))
+    }
+
+    fn value(&mut self, depth: usize) -> A2xResult<A2xDyn> {
+        if depth > 64 {
+            return Err(AutoTrap::Foreign(-1109));
+        }
+        self.ws();
+        let ch = *self.b.get(self.i).ok_or(AutoTrap::Foreign(-1107))?;
+        match ch {
+            b'"' => {
+                let s = self.string()?;
+                Ok(a2x_dyn_str(a2x_str_clone(&s)?))
+            }
+            b'n' => {
+                if self.b.get(self.i..self.i + 4) == Some(b"null") {
+                    self.i += 4;
+                    Ok(a2x_dyn_nil())
+                } else {
+                    Err(AutoTrap::Foreign(-1107))
+                }
+            }
+            b't' => {
+                if self.b.get(self.i..self.i + 4) == Some(b"true") {
+                    self.i += 4;
+                    Ok(a2x_dyn_bool(true))
+                } else {
+                    Err(AutoTrap::Foreign(-1107))
+                }
+            }
+            b'f' => {
+                if self.b.get(self.i..self.i + 5) == Some(b"false") {
+                    self.i += 5;
+                    Ok(a2x_dyn_bool(false))
+                } else {
+                    Err(AutoTrap::Foreign(-1107))
+                }
+            }
+            b'[' => {
+                self.i += 1;
+                let mut items = Vec::new();
+                self.ws();
+                if self.b.get(self.i) == Some(&b']') {
+                    self.i += 1;
+                    return Ok(a2x_dyn_list(std::rc::Rc::new(std::cell::RefCell::new(items))));
+                }
+                loop {
+                    items.push(self.value(depth + 1)?);
+                    self.ws();
+                    match self.b.get(self.i).copied() {
+                        Some(b',') => self.i += 1,
+                        Some(b']') => {
+                            self.i += 1;
+                            return Ok(a2x_dyn_list(std::rc::Rc::new(std::cell::RefCell::new(items))));
+                        }
+                        _ => return Err(AutoTrap::Foreign(-1107)),
+                    }
+                }
+            }
+            b'{' => {
+                self.i += 1;
+                let obj = a2x_obj_new();
+                self.ws();
+                if self.b.get(self.i) == Some(&b'}') {
+                    self.i += 1;
+                    return Ok(a2x_dyn_object(obj));
+                }
+                loop {
+                    self.ws();
+                    let k = self.string()?;
+                    self.ws();
+                    if self.b.get(self.i) != Some(&b':') {
+                        return Err(AutoTrap::Foreign(-1107));
+                    }
+                    self.i += 1;
+                    let v = self.value(depth + 1)?;
+                    obj.borrow_mut().insert(A2xKey::Text(k), v);
+                    self.ws();
+                    match self.b.get(self.i).copied() {
+                        Some(b',') => self.i += 1,
+                        Some(b'}') => {
+                            self.i += 1;
+                            return Ok(a2x_dyn_object(obj));
+                        }
+                        _ => return Err(AutoTrap::Foreign(-1107)),
+                    }
+                }
+            }
+            _ => self.number(),
+        }
+    }
+}
+
+pub fn a2x_json_parse(raw: &str) -> A2xResult<A2xDyn> {
+    if raw.len() > 1_048_576 {
+        return Err(AutoTrap::Foreign(-1109));
+    }
+    let mut p = A2rJsonParser { b: raw.as_bytes(), i: 0 };
+    let v = p.value(0)?;
+    p.ws();
+    if p.i != p.b.len() {
+        return Err(AutoTrap::Foreign(-1107));
+    }
+    Ok(v)
+}
+
+fn a2r_write_json_str(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn a2r_write_json_val(out: &mut String, val: &A2xDyn, depth: usize) -> A2xResult<()> {
+    if depth > 64 {
+        return Err(AutoTrap::ObjectCycle);
+    }
+    match val {
+        A2xDyn::Nil => out.push_str("null"),
+        A2xDyn::Int(n) => out.push_str(&n.to_string()),
+        A2xDyn::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        A2xDyn::Char(c) => {
+            let mut buf = [0u8; 4];
+            a2r_write_json_str(out, c.encode_utf8(&mut buf));
+        }
+        A2xDyn::Str(s) => a2r_write_json_str(out, s.as_str()),
+        A2xDyn::List(list) => {
+            out.push('[');
+            let items = list.borrow();
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                a2r_write_json_val(out, item, depth + 1)?;
+            }
+            out.push(']');
+        }
+        A2xDyn::Object(obj) => {
+            out.push('{');
+            let map = obj.borrow();
+            for (idx, (k, v)) in map.iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                match k {
+                    A2xKey::Text(t) => a2r_write_json_str(out, t),
+                    A2xKey::Int(n) => a2r_write_json_str(out, &n.to_string()),
+                    A2xKey::Bool(b) => a2r_write_json_str(out, if *b { "true" } else { "false" }),
+                }
+                out.push(':');
+                a2r_write_json_val(out, v, depth + 1)?;
+            }
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+
+pub fn a2x_json_stringify(val: &A2xDyn) -> A2xResult<A2xStr> {
+    let mut out = String::new();
+    a2r_write_json_val(&mut out, val, 0)?;
+    a2x_str_clone(&out)
+}
+
+pub fn a2x_json_has_key(val: &A2xDyn, key: &str) -> A2xResult<bool> {
+    match val {
+        A2xDyn::Object(obj) => Ok(obj.borrow().contains_key(&A2xKey::Text(key.to_string()))),
+        A2xDyn::Str(s) => match a2x_json_parse(s.as_str()) {
+            Ok(A2xDyn::Object(obj)) => Ok(obj.borrow().contains_key(&A2xKey::Text(key.to_string()))),
+            _ => Ok(false),
+        },
+        _ => Ok(false),
+    }
+}
+
+pub fn a2x_json_number_f32(val: &A2xDyn) -> A2xResult<f32> {
+    match val {
+        A2xDyn::Int(n) => Ok(*n as f32),
+        A2xDyn::Str(s) => s
+            .as_str()
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or(AutoTrap::DynType),
+        _ => Err(AutoTrap::DynType),
+    }
+}
+
+pub fn a2x_widget_http_get_json(url: &str) -> A2xResult<A2xDyn> {
+    let mut raw = a2x_widget_http_call("auto.http.get-json.v1", url, "")?;
+    let res = a2x_json_parse(raw.as_str());
+    a2x_str_free(&mut raw);
+    res
+}
+"##
 }
 
 #[cfg(test)]

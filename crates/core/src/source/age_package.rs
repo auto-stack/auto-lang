@@ -47,8 +47,8 @@ mod procedural;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
 pub(crate) use pbr::stateful_scene_value_functions;
-pub(crate) use pbr::event_scene_value_functions;
-pub use pbr::EventSceneValue;
+pub(crate) use pbr::{event_batch_value_functions, event_scene_value_functions};
+pub use pbr::{EventBatchValue, EventSceneValue};
 pub(crate) use procedural::procedural_scene_value_functions;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
@@ -1040,6 +1040,7 @@ pub struct PackageEventChecked {
     pub handlers: Vec<crate::source::age_component::ComponentEventHandlerOut>,
     pub text_def_ids: Vec<String>,
     pub scene_values: Vec<EventSceneValue>,
+    pub batch_values: Vec<EventBatchValue>,
     pub cell_names: Vec<String>,
     pub text_leaf_count: usize,
     pub list_fields: Vec<bool>,
@@ -1100,6 +1101,9 @@ fn import_symbol_map(
         }
     }
     for (symbol, (package, module, name)) in &bound.type_origins {
+        if package == "std" && module == "age_math3d" {
+            map.insert(format!("math3d.{name}"), (symbol.clone(), true));
+        }
         let key = format!("{package}::{module}");
         if key == entry || module == entry {
             map.entry(name.clone()).or_insert((symbol.clone(), true));
@@ -1712,6 +1716,17 @@ fn apply_symbol_map(items: &mut [Item], map: &std::collections::BTreeMap<String,
     }
 }
 
+fn bundle_has_dyn_or_object(bundle: &crate::hir::Bundle) -> bool {
+    bundle.modules.iter().any(|m| {
+        m.types.iter().any(|t| {
+            matches!(
+                t.kind,
+                crate::hir::TypeKind::Dyn | crate::hir::TypeKind::Object { .. }
+            )
+        })
+    })
+}
+
 pub fn compile_age_package_event_program(
     inputs: &[crate::source::packages::PackageModuleInput],
     entry: &str,
@@ -2077,18 +2092,28 @@ pub fn compile_age_package_event_program_with_node(
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, crate::source::SourceProfile::AgePackage)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
-    let profile = if legacy_numeric_casts {
+    let mut profile = if legacy_numeric_casts {
         crate::source::SourceProfile::Auto
     } else {
         profile
     };
-    let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+    let mut parts = crate::source::adapter::emit_resolved_packages_parts_profile(
         &resolved,
         &product.bound,
         "packages",
         profile,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    if profile != crate::source::SourceProfile::Auto && bundle_has_dyn_or_object(&parts.bundle) {
+        profile = crate::source::SourceProfile::Auto;
+        parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+            &resolved,
+            &product.bound,
+            "packages",
+            profile,
+        )
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    }
     let input_hash = parts.input_hash.clone();
     let mut checked = if profile == crate::source::SourceProfile::Auto {
         crate::verify::verify_auto_language_age_elem_view(parts.bundle)
@@ -2122,6 +2147,7 @@ pub fn compile_age_package_event_program_with_node(
         handlers: derived.handlers,
         text_def_ids: derived.text_def_ids,
         scene_values: derived.scene_values,
+        batch_values: derived.batch_values,
         cell_names: derived.cell_names,
         text_leaf_count: derived.text_leaf_count,
         list_fields: derived.list_fields,
@@ -2276,6 +2302,7 @@ pub fn compile_age_package_widget_runtime_lazy(
             let filter = WidgetRuntimeFilter::LazyStartup {
                 eager_handlers,
                 queue_overrides: hints.component_queues.clone(),
+                view_data_overrides: hints.view_data_overrides.clone(),
             };
             let mut compiled = compile_age_package_mode_with(
                 &stubbed_inputs,
@@ -2354,7 +2381,17 @@ pub fn compile_age_package_widget_runtime_lazy(
             let mut stub_keep_by_mod = keep_by_mod.clone();
             add_payload_inference_stub_keeps(&trees, &sources, &mut stub_keep_by_mod);
 
-            let stub_views = !target_message.starts_with("__");
+            let has_widget_list_param = trees.iter().any(|(mod_key, tree)| {
+                let mod_src = sources.get(mod_key).copied().unwrap_or("");
+                tree.items.iter().any(|item| match item {
+                    TopItemSkeleton::Component(c) => {
+                        let head = c.head_span.slice(mod_src);
+                        head.contains("List") || head.contains("[]")
+                    }
+                    _ => false,
+                })
+            });
+            let stub_views = !target_message.starts_with("__") && !has_widget_list_param;
             let stubbed_inputs: Vec<PackageModuleInput> = inputs
                 .iter()
                 .map(|unit| {
@@ -2389,6 +2426,7 @@ pub fn compile_age_package_widget_runtime_lazy(
                 target_component: target_component.clone(),
                 keep_handlers,
                 queue_overrides: hints.component_queues.clone(),
+                view_data_overrides: hints.view_data_overrides.clone(),
             };
             let mut compiled = compile_age_package_mode_with(
                 &stubbed_inputs,
@@ -2854,20 +2892,30 @@ fn compile_age_package_mode_with(
     let typecheck_ms = t_tc.elapsed().as_millis();
     // The scalar AGE descriptor has no cast expression. The existing
     // collection descriptor verifies that numeric operation as well.
-    let profile = if legacy_numeric_casts {
+    let mut profile = if legacy_numeric_casts {
         SourceProfile::Auto
     } else {
         profile
     };
     let t_ver = std::time::Instant::now();
     // PLAN-981：AGE 作者面发射（f32 类型表等按本面发射；协议身份仍是包文档）。
-    let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+    let mut parts = crate::source::adapter::emit_resolved_packages_parts_profile(
         &resolved,
         &product.bound,
         "packages",
         profile,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    if profile != SourceProfile::Auto && bundle_has_dyn_or_object(&parts.bundle) {
+        profile = SourceProfile::Auto;
+        parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+            &resolved,
+            &product.bound,
+            "packages",
+            profile,
+        )
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    }
     let input_hash = parts.input_hash.clone();
     let desugar_hash = crate::source::cst::content_sha(parts.atom_text.as_bytes());
     let mut checked = if profile == SourceProfile::Auto {

@@ -861,6 +861,7 @@ pub fn language_runtime_source(marks: &[&'static str]) -> String {
     // helpers — language-channel only (the shared 961 conv matrix and the
     // 904 channel bytes stay frozen).
     s.push_str(LANG_NUM_RT);
+    s.push_str(LANG_DYN_CONV_RT);
     s
 }
 
@@ -1006,6 +1007,171 @@ fn a2x_dyn_render(v: &A2xDyn, quote_str: bool) -> String {
                 .collect();
             format!("{{{}}}", items.join(", "))
         }
+    }
+}
+"#;
+
+const LANG_DYN_CONV_RT: &str = r#"
+pub fn a2x_dyn_pack_f32(v: f32) -> A2xResult<A2xDyn> {
+    Ok(A2xDyn::Str(a2x_str_clone(&v.to_string())?))
+}
+pub fn a2x_dyn_pack_f64(v: f64) -> A2xResult<A2xDyn> {
+    Ok(A2xDyn::Str(a2x_str_clone(&v.to_string())?))
+}
+pub fn a2x_dyn_pack_i64(v: i64) -> A2xResult<A2xDyn> {
+    if let Ok(n) = i32::try_from(v) {
+        Ok(A2xDyn::Int(n))
+    } else {
+        Ok(A2xDyn::Str(a2x_str_clone(&v.to_string())?))
+    }
+}
+pub fn a2x_dyn_pack_u64(v: u64) -> A2xResult<A2xDyn> {
+    if let Ok(n) = i32::try_from(v) {
+        Ok(A2xDyn::Int(n))
+    } else {
+        Ok(A2xDyn::Str(a2x_str_clone(&v.to_string())?))
+    }
+}
+pub fn a2x_dyn_pack_u32(v: u32) -> A2xResult<A2xDyn> {
+    if let Ok(n) = i32::try_from(v) {
+        Ok(A2xDyn::Int(n))
+    } else {
+        Ok(A2xDyn::Str(a2x_str_clone(&v.to_string())?))
+    }
+}
+fn a2x_dyn_pack_list_with<E: A2xCollElem>(
+    l: &mut A2xList<E>,
+    mut conv: impl FnMut(E) -> A2xResult<A2xDyn>,
+) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(l) > 0 {
+        let n = a2x_coll_list_len(l);
+        let v = match a2x_coll_list_remove(l, n - 1) {
+            Ok(v) => v,
+            Err(e) => {
+                a2x_coll_list_free(l);
+                return Err(e);
+            }
+        };
+        match conv(v) {
+            Ok(d) => out.insert(0, d),
+            Err(e) => {
+                a2x_coll_list_free(l);
+                return Err(e);
+            }
+        }
+    }
+    a2x_coll_list_free(l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
+pub fn a2x_dyn_pack_list_f32(mut l: A2xList<f32>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_with(&mut l, a2x_dyn_pack_f32)
+}
+pub fn a2x_dyn_pack_list_f64(mut l: A2xList<f64>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_with(&mut l, a2x_dyn_pack_f64)
+}
+pub fn a2x_dyn_pack_list_char(mut l: A2xList<char>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_with(&mut l, |v| Ok(a2x_dyn_char(v)))
+}
+
+pub fn a2x_dyn_as_f32(v: &A2xDyn) -> A2xResult<f32> {
+    match v {
+        A2xDyn::Int(n) => Ok(*n as f32),
+        A2xDyn::Str(s) => s
+            .as_str()
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .ok_or(AutoTrap::DynType),
+        _ => Err(AutoTrap::DynType),
+    }
+}
+pub fn a2x_dyn_as_f64(v: &A2xDyn) -> A2xResult<f64> {
+    match v {
+        A2xDyn::Int(n) => Ok(*n as f64),
+        A2xDyn::Str(s) => s
+            .as_str()
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .ok_or(AutoTrap::DynType),
+        _ => Err(AutoTrap::DynType),
+    }
+}
+pub fn a2x_dyn_as_i64(v: &A2xDyn) -> A2xResult<i64> {
+    match v {
+        A2xDyn::Int(n) => Ok(*n as i64),
+        A2xDyn::Str(s) => s.as_str().trim().parse::<i64>().map_err(|_| AutoTrap::DynType),
+        _ => Err(AutoTrap::DynType),
+    }
+}
+pub fn a2x_dyn_as_u64(v: &A2xDyn) -> A2xResult<u64> {
+    match v {
+        A2xDyn::Int(n) if *n >= 0 => Ok(*n as u64),
+        A2xDyn::Str(s) => s.as_str().trim().parse::<u64>().map_err(|_| AutoTrap::DynType),
+        _ => Err(AutoTrap::DynType),
+    }
+}
+
+fn a2x_dyn_unpack_list_with<E: A2xCollElem>(
+    v: &A2xDyn,
+    mut conv: impl FnMut(&A2xDyn) -> A2xResult<E>,
+) -> A2xResult<A2xList<E>> {
+    let A2xDyn::List(src) = v else {
+        return Err(AutoTrap::DynType);
+    };
+    let mut dst = a2x_coll_list_new::<E>()?;
+    let items = src.borrow();
+    for item in items.iter() {
+        let converted = match conv(item) {
+            Ok(c) => c,
+            Err(e) => {
+                a2x_coll_list_free(&mut dst);
+                return Err(e);
+            }
+        };
+        if let Err(e) = a2x_coll_list_push(&mut dst, converted) {
+            a2x_coll_list_free(&mut dst);
+            return Err(e);
+        }
+    }
+    Ok(dst)
+}
+pub fn a2x_dyn_unpack_list(v: &A2xDyn) -> A2xResult<A2xList<A2xDyn>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_clone)
+}
+pub fn a2x_dyn_unpack_list_i32(v: &A2xDyn) -> A2xResult<A2xList<i32>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_as_int)
+}
+pub fn a2x_dyn_unpack_list_bool(v: &A2xDyn) -> A2xResult<A2xList<bool>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_as_bool)
+}
+pub fn a2x_dyn_unpack_list_char(v: &A2xDyn) -> A2xResult<A2xList<char>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_as_char)
+}
+pub fn a2x_dyn_unpack_list_str(v: &A2xDyn) -> A2xResult<A2xList<A2xStr>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_as_str)
+}
+pub fn a2x_dyn_unpack_list_f32(v: &A2xDyn) -> A2xResult<A2xList<f32>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_as_f32)
+}
+pub fn a2x_dyn_unpack_list_f64(v: &A2xDyn) -> A2xResult<A2xList<f64>> {
+    a2x_dyn_unpack_list_with(v, a2x_dyn_as_f64)
+}
+pub fn a2x_str_display_dyn(v: &A2xDyn) -> A2xResult<A2xStr> {
+    match v {
+        A2xDyn::Nil => a2x_str_from_lit("nil"),
+        A2xDyn::Int(i) => a2x_str_display_i32(*i),
+        A2xDyn::Bool(b) => a2x_str_display_bool(*b),
+        A2xDyn::Char(c) => {
+            let mut buf = [0u8; 4];
+            a2x_str_from_lit(c.encode_utf8(&mut buf))
+        }
+        A2xDyn::Str(s) => a2x_str_clone(s.as_str()),
+        A2xDyn::List(_) => a2x_str_from_lit("[list]"),
+        A2xDyn::Object(_) => a2x_str_from_lit("[object]"),
     }
 }
 "#;

@@ -9,7 +9,8 @@ use ace_av_core::mir::{
     MirModule, MirSlot, MirType, RecordTypeRef, SlotKind, Terminator,
 };
 use ace_core::source::age_package::{
-    AgePackageCompilation, AgePackageComponent, AgeSceneElement, AgeSceneRow,
+    AgePackageCompilation, AgePackageComponent, AgePackageDescription, AgeSceneElement,
+    AgeSceneRow,
 };
 use ace_core::source::age_resources::{MAX_INSTANCED_BATCH, MAX_SURFACE_INSTANCES};
 use ace_core::source::ast::ExprKind;
@@ -116,6 +117,54 @@ pub fn observe_procedural_instancing(
         .components
         .get(component_index)
         .ok_or("source.age.procedural-component: unknown package component")?;
+    let mut values = SceneValues::new(compiled, component, instance, limits, "procedural");
+    let mut base_mir: Option<MirModule> = None;
+    let module_name = component.module.clone();
+    project_procedural_values(
+        component,
+        time_override,
+        &mut values,
+        |row_name, attr_name, count, time, width| {
+            let batch_limits = procedural_instancing_limits(count, limits);
+            let fn_def =
+                resolve_row_fn_def(compiled, component, instance, row_name, attr_name)?;
+            let mir = get_or_lower_mir(compiled, &fn_def, &mut base_mir)?;
+            run_batch_fn(mir, &fn_def, count, time, width, &batch_limits)
+                .map_err(|err| format!("{module_name}: {row_name}.{attr_name}: {err}"))
+        },
+    )
+}
+
+/// Project checked `primitive3d` and `instancedMesh` rows from any backend
+/// (`AV`, `AC`, or `A2R`) via host-provided scalar and per-instance batch readers.
+pub fn project_procedural_instancing<R, B>(
+    description: &AgePackageDescription,
+    component_index: usize,
+    time_override: Option<f32>,
+    mut read: R,
+    batch: B,
+) -> Result<Option<ObservedProceduralScene>, String>
+where
+    R: FnMut(&str, &str, Option<usize>) -> Result<Value, String>,
+    B: FnMut(&str, &str, usize, f32, usize) -> Result<Vec<Vec<f32>>, String>,
+{
+    let component = description
+        .components
+        .get(component_index)
+        .ok_or("source.age.procedural-component: unknown package component")?;
+    let mut values = SceneValues::host(component, "procedural", &mut read);
+    project_procedural_values(component, time_override, &mut values, batch)
+}
+
+fn project_procedural_values<B>(
+    component: &AgePackageComponent,
+    time_override: Option<f32>,
+    values: &mut SceneValues<'_>,
+    mut batch: B,
+) -> Result<Option<ObservedProceduralScene>, String>
+where
+    B: FnMut(&str, &str, usize, f32, usize) -> Result<Vec<Vec<f32>>, String>,
+{
     let has_rows = component.scene.iter().any(|row| {
         matches!(
             &row.element,
@@ -132,8 +181,6 @@ pub fn observe_procedural_instancing(
         }
     }
 
-    let mut values = SceneValues::new(compiled, component, instance, limits, "procedural");
-    let mut base_mir: Option<MirModule> = None;
     let mut primitives = Vec::new();
     let mut instanced = Vec::new();
     let mut total_instances = 0usize;
@@ -149,7 +196,7 @@ pub fn observe_procedural_instancing(
                             "source.age.procedural-budget: total surface instances exceed {MAX_SURFACE_INSTANCES}"
                         )
                     })?;
-                let spec = read_primitive_spec(kind, row, &mut values)?;
+                let spec = read_primitive_spec(kind, row, values)?;
                 let position = if has(row, "position") {
                     values.vector(row, "position")?
                 } else {
@@ -170,7 +217,7 @@ pub fn observe_procedural_instancing(
                 } else {
                     [0.85, 0.85, 0.85]
                 };
-                let pbr = read_surface_pbr(row, &mut values)?;
+                let pbr = read_surface_pbr(row, values)?;
                 primitives.push(ObservedPrimitive3d {
                     name: row.name.clone(),
                     span: row.span,
@@ -194,8 +241,8 @@ pub fn observe_procedural_instancing(
                 });
             }
             AgeSceneElement::InstancedMesh { kind, color_is_fn } => {
-                let spec = read_primitive_spec(kind, row, &mut values)?;
-                let count_i32 = read_int(&mut values, row, "count")?;
+                let spec = read_primitive_spec(kind, row, values)?;
+                let count_i32 = read_int(values, row, "count")?;
                 if count_i32 <= 0 || (count_i32 as usize) > MAX_INSTANCED_BATCH {
                     return Err(format!(
                         "source.age.procedural-budget: `{}` count {} outside 1..={MAX_INSTANCED_BATCH}",
@@ -216,12 +263,16 @@ pub fn observe_procedural_instancing(
                     None if has(row, "time") => values.float(row, "time", None)?,
                     None => 0.0,
                 };
-                let batch_limits = procedural_instancing_limits(count, limits);
 
-                let tr_def = resolve_row_fn_def(compiled, component, instance, &row.name, "transform")?;
-                let mir = get_or_lower_mir(compiled, &tr_def, &mut base_mir)?;
-                let raw_transforms = run_batch_fn(mir, &tr_def, count, time, 16, &batch_limits)
-                    .map_err(|err| format!("{}: {}.transform: {err}", component.module, row.name))?;
+                let raw_transforms = batch(&row.name, "transform", count, time, 16)?;
+                if raw_transforms.len() != count {
+                    return Err(format!(
+                        "{}: {}.transform returned {} items, expected {count}",
+                        component.module,
+                        row.name,
+                        raw_transforms.len()
+                    ));
+                }
                 let transforms = raw_transforms
                     .into_iter()
                     .enumerate()
@@ -239,10 +290,15 @@ pub fn observe_procedural_instancing(
                     .collect::<Result<Vec<_>, _>>()?;
 
                 let colors = if *color_is_fn {
-                    let col_def =
-                        resolve_row_fn_def(compiled, component, instance, &row.name, "color")?;
-                    let raw_colors = run_batch_fn(mir, &col_def, count, time, 3, &batch_limits)
-                        .map_err(|err| format!("{}: {}.color: {err}", component.module, row.name))?;
+                    let raw_colors = batch(&row.name, "color", count, time, 3)?;
+                    if raw_colors.len() != count {
+                        return Err(format!(
+                            "{}: {}.color returned {} items, expected {count}",
+                            component.module,
+                            row.name,
+                            raw_colors.len()
+                        ));
+                    }
                     raw_colors
                         .into_iter()
                         .enumerate()
@@ -263,7 +319,7 @@ pub fn observe_procedural_instancing(
                     vec![[0.85, 0.85, 0.85]; count]
                 };
 
-                let pbr = read_surface_pbr(row, &mut values)?;
+                let pbr = read_surface_pbr(row, values)?;
                 instanced.push(ObservedInstancedMesh {
                     name: row.name.clone(),
                     span: row.span,

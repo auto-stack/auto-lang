@@ -755,9 +755,13 @@ fn bind_packages_face_with(
                     input.package != split_key(entry).0,
                     Some(super::AgeStoreImports {
                         package: &input.package,
+                        module_key: &key,
                         modules: &age_modules,
                         stores: &age_stores,
                         projection_errors: None,
+                        view_data_overrides: age_out
+                            .as_ref()
+                            .and_then(|out| out.runtime_filter.view_data_overrides()),
                     }),
                     skip_static_scenario_fns,
                 )
@@ -1192,6 +1196,18 @@ fn bind_packages_face_with(
             out.runtime_filter,
             crate::source::age_package::WidgetRuntimeFilter::SingleHandler { .. }
         );
+        let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
+        let view_data_overrides = out.runtime_filter.view_data_overrides();
+        let sites = crate::source::age_package::widget_lists::bind(
+            out.components,
+            &mut units,
+            entry,
+            scenario,
+            &available_packages,
+            &age_modules,
+            &age_stores,
+            view_data_overrides,
+        )?;
         if !single_handler_mode {
             if out.runtime_components.is_some() {
                 crate::source::age_package::text_input::bind(out.components);
@@ -1202,10 +1218,6 @@ fn bind_packages_face_with(
                     crate::source::age_component::synthesize_view_lambda_handlers(&mut component.node);
                 }
             }
-            let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
-            let sites = crate::source::age_package::widget_lists::bind(
-                out.components, &mut units, entry, scenario, &available_packages,
-            )?;
             if let Some(d) = check_scenario_dispatch_declarations(out.components, scenario) {
                 return Err(d);
             }
