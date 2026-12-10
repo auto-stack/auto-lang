@@ -1,14 +1,14 @@
 ---
 plan_id: PLAN-1323
-status: executing
+status: execution_done
 plan_revision: 1
 feature_name: a2r-editor-host-and-a2py-catalog
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-10
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/stdlib/design/ace-six-backend-matrix.md]
 new_spec_components: []
-touched_goals: []
+touched_goals: ["GOAL-003: 受检桌面 Rust 模块可调用共享编辑器宿主", "GOAL-005: A2PY 平台端口目录随当前运行时复验"]
 affects: [ace-a2x, auto-ui-runtime]
 current_step: 3
 total_steps: 3
@@ -78,7 +78,7 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 
 ## 9. 复审记录
 
-new 阶段完成，版本 1。由本会话执行 work。\n
+new 阶段完成，版本 1。由本会话执行 work。
 2026-12-10 · stage: review · review_scope: final · outcome: needs_fix。冻结 auto-lang `efe782b213`、AutoUI `37b6c206`。保留 AC-01/02/03 的原分项证据。完整 ace-a2x 仍有 8 项失败，另发现本计划改动的一个每日用例在体内调用 rustc。下一步按 F-1323-01 至 F-1323-03 修复并复审。当前保留分支与工作树。[正式评审](../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md)
 
 ### 2026-12-10 评审修复与语言门禁
@@ -95,6 +95,10 @@ new 阶段完成，版本 1。由本会话执行 work。\n
 
 PLAN-1322 落主后以 `4011765282` 为新实施基面。复用其 A2PY 目录提交 `e99704c9a9` 和标量包及 Web 边界修复 `cf00499c33`。保留主线嵌套动态列表恢复及 PLAN-1323 临时列表的可变借用。旧候选的 AutoUI 8 项及 Unicode 探针通过，旧候选的真窗试跑在窗口打开前停止，以便重新验证新联合基面。
 
+### 最终联合候选验证
+
+`stage: work` · `outcome: pass`。基于主线 PLAN-1322、PLAN-1326 和 AutoUI PLAN-179 冻结验证。AutoLang `7947a766bf` 保留本计划的编辑器宿主、宽整数播种、受检动态列表可变借用，并保留 PLAN-1326 的动态显示准入和静态负控。AutoUI `4a6de667` 承接 guest 接线。Windows 完整固定组 672 通过、0 失败、13 条件排除。两项显式 Rust 编译与 AutoUI 8 项集成测试通过。实机探针读回 `中文🦉`。同组 AutoEdit 使用进程内 ACE/AV 后端，约 295.324 秒完成窗口与菜单测量，编辑器及工具栏正常。重基前准备曾在格式修整前停止一次，另一次固定组在 PLAN-1326 入主后停止，均使用当前联合候选的完整新证据。
+
 ## 10. 待澄清事项
 
-本计划的启动与分项回归验收完成。固定组仍需分别处理七项 PLAN-981 包计算入口对隐藏视图列表的拒绝，以及一项 Web Rust 源码边界检查。复审裁决为 needs_fix。修复并验证必跑门禁后复审，随后进入合并、归档与清理。
+Windows ACE/A2R merged 启动与本计划回归验收通过。安装态与应用业务归 PLAN-1324。
