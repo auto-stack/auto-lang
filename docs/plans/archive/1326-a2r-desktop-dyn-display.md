@@ -76,6 +76,8 @@ stage: review · scope: final · outcome: pass · reviewed_commit: e1f7c2c0ea0a8
 
 stage: merge · outcome: pass · landed: d4403fc1ffe5abd09efc96b79b8a1442e4b05a95 · canonical_verified: m2-autoui 的 PLAN-1326 条目。[交付记录](../reports/1326-delivery.md)。Launcher 冷编译证据具名交给 PLAN-1328。既有 PLAN-1320 批量回归到期事项见 [M2 路线](../../roadmap-v0.6.md)。
 
+stage: cleanup · outcome: pass。工作树、合入分支和构建 target 已按路径守卫清理。原始审计证据按 ACE-A2R-LAUNCHER-COLD-1328 具名保留，供 PLAN-1328 冷启动对照。
+
 ## 10. 待澄清事项
 
 无。
