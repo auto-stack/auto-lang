@@ -1935,6 +1935,22 @@ fn append_init_chain(out: &mut MirModule, init_names: &[String]) -> Result<(), A
     Ok(())
 }
 
+fn append_checked_module_inits(
+    checked: &CheckedModule,
+    out: &mut MirModule,
+) -> Result<(), AdapterError> {
+    if let Some(plan) = checked.module_globals() {
+        let init_names: Vec<String> = plan
+            .init_fns
+            .iter()
+            .map(|s| format!("d_{s}"))
+            .filter(|name| out.funcs.iter().any(|f| f.name == *name))
+            .collect();
+        append_init_chain(out, &init_names)?;
+    }
+    Ok(())
+}
+
 pub fn lower_checked_owned(
     checked: &CheckedModule,
     entry_name: &str,
@@ -1976,6 +1992,7 @@ pub fn lower_checked_age_package(
         for function in &mut out.funcs {
             function.owner.schema.clone_from(&out.owner.schema);
         }
+        append_checked_module_inits(checked, &mut out)?;
         return Ok(out);
     }
     if checked.domain() != hir::HirDomain::TextRecord {
@@ -1984,7 +2001,9 @@ pub fn lower_checked_age_package(
             "AGE package lowering requires checked text-record HIR".into(),
         ));
     }
-    lower_checked_owned_module(checked, entry_name, source_snapshot, true, false)
+    let mut out = lower_checked_owned_module(checked, entry_name, source_snapshot, true, false)?;
+    append_checked_module_inits(checked, &mut out)?;
+    Ok(out)
 }
 
 fn lower_checked_owned_module(

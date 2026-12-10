@@ -55,7 +55,7 @@ pub(super) use crate::cache::{
 };
 use crate::wire::WireCodec;
 
-pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v2";
+pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v5";
 const MANIFEST_ENVELOPE_OWNER: &str = "age.package/widget-program";
 /// Keep each staging batch well below half of `ManagedStore::STAGING_BUDGET` (8 MiB),
 /// since `put_batch_inner` reserves `2 * total_framed`.
@@ -219,6 +219,8 @@ struct PackageLazyHintsDto {
     uses_http: bool,
     force_auto_profile: bool,
     component_queues: Vec<(String, String, bool, bool, bool)>,
+    #[serde(default)]
+    view_data_overrides: Vec<(String, String, Vec<String>, Vec<String>)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1029,6 +1031,19 @@ impl WidgetProgram {
                         .iter()
                         .map(|((m, n), &(o, f, nav))| (m.clone(), n.clone(), o, f, nav))
                         .collect(),
+                    view_data_overrides: backend
+                        .hints
+                        .view_data_overrides
+                        .iter()
+                        .map(|((m, n), (mutated, used))| {
+                            (
+                                m.clone(),
+                                n.clone(),
+                                mutated.iter().cloned().collect(),
+                                used.iter().cloned().collect(),
+                            )
+                        })
+                        .collect(),
                 },
                 eager_handlers: backend.metrics.eager_handlers,
             })
@@ -1293,6 +1308,13 @@ impl WidgetProgram {
             for (m, n, o, f, nav) in lm.hints.component_queues {
                 component_queues.insert((m, n), (o, f, nav));
             }
+            let mut view_data_overrides = BTreeMap::new();
+            for (m, n, mutated, used) in lm.hints.view_data_overrides {
+                view_data_overrides.insert(
+                    (m, n),
+                    (mutated.into_iter().collect(), used.into_iter().collect()),
+                );
+            }
             let hints = PackageLazyHints {
                 uses_text_split: lm.hints.uses_text_split,
                 uses_checked_text_methods: lm.hints.uses_checked_text_methods,
@@ -1301,6 +1323,7 @@ impl WidgetProgram {
                 uses_http: lm.hints.uses_http,
                 force_auto_profile: lm.hints.force_auto_profile,
                 component_queues,
+                view_data_overrides,
             };
             let mut specs = BTreeMap::new();
             let mut entries = Vec::with_capacity(lm.specs.len());

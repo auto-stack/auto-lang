@@ -2045,6 +2045,8 @@ pub struct PackageLazyHints {
     pub force_auto_profile: bool,
     /// `(module_key, component_name) -> (outbound, focus, navigation)`.
     pub component_queues: BTreeMap<(String, String), (bool, bool, bool)>,
+    /// `(module_key, component_name) -> (mutated_fields, used_fields)` from unstubbed handlers + imported stores.
+    pub view_data_overrides: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>,
 }
 
 /// Scan bare `.Message(...)` calls inside a store handler body while ignoring comments and strings.
@@ -2318,11 +2320,11 @@ fn scan_queue_flags_in_body(body: &str, channel_params: &[String]) -> (bool, boo
                 }
                 let word = &body[start..i];
                 let prev_is_dot = start > 0 && bytes[start - 1] == b'.';
+                let mut j = i;
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
                 if !prev_is_dot {
-                    let mut j = i;
-                    while j < len && bytes[j].is_ascii_whitespace() {
-                        j += 1;
-                    }
                     if word == "focus"
                         && j < len
                         && (bytes[j] == b'(' || bytes[j] == b'"')
@@ -2339,12 +2341,214 @@ fn scan_queue_flags_in_body(body: &str, channel_params: &[String]) -> (bool, boo
                     {
                         outbound = true;
                     }
+                } else {
+                    let mut recv_end = start - 1;
+                    while recv_end > 0 && bytes[recv_end - 1].is_ascii_whitespace() {
+                        recv_end -= 1;
+                    }
+                    let mut recv_start = recv_end;
+                    while recv_start > 0
+                        && (bytes[recv_start - 1].is_ascii_alphanumeric()
+                            || bytes[recv_start - 1] == b'_')
+                    {
+                        recv_start -= 1;
+                    }
+                    let receiver = &body[recv_start..recv_end];
+                    if receiver == "ui"
+                        && word == "focus"
+                        && j < len
+                        && (bytes[j] == b'(' || bytes[j] == b'"')
+                    {
+                        focus = true;
+                    } else if receiver == "router"
+                        && matches!(word, "push" | "back")
+                        && j < len
+                        && bytes[j] == b'('
+                    {
+                        navigation = true;
+                    }
                 }
             }
             _ => i += 1,
         }
     }
     (outbound, focus, navigation)
+}
+
+fn scan_view_data_usage_in_body(
+    body: &str,
+    store_prefix: &str,
+    mutated: &mut BTreeSet<String>,
+    used: &mut BTreeSet<String>,
+) {
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let skip_ws = |mut pos: usize| -> usize {
+        while pos < len && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        pos
+    };
+    let read_ident = |start: usize| -> Option<(&str, usize)> {
+        if start >= len || !(bytes[start].is_ascii_alphabetic() || bytes[start] == b'_') {
+            return None;
+        }
+        let mut end = start + 1;
+        while end < len && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+            end += 1;
+        }
+        Some((&body[start..end], end))
+    };
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(len);
+            }
+            b'"' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'"' {
+                        break;
+                    }
+                }
+            }
+            b'\'' => {
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == b'\'' {
+                        break;
+                    }
+                }
+            }
+            b'.' => {
+                let has_recv = i > 0
+                    && (bytes[i - 1].is_ascii_alphanumeric()
+                        || bytes[i - 1] == b'_'
+                        || bytes[i - 1] == b')'
+                        || bytes[i - 1] == b']');
+                if has_recv {
+                    i += 1;
+                    continue;
+                }
+                let id_start = skip_ws(i + 1);
+                let Some((ident, id_end)) = read_ident(id_start) else {
+                    i += 1;
+                    continue;
+                };
+                let (field_name, cursor) = if store_prefix.is_empty() && ident == "store" {
+                    let after_store = skip_ws(id_end);
+                    if after_store < len && bytes[after_store] == b'.' {
+                        let sub_start = skip_ws(after_store + 1);
+                        if let Some((sub, sub_end)) = read_ident(sub_start) {
+                            (format!("st_{sub}"), sub_end)
+                        } else {
+                            i = id_end;
+                            continue;
+                        }
+                    } else {
+                        i = id_end;
+                        continue;
+                    }
+                } else {
+                    (format!("{store_prefix}{ident}"), id_end)
+                };
+                let mut p = skip_ws(cursor);
+                if p < len && bytes[p] == b'(' {
+                    i = cursor;
+                    continue;
+                }
+                used.insert(field_name.clone());
+                loop {
+                    p = skip_ws(p);
+                    if p < len && bytes[p] == b'[' {
+                        let mut depth = 1usize;
+                        p += 1;
+                        while p < len && depth > 0 {
+                            match bytes[p] {
+                                b'[' => {
+                                    depth += 1;
+                                    p += 1;
+                                }
+                                b']' => {
+                                    depth -= 1;
+                                    p += 1;
+                                }
+                                b'"' | b'\'' => {
+                                    let q = bytes[p];
+                                    p += 1;
+                                    let mut esc = false;
+                                    while p < len {
+                                        let c = bytes[p];
+                                        p += 1;
+                                        if esc {
+                                            esc = false;
+                                        } else if c == b'\\' {
+                                            esc = true;
+                                        } else if c == q {
+                                            break;
+                                        }
+                                    }
+                                }
+                                _ => p += 1,
+                            }
+                        }
+                    } else if p < len && bytes[p] == b'.' {
+                        let m_start = skip_ws(p + 1);
+                        let Some((member, m_end)) = read_ident(m_start) else {
+                            break;
+                        };
+                        let after_m = skip_ws(m_end);
+                        if matches!(member, "push" | "pop" | "clear" | "remove" | "insert" | "set")
+                            && after_m < len
+                            && bytes[after_m] == b'('
+                        {
+                            mutated.insert(field_name.clone());
+                            break;
+                        }
+                        p = m_end;
+                    } else {
+                        break;
+                    }
+                }
+                p = skip_ws(p);
+                if p < len {
+                    let is_assign = (bytes[p] == b'=' && bytes.get(p + 1) != Some(&b'='))
+                        || (matches!(bytes[p], b'+' | b'-' | b'*' | b'/')
+                            && bytes.get(p + 1) == Some(&b'='));
+                    if is_assign {
+                        mutated.insert(field_name);
+                    }
+                }
+                i = cursor;
+            }
+            _ => i += 1,
+        }
+    }
 }
 
 /// Resolve an imported store's `module_key` from a component module's `use` statements.
@@ -2454,24 +2658,35 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
             let mut outbound = false;
             let mut focus = false;
             let mut navigation = false;
+            let mut vd_mutated = BTreeSet::new();
+            let mut vd_used = BTreeSet::new();
             for h in &comp.handlers {
-                let (o, f, n) = scan_queue_flags_in_body(h.body.span.slice(mod_src), &chan_params);
+                let body = h.body.span.slice(mod_src);
+                let (o, f, n) = scan_queue_flags_in_body(body, &chan_params);
                 outbound |= o;
                 focus |= f;
                 navigation |= n;
+                scan_view_data_usage_in_body(body, "", &mut vd_mutated, &mut vd_used);
             }
             for (store_mod, store) in &imported_stores {
                 let s_src = sources.get(*store_mod).copied().unwrap_or("");
                 for h in &store.handlers {
-                    let (o, f, n) = scan_queue_flags_in_body(h.body.span.slice(s_src), &[]);
+                    let body = h.body.span.slice(s_src);
+                    let (o, f, n) = scan_queue_flags_in_body(body, &[]);
                     outbound |= o;
                     focus |= f;
                     navigation |= n;
+                    scan_view_data_usage_in_body(body, "st_", &mut vd_mutated, &mut vd_used);
                 }
             }
             hints
                 .component_queues
                 .insert((mod_key.clone(), comp.name.clone()), (outbound, focus, navigation));
+            if !vd_mutated.is_empty() || !vd_used.is_empty() {
+                hints
+                    .view_data_overrides
+                    .insert((mod_key.clone(), comp.name.clone()), (vd_mutated, vd_used));
+            }
         }
     }
     hints

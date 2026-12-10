@@ -1625,8 +1625,16 @@ pub(super) fn add_cell_call_named(
     let args = signature.params.get(inputs.len()..).ok_or("missing checked widget inputs")?;
     let owner = function.owner.clone();
     let source_snapshot = function.source_snapshot;
-    if output.is_some_and(|cell| mir.globals[cell as usize].ty != signature.result) {
-        return Err(format!("checked widget result does not match its cell in {}", function.name));
+    if let Some(cell) = output {
+        let cell_ty = mir.globals[cell as usize].ty;
+        if cell_ty != signature.result {
+            return Err(format!(
+                "checked widget result does not match its cell in {} (cell={:?}, result={:?})",
+                function.name,
+                mir.types.get(cell_ty as usize),
+                mir.types.get(signature.result as usize),
+            ));
+        }
     }
     let params = args
         .iter()

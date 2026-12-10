@@ -691,6 +691,7 @@ impl WidgetLazyBackend {
         let mut mini_mir =
             ace_lowering::lower_checked_age_package(&compiled.checked, &target_def, 0x981)
                 .map_err(|error| format!("lower lazy handler `{}`: {error:?}", spec.message))?;
+        mini_mir.init.clear();
 
         if mini_mir.owner.schema != self.startup_owner.schema
             || mini_mir.owner.module != self.startup_owner.module
@@ -1389,5 +1390,379 @@ store PickStore {
                 .unwrap()
         );
         assert!(view.contains("picked=beta"), "{view}");
+    }
+
+    #[test]
+    fn lazy_deferred_handler_with_ui_focus_matches_startup_model_cell() {
+        let inputs = vec![
+            unit(
+                "app",
+                r#"
+use focus_box: FocusBox
+widget App {
+    msg { Init }
+    model { var ok int = 1 }
+    on {
+        .Init -> { .ok = 1 }
+    }
+    view {
+        col {
+            text f"ok=${.ok}" {}
+            FocusBox {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "focus_box",
+                r#"
+widget FocusBox {
+    msg { Init, Tick, Target }
+    model { var focused int = 0 }
+    on {
+        .Init -> { .focused = 0 }
+        .Target -> { .focused = 2 }
+        .Tick -> {
+            .focused = 1
+            ui.focus(".Target")
+        }
+    }
+    view {
+        col {
+            text f"focused=${.focused}" {}
+            button "Target" { onclick: .Target }
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+        ];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let owner = WidgetStoreOwner::default();
+        let session = program.link_routed(1, 0, &owner, "inst-1").unwrap();
+        let _ = session
+            .start_routed(&limits, || {
+                session.package_view(&compiled.description, &compiled.widget_refs, &limits)
+            })
+            .unwrap();
+        assert!(!session.is_child_handler_compiled(1, "Tick"));
+
+        session.dispatch_child(&[0, 1], "Tick", &[], &limits).unwrap();
+        assert!(session.is_child_handler_compiled(1, "Tick"));
+
+        let view = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view.contains("focused=1"), "{view}");
+    }
+
+    #[test]
+    fn lazy_deferred_handler_preserves_widget_list_promoted_view_data_model() {
+        let inputs = vec![
+            unit(
+                "app",
+                r#"
+use panel_host: PanelHost
+widget App {
+    msg { Init, Tick }
+    model {
+        var panels List = [{id: "a", title: "Alpha"}]
+        var ticks int = 0
+    }
+    on {
+        .Init -> { .ticks = 0 }
+        .Tick -> { .ticks += 1 }
+    }
+    view {
+        col {
+            text f"ticks=${.ticks}" {}
+            PanelHost(panels: .panels) {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "panel_host",
+                r#"
+widget PanelHost (panels: List = []) {
+    msg { Bump }
+    model { var count int = 0 }
+    on {
+        .Bump -> { .count += 1 }
+    }
+    view {
+        col {
+            for p in .panels {
+                text p.title {}
+            }
+            text f"count=${.count}" {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+        ];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let owner = WidgetStoreOwner::default();
+        let session = program.link_routed(1, 0, &owner, "inst-1").unwrap();
+        let _ = session
+            .start_routed(&limits, || {
+                session.package_view(&compiled.description, &compiled.widget_refs, &limits)
+            })
+            .unwrap();
+        assert!(!session.is_handler_compiled("Tick"));
+        assert!(!session.is_child_handler_compiled(1, "Bump"));
+
+        session.dispatch("Tick", &[], &limits).unwrap();
+        assert!(session.is_handler_compiled("Tick"));
+
+        session.dispatch_child(&[0, 1], "Bump", &[], &limits).unwrap();
+        assert!(session.is_child_handler_compiled(1, "Bump"));
+
+        let view = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view.contains("ticks=1") && view.contains("Alpha") && view.contains("count=1"), "{view}");
+    }
+
+    #[test]
+    fn lazy_deferred_handler_preserves_imported_store_and_widget_list_reproject() {
+        let inputs = vec![
+            unit(
+                "app",
+                r#"
+use app_store: AppStore
+use panel_host: PanelHost
+widget App {
+    msg { Init, Tick }
+    model {
+        var panels List = [{id: "a", title: "Alpha"}]
+        var init_panels List = [{id: "b", title: "Beta"}]
+        var pokes int = 0
+    }
+    on {
+        .Init -> {
+            let seeded = .init_panels
+            if seeded.len() > 0 {
+                store.LoadWorkspace()
+            }
+        }
+        .Tick -> {
+            .pokes += 1
+            store.Poke()
+        }
+    }
+    view {
+        col {
+            text f"pokes=${.pokes} exp=${.store.expanded_count}" {}
+            PanelHost(panels: .panels) {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "app_store",
+                r#"
+store AppStore {
+    model {
+        var expanded_count int = 1
+    }
+    msg { LoadWorkspace, Poke }
+    on {
+        .LoadWorkspace -> {
+            .expanded_count = 2
+        }
+        .Poke -> {
+            .expanded_count += 1
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "panel_host",
+                r#"
+widget PanelHost (panels: List = []) {
+    msg { Bump }
+    model { var clicks int = 0 }
+    on {
+        .Bump -> { .clicks += 1 }
+    }
+    view {
+        col {
+            for p in .panels {
+                text p.title {}
+            }
+            text f"clicks=${.clicks}" {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+        ];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let owner = WidgetStoreOwner::default();
+        let session = program.link_routed(1, 0, &owner, "inst-1").unwrap();
+        let view0 = format!(
+            "{:?}",
+            session
+                .start_routed(&limits, || {
+                    session.package_view(&compiled.description, &compiled.widget_refs, &limits)
+                })
+                .unwrap()
+        );
+        assert!(view0.contains("Alpha") && view0.contains("exp=2"), "{view0}");
+        assert!(!session.is_handler_compiled("Tick"));
+        assert!(!session.is_child_handler_compiled(1, "Bump"));
+
+        session.dispatch("Tick", &[], &limits).unwrap();
+        assert!(session.is_handler_compiled("Tick"));
+
+        session.dispatch_child(&[0, 1], "Bump", &[], &limits).unwrap();
+        assert!(session.is_child_handler_compiled(1, "Bump"));
+
+        let view1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view1.contains("pokes=1 exp=3") && view1.contains("clicks=1"), "{view1}");
+    }
+
+    #[test]
+    fn lazy_deferred_handler_promotes_empty_view_data_lists_matching_startup_cell() {
+        let inputs = vec![
+            unit(
+                "app",
+                r#"
+use file_dialog_stub: FileDialogStub
+widget App {
+    msg { Init }
+    model { var ok int = 1 }
+    on {
+        .Init -> { .ok = 1 }
+    }
+    view {
+        col {
+            text f"ok=${.ok}" {}
+            FileDialogStub {}
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+            unit(
+                "file_dialog_stub",
+                r#"
+widget FileDialogStub (filters: List = []) {
+    msg { Init, Tick, Target }
+    model {
+        var entries = []
+        var roots = []
+        var ready int = 0
+    }
+    on {
+        .Init -> { .ready = 1 }
+        .Target -> { .ready = 2 }
+        .Tick -> {
+            .entries = []
+            .roots = []
+            ui.focus(".Target")
+        }
+    }
+    view {
+        col {
+            for r in .roots {
+                text r {}
+            }
+            for e in .entries {
+                text e {}
+            }
+            button "Target" { onclick: .Target }
+        }
+    }
+}
+"#
+                .to_owned(),
+            ),
+        ];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let owner = WidgetStoreOwner::default();
+        let session = program.link_routed(1, 0, &owner, "inst-1").unwrap();
+        let _ = session
+            .start_routed(&limits, || {
+                session.package_view(&compiled.description, &compiled.widget_refs, &limits)
+            })
+            .unwrap();
+        assert!(!session.is_child_handler_compiled(1, "Tick"));
+
+        session.dispatch_child(&[0, 1], "Tick", &[], &limits).unwrap();
+        assert!(session.is_child_handler_compiled(1, "Tick"));
     }
 }

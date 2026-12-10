@@ -3,11 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::atom_text::Span;
 
 use super::super::age_component::{
-    model_type, ComponentEntryValue, ComponentParam, ComponentScenario, ComponentViewItem,
+    model_type, ComponentEntryValue, ComponentParam, ComponentScenario, ComponentStore,
+    ComponentViewItem,
 };
 use super::super::ast::{Arg, Expr, ExprKind, FieldDecl, FnItem, Ident, Item, Receiver, TypeAnn, TypeRef};
 use super::super::cst::{project_packages_front_with_widget_lists, PackagesFace};
-use super::super::packages::{unit_key, PackageDiagnostic, PackageSyntax, PackagedAgeComponent};
+use super::super::packages::{
+    unit_key, AgeStoreImports, PackageDiagnostic, PackageSyntax, PackagedAgeComponent,
+};
 use super::{
     is_bare_list_annotation, list_element, walk_widget_sites, WidgetArgumentSite, WidgetSiteTargets,
     AGE_PACKAGE_HIDDEN_PREFIX,
@@ -234,6 +237,9 @@ pub(crate) fn bind(
     entry: &str,
     scenario: &ComponentScenario,
     available_packages: &BTreeSet<&str>,
+    age_modules: &BTreeSet<String>,
+    age_stores: &BTreeMap<String, Vec<ComponentStore>>,
+    view_data_overrides: Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
 ) -> Result<WidgetSiteTargets, PackageDiagnostic> {
     let mut sites = WidgetSiteTargets::new();
     if !components
@@ -273,6 +279,9 @@ pub(crate) fn bind(
             units,
             entry_package,
             scenario,
+            age_modules,
+            age_stores,
+            view_data_overrides,
         )?;
     }
     let mut variants = BTreeMap::<String, Vec<Option<ListSite>>>::new();
@@ -388,6 +397,9 @@ pub(crate) fn bind(
             units,
             entry_package,
             scenario,
+            age_modules,
+            age_stores,
+            view_data_overrides,
         )?;
     }
     for (module, group) in variants {
@@ -410,9 +422,29 @@ pub(crate) fn bind(
                 }
             }
             if ordinal == 0 {
-                reproject(&module, &projection, components, units, entry_package, scenario)?;
+                reproject(
+                    &module,
+                    &projection,
+                    components,
+                    units,
+                    entry_package,
+                    scenario,
+                    age_modules,
+                    age_stores,
+                    view_data_overrides,
+                )?;
             } else {
-                let fresh = project_variant(&module, &units[&module], &projection, variant, entry_package, scenario)?;
+                let fresh = project_variant(
+                    &module,
+                    &units[&module],
+                    &projection,
+                    variant,
+                    entry_package,
+                    scenario,
+                    age_modules,
+                    age_stores,
+                    view_data_overrides,
+                )?;
                 append_variant(&module, fresh, components, units);
                 sites.insert((site.caller, site.span), variant);
             }
@@ -434,13 +466,36 @@ fn reproject(
     units: &mut BTreeMap<String, PackageSyntax>,
     entry_package: &str,
     scenario: &ComponentScenario,
+    age_modules: &BTreeSet<String>,
+    age_stores: &BTreeMap<String, Vec<ComponentStore>>,
+    view_data_overrides: Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
 ) -> Result<(), PackageDiagnostic> {
     let unit = units.get_mut(module).expect("widget module was parsed");
     let node_base = components
         .iter()
         .position(|component| component.module == module)
         .expect("typed module has a widget declaration");
-    *unit = project_variant(module, unit, projection, node_base, entry_package, scenario)?;
+    let had_imported_stores = unit
+        .age_components
+        .iter()
+        .any(|(n, _, _)| !n.imported_stores.is_empty());
+    let prev_imports = unit.imports.clone();
+    let prev_referenced = unit.referenced.clone();
+    *unit = project_variant(
+        module,
+        unit,
+        projection,
+        node_base,
+        entry_package,
+        scenario,
+        age_modules,
+        age_stores,
+        view_data_overrides,
+    )?;
+    if had_imported_stores {
+        unit.imports = prev_imports;
+        unit.referenced.extend(prev_referenced);
+    }
     for (component, (node, text_fns, scene_fns)) in components[node_base..]
         .iter_mut()
         .take_while(|component| component.module == module)
@@ -460,6 +515,9 @@ fn project_variant(
     node_base: usize,
     entry_package: &str,
     scenario: &ComponentScenario,
+    age_modules: &BTreeSet<String>,
+    age_stores: &BTreeMap<String, Vec<ComponentStore>>,
+    view_data_overrides: Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
 ) -> Result<PackageSyntax, PackageDiagnostic> {
     // Specializations use the retained source and never create a new module.
     let piece = unit.pieces.first().expect("widget has an original syntax piece");
@@ -475,7 +533,14 @@ fn project_variant(
         scenario,
         node_base,
         Some(projection),
-        None,
+        Some(AgeStoreImports {
+            package,
+            module_key: module,
+            modules: age_modules,
+            stores: age_stores,
+            projection_errors: None,
+            view_data_overrides,
+        }),
     )
     .map_err(|mut diagnostics| PackageDiagnostic {
         module: module.into(),

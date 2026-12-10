@@ -125,3 +125,91 @@ widget App {
         .expect("the live root view executes without any child site");
     assert_eq!(view, [WidgetViewItem::Text("loaded".into())]);
 }
+
+#[test]
+fn plan172_entry_node_view_is_emitted_for_the_live_root() {
+    use ace_av::age_package::{evaluate_package_view, ExecLimits, WidgetViewItem};
+
+    let source = r#"
+node Hello {
+    view {
+        text "Hello" {}
+    }
+}
+"#;
+    let compiled = compile_age_package_with_scenario(
+        &[input("app", "app", source)],
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &ComponentScenario {
+            instances: 1,
+            ops: Vec::new(),
+        },
+    )
+    .expect("minimal node live root package compiles");
+    let view = evaluate_package_view(&compiled, 0, &ExecLimits::default())
+        .expect("the live root node view executes without legacy widget keyword");
+    assert_eq!(view, [WidgetViewItem::Text("Hello".into())]);
+}
+
+#[test]
+fn plan172_widget_runtime_runs_sibling_module_global_inits() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::live_session::WidgetProgram;
+    use ace_av::age_package::ExecLimits;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let types = r#"
+pub type Item {
+    id int
+    name str
+}
+"#;
+    let db = r#"
+use types: Item
+var items []Item = [
+    Item { id: 1, name: "alpha" }
+]
+pub fn all_items() []Item {
+    return items
+}
+"#;
+    let api = r#"
+use db
+widget BackendDispatch {
+    msg { Fetch }
+    model { var response str = "" }
+    on {
+        .Fetch -> {
+            .response = json.stringify(db.all_items())
+        }
+    }
+    view { text "" {} }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            input("back", "api", api),
+            input("back", "db", db),
+            input("back", "types", types),
+        ],
+        "back::api",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+    )
+    .expect("package with initialized module global compiles");
+    let program = WidgetProgram::prepare(&compiled, "back::api").expect("prepare widget program");
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).expect("open session");
+    session.dispatch("Fetch", &[], &limits).expect("dispatch Fetch");
+    let states = session.scalar_states().expect("read scalar states");
+    let response = states
+        .iter()
+        .find_map(|(name, value)| match (name.as_str(), value) {
+            ("response", ComponentFieldValue::Str(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .expect("response state present");
+    assert_eq!(response, r#"[{"id":1,"name":"alpha"}]"#);
+}
