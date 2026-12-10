@@ -265,6 +265,8 @@ T-02 同一隔离状态经 `auto run -r av` 的 merged 入口也显示界面并�
 
 T-03 四、五版交付。第四版实际从安装 SDK 生成、校验、锁定，通过第三版的全部编译故障，剩两处消息派生所需的 `TodoCompletion: PartialEq` 缺失（`todo-delivery/rs-route-installed-r4-1324/app-build.log`）。`b7fcc7cd` 正式生成 API 值类型的相等比较，使嵌套的 `Todo` 与 `TodoCompletion` 可用于消息比较。第五版正在按同生成入口重放。第四版安装对旧 `-r vm`、`-r rs --server vm`、`-r rs --render-queue` 均具名拒绝，分别为 0.15 / 0.33 / 0.17 秒，收据 `installed-r4-route-negatives/receipt.json`。
 
+T-03 第五版已通过实际安装、生成、锁定和 `cargo build --locked --offline -p todo`，从该包启动后渲染 4 条原始任务。待首帧稳定再通过输入框键入标记，提交时列表停在 4 条且进程无法按回收等待退出（`todo-delivery/rs-route-installed-r5-1324/business-confirmed`）。生成的真实 `db::create_todo` 在同一赋值内两次获取 `NEXTID` 的 Mutex，暂存的右值 guard 尚未释放即申请写锁。`9847f87d28` 修复整数全局量的字面量自增，正式发射一次持锁的 `+=`，并增加真实 emit 入口的反例保护。第六版已排定新发射器用例、两工具重建、受检安装、离线构建和输入/提交/勾选重放。原生桌面键复验窗口激活返回 `failed to activate captured window`，重新选择后仍返回同一错误，未计入业务证据。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
