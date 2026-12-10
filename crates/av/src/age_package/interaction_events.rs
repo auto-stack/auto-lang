@@ -14,7 +14,7 @@ use ace_av_core::{execute_program_entry_args, EntryArg};
 use ace_core::source::age_component::ComponentEventHandlerOut;
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{
-    compile_age_package_event_program_with_node, AgePackageDescription, EventBatchValue,
+    compile_age_resident_scene_events, AgePackageDescription, EventBatchValue,
     EventSceneValue,
 };
 use ace_core::source::packages::PackageModuleInput;
@@ -35,14 +35,12 @@ impl InteractionEventSession {
         node: &str,
         capabilities: &[String],
     ) -> Result<Self, String> {
-        let checked = compile_age_package_event_program_with_node(
+        let checked = compile_age_resident_scene_events(
             inputs,
             entry,
             LegacyWidgetAlias::Reject,
             capabilities,
-            None,
-            false,
-            Some(node),
+            node,
         )
         .map_err(|diagnostics| format!("{diagnostics:?}"))?;
         let init = "d___age_ev_init";

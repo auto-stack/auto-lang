@@ -1766,6 +1766,32 @@ pub fn compile_age_package_event_program_with_node(
     emit_texts: bool,
     entry_node: Option<&str>,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
+    compile_age_package_event_lane(inputs, entry, alias, capabilities, node_index, emit_texts, entry_node, false)
+}
+
+/// The renderer binds file-backed Model3D resources using the checked scene description.
+/// The resident AV program evaluates scene fields and handlers without opening model files.
+pub fn compile_age_resident_scene_events(
+    inputs: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    entry_node: &str,
+) -> Result<PackageEventChecked, Vec<Diagnostic>> {
+    compile_age_package_event_lane(inputs, entry, alias, capabilities, None, false, Some(entry_node), true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_age_package_event_lane(
+    inputs: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+    entry_node: Option<&str>,
+    scene_resources_in_host: bool,
+) -> Result<PackageEventChecked, Vec<Diagnostic>> {
     // The package entry serves the state-root lane, so it runs the derivation
     // under that lane's (wider) model-field surface.
     let derived = crate::source::age_component::with_root_lane(|| {
@@ -1781,6 +1807,9 @@ pub fn compile_age_package_event_program_with_node(
     })?;
     let mut derived = derived;
     let mut product = derived.product;
+    if scene_resources_in_host {
+        prune_resident_model_globals(&mut product.bound);
+    }
     if let Some(component) = product.age_components.iter().find(|component| {
         component.module == entry && entry_node.is_none_or(|name| component.node.name.name == name)
     }) {
@@ -6963,6 +6992,39 @@ fn hidden_fn_scene_value(
         });
     }
     Some(typed_scene_fn(name, expr, span, params, ret))
+}
+
+fn prune_resident_model_globals(bound: &mut super::packages::BoundPackages) {
+    use super::packages::{global_symbol, GLOBAL_SET_PREFIX};
+    let excluded: std::collections::BTreeSet<_> = collect_age_resources(bound)
+        .into_iter()
+        .filter(|resource| resource.op == super::age_resources::MODEL3D_GLB_SYMBOL)
+        .filter_map(|resource| {
+            let (package, module) = resource.module.split_once("::")?;
+            Some(global_symbol(package, module, &resource.name))
+        })
+        .collect();
+    if excluded.is_empty() {
+        return;
+    }
+    let init_functions: std::collections::BTreeSet<_> = bound.module_init_fns.values().cloned().collect();
+    bound.program.items.retain_mut(|item| match item {
+        Item::Const(declaration) => !excluded.contains(&declaration.name.name),
+        Item::Store(declaration) => !excluded.contains(&declaration.name.name),
+        Item::Fn(function) if init_functions.contains(&function.name.name) => {
+            function.body.stmts.retain(|statement| {
+                !matches!(
+                    statement,
+                    Stmt::Let { value: Expr { kind: ExprKind::Call { callee, .. }, .. }, .. }
+                        if callee.name.strip_prefix(GLOBAL_SET_PREFIX).is_some_and(|name| excluded.contains(name))
+                )
+            });
+            true
+        }
+        _ => true,
+    });
+    bound.globals.retain(|name, _| !excluded.contains(name));
+    bound.init_order.retain(|name| !excluded.contains(name));
 }
 
 fn append_static_scene_reads(

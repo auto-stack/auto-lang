@@ -6,7 +6,9 @@ use ace_av_core::contract::Value;
 use ace_core::source::age_component::ComponentScenario;
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{compile_age_package_with_scenario, AgePackageCompilation};
-use ace_core::source::age_resources::{CAP_AGE3D_PROCEDURAL_INSTANCING, CAP_AGE3D_RAPIER_PHYSICS};
+use ace_core::source::age_resources::{
+    CAP_AGE3D_PROCEDURAL_INSTANCING, CAP_AGE3D_RAPIER_PHYSICS, CAP_AGE3D_RESOURCE,
+};
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
 const SOURCE: &str = r#"
@@ -152,9 +154,21 @@ fn plan176_shared_schema_projects_physics_and_rejects_invalid_rows() {
 
 #[test]
 fn plan176_typed_trigger_payload_and_resident_transaction() {
-    let resident =
-        InteractionEventSession::open(&[input(SOURCE)], "app::main", "World", &capabilities(true))
-            .unwrap();
+    let source = format!("use resources: model_asset\n{SOURCE}").replace(
+        "primitive3d gate_mesh { kind: \"box\" }",
+        "model3d gate_mesh { model: model_asset }",
+    );
+    let mut assets = input("let model_asset = model3d.glb(\"scene.glb\")\n");
+    assets.id = "resources".into();
+    let mut capabilities = capabilities(true);
+    capabilities.push(CAP_AGE3D_RESOURCE.into());
+    let resident = InteractionEventSession::open(
+        &[input(&source), assets],
+        "app::main",
+        "World",
+        &capabilities,
+    )
+    .unwrap();
     let limits = ExecLimits::default();
     let gate = PhysicsBodyRef {
         name: "gate".into(),
