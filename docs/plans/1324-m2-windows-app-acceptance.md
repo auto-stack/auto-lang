@@ -239,6 +239,8 @@ T-02 外置后端核账。`os-config/api-crosswalk.json` 按源码 SHA 对账 55
 
 T-03 入口和源码来源定向验证。`cargo build -p auto --features ace-candidate` 通过（离线单 job，dev 无调试符号，1461.776 秒）。以该 `auto.exe` 和 AutoMan `4b57691` 的后端样例重放 `-r " RS " --no-merge`，同时开启候选门、设置继承引擎 `ace` 并指定缺失工具。1.001 秒进入 `engine=a2r, topology=split` 后按工具发现错误退出。`sdk-source-owner-probe` 用变更后的源码校验器读已验证的 1327 安装 SDK，通过包哈希核对和 `auto-ui-runtime`、`auto-ui-tools`、`auto-web` 归属检查。收据见 `rs-cli-checked-split-negative.json` 与 `sdk-source-owner-probe/receipt.json`。正式 AutoUI 工具构建和配对安装进行中，实机业务验收待其完成。
 
+T-03 AutoEdit 权限负控。复用已验证的 1327 隔离安装，在 ACE/AV merged 中文文档编辑后由 Windows 只读属性拒绝写入。`588cd0d` 虽保留原字节却显示 `saved`（49.290 秒）。受检 `File.write_text` 的契约为 `Unit`，首次尝试直接比较返回码在 Verify 具名拒绝；`16fed8d` 采用原契约的盘面读回，前端仅在成功时清除 dirty 并运行保存钩子。同一实机负控通过（44.180 秒），显示 `save failed`、原字节保留、恢复写权限后无需重复输入即可保存并逐字节比对，正常关闭。记录分别在 `auto-edit/av-merged-readonly-baseline-1324`、`auto-edit/av-merged-readonly-fix-1324` 和 `auto-edit/av-merged-readonly-readback-1324`。新源 pin 的常规编辑回归和同发行候选 A2R 仍待验证。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
