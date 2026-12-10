@@ -202,11 +202,15 @@ fn plan165_negative_controls_capability_budget_enum_and_domains() {
         "expected postfx-budget, got: {err_budget:?}"
     );
 
-    // 3. Invalid blending / tonemapping / empty map literal
+    // 3. Invalid blending / tonemapping / map paths (empty, .., absolute, drive prefix)
     for bad_src in [
         "node BadBlend {\n    view-3d {\n        primitive3d b {\n            kind: \"box\"\n            blending: \"subtractive\"\n        }\n    }\n}\n",
         "node BadTone {\n    view-3d {\n        postfx3d p {\n            tonemapping: \"filmic2\"\n        }\n    }\n}\n",
         "node EmptyMap {\n    view-3d {\n        primitive3d b {\n            kind: \"box\"\n            normal_map: \"  \"\n        }\n    }\n}\n",
+        "node DotDotMap {\n    view-3d {\n        primitive3d b {\n            kind: \"box\"\n            albedo_map: \"../escape.png\"\n        }\n    }\n}\n",
+        "node AbsSlashMap {\n    view-3d {\n        primitive3d b {\n            kind: \"box\"\n            albedo_map: \"/abs/path.png\"\n        }\n    }\n}\n",
+        "node AbsBackslashMap {\n    view-3d {\n        primitive3d b {\n            kind: \"box\"\n            albedo_map: \"\\\\unc\\\\escape.png\"\n        }\n    }\n}\n",
+        "node DriveMap {\n    view-3d {\n        primitive3d b {\n            kind: \"box\"\n            albedo_map: \"C:drive.png\"\n        }\n    }\n}\n",
     ] {
         let e = compile_age_package_with_scenario(
             &[input("main", bad_src)],
@@ -226,9 +230,79 @@ fn plan165_negative_controls_capability_budget_enum_and_domains() {
         .unwrap_err();
         assert!(
             e.iter().any(|d| d.code == "source.age.postfx-value"),
-            "expected postfx-value, got: {e:?}"
+            "expected postfx-value, got: {e:?} for:\n{bad_src}"
         );
     }
+
+    // 3b. Duplicate field -> scene-attr-duplicate, and postfx3d outside view-3d -> source.age.postfx-exit
+    let dup_field = compile_age_package_with_scenario(
+        &[input(
+            "main",
+            "node DupField {\n    view-3d {\n        postfx3d p {\n            exposure: 1.0\n            exposure: 1.5\n        }\n    }\n}\n",
+        )],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[
+            PACKAGES_CAPABILITY.into(),
+            CAP_AGE3D_PROCEDURAL_INSTANCING.into(),
+            CAP_AGE3D_LIGHTING_ENV.into(),
+            CAP_AGE3D_MATERIALS_POSTFX.into(),
+        ],
+        &ComponentScenario {
+            instances: 1,
+            ops: Vec::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        dup_field
+            .iter()
+            .any(|d| d.code == "source.age.scene-attr-duplicate"),
+        "expected scene-attr-duplicate, got: {dup_field:?}"
+    );
+
+    let exit_err = compile_age_package_with_scenario(
+        &[input(
+            "main",
+            "node OutsideView {\n    view-2d {\n        postfx3d p {\n            exposure: 1.0\n        }\n    }\n}\n",
+        )],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[
+            PACKAGES_CAPABILITY.into(),
+            CAP_AGE3D_PROCEDURAL_INSTANCING.into(),
+            CAP_AGE3D_LIGHTING_ENV.into(),
+            CAP_AGE3D_MATERIALS_POSTFX.into(),
+        ],
+        &ComponentScenario {
+            instances: 1,
+            ops: Vec::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        exit_err.iter().any(|d| d.code == "source.age.postfx-exit"),
+        "expected postfx-exit, got: {exit_err:?}"
+    );
+
+    // 3c. Omitted postfx3d optional attrs match spec defaults ("none", 1.0, false, 1.0, 0.5, 0.5)
+    let default_obs = observe_lighting_env(
+        &compile_postfx("node Defaults {\n    view-3d {\n        postfx3d p {\n        }\n    }\n}\n"),
+        0,
+        0,
+        None,
+        &ExecLimits::default(),
+    )
+    .unwrap()
+    .expect("observed")
+    .postfx
+    .expect("postfx");
+    assert_eq!(default_obs.tonemapping, "none");
+    assert!((default_obs.exposure - 1.0).abs() < 1e-4);
+    assert!(!default_obs.bloom_enabled);
+    assert!((default_obs.bloom_threshold - 1.0).abs() < 1e-4);
+    assert!((default_obs.bloom_strength - 0.5).abs() < 1e-4);
+    assert!((default_obs.bloom_radius - 0.5).abs() < 1e-4);
 
     // 4. AV domain bounds (opacity > 1.0, bloom_threshold < 0.0)
     for domain_src in [

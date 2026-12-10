@@ -9,6 +9,7 @@ use crate::source::age_resources::{
 };
 use crate::source::ast::{ExprKind, FnItem, TypeWord};
 use std::collections::BTreeSet;
+use std::path::{Component, Path};
 
 const POSTFX_SURFACE_KEYS: &[&str] = &[
     "opacity",
@@ -73,6 +74,31 @@ fn check_map_path(attr: &ComponentSceneAttr) -> Result<(), Diagnostic> {
         return Err(text_diag(
             "source.age.postfx-value",
             format!("`{}` path cannot be empty or contain null bytes", attr.key),
+            attr.value.span,
+        ));
+    }
+    if val.starts_with('/') || val.starts_with('\\') || val.contains(':') {
+        return Err(text_diag(
+            "source.age.postfx-value",
+            format!(
+                "`{}` must be a relative path inside the project (got `{val}`)",
+                attr.key
+            ),
+            attr.value.span,
+        ));
+    }
+    if Path::new(val).components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return Err(text_diag(
+            "source.age.postfx-value",
+            format!(
+                "`{}` path cannot contain `..` or root prefixes (got `{val}`)",
+                attr.key
+            ),
             attr.value.span,
         ));
     }

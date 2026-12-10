@@ -453,8 +453,8 @@ pub fn observe_lighting_env(
                 } else {
                     false
                 };
-                let bloom_threshold = read_f32_or(&mut values, row, "bloom_threshold", 0.85)?;
-                let bloom_strength = read_f32_or(&mut values, row, "bloom_strength", 0.45)?;
+                let bloom_threshold = read_f32_or(&mut values, row, "bloom_threshold", 1.0)?;
+                let bloom_strength = read_f32_or(&mut values, row, "bloom_strength", 0.5)?;
                 let bloom_radius = read_f32_or(&mut values, row, "bloom_radius", 0.5)?;
                 for (k, v, min, max) in [
                     ("exposure", exposure, 0.05, 8.0),

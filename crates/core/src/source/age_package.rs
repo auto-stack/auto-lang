@@ -7254,7 +7254,7 @@ fn resolve_scene_elements(
                         ExprKind::StrLit(s) => Some(s.clone()),
                         _ => None,
                     })
-                    .unwrap_or_else(|| "aces".to_string());
+                    .unwrap_or_else(|| "none".to_string());
                 AgeSceneElement::PostFx3d { tonemapping }
             } else if row.kind == "primitive3d" {
                 let kind = row
