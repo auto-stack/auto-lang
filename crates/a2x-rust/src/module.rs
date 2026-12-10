@@ -369,7 +369,10 @@ fn assemble_event_program_module_inner(
         // (`eval_expr`); any list or object/dyn type in the module rides the
         // collections lane, not only declared list model fields.
         || !view.list_types().is_empty()
-        || view.has_dyn_or_object_types();
+        || view.has_dyn_or_object_types()
+        || view.globals_model()?.iter().any(|global| {
+            global.symbol.starts_with("__age_ev_g_") && matches!(global.ty, Ty::Record(_))
+        });
     let mut lowered = if has_view_data_lists {
         // The collections lane carries the list/record initializers and
         // operations the view-data pages need; the scalar lane would reject
@@ -491,9 +494,20 @@ fn assemble_event_program_module_inner(
         .collect();
     let mut seed_params = Vec::new();
     let mut seed_specs = Vec::new();
+    let mut record_decoders = std::collections::BTreeMap::new();
     for field in &seed_fields {
-        let spec = seed_spec(&field.0, &field.1)?;
-        seed_params.extend(spec.carriers.iter().map(|c| c.to_string()));
+        let name = format!("AGE_GLOBAL___age_ev_g_{}", field.0);
+        let record = lowered.statics.iter().find_map(|cell| match cell.ty {
+            Ty::Record(id) if cell.name == name => Some(id),
+            _ => None,
+        });
+        let spec = if let Some(id) = record {
+            seed_decoder(&view, Ty::Record(id), &mut record_decoders)?;
+            SeedSpec::Record { id, cell: name }
+        } else {
+            seed_spec(&field.0, &field.1)?
+        };
+        seed_params.extend(spec.carriers().iter().map(|c| c.to_string()));
         seed_specs.push(spec);
     }
     entries.push(ModuleEntry {
@@ -730,6 +744,9 @@ fn assemble_event_program_module_inner(
         "#[export_name = \"a2r.init.v1\"]\npub extern \"C\" fn a2r_init() -> i32 {{\n    \
          match (|| -> A2xResult<i32> {{\n{init_calls}        {init_name}()\n    }})() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
     ));
+    for decoder in record_decoders.values() {
+        lib.push_str(decoder);
+    }
     lib.push_str(&seed_wrapper(&seed_name, &seed_specs));
     for entry in entries
         .iter()
@@ -939,78 +956,160 @@ fn emit_widget_import(
     Ok(())
 }
 
-struct SeedSpec {
-    carriers: Vec<&'static str>,
-    /// How the C word(s) become the lowered function's argument.
-    convert: String,
+enum SeedSpec {
+    I32,
+    I64,
+    Bool,
+    F32,
+    F64,
+    Text,
+    Record { id: u32, cell: String },
+}
+
+impl SeedSpec {
+    fn carriers(&self) -> &[&'static str] {
+        match self {
+            Self::I32 | Self::Bool | Self::F32 => &["i32"],
+            Self::I64 | Self::F64 => &["i64"],
+            Self::Text | Self::Record { .. } => &["i64", "i32"],
+        }
+    }
 }
 
 fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
     match ty {
-        "int" | "i32" | "i64" => Ok(SeedSpec {
-            carriers: vec![if ty == "i64" { "i64" } else { "i32" }],
-            convert: "p".to_string(),
-        }),
-        "bool" => Ok(SeedSpec {
-            carriers: vec!["i32"],
-            convert: "(p != 0)".to_string(),
-        }),
-        "float" | "f32" => Ok(SeedSpec {
-            carriers: vec!["i32"],
-            convert: "f32::from_bits(p as u32)".to_string(),
-        }),
-        "str" | "Str" | "text" => Ok(SeedSpec {
-            carriers: vec!["i64", "i32"],
-            convert: "str_arg".to_string(),
-        }),
+        "int" | "i32" => Ok(SeedSpec::I32),
+        "i64" => Ok(SeedSpec::I64),
+        "bool" => Ok(SeedSpec::Bool),
+        "float" | "f32" => Ok(SeedSpec::F32),
+        "double" | "f64" => Ok(SeedSpec::F64),
+        "str" | "Str" | "text" => Ok(SeedSpec::Text),
         other => Err(reject(
             "a2r.module.payload",
-            format!(
-                "seed field `{name}` has type `{other}` — this slice carries int/i64/bool/float/str only"
-            ),
+            format!("unsupported seed field `{name}` of type `{other}`"),
         )),
     }
+}
+
+/// Decode the seed's JSON with the checked record layout. Type information
+/// comes from the lowered cell and never from guest-supplied bytes.
+fn seed_decoder(
+    view: &SemanticView<'_>,
+    ty: Ty,
+    helpers: &mut std::collections::BTreeMap<u32, String>,
+) -> Result<String, A2xReject> {
+    use crate::lower_coll::rust_ty_str;
+
+    let (id, body) = match ty {
+        Ty::Record(id) => {
+            let name = format!("a2r_seed_decode_{id}");
+            if helpers.contains_key(&id) {
+                return Ok(name);
+            }
+            helpers.insert(id, String::new());
+            let record = view.record(id).ok_or_else(|| {
+                reject(
+                    "a2r.module.payload",
+                    "seed record is absent from the checked type table",
+                )
+            })?;
+            let mut fields = String::new();
+            for field in &record.fields {
+                let decode = seed_decoder(view, field.ty, helpers)?;
+                let rust_name = crate::lower::sanitize(&field.name);
+                fields.push_str(&format!(
+                    "        f_{rust_name}: {decode}(&a2x_dyn_get(value, &a2x_dyn_str_view({:?})?)?, depth + 1)?,\n",
+                    field.name
+                ));
+            }
+            (
+                id,
+                format!(
+                    "    a2x_dyn_as_object(value)?;\n    Ok({} {{\n{fields}    }})\n",
+                    rust_ty_str(view, ty)
+                ),
+            )
+        }
+        Ty::List(id) => {
+            let name = format!("a2r_seed_decode_{id}");
+            if helpers.contains_key(&id) {
+                return Ok(name);
+            }
+            helpers.insert(id, String::new());
+            let decode = seed_decoder(view, view.list_elem(id)?, helpers)?;
+            (
+                id,
+                format!("    a2x_dyn_unpack_list_with(value, |item| {decode}(item, depth + 1))\n"),
+            )
+        }
+        other => {
+            let func = match other {
+                Ty::I32 => "a2x_dyn_as_int",
+                Ty::I64 => "a2x_dyn_as_i64",
+                Ty::U64 => "a2x_dyn_as_u64",
+                Ty::Bool => "a2x_dyn_as_bool",
+                Ty::F32 => "a2x_dyn_as_f32",
+                Ty::F64 => "a2x_dyn_as_f64",
+                Ty::StrOwned => "a2x_dyn_as_str",
+                Ty::Object(_) => "a2x_dyn_take_object",
+                Ty::Dyn => "a2x_dyn_share",
+                _ => {
+                    return Err(reject(
+                        "a2r.module.payload",
+                        format!(
+                            "unsupported record seed member of type `{}`",
+                            view.ty_name(other)
+                        ),
+                    ))
+                }
+            };
+            return Ok(format!("(|v, _depth| {func}(v))"));
+        }
+    };
+    let name = format!("a2r_seed_decode_{id}");
+    let rust_ty = rust_ty_str(view, ty);
+    helpers.insert(id, format!(
+        "fn {name}(value: &A2xDyn, depth: u32) -> A2xResult<{rust_ty}> {{\n    if depth > A2X_MAX_DYN_DEPTH {{ return Err(AutoTrap::Budget); }}\n{body}}}\n"
+    ));
+    Ok(name)
 }
 
 fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
     let mut params = Vec::new();
     let mut args = Vec::new();
-    let mut str_bindings = Vec::new();
+    let mut bindings = String::new();
+    let mut record_writes = String::new();
     for (index, spec) in specs.iter().enumerate() {
-        match spec.carriers.as_slice() {
-            ["i32"] => {
-                params.push(format!("p{index}: i32"));
-                if spec.convert == "(p != 0)" {
-                    args.push(format!("(p{index} != 0)"));
-                } else if spec.convert == "f32::from_bits(p as u32)" {
-                    args.push(format!("f32::from_bits(p{index} as u32)"));
-                } else {
-                    args.push(format!("p{index}"));
-                }
-            }
-            ["i64"] => {
-                params.push(format!("p{index}: i64"));
-                args.push(format!("p{index}"));
-            }
-            ["i64", "i32"] => {
+        match spec {
+            SeedSpec::Text | SeedSpec::Record { .. } => {
                 params.push(format!("ptr{index}: i64"));
                 params.push(format!("len{index}: i32"));
-                str_bindings.push(format!(
-                    "    let s{index}: &str = unsafe {{ std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize)) }};"
+                bindings.push_str(&format!(
+                    "        let s{index} = if len{index} == 0 {{ \"\" }} else {{\n            if ptr{index} == 0 || len{index} < 0 {{ return Err(AutoTrap::DynType); }}\n            let bytes = unsafe {{ std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize) }};\n            std::str::from_utf8(bytes).map_err(|_| AutoTrap::DynType)?\n        }};\n"
                 ));
-                args.push(format!("s{index}"));
+                if let SeedSpec::Record { id, cell } = spec {
+                    bindings.push_str(&format!(
+                        "        let r{index} = a2r_seed_decode_{id}(&a2x_json_parse(s{index})?, 0)?;\n"
+                    ));
+                    record_writes.push_str(&format!("        unsafe {{ {cell} = r{index}; }}\n"));
+                } else {
+                    args.push(format!("s{index}"));
+                }
             }
-            _ => {}
+            other => {
+                params.push(format!("p{index}: {}", other.carriers()[0]));
+                args.push(match other {
+                    SeedSpec::Bool => format!("p{index} != 0"),
+                    SeedSpec::F32 => format!("f32::from_bits(p{index} as u32)"),
+                    SeedSpec::F64 => format!("f64::from_bits(p{index} as u64)"),
+                    _ => format!("p{index}"),
+                });
+            }
         }
     }
     format!(
-        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({}) -> i32 {{\n{}    match {name}({}) {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
+        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({}) -> i32 {{\n    match (|| -> A2xResult<i32> {{\n{bindings}        let status = {name}({})?;\n{record_writes}        Ok(status)\n    }})() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
         params.join(", "),
-        if str_bindings.is_empty() {
-            String::new()
-        } else {
-            format!("{}\n", str_bindings.join("\n"))
-        },
         args.join(", ")
     )
 }

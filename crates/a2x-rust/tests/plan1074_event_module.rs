@@ -692,3 +692,114 @@ fn a2r_dyn_share_list_push_object_ctor_and_display_compile_with_rustc() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+fn record_seed_and_pack_module() -> ace_a2x_rust::EventModuleSource {
+    let source = r#"
+type Label {
+    text Str
+    active bool
+}
+type Row {
+    label Label
+    values List<int>
+}
+node RecordProbe {
+    model {
+        var count int = 0
+        var row Row = Row { label: Label { text: "original", active: false }, values: [1] }
+        var result str = ""
+    }
+    msg { Save }
+    view { text "Rows" {} }
+    on {
+        .Save -> {
+            .result = json.stringify(.row)
+            .count = .row.values.len()
+        }
+    }
+}
+"#;
+    let program = ace_core::source::age_component::compile_component_event_program_root(
+        source,
+        "seed_record.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_owned(), "json.value/1".to_owned()],
+        None,
+        true,
+    )
+    .expect("checked record fixture");
+    assemble_event_program_module(&program, "record-seed", "record-seed")
+        .expect("assemble record seed and dynamic pack")
+}
+
+#[test]
+fn record_seed_and_pack_emit_checked_layout() {
+    let module = record_seed_and_pack_module();
+    let seed = module
+        .entries
+        .iter()
+        .find(|entry| entry.kind == ModuleEntryKind::Seed)
+        .expect("seed export");
+    assert_eq!(seed.params, ["i32", "i64", "i32", "i64", "i32"]);
+    assert!(module.lib_rs.contains("fn a2x_dyn_pack_RecRow("));
+    assert!(module.lib_rs.contains("fn a2x_dyn_pack_RecLabel("));
+    assert!(module.lib_rs.contains("a2x_dyn_unpack_list_with(value"));
+}
+
+#[test]
+#[ignore = "explicit build lane: builds and loads the generated record seed cdylib"]
+fn record_seed_and_pack_round_trip() {
+    let module = record_seed_and_pack_module();
+    let dir = scratch();
+    let source = dir.join("lib.rs");
+    let binary = dir.join(format!("record_seed{}", std::env::consts::DLL_SUFFIX));
+    std::fs::write(&source, module.lib_rs).expect("write generated source");
+    let out = std::process::Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=cdylib", "-A", "warnings", "-o"])
+        .arg(&binary)
+        .arg(&source)
+        .output()
+        .expect("invoke rustc");
+    assert!(
+        out.status.success(),
+        "generated record module failed rustc:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    unsafe {
+        let lib = Library::new(&binary).expect("open record module");
+        let init: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.init.v1").unwrap();
+        let seed: Symbol<extern "C" fn(i32, i64, i32, i64, i32) -> i32> =
+            lib.get(b"a2r.seed.v1").unwrap();
+        let save = module
+            .entries
+            .iter()
+            .find(|entry| entry.msg.as_deref() == Some("Save"))
+            .unwrap();
+        let save: Symbol<extern "C" fn() -> i32> = lib.get(save.symbol.as_bytes()).unwrap();
+        let count = module.cells.iter().find(|cell| cell.name == "count").unwrap();
+        let count: Symbol<extern "C" fn() -> i64> = lib.get(count.symbol.as_bytes()).unwrap();
+        let result = module.cells.iter().find(|cell| cell.name == "result").unwrap();
+        let result: Symbol<extern "C" fn(*mut u8, i32) -> i32> =
+            lib.get(result.symbol.as_bytes()).unwrap();
+        assert_eq!(init(), 0);
+
+        let payload = r#"{"label":{"text":"中文","active":true},"values":[7,9]}"#;
+        assert_eq!(seed(17, payload.as_ptr() as i64, payload.len() as i32, 0, 0), 0);
+        let bad = r#"{"label":{"text":"wrong","active":0},"values":[3]}"#;
+        assert_eq!(seed(99, bad.as_ptr() as i64, bad.len() as i32, 0, 0), -1);
+        assert_eq!(count(), 17, "malformed record must leave scalar seeds intact");
+        assert_eq!(save(), 0);
+        assert_eq!(count(), 2, "packing must preserve the source record and its list");
+        let mut buf = [0u8; 256];
+        let size = result(buf.as_mut_ptr(), buf.len() as i32) as usize;
+        assert_eq!(
+            std::str::from_utf8(&buf[..size]).unwrap(),
+            r#"{"label":{"active":true,"text":"中文"},"values":[7,9]}"#
+        );
+    }
+    for output in std::fs::read_dir(&dir).unwrap() {
+        std::fs::remove_file(output.unwrap().path()).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+}

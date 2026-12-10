@@ -747,6 +747,8 @@ fn zero_record_init_inner(
             Ty::Bool => "false".to_string(),
             Ty::Str | Ty::StrOwned => "A2xStr::empty()".to_string(),
             Ty::Record(inner) => zero_record_init_inner(view, inner, visited)?,
+            Ty::List(_) => "A2xList::empty()".to_string(),
+            Ty::Dyn | Ty::Nil | Ty::Object(_) => "A2xDyn::Nil".to_string(),
             _ => return None,
         };
         fields.push_str(&format!("f_{}: {value}", sanitize(&field.name)));

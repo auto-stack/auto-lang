@@ -453,7 +453,7 @@ pub fn a2x_dyn_take_object(value: &A2xDyn) -> A2xResult<A2xDyn> {
 /// Its typed handle and any aliases must stay live and retain their contents.
 fn a2x_dyn_pack_list_read<E>(
     list: &A2xList<E>,
-    pack: fn(&E) -> A2xResult<A2xDyn>,
+    mut pack: impl FnMut(&E) -> A2xResult<A2xDyn>,
 ) -> A2xResult<A2xDyn> {
     let elements = list.as_slice();
     let mut out: Vec<A2xDyn> = Vec::new();

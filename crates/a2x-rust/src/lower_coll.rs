@@ -906,12 +906,122 @@ impl<'a, 'v> CollLower<'a, 'v> {
             let (v, _) = self.ensure_owned_dyn(expr_id, ty, v, out);
             return pack_to_dyn(self.view, v, ty);
         }
-        if matches!(ty, Ty::List(_)) {
+        if matches!(ty, Ty::List(_) | Ty::Record(_)) {
             if let Some(local) = self.read_local_unwrapping_dyn_cast(expr_id) {
                 self.moved_locals.remove(&local.0);
             }
         }
-        pack_to_dyn(self.view, v, ty)
+        let needs_helper = match ty {
+            Ty::Record(_) => true,
+            Ty::List(id) => matches!(self.view.list_elem(id)?, Ty::Record(_) | Ty::List(_)),
+            _ => false,
+        };
+        if !needs_helper {
+            return pack_to_dyn(self.view, v, ty);
+        }
+
+        let helper = self.emit_dyn_pack_helper(ty, out, &mut Vec::new())?;
+        let packed = RExpr::Call {
+            func: helper,
+            args: vec![RExpr::Ref { inner: Box::new(v) }, RExpr::I32Lit(0)],
+        };
+        let name = format!("e{}_packed", expr_id.0);
+        out.push(RStmt::CollLet {
+            name: name.clone(),
+            ty_str: "A2xDyn".into(),
+            mutable: false,
+            init: self.wrap(expr_id, packed),
+        });
+        Ok(RExpr::Local(name))
+    }
+
+    /// Emit only the helpers reachable from this conversion. Recursive checked
+    /// record/list shapes reuse their helper and are bounded at runtime.
+    fn emit_dyn_pack_helper(
+        &self,
+        ty: Ty,
+        out: &mut Vec<RStmt>,
+        seen: &mut Vec<Ty>,
+    ) -> Result<String, A2xReject> {
+        let name = match ty {
+            Ty::Record(id) => format!("a2x_dyn_pack_{}", rust_ty_str(self.view, Ty::Record(id))),
+            Ty::List(id) => format!("a2x_dyn_pack_typed_list_{id}"),
+            _ => {
+                return Err(A2xReject::new(
+                    "a2x.internal",
+                    "dynamic pack helper needs a container",
+                ))
+            }
+        };
+        if seen.contains(&ty) {
+            return Ok(name);
+        }
+        seen.push(ty);
+        let mut body = String::new();
+        if let Ty::Record(id) = ty {
+            let record = self.view.record(id).ok_or_else(|| {
+                A2xReject::new("a2x.internal", "dynamic pack record out of range")
+            })?;
+            body.push_str(
+                "    a2x_coll_poll()?;
+    let obj = a2x_obj_new();
+",
+            );
+            for field in &record.fields {
+                let place = format!("&value.f_{}", sanitize(&field.name));
+                let packed = self.pack_borrowed_dyn(field.ty, &place, out, seen)?;
+                body.push_str(&format!(
+                    "    a2x_obj_init(&obj, a2x_key_text({:?}), {packed});
+",
+                    field.name
+                ));
+            }
+            body.push_str(
+                "    Ok(A2xDyn::Object(obj))
+",
+            );
+        } else if let Ty::List(id) = ty {
+            let packed = self.pack_borrowed_dyn(self.view.list_elem(id)?, "item", out, seen)?;
+            body.push_str(&format!(
+                "    a2x_dyn_pack_list_read(value, |item| Ok({packed}))
+"
+            ));
+        }
+        let rust_ty = rust_ty_str(self.view, ty);
+        self.emit_raw_fn_once(
+            out,
+            format!(
+                "fn {name}(value: &{rust_ty}, depth: u32) -> A2xResult<A2xDyn> {{
+    if depth > A2X_MAX_DYN_DEPTH {{ return Err(AutoTrap::Budget); }}
+{body}}}
+"
+            ),
+        );
+        Ok(name)
+    }
+
+    fn pack_borrowed_dyn(
+        &self,
+        ty: Ty,
+        place: &str,
+        out: &mut Vec<RStmt>,
+        seen: &mut Vec<Ty>,
+    ) -> Result<String, A2xReject> {
+        let source = match ty {
+            Ty::Record(_) | Ty::List(_) => {
+                let helper = self.emit_dyn_pack_helper(ty, out, seen)?;
+                format!("{helper}({place}, depth + 1)?")
+            }
+            Ty::Dyn | Ty::Nil | Ty::Object(_) => format!("a2x_dyn_share({place})?"),
+            Ty::StrOwned => format!("a2x_dyn_str_share({place})?"),
+            Ty::Str => format!("a2x_dyn_str_view({place})?"),
+            _ => crate::print::render_val(&pack_to_dyn(
+                self.view,
+                RExpr::Local(format!("*({place})")),
+                ty,
+            )?),
+        };
+        Ok(source)
     }
 
     /// PLAN-1168 T-03: whether this text operand renders as a BORROWED view
@@ -4300,6 +4410,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // static read/write (admitted only with the facts plan).
                 if let Some((sym, is_set)) = self.view.global_accessor(target) {
                     let name = crate::lower::global_static_name(sym);
+                    let event_cell = sym.starts_with("__age_ev_g_");
                     if is_set {
                         let value = eval_args.first().copied().ok_or_else(|| {
                             A2xReject::new(
@@ -4322,10 +4433,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         // the setter contract yields i32 (the write expr
                         // renders as an assignment producing 0) — the
                         // compute lane's shape.
-                        let v = if matches!(global_ty, Some(ace_a2x_core::Ty::Record(_))) {
-                            match v {
-                                RExpr::Ref { inner } => *inner,
-                                other => other,
+                        let v = if let Some(Ty::Record(record)) = global_ty {
+                            // A handler writes its snapshot back to the cell.
+                            // The checked exit still owns and frees that snapshot.
+                            if event_cell
+                                && (self.read_local_unwrapping_dyn_cast(value).is_some()
+                                    || matches!(v, RExpr::Ref { .. } | RExpr::GlobalRead { record_read: true, .. }))
+                            {
+                                let arg = match v {
+                                    RExpr::Ref { .. } | RExpr::GlobalRead { record_read: true, .. } => v,
+                                    _ => RExpr::Ref { inner: Box::new(v) },
+                                };
+                                self.wrap(value, RExpr::Call {
+                                    func: format!("a2x_coll_clone_{}", rust_ty_str(self.view, Ty::Record(record))),
+                                    args: vec![arg],
+                                })
+                            } else {
+                                match v {
+                                    RExpr::Ref { inner } => *inner,
+                                    other => other,
+                                }
                             }
                         } else {
                             v
@@ -4348,13 +4475,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // declared type (the static is emitted with it) — a u64
                     // global read must not be typed i32.
                     let ty = self.view.resolve_use_ty(e.ty)?;
-                    if matches!(ty, ace_a2x_core::Ty::Record(_)) {
-                        return Ok(RExpr::GlobalRead {
+                    if matches!(ty, Ty::Record(_)) {
+                        let read = RExpr::GlobalRead {
                             name,
                             owned_clone: false,
                             list_clone: false,
                             record_read: true,
-                        });
+                        };
+                        if !event_cell {
+                            return Ok(read);
+                        }
+                        let rust_ty = rust_ty_str(self.view, ty);
+                        return self.coll_temp(
+                            id,
+                            rust_ty.clone(),
+                            RExpr::Call {
+                                func: format!("a2x_coll_clone_{rust_ty}"),
+                                args: vec![read],
+                            },
+                            out,
+                        );
                     }
                     let owned_clone = matches!(ty, ace_a2x_core::Ty::StrOwned);
                     let list_clone = matches!(ty, ace_a2x_core::Ty::List(_));
@@ -4531,14 +4671,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             let arg_id = eval_args[0];
                             let o = self.expr(arg_id, out)?;
                             let from = root_ty_of(self, arg_id)?;
-                            if matches!(from, Ty::List(_)) {
-                                if let hir::ExprKind::ReadLocal { local } =
-                                    &self.f.body.exprs[arg_id.0 as usize].kind
-                                {
-                                    self.moved_locals.insert(local.0);
-                                }
-                            }
-                            let packed = pack_to_dyn(self.view, o, from)?;
+                            let packed = if matches!(from, Ty::Dyn | Ty::Nil | Ty::Object(_)) {
+                                o
+                            } else {
+                                self.pack_expr_to_dyn(arg_id, o, from, out)?
+                            };
                             let dyn_val = if matches!(packed, RExpr::Local(_)) {
                                 packed
                             } else {
