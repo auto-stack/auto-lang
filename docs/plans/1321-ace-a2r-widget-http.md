@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1321
-status: executing
-plan_revision: 1
+status: reviewed
+plan_revision: 2
 feature_name: ace-a2r-widget-http
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-10
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-ui-runtime]
-current_step: 0
+current_step: 3
 total_steps: 3
 ---
 
@@ -40,11 +40,11 @@ Rust、ACE HIR、Windows 桌面运行时。对应仓库基线为 auto-lang 0f5da
 
 GET 将 JSON 响应转换为动态值。POST 透传 JSON 文本并返回响应文本，服务请求每次调用执行一次。包入口仅授予受检 HTTP/JSON 能力。通用 compute 和旧模块入口保持既有调用约定。
 
-受检包通过版本化模块导出绑定宿主。桌面根控件的普通激活事件进入 Rust 处理器，经受检视图投影已修改的标量字段。HTTP 由共享 provider 的工作线程执行，Rust 处理器同步等待结果，沿用受检 HTTP 超时。JSON 值以有界版本化载荷跨模块，编译器生成的 POST 客户端可复用其中的解析和序列化。
+受检包通过主线版本化导出 `a2r.http.bind.v1` 绑定宿主。桌面根控件的普通激活事件进入 Rust 处理器，经受检视图投影已修改的标量字段。HTTP 由共享 provider 的工作线程执行，Rust 处理器同步等待结果，沿用受检 HTTP 超时。请求和响应以 UTF-8 跨模块传输，GET 的响应在 Rust guest 中解析为动态值。
 
 ### 规范增量
 
-- SD-01 对应 auto-edit `docs/designs/005-ace-a2r-rs-route.md` §4.2。ACE/A2R 桌面包从拒绝 HTTP JSON 变为经受检宿主执行 GET 和 POST JSON。验证见 AC-01 和 AC-02。设计进度在评审时据证据回填。
+- SD-01 对应 auto-edit `docs/designs/005-ace-a2r-rs-route.md` §4.2。ACE/A2R 桌面包从拒绝 HTTP JSON 变为经受检宿主执行 GET 和 POST JSON。验证见 AC-01 和 AC-02。AutoEdit Design 005 §4.2 为需求依据。实际桌面宿主契约沉淀在 AutoLang `docs/specs/ace-migration/m2-autoui.md`。
 
 ## 6. 测试设计
 
@@ -52,15 +52,15 @@ Windows 定向编译及回归测试。用带受检 AV 后端的页面夹具检�
 
 ## 7. 验收标准
 
-- AC-01（work，旧候选已通过，当前候选待验）真实受检包生成可加载的 Rust 模块，GET 返回动态值，POST 返回文本，缺少后端时返回具名错误。
-- AC-02（work，旧候选已通过，当前候选待验）真实桌面窗口点击经 Rust 模块执行 GET 和 POST，merged 和 split 均将 `项目🐦!` 发布到受检视图。进程内测试计量成功链共发出两次 HTTP 请求。
-- AC-03（work，旧候选已记录，当前候选待复验）auto-edit 真实入口编译越过 `get-json`，停在动态值到 `list` 的 Rust 降阶，未创建窗口。
+- AC-01（work，当前候选已通过）真实受检包生成可加载的 Rust 模块，GET 返回动态值，POST 返回文本，缺少后端时返回具名错误。
+- AC-02（work，当前候选已通过）真实桌面窗口点击经 Rust 模块执行 GET 和 POST，merged 和 split 均将 `项目🐦!` 发布到受检视图。进程内测试计量成功链共发出两次 HTTP 请求。
+- AC-03（work，当前候选已实测）使用真实 AutoEdit 入口重新定位 HTTP 之后的首个阻塞。旧候选首错为动态列表。删码后的当前候选已越过该差额，首错为 `auto.widget.console.clear.v1`，未创建窗口。
 
 ## 8. 执行步骤
 
-- [ ] T-01（work）在 auto-lang 的 `crates/core/src/source/age_package.rs` 和 `crates/a2x-rust` 接入受检 HTTP JSON 所需的校验事实、Rust 降阶和模块 ABI，验证 AC-01。
-- [ ] T-02（work，依赖 T-01）在 auto-ui 的 `ace_a2r_guest.rs`、`ace_node_desktop.rs` 和包桥接中接入现有 provider，检查实际按钮派发并验证 AC-02。
-- [ ] T-03（work，依赖 T-02）用改版工具实跑 auto-edit 并记录 AC-03。
+- [x] T-01（work）在 auto-lang 的 `crates/core/src/source/age_package.rs` 和 `crates/a2x-rust` 接入受检 HTTP JSON 所需的校验事实、Rust 降阶和模块 ABI，验证 AC-01。
+- [x] T-02（work，依赖 T-01）在 auto-ui 的 `ace_a2r_guest.rs`、`ace_node_desktop.rs` 和包桥接中接入现有 provider，检查实际按钮派发并验证 AC-02。
+- [x] T-03（work，依赖 T-02）用改版工具实跑 auto-edit 并记录 AC-03。
 
 工作树组为 `C:/Users/zhaop/.codex/worktrees/lang-1321`，分支为 auto-lang `plan-1321-dev` 和 auto-ui `codex/plan-1321-ace-a2r-http`。auto-down 和 auto-web 用同组固定版本。
 
@@ -87,6 +87,16 @@ work 阶段完成，`plan_revision: 1`。auto-lang `e697b29fbe`，auto-ui `ef861
 - 同一 AutoUI 测试二进制执行 `ui::ace_state_bridge::plan1134_ --test-threads=1`，5/5，含缺后端具名拒绝、split/merged provider 与结构化请求。复用前一构建，执行 0.08s，总墙钟 0.230s，发现/清理未分测。
 - 此次依赖固定在 auto-down `6cdc2630`、auto-web `60ff12fb`。AutoUI 工具构建及两种拓扑的 Rust 点击实跑待验。
 
+### 2026-12-10 删码后候选复验与最终复审
+
+r2 按目前已落地主线归并重复实现。AC-03 的既有「通过 HTTP 前门并记录首错」目标不变，结果从早期 `dyn recover to list` 更新为实际更晚的 console 宿主缺口。编译器与 `a2r.http.bind.v1` 底座已经落主。此次 AutoLang 的交付差额是收据和契约，部署实现为 AutoUI `1b8235a43501dd61de5da61febe2b16f5c1d9c71`，测试时为同内容的 `a84c4745`。`git range-diff` 两个变更等价，`HEAD:crates` 均为 `6376e80b502baa1d7c485e54613076ce511afec7`。测试基础 AutoLang `d6aa2f1bdf` 至 `46defd9cb6` 的差额为文档。AutoEdit 源 `b46d85067da3876da9e35bf364d0ec35812f61cc`。
+
+- 工具准备 `cargo build --locked --offline -j 3 -p auto-ui-tools --bin auto-ui-tool`，rc=0，墙钟 104.596s。exe SHA-256 `92de659d2a73993e508c12048f6f02655a79ae1eae226ce555b20a10df1fab35`。
+- `auto-ui-tool --internal-vm-exec-ace <probe>/src/front/app.at`，`AUTO_UI_ENGINE=a2r`、`AUTO_UI_SCRIPT=2:click:0:0`。merged 3.680s / 36 帧，split 2.533s / 37 帧，各 rc=0 / Rust handler 1 次 / 点击后显示 `项目🐦!`。
+- 带后端状态的加强控制中，GET `read()` 和 POST `echo()` 各增加一个计数。额外只读 `countHits()` 验证准确计数为 2。merged 6.613s / 36 帧，split 5.455s / 35 帧，各 rc=0 / Rust handler 1 次 / `项目🐦!`。入口 traces 核对实际拓扑，脚本自动退出。每项时间包含其本次准备和清理，各阶段未单独计时。
+- 同一新工具实跑 `D:/autostack/auto-edit/specs/auto-edit/src/front/app.at` merged，99.619s / rc=1。首错为 `intrinsic auto.widget.console.clear.v1 is outside the compute surface`，实质归 1323 宿主能力范围。该结果满足本计划的诊断口径，保留 AutoEdit 实窗验收于 1323/1324。
+- `stage: review` · `review_scope: final` · `outcome: pass`。核实 r2 三条 AC、受影响代码与文档增量，冻结修复后的跨仓身份。旧工具收据与旧组红按历史保留。此前独立于原实现的基线审查及本次复验签发见 [1321 复审记录](../reviews/1321-a2r-widget-http-baseline-review.md)。`next: merge`。
+
 ## 10. 待澄清事项
 
-合入前须完成复审记录提出的当前主线行为复验。以实际 AutoEdit 诊断记录 HTTP 切片以外的启动阻塞。
+AutoEdit 的 console 与编辑器宿主调用归 PLAN-1323。产品完整验收见 PLAN-1324。

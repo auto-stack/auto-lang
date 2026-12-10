@@ -1536,3 +1536,9 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
   - `auto-man`：`plan005_av_ui_cli -- --test-threads=1` 11/11、`plan982_default_switch_cli` 5/5、`plan982_iced_ui_cli` 4/4、`plan982_vue_ui_cli` 4/4、`plan982_ace_watch_fastpath p982_watch_never_spawns_cargo_or_rustc` 1/1 PASS。
   - `auto-os`：`test_vue_desktop_track.py` 4/4 PASS（`64.638s`；`038-minesweeper` 经 `desktop.ps1 -Track vue` 无环境变量开关产出含 `a2x_rt` 的 `App.vue` 与 `a2x_rt.mjs`，`AUTO_UI_ACE_VUE=0` 具名拒绝）。尚未迁至 ACE Vue lane 的应用（如 `011-calculator`、`012-clock`）在 Windows 默认下诚实拒绝 `ace.vue-lane-unsupported`，不静默回退旧 Vue。
   - **交接 `PLAN-1277`**：`auto-ui-runtime`（含 `back_proxy` split AV）与 `auto-lang-core/src/{vm,trans,interpreter}` 整库退役替换按 r4 用户裁定留待在途计划合入后由 [PLAN-1277](../../plans/1277-ace-age-experimental-promotion.md) 执行。
+
+### 2026-12-10 PLAN-1321 · 受检桌面包的 A2R HTTP JSON 点击
+
+受检的 Windows ACE/A2R 桌面包通过 `a2r.http.bind.v1` 调用共享 provider。merged 使用包内受检后端，split 使用该包身份的回环代理。GET JSON 降为动态值，POST JSON 的返回文本由 `a2x` 生成代码消费。未装配后端的 scoped 请求具名失败。
+
+启用受检 HTTP 的包，其当前帧中有效、非宿主保留的根控件激活事件，在对应 Rust handler 存在时由 A2R guest 执行。受检视图从 handler 实际改变的标量重新投影。过期帧、禁用/未知目标、宿主保留消息与在途检查保留原拒绝语义。Windows 实窗在 merged/split 均验证 GET、POST、Unicode 状态和实际 Rust 派发。AutoEdit 完整宿主能力和发行 App 业务分别由 1323/1324 验收。
