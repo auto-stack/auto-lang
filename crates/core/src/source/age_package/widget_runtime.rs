@@ -1324,8 +1324,18 @@ fn expand_store_call_markers(
                 fields,
             },
         }));
-        for local in arg_locals {
-            call_args.push(Arg::Pos(variable(&local)));
+        for (index, local) in arg_locals.into_iter().enumerate() {
+            let value = variable(&local);
+            let transfers_text = param_tys
+                .get(index)
+                .is_some_and(|ty| ty.kind == TypeRef::Builtin(TypeWord::StrOwned));
+            // The temporary owns its text snapshot. Once handed to the
+            // transition, the caller must omit it from its unwind cleanup.
+            call_args.push(if transfers_text {
+                Arg::MovePos(value)
+            } else {
+                Arg::Pos(value)
+            });
         }
         let ret_ident = ident(format!("__age_sc_m_{call_id}"), span);
         out.push(Stmt::Let {
