@@ -43,6 +43,7 @@ mod lighting_env;
 mod live_view;
 mod materials_postfx;
 mod pbr;
+pub mod physics3d;
 mod procedural;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
@@ -604,6 +605,7 @@ pub enum AgeSceneElement {
         mode: String,
         target_node: Option<String>,
     },
+    Physics3d(Box<physics3d::PhysicsRow>),
     PostFx3d {
         tonemapping: String,
     },
@@ -7241,9 +7243,15 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        let mut physics = physics3d::check_profile(&comp.node, capabilities).map_err(|mut diagnostic| {
+            diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+            vec![diagnostic]
+        })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
-        for row in &comp.node.view.scene_components {
-            let element = if row.kind == "shape2d" {
+        for (index, row) in comp.node.view.scene_components.iter().enumerate() {
+            let element = if let Some(physical) = physics.remove(&index) {
+                AgeSceneElement::Physics3d(Box::new(physical))
+            } else if row.kind == "shape2d" {
                 AgeSceneElement::Shape2d
             } else if row.kind == "group2d" {
                 AgeSceneElement::Group2d

@@ -201,6 +201,7 @@ fn has_lighting_rows(component: &AgePackageComponent) -> bool {
                 | AgeSceneElement::Fog3d { .. }
                 | AgeSceneElement::Camera3d
                 | AgeSceneElement::CameraController3d { .. }
+                | AgeSceneElement::Physics3d(_)
                 | AgeSceneElement::PostFx3d { .. }
         ) || row.kind == "model3d" && has(row, "pickable")
     })

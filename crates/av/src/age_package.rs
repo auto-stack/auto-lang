@@ -28,6 +28,7 @@ pub use interaction_events::InteractionEventSession;
 mod lighting_env;
 mod live_view;
 mod opaque_pbr;
+mod physics3d;
 mod procedural_instancing;
 mod scene_asset;
 mod scene_values;
@@ -36,6 +37,10 @@ pub use lighting_env::{
     observe_lighting_env, project_lighting_env, ObservedCamera3d, ObservedCameraController3d, ObservedDirLight,
     ObservedEnvLight, ObservedFog3d, ObservedHemisphereLight, ObservedLightingEnvScene,
     ObservedPointLight, ObservedPostFx3d, ObservedSky3d, ObservedSpotLight,
+};
+pub use physics3d::{
+    project_physics3d, ColliderGeometry, ObservedPhysicsScene, PhysicsBodyRef, PhysicsCommand,
+    PhysicsMessage, RigidBodyMode,
 };
 pub use transform_clips::{observe_transform_clips, project_transform_clips, ObservedTransformClip};
 mod tilemap;

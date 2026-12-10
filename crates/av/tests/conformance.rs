@@ -586,6 +586,8 @@ mod plan163_procedural_instancing;
 
 #[path = "cases/plan175_interaction_camera.rs"]
 mod plan175_interaction_camera;
+#[path = "cases/plan176_rapier3d_physics.rs"]
+mod plan176_rapier3d_physics;
 #[path = "cases/plan164_lighting_env.rs"]
 mod plan164_lighting_env;
 #[path = "cases/plan165_materials_postfx.rs"]

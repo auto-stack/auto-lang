@@ -19,7 +19,7 @@ use ace_core::source::age_package::{
 };
 use ace_core::source::packages::PackageModuleInput;
 
-use super::{project_lighting_env, ObservedLightingEnvScene};
+use super::{project_lighting_env, ObservedLightingEnvScene, PhysicsBodyRef, PhysicsMessage};
 
 pub struct InteractionEventSession {
     snapshot: ProgramSnapshot,
@@ -115,6 +115,28 @@ impl InteractionEventSession {
 
     pub fn send(&self, message: &str, limits: &ExecLimits) -> Result<(), String> {
         self.dispatch(message, &[], limits)
+    }
+
+    pub fn physics_event(
+        &self,
+        message: PhysicsMessage,
+        first: &PhysicsBodyRef,
+        second: &PhysicsBodyRef,
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        if !self.handlers.contains_key(message.name()) {
+            return Ok(());
+        }
+        let index = |body: &PhysicsBodyRef| body.instance.map_or(Ok(-1), i32::try_from);
+        let first_index = index(first).map_err(|_| "physics.event: instance index out of range")?;
+        let second_index = index(second).map_err(|_| "physics.event: instance index out of range")?;
+        let payload = [
+            EntryArg::Text(Cow::Borrowed(first.name.as_bytes())),
+            EntryArg::Value(Value::I32(first_index)),
+            EntryArg::Text(Cow::Borrowed(second.name.as_bytes())),
+            EntryArg::Value(Value::I32(second_index)),
+        ];
+        self.dispatch(message.name(), &payload, limits)
     }
 
     pub fn pick(

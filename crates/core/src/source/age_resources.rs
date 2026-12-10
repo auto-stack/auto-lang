@@ -35,6 +35,7 @@ pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
 pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v1";
 pub const CAP_AGE3D_LIGHTING_ENV: &str = "age3d.lighting-env.v1";
 pub const CAP_AGE3D_INTERACTION_CAMERA: &str = "age3d.interaction-camera.v1";
+pub const CAP_AGE3D_RAPIER_PHYSICS: &str = "age3d.physics-rapier3d.v1";
 pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
@@ -506,6 +507,11 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "fog3d",
     "camera3d",
     "cameraController3d",
+    "physicsWorld3d",
+    "rigidBody3d",
+    "collider3d",
+    "characterController3d",
+    "vehicleController3d",
     "postfx3d",
 ];
 
@@ -545,6 +551,7 @@ pub enum AttrValueKind {
     LightingEnvKind,
     LightingFogMode,
     InteractionLiteral,
+    PhysicsLiteral,
     InteractionBool,
     InteractionTarget,
     PostFxFloat,
@@ -587,6 +594,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
     };
     if key == "pickable" && supports_pickable(element) {
         return Some(AttrValueKind::InteractionBool);
+    }
+    if is_physics_row(element) {
+        return physics_attr(element, key).then_some(AttrValueKind::PhysicsLiteral);
     }
     match element {
         "pbrMaterial" => return match key {
@@ -805,6 +815,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_lighting_env_row(element)
         || is_postfx_row(element)
         || element == "cameraController3d"
+        || is_physics_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
     }
@@ -825,6 +836,38 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         "size" | "material" | "mesh" | "image" | "frame" | "flip" | "layer" | "rgba" => is_2d_leaf,
         // 两类都可用
         "position" | "visible" | "tint" | "x" | "y" | "diameter" => true,
+        _ => false,
+    }
+}
+
+pub(crate) fn is_physics_row(element: &str) -> bool {
+    matches!(
+        element,
+        "physicsWorld3d" | "rigidBody3d" | "collider3d" | "characterController3d" | "vehicleController3d"
+    )
+}
+
+fn physics_attr(element: &str, key: &str) -> bool {
+    match element {
+        "physicsWorld3d" => matches!(key, "gravity" | "fixed_dt" | "max_substeps" | "seed"),
+        "rigidBody3d" => matches!(
+            key, "target_node" | "body_type" | "linear_velocity" | "linear_damping"
+                | "angular_damping" | "ccd_enabled"
+        ),
+        "collider3d" => matches!(
+            key, "body" | "shape" | "half_extents" | "radius" | "half_height" | "vertices"
+                | "triangles" | "offset" | "rotation" | "mass" | "density" | "friction"
+                | "restitution" | "is_sensor"
+        ),
+        "characterController3d" => matches!(
+            key, "body" | "radius" | "half_height" | "max_slope_deg" | "step_height"
+                | "snap_to_ground" | "jump_speed"
+        ),
+        "vehicleController3d" => matches!(
+            key, "body" | "wheel_nodes" | "wheel_radius" | "rest_length" | "suspension_stiffness"
+                | "suspension_damping" | "suspension_travel" | "max_steer_deg" | "max_engine_force"
+                | "max_brake_force"
+        ),
         _ => false,
     }
 }
