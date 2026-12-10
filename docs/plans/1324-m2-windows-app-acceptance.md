@@ -225,6 +225,14 @@ AutoEdit 后续定向验收仍钉同一安装与 `588cd0d`。ACE/AV split 通过
 
 A2R 包模式隔离诊断使用同一安装的 `auto-ui-tool.exe --internal-vm-exec-ace <app.at>`，显式设 `AUTO_UI_ENGINE=a2r` 与 merged。确认进入包车道，已生成 69,817,747 字节 Rust，仍在 `rustc` 编译阶段时触及 480 秒首帧预算并回收，收据共 483.005 秒。该次没有窗口和业务证据；与公开 `-r rs` 的参数准入故障分别跟踪。Todo 基于源码生成的探针在资源释放后复验，资源校验通过；`cargo generate-lockfile --offline` 在 0.133 秒具名拒绝交付包缺失的 `crates/native/Cargo.toml`（`auto-ui-runtime` 所需 `ace-native`）。Rust 应用编译和 AddTodo 交互阶段均未执行。这一依赖闭包差额独立于正式安装的 profile 准入差额。基础验收进度保持 1/6。
 
+2026-12-11 · 重开本计划原工作树组，续用 AutoEdit `588cd0d`、os-config 既有修复及同组发行依赖。T-03 按 AutoEdit Design 005 已定稿的运行入口补齐两个公开路由边：AutoMan `d297978`/ `0d689f5` 登记 `auto run -r rs` 及候选准入，AutoUI `e5f49fb5` 复用受检包窗口和 backend topology。前端工具进程接收 `AUTO_UI_ENGINE=a2r`，`--no-merge` 保留受检 split。当前正在编译；本条为实现记录，尚无新入口实机通过结论。
+
+T-03 交付包。AutoLang `cbe9701b36` 校验并接收真实 `ace-candidate` SDK 的源码归属与哈希，AutoMan `5b84e13` 补齐 stdlib 与语法输入，AutoUI `baa43322` 按该 SDK 的可用包投影，剥除造成 Cargo 解析失败的仓内测试依赖。从已生成业务源的隔离副本验证新闭包方向，`cargo generate-lockfile --offline` 18.00 秒 exit 0，旧候选缺 `ace-native` 的解析故障消失。该副本尚无实际应用构建及 AddTodo 运行结论，后续从新安装重生成。
+
+T-02 受检后端。os-config `d15e330` 把三处仅需判断存在性的键操作改为受检 `json.has_key`。用 1327 最后盖章工具 `308813b8288563d3b88b83b0d549bb5061a01136ade3c798f257579f802b6174` 实际重放 46.869 秒，已越过这些绑定。AutoUI `5fe0cf84` 补后端键枚举、JSON POST、用户数据目录和会话拥有的终端接线，os-config `4873ea5` 更新消费。后端真实派发、非法输入和关闭回收仍待新工具验证。1327 最后一个固定组正式交付仍在途，本计划待其共享 JSON/HTTP 修复入主后核同一发行身份。
+
+T-04 对账 1327 最终审计 `audit-28-final/report.json`，28 个应用源 pin 与本计划 T-01 匹配，1077.309 秒，首帧 9 项通过、12 项 AV 后端诊断、3 项源码诊断、1 项会话诊断、3 项超时。对账见 `t04-final-1327-crosswalk.json`。该批次无安装后业务收据。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
