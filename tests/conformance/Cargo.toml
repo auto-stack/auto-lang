@@ -19,8 +19,8 @@ test-case-batch = []
 test-toolchain = []
 
 [dependencies]
-# PLAN-901：core 测试面常驻——仅保留真实能力 feature code-editor。
-auto-lang-core = { path = "../../crates/auto-lang-core", features = ["code-editor"] }
+# PLAN-1320 Wave 5A: decoupled from deleted auto-lang-core; uses auto-test-cases directly.
+auto-test-cases = { path = "../../crates/auto-test-cases" }
 auto-test-case = { path = "../../crates/auto-test-case" }
 serde_json = "1"
 base64 = "0.22"

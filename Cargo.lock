@@ -377,8 +377,8 @@ dependencies = [
 name = "ace-conformance"
 version = "0.1.0"
 dependencies = [
- "auto-lang-core",
  "auto-test-case",
+ "auto-test-cases",
  "auto-tool-execution",
  "base64 0.22.1",
  "serde",
@@ -585,7 +585,7 @@ dependencies = [
  "ace-core",
  "ace-semantics-contract",
  "ace-source-query",
- "auto-lang-core",
+ "auto-stdlib-assembly",
  "auto-tool-execution",
  "serde_json",
 ]
@@ -1027,16 +1027,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "auto-ast"
-version = "0.1.0"
-dependencies = [
- "auto-lex",
- "auto-val",
- "serde",
- "tempfile",
-]
-
-[[package]]
 name = "auto-atom"
 version = "0.1.0"
 dependencies = [
@@ -1080,9 +1070,9 @@ dependencies = [
 name = "auto-diagnostics"
 version = "0.1.0"
 dependencies = [
- "auto-lex",
  "auto-val",
  "miette",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -1115,11 +1105,13 @@ dependencies = [
 name = "auto-generation-core"
 version = "0.1.0"
 dependencies = [
+ "ace-a2x-rust",
+ "auto-ace-config",
  "auto-api-contract",
  "auto-bindgen",
  "auto-host-runtime",
- "auto-lang-core",
  "auto-project-model",
+ "auto-stdlib-assembly",
  "auto-val",
  "lazy_static",
  "miette",
@@ -1176,16 +1168,18 @@ version = "0.2.0"
 dependencies = [
  "a2r-std",
  "ansi_term",
- "auto-ast",
+ "auto-ace-config",
+ "auto-api-contract",
  "auto-atom",
  "auto-bindgen",
  "auto-cache",
  "auto-diagnostics",
- "auto-lang-core",
- "auto-lex",
+ "auto-generation-core",
+ "auto-host-runtime",
  "auto-macros",
  "auto-media-core",
- "auto-parser-api",
+ "auto-s2s",
+ "auto-stdlib-assembly",
  "auto-terminal-core",
  "auto-test-case",
  "auto-test-cases",
@@ -1285,108 +1279,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "auto-lang-core"
-version = "0.1.0"
-dependencies = [
- "a2r-std",
- "ace-semantics-contract",
- "ansi_term",
- "auto-ace-session",
- "auto-api-contract",
- "auto-ast",
- "auto-atom",
- "auto-bindgen",
- "auto-cache",
- "auto-diagnostics",
- "auto-host-runtime",
- "auto-lex",
- "auto-macros",
- "auto-media-core",
- "auto-parser-api",
- "auto-s2s",
- "auto-stdlib-assembly",
- "auto-terminal-core",
- "auto-text-core",
- "auto-tool-execution",
- "auto-val",
- "auto-web-contract",
- "base64 0.22.1",
- "bincode",
- "blake3",
- "cap-fs-ext",
- "cap-std",
- "chrono",
- "colored",
- "csv",
- "dashmap",
- "dirs 6.0.0",
- "ecow",
- "fastrand",
- "flate2",
- "futures",
- "hex",
- "hmac",
- "inventory",
- "lazy_static",
- "libloading",
- "log",
- "md-5",
- "miette",
- "mime_guess",
- "normalize-path",
- "notify",
- "pyo3",
- "regex",
- "reqwest 0.12.28",
- "roxmltree 0.18.1",
- "rustix",
- "rustyline",
- "same-file",
- "semver",
- "serde",
- "serde_json",
- "sha1 0.10.7",
- "sha2",
- "shim-metadata",
- "stacker",
- "strum",
- "strum_macros",
- "syn 2.0.119",
- "sysinfo",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "toml 0.8.23",
- "trans",
- "tungstenite 0.24.0",
- "ureq",
- "url",
- "urlencoding",
- "walkdir",
- "windows-sys 0.61.2",
- "zip",
-]
-
-[[package]]
-name = "auto-lex"
-version = "0.1.0"
-dependencies = [
- "auto-val",
- "miette",
- "serde",
- "serde_json",
- "strum_macros",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "auto-macros"
 version = "0.1.0"
 dependencies = [
- "auto-lang-core",
+ "auto-ace-config",
  "auto-val",
  "inventory",
  "proc-macro2",
@@ -1407,21 +1303,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "auto-parser-api"
-version = "0.1.0"
-dependencies = [
- "auto-ast",
- "auto-diagnostics",
- "auto-lex",
- "serde",
-]
-
-[[package]]
 name = "auto-playground"
 version = "0.1.0"
 dependencies = [
+ "auto-host-runtime",
  "auto-lang-ace-host",
- "auto-lang-core",
+ "auto-s2s",
  "axum",
  "dirs 6.0.0",
  "futures",
@@ -1449,7 +1336,6 @@ dependencies = [
 name = "auto-s2s"
 version = "0.1.0"
 dependencies = [
- "auto-ast",
  "auto-diagnostics",
  "auto-val",
  "serde",
@@ -7884,13 +7770,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02d1a66277ed75f640d608235660df48c8e3c19f3b4edb6a263315626cc3c01d"
 dependencies = [
  "base64 0.22.1",
- "flate2",
  "log",
  "once_cell",
  "rustls",
  "rustls-pki-types",
- "serde",
- "serde_json",
  "url",
  "webpki-roots 0.26.11",
 ]

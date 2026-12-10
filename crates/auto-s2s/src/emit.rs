@@ -12,7 +12,7 @@
 //! 无分号。发射器**不写尾随换行**（由语句层统一补）——保证 if/else 链
 //! 与块表达式拼接无杂散大括号。
 
-use auto_ast::ast::{
+use crate::ast::{
     Arg, Body, Call, Code, Expr, Fn, For, If, Iter, Stmt, Store, StoreKind, Try, Use, UseKind,
 };
 use auto_diagnostics::error::{AutoError, AutoResult};
@@ -222,8 +222,8 @@ fn op_symbol(op: &auto_val::Op) -> AutoResult<&'static str> {
 
 /// Type 的源形（Display 是 S-expr 调试形态）。脚本子集覆盖面；
 /// 未覆盖变体响亮报错。
-fn type_source(ty: &auto_ast::ast::Type) -> AutoResult<String> {
-    use auto_ast::ast::Type;
+fn type_source(ty: &crate::ast::Type) -> AutoResult<String> {
+    use crate::ast::Type;
     Ok(match ty {
         Type::Byte => "byte".into(),
         Type::Int => "int".into(),
@@ -259,8 +259,8 @@ fn type_source(ty: &auto_ast::ast::Type) -> AutoResult<String> {
 
 /// 类型是否可安全省略（Unit/Unknown=无标注；Store 的推断型省略后
 /// 再解析由推断回填，fn 签名不省略）。
-fn type_omittable(ty: &auto_ast::ast::Type) -> bool {
-    matches!(ty, auto_ast::ast::Type::Void | auto_ast::ast::Type::Unknown)
+fn type_omittable(ty: &crate::ast::Type) -> bool {
+    matches!(ty, crate::ast::Type::Void | crate::ast::Type::Unknown)
 }
 
 /// 块体：` {\n ...stmts... \n indent}`——不写尾随换行。
@@ -303,7 +303,7 @@ fn emit_stmt(stmt: &Stmt, depth: usize, out: &mut String) -> AutoResult<()> {
             // 包装发射——裸 `{` 语句在尾位命中 convert_last_block/UI 单元
             // 构造歧义、前驱 `)`+单换行+`{` 命中 E0007；恒真 If 三者皆免疫
             // 且再解析幂等（If(true) 再发射同形）。单表达式块维持原样。
-            if let auto_ast::ast::Expr::Block(b) = e {
+            if let crate::ast::Expr::Block(b) = e {
                 if b.stmts.len() > 1 {
                     indent(depth, out);
                     out.push_str("if true");
@@ -354,22 +354,7 @@ fn emit_stmt(stmt: &Stmt, depth: usize, out: &mut String) -> AutoResult<()> {
 
 fn stmt_kind(s: &Stmt) -> &'static str {
     match s {
-        Stmt::Is(_) => "Is",
-        Stmt::EnumDecl(_) => "EnumDecl",
-        Stmt::TypeDecl(_) => "TypeDecl",
-        Stmt::Union(_) => "Union",
-        Stmt::Tag(_) => "Tag",
-        Stmt::SpecDecl(_) => "SpecDecl",
-        Stmt::Node(_) => "Node",
-        Stmt::Dep(_) => "Dep",
-        Stmt::OnEvents(_) => "OnEvents",
         Stmt::Alias(_) => "Alias",
-        Stmt::TypeAlias(_) => "TypeAlias",
-        Stmt::Reply(_) => "Reply",
-        Stmt::Ext(_) => "Ext",
-        Stmt::SceneDecl(_) => "SceneDecl",
-        Stmt::TaskDef(_) => "TaskDef",
-        Stmt::HashIf(_) => "HashIf",
         _ => "Stmt",
     }
 }
@@ -486,7 +471,7 @@ fn emit_for(f: &For, depth: usize, out: &mut String) -> AutoResult<()> {
             out.push_str(it.as_str());
             out.push_str(" in ");
         }
-        auto_ast::ast::Iter::Destructured(k, v) => {
+        crate::ast::Iter::Destructured(k, v) => {
             out.push_str("for ");
             out.push_str(k.as_str());
             out.push_str(", ");
@@ -608,10 +593,10 @@ fn emit_expr(e: &Expr, depth: usize, out: &mut String) -> AutoResult<()> {
                 }
                 // Key 三形态（NamedKey 裸名/IntKey/BoolKey/StrKey 带引号）
                 match &p.key {
-                    auto_ast::ast::Key::NamedKey(n) => out.push_str(n.as_str()),
-                    auto_ast::ast::Key::IntKey(v) => out.push_str(&v.to_string()),
-                    auto_ast::ast::Key::BoolKey(b) => out.push_str(if *b { "true" } else { "false" }),
-                    auto_ast::ast::Key::StrKey(s) => {
+                    crate::ast::Key::NamedKey(n) => out.push_str(n.as_str()),
+                    crate::ast::Key::IntKey(v) => out.push_str(&v.to_string()),
+                    crate::ast::Key::BoolKey(b) => out.push_str(if *b { "true" } else { "false" }),
+                    crate::ast::Key::StrKey(s) => {
                         out.push('"');
                         out.push_str(s.as_str());
                         out.push('"');
@@ -702,6 +687,7 @@ fn emit_expr(e: &Expr, depth: usize, out: &mut String) -> AutoResult<()> {
             out.push_str(" =>");
             emit_expr(&c.body, depth, out)?;
         }
+        #[allow(unreachable_patterns)]
         _ => return Err(unsupported("expr")),
     }
     Ok(())

@@ -5,9 +5,11 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
+ace-a2x-rust = { path = "../a2x-rust" }
+auto-ace-config = { path = "../auto-ace-config" }
 auto-api-contract = { path = "../auto-api-contract" }
 auto-host-runtime = { path = "../auto-host-runtime" }
-auto-lang-core = { path = "../auto-lang-core" }
+auto-stdlib-assembly = { path = "../auto-stdlib-assembly" }
 auto-bindgen = { path = "../auto-bindgen" }
 auto-project-model = { path = "../auto-project-model" }
 auto-val = { path = "../auto-val" }

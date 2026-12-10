@@ -164,7 +164,7 @@ fn validate_language_candidate(
         && (requirements == WorkspaceRequirements::Service
             || crate::source_owner::valid_source_crate(candidate, "auto-lang"))
         && crates.is_some_and(|dir| {
-            ["auto-lang-core", "a2r-std", "auto-media-core"]
+            ["auto-host-runtime", "a2r-std", "auto-media-core"]
                 .iter()
                 .all(|name| crate::source_owner::valid_source_crate(&dir.join(name), name))
         });
@@ -186,7 +186,7 @@ fn validate_language_candidate(
             // The facade has optional renderer path dependencies. Cargo resolves
             // them even when disabled, but a service never selects that facade.
             // Validate every actually selected language/media path instead.
-            for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+            for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
                 if name == "auto-lang" && requirements == WorkspaceRequirements::Service {
                     continue;
                 }
@@ -326,7 +326,7 @@ pub fn locate_language_producer(
             || requirements == WorkspaceRequirements::Service
                 && path
                     .parent()
-                    .is_some_and(|crates| crates.join("auto-lang-core/Cargo.toml").is_file())
+                    .is_some_and(|crates| crates.join("auto-host-runtime/Cargo.toml").is_file())
     }) {
         return Ok(ProducerSelection {
             lang_crate: candidate,
@@ -605,7 +605,6 @@ pub fn try_ensure_workspace_for(
     } else {
         String::new()
     };
-    let auto_lang_core_rel = auto_lang_rel.replace("crates/auto-lang", "crates/auto-lang-core");
     let auto_host_runtime_rel =
         auto_lang_rel.replace("crates/auto-lang", "crates/auto-host-runtime");
     // Mixed workspaces: the web implementation crate is resolved through the
@@ -654,10 +653,9 @@ a2r-std = {{ path = "{a2r_std_rel}" }}
 # PLAN-811：媒体基础（图像资产管线/媒体文件服务）——生成后端的
 # `auto_media_core::` 公开入口调用需此 dep。
 auto-media-core = {{ path = "{auto_media_core_rel}" }}
-# PLAN-814 T-05 canonical 双直依赖（import_policy.rs）——rust 生成组件的
-# `auto_ui_runtime::ui`/`auto_lang_core`/`auto_host_runtime` import 需成员直依赖。
+# PLAN-814 T-05 / PLAN-1320 canonical direct dependency（import_policy.rs）——rust 生成组件的
+# `auto_ui_runtime::ui`/`auto_host_runtime` import 需成员直依赖。
 {ui_dependencies}{web_dependency}auto-host-runtime = {{ path = "{auto_host_runtime_rel}" }}
-auto-lang-core = {{ path = "{auto_lang_core_rel}" }}
 serde_json = "1"
 ureq = {{ version = "2", features = ["json"] }}
 tokio = {{ version = "1", features = ["rt"] }}
@@ -775,7 +773,7 @@ mod plan842_tests {
         let ui = tmp.path().join("auto-ui");
         fs::create_dir_all(&lang).unwrap();
         fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
             let package = lang.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(
@@ -788,7 +786,7 @@ mod plan842_tests {
         let broken_workspace = tmp.path().join("bad-lang-workspace");
         fs::create_dir_all(&broken_workspace).unwrap();
         fs::write(broken_workspace.join("Cargo.toml"), "[workspace").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
             let source = lang.join("crates").join(name);
             let target = broken_workspace.join("crates").join(name);
             fs::create_dir_all(target.join("src")).unwrap();
@@ -798,7 +796,7 @@ mod plan842_tests {
         let missing_transitive = tmp.path().join("bad-lang-transitive");
         fs::create_dir_all(&missing_transitive).unwrap();
         fs::write(missing_transitive.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
             let source = lang.join("crates").join(name);
             let target = missing_transitive.join("crates").join(name);
             fs::create_dir_all(target.join("src")).unwrap();
@@ -959,7 +957,7 @@ mod plan842_tests {
         ] {
             fs::create_dir_all(&root).unwrap();
             fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
-            for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+            for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
                 let package = root.join("crates").join(name);
                 fs::create_dir_all(package.join("src")).unwrap();
                 fs::write(
@@ -1016,7 +1014,7 @@ mod plan842_tests {
         let ws = project.join("workspace");
         fs::create_dir_all(&lang).unwrap();
         fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
             let package = lang.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(
@@ -1152,7 +1150,7 @@ mod plan842_tests {
         let lang = tmp.path().join("auto-lang");
         fs::create_dir_all(&lang).unwrap();
         fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
             let package = lang.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(

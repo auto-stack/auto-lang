@@ -12,7 +12,7 @@
 //! - A3 裸名调用 py 可调用值——依赖 use.py 直接调用通道 + py_call0 显式
 //!   形态；流型自动改写归 T13 静态 py 分析的窥孔批。
 
-use auto_ast::ast::{Arg, Args, Call, Code, Expr, Stmt, Type, UseKind};
+use crate::ast::{Arg, Args, Call, Code, Expr, Stmt, Type, UseKind};
 use auto_diagnostics::error::AutoResult;
 use crate::py_known::{expr_is_py, PyKnowledge};
 
@@ -465,7 +465,7 @@ fn truthy_body(stmts: &mut [Stmt], k: &PyKnowledge, fname: &str, changed: &mut b
                 }
             }
             Stmt::For(f) => {
-                if matches!(f.iter, auto_ast::ast::Iter::Cond) {
+                if matches!(f.iter, crate::ast::Iter::Cond) {
                     wrap_truthy(&mut f.range, k, fname, changed);
                 }
                 truthy_body(&mut f.body.stmts, k, fname, changed);

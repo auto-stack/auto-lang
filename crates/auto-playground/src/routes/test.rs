@@ -2,7 +2,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-use auto_lang_core::{
+use auto_host_runtime::{
     run_ace_project_tests, AceEngineChoice, AceModuleSpec, AceTestRunOutcome, AceTestRunRequest,
 };
 
@@ -109,7 +109,7 @@ pub async fn test_handler(Json(req): Json<TestRequest>) -> Result<Json<TestRespo
 }
 
 fn map_ace_test_report(
-    report: auto_lang_core::AceTestRunReport,
+    report: auto_host_runtime::AceTestRunReport,
     elapsed_ms: u128,
 ) -> Result<TestResponse, AppError> {
     match &report.outcome {

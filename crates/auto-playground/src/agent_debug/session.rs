@@ -1,4 +1,4 @@
-use auto_lang_core::{
+use auto_host_runtime::{
     check_ace_project, start_ace_debug, AceCheckOutcome, AceCheckRequest, AceDebugRequest,
     AceEngineChoice, AceModuleSpec,
 };
@@ -100,7 +100,7 @@ impl AgentDebugSession {
 
                 let Some(ace_cmd) = cmd.to_ace() else {
                     session.cancel();
-                    let snap = session.resume(auto_lang_core::AceDebugCommand::Continue);
+                    let snap = session.resume(auto_host_runtime::AceDebugCommand::Continue);
                     let _ = state_tx.send(snapshot_to_agent_state(&source, &snap, &source_lines));
                     break;
                 };

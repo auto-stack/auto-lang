@@ -13,7 +13,6 @@ quote = "1.0"
 syn = { version = "2.0", features = ["full"] }
 
 [dev-dependencies]
-# PLAN-814 R3-03：dev 面改依纯 SDK——消除指向旧巨包的 manifest 链
-# （无 UI checkout 的源码消费需要 auto-macros 可独立解析）。
-auto-lang-core = { path = "../auto-lang-core" }
+# PLAN-1320 Wave 1B：dev 面改依 auto-ace-config（zero legacy auto-lang-core）。
+auto-ace-config = { path = "../auto-ace-config" }
 auto-val = { path = "../auto-val" }

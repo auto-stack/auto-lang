@@ -10,7 +10,7 @@
 //! 单遍）→ `emit::emit_code` 发射正常模式源。W1 的 token 粒度帧退役
 //! （无法表达 E2 语句展开与表达式重排）。
 
-use auto_ast::ast::Code;
+use crate::ast::Code;
 use auto_diagnostics::error::AutoResult;
 use crate::emit::EmitDialect;
 use crate::SourceMapEntry;
@@ -214,7 +214,7 @@ fn main() {
             transform: |code: &mut Code| {
                 let mut hit = false;
                 for stmt in code.stmts.iter_mut() {
-                    if let auto_ast::ast::Stmt::Fn(f) = stmt {
+                    if let crate::ast::Stmt::Fn(f) = stmt {
                         rename_calls(&mut f.body.stmts, &mut hit);
                     }
                 }
@@ -231,8 +231,8 @@ fn main() {
         assert!(crate::script_parser::parse_code(&out).is_ok());
     }
 
-    fn rename_in_expr(e: &mut auto_ast::ast::Expr, hit: &mut bool) {
-        use auto_ast::ast::{Arg, Expr};
+    fn rename_in_expr(e: &mut crate::ast::Expr, hit: &mut bool) {
+        use crate::ast::{Arg, Expr};
         match e {
             Expr::Call(c) => {
                 if let Expr::Ident(n) = c.name.as_ref() {
@@ -256,8 +256,8 @@ fn main() {
         }
     }
 
-    fn rename_calls(stmts: &mut [auto_ast::ast::Stmt], hit: &mut bool) {
-        use auto_ast::ast::Stmt;
+    fn rename_calls(stmts: &mut [crate::ast::Stmt], hit: &mut bool) {
+        use crate::ast::Stmt;
         for stmt in stmts.iter_mut() {
             match stmt {
                 Stmt::Expr(e) => rename_in_expr(e, hit),

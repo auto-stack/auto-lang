@@ -1,4 +1,4 @@
-use auto_lang_core::AceDebugSnapshot;
+use auto_host_runtime::AceDebugSnapshot;
 
 use crate::debugger::controller::{snapshot_to_debug_state, DebugStatus};
 
@@ -13,12 +13,12 @@ pub enum AgentDebugCommand {
 }
 
 impl AgentDebugCommand {
-    pub fn to_ace(&self) -> Option<auto_lang_core::AceDebugCommand> {
+    pub fn to_ace(&self) -> Option<auto_host_runtime::AceDebugCommand> {
         match self {
-            AgentDebugCommand::Continue => Some(auto_lang_core::AceDebugCommand::Continue),
-            AgentDebugCommand::Step => Some(auto_lang_core::AceDebugCommand::Step),
-            AgentDebugCommand::StepOver => Some(auto_lang_core::AceDebugCommand::StepOver),
-            AgentDebugCommand::StepOut => Some(auto_lang_core::AceDebugCommand::StepOut),
+            AgentDebugCommand::Continue => Some(auto_host_runtime::AceDebugCommand::Continue),
+            AgentDebugCommand::Step => Some(auto_host_runtime::AceDebugCommand::Step),
+            AgentDebugCommand::StepOver => Some(auto_host_runtime::AceDebugCommand::StepOver),
+            AgentDebugCommand::StepOut => Some(auto_host_runtime::AceDebugCommand::StepOut),
             AgentDebugCommand::Stop => None,
         }
     }

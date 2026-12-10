@@ -7,7 +7,7 @@
 //! 的代价=改写走 py 桥（运行期响亮错），错报"未知"的代价=糖保留
 //! （静态语义不变），两者都安全。
 
-use auto_ast::ast::{Code, Expr, Stmt, UseKind};
+use crate::ast::{Code, Expr, Stmt, UseKind};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default, Debug)]

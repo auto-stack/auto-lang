@@ -33,6 +33,7 @@ pub mod provider;
 pub mod rt;
 pub mod rt_sys_ext;
 pub mod target;
+pub mod web_lib;
 
 pub use artifacts::{
     append_scheduler_runtime, assemble_file_set, runtime_source, scheduler_runtime_source, FileSet,

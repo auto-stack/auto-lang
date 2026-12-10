@@ -1,7 +1,7 @@
 //! Locate dependency declaration lines in code, without interpreting inert text.
 //! Returned slices retain the original spelling (including quoted dep properties).
 //! This is preprocessing only; Parser remains responsible for syntax validation.
-pub(crate) fn code_lines(source: &str) -> Vec<&str> {
+pub fn code_lines(source: &str) -> Vec<&str> {
     #[derive(Clone, Copy)]
     enum State {
         Code,

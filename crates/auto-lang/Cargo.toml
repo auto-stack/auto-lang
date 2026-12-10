@@ -32,22 +32,21 @@ default = []
 # Plan 565 P0: feature-gated counting global allocator (memory attribution).
 # Zero cost when off — the System allocator stays in place; when on, lib.rs
 # installs CountingAlloc as #[global_allocator] (lock-free AtomicU64 stats).
-mem-profile = ["auto-lang-core/mem-profile"]
+mem-profile = []
 # Plan 289: Examples are opt-in to avoid 23 linker processes consuming ~46GB memory
 build-examples = []
 # Plan 081: AutoVM is now the default execution engine (no feature flag required)
 # AutoVM is always enabled. Use AUTO_EXECUTION_ENGINE=evaluator to select
 # the TreeWalker evaluator for debugging or comparison.
 # Plan 152: SSE parsing + advanced streaming support (futures now unconditional per Plan 341)
-streaming-http = ["tokio-util", "auto-lang-core/streaming-http"]
+streaming-http = ["tokio-util"]
 
-# Plan 413: code editor（PLAN-900 后单 owner——SDK a2r diff 双轨门
-# auto-lang-core/code-editor；runtime editor 注册表/provider 臂归
-# auto-ui-runtime/code-editor，本 crate 只保留 SDK 转发）。
-code-editor = ["auto-lang-core/code-editor"]
+# Plan 413: code editor (PLAN-1320: legacy auto-lang-core removed; runtime editor
+# registry lives in auto-ui-runtime/code-editor).
+code-editor = []
 
 # Plan 214: Python FFI (embed CPython via PyO3)
-python = ["pyo3", "auto-lang-core/python"]
+python = ["pyo3"]
 
 # PLAN-900：UI feature 族（ui/ui-iced/ui-interpreter/ui-headless/
 # image-pipeline/highlight-treesitter/ui-clipboard/ui-dialog/
@@ -59,45 +58,25 @@ python = ["pyo3", "auto-lang-core/python"]
 # test-native-dock/mpv-*）整体迁 auto-ui 仓——真身在 auto-ui-runtime。
 
 [dependencies]
-# PLAN-906: 语言 facade 零 auto-web 依赖（Web 实现再导出面退役；服务消费者直连 auto-web）。
-# PLAN-814: SDK/UI 包组拆分——旧 auto-lang 转为上层兼容/默认组合层，依赖
-# 三个新包（机制切片：use_scanner 已迁 auto-lang-core，旧路径经 lib.rs
-# 再导出保类型身份；UI compiler/runtime 迁移面见 T-03/T-04）。
-auto-lang-core = { path = "../auto-lang-core" }
-# Plan 673 T-03：read_text_range 分块读 VM/a2r-std 双轨逐字节对拍
-# （P670-D1 纪律：两侧 serde 形状一致，测试断言 byte-identical）。
-# PLAN-681：升为正式依赖——迷你库 a2r_std::fs 的 tree/basename re-export
-# 宿主在独立 a2r-std crate（生成物两种拼写单一实现源；对拍测试钉形状）。
+# PLAN-1320 Wave 5A: thin facade converged onto neutral + ACE crates (zero legacy crates).
+auto-host-runtime = { path = "../auto-host-runtime" }
+auto-ace-config = { path = "../auto-ace-config" }
+auto-stdlib-assembly = { path = "../auto-stdlib-assembly" }
+auto-api-contract = { path = "../auto-api-contract" }
+auto-s2s = { path = "../auto-s2s" }
+auto-generation-core = { path = "../auto-generation-core" }
 a2r-std = { path = "../a2r-std" }
 auto-val = { path = "../auto-val", features = ["serde"] }
 auto-atom = { path = "../auto-atom" }
-# PLAN-789: 词法基础单一来源（Token/Lexer）；token/lexer 模块为薄 re-export。
-auto-lex = { path = "../auto-lex" }
-# PLAN-793: 诊断基础单一来源（AutoError 聚合 + 各族诊断 + source attach/
-# 格式化）；error 模块为薄 re-export 门面，error→ast 边已切断。
 auto-diagnostics = { path = "../auto-diagnostics" }
-# PLAN-799: AST model single source (Code/Stmt/Expr/Type/UI-compat nodes +
-# ToNode/ToAtom/AtomWriter); the ast module is a thin re-export facade.
-auto-ast = { path = "../auto-ast" }
-# PLAN-801: 方言端口 API 单一来源（轻 CompilerSession/Scenario +
-# ExternalDialect + 对象安全 ParseContext）；session/DialectPriority 为薄
-# re-export 门面，ParserBridge 实现端口并经 adapter 进同一三段派发表。
-auto-parser-api = { path = "../auto-parser-api" }
 auto-cache = { path = "../auto-cache" }
 # Plan 430 C2: dep 管线进程内调用 shim 包生成器 + manifest 结构
 shim-metadata = { path = "../shim-metadata" }
-# Plan 768: TestCase protocol core (adapters live here; dependency direction
-# auto-lang -> auto-test-case only). Gated behind the empty `test-cases`
-# feature so no-default/GUI-free builds can opt in.
-# PLAN-901：TestCase 协议核心转常驻依赖（原 optional + test-cases feature
-# 门拍平；auto-case/ace-certify/test-case-pilot 三 bin 默认即真实形态）。
 auto-test-case = { path = "../auto-test-case" }
 auto-test-cases = { path = "../auto-test-cases" }
 # Plan 216: C FFI Bindgen manifest types
 auto-bindgen = { path = "../auto-bindgen" }
-# PLAN-808: terminal host-domain core — owned cells/geometry contract, runtime
-# autoterm_core.dll service and the 34-method TerminalHostProvider port. The
-# crate has no auto-lang/UI/auto-man/auto-term Cargo edge.
+# PLAN-808: terminal host-domain core
 auto-terminal-core = { path = "../auto-terminal-core" }
 rustyline = { workspace = true, features = ["with-file-history"] }
 strum = { workspace = true }

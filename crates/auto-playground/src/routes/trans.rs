@@ -2,7 +2,7 @@ use crate::ace_runner::collect_project_example_modules;
 use crate::ace_runtime::ensure_ace_host;
 use crate::error::AppError;
 use crate::project::{project_examples_dir, ProjectFile};
-use auto_lang_core::s2s::SourceMapEntry;
+use auto_s2s::SourceMapEntry;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

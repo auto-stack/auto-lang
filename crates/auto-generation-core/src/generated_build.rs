@@ -1963,7 +1963,7 @@ mod plan910_tests {
         let root = tmp().join("auto-lang");
         fs::create_dir_all(root.join("crates")).unwrap();
         fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
             let package = root.join("crates").join(name);
             fs::create_dir_all(package.join("src")).unwrap();
             fs::write(

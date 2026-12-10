@@ -2,7 +2,7 @@ use axum::extract::ws::{Message, WebSocket};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use auto_lang_core::{
+use auto_host_runtime::{
     check_ace_project, start_ace_debug, AceCheckOutcome, AceCheckRequest, AceDebugRequest,
     AceEngineChoice, AceModuleSpec,
 };
@@ -11,7 +11,7 @@ use super::controller::{resolve_ace_breakpoints, snapshot_to_debug_state, DebugC
 use crate::ace_runner::default_language_project_capabilities;
 use crate::ace_runtime::ensure_ace_host;
 
-/// Run a debug session over WebSocket backed by `auto_lang_core::start_ace_debug`.
+/// Run a debug session over WebSocket backed by `auto_host_runtime::start_ace_debug`.
 pub async fn run_debug_session(mut ws: WebSocket) {
     let source = match wait_for_source(&mut ws).await {
         Some(s) => s,
@@ -97,7 +97,7 @@ fn run_debug_thread(rt: &tokio::runtime::Runtime, mut ws: WebSocket, source: &st
 
         let Some(ace_cmd) = cmd.to_ace() else {
             session.cancel();
-            let final_snap = session.resume(auto_lang_core::AceDebugCommand::Continue);
+            let final_snap = session.resume(auto_host_runtime::AceDebugCommand::Continue);
             let _ = state_tx.blocking_send(snapshot_to_debug_state(source, &final_snap));
             break;
         };

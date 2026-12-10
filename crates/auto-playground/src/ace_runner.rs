@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use auto_lang_core::{
+use auto_host_runtime::{
     run_ace, run_ace_project, run_ace_text, AceEngineChoice, AceModuleSpec, AceOutcome,
     AceProjectOutcome, AceProjectReport, AceProjectRequest, AceRequest, AceRunReport, AceValue,
     PACKAGES_CAPABILITY,

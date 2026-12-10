@@ -1017,3 +1017,50 @@ pub(crate) fn eval_config_surface(code: &str, args: &Obj) -> AutoResult<ValNode>
     apply_items(&items, &mut root, &mut env, &injected);
     Ok(root)
 }
+
+fn eval_atom_items(items: &[Item], top_bindings: &mut Obj, last: &mut Value) {
+    for item in items {
+        match item {
+            Item::Pair(k, v) => {
+                top_bindings.set(k.as_str(), v.clone());
+                *last = Value::Nil;
+            }
+            Item::Binding(_, _) => {
+                *last = Value::Nil;
+            }
+            Item::Kid(node) => {
+                *last = Value::node(node.clone());
+            }
+            Item::AnonBlock(inner) => eval_atom_items(inner, top_bindings, last),
+            Item::Val(v) => {
+                *last = v.clone();
+            }
+        }
+    }
+}
+
+pub(crate) fn eval_atom_surface(code: &str) -> auto_atom::AtomResult<auto_atom::Atom> {
+    let mut env: HashMap<String, Value> = HashMap::new();
+    env.insert("on".to_string(), Value::Bool(true));
+    env.insert("off".to_string(), Value::Bool(false));
+    let injected = HashSet::new();
+    let mut parser = SurfaceParser::new(code)
+        .map_err(|e| auto_atom::AtomError::ConversionFailed(e.to_string()))?;
+    let items = parser
+        .parse_top_items(&mut env, &injected)
+        .map_err(|e| auto_atom::AtomError::ConversionFailed(e.to_string()))?;
+    let mut top_bindings = Obj::new();
+    let mut last = Value::Nil;
+    eval_atom_items(&items, &mut top_bindings, &mut last);
+    if matches!(last, Value::Nil) {
+        if top_bindings.is_empty() {
+            return Ok(auto_atom::Atom::Empty);
+        }
+        return Ok(auto_atom::Atom::Obj(top_bindings));
+    }
+    match last {
+        Value::Array(a) => Ok(auto_atom::Atom::Array(a)),
+        Value::Obj(o) => Ok(auto_atom::Atom::Obj(*o)),
+        other => auto_atom::Atom::new(other),
+    }
+}

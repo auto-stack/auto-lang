@@ -202,8 +202,11 @@ fn to_camel_case(name: &str) -> String {
 /// Element type of a stream return (`~Stream<Note>` -> `Note`); `None` when
 /// the return type is not a stream.
 fn stream_element_type(return_type: &str) -> Option<&str> {
-    // The extractor records `~Stream<Note>` as `Stream<Note>`; accept both.
-    let t = return_type.trim().trim_start_matches('~');
+    // The extractor records `~Stream<Note>` as `Future<Stream<Note>>` or `Stream<Note>`; accept all.
+    let mut t = return_type.trim().trim_start_matches('~');
+    if let Some(inner) = t.strip_prefix("Future<").and_then(|s| s.strip_suffix('>')) {
+        t = inner.trim();
+    }
     for prefix in ["Stream<", "Iter<"] {
         if let Some(inner) = t.strip_prefix(prefix) {
             return Some(inner.strip_suffix('>').unwrap_or(inner).trim());

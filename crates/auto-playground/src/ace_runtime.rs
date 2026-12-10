@@ -9,7 +9,7 @@
 //! 宿主进程级安装一次（`OnceLock`）：guard 常驻进程生命周期，测试进程与
 //! 产品进程同一路径，重复调用不重复安装。
 
-use auto_lang_core::{ace_session_op, AceSessionOp, AceSessionOutcome, AceSessionReport};
+use auto_host_runtime::{ace_session_op, AceSessionOp, AceSessionOutcome, AceSessionReport};
 
 /// Install (or confirm) the synchronous ACE executor & project executor for
 /// single-file runs, project runs, tests, and debug sessions (idempotent).
@@ -32,7 +32,7 @@ pub fn ensure_session_host() -> bool {
     static SESSION_HOST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SESSION_HOST.get_or_init(|| {
         match auto_lang_ace_host::session_bridge::install_session_host(
-            auto_lang_core::AceSessionLimits::default(),
+            auto_host_runtime::AceSessionLimits::default(),
         ) {
             Ok(guard) => {
                 // 进程生命周期持有：guard 一旦 drop 会关闭所有会话（会话
@@ -63,7 +63,7 @@ impl AceNotebookSession {
         if !ensure_session_host() {
             return AceNotebookSession { id: None };
         }
-        let report = auto_lang_core::ace_session_create(None, None);
+        let report = auto_host_runtime::ace_session_create(None, None);
         match report.outcome {
             AceSessionOutcome::Ok => AceNotebookSession { id: report.session },
             _ => AceNotebookSession { id: None },
@@ -118,7 +118,7 @@ fn unavailable(message: &str) -> AceSessionReport {
             message: message.to_string(),
         },
         revision: 0,
-        value: auto_lang_core::AceSessionValue::None,
+        value: auto_host_runtime::AceSessionValue::None,
         eval_id: None,
         vars: Vec::new(),
         snapshot: None,

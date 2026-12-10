@@ -278,6 +278,15 @@ pub fn parse_package_source_aggregates_ct(
     super::cst::parse_packages_front_aggregates_ct(src, budget)
 }
 
+/// Parse an ordinary Auto package module (`PackagesFace::Auto`) for ACE consumers
+/// (e.g., `ace-a2x-rust::web_lib` backend library emission).
+pub fn parse_package_source_auto(
+    src: &str,
+    budget: FrontBudget,
+) -> Result<PackageSyntax, Vec<Diagnostic>> {
+    super::cst::parse_packages_front_auto(src, budget)
+}
+
 fn require_packages_capabilities(capabilities: &[String]) -> Result<(), Vec<Diagnostic>> {
     let reason = if !capabilities.iter().any(|c| c == PACKAGES_CAPABILITY) {
         Some("package modules require explicit ac.source.modules.packages/v1")

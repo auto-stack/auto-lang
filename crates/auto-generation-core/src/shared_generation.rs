@@ -58,8 +58,34 @@ pub fn try_full_parse(api_content: &str) -> Option<ApiModule> {
     }
 }
 
+fn verify_web_stdlib_refs(
+    refs: &[ace_a2x_rust::web_lib::WebStdlibRef],
+) -> Result<Vec<auto_stdlib_assembly::reference::ReferenceProof>, String> {
+    let mut proofs = Vec::new();
+    for r in refs {
+        let res = if r.is_import {
+            auto_stdlib_assembly::host::verify_rust_import(
+                &r.module,
+                &r.symbol,
+                auto_stdlib_assembly::host::RustRuntime::Embedded,
+            )
+        } else {
+            auto_stdlib_assembly::host::verify_rust_reference(
+                &r.module,
+                &r.symbol,
+                &r.emitted,
+                auto_stdlib_assembly::host::RustRuntime::Embedded,
+            )
+        };
+        if let Some(proof) = res.map_err(|e| e.to_string())? {
+            proofs.push(proof);
+        }
+    }
+    Ok(proofs)
+}
+
 /// Transpile a raw captured handler body string into indented Rust lines and
-/// collect embedded stdlib reference proofs (PLAN-1319).
+/// collect embedded stdlib reference proofs (PLAN-1320 ACE cutover).
 pub fn transpile_handler_body_source_with_proofs(
     body_source: &str,
     endpoint: &ApiEndpoint,
@@ -67,75 +93,37 @@ pub fn transpile_handler_body_source_with_proofs(
 ) -> Result<
     (
         Vec<String>,
-        Vec<auto_lang_core::stdlib_assembly::reference::ReferenceProof>,
+        Vec<auto_stdlib_assembly::reference::ReferenceProof>,
     ),
     String,
 > {
-    use auto_lang_core::ast::{Stmt, Type};
-    use auto_val::AutoStr;
-
-    let mut synthetic = String::new();
-    for api_type in &api_module.types {
-        synthetic.push_str("type ");
-        synthetic.push_str(&api_type.name);
-        synthetic.push_str(" {\n");
-        for f in &api_type.fields {
-            synthetic.push_str(&format!("    {} {}\n", f.name, f.ty));
-        }
-        synthetic.push_str("}\n");
-    }
-    let sig_params: Vec<String> = endpoint
-        .params
-        .iter()
-        .map(|p| format!("{} {}", p.name, p.ty))
-        .collect();
-    synthetic.push_str(&format!(
-        "fn __handler({}) {{\n{}\n}}",
-        sig_params.join(", "),
-        body_source
-    ));
-    let mut parser = auto_lang_core::Parser::from(&synthetic);
-    parser.skip_check = true;
-    let code = parser.parse().map_err(|e| e.to_string())?;
-    let body = code
-        .stmts
-        .into_iter()
-        .find_map(|s| match s {
-            Stmt::Fn(f) => Some(f.body),
-            _ => None,
-        })
-        .ok_or_else(|| "failed to extract synthetic handler body".to_string())?;
-
-    let mut trans = crate::rust_backend::RustTrans::new(AutoStr::from("api_handler"));
-    trans.assembly_runtime = auto_lang_core::stdlib_assembly::host::RustRuntime::Embedded;
-    if endpoint.return_type.contains("Future<") {
-        trans.set_async_ctx(true);
-    }
-    for api_type in &api_module.types {
-        let fields: Vec<(&str, Type)> = api_type
-            .fields
+    let opts = ace_a2x_rust::web_lib::WebLibOptions {
+        module_name: "api_handler".to_string(),
+        source_dir: None,
+        async_ctx: endpoint.return_type.contains("Future<")
+            || endpoint.return_type.starts_with('~'),
+        known_types: api_module
+            .types
             .iter()
-            .map(|f| (f.name.as_str(), Type::StrOwned))
-            .collect();
-        trans.register_type(&api_type.name, fields);
-    }
-    let params: Vec<(AutoStr, Type)> = endpoint
-        .params
-        .iter()
-        .map(|p| {
-            let ty = match p.ty.as_str() {
-                "int" | "uint" | "u64" | "i64" => Type::Int,
-                "bool" => Type::Bool,
-                "float" => Type::Float,
-                _ => Type::StrOwned,
-            };
-            (AutoStr::from(p.name.as_str()), ty)
-        })
-        .collect();
-    let lines = trans
-        .transpile_body_stmts(&body, &params)
-        .map_err(|e| e.to_string())?;
-    Ok((lines, trans.assembly_references))
+            .map(|t| {
+                (
+                    t.name.clone(),
+                    t.fields
+                        .iter()
+                        .map(|f| (f.name.clone(), f.ty.clone()))
+                        .collect(),
+                )
+            })
+            .collect(),
+        known_params: endpoint
+            .params
+            .iter()
+            .map(|p| (p.name.clone(), p.ty.clone()))
+            .collect(),
+    };
+    let (lines, refs) = ace_a2x_rust::web_lib::emit_handler_body(body_source, &opts)?;
+    let proofs = verify_web_stdlib_refs(&refs)?;
+    Ok((lines, proofs))
 }
 
 /// Generate Rust server code (Axum-based)
@@ -165,34 +153,26 @@ pub fn transpile_back_module_to_rs_with_proofs(
     source_dir: Option<std::path::PathBuf>,
 ) -> AutoResult<(
     String,
-    Vec<auto_lang_core::stdlib_assembly::reference::ReferenceProof>,
+    Vec<auto_stdlib_assembly::reference::ReferenceProof>,
 )> {
-    use auto_val::AutoStr;
-    // Plan 399 §7: parse + transpile on a 16MB stack. db.at with deep nesting
-    // (for + if/else + multi-field struct literals) overflows Windows's 1MB
-    // main-thread stack (parser frames are large; cf. run_autovm lib.rs:341).
-    // This mirrors the repo's established pattern. UTF-8-safety fixes in
-    // strip_collection_new (post_process) handle the second §7 bug separately.
-    // Error is converted to String inside the thread (AutoError is !Send).
+    // Plan 399 §7: run parse + emit on a 16MB stack so deep companion modules
+    // do not overflow Windows's 1MB main-thread stack.
     let content = content.to_string();
     let module = module_name.to_string();
     let handle = std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
-        .spawn(move || -> Result<(String, Vec<auto_lang_core::stdlib_assembly::reference::ReferenceProof>), String> {
-            let (mut sink, references) = crate::rust_backend::transpile_rust_full_with_options(
-                AutoStr::from(module.as_str()),
-                &content,
-                None,
-                source_dir.clone(),
-                Some(auto_lang_core::stdlib_assembly::host::RustRuntime::Embedded),
-                true,
-            )
-            .map_err(|e| format!("Failed to transpile {}.at: {}", module, e))?;
-            let rust_code = String::from_utf8(sink.done().map_err(|e| e.to_string())?.to_vec())
-                .map_err(|e| format!("Invalid UTF-8 in {}.rs output: {}", module, e))?;
-            // AutoError is !Send; proofs cross the thread boundary as plain data.
-            Ok((rust_code, references))
-        })
+        .spawn(
+            move || -> Result<(String, Vec<auto_stdlib_assembly::reference::ReferenceProof>), String> {
+                let opts = ace_a2x_rust::web_lib::WebLibOptions {
+                    module_name: module.clone(),
+                    source_dir,
+                    ..Default::default()
+                };
+                let emitted = ace_a2x_rust::web_lib::emit_web_module(&content, &opts)?;
+                let proofs = verify_web_stdlib_refs(&emitted.stdlib_refs)?;
+                Ok((emitted.rust_code, proofs))
+            },
+        )
         .map_err(|e| format!("Failed to spawn {}.rs transpile thread: {}", module_name, e))?;
     handle
         .join()
@@ -434,7 +414,7 @@ pub fn post_process_companion_rs(code: String) -> String {
 /// （类型统一为公共面，db 包装与伴生返回同一 Rust 类型）。
 pub fn promote_api_types_in_companion(
     code: &str,
-    api_types: &[auto_lang_core::api::ApiType],
+    api_types: &[ApiType],
 ) -> String {
     use std::collections::HashSet;
     // api 类型名 → 字段名（按顺序）映射。
@@ -841,7 +821,7 @@ fn fix_borrowed_slice_returns(code: &str) -> String {
 }
 
 /// Determine the primary type from an ApiModule (first defined type)
-pub fn primary_type_name_pub(api_module: &auto_lang_core::api::ApiModule) -> Option<String> {
+pub fn primary_type_name_pub(api_module: &ApiModule) -> Option<String> {
     api_module.types.first().map(|t| t.name.clone())
 }
 

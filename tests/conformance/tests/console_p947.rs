@@ -2,7 +2,7 @@
 //! (`ac-av/console-run-v1`) and native mn (`ac/mn/console-run-v1`). Every
 //! row must actually PASS; the wrong-implementation sensitivity controls
 //! mutate one expectation face at a time and must FAIL independently.
-use auto_lang_core::test_cases::{run_suite, stale};
+use auto_test_cases::{run_suite, stale};
 use auto_test_case::{admission::Limits, report::Status};
 use std::path::{Path, PathBuf};
 

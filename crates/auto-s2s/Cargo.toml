@@ -5,7 +5,6 @@ edition = "2021"
 description = "Source-to-source lowering (s2s) and canonical Auto AST emitter extracted from auto-lang-core (PLAN-1319)"
 
 [dependencies]
-auto-ast = { path = "../auto-ast" }
 auto-diagnostics = { path = "../auto-diagnostics" }
 auto-val = { path = "../auto-val" }
 serde = { workspace = true }

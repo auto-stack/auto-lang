@@ -8,10 +8,9 @@ license = "MIT"
 [dependencies]
 # TypeError::CannotModifyViewParam 载荷 AutoStr（= auto-lang ast::Name 的
 # 同一底层类型 ecow::EcoString，字段类型身份保持，无 AST 依赖）。
+# 词法位置/错误已内聚至本 crate（PLAN-1320 Wave 1A；零 auto-lex 依赖）。
 auto-val = { path = "../auto-val" }
-# LexerError/LexError 单一定义与 span 助手（PLAN-789 边界保持：
-# 结构化五变体经 re-export 同一类型，Raw 经 From 映射 Msg）。
-auto-lex = { path = "../auto-lex" }
+serde = { workspace = true }
 # 诊断投影 derive（code/severity/help/labels/span）。
 miette = { workspace = true }
 thiserror = { workspace = true }

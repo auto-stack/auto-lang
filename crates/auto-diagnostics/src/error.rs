@@ -14,10 +14,114 @@ use auto_val::AutoStr;
 use miette::{Diagnostic, NamedSource, SourceSpan};
 use thiserror::Error;
 
-// PLAN-789：词法层错误/位置助手的单一实现已迁至 auto-lex，此处 re-export
-// 同一类型与函数（`auto_diagnostics::error::LexerError`/`span_from`/`pos_to_span`，
-// 诊断 code/label/span 零转换损失）。
-pub use auto_lex::error::{pos_to_span, span_from, LexerError};
+// PLAN-1320 Wave 1A：词法层错误/位置助手从 auto-lex 下沉至本 crate 单一定义
+//（auto-lex 经 re-export 保持同一类型与函数，诊断 code/label/span 零转换损失）。
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub struct Pos {
+    pub line: usize,
+    pub at: usize,
+    pub pos: usize,
+    pub len: usize,
+}
+
+impl std::fmt::Display for Pos {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.line, self.at, self.len)
+    }
+}
+
+pub type LexResult<T> = std::result::Result<T, LexError>;
+
+pub fn pos_to_span(pos: Pos) -> SourceSpan {
+    SourceSpan::new(pos.pos.into(), pos.len.into())
+}
+
+pub fn span_from(offset: usize, len: usize) -> SourceSpan {
+    SourceSpan::new(offset.into(), len.into())
+}
+
+#[derive(Error, Diagnostic, Debug, Clone)]
+pub enum LexerError {
+    /// Unknown escape sequence in character literal
+    #[error("unknown escape sequence")]
+    #[diagnostic(
+        code(auto_lexer_E0001),
+        help("Valid escape sequences are: \\n, \\t, \\r, \\0, \\\\, \\'")
+    )]
+    UnknownEscapeSequence {
+        sequence: String,
+        #[label("unknown escape sequence")]
+        span: SourceSpan,
+    },
+
+    /// Unterminated character literal
+    #[error("unterminated character literal")]
+    #[diagnostic(
+        code(auto_lexer_E0002),
+        help("Character literals must be enclosed in single quotes (')")
+    )]
+    UnterminatedChar {
+        #[label("character literal not closed")]
+        span: SourceSpan,
+    },
+
+    /// Empty character literal
+    #[error("empty character literal")]
+    #[diagnostic(
+        code(auto_lexer_E0003),
+        help("Character literals must contain exactly one character")
+    )]
+    EmptyChar {
+        #[label("empty character literal")]
+        span: SourceSpan,
+    },
+
+    /// Invalid identifier start
+    #[error("invalid identifier")]
+    #[diagnostic(
+        code(auto_lexer_E0004),
+        help("Identifiers must start with a letter or underscore")
+    )]
+    InvalidIdentifierStart {
+        character: String,
+        #[label("identifiers must start with a letter or underscore")]
+        span: SourceSpan,
+    },
+
+    /// Unknown character
+    #[error("unknown character")]
+    #[diagnostic(
+        code(auto_lexer_E0005),
+        help("This character is not valid in AutoLang source code")
+    )]
+    UnknownCharacter {
+        character: String,
+        #[label("unknown character")]
+        span: SourceSpan,
+    },
+}
+
+#[derive(Error, Debug, Clone)]
+pub enum LexError {
+    #[error(transparent)]
+    Lexer(#[from] LexerError),
+
+    #[error("{0}")]
+    Raw(String),
+}
+
+impl From<String> for LexError {
+    fn from(msg: String) -> Self {
+        LexError::Raw(msg)
+    }
+}
+
+impl<'a> From<&'a str> for LexError {
+    fn from(msg: &'a str) -> Self {
+        LexError::Raw(msg.to_string())
+    }
+}
 
 fn multiple_errors_display(errors: &[AutoError], count: &usize, plural: &str) -> String {
     let mut msg = format!("aborting due to {} previous error{}", count, plural);
@@ -459,11 +563,11 @@ impl<'a> From<&'a str> for AutoError {
 /// `LexerError::X.into()`）；raw-block 字符串错误 → `AutoError::Msg`
 /// （旧臂 `String.into()` 投影一致，无诊断 code）。parser 内 `self.lexer.next()?`
 /// 经此转换，诊断 code/span/Display 逐字保持。
-impl From<auto_lex::error::LexError> for AutoError {
-    fn from(e: auto_lex::error::LexError) -> Self {
+impl From<LexError> for AutoError {
+    fn from(e: LexError) -> Self {
         match e {
-            auto_lex::error::LexError::Lexer(le) => AutoError::Lexer(le),
-            auto_lex::error::LexError::Raw(msg) => AutoError::Msg(msg),
+            LexError::Lexer(le) => AutoError::Lexer(le),
+            LexError::Raw(msg) => AutoError::Msg(msg),
         }
     }
 }

@@ -48,7 +48,7 @@ pub fn load_sidecar(project_dir: &Path) -> SidecarSpec {
     if !pac.is_file() {
         return SidecarSpec::default();
     }
-    let Ok(config) = auto_lang_core::config::AutoConfig::from_file(&pac, &Obj::new()) else {
+    let Ok(config) = auto_ace_config::config::AutoConfig::from_file(&pac, &Obj::new()) else {
         return SidecarSpec::default();
     };
     // R2-F02（T01 §6.4）/PLAN-831 T-05：声明解析单源在 auto_project_model::sidecar；

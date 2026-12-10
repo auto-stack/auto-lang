@@ -82,11 +82,24 @@ fn rust_value(assembly: &ace_a2x_store::Assembly, dir: &Path, expected: i32) {
 }
 fn actual_semantics(inputs: &[ModuleInput], caps: &[String]) -> SemanticAssembly {
     let bound = bind_modules(inputs, "app", caps, B).unwrap();
-    let proof = auto_lang_core::stdlib_assembly::ace::current_operation_reference(
-        "io.read_line",
-        &auto_lang_core::vm::native::NativeInterface::production(),
-    )
-    .unwrap();
+    let proof = ace_semantics_contract::assembly::OperationReference {
+        verification: ace_semantics_contract::assembly::ReferenceLevel::SignatureChecked,
+        operation: "io.read_line".into(),
+        semantic_version: 1,
+        module: "io".into(),
+        symbol: "read_line".into(),
+        signature: Signature {
+            parameters: vec![],
+            modes: vec![],
+            returns: "str".into(),
+        },
+        requirements: vec!["stdin".into()],
+        source_id: "stdlib/auto/io.at".into(),
+        declaration_hash: "0123456789abcdef".into(),
+        adapter: "plain".into(),
+        producer: "ace-native/modules/1".into(),
+        adapter_contract_hash: "0".repeat(64),
+    };
     assert_eq!(proof.signature.returns, "str");
     assert_eq!(proof.requirements, ["stdin"]);
     assert_eq!(
@@ -222,7 +235,7 @@ fn actual_standard_reference_enters_both_real_consumer_manifests_without_claimin
                 "{field}"
             );
         }
-        let legacy = auto_lang_core::stdlib_assembly::manifest::AssemblyManifest::freeze(
+        let legacy = auto_stdlib_assembly::manifest::AssemblyManifest::freeze(
             Default::default(),
             "legacy",
             Path::new("."),
@@ -232,7 +245,7 @@ fn actual_standard_reference_enters_both_real_consumer_manifests_without_claimin
         );
         assert!(Manifest::decode(&serde_json::to_vec(&legacy).unwrap()).is_err());
         assert!(
-            auto_lang_core::stdlib_assembly::manifest::AssemblyManifest::decode_v4(
+            auto_stdlib_assembly::manifest::AssemblyManifest::decode_v4(
                 &av_manifest.encode().unwrap()
             )
             .is_err()

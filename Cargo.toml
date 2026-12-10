@@ -29,11 +29,6 @@ members = [
     # parser/compile/VM/trans 随 T-02..T-06 迁入）；normal/build/dev 闭包
     # 无 UI 实现/Man（闭包钉：test/fixtures/modularity/language-sdk-consumer）。
     "crates/auto-host-runtime",
-    "crates/auto-lang-core",
-    # PLAN-969 E0 (T-E0-I): the reference explicit-ACE executor bridge
-    # (auto-lang-core's neutral ace_entry contract over the ACE AV spine).
-    # NOT a dependency of auto-lang/auto-lang-core — ordinary daily groups
-    # never build it; its tests run in the explicit ace-facade group.
     "crates/auto-ace-config",
     "crates/auto-s2s",
     "crates/auto-stdlib-assembly",
@@ -45,21 +40,6 @@ members = [
     # paths. No auto-lang/auto-man/auto-ui/auto-vm deps (closure pinned by
     # test/fixtures/modularity/text-core-consumer).
     "crates/auto-text-core",
-    # PLAN-801: dialect port API crate (light CompilerSession/Scenario +
-    # ExternalDialect + object-safe ParseContext; depends only on
-    # auto-ast/auto-lex/auto-diagnostics — no Parser/VM/UI/Man implementation
-    # in its closure; external grammar impls depend on this crate only).
-    "crates/auto-parser-api",
-    # PLAN-799: AST model crate (Code/Stmt/Expr/Type/UI-compat nodes +
-    # ToNode/ToAtom/AtomWriter serialization; extracted verbatim from
-    # auto-lang; no Parser/TypeStore/inference/VM/UI deps).
-    "crates/auto-ast",
-    # PLAN-789: lexical foundation crate (Token/Lexer single source,
-    # extracted verbatim from auto-lang; no auto-lang/auto-man/UI deps).
-    "crates/auto-lex",
-    # PLAN-793: diagnostics foundation crate (AutoError aggregation +
-    # syntax/type/name/runtime/comptime/warning families, extracted verbatim
-    # from auto-lang; no AST/parser/VM/UI deps).
     "crates/auto-diagnostics",
     # PLAN-780: light static project-model for pac.at (pilot probe; depends
     # only on auto-atom/auto-val — no compiler/VM/UI types cross this boundary)

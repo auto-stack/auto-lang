@@ -4,7 +4,7 @@
 //! `auto-s2s` so non-UI consumers (`auto-man`, `auto-lang-ace-host`) depend
 //! on `auto-s2s` without pulling `auto-lang-core`.
 
-use auto_ast::ast::{
+use crate::ast::{
     Arg, Args, ArrayType, Body, Branch, Call, Closure, ClosureParam, Code, Expr, Fn, FnKind, For,
     GenericInstance, If, Iter, Key, Pair, Param, ParamMode, Range, SliceType, Stmt, Store,
     StoreKind, Try, Type, TypeDecl, Use, UseKind,

@@ -345,7 +345,7 @@ impl InstalledSdkReceipt {
 pub fn validate_installed_language_source(producer_root: &Path) -> AutoResult<()> {
     let receipt = InstalledSdkReceipt::open(producer_root)?.ok_or("producer 安装 SDK 清单缺失")?;
     receipt.verify_tree("", producer_root)?;
-    for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+    for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
         let source = installed_crate_source(producer_root, name, None, "auto-lang")
             .map_err(|err| format!("producer 安装语言源校验失败 {name}: {err}"))?
             .ok_or("producer 安装 SDK 清单缺失")?;
@@ -363,7 +363,7 @@ pub fn validate_installed_service_source(producer_root: &Path) -> AutoResult<()>
         .ok_or("producer 安装服务 SDK 清单缺失")?;
     receipt.verify_tree("", producer_root)?;
     for (name, owner) in [
-        ("auto-lang-core", "auto-lang"),
+        ("auto-host-runtime", "auto-lang"),
         ("a2r-std", "auto-lang"),
         ("auto-media-core", "auto-lang"),
         ("auto-generation-core", "auto-lang"),
@@ -1050,7 +1050,7 @@ version = \"0.1.0\"
         };
         add("Cargo.toml", b"[workspace]\n");
         for name in [
-            "auto-lang-core",
+            "auto-host-runtime",
             "a2r-std",
             "auto-media-core",
             "auto-generation-core",
@@ -1136,7 +1136,7 @@ version = \"0.1.0\"
         let mut packages = Vec::new();
         for name in [
             "auto-lang",
-            "auto-lang-core",
+            "auto-host-runtime",
             "a2r-std",
             "auto-media-core",
             "auto-val",

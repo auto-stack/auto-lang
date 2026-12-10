@@ -3,7 +3,7 @@
 //! runner — a real av worker process, parent-side oracle judgement (the
 //! worker never sees an expectation).
 
-use auto_lang_core::test_cases::run_suite;
+use auto_test_cases::run_suite;
 use auto_test_case::admission::Limits;
 use std::path::{Path, PathBuf};
 

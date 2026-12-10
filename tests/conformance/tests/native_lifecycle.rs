@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use auto_lang_core::test_cases::ac::{
+use auto_test_cases::ac::{
     admit_and_persist_artifacts, b64, b64d_strict, consume_and_run, validate_response,
     worker_binary, MAX_STREAM_BYTES,
 };

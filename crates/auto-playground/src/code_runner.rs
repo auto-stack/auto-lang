@@ -128,7 +128,9 @@ pub fn run_rust(code: &str) -> CodeRunResult {
     let exe = dir.join(format!("run_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
     let paths = vec![src.clone(), exe.clone()];
 
-    // Strip the a2r stdlib import that requires the auto_lang crate
+    // Strip the a2r stdlib import that requires the runtime crate
+    let code = code.replace("#[allow(unused_imports)]\nuse auto_host_runtime::a2r_std::*;\n\n", "");
+    let code = code.replace("use auto_host_runtime::a2r_std::*;\n\n", "");
     let code = code.replace("#[allow(unused_imports)]\nuse auto_lang_core::a2r_std::*;\n\n", "");
     let code = code.replace("use auto_lang_core::a2r_std::*;\n\n", "");
 

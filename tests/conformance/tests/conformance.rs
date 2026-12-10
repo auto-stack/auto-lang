@@ -1,4 +1,4 @@
-pub use auto_lang_core::*;
+pub use auto_test_cases as test_cases;
 #[cfg(feature = "test-case-batch")]
 mod batch;
 mod console;

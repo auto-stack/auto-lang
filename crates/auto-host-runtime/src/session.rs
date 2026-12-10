@@ -16,7 +16,7 @@
 //! ## Usage
 //!
 //! ```rust
-//! use auto_parser_api::session::{CompilerSession, Scenario};
+//! use auto_host_runtime::session::{CompilerSession, Scenario};
 //!
 //! // Create a UI scenario session
 //! let session = CompilerSession::new(Scenario::UI);

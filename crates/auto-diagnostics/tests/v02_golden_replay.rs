@@ -14,7 +14,7 @@ use auto_diagnostics::error::{
     attach_source, AutoError, ComptimeError, NameError, RuntimeError, SyntaxError, TypeError,
     Warning,
 };
-use auto_lex::error::{LexError, LexerError};
+use auto_diagnostics::error::{LexError, LexerError};
 use miette::{Diagnostic, GraphicalReportHandler, GraphicalTheme, SourceSpan};
 use serde_json::{json, Value};
 

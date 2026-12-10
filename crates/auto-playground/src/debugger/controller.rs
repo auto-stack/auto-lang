@@ -1,4 +1,4 @@
-use auto_lang_core::{
+use auto_host_runtime::{
     AceBreakpoint, AceDebugCommand, AceDebugSnapshot, AceDebugStop, AceDeclaration,
     AceProjectOutcome, AceSpan,
 };

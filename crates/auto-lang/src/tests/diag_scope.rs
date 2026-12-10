@@ -1,11 +1,33 @@
-//! PLAN-1066 A-NOWRITE test-side entry point.
-//!
-//! The implementation lives in `auto_lang_core::diag_scope` (the entry
-//! runners in auto-lang-core share the exact same writer); this module
-//! re-exports it for the legacy wrappers and carries the behavior test that
-//! the corpus group runs daily.
+//! PLAN-1066 A-NOWRITE test-side entry point (PLAN-1320 Wave 5A: self-contained).
 
-pub(crate) use auto_lang_core::diag_scope::write_scoped;
+use std::io;
+use std::path::PathBuf;
+
+pub(crate) fn write_scoped(mirror_rel: &str, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+    let Ok(scope) = std::env::var("AUTO_TEST_DIAG_SCOPE") else {
+        return Ok(None);
+    };
+    if scope.trim().is_empty() {
+        return Ok(None);
+    }
+    let scope = PathBuf::from(scope);
+    if !scope.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            format!(
+                "AUTO_TEST_DIAG_SCOPE {:?} is not an existing directory \
+                 (author-tree writes are forbidden; create the scope first)",
+                scope
+            ),
+        ));
+    }
+    let target = scope.join("plan-1066-diag").join(mirror_rel);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&target, bytes)?;
+    Ok(Some(target))
+}
 
 #[cfg(test)]
 mod tests {
