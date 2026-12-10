@@ -1,0 +1,79 @@
+---
+plan_id: PLAN-1329
+status: executing
+feature_name: Notes 合并后端的 Rust 发射与严格装配
+author: [codex]
+created_at: 2026-12-10
+updated_at: 2026-12-10
+plan_revision: 1
+current_step: 1
+total_steps: 6
+depends_on: [auto-lang/PLAN-1325]
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []
+affects: [stdlib-assembly, api-contract, web-generation]
+---
+
+# PLAN-1329 Notes 合并后端的 Rust 发射与严格装配
+
+## 0. 变更摘要
+
+OS-062 固定组合的同源 Windows/Linux 产出相同的 132 条错误。语言仓负责 40 条跨模块借用错误、9 条 HTTP 上下文错误和资源 wrapper 的生产者侧 3 条边界。完整 Notes 行为由 OS-062 验收。
+
+## 1. 目标
+
+生成正确的 Rust 跨模块调用、同步与异步 HTTP 调用和原始资源签名，保留 Notes 数据、失败值和公开 ABI。严格装配仍核对真实的 producer 与 call-site。用户已授权立项和实现。
+
+## 2. 架构方案
+
+共享 API 和模块发射使用声明与实际 Rust 签名结合的适配。资源分类沿 `auto-api-contract` 类型身份。AutoUI 依赖真实签名消费 wrapper。
+
+## 3. 技术栈
+
+Auto、Web/A2R Rust 发射、严格 stdlib assembly、Windows MSVC 与 Linux 原生 Rust。产物归 `D:/autostack/plan-artifacts/plan-1329/auto-lang`。
+
+## 4. 需求分析与背景调查
+
+OS-062 原组合 AutoLang `9e45b3ee`、AutoUI `2bd97d6d`、Notes `565cb09`、AutoTodo `6539eb15`。生成源 SHA256 `e012b40e7451a26585ce2b2ea9216ce0e11069a9c6ddf17dc8e89d922bec9730`。132 条按 rustc 正文、行和列一致。同步 `fp_todo_*` 发出裸 Rust `.await`，合法字符串实参落到需借用的 `repository/assets/db/work_items_proxy` 函数。主线还需核实 `str/tag` 接入错误。现有 [装配合同](../specs/stdlib/design/backend-assembly.md) 和 [传输合同](../specs/stdlib/design/api-transport-contract.md) 约束接口。与 PLAN-1327/1328 的模块 ABI、AV 原语与性能改面分开。
+
+[OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) · [AutoUI PLAN-181](../../../auto-ui/docs/plans/181-notes-native-frontend-codegen.md) · [JSON ABI PLAN-1325](1325-json-as-bool-assembly-abi.md)
+
+## 5. 详细设计
+
+- 以实际共享入口 `transpile_handler_body_source_with_proofs`、`transpile_back_module_to_rs_with_proofs` 追踪 HTTP 选择、模块签名和调用证据。同步端点调用同步 producer，异步端点通过受检等待；状态码与值一起验证。
+- 依据已解析的伴生函数签名适配 Rust 值与借用，保留参数求值、临时值寿命、返回所有权和明确的宽度。输入位置至少覆盖局部、临时表达式和已借用字面量，禁止针对 Notes 名称的后处理。
+- 资源入口按 `ApiEndpoint` 类型身份分类，覆盖 UploadRequest/UploadReceipt 和 FileResponse。将已验证的真实签名交 AutoUI；无可用实现时给端点具名失败。
+
+### 规范增量
+
+SD-01 待根据实现核对装配及 API 传输合同原文。行为保持现有公开 ABI、所有权、错误和资源身份；校验范围随生产者和消费证据核定。
+
+## 6. 测试设计
+
+V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执行，核对状态/返回值及 mode 错配负控。V-02 两真实模块的 str 借用、局部/临时/已借用输入和嵌套表达式，两端编译执行，核对调用次数、结果和拒绝错类型。V-03 正常及同名自定义 File/Upload 类型，验严格来源身份、响应和拒绝路径，伴生文件与真实 Notes 组合重放。V-04 受影响固定组 `auto-generation-core`、`auto-stdlib-assembly` 及实际修改的 API 合同/A2R 组，分离生成编译准备、正负控和运行计时。
+
+## 7. 验收标准
+
+- AC-01 · work · V-01/V-02 保留真实生产和消费模式、返回和借用。
+- AC-02 · work · V-03/V-04 完成两端最小复现和严格校验，产物交 AutoUI 消费。
+- AC-03 · review/merge · 独立复核并验证合入，OS-062 消费固定组合完成产品验收。
+
+## 8. 执行步骤
+
+实施树 `C:/Users/zhaop/.codex/worktrees/lang-1329/auto-lang`，分支 `codex/lang-1329-notes-merged-backend`。
+
+- [x] T-01 · work · 双端诊断对账和边界登记，AC-01/02。
+- [ ] T-02 · work · 同步与异步选择、限定伴生签名与借用，V-01/02。
+- [ ] T-03 · work · File/Upload 身份和 wrapper 生产，V-03。
+- [ ] T-04 · work · 双端编译、固定组及实际 Notes 消费预检，V-04。
+- [ ] T-05 · review · 绑定版本独立复核，AC-03。
+- [ ] T-06 · merge · 落地并回填 OS-062，AC-03。
+
+## 9. 复审记录
+
+- 2026-12-10 · stage: new · outcome: pass · next: work。按两端真实诊断和用户授权划分改面，匹配原语言 ABI。
+
+## 10. 待澄清事项
+
+PLAN-1325 的严格 JSON 适配由同源候选与 OS 固定回移提供。T-02 确认可发布主线的精确依赖，区分原固定 SDK 和主线新 profile。
