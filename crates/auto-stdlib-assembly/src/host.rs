@@ -171,8 +171,22 @@ const ADAPTER_RULES: &[AdapterRule] = &[
         extension_params: &[],
         public_return: "str",
     },
-    // post_bearer 的 async producer 只在内嵌镜像（crates/auto-lang/src/
-    // a2r_std.rs）；standalone 无此面——契约限定 Embedded，不冒称 Both。
+    // The Web emitter uses the embedded sync or async producer for post_bearer.
+    AdapterRule {
+        shape: AdapterShape::StatusSideChannel,
+        module: "http",
+        symbol: "post_bearer",
+        runtime: RuntimeSpec::Embedded,
+        callee: "post_bearer_sync",
+        arity: 3,
+        awaited: false,
+        producer_async: false,
+        producer_return: ProducerReturn::StatusBodyTuple,
+        param_facades: &[],
+        public_params: &["str", "str", "str"],
+        extension_params: &[],
+        public_return: "str",
+    },
     AdapterRule {
         shape: AdapterShape::StatusSideChannel,
         module: "http",

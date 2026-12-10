@@ -308,7 +308,7 @@ const STDLIB_MODULES: &[&str] = &[
 pub fn emit_web_module(source: &str, opts: &WebLibOptions) -> Result<WebLibOutput, String> {
     let normalized = normalize_back_source(source);
     let syntax = parse_package_source_auto(&normalized, FrontBudget::WORK_OWNED_64MIB)
-        .map_err(|diags| format_parse_errors(&opts.module_name, &diags))?;
+        .map_err(|diags| format_parse_errors(&opts.module_name, &normalized, &diags))?;
 
     let mut emitter = WebEmitter::new(opts);
     emitter.seed_companion_modules(&syntax);
@@ -349,7 +349,7 @@ pub fn emit_handler_body(
     ));
 
     let syntax = parse_package_source_auto(&synthetic, FrontBudget::WORK_OWNED_64MIB)
-        .map_err(|diags| format_parse_errors(&opts.module_name, &diags))?;
+        .map_err(|diags| format_parse_errors(&opts.module_name, &synthetic, &diags))?;
 
     let mut emitter = WebEmitter::new(opts);
     emitter.register_module_items(&syntax);
@@ -378,10 +378,15 @@ pub fn emit_handler_body(
     Ok((lines, emitter.stdlib_refs))
 }
 
-fn format_parse_errors(module_name: &str, diags: &[ace_core::atom_text::Diagnostic]) -> String {
+fn format_parse_errors(module_name: &str, source: &str, diags: &[ace_core::atom_text::Diagnostic]) -> String {
     let msgs: Vec<String> = diags
         .iter()
-        .map(|d| format!("{}.at: {}", module_name, d.message))
+        .map(|d| {
+            let before = source.get(..d.span.start).unwrap_or_default();
+            let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+            let column = before.rsplit('\n').next().unwrap_or_default().chars().count() + 1;
+            format!("{module_name}.at: {} (normalized source {line}:{column})", d.message)
+        })
         .collect();
     if msgs.is_empty() {
         format!("{}.at: parse error", module_name)
@@ -622,6 +627,7 @@ struct WebEmitter {
     types: BTreeMap<String, Vec<(String, RType)>>,
     enums: BTreeSet<String>,
     fn_sigs: HashMap<String, FnSig>,
+    companion_fn_sigs: HashMap<String, HashMap<String, FnSig>>,
     globals: HashMap<String, GlobalInfo>,
     imported_modules: BTreeMap<String, Vec<String>>,
     bare_crate_uses: BTreeSet<String>,
@@ -648,6 +654,7 @@ impl WebEmitter {
             types,
             enums: BTreeSet::new(),
             fn_sigs: HashMap::new(),
+            companion_fn_sigs: HashMap::new(),
             globals: HashMap::new(),
             imported_modules: BTreeMap::new(),
             bare_crate_uses: BTreeSet::new(),
@@ -723,9 +730,12 @@ impl WebEmitter {
                             .map(|p| RType::from_type_ann(&p.ty, true))
                             .collect();
                         let ret = RType::from_type_ann(&f.ret, false);
-                        self.fn_sigs
-                            .entry(f.name.name.clone())
-                            .or_insert(FnSig { params, ret });
+                        let sig = FnSig { params, ret };
+                        self.companion_fn_sigs
+                            .entry(m.clone())
+                            .or_default()
+                            .insert(f.name.name.clone(), sig.clone());
+                        self.fn_sigs.entry(f.name.name.clone()).or_insert(sig);
                     }
                     Item::Type(t) => {
                         let fields = t
@@ -1708,6 +1718,7 @@ impl WebEmitter {
                 let ch = char::from_u32(*c).unwrap_or('\0');
                 Ok(format!("{:?}", ch))
             }
+            ExprKind::NilLit if matches!(expected, Some(RType::Option(_))) => Ok("None".to_string()),
             ExprKind::NilLit => Ok("serde_json::Value::Null".to_string()),
             ExprKind::Var(id) => {
                 if let Some(g) = self.globals.get(&id.name) {
@@ -2087,6 +2098,19 @@ impl WebEmitter {
                         arg_strs.push(self.emit_expr_as_arg(arg_e, ctx, exp)?);
                     }
                 }
+                if std_mod == "http" && method == "post_bearer" {
+                    let args = arg_strs.join(", ");
+                    let request = if self.async_ctx {
+                        format!("a2r_std::http::post_bearer({args}).await")
+                    } else {
+                        format!("a2r_std::http::post_bearer_sync({args})")
+                    };
+                    let emitted = format!(
+                        "{{ let __response = {request}; a2r_std::http::set_last_status(__response.0); __response.1 }}"
+                    );
+                    self.record_stdlib_call(std_mod, method, emitted.clone());
+                    return Ok(emitted);
+                }
                 let base_call = if std_mod == "sqlite" && method == "open" {
                     format!("a2r_std::sqlite::open({})", arg_strs.join(", "))
                 } else {
@@ -2101,7 +2125,6 @@ impl WebEmitter {
                             | "upload_reject"
                             | "post_sync"
                             | "get_sync"
-                            | "post_bearer"
                             | "post_bearer_sync"
                             | "post"
                             | "get_stream"
@@ -2125,9 +2148,14 @@ impl WebEmitter {
                 return Ok(format!("{}::{}({})", mod_raw, method, arg_strs.join(", ")));
             }
             if self.imported_items.contains(mod_raw) && !ctx.locals.contains_key(mod_raw) {
+                let sig = self.companion_fn_sig(mod_raw, method).cloned();
                 let mut arg_strs = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_strs.push(self.emit_expr_as_arg(arg_expr(a), ctx, Some(&RType::StrView))?);
+                for (index, arg) in args.iter().enumerate() {
+                    let param = match &sig {
+                        Some(sig) => sig.params.get(index),
+                        None => Some(&RType::StrView),
+                    };
+                    arg_strs.push(self.emit_expr_as_arg(arg_expr(arg), ctx, param)?);
                 }
                 return Ok(format!("crate::{}::{}({})", mod_raw, method, arg_strs.join(", ")));
             }
@@ -2260,6 +2288,10 @@ impl WebEmitter {
         Some(cur)
     }
 
+    fn companion_fn_sig(&self, module: &str, method: &str) -> Option<&FnSig> {
+        self.companion_fn_sigs.get(module)?.get(method)
+    }
+
     fn guess_expr_type(&self, expr: &Expr, locals: &HashMap<String, RType>) -> RType {
         match &expr.kind {
             ExprKind::IntLit(_) => RType::I64,
@@ -2294,6 +2326,11 @@ impl WebEmitter {
                     }
                 }
                 if let ExprKind::Var(m) = &recv.kind {
+                    if !locals.contains_key(&m.name) && !self.globals.contains_key(&m.name) {
+                        if let Some(sig) = self.companion_fn_sig(&m.name, &name.name) {
+                            return sig.ret.clone();
+                        }
+                    }
                     match (m.name.as_str(), name.name.as_str()) {
                         ("json", "parse") => return RType::JsonValue,
                         ("json", "parse_opt") => return RType::Option(Box::new(RType::JsonValue)),
@@ -2302,7 +2339,7 @@ impl WebEmitter {
                         ("Env" | "env", "get" | "get_or") | ("rand", "secure_hex") => {
                             return RType::StringOwned
                         }
-                        ("http", "upload_metadata") => return RType::StringOwned,
+                        ("http", "upload_metadata" | "post_bearer") => return RType::StringOwned,
                         _ => {}
                     }
                 }

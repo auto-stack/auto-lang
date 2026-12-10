@@ -74,6 +74,12 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 
 - 2026-12-10 · stage: new · outcome: pass · next: work。按两端真实诊断和用户授权划分改面，匹配原语言 ABI。
 
+## 9.1 执行证据
+
+- `auto-generation-core` 的 `backend_diagnostic_tests` 在 Windows MSVC 和 Linux 各通过 7 例。候选从源发射真实的同步及异步调用，保留 201/401 响应体和状态码。篡改已发射的状态投影会使严格装配拒绝。限定伴生调用按所属模块签名借用字符串临时值及变量，保留同名数值函数及 `Option<str>` 的原类型。两端各编译执行两条发射物用例。
+- 完整 Notes `db.at` 先前的 `str` 诊断来自记录构造器末尾逗号触发的恢复分支。普通 Auto 和 Auto 包语法现接收该拼写，既有 AGE package 规则继续适用。真实 `db.at` 在两端均生成 31,909 字节并收集 18 份严格装配证明。该检查覆盖一个共享模块，完整 API、HTTP 资源后端和 Notes 二进制尚待验证。
+- 原始输出 `D:/autostack/plan-artifacts/plan-1329/auto-lang/{windows,linux}-backend-verified.log`、`{windows,linux}-runtime-verified.log`、`{windows,linux}-current-notes-db.log`。
+
 ## 10. 待澄清事项
 
 PLAN-1325 的严格 JSON 适配由同源候选与 OS 固定回移提供。T-02 确认可发布主线的精确依赖，区分原固定 SDK 和主线新 profile。

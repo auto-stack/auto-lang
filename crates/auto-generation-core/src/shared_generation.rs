@@ -992,6 +992,34 @@ mod backend_diagnostic_tests {
     use super::transpile_back_module_to_rs_with_proofs;
 
     #[test]
+    fn bearer_post_uses_the_verified_producer_for_each_context() {
+        let body = r#"return http.post_bearer("http://localhost", "{}", "key")"#;
+        let source = format!("fn request() str {{ {body} }}");
+        let (sync_code, sync_proofs) =
+            transpile_back_module_to_rs_with_proofs("request", &source, None).unwrap();
+        assert!(sync_code.contains("a2r_std::http::post_bearer_sync("), "{sync_code}");
+        assert!(!sync_code.contains(".await"), "{sync_code}");
+        assert_eq!(sync_proofs.len(), 1);
+
+        let (async_lines, refs) = ace_a2x_rust::web_lib::emit_handler_body(
+            body,
+            &ace_a2x_rust::web_lib::WebLibOptions {
+                async_ctx: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let async_code = async_lines.join("\n");
+        assert!(async_code.contains("a2r_std::http::post_bearer("), "{async_code}");
+        assert!(async_code.contains(").await;"), "{async_code}");
+        assert_eq!(super::verify_web_stdlib_refs(&refs).unwrap().len(), 1);
+
+        let mut changed = refs;
+        changed[0].emitted = changed[0].emitted.replace("__response.0", "__response.1");
+        assert!(super::verify_web_stdlib_refs(&changed).is_err());
+    }
+
+    #[test]
     fn named_companion_imports_survive_api_transpile() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -1007,6 +1035,53 @@ mod backend_diagnostic_tests {
         .unwrap();
         assert!(code.contains("json_escape(text)"), "{code}");
         assert!(code.contains("crate::pathx"), "{code}");
+    }
+
+    #[test]
+    fn qualified_companion_calls_borrow_strings_using_the_owning_module_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("text.at"),
+            "pub fn render(value str, missing Option<str>) str { return value }",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("number.at"), "pub fn render(value int) int { return value }")
+            .unwrap();
+        let source = r#"
+use text
+use number
+fn render_pair(base str, missing Option<str>) str {
+    let owned str = base + "!"
+    let intermediate str = text.render(owned, missing)
+    let n int = number.render(7)
+    return text.render(intermediate + owned, missing)
+}
+"#;
+        let (code, _) = transpile_back_module_to_rs_with_proofs(
+            "driver", source, Some(dir.path().to_path_buf()),
+        ).unwrap();
+        assert!(code.contains("crate::text::render(&owned, missing.clone())"), "{code}");
+        assert!(code.contains("crate::number::render(7)"), "{code}");
+        assert!(code.contains("crate::text::render(&(format!"), "{code}");
+    }
+
+    #[test]
+    fn backend_record_constructor_accepts_a_trailing_comma() {
+        let source = r#"
+type Row {
+    title str
+    order int
+}
+pub fn make_row(title str) Row {
+    let owned str = title + "!"
+    return Row {
+        title: owned,
+        order: 7,
+    }
+}
+"#;
+        let (code, _) = transpile_back_module_to_rs_with_proofs("probe", source, None).unwrap();
+        assert!(code.contains("Row { title: owned.clone(), order: 7 }"), "{code}");
     }
 
     #[test]

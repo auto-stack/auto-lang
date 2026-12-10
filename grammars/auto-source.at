@@ -4659,7 +4659,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         ctor-fields {
             ctor-field() {}
             many { ctor-tail() {} }
-            opt(profiles: [age-package]) { comma() {} }
+            opt(profiles: [age-package, auto, auto-packages]) { comma() {} }
         }
         ctor-tail {
             alt { comma() {} ctor-field() {} }
