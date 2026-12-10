@@ -245,6 +245,10 @@ T-03 后续常规回归。`16fed8d` 在 1327 隔离安装通过 AV merged/split 
 
 T-03 候选实际安装。AutoUI `a2223ad4` 的 `auto-ui-tool` 构建通过，959.407 秒。`scripts/man-install.py install` 及 `verify --profile ace-candidate` 对与 AutoMan `4b57691` 配对的双工具包通过，校验 5,697 个文件，见 `rs-install-verify.log`。安装中 `auto run -r rs` 已由真实工具进入受检 A2R merged 包车道，编译及首帧仍在观察。该配对安装首轮 013 生成在 UI compiler 的开发依赖路径投影失败，另有合并后端的旧箭头注入导致端点编译拒绝。AutoUI `157365ba` 按候选 SDK 已规范化的路径验证投影，保留后端源签名语法。对真正安装 SDK 的 6 份清单重复投影验证幂等，并以所装候选实际编译依赖转译真 Todo `api.at` 的端点体，均通过（`todo-delivery/installed-projection-probe`）。配对工具重建、正式重生成和应用交互待验证。
 
+T-03 AutoEdit A2R 首帧和业务分格。实装公开命令 `auto run -r rs` 以 `588cd0d` 启动 merged，548.829 秒显示首帧，实际打开 A 和 B。原生窗口截图见 `auto-edit/a2r-installed-merged-1324/auto-edit-a2r.png`。切回 A 时未变更活跃标签。复用同一 SHA 校验的模块和已确认文件 B 加载完成的重放复现。`auto-edit/a2r-merged-tab-ledger-1324/checked-window.json` 显示 `TabActivate` 到达 A2R guest 后以状态 -1 回滚，`stale_rejected=0`，AV 包侧 `WantSelect`/`TreeSelect` 均成功。包侧共有 4 个标签，guest 模块收据只导出 `st_tab`、`st_tab_count` 等标量，未导出 `st_tabs` 记录列表。此状态差额需在 1327 的最终候选上对账。普通数组索引点击小包对照能由 1 切换到 0（`a2r-indexed-event-probe-r2`）。A2R 的保存和重开尚无通过结论，split 仍在冷编译。
+
+T-03 013 配对更新。装入 `157365ba` 重建工具配对后，清除本次进程的工具覆盖，`auto gen <013-project> -r rust --delivery-root <bundle>` 通过，生成 3,147 个文件。随包 `verify.py` 的资源与主题完整性检查通过，`cargo generate-lockfile --offline` 通过。生成源码含实际 CRUD 端点和 `TodoStoreMsg::SetInput` 转发。见 `todo-delivery/rs-route-installed-r2-1324/retry/progress.log`。应用构建、业务输入、勾选及 A/B/恢复 A 仍待验收。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
