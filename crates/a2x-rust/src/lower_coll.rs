@@ -469,7 +469,7 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> Result<RExpr, A2xRe
             };
             RExpr::Call {
                 func: func.into(),
-                args: vec![v],
+                args: vec![RExpr::Ref { inner: Box::new(v) }],
             }
         }
         other => {
@@ -882,32 +882,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
             let (v, _) = self.ensure_owned_dyn(expr_id, ty, v, out);
             return pack_to_dyn(self.view, v, ty);
         }
-        if let Ty::List(list_id) = ty {
+        if matches!(ty, Ty::List(_)) {
             if let Some(local) = self.read_local_unwrapping_dyn_cast(expr_id) {
-                let elem = self.view.list_elem(list_id)?;
-                let arg = if self.alias_list_local_id(local.0) {
-                    v
-                } else {
-                    RExpr::Ref { inner: Box::new(v) }
-                };
-                let seq = self.copy_seq;
-                self.copy_seq += 1;
-                let name = format!("e{}_pl_{}", expr_id.0, seq);
-                out.push(RStmt::CollLet {
-                    name: name.clone(),
-                    ty_str: rust_ty_str(self.view, ty),
-                    mutable: true,
-                    init: self.wrap(
-                        expr_id,
-                        RExpr::CollCall {
-                            func: "a2x_coll_list_clone".into(),
-                            turbo: Some(rust_ty_str(self.view, elem)),
-                            args: vec![arg],
-                        },
-                    ),
-                });
                 self.moved_locals.remove(&local.0);
-                return pack_to_dyn(self.view, RExpr::Local(name), ty);
             }
         }
         pack_to_dyn(self.view, v, ty)
@@ -5134,9 +5111,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     return Ok(o);
                 }
                 if matches!(to, Ty::Dyn | Ty::Nil | Ty::Object(_)) {
-                    // T -> Dyn: pack by the operand's own type (owned lists
-                    // clone when a live local feeds the pack so the caller's
-                    // list stays valid and never leaks or double-moves).
+                    // Packing a list reads it and preserves its live binding.
                     return self.pack_expr_to_dyn(operand, o, from, out);
                 }
                 // Dyn -> T: the checked recover (type mismatch = DynType).

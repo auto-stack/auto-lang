@@ -57,7 +57,9 @@ fn dynamic_list_recovery_uses_the_checked_element_type() {
         r#"fn main() int {
     let source = { items: [19, 23] }
     let items List<int> = source.items
-    return items.get(0) + items.get(1)
+    let published = { items: items }
+    let recovered List<int> = published.items
+    return items.get(0) + recovered.get(1)
 }"#,
         "main.at",
     );

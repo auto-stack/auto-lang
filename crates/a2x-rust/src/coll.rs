@@ -449,50 +449,36 @@ pub fn a2x_dyn_take_object(value: &A2xDyn) -> A2xResult<A2xDyn> {
     a2x_dyn_as_object(value).map(A2xDyn::Object)
 }
 
-/// Pack a TYPED (static) dyn-element list into the shared dynamic list
-/// (elements move; the source list is consumed).
-pub fn a2x_dyn_pack_list(mut l: A2xList<A2xDyn>) -> A2xResult<A2xDyn> {
+/// Packing in a dynamic expression or object field only reads the list.
+/// Its typed handle and any aliases must stay live and retain their contents.
+fn a2x_dyn_pack_list_read<E>(
+    list: &A2xList<E>,
+    pack: fn(&E) -> A2xResult<A2xDyn>,
+) -> A2xResult<A2xDyn> {
+    let elements = list.as_slice();
     let mut out: Vec<A2xDyn> = Vec::new();
-    while a2x_coll_list_len(&l) > 0 {
-        let n = a2x_coll_list_len(&l);
-        let v = a2x_coll_list_remove(&mut l, n - 1)?;
-        out.insert(0, v);
+    out.try_reserve_exact(elements.len()).map_err(|_| AutoTrap::Resource)?;
+    for element in elements {
+        a2x_coll_poll()?;
+        out.push(pack(element)?);
     }
-    a2x_coll_list_free(&mut l);
     Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
 }
-/// PLAN-1168 T-03: pack a TYPED (non-dyn) list into the shared dynamic list —
-/// the script-result position of a list literal with statically typed
-/// elements (`["a", "b"]`, `[1, 2]`). Elements move; the source is consumed.
-pub fn a2x_dyn_pack_list_i32(mut l: A2xList<i32>) -> A2xResult<A2xDyn> {
-    let mut out: Vec<A2xDyn> = Vec::new();
-    while a2x_coll_list_len(&l) > 0 {
-        let n = a2x_coll_list_len(&l);
-        let v = a2x_coll_list_remove(&mut l, n - 1)?;
-        out.insert(0, A2xDyn::Int(v));
-    }
-    a2x_coll_list_free(&mut l);
-    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+
+pub fn a2x_dyn_pack_list(list: &A2xList<A2xDyn>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, a2x_dyn_share)
 }
-pub fn a2x_dyn_pack_list_bool(mut l: A2xList<bool>) -> A2xResult<A2xDyn> {
-    let mut out: Vec<A2xDyn> = Vec::new();
-    while a2x_coll_list_len(&l) > 0 {
-        let n = a2x_coll_list_len(&l);
-        let v = a2x_coll_list_remove(&mut l, n - 1)?;
-        out.insert(0, A2xDyn::Bool(v));
-    }
-    a2x_coll_list_free(&mut l);
-    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+
+pub fn a2x_dyn_pack_list_i32(list: &A2xList<i32>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, |value| Ok(a2x_dyn_int(*value)))
 }
-pub fn a2x_dyn_pack_list_str(mut l: A2xList<A2xStr>) -> A2xResult<A2xDyn> {
-    let mut out: Vec<A2xDyn> = Vec::new();
-    while a2x_coll_list_len(&l) > 0 {
-        let n = a2x_coll_list_len(&l);
-        let v = a2x_coll_list_remove(&mut l, n - 1)?;
-        out.insert(0, A2xDyn::Str(v));
-    }
-    a2x_coll_list_free(&mut l);
-    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+
+pub fn a2x_dyn_pack_list_bool(list: &A2xList<bool>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, |value| Ok(a2x_dyn_bool(*value)))
+}
+
+pub fn a2x_dyn_pack_list_str(list: &A2xList<A2xStr>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, a2x_dyn_str_share)
 }
 
 pub fn a2x_key_text(s: &str) -> A2xKey { A2xKey::Text(s.to_string()) }
@@ -1043,39 +1029,14 @@ pub fn a2x_dyn_pack_u32(v: u32) -> A2xResult<A2xDyn> {
         Ok(A2xDyn::Str(a2x_str_clone(&v.to_string())?))
     }
 }
-fn a2x_dyn_pack_list_with<E: A2xCollElem>(
-    l: &mut A2xList<E>,
-    mut conv: impl FnMut(E) -> A2xResult<A2xDyn>,
-) -> A2xResult<A2xDyn> {
-    let mut out: Vec<A2xDyn> = Vec::new();
-    while a2x_coll_list_len(l) > 0 {
-        let n = a2x_coll_list_len(l);
-        let v = match a2x_coll_list_remove(l, n - 1) {
-            Ok(v) => v,
-            Err(e) => {
-                a2x_coll_list_free(l);
-                return Err(e);
-            }
-        };
-        match conv(v) {
-            Ok(d) => out.insert(0, d),
-            Err(e) => {
-                a2x_coll_list_free(l);
-                return Err(e);
-            }
-        }
-    }
-    a2x_coll_list_free(l);
-    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+pub fn a2x_dyn_pack_list_f32(list: &A2xList<f32>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, |value| a2x_dyn_pack_f32(*value))
 }
-pub fn a2x_dyn_pack_list_f32(mut l: A2xList<f32>) -> A2xResult<A2xDyn> {
-    a2x_dyn_pack_list_with(&mut l, a2x_dyn_pack_f32)
+pub fn a2x_dyn_pack_list_f64(list: &A2xList<f64>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, |value| a2x_dyn_pack_f64(*value))
 }
-pub fn a2x_dyn_pack_list_f64(mut l: A2xList<f64>) -> A2xResult<A2xDyn> {
-    a2x_dyn_pack_list_with(&mut l, a2x_dyn_pack_f64)
-}
-pub fn a2x_dyn_pack_list_char(mut l: A2xList<char>) -> A2xResult<A2xDyn> {
-    a2x_dyn_pack_list_with(&mut l, |v| Ok(a2x_dyn_char(v)))
+pub fn a2x_dyn_pack_list_char(list: &A2xList<char>) -> A2xResult<A2xDyn> {
+    a2x_dyn_pack_list_read(list, |value| Ok(a2x_dyn_char(*value)))
 }
 
 pub fn a2x_dyn_as_f32(v: &A2xDyn) -> A2xResult<f32> {
