@@ -641,6 +641,24 @@ impl<'a> SemanticView<'a> {
         self.variants.iter().find(|v| v.type_index == type_index)
     }
 
+    /// Whether an admitted body or a type declaration refers to this nominal type.
+    pub fn references_type(&self, type_index: u32) -> bool {
+        let ty = hir::TypeUse::Ref(hir::TypeId(type_index));
+        self.module.types.iter().any(|decl| match &decl.kind {
+            hir::TypeKind::Function(sig) | hir::TypeKind::Closure(sig) => {
+                sig.result == ty || sig.params.contains(&ty)
+            }
+            hir::TypeKind::Record(shape) => shape.fields.iter().any(|field| field.ty == ty),
+            hir::TypeKind::List { elem } | hir::TypeKind::Object { elem } => *elem == ty,
+            hir::TypeKind::Variant { arms } => arms.iter().any(|arm| arm.payload == Some(ty)),
+            _ => false,
+        }) || self.functions.iter().any(|f| {
+            f.body.locals.iter().any(|local| local.ty == ty)
+                || f.body.places.iter().any(|place| place.ty == ty)
+                || f.body.exprs.iter().any(|expr| expr.ty == ty)
+        })
+    }
+
     /// The element type of the list type-table entry (PLAN-904).
     pub fn list_elem(&self, type_index: u32) -> Result<Ty, A2xReject> {
         match self.module.types.get(type_index as usize).map(|t| &t.kind) {

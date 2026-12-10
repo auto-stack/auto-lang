@@ -26,6 +26,7 @@
 //! `a2r.module.payload`; no payload is silently dropped.
 
 use ace_a2x_core::{A2xReject, SemanticView, Ty};
+use ace_core::hir::ExprKind;
 use ace_core::source::age_component::ComponentEventProgram;
 use ace_core::source::ast::TypeWord;
 
@@ -351,7 +352,7 @@ pub fn assemble_event_program_module(
         // collections lane, not only declared list model fields.
         || !view.list_types().is_empty()
         || view.has_dyn_or_object_types();
-    let lowered = if has_view_data_lists {
+    let mut lowered = if has_view_data_lists {
         // The collections lane carries the list/record initializers and
         // operations the view-data pages need; the scalar lane would reject
         // `ListNew` before the module could build.
@@ -363,6 +364,35 @@ pub fn assemble_event_program_module(
     } else {
         lower_functions(&view)?
     };
+    // The package also carries scenario selectors for the AV view. The C
+    // event module exposes its own cells and does not export those selectors.
+    // Keep any selector still referenced by checked code or the init chain.
+    let referenced_defs: std::collections::HashSet<_> = view
+        .functions()
+        .iter()
+        .flat_map(|f| &f.body.exprs)
+        .filter_map(|expr| match &expr.kind {
+            ExprKind::Call { callee, .. }
+            | ExprKind::CreateClosure { callee, .. }
+            | ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
+            _ => None,
+        })
+        .collect();
+    let unused_selectors: std::collections::HashSet<_> = view
+        .functions()
+        .iter()
+        .filter(|f| f.source_name.contains("___age_state_") && !referenced_defs.contains(&f.def_index))
+        .map(|f| rust_fn_name(f.source_name))
+        .collect();
+    lowered.functions.retain(|f| {
+        !unused_selectors.contains(&f.name) || lowered.init_fns.contains(&f.name)
+    });
+    // Package specialization can retain an unused variant with a borrowed
+    // payload. No Rust declaration is needed when nothing refers to it.
+    lowered.variants.retain(|variant| {
+        !variant.arms.iter().any(|(_, payload)| *payload == Some(Ty::Str))
+            || view.references_type(variant.type_index)
+    });
 
     // Cells are derived from the lowered module statics, not from the
     // program's field spelling table: package pages mix store fields and

@@ -5155,15 +5155,16 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         ))
                     })?
                 };
-                self.coll_temp(
-                    id,
-                    rust_ty_str(self.view, to),
-                    RExpr::Call {
-                        func,
-                        args: vec![RExpr::Ref { inner: Box::new(o) }],
-                    },
-                    out,
-                )
+                let rust_ty = rust_ty_str(self.view, to);
+                let call = RExpr::Call {
+                    func,
+                    args: vec![RExpr::Ref { inner: Box::new(o) }],
+                };
+                if matches!(to, Ty::List(_)) {
+                    self.coll_temp_mut(id, rust_ty, call, out)
+                } else {
+                    self.coll_temp(id, rust_ty, call, out)
+                }
             }
             hir::ExprKind::ObjectCtor {
                 eval_args, keys, ..
