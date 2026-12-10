@@ -1028,6 +1028,29 @@ pub fn first(text str) int {
     }
 
     #[test]
+    fn web_preserves_sqlite_handles_and_inline_json_and_http_types() {
+        let source = r#"
+fn check(db SqliteDb) int {
+    db.exec("SELECT 1")
+    return http.last_status()
+}
+
+pub fn probe(path str) int {
+    let value = json.parse(fs.read_text(path))
+    let db = sqlite.open(":memory:")
+    let status = check(db)
+    db.exec("SELECT 1")
+    return status
+}
+"#;
+        let (rust, proofs) = transpile_back_module_to_rs_with_proofs("host_types", source, None).unwrap();
+        assert!(rust.contains("json::parse(&(a2r_std::fs::read_text(path)))"), "{rust}");
+        assert!(rust.contains("(a2r_std::http::last_status() as i64)"), "{rust}");
+        assert!(rust.contains("check((db).clone())"), "{rust}");
+        assert!(proofs.iter().any(|proof| proof.module == "http" && proof.symbol == "last_status"));
+    }
+
+    #[test]
     fn bearer_post_uses_the_verified_producer_for_each_context() {
         let body = r#"return http.post_bearer("http://localhost", "{}", "key")"#;
         let source = format!("fn request() str {{ {body} }}");

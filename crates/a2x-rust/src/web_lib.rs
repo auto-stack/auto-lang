@@ -1672,6 +1672,12 @@ impl WebEmitter {
         }
         let actual = self.guess_expr_type(expr, &ctx.locals);
         match param_ty {
+            Some(RType::SqliteDb) if matches!(expr.kind, ExprKind::Var(_)) => {
+                // Auto connections are shared handles. The Rust facade's clone
+                // retains the same connection and transaction.
+                let handle = self.emit_expr(expr, ctx, None)?;
+                Ok(format!("({handle}).clone()"))
+            }
             Some(RType::StrView) => {
                 let s = self.emit_expr(expr, ctx, Some(&RType::StrView))?;
                 match &expr.kind {
@@ -2198,6 +2204,12 @@ impl WebEmitter {
                     };
                     return self.emit_json_as_bool(arg_expr(value), ctx, expected);
                 }
+                if std_mod == "json" && method == "parse" && args.len() == 1 {
+                    let input = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+                    let call = format!("a2r_std::json::parse({input})");
+                    self.record_stdlib_call("json", "parse", call.clone());
+                    return Ok(call);
+                }
                 if std_mod == "json"
                     && matches!(method, "encode" | "get" | "get_at" | "as_string" | "as_int" | "len")
                 {
@@ -2244,6 +2256,11 @@ impl WebEmitter {
                         "{{ let __response = {request}; a2r_std::http::set_last_status(__response.0); __response.1 }}"
                     );
                     self.record_stdlib_call(std_mod, method, emitted.clone());
+                    return Ok(emitted);
+                }
+                if std_mod == "http" && method == "last_status" && args.is_empty() {
+                    let emitted = "(a2r_std::http::last_status() as i64)".to_owned();
+                    self.record_stdlib_call("http", "last_status", emitted.clone());
                     return Ok(emitted);
                 }
                 let base_call = if std_mod == "sqlite" && method == "open" {
