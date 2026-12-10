@@ -200,6 +200,10 @@ AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `
 
 013 Gallery 固定源 `4a6de667` 已接 `value: .store.input` → `oninput: .SetInput` → `store.SetInput(text)`，保留真实 Enter 提交和 `store.AddTodo()`。旧 A/B 的源码快照没有该显式转发，原发布恢复合同继续逐格核对。当前只完成身份与源码对账。已将首轮 AutoEdit 正式安装及真实界面业务脚本排入本轮执行队列，等待同机构建占用释放。
 
+T-02 补测。隔离诊断副本用受检 `dynamic` 替换旧签名拼写，从相同 AV 入口复跑 104.870 秒，未出现未知类型诊断。随后记录 162 条旧 JSON 原语拒绝，分别为 `get` 84、`type_of` 28、`len` 27、`get_at` 16、`keys` 7，同时有未解析的 HTTP 和 Term 宿主。对生产合并源采用与该诊断副本字节一致的 15 项签名变更，提交 `aa266b726bd091125d2840f9ed05f2ace3f609d0`，外置契约的动态签名保持原先形式待单独核验。公共 JSON/HTTP 与在途 PLAN-1327 的修复重合。T-02 仍需同源受检派发、终端桥和实际装包。
+
+T-03 补测。以 Git 导出 013 的旧 A、旧 B 和当前源码三份，每份 6 个业务源文件逐一验证 Git 字节。各自使用同版本主题，投影只改 pac 的 Vue 渲染声明为 Rust。通过归档前保留的 AutoMan 工具（AutoOS 095，SHA-256 `0aa2cfb5e02a700f497a46190772426fa47742c3cadd07361d5809a0443e2d1b`）和与当前语言代码、UI 字节对账的 1323 AutoUI 工具，对当前源码执行 `auto gen <project> -r rust --delivery-root <staging-bundle>`，109.453 秒生成 5,817 个文件，随包资源校验 1.010 秒通过。由生成的 `View::input` 和 `AppMsg::SetInput` 静态确认向 `TodoStoreMsg::SetInput` 转发。实际编译、输入、提交、勾选及回退仍待验证。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
