@@ -147,6 +147,10 @@ total_steps: 5
 
 2026-12-11 · stage new，revision 2，outcome pass，next work。用户明确授权跑完固定回归，复审通过后合并，剩余源码与冷编译分别移交 PLAN-096、PLAN-1328。三项实现与历史审计证据保留；完整固定组尚未执行。经核对，本轮无独立指派的终审者，复审将另起一轮核对冻结代码、完整回归与规范增量。
 
+2026-12-11 · 等待机上固定回归时同步已落地的 PLAN-175。AutoLang 实现和规范候选 `b19d924d217892dcdbe4ffbc4c8f81e1962352fc` 与 AutoUI 候选 `4797803c1b1130dff9b2eead7dc62ff141fcd4fe` 均经 range-diff 核对，六个和五个原补丁逐一等价。主线的 AGE 会话和 AV 变化使旧 28 应用审计保留为历史对照。原候选的缺口已交接给 AutoOS PLAN-096 和 AutoLang PLAN-1328。
+
+宽事件测试改用临时目录，消除了对计划归档后会清理的材料路径的依赖。在本轮候选上重新显式准备 AutoUI libtest 用时 376.669 秒。宽事件单项通过，测试 0.52 秒，含启动与收尾 1.479 秒。完整 guest 范围日常 4/4（0.07 秒）、构建验证 5/5（1.88 秒），两次执行合计墙钟 2.391 秒。AutoLang 四个固定组仍等待其他机器任务释放；排队和选择见材料目录的 review-fixed-occupancy.log 与 final-group-selection/selection.json。
+
 ## 9. 待澄清事项
 
 - `sys.*`（`025-sys-monitor`）与 `auto.env`（`036-tetris`）在 `auto-ui` `av_backend` 是否已有部分托管实现或需同步开端接能力，T-03 开工前先只读核对 `auto-ui` 与 `ace-av-core`。
