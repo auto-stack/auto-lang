@@ -1,41 +1,81 @@
 ---
 plan_id: PLAN-1322
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: execution_done
+plan_revision: 1
 feature_name: a2r-dynamic-list-recovery
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-10
-
-# /auto-plan:review 结束时填写：
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
-total_steps: 0
+touched_goals: []
+affects: [ace-a2x]
+current_step: 2
+total_steps: 2
 ---
 
-# [PLAN-1322] a2r-dynamic-list-recovery
+# [PLAN-1322] ACE/A2R 动态列表降阶
 
-## 变更摘要
+## 0. 变更摘要
 
-## 目标
+恢复 Rust 降阶中受检动态列表的读取和类型转换，随后实测 auto-edit 的 merged 启动。
 
-## 架构方案
+## 1. 目标
 
-## 需求分析与背景调查
-（从 docs/specs/overview.md 与相关 module spec 取材）
+编译器将动态列表转换为 A2R 的列表表示，按声明的元素类型验证值，保留源列表，失败时传播类型或资源错误。用真实桌面入口启动 auto-edit，并在窗口打开时留在桌面供用户查看。
 
-## 详细设计
+## 2. 架构方案
 
-## 测试设计
+沿用现有 HIR `DynCast` 和 Rust 列表运行时。列表物化通过受检元素转换和现有列表分配、错误清理完成。
 
-## 验收标准
+## 3. 技术栈
 
-## 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+Rust、ACE/A2X、Windows 桌面。auto-lang 基于 PLAN-1321 的 `ec0572fcf5`，auto-ui 固定 `fcd93e1c`，auto-edit 固定 `b46d850`。
 
-## 复审记录
+## 4. 需求分析与背景调查
 
-## 待澄清事项
+用户在上一轮 HTTP 切片后明确授权修复列表转换和 merged 实测。auto-edit 的设计见 `docs/designs/005-ace-a2r-rs-route.md` §4.2。PLAN-1321 真实启动已过 HTTP 准入，在 `lower_coll.rs` 拒绝 `DynCast -> list`。AV 的参照实现是 `crates/av-core/src/av.rs` 的 `dyn_materialize_to`，会在物化时只读源容器并按顺序检查元素。
+
+## 5. 详细设计
+
+复用已支持的动态标量转换和列表预算。嵌套列表递归物化，动态元素保留其既有值语义。类型不匹配时释放已物化的部分列表。
+
+实际启动发现文件树将恢复出的列表写入动态对象，随后还要读原列表。列表装箱按读取操作降阶，保留源列表及其别名，并验证装箱后的再物化。
+
+### 规范增量
+
+- SD-01 对应 `crates/a2x-rust/src/lower_coll.rs`、`crates/a2x-rust/src/coll.rs`。Rust 目标为已有表示的动态列表增加到列表槽的物化，验证见 AC-01。此项补齐已有 HIR 行为。
+
+## 6. 测试设计
+
+通过普通语言前门验证 `DynCast` 降阶。用真实 ACE/A2R merged 桌面和受检 AV 后端验证 JSON 列表、元素顺序、文本保留和错误反例。单独运行 auto-edit 真实入口记录结果。固定组为 `ace-a2x`。
+
+## 7. 验收标准
+
+- AC-01（work，已通过）真实 merged 桌面探针执行列表转换并保留顺序、文本和原列表，错误的顶层类型与元素类型均失败。生成运行时中直接验证 `DynType` 和部分列表清理。
+- AC-02（work，已实测）auto-edit merged 越过列表转换和列表装箱错误。编译仍停在编辑器宿主原语 `auto.widget.editor.set-text.v1`，未创建窗口。
+
+## 8. 执行步骤
+
+- [x] T-01（work）在 `crates/a2x-rust/src/lower_coll.rs` 与 `coll.rs` 实现并验证 AC-01。
+- [x] T-02（work，依赖 T-01）构建同组 auto-ui 工具，执行 merged 窗口检查，验证 AC-02。
+
+工作树为 `C:/Users/zhaop/.codex/worktrees/lang-1322/auto-lang`，分支 `plan-1322-dev`。同组 auto-ui、auto-down、auto-web 作为固定依赖。输出在 `D:/autostack/plan-artifacts/plan-1322`。
+
+## 9. 复审记录
+
+new 阶段确认授权和范围，版本为 1，交给 work。
+
+work 阶段完成列表切片，独立复审和合并待办。编译器提交为 `0503549119`、`39790c2f51`，auto-ui 工具基于 `fcd93e1c`。auto-down 为 `72e5eca`，auto-web 为 `589326f`。
+
+- 正常语言前门的 `cargo test -p ace-a2x-rust --test plan1115_t01_pilots` 共 16 项通过，测试执行 0.17 秒。新增用例单独运行 0.04 秒，含进程启动的墙钟为 1.658139 秒，日志为 `test-dyn-list-roundtrip.log`。
+- 用 `--internal-vm-exec-ace`、`AUTO_UI_ENGINE=a2r`、`AUTO_UI_BACK_TOPOLOGY=merged` 启动真实列表探针。Rust 执行 `Fetch` 一次，渲染 21 帧，界面显示 `中文🐦`。错误元素与错误顶层类型各拒绝一次。记录在 `list-probe-merged-v3/evidence.json`。启动前一版探针中的借用语法错误已修正为显式移出列表元素。
+- 在真实生成的 Rust 模块上验证 `DynType`、部分转换的节点与文本释放、数字列表 backing 释放、装箱后原列表与别名保留，共 2 项通过，见 `runtime-check-roundtrip.log`。一次额外负控显示旧文本释放路径的 backing 计数不回减，裸文本释放同样复现，使用独立文本计数和列表 backing 计数观察清理。
+- AutoUI 的 `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_a2r_guest::tests` 共 7 项通过，0.53 秒。固定组 `ace-a2x` 共 660 通过、1 失败、15 跳过，执行 83.132 秒。唯一失败为 PLAN-1321 已在主检出复现的 A2PY 平台原语计数，期望 172，实际 180。见 `test-ui-a2r.log` 与 `fixed-ace-a2x-roundtrip/results.json`。
+- auto-edit 的首轮 merged 验证通过列表恢复后，在复用文件树列表 `g` 时报 `use-after-move`，已修复。第二轮真实启动越过该处，在 `call target not admitted (def #1388)` 退出。临时诊断构建解析出 `auto.widget.editor.set-text.v1`，见 `auto-edit-merged-diagnostic/stderr.txt`。诊断修改已撤回并恢复正常工具构建。
+
+实测与测试记录均保留在 `D:/autostack/plan-artifacts/plan-1322`。
+
+## 10. 待澄清事项
+
+当前无。HTTP 或列表转换之外的新缺口根据真实启动诊断记录。
