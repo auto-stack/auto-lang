@@ -21,13 +21,14 @@ total_steps: 4
 
 ## 变更摘要
 
-2026-12-10 r1。承接 [PLAN-1319](1319-decouple-non-ui-repos-from-auto-lang-core.md)，属于 **L2 架构级收官计划**：先撰写并冻结正式设计文档 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`，随后将最后的重度消费者 `auto-ui-compiler`（与 `auto-lsp` / `auto-ui-tools`）从旧 `auto-lang-core::{ast,parser,session}`（~1,850 处引用）全面切换至 ACE 前端体系（`ace-core` + `ace-source-query` + `ace-a2x-ts` / `ace-vue`），最后物理整树删除剩余全部旧前端包（`auto-lang-core`、`auto-ast`、`auto-lex`、`auto-parser-api` 与旧 `crates/auto-lang` 门面层），完成全栈 100% 纯 ACE 架构闭环。
+2026-12-10 r2（承接 PLAN-1318 Option A 裁定）。承接 [PLAN-1319](1319-decouple-non-ui-repos-from-auto-lang-core.md)，属于 **L2 架构级收官计划**：先撰写并冻结正式设计文档 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`，随后一并完成两项最终切换与物理删除——(a) 将最后的重度消费者 `auto-ui-compiler`（与 `auto-lsp` / `auto-ui-tools`）从旧 `auto-lang-core::{ast,parser,session}`（~1,850 处引用）全面切换至 ACE 前端体系（`ace-core` + `ace-source-query` + `ace-a2x-ts` / `ace-vue`），(b) 扩展 `ace-a2x-rust` 支持惯用 Rust / Axum / `a2r_std` / `serde_json` / `async` / `try-catch` 库发射并接管 `auto-generation-core/src/shared_generation.rs` 与 `auto-web/src/api_gen.rs` 后整树物理删除剩余 `crates/auto-generation-core/src/rust_backend/`，最后物理整树删除剩余全部旧前端包（`auto-lang-core`、`auto-ast`、`auto-lex`、`auto-parser-api` 与旧 `crates/auto-lang` 门面层），完成全栈 100% 纯 ACE 架构闭环。
 
 ## 目标
 
 1. 输出并确认 L2 设计文档 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`（登记于 `docs/design/00-intro.md`），定义 `widget`/`model`/`msg`/`view`/`design`/`style`/`store`/SFC 发射在 `ace-core` 语法/HIR 体系下的映射与 parity 门；
 2. 完成 `auto-ui-compiler`、`auto-lsp` 与 `auto-ui-tools` 向 ACE 前端的完整迁移，实现 `auto-ui` 全 workspace 对 `auto-lang-core`/`auto-ast`/`auto-lex`/`auto-parser-api` 零依赖；
-3. 物理删除 `crates/auto-lang-core`、`crates/auto-ast`、`crates/auto-lex`、`crates/auto-parser-api` 与旧 `crates/auto-lang` 重导出层，同步 `man-install.py`/`web-install.py`/`scripts/test-groups.toml` 并通过全 7 仓终验。
+3. 扩展 `ace-a2x-rust` 支持 Axum / `a2r_std` / `serde_json::Value` / `async`/`.await` / `try/catch` 库发射并接管 `shared_generation.rs` + `auto-web/src/api_gen.rs`，彻底物理删除 `crates/auto-generation-core/src/rust_backend/`；
+4. 物理删除 `crates/auto-lang-core`、`crates/auto-ast`、`crates/auto-lex`、`crates/auto-parser-api` 与旧 `crates/auto-lang` 重导出层，同步 `man-install.py`/`web-install.py`/`scripts/test-groups.toml` 并通过全 7 仓终验。
 
 ## 架构方案
 
@@ -44,8 +45,8 @@ total_steps: 4
 ## 详细设计
 
 1. **L2 设计文档（T-00）**：制定 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`，明确 UI AST（`Widget`/`View`/`Style`/`Store`/`Msg`/`Event`）与 `ace-core` CST/AGE 节点的映射表及迁移先后顺序；
-2. **`auto-ui` 前端切换（T-01）**：迁移 `auto-ui-compiler`、`auto-lsp`、`auto-ui-tools` 至 `ace-core` + `ace-source-query` + `ace-vue`，验证 1,195+ 编译器用例与 UI examples 全绿；
-3. **旧前端物理删码（T-02）**：删除 `crates/auto-lang-core`、`crates/auto-ast`、`crates/auto-lex`、`crates/auto-parser-api` 与旧 `crates/auto-lang` 门面（按需要保留或收敛根包结构），更新 root `Cargo.toml` 与全部 `test-groups.toml`；
+2. **`auto-ui` 前端与 Web 库发射切换（T-01）**：迁移 `auto-ui-compiler`、`auto-lsp`、`auto-ui-tools` 至 `ace-core` + `ace-source-query` + `ace-vue`（1,195+ 编译器用例与 UI examples 全绿），并扩展 `ace-a2x-rust` 承接 `shared_generation.rs` + `auto-web/api_gen.rs`（PLAN-1318 Option A 遗留清零）；
+3. **旧前端与 `rust_backend/` 物理删码（T-02）**：删除 `crates/auto-generation-core/src/rust_backend/`、`crates/auto-lang-core`、`crates/auto-ast`、`crates/auto-lex`、`crates/auto-parser-api` 与旧 `crates/auto-lang` 门面（按需要保留或收敛根包结构），更新 root `Cargo.toml` 与全部 `test-groups.toml`；
 4. **工具链与全仓终验（T-03）**：更新并验证 `man-install.py`、`web-install.py`、跨 7 仓冷编与 ACE 全套件回归。
 
 ## 测试设计
@@ -65,8 +66,8 @@ total_steps: 4
 ## 执行步骤
 
 - [ ] T-00 · design · 撰写并冻结 `docs/design/77-autoui-compiler-ace-frontend-cutover.md`（并登记于 `docs/design/00-intro.md`）。
-- [ ] T-01 · work · 将 `auto-ui-compiler`、`auto-lsp` 与 `auto-ui-tools` 全部迁移至 ACE 前端体系，解除 `auto-ui` 对旧前端 crate 的依赖。
-- [ ] T-02 · work · 物理删除 `crates/auto-lang-core`、`crates/auto-ast`、`crates/auto-lex`、`crates/auto-parser-api` 及旧 `crates/auto-lang` 冗余门面。
+- [ ] T-01 · work · 将 `auto-ui-compiler`、`auto-lsp` 与 `auto-ui-tools` 全部迁移至 ACE 前端体系，并扩展 `ace-a2x-rust` Web 库发射承接 `shared_generation.rs`/`auto-web/api_gen.rs`。
+- [ ] T-02 · work · 物理删除剩余 `crates/auto-generation-core/src/rust_backend/` 与 `crates/auto-lang-core`/`crates/auto-ast`/`crates/auto-lex`/`crates/auto-parser-api` 及旧 `crates/auto-lang` 冗余门面。
 - [ ] T-03 · review/merge · 更新安装脚本与测试组配置，完成全 7 仓冷编、测试、`man-install`/`web-install` 终验并独立复审归档。
 
 ## 复审记录
