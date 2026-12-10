@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1323
-status: execution_done
+status: executing
 plan_revision: 1
 feature_name: a2r-editor-host-and-a2py-catalog
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-ui-runtime]
-current_step: 3
+current_step: 2
 total_steps: 3
 ---
 
@@ -71,15 +71,16 @@ Rust、ACE/A2X、Windows、Python 目标运行时。基线 auto-lang `f81dae3668
 ## 8. 执行步骤
 
 - [x] T-01 接入编译器与现有 widget 宿主，验证 AC-01。
-- [x] T-02 校对 A2PY 目录并运行覆盖测试，验证 AC-02。
+- [ ] T-02 校对 A2PY 目录并运行覆盖测试，验证 AC-02。A2PY 分项通过，完整固定组门禁在复审后重新开放。
 - [x] T-03 基于同组 AutoUI 构建并实测 auto-edit，验证 AC-03。
 
 工作树组为 `C:/Users/zhaop/.codex/worktrees/lang-1323`。
 
 ## 9. 复审记录
 
-new 阶段完成，版本 1。由本会话执行 work。
+new 阶段完成，版本 1。由本会话执行 work。\n
+2026-12-10 · stage: review · review_scope: final · outcome: needs_fix。冻结 auto-lang `efe782b213`、AutoUI `37b6c206`。保留 AC-01/02/03 的原分项证据。完整 ace-a2x 仍有 8 项失败，另发现本计划改动的一个每日用例在体内调用 rustc。下一步按 F-1323-01 至 F-1323-03 修复并复审。当前保留分支与工作树。[正式评审](../reviews/1323-a2r-editor-host-and-a2py-catalog-review.md)
 
 ## 10. 待澄清事项
 
-本计划的启动与分项回归验收完成。固定组仍需分别处理七项 PLAN-981 包计算入口对隐藏视图列表的拒绝，以及一项 Web Rust 源码边界检查。改动已提交到专用分支，后续 review 和 merge 均待执行。
+本计划的启动与分项回归验收完成。固定组仍需分别处理七项 PLAN-981 包计算入口对隐藏视图列表的拒绝，以及一项 Web Rust 源码边界检查。复审裁决为 needs_fix。修复并验证必跑门禁后复审，随后进入合并、归档与清理。
