@@ -80,6 +80,34 @@ fn editor_intrinsics_emit_typed_widget_host_imports() {
 }
 
 #[test]
+fn text_fallback_keeps_the_original_owned_title_available() {
+    let source = r#"node TitleProbe {
+    model { var out str = "waiting" }
+    msg { Write }
+    view { text f"${.out}" {} }
+    on {
+        .Write -> {
+            let title str = .out + " title"
+            var chosen str = title
+            try {
+                let d = json.parse("{}")
+                chosen = d.title ?? title
+            } catch {
+                chosen = "parse failed"
+            }
+            .out = chosen
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source, "title.at", LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_owned(), "json.value/1".to_owned()],
+        None, true,
+    ).unwrap();
+    assemble_event_program_module(&program, "probe", "probe").unwrap();
+}
+
+#[test]
 #[ignore = "explicit build lane: invokes rustc; daily tier consumes the published module"]
 fn plan1074_event_module_builds_and_loads() {
     let program = compile_component_event_program_allow_stateless(

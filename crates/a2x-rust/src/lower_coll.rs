@@ -1975,7 +1975,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                     .is_some_and(|d| d.name.starts_with("__agg_is_scr_"));
                                 if !is_scrutinee
                                     && (self.is_borrowed_record_param(src.0)
-                                        || self.local_from_outer_branch(src.0))
+                                        || self.local_from_outer_branch(src.0)
+                                        || (src_ty == Some(Ty::StrOwned)
+                                            && self.multi_read_locals.contains(&src.0)))
                                 {
                                     if let Some(cloned) = self.copy_for_live_source(
                                         *value,
