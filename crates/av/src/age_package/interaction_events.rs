@@ -19,7 +19,7 @@ use ace_core::source::age_package::{
 };
 use ace_core::source::packages::PackageModuleInput;
 
-use super::{project_lighting_env, ObservedLightingEnvScene, PhysicsBodyRef, PhysicsMessage};
+use super::{project_lighting_env, EffectsCommand, ObservedLightingEnvScene, PhysicsBodyRef, PhysicsMessage};
 
 pub struct InteractionEventSession {
     snapshot: ProgramSnapshot,
@@ -135,6 +135,25 @@ impl InteractionEventSession {
             EntryArg::Value(Value::I32(second_index)),
         ];
         self.dispatch(message.name(), &payload, limits)
+    }
+
+    pub fn effects_event(&self, command: &EffectsCommand, limits: &ExecLimits) -> Result<(), String> {
+        let (message, id, value) = match command {
+            EffectsCommand::EmitBurst { id, count } => (
+                "EmitBurst", id,
+                Value::I32(i32::try_from(*count).map_err(|_| "particles.event: burst count out of range")?),
+            ),
+            EffectsCommand::SetEmitterPlaying { id, playing } => ("SetEmitterPlaying", id, Value::Bool(*playing)),
+            EffectsCommand::SetModelPose { .. } => return Ok(()),
+        };
+        if !self.handlers.contains_key(message) {
+            return Ok(());
+        }
+        let payload = [
+            EntryArg::Text(Cow::Borrowed(id.as_bytes())),
+            EntryArg::Value(value),
+        ];
+        self.dispatch(message, &payload, limits)
     }
 
     pub fn pick(

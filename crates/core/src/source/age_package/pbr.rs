@@ -141,12 +141,21 @@ pub(crate) fn model_pose_value_kind(attr: &ComponentSceneAttr) -> Option<AttrVal
     }
 }
 
+pub(crate) fn has_extended_model_pose(node: &ComponentNode) -> bool {
+    node.view.scene_components.iter().any(|row| {
+        matches!(row.kind.as_str(), "physicsWorld3d" | "particleEmitter3d")
+            || (row.kind == "model3d" && row.attrs.iter().any(|attr| {
+                attr.key == "deform" && matches!(attr.value.kind, ExprKind::BoolLit(true))
+            }))
+    })
+}
+
 pub(crate) fn event_scene_value_functions(
     node: &ComponentNode,
 ) -> Result<Vec<(EventSceneValue, FnItem)>, Vec<Diagnostic>> {
     let mut values = Vec::new();
-    let reads_model_pose = node.view.scene_components.iter().any(|row| {
-        matches!(row.kind.as_str(), "cameraController3d" | "physicsWorld3d")
+    let reads_model_pose = has_extended_model_pose(node) || node.view.scene_components.iter().any(|row| {
+        row.kind == "cameraController3d"
             || (super::super::age_resources::supports_pickable(&row.kind)
                 && row.attrs.iter().any(|attr| attr.key == "pickable"))
     });

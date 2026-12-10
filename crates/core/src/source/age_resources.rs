@@ -36,6 +36,7 @@ pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v
 pub const CAP_AGE3D_LIGHTING_ENV: &str = "age3d.lighting-env.v1";
 pub const CAP_AGE3D_INTERACTION_CAMERA: &str = "age3d.interaction-camera.v1";
 pub const CAP_AGE3D_RAPIER_PHYSICS: &str = "age3d.physics-rapier3d.v1";
+pub const CAP_AGE3D_PARTICLES_SKINNING: &str = "age3d.particles-skinning.v1";
 pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
@@ -512,6 +513,7 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "collider3d",
     "characterController3d",
     "vehicleController3d",
+    "particleEmitter3d",
     "postfx3d",
 ];
 
@@ -552,6 +554,7 @@ pub enum AttrValueKind {
     LightingFogMode,
     InteractionLiteral,
     PhysicsLiteral,
+    EffectsLiteral,
     InteractionBool,
     InteractionTarget,
     PostFxFloat,
@@ -597,6 +600,15 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
     }
     if is_physics_row(element) {
         return physics_attr(element, key).then_some(AttrValueKind::PhysicsLiteral);
+    }
+    if element == "particleEmitter3d" {
+        return matches!(key,
+            "position" | "emit_shape" | "emit_radius" | "emit_half_extents" | "rate" | "burst_count"
+            | "max_particles" | "lifetime_min" | "lifetime_max" | "velocity_min" | "velocity_max"
+            | "spread_deg" | "gravity" | "damping" | "size_start" | "size_end"
+            | "color_start" | "color_end" | "alpha_start" | "alpha_end"
+            | "blending" | "albedo_map" | "playing" | "seed"
+        ).then_some(AttrValueKind::EffectsLiteral);
     }
     match element {
         "pbrMaterial" => return match key {
@@ -716,6 +728,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             return Some(kind);
         }
         match key {
+            "deform" | "blend_to" | "blend_weight" | "time_scale" | "morph_weights" => return Some(AttrValueKind::EffectsLiteral),
             "asset" => return Some(AttrValueKind::ResourceRef),
             "instance" => return Some(AttrValueKind::SceneAssetSelection),
             "pbr" => return Some(PbrMaterialRef),
@@ -814,7 +827,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_procedural_instancing_row(element)
         || is_lighting_env_row(element)
         || is_postfx_row(element)
-        || element == "cameraController3d"
+        || matches!(element, "cameraController3d" | "particleEmitter3d")
         || is_physics_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
@@ -828,6 +841,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     match key {
         "kind" => is_2d_leaf,
         "asset" | "instance" | "pbr" | "pickable" => element == "model3d",
+        "deform" | "blend_to" | "blend_weight" | "time_scale" | "morph_weights" => element == "model3d",
         key if clip_attr_kind(key).is_some() => element == "model3d",
         // 3D 专属
         "yaw" | "pitch" | "model" => is_3d,

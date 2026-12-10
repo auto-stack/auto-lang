@@ -40,6 +40,7 @@ use crate::atom_text::{Diagnostic, Span};
 use crate::verify::CheckedModule;
 
 mod lighting_env;
+pub mod effects3d;
 mod live_view;
 mod materials_postfx;
 mod pbr;
@@ -47,7 +48,7 @@ pub mod physics3d;
 mod procedural;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
-pub(crate) use pbr::{model_pose_value_kind, stateful_scene_value_functions};
+pub(crate) use pbr::{has_extended_model_pose, model_pose_value_kind, stateful_scene_value_functions};
 pub(crate) use pbr::{event_batch_value_functions, event_scene_value_functions};
 pub use pbr::{EventBatchValue, EventSceneValue};
 pub(crate) use procedural::procedural_scene_value_functions;
@@ -606,6 +607,8 @@ pub enum AgeSceneElement {
         target_node: Option<String>,
     },
     Physics3d(Box<physics3d::PhysicsRow>),
+    ParticleEmitter3d(Box<effects3d::ParticleEmitter>),
+    DeformModel3d(Box<effects3d::DeformModel>),
     PostFx3d {
         tonemapping: String,
     },
@@ -7309,10 +7312,16 @@ fn resolve_scene_elements(
             diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
             vec![diagnostic]
         })?;
+        let mut effects = effects3d::check_profile(&comp.node, capabilities).map_err(|mut diagnostic| {
+            diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+            vec![diagnostic]
+        })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for (index, row) in comp.node.view.scene_components.iter().enumerate() {
             let element = if let Some(physical) = physics.remove(&index) {
                 AgeSceneElement::Physics3d(Box::new(physical))
+            } else if let Some(effect) = effects.remove(&index) {
+                effect
             } else if row.kind == "shape2d" {
                 AgeSceneElement::Shape2d
             } else if row.kind == "group2d" {

@@ -82,7 +82,7 @@ fn interaction_models(
         });
     }
     for row in &component.scene {
-        if row.kind != "model3d" || !matches!(&row.element, AgeSceneElement::Element3d) {
+        if row.kind != "model3d" || !matches!(&row.element, AgeSceneElement::Element3d | AgeSceneElement::DeformModel3d(_)) {
             continue;
         }
         let reference = component.resource_refs.iter()

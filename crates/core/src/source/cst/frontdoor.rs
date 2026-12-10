@@ -2465,13 +2465,9 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                         function.params.splice(..0, widget_inputs.iter().cloned());
                     }
                 }
-                let physics = node
-                    .view
-                    .scene_components
-                    .iter()
-                    .any(|row| row.kind == "physicsWorld3d");
+                let reads_model_pose = crate::source::age_package::has_extended_model_pose(&node);
                 for (si, scene) in node.view.scene_components.iter().enumerate() {
-                    let physics_model = physics
+                    let has_model_pose = reads_model_pose
                         && scene.kind == "model3d"
                         && scene.attrs.iter().any(|attr| attr.key == "model");
                     // PLAN-981：属性名在**一行内必须唯一**。此前重复键被静默接受，
@@ -2557,7 +2553,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             &scene.kind,
                             &attr.key,
                         ) {
-                            Some(AttrValueKind::Value) if physics_model => {
+                            Some(AttrValueKind::Value) if has_model_pose => {
                                 crate::source::age_package::model_pose_value_kind(attr)
                                     .unwrap_or(AttrValueKind::Value)
                             }
@@ -2675,7 +2671,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             }
                             AttrValueKind::TileMapScalar => {}
                             AttrValueKind::PbrMaterialRef => {}
-                            AttrValueKind::PhysicsLiteral => {}
+                            AttrValueKind::PhysicsLiteral | AttrValueKind::EffectsLiteral => {}
                             AttrValueKind::PbrFloat | AttrValueKind::PbrVec3 | AttrValueKind::PbrIndex
                             | AttrValueKind::ClipText | AttrValueKind::ClipFlag
                             | AttrValueKind::ClipFloat | AttrValueKind::ClipIndex => {
