@@ -3,7 +3,7 @@
 //! assembly, UI dependency or delegation back to the mixed API facade lives here.
 //! PLAN-890 T-02: this module is the bounded future shared-carrier source;
 //! physical package relocation follows the full T-02 freeze.
-use auto_lang_core::api::{ApiAttrs, ApiEndpoint, ApiField, ApiModule, ApiParam, ApiType};
+use auto_api_contract::{ApiAttrs, ApiEndpoint, ApiExtractor, ApiField, ApiModule, ApiParam, ApiType};
 use auto_val::AutoResult;
 use std::path::Path;
 
@@ -44,22 +44,98 @@ pub fn assembly_freshness(recorded: Option<&str>, current: Option<&str>) -> bool
     }
 }
 
-/// Try to parse API file with full AST parsing
+/// Try to parse API file using the standalone surface contract extractor.
 pub fn try_full_parse(api_content: &str) -> Option<ApiModule> {
-    use auto_lang_core::api::ApiExtractor;
+    let module = ApiExtractor::new()
+        .extract_from_source("api", api_content)
+        .ok()?;
 
-    let mut parser = auto_lang_core::Parser::from(api_content);
-    let ast = parser.parse().ok()?;
-
-    let extractor = ApiExtractor::new();
-    let module = extractor.extract("api", &ast.stmts);
-
-    // Only return if we found endpoints
+    // Only return if we found endpoints or types
     if module.endpoints.is_empty() && module.types.is_empty() {
         None
     } else {
         Some(module)
     }
+}
+
+/// Transpile a raw captured handler body string into indented Rust lines and
+/// collect embedded stdlib reference proofs (PLAN-1319).
+pub fn transpile_handler_body_source_with_proofs(
+    body_source: &str,
+    endpoint: &ApiEndpoint,
+    api_module: &ApiModule,
+) -> Result<
+    (
+        Vec<String>,
+        Vec<auto_lang_core::stdlib_assembly::reference::ReferenceProof>,
+    ),
+    String,
+> {
+    use auto_lang_core::ast::{Stmt, Type};
+    use auto_val::AutoStr;
+
+    let mut synthetic = String::new();
+    for api_type in &api_module.types {
+        synthetic.push_str("type ");
+        synthetic.push_str(&api_type.name);
+        synthetic.push_str(" {\n");
+        for f in &api_type.fields {
+            synthetic.push_str(&format!("    {} {}\n", f.name, f.ty));
+        }
+        synthetic.push_str("}\n");
+    }
+    let sig_params: Vec<String> = endpoint
+        .params
+        .iter()
+        .map(|p| format!("{} {}", p.name, p.ty))
+        .collect();
+    synthetic.push_str(&format!(
+        "fn __handler({}) {{\n{}\n}}",
+        sig_params.join(", "),
+        body_source
+    ));
+    let mut parser = auto_lang_core::Parser::from(&synthetic);
+    parser.skip_check = true;
+    let code = parser.parse().map_err(|e| e.to_string())?;
+    let body = code
+        .stmts
+        .into_iter()
+        .find_map(|s| match s {
+            Stmt::Fn(f) => Some(f.body),
+            _ => None,
+        })
+        .ok_or_else(|| "failed to extract synthetic handler body".to_string())?;
+
+    let mut trans = crate::rust_backend::RustTrans::new(AutoStr::from("api_handler"));
+    trans.assembly_runtime = auto_lang_core::stdlib_assembly::host::RustRuntime::Embedded;
+    if endpoint.return_type.contains("Future<") {
+        trans.set_async_ctx(true);
+    }
+    for api_type in &api_module.types {
+        let fields: Vec<(&str, Type)> = api_type
+            .fields
+            .iter()
+            .map(|f| (f.name.as_str(), Type::StrOwned))
+            .collect();
+        trans.register_type(&api_type.name, fields);
+    }
+    let params: Vec<(AutoStr, Type)> = endpoint
+        .params
+        .iter()
+        .map(|p| {
+            let ty = match p.ty.as_str() {
+                "int" | "uint" | "u64" | "i64" => Type::Int,
+                "bool" => Type::Bool,
+                "float" => Type::Float,
+                _ => Type::StrOwned,
+            };
+            (AutoStr::from(p.name.as_str()), ty)
+        })
+        .collect();
+    let lines = trans
+        .transpile_body_stmts(&body, &params)
+        .map_err(|e| e.to_string())?;
+    Ok((lines, trans.assembly_references))
 }
 
 /// Generate Rust server code (Axum-based)
@@ -182,7 +258,7 @@ pub fn rust_code_region_mask(line: &str) -> Vec<bool> {
     mask
 }
 
-/// Generated backends use the embedded standard library from auto-lang-core.
+/// Generated backends use the embedded standard library from auto-host-runtime.
 /// Qualify the transpiler preamble and paths while preserving standalone faces.
 pub fn qualify_a2r_std(code: String) -> String {
     // Plan 742 R3 (F-742-R3-01): single-pass, priority-ordered scan over
@@ -221,8 +297,9 @@ pub fn qualify_a2r_std(code: String) -> String {
                     // migrate in code regions only, preserving literal bytes.
                     let mut consumed = false;
                     for (prefix, replacement) in [
-                        ("auto_lang_core::a2r_std", "auto_lang_core::a2r_std"),
-                        ("auto_lang::a2r_std", "auto_lang_core::a2r_std"),
+                        ("auto_host_runtime::a2r_std", "auto_host_runtime::a2r_std"),
+                        ("auto_lang_core::a2r_std", "auto_host_runtime::a2r_std"),
+                        ("auto_lang::a2r_std", "auto_host_runtime::a2r_std"),
                     ] {
                         if let Some(after) = l[i..].strip_prefix(prefix) {
                             if after
@@ -262,7 +339,7 @@ pub fn qualify_a2r_std(code: String) -> String {
                     }
                     // Generic qualification.
                     if l[i..].starts_with("a2r_std::") {
-                        out.push_str("auto_lang_core::a2r_std::");
+                        out.push_str("auto_host_runtime::a2r_std::");
                         i += "a2r_std::".len();
                         continue;
                     }
@@ -270,7 +347,7 @@ pub fn qualify_a2r_std(code: String) -> String {
                     if is_use_line && l[i..].starts_with("a2r_std") {
                         let after = &l[i + "a2r_std".len()..];
                         if after.starts_with(';') || after.starts_with("::*") {
-                            out.push_str("auto_lang_core::a2r_std");
+                            out.push_str("auto_host_runtime::a2r_std");
                             i += "a2r_std".len();
                             continue;
                         }
@@ -1026,7 +1103,7 @@ mod qualify_faces_tests {
 
     /// fix-rand-face: standalone-only faces route to the app workspace's
     /// a2r-std path dep (::a2r_std), while generic modules qualify through
-    /// the embedded facade (auto_lang_core::a2r_std). sqlite pins the
+    /// the neutral runtime facade (auto_host_runtime::a2r_std). sqlite pins the
     /// Plan 742 precedent; rand pins the Plan 907 addition.
     #[test]
     fn sqlite_and_rand_route_standalone_generic_unchanged() {
@@ -1038,6 +1115,6 @@ let h = a2r_std::env::get(\"K\");"
         );
         assert!(out.contains("::a2r_std::sqlite::open(p)"), "{out}");
         assert!(out.contains("::a2r_std::rand::secure_hex(32)"), "{out}");
-        assert!(out.contains("auto_lang_core::a2r_std::env::get"), "{out}");
+        assert!(out.contains("auto_host_runtime::a2r_std::env::get"), "{out}");
     }
 }

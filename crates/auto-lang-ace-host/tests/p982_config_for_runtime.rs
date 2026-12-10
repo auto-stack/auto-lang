@@ -6,8 +6,8 @@
 //!
 //! 文本元素仍具名拒绝（`list-at.i32` 只读 i32/bool/char），见 av-core 的错误文本。
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 fn outcome_of(source: &str) -> AceConfigOutcome {
     let _ = auto_lang_ace_host::install();

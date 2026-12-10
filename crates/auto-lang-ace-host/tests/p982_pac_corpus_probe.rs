@@ -6,8 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use auto_lang_core::ace_config::ConfigEngineChoice;
-use auto_lang_core::config::AutoConfig;
+use auto_host_runtime::ace_config::ConfigEngineChoice;
+use auto_lang_ace_host::config::AutoConfig;
 use auto_val::Obj;
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -40,7 +40,7 @@ fn p982_pac_corpus_ace_coverage() {
     if let Ok(one) = std::env::var("P982_PAC_ONE") {
         files.retain(|f| f.display().to_string().contains(&one));
     }
-    let legacy_err = auto_lang_core::ace_config::parse_config_engine("legacy-vm")
+    let legacy_err = auto_host_runtime::ace_config::parse_config_engine("legacy-vm")
         .expect_err("legacy-vm config engine is retired");
     assert!(legacy_err.contains("ace.config/vm-retired"), "{legacy_err}");
     let mut ok = 0usize;

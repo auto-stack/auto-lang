@@ -1,0 +1,29 @@
+[package]
+name = "auto-stdlib-assembly"
+version = "0.1.0"
+edition = "2021"
+description = "Stdlib assembly contract, inventory loader, provider selection, manifest, and target verification (PLAN-1319; zero legacy auto-lang-core/auto-ast deps)"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = []
+code-editor = []
+streaming-http = []
+python = []
+
+[dependencies]
+auto-host-runtime = { path = "../auto-host-runtime" }
+auto-diagnostics = { path = "../auto-diagnostics" }
+a2r-std = { path = "../a2r-std" }
+auto-val = { path = "../auto-val", features = ["serde"] }
+ace-semantics-contract = { path = "../semantics-contract" }
+dirs = { workspace = true }
+miette = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+syn = { version = "2", features = ["full", "parsing", "printing", "visit"] }
+toml = { workspace = true }
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = { workspace = true }

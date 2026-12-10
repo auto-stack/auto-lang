@@ -24,7 +24,7 @@
 #![cfg(windows)]
 
 use auto_lang_ace_host::shell_bridge::{run_shell_script, ShellHost, ShellHostError, ShellRun};
-use auto_lang_core::{AceOutcome, AceRequest, AceRunReport};
+use auto_host_runtime::{AceOutcome, AceRequest, AceRunReport};
 
 /// A host that answers nothing: these scripts make no host call, so any
 /// call reaching it is a failure of the test's own premise.

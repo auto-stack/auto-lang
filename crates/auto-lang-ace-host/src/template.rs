@@ -14,7 +14,7 @@ use std::time::Duration;
 use ace_av::console_host::ConsoleCapture;
 use ace_av_core::av::{execute_sched, CancelFlag, ExecLimits};
 use ace_av_core::mir::MirModule;
-use auto_lang_core::{AceOutcome, AceSpan};
+use auto_host_runtime::{AceOutcome, AceSpan};
 
 /// Engine identifier reported on every successful [`TemplateReport`].
 pub const TEMPLATE_ENGINE_ID: &str = "av";
@@ -940,7 +940,7 @@ fn compile_frontend(source: String) -> Compiled {
 fn compile_on_vm_stack(source: &str) -> Result<MirModule, TemplateError> {
     let source = source.to_string();
     let spawned = std::thread::Builder::new()
-        .stack_size(auto_lang_core::compiler_thread_stack_size())
+        .stack_size(auto_host_runtime::compiler_thread_stack_size())
         .spawn(move || compile_frontend(source));
     let joined = spawned
         .map_err(|e| {

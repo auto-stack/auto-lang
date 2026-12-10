@@ -6,8 +6,8 @@
 //! 2. **运行时变量**（`items` 绑定了字面数组，但 `for` 吃的是变量）若不展开，必须是
 //!    **具名**诊断（`source.` / `config.` / `pending`），不是 panic、不是静默空展开。
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest};
+use auto_host_runtime::eval_config_with_ace;
 
 fn run(source: &str) -> Result<(), String> {
     let _ = auto_lang_ace_host::install();

@@ -104,7 +104,7 @@ pub fn parse_gen_test_file(content: &str) -> Result<Vec<GenTestCase>, String> {
 
 /// Run a single generation test case
 pub fn run_gen_test(test: &GenTestCase) -> Result<(), String> {
-    let bindings = match auto_lang_core::atom::AtomReader::new().parse(&test.data) {
+    let bindings = match auto_ace_config::config::parse_atom(&test.data) {
         Ok(atom) => crate::ace_template::atom_to_bindings(&atom).map_err(|e| e.to_string())?,
         Err(_) => Vec::new(),
     };

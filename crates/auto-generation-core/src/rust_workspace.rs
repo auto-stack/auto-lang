@@ -606,6 +606,8 @@ pub fn try_ensure_workspace_for(
         String::new()
     };
     let auto_lang_core_rel = auto_lang_rel.replace("crates/auto-lang", "crates/auto-lang-core");
+    let auto_host_runtime_rel =
+        auto_lang_rel.replace("crates/auto-lang", "crates/auto-host-runtime");
     // Mixed workspaces: the web implementation crate is resolved through the
     // same owner rules the Web facade uses (env → installed → group sibling),
     // pinned to the facade's exact version, so no later ensure can drop it.
@@ -653,8 +655,9 @@ a2r-std = {{ path = "{a2r_std_rel}" }}
 # `auto_media_core::` 公开入口调用需此 dep。
 auto-media-core = {{ path = "{auto_media_core_rel}" }}
 # PLAN-814 T-05 canonical 双直依赖（import_policy.rs）——rust 生成组件的
-# `auto_ui_runtime::ui`/`auto_lang_core` import 需成员直依赖两包。
-{ui_dependencies}{web_dependency}auto-lang-core = {{ path = "{auto_lang_core_rel}" }}
+# `auto_ui_runtime::ui`/`auto_lang_core`/`auto_host_runtime` import 需成员直依赖。
+{ui_dependencies}{web_dependency}auto-host-runtime = {{ path = "{auto_host_runtime_rel}" }}
+auto-lang-core = {{ path = "{auto_lang_core_rel}" }}
 serde_json = "1"
 ureq = {{ version = "2", features = ["json"] }}
 tokio = {{ version = "1", features = ["rt"] }}

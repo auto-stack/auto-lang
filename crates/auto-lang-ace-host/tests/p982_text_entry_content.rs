@@ -2,7 +2,7 @@
 //! 使用借用 `str`（`q.len_bytes()` 与 `q == "中文"`），都经 `run_ace_text`
 //! （Text profile → 受检 lowering → MIR/ABC → `execute_entry_text`）。
 
-use auto_lang_core::{run_ace_text, AceEngineChoice, AceOutcome, AceRequest};
+use auto_host_runtime::{run_ace_text, AceEngineChoice, AceOutcome, AceRequest};
 
 fn run(src: &str, text: &[u8]) -> AceOutcome {
     let _ = auto_lang_ace_host::install();

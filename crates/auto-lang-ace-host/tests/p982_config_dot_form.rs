@@ -7,8 +7,8 @@
 //!
 //! 两层都钉住：值位断言取值，FStr 断言**具名**失败。
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 fn run(source: &str) -> Result<Option<ConfigValue>, String> {
     let _ = auto_lang_ace_host::install();

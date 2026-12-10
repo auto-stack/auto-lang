@@ -22,7 +22,7 @@ pub use template::{Template, TemplateEngine};
 // LEGACY CODE - Kept for backward compatibility during transition
 // ============================================================================
 
-use auto_lang_core::atom::Atom;
+use auto_atom::Atom;
 use auto_val::{AutoPath, AutoResult, AutoStr};
 
 pub struct Mold {
@@ -115,7 +115,7 @@ impl AutoGen {
     pub fn gen_all(&self) -> AutoStr {
         // Extract name from atom - if it's a Node, get its name property
         let atom_name = match &self.data {
-            auto_lang_core::atom::Atom::Node(node) => {
+            Atom::Node(node) => {
                 let name_prop = node.get_prop_of("name");
                 if !name_prop.is_nil() {
                     name_prop.to_astr().to_string()

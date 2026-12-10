@@ -5,7 +5,7 @@ use serde_json::Value;
 use auto_lang_ace_host::session_bridge::{
     install_session_host, install_session_host_with_store, SessionHostGuard,
 };
-use auto_lang_core::{AceSessionLimits, AceSessionOp, AceSessionOutcome};
+use auto_host_runtime::{AceSessionLimits, AceSessionOp, AceSessionOutcome};
 
 /// One host at a time (the registry is single-owner and the tests run on
 /// parallel threads); the guard's stop() runs BEFORE the lock releases
@@ -29,7 +29,7 @@ impl Host {
     }
 }
 
-fn ok_of(r: &auto_lang_core::AceSessionReport) {
+fn ok_of(r: &auto_host_runtime::AceSessionReport) {
     match &r.outcome {
         AceSessionOutcome::Ok => {}
         other => panic!("expected Ok, got {other:?}"),
@@ -44,13 +44,13 @@ fn t970_daemon_pipe_roundtrip() {
     let _host = Host::install();
     let pipe_name = format!("ace-sess-970-{}", std::process::id());
     std::thread::spawn(move || {
-        auto_lang_core::AceDaemon::new().run_pipe(&pipe_name);
+        auto_host_runtime::AceDaemon::new().run_pipe(&pipe_name);
     });
     // Give the listener a moment (the client retries anyway).
     std::thread::sleep(std::time::Duration::from_millis(300));
 
     let mut client =
-        auto_lang_core::AceSessionClient::connect(&format!("ace-sess-970-{}", std::process::id()))
+        auto_host_runtime::AceSessionClient::connect(&format!("ace-sess-970-{}", std::process::id()))
             .expect("connect");
 
     // Versioned responses.
@@ -132,8 +132,8 @@ fn t970_daemon_pipe_roundtrip() {
 /// create/evaluate/vars/patch with independent value oracles.
 #[test]
 fn t970_mcp_tools_over_real_host() {
-    use auto_lang_core::mcp::ace_server::AceMcpServer;
-    use auto_lang_core::mcp::protocol::{Id, JsonRpcRequest};
+    use auto_host_runtime::mcp::ace_server::AceMcpServer;
+    use auto_host_runtime::mcp::protocol::{Id, JsonRpcRequest};
 
     let _host = Host::install();
     let mut server = AceMcpServer::new();
@@ -148,7 +148,7 @@ fn t970_mcp_tools_over_real_host() {
         .expect("response");
     assert_eq!(
         resp.result.unwrap()["protocolVersion"],
-        auto_lang_core::mcp::ace_server::ACE_MCP_PROTOCOL_VERSION
+        auto_host_runtime::mcp::ace_server::ACE_MCP_PROTOCOL_VERSION
     );
 
     let call = |server: &mut AceMcpServer, id: i64, name: &str, args: serde_json::Value| {
@@ -168,7 +168,7 @@ fn t970_mcp_tools_over_real_host() {
     assert!(text.contains("session"), "{text}");
     // The session id comes from the live registry (the tool text carries
     // it, but the registry is the authoritative id surface).
-    let session_id = auto_lang_core::ace_session_list()
+    let session_id = auto_host_runtime::ace_session_list()
         .into_iter()
         .next()
         .expect("one live session");
@@ -240,10 +240,10 @@ fn t970_persistence_records() {
     {
         let _host =
             install_session_host_with_store(AceSessionLimits::default(), dir.clone()).unwrap();
-        let created = auto_lang_core::ace_session_create(None, None);
+        let created = auto_host_runtime::ace_session_create(None, None);
         ok_of(&created);
         let s = created.session.clone().unwrap();
-        let _ = auto_lang_core::ace_session_op(
+        let _ = auto_host_runtime::ace_session_op(
             &s,
             AceSessionOp::Eval {
                 input: "var x = 41",
@@ -251,7 +251,7 @@ fn t970_persistence_records() {
                 cancel: None,
             },
         );
-        let _ = auto_lang_core::ace_session_op(
+        let _ = auto_host_runtime::ace_session_op(
             &s,
             AceSessionOp::Eval {
                 input: "x = x + 1",
@@ -287,16 +287,16 @@ fn t970_persistence_records() {
         let _host =
             install_session_host_with_store(AceSessionLimits::default(), dir.clone()).unwrap();
         // The persisted session is back with its variables (re-verified).
-        let vars = auto_lang_core::ace_session_op(&sid, AceSessionOp::Vars);
+        let vars = auto_host_runtime::ace_session_op(&sid, AceSessionOp::Vars);
         ok_of(&vars);
         assert!(
             vars.vars
                 .iter()
-                .any(|v| v.name == "x" && v.value == auto_lang_core::AceSessionValue::Int(42)),
+                .any(|v| v.name == "x" && v.value == auto_host_runtime::AceSessionValue::Int(42)),
             "carried variable re-established: {:?}",
             vars.vars
         );
-        let ev = auto_lang_core::ace_session_op(
+        let ev = auto_host_runtime::ace_session_op(
             &sid,
             AceSessionOp::Eval {
                 input: "x + 1",
@@ -305,10 +305,10 @@ fn t970_persistence_records() {
             },
         );
         ok_of(&ev);
-        assert_eq!(ev.value, auto_lang_core::AceSessionValue::Int(43));
+        assert_eq!(ev.value, auto_host_runtime::AceSessionValue::Int(43));
 
         // The legacy source replay session evaluates its frozen oracle.
-        let legacy = auto_lang_core::ace_session_op(
+        let legacy = auto_host_runtime::ace_session_op(
             "legacy-session",
             AceSessionOp::Eval {
                 input: "2 + 3 * 4",
@@ -317,12 +317,12 @@ fn t970_persistence_records() {
             },
         );
         ok_of(&legacy);
-        assert_eq!(legacy.value, auto_lang_core::AceSessionValue::Int(14));
+        assert_eq!(legacy.value, auto_host_runtime::AceSessionValue::Int(14));
 
         // The bad-schema record was skipped and left untouched.
         let bad_after = std::fs::read_to_string(&bad).unwrap();
         assert_eq!(bad_before, bad_after, "unknown-schema record untouched");
-        let gone = auto_lang_core::ace_session_op("ses_future", AceSessionOp::Inspect);
+        let gone = auto_host_runtime::ace_session_op("ses_future", AceSessionOp::Inspect);
         match gone.outcome {
             AceSessionOutcome::Denied { code, .. } if code == "session/unknown" => {}
             other => panic!("bad-schema session must be skipped, got {other:?}"),
@@ -330,18 +330,18 @@ fn t970_persistence_records() {
 
         // F-970-R-03: a NEW session created after restore gets a FRESH
         // id (never the restored one) and never replaces it.
-        let fresh = auto_lang_core::ace_session_create(None, None);
+        let fresh = auto_host_runtime::ace_session_create(None, None);
         ok_of(&fresh);
         let fresh_id = fresh.session.clone().unwrap();
         assert_ne!(fresh_id, sid, "restored id must not be regenerated");
-        let still_there = auto_lang_core::ace_session_op(&sid, AceSessionOp::Vars);
+        let still_there = auto_host_runtime::ace_session_op(&sid, AceSessionOp::Vars);
         ok_of(&still_there);
         assert!(still_there.vars.iter().any(|v| v.name == "x"));
 
         // F-970-R-07: the FIRST edit after restore is a fast-path edit —
         // it advances the revision by exactly one and reports no rebuild
         // (a whole-source rebuild would reshape and set rebuilt).
-        let before = auto_lang_core::ace_session_op(&sid, AceSessionOp::Inspect);
+        let before = auto_host_runtime::ace_session_op(&sid, AceSessionOp::Inspect);
         ok_of(&before);
         let rev_before = before.revision;
         let raw = before.snapshot.clone().unwrap();
@@ -350,7 +350,7 @@ fn t970_persistence_records() {
         let at = raw
             .find("var x = 42")
             .expect("prelude literal in the lane body");
-        let fast = auto_lang_core::ace_session_op(
+        let fast = auto_host_runtime::ace_session_op(
             &sid,
             AceSessionOp::Edit {
                 start: (at + 8) as u64,
@@ -364,7 +364,7 @@ fn t970_persistence_records() {
         // The session remains fully functional after the fast-path edit
         // (the carry table drives later evals; the edited literal was the
         // lane body's prelude, rewritten by the next evaluation).
-        let ev = auto_lang_core::ace_session_op(
+        let ev = auto_host_runtime::ace_session_op(
             &sid,
             AceSessionOp::Eval {
                 input: "x + 1",
@@ -379,7 +379,7 @@ fn t970_persistence_records() {
     {
         let _host =
             install_session_host_with_store(AceSessionLimits::default(), dir.clone()).unwrap();
-        let closed = auto_lang_core::ace_session_op(&sid, AceSessionOp::Close);
+        let closed = auto_host_runtime::ace_session_op(&sid, AceSessionOp::Close);
         ok_of(&closed);
         assert!(!record_path.exists(), "close removes the record");
         let _ = Value::Null;

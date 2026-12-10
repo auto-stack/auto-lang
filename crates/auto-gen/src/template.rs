@@ -1,8 +1,7 @@
 use crate::ace_template::{atom_to_bindings, render_ace_template};
 use crate::data::LoadedData;
+use auto_atom::Atom;
 use auto_gen_core::{GenError, GenResult};
-use auto_lang_core::ast::Code;
-use auto_lang_core::atom::Atom;
 use auto_val::AutoStr;
 use std::path::PathBuf;
 
@@ -10,7 +9,6 @@ use std::path::PathBuf;
 #[derive(Clone)]
 pub struct Template {
     pub name: AutoStr,
-    pub code: Code,
     pub source: AutoStr,
 }
 
@@ -71,7 +69,6 @@ impl TemplateEngine {
 
         Ok(Template {
             name: name.into(),
-            code: auto_lang_core::ast::Code::default(), // Empty AST - not used for templates
             source: source.into(),
         })
     }
@@ -130,7 +127,6 @@ mod tests {
         let engine = TemplateEngine::new();
         let template = Template {
             name: "test".into(),
-            code: Code::default(),
             source: "Hello, ${name}!".into(),
         };
         let atom = Atom::assemble(vec![Value::pair("name", "World")]).unwrap();

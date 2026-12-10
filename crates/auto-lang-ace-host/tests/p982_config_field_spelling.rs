@@ -8,8 +8,8 @@
 //!
 //! 本文件把这些都钉住：两条正例断言取值，两条负例断言**具名**（不 panic、不静默）。
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 fn run(source: &str, prop: &str) -> Result<Option<ConfigValue>, String> {
     let _ = auto_lang_ace_host::install();

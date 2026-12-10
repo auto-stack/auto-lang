@@ -1,0 +1,39 @@
+#![recursion_limit = "512"]
+
+//! `auto-host-runtime` — Neutral host runtime, ACE facade contracts,
+//! `a2r_std`, SSE, `file_session`, OS/SDK path helpers, and configuration
+//! primitives with zero legacy frontend (`parser`/`ast`/`typeck`) dependencies (PLAN-1319).
+
+pub use auto_diagnostics::error;
+pub use auto_diagnostics::error::{AutoError, AutoResult};
+
+pub mod a2r_std;
+pub mod ace_client;
+pub mod ace_config;
+pub mod ace_daemon;
+pub mod ace_entry;
+pub mod ace_session;
+pub mod config;
+pub mod database;
+pub mod file_session;
+pub mod heavy_gate;
+pub mod host;
+pub mod host_runtime;
+pub mod http_service_config;
+pub mod mcp;
+pub mod mode;
+pub mod module_resolver;
+pub mod os_paths;
+pub mod runtime_globals;
+pub mod sdk_identity;
+pub mod sse;
+pub mod state_file;
+pub mod util;
+
+pub use ace_client::*;
+pub use ace_daemon::*;
+pub use ace_entry::*;
+pub use ace_session::*;
+pub use runtime_globals::*;
+
+inventory::collect!(UiCompatInstaller);

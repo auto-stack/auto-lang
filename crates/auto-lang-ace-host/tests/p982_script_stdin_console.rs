@@ -5,7 +5,7 @@
 //! 验收：同源两腿——stdin="hello" ⇒ `I32(1)` + 捕获 `got:hello`；
 //! stdin="other" ⇒ `I32(2)` + 捕获 `got:other`（同驻留产物、逐请求文本）。
 
-use auto_lang_core::{run_ace_text, AceEngineChoice, AceOutcome, AceRequest};
+use auto_host_runtime::{run_ace_text, AceEngineChoice, AceOutcome, AceRequest};
 
 fn run(texts: &[&[u8]]) -> (AceOutcome, String) {
     let _ = auto_lang_ace_host::install();

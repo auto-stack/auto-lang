@@ -24,12 +24,16 @@ default = []
 # 直调 / 关=panic 同 shim fallback 形）在 SDK 侧的对应 feature；上层
 # auto-lang 的 code-editor feature 转发至此。空 feature——实现依赖
 # （auto-text-core）恒在，只切行为臂。
-code-editor = []
-python = ["dep:pyo3"]
-streaming-http = ["dep:tokio-util"]
+code-editor = ["auto-host-runtime/code-editor", "auto-stdlib-assembly/code-editor"]
+python = ["dep:pyo3", "auto-stdlib-assembly/python"]
+streaming-http = ["dep:tokio-util", "auto-host-runtime/streaming-http", "auto-stdlib-assembly/streaming-http"]
 mem-profile = []
 
 [dependencies]
+auto-host-runtime = { path = "../auto-host-runtime" }
+auto-api-contract = { path = "../auto-api-contract" }
+auto-s2s = { path = "../auto-s2s" }
+auto-stdlib-assembly = { path = "../auto-stdlib-assembly" }
 auto-ace-session = { path = "../auto-ace-session" }
 # Data-only assembly contract; no ACE compiler, worker, store or backend.
 ace-semantics-contract = { path = "../semantics-contract" }
@@ -49,9 +53,6 @@ a2r-std = { path = "../a2r-std" }
 auto-atom = { path = "../auto-atom" }
 auto-cache = { path = "../auto-cache" }
 shim-metadata = { path = "../shim-metadata" }
-# PLAN-901：TestCase 协议核心转常驻依赖（原 optional + test-cases feature
-# 门拍平；SDK 发行闭包随之包含 auto-test-case 及其 vendored parser）。
-auto-test-case = { path = "../auto-test-case" }
 # PLAN-1034: A2X 三父 adapter 的 opt-in 有界 worker 交换（run_bounded）。
 auto-tool-execution = { path = "../auto-tool-execution" }
 auto-bindgen = { path = "../auto-bindgen" }

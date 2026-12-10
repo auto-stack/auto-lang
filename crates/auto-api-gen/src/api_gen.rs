@@ -18,7 +18,7 @@ pub fn generate_api(root_dir: &Path, backend: &str) -> AutoResult<()> {
 
     // Plan 061:统一契约定位 —— 本地 src/back/ | back/,或 pac.at
     // `back: { project }` 指向的外部后端项目(前端可无本地 back/)。
-    let api_file = match auto_lang_core::config::resolve_back_api(root_dir) {
+    let api_file = match auto_ace_config::config::resolve_back_api(root_dir) {
         Some(f) => f,
         // No backend contract found anywhere, skip generation
         None => return Ok(()),
@@ -106,7 +106,7 @@ pub fn generate_api(root_dir: &Path, backend: &str) -> AutoResult<()> {
 
 /// Generate Tauri API code
 fn generate_tauri_api(
-    api_module: &auto_lang_core::api::ApiModule,
+    api_module: &auto_api_contract::ApiModule,
     root_dir: &Path,
 ) -> AutoResult<()> {
     let vue_dir = root_dir.join("gen").join("front").join("vue");
@@ -119,7 +119,7 @@ fn generate_tauri_api(
     // Generate Tauri commands. PLAN-1073: the contract types come from the
     // generated backend crate (one definition serves the command signatures
     // and the backend bodies — no same-name/different-type halves).
-    let tauri_code = auto_lang_core::api::TauriGenerator::new()
+    let tauri_code = auto_api_contract::TauriGenerator::new()
         .generate_with_types(api_module, Some(&tauri_backend_lib_ident(root_dir)));
     std::fs::write(tauri_src_dir.join("commands.rs"), &tauri_code)
         .map_err(|e| format!("Failed to write commands.rs: {}", e))?;
@@ -213,7 +213,7 @@ fn stream_element_type(return_type: &str) -> Option<&str> {
 }
 
 /// Generate a Tauri IPC TypeScript client using `invoke`
-fn generate_tauri_ts_client(api_module: &auto_lang_core::api::ApiModule) -> String {
+fn generate_tauri_ts_client(api_module: &auto_api_contract::ApiModule) -> String {
     let mut lines = vec![
         "import { invoke, Channel } from '@tauri-apps/api/core';".to_string(),
         "".to_string(),
@@ -246,7 +246,7 @@ fn generate_tauri_ts_client(api_module: &auto_lang_core::api::ApiModule) -> Stri
         // pushes one message per item — the caller owns the Channel.
         // PLAN-1073: previously the client ignored the stream and sent a bare
         // `invoke`, which the command rejects (missing required key `onEvent`).
-        if endpoint.response == auto_lang_core::api::contract::ResponseKind::Stream {
+        if endpoint.response == auto_api_contract::contract::ResponseKind::Stream {
             let item = stream_element_type(&endpoint.return_type).unwrap_or("unknown");
             let item_ts = auto_type_to_ts(item);
             let args = if params_ts.is_empty() {
@@ -409,8 +409,8 @@ pub fn echo(n int, tag str) Echo {
 }
 "#;
         let module = try_full_parse(api).expect("parse");
-        use auto_lang_core::api::TargetGenerator as _;
-        let generated = auto_lang_core::api::TauriGenerator::new().generate(&module);
+        use auto_api_contract::TargetGenerator as _;
+        let generated = auto_api_contract::TauriGenerator::new().generate(&module);
         let fixture = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../auto-man/crates/auto-man/tests/fixtures/plan734_commands_fixture.rs.txt"
@@ -489,7 +489,7 @@ pub fn ticks() ~Stream<Note> {
 
     #[test]
     fn test_plan730_tauri_upload_unsupported() {
-        use auto_lang_core::api::TauriGenerator;
+        use auto_api_contract::TauriGenerator;
         let api = r#"
 pub type UploadMeta = { name: str }
 
@@ -500,7 +500,7 @@ pub fn upload(req UploadRequest) ~UploadReceipt {
 "#;
         let module = try_full_parse(api).expect("full parse");
         let gen = TauriGenerator::new();
-        use auto_lang_core::api::TargetGenerator as _;
+        use auto_api_contract::TargetGenerator as _;
         let cmds = gen.generate(&module);
         assert!(
             cmds.contains("PLAN-730: upload endpoint `upload` requires HTTP transport"),

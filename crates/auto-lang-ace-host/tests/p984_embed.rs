@@ -31,7 +31,7 @@ use std::time::Duration;
 use auto_lang_ace_host::install;
 use auto_lang_ace_host::project::project_host;
 use auto_lang_ace_host::session_bridge::install_session_host;
-use auto_lang_core::{
+use auto_host_runtime::{
     ace_session_create, ace_session_op, install_ace_project_executor, packages_capabilities,
     run_ace, run_ace_project, AceEngineChoice, AceModuleSpec, AceOutcome, AceProjectOutcome,
     AceProjectRequest, AceRequest, AceSessionOp, AceSessionOutcome, AceSessionValue, AceValue,

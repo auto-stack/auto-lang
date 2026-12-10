@@ -2,16 +2,18 @@
 name = "auto-lang-ace-host"
 version = "0.1.0"
 edition = "2021"
-description = "PLAN-969 E0: the reference explicit-ACE executor bridge (auto-lang-core ace_entry contract over the ACE AV spine)"
+description = "PLAN-969 E0: the reference explicit-ACE executor bridge (auto-host-runtime ace_entry contract over the ACE AV spine)"
 keywords = ["ace", "av", "facade", "sdk"]
 license = "MIT OR Apache-2.0"
 
 [dependencies]
 ace-session-host = { path = "../ace-session-host" }
-# The neutral public contract (request/result/authorization/close). No
-# ACE crate is a dependency of auto-lang-core itself; this bridge is the
-# ONLY place the two sides meet.
-auto-lang-core = { path = "../auto-lang-core" }
+# The neutral public contract (request/result/authorization/close).
+# Decoupled onto neutral runtime/config crates (PLAN-1319).
+auto-ace-config = { path = "../auto-ace-config" }
+auto-host-runtime = { path = "../auto-host-runtime" }
+auto-atom = { path = "../auto-atom" }
+auto-val = { path = "../auto-val" }
 
 # The ACE AV spine frozen by PLAN-969 E0 (T-E0-I): query_entry compile
 # seam, MIR lowering + wire admission, the executor, and (Windows) the
@@ -53,5 +55,4 @@ version = "0.10"
 [dev-dependencies]
 # PLAN-982：sha256 身份的已知向量核对。
 tempfile = { workspace = true }
-# PLAN-982：真桥用例按 legacy 消费形状读 `_arg{n}`/`get_kids`。
-auto-val = { path = "../auto-val" }
+auto-s2s = { path = "../auto-s2s" }

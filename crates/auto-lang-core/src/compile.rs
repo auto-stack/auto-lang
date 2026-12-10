@@ -2805,4 +2805,134 @@ mod tests {
             result.err()
         );
     }
+
+    #[test]
+    fn same_session_changed_layer_requires_new_epoch() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("m.at"), "pub fn f() int { return 1 }\n").unwrap();
+        std::fs::write(
+            dir.path().join("m.vm.at"),
+            "#[vm]\npub fn old_layer() int;\n",
+        )
+        .unwrap();
+        let mut session = CompileSession::new();
+        session.add_source_dir(dir.path().to_path_buf());
+        session.resolve_uses("use m: *").unwrap();
+        session.resolve_uses("use m: *").unwrap();
+        std::fs::write(
+            dir.path().join("m.vm.at"),
+            "#[vm]\npub fn new_layer() int;\n",
+        )
+        .unwrap();
+        assert!(session
+            .resolve_uses("use m: *")
+            .unwrap_err()
+            .to_string()
+            .contains("session_target_mismatch"));
+        let mut rebuilt = session.clone();
+        rebuilt.resolve_uses("use m: *").unwrap();
+        let store = rebuilt.type_store();
+        let store = store.read().unwrap();
+        let names = store.lookup_module("m").unwrap().store.pub_fn_names();
+        assert!(names.contains(&"new_layer".into()));
+        assert!(!names.contains(&"old_layer".into()));
+    }
+
+    #[test]
+    fn cloned_cache_resolves_new_project_before_lookup() {
+        struct RestoreCwd(std::path::PathBuf);
+        impl Drop for RestoreCwd {
+            fn drop(&mut self) {
+                std::env::set_current_dir(&self.0).unwrap();
+            }
+        }
+        let _restore = RestoreCwd(std::env::current_dir().unwrap());
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        std::fs::write(
+            first.path().join("m.at"),
+            "pub fn from_first() int { return 1 }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            second.path().join("m.at"),
+            "pub fn from_second() int { return 2 }\n",
+        )
+        .unwrap();
+        std::env::set_current_dir(first.path()).unwrap();
+        let mut session = CompileSession::new();
+        session.resolve_uses("use m: *").unwrap();
+        let mut clone = session.clone();
+        std::env::set_current_dir(second.path()).unwrap();
+        clone.resolve_uses("use m: *").unwrap();
+        let selected = std::path::Path::new(&clone.layer_selections[0].public_file)
+            .canonicalize()
+            .unwrap();
+        assert_eq!(selected, second.path().join("m.at").canonicalize().unwrap());
+        let store = clone.type_store();
+        let store = store.read().unwrap();
+        let names = store.lookup_module("m").unwrap().store.pub_fn_names();
+        assert!(names.contains(&"from_second".into()));
+        assert!(!names.contains(&"from_first".into()));
+    }
+
+    #[test]
+    fn transitive_leaf_change_invalidates_grandparent_cache() {
+        use crate::module_cache::{AutoCache, ModuleCache, SourceSegment};
+        use crate::stdlib_assembly::model::AssemblyContext;
+        let dir = tempfile::tempdir().unwrap();
+        let context = AssemblyContext::default();
+        let schema = crate::stdlib_assembly::providers::catalog_schema_version();
+        let mut cache = AutoCache::new();
+        let mut prior = None;
+        for name in ["leaf", "mid", "top"] {
+            let file = dir.path().join(format!("{name}.at"));
+            std::fs::write(&file, "pub fn f() int;\n").unwrap();
+            let entry = ModuleCache::with_assembly(
+                name,
+                crate::types::TypeStore::new(),
+                context,
+                vec![SourceSegment::present(
+                    file.to_string_lossy(),
+                    "pub fn f() int;\n",
+                )],
+                Vec::new(),
+                schema,
+                prior.clone().into_iter().collect(),
+            );
+            prior = Some((name.into(), entry.combined_fingerprint()));
+            cache.store_assembled(entry);
+        }
+        assert!(cache.get_valid("top", &context, schema).is_some());
+        std::fs::write(dir.path().join("leaf.at"), "pub fn changed() int;\n").unwrap();
+        assert!(cache.get_valid("top", &context, schema).is_none());
+    }
+
+    #[test]
+    fn plan738_clone_type_store_does_not_mutate_original_epoch() {
+        let session = CompileSession::new();
+        let cloned = session.clone();
+        assert!(!std::sync::Arc::ptr_eq(
+            &session.type_store(),
+            &cloned.type_store()
+        ));
+        crate::parser::Parser::new_with_type_store(
+            "type CloneOnly { value int }",
+            cloned.type_store(),
+        )
+        .parse()
+        .unwrap();
+        assert!(cloned
+            .type_store()
+            .read()
+            .unwrap()
+            .lookup_type_decl(&"CloneOnly".into())
+            .is_some());
+        assert!(session
+            .type_store()
+            .read()
+            .unwrap()
+            .lookup_type_decl(&"CloneOnly".into())
+            .is_none());
+    }
 }

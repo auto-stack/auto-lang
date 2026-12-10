@@ -8,8 +8,8 @@
 //! 两种拼写都尝试并打印；只要**一种**成功即满足"搬运可用"，全部失败则显式失败
 //! （那意味着连搬运通路在用户面也不可达，与 round 45 的 av-core 级证据冲突）。
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 /// 返回目标节点 `heap` 属性的投影值（或无）。
 fn heap_of(source: &str) -> Result<Option<ConfigValue>, String> {

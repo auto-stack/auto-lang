@@ -1,0 +1,23 @@
+[package]
+name = "auto-test-cases"
+version = "0.1.0"
+edition = "2021"
+description = "TestCase adapters and ACE worker protocol suites extracted from auto-lang-core (PLAN-1319)"
+license = "MIT"
+
+[dependencies]
+auto-diagnostics = { path = "../auto-diagnostics" }
+auto-host-runtime = { path = "../auto-host-runtime" }
+auto-test-case = { path = "../auto-test-case" }
+auto-tool-execution = { path = "../auto-tool-execution" }
+auto-val = { path = "../auto-val", features = ["serde"] }
+base64 = "0.22"
+blake3 = { workspace = true }
+miette = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = "0.10"
+syn = { version = "2", features = ["full", "parsing", "printing", "visit"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

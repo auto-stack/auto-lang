@@ -9,8 +9,8 @@
 
 use std::sync::Mutex;
 
-use auto_lang_core::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
-use auto_lang_core::eval_config_with_ace;
+use auto_host_runtime::ace_config::{AceConfigOutcome, AceConfigRequest, ConfigValue};
+use auto_host_runtime::eval_config_with_ace;
 
 const GATE: &str = "AUTO_ACE_NUMBER_SURFACE";
 
