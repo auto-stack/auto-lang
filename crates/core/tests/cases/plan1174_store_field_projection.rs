@@ -278,3 +278,74 @@ widget App {
         "expected source.type-mismatch, got: {diags:?}"
     );
 }
+
+#[test]
+fn bare_store_list_with_object_lit_pushes_projects_to_dyn_list() {
+    let store = r#"
+store GridStore {
+    model {
+        var cells = []
+    }
+    msg { Reset }
+    on {
+        .Reset -> {
+            .cells = []
+            .cells.push({ x: 1, kind: "empty" })
+        }
+    }
+}
+"#;
+    let app = r#"
+use grid_store: GridStore
+
+widget App {
+    msg { Reset }
+    model { var ok bool = true }
+    view { text "grid" {} }
+    on {
+        .Reset -> { store.Reset() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "grid_store", store)],
+        "app::app",
+    )
+    .expect("bare list with anonymous ObjectLit pushes must project cleanly");
+}
+
+#[test]
+fn bare_store_list_with_dynamic_assign_and_dynamic_push_projects_to_dyn_list() {
+    let store = r#"
+store ChatStore {
+    model {
+        var messages = []
+    }
+    msg { Load }
+    on {
+        .Load -> {
+            let sr = json.parse("{\"items\":[],\"message\":{\"id\":1}}")
+            .messages = sr.items
+            .messages.push(sr.message)
+        }
+    }
+}
+"#;
+    let app = r#"
+use chat_store: ChatStore
+
+widget App {
+    msg { Load }
+    model { var ok bool = true }
+    view { text "chat" {} }
+    on {
+        .Load -> { store.Load() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "chat_store", store)],
+        "app::app",
+    )
+    .expect("bare list with dynamic assignment + dynamic push must project cleanly");
+}

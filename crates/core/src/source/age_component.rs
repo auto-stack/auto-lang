@@ -10917,9 +10917,9 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                                         Some(prev) if prev == &ty => {}
                                         Some(_) => *ambiguous = true,
                                     },
-                                    _ if allow_dyn_objects
-                                        && matches!(arg.kind, ExprKind::ObjectLit { .. })
-                                        && inferred.is_none() =>
+                                    _ if inferred.is_none()
+                                        && (matches!(arg.kind, ExprKind::ObjectLit { .. })
+                                            || dynamic_source(arg)) =>
                                     {
                                         *dyn_assigned = true;
                                     }
@@ -10940,9 +10940,8 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                                     Some(prev) if prev == &ty => {}
                                     Some(_) => *ambiguous = true,
                                 },
-                                _ if allow_dyn_objects
-                                    && matches!(item.kind, ExprKind::ObjectLit { .. })
-                                    && inferred.is_none() =>
+                                _ if inferred.is_none()
+                                    && matches!(item.kind, ExprKind::ObjectLit { .. }) =>
                                 {
                                     *dyn_assigned = true;
                                 }
@@ -12992,7 +12991,7 @@ fn compile_component_event_program_inner(
         text_leaf_count,
         list_fields,
         absent_handlers,
-        hir_profile,
+        mut hir_profile,
     } = derive_event_items(node, items, src, &record_names, allow_stateless, emit_texts)?;
     let desugared = Program { items: out_items };
     let parts = with_f64_literal_texts(src, || {
@@ -13004,10 +13003,33 @@ fn compile_component_event_program_inner(
             hir_profile,
         )
     });
-    let parts = match parts {
+    let mut parts = match parts {
         Ok(p) => p,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
+    let has_dyn = parts.bundle.modules.iter().any(|m| {
+        m.types.iter().any(|t| {
+            matches!(
+                t.kind,
+                crate::hir::TypeKind::Dyn | crate::hir::TypeKind::Object { .. }
+            )
+        })
+    });
+    if hir_profile != SourceProfile::Auto && hir_profile != SourceProfile::Collections && has_dyn {
+        hir_profile = SourceProfile::Auto;
+        parts = match with_f64_literal_texts(src, || {
+            super::adapter::compile_program_parts_age_elem_view(
+                &desugared,
+                src,
+                module_path,
+                capabilities,
+                hir_profile,
+            )
+        }) {
+            Ok(p) => p,
+            Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
+        };
+    }
     let mut checked = match if hir_profile == SourceProfile::Auto {
         crate::verify::verify_auto_language_age_elem_view(parts.bundle)
     } else if hir_profile == SourceProfile::Collections {

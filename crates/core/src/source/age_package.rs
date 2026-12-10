@@ -1716,6 +1716,17 @@ fn apply_symbol_map(items: &mut [Item], map: &std::collections::BTreeMap<String,
     }
 }
 
+fn bundle_has_dyn_or_object(bundle: &crate::hir::Bundle) -> bool {
+    bundle.modules.iter().any(|m| {
+        m.types.iter().any(|t| {
+            matches!(
+                t.kind,
+                crate::hir::TypeKind::Dyn | crate::hir::TypeKind::Object { .. }
+            )
+        })
+    })
+}
+
 pub fn compile_age_package_event_program(
     inputs: &[crate::source::packages::PackageModuleInput],
     entry: &str,
@@ -2081,18 +2092,28 @@ pub fn compile_age_package_event_program_with_node(
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, crate::source::SourceProfile::AgePackage)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
-    let profile = if legacy_numeric_casts {
+    let mut profile = if legacy_numeric_casts {
         crate::source::SourceProfile::Auto
     } else {
         profile
     };
-    let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+    let mut parts = crate::source::adapter::emit_resolved_packages_parts_profile(
         &resolved,
         &product.bound,
         "packages",
         profile,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    if profile != crate::source::SourceProfile::Auto && bundle_has_dyn_or_object(&parts.bundle) {
+        profile = crate::source::SourceProfile::Auto;
+        parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+            &resolved,
+            &product.bound,
+            "packages",
+            profile,
+        )
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    }
     let input_hash = parts.input_hash.clone();
     let mut checked = if profile == crate::source::SourceProfile::Auto {
         crate::verify::verify_auto_language_age_elem_view(parts.bundle)
@@ -2859,20 +2880,30 @@ fn compile_age_package_mode_with(
     let typecheck_ms = t_tc.elapsed().as_millis();
     // The scalar AGE descriptor has no cast expression. The existing
     // collection descriptor verifies that numeric operation as well.
-    let profile = if legacy_numeric_casts {
+    let mut profile = if legacy_numeric_casts {
         SourceProfile::Auto
     } else {
         profile
     };
     let t_ver = std::time::Instant::now();
     // PLAN-981：AGE 作者面发射（f32 类型表等按本面发射；协议身份仍是包文档）。
-    let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+    let mut parts = crate::source::adapter::emit_resolved_packages_parts_profile(
         &resolved,
         &product.bound,
         "packages",
         profile,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    if profile != SourceProfile::Auto && bundle_has_dyn_or_object(&parts.bundle) {
+        profile = SourceProfile::Auto;
+        parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+            &resolved,
+            &product.bound,
+            "packages",
+            profile,
+        )
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    }
     let input_hash = parts.input_hash.clone();
     let desugar_hash = crate::source::cst::content_sha(parts.atom_text.as_bytes());
     let mut checked = if profile == SourceProfile::Auto {

@@ -561,6 +561,10 @@ pub fn assemble_event_program_module(
     }
     lib.push('\n');
     lib.push_str(&crate::rt::age_host_runtime_source());
+    if lowered.coll {
+        lib.push('\n');
+        lib.push_str(crate::rt::age_dyn_json_http_runtime_source());
+    }
     // PLAN-1103 / PLAN-1187: one host bridge per used host-identity resource
     // (covers both AGE_RESOURCE_OPS such as `model3d.glb` and AGE_GFX_SERVICE_OPS
     // host-identity loaders such as `map2d.load` / `scene3d.load`). The runtime

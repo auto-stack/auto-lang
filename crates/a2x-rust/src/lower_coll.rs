@@ -4206,6 +4206,188 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             };
                             return self.coll_temp(id, "bool".to_string(), call, out);
                         }
+                        "auto.http.get.v1" | "auto.http.delete.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let url = self.operand_str_view(eval_args[0], out)?;
+                            let func = if sym == "auto.http.get.v1" {
+                                "a2x_widget_http_get"
+                            } else {
+                                "a2x_widget_http_delete"
+                            };
+                            let call = RExpr::Call {
+                                func: func.to_string(),
+                                args: vec![url],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
+                        "auto.http.get-json.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let url = self.operand_str_view(eval_args[0], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_http_get_json".to_string(),
+                                args: vec![url],
+                            };
+                            return self.coll_temp(id, "A2xDyn".to_string(), call, out);
+                        }
+                        "auto.http.post.v1"
+                        | "auto.http.post-json.v1"
+                        | "auto.http.put.v1"
+                        | "auto.http.put-json.v1"
+                        | "auto.http.patch.v1"
+                        | "auto.http.patch-json.v1" => {
+                            if eval_args.len() != 2 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects 2 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let url = self.operand_str_view(eval_args[0], out)?;
+                            let body = self.operand_str_view(eval_args[1], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_http_send".to_string(),
+                                args: vec![RExpr::StrLit(sym), url, body],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
+                        "auto.json.parse.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`json.parse` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let raw = self.operand_str_view(eval_args[0], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_json_parse".to_string(),
+                                args: vec![raw],
+                            };
+                            return self.coll_temp(id, "A2xDyn".to_string(), call, out);
+                        }
+                        "auto.json.stringify.v1"
+                        | "auto.json.has-key.v1"
+                        | "auto.json.number-f32.v1" => {
+                            let expected_args = if sym == "auto.json.has-key.v1" { 2 } else { 1 };
+                            if eval_args.len() != expected_args {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` expects {expected_args} argument(s), got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let arg_id = eval_args[0];
+                            let o = self.expr(arg_id, out)?;
+                            let from = root_ty_of(self, arg_id)?;
+                            if !matches!(
+                                from,
+                                Ty::Dyn
+                                    | Ty::Nil
+                                    | Ty::Object(_)
+                                    | Ty::I32
+                                    | Ty::Bool
+                                    | Ty::Char
+                                    | Ty::Str
+                                    | Ty::StrOwned
+                                    | Ty::List(_)
+                            ) {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{sym}` operand type `{}` cannot be packed into `A2xDyn`",
+                                    from.as_str()
+                                )));
+                            }
+                            if matches!(from, Ty::List(_)) {
+                                if let hir::ExprKind::ReadLocal { local } =
+                                    &self.f.body.exprs[arg_id.0 as usize].kind
+                                {
+                                    self.moved_locals.insert(local.0);
+                                }
+                            }
+                            let packed = pack_to_dyn(self.view, o, from);
+                            let dyn_val = if matches!(packed, RExpr::Local(_)) {
+                                packed
+                            } else {
+                                let dname = format!("e{}_d", id.0);
+                                let init = if packed.is_fallible_root() {
+                                    self.wrap(arg_id, packed)
+                                } else {
+                                    packed
+                                };
+                                out.push(RStmt::CollLet {
+                                    name: dname.clone(),
+                                    ty_str: "A2xDyn".to_string(),
+                                    mutable: false,
+                                    init,
+                                });
+                                RExpr::Local(dname)
+                            };
+                            let val_ref = RExpr::Ref {
+                                inner: Box::new(dyn_val),
+                            };
+                            match sym.as_str() {
+                                "auto.json.stringify.v1" => {
+                                    let call = RExpr::Call {
+                                        func: "a2x_json_stringify".to_string(),
+                                        args: vec![val_ref],
+                                    };
+                                    return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                                }
+                                "auto.json.has-key.v1" => {
+                                    let key = self.operand_str_view(eval_args[1], out)?;
+                                    let call = RExpr::Call {
+                                        func: "a2x_json_has_key".to_string(),
+                                        args: vec![val_ref, key],
+                                    };
+                                    return self.coll_temp(id, "bool".to_string(), call, out);
+                                }
+                                _ => {
+                                    let call = RExpr::Call {
+                                        func: "a2x_json_number_f32".to_string(),
+                                        args: vec![val_ref],
+                                    };
+                                    return self.coll_temp(id, "f32".to_string(), call, out);
+                                }
+                            }
+                        }
+                        "auto.json.object-i32.v1" => {
+                            if eval_args.len() != 3 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`json.object_i32` expects 3 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let raw = self.operand_str_view(eval_args[0], out)?;
+                            let key = self.operand_str_view(eval_args[1], out)?;
+                            let fb = self.expr(eval_args[2], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_json_object_i32".to_string(),
+                                args: vec![raw, key, fb],
+                            };
+                            return self.coll_temp(id, "i32".to_string(), call, out);
+                        }
+                        "auto.json.object-text.v1" => {
+                            if eval_args.len() != 3 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`json.object_text` expects 3 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let raw = self.operand_str_view(eval_args[0], out)?;
+                            let key = self.operand_str_view(eval_args[1], out)?;
+                            let fb = self.operand_str_view(eval_args[2], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_json_object_text".to_string(),
+                                args: vec![raw, key, fb],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
                         other => {
                             return Err(A2xReject::unsupported_expr(format!(
                                 "widget host intrinsic `{other}` is outside the A2R runtime surface"

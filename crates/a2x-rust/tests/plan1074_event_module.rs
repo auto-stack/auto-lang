@@ -284,3 +284,99 @@ widget ClockProbe {
     assert!(emitted.lib_rs.contains("a2x_widget_storage_set("));
     assert!(emitted.lib_rs.contains("a2x_coll_list_dyn_to_str("));
 }
+
+#[test]
+fn a2r_http_and_json_intrinsics_assemble_cleanly() {
+    const SRC: &str = r#"
+widget HttpJsonProbe {
+    msg { Fetch }
+    model {
+        var out str = ""
+        var count int = 0
+        var has_key bool = false
+    }
+    view { text "probe" {} }
+    on {
+        .Fetch -> {
+            let doc = Http.get_json("/api/items")
+            .has_key = json.has_key(doc, "name")
+            let obj = json.parse("{\"n\":7,\"label\":\"ok\"}")
+            .count = json.object_i32("{\"n\":7}", "n", 0)
+            .out = json.object_text("{\"label\":\"ok\"}", "label", "")
+            let posted = Http.post_json("/api/items", json.stringify(obj))
+            let deleted = Http.delete("/api/items/1")
+            if .has_key && deleted != "" {
+                .out = posted
+            }
+        }
+    }
+}
+"#;
+    let units = vec![ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: SRC.into(),
+        provider: None,
+    }];
+    let caps = vec![
+        "ac.runtime.text.v1".to_string(),
+        "http.client/1".to_string(),
+        "json.value/1".to_string(),
+        ace_core::source::packages::PACKAGES_CAPABILITY.to_string(),
+    ];
+    let mut checked = ace_core::source::age_package::compile_age_package_event_program(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps,
+        None,
+        true,
+    )
+    .expect("http+json probe compiles");
+    let mut plan = checked
+        .checked
+        .module_globals()
+        .cloned()
+        .unwrap_or_default();
+    for (index, symbol) in checked.cell_names.iter().enumerate() {
+        if !plan.facts.iter().any(|f| &f.symbol == symbol) {
+            plan.facts.push(ace_core::verify::GlobalFact {
+                symbol: symbol.clone(),
+                name: checked
+                    .fields
+                    .get(index)
+                    .map(|f| f.0.clone())
+                    .unwrap_or_else(|| symbol.clone()),
+                mutable: true,
+            });
+        }
+    }
+    checked.checked.set_module_globals(plan);
+    let program = ace_core::source::age_component::ComponentEventProgram {
+        checked: checked.checked,
+        fields: checked.fields,
+        handlers: checked.handlers,
+        text_def_ids: checked.text_def_ids,
+        scene_values: checked.scene_values,
+        batch_values: checked.batch_values,
+        init_def_id: "d___age_ev_init".to_string(),
+        seed_def_id: "d___age_ev_seed".to_string(),
+        cell_names: checked.cell_names,
+        text_leaf_count: checked.text_leaf_count,
+        list_fields: checked.list_fields,
+        absent_handlers: checked.absent_handlers,
+        hir_profile: checked.hir_profile,
+    };
+    let emitted = assemble_event_program_module(&program, "s_http_json", "s_http_json")
+        .expect("http and json intrinsics lower cleanly on A2R");
+    assert!(emitted.lib_rs.contains("a2r.http.bind.v1"));
+    assert!(emitted.lib_rs.contains("a2x_widget_http_get_json("));
+    assert!(emitted.lib_rs.contains("a2x_widget_http_send("));
+    assert!(emitted.lib_rs.contains("a2x_widget_http_delete("));
+    assert!(emitted.lib_rs.contains("a2x_json_parse("));
+    assert!(emitted.lib_rs.contains("a2x_json_stringify("));
+    assert!(emitted.lib_rs.contains("a2x_json_has_key("));
+    assert!(emitted.lib_rs.contains("a2x_json_object_i32("));
+    assert!(emitted.lib_rs.contains("a2x_json_object_text("));
+}
