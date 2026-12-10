@@ -4,7 +4,7 @@ use crate::atom_text::Diagnostic;
 use crate::source::age_component::{ComponentNode, ComponentSceneAttr, ComponentSceneInstance};
 use crate::source::age_h0::text_diag;
 use crate::source::age_resources::{
-    is_env_light_kind, is_fog_mode, is_lighting_env_row, AttrValueKind,
+    is_env_light_kind, is_fog_mode, is_lighting_env_row, is_raycast_message, AttrValueKind,
     CAP_AGE3D_INTERACTION_CAMERA, CAP_AGE3D_LIGHTING_ENV, MAX_DIR_LIGHTS, MAX_POINT_LIGHTS,
     MAX_SPOT_LIGHTS,
 };
@@ -140,7 +140,7 @@ pub(super) fn check_interaction_profile(
     }
     if interaction_seen {
         for message in &node.messages {
-            if !matches!(message.name.as_str(), "RaycastMove" | "RaycastDown" | "RaycastUp") {
+            if !is_raycast_message(&message.name) {
                 continue;
             }
             let payload: Vec<_> = message.payload.iter().map(String::as_str).collect();

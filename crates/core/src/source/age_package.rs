@@ -7424,6 +7424,7 @@ fn resolve_scene_asset_projection(
     let mut instance = None;
     let mut has_asset = false;
     let mut has_position = false;
+    let mut has_pickable = false;
     let mut pbr_material = None;
     let mut clip_fields = std::collections::BTreeSet::new();
     for attr in &row.attrs {
@@ -7445,6 +7446,11 @@ fn resolve_scene_asset_projection(
                     return Err(text_diag("source.age.scene-asset-position", "position requires three finite Float literals", attr.value.span));
                 }
                 has_position = true;
+            }
+            "pickable" if !has_pickable
+                && capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE3D_INTERACTION_CAMERA) =>
+            {
+                has_pickable = true;
             }
             "pbr" if pbr_material.is_none() => {
                 let ExprKind::Var(id) = &attr.value.kind else {

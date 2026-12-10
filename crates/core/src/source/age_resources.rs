@@ -740,6 +740,10 @@ pub fn is_procedural_instancing_row(kind: &str) -> bool {
     matches!(kind, "primitive3d" | "instancedMesh")
 }
 
+pub(crate) fn is_raycast_message(name: &str) -> bool {
+    matches!(name, "RaycastMove" | "RaycastDown" | "RaycastUp")
+}
+
 pub fn is_lighting_env_row(kind: &str) -> bool {
     matches!(
         kind,

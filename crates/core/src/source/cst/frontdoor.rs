@@ -1745,6 +1745,19 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                     crate::source::age_component::specialize_legacy_vm_guards(&mut node, &mut inactive_hosts);
                 }
                 node.payload_records.extend(payload_records.iter().cloned());
+                // The checked interaction contract carries Vec3 by value. Admit
+                // its nominal type here so scenario desugaring can emit an
+                // ordinary typed value; package binding still resolves the
+                // author's Vec3 declaration/import and the constructor fields.
+                if node.messages.iter().any(|message| {
+                    crate::source::age_resources::is_raycast_message(&message.name)
+                        && message.payload.iter().any(|ty| ty == "Vec3")
+                }) && node.view.scene_components.iter().any(|row| {
+                    row.kind == "cameraController3d"
+                        || row.attrs.iter().any(|attr| attr.key == "pickable")
+                }) {
+                    node.payload_records.push("Vec3".into());
+                }
                 crate::source::age_component::inline_package_handler_computed_members(&mut node)?;
                 // PLAN-1097 T-03b: the single-source path inlines computed
                 // members into text leaves and view items
