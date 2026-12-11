@@ -37,7 +37,7 @@ Linux 最小复现的 HTTP 端点调用同步伴生函数。生成的函数真�
 
 ## 5. 详细设计
 
-改动限 `crates/a2r-std/src/http.rs` 的同步 Bearer facade 与针对性验证。保留原内核的请求约束及通用阻塞入口。对已有同步业务体按既有请求类型和返回值执行。失败时在原线程写状态 0。
+`a2r-std` 与 `auto-host-runtime` 的同步 Bearer facade 共用同一个运行时边界。各自保留请求组装与错误映射。保留原内核的请求约束及通用阻塞入口。对已有同步业务体按既有请求类型和返回值执行。失败时在原线程写状态 0。
 
 ### 规范增量
 
@@ -63,6 +63,8 @@ SD-01 同步 Bearer facade 在受检 Rust 后端的异步宿主中仍按既有�
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1332 r1` · `outcome: pass` · `next: work`。实际 A2R 产物的同步调用触发 Tokio 嵌套保护，现有受检标准库修复授权涵盖此阻断。
+
+- Linux 原生复现确认生成体调用 `auto_host_runtime::a2r_std::http` 的嵌入 facade。直接 facade 的修复尚未覆盖该消费者，因此两处接到同一执行边界。
 
 ## 10. 待澄清事项
 

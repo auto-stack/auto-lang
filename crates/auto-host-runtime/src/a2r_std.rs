@@ -1028,14 +1028,14 @@ pub mod http {
         LAST_HTTP_STATUS.with(|s| s.get())
     }
 
-    /// Synchronous HTTP POST with Bearer token auth (blocking, for non-async contexts).
+    /// Synchronous HTTP POST with Bearer token auth.
     pub fn post_bearer_sync(
         url: impl AsRef<str>,
         body: impl AsRef<str>,
         api_key: impl AsRef<str>,
     ) -> (i32, String) {
         let req = auth_request_json(url.as_ref(), body.as_ref(), api_key.as_ref(), true);
-        match client::execute_blocking(req) {
+        match client::execute_sync_facade(req) {
             Ok(resp) => (
                 resp.status as i32,
                 String::from_utf8_lossy(&resp.body).into_owned(),
