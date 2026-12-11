@@ -1379,6 +1379,25 @@ fn leaf_span(cx: &Cx, l: u32) -> Span {
 
 /// PLAN-928：叶级 fn 型跳跃（closures 面 ret/ann 位；`fn ( 词, ... ) [->] 词|嵌套fn型`）。
 /// 入参 `i` 指向 `fn` 词；返回越过整个 fn 型后的下标。
+fn skip_type_arguments(leaves: &[(u32, u32, String)], mut index: usize) -> usize {
+    if !leaves.get(index).is_some_and(|token| token.2 == "<") {
+        return index;
+    }
+    let mut depth = 0usize;
+    while let Some((_, _, token)) = leaves.get(index) {
+        index += 1;
+        if token == "<" {
+            depth += 1;
+        } else if token == ">" {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+    index
+}
+
 fn skip_fn_type_leaves(leaves: &[(u32, u32, String)], mut i: usize) -> usize {
     i += 1; // `fn`
     if i < leaves.len() && leaves[i].2 == "(" {
@@ -1593,20 +1612,8 @@ fn walk_fn_item_ex(
             // PLAN-928（T-03）：collections/closures 参数注解的参数化类型
             // `List<T>` / `Result<T, E>`（平衡 `<...>` 跳跃；`>` 后无逗号
             // 嵌套——type-arg 内嵌套泛型由同一深度计数覆盖）。
-            if (cx.profile.is_collections() || age_list) && i < leaves.len() && leaves[i].2 == "<" {
-                let mut depth = 0usize;
-                while i < leaves.len() {
-                    if leaves[i].2 == "<" {
-                        depth += 1;
-                    } else if leaves[i].2 == ">" {
-                        depth -= 1;
-                        if depth == 0 {
-                            i += 1;
-                            break;
-                        }
-                    }
-                    i += 1;
-                }
+            if cx.profile.is_collections() || age_list {
+                i = skip_type_arguments(leaves, i);
             }
             // `,` 或 `)`。
             if i >= leaves.len() {
@@ -1791,20 +1798,8 @@ fn walk_fn_item_ex(
             }
             i += 1;
             let age_list = cx.age_face && text == "List";
-            if (cx.profile.is_aggregates() || age_list) && i < leaves.len() && leaves[i].2 == "<" {
-                let mut depth = 0usize;
-                while i < leaves.len() {
-                    if leaves[i].2 == "<" {
-                        depth += 1;
-                    } else if leaves[i].2 == ">" {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            i += 1;
-                            break;
-                        }
-                    }
-                    i += 1;
-                }
+            if cx.profile.is_aggregates() || age_list {
+                i = skip_type_arguments(leaves, i);
             }
         }
     }
@@ -2287,6 +2282,9 @@ impl<'c, 'a> Walker<'c, 'a> {
                             || self.cx.profile.is_record());
                     if is_type || ident_type {
                         self.i += 1;
+                        if self.cx.age_face && atext == "List" {
+                            self.i = skip_type_arguments(self.leaves, self.i);
+                        }
                     } else if ag == k.tok_ident || self.is_reserved(ag) {
                         return Some(self.unsupported(
                             format!("type `{}` is not part of this source profile", atext),
