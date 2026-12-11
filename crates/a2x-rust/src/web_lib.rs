@@ -1560,8 +1560,8 @@ impl WebEmitter {
                     ctx.try_depth -= 1;
                     lines.push("    None".to_string());
                     lines.push("})) {".to_string());
-                    let on_return = self.format_return("__value", ctx);
-                    lines.push(format!("    Ok(Some(__value)) => {{ {on_return} }}"));
+                    let on_return = self.format_return("__v", ctx);
+                    lines.push(format!("    Ok(Some(__v)) => {{ {on_return} }}"));
                     if is_tail_return_expr && ctx.ret_ty != RType::Unit {
                         lines.push("    Ok(None) => unreachable!(\"Auto try completed without a return value\"),".to_string());
                     } else {
