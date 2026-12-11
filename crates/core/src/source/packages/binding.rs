@@ -45,6 +45,8 @@ pub struct PackageImplLayer {
 pub struct PackageDiagnostic {
     /// `pkg::mod` 显示键；诊断 span 已归位到该模块源内。
     pub module: String,
+    /// 命中的源函数/方法名（若诊断位于函数/方法体内）。
+    pub function: Option<String>,
     pub diagnostic: Diagnostic,
 }
 
@@ -112,7 +114,63 @@ impl BoundPackages {
             .iter()
             .any(|s| pos >= s.start && s.source.is_char_boundary(pos - s.start))
     }
+    pub fn enclosing_function(&self, flat_span: Span) -> Option<String> {
+        if flat_span.start == 0 && flat_span.end == 0 {
+            return None;
+        }
+        let mut best: Option<(String, Span)> = None;
+        let mut consider = |name: String, sp: Span| {
+            if sp.start < sp.end && sp.start <= flat_span.start && flat_span.start <= sp.end {
+                let len = sp.end.saturating_sub(sp.start);
+                if best
+                    .as_ref()
+                    .is_none_or(|(_, prev)| len < prev.end.saturating_sub(prev.start))
+                {
+                    best = Some((name, sp));
+                }
+            }
+        };
+        for item in &self.program.items {
+            match item {
+                Item::Fn(f) => {
+                    let display = self
+                        .origins
+                        .get(&f.name.name)
+                        .map(|(_, _, n)| n.as_str())
+                        .unwrap_or(f.name.name.as_str());
+                    if display != "__init" {
+                        consider(display.to_owned(), f.span);
+                    }
+                }
+                Item::Type(t) => {
+                    for m in &t.methods {
+                        let key = format!("{}.{}", t.name.name, m.name.name);
+                        let display = self
+                            .origins
+                            .get(&key)
+                            .map(|(_, _, n)| n.clone())
+                            .unwrap_or_else(|| m.name.name.clone());
+                        consider(display, m.span);
+                    }
+                }
+                Item::Enum(e) => {
+                    for m in &e.methods {
+                        let key = format!("{}.{}", e.name.name, m.name.name);
+                        let display = self
+                            .origins
+                            .get(&key)
+                            .map(|(_, _, n)| n.clone())
+                            .unwrap_or_else(|| m.name.name.clone());
+                        consider(display, m.span);
+                    }
+                }
+                _ => {}
+            }
+        }
+        best.map(|(name, _)| name)
+    }
     pub fn locate(&self, mut diagnostic: Diagnostic) -> PackageDiagnostic {
+        let function = self.enclosing_function(diagnostic.span);
         let segment = self
             .segments
             .iter()
@@ -125,7 +183,11 @@ impl BoundPackages {
             diagnostic.span.start = diagnostic.span.start.saturating_sub(s.start);
             diagnostic.span.end = diagnostic.span.end.saturating_sub(s.start);
         }
-        PackageDiagnostic { module, diagnostic }
+        PackageDiagnostic {
+            module,
+            function,
+            diagnostic,
+        }
     }
     /// Native `(ModuleId, LocalSpan)` location preserving module-relative offsets.
     pub fn locate_module_span(&self, diagnostic: &Diagnostic) -> super::graph::ModuleSpan {
@@ -159,6 +221,7 @@ fn fail(
 ) -> PackageDiagnostic {
     PackageDiagnostic {
         module: module_key.into(),
+        function: None,
         diagnostic: Diagnostic::new(Stage::Bind, code, message, span),
     }
 }
@@ -244,6 +307,7 @@ fn locate_flat(segments: &[PackageSegment], mut d: Diagnostic) -> PackageDiagnos
     }
     PackageDiagnostic {
         module,
+        function: None,
         diagnostic: d,
     }
 }
@@ -649,7 +713,9 @@ fn bind_packages_face_with(
             }
             let stores = crate::source::cst::parse_age_store_declarations(&input.source, budget)
                 .map_err(|mut diagnostics| PackageDiagnostic {
-                    module: key.clone(), diagnostic: diagnostics.remove(0),
+                    module: key.clone(),
+                    function: None,
+                    diagnostic: diagnostics.remove(0),
                 })?;
             if !stores.is_empty() {
                 age_stores.insert(key, stores);
@@ -775,6 +841,7 @@ fn bind_packages_face_with(
         };
         let mut syntax = parsed.map_err(|mut ds| PackageDiagnostic {
             module: key.clone(),
+            function: None,
             diagnostic: ds.remove(0),
         })?;
         if let Some((tables, float_locals)) = generated_types {
@@ -829,6 +896,7 @@ fn bind_packages_face_with(
                 {
                     round_error = Some(PackageDiagnostic {
                         module: key.clone(),
+                        function: None,
                         diagnostic: ds.remove(0),
                     });
                 }
@@ -851,6 +919,7 @@ fn bind_packages_face_with(
                     if let Some((module, name)) = first_inferred_signature(&units) {
                         last_error = Some(PackageDiagnostic {
                             module,
+                            function: None,
                             diagnostic: crate::atom_text::Diagnostic::new(
                                 crate::atom_text::Stage::Bind,
                                 "source.inference",
@@ -1086,6 +1155,7 @@ fn bind_packages_face_with(
         let syntax = parse_package_source_age(&math.source, caps, budget, scenario, 0)
             .map_err(|mut ds| PackageDiagnostic {
                 module: super::stdlib::AGE_MATH_MODULE.into(),
+                function: None,
                 diagnostic: ds.remove(0),
             })?;
         let key = super::stdlib::AGE_MATH_MODULE;
@@ -1101,6 +1171,7 @@ fn bind_packages_face_with(
         let syntax = parse_package_source_age(&math3d.source, caps, budget, scenario, 0)
             .map_err(|mut ds| PackageDiagnostic {
                 module: super::stdlib::AGE_MATH3D_MODULE.into(),
+                function: None,
                 diagnostic: ds.remove(0),
             })?;
         let key = super::stdlib::AGE_MATH3D_MODULE;
@@ -1124,6 +1195,7 @@ fn bind_packages_face_with(
         let syntax = parse_package_source(&json.source, caps, budget)
             .map_err(|mut diagnostics| PackageDiagnostic {
                 module: key.clone(),
+                function: None,
                 diagnostic: diagnostics.remove(0),
             })?;
         units.insert(key, syntax);
@@ -1151,6 +1223,7 @@ fn bind_packages_face_with(
         let syntax = crate::source::cst::parse_packages_front_auto(&json.source, budget).map_err(
             |mut diagnostics| PackageDiagnostic {
                 module: key.clone(),
+                function: None,
                 diagnostic: diagnostics.remove(0),
             },
         )?;
@@ -1175,6 +1248,7 @@ fn bind_packages_face_with(
         let syntax = crate::source::cst::parse_packages_front_auto(&csv.source, budget).map_err(
             |mut diagnostics| PackageDiagnostic {
                 module: key.clone(),
+                function: None,
                 diagnostic: diagnostics.remove(0),
             },
         )?;
@@ -1693,7 +1767,7 @@ fn bind_age_view_styles(
             }
         }
         crate::source::cst::bind_age_style_imports(&mut component.node, &literals, &imports)
-            .map_err(|diagnostic| PackageDiagnostic { module: module.clone(), diagnostic })?;
+            .map_err(|diagnostic| PackageDiagnostic { module: module.clone(), function: None, diagnostic })?;
         let (node, _, _) = unit.age_components.iter_mut()
             .find(|(node, _, _)| node.span == component.node.span)
             .expect("same projected component in bound package");
@@ -1771,6 +1845,7 @@ fn check_scenario_dispatch_declarations(
                         .unwrap_or_else(|| "?".to_string());
                     return Some(PackageDiagnostic {
                         module,
+                        function: None,
                         diagnostic: crate::source::age_h0::text_diag(
                             "source.age.component-scenario",
                             format!(
@@ -1794,6 +1869,7 @@ fn check_scenario_dispatch_declarations(
                 if let Some(d) = ds.into_iter().next() {
                     return Some(PackageDiagnostic {
                         module: c.module.clone(),
+                        function: None,
                         diagnostic: d,
                     });
                 }
@@ -2371,6 +2447,7 @@ fn bind_package_syntax_inner(
             if let Some(diagnostic) = unit.age_deferred_styles.get(&cursor.1) {
                 return Err(PackageDiagnostic {
                     module: cursor.0.clone(),
+                    function: None,
                     diagnostic: diagnostic.clone(),
                 });
             }
@@ -3163,6 +3240,7 @@ fn bind_package_syntax_inner(
                     // `module.global.get/set:` 伪签名（值体不在该层解析——
                     // 初始化已移入 init 函数）。
                     item.name.name = sym;
+                    sh(&mut item.name.span, offset);
                     shift_ann(&mut item.ty, offset);
                     shift_expr(&mut item.value, offset);
                     item.span.start += offset;
@@ -3177,6 +3255,7 @@ fn bind_package_syntax_inner(
                     walker.walk_expr(&mut item.value, &BTreeSet::new())?;
                     inits.push(sym.clone());
                     item.name.name = sym;
+                    sh(&mut item.name.span, offset);
                     shift_ann(&mut item.ty, offset);
                     shift_expr(&mut item.value, offset);
                     item.span.start += offset;
@@ -3616,6 +3695,22 @@ pub(crate) fn shift_fn(f: &mut FnItem, offset: usize) {
 fn shift_type(t: &mut TypeItem, offset: usize) {
     sh(&mut t.name.span, offset);
     sh(&mut t.span, offset);
+    for tp in &mut t.type_params {
+        sh(&mut tp.name.span, offset);
+        if let Some(b) = &mut tp.bound {
+            sh(&mut b.span, offset);
+        }
+    }
+    for c in &mut t.conforms {
+        sh(&mut c.name.span, offset);
+        for a in &mut c.args {
+            shift_ann(a, offset);
+        }
+        for (id, a) in &mut c.assoc {
+            sh(&mut id.span, offset);
+            shift_ann(a, offset);
+        }
+    }
     for fd in &mut t.fields {
         sh(&mut fd.name.span, offset);
         shift_ann(&mut fd.ty, offset);
@@ -3635,6 +3730,7 @@ fn shift_stmt(s: &mut Stmt, offset: usize) {
     match s {
         // PLAN-962：索引赋值 span/内部平移。
         Stmt::IndexAssign(ia) => {
+            sh(&mut ia.base.span, offset);
             shift_expr(&mut ia.index, offset);
             shift_expr(&mut ia.value, offset);
             sh(&mut ia.span, offset);
@@ -3653,11 +3749,7 @@ fn shift_stmt(s: &mut Stmt, offset: usize) {
         }
         // PLAN-1081：嵌套 fn 项平移（名/体内语句/span）。
         Stmt::NestedFn { item } => {
-            sh(&mut item.name.span, offset);
-            for st in item.body.stmts.iter_mut() {
-                shift_stmt(st, offset);
-            }
-            sh(&mut item.span, offset);
+            shift_fn(item, offset);
         }
         // PLAN-962：tuple 解构平移。
         Stmt::LetDestruct { names, value, span } => {
@@ -3752,6 +3844,13 @@ fn shift_stmt(s: &mut Stmt, offset: usize) {
         } => {
             sh(&mut scrutinee.span, offset);
             for a in arms {
+                if let Some(q) = &mut a.qual {
+                    sh(&mut q.span, offset);
+                }
+                sh(&mut a.pattern.span, offset);
+                if let Some(b) = &mut a.binding {
+                    sh(&mut b.span, offset);
+                }
                 shift_block(&mut a.body, offset);
                 sh(&mut a.span, offset);
             }
@@ -7204,6 +7303,7 @@ pub fn bind_packages_assembled(
         let syntax = parse_package_source(&input.source, caps, budget).map_err(|mut ds| {
             PackageDiagnostic {
                 module: key.clone(),
+                function: None,
                 diagnostic: ds.remove(0),
             }
         })?;
@@ -7211,6 +7311,7 @@ pub fn bind_packages_assembled(
             let isyntax = parse_package_source(&layer.source, caps, budget).map_err(|mut ds| {
                 PackageDiagnostic {
                     module: key.clone(),
+                    function: None,
                     diagnostic: ds.remove(0),
                 }
             })?;
@@ -7391,6 +7492,7 @@ fn bind_packages_assembled_aggregates_inner(
             let mut s = super::parse_package_source_aggregates_ct(&sanitized, caps, budget)
                 .map_err(|mut ds| PackageDiagnostic {
                     module: key.clone(),
+                    function: None,
                     diagnostic: ds.remove(0),
                 })?;
             if !foreign_uses.is_empty() {
@@ -7404,6 +7506,7 @@ fn bind_packages_assembled_aggregates_inner(
             super::parse_package_source_aggregates_ct(&input.source, caps, budget).map_err(
                 |mut ds| PackageDiagnostic {
                     module: key.clone(),
+                    function: None,
                     diagnostic: ds.remove(0),
                 },
             )?
@@ -7412,6 +7515,7 @@ fn bind_packages_assembled_aggregates_inner(
             let isyntax = super::parse_package_source_aggregates_ct(&layer.source, caps, budget)
                 .map_err(|mut ds| PackageDiagnostic {
                     module: key.clone(),
+                    function: None,
                     diagnostic: ds.remove(0),
                 })?;
             impls.insert(
@@ -8643,6 +8747,7 @@ fn shift_item(item: Item, offset: usize) -> Item {
             Item::Type(t)
         }
         Item::Const(mut c) => {
+            sh(&mut c.name.span, offset);
             shift_ann(&mut c.ty, offset);
             shift_expr(&mut c.value, offset);
             c.span.start += offset;
@@ -8650,6 +8755,7 @@ fn shift_item(item: Item, offset: usize) -> Item {
             Item::Const(c)
         }
         Item::Store(mut v) => {
+            sh(&mut v.name.span, offset);
             shift_ann(&mut v.ty, offset);
             shift_expr(&mut v.value, offset);
             v.span.start += offset;

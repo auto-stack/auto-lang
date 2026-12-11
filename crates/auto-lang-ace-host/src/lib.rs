@@ -367,6 +367,7 @@ fn report(
         engine: ENGINE_ID,
         outcome,
         diag_count,
+        diagnostics: Vec::new(),
         callee_count: callee,
         rejected_count: rejected,
         wall_ms: 0.0, // filled by auto_host_runtime::run_ace (whole-request wall)
@@ -426,7 +427,7 @@ fn diag_list_report(diags: &[Diagnostic]) -> AceRunReport {
             "compile failed without a diagnostic",
         );
     };
-    report(
+    let mut out = report(
         AceOutcome::Diagnostic {
             stage: primary.stage.as_str().to_string(),
             code: primary.code.clone(),
@@ -439,7 +440,22 @@ fn diag_list_report(diags: &[Diagnostic]) -> AceRunReport {
         diags.len(),
         None,
         None,
-    )
+    );
+    out.diagnostics = diags
+        .iter()
+        .map(|d| auto_host_runtime::AceDiagnostic {
+            module: String::new(),
+            function: None,
+            stage: d.stage.as_str().to_string(),
+            code: d.code.clone(),
+            message: d.message.clone(),
+            span: Some(AceSpan {
+                start: d.span.start as u64,
+                end: d.span.end as u64,
+            }),
+        })
+        .collect();
+    out
 }
 
 fn limits_from(request: &AceRequest<'_>) -> ExecLimits {

@@ -909,6 +909,7 @@ pub fn compile_assembled_package(
     let inputs = assemble_package_inputs(files, entry, ctx).map_err(|e| {
         vec![PackageDiagnostic {
             module: entry.to_string(),
+            function: None,
             diagnostic: Diagnostic::new(
                 ace_core::atom_text::Stage::Bind,
                 "assembly.discovery",
@@ -1133,6 +1134,7 @@ pub fn compile_assembled_aggregates_package(
     let inputs = assemble_stdlib_aggregates_inputs(app_files, entry, ctx).map_err(|e| {
         vec![PackageDiagnostic {
             module: entry.to_string(),
+            function: None,
             diagnostic: Diagnostic::new(
                 ace_core::atom_text::Stage::Bind,
                 "assembly.discovery",

@@ -12161,7 +12161,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 // an owned element keeps the direct expression (move-source
                 // admission); value elements hoist once for uniformity.
                 let value_expr = if self.vt_is_coll_owned(elem) {
-                    self.check_push_value(&elem, &mut value, pa.base.span);
+                    self.check_store_value(&elem, &mut value, pa.base.span, "storing");
                     value
                 } else {
                     let vl = self.agg_temp("pl_v", value.vt, false, span);
@@ -15776,7 +15776,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 let index = rargs.remove(0).value;
                 let arg = rargs.remove(0);
                 let mut value = self.move_marked_value(arg);
-                self.check_push_value(&elem, &mut value, name.span);
+                self.check_store_value(&elem, &mut value, name.span, "storing");
                 mk(
                     VT::Unit,
                     RExprKind::ListSet {
@@ -17726,6 +17726,10 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     fn check_push_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span) {
+        self.check_store_value(elem, value, span, "pushing");
+    }
+
+    fn check_store_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span, verb: &str) {
         if self.coll.age_package && matches!(value.vt, VT::StrOwned | VT::List(_)) {
             let placeholder = instances::pending_expression(value.span);
             let original = std::mem::replace(value, placeholder);
@@ -17918,7 +17922,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 } else {
                     self.bind_err(
                         "source.move-required",
-                        "pushing an owned element requires `.move` (or a fresh value); an implicit transfer is rejected".to_string(),
+                        format!("{verb} an owned element requires `.move` (or a fresh value); an implicit transfer is rejected"),
                         span,
                     );
                 }
@@ -18694,7 +18698,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 ia.value.span,
                             );
                         }
-                        self.check_push_value(&elem, &mut value, ia.base.span);
+                        self.check_store_value(&elem, &mut value, ia.base.span, "storing");
                         let set = ResolvedExpr {
                             span: ia.span,
                             vt: VT::Unit,
@@ -18759,7 +18763,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                     // a fresh owned rvalue transfers at commit (same rule
                     // as push); an owned local must move explicitly.
-                    self.check_push_value(&elem, &mut value, ia.base.span);
+                    self.check_store_value(&elem, &mut value, ia.base.span, "storing");
                     // structural modification of an iterated list rejects
                     // (same contract as `.set`).
                     if let Some(hit) = self
@@ -19923,7 +19927,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
-                        if self.owned_spec_result && self.fn_result == VT::StrOwned {
+                        if (self.owned_spec_result || self.profile.is_auto_language())
+                            && self.fn_result == VT::StrOwned
+                            && value.vt == VT::Str
+                        {
                             value = Self::own_dynamic_text(value);
                         }
                         if value.vt == self.fn_result {
@@ -29826,7 +29833,12 @@ impl<'a, 's> FnResolver<'a, 's> {
         call_span: Span,
     ) {
         for a in args {
-            self.reject_elem_view_use(&a.value, "the argument");
+            let shared_list_arg = self.profile.is_auto_language()
+                && !a.moved
+                && matches!(a.value.vt, VT::List(_));
+            if !shared_list_arg {
+                self.reject_elem_view_use(&a.value, "the argument");
+            }
         }
         let named = args.iter().filter(|a| a.name.is_some()).count();
         if named > 0 && named < args.len() {

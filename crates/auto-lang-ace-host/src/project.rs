@@ -122,6 +122,7 @@ fn diagnostics(diags: &[PackageDiagnostic]) -> Vec<AceDiagnostic> {
         .iter()
         .map(|d| AceDiagnostic {
             module: d.module.clone(),
+            function: d.function.clone(),
             stage: d.diagnostic.stage.as_str().to_string(),
             code: d.diagnostic.code.clone(),
             message: d.diagnostic.message.clone(),

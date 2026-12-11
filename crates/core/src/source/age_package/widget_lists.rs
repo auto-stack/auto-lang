@@ -544,6 +544,7 @@ fn project_variant(
     )
     .map_err(|mut diagnostics| PackageDiagnostic {
         module: module.into(),
+        function: None,
         diagnostic: diagnostics.remove(0),
     })?;
     next.source_hash = unit.source_hash.clone();

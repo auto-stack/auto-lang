@@ -180,11 +180,15 @@ fn run_with_deadline(
         Ok(product) => product,
         Err(diags) => {
             if let Some(d) = diags.first() {
-                return crate::report(
+                let primary_message = match &d.function {
+                    Some(func) => format!("{}: [fn {}] {}", d.module, func, d.diagnostic.message),
+                    None => format!("{}: {}", d.module, d.diagnostic.message),
+                };
+                let mut out = crate::report(
                     AceOutcome::Diagnostic {
                         stage: d.diagnostic.stage.as_str().to_owned(),
                         code: d.diagnostic.code.clone(),
-                        message: format!("{}: {}", d.module, d.diagnostic.message),
+                        message: primary_message,
                         span: Some(AceSpan {
                             start: d.diagnostic.span.start as u64,
                             end: d.diagnostic.span.end as u64,
@@ -194,6 +198,21 @@ fn run_with_deadline(
                     None,
                     None,
                 );
+                out.diagnostics = diags
+                    .iter()
+                    .map(|diag| auto_host_runtime::AceDiagnostic {
+                        module: diag.module.clone(),
+                        function: diag.function.clone(),
+                        stage: diag.diagnostic.stage.as_str().to_owned(),
+                        code: diag.diagnostic.code.clone(),
+                        message: diag.diagnostic.message.clone(),
+                        span: Some(AceSpan {
+                            start: diag.diagnostic.span.start as u64,
+                            end: diag.diagnostic.span.end as u64,
+                        }),
+                    })
+                    .collect();
+                return out;
             }
             return crate::denied_report(
                 "ace.project/empty-diagnostics",
