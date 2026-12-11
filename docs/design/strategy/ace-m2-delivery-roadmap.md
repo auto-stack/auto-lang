@@ -11,7 +11,7 @@
 | [985](../../plans/archive/985-ace-m2-certification.md)／[986](../../plans/archive/986-ace-m2-release.md)／[987](../../plans/archive/987-ace-m2-retirement.md) | 已归档 | 交付 M2-A/B 候选、安装默认切换、旧 `auto-vm` crate 退役及当时的仓外验证。冻定义务 **159 已落地、3 已裁定延期**，Godot、SCENE、Jet/Ark 仍归 v0.7/M3。 |
 | [1274](../../plans/archive/1274-windows-ace-cli-legacy-retirement.md)／[1275](../../plans/archive/1275-windows-ace-ui-vue-retirement.md)／[1277](../../plans/archive/1277-ace-age-experimental-promotion.md)／[1320](../../plans/archive/1320-autoui-ace-frontend-and-core-deletion.md) | 已归档 | CLI 和生成默认 ACE，ACE/AGE 生产实现移出 `experimental/`，旧执行引擎、Rust 后端和旧前端核心 crate 物理删除。AutoShell 脚本引擎默认 AV。 |
 | [1321](../../plans/archive/1321-ace-a2r-widget-http.md) → [1322](../../plans/archive/1322-a2r-dynamic-list-recovery.md) → [1323](../../plans/archive/1323-a2r-editor-host-and-a2py-catalog.md)，[1326](../../plans/archive/1326-a2r-desktop-dyn-display.md) | 已归档 | 桌面 HTTP 两拓扑、动态列表、AutoEdit 编辑器宿主、A2R 动态显示已交付。 |
-| [1336 T-01／T-02](../../plans/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) | 草案 **0/6** | 四仓入口仍执行依赖已删除 `auto-lang-core` 的 `lang-web-e2e`，已用 Cargo 复现失败。22 份命中清单按实际入口对账。AutoShell GUI 的 PowerShell、shell 启动器和测试仍用 `-r vm`，由本计划迁移并把真实后端与安装收据交 1324 T-04。 |
+| [1336 T-01／T-02](../../plans/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) | 执行中 **0/6** | 四仓入口仍执行依赖已删除 `auto-lang-core` 的 `lang-web-e2e`，已用 Cargo 复现失败。22 份命中清单按实际入口对账。AutoShell GUI 的 PowerShell、shell 启动器和测试仍用 `-r vm`，由本计划切到 `auto run -r av`，并把真实后端与安装收据交 1324 T-04。 |
 | [1327](../../plans/1327-a2r-codegen-record-pack-and-av-backend-builtins.md)／[AutoOS 096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md)／[1328](../../plans/1328-a2r-module-size-and-compile-time.md) | 1327、096 在途，1328 草案 | 1327 的同 pin A2R 全量首帧证据为 **10/28**，余 15 项源码/后端诊断归 096 跟踪，3 项冷启动超时归 1328。1327 自身固定组及独立复审仍在途。 |
 | [1324](../../plans/1324-m2-windows-app-acceptance.md)／[AutoUI 180](../../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) | 1324 **2/6**，180 草案 | 1324 已冻结分母，AutoEdit 双拓扑与 013 AddTodo 恢复专项已验。`os-config` 外置 DLL 路径已有实证，本地受检后端和正式装配待闭合。预检还有 **30 个矩阵行**缺正式安装业务收据。180 提供适用的视窗与双轨证据。 |
 | Linux 1063、1258–1272、AGE AG-031、AutoUI 153 | 已归档 | 标准库、语言/FFI、AGE 和 Wayland 基线可按候选身份复用。1258–1272 已交 **715 Case／1,812 检查**。[1272](../../plans/archive/1272-ace-linux-language-ffi-closeout.md) · [AG-031](../../../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
@@ -27,7 +27,8 @@
 1. **开工分支。** 1336 T-01（AutoLang 夹具）和 T-02（AutoShell GUI）、1327（共享编译器/宿主）、AutoOS 096（产品源码）及 Linux 的专用环境/ISO 准备可以并行。共享源文件由实际修复计划持有，消费计划使用冻结提交。
 2. **Windows 汇合。** 1327 交共享修复后接 1328 的冷编译修复。096 交产品源与 gitlink，180 补适用实窗与双轨证据。1324 接上述交付和 1336 T-02 的 AutoShell 真业务，完成已安装默认入口、逐 App 基本业务、重开及失败恢复，再独立复审。
 3. **Linux 汇合。** 1325 与 1329／AutoUI 181–185 提供实际消费的 Notes 前后端与平台边界。OS-062 交 Counter/Notes 的 independent/RQ 开发和安装态四格。Autonix 001 可同步推进预验证，最终以同一发行候选完成安装、硬盘启动、更新、回退和适用 App。两个平台共用的交付源保持可对账身份。
-4. **联合签收。** 1336 T-03 与平台准备并行，冻结后按共同能力矩阵逐格执行 AV、AC、A2R。T-04 汇合两个平台实际收据并记录主线单实例 `cargo t all`，T-05 独立复核，T-06 确认落主及标签目标。全部通过后进入 [v0.6-M2 打标关口](../../roadmap-v0.6.md#v06-m2-tag-gate)。
+4. **分别删除旧渲染选项。** `-r av` 的应用矩阵全部通过后删除 `-r vm`。`-r rs` 的 ACE A2R 应用矩阵全部通过后删除旧 `-r rust`。AutoMan owner 在 1336 T-04 记录删除前后的实际收据。
+5. **联合签收。** 1336 T-03 与平台准备并行，冻结后按共同能力矩阵逐格执行 AV、AC、A2R。T-04 汇合两个平台实际收据并记录主线单实例 `cargo t all`，T-05 独立复核，T-06 确认落主及标签目标。全部通过后进入 [v0.6-M2 打标关口](../../roadmap-v0.6.md#v06-m2-tag-gate)。
 
 标准库 Wave 8–11 与 AAC 各有独立交付合同。[标准库三期](#45-三期标准库演进wave-8--wave-11design-752026-12-07) · [AAC 1252](../../plans/archive/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/archive/1143-aac-cl-three-generation-certification.md)
 

@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1336
-status: drafting
+status: executing
 feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
 updated_at: 2026-12-11
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -19,6 +19,8 @@ total_steps: 6
 ## 0. 变更摘要
 
 2026-12-11 r1。承接本次 M2 核查。T-01 迁移仍指向已删除 crate 的验收夹具和运行入口，T-02 迁移 AutoShell GUI 的旧 VM 启动链，T-03 补同源三路线证据，T-04～T-06 接 Windows 和 Linux 的产品与安装收据，独立复核后签收。
+
+2026-12-11 r2。用户指定 AutoShell GUI 一律先迁到 `auto run -r av`，并为 `-r vm` 与 `-r rust` 的删除设独立通过条件。T-02 启动实施。
 
 ## 1. 目标
 
@@ -38,7 +40,7 @@ Windows 正式 SDK/安装件、NixOS + COSMIC/Wayland、AutoLang 固定组与 Au
 - 2026-12-11 核查的 AutoLang `master@e2662b4fe3` 中，22 份 `test/fixtures/**/Cargo.toml` 声明已删除的旧 crate。`scripts/test-governance/four_repository.py::run` 实际构建 `test/fixtures/modularity/lang-web-e2e`。`cargo metadata --locked --offline --format-version 1 --manifest-path test/fixtures/modularity/lang-web-e2e/Cargo.toml` 已复现缺少 `crates/auto-lang-core/Cargo.toml`。四仓固定组中的源码准入负控和四仓真实执行分别取证。
 - AutoShell `main@b337962` 的脚本引擎默认 AV。`ash-gui/ash-gui-auto/{run_vm.ps1,run_vm.sh,tests/conftest.py,README.md}` 仍有真实 `auto run -r vm` 调用或用户入口说明。盘点 `pac.at`、后端形态及正式分发引用，按发行支持合同迁移。
 - [1068](archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 和 [冻结能力矩阵](../specs/ace-migration/m2-three-backend-parity.md) 已有历史三路线实证。ACE Linux 标准库/语言/FFI、AGE AG-031、Wayland 153 按可追溯身份复用。批量收据仍止于 1255，最终主线须实际复跑。
-- 用户已授权登记两处尾项、三路线验收及最终打标条件。本次登记阶段只写计划与路线。实施按 T-01/T-02 文件归属进行，Windows 和 Linux 独立工作可并行，共享文件同一时间只由其负责计划写入。
+- 用户已授权登记两处尾项、三路线验收及最终打标条件。r2 授权实施 AutoShell GUI 的 AV 入口迁移，并规定旧渲染选项在对应矩阵通过后才删除。实施按 T-01/T-02 文件归属进行，Windows 和 Linux 独立工作可并行，共享文件同一时间只由其负责计划写入。
 
 ## 5. 详细设计
 
@@ -52,7 +54,11 @@ AutoLang 的测试与交付维护者负责。冻结 22 份清单的原路径、�
 
 ### T-02 AutoShell GUI
 
-AutoShell GUI 维护者负责 `ash-gui/ash-gui-auto` 的启动脚本、清单、测试和用户入口。选用发行声明支持的 ACE/AGE GUI 入口，装入真实 `ash-server`。在 Windows 以及发行声明支持的 Linux 入口验证默认启动、真实命令输出与退出码、历史或补全、关闭回收。正式提供 merged、split 或 Web 的入口各按其合同验证。保留开机脚本参数传播、会话隔离和缺后端诊断。显式旧引擎请求触发既有具名拒绝。把命令、候选 SHA、实际引擎和后端、业务及回收收据交 1324 T-04，适用 Linux 格交 OS-062/Autonix 发行清单。
+AutoShell GUI 维护者负责 `ash-gui/ash-gui-auto` 的启动脚本、清单、测试和用户入口。Windows/Bash 启动器与 GUI 测试明确执行 `auto run -r av`，装入真实 `ash-server`。沿用已有脚本文件名，方便现有调用者进入 AV。在 Windows 以及发行声明支持的 Linux 入口验证默认启动、真实命令输出与退出码、历史或补全、关闭回收。正式提供 merged、split 或 Web 的入口各按其合同验证。保留开机脚本参数传播、会话隔离和缺后端诊断。旧选项在退役条件满足前保持当前分派或退役诊断。最终版本验证旧选项具名拒绝或作为未知选项拒绝，且无旧执行回退。把命令、候选 SHA、实际引擎和后端、业务及回收收据交 1324 T-04，适用 Linux 格交 OS-062/Autonix 发行清单。
+
+### T-04 两个旧渲染选项的删除条件
+
+AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用须全部从正式候选通过实际启动和基本业务，之后才从公开 CLI 中删除 `-r vm`。`-r rust` 为历史 Rust 渲染入口；ACE A2R 使用 `-r rs`。`-r rs` 的受支持应用须全部通过实际生成、冷编译、启动和基本业务，之后才删除 `-r rust`。每次删除前保留受支持的入口和已有诊断，删除后复验公开帮助、旧参数受控失败及新入口无回归。`api: "rust"` 与 `--server rust` 各按自己的后端合同。
 
 <a id="m2-same-source-parity"></a>
 
@@ -73,9 +79,9 @@ AutoShell GUI 维护者负责 `ash-gui/ash-gui-auto` 的启动脚本、清单、
 | 用例 | 正式入口与判据 | 对应 |
 |---|---|---|
 | V-01 | 对每个现役迁移夹具跑 `cargo metadata --locked --offline` 与原构建/业务检查。运行 `cargo t web-delivery-controls generated-delivery-controls` 及 `python scripts/web-four-repository.py --out <new-output-dir>`。核 `lang_web_e2e.run_exit=0`、真实测试数、四仓 owner 腿和结果身份。沿用错误依赖/错误身份与子失败传播负控。 | AC-01 |
-| V-02 | 正式安装 SDK，从受支持 GUI 启动器及测试 harness 运行真实 shell 后端操作，核 stdout/stderr、退出码、状态和关闭；用缺 DLL／服务、错误路径及显式旧 VM 请求验证诊断和退出。 | AC-02 |
+| V-02 | 正式安装 SDK，从 `auto run -r av` 的 GUI 启动器及测试 harness 运行真实 shell 后端操作，核 stdout/stderr、退出码、状态和关闭；用缺 DLL／服务、错误路径及显式旧 VM 请求验证诊断和退出。 | AC-02 |
 | V-03 | 在支持的平台运行 `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity` 和所涉 `case-ac-native`、`ace-native`、`ace-a2x` 及实际共享库/宿主/AGE 产品门。现有语料覆盖不到的承诺由原真实 App/独立原生入口补证。保存所选用例与三端真实终态。 | AC-03 |
-| V-04 | 正式候选的 Windows 逐格、Linux 原生/安装态、发行恢复、旧链负控及主检出单实例 `cargo t all`。记录子进程实跑终态、环境排除和已批准差异，最终覆盖采用的提交。 | AC-04、AC-05 |
+| V-04 | 正式候选的 Windows 逐格、Linux 原生/安装态、发行恢复、两项旧渲染选项删除前后的检查及主检出单实例 `cargo t all`。记录子进程实跑终态、环境排除和已批准差异，最终覆盖采用的提交。 | AC-04、AC-05 |
 
 本次实际复现限于 V-01 的旧依赖失败。其余为实施与签收所需的验证。
 
@@ -84,24 +90,32 @@ AutoShell GUI 维护者负责 `ash-gui/ash-gui-auto` 的启动脚本、清单、
 - **AC-01（work）**：22 份命中逐文件对账，迁移后的现役入口可干净解析、构建和执行，旧 crate 活跃依赖零命中。四仓真实入口含 `lang-web-e2e` 的所有适用检查通过，原业务与负控均有可核证据。
 - **AC-02（work）**：AutoShell GUI 默认启动、测试和文档已迁移。无旧 SDK 的正式安装上，各承诺拓扑连接真实后端，业务、退出回收与错误负控通过，1324 T-04 接收 Windows 结果。
 - **AC-03（work/review）**：所选三端共同 required 格全部以同源和独立预期通过。每格有后端实际执行、版本、输入、预期、实际输出和终态；报告具名保留原适用边界。适用格无未解失败或缺证。
-- **AC-04（work/review）**：同版 Windows、Linux、Autonix App 启动、业务、安装、故障恢复、旧链负控和批量回归齐备。候选清单、依赖和交付物可复核。正式必做格无未解失败。
+- **AC-04（work/review）**：同版 Windows、Linux、Autonix App 启动、业务、安装、故障恢复、旧链负控和批量回归齐备。候选清单、依赖和交付物可复核。AV 全部适用格通过才删除 `-r vm`，`-r rs` 全部适用格通过才删除 `-r rust`。正式必做格无未解失败。
 - **AC-05（review/merge）**：独立复核 AC-01～04、版本签章和落地主线身份，验明最终清单全部通过后归档并在已签收提交建立 `v0.6-M2`。
 
 ## 8. 执行步骤
 
 - [ ] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
-- [ ] **T-02（work）** AutoShell GUI 维护者迁移正式入口、测试与文档，验证 V-02，交 1324 T-04 及适用 Linux 格，关闭 AC-02。
+- [ ] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04 及适用 Linux 格，关闭 AC-02。
 - [ ] **T-03（work）** 三端各 owner 复用有效基线并准备三端检查，在共享改动冻结后按 V-03 实测，修复归原 owner，关闭 AC-03。
-- [ ] **T-04（work）** 汇合 T-01～03、1324 正式 Windows 收据、OS-062 与 Autonix 001，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
+- [ ] **T-04（work）** 汇合 T-01～03、1324 正式 Windows 收据、OS-062 与 Autonix 001，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
 - [ ] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
 
-实施时为 AutoLang 与 AutoShell 建同组专属工作树，建议 `C:/Users/zhaop/.codex/worktrees/lang-1336/{auto-lang,auto-shell}`，各仓分支使用 `codex/plan-1336-dev`。验证材料归 `D:/autostack/plan-artifacts/plan-1336/`，Windows 批量回归按仓规在主检出单实例执行。
+实施使用 `C:/Users/zhaop/.codex/worktrees/lang-1336` 同组专属工作树，各修改仓分支使用 `codex/plan-1336-dev`。T-02 已创建 `auto-shell` 和 `auto-ui`，T-01 开工时补 `auto-lang`。验证材料归 `D:/autostack/plan-artifacts/plan-1336/`，Windows 批量回归按仓规在主检出单实例执行。
 
 ## 9. 复审记录
 
 2026-12-11 · `stage: new` · `PLAN-1336 r1` · `outcome: pass` · `next: work`。批准依据为本次用户要求及 §4 的已复现事实。T-01/T-02 可先行，最终候选须消费 §8 的已验证产品与平台收据。
 
+2026-12-11 · `stage: new` · `PLAN-1336 r2` · `outcome: pass` · `next: work T-02`。按用户指令先切 AutoShell GUI 到 AV，再按两个 UI 矩阵分别起算旧选项删除。AutoMan `master@e7f219c` 的 Windows `vm` 保留具名退役诊断，公开 `rs` 实现在 1324 的 AutoMan 候选 `48c0008`，随正式交付消费。
+
+### 2026-12-11 · T-02 工作记录
+
+- AutoShell `c99530755ac14583e3c567afc0d0c63851cd3eb3` 已在专用工作树把 PowerShell、Bash 和 pytest GUI harness 改为 `auto run -r av`。沿用脚本原文件名。后续提交 `58294afbf8694fde240617248782187b2be4475f` 保留 Bash 的相对 `AUTO_BIN` 路径，隔离探针已核对。脚本校验通过。隔离参数探针核对了 `run -r av`、真实项目工作目录、PowerShell 开机脚本变量、Bash 参数转发及子进程退出码，分别用时 0.655s 和 0.247s。pytest 收集原套件 138 项，收集 0.31s，未计运行通过。
+- Windows 实跑 `python -B -m pytest -p no:cacheprovider -q -s ash-gui/ash-gui-auto/tests/test_smoke.py::test_mcp_server_responds`。1324 正式安装候选 `rs-route-desktop-external-backend-1324` 的 `auto.exe` SHA-256 `562c3079ec3c4ebd427f2d4ff554f275567ddf0c3d0fdf256b3b60aa7d069355`；工具 SHA-256 `e62ff1b29761679aa486c65d33a283b5c9b8b505dc57bb67653c7d555ac6595b`。确认 `engine=ace`、`topology=merged` 并识别 `ash-server`。旧候选的 `extract_quoted_toml_path` 在 Cargo 清单 description 的长破折号上发生 UTF-8 字节切片 panic，工具退出 101，公开入口退出 1。pytest 为 1 项启动错误，未到窗口/MCP，墙钟 93.331s。用同候选执行旧 `-r vm` 得到具名 `ace.ui/vm-retired`，退出 1。
+- AutoUI `ce9a98ea13ac615c97b8ea7b328520d3b7faf238` 以字节比较扫描 `path` 并在现有清单重写用例增加含长破折号的 description。提取实际生产函数，用 AutoShell 清单行和有效 `path` 对照复验。旧实现重现 rc=101，准备 0.744s、测试 0.350s，新实现 rc=0，准备 0.287s、测试 0.097s。原始结果位于 `plan-artifacts/plan-1336/focused-verification.json`。
+- 源码与定向控制已提交，仍待以重建的同版 AutoUI 工具与准备好的 `ash-server` 运行真实 GUI、命令操作及回收后续验收。两仓的 `codex/plan-1336-dev` 保留。T-02 继续开放，进度保持 0/6。
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
