@@ -1,10 +1,11 @@
 ---
 plan_id: PLAN-1333
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: ape-harness-tool-point
 author: [ZCode]
 created_at: 2026-12-11
-updated_at: 2026-12-11
+updated_at: 2026-12-12
+plan_revision: 2
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
@@ -12,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
+current_step: 1
 total_steps: 5
 ---
 
@@ -87,7 +88,7 @@ worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`。
 
 ## 9. 复审记录
 
-- `stage: new` · `PLAN-1333 r1` · `outcome: drafting` · `next: 等用户确认后 work`。依据是下游 auto-musk PLAN-111 T-01 的具名阻塞收据与隔离实验（auto-musk `38e0416` 记录）。尚未在 master 之外执行任何改动。
+- `stage: new` · `PLAN-1333 r1` · `outcome: confirmed` · `next: work T-01`。依据是下游 auto-musk PLAN-111 T-01 的具名阻塞收据与隔离实验（auto-musk `38e0416` 记录）。2026-12-12 用户确认执行（“执行1333”）。worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`。
 
 ## 10. 待澄清事项
 
