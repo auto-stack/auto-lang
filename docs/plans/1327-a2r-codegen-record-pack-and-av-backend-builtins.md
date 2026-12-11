@@ -205,3 +205,9 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 2026-12-11 · `stage: work | plan_revision: 3 | status: executing`。第一轮定向复验共 166 项，163 通过、3 失败，原 20 项功能失败关闭证据为 17 项。两项宽标量集合均通过六后端验证。余下三项 AGE 图形失败已补齐无宿主执行的聚合 lowering 和资源构造器准入，等待复验。新候选 `c437771c8a` 以合入 PLAN-1334 的主线 `e2662b4fe3` 为基线。对照检出 `25fb4dbd68` 在该主线上仅叠加同一 nextest 调度配置。七个原计时用例独占测试线程池，输入、断言和预算沿用原测试。保留第一轮收据和原始 27 项失败，AC-01、AC-05 和合并门禁待完整复跑。[定向复验收据](../../../plan-artifacts/plan-1327/phase4-targeted-r3a.md)
 
 2026-12-11 · `stage: work | plan_revision: 3 | status: executing`。候选 `aee8031cd5` 的 AGE 图形定向复验 12/12 通过，Windows debug 准备 64.754 秒，执行及退出 1.380 秒。原功能失败中余下三项在本轮通过。七项计时用例及完整固定组对照仍待执行。基线验证副本和两边临时目录放在 D 盘，保留同一固定组及调度配置。[图形复验与基线说明](../../../plan-artifacts/plan-1327/phase4-targeted-r3c.md)
+
+### r3 Phase 4 · Wave 2 集成复跑
+
+2026-12-11 · `stage: work | plan_revision: 3 | status: executing`。合入 PLAN-178 后的第一轮六组联合执行保留 [原始收据](../../../plan-artifacts/plan-1327/phase4-fixed-candidate-wave2/full/results.json)。AV 已通过 2,428 项，组时限到达时 64 项未终态。原七项计时用例全部在原预算内通过。A2X 的 Wave 2 负控发现普通入口误接宽场景事件，Native 另有一项闭包指纹断言待同配置基线复验。
+
+源码修复提交 `207d6b29e6` 保留普通宽 handler，并将专用宽场景事件约束到 Wave 2 准入。候选 `b2919114d1` 的 Wave 2 用例、记录布局和记录 seed 实编译读回 3/3 通过，AV 定向检查 6/6 通过。正式联合复跑用同一配置对照主线 `ce63852581` 和候选，基线检出 `71e1762e17` 只叠加同一 nextest 配置。当前状态仍为 executing。原 27 项、补跑和排除记录全部保留。[复跑命令](../../../plan-artifacts/plan-1327/phase4-replay.md) · [原始失败收据归档](../../../plan-artifacts/plan-1327/phase4-original-fixed-receipts.zip) · [定向复验收据](../../../plan-artifacts/plan-1327/phase4-wave2-abi-repair/results.json)
