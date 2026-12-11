@@ -546,15 +546,24 @@ fn assemble_event_program_module_inner(
             params.extend(carriers.iter().map(|c| c.to_string()));
             payload.push(payload_name(*ty).to_string());
         }
-        let packed = wave2
-            && !payload.is_empty()
+        let scene_event = !payload.is_empty()
             && ace_core::source::age_package::w2::is_scene_event(&handler.msg);
+        let packed = wave2 && scene_event;
         if packed
             && !ace_core::source::age_package::w2::matches_event_payload(&handler.msg, &payload)
         {
             return Err(reject(
                 "a2r.w2.payload",
                 format!("incompatible Wave 2 event payload for `{}`", handler.msg),
+            ));
+        }
+        if !wave2 && scene_event && params.len() > 6 {
+            return Err(reject(
+                "a2r.module.payload",
+                format!(
+                    "handler `{}` requires the Wave 2 scene call frame",
+                    handler.msg
+                ),
             ));
         }
         let symbol = if packed {
