@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1335
-status: executing
+status: reviewed
 feature_name: 生成 HTTP 服务装配受检 Rust provider
 author: [Codex]
 created_at: 2026-12-11
 updated_at: 2026-12-11
 plan_revision: 1
-supersedes_spec_components: [docs/specs/auto-web/project.md]
+supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-web, auto-a2r, auto-abi]
 depends_on: [PLAN-890, PLAN-1247]
-current_step: 1
+current_step: 4
 total_steps: 5
 ---
 
@@ -49,8 +49,8 @@ AutoLang 从带注解源码导出已准入签名、ABI 调用桥与产物计划�
 
 ### 规范增量
 
-- SD-01 目标 docs/specs/auto-web/project.md。现有受检 HTTP 发射不装配项目级 Rust provider。交付后声明语法、模块作用域、晋级诊断和发射边界依 AC-01/02。
-- SD-02 同文件。生成收据和可重定位服务增添受检 provider 构建与运行输入，依 AC-03。正式发布规格由后续合入确认。
+- SD-01 目标 AutoWeb 的 docs/specs/http-contracts.md。现有受检 HTTP 发射不装配项目级 Rust provider。交付后声明语法、模块作用域、晋级诊断和发射边界依 AC-01/02。
+- SD-02 目标 AutoWeb 的 docs/specs/generated-service-member-delivery.md。生成收据和可重定位服务增添受检 provider 构建与运行输入，依 AC-03。正式发布规格由后续合入确认。
 
 ## 6. 测试设计
 
@@ -77,9 +77,9 @@ AutoLang 从带注解源码导出已准入签名、ABI 调用桥与产物计划�
 工作树组 C:/Users/zhaop/.codex/worktrees/lang-1335，兄弟 auto-web、auto-lang、auto-down。修改仓使用 codex/plan-1335-dev，auto-down 固定 detached。材料 D:/autostack/plan-artifacts/plan-1335。
 
 - [x] T-01（work）配对基线及工作树，确认正式 Web 入口和可复用语言发射接缝。
-- [ ] T-02（work）实现受检符号、ABI 发射、生成成员链接和分发，覆盖 AC-01/02/03。
-- [ ] T-03（work）执行 V-01～05，提交两仓 work 产出和 Markdown 核验摘要，暂停。
-- [ ] T-04（review）独立复审，覆盖 AC-04。
+- [x] T-02（work）实现受检符号、ABI 发射、生成成员链接和分发，覆盖 AC-01/02/03。
+- [x] T-03（work）执行 V-01～05，提交两仓 work 产出和 Markdown 核验摘要，暂停。
+- [x] T-04（review）独立复审，覆盖 AC-04。
 - [ ] T-05（merge）最终门、归档及清理，覆盖 AC-05。
 
 ## 9. 复审记录
@@ -124,6 +124,10 @@ next: review，经用户授权后启动。
 ### 2026-12-11 · stage review · PLAN-1335 r1 · outcome needs_fix
 
 用户授权复审、合入与清理。独立复审在冻结双仓上核出侧车桥接覆盖和共享 target 的 DLL 同名冲突，重开 T-02/T-03 的受影响门。无关 Reader 历史及在途 PLAN-1329 的前置需在主线候选隔离。详见[独立复审](../reviews/1335-web-checked-rust-provider-review.md)。
+
+### 2026-12-11 · stage review · PLAN-1335 r1 · outcome pass
+
+AC-04 由独立上下文 final_review 核定。冻结候选 AutoLang a6ec7b0947、AutoWeb 8254ff1、AutoDown 6cdc263。侧车覆盖和共享 target DLL 冲突均已修复并实测关闭，当前主线配对完成 V-01～05。规范审定为 AutoWeb 自有两份规范。固定语言组、落地与受检清理归 T-05。详见[独立复审](../reviews/1335-web-checked-rust-provider-review.md)。
 
 ## 10. 待澄清事项
 

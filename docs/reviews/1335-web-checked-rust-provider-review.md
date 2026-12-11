@@ -2,7 +2,9 @@
 plan_id: PLAN-1335
 plan_revision: 1
 review_scope: final
-verdict: needs_fix
+verdict: pass
+reviewed_commit: a6ec7b09471e8459b642403e21a668b44db7e35c
+reviewed_web_commit: 8254ff17f5a230e19c90bb73290899f18ad277d7
 ---
 
 # PLAN-1335 独立复审
@@ -17,3 +19,14 @@ verdict: needs_fix
 - 规范增量目标为 AutoWeb 自有 HTTP 合同及生成成员分发规范。AutoLang 的现有项目文档是所有权指针，应保留单一来源。
 
 结论 needs_fix，返回 PLAN-1335 work，待修复后复审新冻结提交。
+
+## 终审
+
+独立复审 final_review 对 AutoLang a6ec7b09471e8459b642403e21a668b44db7e35c、AutoWeb 8254ff17f5a230e19c90bb73290899f18ad277d7、AutoDown 6cdc26304a4c5273a33fe8ab7b13cd5729fd8207 给出 AC-04 pass。AutoWeb 的实现收口为 b261600，规范提交为 8254ff1。两项复审发现已关闭，文档核对范围为 AutoWeb 的 docs/specs/http-contracts.md 与 docs/specs/generated-service-member-delivery.md。
+
+- F-1335-01 在工作区创建前拒绝后端伴生和 rust_sidecar 的桥接保留名及 Windows 大小写变体，发布收据前校验最终 provider 文件。新增冲突用例实测通过，0.089 秒。
+- F-1335-02 链名绑定成员和 provider，采用暂存后重命名。相同 provider 两服务共享 target，第二个在首服务存活期间完成实际 Cargo 构建。每个 DLL 的路径独立，第一份运行文件摘要保持，两个实际 HTTP 请求均返回 200 / JSON 4。首次验证两次 Cargo 构建分别为 8.851 和 6.089 秒。
+- AutoLang 从 ef00c42fed 主线隔离配对 scope 和所需伴生签名、异步接缝。保留主线 copy 标识符及 Bearer 发射，未带入 Reader 原生或导航提交以及 PLAN-1329 的 tag、构造器尾逗号、Bearer 实现或其测试及计划文档。两笔窄补丁保持主线 copy 语法和嵌套 try 的生成绑定。首个主线前移探针暴露旧 r-copy 已由 PLAN-1331 退役，删除该陈旧关键字引用后通过。
+- 主线候选的原样、provider 编辑、具名拒绝、纯 Auto 及迁移完整回放通过。迁移清单中的两个源修订与冻结候选一致。以缓存可用版本离线解析包内锁，从空 target 锁定构建 173.816 秒，通过后直接冷启读到 HTTP 200 / JSON 4（0.638 秒）。之前离线施工选中了未缓存的 chrono 0.4.46，退出 101，改为离线解析锁后完成验证。
+- Web 新增用例 4/4，进程墙钟分别为 1.901、0.088、0.089、3.194 秒，显式准备 3.926 秒。既有 scope、types 合计 3/3，准备 7.815 秒，分别执行 2.675 与 3.904 秒。语言 web_lib 定向 6/6，准备 34.274 秒，执行 0.081 秒。原嵌套 JSON/try 断言通过。现有权威断言保持。
+- 合并阶段单独执行 a2r-std、auto-host-runtime、auto-generation-core、ace-source、ace-a2x 的冻结固定组，并核对最终落地及受检清理。独立复审结果不包含该门。
