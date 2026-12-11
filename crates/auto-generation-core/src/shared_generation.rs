@@ -84,6 +84,46 @@ fn verify_web_stdlib_refs(
     Ok(proofs)
 }
 
+pub struct ScopedWebApi {
+    pub rust_code: String,
+    pub calls: std::collections::BTreeMap<String, String>,
+    pub proofs: Vec<auto_stdlib_assembly::reference::ReferenceProof>,
+}
+
+pub use ace_a2x_rust::web_lib::WebApiError;
+
+pub fn transpile_scoped_web_api(
+    path: &Path,
+    source: &str,
+    api: &ApiModule,
+) -> Result<Option<ScopedWebApi>, WebApiError> {
+    transpile_scoped_web_api_with_provider(path, source, api, None)
+}
+
+pub fn transpile_scoped_web_api_with_provider(
+    path: &Path,
+    source: &str,
+    api: &ApiModule,
+    provider: Option<&crate::web_provider::WebRustProvider>,
+) -> Result<Option<ScopedWebApi>, WebApiError> {
+    let opts = ace_a2x_rust::web_lib::WebLibOptions {
+        module_name: path.file_stem().unwrap_or_default().to_string_lossy().into(),
+        source_dir: path.parent().map(Path::to_path_buf),
+        rust_provider: provider.map(|p| p.admitted.clone()),
+        ..Default::default()
+    };
+    let endpoints = api.endpoints.iter().map(|e| e.fn_name.as_str()).collect();
+    let Some(output) = ace_a2x_rust::web_lib::emit_scoped_web_api(source, &opts, &endpoints)? else {
+        return Ok(None);
+    };
+    let proofs = verify_web_stdlib_refs(&output.module.stdlib_refs).map_err(WebApiError::Emit)?;
+    Ok(Some(ScopedWebApi {
+        rust_code: output.module.rust_code,
+        calls: output.calls,
+        proofs,
+    }))
+}
+
 /// Transpile a raw captured handler body string into indented Rust lines and
 /// collect embedded stdlib reference proofs (PLAN-1320 ACE cutover).
 pub fn transpile_handler_body_source_with_proofs(
@@ -120,6 +160,7 @@ pub fn transpile_handler_body_source_with_proofs(
             .iter()
             .map(|p| (p.name.clone(), p.ty.clone()))
             .collect(),
+        rust_provider: None,
     };
     let (lines, refs) = ace_a2x_rust::web_lib::emit_handler_body(body_source, &opts)?;
     let proofs = verify_web_stdlib_refs(&refs)?;
@@ -155,6 +196,19 @@ pub fn transpile_back_module_to_rs_with_proofs(
     String,
     Vec<auto_stdlib_assembly::reference::ReferenceProof>,
 )> {
+    transpile_back_module_with_provider(module_name, content, source_dir, None)
+}
+
+pub fn transpile_back_module_with_provider(
+    module_name: &str,
+    content: &str,
+    source_dir: Option<std::path::PathBuf>,
+    provider: Option<&crate::web_provider::WebRustProvider>,
+) -> AutoResult<(
+    String,
+    Vec<auto_stdlib_assembly::reference::ReferenceProof>,
+)> {
+    let rust_provider = provider.map(|p| p.admitted.clone());
     // Plan 399 §7: run parse + emit on a 16MB stack so deep companion modules
     // do not overflow Windows's 1MB main-thread stack.
     let content = content.to_string();
@@ -166,6 +220,7 @@ pub fn transpile_back_module_to_rs_with_proofs(
                 let opts = ace_a2x_rust::web_lib::WebLibOptions {
                     module_name: module.clone(),
                     source_dir,
+                    rust_provider,
                     ..Default::default()
                 };
                 let emitted = ace_a2x_rust::web_lib::emit_web_module(&content, &opts)?;

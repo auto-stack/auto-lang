@@ -6,6 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+
+use ace_foreign_contract::manual::AdmittedForeign;
+use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
 
 use ace_core::source::ast::{
     AggArmBody, Arg, BinOp, Block, ClosureBody, Expr, ExprKind, FnItem, Item, MatchPattern,
@@ -22,6 +26,7 @@ pub struct WebLibOptions {
     pub async_ctx: bool,
     pub known_types: Vec<(String, Vec<(String, String)>)>,
     pub known_params: Vec<(String, String)>,
+    pub rust_provider: Option<Arc<AdmittedForeign>>,
 }
 
 /// Core stdlib reference recorded during Web emission for downstream
@@ -257,7 +262,20 @@ impl RType {
 #[derive(Debug, Clone)]
 struct FnSig {
     params: Vec<RType>,
+    mut_args: Vec<bool>,
     ret: RType,
+    is_async: bool,
+}
+
+impl FnSig {
+    fn from_function(f: &FnItem) -> Self {
+        Self {
+            params: f.params.iter().map(|p| RType::from_type_ann(&p.ty, true)).collect(),
+            mut_args: f.params.iter().map(|p| p.mode == ParamMode::Mut).collect(),
+            ret: RType::from_type_ann(&f.ret, false),
+            is_async: declared_async_body(f).is_some(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -304,20 +322,153 @@ const STDLIB_MODULES: &[&str] = &[
     "process", "sys", "path", "str",
 ];
 
+/// Read Rust provider declarations through the same parser used for emission.
+pub fn web_rust_imports(source: &str) -> Vec<String> {
+    let normalized = normalize_back_source(source);
+    let Ok(syntax) = parse_package_source_auto(&normalized, FrontBudget::WORK_OWNED_64MIB) else {
+        return Vec::new();
+    };
+    syntax.program.items.iter().filter_map(|item| match item {
+        Item::UseRs(import) if import.lang == "rs" => Some(import.provider.name.clone()),
+        _ => None,
+    }).collect()
+}
+
+fn web_foreign_return(decl: &ace_foreign_contract::manual::SourceDecl) -> Option<RType> {
+    let resource = decl.resource()?;
+    if decl.is_event() || resource.async_completion || resource.params != [ResKind::ViewText] {
+        return None;
+    }
+    match resource.form {
+        ResourceForm::Pure { ret: ResOut::I32 } => Some(RType::I64),
+        ResourceForm::Pure { ret: ResOut::Bool } => Some(RType::Bool),
+        _ => None,
+    }
+}
+
+/// Project the shared A2R ABI wrappers onto Web's borrowed text and int/bool types.
+pub fn emit_web_provider_bridge(provider: &AdmittedForeign) -> Result<String, String> {
+    let mut source = r#"
+type A2xResult<T> = Result<T, std::convert::Infallible>;
+static CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+extern "C" { fn f0_panic_flag() -> *mut u32; }
+
+fn call<T>(f: impl FnOnce() -> T) -> T {
+    let guard = CALL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The generated shim exposes its process-local atomic panic flag.
+    let flag = unsafe { std::sync::atomic::AtomicU32::from_ptr(f0_panic_flag()) };
+    let value = f();
+    let panicked = flag.swap(0, std::sync::atomic::Ordering::Relaxed) != 0;
+    drop(guard);
+    assert!(!panicked, "checked Rust provider panicked");
+    value
+}
+"#.to_string();
+    for declaration in provider.source_declarations_ref() {
+        let Some(ret) = web_foreign_return(declaration) else { continue };
+        source.push_str(&crate::foreign_bridge::wrapper_source_with_link(declaration, None)
+            .map_err(|error| format!("{}: {error}", declaration.name))?);
+        let name = &declaration.name;
+        let (rust_ret, conversion) = match ret {
+            RType::I64 => ("i64", ".into()"),
+            RType::Bool => ("bool", ""),
+            _ => unreachable!(),
+        };
+        source.push_str(&format!(
+            "\npub fn {}(text: &str) -> {rust_ret} {{\n    call(|| a2x_foreign_{name}(text).unwrap()){conversion}\n}}\n",
+            escape_rust_ident(name),
+        ));
+    }
+    Ok(source)
+}
+
 /// Emit a complete Web / backend `.at` module as idiomatic Rust library code.
 pub fn emit_web_module(source: &str, opts: &WebLibOptions) -> Result<WebLibOutput, String> {
     let normalized = normalize_back_source(source);
     let syntax = parse_package_source_auto(&normalized, FrontBudget::WORK_OWNED_64MIB)
-        .map_err(|diags| format_parse_errors(&opts.module_name, &diags))?;
+        .map_err(|diags| format_parse_errors(&opts.module_name, &normalized, &diags))?;
 
     let mut emitter = WebEmitter::new(opts);
     emitter.seed_companion_modules(&syntax);
     emitter.register_module_items(&syntax);
+    emitter.register_rust_provider(&syntax, opts.rust_provider.as_deref())?;
     let rust_code = emitter.emit_module(&syntax)?;
     Ok(WebLibOutput {
         rust_code,
         stdlib_refs: emitter.stdlib_refs,
     })
+}
+
+pub struct WebApiOutput {
+    pub module: WebLibOutput,
+    /// Rust calls using the variables bound by the HTTP transport.
+    pub calls: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug)]
+pub enum WebApiError {
+    Parse(String),
+    Emit(String),
+}
+
+/// Compile the authored functions together whenever the endpoint needs its
+/// module namespace. Transports own extraction and reply mapping.
+pub fn emit_scoped_web_api(
+    source: &str,
+    opts: &WebLibOptions,
+    endpoints: &std::collections::BTreeSet<&str>,
+) -> Result<Option<WebApiOutput>, WebApiError> {
+    let normalized = normalize_back_source(source);
+    let syntax = parse_package_source_auto(&normalized, FrontBudget::WORK_OWNED_64MIB)
+        .map_err(|diags| WebApiError::Parse(format_parse_errors(&opts.module_name, &normalized, &diags)))?;
+    let needs_scope = syntax.program.items.iter().any(|item| matches!(item, Item::UseRs(import) if import.lang == "rs"))
+        || syntax.imports.iter().any(|imp| {
+        imp.path.len() > 1 && !matches!(imp.path[0].as_str(), "auto" | "std")
+    })
+        || syntax.program.items.iter().any(|item| match item {
+            Item::Fn(f) => !endpoints.contains(f.name.name.as_str()),
+            Item::Store(_) | Item::Const(_) => true,
+            _ => false,
+        });
+    if !needs_scope {
+        return Ok(None);
+    }
+    let mut emitter = WebEmitter::new(opts);
+    emitter.seed_companion_modules(&syntax);
+    emitter.register_module_items(&syntax);
+    emitter.register_rust_provider(&syntax, opts.rust_provider.as_deref()).map_err(WebApiError::Emit)?;
+    let mut calls = std::collections::BTreeMap::new();
+    for item in &syntax.program.items {
+        let Item::Fn(f) = item else { continue };
+        let name = f.name.name.as_str();
+        if !endpoints.contains(name) || f.proto {
+            continue;
+        }
+        if !syntax.exports.contains(name) {
+            return Err(WebApiError::Emit(format!("{}: endpoint `{name}` is not exported", opts.module_name)));
+        }
+        let args = f
+            .params
+            .iter()
+            .map(|p| {
+                let name = escape_rust_ident(&p.name.name);
+                match (RType::from_type_ann(&p.ty, true), &p.mode) {
+                    (RType::StrView, ParamMode::Mut) => format!("&mut {name}"),
+                    (RType::StrView, _) => format!("&{name}"),
+                    (_, ParamMode::Mut) => format!("&mut {name}"),
+                    _ => name,
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let await_suffix = if declared_async_body(f).is_some() { ".await" } else { "" };
+        calls.insert(name.to_string(), format!("crate::__auto_api_scope::{name}({args}){await_suffix}"));
+    }
+    let rust_code = emitter.emit_module(&syntax).map_err(WebApiError::Emit)?;
+    Ok(Some(WebApiOutput {
+        module: WebLibOutput { rust_code, stdlib_refs: emitter.stdlib_refs },
+        calls,
+    }))
 }
 
 /// Emit indented Rust lines for an inline `#[api]` handler body using `opts.known_types`
@@ -349,7 +500,7 @@ pub fn emit_handler_body(
     ));
 
     let syntax = parse_package_source_auto(&synthetic, FrontBudget::WORK_OWNED_64MIB)
-        .map_err(|diags| format_parse_errors(&opts.module_name, &diags))?;
+        .map_err(|diags| format_parse_errors(&opts.module_name, &synthetic, &diags))?;
 
     let mut emitter = WebEmitter::new(opts);
     emitter.register_module_items(&syntax);
@@ -364,6 +515,7 @@ pub fn emit_handler_body(
         .ok_or_else(|| "failed to extract synthetic handler body".to_string())?;
 
     let mut ctx = FnCtx::new(&handler.params, RType::Unknown);
+    ctx.async_ctx = opts.async_ctx;
     for (name, ty) in &opts.known_params {
         ctx.locals
             .insert(name.clone(), RType::from_str_spec(ty, false));
@@ -378,10 +530,15 @@ pub fn emit_handler_body(
     Ok((lines, emitter.stdlib_refs))
 }
 
-fn format_parse_errors(module_name: &str, diags: &[ace_core::atom_text::Diagnostic]) -> String {
+fn format_parse_errors(module_name: &str, source: &str, diags: &[ace_core::atom_text::Diagnostic]) -> String {
     let msgs: Vec<String> = diags
         .iter()
-        .map(|d| format!("{}.at: {}", module_name, d.message))
+        .map(|d| {
+            let before = source.get(..d.span.start).unwrap_or_default();
+            let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+            let column = before.rsplit('\n').next().unwrap_or_default().chars().count() + 1;
+            format!("{module_name}.at: {} (normalized source {line}:{column})", d.message)
+        })
         .collect();
     if msgs.is_empty() {
         format!("{}.at: parse error", module_name)
@@ -402,7 +559,8 @@ fn normalize_type_token(raw: &str) -> String {
 /// `[]Type`, bare empty list literal `= []`, standalone `#[api(...)]`) so ACE's
 /// `parse_packages_front_auto` parses all existing fixtures cleanly.
 fn normalize_back_source(src: &str) -> String {
-    let no_attrs = strip_api_attr_lines(src);
+    let normalized = src.replace("\r\n", "\n");
+    let no_attrs = strip_api_attr_lines(&normalized);
     let types_fixed = rewrite_record_alias_types(&no_attrs);
     let slices_fixed = rewrite_slice_annotations(&types_fixed);
     rewrite_empty_typed_list_inits(&slices_fixed)
@@ -622,6 +780,8 @@ struct WebEmitter {
     types: BTreeMap<String, Vec<(String, RType)>>,
     enums: BTreeSet<String>,
     fn_sigs: HashMap<String, FnSig>,
+    rust_provider_calls: BTreeMap<String, bool>,
+    companion_fn_sigs: HashMap<String, HashMap<String, FnSig>>,
     globals: HashMap<String, GlobalInfo>,
     imported_modules: BTreeMap<String, Vec<String>>,
     bare_crate_uses: BTreeSet<String>,
@@ -648,6 +808,8 @@ impl WebEmitter {
             types,
             enums: BTreeSet::new(),
             fn_sigs: HashMap::new(),
+            rust_provider_calls: BTreeMap::new(),
+            companion_fn_sigs: HashMap::new(),
             globals: HashMap::new(),
             imported_modules: BTreeMap::new(),
             bare_crate_uses: BTreeSet::new(),
@@ -656,6 +818,48 @@ impl WebEmitter {
             stdlib_refs: Vec::new(),
             recorded_refs: HashSet::new(),
         }
+    }
+
+    fn register_rust_provider(
+        &mut self,
+        syntax: &PackageSyntax,
+        provider: Option<&AdmittedForeign>,
+    ) -> Result<(), String> {
+        let mut imported = false;
+        for item in &syntax.program.items {
+            let Item::UseRs(import) = item else { continue };
+            if import.lang != "rs" {
+                continue;
+            }
+            let name = &import.provider.name;
+            let Some(provider) = provider.filter(|p| p.manifest().provider == *name) else {
+                return Err(format!("{}.at: web.foreign.provider: {name} is not admitted", self.module_name));
+            };
+            if imported {
+                return Err(format!("{}.at: web.foreign.duplicate: {name}", self.module_name));
+            }
+            imported = true;
+            for declaration in provider.source_declarations_ref() {
+                let name = &declaration.name;
+                if self.fn_sigs.contains_key(name) || self.imported_items.contains(name)
+                    || self.types.contains_key(name) || self.enums.contains(name)
+                    || self.globals.contains_key(name) || BUILTIN_CALLABLES.contains(&name.as_str())
+                {
+                    return Err(format!("{}.at: web.foreign.conflict: {name}", self.module_name));
+                }
+                let ret = web_foreign_return(declaration);
+                self.rust_provider_calls.insert(name.clone(), ret.is_some());
+                if let Some(ret) = ret {
+                    self.fn_sigs.insert(name.clone(), FnSig {
+                        params: vec![RType::StrView],
+                        mut_args: vec![false],
+                        ret,
+                        is_async: false,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     fn record_stdlib_call(&mut self, module: &str, symbol: &str, emitted: String) {
@@ -717,15 +921,12 @@ impl WebEmitter {
             for item in &comp_syntax.program.items {
                 match item {
                     Item::Fn(f) => {
-                        let params = f
-                            .params
-                            .iter()
-                            .map(|p| RType::from_type_ann(&p.ty, true))
-                            .collect();
-                        let ret = RType::from_type_ann(&f.ret, false);
-                        self.fn_sigs
-                            .entry(f.name.name.clone())
-                            .or_insert(FnSig { params, ret });
+                        let sig = FnSig::from_function(f);
+                        self.companion_fn_sigs
+                            .entry(m.clone())
+                            .or_default()
+                            .insert(f.name.name.clone(), sig.clone());
+                        self.fn_sigs.entry(f.name.name.clone()).or_insert(sig);
                     }
                     Item::Type(t) => {
                         let fields = t
@@ -800,31 +1001,15 @@ impl WebEmitter {
                     self.types.insert(t.name.name.clone(), fields);
                     for m in &t.methods {
                         let key = format!("{}.{}", t.name.name, m.name.name);
-                        self.fn_sigs.insert(
-                            key,
-                            FnSig {
-                                params: m
-                                    .params
-                                    .iter()
-                                    .map(|p| RType::from_type_ann(&p.ty, true))
-                                    .collect(),
-                                ret: RType::from_type_ann(&m.ret, false),
-                            },
-                        );
+                        self.fn_sigs.insert(key, FnSig::from_function(m));
                     }
                 }
                 Item::Enum(e) => {
                     self.enums.insert(e.name.name.clone());
                 }
                 Item::Fn(f) if !f.proto => {
-                    let params = f
-                        .params
-                        .iter()
-                        .map(|p| RType::from_type_ann(&p.ty, true))
-                        .collect();
-                    let ret = RType::from_type_ann(&f.ret, false);
                     self.fn_sigs
-                        .insert(f.name.name.clone(), FnSig { params, ret });
+                        .insert(f.name.name.clone(), FnSig::from_function(f));
                 }
                 Item::Store(s) => {
                     let rust_ident = global_rust_ident(&s.name.name);
@@ -858,6 +1043,23 @@ impl WebEmitter {
     fn emit_module(&mut self, syntax: &PackageSyntax) -> Result<String, String> {
         let mut out = String::new();
         out.push_str("#![allow(unused_variables, unused_mut, unused_parens, unused_imports, dead_code, non_snake_case, non_camel_case_types)]\n\n");
+
+        let has_type = |name: &str| {
+            let resource = RType::User(name.to_owned());
+            !self.types.contains_key(name)
+                && !self.enums.contains(name)
+                && !self.imported_items.contains(name)
+                && syntax.program.items.iter().any(|item| match item {
+                    Item::Fn(f) => RType::from_type_ann(&f.ret, false) == resource
+                        || f.params.iter().any(|p| RType::from_type_ann(&p.ty, true) == resource),
+                    _ => false,
+                })
+        };
+        let resources = ["FileResponse", "UploadRequest", "UploadReceipt", "UploadSession"]
+            .into_iter().filter(|name| has_type(name)).collect::<Vec<_>>();
+        if !resources.is_empty() {
+            out.push_str(&format!("use a2r_std::http::{{{}}};\n\n", resources.join(", ")));
+        }
 
         for bare in &self.bare_crate_uses {
             out.push_str(&format!("use crate::{};\n", bare));
@@ -1008,11 +1210,14 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let mut out = String::new();
         let vis = if is_pub { "pub " } else { "" };
-        let async_kw = if self.async_ctx && owner.is_none() {
-            "async "
-        } else {
-            ""
-        };
+        let async_body = declared_async_body(f);
+        let body = async_body.unwrap_or(&f.body);
+        let async_ctx = async_body.is_some() || (self.async_ctx && owner.is_none());
+        let async_kw = if async_ctx { "async " } else { "" };
+        let ret_ty = RType::from_type_ann(&f.ret, false);
+        let mut ctx = FnCtx::new(&f.params, ret_ty.clone());
+        ctx.async_ctx = async_ctx;
+        ctx.analyze_block(body, &self.globals);
         let mut param_strs = Vec::new();
         if owner.is_some() {
             match f.receiver {
@@ -1032,10 +1237,14 @@ impl WebEmitter {
             } else {
                 format!("{}{}", mut_kw, pty.to_rust_param())
             };
-            param_strs.push(format!("{}: {}", escape_rust_ident(&p.name.name), ty_text));
+            let binding = if p.mode != ParamMode::Mut && ctx.mutated_vars.contains(&p.name.name) {
+                "mut "
+            } else {
+                ""
+            };
+            param_strs.push(format!("{binding}{}: {}", escape_rust_ident(&p.name.name), ty_text));
         }
 
-        let ret_ty = RType::from_type_ann(&f.ret, false);
         let ret_str = if ret_ty == RType::Unit {
             String::new()
         } else {
@@ -1053,10 +1262,8 @@ impl WebEmitter {
             ret_str
         ));
 
-        let mut ctx = FnCtx::new(&f.params, ret_ty.clone());
-        ctx.analyze_block(&f.body, &self.globals);
-        let stmts_len = f.body.stmts.len();
-        for (idx, stmt) in f.body.stmts.iter().enumerate() {
+        let stmts_len = body.stmts.len();
+        for (idx, stmt) in body.stmts.iter().enumerate() {
             let is_tail = idx + 1 == stmts_len && ret_ty != RType::Unit;
             let lines = self.emit_stmt(stmt, &mut ctx, is_tail)?;
             for l in lines {
@@ -1283,6 +1490,7 @@ impl WebEmitter {
                 ..
             } => {
                 ctx.loop_depth += 1;
+                let iter_ty = self.guess_expr_type(iter, &ctx.locals);
                 let iter_s = if let ExprKind::Range {
                     start,
                     end,
@@ -1296,12 +1504,19 @@ impl WebEmitter {
                     } else {
                         format!("({}..{})", a, b)
                     }
+                } else if iter_ty == RType::JsonValue {
+                    let source = self.emit_expr(iter, ctx, None)?;
+                    format!("({source}).as_array().cloned().unwrap_or_default()")
+                } else if iter_ty.is_string_like() {
+                    let source = self.emit_expr(iter, ctx, None)?;
+                    format!("({source}).chars()")
                 } else {
                     self.emit_expr_owned(iter, ctx, None)?
                 };
-                let iter_ty = self.guess_expr_type(iter, &ctx.locals);
                 let elem_ty = match iter_ty {
                     RType::List(inner) => *inner,
+                    RType::JsonValue => RType::JsonValue,
+                    RType::StringOwned | RType::StrView => RType::Char,
                     _ => RType::Unknown,
                 };
                 let pat = if let Some(val) = value {
@@ -1329,6 +1544,39 @@ impl WebEmitter {
                 ..
             } => {
                 let mut lines = Vec::new();
+                if let Some(catch) = catch.as_ref().filter(|catch| {
+                    !ctx.async_ctx && catch.bind.is_none() && finally.is_none()
+                }) {
+                    let inner = ctx.ret_ty.to_rust_storage();
+                    lines.push(format!(
+                        "match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<{inner}> {{"
+                    ));
+                    ctx.try_depth += 1;
+                    for s in &body.stmts {
+                        for line in self.emit_stmt(s, ctx, false)? {
+                            lines.push(format!("    {line}"));
+                        }
+                    }
+                    ctx.try_depth -= 1;
+                    lines.push("    None".to_string());
+                    lines.push("})) {".to_string());
+                    let on_return = self.format_return("__value", ctx);
+                    lines.push(format!("    Ok(Some(__value)) => {{ {on_return} }}"));
+                    if is_tail_return_expr && ctx.ret_ty != RType::Unit {
+                        lines.push("    Ok(None) => unreachable!(\"Auto try completed without a return value\"),".to_string());
+                    } else {
+                        lines.push("    Ok(None) => {}".to_string());
+                    }
+                    lines.push("    Err(_) => {".to_string());
+                    for s in &catch.body.stmts {
+                        for line in self.emit_stmt(s, ctx, false)? {
+                            lines.push(format!("        {line}"));
+                        }
+                    }
+                    lines.push("    }".to_string());
+                    lines.push("}".to_string());
+                    return Ok(lines);
+                }
                 if block_has_return(body) {
                     let inner_ret = if ctx.ret_ty == RType::Unit {
                         "()".to_string()
@@ -1553,6 +1801,21 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let s = self.emit_expr(expr, ctx, expected)?;
         let ty = self.guess_expr_type(expr, &ctx.locals);
+        if ty == RType::Char && expected == Some(&RType::I64) {
+            return Ok(format!("(({s}) as i64)"));
+        }
+        if ty == RType::JsonValue {
+            let conversion = match expected {
+                Some(RType::I64) => Some("as_int"),
+                Some(RType::F64) => Some("as_number"),
+                Some(RType::Bool) => Some("as_bool"),
+                Some(RType::StringOwned) => Some("as_string"),
+                _ => None,
+            };
+            if let Some(conversion) = conversion {
+                return Ok(format!("a2r_std::json::{conversion}(&({s}))"));
+            }
+        }
         match &expr.kind {
             ExprKind::StrLit(_) => {
                 if expected != Some(&RType::StrView) {
@@ -1790,6 +2053,13 @@ impl WebEmitter {
                 Ok(out)
             }
             ExprKind::Field { base, name } => {
+                if name.name == "wait" && self.is_async_call(base, ctx) {
+                    if !ctx.async_ctx {
+                        return Err(format!("{}.at: waiting for a Future requires an asynchronous function", self.module_name));
+                    }
+                    let call = self.emit_expr(base, ctx, None)?;
+                    return Ok(format!("({call}).await"));
+                }
                 let b_ty = self.guess_expr_type(base, &ctx.locals);
                 if b_ty == RType::JsonValue || self.looks_dynamic_json(base, ctx) {
                     let b_str = self.emit_expr(base, ctx, None)?;
@@ -1830,7 +2100,7 @@ impl WebEmitter {
             ExprKind::MutArg { name } => Ok(format!("&mut {}", escape_rust_ident(&name.name))),
             ExprKind::Await(inner) => {
                 let s = self.emit_expr(inner, ctx, None)?;
-                if self.async_ctx {
+                if ctx.async_ctx {
                     Ok(format!("({}).await", s))
                 } else {
                     Ok(s)
@@ -1953,8 +2223,15 @@ impl WebEmitter {
         let lty = self.guess_expr_type(lhs, &ctx.locals);
         let rty = self.guess_expr_type(rhs, &ctx.locals);
         if op == BinOp::Add && (lty.is_string_like() || rty.is_string_like()) {
-            let l = self.emit_expr(lhs, ctx, None)?;
-            let r = self.emit_expr(rhs, ctx, None)?;
+            let concat_arg = |value: String, ty: RType| {
+                if ty == RType::JsonValue {
+                    format!("a2r_std::json_display(&({value}))")
+                } else {
+                    value
+                }
+            };
+            let l = concat_arg(self.emit_expr(lhs, ctx, None)?, lty);
+            let r = concat_arg(self.emit_expr(rhs, ctx, None)?, rty);
             return Ok(format!("format!(\"{{}}{{}}\", {}, {})", l, r));
         }
         if matches!(op, BinOp::Eq | BinOp::Ne) {
@@ -1990,12 +2267,47 @@ impl WebEmitter {
             let r = self.emit_expr_owned(rhs, ctx, expected)?;
             return Ok(format!("({}).unwrap_or_else(|| {})", l, r));
         }
-        let l = self.emit_expr(lhs, ctx, None)?;
-        let r = self.emit_expr(rhs, ctx, None)?;
+        let l = if lty == RType::Char && rty == RType::I64 {
+            self.emit_expr_owned(lhs, ctx, Some(&RType::I64))?
+        } else {
+            self.emit_expr(lhs, ctx, None)?
+        };
+        let r = if rty == RType::Char && lty == RType::I64 {
+            self.emit_expr_owned(rhs, ctx, Some(&RType::I64))?
+        } else {
+            self.emit_expr(rhs, ctx, None)?
+        };
         Ok(format!("({} {} {})", l, op.as_str(), r))
     }
 
     fn emit_call(&mut self, name: &str, args: &[Arg], ctx: &mut FnCtx) -> Result<String, String> {
+        if name == "assert_eq"
+            && !self.fn_sigs.contains_key(name)
+            && !self.imported_items.contains(name)
+            && !ctx.locals.contains_key(name)
+        {
+            let [left, right] = args else {
+                return Err(format!("{}.at: assert_eq requires two arguments", self.module_name));
+            };
+            let left = self.emit_expr(arg_expr(left), ctx, None)?;
+            let right = self.emit_expr(arg_expr(right), ctx, None)?;
+            return Ok(format!("assert_eq!({left}, {right})"));
+        }
+        if let Some(supported) = self.rust_provider_calls.get(name).copied() {
+            if !supported {
+                return Err(format!("{}.at: web.foreign.unsupported-signature: {name}", self.module_name));
+            }
+            let [arg] = args else {
+                return Err(format!("{}.at: web.foreign.arguments: {name} requires one text argument", self.module_name));
+            };
+            let expr = arg_expr(arg);
+            let ty = self.guess_expr_type(expr, &ctx.locals);
+            if !ty.is_string_like() && ty != RType::Unknown {
+                return Err(format!("{}.at: web.foreign.arguments: {name} requires text", self.module_name));
+            }
+            let arg = self.emit_expr_as_arg(expr, ctx, Some(&RType::StrView))?;
+            return Ok(format!("crate::__auto_web_provider::{}({arg})", escape_rust_ident(name)));
+        }
         let is_known = self.fn_sigs.contains_key(name)
             || self.imported_items.contains(name)
             || self.types.contains_key(name)
@@ -2025,10 +2337,24 @@ impl WebEmitter {
         let sig = self.fn_sigs.get(name).cloned();
         let mut arg_strs = Vec::with_capacity(args.len());
         for (i, a) in args.iter().enumerate() {
-            let pty = sig.as_ref().and_then(|s| s.params.get(i));
-            arg_strs.push(self.emit_expr_as_arg(arg_expr(a), ctx, pty)?);
+            arg_strs.push(self.emit_fn_arg(arg_expr(a), ctx, sig.as_ref(), i)?);
         }
         Ok(format!("{}({})", name, arg_strs.join(", ")))
+    }
+
+    fn emit_fn_arg(
+        &mut self,
+        arg: &Expr,
+        ctx: &mut FnCtx,
+        signature: Option<&FnSig>,
+        index: usize,
+    ) -> Result<String, String> {
+        if signature.is_some_and(|s| s.mut_args.get(index).copied().unwrap_or(false))
+            && !matches!(arg.kind, ExprKind::MutArg { .. })
+        {
+            return Ok(format!("&mut {}", self.emit_expr(arg, ctx, None)?));
+        }
+        self.emit_expr_as_arg(arg, ctx, signature.and_then(|s| s.params.get(index)))
     }
 
     fn emit_method_call(
@@ -2056,13 +2382,69 @@ impl WebEmitter {
         // Static stdlib / imported module receiver (`Env.get(...)`, `sqlite.open(...)`, `fs.mkdir_all(...)`, `db.create_todo(...)`)
         if let ExprKind::Var(mod_id) = &recv.kind {
             let mod_raw = mod_id.name.as_str();
+            if matches!(mod_raw, "File" | "file")
+                && !ctx.locals.contains_key(mod_raw)
+                && !self.globals.contains_key(mod_raw)
+                && !self.imported_items.contains(mod_raw)
+            {
+                let adapted = match (method, args) {
+                    ("delete" | "exists", [path]) => Some(format!(
+                        "a2r_std::fs::{method}({})",
+                        self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                    )),
+                    ("read_text_range", [path, offset, limit]) => Some(format!(
+                        "a2r_std::fs::read_text_range({}, ({}).try_into().unwrap_or(usize::MAX), ({}).try_into().unwrap_or(usize::MAX))",
+                        self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                        self.emit_expr(arg_expr(offset), ctx, None)?,
+                        self.emit_expr(arg_expr(limit), ctx, None)?,
+                    )),
+                    ("copy", [src, dst]) => Some(format!(
+                        "a2r_std::fs::copy_int({}, {})",
+                        self.emit_expr_as_arg(arg_expr(src), ctx, Some(&RType::StrView))?,
+                        self.emit_expr_as_arg(arg_expr(dst), ctx, Some(&RType::StrView))?,
+                    )),
+                    ("read_bytes", [path]) => Some(format!(
+                        "a2r_std::fs::read_int_bytes({})",
+                        self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                    )),
+                    ("write_bytes", [path, bytes]) => Some(format!(
+                        "a2r_std::fs::write_int_bytes({}, &({}))",
+                        self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                        self.emit_expr(arg_expr(bytes), ctx, None)?,
+                    )),
+                    _ => None,
+                };
+                if let Some(adapted) = adapted {
+                    return Ok(adapted);
+                }
+            }
             if STDLIB_MODULES.contains(&mod_raw)
                 && !ctx.locals.contains_key(mod_raw)
                 && !self.globals.contains_key(mod_raw)
             {
                 let std_mod = if mod_raw == "Env" { "env" } else { mod_raw };
+                if std_mod == "str" && method == "uuid" && args.is_empty() {
+                    return Ok("a2r_std::uuid()".to_string());
+                }
+                if std_mod == "fs" {
+                    match (method, args) {
+                        ("read_bytes", [path]) => return Ok(format!(
+                            "a2r_std::fs::read_int_bytes({})",
+                            self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                        )),
+                        ("write_bytes", [path, bytes]) => return Ok(format!(
+                            "a2r_std::fs::write_int_bytes({}, &({}))",
+                            self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                            self.emit_expr(arg_expr(bytes), ctx, None)?,
+                        )),
+                        _ => {}
+                    }
+                }
                 let mut arg_strs = Vec::with_capacity(args.len());
-                if std_mod == "http" && method.starts_with("upload_") {
+                if std_mod == "json" && matches!(method, "len" | "as_int" | "encode") && args.len() == 1 {
+                    let arg = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
+                    arg_strs.push(format!("&({arg})"));
+                } else if std_mod == "http" && method.starts_with("upload_") {
                     for (idx, a) in args.iter().enumerate() {
                         let arg_e = arg_expr(a);
                         if method == "upload_metadata" && idx == 0 {
@@ -2079,7 +2461,7 @@ impl WebEmitter {
                     for a in args {
                         let arg_e = arg_expr(a);
                         let actual = self.guess_expr_type(arg_e, &ctx.locals);
-                        let exp = if actual.is_string_like() {
+                        let exp = if actual.is_string_like() || (std_mod == "json" && method == "parse") {
                             Some(&RType::StrView)
                         } else {
                             None
@@ -2092,7 +2474,7 @@ impl WebEmitter {
                 } else {
                     format!("a2r_std::{}::{}({})", std_mod, method, arg_strs.join(", "))
                 };
-                let needs_await = self.async_ctx
+                let needs_await = ctx.async_ctx
                     && std_mod == "http"
                     && matches!(
                         method,
@@ -2115,6 +2497,9 @@ impl WebEmitter {
                     base_call
                 };
                 self.record_stdlib_call(std_mod, method, emitted.clone());
+                if std_mod == "json" && method == "len" {
+                    return Ok(format!("({emitted} as i64)"));
+                }
                 return Ok(emitted);
             }
             if self.bare_crate_uses.contains(mod_raw) && !ctx.locals.contains_key(mod_raw) {
@@ -2125,9 +2510,15 @@ impl WebEmitter {
                 return Ok(format!("{}::{}({})", mod_raw, method, arg_strs.join(", ")));
             }
             if self.imported_items.contains(mod_raw) && !ctx.locals.contains_key(mod_raw) {
+                let sig = self.companion_fn_sig(mod_raw, method).cloned();
                 let mut arg_strs = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_strs.push(self.emit_expr_as_arg(arg_expr(a), ctx, Some(&RType::StrView))?);
+                for (index, arg) in args.iter().enumerate() {
+                    let rendered = if let Some(sig) = &sig {
+                        self.emit_fn_arg(arg_expr(arg), ctx, Some(sig), index)?
+                    } else {
+                        self.emit_expr_as_arg(arg_expr(arg), ctx, Some(&RType::StrView))?
+                    };
+                    arg_strs.push(rendered);
                 }
                 return Ok(format!("crate::{}::{}({})", mod_raw, method, arg_strs.join(", ")));
             }
@@ -2155,14 +2546,37 @@ impl WebEmitter {
         let r_str = self.emit_expr(recv, ctx, None)?;
         let r_ty = self.guess_expr_type(recv, &ctx.locals);
         match method {
+            "as" if args.len() == 1 && matches!(arg_expr(&args[0]).kind, ExprKind::TypeWordArg(_)) => {
+                let target = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
+                Ok(format!("(({r_str}) as {target})"))
+            }
+            "substr" if args.len() == 2 && r_ty.is_string_like() => {
+                let from = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
+                let len = self.emit_expr(arg_expr(&args[1]), ctx, None)?;
+                Ok(format!("a2r_std::str::str_substr(&({r_str}), {from}, {len})"))
+            }
+            "find" if args.len() == 1 && r_ty.is_string_like() => {
+                let needle = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+                Ok(format!("a2r_std::str::str_find(&({r_str}), {needle})"))
+            }
+            "find" if args.len() == 2 && r_ty.is_string_like() => {
+                let needle = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+                let offset = self.emit_expr(arg_expr(&args[1]), ctx, None)?;
+                Ok(format!("a2r_std::str::str_find_from(&({r_str}), {needle}, {offset})"))
+            }
+            "byte_len" if args.is_empty() && r_ty.is_string_like() => Ok(format!("a2r_std::str::str_byte_len(&({r_str}))")),
+            "lower" if args.is_empty() && r_ty.is_string_like() => Ok(format!("({r_str}).to_lowercase()")),
+            "to_int" if args.is_empty() && r_ty.is_string_like() => Ok(format!("({r_str}).trim().parse::<i64>().unwrap_or_default()")),
             "len" if args.is_empty() => {
                 let base = if r_str.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                     r_str
                 } else {
                     format!("({r_str})")
                 };
-                if r_ty.is_string_like() {
-                    Ok(format!("({base}.chars().count() as i64)"))
+                if r_ty == RType::JsonValue {
+                    Ok(format!("(a2r_std::json::len(&{base}) as i64)"))
+                } else if r_ty.is_string_like() {
+                    Ok(format!("a2r_std::str::str_byte_len(&{base})"))
                 } else {
                     Ok(format!("({base}.len() as i64)"))
                 }
@@ -2260,6 +2674,28 @@ impl WebEmitter {
         Some(cur)
     }
 
+    fn companion_fn_sig(&self, module: &str, method: &str) -> Option<&FnSig> {
+        self.companion_fn_sigs.get(module)?.get(method)
+    }
+
+    fn is_async_call(&self, expression: &Expr, ctx: &FnCtx) -> bool {
+        let signature = match &expression.kind {
+            ExprKind::Call { callee, .. } if !ctx.locals.contains_key(&callee.name) => {
+                self.fn_sigs.get(&callee.name)
+            }
+            ExprKind::Method { recv, name, .. } | ExprKind::MethodCall { recv, name, .. } => {
+                match &recv.kind {
+                    ExprKind::Var(module) if !ctx.locals.contains_key(&module.name) => {
+                        self.companion_fn_sig(&module.name, &name.name)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        signature.is_some_and(|sig| sig.is_async)
+    }
+
     fn guess_expr_type(&self, expr: &Expr, locals: &HashMap<String, RType>) -> RType {
         match &expr.kind {
             ExprKind::IntLit(_) => RType::I64,
@@ -2294,6 +2730,11 @@ impl WebEmitter {
                     }
                 }
                 if let ExprKind::Var(m) = &recv.kind {
+                    if !locals.contains_key(&m.name) && !self.globals.contains_key(&m.name) {
+                        if let Some(sig) = self.companion_fn_sig(&m.name, &name.name) {
+                            return sig.ret.clone();
+                        }
+                    }
                     match (m.name.as_str(), name.name.as_str()) {
                         ("json", "parse") => return RType::JsonValue,
                         ("json", "parse_opt") => return RType::Option(Box::new(RType::JsonValue)),
@@ -2307,10 +2748,11 @@ impl WebEmitter {
                     }
                 }
                 match name.name.as_str() {
-                    "len" | "char_at" | "parse" => RType::I64,
-                    "slice" | "to_string" | "trim" | "to_lowercase" | "to_uppercase" | "replace" => {
+                    "len" | "byte_len" | "char_at" | "parse" | "find" | "to_int" => RType::I64,
+                    "slice" | "substr" | "to_string" | "trim" | "lower" | "to_lowercase" | "to_uppercase" | "replace" => {
                         RType::StringOwned
                     }
+                    "split" => RType::List(Box::new(RType::StringOwned)),
                     "contains" | "starts_with" | "ends_with" => RType::Bool,
                     "clone" => self.guess_expr_type(recv, locals),
                     _ => RType::Unknown,
@@ -2366,6 +2808,29 @@ impl WebEmitter {
     }
 }
 
+// The ordinary package projector wraps a declared `~T` body in a scheduler
+// thunk. Rust's async function supplies the same deferred function body.
+fn declared_async_body(function: &FnItem) -> Option<&Block> {
+    if !matches!(&function.ret.kind, TypeRef::Generic { name, .. } if name.name == "Future") {
+        return None;
+    }
+    let [Stmt::Return { value, .. }] = function.body.stmts.as_slice() else {
+        return None;
+    };
+    let ExprKind::Call { callee, args } = &value.kind else { return None };
+    if callee.name != "__sched_future" || value.span != function.span {
+        return None;
+    }
+    let [Arg::Pos(thunk)] = args.as_slice() else { return None };
+    let ExprKind::Closure { move_capture: true, params, body, .. } = &thunk.kind else {
+        return None;
+    };
+    match body.as_ref() {
+        ClosureBody::Block(block) if params.is_empty() => Some(block),
+        _ => None,
+    }
+}
+
 struct FnCtx {
     locals: HashMap<String, RType>,
     mutated_vars: HashSet<String>,
@@ -2374,6 +2839,7 @@ struct FnCtx {
     try_depth: usize,
     loop_depth: usize,
     is_expr_tail: bool,
+    async_ctx: bool,
 }
 
 impl FnCtx {
@@ -2386,6 +2852,7 @@ impl FnCtx {
             try_depth: 0,
             loop_depth: 0,
             is_expr_tail: false,
+            async_ctx: false,
         }
     }
 
@@ -2408,6 +2875,7 @@ impl FnCtx {
             try_depth: 0,
             loop_depth: 0,
             is_expr_tail: false,
+            async_ctx: false,
         }
     }
 

@@ -195,6 +195,16 @@ fn map_out(
 /// The wrapper source for ONE foreign declaration. `ResKind::Rec` keeps its
 /// historical named rejection (`a2r.foreign-unsupported`).
 pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
+    wrapper_source_with_link(
+        decl,
+        (decl.provider == "f0_text").then_some("f0_text_provider"),
+    )
+}
+
+pub(crate) fn wrapper_source_with_link(
+    decl: &SourceDecl,
+    link_name: Option<&str>,
+) -> Result<String, A2xReject> {
     let Some(res) = decl.resource() else {
         return Err(reject("the entry has no resource signature"));
     };
@@ -220,9 +230,9 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
         let arg_list = arg_names.join(", ");
         let is_unit = decl.is_event_unit();
 
-        let mut out = if decl.provider == "f0_text" {
+        let mut out = if let Some(link_name) = link_name {
             format!(
-                "#[link(name = \"f0_text_provider\")]\nextern \"C\" {{ pub fn {symbol}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32; }}\n"
+                "#[link(name = \"{link_name}\")]\nextern \"C\" {{ pub fn {symbol}(ctx: i64, port: u64, args: *const i32, argc: u8) -> i32; }}\n"
             )
         } else {
             format!(
@@ -543,9 +553,9 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
     let extern_sig = extern_params.join(", ");
     let wrapper_sig = wrapper_params.join(", ");
 
-    if decl.provider == "f0_text" {
+    if let Some(link_name) = link_name {
         out.push_str(&format!(
-            "#[link(name = \"f0_text_provider\")]\nextern \"C\" {{ pub fn {symbol}({extern_sig}) -> {extern_ret}; }}\n"
+            "#[link(name = \"{link_name}\")]\nextern \"C\" {{ pub fn {symbol}({extern_sig}) -> {extern_ret}; }}\n"
         ));
     } else {
         out.push_str(&format!(

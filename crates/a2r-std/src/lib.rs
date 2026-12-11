@@ -41,6 +41,14 @@ pub fn json_condition(value: &serde_json::Value) -> bool {
     }
 }
 
+/// Auto string concatenation displays JSON strings without JSON quoting.
+pub fn json_display(value: &serde_json::Value) -> String {
+    if value.is_null() {
+        panic!("TypeError: unsupported operand type(s) for +: 'str' and 'NoneType'");
+    }
+    value.as_str().map(|text| text.to_owned()).unwrap_or_else(|| value.to_string())
+}
+
 #[cfg(test)]
 mod type_of_tests {
     use super::type_of;

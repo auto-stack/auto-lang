@@ -1107,6 +1107,7 @@ name = "auto-generation-core"
 version = "0.1.0"
 dependencies = [
  "ace-a2x-rust",
+ "ace-foreign-contract",
  "auto-ace-config",
  "auto-api-contract",
  "auto-bindgen",

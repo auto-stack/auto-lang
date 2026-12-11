@@ -14426,6 +14426,8 @@ impl<'a> Engine<'a> {
                 || self.cx.k.tok_r_nil.is_some_and(|n| mk == n)
                 // PLAN-968: `Task.spawn` member leaf (`spawn` is reserved).
                 || mk == self.cx.k.tok_r_spawn
+                || ((self.cx.profile.is_auto_language() || self.cx.profile == SourceProfile::AgePackage)
+                    && (mk == self.cx.k.tok_r_copy || mk == self.cx.k.tok_r_ext))
                 || (self.cx.profile == SourceProfile::AgePackage
                     && (mk == self.cx.k.tok_r_link
                         || mk == self.cx.k.tok_r_task
