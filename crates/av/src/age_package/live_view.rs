@@ -50,6 +50,8 @@ pub struct WidgetEvent {
     pub key: String,
     pub message: String,
     pub args: Vec<ComponentFieldValue>,
+    /// A payload evaluated from the checked view's model or loop scope.
+    pub captures_view: bool,
     pub input_text: Option<usize>,
     pub image_surface_payload: Option<ImageSurfaceEventPayload>,
 }
@@ -434,7 +436,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     .ok_or_else(|| invalid("invalid timer interval"))?;
                 root.push(WidgetViewItem::Timer(WidgetTimer { message, every_ms }));
             }
-            "label" | "loop-key" | "property" | "value-field" | "event" | "image-surface-event" => {
+            "label" | "loop-key" | "property" | "value-field" | "event" | "view-event" | "image-surface-event" => {
                 let current = frames
                     .last_mut()
                     .ok_or_else(|| invalid("attribute without an element"))?;
@@ -445,7 +447,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     "property" => current
                         .properties
                         .push((next(&mut cells)?.to_owned(), next(&mut cells)?.to_owned())),
-                    "event" => current.events.push(event(&current.tag, &mut cells)?),
+                    "event" | "view-event" => current.events.push(event(&current.tag, &mut cells, operation == "view-event")?),
                     "image-surface-event" => {
                         let key = next(&mut cells)?.to_owned();
                         let message = next(&mut cells)?.to_owned();
@@ -455,6 +457,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                             key,
                             message,
                             args: Vec::new(),
+                            captures_view: false,
                             input_text: None,
                             image_surface_payload: Some(payload),
                         });
@@ -480,7 +483,7 @@ fn children<'a>(
         .map_or(root, |element| &mut element.children)
 }
 
-fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>) -> Result<WidgetEvent, String> {
+fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>, captures_view: bool) -> Result<WidgetEvent, String> {
     let key = next(cells)?.to_owned();
     let message = next(cells)?.to_owned();
     let count = number(next(cells)?)?;
@@ -506,7 +509,7 @@ fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>) -> Result<W
             args.push(scalar(ty, value)?);
         }
     }
-    Ok(WidgetEvent { key, message, args, input_text, image_surface_payload: None })
+    Ok(WidgetEvent { key, message, args, captures_view, input_text, image_surface_payload: None })
 }
 
 pub(super) fn payload<'a, 'b>(
