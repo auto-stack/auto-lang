@@ -1557,8 +1557,7 @@ fn walk_fn_item_ex(
             }
             {
                 let (sp, g, text) = at(i);
-                let contextual_tag = g == k.tok_r_tag && (cx.age_face || cx.profile.is_auto_language());
-                if g != k.tok_ident && !contextual_tag {
+                if g != k.tok_ident {
                     if g == k.tok_r_move || g == k.tok_r_to || is_kw_leaf(g, &k) || text == "fn" {
                         return (
                             i,
@@ -14121,15 +14120,11 @@ impl<'a> Engine<'a> {
                 }));
                 return;
             }
-            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它当
-            // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
-            // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
-            if (ck == self.cx.k.tok_r_tag && (self.cx.age_face || self.cx.profile.is_auto_language()))
-                || ((ck == self.cx.k.tok_r_spec
-                    || ck == self.cx.k.tok_r_spawn
-                    || ck == self.cx.k.tok_r_ext
-                    || ck == self.cx.k.tok_r_has)
-                    && self.cx.profile == SourceProfile::AgePackage)
+            if (ck == self.cx.k.tok_r_spec
+                || ck == self.cx.k.tok_r_spawn
+                || ck == self.cx.k.tok_r_ext
+                || ck == self.cx.k.tok_r_has)
+                && self.cx.profile == SourceProfile::AgePackage
             {
                 let span = self.cx.span_of(c);
                 self.vals.push(Val::E(Expr {
@@ -14434,8 +14429,7 @@ impl<'a> Engine<'a> {
                 || self.cx.k.tok_r_nil.is_some_and(|n| mk == n)
                 // PLAN-968: `Task.spawn` member leaf (`spawn` is reserved).
                 || mk == self.cx.k.tok_r_spawn
-                || ((self.cx.profile.is_auto_language() || self.cx.profile == SourceProfile::AgePackage)
-                    && (mk == self.cx.k.tok_r_copy || mk == self.cx.k.tok_r_ext))
+                || (self.cx.profile.is_auto_language() && mk == self.cx.k.tok_r_ext)
                 || (self.cx.profile == SourceProfile::AgePackage
                     && (mk == self.cx.k.tok_r_link
                         || mk == self.cx.k.tok_r_task

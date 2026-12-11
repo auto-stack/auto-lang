@@ -2819,17 +2819,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         params { param() {} many { param-tail() {} } opt(profiles: [auto, auto-packages]) { comma() {} } }
         param-tail { comma() {} param() {} }
         param {
-            alt(profiles: [age-package]) {
-                r-tag(field: "name") {}
-                ann-ty(field: "ty")
-            }
-            alt(profiles: [auto, auto-packages]) {
-                opt { r-move(field: "mode") }
-                opt { mut(field: "mode") }
-                r-tag(field: "name") {}
-                opt { ann-ty(field: "ty") }
-                opt { param-default(field: "default") }
-            }
             // PLAN-1080（D-04）：普通 Auto 语言面收纳旧无类型形参
             // （`fn add(a, b) { … }`）——注解步可选，形参类型由投影/resolve
             // 按体内推导与调用点一致性检查得出；冻结窄面保持必选注解形
@@ -4168,8 +4157,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // `.spawn` 未声明在表里时按共享 resolve 的未定义拒，不静默）。
             alt(profiles: [age-component, age-package]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
             alt(profiles: [age-package, auto, auto-packages]) { dot(same-line: true) r-ext(same-line: true, field: "member") }
-            alt(profiles: [age-package, auto, auto-packages]) { dot(same-line: true) r-copy(same-line: true, field: "member") }
-            alt(profiles: [age-package]) { dot(same-line: true) r-tag(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-has(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, collections, closures, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { dot(same-line: true) r-move(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document]) { dot(same-line: true) r-to(same-line: true) lparen(same-line: true) ident(field: "word") rparen() {} }
@@ -4359,9 +4346,6 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { true-kw(field: "kw") }
             alt { false-kw(field: "kw") }
             alt { ident() {} }
-            // `tag` is an identifier in expression position. Ordinary Auto
-            // still recognizes `tag` declarations in item position.
-            alt(profiles: [age-component, age-package, auto, auto-packages]) { r-tag() {} }
             // PLAN-1216 Wave 5c (`A14` map_view.at `json.parse(spec)`): `spec`
             // is a soft keyword in `age-package` (no `spec-item` in this profile).
             alt(profiles: [age-package]) { r-spec() {} }
