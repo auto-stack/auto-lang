@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1333
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: execution_done             # drafting → executing → execution_done → reviewed → archived
 feature_name: ape-harness-tool-point
 author: [ZCode]
 created_at: 2026-12-11
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 1
+current_step: 4
 total_steps: 5
 ---
 
@@ -72,23 +72,29 @@ total_steps: 5
 
 ## 7. 验收标准
 
-- AC-01 声明 `harness.tool/v1` 的 ABC 贡献能被打包、安装、取回，撤销与授权对它生效。
-- AC-02 未列出的扩展点仍被拒绝，`tool.command/v1` 与其余 17 个点的既有测试逐条不变。
-- AC-03 下游 auto-musk 的公开路径探针在包含本改动的提交上四个阶段全部通过。
+- [x] AC-01 声明 `harness.tool/v1` 的 ABC 贡献能被打包、安装、取回，撤销与授权对它生效。
+- [x] AC-02 未列出的扩展点仍被拒绝，`tool.command/v1` 与其余 17 个点的既有测试逐条不变。
+- [x] AC-03 下游 auto-musk 的公开路径探针在包含本改动的提交上四个阶段全部通过。
 
 ## 8. 执行步骤
 
 worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`。
 
-- [ ] T-01 实现四处代码改动并补测试（owner_stage: work，V-01–03）。
-- [ ] T-02 更新 `ape-host.md` 的点说明（owner_stage: work）。
-- [ ] T-03 跑 `cargo test -p auto-ape`，并在下游探针上复跑四阶段（owner_stage: work，V-04、05）。
+- [x] T-01 实现四处代码改动并补测试（owner_stage: work，V-01–03）。
+- [x] T-02 更新 `ape-host.md` 的点说明（owner_stage: work）。
+- [x] T-03 跑 `cargo test -p auto-ape`，并在下游探针上复跑四阶段（owner_stage: work，V-04、05）。
 - [ ] T-04 独立复审：未列出的点仍被拒绝、既有行为不变、下游探针的通过是真实的公开路径（owner_stage: review，AC-01–03）。
 - [ ] T-05 合入并归档；把落地提交与依赖版本交回 auto-musk PLAN-111（owner_stage: merge）。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1333 r1` · `outcome: confirmed` · `next: work T-01`。依据是下游 auto-musk PLAN-111 T-01 的具名阻塞收据与隔离实验（auto-musk `38e0416` 记录）。2026-12-12 用户确认执行（“执行1333”）。worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`。
+- `stage: work` · `PLAN-1333 r2` · `outcome: execution_done` · `next: review T-04`。worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`；实现 `2918f868ea`、规范 `03c1084acf`，rebase 到 master `4da79be94d` 之后为 `b015d100e4` 与 `fb12a9e3a1`（rebase 前后 `wt-guard` 均 clean；两次提交之间 master 的 `crates/` 改动只涉及 `a2r-std` 与 `auto-host-runtime`）。
+- 改动：`host_sdk.rs` 新增 `HARNESS_TOOL_POINT`；`pkg.rs` 白名单加该常量；`store.rs` 的 `admit_candidate_for_point` 把该点并入命令类分支；`lib.rs` 再导出。`CURRENT_HOST_API` 不变，准入不校验入口签名。
+- 新测试（`crates/auto-ape/src/tests.rs`）：`harness_tool_point_pack_sideload_revoke_authorize_and_reopen`（需 `av` feature；用公开的 `compile_text_str_abc` 生成两份不同的 ABC，打包、`ApeHostSdk::sideload` 安装、按选择键取回核对包 ID、摘要与载荷，全新安装代次 1 与 2，撤销后取回为权限错误而另一包不受影响，授权后恢复，重开宿主仍可区分；0.181 s）与 `harness_tool_unknown_point_still_rejected_with_compatibility`（`harness.tool/v9`、`editor.syntax/v9` 仍为 `Compatibility`；0.03 s）。
+- 实测（worktree，`--offline --locked`；机器上有其他计划的 cargo 任务，占用 3–12 个进程）：`cargo test -p auto-ape` 38 通过、0 失败、0 忽略（17.7 s）；`cargo test -p auto-ape --features av` 52 通过、0 失败、0 忽略（56.6 s）；`cargo check -p auto-ape` 两种 feature 组合无本 crate 警告；`cargo check -p auto-ape-wasm` 通过。基线上已存在的警告 `spawn_test_http_server is never used`（仅 `av` 门控的测试引用它）不是本计划引入。
+- 下游探针（auto-musk `harness/probes/ape-public`，取自含 `76cd927` 的主分支，只在副本里把路径依赖指向本 worktree）：`verify` 退出 0、`pass`，四个阶段与对照全部通过；A 输出 `{"text":"M1-A"}`、B 输出 `{"text":"M1-B"}`；撤销 A 后取回被拒而 B 不受影响，授权后恢复，重开仍可区分；执行数各 1，非法载荷被拒且执行数 0，撤权后分派被挡；对照包重打包摘要不变。收据在 `plan-artifacts/plan-1333/home/ape_public_receipt.json`，绑定的上游提交是 rebase 前的 `03c1084acf`；复审在 rebase 后的提交上重跑。
+- 事故记录：执行 agent 在空树上执行 `git stash push`（无操作）后执行 `git stash pop`，弹出了一条别人遗留的 stash（`stash@{0}` PLAN-1066 WIP）并冲突，随即 `git reset --hard HEAD` 恢复。该 stash 条目仍在列表里且未被改动，本计划的提交未受影响；stash 在各 worktree 之间共享，后续不要在本计划的 worktree 里用 stash。
 
 ## 10. 待澄清事项
 
