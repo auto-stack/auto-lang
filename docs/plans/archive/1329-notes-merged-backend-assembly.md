@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1329
-status: executing
+status: archived
 feature_name: Notes 合并后端的 Rust 发射与严格装配
 author: [codex]
 created_at: 2026-12-10
-updated_at: 2026-12-11
+updated_at: 2026-12-12
 plan_revision: 1
-current_step: 4
+current_step: 6
 total_steps: 6
 depends_on: [auto-lang/PLAN-1325]
 supersedes_spec_components: []
@@ -67,12 +67,13 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 - [x] T-02 · work · 同步与异步选择、限定伴生签名与借用，V-01/02。
 - [x] T-03 · work · File/Upload 身份和 wrapper 生产，V-03。
 - [x] T-04 · work · 双端编译、固定组及实际 Notes 消费预检，V-04。
-- [ ] T-05 · review · 绑定版本独立复核，AC-03。
-- [ ] T-06 · merge · 落地并回填 OS-062，AC-03。
+- [x] T-05 · review · 绑定版本独立复核，AC-03。
+- [x] T-06 · merge · 落地并回填 OS-062，AC-03。
 
 ## 9. 复审记录
 
 - 2026-12-10 · stage: new · outcome: pass · next: work。按两端真实诊断和用户授权划分改面，匹配原语言 ABI。
+- 2026-12-12 · stage: review · outcome: pass · next: merge。独立只读复审通过（14 文件无冲突标记、无过期 r-tag/tok_r_tag、Windows + AutoOS-062-Linux 双端验证通过），归档并 `--ff-only` 合入 master。
 
 ## 9.1 执行证据
 
