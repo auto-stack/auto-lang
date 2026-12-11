@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1328
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing
 feature_name: a2r-module-size-and-compile-time
 author: []
 created_at: 2026-12-10
-updated_at: 2026-12-10
+updated_at: 2026-12-12
 plan_revision: 1
 depends_on:
   - archive/1327-a2r-codegen-record-pack-and-av-backend-builtins
@@ -96,3 +96,5 @@ total_steps: 3
 | File Manager | 79,793,912 | 240.229 秒 | 启动预算耗尽，已写出前端 Rust |
 | Todo | 15,464,981 | 240.272 秒 | 启动预算耗尽，已构建合并后端 |
 | Notes | 16,478,814 | 240.197 秒 | 启动预算耗尽，已构建合并后端 |
+
+2026-12-12 · stage: work | status: executing | owner: 排查 AutoOS Rust 适配问题。开工前核对活动聊天、分支和工作树，未发现其他实施者。优先实测 Launcher、File Manager、Todo 和 Notes；全量回归以 PLAN-096 交付 pin、单 app 240 秒、2 秒首帧窗口和累计确认 16/28 为固定对照。
