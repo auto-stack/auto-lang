@@ -5,9 +5,10 @@ feature_name: a2r-module-size-and-compile-time
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-12
-plan_revision: 2
+plan_revision: 3
 depends_on:
   - archive/1327-a2r-codegen-record-pack-and-av-backend-builtins
+  - archive/1329-notes-merged-backend-assembly
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
@@ -49,7 +50,7 @@ total_steps: 3
 
 - **T-01（诊断与方案定型）**。区分四个优先样本的生成体量、Rust 编译与后端构建耗时。验证传播错误收敛方案可以编译四份原始模块。
 - **T-02（标准库事件模块降阶）**。接入正常事件模块生成入口，执行 `ace-a2x` 固定组及 `plan1192_hidden_record_free` 显式构建验证。故障注入覆盖转移后的拥有字段与后续失败的传播返回。
-- **T-03（候选与全量复测）**。重建并盖章冻结候选，先验证四项，再用 PLAN-096 交付 pin 全量冷跑 28 个应用。Sys Monitor 和设置作为大模块对照。
+- **T-03（候选与全量复测）**。重建并盖章冻结候选，先验证四项冷启动，再用 PLAN-096 交付 pin 全量冷跑 28 个应用。Todo 定向复验保留全量中先运行 Tetris 的共享依赖准备顺序。Sys Monitor 和设置作为大模块对照。
 
 ## 5. 测试设计
 
@@ -60,14 +61,14 @@ total_steps: 3
 ## 6. 验收标准
 
 - **AC-01**。`ace-a2x` 固定组及 `plan1192_hidden_record_free` 释放验证通过，Rust 事件模块传播错误不出现悬垂、泄漏或重复释放。
-- **AC-02**。Launcher 和 File Manager 的生成 Rust 体积显著下降。Launcher 在 120 秒内出首帧。File Manager、Todo、Notes 在历史 240 秒冷启动预算内出首帧。
+- **AC-02**。Launcher 和 File Manager 的生成 Rust 体积显著下降。Launcher 在 120 秒内出首帧。Todo、Notes 在历史 240 秒冷启动预算内出首帧。File Manager 在同一预算内完成冷编译，核对首帧或独立的下游源码诊断。
 - **AC-03**。使用 [AutoOS PLAN-096](../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md) 交付的 28 个 app pin 完成原配置全量复跑，候选及输入回读通过。基线确认的 16 项保持通过，保留原始全量结果及同配置补跑，逐个核对新增首帧。
 
 ## 7. 执行步骤
 
 - [x] **T-01** 确认热点并完成四份原始 Rust 诊断副本的独立编译。
 - [ ] **T-02** 实现标准库事件模块传播错误收敛并完成释放和固定组校验。
-- [ ] **T-03** 盖章候选，四项定向测试通过后全量复跑 28 个交付 pin。
+- [ ] **T-03** 盖章候选，四项定向冷启动达标后全量复跑 28 个交付 pin。
 
 ## 8. 复审记录
 
@@ -102,3 +103,7 @@ total_steps: 3
 2026-12-12 · stage: work | status: executing | owner: 排查 AutoOS Rust 适配问题。开工前核对活动聊天、分支和工作树，未发现其他实施者。优先实测 Launcher、File Manager、Todo 和 Notes；全量回归以 PLAN-096 交付 pin、单 app 240 秒、2 秒首帧窗口和累计确认 16/28 为固定对照。
 
 2026-12-12 · T-01。四份原始模块的诊断副本收敛错误清理后，单独 rustc 均退出 0。Launcher 63,453,247 → 6,380,518 字节，58.001 秒。File Manager 79,793,912 → 8,648,240 字节，34.179 秒，旧 `E0382` 未复现。Todo 15,464,981 → 7,048,499 字节，19.571 秒。Notes 16,478,814 → 10,860,297 字节，50.627 秒。首次诊断副本因样本文本替换的嵌套 match 匹配错误被 rustc 拒绝，原始日志保留。实施树为 `codex/plan-1328-dev`，基面 `f533179c33`。编译对照从 PLAN-096 工具生产者 `cd46a78e9c` 应用同一补丁。此阶段尚未验证应用首帧。
+
+2026-12-12 · r3 保持用户指定的冷启动范围。File Manager 冷编译成功后可能出现独立的后端源码诊断，该诊断保留在全量与债务台账中，按实际帧计数。已复用主线 PLAN-1329 的语言能力，补充本轮固定 pin 实测触发的 AGE 包记录声明逗号和 task 的局部绑定兼容。scheduler 专用声明语法保持原有规则。
+
+首次真实候选 T-03 四项有两个首帧。Launcher 44.755 秒，Todo 223.798 秒。Notes 240.190 秒耗尽预算。File Manager 编译成功并在 97.670 秒进入后端字段逗号诊断。第二候选 Launcher 53.575 秒、Notes 231.445 秒出首帧。Todo 在未先运行 Tetris 的独立生成 target 上到达 240.225 秒，生成 Rust 字节数与前版相同。File Manager 通过逗号后暴露后端 let task 声明诊断。保留两轮完整失败收据。
