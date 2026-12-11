@@ -573,7 +573,7 @@ pub fn lower_checked_collections(
     entry_name: &str,
     source_snapshot: u64,
 ) -> Result<MirModule, AdapterError> {
-    lower_checked_collection_family(checked, entry_name, source_snapshot, false, false, &[])
+    lower_checked_collection_family(checked, entry_name, source_snapshot, false, false, false, &[])
 }
 
 /// PLAN-105 T-02（U03 真语料 013）：AGE 组件面的 collections lowering 变体——
@@ -591,6 +591,7 @@ pub fn lower_checked_collections_age_component(
         source_snapshot,
         false,
         false,
+        false,
         &[AGE_ELEM_VIEW_CAPABILITY],
     )
 }
@@ -606,7 +607,7 @@ pub fn lower_checked_closures(
     entry_name: &str,
     source_snapshot: u64,
 ) -> Result<MirModule, AdapterError> {
-    lower_checked_collection_family(checked, entry_name, source_snapshot, true, false, &[])
+    lower_checked_collection_family(checked, entry_name, source_snapshot, true, false, false, &[])
 }
 
 /// Lower checked ordinary Auto through the av.closures/1 wire family.
@@ -617,7 +618,7 @@ pub fn lower_checked_auto_language(
     entry_name: &str,
     source_snapshot: u64,
 ) -> Result<MirModule, AdapterError> {
-    lower_checked_collection_family(checked, entry_name, source_snapshot, true, true, &[])
+    lower_checked_collection_family(checked, entry_name, source_snapshot, true, true, false, &[])
 }
 
 fn lower_checked_collection_family(
@@ -626,6 +627,7 @@ fn lower_checked_collection_family(
     source_snapshot: u64,
     closures_profile: bool,
     auto_language: bool,
+    ac_file_identity: bool,
     extra_caps: &[&str],
 ) -> Result<MirModule, AdapterError> {
     match (checked.domain(), closures_profile) {
@@ -832,6 +834,21 @@ fn lower_checked_collection_family(
                         sig,
                         env: None,
                     });
+                } else if ac_file_identity
+                    && (ace_core::source::age_resources::by_symbol(symbol).is_some()
+                        || ace_core::source::age_resources::gfx_by_symbol(symbol).is_some())
+                {
+                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                    let index = out.intern_import(MirImport {
+                        symbol: symbol.clone(),
+                        effect: match effect {
+                            hir::Effect::Observable => Effect::Observable,
+                            hir::Effect::Pure => Effect::Pure,
+                        },
+                        sig,
+                        env: None,
+                    });
+                    def_map.insert(di as u32, CalleeRef::Import(index));
                 } else if symbol.starts_with("__sched_") {
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
                     let idx = out.intern_import(MirImport {
@@ -1917,6 +1934,19 @@ pub fn lower_checked_auto_language_with_init(
     init_names: &[String],
 ) -> Result<MirModule, AdapterError> {
     let mut out = lower_checked_auto_language(checked, entry_name, source_snapshot)?;
+    append_init_chain(&mut out, init_names)?;
+    Ok(out)
+}
+
+/// Lower a checked AC package that combines file identities with ordinary Auto values.
+pub fn lower_checked_ac_auto_package_with_init(
+    checked: &CheckedModule,
+    entry_name: &str,
+    source_snapshot: u64,
+    init_names: &[String],
+) -> Result<MirModule, AdapterError> {
+    let mut out =
+        lower_checked_collection_family(checked, entry_name, source_snapshot, true, true, true, &[])?;
     append_init_chain(&mut out, init_names)?;
     Ok(out)
 }

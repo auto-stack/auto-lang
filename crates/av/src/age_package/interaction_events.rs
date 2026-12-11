@@ -13,13 +13,15 @@ use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{execute_program_entry_args, EntryArg};
 use ace_core::source::age_component::ComponentEventHandlerOut;
 use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::age_package::w2::{raycast_args, SceneEventArg};
 use ace_core::source::age_package::{
-    compile_age_resident_scene_events, AgePackageDescription, EventBatchValue,
-    EventSceneValue,
+    compile_age_resident_scene_events, AgePackageDescription, EventBatchValue, EventSceneValue,
 };
 use ace_core::source::packages::PackageModuleInput;
 
-use super::{project_lighting_env, EffectsCommand, ObservedLightingEnvScene, PhysicsBodyRef, PhysicsMessage};
+use super::{
+    project_lighting_env, EffectsCommand, ObservedLightingEnvScene, PhysicsBodyRef, PhysicsMessage,
+};
 
 pub struct InteractionEventSession {
     snapshot: ProgramSnapshot,
@@ -125,35 +127,21 @@ impl InteractionEventSession {
         if !self.handlers.contains_key(message.name()) {
             return Ok(());
         }
-        let index = |body: &PhysicsBodyRef| body.instance.map_or(Ok(-1), i32::try_from);
-        let first_index = index(first).map_err(|_| "physics.event: instance index out of range")?;
-        let second_index = index(second).map_err(|_| "physics.event: instance index out of range")?;
-        let payload = [
-            EntryArg::Text(Cow::Borrowed(first.name.as_bytes())),
-            EntryArg::Value(Value::I32(first_index)),
-            EntryArg::Text(Cow::Borrowed(second.name.as_bytes())),
-            EntryArg::Value(Value::I32(second_index)),
-        ];
-        self.dispatch(message.name(), &payload, limits)
+        self.dispatch_scene(message.name(), &first.event_args(second)?, limits)
     }
 
-    pub fn effects_event(&self, command: &EffectsCommand, limits: &ExecLimits) -> Result<(), String> {
-        let (message, id, value) = match command {
-            EffectsCommand::EmitBurst { id, count } => (
-                "EmitBurst", id,
-                Value::I32(i32::try_from(*count).map_err(|_| "particles.event: burst count out of range")?),
-            ),
-            EffectsCommand::SetEmitterPlaying { id, playing } => ("SetEmitterPlaying", id, Value::Bool(*playing)),
-            EffectsCommand::SetModelPose { .. } => return Ok(()),
-        };
-        if !self.handlers.contains_key(message) {
+    pub fn effects_event(
+        &self,
+        command: &EffectsCommand,
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        let Some((message, payload)) = command.event_args()? else {
             return Ok(());
+        };
+        if self.handlers.contains_key(message) {
+            self.dispatch_scene(message, &payload, limits)?;
         }
-        let payload = [
-            EntryArg::Text(Cow::Borrowed(id.as_bytes())),
-            EntryArg::Value(value),
-        ];
-        self.dispatch(message, &payload, limits)
+        Ok(())
     }
 
     pub fn pick(
@@ -167,18 +155,28 @@ impl InteractionEventSession {
         distance: f32,
         limits: &ExecLimits,
     ) -> Result<(), String> {
-        let mut args = vec![
-            EntryArg::Value(Value::Bool(hit)),
-            EntryArg::Text(Cow::Borrowed(node_id.as_bytes())),
-            EntryArg::Value(Value::I32(instance)),
-        ];
-        args.extend(
-            point
-                .into_iter()
-                .chain(normal)
-                .chain([distance])
-                .map(|value| EntryArg::Value(Value::F32(value))),
-        );
+        self.dispatch_scene(
+            message,
+            &raycast_args(hit, node_id, instance, point, normal, distance),
+            limits,
+        )
+    }
+
+    pub fn dispatch_scene(
+        &self,
+        message: &str,
+        payload: &[SceneEventArg<'_>],
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        let args: Vec<_> = payload
+            .iter()
+            .map(|arg| match *arg {
+                SceneEventArg::Bool(value) => EntryArg::Value(Value::Bool(value)),
+                SceneEventArg::Text(value) => EntryArg::Text(Cow::Borrowed(value.as_bytes())),
+                SceneEventArg::Int(value) => EntryArg::Value(Value::I32(value)),
+                SceneEventArg::Float(value) => EntryArg::Value(Value::F32(value)),
+            })
+            .collect();
         self.dispatch(message, &args, limits)
     }
 

@@ -26,7 +26,8 @@ use ace_core::source::age_component::{
 };
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_lowering::{
-    lower_checked_ac_package_with_init, lower_checked_auto_language_with_init,
+    lower_checked_ac_auto_package_with_init, lower_checked_ac_package_with_init,
+    lower_checked_auto_language_with_init,
     lower_checked_owned_with_init,
 };
 use std::path::Path;
@@ -491,6 +492,7 @@ pub fn build_root(
         None,
         None,
         None,
+        ace_core::source::age_package::w2::supports_wave2(capabilities),
     )
 }
 
@@ -511,8 +513,7 @@ fn support_lib_plan(
     // A list cell needs the collections runtime; so does the in-module
     // widget-host storage service (PLAN-1167 T-03 AC-HOST).
     let needs_storage_service = module.host_imports.iter().any(|h| {
-        h.symbol.starts_with("auto.widget.storage.")
-            || h.symbol.starts_with("auto.widget.console.")
+        h.symbol.starts_with("auto.widget.storage.") || h.symbol.starts_with("auto.widget.console.")
     });
     let needs_collections = needs_storage_service
         || program
@@ -545,12 +546,17 @@ fn build_root_from_program(
     package: Option<(&str, &[(String, String)])>,
     graphics_hook: Option<(&str, String)>,
     root_component: Option<&ace_core::source::age_component::RootComponentLocation>,
+    wave2: bool,
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
     }
     let init_names = [program.init_def_id.clone()];
-    let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
+    let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto
+        && wave2 && package.is_some()
+    {
+        lower_checked_ac_auto_package_with_init(&program.checked, &program.init_def_id, 0, &init_names)
+    } else if program.hir_profile == ace_core::source::SourceProfile::Auto {
         lower_checked_auto_language_with_init(
             &program.checked,
             &program.init_def_id,
@@ -592,8 +598,7 @@ fn build_root_from_program(
         .scene_values
         .iter()
         .any(|read| read.attr == ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA);
-    let reads_scene_or_batch =
-        !program.scene_values.is_empty() || !program.batch_values.is_empty();
+    let reads_scene_or_batch = !program.scene_values.is_empty() || !program.batch_values.is_empty();
     let has_pkg_init = program
         .checked
         .module_globals()
@@ -683,8 +688,27 @@ fn build_root_from_program(
         } else {
             None
         };
+        let packed_scene = wave2
+            && kind == AcmodEntryKind::Handler
+            && !payload.is_empty()
+            && msg
+                .as_deref()
+                .is_some_and(ace_core::source::age_package::w2::is_scene_event);
+        if packed_scene
+            && (!msg.as_deref().is_some_and(|name| {
+                ace_core::source::age_package::w2::matches_event_payload(name, &payload)
+            }) || host
+                .services
+                .iter()
+                .any(|id| *id < crate::acmod_host::LEGACY_SERVICE_COUNT))
+        {
+            return Err(MnError::Unsupported(
+                "acmod.w2.payload",
+                format!("incompatible Wave 2 event or host service for {def_id}"),
+            ));
+        }
         let mut params = vec!["i64".to_string()];
-        if record_param.is_some() {
+        if record_param.is_some() || packed_scene {
             params.push("i64".to_string());
             params.push("i32".to_string());
         } else {
@@ -695,6 +719,8 @@ fn build_root_from_program(
             // A text leaf reaches the host through its thunk (whose own
             // frame carries the state word and the out buffer).
             target.clone()
+        } else if packed_scene {
+            crate::acmod_state::wave2_call_symbol(ordinal as u32)
         } else {
             crate::acmod_state::call_entry_symbol(ordinal as u32)
         };
@@ -719,8 +745,12 @@ fn build_root_from_program(
             msg,
             payload,
             thunk: None,
-            candidate: (kind == AcmodEntryKind::Handler && age_only)
-                .then(|| crate::acmod_state::candidate_entry_symbol(ordinal as u32)),
+            candidate: if packed_scene {
+                Some(crate::acmod_state::wave2_candidate_symbol(ordinal as u32))
+            } else {
+                (kind == AcmodEntryKind::Handler && age_only)
+                    .then(|| crate::acmod_state::candidate_entry_symbol(ordinal as u32))
+            },
             record_param,
         });
     }
@@ -1254,6 +1284,7 @@ pub fn build_root_package_with_node(
         Some((entry, &manifest)),
         graphics_hook,
         Some(&root_component),
+        ace_core::source::age_package::w2::supports_wave2(capabilities),
     )
 }
 
@@ -1352,7 +1383,11 @@ fn receipt_json_root(
                 json_escape(&batch.attr),
                 batch.width,
                 crate::acmod_state::batch_read_symbol(ordinal),
-                if ordinal + 1 == program.batch_values.len() { "" } else { "," }
+                if ordinal + 1 == program.batch_values.len() {
+                    ""
+                } else {
+                    ","
+                }
             ));
         }
         out.push_str("  ],\n");

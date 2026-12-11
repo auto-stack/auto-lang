@@ -1,0 +1,28 @@
+# ACE Wave 2 场景事件原生 ABI
+
+> PLAN-178 · SD-W2-PAR-02
+
+## 导出范围
+
+组合启用 `age3d.physics-rapier3d.v1` 和 `age3d.particles-skinning.v1` 时，AC 为有载荷的 Wave 2 场景消息生成 `acmod.w2.call.<ordinal>.v1` 与 `acmod.w2.candidate.<ordinal>.v1`。A2R 在 Wave 2 模块入口生成 `a2r.w2.call.<ordinal>.v1`。无载荷消息沿用既有入口。原有收据的版本号、标量回读和批求值 ABI 继续兼容。
+
+| 消息族 | 载荷 | 机器字数 |
+| --- | --- | --- |
+| RaycastMove、RaycastDown、RaycastUp | bool、str、int、命中点三个 f32、法线三个 f32、距离 f32 | 11 |
+| CollisionStart、CollisionEnd、TriggerEnter、TriggerExit | 第一个物体的 str 和 int、第二个物体的 str 和 int | 6 |
+| EmitBurst | 发射器 str、数量 int | 3 |
+| SetEmitterPlaying | 发射器 str、播放 bool | 3 |
+
+受检源码中的 Raycast 向量仍为 `Vec3`。共同事件派生将分量展开后，执行端调用同一消息定义。没有实例号时使用 `-1`。
+
+## 调用帧
+
+参数缓冲区是连续的 64 位机器字。布尔值、带符号的 i32 和 f32 位模式各占一个字。每个借用的 UTF-8 字符串携带一个地址字和一个字节长度字，缓冲区与文本必须存活到同步调用结束。
+
+- AC 入口接收 `(state: i64, words: i64, count: i32) -> i32`。候选入口追加检查上下文与检查函数两个 i64，沿用状态根事务。
+- A2R 入口接收 `(words: *const i64, count: i32) -> i32`。状态属于该 DLL 实例。
+- 非法字数和空缓冲区被拒绝。宿主按已验证的消息载荷制作帧。加载器校验入口类型、符号序号、版本、载荷与返回状态类型。
+
+## 共享投影
+
+AV 的事件适配器读取相同的逻辑载荷。三端通过共享 `project_lighting_env`、`project_interaction_models`、`project_physics3d` 与 `project_effects3d` 计算场景。原生模块提供自身的属性标量及实例批回读。资源声明仍来自受检包，原生制品的加载同时绑定实际资源身份。

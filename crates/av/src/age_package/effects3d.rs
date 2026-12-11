@@ -1,5 +1,6 @@
 //! Typed AV-facing W2-3 parameters and commands.
 
+use ace_core::source::age_package::w2::SceneEventArg;
 use ace_core::source::age_package::{AgePackageDescription, AgeSceneElement};
 use serde::{Deserialize, Serialize};
 
@@ -56,4 +57,26 @@ pub enum EffectsCommand {
         morph_weights: Option<Vec<f32>>,
         seconds: f32,
     },
+}
+
+impl EffectsCommand {
+    pub fn event_args(
+        &self,
+    ) -> Result<Option<(&'static str, [SceneEventArg<'_>; 2])>, &'static str> {
+        let (message, id, arg) = match self {
+            Self::EmitBurst { id, count } => (
+                "EmitBurst",
+                id,
+                SceneEventArg::Int(
+                    i32::try_from(*count)
+                        .map_err(|_| "particles.event: burst count out of range")?,
+                ),
+            ),
+            Self::SetEmitterPlaying { id, playing } => {
+                ("SetEmitterPlaying", id, SceneEventArg::Bool(*playing))
+            }
+            Self::SetModelPose { .. } => return Ok(None),
+        };
+        Ok(Some((message, [SceneEventArg::Text(id), arg])))
+    }
 }

@@ -85,17 +85,9 @@ fn interaction_models(
         if row.kind != "model3d" || !matches!(&row.element, AgeSceneElement::Element3d | AgeSceneElement::DeformModel3d(_)) {
             continue;
         }
-        let reference = component.resource_refs.iter()
-            .find(|reference| reference.row == row.name && reference.attr == "model")
-            .ok_or_else(|| values.error(row, "model", "missing checked model binding"))?;
-        let AgeResourceTarget::Resource { module, name, port } = &reference.target else {
-            return Err(values.error(row, "model", "expected a declared GLB resource"));
-        };
-        let path = description.resources.iter().find(|resource| {
-            &resource.module == module && &resource.name == name && &resource.port == port
-                && resource.op == MODEL3D_GLB_SYMBOL
-        }).and_then(|resource| resource.symbol.clone())
-            .ok_or_else(|| values.error(row, "model", "expected a checked GLB path"))?;
+        let path = model3d_resource_path(description, component, &row.name)
+            .map_err(|detail| values.error(row, "model", detail))?
+            .to_owned();
         let position = if has(row, "position") { values.vector(row, "position")? } else { [0.0; 3] };
         let scale = match row.attrs.iter().find(|(attr, _)| attr == "scale") {
             Some((_, value)) if matches!(&value.kind, ace_core::source::ast::ExprKind::TupleLit(_)) =>
@@ -117,6 +109,35 @@ fn interaction_models(
         });
     }
     Ok(models)
+}
+
+fn model3d_resource_path<'a>(
+    description: &'a AgePackageDescription,
+    component: &ace_core::source::age_package::AgePackageComponent,
+    row: &str,
+) -> Result<&'a str, &'static str> {
+    let reference = component.resource_refs.iter()
+        .find(|reference| reference.row == row && reference.attr == "model")
+        .ok_or("missing checked model binding")?;
+    let AgeResourceTarget::Resource { module, name, port } = &reference.target else {
+        return Err("expected a declared GLB resource");
+    };
+    description.resources.iter().find(|resource| {
+        &resource.module == module && &resource.name == name && &resource.port == port
+            && resource.op == MODEL3D_GLB_SYMBOL
+    }).and_then(|resource| resource.symbol.as_deref())
+        .ok_or("expected a checked GLB path")
+}
+
+/// List the checked file bindings requiring deformation admission.
+pub fn project_deform_model_paths(
+    description: &AgePackageDescription,
+    component: usize,
+) -> Result<std::collections::BTreeSet<String>, &'static str> {
+    let component = description.components.get(component).ok_or("unknown deformation component")?;
+    component.scene.iter().filter(|row| matches!(&row.element, AgeSceneElement::DeformModel3d(_)))
+        .map(|row| model3d_resource_path(description, component, &row.name).map(str::to_owned))
+        .collect()
 }
 
 pub fn observe_scene_asset_rows(

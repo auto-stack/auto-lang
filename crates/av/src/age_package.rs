@@ -49,7 +49,7 @@ pub use physics3d::{
 };
 pub use transform_clips::{observe_transform_clips, project_transform_clips, ObservedTransformClip};
 mod tilemap;
-pub use scene_asset::{observe_scene_asset_rows, project_scene_asset_rows, ObservedSceneAssetRow};
+pub use scene_asset::{observe_scene_asset_rows, project_deform_model_paths, project_scene_asset_rows, ObservedSceneAssetRow};
 pub use scene_asset::{observe_interaction_models, project_interaction_models, ObservedInteractionModel3d};
 pub use opaque_pbr::{observe_opaque_pbr, project_opaque_pbr, ObservedDirectionalLight, ObservedOpaquePbr, ObservedPbrMaterial};
 pub use procedural_instancing::{

@@ -46,6 +46,7 @@ mod materials_postfx;
 mod pbr;
 pub mod physics3d;
 mod procedural;
+pub mod w2;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
 pub(crate) use pbr::{has_extended_model_pose, model_pose_value_kind, stateful_scene_value_functions};
@@ -1101,6 +1102,26 @@ fn import_symbol_map(
             map.insert(bound_name, (type_sym, true));
         }
     }
+    // Handler expressions are derived after the package binder grafts math3d.
+    // Bind calls through the same namespace when the entry uses the graft.
+    let math_module = ["std", "age_math3d"];
+    if let (Some(root), Some(math)) = (bound.units.get(entry), bound.units.get("std::age_math3d")) {
+        let local_module = format!("{own_package}::math3d");
+        let implicit = !bound.units.contains_key(&local_module)
+            && !root.declarations.contains_key("math3d")
+            && !root.imports.iter().any(|import| import.bound_name() == "math3d");
+        let aliases = root.imports.iter()
+            .filter(|import| import.path == math_module)
+            .map(|import| import.bound_name())
+            .chain(implicit.then_some("math3d"));
+        for alias in aliases {
+            for (symbol, (package, module, name)) in &bound.origins {
+                if package == "std" && module == "age_math3d" && math.exports.contains(name) {
+                    map.insert(format!("{alias}.{name}"), (symbol.clone(), false));
+                }
+            }
+        }
+    }
     // The entry module's OWN declarations are mangled too (a handler may call
     // a local helper such as `eval_expr`). Imports keep precedence.
     for (symbol, (package, module, name)) in &bound.origins {
@@ -1191,15 +1212,26 @@ fn rewrite_expr(
                 }
             }
         }
-        ExprKind::Method { recv, args, .. } => {
-            rewrite_expr(recv, map);
-            for arg in args {
+        ExprKind::Method { recv, name, args }
+        | ExprKind::MethodCall { recv, name, args, instance: None } => {
+            for arg in args.iter_mut() {
                 match arg {
                     Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
                         rewrite_expr(value, map)
                     }
                 }
             }
+            if let ExprKind::Var(owner) = &recv.kind {
+                let qualified = format!("{}.{}", owner.name, name.name);
+                if let Some((symbol, false)) = map.get(&qualified) {
+                    expr.kind = ExprKind::Call {
+                        callee: super::ast::Ident { name: symbol.clone(), span: expr.span },
+                        args: std::mem::take(args),
+                    };
+                    return;
+                }
+            }
+            rewrite_expr(recv, map);
         }
         // The AGE record profile spells the same call as `MethodCall`; a
         // placeholder receiver (`List<Record>.new()`) or a record constructor

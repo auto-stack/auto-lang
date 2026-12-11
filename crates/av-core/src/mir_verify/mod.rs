@@ -974,6 +974,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 // ——AGE 包声明资源端口（g01 的 `resources.*`）即携带；观察
                 // 车道把端口构造 lower 成 record Aggregate（无 IO/宿主授予）。
                 || (self.is_owned && matches!(c.as_str(), "age2d.resource" | "age3d.resource"))
+                // AC Wave 2 combines the checked model identity import with
+                // closures-family values from the math3d package.
+                || (self.is_closures
+                    && c == "age3d.resource"
+                    && self.module.imports.iter().any(|i| i.symbol == "age.model3d.glb.v1"))
                 // PLAN-968: scheduler-surface modules admit the console
                 // capabilities (task-handler stdout observation).
                 || (self.module.host_imports.iter().any(|h| h.symbol.starts_with("auto.console."))

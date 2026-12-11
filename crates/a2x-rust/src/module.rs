@@ -339,6 +339,23 @@ pub fn assemble_event_program_module(
     source_sha256: &str,
     input_hash: &str,
 ) -> Result<EventModuleSource, A2xReject> {
+    assemble_event_program_module_inner(program, source_sha256, input_hash, false)
+}
+
+pub fn assemble_wave2_event_program_module(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+) -> Result<EventModuleSource, A2xReject> {
+    assemble_event_program_module_inner(program, source_sha256, input_hash, true)
+}
+
+fn assemble_event_program_module_inner(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+    wave2: bool,
+) -> Result<EventModuleSource, A2xReject> {
     let view = SemanticView::from_checked_event_program(&program.checked)?;
     check_age_gfx_static_credits(&view)?;
     // Package/view-data selectors (`__age_state_<i>_<field>`) carry the list
@@ -513,7 +530,18 @@ pub fn assemble_event_program_module(
             params.extend(carriers.iter().map(|c| c.to_string()));
             payload.push(payload_name(*ty).to_string());
         }
-        if params.len() > 6 {
+        let packed = wave2
+            && !payload.is_empty()
+            && ace_core::source::age_package::w2::is_scene_event(&handler.msg);
+        if packed
+            && !ace_core::source::age_package::w2::matches_event_payload(&handler.msg, &payload)
+        {
+            return Err(reject(
+                "a2r.w2.payload",
+                format!("incompatible Wave 2 event payload for `{}`", handler.msg),
+            ));
+        }
+        if params.len() > 6 && !packed {
             return Err(reject(
                 "a2r.module.payload",
                 format!(
@@ -525,12 +553,20 @@ pub fn assemble_event_program_module(
         }
         entries.push(ModuleEntry {
             ordinal: next_ordinal,
-            symbol: format!("a2r.call.{next_ordinal}.v1"),
+            symbol: if packed {
+                format!("a2r.w2.call.{next_ordinal}.v1")
+            } else {
+                format!("a2r.call.{next_ordinal}.v1")
+            },
             def_id: handler.def_id.clone(),
             kind: ModuleEntryKind::Handler,
             msg: Some(handler.msg.clone()),
             payload,
-            params,
+            params: if packed {
+                vec!["i64".into(), "i32".into()]
+            } else {
+                params
+            },
             param_tys,
             result: vec!["i32".to_string()],
             thunk: None,
@@ -567,9 +603,11 @@ pub fn assemble_event_program_module(
     // Generated frames carry init/seed temporaries the source never reads
     // back; silence the producer's own lints so the explicit build lane is
     // warning-clean (the product code itself is unaffected).
-    lib.push_str("#![allow(unused_variables, unused_mut, dead_code)]
+    lib.push_str(
+        "#![allow(unused_variables, unused_mut, dead_code)]
 
-");
+",
+    );
     if lowered.coll {
         // The language channel's runtime carries the dynamic/object surface
         // the package view-data records use, on top of the collections one.
@@ -1045,6 +1083,38 @@ fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
             )
         )
     };
+    if entry.symbol.starts_with("a2r.w2.call.") {
+        let carriers: Vec<_> = entry
+            .param_tys
+            .iter()
+            .flat_map(|ty| param_carriers(*ty).into_iter().flatten())
+            .collect();
+        let inputs = carriers
+            .iter()
+            .enumerate()
+            .map(|(index, carrier)| format!("args[{index}] as {carrier}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return format!(
+            "fn a2r_call_{ordinal}({params}) -> i32 {{
+{binding_text}    match {name}({args}) {{ Ok(_) => 0, Err(_) => -1 }}
+}}
+
+#[export_name = \"{symbol}\"]
+pub unsafe extern \"C\" fn a2r_w2_call_{ordinal}(words: *const i64, count: i32) -> i32 {{
+    if words.is_null() || count != {count} {{ return -1108; }}
+    let args = unsafe {{ std::slice::from_raw_parts(words, {count}) }};
+    a2r_call_{ordinal}({inputs})
+}}
+
+",
+            ordinal = entry.ordinal,
+            params = params.join(", "),
+            args = args.join(", "),
+            symbol = entry.symbol,
+            count = carriers.len(),
+        );
+    }
     format!(
         "#[export_name = \"{}\"]
 pub extern \"C\" fn a2r_call_{}({}) -> i32 {{
@@ -1071,7 +1141,10 @@ fn reject_unresolved_free_helpers(body: &str) -> Result<(), A2xReject> {
         let names: Vec<String> = unresolved.into_iter().collect();
         return Err(reject(
             "a2r.module.unresolved-free",
-            format!("unresolved free helper(s) in A2R module: {}", names.join(", ")),
+            format!(
+                "unresolved free helper(s) in A2R module: {}",
+                names.join(", ")
+            ),
         ));
     }
     Ok(())

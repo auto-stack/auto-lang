@@ -54,8 +54,8 @@ pub use lower::{
 pub use lower_coll::{lower_collections_program, lower_language_program, rust_ty_str};
 pub use module::{
     assemble_event_program_module, assemble_event_program_module_with_exports,
-    assemble_event_program_module_with_hook, EventModuleSource, ModuleCamera, ModuleCell,
-    ModuleEntry, ModuleEntryKind, A2R_MODULE_ABI,
+    assemble_event_program_module_with_hook, assemble_wave2_event_program_module,
+    EventModuleSource, ModuleCamera, ModuleCell, ModuleEntry, ModuleEntryKind, A2R_MODULE_ABI,
 };
 pub use print::print_program;
 pub use provider::{RustTargetProvider, RUST_PRINT_VERSION};

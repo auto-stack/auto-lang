@@ -196,6 +196,14 @@ pub fn candidate_entry_symbol(ordinal: u32) -> String {
     format!("acmod.candidate.{ordinal}.v1")
 }
 
+pub fn wave2_call_symbol(ordinal: u32) -> String {
+    format!("acmod.w2.call.{ordinal}.v1")
+}
+
+pub fn wave2_candidate_symbol(ordinal: u32) -> String {
+    format!("acmod.w2.candidate.{ordinal}.v1")
+}
+
 pub fn scene_read_symbol(ordinal: usize) -> String {
     format!("acmod.scene.{ordinal}.v1")
 }
@@ -2477,11 +2485,32 @@ fn emit_entry_wrapper(
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
     let target_sig = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    let packed_scene = wrapper.starts_with("acmod.w2.");
+    if packed_scene
+        && (is_init
+            || scalar_copy_out
+            || target_sig.params.len() <= 1
+            || target_sig
+                .params
+                .iter()
+                .any(|p| !matches!(p.value_type, types::I32 | types::I64)))
+    {
+        return Err(MnError::Unsupported(
+            "acmod.w2.frame",
+            format!("invalid scene event carrier frame for {target}"),
+        ));
+    }
     if scalar_copy_out
         && (target_sig.params.first().map(|p| p.value_type) != Some(types::I64)
             || target_sig.params.len() > 4
-            || target_sig.params[1..].iter().any(|p| p.value_type != types::I32)
-            || !target_sig.returns.iter().map(|p| p.value_type).eq([types::I32, types::I32]))
+            || target_sig.params[1..]
+                .iter()
+                .any(|p| p.value_type != types::I32)
+            || !target_sig
+                .returns
+                .iter()
+                .map(|p| p.value_type)
+                .eq([types::I32, types::I32]))
     {
         return Err(MnError::Unsupported(
             "acmod.scene.frame",
@@ -2495,7 +2524,7 @@ fn emit_entry_wrapper(
     };
     let mut wrapper_sig = Signature {
         call_conv: conv(),
-        params: if record_param.is_some() {
+        params: if record_param.is_some() || packed_scene {
             vec![
                 AbiParam::new(types::I64),
                 AbiParam::new(types::I64),
@@ -2664,7 +2693,7 @@ fn emit_entry_wrapper(
         |fb| {
             let args = entry_params(&fb);
             let state = args[0];
-            let body_arg_len = if record_param.is_some() {
+            let body_arg_len = if record_param.is_some() || packed_scene {
                 3
             } else {
                 target_sig.params.len()
@@ -2733,6 +2762,20 @@ fn emit_entry_wrapper(
                 () => {
                     storage.map(|(_, _, rollback)| rollback)
                 };
+            }
+            if packed_scene {
+                let data = body_args[1];
+                let count = body_args[2];
+                let null = fb.ins().icmp_imm(IntCC::Equal, data, 0);
+                let wrong =
+                    fb.ins()
+                        .icmp_imm(IntCC::NotEqual, count, (target_sig.params.len() - 1) as i64);
+                let invalid = fb.ins().bor(null, wrong);
+                let status = fb.ins().iconst(types::I32, i64::from(ST_FRAME_WORD));
+                let ready = fb.create_block();
+                fb.ins()
+                    .brif(invalid, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
             }
             let validator = if host.candidate {
                 let context = args[body_args.len()];
@@ -3235,6 +3278,22 @@ fn emit_entry_wrapper(
                 // result is a text pair carries no status word.
                 let call = if let Some((rec_addr, _, _, _)) = decoded_rec {
                     fb.ins().call(body, &[state, rec_addr])
+                } else if packed_scene {
+                    let mut unpacked = vec![state];
+                    for (index, param) in target_sig.params.iter().skip(1).enumerate() {
+                        let word = fb.ins().load(
+                            types::I64,
+                            MemFlags::new(),
+                            body_args[1],
+                            (index * 8) as i32,
+                        );
+                        unpacked.push(if param.value_type == types::I32 {
+                            fb.ins().ireduce(types::I32, word)
+                        } else {
+                            word
+                        });
+                    }
+                    fb.ins().call(body, &unpacked)
                 } else {
                     fb.ins().call(body, body_args)
                 };
