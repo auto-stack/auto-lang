@@ -453,8 +453,29 @@ fn p981_age_package_grammar_id_is_frozen() {
         //（上文 5c 注记"其余 profile 逐字节不变"据此更正）。
         // PLAN-156 adds AGE assignment terminators and a package-only view call
         // arm. This identity also includes the PLAN-1299 .wait rules.
-        "63a09123124e192faf0ebdd239c05fe1f40cec7f2176d99da10893d0503bfe96"
+        // PLAN-1328: comma-separated record field declarations enter the AGE
+        // package profile. The previous identity began with 63a09123.
+        "07ee56a64c188302f3e62cc074143f187d62c68fbbf6af8c1b8cd270290229bf"
     );
+
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::packages::{PACKAGES_CAPABILITY, project_age_package_unit};
+
+    let source = "pub type Row {\n    label: str,\n    x: int,\n}\n";
+    let capabilities = [PACKAGES_CAPABILITY.to_owned()];
+    let parse = |source| {
+        project_age_package_unit(
+            source,
+            "app",
+            &[],
+            &capabilities,
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+    };
+    parse(source).expect("AGE package accepts comma-separated record fields");
+    let malformed = source.replace("label: str,", "label: str,,");
+    let diagnostics = parse(&malformed).expect_err("AGE package rejects the extra comma");
+    assert!(diagnostics.iter().any(|d| d.code == "source.syntax"));
 }
 
 /// age-component 的冻结值单独受检：`p981_grammar_ids_match_the_recorded_frozen_values`

@@ -654,8 +654,13 @@ fn a2r_dyn_share_list_push_object_ctor_and_display() {
         .split_once("fn fn___age_ev_on_Run(")
         .expect("Run handler");
     let (handler, _) = handler.split_once("\n}").expect("end of Run handler");
-    assert!(handler.contains("match a2x_str_display_dyn(&e"));
-    assert!(handler.contains("match a2x_str_display_i32("));
+    for call in ["a2x_str_display_dyn(&e", "a2x_str_display_i32("] {
+        let display = handler
+            .lines()
+            .find(|line| line.contains(call))
+            .expect("display helper call");
+        assert!(display.trim_end().ends_with(")?;"), "{display}");
+    }
     assert!(handler.contains("a2x_dyn_share("));
     assert!(handler.contains("a2x_dyn_clone("));
 }
