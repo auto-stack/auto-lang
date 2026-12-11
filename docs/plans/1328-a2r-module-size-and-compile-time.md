@@ -5,7 +5,7 @@ feature_name: a2r-module-size-and-compile-time
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-12
-plan_revision: 1
+plan_revision: 2
 depends_on:
   - archive/1327-a2r-codegen-record-pack-and-av-backend-builtins
 
@@ -15,7 +15,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [a2x-rust]
-current_step: 0
+current_step: 1
 total_steps: 3
 ---
 
@@ -27,12 +27,14 @@ total_steps: 3
 
 ## 1. 目标
 
-把 `crates/a2x-rust` 发射的错误清理代码从「每语句 `O(N_locals)` 内联清理」收敛为「作用域 RAII Drop guard / 共享清理路径 `O(1)` 调度」，在不改变确定性清理语义与 `COLL_TRAPS_FROZEN` 契约的前提下大幅缩减 `.a2rmod.rs` 源码体积并使 `028-launcher` 在 `120s` 内冷编译出窗，推通 28/28 全矩阵。
+2026-12-12 r2。按用户授权，优先解决 Launcher、File Manager、Todo、Notes 的冷启动超时。冻结 PLAN-096 交付的 28 个 app pin 与原审计设置，以累计确认 16/28 为对照。整体适配目标为 28/28。
+
+收敛 `crates/a2x-rust` 的事件模块错误返回路径，保留确定性释放、故障原子性与 `COLL_TRAPS_FROZEN` 契约。Launcher 保留 120 秒首帧目标。四个优先应用均使用历史 240 秒冷启动上限验证。
 
 ## 2. 架构方案
 
-- 保持每个局部的生存期/move-kill 语义与错误返回路径等价，仅将 `lower_coll.rs` / `print.rs` 中在每处 `?` / `match ... Err(e) => { ... }` 重复展开的几十行 `a2x_*_free(&mut l_k)` 替换为轻量结构化 guard 或集中退出清理块（仅跳过 `moved_locals` 与 `borrow_list_locals`）。
-- 对单函数内的清理语句体积设置统计对比（前 vs 后字节数、编译时间与峰值内存）。
+- 标准库事件模块的传播错误返回使用 Rust 作用域析构。拥有的字符串、列表及组合值由实际所有者释放。显式释放、成功路径、可捕获异常及冻结集合文件集仍按验证器计划生成。未知清理 helper 继续具名拒绝。
+- 分别测量合并后端、前端 Rust 发射、原生编译和首帧，覆盖编译器输出、应用冷启动和全量对照。
 
 ## 3. 需求分析与背景调查
 
@@ -45,27 +47,27 @@ total_steps: 3
 
 ## 4. 详细设计
 
-- **T-01（诊断与方案定型）**：抽样分析 `028-launcher` 与 `os-config` 的 `.a2rmod.rs` 行数/字节占比，确定 `err_frees` 的零重复收敛形式（如基于状态标记位或按块栈注册的 `ScopeDrop` / 清理函数调度，保证所有既有 `plan1192_hidden_record_free` 等内存释放契约保持一致）。
-- **T-02（`lower_coll.rs` & `print.rs` 实现）**：落地收敛实现并完整运行 `cargo test --offline -p ace-a2x-rust`（包含 `#[ignore]` 的 `rustc` 内存释放车道核验，如 `plan1192_hidden_record_free`）。
-- **T-03（大应用体积与冷编译复测）**：重建并盖章 `auto-os/.auto/ace-candidate/`，使用冷缓存复测 `028-launcher`、`025-sys-monitor`、`013-todo`、`os-config` 的 `.a2rmod.rs` 字节数与编译时长，验证 `028-launcher` 通过 A2R 首帧审计且 4 项基线无回归。
+- **T-01（诊断与方案定型）**。区分四个优先样本的生成体量、Rust 编译与后端构建耗时。验证传播错误收敛方案可以编译四份原始模块。
+- **T-02（标准库事件模块降阶）**。接入正常事件模块生成入口，执行 `ace-a2x` 固定组及 `plan1192_hidden_record_free` 显式构建验证。故障注入覆盖转移后的拥有字段与后续失败的传播返回。
+- **T-03（候选与全量复测）**。重建并盖章冻结候选，先验证四项，再用 PLAN-096 交付 pin 全量冷跑 28 个应用。Sys Monitor 和设置作为大模块对照。
 
 ## 5. 测试设计
 
-- `cargo test --offline -p ace-a2x-rust`（全量常规测试 + `plan1192_hidden_record_free` `--ignored` 内存释放验证）。
-- 冷缓存对照基准：记录 `028-launcher`、`025-sys-monitor`、`013-todo`、`os-config` 优化前后 `.a2rmod.rs` 字节数及 `auto-ui-tool --internal-vm-exec-ace` 冷启动时间。
-- 运行 `python D:/autostack/auto-os/scripts/tests/test_v_neg_and_ba01.py`（5/5）与完整 28 应用 A2R 审计。
+- `cargo t ace-a2x`，以及 `plan1192_hidden_record_free` 的显式 Rust 编译与释放验证。
+- 记录四个优先应用的 Rust 字节数、后端构建、前端发射、编译和首帧时间。使用 `a2r`、merged、单实例、2 秒观察、240 秒启动上限和相同 mpv。
+- 运行 AutoOS `scripts/tests/test_v_neg_and_ba01.py` 和完整 28 应用 A2R 审计。
 
 ## 6. 验收标准
 
-- **AC-01**：`ace-a2x-rust` 全部测试（含 `plan1192_hidden_record_free` 等释放验证）通过，无悬垂/泄漏/重复释放回归。
-- **AC-02**：`028-launcher` 等 4 个大应用的 `.a2rmod.rs` 体积实现数量级下降，冷编译时间显著收敛（`028-launcher` 在 120s 阈值内完成编译并渲染首帧）。
-- **AC-03**：配合 [PLAN-1327](archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 与 [AutoOS PLAN-096](../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md) 推送 28 应用 A2R 审计达 **28/28** 目标，并纳入 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) 双轨交付候选。
+- **AC-01**。`ace-a2x` 固定组及 `plan1192_hidden_record_free` 释放验证通过，Rust 事件模块传播错误不出现悬垂、泄漏或重复释放。
+- **AC-02**。Launcher 和 File Manager 的生成 Rust 体积显著下降。Launcher 在 120 秒内出首帧。File Manager、Todo、Notes 在历史 240 秒冷启动预算内出首帧。
+- **AC-03**。使用 [AutoOS PLAN-096](../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md) 交付的 28 个 app pin 完成原配置全量复跑，候选及输入回读通过。基线确认的 16 项保持通过，保留原始全量结果及同配置补跑，逐个核对新增首帧。
 
 ## 7. 执行步骤
 
-- [ ] **T-01** 分析 `028-launcher` / `os-config` `.a2rmod.rs` 体积热点并定型零重复清理方案（保持 `COLL_TRAPS_FROZEN` 与释放顺序）。
-- [ ] **T-02** 在 `crates/a2x-rust` 实现清理代码收敛并通过 `ace-a2x-rust`（含 `plan1192_hidden_record_free`）全套校验。
-- [ ] **T-03** 重建并盖章候选，复测 4 个大应用体积/冷编译时长与 28 应用 A2R 审计（`028-launcher` 过关），复审后归档。
+- [x] **T-01** 确认热点并完成四份原始 Rust 诊断副本的独立编译。
+- [ ] **T-02** 实现标准库事件模块传播错误收敛并完成释放和固定组校验。
+- [ ] **T-03** 盖章候选，四项定向测试通过后全量复跑 28 个交付 pin。
 
 ## 8. 复审记录
 
@@ -98,3 +100,5 @@ total_steps: 3
 | Notes | 16,478,814 | 240.197 秒 | 启动预算耗尽，已构建合并后端 |
 
 2026-12-12 · stage: work | status: executing | owner: 排查 AutoOS Rust 适配问题。开工前核对活动聊天、分支和工作树，未发现其他实施者。优先实测 Launcher、File Manager、Todo 和 Notes；全量回归以 PLAN-096 交付 pin、单 app 240 秒、2 秒首帧窗口和累计确认 16/28 为固定对照。
+
+2026-12-12 · T-01。四份原始模块的诊断副本收敛错误清理后，单独 rustc 均退出 0。Launcher 63,453,247 → 6,380,518 字节，58.001 秒。File Manager 79,793,912 → 8,648,240 字节，34.179 秒，旧 `E0382` 未复现。Todo 15,464,981 → 7,048,499 字节，19.571 秒。Notes 16,478,814 → 10,860,297 字节，50.627 秒。首次诊断副本因样本文本替换的嵌套 match 匹配错误被 rustc 拒绝，原始日志保留。实施树为 `codex/plan-1328-dev`，基面 `f533179c33`。编译对照从 PLAN-096 工具生产者 `cd46a78e9c` 应用同一补丁。此阶段尚未验证应用首帧。
