@@ -110,6 +110,29 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 
 `stage: merge | r2 | outcome: gate queued`。共同候选本轮已准备到 `c8b4eb447f`，按仓库规则等待同机其他构建和测试离开后运行 8 个固定组、7 个调用的 Windows 合入门。已验证的候选与复审的 `crates/`、`grammars/` 树逐字节一致。队列日志 `D:/autostack/plan-artifacts/plan-1330/merge-gate-queue.log`。合入、归档和清理尚待门禁结果。
 
+`stage: merge | r2 | outcome: blocked`。2026-12-11 在 `9f6d6f2c5f`（基面 `675c581a8b`）完成首轮 Windows 固定组合门 `cargo t ace-syntax ace-source ace-facade auto-host-runtime ace-host ace-console ace-av ace-stdlib`。显式准备 1096.893 s，运行命令整段 2052.323 s，清理时间未单列。回执 `D:/autostack/plan-artifacts/plan-1330/merge-results/results.json`，SHA-256 `77562588f55a43f5c86b8ecdc600380ce75d7202f2efb85d4260c5b15445420c`，`gate_passed=false`。
+
+| 调用 | 通过 | 失败 | 无终态 | 条件排除 | 发现 s | 执行 s | 退出码 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ace-syntax` | 175 | 0 | 0 | 0 | 2.369 | 5.883 | 0 |
+| `ace-source` | 1359 | 3 | 0 | 1 | 2.524 | 20.708 | 100 |
+| `ace-facade` | 233 | 0 | 0 | 5 | 35.796 | 98.555 | 0 |
+| `auto-host-runtime` | 143 | 0 | 0 | 0 | 1.558 | 3.280 | 0 |
+| `ace-host ace-console` | 86 | 59 | 0 | 0 | 1.251 | 63.276 | 100 |
+| `ace-av` | 2049 | 52 | 382 | 1 | 8.199 | 1800.084 | 124 |
+| `ace-stdlib` | 2 | 0 | 0 | 0 | 2.061 | 6.006 | 0 |
+
+- `ace-source` 的 `p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_w4g_age_package_helper_to_int_returns_i32`、`p981_scenario_entry_accepts_hook_handlers` 与 PLAN-175 / PLAN-1327 的基线首诊断相同，PLAN-177 在另一个工作树复现相同三项失败，归 AGE 源码组处理。 [PLAN-1327 复审](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md)
+- `ace-host ace-console` 多个失败命中宿主测试的过时路径。基面与当前主线的 `tests/conformance/build.rs` 同为 blob `1494b957aa6011f4fdc93a552919fe8518b4dcbc`，用 `.ancestors().nth(4)` 求仓根。迁移后该表达式在专用工作树取到工作树组外目录，并拼接已迁移的 `crates/auto-lang-core` 与固定 `target/debug` 工具路径。由宿主测试基础设施处理。另有 `av_source_inventory_denominators_replayable` 的清单身份断言失败。
+- `ace-av` 到达 1800 s 进程截止，382 项无终态。52 个失败中，一个是 PLAN-1331 漏迁 `tag` 夹具，已修复并复验。PLAN-177 独立 AV 回执中，46 个同名用例也失败，此次门禁因预算失败的另外 5 个用例在 PLAN-177 通过。PLAN-177 的 AV 进程同样到达截止，2069 通过、47 失败、374 无终态。其回执 SHA-256 为 `23afe37338c6e2c41252c0ec1bba25c40476f48ed26e7daedc606bc580194d9f`。两次 AV 门禁分别保留实测结果。 [PLAN-1331](1331-ace-tag-copy-identifiers.md)
+- 用户确认继续执行常规门禁，范围外问题单独处理。两仓的待交付提交及验证材料保留。固定组合门在更新后的冻结候选取得完整通过后，继续合入、归档和清理。
+
+共同候选已更新至 `78c9e929b6`（基面 `5eaec5cd1e`），归入六处测试夹具修复 `18c3e5776a` 的等价提交。`git range-diff` 核对原五个补丁等价，规范增量沿用复审版本。AutoMan 仍为 `810dc77`，依赖检出保持原冻结身份。待 AGE 源码组、宿主测试路径和 AV 门禁取得可用基线后，以当期基面重跑固定组合。消费者范围补入 `ace-native` 和 `ace-a2x`。
+
+更新候选后的 AutoMan `cargo nextest run --locked --offline -j 2 -p auto --features ace-candidate --test plan1330_project_script_cli --no-fail-fast` 通过 3/3，未选 0。构建 276 s，执行 3.467 s，命令全段 304.718 s。跨模块 JSON 与独立 stderr 2.552 s，sys 的 stdin/argv 1.466 s，缺模块诊断归位 0.909 s。清理及发现未单独计时，无新增用例。
+
+用同一二进制（SHA-256 `9b1d7e6a24cb389244e9d2a92c2f23620c9de366a3f9fc78d3c7d7d384a87028`）和 AutoDown `6cdc263` 的 `host/publish.mjs --source samples/research.ad --template academic --auto-engine ace --skip-pdf` 再跑实际宿主。原模板退出 1（2.449 s），首诊断为 `office_book` 的导入顺序。仅调整公开性和导入顺序的副本退出 1（3.957 s），首诊断仍是 `academic.at:63` 的 `source.view-escape`，两次 stdout 均 0 字节。宿主从样本生成输入并经真实环境变量传入。日志 `D:/autostack/plan-artifacts/plan-1330/merge-rebased-*.log`。
+
 ## 10. 待澄清事项
 
 - 已分别验证普通生产入口和 AutoPub 方言探针。A5 仍按批准的只读规则执行。真实模板在 `academic.at:63` 受阻，是否扩大语义留待后续语言裁定。

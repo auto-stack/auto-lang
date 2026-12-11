@@ -102,6 +102,10 @@ worktree `C:/Users/zhaop/.codex/worktrees/lang-1331/auto-lang`。实施后将证
 
 `stage: merge | r2 | outcome: gate queued`。共同候选本轮已准备到 `c8b4eb447f`，按仓库规则等待同机其他构建和测试离开后运行 8 个固定组、7 个调用的 Windows 合入门。已验证的候选与复审的 `crates/`、`grammars/` 树逐字节一致。队列日志 `D:/autostack/plan-artifacts/plan-1330/merge-gate-queue.log`。合入、归档和清理尚待门禁结果。
 
+`stage: merge | r2 | outcome: needs_fix`。`9f6d6f2c5f` 的固定组合门中，`ace-av::conformance$aggregates_t01_probe::tag_union_and_take_execute` 命中 `source.legacy-tag-declaration`。该用例的枚举声明迁移遗漏。进一步扫描可执行 `.at`、`.ad` 与 Rust 内嵌源码，查到同类 AV 普通入口探针、Native 聚合 conformance、Python parity 与其两份镜像源。六处按批准的语法迁移，保留断言与预期输出，旧声明诊断负控保留原输入。范围外门禁失败和无终态记录见 [PLAN-1330 §9](1330-ace-multimodule-script-host.md#9-复审记录)。
+
+`stage: review | r2 | review_scope: final | outcome: pass | next: merge`。修复 `18c3e5776a`，同一夹具内容已纳入共同候选 `78c9e929b6`。本轮复审 8 个既有定向用例通过，并核 AV 普通入口观测返回 42。已验证的修复与原 r2 的语言、诊断及规范增量一致。合入前以更新后的候选复跑固定门，纳入迁移触及的 `ace-native`、`ace-a2x` 消费者组。 [定向复审记录](../reviews/1331-ace-tag-copy-identifiers-review.md#固定门发现后的定向复审)
+
 ## 10. 待澄清事项
 
 用户已裁定退役 `tag Name { … }` 并给出 `enum` 迁移提示，`tag` 与 `copy` 均解除保留。
