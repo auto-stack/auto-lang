@@ -201,3 +201,5 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 2026-12-11 · `stage: work | plan_revision: 2 | outcome: pass`。修复本计划引入的 AC-03 后端接收者误改写。AutoUI 候选 `b1841091d24e216498286a0d5ad3e0c2d9b9e2d8` 让 HTTP 和文件兼容操作经普通包模块绑定，保留已有模块、导入别名与局部接收者。三个原失败用例恢复基线结果，旧式 HTTP／JSON／文件／环境对照通过。`stage: review | outcome: blocked`，复核本次修复通过，AC-01 完整固定组门禁仍失败。[回归修复复核](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#后端接收者回归修复复核)
 
 2026-12-11 · `stage: new | plan_revision: 3 | outcome: pass | next: work`。用户授权 Phase 4 和 AC-01 修订，复跑及复审通过后合并。原四组、27 项失败、AutoUI `b1841091` 的接收者修复与 28 应用历史证据保留。继续使用两仓原权威工作树，同步当期主线并重新取证。
+
+2026-12-11 · `stage: work | plan_revision: 3 | status: executing`。第一轮定向复验共 166 项，163 通过、3 失败，原 20 项功能失败关闭证据为 17 项。两项宽标量集合均通过六后端验证。余下三项 AGE 图形失败已补齐无宿主执行的聚合 lowering 和资源构造器准入，等待复验。新候选 `c437771c8a` 以合入 PLAN-1334 的主线 `e2662b4fe3` 为基线。对照检出 `25fb4dbd68` 在该主线上仅叠加同一 nextest 调度配置。七个原计时用例独占测试线程池，输入、断言和预算沿用原测试。保留第一轮收据和原始 27 项失败，AC-01、AC-05 和合并门禁待完整复跑。[定向复验收据](../../../plan-artifacts/plan-1327/phase4-targeted-r3a.md)
