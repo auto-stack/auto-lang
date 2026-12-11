@@ -135,7 +135,7 @@ AC-04 由独立上下文 final_review 核定。冻结候选 AutoLang a6ec7b0947�
 
 三项失败分别是 `plan116_bool_property::p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_wave4g::plan1216_w4g_age_package_helper_to_int_returns_i32` 和 `plan981_g2_hooks::p981_scenario_entry_accepts_hook_handlers`。[PLAN-1334 的干净 AutoLang 主线核验](archive/1334-ace-diagnostics-str-accum-list-view.md#复审记录)记录了同样三项失败。本次与 AutoUI PLAN-178 的 `ace-source` 原始标准输出逐项比对，归一化进程 ID 后一致。原始收据 `review/merge-gate/run/results.json` 的 SHA-256 为 `b1610945d0eee52abf6e3ec45136316e5d5be7203106abb7e5e2b17a7a8c5a4a`，比对记录 `review/ace-source-baseline-comparison.log` 的 SHA-256 为 `fb670e645e0443816ffe344b2d110b52ec01496d01f05043a8bec12ebea91087`，均保留在 Plan 本地材料目录。
 
-用户决定等基线修复后合入。PLAN-1327 的在途候选已有这三项的定向通过收据，待兼容修复落到 AutoLang 主线。恢复 T-05 时先核验主线修复及依赖，移基后复核受影响的实现和证据，再按用户要求串行运行完整五组。各组通过后合入、归档并按 guard 清理。当前 AutoLang 和 AutoWeb 的候选工作树、分支及本地证据仍在，AutoDown 未登记本 Plan 的独立工作树。
+用户决定等基线修复后合入。PLAN-1327 移基候选 `2a79b6a209` 的 `ace-source` 全组执行通过，三项原失败均为 `ok`。其 `ace-av` 达到 1800 秒组时限，64 项尚无终态，修复仍未进入 AutoLang 主线。恢复 T-05 时先核验主线修复及依赖，移基后复核受影响的实现和证据，再按用户要求串行运行完整五组。各组通过后合入、归档并按 guard 清理。当前 AutoLang 和 AutoWeb 的候选工作树、分支及本地证据仍在，AutoDown 未登记本 Plan 的独立工作树。
 
 ## 10. 待澄清事项
 
