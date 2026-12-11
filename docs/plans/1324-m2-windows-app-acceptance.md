@@ -325,3 +325,5 @@ T-03 标签回滚原样对照通过。已核验原 guest 的 DLL 收据后直接
 T-03 正式安装的当前 AutoEdit `16fed8d` 标签复验通过。`auto run -r rs`（merged，首帧 31.750 秒、切换段 9.964 秒、总计 74.847 秒）与 `auto run -r rs --no-merge`（split，首帧 26.104 秒、切换段 4.156 秒、总计 44.238 秒）使用 SHA-256 `01bede335e3c2cf91e68faeda4a8add45583472f25f51c319f9aa44a6064ffb6` 的候选安装和当前源码实际生成的同一 Rust guest。均从文件树打开两个文档，回读索引 2→3→2、真实文档标题和原缓冲区身份，三次 `TabActivate` 成功，无错误，应用正常退出。聚合核验见 `auto-edit/a2r-tab-fix-verified.json`。当前源码冷构建收据保留，首次读回因原 20 秒窗口到期，正式候选复验以已核验的同源模块重放。
 
 同一提交组运行 `checked_http_root_action_keeps_captured_arguments_in_the_rendering_session` 单项回归，通过，测试体 0.420 秒。覆盖当前视图计算出的参数、常量参数、无参数 HTTP 动作及过期/未知目标。独立本机 HTTP 对照用新版实际工具收到 `/api/number` 的 200，并从 Rust 动作读回 `count=42`，随后由受检视图追加并切换到新行，`selected="added"`。早期自定义 `auto:back:` 端点探针的 `Fetch` 未通过，未计入该对照和产品验收。本轮未执行 013 A→B→恢复 A、AutoEdit A2R 的保存/重开与权限矩阵。
+
+2026-12-11 · AutoOS PLAN-096 r1 交接组合 `61f24aa3476745c502f498bfd8a43c9448aded0c`、Windows 安装候选 `1327-f` 与双轨抽验。正式验收以清单身份和各格业务结果为准。见 [096 Windows 候选交接](D:/autostack/plan-artifacts/plan-096/096-windows-release-handoff.md)。
