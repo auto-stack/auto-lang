@@ -8,7 +8,7 @@ updated_at: 2026-12-11
 plan_revision: 1
 current_step: 3
 total_steps: 4
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-lang/trans/design/http-client-lowering.md, docs/specs/a2r-std/design/http-client-runtime.md]
 new_spec_components: []
 touched_goals: []
 ---
@@ -41,7 +41,10 @@ Linux 最小复现的 HTTP 端点调用同步伴生函数。生成的函数真�
 
 ### 规范增量
 
-SD-01 同步 Bearer facade 在受检 Rust 后端的异步宿主中仍按既有同步 ABI 执行。AC-01 至 AC-03 核验。严格装配规则延续。
+SD-01 更新 [发射契约的上下文判定](../../specs/auto-lang/trans/design/http-client-lowering.md#async-上下文判定in_async_ctx)
+与 [运行时的调用与兼容矩阵](../../specs/a2r-std/design/http-client-runtime.md#调用与兼容矩阵)。
+原条目将同步 helper 的受检宿主调用统一描述为嵌套 panic。新条目按 AC-01 至 AC-03
+记录同步 Bearer facade 的执行边界、状态写回及通用内核保护。严格装配规则延续。
 
 ## 6. 测试设计
 

@@ -14,9 +14,12 @@
 
 以下位置发射为 async 上下文：返回 `~T`/`Future` 的 fn、含 `.wait` 的
 main（`is_main_with_await`）、generator body（async_stream）、`.go`
-spawn 块。其余为同步上下文——HTTP 调用走内核同步桥接面。同步声明的
-helper 被 async 路径调用属**不支持组合**：运行期由内核同步桥接的 tokio
-嵌套检测响亮 panic（不做静默阻塞兜底、不做全语言隐式 async 传染）。
+spawn 块。其余为同步发射上下文，HTTP 调用沿所选 facade 的同步入口。直接在
+Tokio 执行上下文调用通用 `execute_blocking` 会触发嵌套运行时 panic。
+
+PLAN-1332 的同步 Bearer facade 支持从受检 Rust Web 后端调用同步伴生函数。
+生成调用保留已有同步签名，并在获取结果后按原顺序更新 `last_status`。
+[运行时执行边界](../../../a2r-std/design/http-client-runtime.md#调用与兼容矩阵)
 
 ## 分派规则（冻结）
 

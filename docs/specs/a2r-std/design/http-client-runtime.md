@@ -5,8 +5,8 @@
 ## 执行模型
 
 两条 Rust HTTP facade——独立 [`a2r_std::http`](../../a2r-std/project.md)
-（a2r 转译产物的历史面）与 `auto_lang::a2r_std::http`（生成服务限定名
-消费面，api_gen 发射 `auto_lang::a2r_std` 路径）——的**全部网络执行**经
+（a2r 转译产物的独立面）与生成服务消费的 `auto_host_runtime::a2r_std::http`
+（历史产物使用 `auto_lang::a2r_std::http`）——的**全部网络执行**经
 单一共享内核 `a2r_std::http::client`：reqwest async + 固定 multi-thread
 runtime（`OnceLock` 单例，默认 2 worker，`AUTO_A2R_HTTP_WORKERS` 覆盖）
 + 复用连接 Client。任何 facade 不得再持有 reqwest blocking client、
@@ -40,9 +40,12 @@ close()/Drop → finalize(Cancelled) + abort 生产者（幂等、不复活）
 - 同步上下文走 `*_blocking`/同步桥接；async 上下文（`~T`/Future 返回 fn、
   含 `.wait` 的 main、generator body、`.go` 块）由 a2r 发射器选择
   `*_async().await` 面（见 [http-client-lowering](../../auto-lang/trans/design/http-client-lowering.md)）。
-- **同步桥接是响亮边界**：async 上下文内调用 `*_blocking`/同步流 next 被
-  tokio 嵌套执行检测 panic（不做静默阻塞兜底、不给源位置诊断——转译期
-  已按上下文选 async 面，panic 仅在绕过转译手写时可达）。
+- 直接在 Tokio 执行上下文调用通用 `execute_blocking` 或同步流 `next` 会触发
+  嵌套运行时 panic。
+- 同步 Bearer facade 支持受检 Rust Web 后端内的同步伴生函数调用（PLAN-1332）。
+  多线程 Tokio 由 `block_in_place` 交接异步调度，单线程 Tokio 等待共享 HTTP
+  内核返回结果。同步调用返回原有状态与正文。原有调用方按各 facade 的约定记录
+  `last_status`，传输失败的状态为 0。
 - `last_status` 线程局部仅作**同步兼容信息**；异步消费使用调用方 own 的
   返回值（owned metadata 归属本请求，不靠 TLS 关联并发请求）。
 - headers 适配：Auto 表面 JSON 对象（`parse_json_headers`）与历史行格式
