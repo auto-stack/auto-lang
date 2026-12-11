@@ -840,9 +840,18 @@ impl ViewBody<'_> {
             ]);
             return Ok(());
         }
+        // Bind arguments evaluated against the rendered model to its session.
+        // Literal and host-supplied arguments do not capture view state.
+        let captures_view = args.iter().any(|arg| {
+            matches!(arg, Arg::Pos(value) if !matches!(value.kind,
+                ExprKind::IntLit(_) | ExprKind::TypedLit { .. } | ExprKind::BoolLit(_)
+                | ExprKind::StrLit(_) | ExprKind::CharLit(_))
+                && !is_input_text_argument(value)
+                && !is_positional_event_arg(element_tag, &entry.key, value))
+        });
         self.emit(
             stmts,
-            "event",
+            if captures_view { "view-event" } else { "event" },
             [
                 literal(&entry.key, span),
                 literal(&name.name, span),

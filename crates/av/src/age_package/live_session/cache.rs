@@ -55,7 +55,7 @@ pub(super) use crate::cache::{
 };
 use crate::wire::WireCodec;
 
-pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v5";
+pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v6";
 const MANIFEST_ENVELOPE_OWNER: &str = "age.package/widget-program";
 /// Keep each staging batch well below half of `ManagedStore::STAGING_BUDGET` (8 MiB),
 /// since `put_batch_inner` reserves `2 * total_framed`.
