@@ -4179,7 +4179,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 服务受检投影/价目仍由 `AGE_GFX_SERVICE_OPS` 决定（ctor 之外的
             // `.spawn` 未声明在表里时按共享 resolve 的未定义拒，不静默）。
             alt(profiles: [age-component, age-package]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
-            alt(profiles: [age-package]) { dot(same-line: true) r-ext(same-line: true, field: "member") }
+            alt(profiles: [age-package, auto, auto-packages]) { dot(same-line: true) r-ext(same-line: true, field: "member") }
+            alt(profiles: [age-package, auto, auto-packages]) { dot(same-line: true) r-copy(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-tag(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-has(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, collections, closures, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { dot(same-line: true) r-move(same-line: true, field: "member") }

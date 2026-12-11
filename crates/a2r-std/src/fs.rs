@@ -236,6 +236,11 @@ pub fn copy_int(src: &str, dst: &str) -> i64 {
     copy(src, dst) as i64
 }
 
+pub fn write_int_bytes(path: &str, bytes: &[i64]) -> i64 {
+    let bytes: Vec<u8> = bytes.iter().map(|byte| *byte as u8).collect();
+    i64::from(write_bytes(path, &bytes))
+}
+
 /// Write bytes to a file, returns 0 on success, -1 on failure
 pub fn write_bytes(path: &str, bytes: &[u8]) -> i32 {
     if std::fs::write(path, bytes).is_ok() {
