@@ -30,3 +30,42 @@ pub fn shim_time_now() -> String {
         .as_secs()
         .to_string()
 }
+
+/// Return the local civil clock and Unix time for one Windows clock sample.
+#[cfg(windows)]
+pub fn local_clock_json() -> String {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::SystemInformation::GetSystemTime;
+    use windows_sys::Win32::System::Time::{SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
+
+    let mut utc = SYSTEMTIME::default();
+    let mut local = SYSTEMTIME::default();
+    let mut utc_ticks = FILETIME::default();
+    let mut local_ticks = FILETIME::default();
+    // Each API receives a valid pointer and writes only to the indicated output.
+    unsafe {
+        GetSystemTime(&mut utc);
+        if SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) == 0
+            || SystemTimeToFileTime(&utc, &mut utc_ticks) == 0
+            || SystemTimeToFileTime(&local, &mut local_ticks) == 0
+        {
+            return String::new();
+        }
+    }
+
+    let ticks = |time: FILETIME| (i64::from(time.dwHighDateTime) << 32) | i64::from(time.dwLowDateTime);
+    let epoch_ms = ticks(utc_ticks) / 10_000 - 11_644_473_600_000;
+    let offset = (ticks(local_ticks) - ticks(utc_ticks)) / 600_000_000;
+    serde_json::json!({
+        "date": format!("{:04}-{:02}-{:02}", local.wYear, local.wMonth, local.wDay),
+        "time": format!("{:02}:{:02}", local.wHour, local.wMinute),
+        "epoch": epoch_ms.to_string(),
+        "off": offset,
+    })
+    .to_string()
+}
+
+#[cfg(not(windows))]
+pub fn local_clock_json() -> String {
+    String::new()
+}
