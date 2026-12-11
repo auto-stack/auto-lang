@@ -702,6 +702,10 @@ pub fn ui_crate_source(producer_root: &Path, name: &str) -> AutoResult<PathBuf> 
             }
             return Ok(source);
         }
+        if is_managed_sdk(producer_root) {
+            validate_installed_service_source(producer_root)?;
+            return Ok(producer_root.join("crates").join(name));
+        }
         if let Some(parent) = producer_root.parent() {
             let source = parent.join("auto-web/crates").join(name);
             if source.is_dir() {
