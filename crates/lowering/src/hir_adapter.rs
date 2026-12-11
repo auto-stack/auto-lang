@@ -755,18 +755,17 @@ fn lower_checked_collection_family(
                     });
                     def_map.insert(di as u32, CalleeRef::Import(idx));
                 } else if auto_language
-                    && ace_core::source::age_resources::is_gfx_host_symbol(symbol)
-                    && module.defs.iter().any(|def| {
-                        matches!(&def.kind, hir::DefKind::Intrinsic { symbol, .. }
-                            if matches!(symbol.as_str(),
-                                ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL
-                                | ace_core::source::age_resources::SCENE_ASSET_LOAD_SYMBOL))
-                    })
+                    && ace_core::source::age_resources::gfx_by_symbol(symbol).is_some()
                 {
+                    // Checked AGE aggregates share the constructor and
+                    // metered host call lowering of the text-record family.
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
                     let import = out.intern_import(MirImport {
                         symbol: symbol.clone(),
-                        effect: Effect::Observable,
+                        effect: match effect {
+                            hir::Effect::Observable => Effect::Observable,
+                            hir::Effect::Pure => Effect::Pure,
+                        },
                         sig,
                         env: None,
                     });

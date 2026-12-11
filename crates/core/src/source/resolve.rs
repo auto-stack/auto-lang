@@ -2429,7 +2429,8 @@ fn uses_age_service(b: &ast::Block) -> bool {
         if let ast::ExprKind::MethodCall { recv, name, .. } = &e.kind {
             if let ast::ExprKind::Var(id) = &recv.kind {
                 let dotted = format!("{}.{}", id.name, name.name);
-                return crate::source::age_resources::lookup(&dotted).is_some();
+                return crate::source::age_resources::lookup(&dotted).is_some()
+                    || crate::source::age_resources::gfx_lookup(&dotted).is_some();
             }
         }
         false
@@ -26625,7 +26626,6 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 let auto_opt_to_int = self.profile.is_auto_language()
                     && !self.coll.legacy_age_widget_at(span)
-                    && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                     && name.name == "to_int"
                     && args.is_empty()
                     && to_word.is_none()
@@ -26706,7 +26706,6 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
             if self.profile.is_auto_language()
                 && !self.coll.legacy_age_widget_at(span)
-                && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                 && recv.vt.is_text()
                 && name.name == "to_int"
                 && args.is_empty()
