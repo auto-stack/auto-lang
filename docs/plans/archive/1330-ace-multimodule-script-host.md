@@ -133,7 +133,9 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 
 用同一二进制（SHA-256 `9b1d7e6a24cb389244e9d2a92c2f23620c9de366a3f9fc78d3c7d7d384a87028`）和 AutoDown `6cdc263` 的 `host/publish.mjs --source samples/research.ad --template academic --auto-engine ace --skip-pdf` 再跑实际宿主。原模板退出 1（2.449 s），首诊断为 `office_book` 的导入顺序。仅调整公开性和导入顺序的副本退出 1（3.957 s），首诊断仍是 `academic.at:63` 的 `source.view-escape`，两次 stdout 均 0 字节。宿主从样本生成输入并经真实环境变量传入。日志 `D:/autostack/plan-artifacts/plan-1330/merge-rebased-*.log`。
 
-2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 将在 `7c679d2051` 上补丁等价的候选快进至 `fcd29324f1`。AutoMan 主线交付 `810dc7740`，项目宿主提交 `9e4b2f617e`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
+2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 从 `7c679d2051` 快进至补丁等价的候选 `fcd29324f1`。AutoMan 主线交付 `810dc7740`，项目宿主提交 `9e4b2f617e`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
+
+`lang-1330` 的五个工作树均经 `wt-guard.ps1` 核验后移除，AutoLang 与 AutoMan 交付分支已退役。临时材料已折叠至本节，登记目录 `D:/autostack/plan-artifacts/plan-1330` 经路径及 reparse point 核验，共 49,238 个文件和 21,175,498,084 字节。执行策略拒绝删除该目录，标为待清理。T-06 的交付与归档已完成，材料清理待执行。
 
 ## 10. 待澄清事项
 

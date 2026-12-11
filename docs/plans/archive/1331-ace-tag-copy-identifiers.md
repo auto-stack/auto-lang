@@ -106,7 +106,9 @@ worktree `C:/Users/zhaop/.codex/worktrees/lang-1331/auto-lang`。实施后将证
 
 `stage: review | r2 | review_scope: final | outcome: pass | next: merge`。修复 `18c3e5776a`，同一夹具内容已纳入共同候选 `78c9e929b6`。本轮复审 8 个既有定向用例通过，并核 AV 普通入口观测返回 42。已验证的修复与原 r2 的语言、诊断及规范增量一致。合入前以更新后的候选复跑固定门，纳入迁移触及的 `ace-native`、`ace-a2x` 消费者组。 [定向复审记录](../../reviews/1331-ace-tag-copy-identifiers-review.md#固定门发现后的定向复审)
 
-2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 将在 `7c679d2051` 上补丁等价的候选快进至 `fcd29324f1`。语法与诊断提交 `0e07e0c7a6`、`e50a447de6`，夹具修复 `fcd29324f1`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
+2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 从 `7c679d2051` 快进至补丁等价的候选 `fcd29324f1`。语法与诊断提交 `0e07e0c7a6`、`e50a447de6`，夹具修复 `fcd29324f1`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
+
+`lang-1331` 的两个工作树均经 `wt-guard.ps1` 核验后移除。`git cherry master` 确认独立工作分支的四个补丁都已等价交付，分支已退役。临时材料已折叠至本节和复审记录，登记目录 `D:/autostack/plan-artifacts/plan-1331` 经路径及 reparse point 核验，共 28,077 个文件和 16,061,812,498 字节。执行策略拒绝删除该目录，标为待清理。T-05 的交付与归档已完成，材料清理待执行。
 
 ## 10. 待澄清事项
 

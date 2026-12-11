@@ -18,3 +18,7 @@
 | [聚合规范](../specs/ace-migration/m2-aggregates.md) | `462f19e8254781c8cf9d40fb8226c4887b1185f9` |
 | [宿主规范](../specs/ace-migration/m2-host.md) | `8a6e0fe9bd0fc52093bc6a416c179d79e1b1591b` |
 | [工具规范](../specs/ace-migration/m2-tools.md) | `380a466ac91068f26c276fb0716a285092793403` |
+
+## 清理
+
+两组共七个工作树通过路径及 reparse point 检查后移除，三个交付分支退役。两处登记材料目录共消耗 37,237,310,582 字节的逻辑大小。执行策略拒绝递归删除，目录保留并登记待清理。
