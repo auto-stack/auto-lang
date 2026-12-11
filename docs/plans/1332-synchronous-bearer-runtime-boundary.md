@@ -75,6 +75,8 @@ SD-01 更新 [发射契约的上下文判定](../specs/auto-lang/trans/design/ht
 
 - `stage: review` · `outcome: pass`。独立复审绑定实现 `5a793455e7`，规范增量 `906efdb877`，Plan 链接 `be96b5f58a`。 [最终复审](../reviews/1332-synchronous-bearer-runtime-boundary-review.md)
 
+- 合入门在复审等价变基后的冻结树执行 `cargo t a2r-std http auto-host-runtime`。三个固定组最终均通过，32.207 秒。首轮已有 PLAN-727 raw upload 测试在 Windows 提前关 socket 后读响应失败。测试桩现在完整读取并断言 300 字节请求再回包，保留状态和长度判据。独立补复审通过 `d02397a214` 与 `312a00f936`，等价变基对应 `29846c1ae2` 与 `0835fcd1fa`。
+
 ## 10. 待澄清事项
 
 无。
