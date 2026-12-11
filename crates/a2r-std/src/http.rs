@@ -126,7 +126,22 @@ pub fn post_bearer_sync(url: &str, body: &str, api_key: &str) -> (u32, String) {
         body: Some(body.as_bytes().to_vec()),
         timeout_ms: None,
     };
-    match client::execute_blocking(req) {
+    let response = match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| client::execute_blocking(req))
+        }
+        Ok(_) => {
+            // The HTTP kernel has its own workers. Wait for that kernel without
+            // entering a second runtime on this single-threaded caller.
+            let (reply, result) = std::sync::mpsc::sync_channel(1);
+            client::kernel_handle().spawn(async move {
+                let _ = reply.send(client::execute(req).await);
+            });
+            result.recv().unwrap_or(Err(client::ClientError::Cancelled))
+        }
+        Err(_) => client::execute_blocking(req),
+    };
+    match response {
         Ok(resp) => {
             set_last_status(resp.status as u32);
             (
