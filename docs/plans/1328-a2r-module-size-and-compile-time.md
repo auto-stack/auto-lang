@@ -109,3 +109,5 @@ total_steps: 3
 首次真实候选 T-03 四项有两个首帧。Launcher 44.755 秒，Todo 223.798 秒。Notes 240.190 秒耗尽预算。File Manager 编译成功并在 97.670 秒进入后端字段逗号诊断。第二候选 Launcher 53.575 秒、Notes 231.445 秒出首帧。Todo 在未先运行 Tetris 的独立生成 target 上到达 240.225 秒，生成 Rust 字节数与前版相同。File Manager 通过逗号后暴露后端 let task 声明诊断。保留两轮完整失败收据。
 
 2026-12-12 · T-02 显式原生测试在固定候选的工具源与最终测试夹具上通过 3/3（包含子编译共 2.55 秒）。故障注入覆盖后续分配失败与已转移记录字段的释放。初次运行的临时目录丢失引发链接失败，补建专用目录后完整重跑。候选 v2 冻结，原复测顺序保留。证据目录 D:/autostack/plan-artifacts/plan-1328。
+
+2026-12-12 · T-03 首次全量开始后，固定审计组的七个兄弟检出陆续消失，保留 runs/all-v2/report.json 和 invalid-inputs.json。Reader、Music Player、Photo Gallery 等缺依赖结果不计入全量验收。已从冻结提交重建七个检出，锁定并关联到本聊天，在相同候选、28 个 pin 和新冷缓存下以 runs/all-locked 重跑。首次全量中 Launcher 87.069 秒出帧，Todo 238.908 秒产出 DLL，240.316 秒到截止且无首帧收据。此轮数据仅作诊断，最终结论以输入回读通过的运行及独立补跑为准。
