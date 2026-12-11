@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -182,7 +182,7 @@ T-01 范围已冻结。V-02 与 V-03 的定向重放见 §9，正式同源收据
 ## 8. 执行步骤
 
 - [x] **T-01（work）** 按 OS-064 §5–7、959/1274/1275 及发行 manifest 冻结分母、命令和 oracle，锁定删码后基面与 Windows 产品 owner。验 AC-01。
-- [ ] **T-02（work，依赖 T-01）** 由 `auto-os-config` 实现并自验正式后端迁移、API 注册和包来源，`auto-os` 验桌面装配。按 V-02 关闭 AC-02；需要通用桥修复时交 `auto-ui` 的相应触面 owner。
+- [x] **T-02（work，依赖 T-01）** 由 `auto-os-config` 实现并自验正式后端迁移、API 注册和包来源，`auto-os` 验桌面装配。按 V-02 关闭 AC-02；需要通用桥修复时交 `auto-ui` 的相应触面 owner。
 - [x] **T-03（work，依赖 T-01，AutoEdit 正式复验依赖 1321→1322→1323 落主）** 由 AutoUI 源/生成器 owner 解决 013 的实际绑定差额，App owner 执行三阶段 AddTodo。由 AutoEdit owner 消费 1323 落地候选，按 V-03 验完整业务。验 AC-03。
 - [ ] **T-04（work，依赖 T-02/T-03）** 清洁构建和安装采用同一候选的 Windows 发布与应用包，从真实桌面或 CLI 入口逐格执行 V-01/V-04，登记失败归口并复验。验 AC-01/04。
 - [ ] **T-05（review，依赖 T-04）** 独立核应用分母、所有已知缺口的真实 dispatch、逐格业务 oracle 和安装后负控，绑定计划 revision 和实际候选。验 AC-04/05。
@@ -327,3 +327,9 @@ T-03 正式安装的当前 AutoEdit `16fed8d` 标签复验通过。`auto run -r 
 同一提交组运行 `checked_http_root_action_keeps_captured_arguments_in_the_rendering_session` 单项回归，通过，测试体 0.420 秒。覆盖当前视图计算出的参数、常量参数、无参数 HTTP 动作及过期/未知目标。独立本机 HTTP 对照用新版实际工具收到 `/api/number` 的 200，并从 Rust 动作读回 `count=42`，随后由受检视图追加并切换到新行，`selected="added"`。早期自定义 `auto:back:` 端点探针的 `Fetch` 未通过，未计入该对照和产品验收。本轮未执行 013 A→B→恢复 A、AutoEdit A2R 的保存/重开与权限矩阵。
 
 2026-12-11 · AutoOS PLAN-096 r1 交接组合 `61f24aa3476745c502f498bfd8a43c9448aded0c`、Windows 安装候选 `1327-f` 与双轨抽验。正式验收以清单身份和各格业务结果为准。见 [096 Windows 候选交接](D:/autostack/plan-artifacts/plan-096/096-windows-release-handoff.md)。
+
+2026-12-11 · **T-02 Windows 安装复验通过。** 候选 h 校验 5,728 个文件，安装清单 SHA-256 为 `738f52cc1707107a7b0346c25ef7f5acf27d97576aed5f2c9bdcee63cc3e7fa9`。固定组合在已归档的 096 和 1327 上补回正式 `-r rs` 入口及受检生产者 SDK。AutoLang `31eae8dd54`，AutoUI `3ea1dabaf9`，AutoMan `182883d0ad`，AutoWeb `9dee0d7c40`，AutoDown `e0be5c3e95`，AutoOS `f021cb1875`。设置源码 `1afc7198ae9d`。来源逐仓读回与安装清单一致。见 [候选构建和安装](D:/autostack/plan-artifacts/plan-1324/windows-candidate-1324-h)。
+
+候选 h 的设置 AV/A2R merged 和 split 共四格通过选模块、加项、保存及备份保旧字段，13.121–14.522 秒。主题和策略四格保存后重新启动，均读回 Solarized/system，写入 12.809–15.475 秒，重启读回 2.261–3.913 秒。AV 两个拓扑重开读回保存块。混合 split 两轨均从真窗口看到模块分组，读取 12 个正常模块与一个坏内容测试模块，实际 dispatch 为 13，坏配置报 `Failed to load config` 且原字节保留。七项 PTY 操作及失效句柄负控通过，13.106 / 13.178 秒。缺声明的原生 DLL 两轨均在装载处分别于 0.079、0.125 秒具名失败，原始配置无变化。旧非法主题负控仍由同原生实现证明保留原值。见 [设置实窗写入与重开](C:/Users/zhaop/.codex/worktrees/lang-1324/t02-settings-editor-h)、[AV 混合与坏数据](C:/Users/zhaop/.codex/worktrees/lang-1324-runtime/windows-1324-install-h/settings-hybrid-negative-ace-split/receipt.json)、[A2R 混合与坏数据](C:/Users/zhaop/.codex/worktrees/lang-1324-runtime/windows-1324-install-h/settings-hybrid-negative-a2r-split/receipt.json)、[缺后端](C:/Users/zhaop/.codex/worktrees/lang-1324/t02-settings-native-missing-h-verified/receipt.json)。
+
+**T-04 当前情况。** 096 的正式 f 桌面冷启、激活和关闭检查 28 格已执行，19 通过、9 项有具名诊断。h 恢复公开入口后，AutoEdit A2R merged 的冷启动 342.343 秒出实窗，380.018 秒完成文件树、切换两份文档、保存、重开和坏 UTF-8 拒绝。A2R split 与其他业务/负控继续验证。Jade Garden 的类型化栈遍历 `e0be5c3` 修复了绑定和首屏，真实原套件仍失败 3/4。AutoScape 的 ACE crate 迁移 `91ade26` 已可在固定源组锁定编译。原套件先准备 ui980 provider 后再跑 RQ、Gallery 与下载交接。启动证据和业务结果独立记账。
