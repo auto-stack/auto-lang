@@ -756,17 +756,15 @@ fn stdlib_autodown_1291_ffi_parity_coverage() {
     };
     let avc = collect_mods("avc", ".c.at");
     let avrs = collect_mods("avrs", ".rs.at");
-    assert_eq!(avc.len(), 20, "avc modules: {avc:?}");
-    assert_eq!(avrs.len(), 24, "avrs modules: {avrs:?}");
-    for m in [
+    let common = [
         "atomic", "dl", "dns", "env", "fsx", "http", "info", "ipc", "net", "netpoll", "process",
         "rand", "signal", "thread", "time", "tty", "udp",
-    ] {
-        assert!(avc.contains(m), "avc missing `{m}`");
-        assert!(avrs.contains(m), "avrs missing `{m}`");
-    }
-    assert!(avc.contains("fs") && avc.contains("sqlite_c"));
-    assert!(avrs.contains("file") && avrs.contains("tls"));
+    ];
+    let expected = |specific: &[&str]| -> BTreeSet<String> {
+        common.iter().chain(specific).map(|name| (*name).to_owned()).collect()
+    };
+    assert_eq!(avc, expected(&["fs", "io", "sqlite_c", "tls"]));
+    assert_eq!(avrs, expected(&["console", "entropy", "file", "json", "math", "sqlite", "str", "tls"]));
     let root = corpus_root();
     assert!(root.join("ffi/ffi.suite.ad").is_file(), "missing ffi/ffi.suite.ad");
     assert!(root.join("ffi/avc_l1_full.case.ad").is_file(), "missing ffi/avc_l1_full.case.ad");

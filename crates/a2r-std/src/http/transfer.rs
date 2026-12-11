@@ -2923,15 +2923,32 @@ mod tests {
         let src = dir.join("blob.bin");
         std::fs::write(&src, vec![5u8; 300]).unwrap();
         let (port, done) = spawn_server(move |head, mut s| {
-            let head_l = head.to_ascii_lowercase();
+            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut request = head.into_bytes();
+            let body_start = loop {
+                if let Some(end) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break end + 4;
+                }
+                let mut chunk = [0; 1024];
+                let size = s.read(&mut chunk).unwrap();
+                assert!(size > 0, "raw upload request ended before the header terminator");
+                request.extend_from_slice(&chunk[..size]);
+            };
+            let head_l = String::from_utf8_lossy(&request[..body_start]).to_ascii_lowercase();
             assert!(
                 head_l.contains("content-type: application/octet-stream"),
-                "{head}"
+                "{head_l}"
             );
             assert!(
                 head_l.contains("content-length: 300"),
-                "raw 须带精确长度: {head}"
+                "raw 须带精确长度: {head_l}"
             );
+            let mut body = request.split_off(body_start);
+            let received = body.len();
+            assert!(received <= 300, "raw upload exceeded its declared length");
+            body.resize(300, 0);
+            s.read_exact(&mut body[received..]).unwrap();
+            assert_eq!(body, [5u8; 300]);
             respond(&mut s, "HTTP/1.1 200 OK", &[], b"ok");
         });
         let t = transfer_upload(

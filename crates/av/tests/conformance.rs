@@ -583,6 +583,15 @@ mod legacy_semantics_and_vm_regressions_1297;
 mod sqlite_1301;
 #[path = "cases/plan163_procedural_instancing.rs"]
 mod plan163_procedural_instancing;
+
+#[path = "cases/plan175_interaction_camera.rs"]
+mod plan175_interaction_camera;
+#[path = "cases/plan176_rapier3d_physics.rs"]
+mod plan176_rapier3d_physics;
+#[path = "cases/plan177_effects3d.rs"]
+mod plan177_effects3d;
+#[path = "cases/plan178_wave2.rs"]
+mod plan178_wave2;
 #[path = "cases/plan164_lighting_env.rs"]
 mod plan164_lighting_env;
 #[path = "cases/plan165_materials_postfx.rs"]

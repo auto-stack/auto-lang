@@ -43,6 +43,8 @@ pub struct ObservedPrimitiveSpec {
 pub struct ObservedPrimitive3d {
     pub name: String,
     pub span: Span,
+    pub pickable: bool,
+    pub view_space: bool,
     pub spec: ObservedPrimitiveSpec,
     pub position: [f32; 3],
     pub rotation: [f32; 3],
@@ -66,6 +68,7 @@ pub struct ObservedPrimitive3d {
 pub struct ObservedInstancedMesh {
     pub name: String,
     pub span: Span,
+    pub pickable: bool,
     pub spec: ObservedPrimitiveSpec,
     pub count: usize,
     pub time: f32,
@@ -221,6 +224,8 @@ where
                 primitives.push(ObservedPrimitive3d {
                     name: row.name.clone(),
                     span: row.span,
+                    pickable: has(row, "pickable") && values.boolean(row, "pickable")?,
+                    view_space: has(row, "view_space") && values.boolean(row, "view_space")?,
                     spec,
                     position,
                     rotation,
@@ -323,6 +328,7 @@ where
                 instanced.push(ObservedInstancedMesh {
                     name: row.name.clone(),
                     span: row.span,
+                    pickable: has(row, "pickable") && values.boolean(row, "pickable")?,
                     spec,
                     count,
                     time,

@@ -295,6 +295,27 @@ pub fn parse_web_package_source(
     super::cst::parse_packages_front_auto_with_imports(src, budget, true)
 }
 
+/// Candidate paths within the caller's local package. An import may name a
+/// whole module or one of its members; the package binder resolves the two
+/// interpretations after the consumer has supplied the existing candidates.
+pub fn local_package_import_candidates(module: &str, path: &[String]) -> Vec<String> {
+    match path.first().map(String::as_str) {
+        Some("std" | "auto") | None => Vec::new(),
+        Some("super") => binding::resolve_super_candidates(module, path)
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|path| {
+                let whole = path.join(".");
+                let owner = (path.len() > 1).then(|| path[..path.len() - 1].join("."));
+                std::iter::once(whole).chain(owner)
+            })
+            .collect(),
+        Some(_) => std::iter::once(path.join("."))
+            .chain((path.len() > 1).then(|| path[..path.len() - 1].join(".")))
+            .collect(),
+    }
+}
+
 fn require_packages_capabilities(capabilities: &[String]) -> Result<(), Vec<Diagnostic>> {
     let reason = if !capabilities.iter().any(|c| c == PACKAGES_CAPABILITY) {
         Some("package modules require explicit ac.source.modules.packages/v1")

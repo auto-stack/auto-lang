@@ -244,6 +244,7 @@ pub(crate) fn add_widget_runtime_state(
                 .program;
             let locate = |mut diagnostics: Vec<Diagnostic>| PackageDiagnostic {
                 module: component.module.clone(),
+                function: None,
                 diagnostic: diagnostics.remove(0),
             };
             let sites = refs.get(&key).map_or(&[][..], Vec::as_slice);

@@ -100,6 +100,28 @@ pub struct ObservedCamera3d {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ObservedCameraController3d {
+    pub name: String,
+    pub span: Span,
+    pub mode: String,
+    pub target_node: Option<String>,
+    pub target: [f32; 3],
+    pub distance: f32,
+    pub min_distance: f32,
+    pub max_distance: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub min_pitch: f32,
+    pub max_pitch: f32,
+    pub damping: f32,
+    pub move_speed: f32,
+    pub look_sensitivity: f32,
+    pub auto_rotate: bool,
+    pub pointer_lock: bool,
+    pub follow_heading: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ObservedPostFx3d {
     pub name: String,
     pub span: Span,
@@ -116,6 +138,7 @@ pub struct ObservedLightingEnvScene {
     pub module: String,
     pub procedural: Option<ObservedProceduralScene>,
     pub camera: Option<ObservedCamera3d>,
+    pub controller: Option<ObservedCameraController3d>,
     pub hemisphere: Option<ObservedHemisphereLight>,
     pub directionals: Vec<ObservedDirLight>,
     pub points: Vec<ObservedPointLight>,
@@ -178,8 +201,12 @@ fn has_lighting_rows(component: &AgePackageComponent) -> bool {
                 | AgeSceneElement::EnvLight { .. }
                 | AgeSceneElement::Fog3d { .. }
                 | AgeSceneElement::Camera3d
+                | AgeSceneElement::CameraController3d { .. }
+                | AgeSceneElement::Physics3d(_)
+                | AgeSceneElement::ParticleEmitter3d(_)
+                | AgeSceneElement::DeformModel3d(_)
                 | AgeSceneElement::PostFx3d { .. }
-        )
+        ) || row.kind == "model3d" && has(row, "pickable")
     })
 }
 
@@ -246,6 +273,7 @@ fn project_lighting_values(
     values: &mut SceneValues<'_>,
 ) -> Result<Option<ObservedLightingEnvScene>, String> {
     let mut camera = None;
+    let mut controller = None;
     let mut hemisphere = None;
     let mut directionals = Vec::new();
     let mut points = Vec::new();
@@ -491,6 +519,43 @@ fn project_lighting_values(
                     fov,
                 });
             }
+            AgeSceneElement::CameraController3d { mode, target_node } => {
+                let target = read_vec3_or(values, row, "target", [0.0; 3])?;
+                let mut scalar = |key, default| read_f32_or(values, row, key, default);
+                let distance = scalar("distance", 6.0)?;
+                let min_distance = scalar("min_distance", 0.25)?;
+                let max_distance = scalar("max_distance", 100.0)?;
+                let yaw = scalar("yaw", 0.0)?;
+                let pitch = scalar("pitch", 0.0)?;
+                let min_pitch = scalar("min_pitch", -1.48)?;
+                let max_pitch = scalar("max_pitch", 1.48)?;
+                let damping = scalar("damping", 12.0)?;
+                let move_speed = scalar("move_speed", 5.0)?;
+                let look_sensitivity = scalar("look_sensitivity", 0.003)?;
+                let auto_rotate = has(row, "auto_rotate") && values.boolean(row, "auto_rotate")?;
+                let pointer_lock = !has(row, "pointer_lock") || values.boolean(row, "pointer_lock")?;
+                let follow_heading = has(row, "follow_heading") && values.boolean(row, "follow_heading")?;
+                controller = Some(ObservedCameraController3d {
+                    name: row.name.clone(),
+                    span: row.span,
+                    mode: mode.clone(),
+                    target_node: target_node.clone(),
+                    target,
+                    distance,
+                    min_distance,
+                    max_distance,
+                    yaw,
+                    pitch,
+                    min_pitch,
+                    max_pitch,
+                    damping,
+                    move_speed,
+                    look_sensitivity,
+                    auto_rotate,
+                    pointer_lock,
+                    follow_heading,
+                });
+            }
             AgeSceneElement::PostFx3d { tonemapping } => {
                 if postfx.is_some() {
                     return Err("source.age.postfx-budget: duplicate postfx3d".into());
@@ -536,6 +601,7 @@ fn project_lighting_values(
         module: component.module.clone(),
         procedural,
         camera,
+        controller,
         hemisphere,
         directionals,
         points,

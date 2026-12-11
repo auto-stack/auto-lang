@@ -29,7 +29,7 @@ Aggregates 末位；a2x-store Aggregates profile → collections 族。
 | L-10 R01/03/04/07 | ✓ | 值拷贝/命名 ctor 乱序/深克隆/mut 写回（既有 record 域机器，聚合面全四行验证） |
 | L-11 enum 三形 | 部分 | 载荷臂+unit 臂（既有）；scalar 显式判别值/homo 糖未加 |
 | L-12 union | ✓ | tagged 安全联合（一字段一臂；非活动臂=is 守卫不匹配；旧 parser-only 故语义新定） |
-| L-13 tag | ✓ | enum 声明别名（上下文关键字） |
+| L-13 tag | 已退役 | `tag` 是普通标识符。旧式 `tag Name { … }` 在 `tag` 处报告 `source.legacy-tag-declaration`，提示改用 `enum`。 |
 | L-14 grid | ✓ | `grid (c1,c2){[r..];..}` let 位脱糖列元组（每列 List+静态维检查：行等长/列名唯一/列内同型）；grid-kw 聚合面上下文关键字 |
 | L-15 tuple | ✓ | `(T1,T2)`/`(e1,e2)`/`let (a,b)=e`——**零 schema 新面**：VT 结构内联（CollTables::tuples）+ adapter 物化匿名位置 record（`t_rec___tuple_<i>`，字段 "0".."n-1"） |
 | L-16 array/List 字面量 | ✓ | `[e,...]` let 位脱糖 ListNew+Push；嵌套 List 准入（capability 键控）；空表=语法层拒；整元素读=**视图**（LIST_PLACE+PLACE_GET，物化全拒 `source.view-escape`） |
@@ -39,6 +39,8 @@ Aggregates 末位；a2x-store Aggregates profile → collections 族。
 | L-48 索引 place | ✓ | `xs[i]=v`（list-set 全合同：类型/视图拒/新右值转移/迭代中守卫）；位置式**读**=`.get(i)`（具名裁定 D-962-C1）；`xs[i].f=v` 嵌套写经 remove/view/read/reinsert 序列（既有） |
 
 Map/Set：旧语言无此形（L-46 防凭空）；object 动态字典→964、typed 容器→946/972（经 963）。
+
+`copy` 同样是普通标识符。资源的 Copy 分类和显式 `.clone()` 沿用各自的所有权语义。
 
 ## 资源与所有权
 

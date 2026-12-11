@@ -2429,7 +2429,8 @@ fn uses_age_service(b: &ast::Block) -> bool {
         if let ast::ExprKind::MethodCall { recv, name, .. } = &e.kind {
             if let ast::ExprKind::Var(id) = &recv.kind {
                 let dotted = format!("{}.{}", id.name, name.name);
-                return crate::source::age_resources::lookup(&dotted).is_some();
+                return crate::source::age_resources::lookup(&dotted).is_some()
+                    || crate::source::age_resources::gfx_lookup(&dotted).is_some();
             }
         }
         false
@@ -12161,7 +12162,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 // an owned element keeps the direct expression (move-source
                 // admission); value elements hoist once for uniformity.
                 let value_expr = if self.vt_is_coll_owned(elem) {
-                    self.check_push_value(&elem, &mut value, pa.base.span);
+                    self.check_store_value(&elem, &mut value, pa.base.span, "storing");
                     value
                 } else {
                     let vl = self.agg_temp("pl_v", value.vt, false, span);
@@ -15776,7 +15777,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 let index = rargs.remove(0).value;
                 let arg = rargs.remove(0);
                 let mut value = self.move_marked_value(arg);
-                self.check_push_value(&elem, &mut value, name.span);
+                self.check_store_value(&elem, &mut value, name.span, "storing");
                 mk(
                     VT::Unit,
                     RExprKind::ListSet {
@@ -17726,6 +17727,10 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     fn check_push_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span) {
+        self.check_store_value(elem, value, span, "pushing");
+    }
+
+    fn check_store_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span, verb: &str) {
         if self.coll.age_package && matches!(value.vt, VT::StrOwned | VT::List(_)) {
             let placeholder = instances::pending_expression(value.span);
             let original = std::mem::replace(value, placeholder);
@@ -17918,7 +17923,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 } else {
                     self.bind_err(
                         "source.move-required",
-                        "pushing an owned element requires `.move` (or a fresh value); an implicit transfer is rejected".to_string(),
+                        format!("{verb} an owned element requires `.move` (or a fresh value); an implicit transfer is rejected"),
                         span,
                     );
                 }
@@ -18694,7 +18699,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 ia.value.span,
                             );
                         }
-                        self.check_push_value(&elem, &mut value, ia.base.span);
+                        self.check_store_value(&elem, &mut value, ia.base.span, "storing");
                         let set = ResolvedExpr {
                             span: ia.span,
                             vt: VT::Unit,
@@ -18759,7 +18764,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                     // a fresh owned rvalue transfers at commit (same rule
                     // as push); an owned local must move explicitly.
-                    self.check_push_value(&elem, &mut value, ia.base.span);
+                    self.check_store_value(&elem, &mut value, ia.base.span, "storing");
                     // structural modification of an iterated list rejects
                     // (same contract as `.set`).
                     if let Some(hit) = self
@@ -19482,7 +19487,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         );
                     }
                     if ann_vt == Some(VT::I32) {
-                        value = self.coerce_age_opt_to_int(value);
+                        self.coerce_age_opt_to_int(&mut value);
                         if let Some(scan_args) = self.extract_text_find_args(&value) {
                             self.used_intrinsics.insert("__ace_text_find");
                             value = ResolvedExpr {
@@ -19690,7 +19695,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // `var px = []` 模型状态）时元素级物化为 Dyn。
                     if expect == Some(VT::I32) {
                         value = self.legacy_text_find_index(value);
-                        value = self.coerce_age_opt_to_int(value);
+                        self.coerce_age_opt_to_int(&mut value);
                     }
                     if let Some(want) = expect {
                         if matches!(want, VT::List(_)) {
@@ -19919,11 +19924,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                             } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
                                 value = Self::coerce_dynamic(value, self.fn_result);
                             } else if self.fn_result == VT::I32 {
-                                value = self.coerce_age_opt_to_int(value);
+                                self.coerce_age_opt_to_int(&mut value);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
-                        if self.owned_spec_result && self.fn_result == VT::StrOwned {
+                        if (self.owned_spec_result || self.profile.is_auto_language())
+                            && self.fn_result == VT::StrOwned
+                            && value.vt == VT::Str
+                        {
                             value = Self::own_dynamic_text(value);
                         }
                         if value.vt == self.fn_result {
@@ -19973,7 +19981,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
                                 value = Self::coerce_dynamic(value, self.fn_result);
                             } else if self.fn_result == VT::I32 {
-                                value = self.coerce_age_opt_to_int(value);
+                                self.coerce_age_opt_to_int(&mut value);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -22119,6 +22127,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                 a.value.vt = VT::StrOwned;
             }
             retag_literal(&mut a.value, want);
+            if want == VT::I32 {
+                self.coerce_age_opt_to_int(&mut a.value);
+            }
             self.promote_auto_owned_storage(&mut a.value, want);
             if a.value.vt != want {
                 // nominal records name both sides (identical shapes still
@@ -22191,6 +22202,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             {
                 Some(fi) => {
                     let want = self.records[ri].fields[fi].vt;
+                    if want == VT::I32 {
+                        self.coerce_age_opt_to_int(&mut v);
+                    }
                     if self.coll.age_package && v.vt == VT::Dyn && want != VT::Dyn {
                         v = self.coerce_expected_dynamic(v, want);
                     }
@@ -25432,11 +25446,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     {
                         if r.vt == VT::I32 {
                             l = self.legacy_text_find_index(l);
-                            l = self.coerce_age_opt_to_int(l);
+                            self.coerce_age_opt_to_int(&mut l);
                         }
                         if l.vt == VT::I32 {
                             r = self.legacy_text_find_index(r);
-                            r = self.coerce_age_opt_to_int(r);
+                            self.coerce_age_opt_to_int(&mut r);
                         }
                     }
                     if l.vt == VT::Dyn && r.vt == VT::Dyn {
@@ -25937,30 +25951,24 @@ impl<'a, 's> FnResolver<'a, 's> {
         Some(index)
     }
 
-    fn coerce_age_opt_to_int(&self, value: ResolvedExpr) -> ResolvedExpr {
+    fn coerce_age_opt_to_int(&self, value: &mut ResolvedExpr) {
         if !self.coll.age_package {
-            return value;
+            return;
         }
-        let RExprKind::CallFn { fn_index, args } = &value.kind else {
-            return value;
+        let RExprKind::CallFn { fn_index, .. } = &mut value.kind else {
+            return;
         };
         let Some(opt_sig) = self.sigs.get(super::adapter::STDLIB_TEXT_TO_INT_OPT) else {
-            return value;
+            return;
         };
         if opt_sig.index != *fn_index {
-            return value;
+            return;
         }
         let Some(int_sig) = self.sigs.get("__std_text_to_int") else {
-            return value;
+            return;
         };
-        ResolvedExpr {
-            span: value.span,
-            vt: VT::I32,
-            kind: RExprKind::CallFn {
-                fn_index: int_sig.index,
-                args: args.clone(),
-            },
-        }
+        *fn_index = int_sig.index;
+        value.vt = VT::I32;
     }
 
     /// Legacy text find returns -1 in integer expressions. Pattern
@@ -26618,7 +26626,6 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 let auto_opt_to_int = self.profile.is_auto_language()
                     && !self.coll.legacy_age_widget_at(span)
-                    && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                     && name.name == "to_int"
                     && args.is_empty()
                     && to_word.is_none()
@@ -26699,7 +26706,6 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
             if self.profile.is_auto_language()
                 && !self.coll.legacy_age_widget_at(span)
-                && !(self.coll.age_package && !self.coll.legacy_age_widgets.is_empty())
                 && recv.vt.is_text()
                 && name.name == "to_int"
                 && args.is_empty()
@@ -29594,16 +29600,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         if self.coll.age_package {
             if want == VT::I32 {
-                let span = value.span;
-                let orig = std::mem::replace(
-                    value,
-                    ResolvedExpr {
-                        span,
-                        vt: VT::Unit,
-                        kind: RExprKind::Unit,
-                    },
-                );
-                *value = self.coerce_age_opt_to_int(orig);
+                self.coerce_age_opt_to_int(value);
             }
             if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(want) {
                 let span = value.span;
@@ -29826,7 +29823,12 @@ impl<'a, 's> FnResolver<'a, 's> {
         call_span: Span,
     ) {
         for a in args {
-            self.reject_elem_view_use(&a.value, "the argument");
+            let shared_list_arg = self.profile.is_auto_language()
+                && !a.moved
+                && matches!(a.value.vt, VT::List(_));
+            if !shared_list_arg {
+                self.reject_elem_view_use(&a.value, "the argument");
+            }
         }
         let named = args.iter().filter(|a| a.name.is_some()).count();
         if named > 0 && named < args.len() {

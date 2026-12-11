@@ -405,7 +405,13 @@ impl<'a> SemanticView<'a> {
             py_defs,
             resource_defs,
             widget_host_defs,
-        ) = collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package)?;
+        ) = collect_trace_defs(
+            module,
+            bundle,
+            checked.py_ops().is_some(),
+            age_package,
+            event_text_display,
+        )?;
         let http_suspending = if age_package {
             checked_http_callers(module, &functions)?
         } else {
@@ -555,7 +561,7 @@ impl<'a> SemanticView<'a> {
             py_defs,
             resource_defs,
             widget_host_defs,
-        ) = collect_trace_defs(module, bundle, false, false)?;
+        ) = collect_trace_defs(module, bundle, false, false, false)?;
         // PLAN-902 T-03: the credential's OWN verified resource plan
         // serves the one admitted function (lookup-checked by body
         // index — a mismatched plan can never leak to another body).
@@ -639,6 +645,24 @@ impl<'a> SemanticView<'a> {
     /// The variant owning `type_index`, if any (PLAN-904).
     pub fn variant(&self, type_index: u32) -> Option<&VariantFacts> {
         self.variants.iter().find(|v| v.type_index == type_index)
+    }
+
+    /// Whether an admitted body or a type declaration refers to this nominal type.
+    pub fn references_type(&self, type_index: u32) -> bool {
+        let ty = hir::TypeUse::Ref(hir::TypeId(type_index));
+        self.module.types.iter().any(|decl| match &decl.kind {
+            hir::TypeKind::Function(sig) | hir::TypeKind::Closure(sig) => {
+                sig.result == ty || sig.params.contains(&ty)
+            }
+            hir::TypeKind::Record(shape) => shape.fields.iter().any(|field| field.ty == ty),
+            hir::TypeKind::List { elem } | hir::TypeKind::Object { elem } => *elem == ty,
+            hir::TypeKind::Variant { arms } => arms.iter().any(|arm| arm.payload == Some(ty)),
+            _ => false,
+        }) || self.functions.iter().any(|f| {
+            f.body.locals.iter().any(|local| local.ty == ty)
+                || f.body.places.iter().any(|place| place.ty == ty)
+                || f.body.exprs.iter().any(|expr| expr.ty == ty)
+        })
     }
 
     /// The element type of the list type-table entry (PLAN-904).
@@ -2249,6 +2273,7 @@ fn collect_trace_defs(
     bundle: &hir::Bundle,
     allow_py_lane: bool,
     age_package: bool,
+    event_program: bool,
 ) -> Result<
     (
         Vec<(usize, &'static str)>,
@@ -2330,7 +2355,7 @@ fn collect_trace_defs(
                 }
                 continue;
             }
-            if age_package {
+            if age_package || event_program {
                 if let Some(op) = widget_host_ops::by_symbol(symbol) {
                     if !bundle
                         .requires
@@ -2341,6 +2366,9 @@ fn collect_trace_defs(
                             "Widget host intrinsic `{symbol}` requires `{}`",
                             op.capability,
                         )));
+                    }
+                    if event_program {
+                        widget_host_defs.push((def_index, symbol.clone()));
                     }
                     continue;
                 }

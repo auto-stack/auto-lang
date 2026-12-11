@@ -55,7 +55,9 @@ pub use dev::{
     dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
     DevPublishOutcome, DevReloadOutcome, DevSandboxState, DevTemplate, DevTestReport,
 };
-pub use host_sdk::{ApeHostSdk, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT};
+pub use host_sdk::{
+    ApeHostSdk, HARNESS_TOOL_POINT, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT,
+};
 pub use lsp::{
     byte_offset_to_lsp_pos, encode_lsp_frame, lsp_pos_to_byte_offset,
     lsp_text_edits_to_action_batch, parse_lsp_document_symbols, parse_lsp_locations,

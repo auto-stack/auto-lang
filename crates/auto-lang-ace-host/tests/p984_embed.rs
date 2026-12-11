@@ -313,3 +313,102 @@ fn p984_embed_permission_refusals_are_named() {
         rep.outcome
     );
 }
+
+
+#[test]
+fn p1331_tag_and_copy_are_identifiers_in_a_project() {
+    install().expect("install ACE project host");
+    let caps = vec![ace_core::source::AUTO_SOURCE_ADMISSION_CAP.to_string()];
+    let modules = [
+        AceModuleSpec {
+            package: "app",
+            version: "1.0.0",
+            id: "main",
+            source: "use helper: run
+fn main() int { return run(7) }",
+        },
+        AceModuleSpec {
+            package: "app",
+            version: "1.0.0",
+            id: "helper",
+            source: r#"
+type Record {
+    tag int
+    copy int
+}
+pub fn run(tag int) int {
+    var copy = Record(tag, 5)
+    let items []int = []
+    if copy.tag == 0 { return items.len() }
+    else if copy.copy == 5 { return copy.tag + copy.copy }
+    return 0
+}
+"#,
+        },
+    ];
+    let request = AceProjectRequest::simple_project(&modules, "app::main", &caps);
+    let report = run_ace_project(AceEngineChoice::AceAV, &request);
+    assert!(
+        matches!(
+            report.outcome,
+            AceProjectOutcome::Success {
+                value: AceValue::I32(12),
+                ..
+            }
+        ),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn p1331_retired_tag_declaration_points_to_the_keyword() {
+    install().expect("install ACE project host");
+    let caps = vec![ace_core::source::AUTO_SOURCE_ADMISSION_CAP.to_string()];
+    let source = "tag Mark { Hit(int); Miss(int) }
+fn main() int { return 0 }";
+    let modules = [AceModuleSpec {
+        package: "app",
+        version: "1.0.0",
+        id: "main",
+        source,
+    }];
+    let request = AceProjectRequest::simple_project(&modules, "app::main", &caps);
+    let report = run_ace_project(AceEngineChoice::AceAV, &request);
+    match report.outcome {
+        AceProjectOutcome::Diagnostic {
+            module,
+            code,
+            message,
+            span: Some(span),
+            ..
+        } => {
+            assert_eq!(module, "app::main");
+            assert_eq!(code, "source.legacy-tag-declaration");
+            assert_eq!(&source[span.start as usize..span.end as usize], "tag");
+            assert!(message.contains("use `enum`"), "{message}");
+        }
+        outcome => panic!("expected migration diagnostic, got {outcome:?}"),
+    }
+}
+
+
+#[test]
+fn p1331_invalid_local_after_valid_list_and_else_if_points_to_the_name() {
+    let source = r#"pub fn probe(arg int) int {
+    var content []int = []
+    if arg == 0 { return 0 }
+    else if arg == 1 { return 1 }
+    let if = 7
+    return content.len()
+}
+"#;
+    let errors = ace_core::source::packages::parse_package_source_auto(
+        source,
+        ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+    )
+    .unwrap_err();
+    let error = &errors[0];
+    assert_eq!(error.code, "source.unsupported", "{error:?}");
+    assert!(error.message.contains("keyword `if` cannot be used as a name"), "{error:?}");
+    assert_eq!(&source[error.span.start..error.span.end], "if", "{error:?}");
+}

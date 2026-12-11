@@ -25,6 +25,7 @@ pub mod foreign_bridge;
 pub mod lower;
 pub mod lower_coll;
 pub mod module;
+mod module_checkpoint;
 pub mod print;
 /// PLAN-921: the Rust [`ace_a2x_core::target::TargetProvider`]
 /// implementation (byte-identical relocation of the session's former
@@ -34,6 +35,7 @@ pub mod rt;
 pub mod rt_sys_ext;
 pub mod target;
 pub mod web_lib;
+pub mod widget_abi;
 
 pub use artifacts::{
     append_scheduler_runtime, assemble_file_set, runtime_source, scheduler_runtime_source, FileSet,
@@ -53,8 +55,8 @@ pub use lower::{
 pub use lower_coll::{lower_collections_program, lower_language_program, rust_ty_str};
 pub use module::{
     assemble_event_program_module, assemble_event_program_module_with_exports,
-    assemble_event_program_module_with_hook, EventModuleSource, ModuleCamera, ModuleCell,
-    ModuleEntry, ModuleEntryKind, A2R_MODULE_ABI,
+    assemble_event_program_module_with_hook, assemble_wave2_event_program_module,
+    EventModuleSource, ModuleCamera, ModuleCell, ModuleEntry, ModuleEntryKind, A2R_MODULE_ABI,
 };
 pub use print::print_program;
 pub use provider::{RustTargetProvider, RUST_PRINT_VERSION};

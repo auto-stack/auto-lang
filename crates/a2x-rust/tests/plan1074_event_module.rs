@@ -49,6 +49,73 @@ fn scratch() -> std::path::PathBuf {
 }
 
 #[test]
+fn editor_intrinsics_emit_typed_widget_host_imports() {
+    let source = r#"node Editor {
+    msg { Update }
+    model { var result str = "" }
+    view { text "Editor" {} }
+    on {
+        .Update -> {
+            let written = code_editor_set_text("probe", "你好")
+            if written {
+                .result = code_editor_text("probe")
+            }
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "editor.at",
+        LegacyWidgetAlias::Accept,
+        &[
+            "ac.runtime.text.v1".to_owned(),
+            "widget.editor/1".to_owned(),
+        ],
+        None,
+        true,
+    )
+    .unwrap();
+    let module = assemble_event_program_module(&program, "probe", "probe").unwrap();
+    assert!(module.lib_rs.contains("a2r.widget.bind.v1"));
+    assert!(module.lib_rs.contains(
+        "a2r_widget_call(\"auto.widget.editor.set-text.v1\", &[widget_abi::Arg::text(arg0), widget_abi::Arg::text(arg1)])"
+    ));
+    assert!(module.lib_rs.contains("a2r_widget_read_text(&text)"));
+}
+
+#[test]
+fn text_fallback_keeps_the_original_owned_title_available() {
+    let source = r#"node TitleProbe {
+    model { var out str = "waiting" }
+    msg { Write }
+    view { text f"${.out}" {} }
+    on {
+        .Write -> {
+            let title str = .out + " title"
+            var chosen str = title
+            try {
+                let d = json.parse("{}")
+                chosen = d.title ?? title
+            } catch {
+                chosen = "parse failed"
+            }
+            .out = chosen
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "title.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_owned(), "json.value/1".to_owned()],
+        None,
+        true,
+    )
+    .unwrap();
+    assemble_event_program_module(&program, "probe", "probe").unwrap();
+}
+
+#[test]
 #[ignore = "explicit build lane: invokes rustc; daily tier consumes the published module"]
 fn plan1074_event_module_builds_and_loads() {
     let program = compile_component_event_program_allow_stateless(
@@ -113,7 +180,7 @@ fn plan1074_event_module_builds_and_loads() {
 
 /// The same build lane for a `str`/`bool` model: owned string cells free the
 /// old buffer before a write, the getter copies the current bytes, and the
-/// seed entry crosses a borrowed string pair.
+/// seed entry crosses a borrowed string pair and preserves a 64-bit cell.
 #[test]
 #[ignore = "explicit build lane: invokes rustc; daily tier consumes the published module"]
 fn plan1074_event_module_str_bool_cells() {
@@ -128,6 +195,8 @@ fn plan1074_event_module_str_bool_cells() {
         var count int = 0
         var name str = "Auto"
         var dark bool = false
+        var stamp i64 = 0
+        var items []int = []
     }
     view { text "x" }
     on {
@@ -142,10 +211,19 @@ fn plan1074_event_module_str_bool_cells() {
         None,
         true,
     )
-    .expect("str/bool event program compiles");
+    .expect("str/bool/i64 event program compiles");
     let module = assemble_event_program_module(&program, "probe", "probe").expect("module");
-    assert_eq!(module.cells.len(), 3);
+    assert_eq!(module.cells.len(), 4);
     assert!(module.cells.iter().any(|c| c.name == "name" && c.str_cell));
+    let cell_symbol = |name: &str| {
+        module
+            .cells
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .symbol
+            .as_bytes()
+    };
     let dir = scratch();
     let lib_rs = dir.join("lib.rs");
     std::fs::write(&lib_rs, &module.lib_rs).expect("write lib.rs");
@@ -166,12 +244,14 @@ fn plan1074_event_module_str_bool_cells() {
     unsafe {
         let lib = Library::new(&dll).expect("load cdylib");
         let init: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.init.v1").unwrap();
-        let seed: Symbol<extern "C" fn(i32, i64, i32, i32) -> i32> =
+        let seed: Symbol<extern "C" fn(i32, i64, i32, i32, i64) -> i32> =
             lib.get(b"a2r.seed.v1").unwrap();
         let set: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.call.2.v1").unwrap();
-        let count: Symbol<extern "C" fn() -> i64> = lib.get(b"a2r.cell.0.v1").unwrap();
-        let name: Symbol<extern "C" fn(*mut u8, i32) -> i32> = lib.get(b"a2r.str.1.v1").unwrap();
-        let dark: Symbol<extern "C" fn() -> i64> = lib.get(b"a2r.cell.2.v1").unwrap();
+        let count: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("count")).unwrap();
+        let name: Symbol<extern "C" fn(*mut u8, i32) -> i32> =
+            lib.get(cell_symbol("name")).unwrap();
+        let dark: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("dark")).unwrap();
+        let stamp: Symbol<extern "C" fn() -> i64> = lib.get(cell_symbol("stamp")).unwrap();
         let mut buf = [0u8; 64];
         assert_eq!(init(), 0, "init status");
         assert_eq!(count(), 0, "initial count");
@@ -185,12 +265,19 @@ fn plan1074_event_module_str_bool_cells() {
         assert_eq!(&buf[..n as usize], b"S", "name after Set");
         let replacement = "Zed";
         assert_eq!(
-            seed(5, replacement.as_ptr() as i64, replacement.len() as i32, 1),
+            seed(
+                5,
+                replacement.as_ptr() as i64,
+                replacement.len() as i32,
+                1,
+                -5_000_000_000,
+            ),
             0,
             "seed status"
         );
         assert_eq!(count(), 5, "count seeded");
         assert_eq!(dark(), 1, "dark seeded");
+        assert_eq!(stamp(), -5_000_000_000, "i64 stamp seeded");
         let n = name(buf.as_mut_ptr(), buf.len() as i32);
         assert_eq!(&buf[..n as usize], b"Zed", "name seeded");
     }
@@ -466,8 +553,7 @@ widget DynListProbe {
     assert!(emitted.lib_rs.contains("a2x_dyn_unpack_list_i32("));
 }
 
-#[test]
-fn a2r_dyn_share_list_push_object_ctor_and_display_compile_with_rustc() {
+fn dyn_share_list_module_source() -> String {
     const SRC: &str = r#"
 widget DynShareProbe {
     msg { Run }
@@ -485,6 +571,7 @@ widget DynShareProbe {
             .out = f"{dyn_val}"
             .out = dyn_val.k.str()
             .out = .count.str()
+            .out = "value: " + dyn_val.k
             var acc List = []
             acc.push(copy_a)
             acc.push(copy_b)
@@ -557,16 +644,30 @@ widget DynShareProbe {
     };
     let emitted = assemble_event_program_module(&program, "s_dyn_share", "s_dyn_share")
         .expect("dyn share, list push, object ctor, and display lower cleanly on A2R");
-    assert!(emitted.lib_rs.contains("match a2x_str_display_dyn("));
-    assert!(emitted.lib_rs.contains("match a2x_str_display_i32("));
-    assert!(emitted.lib_rs.contains("a2x_dyn_share("));
-    assert!(emitted.lib_rs.contains("a2x_dyn_clone("));
+    emitted.lib_rs
+}
 
-    let tmp = std::env::temp_dir();
-    let pid = std::process::id();
-    let rs_path = tmp.join(format!("p1115_dyn_share_{pid}.rs"));
-    let rmeta_path = tmp.join(format!("libp1115_dyn_share_{pid}.rmeta"));
-    std::fs::write(&rs_path, &emitted.lib_rs).expect("write generated rust module");
+#[test]
+fn a2r_dyn_share_list_push_object_ctor_and_display() {
+    let source = dyn_share_list_module_source();
+    let (_, handler) = source
+        .split_once("fn fn___age_ev_on_Run(")
+        .expect("Run handler");
+    let (handler, _) = handler.split_once("\n}").expect("end of Run handler");
+    assert!(handler.contains("match a2x_str_display_dyn(&e"));
+    assert!(handler.contains("match a2x_str_display_i32("));
+    assert!(handler.contains("a2x_dyn_share("));
+    assert!(handler.contains("a2x_dyn_clone("));
+}
+
+#[test]
+#[ignore = "explicit build lane: invokes rustc on the generated dynamic module"]
+fn a2r_dyn_share_list_push_object_ctor_and_display_compile_with_rustc() {
+    let source = dyn_share_list_module_source();
+    let dir = scratch();
+    let rs_path = dir.join("lib.rs");
+    let rmeta_path = dir.join("libdyn_share.rmeta");
+    std::fs::write(&rs_path, source).expect("write generated rust module");
     let out = std::process::Command::new("rustc")
         .args([
             "--edition",
@@ -584,9 +685,122 @@ widget DynShareProbe {
         .expect("invoke rustc");
     let _ = std::fs::remove_file(&rs_path);
     let _ = std::fs::remove_file(&rmeta_path);
+    let _ = std::fs::remove_dir(dir);
     assert!(
         out.status.success(),
         "generated rust module failed rustc:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+fn record_seed_and_pack_module() -> ace_a2x_rust::EventModuleSource {
+    let source = r#"
+type Label {
+    text Str
+    active bool
+}
+type Row {
+    label Label
+    values List<int>
+}
+node RecordProbe {
+    model {
+        var count int = 0
+        var row Row = Row { label: Label { text: "original", active: false }, values: [1] }
+        var result str = ""
+    }
+    msg { Save }
+    view { text "Rows" {} }
+    on {
+        .Save -> {
+            let rebuilt Row = json.parse(json.stringify(.row))
+            .result = json.stringify(rebuilt)
+            .count = .row.values.len()
+        }
+    }
+}
+"#;
+    let program = ace_core::source::age_component::compile_component_event_program_root(
+        source,
+        "seed_record.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_owned(), "json.value/1".to_owned()],
+        None,
+        true,
+    )
+    .expect("checked record fixture");
+    assemble_event_program_module(&program, "record-seed", "record-seed")
+        .expect("assemble record seed and dynamic pack")
+}
+
+#[test]
+fn record_seed_and_pack_emit_checked_layout() {
+    let module = record_seed_and_pack_module();
+    let seed = module
+        .entries
+        .iter()
+        .find(|entry| entry.kind == ModuleEntryKind::Seed)
+        .expect("seed export");
+    assert_eq!(seed.params, ["i32", "i64", "i32", "i64", "i32"]);
+    assert!(module.lib_rs.contains("fn a2x_dyn_pack_RecRow("));
+    assert!(module.lib_rs.contains("fn a2x_dyn_pack_RecLabel("));
+    assert!(module.lib_rs.contains("a2x_dyn_unpack_list_with(value"));
+}
+
+#[test]
+#[ignore = "explicit build lane: builds and loads the generated record seed cdylib"]
+fn record_seed_and_pack_round_trip() {
+    let module = record_seed_and_pack_module();
+    let dir = scratch();
+    let source = dir.join("lib.rs");
+    let binary = dir.join(format!("record_seed{}", std::env::consts::DLL_SUFFIX));
+    std::fs::write(&source, module.lib_rs).expect("write generated source");
+    let out = std::process::Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=cdylib", "-A", "warnings", "-o"])
+        .arg(&binary)
+        .arg(&source)
+        .output()
+        .expect("invoke rustc");
+    assert!(
+        out.status.success(),
+        "generated record module failed rustc:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    unsafe {
+        let lib = Library::new(&binary).expect("open record module");
+        let init: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.init.v1").unwrap();
+        let seed: Symbol<extern "C" fn(i32, i64, i32, i64, i32) -> i32> =
+            lib.get(b"a2r.seed.v1").unwrap();
+        let save = module
+            .entries
+            .iter()
+            .find(|entry| entry.msg.as_deref() == Some("Save"))
+            .unwrap();
+        let save: Symbol<extern "C" fn() -> i32> = lib.get(save.symbol.as_bytes()).unwrap();
+        let count = module.cells.iter().find(|cell| cell.name == "count").unwrap();
+        let count: Symbol<extern "C" fn() -> i64> = lib.get(count.symbol.as_bytes()).unwrap();
+        let result = module.cells.iter().find(|cell| cell.name == "result").unwrap();
+        let result: Symbol<extern "C" fn(*mut u8, i32) -> i32> =
+            lib.get(result.symbol.as_bytes()).unwrap();
+        assert_eq!(init(), 0);
+
+        let payload = r#"{"label":{"text":"中文","active":true},"values":[7,9]}"#;
+        assert_eq!(seed(17, payload.as_ptr() as i64, payload.len() as i32, 0, 0), 0);
+        let bad = r#"{"label":{"text":"wrong","active":0},"values":[3]}"#;
+        assert_eq!(seed(99, bad.as_ptr() as i64, bad.len() as i32, 0, 0), -1);
+        assert_eq!(count(), 17, "malformed record must leave scalar seeds intact");
+        assert_eq!(save(), 0);
+        assert_eq!(count(), 2, "packing must preserve the source record and its list");
+        let mut buf = [0u8; 256];
+        let size = result(buf.as_mut_ptr(), buf.len() as i32) as usize;
+        assert_eq!(
+            std::str::from_utf8(&buf[..size]).unwrap(),
+            r#"{"label":{"active":true,"text":"中文"},"values":[7,9]}"#
+        );
+    }
+    for output in std::fs::read_dir(&dir).unwrap() {
+        std::fs::remove_file(output.unwrap().path()).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
 }

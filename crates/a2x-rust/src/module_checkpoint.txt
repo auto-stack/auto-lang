@@ -1,0 +1,25 @@
+// A native checkpoint owns independent values for the live module statics.
+trait Wave2Value: Sized {
+    fn checkpoint_copy(&self) -> A2xResult<Self>;
+    fn checkpoint_free(&mut self) {}
+}
+
+struct Wave2Owned<T: Wave2Value>(Option<T>);
+
+impl<T: Wave2Value> Wave2Owned<T> {
+    fn capture(value: &T) -> A2xResult<Self> {
+        Ok(Self(Some(value.checkpoint_copy()?)))
+    }
+
+    fn take(&mut self) -> T {
+        self.0.take().unwrap()
+    }
+}
+
+impl<T: Wave2Value> Drop for Wave2Owned<T> {
+    fn drop(&mut self) {
+        if let Some(value) = &mut self.0 {
+            value.checkpoint_free();
+        }
+    }
+}

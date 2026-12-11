@@ -23,6 +23,13 @@ use crate::clock::MonotonicInstant as Instant;
 
 mod init;
 
+fn is_age_2d_resource_constructor(symbol: &str) -> bool {
+    matches!(
+        symbol,
+        "age.material2d.color.v1" | "age.mesh2d.quad.v1" | "age.mesh2d.circle.v1"
+    )
+}
+
 /// Verifier rejection taxonomy. `Resource` breaches are budget outcomes;
 /// `Unsupported` is out-of-profile content; `Invalid` is every structural,
 /// typing, control-flow or initialization violation.
@@ -897,16 +904,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || imp.symbol == crate::math_value::SYMBOL
                         || crate::widget_host::is_widget_host_symbol(&imp.symbol)
                         || crate::shell_host::is_shell_symbol(&imp.symbol)
-                        || matches!(
-                            imp.symbol.as_str(),
-                            "age.material2d.color.v1"
-                                | "age.mesh2d.quad.v1"
-                                | "age.mesh2d.circle.v1"
-                                // PLAN-981（IF-981-GFX-AV-SEAM）：纯值构造器
-                                //（其余 gfx 符号在调用点车道具名拒，不会成为
-                                // 存活 import）。
-                                | "age.frame2d.at.v1"
-                        )
+                        || is_age_2d_resource_constructor(&imp.symbol)
+                        || imp.symbol == "age.frame2d.at.v1"
                         // The AC package lowerer emits this checked file
                         // identity call for its versioned native host table.
                         || imp.symbol == "age.model3d.glb.v1"
@@ -974,6 +973,18 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 // ——AGE 包声明资源端口（g01 的 `resources.*`）即携带；观察
                 // 车道把端口构造 lower 成 record Aggregate（无 IO/宿主授予）。
                 || (self.is_owned && matches!(c.as_str(), "age2d.resource" | "age3d.resource"))
+                // AC Wave 2 combines the checked model identity import with
+                // closures-family values from the math3d package.
+                || (self.is_closures
+                    && c == "age3d.resource"
+                    && self.module.imports.iter().any(|i| i.symbol == "age.model3d.glb.v1"))
+                // PLAN-1327: a dynamic AGE package can carry the same pure
+                // 2D constructors. Match the import identity left by lower.
+                || (self.is_dynamic
+                    && c == "age2d.resource"
+                    && self.module.imports.iter().any(|import| {
+                        is_age_2d_resource_constructor(&import.symbol)
+                    }))
                 // PLAN-968: scheduler-surface modules admit the console
                 // capabilities (task-handler stdout observation).
                 || (self.module.host_imports.iter().any(|h| h.symbol.starts_with("auto.console."))
@@ -3634,8 +3645,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 return Err(err(
                                     "mir.field-type",
                                     format!(
-                                        "field-get dst type {} does not match path final type {}",
-                                        dt, final_ty
+                                        "field-get dst type {} ({}) does not match path final type {} ({})",
+                                        dt,
+                                        self.type_label(dt),
+                                        final_ty,
+                                        self.type_label(final_ty),
                                     ),
                                 ));
                             }
@@ -3654,8 +3668,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     return Err(err(
                         "mir.field-type",
                         format!(
-                            "field-get dst type {} does not match path final type {}",
-                            dt, final_ty
+                            "field-get dst type {} ({}) does not match path final type {} ({})",
+                            dt,
+                            self.type_label(dt),
+                            final_ty,
+                            self.type_label(final_ty),
                         ),
                     ));
                 }
@@ -3756,8 +3773,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         return Err(err(
                             "mir.aggregate-field-type",
                             format!(
-                                "aggregate operand #{} has type {}, field `{}` wants {}",
-                                fi_, ot, field.name, field.ty
+                                "aggregate operand #{} has type {} ({}), field `{}` wants {} ({})",
+                                fi_,
+                                ot,
+                                self.type_label(ot),
+                                field.name,
+                                field.ty,
+                                self.type_label(field.ty),
                             ),
                         ));
                     }

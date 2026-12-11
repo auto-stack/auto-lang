@@ -403,11 +403,21 @@ pub(crate) fn project_program_with_caps(
         if !av_visible {
             continue;
         }
+        if kind == k.tag_item.unwrap_or(u32::MAX) {
+            let span = first_leaf_span(&eng.cx, node);
+            eng.cx.reject(span, || {
+                Diagnostic::new(
+                    Stage::Text,
+                    "source.legacy-tag-declaration",
+                    "the `tag` declaration was retired; use `enum`",
+                    span,
+                )
+            });
+            continue;
+        }
         if kind == k.fn_item
             || kind == k.type_item.unwrap_or(u32::MAX)
             || kind == k.enum_item.unwrap_or(u32::MAX)
-            // PLAN-962（T-08）：tag/union 声明同走声明项门。
-            || kind == k.tag_item.unwrap_or(u32::MAX)
             || kind == k.union_item.unwrap_or(u32::MAX)
             || Some(kind) == const_item_kind
             || Some(kind) == var_item_kind
@@ -474,12 +484,9 @@ pub(crate) fn project_program_with_caps(
                 }
                 items.push(Item::Fn(function));
             } else if kind == k.enum_item.unwrap_or(u32::MAX)
-                || kind == k.tag_item.unwrap_or(u32::MAX)
                 || kind == k.union_item.unwrap_or(u32::MAX)
             {
-                // PLAN-962（T-08）：tag = enum 别名；union = tagged 安全联合
-                // ——同构投影到 Enum AST（union 的读语义由变体 guard 承载：
-                // 非活动臂 is-分支不匹配）。
+                // Union arms use the same guarded variant representation as enums.
                 items.push(Item::Enum(eng.run_enum_item(node)));
             } else if Some(kind) == age_let_item_kind {
                 // PLAN-981（IF-981-ORIGINAL）：模块级 `let` 无注解，类型由**初值**
@@ -2255,8 +2262,19 @@ impl<'c, 'a> Walker<'c, 'a> {
                     return Some(self.name_error(ng, ntext, nsp, "local name"));
                 }
                 self.i += 1;
-                // 注解
-                if let Some((asp, ag, atext, _)) = self.cur() {
+                // The recovered error region can start at a valid list annotation.
+                let annotation = self.i;
+                while self.cx.profile.is_auto_language()
+                    && matches!(self.cur(), Some((_, _, "[", _)))
+                    && matches!(self.at(self.i + 1), Some((_, _, "]", _)))
+                {
+                    self.i += 2;
+                }
+                if self.i != annotation {
+                    if let Some(d) = self.walk_closure_param_type() {
+                        return Some(d);
+                    }
+                } else if let Some((asp, ag, atext, _)) = self.cur() {
                     let is_type = atext == "int" || atext == "i32" || atext == "bool";
                     // PLAN-928（T-04）：collections 词域——Str/char(closures) 收，
                     // 小写 str/char 拒；text 面三词全收。
@@ -2332,7 +2350,7 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
                 self.sep_check()
             }
-            "if" => {
+            "if" => loop {
                 self.i += 1;
                 if let Some(d) = self.walk_condition() {
                     return Some(d);
@@ -2345,6 +2363,11 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
                 if matches!(self.cur(), Some((_, _, "else", _))) {
                     self.i += 1;
+                    if matches!(self.cx.profile, SourceProfile::Auto | SourceProfile::AgePackage)
+                        && matches!(self.cur(), Some((_, _, "if", _)))
+                    {
+                        continue;
+                    }
                     if let Some(d) = self.expect_text("{") {
                         return Some(d);
                     }
@@ -2352,8 +2375,8 @@ impl<'c, 'a> Walker<'c, 'a> {
                         return Some(d);
                     }
                 }
-                self.sep_check()
-            }
+                break self.sep_check();
+            },
             "while" => {
                 // PLAN-984 (B-SHELL): plain `while` is part of the Auto
                 // language face; the other wide faces keep the refusal.
@@ -3013,10 +3036,7 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
             } else if text == "true" || text == "false" {
                 self.i += 1;
-            } else if matches!(text, "tag" | "ext" | "has" | "spec" | "spawn") && self.cx.age_face {
-                // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它
-                // 当表达式名（`button tag`——标签按钮的标签就是循环值）。文法
-                // 只在两个 AGE 面开了这个原子，投影同开口；其它面仍按关键字拒。
+            } else if matches!(text, "ext" | "has" | "spec" | "spawn") && self.cx.age_face {
                 self.i += 1;
             } else if text == "!" {
                 if wide {
@@ -3078,6 +3098,11 @@ impl<'c, 'a> Walker<'c, 'a> {
                     )
                 };
                 return Some(self.unsupported(msg, sp));
+            } else if text == "["
+                && self.cx.profile.is_auto_language()
+                && matches!(self.at(self.i + 1), Some((_, _, "]", _)))
+            {
+                self.i += 2;
             } else if text == "(" {
                 if self.cx.profile.is_closures() && self.closure_header_ahead_tokens(self.i) {
                     // F-941-11（PLAN-941 r8）：`( 参数 ) =>` lambda 头——镜像旧
@@ -14415,7 +14440,6 @@ impl<'a> Engine<'a> {
                     && (mk == self.cx.k.tok_r_link
                         || mk == self.cx.k.tok_r_task
                         || mk == self.cx.k.tok_r_ext
-                        || mk == self.cx.k.tok_r_tag
                         || mk == self.cx.k.tok_r_has))
                 || ((self.cx.profile.is_age_family() || self.cx.age_face)
                     && mk == self.cx.k.tok_type_kw)

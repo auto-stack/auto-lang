@@ -34,6 +34,9 @@ pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
 pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
 pub const CAP_AGE3D_PROCEDURAL_INSTANCING: &str = "age3d.procedural-instancing.v1";
 pub const CAP_AGE3D_LIGHTING_ENV: &str = "age3d.lighting-env.v1";
+pub const CAP_AGE3D_INTERACTION_CAMERA: &str = "age3d.interaction-camera.v1";
+pub const CAP_AGE3D_RAPIER_PHYSICS: &str = "age3d.physics-rapier3d.v1";
+pub const CAP_AGE3D_PARTICLES_SKINNING: &str = "age3d.particles-skinning.v1";
 pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
@@ -504,6 +507,13 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "envLight",
     "fog3d",
     "camera3d",
+    "cameraController3d",
+    "physicsWorld3d",
+    "rigidBody3d",
+    "collider3d",
+    "characterController3d",
+    "vehicleController3d",
+    "particleEmitter3d",
     "postfx3d",
 ];
 
@@ -542,6 +552,11 @@ pub enum AttrValueKind {
     LightingVec3,
     LightingEnvKind,
     LightingFogMode,
+    InteractionLiteral,
+    PhysicsLiteral,
+    EffectsLiteral,
+    InteractionBool,
+    InteractionTarget,
     PostFxFloat,
     PostFxBool,
     PostFxString,
@@ -580,6 +595,22 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         LightingEnvKind, LightingFloat, LightingFogMode, LightingVec3, PbrFloat, PbrIndex,
         PbrMaterialRef, PbrVec3,
     };
+    if key == "pickable" && supports_pickable(element) {
+        return Some(AttrValueKind::InteractionBool);
+    }
+    if is_physics_row(element) {
+        return physics_attr(element, key).then_some(AttrValueKind::PhysicsLiteral);
+    }
+    if element == "particleEmitter3d" {
+        return matches!(key,
+            "position" | "emit_shape" | "emit_radius" | "emit_half_extents" | "rate" | "burst_count"
+            | "max_particles" | "lifetime_min" | "lifetime_max" | "velocity_min" | "velocity_max"
+            | "spread_deg" | "gravity" | "damping" | "size_start" | "size_end"
+            | "color_start" | "color_end" | "alpha_start" | "alpha_end"
+            | "blending" | "albedo_map" | "playing" | "seed" | "target_node"
+            | "view_space" | "burst_event" | "burst_source" | "burst_event_count"
+        ).then_some(AttrValueKind::EffectsLiteral);
+    }
     match element {
         "pbrMaterial" => return match key {
             "base_color_linear" | "emissive" => Some(PbrVec3),
@@ -635,6 +666,14 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             "fov" => Some(LightingFloat),
             _ => None,
         },
+        "cameraController3d" => return match key {
+            "mode" | "target_node" => Some(AttrValueKind::InteractionLiteral),
+            "target" => Some(AttrValueKind::InteractionTarget),
+            "distance" | "min_distance" | "max_distance" | "yaw" | "pitch" | "min_pitch"
+            | "max_pitch" | "damping" | "move_speed" | "look_sensitivity" => Some(LightingFloat),
+            "auto_rotate" | "pointer_lock" | "follow_heading" => Some(AttrValueKind::InteractionBool),
+            _ => None,
+        },
         "postfx3d" => return match key {
             "tonemapping" => Some(AttrValueKind::PostFxString),
             "exposure" | "bloom_threshold" | "bloom_strength" | "bloom_radius" => {
@@ -649,7 +688,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
                 "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
                 | "tube" | "metallic" | "roughness" => Some(AttrValueKind::ProceduralFloat),
                 "opacity" | "normal_scale" => Some(AttrValueKind::PostFxFloat),
-                "transparent" => Some(AttrValueKind::PostFxBool),
+                "transparent" | "view_space" => Some(AttrValueKind::PostFxBool),
                 "blending" | "albedo_map" | "normal_map" | "roughness_map" | "metallic_map"
                 | "emissive_map" => Some(AttrValueKind::PostFxString),
                 "segments" | "width_segments" | "height_segments" | "radial_segments"
@@ -690,6 +729,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             return Some(kind);
         }
         match key {
+            "deform" | "blend_to" | "blend_weight" | "time_scale" | "morph_weights" => return Some(AttrValueKind::EffectsLiteral),
             "asset" => return Some(AttrValueKind::ResourceRef),
             "instance" => return Some(AttrValueKind::SceneAssetSelection),
             "pbr" => return Some(PbrMaterialRef),
@@ -722,6 +762,14 @@ pub fn is_opaque_pbr_row(kind: &str) -> bool {
 
 pub fn is_procedural_instancing_row(kind: &str) -> bool {
     matches!(kind, "primitive3d" | "instancedMesh")
+}
+
+pub(crate) fn is_raycast_message(name: &str) -> bool {
+    matches!(name, "RaycastMove" | "RaycastDown" | "RaycastUp")
+}
+
+pub fn supports_pickable(kind: &str) -> bool {
+    matches!(kind, "primitive3d" | "model3d" | "instancedMesh")
 }
 
 pub fn is_lighting_env_row(kind: &str) -> bool {
@@ -780,6 +828,8 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_procedural_instancing_row(element)
         || is_lighting_env_row(element)
         || is_postfx_row(element)
+        || matches!(element, "cameraController3d" | "particleEmitter3d")
+        || is_physics_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
     }
@@ -791,7 +841,8 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     }
     match key {
         "kind" => is_2d_leaf,
-        "asset" | "instance" | "pbr" => element == "model3d",
+        "asset" | "instance" | "pbr" | "pickable" => element == "model3d",
+        "deform" | "blend_to" | "blend_weight" | "time_scale" | "morph_weights" => element == "model3d",
         key if clip_attr_kind(key).is_some() => element == "model3d",
         // 3D 专属
         "yaw" | "pitch" | "model" => is_3d,
@@ -800,6 +851,38 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         "size" | "material" | "mesh" | "image" | "frame" | "flip" | "layer" | "rgba" => is_2d_leaf,
         // 两类都可用
         "position" | "visible" | "tint" | "x" | "y" | "diameter" => true,
+        _ => false,
+    }
+}
+
+pub(crate) fn is_physics_row(element: &str) -> bool {
+    matches!(
+        element,
+        "physicsWorld3d" | "rigidBody3d" | "collider3d" | "characterController3d" | "vehicleController3d"
+    )
+}
+
+fn physics_attr(element: &str, key: &str) -> bool {
+    match element {
+        "physicsWorld3d" => matches!(key, "gravity" | "fixed_dt" | "max_substeps" | "seed"),
+        "rigidBody3d" => matches!(
+            key, "target_node" | "body_type" | "linear_velocity" | "linear_damping"
+                | "angular_damping" | "ccd_enabled" | "trigger_velocity"
+        ),
+        "collider3d" => matches!(
+            key, "body" | "shape" | "half_extents" | "radius" | "half_height" | "vertices"
+                | "triangles" | "offset" | "rotation" | "mass" | "density" | "friction"
+                | "restitution" | "is_sensor"
+        ),
+        "characterController3d" => matches!(
+            key, "body" | "radius" | "half_height" | "max_slope_deg" | "step_height"
+                | "snap_to_ground" | "jump_speed"
+        ),
+        "vehicleController3d" => matches!(
+            key, "body" | "wheel_nodes" | "wheel_radius" | "rest_length" | "suspension_stiffness"
+                | "suspension_damping" | "suspension_travel" | "max_steer_deg" | "max_engine_force"
+                | "max_brake_force"
+        ),
         _ => false,
     }
 }

@@ -4,10 +4,11 @@ use crate::atom_text::Diagnostic;
 use crate::source::age_component::{ComponentNode, ComponentSceneAttr, ComponentSceneInstance};
 use crate::source::age_h0::text_diag;
 use crate::source::age_resources::{
-    is_env_light_kind, is_fog_mode, is_lighting_env_row, AttrValueKind, CAP_AGE3D_LIGHTING_ENV,
-    MAX_DIR_LIGHTS, MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS,
+    is_env_light_kind, is_fog_mode, is_lighting_env_row, is_raycast_message, supports_pickable, AttrValueKind,
+    CAP_AGE3D_INTERACTION_CAMERA, CAP_AGE3D_LIGHTING_ENV, MAX_DIR_LIGHTS, MAX_POINT_LIGHTS,
+    MAX_SPOT_LIGHTS,
 };
-use crate::source::ast::{ExprKind, FnItem, TypeWord};
+use crate::source::ast::{Expr, ExprKind, FnItem, Ident, TypeWord};
 use std::collections::BTreeSet;
 
 pub(crate) fn lighting_env_scene_value_functions(
@@ -20,15 +21,41 @@ pub(crate) fn lighting_env_scene_value_functions(
     name: &str,
 ) -> Result<Vec<(AgeSceneValueFn, FnItem)>, Vec<Diagnostic>> {
     match kind {
-        AttrValueKind::LightingEnvKind | AttrValueKind::LightingFogMode => Ok(Vec::new()),
+        AttrValueKind::LightingEnvKind
+        | AttrValueKind::LightingFogMode
+        | AttrValueKind::InteractionLiteral => Ok(Vec::new()),
+        AttrValueKind::InteractionBool => {
+            synthesize_scalar(node, node_index, instances, row, attr, name, TypeWord::Bool)
+        }
         AttrValueKind::LightingFloat => {
             synthesize_scalar(node, node_index, instances, row, attr, name, TypeWord::Float)
         }
         AttrValueKind::LightingVec3 => {
             synthesize_vec3(node, node_index, instances, row, attr, name)
         }
+        AttrValueKind::InteractionTarget => {
+            let projected = interaction_target_attr(attr);
+            synthesize_vec3(node, node_index, instances, row, &projected, name)
+        }
         _ => Ok(Vec::new()),
     }
+}
+
+pub(super) fn interaction_target_attr(attr: &ComponentSceneAttr) -> ComponentSceneAttr {
+    let mut projected = attr.clone();
+    if !matches!(&attr.value.kind, ExprKind::TupleLit(_)) {
+        let span = attr.value.span;
+        projected.value.kind = ExprKind::TupleLit(
+            ["x", "y", "z"].into_iter().map(|field| Expr {
+                span,
+                kind: ExprKind::Field {
+                    base: Box::new(attr.value.clone()),
+                    name: Ident { name: field.into(), span },
+                },
+            }).collect(),
+        );
+    }
+    projected
 }
 
 fn check_str_enum(
@@ -45,6 +72,97 @@ fn check_str_enum(
             format!("{err_msg} (got `{val}`)"),
             attr.value.span,
         ));
+    }
+    Ok(())
+}
+
+pub(super) fn check_interaction_profile(
+    node: &ComponentNode,
+    capabilities: &[String],
+) -> Result<(), Diagnostic> {
+    let rows = &node.view.scene_components;
+    let enabled = capabilities.iter().any(|cap| cap == CAP_AGE3D_INTERACTION_CAMERA);
+    let mut controller_seen = false;
+    let mut interaction_seen = false;
+    for row in rows {
+        let controller = row.kind == "cameraController3d";
+        let pickable = row.attrs.iter().find(|attr| attr.key == "pickable" && supports_pickable(&row.kind));
+        if !controller && pickable.is_none() {
+            continue;
+        }
+        interaction_seen = true;
+        if !enabled {
+            return Err(text_diag(
+                "source.age.interaction-camera-capability",
+                "cameraController3d and pickable require age3d.interaction-camera.v1",
+                pickable.map_or(row.span, |attr| attr.span),
+            ));
+        }
+        if rows.iter().filter(|other| other.name == row.name).count() != 1 {
+            return Err(text_diag(
+                "source.age.interaction-camera-row",
+                "interactive scene row names must be unique",
+                row.span,
+            ));
+        }
+        if controller && std::mem::replace(&mut controller_seen, true) {
+            return Err(text_diag(
+                "source.age.interaction-camera-row",
+                "at most one cameraController3d is supported per view-3d",
+                row.span,
+            ));
+        }
+        let mut keys = BTreeSet::new();
+        for attr in &row.attrs {
+            if !keys.insert(attr.key.as_str()) {
+                return Err(text_diag(
+                    "source.age.interaction-camera-attr",
+                    format!("duplicate `{}` attribute on `{}`", attr.key, row.name),
+                    attr.span,
+                ));
+            }
+            match (controller, attr.key.as_str()) {
+                (true, "mode") => check_str_enum(
+                    attr,
+                    |mode| matches!(mode, "orbit" | "follow" | "first_person" | "fly"),
+                    "cameraController3d.mode must be orbit, follow, first_person, or fly",
+                )?,
+                (true, "target_node")
+                    if !matches!(&attr.value.kind, ExprKind::StrLit(name)
+                        if rows.iter().filter(|target| &target.name == name).count() == 1
+                            && rows.iter().any(|target| &target.name == name
+                                && matches!(target.kind.as_str(), "primitive3d" | "model3d"))) =>
+                {
+                    return Err(text_diag(
+                        "source.age.interaction-camera-target",
+                        "target_node requires the unique name of a primitive3d or model3d row",
+                        attr.value.span,
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    if interaction_seen {
+        for message in &node.messages {
+            if !is_raycast_message(&message.name) {
+                continue;
+            }
+            let payload: Vec<_> = message.payload.iter().map(String::as_str).collect();
+            if message.outbound || !matches!(
+                payload.as_slice(),
+                ["bool", "str" | "Str", "int" | "i32", "Vec3", "Vec3", "float" | "f32"]
+            ) {
+                return Err(text_diag(
+                    "source.age.interaction-camera-payload",
+                    format!(
+                        "{} requires a local message payload (bool, str, int, Vec3, Vec3, float)",
+                        message.name,
+                    ),
+                    message.span,
+                ));
+            }
+        }
     }
     Ok(())
 }

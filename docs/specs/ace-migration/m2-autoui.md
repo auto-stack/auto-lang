@@ -1556,3 +1556,17 @@ AutoEdit 的文件树越过动态列表恢复及再次装箱后进入宿主原�
 受检 A2R 桌面事件中的 `TextDisplay` 按值表示选择显示助手。动态值借用 `A2xDyn` 调用 `a2x_str_display_dyn`，列表元素已有的借用可以直接传递。静态 `i32` 继续走整数助手，显示沿用现有动态格式规则和模块 ABI。
 
 Windows 应用定向复验见 [PLAN-1326 交付记录](../../plans/reports/1326-delivery.md)。
+
+### 2026-12-10 PLAN-1323 · 受检 A2R 桌面编辑器宿主
+
+受检的 A2R 桌面事件模块通过 `a2r.widget.bind.v1` 绑定共享 widget 宿主。编译器按 `WidgetHostOp` 核对声明的 `widget.editor/1` 或 `widget.host/1` 能力，宿主按同一目录验证参数和结果。编辑器文本以同步 UTF-8 传入，返回字节由调用方复制并持有。控制台及编辑器操作通过 AV 共享分发器交给 AutoUI provider。桌面包的有符号 64 位模型状态以 `i64` 播种和读回。
+
+### 2026-12-11 PLAN-1327 · A2R 具名记录与宽事件
+
+受检事件将具名记录按已核对的字段布局装箱为动态对象。嵌套记录和列表按同一规则转换，源记录仍可使用。动态值恢复到具名记录时校验字段类型，嵌套处理沿用动态值深度上限和现有集合错误。事件模块的具名记录 seed 使用 UTF-8 JSON 指针与长度。记录负载通过校验后才写入模型，错误负载返回失败。既有标量和文本 seed 保持原调用载体。
+
+普通 handler 的签名最多六个调用字时使用 `a2r.call.<ordinal>.v1`，较宽签名使用 `a2r.call.<ordinal>.frame.v1`，传入调用字数组与长度。宿主按元数据区分文本的指针和长度、标量及浮点位表示，拒绝参数数量不匹配的调用。[Wave 2 场景消息](age-w2-ac-a2r-parity.md) 使用其专用的 `a2r.w2.call.<ordinal>.v1`。
+
+### 2026-12-11 PLAN-1327 · merged AV 后端兼容操作
+
+受检后端的 `json.type_of`、`json.get`、`json.get_at`、`json.len` 走现有 JSON 能力与受检文本签名。`get` 与 `get_at` 返回 JSON 片段文本，缺失值返回 `null`。后端可经桌面宿主写文件和访问环境。已接入的 HTTP GET、POST、PUT、DELETE 回传状态和正文；网络及系统操作可挂起，结果通过当前后端请求的 worker 恢复。

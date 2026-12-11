@@ -21,7 +21,8 @@ fn typed_parts(
         (
             AttrValueKind::PbrVec3
             | AttrValueKind::ProceduralVec3
-            | AttrValueKind::LightingVec3,
+            | AttrValueKind::LightingVec3
+            | AttrValueKind::InteractionTarget,
             ExprKind::TupleLit(parts),
         ) if parts.len() == 3 => parts
             .iter()
@@ -31,7 +32,8 @@ fn typed_parts(
         (
             AttrValueKind::PbrVec3
             | AttrValueKind::ProceduralVec3
-            | AttrValueKind::LightingVec3,
+            | AttrValueKind::LightingVec3
+            | AttrValueKind::InteractionTarget,
             _,
         ) => {
             return Err(vec![text_diag(
@@ -54,7 +56,8 @@ fn typed_parts(
 fn value_type(kind: AttrValueKind) -> (TypeWord, &'static str) {
     match kind {
         AttrValueKind::ClipText => (TypeWord::StrOwned, "clip"),
-        AttrValueKind::ClipFlag | AttrValueKind::ProceduralBool | AttrValueKind::PostFxBool => {
+        AttrValueKind::ClipFlag | AttrValueKind::ProceduralBool | AttrValueKind::PostFxBool
+        | AttrValueKind::InteractionBool => {
             (TypeWord::Bool, "clip")
         }
         AttrValueKind::ClipFloat
@@ -127,12 +130,43 @@ pub struct EventBatchValue {
     pub def_id: String,
 }
 
+pub(crate) fn model_pose_value_kind(attr: &ComponentSceneAttr) -> Option<AttrValueKind> {
+    match attr.key.as_str() {
+        "position" => Some(AttrValueKind::LightingVec3),
+        "scale" if matches!(&attr.value.kind, ExprKind::TupleLit(_)) => {
+            Some(AttrValueKind::LightingVec3)
+        }
+        "scale" | "yaw" | "pitch" => Some(AttrValueKind::LightingFloat),
+        _ => None,
+    }
+}
+
+pub(crate) fn has_extended_model_pose(node: &ComponentNode) -> bool {
+    node.view.scene_components.iter().any(|row| {
+        matches!(row.kind.as_str(), "physicsWorld3d" | "particleEmitter3d")
+            || (row.kind == "model3d" && row.attrs.iter().any(|attr| {
+                attr.key == "deform" && matches!(attr.value.kind, ExprKind::BoolLit(true))
+            }))
+    })
+}
+
 pub(crate) fn event_scene_value_functions(
     node: &ComponentNode,
 ) -> Result<Vec<(EventSceneValue, FnItem)>, Vec<Diagnostic>> {
     let mut values = Vec::new();
+    let reads_model_pose = has_extended_model_pose(node) || node.view.scene_components.iter().any(|row| {
+        row.kind == "cameraController3d"
+            || (super::super::age_resources::supports_pickable(&row.kind)
+                && row.attrs.iter().any(|attr| attr.key == "pickable"))
+    });
     for row in &node.view.scene_components {
         for attr in &row.attrs {
+            let kind = scene_attr_value_kind(&row.kind, &attr.key);
+            let kind = if reads_model_pose && row.kind == "model3d" && kind == Some(AttrValueKind::Value) {
+                model_pose_value_kind(attr).or(kind)
+            } else {
+                kind
+            };
             let Some(
                 kind @ (AttrValueKind::PbrVec3
                 | AttrValueKind::PbrFloat
@@ -148,9 +182,11 @@ pub(crate) fn event_scene_value_functions(
                 | AttrValueKind::ProceduralColor
                 | AttrValueKind::LightingFloat
                 | AttrValueKind::LightingVec3
+                | AttrValueKind::InteractionTarget
+                | AttrValueKind::InteractionBool
                 | AttrValueKind::PostFxFloat
                 | AttrValueKind::PostFxBool),
-            ) = scene_attr_value_kind(&row.kind, &attr.key)
+            ) = kind
             else {
                 continue;
             };
@@ -161,6 +197,13 @@ pub(crate) fn event_scene_value_functions(
                 continue;
             }
             let (ty, _) = value_type(kind);
+            let converted;
+            let attr = if kind == AttrValueKind::InteractionTarget {
+                converted = super::lighting_env::interaction_target_attr(attr);
+                &converted
+            } else {
+                attr
+            };
             for (axis, expression) in typed_parts(attr, kind)? {
                 let expression = rename_expr(expression, FieldBinding::GlobalCell, &node.fields)?;
                 let name = format!("__age_ev_scene_{}", values.len());

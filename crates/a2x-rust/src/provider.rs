@@ -110,7 +110,7 @@ impl TargetProvider for RustTargetProvider {
         // be a record/text domain, so the family decides first. Every other
         // profile keeps PLAN-967's domain-based dispatch byte-identically.
         let mut source = match family {
-            Family::Collections => coll::collections_runtime_source(&marks),
+            Family::Collections => coll::package_collections_runtime_source(&marks, view)?,
             _ => match view.domain {
                 ace_core::hir::HirDomain::Text
                 | ace_core::hir::HirDomain::Record

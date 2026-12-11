@@ -6,7 +6,7 @@ use ace_core::source::age_package::{
 
 use super::{
     execute_bound_widget, widget_component, widget_view_fn_name_at, AgePackageCompilation,
-    CalleeRef, ComponentFieldValue, ExecLimits, MirInstr, MirModule, Value,
+    ComponentFieldValue, ExecLimits, MirModule, Value,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,90 +65,14 @@ pub(super) fn retain_entry_closure(mir: &mut MirModule) -> Result<(), String> {
 }
 
 pub(super) fn retain_closures(mir: &mut MirModule, entries: &[u32]) -> Result<(), String> {
-    let mut retained = vec![false; mir.funcs.len()];
-    let mut pending = mir.init.clone();
-    pending.push(mir.entry);
-    pending.extend_from_slice(entries);
-    while let Some(index) = pending.pop() {
-        let selected = retained
-            .get_mut(index as usize)
-            .ok_or_else(|| invalid("widget function index out of bounds"))?;
-        if *selected {
-            continue;
-        }
-        *selected = true;
-        pending.extend(
-            mir.funcs[index as usize]
-                .blocks
-                .iter()
-                .flat_map(|block| &block.instrs)
-                .filter_map(|instruction| match instruction {
-                    MirInstr::Call {
-                        callee: CalleeRef::Func(target),
-                        ..
-                    }
-                    | MirInstr::CreateClosure {
-                        callee: CalleeRef::Func(target),
-                        ..
-                    } => Some(*target),
-                    _ => None,
-                }),
-        );
-    }
-    let mut next = 0;
-    let mapping: Vec<_> = retained
-        .iter()
-        .map(|&keep| {
-            keep.then(|| {
-                let index = next;
-                next += 1;
-                index
-            })
-        })
-        .collect();
-    let mut retained = retained.into_iter();
-    mir.funcs.retain(|_| {
-        retained
-            .next()
-            .expect("mapping matches original function table")
-    });
-    let remap = |index: &mut u32| {
-        *index = mapping
-            .get(*index as usize)
-            .copied()
-            .flatten()
-            .ok_or_else(|| invalid("widget function target is outside its entry closure"))?;
-        Ok::<(), String>(())
-    };
-    remap(&mut mir.entry)?;
-    for index in &mut mir.init {
-        remap(index)?;
-    }
-    for instruction in mir
-        .funcs
-        .iter_mut()
-        .flat_map(|function| &mut function.blocks)
-        .flat_map(|block| &mut block.instrs)
-    {
-        match instruction {
-            MirInstr::Call {
-                callee: CalleeRef::Func(target),
-                ..
-            }
-            | MirInstr::CreateClosure {
-                callee: CalleeRef::Func(target),
-                ..
-            } => remap(target)?,
-            _ => {}
-        }
-    }
-    Ok(())
+    crate::entry_closure::retain_closures(mir, entries)
+        .map_err(|reason| invalid(&format!("widget {reason}")))
 }
 
 #[cfg(test)]
 #[test]
 fn entry_closure_retains_initializers_and_remaps_closure_bodies() {
-    use ace_av_core::mir::{MirBlock, MirFunction, OwnerScope, Terminator};
+    use ace_av_core::mir::{CalleeRef, MirBlock, MirFunction, MirInstr, OwnerScope, Terminator};
 
     let owner = OwnerScope {
         schema: "mir".into(),

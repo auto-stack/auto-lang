@@ -547,6 +547,51 @@ fn has_owning_call_return(block: &Block, promote_concat_str: bool) -> bool {
                         }
                     }
                 }
+                Stmt::Assign { target, value, .. } => {
+                    if promote_concat_str && target.path.is_empty() {
+                        match &value.kind {
+                            ExprKind::Call { .. }
+                            | ExprKind::MethodCall { .. }
+                            | ExprKind::Method { .. }
+                            | ExprKind::Binary { op: BinOp::Add, .. } => {
+                                *saw_call = true;
+                            }
+                            ExprKind::Var(id) if arm_bindings.contains(&id.name) => {
+                                *saw_call = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Stmt::Try {
+                    body,
+                    catch,
+                    finally,
+                    ..
+                } => {
+                    if !walk(body, false, promote_concat_str, arm_bindings, saw_call) {
+                        return false;
+                    }
+                    if let Some(c) = catch {
+                        let mut inner_bindings = arm_bindings.clone();
+                        if let Some(b) = &c.bind {
+                            inner_bindings.insert(b.name.clone());
+                        }
+                        if !walk(&c.body, false, promote_concat_str, &inner_bindings, saw_call) {
+                            return false;
+                        }
+                    }
+                    if let Some(f) = finally {
+                        if !walk(f, false, promote_concat_str, arm_bindings, saw_call) {
+                            return false;
+                        }
+                    }
+                }
+                Stmt::With { body, .. } => {
+                    if !walk(body, false, promote_concat_str, arm_bindings, saw_call) {
+                        return false;
+                    }
+                }
                 _ => {}
             }
         }
@@ -560,6 +605,159 @@ fn has_owning_call_return(block: &Block, promote_concat_str: bool) -> bool {
         &std::collections::BTreeSet::new(),
         &mut saw_call,
     ) && saw_call
+}
+
+/// Fixed-point over a function body: find text locals (`Str`/`StrOwned`/unannotated)
+/// that become owned (`StrOwned`) via reassignment (`out = out + ...`, etc.).
+fn collect_owned_text_assigned_locals(
+    block: &Block,
+    initial_env: &Env,
+    ctx: &mut Ctx,
+) -> std::collections::BTreeSet<String> {
+    let owned = Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
+    let is_text = |ty: &Ty| {
+        matches!(
+            ty,
+            Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+        )
+    };
+    fn pass(
+        b: &Block,
+        env: &mut Env,
+        ctx: &mut Ctx,
+        promoted: &mut std::collections::BTreeSet<String>,
+        owned: &Ty,
+        is_text: &impl Fn(&Ty) -> bool,
+    ) -> bool {
+        let mut changed = false;
+        let mut dummy_sites = Vec::new();
+        for s in &b.stmts {
+            match s {
+                Stmt::Let {
+                    name, ann, value, ..
+                } => {
+                    let inferred = estimate(value, env, ctx, &mut dummy_sites);
+                    let mut ty = ann.as_ref().map_or(inferred, Ty::of_ann);
+                    if promoted.contains(&name.name) && is_text(&ty) {
+                        ty = owned.clone();
+                    }
+                    env.0.insert(name.name.clone(), ty);
+                }
+                Stmt::VarUninit { name, ann, .. } => {
+                    let mut ty = Ty::of_ann(ann);
+                    if promoted.contains(&name.name) && is_text(&ty) {
+                        ty = owned.clone();
+                    }
+                    env.0.insert(name.name.clone(), ty);
+                }
+                Stmt::Assign { target, value, .. } if target.path.is_empty() => {
+                    let rhs_ty = estimate(value, env, ctx, &mut dummy_sites);
+                    if rhs_ty == *owned
+                        && env.0.get(&target.base.name).is_some_and(is_text)
+                    {
+                        if promoted.insert(target.base.name.clone()) {
+                            changed = true;
+                        }
+                        env.0.insert(target.base.name.clone(), owned.clone());
+                    }
+                }
+                Stmt::If { then, els, .. } => {
+                    let mut then_env = env.clone();
+                    if pass(then, &mut then_env, ctx, promoted, owned, is_text) {
+                        changed = true;
+                    }
+                    if let Some(e) = els {
+                        let mut els_env = env.clone();
+                        if pass(e, &mut els_env, ctx, promoted, owned, is_text) {
+                            changed = true;
+                        }
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                    let mut body_env = env.clone();
+                    if pass(body, &mut body_env, ctx, promoted, owned, is_text) {
+                        changed = true;
+                    }
+                }
+                Stmt::ForIn {
+                    var,
+                    value,
+                    iter,
+                    body,
+                    ..
+                } => {
+                    let it = estimate(iter, env, ctx, &mut dummy_sites);
+                    let mut inner = env.clone();
+                    inner
+                        .0
+                        .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
+                    if pass(body, &mut inner, ctx, promoted, owned, is_text) {
+                        changed = true;
+                    }
+                }
+                Stmt::IsMatch { arms, .. } => {
+                    for a in arms {
+                        let mut arm_env = env.clone();
+                        if pass(&a.body, &mut arm_env, ctx, promoted, owned, is_text) {
+                            changed = true;
+                        }
+                    }
+                }
+                Stmt::AggIsMatch {
+                    scrutinee, arms, ..
+                } => {
+                    for a in arms {
+                        if let super::ast::AggArmBody::Block(inner) = &a.body {
+                            let mut inner_env = bind_agg_arm_env(a, Some(scrutinee), env, ctx);
+                            if pass(inner, &mut inner_env, ctx, promoted, owned, is_text) {
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                Stmt::Try {
+                    body,
+                    catch,
+                    finally,
+                    ..
+                } => {
+                    let mut b_env = env.clone();
+                    if pass(body, &mut b_env, ctx, promoted, owned, is_text) {
+                        changed = true;
+                    }
+                    if let Some(c) = catch {
+                        let mut c_env = env.clone();
+                        if pass(&c.body, &mut c_env, ctx, promoted, owned, is_text) {
+                            changed = true;
+                        }
+                    }
+                    if let Some(f) = finally {
+                        let mut f_env = env.clone();
+                        if pass(f, &mut f_env, ctx, promoted, owned, is_text) {
+                            changed = true;
+                        }
+                    }
+                }
+                Stmt::With { body, .. } => {
+                    let mut w_env = env.clone();
+                    if pass(body, &mut w_env, ctx, promoted, owned, is_text) {
+                        changed = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        changed
+    }
+
+    let mut promoted = std::collections::BTreeSet::new();
+    for _ in 0..8 {
+        let mut env = initial_env.clone();
+        if !pass(block, &mut env, ctx, &mut promoted, &owned, &is_text) {
+            break;
+        }
+    }
+    promoted
 }
 
 /// Legacy str result annotations can describe an owning expression body.
@@ -618,7 +816,20 @@ fn complete_owned_text_results(program: &mut Program, promote_concat_str: bool) 
                     );
                 }
                 let mut tails = Vec::new();
-                collect_block_value(&f.body, &env, &mut ctx, &mut Vec::new(), &mut tails);
+                if promote_concat_str {
+                    let promoted_locals =
+                        collect_owned_text_assigned_locals(&f.body, &env, &mut ctx);
+                    collect_block_value_with_promoted(
+                        &f.body,
+                        &env,
+                        &mut ctx,
+                        &mut Vec::new(),
+                        &mut tails,
+                        &promoted_locals,
+                    );
+                } else {
+                    collect_block_value(&f.body, &env, &mut ctx, &mut Vec::new(), &mut tails);
+                }
                 if !tails.is_empty() {
                     let has_owned = tails.iter().any(|t| *t == owned);
                     let all_text_or_unknown = tails.iter().all(|t| {
@@ -2040,41 +2251,98 @@ fn bind_agg_arm_env(
     inner
 }
 
-fn collect_loop_value(
+fn collect_loop_value_with_promoted(
     b: &Block,
     env: &Env,
     ctx: &mut Ctx,
     sites: &mut Vec<(String, Vec<(usize, Ty)>, Span)>,
     tails: &mut Vec<Ty>,
+    promoted_locals: &std::collections::BTreeSet<String>,
 ) {
+    let owned = Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
+    let mut env = env.clone();
     for s in &b.stmts {
         match s {
+            Stmt::Let {
+                name, ann, value, ..
+            } => {
+                let inferred = estimate(value, &env, ctx, sites);
+                let mut ty = ann.as_ref().map_or(inferred, Ty::of_ann);
+                if promoted_locals.contains(&name.name)
+                    && matches!(
+                        ty,
+                        Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                    )
+                {
+                    ty = owned.clone();
+                }
+                env.0.insert(name.name.clone(), ty);
+            }
+            Stmt::VarUninit { name, ann, .. } => {
+                let mut ty = Ty::of_ann(ann);
+                if promoted_locals.contains(&name.name)
+                    && matches!(
+                        ty,
+                        Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                    )
+                {
+                    ty = owned.clone();
+                }
+                env.0.insert(name.name.clone(), ty);
+            }
             Stmt::Return { value, .. } => tails.push(if is_bare_return(value) {
                 Ty::Concrete(TypeRef::Builtin(TypeWord::Void))
             } else {
-                estimate(value, env, ctx, sites)
+                estimate(value, &env, ctx, sites)
             }),
             Stmt::If { then, els, .. } => {
-                collect_loop_value(then, env, ctx, sites, tails);
+                collect_loop_value_with_promoted(then, &env, ctx, sites, tails, promoted_locals);
                 if let Some(e) = els {
-                    collect_loop_value(e, env, ctx, sites, tails);
+                    collect_loop_value_with_promoted(e, &env, ctx, sites, tails, promoted_locals);
                 }
             }
             Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
-                collect_loop_value(body, env, ctx, sites, tails);
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals);
             }
-            Stmt::ForIn { body, .. } => collect_loop_value(body, env, ctx, sites, tails),
+            Stmt::ForIn {
+                var,
+                value,
+                iter,
+                body,
+                ..
+            } => {
+                let it = estimate(iter, &env, ctx, sites);
+                let mut inner = env.clone();
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
+                collect_loop_value_with_promoted(body, &inner, ctx, sites, tails, promoted_locals);
+            }
             Stmt::IsMatch { arms, .. } => {
                 for a in arms {
-                    collect_loop_value(&a.body, env, ctx, sites, tails);
+                    collect_loop_value_with_promoted(
+                        &a.body,
+                        &env,
+                        ctx,
+                        sites,
+                        tails,
+                        promoted_locals,
+                    );
                 }
             }
             Stmt::AggIsMatch { arms, .. } => {
                 for a in arms {
-                    let inner_env = bind_agg_arm_env(a, None, env, ctx);
+                    let inner_env = bind_agg_arm_env(a, None, &env, ctx);
                     match &a.body {
                         super::ast::AggArmBody::Block(inner) => {
-                            collect_loop_value(inner, &inner_env, ctx, sites, tails);
+                            collect_loop_value_with_promoted(
+                                inner,
+                                &inner_env,
+                                ctx,
+                                sites,
+                                tails,
+                                promoted_locals,
+                            );
                         }
                         super::ast::AggArmBody::Expr(expr) => {
                             estimate(expr, &inner_env, ctx, sites);
@@ -2082,9 +2350,33 @@ fn collect_loop_value(
                     }
                 }
             }
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals);
+                if let Some(c) = catch {
+                    collect_loop_value_with_promoted(
+                        &c.body,
+                        &env,
+                        ctx,
+                        sites,
+                        tails,
+                        promoted_locals,
+                    );
+                }
+                if let Some(f) = finally {
+                    collect_loop_value_with_promoted(f, &env, ctx, sites, tails, promoted_locals);
+                }
+            }
+            Stmt::With { body, .. } => {
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals);
+            }
             // Everything else is walked for call sites only (no value).
             Stmt::ExprStmt { value, .. } | Stmt::Assign { value, .. } => {
-                estimate(value, env, ctx, sites);
+                estimate(value, &env, ctx, sites);
             }
             _ => {}
         }
@@ -2098,6 +2390,19 @@ fn collect_block_value(
     sites: &mut Vec<(String, Vec<(usize, Ty)>, Span)>,
     tails: &mut Vec<Ty>,
 ) {
+    let empty = std::collections::BTreeSet::new();
+    collect_block_value_with_promoted(b, env, ctx, sites, tails, &empty);
+}
+
+fn collect_block_value_with_promoted(
+    b: &Block,
+    env: &Env,
+    ctx: &mut Ctx,
+    sites: &mut Vec<(String, Vec<(usize, Ty)>, Span)>,
+    tails: &mut Vec<Ty>,
+    promoted_locals: &std::collections::BTreeSet<String>,
+) {
+    let owned = Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
     let mut env = env.clone();
     for s in &b.stmts {
         match s {
@@ -2105,11 +2410,28 @@ fn collect_block_value(
                 name, ann, value, ..
             } => {
                 let inferred = estimate(value, &env, ctx, sites);
-                let ty = ann.as_ref().map_or(inferred, Ty::of_ann);
+                let mut ty = ann.as_ref().map_or(inferred, Ty::of_ann);
+                if promoted_locals.contains(&name.name)
+                    && matches!(
+                        ty,
+                        Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                    )
+                {
+                    ty = owned.clone();
+                }
                 env.0.insert(name.name.clone(), ty);
             }
             Stmt::VarUninit { name, ann, .. } => {
-                env.0.insert(name.name.clone(), Ty::of_ann(ann));
+                let mut ty = Ty::of_ann(ann);
+                if promoted_locals.contains(&name.name)
+                    && matches!(
+                        ty,
+                        Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                    )
+                {
+                    ty = owned.clone();
+                }
+                env.0.insert(name.name.clone(), ty);
             }
             // A valueless `return` is a Unit tail: every return bare = a
             // function with no result; bare mixed with a value keeps the
@@ -2139,16 +2461,18 @@ fn collect_block_value(
                 // PLAN-1182: an if-arm's trailing expression is that arm's
                 // value, not the function's — `if x { print(y) }` inside a
                 // value-returning function is not a void return.
-                collect_loop_value(then, &env, ctx, sites, tails);
+                collect_loop_value_with_promoted(then, &env, ctx, sites, tails, promoted_locals);
                 if let Some(e) = els {
-                    collect_loop_value(e, &env, ctx, sites, tails);
+                    collect_loop_value_with_promoted(e, &env, ctx, sites, tails, promoted_locals);
                 }
             }
             Stmt::While { cond, body, .. } => {
                 estimate(cond, &env, ctx, sites);
-                collect_loop_value(body, &env, ctx, sites, tails);
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals);
             }
-            Stmt::Loop { body, .. } => collect_loop_value(body, &env, ctx, sites, tails),
+            Stmt::Loop { body, .. } => {
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals)
+            }
             Stmt::ForIn {
                 var,
                 value,
@@ -2161,14 +2485,21 @@ fn collect_block_value(
                 inner
                     .0
                     .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
-                collect_loop_value(body, &inner, ctx, sites, tails);
+                collect_loop_value_with_promoted(body, &inner, ctx, sites, tails, promoted_locals);
             }
             Stmt::Assign { value, .. } => {
                 estimate(value, &env, ctx, sites);
             }
             Stmt::IsMatch { arms, .. } => {
                 for a in arms {
-                    collect_loop_value(&a.body, &env, ctx, sites, tails);
+                    collect_loop_value_with_promoted(
+                        &a.body,
+                        &env,
+                        ctx,
+                        sites,
+                        tails,
+                        promoted_locals,
+                    );
                 }
             }
             Stmt::AggIsMatch { scrutinee, arms, .. } => {
@@ -2177,13 +2508,44 @@ fn collect_block_value(
                     let inner_env = bind_agg_arm_env(a, Some(scrutinee), &env, ctx);
                     match &a.body {
                         super::ast::AggArmBody::Block(inner) => {
-                            collect_loop_value(inner, &inner_env, ctx, sites, tails);
+                            collect_loop_value_with_promoted(
+                                inner,
+                                &inner_env,
+                                ctx,
+                                sites,
+                                tails,
+                                promoted_locals,
+                            );
                         }
                         super::ast::AggArmBody::Expr(expr) => {
                             estimate(expr, &inner_env, ctx, sites);
                         }
                     }
                 }
+            }
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals);
+                if let Some(c) = catch {
+                    collect_loop_value_with_promoted(
+                        &c.body,
+                        &env,
+                        ctx,
+                        sites,
+                        tails,
+                        promoted_locals,
+                    );
+                }
+                if let Some(f) = finally {
+                    collect_loop_value_with_promoted(f, &env, ctx, sites, tails, promoted_locals);
+                }
+            }
+            Stmt::With { body, .. } => {
+                collect_loop_value_with_promoted(body, &env, ctx, sites, tails, promoted_locals);
             }
             _ => {}
         }

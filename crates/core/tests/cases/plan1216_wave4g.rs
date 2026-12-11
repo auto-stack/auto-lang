@@ -8,7 +8,9 @@ use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
 #[test]
 fn plan1216_w4g_age_package_helper_to_int_returns_i32() {
-    let lib_src = r#"pub fn take_int(v int) int {
+    let lib_src = r#"type ParseState { seq int }
+
+pub fn take_int(v int) int {
     return v + 1
 }
 
@@ -18,7 +20,9 @@ pub fn parse_opened(raw Str) int {
     opened = raw.to_int()
     let empty_n int = "".to_int()
     let kept int = raw.to_int().unwrap_or(0)
-    return take_int(opened) + x + empty_n + kept
+    let named = ParseState { seq: raw.to_int() }
+    let positional = ParseState(raw.to_int())
+    return take_int(opened) + x + empty_n + kept + named.seq + positional.seq
 }
 "#;
     let app_src = r#"use libview: parse_opened

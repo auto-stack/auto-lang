@@ -29,9 +29,11 @@ use ace_a2x_core::{A2xReject, SemanticView, Ty};
 use ace_core::source::age_component::ComponentEventProgram;
 use ace_core::source::ast::TypeWord;
 
-use crate::lower::{lower_functions, rust_fn_name};
+use crate::lower::{lower_functions, referenced_function_defs, rust_fn_name};
 use crate::print::print_program;
 use crate::rt::record_text_runtime_source;
+
+pub use crate::module_checkpoint::{CHECKPOINT_SYMBOL, FINISH_SYMBOL, RELEASE_SYMBOL};
 
 /// ABI tag of the generated Rust module.
 pub const A2R_MODULE_ABI: &str = "a2r.mod/1";
@@ -339,6 +341,23 @@ pub fn assemble_event_program_module(
     source_sha256: &str,
     input_hash: &str,
 ) -> Result<EventModuleSource, A2xReject> {
+    assemble_event_program_module_inner(program, source_sha256, input_hash, false)
+}
+
+pub fn assemble_wave2_event_program_module(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+) -> Result<EventModuleSource, A2xReject> {
+    assemble_event_program_module_inner(program, source_sha256, input_hash, true)
+}
+
+fn assemble_event_program_module_inner(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+    wave2: bool,
+) -> Result<EventModuleSource, A2xReject> {
     let view = SemanticView::from_checked_event_program(&program.checked)?;
     check_age_gfx_static_credits(&view)?;
     // Package/view-data selectors (`__age_state_<i>_<field>`) carry the list
@@ -350,8 +369,11 @@ pub fn assemble_event_program_module(
         // (`eval_expr`); any list or object/dyn type in the module rides the
         // collections lane, not only declared list model fields.
         || !view.list_types().is_empty()
-        || view.has_dyn_or_object_types();
-    let lowered = if has_view_data_lists {
+        || view.has_dyn_or_object_types()
+        || view.globals_model()?.iter().any(|global| {
+            global.symbol.starts_with("__age_ev_g_") && matches!(global.ty, Ty::Record(_))
+        });
+    let mut lowered = if has_view_data_lists {
         // The collections lane carries the list/record initializers and
         // operations the view-data pages need; the scalar lane would reject
         // `ListNew` before the module could build.
@@ -363,6 +385,30 @@ pub fn assemble_event_program_module(
     } else {
         lower_functions(&view)?
     };
+    // The package also carries scenario selectors for the AV view. The C
+    // event module exposes its own cells and does not export those selectors.
+    // Keep any selector still referenced by checked code or the init chain.
+    let referenced_defs = referenced_function_defs(&view);
+    let unused_selectors: std::collections::HashSet<_> = view
+        .functions()
+        .iter()
+        .filter(|f| {
+            f.source_name.contains("___age_state_") && !referenced_defs.contains(&f.def_index)
+        })
+        .map(|f| rust_fn_name(f.source_name))
+        .collect();
+    lowered
+        .functions
+        .retain(|f| !unused_selectors.contains(&f.name) || lowered.init_fns.contains(&f.name));
+    // Package specialization can retain an unused variant with a borrowed
+    // payload. No Rust declaration is needed when nothing refers to it.
+    lowered.variants.retain(|variant| {
+        !variant
+            .arms
+            .iter()
+            .any(|(_, payload)| *payload == Some(Ty::Str))
+            || view.references_type(variant.type_index)
+    });
 
     // Cells are derived from the lowered module statics, not from the
     // program's field spelling table: package pages mix store fields and
@@ -448,9 +494,20 @@ pub fn assemble_event_program_module(
         .collect();
     let mut seed_params = Vec::new();
     let mut seed_specs = Vec::new();
+    let mut record_decoders = std::collections::BTreeMap::new();
     for field in &seed_fields {
-        let spec = seed_spec(&field.0, &field.1)?;
-        seed_params.extend(spec.carriers.iter().map(|c| c.to_string()));
+        let name = format!("AGE_GLOBAL___age_ev_g_{}", field.0);
+        let record = lowered.statics.iter().find_map(|cell| match cell.ty {
+            Ty::Record(id) if cell.name == name => Some(id),
+            _ => None,
+        });
+        let spec = if let Some(id) = record {
+            crate::lower_coll::dyn_record_decoder(&view, Ty::Record(id), &mut record_decoders)?;
+            SeedSpec::Record { id, cell: name }
+        } else {
+            seed_spec(&field.0, &field.1)?
+        };
+        seed_params.extend(spec.carriers().iter().map(|c| c.to_string()));
         seed_specs.push(spec);
     }
     entries.push(ModuleEntry {
@@ -489,24 +546,45 @@ pub fn assemble_event_program_module(
             params.extend(carriers.iter().map(|c| c.to_string()));
             payload.push(payload_name(*ty).to_string());
         }
-        if params.len() > 6 {
+        let scene_event = !payload.is_empty()
+            && ace_core::source::age_package::w2::is_scene_event(&handler.msg);
+        let packed = wave2 && scene_event;
+        if packed
+            && !ace_core::source::age_package::w2::matches_event_payload(&handler.msg, &payload)
+        {
+            return Err(reject(
+                "a2r.w2.payload",
+                format!("incompatible Wave 2 event payload for `{}`", handler.msg),
+            ));
+        }
+        if !wave2 && scene_event && params.len() > 6 {
             return Err(reject(
                 "a2r.module.payload",
                 format!(
-                    "handler `{}` takes {} call words; the A2R call frames carry at most six",
-                    handler.msg,
-                    params.len()
+                    "handler `{}` requires the Wave 2 scene call frame",
+                    handler.msg
                 ),
             ));
         }
+        let symbol = if packed {
+            format!("a2r.w2.call.{next_ordinal}.v1")
+        } else if params.len() > 6 {
+            format!("a2r.call.{next_ordinal}.frame.v1")
+        } else {
+            format!("a2r.call.{next_ordinal}.v1")
+        };
         entries.push(ModuleEntry {
             ordinal: next_ordinal,
-            symbol: format!("a2r.call.{next_ordinal}.v1"),
+            symbol,
             def_id: handler.def_id.clone(),
             kind: ModuleEntryKind::Handler,
             msg: Some(handler.msg.clone()),
             payload,
-            params,
+            params: if packed {
+                vec!["i64".into(), "i32".into()]
+            } else {
+                params
+            },
             param_tys,
             result: vec!["i32".to_string()],
             thunk: None,
@@ -543,9 +621,11 @@ pub fn assemble_event_program_module(
     // Generated frames carry init/seed temporaries the source never reads
     // back; silence the producer's own lints so the explicit build lane is
     // warning-clean (the product code itself is unaffected).
-    lib.push_str("#![allow(unused_variables, unused_mut, dead_code)]
+    lib.push_str(
+        "#![allow(unused_variables, unused_mut, dead_code)]
 
-");
+",
+    );
     if lowered.coll {
         // The language channel's runtime carries the dynamic/object surface
         // the package view-data records use, on top of the collections one.
@@ -561,6 +641,21 @@ pub fn assemble_event_program_module(
     }
     lib.push('\n');
     lib.push_str(&crate::rt::age_host_runtime_source());
+    let widget_imports: Vec<_> = program.checked.bundle().modules[0]
+        .defs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, _)| widget_import(view.widget_host_symbol(index)?))
+        .collect();
+    if !widget_imports.is_empty() {
+        lib.push_str("\nmod widget_abi {\n");
+        lib.push_str(include_str!("widget_abi.rs"));
+        lib.push_str("}\n");
+        lib.push_str(include_str!("widget_runtime.txt"));
+        for op in widget_imports {
+            emit_widget_import(&mut lib, op)?;
+        }
+    }
     if lowered.coll {
         lib.push('\n');
         lib.push_str(crate::rt::age_dyn_json_http_runtime_source());
@@ -630,6 +725,9 @@ pub fn assemble_event_program_module(
     // call remains instead of emitting a silent generic no-op.
     reject_unresolved_free_helpers(&body)?;
     lib.push('\n');
+    if wave2 {
+        crate::module_checkpoint::emit(&mut lib, &lowered);
+    }
 
     // C surface. PLAN-1103: the package resource/global initializers run
     // in the checked dependency order BEFORE the event init (the AC state
@@ -648,6 +746,9 @@ pub fn assemble_event_program_module(
         "#[export_name = \"a2r.init.v1\"]\npub extern \"C\" fn a2r_init() -> i32 {{\n    \
          match (|| -> A2xResult<i32> {{\n{init_calls}        {init_name}()\n    }})() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
     ));
+    for decoder in record_decoders.values() {
+        lib.push_str(decoder);
+    }
     lib.push_str(&seed_wrapper(&seed_name, &seed_specs));
     for entry in entries
         .iter()
@@ -798,35 +899,96 @@ pub fn assemble_event_program_module(
     })
 }
 
-struct SeedSpec {
-    carriers: Vec<&'static str>,
-    /// How the C word(s) become the lowered function's argument.
-    convert: String,
+pub(crate) fn widget_import(
+    symbol: &str,
+) -> Option<&'static ace_core::source::widget_host_ops::WidgetHostOp> {
+    match symbol {
+        "auto.widget.storage.get.v1"
+        | "auto.widget.storage.set.v1"
+        | "auto.widget.time.now-sec.v1"
+        | "auto.widget.clipboard.set-text.v1" => None,
+        _ => ace_core::source::widget_host_ops::by_symbol(symbol),
+    }
+}
+
+pub(crate) fn widget_import_name(symbol: &str) -> String {
+    format!("a2r_import_{}", crate::lower::sanitize(symbol))
+}
+
+fn emit_widget_import(
+    lib: &mut String,
+    op: &ace_core::source::widget_host_ops::WidgetHostOp,
+) -> Result<(), A2xReject> {
+    use ace_core::source::resolve::VT;
+    let mut params = Vec::new();
+    let mut packed = Vec::new();
+    for (index, param) in op.params.iter().enumerate() {
+        let (ty, pack) = match param {
+            VT::Str => ("&str", "text"),
+            VT::I32 => ("i32", "int"),
+            VT::Bool => ("bool", "boolean"),
+            VT::F32 => ("f32", "float"),
+            _ => {
+                return Err(A2xReject::unsupported_op(format!(
+                    "unsupported A2R widget input for {}",
+                    op.symbol
+                )));
+            }
+        };
+        params.push(format!("arg{index}: {ty}"));
+        packed.push(format!("widget_abi::Arg::{pack}(arg{index})"));
+    }
+    let (ty, result) = match op.result {
+        VT::Unit => ("()", "Ok(())"),
+        VT::I32 => ("i32", "Ok(word as i32)"),
+        VT::I64 => ("i64", "Ok(word)"),
+        VT::Bool => ("bool", "Ok(word != 0)"),
+        VT::StrOwned => ("A2xStr", "a2r_widget_read_text(&text)"),
+        _ => {
+            return Err(A2xReject::unsupported_op(format!(
+                "unsupported A2R widget output for {}",
+                op.symbol
+            )));
+        }
+    };
+    lib.push_str(&format!(
+        "\nfn {}({}) -> A2xResult<{ty}> {{\n    let (word, text) = a2r_widget_call({:?}, &[{}])?;\n    {result}\n}}\n",
+        widget_import_name(op.symbol), params.join(", "), op.symbol, packed.join(", "),
+    ));
+    Ok(())
+}
+
+enum SeedSpec {
+    I32,
+    I64,
+    Bool,
+    F32,
+    F64,
+    Text,
+    Record { id: u32, cell: String },
+}
+
+impl SeedSpec {
+    fn carriers(&self) -> &[&'static str] {
+        match self {
+            Self::I32 | Self::Bool | Self::F32 => &["i32"],
+            Self::I64 | Self::F64 => &["i64"],
+            Self::Text | Self::Record { .. } => &["i64", "i32"],
+        }
+    }
 }
 
 fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
     match ty {
-        "int" | "i32" => Ok(SeedSpec {
-            carriers: vec!["i32"],
-            convert: "p".to_string(),
-        }),
-        "bool" => Ok(SeedSpec {
-            carriers: vec!["i32"],
-            convert: "(p != 0)".to_string(),
-        }),
-        "float" | "f32" => Ok(SeedSpec {
-            carriers: vec!["i32"],
-            convert: "f32::from_bits(p as u32)".to_string(),
-        }),
-        "str" | "Str" | "text" => Ok(SeedSpec {
-            carriers: vec!["i64", "i32"],
-            convert: "str_arg".to_string(),
-        }),
+        "int" | "i32" => Ok(SeedSpec::I32),
+        "i64" => Ok(SeedSpec::I64),
+        "bool" => Ok(SeedSpec::Bool),
+        "float" | "f32" => Ok(SeedSpec::F32),
+        "double" | "f64" => Ok(SeedSpec::F64),
+        "str" | "Str" | "text" => Ok(SeedSpec::Text),
         other => Err(reject(
             "a2r.module.payload",
-            format!(
-                "seed field `{name}` has type `{other}` — this slice carries int/bool/float/str only"
-            ),
+            format!("unsupported seed field `{name}` of type `{other}`"),
         )),
     }
 }
@@ -834,38 +996,39 @@ fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
 fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
     let mut params = Vec::new();
     let mut args = Vec::new();
-    let mut str_bindings = Vec::new();
+    let mut bindings = String::new();
+    let mut record_writes = String::new();
     for (index, spec) in specs.iter().enumerate() {
-        match spec.carriers.as_slice() {
-            ["i32"] => {
-                params.push(format!("p{index}: i32"));
-                if spec.convert == "(p != 0)" {
-                    args.push(format!("(p{index} != 0)"));
-                } else if spec.convert == "f32::from_bits(p as u32)" {
-                    args.push(format!("f32::from_bits(p{index} as u32)"));
-                } else {
-                    args.push(format!("p{index}"));
-                }
-            }
-            ["i64", "i32"] => {
+        match spec {
+            SeedSpec::Text | SeedSpec::Record { .. } => {
                 params.push(format!("ptr{index}: i64"));
                 params.push(format!("len{index}: i32"));
-                str_bindings.push(format!(
-                    "    let s{index}: &str = unsafe {{ std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize)) }};"
+                bindings.push_str(&format!(
+                    "        let s{index} = if len{index} == 0 {{ \"\" }} else {{\n            if ptr{index} == 0 || len{index} < 0 {{ return Err(AutoTrap::Foreign(-1107)); }}\n            let bytes = unsafe {{ std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize) }};\n            std::str::from_utf8(bytes).map_err(|_| AutoTrap::Foreign(-1107))?\n        }};\n"
                 ));
-                args.push(format!("s{index}"));
+                if let SeedSpec::Record { id, cell } = spec {
+                    bindings.push_str(&format!(
+                        "        let r{index} = a2x_dyn_decode_{id}(&a2x_json_parse(s{index})?, 0)?;\n"
+                    ));
+                    record_writes.push_str(&format!("        unsafe {{ {cell} = r{index}; }}\n"));
+                } else {
+                    args.push(format!("s{index}"));
+                }
             }
-            _ => {}
+            other => {
+                params.push(format!("p{index}: {}", other.carriers()[0]));
+                args.push(match other {
+                    SeedSpec::Bool => format!("p{index} != 0"),
+                    SeedSpec::F32 => format!("f32::from_bits(p{index} as u32)"),
+                    SeedSpec::F64 => format!("f64::from_bits(p{index} as u64)"),
+                    _ => format!("p{index}"),
+                });
+            }
         }
     }
     format!(
-        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({}) -> i32 {{\n{}    match {name}({}) {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
+        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({}) -> i32 {{\n    match (|| -> A2xResult<i32> {{\n{bindings}        let status = {name}({})?;\n{record_writes}        Ok(status)\n    }})() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
         params.join(", "),
-        if str_bindings.is_empty() {
-            String::new()
-        } else {
-            format!("{}\n", str_bindings.join("\n"))
-        },
         args.join(", ")
     )
 }
@@ -931,6 +1094,22 @@ fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
             }
         }
     }
+    if entry.symbol.ends_with(".frame.v1") {
+        // An array frame preserves the per-word bit representation without
+        // requiring one host ABI function type for every wide signature.
+        let count = params.len();
+        let mut frame_bindings = vec![
+            format!("    if words.is_null() || count != {count} {{ return -1; }}"),
+            "    let words = unsafe { std::slice::from_raw_parts(words, count) };".into(),
+        ];
+        for (index, param) in params.iter().enumerate() {
+            let (_, ty) = param.split_once(": ").expect("typed handler carrier");
+            frame_bindings.push(format!("    let {param} = words[{index}] as {ty};"));
+        }
+        frame_bindings.append(&mut bindings);
+        bindings = frame_bindings;
+        params = vec!["words: *const i64".into(), "count: usize".into()];
+    }
     let binding_text = if bindings.is_empty() {
         String::new()
     } else {
@@ -943,6 +1122,38 @@ fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
             )
         )
     };
+    if entry.symbol.starts_with("a2r.w2.call.") {
+        let carriers: Vec<_> = entry
+            .param_tys
+            .iter()
+            .flat_map(|ty| param_carriers(*ty).into_iter().flatten())
+            .collect();
+        let inputs = carriers
+            .iter()
+            .enumerate()
+            .map(|(index, carrier)| format!("args[{index}] as {carrier}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return format!(
+            "fn a2r_call_{ordinal}({params}) -> i32 {{
+{binding_text}    match {name}({args}) {{ Ok(_) => 0, Err(_) => -1 }}
+}}
+
+#[export_name = \"{symbol}\"]
+pub unsafe extern \"C\" fn a2r_w2_call_{ordinal}(words: *const i64, count: i32) -> i32 {{
+    if words.is_null() || count != {count} {{ return -1108; }}
+    let args = unsafe {{ std::slice::from_raw_parts(words, {count}) }};
+    a2r_call_{ordinal}({inputs})
+}}
+
+",
+            ordinal = entry.ordinal,
+            params = params.join(", "),
+            args = args.join(", "),
+            symbol = entry.symbol,
+            count = carriers.len(),
+        );
+    }
     format!(
         "#[export_name = \"{}\"]
 pub extern \"C\" fn a2r_call_{}({}) -> i32 {{
@@ -969,7 +1180,10 @@ fn reject_unresolved_free_helpers(body: &str) -> Result<(), A2xReject> {
         let names: Vec<String> = unresolved.into_iter().collect();
         return Err(reject(
             "a2r.module.unresolved-free",
-            format!("unresolved free helper(s) in A2R module: {}", names.join(", ")),
+            format!(
+                "unresolved free helper(s) in A2R module: {}",
+                names.join(", ")
+            ),
         ));
     }
     Ok(())

@@ -347,3 +347,9 @@ MIR/ABC 指令。`av.rs` 的 `PlatformCall` 分支没有改，新符号落在既
 
 - **原生 `OutBytes` 机器输出帧**：`ace-native` 的 `emit.rs` 在声明资源含 `ResKind::OutBytes` 时向 `foreign-status-runtime/1` 注册 `ace_foreign_fail`、`ace_foreign_out_acquire` 与 `ace_foreign_out_commit`；`lower.rs` 在 `emit_resource_foreign_call`（`Pure` 与 `Fallible` 双臂）经 `ace_foreign_out_acquire` 取 `(dst_ptr, cap)` 传给外库调用并在返回后经 `ace_foreign_out_commit` 提交实写长度，非零状态经 `foreign_failure_on` 具名陷阱。`out_frame_1064`（`v_frame_native_rust_and_c_providers_and_guards`）以 Rust provider（`f0_outread`）与 C provider（`f0_cout`）真 PE 链接运行通过（含 9 项守卫/跨代/越界负控，4/4 PASS）。
 - **Win64 平台 ABI 桩与数值立即数/转换**：`platform_io.rs` 将 `PlatformOpKind::ProcRunArgvW16` 纳入 `is_sys973_kind` 并发射 `WINCALL` 桩；`closures_lower.rs` / `closures_layout.rs` 补全 `MirInstr::Conv`、64/8/32 位整数与浮点 `MirConst` 立即数（仅 `roots.is_some()` 平台路由开放，冻结非平台 `descriptors(m)` 不变）及 `BinOp::Num`，支撑 `ac_stdlib_1224` 5/5 PASS。
+
+## Windows ACE 项目脚本的 console 与环境读取（PLAN-1330）
+
+Windows 项目脚本宿主 `auto_lang_ace_host::project_script` 以普通 Auto 包编译消费入口与模块闭包。使用 `use env: get` 或 `use std.env.get` 按需装配仓内标准库。用户提供的同名本地模块优先于短名标准库别名。缺失环境变量返回空文本。
+
+控制台捕获与读环境权限每次运行显式设置。只读环境后端拒绝 set/remove。入口及模块初始化器的可达调用与闭包目标通过 AV 链接；实际链接单元的每个宿主导入仍逐一核对授权。入口值、字节输出、取消、墙钟、资源拒绝及授权诊断各自保真。

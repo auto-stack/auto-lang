@@ -12140,8 +12140,48 @@ fn derive_event_items(
             .unwrap_or_default();
         let mut params = Vec::new();
         let mut param_locals: Vec<(String, String, Span)> = Vec::new();
+        let mut entry_payload = Vec::new();
+        let mut vector_locals = Vec::new();
         let entry_lambda = h.msg.starts_with(VIEW_LAMBDA_MSG_PREFIX);
+        let interaction_raycast = root_record_fields()
+            && super::age_resources::is_raycast_message(&h.msg);
         for (pi, ((name, p_span), spelling)) in h.params.iter().zip(payload.iter()).enumerate() {
+            if interaction_raycast
+                && spelling == "Vec3"
+                && node.payload_records.iter().any(|ty| ty == spelling)
+            {
+                use crate::source::ast::{NamedCtorField, Param, ParamMode};
+                let span = *p_span;
+                let local = format!("__age_ev_a_{hi}_{pi}");
+                let fields = ["x", "y", "z"].into_iter().map(|axis| {
+                    let id = Ident { name: format!("{local}_{axis}"), span };
+                    params.push(Param {
+                        name: id.clone(),
+                        ty: TypeAnn { kind: TypeRef::Builtin(TypeWord::Float), span },
+                        mode: ParamMode::Default,
+                        default: None,
+                        span,
+                    });
+                    entry_payload.push("float".to_owned());
+                    NamedCtorField {
+                        name: Ident { name: axis.into(), span },
+                        value: Expr { kind: ExprKind::Var(id), span },
+                        span,
+                    }
+                }).collect();
+                let ty = Ident { name: spelling.clone(), span };
+                vector_locals.push(Stmt::Let {
+                    kw: span,
+                    name: Ident { name: local.clone(), span },
+                    ann: Some(TypeAnn { kind: TypeRef::Record(ty.clone()), span }),
+                    mutable: false,
+                    value: Expr { kind: ExprKind::CtorNamed { ty, args: Vec::new(), fields }, span },
+                    span,
+                });
+                param_locals.push((name.clone(), local, span));
+                continue;
+            }
+            entry_payload.push(spelling.clone());
             let ty = if entry_lambda {
                 field_payload_type(spelling)
             } else {
@@ -12217,7 +12257,7 @@ fn derive_event_items(
                 *p_span,
             ));
         }
-        let mut stmts = Vec::new();
+        let mut stmts = vector_locals;
         // 借用 str 形参 → owned 卫生局部（一次 clone；后续读写均用局部）。
         for (pi, ((_name, p_span), spelling)) in h.params.iter().zip(payload.iter()).enumerate() {
             if payload_type(spelling) == Some(TypeWord::StrOwned) {
@@ -12374,7 +12414,7 @@ fn derive_event_items(
         };
         pending_handlers.push(PendingEventHandler {
             msg: h.msg.clone(),
-            payload,
+            payload: if interaction_raycast { entry_payload } else { payload },
             fn_name,
             params,
             stmts,

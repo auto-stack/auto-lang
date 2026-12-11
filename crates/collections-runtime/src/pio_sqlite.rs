@@ -93,23 +93,27 @@ unsafe fn resolve_sqlite_dll_handle() -> Result<isize, i32> {
         b'.' as u16, b'j' as u16, b's' as u16, b'o' as u16, b'n' as u16,
     ];
 
+    // Reuse the UTF-16 buffers across tiers to keep the Debug frame below
+    // the Windows stack-probe threshold in the CRT-free runtime.
+    let mut path = [0u16; 520];
+    let mut candidate = [0u16; 640];
+
     // Tier 1: App sibling (<exe_dir>\ace_std_sqlite.dll) ONLY when stdlib-native.manifest.json exists
-    let mut exe_buf = [0u16; 520];
-    let exe_len = GetModuleFileNameW(0, exe_buf.as_mut_ptr(), exe_buf.len() as u32) as usize;
-    if exe_len > 0 && exe_len < exe_buf.len() {
+    let exe_len = GetModuleFileNameW(0, path.as_mut_ptr(), path.len() as u32) as usize;
+    if exe_len > 0 && exe_len < path.len() {
         let mut sep = None;
         for i in (0..exe_len).rev() {
-            if exe_buf[i] == b'\\' as u16 || exe_buf[i] == b'/' as u16 {
+            if path[i] == b'\\' as u16 || path[i] == b'/' as u16 {
                 sep = Some(i);
                 break;
             }
         }
         if let Some(idx) = sep {
-            let mut mf = [0u16; 600];
-            if join_w16(&exe_buf[..idx], &SIBLING_MANIFEST_W16, &mut mf) && w16_file_exists(mf.as_ptr()) {
-                let mut cand = [0u16; 600];
-                if join_w16(&exe_buf[..idx], &DLL_W16, &mut cand) {
-                    let h = LoadLibraryW(cand.as_ptr());
+            if join_w16(&path[..idx], &SIBLING_MANIFEST_W16, &mut candidate[..600])
+                && w16_file_exists(candidate.as_ptr())
+            {
+                if join_w16(&path[..idx], &DLL_W16, &mut candidate[..600]) {
+                    let h = LoadLibraryW(candidate.as_ptr());
                     if h != 0 {
                         SQLITE_MOD_HANDLE = h;
                         return Ok(h);
@@ -126,12 +130,10 @@ unsafe fn resolve_sqlite_dll_handle() -> Result<isize, i32> {
         b'N' as u16, b'A' as u16, b'T' as u16, b'I' as u16, b'V' as u16, b'E' as u16, b'_' as u16,
         b'D' as u16, b'I' as u16, b'R' as u16, 0,
     ];
-    let mut ov_buf = [0u16; 520];
-    let ov_n = GetEnvironmentVariableW(OVERRIDE_VAR.as_ptr(), ov_buf.as_mut_ptr(), ov_buf.len() as u32) as usize;
-    if ov_n > 0 && ov_n < ov_buf.len() {
-        let mut cand = [0u16; 640];
-        if join_w16(&ov_buf[..ov_n], &DLL_W16, &mut cand) {
-            let h = LoadLibraryW(cand.as_ptr());
+    let ov_n = GetEnvironmentVariableW(OVERRIDE_VAR.as_ptr(), path.as_mut_ptr(), path.len() as u32) as usize;
+    if ov_n > 0 && ov_n < path.len() {
+        if join_w16(&path[..ov_n], &DLL_W16, &mut candidate) {
+            let h = LoadLibraryW(candidate.as_ptr());
             if h != 0 {
                 SQLITE_MOD_HANDLE = h;
                 return Ok(h);
@@ -148,8 +150,8 @@ unsafe fn resolve_sqlite_dll_handle() -> Result<isize, i32> {
         let mut nested_suffix = [0u16; 55];
         nested_suffix[..37].copy_from_slice(&NESTED_PREFIX);
         nested_suffix[37..55].copy_from_slice(&DLL_W16);
-        if join_w16(&ov_buf[..ov_n], &nested_suffix, &mut cand) {
-            let h = LoadLibraryW(cand.as_ptr());
+        if join_w16(&path[..ov_n], &nested_suffix, &mut candidate) {
+            let h = LoadLibraryW(candidate.as_ptr());
             if h != 0 {
                 SQLITE_MOD_HANDLE = h;
                 return Ok(h);
@@ -167,13 +169,12 @@ unsafe fn resolve_sqlite_dll_handle() -> Result<isize, i32> {
         b'P' as u16, b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, b'R' as u16,
         0,
     ];
-    let mut path_w16 = [0u16; 520];
-    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path_w16.as_mut_ptr(), path_w16.len() as u32);
-    if n == 0 || n as usize >= path_w16.len() {
+    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path.as_mut_ptr(), path.len() as u32);
+    if n == 0 || n as usize >= path.len() {
         SQLITE_MOD_ERR = UNAVAILABLE;
         return Err(UNAVAILABLE);
     }
-    let h = LoadLibraryW(path_w16.as_ptr());
+    let h = LoadLibraryW(path.as_ptr());
     if h == 0 {
         SQLITE_MOD_ERR = OS_FAILED;
         return Err(OS_FAILED);

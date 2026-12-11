@@ -2461,6 +2461,165 @@ fn third_host_sdk_automan_isolation_and_reuse() {
     assert!(!autoedit_root.exists());
 }
 
+/// Register a host registry exposing only the `harness.tool/v1` point with an
+/// `abc` payload whitelist (the shape the harness host uses).
+#[cfg(feature = "av")]
+fn harness_tool_registry() -> crate::ExtensionRegistry {
+    let mut reg = crate::ExtensionRegistry::new();
+    reg.register(crate::ExtensionPointDescriptor {
+        id: crate::host_sdk::HARNESS_TOOL_POINT.into(),
+        host_id: "harness-probe".into(),
+        allowed_payloads: vec![crate::Payload::Abc],
+    })
+    .unwrap();
+    reg
+}
+
+/// Write a minimal `ape.plugin/v2` manifest plus ABC payload for one harness
+/// tool package and pack it into an `.apepkg` archive.
+#[cfg(feature = "av")]
+fn pack_harness_tool_pkg(root: &Path, pkg_id: &str, selector: &str, abc: &[u8]) -> PathBuf {
+    let proj = root.join(pkg_id);
+    fs::create_dir_all(proj.join("payload")).unwrap();
+    fs::write(
+        proj.join("pac.at"),
+        format!(
+            "{{\n  schema: \"ape.plugin/v2\"\n  id: \"{pkg_id}\"\n  version: \"1.0.0\"\n  contributes: [\n    {{ id: \"probe\", point: \"harness.tool/v1\", suffixes: [\"{selector}\"], payload: \"abc\", file: \"probe.abc\" }}\n  ]\n}}\n"
+        ),
+    )
+    .unwrap();
+    fs::write(proj.join("payload").join("probe.abc"), abc).unwrap();
+    let out = root.join(format!("{pkg_id}.apepkg"));
+    crate::store::pack_apepkg(&proj.join("pac.at"), &proj.join("payload"), &out).unwrap();
+    out
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn harness_tool_point_pack_sideload_revoke_authorize_and_reopen() {
+    use crate::host_sdk::{ApeHostSdk, HARNESS_TOOL_POINT};
+    use sha2::{Digest, Sha256};
+
+    let dir = tempfile::tempdir().unwrap();
+    let host_root = dir.path().join("harness-host");
+    let mut sdk = ApeHostSdk::open("harness-probe", &host_root, harness_tool_registry()).unwrap();
+
+    // Two distinct `str -> str` ABC payloads from the public av compiler entry
+    // (the same fixture shape the downstream harness probe compiles).
+    let src_a = "fn main(input str) str { return \"{\\\"text\\\":\\\"M1-A\\\"}\" }";
+    let src_b = "fn main(input str) str { return \"{\\\"text\\\":\\\"M1-B\\\"}\" }";
+    let abc_a = crate::av::compile_text_str_abc(src_a.as_bytes()).unwrap();
+    let abc_b = crate::av::compile_text_str_abc(src_b.as_bytes()).unwrap();
+    assert_ne!(abc_a, abc_b);
+    let sha = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+
+    let pkg_a_path = pack_harness_tool_pkg(dir.path(), "musk-probe-a", ".musk-probe-a", &abc_a);
+    let pkg_b_path = pack_harness_tool_pkg(dir.path(), "musk-probe-b", ".musk-probe-b", &abc_b);
+    sdk.sideload(&pkg_a_path).unwrap();
+    sdk.sideload(&pkg_b_path).unwrap();
+
+    // Select by point + each package's own selector: right package id,
+    // contribution, digest, payload bytes and fresh-install generation order.
+    let (pkg_a, contrib_a, gen_a) = sdk
+        .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-a")
+        .unwrap()
+        .unwrap();
+    assert_eq!(pkg_a.id(), "musk-probe-a");
+    assert_eq!(contrib_a.id, "probe");
+    assert_eq!(contrib_a.point, HARNESS_TOOL_POINT);
+    assert_eq!(contrib_a.digest, sha(&abc_a));
+    assert_eq!(gen_a, 1);
+    assert_eq!(
+        sdk.store()
+            .read_contribution_payload(&pkg_a, &contrib_a)
+            .unwrap(),
+        abc_a
+    );
+
+    let (pkg_b, contrib_b, gen_b) = sdk
+        .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-b")
+        .unwrap()
+        .unwrap();
+    assert_eq!(pkg_b.id(), "musk-probe-b");
+    assert_eq!(contrib_b.digest, sha(&abc_b));
+    assert_eq!(gen_b, 2);
+    assert_eq!(
+        sdk.store()
+            .read_contribution_payload(&pkg_b, &contrib_b)
+            .unwrap(),
+        abc_b
+    );
+
+    // Revoke A: retrieval reports the permission rejection while B is untouched.
+    sdk.revoke("musk-probe-a").unwrap();
+    let revoked = sdk
+        .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-a")
+        .unwrap_err();
+    assert!(
+        matches!(revoked, crate::Error::Permission(_)),
+        "expected Permission, got {revoked:?}"
+    );
+    assert!(sdk
+        .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-b")
+        .is_ok());
+
+    // Re-authorize A, then reopen the same host root: both stay distinguishable.
+    sdk.authorize("musk-probe-a").unwrap();
+    assert!(sdk
+        .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-a")
+        .unwrap()
+        .is_some());
+    let reopened = ApeHostSdk::open("harness-probe", &host_root, harness_tool_registry()).unwrap();
+    assert_eq!(
+        reopened
+            .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-a")
+            .unwrap()
+            .unwrap()
+            .0
+            .id(),
+        "musk-probe-a"
+    );
+    assert_eq!(
+        reopened
+            .select_contribution(HARNESS_TOOL_POINT, ".musk-probe-b")
+            .unwrap()
+            .unwrap()
+            .0
+            .id(),
+        "musk-probe-b"
+    );
+}
+
+#[test]
+fn harness_tool_unknown_point_still_rejected_with_compatibility() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload = dir.path().join("payload");
+    fs::create_dir_all(&payload).unwrap();
+    // Bytes are irrelevant: an unlisted point fails at declaration
+    // verification, before candidate admission ever reads the payload.
+    fs::write(payload.join("probe.abc"), b"placeholder").unwrap();
+    for point in ["harness.tool/v9", "editor.syntax/v9"] {
+        let decl = dir.path().join("pac.at");
+        fs::write(
+            &decl,
+            format!(
+                "{{\n  schema: \"ape.plugin/v2\"\n  id: \"musk-probe-x\"\n  version: \"1.0.0\"\n  contributes: [\n    {{ id: \"probe\", point: \"{point}\", suffixes: [\".musk-probe-x\"], payload: \"abc\", file: \"probe.abc\" }}\n  ]\n}}\n"
+            ),
+        )
+        .unwrap();
+        let err = crate::store::pack_apepkg(
+            &decl,
+            &payload,
+            &dir.path().join("out.apepkg"),
+        )
+        .unwrap_err();
+        match &err {
+            crate::Error::Compatibility(reported) => assert_eq!(reported, point),
+            other => panic!("point {point}: expected Compatibility, got {other:?}"),
+        }
+    }
+}
+
 fn der_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     let len = content.len();

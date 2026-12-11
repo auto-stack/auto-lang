@@ -265,3 +265,60 @@ fn p971_project_proof_roundtrip() {
         started.elapsed().as_secs_f64() * 1000.0
     );
 }
+
+
+#[cfg(windows)]
+#[test]
+fn p1330_script_env_and_console_are_per_run() {
+    use auto_host_runtime::{AceOutcome, AceRequest};
+    use auto_lang_ace_host::project_script;
+    let source = r#"use env: get
+use std.env.get as get_again
+use m: value
+fn main() int {
+    print(value())
+    print(get("ACE_P1330_ABSENT_19C3"))
+    eprint(get_again("ACE_P1330_ABSENT_19C3"))
+    return 12
+}
+"#;
+    let modules = [
+        AceModuleSpec { package: "app", version: "1.0.0", id: "main", source },
+        AceModuleSpec { package: "app", version: "1.0.0", id: "m",
+            source: "pub fn value() int { return 42 }" },
+    ];
+    let mut request = AceRequest { console: true, ..AceRequest::simple(source) };
+    let report = project_script::run(&modules, "app::main", &request, false, false);
+    assert!(matches!(&report.outcome, AceOutcome::Denied { message, .. } if message.contains("host.unauthorized")), "{report:?}");
+    assert!(report.console.is_none());
+    let report = project_script::run(&modules, "app::main", &request, true, false);
+    assert!(matches!(report.outcome, AceOutcome::Success { value: AceValue::I32(12), .. }), "{report:?}");
+    let output = report.console.expect("captured output");
+    assert_eq!(output.stdout, b"42\n\n");
+    assert_eq!(output.stderr, b"\n");
+
+    request.console = false;
+    let report = project_script::run(&modules, "app::main", &request, true, false);
+    assert!(matches!(&report.outcome, AceOutcome::Denied { message, .. } if message.contains("console.stdout")), "{report:?}");
+    assert!(report.console.is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn p1330_env_grant_cannot_mutate_the_process_environment() {
+    use auto_host_runtime::{AceOutcome, AceRequest};
+    use auto_lang_ace_host::project_script;
+    let source = r#"use std.env.get
+use std.env.set
+use std.env.remove
+fn main() int {
+    if set("ACE_P1330_ABSENT_19C3", "should never be written") == 0 { return 1 }
+    if remove("ACE_P1330_ABSENT_19C3") == 0 { return 2 }
+    return get("ACE_P1330_ABSENT_19C3").len()
+}
+"#;
+    let modules = [AceModuleSpec { package: "app", version: "1.0.0", id: "main", source }];
+    let report = project_script::run(&modules, "app::main", &AceRequest::simple(source), true, false);
+    assert!(matches!(report.outcome, AceOutcome::Success { value: AceValue::I32(0), .. }), "{report:?}");
+    assert!(std::env::var_os("ACE_P1330_ABSENT_19C3").is_none());
+}

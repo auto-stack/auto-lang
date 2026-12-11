@@ -44,6 +44,135 @@ pub fn lerp(a float, b float, t float) float {
     return a + (b - a) * t
 }
 
+pub fn smoothstep(edge0 float, edge1 float, x float) float {
+    if edge0 == edge1 {
+        if x < edge0 { return 0.0 }
+        return 1.0
+    }
+    let t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+}
+
+// Evaluate 1 - exp(-x) directly for small x so tiny time steps retain precision.
+fn damping_weight(x float) float {
+    if x > 0.5 {
+        let half = damping_weight(x * 0.5)
+        return half * (2.0 - half)
+    }
+    return x * (1.0 + x * (-0.5 + x * (0.1666666667 + x * (-0.0416666667
+        + x * (0.0083333333 + x * (-0.0013888889 + x * 0.0001984127))))))
+}
+
+pub fn damp(current float, target float, lambda float, dt float) float {
+    if dt <= 0.0 || lambda <= 0.0 { return current }
+    let x = lambda * dt
+    if x >= 18.0 { return target }
+    let weight = damping_weight(x)
+    return (1.0 - weight) * current + weight * target
+}
+
+// Auto i64 carries unsigned 32-bit values, including the upper half of the range.
+fn wrap_u32(value i64) i64 {
+    let residue = value % 4294967296i64
+    if residue < 0i64 { return residue + 4294967296i64 }
+    return residue
+}
+
+fn mix_u32(value i64) i64 {
+    // x * (2x + 1) modulo 2^32 is a permutation. Split into 16-bit limbs
+    // to retain exact products in i64, then exchange limbs before mixing again.
+    let lo = value % 65536i64
+    let hi = value / 65536i64
+    let cross = (hi * (4i64 * lo + 1i64)) % 65536i64
+    let mixed = wrap_u32(lo * (2i64 * lo + 1i64) + cross * 65536i64)
+    let rotated = (mixed % 65536i64) * 65536i64 + mixed / 65536i64
+    return wrap_u32(rotated * 73244475i64 + 1442695041i64)
+}
+
+pub fn hash_u32(seed i64, x i64, y i64, z i64) i64 {
+    let a = wrap_u32(mix_u32(wrap_u32(seed)) + wrap_u32(x))
+    let b = wrap_u32(mix_u32(a) + wrap_u32(y))
+    return mix_u32(wrap_u32(mix_u32(b) + wrap_u32(z)))
+}
+
+fn unit_from_hash(hash i64) float {
+    // Keep the top 24 bits so rounding never produces 1.0.
+    let bits = hash / 256i64
+    return bits.to(f32) * 0.000000059604644775390625
+}
+
+pub fn rand01(seed i64, index i64) float {
+    return unit_from_hash(hash_u32(seed, index, 0i64, 0i64))
+}
+
+fn lattice_floor(value float) i64 {
+    let trunc = value.to(i64)
+    if value < trunc.to(f32) { return trunc - 1i64 }
+    return trunc
+}
+
+fn noise_corner(seed i64, x i64, y i64, z i64) float {
+    return unit_from_hash(hash_u32(seed, x, y, z))
+}
+
+fn noise_plane(seed i64, x i64, y i64, z i64, sx float, sy float) float {
+    let low = lerp(noise_corner(seed, x, y, z), noise_corner(seed, x + 1i64, y, z), sx)
+    let high = lerp(noise_corner(seed, x, y + 1i64, z), noise_corner(seed, x + 1i64, y + 1i64, z), sx)
+    return lerp(low, high, sy)
+}
+
+pub fn value_noise2(x float, y float, seed i64) float {
+    return value_noise3(x, y, 0.0, seed)
+}
+
+pub fn value_noise3(x float, y float, z float, seed i64) float {
+    if x - x != 0.0 || y - y != 0.0 || z - z != 0.0 { return 0.0 }
+    let px = x % 4294967296.0
+    let py = y % 4294967296.0
+    let pz = z % 4294967296.0
+    let ix = lattice_floor(px)
+    let iy = lattice_floor(py)
+    let iz = lattice_floor(pz)
+    let sx = smoothstep(0.0, 1.0, px - ix.to(f32))
+    let sy = smoothstep(0.0, 1.0, py - iy.to(f32))
+    let sz = smoothstep(0.0, 1.0, pz - iz.to(f32))
+    let near = noise_plane(seed, ix, iy, iz, sx, sy)
+    if sz == 0.0 { return near }
+    return lerp(near, noise_plane(seed, ix, iy, iz + 1i64, sx, sy), sz)
+}
+
+pub fn fbm2(x float, y float, seed i64, octaves int) float {
+    var count = octaves
+    if count < 1 { count = 1 }
+    if count > 8 { count = 8 }
+    var frequency float = 1.0
+    var weight float = 1.0
+    var sum float = 0.0
+    var total float = 0.0
+    var i int = 0
+    while i < count {
+        sum = sum + weight * value_noise2(x * frequency, y * frequency, seed)
+        total = total + weight
+        frequency = frequency * 2.0
+        weight = weight * 0.5
+        i = i + 1
+    }
+    return sum / total
+}
+
+pub type Ray3 {
+    origin Vec3
+    dir Vec3
+}
+
+pub fn ray3(origin Vec3, dir Vec3) Ray3 {
+    return Ray3 { origin: origin, dir: dir }
+}
+
+pub fn ray3_at(ray Ray3, t float) Vec3 {
+    return vec3_add(ray.origin, vec3_scale(ray.dir, t))
+}
+
 pub fn deg_to_rad(deg float) float {
     return deg * 0.017453292519943295
 }
@@ -274,7 +403,7 @@ pub fn quat_slerp(a Quat, b Quat, t float) Quat {
     if qa_len <= 0.0 || qb_len <= 0.0 { return quat_identity() }
 
     var dot float = qa.x * qb_raw.x + qa.y * qb_raw.y + qa.z * qb_raw.z + qa.w * qb_raw.w
-    var qb Quat = qb_raw
+    var qb Quat = Quat { x: qb_raw.x, y: qb_raw.y, z: qb_raw.z, w: qb_raw.w }
     if dot < 0.0 {
         qb = Quat { x: 0.0 - qb_raw.x, y: 0.0 - qb_raw.y, z: 0.0 - qb_raw.z, w: 0.0 - qb_raw.w }
         dot = 0.0 - dot

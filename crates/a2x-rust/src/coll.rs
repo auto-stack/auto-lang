@@ -36,7 +36,7 @@
 use crate::lower::RustProgram;
 use crate::print::print_program;
 use crate::target::TargetProfile;
-use ace_a2x_core::{sha256::sha256_hex, SemanticView};
+use ace_a2x_core::{sha256::sha256_hex, A2xReject, SemanticView, Ty};
 
 pub const COLL_FILESET_SCHEMA: &str = "auto.a2x.rust.collections.fileset/1";
 pub const COLL_RECIPE: &str = "ac-a2r/hir-collections-emit-v1";
@@ -453,7 +453,7 @@ pub fn a2x_dyn_take_object(value: &A2xDyn) -> A2xResult<A2xDyn> {
 /// Its typed handle and any aliases must stay live and retain their contents.
 fn a2x_dyn_pack_list_read<E>(
     list: &A2xList<E>,
-    pack: fn(&E) -> A2xResult<A2xDyn>,
+    mut pack: impl FnMut(&E) -> A2xResult<A2xDyn>,
 ) -> A2xResult<A2xDyn> {
     let elements = list.as_slice();
     let mut out: Vec<A2xDyn> = Vec::new();
@@ -837,6 +837,24 @@ pub fn collections_runtime_source(marks: &[&'static str]) -> String {
     coll_family_runtime(marks, COLL_TRAPS_FROZEN, "", false)
 }
 
+/// Package aggregates may use scalar list types outside the frozen Case ABI.
+pub(crate) fn package_collections_runtime_source(
+    marks: &[&'static str],
+    view: &SemanticView<'_>,
+) -> Result<String, A2xReject> {
+    let mut source = collections_runtime_source(marks);
+    for id in view.list_types() {
+        if matches!(
+            view.list_elem(id)?,
+            Ty::F64 | Ty::F32 | Ty::I64 | Ty::U64 | Ty::U32 | Ty::I8 | Ty::U8 | Ty::Char
+        ) {
+            source.push_str(WIDE_COLL_ELEMS_RT);
+            break;
+        }
+    }
+    Ok(source)
+}
+
 /// PLAN-1115 (T-03): the LANGUAGE channel runtime - the collections
 /// substrate with the widened dynamic-surface trap set and the dynamic
 /// value/object runtime appended.
@@ -851,6 +869,8 @@ pub fn language_runtime_source(marks: &[&'static str]) -> String {
     // helpers — language-channel only (the shared 961 conv matrix and the
     // 904 channel bytes stay frozen).
     s.push_str(LANG_NUM_RT);
+    s.push_str(WIDE_COLL_ELEMS_RT);
+    s.push_str(LANG_DYN_RENDER_RT);
     s.push_str(LANG_DYN_CONV_RT);
     s
 }
@@ -888,7 +908,9 @@ pub fn a2x_str_display_f32(value: f32) -> A2xResult<A2xStr> {
 pub fn a2x_lang_u64_i32(value: u64) -> A2xResult<i32> {
     i32::try_from(value).map_err(|_| AutoTrap::Overflow)
 }
-// PLAN-1168 T-03: the float element forms (`List<f64>` in the ordinary JSON
+"#;
+
+const WIDE_COLL_ELEMS_RT: &str = r#"// PLAN-1168 T-03: the float element forms (`List<f64>` in the ordinary JSON
 // library) are Copy cells with no owned payload.
 impl A2xCollElem for f64 {
     fn a2x_elem_free(&mut self) {}
@@ -954,7 +976,9 @@ impl A2xCollElem for char {
     }
     fn a2x_elem_str_bytes(&self) -> u64 { 0 }
 }
-/// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
+"#;
+
+const LANG_DYN_RENDER_RT: &str = r#"/// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
 /// scalars render as Display text, containers as the AV lane's literal
 /// rendering (`[a, "b"]`, `{k: 1}`; strings quoted inside containers, bare
 /// at the top level).

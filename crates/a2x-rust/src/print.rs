@@ -528,7 +528,7 @@ fn local_ty_text(ctx: &PrintCtx<'_>, ty: Ty) -> String {
 }
 
 /// Value rendering: bare expression, `?` appended for fallible roots.
-fn render_val(e: &RExpr) -> String {
+pub(crate) fn render_val(e: &RExpr) -> String {
     let base = render_expr(e);
     if e.is_fallible_root() {
         format!("{}?", base)

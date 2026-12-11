@@ -1,0 +1,37 @@
+static A2R_WIDGET_HOST: std::sync::Mutex<Option<widget_abi::Call>> =
+    std::sync::Mutex::new(None);
+
+#[export_name = "a2r.widget.bind.v1"]
+pub extern "C" fn a2r_widget_bind(call: widget_abi::Call) {
+    *A2R_WIDGET_HOST.lock().unwrap() = Some(call);
+}
+
+unsafe extern "C" fn a2r_widget_copy_text(
+    context: *mut std::ffi::c_void, data: *const u8, len: usize,
+) {
+    // Both pointers are valid only during this synchronous host call.
+    let bytes = unsafe { &mut *context.cast::<Vec<u8>>() };
+    if len != 0 {
+        bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+    }
+}
+
+fn a2r_widget_call(symbol: &str, args: &[widget_abi::Arg]) -> A2xResult<(i64, Vec<u8>)> {
+    let call = (*A2R_WIDGET_HOST.lock().unwrap()).ok_or(AutoTrap::Foreign(-1101))?;
+    let mut word = 0;
+    let mut text = Vec::new();
+    let status = unsafe {
+        call(
+            symbol.as_ptr(), symbol.len(), args.as_ptr(), args.len(), &mut word,
+            a2r_widget_copy_text, (&mut text as *mut Vec<u8>).cast(),
+        )
+    };
+    if status != 0 {
+        return Err(AutoTrap::Foreign(status));
+    }
+    Ok((word, text))
+}
+
+fn a2r_widget_read_text(text: &[u8]) -> A2xResult<A2xStr> {
+    a2x_str_clone(std::str::from_utf8(text).map_err(|_| AutoTrap::Foreign(-1108))?)
+}

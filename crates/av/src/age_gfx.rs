@@ -25,6 +25,7 @@ use std::rc::Rc;
 use ace_av_core::abc::{decode_abc, encode_abc};
 use ace_av_core::av::{execute_with_age_gfx, CancelFlag, ExecLimits};
 use ace_av_core::contract::{ExecOutcome, Value};
+use ace_av_core::mir::MirModule;
 use ace_av_core::{abc_verify, mir_verify};
 use ace_core::source::age_resources::{gfx_by_symbol, gfx_credit_cost, GFX_CALLBACK_CREDIT_BUDGET};
 use ace_core::verify::CheckedModule;
@@ -141,12 +142,7 @@ impl AgeGfxSession {
                  `{def_id}` was not executed)"
             ));
         }
-        let mir = if checked.domain() == ace_core::hir::HirDomain::Closures {
-            ace_lowering::lower_checked_age_package(checked, def_id, 0x981)
-        } else {
-            lower_checked_owned(checked, def_id, 0x981)
-        }
-        .map_err(|e| format!("lower `{def_id}`: {e:?}"))?;
+        let mir = lower_gfx_entry(checked, def_id)?;
         mir_verify::verify_mir(&mir).map_err(|e| format!("verify MIR `{def_id}`: {e:?}"))?;
         let wire = encode_abc(&mir).map_err(|e| format!("encode `{def_id}`: {e:?}"))?;
         let flat = wire.to_flat();
@@ -191,12 +187,20 @@ impl AgeGfxSession {
     }
 }
 
+fn lower_gfx_entry(checked: &CheckedModule, def_id: &str) -> Result<MirModule, String> {
+    if checked.domain() == ace_core::hir::HirDomain::Closures {
+        ace_lowering::lower_checked_age_package(checked, def_id, 0x981)
+    } else {
+        lower_checked_owned(checked, def_id, 0x981)
+    }
+    .map_err(|e| format!("lower `{def_id}`: {e:?}"))
+}
+
 /// 无宿主的受检执行：宿主 op 一旦被**实际执行**即 `age-gfx.host-unavailable`
 /// （零效果）。用于观察车道的 fail-closed 负控与“没有 provider 不伪造值”验收
 /// ——不是第二条语言路径，仍是同一条 lower→MIR verify→ABC admit→AV 链。
 pub fn execute_without_host(checked: &CheckedModule, def_id: &str) -> Result<Value, String> {
-    let mir = lower_checked_owned(checked, def_id, 0x981)
-        .map_err(|e| format!("lower `{def_id}`: {e:?}"))?;
+    let mir = lower_gfx_entry(checked, def_id)?;
     mir_verify::verify_mir(&mir).map_err(|e| format!("verify MIR `{def_id}`: {e:?}"))?;
     let wire = encode_abc(&mir).map_err(|e| format!("encode `{def_id}`: {e:?}"))?;
     let flat = wire.to_flat();

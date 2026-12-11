@@ -64,6 +64,7 @@ pub fn status_name(status: i32) -> Option<&'static str> {
 pub const STATE_SIZE_SYMBOL: &str = "acmod.state.size.v1";
 pub const STATE_OPEN_SYMBOL: &str = "acmod.state.open.v1";
 pub const STATE_RELEASE_SYMBOL: &str = "acmod.state.release.v1";
+pub const WAVE2_CHECKPOINT_SYMBOL: &str = "acmod.w2.checkpoint.v1";
 pub const GRAPHICS_HOOK_SYMBOL: &str = "acmod.graphics-hook.v1";
 pub const GRAPHICS_CANDIDATE_SYMBOL: &str = "acmod.graphics-candidate.v1";
 
@@ -194,6 +195,14 @@ pub fn call_entry_symbol(ordinal: u32) -> String {
 
 pub fn candidate_entry_symbol(ordinal: u32) -> String {
     format!("acmod.candidate.{ordinal}.v1")
+}
+
+pub fn wave2_call_symbol(ordinal: u32) -> String {
+    format!("acmod.w2.call.{ordinal}.v1")
+}
+
+pub fn wave2_candidate_symbol(ordinal: u32) -> String {
+    format!("acmod.w2.candidate.{ordinal}.v1")
 }
 
 pub fn scene_read_symbol(ordinal: usize) -> String {
@@ -1025,14 +1034,140 @@ pub fn emit_scene_batch_record_coff(
         .map_err(|error| MnError::Backend(error.to_string()))
 }
 
+fn emit_wave2_checkpoint(om: &mut ObjectModule, layout: &Layout) -> Result<(), MnError> {
+    let strings: Vec<_> = layout
+        .cells
+        .iter()
+        .flat_map(|cell| {
+            if cell.is_str {
+                vec![cell.offset]
+            } else {
+                cell.str_offsets.clone()
+            }
+        })
+        .collect();
+    let lists: Vec<_> = layout
+        .cells
+        .iter()
+        .filter(|cell| cell.is_list)
+        .map(|cell| cell.offset)
+        .collect();
+    let pointer = || AbiParam::new(types::I64);
+    let int = || AbiParam::new(types::I32);
+    let memcpy = om
+        .declare_function(
+            "memcpy",
+            Linkage::Import,
+            &sig(vec![pointer(), pointer(), pointer()], vec![pointer()]),
+        )
+        .map_err(|error| MnError::Backend(format!("declare Wave 2 checkpoint copy: {error}")))?;
+    let text_clone = (!strings.is_empty())
+        .then(|| {
+            om.declare_function(
+                "ac_rt_own_clone_quiet",
+                Linkage::Import,
+                &sig(vec![pointer(), int(), pointer()], vec![pointer()]),
+            )
+        })
+        .transpose()
+        .map_err(|error| MnError::Backend(format!("declare Wave 2 text checkpoint: {error}")))?;
+    let list_clone = (!lists.is_empty())
+        .then(|| {
+            om.declare_function(
+                "mn_coll_clone",
+                Linkage::Import,
+                &sig(vec![pointer(), pointer()], vec![int()]),
+            )
+        })
+        .transpose()
+        .map_err(|error| MnError::Backend(format!("declare Wave 2 list checkpoint: {error}")))?;
+    define_export!(
+        om,
+        WAVE2_CHECKPOINT_SYMBOL,
+        vec![pointer(), pointer()],
+        vec![int()],
+        |fb| {
+            let args = entry_params(&fb);
+            let src = args[0];
+            let dst = args[1];
+            let fail = fb.create_block();
+            fb.append_block_param(fail, types::I32);
+            let next = fb.create_block();
+            let src_null = fb.ins().icmp_imm(IntCC::Equal, src, 0);
+            let dst_null = fb.ins().icmp_imm(IntCC::Equal, dst, 0);
+            let alias = fb.ins().icmp(IntCC::Equal, src, dst);
+            let null = fb.ins().bor(src_null, dst_null);
+            let invalid = fb.ins().bor(null, alias);
+            let status = fb.ins().iconst(types::I32, i64::from(ST_FRAME_WORD));
+            fb.ins().brif(invalid, fail, &[status.into()], next, &[]);
+            fb.switch_to_block(next);
+            let memcpy = om.declare_func_in_func(memcpy, fb.func);
+            let total = fb.ins().iconst(types::I64, i64::from(layout.total));
+            fb.ins().call(memcpy, &[dst, src, total]);
+            let flags = MemFlags::new();
+            let zero = fb.ins().iconst(types::I64, 0);
+
+            // Put every owned field into a releasable empty state first.
+            // A failed clone leaves only independent values in the backup.
+            for offset in strings.iter().chain(&lists) {
+                fb.ins().store(flags, zero, dst, *offset as i32);
+                fb.ins().store(flags, zero, dst, *offset as i32 + 8);
+            }
+            if let Some(text_clone) = text_clone {
+                let clone = om.declare_func_in_func(text_clone, fb.func);
+                let slot = fb.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    4,
+                    2,
+                ));
+                let length_out = fb.ins().stack_addr(types::I64, slot, 0);
+                for offset in strings {
+                    let offset = offset as i32;
+                    let ptr = fb.ins().load(types::I64, flags, src, offset);
+                    let len = fb.ins().load(types::I32, flags, src, offset + 8);
+                    let call = fb.ins().call(clone, &[ptr, len, length_out]);
+                    let ptr = fb.inst_results(call)[0];
+                    let status = fb.ins().load(types::I32, flags, length_out, 0);
+                    let denied = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                    let next = fb.create_block();
+                    fb.ins().brif(denied, fail, &[status.into()], next, &[]);
+                    fb.switch_to_block(next);
+                    fb.ins().store(flags, ptr, dst, offset);
+                    let len = fb.ins().uextend(types::I64, status);
+                    fb.ins().store(flags, len, dst, offset + 8);
+                }
+            }
+            if let Some(list_clone) = list_clone {
+                let clone = om.declare_func_in_func(list_clone, fb.func);
+                for offset in lists {
+                    let previous = fb.ins().iadd_imm(src, i64::from(offset));
+                    let backup = fb.ins().iadd_imm(dst, i64::from(offset));
+                    let call = fb.ins().call(clone, &[backup, previous]);
+                    let status = fb.inst_results(call)[0];
+                    let denied = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                    let next = fb.create_block();
+                    fb.ins().brif(denied, fail, &[status.into()], next, &[]);
+                    fb.switch_to_block(next);
+                }
+            }
+            let okay = fb.ins().iconst(types::I32, 0);
+            fb.ins().return_(&[okay]);
+            fb.switch_to_block(fail);
+            let status = fb.block_params(fail)[0];
+            fb.ins().return_(&[status]);
+        }
+    )
+}
+
 /// Emit the state support exports of `module` as a relocatable COFF object.
 pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
-    emit_state_support(module, &layout(module)?)
+    emit_state_support(module, &layout(module)?, false)
 }
 
 pub(crate) fn emit_state_support(
     module: &MirModule,
     layout: &Layout,
+    wave2: bool,
 ) -> Result<Vec<u8>, MnError> {
     emit::admit_stateful_module(module)?;
     let isa = emit::make_isa()?;
@@ -1203,6 +1338,20 @@ pub(crate) fn emit_state_support(
                 &sig(vec![AbiParam::new(types::I64)], vec![]),
             )
             .map_err(|e| MnError::Backend(format!("declare ac_rt_own_free: {e}")))?;
+        let drop_list = if wave2 && layout.cells.iter().any(|cell| cell.is_list) {
+            Some(
+                om.declare_function(
+                    "mn_coll_drop",
+                    Linkage::Import,
+                    &sig(vec![AbiParam::new(types::I64)], vec![]),
+                )
+                .map_err(|error| {
+                    MnError::Backend(format!("declare Wave 2 list cleanup: {error}"))
+                })?,
+            )
+        } else {
+            None
+        };
         let header = layout.header_off;
         define_export!(
             om,
@@ -1217,6 +1366,13 @@ pub(crate) fn emit_state_support(
                     let at = fb.ins().iadd_imm(state, i64::from(*off));
                     let ptr = fb.ins().load(types::I64, flags, at, 0);
                     fb.ins().call(free, &[ptr]);
+                }
+                if let Some(drop) = drop_list {
+                    let drop = om.declare_func_in_func(drop, fb.func);
+                    for cell in layout.cells.iter().filter(|cell| cell.is_list) {
+                        let at = fb.ins().iadd_imm(state, i64::from(cell.offset));
+                        fb.ins().call(drop, &[at]);
+                    }
                 }
                 let zero = fb.ins().iconst(types::I64, 0);
                 for slot in 0..cells_zeros {
@@ -1242,6 +1398,10 @@ pub(crate) fn emit_state_support(
                 fb.ins().return_(&[ok]);
             }
         )?;
+    }
+
+    if wave2 {
+        emit_wave2_checkpoint(&mut om, layout)?;
     }
 
     // PLAN-1172: `acmod.host.bind.v1 (state, table) -> i32`. The host calls
@@ -2477,11 +2637,32 @@ fn emit_entry_wrapper(
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
     let target_sig = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    let packed_scene = wrapper.starts_with("acmod.w2.");
+    if packed_scene
+        && (is_init
+            || scalar_copy_out
+            || target_sig.params.len() <= 1
+            || target_sig
+                .params
+                .iter()
+                .any(|p| !matches!(p.value_type, types::I32 | types::I64)))
+    {
+        return Err(MnError::Unsupported(
+            "acmod.w2.frame",
+            format!("invalid scene event carrier frame for {target}"),
+        ));
+    }
     if scalar_copy_out
         && (target_sig.params.first().map(|p| p.value_type) != Some(types::I64)
             || target_sig.params.len() > 4
-            || target_sig.params[1..].iter().any(|p| p.value_type != types::I32)
-            || !target_sig.returns.iter().map(|p| p.value_type).eq([types::I32, types::I32]))
+            || target_sig.params[1..]
+                .iter()
+                .any(|p| p.value_type != types::I32)
+            || !target_sig
+                .returns
+                .iter()
+                .map(|p| p.value_type)
+                .eq([types::I32, types::I32]))
     {
         return Err(MnError::Unsupported(
             "acmod.scene.frame",
@@ -2495,7 +2676,7 @@ fn emit_entry_wrapper(
     };
     let mut wrapper_sig = Signature {
         call_conv: conv(),
-        params: if record_param.is_some() {
+        params: if record_param.is_some() || packed_scene {
             vec![
                 AbiParam::new(types::I64),
                 AbiParam::new(types::I64),
@@ -2664,7 +2845,7 @@ fn emit_entry_wrapper(
         |fb| {
             let args = entry_params(&fb);
             let state = args[0];
-            let body_arg_len = if record_param.is_some() {
+            let body_arg_len = if record_param.is_some() || packed_scene {
                 3
             } else {
                 target_sig.params.len()
@@ -2733,6 +2914,20 @@ fn emit_entry_wrapper(
                 () => {
                     storage.map(|(_, _, rollback)| rollback)
                 };
+            }
+            if packed_scene {
+                let data = body_args[1];
+                let count = body_args[2];
+                let null = fb.ins().icmp_imm(IntCC::Equal, data, 0);
+                let wrong =
+                    fb.ins()
+                        .icmp_imm(IntCC::NotEqual, count, (target_sig.params.len() - 1) as i64);
+                let invalid = fb.ins().bor(null, wrong);
+                let status = fb.ins().iconst(types::I32, i64::from(ST_FRAME_WORD));
+                let ready = fb.create_block();
+                fb.ins()
+                    .brif(invalid, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
             }
             let validator = if host.candidate {
                 let context = args[body_args.len()];
@@ -3235,6 +3430,22 @@ fn emit_entry_wrapper(
                 // result is a text pair carries no status word.
                 let call = if let Some((rec_addr, _, _, _)) = decoded_rec {
                     fb.ins().call(body, &[state, rec_addr])
+                } else if packed_scene {
+                    let mut unpacked = vec![state];
+                    for (index, param) in target_sig.params.iter().skip(1).enumerate() {
+                        let word = fb.ins().load(
+                            types::I64,
+                            MemFlags::new(),
+                            body_args[1],
+                            (index * 8) as i32,
+                        );
+                        unpacked.push(if param.value_type == types::I32 {
+                            fb.ins().ireduce(types::I32, word)
+                        } else {
+                            word
+                        });
+                    }
+                    fb.ins().call(body, &unpacked)
                 } else {
                     fb.ins().call(body, body_args)
                 };

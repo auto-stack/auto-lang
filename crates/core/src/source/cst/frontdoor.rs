@@ -1754,6 +1754,20 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                     crate::source::age_component::specialize_legacy_vm_guards(&mut node, &mut inactive_hosts);
                 }
                 node.payload_records.extend(payload_records.iter().cloned());
+                // The checked interaction contract carries Vec3 by value. Admit
+                // its nominal type here so scenario desugaring can emit an
+                // ordinary typed value; package binding still resolves the
+                // author's Vec3 declaration/import and the constructor fields.
+                if node.messages.iter().any(|message| {
+                    crate::source::age_resources::is_raycast_message(&message.name)
+                        && message.payload.iter().any(|ty| ty == "Vec3")
+                }) && node.view.scene_components.iter().any(|row| {
+                    row.kind == "cameraController3d"
+                        || (crate::source::age_resources::supports_pickable(&row.kind)
+                            && row.attrs.iter().any(|attr| attr.key == "pickable"))
+                }) {
+                    node.payload_records.push("Vec3".into());
+                }
                 crate::source::age_component::inline_package_handler_computed_members(&mut node)?;
                 // PLAN-1097 T-03b: the single-source path inlines computed
                 // members into text leaves and view items
@@ -2460,7 +2474,11 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                         function.params.splice(..0, widget_inputs.iter().cloned());
                     }
                 }
+                let reads_model_pose = crate::source::age_package::has_extended_model_pose(&node);
                 for (si, scene) in node.view.scene_components.iter().enumerate() {
+                    let has_model_pose = reads_model_pose
+                        && scene.kind == "model3d"
+                        && scene.attrs.iter().any(|attr| attr.key == "model");
                     // PLAN-981：属性名在**一行内必须唯一**。此前重复键被静默接受，
                     // 后值覆盖前值、零诊断——写两遍 `kind:` 的作者得不到任何反馈。
                     let mut seen_keys: std::collections::BTreeMap<&str, Span> =
@@ -2544,6 +2562,10 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             &scene.kind,
                             &attr.key,
                         ) {
+                            Some(AttrValueKind::Value) if has_model_pose => {
+                                crate::source::age_package::model_pose_value_kind(attr)
+                                    .unwrap_or(AttrValueKind::Value)
+                            }
                             Some(k) => k,
                             None if is_component_instance => {
                                 crate::source::age_resources::AttrValueKind::Value
@@ -2658,6 +2680,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             }
                             AttrValueKind::TileMapScalar => {}
                             AttrValueKind::PbrMaterialRef => {}
+                            AttrValueKind::PhysicsLiteral | AttrValueKind::EffectsLiteral => {}
                             AttrValueKind::PbrFloat | AttrValueKind::PbrVec3 | AttrValueKind::PbrIndex
                             | AttrValueKind::ClipText | AttrValueKind::ClipFlag
                             | AttrValueKind::ClipFloat | AttrValueKind::ClipIndex => {
@@ -2689,6 +2712,9 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             AttrValueKind::LightingEnvKind
                             | AttrValueKind::LightingFogMode
                             | AttrValueKind::LightingFloat
+                            | AttrValueKind::InteractionBool
+                            | AttrValueKind::InteractionLiteral
+                            | AttrValueKind::InteractionTarget
                             | AttrValueKind::LightingVec3 => {
                                 let evaluators =
                                     crate::source::age_package::lighting_env_scene_value_functions(

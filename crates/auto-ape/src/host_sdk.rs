@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 /// Extension point ID for `auto-man` CLI tool command plugins (`tool.command/v1`).
 pub const TOOL_COMMAND_POINT: &str = "tool.command/v1";
 
+/// Extension point ID for harness tool plugins (`harness.tool/v1`): an ABC
+/// `str -> str` tool contribution whose bounded execution, budget and
+/// permission checks belong to the host.
+pub const HARNESS_TOOL_POINT: &str = "harness.tool/v1";
+
 impl ExtensionRegistry {
     /// Default extension registry for the `auto-man` (`automan`) host.
     pub fn automan_default() -> Self {

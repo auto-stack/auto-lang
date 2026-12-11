@@ -40,13 +40,16 @@ use crate::atom_text::{Diagnostic, Span};
 use crate::verify::CheckedModule;
 
 mod lighting_env;
+pub mod effects3d;
 mod live_view;
 mod materials_postfx;
 mod pbr;
+pub mod physics3d;
 mod procedural;
+pub mod w2;
 pub(crate) use lighting_env::lighting_env_scene_value_functions;
 pub(crate) use materials_postfx::postfx_scene_value_functions;
-pub(crate) use pbr::stateful_scene_value_functions;
+pub(crate) use pbr::{has_extended_model_pose, model_pose_value_kind, stateful_scene_value_functions};
 pub(crate) use pbr::{event_batch_value_functions, event_scene_value_functions};
 pub use pbr::{EventBatchValue, EventSceneValue};
 pub(crate) use procedural::procedural_scene_value_functions;
@@ -600,6 +603,13 @@ pub enum AgeSceneElement {
         mode: String,
     },
     Camera3d,
+    CameraController3d {
+        mode: String,
+        target_node: Option<String>,
+    },
+    Physics3d(Box<physics3d::PhysicsRow>),
+    ParticleEmitter3d(Box<effects3d::ParticleEmitter>),
+    DeformModel3d(Box<effects3d::DeformModel>),
     PostFx3d {
         tonemapping: String,
     },
@@ -1092,6 +1102,26 @@ fn import_symbol_map(
             map.insert(bound_name, (type_sym, true));
         }
     }
+    // Handler expressions are derived after the package binder grafts math3d.
+    // Bind calls through the same namespace when the entry uses the graft.
+    let math_module = ["std", "age_math3d"];
+    if let (Some(root), Some(math)) = (bound.units.get(entry), bound.units.get("std::age_math3d")) {
+        let local_module = format!("{own_package}::math3d");
+        let implicit = !bound.units.contains_key(&local_module)
+            && !root.declarations.contains_key("math3d")
+            && !root.imports.iter().any(|import| import.bound_name() == "math3d");
+        let aliases = root.imports.iter()
+            .filter(|import| import.path == math_module)
+            .map(|import| import.bound_name())
+            .chain(implicit.then_some("math3d"));
+        for alias in aliases {
+            for (symbol, (package, module, name)) in &bound.origins {
+                if package == "std" && module == "age_math3d" && math.exports.contains(name) {
+                    map.insert(format!("{alias}.{name}"), (symbol.clone(), false));
+                }
+            }
+        }
+    }
     // The entry module's OWN declarations are mangled too (a handler may call
     // a local helper such as `eval_expr`). Imports keep precedence.
     for (symbol, (package, module, name)) in &bound.origins {
@@ -1182,15 +1212,26 @@ fn rewrite_expr(
                 }
             }
         }
-        ExprKind::Method { recv, args, .. } => {
-            rewrite_expr(recv, map);
-            for arg in args {
+        ExprKind::Method { recv, name, args }
+        | ExprKind::MethodCall { recv, name, args, instance: None } => {
+            for arg in args.iter_mut() {
                 match arg {
                     Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
                         rewrite_expr(value, map)
                     }
                 }
             }
+            if let ExprKind::Var(owner) = &recv.kind {
+                let qualified = format!("{}.{}", owner.name, name.name);
+                if let Some((symbol, false)) = map.get(&qualified) {
+                    expr.kind = ExprKind::Call {
+                        callee: super::ast::Ident { name: symbol.clone(), span: expr.span },
+                        args: std::mem::take(args),
+                    };
+                    return;
+                }
+            }
+            rewrite_expr(recv, map);
         }
         // The AGE record profile spells the same call as `MethodCall`; a
         // placeholder receiver (`List<Record>.new()`) or a record constructor
@@ -1760,6 +1801,32 @@ pub fn compile_age_package_event_program_with_node(
     emit_texts: bool,
     entry_node: Option<&str>,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
+    compile_age_package_event_lane(inputs, entry, alias, capabilities, node_index, emit_texts, entry_node, false)
+}
+
+/// The renderer binds file-backed Model3D resources using the checked scene description.
+/// The resident AV program evaluates scene fields and handlers without opening model files.
+pub fn compile_age_resident_scene_events(
+    inputs: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    entry_node: &str,
+) -> Result<PackageEventChecked, Vec<Diagnostic>> {
+    compile_age_package_event_lane(inputs, entry, alias, capabilities, None, false, Some(entry_node), true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_age_package_event_lane(
+    inputs: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+    entry_node: Option<&str>,
+    scene_resources_in_host: bool,
+) -> Result<PackageEventChecked, Vec<Diagnostic>> {
     // The package entry serves the state-root lane, so it runs the derivation
     // under that lane's (wider) model-field surface.
     let derived = crate::source::age_component::with_root_lane(|| {
@@ -1775,6 +1842,9 @@ pub fn compile_age_package_event_program_with_node(
     })?;
     let mut derived = derived;
     let mut product = derived.product;
+    if scene_resources_in_host {
+        prune_resident_model_globals(&mut product.bound);
+    }
     if let Some(component) = product.age_components.iter().find(|component| {
         component.module == entry && entry_node.is_none_or(|name| component.node.name.name == name)
     }) {
@@ -2975,6 +3045,7 @@ fn locate_all(bound: &super::packages::BoundPackages, ds: Vec<Diagnostic>) -> Ve
             let super::packages::PackageDiagnostic {
                 module,
                 mut diagnostic,
+                ..
             } = bound.locate(diagnostic);
             if let Some(segment) = bound
                 .segments
@@ -5061,6 +5132,7 @@ fn walk_widget_sites(
         let node = &component.node;
         let failure = |diagnostic| super::packages::PackageDiagnostic {
             module: component.module.clone(),
+            function: None,
             diagnostic,
         };
         let (own_package, _) = component.module.split_once("::").expect("bound module key");
@@ -5471,6 +5543,7 @@ impl WidgetArgumentSite<'_> {
             };
             let error = |code, message| super::packages::PackageDiagnostic {
                 module: self.component.module.clone(),
+                function: None,
                 diagnostic: text_diag(code, message, entry.span),
             };
             let Some(event) = event else {
@@ -5556,6 +5629,7 @@ impl WidgetArgumentSite<'_> {
         let widget = &target.node.name.name;
         let error = |code, message, span| super::packages::PackageDiagnostic {
             module: parent.clone(),
+            function: None,
             diagnostic: text_diag(code, message, span),
         };
         for (index, param) in target.node.params.iter().enumerate() {
@@ -5677,6 +5751,7 @@ impl WidgetArgumentSite<'_> {
             let Some(ty) = widget_prop_type(param) else {
                 return Err(super::packages::PackageDiagnostic {
                     module: child.clone(),
+                    function: None,
                     diagnostic: text_diag(
                         "source.age.widget-prop-type",
                         format!(
@@ -5719,6 +5794,7 @@ impl WidgetArgumentSite<'_> {
             );
             let translate = |mut ds: Vec<Diagnostic>| super::packages::PackageDiagnostic {
                 module: parent.clone(),
+                function: None,
                 diagnostic: ds.remove(0),
             };
             // PLAN-1190 (W2 026, DataTableView `PaginationControl(pageSizes:
@@ -6880,6 +6956,39 @@ fn hidden_fn_scene_value(
     Some(typed_scene_fn(name, expr, span, params, ret))
 }
 
+fn prune_resident_model_globals(bound: &mut super::packages::BoundPackages) {
+    use super::packages::{global_symbol, GLOBAL_SET_PREFIX};
+    let excluded: std::collections::BTreeSet<_> = collect_age_resources(bound)
+        .into_iter()
+        .filter(|resource| resource.op == super::age_resources::MODEL3D_GLB_SYMBOL)
+        .filter_map(|resource| {
+            let (package, module) = resource.module.split_once("::")?;
+            Some(global_symbol(package, module, &resource.name))
+        })
+        .collect();
+    if excluded.is_empty() {
+        return;
+    }
+    let init_functions: std::collections::BTreeSet<_> = bound.module_init_fns.values().cloned().collect();
+    bound.program.items.retain_mut(|item| match item {
+        Item::Const(declaration) => !excluded.contains(&declaration.name.name),
+        Item::Store(declaration) => !excluded.contains(&declaration.name.name),
+        Item::Fn(function) if init_functions.contains(&function.name.name) => {
+            function.body.stmts.retain(|statement| {
+                !matches!(
+                    statement,
+                    Stmt::Let { value: Expr { kind: ExprKind::Call { callee, .. }, .. }, .. }
+                        if callee.name.strip_prefix(GLOBAL_SET_PREFIX).is_some_and(|name| excluded.contains(name))
+                )
+            });
+            true
+        }
+        _ => true,
+    });
+    bound.globals.retain(|name, _| !excluded.contains(name));
+    bound.init_order.retain(|name| !excluded.contains(name));
+}
+
 fn append_static_scene_reads(
     node: &ComponentNode,
     items: &mut Vec<Item>,
@@ -7153,9 +7262,26 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        lighting_env::check_interaction_profile(&comp.node, capabilities)
+            .map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
+        let mut physics = physics3d::check_profile(&comp.node, capabilities).map_err(|mut diagnostic| {
+            diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+            vec![diagnostic]
+        })?;
+        let mut effects = effects3d::check_profile(&comp.node, capabilities).map_err(|mut diagnostic| {
+            diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+            vec![diagnostic]
+        })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
-        for row in &comp.node.view.scene_components {
-            let element = if row.kind == "shape2d" {
+        for (index, row) in comp.node.view.scene_components.iter().enumerate() {
+            let element = if let Some(physical) = physics.remove(&index) {
+                AgeSceneElement::Physics3d(Box::new(physical))
+            } else if let Some(effect) = effects.remove(&index) {
+                effect
+            } else if row.kind == "shape2d" {
                 AgeSceneElement::Shape2d
             } else if row.kind == "group2d" {
                 AgeSceneElement::Group2d
@@ -7214,6 +7340,17 @@ fn resolve_scene_elements(
                 AgeSceneElement::Fog3d { mode }
             } else if row.kind == "camera3d" {
                 AgeSceneElement::Camera3d
+            } else if row.kind == "cameraController3d" {
+                let literal = |key| row.attrs.iter().find_map(|attr| {
+                    match &attr.value.kind {
+                        ExprKind::StrLit(value) if attr.key == key => Some(value.clone()),
+                        _ => None,
+                    }
+                });
+                AgeSceneElement::CameraController3d {
+                    mode: literal("mode").unwrap_or_else(|| "orbit".into()),
+                    target_node: literal("target_node"),
+                }
             } else if row.kind == "postfx3d" {
                 let tonemapping = row
                     .attrs
@@ -7325,6 +7462,7 @@ fn resolve_scene_asset_projection(
     let mut instance = None;
     let mut has_asset = false;
     let mut has_position = false;
+    let mut has_pickable = false;
     let mut pbr_material = None;
     let mut clip_fields = std::collections::BTreeSet::new();
     for attr in &row.attrs {
@@ -7346,6 +7484,11 @@ fn resolve_scene_asset_projection(
                     return Err(text_diag("source.age.scene-asset-position", "position requires three finite Float literals", attr.value.span));
                 }
                 has_position = true;
+            }
+            "pickable" if !has_pickable
+                && capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE3D_INTERACTION_CAMERA) =>
+            {
+                has_pickable = true;
             }
             "pbr" if pbr_material.is_none() => {
                 let ExprKind::Var(id) = &attr.value.kind else {

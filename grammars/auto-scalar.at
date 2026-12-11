@@ -38,7 +38,6 @@ grammar(name: "auto-scalar", revision: 1, newline: true, stmt-end: ["semi", "rbr
         r-await { literal: "await" }
         r-catch { literal: "catch" }
         r-const { literal: "const" }
-        r-copy { literal: "copy" }
         r-dep { literal: "dep" }
         r-enum { literal: "enum" }
         r-ext { literal: "ext" }
@@ -64,7 +63,6 @@ grammar(name: "auto-scalar", revision: 1, newline: true, stmt-end: ["semi", "rbr
         r-super2 { literal: "super2" }
         r-super3 { literal: "super3" }
         r-super4 { literal: "super4" }
-        r-tag { literal: "tag" }
         r-take { literal: "take" }
         r-task { literal: "task" }
         r-to { literal: "to" }

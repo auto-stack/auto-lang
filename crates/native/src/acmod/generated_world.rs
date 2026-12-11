@@ -266,7 +266,7 @@ pub fn build_with_layout(
     }
     objects.push(ObjectInput {
         name: "state-root".into(),
-        bytes: state::emit_state_support(&module, &layout)?,
+        bytes: state::emit_state_support(&module, &layout, false)?,
     });
     let mut exports = [
         state::STATE_SIZE_SYMBOL,

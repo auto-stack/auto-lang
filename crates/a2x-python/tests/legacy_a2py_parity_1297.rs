@@ -337,7 +337,7 @@ fn main() {
 /// Legacy source: `crates/auto-lang/test/a2p/02_types/005_tag/tag.case.ad` (`legacy.a2p.02_types.005_tag`)
 #[test]
 fn p1297_a2py_c_005_tag_tag_case() {
-    assert_lowers_to_python(r#"tag Shape {
+    assert_lowers_to_python(r#"enum Shape {
     Circle
     Rect
 }

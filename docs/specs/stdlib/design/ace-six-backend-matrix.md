@@ -93,6 +93,8 @@
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 
+PLAN-1323 按当前 `PLATFORM_SOURCE_OPS` 逐项核对 A2PY 平台端口、参数签名和运行时代码。依赖外部会话视图表的八个 `platform.view` 操作保留具名拒绝。纯运行时代码不携带平台端口实现。
+
 | 模块 | 装配集合 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 能力门 |
 |---|---|---|---|---|---|---|---|---|---|
 | `std.syscommon` | `sys` | supported | — | — | supported | supported | supported | supported | 内存/UTF-8 工具 |

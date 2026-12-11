@@ -13,6 +13,7 @@ pub mod component_event_sessions; // PLAN-1106
 pub mod age_gfx;
 pub mod age_h0;
 pub mod age_package;
+mod entry_closure;
 pub mod bench;
 pub mod cache;
 pub mod closures_865_support;

@@ -39,7 +39,8 @@ fn spec_of(symbol: &str) -> Option<()> {
     let rest = symbol.strip_prefix("auto.json.")?;
     let rest = rest.strip_suffix(".v1")?;
     match rest {
-        "parse" | "stringify" | "has-key" | "number-f32" | "object-i32" | "object-text" => Some(()),
+        "parse" | "stringify" | "has-key" | "number-f32" | "object-i32" | "object-text"
+        | "type-of" | "get" | "get-at" | "len" => Some(()),
         _ => None,
     }
 }
@@ -76,7 +77,18 @@ pub fn validate_import(
         && h.max_call_bytes == MAX_CALL_BYTES as u32
         && signature.is_some_and(|sig| {
             let result = module.types.get(sig.result as usize);
+            let is_text = |id| matches!(module.types.get(id as usize), Some(MirType::Str | MirType::StrView));
             match (h.symbol.as_str(), sig.params.as_slice()) {
+                ("auto.json.type-of.v1", [raw]) => is_text(*raw) && result == Some(&MirType::Str),
+                ("auto.json.len.v1", [raw]) => is_text(*raw) && result == Some(&MirType::I32),
+                ("auto.json.get.v1", [raw, key]) => {
+                    is_text(*raw) && is_text(*key) && result == Some(&MirType::Str)
+                }
+                ("auto.json.get-at.v1", [raw, index]) => {
+                    is_text(*raw)
+                        && module.types.get(*index as usize) == Some(&MirType::I32)
+                        && result == Some(&MirType::Str)
+                }
                 ("auto.json.number-f32.v1", [number]) => {
                     module.types.get(*number as usize) == Some(&MirType::Dyn)
                         && result == Some(&MirType::F32)
@@ -102,7 +114,11 @@ pub fn validate_import(
                     "auto.json.number-f32.v1"
                     | "auto.json.has-key.v1"
                     | "auto.json.object-i32.v1"
-                    | "auto.json.object-text.v1",
+                    | "auto.json.object-text.v1"
+                    | "auto.json.type-of.v1"
+                    | "auto.json.len.v1"
+                    | "auto.json.get.v1"
+                    | "auto.json.get-at.v1",
                     _,
                 ) => false,
                 _ => true,
@@ -244,9 +260,59 @@ fn json_text_has_key(bytes: &[u8], key: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
+/// Legacy JSON text operations keep strings serialized across the ABI.
+fn dispatch_json_text(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
+    use serde_json::Value as Json;
+
+    let raw = args.first().ok_or_else(|| HostError::Io(format!("{symbol}: missing JSON text")))?;
+    let bytes = text_bytes(raw, symbol)?;
+    if bytes.len() > MAX_TEXT_BYTES {
+        return Err(HostError::Resource);
+    }
+    let root: Json = serde_json::from_slice(&bytes).unwrap_or_default();
+    let text = match (symbol, args) {
+        ("auto.json.type-of.v1", [_]) => match root {
+            Json::Null => "null",
+            Json::Bool(_) => "bool",
+            Json::Number(_) => "number",
+            Json::String(_) => "string",
+            Json::Array(_) => "array",
+            Json::Object(_) => "object",
+        }.to_owned(),
+        ("auto.json.len.v1", [_]) => {
+            let len = match &root {
+                Json::Array(values) => values.len(),
+                Json::Object(values) => values.len(),
+                _ => 0,
+            };
+            return Ok(Value::I32(len as i32));
+        }
+        ("auto.json.get.v1", [_, key]) => {
+            let key = text_bytes(key, symbol)?;
+            std::str::from_utf8(&key)
+                .ok()
+                .and_then(|key| root.get(key))
+                .unwrap_or(&Json::Null)
+                .to_string()
+        }
+        ("auto.json.get-at.v1", [_, Value::I32(index)]) => {
+            usize::try_from(*index)
+                .ok()
+                .and_then(|index| root.get(index))
+                .unwrap_or(&Json::Null)
+                .to_string()
+        }
+        _ => return Err(HostError::Io(format!("{symbol}: invalid JSON text arguments"))),
+    };
+    Ok(Value::Str(StrHandle::detached(text.into_bytes().into_boxed_slice())))
+}
+
 /// 执行分派：`auto.json.parse.v1(text) -> Value`。
 pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
     match symbol {
+        "auto.json.type-of.v1" | "auto.json.get.v1" | "auto.json.get-at.v1" | "auto.json.len.v1" => {
+            dispatch_json_text(symbol, args)
+        }
         "auto.json.object-i32.v1" => {
             let [raw, key, Value::I32(fallback)] = args else {
                 return Err(HostError::Io("json.object_i32: expected (str, str, int)".into()));
@@ -689,6 +755,20 @@ impl<'a> Parser<'a> {
 #[cfg(test)]
 mod serialize_tests {
     use super::*;
+
+    #[test]
+    fn legacy_json_text_budget_and_missing_values() {
+        let text = |bytes: &[u8]| Value::Str(StrHandle::detached(bytes.to_vec().into_boxed_slice()));
+        let oversized = text(&vec![b' '; MAX_TEXT_BYTES + 1]);
+        assert!(matches!(
+            dispatch("auto.json.len.v1", &[oversized]),
+            Err(HostError::Resource)
+        ));
+        let missing = dispatch("auto.json.get.v1", &[text(b"{}"), text(b"absent")]).unwrap();
+        assert_eq!(text_bytes(&missing, "assert").unwrap().as_ref(), b"null");
+        let invalid = dispatch("auto.json.type-of.v1", &[text(b"{")]).unwrap();
+        assert_eq!(text_bytes(&invalid, "assert").unwrap().as_ref(), b"null");
+    }
 
     /// A `float` is a JSON number like its wide sibling (PLAN-1157: the
     /// ordinary lane's float literal is `F32`, and a list holding one is

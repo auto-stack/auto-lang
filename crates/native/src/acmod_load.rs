@@ -63,6 +63,7 @@ pub struct StateRoot {
     pub size_entry: String,
     pub open_entry: String,
     pub release_entry: String,
+    pub wave2_checkpoint: Option<String>,
 }
 
 /// PLAN-1172: the host binding a receipt declares. Present only for a
@@ -144,6 +145,7 @@ pub struct RecordParamFieldReceipt {
 pub struct EntryFrame {
     pub kind: acmod::AcmodEntryKind,
     pub message: Option<String>,
+    pub payload: Vec<String>,
     pub params: Vec<String>,
     pub result: Vec<String>,
     pub symbol: String,
@@ -221,6 +223,41 @@ pub struct Receipt {
 }
 
 impl Receipt {
+    /// Bind the cold Wave 2 projection to the same checked evaluator order
+    /// used by the native producer. Parsing alone checks only the shape.
+    pub fn verify_wave2_reads(
+        &self,
+        program: &ace_core::source::age_package::PackageEventChecked,
+    ) -> Result<(), MnError> {
+        if self.scene_reads.len() != program.scene_values.len() {
+            return Err(mismatch("Wave 2 scene read table length differs"));
+        }
+        for (index, (read, checked)) in self.scene_reads.iter().zip(&program.scene_values).enumerate() {
+            if read.row != checked.row
+                || read.attr != checked.attr
+                || read.axis != checked.axis
+                || read.kind != crate::acmod::scene_read_kind(checked.ty)
+                || read.symbol != crate::acmod_state::scene_read_symbol(index)
+            {
+                return Err(mismatch(format!("invalid Wave 2 scene read {index}")));
+            }
+        }
+        if self.batch_reads.len() != program.batch_values.len() {
+            return Err(mismatch("Wave 2 batch read table length differs"));
+        }
+        for (index, (read, checked)) in self.batch_reads.iter().zip(&program.batch_values).enumerate() {
+            if read.ordinal as usize != index
+                || read.row != checked.row
+                || read.attr != checked.attr
+                || read.width != checked.width
+                || read.symbol != crate::acmod_state::batch_read_symbol(index)
+            {
+                return Err(mismatch(format!("invalid Wave 2 batch read {index}")));
+            }
+        }
+        Ok(())
+    }
+
     /// Every symbol the module must export: the entries and the cells.
     pub fn symbols(&self) -> &BTreeSet<String> {
         &self.symbols
@@ -438,6 +475,16 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 .as_str()
                 .unwrap_or("")
                 .to_string(),
+            wave2_checkpoint: value
+                .get("wave2_checkpoint")
+                .map(|symbol| {
+                    if symbol.as_str() == Some(crate::acmod_state::WAVE2_CHECKPOINT_SYMBOL) {
+                        Ok(crate::acmod_state::WAVE2_CHECKPOINT_SYMBOL.into())
+                    } else {
+                        Err(mismatch("invalid Wave 2 checkpoint export"))
+                    }
+                })
+                .transpose()?,
         })
     } else {
         None
@@ -514,7 +561,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             }
             (_, true) => {}
         }
-        string_list(entry, list, "payload", false)?;
+        let payload = string_list(entry, list, "payload", false)?;
         let params = string_list(entry, list, "params", true)?;
         let result = string_list(entry, list, "result", true)?;
         // PLAN-1165: in root mode every entry frame leads with the state
@@ -584,10 +631,26 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             })
             .transpose()?;
         let symbol = entry["symbol"].as_str().unwrap_or("").to_string();
+        let wave2 = symbol.starts_with("acmod.w2.");
+        if wave2
+            && (state_mode != STATE_MODE_ROOT
+                || frame_kind != acmod::AcmodEntryKind::Handler
+                || symbol != crate::acmod_state::wave2_call_symbol(index as u32)
+                || params != ["i64", "i64", "i32"]
+                || result != ["i32"]
+                || !msg.as_str().is_some_and(|name| {
+                    ace_core::source::age_package::w2::matches_event_payload(name, &payload)
+                }))
+        {
+            return Err(mismatch(format!(
+                "receipt `entries[{index}]` has an invalid Wave 2 frame"
+            )));
+        }
         entry_symbols.push(symbol.clone());
         entry_frames.push(EntryFrame {
             kind: frame_kind,
             message: msg.as_str().map(str::to_owned),
+            payload,
             params,
             result,
             symbol,
@@ -596,7 +659,11 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         let candidate = entry
             .get("candidate_entry")
             .map(|symbol| {
-                let name = crate::acmod_state::candidate_entry_symbol(index as u32);
+                let name = if wave2 {
+                    crate::acmod_state::wave2_candidate_symbol(index as u32)
+                } else {
+                    crate::acmod_state::candidate_entry_symbol(index as u32)
+                };
                 if kind != "handler"
                     || state_mode != STATE_MODE_ROOT
                     || symbol.as_str() != Some(name.as_str())
@@ -609,6 +676,11 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 Ok(name)
             })
             .transpose()?;
+        if wave2 && candidate.is_none() {
+            return Err(mismatch(format!(
+                "receipt `entries[{index}]` has no Wave 2 candidate"
+            )));
+        }
         candidate_symbols.push(candidate);
     }
     let cells = rows("cells")?;
@@ -709,7 +781,10 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         .transpose()?;
     // The two state exports are part of the module's identity in root mode.
     if let Some(root) = &root {
-        for entry in [&root.size_entry, &root.open_entry, &root.release_entry] {
+        for entry in [&root.size_entry, &root.open_entry, &root.release_entry]
+            .into_iter()
+            .chain(root.wave2_checkpoint.iter())
+        {
             if entry.is_empty() {
                 return Err(mismatch("receipt `state` names an empty state entry"));
             }
@@ -813,7 +888,11 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             ))
         }
     };
-    if candidate_symbols.iter().any(Option::is_some)
+    let requires_host_table = candidate_symbols
+        .iter()
+        .flatten()
+        .any(|symbol| !symbol.starts_with("acmod.w2.candidate."));
+    if requires_host_table
         && !host.as_ref().is_some_and(|binding| {
             binding.bind_before_init()
                 && binding

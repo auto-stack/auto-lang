@@ -7,7 +7,7 @@ created_at: 2026-12-10
 updated_at: 2026-12-10
 plan_revision: 1
 depends_on:
-  - 1327-a2r-codegen-record-pack-and-av-backend-builtins
+  - archive/1327-a2r-codegen-record-pack-and-av-backend-builtins
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
@@ -59,7 +59,7 @@ total_steps: 3
 
 - **AC-01**：`ace-a2x-rust` 全部测试（含 `plan1192_hidden_record_free` 等释放验证）通过，无悬垂/泄漏/重复释放回归。
 - **AC-02**：`028-launcher` 等 4 个大应用的 `.a2rmod.rs` 体积实现数量级下降，冷编译时间显著收敛（`028-launcher` 在 120s 阈值内完成编译并渲染首帧）。
-- **AC-03**：配合 [PLAN-1327](1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 与 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 推送 28 应用 A2R 审计达 **28/28** 目标，并纳入 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) 双轨交付候选。
+- **AC-03**：配合 [PLAN-1327](archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 与 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 推送 28 应用 A2R 审计达 **28/28** 目标，并纳入 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) 双轨交付候选。
 
 ## 7. 执行步骤
 
@@ -69,8 +69,20 @@ total_steps: 3
 
 ## 8. 复审记录
 
-2026-12-10 · `stage: new | plan_id: auto-lang/PLAN-1328 | plan_revision: 1 | status: drafting`。与功能修复 [PLAN-1327](1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 解耦单列，避免性能优化改动与功能修复互相阻塞复审。
+2026-12-10 · `stage: new | plan_id: auto-lang/PLAN-1328 | plan_revision: 1 | status: drafting`。与功能修复 [PLAN-1327](archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 解耦单列，避免性能优化改动与功能修复互相阻塞复审。
+
+2026-12-11 · 用户确认冷编译超时由本计划跟进。PLAN-1327 的固定候选（AutoLang `8023082a24`、AutoUI `06567f76`）在同一全量审计中复现以下数据。T-01 对三例统计字节与清理调用构成，T-03 用同 pin 复测超时及首帧，并保留原计划的控制应用。
+
+| 应用 | 生成 Rust 字节 | 进程耗时 | 结果 |
+|---|---:|---:|---|
+| Launcher | 63,453,247 | 240.416 秒 | 达到启动预算 |
+| Jade Edit | 53,907,050 | 240.220 秒 | 达到启动预算 |
+| File Manager | 79,793,912 | 240.302 秒 | 达到启动预算 |
+
+2026-12-11 · PLAN-1327 同步 PLAN-175 后，以相同 app pin 和 240 秒冷启动预算复验。上述三例均生成与历史记录字节数一致的 Rust 文件，耗时分别为 Launcher 240.209 秒、Jade Edit 240.199 秒、File Manager 240.412 秒。固定输入与原始报告见 `D:/autostack/plan-artifacts/plan-1327/audit-28-review.md` 和 `audit-28-review/report.json`。
 
 ## 9. 待澄清事项
 
 - `err_frees` 收敛后是否同步减少 `rustc` debuginfo（或维持当前 debuginfo 合同），T-01 实测字节构成后再定，优先消除源码重复膨胀本身。
+
+2026-12-11 · PLAN-1327 合并候选的 28 应用原条件审计已完成。Launcher 全量冷启动 240.173 秒到预算。Jade Edit 本轮在 170.011 秒进入后端源码诊断，File Manager 在 231.733 秒进入 Rust `E0382`，三例各自的生成 Rust 与历史摘要完全一致。按原计划复测模块体量、冷编译与首帧。源码及生成 Rust 诊断见 [PLAN-1327 交付报告](reports/1327-delivery.md) 和[逐应用审计](../../../plan-artifacts/plan-1327/phase4-product-merge/report.md)。

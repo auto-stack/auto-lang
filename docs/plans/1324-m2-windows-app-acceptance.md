@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1324
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
-updated_at: 2026-12-10
-plan_revision: 1
+updated_at: 2026-12-11
+plan_revision: 2
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
+current_step: 2
 total_steps: 6
 ---
 
@@ -21,7 +21,9 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-2026-12-10 r1。承接 PLAN-1320 物理删码后的 Windows 产品验收差额，落实 AutoUI PLAN-172 的 `os-config` 交接，并将 AutoEdit 和 013 AddTodo 的专项收据纳入同一 Windows 候选。当前阶段为计划起草。
+2026-12-10 r1。承接 PLAN-1320 物理删码后的 Windows 产品验收差额，落实 AutoUI PLAN-172 的 `os-config` 交接，并将 AutoEdit 和 013 AddTodo 的专项收据纳入同一 Windows 候选。当前开展 T-01 候选与验收矩阵冻结。
+
+2026-12-11 r2。用户批准以已验证的 013 Todo R6 作为恢复基线 A。修订 T-03 的 013 恢复包身份，保留历史交付证据和其余验收范围。
 
 ## 1. 目标
 
@@ -39,7 +41,7 @@ Windows 正式 AutoMan SDK/安装包，ACE AV/A2R/A2TS，AutoUI/AGE，OS 桌面�
 
 - [全局总览](../specs/overview.md)、[Design 55 §16.4a](../design/55-ace-m2-complete-language-and-product-replacement.md#windows-m2-retirement-followup)、[v0.6-M2 关口](../roadmap-v0.6.md#v06-m2-tag-gate)与 [OS-064 §5–7](../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md#单app批次) 确定继承范围。`V06-ACE-04` 仍按 PLAN-959/1274/1275 的实际入口分母对账。[1274](archive/1274-windows-ace-cli-legacy-retirement.md) · [1275](archive/1275-windows-ace-ui-vue-retirement.md)
 - PLAN-1320 验过语言和下游构建、AutoShell 包以及 Man/Web 安装。AutoUI 159 的历史 App 截图为 27/29，172 为 40/40 demo 且 os-config 报 404。172 记载转交 AutoOS 173，本次在 AutoOS 活跃计划、归档和工作树均未找到对应合同，实际交接记在本计划 T-02。AutoUI 155 的复审按原计划进行，可复用同身份、同断言的证据。[1320](archive/1320-autoui-ace-frontend-and-core-deletion.md#验证记录) · [AutoUI 159](../../../auto-ui/docs/plans/archived/159-av-full-matrix-reverification-and-diff.md) · [AutoUI 172](../../../auto-ui/docs/plans/archived/172-av-backend-and-40-demos-closure.md#2-验收结果)
-- AutoEdit 在 1322 的真实 merged A2R 启动到 `auto.widget.editor.set-text.v1` 准入失败。1323 已登记并分配工作树，承接该宿主缺口和已有 A2PY catalog 差额。`auto-edit` 与 OS-064 A10 `jade-edit` 有独立源仓和 manifest，分别出收据。[1323](1323-a2r-editor-host-and-a2py-catalog.md) · [AutoEdit A2R 路线](../../../auto-edit/docs/designs/005-ace-a2r-rs-route.md)
+- AutoEdit 在 1322 的真实 merged A2R 启动到 `auto.widget.editor.set-text.v1` 准入失败。1323 已合入，完成编辑器宿主、A2PY 目录回归和 AutoEdit merged 原生窗口复验。`auto-edit` 与 OS-064 A10 `jade-edit` 有独立源仓和 manifest，分别出收据。[1323](archive/1323-a2r-editor-host-and-a2py-catalog.md) · [AutoEdit A2R 路线](../../../auto-edit/docs/designs/005-ace-a2r-rs-route.md)
 - 本次授权涵盖路线图与计划登记。1321/1322/1323 由各自工作树交付，1324 使用独立同组工作树。1324 预期触面为 `auto-os-config`、产品归口 `auto-os`、`auto-ui` 及相应 App 源 owner。共享编译器或宿主的新缺口由所属计划交付后复验，避免与在途计划同时写同一触面。
 - 2026-12-10 用户授权按本路线实施。候选准备对账 AutoOS `1cd91db` 的 `apps.manifest`，Git blob `b5ee6907537a12e79d81e3c94835ac411cc7db71`，共 29 个 active（28 ACE、1 native）。AutoOS PLAN-095 已补其中 28 个 ACE 入口的 A2R 首帧审计，6 通过，22 诊断（后端 7、A2R 降阶 7、生成 Rust 编译 5、源准入 3）。T-01 将这些诊断逐项映射到实际默认入口与原支持格，复用同身份、同断言的数据，并登记 native AutoScape 与独立 AutoEdit 的实际业务验证。统一指定 A2R 的首帧结果记录在该模式下，适用性由原产品合同和发行 manifest 决定。正式候选需再次固定发布 pins、运行命令和完整业务 oracle。[OS-095](../../../auto-os/docs/plans/095-ace-candidate-a2r-audit.md)
 
@@ -87,6 +89,63 @@ AutoOS 桌面 `host/desktop/src/main.rs` 的 `--ace-engine` 默认取 `AUTO_OS_A
 | A30 AutoGet | 下载中心冷启，双消费者共享一个 `downloads.fpack/1`，重开读回任务与回执，错误主体被拒绝。 |
 | AutoEdit | 接收 1323 的正式宿主路径，验证 ACE/AV 原用法和 ACE/A2R 的 merged 及发行声明支持的 split。确认 `set-text` 实际更新编辑缓冲区。打开文件、加载文件树、切换文档、编辑保存和重开读回。坏路径或不带能力的请求受控拒绝，原内容保留，关闭清理后端。 |
 
+### T-01 · 首轮候选与验收矩阵
+
+Windows 候选源码身份如下。安装包验证阶段按实际构建收据复核这些提交及产品修复产生的新身份。路径依赖取专用组中的同级工作树。安装根、配置、业务样本以及临时日志统一进入本计划暂存目录。
+
+| 仓库 | Git 提交 | Cargo.lock SHA-256 |
+|---|---|---|
+| auto-lang | `ae2b31e2e0cc6ef953123110d16d97a27251fb17` | `84d357e9f286e69fda7f7330f30a1371c8470b2bbdc08ea878a57fe3b781860d` |
+| auto-ui | `4a6de6674979fc9f5c8cf259e94499d98577af6f` | `05acc2bf4e38846fd18957b8c14488b99c2778a17f8ef9beb832c34ad4b74235` |
+| auto-man | `43dacdec10643a3d8dce41a108c0ac9e95406a54` | `0172789a1e997d20ee31995c9a244778d4dcb3c53ef0534aa318af8294031929` |
+| auto-web | `60ff12fbaaf1d86a3855f9db62eefcee2edc7c64` | `476a0cdf75d2cb9ee822f6918fdba9a1a614686d68e128aca99354b257e63365` |
+| auto-down | `6cdc26304a4c5273a33fe8ab7b13cd5729fd8207` | 该仓根无锁文件 |
+| auto-os | `1945bd6eb39ec9f660ea7be2990e4b33753d636b` | `8b75f2648449693e883938bac1978a07b6bf14c510085c3dfcad45157dfe927d` |
+| auto-edit | `b46d85067da3876da9e35bf364d0ec35812f61cc` | 该仓根无锁文件 |
+
+AutoOS 发行目录 `apps.manifest` blob 为 `b5ee6907537a12e79d81e3c94835ac411cc7db71`，SHA-256 `9c4e0f8eb7805bc6c5863edca6b7ca0c786a873a06db06ef4b1c597ee07b8be8`，29 个 active 中 28 个 ACE、1 个 native。OS-064 A01 以正式桌面的旧 pin 迁移和 A13 业务读回验收。独立 AutoEdit 另列，得到 31 个产品行。另把 959/1274/1275 的 13 个 CLI、生成、SDK、服务及桌面组合入口作为独立收据点处理。业务判据逐项取 §5 首表与 OS-064 的原始输入。关联收据 `t01-scope.json` 的 SHA-256 为 `233075c94d2eb75cd898cde8719347c7e33aeab431b327a98611c61cc18a5bc9`。
+
+| 产品 ID | 发行登记 | 候选源码 | OS-095 历史显式 A2R 首帧 |
+|---|---|---|---|
+| A01 · kanban | 经 A13 迁移 | A13 实际包 | 不适用 |
+| A02 · auto-musk | `../auto-musk/front/ace` | `ff1c8a465592` | ace/av-backend |
+| A03 · jade-garden | `../auto-down/jade-garden/front/ace` | `6cdc26304a4c` | ace/av-backend |
+| A04 · auto-term | `apps/auto-term/app` | `241073d2ff1e` | ace/av-backend |
+| A05 · 037-klondike | `apps/auto-solitaire` | `6d545f420f90` | source |
+| A06 · 036-tetris | `apps/auto-tetris` | `e1629d545731` | ace/av-backend |
+| A07 · 038-minesweeper | `apps/auto-minesweeper` | `d73328bc766e` | pass |
+| A08 · 028-launcher | `apps/auto-launcher` | `92ff75c33267` | rustc |
+| A09 · 039-syslog | `apps/auto-syslog` | `1945bd6eb39e` | pass |
+| A10 · jade-edit | `../jade-edit` | `52fc8fdee6ef` | a2r |
+| A11 · 011-calculator | `apps/auto-calc` | `685888623f67` | pass |
+| A12 · 012-clock | `apps/auto-clock` | `bb8684d01ce4` | pass |
+| A13 · 013-todo | `apps/auto-todo` | `239b3a6addb9` | ace/av-backend |
+| A14 · 014-weather | `apps/auto-weather` | `d8952aa7d51c` | a2r |
+| A15 · 015-notes | `apps/auto-notes` | `99840140def5` | source |
+| A16 · 016-calendar | `apps/auto-calendar` | `27318d5e8206` | a2r |
+| A17 · 017-chat | `apps/auto-chat` | `3b433f53ff95` | a2r |
+| A18 · 018-book-reader | `apps/auto-reader` | `e47132904cbf` | source |
+| A19 · 023-realworld | `apps/auto-blog` | `bb0b5915f86a` | a2r |
+| A20 · 030-video-player | `apps/auto-video` | `d42318bb279f` | rustc |
+| A21 · 020-music-player | `apps/auto-music` | `60aa1a244a31` | pass |
+| A22 · 029-photo-gallery | `apps/auto-photos` | `d9b0b96bb616` | rustc |
+| A23 · 031-paint | `apps/auto-paint` | `bea698c920bb` | ace/av-backend |
+| A24 · 025-sys-monitor | `apps/auto-monitor` | `5b3a43c1a439` | pass |
+| A25 · 026-database | `apps/auto-database` | `4074075c2d21` | rustc |
+| A26 · 027-file-manager | `apps/auto-explorer` | `62152dea5630` | a2r |
+| A27 · 024-charts | `apps/auto-charts` | `e68bd2055ee0` | a2r |
+| A28 · os-config | `apps/auto-os-config/auto` | `2e1b8cda10a6` | ace/av-backend |
+| A29 · auto-scape | `apps/auto-scape` | `33fb87aba83d` | 未纳入 28 个 ACE 入口 |
+| A30 · auto-get | `apps/auto-get` | `ec841ef89c47` | rustc |
+| AutoEdit · auto-edit | `specs/auto-edit` | `b46d85067da3` | 1323 已验 merged 首窗 |
+
+首轮命令按实际产品入口配置。Windows SDK 从各仓正式安装脚本装入专用根，按清单校验后运行。AutoOS 首先通过安装的 `ui-desktop.exe` 和发行注册进入应用。OS-095 28 项首帧结果只用于定向复现，当前候选的正式业务均待跑。
+
+- AutoEdit AV merged/split 使用安装后的 `auto.exe run -r av` 和 `auto.exe run -r av --no-merge`。ACE/A2R 当前公开 Iced 入口为 `auto.exe run -r iced`。按已承诺的拓扑分别配置 `AUTO_UI_BACK_TOPOLOGY=merged` 或 `split`，并回读实际路由与进程身份。
+- AutoEdit 使用隔离项目树与配置。实际打开两个不同内容的文件，确认文件树、切换、正文修改、保存后的磁盘字节和重开读回。坏路径与能力拒绝使原始字节保持。关闭前后回读后端活动和资源归属。
+- 013 AddTodo 使用原真实源、公开 AutoMan Rust 生成调用和实际 A→B→还原 A 交付操作。A 固定为经正式 `rs-route-r6-1324` SDK 生成并锁定构建的 `todo-delivery/rs-route-installed-r6-1324`，其可执行文件及清单 SHA-256 分别为 `124f225e4f92647cfc83cd4b5e712885e11386300e2b59e891a809e611274a8b`、`2968c8b578614e887d9c775b91d775bc6d4344c46354e51d4127bd3381bfd97c`。B 为 `todo-delivery/current-b-exact-source-1324`，对应 SHA-256 为 `dfaa6d98291716a2cc2f7172827ba70983b8daaa97131a1e55ec1d9e0d1c2e21`、`9ee010ae3f6194215168a2b7aa85c20e5c4b07507f4747a57add75e6dff6a349`。每次均独立启动，使用唯一 marker 经 UI 输入、提交、列表恰增一条，勾选并从 Completed 读回。B 缺资源时应拒绝切换且 A 继续可用，恢复后校验 A 整包身份不变。096 产品源码供料继续单独记录。
+- A28 首次定向重放受检后端源与 `modulesCount`。先依据 096 的供料记录区分语法、API 注册和完整产品派发，再完成本计划的安装后读写和真实 UI 检查。
+
 ### os-config 专项
 
 T-02 先用 `auto/pac.at`、`auto/src/front/modules_store.at`、`auto/src/back/api.at`、`auto-os-config-back/api.at` 和实际 dispatch 日志重建后端来源表。把已声明、实际调用、已注册、发行装入逐个对账。AutoUI 172 的 17/54 与 `modulesCount` 404 是复现起点，实际分母以该候选为准。按产品既有 API 语义补齐正式 ACE/原生派发、真正缺失的注册和装包。用含多模块、多分组的已知配置验证准确计数和分组映射，再走实际 UI 读写。另用坏配置和缺后端验证受控失败与错误诊断。
@@ -99,41 +158,168 @@ OS-095 首帧审计在 `auto-os@f7d226d`、`auto-os-config@2e1b8cd` 的 merged �
 
 本计划沿用 OS-064/1275 的支持范围、业务和安全合同。修复恢复既有能力。若证实必须变更公开合同，由所属仓先记录实际旧/新行为、适用入口和验收，独立复核后同步对应 Spec。
 
+- **SD-01（AC-03）**。独立复审及交付时更新 [RC-UI-01](reports/split-refactor-recovery-objects.md#rc-ui-01ui独立交付包) 的 013 M2 恢复身份，并同步 [D-1015-UI-ADD](KNOWN-DEBT-AND-RISKS.md#d-1015-ui-add--013静态生成addtodo输入未同步2026-11-12m2-autoui修复项开放) 的关闭证据。旧合同为历史对象 A（L-C/U-C 及 M-BASE），其已知 AddTodo 故障保留在 1015 与历史清单。r2 的 013 M2 正式恢复对象为上文固定的 R6，三个阶段的业务、包验证和故障保全判据保持。002 Counter 和已经签收的 M1 历史证据继续适用原合同。
+
 ## 6. 测试设计
 
 | 用例 | 入口与判据 | 对应 |
 |---|---|---|
 | V-01 | 清空生成缓存，用正式安装入口在隔离目录启动每行的支持模式。检查源码、锁、发布产物和执行身份，实际业务及关闭符合上表。显式旧引擎请求受控拒绝；缺新工具或错包身份与旧链拒绝可区分。 | AC-01、AC-04 |
 | V-02 | os-config 的模块列表经真实 UI 和后端派发。固定非空模块集的侧栏、分组、计数一致。写主题/策略后重开读回，坏配置/非法值和后端缺失产生受控失败。 | AC-02 |
-| V-03 | AutoEdit 实际工具/包完成编辑与读回，覆盖宿主派发和权限负控。013 使用实际生成的 A、B 和恢复 A 包验证独立输入、列表增量和勾选。 | AC-03 |
+| V-03 | AutoEdit 实际工具/包完成编辑与读回，覆盖宿主派发和权限负控。013 使用固定 R6 A、候选 B 和恢复 A，从隔离安装路径验证独立输入、列表增量和勾选，并验证缺资源拒绝切换和 A 整包身份。 | AC-03 |
 | V-04 | 在发布候选中复核确认过的所有行、适用 `default`/`all-features` 构建、真实安装/重装和历史版本恢复。确认旧路径恢复仅使用隔离的旧版本产物。独立使用原入口重放缺证、修复与身份变化的格。 | AC-04、AC-05 |
 
-上述用例尚未执行。实际命令与选定固定组按 T-01/T-04 的触面登记，ACE 共享路径变更明确补 `cargo t ace-a2x` 或其实际涉及的组和真实消费者验证。主检出单实例 `cargo t all` 归 M2 批量回归关口，本计划提交可复用的 Windows 候选身份。
+T-01 范围已冻结。V-02 与 V-03 的定向重放见 §9，正式同源收据仍待补齐。实际命令与选定固定组按 T-01/T-04 的触面登记，ACE 共享路径变更明确补 `cargo t ace-a2x` 或其实际涉及的组和真实消费者验证。主检出单实例 `cargo t all` 归 M2 批量回归关口，本计划提交可复用的 Windows 候选身份。
 
 ## 7. 验收标准
 
 - **AC-01（work）**：OS-064 A01–A30、额外产品和原支持消费者均有入口与业务结果，逐格记录 PASS、原合同适用性或阻断，`jade-edit` 和 `auto-edit` 独立核销。
 - **AC-02（work）**：os-config 实际装包及正式派发满足 V-02，修复后的注册、产物和 UI 读写收据同源；原合同要求的每种后端部署形态过关。
-- **AC-03（work）**：1323 交付后的 AutoEdit 产品验证和 013 AddTodo 的 A→B→恢复 A 全部通过。013 债务台账记录关闭依据。
+- **AC-03（work）**：1323 交付后的 AutoEdit 产品验证和 013 AddTodo 的 R6 A→B→恢复 R6 A 全部通过。候选损坏时保持 A，013 债务台账记录关闭依据。
 - **AC-04（work/review）**：Windows 正式安装候选满足 V-01/V-04，旧链构建依赖、装包、初始化及调用控制结果满足原 1274/1275 合同。全部适用产品格有证据、无未解红项。
 - **AC-05（review/merge）**：独立复核逐格覆盖及候选源/锁/产物身份，核实实际业务断言和负控，向联合签收交可复验的 Windows 清单。
 
 ## 8. 执行步骤
 
-- [ ] **T-01（work）** 按 OS-064 §5–7、959/1274/1275 及发行 manifest 冻结分母、命令和 oracle，锁定删码后基面与 Windows 产品 owner。验 AC-01。
+- [x] **T-01（work）** 按 OS-064 §5–7、959/1274/1275 及发行 manifest 冻结分母、命令和 oracle，锁定删码后基面与 Windows 产品 owner。验 AC-01。
 - [ ] **T-02（work，依赖 T-01）** 由 `auto-os-config` 实现并自验正式后端迁移、API 注册和包来源，`auto-os` 验桌面装配。按 V-02 关闭 AC-02；需要通用桥修复时交 `auto-ui` 的相应触面 owner。
-- [ ] **T-03（work，依赖 T-01，AutoEdit 正式复验依赖 1321→1322→1323 落主）** 由 AutoUI 源/生成器 owner 解决 013 的实际绑定差额，App owner 执行三阶段 AddTodo。由 AutoEdit owner 消费 1323 落地候选，按 V-03 验完整业务。验 AC-03。
+- [x] **T-03（work，依赖 T-01，AutoEdit 正式复验依赖 1321→1322→1323 落主）** 由 AutoUI 源/生成器 owner 解决 013 的实际绑定差额，App owner 执行三阶段 AddTodo。由 AutoEdit owner 消费 1323 落地候选，按 V-03 验完整业务。验 AC-03。
 - [ ] **T-04（work，依赖 T-02/T-03）** 清洁构建和安装采用同一候选的 Windows 发布与应用包，从真实桌面或 CLI 入口逐格执行 V-01/V-04，登记失败归口并复验。验 AC-01/04。
 - [ ] **T-05（review，依赖 T-04）** 独立核应用分母、所有已知缺口的真实 dispatch、逐格业务 oracle 和安装后负控，绑定计划 revision 和实际候选。验 AC-04/05。
 - [ ] **T-06（merge，依赖 T-05）** 核落主身份和变化触面，交 Windows 收据、关闭相关债务、更新路线图并归档。联合签收按路线图汇合 Linux 和批量回归收据。验 AC-05。
 
-AutoLang 使用 `D:/autostack/.wt/lang-1324/auto-lang`，分支 `plan-1324-dev`，触及外仓时使用同组兄弟工作树。计划材料统一登记在 `D:/autostack/plan-artifacts/plan-1324`。
+AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `codex/plan-1324-dev`，触及外仓时使用同组兄弟工作树。计划材料统一登记在 `D:/autostack/plan-artifacts/plan-1324`。
 
 ## 9. 复审记录
 
 2026-12-10 · `stage: new`，`PLAN-1324`，`plan_revision: 1`，`outcome: pass`。依据用户本轮路线图与逐 App 验收要求及本计划 §4 的冻结收据。`next: work`，按 §8 前置开始，当前无实现或运行收据。
 
+2026-12-10 · `stage: work` · `PLAN-1324 r1` · 开工。用户授权按 1324 → 029 的顺序执行，由当前 Codex 会话持有 1324。专用工作树位于 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `codex/plan-1324-dev`，起始提交 `ac9cb2e0326dc0a33086d375ef73b8e1de7567df`。冻结业务矩阵、候选及公开入口后做 T-02 与 T-03。AutoOS PLAN-096 负责 os-config 源码和后端统一供料，1324 负责实际安装成果及 Windows 产品验收。T-01 的计划进度在完成核对后记录。
+
+2026-12-10 · `stage: work` · `T-01`。按 §5 冻结首轮源码、发行入口与原有业务判据。逐项映射 29 个 active App，加入 A01 退役迁移和独立 AutoEdit，另登记 13 个 CLI、服务和桌面组合收据点。检查候选源码对象全部可读取，OS-095 28 项首帧同清单匹配；历史 6 项首帧和 22 项诊断均保留原基线和作用域。范围与身份脚本执行 5.980 秒，通过。此轮没有产品运行结果。T-02 由 096 的 os-config 源码和后端供料以及本计划安装后验收共同闭合。T-03 先构建正式候选并重放 AutoEdit，同时核对 013 的真实生成入口。
+
+2026-12-10 · `stage: work` · T-02/T-03 进展。os-config 工作树 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-os-config`，分支 `codex/plan-1324-config-backend`。从发行 gitlink `2e1b8cda` 对账，合并后端 54 个具名 HTTP API；原生桥有 17 个字面量 host-call 注册；模块侧栏 11 个导入中，直接在该注册表出现的为 `fetchModulesRaw`。这些统计是静态来源证据，实际 API 派发仍需安装后验证。
+
+以当前同源受检 AutoUI 工具进行隔离 AV merged 启动。基线在 34.479 秒后以 `source.syntax` 拒绝参数名 `spec`。工作提交 `8937b7b0cc1ed498ce56bac23a14f6ca19b9efa7` 在两个后端面各改 37 处局部绑定或引用，API 名称和返回协议保持原样。同入口重放 44.269 秒，越过语法错误后在 Bind 阶段明确拒绝旧类型 `any`。依现行受检值表示继续迁移，T-02 保持未完成。
+
+013 Gallery 固定源 `4a6de667` 已接 `value: .store.input` → `oninput: .SetInput` → `store.SetInput(text)`，保留真实 Enter 提交和 `store.AddTodo()`。旧 A/B 的源码快照没有该显式转发，原发布恢复合同继续逐格核对。当前只完成身份与源码对账。已将首轮 AutoEdit 正式安装及真实界面业务脚本排入本轮执行队列，等待同机构建占用释放。
+
+T-02 补测。隔离诊断副本用受检 `dynamic` 替换旧签名拼写，从相同 AV 入口复跑 104.870 秒，未出现未知类型诊断。随后记录 162 条旧 JSON 原语拒绝，分别为 `get` 84、`type_of` 28、`len` 27、`get_at` 16、`keys` 7，同时有未解析的 HTTP 和 Term 宿主。对生产合并源采用与该诊断副本字节一致的 15 项签名变更，提交 `aa266b726bd091125d2840f9ed05f2ace3f609d0`，外置契约的动态签名保持原先形式待单独核验。公共 JSON/HTTP 与在途 PLAN-1327 的修复重合。T-02 仍需同源受检派发、终端桥和实际装包。
+
+T-03 补测。以 Git 导出 013 的旧 A、旧 B 和当前源码三份，每份 6 个业务源文件逐一验证 Git 字节。各自使用同版本主题，投影只改 pac 的 Vue 渲染声明为 Rust。通过归档前保留的 AutoMan 工具（AutoOS 095，SHA-256 `0aa2cfb5e02a700f497a46190772426fa47742c3cadd07361d5809a0443e2d1b`）和与当前语言代码、UI 字节对账的 1323 AutoUI 工具，对当前源码执行 `auto gen <project> -r rust --delivery-root <staging-bundle>`，109.453 秒生成 5,817 个文件，随包资源校验 1.010 秒通过。由生成的 `View::input` 和 `AppMsg::SetInput` 静态确认向 `TodoStoreMsg::SetInput` 转发。实际编译、输入、提交、勾选及回退仍待验证。
+
+T-02/T-03 候选重放。使用 PLAN-1327 已打戳的临时构建（AutoLang `d1fa30c1f19b6dd5cf93c0ffca8f93a7c2228940`、AutoUI `33b8690090555b01ba9dc6b5fe436411fa68865f`），经官方 `man-install.py install --profile ace-candidate --candidate-dir ...` 安装至隔离根，`verify --profile ace-candidate` 校验 5,457 个文件。安装 manifest SHA-256 `2a5c020201c3cfd847dc47e06b3ec093df6ad4318f8b528241dd1d81a487843b`。该候选承载定向诊断，正式同源 Windows 产品验收仍待复验。
+
+| 模块与实际范围 | 本轮实际结果 | 证据与耗时 |
+|---|---|---|
+| os-config · 受检 merged 源装载 | 1327 消除了多数文本 JSON 和基本 HTTP 的源准入问题。运行仍在 Bind 阶段退出，剩余包括 JSON 键枚举、JSON POST、主题数据目录和 7 项 Term 宿主。 | `os-config/plan1327-diagnostic` 12.080 秒。大写 `Http.post_json` 的绑定诊断消失，但 AV 后端私有 HTTP worker 仅接受合成宿主地址，尚无实际网络派发证据。 |
+| os-config · DELETE 源签名 | 独立仓提交 `62fb25a`，按已支持的一参响应接口判状态。首轮的双参绑定错误消失，余下 44 条诊断。 | `os-config/delete-response-probe` 33.552 秒。脱离原装配的标准库导入试探均留作诊断，未纳入应用。 |
+| AutoEdit · 官方安装内 ACE/AV merged | 原提交 `b46d850` 能实际打开两文件，替换中文文本后保存多余的 `efore`。原因是全文编辑端点接收 UTF-8 字节偏移，调用以 Unicode 字符数作结束偏移。独立分支提交 `588cd0d2946a570ebdb874e1fece491245faf001`，两处全文编辑改用 `len_bytes()`。 | `auto-edit/av-merged-save-staged-1327` 76.860 秒，原文件 26 字节，误写 31 字节，预期 25 字节；`auto-edit/av-merged-unicode-fix-1327` 46.209 秒，修后逐字节一致。 |
+| AutoEdit · 同安装同修复源完整正控与部分负控 | 文件树打开 A/B、用原标签复用 A 的缓冲区、替换保存、关闭文档后从文件树重新打开并验证保存标记、非法 UTF-8 保存受控拒绝且原字节保留。应用正常退出。 | `auto-edit/av-merged-reopen-1327` 47.225 秒，各业务段 9.045 / 2.183 / 9.201 / 3.493 / 0.482 秒。冷启和应用关闭计入总时间。坏路径/缺能力、A2R 和所修 EOL 触面仍待确认。 |
+
+首轮统一安装准备等待同机现有 Cargo/nextest 工作约 55 分钟，期间没有启动该构建；AutoEdit 修复换 pin 后撤销原排队命令。1327 隔离安装仍可供定向复验。独立 A2R 准备按当前修复源和工具身份执行，冷启停留/测试等待与同机构建占用分别记录。
+
+AutoEdit 后续定向验收仍钉同一安装与 `588cd0d`。ACE/AV split 通过与 merged 相同的 5 项真实交互，运行 64.979 秒并正常退出，路由证据显示受检回环后端。另在 merged 通过中文文本 LF→CRLF 转换并逐字节保存（53.817 秒），打开不存在的文件走具名错误且两份对照文件不变（38.751 秒）。收据分别位于 `auto-edit/av-split-reopen-1327`、`auto-edit/av-merged-eol-1327` 和 `auto-edit/av-merged-bad-path-1327`。合约中的缺能力负控仍待验证。
+
+真实安装的 AutoEdit A2R 公开入口复现以下差额。 `auto run -r iced` 的 merged/split 请求分别在 3.021 / 3.113 秒被 `ace.iced/multi-unit-unsupported` 拒绝。AutoEdit Design 005 的包模式入口 `auto run -r rs` 返回 `Unknown render target: 'rs'`（3.044 秒）。旧提示中的 `AUTO_UI_ENGINE=a2r auto run -r vm` 在 Windows 按退役规则返回 `ace.ui/vm-retired`（2.876 秒）。`-r av` 的请求守卫显式选 ACE/AV。包模式工具入口可做隔离诊断，正式公开入口仍需 AutoMan 与 AutoUI-tools 接线才能验收。
+
+对账 PLAN-1327 首轮 28 个显式 A2R merged 应用诊断，28 个应用源 SHA 与 T-01 匹配，首帧 6 通过、22 条诊断（1092.203 秒）。`t04-diagnostic-a2r-crosswalk.json` 绑定原报告摘要、候选哈希与矩阵行，记录 A01 退役迁移、A29 native 和独立 AutoEdit 不在该批次。实际安装的业务格待按各应用原有入口和断言逐项核准。
+
+013 正式安装入口另有可复现的供料断点。同一隔离安装以 `auto gen <013-project> -r rust --delivery-root <bundle>` 在 0.792 秒拒绝生产者 SDK。安装 manifest 的 profile 为 `ace-candidate`；`auto-generation-core/src/source_owner.rs` 交付的 UI 来源与语言 SDK 校验接受 `full`，入包检查还要求实际发行 SDK 已退役的 `crates/auto-lang`。正式产物需要可用的受检 Rust 生成与依赖闭包，需与 AutoMan/AutoLang/AutoUI 发布归口一并核定。保留已生成的隔离探针供实际 AddTodo 行为诊断，原 A→B→恢复 A 交付收据仍待补齐。见 `todo-delivery/installed-generation-1327/receipt.json`。
+
+A2R 包模式隔离诊断使用同一安装的 `auto-ui-tool.exe --internal-vm-exec-ace <app.at>`，显式设 `AUTO_UI_ENGINE=a2r` 与 merged。确认进入包车道，已生成 69,817,747 字节 Rust，仍在 `rustc` 编译阶段时触及 480 秒首帧预算并回收，收据共 483.005 秒。该次没有窗口和业务证据；与公开 `-r rs` 的参数准入故障分别跟踪。Todo 基于源码生成的探针在资源释放后复验，资源校验通过；`cargo generate-lockfile --offline` 在 0.133 秒具名拒绝交付包缺失的 `crates/native/Cargo.toml`（`auto-ui-runtime` 所需 `ace-native`）。Rust 应用编译和 AddTodo 交互阶段均未执行。这一依赖闭包差额独立于正式安装的 profile 准入差额。基础验收进度保持 1/6。
+
+2026-12-11 · 重开本计划原工作树组，续用 AutoEdit `588cd0d`、os-config 既有修复及同组发行依赖。T-03 按 AutoEdit Design 005 已定稿的运行入口补齐两个公开路由边：AutoMan `d297978`/ `0d689f5` 登记 `auto run -r rs` 及候选准入，AutoUI `e5f49fb5` 复用受检包窗口和 backend topology。前端工具进程接收 `AUTO_UI_ENGINE=a2r`，`--no-merge` 保留受检 split。当前正在编译；本条为实现记录，尚无新入口实机通过结论。
+
+T-03 交付包。AutoLang `cbe9701b36` 校验并接收真实 `ace-candidate` SDK 的源码归属与哈希，AutoMan `5b84e13` 补齐 stdlib 与语法输入，AutoUI `baa43322` 按该 SDK 的可用包投影，剥除造成 Cargo 解析失败的仓内测试依赖。从已生成业务源的隔离副本验证新闭包方向，`cargo generate-lockfile --offline` 18.00 秒 exit 0，旧候选缺 `ace-native` 的解析故障消失。该副本尚无实际应用构建及 AddTodo 运行结论，后续从新安装重生成。
+
+T-02 受检后端。os-config `d15e330` 把三处仅需判断存在性的键操作改为受检 `json.has_key`。用 1327 最后盖章工具 `308813b8288563d3b88b83b0d549bb5061a01136ade3c798f257579f802b6174` 实际重放 46.869 秒，已越过这些绑定。AutoUI `5fe0cf84` 补后端键枚举、JSON POST、用户数据目录和会话拥有的终端接线，os-config `4873ea5` 更新消费。后端真实派发、非法输入和关闭回收仍待新工具验证。1327 最后一个固定组正式交付仍在途，本计划待其共享 JSON/HTTP 修复入主后核同一发行身份。
+
+T-04 对账 1327 最终审计 `audit-28-final/report.json`，28 个应用源 pin 与本计划 T-01 匹配，1077.309 秒，首帧 9 项通过、12 项 AV 后端诊断、3 项源码诊断、1 项会话诊断、3 项超时。对账见 `t04-final-1327-crosswalk.json`。该批次无安装后业务收据。
+
+T-02 宿主定向验证。AutoUI `a2223ad4` 保留原系统信息提供者，`cfb7c45f` 增加受检 API 派发覆盖。以本计划 `host.rs` 和候选的实际编译依赖执行探针，有序且包含转义的键、非法对象文本、平台数据目录、未拥有的句柄和回环 JSON POST 的方法、请求头、请求体、响应均通过。显式加载本地 AutoTerm DLL 后，真实终端创建、调尺寸、命令回显、跨会话拒绝和会话析构清理在 0.477 秒通过。未安装 DLL 时报告缺失且启动返回 0。收据 `settings-host-probe/terminal-runtime-with-dll.json` 记录 DLL SHA-256。实际配置应用和正式包里的 DLL 装配仍待验收。
+
+T-02 外置后端核账。`os-config/api-crosswalk.json` 按源码 SHA 对账 55 个前端导入，本地声明覆盖全部（54 个 `#[api]` 和 1 个类型），外置 `.at` 声明缺 7 个终端函数及 `SysDiskItem` 类型，外置库目前仍有 17 个原生注册。`resolve_back_api` 优先读取本地契约。`f4ff3bf` 把外置库的 ABI 及原有原子写入/锁操作迁到正式 `auto-host-runtime`，保留既有原生注册与配置数据格式。锁定的 Windows Cargo 依赖解析通过，无旧 `auto-lang` 包。外置库编译、注册调用和未覆盖 API 走受检后端的实测待完成。收据位于 `os-config/native-backend-metadata.json`。
+
+T-03 入口和源码来源定向验证。`cargo build -p auto --features ace-candidate` 通过（离线单 job，dev 无调试符号，1461.776 秒）。以该 `auto.exe` 和 AutoMan `4b57691` 的后端样例重放 `-r " RS " --no-merge`，同时开启候选门、设置继承引擎 `ace` 并指定缺失工具。1.001 秒进入 `engine=a2r, topology=split` 后按工具发现错误退出。`sdk-source-owner-probe` 用变更后的源码校验器读已验证的 1327 安装 SDK，通过包哈希核对和 `auto-ui-runtime`、`auto-ui-tools`、`auto-web` 归属检查。收据见 `rs-cli-checked-split-negative.json` 与 `sdk-source-owner-probe/receipt.json`。正式 AutoUI 工具构建和配对安装进行中，实机业务验收待其完成。
+
+T-03 AutoEdit 权限负控。复用已验证的 1327 隔离安装，在 ACE/AV merged 中文文档编辑后由 Windows 只读属性拒绝写入。`588cd0d` 虽保留原字节却显示 `saved`（49.290 秒）。受检 `File.write_text` 的契约为 `Unit`，首次尝试直接比较返回码在 Verify 具名拒绝；`16fed8d` 采用原契约的盘面读回，前端仅在成功时清除 dirty 并运行保存钩子。同一实机负控通过（44.180 秒），显示 `save failed`、原字节保留、恢复写权限后无需重复输入即可保存并逐字节比对，正常关闭。记录分别在 `auto-edit/av-merged-readonly-baseline-1324`、`auto-edit/av-merged-readonly-fix-1324` 和 `auto-edit/av-merged-readonly-readback-1324`。新源 pin 的常规编辑回归和同发行候选 A2R 仍待验证。
+
+T-03 后续常规回归。`16fed8d` 在 1327 隔离安装通过 AV merged/split 的真实打开、切换、全文替换保存、关页重开和非法 UTF-8 拒写，分别 53.594 / 64.010 秒，均正常退出。收据 `auto-edit/av-{merged,split}-save-readback-confirmed-1324`。重放在盘面变化后还等待保存处理器确认，再检查标签关闭。T-02 同时把此前识别出的 `File.write_text` 无写结果语义用于 os-config 主题持久化（`5abc5f9`），拒写须核对读回，完整配置应用的验证仍待执行。候选编译依赖链接的 `checked_settings_keys_preserve_order_and_terminal_handles_are_scoped` 通过，实际派发用时 0.21 秒，见 `settings-av-api/run.log`。
+
+T-03 候选实际安装。AutoUI `a2223ad4` 的 `auto-ui-tool` 构建通过，959.407 秒。`scripts/man-install.py install` 及 `verify --profile ace-candidate` 对与 AutoMan `4b57691` 配对的双工具包通过，校验 5,697 个文件，见 `rs-install-verify.log`。安装中 `auto run -r rs` 已由真实工具进入受检 A2R merged 包车道，编译及首帧仍在观察。该配对安装首轮 013 生成在 UI compiler 的开发依赖路径投影失败，另有合并后端的旧箭头注入导致端点编译拒绝。AutoUI `157365ba` 按候选 SDK 已规范化的路径验证投影，保留后端源签名语法。对真正安装 SDK 的 6 份清单重复投影验证幂等，并以所装候选实际编译依赖转译真 Todo `api.at` 的端点体，均通过（`todo-delivery/installed-projection-probe`）。配对工具重建、正式重生成和应用交互待验证。
+
+T-03 AutoEdit A2R 首帧和业务分格。实装公开命令 `auto run -r rs` 以 `588cd0d` 启动 merged，548.829 秒显示首帧，实际打开 A 和 B。原生窗口截图见 `auto-edit/a2r-installed-merged-1324/auto-edit-a2r.png`。切回 A 时未变更活跃标签。复用同一 SHA 校验的模块和已确认文件 B 加载完成的重放复现。`auto-edit/a2r-merged-tab-ledger-1324/checked-window.json` 显示 `TabActivate` 到达 A2R guest 后以状态 -1 回滚，`stale_rejected=0`，AV 包侧 `WantSelect`/`TreeSelect` 均成功。包侧共有 4 个标签，guest 模块收据只导出 `st_tab`、`st_tab_count` 等标量，未导出 `st_tabs` 记录列表。此状态差额需在 1327 的最终候选上对账。普通数组索引点击小包对照能由 1 切换到 0（`a2r-indexed-event-probe-r2`）。A2R 的保存和重开尚无通过结论，split 仍在冷编译。
+
+T-03 013 配对更新。装入 `157365ba` 重建工具配对后，清除本次进程的工具覆盖，`auto gen <013-project> -r rust --delivery-root <bundle>` 通过，生成 3,147 个文件。随包 `verify.py` 的资源与主题完整性检查通过，`cargo generate-lockfile --offline` 通过。生成源码含实际 CRUD 端点和 `TodoStoreMsg::SetInput` 转发。见 `todo-delivery/rs-route-installed-r2-1324/retry/progress.log`。应用构建、业务输入、勾选及 A/B/恢复 A 仍待验收。
+
+T-03 A2R split 冷启复验。相同配对安装及应用 pin 以 `auto run -r rs --no-merge` 在 530.216 秒出首帧，工具日志确认回环地址和受检后端。文件树逐一打开两文档通过，但切回 A 再次超时，和 merged 定位相同。见 `auto-edit/a2r-installed-split-1324/receipt.json`。两种部署形式的首帧均有实机证据，标签切换与后续业务仍未验收。
+
+T-02 原生装载复验。`auto-os-config-back` 在 `5abc5f9` 以 Windows `cargo build --locked --offline -p auto-os-config-back` 构建外置 DLL 和服务，279.988 秒通过。以正式 `auto-host-runtime` 装入真实 DLL（SHA-256 `d0226c5ab1cc8bd97fd7e7bb2bcd807452c954be0f3439d3f58b50ae2edb159c`），17 项既有注册到位。隔离注册表的模块和分组可读，配置写入有旧值备份，非法 JSON 拒绝且字节不变，卸载并重新装入 DLL 可读回新值。见 `os-config/native-abi-probe`。整套桌面安装、前端实际 `modulesCount` 以及 AV 主题读写真值仍待 1327 配对候选复验。
+
+T-02 实装入口定位。使用第二版配对安装和实际外置 DLL，公开 `auto run -r av --no-merge` 正常识别 `pac.at` 外置目录、加载 DLL 并创建受检回环后端，15.683 秒在 `modulesCount` 收到原合同所述 404（`os-config/installed-r2-probe`）。`b28890d` 补前端模块侧栏的 10 项原生查询注册，真实注册函数测试覆盖顺序、分组成员、归一化 ID、独立项、越界和坏输入。以相同编译依赖构建此版 DLL 重放后越过 `modulesCount`，15.649 秒在下一项 `fetchDesktopCfgSafe` 收到具名 404（`os-config/installed-r2-native-projection-probe`）。`6c911fe` 补原生桌面配置投影和字段读取，接续复验。
+
+T-03 013 实际 Windows 构建。第二版官方交付的 `cargo build --locked --offline -p todo` 到 `auto-stdlib-assembly` 拒绝缺少 `include_str!` 输入 `crates/auto-macros/src/lib.rs`，exit 101（`todo-delivery/rs-route-installed-r2-1324/retry/app-build.log`）。扫描该交付包 crate 的 `src` / `build.rs` 中字面量 `include_str!`、`include_bytes!` 与 `include!`，此为唯一未找到的包内路径。AutoMan `48c0008` 与 AutoUI `0a02f869` 把原文件作为发行和交付的编译期输入纳入校验，ACE 候选继续不把该宏 crate 装入 Cargo workspace。第三版工具、正式安装及实际构建正在重放。
+
+T-02 外置后端实装业务通过。`6c911fe` 越过 `fetchDesktopCfgSafe` 后，下一处失败为 `loadAccent` 404。`797b757` 的外置 DLL 通过当前宿主 ABI 装载，补全四项主题偏好，使用原状态路径与锁内原子写。以第二版配对安装和该 DLL 从公开 ACE/AV split 入口重放，16.336 秒显示设置窗口，实际展开 `Acceptance` 组后出现隔离注册模块，受检回环 `modulesCount` 返回 10，和非空列表项数一致。主题从 light 写 dark，非法值保留原字节和其他字段，正常重开后从真实后端读回 dark。见 `os-config/installed-r2-settings-business-1324/{receipt,restart-receipt}.json`。AutoOS 注册桌面装配、全配置 API 与坏配置仍须按 AC-02 复验。
+
+T-03 013 第三版。正式 SDK 校验 5,698 个文件，生成、资源检查、锁定均通过，原指纹源码缺失已越过。应用编译在生成的 `main.rs` 实际检出 10 条错误（`todo-delivery/rs-route-installed-r3-1324/app-build.log`），归为合并模块内属性位置、`TodoCompletion` 名义类型被生成为 JSON 别名以及对按值形参误加引用。`b6d43fe3` 把内部属性留在生成模块首部并把服务完成结构加入 013 后端声明，基于已安装生成器验证得到 `TodoCompletion { request, ok, status, rows: Vec<Todo> }`。`f7e0d3bb` 按生成目标函数签名匹配模块调用，用第三版实际失败 Rust 的 `update/delete/remove_completed/set_all_todos` 形态定向复验通过。第四版使用这些源重新配对构建和安装。应用业务及旧包恢复仍待完成。
+
+T-02 同一隔离状态经 `auto run -r av` 的 merged 入口也显示界面并读回 `mode: "dark"`，工具记录进程内受检后端，正常退出，用时 5.122 秒。见 `os-config/installed-r2-settings-business-1324/merged-receipt.json`。
+
+T-03 四、五版交付。第四版实际从安装 SDK 生成、校验、锁定，通过第三版的全部编译故障，剩两处消息派生所需的 `TodoCompletion: PartialEq` 缺失（`todo-delivery/rs-route-installed-r4-1324/app-build.log`）。`b7fcc7cd` 正式生成 API 值类型的相等比较，使嵌套的 `Todo` 与 `TodoCompletion` 可用于消息比较。第五版正在按同生成入口重放。第四版安装对旧 `-r vm`、`-r rs --server vm`、`-r rs --render-queue` 均具名拒绝，分别为 0.15 / 0.33 / 0.17 秒，收据 `installed-r4-route-negatives/receipt.json`。
+
+T-03 第五版已通过实际安装、生成、锁定和 `cargo build --locked --offline -p todo`，从该包启动后渲染 4 条原始任务。待首帧稳定再通过输入框键入标记，提交时列表停在 4 条且进程无法按回收等待退出（`todo-delivery/rs-route-installed-r5-1324/business-confirmed`）。生成的真实 `db::create_todo` 在同一赋值内两次获取 `NEXTID` 的 Mutex，暂存的右值 guard 尚未释放即申请写锁。`9847f87d28` 修复整数全局量的字面量自增，正式发射一次持锁的 `+=`，并增加真实 emit 入口的反例保护。第六版已排定新发射器用例、两工具重建、受检安装、离线构建和输入/提交/勾选重放。原生桌面键复验窗口激活返回 `failed to activate captured window`，重新选择后仍返回同一错误，未计入业务证据。
+
+T-03 单锁修复的直接验证。以 `9847f87d28` 的真实发射模块转译锁定的 013 `db.at`，确认只生成一次加锁的自增。用原样发射的 Rust 后端编译隔离调用程序，无超时，新增两条不同 ID 的任务、更新勾选和读取已勾选记录均通过。见 `todo-delivery/global-increment-emitter-probe`。这项覆盖生成后端行为，第六版真实界面仍待配对工具和构建窗口。
+
+2026-12-11 · `stage: work` · 复审核对。当前为 `executing`、1/6。T-03 中 013 R6 新增/勾选与 AutoEdit 两拓扑标签切换已过。按同一新版安装补跑 AutoEdit 完整业务，split 的延长取证重放通过打开和切换，两个替换输入已在受检包提交，点击“全部替换”后 25.623 秒内未观察到替换结果，原文件字节保持。见 `auto-edit/a2r-full-business-split-r2-1324/receipt.json` 与事件记录。A2R 的保存/重开和权限验收仍未完成。
+
+T-03 013 交付恢复的原合同要求旧 A、候选 B、还原 A 各通过新增和勾选。PLAN-1015 的正式记录已确认历史包的 AddTodo 缺口，保留历史身份与失败，不以 R6 代填。新版安装用早期冻结的 `4a6de667` 示例副本试编时，因缺少 `b6d43fe3` 提交的类型化端点而在生成应用里报 E0609。随后从 `434bbb54` 的 Git 原样源码投影 Rust 入口，用新版具体安装正式生成、核包和锁定离线构建。候选 B 实窗重放以独有标记新增，任务数 4→5，勾选后经 Completed 读回，历时 2.392 秒。B 的缺资源副本具名拒绝，上一版 R6 的清单和可执行文件身份保持。见 `todo-delivery/current-b-exact-source-1324/{business/receipt,missing-resource-negative}.json`。
+
+T-02/T-04 仍缺 AutoOS 正式桌面装配与逐产品业务、安装、恢复及负控收据。AutoOS PLAN-096 仍为 `drafting`，负责产品源与组合 gitlink；PLAN-1327 仍为 `executing`，相关首帧审计不替代已安装业务。T-05 最终复审与 T-06 归档合并清理等 T-04 证据闭合。
+
+2026-12-11 · `stage: work` · T-03 导入 Store 的写入、命令与读取统一由持有该 Store 生命周期的受检会话执行。`auto-ui@685a79af` 同时处理帧点击、根消息与桥状态读回，独立组件的 A2R 派发保留。定向受检 HTTP 三个用例全过，总测试时间 0.280 秒。以新工具、固定 AutoEdit `16fed8d` 和同源 guest 的两拓扑对照，真实替换保存、关闭重开、非法 UTF-8 拒写均过，88.434 / 79.948 秒，正常退出。新版安装校验 5,698 项，`store-owner-installed-*` 保存正式路径完整业务和分支负控。
+
+T-02/T-04 准备。用新候选安装的 A11 固定 `68588862` 在公开 ACE/AV 独立入口实窗验证 `2+3*4=14`、除零、清零后 `8-3=5`，5.884 秒正常退出。该项独立入口可复验，不代实际桌面装配。取得 T-01 固定 AutoOS `1945bd6` 的 `ui-desktop.exe` 并完成盖章，收据保留 `t04-windows-settings-desktop`。先以 A11 与 A28 的注册条目开展真实装配验证；全量矩阵未核销。
+
+T-03 AutoEdit 专项已按 `rs-route-store-owner-1324` 公开安装入口补齐。`verify-store-owner.progress` 的八项脚本均为退出码 0，覆盖 ACE/A2R merged 和 split 的完整编辑、拒写重试、缺路径，以及 ACE/AV merged 和 split 同源完整业务。A2R 实际窗在同一受检 Store 会话中编辑、逐字节保存、关页重开。拒写控制保留原字节及待保存编辑，移除拒写条件后成功写入。计划的 AutoEdit 验收项已有证据，T-03 的 013 历史恢复缺口继续单列。
+
+013 已把 R6 与候选 B 做实际恢复演练，保留包内运行目录，分别用三个唯一标记新增并勾选，均由 4 增至 5。B 的缺资源副本拒绝后，R6 清单、程序和资源字节保持一致，恢复后的 R6 与初次启动身份相同。见 `todo-delivery/fixed-candidate-recovery-rehearsal-1324/rehearsal.json`。此演练先于 r2 授权，作为定向证据保留。
+
+2026-12-11 · `stage: new` · `PLAN-1324 r2` · `outcome: pass` · `next: work`。用户明确选择“改用已验证的 R6 作为恢复基线 A”。按 §5 固定的 A/B 程序和清单 SHA 在新的隔离安装目录，由原业务入口执行 V-03。§5 的 SD-01 仅变更 013 的 M2 恢复基线，历史 A 故障结论保留。
+
+2026-12-11 · `stage: work` · `PLAN-1324 r2` · T-03 的 V-03 通过。原包按 §5 SHA 固定后移至独立安装目录，实际独立窗执行 R6 A、损坏 B 拒绝后的 A、B、恢复的 R6 A。四次从 4 条增至 5 条并勾选，Completed 中读到各自唯一 marker，分别 1.935 / 1.441 / 1.872 / 1.577 秒。缺资源 B 的正式校验退出 1，启动指针继续指向 A，两个完整包各 3,150 个文件前后逐字节 SHA 对账一致。收据 `todo-delivery/formal-recovery-r2-verified/receipt.json`，SHA-256 `4c5e6a4a824081188be1eb1929eb9d2e73ad8132a5d72decfbcd8684b7af322f`。AutoEdit 还以更新后的正式 CLI/工具 `rs-route-desktop-external-backend-1324` 复跑两种 A2R 拓扑的完整编辑、拒写重试、缺路径，以及两种 AV 拓扑完整编辑，八格均返回 0。见 `verify-desktop-candidate-auto-edit-{merged,split}.progress`。独立复审及债务台账发布沿 T-05/T-06 办理。
+
+T-02/T-04 真实桌面首轮。已安装、校验和盖章的 Windows `ui-desktop` 实际识别和拉起 A11 与 A28。A11 成功停靠，默认 ACE merged 的 A28 子进程因桌面入口未装载 `back.project` 声明的 DLL，转而编译本地 AV 后端并拒绝 JSON 原语等绑定。见 `t04-windows-settings-desktop/{desktop-evidence.json,entry-trace.jsonl}`。`auto-ui@eca6226a` 让桌面直启复用正式外置后端装载入口，在选择拓扑前装载 DLL，并持有其生命周期。单项解析测试通过（0.010 秒）。用 `auto-os@1945bd6`、`auto-calc@68588862`、`auto-os-config@19f5086` 盖章并安装后，A11 和 A28 在默认 ACE 实际进程和窗口隔离、停靠、激活、关闭回收及重开均通过。见 `t04-windows-settings-desktop-current/{source-receipt.json,progress.log,desktop-evidence.json,entry-trace.jsonl}`。此次桌面清单只包含 A11 与 A28。隔离副本缺少 DLL 时，实际子入口退出码为 1，报告 `backend_load_failed` 和搜索路径。
+
+T-02 真实主题按钮最初在两拓扑触发外置后端 HTTP 404。`auto-os-config@8830410` 补 `editField`，保留一层和两层路径、标量类型及对象键序。第二轮写盘后触发 `ObjectMissing`，原因为成功回包缺少受检 `OpRes.error`。`19f5086` 补齐五项使用同一合同的原生变更回包，正式 DLL 构建通过，原生库测 42/42 通过。`os-config/installed-native-op-result-candidate-1324` 的 AV 原生分组、模块计数 10 与非法值保旧验证通过。merged 和 split 实窗分别在 17.493、16.642 秒完成深浅切换、Solarized 跟随系统、保留 dock 字段及正常退出，同一状态重开后均从新会话读回策略。`os-config/a2r-native-op-result-preflight-1324` 的 A2R split 也通过分组、模块计数 10、非法值保旧和有效主题回读，共 52.840 秒。正式全量产品供料和本地后端形态仍另记。
+
+T-02 同一正式安装、源码和 DLL 的 ACE/A2R merged 与 split 也完成真实按钮驱动的深浅主题和 Solarized 跟随系统写入。两种拓扑重启后均从新会话读到 `cfg_theme_family: "Solarized"`、`cfg_theme_mode: "system"`，并正常退出。见 `os-config/a2r-native-op-result-preflight-1324/a2r-ui-theme-{merged,split}/{receipt,restart-receipt}.json`。
+
+T-04 A12 钟表的原 `ace_acceptance.py` 中旧 VM 拒绝项仍通过。三个历史业务脚本依赖的组件 runner 状态在当前 package lane 为空。使用固定源 `bb8684d` 与 `rs-route-desktop-external-backend-1324` 的公开 ACE/AV 独立入口，实际按键验证一分钟预设、计时递减、暂停后保持 59750 毫秒、重启计时、取消归零及正常关闭，共 4.551 秒。分别保留 `t04-clock-standalone/acceptance.log` 和 `t04-clock-current-timer/receipt.json`。A12 桌面和其余适用收据继续单列。
+
+T-02 本地受检后端复核。只在隔离副本撤去 `back.project` 以选择声明的本地源码形态。正式安装工具在 3.066 秒退出 1，首错为 `json.type_of`，共有 156 条旧 JSON 原语拒绝。相同源码用 PLAN-1327 `candidate-http-repair` 工具重放仍退出 1，首错移到 `json.keys`，另有 JSON 参数、类型及宿主绑定差额。证据分别为 `os-config/local-checked-source-current-1324` 和 `os-config/local-checked-source-1327-http-repair`。本地源码形态和正式产品组合供料仍需 AutoOS PLAN-096；PLAN-1327 共享候选仍有固定回归门。
+
+T-04 产品预检。用正式安装的 Tool 与冻结源码原跑随仓套件，A07 扫雷 9/9、A09 系统日志 4/4、A22 相册 4/4。A07 的早期通用 MCP 按钮探针未派发，已用原 B-A07 确定性窗口套件证明揭开、标记、负控、胜负、重开及资源隔离。A06、A16、A27 在现候选有启动诊断，改用 PLAN-1327 修正候选后，A06 的首错变为字符串索引，A16 保持后端 `auto` 绑定缺失，A27 保持 `const` 不准入。A23 的 `fs.write` 在本计划安装工具拒绝，1327 修正候选上原套件 4/4 通过。A16 已从正式 A13 pin 补齐相对组件依赖后复跑。按归口与后续最终发布重新核对。见 `t04-preflight-current.json`、`t04-pinned-product-suites*` 与 §5 固定清单。
+
+T-04 原套件串行对照保留 A21 音乐播放器 3 项红与 A24 系统监控 2 项红。A21 的 5 秒 WAV 读为 0 秒，后两项未见预期媒体实例。A24 两项均到窗口验收期限时仍不足 6 帧。各执行 23.978 / 52.429 秒，见 `t04-pinned-media-monitor-serial`。`t04-preflight-current.json` 固定 31 个产品和 13 个 CLI/消费者的逐格状态，AutoEdit 完成 V-03，有定向收据 13 行，30 行仍缺正式安装业务收据。T-04 最终执行需统一产品和共享运行时供料；该清单记录的定向证据按身份与断言核销。
+
+2026-12-11 · 上游对账。本会话按授权接手 AutoOS PLAN-096。「排查 AutoOS Rust 适配问题」会话继续处理 PLAN-1327 r3 的 Windows 固定回归。096 的 `auto-os-config@1afc719` 消费此前 1324 的原生桥提交并补齐设置编辑路由，当前实窗 AV merged/split 两格完成选模块、添加块、保存和旧数据备份。Solitaire `a43a351`、Tetris `a06b6b6` 均有原套件 4/4 的冻结工具验证。源码、装配与正式发布产物的统一签收继续跟踪 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md)。
+
+上游 096 的 T-02 已完成工作验收。`auto-os-config@1afc719` 的 AV / A2R × merged / split 四格均通过选模块、编辑、确认保存和备份。与 AutoUI Compose `8bb68fab` 配对的本地 `.at` 和原生 DLL + 受检回退均实际启动，混合 split 在 UI 看到非空分组，API 准确计数 12 并通过 7 项会话终端端点。见 `D:/autostack/plan-artifacts/plan-096/settings-hybrid-checked-split/receipt.json`。1324 当前仍需 096 的产品源码与装包，及 1327 的正式固定回归候选，之后从同一安装入口进行 T-02/T-04 签收。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
-- 1323 的当前分支仍是计划骨架。1324 的 AutoEdit 产品终验依赖 1323 正式实现、独立复审及落主收据。
+- 1323 已完成正式复审、两仓落主及归档。1324 使用其交付能力验证实际发行入口、编辑保存与失败恢复。
+
+T-03 013 Todo 第六版整包已通过。`rs-route-r6-1324` 安装收据核对 5,698 项 SDK 文件，以 `auto-lang@9847f87d28`、`auto-ui@b7fcc7cd` 和 `auto-man@48c0008` 重新生成、校验并离线构建。两次独立启动同一 `todo.exe`（SHA-256 `124f225e4f92647cfc83cd4b5e712885e11386300e2b59e891a809e611274a8b`），实窗键入并提交，任务数由 4 增至 5，勾选后在 Completed 筛选中读回标记。整段分别耗时 1.996 秒和 3.102 秒，见 `todo-delivery/rs-route-installed-r6-1324/{business,current-turn-business}`，含每步界面快照。A→B→恢复 A 验收继续独立记账。
+
+T-03 AutoEdit 的标签事件已定位到受检包与 Rust guest 的状态边界。文件树和后续加载在受检会话中产生新标签，旧派发把帧中的 `TabActivate(i)` 送给仅导出标量和文本的独立 guest。生成的 Rust 对自身的 `st_tabs` 做索引，发生回滚。`auto-lang@83aa3e9c42` 给受检帧记录视图载荷来源并刷新包缓存版本，`auto-ui@434bbb54` 将此类事件交回生成该帧的会话，保留静态载荷及独立 HTTP 按钮的 guest 入口。此次修复不扩展 A2R 聚合状态 ABI。新版安装和两个拓扑的实际标签往返结果仍待回读。
+
+T-03 标签回滚原样对照通过。已核验原 guest 的 DLL 收据后直接读回其启动标签数为 2，同一实窗回滚收据有 4 个标签。见 `tab-guest-startup-state.json`。固定原复现源码 `588cd0d` 和已有 guest DLL，仅切换到修复后的受检工具。merged（`a2r-tab-fix-known-repro-merged`）与 split（`a2r-tab-fix-known-repro-split-r2`）均通过实际文件树打开 A/B、由 B→A→B→A、标签号 3→2→3→2、各次复用原编辑缓冲区和正常退出。两种拓扑的 3 条 `TabActivate` 都在受检会话中成功，均有 1 次独立 Rust guest 派发，错误为空。首轮 split 在 20 秒读回期限后才完成该文件树选择，保留原收据，增至 60 秒后实窗重放通过。新版原生安装 `rs-route-tab-fix-1324` 已重建配对 CLI 与工具，`ace-candidate` 校验通过 5,698 项，当前 AutoEdit `16fed8d` 的公开安装命令重放仍在执行。
+
+T-03 正式安装的当前 AutoEdit `16fed8d` 标签复验通过。`auto run -r rs`（merged，首帧 31.750 秒、切换段 9.964 秒、总计 74.847 秒）与 `auto run -r rs --no-merge`（split，首帧 26.104 秒、切换段 4.156 秒、总计 44.238 秒）使用 SHA-256 `01bede335e3c2cf91e68faeda4a8add45583472f25f51c319f9aa44a6064ffb6` 的候选安装和当前源码实际生成的同一 Rust guest。均从文件树打开两个文档，回读索引 2→3→2、真实文档标题和原缓冲区身份，三次 `TabActivate` 成功，无错误，应用正常退出。聚合核验见 `auto-edit/a2r-tab-fix-verified.json`。当前源码冷构建收据保留，首次读回因原 20 秒窗口到期，正式候选复验以已核验的同源模块重放。
+
+同一提交组运行 `checked_http_root_action_keeps_captured_arguments_in_the_rendering_session` 单项回归，通过，测试体 0.420 秒。覆盖当前视图计算出的参数、常量参数、无参数 HTTP 动作及过期/未知目标。独立本机 HTTP 对照用新版实际工具收到 `/api/number` 的 200，并从 Rust 动作读回 `count=42`，随后由受检视图追加并切换到新行，`selected="added"`。早期自定义 `auto:back:` 端点探针的 `Fetch` 未通过，未计入该对照和产品验收。本轮未执行 013 A→B→恢复 A、AutoEdit A2R 的保存/重开与权限矩阵。

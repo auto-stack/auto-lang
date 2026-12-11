@@ -747,6 +747,8 @@ fn zero_record_init_inner(
             Ty::Bool => "false".to_string(),
             Ty::Str | Ty::StrOwned => "A2xStr::empty()".to_string(),
             Ty::Record(inner) => zero_record_init_inner(view, inner, visited)?,
+            Ty::List(_) => "A2xList::empty()".to_string(),
+            Ty::Dyn | Ty::Nil | Ty::Object(_) => "A2xDyn::Nil".to_string(),
             _ => return None,
         };
         fields.push_str(&format!("f_{}: {value}", sanitize(&field.name)));
@@ -770,17 +772,7 @@ pub fn lower_program<'a>(
         // A package can carry live render exports that are not part of its
         // scalar entry. Keep referenced helpers so the scalar surface still
         // rejects unsupported work reachable through a call or callback.
-        let referenced: std::collections::BTreeSet<_> = view
-            .functions()
-            .iter()
-            .flat_map(|function| &function.body.exprs)
-            .filter_map(|expr| match &expr.kind {
-                hir::ExprKind::Call { callee, .. }
-                | hir::ExprKind::CreateClosure { callee, .. }
-                | hir::ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
-                _ => None,
-            })
-            .collect();
+        let referenced = referenced_function_defs(view);
         let initializers = view.global_init_fns();
         lower_functions_filtered(
             view,
@@ -797,6 +789,21 @@ pub fn lower_program<'a>(
     };
     program.entry = rust_fn_name(entry.source_name);
     Ok(program)
+}
+
+pub(crate) fn referenced_function_defs(
+    view: &SemanticView<'_>,
+) -> std::collections::HashSet<usize> {
+    view.functions()
+        .iter()
+        .flat_map(|function| &function.body.exprs)
+        .filter_map(|expr| match &expr.kind {
+            hir::ExprKind::Call { callee, .. }
+            | hir::ExprKind::CreateClosure { callee, .. }
+            | hir::ExprKind::CallbackRef { def: callee } => Some(callee.0 as usize),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Whether a param of this type+mode passes by reference.
@@ -3058,6 +3065,37 @@ impl<'v, 'a> FnLowering<'v, 'a> {
         eval_args: &[hir::ExprId],
         out: &mut Vec<RStmt>,
     ) -> Result<(RExpr, Ty), A2xReject> {
+        if let Some(op) = crate::module::widget_import(symbol) {
+            use ace_core::source::resolve::VT;
+            let mut args = Vec::new();
+            for (arg, ty) in eval_args.iter().zip(op.params) {
+                let (value, found) = self.lower_view_value(*arg, out)?;
+                args.push(if *ty == VT::Str {
+                    self.as_str_form(value, found)
+                } else {
+                    value
+                });
+            }
+            let ret = match op.result {
+                VT::Unit => Ty::Unit,
+                VT::I32 => Ty::I32,
+                VT::I64 => Ty::I64,
+                VT::Bool => Ty::Bool,
+                VT::StrOwned => Ty::StrOwned,
+                _ => {
+                    return Err(A2xReject::unsupported_op(format!(
+                        "unsupported A2R widget output for {symbol}"
+                    )));
+                }
+            };
+            return Ok((
+                RExpr::Call {
+                    func: crate::module::widget_import_name(symbol),
+                    args,
+                },
+                ret,
+            ));
+        }
         match symbol {
             "auto.widget.storage.get.v1" => {
                 if eval_args.len() != 1 {

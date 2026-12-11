@@ -2774,6 +2774,10 @@ pub const ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS: &[&str] = &[
     "WaitForSingleObject",
     "AssignProcessToJobObject",
     "TerminateJobObject",
+    // Shared collections runtime synchronization (PLAN-1309).
+    "GetCurrentThreadId",
+    "AcquireSRWLockExclusive",
+    "ReleaseSRWLockExclusive",
 ];
 
 pub fn audit_ordinary_sysx_dl_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, MnError> {

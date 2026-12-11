@@ -296,56 +296,41 @@ fn utf8_read_cp(bytes List<int>, n int, i int, b0 int) int {
     return -1
 }
 
-fn utf8_leaf(bytes List<int>, n int, i int, rem int, acc Str, chunks List<Str>) int {
-    if (rem <= 0) {
-        let leaf = acc.clone()
-        chunks.push(leaf.move)
-        return i
-    }
-    if (i >= n) {
-        let leaf = acc.clone()
-        chunks.push(leaf.move)
-        return i
-    }
-    let b0 = bytes.get(i)
-    if (b0 >= 0) {
-        if (b0 < 128) {
-            let c char = char.from_codepoint(b0)
-            let piece = c.to(Str)
-            let next_acc = acc + piece
-            return utf8_leaf(bytes, n, i + 1, rem - 1, next_acc, chunks)
-        }
-    }
-    let cp = utf8_read_cp(bytes, n, i, b0)
-    if (cp < 0) { return -1 }
-    let step = utf8_step_len(b0)
-    let c char = char.from_codepoint(cp)
-    let piece = c.to(Str)
-    let next_acc = acc + piece
-    return utf8_leaf(bytes, n, i + step, rem - 1, next_acc, chunks)
-}
-
-fn utf8_block(bytes List<int>, n int, i int, rem_leaves int, chunks List<Str>) int {
-    if (rem_leaves <= 0) { return i }
-    if (i >= n) { return i }
-    let next_i = utf8_leaf(bytes, n, i, 64, "", chunks)
-    if (next_i < 0) { return -1 }
-    return utf8_block(bytes, n, next_i, rem_leaves - 1, chunks)
-}
-
-fn utf8_outer(bytes List<int>, n int, i int, chunks List<Str>) int {
-    if (i >= n) { return i }
-    let next_i = utf8_block(bytes, n, i, 16, chunks)
-    if (next_i < 0) { return -1 }
-    return utf8_outer(bytes, n, next_i, chunks)
-}
-
 pub fn decode_utf8(bytes List<int>) ?Str {
     let n = bytes.len()
     if (n == 0) { return Some("") }
     var chunks = List<Str>.new()
-    let end_i = utf8_outer(bytes, n, 0, chunks)
-    if (end_i < 0) { return None }
+    var i = 0
+    var acc Str = ""
+    var count = 0
+    for (i < n) {
+        let b0 = bytes.get(i)
+        if (b0 >= 0 && b0 < 128) {
+            let c char = char.from_codepoint(b0)
+            let piece = c.to(Str)
+            acc = acc + piece
+            i = i + 1
+        } else {
+            let cp = utf8_read_cp(bytes, n, i, b0)
+            if (cp < 0) { return None }
+            let step = utf8_step_len(b0)
+            let c char = char.from_codepoint(cp)
+            let piece = c.to(Str)
+            acc = acc + piece
+            i = i + step
+        }
+        count = count + 1
+        if (count >= 64) {
+            let leaf = acc.clone()
+            chunks.push(leaf.move)
+            acc = ""
+            count = 0
+        }
+    }
+    if (count > 0) {
+        let leaf = acc.clone()
+        chunks.push(leaf.move)
+    }
     return Some(bstr_tree_concat(chunks, chunks.len()))
 }
 

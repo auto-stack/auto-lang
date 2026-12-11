@@ -593,76 +593,64 @@ pub fn pf_chdir(path Str) int {
 
 // ---- UTF-16LE decoding & D-02..D-05 platform implementations --------------------
 
+fn w16_tree_concat(chunks List<Str>, n int) Str {
+    if (n <= 0) { return "" }
+    if (n == 1) { return chunks.remove(chunks.len() - 1) }
+    if (n == 2) {
+        let right = chunks.remove(chunks.len() - 1)
+        let left = chunks.remove(chunks.len() - 1)
+        return left + right
+    }
+    let r_cnt = n / 2
+    let l_cnt = n - r_cnt
+    let right = w16_tree_concat(chunks, r_cnt)
+    let left = w16_tree_concat(chunks, l_cnt)
+    return left + right
+}
+
 pub fn decode_w16_region(region int, off int, n_units int) ?Str {
     if (n_units < 0) { return None }
     if (n_units == 0) { return Some("") }
-    var bytes = List<int>.new()
-    let t16 = ticks16()
-    let t64 = ticks64()
+    var chunks = List<Str>.new()
     var i = 0
-    var bad = false
-    for a in t16 {
-        if (i >= n_units || bad) { break }
-        for b in t64 {
-            if (i >= n_units || bad) { break }
-            for c in t64 {
-                if (i >= n_units || bad) { break }
-                let pos = off + i * 2
-                let b0 = mem_read_u8(region, pos)
-                let b1 = mem_read_u8(region, pos + 1)
-                if (b0 < 0 || b1 < 0) {
-                    bad = true
-                    break
-                }
-                let u = b0 + b1 * 256
-                if (u < 128) {
-                    bytes.push(u)
-                    i = i + 1
-                } else {
-                    if (u < 2048) {
-                        bytes.push(192 + u / 64)
-                        bytes.push(128 + u % 64)
-                        i = i + 1
-                    } else {
-                        if (u >= 55296 && u <= 56319) {
-                            if (i + 1 >= n_units) {
-                                bad = true
-                                break
-                            }
-                            let c0 = mem_read_u8(region, pos + 2)
-                            let c1 = mem_read_u8(region, pos + 3)
-                            if (c0 < 0 || c1 < 0) {
-                                bad = true
-                                break
-                            }
-                            let lo = c0 + c1 * 256
-                            if (lo < 56320 || lo > 57343) {
-                                bad = true
-                                break
-                            }
-                            let cp = 65536 + (u - 55296) * 1024 + (lo - 56320)
-                            bytes.push(240 + cp / 262144)
-                            bytes.push(128 + (cp / 4096) % 64)
-                            bytes.push(128 + (cp / 64) % 64)
-                            bytes.push(128 + cp % 64)
-                            i = i + 2
-                        } else {
-                            if (u >= 56320 && u <= 57343) {
-                                bad = true
-                                break
-                            }
-                            bytes.push(224 + u / 4096)
-                            bytes.push(128 + (u / 64) % 64)
-                            bytes.push(128 + u % 64)
-                            i = i + 1
-                        }
-                    }
-                }
-            }
+    var acc Str = ""
+    var count = 0
+    for (i < n_units) {
+        let pos = off + i * 2
+        let b0 = mem_read_u8(region, pos)
+        let b1 = mem_read_u8(region, pos + 1)
+        if (b0 < 0 || b1 < 0) { return None }
+        let u = b0 + b1 * 256
+        var cp = u
+        if (u >= 55296 && u <= 56319) {
+            if (i + 1 >= n_units) { return None }
+            let c0 = mem_read_u8(region, pos + 2)
+            let c1 = mem_read_u8(region, pos + 3)
+            if (c0 < 0 || c1 < 0) { return None }
+            let lo = c0 + c1 * 256
+            if (lo < 56320 || lo > 57343) { return None }
+            cp = 65536 + (u - 55296) * 1024 + (lo - 56320)
+            i = i + 2
+        } else {
+            if (u >= 56320 && u <= 57343) { return None }
+            i = i + 1
+        }
+        let ch char = char.from_codepoint(cp)
+        let piece = ch.to(Str)
+        acc = acc + piece
+        count = count + 1
+        if (count >= 16) {
+            let leaf = acc.clone()
+            chunks.push(leaf.move)
+            acc = ""
+            count = 0
         }
     }
-    if (bad || i < n_units) { return None }
-    return decode_utf8(bytes)
+    if (count > 0) {
+        let leaf = acc.clone()
+        chunks.push(leaf.move)
+    }
+    return Some(w16_tree_concat(chunks, chunks.len()))
 }
 
 // ---- directory cursor & temp base (PLAN-1185 T-01) ---------------------------

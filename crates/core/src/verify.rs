@@ -3617,6 +3617,7 @@ impl Verifier {
             // views by contract); the AGE component face admits it (the
             // lowering serves it with LIST_FIELD_VIEW's empty path).
             let mut text_concat_used: BTreeSet<u32> = BTreeSet::new();
+            let mut shared_list_call_args: BTreeSet<u32> = BTreeSet::new();
             for e in &body.exprs {
                 match &e.kind {
                     hir::ExprKind::FieldGet { base, .. } => {
@@ -3694,6 +3695,28 @@ impl Verifier {
                             projected.insert(operand.0);
                         }
                     }
+                    hir::ExprKind::Call { eval_args, .. } if ordinary_auto => {
+                        for arg_id in eval_args {
+                            let inner_id = match body.exprs.get(arg_id.0 as usize).map(|x| &x.kind) {
+                                Some(hir::ExprKind::BorrowView { base }) => base.0,
+                                _ => arg_id.0,
+                            };
+                            if let Some(arg_expr) = body.exprs.get(inner_id as usize) {
+                                if matches!(arg_expr.kind, hir::ExprKind::ListGet { .. })
+                                    && matches!(
+                                        arg_expr.ty,
+                                        hir::TypeUse::Ref(t)
+                                            if matches!(
+                                                m.types.get(t.0 as usize).map(|ty| &ty.kind),
+                                                Some(hir::TypeKind::List { .. })
+                                            )
+                                    )
+                                {
+                                    shared_list_call_args.insert(inner_id);
+                                }
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -3725,6 +3748,7 @@ impl Verifier {
                         if Self::list_elem_owned(m, &body.exprs[list.0 as usize].ty, self)
                             && !elem_text_concat_ok
                             && !elem_text_value_ok
+                            && !shared_list_call_args.contains(&(ei as u32))
                             && !projected.contains(&(ei as u32))
                             && !text_consumed.contains(&(ei as u32))
                         {
