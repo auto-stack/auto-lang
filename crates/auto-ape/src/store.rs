@@ -1251,7 +1251,10 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
         OutlineProvider::prepare(payload, bytes)?.outline("# Title\n")?;
         return Ok(());
     }
-    if point == crate::abi::COMMAND_POINT || point == crate::host_sdk::TOOL_COMMAND_POINT {
+    if point == crate::abi::COMMAND_POINT
+        || point == crate::host_sdk::TOOL_COMMAND_POINT
+        || point == crate::host_sdk::HARNESS_TOOL_POINT
+    {
         return match payload {
             Payload::Resource => {
                 let cmds: Vec<crate::abi::CommandDescriptor> =

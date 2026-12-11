@@ -70,6 +70,7 @@ impl Contribution {
                 | crate::editor_view::FOLDING_POINT
                 | crate::editor_view::DECORATION_POINT
                 | crate::host_sdk::TOOL_COMMAND_POINT
+                | crate::host_sdk::HARNESS_TOOL_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
         }
