@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-tools.md, docs/specs/ac
 new_spec_components: []
 touched_goals: []
 affects: [ace-migration, stdlib]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -83,7 +83,7 @@ Rust、ACE Auto 普通包编译与 AV、ACE 原生标准库、AutoMan 命令行�
 - [x] T-03 work，项目宿主接 console/provider、诊断与执行预算，从现有 API 运行 V-01/V-02。依赖 T-01，AC-02/04。
 - [x] T-04 work，AutoMan 在同组兄弟 worktree 对接，运行 V-03/V-04，输出 A5 的逐例结果。依赖 T-02/T-03，AC-03/05。
 - [x] T-05 review，独立审查验收与跨仓接口、规范增量、各处故障回退及源码健康。依赖 T-04，AC-06。
-- [ ] T-06 merge，冻结合入证据、回填规范、归档清理，并检查批量回归触发条件。依赖 T-05，AC-06。
+- [x] T-06 merge，按用户裁定合入、回填规范并完成归档清理，记录到期批量回归未执行。依赖 T-05，AC-06。
 
 AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMan 同组兄弟目录，将测试材料登记于 `D:/autostack/plan-artifacts/plan-1330/`。分支依各仓约定。工作树与材料目录已创建并登记，下面记录实际验证。
 
@@ -135,7 +135,7 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 
 2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 从 `7c679d2051` 快进至补丁等价的候选 `fcd29324f1`。AutoMan 主线交付 `810dc7740`，项目宿主提交 `9e4b2f617e`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
 
-`lang-1330` 的五个工作树均经 `wt-guard.ps1` 核验后移除，AutoLang 与 AutoMan 交付分支已退役。临时材料已折叠至本节，登记目录 `D:/autostack/plan-artifacts/plan-1330` 经路径及 reparse point 核验，共 49,238 个文件和 21,175,498,084 字节。执行策略拒绝删除该目录，标为待清理。T-06 的交付与归档已完成，材料清理待执行。
+`lang-1330` 的五个工作树均经 `wt-guard.ps1` 核验后移除，AutoLang 与 AutoMan 交付分支已退役。临时材料已折叠至本节。首轮清理因执行策略受阻，用户随后明确授权删除。重新核验路径、归属和 reparse point 后，PowerShell `Remove-Item -LiteralPath ... -Recurse` 退出 0，确认 `D:/autostack/plan-artifacts/plan-1330` 已移除。清理前登记 49,238 个文件、21,175,498,084 逻辑字节。T-06 已完成。
 
 ## 10. 待澄清事项
 
