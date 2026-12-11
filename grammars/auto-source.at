@@ -2829,6 +2829,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         params { param() {} many { param-tail() {} } opt(profiles: [auto, auto-packages]) { comma() {} } }
         param-tail { comma() {} param() {} }
         param {
+            alt(profiles: [age-package]) {
+                r-tag(field: "name") {}
+                ann-ty(field: "ty")
+            }
             alt(profiles: [auto, auto-packages]) {
                 opt { r-move(field: "mode") }
                 opt { mut(field: "mode") }
