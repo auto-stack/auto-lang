@@ -118,6 +118,7 @@ pub struct ObservedCameraController3d {
     pub look_sensitivity: f32,
     pub auto_rotate: bool,
     pub pointer_lock: bool,
+    pub follow_heading: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -533,6 +534,7 @@ fn project_lighting_values(
                 let look_sensitivity = scalar("look_sensitivity", 0.003)?;
                 let auto_rotate = has(row, "auto_rotate") && values.boolean(row, "auto_rotate")?;
                 let pointer_lock = !has(row, "pointer_lock") || values.boolean(row, "pointer_lock")?;
+                let follow_heading = has(row, "follow_heading") && values.boolean(row, "follow_heading")?;
                 controller = Some(ObservedCameraController3d {
                     name: row.name.clone(),
                     span: row.span,
@@ -551,6 +553,7 @@ fn project_lighting_values(
                     look_sensitivity,
                     auto_rotate,
                     pointer_lock,
+                    follow_heading,
                 });
             }
             AgeSceneElement::PostFx3d { tonemapping } => {

@@ -5,7 +5,8 @@ use ace_core::source::age_package::{AgePackageDescription, AgeSceneElement};
 use serde::{Deserialize, Serialize};
 
 pub use ace_core::source::age_package::effects3d::{
-    DeformModel, ParticleBlending, ParticleEmitter, ParticleShape,
+    DeformModel, ParticleBlending, ParticleBurstBinding, ParticleBurstEvent, ParticleEmitter,
+    ParticleShape,
 };
 
 #[derive(Debug, Clone, Default, PartialEq)]

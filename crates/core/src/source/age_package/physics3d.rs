@@ -37,6 +37,7 @@ pub struct RigidBody {
     pub target_node: String,
     pub mode: RigidBodyMode,
     pub linear_velocity: [f32; 3],
+    pub trigger_velocity: [f32; 3],
     pub linear_damping: f32,
     pub angular_damping: f32,
     pub ccd_enabled: bool,
@@ -184,6 +185,10 @@ pub(super) fn check_profile(
         result.insert(index, Row::new(row)?.parse()?);
     }
     let mut bodies = BTreeMap::new();
+    let sensor_bodies: BTreeSet<_> = result.values().filter_map(|row| match row {
+        PhysicsRow::Collider(collider) if collider.is_sensor => Some(collider.body.as_str()),
+        _ => None,
+    }).collect();
     let mut render_targets = BTreeSet::new();
     let render_target = |name: &str, instanced: bool| {
         !repeated.contains(name)
@@ -201,6 +206,13 @@ pub(super) fn check_profile(
                 return Err(text_diag("source.age.physics-target",
                     "target_node requires an unbound primitive3d, model3d or instancedMesh at the view root",
                     scene[index].span));
+            }
+            if body.trigger_velocity != [0.0; 3] && !sensor_bodies.contains(scene[index].name.as_str()) {
+                return Err(text_diag(
+                    "source.age.physics-trigger",
+                    "trigger_velocity requires a sensor collider bound to the body",
+                    scene[index].span,
+                ));
             }
             bodies.insert(scene[index].name.as_str(), body);
         }
@@ -330,6 +342,12 @@ impl<'a> Row<'a> {
                     vec3,
                     [0.0; 3],
                     "a finite numeric triple",
+                )?,
+                trigger_velocity: self.default(
+                    "trigger_velocity",
+                    vec3,
+                    [0.0; 3],
+                    "a finite world-space velocity delta",
                 )?,
                 linear_damping: self.number("linear_damping", 0.0, 0.0, f32::MAX)?,
                 angular_damping: self.number("angular_damping", 0.0, 0.0, f32::MAX)?,

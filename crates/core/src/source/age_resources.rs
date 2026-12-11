@@ -607,7 +607,8 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             | "max_particles" | "lifetime_min" | "lifetime_max" | "velocity_min" | "velocity_max"
             | "spread_deg" | "gravity" | "damping" | "size_start" | "size_end"
             | "color_start" | "color_end" | "alpha_start" | "alpha_end"
-            | "blending" | "albedo_map" | "playing" | "seed"
+            | "blending" | "albedo_map" | "playing" | "seed" | "target_node"
+            | "view_space" | "burst_event" | "burst_source" | "burst_event_count"
         ).then_some(AttrValueKind::EffectsLiteral);
     }
     match element {
@@ -670,7 +671,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             "target" => Some(AttrValueKind::InteractionTarget),
             "distance" | "min_distance" | "max_distance" | "yaw" | "pitch" | "min_pitch"
             | "max_pitch" | "damping" | "move_speed" | "look_sensitivity" => Some(LightingFloat),
-            "auto_rotate" | "pointer_lock" => Some(AttrValueKind::InteractionBool),
+            "auto_rotate" | "pointer_lock" | "follow_heading" => Some(AttrValueKind::InteractionBool),
             _ => None,
         },
         "postfx3d" => return match key {
@@ -687,7 +688,7 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
                 "width" | "height" | "depth" | "radius" | "radius_top" | "radius_bottom"
                 | "tube" | "metallic" | "roughness" => Some(AttrValueKind::ProceduralFloat),
                 "opacity" | "normal_scale" => Some(AttrValueKind::PostFxFloat),
-                "transparent" => Some(AttrValueKind::PostFxBool),
+                "transparent" | "view_space" => Some(AttrValueKind::PostFxBool),
                 "blending" | "albedo_map" | "normal_map" | "roughness_map" | "metallic_map"
                 | "emissive_map" => Some(AttrValueKind::PostFxString),
                 "segments" | "width_segments" | "height_segments" | "radial_segments"
@@ -866,7 +867,7 @@ fn physics_attr(element: &str, key: &str) -> bool {
         "physicsWorld3d" => matches!(key, "gravity" | "fixed_dt" | "max_substeps" | "seed"),
         "rigidBody3d" => matches!(
             key, "target_node" | "body_type" | "linear_velocity" | "linear_damping"
-                | "angular_damping" | "ccd_enabled"
+                | "angular_damping" | "ccd_enabled" | "trigger_velocity"
         ),
         "collider3d" => matches!(
             key, "body" | "shape" | "half_extents" | "radius" | "half_height" | "vertices"

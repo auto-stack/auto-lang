@@ -23,9 +23,27 @@ pub enum ParticleBlending {
     Additive,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParticleBurstEvent {
+    PointerDown,
+    PointerHit,
+    TriggerEnter,
+    CollisionStart,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParticleBurstBinding {
+    pub event: ParticleBurstEvent,
+    pub source: Option<String>,
+    pub count: u32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParticleEmitter {
     pub position: [f32; 3],
+    pub target_node: Option<String>,
+    pub view_space: bool,
+    pub event_burst: Option<ParticleBurstBinding>,
     pub shape: ParticleShape,
     pub rate: f32,
     pub burst: u32,
@@ -242,8 +260,32 @@ impl<'a> Attributes<'a> {
             ParticleBlending::Alpha,
             "alpha or additive",
         )?;
+        let target_node = self.optional("target_node", text, "a visual row name")?;
+        let view_space = self.read("view_space", boolean, false, "a boolean")?;
+        if target_node.is_some() && view_space {
+            return Err(self.error("target_node", "one emitter position space"));
+        }
+        let event = self.optional(
+            "burst_event",
+            |value| match text(value)?.as_str() {
+                "RaycastDown" => Some(ParticleBurstEvent::PointerDown),
+                "RaycastHit" => Some(ParticleBurstEvent::PointerHit),
+                "TriggerEnter" => Some(ParticleBurstEvent::TriggerEnter),
+                "CollisionStart" => Some(ParticleBurstEvent::CollisionStart),
+                _ => None,
+            },
+            "RaycastDown, RaycastHit, TriggerEnter, or CollisionStart",
+        )?;
+        let source = self.optional("burst_source", text, "an event row or body name")?;
+        if event.is_none() && (source.is_some() || self.values.contains_key("burst_event_count")) {
+            return Err(self.error("burst_event", "an event for the configured particle burst"));
+        }
+        let count = self.int("burst_event_count", 12i32.min(cap as i32), 1, cap as i32)? as u32;
         Ok(ParticleEmitter {
             position: self.read("position", triple, [0.0; 3], "a finite numeric triple")?,
+            target_node,
+            view_space,
+            event_burst: event.map(|event| ParticleBurstBinding { event, source, count }),
             shape,
             rate: self.number("rate", 0.0, 0.0, f32::MAX)?,
             burst: self.int("burst_count", 0, 0, cap as i32)? as u32,

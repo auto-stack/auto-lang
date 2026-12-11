@@ -26,6 +26,7 @@ use ace_core::source::age_package::{
 mod interaction_events;
 mod effects3d;
 pub use effects3d::{
+    ParticleBurstBinding, ParticleBurstEvent,
     project_effects3d, DeformModel, EffectsCommand, ObservedEffectsScene, ParticleBlending,
     ParticleEmitter, ParticleShape,
 };
