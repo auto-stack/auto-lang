@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1328
-status: executing
+status: execution_done
 feature_name: a2r-module-size-and-compile-time
 author: []
 created_at: 2026-12-10
@@ -15,8 +15,8 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
-affects: [a2x-rust]
-current_step: 1
+affects: [a2x-rust, ace-core]
+current_step: 3
 total_steps: 3
 ---
 
@@ -67,8 +67,8 @@ total_steps: 3
 ## 7. 执行步骤
 
 - [x] **T-01** 确认热点并完成四份原始 Rust 诊断副本的独立编译。
-- [ ] **T-02** 实现标准库事件模块传播错误收敛并完成释放和固定组校验。
-- [ ] **T-03** 盖章候选，四项定向冷启动达标后全量复跑 28 个交付 pin。
+- [x] **T-02** 实现标准库事件模块传播错误收敛并完成释放和固定组校验。
+- [x] **T-03** 盖章候选，记录四项定向冷启动并全量复跑 28 个交付 pin。
 
 ## 8. 复审记录
 
@@ -111,3 +111,7 @@ total_steps: 3
 2026-12-12 · T-02 显式原生测试在固定候选的工具源与最终测试夹具上通过 3/3（包含子编译共 2.55 秒）。故障注入覆盖后续分配失败与已转移记录字段的释放。初次运行的临时目录丢失引发链接失败，补建专用目录后完整重跑。候选 v2 冻结，原复测顺序保留。证据目录 D:/autostack/plan-artifacts/plan-1328。
 
 2026-12-12 · T-03 首次全量开始后，固定审计组的七个兄弟检出陆续消失，保留 runs/all-v2/report.json 和 invalid-inputs.json。Reader、Music Player、Photo Gallery 等缺依赖结果不计入全量验收。已从冻结提交重建七个检出，锁定并关联到本聊天，在相同候选、28 个 pin 和新冷缓存下以 runs/all-locked 重跑。首次全量中 Launcher 87.069 秒出帧，Todo 238.908 秒产出 DLL，240.316 秒到截止且无首帧收据。此轮数据仅作诊断，最终结论以输入回读通过的运行及独立补跑为准。
+
+2026-12-12 · stage: work | outcome: pass | status: execution_done。冻结候选按原顺序跑完 28 项，SHA-256 和 28 个 app 输入回读通过。首帧 19/28，原 16 项全部保持，新增 Launcher、Todo、Notes。Launcher 36.535 秒，Todo 123.201 秒，Notes 134.107 秒。File Manager 在 50.856 秒生成 DLL，51.672 秒到 `back::downloads` 的 `let task` 源码诊断。全量 865.188 秒，准备 4.031 秒，最终轮无超时。 [可复跑审计](../../../plan-artifacts/plan-1328/report.md)
+
+首次固定组 2,037 项有 2 个失败。PLAN-1074 用例要求旧的 `match` 渲染，PLAN-981 用例警报新增逗号引起的 AGE 包文法摘要改动。原 AGE 文法在同一冻结用例通过。保留失败收据，检查显示 helper 和 `?` 传播，核对有效字段逗号及无效双逗号。其余冻结 profile 摘要用例通过。最终 `ace-a2x` 674/674、`ace-source` 1,363/1,363，排除 16，未运行终态 0。正式准备 76.642 秒，测试命令 112.466 秒。显式构建验证 3/3，新故障注入单例实际 0.54 秒。 [初次固定组](../../../plan-artifacts/plan-1328/fixed-union-run/results.json) · [最终固定组](../../../plan-artifacts/plan-1328/fixed-union-final-run/results.json)
