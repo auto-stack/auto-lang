@@ -125,26 +125,45 @@ fn unit_fingerprint(bytes: &[u8], context: &str) -> String {
 fn root_revision(root: &Root) -> String {
     ace_core::runtime_contract::sha256_hex(&serde_json::to_vec(root).unwrap())
 }
-fn persist_unit_with_context(
+pub(crate) enum UnitPersistError {
+    Verify(ace_av_core::MirVerifyError),
+    Other(String),
+}
+
+impl std::fmt::Display for UnitPersistError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UnitPersistError::Verify(e) => write!(f, "{e:?}"),
+            UnitPersistError::Other(msg) => f.write_str(msg),
+        }
+    }
+}
+
+pub(crate) fn persist_unit_detailed(
     store: &ManagedStore,
     unit: &ace_av_core::mir::MirModule,
     mint: (usize, usize),
     caps: &[String],
     revision: u64,
     context: &str,
-) -> Result<(Unit, Arc<FunctionCode>), String> {
+) -> Result<(Unit, Arc<FunctionCode>), UnitPersistError> {
     let wire = WireCodec::LegacyAbc;
-    let bytes = wire.encode(unit).map_err(|e| format!("{e:?}"))?;
+    let bytes = wire
+        .encode(unit)
+        .map_err(|e| UnitPersistError::Other(format!("{e:?}")))?;
     let body_fp = unit_fingerprint(&bytes, context);
     let name = unit.funcs[0].name.clone();
     let key = abc_unit_key(&unit.owner.module, &name, &body_fp, &caps_fingerprint(caps));
     let envelope = EnvelopeIdentity::abc_bound(&unit.owner.module, &name, &body_fp);
     let artifact = put_enveloped(store, &key, "A09", &envelope, &bytes, Vec::new(), None)
-        .map_err(|e| e.to_string())?;
-    let loaded = wire
-        .admit_bytes(&bytes, &unit.owner)
-        .map_err(|e| format!("{e:?}"))?;
-    let code = Arc::new(FunctionCode::admit_unit(loaded, revision)?);
+        .map_err(|e| UnitPersistError::Other(e.to_string()))?;
+    let loaded = wire.admit_bytes(&bytes, &unit.owner).map_err(|e| match e {
+        ace_av_core::AbcAdmissionError::Verify(v) => UnitPersistError::Verify(v),
+        other => UnitPersistError::Other(format!("{other:?}")),
+    })?;
+    let code = Arc::new(
+        FunctionCode::admit_unit(loaded, revision).map_err(UnitPersistError::Other)?,
+    );
     Ok((
         Unit {
             name,
@@ -155,6 +174,17 @@ fn persist_unit_with_context(
         },
         code,
     ))
+}
+
+fn persist_unit_with_context(
+    store: &ManagedStore,
+    unit: &ace_av_core::mir::MirModule,
+    mint: (usize, usize),
+    caps: &[String],
+    revision: u64,
+    context: &str,
+) -> Result<(Unit, Arc<FunctionCode>), String> {
+    persist_unit_detailed(store, unit, mint, caps, revision, context).map_err(|e| e.to_string())
 }
 impl ModuleAvTarget {
     pub fn cold(path: &Path, product: &ModuleProduct) -> Result<Self, String> {

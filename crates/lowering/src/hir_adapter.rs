@@ -7471,6 +7471,19 @@ k 0
                     matches!(self.out.types.get(ty as usize), Some(MirType::Record(_)));
                 match view_fields {
                     Some(fields) if dst_is_record => {
+                        let has_owned_non_str_field = fields.iter().any(|f| {
+                            !matches!(self.out.types.get(f.ty as usize), Some(MirType::Str))
+                                && ace_av_core::ownership::type_is_owned(self.out, f.ty)
+                        });
+                        if has_owned_non_str_field {
+                            // D-981-GLOBAL-CLONE-GAP: `MirInstr::Clone` is the unique
+                            // view→owned crossing certified by mir_verify and executed
+                            // by AV's explicit-worklist `clone_owned_value` (records,
+                            // lists, strings, variants). Use it directly when the
+                            // record contains owned fields like `[]T` or nested records.
+                            self.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                            return Ok(dst);
+                        }
                         let mut operands = Vec::with_capacity(fields.len());
                         for (i, f) in fields.iter().enumerate() {
                             // Str fields read as a BORROW VIEW in the owned
@@ -7491,22 +7504,6 @@ k 0
                                 self.emit(MirInstr::StrToOwned { dst: owned, view }, sp)?;
                                 operands.push(owned);
                                 continue;
-                            }
-                            if ace_av_core::ownership::type_is_owned(self.out, f.ty) {
-                                // A nested OWNED record cannot be copied out of
-                                // a view: the verifier's field-get rule is
-                                // "views only" for resource-record fields.
-                                // Nothing in the frozen corpus needs it; refuse
-                                // explicitly instead of lowering something the
-                                // verifier would then reject.
-                                return Err(AdapterError::uns(
-                                    "lower.clone-view-field",
-                                    format!(
-                                        "record clone from a view cannot copy owned field {i} (type {}); \
-                                         the frozen profiles have no such shape",
-                                        f.ty
-                                    ),
-                                ));
                             }
                             let got = self.temp_ty(f.ty)?;
                             self.emit(
@@ -7717,11 +7714,11 @@ k 0
                 // 已产生构造器可以消耗的临时槽。
                 if let Some(MirType::Record(rec)) = self.out.types.get(rec_ty as usize).cloned() {
                     for (fi, f) in rec.fields.iter().enumerate() {
-                        if !matches!(self.out.types.get(f.ty as usize), Some(MirType::Str)) {
+                        let Some(&op) = operands.get(fi) else {
                             continue;
-                        }
-                        if let Some(&op) = operands.get(fi) {
-                            let slot_ty = self.slot_ty_all(op);
+                        };
+                        let slot_ty = self.slot_ty_all(op);
+                        if matches!(self.out.types.get(f.ty as usize), Some(MirType::Str)) {
                             match self.out.types.get(slot_ty as usize) {
                                 Some(MirType::StrView) => {
                                     let owned = self.temp_ty(f.ty)?;
@@ -7764,6 +7761,25 @@ k 0
                                 }
                                 _ => {}
                             }
+                            continue;
+                        }
+                        // Record parameter arrives as `RecordView(r)` while
+                        // `Aggregate` fields own `Record(r)` (D-981-GLOBAL-CLONE-GAP,
+                        // mirroring the gfx constructor leg): deep-clone a
+                        // same-nominal `RecordView` into an owned temp slot.
+                        let matching_record_view = match (
+                            self.out.types.get(f.ty as usize),
+                            self.out.types.get(slot_ty as usize),
+                        ) {
+                            (Some(MirType::Record(want_r)), Some(MirType::RecordView(got_r))) => {
+                                want_r == got_r
+                            }
+                            _ => false,
+                        };
+                        if matching_record_view {
+                            let owned = self.temp_ty(f.ty)?;
+                            self.emit(MirInstr::Clone { dst: owned, src: op }, sp)?;
+                            operands[fi] = owned;
                         }
                     }
                 }
@@ -9150,6 +9166,11 @@ fn lower_function_with_emission(
                             lower.out.types.get(lower.slot_ty_all(v) as usize),
                             Some(MirType::StrView)
                         );
+                    let view_into_owned_record = matches!(
+                        (&slot_ty, lower.out.types.get(lower.slot_ty_all(v) as usize)),
+                        (Some(MirType::Record(want)), Some(MirType::RecordView(got)))
+                            if want == got
+                    );
                     // PLAN-1097 T-03b（028/031 真语料）：a whole-local read of
                     // owned text is a VALUE copy (`let label = if c { "x" }
                     // else { group }` keeps `group` readable below). Only a
@@ -9158,7 +9179,7 @@ fn lower_function_with_emission(
                     let text_local_copy = lower.owned
                         && slot_ty == Some(MirType::Str)
                         && lower.slot_of_local.iter().any(|&s| s == v);
-                    if text_local_copy {
+                    if text_local_copy || view_into_owned_record {
                         lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
                     } else if view_into_owned_str {
                         lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
@@ -9265,6 +9286,11 @@ fn lower_function_with_emission(
                                             lower.out.types.get(lower.slot_ty_all(v) as usize),
                                             Some(MirType::StrView)
                                         );
+                                let view_into_owned_record = matches!(
+                                    (&slot_ty, lower.out.types.get(lower.slot_ty_all(v) as usize)),
+                                    (Some(MirType::Record(want)), Some(MirType::RecordView(got)))
+                                        if want == got
+                                );
                                 let is_owned = slot_ty
                                     .as_ref()
                                     .map(|t| {
@@ -9275,7 +9301,7 @@ fn lower_function_with_emission(
                                 // as the binding arm above (`s = t` keeps `t`).
                                 let text_local_copy = slot_ty == Some(MirType::Str)
                                     && lower.slot_of_local.iter().any(|&s| s == v);
-                                if text_local_copy {
+                                if text_local_copy || view_into_owned_record {
                                     lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
                                 } else if view_into_owned_str {
                                     lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
@@ -9299,11 +9325,30 @@ fn lower_function_with_emission(
                             // RHS FIRST (materialized in its own slot — the
                             // overlap invariant), then the structural write
                             // through the root local (contract-decision §4).
-                            let v = lower.eval_expr(*value, 0)?;
+                            let mut v = lower.eval_expr(*value, 0)?;
                             lower.end_stmt_temp_views()?;
                             let root = lower.slot_of_local[p.local.0 as usize];
                             let segs: Vec<u16> = path.iter().map(|f| f.0 as u16).collect();
                             let sp = lower.span(*value);
+                            if let Some((final_ty, _)) =
+                                lower.out.resolve_field_path(lower.slot_ty_all(root), &segs)
+                            {
+                                let matching_record_view = match (
+                                    lower.out.types.get(final_ty as usize),
+                                    lower.out.types.get(lower.slot_ty_all(v) as usize),
+                                ) {
+                                    (
+                                        Some(MirType::Record(want)),
+                                        Some(MirType::RecordView(got)),
+                                    ) => want == got,
+                                    _ => false,
+                                };
+                                if matching_record_view {
+                                    let owned = lower.temp_ty(final_ty)?;
+                                    lower.emit(MirInstr::Clone { dst: owned, src: v }, sp)?;
+                                    v = owned;
+                                }
+                            }
                             lower.emit(
                                 MirInstr::FieldSet {
                                     root,
@@ -9332,6 +9377,22 @@ fn lower_function_with_emission(
                             lower.span(*value),
                         )?;
                         v = result;
+                    }
+                    let ret_record_view = (v != NO_SLOT)
+                        .then(|| lower.out.types.get(lower.slot_ty_all(v) as usize).cloned())
+                        .flatten()
+                        .and_then(|ty| match ty {
+                            MirType::RecordView(r) => Some(r),
+                            _ => None,
+                        });
+                    if let Some(r) = ret_record_view {
+                        let owned_ty = lower.out.intern_type(MirType::Record(r));
+                        let owned = lower.temp_ty(owned_ty)?;
+                        lower.emit(
+                            MirInstr::Clone { dst: owned, src: v },
+                            lower.span(*value),
+                        )?;
+                        v = owned;
                     }
                     lower.end_stmt_temp_views()?;
                     // R2-F08': a mut-record-param function returns the

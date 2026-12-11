@@ -3634,8 +3634,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 return Err(err(
                                     "mir.field-type",
                                     format!(
-                                        "field-get dst type {} does not match path final type {}",
-                                        dt, final_ty
+                                        "field-get dst type {} ({}) does not match path final type {} ({})",
+                                        dt,
+                                        self.type_label(dt),
+                                        final_ty,
+                                        self.type_label(final_ty),
                                     ),
                                 ));
                             }
@@ -3654,8 +3657,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     return Err(err(
                         "mir.field-type",
                         format!(
-                            "field-get dst type {} does not match path final type {}",
-                            dt, final_ty
+                            "field-get dst type {} ({}) does not match path final type {} ({})",
+                            dt,
+                            self.type_label(dt),
+                            final_ty,
+                            self.type_label(final_ty),
                         ),
                     ));
                 }
@@ -3756,8 +3762,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         return Err(err(
                             "mir.aggregate-field-type",
                             format!(
-                                "aggregate operand #{} has type {}, field `{}` wants {}",
-                                fi_, ot, field.name, field.ty
+                                "aggregate operand #{} has type {} ({}), field `{}` wants {} ({})",
+                                fi_,
+                                ot,
+                                self.type_label(ot),
+                                field.name,
+                                field.ty,
+                                self.type_label(field.ty),
                             ),
                         ));
                     }

@@ -48,6 +48,10 @@ pub struct ExecLimits {
     /// "checked before any access" claim is measurable rather than a
     /// code-reading assertion.
     pub place_access_before_validate: bool,
+    /// Per-call console output byte ceiling (default = `host::MAX_CALL_BYTES`).
+    pub max_console_call_bytes: usize,
+    /// Per-run total console output byte ceiling (default = `host::MAX_RUN_BYTES`).
+    pub max_console_run_bytes: usize,
 }
 
 impl Default for ExecLimits {
@@ -61,6 +65,8 @@ impl Default for ExecLimits {
             fault_after_allocs: None,
             observe_places: false,
             place_access_before_validate: false,
+            max_console_call_bytes: crate::host::MAX_CALL_BYTES,
+            max_console_run_bytes: crate::host::MAX_RUN_BYTES,
         }
     }
 }
@@ -11235,7 +11241,7 @@ fn dispatch_with_host<V: ModuleView>(
                             .output_bytes
                             .checked_add(len)
                             .ok_or_else(|| console_output_limit("run length overflow"))?;
-                        if len > crate::host::MAX_CALL_BYTES || total > crate::host::MAX_RUN_BYTES {
+                        if len > limits.max_console_call_bytes || total > limits.max_console_run_bytes {
                             return Err(console_output_limit(
                                 "console output byte budget exceeded",
                             ));
@@ -14509,13 +14515,14 @@ fn write_console_output(
     stream: crate::host::Stream,
     bytes: &[u8],
 ) -> Result<(), ExecOutcome> {
-    for chunk in bytes.chunks(crate::host::MAX_CALL_BYTES) {
+    let chunk_cap = limits.max_console_call_bytes.max(1);
+    for chunk in bytes.chunks(chunk_cap) {
         let len = chunk.len();
         let total = st
             .output_bytes
             .checked_add(len)
             .ok_or_else(|| console_output_limit("run length overflow"))?;
-        if total > crate::host::MAX_RUN_BYTES {
+        if total > limits.max_console_run_bytes {
             return Err(console_output_limit(
                 "console output byte budget exceeded",
             ));

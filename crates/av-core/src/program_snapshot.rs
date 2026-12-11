@@ -1243,8 +1243,102 @@ impl<T> PreparedGlobalUpdate<'_, T> {
     }
 }
 
-fn merge_types(merged: &mut MirModule, u: &MirModule) -> Vec<u32> {
-    let mut map = vec![u32::MAX; u.types.len()];
+fn type_children(t: &MirType, out: &mut Vec<usize>) {
+    match t {
+        MirType::Object { elem } => out.push(*elem as usize),
+        MirType::Place(l) | MirType::List(l) => out.push(l.elem as usize),
+        MirType::Record(r) | MirType::RecordView(r) => {
+            for f in &r.fields {
+                out.push(f.ty as usize);
+            }
+        }
+        MirType::Variant(v) => {
+            for a in &v.arms {
+                if let Some(p) = a.payload {
+                    out.push(p as usize);
+                }
+            }
+        }
+        MirType::Fn(sig) | MirType::Closure(sig) => {
+            for p in &sig.params {
+                out.push(*p as usize);
+            }
+            out.push(sig.result as usize);
+        }
+        _ => {}
+    }
+}
+
+fn nominal_in_cycle(u: &MirModule, map: &[u32], start: usize) -> bool {
+    let mut stack = Vec::new();
+    let mut visited = vec![false; u.types.len()];
+    type_children(&u.types[start], &mut stack);
+    while let Some(cur) = stack.pop() {
+        if cur == start {
+            return true;
+        }
+        if cur >= u.types.len() || visited[cur] || map[cur] != u32::MAX {
+            continue;
+        }
+        visited[cur] = true;
+        type_children(&u.types[cur], &mut stack);
+    }
+    false
+}
+
+fn find_matching_nominal(merged: &MirModule, t: &MirType) -> Option<u32> {
+    merged.types.iter().enumerate().find_map(|(idx, cand)| {
+        let same = match (t, cand) {
+            (MirType::Record(a), MirType::Record(b))
+            | (MirType::RecordView(a), MirType::RecordView(b)) => {
+                a.owner_module == b.owner_module
+                    && a.name == b.name
+                    && a.fields.len() == b.fields.len()
+                    && a.fields
+                        .iter()
+                        .zip(b.fields.iter())
+                        .all(|(fa, fb)| fa.name == fb.name)
+            }
+            (MirType::Variant(a), MirType::Variant(b)) => {
+                a.owner_module == b.owner_module
+                    && a.name == b.name
+                    && a.arms.len() == b.arms.len()
+                    && a.arms
+                        .iter()
+                        .zip(b.arms.iter())
+                        .all(|(aa, ab)| aa.name == ab.name && aa.payload.is_some() == ab.payload.is_some())
+            }
+            _ => false,
+        };
+        same.then_some(idx as u32)
+    })
+}
+
+fn nominal_matches_mapped(merged: &MirModule, existing: u32, orig: &MirType, map: &[u32]) -> bool {
+    match (orig, merged.types.get(existing as usize)) {
+        (MirType::Record(a), Some(MirType::Record(b)))
+        | (MirType::RecordView(a), Some(MirType::RecordView(b))) => {
+            a.owner_module == b.owner_module
+                && a.name == b.name
+                && a.fields.len() == b.fields.len()
+                && a.fields
+                    .iter()
+                    .zip(b.fields.iter())
+                    .all(|(fa, fb)| fa.name == fb.name && map[fa.ty as usize] == fb.ty)
+        }
+        (MirType::Variant(a), Some(MirType::Variant(b))) => {
+            a.owner_module == b.owner_module
+                && a.name == b.name
+                && a.arms.len() == b.arms.len()
+                && a.arms.iter().zip(b.arms.iter()).all(|(aa, ab)| {
+                    aa.name == ab.name && aa.payload.map(|p| map[p as usize]) == ab.payload
+                })
+        }
+        _ => false,
+    }
+}
+
+fn merge_types_pass(merged: &mut MirModule, u: &MirModule, map: &mut [u32]) {
     // Scalars intern immediately; Fn sigs and record types intern once their
     // children are mapped (fixpoint loop, general over nested sigs/records).
     loop {
@@ -1427,7 +1521,150 @@ fn merge_types(merged: &mut MirModule, u: &MirModule) -> Vec<u32> {
             break;
         }
     }
-    map
+}
+
+pub fn merge_types(merged: &mut MirModule, u: &MirModule) -> Vec<u32> {
+    let mut map = vec![u32::MAX; u.types.len()];
+    merge_types_pass(merged, u, &mut map);
+    if !map.contains(&u32::MAX) {
+        return map;
+    }
+
+    // Indirectly recursive nominal types (e.g. `type Selector { parts []Selector }`)
+    // form a cycle through heap indirection (`List`/`Place`/`Object`) that the
+    // acyclic fixpoint pass cannot resolve alone. Pre-bind cyclic nominal nodes
+    // either to an existing matching nominal entry in `merged` (so cross-unit
+    // recursive signatures unify to identical TypeIdx) or to a freshly reserved
+    // placeholder, finish the fixpoint pass, then patch placeholders and verify
+    // any reused entries.
+    let base_map = map.clone();
+    let base_len = merged.types.len();
+    let cyclic_nominals: Vec<usize> = (0..u.types.len())
+        .filter(|&i| {
+            map[i] == u32::MAX
+                && matches!(
+                    u.types[i],
+                    MirType::Record(_) | MirType::RecordView(_) | MirType::Variant(_)
+                )
+                && nominal_in_cycle(u, &map, i)
+        })
+        .collect();
+    if cyclic_nominals.is_empty() {
+        return map;
+    }
+
+    let mut try_merge = |allow_reuse: bool| -> (Vec<u32>, bool) {
+        let mut cur_map = base_map.clone();
+        merged.types.truncate(base_len);
+        let mut placeholders: Vec<(usize, u32)> = Vec::new();
+        let mut reused: Vec<(usize, u32)> = Vec::new();
+        for &i in &cyclic_nominals {
+            if allow_reuse {
+                if let Some(existing) = find_matching_nominal(merged, &u.types[i]) {
+                    cur_map[i] = existing;
+                    reused.push((i, existing));
+                    continue;
+                }
+            }
+            let idx = merged.types.len() as u32;
+            let placeholder = match &u.types[i] {
+                MirType::Record(r) => MirType::Record(RecordTypeRef {
+                    owner_module: r.owner_module.clone(),
+                    name: r.name.clone(),
+                    fields: r
+                        .fields
+                        .iter()
+                        .map(|f| MirFieldDef {
+                            name: f.name.clone(),
+                            ty: 0,
+                        })
+                        .collect(),
+                }),
+                MirType::RecordView(r) => MirType::RecordView(RecordTypeRef {
+                    owner_module: r.owner_module.clone(),
+                    name: r.name.clone(),
+                    fields: r
+                        .fields
+                        .iter()
+                        .map(|f| MirFieldDef {
+                            name: f.name.clone(),
+                            ty: 0,
+                        })
+                        .collect(),
+                }),
+                MirType::Variant(v) => MirType::Variant(VariantTypeRef {
+                    owner_module: v.owner_module.clone(),
+                    name: v.name.clone(),
+                    arms: v
+                        .arms
+                        .iter()
+                        .map(|a| VariantArm {
+                            name: a.name.clone(),
+                            payload: a.payload.map(|_| 0),
+                        })
+                        .collect(),
+                }),
+                _ => unreachable!(),
+            };
+            merged.types.push(placeholder);
+            cur_map[i] = idx;
+            placeholders.push((i, idx));
+        }
+        merge_types_pass(merged, u, &mut cur_map);
+        for (i, idx) in placeholders {
+            let patched = match &u.types[i] {
+                MirType::Record(r) => MirType::Record(RecordTypeRef {
+                    owner_module: r.owner_module.clone(),
+                    name: r.name.clone(),
+                    fields: r
+                        .fields
+                        .iter()
+                        .map(|f| MirFieldDef {
+                            name: f.name.clone(),
+                            ty: cur_map[f.ty as usize],
+                        })
+                        .collect(),
+                }),
+                MirType::RecordView(r) => MirType::RecordView(RecordTypeRef {
+                    owner_module: r.owner_module.clone(),
+                    name: r.name.clone(),
+                    fields: r
+                        .fields
+                        .iter()
+                        .map(|f| MirFieldDef {
+                            name: f.name.clone(),
+                            ty: cur_map[f.ty as usize],
+                        })
+                        .collect(),
+                }),
+                MirType::Variant(v) => MirType::Variant(VariantTypeRef {
+                    owner_module: v.owner_module.clone(),
+                    name: v.name.clone(),
+                    arms: v
+                        .arms
+                        .iter()
+                        .map(|a| VariantArm {
+                            name: a.name.clone(),
+                            payload: a.payload.map(|p| cur_map[p as usize]),
+                        })
+                        .collect(),
+                }),
+                _ => unreachable!(),
+            };
+            merged.types[idx as usize] = patched;
+        }
+        let reuse_ok = reused
+            .iter()
+            .all(|&(i, existing)| nominal_matches_mapped(merged, existing, &u.types[i], &cur_map));
+        (cur_map, reuse_ok)
+    };
+
+    let (cur_map, reuse_ok) = try_merge(true);
+    if reuse_ok {
+        cur_map
+    } else {
+        try_merge(false).0
+    }
 }
 
 /// The link-time import-name convention: `fn:<name>` targets the code

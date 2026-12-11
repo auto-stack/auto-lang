@@ -245,11 +245,59 @@ fn run_with_deadline(
         Ok(scratch) => scratch,
         Err(error) => return failure("ace.project/scratch-open", error),
     };
-    let target =
-        match PackageAvTarget::cold_script_entry(&scratch.path, &product, request.entry_def_id) {
-            Ok(target) => target,
-            Err(error) => return failure("ace.project/link", error),
-        };
+    let target = match PackageAvTarget::cold_script_entry_detailed(
+        &scratch.path,
+        &product,
+        request.entry_def_id,
+    ) {
+        Ok(target) => target,
+        Err(link_err) => {
+            if let Some(d) = link_err.diagnostics.first() {
+                let primary_message = match (&d.function, d.line) {
+                    (Some(func), Some(line)) if !d.module.is_empty() => {
+                        format!("{}: [fn {}] (line {}) {}", d.module, func, line, d.message)
+                    }
+                    (Some(func), None) if !d.module.is_empty() => {
+                        format!("{}: [fn {}] {}", d.module, func, d.message)
+                    }
+                    (None, Some(line)) if !d.module.is_empty() => {
+                        format!("{}: (line {}) {}", d.module, line, d.message)
+                    }
+                    _ if !d.module.is_empty() => format!("{}: {}", d.module, d.message),
+                    (Some(func), _) => format!("[fn {}] {}", func, d.message),
+                    (None, _) => d.message.clone(),
+                };
+                let mut out = crate::report(
+                    AceOutcome::Diagnostic {
+                        stage: "link".to_owned(),
+                        code: d.code.clone(),
+                        message: primary_message,
+                        span: d.span.map(|(start, end)| AceSpan { start, end }),
+                    },
+                    link_err.diagnostics.len(),
+                    None,
+                    None,
+                );
+                out.diagnostics = link_err
+                    .diagnostics
+                    .iter()
+                    .map(|diag| auto_host_runtime::AceDiagnostic {
+                        module: diag.module.clone(),
+                        function: diag.function.clone(),
+                        stage: "link".to_owned(),
+                        code: diag.code.clone(),
+                        message: match diag.line {
+                            Some(line) => format!("(line {line}) {}", diag.message),
+                            None => diag.message.clone(),
+                        },
+                        span: diag.span.map(|(start, end)| AceSpan { start, end }),
+                    })
+                    .collect();
+                return out;
+            }
+            return failure("ace.project/link", link_err);
+        }
+    };
 
     let mut backend = ProjectPlatform(Win32PlatformIo::default());
     let mut grants = Vec::new();
@@ -275,8 +323,20 @@ fn run_with_deadline(
         ]);
     }
 
-    let limits = generation_limits(deadline);
-    let mut capture = ConsoleCapture::default();
+    let mut limits = generation_limits(deadline);
+    // Project CLI scripts process multi-module documents (e.g. AutoDown
+    // publishing templates) and emit large JSON payloads to stdout;
+    // wall-clock, slot-bytes, and cancel still bound every run.
+    limits.max_steps = limits.max_steps.max(50_000_000);
+    limits.max_console_call_bytes = limits.max_console_call_bytes.max(4 * 1024 * 1024);
+    limits.max_console_run_bytes = limits.max_console_run_bytes.max(16 * 1024 * 1024);
+    let mut capture = ScriptConsoleCapture {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        dispatches: 0,
+        max_call_bytes: limits.max_console_call_bytes,
+        max_run_bytes: limits.max_console_run_bytes,
+    };
     let console = request
         .console
         .then_some(&mut capture as &mut dyn ConsoleHost);
@@ -325,6 +385,49 @@ fn failure(code: &str, error: impl std::fmt::Display) -> AceRunReport {
         None,
         None,
     )
+}
+
+struct ScriptConsoleCapture {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    dispatches: u64,
+    max_call_bytes: usize,
+    max_run_bytes: usize,
+}
+
+impl ConsoleHost for ScriptConsoleCapture {
+    fn retained_bytes(&self) -> usize {
+        self.stdout.len().saturating_add(self.stderr.len())
+    }
+    fn write(
+        &mut self,
+        stream: ace_av_core::host::Stream,
+        bytes: &[u8],
+        cancel: &ace_av_core::av::CancelFlag,
+    ) -> Result<(), ace_av_core::host::HostError> {
+        self.dispatches += 1;
+        if ace_av_core::av::CancelCheck::poll(cancel) {
+            return Err(ace_av_core::host::HostError::Cancelled);
+        }
+        let total = self
+            .retained_bytes()
+            .checked_add(bytes.len())
+            .ok_or(ace_av_core::host::HostError::Resource)?;
+        if bytes.len() > self.max_call_bytes || total > self.max_run_bytes {
+            return Err(ace_av_core::host::HostError::Resource);
+        }
+        let out = match stream {
+            ace_av_core::host::Stream::Stdout => &mut self.stdout,
+            ace_av_core::host::Stream::Stderr => &mut self.stderr,
+        };
+        out.try_reserve_exact(bytes.len())
+            .map_err(|_| ace_av_core::host::HostError::Resource)?;
+        if ace_av_core::av::CancelCheck::poll(cancel) {
+            return Err(ace_av_core::host::HostError::Cancelled);
+        }
+        out.extend_from_slice(bytes);
+        Ok(())
+    }
 }
 
 // The platform env capability groups read and write opcodes. This backend only

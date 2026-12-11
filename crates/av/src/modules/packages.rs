@@ -4,13 +4,73 @@
 //! a failing init leaves the generation uninitialized — the caller keeps the
 //! previous current). No warm body-edit path in this first cut: declaration
 //! changes and body edits recompile through the packages lane.
-use crate::modules::{persist_unit_with_context, split_units};
+use crate::modules::{persist_unit_detailed, split_units, UnitPersistError};
 use ace_artifacts::store::ManagedStore;
 use ace_source_query::modules::PackageProduct;
 use std::path::Path;
 use std::sync::Arc;
 
 pub const PACKAGES_SCHEMA: &str = "av-source-packages/1";
+
+/// Structured link/lowering diagnostic attributed back to the source package
+/// module, enclosing function, 1-based line, and module-local byte span.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageLinkDiagnostic {
+    pub module: String,
+    pub function: Option<String>,
+    pub line: Option<usize>,
+    pub span: Option<(u64, u64)>,
+    pub code: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for PackageLinkDiagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !self.module.is_empty() {
+            f.write_str(&self.module)?;
+            if let Some(line) = self.line {
+                write!(f, ":{line}")?;
+            }
+            f.write_str(": ")?;
+        }
+        if let Some(func) = &self.function {
+            write!(f, "[fn {func}] ")?;
+        }
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PackageLinkError {
+    pub diagnostics: Vec<PackageLinkDiagnostic>,
+}
+
+impl PackageLinkError {
+    fn single(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            diagnostics: vec![PackageLinkDiagnostic {
+                module: String::new(),
+                function: None,
+                line: None,
+                span: None,
+                code: code.into(),
+                message: message.into(),
+            }],
+        }
+    }
+}
+
+impl std::fmt::Display for PackageLinkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, d) in self.diagnostics.iter().enumerate() {
+            if i > 0 {
+                f.write_str("\n")?;
+            }
+            write!(f, "{d}")?;
+        }
+        Ok(())
+    }
+}
 
 pub struct PackageAvTarget {
     pub store: ManagedStore,
@@ -37,6 +97,14 @@ impl PackageAvTarget {
         product: &PackageProduct,
         entry: &str,
     ) -> Result<Self, String> {
+        Self::cold_with_entry_detailed(path, product, entry).map_err(|e| e.to_string())
+    }
+
+    pub fn cold_with_entry_detailed(
+        path: &Path,
+        product: &PackageProduct,
+        entry: &str,
+    ) -> Result<Self, PackageLinkError> {
         Self::link_entry(path, product, entry, false)
     }
 
@@ -47,6 +115,14 @@ impl PackageAvTarget {
         product: &PackageProduct,
         entry: &str,
     ) -> Result<Self, String> {
+        Self::cold_script_entry_detailed(path, product, entry).map_err(|e| e.to_string())
+    }
+
+    pub fn cold_script_entry_detailed(
+        path: &Path,
+        product: &PackageProduct,
+        entry: &str,
+    ) -> Result<Self, PackageLinkError> {
         Self::link_entry(path, product, entry, true)
     }
 
@@ -55,7 +131,7 @@ impl PackageAvTarget {
         product: &PackageProduct,
         entry: &str,
         entry_closure_only: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, PackageLinkError> {
         let bound = &product.bound;
         let init_names: Vec<String> = bound
             .module_init_order
@@ -86,9 +162,19 @@ impl PackageAvTarget {
                 &init_names,
             )
         }
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(|e| {
+            let (code, message) = match &e {
+                ace_lowering::AdapterError::Unsupported { code, message }
+                | ace_lowering::AdapterError::Invalid { code, message }
+                | ace_lowering::AdapterError::Resource { code, message } => {
+                    (code.clone(), humanize_type_names(message, bound))
+                }
+            };
+            PackageLinkError::single(code, message)
+        })?;
         if entry_closure_only {
-            crate::entry_closure::retain_closures(&mut mir, &[])?;
+            crate::entry_closure::retain_closures(&mut mir, &[])
+                .map_err(|e| PackageLinkError::single("ace.project/link", e))?;
         }
         let slot_names: std::collections::BTreeMap<String, Vec<Option<String>>> = mir
             .funcs
@@ -100,16 +186,27 @@ impl PackageAvTarget {
                 )
             })
             .collect();
-        let store = ManagedStore::open(path).map_err(|e| e.to_string())?;
+        let store = ManagedStore::open(path)
+            .map_err(|e| PackageLinkError::single("ace.project/store", e.to_string()))?;
         let mut codes = Vec::new();
+        let mut link_diags = Vec::new();
         // Admit host imports per portable unit as in the regular package
         // lane. Linked global ordinals and types are checked across units.
-        for unit in split_units(&mir)? {
-            let mint = package_span(bound, &unit.funcs[0].name)?;
-            let (_record, code) =
-                persist_unit_with_context(&store, &unit, mint, &bound.capabilities, 0, "")
-                    .map_err(|e| format!("unit {}: {e:?}", unit.funcs[0].name))?;
-            codes.push(code);
+        let units = split_units(&mir)
+            .map_err(|e| PackageLinkError::single("ace.project/split", e))?;
+        for unit in units {
+            let unit_name = unit.funcs[0].name.clone();
+            let mint = package_span(bound, &unit_name)
+                .map_err(|e| PackageLinkError::single("ace.project/span", e))?;
+            match persist_unit_detailed(&store, &unit, mint, &bound.capabilities, 0, "") {
+                Ok((_record, code)) => codes.push(code),
+                Err(err) => link_diags.push(package_link_diag(bound, &unit_name, err)),
+            }
+        }
+        if !link_diags.is_empty() {
+            return Err(PackageLinkError {
+                diagnostics: link_diags,
+            });
         }
         let lowered = codes.len() as u64;
         let span_maps = (0..codes.len())
@@ -122,7 +219,8 @@ impl PackageAvTarget {
             span_maps,
             &mir,
             &init_names,
-        )?;
+        )
+        .map_err(|e| PackageLinkError::single("ace.project/link", e))?;
         Ok(Self {
             store,
             current: Arc::new(current),
@@ -247,6 +345,138 @@ fn package_span(
         let _ = original;
     }
     Ok((0, 0))
+}
+
+fn humanize_type_names(
+    message: &str,
+    bound: &ace_core::source::packages::BoundPackages,
+) -> String {
+    let mut out = message.to_string();
+    let mut entries: Vec<(&String, &(String, String, String))> =
+        bound.type_origins.iter().collect();
+    entries.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    for (mangled, (pkg, module, orig)) in entries {
+        let display = format!("{pkg}::{module}::{orig}");
+        let rec_mangled = format!("t_rec_{mangled}");
+        if out.contains(&rec_mangled) {
+            out = out.replace(&rec_mangled, &display);
+        }
+        if out.contains(mangled.as_str()) {
+            out = out.replace(mangled.as_str(), &display);
+        }
+    }
+    out = out.replace(" of `m_src`", "");
+    out
+}
+
+fn locate_link_span(
+    bound: &ace_core::source::packages::BoundPackages,
+    unit_name: &str,
+    flat_span: Option<(usize, usize)>,
+) -> (String, Option<String>, Option<usize>, Option<(u64, u64)>) {
+    let bare = unit_name.strip_prefix("d_").unwrap_or(unit_name);
+    let origin = bound.origins.get(bare);
+    if let Some((start, end)) = flat_span.filter(|(s, e)| *s > 0 || *e > 0) {
+        let function = bound
+            .enclosing_function(ace_core::atom_text::Span { start, end })
+            .or_else(|| origin.map(|(_, _, n)| n.clone()));
+        if let Some(seg) = bound.segments.iter().rev().find(|s| start >= s.start) {
+            let local_start = start.saturating_sub(seg.start).min(seg.source.len());
+            let local_end = end.saturating_sub(seg.start).min(seg.source.len());
+            let line = seg.source[..local_start]
+                .bytes()
+                .filter(|&b| b == b'\n')
+                .count()
+                + 1;
+            let module = ace_core::source::packages::unit_key(&seg.package, &seg.module);
+            return (
+                module,
+                function,
+                Some(line),
+                Some((local_start as u64, local_end as u64)),
+            );
+        }
+    }
+    if let Some((pkg, module, orig)) = origin {
+        let key = ace_core::source::packages::unit_key(pkg, module);
+        if let Some(seg) = bound
+            .segments
+            .iter()
+            .find(|s| s.package == *pkg && s.module == *module)
+        {
+            if let Some(sp) = bound
+                .units
+                .get(&key)
+                .and_then(|u| u.declarations.get(orig))
+            {
+                let local_start = sp.start.min(seg.source.len());
+                let local_end = sp.end.min(seg.source.len());
+                let line = seg.source[..local_start]
+                    .bytes()
+                    .filter(|&b| b == b'\n')
+                    .count()
+                    + 1;
+                return (
+                    key,
+                    Some(orig.clone()),
+                    Some(line),
+                    Some((local_start as u64, local_end as u64)),
+                );
+            }
+        }
+        return (key, Some(orig.clone()), None, None);
+    }
+    (String::new(), Some(bare.to_string()), None, None)
+}
+
+fn package_link_diag(
+    bound: &ace_core::source::packages::BoundPackages,
+    unit_name: &str,
+    err: UnitPersistError,
+) -> PackageLinkDiagnostic {
+    match err {
+        UnitPersistError::Verify(mir_err) => {
+            let (code, raw_message, flat_span) = match mir_err {
+                ace_av_core::MirVerifyError::Invalid {
+                    code,
+                    message,
+                    span,
+                }
+                | ace_av_core::MirVerifyError::Unsupported {
+                    code,
+                    message,
+                    span,
+                } => (
+                    code,
+                    message,
+                    span.map(|s| (s.start as usize, s.end as usize)),
+                ),
+                ace_av_core::MirVerifyError::Resource { kind, message } => {
+                    (format!("mir.resource/{kind:?}"), message, None)
+                }
+            };
+            let (module, function, line, span) = locate_link_span(bound, unit_name, flat_span);
+            PackageLinkDiagnostic {
+                module,
+                function,
+                line,
+                span,
+                code,
+                message: humanize_type_names(&raw_message, bound),
+            }
+        }
+        UnitPersistError::Other(msg) => {
+            let (module, function, line, span) = locate_link_span(bound, unit_name, None);
+            PackageLinkDiagnostic {
+                module,
+                function,
+                line,
+                span,
+                code: "ace.project/link".to_string(),
+                message: humanize_type_names(&msg, bound),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
