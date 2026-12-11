@@ -129,6 +129,14 @@ next: review，经用户授权后启动。
 
 AC-04 由独立上下文 final_review 核定。冻结候选 AutoLang a6ec7b0947、AutoWeb 8254ff1、AutoDown 6cdc263。侧车覆盖和共享 target DLL 冲突均已修复并实测关闭，当前主线配对完成 V-01～05。规范审定为 AutoWeb 自有两份规范。固定语言组、落地与受检清理归 T-05。详见[独立复审](../reviews/1335-web-checked-rust-provider-review.md)。
 
+### 2026-12-11 · stage merge · PLAN-1335 r1 · outcome blocked
+
+在 AutoLang `f55e3bcefb7ddd696ad83e7590137e6252c94f39` 的独立工作树串行执行 `cargo t a2r-std auto-host-runtime auto-generation-core ace-source ace-a2x`。该提交仅因前置计划簿记变更移基，`git range-diff` 与文件树比对确认受审实现和依赖不变。五组准备通过，墙钟 906.336 秒，不含等待。执行器墙钟 164.030 秒，退出 1，原始 `gate_passed=false`。`a2r-std` 116、`auto-host-runtime` 143、`auto-generation-core` 45、`ace-a2x` 672 项执行通过。`ace-source` 1359 通过、3 失败、1 跳过，原有选择与断言保持。
+
+三项失败分别是 `plan116_bool_property::p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_wave4g::plan1216_w4g_age_package_helper_to_int_returns_i32` 和 `plan981_g2_hooks::p981_scenario_entry_accepts_hook_handlers`。[PLAN-1334 的干净 AutoLang 主线核验](archive/1334-ace-diagnostics-str-accum-list-view.md#复审记录)记录了同样三项失败。本次与 AutoUI PLAN-178 的 `ace-source` 原始标准输出逐项比对，归一化进程 ID 后一致。原始收据 `review/merge-gate/run/results.json` 的 SHA-256 为 `b1610945d0eee52abf6e3ec45136316e5d5be7203106abb7e5e2b17a7a8c5a4a`，比对记录 `review/ace-source-baseline-comparison.log` 的 SHA-256 为 `fb670e645e0443816ffe344b2d110b52ec01496d01f05043a8bec12ebea91087`，均保留在 Plan 本地材料目录。
+
+用户决定等基线修复后合入。PLAN-1327 的在途候选已有这三项的定向通过收据，待兼容修复落到 AutoLang 主线。恢复 T-05 时先核验主线修复及依赖，移基后复核受影响的实现和证据，再按用户要求串行运行完整五组。各组通过后合入、归档并按 guard 清理。当前 AutoLang 和 AutoWeb 的候选工作树、分支及本地证据仍在，AutoDown 未登记本 Plan 的独立工作树。
+
 ## 10. 待澄清事项
 
 无阻止 work 的决策。复审需按两个冻结提交核对 PLAN-890 依赖方向、DLL 随产物分发及差分基线。
