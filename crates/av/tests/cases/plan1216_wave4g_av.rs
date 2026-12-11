@@ -9,13 +9,17 @@ use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
 #[test]
 fn plan1216_w4g_age_package_helper_to_int_executes() {
-    let lib_src = r#"pub fn parse_opened(raw Str) int {
+    let lib_src = r#"type ParseState { seq int }
+
+pub fn parse_opened(raw Str) int {
     let x int = raw.to_int()
     var opened int = 0
     opened = raw.to_int()
     let empty_n int = "".to_int()
     let kept int = raw.to_int().unwrap_or(0)
-    if x == 42 && empty_n == 0 && kept == 42 {
+    let named = ParseState { seq: raw.to_int() }
+    let positional = ParseState(raw.to_int())
+    if x == 42 && empty_n == 0 && kept == 42 && named.seq == 42 && positional.seq == 42 {
         return opened
     }
     return -1
