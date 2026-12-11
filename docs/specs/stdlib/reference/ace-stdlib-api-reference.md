@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **175** 个模块文件、**2406** 个公开导出函数/原型。
+> 统计：共 **175** 个模块文件、**2410** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -3327,6 +3327,10 @@ int avc_file_seek(const uint8_t* data, uint64_t len, int32_t handle)
 int avc_file_flush(const uint8_t* data, uint64_t len, int32_t handle)
 int avc_file_close(const uint8_t* data, uint64_t len, int32_t handle)
 int avc_file_rename(const uint8_t* data, uint64_t len)
+int avc_file_rename2(const uint8_t* src_data, uint64_t src_len, const uint8_t* dst_data, uint64_t dst_len)
+int32_t avc_file_read_str(const uint8_t* data, uint64_t len, AceOwnedBuf* out)
+int avc_file_write_bytes(const uint8_t* path_data, uint64_t path_len, const ace_byte_t* bytes_data, uint64_t bytes_len)
+int32_t avc_file_read_bytes(const uint8_t* data, uint64_t len, AceOwnedBuf* out)
 ```
 
 ### `avc/fsx` (`stdlib/ace/avc/fsx.at`)
