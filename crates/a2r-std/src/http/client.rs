@@ -547,6 +547,27 @@ pub fn execute_blocking(req: HttpRequest) -> Result<HttpResponse, ClientError> {
     kernel().execute_blocking(req)
 }
 
+/// Execute a source-level synchronous facade inside a managed request handler.
+/// The low-level blocking API retains its stricter execution-context contract.
+#[doc(hidden)]
+pub fn execute_sync_facade(req: HttpRequest) -> Result<HttpResponse, ClientError> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| execute_blocking(req))
+        }
+        Ok(_) => {
+            // The HTTP kernel has its own workers. Wait for that kernel without
+            // entering a second runtime on this single-threaded caller.
+            let (reply, result) = std::sync::mpsc::sync_channel(1);
+            kernel_handle().spawn(async move {
+                let _ = reply.send(execute(req).await);
+            });
+            result.recv().unwrap_or(Err(ClientError::Cancelled))
+        }
+        Err(_) => execute_blocking(req),
+    }
+}
+
 // ============================================================================
 // headers 适配器（Auto JSON 形态 / 历史 Rust 行形态 → typed headers）
 // ============================================================================
