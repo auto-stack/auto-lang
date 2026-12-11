@@ -36,7 +36,7 @@
 use crate::lower::RustProgram;
 use crate::print::print_program;
 use crate::target::TargetProfile;
-use ace_a2x_core::{sha256::sha256_hex, SemanticView, Ty};
+use ace_a2x_core::{sha256::sha256_hex, A2xReject, SemanticView, Ty};
 
 pub const COLL_FILESET_SCHEMA: &str = "auto.a2x.rust.collections.fileset/1";
 pub const COLL_RECIPE: &str = "ac-a2r/hir-collections-emit-v1";
