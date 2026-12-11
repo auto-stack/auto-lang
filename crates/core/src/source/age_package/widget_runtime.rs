@@ -1325,8 +1325,27 @@ fn expand_store_call_markers(
                 fields,
             },
         }));
-        for local in arg_locals {
-            call_args.push(Arg::Pos(variable(&local)));
+        for (index, local) in arg_locals.into_iter().enumerate() {
+            let value = variable(&local);
+            let owns_text = param_tys
+                .get(index)
+                .is_some_and(|ty| ty.kind == TypeRef::Builtin(TypeWord::StrOwned));
+            // A transition owns its text payload and releases it on return or
+            // unwind. Pass an owned expression and keep the argument snapshot
+            // available for the caller's own cleanup.
+            let value = if owns_text {
+                Expr {
+                    span,
+                    kind: ExprKind::Method {
+                        recv: Box::new(value),
+                        name: ident("clone", span),
+                        args: Vec::new(),
+                    },
+                }
+            } else {
+                value
+            };
+            call_args.push(Arg::Pos(value));
         }
         let ret_ident = ident(format!("__age_sc_m_{call_id}"), span);
         out.push(Stmt::Let {

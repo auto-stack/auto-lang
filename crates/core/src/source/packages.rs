@@ -308,6 +308,14 @@ pub fn local_package_import_candidates(module: &str, path: &[String]) -> Vec<Str
     }
 }
 
+/// Parse a Web backend module, where API types may precede module imports.
+pub fn parse_web_package_source(
+    src: &str,
+    budget: FrontBudget,
+) -> Result<PackageSyntax, Vec<Diagnostic>> {
+    super::cst::parse_packages_front_auto_with_imports(src, budget, true)
+}
+
 fn require_packages_capabilities(capabilities: &[String]) -> Result<(), Vec<Diagnostic>> {
     let reason = if !capabilities.iter().any(|c| c == PACKAGES_CAPABILITY) {
         Some("package modules require explicit ac.source.modules.packages/v1")

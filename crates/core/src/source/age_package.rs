@@ -2342,8 +2342,6 @@ pub fn compile_age_package_widget_runtime_lazy(
                 }
             }
 
-            add_payload_inference_stub_keeps(&trees, &sources, &mut stub_keep_by_mod);
-
             let stubbed_inputs: Vec<PackageModuleInput> = inputs
                 .iter()
                 .map(|unit| {
@@ -2448,9 +2446,6 @@ pub fn compile_age_package_widget_runtime_lazy(
                 }
             }
 
-            let mut stub_keep_by_mod = keep_by_mod.clone();
-            add_payload_inference_stub_keeps(&trees, &sources, &mut stub_keep_by_mod);
-
             let has_widget_list_param = trees.iter().any(|(mod_key, tree)| {
                 let mod_src = sources.get(mod_key).copied().unwrap_or("");
                 tree.items.iter().any(|item| match item {
@@ -2468,7 +2463,7 @@ pub fn compile_age_package_widget_runtime_lazy(
                     let key = unit_key(&unit.package, &unit.id);
                     let new_src = match trees.get(&key) {
                         Some(tree) => {
-                            let keep_ref: BTreeSet<&str> = stub_keep_by_mod
+                            let keep_ref: BTreeSet<&str> = keep_by_mod
                                 .get(&key)
                                 .into_iter()
                                 .flat_map(|s| s.iter().map(String::as_str))
@@ -2620,80 +2615,6 @@ fn detect_eager_seed_messages(
         }
     }
     seeds
-}
-
-fn has_unannotated_handler_param(params_text: &str) -> bool {
-    let trimmed = params_text.trim();
-    let inner = trimmed
-        .strip_prefix('(')
-        .and_then(|s| s.strip_suffix(')'))
-        .unwrap_or(trimmed);
-    if inner.trim().is_empty() {
-        return false;
-    }
-    inner.split(',').any(|param| {
-        let p = param.trim();
-        !p.is_empty() && !p.contains(':') && p.split_whitespace().count() == 1
-    })
-}
-
-fn msg_block_declares_variant(msg_src: &str, name: &str) -> bool {
-    for line in msg_src.lines() {
-        let code = line.split("//").next().unwrap_or("");
-        let bytes = code.as_bytes();
-        let len = bytes.len();
-        let mut i = 0usize;
-        while i < len {
-            let b = bytes[i];
-            if b.is_ascii_alphabetic() || b == b'_' {
-                let start = i;
-                i += 1;
-                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-                    i += 1;
-                }
-                if &code[start..i] == name {
-                    return true;
-                }
-            } else {
-                i += 1;
-            }
-        }
-    }
-    false
-}
-
-/// Keep unannotated handler bodies whose message signature isn't explicitly declared
-/// in a `msg { ... }` block so CST-level payload backfill (`bind_store_delegation_payloads`,
-/// `legacy_assignment_payload`, `infer_store_handler_param_type`) preserves exact payload types
-/// without forcing those handlers into `eager_handlers` / HIR / MIR.
-fn add_payload_inference_stub_keeps(
-    trees: &std::collections::BTreeMap<String, ModuleItemTree>,
-    sources: &std::collections::BTreeMap<String, &str>,
-    stub_keep_by_mod: &mut std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
-) {
-    for (mod_key, tree) in trees {
-        let mod_src = sources.get(mod_key).copied().unwrap_or("");
-        for item in &tree.items {
-            let (msg_slice, handlers) = match item {
-                TopItemSkeleton::Component(comp) => (&comp.msg, &comp.handlers),
-                TopItemSkeleton::Store(store) => (&store.msg, &store.handlers),
-                _ => continue,
-            };
-            let msg_src = msg_slice.map(|m| m.span.slice(mod_src));
-            for h in handlers {
-                if !has_unannotated_handler_param(&h.params_text) {
-                    continue;
-                }
-                let declared = msg_src.is_some_and(|src| msg_block_declares_variant(src, &h.message));
-                if !declared {
-                    stub_keep_by_mod
-                        .entry(mod_key.clone())
-                        .or_default()
-                        .insert(h.message.clone());
-                }
-            }
-        }
-    }
 }
 
 fn compile_age_package_mode(

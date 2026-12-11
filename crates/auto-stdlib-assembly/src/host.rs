@@ -171,8 +171,22 @@ const ADAPTER_RULES: &[AdapterRule] = &[
         extension_params: &[],
         public_return: "str",
     },
-    // post_bearer 的 async producer 只在内嵌镜像（crates/auto-lang/src/
-    // a2r_std.rs）；standalone 无此面——契约限定 Embedded，不冒称 Both。
+    // The Web emitter uses the embedded sync or async producer for post_bearer.
+    AdapterRule {
+        shape: AdapterShape::StatusSideChannel,
+        module: "http",
+        symbol: "post_bearer",
+        runtime: RuntimeSpec::Embedded,
+        callee: "post_bearer_sync",
+        arity: 3,
+        awaited: false,
+        producer_async: false,
+        producer_return: ProducerReturn::StatusBodyTuple,
+        param_facades: &[],
+        public_params: &["str", "str", "str"],
+        extension_params: &[],
+        public_return: "str",
+    },
     AdapterRule {
         shape: AdapterShape::StatusSideChannel,
         module: "http",
@@ -369,6 +383,21 @@ const ADAPTER_RULES: &[AdapterRule] = &[
         public_params: &["HTTPStream"],
         extension_params: &[],
         public_return: "void",
+    },
+    AdapterRule {
+        shape: AdapterShape::BoolToIntIf,
+        module: "json",
+        symbol: "JsonValue.as_bool",
+        runtime: RuntimeSpec::Both,
+        callee: "as_bool",
+        arity: 1,
+        awaited: false,
+        producer_async: false,
+        producer_return: ProducerReturn::Scalar("bool"),
+        param_facades: &[],
+        public_params: &["JsonValue"],
+        extension_params: &[],
+        public_return: "int",
     },
     // —— json.has_key bool→int 适配壳（发射臂注释在案的既有语义适配：
     // 公共面 int，Rust producer bool；Value 面与 str-receiver 视图两条）。——

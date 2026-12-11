@@ -354,8 +354,16 @@ pub(crate) fn parse_packages_front_auto(
     src: &str,
     budget: FrontBudget,
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
+    parse_packages_front_auto_with_imports(src, budget, false)
+}
+
+pub(crate) fn parse_packages_front_auto_with_imports(
+    src: &str,
+    budget: FrontBudget,
+    allow_late_imports: bool,
+) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
     parse_packages_with(
-        PackagesFace::Auto,
+        PackagesFace::Auto { allow_late_imports },
         src,
         budget,
         &crate::source::age_component::ComponentScenario {
@@ -401,7 +409,7 @@ pub(crate) fn parse_packages_front_generated_world(
         src,
         vec![parsed.tree],
         Some(parsed.tokens),
-        PackagesFace::Auto,
+        PackagesFace::Auto { allow_late_imports: false },
         &crate::source::age_component::ComponentScenario {
             instances: 0,
             ops: Vec::new(),
@@ -621,7 +629,7 @@ pub(crate) fn parse_packages_front_aggregates_ct(
 pub(crate) enum PackagesFace {
     /// packages-modules（旧 `false`）。
     Modules,
-    Auto,
+    Auto { allow_late_imports: bool },
     /// packages-ct（PLAN-1043；旧 `true`）。
     Ct,
     /// packages-aggregates（PLAN-946；ct 专属规则在本面裁剪缺席→不可达）。
@@ -638,7 +646,7 @@ impl PackagesFace {
     fn grammar(&self) -> Result<&'static CachedGrammar, String> {
         match self {
             PackagesFace::Modules => packages_grammar(),
-            PackagesFace::Auto => auto_packages_grammar(),
+            PackagesFace::Auto { .. } => auto_packages_grammar(),
             PackagesFace::Ct => packages_ct_grammar(),
             PackagesFace::Aggregates => packages_aggregates_grammar(),
             PackagesFace::Age { .. } => packages_age_grammar(),
@@ -648,7 +656,7 @@ impl PackagesFace {
     fn ct_face(&self) -> bool {
         matches!(
             self,
-            PackagesFace::Ct | PackagesFace::AggregatesCt | PackagesFace::Auto
+            PackagesFace::Ct | PackagesFace::AggregatesCt | PackagesFace::Auto { .. }
         )
     }
     /// PLAN-972（T-02）：aggregates 域投影（集合族语句/`?T`/闭包类型形状按
@@ -723,7 +731,7 @@ fn parse_packages_with_stores_mode(
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
     let cached = face.grammar().map_err(infra_err)?;
     let (parsed_src, rewrites) = match face {
-        PackagesFace::Auto => crate::source::fstr::desugar_fstrings_auto(src).map_err(|err| {
+        PackagesFace::Auto { .. } => crate::source::fstr::desugar_fstrings_auto(src).map_err(|err| {
             vec![Diagnostic::new(
                 crate::atom_text::Stage::Text,
                 "source.fstr-syntax",
@@ -1084,7 +1092,7 @@ fn parse_package_tree(
     // 解析必须拿到**真实快照字节**才能识别限定拼写；其它包面无该表，走原
     // 无上下文入口（字节与诊断面不变）。
     let ctx_text = SnapshotTokenText { snap };
-    if matches!(face, PackagesFace::Age { .. } | PackagesFace::Auto) {
+    if matches!(face, PackagesFace::Age { .. } | PackagesFace::Auto { .. }) {
         parse_snapshot_with_ctx(
             &cached.program,
             &cached.scanner,
@@ -1367,7 +1375,8 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     use crate::source::packages::{PackageImport, PackageSyntax};
     let err = |code, message: String, span| vec![Diagnostic::new(Stage::Text, code, message, span)];
     let ct_face = face.ct_face();
-    let face_is_auto = face == PackagesFace::Auto;
+    let face_is_auto = matches!(face, PackagesFace::Auto { .. });
+    let requires_import_prefix = !matches!(face, PackagesFace::Auto { allow_late_imports: true });
     let cached = face
         .grammar()
         .map_err(|e| err("source.infra", e, Span { start: 0, end: 0 }))?;
@@ -1486,7 +1495,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
         // 表达式语句/`?T` 形状按 962 域投影）；plain/ct 面保持 TextRecord。
         // PLAN-972（T-02）：packages-aggregates-ct 同按 Aggregates 域投影
         //（其 #in 落位声明共享同一域）。
-        let proj_profile = if face == PackagesFace::Auto {
+        let proj_profile = if face_is_auto {
             SourceProfile::Auto
         } else if face.aggregates_proj() {
             SourceProfile::Aggregates
@@ -3050,7 +3059,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
             // PLAN-981（IF-981-ORIGINAL）：`use mod: a, b` → 每个符号一条
             // 与 `use mod.a` **同义**的绑定（同一命名空间、同一可见性规则）。
             if Some(kind) == age_use_sym {
-                if saw_decl {
+                if saw_decl && requires_import_prefix {
                     return Err(err(
                         "source.module-import-order",
                         "imports must precede declarations".into(),
@@ -3101,7 +3110,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
             // 落成 3 段路径 [module, name, sym]（与包面 `use pkg.mod: a, b` 同义）。
             // 此前包面**没有任何投影分支**（解析后零事实）。
             if Some(kind) == age_use_module {
-                if saw_decl {
+                if saw_decl && requires_import_prefix {
                     return Err(err(
                         "source.module-import-order",
                         "imports must precede declarations".into(),
@@ -3167,7 +3176,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                 });
             }
             if Some(kind) == auto_use_super_sym {
-                if saw_decl {
+                if saw_decl && requires_import_prefix {
                     return Err(err(
                         "source.module-import-order",
                         "imports must precede declarations".into(),
@@ -3230,7 +3239,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
             };
             if let Some(use_node) = use_node {
                 let span = node_span(tree, node);
-                if saw_decl {
+                if saw_decl && requires_import_prefix {
                     return Err(err(
                         "source.module-import-order",
                         "imports must precede declarations".into(),

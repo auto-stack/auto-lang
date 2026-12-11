@@ -162,7 +162,11 @@ pub fn transpile_handler_body_source_with_proofs(
             .collect(),
         rust_provider: None,
     };
-    let (lines, refs) = ace_a2x_rust::web_lib::emit_handler_body(body_source, &opts)?;
+    // A boolean API return uses the same contextual projection as a typed
+    // boolean return in a companion module.
+    let return_type = (endpoint.return_type == "bool").then_some("bool");
+    let (lines, refs) =
+        ace_a2x_rust::web_lib::emit_handler_body_with_return(body_source, &opts, return_type)?;
     let proofs = verify_web_stdlib_refs(&refs)?;
     Ok((lines, proofs))
 }
@@ -1047,6 +1051,122 @@ mod backend_diagnostic_tests {
     use super::transpile_back_module_to_rs_with_proofs;
 
     #[test]
+    fn web_legacy_text_uses_end_or_length_and_preserves_log_calls() {
+        let source = r#"
+    pub fn probe(text str, start int, other int) str {
+        let first = text.sub(start, other)
+        let second = text.substr(start, other)
+        print("storage", first)
+        if first.find(second) < 0 {
+            return first
+        }
+        return first + second.lower()
+    }
+    "#;
+        let (rust, _) = transpile_back_module_to_rs_with_proofs("text_probe", source, None).unwrap();
+        assert!(rust.contains("str_slice(&(text), start, other)"), "{rust}");
+        assert!(rust.contains("str_substr(&(text), start, other)"), "{rust}");
+        assert!(rust.contains("println!(\"{} {}\", \"storage\", first)"), "{rust}");
+        assert!(rust.contains("(second).to_lowercase()"), "{rust}");
+        assert!(rust.contains("a2r_std::str::str_find(&(first), &second)"), "{rust}");
+    }
+
+    #[test]
+    fn web_text_iteration_casts_each_unicode_scalar_to_int() {
+        let source = r#"
+pub fn first(text str) int {
+    for c in text {
+        return c as int
+    }
+    return 0
+}
+"#;
+        let (rust, _) = transpile_back_module_to_rs_with_proofs("char_probe", source, None).unwrap();
+        assert!(rust.contains("for c in (text).chars()"), "{rust}");
+        assert!(rust.contains("(c as u32 as i64)"), "{rust}");
+    }
+
+    #[test]
+    fn web_preserves_sqlite_handles_and_inline_json_and_http_types() {
+        let source = r#"
+fn check(db SqliteDb) int {
+    db.exec("SELECT 1")
+    return http.last_status()
+}
+
+pub fn probe(path str) int {
+    let value = json.parse(fs.read_text(path))
+    let db = sqlite.open(":memory:")
+    let status = check(db)
+    db.exec("SELECT 1")
+    return status
+}
+"#;
+        let (rust, proofs) = transpile_back_module_to_rs_with_proofs("host_types", source, None).unwrap();
+        assert!(rust.contains("json::parse(&(a2r_std::fs::read_text(path)))"), "{rust}");
+        assert!(rust.contains("(a2r_std::http::last_status() as i64)"), "{rust}");
+        assert!(rust.contains("check((db).clone())"), "{rust}");
+        assert!(proofs.iter().any(|proof| proof.module == "http" && proof.symbol == "last_status"));
+    }
+
+    #[test]
+    fn web_infers_omitted_effect_and_tail_types_and_prefers_named_imports() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("other.at"), "pub fn lookup(cursor str) int { return cursor.len() }").unwrap();
+        std::fs::write(dir.path().join("selected.at"), "pub fn lookup(cursor int) int { return cursor }").unwrap();
+        let source = r#"
+use other
+use selected: lookup
+
+fn optional_seed(enabled bool) {
+    if enabled == false { return }
+    print("seed")
+}
+
+pub fn effect_then_value(db SqliteDb) {
+    optional_seed(false)
+    db.exec("SELECT 1")
+}
+
+pub fn parse_and_lookup(cursor str) int {
+    return lookup(cursor.to_int())
+}
+"#;
+        let (rust, _) = transpile_back_module_to_rs_with_proofs("inferred", source, Some(dir.path().into())).unwrap();
+        assert!(rust.contains("fn optional_seed(enabled: bool)  {"), "{rust}");
+        assert!(rust.contains("fn effect_then_value(mut db: a2r_std::sqlite::SqliteDb)  -> i64"), "{rust}");
+        assert!(rust.contains("return lookup((cursor).trim().parse::<i64>().unwrap_or_default());"), "{rust}");
+    }
+
+    #[test]
+    fn bearer_post_uses_the_verified_producer_for_each_context() {
+        let body = r#"return http.post_bearer("http://localhost", "{}", "key")"#;
+        let source = format!("fn request() str {{ {body} }}");
+        let (sync_code, sync_proofs) =
+            transpile_back_module_to_rs_with_proofs("request", &source, None).unwrap();
+        assert!(sync_code.contains("a2r_std::http::post_bearer_sync("), "{sync_code}");
+        assert!(!sync_code.contains(".await"), "{sync_code}");
+        assert_eq!(sync_proofs.len(), 1);
+
+        let (async_lines, refs) = ace_a2x_rust::web_lib::emit_handler_body(
+            body,
+            &ace_a2x_rust::web_lib::WebLibOptions {
+                async_ctx: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let async_code = async_lines.join("\n");
+        assert!(async_code.contains("a2r_std::http::post_bearer("), "{async_code}");
+        assert!(async_code.contains(").await;"), "{async_code}");
+        assert_eq!(super::verify_web_stdlib_refs(&refs).unwrap().len(), 1);
+
+        let mut changed = refs;
+        changed[0].emitted = changed[0].emitted.replace("__response.0", "__response.1");
+        assert!(super::verify_web_stdlib_refs(&changed).is_err());
+    }
+
+    #[test]
     fn named_companion_imports_survive_api_transpile() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -1062,6 +1182,81 @@ mod backend_diagnostic_tests {
         .unwrap();
         assert!(code.contains("json_escape(text)"), "{code}");
         assert!(code.contains("crate::pathx"), "{code}");
+    }
+
+    #[test]
+    fn qualified_companion_calls_borrow_strings_using_the_owning_module_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("text.at"),
+            "pub fn render(value str, missing Option<str>) str { return value }",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("number.at"), "pub fn render(value int) int { return value }")
+            .unwrap();
+        let source = r#"
+use text
+use number
+fn render_pair(base str, missing Option<str>) str {
+    let owned str = base + "!"
+    let intermediate str = text.render(owned, missing)
+    let n int = number.render(7)
+    return text.render(intermediate + owned, missing)
+}
+"#;
+        let (code, _) = transpile_back_module_to_rs_with_proofs(
+            "driver", source, Some(dir.path().to_path_buf()),
+        ).unwrap();
+        assert!(code.contains("crate::text::render(&owned, missing.clone())"), "{code}");
+        assert!(code.contains("crate::number::render(7)"), "{code}");
+        assert!(code.contains("crate::text::render(&(format!"), "{code}");
+    }
+
+    #[test]
+    fn backend_record_constructor_accepts_a_trailing_comma() {
+        let source = r#"
+type Row {
+    title str
+    order int
+}
+pub fn make_row(title str) Row {
+    let owned str = title + "!"
+    return Row {
+        title: owned,
+        order: 7,
+    }
+}
+"#;
+        let (code, _) = transpile_back_module_to_rs_with_proofs("probe", source, None).unwrap();
+        assert!(code.contains("Row { title: owned.clone(), order: 7 }"), "{code}");
+    }
+
+    #[test]
+    fn web_module_uses_its_function_return_type_for_waits_and_preserves_tag_as_a_parameter() {
+        let source = r#"
+fn sync_request(tag str) str { return http.post_bearer(tag, "{}", "key") }
+fn async_request(tag str) ~str { return http.post_bearer(tag, "{}", "key") }
+"#;
+        let (code, proofs) = transpile_back_module_to_rs_with_proofs("probe", source, None).unwrap();
+        assert!(code.contains("fn sync_request(tag: &str)"), "{code}");
+        assert!(code.contains("async fn async_request(tag: &str)"), "{code}");
+        assert_eq!(code.matches(".await").count(), 1, "{code}");
+        assert_eq!(proofs.len(), 2);
+    }
+
+    #[test]
+    fn backend_source_accepts_static_imports_after_types_and_preserves_multiline_text() {
+        let source = r#"
+pub type Row { title str }
+use auto.env
+pub fn join() str {
+    return env.get("BODY") + "
+" + "end"
+}
+"#;
+        let (code, _) = transpile_back_module_to_rs_with_proofs("probe", source, None).unwrap();
+        assert!(code.contains("a2r_std::env::get(\"BODY\")"), "{code}");
+        assert!(code.contains("\"\\n\""), "{code}");
     }
 
     #[test]

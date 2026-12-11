@@ -1618,9 +1618,50 @@ pub fn scan_module_item_tree(module_id: &str, source: &str) -> Result<ModuleItem
     })
 }
 
+fn has_unannotated_handler_param(params_text: &str) -> bool {
+    let trimmed = params_text.trim();
+    let inner = trimmed
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .unwrap_or(trimmed);
+    if inner.trim().is_empty() {
+        return false;
+    }
+    inner.split(',').any(|param| {
+        let p = param.trim();
+        !p.is_empty() && !p.contains(':') && p.split_whitespace().count() == 1
+    })
+}
+
+fn msg_block_declares_variant(msg_src: &str, name: &str) -> bool {
+    for line in msg_src.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        let bytes = code.as_bytes();
+        let len = bytes.len();
+        let mut i = 0usize;
+        while i < len {
+            let b = bytes[i];
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let start = i;
+                i += 1;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                if &code[start..i] == name {
+                    return true;
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    false
+}
+
 /// Replace bodies of brace-delimited `on` handlers NOT in `keep_handlers` with empty
 /// newline-preserving `{ ... }` blocks so unexecuted handler bodies undergo ZERO lowering
 /// while keeping module line numbers and `model`/`msg`/`view`/`helpers` byte-for-byte intact.
+/// Handler bodies that supply an undeclared payload type remain available to the binder.
 pub fn stub_untouched_handlers(
     source: &str,
     tree: &ModuleItemTree,
@@ -1641,8 +1682,8 @@ pub fn stub_views_and_untouched_handlers(
     // (span, newlines, is_view)
     let mut replacements: Vec<(LocalSpan, usize, bool)> = Vec::new();
     for item in &tree.items {
-        let (owner, handlers): (&str, &[HandlerSkeleton]) = match item {
-            TopItemSkeleton::Store(s) => (&s.name, &s.handlers),
+        let (owner, handlers, msg) = match item {
+            TopItemSkeleton::Store(s) => (&s.name, &s.handlers, s.msg),
             TopItemSkeleton::Component(c) => {
                 if stub_views {
                     for v in c.view.iter().chain(c.named_views.iter().map(|(_, b)| b)) {
@@ -1655,16 +1696,22 @@ pub fn stub_views_and_untouched_handlers(
                         replacements.push((v.span, newlines, true));
                     }
                 }
-                (&c.name, &c.handlers)
+                (&c.name, &c.handlers, c.msg)
             }
             _ => continue,
         };
+        let msg_src = msg.map(|block| block.span.slice(source));
         for h in handlers {
             if !h.has_braces {
                 continue;
             }
             let qual = format!("{owner}.{}", h.message);
-            if keep_handlers.contains(h.message.as_str()) || keep_handlers.contains(qual.as_str()) {
+            let supplies_payload = has_unannotated_handler_param(&h.params_text)
+                && !msg_src.is_some_and(|src| msg_block_declares_variant(src, &h.message));
+            if keep_handlers.contains(h.message.as_str())
+                || keep_handlers.contains(qual.as_str())
+                || supplies_payload
+            {
                 continue;
             }
             let newlines = h
@@ -3802,6 +3849,66 @@ widget App {
         assert!(stubbed.contains(".n = 1"));
         assert!(!stubbed.contains("let x = 10"));
         assert!(!stubbed.contains(".n = 2"));
+    }
+
+    #[test]
+    fn handler_stubs_keep_assignment_that_infers_store_payload() {
+        use crate::source::cst::FrontBudget;
+        use crate::source::packages::{
+            project_age_package_unit_skeleton, PackageModuleInput, PACKAGES_CAPABILITY,
+        };
+
+        let src = r#"store NotesStore {
+    model {
+        var draft_body str = ""
+    }
+    msg { Reset, Declared(str) }
+    on {
+        .FpEditDraft(v) -> {
+            .draft_body = v
+        }
+        .Declared(value) -> {
+            .draft_body = value
+        }
+        .Typed(text str) -> {
+            .draft_body = text
+        }
+        .Reset -> {
+            .draft_body = ""
+        }
+    }
+}"#;
+        let tree = scan_module_item_tree("app::notes_store", src).unwrap();
+        let stubbed = stub_untouched_handlers(src, &tree, &BTreeSet::new());
+        assert!(stubbed.contains(".draft_body = v\n"));
+        assert!(!stubbed.contains(".draft_body = value"));
+        assert!(!stubbed.contains(".draft_body = text"));
+        assert!(!stubbed.contains(".draft_body = \"\""));
+
+        let units = vec![PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "notes_store".into(),
+            source: stubbed,
+            provider: None,
+        }];
+        let app = r#"use notes_store: NotesStore
+widget App {
+    view { text NotesStore.draft_body {} }
+}"#;
+        let checked = project_age_package_unit_skeleton(
+            app,
+            "app",
+            &units,
+            &[PACKAGES_CAPABILITY.to_string()],
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+        .expect("route discovery should bind the inferred store payload");
+        assert!(checked.age_components[0]
+            .0
+            .messages
+            .iter()
+            .any(|msg| msg.name == "St_FpEditDraft" && msg.payload.as_slice() == ["str"]));
     }
 
     #[test]
