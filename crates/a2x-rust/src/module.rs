@@ -381,7 +381,7 @@ fn assemble_event_program_module_inner(
             .init_def_id
             .strip_prefix("d_")
             .unwrap_or(&program.init_def_id);
-        crate::lower_coll::lower_collections_program(&view, entry)?
+        crate::lower_coll::lower_event_collections_program(&view, entry)?
     } else {
         lower_functions(&view)?
     };
