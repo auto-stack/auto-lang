@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1335
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: 生成 HTTP 服务装配受检 Rust provider
 author: [Codex]
 created_at: 2026-12-11
@@ -37,7 +38,7 @@ AutoLang 从带注解源码导出已准入签名、ABI 调用桥与产物计划�
 ## 4. 需求分析与背景调查
 
 - 用户 2026-12-11 明确授权独立立项、AutoWeb/AutoLang 实施与 work 验收，授权止于 work。独立复审、合入、归档、清理和远端发布留待后续授权。
-- [Design50](../design/50-autoweb-service-framework-and-repo-boundaries.md) 及 [PLAN-890](archive/890-auto-web-independent-repository-delivery.md) 定义依赖、真实消费和分发边界。Reader-012 的失败/对照是前置需求证据。PDF 产品提取器由 Reader 后续单独消费。
+- [Design50](../../design/50-autoweb-service-framework-and-repo-boundaries.md) 及 [PLAN-890](890-auto-web-independent-repository-delivery.md) 定义依赖、真实消费和分发边界。Reader-012 的失败/对照是前置需求证据。PDF 产品提取器由 Reader 后续单独消费。
 - 复现基线 AutoWeb 2db8094893d6cba4cddd8be0d08c0d68bfed9e9a，已经含作用域修复。AutoLang ffd00fa936 配套发射。AutoDown 6cdc26304a4c5273a33fe8ab7b13cd5729fd8207 作为固定兄弟依赖。实施采用上述配对基线以重放原始失败。
 - 案例报告中的未定义函数出自发射器。普通 A2R worker 的包分支未带已准入 provider；PLAN-1247 提供显式包绑定入口。读取 ABI/构建能力，不以拉起 worker 或改 Reader 源绕过 Web 发射。
 
@@ -123,19 +124,46 @@ next: review，经用户授权后启动。
 
 ### 2026-12-11 · stage review · PLAN-1335 r1 · outcome needs_fix
 
-用户授权复审、合入与清理。独立复审在冻结双仓上核出侧车桥接覆盖和共享 target 的 DLL 同名冲突，重开 T-02/T-03 的受影响门。无关 Reader 历史及在途 PLAN-1329 的前置需在主线候选隔离。详见[独立复审](../reviews/1335-web-checked-rust-provider-review.md)。
+用户授权复审、合入与清理。独立复审在冻结双仓上核出侧车桥接覆盖和共享 target 的 DLL 同名冲突，重开 T-02/T-03 的受影响门。无关 Reader 历史及在途 PLAN-1329 的前置需在主线候选隔离。详见[独立复审](../../reviews/1335-web-checked-rust-provider-review.md)。
 
 ### 2026-12-11 · stage review · PLAN-1335 r1 · outcome pass
 
-AC-04 由独立上下文 final_review 核定。冻结候选 AutoLang a6ec7b0947、AutoWeb 8254ff1、AutoDown 6cdc263。侧车覆盖和共享 target DLL 冲突均已修复并实测关闭，当前主线配对完成 V-01～05。规范审定为 AutoWeb 自有两份规范。固定语言组、落地与受检清理归 T-05。详见[独立复审](../reviews/1335-web-checked-rust-provider-review.md)。
+AC-04 由独立上下文 final_review 核定。冻结候选 AutoLang a6ec7b0947、AutoWeb 8254ff1、AutoDown 6cdc263。侧车覆盖和共享 target DLL 冲突均已修复并实测关闭，当前主线配对完成 V-01～05。规范审定为 AutoWeb 自有两份规范。固定语言组、落地与受检清理归 T-05。详见[独立复审](../../reviews/1335-web-checked-rust-provider-review.md)。
 
 ### 2026-12-11 · stage merge · PLAN-1335 r1 · outcome blocked
 
 在 AutoLang `f55e3bcefb7ddd696ad83e7590137e6252c94f39` 的独立工作树串行执行 `cargo t a2r-std auto-host-runtime auto-generation-core ace-source ace-a2x`。该提交仅因前置计划簿记变更移基，`git range-diff` 与文件树比对确认受审实现和依赖不变。五组准备通过，墙钟 906.336 秒，不含等待。执行器墙钟 164.030 秒，退出 1，原始 `gate_passed=false`。`a2r-std` 116、`auto-host-runtime` 143、`auto-generation-core` 45、`ace-a2x` 672 项执行通过。`ace-source` 1359 通过、3 失败、1 跳过，原有选择与断言保持。
 
-三项失败分别是 `plan116_bool_property::p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_wave4g::plan1216_w4g_age_package_helper_to_int_returns_i32` 和 `plan981_g2_hooks::p981_scenario_entry_accepts_hook_handlers`。[PLAN-1334 的干净 AutoLang 主线核验](archive/1334-ace-diagnostics-str-accum-list-view.md#复审记录)记录了同样三项失败。本次与 AutoUI PLAN-178 的 `ace-source` 原始标准输出逐项比对，归一化进程 ID 后一致。原始收据 `review/merge-gate/run/results.json` 的 SHA-256 为 `b1610945d0eee52abf6e3ec45136316e5d5be7203106abb7e5e2b17a7a8c5a4a`，比对记录 `review/ace-source-baseline-comparison.log` 的 SHA-256 为 `fb670e645e0443816ffe344b2d110b52ec01496d01f05043a8bec12ebea91087`，均保留在 Plan 本地材料目录。
+三项失败分别是 `plan116_bool_property::p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_wave4g::plan1216_w4g_age_package_helper_to_int_returns_i32` 和 `plan981_g2_hooks::p981_scenario_entry_accepts_hook_handlers`。[PLAN-1334 的干净 AutoLang 主线核验](1334-ace-diagnostics-str-accum-list-view.md#复审记录)记录了同样三项失败。本次与 AutoUI PLAN-178 的 `ace-source` 原始标准输出逐项比对，归一化进程 ID 后一致。原始收据 `review/merge-gate/run/results.json` 的 SHA-256 为 `b1610945d0eee52abf6e3ec45136316e5d5be7203106abb7e5e2b17a7a8c5a4a`，比对记录 `review/ace-source-baseline-comparison.log` 的 SHA-256 为 `fb670e645e0443816ffe344b2d110b52ec01496d01f05043a8bec12ebea91087`，均保留在 Plan 本地材料目录。
 
 用户决定等基线修复后合入。PLAN-1327 移基候选 `2a79b6a209` 的 `ace-source` 全组执行通过，三项原失败均为 `ok`。其 `ace-av` 达到 1800 秒组时限，64 项尚无终态，修复仍未进入 AutoLang 主线。恢复 T-05 时先核验主线修复及依赖，移基后复核受影响的实现和证据，再按用户要求串行运行完整五组。各组通过后合入、归档并按 guard 清理。当前 AutoLang 和 AutoWeb 的候选工作树、分支及本地证据仍在，AutoDown 未登记本 Plan 的独立工作树。
+
+### 2026-12-11 · stage merge · PLAN-1335 r1 · checkpoint landed / canonical_verified / archived
+
+AutoLang `4070c900402bab7526589228bd66272391b0b3a9`，基线 `13e282c444b203b04c369cf4c466699c9f2a2202` 包含 PLAN-1327 `8a567333edf4a78fe991cef8f2fbb8ea1223af16`。AutoWeb `8254ff17f5a230e19c90bb73290899f18ad277d7`，含作用域修复 `2db8094`。两仓本地 `master` 均快进。AutoLang 三个已审补丁经 `git range-diff` 确认为等价，移基树与双亲合并预演树一致。AutoDown 固定 `6cdc26304a4c5273a33fe8ab7b13cd5729fd8207`，本计划源码改动落在 AutoWeb、AutoLang。
+
+| 固定组 | 执行通过 | 保留排除 | 测试进程墙钟（秒） |
+| --- | ---: | ---: | ---: |
+| `a2r-std` | 116 | 0 | 9.978 |
+| `auto-host-runtime` | 143 | 0 | 4.066 |
+| `auto-generation-core` | 45 | 0 | 1.037 |
+| `ace-source` | 1362 | 1 | 15.029 |
+| `ace-a2x` | 674 | 14 | 108.838 |
+
+Windows x64 MSVC。`cargo t a2r-std auto-host-runtime auto-generation-core ace-source ace-a2x --prepare-only --debug-tools` 准备 542.122 秒，串行 `--run-prepared` 执行 152.326 秒，均退出 0。准备和执行前等待分别为 0.183 和 91.228 秒。执行收据 SHA-256 `34f5b8085ee793c4f9e6e9494974f2d828c822e36d03b0a3654084b1029a661e`，源码状态 `a077403066cd69e453e6d6c35f12d02d8750c20570bad240f7a0bba9912079f6`，固定组配置 `13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564`。三项历史 AGE 失败在 `ace-source` 中均实际通过。
+
+AutoWeb 实际构建 0.883 秒，适配器链接 2.768 秒。Web 测试准备 7.599 秒，受检 provider 4 项、作用域对照 1 项、类型对照 2 项均通过。原样服务生成 1.621 秒、Cargo 构建 40.377 秒、冷启请求 0.690 秒，返回 HTTP 200 / JSON 4。只改 provider 函数体后，旧收据失效，重建后 HTTP 200 / JSON 41。缺源、身份和签名错配具名拒绝，纯 Auto 对照仍返回 200 / 4。导出包从空 target 以 `cargo build --offline --locked` 构建 177.966 秒、冷启请求 0.709 秒，返回 200 / 4。HTTP 收据 SHA-256 `1ec4a92ad73480be2c78820212b32525a0f4a63c09b9d83bff443f38b078975f`，导出清单 `6592a00060cdefbcc8a21a6957097538c5884f065c37c8fdf39a3c603988bc47`，适配器 `d619be60854ad4df8344fa101ced589d4a5010d27d372a7d440ea225e6044148`。首次手工链接探针缺少 Cargo 提供的 Windows 原生库搜索路径，退出 1。探针按 Cargo 构建回报补齐路径后重跑，双仓产品源码保持冻结。
+
+原样夹具取自 Reader-012，重放顺序为生成、Cargo 构建、服务直启和 `GET /api/probe?text=book`。导出调用 `export_rust_service`，移动后用 `verify_delivery_bundle` 回读。纯 Auto 对照复用同端点。原样输入 SHA-256 如下。
+
+- `pac.at` `3ba72bfd4305f6488f20f3c3bdcce81bffe006f29e2aebac32a6abfcf975b239`
+- `src/back/api.at` `58d411b357c7d9acf48702750088d560100ce70ad2e3b124d41b27686f9d21b4`
+- `src/back/authority.at` `eb5e2c235ad20b8db602918986c839c749dce0a494088d61c5d10bb7fbfc9314`
+- `f0_text.rs` `e21cee0317080a401bfd97031add2791be13975e8dfc6f2ae7569979f365ce2a`
+
+正式规范以 AutoWeb 所有的 HTTP 合同与生成服务分发文档为准，两份规范的提交字节和哈希已回读。[交付报告](../../reports/1335-web-checked-rust-provider-delivery.md)
+
+下一步为受检清理。未关闭的本计划问题为零。
 
 ## 10. 待澄清事项
 
