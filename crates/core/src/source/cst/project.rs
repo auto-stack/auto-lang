@@ -1531,7 +1531,8 @@ fn walk_fn_item_ex(
             }
             {
                 let (sp, g, text) = at(i);
-                if g != k.tok_ident && !(g == k.tok_r_tag && cx.profile.is_auto_language()) {
+                let contextual_tag = g == k.tok_r_tag && (cx.age_face || cx.profile.is_auto_language());
+                if g != k.tok_ident && !contextual_tag {
                     if g == k.tok_r_move || g == k.tok_r_to || is_kw_leaf(g, &k) || text == "fn" {
                         return (
                             i,
