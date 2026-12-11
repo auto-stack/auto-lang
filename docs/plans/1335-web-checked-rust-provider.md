@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1335
-status: execution_done
+status: executing
 feature_name: 生成 HTTP 服务装配受检 Rust provider
 author: [Codex]
 created_at: 2026-12-11
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-web, auto-a2r, auto-abi]
 depends_on: [PLAN-890, PLAN-1247]
-current_step: 3
+current_step: 1
 total_steps: 5
 ---
 
@@ -77,8 +77,8 @@ AutoLang 从带注解源码导出已准入签名、ABI 调用桥与产物计划�
 工作树组 C:/Users/zhaop/.codex/worktrees/lang-1335，兄弟 auto-web、auto-lang、auto-down。修改仓使用 codex/plan-1335-dev，auto-down 固定 detached。材料 D:/autostack/plan-artifacts/plan-1335。
 
 - [x] T-01（work）配对基线及工作树，确认正式 Web 入口和可复用语言发射接缝。
-- [x] T-02（work）实现受检符号、ABI 发射、生成成员链接和分发，覆盖 AC-01/02/03。
-- [x] T-03（work）执行 V-01～05，提交两仓 work 产出和 Markdown 核验摘要，暂停。
+- [ ] T-02（work）实现受检符号、ABI 发射、生成成员链接和分发，覆盖 AC-01/02/03。
+- [ ] T-03（work）执行 V-01～05，提交两仓 work 产出和 Markdown 核验摘要，暂停。
 - [ ] T-04（review）独立复审，覆盖 AC-04。
 - [ ] T-05（merge）最终门、归档及清理，覆盖 AC-05。
 
@@ -120,6 +120,10 @@ AutoLang 复用 Rust 注解导入、通用准入、shim 与 A2R ABI wrapper，�
 定向测试准备使用 cargo test --offline -j 2 -p <package> --no-run 及上述实际 target，随后直接运行收据所指的测试二进制和过滤项。发现和测试内清理未独立计时，计入测试进程墙钟。两项新增用例均低于 10 秒。语言用例 emits_dynamic_json_try_catch_and_list_reuse_clone 在原始基线和候选均于同一断言失败，打印的 Rust 逐字节相同（规范化换行 SHA-256 0a4456debf94fe3618ef33ff3f4883a143595df06d4c32c3e8fdc0c01a6cbeec）。归为基线既有 JSON 发射失败，保留原用例和断言。基线复跑后已恢复 6266ca73d5 分支且工作树干净。
 
 next: review，经用户授权后启动。
+
+### 2026-12-11 · stage review · PLAN-1335 r1 · outcome needs_fix
+
+用户授权复审、合入与清理。独立复审在冻结双仓上核出侧车桥接覆盖和共享 target 的 DLL 同名冲突，重开 T-02/T-03 的受影响门。无关 Reader 历史及在途 PLAN-1329 的前置需在主线候选隔离。详见[独立复审](../reviews/1335-web-checked-rust-provider-review.md)。
 
 ## 10. 待澄清事项
 
