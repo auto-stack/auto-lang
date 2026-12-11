@@ -12,7 +12,7 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-web, auto-a2r, auto-abi]
 depends_on: [PLAN-890, PLAN-1247]
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 
@@ -70,8 +70,8 @@ AutoLang 从带注解源码导出已准入签名、ABI 调用桥与产物计划�
 - AC-01（work） 原样 V-01 实际生成、链接与冷启动成功，真实 HTTP 有独立 oracle。
 - AC-02（work） V-03 的缺失与不匹配提前具名拒绝；V-05 纯 Auto 和受影响消费继续通过。
 - AC-03（work） V-02 编辑失效和 V-04 重定位冷启动通过。
-- AC-04（review） 独立复核冻结双仓源码、发布输入、工作阶段证据和规范增量。待用户授权。
-- AC-05（merge） 冻结合入组合、归档和受检清理。待用户授权。
+- AC-04（review） 独立复核冻结双仓源码、发布输入、工作阶段证据和规范增量。已通过。
+- AC-05（merge） 冻结合入组合、归档和受检清理。已完成。
 
 ## 8. 执行步骤
 
@@ -81,7 +81,7 @@ AutoLang 从带注解源码导出已准入签名、ABI 调用桥与产物计划�
 - [x] T-02（work）实现受检符号、ABI 发射、生成成员链接和分发，覆盖 AC-01/02/03。
 - [x] T-03（work）执行 V-01～05，提交两仓 work 产出和 Markdown 核验摘要，暂停。
 - [x] T-04（review）独立复审，覆盖 AC-04。
-- [ ] T-05（merge）最终门、归档及清理，覆盖 AC-05。
+- [x] T-05（merge）最终门、归档及清理，覆盖 AC-05。
 
 ## 9. 复审记录
 
@@ -163,8 +163,12 @@ AutoWeb 实际构建 0.883 秒，适配器链接 2.768 秒。Web 测试准备 7.
 
 正式规范以 AutoWeb 所有的 HTTP 合同与生成服务分发文档为准，两份规范的提交字节和哈希已回读。[交付报告](../../reports/1335-web-checked-rust-provider-delivery.md)
 
-下一步为受检清理。未关闭的本计划问题为零。
+### 2026-12-11 · stage merge · PLAN-1335 r1 · checkpoint cleaned
+
+Windows PowerShell 逐树运行 `wt-guard.ps1`，AutoWeb、AutoLang 均返回 clean，再移除两工作树及其 `codex/plan-1335-dev` 分支。AutoDown 的本计划独立工作树已不存在，Git 无登记。三项聊天工作树附件已解除。冻结期临时引用 `refs/plan-1335/frozen-work` 和空工作树组 `C:/Users/zhaop/.codex/worktrees/lang-1335` 已移除。
+
+材料 `D:/autostack/plan-artifacts/plan-1335` 经 guard 扫描后已删除 101,552 个文件，共 30,593,885,306 字节。两盘的专有构建输出分别随工作树组与材料目录清理。保留登记已更新为 `deleted-at-merge`。迁移包的 exe 与 DLL SHA-256 分别为 `fc28b48f9f728f4ea6e1f69e2118c3c6a4253bedf38d0b0c80d16b779c740e1d` 和 `0970cc70aec3cef2d30ac4f25be6d5f148156907c19f497b50f2f686d8a5ab0f`。无专有材料持有项。
 
 ## 10. 待澄清事项
 
-无阻止 work 的决策。复审需按两个冻结提交核对 PLAN-890 依赖方向、DLL 随产物分发及差分基线。
+无待澄清事项。

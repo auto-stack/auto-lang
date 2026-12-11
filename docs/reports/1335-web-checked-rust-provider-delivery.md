@@ -20,3 +20,5 @@ AutoWeb 实际构建 0.883 秒，适配器链接 2.768 秒。Web 测试准备 7.
 - [generated-service-member-delivery.md](../../../auto-web/docs/specs/generated-service-member-delivery.md) `b711480a8390c6ab83a9909f17a0820642da35d74f35f4049f797fb661aefa6b`
 
 [归档计划](../plans/archive/1335-web-checked-rust-provider.md) · [独立复审](../reviews/1335-web-checked-rust-provider-review.md)
+
+已核验并清理本计划的工作树、分支和专有材料，明细见归档计划的 cleaned 记录。
