@@ -6,7 +6,7 @@ author: [codex]
 created_at: 2026-12-11
 updated_at: 2026-12-11
 plan_revision: 1
-current_step: 1
+current_step: 2
 total_steps: 4
 supersedes_spec_components: []
 new_spec_components: []
@@ -56,7 +56,7 @@ SD-01 同步 Bearer facade 在受检 Rust 后端的异步宿主中仍按既有�
 ## 8. 执行步骤
 
 - [x] T-01 复现并定位同步 Bearer 调用边界。
-- [ ] T-02 修正 facade 并验证同步及两类异步宿主。
+- [x] T-02 修正 facade 并验证同步及两类异步宿主。
 - [ ] T-03 跑 Windows/Linux 受检最小复现，记录上游提交。
 - [ ] T-04 独立复审并交回 PLAN-185 与 OS-062。
 
@@ -65,6 +65,8 @@ SD-01 同步 Bearer facade 在受检 Rust 后端的异步宿主中仍按既有�
 - `stage: new` · `PLAN-1332 r1` · `outcome: pass` · `next: work`。实际 A2R 产物的同步调用触发 Tokio 嵌套保护，现有受检标准库修复授权涵盖此阻断。
 
 - Linux 原生复现确认生成体调用 `auto_host_runtime::a2r_std::http` 的嵌入 facade。直接 facade 的修复尚未覆盖该消费者，因此两处接到同一执行边界。
+
+- Linux 最终候选 `5a793455e7` 在直接 facade 测试通过多线程和单线程 Tokio、真实请求、传输失败及调用线程状态回读（5.05 秒）。既有同步调用测试与通用阻塞内核的故意 panic 对照均通过。Linux 受检合并后端最小复现实际收到 202，并同时通过 JSON、SQLite、时间、上传、文件及非法装配负例。
 
 ## 10. 待澄清事项
 
