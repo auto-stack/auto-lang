@@ -137,6 +137,23 @@ test-group = "fixed-http"
 filter = "test(http_listen_1195) or test(runtime_services_1195) or test(tls_sse_1195)"
 threads-required = "num-test-threads"
 
+# PLAN-1327 Phase 4: the original wall limits cover real AV execution or
+# AV+AC compilation. Reserve the pool so sibling tests cannot add load
+# during those measurements. Keep the existing samples and limits.
+[[profile.default.overrides]]
+filter = """
+binary_id(=ace-av::conformance) & (
+  test(=collections_iter_1238::collections_iter_1238_v01_collections_ext_av_ac)
+  | test(=crypto_1229::crypto_1229_v01a_hmac_hkdf_av)
+  | test(=crypto_x509_1245::crypto_x509_1245_v02b_ecc_x25519)
+  | test(=crypto_x509_1245::crypto_x509_1245_v03a_ecc_ed25519_keygen_sign)
+  | test(=crypto_x509_1245::crypto_x509_1245_v03b_ecc_ed25519_verify)
+  | test(=crypto_x509_1245::crypto_x509_1245_v04b_x509_ed25519_verify)
+  | test(=digest_1186::digest_1186_v01_sha256_core_and_incremental_av)
+)
+"""
+threads-required = "num-test-threads"
+
 # These four functional counter-controls assert the original short wall/IPC
 # deadlines. Reserve this invocation's pool; keep every assertion and budget.
 [[profile.default.overrides]]
