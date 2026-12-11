@@ -223,6 +223,41 @@ pub struct Receipt {
 }
 
 impl Receipt {
+    /// Bind the cold Wave 2 projection to the same checked evaluator order
+    /// used by the native producer. Parsing alone checks only the shape.
+    pub fn verify_wave2_reads(
+        &self,
+        program: &ace_core::source::age_package::PackageEventChecked,
+    ) -> Result<(), MnError> {
+        if self.scene_reads.len() != program.scene_values.len() {
+            return Err(mismatch("Wave 2 scene read table length differs"));
+        }
+        for (index, (read, checked)) in self.scene_reads.iter().zip(&program.scene_values).enumerate() {
+            if read.row != checked.row
+                || read.attr != checked.attr
+                || read.axis != checked.axis
+                || read.kind != crate::acmod::scene_read_kind(checked.ty)
+                || read.symbol != crate::acmod_state::scene_read_symbol(index)
+            {
+                return Err(mismatch(format!("invalid Wave 2 scene read {index}")));
+            }
+        }
+        if self.batch_reads.len() != program.batch_values.len() {
+            return Err(mismatch("Wave 2 batch read table length differs"));
+        }
+        for (index, (read, checked)) in self.batch_reads.iter().zip(&program.batch_values).enumerate() {
+            if read.ordinal as usize != index
+                || read.row != checked.row
+                || read.attr != checked.attr
+                || read.width != checked.width
+                || read.symbol != crate::acmod_state::batch_read_symbol(index)
+            {
+                return Err(mismatch(format!("invalid Wave 2 batch read {index}")));
+            }
+        }
+        Ok(())
+    }
+
     /// Every symbol the module must export: the entries and the cells.
     pub fn symbols(&self) -> &BTreeSet<String> {
         &self.symbols

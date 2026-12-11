@@ -1631,7 +1631,7 @@ fn receipt_json_root(
     out
 }
 
-fn scene_read_kind(ty: ace_core::source::ast::TypeWord) -> crate::acmod_load::SceneReadKind {
+pub(crate) fn scene_read_kind(ty: ace_core::source::ast::TypeWord) -> crate::acmod_load::SceneReadKind {
     use crate::acmod_load::SceneReadKind;
     use ace_core::source::ast::TypeWord;
     match ty {
