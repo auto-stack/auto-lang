@@ -140,6 +140,28 @@ fn plan724_native_auth_headers_wire_and_typed_response() {
     join_bounded(done);
 }
 
+#[test]
+fn plan1332_bearer_sync_keeps_status_inside_tokio_handlers() {
+    let (port, done) = spawn_stub();
+    let url = format!("http://127.0.0.1:{port}/echo");
+    let current = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let multi = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+
+    for runtime in [current, multi] {
+        runtime.block_on(async {
+            let (status, body) = http::post_bearer_sync(&url, "payload", "plan1332-fixture");
+            assert_eq!(status, 200);
+            assert_eq!(body, "echo:authorization: Bearer plan1332-fixture|payload");
+            assert_eq!(http::last_status(), 200);
+            let (status, error) = http::post_bearer_sync("invalid url", "payload", "plan1332-fixture");
+            assert_eq!(status, 0);
+            assert!(!error.is_empty());
+            assert_eq!(http::last_status(), 0);
+        });
+    }
+    join_bounded(done);
+}
+
 /// error 分层：非 2xx 是结果值不是传输错误；死端口是终结性 Transport。
 #[test]
 fn plan724_native_error_layering() {

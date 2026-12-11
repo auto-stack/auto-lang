@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1332
-status: drafting
+status: executing
 feature_name: 受检 Rust 后端的同步 Bearer HTTP
 author: [codex]
 created_at: 2026-12-11
 updated_at: 2026-12-11
 plan_revision: 1
-current_step: 0
+current_step: 1
 total_steps: 4
 supersedes_spec_components: []
 new_spec_components: []
