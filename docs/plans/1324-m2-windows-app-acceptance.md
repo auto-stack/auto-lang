@@ -309,6 +309,8 @@ T-04 原套件串行对照保留 A21 音乐播放器 3 项红与 A24 系统监�
 
 上游 096 的 T-02 已完成工作验收。`auto-os-config@1afc719` 的 AV / A2R × merged / split 四格均通过选模块、编辑、确认保存和备份。与 AutoUI Compose `8bb68fab` 配对的本地 `.at` 和原生 DLL + 受检回退均实际启动，混合 split 在 UI 看到非空分组，API 准确计数 12 并通过 7 项会话终端端点。见 `D:/autostack/plan-artifacts/plan-096/settings-hybrid-checked-split/receipt.json`。1324 当前仍需 096 的产品源码与装包，及 1327 的正式固定回归候选，之后从同一安装入口进行 T-02/T-04 签收。
 
+2026-12-11 · PLAN-1327 r3 的正式交付已从两仓默认分支和归档核验。AutoLang 实现 `8a567333ed`、归档 `c3fb6429f8`，AutoUI `c00f6a61`。固定范围复验与 28 个应用首帧审计遵照 1327 的签收范围，继续作为本计划逐格业务和装包复验的输入。AutoOS PLAN-096 已发布源码组合 `61f24aa3476745c502f498bfd8a43c9448aded0c`，28 个注册仓健康闸门和新 gitlink 上的 V-NEG/B-A01 5/5 已核验。Windows 安装入口揭出的受检 Rust 服务 SDK profile 与 Web 源发现缺口，以及桌面候选印章的随包收录，均在 096 的组合候选修复并复验。本计划仍沿用 T-01 的 31 产品、13 消费者分母，T-02/T-04 的盖章安装候选和业务收据由同一生产者组合统一签收。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
