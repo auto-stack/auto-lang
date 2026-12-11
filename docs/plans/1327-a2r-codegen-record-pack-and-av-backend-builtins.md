@@ -5,7 +5,7 @@ feature_name: a2r-codegen-record-pack-and-av-backend-builtins
 author: []
 created_at: 2026-12-10
 updated_at: 2026-12-11
-plan_revision: 2
+plan_revision: 3
 depends_on:
   - archive/1321-ace-a2r-widget-http
   - archive/1322-a2r-dynamic-list-recovery
@@ -16,9 +16,9 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
-affects: [a2x-rust, ace-core, ace-av-core]
+affects: [a2x-rust, ace-core, ace-av-core, ace-av, ace-native, ace-stdlib]
 current_step: 3
-total_steps: 5
+total_steps: 10
 ---
 
 # [PLAN-1327] a2r-codegen-record-pack-and-av-backend-builtins
@@ -26,6 +26,8 @@ total_steps: 5
 ## 0. 变更摘要
 
 2026-12-10 r1。以当前 `auto-lang` 主干基线（本地已完成 `0dd7f876` `auto.http.*` 准入与降阶、`3672c3a4` `Dyn -> List`/数值恢复、`2e94fabd` `A2xDyn`/`A2xList` 所有权借用 + `a2x_str_display_dyn` + 裸 `[]` 模型字段推断扩展，28 应用 A2R 通过率已由 4/28 推至 5/28）为起点，集中收口三批共用编译器与后端原语能力：① A2R 前端剩余 `rustc` 代码生成缺陷、widget intrinsic 与 `use-after-move`；② 具名 `record -> A2xDyn` 打包与 `seed` record payload；③ `ACE/AV` 进程内后端缺失宿主原语（同时服务 AV 与 A2R 双轨）。
+
+2026-12-11 r3。用户授权本计划增设 Phase 4，承接原完整固定回归的全部 27 项失败，并将 AC-01 改为同配置基线对照与零新增失败。保留全部原始收据，复跑与复审通过后交付。
 
 ## 1. 目标
 
@@ -36,6 +38,8 @@ total_steps: 5
 - **Phase 1（`crates/a2x-rust` 局部代码生成收口）**：修复残余 Rust 类型/生命周期错配（`E0308`/`E0596`/`E0106`）、补齐未路由的 `auto.widget.*` 内建并修正最后 1 处 `use-after-move`。
 - **Phase 2（`crates/a2x-rust` 具名 `record` 动态互操作）**：在 `pack_to_dyn` 与 `a2r.module.payload` 为具名 `record` 合成字段级 `A2xDyn::Object` 打包助手及 seed 载体，守住 `COLL_TRAPS_FROZEN` 冻结契约与嵌套引用边界。
 - **Phase 3（`crates/core` + `crates/av-core` ACE/AV 后端原语对齐）**：为进程内受检后端 `back/api.at` 补齐缺失宿主原语（`json.*`、`http`、`fs.write`、`sys.*`、`auto.env`），与 [AutoUI `av_backend`](../../../auto-ui/crates/auto-ui-runtime/src/ui/) 调度对齐。
+
+- **Phase 4（AutoLang 固定组基线修复）**：27 项全部纳入本计划。逐项用当期主线和候选取证，修复仍可复现的问题，以原用例和配置验收。
 
 ## 3. 需求分析与背景调查
 
@@ -68,6 +72,18 @@ total_steps: 5
   - `sys` 模块采样原语（`processes` / `disks` / `users` / `kill` 等，解除 `025-sys-monitor` 阻断）
   - `auto.env` 模块（解除 `036-tetris` 阻断）
 
+### T-06 至 T-10（Phase 4）：主线基线修复
+
+27 项 ID 和原收据见 `D:/autostack/plan-artifacts/plan-1327/review-fixed-coverage.md`。正式比较以实施时冻结的主线和重新同步的候选为准。
+
+| 任务 | 原失败数 | 涉及路径与关闭条件 |
+| --- | ---: | --- |
+| T-06 | 2 | `crates/a2x-rust/src/{provider,coll}.rs`。`wave9b_1278` 和 `wave9c_1279` 的普通包 A2R 实际编译与执行通过。保留集合 trap、产物身份规则和语言运行时 trait 实现。 |
+| T-07 | 3 | `crates/collections-runtime` 与 `crates/native`。SQLite `__chkstk` 和 PLAN-1243 两项 PE 审计按原 Debug/no-CRT 路径复验，保留 API 授权、导入政策、provider 查找顺序与拒绝断言。 |
+| T-08 | 2 | 校对标准库实际 FFI 模块、用例期望及 API 生成输入，复验 FFI 覆盖及 `gen_ace_stdlib_api_docs.py --check`。 |
+| T-09 | 13 | `ace-source`、`ace-av` 的 AGE 源绑定、布尔分支、实例调用和 2D 图形端口。逐类确定现行合法输入和拒绝规则，保留原测试意图及正负对照。与在途 PLAN-1334 的普通包推导改面互相避让。 |
+| T-10 | 7 | AV 密码学、摘要及集合墙钟预算。用同一 Debug 配置和原预算拆批对照，修复稳定超时和可证实的资源竞争，保留输入、断言及时间上限。 |
+
 ### 规范增量
 
 - **SD-01**：在 docs/specs/ace-migration/m2-autoui.md 补充受检 A2R 具名记录与动态值、JSON seed 及宽 handler 调用契约。原有短 handler 符号继续用于最多六个调用字。关联 AC-01、AC-02。
@@ -81,10 +97,12 @@ total_steps: 5
 
 ## 6. 验收标准
 
-- **AC-01**：完整 AutoLang 固定组、AutoUI A2R guest 与新增受检后端用例通过。保留适用的原始平台与专项条件，COLL_TRAPS_FROZEN 不变。对扩大测试面发现的基线失败，保留原诊断和同输入对照证据。
+- **AC-01**：以同配置对照当前主线和冻结候选。完整 AutoLang 固定组按原选择取得终态，候选零新增失败，既有失败诊断与触发阶段可对账。AutoUI A2R guest 与新增受检后端用例通过。保留原始组收据、超时、失败、排除及后续补跑证据，`COLL_TRAPS_FROZEN` 不变。组时限导致的未到达可从同一准备归档补齐终态，保留原始组退出状态。
 - **AC-02**：Phase 1 目标（`030`、`029`、`026`、`auto-get`、`jade-edit`、`017`、`016`）全部跨过当前前端阻断；Phase 2 目标（`014`、`027`、`024`、`023`）全部跨过 `record` 打包/`seed` 阻断。
 - **AC-03**：Phase 3 目标（`auto-musk`、`jade-garden`、`031-paint`、`025-sys-monitor`、`036-tetris`）跨过 `back/api.at` 原语阻断。
 - **AC-04**：盖章候选在固定的 28 个 app pin 上完成全量审计，所有工具通过 SHA-256，提交回读 verified，V-NEG/B-A01 5/5，保留实际首帧计数和逐应用失败。全通目标由 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 与 [PLAN-1328](1328-a2r-module-size-and-compile-time.md) 推进，Minesweeper 的全量首帧波动纳入 PLAN-096 的回归证据。
+
+- **AC-05**：Phase 4 的 27 项逐项关闭，证据为保留原条件的复跑通过，或主线已修复后候选在同条件下保持通过。用例身份或载体更新时记录映射、原始失败和等价行为断言。覆盖、预算或拒绝规则调整须有合同依据。
 
 ## 7. 执行步骤
 
@@ -93,6 +111,12 @@ total_steps: 5
 - [x] **T-03**（Phase 3）在 `ace-core` / `ace-av-core` 补齐 `json.*` + 后端 `http`、`fs.write`、`sys.*`、`auto.env` 受检后端原语（先做并发边界核查后再改共享表）。
 - [ ] **T-04** 执行完整固定组并集、AutoUI A2R guest 和后端回归，读回复审基线与实际运行结果。
 - [ ] **T-05** 核对冻结候选、V-NEG/B-A01 与 28 应用完整审计，记录两个后续计划的交接。复审通过后合入并归档。
+
+- [ ] **T-06**（Phase 4）修复两项 A2R 包集合运行时失败，完成 AC-05 对照。
+- [ ] **T-07**（Phase 4）修复三项 Windows 原生链接和 PE 审计失败，完成 AC-05 对照。
+- [ ] **T-08**（Phase 4）修复标准库 FFI 覆盖与生成 API 文档漂移，完成 AC-05 对照。
+- [ ] **T-09**（Phase 4）修复 13 项 AGE/AV 绑定和图形失败，完成 AC-05 对照。
+- [ ] **T-10**（Phase 4）修复或以同条件证实关闭七项预算失败，完成 AC-05 对照。
 
 ## 8. 复审记录
 
@@ -175,3 +199,5 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 2026-12-11 · `stage: review | plan_revision: 2 | outcome: blocked | status: executing`。当前 AutoLang 主线 `4d6c8e54bc9915b3b6aacb402a1fbe3980c7b2d3` 用同一 Windows debug 配置复现 SQLite `__chkstk` 和两个 A2R `E0277`。同名用例与候选首个实际错误一致，三项均为基线失败。原固定组仍为 4,499 通过、27 失败，AC-01 阻断合并。[主线复验与复审记录](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#当前主线三项失败复验)
 
 2026-12-11 · `stage: work | plan_revision: 2 | outcome: pass`。修复本计划引入的 AC-03 后端接收者误改写。AutoUI 候选 `b1841091d24e216498286a0d5ad3e0c2d9b9e2d8` 让 HTTP 和文件兼容操作经普通包模块绑定，保留已有模块、导入别名与局部接收者。三个原失败用例恢复基线结果，旧式 HTTP／JSON／文件／环境对照通过。`stage: review | outcome: blocked`，复核本次修复通过，AC-01 完整固定组门禁仍失败。[回归修复复核](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#后端接收者回归修复复核)
+
+2026-12-11 · `stage: new | plan_revision: 3 | outcome: pass | next: work`。用户授权 Phase 4 和 AC-01 修订，复跑及复审通过后合并。原四组、27 项失败、AutoUI `b1841091` 的接收者修复与 28 应用历史证据保留。继续使用两仓原权威工作树，同步当期主线并重新取证。
