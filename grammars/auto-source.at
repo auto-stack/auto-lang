@@ -3334,7 +3334,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         member {
             alt { field-member() {} }
-            alt(profiles: [age-package]) { age-keyword-field-member() {} }
+            alt(profiles: [age-package, auto, auto-packages]) { keyword-field-member() {} }
             alt(profiles: [auto, auto-packages, aac]) { attributed-method() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { static-method() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { view-method() {} }
@@ -3351,14 +3351,15 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 的同行拼写；冻结面行为不变）。
             opt(profiles: [auto, auto-packages]) { comma() {} }
         }
-        age-keyword-field-member(profiles: [age-package]) {
-            age-keyword-field-name(field: "name") {}
+        keyword-field-member(profiles: [age-package, auto, auto-packages]) {
+            keyword-field-name(field: "name") {}
             opt { colon() {} }
             ann-ty(field: "ty")
+            opt(profiles: [auto, auto-packages]) { comma() {} }
         }
-        age-keyword-field-name(profiles: [age-package]) {
+        keyword-field-name(profiles: [age-package, auto, auto-packages]) {
             alt { r-link() {} }
-            alt { r-task() {} }
+            alt(profiles: [age-package]) { r-task() {} }
         }
         attributed-method(profiles: [auto, auto-packages, aac]) {
             declaration-attribute(field: "attribute") {}
@@ -4129,7 +4130,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             //（`c.type`——schema 列记录的字段读；`type` 是全域 token，
             // 普通 ident 成员位匹配不到；成员位=字段读语义，同 cfg-doc-key）。
             alt(profiles: [age-component, age-package]) { dot(same-line: true) type-kw(same-line: true, field: "member") }
-            alt(profiles: [age-package]) { dot(same-line: true) r-link(same-line: true, field: "member") }
+            alt(profiles: [age-package, auto, auto-packages]) { dot(same-line: true) r-link(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-task(same-line: true, field: "member") }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) double-kw(field: "member", same-line: true) }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) int-lit(field: "member", same-line: true) }
@@ -4681,7 +4682,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 colon() {}
                 expr(field: "value")
             }
-            alt(profiles: [age-package]) {
+            alt(profiles: [age-package, auto, auto-packages]) {
                 r-link(field: "label")
                 colon() {}
                 expr(field: "value")
