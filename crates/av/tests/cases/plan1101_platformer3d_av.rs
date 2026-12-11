@@ -829,9 +829,8 @@ fn p1101_original_dialect_is_named_rejected() {
 }
 
 /// 父 → 子实例定向调用在 AV 观察面**不可派发**（如实负控，G3-05 的冻结路径）：
-/// 块形 handler 里的 `hero.Frozen()` 过受检前门，但实例调用把 handler 带出受检
-/// 脚本域——定向派发具名拒 `component-unsupported`（零效果，不跑部分体）；
-/// 指令形 handler 里同一调用被语法拒。根的 `Trigger` 因此不携带实例调用。
+/// 块形和指令形 handler 都能通过语法检查。实例调用把 handler 带出受检脚本域，
+/// 定向派发具名拒 `component-unsupported`（零效果，不跑部分体）。
 #[test]
 fn p1101_parent_instance_call_is_named_rejected() {
     let calling = MAIN.replace(
@@ -857,13 +856,21 @@ fn p1101_parent_instance_call_is_named_rejected() {
             diags(&ds)
         ),
     }
-    // 指令形：语法拒
-    let directive = "use player: Player\nnode Game {\n    model { s int = 0 }\n    view { text \"s\" {} }\n    view-3d {\n        Player hero {\n        }\n    }\n    on Hazard {\n        hero.Frozen()\n        s = 2\n    }\n}\n";
-    match try_compile(directive, PLAYER, COIN, HUDMAP, Vec::new()) {
-        Ok(_) => panic!("an instance call inside a directive handler must be rejected"),
+    let directive = "use player: Player\nnode Game {\n    msg { Hazard }\n    model { s int = 0 }\n    view { text \"s\" {} }\n    view-3d {\n        Player hero {\n        }\n    }\n    on Hazard {\n        hero.Frozen()\n        s = 2\n    }\n}\n";
+    let compiled = compile(directive, PLAYER, COIN, HUDMAP, Vec::new());
+    let send_hazard = ScenarioOp::ForNode {
+        node: node_index(&compiled, "Game"),
+        op: Box::new(ScenarioOp::Send {
+            instance: 0,
+            msg: "Hazard".into(),
+        }),
+    };
+    match try_compile(directive, PLAYER, COIN, HUDMAP, vec![send_hazard]) {
+        Ok(_) => panic!("a directive that calls a child instance must not run on the replay lane"),
         Err(ds) => assert!(
-            ds.iter().any(|d| d.code.contains("syntax")),
-            "具名语法诊断: {}",
+            ds.iter()
+                .any(|d| d.code == "source.age.component-unsupported"),
+            "具名诊断: {}",
             diags(&ds)
         ),
     }

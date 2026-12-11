@@ -145,7 +145,7 @@ fn p116_bool_properties_emit_the_boolean_branch_shape() {
     for key in ["paused", "muted", "state"] {
         let pushes = body
             .iter()
-            .filter(|line| line.ends_with(&format!("text: \"{key}\" }}")))
+            .filter(|line| line.ends_with(&format!("text: \"\u{1f}P\u{1f}{key}\" }}")))
             .count();
         assert_eq!(pushes, 2, "`{key}` must be pushed once per branch:\n{}", body.join("\n"));
     }
