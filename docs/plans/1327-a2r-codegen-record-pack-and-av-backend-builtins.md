@@ -171,3 +171,5 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 ### r2 固定回归复审
 
 2026-12-11 · `stage: review | plan_revision: 2 | outcome: blocked | status: executing`。本轮冻结 AutoLang `407efe3fc005467b5cc9326f6a680fc31be626b7` 和 AutoUI `4797803c1b1130dff9b2eead7dc62ff141fcd4fe`。四个固定组共选择 4,526 项，4,499 通过、27 失败、0 未终态。AC-01 阻断，T-04 保持打开。同步 PLAN-175 后的盖章候选已复验 28 个相同 app pin，首帧 10/28，SHA-256、V-NEG/B-A01 5/5 和输入回读均通过。AC-04 的审计证据已齐。T-05 的合并项等待 AC-01 通过。[复审记录](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md)
+
+2026-12-11 · `stage: review | plan_revision: 2 | outcome: blocked | status: executing`。当前 AutoLang 主线 `4d6c8e54bc9915b3b6aacb402a1fbe3980c7b2d3` 用同一 Windows debug 配置复现 SQLite `__chkstk` 和两个 A2R `E0277`。同名用例与候选首个实际错误一致，三项均为基线失败。原固定组仍为 4,499 通过、27 失败，AC-01 阻断合并。[主线复验与复审记录](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#当前主线三项失败复验)

@@ -35,7 +35,7 @@ SD-01 和 SD-02 在冻结 AutoLang 提交的 `docs/specs/ace-migration/m2-autoui
 排除 16 项沿用原配置。首轮全组 debug 准备 791.744 秒，执行墙钟 1988.699 秒，退出 1。AV 触达 1800.020 秒的组预算，有 429 项未终态。用归档和原选择精确补跑，保留首次工具参数和二进制 ID 选择错误的空跑记录。有效补跑先得到 400/432 终态，再将余项和准备失败分批复跑至完整覆盖。三项 SQLite 失败中两项在显式准备 provider 后通过。累计按测试 ID 去重，保留原组门禁和所有复验收据。第二次补跑有 29 项停在 `runtime-dev` 原生集合库准备检查。随后以原 `cargo t` 流程重新准备归档和原生库并定向复验，均已越过准备检查。
 
 - `ace-source` 3 项与 PLAN-175 主线历史收据首诊断一致。用例属 `plan116_bool_property`、`plan1216_wave4g`、`plan981_g2_hooks`。分别涉及布尔分支单次触发、`.to_int` 与 `Option` 类型、`Sweep2D` 端口准入。
-- AV 首轮 22 项均在历史主线收据找到同名同首诊断。收口后的 24 项中，19 项沿用这批失败，另有 API 生成文档漂移和 AV/C FFI 数量 21/20，均有 PLAN-175 基线对照。最后 3 项是 SQLite `__chkstk` 链接失败，以及 `wave9b_numerics_1278`、`wave9c_protocols_1279` 的生成 Rust `E0277`。后一对用例的 `List<f64>` 和 `List<i64>` 在集合运行时缺少元素实现。与基线核对，运行时选择及相关 trait 源块、原生 SQLite 实现和三项测试输入一致。本轮两仓基线未执行这三项的单独测试，不能把新出现的实际诊断计作已复现的基线失败。
+- AV 首轮 22 项均在历史主线收据找到同名同首诊断。收口后的 24 项中，19 项沿用这批失败，另有 API 生成文档漂移和 AV/C FFI 数量 21/20，均有 PLAN-175 基线对照。最后 3 项是 SQLite `__chkstk` 链接失败，以及 `wave9b_numerics_1278`、`wave9c_protocols_1279` 的生成 Rust `E0277`。后一对用例的 `List<f64>` 和 `List<i64>` 在集合运行时缺少元素实现。与基线核对，运行时选择及相关 trait 源块、原生 SQLite 实现和三项测试输入一致。首轮时这三项尚缺主线单独复验。当前主线复验见下节。
 - `ace-rust-lowering` 首轮 4 项都打开了迁移前计算出的错误目录。`407efe3fc0` 修正 `CARGO_MANIFEST_DIR` 上溯层数，原输出断言和输入均保留。官方 `cargo t` 重准备 23.989 秒，发现 1.077 秒，测试进程 6.130 秒，总执行墙钟 8.142 秒，4/4，子事件绑定通过。
 - AutoUI guest 显式准备 376.669 秒，日常和构建两段测试分别 0.07 和 1.88 秒，两次执行墙钟合计 2.391 秒。宽事件单项测试 0.52 秒，墙钟 1.479 秒。后端模块显式准备 85.086 秒，新增 HTTP 2.27 秒、JSON/文件/环境 0.06 秒，完整文件测试 3.73 秒。
 
@@ -60,3 +60,19 @@ SD-01 和 SD-02 在冻结 AutoLang 提交的 `docs/specs/ace-migration/m2-autoui
 AC-01 的固定组通过条件未满足。PLAN 保持 `executing`，保留分支、工作树和证据，合并与归档未执行。继续复审需要使要求的固定组门禁通过，并核对通过的冻结候选。
 
 历史审计中的 15 项源码诊断和 Minesweeper 首帧波动已记入 AutoOS PLAN-096（`74839c3`）。Launcher、Jade Edit、File Manager 的冷编译超时和生成 Rust 字节数已记入 AutoLang PLAN-1328（`a421d61ecf`）。
+
+## 当前主线三项失败复验
+
+2026-12-11 · `plan_revision: 2` · `review_scope: final` · `outcome: blocked`。本聊天在 AutoLang 主线 `4d6c8e54bc9915b3b6aacb402a1fbe3980c7b2d3` 复核三项归因，候选为 `407efe3fc005467b5cc9326f6a680fc31be626b7`。用同一计划工作树临时检出主线，完成后恢复原分支和提交，工作树干净。
+
+使用同一 Windows debug 工具链、`ace-av` 固定组配置、`NEXTEST_TEST_THREADS=12`、`CARGO_BUILD_JOBS=4` 和 SQLite provider SHA-256 `72627ebf6c61115b74d8ef8f8d6802ef13fab18c1ee59c3038308610f3034c15`。`cargo t ace-av --prepare-only --debug-tools --out <准备目录>` 准备用时 337.456 秒。初次派生选择时抄错协议用例名，启动前的身份断言拦住了该次尝试。修正后复用同一归档及准备收据，`cargo t ace-av --run-prepared <三项精确选择收据> --out <结果目录>` 执行墙钟 83.149 秒。发现 3.285 秒，测试进程 78.322 秒，三项均有原 ID 的终态且子事件绑定有效。
+
+| 用例 | 主线秒 | 主线与候选共同诊断 |
+| --- | ---: | --- |
+| `sqlite_1301_v02_ac_pe_zero_env_sibling_and_override` | 1.398 | `rust-lld` 缺 `__chkstk`，引用来自 `pio_sqlite::resolve_sqlite_dll_handle` |
+| `wave9b_1278_bigint_decimal_stats_linalg_six_backends` | 76.075 | 生成 Rust `E0277`，集合运行时缺 `f64: A2xCollElem` |
+| `wave9c_1279_protocols_six_backends` | 5.814 | 生成 Rust `E0277`，集合运行时缺 `i64: A2xCollElem` |
+
+主线三项均复现候选诊断，归类为基线失败。本轮无需针对这三项修改 PLAN-1327 的实现。上轮未通过的 27 项现在均有基线对照，其中 24 项是历史收据，3 项为本轮主线复跑。AC-01 的完整固定组通过条件仍未满足。复审保持阻断，候选和工作树保留，合并与归档待门禁通过。
+
+本轮材料为 `D:/autostack/plan-artifacts/plan-1327/review-current-main-3-comparison.md`、`review-current-main-3/selection.json` 与 `review-current-main-3/results/results.json`。主线收据 SHA-256 为 `444ab6aacfa385a7ef67a94e2565c7351cbd76d6f77ec62fb6787073203ce79a`。
