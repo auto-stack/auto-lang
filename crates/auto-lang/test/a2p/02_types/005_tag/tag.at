@@ -1,4 +1,4 @@
-tag Shape {
+enum Shape {
     Circle
     Rect
 }

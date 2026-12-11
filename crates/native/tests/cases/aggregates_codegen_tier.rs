@@ -62,8 +62,8 @@ fn mn_aggregates_collections_lane_admits_and_emits() {
         ace_native::collections_lower::admit_unit(u).unwrap();
         let _obj = ace_native::collections_lower::emit_unit_coff(u).unwrap();
     }
-    // the range/tag/union shapes (arena-carrying variants) ride the lane too
-    let src3 = "tag Mark { Hit(int); Miss(int) }
+    // the range/enum/union shapes (arena-carrying variants) ride the lane too
+    let src3 = "enum Mark { Hit(int); Miss(int) }
 union Val { Num(int); Flag(int) }
 fn main() int {
     var s = 0

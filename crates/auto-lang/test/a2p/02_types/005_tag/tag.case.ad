@@ -7,7 +7,7 @@ entry-mode: "program"
 ### Auto
 path: "tag.at"
 ```auto
-tag Shape {
+enum Shape {
     Circle
     Rect
 }

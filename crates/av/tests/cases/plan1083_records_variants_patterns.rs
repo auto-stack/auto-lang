@@ -1238,9 +1238,9 @@ fn t01_bisect_faces() {
             .into(),
         ),
         (
-            "B32 v08 union/tag through ORDINARY entry",
+            "B32 v08 union/enum through ORDINARY entry",
             concat!(
-                "tag Mark { Hit(int); Miss(int) }\n",
+                "enum Mark { Hit(int); Miss(int) }\n",
                 "union Val { Num(int); Flag(int) }\n",
                 "fn main() int {\n",
                 "    let m = Mark.Hit(20)\n",
