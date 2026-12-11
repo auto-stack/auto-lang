@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1332
-status: executing
+status: execution_done
 feature_name: 受检 Rust 后端的同步 Bearer HTTP
 author: [codex]
 created_at: 2026-12-11
 updated_at: 2026-12-11
 plan_revision: 1
-current_step: 2
+current_step: 3
 total_steps: 4
 supersedes_spec_components: []
 new_spec_components: []
@@ -57,7 +57,7 @@ SD-01 同步 Bearer facade 在受检 Rust 后端的异步宿主中仍按既有�
 
 - [x] T-01 复现并定位同步 Bearer 调用边界。
 - [x] T-02 修正 facade 并验证同步及两类异步宿主。
-- [ ] T-03 跑 Windows/Linux 受检最小复现，记录上游提交。
+- [x] T-03 跑 Windows/Linux 受检最小复现，记录上游提交。
 - [ ] T-04 独立复审并交回 PLAN-185 与 OS-062。
 
 ## 9. 复审记录
@@ -67,6 +67,8 @@ SD-01 同步 Bearer facade 在受检 Rust 后端的异步宿主中仍按既有�
 - Linux 原生复现确认生成体调用 `auto_host_runtime::a2r_std::http` 的嵌入 facade。直接 facade 的修复尚未覆盖该消费者，因此两处接到同一执行边界。
 
 - Linux 最终候选 `5a793455e7` 在直接 facade 测试通过多线程和单线程 Tokio、真实请求、传输失败及调用线程状态回读（5.05 秒）。既有同步调用测试与通用阻塞内核的故意 panic 对照均通过。Linux 受检合并后端最小复现实际收到 202，并同时通过 JSON、SQLite、时间、上传、文件及非法装配负例。
+
+- Windows 最终候选与 Linux 运行同一最小 API。Windows 工具编译 15.369 秒，准备共享库及运行复现合计 12.595 秒，退出码 0。两端真实请求均通过，故意失效的标准库导入回到严格装配拒绝。Windows 首次 SDK 覆盖保留旧时间戳，Cargo 复用了旧的嵌入库。核对四份修改文件的 SHA256 后刷新测试用 SDK 的文件时间，重新编译两侧产物，再验证当前提交。
 
 ## 10. 待澄清事项
 
