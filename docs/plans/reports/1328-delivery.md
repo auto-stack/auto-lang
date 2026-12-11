@@ -14,3 +14,6 @@
 固定组 `ace-a2x` 674/674、`ace-source` 1,363/1,363，16 项排除，0 项未终态。debug 准备 76.642 秒，执行 112.466 秒。显式原生验证 3/3，故障注入新用例 0.54 秒。V-NEG/B-A01 5/5，候选 SHA-256 与 28 项输入回读通过。旧 `match` 形状和 AGE 包文法冻结摘要的首次两项失败均留存。 [固定组](../../../../plan-artifacts/plan-1328/fixed-union-final-run/results.json) · [原生故障验证](../../../../plan-artifacts/plan-1328/native-fault-final-case.log)
 
 由于检出、Cargo 镜像和临时目录中断，前三轮保留为历史原始结果。有效轮使用锁定输入、受保护临时目录、本地 Cargo 依赖缓存和直接调用 rustc。Tetris、Todo 两份未跟踪的生成 Cargo 锁恢复到本机可解析的 `gimli 0.34.0`。交付 app pin 和 A2R 运行参数保持一致。 [复跑入口与候选清单](../../../../plan-artifacts/plan-1328/replay.md)
+
+
+实现工作树通过 reparse point 检查后已移除，已合并的实施分支也已删除。File Manager 的固定输入与原始审计按 OS095-A2R-STARTUP-COVERAGE 留存。自动审批拒绝递归清理本计划的四个临时构建目录，返回原因 blocked by policy，缓存清理登记待续。 AutoOS 债务台账更新提交 7aa8dc0。
