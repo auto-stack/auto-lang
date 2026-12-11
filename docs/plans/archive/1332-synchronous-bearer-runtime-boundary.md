@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1332
-status: reviewed
+status: archived
 feature_name: 受检 Rust 后端的同步 Bearer HTTP
 author: [codex]
 created_at: 2026-12-11
@@ -21,7 +21,7 @@ touched_goals: []
 
 ## 1. 目标
 
-保留已有公开 ABI、发送顺序、状态码、HTTP 错误和 `last_status`。解除 [AutoUI PLAN-185](../../../auto-ui/docs/plans/185-checked-merged-rust-backend.md) 与 [OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 的实测阻断。
+保留已有公开 ABI、发送顺序、状态码、HTTP 错误和 `last_status`。解除 [AutoUI PLAN-185](../../../../auto-ui/docs/plans/185-checked-merged-rust-backend.md) 与 [OS-062](../../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 的实测阻断。
 
 ## 2. 架构方案
 
@@ -41,8 +41,8 @@ Linux 最小复现的 HTTP 端点调用同步伴生函数。生成的函数真�
 
 ### 规范增量
 
-SD-01 更新 [发射契约的上下文判定](../specs/auto-lang/trans/design/http-client-lowering.md#async-上下文判定in_async_ctx)
-与 [运行时的调用与兼容矩阵](../specs/a2r-std/design/http-client-runtime.md#调用与兼容矩阵)。
+SD-01 更新 [发射契约的上下文判定](../../specs/auto-lang/trans/design/http-client-lowering.md#async-上下文判定in_async_ctx)
+与 [运行时的调用与兼容矩阵](../../specs/a2r-std/design/http-client-runtime.md#调用与兼容矩阵)。
 原条目将同步 helper 的受检宿主调用统一描述为嵌套 panic。新条目按 AC-01 至 AC-03
 记录同步 Bearer facade 的执行边界、状态写回及通用内核保护。严格装配规则延续。
 
@@ -73,9 +73,11 @@ SD-01 更新 [发射契约的上下文判定](../specs/auto-lang/trans/design/ht
 
 - Windows 最终候选与 Linux 运行同一最小 API。Windows 工具编译 15.369 秒，准备共享库及运行复现合计 12.595 秒，退出码 0。两端真实请求均通过，故意失效的标准库导入回到严格装配拒绝。Windows 首次 SDK 覆盖保留旧时间戳，Cargo 复用了旧的嵌入库。核对四份修改文件的 SHA256 后刷新测试用 SDK 的文件时间，重新编译两侧产物，再验证当前提交。
 
-- `stage: review` · `outcome: pass`。独立复审绑定实现 `5a793455e7`，规范增量 `906efdb877`，Plan 链接 `be96b5f58a`。 [最终复审](../reviews/1332-synchronous-bearer-runtime-boundary-review.md)
+- `stage: review` · `outcome: pass`。独立复审绑定实现 `5a793455e7`，规范增量 `906efdb877`，Plan 链接 `be96b5f58a`。 [最终复审](../../reviews/1332-synchronous-bearer-runtime-boundary-review.md)
 
 - 合入门在复审等价变基后的冻结树执行 `cargo t a2r-std http auto-host-runtime`。三个固定组最终均通过，32.207 秒。首轮已有 PLAN-727 raw upload 测试在 Windows 提前关 socket 后读响应失败。测试桩现在完整读取并断言 300 字节请求再回包，保留状态和长度判据。独立补复审通过 `d02397a214` 与 `312a00f936`，等价变基对应 `29846c1ae2` 与 `0835fcd1fa`。
+
+- `stage: merge` · `landed` · `canonical_verified`。本地 master 已快进并核验两份规范，生产实现 `5fa646694e` 可追溯至复审实现。 [交付报告](../reports/1332-synchronous-bearer-runtime-boundary.md)
 
 ## 10. 待澄清事项
 
