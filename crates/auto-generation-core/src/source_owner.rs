@@ -197,8 +197,8 @@ impl InstalledSdkReceipt {
         Self::open_for(producer_root, false)
     }
 
-    /// Services accept the minimal SDK profile; UI callers retain Full-only
-    /// admission through `open`. Both profiles use identical ownership/hashes.
+    /// Services accept the minimal SDK and ACE candidate profiles. UI callers
+    /// retain Full-only admission through `open`. Source verification is shared.
     pub fn open_service(producer_root: &Path) -> AutoResult<Option<Self>> {
         Self::open_for(producer_root, true)
     }
@@ -216,7 +216,8 @@ impl InstalledSdkReceipt {
             serde_json::from_slice(&raw).map_err(|e| format!("producer 安装清单无效: {e}"))?;
         let rev = doc["sources"]["auto-lang"].as_str().unwrap_or("");
         let profile_valid = (doc["schema"] == "man-install/1"
-            && (doc["profile"] == "full" || service && doc["profile"] == "core"))
+            && (doc["profile"] == "full"
+                || service && matches!(doc["profile"].as_str(), Some("core" | "ace-candidate"))))
             || service && doc["schema"] == "web-install/1" && doc["profile"] == "web";
         if !profile_valid
             || doc["source_closure"]["sdk_layout"] != "combined-crates"
@@ -1079,6 +1080,7 @@ version = \"0.1.0\"
             ("web-install/1", "web"),
             ("man-install/1", "core"),
             ("man-install/1", "full"),
+            ("man-install/1", "ace-candidate"),
         ] {
             let mut doc = base.clone();
             doc["schema"] = schema.into();
