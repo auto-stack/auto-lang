@@ -4,7 +4,7 @@ status: executing              # drafting → executing → execution_done → r
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
-updated_at: 2026-12-11
+updated_at: 2026-12-12
 plan_revision: 2
 
 # /auto-plan:review 结束时填写：
@@ -351,3 +351,10 @@ AutoScape Gallery 4/4 之后，下载交接用原始 `ec841ef` 构建的 AutoGet
 Windows 28 格首轮分母与 31 个产品、13 个消费者的正式业务分母保持原样。当前 T-04 仍在执行，全部适用红项解决并复验后进入独立复审、合并、归档和清理。
 
 候选 k 安装清单 SHA-256 `d31ecc8f0bfa5a231546add89cef5c5fbe63a2f57301ee8fb2af27fb6a1fcf08`，AutoUI `512fe797` 为受检后端补齐带 JSON Content-Type 的 PUT。AutoMusk `fc43295` 使用 daemon 的 JSON 写入协议，计划正文改用一次 JSON 解码。原失败对照确认打开实存计划触及 1,000,000 条指令上限，改后打开计划、创建、保存、重启读回、断线恢复、多实例与旧引擎拒绝 4/4，64.449 秒。daemon 在冻结源码组生成新依赖锁后锁定构建，其 SHA-256 已登记。AutoScape 的八项下载交接运行器在退出后还保留了测试托管服务，已核对路径并回收该进程，运行器返回 0。见 [候选 k](D:/autostack/plan-artifacts/plan-1324/windows-candidate-1324-k)、[AutoMusk 修复后收据](D:/autostack/plan-artifacts/plan-1324/t04-auto-musk-frozen/checked-k/receipt-json-decode.json) 和 [AutoScape 下载收据](C:/Users/zhaop/.codex/worktrees/lang-1324/t04-autoscape-build/downloads-scoped-receipt.json)。
+
+2026-12-12 · T-04 补记。候选 m 安装 5,728 项，安装清单 SHA-256 `0949bd55004034eaea34cbf89ec333a7b54cb1d4c62f4180c9e69dc0aaf4bec4`，参与源及锁构建前后身份核对通过。l 安装验签通过后，来源复核发现工作树正在编辑，保留诊断并以 m 重建取证。AutoLang `300b95355a` 含受检服务的 JSON POST 转发和 Windows 本地时钟，AutoUI `512fe797`。见 [候选 m](D:/autostack/plan-artifacts/plan-1324/windows-candidate-1324-m)。
+
+- AutoGet `8dffaac` 的独立 Rust proxy 从正式 m 安装启动，原三项 C-02 通过，505.402 秒，涵盖真实任务文件字节、下载中心和服务一致、错地址、错接口与无凭据。旧式 Vue 发布件的 C-04 合同仍需对照当前包。Calendar 从正式 m 实窗读回 Windows 时钟 `2026-12-12`，历史数据迁移和负控通过。首轮未完成损坏存储复验及闰日编辑回写。见 [AutoGet C-02](D:/autostack/plan-artifacts/plan-1324/t04-autoget-checked-m/receipt.json) 和 [Calendar 时钟](D:/autostack/plan-artifacts/plan-1324/t04-calendar-checked-m/native-host-clock.json)。
+- Chat 与 Reader 在正式 k 的独立首轮分别触及 90 秒与 120 秒上限，按原源码与同一候选完成冷编译后实际出窗，随后各通过原套件 2/2。冷启动超时保留，Reader 的 EPUB 与 PDF 承诺仍按各产品交付范围核验。Sys Monitor 在正式 m 实窗读回 Windows、20 个逻辑核和实际 CPU 型号。首轮旧式代理日志断言失败，改以页面从实际快照写入的主机字段校验，原 4 项业务通过。见 [Chat/Reader](D:/autostack/plan-artifacts/plan-1324/t04-chat-reader-checked-k-r2)、[Sys Monitor](D:/autostack/plan-artifacts/plan-1324/t04-media-monitor-checked-m/A24/snapshot-suite-receipt.json)。
+- AutoShell 的 `ash` CLI 与 REPL 实测 34/34，独立 `ash-server` 构建后 worker 和 HTTP 的引擎合同 7/7。AutoAI `f1cac46` 使用同一 `ash.exe` 实际启动子进程，原 11 项通过。失败夹具要求当前 `source.undefined`、符号和退出 1，早先只匹配旧诊断词的断言保留原日志。AutoShell 图形宿主业务另有待验项。见 [Shell 输出](D:/autostack/plan-artifacts/plan-1324/t04-cli-shell-frozen/ash-verified-receipt.json)、[独立 worker](D:/autostack/plan-artifacts/plan-1324/t04-cli-shell-frozen/server-tests.log) 和 [AutoAI](D:/autostack/plan-artifacts/plan-1324/t04-cli-shell-frozen/auto-ai-live-current-oracle-receipt.json)。
+- Auto Code Rust 在正式 m 的 `auto rust main.at` 生成 17 模块，`rustc` 冷编译通过。实际 REPL 命令与隔离首启通过，Anthropic 与 OpenAI 两个回环夹具各收到两次请求并在第二次收到实际 `Read` 结果。首轮 Anthropic 测试桩缺 SSE `event:` 字段，按该协议补齐后通过。原 1188 T-07 其余腿单列。见 [生成收据](D:/autostack/plan-artifacts/plan-1324/t04-cli-code-rs/generate-receipt.json)、[冷编译](D:/autostack/plan-artifacts/plan-1324/t04-cli-code-rs/native-receipt.json) 和 [双协议调用](D:/autostack/plan-artifacts/plan-1324/t04-cli-code-rs/provider-business-r2-receipt.json)。
