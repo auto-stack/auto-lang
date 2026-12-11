@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1333
-status: reviewed             # drafting → executing → execution_done → reviewed → archived
+status: archived             # drafting → executing → execution_done → reviewed → archived
 feature_name: ape-harness-tool-point
 author: [ZCode]
 created_at: 2026-12-11
 updated_at: 2026-12-12
-plan_revision: 3
+plan_revision: 4
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ape]            # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 
@@ -84,7 +84,7 @@ worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`。
 - [x] T-02 更新 `ape-host.md` 的点说明（owner_stage: work）。
 - [x] T-03 跑 `cargo test -p auto-ape`，并在下游探针上复跑四阶段（owner_stage: work，V-04、05）。
 - [x] T-04 独立复审：未列出的点仍被拒绝、既有行为不变、下游探针的通过是真实的公开路径（owner_stage: review，AC-01–03）。
-- [ ] T-05 合入并归档；把落地提交与依赖版本交回 auto-musk PLAN-111（owner_stage: merge）。
+- [x] T-05 合入并归档；把落地提交与依赖版本交回 auto-musk PLAN-111（owner_stage: merge）。
 
 ## 9. 复审记录
 
@@ -95,8 +95,9 @@ worktree `D:/autostack/.wt/lang-1333/auto-lang`，分支 `plan-1333-dev`。
 - 实测（worktree，`--offline --locked`；机器上有其他计划的 cargo 任务，占用 3–12 个进程）：`cargo test -p auto-ape` 38 通过、0 失败、0 忽略（17.7 s）；`cargo test -p auto-ape --features av` 52 通过、0 失败、0 忽略（56.6 s）；`cargo check -p auto-ape` 两种 feature 组合无本 crate 警告；`cargo check -p auto-ape-wasm` 通过。基线上已存在的警告 `spawn_test_http_server is never used`（仅 `av` 门控的测试引用它）不是本计划引入。
 - 下游探针（auto-musk `harness/probes/ape-public`，取自含 `76cd927` 的主分支，只在副本里把路径依赖指向本 worktree）：`verify` 退出 0、`pass`，四个阶段与对照全部通过；A 输出 `{"text":"M1-A"}`、B 输出 `{"text":"M1-B"}`；撤销 A 后取回被拒而 B 不受影响，授权后恢复，重开仍可区分；执行数各 1，非法载荷被拒且执行数 0，撤权后分派被挡；对照包重打包摘要不变。收据在 `plan-artifacts/plan-1333/home/ape_public_receipt.json`，绑定的上游提交是 rebase 前的 `03c1084acf`；复审在 rebase 后的提交上重跑。
 - 事故记录：执行 agent 在空树上执行 `git stash push`（无操作）后执行 `git stash pop`，弹出了一条别人遗留的 stash（`stash@{0}` PLAN-1066 WIP）并冲突，随即 `git reset --hard HEAD` 恢复。该 stash 条目仍在列表里且未被改动，本计划的提交未受影响；stash 在各 worktree 之间共享，后续不要在本计划的 worktree 里用 stash。
-- `stage: review` · `PLAN-1333 r3` · `outcome: pass` · `next: merge T-05`。reviewed_commit `fb12a9e3a1`（复审提交 `92d49a2c81`，仅文档），`review_scope: final`。独立复审 agent 在分离上下文执行：改动恰为六个文件，既有测试只增不改；`cargo t auto-ape ace-ape` 两组 PASS（38/38、52/52，驱动 18.884 s，新增三例 0.109 / 0.758 / 0.973 s）；在 rebase 后的提交上重做下游探针，`verify` 退出 0、`pass`，各阶段与负控全部复现。自设反例 16 项全部符合预期：点名字的大小写变体被拒；同点同名贡献与重叠选择键在取回时报冲突；空 ABC 可打包、安装、取回；257 KiB 载荷报预算错误；资源类载荷在命令类分支仍按描述符校验；一个真实的 `str -> []int` ABC 可以被不透明地准入，但宿主侧的公开执行路径在执行前拒绝它（准入不校验入口签名，与 §5 一致）。见[终审记录](../reviews/1333-ape-harness-tool-point-review.md)。
+- `stage: review` · `PLAN-1333 r3` · `outcome: pass` · `next: merge T-05`。reviewed_commit `fb12a9e3a1`（复审提交 `92d49a2c81`，仅文档），`review_scope: final`。独立复审 agent 在分离上下文执行：改动恰为六个文件，既有测试只增不改；`cargo t auto-ape ace-ape` 两组 PASS（38/38、52/52，驱动 18.884 s，新增三例 0.109 / 0.758 / 0.973 s）；在 rebase 后的提交上重做下游探针，`verify` 退出 0、`pass`，各阶段与负控全部复现。自设反例 16 项全部符合预期：点名字的大小写变体被拒；同点同名贡献与重叠选择键在取回时报冲突；空 ABC 可打包、安装、取回；257 KiB 载荷报预算错误；资源类载荷在命令类分支仍按描述符校验；一个真实的 `str -> []int` ABC 可以被不透明地准入，但宿主侧的公开执行路径在执行前拒绝它（准入不校验入口签名，与 §5 一致）。见[终审记录](../../reviews/1333-ape-harness-tool-point-review.md)。
 - 随 pass 记录的非阻塞项：规范里“auto-ape 在此点不解释载荷”一句对 abc 与 source 成立，对资源类载荷不成立（命令类分支会把它当作命令描述符校验），措辞可更精确；验收只在 Windows 上做（仓库裁定，两个固定组都没有 Linux 分支）。
+- `stage: merge` · `PLAN-1333 r4` · `checkpoint: landed + archived + cleaned（delivered）`。复审期间 master 前进到 `06b971b531`（其间 `crates/` 有 Plan 1334 等的代码改动）；`git rebase master` 前后 `wt-guard` 均 clean，`git range-diff` 三个补丁逐条等价（`b015d100e4→b5b5ae729d`、`fb12a9e3a1→350840fa60`、`92d49a2c81→c1444c0af6`），`crates/auto-ape` 与通过复审的提交逐字节相同。rebase 后在 worktree 重跑 `cargo t auto-ape ace-ape` 两组 PASS（占用 15 个其他 cargo/rustc 进程），并重建下游探针指向本 worktree：`verify` 退出 0、`pass`。`git merge --ff-only plan-1333-dev` 快进落地到 `c1444c0af6`（代码 `b5b5ae729d`、规范 `350840fa60`）。交付给 auto-musk PLAN-111 的依赖版本：auto-lang `c1444c0af6`。
 
 ## 10. 待澄清事项
 
