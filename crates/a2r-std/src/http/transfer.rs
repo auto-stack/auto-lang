@@ -2941,7 +2941,7 @@ mod tests {
             );
             assert!(
                 head_l.contains("content-length: 300"),
-                "raw 须带精确长度: {head}"
+                "raw 须带精确长度: {head_l}"
             );
             let mut body = request.split_off(body_start);
             let received = body.len();
