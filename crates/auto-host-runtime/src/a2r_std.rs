@@ -946,6 +946,18 @@ pub mod http {
         }
     }
 
+    /// Send a JSON POST from a synchronous source-level API handler.
+    pub fn post_json(url: &str, body: &str) -> String {
+        let mut request = HttpRequest::new("POST", url);
+        request
+            .headers
+            .push(("Content-Type".into(), "application/json".into()));
+        request.body = Some(body.as_bytes().to_vec());
+        client::execute_sync_facade(request)
+            .map(|response| String::from_utf8_lossy(&response.body).into_owned())
+            .unwrap_or_default()
+    }
+
     /// Async HTTP POST with Anthropic API headers.
     /// Returns (status, body, error, kind) for constructing a local HttpResponse.
     /// 内核 async 执行：排队/建立/读体全程让出执行线程；丢弃 future 即取消。
