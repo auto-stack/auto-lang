@@ -59,7 +59,7 @@ total_steps: 3
 
 - **AC-01**：`ace-a2x-rust` 全部测试（含 `plan1192_hidden_record_free` 等释放验证）通过，无悬垂/泄漏/重复释放回归。
 - **AC-02**：`028-launcher` 等 4 个大应用的 `.a2rmod.rs` 体积实现数量级下降，冷编译时间显著收敛（`028-launcher` 在 120s 阈值内完成编译并渲染首帧）。
-- **AC-03**：配合 [PLAN-1327](archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 与 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 推送 28 应用 A2R 审计达 **28/28** 目标，并纳入 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) 双轨交付候选。
+- **AC-03**：配合 [PLAN-1327](archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 与 [AutoOS PLAN-096](../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md) 推送 28 应用 A2R 审计达 **28/28** 目标，并纳入 [AutoUI PLAN-180](../../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) 双轨交付候选。
 
 ## 7. 执行步骤
 
@@ -86,3 +86,13 @@ total_steps: 3
 - `err_frees` 收敛后是否同步减少 `rustc` debuginfo（或维持当前 debuginfo 合同），T-01 实测字节构成后再定，优先消除源码重复膨胀本身。
 
 2026-12-11 · PLAN-1327 合并候选的 28 应用原条件审计已完成。Launcher 全量冷启动 240.173 秒到预算。Jade Edit 本轮在 170.011 秒进入后端源码诊断，File Manager 在 231.733 秒进入 Rust `E0382`，三例各自的生成 Rust 与历史摘要完全一致。按原计划复测模块体量、冷编译与首帧。源码及生成 Rust 诊断见 [PLAN-1327 交付报告](reports/1327-delivery.md) 和[逐应用审计](../../../plan-artifacts/plan-1327/phase4-product-merge/report.md)。
+
+2026-12-11 · AutoOS PLAN-096 交付候选 `1327-f` 完成同配置 28 应用审计，逐仓与候选 SHA-256 回读通过。用下列样本对照后端构建、前端 Rust 发射与生成模块编译；Todo 和 Notes 的合并 Rust 后端已构建，前端 Rust 文件分别在 216.134 秒和 215.103 秒写出。Launcher、Jade Edit、File Manager 和 Todo 的生成 Rust 与 PLAN-1327 合并候选逐字节相同。保留 Jade Edit 的 `back::wsys` 源码诊断及 File Manager 在 PLAN-1327 的 `E0382`，以便在性能复测中继续跟踪。 [原始报告](../../../plan-artifacts/plan-096/audit-28-after-delivery/delivered/report.json) · [生成文件摘要](../../../plan-artifacts/plan-096/audit-28-after-delivery/generated-rust-comparison.json)
+
+| 应用 | 生成 Rust 字节 | 本轮耗时 | 结果 |
+|---|---:|---:|---|
+| Launcher | 63,453,247 | 240.289 秒 | 启动预算耗尽，已写出前端 Rust |
+| Jade Edit | 53,907,050 | 221.941 秒 | 已生成 DLL，后端源码拒绝 `has` |
+| File Manager | 79,793,912 | 240.229 秒 | 启动预算耗尽，已写出前端 Rust |
+| Todo | 15,464,981 | 240.272 秒 | 启动预算耗尽，已构建合并后端 |
+| Notes | 16,478,814 | 240.197 秒 | 启动预算耗尽，已构建合并后端 |
