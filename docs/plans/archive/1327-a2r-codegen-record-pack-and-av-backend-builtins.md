@@ -219,3 +219,5 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 2026-12-11 · `stage: review | plan_revision: 3 | outcome: pass | status: reviewed`。AC-01 至 AC-05 的实际结果、原始失败、首帧波动和后续责任见[复审记录](../../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#r3-phase-4-最终复审)。[复跑证据](../reports/1327-replay.md) 已随计划校验并保存。T-05 的合入与归档在验收之后执行。
 
 2026-12-11 · `stage: merge | plan_revision: 3 | outcome: pass | status: archived`。复审提交 `c4fafbd386` 已绑定冻结实现和证据。AutoUI 已快进到 `c00f6a61edde6869597aad716858ab49c65207d3`。AutoLang 纳入复审文档后以 range-diff 核对 20 个提交等价，已快进到 `8a567333edf4a78fe991cef8f2fbb8ea1223af16`，实现和规范与测试提交 `f2a5098808` 的对应文件一致。T-01 至 T-10 完成。[交付报告](../reports/1327-delivery.md) · [复跑入口](../reports/1327-replay.md)
+
+2026-12-11 · `stage: merge | checkpoint: cleaned`。已按 Git Bash 和 PowerShell 守卫移除 8 个专用工作树、26 个嵌套应用工作树和两条已合入分支。AutoOS 主检出复核 28 个应用清单条目，缺失 `pac.at` 为 0。原始 27 项收据和可复跑输入按具名保留 `ACE-A2R-1327-096-1328-REPLAY` 留档，供 PLAN-096 和 PLAN-1328 接续。[复跑入口](../reports/1327-replay.md)
