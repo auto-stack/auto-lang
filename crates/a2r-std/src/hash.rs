@@ -1,9 +1,13 @@
 /// File hashing has the VM's catchable failure behavior; it never substitutes
 /// an empty digest for an unreadable file.
 pub fn file_sha256(path: &str) -> String {
+    try_file_sha256(path).unwrap_or_else(|error| panic!("file_sha256: {path}: {error}"))
+}
+
+pub fn try_file_sha256(path: &str) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
-    let bytes = std::fs::read(path).unwrap_or_else(|error| panic!("file_sha256: {path}: {error}"));
-    format!("{:x}", Sha256::digest(&bytes))
+    let bytes = std::fs::read(path)?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
 }
 
 #[cfg(test)]
