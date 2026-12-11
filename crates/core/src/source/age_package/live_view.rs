@@ -164,6 +164,7 @@ pub(super) fn add_widget_views(
         add_component_views(node, index, sites, scenario, handles_root_timers, &mut program.items)
             .map_err(|mut diagnostics| PackageDiagnostic {
                 module: component.module.clone(),
+                function: None,
                 diagnostic: diagnostics.remove(0),
             })?;
     }

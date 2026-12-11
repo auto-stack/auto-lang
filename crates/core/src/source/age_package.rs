@@ -3092,6 +3092,7 @@ fn locate_all(bound: &super::packages::BoundPackages, ds: Vec<Diagnostic>) -> Ve
             let super::packages::PackageDiagnostic {
                 module,
                 mut diagnostic,
+                ..
             } = bound.locate(diagnostic);
             if let Some(segment) = bound
                 .segments
@@ -5178,6 +5179,7 @@ fn walk_widget_sites(
         let node = &component.node;
         let failure = |diagnostic| super::packages::PackageDiagnostic {
             module: component.module.clone(),
+            function: None,
             diagnostic,
         };
         let (own_package, _) = component.module.split_once("::").expect("bound module key");
@@ -5588,6 +5590,7 @@ impl WidgetArgumentSite<'_> {
             };
             let error = |code, message| super::packages::PackageDiagnostic {
                 module: self.component.module.clone(),
+                function: None,
                 diagnostic: text_diag(code, message, entry.span),
             };
             let Some(event) = event else {
@@ -5673,6 +5676,7 @@ impl WidgetArgumentSite<'_> {
         let widget = &target.node.name.name;
         let error = |code, message, span| super::packages::PackageDiagnostic {
             module: parent.clone(),
+            function: None,
             diagnostic: text_diag(code, message, span),
         };
         for (index, param) in target.node.params.iter().enumerate() {
@@ -5794,6 +5798,7 @@ impl WidgetArgumentSite<'_> {
             let Some(ty) = widget_prop_type(param) else {
                 return Err(super::packages::PackageDiagnostic {
                     module: child.clone(),
+                    function: None,
                     diagnostic: text_diag(
                         "source.age.widget-prop-type",
                         format!(
@@ -5836,6 +5841,7 @@ impl WidgetArgumentSite<'_> {
             );
             let translate = |mut ds: Vec<Diagnostic>| super::packages::PackageDiagnostic {
                 module: parent.clone(),
+                function: None,
                 diagnostic: ds.remove(0),
             };
             // PLAN-1190 (W2 026, DataTableView `PaginationControl(pageSizes:

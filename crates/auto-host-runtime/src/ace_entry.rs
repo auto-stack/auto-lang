@@ -194,6 +194,8 @@ pub struct AceRunReport {
     /// Diagnostics count when a compile/pipeline rejection carried more
     /// than the primary diagnostic.
     pub diag_count: usize,
+    /// Full diagnostic list in pipeline order when available.
+    pub diagnostics: Vec<AceDiagnostic>,
     /// Foreign lane: calls that actually dispatched through the provider
     /// table this run (per-run session counter; `None` for pure runs —
     /// the pure lane has no provider table).
@@ -216,6 +218,7 @@ impl AceRunReport {
                 message: message.into(),
             },
             diag_count: 0,
+            diagnostics: Vec::new(),
             callee_count: None,
             rejected_count: None,
             wall_ms: 0.0,
@@ -231,6 +234,7 @@ impl AceRunReport {
                 message: message.into(),
             },
             diag_count: 0,
+            diagnostics: Vec::new(),
             callee_count: None,
             rejected_count: None,
             wall_ms: 0.0,
@@ -731,6 +735,7 @@ pub fn run_ace_project_named(engine: &str, request: &AceProjectRequest<'_>) -> A
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AceDiagnostic {
     pub module: String,
+    pub function: Option<String>,
     pub stage: String,
     pub code: String,
     pub message: String,
@@ -1136,6 +1141,7 @@ pub fn run_ace_project_tests(
             span,
         } => AceTestRunOutcome::Diagnostic(AceDiagnostic {
             module: module.clone(),
+            function: None,
             stage: stage.clone(),
             code: code.clone(),
             message: message.clone(),
@@ -1476,6 +1482,7 @@ mod tests {
                         }
                     },
                     diag_count: 0,
+                    diagnostics: Vec::new(),
                     callee_count: None,
                     rejected_count: None,
                     wall_ms: 0.0,

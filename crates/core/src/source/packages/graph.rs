@@ -64,6 +64,7 @@ impl ModuleDiagnostic {
         diag.span = self.location.span.into();
         PackageDiagnostic {
             module: self.location.module.0,
+            function: None,
             diagnostic: diag,
         }
     }
