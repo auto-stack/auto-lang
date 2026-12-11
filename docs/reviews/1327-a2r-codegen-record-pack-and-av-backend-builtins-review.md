@@ -86,3 +86,21 @@ AC-01 的固定组通过条件未满足。PLAN 保持 `executing`，保留分支
 `cargo test --locked --offline -j 4 -p auto-ui-runtime --features ace-bridge --test av_backend --no-run` 使用 debug 构建 64.410 秒。新覆盖用例 `checked_backend_preserves_bound_http_and_fs_receivers` 单项执行 0.08 秒，含启动收尾 0.272 秒。JSON、文件、环境对照 0.09 秒，HTTP 418 与响应体续跑对照 2.29 秒。整组 6 通过、1 失败，测试 3.98 秒。剩余一项仍是 `017-chat` demo 的历史 `pub` 诊断，span 323..326。
 
 三轮证据保存在 `D:/autostack/plan-artifacts/plan-1327/repair-bound-backend/` 的 `pre-fix-receipts.json`、`fixed-probe-receipts.json` 与 `fixed-test-results.json`。本次修复复核通过。AutoLang 未改，完整固定组 AC-01 的 27 项基线失败仍阻断整体合并。28 应用结果继续绑定原审计候选，本次修复验证采用后端真实入口和对照用例。
+
+## r3 Phase 4 最终复审
+
+2026-12-11 · `stage: review | plan: PLAN-1327 | plan_revision: 3 | review_scope: final | outcome: pass`。本聊天按冻结差异、程序行为和原始执行收据复核。
+
+| 检出 | AutoLang | AutoUI |
+|---|---|---|
+| 合并主线 | `63d640a61add7e9e42a10b0ae6fbcdf1b10fd4e2` | `7326173006d69525b53cb1f15d76c2c03f169d5f` |
+| 同配置基线 | `d6d7284970a50b57080349ef1ef399ef8bc5b58c` | `7326173006d69525b53cb1f15d76c2c03f169d5f` |
+| 合并候选 | `f2a5098808e54d8fffc69799893dc543c618670f` | `c00f6a61edde6869597aad716858ab49c65207d3` |
+
+- **AC-01、AC-05 通过。** AutoMusk 修复后的完整固定候选 `9b8bbde098` 共选中 5,074 项，5,073 通过，1 项同诊断基线失败，0 未终态。043 合入后按已核对范围刷新，五个完整固定组及 AV 74 个候选用例共 2,656 项，2,655 通过、1 项同诊断基线失败、0 未终态、零新增失败。所余为 Native 的 `ENV_GET` 闭包指纹断言，主线和候选均返回 `e9082b7f5289a35f`。原 27 项全部通过。七项独占计时复跑沿用原断言和预算。两次完整 AV 组的原始 1,800 秒上限及后续补跑收据已保留。[固定回归证据](../../../plan-artifacts/plan-1327/plan-1327-fixed-evidence.zip)
+- **AC-01 AutoUI 通过。** 8 项 guest 模块用例和 1 项宽帧显式构建用例通过，三项受检后端定向通过。完整后端主线为 3 通过、1 失败，候选为 6 通过、1 失败。两侧均在 Chat 示例后端的文本阶段报告 `source.unsupported`，位置 323..326。复核了模块、导入别名和局部对象的接收者解析。[产品审计证据](../../../plan-artifacts/plan-1327/plan-1327-product-evidence.zip)
+- **AC-02 通过。** Video Player 与 Photo Gallery 发布首帧，Database、AutoGet、Jade Edit、Chat、Calendar 的现诊断在后端。Weather、Charts 和 RealWorld 已到达后端。File Manager 已生成与对照相同的 79,793,912 字节 Rust，并显露 `E0382` 已移动值诊断。具名记录 seed 的 UTF-8 布局、实编译加载、普通宽帧的实参不足及 Wave 2 专用帧的负控均核验。[固定与产品收据](../plans/reports/1327-replay.md)
+- **AC-03 通过。** AutoMusk、Paint 发布首帧，Sys Monitor 在同候选的两次独立冷跑中分别用时 19.098、20.431 秒且均出首帧。两轮主流程的 Sys Monitor 生成 Rust 摘要一致。Jade Garden 首诊断已落在 `List<Str>` HOF 元素域，Tetris 落在 `str` 下标字义。HTTP 的状态和正文、文件环境操作与异步续跑均有通过的后端定向检查。[产品审计证据](../../../plan-artifacts/plan-1327/plan-1327-product-evidence.zip)
+- **AC-04 通过。** 28 个固定 app 全量均取得终态，输入回读 verified，三件候选 SHA-256 回读通过，V-NEG/B-A01 5/5。单轮首帧 9/28。计入 Sys Monitor 的同条件补跑后，确认 10/28，与历史通过名单一致。Launcher 冷启动 240.173 秒到预算，Jade Edit 和 File Manager 本轮分别在 170.011、231.733 秒到达后端源码和 Rust 诊断，三者各自的生成 Rust 与历史快照逐字节一致。[逐应用报告与复跑入口](../plans/reports/1327-replay.md)
+
+SD-01 的具名记录 seed、普通宽帧和 Wave 2 专用帧边界，以及 SD-02 的受检 JSON／文件／HTTP 与续跑，均核对至现行 `m2-autoui.md`。标准库生成 API 文档 `--check` 验证 143,691 字节。集合运行时的 `COLL_TRAPS_FROZEN` 声明和语言数值运行时字节与原边界一致。合入范围只含规范、实现、测试和计划证据。

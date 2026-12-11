@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1327
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: reviewed                # drafting → executing → execution_done → reviewed → archived
 feature_name: a2r-codegen-record-pack-and-av-backend-builtins
 author: []
 created_at: 2026-12-10
@@ -17,7 +17,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [a2x-rust, ace-core, ace-av-core, ace-av, ace-native, ace-stdlib]
-current_step: 3
+current_step: 9
 total_steps: 10
 ---
 
@@ -109,14 +109,14 @@ total_steps: 10
 - [x] **T-01**（Phase 1）修复 `a2x-rust` 剩余 4 个 `rustc` 错（`E0308`/`E0596`/`E0106`）、接入 `console.clear`/`time.now-ms` intrinsic 并修复 `016-calendar` `use-after-move`。
 - [x] **T-02**（Phase 2）实现具名 `record -> A2xDyn` 打包合成与 `seed` record 字段支持，并补齐单测。
 - [x] **T-03**（Phase 3）在 `ace-core` / `ace-av-core` 补齐 `json.*` + 后端 `http`、`fs.write`、`sys.*`、`auto.env` 受检后端原语（先做并发边界核查后再改共享表）。
-- [ ] **T-04** 执行完整固定组并集、AutoUI A2R guest 和后端回归，读回复审基线与实际运行结果。
+- [x] **T-04** 执行完整固定组并集、AutoUI A2R guest 和后端回归，读回复审基线与实际运行结果。
 - [ ] **T-05** 核对冻结候选、V-NEG/B-A01 与 28 应用完整审计，记录两个后续计划的交接。复审通过后合入并归档。
 
-- [ ] **T-06**（Phase 4）修复两项 A2R 包集合运行时失败，完成 AC-05 对照。
-- [ ] **T-07**（Phase 4）修复三项 Windows 原生链接和 PE 审计失败，完成 AC-05 对照。
-- [ ] **T-08**（Phase 4）修复标准库 FFI 覆盖与生成 API 文档漂移，完成 AC-05 对照。
-- [ ] **T-09**（Phase 4）修复 13 项 AGE/AV 绑定和图形失败，完成 AC-05 对照。
-- [ ] **T-10**（Phase 4）修复或以同条件证实关闭七项预算失败，完成 AC-05 对照。
+- [x] **T-06**（Phase 4）修复两项 A2R 包集合运行时失败，完成 AC-05 对照。
+- [x] **T-07**（Phase 4）修复三项 Windows 原生链接和 PE 审计失败，完成 AC-05 对照。
+- [x] **T-08**（Phase 4）修复标准库 FFI 覆盖与生成 API 文档漂移，完成 AC-05 对照。
+- [x] **T-09**（Phase 4）修复 13 项 AGE/AV 绑定和图形失败，完成 AC-05 对照。
+- [x] **T-10**（Phase 4）修复或以同条件证实关闭七项预算失败，完成 AC-05 对照。
 
 ## 8. 复审记录
 
@@ -211,3 +211,9 @@ AutoUI `av_backend` 在新基线上显式准备 85.086 秒。新增 HTTP 续跑�
 2026-12-11 · `stage: work | plan_revision: 3 | status: executing`。合入 PLAN-178 后的第一轮六组联合执行保留 [原始收据](../../../plan-artifacts/plan-1327/phase4-fixed-candidate-wave2/full/results.json)。AV 已通过 2,428 项，组时限到达时 64 项未终态。原七项计时用例全部在原预算内通过。A2X 的 Wave 2 负控发现普通入口误接宽场景事件，Native 另有一项闭包指纹断言待同配置基线复验。
 
 源码修复提交 `207d6b29e6` 保留普通宽 handler，并将专用宽场景事件约束到 Wave 2 准入。候选 `b2919114d1` 的 Wave 2 用例、记录布局和记录 seed 实编译读回 3/3 通过，AV 定向检查 6/6 通过。正式联合复跑用同一配置对照主线 `ce63852581` 和候选，基线检出 `71e1762e17` 只叠加同一 nextest 配置。当前状态仍为 executing。原 27 项、补跑和排除记录全部保留。[复跑命令](../../../plan-artifacts/plan-1327/phase4-replay.md) · [原始失败收据归档](../../../plan-artifacts/plan-1327/phase4-original-fixed-receipts.zip) · [定向复验收据](../../../plan-artifacts/plan-1327/phase4-wave2-abi-repair/results.json)
+
+### r3 Phase 4 最终复审
+
+2026-12-11 · `stage: work | plan_revision: 3 | status: execution_done`。AutoMusk 同 pin 回归已修复。具名和位置参数记录构造共享既有 AGE `.to_int()` 整数上下文转换，Option 用例继续通过。修复后的完整六组对照与合入前 043 刷新均通过，原 27 项关闭。冻结合并候选为 AutoLang `f2a5098808`，AutoUI `c00f6a61ed`。
+
+2026-12-11 · `stage: review | plan_revision: 3 | outcome: pass | status: reviewed`。AC-01 至 AC-05 的实际结果、原始失败、首帧波动和后续责任见[复审记录](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#r3-phase-4-最终复审)。[复跑证据](reports/1327-replay.md) 已随计划校验并保存。T-05 的合入与归档在验收之后执行。
