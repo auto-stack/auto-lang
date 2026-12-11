@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1328
-status: reviewed
+status: archived
 feature_name: a2r-module-size-and-compile-time
 author: []
 created_at: 2026-12-10
@@ -62,7 +62,7 @@ total_steps: 3
 
 - **AC-01**。`ace-a2x` 固定组及 `plan1192_hidden_record_free` 释放验证通过，Rust 事件模块传播错误不出现悬垂、泄漏或重复释放。
 - **AC-02**。Launcher 和 File Manager 的生成 Rust 体积显著下降。Launcher 在 120 秒内出首帧。Todo、Notes 在历史 240 秒冷启动预算内出首帧。File Manager 在同一预算内完成冷编译，核对首帧或独立的下游源码诊断。
-- **AC-03**。使用 [AutoOS PLAN-096](../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md) 交付的 28 个 app pin 完成原配置全量复跑，候选及输入回读通过。基线确认的 16 项保持通过，保留原始全量结果及同配置补跑，逐个核对新增首帧。
+- **AC-03**。使用 [AutoOS PLAN-096](../../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md) 交付的 28 个 app pin 完成原配置全量复跑，候选及输入回读通过。基线确认的 16 项保持通过，保留原始全量结果及同配置补跑，逐个核对新增首帧。
 
 ## 7. 执行步骤
 
@@ -72,7 +72,7 @@ total_steps: 3
 
 ## 8. 复审记录
 
-2026-12-10 · `stage: new | plan_id: auto-lang/PLAN-1328 | plan_revision: 1 | status: drafting`。与功能修复 [PLAN-1327](archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 解耦单列，避免性能优化改动与功能修复互相阻塞复审。
+2026-12-10 · `stage: new | plan_id: auto-lang/PLAN-1328 | plan_revision: 1 | status: drafting`。与功能修复 [PLAN-1327](1327-a2r-codegen-record-pack-and-av-backend-builtins.md) 解耦单列，避免性能优化改动与功能修复互相阻塞复审。
 
 2026-12-11 · 用户确认冷编译超时由本计划跟进。PLAN-1327 的固定候选（AutoLang `8023082a24`、AutoUI `06567f76`）在同一全量审计中复现以下数据。T-01 对三例统计字节与清理调用构成，T-03 用同 pin 复测超时及首帧，并保留原计划的控制应用。
 
@@ -88,9 +88,9 @@ total_steps: 3
 
 - `err_frees` 收敛后是否同步减少 `rustc` debuginfo（或维持当前 debuginfo 合同），T-01 实测字节构成后再定，优先消除源码重复膨胀本身。
 
-2026-12-11 · PLAN-1327 合并候选的 28 应用原条件审计已完成。Launcher 全量冷启动 240.173 秒到预算。Jade Edit 本轮在 170.011 秒进入后端源码诊断，File Manager 在 231.733 秒进入 Rust `E0382`，三例各自的生成 Rust 与历史摘要完全一致。按原计划复测模块体量、冷编译与首帧。源码及生成 Rust 诊断见 [PLAN-1327 交付报告](reports/1327-delivery.md) 和[逐应用审计](../../../plan-artifacts/plan-1327/phase4-product-merge/report.md)。
+2026-12-11 · PLAN-1327 合并候选的 28 应用原条件审计已完成。Launcher 全量冷启动 240.173 秒到预算。Jade Edit 本轮在 170.011 秒进入后端源码诊断，File Manager 在 231.733 秒进入 Rust `E0382`，三例各自的生成 Rust 与历史摘要完全一致。按原计划复测模块体量、冷编译与首帧。源码及生成 Rust 诊断见 [PLAN-1327 交付报告](../reports/1327-delivery.md) 和[逐应用审计](../../../../plan-artifacts/plan-1327/phase4-product-merge/report.md)。
 
-2026-12-11 · AutoOS PLAN-096 交付候选 `1327-f` 完成同配置 28 应用审计，逐仓与候选 SHA-256 回读通过。用下列样本对照后端构建、前端 Rust 发射与生成模块编译；Todo 和 Notes 的合并 Rust 后端已构建，前端 Rust 文件分别在 216.134 秒和 215.103 秒写出。Launcher、Jade Edit、File Manager 和 Todo 的生成 Rust 与 PLAN-1327 合并候选逐字节相同。保留 Jade Edit 的 `back::wsys` 源码诊断及 File Manager 在 PLAN-1327 的 `E0382`，以便在性能复测中继续跟踪。 [原始报告](../../../plan-artifacts/plan-096/audit-28-after-delivery/delivered/report.json) · [生成文件摘要](../../../plan-artifacts/plan-096/audit-28-after-delivery/generated-rust-comparison.json)
+2026-12-11 · AutoOS PLAN-096 交付候选 `1327-f` 完成同配置 28 应用审计，逐仓与候选 SHA-256 回读通过。用下列样本对照后端构建、前端 Rust 发射与生成模块编译；Todo 和 Notes 的合并 Rust 后端已构建，前端 Rust 文件分别在 216.134 秒和 215.103 秒写出。Launcher、Jade Edit、File Manager 和 Todo 的生成 Rust 与 PLAN-1327 合并候选逐字节相同。保留 Jade Edit 的 `back::wsys` 源码诊断及 File Manager 在 PLAN-1327 的 `E0382`，以便在性能复测中继续跟踪。 [原始报告](../../../../plan-artifacts/plan-096/audit-28-after-delivery/delivered/report.json) · [生成文件摘要](../../../../plan-artifacts/plan-096/audit-28-after-delivery/generated-rust-comparison.json)
 
 | 应用 | 生成 Rust 字节 | 本轮耗时 | 结果 |
 |---|---:|---:|---|
@@ -112,8 +112,10 @@ total_steps: 3
 
 2026-12-12 · T-03 首次全量开始后，固定审计组的七个兄弟检出陆续消失，保留 runs/all-v2/report.json 和 invalid-inputs.json。Reader、Music Player、Photo Gallery 等缺依赖结果不计入全量验收。已从冻结提交重建七个检出，锁定并关联到本聊天，在相同候选、28 个 pin 和新冷缓存下以 runs/all-locked 重跑。首次全量中 Launcher 87.069 秒出帧，Todo 238.908 秒产出 DLL，240.316 秒到截止且无首帧收据。此轮数据仅作诊断，最终结论以输入回读通过的运行及独立补跑为准。
 
-2026-12-12 · stage: work | outcome: pass | status: execution_done。冻结候选按原顺序跑完 28 项，SHA-256 和 28 个 app 输入回读通过。首帧 19/28，原 16 项全部保持，新增 Launcher、Todo、Notes。Launcher 36.535 秒，Todo 123.201 秒，Notes 134.107 秒。File Manager 在 50.856 秒生成 DLL，51.672 秒到 `back::downloads` 的 `let task` 源码诊断。全量 865.188 秒，准备 4.031 秒，最终轮无超时。 [可复跑审计](../../../plan-artifacts/plan-1328/report.md)
+2026-12-12 · stage: work | outcome: pass | status: execution_done。冻结候选按原顺序跑完 28 项，SHA-256 和 28 个 app 输入回读通过。首帧 19/28，原 16 项全部保持，新增 Launcher、Todo、Notes。Launcher 36.535 秒，Todo 123.201 秒，Notes 134.107 秒。File Manager 在 50.856 秒生成 DLL，51.672 秒到 `back::downloads` 的 `let task` 源码诊断。全量 865.188 秒，准备 4.031 秒，最终轮无超时。 [可复跑审计](../../../../plan-artifacts/plan-1328/report.md)
 
-首次固定组 2,037 项有 2 个失败。PLAN-1074 用例要求旧的 `match` 渲染，PLAN-981 用例警报新增逗号引起的 AGE 包文法摘要改动。原 AGE 文法在同一冻结用例通过。保留失败收据，检查显示 helper 和 `?` 传播，核对有效字段逗号及无效双逗号。其余冻结 profile 摘要用例通过。最终 `ace-a2x` 674/674、`ace-source` 1,363/1,363，排除 16，未运行终态 0。正式准备 76.642 秒，测试命令 112.466 秒。显式构建验证 3/3，新故障注入单例实际 0.54 秒。 [初次固定组](../../../plan-artifacts/plan-1328/fixed-union-run/results.json) · [最终固定组](../../../plan-artifacts/plan-1328/fixed-union-final-run/results.json)
+首次固定组 2,037 项有 2 个失败。PLAN-1074 用例要求旧的 `match` 渲染，PLAN-981 用例警报新增逗号引起的 AGE 包文法摘要改动。原 AGE 文法在同一冻结用例通过。保留失败收据，检查显示 helper 和 `?` 传播，核对有效字段逗号及无效双逗号。其余冻结 profile 摘要用例通过。最终 `ace-a2x` 674/674、`ace-source` 1,363/1,363，排除 16，未运行终态 0。正式准备 76.642 秒，测试命令 112.466 秒。显式构建验证 3/3，新故障注入单例实际 0.54 秒。 [初次固定组](../../../../plan-artifacts/plan-1328/fixed-union-run/results.json) · [最终固定组](../../../../plan-artifacts/plan-1328/fixed-union-final-run/results.json)
 
-2026-12-12 · stage: review | scope: final | outcome: pass | reviewed_commit: 8de0a06b6d | next: merge。AC-01/02/03 和现有 Spec 增量均已复核，源码诊断按固定输出记录。 [正式复审](../reviews/1328-a2r-module-size-and-compile-time-review.md)
+2026-12-12 · stage: review | scope: final | outcome: pass | reviewed_commit: 8de0a06b6d | next: merge。AC-01/02/03 和现有 Spec 增量均已复核，源码诊断按固定输出记录。 [正式复审](../../reviews/1328-a2r-module-size-and-compile-time-review.md)
+
+2026-12-12 · stage: merge | outcome: pass | landed: 2d7266edbf708733e7c3b95e292abed8f7eb6194。快进合入 master，已回读复审提交的生产代码和 Spec，文档 blob 2d8885575cf8df5e1c4b3a0ed9672ed866c0cec0。19/28 为本次冻结输入下的实际首帧覆盖率。 [交付报告](../reports/1328-delivery.md)

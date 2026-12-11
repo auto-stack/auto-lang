@@ -31,7 +31,7 @@ total_steps: 10
 
 ## 1. 目标
 
-修复 28 应用 A2R 审计暴露的共享编译器与宿主阻断，冻结当前交付的代码与验证基线。应用源码与后端源码兼容项由 [AutoOS PLAN-096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 跟进，生成 Rust 的冷编译超时由 [PLAN-1328](../1328-a2r-module-size-and-compile-time.md) 跟进。
+修复 28 应用 A2R 审计暴露的共享编译器与宿主阻断，冻结当前交付的代码与验证基线。应用源码与后端源码兼容项由 [AutoOS PLAN-096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 跟进，生成 Rust 的冷编译超时由 [PLAN-1328](1328-a2r-module-size-and-compile-time.md) 跟进。
 
 ## 2. 架构方案
 
@@ -100,7 +100,7 @@ total_steps: 10
 - **AC-01**：以同配置对照当前主线和冻结候选。完整 AutoLang 固定组按原选择取得终态，候选零新增失败，既有失败诊断与触发阶段可对账。AutoUI A2R guest 与新增受检后端用例通过。保留原始组收据、超时、失败、排除及后续补跑证据，`COLL_TRAPS_FROZEN` 不变。组时限导致的未到达可从同一准备归档补齐终态，保留原始组退出状态。
 - **AC-02**：Phase 1 目标（`030`、`029`、`026`、`auto-get`、`jade-edit`、`017`、`016`）全部跨过当前前端阻断；Phase 2 目标（`014`、`027`、`024`、`023`）全部跨过 `record` 打包/`seed` 阻断。
 - **AC-03**：Phase 3 目标（`auto-musk`、`jade-garden`、`031-paint`、`025-sys-monitor`、`036-tetris`）跨过 `back/api.at` 原语阻断。
-- **AC-04**：盖章候选在固定的 28 个 app pin 上完成全量审计，所有工具通过 SHA-256，提交回读 verified，V-NEG/B-A01 5/5，保留实际首帧计数和逐应用失败。全通目标由 [AutoOS PLAN-096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 与 [PLAN-1328](../1328-a2r-module-size-and-compile-time.md) 推进，Minesweeper 的全量首帧波动纳入 PLAN-096 的回归证据。
+- **AC-04**：盖章候选在固定的 28 个 app pin 上完成全量审计，所有工具通过 SHA-256，提交回读 verified，V-NEG/B-A01 5/5，保留实际首帧计数和逐应用失败。全通目标由 [AutoOS PLAN-096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 与 [PLAN-1328](1328-a2r-module-size-and-compile-time.md) 推进，Minesweeper 的全量首帧波动纳入 PLAN-096 的回归证据。
 
 - **AC-05**：Phase 4 的 27 项逐项关闭，证据为保留原条件的复跑通过，或主线已修复后候选在同条件下保持通过。用例身份或载体更新时记录映射、原始失败和等价行为断言。覆盖、预算或拒绝规则调整须有合同依据。
 
