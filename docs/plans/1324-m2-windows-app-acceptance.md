@@ -269,6 +269,12 @@ T-03 第五版已通过实际安装、生成、锁定和 `cargo build --locked -
 
 T-03 单锁修复的直接验证。以 `9847f87d28` 的真实发射模块转译锁定的 013 `db.at`，确认只生成一次加锁的自增。用原样发射的 Rust 后端编译隔离调用程序，无超时，新增两条不同 ID 的任务、更新勾选和读取已勾选记录均通过。见 `todo-delivery/global-increment-emitter-probe`。这项覆盖生成后端行为，第六版真实界面仍待配对工具和构建窗口。
 
+2026-12-11 · `stage: work` · 复审核对。当前为 `executing`、1/6。T-03 中 013 R6 新增/勾选与 AutoEdit 两拓扑标签切换已过。按同一新版安装补跑 AutoEdit 完整业务，split 的延长取证重放通过打开和切换，两个替换输入已在受检包提交，点击“全部替换”后 25.623 秒内未观察到替换结果，原文件字节保持。见 `auto-edit/a2r-full-business-split-r2-1324/receipt.json` 与事件记录。A2R 的保存/重开和权限验收仍未完成。
+
+T-03 013 交付恢复的原合同要求旧 A、候选 B、还原 A 各通过新增和勾选。PLAN-1015 的正式记录已确认历史包的 AddTodo 缺口，保留历史身份与失败，不以 R6 代填。新版安装用早期冻结的 `4a6de667` 示例副本试编时，因缺少 `b6d43fe3` 提交的类型化端点而在生成应用里报 E0609。随后从 `434bbb54` 的 Git 原样源码投影 Rust 入口，用新版具体安装正式生成、核包和锁定离线构建。候选 B 实窗重放以独有标记新增，任务数 4→5，勾选后经 Completed 读回，历时 2.392 秒。B 的缺资源副本具名拒绝，上一版 R6 的清单和可执行文件身份保持。见 `todo-delivery/current-b-exact-source-1324/{business/receipt,missing-resource-negative}.json`。
+
+T-02/T-04 仍缺 AutoOS 正式桌面装配与逐产品业务、安装、恢复及负控收据。AutoOS PLAN-096 仍为 `drafting`，负责产品源与组合 gitlink；PLAN-1327 仍为 `executing`，相关首帧审计不替代已安装业务。T-05 最终复审与 T-06 归档合并清理等 T-04 证据闭合。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
