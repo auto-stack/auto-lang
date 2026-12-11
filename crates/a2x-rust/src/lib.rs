@@ -25,6 +25,7 @@ pub mod foreign_bridge;
 pub mod lower;
 pub mod lower_coll;
 pub mod module;
+mod module_checkpoint;
 pub mod print;
 /// PLAN-921: the Rust [`ace_a2x_core::target::TargetProvider`]
 /// implementation (byte-identical relocation of the session's former

@@ -1003,7 +1003,7 @@ fn build_root_from_program(
     }
     objects.push(ObjectInput {
         name: "acmod-state".to_string(),
-        bytes: crate::acmod_state::emit_state_support_coff(&module)?,
+        bytes: crate::acmod_state::emit_state_support(&module, &root_layout, wave2)?,
     });
 
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
@@ -1040,6 +1040,9 @@ fn build_root_from_program(
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
+    if wave2 {
+        exports.push(crate::acmod_state::WAVE2_CHECKPOINT_SYMBOL.to_string());
+    }
     if host.uses_host() {
         exports.push(crate::acmod_host::BIND_SYMBOL.to_string());
     }
@@ -1070,6 +1073,7 @@ fn build_root_from_program(
                 package,
                 graphics_hook.as_ref().map(|(name, _)| *name),
                 root_component,
+                wave2,
             )
         },
     )?;
@@ -1306,6 +1310,7 @@ fn receipt_json_root(
     package: Option<(&str, &[(String, String)])>,
     graphics_hook: Option<&str>,
     root_component: Option<&ace_core::source::age_component::RootComponentLocation>,
+    wave2: bool,
 ) -> String {
     let mut out = String::new();
     out.push_str("{\n");
@@ -1422,6 +1427,12 @@ fn receipt_json_root(
         crate::acmod_state::STATE_OPEN_SYMBOL,
         crate::acmod_state::STATE_RELEASE_SYMBOL
     ));
+    if wave2 {
+        out.push_str(&format!(
+            "  \"wave2_checkpoint\": \"{}\",\n",
+            crate::acmod_state::WAVE2_CHECKPOINT_SYMBOL,
+        ));
+    }
     out.push_str("  \"cells\": [\n");
     let list_meta = crate::acmod_state::layout(module).ok();
     for (index, cell) in cells.iter().enumerate() {

@@ -403,7 +403,7 @@ pub fn quat_slerp(a Quat, b Quat, t float) Quat {
     if qa_len <= 0.0 || qb_len <= 0.0 { return quat_identity() }
 
     var dot float = qa.x * qb_raw.x + qa.y * qb_raw.y + qa.z * qb_raw.z + qa.w * qb_raw.w
-    var qb Quat = qb_raw
+    var qb Quat = Quat { x: qb_raw.x, y: qb_raw.y, z: qb_raw.z, w: qb_raw.w }
     if dot < 0.0 {
         qb = Quat { x: 0.0 - qb_raw.x, y: 0.0 - qb_raw.y, z: 0.0 - qb_raw.z, w: 0.0 - qb_raw.w }
         dot = 0.0 - dot

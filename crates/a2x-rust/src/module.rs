@@ -33,6 +33,8 @@ use crate::lower::{lower_functions, referenced_function_defs, rust_fn_name};
 use crate::print::print_program;
 use crate::rt::record_text_runtime_source;
 
+pub use crate::module_checkpoint::{CHECKPOINT_SYMBOL, FINISH_SYMBOL, RELEASE_SYMBOL};
+
 /// ABI tag of the generated Rust module.
 pub const A2R_MODULE_ABI: &str = "a2r.mod/1";
 
@@ -707,6 +709,9 @@ fn assemble_event_program_module_inner(
     // call remains instead of emitting a silent generic no-op.
     reject_unresolved_free_helpers(&body)?;
     lib.push('\n');
+    if wave2 {
+        crate::module_checkpoint::emit(&mut lib, &lowered);
+    }
 
     // C surface. PLAN-1103: the package resource/global initializers run
     // in the checked dependency order BEFORE the event init (the AC state

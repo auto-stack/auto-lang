@@ -63,6 +63,7 @@ pub struct StateRoot {
     pub size_entry: String,
     pub open_entry: String,
     pub release_entry: String,
+    pub wave2_checkpoint: Option<String>,
 }
 
 /// PLAN-1172: the host binding a receipt declares. Present only for a
@@ -439,6 +440,16 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 .as_str()
                 .unwrap_or("")
                 .to_string(),
+            wave2_checkpoint: value
+                .get("wave2_checkpoint")
+                .map(|symbol| {
+                    if symbol.as_str() == Some(crate::acmod_state::WAVE2_CHECKPOINT_SYMBOL) {
+                        Ok(crate::acmod_state::WAVE2_CHECKPOINT_SYMBOL.into())
+                    } else {
+                        Err(mismatch("invalid Wave 2 checkpoint export"))
+                    }
+                })
+                .transpose()?,
         })
     } else {
         None
@@ -735,7 +746,10 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         .transpose()?;
     // The two state exports are part of the module's identity in root mode.
     if let Some(root) = &root {
-        for entry in [&root.size_entry, &root.open_entry, &root.release_entry] {
+        for entry in [&root.size_entry, &root.open_entry, &root.release_entry]
+            .into_iter()
+            .chain(root.wave2_checkpoint.iter())
+        {
             if entry.is_empty() {
                 return Err(mismatch("receipt `state` names an empty state entry"));
             }
