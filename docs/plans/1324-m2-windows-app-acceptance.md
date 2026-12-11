@@ -305,6 +305,8 @@ T-04 产品预检。用正式安装的 Tool 与冻结源码原跑随仓套件，
 
 T-04 原套件串行对照保留 A21 音乐播放器 3 项红与 A24 系统监控 2 项红。A21 的 5 秒 WAV 读为 0 秒，后两项未见预期媒体实例。A24 两项均到窗口验收期限时仍不足 6 帧。各执行 23.978 / 52.429 秒，见 `t04-pinned-media-monitor-serial`。`t04-preflight-current.json` 固定 31 个产品和 13 个 CLI/消费者的逐格状态，AutoEdit 完成 V-03，有定向收据 13 行，30 行仍缺正式安装业务收据。T-04 最终执行需统一产品和共享运行时供料；该清单记录的定向证据按身份与断言核销。
 
+2026-12-11 · 上游对账。本会话按授权接手 AutoOS PLAN-096。「排查 AutoOS Rust 适配问题」会话继续处理 PLAN-1327 r3 的 Windows 固定回归。096 的 `auto-os-config@1afc719` 消费此前 1324 的原生桥提交并补齐设置编辑路由，当前实窗 AV merged/split 两格完成选模块、添加块、保存和旧数据备份。Solitaire `a43a351`、Tetris `a06b6b6` 均有原套件 4/4 的冻结工具验证。源码、装配与正式发布产物的统一签收继续跟踪 [AutoOS PLAN-096](../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md)。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
