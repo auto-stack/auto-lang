@@ -76,3 +76,13 @@ AC-01 的固定组通过条件未满足。PLAN 保持 `executing`，保留分支
 主线三项均复现候选诊断，归类为基线失败。本轮无需针对这三项修改 PLAN-1327 的实现。上轮未通过的 27 项现在均有基线对照，其中 24 项是历史收据，3 项为本轮主线复跑。AC-01 的完整固定组通过条件仍未满足。复审保持阻断，候选和工作树保留，合并与归档待门禁通过。
 
 本轮材料为 `D:/autostack/plan-artifacts/plan-1327/review-current-main-3-comparison.md`、`review-current-main-3/selection.json` 与 `review-current-main-3/results/results.json`。主线收据 SHA-256 为 `444ab6aacfa385a7ef67a94e2565c7351cbd76d6f77ec62fb6787073203ce79a`。
+
+## 后端接收者回归修复复核
+
+2026-12-11 · `plan_revision: 2` · `outcome: blocked`。本聊天复核 AutoUI 候选 `b1841091d24e216498286a0d5ad3e0c2d9b9e2d8`，AutoLang 依赖 `407efe3fc005467b5cc9326f6a680fc31be626b7`。AutoUI 原候选 `4797803c1b1130dff9b2eead7dc62ff141fcd4fe` 的 `host::adapt` 在包绑定前直接改写 `http.get` 和 `fs.write`。同包 `http`、`use helper as fs` 和局部 `http` 对象三个原用例在 PLAN-1323 保留的 AutoUI 基线库通过，原候选均报 `source.type-mismatch`。基线原始返回值分别为 `"module:sample"`、`"sample:content"`、`"sample42"`。
+
+修复把新增兼容调用注册为普通包模块，候选的源码绑定先处理已有的局部值、类型、全局值和导入别名。已有同名模块时保留该模块的成员。没有同名模块时，由兼容模块导出原宿主操作，沿用 HTTP 挂起续跑及文件写入实现。对修复版使用三份原输入通过 `open_checked_file_session` 与合并后端的 API 调度再次执行，返回值分别与基线一致。三项重放墙钟为 0.245、0.079、0.143 秒。
+
+`cargo test --locked --offline -j 4 -p auto-ui-runtime --features ace-bridge --test av_backend --no-run` 使用 debug 构建 64.410 秒。新覆盖用例 `checked_backend_preserves_bound_http_and_fs_receivers` 单项执行 0.08 秒，含启动收尾 0.272 秒。JSON、文件、环境对照 0.09 秒，HTTP 418 与响应体续跑对照 2.29 秒。整组 6 通过、1 失败，测试 3.98 秒。剩余一项仍是 `017-chat` demo 的历史 `pub` 诊断，span 323..326。
+
+三轮证据保存在 `D:/autostack/plan-artifacts/plan-1327/repair-bound-backend/` 的 `pre-fix-receipts.json`、`fixed-probe-receipts.json` 与 `fixed-test-results.json`。本次修复复核通过。AutoLang 未改，完整固定组 AC-01 的 27 项基线失败仍阻断整体合并。28 应用结果继续绑定原审计候选，本次修复验证采用后端真实入口和对照用例。
