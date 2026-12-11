@@ -26,4 +26,4 @@
 
 - `tag_union_and_take_execute` 从固定门的 `source.legacy-tag-declaration` 转为通过，保留整数 42 和 `live_after == 0` 的断言。它与已通过的 v08 枚举/union 载荷见证分别耗时 0.077 s。
 - `t01_bisect_faces` 的 B32 由同一测试二进制用 `--exact ... --nocapture` 重放，输出 `ok:42|out=""`，退出 0，整段 3.214 s。Native 继续检查 MIR、admit 和 COFF 发射。Python 仍要求非空 Python 片段，内嵌源码、`.at` 与 `.case.ad` 的 Auto 区块一致，既有 Python 预期文本无变更。
-- 三个 `p1331_` 用例继续证明旧声明的原跨度和迁移提示、`tag`/`copy` 标识符在包入口执行、以及局部名恢复的保留字定位。日志位于 `D:/autostack/plan-artifacts/plan-1331/merge-tag-*.log`。发现和清理耗时未独立观测，构建列沿用 Cargo 日志精度。无新增用例。待合入固定门结果见 [PLAN-1330](../plans/1330-ace-multimodule-script-host.md)。
+- 三个 `p1331_` 用例继续证明旧声明的原跨度和迁移提示、`tag`/`copy` 标识符在包入口执行、以及局部名恢复的保留字定位。日志位于 `D:/autostack/plan-artifacts/plan-1331/merge-tag-*.log`。发现和清理耗时未独立观测，构建列沿用 Cargo 日志精度。无新增用例。固定门结果及直接合入裁定见 [PLAN-1330](../plans/archive/1330-ace-multimodule-script-host.md)。

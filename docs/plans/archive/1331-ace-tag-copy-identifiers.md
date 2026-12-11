@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1331
-status: reviewed
+status: archived
 feature_name: ace-tag-copy-identifiers
 author: []
 created_at: 2026-12-10
@@ -34,7 +34,7 @@ Rust、`grammars/*.at`、ACE CST/语法 profile、ACE AV、普通项目执行入
 
 ## 4. 需求分析与背景调查
 
-- 需求来源为 [AutoPub PLAN-006 报告](D:/autostack/plan-artifacts/plan-006/ACE引擎语法问题报告.md) §3、§7，背景见 [全局总览](../specs/overview.md)、[M2 聚合规范](../specs/ace-migration/m2-aggregates.md) L-12/L-13、[PLAN-962](archive/962-ace-m2-aggregates.md) 相关声明设计。
+- 需求来源为 [AutoPub PLAN-006 报告](D:/autostack/plan-artifacts/plan-006/ACE引擎语法问题报告.md) §3、§7，背景见 [全局总览](../../specs/overview.md)、[M2 聚合规范](../../specs/ace-migration/m2-aggregates.md) L-12/L-13、[PLAN-962](962-ace-m2-aggregates.md) 相关声明设计。
 - `grammars/auto-source.at` 中 `tag-item` 与 enum 声明共享 AST 投影，`union-item` 独立。AGE 的 `for tag`、`button tag`、`.tag`、参数和配置键已有特定位置准入。当前基线采样找到两处真实跟踪 `tag Name { … }` 源码夹具，见 `crates/core/tests/fixtures/aggregates_962/v08_union_tag_branch.at` 与 `crates/auto-lang/test/a2p/02_types/005_tag/tag.at`，T-01 续查生成器、文档和消费仓。
 - 当前搜索中 `r-copy` 在三张 grammar 中预留，在 `auto-source.at` 的 AGE 名位置已可匹配，尚未找到消费它作为所有权运算的生产式。复制语义由 Copy 类型分类与 `.clone()` 等通道承担。T-01 针对支持 profile 复核此结论。
 - AutoPub 的现有 Windows 探针在双模块最小样例中，`let tag` 与 `let copy` 都以 `expected local name` 拒绝。以 `tag Mark { Hit(int); Miss(int) }`、`enum Mark { Hit(int); Miss(int) }` 分别替换，项目门均接受。本次未在当前 master 重编译。较大函数中错误漂到 `else if` 或较早的 `var content` 是报告观察，未独立复现。
@@ -48,7 +48,7 @@ Rust、`grammars/*.at`、ACE CST/语法 profile、ACE AV、普通项目执行入
 
 ### 规范增量
 
-- **SD-01** [m2-aggregates.md](../specs/ace-migration/m2-aggregates.md) L-13，`tag` 标识符及声明兼容策略。AC-01/03。
+- **SD-01** [m2-aggregates.md](../../specs/ace-migration/m2-aggregates.md) L-13，`tag` 标识符及声明兼容策略。AC-01/03。
 - **SD-02** 可用标识符及所有权语义的规范位置由 T-01 确定，`copy` 标识符准入和原所有权语义对照。AC-02。
 - **SD-03** 若确有持久诊断合同新增，以实际修改的语法诊断规范记原 token 与原模块跨度。AC-04。
 
@@ -97,14 +97,16 @@ worktree `C:/Users/zhaop/.codex/worktrees/lang-1331/auto-lang`。实施后将证
 `stage: review | PLAN-1331 | r2 | outcome: needs_fix → work replay pass`。独立构造负控发现合法的 `var content []int = []` 会被错误恢复抢作首诊断。修复让恢复游走处理此类型/初值及合法 `else if` 形式，仍在关键字 `if` 处返回原有的保留字错误。首次修复用例已指向正确位置，继续修正用例以核对原诊断码。提交 `f0e49e3331` 前定向回放 3/3（4 未选），按用例顺序 0.090/0.090/0.152 s，构建 13.40 s，执行 0.243 s。
 
 
-`stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `f0e49e3331`。项目入口、旧声明诊断、非法局部名三例复跑通过，其他验证见 §9。 [复审记录](../reviews/1331-ace-tag-copy-identifiers-review.md)。
+`stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `f0e49e3331`。项目入口、旧声明诊断、非法局部名三例复跑通过，其他验证见 §9。 [复审记录](../../reviews/1331-ace-tag-copy-identifiers-review.md)。
 
 
 `stage: merge | r2 | outcome: gate queued`。共同候选本轮已准备到 `c8b4eb447f`，按仓库规则等待同机其他构建和测试离开后运行 8 个固定组、7 个调用的 Windows 合入门。已验证的候选与复审的 `crates/`、`grammars/` 树逐字节一致。队列日志 `D:/autostack/plan-artifacts/plan-1330/merge-gate-queue.log`。合入、归档和清理尚待门禁结果。
 
 `stage: merge | r2 | outcome: needs_fix`。`9f6d6f2c5f` 的固定组合门中，`ace-av::conformance$aggregates_t01_probe::tag_union_and_take_execute` 命中 `source.legacy-tag-declaration`。该用例的枚举声明迁移遗漏。进一步扫描可执行 `.at`、`.ad` 与 Rust 内嵌源码，查到同类 AV 普通入口探针、Native 聚合 conformance、Python parity 与其两份镜像源。六处按批准的语法迁移，保留断言与预期输出，旧声明诊断负控保留原输入。范围外门禁失败和无终态记录见 [PLAN-1330 §9](1330-ace-multimodule-script-host.md#9-复审记录)。
 
-`stage: review | r2 | review_scope: final | outcome: pass | next: merge`。修复 `18c3e5776a`，同一夹具内容已纳入共同候选 `78c9e929b6`。本轮复审 8 个既有定向用例通过，并核 AV 普通入口观测返回 42。已验证的修复与原 r2 的语言、诊断及规范增量一致。合入前以更新后的候选复跑固定门，纳入迁移触及的 `ace-native`、`ace-a2x` 消费者组。 [定向复审记录](../reviews/1331-ace-tag-copy-identifiers-review.md#固定门发现后的定向复审)
+`stage: review | r2 | review_scope: final | outcome: pass | next: merge`。修复 `18c3e5776a`，同一夹具内容已纳入共同候选 `78c9e929b6`。本轮复审 8 个既有定向用例通过，并核 AV 普通入口观测返回 42。已验证的修复与原 r2 的语言、诊断及规范增量一致。合入前以更新后的候选复跑固定门，纳入迁移触及的 `ace-native`、`ace-a2x` 消费者组。 [定向复审记录](../../reviews/1331-ace-tag-copy-identifiers-review.md#固定门发现后的定向复审)
+
+2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 将在 `7c679d2051` 上补丁等价的候选快进至 `fcd29324f1`。语法与诊断提交 `0e07e0c7a6`、`e50a447de6`，夹具修复 `fcd29324f1`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
 
 ## 10. 待澄清事项
 

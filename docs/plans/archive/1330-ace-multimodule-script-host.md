@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1330
-status: reviewed
+status: archived
 feature_name: ace-multimodule-script-host
 author: []
 created_at: 2026-12-10
@@ -34,7 +34,7 @@ Rust、ACE Auto 普通包编译与 AV、ACE 原生标准库、AutoMan 命令行�
 
 ## 4. 需求分析与背景调查
 
-- [全局总览](../specs/overview.md)、[ACE 项目与工具规范](../specs/ace-migration/m2-tools.md)、[宿主规范](../specs/ace-migration/m2-host.md)、[标准库装配](../specs/stdlib/design/ace-binding-and-assembly.md)。外部源证据为 [AutoPub PLAN-006 报告](D:/autostack/plan-artifacts/plan-006/ACE引擎语法问题报告.md) §2、§4–6、§8–11。
+- [全局总览](../../specs/overview.md)、[ACE 项目与工具规范](../../specs/ace-migration/m2-tools.md)、[宿主规范](../../specs/ace-migration/m2-host.md)、[标准库装配](../../specs/stdlib/design/ace-binding-and-assembly.md)。外部源证据为 [AutoPub PLAN-006 报告](D:/autostack/plan-artifacts/plan-006/ACE引擎语法问题报告.md) §2、§4–6、§8–11。
 - AutoMan 主线 `crates/auto/src/ace_candidate.rs` 的 `run_script_on_ace` 与 `run_sys_script_lane` 分别提交单源。探针 `e5e5f4d` 以顶格文本匹配分流、扫描同级文件，能够跑通基本多模块，仍需解决无关文件、路径、能力传递和 CLI 用户可见行为。现有 `crates/auto-man-runtime/src/rust_engine.rs::discover_project_modules` 提供根边界与模块身份规则，现行实现在根内收全量文件。
 - `crates/auto-host-runtime/src/ace_entry.rs::AceProjectRequest` 携带模块、入口、测试和编译能力；`crates/auto-lang-ace-host/src/project.rs::compile_project` 只消费请求模块。`crates/source-query/src/modules/packages.rs` 已有 `assemble_auto_package_stdlib_inputs`、`assemble_stdlib_for_cap_profile`，包括 `std.env` 所属 sys 装配。普通 Auto 与 aggregates 入口形和导入规则需先用真包链验证，能力选择须区分编译依赖与运行授权。
 - `project.rs::run_entry` 走无 provider 的 `execute_generation`。`crates/av/src/modules/packages.rs::PackageAvTarget::run_platform_value_with` 和 `auto-lang-ace-host/src/lib.rs` 的 sys 路径已有执行预算、console capture 及平台 backend 的接点。接入时保留 stdout、stderr、返回值、错误和取消各自的观察通道。
@@ -52,8 +52,8 @@ Rust、ACE Auto 普通包编译与 AV、ACE 原生标准库、AutoMan 命令行�
 
 ### 规范增量
 
-- **SD-01** [m2-tools.md](../specs/ace-migration/m2-tools.md) 项目入口从纯运行结果扩为可显式配置的脚本控制台与按执行授权装配的系统模块，记录兼容的纯项目/测试/检查调用。对应 AC-01、AC-02、AC-04。
-- **SD-02** [m2-host.md](../specs/ace-migration/m2-host.md) 记录项目脚本环境读取、console 捕获、取消与授权边界。对应 AC-02、AC-04。
+- **SD-01** [m2-tools.md](../../specs/ace-migration/m2-tools.md) 项目入口从纯运行结果扩为可显式配置的脚本控制台与按执行授权装配的系统模块，记录兼容的纯项目/测试/检查调用。对应 AC-01、AC-02、AC-04。
+- **SD-02** [m2-host.md](../../specs/ace-migration/m2-host.md) 记录项目脚本环境读取、console 捕获、取消与授权边界。对应 AC-02、AC-04。
 - **SD-03** AutoMan `README.md` 与 `README.cn.md` 的使用章节。记录入口闭包与两条 CLI 车道的行为。对应 AC-03、AC-05。
 
 ## 6. 测试设计
@@ -105,7 +105,7 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 `stage: new | PLAN-1330 | r1 | outcome: pass | next: user（确认实施范围）→ work（T-01）`。已有探针结果见 §4、§5。这里的 pass 只表示计划起草完成。
 
 
-`stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `259934fc16` (AutoLang combined), `810dc77` (AutoMan)。组合 CLI 3/3，构建 43.15 s，执行 2.985 s。真实原模板退出 1（3.633 s），停止于 office_book 导入顺序。只补公开性与顺序后的真实模板退出 1（5.472 s），首处 academic.at:63 的只读元素传值。stdout 均为 0 字节。A5 按裁定保留。 [复审记录](../reviews/1330-ace-multimodule-script-host-review.md)。
+`stage: review | r2 | review_scope: final | outcome: pass | next: merge（固定组与合入）`。冻结实现 `259934fc16` (AutoLang combined), `810dc77` (AutoMan)。组合 CLI 3/3，构建 43.15 s，执行 2.985 s。真实原模板退出 1（3.633 s），停止于 office_book 导入顺序。只补公开性与顺序后的真实模板退出 1（5.472 s），首处 academic.at:63 的只读元素传值。stdout 均为 0 字节。A5 按裁定保留。 [复审记录](../../reviews/1330-ace-multimodule-script-host-review.md)。
 
 
 `stage: merge | r2 | outcome: gate queued`。共同候选本轮已准备到 `c8b4eb447f`，按仓库规则等待同机其他构建和测试离开后运行 8 个固定组、7 个调用的 Windows 合入门。已验证的候选与复审的 `crates/`、`grammars/` 树逐字节一致。队列日志 `D:/autostack/plan-artifacts/plan-1330/merge-gate-queue.log`。合入、归档和清理尚待门禁结果。
@@ -122,7 +122,7 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 | `ace-av` | 2049 | 52 | 382 | 1 | 8.199 | 1800.084 | 124 |
 | `ace-stdlib` | 2 | 0 | 0 | 0 | 2.061 | 6.006 | 0 |
 
-- `ace-source` 的 `p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_w4g_age_package_helper_to_int_returns_i32`、`p981_scenario_entry_accepts_hook_handlers` 与 PLAN-175 / PLAN-1327 的基线首诊断相同，PLAN-177 在另一个工作树复现相同三项失败，归 AGE 源码组处理。 [PLAN-1327 复审](../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md)
+- `ace-source` 的 `p116_bool_properties_emit_the_boolean_branch_shape`、`plan1216_w4g_age_package_helper_to_int_returns_i32`、`p981_scenario_entry_accepts_hook_handlers` 与 PLAN-175 / PLAN-1327 的基线首诊断相同，PLAN-177 在另一个工作树复现相同三项失败，归 AGE 源码组处理。 [PLAN-1327 复审](../../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md)
 - `ace-host ace-console` 多个失败命中宿主测试的过时路径。基面与当前主线的 `tests/conformance/build.rs` 同为 blob `1494b957aa6011f4fdc93a552919fe8518b4dcbc`，用 `.ancestors().nth(4)` 求仓根。迁移后该表达式在专用工作树取到工作树组外目录，并拼接已迁移的 `crates/auto-lang-core` 与固定 `target/debug` 工具路径。由宿主测试基础设施处理。另有 `av_source_inventory_denominators_replayable` 的清单身份断言失败。
 - `ace-av` 到达 1800 s 进程截止，382 项无终态。52 个失败中，一个是 PLAN-1331 漏迁 `tag` 夹具，已修复并复验。PLAN-177 独立 AV 回执中，46 个同名用例也失败，此次门禁因预算失败的另外 5 个用例在 PLAN-177 通过。PLAN-177 的 AV 进程同样到达截止，2069 通过、47 失败、374 无终态。其回执 SHA-256 为 `23afe37338c6e2c41252c0ec1bba25c40476f48ed26e7daedc606bc580194d9f`。两次 AV 门禁分别保留实测结果。 [PLAN-1331](1331-ace-tag-copy-identifiers.md)
 - 用户确认继续执行常规门禁，范围外问题单独处理。两仓的待交付提交及验证材料保留。固定组合门在更新后的冻结候选取得完整通过后，继续合入、归档和清理。
@@ -132,6 +132,8 @@ AutoLang worktree `C:/Users/zhaop/.codex/worktrees/lang-1330/auto-lang`，AutoMa
 更新候选后的 AutoMan `cargo nextest run --locked --offline -j 2 -p auto --features ace-candidate --test plan1330_project_script_cli --no-fail-fast` 通过 3/3，未选 0。构建 276 s，执行 3.467 s，命令全段 304.718 s。跨模块 JSON 与独立 stderr 2.552 s，sys 的 stdin/argv 1.466 s，缺模块诊断归位 0.909 s。清理及发现未单独计时，无新增用例。
 
 用同一二进制（SHA-256 `9b1d7e6a24cb389244e9d2a92c2f23620c9de366a3f9fc78d3c7d7d384a87028`）和 AutoDown `6cdc263` 的 `host/publish.mjs --source samples/research.ad --template academic --auto-engine ace --skip-pdf` 再跑实际宿主。原模板退出 1（2.449 s），首诊断为 `office_book` 的导入顺序。仅调整公开性和导入顺序的副本退出 1（3.957 s），首诊断仍是 `academic.at:63` 的 `source.view-escape`，两次 stdout 均 0 字节。宿主从样本生成输入并经真实环境变量传入。日志 `D:/autostack/plan-artifacts/plan-1330/merge-rebased-*.log`。
+
+2026-12-11 冻结合入裁定。用户确认只修本次引入的失败并直接合并。唯一确认项为旧 `tag` 夹具，已迁到 `enum` 并定向复验。本次接受已记录的固定门失败、无终态和待复跑范围，固定门原结果保持 `gate_passed=false`。AutoLang 将在 `7c679d2051` 上补丁等价的候选快进至 `fcd29324f1`。AutoMan 主线交付 `810dc7740`，项目宿主提交 `9e4b2f617e`。本次直接合入未执行到期批量回归。 [交付记录](../../reports/1330-1331-autopub-ace-delivery.md)
 
 ## 10. 待澄清事项
 
