@@ -1581,6 +1581,7 @@ fn walk_fn_item_ex(
                 }
             }
             // 参数类型词。
+            let age_list = cx.age_face && leaves.get(i).is_some_and(|token| token.2 == "List");
             if let Some(d) = walk_type_word(
                 cx,
                 leaves,
@@ -1592,7 +1593,7 @@ fn walk_fn_item_ex(
             // PLAN-928（T-03）：collections/closures 参数注解的参数化类型
             // `List<T>` / `Result<T, E>`（平衡 `<...>` 跳跃；`>` 后无逗号
             // 嵌套——type-arg 内嵌套泛型由同一深度计数覆盖）。
-            if cx.profile.is_collections() && i < leaves.len() && leaves[i].2 == "<" {
+            if (cx.profile.is_collections() || age_list) && i < leaves.len() && leaves[i].2 == "<" {
                 let mut depth = 0usize;
                 while i < leaves.len() {
                     if leaves[i].2 == "<" {
@@ -1789,7 +1790,8 @@ fn walk_fn_item_ex(
                 );
             }
             i += 1;
-            if cx.profile.is_aggregates() && i < leaves.len() && leaves[i].2 == "<" {
+            let age_list = cx.age_face && text == "List";
+            if (cx.profile.is_aggregates() || age_list) && i < leaves.len() && leaves[i].2 == "<" {
                 let mut depth = 0usize;
                 while i < leaves.len() {
                     if leaves[i].2 == "<" {
