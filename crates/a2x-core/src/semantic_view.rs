@@ -2067,10 +2067,11 @@ fn validate_recursive_types(
         };
         if let Some(pos) = path.iter().position(|(id, _)| *id == idx) {
             let cycle = &path[pos..];
-            if cycle.iter().any(|(_, k)| *k == NodeKind::Variant) {
-                return Err(A2xReject::unsupported_type(
-                    "recursive edge through variant payload is unsupported",
-                ));
+            if let Some(variant) = cycle.iter().find_map(|(id, _)| var_map.get(id)) {
+                return Err(A2xReject::unsupported_type(format!(
+                    "recursive edge through variant payload is unsupported: {}",
+                    variant.name
+                )));
             }
             let has_consecutive_lists = cycle
                 .windows(2)
