@@ -299,6 +299,12 @@ T-02 同一正式安装、源码和 DLL 的 ACE/A2R merged 与 split 也完成�
 
 T-04 A12 钟表的原 `ace_acceptance.py` 中旧 VM 拒绝项仍通过。三个历史业务脚本依赖的组件 runner 状态在当前 package lane 为空。使用固定源 `bb8684d` 与 `rs-route-desktop-external-backend-1324` 的公开 ACE/AV 独立入口，实际按键验证一分钟预设、计时递减、暂停后保持 59750 毫秒、重启计时、取消归零及正常关闭，共 4.551 秒。分别保留 `t04-clock-standalone/acceptance.log` 和 `t04-clock-current-timer/receipt.json`。A12 桌面和其余适用收据继续单列。
 
+T-02 本地受检后端复核。只在隔离副本撤去 `back.project` 以选择声明的本地源码形态。正式安装工具在 3.066 秒退出 1，首错为 `json.type_of`，共有 156 条旧 JSON 原语拒绝。相同源码用 PLAN-1327 `candidate-http-repair` 工具重放仍退出 1，首错移到 `json.keys`，另有 JSON 参数、类型及宿主绑定差额。证据分别为 `os-config/local-checked-source-current-1324` 和 `os-config/local-checked-source-1327-http-repair`。本地源码形态和正式产品组合供料仍需 AutoOS PLAN-096；PLAN-1327 共享候选仍有固定回归门。
+
+T-04 产品预检。用正式安装的 Tool 与冻结源码原跑随仓套件，A07 扫雷 9/9、A09 系统日志 4/4、A22 相册 4/4。A07 的早期通用 MCP 按钮探针未派发，已用原 B-A07 确定性窗口套件证明揭开、标记、负控、胜负、重开及资源隔离。A06、A16、A27 在现候选有启动诊断，改用 PLAN-1327 修正候选后，A06 的首错变为字符串索引，A16 保持后端 `auto` 绑定缺失，A27 保持 `const` 不准入。A23 的 `fs.write` 在本计划安装工具拒绝，1327 修正候选上原套件 4/4 通过。A16 已从正式 A13 pin 补齐相对组件依赖后复跑。按归口与后续最终发布重新核对。见 `t04-preflight-current.json`、`t04-pinned-product-suites*` 与 §5 固定清单。
+
+T-04 原套件串行对照保留 A21 音乐播放器 3 项红与 A24 系统监控 2 项红。A21 的 5 秒 WAV 读为 0 秒，后两项未见预期媒体实例。A24 两项均到窗口验收期限时仍不足 6 帧。各执行 23.978 / 52.429 秒，见 `t04-pinned-media-monitor-serial`。`t04-preflight-current.json` 固定 31 个产品和 13 个 CLI/消费者的逐格状态，AutoEdit 完成 V-03，有定向收据 13 行，30 行仍缺正式安装业务收据。T-04 最终执行需统一产品和共享运行时供料；该清单记录的定向证据按身份与断言核销。
+
 ## 10. 待澄清事项
 
 - os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
