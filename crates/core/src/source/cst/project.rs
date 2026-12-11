@@ -2281,8 +2281,9 @@ impl<'c, 'a> Walker<'c, 'a> {
                             || self.cx.profile.is_entry_unit() && atext == "void"
                             || self.cx.profile.is_record());
                     if is_type || ident_type {
+                        let age_list = self.cx.age_face && atext == "List";
                         self.i += 1;
-                        if self.cx.age_face && atext == "List" {
+                        if age_list {
                             self.i = skip_type_arguments(self.leaves, self.i);
                         }
                     } else if ag == k.tok_ident || self.is_reserved(ag) {
