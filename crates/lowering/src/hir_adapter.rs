@@ -621,6 +621,14 @@ pub fn lower_checked_auto_language(
     lower_checked_collection_family(checked, entry_name, source_snapshot, true, true, false, &[])
 }
 
+fn is_age_graphics_import(symbol: &str, ac_file_identity: bool) -> bool {
+    use ace_core::source::age_resources;
+
+    age_resources::gfx_by_symbol(symbol).is_some()
+        || (age_resources::by_symbol(symbol).is_some()
+            && (ac_file_identity || symbol != age_resources::MODEL3D_GLB_SYMBOL))
+}
+
 fn lower_checked_collection_family(
     checked: &CheckedModule,
     entry_name: &str,
@@ -754,9 +762,7 @@ fn lower_checked_collection_family(
                         env: None,
                     });
                     def_map.insert(di as u32, CalleeRef::Import(idx));
-                } else if auto_language
-                    && ace_core::source::age_resources::gfx_by_symbol(symbol).is_some()
-                {
+                } else if auto_language && is_age_graphics_import(symbol, false) {
                     // Checked AGE aggregates share the constructor and
                     // metered host call lowering of the text-record family.
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
@@ -2222,10 +2228,7 @@ fn lower_checked_owned_module(
             // 按声明准入为 import，调用点 lower 成 Aggregate；`model3d.glb`
             // 的身份由 AC 状态根的受控文件宿主提供。
             hir::DefKind::Intrinsic { symbol, effect, ty }
-                if (ace_core::source::age_resources::by_symbol(symbol).is_some()
-                    && (ac_file_identity
-                        || symbol != ace_core::source::age_resources::MODEL3D_GLB_SYMBOL))
-                    || ace_core::source::age_resources::gfx_by_symbol(symbol).is_some() =>
+                if is_age_graphics_import(symbol, ac_file_identity) =>
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
                 def_map.insert(di as u32, CalleeRef::Import(out.imports.len() as u32));
