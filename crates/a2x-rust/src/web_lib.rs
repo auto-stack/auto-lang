@@ -353,7 +353,7 @@ pub fn emit_scoped_web_api(
     endpoints: &std::collections::BTreeSet<&str>,
 ) -> Result<Option<WebApiOutput>, WebApiError> {
     let normalized = normalize_back_source(source);
-    let syntax = parse_package_source_auto(&normalized, FrontBudget::WORK_OWNED_64MIB)
+    let syntax = parse_web_package_source(&normalized, FrontBudget::WORK_OWNED_64MIB)
         .map_err(|diags| WebApiError::Parse(format_parse_errors(&opts.module_name, &normalized, &diags)))?;
     let needs_scope = syntax.imports.iter().any(|imp| {
         imp.path.len() > 1 && !matches!(imp.path[0].as_str(), "auto" | "std")
