@@ -1,31 +1,15 @@
-//! PLAN-779 V-01..V-03：外部 provider 注入真 VM 断言（无 UI feature 构建）。
-//!
-//! 覆盖（计划 §6 矩阵）：
-//! - V-01 真注入：fake provider 实值经 VM 内建 9918/9919 到达 stdout
-//!   （run_with_capture 全管线 + 低层双活实例）；A=(17,31)/B=(43,59) 不串线。
-//! - V-02 表示：无 provider=0；大值 saturating 收窄 i32::MAX；int lane 出口。
-//! - V-03 identity：canonical 名→钉扎 ID 解析、族间不撞；provider 注入不
-//!   bump binding_revision；register/merge 重注册既有失效规则保持。
-//!
-//! 进程默认槽是进程级全局——所有测试经 `serialized()` 互斥串行并做
-//! save/restore，避免并行线程互踩。
-//!
-//! 双构建门禁（F779-R2-01 后）：除本 manifest 的 no-ui 形态外，同源测试
-//! 须在 UI 启用形态复跑（复审 ui-consumer 形态；本仓等价命令：
-//! `cargo test --manifest-path <本manifest> --features auto-lang/ui`）——
-//! v01(a) 显式默认经高层入口供值在两构建下同真。
+//! PLAN-1336. External Rust consumer of the current desktop provider SDK.
+//! Preserve original case IDs and data. The retired bytecode loader and stack
+//! are outside this test. Provider invocations go through the public session.
+#[path = "../../provider_av.rs"]
+mod provider_av;
+use auto_host_runtime::host_runtime::desktop::{DesktopSession, Operation, Operation::*, Output};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
-
-use auto_lang::vm::engine::{AutoVM, VMError};
-use auto_lang::vm::host_capabilities::{
+use auto_host_runtime::host_runtime::host_capabilities::{
     clear_process_default_frame_provider, process_default_frame_provider,
     set_process_default_frame_provider, FrameProvider,
 };
-use auto_lang::vm::native::NativeInterface;
-use auto_lang::vm::task::AutoTask;
-use auto_lang::vm::virt_memory::VirtualFlash;
 
 // ── 测试序列化（进程默认槽互斥） ─────────────────────────────────────────
 
@@ -73,81 +57,19 @@ fn fake(begin: i64, present: i64) -> Arc<dyn FrameProvider> {
     Arc::new(FakeFrame { begin, present })
 }
 
-const FRAME_PROGRAM: &str = concat!("print(frame.begin_ms())\n", "print(frame.present_ms())\n",);
-
-// ── 低层编译链（公开 API：Parser→Codegen→Linker→VirtualFlash→AutoVM）──
-
-struct CompiledProgram {
-    code: Vec<u8>,
-    exports: HashMap<String, u32>,
-    object_keys: Vec<Vec<auto_val::ValueKey>>,
-    object_types: Vec<Vec<auto_lang::vm::codegen::ObjectType>>,
-    strings: Vec<Vec<u8>>,
+fn frame_program(client: &DesktopSession) -> Result<String, String> {
+    provider_av::run(client, &[("Frame", vec![])])
 }
-
-fn compile_program(src: &str) -> CompiledProgram {
-    use auto_lang::vm::codegen::Codegen;
-    use auto_lang::vm::loader::Linker;
-    use auto_lang::vm::opcode::OpCode;
-
-    auto_lang::vm::native_registry::register_builtin_natives();
-    let mut parser = auto_lang_core::parser::Parser::from(src);
-    let ast = parser.parse().expect("parse");
-
-    let mut codegen = Codegen::new();
-    // 顶层语句包装（镜像 lib.rs 批处理路径：FN_PROLOG+RESERVE_STACK+HALT）。
-    codegen.emit_op(OpCode::FN_PROLOG);
-    codegen.emit_byte(0);
-    codegen.emit_byte(16);
-    codegen.emit_op(OpCode::RESERVE_STACK);
-    codegen.emit_byte(16);
-    for stmt in &ast.stmts {
-        codegen.compile_stmt(stmt).expect("compile_stmt");
-    }
-    codegen.code.push(OpCode::HALT as u8);
-
-    let strings = codegen.strings.clone();
-    let object_keys = codegen.object_keys.clone();
-    let object_types = codegen.object_types.clone();
-    let module = codegen.finish("<main>".to_string());
-    let mut linker = Linker::new();
-    linker.add_entry_module(module);
-    let (code, exports) = linker.link().expect("link");
-
-    CompiledProgram {
-        code,
-        exports,
-        object_keys,
-        object_types,
-        strings,
-    }
+fn override_seven(_: &DesktopSession, _: &str) -> Result<Output, String> {
+    Ok(Output::Number(7))
 }
-
-fn build_vm(compiled: &CompiledProgram) -> (AutoVM, Arc<RwLock<String>>) {
-    let flash = VirtualFlash::from_vec_with_metadata(
-        compiled.code.clone(),
-        compiled.exports.clone(),
-        compiled.object_keys.clone(),
-        compiled.object_types.clone(),
-    );
-    let (mut vm, buf) = AutoVM::new_with_capture(flash, 8192);
-    vm.load_strings(compiled.strings.clone());
-    (vm, buf)
-}
-
-fn run_with(vm: &AutoVM, buf: &Arc<RwLock<String>>) -> String {
-    let _task = vm.spawn_task(0, 16384);
-    auto_lang::get_global_runtime().block_on(vm.run_task_loop());
-    buf.read().unwrap().clone()
-}
-
 fn stdout_lines(s: &str) -> Vec<&str> {
     s.lines().collect()
 }
 
 // ── V-01 真注入 ─────────────────────────────────────────────────────────
 
-/// V-01(a) 全管线：进程默认 A→stdout 17/31；换 B→43/59。真 VM stdout
+/// V-01(a) 全管线：进程默认 A→控制台输出 17/31；换 B→43/59。AV 控制台 控制台输出
 /// 证明 external provider 被真实调用（非两函数默认 0 的伪解耦）。
 #[test]
 fn v01_process_default_reaches_real_vm_stdout() {
@@ -155,7 +77,7 @@ fn v01_process_default_reaches_real_vm_stdout() {
     let _guard = DefaultGuard::new();
 
     set_process_default_frame_provider(fake(17, 31));
-    let (_, stdout_a) = auto_lang::run_with_capture(FRAME_PROGRAM).expect("run A");
+    let stdout_a = frame_program(&DesktopSession::capture()).expect("run A");
     assert_eq!(
         stdout_lines(&stdout_a),
         vec!["17", "31"],
@@ -164,7 +86,7 @@ fn v01_process_default_reaches_real_vm_stdout() {
     );
 
     set_process_default_frame_provider(fake(43, 59));
-    let (_, stdout_b) = auto_lang::run_with_capture(FRAME_PROGRAM).expect("run B");
+    let stdout_b = frame_program(&DesktopSession::capture()).expect("run B");
     assert_eq!(
         stdout_lines(&stdout_b),
         vec!["43", "59"],
@@ -173,34 +95,32 @@ fn v01_process_default_reaches_real_vm_stdout() {
     );
 }
 
-/// V-01(b) 低层双活实例：两 VM 同时存活、各持不同 provider，读数互不
+/// V-01(b) 低层双活实例：两个宿主会话同时存活、各持不同 provider，读数互不
 /// 串线；构造期快照语义——换进程默认不影响已建实例；实例级覆盖生效。
 #[test]
 fn v01_two_live_instances_do_not_cross_talk() {
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
-    let compiled = compile_program(FRAME_PROGRAM);
-
-    // vm1 在默认 A 下构造（快照 A）……
+    // client1 在默认 A 下构造（快照 A）……
     set_process_default_frame_provider(fake(17, 31));
-    let (vm1, buf1) = build_vm(&compiled);
-    // ……随后进程默认换 B：vm1 的快照不受影响，vm2 取 B。
+    let client1 = DesktopSession::capture();
+    // ……随后进程默认换 B：client1 的快照不受影响，client2 取 B。
     set_process_default_frame_provider(fake(43, 59));
-    let (vm2, buf2) = build_vm(&compiled);
+    let mut client2 = DesktopSession::capture();
 
-    assert!(vm1.frame_provider().is_some(), "vm1 应持有构造期快照");
-    assert!(vm2.frame_provider().is_some());
+    assert!(client1.frame.is_some(), "client1 应持有构造期快照");
+    assert!(client2.frame.is_some());
 
-    let out1 = run_with(&vm1, &buf1);
-    let out2 = run_with(&vm2, &buf2);
-    assert_eq!(stdout_lines(&out1), vec!["17", "31"], "vm1 保持快照 A");
-    assert_eq!(stdout_lines(&out2), vec!["43", "59"], "vm2 取新默认 B");
+    let out1 = frame_program(&client1).unwrap();
+    let out2 = frame_program(&client2).unwrap();
+    assert_eq!(stdout_lines(&out1), vec!["17", "31"], "client1 保持快照 A");
+    assert_eq!(stdout_lines(&out2), vec!["43", "59"], "client2 取新默认 B");
 
-    // 实例级覆盖：只影响被覆盖实例，不影响同时存活的 vm1。输出缓冲随
+    // 实例级覆盖：只影响被覆盖实例，不影响同时存活的 client1。输出缓冲随
     // run 追加——重跑断言取尾部两行（本 run 的读数）。
-    vm2.set_frame_provider(fake(7, 11));
-    let out2b = run_with(&vm2, &buf2);
+    client2.frame = Some(fake(7, 11));
+    let out2b = frame_program(&client2).unwrap();
     let lines2b = stdout_lines(&out2b);
     assert_eq!(
         &lines2b[lines2b.len() - 2..],
@@ -208,12 +128,12 @@ fn v01_two_live_instances_do_not_cross_talk() {
         "实例级覆盖生效（got {:?}）",
         out2b
     );
-    let out1_again = run_with(&vm1, &buf1);
+    let out1_again = frame_program(&client1).unwrap();
     let lines1 = stdout_lines(&out1_again);
     assert_eq!(
         &lines1[lines1.len() - 2..],
         &["17", "31"],
-        "vm2 覆盖不影响 vm1（不串线；got {:?}）",
+        "client2 覆盖不影响 client1（不串线；got {:?}）",
         out1_again
     );
 }
@@ -231,7 +151,7 @@ fn v02_high_level_absent_default_yields_zero() {
     let _guard = DefaultGuard::new();
 
     clear_process_default_frame_provider();
-    let (_, stdout) = auto_lang::run_with_capture(FRAME_PROGRAM).expect("run absent");
+    let stdout = frame_program(&DesktopSession::capture()).expect("run absent");
     assert_eq!(
         stdout_lines(&stdout),
         vec!["0", "0"],
@@ -246,10 +166,9 @@ fn v02_absent_provider_yields_zero() {
     let _guard = DefaultGuard::new();
 
     clear_process_default_frame_provider();
-    let compiled = compile_program(FRAME_PROGRAM);
-    let (vm, buf) = build_vm(&compiled);
-    assert!(vm.frame_provider().is_none(), "缺席=无 provider");
-    let out = run_with(&vm, &buf);
+    let client = DesktopSession::capture();
+    assert!(client.frame.is_none(), "缺席=无 provider");
+    let out = frame_program(&client).unwrap();
     assert_eq!(stdout_lines(&out), vec!["0", "0"], "未捕获=0");
 }
 
@@ -260,10 +179,9 @@ fn v02_large_values_clamp_to_i32_max() {
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
-    let compiled = compile_program(FRAME_PROGRAM);
-    let (vm, buf) = build_vm(&compiled);
-    vm.set_frame_provider(fake(i32::MAX as i64 + 1, i64::MAX / 2));
-    let out = run_with(&vm, &buf);
+    let mut client = DesktopSession::capture();
+    client.frame = Some(fake(i32::MAX as i64 + 1, i64::MAX / 2));
+    let out = frame_program(&client).unwrap();
     assert_eq!(
         stdout_lines(&out),
         vec!["2147483647", "2147483647"],
@@ -277,50 +195,46 @@ fn v02_large_values_clamp_to_i32_max() {
 /// register/merge 重注册的既有失效规则保持。
 #[test]
 fn v03_identity_and_contract_rules_preserved() {
-    use auto_lang::vm::native::{
-        NATIVE_DIFF_DIRS, NATIVE_DIFF_FILES_WINDOW, NATIVE_FRAME_BEGIN_MS, NATIVE_FRAME_PRESENT_MS,
-    };
-
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
     // 名/ID 查找（production 接口，CALL_SPEC 同源表）。
-    let ni = NativeInterface::production();
+    let mut ni = DesktopSession::capture();
     assert_eq!(
-        ni.resolve("auto.frame.begin_ms"),
-        Some(NATIVE_FRAME_BEGIN_MS),
+        Operation::resolve("auto.frame.begin_ms"),
+        Some(FrameBegin),
         "canonical begin_ms 解析到钉扎 ID（期望 9918）"
     );
     assert_eq!(
-        ni.resolve("auto.frame.present_ms"),
-        Some(NATIVE_FRAME_PRESENT_MS),
+        Operation::resolve("auto.frame.present_ms"),
+        Some(FramePresent),
         "canonical present_ms 解析到钉扎 ID（期望 9919）"
     );
-    assert_eq!(NATIVE_FRAME_BEGIN_MS, 9918);
-    assert_eq!(NATIVE_FRAME_PRESENT_MS, 9919);
+    assert_eq!(FrameBegin as u16, 9918);
+    assert_eq!(FramePresent as u16, 9919);
     // 族间不撞（邻段 9915-9921 实锚）。
-    assert_ne!(NATIVE_FRAME_BEGIN_MS, NATIVE_DIFF_DIRS);
-    assert_ne!(NATIVE_FRAME_PRESENT_MS, NATIVE_DIFF_FILES_WINDOW);
+    assert_ne!(FrameBegin as u16, 9917);
+    assert_ne!(FramePresent as u16, 9921);
 
     // provider 注入不 bump binding_revision（绑定身份不变，proof 保持）。
     let rev0 = ni.binding_revision();
-    ni.set_frame_provider(fake(1, 2));
+    ni.frame = Some(fake(1, 2));
     assert_eq!(
         ni.binding_revision(),
         rev0,
         "provider 注入不得撤销绑定身份/失效 proof"
     );
 
-    // 既有规则保持：register_static 重注册 bump revision。
-    let mut ni2 = NativeInterface::production();
+    // 既有规则保持：register 重注册 bump revision。
+    let mut ni2 = DesktopSession::capture();
     let rev2 = ni2.binding_revision();
-    ni2.register_static(NATIVE_FRAME_BEGIN_MS, shim_override_seven);
+    ni2.register(FrameBegin, override_seven);
     assert!(ni2.binding_revision() > rev2, "重注册须 bump revision");
 
     // 既有规则保持：merge 携带同 ID 覆盖亦 bump（proof 按 revision 失效）。
-    let mut carrier = NativeInterface::new();
-    carrier.register_static(NATIVE_FRAME_PRESENT_MS, shim_override_seven);
-    let mut ni3 = NativeInterface::production();
+    let mut carrier = DesktopSession::default();
+    carrier.register(FramePresent, override_seven);
+    let mut ni3 = DesktopSession::capture();
     let rev_before = ni3.binding_revision();
     ni3.merge(&carrier);
     assert!(
@@ -328,20 +242,13 @@ fn v03_identity_and_contract_rules_preserved() {
         "merge 须 bump revision"
     );
 
-    // 端到端：重注册覆盖派发——VM merge 覆盖 NI 后程序读覆盖值（7）。
-    let compiled = compile_program(FRAME_PROGRAM);
-    let (mut vm, buf) = build_vm(&compiled);
-    vm.merge_native_interface(&carrier);
-    let out = run_with(&vm, &buf);
+    // 端到端：重注册覆盖派发——会话合并 后程序读覆盖值（7）。
+    let mut client = DesktopSession::capture();
+    client.merge(&carrier);
+    let out = frame_program(&client).unwrap();
     assert_eq!(
         stdout_lines(&out),
         vec!["0", "7"],
         "9919 被覆盖 shim 供值 7；9918 未覆盖仍缺席 0"
     );
-}
-
-/// 覆盖 shim：单槽 i32 推 7（与真 shim 出口 lane 同形）。
-fn shim_override_seven(task: &mut AutoTask, _vm: &AutoVM) -> Result<(), VMError> {
-    task.ram.push_i32(7);
-    Ok(())
 }
