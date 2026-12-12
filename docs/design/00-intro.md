@@ -2,6 +2,8 @@
 
 ## v0.6 联合设计（2026-12-13）
 
+[Design 80 · 动态数组、借用切片与定长数组](80-array-types-and-slices.md) 定义 `[]T`、`Slice<T>`、`[N]T` 的关系与兼容策略，拟从 [M3-A](../roadmap-v0.6.md#array-types) 分期实施。
+
 [Design 78 · 整体设计与 ACE 自举接管](78-v06-aace-and-product-architecture.md)统一语言、三条执行路线、AGE 服务与恢复边界。[内存安全和 AMP 的阶段交接](78-v06-aace-and-product-architecture.md#safety-amp)规定自举前后的复验范围。[M1～M13 交付路线](../roadmap-v0.6.md#joint-milestones)维护版本进度，[跨仓计划核查](../v06-plan-impact-2026-12-13.md)记录在途交接。
 
 当前配置迁移设计：[ACE M2-B配置文档求值与982合同](ace-config-document-evaluation.md)（2026-11-17，target-state；982原B-CONFIG承接共享前门/AV/公开owned接口及Man消费，复用969/979，不新增Plan。已交A保持，能力未实施）。

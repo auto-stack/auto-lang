@@ -62,6 +62,18 @@
 
 ### v0.6-M3 · Linux、Aunix 与 ACE 语言稳定化
 
+<a id="array-types"></a>
+
+**M3-A 数组类型（建议排程，三项均草拟）。** [Design 80](design/80-array-types-and-slices.md) 先锁定兼容范围。联合 `v0.6-M2` 标签回读后，建议把 1346 排为首个语言语法变更，与语言矩阵盘点同步。保持 1336、1337 的签收输入不变。以下顺序不阻塞独立的平台工作。
+
+| 顺序 | 开工依据 | 交付条件 |
+|---|---|---|
+| 1 · [1346 动态数组](plans/1346-dynamic-array-type-syntax.md) | 联合 M2 基线可回放，登记现有借用和 AGE 行为 | `[]T` 与 `List<T>` 同型，`[][]T` 支持不等长行。旧调用、三后端和 AAC 种子兼容性有实证 |
+| 2 · [1347 只读切片](plans/1347-readonly-array-slices.md) | 接收 1346 的接口分类和 1338 P0 的适用所有权判据 | `Slice<T>` 借用范围、零复制、越界、冲突和释放有正反例。禁止静默改变既有 API |
+| 3 · [1348 定长数组](plans/1348-fixed-length-array-types.md) | 接收动态类型身份、切片边界及 AGE 长度用法清单 | `[N]T` 保长，混合维度、跨模块签名与组件写入经过验证 |
+
+按实际交付逐项回填 M3-A 语言矩阵。若发现旧视图与动态写法冲突，按设计第 3 节先处理兼容。AAC 主体换写须等种子可回放。
+
 **自举输入。** M3-A 保留 AV、AC、A2R 的原验收范围。并行按 [1143 认证记录](specs/auto-ac/aac-certification.md)复核 116 个历史缺口与未配对项，加入后续新增语料，标明参考实现和 AAC 的差异。将 [1338](plans/1338-ace-memory-safety-acceptance.md) 的适用用例及 Rust 服务依赖交 M4～M7，不用自举替代 M2/M3 的正式产品结果。
 
 **平台交接。** [OS-062 r3](../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 已按 Windows 范围归档，发行仓 001 r3 仅交付 ISO 预览，见 [1336 的交接记录](plans/1336-m2-retirement-tail-and-joint-acceptance.md)。M3 以实际候选另立计划。已有 Linux 记录用于复现和选例，未验项保持未验。M2 收尾期间可盘点需求、准备环境和评审设计。
