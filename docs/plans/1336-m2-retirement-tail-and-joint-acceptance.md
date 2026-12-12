@@ -168,6 +168,14 @@ lex 4/4、ui-declarations 10/10（初次文档注释截断、MsgDecl/ModelBlock 
 
 T-02 的现役入口合同以 pac.at 外置 ash-server、启动脚本、pytest、README 核定为 ACE/AV merged 与 Vue 独立 HTTP，未声明 AV split。Windows 正式 v7 的 1324 T-04 已接收，Linux 开发态的同源 CLI、工具、so 及 COSMIC 结果交联合清单。按 r2 保留两个旧参数的原行为，删除及其最终负控属 T-04。当前签入范围为 AC-02 指定的基本业务，未扩展为原富交互全量认证。
 
+
+### T-04 发行安装与恢复实测（2026-12-12，Autonix 001）
+
+用户仅授权新建独立 VMware 机 E:/AutoOS/vms/PLAN-001/verify-1336/ 的唯一 60 GiB 稀疏空盘 verify-1336.vmdk。原开发机 .131 未做安装、重启或系统配置变更。使用 79e1435598b0367481919e1a7486d83e599ee358 的 ISO，SHA256 52ec7ed3df8938dfc564b358d89e864c9b28355908f27026de826f6865c1c04b，UEFI/NAT/2 vCPU/4 GiB/3D。Live 中 lsblk 和安装器先核唯一 /dev/sda 空盘，摘要屏 live-30.png SHA256 5956F2132E3980543E5606D2D7BC87A13D74931FDEACE78772CD29B747C93854。Calamares 分区 sda1 1 GiB EFI、sda2 59 GiB 根，完成页 live-36。软关机后 SATA 光驱 present/startConnected 均 FALSE。密码登录新用户 autotest（uid 1000），实际为 COSMIC Wayland，.139，零 failed units。目标无 Live 自动登录，sudo 要求认证。
+
+- 第 1 代原系统 mahvj1w1klnp390mbl1bhjc3bsi247w7。配置中新增 pkgs.jq，sudo nixos-rebuild switch --flake /etc/nixos#autoos 返回 0，第 2 代 jq-1.8.2。原说明 switch --rollback 返回 1，安装器主机名 nixos 与唯一 flake 属性 autoos 不同。显式 sudo nixos-rebuild switch --rollback --flake /etc/nixos#autoos 返回 0，恢复第 1 代，jq 消失，配置源与用户 marker 保留。发行分支 aaf856a 修订 INSTALL.zh-CN.txt 与 M1-CHECKLIST.md。
+- 同命令换 pkgs.hello 生成第 3 代，重启后 /run/booted-system 与 /run/current-system 相同，hello 输出 Hello, world!，网络在线。运行中回退到 2 再到 1 均退出 0。重新应用第 3 代并核默认项，systemctl reboot --boot-loader-menu=100s 真实菜单选第 1 代（menu02），登录后 booted/current 均为首代，hello 不可用，默认 profile 仍为第 3 代。恢复配置备份后再次 rebuild 返回 0，第 4 代重启回首代路径。原配置 SHA256 3b190893d9b7c017df066fb99a9614f6c60e8939878299eb44ab3d804c57b9a5，flake.lock aef717f9cd42bf03f57c9479f27b21108fce2a5e9e2ef4e62d718695c8fcd7ba，stateVersion 26.05，用户文件、账号均保留（target-56）。以上覆盖此介质的安装启动和恢复，不能替代 001 其余介质故障演练、OS-062 四格和最终同版签章。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
