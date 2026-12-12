@@ -1701,7 +1701,7 @@ stream-",
             StreamLimits::default(),
         )));
         // 服务器 accept 后只读不响应（gate 不开），客户端断连后退出。
-        let (port, _ready, server) = spawn_server(|_head, mut s| {
+        let (port, ready, server) = spawn_server(|_head, mut s| {
             let _ = std::io::Read::read(&mut s, &mut [0u8; 1]);
         });
         let h = inst.handle();
@@ -1711,6 +1711,10 @@ stream-",
             assert!(std::time::Instant::now() < deadline, "job1 未进入 active");
             std::thread::sleep(Duration::from_millis(10));
         }
+        // active 许可早于 TCP 连接。先确认 job1 请求已到达，避免取消时服务器仍在 accept。
+        ready
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .expect("job1 在进入 active 的 3s 期限内未送达请求");
         // job2 排队：job1 已占 1 个队列许可（基线 q=3），job2 外层入队后 q=2。
         let job2 = h.spawn(inst.execute(get(format!("http://127.0.0.1:{port}/queued"))));
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
