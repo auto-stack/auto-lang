@@ -506,6 +506,12 @@ A02/A03/A28 待独立后端和公开调用核验。不重放 1324、180 等价�
 - A03 auto-down/gap4 41c42be5b201，33.348 秒，979 帧。创建集合、文章、保存及检索。原验收脚本默认 release 服务 D:/autostack/auto-down/jade-garden/back/server/target/release/jade-garden-back.exe（8192ff314a96a7af56f67e7e184b580bba78d4ab1d9162b49d720e0813adad9f）逐字节复制，未声称可由冻结源重建。gap3 未进入产品即缺 Python import。另行尝试全源码构建返回 101，旧 JADE_GARDEN_SERVER=vm 分支仍引用已退役的 auto_lang::vm 和 run_file。保留源码构建失败，归 AutoDown，产品默认 axum 已实跑。
 - A28 auto-os-config/gap3 e22f3064e61e，450.645 秒，421 帧。真实外部后端冷链，位置、透明度、主题、策略，读取服务接口和变更后文件。服务构建明细见 rs-daemons/builds.log。
 
+### 2026-12-13 · T-04 Windows run 渲染参数增量
+
+AutoMan aaf6db1 只改 cli_spec.rs（源码 603c904bcf69b712945373be61d451613b5eca050f6f8738500c911b489d406a，实施树和隔离编译输入逐字节相同）。v12-delta 保留原 CLI 增量 auto-relative.exe，另以冻结依赖及相对路径修复编译 CLI 38729a76ff27f6e2a27d11fe09a1aaaa94e32e47e672c81420159e9cc057ed5e。Windows 的 run 及 r 别名在 clap 层拒绝两种旧渲染参数。未改 build、trans、api、server 或包后端。实际 run -r vm、r --render=Rust 均退出 2，分别 ace.ui/vm-retired、ace.ui/rust-retired，均无入口 trace。cli-post-rs/checks.json 正控 run -r rs 退出 0，核真实 a2r 模块、Ask 后 value=42。
+
+- cargo test --locked --offline -p auto --bin auto --test plan005_av_ui_cli --features mpv-widget 按名过滤。新解析测试 1/1，原帮助、RS split 分派 2/2。旧 VM 控制首次未配工具前置失败，显式 AUTO_UI_TOOL_BIN 后重放 1/1（0.10 秒），空 bin 0 不计。AV 原组后端准入、冲突参数、merged 真实读回 42→73 三项 3/3（6.77 秒）。保留 --server rust 解析与 api: "rust" 两类工程判据。rustfmt --check 仅旧 install 帮助行 854，变更范围与 diff --check 干净。此为退役增量，主线批量及复审尚待。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
