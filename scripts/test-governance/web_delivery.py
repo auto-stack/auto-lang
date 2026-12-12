@@ -5,6 +5,23 @@ import re
 from pathlib import Path
 from governance_io import load, digest
 
+# PLAN-1336: freeze the physical SDK closure independently of each receipt.
+WEB_SOURCE_PACKAGES = frozenset("""
+a2r-std ace-a2x-core ace-a2x-rust ace-artifacts ace-av ace-av-core ace-core
+ace-foreign-contract ace-lowering ace-semantics ace-semantics-contract ace-source-cte
+ace-source-query ace-stdlib-native ace-syntax-artifacts ace-syntax-core ace-syntax-grammar
+ace-syntax-runtime auto-ace-config auto-ace-session auto-api-contract auto-atom
+auto-bindgen auto-cache auto-diagnostics auto-generation-core auto-host-runtime
+auto-media-core auto-project-model auto-stdlib-assembly auto-terminal-core auto-text-core
+auto-tool-execution auto-val auto-web auto-web-contract shim-metadata
+""".split())
+
+
+def expected_source(name):
+    owner = 'auto-web' if name == 'auto-web' else 'auto-lang'
+    return owner, 'crates/' + name.removeprefix('ace-')
+
+
 DISTRIBUTION_IDS = {
     'independent-sdk-tests', 'fresh-install', 'independent-installed-closure',
     'external-fresh-lock', 'external-locked-build', 'fresh-vm-runtime',
@@ -124,6 +141,14 @@ def validate_distribution_receipt(receipt, path, source_roots=None):
             or manifest.get('sources') != receipt.get('sources')
             or manifest.get('source_sha256') != receipt.get('source_sha256') or file_map_hash != receipt.get('source_sha256')):
         raise ValueError('distribution source cohort differs')
+    packages = manifest.get('source_closure', {}).get('packages', [])
+    names = [p['name'] for p in packages]
+    if (len(names) != len(set(names)) or set(names) != WEB_SOURCE_PACKAGES
+            or by_id['independent-installed-closure'].get('detail', {}).get('local_packages') != len(names)):
+        raise ValueError('independent installed source closure missing/duplicated/different')
+    for package in packages:
+        if (package['source_repo'], package['source_path']) != expected_source(package['name']):
+            raise ValueError('distribution package source owner/path differs')
     if source_roots is not None:
         import subprocess
         scopes = {'auto-lang': ['Cargo.toml', 'stdlib/auto', 'stdlib/assembly-providers.json', 'docs/schema/aura.at',
@@ -134,8 +159,6 @@ def validate_distribution_receipt(receipt, path, source_roots=None):
                   'auto-web': ['Cargo.toml', 'Cargo.lock', '.config', 'scripts',
                                'test/fixtures/standalone-consumer', 'README.md', 'LICENSE']}
         for package in manifest['source_closure']['packages']:
-            if package['source_repo'] not in scopes or package['source_path'] != 'crates/' + package['name']:
-                raise ValueError('distribution package source owner/path differs')
             scopes[package['source_repo']].append(package['source_path'])
         for name, paths in scopes.items():
             root = source_roots[name]
@@ -145,11 +168,6 @@ def validate_distribution_receipt(receipt, path, source_roots=None):
                                              '--exclude-standard', '--', *paths])
             if changed.strip() or added.strip():
                 raise ValueError('distribution payload inputs differ from the selected current owner: ' + name)
-    package_names = [p['name'] for p in manifest.get('source_closure', {}).get('packages', [])]
-    if (len(package_names) != len(set(package_names)) or len(package_names) != 20
-            or not {'auto-web', 'auto-web-contract', 'auto-lang-core', 'auto-generation-core', 'a2r-std', 'auto-media-core', 'auto-tool-execution'}.issubset(package_names)
-            or by_id['independent-installed-closure'].get('detail', {}).get('local_packages') != len(package_names)):
-        raise ValueError('independent installed source closure missing/duplicated/different')
     for name, record in manifest['files'].items():
         selected = (source / name).resolve()
         if not selected.is_relative_to(source.resolve()): raise ValueError('distribution source escapes payload')

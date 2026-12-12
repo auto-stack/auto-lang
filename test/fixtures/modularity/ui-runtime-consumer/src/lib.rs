@@ -1,9 +1,4 @@
-//! PLAN-814 T-08：UI runtime 外部消费方探针（canonical 双直依赖形态）。
-//!
-//! 仅 `auto_ui_runtime::` + `auto_lang_core::` import（旧 auto-lang 包
-//! 缺席）——V-02/V-03 消费侧证明：装配单点真实生效、根再导出类型与 SDK
-//! 同一、runtime 自有资产经动态管线真实装载。
-
+//! PLAN-814 runtime and external consumer type identity.
 use auto_ui_runtime::ui::{auto_val, Component, View};
 use auto_ui_runtime::{install_ui_host_capabilities, AutoResult, Parser};
 
@@ -27,28 +22,59 @@ impl Component for ProbeCounter {
     }
 }
 
-/// V-02：runtime 根再导出 Parser 与 SDK 直接消费同一类型（签名互通）。
-pub fn parser_identity_pin(code: &str) -> AutoResult<auto_lang_core::ast::Code> {
-    // runtime::Parser 再导出与 auto_lang_core::Parser 是同一类型——本函数
-    // 签名（返回 SDK 类型）接受 runtime 构造结果即编译期身份证明。
-    let session = auto_lang_core::session::CompilerSession::core();
-    let mut p: Parser = Parser::from(code).with_session(session);
-    p.parse()
+/// The runtime re-exports the actual dialect parser and neutral diagnostic result.
+pub fn parser_identity_pin(code: &str) -> AutoResult<auto_ui_dialect::ir::Code> {
+    let mut parser: auto_ui_dialect::UiParser =
+        Parser::from(code).with_session(auto_host_runtime::session::CompilerSession::core());
+    parser.parse()
 }
 
-/// V-03：装配单点真实生效——安装后 VM 管线可用（frame/native 缺席语义
-/// 由 A 期探针族覆盖；此处钉"安装后 run 管线不 panic + stdout 可达"）。
 pub fn assembled_vm_stdout(code: &str) -> String {
+    use ace_av::console_host::{compile, ConsoleCapture};
+    use ace_av_core::{
+        av::{CancelFlag, ExecLimits},
+        contract::ExecOutcome,
+    };
     install_ui_host_capabilities();
-    let (_r, out) = auto_lang_core::run_with_capture(code).expect("vm pipeline runs");
-    out
+    assert!(
+        auto_host_runtime::host_runtime::host_capabilities::process_default_frame_provider()
+            .is_some()
+    );
+    let mut cap = ConsoleCapture::default();
+    let (outcome, _) = compile(code, "d_main")
+        .unwrap()
+        .run(
+            &["console.stdout".into()],
+            &ExecLimits::default(),
+            &CancelFlag::new(false),
+            &mut cap,
+        )
+        .unwrap();
+    assert!(
+        matches!(outcome, ExecOutcome::Success { .. }),
+        "{outcome:?}"
+    );
+    String::from_utf8(cap.stdout).unwrap()
 }
 
-/// V-03：runtime 自有资产（assets/desktop.at）经 build_dynamic_component
-/// 真实装载——canonical 生成轨入口在新包闭包内自足。
+/// The current compiler loads the runtime's original desktop widget asset.
 pub fn desktop_asset_loads() -> bool {
-    let src = auto_ui_runtime::ui::shell::DESKTOP_AT;
-    auto_ui_runtime::build_dynamic_component(src, None).is_ok()
+    let src = include_str!("../../../../../../auto-ui/crates/auto-ui-runtime/assets/desktop.at");
+    let ast = auto_ui_dialect::parse_ui_code(src).unwrap();
+    let mut widgets = ast.domain_stmts().filter_map(|stmt| {
+        if let auto_ui_dialect::UiStmt::WidgetDecl(decl) = stmt {
+            Some(auto_ui_compiler::aura::extract_widget_from_decl(decl).unwrap())
+        } else {
+            None
+        }
+    });
+    let widget = widgets.next().unwrap();
+    assert!(widgets.next().is_none());
+    let sfc = auto_ui_compiler::ui_gen::VueGenerator::new_shadcn()
+        .generate_sfc(&widget)
+        .unwrap();
+    assert_eq!(sfc,include_str!("../../../../../../auto-ui/crates/auto-ui-compiler/test/a2vue/desktop_surface_asset/expected.vue"));
+    true
 }
 
 /// auto_val 再导出同源（V-02：ui::auto_val 路径保持）。
@@ -76,16 +102,13 @@ mod tests {
 
     #[test]
     fn plan814_v03_assembly_and_vm_stdout() {
-        let out = assembled_vm_stdout("fn main() { print(\"runtime-consumer-ok\") }");
+        let out = assembled_vm_stdout("fn main() void { print(\"runtime-consumer-ok\") }");
         assert!(out.contains("runtime-consumer-ok"), "stdout: {out}");
     }
 
     #[test]
     fn plan814_v03_desktop_asset_dynamic_build() {
-        assert!(
-            desktop_asset_loads(),
-            "desktop.at 经 runtime 动态管线装载失败（canonical 资产自足性破坏）"
-        );
+        assert!(desktop_asset_loads(), "desktop.at widget generation failed");
     }
 
     #[test]

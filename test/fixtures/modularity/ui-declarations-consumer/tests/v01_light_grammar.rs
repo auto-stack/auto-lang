@@ -2,20 +2,20 @@
 //! 算法。msg/model 声明文法、策略差异与错误文本在此钉住；字节级类型/
 //! 表达式/诊断位置保真与全部生产路径对照在上层 driver。
 
-use auto_parser_api::ast::{Expr, Type};
-use auto_parser_api::context::ParseContext;
+use auto_ui_dialect::ir::{Expr, Type};
+use auto_ui_dialect::port::ParseContext;
 use auto_ui_dialect::{parse_model_block, parse_model_block_subset, parse_msg_decl, ModelSubset};
 use ui_declarations_consumer::ToyContext;
 
-fn msg(src: &str) -> auto_parser_api::error::AutoResult<auto_parser_api::ast::MsgDecl> {
+fn msg(src: &str) -> auto_diagnostics::error::AutoResult<auto_ui_dialect::ast::MsgDecl> {
     parse_msg_decl(&mut ToyContext::new(src))
 }
 
-fn model(src: &str) -> auto_parser_api::error::AutoResult<auto_parser_api::ast::ModelBlock> {
+fn model(src: &str) -> auto_diagnostics::error::AutoResult<auto_ui_dialect::ast::ModelBlock> {
     parse_model_block(&mut ToyContext::new(src))
 }
 
-fn subset(src: &str) -> auto_parser_api::error::AutoResult<ModelSubset> {
+fn subset(src: &str) -> auto_diagnostics::error::AutoResult<ModelSubset> {
     parse_model_block_subset(&mut ToyContext::new(src))
 }
 
@@ -169,15 +169,15 @@ fn model_subset_bare_field_and_not_claimed() {
 /// 路径幂等、游标不动——消费方实现同样必须在成功路径零副作用。
 #[test]
 fn port_probe_next_kind_semantics_light() {
-    use auto_parser_api::context::ParseContext;
+    use auto_ui_dialect::port::ParseContext;
     let mut ctx = ToyContext::new("value : str");
     assert_eq!(
         ctx.probe_next_kind(),
-        Some(auto_parser_api::token::TokenKind::Colon)
+        Some(auto_ui_dialect::token::TokenKind::Colon)
     );
     assert_eq!(
         ctx.probe_next_kind(),
-        Some(auto_parser_api::token::TokenKind::Colon)
+        Some(auto_ui_dialect::token::TokenKind::Colon)
     );
     assert_eq!(ctx.cur_text(), "value", "cursor must not move");
 }

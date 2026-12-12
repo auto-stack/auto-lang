@@ -38,7 +38,7 @@ fn cargo(project: &Path, target: &Path, action: &str, token: &str) -> (bool, Str
 #[test]
 fn shared_helpers_preserve_import_signatures_and_public_type_identity() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let scratch = root.join("target/shared-companion");
+    let scratch = std::env::temp_dir().join("shared-companion");
     std::fs::create_dir_all(&scratch).unwrap();
     let project = tempfile::tempdir_in(scratch).unwrap();
     let back = project.path().join("back");
@@ -86,8 +86,8 @@ fn main() {
 "#,
     )
     .unwrap();
-    let core = root
-        .join("../../../../crates/auto-lang-core")
+    let runtime = root
+        .join("../../../../crates/auto-host-runtime")
         .canonicalize()
         .unwrap();
     let manifest = format!(
@@ -97,13 +97,15 @@ version = "0.1.0"
 edition = "2021"
 [workspace]
 [dependencies]
-auto-lang-core = {{ path = {} }}
+auto-host-runtime = {{ path = {} }}
 [profile.dev]
 debug = "line-tables-only"
 "#,
-        serde_json::to_string(&core.to_string_lossy()).unwrap()
+        serde_json::to_string(&runtime.to_string_lossy()).unwrap()
     );
     std::fs::write(project.path().join("Cargo.toml"), manifest).unwrap();
+    // Use the same dependency versions as the standalone parent consumer.
+    std::fs::copy(root.join("Cargo.lock"), project.path().join("Cargo.lock")).unwrap();
     let exe = std::env::current_exe().unwrap();
     let target = exe.parent().unwrap().parent().unwrap().parent().unwrap();
     let token = format!(

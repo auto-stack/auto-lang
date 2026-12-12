@@ -94,6 +94,19 @@ class FourOwnerControls(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'process tree'):
                 gate.native_proof(row, spec, {}, root / 'check')
 
+    def test_combined_web_requires_real_passes_and_unchanged_invocation(self):
+        spec = gate.combined_web_spec(gate.ROOT)
+        self.assertEqual(spec['cwd'], gate.ROOT / 'test/fixtures/modularity/lang-web-e2e')
+        for command in gate.native_commands(spec):
+            for flag in ('--locked', '--offline', '--config-file'):
+                self.assertIn(flag, command)
+        ok = b'   Summary [  1.023s] 2 tests run: 2 passed (1 slow), 1 skipped\n'
+        gate.verify_combined_summary(ok, 2)
+        for bad, count in ((ok, 1), (ok + ok, 2), (ok.replace(b'2 passed', b'1 passed, 1 failed'), 2),
+                           (b'Summary [ 0s] 0 tests run: 0 passed\n', 0), (b'', 2)):
+            with self.assertRaises(ValueError):
+                gate.verify_combined_summary(bad, count)
+
     def test_output_path_cannot_escape_invocation(self):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaisesRegex(ValueError, 'escapes'):

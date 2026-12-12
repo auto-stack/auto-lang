@@ -184,6 +184,20 @@ def contracts(selected_roots):
     return result
 
 
+def combined_web_spec(language):
+    return {'leg': 'lang-web-e2e', 'kind': 'nextest',
+            'cwd': language / 'test/fixtures/modularity/lang-web-e2e',
+            'options': ['--locked', '--offline', '--config-file', str(language / '.config/nextest-full.toml')]}
+
+
+def verify_combined_summary(raw, passed):
+    summaries = re.findall(
+        rb'^[ \t]*Summary \[[^\r\n\]]+\] (\d+) tests? run: (\d+) passed'
+        rb'(?: \(\d+ slow\))?(?:, \d+ skipped)?[ \t]*\r?$', raw, re.MULTILINE)
+    if not passed or len(summaries) != 1 or tuple(map(int, summaries[0])) != (passed, passed):
+        raise ValueError('lang-web-e2e summary and actual terminal counts differ')
+
+
 def selected_ids(active):
     return {r['binary'] + '\t' + r['test'] for r in active.values()}
 
@@ -359,10 +373,8 @@ def validate(receipt, output):
     e2e = receipt.get('lang_web_e2e')
     if not e2e or e2e.get('run_exit') != 0:
         raise ValueError('PLAN-906 lang-web-e2e combined-face leg missing or failed')
-    e2e_log = read(e2e['run_output']).decode('utf-8', 'replace')
-    e2e_match = re.search(r'Summary \[[^\]]+\] (\d+) tests run: (\d+) passed(?:, (\d+) failed)?', e2e_log)
-    if not e2e_match or int(e2e_match.group(3) or 0) != 0:
-        raise ValueError('lang-web-e2e leg is not a clean all-pass summary')
+    _, passed = native_proof(e2e, combined_web_spec(selected_roots['language']), env, output / 'lang-web-e2e')
+    verify_combined_summary(read(e2e['summary']), len(passed))
     by_name = {r['leg']: r for r in rows}
     ui_listing = json.loads(read(by_name['ui-full']['listing']))
     historical = {'language|' + identity.replace('\t', '|') for identity in media}
@@ -400,24 +412,9 @@ def run(output):
             # PLAN-906: http e2e 家族（plan705/707/729/730/734/736/776/781 +
             # 707_wait/349 CORS）迁出语言 facade 后的强制组合面执行——独立
             # 探针工程显式装配 Web 宿主，串行配置与原 http 固定组同源。
-            e2e_dir = selected_roots['language'] / 'test/fixtures/modularity/lang-web-e2e'
-            e2e_out = output / 'lang-web-e2e'
-            e2e_out.mkdir()
-            e2e_run = ['cargo', 'nextest', 'run', '--no-fail-fast',
-                       '--config-file', str(selected_roots['language'] / '.config/nextest-full.toml'),
-                       '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
-            e2e_result, e2e_exec = fixed.invoke(e2e_run, e2e_dir, env, e2e_out, 'run', timeout=14400)
-            # nextest 人读 Summary 走 stderr；stdout 是 libtest-json-plus。
-            e2e_log = (e2e_out / e2e_exec['stderr']).read_text(encoding='utf-8', errors='replace')
-            e2e_summary = re.search(r'Summary \[[^\]]+\] (\d+) tests run: (\d+) passed(?:, (\d+) failed)?(?:, (\d+) skipped)?', e2e_log)
-            e2e_failed = int(e2e_summary.group(3) or 0) if e2e_summary else None
-            if e2e_result.returncode or e2e_failed is None or e2e_failed != 0:
-                raise ValueError('lang-web-e2e family failed: exit=%s failed=%s' % (e2e_result.returncode, e2e_failed))
-            receipt['lang_web_e2e'] = {'cwd': str(e2e_dir), 'run_command': e2e_run,
-                                        'run_output': proof(e2e_out / e2e_exec['stderr']),
-                                        'run_exit': e2e_result.returncode}
+            specs['lang-web-e2e'] = combined_web_spec(selected_roots['language'])
             ui_listing = None
-            for name in EXTERNAL_LEGS:
+            for name in ('lang-web-e2e', *EXTERNAL_LEGS):
                 spec = specs[name]
                 directory = output / name
                 directory.mkdir()
@@ -428,7 +425,8 @@ def run(output):
                 if name == 'ui-full':
                     ui_listing = json.loads(result.stdout)
                 ids, selected, excluded, _ = native_selection(result.stdout, spec, ui_listing)
-                owner_selection(name, ids, selected)
+                if name != 'lang-web-e2e':
+                    owner_selection(name, ids, selected)
                 if not selected:
                     raise ValueError(name + ': selected zero tests')
                 actual, execution = fixed.invoke(run_cmd, spec['cwd'], env, directory, 'run', timeout=14400)
@@ -436,7 +434,11 @@ def run(output):
                        'listing': proof(directory / prep['stdout']), 'run_output': proof(directory / execution['stdout']),
                        'selected_ids': sorted(selected), 'condition_excluded': excluded,
                        'run_exit': actual.returncode, 'preparation': prep, 'execution': execution}
-                receipt['results'].append(row)
+                if name == 'lang-web-e2e':
+                    row['summary'] = proof(directory / execution['stderr'])
+                    receipt['lang_web_e2e'] = row
+                else:
+                    receipt['results'].append(row)
                 if actual.returncode:
                     raise ValueError(name + ': execution failed')
             for key, path in selected_roots.items():
