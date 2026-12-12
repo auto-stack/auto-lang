@@ -454,3 +454,10 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - Calendar 37d88a34f9f96bcd159c148b3b97c6bd6a3f1bb4，仅 tests/ace_acceptance.py，SHA256 42a00f1e2507ecc3820acae25c640a013c5ef2ccbfd0dd52273f0fcc6a5379b7。原应用及运行时未变。闰日事件创建、双实例重开编辑、跨月及删除脚本改等实际消息与 FormTitle、FormNotes 绑定，保留原断言、时限与输入。v12restart A16 单例 1/1 244.108s，合并 suite12replay 其余 3/3。
 - 仅清理 D:/autostack/plan-artifacts/plan-1324/windows-toolchain-target，核原路径、CACHEDIR.TAG、活动进程无占用及 wt-guard clean。cargo clean --offline --locked --target-dir <该绝对路径> 删除 87608 文件 37.8 GiB。v12 原包及收据独立保留。
+
+### 2026-12-12 · 冻结基线的桌面与产品复验
+
+- v12 的 A28 首次重放有来源问题，.d 指向默认检出。显式设 AUTO_LANG_ROOT 后 os-pinned 13.909s 仍复用旧 DLL 990305b5c0aafed56cbe3ece422ddc8cbf93d8ecadfc95137617980ca3afbb20，两次均不作为最终签收。以同版归档隔离组装并钉 dc6dedd2b2，verify-v12-os-staged.py v12 os-config --replay os-staged 退出 0，162.787s，复核 .d 与 Cargo 依赖。合计 28 + 1 个入口。相同源编 server --locked --offline 145s，原 unused import 警告仍在。DLL c2cbf29c050e4cf3b4c7c89bdefb9ec6b1bd6f136feef4fdfbdd1382854139ea，server d20974844ad9d0bd0ae7a86122758bbc0c80a91cd18e50ba0870692941a02a24。
+- os12 原脚本 3/4，split 单测也缺 checked-desktop 代理日志，实际后端 form b 进程内注册。仅测试增量 AutoOS-config 1bfcd8d（基线 1afc719），SHA256 3e3072682542331a75f7447679433ad70efb7b6f5361cfbf06c771c3aa81062a。代理路径保留两项原断言。DLL 路径两次启动与独立 daemon GET /api/modules 逐项比较，9 个唯一模块、可用选择动作、当前模块和页面一致。首轮新增检查误把第二轮故意非法主题当异常，修正后首轮要求无错，次轮保留 Invalid theme mode。os12-r2 merged 4/4 32.888s，隔离写入、重启、非法变更字节保持、VM 拒绝与回收均过。
+- siblings12 OpenGL，A02 AutoMusk 4/4 67.814s（真计划编辑及重启、断线重连、双目录），A03 Jade Garden 4/4 51.807s，A04 Terminal 3/3 8.379s。A10 初轮缺 bps.navigation.filetree.tree_util，0/4 9.205s，补同版 auto-edit/specs/stylekit 与 auto-lang/packages/blueprints 后 jade12 4/4 76.832s。
+- A18 v12restart tiny-skia 120.527s 超时。AV 诊断三条 GET 200，原脚本热重放 2/2 97.144s。python -B products12.py cold12reader A18 用全新隔离目录，OpenGL 原限时 120s，2/2 108.016s。超时根因未定，不据此承诺时延稳定。

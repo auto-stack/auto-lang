@@ -220,6 +220,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AutoLang be953bde0a，native-provider、clipboard-provider、dialog-dnd-provider 消费方沿用原用例 ID。DesktopSession 快照、覆盖、合并及绑定修订独立于旧 VM。ACE WidgetProgram 实编、开会话并 dispatch，frame / clipboard_set_text 从 AV 调用宿主，剪贴板读取、对话框结果和拖拽经类型化事件送入 AV。控制台行由 AV 发出，跨更新留存的文本由 model 保存。旧字节码、栈、NI 实现已退役，ID 只作宿主操作标识。含原生驱动的打开、取消和中文表情路径。
 - 起初 UI 选项 gpu-allocator 误连 windows 0.57，改用 UI 锁后发现组件补丁缺失，应用同版 iced_widget / iced_wgpu。AV 首轮直接插值 i64 被 mir.text-display 拒，改用合同规定的 int 和显式布尔分支。host09 cargo metadata --locked --offline，cargo test --offline --locked --no-run -j 2 和串行实跑 native 6/6、clipboard 10/10、dialog-dnd 7/7，编译 14.102/4.585/2.096s，运行 1.895/1.769/1.614s。host08 同命令加 ui-host、ui-dialog-host（AUTO_LANG_DIALOG_E2E=1），10/10、8/8，编译 70.526/3.601s，运行 2.790/3.346s。四仓、Web 余项另核。Windows v12 安装件无改动。
 
+### 2026-12-12 · 安装态 Notes 故障恢复
+
+- 首次创建遇到存储故障时没有可回退的草稿，旧 UI 进入 conflict 后没有提示且重试受阻。AutoNotes 742d235 限定空列表显示创建失败，恢复后允许原进程重试。存量编辑冲突保护不变。AutoOS-distro 3297080 在 os-062 补丁中同步。仅 Linux 发行增量 H，不改 Windows v12。
+- 专用 Linux 机离线 Nix 构建退出 0，344.943s。863 个闭包路径中变更 4 个，Notes /nix/store/zp3r2prakpcsp2wrz4wnhkjhw6r2vx37-autonix-notes-1.0.0。安装源 notes_store.at SHA256 a79330220216a0d991dcf6cb339ce4f10a83ea9031d1facdafc24b0be31b7873，工作树 566c5663c03325c31fcd5ece659434ec5a69ea7752c95ce04d1bc48e3a9133dd，两份底本在既有 Fp 消息声明处有差异。installed-h.gz 在构建机、中转和独立测试机 SHA256 均为 785fd164fd627fd838fb865b1fed5559ff2b6b8c48189c19e9d892bea598765a。
+- 仅更换安装态 Notes，target-454～481。RQ PID 37818 与 independent PID 38747 各用独立 NOTES_DATA_DIR，目录 0500 时点击首建，日志 storage_unavailable，未生成库，实窗出现 Could not create note. Please retry.。改 0700 后同 PID 再点，错误消失且各自 SQLite 仅 n-1 第 1 版，原库中文与 emoji 文本仍在第 10 版。两窗关闭。未将该用例外推为 OS-062 全矩阵完成。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
