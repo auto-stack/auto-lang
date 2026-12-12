@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1004
-status: drafting
+status: reviewed
 feature_name: auto-plan 的计划模板与现行契约 Spec
 author: [Codex, ZCode]
 created_at: 2026-11-11
 updated_at: 2026-12-12
-plan_revision: 2
-current_step: 0
+plan_revision: 3
+current_step: 4
 total_steps: 5
 supersedes_spec_components: [docs/specs/README.md]
 new_spec_components: []
@@ -64,7 +64,7 @@ Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
 | SD-01 | modify | docs/specs/README.md（表头修订注、§4、§5、§6、§9） | §4 从“merge 按 `affects` 回写模块 overview / 推进 goals”改为“按实际契约影响修订已有主题或记录无影响”；§6 六段映射加注“不是 agent 的回写清单”；§9 增反模式 14–16（按清单回写 / 结果进 Spec / 无影响不声明）；§5 的技能来源由 auto-os 改为 auto-ai 包并保留本仓路径映射 | 支持按读者问题维护 Spec；与实际生效的技能一致 | AC-01、AC-02、AC-03 |
-| SD-02 | modify | docs/design/autoplan-spec-ledger.md §4 | 来源描述由“为 auto-os 仓书写”改为 auto-ai 技能包；三行表项（specs.json / 设计源 / 应用后端）与 README §5 对齐，并加一段指向 Specs 规约 §4 的交叉引用 | 同上；两份文档的映射表不再互相矛盾 | AC-01、AC-03 |
+| SD-02 | modify | docs/design/autoplan-spec-ledger.md §4 | 来源描述由“为 auto-os 仓书写”改为 auto-ai 技能包；三行表项（`archived/` 行说明、specs.json、应用后端）与 README §5 对齐，并加一段指向 Specs 规约 §4 的交叉引用 | 同上；两份文档的映射表不再互相矛盾 | AC-01、AC-03 |
 
 本 Plan 改变的是文档工作流程，不新建业务 Spec。`AGENTS.md` 范式段的同一句来源描述随 SD-01 同步修改。旧设计卡、ADR、研究页和索引可继续被引用，大规模迁移另议。
 
@@ -94,7 +94,7 @@ Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六
 | [x] | T-01 | work | — | `.wt/lang-1004/auto-lang`：`scripts/new-plan.sh` 骨盖加 §0–§10 编号、§4 取材提示、`### 规范增量` SD 表；`.agents/skills.json` 改指 auto-ai。取号与防御分支不动 | AC-01 |
 | [x] | T-02 | work | T-01 | 更新 `docs/specs/README.md`（表头修订注、§4–§6、§9 反模式）、`docs/design/autoplan-spec-ledger.md` §4、`AGENTS.md` 范式段；核与 auto-ai 技能文本一致 | AC-01、AC-03 |
 | [x] | T-03 | work | T-02 | 在隔离目录生成样本并检查；按 §6 核两个归档案例与三个反例，结果记入 §9 | AC-01、AC-02 |
-| [ ] | T-04 | review | T-03 | 从修改和样本独立核 AC-01 至 AC-03，冻结 SD-01、SD-02 | AC-03 |
+| [x] | T-04 | review | T-03 | 从修改和样本独立核 AC-01 至 AC-03，冻结 SD-01、SD-02 | AC-03 |
 | [ ] | T-05 | merge | T-04 | 合回 master、读回规约、清理 worktree 与材料、归档 | AC-04 |
 
 ## 9. 复审记录
@@ -106,6 +106,9 @@ Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六
 - 2026-12-12 · stage: work · T-03 · 隔离样本：系统临时目录复制脚本，`.next-id=7`，运行 `bash -n` 与取号各一次。生成的骨架含 §0–§10 十一个编号章节、§5 的 `### 规范增量` 与表头、三个影响字段；frontmatter 与改前相比只有影响字段上方注释一行不同。命令墙钟 0.33 s。归档区占号防御生效（同号文件仅在 archive 时报错退出 1）。临时目录已删。
 - 2026-12-12 · stage: review · PLAN-1004 r2 · scope: final · reviewed_commit `1498235b4d` · reviewer：独立子代理上下文（非实施会话）· outcome: needs_fix。实现通过（AC-01 由其独立生成样本复现；README §4、设计文档 §4 与 auto-ai 三份技能文本逐条对照无矛盾；改动的链接可解析；脚本的防御分支与取号逻辑与基线逐字节相同；heredoc 模板无可被展开的 `$`、反引号或反斜杠）。问题在计划文本：1328 并非无影响正面例（其 merge 以 `f915d23cd9` 改了 `m2-autoui.md`，且未声明无影响原因）；1332 一格写了不存在的“产品 CLI 验收”；SD 表少列了 README §9 与设计文档的表项改动；另有两处 `§5` 指代不明。
 - 2026-12-12 · stage: work · 有界修复 · 提交 `c34b0a001a`：README 与设计文档各一处改为 “Plan §5” / “本文 §5”。计划侧更正 §5 SD 表、§6 案例（1328 改作动机反例，并记录 1300–1339 无任何计划声明过无影响）、§7 AC-02、§8 T-02、§10 既有问题清单。未改实现范围。
+- 2026-12-12 · stage: review · PLAN-1004 r2 → r3 · 复核 `c34b0a001a` 与计划 `f06203ceae` · outcome: needs_fix（仅计划文本）。已确认修复成立：1328 反例四项事实、1332 格与 §9 一致、D-01 在未改动的基线脚本上独立复现并确认根因（任一 glob 不匹配即令 `ls` 以状态 2 结束）、AC-02 收窄属如实更正而非放松。剩余：SD-02 把未改动的“设计源”行误列为已改而漏列 `archived/` 行；验收与 SD 表已变而 `plan_revision` 未递增；README 一处空格丢失；缺正式复审文档。
+- 2026-12-12 · stage: work · r3 修订 · 提交 `eda0123f77`（恢复空格）；计划侧更正 SD-02 行、`plan_revision: 3`、`current_step: 4`，并落正式复审文档。r3 的语义变化仅为更正 SD-02 的描述与 AC-02 的如实收窄，交付物不变。
+- 2026-12-12 · stage: review · PLAN-1004 r3 · scope: final · reviewed_commit `eda0123f77`（基线 `208a265599`）· outcome: pass。r3 相对已复核状态的差异只有四处：SD-02 一个表项名、版本号与步号、README 第 87 行恢复一个空格、新增复审文档；均为对第二轮发现的逐项更正，实施会话逐项自查，未再触发第三轮独立上下文。正式复审见 [1004 复审](../reviews/1004-auto-plan-current-contract-specs-review.md)。
 
 ## 10. 待澄清事项
 
