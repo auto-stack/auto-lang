@@ -35,3 +35,7 @@
 已有 k02_full_seam_sweep_every_injection_traps_clean_or_completes 和 parse_then_stringify_is_byte_identical_to_the_interpreter 分别 61.789s、41.215s。新增 capture_names_match_whole_segments 本轮 0.011s。各项原条件保留。来源 ca1cd2261edcfbbe04f2db88e358cb9ee760c975ea2b30cc336b084ea1af6544，results.json SHA-256 3625609b6e87375b4bb4a9c7489f368771d14c58eea12f2b5ab3bf4e47347bad。其后仅同步主线文档，补丁 47435290f7 / 95103a324a / 25ec29f1c4 → 678f5c0dbb / 35334b92e0 / 18f50f5e2f，range-diff 等价且 docs 外树差异为空。
 
 四仓均以 git merge --ff-only 交付，前后未提交状态相同。文档 Git blob 与正式复审一致。周期性 Windows 全量回归已归 PLAN-1336 T-04 管理，未在本计划重复启动。
+
+## 清理状态
+
+已移除五个通过保护检查的工作树及四个合入分支。归档 ba41c8a6c6。自动审批拒绝清除空组目录和剩余 80 个临时文件，合计 147097578 字节。计划 §9 记录了 H-1349-cleanup，T-05 保持待收尾。交付、复审与固定组回归已完成。

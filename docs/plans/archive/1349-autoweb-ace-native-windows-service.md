@@ -135,6 +135,30 @@ stage: work | r1 | repair 1 | pass | AC-01..03 | T-01..04 | next: final review�
 
 stage: review | r1 | final | pass | 6aa1512a32 / 10db131 / 1d29cc9 / 138a72f7 | AC-01..04。见[第二轮独立复审](../../reviews/1349-autoweb-ace-native-windows-service-review.md)。修复项全部关闭，AC-04 的合入回归、文档回读、归档及清理交 T-05。
 
+### 2026-12-13 · r1 合入
+
+- 独立复审 dd8df4b42f 后，Lang 7530eb1973 上的 20cab4412f / 50f4cf0bed / 6aa1512a32 依次移基到 dd8df4b42f，成为 2eb901d96f / 18a5f7af60 / d15ada6c24。首轮 cargo t ace-native api 两组均通过。期间 1337 合入。再次移基 8fcf2c482b 后为 47435290f7 / 95103a324a / 25ec29f1c4。Man 9a5e4f0 / 1d29cc9 → d7b95ac / 9e60b40。UI 138a72f7 → 5281b719 → ce1539d5 → 2ad5b710。Web 10db131 不变。各次 git range-diff 全部等价，最终移基结果与 git merge-tree 预演一致。
+- 独立复核确认 1337 任务回复、分支值和记录移动没有进入直线标量夹具，Man 主干 run 渲染器不触及 service，UI 桌面代理和 Vue 不参与该宿主。沿用上文标明的修复实机基线与哈希。语言固定组按新依赖重建并重跑。
+- 资源等待与执行分开。04:15:45 起有 1336 AV、1337 A2X 等任务并发。用户选择等待空闲，04:55:27 定向检查获得窗口。04:57:19 至 07:24:37 期间等候 1337、1341、Forge 等先后释放进程和租约。首轮选择 2.687s，--prepare-only --debug-tools 墙钟 398.833s。07:31:20 双查空闲后执行，同时 1341 在同一秒启动。--run-prepared 墙钟 111.845s，Native 530 项发现 10.941s、运行 98.025s，api 29 项发现 0.521s、运行 0.664s，均通过。原有 k02_full_seam_sweep_every_injection_traps_clean_or_completes 68.562s。源状态 b98ad473b1d146990955eb4f39bef37952064f630e416dae9ebae4e26dc28415，结果 SHA-256 49e8a60f71d3ef32932adc69ec71da82e5d67ef8d0f5574323bc324840f6bf4e。
+- 07:33:36 至 07:36:22 期间等待 1341。两轮配置 13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564。均使用 Windows debug 工具、runtime-dev 和 test profile。保留原忽略和平台规则，三项 performance 未选，Linux/WSL 按 Windows 裁定排除。无单独的整组清理耗时。
+
+最终门使用 25ec29f1c4，07:36:22 双查空闲后选择 0.264s，cargo t ace-native api --prepare-only --debug-tools 墙钟 149.360s，包含 Native 和 API 归档构建 33.874s、17.573s。07:38:52 至 07:40:34 等待 1341，空闲后 cargo t ace-native api --run-prepared <prepared.json> --out <plan-1349/gate-run2> 墙钟 106.808s。两组均退出 0，子项核验通过，未运行和错误各 0。
+
+| 固定组 | 发现（秒） | 运行（秒） | 结果 |
+|---|---:|---:|---|
+| ace-native | 11.524 | 92.571 | 530/530，另有 3 项 performance 未选 |
+| api | 0.511 | 0.795 | 29/29，含 auto-api-contract 24、auto-api-gen 5 |
+
+已有 k02_full_seam_sweep_every_injection_traps_clean_or_completes 和 parse_then_stringify_is_byte_identical_to_the_interpreter 分别 61.789s、41.215s。新增 capture_names_match_whole_segments 本轮 0.011s。各项原条件保留。来源 ca1cd2261edcfbbe04f2db88e358cb9ee760c975ea2b30cc336b084ea1af6544，results.json SHA-256 3625609b6e87375b4bb4a9c7489f368771d14c58eea12f2b5ab3bf4e47347bad。其后仅同步主线文档，补丁 47435290f7 / 95103a324a / 25ec29f1c4 → 678f5c0dbb / 35334b92e0 / 18f50f5e2f，range-diff 等价且 docs 外树差异为空。
+
+stage: merge | r1 | prepared → landed → canonical_verified → archived。AutoLang 18f50f5e2f、Web 10db131、Man 9e60b40、UI 2ad5b710 均在本地 master。四处原未提交状态保持，SD-01/02 与复审 Git blob 完全相符。见[交付报告](../../reports/1349-autoweb-ace-native-windows-service-report.md)。
+
+### 清理回执 · 2026-12-13
+
+归档提交 ba41c8a6c6。四仓 master 祖先与交付提交复核通过。五棵树逐一运行 pwsh -NoProfile -File D:/autostack/wt-guard.ps1 <绝对路径>，均 clean，已用 git worktree remove 移除。四个 codex/plan-1349-dev 分支经合入检查及 git branch -d 移除。已复核五仓无工作树或分支残留。全部产物集中于 §8 约定目录和计划树 target。三个外置 Cargo target 最终由 cargo clean 清除剩余的 12719、10386、15764 个文件，合计 11742991026 字节。复核时无本计划活动进程或链接。
+
+stage: merge | r1 | archived: delivered | cleanup: blocked。自动审批拒绝以 Remove-Item 移除空组目录 C:/Users/zhaop/.codex/worktrees/lang-1349 和 D:/autostack/plan-artifacts/plan-1349，返回 blocked by policy。后者剩 80 个文件，共 147097578 字节。未请求扩大权限。留置项 H-1349-cleanup 由 AutoWeb 计划维护者负责，待允许清理后重新核实目录身份、链接、占用和数量，仅清理两处并刷新登记表、T-05 计数及收据。无需重合入。Windows 周期批量验证覆盖点 3f9a9926f3 之后有整十交付，队列已由 PLAN-1336 T-04 承接；本计划未另跑全量、未推进批量覆盖点。
+
 ## 10. 范围边界
 
 Windows 已完成静态链接与调用 ABI 实机验证。复杂真实项目和完整 AC HTTP 宿主留后续评估。
