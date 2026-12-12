@@ -409,3 +409,9 @@ T-04 候选 s 安装校验 5,728 个文件，安装清单 SHA-256 `f3fdab48bdbf3
 ### 2026-12-12 · AutoShell 跨平台回验范围
 
 1336 T-02 已在 Linux 专用客体跑通真实 COSMIC/Wayland 开发态 merged 命令和启动脚本两窗，详见 1336 §9 记录 gui-e、gui-g。AutoShell cd0d3a2 的命令分流与 Linux 依赖、AutoUI 680fa33b 平台目标、AutoMan afbc917 平台编译修正需对照 Windows v7 冻结输入复核。Windows v7 的 29 入口复跑使用隔离桌面和用户目录，首轮 Todo 冷启动超时保留。此处不计作全格通过。
+
+### 2026-12-12 · 同版 v7 桌面入口与旧 pin 重启
+
+在 plan-1324 使用 verify-v7.py v7 --include-native --replay isolated --target D:/autostack/plan-artifacts/plan-1324/v7-gui/target。安装清单 9ba08fa50d7e52b83ff30c9bcdb5509b8aa3e347c6522a370308a735d893a59d，注册表与实包逐一对齐，按冻结的 32 个产品源和本机原生入口装配。默认引擎未覆盖，渲染后端 tiny-skia，显式 AUTO_SHELL_PACK，逐应用隔离 HOME、USERPROFILE、AppData、TEMP、桌面配置与存储。首轮等待 237.109s，28/29，退出 1。013-todo 在 route_decided 后 326.378s 返回 probe produced no evidence。该轮只证实迁移，不计入口通过。原候选原源独立 --replay retry 169.711s 退出 0。合计可回查 29 个唯一有效入口，逐一复读进程退出 0、engine=ace、all_docked、activate_ok、close_reclaim_ok、isolated_processes_windows_slots 和默认状态未变；有效运行总计 1322.696s，汇总 v7-registered-accepted.json SHA256 4dc683ed2ee4226541ba7b4197f7b62f56de5de6f516b70762cb1bf122f489a3。
+
+A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,013-todo,015-notes。图标、隐藏项、desktop.conf 同步，todo.initial_view=board，keep=1324 保留，pre-os092.bak 逐字节匹配原始输入。verify-v7-repeat.py 接收首轮实际迁移后的三份文件，切换新隔离 profile 重开，175.849s 退出 0，配置、存储键值与原备份全部相等。默认 desktop-storage.json 最后 SHA256 C4DB2FDB2C0897211468878BEFFE3078D5E253FC00A8BA2FB10841406137BE39。该结果限于注册和迁移，手动卡片、列、Git 看板内容和故障恢复仍须按产品记录核销。

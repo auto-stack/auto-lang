@@ -148,6 +148,10 @@ AutoLang 2e23f670c5。独立 workspace 各自锁定，在 plan-1336/fixture-targ
 
 run_vm.sh → auto run -r av，实查 /proc 映射、每轮一个新窗。gui-e 启动 1.071s，总计 5.674s，PID 338170，echo/0、流式输出/7、历史回取。gui-g 带空格 .ash 与参数 hello，PID 338495，3.033s，Success/0。均 COSMIC 关窗后退出 0，SID 无残留且端口已释放。receipt.json SHA256 分别 6a11a1c13610635b5a4638ee11dbb3046afa8e43b7734db30af9760e69b1d10e 和 a489b6dc50d37a82a84378f6a7a9abd579cc7fd7966c713892aac9ee6da42208。早期 gui-d、f 探针进程组或窗口枚举时序错误，按实际会话清理残留 PID 337959、338320，改验 SID 并等合成器可见。Linux 显式 -r vm 仍按原 split 分派，生成后端报 Module not found: types，未命中 Windows 专属 vm-retired。按 r2 保留分派，最终拒绝负控未通过。以上不替代安装态、OS-062 或 Autonix 001。
 
+### T-04 · Linux 发行依赖核对（2026-12-12）
+
+本机 E:/AutoOS/src/auto-os-distro 主线 48e7b77 的 001 仍为 5/10，VMware 活动机使用 79e1435 介质，既有系统盘不重装。OS-062 的独立打包树 14c8953 与客体 flake-candidate-uOCa2T 的 apps.nix 哈希相同，6d6ae4911a7a756c4d7e6b46142b30ea9b2b70ca679c8f2a2087028b33a9ecb2。固定应用归档 b40a556cd13e419d3f416faef8110e1341877d6c4087050dcb81ea6dc0c0add0 在 Nix store 实测相符。原 final-source-build 日志中 Counter 缺 ../../../packages/themes，Notes 显式 CARGO_TARGET_DIR 未建立。已有另一份 Nix store launcher 指向 os062-notes 开发闭包，不能计入同版安装。独立 C:/Users/zhaop/.codex/worktrees/lang-1336/auto-os-distro，codex/plan-1336-dev 基于 14c8953，修正该发行依赖并在客体独立目录离线重放。未改 OS-062 工作树或活动系统。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
