@@ -4,6 +4,7 @@
 
 **[AMP](design/79-amp-unified-meta-programming.md) 与元编程。** M7、M8 保留可恢复的自举路径，M9、M10 按 [Design 42 §8.1](design/42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)交接，沿用原里程碑验收。公开语义查询、契约和证明工具留作[后续候选](design/strategy/amp-roadmap.md)。
 
+- **M4～M6** 按 [Design 79](design/79-amp-unified-meta-programming.md#amp-m4-m6)用同一组现有调用串联验收。M4 统一普通表达式的语义和来源，M5 用服务接口保留这些信息，M6 区分编译器、编译期脚本与运行期的调用权限。样本和独立预期交给 M7。
 - **M7 完整自举**按 [Design 59 §4.1](design/59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)区分语义查询、静态展开与真实 AAV 执行，用同一组样本核对各代编译器。
 - **M8 主力替换**在隔离构建和恢复后重放样本。保留可逐代恢复的种子，后续先让编译器支持新能力，再让编译器源码使用它。
 - **M9 高级类型系统**在约束与借用正反例中核对具体实例、已确定的语义事实和诊断来源，供 M10 按需读取。

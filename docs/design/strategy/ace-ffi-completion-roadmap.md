@@ -1,5 +1,7 @@
 # ACE FFI 能力补全路线图（ACE FFI Completion Route）
 
+**联合 M6 与 AMP。** 按 [Design 79 的调用权限](../79-amp-unified-meta-programming.md#amp-m4-m6)，在现有调用清单中区分编译器服务、编译期脚本和运行期程序。用已有双向调用核对权限、会话代次和取消后的释放，另核运行期可用的外部操作在未获编译期授权时没有执行。把适用样本、实际拒绝阶段和未覆盖路径交给 M7。
+
 > **状态**：`completed (Phase 1~3 + 加固)` · 主线 8 切片及 Post-FFI-3B 优先加固（`PLAN-1303` ～ `PLAN-1312`）已完成；Phase 4+ 长远优化已规划留档（**暂缓立项**，按需触发）
 > **现状审计基线**：[ACE FFI 语言能力差距审计](../../specs/auto-abi/ffi-capability-gap-audit.md)（G-01 ～ G-10）
 > **关联架构与下游消费**：
