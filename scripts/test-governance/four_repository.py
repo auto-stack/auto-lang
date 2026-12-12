@@ -187,7 +187,7 @@ def contracts(selected_roots):
 def combined_web_spec(language):
     return {'leg': 'lang-web-e2e', 'kind': 'nextest',
             'cwd': language / 'test/fixtures/modularity/lang-web-e2e',
-            'options': ['--locked', '--offline', '--config-file', str(language / '.config/nextest-full.toml')]}
+            'options': ['--locked', '--offline', '--config-file', str(language / 'test/fixtures/modularity/lang-web-e2e/nextest.toml')]}
 
 
 def verify_combined_summary(raw, passed):

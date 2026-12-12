@@ -225,4 +225,69 @@ pub fn plain_int() int {
         "{}",
         generated.implementation
     );
+
+    // On A2R this mismatch is a compile error before any server can
+    // start. Compile the actual emitted function with the real resource
+    // type and require a positive build with the same compiler inputs.
+    let start = generated.implementation.find("fn wrong_file()").unwrap();
+    let function = generated.implementation[start..]
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let src = format!("{function}\n}}\n");
+    let dir = tempfile::tempdir().unwrap();
+    let dep = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned();
+    let mut candidates: Vec<_> = std::fs::read_dir(&dep)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("libauto_host_runtime-")
+                && p.extension().is_some_and(|v| v == "rlib")
+        })
+        .collect();
+    candidates.sort_by_key(|f| std::fs::metadata(f).unwrap().modified().unwrap());
+    let lib = candidates.last().expect("host runtime rlib");
+    let compile = |code: &str| {
+        std::fs::write(dir.path().join("file_guard.rs"), code).unwrap();
+        std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .current_dir(dir.path())
+            .args([
+                "--edition=2021",
+                "--crate-type=lib",
+                "--emit=metadata",
+                "file_guard.rs",
+                "--extern",
+            ])
+            .arg(format!("auto_host_runtime={}", lib.display()))
+            .arg("-L")
+            .arg(format!("dependency={}", dep.display()))
+            .output()
+            .unwrap()
+    };
+    let good = compile(&src.replace(
+        "4242",
+        r#"auto_host_runtime::a2r_std::http::file_response(".","a","{}")"#,
+    ));
+    assert!(
+        good.status.success(),
+        "{src}\n{}",
+        String::from_utf8_lossy(&good.stderr)
+    );
+    let bad = compile(&src);
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        !bad.status.success()
+            && err.contains("E0308")
+            && err.contains("FileResponse")
+            && err.contains("4242"),
+        "{err}"
+    );
 }
