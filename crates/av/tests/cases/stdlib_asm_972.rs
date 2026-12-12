@@ -1341,7 +1341,7 @@ use std.char.to_upper_ascii
 use std.math.abs_f
 use std.math.powf
 fn single_digit(text Str) bool {
-    if scalar_len(text) != 1 { return false }
+    if scalar_len(text.clone()) != 1 { return false }
     return is_digit(text.char_at(0))
 }
 fn main() int {
