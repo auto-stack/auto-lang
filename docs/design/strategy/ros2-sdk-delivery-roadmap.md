@@ -2,7 +2,7 @@
 
 > 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
-2026-12-12 · PLAN-1007 r24 于12月9日归档 **24/24**，实现 `cbdd0622fc`、规范 `98235ae3d2` 已在 `master`。A批原生研究、C批ACE能力及Humble provider、B批双端验证与官方输入均已正式交接。现行输入见[平台与provider规范](../../specs/ros2-sdk/platform-and-provider.md)和[官方示例输入规范](../../specs/ros2-sdk/official-example-input.md)，R06-01..12与架构见[Design57](../57-auto-ros2-sdk.md)。1008、1009 已交付，1010–1012、1018/1019 见下表。
+2026-12-12 · PLAN-1007 r24 于12月9日归档 **24/24**，实现 `cbdd0622fc`、规范 `98235ae3d2` 已在 `master`。A批原生研究、C批ACE能力及Humble provider、B批双端验证与官方输入均已正式交接。现行输入见[平台与provider规范](../../specs/ros2-sdk/platform-and-provider.md)和[官方示例输入规范](../../specs/ros2-sdk/official-example-input.md)，R06-01..12与架构见[Design57](../57-auto-ros2-sdk.md)。1008–1010 已交付，1011–1012、1018/1019 见下表。
 
 ## 1. 版本定位
 
@@ -17,7 +17,7 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | R0 [1007 环境/provider合同](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) | 原生样本、Linux glibc provider、ACE外部事件与视图、Humble双端实跑、平台和官方示例输入 | 已完成A→C→B、独立复审和同源落主 | 实现和规范正式交下游，公开SDK及支持矩阵分阶段验收 | archived r24，24/24 |
 | R1 [1008 接口生成](../../plans/archive/1008-ros2-sdk-interface-generation.md) | 生成小消息Auto原生 `type`、大载荷类型化视图和ROS type support绑定；R06-02 | 消费1007已落主schema/IDL清单与只读视图接缝，核960/962/963适用接口 | 同版生成物、类型身份、布局和双向原生值/字节对照；供1009/1010 | archived r5，6/6 |
 | R2 [1009 运行时语义](../../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) | 公共Node/Topic/Service/Action/参数/时间、帧所有权和发布；R06-03..07 | 复用1007事件、线程、队列、view与Humble样板，先和1008对齐类型合同，最终联调消费其正式产物 | 跨挂起重借、一次物化回退、取消/close/重启和资源终态；供1010 | archived r5，6/6 |
-| R3 [1010 双端与工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008与1009正式来源，复用1007的Linux ABI与双端基线、978的SDK接缝 | 干净Linux工程同源实跑、借用/回退计量、原生工具对照；供1018/1019及1011/1012 | drafting r5，0/6 |
+| R3 [1010 双端与工具](../../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008与1009正式来源，复用1007的Linux ABI与双端基线、978的SDK接缝 | 干净Linux工程同源实跑、借用/回退计量、原生工具对照；供1018/1019及1011/1012 | archived r5，6/6 |
 | E1 [1018 官方基础示例](../../plans/1018-ros2-sdk-official-examples-conformance.md) | OF-01..05：公开Auto SDK对接官方双向Topic/Service/Action、参数与干净工程，两端教程 | 1010正式来源；间接核1007有限输入/1008类型/1009运行时，不等真实设备或AGE | 原版独立节点与普通Auto源码双端互验；供1019 | drafting r1，0/9 |
 | E2 [1019 turtlesim综合教程](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | TS-01..05：运动/Pose、服务、RotateAbsolute/取消、实例与恢复、AV/A2R教程 | 1018已交；官方Qt/显示环境实际准入，普通CLI不等AutoUI/AGE | 数据/错误/必要画面分别验；供1011，不代传感器生产 | drafting r1，0/8 |
 | R4 [1011 工作流与控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 一个真实工作任务＋AutoUI、项目所需tf2等；R06-10 | 1010/1019正式来源、980/auto-ui所需Linux UI/事件切片、1007通用传感器基线 | 真实对端任务/反馈/取消/失败恢复/回放；供1012 | drafting r3，0/6 |
@@ -48,13 +48,13 @@ AutoUI控制台依赖UI而非AGE增强。若使用系统级能力代理，另加
 | 资源/性能 | 默认传感器队列2–4，常驻视图64 MiB/256。64 KiB及1 MiB Image有双端计量证据 | 4 MiB与点云待扩双端覆盖。1009/1010核所有权与低复制，外部C/RMW计量保留 `unknown` |
 | SDK仓/runner | 独立兄弟仓 `D:/autostack/auto-ros2` 1008 已建仓并交付接口生成。1007已有ACE回归入口 | 1008 已交 python3 -m auto_ros2.schema，1009/1010沿同一仓与约定。ROS依赖留在SDK仓 |
 
-已交验证仅覆盖收据列出的目标与样本。公开SDK的新命令由各包在实施时登记并实跑。
+已交验证仅覆盖收据列出的目标与样本。[公开 SDK 入口](../../specs/ros2-sdk/ace-tooling-and-packaging.md)已通过 Humble 专项。
 
 ### 首组计划的可消费顺序
 
 1. **1007已交。** 消费平台/provider规范和13份官方IDL输入，使用归档的Humble双端证据作回归基线。
-2. **1008先交生成产物，1009并行准备。** 获实施授权后核SDK仓与生成器入口。两包T-01可并行，1009 T-02/03沿冻结的类型与owner合同开发。1009 T-04使用1008正式生成物完成真实ROS联调。
-3. **1010汇合。** 1008/1009正式交接后，接通干净工程、colcon/ament与部署入口，核同源AV/A2R功能、所有权与复制计量。
+2. **1008、1009 已按序交付。** 1009 使用 1008 正式生成物完成真实 ROS 联调。
+3. **1010 已交付。** 干净工程通过 colcon/ament 安装，已核同源 AV/A2R 功能、所有权与复制计量。
 4. 1018→1019：分别交官方基础套件与turtlesim完整普通Auto CLI教程，独立复审后按未来授权落主，成为1011消费者输入。
 5. 1011→1012：真实传感器工作流、AutoUI、负载/长稳与Autonix终验；保留原R06-10..12。
 
@@ -82,7 +82,7 @@ v0.6必做以Design57 R06-01..12为准：标准/自定义类型、Topic/Service/
 
 实施时一Plan一worktree：`D:/autostack/.wt/lang-<NNN>/auto-lang`，分支`plan-<NNN>-dev`；SDK/UI/发行仓使用同组、当地规则与所属owner计划。材料仅`D:/autostack/plan-artifacts/plan-<NNN>/`，merge折叠摘要到Plan后按现行保留政策核路径清理；不建junction/symlink。
 
-最终专项收据包含R06逐行结果、源/接口/工具链/镜像hash、实际平台设备与未测组合、用例数与排除、性能/长稳数据、真实安装更新恢复、复审结论。1007的底座证据已入库，公开SDK的对应验收待执行。
+最终专项收据包含R06逐行结果、源/接口/工具链/镜像hash、实际平台设备与未测组合、用例数与排除、性能/长稳数据、真实安装更新恢复、复审结论。1007–1010 的底座与初步 SDK 验收已入库，完整示例、工作流与发行验收仍待执行。
 
 r1历史文档检查：8份新增设计/路线/Plan的本地引用、6个唯一计划号与依赖DAG、36项任务/36项AC、12行required矩阵、9个引用固定组名称均核对通过；相关已跟踪文档diff whitespace检查通过。该记录仅为文档一致性核验，不是SDK测试或独立功能复审。共享检出的他方WIP及后续分配计划号未改写、未纳入本专项提交；本轮未提交。
 

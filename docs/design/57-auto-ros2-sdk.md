@@ -150,7 +150,7 @@ x86-64为已实测验证架构。RK3588与RDK S100P的aarch64规格已冻结，�
 
 ## 10. 本轮交接
 
-1007实现、规范和复审证据已落主，其独立树已清理。1008、1009 已交付，后续状态见专项路线。更新后的类型、运行时与工程入口分别由1008/1009/1010承接，开工沿各自授权、worktree、review与merge流程。
+1007实现、规范和复审证据已落主，其独立树已清理。1008–1010 已交付，后续状态见专项路线。[现行 SDK 规范](../specs/ros2-sdk/project.md)记录已验的类型、运行时与工程入口。
 
 ## 11. 官方示例首组合同（2026-11-12增补，仅规划）
 
@@ -175,7 +175,7 @@ Humble已由1007正式冻结。实施时沿[官方输入规范](../specs/ros2-sd
 
 外部依据（本轮只读）：[demo_nodes_cpp构建目标](https://raw.githubusercontent.com/ros2/demos/humble/demo_nodes_cpp/CMakeLists.txt)列出talker/listener/AddTwoInts入口；[官方Fibonacci server](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_server/examples_rclpy_minimal_action_server/server.py)使用example_interfaces并接受goal、处理取消；[官方client入口](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_client/setup.py)提供client/client_cancel。[Pose](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/msg/Pose.msg)、[Spawn](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/srv/Spawn.srv)、[RotateAbsolute](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/action/RotateAbsolute.action)为turtlesim接口输入；[原版frame实现](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/src/turtle_frame.cpp)包含Qt事件循环及重复名字处理。未检查本机是否安装turtlesim/GUI，不把上游源码可读当运行证据。
 
-正式消费顺序为1007已交官方输入→1008及1009→1010→1018→1019→1011→1012。1008先交生成物，1009可按冻结合同并行准备。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
+正式消费顺序为1007已交官方输入→1008及1009→1010→1018→1019→1011→1012。1008–1010 已按序交付。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
 
 
 ## 12. ROS2传感器数据的专门适配与低复制合同（2026-11-12，仅规划）
