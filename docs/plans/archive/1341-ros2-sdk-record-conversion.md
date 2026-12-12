@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1341
-status: reviewed
+status: archived
 feature_name: ROS2 嵌套记录与集合的批量转换
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/interfaces-and-type-support.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1340]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1340]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1340，交付给 PLAN-1342。本计划负责普通字段、列表批量传递和预算。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已归档，6/6。前置 PLAN-1340，交付给 PLAN-1342。本计划负责普通字段、列表批量传递和预算。
 
 ## 1. 目标
 
@@ -37,7 +37,7 @@ Ubuntu 22.04 x86_64 glibc、Humble、rmw_fastrtps_cpp、ros-env 0.3.0、rclrs 0.
 
 ## 4. 需求分析与背景调查
 
-依据[总览](../specs/overview.md)、[已交 SDK](../specs/ros2-sdk/project.md)、[Design 57](../design/57-auto-ros2-sdk.md)及[端点设计](../design/ros2/typed-endpoint-bindings.md) §3、§4.1、§5，对应[专项路线 §2](../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B3。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
+依据[总览](../../specs/overview.md)、[已交 SDK](../../specs/ros2-sdk/project.md)、[Design 57](../../design/57-auto-ros2-sdk.md)及[端点设计](../../design/ros2/typed-endpoint-bindings.md) §3、§4.1、§5，对应[专项路线 §2](../../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B3。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
 
 核查 `auto-ros2@742ac11`。`auto_ros2/schema.py` 的 `declarations` 已给出 List、嵌套记录、RosI16/RosU16 和常量。`auto_ros2/cdr.py`、`tests/test_interfaces.py` 验证显式交换。`crates/foreign-contract/src/resource.rs` 的 OwnedBytes 不能证明任意集合可在两端往返。
 
@@ -64,7 +64,7 @@ PLAN-1340 已审交付归档。执行前核其独立复审、落主提交、SDK 
 
 ## 6. 测试设计
 
-以下均未执行。T-01 在 SDK 新增 `tools/check-record-conversion`，提供 `python3 tools/check-record-conversion --case V-01` 至 `V-04` 与无筛选全组。T-02 至 T-04 各补对应案例。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
+以下为原定检查，实跑见 §9。T-01 在 SDK 新增 `tools/check-record-conversion`，提供 `python3 tools/check-record-conversion --case V-01` 至 `V-04` 与无筛选全组。T-02 至 T-04 各补对应案例。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
 
 | 用例 | 输入和对照 | 必须观察到的结果 |
 |---|---|---|
@@ -95,9 +95,22 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-03（work，依赖 T-02）生成普通集合与嵌套变长字段的双向转换，检查偏移单调、末端长度、乘加溢出及路径诊断，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）扩展 `provider/runtime.rs` 读写暂存与失败回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
-- [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
+- [x] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: merge · r1 · AC-06。SDK 落主 d4f52a2773f1fc4ca42af5cbd519fadd840f5525，语言落主 d3caa1d8fff8863d7def0e5db28dc732b31fb8ba。最后仅同步复审文档，四项等价 e364c85ae2→1f86eb1f0f、04b62b4519→aefd2170a4、c8969bf2fe→10c68c436d、0c1b0dc9e3→d3caa1d8ff。双树前后 guard clean，ff-only，SD-01 与工具交叉引用落主。[交付报告](../../reports/plan-1341.md)。1340 等待的全量仍由 1336 T-04 合并处理，未运行，覆盖点 3f9a9926f3 未变。
+
+语言 48f387faa749689527f1670913737624b8030b0a → 0c1b0dc9e3b56a3b1d7e9fe3ca6bbca57817a9c4。SDK 84ca3fbf1bcfd8a916a85e78ae3adc894e4bd9d2 → d4f52a2773f1fc4ca42af5cbd519fadd840f5525。以下为两次同步主线后的实测。各项 exit 0，清理包含在执行内，未单独计时。
+
+| 同一基线的命令 | 准备秒 | 发现秒 | 执行含清理秒 | 墙钟秒 |
+|---|---|---|---|---|
+| check-record-conversion 4/4 | 宿主 10.204，colcon 27.825，块探针 0.576，端口 3.432 | 0.159490 | V-01..04 为 0.294292、1.753787、5.346723、2.262150，两路并行 | 5.774 |
+| check-typed-topics 4/4 | colcon 22.040，探针 3.341，反例 0.282，端口 2.502 | 0.042243 | 0.236459、0.800887、1.148917、0.254677 | 2.613 |
+| check_interfaces.py 8/8 | 1.404 | 0.185515 | 3.905 | 4.164 |
+| WSL rustc --test 桥接 2/2 | 0.214250 | 0.001336 | 0.113917、0.001425 | 分项计时 |
+
+WSL 上述组排除 0。dev 宿主 SHA256 e4ffe15727f2e7a0e5641a307ee358c0956409b4aca678d0096b903007565358。Windows cargo t ace-a2x ace-rust-lowering 07:46:36、07:47:29 两次全机空闲，--prepare-only --debug-tools 归档 30.881248/1.548024s，worker 15.761115s，共 48.978690s。--run-prepared 输入 4888ef59fc85821f9de77ae138378a0c7cf7ea5aec2f943888a0faf470b09a01。 两组均通过，驱动选中及执行 680/680、4/4，排除 15/0，未执行 0，原生未选 12/3 不另加，子项核查有效，Windows 不含 Linux/WSL。发现 6.446949/0.366726s，执行含清理 219.548205/5.505345s，命令 232.750101s，最大并发 2。a2r_rich_foreign_bridge_compiles_and_executes_via_rustc 含新增事务断言 0.277035s，拒绝记录 0.006723s。
 
 2026-12-13 · stage: review · r1 · review1341 独立复核 pass。07:48:24–07:48:45 +08:00，语言 48f387faa749689527f1670913737624b8030b0a..0c1b0dc9e3b56a3b1d7e9fe3ca6bbca57817a9c4，SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。核四项等价、两树前后 clean，1349 的 native::service_object 与 API 路径匹配未接入本 SDK。AC-01..05、SD-01 继续通过。Ubuntu-22.04 域 91，三份宿主和双侧 SHA256 核验通过，dev 宿主 e4ffe15727f2e7a0e5641a307ee358c0956409b4aca678d0096b903007565358。同源 check-record-conversion 4/4，退出 0，排除 0，发现 0.176181s，V-01..04 含清理 0.294605/1.658410/5.433715/2.313159s，脚本 5.853029s，墙钟 5.884s，bad_offsets 0.11s，residency 0.12s。Windows 两组交合入者核定。
 
@@ -111,7 +124,7 @@ Ubuntu-22.04 Humble 回环 91，工作树和预制输入 SHA256 通过，dev、b
 
 新冻结语言 a5e7b2a736b8830ef1f26062bedd03938ea4b100，SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。WSL 同命令刷新，全部 exit 0、排除 0，单项含清理，清理未单计。dev 宿主 22.890s，SHA256 ec8b660a9f5adce82755d00d34665de267966650727aa13c8bb42cfe4288cb39。记录 colcon 28.078s，块探针 0.643s，端口 3.015s，check-record-conversion 4/4，发现 0.167369s，V-01..04 0.294150/1.610271/5.415194/2.333895s，内部 5.845406s，墙钟 5.875s。桥接重制 0.264696s，发现 0.001384s，2/2，0.113924/0.001341s。String colcon 23.066s，探针 3.669s、反例 0.287s、端口 2.814s，check-typed-topics 4/4，发现 0.040274s，0.236457/0.782254/1.041821/0.263418s，墙钟 2.497s。CDR 预制 11.724s，check_interfaces.py 8/8，发现 0.174299s，执行 3.789s，墙钟 4.040s。
 
-2026-12-13 · stage: review · r1 · final pass。review1341 第二轮 05:20:19–05:20:40 +08:00，语言 a5f5a87683b150d41770b3227e78d345ee57a400，SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。首轮 AC-03/05、SD-01 关闭，独立复跑 4/4 墙钟 6.067s，含清理分项、证据、Windows 合入门详见[复审](../reviews/plan-1341.md)。
+2026-12-13 · stage: review · r1 · final pass。review1341 第二轮 05:20:19–05:20:40 +08:00，语言 a5f5a87683b150d41770b3227e78d345ee57a400，SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。首轮 AC-03/05、SD-01 关闭，独立复跑 4/4 墙钟 6.067s，含清理分项、证据、Windows 合入门详见[复审](../../reviews/plan-1341.md)。
 
 2026-12-13 · stage: work · r1 · T-03/04 修复复验 pass。最终冻结语言 a5f5a87683b150d41770b3227e78d345ee57a400、SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。文本列按字节超限统一 -34，错误含路径和上限，偏移结构错仍 -74。规范区分数值块与文本块。复验样本先因向拥有型列表传入借用形参而 A2R 编译 E0308（预制 27.833s），改用拥有型字符串，colcon 11.090s、端口 2.686s，V-03 1/1 发现 0.172746s 含清理 4.928676s 墙钟 5.242s，英文 17 和中文 18 字节均 -34，合法 16 字节原样返回，失败后余额 0，双端各仅发 2 条。整组 4/4，0 排除，发现 0.083052s，含清理 0.294949/1.589134/5.372583/2.033506s，墙钟 5.752s。ACE 代码及 CDR 输入同前，Windows 合入门排队不变。
 
@@ -136,5 +149,7 @@ T-01 / AC-01 PASS。ACE a2x-rust 独立修复同步 fallible result:i32。无 RO
 2026-12-13 · stage: new · PLAN-1341 · revision: 1 · outcome: pass（建档）· next: work（待 PLAN-1340 正式交付及实施指令）。尚无实现、运行或独立复审结果。
 
 ## 10. 待澄清事项
+
+已按 §9 实证关闭。建档时约定如下。
 
 T-01 由 ACE owner 核 `List<i32>` 和嵌套列是否真能双向传块。缺通用能力时以无 ROS 对照补齐并复验，不能引入逐元素 FFI 或 CDR 中转。

@@ -23,6 +23,7 @@ v0.6 本专项完成谓词：§3 的 R06-01..12 全部通过，绑定同一 SDK/
 | 运行与安装 | [1010](../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) 的 `tools/build-runtime` 预构建宿主与 provider。ament 工程调用 `AutoRos2.cmake`，按同一源码安装 `*_av` 和 `*_a2r`。两端均已从搬迁后的包运行 | 仍需匹配的 ROS 和接口 overlay、Python/ament、系统库。安装样例 `auto_lab` 使用项目夹具。真实业务、独立官方教程和目标设备分开验收 |
 | 工程选型 | [1339](../plans/archive/1339-ros2-sdk-project-bindings.md) 在 SDK `e864f56` 增加工程锁、生成的消息端点工厂、双端安装和失败回滚。已在无 lab_interfaces 的工程观察 String 发布端 | v2 此阶段仅验创建与关闭，收发和复合字段见后续交付 |
 | 类型化 Topic | [1340](../plans/archive/1340-ros2-sdk-typed-topics.md) 在 SDK `84ca3fb` 增加生成的发布与异步接收，String 双端独立对端、标量与文本同记录、取消及持有关闭已验 | 复杂字段、服务、动作和大载荷仍按 B3–B6 分项验证 |
+| 普通记录与集合 | [1341](../plans/archive/1341-ros2-sdk-record-conversion.md) 在 SDK `d4f52a2` 加入递归默认值与分块读写。原生对照验证嵌套消息、UTF-8 列表、定长与有界序列、累计 65,536 项和会话共享 64 MiB | 声明为视图的字段仍拒绝普通读写。Service、Action、载荷和仓外新包按 B4–B7 分验 |
 
 **调用边界。** Auto 的 `ros_integer` 声明整数参数，`ros_get` 取得值句柄，参数修改已通过原生服务验证。`use_sim_time` 仅在启动时配置。Auto 的 Topic 标志选择可靠性和持久性，深度为 3。Rust 端另有可配置深度。读取服务结果应先核事件返回的句柄，再读取 i64 值，避免把合法负值当作错误码。
 
@@ -169,7 +170,7 @@ SDK 仓的 `tools/check_interfaces.py` 核生成，`tests/interop.py` 核原生�
 | `R06-08..09` | 同源 AV/A2R、colcon、run/launch、参数、录放与 RViz2 订阅 | 新用户能否按 1018/1019 的教程从干净工程复现？RViz2 订阅证据只覆盖连接与消息，未检查显示像素 |
 | `R06-10..12` | 有通用载荷计量和 Aunix 无 ROS 依赖的加载试验 | 1011 验真实任务与 AutoUI。1012 验 Humble 本地装配、实板、长稳和恢复，再核全矩阵 |
 
-**类型化端点实施中。** 1339–1340 已交付工程锁和标量、文本双向收发，下一项 1341 验证复合消息与批量字段。 [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
+**类型化端点实施中。** 1339–1341 已交付工程锁与普通记录的双向 Topic，下一项 1342 先验证服务积压和遗弃时的资源上限。 [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
 
 <a id="11-官方示例首组合同2026-11-12增补仅规划"></a>
 
