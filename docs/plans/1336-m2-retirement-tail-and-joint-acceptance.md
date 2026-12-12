@@ -512,6 +512,12 @@ AutoMan aaf6db1 只改 cli_spec.rs（源码 603c904bcf69b712945373be61d451613b5e
 
 - cargo test --locked --offline -p auto --bin auto --test plan005_av_ui_cli --features mpv-widget 按名过滤。新解析测试 1/1，原帮助、RS split 分派 2/2。旧 VM 控制首次未配工具前置失败，显式 AUTO_UI_TOOL_BIN 后重放 1/1（0.10 秒），空 bin 0 不计。AV 原组后端准入、冲突参数、merged 真实读回 42→73 三项 3/3（6.77 秒）。保留 --server rust 解析与 api: "rust" 两类工程判据。rustfmt --check 仅旧 install 帮助行 854，变更范围与 diff --check 干净。此为退役增量，主线批量及复审尚待。
 
+### 2026-12-13 · T-03 语言差量与 T-04 CLI 落主
+
+- 1337 cd9cadaf54 以同一工作树、同一批准备输入启动 par2-run。原 44 文件 716 Case 中仅 6 个 Case 有变更，原 2 个权限正文和 stdout 均保留。AV 首次 627/628，py.float-args.1129.torch-lr-computed 的准备阶段超出原墙钟预算（原诊断 av.resource.execution-wall）。以原 auto-case ad90b8194a50、av-worker 98b632a1b620、同一输入及预算，仅加 --case 过滤该项，10.530 秒 PASS，execution_key、identity、check 逐项相等，binding SHA-256 efed1bfd5946339333b8f3fa4de525359912e583a9962c5ad1163da892b50c35。原组失败保留。AC 530/530，A2R 545/545。三端 1703 个已执行检查，648 个唯一源 ID，506 个三端均启用。核所有适用行的 suite、文件 SHA、source 与执行结果。
+- 549 个多路线 ID，427 个值/输出全匹配，20 个运行陷阱匹配，102 个诊断含 82 个阶段码相同、10 个阶段不同、10 个诊断码不同。新增两个 .move 例均在首个非法转移拒绝，A2R 不再返回 7/14。three-backend-expectations.json SHA-256 f4626abf312b9abd32436b8b1e661b4a2da6fe50feaa9e4147ea925b34802c29。AC 114 个 stdout 检查逐一对照旧 PE，25 个除 PE/COFF 时间戳四字节外整件相等且原输出及退出断言相同。其余 89 个隔离执行 89/89，9.2134 秒，SHA-256 a0ba86b9d6bde81f13617ad13c074cdf92d91ae3e57c2279203312d2bf3e798d。1084 null-boxed-callee 单测另核新 PE 5eb66e405aed，退出 73，先输出 got 换行。1091 原生 stderr 保留 PLAN-1067 运行时观测行与业务 [ERROR] e，未声称原始字节相同。
+- [Windows 旧渲染参数独立复核](../reviews/1336-run-renderers.md) de7388d0ba。AutoMan bf2d976 合入 aaf6db1，caf1e82 沉淀 docs/specs/cli/windows-run-renderers.md。保留 v12，与退役增量分开记账。剩余独立组及最终主线回归另录。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
