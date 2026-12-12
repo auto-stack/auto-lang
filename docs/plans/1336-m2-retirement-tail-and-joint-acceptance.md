@@ -320,6 +320,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - cargo t web-delivery-controls generated-delivery-controls --out gate-1834 退出 0，两组实际 16、15 项通过，1.695s、0.602s，整体 2.858s。门禁负控和锁文件运行分别验收。
 - 831-a 绑定 lang 09b8c73703、UI ec5a70ad、Web cbef764、Down 6cdc263、Man 95cfa2d。scripts/ui-repository-switch.py drill 19/19，含中断、失败和恢复；switch-drill-receipt.json SHA256 1091427a251c9b0d6d0efc42afdaab049729388b30dc4b25f51e8247c78de206。scripts/ui-repository-distribution.py 退出 0，5/5，四仓独立 clone、新锁五包、首次 --locked 194s、移除 target 后 A→B 重建 182s、无 UI 兄弟仓 SDK 实建实测 106s，distribution-receipt.json SHA256 4f382a537a1f43a0ec814cae1e3301730e1f836136196e30514e8fd70dc80656。仍须接 792 生成消费与严格身份复核。
 
+
+### T-01 仓外 UI 交付复核（进行中）
+
+- 831-a 的 792 实际消费暴露三处 E0599（on_selection、on_arrow_navigation、with_value）。Lang 内旧 iced_widget 与 UI runtime 不配套。UI 074926f8 将 preflight 与交付补丁来源归一到 UI owner，端到端核对 text_input.rs 字节。831-b 分发 5/5，主题包搬迁冷构建 151s，消费 A/B 原锁构建分别 143s/143s。B 全源 metadata 缺离线 jiff-static 0.2.46、1.0.3 及 system-configuration 0.8.0，原脚本在空 stdout 解码中断。cargo fetch --locked 后离线 metadata --locked 退出 0。Lang ef24c4df02 固定元数据锁，先报告 Cargo 错误。中断轮未签收。
+- UI 仅测 bin 未选中用例，不计。真实 cargo test -p auto-ui-tools --locked --offline --lib delivery_ -- --test-threads=1 首轮 13/15，投影测试仅含旧片段、损坏 producer 报错顺序受改动影响。UI 94d25921 将来源解析放入预检，保留旧包与诊断，测试使用真实 runtime manifest 验剥离、重写、幂等及漂移负控。复验退出 0，15/15（259 filtered，编译 33.56s，执行 103.45s），既存 lib test 警告 22 条待分类。831-c 切换演练通过，分发及消费按新提交重取收据。上述均属独立夹具验证，未替换 Windows v12。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
