@@ -406,6 +406,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 公开入口预核仅使用原安装 CLI 和独立应用副本。public-matrix.json SHA256 a58d27d31ff7a35c60317c6b1fa5d6a313531d7409cc8652373f8c1d12bd0f6d，29 个入口文件对齐 v12 与 180，照片补丁另记，AutoScape 独立，28 项对账 rs。原工具 `auto run -r rs` 计算器 r1 驱动把加号写成索引 16 得到 213；按产品原测试改回 19，r2 8.223s 点击得 5 和 2+3 =，guest_dispatches=0。r3 6.578s 显式消息 4 次实际 Rust 派发得 5，受检帧仍为 0，保留阻塞。追至非 HTTP 包缺少受检视图回写。v12-delta 仅从原 input-revisions.json 提取原五仓用于独立增量验证。
 - 纸牌和扫雷各在无模块缓存目录实际生成 Rust、编译和出窗，模块哈希匹配加载收据。皮肤切换及 24 张余牌，首格翻开、游戏状态、旗数与覆盖数分别通过 21.094s、4.796s。导入 store 保持受检会话所有权，guest_dispatches=0，未计成 Rust 消息派发。系统监视器 r1、r2 复现自动计时与手动控制混排超时，保留待复核，见 1324 的 mon2v12 和 mon5v12 分项判据。
 
+### 2026-12-13 · 四仓验证收据与实际工具
+
+- 组合收据 admit12/receipt.json SHA256 acf042d59dcee9d741915f17dd72f791b681d912b9df737a2976116466a92f02。AutoLang 68a7559928、AutoUI c4d54e33、AutoMan 95cfa2d、AutoWeb cbef764、AutoDown 6cdc263。原 four_repository.validate 逐项按当前源码重新发现、校验实际终态、旧 ID、工具及源码约束，通过并退出 0。含跨组重叠的 4751 次执行，分别为语言 488、联合 Web 111、AutoWeb 192、AutoUI 2373、AutoMan 302/32/267/43、UI 代码生成 915、UI 集成 28。原跳过及退役条目不计通过。
+- 保留 four07、tail08、four10 原始结果。复用前缀只涉及未变仓，三份 Cargo.lock 无 auto-ui-runtime 依赖。tail08 后仅改 cfg(test) 的 native_dock_events。four10 实跑 UI 全清单 2373/2373（494.385s，原忽略 5），SC_MOVE (80,80)→(900,1172)，大小不变，真实起止事件齐全，SendInput 未过另列。ui-ti 28/28（21.182s，原条件排除 15）。发现阶段重链后原先记录的工具摘要不再适用，four10 总判定保留失败。工具文件修改先于发现结束，执行前、中、后均核到 SHA256 74772d6da9cd84dcb8848a10bee66a3f12cfeb22d62e4d25d6ad83bb26074f26，设置源码、DLL 和服务未变。admit11 继承外层 CARGO_TARGET_DIR，引起多余 --target-dir，被原命令比对拒绝；admit12 按正式入口清除该环境后重新准入。仍须把工具签章时间点对齐发现完成后，避免冷启动误报。
+- ACE AV 原准备档 SHA256 9e205c737db750cb7484adac9ed0f058153a52da4491a16443e7831f0d0202e9。原 1800s 父限退出 124，2492 启用、原忽略 1，1126 个已通过，未到终态 1366，失败终态零。固定测试驱动复用同档，仅补未完成 ID，开跑前对比原集合差集，原配置和单次截止保留。
+- 025 在原 v12 rs 入口分两次独立编译。r3 显式送 Tick，控制序列 8 项终态 Ok，暂停前中后 sampleSeq 2→2→3，恢复采样后 CPU 曲线改变，46.181s。关闭时下一次自动 Tick 在途取消，进程回收。r4 仅设速度和性能页，自动 Tick 3 次，sampleSeq 2→3→4，渲染 500 帧，20 核 Windows、32580 MB、CPU 及内存折线可读，66.708s。每轮实际 DLL 身份与模块一致，结束码 0，无子进程遗留。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
