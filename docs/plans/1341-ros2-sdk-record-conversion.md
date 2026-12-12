@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1341
-status: execution_done
+status: reviewed
 feature_name: ROS2 嵌套记录与集合的批量转换
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/interfaces-and-type-support.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1340]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1340]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1340，交付给 PLAN-1342。本计划负责普通字段、列表批量传递和预算。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1340，交付给 PLAN-1342。本计划负责普通字段、列表批量传递和预算。
 
 ## 1. 目标
 
@@ -94,10 +94,12 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-02（work，依赖 T-01）扩展 `auto_ros2/schema.py` 与 `auto_ros2/endpoints.py` 生成递归构造器、默认值、常量和标量转换，复用实际 ROSIDL 定义，按 §5 执行 V-02，记录 AC-02 的可重放证据。
 - [x] T-03（work，依赖 T-02）生成普通集合与嵌套变长字段的双向转换，检查偏移单调、末端长度、乘加溢出及路径诊断，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）扩展 `provider/runtime.rs` 读写暂存与失败回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
-- [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: review · r1 · final pass。review1341 第二轮 05:20:19–05:20:40 +08:00，语言 a5f5a87683b150d41770b3227e78d345ee57a400，SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。首轮 AC-03/05、SD-01 关闭，独立复跑 4/4 墙钟 6.067s，含清理分项、证据、Windows 合入门详见[复审](../reviews/plan-1341.md)。
 
 2026-12-13 · stage: work · r1 · T-03/04 修复复验 pass。最终冻结语言 a5f5a87683b150d41770b3227e78d345ee57a400、SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。文本列按字节超限统一 -34，错误含路径和上限，偏移结构错仍 -74。规范区分数值块与文本块。复验样本先因向拥有型列表传入借用形参而 A2R 编译 E0308（预制 27.833s），改用拥有型字符串，colcon 11.090s、端口 2.686s，V-03 1/1 发现 0.172746s 含清理 4.928676s 墙钟 5.242s，英文 17 和中文 18 字节均 -34，合法 16 字节原样返回，失败后余额 0，双端各仅发 2 条。整组 4/4，0 排除，发现 0.083052s，含清理 0.294949/1.589134/5.372583/2.033506s，墙钟 5.752s。ACE 代码及 CDR 输入同前，Windows 合入门排队不变。
 
