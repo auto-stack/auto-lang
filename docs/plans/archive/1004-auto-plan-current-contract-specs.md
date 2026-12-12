@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1004
-status: reviewed
+status: archived
 feature_name: auto-plan 的计划模板与现行契约 Spec
 author: [Codex, ZCode]
 created_at: 2026-11-11
 updated_at: 2026-12-12
 plan_revision: 3
-current_step: 4
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/README.md]
 new_spec_components: []
@@ -74,8 +74,8 @@ Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六
 
 | 案例 | 读到的内容或结论 | 核对来源 |
 |---|---|---|
-| 1332 · 已交付的契约变化（正面例） | **Spec**：两份 http-client 规范写明同步 Bearer 的现行行为并注明出处。**Plan**：绑定提交、固定组门禁结果与受检合并后端实测留在 1332 §9，不复制进 Spec。`supersedes_spec_components` 列出两份规范路径，SD-01 指向发射规范的上下文判定节。 | [发射规范](../specs/auto-lang/trans/design/http-client-lowering.md)、[运行时规范](../specs/a2r-std/design/http-client-runtime.md)、[1332 归档](archive/1332-synchronous-bearer-runtime-boundary.md) |
-| 1328 · 动机反例 | **事实**：`supersedes_spec_components` 为空、无 `### 规范增量` 段、未声明无影响原因；但其 merge 实际给 `m2-autoui.md` 追加了一节（提交 `f915d23cd9`）。**按新口径应如何**：若该节改变调用方可依赖的行为，须有 SD 行并列入影响路径；若只是记录结果与数字，应留在 Plan §9 而不进 Spec。两种情形旧做法都没做到。 | [1328 归档](archive/1328-a2r-module-size-and-compile-time.md)、[m2-autoui](../specs/ace-migration/m2-autoui.md) |
+| 1332 · 已交付的契约变化（正面例） | **Spec**：两份 http-client 规范写明同步 Bearer 的现行行为并注明出处。**Plan**：绑定提交、固定组门禁结果与受检合并后端实测留在 1332 §9，不复制进 Spec。`supersedes_spec_components` 列出两份规范路径，SD-01 指向发射规范的上下文判定节。 | [发射规范](../../specs/auto-lang/trans/design/http-client-lowering.md)、[运行时规范](../../specs/a2r-std/design/http-client-runtime.md)、[1332 归档](1332-synchronous-bearer-runtime-boundary.md) |
+| 1328 · 动机反例 | **事实**：`supersedes_spec_components` 为空、无 `### 规范增量` 段、未声明无影响原因；但其 merge 实际给 `m2-autoui.md` 追加了一节（提交 `f915d23cd9`）。**按新口径应如何**：若该节改变调用方可依赖的行为，须有 SD 行并列入影响路径；若只是记录结果与数字，应留在 Plan §9 而不进 Spec。两种情形旧做法都没做到。 | [1328 归档](1328-a2r-module-size-and-compile-time.md)、[m2-autoui](../../specs/ace-migration/m2-autoui.md) |
 | 骨架 · 生成样本 | 隔离目录运行 `scripts/new-plan.sh`：§0–§10 编号无缺漏，§5 含 `### 规范增量` 与 SD 表头及“无契约变化时写明原因”的提示，三个影响字段齐备，frontmatter 其余键与改前一致。无影响的“可表达”由此保证。 | T-03 实测 |
 
 三个反例（均不得成立）：把研究数据写成产品保证；用“纯研究”漏掉工具契约；无契约变化仍要求回写模块 overview。
@@ -95,7 +95,7 @@ Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六
 | [x] | T-02 | work | T-01 | 更新 `docs/specs/README.md`（表头修订注、§4–§6、§9 反模式）、`docs/design/autoplan-spec-ledger.md` §4、`AGENTS.md` 范式段；核与 auto-ai 技能文本一致 | AC-01、AC-03 |
 | [x] | T-03 | work | T-02 | 在隔离目录生成样本并检查；按 §6 核两个归档案例与三个反例，结果记入 §9 | AC-01、AC-02 |
 | [x] | T-04 | review | T-03 | 从修改和样本独立核 AC-01 至 AC-03，冻结 SD-01、SD-02 | AC-03 |
-| [ ] | T-05 | merge | T-04 | 合回 master、读回规约、清理 worktree 与材料、归档 | AC-04 |
+| [x] | T-05 | merge | T-04 | 合回 master、读回规约、清理 worktree 与材料、归档 | AC-04 |
 
 ## 9. 复审记录
 
@@ -108,7 +108,8 @@ Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六
 - 2026-12-12 · stage: work · 有界修复 · 提交 `c34b0a001a`：README 与设计文档各一处改为 “Plan §5” / “本文 §5”。计划侧更正 §5 SD 表、§6 案例（1328 改作动机反例，并记录 1300–1339 无任何计划声明过无影响）、§7 AC-02、§8 T-02、§10 既有问题清单。未改实现范围。
 - 2026-12-12 · stage: review · PLAN-1004 r2 → r3 · 复核 `c34b0a001a` 与计划 `f06203ceae` · outcome: needs_fix（仅计划文本）。已确认修复成立：1328 反例四项事实、1332 格与 §9 一致、D-01 在未改动的基线脚本上独立复现并确认根因（任一 glob 不匹配即令 `ls` 以状态 2 结束）、AC-02 收窄属如实更正而非放松。剩余：SD-02 把未改动的“设计源”行误列为已改而漏列 `archived/` 行；验收与 SD 表已变而 `plan_revision` 未递增；README 一处空格丢失；缺正式复审文档。
 - 2026-12-12 · stage: work · r3 修订 · 提交 `eda0123f77`（恢复空格）；计划侧更正 SD-02 行、`plan_revision: 3`、`current_step: 4`，并落正式复审文档。r3 的语义变化仅为更正 SD-02 的描述与 AC-02 的如实收窄，交付物不变。
-- 2026-12-12 · stage: review · PLAN-1004 r3 · scope: final · reviewed_commit `eda0123f77`（基线 `208a265599`）· outcome: pass。r3 相对已复核状态的差异只有四处：SD-02 一个表项名、版本号与步号、README 第 87 行恢复一个空格、新增复审文档；均为对第二轮发现的逐项更正，实施会话逐项自查，未再触发第三轮独立上下文。正式复审见 [1004 复审](../reviews/1004-auto-plan-current-contract-specs-review.md)。
+- 2026-12-12 · stage: review · PLAN-1004 r3 · scope: final · reviewed_commit `eda0123f77`（基线 `208a265599`）· outcome: pass。r3 相对已复核状态的差异只有四处：SD-02 一个表项名、版本号与步号、README 第 87 行恢复一个空格、新增复审文档；均为对第二轮发现的逐项更正，实施会话逐项自查，未再触发第三轮独立上下文。正式复审见 [1004 复审](../../reviews/1004-auto-plan-current-contract-specs-review.md)。
+- 2026-12-12 · stage: merge · outcome: archived。合并提交 `b2c6ea4813`（`--no-ff`，四个文件 +69/−36）。读回：主检出与实施分支在四个文件上无差异；主检出脚本 `bash -n` 通过，隔离样本同样为 11 个编号章节、规范增量段与 3 个影响字段；`auto-os 仓书写` 字样在三份文档中为 0；`.agents/skills.json` 指向含七个技能的 auto-ai 目录。归档时把本文件的相对链接按新深度调整。清理：worktree `D:/autostack/.wt/lang-1004/auto-lang`（先过 `wt-guard.ps1`）与分支 `plan-1004-dev`；本计划没有建 `plan-artifacts` 目录，样本都在系统临时目录生成后即删。§10 的四项既有问题未登记到 `KNOWN-DEBT-AND-RISKS.md`（该文件当时有另一会话的未提交改动）。
 
 ## 10. 待澄清事项
 
