@@ -15,3 +15,9 @@ PLAN-1010，auto-ros2 742ac11，auto-lang 基线 594f6dc647。入口与样例由
 两端均以短期 EventView 描述符获得帧。保留 owner 后关闭原描述符，跨真实挂起重新按行或列读。已关闭、跨会话或移交后的旧访问被拒绝。拒绝复制模式返回 -95，发布后重写返回 -32。ros_clone_frame 显式深复制，ros_cdr_size 对 Image 显式编码一次，ros_stat 的 12/13 返回次数与字节。常规 typed 转发无 SDK 额外载荷复制或重编码。受控回退复制一次，追加 clone 后为两次。
 
 64 KiB、1 MiB、4 MiB 带填充 Image 和大端 PointCloud2 验证字段与 data 全字节、批量访问及 owner 释放。ros_same_payload 对比同一会话两个有效非空缓冲区，仅返回同一性，地址不离开 Rust。tools/measure-installed 以同一可靠深度 3 负载分列 rclpy、双端保留和强制物化的往返与进程资源。计量分开列出 provider、宿主 Rust 分配和 SDK 复制。RMW loan 在本 profile 不可用，external_c_rmw_allocs=unknown，DDS 序列化另计。实测数见 [计划记录](../../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md#9-复审记录)。无跨平台、硬实时或全链路零复制保证。
+
+## 按应用包构建（PLAN-1339）
+
+`fixtures/auto_minimal` 展示 `AutoRos2.cmake` 的 `auto_ros2_applications(... BINDINGS ros2.bindings.json)`。使用 SDK tools 目录和独立的已安装接口包，在应用包执行 colcon 构建。构建阶段需要匹配的语言仓、SDK、Rust 和离线依赖。按清单和工程锁装配 `ros2-humble.v2`，按角色生成原生工厂与 Auto 类型，包内所有程序共用一份 provider。构建身份包含宿主、工具链、模板、生成规则、接口及实际发现的 Rust 包和前缀顺序。先构建临时目录，全部链接后发布应用包，发布重命名失败恢复旧目录。
+
+该阶段开放普通消息的发布和订阅端点创建，示例用 String 检查发现与关闭。生成入口返回含节点与 key 的端点，正值表示创建成功。消息传递、服务、动作及视图由后续阶段验收。实际运行只读安装物与系统依赖，校验生成文件和共享库摘要、动态类型支持、应用与运行锁关联。保留 v1 auto_lab 入口和原有支持范围。完整重建与验证命令见 SDK README。

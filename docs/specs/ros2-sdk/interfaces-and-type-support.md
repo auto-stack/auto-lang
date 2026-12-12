@@ -21,3 +21,9 @@
 Image 和 PointCloud2 的 data 由声明固定为视图。生成的 Rust `view_image`、`view_cloud` 接受 RMW 消息引用和 owner 身份，检查代次、宽高、步长、编码、长度及字段范围。Image 接受 mono8、mono16、8UC1、16UC1、rgb8、bgr8、rgba8、bgra8 和 32FC1。点云支持 PointField 1 至 8，最多 256 个不同名字段。
 
 `block` 借用含行填充的连续字节，`row` 只返回该行的有效部分。`column` 在调用者提供的 f64 切片中写入指定分量，按消息字节序读取，允许合法非对齐偏移。达到 65536 元素的定长或有界数值数组采用 NumericView，通过受检范围借用原始元素。布局层不延长原生消息寿命。会话持有、跨挂起重借、转移与复制计量由运行时负责，平台预算见[平台与 provider](platform-and-provider.md)。
+
+## 按工程选择角色（PLAN-1339）
+
+`auto_ros2.endpoints` 从应用包同级 `ros2.bindings.json` 读取 version 1 和非空 interfaces 数组。每项使用完整 type、可选 as 及非空 roles。消息支持 publisher、subscription 两种角色声明，服务和动作支持 client、server。拒绝非法组合、重复项和生成名冲突。每个根包须在 package.xml 声明 depend 或 exec_depend。传递依赖仅生成数据类型。
+
+`init` 初建 `ros2.bindings.lock`，`check` 核差异，`update` 显式更新。锁含排序后的选型、现有接口身份闭包和原生 Rust 输入摘要。按 AMENT_PREFIX_PATH 首个 Rust 包选择，所需 Rust 包与 ament 索引必须来自相同前缀。角色变化不修改数据类型本身的身份。生成的 endpoints.json、endpoints.rs、endpoints.at 绑定同一构建。可声明范围与实际可调用范围见[工程规范](ace-tooling-and-packaging.md)。
