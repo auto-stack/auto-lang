@@ -57,6 +57,7 @@ pub mod sched;
 pub mod sched_runtime;
 pub mod source_diagnostics;
 pub mod symbols;
+pub mod service_object;
 pub mod typed_entry;
 pub mod typed_fixture;
 pub mod typed_pipeline;
