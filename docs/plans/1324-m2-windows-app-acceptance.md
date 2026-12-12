@@ -428,3 +428,9 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - Linux 安装态发现旧 Notes 写锁期间会复用前次请求号，锁解除后仍无法重试。auto-notes 78d2b4a77a9a604708bd6cd4eeda03ebf69538b2 从 gitlink 938760e 改为同一 BEGIN IMMEDIATE 内分配、读回、提交序号。分配失败返回空，保留草稿并允许重试。AutoOS 计划分支 b3b56ba 仅更新 apps/auto-notes gitlink。保留 v8 原快照，受影响 A15 需补新注册格、--source 与联合身份核验。
 - 使用 v8 正式安装 auto-ui-tool.exe 与新源码 Git 归档 6b99938985fb9bb477a4918e585a5316c35fd0c827c99914e26b873b5bba6011，原 Todo/嵌套 AutoDown 输入不变。隔离环境 python -B tests/ace_acceptance.py -v 退出 0，791.688s，编辑/搜索/持久化/坏写保护、旧便笺迁移、拒绝 vm 共 3/3，日志 SHA256 a1b73e195004f226d9ad71049a51394df22c38771b207c6cfab5af008af1177f。生成的 auto-notes-b00a1fda-back 经 cargo build --locked --offline --bin 构建 3m28s，退出 0，生成后端有 123 条编译告警。tests/probe/storage_trace.py --exe 经真实服务与静态检查 83/83，退出 0，写锁中读取 17 样本最大 31.1ms，解锁后新请求号，报告 SHA256 0d1fdfcc432fbea67894d2faa8ad4e0b0666b63aedeb253a46ac3947f02841f9。证据暂存 plan-1336/notes-78d2b4a（共同故障），合并前按本记录折叠。
+
+### 2026-12-12 · T-04 Windows 分项复验
+
+- AutoOS b3b56baddb688cd639f54f1cde871e180d3eeb87 相对 9615c9b 仅 Notes gitlink 变为 78d2b4a。stage-delta.py v9-a15 归档 SHA256 5521051cae865bd6f13f5b98938d2c2b87d0ab97f100a54cab990f8bfde6c6bd，注册表相同，复用 v8 SDK/安装二进制与依赖。verify-delta.py v9-a15 015-notes --target 指向计划注册 target，默认 tiny-skia ACE 激活、关闭 117.927 秒退出 0。源文件入口另测。
+- v8 按应用归档运行原 tests/ace_acceptance.py。D3D12 首冷 A05、06 各 3/4，120 秒超时，A05 重跑仍 3/4。tiny-skia A05 2/4 帧不足，06 4/4（209.104s）。WGPU_BACKEND=gl、隔离用户和 provider，保留原时限，A05 4/4（12.432s）、06 4/4（175.96s）、07 9/9（13.99s）、08 4/4（23.412s），修正 harness 从 auto-os.tar 取 auto-syslog 后 A09 4/4、11 15/15。A12 1/4，三项原 AV 预期收到 package，待核。
+- 首批外部启动曾写入既有 D:/ace-node-desktop/f0-provider-crate/src 下 lib.rs、provider.rs、shim.rs，后续逐案显式 ACE_NODE_DESKTOP_ROOT，既有共享缓存不删。12:30 三文件 SHA256 依次 0CFCC74CFBDE62DD1930FB64325B4E5ED76D010F4B79FCC0CE0430EC2FB2DA4D、EE3B1A6BFC1A341675C7899389E7309EB1D305C402B88ABEFA8901B2B82A5355、24F00098EF960A4C23C4B42FE36D3AD3868D97DF21F08599BB262540DF2C2B7A。

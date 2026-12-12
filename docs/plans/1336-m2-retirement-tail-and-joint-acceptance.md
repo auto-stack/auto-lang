@@ -190,6 +190,11 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - Autonix ebdd8be 输入的 9 个 os-062 文件 SHA256 与专用构建机 dist-d 对齐。C 包关闭无用增量缓存、带 AutoUI 8c70ead7 字体补丁，nix build --offline 三产物 17m06.523s 退出 0。D 仅把 Notes 78d2b4a 的两文件差量打入应用冻结包，4m32.726s 退出 0。Counter i86y2fqmfsv7liy27rcn8j6wwhm0wb4b、Notes zqyvi9qn5q0ph77kvv8s48kzh8cy3gvg、RQHost z2r3i69mllplaxicqwx2fhk2669ar6w3。原 863 路径替换 9 条，增量包 SHA256 de5474f741d539161bfb3791491b472fb0c630cab33c8cc280e3b47121d09ef5 构建机、Windows、独立安装机比对一致。仅在获准新机导入，nix-store --import 和离线 profile 重装退出 0。
 - 新机 target-200～220。Counter --render-mode rq，真实客户端 17381、宿主 17432，鼠标 +/+/-/Reset 对应 0→1→2→1→0，后续 + 得 1，最大化保留 1，关闭两进程退出，重开 0。Tab/Enter/Space 未激活，V-05 仍缺键盘。target-221～242。Notes independent 读回 n-1/3/中文-1336，Fcitx5 拼音输入后保存 中文-D1 至 4。真实 BEGIN IMMEDIATE 占锁 41 秒，UI 保留 Verify-1336-D2 并显示 Save failed，日志 second_writer，SQLite 只读仍 4。锁释放退出 0，原草稿点击 Save 一次，n-1/5/Verify-1336-D2，req_seq=5，关闭后 RQ 重开同标题。RQ 窗最大化可见正文，换行可输入，拼音被当作英文，WAYLAND_DEBUG 记录 enter/leave/disable 而无 enable。faaa3b39 的 RqIme 固定零尺寸触发 Stack::push 对 is_void 的过滤，E 差量正在复验。上述仅覆盖对应子项。
 
+### 2026-12-12 · 发行增量 E 与输入回收
+
+- AutoUI 19a924e3 把 RqIme 的零尺寸提示改为 Shrink，保留空布局而使真实 Stack 接纳监听器。专用 Linux 同源覆盖包 SHA256 b5fa350c3723e759f4cc8e6ea2fc872904a2e3880cd851031e8dd147f902e035，cargo test --offline -j 2 -p auto-ui-runtime --lib -- stack_keeps_the_ime_listener --test-threads=1 原生 1/1，过滤 1043。发行 e22227c 在 D 上纳入同一修正。nix build --offline 15m00.204s 退出 0，Counter 66yjfgjd22b48fgf5ia140c6v5m7x7r9、Notes 333a3bfsm8zclb2a3qv5c2ck8mziip5h、RQHost 5107jamzw9lxrakz3ikqfa7z6bm763pm，9/863 路径替换，三地 delta SHA256 d3cc2d4c4c63d3e169f65e2b695d27b8aebc45d836cf61dae3351b2fbbb3f668，独立安装机离线导入重装。
+- target-270～307。RQ 客户端 22515/宿主 22576，真实拼音 preedit → 中文、换行、Line-2-🙂，SQLite n-1/6。BEGIN IMMEDIATE 阻塞 41 秒可见 Save failed，second_writer 3 次，-retry 保留且原版字节稳定；解锁后一次保存 n-1/7。关闭客户端和末窗宿主均退出。独立窗重开读回两行，追加换行与 I-中文🙂，保存退出，只读 n-1/8/Verify-1336-D2，三行 hex 与 UTF-8 相符。nqE.log/niE.log SHA256 ee215195c3244592342bcd15897a30ebd91165b5fe7bb45fa314bf0ceeb5c60a / b39886c6ebbf084b8282b2bc850101bc08aba4fb166a421615f1b664a2370eb4。仅计安装态，Counter 键盘及开发态另验。
+- 在途缓存清理限 fixture-target，cargo clean --offline --locked -p ace-core -p ace-av-core -p ace-av 删除 7841 项、20.4 GiB。
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
