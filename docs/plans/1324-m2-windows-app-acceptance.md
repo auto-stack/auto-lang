@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: execution_done         # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -184,7 +184,7 @@ T-01 范围已冻结。V-02 与 V-03 的定向重放见 §9，正式同源收据
 - [x] **T-01（work）** 按 OS-064 §5–7、959/1274/1275 及发行 manifest 冻结分母、命令和 oracle，锁定删码后基面与 Windows 产品 owner。验 AC-01。
 - [x] **T-02（work，依赖 T-01）** 由 `auto-os-config` 实现并自验正式后端迁移、API 注册和包来源，`auto-os` 验桌面装配。按 V-02 关闭 AC-02；需要通用桥修复时交 `auto-ui` 的相应触面 owner。
 - [x] **T-03（work，依赖 T-01，AutoEdit 正式复验依赖 1321→1322→1323 落主）** 由 AutoUI 源/生成器 owner 解决 013 的实际绑定差额，App owner 执行三阶段 AddTodo。由 AutoEdit owner 消费 1323 落地候选，按 V-03 验完整业务。验 AC-03。
-- [ ] **T-04（work，依赖 T-02/T-03）** 清洁构建和安装采用同一候选的 Windows 发布与应用包，从真实桌面或 CLI 入口逐格执行 V-01/V-04，登记失败归口并复验。验 AC-01/04。
+- [x] **T-04（work，依赖 T-02/T-03）** 清洁构建和安装采用同一候选的 Windows 发布与应用包，从真实桌面或 CLI 入口逐格执行 V-01/V-04，登记失败归口并复验。验 AC-01/04。
 - [ ] **T-05（review，依赖 T-04）** 独立核应用分母、所有已知缺口的真实 dispatch、逐格业务 oracle 和安装后负控，绑定计划 revision 和实际候选。验 AC-04/05。
 - [ ] **T-06（merge，依赖 T-05）** 核落主身份和变化触面，交 Windows 收据、关闭相关债务、更新路线图并归档。联合签收按路线图汇合 Linux 和批量回归收据。验 AC-05。
 
@@ -563,3 +563,10 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - 复算 freeze-v12.py，SHA256 498d1ee9063100a48408adf8309700660831163e9899489d3aae901dc8242c54 与冻结时相同。候选 4 件、安装树 5750（含 staging 标记）、构建与安装记录 12、源码 tar 32。windows-audit.py 复核六仓提交对应的锁文件、29 个真实注册派发、原日志与收据哈希、123 个通过用例和两项独立补证、5 项 App 文件差量及 028/039 父身份与关闭重开。另读回 AutoEdit 正式 t 的 8 份收据（四个业务各 5/5，A2R 两拓扑各缺路径 1 和拒写恢复 2，均 exit 0 和正常回收），Todo R6 A/B 各 3150 文件，坏 B 拒绝且保持 A，4 个实窗检查均为 4→5 且 checked。汇总 26fe595eb2ca7cb6fb0fd3a6159d5bdf3077c703a948030aede62915e2046534。
 - AutoOS 9b90145 仅按上项已核对差量固定 Chat、Launcher、Paint、Photos、Reader、Weather 六个 gitlink。Syslog 随 b3b489d。应用仓仅测试发生变化的保留原产品 pin。AutoCharts 仍为 008d8d5，落地时 main 805258f 另有直方图、组合图、地图，三文件冲突在独立合并分支 b306935 核销。第一次合并产生重复 hold_ms，随后旧 fs.file_size、常量和八处类型不匹配阻断。沿用同库大小查询、浮点常量函数与显式转换。4/5 后发现组合图导出读取成功对象的缺失 ok 字段报 500，改用 err_code 判定，删除 CSV 后重开再导出 1/1，新增直方图与离线 GeoJSON 逐值回读 1/1。chartsMerge9 原 v12 工具验证合并源 6/6，83.539s，exit 0，日志 be923284bc1282189b65575f2857004ded5b8ce0309dd614df02a1865cae80cf，四个变动文件与提交前逐个校验一致。此为合并验证，不替换发行包。
 - 主线预检发现 AutoScape 和 AutoOS Config 两个旧 Cargo.lock 在本计划之前已有本地改动，分别 1、69 个文本冲突，保留待裁定。AutoMan 原 all-features 日志 exit 0，哈希输出是 PowerShell 格式化对象。新补验首次 --locked 发现 Reader 的工具依赖 wry 未带入 AutoMan 锁。auto-scape、auto-os、auto-lang、auto-web、auto-get 现有锁均通过 metadata --offline --locked。AutoGen 的仓内 -Zshare-generics=off 与 stable 不相容，进程级 CARGO_ENCODED_RUSTFLAGS=-Cdebuginfo=0 后原锁通过。
+
+### T-04 交付清单与工作结论（r2，2026-12-12）
+
+- AutoMan 4cac66c 仅锁定工具消费 wry 所需的七个额外包，未替换 v12。cargo build --locked --offline -p auto --bin auto 和追加 --all-features 的首次成功构建分别 211 和 18.08s。提交后只清理专属 target 内 auto 包，重建各 5.44/5.38s，--version 均为 auto 0.1.0+v0.6-pre-1277-legacy-retire-30-g4cac66c，exit 0。二进制 SHA256 949ae580c05d6b3fa6ee4564c55ee9ece3f1c1e594636ba1e7742a04d8ce6eb5、0fef48abfd2037089c864c44d3c5a44bc86f2c71af08a1fc9ebbf48e16714c9e。锁文件工作副本 SHA256 8806758f75073018266e8e1d3b8b83afea215f08e834fda4ad3ea87d8c881a60。
+- 分母按 t01-scope 的 31 行及 13 个消费者逐项核销。A01 旧 pin/卡片用真实 A13 验收，A02–30 在 29 个注册项中逐一核对，Jade Edit 独立于 AutoEdit。A25 按原只读合同，A20 按 GL 实测并保留 D3D12 首次超时。v12 负控 V-NEG 与 B-A01 5/5。补证逐项如上，原失败与重放分列。AutoEdit、Todo R6 和发行安装/恢复在 V-03/V-04 收据中单独核验。
+- CLI-SHELL 接 1336 T-02 实窗及 CLI、REPL、worker、HTTP；CLI-AI 真实工具 11 项。CLI-MAN 见上与 Core/Full 安装、生成读回；CLI-WEB 见独立 SDK 与六路真实 HTTP；CLI-DOWN、CLI-MUSK 分别复用 A03、A02 的实际 daemon 数据。CLI-GEN 见 t04-cli-gen-business-r2 的生成文件与反例，CLI-VSCODE 见正式 VSIX 与 LSP，CLI-CODER 及 CLI-CODE-RS 见隔离服务和提供者交互，不外推跨请求会话持久性。CLI-BOOK 保留 1028 对内 78 个活动与 950 个非活动格。CLI-AGE 按指定 M2 交付候选，ASSEMBLY 用真实 shell 根、注册、资源、Gallery 和生命周期。工作阶段 AC-01～04 已有对应结论，转 T-05 核验覆盖与合入身份，未代签 1336 联合门。
+- 两份 12 月 5 日的旧锁已按用户专项许可分别 git stash push -- <单路径>，核对 stash 与原提交仅相差该路径，git show 恢复字节等同、其他状态未变。AutoOS Config 的 auto-os-config-back/Cargo.lock 123968 字节，stash 05b8138471ad8ce162eda3cd5834d495171d905e，SHA256 68c4da5129fa4624e6a151ae5fca98201a0ff8a2c378c8f42723e65f4ae51fa8。AutoScape 的 Cargo.lock 221490 字节，stash f367d632e69a673ed6a90fe6794b4b6bf72d0c12，SHA256 18806d409f2bee7f57530648e41873ed47d81de2788f895b98dddf5b1ab0d5e9。均为用户保留件，不随本计划清理。
