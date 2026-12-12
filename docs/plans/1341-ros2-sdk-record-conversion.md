@@ -99,6 +99,10 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 9. 复审记录
 
+2026-12-13 · stage: review · r1 · review1341 独立复核 pass。07:48:24–07:48:45 +08:00，语言 48f387faa749689527f1670913737624b8030b0a..0c1b0dc9e3b56a3b1d7e9fe3ca6bbca57817a9c4，SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。核四项等价、两树前后 clean，1349 的 native::service_object 与 API 路径匹配未接入本 SDK。AC-01..05、SD-01 继续通过。Ubuntu-22.04 域 91，三份宿主和双侧 SHA256 核验通过，dev 宿主 e4ffe15727f2e7a0e5641a307ee358c0956409b4aca678d0096b903007565358。同源 check-record-conversion 4/4，退出 0，排除 0，发现 0.176181s，V-01..04 含清理 0.294605/1.658410/5.433715/2.313159s，脚本 5.853029s，墙钟 5.884s，bad_offsets 0.11s，residency 0.12s。Windows 两组交合入者核定。
+
+Windows 首次验证见下方历史结果。改基后在 07:36:29 和 07:40:36 检查到 1349 ace-native api（63672、26156），分别等至 07:38:52、07:42:24 空闲再启动。两次 cargo t ace-a2x ace-rust-lowering 都用 2 线程，先 --prepare-only --debug-tools，再 --run-prepared。清单源 838410bebb5bd624e5129e4f84a2c905954c0db9bdda1e6cad6454f24300bfcf。两个归档分别 60.725111、4.955096s，共用 worker 33.821764s，预制墙钟 100.361216s。 实测两组 680+4 通过，驱动排除 15+0，未执行 0，发现 7.850702/0.425894s，执行含清理 226.752059/5.791572s，整命令 242.034487s，rustc 桥接及拒绝记录 0.210143/0.007007s。期间 1349 合入，新增 service_object 没有 ROS 调用点，但改变构建依赖 ace-native。复核相对 48f387faa749689527f1670913737624b8030b0a 的二次改基，range-diff 四项 698db5eeb9→e364c85ae2、9e8f585b59→04b62b4519、e4b9c96b77→c8969bf2fe、a5e7b2a736→0c1b0dc9e3 全等，patch-id 相同。
+
 2026-12-13 · stage: review · r1 · review1341 增量终审 pass。07:38:50–07:39:20 +08:00。语言改基 8fcf2c482be391a08c698ab71339a76195eaba31 → a5e7b2a736b8830ef1f26062bedd03938ea4b100。SDK 仍为 d4f52a2773f1fc4ca42af5cbd519fadd840f5525。四提交 range-diff 全等，Rust 源码、测试及规范与原补丁直接比对无差。两树首尾 clean，祖先关系与 diff --check 通过。核 1337 回复类型、分支尾值、移动检查，reply(n + 1) 仍为 i32，文本和列表所有权保持，Foreign ABI 与结构化错误未变，AC-01..05、SD-01 继续通过。
 
 Ubuntu-22.04 Humble 回环 91，工作树和预制输入 SHA256 通过，dev、blocks、auto_records 三份 ros-host 同为 ec8b660a9f5adce82755d00d34665de267966650727aa13c8bb42cfe4288cb39。独立复跑 python3 tools/check-record-conversion 退出 0，4/4，排除 0，发现 0.213796s，V-01..04 含清理 0.294773/2.088913/5.554672/2.331515s，内部 6.042321s，墙钟 6.085s。bad_offsets 0.11s，residency 0.46s。两端的 17/18 字节反例均命中，各仅发送两条。复用主执行者本基线的原 Topic、CDR 及 rustc 集成结果。旧 Windows 结果只保留历史，新基线要求两组完整复验。
