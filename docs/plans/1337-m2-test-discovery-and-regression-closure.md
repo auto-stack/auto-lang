@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1337
-status: executing
+status: execution_done
 feature_name: M2 测试发现、失败归因与回归交接
 author: [Codex]
 created_at: 2026-12-12
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 6
+current_step: 8
 total_steps: 10
 ---
 
@@ -108,8 +108,8 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 - [✅] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
 - [✅] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
 - [✅] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
-- [ ] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
-- [ ] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
+- [✅] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
+- [✅] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
 - [✅] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
 - [✅] T-08（work，依赖 T-01）核同源诊断及 `12_ownership/borrows-moves.case.ad`，执行 V-10，验 AC-07。
 - [ ] T-09（review，依赖 T-02～08）按 V-07 独立复审所有 AC，未解必做项退回，核规范影响和遗漏。
@@ -342,6 +342,13 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 - inventory-post1.json 1c5a880e6b7c6e7e97c10981c0a6e8085ef7923bfdcd011b419a2dde5b7a6774。44 文件、716 ID 无增删，原 2700 行加权限 AV 两行，启用 4/3/2/1/0 路分别 506/41/79/22/68。合并 2327 个已执行检查、648 个源 ID，逐检查核对 suite 与作者文件 SHA，每个 Case 各端 source 完全一致。未运行的旧 VM probe 不充覆盖。
 - 27 个既有分歧沿本节逐项结论，变更后按 stage/code 计 30 个。1079 原 AV int-overflow 与 AC add-overflow 同为加法溢出。1145 两例的纯整数记录均可复制，首次显式转移即违反 1035，未到源再次读取或转移。AV、AC 的 verify/mir.ownership-required 与 A2R、A2PY 的 backend/a2x.ownership-required 同判，合法资源转移反例仍过。原 34 个混合行减掉这两例，32 个运行时异常逐项核投影。LangError 19、ListIndex 6、Overflow 2、GlobalMoved 2、DynType、ObjectMissing、ObjectCycle 各 1。含 A2PY 八项退出 1 的异常类型、种类、位置及两条 1090 A2R 退出消息，另核陷阱前输出。未以宽泛错误代替具名诊断。
 - V-05 bc5b9d67af 仅改两份 tsv 的 46 处已核身份。cargo t auto-test-cases 正式准备 3.031 秒、运行 6.576 秒，nextest 4.348 秒，38/38，原过滤 135，含 aac_baseline 和 obligation_ledger 11 项旧红，错误源哈希负控仍能检出。D-1108-03 等合入后的全量确认。V-06 相关模块组另核。
+
+### 2026-12-13 · T-05/06 V-06、V-08 模块与原生验证
+
+- 81f65c488c，cargo build --locked --offline -p ace-sqlite-provider 后 cargo t ace-semantics ace-source ace-adapters case-ac-native ace-native ace-av，先 --prepare-only 再 --run-prepared。准备 1013.212 秒，首次调用 1990.962 秒最终退出 1。语义 301/301、源码 1364/1364、适配 129/129、直接原生 41 正例及 3 个预期失败、原生模块 530/530。前五组执行父调用 7.59、23.38、15.02、15.27、110.97 秒，nextest 原跳过或过滤分别 10、1、44、无、19。含 scalar_trap_requires_matching_machine_observation，错误原因、标签、版本、退出与非空双流均须检出。
+- AV 启用 2505 项，上一轮 2492 名全保留，新增 186～189 共 8 项及本计划 5 项，pub_1147_race_helper 保留原 ignore。冻结 archive SHA256 041f3e2591a7bca4cc41074b42b5f806c0510ba0677d2a22099a21ea2e9e777c。两次父进程各在 1800 秒截止，首次 2067 通过，续跑 438 项中 145 过、1 红、292 无终态。第三次只补 292 项，921.511 秒全部过。每次比对相同工作树、工具、归档和发现记录，所选 ID 集合严格等于上一轮无终态集合，零已过项重跑。2504 个成功键排序摘要 8692eb5f5c35fd6a544dce31d3b97203987139e0a63e51267c8f9a71bddb31c0。期间 D 盘曾降至约 10 MB，未发现缺写导致的子项红。
+- 余下 057 的新增字符串判据首次因移动后读值被正确拒绝（mir.use-after-move），31c1d767b2 只改该测试，给 scalar_len 传副本，保留原串读字符。验证 "7"、"12"、空串与 "x"。cargo test --locked --offline -p ace-av --features ace-av/test-case-batch --test conformance -- stdlib_asm_972::plan1337_text_char_math_legacy_values --exact --test-threads=1，1/1，过滤 2236，编译 50.71、执行 54.67、总 105.628 秒，日志 b126cb78c6aea44856cb830d9503b6108825dd5ade395c39eaf700e64f1a0a9d。合计 2505 个有效成功键。046、055、058 及 V-06 两种 reply profile 都有原组终态。新增受检标准库工程实编为具名端到端验证。普通新增反例继续按 10 秒审查。
+- 46122ca19b 仅按 rustfmt 移动 conformance.rs 注册位置，文件行多集一致。提交后另核完整 ace-a2x 和 3 个注册键。
 
 ## 10. 待澄清事项
 
