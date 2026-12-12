@@ -1,3 +1,10 @@
+#![cfg(test)]
+
+use ace_av::console_host::{compile, ConsoleCapture};
+use ace_av_core::{
+    av::{CancelFlag, ExecLimits},
+    contract::ExecOutcome,
+};
 use auto_man_core::{select_port_binding, Port};
 use auto_project_model::{descriptor::SourceInfo, parse_document, GenerationRequest};
 use auto_tool_protocol::{write_frame, ClientBody, ClientEnvelope, WireRequest, PROTOCOL_VERSION};
@@ -16,10 +23,18 @@ fn management_rules_execute_outside_their_source_crate() {
 
 #[test]
 fn language_sdk_executes_a_real_program_without_ui() {
-    let (result, stdout) = auto_lang_core::run_with_capture("fn main() {\n    print(6 * 7)\n}\n")
-        .expect("Core program must execute");
-    assert!(result.is_empty() || result.contains("ok") || !stdout.is_empty());
-    assert!(stdout.contains("42"), "stdout={stdout:?} result={result:?}");
+    let program = compile("fn main() void { print(6 * 7) }", "d_main").unwrap();
+    let mut cap = ConsoleCapture::default();
+    let (out, _) = program
+        .run(
+            &["console.stdout".into()],
+            &ExecLimits::default(),
+            &CancelFlag::new(false),
+            &mut cap,
+        )
+        .unwrap();
+    assert!(matches!(out, ExecOutcome::Success { .. }), "{out:?}");
+    assert_eq!(cap.stdout, b"42\n");
 }
 
 #[test]

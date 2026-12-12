@@ -9,6 +9,6 @@ cargo run --locked --offline --manifest-path test/fixtures/modularity/host-assem
 cargo run --locked --offline --manifest-path test/fixtures/modularity/host-assembly-consumer/Cargo.toml --features ui -- explicit
 ```
 
-UI 两例只通过 `Parser` 保证旧包真实链接，直接调用 SDK 装配入口，刻意不调用语言包的安装包装；因此能够区分链接兜底与显式入口。
+无 UI 兼容包经 get_error_limit 实际链接。UI 默认和显式覆盖模式按宿主启动流程调用 auto-ui-runtime，再调用 auto-host-runtime。工作线程模式只保留 UI 函数指针，经中立 SDK 触发安装。
 
 `--features ui -- thread-exit` 在工作线程调用真实 SDK 安装入口，join 后验证 provider 仍在，并按约定返回退出码 23；default 模式还验证重复装配不替换已有 provider。

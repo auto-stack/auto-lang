@@ -1,123 +1,75 @@
-//! PLAN-814 M814-A V-01：纯 SDK 独立消费面（Core parse→compile→VM + trans）。
-//!
-//! 闭包正控：本 fixture 唯一依赖 `auto-lang-core`（默认特性）——测试进程
-//! 的成功编译与执行即"无 UI checkout 可消费"的结构性证明；行为负控见
-//! `ui_grammar_explicitly_refused`。
+//! PLAN-814 V-01, migrated to the public ACE SDK. No UI dialect or CLI linkage.
+use ace_av::console_host::{compile, ConsoleCapture};
+use ace_av_core::{
+    av::{CancelFlag, ExecLimits},
+    contract::ExecOutcome,
+};
+use ace_core::source::parser::parse_program;
+use auto_lang_ace_host::rust_transpile::{merge_fileset, transpile_scalar_source};
 
-use auto_lang_core::parser::Parser;
-use auto_lang_core::session::CompilerSession;
-
-/// Core 单文件程序经 SDK 公开 run 入口（parse→code→AutoVM）执行并捕获
-/// stdout——非 UI 程序全管线真实执行（非字符串检查）。
 #[test]
 fn core_program_runs_on_vm_with_output() {
-    let (result, stdout) = auto_lang_core::run_with_capture(
-        r#"
-fn add(a int, b int) int {
-    return a + b
-}
-fn main() {
-    print(add(2, 40))
-}
-"#,
+    let program = compile(
+        "fn add(a int, b int) int { return a + b }\nfn main() void { print(add(2, 40)) }",
+        "d_main",
     )
-    .expect("core program must run");
-    assert!(result.is_empty() || result.contains("ok") || !stdout.is_empty());
-    assert!(stdout.contains("42"), "stdout={stdout:?} result={result:?}");
+    .unwrap();
+    let mut cap = ConsoleCapture::default();
+    let (out, _) = program
+        .run(
+            &["console.stdout".into()],
+            &ExecLimits::default(),
+            &CancelFlag::new(false),
+            &mut cap,
+        )
+        .unwrap();
+    assert!(matches!(out, ExecOutcome::Success { .. }), "{out:?}");
+    assert_eq!(cap.stdout, b"42\n");
 }
 
-/// 手工低层管线（auto-vm 同款公开面）：Parser→Codegen→链接→AutoVM
-/// spawn+run——证明 bin 级消费者（auto-vm）所依赖的细粒度 API 面。
-#[tokio::test]
-async fn manual_vm_bytecode_pipeline_is_public() {
-    use auto_lang_core::vm::codegen::Codegen;
-    use auto_lang_core::vm::engine::AutoVM;
-    use auto_lang_core::vm::native_registry::register_builtin_natives;
-    use auto_lang_core::vm::virt_memory::VirtualFlash;
-
-    let source = r#"
-fn main() {
-    print(6 * 7)
-}
-"#;
-    let mut parser = Parser::from(source);
-    let code = parser.parse().expect("parse");
-
-    let mut codegen = Codegen::new();
-    for stmt in code.stmts.iter() {
-        codegen.compile_stmt(&stmt).expect("compile_stmt");
-    }
-    for reloc in codegen.relocs.iter() {
-        if matches!(
-            reloc.reloc_type,
-            auto_lang_core::vm::loader::RelocType::FuncCall
-        ) {
-            if let Some(&addr) = codegen.exports.get(&reloc.symbol_name) {
-                let bytes = addr.to_le_bytes();
-                let offset = reloc.offset as usize;
-                for (j, b) in bytes.iter().enumerate() {
-                    codegen.code[offset + j] = *b;
-                }
-            }
-        }
-    }
-
-    let flash = VirtualFlash::from_vec_with_metadata(
-        codegen.code,
-        codegen.exports.clone(),
-        codegen.object_keys,
-        codegen.object_types,
-    );
-    let mut vm = AutoVM::new(flash, 1024 * 1024);
-    vm.load_strings(codegen.strings);
-    register_builtin_natives();
-    let entry = codegen.exports.get("main").copied().unwrap_or(0) as usize;
-    vm.spawn_task(entry, 1024 * 1024);
-    vm.run_task_loop().await;
+#[test]
+fn manual_vm_bytecode_pipeline_is_public() {
+    let checked = ace_core::source::compile_host_console_source(
+        "fn main() void { print(6 * 7) }",
+        "probe.at",
+        &[],
+    )
+    .unwrap();
+    let mir = ace_lowering::lower_checked_owned(&checked.checked, "d_main", 1).unwrap();
+    let bytes = ace_av_core::encode_abc(&mir).unwrap().to_flat();
+    let loaded = ace_av_core::verify_abc_bytes(&bytes, &mir.owner).unwrap();
+    let mut cap = ConsoleCapture::default();
+    let (out, _) = ace_av_core::av::execute_console(
+        &loaded,
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+        &["console.stdout".into()],
+        &mut cap,
+    )
+    .unwrap();
+    assert!(matches!(out, ExecOutcome::Success { .. }), "{out:?}");
+    assert_eq!(cap.stdout, b"42\n");
 }
 
-/// trans 出口：真实 .at 文件 → Rust 源（含函数签名/打印语句）。
 #[test]
 fn trans_rust_exit_produces_source() {
-    let dir = std::env::temp_dir().join("p814-sdk-consumer-trans");
-    std::fs::create_dir_all(&dir).unwrap();
-    let at = dir.join("probe.at");
-    std::fs::write(&at, "fn main() {\n    print(\"sdk-trans\")\n}\n").unwrap();
-    let rust = auto_lang_core::trans_rust(at.to_str().unwrap()).expect("trans_rust");
-    // trans 写 `<path>.a2r.rs` 并返回摘要串（Plan 204）——读真实产物断言。
-    let out_path = at.with_extension("a2r.rs");
-    let mut generated = String::new();
-    for _ in 0..50 {
-        if out_path.exists() {
-            generated = std::fs::read_to_string(&out_path).unwrap_or_default();
-            if !generated.is_empty() {
-                break;
-            }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(
-        generated.contains("fn main"),
-        "summary={rust:?} generated={generated:?}"
-    );
-    std::fs::remove_dir_all(&dir).ok();
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("probe.at");
+    std::fs::write(&at, "fn main() { print(\"sdk-trans\") }\n").unwrap();
+    let files =
+        transpile_scalar_source(&std::fs::read_to_string(&at).unwrap(), "probe", "main").unwrap();
+    let generated = merge_fileset(&files).unwrap();
+    assert!(generated.contains("fn main") && generated.contains("sdk-trans"));
 }
 
-/// 纯 SDK 没有隐式 UI 文法；UI 声明只能由上层经显式领域端口组合。
 #[test]
 fn ui_grammar_explicitly_refused() {
-    let mut parser = Parser::from("msg M { A }");
-    let err = parser.parse().expect_err("pure SDK must refuse UI grammar");
-    assert!(!format!("{err:?}").is_empty());
+    let err = parse_program("msg M { A }").expect_err("pure SDK must refuse UI grammar");
+    assert!(!err.message.is_empty());
 }
 
-/// Core 场景显式装配：非 UI session 解析普通语言程序（SDK 的主场景），
-/// Scenario 核心语义不受 UI 组合影响。
 #[test]
 fn core_session_parses_plain_program() {
-    let mut parser = Parser::from("fn main() {\n    var x int = 1\n}\n").with_session(
-        CompilerSession::new(auto_lang_core::session::Scenario::Core),
-    );
-    let ast = parser.parse().expect("core parse");
-    assert!(!ast.stmts.is_empty());
+    let ast = parse_program("fn main() int { var x int = 1; return x }\n").unwrap();
+    assert!(!ast.items.is_empty());
 }
