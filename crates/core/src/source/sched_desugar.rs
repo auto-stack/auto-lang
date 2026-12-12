@@ -222,43 +222,81 @@ fn pattern_word(p: &TaskPattern, diags: &mut Vec<Diagnostic>) -> Option<TypeWord
     }
 }
 
-/// Scan one block for `reply(<literal>)` value words (reply type
-/// inference; the first literal wins, mismatches are resolved later).
-fn scan_reply_word(b: &Block, out: &mut Option<(TypeWord, Span)>) {
-    for s in &b.stmts {
-        scan_reply_word_stmt(s, out);
+// A local binding with an unknown type still shadows its outer namesake.
+// This scan chooses a port type. The resolver checks every actual reply.
+type ReplyLocal<'a> = (&'a str, Option<TypeWord>);
+
+fn reply_value_word(value: &Expr, locals: &[ReplyLocal]) -> Option<TypeWord> {
+    match &value.kind {
+        ExprKind::Var(id) => locals.iter().rev().find(|(name, _)| *name == id.name)?.1,
+        ExprKind::BoolLit(_) => Some(TypeWord::Bool),
+        ExprKind::IntLit(_) => Some(TypeWord::I32),
+        ExprKind::StrLit(_) => Some(TypeWord::StrOwned),
+        _ => None,
     }
 }
 
-fn scan_reply_word_stmt(s: &Stmt, out: &mut Option<(TypeWord, Span)>) {
-    match s {
-        Stmt::ExprStmt { value, .. } => scan_reply_word_expr(value, out),
-        Stmt::Let { value, .. } | Stmt::Assign { value, .. } => scan_reply_word_expr(value, out),
-        Stmt::IndexAssign(ia) => {
-            scan_reply_word_expr(&ia.value, out);
+fn scan_reply_word<'a>(
+    b: &'a Block,
+    locals: &mut Vec<ReplyLocal<'a>>,
+    out: &mut Option<(TypeWord, Span)>,
+) {
+    let base = locals.len();
+    for s in &b.stmts {
+        scan_reply_word_stmt(s, locals, out);
+        if let Stmt::Let {
+            name, ann, value, ..
+        } = s
+        {
+            let word = match ann.as_ref().map(|ty| &ty.kind) {
+                Some(TypeRef::Builtin(TypeWord::Bool)) => Some(TypeWord::Bool),
+                Some(TypeRef::Builtin(TypeWord::Int | TypeWord::I32)) => Some(TypeWord::I32),
+                Some(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned)) => {
+                    Some(TypeWord::StrOwned)
+                }
+                _ => reply_value_word(value, locals),
+            };
+            locals.push((&name.name, word));
         }
-        Stmt::LetDestruct { value, .. } => scan_reply_word_expr(value, out),
-        Stmt::Return { value, .. } => scan_reply_word_expr(value, out),
+    }
+    locals.truncate(base);
+}
+
+fn scan_reply_word_stmt<'a>(
+    s: &'a Stmt,
+    locals: &mut Vec<ReplyLocal<'a>>,
+    out: &mut Option<(TypeWord, Span)>,
+) {
+    match s {
+        Stmt::ExprStmt { value, .. } => scan_reply_word_expr(value, locals, out),
+        Stmt::Let { value, .. } | Stmt::Assign { value, .. } => {
+            scan_reply_word_expr(value, locals, out)
+        }
+        Stmt::IndexAssign(ia) => {
+            scan_reply_word_expr(&ia.value, locals, out);
+        }
+        Stmt::LetDestruct { value, .. } => scan_reply_word_expr(value, locals, out),
+        Stmt::Return { value, .. } => scan_reply_word_expr(value, locals, out),
         Stmt::If {
             cond, then, els, ..
         } => {
-            scan_reply_word_expr(cond, out);
-            scan_reply_word(then, out);
+            scan_reply_word_expr(cond, locals, out);
+            scan_reply_word(then, locals, out);
             if let Some(e) = els {
-                scan_reply_word(e, out);
+                scan_reply_word(e, locals, out);
             }
         }
         Stmt::While { cond, body, .. } => {
-            scan_reply_word_expr(cond, out);
-            scan_reply_word(body, out);
+            scan_reply_word_expr(cond, locals, out);
+            scan_reply_word(body, locals, out);
         }
-        Stmt::Loop { body, .. } => scan_reply_word(body, out),
-        Stmt::Hold { body, .. } => scan_reply_word(body, out),
+        Stmt::Loop { body, .. } => scan_reply_word(body, locals, out),
+        Stmt::Hold { body, .. } => scan_reply_word(body, locals, out),
         _ => {}
     }
 }
 
-fn scan_reply_word_expr(e: &Expr, out: &mut Option<(TypeWord, Span)>) {
+fn scan_reply_word_expr(e: &Expr, locals: &[ReplyLocal], out: &mut Option<(TypeWord, Span)>) {
     match &e.kind {
         // The live CST front end projects `reply(v)` straight to the
         // `__sched_reply` intrinsic (cst/project.rs), so the scan must see
@@ -268,9 +306,7 @@ fn scan_reply_word_expr(e: &Expr, out: &mut Option<(TypeWord, Span)>) {
             if (callee.name == "reply" || callee.name == "__sched_reply") && args.len() == 1 =>
         {
             if let Arg::Pos(v) = &args[0] {
-                if let Some(w) =
-                    literal_word(v, "reply value", "source.task-reply-type", &mut Vec::new())
-                {
+                if let Some(w) = reply_value_word(v, locals) {
                     if out.is_none() {
                         *out = Some((w, v.span));
                     }
@@ -282,24 +318,24 @@ fn scan_reply_word_expr(e: &Expr, out: &mut Option<(TypeWord, Span)>) {
     // Recurse structurally for nested reply calls.
     match &e.kind {
         ExprKind::Binary { lhs, rhs, .. } => {
-            scan_reply_word_expr(lhs, out);
-            scan_reply_word_expr(rhs, out);
+            scan_reply_word_expr(lhs, locals, out);
+            scan_reply_word_expr(rhs, locals, out);
         }
         ExprKind::Unary { operand, .. } | ExprKind::Await(operand) | ExprKind::Go(operand) => {
-            scan_reply_word_expr(operand, out);
+            scan_reply_word_expr(operand, locals, out);
         }
         ExprKind::Call { args, .. } | ExprKind::ConstCall { args, .. } => {
             for a in args {
                 if let Arg::Pos(v) = a {
-                    scan_reply_word_expr(v, out);
+                    scan_reply_word_expr(v, locals, out);
                 }
             }
         }
         ExprKind::MethodCall { recv, args, .. } => {
-            scan_reply_word_expr(recv, out);
+            scan_reply_word_expr(recv, locals, out);
             for a in args {
                 if let Arg::Pos(v) = a {
-                    scan_reply_word_expr(v, out);
+                    scan_reply_word_expr(v, locals, out);
                 }
             }
         }
@@ -428,10 +464,10 @@ fn build_task(
         word_ann(msg_word.unwrap_or(TypeWord::I32), t.span)
     };
 
-    // Reply type: first reply() literal; i32 when the task never replies.
+    // Reply type: first known reply value; i32 when the task never replies.
     let mut reply_word: Option<(TypeWord, Span)> = None;
     for arm in &t.arms {
-        scan_reply_word(&arm.body, &mut reply_word);
+        scan_reply_word(&arm.body, &mut Vec::new(), &mut reply_word);
     }
     let reply = reply_word.map(|(w, _)| w).unwrap_or(TypeWord::I32);
 
