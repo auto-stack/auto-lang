@@ -9,7 +9,7 @@
 > 2026-10-24版本裁定：AACE已明确列为v0.7目标，不再是无版次候选；Rust版ACE全示例成熟度及既有AutoVM/A2X迁移属v0.6主线。详细任务仍按滚动规划冻结，其他候选不自动进入v0.7。
 > 2026-10-26图形排期：851已交付为ag-v0.6-m1；下一轮目标已确定为[M2](design/strategy/autographics-m2-v06.md)，先优化，再补网格视口与公共接口2D/3D独立游戏。截至2026-10-27，853–856与858交付、857复审修复，860/861运行草案已建立，其余滚动细化；AutoUI融合/图形归仓及ACE集成等ACE开发完成后再讨论，详[Design45 §12](design/45-autographics-wgpu-engine-and-game-prototypes.md#autographics-stage-851)。下表其余长期能力不自动续建计划。
 
-> 2026-11-12：用户将面向实际工作的[Auto ROS2 SDK](design/57-auto-ros2-sdk.md)纳入v0.6专项，见[六阶段路线](design/strategy/ros2-sdk-delivery-roadmap.md)。SDK核心不再属于本文“待选择”；ROS扩面、系统adapter与机器人新算法仍按各自范围后续选择。本轮只规划，未实施。
+> [Auto ROS2 SDK](design/57-auto-ros2-sdk.md) 属于 v0.6 专项，初步 SDK 已交付。官方示例、真实工作流和发行验收见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。多版本扩展、系统适配与机器人新算法仍按各自范围后续选择。
 
 ## 1. 如何使用
 

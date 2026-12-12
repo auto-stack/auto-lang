@@ -220,18 +220,7 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 
 ## 6 ROS2 SDK
 
-| 计划与职责 | 当前状态 | 主要进入条件或交接 |
-|---|---|---|
-| [1007 ROS2 SDK平台、真实任务与provider合同](../../plans/1007-ros2-sdk-platform-and-provider-contract.md) | 实施中 2/17 | 仅A原生ROS/provider/部署研究已授权，2/17；B接967/968/969/978实际切片，B05/06/07交官方示例正式输入 |
-| [1008 ROS2接口包与Auto类型生成](../../plans/1008-ros2-sdk-interface-generation.md) | 草案 0/6 | 1007示例所需正式输入+已交模块/聚合/泛型等；ROSIDL/接口类型生成 |
-| [1009 ROS2节点、任务与运行时语义](../../plans/1009-ros2-sdk-runtime-and-task-semantics.md) | 草案 0/6 | 1007正式输入+所需FFI/任务/库；类型合同可与1008并行，联调消费1008 |
-| [1010 ROS2 SDK的ACE双端与工程工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | 草案 0/6 | 1008+1009正式来源、A2R/Linux/SDK所需切片；同源AV开发/A2R发布及ROS工具 |
-| [1018 ROS2官方基础示例的Auto SDK双端验收](../../plans/1018-ros2-sdk-official-examples-conformance.md) | 草案 0/9 | 1010；官方双向Topic/Service/Action、参数、干净工程 |
-| [1019 turtlesim完整Auto教程与公共SDK互操作](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | 草案 0/8 | 1018；turtlesim官方教程/互操作，普通Qt窗口不等AGE |
-| [1011 ROS2真实工作流与AutoUI控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 草案 0/6 | 1010+1019及980/auto-ui实际Linux UI事件切片、真实任务/设备；AutoUI控制台不等AGE增强 |
-| [1012 ROS2 SDK的Autonix交付与联合终验](../../plans/1012-ros2-sdk-autonix-release-and-certification.md) | 草案 0/6 | 本线全部required与发行候选，最终绑定ACE无legacy SDK/实际Autonix安装，专项独立验收 |
-
-执行链：`1007-A研究 → B05/06/07正式输入 → 1008/1009并行 → 1010 → 1018 → 1019 → 1011 → 1012`。完整设备/Autonix合同仍在1007解决，但不反向卡官方示例所需有限输入。1007-A分支研究不是已交Auto SDK，不能拿它冒下游正式来源。ROS2核心SDK不依AGE；只有追加空间可视化时才取AGE接口。1012最终SDK/安装身份核验不等于1008/1009必须等ACE M2最终标签才开工。
+[专项路线](ros2-sdk-delivery-roadmap.md)维护各计划进度和正式输入。1007～1010 已归档。后续顺序为 1018 → 1019 → 1011 → 1012。核心 SDK 不依赖 AGE 扩展。按 [1012](../../plans/1012-ros2-sdk-autonix-release-and-certification.md)区分专项签收与整版联验。
 
 ## 7 AutoUI AGE 与跨仓内容
 

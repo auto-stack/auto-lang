@@ -124,7 +124,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 54 | [Auto 标准库语义与 ACE 接入合同](54-stdlib-semantics-and-ace-integration.md) | 统一公共 API、语义/兼容合同、分层 runtime/宿主、ACE 装配/增量/恢复与领域迁移 | 943/944/947已归档；945/946/948按各Plan，M1正式tag已存在；完整CAP保留原门 |
 | 55 | [ACE M2完整语言、标准库与产品替换](55-ace-m2-complete-language-and-product-replacement.md) | 全语言四端、Schema/AutoUI/AGE、全库/全应用迁移及退役；[执行路线](strategy/ace-m2-delivery-roadmap.md) | target-state r4（2026-11-09）；§1.1规定标准库准备的M1-TAG门；完整FFI/新库增补见Design56 |
 | 56 | [ACE M2完整FFI与新版标准库](56-ace-m2-ffi-and-native-stdlib.md) | 自动C/Rust binding/shim、四端适配、默认Auto标准库、#if/#is平台选择、组织装配/加载与最终安装门 | proposed r13（2026-11-16）；1039–1043已归档；§0.7明确Linux延期与普通库自有实现，完整库在建 |
-| 57 | [Auto ROS2 SDK](57-auto-ros2-sdk.md) | 实际工作SDK、类型/运行语义、ACE/AGE/Autonix依赖、v0.6必做与扩面；[R0–R5路线](strategy/ros2-sdk-delivery-roadmap.md) | proposed（2026-11-12）；1007 r5的A批执行中，官方首组1018/1019及其余计划仍drafting |
+| 57 | [Auto ROS2 SDK](57-auto-ros2-sdk.md) | 接口、运行语义、工具链与 v0.6 验收矩阵 | [初步 SDK 已交付](../specs/ros2-sdk/project.md)，后续见[专项路线](strategy/ros2-sdk-delivery-roadmap.md) |
 | 59 | [AAC编译器主体与原生自举](59-aac-native-bootstrap-and-compiler-subject.md) | 主体范围、CS/CL两轴、语言与库、显式后端/AV桥、代际验收；[执行路线](strategy/aac-delivery-roadmap.md) | 2026-12-06 补 §10，1252 承接 1142 语言差额，1143 独立认证 |
 | 60 | [ACE Rust 路线](60-ace-rust-route.md) | AV/RS 普通工程、`*.rs.at` 标准库、纯 Rust A2R 和 v0.5 接管 | 2026-11-20 规划，1113–1117 按 AV/RS → A2R 推进 |
 | 62 | [ACE 宿主回调车道](62-ace-host-callback-lane.md) | Shell 宿主回调走平台操作车道、脚本侧动态记录、会话文本 | 2026-11-28 规划，1150 交付阶段 1；承接 auto-shell PLAN-084 |
@@ -278,12 +278,12 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [web-ecosystem-strategy](strategy/web-ecosystem-strategy.md) | Web 生态：契约独立 + Vue 主臂 + React 发射臂扩展时序 | 📝 Draft 骨架（2026-09-06，待扩充） |
 | [harmonyos-ecosystem-strategy](strategy/harmonyos-ecosystem-strategy.md) | 鸿蒙：ArkTS 主线（仓颉/ABC/机器码不做）+ OpenHarmony OS 终态方向 | 📝 Draft 骨架（2026-09-06，待扩充；a2ark rebaseline 为该线首个 plan） |
 | [mobile-jetpack-strategy](strategy/mobile-jetpack-strategy.md) | 移动：Android+iOS 统一 Jetpack Compose（不做 SwiftUI），排鸿蒙后 | 📝 Draft 骨架（2026-09-06，待扩充） |
-| [ros2-ecosystem-strategy](strategy/ros2-ecosystem-strategy.md) | 实际工作Auto ROS2 SDK当前入口；旧通信/bridge/C绑定方案留档 | 2026-11-12；1007-A已开工，B及官方首组/其余计划未实施 |
-| [ros2-sdk-delivery-roadmap](strategy/ros2-sdk-delivery-roadmap.md) | R0–R5：平台/provider、类型、运行时、双端工具、真实任务/UI、Autonix终验 | r5；1007共17项（A01/A04已完成），1008–1012各6项，1018/1019共17项；8包合计64项；ROS数据适配/计量为本版义务 |
-| [ACE外部事件、载荷视图与Linux provider](76-ace-external-events-views-and-linux-provider.md) | ROS2 SDK能力阶段：事件端口与外部挂起、provider持有只读视图、dlopen装载、ROS2 provider ABI；三lane落点与分步验证 | confirmed r2（2026-12-08，PLAN-1007 T-C00）；C01a探针完成（§8，无需重构调度循环） |
-| [ROS2 provider与传感器数据边界](ros2/provider-feasibility.md) | 原生rclrs候选、ROSIDL/二进制缓冲区、QoS/时钟、官方示例库存与方向、数据路径复制计量与Autonix部署准入 | PLAN-1007 r2 A批（r2=2026-12-07增补A03反向/A05/A07/A08）；分支研究合同，未合并，非ACE/SDK交付 |
-| [ROS2官方示例有限输入切片](ros2/official-example-input.md) | T-B05冻结的实验平台/工具链、13项Humble包与IDL身份、ACE正式来源、API/数据路径/拒绝合同与T-B01/B02/B06收据（暂存SD-02） | PLAN-1007 Phase B（T-B05/T-B06已独立复审；设备/Autonix仍pending，待T-B07合入） |
-| [ROS2平台、通用预算与Provider正式合同](ros2/platform-and-provider-contract.md) | T-B03/B04冻结：常见示例+通用传感器样本、PC/Aunix(`x86_64`)与RK3588/S100P(`aarch64`目标)矩阵、DP预算、负控与1008–1019交接（暂存SD-01/SD-DATA） | PLAN-1007 Phase B Reviewed（含T-05整计划独立复审PASS；T-B07/T-06待PLAN-1299落主与master清理） |
+| [ros2-ecosystem-strategy](strategy/ros2-ecosystem-strategy.md) | 普通节点、AutoOS 适配与算法边界 | 2026-12-13，早期 bridge 方案保留为历史 |
+| [ros2-sdk-delivery-roadmap](strategy/ros2-sdk-delivery-roadmap.md) | R0–R5 与官方示例 E1/E2 的进度、依赖和验收入口 | R0–R3 已归档，下一项为 1018 |
+| [ACE外部事件、载荷视图与Linux provider](76-ace-external-events-views-and-linux-provider.md) | 事件端口、只读视图、动态装载和 ROS 2 ABI | 1007 C 批已交付，见[平台规范](../specs/ros2-sdk/platform-and-provider.md) |
+| [ROS2 provider与传感器数据边界](ros2/provider-feasibility.md) | rclrs、ROSIDL、QoS、原生对端与载荷计量 | 1007 A 批研究记录 |
+| [ROS2官方示例有限输入切片](ros2/official-example-input.md) | 13 项 Humble 包与 IDL 身份、官方节点与验收编号 | 1007 B 批已归档，见[输入规范](../specs/ros2-sdk/official-example-input.md) |
+| [ROS2平台、通用预算与Provider正式合同](ros2/platform-and-provider-contract.md) | x86_64、ARM64、资源预算与负控 | [1007 已归档](../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)，Aunix 与实板验收归 1012 |
 | [native-backend-strategy](strategy/native-backend-strategy.md) | Native 战略：当前 AC/ACC/Cranelift 分期 + 历史自主生态/开发形态/fork-rustc 论证 | 2026-10-04 文首对齐新路线；旧阶段顺序保留为历史 |
 | [thirdgen-internet-strategy](strategy/thirdgen-internet-strategy.md) | 第三代互联网（AI+XR）：AutoGraphics/创造入口；Godot参考/可选实验，旧静态缝合论证留档 | 📝 2026-10-16对齐后续讨论，阶段见autographics-forge-v06 |
 | [script-mode-interop](strategy/script-mode-interop.md) | 脚本模式互操作（AutoScript .as 糖→py 桥 lowering/错误模型/null 体系） | 📝 Draft（裁决闭环，待立项） |

@@ -22,7 +22,7 @@ v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付�
 | 3. AGE（M1、M2） | AGE M2 联合验收已于 2026-12-06 归档，覆盖 AGE 语法、ACE 接入、2D/3D 增强以及与实际应用和桌面 UI 的融合。 | [AGE 两阶段路线](../../auto-ui/docs/design/autographics/age-three-milestones-and-ace-m2.md) · [AG-031 验收](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
 | 4. Linux 发行版与 App 强化 | 交付 Linux 发行版，完善 AutoOS 应用的实际使用能力。版本所含发行范围、应用清单与验收场景由本路线核定。 | [发行版仓库路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) · [App 基础能力盘点](../../auto-os/docs/research/apps/basic-capability-audit-20261029.md) · [应用强化与 Linux 移植分期](../../auto-os/docs/research/apps/linux-mvp-priorities.md) |
 
-追加专项：**Auto ROS2 SDK** 以实际工作可用为v0.6目标，交付类型生成、Topic/Service/Action、参数/QoS/时间与资源、AV开发/A2R发布、ROS工程工具、真实任务＋AutoUI控制台、Autonix安装运行和质量验收。见[专项设计与12项必做矩阵](design/57-auto-ros2-sdk.md)、[R0–R5与官方示例首组路线](design/strategy/ros2-sdk-delivery-roadmap.md)。本次新增[1018官方基础示例](plans/1018-ros2-sdk-official-examples-conformance.md)→[1019 turtlesim综合教程](plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md)→1011传感器工作流的规划顺序；复用1007原生预验证，正式示例只走公共SDK并验AV/A2R。官方示例输入可由1007具名切片正式交接，设备/最终预算与发行合同仍保留；本轮只规划，不运行新例子/GUI，不改M1合同或当前不合并限制。核心SDK按ACE接口切片推进，AGE增强不作为核心前置，Linux集成按NixOS＋COSMIC实际合同验收。
+**Auto ROS2 SDK** 已在 Humble x86_64 上验证接口生成、节点运行、同源 AV/A2R 和 ROS 工程工具。后续用官方节点验双向互操作，再接真实任务、AutoUI 与 Aunix。核心 SDK 可独立于 AGE 增强推进。正式交付须满足[设计中的 12 项要求](design/57-auto-ros2-sdk.md#3-v06-必做矩阵)，进度与执行顺序见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。
 
 ## 联合里程碑与正式发布
 
@@ -53,7 +53,7 @@ v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付�
 | ACE / AGE 收据与批量回归 | 987 **9/9**、1068 **17/17**、AG-031 **10/10** 已归档。批量收据覆盖到 1255，未覆盖 1320。 | 1336 复验删码后的同源三路线、下游正式入口及最终采用提交。 [联合签收计划](plans/1336-m2-retirement-tail-and-joint-acceptance.md) · [批量回归台账](plans/.last-batch-regression.json) |
 | Windows 应用与发行 | 1324 **6/6**。v12 桌面启动与关闭 **29/29**，业务及恢复另验。 | 1336 按候选身份接收 Windows 分项。1328 的首帧与 180 的双轨独立计数。[Windows 补验](plans/archive/1324-m2-windows-app-acceptance.md) · [OS-095 基线](../../auto-os/docs/plans/archive/095-ace-candidate-a2r-audit.md) |
 | Linux 发行版与 App | OS-062 实施树 **4/13**，Autonix 001 **5/10**。Counter 已有开发态实证，Notes 仍待同版正式安装态。 | 接 1325 与 1329／AutoUI 181–185 的适用交付，复验两 App，完成空盘安装、硬盘启动、更新和回滚。 [OS-062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) · [Autonix 路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) |
-| ROS2 SDK | 1007 已归档 **24/24**。1008、1009、1010、1018、1019、1011 和 1012 为草案。 | 1008 类型生成及 1009 运行时消费 1007 同版接口，汇合至 1010；再按 **1018 → 1019 → 1011 → 1012** 交 R06-01..12 的真实工作流、Autonix 装配与质量预算。[1007](plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) · [ROS2 执行路线](design/strategy/ros2-sdk-delivery-roadmap.md#首组计划的可消费顺序) |
+| ROS2 SDK | 1007–1010 已归档，已交付初步 SDK。 | 1018 → 1019 → 1011 → 1012 验官方示例、工作流、Aunix、设备和质量预算。[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md) |
 | 正式版本联合验收 | 待上列适用结果汇合。 | 冻结各仓提交、依赖与产物校验值，逐项核支持范围和批准延期，补验跨仓组合并完成独立复审。按发布流程签收和打标。 |
 
 <a id="7-v06路线阶段与拆分边界矩阵2026-10-16"></a>
