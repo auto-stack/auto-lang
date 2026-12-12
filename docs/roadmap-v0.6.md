@@ -2,8 +2,10 @@
 
 **M3-A 内存安全专项。** [Auto 内存长期路线](design/strategy/auto-memory-roadmap.md)承接共享检查、AV 和 AC 的同源验收与确定性回收。结果回填语言特性矩阵，M2 既有承诺仍由原责任项处理。
 
-**[AMP](design/79-amp-unified-meta-programming.md) 与元编程。** M9、M10 按 [Design 42 §8.1](design/42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)交接，沿用原里程碑验收。公开语义查询、契约和证明工具留作[后续候选](design/strategy/amp-roadmap.md)。
+**[AMP](design/79-amp-unified-meta-programming.md) 与元编程。** M7、M8 保留可恢复的自举路径，M9、M10 按 [Design 42 §8.1](design/42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)交接，沿用原里程碑验收。公开语义查询、契约和证明工具留作[后续候选](design/strategy/amp-roadmap.md)。
 
+- **M7 完整自举**按 [Design 59 §4.1](design/59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)区分语义查询、静态展开与真实 AAV 执行，用同一组样本核对各代编译器。
+- **M8 主力替换**在隔离构建和恢复后重放样本。保留可逐代恢复的种子，后续先让编译器支持新能力，再让编译器源码使用它。
 - **M9 高级类型系统**在约束与借用正反例中核对具体实例、已确定的语义事实和诊断来源，供 M10 按需读取。
 - **M10 编译期执行与元编程**在反射与生成用例中核对实际读取的依赖。生成代码回到共享检查，复用缓存时也要检查当前使用位置。
 

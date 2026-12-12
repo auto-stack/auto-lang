@@ -17,6 +17,8 @@
 | 工作与状态 | 主责 | 前置 → 完成条件 |
 |---|---|---|
 | 已有标量 CTE，限定入口已交付 | ACE 编译期执行 | [现行规范](../../specs/auto-av/language-parity.md)与[语料](../../../crates/auto-lang/test/cases/language/16_comptime/evaluation-macros.case.ad)定义支持和拒绝范围。后续核对需注明实际入口和目标 |
+| v0.6 M7 完整自举 | [自举路线](aac-delivery-roadmap.md)维护进度，ACE 共享层及三组件负责 | 按 [Design 59 §4.1](../59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)在三代样本中识别实例、执行器和来源，区分静态展开、缓存和真实 AAV 执行 |
+| v0.6 M8 主力替换 | [版本路线](../../roadmap-v0.6.md)维护进度，ACE 发行与恢复负责 | 在隔离接管和三条恢复路径复验同一目标版本，交给 M9、M10 可恢复的种子、支持范围和编译期样本。编译器采用新能力前先验证支持它的中间版本 |
 | v0.6 M9 高级类型系统 | [版本路线](../../roadmap-v0.6.md)维护进度，ACE 共享语义负责 | M8 接管后，按[Design 42 §8.1](../42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)从既有约束和借用用例核对实例、事实与诊断来源。记录 M10 可查询的范围 |
 | v0.6 M10 编译期执行与元编程 | 同一版本路线维护进度，ACE 编译期执行负责 | 对已支持的反射、复合值和生成，沿用确定重放、预算、依赖失效与逐代构建验收。记录实际读取的依赖和生成项回到共享检查的结果 |
 | v0.7 候选第一步，L3 只读查询 | ACE 共享语义 | 下方选版条件满足后，绑定单一实例、参数、返回位置和来源跨度。错实例、过期句柄、依赖环均可诊断 |

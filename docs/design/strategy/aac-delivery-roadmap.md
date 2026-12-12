@@ -1,5 +1,7 @@
 # AAC 设计落地与独立验收路线
 
+[AMP 自举交接](../59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)补充 M7、M8 既有验收。M7 在三代和 Rust 快照的记录中标出真实执行路径，M8 在隔离接管与恢复时重放。后续语言能力的排期见 [AMP 长期路线](amp-roadmap.md)。
+
 G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），AAC 下一入口为 1044/T-01。
 
 > 与其余ACE子路线的关系见[统一计划总览](ace-route-plan-map.md)。AAC在985/A稳定出口后与M2-B并行，非M2硬门。
