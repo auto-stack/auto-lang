@@ -328,7 +328,11 @@ fn plan_param(p: &ApiParam, method: &str, path: &str, module_types: &[ApiType]) 
     let declared_ty = p.ty.trim().to_string();
     let source = if is_upload_param(&declared_ty) {
         ParamSource::Upload
-    } else if path.contains(&format!(":{}", p.name)) || path.contains(&format!("{{{}}}", p.name)) {
+    } else if path.split('/').any(|part| {
+        part.strip_prefix(':')
+            .or_else(|| part.strip_prefix('{')?.strip_suffix('}'))
+            == Some(p.name.as_str())
+    }) {
         ParamSource::Path
     } else if is_meta_alias(&p.name) && matches!(declared_ty.as_str(), "str" | "String") {
         ParamSource::Meta
@@ -477,6 +481,25 @@ mod tests {
             ParamKind::Unsupported("Map<str, int>".into())
         );
         assert_eq!(k("Unknown1"), ParamKind::Unsupported("Unknown1".into()));
+    }
+
+    #[test]
+    fn capture_names_match_whole_segments() {
+        let param = ApiParam {
+            name: "id".into(),
+            ty: "int".into(),
+            default: None,
+            optional: false,
+        };
+        let source = |method, path| plan_param(&param, method, path, &[]).source;
+        for path in ["/foo/:ids", "/foo/{ids}"] {
+            assert_eq!(source("GET", path), ParamSource::Query);
+            assert_eq!(source("POST", path), ParamSource::Body);
+        }
+        for path in ["/foo/:id", "/foo/{id}"] {
+            assert_eq!(source("GET", path), ParamSource::Path);
+            assert_eq!(source("POST", path), ParamSource::Path);
+        }
     }
 
     #[test]
