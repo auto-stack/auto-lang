@@ -2670,6 +2670,15 @@ impl WebEmitter {
                 } else {
                     format!("a2r_std::{}::{}({})", std_mod, method, arg_strs.join(", "))
                 };
+                if std_mod == "http"
+                    && matches!(method, "upload_receive" | "upload_commit" | "upload_reject")
+                    && !ctx.async_ctx
+                {
+                    return Err(format!(
+                        "{}.at: http.{method} requires an async context",
+                        self.module_name
+                    ));
+                }
                 let needs_await = ctx.async_ctx
                     && std_mod == "http"
                     && matches!(

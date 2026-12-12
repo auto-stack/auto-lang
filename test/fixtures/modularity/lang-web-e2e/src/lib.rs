@@ -16,8 +16,6 @@ mod plan705_spike_tests;
 #[cfg(test)]
 mod plan707_stream_e2e_tests;
 #[cfg(test)]
-mod plan730_http_upload_tests;
-#[cfg(test)]
 mod plan734_api_contract_tests;
 #[cfg(test)]
 mod plan776_http_return_tests;

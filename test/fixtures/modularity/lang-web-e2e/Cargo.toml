@@ -7,6 +7,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
+auto-api-contract = { path = "../../../../crates/auto-api-contract" }
+ace-a2x-rust = { path = "../../../../crates/a2x-rust" }
 futures = "0.3"
 tower-http = { version = "0.6", features = ["cors"] }
 axum = "0.8"

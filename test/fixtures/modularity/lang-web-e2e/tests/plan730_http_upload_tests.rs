@@ -57,8 +57,8 @@ mod http_e2e {
             request: Request,
         ) -> axum::response::Response {
             let (options, target) = match kind.as_str() {
-                "mp" => (
-                    r#"{"mode":"multipart","text_fields":["note"]}"#,
+                "mp" | "required" => (
+                    r#"{"mode":"multipart","text_fields":["note","alpha","beta"]}"#,
                     "mp/blob.bin",
                 ),
                 "raw" => (r#"{"mode":"raw"}"#, "raw/data.bin"),
@@ -73,7 +73,24 @@ mod http_e2e {
             .await;
             let meta = upload_metadata(&session);
             if meta.contains(r#"{"state":"failed""#) {
-                return __upload_reply(upload_reject(session, 0, "receive failed").await);
+                let failure: serde_json::Value = serde_json::from_str(&meta).unwrap();
+                let message = failure["message"].as_str().unwrap();
+                return __upload_reply(upload_reject(session, 0, message).await);
+            }
+            if kind == "required" {
+                let info: serde_json::Value = serde_json::from_str(&meta).unwrap();
+                for name in ["alpha", "beta"] {
+                    if !info["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|item| item["name"] == name)
+                    {
+                        return __upload_reply(
+                            upload_reject(session, 400, "missing required field").await,
+                        );
+                    }
+                }
             }
             if meta.contains(r#""value":"deny""#) {
                 return __upload_reply(upload_reject(session, 422, "business check failed").await);
@@ -117,9 +134,13 @@ mod http_e2e {
                 post(|| async { __upload_reply(upload_error(401, "missing token")) }),
             )
             .route("/guarded/mp", post(guarded))
+            .route("/guarded/block", post(guarded))
             .layer(axum::middleware::from_fn(
                 |req: Request, next: axum::middleware::Next| async move {
                     use axum::response::IntoResponse;
+                    if req.uri().path() == "/guarded/block" {
+                        return axum::Json(serde_json::json!({"error":"blocked"})).into_response();
+                    }
                     if req.uri().path().starts_with("/guarded/") {
                         return axum::Json(serde_json::json!({"error":"auth required"}))
                             .into_response();
@@ -733,5 +754,79 @@ mod http_e2e {
             b, b"730730",
             "plain int endpoint not hijacked by upload gates"
         );
+    }
+
+    /// PLAN-1317 removed VM multipart storage. The typed adapter admits one
+    /// file, short circuits denied requests and leaves the admitted file intact.
+    #[test]
+    fn http_e2e_plan730_legacy_middleware_reject_no_write() {
+        let (root, staging) = temp_roots("legacy-mw");
+        let port = 18977;
+        let _service = start_server(&root, &staging, port);
+        let (s, _, _) = raw_request_with_body(
+            port,
+            "POST",
+            "/api/uploads/mp",
+            &[("Content-Type", "multipart/form-data; boundary=L1")],
+            &multipart_body("L1", "x", b"LEGACY-DATA"),
+        );
+        assert_eq!(s, 201);
+        let (s, _, b) = raw_request_with_body(
+            port,
+            "POST",
+            "/guarded/block",
+            &[("Content-Type", "multipart/form-data; boundary=L2")],
+            &multipart_body("L2", "y", b"LEGACY-DATA-2"),
+        );
+        assert_eq!(s, 200);
+        assert!(String::from_utf8_lossy(&b).contains("blocked"));
+        assert_eq!(std::fs::read_dir(root.join("mp")).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read(root.join("mp/blob.bin")).unwrap(),
+            b"LEGACY-DATA"
+        );
+        assert!(staging_is_empty(&staging));
+    }
+
+    #[test]
+    fn http_e2e_plan730_legacy_write_failure_500() {
+        let (root, staging) = temp_roots("legacy-wf");
+        let blocker = staging.join("blocker.file");
+        std::fs::write(&blocker, b"not a dir").unwrap();
+        let port = 18978;
+        let _service = start_server(&root, &blocker.join("uploads"), port);
+        let (s, _, b) = raw_request_with_body(
+            port,
+            "POST",
+            "/api/uploads/mp",
+            &[("Content-Type", "multipart/form-data; boundary=W1")],
+            &multipart_body("W1", "x", b"LEGACY"),
+        );
+        let text = String::from_utf8(b).unwrap();
+        assert_eq!(s, 500, "{text}");
+        assert!(
+            text.contains("staging") || text.contains("storage"),
+            "{text}"
+        );
+        assert!(!root.join("mp/blob.bin").exists());
+        assert_eq!(std::fs::read(blocker).unwrap(), b"not a dir");
+    }
+
+    #[test]
+    fn http_e2e_plan730_legacy_bind_failure_cleans() {
+        let (root, staging) = temp_roots("legacy-bind");
+        let port = 18979;
+        let _service = start_server(&root, &staging, port);
+        let (s, _, b) = raw_request_with_body(
+            port,
+            "POST",
+            "/api/uploads/required",
+            &[("Content-Type", "multipart/form-data; boundary=B1")],
+            &multipart_body("B1", "x", b"LEGACY"),
+        );
+        assert_eq!(s, 400, "{}", String::from_utf8_lossy(&b));
+        assert!(String::from_utf8_lossy(&b).contains("missing required field"));
+        assert!(staging_is_empty(&staging));
+        assert!(!root.join("mp/blob.bin").exists());
     }
 }

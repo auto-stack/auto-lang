@@ -2242,6 +2242,8 @@ name = "lang-web-e2e"
 version = "0.1.0"
 dependencies = [
  "a2r-std",
+ "ace-a2x-rust",
+ "auto-api-contract",
  "auto-generation-core",
  "auto-host-runtime",
  "auto-val",
