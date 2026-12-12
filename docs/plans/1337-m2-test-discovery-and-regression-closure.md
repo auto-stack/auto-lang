@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1337
-status: execution_done
+status: reviewed
 feature_name: M2 测试发现、失败归因与回归交接
 author: [Codex]
 created_at: 2026-12-12
 updated_at: 2026-12-13
 plan_revision: 3
-supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+supersedes_spec_components: [ace-migration/m2-three-backend-parity]
+new_spec_components: [auto-ui/runtime/ace-checked-client-responses]
+touched_goals: [v0.6-M2]
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 8
+current_step: 9
 total_steps: 10
 ---
 
@@ -112,7 +112,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 - [✅] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
 - [✅] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
 - [✅] T-08（work，依赖 T-01）核同源诊断及 `12_ownership/borrows-moves.case.ad`，执行 V-10，验 AC-07。
-- [ ] T-09（review，依赖 T-02～08）按 V-07 独立复审所有 AC，未解必做项退回，核规范影响和遗漏。
+- [✅] T-09（review，依赖 T-02～08）按 V-07 独立复审所有 AC，未解必做项退回，核规范影响和遗漏。
 - [ ] T-10（merge，依赖 T-09 通过）在冻结提交复核受影响组及消费者并集、落主身份和交接，证据摘要折回本计划，清理归档，验 AC-04。
 
 ## 9. 复审记录
@@ -349,6 +349,13 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 - AV 启用 2505 项，上一轮 2492 名全保留，新增 186～189 共 8 项及本计划 5 项，pub_1147_race_helper 保留原 ignore。冻结 archive SHA256 041f3e2591a7bca4cc41074b42b5f806c0510ba0677d2a22099a21ea2e9e777c。两次父进程各在 1800 秒截止，首次 2067 通过，续跑 438 项中 145 过、1 红、292 无终态。第三次只补 292 项，921.511 秒全部过。每次比对相同工作树、工具、归档和发现记录，所选 ID 集合严格等于上一轮无终态集合，零已过项重跑。2504 个成功键排序摘要 8692eb5f5c35fd6a544dce31d3b97203987139e0a63e51267c8f9a71bddb31c0。期间 D 盘曾降至约 10 MB，未发现缺写导致的子项红。
 - 余下 057 的新增字符串判据首次因移动后读值被正确拒绝（mir.use-after-move），31c1d767b2 只改该测试，给 scalar_len 传副本，保留原串读字符。验证 "7"、"12"、空串与 "x"。cargo test --locked --offline -p ace-av --features ace-av/test-case-batch --test conformance -- stdlib_asm_972::plan1337_text_char_math_legacy_values --exact --test-threads=1，1/1，过滤 2236，编译 50.71、执行 54.67、总 105.628 秒，日志 b126cb78c6aea44856cb830d9503b6108825dd5ade395c39eaf700e64f1a0a9d。合计 2505 个有效成功键。046、055、058 及 V-06 两种 reply profile 都有原组终态。新增受检标准库工程实编为具名端到端验证。普通新增反例继续按 10 秒审查。
 - 46122ca19b 仅按 rustfmt 移动 conformance.rs 注册位置，文件行多集一致。提交后另核完整 ace-a2x 和 3 个注册键。
+
+### 2026-12-13 · T-09 / V-07 独立复审
+
+[独立核对记录](../reviews/1337-windows-test-closure.md)。初查退回排序、057 所有权及实编耗时。e47e4b0662 调整新增值检查编译输入，逐字比较 Auto 源及断言未变，未改整库组。调试档原首次分别 76.2532221（057 拒绝，修正后单例 54.67）、76.6528616、84.0159666 秒。初次 release 归档 sccache 10054，未执行，独立编译初测 37.2172286、36.9263261、48.6495035 秒。精简输入后调试档文本 0.4712374、URL/正则 14.8107988 秒。系统项首轮发现 std.process 的 std.io 全限定引用，补足后 3.3771233 秒。使用 cargo nextest archive --locked --offline --release -p ace-av --features ace-av/test-case-batch --test conformance 预编译后，以 cargo nextest run --archive-file、过滤 test(/^(stdlib_asm_972|sys_d01_d06_1064)::plan1337_/) 和 --test-threads 1 作正式计时。归档 074bfebe5277a0da312d0ba9db4ecaba5f34359a7afb8b36e30b2521042af37e，准备 125.113 秒，执行完整命令 9.9970289 秒。三项分别 0.2647、7.6702728、1.2809823 秒，未改限时，日常调试档 URL/正则仍慢。
+
+- 46122ca19b 的最终 ace-a2x 准备 48.488 秒，运行 142.281 秒，680/680、18 未选，ct_lane_936 的 C、普通标量、Rust 各 1 次，分别 0.6933092、0.0777012、0.1295183 秒。随后仅 AV 用例输入准备变动，三个相关项另有上列有效重放。未重复语言、桌面、安装与恢复。
+- stage review，r3，AutoLang e47e4b06625ee714463d1a220376ce6d5cfd5357，AutoUI cfa69ef3782df98175e8f19ed995062bdf7ba4aa。AC-01～07 证据通过，AC-04 落主身份另验。下一步 T-10。
 
 ## 10. 待澄清事项
 
