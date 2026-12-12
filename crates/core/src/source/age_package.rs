@@ -2325,6 +2325,9 @@ pub fn compile_age_package_widget_runtime_lazy(
                         comp_eager.insert(msg.clone());
                     }
                     for (k_mod, msgs) in comp_keep {
+                        if &k_mod == mod_key {
+                            comp_eager.extend(msgs.iter().cloned());
+                        }
                         let sk = stub_keep_by_mod.entry(k_mod.clone()).or_default();
                         for m in msgs {
                             sk.insert(m.clone());
@@ -2434,6 +2437,9 @@ pub fn compile_age_package_widget_runtime_lazy(
             let mut keep_handlers = BTreeSet::new();
             keep_handlers.insert(target_message.clone());
             for (k_mod, msgs) in &keep_by_mod {
+                if k_mod == &target_component.0 {
+                    keep_handlers.extend(msgs.iter().cloned());
+                }
                 if let Some(t) = trees.get(k_mod) {
                     for m in msgs {
                         let has_store = t.items.iter().any(|it| {

@@ -637,7 +637,9 @@ fn add_model(
                         .get(comp_key)
                         .is_some_and(|set| set.contains(&handler.msg));
                 if !keep {
-                    if !handler.msg.starts_with("St_") {
+                    // Root store messages are also directly dispatchable by the
+                    // package host. Publish lazy entries without compiling their bodies.
+                    if index == 0 || !handler.msg.starts_with("St_") {
                         let target_message = thin_store_delegation(handler)
                             .map(str::to_owned)
                             .unwrap_or_else(|| handler.msg.clone());
