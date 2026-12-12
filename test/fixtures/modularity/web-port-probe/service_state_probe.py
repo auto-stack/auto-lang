@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
@@ -11,6 +13,8 @@ import subprocess
 import tempfile
 import time
 import uuid
+
+from av_source import write_service
 
 
 def request(port, path, *, method="GET", headers=None):
@@ -39,18 +43,56 @@ def ready(child, port, token):
     raise AssertionError("exact configured owner did not become ready")
 
 
+@contextmanager
+def file_owner(exe, root):
+    """The typed file adapter is owned by the generated Rust service."""
+    if exe is None:
+        yield None
+        return
+    with (root / "file-owner.log").open("w+") as log:
+        child = subprocess.Popen([str(exe.resolve())], cwd=root, stdout=log,
+                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 10
+            while True:
+                lines = (root / "file-owner.log").read_text(errors="replace").splitlines()
+                ready_lines = [s for s in lines if s.startswith("AUTO_SERVICE_READY ")]
+                if ready_lines:
+                    identity = json.loads(ready_lines[0].split(" ", 1)[1])
+                    host, port = identity["bound"].split(":")
+                    assert host == "127.0.0.1"
+                    yield int(port)
+                    assert child.wait(timeout=10) == 0
+                    break
+                assert child.poll() is None and time.monotonic() < deadline, lines[-3:]
+                time.sleep(0.03)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+
+
+def shutdown(port):
+    status, _, body = request(port, "/__auto/shutdown", method="POST",
+                              headers={"Expect": "100-continue", "Content-Length": "1000000"})
+    assert status == 202 and body == {"draining": True}, "shutdown must precede body consumption"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--shared-observation-negative", action="store_true")
     parser.add_argument("--idle-on-shutdown", action="store_true")
     parser.add_argument("--file-during-drain", action="store_true")
+    parser.add_argument("--file-server", type=Path)
     args = parser.parse_args()
+    if args.file_during_drain != bool(args.file_server):
+        parser.error("use --file-during-drain and --file-server together")
     with socket.socket() as a_socket, socket.socket() as b_socket:
         a_socket.bind(("127.0.0.1", 0))
         b_socket.bind(("127.0.0.1", 0))
         a_port, b_port = a_socket.getsockname()[1], b_socket.getsockname()[1]
-    scratch = Path(__file__).resolve().parent / "target" / "service-state-runs"
+    scratch = Path(tempfile.gettempdir()) / "service-state-runs"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="p890-service-state-", dir=scratch) as directory:
         root = Path(directory)
@@ -62,10 +104,7 @@ def main():
         for index, (port, token, origin) in enumerate(zip((a_port, b_port), tokens,
                                                        ("https://one.example", "https://two.example"))):
             source = root / f"program-{index}.at"
-            source.write_text('#[api(method = "GET", path = "/value")]\nfn value() str { "' + token + '" }\n'
-                              + ('#[api(method = "GET", path = "/drain-file")]\n'
-                                 'fn drain_file() FileResponse { return http.file_response("'
-                                 + root.as_posix() + '", "drain.bin", "{}") }\n' if payload else ""), encoding="utf-8")
+            write_service(source, "/value", token)
             config = root / f"service-{index}.json"
             config.write_text(json.dumps({"profile": "development", "listen": {"addr": "127.0.0.1", "port": port},
                                           "allowed_hosts": ["127.0.0.1"],
@@ -78,7 +117,8 @@ def main():
         env.pop("PLAN890_SHARED_OBSERVATION_NEGATIVE", None)
         if args.shared_observation_negative:
             env["PLAN890_SHARED_OBSERVATION_NEGATIVE"] = "1"
-        with (root / "stdout").open("w+") as stdout, (root / "stderr").open("w+") as stderr:
+        with file_owner(args.file_server, root) as file_port, \
+                (root / "stdout").open("w+") as stdout, (root / "stderr").open("w+") as stderr:
             child = subprocess.Popen([str(args.exe.resolve()), *map(str, sources), str(a_port), str(b_port), *map(str, configs)],
                                      stdin=subprocess.PIPE, stdout=stdout, stderr=stderr, text=True, env=env)
             idle = []
@@ -123,7 +163,7 @@ def main():
                             assert time.monotonic() < deadline, "idle connection was not admitted"
                             time.sleep(0.03)
                 if payload:
-                    download = http.client.HTTPConnection("127.0.0.1", a_port, timeout=10)
+                    download = http.client.HTTPConnection("127.0.0.1", file_port, timeout=10)
                     download.connect()
                     download.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
                     download.request("GET", "/drain-file")
@@ -131,17 +171,26 @@ def main():
                     assert in_flight.status == 200
                     head = in_flight.read(1)
                     assert head == payload[:1]
-                status, _, body = request(a_port, "/__auto/shutdown", method="POST",
-                                          headers={"Expect": "100-continue", "Content-Length": "1000000"})
-                assert status == 202 and body == {"draining": True}, "shutdown must precede body consumption"
+                    shutdown(file_port)
+                shutdown(a_port)
                 child.stdin.write("stop-first\n")
                 child.stdin.flush()
                 if payload:
                     time.sleep(0.15)
-                    try:
-                        assert request(a_port, "/__auto/health/ready")[0] != 200
-                    except (OSError, http.client.HTTPException):
-                        pass
+                    # The original single readiness check now spans two
+                    # owners. Probe both at the same point in the drain.
+                    def not_ready(port):
+                        try:
+                            assert request(port, "/__auto/health/ready")[0] != 200
+                        except ConnectionRefusedError:
+                            return
+                        except (OSError, http.client.HTTPException):
+                            if port == file_port:
+                                raise
+                        assert port != file_port, "generated listener still accepted during drain"
+
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        list(pool.map(not_ready, (a_port, file_port)))
                     assert head + in_flight.read() == payload, "in-flight file was truncated during drain"
                     download.close()
                     download = None
@@ -159,13 +208,13 @@ def main():
                 assert request(b_port, "/__auto/health/ready")[0::2] == (200, b_identity), "A shutdown affected B ready/identity"
                 print(json.dumps({"scope": "configured-service-isolation", "distinct_identity": True,
                                   "bound_config_stable": True, "counter_isolation": True, "cors_isolation": True,
-                                  "headers_only_shutdown": True, "second_remains_ready": True}))
+                                  "headers_only_shutdown": True, "drained_bytes": len(payload), "second_remains_ready": True}))
             finally:
                 if child.poll() is None:
                     child.stdin.write("shutdown\n")
                     child.stdin.flush()
                     try:
-                        assert child.wait(timeout=20) == 0, "owner drain failed"
+                        child.wait(timeout=20)
                     except subprocess.TimeoutExpired:
                         child.kill()
                         child.wait(timeout=5)
@@ -179,6 +228,7 @@ def main():
                     conn.close()
                 if download is not None:
                     download.close()
+            assert child.returncode == 0, "owner drain failed"
             assert diagnostics.count("isolation runtime=external") == 2
             for port in (a_port, b_port):
                 deadline = time.monotonic() + 3

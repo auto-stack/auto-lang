@@ -30,6 +30,24 @@ foreach ($mode in 'installed','direct-installed','direct-missing','unsupported',
 }
 ```
 
+The metadata checks park the first compiled owner before activation, then
+exercise distinct routes, parameter types and responses. The ordinary first
+program remains independent. The AV owner uses a host task for parking. The
+old VM's async-return convention is checked separately by the combined HTTP
+suite. The typed file endpoint runs in the generated Rust service while both
+AV services are live. Configure the same target directory for both builds.
+
+```powershell
+cargo build --locked --offline --manifest-path ../lang-web-e2e/Cargo.toml --bin file-drain
+python -B metadata_gap_probe.py --exe "$bin/isolation.exe"
+python -B metadata_gap_probe.py --exe "$bin/isolation.exe" --ordinary-first
+python -B service_state_probe.py --exe "$bin/isolation.exe"
+python -B service_state_probe.py --exe "$bin/isolation.exe" --idle-on-shutdown
+python -B service_state_probe.py --exe "$bin/isolation.exe" --file-during-drain --file-server "$bin/file-drain.exe"
+# Negative control must reject the shared instance identity.
+python -B service_state_probe.py --exe "$bin/isolation.exe" --shared-observation-negative
+```
+
 The service checks use real listeners, independent AV engines, a nonzero
 handler exit and cancellation during shutdown. The historical VM-only commands
 below describe their original environment.
