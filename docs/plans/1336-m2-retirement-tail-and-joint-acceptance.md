@@ -302,6 +302,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 旧清单扣除已登记媒体迁移后剩余缺失 1133 个 ID，其中原忽略 14。逐个对照 git diff -U0 的删除函数和所属模块，细表含 101 个原文件 blob，old-ui-ids.json SHA256 1a938b7429deb6b25f6306c8833d4633c7a7a56c00e704a4496bfa3ea160475b。AutoUI 24894344 删除 1114，9d2c6e9e 删除 17，f1df03b0 删除 2。未以删除数量充当通过数，保留旧清单和 3117 原始门槛，待核定退役与替代。
 - 501 T3 旧动态启动测试随 1316 删除。恢复真实 ACE 入口，用 1324 的 v12-settings-source/auto-os/apps/auto-os-config 与 v12 原工具，实窗由侧栏 SelectOverview 及 Tick 激活概览。os501-02 真实 daemon、DLL 桥、主机名非空且相符、9 模块逐项相等、ai-daemon 的 PUT 和磁盘/GET 一致、停服回收均过，1/1 13.31s。原记录的本地无材料条件保留，四仓须显式供料并绑定真实输入。
 
+#### T-01 · UI 集成与服务退出复查 · 2026-12-12
+
+- AutoUI ec5a70ad、语言 295e740d04。四仓配置保留 900s×2、HTTP 与 RQ 限制，不加载不可解析的语言专属包表达式。scripts/test_four_repository_fixed.py 15/15，含绑定输入变化与缺件拒绝。UI 集成首次隔离 profile 使 sccache 无配置目录，子进程取消缓存包装后以 1336 自建 auto-ui-tool 和冻结设置端材料复跑，ui-ti 13.689s，28/28 通过，含 501 T3 13.688s。另 15 个原 ignore 来自 legacy_build_semantics 2、lifecycle 4、tool_process 9。非四仓最终收据。
+- AutoWeb cbef764、AutoLang f2096d4b72。web-port-probe 编译间隔两组通过，普通程序 42，另一组同名函数不同参数与路由，先激活第二个再激活第一个。AV 由 owner task 停驻，旧 VM 语言层 delay_async 未直接复用。service_state_probe.py 的正常、空闲连接与下载中关闭通过，共享 observation 负控退出 1，明确 two services share one instance identity。
+- typed file 由 lang-web-e2e 的 file-drain 二进制编入正式服务模板，和两个 AV owner 同时运行。初次只读 262144/16777216 字节。计时发现串行探测两服务用时 4.858s，生成端在 drain 等待时仍占用监听口。改为先释放监听口并标记 Draining，再排空，串行诊断读 14811136 字节。对两服务在同一时刻并发核不就绪，保留 5s 排空、读取 1 字节再 shutdown、接收缓冲 65536、逐字节比较与第二实例仍 ready。两次完整读 16777216 字节，末次还强制生成端拒绝新连接。原 plan736_http_service_tests 64 KiB 样本另测 1/1 2.21s。Web 生成器有变更，四仓实测仍须重跑。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
