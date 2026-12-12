@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 3
+current_step: 4
 total_steps: 10
 ---
 
@@ -107,7 +107,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 - [✅] T-01（work）核[盘点](../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
 - [✅] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
 - [✅] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
-- [ ] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
+- [✅] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
 - [ ] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
 - [ ] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
 - [ ] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
@@ -248,6 +248,11 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 |av.parity.1090.cap-zero|av run/lang.error，a2py run/a2x.program-exit，a2r run/a2x.program-exit，ac-direct run/lang.error|执行期命名失败与非零退出按各后端观察，不能跨格替代|
 |av.parity.1090.unhandled-future|av run/lang.error，a2r run/a2x.program-exit|执行期命名失败与非零退出按各后端观察，不能跨格替代|
 |av.parity.1090.late-reply|av run/lang.error，a2py run/a2x.program-exit，a2r run/a2x.program-exit|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+
+### 2026-12-13 · T-04 V-03/04 正式复验
+
+- UI 0a7db725、cfa69ef3，语言 cd9cadaf54。沿用 1324 已归档的 ~T、typed None、URL、请求体与解码断言。新增真实 PATCH /api/notes/:id/pin。实测原合并后端向 json.stringify 传 variant 返回 500，直接在受限 handler 内写 is 与临时函数接收可选值均触语法拒绝，未纳入交付。当前仅对契约中的可选记录，在已检查非空分支按具名字段序列化，空值发送 JSON null。实际编译生成的客户端、挂载、从同一消息分别等待两次独立请求各一次并取提交结果，空值累计 1、记录再加 8 等于 9。未扩大到其他返回类型。
+- bridge4 141/141、过滤 1411、6.10 秒，命令 62.598 秒。mpv2 143/143、过滤 1418、4.79 秒，命令 62.699 秒，含视频两项析构，旧 5 处 E0509 在 b8888373 采用 default 后赋 id，未改 Drop。session2 六个集成目标 15+14+15+4+3+10 共 61 绿，命令 48.275 秒，lib 无例不算通过。命令与 V-03/04 一致。015/018/022 独立执行，018 以正式项目入口装入路由页和后端，保留 store.Init 源与引擎断言，实窗书架内容见 UI-180 demo/018。025 双字段及旧形合成独立核验，VM adapter 在挂载前具名拒绝、合法挂载后 42。T-04 核销。
 
 ## 10. 待澄清事项
 
