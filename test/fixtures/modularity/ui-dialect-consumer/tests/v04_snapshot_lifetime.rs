@@ -9,14 +9,14 @@
 //! - 作用域退出无残留：方言调用退出后持有凭据再兑换必拒。
 //! 不承诺无限资源/任意深度（表按需增长，调用水位截断回收）。
 
+use auto_ui_dialect::{DomainDialect, DomainParseContext, DomainStmt, ParseCheckpoint};
 use std::sync::{Arc, Mutex};
 
-use auto_ast::ast::{Expr, Stmt};
 use auto_diagnostics::error::AutoResult;
-use auto_lang_core::parser::Parser;
-use auto_lang_core::session::CompilerSession;
-use auto_parser_api::session::Scenario;
-use auto_parser_api::{ExternalDialect, ParseCheckpoint, ParseContext};
+use auto_host_runtime::session::CompilerSession;
+use auto_host_runtime::session::Scenario;
+use auto_ui_dialect::ir::{Expr, Stmt};
+use auto_ui_dialect::UiParser as Parser;
 
 /// 事件标签：方言内部操作的结果记录（测试断言读这里）。
 #[derive(Debug, Clone, PartialEq)]
@@ -57,7 +57,8 @@ impl SnapshotDialect {
     }
 }
 
-impl ExternalDialect for SnapshotDialect {
+impl DomainDialect for SnapshotDialect {
+    type Output = std::convert::Infallible;
     fn matches(&self, session: &CompilerSession) -> bool {
         session.scenario == Scenario::UI
     }
@@ -68,9 +69,9 @@ impl ExternalDialect for SnapshotDialect {
 
     fn try_parse_stmt(
         &self,
-        ctx: &mut dyn ParseContext,
+        ctx: &mut dyn DomainParseContext,
         keyword: &str,
-    ) -> AutoResult<Option<Stmt>> {
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         match keyword {
             "snapnest" => {
                 let cp_outer = ctx.checkpoint();
@@ -84,7 +85,7 @@ impl ExternalDialect for SnapshotDialect {
                 self.record(Event::NestedOuterBack(outer_back));
                 ctx.expect_keyword("snapnest")?;
                 let expr = ctx.parse_expr()?;
-                Ok(Some(Stmt::Expr(expr)))
+                Ok(Some(DomainStmt::Core(Stmt::Expr(expr))))
             }
             "snapkeep" => {
                 // 先取出再分支：if let 头上的 MutexGuard 临时量在 else 分支
@@ -107,7 +108,7 @@ impl ExternalDialect for SnapshotDialect {
                     *self.held.lock().unwrap() = Some(cp);
                     ctx.expect_keyword("snapkeep")?;
                 }
-                Ok(Some(Stmt::Expr(Expr::Int(0))))
+                Ok(Some(DomainStmt::Core(Stmt::Expr(Expr::Int(0)))))
             }
             _ => Ok(None),
         }
@@ -121,10 +122,7 @@ fn v04_nested_same_context_snapshots_restore_in_order() {
     let d = SnapshotDialect::new();
     let ast = Parser::from("snapnest 7")
         .with_session(CompilerSession::ui())
-        .with_external_dialect(
-            Box::new(SnapshotHandle { inner: d.clone() }),
-            auto_parser_api::DialectPriority::Override,
-        )
+        .with_core_dialect(Box::new(SnapshotHandle { inner: d.clone() }))
         .parse()
         .expect("嵌套快照恢复后必须完整解析");
     assert!(matches!(&ast.stmts[0], Stmt::Expr(Expr::Int(7))));
@@ -142,10 +140,7 @@ fn v04_expired_credential_across_calls_is_rejected_then_table_still_fresh() {
     let d = SnapshotDialect::new();
     let ast = Parser::from("snapkeep\nsnapkeep")
         .with_session(CompilerSession::ui())
-        .with_external_dialect(
-            Box::new(SnapshotHandle { inner: d.clone() }),
-            auto_parser_api::DialectPriority::Override,
-        )
+        .with_core_dialect(Box::new(SnapshotHandle { inner: d.clone() }))
         .parse()
         .expect("负控语句仍须产出方言声明的良性 stmt");
     assert_eq!(ast.stmts.len(), 2);
@@ -166,10 +161,7 @@ fn v04_cross_parser_credential_is_rejected() {
 ",
     )
     .with_session(CompilerSession::ui())
-    .with_external_dialect(
-        Box::new(SnapshotHandle { inner: d.clone() }),
-        auto_parser_api::DialectPriority::Override,
-    )
+    .with_core_dialect(Box::new(SnapshotHandle { inner: d.clone() }))
     .parse()
     .expect("首实例持有凭据并产出良性 stmt");
     assert_eq!(first.stmts.len(), 1);
@@ -180,10 +172,7 @@ fn v04_cross_parser_credential_is_rejected() {
 ",
     )
     .with_session(CompilerSession::ui())
-    .with_external_dialect(
-        Box::new(SnapshotHandle { inner: d.clone() }),
-        auto_parser_api::DialectPriority::Override,
-    )
+    .with_core_dialect(Box::new(SnapshotHandle { inner: d.clone() }))
     .parse()
     .expect("第二实例解析照常完成（拒绝不破坏解析）");
     assert_eq!(second.stmts.len(), 1);
@@ -199,7 +188,8 @@ struct SnapshotHandle {
     inner: Arc<SnapshotDialect>,
 }
 
-impl ExternalDialect for SnapshotHandle {
+impl DomainDialect for SnapshotHandle {
+    type Output = std::convert::Infallible;
     fn matches(&self, session: &CompilerSession) -> bool {
         self.inner.matches(session)
     }
@@ -208,9 +198,9 @@ impl ExternalDialect for SnapshotHandle {
     }
     fn try_parse_stmt(
         &self,
-        ctx: &mut dyn ParseContext,
+        ctx: &mut dyn DomainParseContext,
         keyword: &str,
-    ) -> AutoResult<Option<Stmt>> {
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         self.inner.try_parse_stmt(ctx, keyword)
     }
 }

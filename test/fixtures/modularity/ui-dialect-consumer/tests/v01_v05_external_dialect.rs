@@ -3,10 +3,10 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use auto_ast::ast::{Expr, Stmt, Type};
 use auto_diagnostics::error::{AutoError, AutoResult, SyntaxError};
-use auto_lang_core::parser::Parser;
-use auto_lang_core::session::CompilerSession;
+use auto_host_runtime::session::CompilerSession;
+use auto_ui_dialect::ir::{Expr, Stmt, Type};
+use auto_ui_dialect::UiParser as Parser;
 use auto_ui_dialect::{UiCode, UiDialect, UiStmt};
 use dialect_api_consumer::{ExternalUiDialect, Probe};
 

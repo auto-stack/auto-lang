@@ -1156,6 +1156,7 @@ dependencies = [
  "inventory",
  "kamadak-exif",
  "lazy_static",
+ "libc",
  "log",
  "miette",
  "notify",

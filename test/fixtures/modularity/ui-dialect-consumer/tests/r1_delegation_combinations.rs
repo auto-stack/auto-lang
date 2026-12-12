@@ -7,17 +7,16 @@
 //! UI model 使用显式领域组合；ContextProbe 保持非 UI 旧 trait 对照，
 //! TokenNone/TokenRetry 使用 DomainDialect 委托与错误恢复控制。
 
+use auto_ui_dialect::{DomainDialect, DomainParseContext, DomainStmt};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use auto_ast::ast::{Expr, Stmt};
-use auto_lang::dialect::{Dialect, DialectPriority};
 use auto_diagnostics::error::AutoResult;
-use auto_lang_core::parser::Parser;
-use auto_lang::parser_bridge::ParserBridge;
-use auto_lang_core::session::CompilerSession;
-use auto_lang::token::TokenKind;
-use auto_parser_api::{DomainDialect, DomainParseContext, DomainStmt};
+use auto_host_runtime::session::CompilerSession;
+use auto_ui_dialect::frontend::parser_bridge::ParserBridge;
+use auto_ui_dialect::ir::{Expr, Stmt};
+use auto_ui_dialect::token::TokenKind;
+use auto_ui_dialect::UiParser as Parser;
 use auto_ui_dialect::{UiCode, UiDialect, UiStmt};
 use dialect_api_consumer::{ExternalUiDialect, Probe};
 
@@ -53,20 +52,25 @@ struct ContextProbeDialect {
     seen: Arc<Mutex<Vec<bool>>>,
 }
 
-impl Dialect for ContextProbeDialect {
+impl DomainDialect for ContextProbeDialect {
+    type Output = std::convert::Infallible;
     fn matches(&self, _s: &CompilerSession) -> bool {
         true
     }
     fn keywords(&self) -> &'static [&'static str] {
         &["probe", "tail"]
     }
-    fn try_parse_stmt(&self, b: &mut ParserBridge<'_, '_>, kw: &str) -> AutoResult<Option<Stmt>> {
+    fn try_parse_stmt(
+        &self,
+        b: &mut dyn DomainParseContext,
+        kw: &str,
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         self.seen.lock().unwrap().push(b.in_fn_body());
         b.advance();
         if kw == "probe" {
-            Ok(Some(Stmt::Expr(b.parse_expr()?)))
+            Ok(Some(DomainStmt::Core(Stmt::Expr(b.parse_expr()?))))
         } else {
-            Ok(Some(Stmt::Expr(Expr::Int(77))))
+            Ok(Some(DomainStmt::Core(Stmt::Expr(Expr::Int(77)))))
         }
     }
 }
@@ -87,10 +91,8 @@ impl Dialect for ContextProbeDialect {
 #[test]
 fn r1_delegated_error_restores_context_at_recovery_point() {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let mut p = Parser::from("probe () => { fn broken() {\ntail").with_dialect(
-        Box::new(ContextProbeDialect { seen: seen.clone() }),
-        DialectPriority::Override,
-    );
+    let mut p = Parser::from("probe () => { fn broken() {\ntail")
+        .with_core_dialect(Box::new(ContextProbeDialect { seen: seen.clone() }));
     let recovery = ParserBridge::new(&mut p).checkpoint();
     let result = p.parse_stmt();
     assert!(result.is_err(), "缺 RBrace 的 fn 体必须报错");
@@ -128,10 +130,8 @@ fn r1_delegated_error_restores_context_at_recovery_point() {
 #[test]
 fn r1_successful_delegation_context_control() {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let mut p = Parser::from("probe () => { fn valid() { } }\ntail").with_dialect(
-        Box::new(ContextProbeDialect { seen: seen.clone() }),
-        DialectPriority::Override,
-    );
+    let mut p = Parser::from("probe () => { fn valid() { } }\ntail")
+        .with_core_dialect(Box::new(ContextProbeDialect { seen: seen.clone() }));
     assert!(p.parse_stmt().is_ok());
     {
         let mut b = ParserBridge::new(&mut p);
