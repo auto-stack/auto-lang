@@ -442,7 +442,7 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 | A07 038-minesweeper | d73328bc | r5 / 1 | 8·434 · 9 · 揭格、旗标、胜负 | r1 · 会话 |
 | A08 028-launcher | 92ff75c3→7d20c1e | r5 / 1 | 8/增·544–546 · 4 · 搜索派发、重复选择及重开 | proj2 · 会话 |
 | A09 039-syslog | 4b9448dd→b3b489d | r5 / 1 | 8/增·544–546 · 4 · 筛选、暂停、恢复真实日志 | proj2 · 会话 |
-| A10 jade-edit | ec88a9b3 | r5 / 2 | 12·461 · 4 · 工作区编辑保存、只读拒绝 | 缺 · 隔离文档保存 |
+| A10 jade-edit | ec88a9b3 | r5 / 2 | 12·461 · 4 · 工作区编辑保存、只读拒绝 | gap2 · 会话，落盘 |
 | A11 011-calculator | 68588862 | r5 / 1 | 8·434 · 15 · 四则运算及错误处理 | proj2-click,proj2-send · Rust |
 | A12 012-clock | bb8684d0 | r5 / 1 | 公8·438 · 实窗 · 倒计时、秒表计圈及停止 | proj2 · 会话 |
 | A13 013-todo | 6333ada0 | r5 / 3 | 公12·514 · 4 · 看板新增、R6 切换恢复 | proj1 · 会话 |
@@ -458,11 +458,21 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 | A23 031-paint | bea698c9→f1dc351 | r5 / 1 | 8/增·551 · 4 · 画笔、撤销、保存重开 | proj4 · 会话 |
 | A24 025-sys-monitor | 8472ea24 | r5 / 1 | 8/12·552 · 4 · 计时采样与暂停恢复 | r3,r4 · 会话 |
 | A25 026-database | 45e33c04 | r5 / 3 | 8/12·531 · 4 · 只读 SQL、表结构与拒写 | 缺 · 打开只读样本并查询 |
-| A26 027-file-manager | 47d26b49 | r5 / 1 | 12·450 · 4 · 目录导航和文件操作 | 缺 · 核公开分派、深层目录和面包屑 |
+| A26 027-file-manager | 47d26b49 | r5 / 1 | 12·450 · 4 · 目录导航和文件操作 | gap2 · 会话，导航和展开 |
 | A27 024-charts | 008d8d5f | r5 / 1 | 公增·483/553 · 4 · CSV 导入、错误恢复及导出 | proj2 · Rust |
 | A28 os-config | 1afc7198 | r8 / 2 | 12·459–460 · 4 · 设置、服务及持久化 | 缺 · 隔离设置和服务读回 |
 | A29 auto-scape | c53af8dc | r5 / — | 独立·468–469 · 4 · 原生页面与下载交接 | 独立入口 |
 | A30 auto-get | d601ef96 | r6 / 1 | 12·466–467 · 4 · 下载服务、交接及错误诊断 | 缺 · 隔离下载中心请求 |
+
+### T-01 和 T-04 增量对账 · 2026-12-13 第二批
+
+四仓前段分别落在本地 AutoWeb 9d26397、AutoMan 61a5239、AutoUI 7b307539 和 AutoLang d89ca1ba64，另有 AutoUI 02722d41 的投影修复。复审批次见 docs/reviews/1336-delivery-owners.md 和 1336-windows-front.md。原 ace-av 2492 启用，1 忽略。第一轮 1126 绿，补集首轮 949 绿，SQLite 3 个因缺少 DLL 失败。离线构建同源 ace-sqlite-provider 后，补集第二轮含 SQLite 3 个均绿，共新增 137。三次均触及 1800 秒父截止，累计 2212/2492，未完成的 280 个仍需核对。四仓的工具绑定修复须等冻结归档使用完后再提交。
+
+公开 RS 基础业务累计 16/28。下列两项使用 v12 原 auto.exe 和 UI 增量 3fdf4683，rs-gap2.py 逐项核编译进程、模块哈希、实窗、分派和退出。两项 guest_dispatches 均为 0，状态由受检会话持有。未重复注册、画廊、安装、恢复或已过的独立业务。
+
+- A10 第一轮 Edit 早于 OpenFile，测试数据含转义换行。沿用原始字节和 500 ms 节拍，OpenFile → Edit → ActSave，保留标题，落盘新正文且旧正文不再存在。239.817 秒，退出 0，零残留。public-rs/jade-edit/gap2/receipt.json SHA-256 157d3c1b72808dddd6008874f5f956dddbde74e9de37d88d748b6dd936350fe0。
+- A26 第一轮在第三次 Tick 后发 NavTo，第四次 Tick 初始化时回到根。恢复原 100 ms 节拍，在初始化后导航到 alpha_dir/sub1/sub2/leaf，核绝对路径与 CrumbsExpand、crumb_gap=false。134.970 秒，退出 0，零残留。public-rs/auto-explorer/gap2/receipt.json SHA-256 717477839358e1a8390c676992698c757772ae3189eed8c146c0e169b1fcd0f9。
+- A04 首次后端 HTTP 500 / ExecutionWall，仍缺终端实交互。另缺 A02、03、17～22、25、28、30。
 
 ## 10. 待澄清事项
 
