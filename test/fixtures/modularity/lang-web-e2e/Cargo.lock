@@ -2248,11 +2248,13 @@ dependencies = [
  "auto-web",
  "axum",
  "blake3",
+ "futures",
  "hyper-util",
  "serde_json",
  "socket2 0.5.10",
  "tempfile",
  "tokio",
+ "tower-http",
  "web-runtime-boundary-probe",
 ]
 

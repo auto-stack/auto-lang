@@ -21,6 +21,24 @@ fn main() {
             .unwrap()
             .0
     };
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("file_response.rs"),
+        format!(
+            "{}\nasync fn reject_file_method() -> axum::response::Response {{{}}}",
+            template("FILE_RESPONSE_GLUE"),
+            template("FILE_METHOD_REJECTION")
+        ),
+    )
+    .unwrap();
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("upload.rs"),
+        format!(
+            "{}\n{}",
+            template("UPLOAD_GLUE"),
+            template("FILE_RESPONSE_GLUE")
+        ),
+    )
+    .unwrap();
     let run = format!(
         r#"
 {}

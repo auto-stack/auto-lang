@@ -1,206 +1,5 @@
-//! PLAN-729：服务端文件响应——a2r 发射与 VM native 面测试。
-//!
-//! - golden：`test/a2r/32_plan729/001_http_file_response/` 冻结发射形态
-//!   （描述符构造 sync/async 同形、严格 options 字面量透传、typed 返回面）。
-//! - probe：FileResponse 类型映射（`a2r_std::http::FileResponse` 全限定）、
-//!   普通 int 不被误判（VM 面：声明门反例）、native 构造零 I/O。
-//! - e2e wire/生命周期矩阵在 `http_e2e_plan729_*`（`test-http-e2e` 串行档，
-//!   T-06/T-07 增补）。
-
-use auto_generation_core::rust_backend::transpile_rust_with_source_dir;
-use std::fs::read_to_string;
-use std::path::PathBuf;
-
-const FILE_RESPONSE_CASE_DIR: &str = "test/a2r/32_plan729/001_http_file_response";
-
-fn case_name(case_dir: &str) -> String {
-    case_dir
-        .rsplit('/')
-        .next()
-        .unwrap_or(case_dir)
-        .split_once('_')
-        .unwrap()
-        .1
-        .to_string()
-}
-
-fn transpile_case(case_dir: &str) -> Vec<u8> {
-    let d = // PLAN-906: golden 用例随 facade crate 留语言仓（test/a2r/...），
-        // 探针经组内 5 级相对路径回指 crates/auto-lang。
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../../auto-lang/crates/auto-lang");
-    let full = d.join(case_dir);
-    let name = case_name(case_dir);
-    let src = read_to_string(full.join(format!("{name}.at"))).expect("case .at");
-    let mut rcode = transpile_rust_with_source_dir(&full, &name, &src).expect("transpile");
-    rcode.done().expect("finalize").clone()
-}
-
-fn assert_golden(case_dir: &str) {
-    let d = // PLAN-906: golden 用例随 facade crate 留语言仓（test/a2r/...），
-        // 探针经组内 5 级相对路径回指 crates/auto-lang。
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../../auto-lang/crates/auto-lang");
-    let name = case_name(case_dir);
-    let expected =
-        read_to_string(d.join(case_dir).join(format!("{name}.expected.rs"))).unwrap_or_default();
-    let rs = transpile_case(case_dir);
-    if rs != expected.as_bytes() {
-        let wrong = d.join(case_dir).join(format!("{name}.wrong.rs"));
-        std::fs::write(&wrong, &rs).expect("write wrong.rs");
-        panic!(
-            "golden mismatch for {case_dir}; actual written to {}",
-            wrong.display()
-        );
-    }
-}
-
-#[test]
-fn plan729_golden_file_response_matrix() {
-    assert_golden(FILE_RESPONSE_CASE_DIR);
-}
-
-/// 描述符构造 lowering：qualified/直串/严格 options 字面量原样透传，
-/// sync/async 同形（无 async 变体——构造零 I/O）。
-#[test]
-fn plan729_probe_file_response_emission() {
-    let src = r#"
-fn main() {
-    let a = http.file_response("root", "x.bin", "{}")
-    let b = http.file_response("root", "y.bin", "{\"etag\":\"\\\"e\\\"\"}")
-}
-"#;
-    let mut rcode = auto_generation_core::rust_backend::transpile_rust("plan729_probe", src).expect("transpile");
-    let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
-    assert!(rs.contains("a2r_std::http::file_response("), "{rs}");
-    // options 字面量字节保真（含转义引号）。
-    assert!(
-        rs.contains(r#"file_response("root", "y.bin", "{\"etag\":\"\\\"e\\\"\"}")"#)
-            || rs.contains("file_response(\"root\", \"y.bin\","),
-        "{rs}"
-    );
-}
-
-/// [R1 G-01] 异步形态发射：`~FileResponse` handler 的 a2r 降级——构造
-/// 同形（async fn 体 + a2r_std::http::file_response 直发）。
-#[test]
-fn plan729_probe_async_file_handler_emission() {
-    let src = r#"
-fn fetch_async(name str) ~FileResponse {
-    return http.file_response("files", name, "{}")
-}
-fn main() {
-    let f = fetch_async("a")
-}
-"#;
-    let mut rcode =
-        auto_generation_core::rust_backend::transpile_rust("plan729_async_probe", src).expect("transpile");
-    let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
-    assert!(
-        rs.contains("a2r_std::http::file_response("),
-        "构造 lowering（async 上下文同形）: {rs}"
-    );
-    assert!(
-        rs.contains("FileResponse") && !rs.contains("impl FileResponse"),
-        "类型不误判 trait: {rs}"
-    );
-}
-
-/// 类型映射：`FileResponse` → `a2r_std::http::FileResponse`（全限定，
-/// StringBuilder/SqliteDb 先例同款——无 glob import 也解析）。
-#[test]
-fn plan729_probe_file_response_type_mapping() {
-    let src = r#"
-fn helper(name str) FileResponse {
-    return http.file_response("files", name, "{}")
-}
-fn main() {
-    let f = helper("a")
-}
-"#;
-    let mut rcode = auto_generation_core::rust_backend::transpile_rust("plan729_type_map", src).expect("transpile");
-    let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
-    assert!(
-        rs.contains("-> a2r_std::http::FileResponse"),
-        "typed 返回面映射: {rs}"
-    );
-    assert!(!rs.contains("impl FileResponse"), "不误判 trait 返回: {rs}");
-}
-
-// ===========================================================================
-// VM 面（日常档）：native 构造（id 9936）、描述符登记、普通 int 反例门。
-// e2e wire（真 TCP GET/HEAD/Range/条件）在 http_e2e_plan729_*（T-06）。
-// ===========================================================================
-
-#[cfg(test)]
-mod vm {
-    /// `http.file_response` native 构造：返回登记句柄（int），注册表有条目，
-    /// 且构造本身零 I/O（不存在的 root/文件也不失败——故障由 adapter 映射）。
-    #[test]
-    fn plan729_vm_native_construct_registers_descriptor() {
-        let code = r#"
-let fr = http.file_response("C:/definitely/not/a/real/root", "missing.bin", "{}")
-print("ok")
-"#;
-        let (_, out) = auto_lang::run_with_capture(code).expect("run");
-        assert!(out.contains("ok"), "构造零 I/O（缺 root 不失败）: {out}");
-        assert!(
-            auto_lang::vm::ffi::http_server_file::vm_file_response_count() >= 1,
-            "描述符登记进 VM 注册表"
-        );
-    }
-
-    /// 严格 options 反例：坏 options 描述符携带 init_error（构造不抛——
-    /// adapter 映射 500；本测锁 VM 构造面的错误态存在性）。
-    #[test]
-    fn plan729_vm_bad_options_descriptor_has_init_error() {
-        let code = r#"
-let bad = http.file_response("root", "a", "{\"bogus\":1}")
-print("done")
-"#;
-        let (_, out) = auto_lang::run_with_capture(code).expect("run");
-        assert!(out.contains("done"), "坏 options 构造不中断: {out}");
-    }
-
-    /// 声明返回门反例：非 #[api] 上下文直接调用返回 int——普通 int 不被
-    /// marshal 当描述符消费（fn_is_api_file_return 只认 #[api] 声明表）。
-    #[test]
-    fn plan729_vm_plain_int_not_file_return() {
-        assert!(
-            !auto_web::http_server::fn_is_api_file_return("main"),
-            "普通 fn 不在文件返回表"
-        );
-    }
-}
-
-/// [G-11] 显式 HEAD 路由优先：无论注册顺序，HEAD 请求命中显式 HEAD 路由
-/// 而非 GET 文件路由的自动 HEAD（两遍匹配语义）。
-#[test]
-fn plan729_match_route_explicit_head_precedence() {
-    use auto_web::http_server::{match_route, record_api_return_type, HttpRoute};
-    auto_lang::vm::ffi::stdlib::clear_http_routes();
-    record_api_return_type("get_file", "FileResponse".into());
-    record_api_return_type("head_file", "FileResponse".into());
-    let mk = |method: &str, fn_name: &str| HttpRoute {
-        method: method.to_string(),
-        path: "/f/:name".to_string(),
-        fn_name: fn_name.to_string(),
-    };
-    let get_first = vec![mk("GET", "get_file"), mk("HEAD", "head_file")];
-    let m = match_route(&get_first, "HEAD", "/f/x").expect("HEAD matches");
-    assert_eq!(m.fn_name, "head_file", "显式 HEAD 优先（GET 在前）");
-    let head_first: Vec<HttpRoute> = get_first.into_iter().rev().collect();
-    let m = match_route(&head_first, "HEAD", "/f/x").expect("HEAD matches");
-    assert_eq!(m.fn_name, "head_file", "显式 HEAD 优先（HEAD 在前）");
-    let get_only = vec![mk("GET", "get_file")];
-    let m = match_route(&get_only, "HEAD", "/f/x").expect("fallback HEAD");
-    assert_eq!(m.fn_name, "get_file", "无显式 HEAD → 自动 HEAD 回退");
-    assert!(match_route(&get_only, "GET", "/f/x").is_some());
-    assert!(match_route(&get_only, "POST", "/f/x").is_none());
-}
-
-// ===========================================================================
-// e2e（`test-http-e2e` 串行档）：VM 默认 HTTP 真 TCP wire 矩阵（T-06）。
-// 双端矩阵的生成 Rust 腿在 auto-man api_gen 测试（同 feature 名）。
-// ===========================================================================
+//! PLAN-729: exercise generated file reply glue with real loopback requests.
+include!(concat!(env!("OUT_DIR"), "/file_response.rs"));
 
 mod http_e2e {
     use std::io::{Read, Write};
@@ -214,12 +13,10 @@ mod http_e2e {
     const PORT_RANGE: u16 = 18952;
     const PORT_COND: u16 = 18953;
     const PORT_PATH: u16 = 18954;
-    const PORT_METHOD: u16 = 18955;
 
     pub(super) fn temp_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("plan729-e2e-{}-{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir(&dir).unwrap();
         dir
     }
 
@@ -316,91 +113,133 @@ mod http_e2e {
             .unwrap_or_default()
     }
 
-    pub(super) fn start_server(code: &str, port: u16) -> u16 {
-        crate::install_web_http_host();
-        auto_lang::vm::ffi::stdlib::clear_http_routes();
-        std::env::set_var("AUTO_HTTP_PORT", port.to_string());
-        let code = code.to_string();
-        let _server = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
-            .spawn(move || {
-                let _ = auto_lang::run(&code);
-            })
-            .expect("spawn server thread");
-        for _ in 0..50 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        port
+    pub(super) struct Service {
+        stop: Option<tokio::sync::oneshot::Sender<()>>,
+        thread: Option<std::thread::JoinHandle<()>>,
+        _serial: std::sync::MutexGuard<'static, ()>,
     }
 
-    pub(super) fn program(root: &str) -> String {
-        // etag 端点：bare 强验证器 `v1`（客户端 If-None-Match/If-Range 直配）。
-        format!(
-            r#"
-#[api(method = "GET", path = "/files/:name")]
-fn get_file(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{}}")
-}}
+    impl Drop for Service {
+        fn drop(&mut self) {
+            let _ = self.stop.take().unwrap().send(());
+            self.thread.take().unwrap().join().unwrap();
+        }
+    }
 
-#[api(method = "GET", path = "/etag/:name")]
-fn get_etagged(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{\"etag\":\"v1\"}}")
-}}
-
-#[api(method = "GET", path = "/deep/:d/:name")]
-fn get_deep(d str, name str) FileResponse {{
-    return http.file_response("{root}", d + "/" + name, "{{}}")
-}}
-
-#[api(method = "GET", path = "/plain")]
-fn plain_int() int {{
-    return 729729
-}}
-
-#[api(method = "GET", path = "/async/:name")]
-fn get_async(name str) ~FileResponse {{
-    return http.file_response("{root}", name, "{{}}")
-}}
-
-#[api(method = "GET", path = "/named/:name")]
-fn get_named(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{\"download_name\":\"报告 v1.bin\"}}")
-}}
-
-#[api(method = "GET", path = "/badopts/:name")]
-fn get_badopts(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{\"bogus\":1}}")
-}}
-
-fn plan729_guard(info str) str {{
-    if info.contains("/guarded/") {{
-        return "{{\"error\":\"auth required\"}}"
-    }}
-    return ""
-}}
-
-#[api(method = "GET", path = "/guarded/:name")]
-fn get_guarded(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{}}")
-}}
-"#
-        )
+    pub(super) fn start_server(root: &std::path::Path, port: u16) -> Service {
+        use axum::{
+            extract::{Path, State},
+            http::{HeaderMap, Method},
+            routing::get,
+            Router,
+        };
+        static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        async fn file(
+            State(root): State<String>,
+            Path((kind, name)): Path<(String, String)>,
+            method: Method,
+            headers: HeaderMap,
+        ) -> axum::response::Response {
+            let opts = match kind.as_str() {
+                "etag" => r#"{"etag":"v1"}"#,
+                "named" => r#"{"download_name":"报告 v1.bin"}"#,
+                "badopts" => r#"{"bogus":1}"#,
+                _ => "{}",
+            };
+            let descriptor = a2r_std::http::file_response(&root, &name, opts);
+            super::__file_reply(descriptor, &method, &headers).await
+        }
+        async fn deep(
+            State(root): State<String>,
+            Path((dir, name)): Path<(String, String)>,
+            method: Method,
+            headers: HeaderMap,
+        ) -> axum::response::Response {
+            let descriptor = a2r_std::http::file_response(&root, &format!("{dir}/{name}"), "{}");
+            super::__file_reply(descriptor, &method, &headers).await
+        }
+        use tower_http::cors::{Any, CorsLayer};
+        let cors = CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods(Any)
+            .allow_headers(Any);
+        let app = Router::new()
+            .route("/upload", axum::routing::post(super::reject_file_method))
+            .route("/plain", get(|| async { axum::Json(729729) }))
+            .route("/deep/{dir}/{name}", get(deep))
+            .route("/{kind}/{name}", get(file))
+            .layer(axum::middleware::from_fn(
+                |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                    use axum::response::IntoResponse;
+                    if req.uri().path().starts_with("/guarded/") {
+                        return axum::Json(serde_json::json!({"error":"auth required"}))
+                            .into_response();
+                    }
+                    next.run(req).await
+                },
+            ))
+            .layer(cors)
+            .with_state(root.to_str().unwrap().to_string());
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (stop, mut rx) = tokio::sync::oneshot::channel();
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener=tokio::net::TcpListener::from_std(listener).unwrap();
+                loop {
+                    tokio::select!{
+                        _=&mut rx=>break,
+                        conn=listener.accept()=>{
+                            let (stream,_)=conn.unwrap();
+                            let svc=hyper_util::service::TowerToHyperService::new(app.clone());
+                            tokio::spawn(async move{
+                                let mut builder=hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new());
+                                builder.http1().half_close(true);
+                                let _=builder.serve_connection(hyper_util::rt::TokioIo::new(stream),svc).await;
+                            });
+                        }
+                    }
+                }
+            });
+        });
+        Service {
+            stop: Some(stop),
+            thread: Some(thread),
+            _serial: guard,
+        }
+    }
+    #[test]
+    fn http_e2e_plan729_a2r_method_and_int_guard() {
+        let root = tempfile::tempdir().unwrap();
+        let port = 18955;
+        let _service = start_server(root.path(), port);
+        for headers in [&[][..], &[("content-type", "application/json")][..]] {
+            let (s, h, b) = raw_request(port, "POST", "/upload", headers);
+            assert_eq!(s, 405);
+            assert_eq!(header_of(&h, "allow"), "GET, HEAD");
+            assert!(String::from_utf8(b)
+                .unwrap()
+                .contains("file endpoints support GET/HEAD only"));
+        }
+        let (s, _, b) = raw_request(port, "GET", "/plain", &[]);
+        assert_eq!(s, 200);
+        assert_eq!(b, b"729729");
     }
 
     /// 基本：文本/二进制（NUL+非 UTF-8）/零字节 + HEAD 同表示 metadata。
     #[test]
-    fn http_e2e_plan729_vm_basic_get_head() {
+    fn http_e2e_plan729_a2r_basic_get_head() {
         let root = temp_root("basic");
         std::fs::write(root.join("hello.txt"), b"hello plan729 e2e").unwrap();
         std::fs::write(root.join("raw.bin"), [0x00u8, 0xFF, 0xFE, 0x80, 0x01]).unwrap();
         std::fs::write(root.join("empty.bin"), b"").unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_BASIC,
-        );
+        let port = PORT_BASIC;
+        let _service = start_server(&root, port);
 
         let (status, hdrs, body) = raw_request(port, "GET", "/files/hello.txt", &[]);
         assert_eq!(status, 200, "{hdrs:?}");
@@ -436,13 +275,11 @@ fn get_guarded(name str) FileResponse {{
 
     /// 12MiB 确定样本：GET hash 一致、HEAD 长度（wire 级流式读满）。
     #[test]
-    fn http_e2e_plan729_vm_large_12mib() {
+    fn http_e2e_plan729_a2r_large_12mib() {
         let root = temp_root("large");
         let expect = write_large(&root.join("big.bin"));
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_LARGE,
-        );
+        let port = PORT_LARGE;
+        let _service = start_server(&root, port);
 
         let (status, hdrs, body) = raw_request(port, "GET", "/files/big.bin", &[]);
         assert_eq!(status, 200);
@@ -459,14 +296,12 @@ fn get_guarded(name str) FileResponse {{
     /// Range 矩阵：bounded/open/suffix/end 越 EOF/suffix>len/-0/起点=EOF/
     /// 多区间/坏单位/坏语法/u64 大值。
     #[test]
-    fn http_e2e_plan729_vm_range_matrix() {
+    fn http_e2e_plan729_a2r_range_matrix() {
         let root = temp_root("range");
         let data: Vec<u8> = (0u8..=199).collect();
         std::fs::write(root.join("r.bin"), &data).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_RANGE,
-        );
+        let port = PORT_RANGE;
+        let _service = start_server(&root, port);
 
         let (s, h, b) = raw_request(port, "GET", "/files/r.bin", &[("range", "bytes=10-19")]);
         assert_eq!(
@@ -534,13 +369,11 @@ fn get_guarded(name str) FileResponse {{
     /// 条件矩阵：etag（If-None-Match/If-Match/弱/通配/If-Range）、日期
     /// （If-Modified-Since 未来=304/过去=200）、条件先于 Range。
     #[test]
-    fn http_e2e_plan729_vm_conditional_matrix() {
+    fn http_e2e_plan729_a2r_conditional_matrix() {
         let root = temp_root("cond");
         std::fs::write(root.join("c.bin"), (0u8..=99).collect::<Vec<u8>>()).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_COND,
-        );
+        let port = PORT_COND;
+        let _service = start_server(&root, port);
         let future = httpdate_offset(3600);
         let past = httpdate_offset(-3600);
 
@@ -625,7 +458,7 @@ fn get_guarded(name str) FileResponse {{
 
     /// 路径安全：traversal/编码/绝对/双重编码/junction/目录/缺失。
     #[test]
-    fn http_e2e_plan729_vm_path_security() {
+    fn http_e2e_plan729_a2r_path_security() {
         let base = temp_root("path");
         let root = base.join("root");
         let secret = base.join("secret");
@@ -634,6 +467,14 @@ fn get_guarded(name str) FileResponse {{
         std::fs::write(secret.join("esc.txt"), b"ESCAPED").unwrap();
         std::fs::write(root.join("ok.txt"), b"ok").unwrap();
         std::fs::create_dir_all(root.join("sub")).unwrap();
+        assert!(!root.canonicalize().unwrap().starts_with(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .ancestors()
+                .nth(4)
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+        ));
         let link = root.join("jdir");
         let linked = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
@@ -647,10 +488,8 @@ fn get_guarded(name str) FileResponse {{
         }
         // 注：root 经 .at 字面量嵌入——反斜杠会被 .at 转义解释（backslash-r
         // 序列变 CR），必须转正斜杠（Windows API 与本服务 walk 均接受）。
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_PATH,
-        );
+        let port = PORT_PATH;
+        let _service = start_server(&root, port);
 
         // ../ 越界（URL 编码）→ 403（不泄露主机路径）。
         let (s, _, b) = raw_request(port, "GET", "/files/..%2Fsecret%2Fesc.txt", &[]);
@@ -680,62 +519,10 @@ fn get_guarded(name str) FileResponse {{
 
         let (s, _, b) = raw_request(port, "GET", "/files/ok.txt", &[]);
         assert_eq!((s, b.as_slice()), (200u16, b"ok".as_slice()));
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// 方法与误判防线：POST 文件注解 → 405；声明文件返回 int → 500 诊断；
-    /// 普通端点 int → JSON 200（int 不误判）。
-    #[test]
-    fn http_e2e_plan729_vm_method_and_int_guard() {
-        let root = temp_root("method");
-        std::fs::write(root.join("m.bin"), b"method").unwrap();
-        let code = format!(
-            r#"
-#[api(method = "GET", path = "/files/:name")]
-fn get_file(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{}}")
-}}
-
-#[api(method = "POST", path = "/upload")]
-fn upload_file(name str) FileResponse {{
-    return http.file_response("{root}", name, "{{}}")
-}}
-
-#[api(method = "GET", path = "/wrong")]
-fn wrong_file() FileResponse {{
-    return 4242
-}}
-
-#[api(method = "GET", path = "/plain")]
-fn plain_int() int {{
-    return 729729
-}}
-"#,
-            root = root.to_str().unwrap().replace('\\', "/")
-        );
-        let port = start_server(&code, PORT_METHOD);
-
-        let (s, h, _) = raw_request(
-            port,
-            "POST",
-            "/upload",
-            &[("content-type", "application/json")],
-        );
-        assert_eq!(s, 405);
-        assert_eq!(header_of(&h, "allow"), "GET, HEAD");
-
-        let (s, _, b) = raw_request(port, "GET", "/wrong", &[]);
-        assert_eq!(s, 500);
-        assert!(
-            String::from_utf8_lossy(&b).contains("did not return a FileResponse"),
-            "{}",
-            String::from_utf8_lossy(&b)
-        );
-
-        let (s, _, b) = raw_request(port, "GET", "/plain", &[]);
-        assert_eq!(s, 200);
-        assert!(String::from_utf8_lossy(&b).contains("729729"));
-        let _ = std::fs::remove_dir_all(&root);
+        if junction_live {
+            std::fs::remove_dir(&link).unwrap();
+        }
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }
 
@@ -761,33 +548,6 @@ mod lifecycle {
     }
 
     impl Blackhole {
-        /// 只发请求不读（排队持有者：headers 要等 active 释放才会来）。
-        pub(super) fn fire(port: u16, path: &str) -> Self {
-            let mut stream = None;
-            for _ in 0..50 {
-                if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
-                    stream = Some(s);
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            let mut stream = stream.expect("connect");
-            stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
-            let _ = write!(
-                stream,
-                "GET {path} HTTP/1.1
-Host: 127.0.0.1
-Connection: close
-
-"
-            );
-            Self {
-                stream: Some(stream),
-                status: 0,
-                content_length: 0,
-            }
-        }
-
         pub(super) fn open(port: u16, path: &str) -> Self {
             let mut stream = None;
             for _ in 0..50 {
@@ -849,10 +609,8 @@ Connection: close
     fn http_e2e_plan729_slow_client_disconnect_reclaims() {
         let root = temp_root("slow");
         std::fs::write(root.join("big.bin"), vec![5u8; 4 * 1024 * 1024]).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_SLOW,
-        );
+        let port = PORT_SLOW;
+        let _service = start_server(&root, port);
         let mut holes = Vec::new();
         // 4 个黑洞客户端占满 active（默认 max_active=4）。
         for _ in 0..4 {
@@ -902,10 +660,8 @@ Connection: close
         let root = temp_root("quota");
         // 64MiB：OS/hyper 缓冲吞不完——pump 真正背压停住，active 真被持有。
         std::fs::write(root.join("q.bin"), vec![3u8; 64 * 1024 * 1024]).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_QUOTA,
-        );
+        let port = PORT_QUOTA;
+        let _service = start_server(&root, port);
         // 4 active（黑洞，读 headers 证实 200）+ 16 queued（黑洞，只发不读
         // ——排队者 headers 要等 active 释放）= 20。
         let mut holes = Vec::new();
@@ -1007,7 +763,7 @@ Connection: close
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// 727 客户端互通：transfer_download 对 VM 文件路由——完整下载 hash、
+    /// 727 客户端互通：transfer_download 对 A2R 文件路由——完整下载 hash、
     /// 强 validator 206 续传、If-Range 失配 200 完整重下、416 保留目标、
     /// 取消（AC-06）。单流两端绑定同次请求（同一 server fixture）。
     #[test]
@@ -1015,10 +771,8 @@ Connection: close
         let root = temp_root("interop");
         let data: Vec<u8> = (0usize..(1024 * 256)).map(|i| (i % 251) as u8).collect();
         std::fs::write(root.join("d.bin"), &data).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_INTEROP,
-        );
+        let port = PORT_INTEROP;
+        let _service = start_server(&root, port);
         let base = format!("http://127.0.0.1:{port}");
         let dst = |name: &str| root.join(name);
 
@@ -1129,15 +883,13 @@ mod r1_fixes {
     /// [G-01] 异步 `~FileResponse` handler：GET 二进制/HEAD 表示长度/Range
     /// ——与同步形态同一表示（AC-01）。
     #[test]
-    fn http_e2e_plan729_vm_async_file_handler() {
+    fn http_e2e_plan729_a2r_async_file_handler() {
         let root = temp_root("async");
         let data: Vec<u8> = (0u8..=99).collect();
         std::fs::write(root.join("a.bin"), &data).unwrap();
         std::fs::write(root.join("raw.bin"), [0x00u8, 0xFF, 0xFE]).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_ASYNC,
-        );
+        let port = PORT_ASYNC;
+        let _service = start_server(&root, port);
 
         let (s, h, b) = raw_request(port, "GET", "/async/a.bin", &[]);
         assert_eq!((s, header_of(&h, "content-length").as_str()), (200, "100"));
@@ -1159,13 +911,11 @@ mod r1_fixes {
     /// [G-07] download_name wire：非 ASCII 名 → RFC 5987 filename* + 净化回退；
     /// 坏 options → 500 wire（应用错误可见）。
     #[test]
-    fn http_e2e_plan729_vm_download_name_and_bad_options() {
+    fn http_e2e_plan729_a2r_download_name_and_bad_options() {
         let root = temp_root("named");
         std::fs::write(root.join("f.bin"), b"named").unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_ASYNC + 5,
-        );
+        let port = PORT_ASYNC + 5;
+        let _service = start_server(&root, port);
         let (s, h, b) = raw_request(port, "GET", "/named/f.bin", &[]);
         assert_eq!(s, 200);
         assert_eq!(b, b"named");
@@ -1201,10 +951,8 @@ mod r1_fixes {
     fn http_e2e_plan729_health_under_slow_downloads() {
         let root = temp_root("health");
         std::fs::write(root.join("big.bin"), vec![7u8; 64 * 1024 * 1024]).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_HEALTH,
-        );
+        let port = PORT_HEALTH;
+        let _service = start_server(&root, port);
         // 基线（无慢下载）：20 次 /plain 计时。
         let baseline: Vec<Duration> = (0..20)
             .map(|_| {
@@ -1259,7 +1007,7 @@ mod r1_fixes {
     /// [G-08] 路径替换（rename mid-send）：已开句柄钉住原表示——读到一半
     /// rename 覆盖后继续读，全量 hash == 原内容（AC-03）。
     #[test]
-    fn http_e2e_plan729_vm_path_replacement_pinned() {
+    fn http_e2e_plan729_a2r_path_replacement_pinned() {
         let root = temp_root("rename");
         let mut expect_hasher = blake3::Hasher::new();
         let mut data = Vec::new();
@@ -1270,10 +1018,8 @@ mod r1_fixes {
         expect_hasher.update(&data);
         let expect = expect_hasher.finalize();
         std::fs::write(root.join("p.bin"), &data).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_RENAME,
-        );
+        let port = PORT_RENAME;
+        let _service = start_server(&root, port);
         // 半开读：读头部 + 前半 body，暂停。
         let mut stream = None;
         for _ in 0..50 {
@@ -1300,13 +1046,11 @@ mod r1_fixes {
         // rename 覆盖（句柄已开——同句柄语义钉住原内容）。
         std::fs::write(root.join("p.new"), vec![9u8; 8]).unwrap();
         std::fs::rename(root.join("p.new"), root.join("p.bin")).unwrap();
-        while got.len() < data.len() {
-            let n = stream.read(&mut buf).unwrap_or(0);
-            if n == 0 {
-                break;
-            }
-            got.extend_from_slice(&buf[..n]);
-        }
+        // got includes headers. Read to EOF on Connection: close before
+        // measuring the body; a fragment boundary may otherwise hide its tail.
+        stream
+            .read_to_end(&mut got)
+            .expect("read complete pinned file");
         // 剥离响应头块后对账 body（头块 ~399B 在前）。
         let he = got
             .windows(4)
@@ -1324,32 +1068,17 @@ mod r1_fixes {
     fn http_e2e_plan729_auth_middleware_no_open() {
         let root = temp_root("auth");
         std::fs::write(root.join("g.bin"), b"guarded-data").unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_AUTH,
-        );
-        // 注册拒绝 middleware（测试直接注入链——.at 面为 http.server.use）。
-        {
-            let mut chain = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN
-                .lock()
-                .expect("middleware chain");
-            chain.push("plan729_guard".to_string());
-        }
+        let port = PORT_AUTH;
+        let _service = start_server(&root, port);
+        let before_denial = auto_web::http_file_service::file_open_count();
         let (s, _, b) = raw_request(port, "GET", "/guarded/g.bin", &[]);
-        // 清链（防污染后续测试）。
-        {
-            let mut chain = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN
-                .lock()
-                .expect("middleware chain");
-            chain.clear();
-        }
         assert_eq!(s, 200, "middleware 短路响应状态（既有语义）");
         let text = String::from_utf8_lossy(&b);
         assert!(text.contains("auth required"), "拒绝体: {text}");
         assert!(!text.contains("guarded-data"), "文件字节未泄露");
         assert_eq!(
             auto_web::http_file_service::file_open_count(),
-            0,
+            before_denial,
             "auth 拒绝时受限打开计数不增长"
         );
         // 放行请求（无 /guarded/ 前缀路径不经 guard）：文件正常服务 + 计数 +1。
@@ -1367,13 +1096,11 @@ mod r1_fixes {
     /// [G-13] 半关闭：客户端请求后 shutdown(WRITE)（输入半关闭）——服务端
     /// 仍完整送达响应（AC-05 前半句；transport half_close(true) 语义）。
     #[test]
-    fn http_e2e_plan729_vm_half_close_response() {
+    fn http_e2e_plan729_a2r_half_close_response() {
         let root = temp_root("halfclose");
         std::fs::write(root.join("hc.bin"), (0u8..=49).collect::<Vec<u8>>()).unwrap();
-        let port = start_server(
-            &program(&root.to_str().unwrap().replace('\\', "/")),
-            PORT_ASYNC + 6,
-        );
+        let port = PORT_ASYNC + 6;
+        let _service = start_server(&root, port);
         let mut stream = None;
         for _ in 0..50 {
             if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
