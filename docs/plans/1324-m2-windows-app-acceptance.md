@@ -461,3 +461,15 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - os12 原脚本 3/4，split 单测也缺 checked-desktop 代理日志，实际后端 form b 进程内注册。仅测试增量 AutoOS-config 1bfcd8d（基线 1afc719），SHA256 3e3072682542331a75f7447679433ad70efb7b6f5361cfbf06c771c3aa81062a。代理路径保留两项原断言。DLL 路径两次启动与独立 daemon GET /api/modules 逐项比较，9 个唯一模块、可用选择动作、当前模块和页面一致。首轮新增检查误把第二轮故意非法主题当异常，修正后首轮要求无错，次轮保留 Invalid theme mode。os12-r2 merged 4/4 32.888s，隔离写入、重启、非法变更字节保持、VM 拒绝与回收均过。
 - siblings12 OpenGL，A02 AutoMusk 4/4 67.814s（真计划编辑及重启、断线重连、双目录），A03 Jade Garden 4/4 51.807s，A04 Terminal 3/3 8.379s。A10 初轮缺 bps.navigation.filetree.tree_util，0/4 9.205s，补同版 auto-edit/specs/stylekit 与 auto-lang/packages/blueprints 后 jade12 4/4 76.832s。
 - A18 v12restart tiny-skia 120.527s 超时。AV 诊断三条 GET 200，原脚本热重放 2/2 97.144s。python -B products12.py cold12reader A18 用全新隔离目录，OpenGL 原限时 120s，2/2 108.016s。超时根因未定，不据此承诺时延稳定。
+
+### 2026-12-12 · A29、A30 的原生测试增量
+
+- AutoGet d601ef964c 的 service 与 CLI --locked --offline 生成 SHA256 f8a3b723a04910d66cd5a50bcf047ff949e840bb00297a0af3666ac6d9b286b2、79f8c92701fdab7c635529121871a28f766e46fa3de0083f813177a021455346。get12 A30 原套件 3/4 101.57s，双消费者冷启、任务重开、主体与凭据拒绝、VM 拒绝通过。托管子测试口径要求预构建，实际每次启动调用 Cargo，父 90s 超时，延长诊断 360s 亦不足。诊断含离线 gimli 解析失败，补源后 --locked --offline 独立 release 用时 589s。原命令 get12-r1 再超时 90.423s。核对进程树，正式 v12 auto service --server rust -B 12558 生成并启动同一代理，GET /api/dc/health HTTP 200，实际进程 29540 SHA256 8fc6caf3d45668a93617c44c3c608319e7dccaea3f5a8b8e76f19817559e949b，已回收本次进程。
+- AutoGet 0b49579 仅扩展 tests/test_hosting.py 预构建模式，未指定时保留 CLI。指定 exe 必须匹配所给 SHA256，缺哈希和错误哈希均在 Popen 前拒绝。get12-r2 原外层限时、原业务断言，1/1 13.302s，子进程 failed=0。仅替换托管启动方式，未认定逐次冷编能满足 90s。
+- AutoScape c53af8dc，预备使用 v12 原 exe b05c88bc…，集成测试以同源专用 sc12-target 执行。sc12-r1 空 provider 拒绝；先 --prep-only 后 sc12-r2 2/4 584.295s（链接、Gallery）。下载交接因未配置隔离策略仅 1/8。用同版 AutoOS scripts/fp_provision_downloads_policy.ps1（6ff26af7f2b0dbac62f98226017ee15654abecba7366118599bde139dcb94f26）在隔离 profile 配置，sc12-r3 原下载测试通过 34.757s。
+- 合成测试旧 DesktopSession、broker_client_content、build_dynamic_component 已退役。AutoScape 5ce4c9b 仅测试改用 RqServe、adopt_one、DisplayList v2 和 Win32 隐藏容器中的原生子窗。sc12-r4 1/1 41.116s，核真实 RQ 标识、遮挡、焦点、IME 消息、缩放新帧、菜单、最小化、关闭、EOF 及桌面 WebView 外部表面缺失负控。测试 SHA256 121744cee50be825efa6d2faf5fb4509f571389bbc65d6a3c670369e5f0665b7，提交前仅修订注释。工作区不可见用隐藏和恢复子窗验证，未声称完整桌面工作区切换或实际网页合成已支持。
+
+### 2026-12-12 · A18 EPUB 后端与冷重开
+
+- cold12reader 在 v12 SDK 实际生成 auto-reader-585d092a-back，cargo build --locked --offline 27.09s 退出 0，既有 PDB 文件名冲突警告和 28 项生成代码警告。后端 exe SHA256 1b0a89efe03c86af5fc3eb7132e2aa99b51c3f92d3f438f3f30cfbee114237f7。tests/epub/verify_epub.py 原 SHA256 ba3595ed703bd6cb13bbd1a24480e094c91cf6020a8f4367c7599bee3db9529d，临时副本仅改变端口，禁用脚本自启动旧引擎。
+- 初次探针误判空书库 version 字段，第二次退出由探针终止。epub12-r3 配置独立服务和状态，原 22/22。中文书籍、图像标记及媒体 URI、两章正文、目录、段落进度、重复和强制导入、非书、缺容器、空 spine、超预算及越界检查。另以真实 HTTP 写中文批注，POST /__auto/shutdown 202、exit 0，第二进程换端口同数据冷启，逐项比较批注及第 2 章→第 1 章正文一致，再次 202 退出 0。该记录为 HTTP 业务，未将脚本 profile 名 vue 计作 UI 操作。

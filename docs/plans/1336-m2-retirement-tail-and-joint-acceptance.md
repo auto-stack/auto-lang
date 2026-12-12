@@ -226,6 +226,11 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 专用 Linux 机离线 Nix 构建退出 0，344.943s。863 个闭包路径中变更 4 个，Notes /nix/store/zp3r2prakpcsp2wrz4wnhkjhw6r2vx37-autonix-notes-1.0.0。安装源 notes_store.at SHA256 a79330220216a0d991dcf6cb339ce4f10a83ea9031d1facdafc24b0be31b7873，工作树 566c5663c03325c31fcd5ece659434ec5a69ea7752c95ce04d1bc48e3a9133dd，两份底本在既有 Fp 消息声明处有差异。installed-h.gz 在构建机、中转和独立测试机 SHA256 均为 785fd164fd627fd838fb865b1fed5559ff2b6b8c48189c19e9d892bea598765a。
 - 仅更换安装态 Notes，target-454～481。RQ PID 37818 与 independent PID 38747 各用独立 NOTES_DATA_DIR，目录 0500 时点击首建，日志 storage_unavailable，未生成库，实窗出现 Could not create note. Please retry.。改 0700 后同 PID 再点，错误消失且各自 SQLite 仅 n-1 第 1 版，原库中文与 emoji 文本仍在第 10 版。两窗关闭。未将该用例外推为 OS-062 全矩阵完成。
 
+### 2026-12-12 · Web 外部服务与响应回归
+
+- AutoLang c2265e8f60，AutoWeb e5275c3（基于 dab82d5，两个修改文件与 v12 的底本相同）。web-runtime-boundary-probe 编入实际 av_service、av_text_service、http_server 与 http_transport。cargo metadata --offline --locked --features boundary，PLAN890_NETWORK_TAIL_MS=250 cargo test --offline --locked --features boundary -- --test-threads=1 --nocapture，boundary04 16+3，增量后 boundary05 17+3，实跑 0.08/0.60s，无忽略。真端口、UTF-8、占用失败、释放重绑、错配置拒绝及尾线程等待。共享源码既有警告保留。Windows v12 原件未变。
+- t02_session_probe 初次发现 POST /__auto/shutdown 错返 200 shutdown，按 787af95 删除前合同与 AutoMan plan983_c0_cli 恢复 202 draining 和 drain 事件。第二次真 AV 非零退出 37 后旧 Content-Length 34 与错误体 69 不符触发 Hyper panic，改写 JSON 诊断时剔除原实体与传输头，保留请求标识。第三次重用目录出错，改隔离 scratch。sess-iso01 在长临时路径未就绪，扩大 Auto 测试路径区并缩短文件名。sess-iso02 5/5，显式优先、端口 0、占端后关闭/取消、两配置交错激活独立关闭。错误体 500/69 字节，慢请求单次 canceled，回收网络与日志。取消作用于真实 RQ 之外的 HTTP 排队请求，不充当原 VM 异步语言错误覆盖。原 owner Send 负控改约束实际 AvServiceEngine，port-send01 退出 101，13 项均 E0277。四仓与其余原断言仍待核。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
