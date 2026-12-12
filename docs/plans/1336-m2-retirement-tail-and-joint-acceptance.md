@@ -398,6 +398,14 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 3840×2560、DPI 216，Win32 默认窗过程在标题栏 y+16 命中 HTCAPTION。SendInput 报成功，目标 (1060,96)，实读 (1329,1637)，静置独立探针位移 30×20 也未生效。a789f692 在两次按键前都核实光标实落点及窗口归属。独立 SC_MOVE 探针收到 WM_ENTERSIZEMOVE、WM_MOVING、WM_EXITSIZEMOVE，窗口 (80,80)→(600,428)，仅作定位，未计原手势通过。
 - 按 r4 划出 Linux 专属工作树。auto-os-distro 3297080、auto-notes 742d235 无未提交及忽略文件，无活动消费者，wt-guard 均 clean，已移除两树和临时分支。前后校验对应 refs/backup/m3/os-062-<仓名>-20261213 均包含原提交。M3 新立计划决定采用范围。
 
+### 2026-12-13 · T-01 续验与 T-04 公开入口预核
+
+- 解析四仓跟踪的 Cargo.toml，含 target、workspace、改名以及开发和构建依赖。AutoLang 157、AutoUI 22、AutoMan 21、AutoWeb 3，四个旧包 auto-ast、auto-lang-core、auto-lex、auto-parser-api 的依赖零命中。fixtures-22.json 和 meta22-1835.json 的路径集合相等，22 份现有清单 SHA256 逐一匹配，locked offline 成功 22/22。三仓 ACE-metadata、closure、consumer 都通过，未决零。gate-1834 两组实跑 16+15，controls-b 早轮为 14+15，分别保留。
+- tail08 按四仓原生 owner 合同续验。man-t 302/302，man-tcore 32/32，man-tc 267/267，man-ti 43/43，按原条件跳过 4/1/4/0。ui-tu 915/915，原忽略 2。ui-ti 28/28、原跳过 15，含设置持久化；发现时工具重链，SHA256 前缀 afae4d88→6b8ba1ab，需以实际工具重验该组。AutoUI c4d54e33 按用户批准，仅在显式指定 AUTO_UI_DOCK_MOVE_RECEIPT 且两次注入位移都报告成功、实读位置均未动时，驱动当前测试窗的 Windows 原生移动。drag-r11 实测 SC_MOVE 起止事件齐备，(80,80)→(860,1117)，大小仍 1400×900，0.856s。默认 SendInput 仍为原失败。four10 独立标注 four07 与 tail08 来源，校验未改包依赖、源码及原清单，不从旧失败项借用通过数。
+- ace-source 与 ace-av 两组准备 1098.276s；首次未指定外置 prepared.json，退出 2。显式 --run-prepared 后 ace-source 1364/1364、原跳过 1，50.245s。ACE AV 在途。
+- 公开入口预核仅使用原安装 CLI 和独立应用副本。public-matrix.json SHA256 a58d27d31ff7a35c60317c6b1fa5d6a313531d7409cc8652373f8c1d12bd0f6d，29 个入口文件对齐 v12 与 180，照片补丁另记，AutoScape 独立，28 项对账 rs。原工具 `auto run -r rs` 计算器 r1 驱动把加号写成索引 16 得到 213；按产品原测试改回 19，r2 8.223s 点击得 5 和 2+3 =，guest_dispatches=0。r3 6.578s 显式消息 4 次实际 Rust 派发得 5，受检帧仍为 0，保留阻塞。追至非 HTTP 包缺少受检视图回写。v12-delta 仅从原 input-revisions.json 提取原五仓用于独立增量验证。
+- 纸牌和扫雷各在无模块缓存目录实际生成 Rust、编译和出窗，模块哈希匹配加载收据。皮肤切换及 24 张余牌，首格翻开、游戏状态、旗数与覆盖数分别通过 21.094s、4.796s。导入 store 保持受检会话所有权，guest_dispatches=0，未计成 Rust 消息派发。系统监视器 r1、r2 复现自动计时与手动控制混排超时，保留待复核，见 1324 的 mon2v12 和 mon5v12 分项判据。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
