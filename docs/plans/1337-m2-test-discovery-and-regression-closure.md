@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1337
-status: drafting
+status: executing
 feature_name: M2 测试发现、失败归因与回归交接
 author: [Codex]
 created_at: 2026-12-12
@@ -18,7 +18,7 @@ total_steps: 10
 
 ## 0. 变更摘要
 
-承接[跨仓盘点](../m2-cross-repo-plan-audit-2026-12-12.md)发现的验证缺口。先确认用例实际进入常规测试入口，再逐项解决失败、验证生产路径。交给 [1324](archive/1324-m2-windows-app-acceptance.md) 和 [1336](1336-m2-retirement-tail-and-joint-acceptance.md) 可追溯到候选的结果。当前仅起草。
+承接[跨仓盘点](../m2-cross-repo-plan-audit-2026-12-12.md)发现的验证缺口。先确认用例实际进入常规测试入口，再逐项解决失败、验证生产路径。交给 [1324](archive/1324-m2-windows-app-acceptance.md) 和 [1336](1336-m2-retirement-tail-and-joint-acceptance.md) 可追溯到候选的结果。前段已落主，按 r3 开始执行。
 
 **2026-12-12 r2，原启动条件，已由 r3 更新。** 保留原测试修复，增加旧 VM 用例继承、AC 跳过复核和后端语义差异审查。待 1324、UI-180、OS-062、发行版 001 及 1336 前段涉及的主要功能修复落主、可选定稳定基线，再确认启动。各计划继续自行验收改动。1336 可提前探测，T-03 最终签收与 T-04 全量回归接在本计划交付之后。
 
@@ -122,6 +122,10 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 起草核对已逐仓比对 53 份既有编号计划与表内 53 个唯一键，分类计数 5/10/34/4。另核本计划 7 个任务、7 组验证和 4 项验收编号，以及盘点、计划、路线图的本地文件链接。未核远端可见性。
 
 2026-12-12 · r2 仅修订计划。保留 r1 的 V-07 和 AC-04 复审编号，新增 T-06～08，原复审和交付顺延到 T-09/10。共 10 项任务、10 组验证、7 项验收。尚未启动执行。
+
+### 2026-12-13 · r3 启动
+
+用户已授权在 Windows 前段稳定后按依赖实施。1324、UI-180 与 1336 前段实际提交已复查。冻结 AutoLang d89ca1ba64、AutoUI 02722d41、AutoWeb 9d26397、AutoMan 61a5239、AutoDown 84f67df，来源见[前段复审](../reviews/1336-windows-front.md)。独立工作树 C:/Users/zhaop/.codex/worktrees/lang-1337，暂存 plan-artifacts/plan-1337。此处只核 Windows 测试、语言和桥接义务，不替换产品 v12。1336 继续跟踪 AV 续验、四仓签章及公开入口。
 
 ## 10. 待澄清事项
 
