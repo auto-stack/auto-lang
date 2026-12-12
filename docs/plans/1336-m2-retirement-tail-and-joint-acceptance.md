@@ -176,6 +176,14 @@ T-02 的现役入口合同以 pac.at 外置 ash-server、启动脚本、pytest�
 - 第 1 代原系统 mahvj1w1klnp390mbl1bhjc3bsi247w7。配置中新增 pkgs.jq，sudo nixos-rebuild switch --flake /etc/nixos#autoos 返回 0，第 2 代 jq-1.8.2。原说明 switch --rollback 返回 1，安装器主机名 nixos 与唯一 flake 属性 autoos 不同。显式 sudo nixos-rebuild switch --rollback --flake /etc/nixos#autoos 返回 0，恢复第 1 代，jq 消失，配置源与用户 marker 保留。发行分支 aaf856a 修订 INSTALL.zh-CN.txt 与 M1-CHECKLIST.md。
 - 同命令换 pkgs.hello 生成第 3 代，重启后 /run/booted-system 与 /run/current-system 相同，hello 输出 Hello, world!，网络在线。运行中回退到 2 再到 1 均退出 0。重新应用第 3 代并核默认项，systemctl reboot --boot-loader-menu=100s 真实菜单选第 1 代（menu02），登录后 booted/current 均为首代，hello 不可用，默认 profile 仍为第 3 代。恢复配置备份后再次 rebuild 返回 0，第 4 代重启回首代路径。原配置 SHA256 3b190893d9b7c017df066fb99a9614f6c60e8939878299eb44ab3d804c57b9a5，flake.lock aef717f9cd42bf03f57c9479f27b21108fce2a5e9e2ef4e62d718695c8fcd7ba，stateVersion 26.05，用户文件、账号均保留（target-56）。以上覆盖此介质的安装启动和恢复，不能替代 001 其余介质故障演练、OS-062 四格和最终同版签章。
 
+
+### 2026-12-12 诊断与安装态追验
+
+T-01：66b71b5083、44f9fb0fde，diagnostics-interop-consumer 使用 auto-host-runtime 的诊断再导出和 auto-diagnostics 同型互传，用 auto-ui-dialect 的核心解析与 UI 会话、auto-ui-compiler 的路由错误，解析恢复后由外部消费者显式 attach_source，原 7 个阶段、源文件、错误码与传播断言均保留。cargo metadata --locked --offline 及 cargo test --locked --offline --no-run / -- --test-threads=1 退出 0，编译 53.560 秒，运行命令 2.113 秒，7/7，无过滤。至此 12/22。
+
+T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导出闭包 863 条，gzip SHA256 270ce57926cd1ca87ef7fe834dccfbf23e841661a115a4b402d5b35ca1986a61。经主机 VMnet8 单文件单次传给测试机 .139，核哈希、导入和普通账户空 profile 离线安装成功，PATH 无 Cargo/rustc。独立 Counter 真实点击 0→1→2→1→0（target-101/102、107～110），关闭重开归零；Tab/Enter 尚未证实激活。RQ 版首帧有窗但缺 Inter 数字和英文，复用 OS-062 AutoUI 8c70ead7 的生产代码修复对冻结包回补。第一次构建 520.295 秒在 cargoInstallPostBuildHook 复制 incremental 时空间不足，后续禁用 Nix 全新构建的增量缓存。
+- 同一用户 Notes 空库实窗写入 Verify-1336-A，SQLite 只读 n-1 rev 2，关闭重开一致。使用 fcitx5 拼音真实预编辑与提交“中文”，追加 -1336 并保存，Wayland commit_string 与 n-1 rev 3、重开界面一致。独立测试库位于测试机 ~/plan-artifacts/plan-1336/notes-data。另开 SQLite BEGIN IMMEDIATE 后 UI 草稿 Verify-1336-B 触发 second_writer，DB 仍 rev 3 且中文内容不变，UI 误报服务器更新，释放写锁后原样保存仍失败。源归因与修复在 78d2b4a，未复验前保留首次红。桌面关联工具 transport closed，Git 实施树 C:/Users/zhaop/.codex/worktrees/lang-1336/auto-notes，分支 codex/plan-1336-notes。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。

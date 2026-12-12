@@ -418,3 +418,8 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 ### 2026-12-12 · CLI-SHELL Windows 验收回填
 
 正式 v7 同一 SDK 接收 1336 T-02 的 AutoShell cd0d3a2 最终后端重编，消费副本 SHA256 86a42959e006db58f9167f14a7c370ead83db402e6ab6bfd50b43d0099ca5c79 与输出相同。24 项 Rust 测试通过，默认/开机 GUI 两轮 17+2，原 CMD-12 仍条件排除。四轮独立实窗实查 merged 装载、命令 stdout/stderr、成功与退出 7、历史隔离、启动参数、重跑、取消和关窗回收。缺 DLL、错 CLI 与 Windows 显式 vm 均具名退出 1。Vue + 真实独立 HTTP 服务再跑成功。详见 1336 §9 的 recheck-*、web15 汇总。CLI-SHELL 原先的 GUI 实际业务阻塞已解除；表格增强、抽屉和全键盘的旧交互不在通过声明内。
+### 2026-12-12 · v8 联合候选，真实入口与安装
+
+在各自 1324 工作树同步主线，解决 AutoLang、AutoUI、AutoWeb、AutoScape 的冲突。保留正式 provider/scope/sidecar、HTTP 与 merged 的新鲜度断言、APE 外部宿主和共享状态落盘。纳入 1336 的 AutoUI/Linux triple、AutoMan 跨平台修复。六仓 AutoLang dc6dedd2b2、AutoUI a39f20fe、AutoWeb 2fdcb7a、AutoMan 859715e、AutoDown 84f67df、AutoOS 9615c9b（含 AutoGet d601ef9、AutoScape 2442caa）。离线锁定构建工具、CLI、桌面耗时 84.446 / 67.721 / 84.680 秒，均退出 0。候选签章、负控 5/5、man-install.py install/verify 成功，5742 文件，源提交及锁未漂移。install-manifest.json SHA256 9e30752803e68da86bdeb4a9c1f82ed7e3a0720b74d86b2bcfff1f0056250c5a。编译含未使用项、Win32 声明签名差异等既有及待归因告警，不能据编译成功视作健康检查通过。
+
+独立编译 AutoScape，消费副本 SHA256 2cbbfd15e7d970becdfe05fc1a645e5baf8c6b690acf56506b2d1fdc18b06c95。按固定 25 个应用 gitlink 展开，verify-v8.py v8 --include-native 逐应用隔离用户路径、存储和配置，入口集合与 active 精确相等，29/29 通过，退出 0，逐格 receipt 复核，合计 1001.147 秒。Todo 迁移备份逐字相同。汇总 SHA256 ba4a10d021710f2fe1e9f3fe0691b1f4fbf83e758810af8600a436952b5b362f。默认 desktop-storage.json 保持 c4db2fdb2c0897211468878beffe3078d5e253fc00a8ba2fb10841406137be39。只计入口与关闭，完整业务另核。D 盘告急时，核定 windows-toolchain-target 无链接、无活动构建，递归删除被自动审批拒绝，改用 cargo clean --offline --locked 按 auto-ui-runtime、ace-lowering、ace-av、ace-core 四包回收 9634 文件 / 17.3 GiB，不涉及安装件。
