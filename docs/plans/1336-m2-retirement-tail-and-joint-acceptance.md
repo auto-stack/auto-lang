@@ -498,6 +498,14 @@ ACE 补集第三轮使用 ace-prep01 的同一 nextest 归档 9e205c737db750cb74
 
 A02/A03/A28 待独立后端和公开调用核验。不重放 1324、180 等价格。固定 ace-source 1364 通过、原忽略 1。ace-av 使用 ace-prep01 同一归档 9e205c73，按原 ID 扣除已通过项分轮续跑，三次父限时 1800 秒退出 124。首批续跑 3 个 SQLite 缺 DLL，原树 cargo build --locked --offline -p ace-sqlite-provider 1.07 秒生成 17d1fa1e 后复验绿。av-remaining3.log 末批 280/280、1460 秒，去重 2492/2492，原忽略 1。分轮通过与最终主线回归分别计。
 
+### 2026-12-13 · T-04 旧参数删除前检查点
+
+首表 14、第二批 2、第三批 9、本批 3，公开 RS 业务合计 28/28。末三项均有独立 daemon、rustc 进程、evidence 引用的实际模块 SHA、A2R 帧、退出 0、无遗留子进程和 daemon 关闭证明。guest_dispatches 均为 0，沿用 checked 状态层口径。未重复桌面注册、AV 首屏、A2R 内部出窗或安装回退。公开 AV 及原版本等效业务按首表说明核销。下步仅在 Windows 的 run 渲染器参数层分别拒绝 vm 与 rust，保留后端选项和冻结原件。
+
+- A02 auto-musk/gap3 0078da0c7676，20.978 秒，953 帧。OpenPlan、创建、修改标题及正文、保存和查文件。Musk 服务从隔离源离线构建。
+- A03 auto-down/gap4 41c42be5b201，33.348 秒，979 帧。创建集合、文章、保存及检索。原验收脚本默认 release 服务 D:/autostack/auto-down/jade-garden/back/server/target/release/jade-garden-back.exe（8192ff314a96a7af56f67e7e184b580bba78d4ab1d9162b49d720e0813adad9f）逐字节复制，未声称可由冻结源重建。gap3 未进入产品即缺 Python import。另行尝试全源码构建返回 101，旧 JADE_GARDEN_SERVER=vm 分支仍引用已退役的 auto_lang::vm 和 run_file。保留源码构建失败，归 AutoDown，产品默认 axum 已实跑。
+- A28 auto-os-config/gap3 e22f3064e61e，450.645 秒，421 帧。真实外部后端冷链，位置、透明度、主题、策略，读取服务接口和变更后文件。服务构建明细见 rs-daemons/builds.log。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
