@@ -22,8 +22,6 @@ mod plan730_http_upload_tests;
 #[cfg(test)]
 mod plan734_api_contract_tests;
 #[cfg(test)]
-mod plan736_http_service_tests;
-#[cfg(test)]
 mod plan776_http_return_tests;
 #[cfg(test)]
 mod plan781_budget_http_tests;

@@ -2,6 +2,8 @@
 // http_e2e_plan736（真 TCP；P729-D1 drain 窗 wire）
 // ============================================================================
 
+include!(concat!(env!("OUT_DIR"), "/service.rs"));
+
 const CRLF: &str = "\r\n";
 
 fn raw_get(port: u16, path: &str) -> Option<String> {
@@ -25,30 +27,17 @@ fn raw_get(port: u16, path: &str) -> Option<String> {
 /// Ctrl+C 汇入同一 watch——headless 的确定性注入路径，实机信号面见 SD-01）。
 #[test]
 fn http_e2e_plan736_file_body_drain_window_and_rebind() {
-    crate::install_web_http_host();
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::time::Duration;
 
-    let dir = std::env::temp_dir().join("plan736-drain-e2e");
-    let _ = std::fs::create_dir_all(&dir);
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
     let blob = dir.join("drain-blob.bin");
     let payload: Vec<u8> = (0..64 * 1024).map(|i| (i % 251) as u8).collect();
     std::fs::write(&blob, &payload).unwrap();
     let dir_s = dir.to_string_lossy().replace('\\', "/");
     let port: u16 = 18610;
-
-    let src = format!(
-        r#"
-#[api(method = "GET", path = "/api/blob")]
-pub fn blob() FileResponse {{
-    return http.file_response("{dir_s}", "drain-blob.bin", "{{}}")
-}}
-
-pub fn main() {{}}
-"#,
-        dir_s = dir_s
-    );
 
     // 服务面装配（显式 config seam）：drain 窗 2s，port 固定。
     let cfg = std::sync::Arc::new(
@@ -58,17 +47,32 @@ pub fn main() {{}}
         )
         .unwrap(),
     );
-    auto_web::http_server::reset_serve_state();
-    auto_web::http_service_config::set_active_service_config(cfg);
-    let src_thread = src.clone();
-    let server = std::thread::Builder::new()
-        .stack_size(16 * 1024 * 1024)
-        .spawn(move || {
-            if let Err(e) = auto_lang::run(&src_thread) {
-                eprintln!("[p736-e2e] run error: {}", e);
-            }
-        })
-        .unwrap();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let app = axum::Router::new().route(
+                "/api/blob",
+                axum::routing::get(
+                    move |method: axum::http::Method, headers: axum::http::HeaderMap| async move {
+                        let descriptor =
+                            a2r_std::http::file_response(&dir_s, "drain-blob.bin", "{}");
+                        __file_reply(descriptor, &method, &headers).await
+                    },
+                ),
+            );
+            serve(
+                tokio::net::TcpListener::from_std(listener).unwrap(),
+                app,
+                cfg,
+            )
+            .await;
+        });
+    });
 
     // ready：health/ready 200（非纯 TCP——身份门）。
     let mut ready = false;
@@ -91,7 +95,7 @@ pub fn main() {{}}
     );
     dl.write_all(req.as_bytes()).unwrap();
     dl.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let mut head_end = 0usize;
+    let head_end;
     let mut received: Vec<u8> = Vec::new();
     loop {
         let mut chunk = [0u8; 4096];
@@ -114,7 +118,7 @@ pub fn main() {{}}
 
     // 注入关停（同一 watch）：draining 期 ready 不得再 200。
     assert!(
-        auto_web::http_server::test_trigger_shutdown(),
+        __SHUTDOWN_TX.get().unwrap().send(true).is_ok(),
         "shutdown trigger must be registered"
     );
     std::thread::sleep(Duration::from_millis(150));
