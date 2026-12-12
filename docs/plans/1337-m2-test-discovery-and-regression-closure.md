@@ -150,6 +150,105 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 - V-03/04 原组 133 绿 3 红。补 025 当前共享声明及原始未标类型双序列、合法挂载前拒绝及挂载后 42、独立 022 后 138 绿，018 仍红。018 按项目入口绑定页面与后端后 bridge3 140/140（含 V-06 字面量），10.99 秒。mpv1 两特征 142/142、9.42 秒，两个 Drop 断言均执行。age-ace-session 15+14+15+4+3+10=61 绿，空 lib 未计。另补可选值客户端实际调用，首版读到异步提交前状态，改等事件后暴露后端 json.stringify 无法序列化 variant 的 500。T-04 待修。
 - V-06 两个真实入口 reply(true) 均输出 true，普通返回 Unit、调度返回 0。换为局部 true 或 false 均 bind/source.sched-argument takes i32。V-08 permission4 原文按 channel unit 重现 001 断言失败、002 第三行实际 0 预期 1。permission5 显式 return 对照 2/2。仍以未改写原输入为门。
 
+### 2026-12-13 · T-05～08 候选 cd9cadaf54 的原始账
+
+- V-05，auto-tool-execution 50/50，11.412 秒。deadline_covers_blocked_stdin_with_unowned_holder 5.103 秒，原断言、超时及子进程不变。auto-test-cases 首次 38 项中 27 绿、11 红，另 135 项由原分组筛出。aac_baseline v01～06 全在设计 59 首个旧哈希处失败，obligation_ledger 5 项在 L-06 首个旧哈希处失败。逐份追到原字节提交，设计 59（8bf89424e6）、AAC 路线（7bd65c763a）新增联合 M7/M8，语法（e618dbc4d3）经历 14 次变化。m2-aggregates（426eef9298）L-13 明确 tag 改普通标识符、旧声明改 enum，保留 named-replacement。m2-autoui（474c4c92bf）追加 HTTP、动态列表等，m2-host（3598f36275）与 m2-tools（41adbdca21）追加 1330 项目脚本。现行文件逐字节与主线相同。旧 985 正式收据首 6217 字节 045340642830E6B0941B7B743B7410F3E61680CC6901661F10BBD7593E767665 不动。仅重新绑定 3 个身份与 43 处引用，隔离 rustc --test 原模块各 8/8，正式组待复验。
+- V-06/V-08，cargo check --offline --locked -p auto-test-cases -p ace-av --tests 退出 0。cargo test --offline --locked -p ace-av --test conformance -- plan1337_ reply_local_and_literal_agree_in_both_profiles --test-threads=1 实际 5/5，过滤 2231，运行 217.73 秒、总计 300.343 秒。含真实编译、链接、Windows I/O，按已批准的真实端到端口径单列。普通与调度入口核 true、局部 true、别名 false、混合类型拒绝。保留原生产配置。V-03 源码规范化使用 AGE 词法标记，仅改连续 List<str> 类型，保持字面量、转义引号、注释、后缀标识符原字节。无新增环境开关。
+- V-09，基线 inventory.json 冻结的 48 个 ID 全在临时副本撤去各自 ignore 对照。原配方 48/48 失败。改用现行 language-v1 单独诊断为 1 PASS、40 FAIL、7 ERROR。7 个错误只在另一次诊断试验移除 source-v1 以取到下层原因，不改正式源或记作通过。对照 1144、1068 具名边界，未恢复行继续归直接 AC 对应模块 owner 及原 skip-owner，保留用例和原断言，不扩大公共通过分母。原共同必做行另按冻结结果核。以下为变更前逐项记录。
+
+|Case ID|旧排除|隔离 language-v1 诊断及去向|
+|---|---|---|
+|av.parity.1079.overflow-is-not-wrap|D-1144-C4|退出 70，改取 trap-probe/1 与 add-overflow 双重证据，待正式组|
+|av.parity.1122.legacy-global|D-1144-C1|mn.trap.global-moved|
+|legacy.15_nested_mutation.008_obj_array_element|D-1144-01|mn.admit.runtime-value|
+|legacy.15_nested_mutation.014_out_of_bounds_error|D-1144-C1|原 source-v1 ERROR，诊断补探 mn.admit.runtime-value|
+|av.parity.1084.list-object-nesting|D-1144-01|mn.admit.runtime-value|
+|av.parity.1084.list-object-cycle|D-1144-C1|原 source-v1 ERROR，诊断补探 mn.admit.runtime-value|
+|av.parity.1085.module-global-once|D-1144-C1|mn.backend.lowering|
+|av.parity.1085.diamond-initializer-order|D-1144-C1|mn.unsupported.frontend / source.undefined|
+|av.parity.1085.same-module-name-in-two-packages|D-1144-C1|mn.backend.lowering|
+|av.parity.1085.owned-global-move|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1085.read-moved-global|D-1144-C1|source.nested-fn-no-capture|
+|av.parity.1085.read-moved-dependency-global|D-1144-C1|原 source-v1 ERROR，诊断补探 mn.backend.lowering|
+|av.parity.1085.reassign-moved-global|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1085.string-global-replacement|D-1144-01|mn.unsupported.frontend / source.undefined|
+|av.parity.1085.list-global|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1085.variant-global|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1085.closure-global|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1085.object-global|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1085.forward-initializer|D-1144-01|mn.unsupported.frontend / source.undefined|
+|legacy.08_strings.016_heaprc_string_pool|D-1144-01|mn.infra，stderr 1051481 > 1048576，保留输出上限|
+|av.parity.1089.close-finally-once|D-1144-01|mn.unsupported.frontend / source.nested-fn-no-capture|
+|av.parity.1088.filter-order-calls|D-1144-01|mn.unsupported.capture|
+|av.parity.1088.dispatch-borrowed-implementation|D-1144-01|mn.admit.runtime-value|
+|av.parity.1091.readonly-module-value|D-1144-C1|mn.unsupported.frontend / source.cte.capability / source.cte.scalar|
+|av.parity.1090.async-block-value|D-1144-01|mn.backend.lowering|
+|legacy.23_actor.007_named_variants|D-1144-01|mn.unsupported.sched-callee|
+|legacy.23_actor.012_external_enum_msg|D-1144-01|mn.unsupported.sched-callee|
+|legacy.23_actor.021_handle_struct_field|D-1144-01|mn.unsupported.sched.value|
+|av.parity.1090.future-list|D-1144-01|mn.backend.lowering|
+|av.parity.1090.future-record|D-1144-01|mn.backend.lowering|
+|av.parity.1090.go-once|D-1144-01|mn.backend.lowering|
+|av.parity.1090.owned-capture|D-1144-01|mn.backend.lowering|
+|av.parity.1090.consumed|D-1144-C1|原 source-v1 ERROR，诊断补探 mn.backend.lowering|
+|av.parity.1090.iterator-and-error|D-1144-01|mn.backend.lowering|
+|legacy.rust.plan348.spawn-private-copy|D-1144-01|mn.backend.lowering|
+|legacy.rust.plan348.await-body-value|D-1144-01|mn.backend.lowering|
+|legacy.rust.plan348.spawn-await-coexist|D-1144-01|mn.backend.lowering|
+|legacy.cookbook.asynchronous.002_timeout|D-1144-01|mn.backend.lowering|
+|av.parity.1090.recovery-after-error|D-1144-01|mn.backend.lowering|
+|av.parity.1090.unhandled-future|D-1144-C1|原 source-v1 ERROR，诊断补探 mn.backend.lowering|
+|av.parity.1090.denied-async-console|D-1144-C1|原 source-v1 ERROR，诊断补探 mn.backend.lowering|
+|av.parity.1090.late-reply|D-1144-01|原 source-v1 ERROR，诊断补探 mn.backend.lowering|
+|av.parity.1145.future-await-resume|D-1144-01|mn.backend.lowering|
+|av.parity.1092.singleton-task-reuses-mailbox|D-1144-01|mn.backend.lowering|
+|av.parity.1092.async-attribute-keeps-future-effect|D-1144-01|mn.backend.lowering|
+|av.parity.1095.task-language-composition|D-1144-01|mn.backend.lowering|
+|av.parity.1096.combined-acceptance|D-1144-01|mn.unsupported.type|
+|av.parity.1124.csv-rfc4180|D-1144-01|原断言通过，恢复 language-v1，待正式组|
+
+67 个 AC-SCOPE-PYTHON 在 20_script 内。按原具名边界排除直接原生格，逐文件如下。
+
+- python-context.case.ad（13） av.parity.1094.nested-python-call、av.parity.1094.python-error-catch、av.parity.1094.python-error-uncaught、py.parity.1110.nested-index、py.parity.1110.nested-success、av.parity.1094.context-manager-close、av.parity.1094.python-unicode、av.parity.1094.py-dispatch-dual-len、av.parity.1094.error-message-oracle、av.parity.1094.with-error-message、av.parity.1094.py-object-not-callable、av.parity.1094.with-break-exits-once、av.parity.1094.with-nested-exits
+- python-float-args.case.ad（14） py.float-args.1129.runtime-values、py.float-args.1129.types-and-text、py.float-args.1129.order-and-once、py.float-args.1129.rounds-first、py.float-args.1129.boundaries、py.float-args.1129.signed-zero-f32、py.float-args.1129.binop-float、py.float-args.1129.negated-operands、py.float-args.1129.containers-and-binop、py.float-args.1129.torch-lr-computed、py.float-args.1129.sqrt-runtime-negative、py.float-args.1129.sqrt-uncaught、py.float-args.1129.sqrt-nested-first、py.float-args.1129.sqrt-nested-shifted
+- python-libraries.case.ad（3） py.libraries.1126.numpy-json、py.libraries.1126.numpy-shape-error-caught、py.libraries.1126.json-decode-error-uncaught
+- python-mixed.case.ad（9） py.mixed.1133.signed-int、py.mixed.1133.explicit-extraction、py.mixed.1133.list-mixed、py.mixed.1133.object-local、py.mixed.1133.object-attribute、py.mixed.1133.object-call、py.mixed.1133.object-chain、py.mixed.1133.object-keyword、py.mixed.1133.list-wrong-mixed
+- python-operators.case.ad（2） py.operators.1136.gradient、py.operators.1136.python-object-on-the-right
+- python-reflected-arithmetic.case.ad（19） py.reflected.1137.torch-both-sides、py.reflected.1137.torch-runtime-left-values、py.reflected.1137.unrelated-forward、py.reflected.1137.reflect-after-refusal、py.reflected.1137.subclass-reflected、py.reflected.1137.subclass-reflected-refuses、py.reflected.1137.same-type-refuses、py.reflected.1137.both-refuse、py.reflected.1137.method-raises、py.reflected.1137.uncaught-type-error、py.reflected.1137.uncaught-method-raise、py.reflected.1137.nested-left-fails-first、py.reflected.1137.left-failure-skips-right、py.reflected.1137.evaluation-order-sub、py.reflected.1137.evaluation-order-div、py.reflected.1137.runtime-left-values、py.reflected.1137.shifted-positions、py.reflected.1137.method-raises-with-reflected、py.reflected.1137.text-left-operand
+- python-slicing.case.ad（7） py.slicing.1127.numpy-torch、py.slicing.1127.order-compatibility、py.slicing.1127.numpy-zero、py.slicing.1127.torch-zero、py.slicing.1127.torch-negative、py.slicing.1127.bound-error、py.slicing.1127.bound-error-shifted
+
+### V-10 · 27 个旧分歧逐项复核
+
+|Case ID|原启用诊断|判定依据|
+|---|---|---|
+|legacy.03_variables.006_let_asn_error|av verify/verify.immutable-write，a2py verify/verify.immutable-write，a2r verify/verify.immutable-write，ac-direct typecheck/verify.immutable-write|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1122.narrow-overflow|av run/av.trap.int-overflow，ac-direct run/mn.trap.int-overflow|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1122.option-needs-handling|av verify/source.type-mismatch，a2py verify/source.type-mismatch，a2r verify/source.type-mismatch，ac-direct typecheck/source.type-mismatch|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1082.bounds-trap-oob|av run/av.trap.list-index，ac-direct run/mn.trap.list-index|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1082.bounds-trap-negative|av run/av.trap.list-index，ac-direct run/mn.trap.list-index|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1082.bounds-trap-empty|av run/av.trap.list-index，ac-direct run/mn.trap.list-index|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1082.bounds-trap-write|av run/av.trap.list-index，ac-direct run/mn.trap.list-index|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1084.wrong-object-value-type|av run/av.trap.dyn-type，ac-direct run/mn.trap.dyn-type|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1084.missing-object-key|av run/av.dyn.object-missing，ac-direct run/mn.trap.object-missing|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1086.use-after-move|av verify/mir.use-after-move，a2py backend/a2x.unsupported-expr，a2r backend/a2x.unsupported-expr，ac-direct verify/mir.use-after-move|源拒绝一致。A2X 在生成前拒绝该所有权表达式，不等同于取得 MIR 原因|
+|av.parity.1086.method-readonly-receiver|av verify/verify.immutable-write，a2py verify/verify.immutable-write，a2r verify/verify.immutable-write，ac-direct typecheck/verify.immutable-write|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1086.mut-alias-rejected|av verify/verify.mut-conflict，a2py verify/verify.mut-conflict，a2r verify/verify.mut-conflict，ac-direct typecheck/verify.mut-conflict|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|legacy.14_borrow.017_str_slice_mixed|a2py backend/a2x.unsupported-expr，av verify/mir.mut-conflict，ac-direct verify/mir.mut-conflict|源拒绝一致。A2X 在生成前拒绝该所有权表达式，不等同于取得 MIR 原因|
+|av.parity.1086.return-local-view|av verify/mir.borrow-escape，a2py backend/a2x.unsupported-expr，a2r backend/a2x.unsupported-expr，ac-direct verify/mir.borrow-escape|源拒绝一致。A2X 在生成前拒绝该所有权表达式，不等同于取得 MIR 原因|
+|av.parity.1086.empty-record-pop|av run/av.trap.list-index，ac-direct run/mn.trap.list-index|同一越界、类型、缺键或溢出失败，保留各端原生代码|
+|av.parity.1145.immutable-write-named-rejection|av verify/verify.immutable-write，ac-direct typecheck/verify.immutable-write，a2py verify/verify.immutable-write，a2r verify/verify.immutable-write|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1088.explicit-type-incompatible-actual|av verify/source.type-mismatch，a2py verify/source.type-mismatch，a2r verify/source.type-mismatch，ac-direct typecheck/source.type-mismatch|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1088.spaced-comparison-diagnostic|av verify/source.type-mismatch，a2py verify/source.type-mismatch，a2r verify/source.type-mismatch，ac-direct typecheck/source.type-mismatch|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1088.wrong-closure-declaration|av verify/source.type-mismatch，a2py verify/source.type-mismatch，a2r verify/source.type-mismatch，ac-direct typecheck/source.type-mismatch|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1088.dispatch-unclaimed|av verify/source.type-mismatch，a2py verify/source.type-mismatch，a2r verify/source.type-mismatch，ac-direct typecheck/source.type-mismatch|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1088.generic-record-wrong-argument|av verify/source.type-mismatch，a2py verify/source.type-mismatch，a2r verify/source.type-mismatch，ac-direct typecheck/source.type-mismatch|直接 AC 按 911 映射 verify 至 typecheck，原码一致|
+|av.parity.1090.closed-send|av run/lang.error，a2py run/a2x.program-exit，a2r run/a2x.program-exit，ac-direct run/lang.error|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+|av.parity.1090.unreplied|av run/lang.error，a2r run/a2x.program-exit，ac-direct run/lang.error|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+|av.parity.1090.consumed|av run/lang.error，a2py run/a2x.program-exit，a2r run/a2x.program-exit|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+|av.parity.1090.cap-zero|av run/lang.error，a2py run/a2x.program-exit，a2r run/a2x.program-exit，ac-direct run/lang.error|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+|av.parity.1090.unhandled-future|av run/lang.error，a2r run/a2x.program-exit|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+|av.parity.1090.late-reply|av run/lang.error，a2py run/a2x.program-exit，a2r run/a2x.program-exit|执行期命名失败与非零退出按各后端观察，不能跨格替代|
+
 ## 10. 待澄清事项
 
 - T-01 由 1324/1336 和 UI 维护者核使用中的分支、修复版本与验收范围。禁止仅按分支名推断采纳。
