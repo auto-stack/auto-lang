@@ -117,13 +117,16 @@ def check_minimum(legs, label, count):
 
 
 def man_bootstrap(legs_spec, lang, ui, out, timeout, env):
-    """Same bootstrap contract as scripts/cross-repo-tiers.py: te-child and
-    auto-ui-tool are real cross-repository binaries Man integration tests spawn."""
+    """Build the real tools used by Man integration and Core install tests."""
     commands = []
     if any(leg["leg"] == "man-ti" for leg in legs_spec):
         commands.append((ui, ["cargo", "build", "--locked", "-p", "auto-ui-tools"]))
     if any(leg["leg"] in ("man-ti", "man-tcore") for leg in legs_spec):
         commands.append((lang, ["cargo", "build", "--locked", "-p", "auto-tool-execution", "--bin", "te-child"]))
+    for leg in legs_spec:
+        if leg["leg"] == "man-tcore":
+            commands.append((leg["cwd"], ["cargo", "build", "--locked", "-p", "auto-man-install",
+                                          "--bin", "fake-host"]))
     results = []
     for index, (cwd, cmd) in enumerate(commands):
         code = command(cmd, cwd, out / f"bootstrap-{index}.log", timeout, env)
@@ -142,5 +145,8 @@ def child_env(lang, ui, man):
     te_child = str(lang / "target/debug" / f"te-child{exe}")
     result.setdefault("AUTO_TE_CHILD_BIN", te_child)
     result.setdefault("TE_CHILD_BIN", te_child)
+    # The Core workspace has its own target tree. Pin the host built from
+    # this owner even if the caller has a different installation configured.
+    result["AUTO_INSTALL_FAKE_HOST"] = str(man / "target/debug" / f"fake-host{exe}")
     return result
 

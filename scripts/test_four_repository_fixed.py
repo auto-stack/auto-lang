@@ -12,6 +12,23 @@ import four_repository as gate
 
 
 class FourOwnerControls(unittest.TestCase):
+    def test_core_install_requires_current_owner_host(self):
+        lang, ui, man = (Path(name) for name in ("lang", "ui", "man"))
+        legs = [{"leg": "man-tcore", "cwd": man}]
+        with patch.object(gate.full.os, "environ", {"AUTO_INSTALL_FAKE_HOST": "stale"}):
+            env = gate.full.child_env(lang, ui, man)
+        host = Path(env["AUTO_INSTALL_FAKE_HOST"])
+        self.assertEqual(host.parent, man / "target/debug")
+        self.assertEqual(host.stem, "fake-host")
+        with patch.object(gate.full, "command", side_effect=[0, 0]) as command:
+            gate.full.man_bootstrap(legs, lang, ui, Path("out"), 10, env)
+            self.assertEqual(command.call_args.args[1], man)
+            self.assertEqual(command.call_args.args[0], [
+                "cargo", "build", "--locked", "-p", "auto-man-install", "--bin", "fake-host"])
+        with patch.object(gate.full, "command", side_effect=[0, 1]):
+            with self.assertRaisesRegex(ValueError, "fake-host"):
+                gate.full.man_bootstrap(legs, lang, ui, Path("out"), 10, env)
+
     def test_distribution_consumer_source_and_closure_controls(self):
         # Run the existing real distribution-consumer oracle, including its
         # current-cohort source/closure mutations, without legacy tm fixtures.
