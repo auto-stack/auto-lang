@@ -1340,6 +1340,10 @@ use std.char.to_lower_ascii
 use std.char.to_upper_ascii
 use std.math.abs_f
 use std.math.powf
+fn single_digit(text Str) bool {
+    if scalar_len(text) != 1 { return false }
+    return is_digit(text.char_at(0))
+}
 fn main() int {
     if scalar_len("hello") != 5 { return 6 }
     if scalar_len("") != 0 { return 7 }
@@ -1366,7 +1370,7 @@ fn main() int {
     if to_lower_ascii(65) != 97 { return 36 }
     if to_upper_ascii(97) != 65 { return 37 }
     if powf(2.0f64, 10.0f64) != 1024.0f64 { return 56 }
-    if !is_digit('7') { return 57 }
+    if !single_digit("7") || single_digit("12") || single_digit("") || single_digit("x") { return 57 }
     return 0
 }"#;
     let product = asm_lane_product("legacy-0", src);
