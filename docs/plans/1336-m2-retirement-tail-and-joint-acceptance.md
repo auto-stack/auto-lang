@@ -339,6 +339,11 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AutoWeb cbef764 以四仓 web owner 选项 cargo nextest run --locked --offline --no-fail-fast --no-tests fail，399.218s，189/192、2 skipped，3 项 http_generation 在 canonicalize 工作树 target 时遇到 OS error 2。外置 CARGO_TARGET_DIR 不会自动创建测试内指定的 target，补建真实目录后按 binary(http_generation) 原断言重放，3/3 退出 0，227.045、10.984、9.711s，合计 247.740s。该预检不替代正式四仓汇总。
 - Windows 解锁后，同一 ui-owner02 二进制以 --exact 串行重放，剪贴板读回和窗口区域穿透通过，标题栏拖动仍失败。屏幕 3840×2560，窗口 DPI 216，SendInput 成功但前后矩形同为 (80,80,1400,900)，保留为待定位，未归入锁屏豁免。
 
+### T-01／T-04 核对 UI 存量与 Linux 专属回归
+
+- 对照 ui-owner02 与原 required_listed 3101 项，现役完全同名 1958、既有媒体迁移 10、已定位删除记录 1133。原 required_active 3083 中相应为 1954、10、1119。现役列出 2378（新增 420），活动 2373（新增 419），另有原条件忽略 5。未用新增数量与退役数量相抵，保留旧清单和未决门槛。
+- 在指定 192.168.29.131 核对 ui-ime-eg 的 linux_ipc.rs、linux_ipc_tests.rs、rqhost.rs、rqhost_ime.rs 与 1324 AutoUI d3a4d21d 四文件 SHA256 逐一相同。sdk-target/debug/deps/auto_ui_runtime-a85ec12add0b8eec 的 SHA256 为 1d7726a5cc867cb89ab03cc0712072f224d5824ddd5daf83eaf001e3fe5b31bf。--test-threads=1 ui::desktop_protocol::linux_ipc 首次 7/8（0.10s），自选 XDG_RUNTIME_DIR 过长，stale_socket 的真实 bind 被拒。缩短到 ~/plan-artifacts/plan-1336/i2，权限 0700，二进制哈希复核不变，串行 8/8，0.11s，1038 filtered。覆盖双进程共享段与 UDS、单实例、失效套接字和存活监听、长度越界拒绝、名称与清扫。前次 wait-test 与 ui-ime-check 分别 1/1（0.02s 与 0.00s）。无 Linux 用例在 Windows 执行。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
