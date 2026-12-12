@@ -2,6 +2,22 @@
 
 [AMP 自举交接](../59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)补充 M7、M8 既有验收。M7 在三代和 Rust 快照的记录中标出真实执行路径，M8 在隔离接管与恢复时重放。后续语言能力的排期见 [AMP 长期路线](amp-roadmap.md)。
 
+<a id="v06-m7"></a>
+
+## 联合 M7 · AAC、AAV、AA2R 完整自举（2026-12-13）
+
+当前起点是 [1143 的部分认证](../../specs/auto-ac/aac-certification.md)。[M6](ace-ffi-completion-roadmap.md#v06-m6)交付迁移必需的调用与恢复条件后，按 [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap)执行。M7 保留 RACE 作参考，M8 决定生产切换。原 AAC 1044～1056 任务与局部三代结果均有各自适用范围。
+
+| 交付 | 可并行的条件 | 退出判据 |
+|---|---|---|
+| 共享层 | 按[内存安全与 AMP 交接](../78-v06-aace-and-product-architecture.md#safety-amp)重放适用的所有权、确定性回收与编译期用例。先核 M3 矩阵、M4 语义和 M5 接口，锁定 HIR、MIR、ABC、标准库、CTE 与原生服务版本。 | 旧 116 项、新增必验项与未配对项逐行有依据。正例比值、效果与清理，负例比阶段、码与诊断。不能靠三代错误相同通过。 |
+| AAC | 在共享 MIR 与服务边界稳定后，推进多模块、增量、资源、效果和 FFI。 | 原生三代真实重建，逐模块与完整语言认证通过，产物固定点及篡改反控有效。 |
+| AAV | ABC 与宿主接口冻结后与 AAC 并行。复用旧 AAVM 的差分方法，重新实现新版执行语义。 | 装载验证、调用和闭包、集合、异常、任务、资源、驻留更新与 CTE 均用真实 Auto 执行器复验。保留的 Rust 原语不得承接整段解释。 |
+| AA2R | 受检 HIR 冻结后即可并行。使用结构化语义事实，覆盖资源、错误、provider、工程生成与分发。 | 转译含自身的三组件和共享层，独立构建可运行的 Rust 快照。从快照重建 ACE 并重新转译，核行为、依赖和产物。禁止回调手写 Rust 发射器。 |
+| 合流 | 三者同为必交。改变共享接口时统一修订并复验所有消费方。 | 同版复验 Native 自举、Rust 恢复、性能和真实工程。提交版本、步骤、负例及差异给 [M8 独立构建](../78-v06-aace-and-product-architecture.md#cutover)，保留可用的旧种子。 |
+
+## AAC 原计划与历次审计（历史）
+
 G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），AAC 下一入口为 1044/T-01。
 
 > 与其余ACE子路线的关系见[统一计划总览](ace-route-plan-map.md)。AAC在985/A稳定出口后与M2-B并行，非M2硬门。

@@ -1,5 +1,7 @@
 # ACE里程碑与v0.6/v0.7版本边界
 
+> **适用性更新（2026-12-13）。** [联合路线](../../roadmap-v0.6.md#joint-milestones)和 [Design 78](../../design/78-v06-aace-and-product-architecture.md)取代本文旧版次及分期。M2 仅在 Windows 签收 ACE/AGE，Linux 桌面、应用与发行安装归 M3。M6 Rust FFI、M7 自举、M8 接管均在 v0.6，M13 后才正式联验。以下正文为当时的决策记录。
+
 > **2026-11-03 M1新裁定（优先于下文“骨架成立”的旧表述）**：M1=有限语言范围内架构机制完整贯通，语法/特性覆盖可有限，必需核心机制不得仅停留在探针或延后M2。统一源码语法入口及语义查询/受检IR/真实AV CTE/cache/资源/有限ABI/在线更新/测试机制逐项联验为必需，见[完整裁定SYN/ARCH门](ace-m1-architecture-completeness-decision-2026-11-03.md)。原M1门+C新增门+SYN-01..06+ARCH-01..08全部成立才签章；本轮只规划，非已经交付。M2全语言/场景覆盖、产品替换与disable仍须实际完成，v0.6硬门与v0.7 AACE保持。
 > 机制剩余已作[调查与三包规划](ace-m1-architecture-gap-audit-2026-11-03.md)：927→928→929仅关闭语法统一与消费门；语义查询/实例/CT接线、有限ABI桥及最终组合验收仍待立项，当前不签M1。
 

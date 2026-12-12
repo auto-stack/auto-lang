@@ -1,6 +1,12 @@
 # v0.6 M2 跨仓计划盘点 · 2026-12-12
 
-**建议先收口 5 份现有计划的 M2 交付，再决定联合标签。** 按[路线图](roadmap-v0.6.md#v06-m2-tag-gate)和 [1336 AC-01～05](plans/1336-m2-retirement-tail-and-joint-acceptance.md)筛选。测试治理[新草案 1337](plans/1337-m2-test-discovery-and-regression-closure.md)在盘点中取号，可与各线补验同步进行。当前不满足打标条件。
+> **2026-12-13 更新** 本页为 12 月 12 日历史快照。下文的 5 份前置、剩余步数、1337 r2 与双平台签收条件均已过期，保留当日统计和失败记录供追溯。现行顺序见 [M2 Windows 签收](roadmap-v0.6.md#v06-m2-tag-gate)，当前状态见[跨仓清单](v06-plan-impact-2026-12-13.md)。
+>
+> 1324 与 UI-180 已归档。1336 r4 前段主要修复落主并冻结 Windows 基线后执行 1337 r3，再由 1336 签收。OS-062 与发行仓 001 已按收窄范围归档，Linux 和安装态交 [M3](roadmap-v0.6.md#v06-m3) 另立计划。
+
+## 2026-12-12 盘点原文
+
+**当日建议先收口 5 份现有计划的 M2 交付，再决定联合标签。** 按[路线图](roadmap-v0.6.md#v06-m2-tag-gate)和 [1336 AC-01～05](plans/1336-m2-retirement-tail-and-joint-acceptance.md)筛选。测试治理[新草案 1337](plans/1337-m2-test-discovery-and-regression-closure.md)已修订为 r2，暂缓启动。各线先验收自身改动，主要功能落主后执行 1337，交回 1336 做最终联合签收。当前不满足打标条件。
 
 | 建议归类 | 原有计划 | 含新增草案 | 处理原则 |
 |---|---:|---:|---|
@@ -12,16 +18,17 @@
 
 ## 1. 剩余工作与执行顺序
 
-按文档计数，1324 余 3 步、UI-180 余 4 步、OS-062 余 9 步、发行版 001 余 5 步、1336 余 5 步，共 **26 步**。OS-062 采用开发树 4/13，若只读主检出则为 30 步。含新草案另加 7 步。步骤含相互交接、已做待验、独立复审与归档，工时不能按步数推算。按以下依赖排期。
+按文档计数，1324 余 3 步、UI-180 余 4 步、OS-062 余 9 步、发行版 001 余 5 步、1336 余 5 步，共 **26 步**。OS-062 采用开发树 4/13，若只读主检出则为 30 步。1337 r2 另有 10 步，合计 36 步。步骤含相互交接、已做待验、独立复审与归档，工时不能按步数推算。按以下依赖排期。
 
 | 顺序与责任 | 已有依据 | 关闭条件 |
 |---|---|---|
 | 先行 · 1336 T-01 / AC-01 | 22 份旧依赖清单最近明确进度 12/22。此后 UI 外部消费者编译探针 24/24，RCPT-ID 和 RCPT-ID-F 仍缺同版材料。 | 按文件核余下最多 10 份的状态，不推断 10 份全失败。补 distribution、792、switch-drill 收据，核现役解析、构建、业务与负控。`cargo t web-delivery-controls generated-delivery-controls` 加 `scripts/web-four-repository.py`，核 `lang-web-e2e` 及四仓子项终态。 |
-| 同期 · 1337 → 1324 / 1336 | 历史定向实跑 2,203/2,211，另有视频组合编译失败。UI 两个修复已见于开发分支。 | 先核候选与发现数，再修实现、夹具或注册，按原特征复验。覆盖既有承诺的缺陷退回对应行，其他语义扩展交 M3-A。 |
+| 当前 · 各仓自验 | 历史定向实跑 2,203/2,211，另有视频组合编译失败。部分修复已见于开发分支。 | 各仓继续验证自己的修复并记录版本，1336 可提前定位三端失败。 |
 | Windows · UI-180 → 1324 → AC-02/04 | v8 的 25 个 gitlink 对应 29/29 入口启动及关闭。[1328](plans/archive/1328-a2r-module-size-and-compile-time.md) 的另一冻结候选为 19/28 A2R 首帧。AutoShell 基本业务已由 1336 T-02 接收。 | UI-180 锁工具摘要，补两个 host-gallery，核 40 demo + 29 app + 2 gallery、28 App 双路线对账。1324 用正式安装候选核 os-config 两条后端、逐 App 业务、持久化、失败恢复、重开与进程回收。复核 AutoShell 入口与负控。首屏和业务分开计。 |
 | Linux · OS-062 → AC-04 | 1336 安装态记录有独立窗 Counter 点击、Notes 中文保存及重开。锁释放后原草稿一次重试已写入 revision 5，RQ 重开可见。RQ Counter 鼠标已验，键盘未激活，RQ Notes 拼音仍按英文输入。 | 在专用 NixOS/COSMIC Wayland 环境补 Tab/Enter/Space、IME 组合提交、emoji、字体和窗口尺寸。按 Counter/Notes × independent/RQ 四格核真实 ELF、宿主身份、共宿主隔离、故障回收、干净安装和重装后数据。分项成功不能签整格。 |
 | 发行 · distro-001 → AC-04 | 1336 已实测空盘安装、脱离 ISO 硬盘启动、更新、运行中回退及启动菜单回退。001 自身进度仍在 T-06。 | 对照介质、锁、应用和系统代际接收已有记录，补取消、受控失败、目标隔离、构建失败保留产物、安装说明与清单。最终同版整合 062 和声明支持的应用。 |
-| 共享改动冻结后 · 1336 T-03 / AC-03 | [1068 矩阵](specs/ace-migration/m2-three-backend-parity.md)给出必做集合。历史签收早于最终删码和本批修复。 | `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity`，加适用 `case-ac-native`、`ace-native`、`ace-a2x` 与实际宿主。用同源输入、独立预期核 AV、真实 AC/A2R 的语言、标准库、FFI、异步取消、AGE 状态和恢复。 |
+| 主要功能落主后 · [1337 r2](plans/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) | 716 个语言用例中四路均启用 504 个，另有 142 个部分启用、70 个仅旧 VM。 | 核 UI 历史失败、特征组合、漏注册和批量回归，逐项对账 70 个继承项、48 个 AC 具名跳过、27 个诊断差异和 2 个所有权分歧。原始集合有交集，按用例和后端记账。非承诺扩展交 [M3-A](roadmap-v0.6.md#m3-a-coverage)。 |
+| 接收 1337 并冻结后 · 1336 T-03 / AC-03 | [1068 矩阵](specs/ace-migration/m2-three-backend-parity.md)给出必做集合。[三组分轮通过记录](plans/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)须核对最终候选。 | `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity`，加适用 `case-ac-native`、`ace-native`、`ace-a2x` 与实际宿主。用同源输入、独立预期核 AV、真实 AC/A2R 的语言、标准库、FFI、异步取消、AGE 状态和恢复。 |
 | 汇合 · 1336 T-04～06 / AC-04～05 | [批量台账](plans/.last-batch-regression.json)只覆盖 1255、`3f9a9926f3`，32 通过、2 失败、2 不适用。已有 `v0.6-ACE-M2` 对应 `58a1046b52`。 | AV 承诺矩阵全过后移除 `-r vm`。A2R `-r rs` 生成、冷编译、实窗与业务全过后移除 `-r rust`。分别核帮助、旧选项拒绝、新入口。最终主检出单实例 `cargo t all` 与 UI/Man/OS/App 各仓验证，复核子项、落主、安装物和版本清单。独立复审后方可建立并回读 `v0.6-M2`。 |
 
 **版本交接。** 盘点时 1324 Windows 开发树为 Lang `dc6dedd2b2`、UI `a39f20feb7`、Man `859715e44a`、Web `2fdcb7aaef`、OS `b3b56baddb`。OS 已将 Notes 从 `938760e` 升至 `78d2b4a`，已有验收 3/3 和存储 83/83，需补正式注册入口及最终安装候选。1336 开发树为 Lang `7a4ea84217`、UI `7669b3f3bf`、Man `afbc917636`、Shell `cd0d3a27c4`、distro `ebdd8bef21`。OS-062 树为 `170c708b27`。这些是本地树的 HEAD，未提交变更与采用版本须另核。1325、1327～1329、OS-096、UI-181～185 和 AGE 031 已归档，只核版本及受影响消费结果。
@@ -30,17 +37,17 @@
 
 ## 2. 逐项分类
 
-按仓名和计划号唯一计数。状态和进度取本地主检出文件头，＊ 表示未跟踪（10 份），△ 表示本地修改（2 份）。表内分类与排期是建议，未更改任何原计划状态。M3 候选不自动加入发行承诺，暂停或只获规划授权的项目保持原限制。
+按仓名和计划号唯一计数。状态和进度保留盘点时本地主检出文件头，后续归档只更新链接和备注，＊ 表示未跟踪（10 份），△ 表示本地修改（2 份）。表内分类与排期是建议，未更改任何原计划状态。M3 候选不自动加入发行承诺，暂停或只获规划授权的项目保持原限制。
 
 ### M2 必须完成（5）
 
 | 仓 / 计划 | 主检出状态 | 交付边界与下一步 |
 |---|---|---|
 | [auto-lang 1324](plans/archive/1324-m2-windows-app-acceptance.md) Windows 应用验收 | executing 3/6 | T-04 核正式安装及逐项业务，T-05 独立复审，T-06 对账落主，向 1336 交付。 |
-| [auto-ui 180](../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) AV 画廊与双路线复验 | drafting 0/4 | T-01～04 锁版本、71 个 AV 入口、28 App 的 A2R 对账及交接。1324 接收适用实窗，业务另验。 |
-| [auto-os 062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) Linux 原生和 RQHost | drafting 0/13 △ | 开发树 codex/plan-062-dev executing 4/13。T-05～13 含四格、共宿主、安装、回归、复审与落主。 |
-| [auto-os-distro 001](https://github.com/auto-stack/auto-os-distro/blob/main/docs/plans/001-nixos-cosmic-iso.md) NixOS + COSMIC 安装介质 | executing 5/10 | T-06～10 接收 1336 实测差量，补失败演练、安装说明与清单，完成复审归档。 |
-| [auto-lang 1336](plans/1336-m2-retirement-tail-and-joint-acceptance.md) 退役尾项与联合签收 | executing 1/6 | T-02 基本业务已接收。T-01、03、04、05、06 依次汇合夹具、同源、平台、复审与标签。 |
+| [auto-ui 180](../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) AV 画廊与双路线复验 | drafting 0/4 | T-01～04 锁版本、71 个 AV 入口、28 App 的 A2R 对账及交接。1324 接收适用实窗，业务另验。 |
+| [auto-os 062](../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) Linux 原生和 RQHost | drafting 0/13 △ | 开发树 codex/plan-062-dev executing 4/13。T-05～13 含四格、共宿主、安装、回归、复审与落主。 |
+| [auto-os-distro 001](https://github.com/auto-stack/auto-os-distro/blob/main/docs/plans/archive/001-nixos-cosmic-iso.md) NixOS + COSMIC 安装介质 | executing 5/10 | T-06～10 接收 1336 实测差量，补失败演练、安装说明与清单，完成复审归档。 |
+| [auto-lang 1336](plans/1336-m2-retirement-tail-and-joint-acceptance.md) 退役尾项与联合签收 | executing 1/6 | T-02 基本业务已接收。T-01 继续核夹具。T-03 先探测，接 1337 后完成同源复验，再汇合平台、复审与标签。 |
 
 ### M3 承接（10）
 
@@ -61,16 +68,16 @@
 
 | 仓 / 计划 | 主检出状态 | 交付边界与下一步 |
 |---|---|---|
-| [auto-lang 1004](plans/1004-auto-plan-current-contract-specs.md) 计划与 Specs 联动 | drafting 0/5 | 核对 auto-musk 107 后仍缺的技能、模板和反例，按现行规范修订。 |
-| [auto-lang 1008](plans/1008-ros2-sdk-interface-generation.md) ROS2 接口生成 | drafting 0/6 | 正式 v0.6 专项。冻结接口包及生成类型，供 1010。 |
-| [auto-lang 1009](plans/1009-ros2-sdk-runtime-and-task-semantics.md) ROS2 运行时 | drafting 0/6 | 与 1008 并行定义节点、任务、取消和回收边界。 |
-| [auto-lang 1010](plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) ROS2 双端工具 | drafting 0/6 | 接 1008/1009，验 ACE 两端与工程入口。 |
+| [auto-lang 1004](plans/archive/1004-auto-plan-current-contract-specs.md) 计划与 Specs 联动 | drafting 0/5 | 盘点后已归档，现行技能与模板以归档交付为准。 |
+| [auto-lang 1008](plans/archive/1008-ros2-sdk-interface-generation.md) ROS2 接口生成 | drafting 0/6 | 正式 v0.6 专项。冻结接口包及生成类型，供 1010。 |
+| [auto-lang 1009](plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) ROS2 运行时 | drafting 0/6 | 与 1008 并行定义节点、任务、取消和回收边界。 |
+| [auto-lang 1010](plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) ROS2 双端工具 | drafting 0/6 | 接 1008/1009，验 ACE 两端与工程入口。 |
 | [auto-lang 1018](plans/1018-ros2-sdk-official-examples-conformance.md) ROS2 官方基础示例 | drafting 0/9 | 接 1010，按真实示例核双端一致性。 |
 | [auto-lang 1019](plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) turtlesim 教程 | drafting 0/8 | 接 1018，验公共 SDK 与互操作。 |
 | [auto-lang 1011](plans/1011-ros2-sdk-workflow-and-autoui-console.md) ROS2 工作流与控制台 | drafting 0/6 | 接 1019，核真实工作流及 AutoUI 消费。 |
 | [auto-lang 1012](plans/1012-ros2-sdk-autonix-release-and-certification.md) ROS2 发行终验 | drafting 0/6 | 接 1011 和发行环境，计入正式 v0.6 联验。 |
-| [auto-ui 191](../../auto-ui/docs/plans/191-age-f1-rally-vehicle-hud-and-audio-runtime.md) AGE F1 引擎 | drafting 0/8 | 与 AGE 049 配套，开发树已建。车辆物理、HUD、音频与宿主增强独立验证。 |
-| [age-examples 049](../../age-examples/docs/plans/049-age-f1-prism-coast-rally-playable-overhaul.md) AGE F1 示例 | drafting 0/8 | 开发树已建。消费 UI-191，按旗舰示例验收。 |
+| [auto-ui 191](../../auto-ui/docs/plans/archive/191-age-f1-rally-vehicle-hud-and-audio-runtime.md) AGE F1 引擎 | drafting 0/8 | 与 AGE 049 配套，盘点后已归档。车辆物理、HUD、音频与宿主增强独立验证。 |
+| [age-examples 049](../../age-examples/docs/plans/archived/049-age-f1-prism-coast-rally-playable-overhaul.md) AGE F1 示例 | drafting 0/8 | 盘点后已归档。消费 UI-191，按旗舰示例验收。 |
 | [auto-ui 167](../../auto-ui/docs/plans/167-rust-component-programmatic-scroll.md) Rust 组件程序化滚动 | drafting 0/2 | 复现 AutoPub G-01，核实际组件宿主，保留既有滚动路径。 |
 | [auto-down 088](../../auto-down/docs/plans/088-publishing-long-document-template-profiling.md) 长文档模板性能归因 | drafting 0/2 | 重放 AutoPub 大稿，分段计时，独立处理性能问题。 |
 | [auto-pub 001](../../auto-pub/docs/plans/001-native-preview-probe.md) 原生预览探针 | reviewed 5/5 | 已复审，核交付及归档。G-01 由 UI-167 跟进。 |

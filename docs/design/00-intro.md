@@ -1,5 +1,9 @@
 # Auto Language 设计文档总览与索引
 
+## v0.6 联合设计（2026-12-13）
+
+[Design 78 · 整体设计与 ACE 自举接管](78-v06-aace-and-product-architecture.md)统一语言、三条执行路线、AGE 服务与恢复边界。[内存安全和 AMP 的阶段交接](78-v06-aace-and-product-architecture.md#safety-amp)规定自举前后的复验范围。[M1～M13 交付路线](../roadmap-v0.6.md#joint-milestones)维护版本进度，[跨仓计划核查](../v06-plan-impact-2026-12-13.md)记录在途交接。
+
 当前配置迁移设计：[ACE M2-B配置文档求值与982合同](ace-config-document-evaluation.md)（2026-11-17，target-state；982原B-CONFIG承接共享前门/AV/公开owned接口及Man消费，复用969/979，不新增Plan。已交A保持，能力未实施）。
 
 ## AGE M2三路线当前入口（2026-11-17，仅规划）

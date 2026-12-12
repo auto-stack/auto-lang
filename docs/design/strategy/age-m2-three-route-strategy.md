@@ -2,6 +2,8 @@
 
 **联合 M4 与 AMP。** 复用 [Design 79 的事件样本](../79-amp-unified-meta-programming.md#amp-m4-m6)。在等价绑定环境中，对照普通函数与组件事件内的同一合法调用和错误实参，核对绑定、诊断类别与原文件位置。事件上下文独有的拒绝另列，交给 M5 保留结构化来源。
 
+> **2026-12-13 · v0.6 联合路线。** [AGE 服务边界](../78-v06-aace-and-product-architecture.md#ownership)在 M4 分离普通语言与图形领域规则，M5 解开 `age-ace-session` 对 Rust 编译器私有类型的依赖，M6 验 Rust 宿主反向调用。M8 复验 AV、AC、A2R 的场景、事件、渲染与资源回收。保留 Rust GPU、物理和窗口服务，AGE 全面 Auto 化不阻塞本版。以下为 AGE 局部分期与历史进度。
+
 2026-11-26，AutoUI U04–U06 的 17 项中已归档 16 项，剩余 1 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。110、111、115、121 已双端交付归档，只剩 120 Auto Edit。120 的 AV/Iced 阶段收据已落主，A2Vue 浏览器仍待收口。W1 的 AV 矩阵可独立对账。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收正式证据并执行最终三端验收。
 
 2026-11-17，target-state v1；**仅规划，未实施/测试/建树/素材/真实模型调用/发布**。本页是三路线的当前统一策略，替代旧M3/M4排期，历史文件名/标签/已交范围保持。架构与任务数据流见[共同设计](../autographics/age-m2-three-route-architecture.md)，引擎详细实现边界见[引擎合同](../../../../auto-ui/docs/design/autographics/age-m2-engine-extension-contract.md)，产品见[AutoForge架构](../../../../auto-forge/docs/design/architecture.md)。980/981 收基础能力，原产品义务按下列计划继续，已交来源沿原身份复用。

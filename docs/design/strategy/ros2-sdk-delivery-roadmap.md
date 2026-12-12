@@ -1,5 +1,7 @@
 # Auto ROS2 SDK：v0.6 分阶段交付路线
 
+> **2026-12-13 · v0.6 联合路线。** ROS2 SDK 保持 R0～R5、官方示例和 R06-01..12。M6 用真实视图、回调和取消检验互操作，M8 复验发行 SDK 与 AV/A2R 身份，M13 联调 IPC、Topic、Action 和故障恢复。首版不依赖 M13。1012 交付专项收据，[正式版本](../../roadmap-v0.6.md#v06-joint-acceptance)另核同版差异。
+
 > 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
 **2026-12-13 · R0–R3 已归档，下一项为 1339。** 初步 SDK 已在 Ubuntu 22.04 x86_64、ROS 2 Humble、Fast DDS 回环运行。接下来按 **1339–1345 → 1018 → 1019 → 1011 → 1012** 推进。七份端点扩展计划和四份下游计划均为草案。
@@ -30,7 +32,7 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | E1 [1018 官方基础示例](../../plans/1018-ros2-sdk-official-examples-conformance.md) | OF-01..05，官方双向 Topic、Service、Action、参数和干净工程教程 | 1010、1345 正式来源及 1007 官方输入 | 原版独立节点与普通 Auto 源码双端互验，供 1019 | drafting r2，0/9 |
 | E2 [1019 turtlesim综合教程](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | TS-01..05：运动/Pose、服务、RotateAbsolute/取消、实例与恢复、AV/A2R教程 | 1018已交；官方Qt/显示环境实际准入，普通CLI不等AutoUI/AGE | 数据/错误/必要画面分别验；供1011，不代传感器生产 | drafting r1，0/8 |
 | R4 [1011 工作流与控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 一个真实工作任务＋AutoUI、项目所需tf2等；R06-10 | 1010/1019正式来源、980/auto-ui所需Linux UI/事件切片、1007通用传感器基线 | 真实对端任务/反馈/取消/失败恢复/回放；供1012 | drafting r3，0/6 |
-| R5 [1012 Aunix与终验](../../plans/1012-ros2-sdk-autonix-release-and-certification.md) | Aunix安装Humble并实跑、ARM64实板验证、更新恢复、长稳/性能和联合验收；R06-11/12 | 1007–1011及1018/1019交付，发行owner候选与ACE M2最终SDK/无legacy来源 | R06全齐、候选身份/安装产物/文档一致，专项签章 | drafting r3，0/6 |
+| R5 [1012 Aunix与终验](../../plans/1012-ros2-sdk-autonix-release-and-certification.md) | Aunix安装Humble并实跑、ARM64实板验证、更新恢复、长稳/性能和联合验收；R06-11/12 | 1007–1011及1018/1019交付，发行候选和 M2 无旧链基线，绑定实际 SDK 与引擎 | R06全齐，M8 后按新候选核身份变化与适用复验 | drafting r4，0/6 |
 
 ### 已验证到哪一步
 

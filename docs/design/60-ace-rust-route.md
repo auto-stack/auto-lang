@@ -1,5 +1,7 @@
 # Design 60 · ACE Rust 路线
 
+> **2026-12-13 · v0.6 联合路线。** [联合 M6](strategy/ace-ffi-completion-roadmap.md#v06-m6)验证 AV/Rust provider、AC 原生调用、A2R 工程及 Rust 宿主反向调用。[M7](strategy/aac-delivery-roadmap.md#v06-m7)由 AA2R 生成含自身的 Rust 源码恢复包。AV 调 Rust、转译到 Rust 和从 Rust 快照引导各有独立验收。
+
 2026-11-30 更新。按用户指定顺序先交 AV/RS（含 `*.rs.at` 标准库），再交 A2R 并替换 v0.5 A2R。本文记录原五批及公共语言齐平后续的实施分工与验收，支持状态以 current Spec 和正式交付为准。
 
 ## 1. 两条执行链

@@ -11,13 +11,15 @@ first_followup_plan: PLAN-827
 
 # AV真实源码运行与旧AVM替换路线
 
+> **2026-12-13 · v0.6 联合路线。** 本页旧 AVM → AV 的退役义务归 M2。新版 [AAV](aac-delivery-roadmap.md#v06-m7)在 M7 接管 ABC 执行主体，M8 同验源码前门、CTE、宿主和在线更新。旧 AAVM 实验只作方法参考，原 AACE 版次已由联合路线取代。
+
 > **2026-11-02最新完成边界**：[M2合同r2/REP-01..11](../../plans/reports/ace-replacement-first-m2-contract-2026-11-02.md)明确M2补全ACE并替换旧AutoVM/A2X。G0–G8仍是取证/实施逻辑，不是延到M4才退役：AutoUI各现有模式、AutoMan及全部CLI/SDK/嵌入/服务场景、全在用A2X目标须接管，旧执行/AST发射实现退出default/all-features构建、注册、链接、发行、工具和日常测试。可分批切换但全部接管+disable才签M2；未知/未执行不减分母、不留legacy fallback。M3/M4新增扩展当前不规划，原M1含C/现有Plan合同与AACE v0.7保持，本轮不实施。
 
 上层入口：[ACE总路线 §0](auto-native-backend-evolution.md)（原称AC/AV/AJ总路线）。后续规划先按其步骤核实现状与依赖，再由本路线选择G阶段/工作包，已有匹配Plan优先复用，不因候选排序自动新建或执行计划。
 
 ## 1. 目标与边界
 
-2026-10-24用户确认：本路线扩面/迁移属于v0.6 Rust版ACE的M1–M4成熟度目标，需复刻现有AutoVM/A2X全部示例及对应消费路径；Auto实现的AACE延后至v0.7，须先满足Rust版成熟度门。四里程碑与G0–G8不是相同编号体系，后者继续逐项提供AV取证；A2X按对应后端/目标另补实际转译运行证据，详见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。当前各Plan支持面/进度不扩大，也不把本轮文档修改当迁移完成。
+2026-10-24用户确认：本路线扩面/迁移属于v0.6 Rust版ACE的M1–M4成熟度目标，需复刻现有AutoVM/A2X全部示例及对应消费路径；AACE 纳入联合 M7～M8，须先满足 Rust 版成熟度门。四里程碑与G0–G8不是相同编号体系，后者继续逐项提供AV取证；A2X按对应后端/目标另补实际转译运行证据，详见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。当前各Plan支持面/进度不扩大，也不把本轮文档修改当迁移完成。
 
 目标是逐步让**原始Auto程序经真实前端→受检共享MIR→新ABC→AV运行，并最终由AV承接所有决定保留的旧AVM入口**。内核结构正确、typed fixture通过、单个例子能启动、默认CLI改名分别是不同成果。
 
@@ -51,7 +53,7 @@ ACE粒度演进按[Design43 §8.1](../43-ac-av-typed-mir-and-abc.md#81-函数级
 
 798、828、817/818和820–827全部实际交付后，可以认领ACE首版核心骨架基本成型，作为继续扩大真实源码/库/消费者的基础。各profile分别证明共享IR/AV、函数增量/cache/安装、有限CTE/native、数据/所有权、装载/编码与scalar文件入口；不把typed fixture能力或不同profile独立通过合并成全语言、全后端组合支持。
 
-G2及后续源码/stdlib、复合CTE/native、用户泛型/元编程/反射、宿主/产品迁移按现有语言及全示例缺口立Plan，纳入v0.6 Rust版成熟度；AACE/AAC/AAV主体迁移移至v0.7且在该门之后。完整AJ、增量发布器、block级增量及活对象/活帧迁移不在本批，仍按独立需求安排；G7/G8负责默认切换/旧AVM退役。下一批优先由827分母/程序与消费者缺口选切片，持续复验增量与资源合同，不为提前自举改变顺序。
+G2及后续源码/stdlib、复合CTE/native、用户泛型/元编程/反射、宿主/产品迁移按现有语言及全示例缺口立Plan，纳入v0.6 Rust版成熟度；AACE 主体迁移在该门之后，按联合 M6～M8 推进。完整AJ、增量发布器、block级增量及活对象/活帧迁移不在本批，仍按独立需求安排；G7/G8负责默认切换/旧AVM退役。下一批优先由827分母/程序与消费者缺口选切片，持续复验增量与资源合同，不为提前自举改变顺序。
 
 ### 2.3 2026-10-28下一批：源码、native收敛与共享窗口
 
@@ -113,9 +115,9 @@ G0允许“发现但未裁定”的差异带着owner进入清单，**只阻塞�
 | R6-U/I/F UI/会话/嵌入/FFI | AP-16/18/21及所有保留调用点 | 按consumer拆Plan，独立callback/持久状态/资源和实际用户动作 | 对应G4/G5、宿主owner；P1/P2 |
 | R7/R8 默认/退役 | 每SKU实际完整闭包 | 先候选安装和回滚→后移除旧依赖/工件消费者；不合成一个大merge | 对应G门及独立证据；收口P1 |
 
-优先级表示排期，不是支持面豁免。P0验证统一基础与常用程序，P1补长期存活/业务入口；P2生态切片可按真实消费者提前，但AACE实施遵守v0.7和Rust版成熟度门，不再随P2提前主体迁移；P3是JIT/OSR/NaN-boxing等无实际替换阻塞的优化。低优先级能力若属于全示例/保留SKU仍阻塞其替换，不能永久标后续。RF工作包具体依赖/范围由Plan冻结，不自动成为所有G门串行前置。
+优先级表示排期，不是支持面豁免。P0验证统一基础与常用程序，P1补长期存活/业务入口；P2生态切片可按真实消费者提前，AACE 实施遵守联合 M6～M8 和 Rust 版成熟度门；P3是JIT/OSR/NaN-boxing等无实际替换阻塞的优化。低优先级能力若属于全示例/保留SKU仍阻塞其替换，不能永久标后续。RF工作包具体依赖/范围由Plan冻结，不自动成为所有G门串行前置。
 
-RB现在是v0.7 AACE子线：先满足v0.6 Rust版ACE全示例及对应成熟度验收，再按[743主体合同](auto-acc-bootstrap-contract.md)冻结compiler-source-demand、compiled-language-support、组件/宿主桥和代际范围；不能仅以编译器源码子集可用提前实施AAC/AAV。旧AAVM/AA2R展示不作新AV或AACE证据，不新增双重进程内解释塔重型门；保留展示按真实编译+运行形态另验。
+RB 按联合 M7 自举子线执行：先满足v0.6 Rust版ACE全示例及对应成熟度验收，再按[743主体合同](auto-acc-bootstrap-contract.md)冻结compiler-source-demand、compiled-language-support、组件/宿主桥和代际范围；不能仅以编译器源码子集可用提前实施AAC/AAV。旧AAVM/AA2R展示不作新AV或AACE证据，不新增双重进程内解释塔重型门；保留展示按真实编译+运行形态另验。
 
 ## 5. 产品入口分母：最后替换的不只是auto run
 

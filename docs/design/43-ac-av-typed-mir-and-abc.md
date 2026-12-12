@@ -10,6 +10,8 @@ implemented_by_plans: []
 
 # Design 43：ACE统一架构、Typed MIR、ABC、CTE与增量发布
 
+> **2026-12-13 · v0.6 联合路线。** [Design 78](78-v06-aace-and-product-architecture.md#ownership)更新实施语言和出口。M4～M5 使 Checked HIR、Typed MIR 和 ABC 能被共享服务消费，M6 先验双向 Rust FFI，M7 同时交付 Auto 实现的 AAC、AAV、AA2R，M8 在原 RACE 主体不可用时验证增量、热更、编译期执行和生产入口。M9～M13 在新主体扩展。下文旧分版保留历史含义。
+
 > **2026-10-28续接基线**：798/828、817/818和820–827已有有限合同基础；868已归档交付，共享HIR→MIR唯一实现为experimental/auto-mir-lower。870的native data/owned扩面与871五域切换/退役尚待实施；862正在补入口/Unit全链，前端部分通过不等于全链交付。Typed MIR不再整体延期v0.7；A2X仍以结构化HIR为主入口，完整AJ/发布器不塞入本批。 统一进度快照与未完工作见[ACE续接基线](strategy/ace-implementation-handoff.md)，后续按current Spec/Plan及merge收据重核；本注不扩大原Plan验收。
 
 规划导航：[ACE总路线 §0](strategy/auto-native-backend-evolution.md)汇总共同设计、AV能力矩阵、真实程序替换路线及Plan入口，并规定后续规划的现状/依赖核验步骤。继续规划可只指定该总入口；本文负责统一技术合同。
@@ -25,7 +27,7 @@ implemented_by_plans: []
 | 名称 | 职责与阶段 | 不等同于 |
 |---|---|---|
 | ACE | Auto Compile & Execution；统一编译与执行架构，包括转译及共同增量/cache/热重载服务 | 三套独立工具的统称、或已全部交付的单一可执行程序 |
-| AACE | Auto语言实现的ACE主体；2026-10-24确认延后至v0.7，在Rust版ACE全示例成熟度门后实施 | v0.6的小子集自举、或仅包装Rust引擎的CLI |
+| AACE | Auto 实现的 ACE 主体，含共享语言层、AAC、AAV、AA2R。v0.6 M7 自举，M8 接管 | 单一源码子集可编译或仅包装 Rust 引擎的 CLI |
 | AC / `ac` | 编译入口/驱动，负责前端、语义/CTE调度、提前编译及发布；参照实现先用Rust，当前原生后端为Cranelift | 必须随每个应用携带的完整编译器 |
 | AV / `av` | 新架构Auto VM；先用Rust实现ABC解释执行，衔接模块/宿主与执行状态服务 | 旧AVM的改名或旧字节码兼容承诺 |
 | AJ | Auto JIT，按需快速编译与优化编译，复用AC的编译核心和产物服务 | 独立维护另一套语义/优化器，或已发布的`aj`命令 |
@@ -35,7 +37,7 @@ implemented_by_plans: []
 
 AV是长期产品名，不使用navm，也不在Auto迁移后改回avm。AAC/AAV表示实现阶段/主体；产品职责为AC/AV/AJ。正式CLI安装与包名兼容需要实施Plan处理，本文不改现有命令。
 
-先建立基础AC和共享语义合同、最小Typed MIR/新ABC/Rust AV，再接语义查询→AV→冻结结果，随后按依赖扩语言/FFI与产品消费。**2026-10-24用户明确：v0.6提高Rust版ACE成熟度，以复刻现有AutoVM/A2X全部示例和M1–M4验收为目标；v0.7再实施Auto版AACE（含约定AAC/AAV主体）**。不再以编译器源码的小子集可用作为提前迁移依据；当前保留Auto可消费的公共格式与接口，不启动主体重写。完整优化JIT/OSR等不因兼容目标提高而自动成为自举前置，具体主体/宿主桥/代际范围在v0.7冻结，见[版本合同](../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
+保留已有 AC、Typed MIR、ABC、Rust AV 和 CTE 的成熟度与全示例验收。M4 统一语义，M5 拆分依赖，M6 验 Rust FFI。按 [Design 78](78-v06-aace-and-product-architecture.md)在 M7 复验三组件及代际，M8 再切换。完整优化 JIT/OSR 不自动成为自举前置。
 
 ## 2. 共同管线与各层职责
 
@@ -488,7 +490,7 @@ Q4固定AC-native/AV/ACE-A2R-HIR/ACE-A2C-HIR分别对oracle；旧AVM/A2R/C保持
 
 ## 19. M2补全ACE并替换旧AutoVM/A2X（2026-11-02，target-state r2）
 
-**版本绑定（2026-11-02最新裁定）**：本节M2全部完成并disable旧实现是v0.6发布硬门，与M1含A2C及[发布门V06-ACE-01..05](../plans/reports/ace-v06-m2-release-gate-2026-11-02.md)共同验收。为此可调整发布时间（如晚一周），不是已测定工期；先核全场景关键路径，不以双引擎兜底或降低原门完成发布。下方或前文旧“退役不自动成为v0.6硬门”仅保历史，已由本裁定取代；AACE仍v0.7，本轮不实际切换/disable。
+**版本绑定（2026-11-02最新裁定）**：本节M2全部完成并disable旧实现是v0.6发布硬门，与M1含A2C及[发布门V06-ACE-01..05](../plans/reports/ace-v06-m2-release-gate-2026-11-02.md)共同验收。为此可调整发布时间（如晚一周），不是已测定工期；先核全场景关键路径，不以双引擎兜底或降低原门完成发布。下方或前文旧“退役不自动成为v0.6硬门”仅保历史，已由本裁定取代。联合 M7～M8 单独签收自举与生产接管。
 
 用户已明确M2唯一当前目标：“补全ACE能力，并替换旧引擎（AutoVM/A2X）”。执行合同见[M2 r2/REP-01..11](../plans/reports/ace-replacement-first-m2-contract-2026-11-02.md)。M2结束必须AutoUI/AutoMan等全部现有应用场景、旧A2X全部现有目标/公共入口及真实安装发行接管，并完成旧实现disable；不是只证明语言完整或替换就绪。旧M4迁移/部署/退役义务已并入M2，M3/M4未来新增扩展暂不规划。
 

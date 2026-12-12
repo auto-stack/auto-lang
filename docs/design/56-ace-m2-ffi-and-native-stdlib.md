@@ -1,5 +1,7 @@
 # Design 56：ACE M2 完整 FFI 与新版标准库
 
+> **2026-12-13 · v0.6 联合路线。** M2 继续按 Windows 消费者验收 ABI、库与接口，Linux 平台验证由 M3 承接。[联合 M6](strategy/ace-ffi-completion-roadmap.md#v06-m6)在其上验证迁移所需的双向调用、跨平台资源与自举条件。新用例不追加入 M2，原承诺缺陷仍由 M2 关闭。
+
 2026-11-19，W1 按 1071 原子面和 AutoUI 104–108 剩余 AV 分母验齐，正式 W2 由 [1097](../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交付，1074 消费 W2。AGE 领域来源见[AGE 交付表](strategy/age-m2-three-route-strategy.md#后继交付与消费)。1068 接收正式证据并执行最终三端验收。 普通 AC 修复按 [AAC 与现 AC 实施归属](59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
 > 2026-11-16 · proposed r13。完整 M2 范围仍在推进，947有限合同/console已交付，完整原生库未交；补充 [Design55](55-ace-m2-complete-language-and-product-replacement.md)，执行入口为 [M2路线](strategy/ace-m2-delivery-roadmap.md)。r2把945–948的调研/准备/最小接线统一移至M1正式tag之后，门见Design55 §1.1。本轮仅修改设计与 drafting 计划，不改 M1/941/999、canonical Specs 或产品代码。

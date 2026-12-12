@@ -1,5 +1,9 @@
 # ACE架构总路线：统一编译、解释、JIT、转译与增量热重载
 
+> **2026-12-13 · v0.6 联合路线。** [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap)和[版本路线](../../roadmap-v0.6.md#joint-m4-m13)取代以下旧版次。M6 验 Rust 服务，M7 同验 AAC、AAV、AA2R，M8 独立接管。Cranelift 继续发射用户原生程序。先用 AA2R → rustc 验证高性能 Gen1，区分编译器构建、编译用户工程和目标程序运行三类成本。§5 的深入优化按实测排期，直接 LLVM 后端不阻塞本版。
+
+## 历次路线决策与技术依据
+
 > **2026-11-14 AAC独立路线**：[Design59](../59-aac-native-bootstrap-and-compiler-subject.md)与[AAC路线](aac-delivery-roadmap.md)新增1044–1056草案：Auto版AC主体（含语法/语义/HIR→MIR/增量驱动），复用显式Cranelift/AV服务，M2-A稳定后可与M2-B并行。AAC独立验收、非M2硬门，仍属独立后续v0.7路线，不要求等全部产品迁移；旧相反排期被本条替代。当前仅规划/需求审计，不施工，不认领AAV或AACE整体完成。
 
 > 2026-11-09当前M2排程：A先交完整语言/新库/FFI及具名真实消费者，B集中接管所有产品、发行默认与旧实现退役；四端语言/资源/原正式计量仍分别验收。AC的Auto主体AAC/ACC与更大AACE仍独立后续v0.7，非M2硬门，不因A语言完整自动认领自举；不同时强加自研机器码后端。详[Design55 §16](../55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)。此条替代早期全面交错排程，不改原已交实现。
@@ -78,7 +82,7 @@
 | 828之后如何排期、哪些可以并行？ | [执行顺序与交接合同（2026-10-21更新）](../../plans/reports/ace-execution-order-and-incremental-compatibility-2026-10-20.md) | 优先817/818、827及820功能线；825/826择机插入，公共核心单写，独立消费层可并行 |
 | 语法、全局cache、ABI和元编程的共同约束在哪里？ | [Design39语法/增量](../39-ac-incremental-syntax-and-language-platform.md)、[40产物/cache](../40-compiler-artifacts-and-cache-lifecycle.md)、[41 ABI](../41-interface-metadata-and-foreign-abi.md)、[42语义/CTE](../42-semantic-metadata-inference-and-comptime.md) | 按涉及的接缝读取，不另建重复类型系统、store或解释器 |
 | Auto/Atom如何成为通用parser generator及语言工具平台？ | [Design39长期定位与路线](../39-ac-incremental-syntax-and-language-platform.md#language-tool-infrastructure) | CST/AST/HIR、生成器与小运行库、ABC/A2X插件和auto-edit/语义LSP分层；787有限实验与完整目标区分，本次仅设计 |
-| AACE与Rust版ACE如何分版？ | [版本/里程碑合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)、[主体/代际合同](auto-acc-bootstrap-contract.md)、本文§0.7 | v0.6先Rust版全示例成熟度与迁移，v0.7再实施AACE；自举、产品替换和后端更换分别验收 |
+| RACE 如何交接 AACE？ | [整体设计](../78-v06-aace-and-product-architecture.md#cutover)、[代际验收](aac-delivery-roadmap.md#v06-m7) | v0.6 M6 验 Rust FFI，M7 自举，M8 接管。机器后端另选。 |
 | 现在实际已交付什么？ | [Spec总览](../../specs/overview.md)、[Spec索引](../../specs/INDEX.md)，按任务进入auto-ac/auto-hir/auto-semantics/auto-lang/vm/stdlib等模块 | current Spec为现状知识；代码/测试核实观察，Plan与收据确认具体交付。auto-av等拟议Spec必须先确认存在，不把计划中的路径当已交付 |
 | M1还缺什么、哪些M2能力已推进、865/863之后怎样收口？ | [2026-10-29 M1/M2收口对账](../../plans/reports/ace-m1-m2-closure-roadmap-2026-10-29.md) | 按缺口族列能力/判定owner、已立项/待立项与关闭条件；当前登记116行，旧gap不等净能力缺口；不是新验收通过记录 |
 
@@ -146,7 +150,7 @@ block级编译复用、后续入口采用新版与活帧中途迁移分别验收
 
 M2已推进入口、集合/变体/is/有限for-in、record/text方法与拥有值源码；闭包/host-import由865/863继续推进。宽数值源码/算术、模块/全局/stdlib/HOF、泛型/meta/反射、复合CTE与必要FFI仍须按真实缺口另立包；不是typed能力自动扩面。M1收口与M2/M3扩面可交叉，完整AJ/发布器/block增量不成为全部旧能力兼容的自动前置；M4产品全示例/入口切换另验。
 
-各阶段从首例接文件化AutoDown、cache恢复重验/增量结构、现行P90≤2000ms和内存/资源预算；亚秒长期目标不伪称已达标。SDK/公共测试写面需拆分owner实际交接；旧产品默认、M1已批准NA/accepted-diff和a2r金样/cert双轴不因排波而变化。Rust版ACE v0.6成熟度、AACE v0.7边界保持。
+各阶段从首例接文件化AutoDown、cache恢复重验/增量结构、现行P90≤2000ms和内存/资源预算；亚秒长期目标不伪称已达标。SDK/公共测试写面需拆分owner实际交接；旧产品默认、M1已批准NA/accepted-diff和a2r金样/cert双轴不因排波而变化。保留 Rust 版成熟度门，AACE 执行联合 M7～M8。
 
 #### 0.4.2 共享A2X与HIR→Rust并行线（2026-10-30，仅设计）
 
@@ -176,7 +180,7 @@ AutoShader的近期边界见[最小设计草案](autoshader-minimal-language-and
 
 用户已提高v0.6成熟度要求：M1核心框架成立，M2现有语言能力完整，M3 Auto/C/Rust/Python混合生态可用，M4产品迁移与旧框架替换；四项均为Rust版ACE，不是Auto主体自举。M2/M3交叉推进，基础FFI/必要宿主随语言扩面提前；M4按入口持续验证后收口。全示例按源码/依赖/资源/后端/平台/feature建立分母和独立oracle，不以typed fixture、改写示例、skip或隐式旧引擎fallback冒认兼容。
 
-**AACE是Auto语言实现的ACE主体，明确延后至v0.7**；AAC（旧称ACC）/AAV是其组件子线。先完成Rust版ACE现有AutoVM/A2X全示例及成熟度验收，再实施主体迁移，不再因编译器源码小子集可用就提前并行。v0.6只保留将来Auto实现可消费的接口/格式，Rust版作为后续对拍基准。主体/宿主桥与代际范围由v0.7 Plan冻结，不把包装Rust前端或迁CLI当自举。
+本节原排期已被[联合 M4～M13](../../roadmap-v0.6.md#joint-m4-m13)取代。Rust 版成熟度与旧链退役继续在 M2 核实，AACE 在同一版本的 M7 与 M8 分阶段实施和接管。
 
 完整AJ/优化JIT、OSR/deopt、自主后端等不因兼容成熟度提高自动成为前置；所有现有Plan保持任务/进度/预算，后续按M2–M4缺口另拆Plan，既定D门与核心单写规则保持。完整合同与未达目标的处理见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
 
@@ -188,13 +192,13 @@ AutoShader的近期边界见[最小设计草案](autoshader-minimal-language-and
 
 | 子线 | v0.6 目标 | 验收与证据 |
 |---|---|---|
-| Rust版ACE成熟度；AACE移至v0.7 | 本版M1–M4、现有AutoVM/A2X全示例与对应消费路径真实兼容；先不实施Auto主体迁移 | 冻结示例/目标/依赖/宿主分母与强oracle，源码/语义/运行/转译、资源和迁移证据；v0.7另验主体/宿主桥与Gen1→Gen2→Gen3，不以Rust包装冒充AACE |
+| Rust 版成熟度与 AACE 接管 | 先核旧产品、全示例和真实消费链，再核新三组件与宿主联验 | 原分母和独立预期保持，三代自举和生产接管分别签收 |
 | 语义 meta/推导/实例化/双期反射 | 保留Design42本版元编程目标，按支持矩阵逐项推进 | 796有限探针及后续语言扩面分别验收；正反例、求值顺序、类型/声明身份、来源与失效可检查；编译期查询和runtime反射访问分别用真实消费者证明，不以描述所有类型证明已执行所有类型 |
 | Typed MIR/ABC/Rust AV→CTE | 已确认进入本版；先建立执行子集，再接真实编译期执行 | 798 的 Checked HIR→MIR→ABC→AV 与 native/独立 expected 对拍、恢复重验和资源拒绝；后续 CTE 需实际影响编译结果，验证权限/确定性/预算/依赖变化，不能用测试模型冒充 AV 执行 |
 | 增量/cache/语法服务 | 从首例纳入，不在末期补性能 | 冷/热、进程重启/跨工程、源码/依赖/配置改变真实命中和失效；首条用例纳入 AutoDown；沿PLAN-858/current Spec的开发期正式样本P90≤2000ms验收，长期亚秒及P95/P99分列；保留代表负载、样本、结构和内存门，记录完整请求而非只计编译阶段 |
 | 发布/重载/分层 AJ | 现有 native 支持面逐步落实增量发布；完整 AJ 后续专项 | 发布固定完整输入/闭包，真实链接运行，冷函数与缺 cache 不漏编；重载独立验证旧代存活/一致切换/失败回退。完整热点调度、OSR/deopt 和性能优化不自动纳入有限 AV 探针 |
 
-依赖顺序：已有AC/profile/store→796语义、797 ABI、798 MIR/AV独立阶段；按各Plan真实D门接CTE/语言/宿主与消费者扩面，再完成Rust版M4，v0.7才实施AACE主体迁移。797/798不是互相全局前置，既有合同不因本文改变；状态以当前Plan/Spec及review/merge收据为准。
+依赖顺序：已有AC/profile/store→796语义、797 ABI、798 MIR/AV独立阶段；按各Plan真实D门接CTE/语言/宿主与消费者扩面，再按联合 M6～M8 实施主体迁移。797/798不是互相全局前置，既有合同不因本文改变；状态以当前Plan/Spec及review/merge收据为准。
 
 拆分边界：实验核心保持独立 workspace、公开数据合同与受管 store，不引入旧 auto-lang AST/Value/UI/man 私有依赖。788 的正式 runner/adapter、任何生产前端或 VM 接线仍有协调面，不能声称整条线零影响。解析器/语义/IR可以独立推进；将旧 A2X/AutoUI 全迁移至新 IR 另立验收，不强加为自举前置。
 待决：完整自举主体/语言支持清单、CTE扩面及发布/重载的具体profile，随专项Plan冻结；近期批次优先级已由§0.4及2026-10-21共同排期明确，不据此扩张各Plan范围或自动启动实现。
@@ -202,7 +206,7 @@ AutoShader的近期边界见[最小设计草案](autoshader-minimal-language-and
 > 更新：2026-10-16（AC/AV/AJ统一服务、分层执行、增量发布及近期/后续实施边界）。具体接口、优化集与选型探针按专项 Plan 验证。
 > 记录目标架构，不表示全部能力已实现。AC 指 Rust 实现的首版原生编译器；
 > ACC 指 Auto 实现的编译器主体，现有 roadmap 的 AAC 与之指同一条自举路线，命名另行统一。
-> 历史技术方向（2026-10-16）：最小Typed MIR、新ABC/Rust AV与CTE进入v0.6，语言级优化/SSA/自主低层后端按收益分期；其中AAC/AAV原排期已由§0.7的“v0.7 AACE、先Rust版成熟度”取代。技术层次见[Design43](../43-ac-av-typed-mir-and-abc.md)，不回溯扩大在途Plan。
+> 历史技术方向（2026-10-16）：最小Typed MIR、新ABC/Rust AV与CTE进入v0.6，语言级优化/SSA/自主低层后端按收益分期；当前排期见联合 M6～M8。技术层次见[Design43](../43-ac-av-typed-mir-and-abc.md)，不回溯扩大在途Plan。
 
 关联：[AC 子集与目标代码](auto-ac-subset-and-target.md)、[HIR](auto-hir-design.md)、
 [Native ABI](auto-native-abi-rfc.md)、[v0.6 roadmap](../../roadmap-v0.6.md)、
@@ -234,7 +238,7 @@ AC负责语义/CTE、提前编译及发布驱动，AV负责新ABC解释执行，
 
 | 路线 | 核查结果与工程判断 | 定位 |
 |---|---|---|
-| Cranelift | Rust 库、AOT/JIT；ObjectModule 有 COFF 路径，Windows unwind 有专门约定；实际 target/调用/链接须探针 | v0.6 Rust AC主后端；v0.7 AACE可按显式桥接继续复用 |
+| Cranelift | Rust 库、AOT/JIT；ObjectModule 有 COFF 路径，Windows unwind 有专门约定；实际 target/调用/链接须探针 | v0.6 Rust AC主后端；联合 M7～M8 可按显式桥接继续复用 |
 | Zig | 自主后端/快速编译/增量更新值得参考；代码生成入口依赖 Air/Zcu/InternPool，抽取为 Auto 库需要适配 | 架构与目标代码生成参考 |
 | QBE | 简单 SSA IL、优化/寄存器分配、输出汇编交给系统工具；官网 AMD64 平台列 Linux/macOS | 自主低层 IR 与轻量后端参考；不能直接承诺 Windows 主线适用 |
 | MIR（vnmakarov 项目） | 主线为轻量 JIT；README 保障平台不列 Windows，未核实可直接承担我们的 COFF AOT | 未来 JIT/热点编译研究参考；不是 Rust 的 MIR |

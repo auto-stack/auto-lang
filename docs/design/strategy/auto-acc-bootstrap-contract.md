@@ -1,5 +1,7 @@
 # ACC 自举主体与 HIR 阶段契约（auto-acc-bootstrap-contract）
 
+> **2026-12-13 · v0.6 联合路线。** 本页保留 HIR 阶段约束。代际与分版改按 [Design 78 §4](../78-v06-aace-and-product-architecture.md#bootstrap)。M7 验 Native 和 AA2R 生成的 Rust 快照，M8 验无 RACE 的生产构建及逐代恢复。以下独立 v0.7 排期已失效。
+
 > **2026-11-14 当前AAC合同**：[Design59](../59-aac-native-bootstrap-and-compiler-subject.md)与[AAC路线](aac-delivery-roadmap.md)正式界定Auto版AC主体、语言/库需求及1044–1056计划。实施排程改为M2-A正式稳定出口后与M2-B并行；独立验收，非M2硬门，沿用独立后续v0.7归属。下方2026-10-24/11-09中“等全产品替换再启动AAC”的排期仅留历史；不扩成AAV/AACE全体提前实施。原HIR阶段安全合同仍为设计输入，本轮只规划、不施工。
 
 > 2026-11-09两阶段排程：ACE M2-A交完整语言/新库与具名真实验证，M2-B交全产品替换/退役；AAC（旧ACC）的Auto主体移植、桥接和Gen1→Gen2→Gen3仍独立后续v0.7，不是A/B/发布硬门。复用Cranelift与明确运行时桥不妨碍未来自举判据；技术可并行不等于本轮授权提前实施。当前阶段合同见[Design55 §16](../55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)。
@@ -15,11 +17,11 @@
 
 ## 0. 定位与不变式
 
-**2026-10-24分版裁定**：AACE指Auto语言实现的ACE主体，AAC（旧称ACC）/AAV为其中组件子线；实施延后至v0.7。v0.6先提高Rust版ACE成熟度，复刻现有AutoVM/A2X全部示例并完成对应成熟度/迁移验收，再启动AACE，不按compiler-source-demand小子集满足就提前实施。本契约的阶段/主体/宿主桥和代际判据保留，旧v0.6自举排期不再生效；v0.7具体范围另在Roadmap/Plan冻结，见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
+**2026-12-13 版本边界。** 保留原 Rust 版全示例成熟度、阶段、宿主桥和代际判据。按[新版路线](../../roadmap-v0.6.md#joint-m4-m13)先验必需的 Rust FFI，M7 完成共享层与 AAC、AAV、AA2R 主体，M8 再验真实接管。
 
 2026-10-16元编程与meta补充见[Design42](../42-semantic-metadata-inference-and-comptime.md)：v0.6规划完整语义meta、编译期与runtime反射；类型推导/实例化/AV驱动CTE由语义查询统一调度，CT冻结结果与类型事实进入A05/A06及统一cache。按[Design43](../43-ac-av-typed-mir-and-abc.md)，支持本版元编程的checked HIR→Typed MIR→新ABC→Rust AV子集与全量旧AVM迁移分开；有限泛型不能仅凭内建List证明，实际支持/生成类型等矩阵仍由专项Plan冻结。旧库存清单是历史取证，不因新目标自动改成implemented。
 
-2026-10-16的MIR/AV/CTE技术次序保留：v0.6以Typed MIR作为AC/AV共同执行语义层，Rust AV支撑CTE并扩面；既有S2–S6/profile事实不改，新的CheckedMIR门按实际Plan认领，不扩张现有CheckedModule保证。原“随后按自举小子集迁移AAC/AAV”的排期由2026-10-24新门替代。v0.7明确推进AACE，语言级优化/SSA/自主后端按收益另选，不要求与自举同版全交付；不得省略资源lowering或持久恢复重验。
+2026-10-16的MIR/AV/CTE技术次序保留：v0.6以Typed MIR作为AC/AV共同执行语义层，Rust AV支撑CTE并扩面；既有S2–S6/profile事实不改，新的CheckedMIR门按实际Plan认领，不扩张现有CheckedModule保证。联合 M7～M8 推进 AACE，语言级优化/SSA/自主后端按收益另选，不要求与自举同版全交付；不得省略资源lowering或持久恢复重验。
 
 ACC = Auto 实现的编译器主体。本契约给"源码 adapter、运行时、ABI、ACC 迁移"四类后续工作
 提供共同的前置边界。四条不变式贯穿全文：

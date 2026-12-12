@@ -1,6 +1,18 @@
 # ACE 各路线计划总览与执行顺序
 
-**2026-12-07 当前状态。** ACE M2 已在 Windows 生产范围完成签章，985、986、987 的归档及交付见 [§8](#8-m2测试出口-产品替换与最终收口)。后续以 [ACE M2 签章与后续顺序](ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next) 和 [v0.6 联验顺序](../../roadmap-v0.6.md#v06-joint-acceptance) 为准。下面按日期记录的 A/B 启动条件属于实施历史。
+## 2026-12-13 · v0.6 交付顺序
+
+[联合路线](../../roadmap-v0.6.md#joint-milestones)统一签收，具体在途处置见[跨仓核查](../../v06-plan-impact-2026-12-13.md)。当前先收 [M2](ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)，1324 与 UI-180 已归档。Windows 基线冻结后执行 1337 r3，结果交 1336 r4。M3 另验 Linux 和发行安装，M3-A 接收 1338 的所有权与回收证据。各阶段复验范围见[内存安全与 AMP 交接](../78-v06-aace-and-product-architecture.md#safety-amp)。
+
+| 阶段 | 责任路线与交接 |
+|---|---|
+| M4～M5 | [AGE](age-m2-three-route-strategy.md)和[模块治理](modularization-and-refactoring-strategy.md)交共享语义、稳定服务和依赖清单。 |
+| M6 | [Rust FFI](ace-ffi-completion-roadmap.md#v06-m6)先消除迁移所需的双向调用、资源和平台障碍。 |
+| M7 | [三组件自举](aac-delivery-roadmap.md#v06-m7)同验 AAC、AAV、AA2R，接收 [1143 历史实证](../../specs/auto-ac/aac-certification.md)。 |
+| M8 | [主力切换](../78-v06-aace-and-product-architecture.md#cutover)重建、重验真实消费者并冻结 RACE。 |
+| M9～M13 | 使用新主体开发类型、元编程、协程、调度和 IPC。[ROS2](ros2-sdk-delivery-roadmap.md)首版并行，M13 复验组合。 |
+
+## 原阶段任务和历史交接
 
 2026-11-26，AutoUI U04–U06 的 17 项中已归档 16 项，剩余 1 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。110、111、115、121 已双端交付归档，只剩 120 Auto Edit。120 的 AV/Iced 阶段收据已落主，A2Vue 浏览器仍待收口。W1 的 AV 矩阵可独立对账。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
@@ -220,7 +232,7 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 
 ## 6 ROS2 SDK
 
-[专项路线](ros2-sdk-delivery-roadmap.md)维护各计划进度和正式输入。1007～1010 已归档。先做 1339–1345 的类型化端点与仓外新包验收，再按 1018 → 1019 → 1011 → 1012 推进。核心 SDK 不依赖 AGE 扩展。按 [1012](../../plans/1012-ros2-sdk-autonix-release-and-certification.md)区分专项签收与整版联验。
+[专项路线](ros2-sdk-delivery-roadmap.md)维护各计划进度和正式输入。1007～1010 已归档。先做 1339–1345 的类型化端点与仓外新包验收，再按 1018 → 1019 → 1011 → 1012 推进。核心 SDK 不依赖 AGE 扩展。M6 验接口，M8 核实际引擎，M13 组合验证。按 [1012](../../plans/1012-ros2-sdk-autonix-release-and-certification.md)区分专项签收与整版联验。
 
 ## 7 AutoUI AGE 与跨仓内容
 
@@ -297,8 +309,8 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 | 后继计划 | 状态 | 依赖与交接 |
 |---|---|---|
 | [1141](../../plans/archive/1141-aac-cl-corpus-oracles-and-replay.md) CL 语料入口、Oracle 与复跑 | 已归档 6/6，r3 | 2026-11-26 落主 `a3fc7bcf5`，冻结 599 项 required，34 PASS，0 adapter_error，逐项台账交 1142 |
-| [1142](../../plans/1142-aac-cl-compiler-implementation-and-hir-verification.md) CL 编译能力与 HIR 验证 | 执行中，当前步骤 4/12，r4 | 已接 1141。2026-11-27 工作收据 `cl-res28`：599 required，81 PASS、76 FAIL、442 具名缺口、0 adapter_error。继续补语言能力并收口 HIR 规模验证 |
-| [1143](../../plans/1143-aac-cl-three-generation-certification.md) 三代完整语言回放与独立认证 | 草案 0/6，r2 | 1141 已交。待 1142 正式交付，接适用的 1068 同版本证据后重建三代、实测 CL/CS 并认证 |
+| [1142](../../plans/archive/1142-aac-cl-compiler-implementation-and-hir-verification.md) CL 编译能力与 HIR 验证 | 已归档 | 历史 599 项结果与后续 1143 的矩阵分别核对，旧结果不自动继承。 |
+| [1143](../../plans/archive/1143-aac-cl-three-generation-certification.md) | 范围内归档 | 固定点已验证，当轮 116 项待核，M3-A 重新对账，M7 按现行语料复验 |
 
 执行顺序为 **1141 → 1142 → 1143**。1142 所辖的实现与 HIR 工作在同一专树内分批复验和交接。1068/T-11–T-17 继续负责已承接的 AAC 生产任务，按用例对账后交换适用证据。M2 三端最终验收与 AAC 独立签章各按原合同推进。原阶段设计见 [AAC 路线](aac-delivery-roadmap.md)，历史结果和关闭条件见 [债务清单](../../plans/KNOWN-DEBT-AND-RISKS.md)。
 

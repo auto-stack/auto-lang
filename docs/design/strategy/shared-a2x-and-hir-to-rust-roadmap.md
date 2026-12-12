@@ -1,5 +1,7 @@
 # 共享A2X与HIR→Rust实施战略
 
+> **2026-12-13 · v0.6 联合路线。** [联合 M7](aac-delivery-roadmap.md#v06-m7)将 AA2R 与 AAC、AAV 同列为必交。以受检 HIR 重建生成器和 Rust 工程，覆盖 provider、资源、独立构建及含自身的恢复包。M8 核 SDK 与发行物不依赖原 Rust 发射器。其他 A2X 可以继续使用独立的 Rust 实现。旧版次已取代。
+
 > **2026-11-02最新M2目标**：[M2合同r2](../../plans/reports/ace-replacement-first-m2-contract-2026-11-02.md)要求补全ACE并接管旧AutoVM/A2X所有现有应用、目标和入口，M2结束完成旧实现disable。C为M1第二验证目标；旧Python/JS/TS/Godot等实际目标仍须在M2由新provider接管，不能调用旧AST emitter兜底或只Rust/C绿就收口。旧M4产品迁移/退役义务并入M2，M3/M4未来新增扩展暂不规划；既有M1及在途合同保持。
 
 > **2026-11-02当前r5：C第二目标纳入M1。** 用户已明确批准，见[M1增补决策](../../plans/reports/ace-m1-a2c-scope-addendum-2026-11-02.md)、[Design51 §13](../51-shared-a2x-and-hir-to-rust.md#13-a2c第二目标与m1范围增补2026-11-02target-state)、[C实施路线](shared-a2x-and-hir-to-c-roadmap.md)。892/902/904的Rust首期均已交付；新增C预计CA-A共享接缝+scalar、CA-B record/text资源、CA-C集合/变体、CA-D有限ABI桥、CA-E新增登记/Q4总验收五包（工作标签，尚未取号）。C替Python成为M1第二目标，不能只交标量演示；Q4=AC/AV/新A2R-HIR/新A2C-HIR，各对独立oracle，旧A2R身份/313门不被替代。新M1为旧门AND新增C/ABI/Q4门，未接新总门不得凭旧acceptance/2签章。913/914/916已实际在途，915/917仍drafting，shared store/worker/H按具体SHA/全consumer单写交接，不新增整波前置。下方r4与893/903/904在途描述保为历史；本轮只有设计/规划，不改current Spec/source/expected/binding或913–917合同/进度，不取新Plan号、不建树材料或施工。

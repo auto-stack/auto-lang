@@ -1,6 +1,8 @@
 # Design 59：AAC 编译器主体、需求审计与原生自举
 
-G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），AAC 下一入口为 1044/T-01。
+> **2026-12-13 · v0.6 联合路线。** [1143 认证](../specs/auto-ac/aac-certification.md)已取得固定点，语言认证待补。[联合 M7](strategy/aac-delivery-roadmap.md#v06-m7)扩大到共享层、AAC、AAV、AA2R 和双路径恢复。[M8](78-v06-aace-and-product-architecture.md#cutover)另验部署和 RACE 冻结。以下启动条件与早期计划进度按当时范围阅读。
+
+G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），当时由 1044/T-01 接续。
 
 > 2026-11-16 · proposed r4（规划复核）。用户授权本轮正式设计、需求审计与拆计划；**仅规划，未施工**。AAC 在 M2-A 稳定出口后可与 M2-B 并行实施，独立验收，不作为 M2-A、M2-B 或 v0.6 发布硬门。交付仍属独立后续路线（沿用 v0.7 归属），不必等 M2-B 全部产品迁完才开工。[执行路线](strategy/aac-delivery-roadmap.md)。
 

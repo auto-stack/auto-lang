@@ -1,5 +1,7 @@
 # ACE实现路线：决策与续接基线
 
+> **2026-12-13 · v0.6 联合路线。** 当前接续按[统一路线](ace-route-plan-map.md)和[联合里程碑](../../roadmap-v0.6.md#joint-milestones)。M2 在 Windows 交接旧链退役，M3 承接 Linux 平台、发行与语言覆盖，M6～M8 验证 FFI、自举、切换。以下旧 M1～M4 和 v0.7 排期仅作实施历史。
+
 2026-11-19，W1 按 1071 原子面和 AutoUI 104–108 剩余 AV 分母验齐，正式 W2 由 [1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交付，1074 消费 W2。AGE 领域来源见[AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费)。1068 接收正式证据并执行最终三端验收。 普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
 ## 配置文档求值的B承接与第二批顺序（2026-11-17，当前）
@@ -86,7 +88,7 @@
 
 | 主题 | 已确认方向及边界 | 正式合同 |
 |---|---|---|
-| 名称与实现主体 | ACE是统一语言引擎；AC编译、AV解释、AJ按需编译/优化编译，A2X负责源码转译。当前Rust实现；Auto主体AACE及AAC/AAV子线延后v0.7，先满足Rust版全示例成熟度 | [Design43](../43-ac-av-typed-mir-and-abc.md)、[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md) |
+| 名称与实现主体 | ACE是统一语言引擎；AC编译、AV解释、AJ按需编译/优化编译，A2X负责源码转译。当前Rust实现；联合 M7 同验 AAC、AAV、AA2R，M8 在 Rust 版全示例成熟度达标后接管 | [Design43](../43-ac-av-typed-mir-and-abc.md)、[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md) |
 | 共享执行语义 | source/CST/AST→解析/推导/实例化与CTE查询→Checked HIR；共享Typed MIR分别供ABC→AV及Cranelift→native。最小Typed MIR属于v0.6，已不采用“整个MIR等v0.7”或“新VM长期直接HIR→ABC”的旧方向 | Design43 §2–5、[Design49](../49-native-single-mir-lowering.md) |
 | 转译与优化 | A2X主要消费结构化Typed/Checked HIR，不强迫从低层CFG恢复源语言结构。必要lowering/verifier/清理属于正确性；大规模优化、SSA/Machine IR、自主后端按收益后续实施。LLVM约80%/少量高收益pass是待基准冻结的研究目标，5%不是精确pass数量承诺；先实测现有Cranelift，不重复实现无收益优化 | [后端战略§5](auto-native-backend-evolution.md#5-v07按收益选择优化按需引入低层ir) |
 | 共享A2X与HIR→Rust（2026-10-30设计） | 共享语义view/结构化prepare/依赖与产物服务，目标表示/合法化/runtime/AST独立；首期拟共享骨架＋Rust标量→record/text资源→集合/变体三包，AX-A已立892草案、AX-B/C未编号，均未实施；第二目标与产品替换另验 | [Design51](../51-shared-a2x-and-hir-to-rust.md)、[A2X战略](shared-a2x-and-hir-to-rust-roadmap.md) |
@@ -102,7 +104,7 @@ CTE缓存命中要求**完整实际依赖**不变：除调用点源码外还包�
 
 ## 2. 成熟度与迁移边界
 
-M1为有限共同子集/核心链路与可审计对等基线（含新增C组合门）。**M2 定义已被 2026-11-02 合同 r2 取代：补全 ACE 能力并替换旧引擎（AutoVM/A2X），覆盖 AutoUI/AutoMan 等全部现有应用场景，旧实现彻底 disable/退役；原 M4 的迁移/部署/回退/退役职责完整并入 M2，不再有"等 M4 才 disable"的后门**；M3/M4 如续用编号范围另行确定，未来新增扩展当前不规划、不作为 M2/v0.6 前置。v0.6 发布谓词=既有版本门 AND V06-ACE-01..05（M1+M2 全闭）；AACE 仍 v0.7，完整AJ不是旧引擎替换的自动前置。
+M1 保留有限共同子集、核心链路及 C 组合门。M2 合同覆盖现役 CLI、SDK、嵌入、所有已用 A2X 目标、全产品替换与旧链退役。V06-ACE-01..05 继续作为必要条件，正式 v0.6 还须完成联合 M3～M13 与 ROS2 专项。完整 AJ 不随之成为前置。
 
 “骨架成型”“四路径M1收口”“全语言”“产品默认切换/退役”“自举”分别验收。当前是M1共同子集收口与M2源码扩面交叉阶段，**863完成不自动签M1或M2**。M1适用规则沿[2026-10-28决策](../../plans/reports/ace-m1-scope-decision-2026-10-28.md)及862现行Spec的NA-4；accepted-diff保留旧差异证据，a2r金样/独立认证分轴。原始登记现为131数据行（corpus+scenario+console O 族；920 后 B18 avm 格已闭），仍有能力/接线缺口混记；50/103、20/73均为历史快照，不当当前clean数。先按[逐组对账](../../plans/reports/ace-m1-m2-closure-roadmap-2026-10-29.md)核实际证据/owner，完整复算后才签M1。native闭包/Dyn/loader的已批准NA不变，a2r名解析真缺口不豁免。
 

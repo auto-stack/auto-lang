@@ -1,5 +1,7 @@
 # v0.6发布门增补：ACE M2全替换与单一引擎（2026-11-02）
 
+> **适用性更新（2026-12-13）。** [联合路线](../../roadmap-v0.6.md#joint-milestones)和 [Design 78](../../design/78-v06-aace-and-product-architecture.md)取代本文旧版次及分期。M2 仅在 Windows 签收 ACE/AGE，Linux 桌面、应用与发行安装归 M3。M6 Rust FFI、M7 自举、M8 接管均在 v0.6，M13 后才正式联验。以下正文为当时的决策记录。
+
 状态：用户已明确版本优先级，目标/发布门生效；本轮只更新规划，未实现、构建发行物、切默认、disable或发布。
 
 关联：[v0.6路线](../../roadmap-v0.6.md)、[ACE版本合同](ace-milestones-version-boundary-2026-10-24.md)、[M2全替换合同](ace-replacement-first-m2-contract-2026-11-02.md)、[M1 A2C增补](ace-m1-a2c-scope-addendum-2026-11-02.md)。

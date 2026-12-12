@@ -1,6 +1,8 @@
 # RoadMap to v0.6
 
-> **2026-11-02最新发布门：v0.6必须完成ACE M2并只保留一套ACE引擎。** 见[v0.6 ACE发布门](plans/reports/ace-v06-m2-release-gate-2026-11-02.md)、[M2全替换合同](plans/reports/ace-replacement-first-m2-contract-2026-11-02.md)及[当前v0.6路线](roadmap-v0.6.md)。AutoUI/AutoMan等全部现有应用、所有在用A2X目标/入口、真实SDK/安装发行切换和旧执行/转译实现disable均为发布必需；M1含A2C保持，不以部分opt-in或旧引擎兜底发布。用户可接受为替换调整进度（例如晚一周），一周并非已验证工期；先核M2全场景缺口与关键路径再定可信日期，未过门不降格。M3/M4新增扩展当前不排，AACE仍v0.7。本次不从下方早期十月规划复活已后移的其他路线承诺，也不取消已批准在途合同；旧日期/自举/全迁移延期条目按最新批准解释，本轮只更新规划。
+**2026-12-13 · [v0.6 联合路线](roadmap-v0.6.md#joint-milestones)** 由 M1～M13 及 ROS2 SDK 专项组成。M2 仅在 Windows 签收 ACE/AGE 替换，M3 稳定语言并验收 Linux 桌面、应用和发行版，M4～M6 统一语义、拆分工程并强化 Rust FFI。M7 完成 AAC、AAV、AA2R 自举，M8 接管产品并冻结 RACE，M9～M13 发展语言和并发能力。[整体设计](design/78-v06-aace-and-product-architecture.md) · [在途计划核查](v06-plan-impact-2026-12-13.md) · [后续候选](roadmap-future.md)
+
+以下保留专题和历次决策。旧工期、局部阶段名及 v0.7 自举排期以联合路线为准。
 
 > 更新：2026-10-11。根据用户裁定，PLAN-738 与后续 PLAN-755 已完成交付，
 > HTTP 后续演进纳入 v0.6；正式建立 Auto 自身标准库是本版重点，HTTP/net 优先推进。

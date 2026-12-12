@@ -4,8 +4,8 @@ status: drafting
 feature_name: ROS2 SDK的Autonix交付与联合终验
 author: [Codex]
 created_at: 2026-11-12
-updated_at: 2026-11-12
-plan_revision: 3
+updated_at: 2026-12-13
+plan_revision: 4
 current_step: 0
 total_steps: 6
 depends_on: [PLAN-1007, PLAN-1008, PLAN-1009, PLAN-1010, PLAN-1011, PLAN-1018, PLAN-1019]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1012] ROS2 SDK的Autonix交付与联合终验
 
 ## 0. 变更摘要
+
+2026-12-13 r4，按[联合里程碑](../roadmap-v0.6.md#joint-m4-m13)区分 M2 基线、ROS2 专项签收和 M13 后正式版联验。只澄清 T-01/T-04 的候选身份和交接，不增加首版对 M8 或 M13 的前置依赖，不改变 R06、设备、资源和数据路径判据。§4 中的旧路径保留为调查时记录，现行 crate 按 1277 后的仓根工作区核对。
 
 2026-11-12 r3数据路径增补：用户要求针对ROS2数据专门适配并减少复制/序列化，纳入Design57 §12 DP-01..08。本轮只修合同，不运行新探针、不改ACE核心/上游，不放宽M1-TAG或当前不合并限制；原任务/AC与历史证据保留，旧功能绿不核销新增计量/生命周期义务。
 
@@ -32,7 +34,7 @@ touched_goals: []
 
 ## 2. 架构方案
 
-1007–1011已交；Autonix owner正式候选与profile/安装更新回退来源，ACE 985/986/987完整M2最终SDK/无legacy身份。可按R0合同准备集成，不拿未签候选完成最终发行核验。
+开工前核对 1007–1011、1018、1019 的正式交付及 Autonix（Aunix）发行候选、profile、安装更新与回退来源。985/986/987 是 M2 无旧链基线。专项使用实际交付的 AV、A2R、SDK 和 provider 身份，不能拿 M2 的历史引擎替换实际候选。可按 R0 先准备集成。
 
 普通Auto源码→公共SDK→受检FFI/provider→真实ROS2；类型/线程/资源/错误语义与Design57一致。SDK承载目录为新目标，1007冻结前不伪造现存路径。分包协作复用同一合同，独立review前后只消费已审已落主正式接口，不消费他方分支tip。
 
@@ -80,7 +82,7 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 | V-DATA / AC-DATA | 原生/AV/A2R合法baseline与人为加一次copy/encode负控；计量必须区分两者，unknown/缺项阻相应零拷贝声明；安全owned fallback符合合同，安装更新后再次读取结果可核 | T-01冻结候选/指标/预算，T-02/03真实部署/测量，T-04全账核对 | DP规定的实际数据/资源/调用与独立负控观察；禁止只自报计数或模式flag | 当前未执行；不以既有小消息/原生绿核销 |
 | V-01 / AC-02 | 本地安装与恢复：干净Autonix安装、升级失败、回退/再启动 | T-02/03所属发行owner入口 | profile本地可用、版本可核，失败保已有可用版本或有准确恢复结论；重启后业务仍可运行 | 不代整条Autonix发行签章 |
 | V-02 / AC-03 | 网络/设备/长稳：冻结真实设备/跨机拓扑/数据和负载时长 | T-03真实任务与系统测量 | 发现/权限/任务结果符合合同，全部预算逐项有数；VM/NAT或容器启动不能代设备结果 | 主支持矩阵，非全硬件 |
-| V-03 / AC-04 | 最终同源与全门：SDK/API与安装候选不同源、漏required/零选择 | T-04矩阵核对与T-05独立review | 明确拒绝完成签章，原门不削；同源全部通过才交专项收据 | ROS专项，不替ACE/AGE/Linux独立门 |
+| V-03 / AC-04 | 最终同源与全门：SDK/API 与安装候选不同源、AV/A2R 已换代却复用旧结果、漏 required/零选择 | T-04矩阵核对与T-05独立review | 明确拒绝完成签章，原门不削；同源全部通过才交专项收据 | ROS专项，不替ACE/AGE/Linux独立门 |
 
 职责组候选：只对新增修复选择相应完整职责组；复用未变身份有效证据；发行/设备/GUI按owner入口，不机械cargo t all或全AG。现有名称来自scripts/test-groups.toml；开工按实际修改选完整职责组及必要下游，命令形式cargo t <组名...>，不机械执行全部候选。SDK专属原生/设备用例命令由1007冻结，本包T-01消费并校验；未创建命令不虚报已存在。父exit0不代子项终态，零选择失败；保留列用例/实际执行/条件排除、环境红/重放绿及准备/发现/运行/清理时间。本轮只做文档检查，无cargo/ROS运行。
 
@@ -102,10 +104,10 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 
 | Task | owner_stage | dependencies | action / affected paths / result | AC / verification |
 |---|---|---|---|---|
-| [ ] T-01 | work | §2正式前置；未来实施授权 | 冻结候选源码/SDK/provider/interface/toolchain/image digest与设备拓扑；核R0平台预算和全required分母，绑定Autonix owner实际候选而非假定其M4已完成；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-01；核合同/实际路径/命令/正式来源 |
+| [ ] T-01 | work | §2正式前置；未来实施授权 | 冻结候选源码、AV、A2R、SDK、provider、interface、toolchain、image 摘要与设备拓扑；核R0平台预算和全required分母，绑定Autonix owner实际候选而非假定其M4已完成；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-01；核合同/实际路径/命令/正式来源 |
 | [ ] T-02 | work | T-01 | 在Autonix实现并验证R0所选本地开发/运行profile：安装/启动/发现/设备权限/GUI与CLI、可追溯依赖与升级恢复；不把Ubuntu库直接混链接进NixOS，不只SSH远端；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-02；§6对应真实入口与V-01；本行结果不凭勾选核销 |
 | [ ] T-03 | work | T-02 | 按1007预算进行真实工作负载/长稳/断线重启/关闭及跨机网络、更新失败/回退验证；记录latency/吞吐/丢失/CPU/RSS、用例数/排除/耗时和原红/重放结果，复用有效上游证据；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-03；§6对应真实入口与V-02；本行结果不凭勾选核销 |
-| [ ] T-04 | work | T-03 | 整理SDK使用/接口生成/开发发布/ROS工具/故障排查/平台not-tested矩阵，逐行核R06及同源身份；核安装后下次启动与回退后功能，任何required pending均不进入完成签章；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-04；§6对应真实入口与V-03；本行结果不凭勾选核销 |
+| [ ] T-04 | work | T-03 | 整理SDK使用/接口生成/开发发布/ROS工具/故障排查/平台not-tested矩阵，逐行核 R06 及同源身份，交出 M8 替换与 M13 IPC 联调所需的输入及复验清单。若已切换，核实际引擎并复验受影响双端。若切换在专项结束后，由后续联合验收方复验；核安装后下次启动与回退后功能，任何required pending均不进入完成签章；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-04；§6对应真实入口与V-03；本行结果不凭勾选核销 |
 | [ ] T-05 | review | T-01..04 | 在同一权威实施树独立审查全部AC/R06责任与SD-01；扫描未经批准延期/workaround，新增具名债候选记入docs/plans/KNOWN-DEBT-AND-RISKS.md；运行必要定向反例，记录冻结revision/commit | AC-05；独立review收据，不能由实现者自测替代 |
 | [ ] T-06 | merge | T-05 pass及后续merge授权 | 核已审来源合入、沉淀受验规范/Plan摘要，交下游；材料全路径对账，guard clean后清理唯一树/分支与scope，按本仓archive路径归档 | AC-06；来源/摘要/hash/清理收据 |
 

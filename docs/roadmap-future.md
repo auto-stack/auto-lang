@@ -6,7 +6,7 @@
 > 本文不承诺交付月份，不把全部候选自动装入 v0.7；当前版见 [v0.6 Roadmap](roadmap-v0.6.md)，节奏见[总入口](roadmap.md)。
 > 2026-10-24 补充 AutoUI 完整组件接入与默认设计体系候选；研究范围见 Design47 §16，PLAN-840 保持原范围，暂不实施。
 > 2026-10-24 进一步补充 Schema 统一 UI/2D/3D 声明、ACE消费增量与分级热重载候选；范围见 Design45 §11 / Design47 §17，840/845不扩面，841合同保持，暂不实施。
-> 2026-10-24版本裁定：AACE已明确列为v0.7目标，不再是无版次候选；Rust版ACE全示例成熟度及既有AutoVM/A2X迁移属v0.6主线。详细任务仍按滚动规划冻结，其他候选不自动进入v0.7。
+> 2026-12-13 更新。[v0.6 联合 M4～M13](roadmap-v0.6.md#joint-m4-m13)已包括前端及工程治理、Rust FFI、自举、主力切换、高级类型、元编程、协程、调度和 IPC。早期跨版本分组已撤销。
 > 2026-10-26图形排期：851已交付为ag-v0.6-m1；下一轮目标已确定为[M2](design/strategy/autographics-m2-v06.md)，先优化，再补网格视口与公共接口2D/3D独立游戏。截至2026-10-27，853–856与858交付、857复审修复，860/861运行草案已建立，其余滚动细化；AutoUI融合/图形归仓及ACE集成等ACE开发完成后再讨论，详[Design45 §12](design/45-autographics-wgpu-engine-and-game-prototypes.md#autographics-stage-851)。下表其余长期能力不自动续建计划。
 
 > [Auto ROS2 SDK](design/57-auto-ros2-sdk.md) 属于 v0.6 专项，初步 SDK 已交付。官方示例、真实工作流和发行验收见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。多版本扩展、系统适配与机器人新算法仍按各自范围后续选择。
@@ -20,7 +20,7 @@
 
 本次统一标为“待下一轮选择”，不取消任何已批准在途 Plan，不反向修改已交付合同。v0.6 四条主线所需的局部 ABI、库、安装、诊断等切片仍可随主线交付，其余部分留在此处。
 
-上述“待下一轮选择”不覆盖已由用户确定的AACE版次。v0.7 AACE须先满足Rust版ACE成熟度门；不因最小自举子集可编译而提前实施，范围与出口见[版本合同](plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
+[Design 78](design/78-v06-aace-and-product-architecture.md)规定 M7 的三组件交付和 M8 的生产接管。RACE 只作冻结恢复档。后续版次按实测需求另定。
 
 ## 2. 工程、语言与生态候选
 
@@ -29,7 +29,7 @@
 | AMP 契约与自动验证 | 建议 v0.7 选版时评估。用普通 Auto 编译期函数为一个纯函数写契约，在受检 MIR 上验证并重放反例。 | [Design 79](design/79-amp-unified-meta-programming.md) · [AMP 长期路线](design/strategy/amp-roadmap.md)。依赖接管后的 ACE、类型与 CTE 基线及验证预算。证明内核和经验证的程序变换另议 |
 | CAP 跨生态编程架构 | Context/Profile/Capability推导与求解、合法实现选择、弹性stdlib/包；再按需扩展MCU、GPU compute、realtime/deterministic及accelerator | [Design46](design/46-context-profile-capability-cross-ecosystem.md)、[跨生态战略](design/strategy/cross-ecosystem-programming-strategy.md)；新版ACE架构完成且基础AutoGraphics建立后进入实现；AutoShader/Shader Components为纵向候选，未承诺全部平台/后端或固定版次，不扩张在途Plan |
 | ACE 性能与后端扩面 | 按实测收益选择 MIR 优化、SSA/低层 IR、自主代码生成、多 native target 或完整 AJ 分层执行 | [ACE 总入口](design/strategy/auto-native-backend-evolution.md)、[Design43](design/43-ac-av-typed-mir-and-abc.md)；Cranelift 可保留，不要求一次完成全部方向 |
-| AACE：Auto实现的ACE主体（已定v0.7） | Rust版ACE成熟并复刻现有AutoVM/A2X全部示例后，实施约定Auto主体及代际构建/行为对拍；AAC/AAV组件范围与宿主桥单列 | [主体合同](design/strategy/auto-acc-bootstrap-contract.md)、[版本合同](plans/reports/ace-milestones-version-boundary-2026-10-24.md)；不在v0.6提前迁移，不以包装Rust引擎冒充自举，不保证所有远期优化同版完成 |
+| ACE 和 AGE 后续 Auto 化 | 在 v0.6 三组件接管后，按收益迁移其他 A2X、运行时和 AGE 上层。保留独立 Rust 原生服务。 | [服务边界](design/78-v06-aace-and-product-architecture.md#ownership) · [AGE 路线](design/strategy/age-m2-three-route-strategy.md) |
 | ACE超出现有基线的新语言/库/后端扩面 | 现有AutoVM/A2X全示例及对应源码/宿主/产品迁移已进入v0.6；此处只保留超出该成熟度分母的新增能力 | [能力矩阵](design/strategy/av-language-capability-matrix.md)、[G0–G8路线](design/strategy/av-source-programs-and-avm-replacement-roadmap.md)；不得把当前版必需缺口重新移入远期，新增能力另按需求选择 |
 | 旧A2X/AVM迁移后的额外优化/清理 | M4内的兼容迁移/切换按v0.6收口；无关额外重构和扩展继续按证据选择 | [工程拆分M2](plans/reports/v06-extraction-execution-roadmap.md)、[HIR](design/strategy/auto-hir-design.md)；工程拆分M2与ACE-M2不相同，原拆分Plan验收不改 |
 | AutoABI、FFI、插件与重载扩展 | 超出当前主线所需部分的动态插件、隔离、所有权与重载能力 | [ABI RFC](design/strategy/auto-native-abi-rfc.md)；按真实互调、代际、退出与失败恢复验收 |

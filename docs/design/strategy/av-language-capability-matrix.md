@@ -9,13 +9,15 @@ planned_by: [PLAN-798, PLAN-828, PLAN-817, PLAN-818, PLAN-820, PLAN-821, PLAN-82
 
 # AV语言能力矩阵：源码、内核与替换差距
 
+> **2026-12-13 · v0.6 联合路线。** [联合 M7](aac-delivery-roadmap.md#v06-m7)继承本矩阵的语料与独立预期，另记 Auto 执行器身份、CTE、资源及在线更新的实跑结果。M2 Rust AV 的通过项不会自动变为 AAV 通过项。以下旧分版按历史阅读。
+
 > **2026-11-02最新M2范围**：[M2合同r2](../../plans/reports/ace-replacement-first-m2-contract-2026-11-02.md)要求补全ACE并替换旧AutoVM/A2X，AutoUI/AutoMan等所有现有场景、在用A2X目标/公开入口的能力/host/产品部署/测试迁移及旧实现disable均须M2完成。下表历史M2–M4标签不能把已有义务延到未来；M3/M4新增扩展当前不规划。单源/typed/部分profile仍不冒全产品支持，实际状态以current Spec/收据为准，不回开在途Plan。
 
 整体定位与后续规划读取步骤见[ACE总入口 §0](auto-native-backend-evolution.md)（原称AC/AV/AJ总入口）；本表负责AV能力缺口与迁移证据，不代替整体路线或current Spec。
 
 ## 1. 结论与证据口径
 
-2026-10-24版本裁定：下表缺口中属于现有语言/AutoVM/A2X全部示例及对应消费者的能力，进入v0.6 Rust版ACE的M2–M4成熟度路线，不是因“本波未承诺”就整体留给远期或AACE。原820–827等Plan仍各按既有支持面验收，后续按缺口另立Plan；Auto实现的AACE明确延后至v0.7、Rust版成熟度门之后，见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
+2026-10-24版本裁定：下表缺口中属于现有语言/AutoVM/A2X全部示例及对应消费者的能力，进入v0.6 Rust版ACE的M2–M4成熟度路线，不是因“本波未承诺”就整体留给远期或AACE。原820–827等Plan仍各按既有支持面验收，后续按缺口另立Plan；AACE 由 v0.6 联合 M7～M8 在 Rust 版成熟度门之后承接，见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
 
 798、828、817/818及820–827全部实际交付可认领**ACE首版核心骨架基本成型**，仍是有限profile的组合，不等于完整Auto语言或旧AVM替换。828提供函数增量/安装基础，827提供真实scalar源码验收；817/818仍主要限i32/bool，820–824的typed fixture不自动获得源码/CTE/native消费者，825/826提高执行/编码效率而不增加语言覆盖率。
 
@@ -81,11 +83,11 @@ planned_by: [PLAN-798, PLAN-828, PLAN-817, PLAN-818, PLAN-820, PLAN-821, PLAN-82
 | C-36 | C/Rust/Python调用及反向回调 | — | 无通用adapter | — | 797仅有限原生ABI；824拒外部资源 | AP-17/18/21及保留消费者，typed外对象/线程/GIL/资源归属 | G6 / R6-F | P1/P2 |
 | C-37 | REPL/持久会话、debug/source map/ABT | — | 798有有限source映射 | — | 不等现有交互产品 | 符号/变量读写/断点/重启/会话隔离与旧bytecode工具迁移 | G6 / R6-I | P1 |
 | C-38 | 嵌入API、AutoGen模板、Man动态求值 | — | 无产品owner接线 | — | SDK/工具拆包非AV迁移 | 逐调用点审计并真实运行，保留错误/退出/资源语义 | G4/G6 / R4-P,R6-I | P1 |
-| C-39 | CTE/meta反射/类型生成 | —（817另有窄consumer） | 817仅i32/bool执行结果 | — | 817/796已有限交付；824不扩其schema | 复合CTE/泛型实例化/生成声明/runtime反射分别专项，不等AACE才做 | v0.6语言/语义扩面；AACE另在v0.7 | P1/P2 |
+| C-39 | CTE/meta反射/类型生成 | —（817另有窄consumer） | 817仅i32/bool执行结果 | — | 817/796已有限交付；824不扩其schema | 复合CTE/泛型实例化/生成声明/runtime反射分别专项，不等AACE才做 | v0.6 基础语义，M10 扩展元编程 | P1/P2 |
 | C-40 | native/JIT/OSR/deopt | — | 818仅有限标量native；AJ未交付 | — | 818；825/826不是JIT | 新数据native扩面另立；JIT/OSR不是AVM替换硬前置 | 可选性能分支 / RP | P2/P3 |
 | C-41 | 模块/数据持久化、跨进程与增量 | 限：实验profile | 限：783重验/lease/版本 | — | 798/820–824；825/826优化 | 整项目imports/stdlib/provider/配置与结果依赖闭包、真实编辑 | G1→G8逐阶段 | P0 |
 | C-42 | SDK/CLI/安装包、默认选择与可回滚迁移 | — | 内核通过不等产品 | — | 814–816不自动迁VM | 实际入口/平台/feature分SKU、先opt-in再默认、无静默回退 | G4/G7/G8 | P0/P1 |
-| C-43 | AACE及AAC/AAV主体/真自举 | — | 本波不足以推定 | — | 743/Design43；2026-10-24分版 | compiler-source与可编译语言分清；先Rust版全示例成熟度，旧AAVM展示非证据 | v0.7 / RB；不提前实施 | 后续版目标 |
+| C-43 | AACE 共享层及 AAC、AAV、AA2R 自举 | — | 本波不足以推定 | — | 743/Design43、78 | compiler-source与可编译语言分清；先Rust版全示例成熟度，旧AAVM展示非证据 | v0.6 M7 自举、M8 替换 | 联合里程碑 |
 
 R2-*等为路线工作包标识，尚非Plan编号/实施合同。不能借本矩阵向798/820–826追加完整语言、标准库、UI或FFI验收。后续必须以真实程序和stage gate拆适中Plan，缺失owner要显式显示，不能埋成“顺便支持”。
 
