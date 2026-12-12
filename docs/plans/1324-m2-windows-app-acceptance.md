@@ -525,3 +525,9 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - impact12.py 遍历使用 v8 业务证据的 19 个归档前端，按 7cf9a5c1 的同目录 use 规则区分间接 back.api。A06、13、15、19、25 的 app.at 及 A24 三个子页有间接导入，A20 只命中 references 旧示例。逐看主入口 --internal-vm-exec-ace → run_vm.rs::resolve_ace_desktop_package_plan，有 pac.at、同目录多单元或 back/api.at，直接 run_ace_node_desktop_app_entry_with_access → load_app。单文件 run_ace_node_desktop_ui_with_access / load_source 的分支差异不影响这些包入口。单源 Notes 有独立 7cf9a5c1 收据。仅此导入变更不触发全量重放。其他实际增量、公开 CLI 检查单列。
 - v12 原工具和各自冻结归档，moves12.py moves12 A05 退出 0（11.067s，28 帧）。种子 12345，独立按 Fisher-Yates 和递推式复算最后种子 214，牌堆第 1、16、17 张为 32、34、39。三实例点击与自动移牌，非法牌留原处、合法 A 入基础堆、撤销后回到原 A，步数/库存/选中牌 ID 分别 1/23/32、18/7/34、17/7/39，与原套件重启同验。该产品计步，无独立积分。日志 SHA256 2128fc76da2cde65f6625ddbcec9926a09a6a9660fce767bdee953bf1e1f91ea。
 - A06 原脚本已验移动、旋转、软硬降、暂停和记录。piece12.py 首次消 1 行得 208，额外直接读取 st_board 时未导出数组，探针 KeyError，未计通过。fall12.py fall12 A06 退出 0（60.906s，92 帧）以公开动作验盘面。T 左移三格、I 原位、T 右移四格后满行，分数 3×18×2+100=208。下件方块分别落在左右残格及中间空位，分数 242/244/242，四实例均 1 行、失焦后 paused，Tick 后状态与分数稳定。日志 SHA256 871bf2c22d699e52664a71746d0cc470f709eda57afee5d6f463fd72a11d1fe3。未声称导出原始棋盘。
+
+
+### T-04 A25 v12 只读数据库复核
+
+- Database 45e33c042331683399b24095271a9a21b4d714f0，归档 09624f54280a8eeb5a1bf23b38c2335ff6023b07d541ceaa24871a9b9b2339f4。沿用原 4/4，增跑 db12.py db12 A25，v12 Tool d207573581e5a15a6bf58710e4475a8dd95be113dd5f88f17beb679d345960a5，退出 0（107.444 秒），三次 package。缺表 SELECT 获 no such table，DELETE 获 not_readonly，重新打开并按 id 查询成功。每次从独立只读连接核 Alice、Bob 及文件 SHA256 1c0cc53e55d967275e0f3c1ae52957769980b7553a50fcee1494398f0cb47169 不变，关闭后改名成功。日志 fac88fa0a17344766c82263d48f6569159946593c969018a3995bb46788db459。
+- 对照该产品 docs/specs/database/basic-capabilities.md 与 standalone-native-acceptance.md 的只读边界，SQL 报错后检查文件无变更、旧库可重开。写事务回滚、连接历史迁移无产品入口，列原合同不适用，未计作成功执行。
