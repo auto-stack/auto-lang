@@ -2114,3 +2114,38 @@ fn main() int {
     let (_stage, code) = compile_diag(refused);
     assert_eq!(code, "source.instances-bound");
 }
+
+#[test]
+fn plan1337_json_legacy_values() {
+    let src = r#"fn main() int {
+    if !is_valid("{}") { return 14 }
+    let three = parse_strict("[1,2,3]")
+    if three.len() != 3 { return 15 }
+    let nil_value = parse_strict("null")
+    if !nil_value.is_null() { return 16 }
+    let yes = parse_strict("true")
+    if !yes.as_bool() { return 17 }
+    let named = parse_strict("{\"name\":\"auto\"}")
+    if !named.has_key("name") { return 18 }
+    let hello = parse_strict("\"hello\"")
+    if encode(hello) != "\"hello\"" { return 38 }
+    let one = parse_strict("{\"x\":1}")
+    if one.type_of() != "object" { return 38 }
+    let obj = parse_strict("{\"name\":\"auto\",\"ver\":1}")
+    let name = obj.get("name") ?? parse_strict("null")
+    let ver = obj.get("ver") ?? parse_strict("null")
+    if encode(name) != "\"auto\"" || !ver.is_number() { return 39 }
+    if !obj.has_key("name") || obj.has_key("missing") { return 39 }
+    let arr = parse_strict("[10,20,30]")
+    let pair = parse_strict("{\"x\":1,\"y\":2}")
+    if !is_valid("[10,20,30]") || arr.len() != 3 || pair.len() != 2 { return 40 }
+    let keys = parse_strict("{\"a\":1,\"b\":2}")
+    if !keys.has_key("a") || !keys.has_key("b") || keys.has_key("c") { return 41 }
+    let value = parse_strict("\"hello\"")
+    if value.type_of() != "string" || value.as_str() != "hello" { return 42 }
+    return 0
+}"#;
+    let (value, stdout) = run_stdout_released(src);
+    assert_eq!(value, Value::I32(0));
+    assert_eq!(stdout, "");
+}
