@@ -130,6 +130,18 @@ AutoShell 58294af → **c7f164a6f6ec59b5a28b7762b30778cf528992e5**，沿用 lang
 
 T-01 同组补齐 auto-lang@9badc775a4 (codex/plan-1336-dev)、AutoUI 原分支 ce9a98ea、只读兄弟 auto-down@6cdc263、auto-man@e7f219c、auto-web@dab82d5。fixtures-22.json 记录原清单、缺失依赖、源 SHA256 与 290 个静态 test 标记（含条件项，非执行数）。lang-web-e2e 单项占 162 个，原四仓脚本实际执行该工程。后续逐项对账。
 
+### T-01 · 外部消费夹具阶段验证（2026-12-12）
+
+AutoLang 2e23f670c5。独立 workspace 各自锁定，在 plan-1336/fixture-target 逐一 cargo metadata --locked --offline --format-version 1、cargo test --no-run 后实跑。各自 normal/build 依赖树未见旧内核或 UI 污染。新建锁首次选中缓存缺失的 system-configuration 0.8.0，改按根锁选择，UI 按同组 AutoUI 锁选择。
+
+- language-sdk-consumer 从单体内核改用 ACE 解析、公开 AV 控制台、MIR 降低、ABC 编解码校验与执行和 A2R 文件集。初次 2/5，main 需要明确返回类型。补 void / int 后 5/5，无忽略，核 add(2,40) 和 6*7 实际输出 42、真实文件生成 main 和 sdk-trans、拒绝 msg、普通语言解析。冷 build 136s，修后测试编译 5.219–5.241s，最终运行 0.918s（用例 0.18s）。
+- diagnostics-consumer 经 auto-diagnostics::error 导入 LexError 和 Pos。原五组 5/5，无忽略，编译 9.066s、运行 0.210s。three-repository-consumer 原管理规则与协议往返通过，SDK 首轮漏返回类型。修复后 3/3 无忽略，编译 2.512s、运行 0.294s。three-repository-fixture.py selftest 及 run --phase ace --require-complete 各通过，后者 metadata/唯一依赖树/实跑共 3 项，证据 three-ace.json。旧 832 各阶段保留其当时的安装与来源判据。
+- host-assembly-consumer 原 5 种独立进程均实跑。首轮中立和 lang 两项成功，UI 依赖 gpu-allocator 与 wgpu-hal 所选 Windows API 身份不同，第二轮缺 UI 的 iced_widget、iced_wgpu 工作区补丁。锁与补丁对齐后，最终三次 build 4.814/3.999/55.637s，纯宿主 absent 0.010s、lang absent 0.009s、ui default 0.020s、ui explicit 0.016s、ui thread-exit 0.016s。前四项退出 0，最后一项按原合同输出 ok 并退出 23。v01a/b/c-host 日志保留，最终准备等待 269.058s。上游原有编译警告仍待复核。
+
+### T-02 · NixOS 首次原生构建（2026-12-12）
+
+实际访问授权客体，COSMIC/Wayland 已活动，仅见一块已使用的系统盘。客体保留的 Autonix 001 候选副本进度 5/10，OS-062 工作树 4/13。未改系统、未改现有桌面或安装盘。Linux 伴随材料放在该用户 ~/plan-artifacts/plan-1336 下，已登记。AutoShell a317629 将通用 Tokio、Serde、Axum 从 Windows 条件中移出。cargo vendor --versioned-dirs --locked 离线供料，首轮压缩误滤 cc/src/target 源码，被 Cargo 校验拒绝，补全原始包文件后 cargo metadata 和 cargo build --locked --offline 成功。原生 rustc/Cargo 1.95.0、OpenSSL 3.6.5，构建 288s，libash_server.so SHA256 b1ec14fcd976c925d6999ef4855e916cb70be209c015e61717058fc31fa23419。v7 对应五仓归档已传输核验，构建 Linux CLI 与 AutoUI 工具。尚未核销 GUI 或联合 Linux 关口。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
