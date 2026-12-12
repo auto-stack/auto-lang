@@ -24,6 +24,6 @@ Image 和 PointCloud2 的 data 由声明固定为视图。生成的 Rust `view_i
 
 ## 按工程选择角色（PLAN-1339）
 
-`auto_ros2.endpoints` 从应用包同级 `ros2.bindings.json` 读取 version 1 和非空 interfaces 数组。每项使用完整 type、可选 as 及非空 roles。消息支持 publisher、subscription 两种角色声明，服务和动作支持 client、server。拒绝非法组合、重复项和生成名冲突。每个根包须在 package.xml 声明 depend 或 exec_depend。传递依赖仅生成数据类型。
+`auto_ros2.endpoints` 从应用包同级 `ros2.bindings.json` 读取 version 1 和非空 interfaces 数组。每项使用完整 type、可选 as 及非空 roles。消息支持 publisher、subscription 两种角色声明，服务和动作支持 client、server。拒绝非法组合、重复项、ACE 关键字和生成名冲突，别名错误标出清单位置及接口全名。每个根包须在 package.xml 声明 depend 或 exec_depend。传递依赖仅生成数据类型。
 
 `init` 初建 `ros2.bindings.lock`，`check` 核差异，`update` 显式更新。锁含排序后的选型、现有接口身份闭包和原生 Rust 输入摘要。按 AMENT_PREFIX_PATH 首个 Rust 包选择，所需 Rust 包与 ament 索引必须来自相同前缀。角色变化不修改数据类型本身的身份。生成的 endpoints.json、endpoints.rs、endpoints.at 绑定同一构建。可声明范围与实际可调用范围见[工程规范](ace-tooling-and-packaging.md)。
