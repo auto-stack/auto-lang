@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1349
-status: reviewed
+status: archived
+completion_kind: delivered
 plan_revision: 1
 feature_name: AutoWeb Windows ACE Native 独立服务
 author: []
@@ -34,8 +35,8 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 
 ## 4. 需求分析与背景调查
 
-- [Design 50](../design/50-autoweb-service-framework-and-repo-boundaries.md) 与 [PLAN-890](archive/890-auto-web-independent-repository-delivery.md) 约束单源与依赖方向。
-- [PLAN-983](archive/983-ace-m2-web.md) 的 AV/A2R 夹具、[PLAN-1320](archive/1320-autoui-ace-frontend-and-core-deletion.md) 的前端迁移以及 [AC 装载模块](../specs/auto-ac/component-loadable-module.md) 提供基线。现有 Native `MnDriver::build_checked` 以单入口生成程序，AC 模块的 DLL 形态可供调用约定参考。
+- [Design 50](../../design/50-autoweb-service-framework-and-repo-boundaries.md) 与 [PLAN-890](890-auto-web-independent-repository-delivery.md) 约束单源与依赖方向。
+- [PLAN-983](983-ace-m2-web.md) 的 AV/A2R 夹具、[PLAN-1320](1320-autoui-ace-frontend-and-core-deletion.md) 的前端迁移以及 [AC 装载模块](../../specs/auto-ac/component-loadable-module.md) 提供基线。现有 Native `MnDriver::build_checked` 以单入口生成程序，AC 模块的 DLL 形态可供调用约定参考。
 - Web `http_server` 持有协议宿主，`api_gen` 和 A2R 夹具有类型端点先例。Man `http_service::serve_project_with_api` 负责 CLI 分派。
 - 首版只准入单个 `src/back/api.at` 的同步普通 JSON 路由，参数和返回值限定 int、bool、借用 str 参数及 str 返回。现有带 DB/伴生模块、上传、文件、流式、异步、用户状态与外部 provider 的工程先具名拒绝。其他实用项目在独立 exe 证据成立后再评估其约束。
 
@@ -104,7 +105,7 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 
 `stage: work | plan_id: PLAN-1349 | plan_revision: 1 | outcome: pass | completed: T-01..T-04 | next: review`。保留三仓计划工作树、两个只读依赖工作树、分支与本地实机证据。
 
-2026-12-13 用户授权审核及本地合入。stage: review | r1 | final | needs_fix | 27249782d5 / 91e1e8d / 9a5e4f0 | AC-01、02、04。见[正式复审](../reviews/1349-autoweb-ace-native-windows-service-review.md)。重开 T-02、T-04，修复路径与查询绑定及消费锁，重新验证并复审。UI 仅同步必要消费锁，不修改实现。
+2026-12-13 用户授权审核及本地合入。stage: review | r1 | final | needs_fix | 27249782d5 / 91e1e8d / 9a5e4f0 | AC-01、02、04。见[正式复审](../../reviews/1349-autoweb-ace-native-windows-service-review.md)。重开 T-02、T-04，修复路径与查询绑定及消费锁，重新验证并复审。UI 仅同步必要消费锁，不修改实现。
 
 ### 2026-12-13 · r1 第一轮修复与实机重放
 
@@ -132,8 +133,8 @@ Lang master 已含 PLAN-1336，工作树同步到 7530eb1973。range-diff 0130a8
 
 stage: work | r1 | repair 1 | pass | AC-01..03 | T-01..04 | next: final review。合入门为 cargo t ace-native api 两个完整组，api 包含 auto-api-contract 及其 auto-api-gen 消费者。Web、Man 实际入口另按上表验证。
 
-stage: review | r1 | final | pass | 6aa1512a32 / 10db131 / 1d29cc9 / 138a72f7 | AC-01..04。见[第二轮独立复审](../reviews/1349-autoweb-ace-native-windows-service-review.md)。修复项全部关闭，AC-04 的合入回归、文档回读、归档及清理交 T-05。
+stage: review | r1 | final | pass | 6aa1512a32 / 10db131 / 1d29cc9 / 138a72f7 | AC-01..04。见[第二轮独立复审](../../reviews/1349-autoweb-ace-native-windows-service-review.md)。修复项全部关闭，AC-04 的合入回归、文档回读、归档及清理交 T-05。
 
-## 10. 待澄清事项
+## 10. 范围边界
 
-Windows 机上验证可复用的静态链接输入与进程 ABI。由 T-01/T-02 在既定边界内验证。复杂真实项目和完整 AC HTTP 宿主留后续评估。
+Windows 已完成静态链接与调用 ABI 实机验证。复杂真实项目和完整 AC HTTP 宿主留后续评估。

@@ -46,8 +46,12 @@ review_scope: final。独立复审人 Codex `/root/review1349` 只读检查提�
 | http_server::server_route::tests::native_route_decodes_utf8_and_rejects_invalid_arguments | UTF-8、加号、坏转义和 404 | 0.033 |
 | contract::tests::capture_names_match_whole_segments | id/ids 分类的 GET 和 POST 正反例 | 0.009 |
 
-五例均低于 10 秒，无日常用例内构建。构建、独立集成与资源等待分列于[计划 §9](../plans/1349-autoweb-ace-native-windows-service.md)。Web 18/18，163 未选，契约定向 1/1，23 未选。编译警告如现有 server_model 的 glob 可见性、contract.rs 的 return_bare_name 和 native 旧 lowering 分支均在本次逻辑外。未添加调试打印。没有遗留待修的本范围缺项，复杂项目及完整冷编 A2R 保持原范围。
+五例均低于 10 秒，无日常用例内构建。构建、独立集成与资源等待分列于[计划 §9](../plans/archive/1349-autoweb-ace-native-windows-service.md)。Web 18/18，163 未选，契约定向 1/1，23 未选。编译警告如现有 server_model 的 glob 可见性、contract.rs 的 return_bare_name 和 native 旧 lowering 分支均在本次逻辑外。未添加调试打印。没有遗留待修的本范围缺项，复杂项目及完整冷编 A2R 保持原范围。
 
 冻结 SD-01 [HTTP 契约](../../../auto-web/docs/specs/http-contracts.md) Git blob 73ba8783c20d2936b033d384c2bb927b6df25d4d、SD-02 [交付](../../../auto-web/docs/specs/delivery.md) 183b743985b7dedc9200cc3dd96d193686fd9624。均修改既有章节所在文档。无新增/退役语言规范组件，无目标或里程碑状态变更。
 
 独立复审结论 pass。F-01、02、03 关闭。锁文件离线解析使用主会话记录。Lang 主干文档与四仓治理、UI 主干独立图形改动未触及本次交付路径。合入前需核对移基等价、执行 cargo t ace-native api 并回读达标。随后核对落地文档，归档并执行保护清理。
+
+## 合入基线复核
+
+独立复审人 /root/review1349 确认 Lang 8fcf2c482b、Man caf1e82、UI c8307ebf 的增量不改变首版行为证据。合入方核对补丁等价、预演树、四仓依赖锁与落地标识，刷新固定组。详见[报告](../reports/1349-autoweb-ace-native-windows-service-report.md)。
