@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1339
-status: drafting
+status: executing
 feature_name: ROS2 工程选型、接口锁与双端构建
 author: [Codex]
 created_at: 2026-12-13
@@ -19,7 +19,7 @@ depends_on: [PLAN-1010]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。本轮仅规划，0/6。前置 PLAN-1010，交付给 PLAN-1340。本计划负责工程锁、按角色生成与可搬迁构建。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，开始执行，0/6。前置 PLAN-1010，交付给 PLAN-1340。本计划负责工程锁、按角色生成与可搬迁构建。
 
 ## 1. 目标
 
@@ -89,7 +89,7 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 8. 执行步骤
 
-拟用 `D:/autostack/.wt/lang-1339/auto-lang` 与同组 `auto-ros2`，分支 `plan-1339-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1339/`。有任务跟踪器时按下列 ID 登记依赖和结果。
+采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1339/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1339-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1339/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
 - [ ] T-01（work，依赖 PLAN-1010 正式交付及实施指令）核 §4 身份并建立 `tools/check-project-bindings`。在拟新增 `auto_ros2/endpoints.py` 定义 version=1 的选型清单，按设计 §2 解析三类根及六种角色，核直接依赖、标识符、保留名、规范排序和冲突位置，按 §5 执行 V-01，记录 AC-01 的可重放证据。
 - [ ] T-02（work，依赖 T-01）复用 `schema.resolve`，生成 `ros2.bindings.lock` 与 `endpoints.json`、`endpoints.at`、`endpoints.rs`，提供显式初建和差异更新，按 §5 执行 V-02，记录 AC-02 的可重放证据。
@@ -99,6 +99,8 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: work · r1，用户要求依序完成 1339–1345。1010 已归档，SDK 742ac11 与复审收据一致。同组双树由 Codex 实施，材料目录已登记，独立回环。T-01 起步。
 
 2026-12-13 · stage: new · PLAN-1339 · revision: 1 · outcome: pass（建档）· next: work（待实施指令）。尚无实现、运行或独立复审结果。
 
