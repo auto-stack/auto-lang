@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 2
+current_step: 3
 total_steps: 10
 ---
 
@@ -105,7 +105,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 ## 8. 执行步骤
 
 - [✅] T-01（work）核[盘点](../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
-- [ ] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
+- [✅] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
 - [✅] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
 - [ ] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
 - [ ] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
@@ -143,6 +143,12 @@ AC-direct 643 条含 Python 67 和 D-1144-01/C1/C4 各 35/12/1 跳过，ac-nativ
 语言 24e20c3641 注册 CT 三例，按生成入口赋值、返回值核 42→43，含负控，定向 3/3。67570b0d1e 在 A2R / Python 共同读取的语言视图核查可复制记录的显式转移，按 PLAN-1035 资源叶区分闭包字段。非资源记录首次转移本身即无效，重复转移也不得靠复制源变量返回 14。保留原 620、630 程序和 AV、AC 的 mir.ownership-required，A2X 两路独立要求 backend/a2x.ownership-required。定向拒绝纯值记录、允许拥有 Str 的记录 2/2。待正式固定组。
 
 V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的忽略元数据。auto-case inventory 核 48/48 ID 和 RUN，run --target ac 复用 1336 t03-prep03 已验工具（mn-worker 4a62afd3…）。首次输出目录与输入重叠遭拒，分离后原 scalar 配方 48 FAIL，8.459s，退出 1，报告 1f819e47e8019c505aa9f0abc23ec983335dc8d71e5df6c26a1596f7ef642bc9。仅把这 48 项切至 language 配方、不动期望，1 PASS、40 FAIL、7 ERROR，14.000s，退出 2，报告 7dab1472be4450e67b197f5fc90c570d6e352005ef9e230f2cfc3be86cbb9cc6。csv-rfc4180 真产物返回 42，待恢复和正式验证。其余逐项保留，未认作通过。
+
+### 2026-12-13 · T-02 V-01 与 T-04～06 首败
+
+- 24e20c3641 注册 ct_lane_936，冻结 67570b0d1e。cargo t ace-a2x --prepare-only 首轮 2215.215 秒，release a2x-worker 构建子树触 1800 秒退出 124，父退出 2。相同输入续备 a2x-prep2 345.115 秒退出 0。--run-prepared 365.269 秒退出 0，原生执行 343.034 秒，680/680，18 skipped。source_state f4f980f34e21cba9eebcfd532ede5e15dc510a646394c869c5308438993b7960 前后一致。run.stderr 515～517 逐名确认 C 常量、标量基线、Rust 常量各一次（0.192、0.085、0.589 秒）。同调用点函数体 42→43，返回值之外的孤立数字无效。T-02 核销。后续共享前端修复按影响另验。
+- V-03/04 原组 133 绿 3 红。补 025 当前共享声明及原始未标类型双序列、合法挂载前拒绝及挂载后 42、独立 022 后 138 绿，018 仍红。018 按项目入口绑定页面与后端后 bridge3 140/140（含 V-06 字面量），10.99 秒。mpv1 两特征 142/142、9.42 秒，两个 Drop 断言均执行。age-ace-session 15+14+15+4+3+10=61 绿，空 lib 未计。另补可选值客户端实际调用，首版读到异步提交前状态，改等事件后暴露后端 json.stringify 无法序列化 variant 的 500。T-04 待修。
+- V-06 两个真实入口 reply(true) 均输出 true，普通返回 Unit、调度返回 0。换为局部 true 或 false 均 bind/source.sched-argument takes i32。V-08 permission4 原文按 channel unit 重现 001 断言失败、002 第三行实际 0 预期 1。permission5 显式 return 对照 2/2。仍以未改写原输入为门。
 
 ## 10. 待澄清事项
 
