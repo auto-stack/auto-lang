@@ -11,6 +11,7 @@ auto-api-contract = { path = "../../../../crates/auto-api-contract" }
 ace-a2x-rust = { path = "../../../../crates/a2x-rust" }
 futures = "0.3"
 tower-http = { version = "0.6", features = ["cors"] }
+axum07 = { package="axum", version="0.7" }
 axum = "0.8"
 hyper-util = {version="0.1",features=["tokio","server-auto","server-graceful","service"]}
 serde_json = "1"
@@ -24,5 +25,10 @@ auto-web = { path = "../../../../../auto-web/crates/auto-web" }
 blake3 = "1.5"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
+
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+auto-web = { path = "../../../../../auto-web/crates/auto-web" }
 
 [workspace]

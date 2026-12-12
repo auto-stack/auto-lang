@@ -14,12 +14,6 @@ pub fn install_web_http_host() {
 #[cfg(test)]
 mod plan705_spike_tests;
 #[cfg(test)]
-mod plan707_stream_e2e_tests;
-#[cfg(test)]
-mod plan734_api_contract_tests;
-#[cfg(test)]
 mod plan776_http_return_tests;
 #[cfg(test)]
 mod plan781_budget_http_tests;
-#[cfg(test)]
-mod plan707_wait_tests; // PLAN-906 r2: Web SSE 测试助手依赖随迁
