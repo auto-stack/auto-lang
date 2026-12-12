@@ -27,3 +27,11 @@ Image 和 PointCloud2 的 data 由声明固定为视图。生成的 Rust `view_i
 `auto_ros2.endpoints` 从应用包同级 `ros2.bindings.json` 读取 version 1 和非空 interfaces 数组。每项使用完整 type、可选 as 及非空 roles。消息支持 publisher、subscription 两种角色声明，服务和动作支持 client、server。拒绝非法组合、重复项、ACE 关键字和生成名冲突，别名错误标出清单位置及接口全名。每个根包须在 package.xml 声明 depend 或 exec_depend。传递依赖仅生成数据类型。
 
 `init` 初建 `ros2.bindings.lock`，`check` 核差异，`update` 显式更新。锁含排序后的选型、现有接口身份闭包和原生 Rust 输入摘要。按 AMENT_PREFIX_PATH 首个 Rust 包选择，所需 Rust 包与 ament 索引必须来自相同前缀。角色变化不修改数据类型本身的身份。生成的 endpoints.json、endpoints.rs、endpoints.at 绑定同一构建。可声明范围与实际可调用范围见[工程规范](ace-tooling-and-packaging.md)。
+
+## 普通记录与集合（PLAN-1341）
+
+工程 ABI `ros2-humble.v2` 的 Topic 操作支持普通嵌套消息、数组和序列。`Ros_包_msg_名_default()` 递归生成声明默认值，定长列表按声明填充。空消息的占位字节不读写。16 位整数以带符号或无符号高字节配低字节构造。常量沿用类型化函数。更换生成器需先审查锁差异。
+
+`topics.leaves` 与 `columns.Collection` 从 ROSIDL 同一分段生成双向遍历。每层集合带从零开始的累积偏移，最后一个偏移必须等于子列长度。列表元素按类型分块，每块最多 8192 项，窄整数走受检 i32，字符串列表按 Unicode 标量分界并另验 UTF-8 字节。发送临时取出的拥有型元素须按原序归还。原生写入检查顺序、分段、边界与完整性，失败释放草稿，只有最终提交发送。读取期间记录由完成端口的票据持有，关闭票据或取消回收读权。普通收发不经过显式 CDR。
+
+每条消息普通集合共 65,536 项，父记录项与子列表都计数。字符串逐条受声明和 65,536 字节限制。暂存列、序列分配和原生记录计入会话共享的 64 MiB，超界 -34，非法布局 -74。声明为视图的字段拒绝普通收发。SDK 的 AV 宿主预算为 16,777,216 步、64 MiB 活跃槽和 8 秒。ACE Foreign 每次 65,536 字节、每次运行 1 MiB 另计。组合上限不保证所有字段同时达到各自最大值。当前实证覆盖见[复审记录](../../reviews/plan-1341.md)。
