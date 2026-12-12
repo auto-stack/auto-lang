@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1349
-status: execution_done
+status: reviewed
 plan_revision: 1
 feature_name: AutoWeb Windows ACE Native 独立服务
 author: []
@@ -131,6 +131,8 @@ Lang master 已含 PLAN-1336，工作树同步到 7530eb1973。range-diff 0130a8
 等待期间 Web、Man 工作树与登记消失，原因不明。已从原分支原提交在原路径恢复，并对五树加临时 Git 锁。复核 HEAD 及文档一致。D 盘空间紧张，提前用 cargo clean -p 清除本计划可重建依赖缓存（man-target 3721 文件 2.2GiB，target 2722 文件 1.9GiB，host-target 2104 文件 1.4GiB），PE、CLI 和日志保留至合入清理。
 
 stage: work | r1 | repair 1 | pass | AC-01..03 | T-01..04 | next: final review。合入门为 cargo t ace-native api 两个完整组，api 包含 auto-api-contract 及其 auto-api-gen 消费者。Web、Man 实际入口另按上表验证。
+
+stage: review | r1 | final | pass | 6aa1512a32 / 10db131 / 1d29cc9 / 138a72f7 | AC-01..04。见[第二轮独立复审](../reviews/1349-autoweb-ace-native-windows-service-review.md)。修复项全部关闭，AC-04 的合入回归、文档回读、归档及清理交 T-05。
 
 ## 10. 待澄清事项
 
