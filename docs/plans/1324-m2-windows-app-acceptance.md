@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: execution_done         # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -583,3 +583,8 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - AutoWeb 2fdcb7a 测试目标 E0428。ca1fd8a 保留同名测试的全体断言以及重生 HTTP 与 merged 共存的三条检查。首次指定了未创建的 AUTO_GENERATED_TARGET_ROOT 被拒，创建后 merged_receipts_preserve_only_fresh_http_reuse 和 scoped_api_generation_preserves_helpers_imports_and_resource_adapters 2/2，9.872s 和 5.012s，153 未选，主线净增 10 行测试。
 - AutoMan 4cac66c bin/auto 与 plan005_av_ui_cli 的相对 URL 与受检 rs 选择 2/2（0.024/0.235s，40 未选）。AutoAI f1cac46 使用冻结 ash.exe SHA256 39ae400b9466214399c34212a7670ca626b8e367e9d9f9de5ecd9a25606c45e9，--exact live_av_bind_error_text_surfaces 实际 1/1，0.39s，无 SKIP。配置原生 42/42 共 0.12s 含新增 edit_field_text。Linux 专属宿主单测归 Linux 验证。
 - 冻结复审增量。仅 7dcc46a3 改变混合 SSE API 的适配，已按影响复验 12 个示例的普通端点及原 AV 集成。其余仅为测试变更。保留 v12 原包与业务收据。
+
+### T-05 第二轮复审，语法作用域核查（2026-12-12，needs_fix）
+
+- 28 仓 204 个交付路径合并预演无冲突。windows-audit.py 复算与 26fe595e… 相同。冻结 dc6dedd2b2 执行 7 个固定职责组，ace-source 首轮 1362 通过、1 失败、1 跳过。失败为 p981_age_package_grammar_id_is_frozen，原 07ee56a6…，实际 572ce679…。其他固定组继续原样运行。
+- 用同一 ace_syntax_grammar rlib 对主线 dbc29a4785 与候选 grammars/auto-source.at 逐个 compile_profile。普通 auto 和 auto-packages 增加 link 字段，age-component 编译结果完全相等。age-package 仅在两条 age-keyword-field-* 名称变为 keyword-field-* 后漂移。将候选这两个规则名复原再编译，完整 GrammarProgram 与主线相等（包括 identity），证实无额外 AGE 语法变化。限定修复仅在 981 测试中保留原值对照并冻结新名精确值，保留逗号正反例，不改生产代码、锁或 v12。
