@@ -344,6 +344,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 对照 ui-owner02 与原 required_listed 3101 项，现役完全同名 1958、既有媒体迁移 10、已定位删除记录 1133。原 required_active 3083 中相应为 1954、10、1119。现役列出 2378（新增 420），活动 2373（新增 419），另有原条件忽略 5。未用新增数量与退役数量相抵，保留旧清单和未决门槛。
 - 在指定 192.168.29.131 核对 ui-ime-eg 的 linux_ipc.rs、linux_ipc_tests.rs、rqhost.rs、rqhost_ime.rs 与 1324 AutoUI d3a4d21d 四文件 SHA256 逐一相同。sdk-target/debug/deps/auto_ui_runtime-a85ec12add0b8eec 的 SHA256 为 1d7726a5cc867cb89ab03cc0712072f224d5824ddd5daf83eaf001e3fe5b31bf。--test-threads=1 ui::desktop_protocol::linux_ipc 首次 7/8（0.10s），自选 XDG_RUNTIME_DIR 过长，stale_socket 的真实 bind 被拒。缩短到 ~/plan-artifacts/plan-1336/i2，权限 0700，二进制哈希复核不变，串行 8/8，0.11s，1038 filtered。覆盖双进程共享段与 UDS、单实例、失效套接字和存活监听、长度越界拒绝、名称与清扫。前次 wait-test 与 ui-ime-check 分别 1/1（0.02s 与 0.00s）。无 Linux 用例在 Windows 执行。
 
+### T-01 原断言归属与 T-03 输入核查（2026-12-12）
+
+- git grep 排除历史说明后，web-port-probe 的 isolation_probe、policy_probe、response_probe、response_observation_probe、upload_probe、legacy_probe 六份 Python 历史对照均无现役调用。t02_session_probe 仍从 t02_closeout_audit 导入 ports/get/ready/stop 四个通用辅助函数，未执行其旧 VM main。保留历史路径供断言溯源。活跃端口、配置优先级、失败后再服务、相互独立的关闭与交错启动由 t02_session_probe、metadata_gap_probe 与 service_state_probe 覆盖。
+- 区分 transport 的真实业务与已移除 VM 私有计数。lang-web-e2e 的 111 项分别为 349 四项、705 十三项、707 五项、729 二十四项、730 二十三项、734 十二项、736 十一项、776 九项、781 十项。另核 AutoWeb 的计划 729 空闲看门狗与 EOF 请求许可、730 取消及超限回收、776 SSE 断开释放、独立观察一次终结、日志 drain/join。旧 stdnet 凭据、调用者 generator 键与 VM 任务表只在历史对照，不计现役成功。正式四仓门仍待完成。
+- 将 t03-07/0、05/1、04/2 的 2700 行 result.json 分别按 case 汇合。1699 个通过检查涉及 646 个 ID，三路共有 504、仅 AV 77、仅 AC 20、AV 与 A2R 41、AV 与 AC 4。共同 ID 上 suite、case_file、source、contract 摘要逐一相等。549 个多路 ID 的 oracle 摘要各路不同，须按 1337 对账实际预期及语义，不能把各自通过当成三路等价。t03-input-overlap.json SHA256 8ac867ef229bad4d4d49dbe7f5d37cdb2c127a13e9d674da56efd76c44190acc。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
