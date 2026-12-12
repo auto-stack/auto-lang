@@ -5,7 +5,7 @@ feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
 updated_at: 2026-12-13
-plan_revision: 3
+plan_revision: 4
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -14,7 +14,7 @@ current_step: 1
 total_steps: 6
 ---
 
-# [PLAN-1336] M2 旧链尾项与 Windows／Linux 联合签收
+# [PLAN-1336] M2 旧链尾项与 Windows ACE/AGE 联合签收
 
 ## 0. 变更摘要
 
@@ -24,13 +24,15 @@ total_steps: 6
 
 2026-12-12 r3。补充 [1337 r2](1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) 的交接条件。T-01/02 和平台验收照常推进，T-03 可先执行定位与基线检查。主要功能改动落主后开展 1337，接收结论后完成 T-03 最终签收和 T-04 批量回归。保留原 1068 范围、已完成的 T-02 与全部既有收据。
 
+2026-12-13 r4。用户收窄本轮签收平台为 Windows。Linux 桌面、发行与安装态转后续任务。保留三后端、四仓、Windows 产品、旧选项退役和主线回归要求。
+
 ## 1. 目标
 
 正式发行入口、构建依赖和有效验收链均可在旧引擎已删的环境工作。各适用下游按 ACE/AGE 已承诺入口基本可用。AV、AC、A2R 的版本公共能力在同源检查中满足同一行为合同。联合候选所有门通过后才建立 `v0.6-M2`。
 
 ## 2. 架构方案
 
-复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](archive/1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 与 Autonix 001 分别提供桌面和发行安装收据。
+复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](archive/1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 与 Autonix 001 后续单独核对 Linux 收据。
 
 ## 3. 技术栈
 
@@ -42,7 +44,7 @@ Windows 正式 SDK/安装件、NixOS + COSMIC/Wayland、AutoLang 固定组与 Au
 - 2026-12-11 核查的 AutoLang `master@e2662b4fe3` 中，22 份 `test/fixtures/**/Cargo.toml` 声明已删除的旧 crate。`scripts/test-governance/four_repository.py::run` 实际构建 `test/fixtures/modularity/lang-web-e2e`。`cargo metadata --locked --offline --format-version 1 --manifest-path test/fixtures/modularity/lang-web-e2e/Cargo.toml` 已复现缺少 `crates/auto-lang-core/Cargo.toml`。四仓固定组中的源码准入负控和四仓真实执行分别取证。
 - AutoShell `main@b337962` 的脚本引擎默认 AV。`ash-gui/ash-gui-auto/{run_vm.ps1,run_vm.sh,tests/conftest.py,README.md}` 仍有真实 `auto run -r vm` 调用或用户入口说明。盘点 `pac.at`、后端形态及正式分发引用，按发行支持合同迁移。
 - [1068](archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 和 [冻结能力矩阵](../specs/ace-migration/m2-three-backend-parity.md) 已有历史三路线实证。ACE Linux 标准库/语言/FFI、AGE AG-031、Wayland 153 按可追溯身份复用。批量收据仍止于 1255，最终主线须实际复跑。
-- 用户已授权登记两处尾项、三路线验收及最终打标条件。r2 授权实施 AutoShell GUI 的 AV 入口迁移，并规定旧渲染选项在对应矩阵通过后才删除。实施按 T-01/T-02 文件归属进行，Windows 和 Linux 独立工作可并行，共享文件同一时间只由其负责计划写入。
+- 用户已授权登记两处尾项、三路线验收及最终打标条件。r2 授权实施 AutoShell GUI 的 AV 入口迁移，并规定旧渲染选项在对应矩阵通过后才删除。实施按 T-01/T-02 文件归属进行，本轮优先 Windows，共享文件同一时间只由其负责计划写入。
 
 ## 5. 详细设计
 
@@ -56,7 +58,7 @@ AutoLang 的测试与交付维护者负责。冻结 22 份清单的原路径、�
 
 ### T-02 AutoShell GUI
 
-AutoShell GUI 维护者负责 `ash-gui/ash-gui-auto` 的启动脚本、清单、测试和用户入口。Windows/Bash 启动器与 GUI 测试明确执行 `auto run -r av`，装入真实 `ash-server`。沿用已有脚本文件名，方便现有调用者进入 AV。在 Windows 以及发行声明支持的 Linux 入口验证默认启动、真实命令输出与退出码、历史或补全、关闭回收。正式提供 merged、split 或 Web 的入口各按其合同验证。保留开机脚本参数传播、会话隔离和缺后端诊断。旧选项在退役条件满足前保持当前分派或退役诊断。最终版本验证旧选项具名拒绝或作为未知选项拒绝，且无旧执行回退。把命令、候选 SHA、实际引擎和后端、业务及回收收据交 1324 T-04，适用 Linux 格交 OS-062/Autonix 发行清单。
+AutoShell GUI 维护者负责 `ash-gui/ash-gui-auto` 的启动脚本、清单、测试和用户入口。Windows/Bash 启动器与 GUI 测试明确执行 `auto run -r av`，装入真实 `ash-server`。沿用已有脚本文件名，方便现有调用者进入 AV。在 Windows 正式入口验证默认启动、真实命令输出与退出码、历史或补全、关闭回收。正式提供 merged、split 或 Web 的入口各按其合同验证。保留开机脚本参数传播、会话隔离和缺后端诊断。旧选项在退役条件满足前保持当前分派或退役诊断。最终版本验证旧选项具名拒绝或作为未知选项拒绝，且无旧执行回退。把命令、候选 SHA、实际引擎和后端、业务及回收收据交 1324 T-04，适用 Linux 格交 OS-062/Autonix 发行清单。
 
 ### T-04 两个旧渲染选项的删除条件
 
@@ -70,7 +72,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 
 1337 交回旧 VM 义务的现役映射、AC 排除与跳过的依据、诊断差异及 D-1145-04 的判定。逐项映射到 1068 的支持范围。对共同必做格核原业务断言、错误种类、阶段与可观察副作用，尤其是首次及重复 `.move`。各后端分别满足互相矛盾的预期时，保留阻塞，直至修复或取得明确范围裁定。A2PY 作差异参照，A2C 按既有 ABI 和适用平台义务验收。M3-A 扩展和 runner 优化独立安排。
 
-共同候选固定各仓提交、App gitlink、锁文件、工具/安装件摘要、公开入口记录与验收矩阵。Windows 接 1324 完整逐格收据。Linux 接 OS-062 开发态与安装态四格、Autonix 001 的安装启动、更新回退和本版支持 App。正式发布入口、旧路径拒绝、失效夹具迁移与版本恢复均需同版证据。Windows 的 `cargo t all` 使用主检出单实例，Linux/WSL 按原裁定在专用 Linux 环境验适用义务。
+共同候选固定各仓提交、App gitlink、锁文件、工具/安装件摘要、公开入口记录与验收矩阵。Windows 接 1324 完整逐格收据。UI-180 提供同指纹双轨对照。正式发布入口、旧路径拒绝、失效夹具迁移与版本恢复均需同版证据。Windows 的 `cargo t all` 使用主检出单实例，排除 Linux/WSL，单列待后续专用环境核验。
 
 ### 规范增量
 
@@ -85,7 +87,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 | V-01 | 对每个现役迁移夹具跑 `cargo metadata --locked --offline` 与原构建/业务检查。运行 `cargo t web-delivery-controls generated-delivery-controls` 及 `python scripts/web-four-repository.py --out <new-output-dir>`。核 `lang_web_e2e.run_exit=0`、真实测试数、四仓 owner 腿和结果身份。沿用错误依赖/错误身份与子失败传播负控。 | AC-01 |
 | V-02 | 正式安装 SDK，从 `auto run -r av` 的 GUI 启动器及测试 harness 运行真实 shell 后端操作，核 stdout/stderr、退出码、状态和关闭；用缺 DLL／服务、错误路径及显式旧 VM 请求验证诊断和退出。 | AC-02 |
 | V-03 | 在支持的平台运行 `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity` 和所涉 `case-ac-native`、`ace-native`、`ace-a2x` 及实际共享库/宿主/AGE 产品门。现有语料覆盖不到的承诺由原真实 App/独立原生入口补证。接收 1337 AC-05～07，按 Case ID、检查 ID、源与预期摘要比对所选集合及三端真实终态。用错提交、少一条必做检查或将跳过计作通过的收据均拒收。 | AC-03 |
-| V-04 | 正式候选的 Windows 逐格、Linux 原生/安装态、发行恢复、两项旧渲染选项删除前后的检查及主检出单实例 `cargo t all`。记录子进程实跑终态、环境排除和已批准差异，最终覆盖采用的提交。 | AC-04、AC-05 |
+| V-04 | 正式候选的 Windows 逐格、安装与恢复、两项旧渲染选项删除前后的检查及主检出单实例 `cargo t all`。记录子进程实跑终态、环境排除和已批准差异，最终覆盖采用的提交。 | AC-04、AC-05 |
 
 起草时仅复现 V-01 的旧依赖失败。执行中的分项结果见 §9，最终结论以同版联合候选为准。
 
@@ -94,7 +96,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 - **AC-01（work）**：22 份命中逐文件对账，迁移后的现役入口可干净解析、构建和执行，旧 crate 活跃依赖零命中。四仓真实入口含 `lang-web-e2e` 的所有适用检查通过，原业务与负控均有可核证据。
 - **AC-02（work）**：AutoShell GUI 默认启动、测试和文档已迁移。无旧 SDK 的正式安装上，各承诺拓扑连接真实后端，业务、退出回收与错误负控通过，1324 T-04 接收 Windows 结果。
 - **AC-03（work/review）**：所选三端共同 required 格全部以同源和独立预期通过。每格有后端实际执行、版本、输入、预期、实际输出和终态；报告具名保留原适用边界。已对账 1337 的适用结论，必做格无未决语义冲突、未解失败或缺证。
-- **AC-04（work/review）**：同版 Windows、Linux、Autonix App 启动、业务、安装、故障恢复、旧链负控和批量回归齐备。候选清单、依赖和交付物可复核。AV 全部适用格通过才删除 `-r vm`，`-r rs` 全部适用格通过才删除 `-r rust`。正式必做格无未解失败。
+- **AC-04（work/review）**：同版 Windows ACE/AGE App 启动、业务、安装、故障恢复、旧链负控和批量回归齐备。候选清单、依赖和交付物可复核。AV 全部适用格通过才删除 `-r vm`，`-r rs` 全部适用格通过才删除 `-r rust`。正式必做格无未解失败。
 - **AC-05（review/merge）**：独立复核 AC-01～04、版本签章和落地主线身份，验明最终清单全部通过后归档并在已签收提交建立 `v0.6-M2`。
 
 ## 8. 执行步骤
@@ -102,7 +104,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 - [ ] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
 - [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04 及适用 Linux 格，关闭 AC-02。
 - [ ] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
-- [ ] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据、OS-062 与 Autonix 001，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
+- [ ] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
 - [ ] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
 
@@ -369,8 +371,14 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 11 个集成目标在默认按需编译下，run02 40/43，108.792s。两个 Gallery 页面缺 outbound 队列，Todo 仅导入 back.api、实际使用 ASE，误走异步 HTTP。run03 43/43，87.240s，原忽略 6 项。禁用按需仅诊断。AutoUI 261c92a8 单列断言一次完整缓存探针后仍要求三个原始单元。AutoLang 68a7559928 发布根 store 按需入口、保留组件转发与具名 store 调用链、补队列判断及 HTTP 所有者选择。缓存保存队列和 uses_http，故在 run03 之后把组件缓存版本 v6 调到 v7。新回归与 lazy/cache 共 14/14，过滤 240，2.748s，新增单例 0.011s。与 Windows v12 原件隔离。four05 按上述提交重跑。
 - 专用 .131 恢复显示后在用户确认的 visus COSMIC 会话验 Nix 源构建 H 输出。dev-518～527 独立 PID 567925、568107；dev-528～535 RQ 客户端 568161、568231，宿主 568165、568236。上下与 Home 实键均 0→1→2→1→0，最大化/还原和再次加一后重开 0，四次退出 0，无组内进程。RQ 日志 adopt counter，末窗 daemon 退出。Counter ELF SHA256 3b5b05ce79dae6a4e48122109095b30acd8d6d4ea0a849082274fddea243dfe0，宿主 a57f8b6a8a4363cacc57bafe5020d4c2a3326ce4af600004。OS-062 各形态及负控分别取证。
 
+### 2026-12-13 · r4 平台交接与 Windows 冻结
+
+用户明确本轮 M2 只验 Windows ACE/AGE。1324 已归档，接受它的 Windows v12 原件、哈希和有效的分项收据。UI-180 交 AV 71 项与 A2R 28 项对照，分列产品业务和首屏覆盖。T-01 与 UI-180 主要修复落主后启动 1337，随后完成 T-03 同源复验及 T-04 退役和主线批量回归。增量标明源提交和运行身份，只重验受到影响的条目。不升级或重打另一套 Windows 基线。
+
+此前 Linux 记录保留原始结论。OS-062 实施树 6/13、发行 001 5/10 和 OS-097 适用项转后续 Linux 任务。后续以各自提交与收据为准，本轮既不计通过也不要求其交付。01:40 停止专用机尚未完成的构建，未向安装机派发新包。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
 - T-02 owner 以产品发布清单确认 GUI 入口和部署形态，按既有支持范围关闭。
-- 1327、1328、AutoOS 096 的交付依 Windows 候选实际消费身份接收。Linux 组合接收 1325、1329 与 AutoUI 的 [181 前端](../../../auto-ui/docs/plans/archive/181-notes-native-frontend-codegen.md)、[182 上传](../../../auto-ui/docs/plans/archive/182-ace-av-merged-upload.md)、[183 文件响应](../../../auto-ui/docs/plans/archive/183-ace-av-merged-file-response.md)、[184 Linux 编译边界](../../../auto-ui/docs/plans/archive/184-linux-av-runtime-platform-boundary.md)、[185 合并 Rust 后端](../../../auto-ui/docs/plans/archive/185-checked-merged-rust-backend.md) 的适用交付。其他在途计划只有确认为当前承诺入口的直接前置才进入相应矩阵行。
+- 1327、1328、AutoOS 096 的交付依 Windows 候选实际消费身份接收。后续 Linux 组合单独接收 1325、1329 与 AutoUI 的 [181 前端](../../../auto-ui/docs/plans/archive/181-notes-native-frontend-codegen.md)、[182 上传](../../../auto-ui/docs/plans/archive/182-ace-av-merged-upload.md)、[183 文件响应](../../../auto-ui/docs/plans/archive/183-ace-av-merged-file-response.md)、[184 Linux 编译边界](../../../auto-ui/docs/plans/archive/184-linux-av-runtime-platform-boundary.md)、[185 合并 Rust 后端](../../../auto-ui/docs/plans/archive/185-checked-merged-rust-backend.md) 的适用交付。其他在途计划只有确认为当前承诺入口的直接前置才进入相应矩阵行。
