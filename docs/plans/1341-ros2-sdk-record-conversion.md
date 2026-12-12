@@ -99,6 +99,10 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 9. 复审记录
 
+2026-12-13 · stage: work · r1 · T-03/04 修复复验 pass。最终冻结语言 a5f5a87683b150d41770b3227e78d345ee57a400、SDK d4f52a2773f1fc4ca42af5cbd519fadd840f5525。文本列按字节超限统一 -34，错误含路径和上限，偏移结构错仍 -74。规范区分数值块与文本块。复验样本先因向拥有型列表传入借用形参而 A2R 编译 E0308（预制 27.833s），改用拥有型字符串，colcon 11.090s、端口 2.686s，V-03 1/1 发现 0.172746s 含清理 4.928676s 墙钟 5.242s，英文 17 和中文 18 字节均 -34，合法 16 字节原样返回，失败后余额 0，双端各仅发 2 条。整组 4/4，0 排除，发现 0.083052s，含清理 0.294949/1.589134/5.372583/2.033506s，墙钟 5.752s。ACE 代码及 CDR 输入同前，Windows 合入门排队不变。
+
+2026-12-13 05:15:42–05:17:58 · stage: review · r1 · review1341 needs_fix。语言 7dccaecc89、SDK da7d6b6，双树 clean。独立实跑 4/4，无排除，发现 0.314938s，V-01..04 含清理 0.295159/2.091375/6.125612/2.039107s，墙钟 6.739s。发现 AC-03/05、SD-01 文本列越界分类，Batch.labels 17 ASCII 误报 -74，6 个水 UTF-8 18 字节报 -34。补路径诊断、双端边界与余额验证、文本读取块规范，重开 T-03..04。
+
 2026-12-13 · stage: work · r1 · T-01..04 / AC-01..04 pass。双树及分支见 §8，冻结语言 7dccaecc89817f125769f9f9ad284af05344c7d8（基线 2653fdbddc），SDK da7d6b608a32543ba1ae2270009a57bb0dbf94a0（基线 84ca3fb）。SD-01 在接口规范和工具规范交叉引用。ACE 同步错误按既有 SDK 切片 ABI，未改 Foreign 合同。provider/runtime.rs 为固定 v1，v2 的等价落点为 provider/common.rs、typed.rs、columns.rs 和生成的 endpoints.rs。无绕行或缩样。合入责任门尚待 Windows cargo t ace-a2x ace-rust-lowering，因改动集中于 ace-a2x-rust 生成器、实际消费者为双端 SDK，未改 AV、绑定生成和外部 ABI。全机其他测试自 04:05 持续，04:57:42 起每 14s 检查，至 05:14 仍在排队，1337 预制 PID 7488→60808→62448→24464 和 Forge 43900 活跃。尚不算 PASS，禁止提前合入。Windows Linux/WSL 按裁定排除。批次沿用 1336 T-04 待执行。
 
 T-04 / AC-04。WSL 91 域，SDK README 复合消息配方。共享账本预留加双线程部分写入达 64 MiB，下一笔 -34，未发出，撤销、读一列关闭与复用后 live=bytes=0。Blob.view 两角色拒绝。原生接收不经 CDR。旧显式 CDR 自独立 lab overlay，colcon 7.011s，cargo build --offline --locked --manifest-path tools/av/Cargo.toml 28.959s，python3 tools/check_interfaces.py 8/8，发现 0.276991s，运行含清理 3.977s，墙钟 4.340s。初期两组 rlib 同目录导致端口、取消预制失败，改为 Cargo JSON 锚定实际 host 产物。V-04 独测 0.314074s，首次四组 7.771s。扩展探针发现 MultiArray 内容含文本的记录数组投影超出借用面，且共享 List.remove 会改变调用者。修复为预检、倒序暂取、原序还回，再验证原列表。Float32/64、Int64、UInt64/32、Int16 六种 MultiArray 双角色 A2R 准入和 rustc 通过（非 DDS 验收）。v2 注册退出清理，双端 early 不显式关闭均返回 77。仅 v2 使用新宿主预算。加 early 后串行 9.541s，四例独立进程最多两路，保留各例和整组 10 秒检查。
