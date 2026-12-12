@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1341
-status: executing
+status: execution_done
 feature_name: ROS2 嵌套记录与集合的批量转换
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/interfaces-and-type-support.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 0
+current_step: 4
 total_steps: 6
 depends_on: [PLAN-1340]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1340]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1340，交付给 PLAN-1342。本计划负责普通字段、列表批量传递和预算。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1340，交付给 PLAN-1342。本计划负责普通字段、列表批量传递和预算。
 
 ## 1. 目标
 
@@ -90,14 +90,28 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1341/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1341-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1341/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
-- [ ] T-01（work，依赖 PLAN-1340 正式交付及实施指令）核 §4 身份并建立 `tools/check-record-conversion`。用 `tools/host/src/main.rs`、`crates/foreign-contract/src/resource.rs` 和两端实际消费者验证列表参数、返回及异常退出，核每块调用次数，按 §5 执行 V-01，记录 AC-01 的可重放证据。
-- [ ] T-02（work，依赖 T-01）扩展 `auto_ros2/schema.py` 与 `auto_ros2/endpoints.py` 生成递归构造器、默认值、常量和标量转换，复用实际 ROSIDL 定义，按 §5 执行 V-02，记录 AC-02 的可重放证据。
-- [ ] T-03（work，依赖 T-02）生成普通集合与嵌套变长字段的双向转换，检查偏移单调、末端长度、乘加溢出及路径诊断，按 §5 执行 V-03，记录 AC-03 的可重放证据。
-- [ ] T-04（work，依赖 T-03）扩展 `provider/runtime.rs` 读写暂存与失败回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
+- [x] T-01（work，依赖 PLAN-1340 正式交付及实施指令）核 §4 身份并建立 `tools/check-record-conversion`。用 `tools/host/src/main.rs`、`crates/foreign-contract/src/resource.rs` 和两端实际消费者验证列表参数、返回及异常退出，核每块调用次数，按 §5 执行 V-01，记录 AC-01 的可重放证据。
+- [x] T-02（work，依赖 T-01）扩展 `auto_ros2/schema.py` 与 `auto_ros2/endpoints.py` 生成递归构造器、默认值、常量和标量转换，复用实际 ROSIDL 定义，按 §5 执行 V-02，记录 AC-02 的可重放证据。
+- [x] T-03（work，依赖 T-02）生成普通集合与嵌套变长字段的双向转换，检查偏移单调、末端长度、乘加溢出及路径诊断，按 §5 执行 V-03，记录 AC-03 的可重放证据。
+- [x] T-04（work，依赖 T-03）扩展 `provider/runtime.rs` 读写暂存与失败回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: work · r1 · T-01..04 / AC-01..04 pass。双树及分支见 §8，冻结语言 7dccaecc89817f125769f9f9ad284af05344c7d8（基线 2653fdbddc），SDK da7d6b608a32543ba1ae2270009a57bb0dbf94a0（基线 84ca3fb）。SD-01 在接口规范和工具规范交叉引用。ACE 同步错误按既有 SDK 切片 ABI，未改 Foreign 合同。provider/runtime.rs 为固定 v1，v2 的等价落点为 provider/common.rs、typed.rs、columns.rs 和生成的 endpoints.rs。无绕行或缩样。合入责任门尚待 Windows cargo t ace-a2x ace-rust-lowering，因改动集中于 ace-a2x-rust 生成器、实际消费者为双端 SDK，未改 AV、绑定生成和外部 ABI。全机其他测试自 04:05 持续，04:57:42 起每 14s 检查，至 05:14 仍在排队，1337 预制 PID 7488→60808→62448→24464 和 Forge 43900 活跃。尚不算 PASS，禁止提前合入。Windows Linux/WSL 按裁定排除。批次沿用 1336 T-04 待执行。
+
+T-04 / AC-04。WSL 91 域，SDK README 复合消息配方。共享账本预留加双线程部分写入达 64 MiB，下一笔 -34，未发出，撤销、读一列关闭与复用后 live=bytes=0。Blob.view 两角色拒绝。原生接收不经 CDR。旧显式 CDR 自独立 lab overlay，colcon 7.011s，cargo build --offline --locked --manifest-path tools/av/Cargo.toml 28.959s，python3 tools/check_interfaces.py 8/8，发现 0.276991s，运行含清理 3.977s，墙钟 4.340s。初期两组 rlib 同目录导致端口、取消预制失败，改为 Cargo JSON 锚定实际 host 产物。V-04 独测 0.314074s，首次四组 7.771s。扩展探针发现 MultiArray 内容含文本的记录数组投影超出借用面，且共享 List.remove 会改变调用者。修复为预检、倒序暂取、原序还回，再验证原列表。Float32/64、Int64、UInt64/32、Int16 六种 MultiArray 双角色 A2R 准入和 rustc 通过（非 DDS 验收）。v2 注册退出清理，双端 early 不显式关闭均返回 77。仅 v2 使用新宿主预算。加 early 后串行 9.541s，四例独立进程最多两路，保留各例和整组 10 秒检查。
+
+最终 colcon auto_records 31.277s，prepare-record-ports 2.751s，prepare-foreign-blocks 0.602s，提取共享 host-artifacts.sh 后重制端口 3.129s，SHA 核验 Linux 同源副本 python3 tools/check-record-conversion 4/4，发现 0.093616s，V-01..04 含准备子进程及清理 0.294785/1.589868/5.258868/2.293860s，墙钟 5.659s，排除 0。另 1340 String 重新 update 锁，colcon 22.439s，端口与 Foreign 探针 3.833/3.462s，错误预制 0.265s，check-typed-topics 4/4，发现 0.076824s，含清理 0.237812/0.955308/1.063048/0.264298s，墙钟 2.731s。均 exit 0。最后语言 import 换行后 dev host 重建 4.832s，cmp 一致 SHA256 7d311b6831b263530a847fbaa87431ebaba938a1938ea95674154995cab60a55。SDK Rust 格式通过，语言按新增行比对 rustfmt，旧未格式化区不动。host 的 a2x-rust 三条既有未使用项为 module.rs fn_name / is_str_spelling 与 lower_coll.rs field_path_in，生成 Rust 的未用代码等分类由 application.compile_program 核，不冒充零警告。
+
+T-03 / AC-03 PASS。V-03 首次 2.711534s AV 超出探针默认百万指令，后有对端等待 6.440063s 超时、8 MiB 和 64 MiB 深槽超限（一次 AV 异常退出出现段错误），以及等待另一后端导致 A2R 先超时。SDK 宿主设有界 16,777,216 步、64 MiB 槽、8 秒，ACE 及传输上限不改。提取父列表一次、长块循环展开、对端分别就绪即发。最终 colcon 27.704s，prepare-record-ports 0.783s，同源 SHA 核对副本 python3 tools/check-record-conversion --case V-03 1/1，发现 0.162795s，含清理 4.913612s、墙钟 5.216s。固定 1/3、有界 4、累计 13+65,524、错首/错尾/回退/整数溢出均拒绝，含路径；有效 2/3、UTF-8、三行含空行、累计 65,536 和空集双向逐值核，两端各仅发 2 条。
+
+T-02 / AC-02 PASS。colcon record_interfaces 21.482s，auto_records 29.861s。python3 tools/check-record-conversion --case V-02 1/1，发现 0.240870s，含清理 0.677011s，墙钟 1.078s。域 91，ros2 run auto_records scalars_{av,a2r} 与原生 rclpy 各返 Envelope ×2、Twist ×1、Empty ×1，逐字段核原生默认值、常量 -300、i8/i16/i32/i64 MIN、u16/u32/u64 MAX、u8 254/255、bool、UTF-8、f32 -0 和 f64 NaN、±∞、-0，空消息无可见字段，余额 0。
+
+T-01 / AC-01 PASS。ACE a2x-rust 独立修复同步 fallible result:i32。无 ROS shadow 中断最初 AV 过、A2R rustc E0308（裸 i32），首次修复错用带 ? 的调用仍 E0308，改由 PlainCall 保留外层 trap，内层区分 Ok(-74) 与 Err(-74)。WSL host dev 初建 165.496s，迭代 30.901/48.568s。bash tools/prepare-foreign-blocks 0.905s，python3 tools/check-record-conversion --case V-01 1/1，发现 0.034332s、含清理 0.355897s、墙钟 0.531s，两端每个长度各 2 次、失败不回写、重试后逐项相等，live=0。1340 正控原清单同源重建安装 81.898s，端口/错误/探针预制 1.352/3.309/3.286s，check-typed-topics 4/4，发现 0.120114s，含清理 0.238/0.983/1.125/0.270s、墙钟 2.873s。Windows 职责组待测。
+
+2026-12-13 · T-01 冻结样本与上限见 §6。额外约定 i32[0] 为 MIN、[1] 为 MAX，余项 -i。各组初值 42，强制失败一次后重试，成功和失败各一次块调用，经过一次异步挂起再逐项核。Ubuntu-22.04 WSL，Humble Fast DDS 仅回环，普通工程 89 域、复合消息 91 域，两个构建线程，dev 预制，测试入口不编译、单例含清理上限 10s。前置 1340 主线 SDK 84ca3fb 与语言 6767f70a26，ros2-humble.v2，独立 review1340 pass，承接其未接入普通集合计量的工厂。
 
 2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1340 已审合入，SDK 基线 84ca3fbf1bcfd8a916a85e78ae3adc894e4bd9d2。开始 T-01。
 
