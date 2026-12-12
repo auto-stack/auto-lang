@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: execution_done         # drafting → executing → execution_done → reviewed → archived
+status: reviewed               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -8,12 +8,12 @@ updated_at: 2026-12-12
 plan_revision: 2
 
 # /auto-plan:review 结束时填写：
-supersedes_spec_components: []
+supersedes_spec_components: [ace-migration/m2-autoui]
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
+touched_goals: [GOAL-009, GOAL-010]             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 4
+affects: [ace-migration/m2-autoui]                   # 受影响的 specs 路径，如 [auto-lang/vm]
+current_step: 5
 total_steps: 6
 ---
 
@@ -169,7 +169,7 @@ OS-095 首帧审计在 `auto-os@f7d226d`、`auto-os-config@2e1b8cd` 的 merged �
 | V-03 | AutoEdit 实际工具/包完成编辑与读回，覆盖宿主派发和权限负控。013 使用固定 R6 A、候选 B 和恢复 A，从隔离安装路径验证独立输入、列表增量和勾选，并验证缺资源拒绝切换和 A 整包身份。 | AC-03 |
 | V-04 | 在发布候选中复核确认过的所有行、适用 `default`/`all-features` 构建、真实安装/重装和历史版本恢复。确认旧路径恢复仅使用隔离的旧版本产物。独立使用原入口重放缺证、修复与身份变化的格。 | AC-04、AC-05 |
 
-T-01 范围已冻结。V-02 与 V-03 的定向重放见 §9，正式同源收据仍待补齐。实际命令与选定固定组按 T-01/T-04 的触面登记，ACE 共享路径变更明确补 `cargo t ace-a2x` 或其实际涉及的组和真实消费者验证。主检出单实例 `cargo t all` 归 M2 批量回归关口，本计划提交可复用的 Windows 候选身份。
+T-01 范围已冻结。V-02 与 V-03 的定向重放和正式同源收据见 §9。实际命令与选定固定组按 T-01/T-04 的触面登记，ACE 共享路径变更明确补 `cargo t ace-a2x` 或其实际涉及的组和真实消费者验证。主检出单实例 `cargo t all` 归 M2 批量回归关口，本计划提交可复用的 Windows 候选身份。
 
 ## 7. 验收标准
 
@@ -185,12 +185,14 @@ T-01 范围已冻结。V-02 与 V-03 的定向重放见 §9，正式同源收据
 - [x] **T-02（work，依赖 T-01）** 由 `auto-os-config` 实现并自验正式后端迁移、API 注册和包来源，`auto-os` 验桌面装配。按 V-02 关闭 AC-02；需要通用桥修复时交 `auto-ui` 的相应触面 owner。
 - [x] **T-03（work，依赖 T-01，AutoEdit 正式复验依赖 1321→1322→1323 落主）** 由 AutoUI 源/生成器 owner 解决 013 的实际绑定差额，App owner 执行三阶段 AddTodo。由 AutoEdit owner 消费 1323 落地候选，按 V-03 验完整业务。验 AC-03。
 - [x] **T-04（work，依赖 T-02/T-03）** 清洁构建和安装采用同一候选的 Windows 发布与应用包，从真实桌面或 CLI 入口逐格执行 V-01/V-04，登记失败归口并复验。验 AC-01/04。
-- [ ] **T-05（review，依赖 T-04）** 独立核应用分母、所有已知缺口的真实 dispatch、逐格业务 oracle 和安装后负控，绑定计划 revision 和实际候选。验 AC-04/05。
+- [x] **T-05（review，依赖 T-04）** 独立核应用分母、所有已知缺口的真实 dispatch、逐格业务 oracle 和安装后负控，绑定计划 revision 和实际候选。验 AC-04/05。
 - [ ] **T-06（merge，依赖 T-05）** 核落主身份和变化触面，交 Windows 收据、关闭相关债务、更新路线图并归档。联合签收按路线图汇合 Linux 和批量回归收据。验 AC-05。
 
 AutoLang 使用 `C:/Users/zhaop/.codex/worktrees/lang-1324/auto-lang`，分支 `codex/plan-1324-dev`，触及外仓时使用同组兄弟工作树。计划材料统一登记在 `D:/autostack/plan-artifacts/plan-1324`。
 
 ## 9. 复审记录
+
+**2026-12-12 · T-05 最终复审**。stage: review，PLAN-1324 r2，review_scope: final，outcome: pass，next: merge。[复审报告](../reviews/1324-m2-windows-app-acceptance-review.md) 037461c9f9。冻结 28 仓 205 个有效路径，Lang 5777161d19，UI d3a4d21d，Man 4cac66cc，Web ca1fd8a。复核 AC-01～04 及 AC-05 合入前部分，原 Windows v12、单项增量、历史负控和实际补测分别计数。两轮退回已解决，保留超时与条件排除记录。后续为逐日过程，旧进度以本次复审和最终交付为准。
 
 2026-12-10 · `stage: new`，`PLAN-1324`，`plan_revision: 1`，`outcome: pass`。依据用户本轮路线图与逐 App 验收要求及本计划 §4 的冻结收据。`next: work`，按 §8 前置开始，当前无实现或运行收据。
 
@@ -310,11 +312,6 @@ T-04 原套件串行对照保留 A21 音乐播放器 3 项红与 A24 系统监�
 上游 096 的 T-02 已完成工作验收。`auto-os-config@1afc719` 的 AV / A2R × merged / split 四格均通过选模块、编辑、确认保存和备份。与 AutoUI Compose `8bb68fab` 配对的本地 `.at` 和原生 DLL + 受检回退均实际启动，混合 split 在 UI 看到非空分组，API 准确计数 12 并通过 7 项会话终端端点。见 `D:/autostack/plan-artifacts/plan-096/settings-hybrid-checked-split/receipt.json`。1324 当前仍需 096 的产品源码与装包，及 1327 的正式固定回归候选，之后从同一安装入口进行 T-02/T-04 签收。
 
 2026-12-11 · PLAN-1327 r3 的正式交付已从两仓默认分支和归档核验。AutoLang 实现 `8a567333ed`、归档 `c3fb6429f8`，AutoUI `c00f6a61`。固定范围复验与 28 个应用首帧审计遵照 1327 的签收范围，继续作为本计划逐格业务和装包复验的输入。AutoOS PLAN-096 已发布源码组合 `61f24aa3476745c502f498bfd8a43c9448aded0c`，28 个注册仓健康闸门和新 gitlink 上的 V-NEG/B-A01 5/5 已核验。Windows 安装入口揭出的受检 Rust 服务 SDK profile 与 Web 源发现缺口，以及桌面候选印章的随包收录，均在 096 的组合候选修复并复验。本计划仍沿用 T-01 的 31 产品、13 消费者分母，T-02/T-04 的盖章安装候选和业务收据由同一生产者组合统一签收。
-
-## 10. 待澄清事项
-
-- os-config 发行形态的 API 注册差额由 T-02 核定。关闭条件为真实候选的 API 集合与产品合同一致、AC-02 通过。
-- 1323 已完成正式复审、两仓落主及归档。1324 使用其交付能力验证实际发行入口、编辑保存与失败恢复。
 
 T-03 013 Todo 第六版整包已通过。`rs-route-r6-1324` 安装收据核对 5,698 项 SDK 文件，以 `auto-lang@9847f87d28`、`auto-ui@b7fcc7cd` 和 `auto-man@48c0008` 重新生成、校验并离线构建。两次独立启动同一 `todo.exe`（SHA-256 `124f225e4f92647cfc83cd4b5e712885e11386300e2b59e891a809e611274a8b`），实窗键入并提交，任务数由 4 增至 5，勾选后在 Completed 筛选中读回标记。整段分别耗时 1.996 秒和 3.102 秒，见 `todo-delivery/rs-route-installed-r6-1324/{business,current-turn-business}`，含每步界面快照。A→B→恢复 A 验收继续独立记账。
 
@@ -596,3 +593,7 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - 补齐 ace-abi 的 prepare-av-providers（56.91 秒）、ace-sqlite-provider（0.56 秒），以 parity1093_c 及原工具准备 C/Python/F0（25.415 秒）。复用同一预构建归档，原 fixed-tests.py 的 run_rust、verify_prepared 与执行锁，逐项比对 binary ID、test、独立终态与 child_validation。仅选失败或无终态 ID，维持原单测及组上限。供应库 23/23（8.790），原超时项 4/4（168.609），其他目标 236/236（6.347）。剩余 148 中 conformance 过滤选中 145，88 PASS 后到时退出 124（1801.034），57 未终结与另 3 项按名续跑。跨后端 17/17（1045.407），UI HTTP 27/27（3.932），传输 9/9（806.048），续传 7/7（469.107）。原组及 8 份补验结果的路径与文件摘要表 SHA-256 4e6505df35628230ee043251f951e800e1b0a68a33690286ca14b4136f95b5c9。按原清单取并集 2498/2498 具备真实通过终态，未把两次组时限退出改记为单次通过。
 - 5777161d19 只增加 981 同一测试的两条规则名反向编译及精确值对照。rustfmt --edition 2024 --check 和 git diff --check 通过。cargo t ace-source --prepare-only 90.968 秒，cargo t --run-prepared 指向 prep2/prepared.json，整命令 21.764 秒退出 0，发现 1.918 秒，执行 19.802 秒，1363/1363、原 ignore 1，child_validation 有效。原失败用例 0.396667 秒通过，保留原逗号正反例。其余组、安装物和业务判据未变。
 - 用户允许仅对 1324 和 1336 的真实端到端验收单列。保留相册 77.568 秒、图表 36.123 秒等真实启动及重开时间与原超时。新日常测试仍受 10 秒限额。暂存增量缓存的递归删除曾被自动审批拒绝，1320 个 bin 文件改用 NTFS 压缩，SHA-256 未变。23 个既有目录联接首次摘除被拒后，用户限定授权仅摘联接，逐项验明路径和目标，非递归摘除 23/23，现存目标保持，原先缺失的 windows-toolchain-target 仍缺失。六个原含联接目录重新跑 wt-guard 均 clean。stage: work，outcome: pass，next: review。
+
+## 10. 待澄清事项
+
+原 os-config 注册差额已按 AC-02 验收。1323 已归档，AutoEdit 正式发行入口、编辑保存与失败恢复已验。Windows 无待澄清项。联合候选另按 1336 执行。
