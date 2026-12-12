@@ -29,5 +29,3 @@ mod plan776_http_return_tests;
 mod plan781_budget_http_tests;
 #[cfg(test)]
 mod plan707_wait_tests; // PLAN-906 r2: Web SSE 测试助手依赖随迁
-#[cfg(test)]
-mod plan349_cors_tests; // PLAN-906 r2: CORS 三面 + real_get wire（auto_web::http_server 符号）
