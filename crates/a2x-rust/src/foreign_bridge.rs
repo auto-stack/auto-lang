@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 use ace_a2x_core::A2xReject;
 use ace_foreign_contract::manual::SourceDecl;
 use ace_foreign_contract::resource::{
-    CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, StructuredReturn,
-    ViewRole,
+    CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem,
+    StructuredReturn, ViewRole,
 };
 
 /// The outer Result carries runtime traps. The inner one carries provider
