@@ -193,7 +193,7 @@ pub struct FieldFacts {
 
 /// Declaration facts of one nominal record type (PLAN-771/782). `resource`
 /// is the verifier-side classification: the transitive field closure
-/// contains an owned `Str`, so values own buffers and follow the 774
+/// contains an owned resource, so these values follow the 774
 /// data-resource contract (explicit clone/move, planned cleanup).
 #[derive(Clone, Debug)]
 pub struct RecordFacts {
@@ -1196,7 +1196,30 @@ impl<'a> SemanticView<'a> {
     /// `fn main` may return `void` (the script corpus' unit mains, observed
     /// through their prints) as well as `int`.
     pub fn entry_language(&self, name: &str) -> Result<&FnFacts<'a>, A2xReject> {
-        self.entry_with(name, true)
+        let entry = self.entry_with(name, true)?;
+        // The language targets bypass MIR. Reject the same invalid transfer
+        // before either target can silently copy the source (PLAN-1035).
+        for f in &self.functions {
+            for expr in &f.body.exprs {
+                let hir::ExprKind::Move { inner } = &expr.kind else {
+                    continue;
+                };
+                let source = &f.body.exprs[inner.0 as usize];
+                let Ty::Record(id) = self.resolve_use_ty(source.ty)? else {
+                    continue;
+                };
+                if let Some(record) = self.record(id).filter(|r| !r.resource) {
+                    return Err(A2xReject::new(
+                        "a2x.ownership-required",
+                        format!(
+                            "cannot move copyable record `{}` at {}..{}",
+                            record.name, expr.span.start, expr.span.end
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(entry)
     }
 
     fn entry_with(&self, name: &str, allow_unit: bool) -> Result<&FnFacts<'a>, A2xReject> {
@@ -1957,7 +1980,7 @@ fn collect_records(module: &hir::Module) -> Result<Vec<RecordFacts>, A2xReject> 
         }
     }
     // resource classification fixpoint: a record is a resource root when
-    // any field is StrOwned or (transitively) a resource record.
+    // any field owns a resource directly or transitively (PLAN-1035).
     let mut resource: std::collections::BTreeMap<u32, bool> = std::collections::BTreeMap::new();
     for rec in &records {
         resource.entry(rec.type_index).or_insert(false);
@@ -1969,7 +1992,12 @@ fn collect_records(module: &hir::Module) -> Result<Vec<RecordFacts>, A2xReject> 
                 continue;
             }
             let is_res = rec.fields.iter().any(|f| match f.ty {
-                Ty::StrOwned | Ty::List(_) | Ty::Variant(_) | Ty::Dyn | Ty::Object(_) => true,
+                Ty::StrOwned
+                | Ty::List(_)
+                | Ty::Variant(_)
+                | Ty::Closure(_)
+                | Ty::Dyn
+                | Ty::Object(_) => true,
                 Ty::Record(id) => resource.get(&id).copied().unwrap_or(false),
                 _ => false,
             });
@@ -2899,5 +2927,44 @@ mod plan1217_tests {
                 assert!(err.detail.contains("256 back-edges"), "{}", err.detail);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod language_move_tests {
+    use super::*;
+
+    fn admit(src: &str) -> Result<(), A2xReject> {
+        let compiled = ace_core::source::compile_language_source(
+            src,
+            "main.at",
+            &["ac.source.language.av/v1".to_owned()],
+        )
+        .expect("valid language HIR");
+        let view = SemanticView::from_checked(&compiled.checked)?;
+        view.entry_language("main").map(|_| ())
+    }
+
+    #[test]
+    fn rejects_copyable_record_on_first_transfer_even_in_a_helper() {
+        let err = admit(
+            "type R { n int }
+            fn take(move x R) int { return x.n }
+            fn helper() int { let r = R(9); return take(r.move) }
+            fn main() int { return helper() }",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "a2x.ownership-required");
+        assert!(err.detail.contains("copyable record"));
+    }
+
+    #[test]
+    fn resource_record_still_transfers() {
+        admit(
+            r#"type P { text Str }
+            fn consume(move p P) int { if p.text == "ok" { return 42 }; return 0 }
+            fn main() int { let p = P("ok".clone()); return consume(p.move) }"#,
+        )
+        .unwrap();
     }
 }
