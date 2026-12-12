@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 5
+current_step: 6
 total_steps: 10
 ---
 
@@ -111,7 +111,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 - [ ] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
 - [ ] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
 - [✅] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
-- [ ] T-08（work，依赖 T-01）核同源诊断及 `12_ownership/borrows-moves.case.ad`，执行 V-10，验 AC-07。
+- [✅] T-08（work，依赖 T-01）核同源诊断及 `12_ownership/borrows-moves.case.ad`，执行 V-10，验 AC-07。
 - [ ] T-09（review，依赖 T-02～08）按 V-07 独立复审所有 AC，未解必做项退回，核规范影响和遗漏。
 - [ ] T-10（merge，依赖 T-09 通过）在冻结提交复核受影响组及消费者并集、落主身份和交接，证据摘要折回本计划，清理归档，验 AC-04。
 
@@ -335,6 +335,13 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 | legacy.18_ffi.056_math_pow | true | 迁移，text_char_math_legacy_values |
 | legacy.18_ffi.057_str_is_digit | true | 迁移，text_char_math_legacy_values |
 | legacy.18_ffi.058_read_text_range | 原 10 行 JSON，含边界与 UTF-8 | 既有 sys_d01_d06_1064 十组分块 |
+
+### 2026-12-13 · V-10 冻结语言复验与 V-05 正式组
+
+- cd9cadaf54，cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity case-a2py-language-parity。准备 815.378 秒，运行 492.994 秒，首轮整体退出 1。AV 627 通过、1 次控制台准备超时，单项重放成功，AC 530、A2R 545、A2PY 624 全过。AV／AC／A2R／A2PY 实际父调用用时 107.506、88.939、59.295、197.822 秒。A2PY 仅选 check=a2py，原 F-04 对其余 2076 NOT_RUN 返回 1，按 scripts/fixed-tests.py check_filter 逐行判，624 PASS、2 条原 C provider SKIP，FAIL 和 ERROR 均为 0。AV 同一 auto-case、worker、执行键、源和预期单例复验 10.530 秒，原时限未改（见 1336 4fd4de02e8）。未以重放改写首轮。
+- inventory-post1.json 1c5a880e6b7c6e7e97c10981c0a6e8085ef7923bfdcd011b419a2dde5b7a6774。44 文件、716 ID 无增删，原 2700 行加权限 AV 两行，启用 4/3/2/1/0 路分别 506/41/79/22/68。合并 2327 个已执行检查、648 个源 ID，逐检查核对 suite 与作者文件 SHA，每个 Case 各端 source 完全一致。未运行的旧 VM probe 不充覆盖。
+- 27 个既有分歧沿本节逐项结论，变更后按 stage/code 计 30 个。1079 原 AV int-overflow 与 AC add-overflow 同为加法溢出。1145 两例的纯整数记录均可复制，首次显式转移即违反 1035，未到源再次读取或转移。AV、AC 的 verify/mir.ownership-required 与 A2R、A2PY 的 backend/a2x.ownership-required 同判，合法资源转移反例仍过。原 34 个混合行减掉这两例，32 个运行时异常逐项核投影。LangError 19、ListIndex 6、Overflow 2、GlobalMoved 2、DynType、ObjectMissing、ObjectCycle 各 1。含 A2PY 八项退出 1 的异常类型、种类、位置及两条 1090 A2R 退出消息，另核陷阱前输出。未以宽泛错误代替具名诊断。
+- V-05 bc5b9d67af 仅改两份 tsv 的 46 处已核身份。cargo t auto-test-cases 正式准备 3.031 秒、运行 6.576 秒，nextest 4.348 秒，38/38，原过滤 135，含 aac_baseline 和 obligation_ledger 11 项旧红，错误源哈希负控仍能检出。D-1108-03 等合入后的全量确认。V-06 相关模块组另核。
 
 ## 10. 待澄清事项
 
