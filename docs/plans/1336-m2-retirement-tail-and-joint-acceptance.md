@@ -32,7 +32,7 @@ total_steps: 6
 
 ## 2. 架构方案
 
-复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](archive/1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 与 Autonix 001 后续单独核对 Linux 收据。
+复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](archive/1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 与发行版 001 的 Linux 验证均由 M3 新立计划。
 
 ## 3. 技术栈
 
@@ -102,7 +102,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 ## 8. 执行步骤
 
 - [ ] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
-- [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04 及适用 Linux 格，关闭 AC-02。
+- [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04，关闭 AC-02。
 - [ ] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
 - [ ] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
@@ -384,6 +384,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 用户进一步明确 Linux 发行版构建是 M3 独立里程碑。M3 由新计划先做全面支持再验证。当前 OS-062 等计划移除 Linux 验证义务，完成 Windows 复核后即可合入、归档和清理。§9 旧 Linux 实测及失败留作历史，不能作为 M3 交付依据。
 
 [UI-180](../../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) 复审 0e5f8d9a，归档 508158f0，AutoUI 3b5c94b4 与 AutoOS 723913a 已落主。1324 v12 三工具哈希相同，AV 40 示例、29 产品、2 画廊首屏实窗均核图，A2R 28/28 单列。输入增量 201f9a6d37da346b4bffc5cfc924eaa68346a1123643d790415b8c5a915268d7，详见 D:/autostack/plan-artifacts/plan-180/auto-ui/input-deltas.json。Photos 的 AV 检查使用单独的 split 路径补丁。业务要求仍依 1324 实测和受影响重验逐项核销。未把首屏或 1324 的桌面派发视为另一条路线的业务证据。
+
+### 2026-12-13 · 阶段复审、M3 交接和 T-03 判据
+
+- [T-02 阶段复审](../reviews/1336-autoshell-phase.md) ea7767a8ff，AutoShell main 361eaca 接收 cd0d3a2，工作树实现无差异。保留最终旧参数负控与交付身份核对。
+- [OS-062 r3](../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 028331a 已完成 Windows 范围并清理。AutoMan 4618785 补充 UI 声明根，Notes 70cc028 接收 AutoOS 已采用的 78d2b4a。独立验收机经 VMware Tools 正常软关机，未删除磁盘。发行仓 001 r3 878ad51 归档预览交接，未签发发行版里程碑。M3 按实际候选另立计划。保留备份 refs/backup/m3/os-062-<仓名>-20261213，不从实验分支替换 Windows 源。
+- V-03 适用性预核发现 [MIR 所有权合同](../specs/auto-mir/owned-access-profile.md) 的 1035 增量规定纯标量 record 为 Copy，MIR MOVE 要求 mir.ownership-required。[AC 源合同](../specs/auto-ac/source-text-record.md) 也限制 move 形参。两例 Boxed 仅含 int，应由 1337 核查表层语义和共享拒绝路径，不能凭一次返回值成功判定为可移动资源。
 
 ## 10. 待澄清事项
 
