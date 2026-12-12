@@ -319,6 +319,7 @@ examples/rust-workspace/testt1/
 !/test/fixtures/modularity/ui-ast-model-consumer/Cargo.lock
 !/test/fixtures/modularity/language-sdk-consumer/Cargo.lock
 !/test/fixtures/modularity/diagnostics-consumer/Cargo.lock
+!/test/fixtures/modularity/diagnostics-interop-consumer/Cargo.lock
 !/test/fixtures/modularity/web-foundation-consumer/Cargo.lock
 !/test/fixtures/modularity/ui-runtime-consumer/Cargo.lock
 !/test/fixtures/modularity/web-shared-generation-probe/Cargo.lock
