@@ -480,6 +480,24 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 ACE 补集第三轮使用 ace-prep01 的同一 nextest 归档 9e205c737db750cb7484adac9ed0f058153a52da4491a16443e7831f0d0202e9。av-remaining.py 在运行前核源码和已准备工具，重新发现集合必须精确等于原清单减去已通过项。第三轮 280/280、零遗漏、退出 0，av-remaining/batch-3/result.json SHA-256 6cac573a7d71b5504f448ebf0eb887c181fd918592243d7ca742a4c9625b001d。去重为 1126 + 949 + 137 + 280 = 2492/2492，原忽略 1。首轮及前两次补集的父超时保持 FAIL，未改原门限，未把合计当作单轮全绿。SQLite 需先在同树准备 ace-sqlite-provider，主线验收前需核供应文件。
 
+### 2026-12-13 · T-04 补测第三批与 T-03 AV 组
+
+沿用首表与第二批 16 项。以下均为 public-rs/<仓>/<轮>/receipt.json 的 SHA-256 前 12 位，实际 auto run -r rs、生成模块、进程退出 0、回收和 evidence.json 逐项核实。合计 25/28。以下 9 项的 guest_dispatches 都是 0，业务仍由 checked 状态层执行。Reader 是启动时加载真实书库及偏好，不计人工点击。原 v12 未替换，gap3 CLI 相对路径修复单列（AutoMan 92a1acb + 377830b，eb7c12be4287898b14834c21b612b7a1fe917e60b6486bbdd068ad1abd777f72）。媒体保留 v12 UI 工具，其他投影增量及应用覆盖按各自 identity 对账。
+
+|行 / 仓|轮 / 哈希|秒 / 帧|原业务|
+|---|---|---|---|
+|A04 auto-term|gap2 bec1784c48d7|18.972 / 79|100×30、切配色。gap1 HTTP 500 ExecutionWall 留红|
+|A17 auto-chat|gap3 58b45929f866|63.539 / 10|7849a0a，TestChat 注册后核对身份|
+|A18 auto-reader|gap3 057c3f6a862e|191.800 / 3|970d04e，偏好已载入、真实样书与作者读回|
+|A19 auto-blog|gap1 d01683f95261|90.935 / 12|GoDemo、GoAuthor、三个接口|
+|A20 auto-video|gap3 7364a8397bcd|16.052 / 146|实际 mpv，原验收方法验播放、跳转等|
+|A21 auto-music|gap3 f69a2cea2616|20.988 / 176|实际 mpv，原验收方法验跳转、音量、收藏等|
+|A22 auto-photos|gap3 2ad7faaa97a1|96.369 / 19|c152385，split 实扫、升序、检索 sunset|
+|A25 auto-database|gap2 0e516a6464fb|92.429 / 711|gap1 打开事件晚于查询，保留失败。重放先打开再查，核两行|
+|A30 auto-get|gap1 de78f669b0bb|37.823 / 183|独立 downloads-service + 本机源，任务可见、选中|
+
+A02/A03/A28 待独立后端和公开调用核验。不重放 1324、180 等价格。固定 ace-source 1364 通过、原忽略 1。ace-av 使用 ace-prep01 同一归档 9e205c73，按原 ID 扣除已通过项分轮续跑，三次父限时 1800 秒退出 124。首批续跑 3 个 SQLite 缺 DLL，原树 cargo build --locked --offline -p ace-sqlite-provider 1.07 秒生成 17d1fa1e 后复验绿。av-remaining3.log 末批 280/280、1460 秒，去重 2492/2492，原忽略 1。分轮通过与最终主线回归分别计。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
