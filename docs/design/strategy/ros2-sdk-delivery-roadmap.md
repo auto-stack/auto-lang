@@ -4,7 +4,7 @@
 
 > 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
-**2026-12-13 · R0–R3 已归档，下一项为 1339。** 初步 SDK 已在 Ubuntu 22.04 x86_64、ROS 2 Humble、Fast DDS 回环运行。接下来按 **1339–1345 → 1018 → 1019 → 1011 → 1012** 推进。七份端点扩展计划和四份下游计划均为草案。
+**2026-12-13 · R0–R3 和 B1 已归档，下一项为 1340。** 初步 SDK 已在 Ubuntu 22.04 x86_64、ROS 2 Humble、Fast DDS 回环运行。接下来按 **1340–1345 → 1018 → 1019 → 1011 → 1012** 推进。端点工厂已验证，消息收发与后续阶段仍待交付。
 
 [Design 57](../57-auto-ros2-sdk.md) 定义 R06-01..12、示例与数据路径要求。[SDK 规范](../../specs/ros2-sdk/project.md)记录已交接口与使用限制。本页维护各计划进度及交接顺序。
 
@@ -22,8 +22,8 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | R1 [1008 接口生成](../../plans/archive/1008-ros2-sdk-interface-generation.md) | 生成小消息Auto原生 `type`、大载荷类型化视图和ROS type support绑定；R06-02 | 消费1007已落主schema/IDL清单与只读视图接缝，核960/962/963适用接口 | 同版生成物、类型身份、布局和双向原生值/字节对照；供1009/1010 | archived r5，6/6 |
 | R2 [1009 运行时语义](../../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) | 公共Node/Topic/Service/Action/参数/时间、帧所有权和发布；R06-03..07 | 复用1007事件、线程、队列、view与Humble样板，先和1008对齐类型合同，最终联调消费其正式产物 | 跨挂起重借、一次物化回退、取消/close/重启和资源终态；供1010 | archived r5，6/6 |
 | R3 [1010 双端与工具](../../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008与1009正式来源，复用1007的Linux ABI与双端基线、978的SDK接缝 | 干净Linux工程同源实跑、借用/回退计量、原生工具对照；供 1339 及后续消费者 | archived r5，6/6 |
-| B1 [1339 工程选型与构建](../../plans/1339-ros2-sdk-project-bindings.md) | 工程锁、按角色生成与可搬迁构建 | 1010 已交，核原生依赖与模板来源 | 无 lab 的最小工程和独立构建身份 | drafting r1，0/6 |
-| B2 [1340 类型化 Topic](../../plans/1340-ros2-sdk-typed-topics.md) | 生成的发布、订阅和字符串取值 | 等待 1339 正式交付 | 同源 String 双向与会话清理 | drafting r1，0/6 |
+| B1 [1339 工程选型与构建](../../plans/archive/1339-ros2-sdk-project-bindings.md) | 工程锁、按角色生成与可搬迁构建 | 1010 已交，核原生依赖与模板来源 | 无 lab 的最小工程和独立构建身份 | archived r1，6/6 |
+| B2 [1340 类型化 Topic](../../plans/1340-ros2-sdk-typed-topics.md) | 生成的发布、订阅和字符串取值 | 1339 已交，核双端 Foreign | 同源 String 双向与会话清理 | drafting r1，0/6 |
 | B3 [1341 复合消息转换](../../plans/1341-ros2-sdk-record-conversion.md) | 普通字段、列表批量传递和预算 | 等待 1340 正式交付 | 可复用的记录分段读写 | drafting r1，0/6 |
 | B4 [1342 类型化 Service](../../plans/1342-ros2-sdk-typed-services.md) | 请求关联、一次应答及过载恢复 | 等待 1341 正式交付 | 普通 Request 与 Response 双向互通 | drafting r1，0/6 |
 | B5 [1343 类型化 Action](../../plans/1343-ros2-sdk-typed-actions.md) | 目标、序列反馈、取消与唯一终态 | 等待 1342 正式交付 | 两种 Fibonacci 双向及差异验证 | drafting r1，0/6 |
@@ -42,6 +42,7 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | R1 | SDK `b84c8a1` · [复审](../../reviews/plan-1008.md) | 17 个根接口，Python 8/8、Rust 5/5。包含同名动作区分、声明漂移与布局反例 |
 | R2 | SDK `69288de` · [复审](../../reviews/plan-1009.md) | 运行时 18/18、借用编译检查 7/7、取消与归还 1/1。Auto 的端点类型限[公开适配集](../../specs/ros2-sdk/runtime-and-task-semantics.md) |
 | R3 | SDK `742ac11` · [复审](../../reviews/plan-1010.md) | 搬迁安装 23/23，含 ros2 run/launch、rosbag2 录放、RViz2 订阅和依赖拒绝。另做 50 次数据对照。没有 GUI 像素或实板验收 |
+| B1 | SDK `e864f56` · [复审](../../reviews/plan-1339.md) | 选型、锁、双端工厂、安装回滚 4/4，旧安装套件 23/23。尚未验证消息收发 |
 
 以上为归档收据，采用用户批准的 WSL Ubuntu-22.04 专项环境。1010 触发的 Windows 批量回归仅完成首次预构建，执行并入 1336 T-04，见[批量记录](../../plans/.last-batch-regression.json)。这项回归不含 Linux/WSL。
 
@@ -108,7 +109,7 @@ v0.6必做以Design57 R06-01..12为准：标准/自定义类型、Topic/Service/
 
 ## 6. 验收和执行纪律
 
-各Plan §6/7以真实对端、类型oracle、状态/资源反例与固定职责组验证。1007–1010 的 WSL 收据作为既有证据，后续Linux验证按仓规在专用Linux环境执行。下游候选经过独立复审与同源落主后供后续计划消费，turtlesim GUI沿1019的显示环境与授权门执行。
+各Plan §6/7以真实对端、类型oracle、状态/资源反例与固定职责组验证。1007–1010 的 WSL 收据作为既有证据，1339–1345 经用户另行批准使用 Ubuntu-22.04 WSL 独立回环，最多两个构建线程，可与 Windows 任务并行，每计划清理独立缓存。其余 Linux 验证依专用环境规则执行。下游候选经过独立复审与同源落主后供后续计划消费，turtlesim GUI沿1019的显示环境与授权门执行。
 
 每份计划使用独立工作树。SDK、UI、发行仓按各仓规则和实际受验提交交接。材料登记、验证和清理由[仓库工作规范](../../../AGENTS.md)约束。
 
