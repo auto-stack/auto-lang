@@ -83,8 +83,8 @@ v1 的五种文档类型（project.md / overview.md / architecture.md / design\<
   （一 plan 一 worktree 全生命周期，禁止 junction/symlink）；
   `[✅]` 簿记写主检出的 plan 文件；scoped 测试；多阶段计划按阶段 fold + re-sync；
   测试遵守当前 AGENTS.md 的固定职责组与必要集成组；merge 在复审后的冻结基线执行受影响并集，周期批次沿当前单实例与到期规则，不因知识迁移加全局测试门。
-- **review**：逐项核验验收（不信勾选框），只跑必要反例/受影响模块，不触发周期全集；逐项核 §5 的
-  `SD-*` 或确认无已交付契约变化，定稿 `supersedes_spec_components` / `new_spec_components` / `touched_goals`。
+- **review**：逐项核验验收（不信勾选框），只跑必要反例/受影响模块，不触发周期全集；逐项核 Plan §5 的
+  `SD-*` 或确认无已交付契约变化，定稿`supersedes_spec_components` / `new_spec_components` / `touched_goals`。
 - **merge**：gate（必须 reviewed）→ fold worktree → 按已复审的规范增量修订 current-state Spec/ADR →
   核验真实 landing 与 canonical 源 → 归档。索引由应用派生，旧 JSON 不写；Plan 正文不复制进 current-state Spec。
 

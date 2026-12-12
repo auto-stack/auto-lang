@@ -103,7 +103,7 @@ docs/specs/
 | 应用后端不可用 | 不阻断 | 走 Git 源核验 + §5 沉淀程序 |
 
 技能包自身的 SD-* / 无影响结论 / 只落必要改动规则（new §5 表、review 第 5 步、merge 第 2 步）
-与本仓 §5 一致；本仓的落地细则见 [Specs 规约 §4](../specs/README.md)（PLAN-1004）。
+与本文 §5 一致；本仓的落地细则见 [Specs 规约 §4](../specs/README.md)（PLAN-1004）。
 
 ## 5. 沉淀程序（/auto-plan:merge 的本仓扩展）
 
