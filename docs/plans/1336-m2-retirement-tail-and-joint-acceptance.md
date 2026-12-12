@@ -333,6 +333,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 同一组 Lang ed3e9bd9b853、UI 2b33428f8812、Down 6cdc26304a4c、Web cbef764、Man 95cfa2d。generated-ui-consumer/driver.py --scratch .../831-e/scratch-consumer exit 0，43/43。A/B locked 构建 140/149s、工具 96/85s，V05e 29 文件及两份 shadcn 资源逐字节相同，V06b 六档生成，V06c Vue/Rust/VSCode 真实建成，Jet 9009 与 Ark 缺 wrapper 按原 792 r3 环境条件记未执行，未充通过。pnpm 活动中取消、保陌生文件和输入、重试 dist/index.html 成功；AV HTTP 200→cancelled→10061，宿主 describe 复验通过。收据 SHA256 768802d1ba15fe5d330840c348b11cbaefde886f1e5ab13bb1f53dac75837dcb。
 - 发行 5/5（locked 240/245s、无 UI 兄弟隔离 SDK 138s），切换 drill 19/19，收据 d4bcffe1059cfca3482040e475617362c8d6417653c1e78e41bfda59592d7ee8、76bd3fae89b8b922e21badb2e90d6a8acb123b816f3398d33a203827d767b806。ui-repository-consumer/driver.py all --compile-probe --receipt-root .../831-e --output .../831-e/bound.json，exit 0；RCPT-ID 与 RCPT-ID-F 全部准入，16 条 use 路径、三 feature 与双 source 负控通过。47 pass、0 fail、0 pending，1 recorded 为 SRC-P4c 旧成员无残留。汇总 SHA256 21fc719bfc98c7aaab45bcff07b5e658a8861254f5d13f2eaa5e8fd12ae638cd。四仓正式关口仍独立核验。
 
+### 2026-12-12 · T-01 Web 预检、桌面重放与计时
+
+- 用户裁定仅两项计划 1324、1336 的真实产品启动、打包、跨进程重开或实际编译端到端验收单列，保留断言、计时与原超时。新增日常用例仍含子进程限 10 秒。831-d 与 bundle-check 失败轮的 6 个专属 target 核实后 cargo clean，合计约 23.5 GiB，保留执行记录。
+- AutoWeb cbef764 以四仓 web owner 选项 cargo nextest run --locked --offline --no-fail-fast --no-tests fail，399.218s，189/192、2 skipped，3 项 http_generation 在 canonicalize 工作树 target 时遇到 OS error 2。外置 CARGO_TARGET_DIR 不会自动创建测试内指定的 target，补建真实目录后按 binary(http_generation) 原断言重放，3/3 退出 0，227.045、10.984、9.711s，合计 247.740s。该预检不替代正式四仓汇总。
+- Windows 解锁后，同一 ui-owner02 二进制以 --exact 串行重放，剪贴板读回和窗口区域穿透通过，标题栏拖动仍失败。屏幕 3840×2560，窗口 DPI 216，SendInput 成功但前后矩形同为 (80,80,1400,900)，保留为待定位，未归入锁屏豁免。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
