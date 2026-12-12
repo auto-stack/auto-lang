@@ -5,6 +5,7 @@
 # 否则并发 worktree 会撞号（历史教训：336/337/338/342/351/355/359 重复）。
 # 取号成功后应立即 commit .next-id 与新 plan 骨架，再开分组平铺 worktree（Plan 529：git worktree add D:/autostack/.wt/lang-<NNN>/auto-lang -b plan-<NNN>-dev）。
 # 范式：/auto-plan:new 起草（status: drafting）→ work 执行 → review 复审 → merge 沉淀归档。
+# 骨架章节 §0–10 对应 auto-plan:new 的位置表；§5 的规范增量（SD-*）是 merge 落 Spec 的唯一依据（PLAN-1004）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,7 +46,7 @@ author: []
 created_at: ${NOW}
 updated_at: ${NOW}
 
-# /auto-plan:review 结束时填写：
+# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
@@ -57,27 +58,39 @@ total_steps: 0
 
 # [PLAN-${ID}] ${SLUG}
 
-## 变更摘要
+## 0. 变更摘要
 
-## 目标
+## 1. 目标
 
-## 架构方案
+## 2. 架构方案
 
-## 需求分析与背景调查
-（从 docs/specs/overview.md 与相关 module spec 取材）
+## 3. 技术栈
 
-## 详细设计
+## 4. 需求分析与背景调查
+（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
+缺 Spec 时记明并核源码、测试与调用者）
 
-## 测试设计
+## 5. 详细设计
 
-## 验收标准
+### 规范增量
+（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
+Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
 
-## 执行步骤
+| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
+|---|---|---|---|---|---|
+
+## 6. 测试设计
+
+## 7. 验收标准
+（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+## 8. 执行步骤
 （原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
 
-## 复审记录
+## 9. 复审记录
+（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
 
-## 待澄清事项
+## 10. 待澄清事项
 EOF
 
 echo "$((ID + 1))" > "$ID_FILE"

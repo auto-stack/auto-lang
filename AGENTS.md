@@ -7,8 +7,8 @@ All AI coding assistants working in this repository must strictly adhere to the 
 > **开发范式（2026-08-28 起，Plan 467）**：标准流程采用 **auto-plan 四技能范式**
 > （`/auto-plan:new` → `/auto-plan:work` → `/auto-plan:review` → `/auto-plan:merge`），
 > 范式设计与规约见 [docs/design/autoplan-spec-ledger.md](docs/design/autoplan-spec-ledger.md)
-> 与 [docs/specs/README.md](docs/specs/README.md) §4。**路径映射**（四技能为 auto-os 仓书写，
-> 在本仓执行时以此为准）：技能文档中的 `docs/plans/archived/` 在本仓为 **`docs/plans/archive/`**；
+> 与 [docs/specs/README.md](docs/specs/README.md) §4。**路径映射**（auto-plan 技能源为 auto-ai 仓技能包，
+> 为通用仓书写，在本仓执行时以此为准）：技能文档中的 `docs/plans/archived/` 在本仓为 **`docs/plans/archive/`**；
 > 技能文档中的 `.worktrees/plan-<NNN>-dev` 在本仓为 **`D:/autostack/.wt/lang-<NNN>/auto-lang`**
 > （Plan 529 分组平铺布局；在途的 525/526 仍用旧 `.worktrees/`，fold 后退役）；
 > `.autoos/specs.json` 仅作只读旧数据来源（auto-musk PLAN-107）；当前规范在 docs/specs，分类/关系/历史由应用派生，agent 不再写该 JSON。
