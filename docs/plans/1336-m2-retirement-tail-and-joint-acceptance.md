@@ -356,6 +356,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AC 的 ac_mn.rs 只在声明 stdout 时比对。AV 有业务输出而 AC 未声明的 114 项，执行 python -B t03-pe-replay.py，退出 0。按原 check、第一源文件摘要、mn-probe-receipt 和唯一 PE 绑定，隔离目录直接运行已产出的 exe，逐字节核 stdout 与 AV 预期、退出码与 AC 预期，核前后程序 SHA。114/114 通过，子进程共 17.6162 秒，最长 0.2843 秒。t03-pe-stdout/actual.json SHA-256 8e288786c0dc8646b859100dfb0ecfb76a0695c6f451cad031c2a686a9973c23。1091 runtime-log-streams 的 AC stderr 有运行时跟踪及原 [ERROR] e 行，未判整流字节一致。
 - 100 项各端均预期诊断，82 项阶段与码一致，10 项 verify/typecheck 标签不同，6 项 lang.error 对 a2x.program-exit，借用逃逸和移动后使用 2 项为 verify 对 backend/a2x.unsupported-expr。另 20 项 run 陷阱比对各端具名错误及 A2R trap 输出，含 1084 null-boxed-callee 的前置 got 行，AC 对应 collections.exe（6411a353932d738106a11bf6b944ab9a505c827a2b0bb918c200ce38fc7f736c）直接运行退出 73，stdout 为 got 加换行。其余两项 1145 move-transfer-value、repeat-move-keeps-source-live 在 AV/AC 为 verify/mir.ownership-required，A2R 返回 7 和 14。继续阻止 AC-03，等 1337 明确诊断及语义、重验受影响格。
 
+### T-01 现役清单冻结、四仓执行与业务补测（2026-12-12）
+
+- 用户批准按已归档的退役范围逐名核销，冻结并执行全部现役清单，补测适用业务。fe035ef31f 保留历史清单，按原文件与删除提交核对缺失的 1,133 个 ID（1316 旧宿主 24894344 共 1,114，1315 旧转译器 9d2c6e9e 共 17，1320 旧会话 f1df03b0 共 2，含原忽略 14）。退役项不计通过。AutoUI 2b33428f 现役列出 2,378，启用 2,373、原忽略 5，新增 420 其中启用 419。另核 10 项媒体迁移。四仓校验器 `python -B scripts/test_four_repository_fixed.py` 17/17，1.550s，清单 SHA-256 ca2180dd47c8816130cd35ad678d09e1f865694bbfb0f1cdfc153b47f99fb6c7。
+- `python -B scripts/web-four-repository.py --out <证据根>/four02` 438.931s，语言 487/488，plan724_native_kernel_stream_direct_api 状态 0，原二进制单跑 3/3。edc5b9a93d 单请求夹具声明关闭、错误直报并加正文断言。http_client 8/8，40.557s。four03 125.617s，487/488，plan727_execute_queued_cancel_returns_permit_without_gate 5.129s，服务器回收超时。7b84c06b42 在原 3s 内等已读请求信号，避免只占许可而尚未建连时取消。队列两例 2/2，0.838s，保留 5s 回收断言。four04 语言六组 78+58+5+62+116+169=488/488，媒体原条件排除 2，整段 {j['wall_seconds']}s，results.json SHA-256 {hashlib.sha256(f.read_bytes()).hexdigest()}。其余仓尚在执行。
+- 业务补测选 11 个集成目标，首次准备并发构建内存不足，单作业重试成功。owner-business/run01.log 列 49，执行 43，18 通过、25 失败、原条件排除 6。Todo 隔离目录、Gallery Store 的 St_Query 和 __age_store_call_GalWinQuery 以及脚本点击、输入、HTTP 等逐项追查。未计签收。
+- 用户授权按审批和依赖接手前置。UI-180 已批准在原 v12 上执行，1324 已归档。1337 r2 等待前置交付后再确认启动，两条 .move 分歧仍保留。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
