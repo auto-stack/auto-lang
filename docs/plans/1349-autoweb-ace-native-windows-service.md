@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1349
-status: execution_done
+status: executing
 plan_revision: 1
 feature_name: AutoWeb Windows ACE Native 独立服务
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-web, auto-man, auto-ac]
-current_step: 4
+current_step: 2
 total_steps: 5
 ---
 
@@ -73,9 +73,9 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 三仓使用 `C:/Users/zhaop/.codex/worktrees/lang-1349/` 下独立仓工作树，`codex/plan-1349-dev` 分支。临时构建、日志和验证使用 `D:/autostack/plan-artifacts/plan-1349` 或工作树内正常构建目录。统一回归选测走拥有者组，work 先做 package/real consumer 验证。
 
 - [x] T-01 · work · 在 `crates/native` 提供受检有界机器码调用对象和 ABI，覆盖 V-01 发射及域外拒绝。
-- [x] T-02 · work · 在 AutoWeb 接入路由、传输和 PE 构建/发布，覆盖 V-01/V-02/V-03，依赖 T-01。
+- [ ] T-02 · work · 在 AutoWeb 接入路由、传输和 PE 构建/发布，覆盖 V-01/V-02/V-03，依赖 T-01。
 - [x] T-03 · work · 在 AutoMan 增加显式 Native 启动，消费 AutoWeb 的公开构建入口，覆盖 V-04。
-- [x] T-04 · work · 从专用树验证真实 PE 和现有入口，形成提交与验收摘要，冻结规范增量。
+- [ ] T-04 · work · 从专用树验证真实 PE 和现有入口，形成提交与验收摘要，冻结规范增量。
 - [ ] T-05 · review/merge · 独立复审后执行合入、回读和清理门。
 
 ## 9. 复审记录
@@ -103,6 +103,8 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 发现、重叠构建锁等待及用例外的清理未单测。V-01～04 和 AC-01～03 均有当前工作态直接证据。SD-01 与 SD-02 随 Web 提交准备，独立复审、合入及更大回归待相应阶段。
 
 `stage: work | plan_id: PLAN-1349 | plan_revision: 1 | outcome: pass | completed: T-01..T-04 | next: review`。保留三仓计划工作树、两个只读依赖工作树、分支与本地实机证据。
+
+2026-12-13 用户授权审核及本地合入。stage: review | r1 | final | needs_fix | 27249782d5 / 91e1e8d / 9a5e4f0 | AC-01、02、04。见[正式复审](../reviews/1349-autoweb-ace-native-windows-service-review.md)。重开 T-02、T-04，修复路径与查询绑定及消费锁，重新验证并复审。UI 仅同步必要消费锁，不修改实现。
 
 ## 10. 待澄清事项
 
