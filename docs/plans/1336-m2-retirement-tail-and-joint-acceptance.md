@@ -326,6 +326,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 831-a 的 792 实际消费暴露三处 E0599（on_selection、on_arrow_navigation、with_value）。Lang 内旧 iced_widget 与 UI runtime 不配套。UI 074926f8 将 preflight 与交付补丁来源归一到 UI owner，端到端核对 text_input.rs 字节。831-b 分发 5/5，主题包搬迁冷构建 151s，消费 A/B 原锁构建分别 143s/143s。B 全源 metadata 缺离线 jiff-static 0.2.46、1.0.3 及 system-configuration 0.8.0，原脚本在空 stdout 解码中断。cargo fetch --locked 后离线 metadata --locked 退出 0。Lang ef24c4df02 固定元数据锁，先报告 Cargo 错误。中断轮未签收。
 - UI 仅测 bin 未选中用例，不计。真实 cargo test -p auto-ui-tools --locked --offline --lib delivery_ -- --test-threads=1 首轮 13/15，投影测试仅含旧片段、损坏 producer 报错顺序受改动影响。UI 94d25921 将来源解析放入预检，保留旧包与诊断，测试使用真实 runtime manifest 验剥离、重写、幂等及漂移负控。复验退出 0，15/15（259 filtered，编译 33.56s，执行 103.45s），既存 lib test 警告 22 条待分类。831-c 切换演练通过，分发及消费按新提交重取收据。上述均属独立夹具验证，未替换 Windows v12。
 
+### T-01 仓外 UI 消费与签章复验（831-e）
+
+- 831-c 发行 5/5、切换演练 19/19。V04 旧 auto-lang-core 名称改为 auto-host-runtime（c9014be8d0）；V05a 在裁掉默认 ACE 依赖后有 544 项编译错误，360c0336 原生最小投影使 A/B 工具均可构建，但 831-d 仅 38/43，V05e 和 V06b～e 未交付 Vue/AV。单独清理 A/B/C 失败轮专属 target 约 43 GiB，保留原日志。
+- UI 2b33428f 保持最小配置，启用 ace-vue 的工具交付补齐实际 ACE 依赖与 ASE、AutoDown 嵌套工作区边界。cargo test --lib 定向 delivery_ 与 plan930_tools_dep 串行 16/16（编译 34.72s，运行 111.50s，过滤 258）。Lang ed3e9bd9b8 V05e 保留原按钮并显式消费 Vue 组件，V06e 开启独立 MCP 端口并要求受检 AV 实际进程，原取消、探活与端口回收判据保留。此前缺端口的独立探针在 30/150s 均无监听，重放 3s 通过。
+- 同一组 Lang ed3e9bd9b853、UI 2b33428f8812、Down 6cdc26304a4c、Web cbef764、Man 95cfa2d。generated-ui-consumer/driver.py --scratch .../831-e/scratch-consumer exit 0，43/43。A/B locked 构建 140/149s、工具 96/85s，V05e 29 文件及两份 shadcn 资源逐字节相同，V06b 六档生成，V06c Vue/Rust/VSCode 真实建成，Jet 9009 与 Ark 缺 wrapper 按原 792 r3 环境条件记未执行，未充通过。pnpm 活动中取消、保陌生文件和输入、重试 dist/index.html 成功；AV HTTP 200→cancelled→10061，宿主 describe 复验通过。收据 SHA256 768802d1ba15fe5d330840c348b11cbaefde886f1e5ab13bb1f53dac75837dcb。
+- 发行 5/5（locked 240/245s、无 UI 兄弟隔离 SDK 138s），切换 drill 19/19，收据 d4bcffe1059cfca3482040e475617362c8d6417653c1e78e41bfda59592d7ee8、76bd3fae89b8b922e21badb2e90d6a8acb123b816f3398d33a203827d767b806。ui-repository-consumer/driver.py all --compile-probe --receipt-root .../831-e --output .../831-e/bound.json，exit 0；RCPT-ID 与 RCPT-ID-F 全部准入，16 条 use 路径、三 feature 与双 source 负控通过。47 pass、0 fail、0 pending，1 recorded 为 SRC-P4c 旧成员无残留。汇总 SHA256 21fc719bfc98c7aaab45bcff07b5e658a8861254f5d13f2eaa5e8fd12ae638cd。四仓正式关口仍独立核验。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
