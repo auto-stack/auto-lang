@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1340
-status: execution_done
+status: reviewed
 feature_name: ROS2 类型化 Topic 与字符串双向传递
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md, 
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1339]
 ---
@@ -94,10 +94,12 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-02（work，依赖 T-01）扩展 `auto_ros2/endpoints.py` 生成名义发布与订阅类型、消息构造与同步写入，按 §5 执行 V-02，记录 AC-02 的可重放证据。
 - [x] T-03（work，依赖 T-02）接通 `Session::subscribe` 与等待、取值、清理，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）在 `provider/runtime.rs` 与拟新增 `tests/typed_topics.py` 检查关闭、迟到和资源回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
-- [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: review · review_scope: final · r1 · outcome: pass。独立 reviewer review1340 核 1339、2a6016177e 设计、语言 b449b70067 与 SDK 84ca3fb，AC-01..05、SD-01 通过，重放 4/4，3.988s。[正式复审](../reviews/plan-1340.md)。下一步合入及清理。
 
 2026-12-13 · stage: work · outcome: pass · r1 T-04/AC-04，待独立终审。语言 7530eb19735ee0b86f222df84d2aa7a1fb08d5e3 → b449b70067358cfbd1220b72aaa1adaff589a634（仅规范），SDK e864f56743c4fc6ad8bf0e82ca9724d2bcb36d34 → 84ca3fbf1bcfd8a916a85e78ae3adc894e4bd9d2。冻结宿主 SHA256 696ec903e1733656f073ad58480900ad8d38e137d86b366a521be6fa342c54ae，String 工程 88ce032f03f317e79095aac9004d8dae39c855b7f15d074a5c47dd0e39c366a6。SDK README 命令和 §6 同源。以逐文件核 SHA 的 $A/check 为预制检查包，$A=/home/visus/.cache/auto-ros2-1340。测试输入未变，Linux dev 2 线程，回环 89/90，无 Windows 用例混计。
 
