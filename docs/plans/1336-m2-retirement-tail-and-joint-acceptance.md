@@ -285,6 +285,10 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 734 首轮旧 console 文本 4 红，Web 缺省字面量范围报错，沿用同值显式 5000000000i64，编译正式生成的业务模块、提取器和路由表。直接调用（含原忽略 Calc）、缺实现具名错误、+1、JSON 与拼接均实断言。实连 7/8 首红为错形态 422，按 734 §6.1 修复生成的 0.7 请求提取器。复验参数类型/缺失/非 JSON 均 400，新增 413 保持，业务 error 字段、整数原值通过。cargo test --locked --offline -p auto-web --lib api_gen:: -- --test-threads=1 首轮 56 绿、742 stub 重复定义 1 红、原忽略 1，限制提取器可见性后 57 绿，regen_real_015_backend_db_delegation 原忽略 1，未选 98，18.18s。
 - 707 从已删 VM 的任务 ID/分片表迁到 A2R KernelInstance、SSE 解码及 Axum 流。临时端口真 TCP，间隔 250ms 的双帧实收 ≥150ms，断连上游观测 EOF/reset，显式 close 两轮回收，3×200ms 栅栏期间实际 poll <30 次。840 已无 VM 分片碰撞条件，改测同一单线程嵌套任务一次值、一次 EOF、两层 join。原 705、776、781 尚待核销，未宣称四仓通过。
 
+#### T-01 705 与 781（12-12）
+- AutoLang 8976154ed9、AutoWeb 472db1c。原 705 外部消费者 13 项接 A2R HTTP 内核与真实 Axum（闭包、错误链与中间件改由宿主异步函数执行，旧 VM 段/注册表路径已删），1 项 150/240 值落入 734 生成服务器（~int 直接完成，实际等待由客户端/双 park 实验核对），5 项需网络层私有口移至 Web owner。原限额、两路等待时健康检查、迟到结果、队列满、Windows 8 路并发线程增量 ≤2。cargo test --locked --offline 两目标 13+12=25 通过，含 776 异步 i64/record。原 503 反例先红 200，修复后已取消 0 派发、有效 1 派发。原 drain 返回仍残留任务到 5 秒超时，收紧 1 秒红，按服务实例 JoinSet 回收。http_runtime 首轮 8/10 两例客户端与关停返回竞速，改核关停信号和双方完成、保留实收响应与端口释放。
+- AutoWeb 6599818、AutoLang 5c143e7409。AV 共享每请求取消标志，终态原子单胜，按服务读取 AUTO_HTTP_STEP_BUDGET，未设沿用原 AV 预算。781 Windows Win32 文件通道保留 20,000 次心跳、4,000,000 次 CPU 循环和 10s 迟写观测。首轮 debug 6/8，正控与重启命中 ExecutionWall 10s。仅该外部工程 test profile 的 ace-av-core opt-level=2，正控 4.28s。低预算 1000 的文件协议解码本身超额，改为正式 AV 文本路由和字面回复，重拒绝→pong→重拒绝及 50000000 正控均通过。cargo nextest run --locked --offline --test plan781_budget_http_tests --test-threads=2 实跑 10/10，零跳过 27.516s；cargo test --locked --offline -p auto-web --lib -- plan705 http_transport:: --test-threads=1 10/10（151 未选）4.05s，--test http_runtime 10/10 6.64s，均退出 0。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
