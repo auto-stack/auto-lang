@@ -136,3 +136,5 @@ mod pyready_1042;
 mod python_mixed_1133;
 #[path = "cases/record_field_writes_941.rs"]
 mod record_field_writes_941;
+#[path = "ct_lane_936.rs"]
+mod ct_lane_936;

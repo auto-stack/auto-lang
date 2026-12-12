@@ -28,25 +28,53 @@ fn assemble(src: &str) -> ace_a2x_store::Assembly {
     out.expect("the a2x lane compiles a CT source")
 }
 
-fn emitted_constant(a: &ace_a2x_store::Assembly) -> Option<i32> {
-    // main 的发射体是常量返回：在 Rust 片段里找 main 邻近的字面量。
-    let mut text = String::new();
-    for (name, body) in &a.files {
-        if name.contains("main") || name.ends_with(".rs") {
-            text.push_str(body);
-        }
+// Read only the assignment returned by the generated entry point. Runtime
+// helpers, source spans and unrelated constants cannot witness a frozen call.
+fn emitted_constant(body: &str, rust: bool) -> Option<i32> {
+    let (signature, binding, result) = if rust {
+        (
+            "pub fn fn_main() -> A2xResult<i32> {",
+            "let l0_n: i32 = ",
+            "return Ok(l0_n);",
+        )
+    } else {
+        (
+            "a2x_result fn_main(void) {",
+            "l0_n = (int32_t)",
+            "return a2x_value(l0_n);",
+        )
+    };
+    let mut lines = body
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != signature);
+    lines.next()?;
+    if !rust && lines.next()? != "int32_t l0_n;" {
+        return None;
     }
-    if text.is_empty() {
-        for (_, body) in &a.files {
-            text.push_str(body);
-        }
-    }
-    for want in [42, 43] {
-        if text.contains(&format!("return {want};")) || text.contains(&format!("= {want};")) {
-            return Some(want);
-        }
-    }
-    None
+    let value = lines
+        .next()?
+        .strip_prefix(binding)?
+        .strip_suffix(';')?
+        .parse()
+        .ok()?;
+    (lines.next()? == result && lines.next()? == "}").then_some(value)
+}
+
+fn check_entry(a: &ace_a2x_store::Assembly, rust: bool, expected: i32) {
+    let name = if rust { "generated.rs" } else { "generated.c" };
+    let (_, body) = a
+        .files
+        .iter()
+        .find(|(path, _)| path == name)
+        .expect("generated unit");
+    assert_eq!(emitted_constant(body, rust), Some(expected));
+    assert_eq!(
+        emitted_constant("// 42 43 and unrelated digits 4, 2", rust),
+        None
+    );
+    let wrong = body.replace("l0_n);", "0);");
+    assert_eq!(emitted_constant(&wrong, rust), None);
 }
 
 #[test]
@@ -60,52 +88,37 @@ fn main() int {
     return n
 }
 ";
-    let dir = std::env::temp_dir().join(format!(
-        "a2x-plain936-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("a2x-plain936-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut session = A2xSession::open(&dir, "ct936", "ct936", 8 << 20, RustTargetProvider::v1())
         .expect("session");
-    let out = session.cold_assemble_profile(
-        plain,
-        SourceProfile::Scalar,
-        &[],
-        "main",
-        false,
-    );
+    let out = session.cold_assemble_profile(plain, SourceProfile::Scalar, &[], "main", false);
     std::fs::remove_dir_all(&dir).ok();
     let _a = out.expect("plain scalar assembly works");
 }
 
 #[test]
 fn rust_end_compiles_ct_source_and_carries_the_frozen_constant() {
-    let a1 = assemble(V1);
-    let c1 = emitted_constant(&a1).expect("the emitted main carries a frozen constant");
-    assert_eq!(c1, 42);
-    let a2 = assemble(V2);
-    let c2 = emitted_constant(&a2).expect("edited body re-freezes");
-    assert_eq!(c2, 43, "callee body edit (callsite unchanged) -> 43");
+    check_entry(&assemble(V1), true, 42);
+    check_entry(&assemble(V2), true, 43);
 }
 
-/// C 端：同一编译车道（CT 单门在 cold_assemble 内），C provider 消费同一
-/// fragments——装配成功且发射文本携带冻结常量。
 #[test]
 fn c_end_compiles_ct_source_and_carries_the_frozen_constant() {
-    let dir = std::env::temp_dir().join(format!("a2x-c-ct936-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let mut session =
-        A2xSession::open(&dir, "ct936", "ct936", 8 << 20, CTargetProvider::v1())
+    for (source, expected) in [(V1, 42), (V2, 43)] {
+        let dir =
+            std::env::temp_dir().join(format!("a2x-c-ct936-{}-{expected}", std::process::id()));
+        let mut session = A2xSession::open(&dir, "ct936", "ct936", 8 << 20, CTargetProvider::v1())
             .expect("session");
-    let caps = vec!["ac.source.cte.scalar/v1".to_string()];
-    let out =
-        session.cold_assemble_profile(V1, SourceProfile::Scalar, &caps, "main", false);
-    std::fs::remove_dir_all(&dir).ok();
-    let a = out.expect("the C lane assembles the CT source");
-    let text = a
-        .files
-        .iter()
-        .map(|(_, b)| b.as_str())
-        .collect::<String>();
-    assert!(text.contains('4') && text.contains('2'), "emitted C carries the constant");
+        let caps = vec!["ac.source.cte.scalar/v1".to_string()];
+        let out =
+            session.cold_assemble_profile(source, SourceProfile::Scalar, &caps, "main", false);
+        drop(session);
+        std::fs::remove_dir_all(&dir).unwrap();
+        check_entry(
+            &out.expect("the C lane assembles the CT source"),
+            false,
+            expected,
+        );
+    }
 }
