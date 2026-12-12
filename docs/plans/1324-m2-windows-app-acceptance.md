@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: execution_done         # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -570,3 +570,9 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - 分母按 t01-scope 的 31 行及 13 个消费者逐项核销。A01 旧 pin/卡片用真实 A13 验收，A02–30 在 29 个注册项中逐一核对，Jade Edit 独立于 AutoEdit。A25 按原只读合同，A20 按 GL 实测并保留 D3D12 首次超时。v12 负控 V-NEG 与 B-A01 5/5。补证逐项如上，原失败与重放分列。AutoEdit、Todo R6 和发行安装/恢复在 V-03/V-04 收据中单独核验。
 - CLI-SHELL 接 1336 T-02 实窗及 CLI、REPL、worker、HTTP；CLI-AI 真实工具 11 项。CLI-MAN 见上与 Core/Full 安装、生成读回；CLI-WEB 见独立 SDK 与六路真实 HTTP；CLI-DOWN、CLI-MUSK 分别复用 A03、A02 的实际 daemon 数据。CLI-GEN 见 t04-cli-gen-business-r2 的生成文件与反例，CLI-VSCODE 见正式 VSIX 与 LSP，CLI-CODER 及 CLI-CODE-RS 见隔离服务和提供者交互，不外推跨请求会话持久性。CLI-BOOK 保留 1028 对内 78 个活动与 950 个非活动格。CLI-AGE 按指定 M2 交付候选，ASSEMBLY 用真实 shell 根、注册、资源、Gallery 和生命周期。工作阶段 AC-01～04 已有对应结论，转 T-05 核验覆盖与合入身份，未代签 1336 联合门。
 - 两份 12 月 5 日的旧锁已按用户专项许可分别 git stash push -- <单路径>，核对 stash 与原提交仅相差该路径，git show 恢复字节等同、其他状态未变。AutoOS Config 的 auto-os-config-back/Cargo.lock 123968 字节，stash 05b8138471ad8ce162eda3cd5834d495171d905e，SHA256 68c4da5129fa4624e6a151ae5fca98201a0ff8a2c378c8f42723e65f4ae51fa8。AutoScape 的 Cargo.lock 221490 字节，stash f367d632e69a673ed6a90fe6794b4b6bf72d0c12，SHA256 18806d409f2bee7f57530648e41873ed47d81de2788f895b98dddf5b1ab0d5e9。均为用户保留件，不随本计划清理。
+
+### T-05 首轮独立复审退回（2026-12-12，needs_fix）
+
+用户明确同意仅 PLAN-1324、1336 启动真实产品、打包、跨进程重开或实际编译的端到端验收从新增日常用例 10 秒门单列。保留原断言、原超时及耗时（相册冷启读回 77.568 s，直方图和地图 36.123 s），日常新增用例仍连同子进程按 10 秒审核。
+
+复审在 AutoUI ae77a0c2 的 ace-bridge 集成测试 av_backend.rs 找到 6 个重复 Rust 定义。逐行比较 L261–538 和 L684–961 完全一致，移除前一块及分隔空行正好等于本地主线对应文件。仅退回该测试目标去重并复测，产品输入、T-04 已有凭证与 v12 包不变。待复核后再签 T-05。
