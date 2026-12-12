@@ -2,10 +2,10 @@
 plan_id: PLAN-1004
 status: drafting
 feature_name: auto-plan 的计划模板与现行契约 Spec
-author: [Codex]
+author: [Codex, ZCode]
 created_at: 2026-11-11
-updated_at: 2026-11-11
-plan_revision: 1
+updated_at: 2026-12-12
+plan_revision: 2
 current_step: 0
 total_steps: 5
 supersedes_spec_components: [docs/specs/README.md]
@@ -17,7 +17,7 @@ touched_goals: []
 
 ## 0. 变更摘要
 
-将已商定的文档分工写入计划生成入口、四阶段交接和 auto-lang 的 Specs 规约。验收以读者实际会读到的文字为准。§6 给出这套规则对 961、1001 和 1003 的判定及成文示例。
+将已商定的文档分工写入 auto-lang 的 Specs 规约、设计文档和取号脚本骨架：Spec 按实际契约影响修订，单计划的结果归 Plan，路线由 Design 承接。r2（2026-12-12）按现状收窄：四技能的对应规则已由 auto-ai 的 auto-plan 技能包交付，本计划不再修改技能，只核对其与本仓规约一致，并把过时的来源描述改为 auto-ai。
 
 ## 1. 目标
 
@@ -29,14 +29,22 @@ touched_goals: []
 
 ## 3. 技术栈
 
-Markdown、YAML frontmatter、Bash 计划骨架。六类知识视图仍由应用派生。此变更限于撰写与交接规则。
+Markdown、YAML frontmatter、Bash 计划骨架（`scripts/new-plan.sh`）。六类知识视图仍由应用派生。此变更限于撰写与交接规则。
 
 ## 4. 需求分析与背景调查
 
-- 用户已确认文档分工，要求更新 auto-plan 的计划文件并查看未来 Specs 的效果。两个示例按本次会话核对。现有归档计划、执行中的 1003、全库文档重写及应用后端均在本次修改范围之外。
-- auto-lang 基线 `df190c1f5`。从 [Specs 总览](../specs/overview.md) 核到 [Design 27 §3](../design/27-knowledge-base-lifecycle.md)、[auto-plan 设计](../design/autoplan-spec-ledger.md)、[Specs 规约 §4、§6](../specs/README.md) 与 [取号脚本及其内嵌模板](../../scripts/new-plan.sh)。现行规约还要求 merge 回写模块概述、目标进展，并将 designs/tests 视角指向 Specs 子目录。脚本只提示从模块 Spec 取材，尚未给出规范增量的填写示例。
-- auto-musk 基线 `ccc7629`。[四技能源](../../../auto-musk/.agents/skills/)可经用户安装入口读取。new 的影响表和 review 的前后规则可沿用；work/review 仍有宽泛的“项目知识／持久决定”措辞，merge 对 Spec 目标另有路径保护。应明确“无契约影响”和“把已改变的契约放到其他目录”分别处理。
-- 实施树为 `D:/autostack/.wt/lang-1004/auto-lang`（`plan-1004-dev`）和同组 `auto-musk`（`auto-lang-dev`）。当前阶段为计划审阅。
+- 文档分工已由用户确认（2026-11-11）；r2 的收窄与执行经用户确认（2026-12-12）。现有归档计划、全库文档重写及应用后端均不在修改范围。
+- **四技能现状（r2 核对）**：auto-musk 于 2026-12-10 提交 `1ab31bb` 删除 `.agents/skills/auto-plan-*`，改为消费 auto-ai 仓的技能包（auto-ai `b6417a8`，`.agents/skills/auto-plan-{new,work,review,merge,regress,design,goal}`）。该包已含本计划要写进技能的规则：
+  - new §5 表：`### 规范增量` 下以稳定 `SD-*` 记录每项已交付契约变化（源路径、前后行为、关联 `AC-*`），无契约变化须记原因；Design/Roadmap 状态更新单列，不要求合成 Spec 增量。
+  - review 第 5 步：逐项核 `SD-*`，或确认无已交付契约变化；定稿 `supersedes_spec_components` / `new_spec_components` / `touched_goals`。
+  - merge 第 2 步：只把必要改动落到 canonical 现行行为章节或既有模块 Spec；已正确的契约或已复审的无影响结论不制造文档编辑。
+- **链接现状（r2 核对）**：`auto-lang/.agents/skills/auto-plan-*`（5 个）、`~/.agents/skills`、`~/.claude/skills` 均为指向 `D:/autostack/auto-ai/.agents/skills/` 的符号链接；`~/.zcode/skills` 经 `~/.claude/skills` 两跳解析，四个技能内容哈希与 auto-ai 源一致。各 worktree 内不放链接（Worktree 红线）。
+- **auto-lang 侧未交付（r2 核对）**：
+  - `docs/specs/README.md` §4 仍要求 merge 时按 `affects` 回写每个模块的 `overview.md`、目标推进时更新 `goals.md`；§5 写“技能为 auto-os 仓书写”并保留 `.worktrees/plan-<NNN>-dev`；均自 2026-10-31 未改。
+  - `docs/design/autoplan-spec-ledger.md` §4 同样写“为 auto-os 仓书写”；`AGENTS.md` 范式段同。
+  - `scripts/new-plan.sh` 骨架无编号章节、无 `### 规范增量` 与 SD 表，§4 只提示“从 overview.md 与相关 module spec 取材”（最后修改 2026-09-03）。无解析器依赖骨架标题文字。
+  - `.agents/skills.json` 仍指向 `D:/autostack/auto-musk/.agents/skills`（该路径已无 auto-plan 技能）。
+- 实施树 `D:/autostack/.wt/lang-1004/auto-lang`（`plan-1004-dev`），基线见 §9。r1 所写的 `lang-1004/auto-lang` + auto-musk 兄弟树不再使用。
 
 ## 5. 详细设计
 
@@ -45,54 +53,55 @@ Markdown、YAML frontmatter、Bash 计划骨架。六类知识视图仍由应用
 | 位置 | 作者要回答的问题 | 成文位置 |
 |---|---|---|
 | §4 背景 | 这项工作承接哪条路线或已接受设计？调用方今天能依赖什么？ | 引用路线／Design 的相关章节和已有模块 Spec；缺 Spec 时记明并核源码、测试与调用者 |
-| §5 详细设计 | 哪项既有设计判断要改？哪项调用者可观察的行为会变？ | 优先修订对应 Design 章节。SD 行只描述拟交付契约的前后变化、适用范围与关联 AC |
+| §5 详细设计 | 哪项既有设计判断要改？哪项调用方可观察的行为会变？ | 优先修订对应 Design 章节。SD 行只描述拟交付契约的前后变化、适用范围与关联 AC |
 | §6、§7 验证与验收 | 哪个入口和断言能区分旧行为与新行为？ | 测试代码承载实例，Plan 绑定验收。长期测试策略归专题设计，必要时从 Spec 引用代表性测试 |
 | §9 复审与收尾 | 实际交付哪些规则？哪些只是裁定、研究或测量？路线还有哪项工作？ | 已交付规则按主题更新 Spec；本次结果、数字、限制与来源归入 Plan，路线跟踪页承接下一步 |
 
-复核到已有行为但缺文档时，可以引用当前代码、测试和调用方补写 Spec。混合计划按每项交付分别判断。纯研究、内部重构或验证经核实确无契约变化时，在 §5 说明原因，影响路径允许为空。研究同时交付新工具或接口时仍需核其使用契约。多个计划共用同一模块主题；新增独立 Spec 需说明既有主题为何容纳不下。
+复核到已有行为但缺文档时，可以引用当前代码、测试和调用方补写 Spec。混合计划按每项交付分别判断。纯研究、内部重构或验证经核实确无契约变化时，在 §5 说明原因，影响路径允许为空。研究同时交付新工具或接口时仍需核其使用契约。
 
 ### 规范增量
 
-| delta_id | add/modify/retire | docs/specs/... target | before/after rule | rationale | acceptance IDs |
+| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
-| SD-01 | modify | docs/specs/README.md | 从按知识视角指导回写，改为按实际契约影响修订已有主题或记录无影响；明确目标、决策、测试、报告的来源 | 支持按读者问题维护 Spec | AC-01、AC-02、AC-03 |
+| SD-01 | modify | docs/specs/README.md §4、§5、§6 | 从“merge 按 `affects` 回写模块 overview / 推进 goals”与“六段账本映射”，改为“按实际契约影响修订已有主题或记录无影响”；§5 的技能来源由 auto-os 改为 auto-ai 包并保留本仓路径映射 | 支持按读者问题维护 Spec；与实际生效的技能一致 | AC-01、AC-02、AC-03 |
+| SD-02 | modify | docs/design/autoplan-spec-ledger.md §4 | 技能来源描述由“为 auto-os 仓书写”改为 auto-ai 技能包 | 同上 | AC-01、AC-03 |
 
-本 Plan 改变的是文档工作流程。优先更新已有规约，无需为 1004 另建业务 Spec。旧设计卡、ADR、研究页和索引可继续被引用，大规模迁移另议。
+本 Plan 改变的是文档工作流程，不新建业务 Spec。`AGENTS.md` 范式段的同一句来源描述随 SD-01 同步修改。旧设计卡、ADR、研究页和索引可继续被引用，大规模迁移另议。
 
 ## 6. 测试设计
 
-下面是按新口径试写的预期结果。它们供审阅和后续实测对照，尚未发布到任何模块 Spec。
+按新口径对已归档计划做的纸面复演，供审阅和 T-03 实测对照。
 
 | 案例 | 应可读到的文字或收尾结论 | 核对来源 |
 |---|---|---|
-| 961 · 已交付的数值语义 | **Spec 示例**　Numeric 源码支持 `.shl(n)` 和 `.shr(n)`。值和移位量须为同一整数类型。有符号移位量为负，或移位量达到或超过类型位宽时，运行触发 `ShiftOutOfRange`。四端验收过程留在 961 §9。 | [数值 Spec](../specs/ace-migration/m2-numbers.md)、[源码用例](../../experimental/ace/crates/core/tests/cases/numeric_source.rs)、[961 归档](archive/961-ace-m2-numbers.md) |
-| 1001 · 缓存治理工具 | **Spec 示例**　`--preview --policy` 生成清理快照。`--apply-manifest --idle-confirmed` 使用显式快照，并在执行前重核候选集；遇到活动构建锁时拒绝清理。| [已有工具契约](../specs/auto-test-case/build-storage-lifecycle.md) |
-| 1001 · 调试策略研究 | **§5 无生产默认值增量**　对照实验完成，采用 C 的决定及理由归 Design 53；冻结输入、样例数字、局限归 1001 §9 或其引用的实测节。保留上述缓存治理的实际增量。| [既有研究页](../specs/repository-boundaries/generated-debug-policy-study.md)、[Design 53 §9](../design/53-independent-build-and-generated-cargo-governance.md)、[1001 归档](archive/1001-incremental-cache-lifecycle-and-generated-debug-policy-validation.md) |
-| 1003 · 生产默认值切换 | **交付后方可采用的示例**　受管生成工程的 dev 默认保留 workspace 成员的行号，并关闭非成员依赖的调试信息。届时补上验收证实的覆盖优先级、完整调试恢复方式和适用入口。一次构建的字节数与耗时保存在 1003。执行中的分支和尚待验收的承诺不发布为主线契约。 | [1003 §5、§7、§9](1003-generated-debug-policy-c-production.md)、[主线生成器](../../crates/auto-generation-core/src/rust_workspace.rs) |
+| 1332 · 已交付的契约变化 | **Spec**：两份 http-client 规范写明同步 Bearer 边界的现行行为。**Plan**：绑定提交、门禁结果与产品 CLI 验收留在 1332 §9，不复制进 Spec。`supersedes_spec_components` 列出两份规范路径。 | [发射规范](../specs/auto-lang/trans/design/http-client-lowering.md)、[运行时规范](../specs/a2r-std/design/http-client-runtime.md)、[1332 归档](archive/1332-synchronous-bearer-runtime-boundary.md) |
+| 1328 · 无规范增量 | **Plan §5/§9**：说明本计划不改变调用方可依赖的契约，`supersedes_spec_components` 为空，只以 `touched_goals` 记目标推进；merge 不为它制造 Spec 编辑。 | [1328 归档](archive/1328-a2r-module-size-and-compile-time.md) |
+| 骨架 · 生成样本 | 在隔离目录用 `scripts/new-plan.sh` 生成：含 §0–§10 编号标题、`### 规范增量` 与 SD 表头、三个影响字段，frontmatter 其余字段与现状一致。 | T-03 实测 |
 
-验证方法：在隔离样本目录使用实际取号脚本生成一份新骨架，检查 §0–10、影响字段与 §5；按四阶段的新说明对上述四行做纸面复演。反例包括把研究数据写成产品保证、提前宣告 1003 已切默认，以及用“纯研究”漏掉 1001 的工具契约。由复审者从源文件独立核结论。执行阶段再运行，当前仅已核对源文与实例。
+验证方法（T-03）：把 `scripts/new-plan.sh` 复制到系统临时目录搭的隔离骨架（含 `docs/plans/.next-id`、`docs/plans/archive/`）中运行，检查生成的骨架；对上面两个归档案例逐项读源核对。反例：把研究数据写成产品保证、用“纯研究”漏掉工具契约、无契约变化仍要求回写模块 overview。
 
 ## 7. 验收标准
 
-- AC-01（work）实际生成的骨架与四技能对目标、设计、Spec 和 Plan 收尾的归属一致，现有编号章节和解析字段可用。
-- AC-02（work）§6 四行逐项得到预期，已有主题优先、理由充分的无影响和旧能力补文档都可表达。
-- AC-03（review）独立复审核收窄后的规约及反例，真实契约变化仍受目标路径保护，研究报告和待交付行为不会进入现行契约。
-- AC-04（merge）两个主检出及用户实际使用的四个技能入口读回已审版本，生成的 Plan 能引用新规约，归档记录交付身份。
+- AC-01（work）实际生成的骨架含编号章节、`### 规范增量` 与影响字段，取号和状态机不变。
+- AC-02（work）§6 两个归档案例逐项得到预期；无影响和已有主题优先都可表达。
+- AC-03（review）独立核 SD-01、SD-02 与实际生效的 auto-ai 技能文本一致，反例不成立。
+- AC-04（merge）主检出读回已审规约，`.agents/skills.json` 指向存在的 auto-ai 技能目录，归档记录交付身份。
 
 ## 8. 执行步骤
 
 | 完成 | ID | owner_stage | 依赖 | 改动与核验 | AC |
 |---|---|---|---|---|---|
-| [ ] | T-01 | work | — | 更新 Design 27、auto-plan 设计及 Specs README 中受影响的职责、回写和六视角表；核对三者无冲突 | AC-01、02 |
-| [ ] | T-02 | work | T-01 | 更新 auto-musk 四份 SKILL.md 对应的起草、执行、复审和收尾段，以及 auto-lang 的 new-plan.sh 骨架；保持取号和原状态机 | AC-01 |
-| [ ] | T-03 | work | T-02 | 在隔离目录生成样本，按 §6 检查正例、反例、空影响与模板兼容，记录结果 | AC-01、02 |
-| [ ] | T-04 | review | T-03 | 从修改和样本独立核验 AC-01 至 AC-03，冻结实际增量 | AC-03 |
-| [ ] | T-05 | merge | T-04 | 按仓库规约合入、检查实际技能入口与规约，写本计划收尾摘要并归档 | AC-04 |
+| [ ] | T-01 | work | — | `.wt/lang-1004/auto-lang`：`scripts/new-plan.sh` 骨盖加 §0–§10 编号、§4 取材提示、`### 规范增量` SD 表；`.agents/skills.json` 改指 auto-ai。取号与防御分支不动 | AC-01 |
+| [ ] | T-02 | work | T-01 | 更新 `docs/specs/README.md` §4–§6、`docs/design/autoplan-spec-ledger.md` §4、`AGENTS.md` 范式段；核与 auto-ai 技能文本一致 | AC-01、AC-03 |
+| [ ] | T-03 | work | T-02 | 在隔离目录生成样本并检查；按 §6 核两个归档案例与三个反例，结果记入 §9 | AC-01、AC-02 |
+| [ ] | T-04 | review | T-03 | 从修改和样本独立核 AC-01 至 AC-03，冻结 SD-01、SD-02 | AC-03 |
+| [ ] | T-05 | merge | T-04 | 合回 master、读回规约、清理 worktree 与材料、归档 | AC-04 |
 
 ## 9. 复审记录
 
-2026-11-11 草案审阅入口。stage=new，PLAN-1004 r1。已核两仓来源及三个案例的四项归属。next=审阅本次跨仓模板与四技能修改范围后进入 work。实施、独立复审和正式落地待执行。
+- 2026-11-11 · stage: new · PLAN-1004 r1 · outcome: pass · next: 审阅跨仓模板与四技能修改范围后进入 work。未进入 work。
+- 2026-12-12 · stage: new · PLAN-1004 r2 · outcome: pass · next: work。用户确认按现状收窄：四技能部分已由 auto-ai 技能包交付，不再修改技能；只做 auto-lang 的规约、设计文档、取号骨架和 `.agents/skills.json`。§6 案例由 961/1001/1003 换为已归档的 1332、1328。
 
 ## 10. 待澄清事项
 
-文档分工已确认。样例按已读基线解释；实施时如 1003 已交付，以主线实际内容及归档证据更新复演结果。
+无。r1 的“1003 交付后更新复演结果”随案例替换失效。
