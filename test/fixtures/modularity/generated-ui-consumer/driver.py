@@ -560,9 +560,12 @@ def main() -> int:
 
     # metadata：所有本地 path source 均在 B 内；source 唯一
     r = run(
-        ["cargo", "metadata", "--format-version", "1"],
+        ["cargo", "metadata", "--locked", "--format-version", "1"],
         bundle_b, consumer_env(), timeout=600,
     )
+    if r.returncode != 0:
+        record("V02-metadata-identity", False, f"cargo exit={r.returncode}: {r.stderr[-1200:]}")
+        return 1
     meta = json.loads(r.stdout)
     # R1-F03/R2：真实路径包含（组件级）——所有 path 依赖（source 为空）
     # 的 manifest_path 必须在 B 内（无盘符前缀过滤/包名特例/子串误判）。
