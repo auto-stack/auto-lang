@@ -308,6 +308,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AutoWeb cbef764、AutoLang f2096d4b72。web-port-probe 编译间隔两组通过，普通程序 42，另一组同名函数不同参数与路由，先激活第二个再激活第一个。AV 由 owner task 停驻，旧 VM 语言层 delay_async 未直接复用。service_state_probe.py 的正常、空闲连接与下载中关闭通过，共享 observation 负控退出 1，明确 two services share one instance identity。
 - typed file 由 lang-web-e2e 的 file-drain 二进制编入正式服务模板，和两个 AV owner 同时运行。初次只读 262144/16777216 字节。计时发现串行探测两服务用时 4.858s，生成端在 drain 等待时仍占用监听口。改为先释放监听口并标记 Draining，再排空，串行诊断读 14811136 字节。对两服务在同一时刻并发核不就绪，保留 5s 排空、读取 1 字节再 shutdown、接收缓冲 65536、逐字节比较与第二实例仍 ready。两次完整读 16777216 字节，末次还强制生成端拒绝新连接。原 plan736_http_service_tests 64 KiB 样本另测 1/1 2.21s。Web 生成器有变更，四仓实测仍须重跑。
 
+### 2026-12-12 · T-01 AutoMan 四组预检
+
+- 同组 AutoMan a7b807a 以四仓 owner 原参数 cargo nextest run --locked --offline --no-fail-fast --no-tests fail。默认组 302/302（跳过 4，3.586s）、工具链组 267/267（跳过 4，3.326s）。Core 首轮 23/32，6 项缺少 fake-host，另 3 项用已退役脚本、会话和 Web 入口。集成首轮 39/43，含非 UI bind、旧脚本、会话与 watch。cargo build --locked -p auto-man-install --bin fake-host + AUTO_INSTALL_FAKE_HOST 指向当前 owner 后安装 6/6（0.884s）。
+- AutoMan 95cfa2d 将驱动适配现役合同。Core 针对脚本与 daemon 检查退役错误，不计正向执行。完整 CLI 运行 std.process.args()，脚本和三个参数合计 4，ACE 管道创建会话、执行表达式得 14、list 精确返回该 ID，旧 req 选项具名拒绝。watch 保留 20s 总限与变更内容强断言，按当前生成器检查 src/App.vue。过渡重放曾取到打印后的返回值 0 及旧路径，已改为直接返回长度及检查真实生成位置。Web 走 AutoWeb AV 真实文件通道，配置 hash、/nonce 及正文、202 关闭、退出重绑、1 次 AV 零 legacy；非 UI 脱离 UI provider 到真实占用端口失败。最终 Core 32/32（原跳过 1，0.979s），集成 43/43（3.015s）。四组 644 项通过、9 项跳过，含跨组重复。rustfmt --check 覆盖改动文件，既有 CLI 特性、未用代码与依赖警告保留，未新增测试文件警告。
+- AutoLang 7e341e16c3 四仓启动时构建固定安装宿主并绑定正确路径，加入旧环境与准备失败负控。首次测试直接替换进程环境导致后续 Windows 临时库 git init 128，改为局部替代环境对象后 python -B scripts/test_four_repository_fixed.py 16/16。以上是分组定位，四仓整批仍待 UI 身份、原生桌面交互等闭合。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
