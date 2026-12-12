@@ -1,8 +1,8 @@
 # ROS2 SDK：原生provider与传感器数据边界合同
 
-2026-11-12 · proposed r2 · PLAN-1007 A批研究产物（r1=A01/A04；r2=2026-12-07 增补A03反向/A05补充/A07官方库存/A08数据路径）。只定义候选方案、已观察事实和后续准入条件；未合并，不声明Auto SDK或ACE接入已交付。共享计划与验证摘要位于主检出 `docs/plans/1007-ros2-sdk-platform-and-provider-contract.md`；原始探针/源码/日志在该计划唯一材料scope，不进入本目录。
+**历史研究记录。** 本文保留 1007 A 批截至 2026-12-07 的候选、原生观测与当时限制。后续决策见[1007 归档](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)和[平台规范](../../specs/ros2-sdk/platform-and-provider.md)。正式包版本和摘要以[官方输入](../../specs/ros2-sdk/official-example-input.md)为准。普通 Auto 的已验范围见[SDK 规范](../../specs/ros2-sdk/project.md)。
 
-## 1. 当前决定与适用范围
+## 1. A 批研究范围
 
 用户选定方向为传感器采集与数据处理，设备未定，先覆盖通用数据路径。以已有WSL Ubuntu22.04/Humble/x86_64/FastDDS作为提前功能实验环境；尚不冻结正式ROS发行版、目标架构、设备或产品预算。
 
@@ -88,7 +88,7 @@ Action保留goal ID、接受/拒绝、反馈和最终状态；请求取消、取
 
 | 接口 | IDL SHA256前16位 | 备注 |
 |---|---|---|
-| std_msgs/msg/String | 2431b924c189af7e | talker/listener载荷 |
+| std_msgs/msg/String | 2430b924c189af7e | talker/listener载荷 |
 | std_msgs/msg/Empty | 34e0af8a7d5cafe3 | |
 | std_msgs/msg/Int32 | ac59bd99bc40e847 | |
 | example_interfaces/srv/AddTwoInts | a201054fdd22d14d | `sum` 为int64 |

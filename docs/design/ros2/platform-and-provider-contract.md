@@ -1,15 +1,14 @@
-# ROS2 SDK 平台、通用数据预算与 Provider 正式合同（PLAN-1007 T-B03 / T-B04 冻结 / 暂存 SD-01 + SD-DATA）
+# ROS 2 SDK 平台、通用预算与 provider 合同（PLAN-1007）
 
-- **状态**: `PLAN-1007 Phase B Reviewed (T-B03/T-B04/T-05 完成；暂存 SD-01/SD-DATA；待 T-B07/T-06 合入 master)`
+**已归档。** [1007](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) 于 2026-12-09 完成 24/24，实现 `cbdd0622fc`、规范 `98235ae3d2` 已合入。见[现行规范](../../specs/ros2-sdk/platform-and-provider.md)与[下游进度](../strategy/ros2-sdk-delivery-roadmap.md)。下文分支、路径及复审时的待办保留为历史记录。
+
 - **创建日期**: `2026-12-09`
-- **所属计划**: [1007-ros2-sdk-platform-and-provider-contract.md](../../plans/1007-ros2-sdk-platform-and-provider-contract.md)
+- **所属计划**: [1007-ros2-sdk-platform-and-provider-contract.md](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)
 - **分支与冻结锚点**:
   - 唯一实施 worktree: `D:/autostack/.wt/lang-1007/auto-lang` (`plan-1007-dev`)
   - 冻结代码提交: `6d8ad34fe577ae881fab42b938026c5e0993a81e`（`6d8ad34fe5`，`T-B01`/`T-B02` Linux 合同与 AV/A2R 双端一致性测试；自该提交起零代码修改）
   - 官方示例有限输入切片（暂存 `SD-02`）: [official-example-input.md](official-example-input.md)（commit `f37a6af849`）
-- **边界声明**:
-  1. 本文档在 `plan-1007-dev` 分支暂存 `SD-01`（`platform-and-provider.md`）与 `SD-DATA` 内容，**合入 `master` 前未在主仓创建 `docs/specs/ros2-sdk/*.md`**。
-  2. 根据用户 `2026-12-09` 对 `T-B07` 与业务输入的裁定：当前暂缓合并入脏 `master` 且 `PLAN-1299` 须先落主；先在本 worktree 冻结 `T-B03`/`T-B04` 合同并完成 `T-05` 整计划独立复审，待 `PLAN-1299` 落主且 `master` 清理后再执行 `T-B07`/`T-06` 同源落主与规范沉淀。
+- **交付边界**　此处记录 1007 的 Linux provider 与通用预算。1008–1010 的 SDK 支持集和同源执行证据见[模块入口](../../specs/ros2-sdk/project.md)。
 
 ---
 
@@ -127,17 +126,19 @@
 
 ---
 
+<a id="6-下游计划1008101210181019正式交接表t-b04--ac-04"></a>
+
 ## §6 下游计划（`1008–1012`、`1018–1019`）正式交接表（`T-B04` / `AC-04`）
 
-> **前置铁律**：下游 plan **必须等待 `T-B07` / `T-06` 将 `plan-1007-dev`（含前置 `PLAN-1299`）同源合入 `master` 并正式落盘 `docs/specs/ros2-sdk/*.md` 后**才可消费正式上游来源；不得直接消费未合并的 `plan-1007-dev` 分支或 `plan-artifacts/` 临时产物。
+> 1007 的正式来源条件已满足。下游以合入的代码与规范为准，示例编号按 [Design 57 §11](../57-auto-ros2-sdk.md#11-官方示例首组合同) 对齐。
 
 | 下游 Plan | 主题 | 从 PLAN-1007 接收的正式输入 | 约束与未决交接边界 |
 |---|---|---|---|
 | **PLAN-1008** | ROS2 类型与 ROSIDL 代码生成 | [official-example-input.md](official-example-input.md) §2（13 份 IDL SHA256、`std_srvs/srv/Empty` 闭环、两份 `Fibonacci` 消歧）、`T-A04` schema 模型 | 目标包归属 `auto-ros2`；须校验 `Image` `step*height == data.len()` |
 | **PLAN-1009** | ROS2 运行时原语与生命周期 | §2 公共 `foreign mod`/事件视图 ABI 合同、§3 `DP-01..08`/队列/QoS/`-110` 错误合同、`use_sim_time` 启动期只读边界 | 若支持运行期时钟切换须显式重建节点政策；不得将 `external_c_rmw_allocs` 填为 0 |
 | **PLAN-1010** | ACE 双端与工程工具 | `T-B01`/`T-B02` `AV == A2R` 双端一致性契约、`ace-m2-build` `TargetAxis` Linux `"gnu"` 打包接缝、`DP` 拷贝计量门 | 不修改 ACE 核心；`ace-native` 仍维持具名 `ERR_UNSUPPORTED` 直到专门立项 |
-| **PLAN-1018** | 官方基础示例全集验证 | [official-example-input.md](official-example-input.md) §1/§5（`OF-01..03`/`OF-05`、`TS-01..05`、13 `dpkg`、`demo_nodes_cpp/py`、`action_tutorials_*`） | 必须核 AV/A2R 双端 + 官方对端 + `NO_STRAY_ROS_PROCS` |
-| **PLAN-1019** | `turtlesim` 教程与交互互操作 | [official-example-input.md](official-example-input.md) §2/§5（`OF-04`、`Twist`/`Pose`/`Spawn`/`Kill`/`SetPen`/`RotateAbsolute` + `std_srvs/srv/Empty`） | 实际 Qt GUI 启动须在专用有显示会话中显式授权执行 |
+| **PLAN-1018** | 官方基础示例全集验证 | [official-example-input.md](official-example-input.md) §1/§5（`OF-01..05`、13 `dpkg`、`demo_nodes_cpp/py`、`action_tutorials_*`） | 必须核 AV/A2R 双端 + 官方对端 + `NO_STRAY_ROS_PROCS` |
+| **PLAN-1019** | `turtlesim` 教程与交互互操作 | [official-example-input.md](official-example-input.md) §2/§5（`TS-01..05`、`Twist`/`Pose`/`Spawn`/`Kill`/`SetPen`/`RotateAbsolute` + `std_srvs/srv/Empty`） | 实际 Qt GUI 启动须在专用有显示会话中显式授权执行 |
 | **PLAN-1011** | 真实工作流与 AutoUI 控制台 | `SD-01` + `SD-DATA` 通用载荷预算、传感器队列/QoS 模型、`AV`/`A2R` 异步事件订阅通道 | 当前无具体物理传感器；以常见示例与通用 `Image`/`PointCloud2` 样本流程验证，未来有了设备后再叠加设备配置 |
 | **PLAN-1012** | Aunix 交付与联合终验 | §1.2 两级硬件矩阵（PC `x86_64` + 规划目标 `RK3588`/`RDK S100P` ARM64）、§4 Aunix 定位与未安装 ROS 2 依赖清单 | **必须在本计划之外独立实测**：(1) Aunix 上安装/打包 ROS 2 Humble 并跑通官方/Auto 示例；(2) RK3588 / S100P ARM64 实板编译与运行验证 |
 
@@ -169,6 +170,8 @@
 | `AC-01` / `AC-03` / `AC-04` / `AC-DATA` (`T-B03`/`T-B04`) | **PASS** | 本文档 §§1–6：冻结 2026-12-09 用户裁定（常见示例+通用传感器载荷、`x86_64` 已测 vs `aarch64` `RK3588`/`RDK S100P` `NOT_RUN` 两级矩阵、通用 `DP` 预算+`external_c_rmw_allocs=unknown`、Aunix 定位与 `1012` 实测交接、全量负控及 `1008–1019` 交接表） |
 | `AC-05` (`T-05`) | **PASS** | 本 §7 独立复审完成，全部债务候选与合入阻塞门具名登记如下 |
 | `AC-10` / `AC-06` (`T-B07`/`T-06`) | **PENDING MERGE GATE** | 按方案 A 暂缓合并：等待 `PLAN-1299` 先落主、`master` 脏工作区清理及设计 `76` 编号消歧后执行同源合入与 `docs/specs/ros2-sdk/*.md` 沉淀 |
+
+> §7.3–7.4 为合入前的审查快照，最终处置见页首归档。
 
 ### 7.3 遗漏、延后、债务候选与合入前置台账（Merge 时入 `KNOWN-DEBT-AND-RISKS.md`）
 

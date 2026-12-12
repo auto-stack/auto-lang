@@ -1,14 +1,15 @@
-# ROS2 官方示例有限输入切片（PLAN-1007 T-B05 冻结 / 暂存 SD-02 / 含 T-B06 独立复审收据）
+# ROS 2 SDK 官方示例有限输入（PLAN-1007）
 
-- **状态**: `PLAN-1007 Phase B (T-B05/T-B06 已审; 暂存 SD-02; 待 T-B07 合入 master)`
+**已归档。** [1007](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) 于 2026-12-09 完成 24/24，实现 `cbdd0622fc`、规范 `98235ae3d2` 已合入。见[现行规范](../../specs/ros2-sdk/official-example-input.md)与[下游进度](../strategy/ros2-sdk-delivery-roadmap.md)。下文分支、路径及复审时的待办保留为历史记录。
+
 - **创建日期**: `2026-12-09`
-- **所属计划**: [1007-ros2-sdk-platform-and-provider-contract.md](../../plans/1007-ros2-sdk-platform-and-provider-contract.md)
+- **所属计划**: [1007-ros2-sdk-platform-and-provider-contract.md](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)
 - **分支与提交锚点**:
   - worktree: `D:/autostack/.wt/lang-1007/auto-lang` (`plan-1007-dev`)
   - 冻结的 `T-B01/T-B02` 合同测试提交: `6d8ad34fe577ae881fab42b938026c5e0993a81e`（`6d8ad34fe5`）
-  - 本文件所在 `T-B05/T-B06` 提交见 `plan-1007-dev` HEAD（合入前不得自称为 `master` 已落地或正式 `docs/specs/ros2-sdk/*.md`）
+  - T-B05/T-B06 原始提交为 `f37a6af849`。
 - **边界声明**:
-  1. 本文档仅冻结**有限输入切片**（对应 `T-B05` 与规划决策 `SD-02`），用于解除下游官方示例线（`1008`/`1009`/`1018` 在其 `R2/T-B07` 合入后的有限输入引用），**不等待且不替代**用户尚未提供的真实设备/传感器/系统架构/运行预算/Autonix 业务输入（`T-A02`/`T-B03`/`T-B04` 仍保持 `pending`）。
+  1. 本文冻结官方样例的包与接口输入。真实业务负载、设备与部署验收由 1011 和 1012 承接。
   2. 本文档第 8 节的 `T-B06` 独立复审收据仅覆盖 `T-B01/T-B02/T-B05` 有限切片，**明确不冒充**整份 `PLAN-1007` 的最终 `T-05`（全量 R0 独立复审）或 `T-06`（全量交付合入与归档）。
 
 ---
@@ -75,11 +76,11 @@
 
 ### 3.1 SDK 仓库与核心边界（`57-auto-ros2-sdk.md` / `OF-01..05`）
 
-- **独立兄弟仓库**: `D:/autostack/auto-ros2`（与 `auto-lang` 平级；当前工作区尚不存在 `D:/autostack/auto-ros2`，仅冻结其命名、包布局与消费契约）。
+- **独立兄弟仓库**　`D:/autostack/auto-ros2`，1008 建仓，1009 与 1010 已交付运行时及工程入口。
 - **核心边界红线**:
   1. 任何 ROS2 运行时依赖（如 `rclrs`、`rmw`、`ros-env`）**不得进入** `auto-lang/Cargo.toml` 或 `experimental/ace/Cargo.toml`。
   2. ACE 语言/运行时/后端核心（`crates/**`、`experimental/ace/crates/{core,av-core,a2x-rust,foreign-contract}`）**保持零修改**；ROS2 能力通过显式 `auto` `foreign` 模块（如 `foreign mod ros2 { provider = "ros2_humble" ... }`）经 `ace-abi` 插件化装载契约（dlopen / cross-thread provider stub / readonly `view.bytes`）接入。
-  3. 当前在 `master` 上**不创建** `docs/specs/ros2-sdk/*.md` 规范文件（规范沉淀由 `T-B07` 合入决策按主仓规程统一承接）。
+  3. 规范统一落在 [ros2-sdk](../../specs/ros2-sdk/project.md)。
 
 ### 3.2 已落地 ACE 上游来源（来自 `D:/autostack/auto-lang` `master`）
 
@@ -91,13 +92,13 @@
 | `PLAN-968` | `2fe30f52f1` | AV 端正式执行/观测切片 |
 | `PLAN-969` | `6fd48b4f1c` | A2R 后端调度与编译产出正式切片 |
 | `PLAN-978` | `b8f80afcf` | 双端语义一致性与 ABI 接缝切片 |
-| `PLAN-1007 Phase C` | 见 `plan-1007-dev` (`14c0a6d510`) | `T-C00..T-C05`：外部事件取消/代次安全（C01）、只读视图切片借用（C02）、Linux ELF `dlopen` 准入与 cross-thread 回调（C03）、`ros2_humble` ABI 与服务往返 + 零额外拷贝计量（C04/C05）。*注：尚未合入 `master`。* |
+| `PLAN-1007 Phase C` | 见 `plan-1007-dev` (`14c0a6d510`) | `T-C00..T-C05`：外部事件取消/代次安全（C01）、只读视图切片借用（C02）、Linux ELF `dlopen` 准入与 cross-thread 回调（C03）、`ros2_humble` ABI 与服务往返 + 零额外拷贝计量（C04/C05）。该分支锚点用于回溯，交付见 1007 归档。 |
 
 ---
 
 ## §4 公共 API 形态、数据路径合同（`DP-01..08`）、QoS 与拒绝矩阵
 
-以下接口形态已由 `p1007_phase_b_linux_contract` 在 Linux Humble 上对 **AV 解释器与 A2R 编译产物双端同时实测通过**：
+以下为 1007 的 ABI 验证接缝。应用使用 [1009 的公开端点](../../specs/ros2-sdk/runtime-and-task-semantics.md)与 [1010 的工程入口](../../specs/ros2-sdk/ace-tooling-and-packaging.md)。
 
 ### 4.1 最小 `foreign mod` 公共契约形态（`T-B01` / `T-B02`）
 
@@ -128,22 +129,22 @@
 
 ## §5 官方示例有限输入目标表与样本预算（`OF-01..05` / `TS-01..05`）
 
-本表为下游 `1008` / `1009` / `1018`（待 `T-B07` 合入后）提供明确的正例、对端互操作与负例验收边界（源自 `57-auto-ros2-sdk.md`）：
+2026-12-13 按 [Design 57 §11](../57-auto-ros2-sdk.md#11-官方示例首组合同) 和 1018/1019 对齐编号。原表将 turtlesim 放在 OF-04、参数放在 OF-05。下表采用消费者计划的编号，§1–2 的包版本与 IDL 摘要不变。
 
 | 示例 / 任务族 | 冻结依赖包与 IDL | 验证目标与双端要求 |
 |---|---|---|
 | `OF-01` Talker / Listener | `std_msgs/msg/String` (`2430b9...`) + `demo_nodes_cpp/py` | Auto 发布 <-> 官方 C++/Py 订阅，以及反向订阅；优雅 Ctrl-C / cancel 收尾，无僵尸进程 |
 | `OF-02` AddTwoInts Service | `example_interfaces/srv/AddTwoInts` (`a20105...`) | Auto Client <-> 官方 C++ Server，及 Auto Server <-> 官方 Client；超时与缺失服务负例 |
 | `OF-03` Fibonacci Action | `example_interfaces/action/Fibonacci` (`a6f78e...`) vs `action_tutorials_interfaces/action/Fibonacci` (`316f02...`) | 严格区分两个同名 Action IDL；覆盖目标受理、连续 feedback 流、结果、cancel 与拒绝 |
-| `OF-04` Turtlesim & Control | `Twist`, `Pose`, `Spawn`, `Kill`, `SetPen`, `RotateAbsolute`, `std_srvs/srv/Empty` | 验证话题+多服务+动作组合闭环，确认 `/clear` `/reset` 绑定 `std_srvs/srv/Empty` |
-| `OF-05` Parameters / Timer / Clock | `rcl` 参数与定时器回调；`use_sim_time` 启动参数 | 多周期 timer 调度、参数读写及退出资源释放 |
-| `TS-01..05` 示例质量门 | 针对上述 5 组 | 负例拒绝、静态类型与 IDL 绑定、进程退出零残留（`NO_STRAY_ROS_PROCS`）、AV/A2R 双端输出同源一致 |
+| `OF-04` 参数与实例 | 原生参数服务、CLI、graph、namespace 与 remap | 两实例隔离，核 get/set、错类型拒绝、关闭。保留 timer 与 ROS time 回归，use_sim_time 仅启动时设置 |
+| `OF-05` 工程与教程 | 1010 公开 SDK、colcon、ros2 run/launch | 新工程重建，两端实际运行，缺包、错类型支持和子进程异常明确失败 |
+| `TS-01..05` turtlesim | Twist、Pose、Spawn、Kill、SetPen、Empty、RotateAbsolute | 运动、服务、动作与取消、实例恢复、教程。/clear 与 /reset 共用 Empty，Qt 走查单列 |
 
----
+两组都要核静态类型、正反例、AV/A2R 同源输出及退出零残留（`NO_STRAY_ROS_PROCS`）。1018 还要核官方 `examples_rclpy_minimal_action_server`、`examples_rclpy_minimal_action_client` 和 `client_cancel` 入口的实际版本或源码提交。§1 的包清单没有列出这两个 examples 包，不能由 action_tutorials 的安装记录推导其可用性。
 
-## §6 仍处于 `pending` 的完整 R0 / 真实业务分母（严禁覆盖或删减）
+## §6 T-B05 时点的待办（历史）
 
-下列项**不属于** `T-B05` 有限切片，必须在 `T-B03` / `T-B04` 待用户真实输入解锁后继续履行：
+以下为有限输入审查时的记录。1007 后续已按通用样本和两级平台完成复审归档。生产工作负载和实板验收继续按 1011/1012 执行。
 
 1. **真实业务与传感器输入（`T-A02` / `T-B03` 阻塞分母）**:
    - 真实机器人/传感器的具体型号、话题树、频率与载荷规格（当前仅用 `64 KiB` / `1 MiB` `Image` 与 `PointCloud2` 作为 R0 代表样本）；

@@ -1,15 +1,22 @@
 # ros2-sdk — Auto ROS 2 SDK 平台、输入与 Provider 契约
 
-> 现状卡（`(plan-1007)` 交付合入 `cbdd0622fc`）：定义 Auto ROS 2 SDK 的目标平台矩阵、Linux ACE 外部事件/只读视图/`dlopen` 接缝、数据路径低复制预算与官方示例有限输入；SDK 产品仓（`D:/autostack/auto-ros2`）已由 1008 建仓，当前根与 ACE 工作区 `Cargo.toml` 保持零 ROS 2 依赖。
+**已交付基线**　1007 提供 ACE 接缝。1008–1010 在独立仓 `auto-ros2`（`742ac11`）交付接口、运行时和工程入口。受验平台为 x86_64 Linux glibc、Humble 和 Fast DDS。实际使用先读该仓 README.md 的环境与构建步骤，再按 runtime.md 选择支持的端点。生成类型和可用端点的范围见 [Design 57 §2](../../design/57-auto-ros2-sdk.md#2-现状来源与未决事实)。
 
 ## 架构关系
 
 ```mermaid
 flowchart LR
-  AutoSrc["Auto Source & TestCase"] -->|"foreign mod (.wait / complete_event)"| Bindgen["auto-bindgen & foreign-contract"]
-  Bindgen -->|"AV / A2R + ViewSchedOps"| AbiHost["ace-abi Linux dlopen & AceEventHostCtx"]
-  AbiHost -->|"ros2_humble.rs cdylib"| Rclrs["rclrs 0.8.0 / rcl 5.3.13 / rmw_fastrtps_cpp"]
-  Rclrs -->|"FastDDS loopback / peers"| Nodes["Official C++ / Py Nodes"]
+  IDL["ROSIDL overlay"] --> Schema["auto_ros2.schema"]
+  Schema --> Types["interfaces.at"]
+  Schema --> Bind["bindings.rs"]
+  Types --> App["普通 Auto 程序"]
+  App --> AV["ros-host / ACE AV"]
+  App --> A2R["ace-a2x-rust / ELF"]
+  Bind --> Provider["F0 provider / rclrs 0.8.0"]
+  AV --> Provider
+  A2R --> Provider
+  Provider --> ROS["rcl / rmw_fastrtps_cpp"]
+  ROS <--> Nodes["ROS 2 节点与工具"]
 ```
 
 ## 规范清单
@@ -25,4 +32,4 @@ flowchart LR
 ## 关联设计与历史计划
 
 - 架构设计与 Feasibility：[Design 76](../../design/76-ace-external-events-views-and-linux-provider.md)、[provider-feasibility.md](../../design/ros2/provider-feasibility.md)、[Design 57](../../design/57-auto-ros2-sdk.md)
-- 归档交付计划：[1007-ros2-sdk-platform-and-provider-contract.md](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)
+- 归档与验证记录：[1007](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) · [1008](../../plans/archive/1008-ros2-sdk-interface-generation.md) · [1009](../../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) · [1010](../../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) · [后续路线](../../design/strategy/ros2-sdk-delivery-roadmap.md)

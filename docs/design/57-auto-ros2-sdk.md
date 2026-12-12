@@ -1,8 +1,8 @@
 # Design 57：面向实际工作的 Auto ROS2 SDK
 
-2026-11-12 · proposed r3。用户确认目标为“能用于实际工作的 Auto ROS2 SDK”，要求专项设计、分阶段路线、ACE M2/AGE M2/Linux 依赖及 v0.6/后续边界；**本次仅规划**，不授权实施、探针、生成接口/SDK、构建、GUI/设备运行、提交、打标或发布。下文 required 表示拟交付义务，不表示已实现。执行拆包见[专项路线](strategy/ros2-sdk-delivery-roadmap.md)，旧[ROS2 战略](strategy/ros2-ecosystem-strategy.md)保留历史。
+**2026-12-13 · 初步 SDK 已交付，v0.6 专项尚未签收。** 在 Ubuntu 22.04 x86_64 的 ROS 2 Humble 环境中，同一份普通 Auto 源码可以作为节点运行，经 AV 开发和 A2R 编译，再用 colcon 安装。当前可调用的类型见 §2。官方示例、真实业务和发行环境按[专项路线](strategy/ros2-sdk-delivery-roadmap.md)分别验收。
 
-> 2026-12-12交付校正：PLAN-1007在12月9日以r24、24/24归档。ACE事件/视图、Linux glibc provider、Humble AV/A2R基线及官方样本已落主。现行平台和输入以[已交SDK规范](../specs/ros2-sdk/project.md)为准，实施接续见[专项路线](strategy/ros2-sdk-delivery-roadmap.md)。本次只更新设计与计划。
+[已交付接口与限制](../specs/ros2-sdk/project.md)记录实现事实。本文保留 v0.6 的完整验收要求。早期 bridge 和 C 绑定方案见[生态策略](strategy/ros2-ecosystem-strategy.md)。
 
 ## 1. 目标与版本身份
 
@@ -14,20 +14,30 @@ v0.6 本专项完成谓词：§3 的 R06-01..12 全部通过，绑定同一 SDK/
 
 ## 2. 现状、来源与未决事实
 
-本节区分[1007归档收据](../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)的已交事实和2026-11-12的历史外部取材。
+核查对象为兄弟仓 `auto-ros2` 的 `742ac11` 及其语言仓[同版规范](../specs/ros2-sdk/ace-tooling-and-packaging.md)。核查分别关注接口生成、普通 Auto 调用和目标工作负载的验收结果。
+
+| 层次 | 当前能力与依据 | 使用限制 |
+|---|---|---|
+| 接口生成 | [1008](../plans/archive/1008-ros2-sdk-interface-generation.md) 的 `auto_ros2.schema` 从 overlay 生成 `schema.json`、`interfaces.at`、`bindings.rs`。验证集含 13 项冻结 IDL、Imu 与项目自定义 Sample、Scale、Measure | 接口声明只确定字段和类型身份。CDR、原生布局和 Auto 值各有验证入口。16 位整数在 Auto 聚合中以 RosI16/RosU16 表示 |
+| 节点和端点 | [1009](../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) 的 Rust Session 可按原生类型创建端点。普通 Auto 通过 `provider/runtime.rs` 调用已适配的 Image、PointCloud2、Sample、Scale、AddTwoInts、Measure | Auto 端点按类型显式分派。能生成 String、Fibonacci 或 Pose 的声明，仍需为这些类型接通收发。当前 provider 编译时引用 `lab_interfaces` |
+| 运行与安装 | [1010](../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) 的 `tools/build-runtime` 预构建宿主与 provider。ament 工程调用 `AutoRos2.cmake`，按同一源码安装 `*_av` 和 `*_a2r`。两端均已从搬迁后的包运行 | 仍需匹配的 ROS 和接口 overlay、Python/ament、系统库。安装样例 `auto_lab` 使用项目夹具。真实业务、独立官方教程和目标设备分开验收 |
+
+**调用边界。** Auto 的 `ros_integer` 声明整数参数，`ros_get` 取得值句柄，参数修改已通过原生服务验证。`use_sim_time` 仅在启动时配置。Auto 的 Topic 标志选择可靠性和持久性，深度为 3。Rust 端另有可配置深度。读取服务结果应先核事件返回的句柄，再读取 i64 值，避免把合法负值当作错误码。
+
+### 来源与历史调研
 
 - [全局总览](../specs/overview.md)为取材入口，部分路径/旧引擎状态是历史快照，不作 ACE M2 完成证书。
 - [平台与provider规范](../specs/ros2-sdk/platform-and-provider.md)记录1007已交Linux glibc装载、事件端口和只读缓冲视图，以及Humble上的AV/A2R适用范围。
 - [M2 分母](../specs/ace-migration/m2-denominator.md)、[Design56](56-ace-m2-ffi-and-native-stdlib.md)、[M2 路线](strategy/ace-m2-delivery-roadmap.md)分别定义已冻结义务、目标 FFI/库与依赖；本专项消费通用成果，不替 967/968/978 等实现其原职责。
-- 主线 `crates/abi/rustside/ros2_humble.rs` 与 `crates/abi/tests/p1007_phase_b_linux_contract.rs` 已有AddTwoInts客户端及64 KiB/1 MiB Image收发。通用ROSIDL、完整公开类型/运行时和仓外安装仍归1008–1010。
+- [1007 归档](../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md)中的 `crates/abi/rustside/ros2_humble.rs` 和 `p1007_phase_b_linux_contract.rs` 为 ACE 底座回归。应用从独立 SDK 的 README.md、runtime.md 与 fixtures/auto_lab 入手。
 - AGE 来源为[两阶段路线](../../../auto-ui/docs/design/autographics/age-three-milestones-and-ace-m2.md)，UI 与图形职责仍归 auto-ui；不得把 M1 旧 VM 内容包充 ACE ROS2 应用。
 - Linux 权威为 [Autonix ROADMAP](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md)。通过已连接 GitHub 只读取得 `ROADMAP.md` blob `808985be33acfdb017356026a58309c9bbbac0ab`：NixOS＋COSMIC、M1–M4、首基线 x86_64/VMware/UEFI/NAT；不是 Ubuntu 衍生发行版。没有据此核验其 ISO/设备或后续阶段完成。
 
-外部依据（2026-11-12 读取；实现前锁定 commit/package/image digest）：
+下表为 2026-11-12 的选型调研。已采用的 ROS 版本、平台和运行配置见 §6。
 
 | 来源 | 有限结论 / 设计影响 |
 |---|---|
-| [ROS2 发行表](https://raw.githubusercontent.com/ros2/ros2_documentation/rolling/source/Releases.rst) | Jazzy 到 2029-05、Lyrical 到 2031-05；首版锁一个 ROS 版本，不承诺跨发行互通 |
+| [ROS2 发行表](https://raw.githubusercontent.com/ros2/ros2_documentation/rolling/source/Releases.rst) | Jazzy 到 2029-05、Lyrical 到 2031-05；首版已锁定 Humble，不承诺跨发行互通 |
 | [Jazzy 安装](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/Installation/Ubuntu-Install-Debs.rst)、[Lyrical 平台](https://raw.githubusercontent.com/ros2/ros2_documentation/rolling/source/Releases/lyrical/supported-platforms.rst) | 候选参考环境是 Ubuntu24.04/Jazzy 或 Ubuntu26.04/Lyrical；不能由此推导 NixOS 原生安装可用 |
 | [rclrs README](https://raw.githubusercontent.com/ros2-rust/ros2_rust/main/README.md) | 已列 Topic/Service/Action/参数/时间；项目仍声明无稳定保证。只据此列为首选探针对象，不宣称 Auto 可直接使用 |
 | [客户端层](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/Concepts/Basic/About-Client-Libraries.rst)、[executor](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/Concepts/Intermediate/About-Executors.rst) | rcl 绑定外仍需类型生成、执行模型、参数与资源合同 |
@@ -60,7 +70,7 @@ QoS deadline/lifespan/liveliness、keep_all 等超出首版保证的策略必须
 
 ### 4.1 公共源码与两个入口
 
-主路径为普通 Auto 业务模块 → Auto ROS2 SDK → 受检 Foreign/宿主合同 → ROS2 client/provider → rcl/RMW → 原生 ROS2 节点。开发 AV、发布 A2R 共享类型、错误、资源和权限合同。1007已交低层provider ABI，公开SDK包与函数签名由1008/1009确认，沿普通Auto源码入口实现。
+主路径为普通 Auto 业务模块 → Auto ROS2 SDK → 受检 Foreign/宿主合同 → ROS2 client/provider → rcl/RMW → 原生 ROS2 节点。开发 AV、发布 A2R 共享类型、错误、资源和权限合同。AV 由 ros-host 在 ACE 调度器上求值。A2R 在构建时经 ace-a2x-rust 生成并编译原生程序，运行时两端共用同一个 provider。
 
 系统路径：AutoOS client → 已批准系统通信合同 → ROS2 adapter → 同一 SDK/provider。只为需要暴露的能力建立映射；普通 Auto ROS2 节点不强制绕 broker。原“先通信框架再机器人算法”继续约束系统集成与新算法工作，不再把完整 AutoOS F0–F2 当作所有 SDK 包的总开工前置。系统 adapter 本版为可选扩展；R06-10 可由应用进程直接消费 SDK 完成。
 
@@ -100,9 +110,9 @@ QoS deadline/lifespan/liveliness、keep_all 等超出首版保证的策略必须
 
 ## 6. 平台、Linux 与设备合同
 
-主要验证基线为Ubuntu 22.04 x86-64／Humble／`rmw_fastrtps_cpp`。1007留存该WSL环境的AV/A2R与原生ROS对端证据。后续正式Linux验证遵守专用Linux环境规则，其他ROS及RMW组合按实测登记。
+已验组合为 WSL Ubuntu 22.04 x86_64、Humble、`rmw_fastrtps_cpp`、`rclrs 0.8.0` 与 `ros-env 0.3.0`。1007–1010 的专项收据覆盖本机回环。其他 ROS 发行版、中间件、跨机网络和设备按实测登记。Windows 固定组继续排除 Linux/WSL。
 
-Aunix（原Autonix）须另交安装profile。1007在Aunix VM验证无ROS依赖provider的glibc `.so` 装载，1012负责补Humble运行依赖并实跑，核安装、网络/设备、更新和回退。若选隔离ROS userspace，宿主与容器依赖以受验闭包和进程边界接通。
+Aunix（原 Autonix）须另交安装profile。1007在Aunix VM验证无ROS依赖provider的glibc `.so` 装载，1012负责补Humble运行依赖并实跑，核安装、网络/设备、更新和回退。若选隔离ROS userspace，宿主与容器依赖以受验闭包和进程边界接通。
 
 远端 Ubuntu 机器人可作为真实工作拓扑的一部分，但“Autonix仅SSH启动远端程序”不满足 R06-11。Autonix 必须具备受验的本地开发/运行/操作入口、版本身份和恢复路径；设备侧/工作站侧角色由 1007 冻结。
 
@@ -121,40 +131,49 @@ x86-64为已实测验证架构。RK3588与RDK S100P的aarch64规格已冻结，�
 | Autonix发行owner | 1007锁profile合同；1012依赖候选镜像/安装更新回退接口的具名正式来源 | 不指定“必须M4才能测SDK”；ROS专项不凭自身收据签整条发行路线完成 |
 | AutoOS F0–F2 | 可选系统adapter用能力/错误/取消/receipt合同 | 直接节点不等完整系统通信；新机器人算法仍另行设计 |
 
-1007已正式交接。1008和1009可按同一类型/owner合同并行准备，1009最终联调采用1008正式生成产物，1010消费两者，随后按专项路线进入1018/1019、1011和1012。发行验收绑定相应正式ACE与发行候选。
+1007–1010 的已审提交已依次落主。1018 取 1010 作为起点，1019 取 1018 的正式交付。1011 还需要业务对端与 Linux UI 能力，1012 汇总实际部署和发行候选。
 
 ## 8. 验证与发布
 
 三层证据分别报告：纯类型/生命周期反例、原生ROS端到端互操作、真实业务/设备/Autonix交付。正控与负控详见各Plan；真实对端至少使用原生C++和Python用例，不能两端共用Auto codec作为唯一oracle。
 
-1007在看结果前冻结工作集：消息大小/频率/数量、并发节点/goal、运行时长、p50/p95/p99、吞吐/丢失、CPU/RSS峰值与稳态、close/重连上限及环境；阈值依据工作要求和原生基线，不凭本次估计填数。后续修改预算按语义修约、保留原红，不把跑得慢改成条件排除。
+1007 已冻结通用功能样本与结构预算。1010 按 §12 测量同语料的原生与双端开销。1011 需在真实工作流试验前确定消息大小、频率、并发、运行时长、允许丢失与响应时限。1012 按候选环境验收尾延迟、吞吐、CPU/RSS、重连和关闭。修改预算须保留原结果与理由。
 
-后续实施按实际职责选择受影响的固定组及必要消费者，候选含 `ace-foreign-contract`、`ace-abi`、`ace-host`、`ace-runtime`、`ace-a2x`、`ace-rust-lowering`、`ace-stdlib`。1007已有专用Linux回归入口，公共SDK新增包、runner和验证命令由所属计划交付。UI/AGE与发行按所属仓入口验证。
+SDK 仓的 `tools/check_interfaces.py` 核生成，`tests/interop.py` 核原生对端，`tools/check-installed` 核安装，`tools/measure-installed` 核同负载对照。前置环境和构建步骤见 SDK README.md。若涉及语言通用实现，按实际修改补对应固定组与下游。UI、AGE 和发行由所属仓验证。
 
 未执行、环境红、重放绿、条件排除分别记账；测试列出/实际执行/排除数及准备/发现/运行/清理耗时分别保留。正式gate验证子项真实终态和零选择，不能只看父exit0。
 
-每包独立review后交来源与受验矩阵；1012复核R06全分母与候选同源，再做安装/升级/恢复和联合签章。Specs仅在实际交付后按reviewed delta沉淀，当前不写已支持。原始计划材料只允许 `D:/autostack/plan-artifacts/plan-<NNN>/`，开工登记owner/用途/在途；收尾折叠摘要到Plan并按政策核路径、清理，不入attachments。
+每包独立review后交来源与受验矩阵；1012复核R06全分母与候选同源，再做安装/升级/恢复和联合签章。后续规范只收录独立复审通过的行为。原始计划材料只允许 `D:/autostack/plan-artifacts/plan-<NNN>/`，开工登记owner/用途/在途；收尾折叠摘要到Plan并按政策核路径、清理，不入attachments。
 
 ## 9. 后续扩展
 
 | 扩展 | 启动依据 | v0.6关系 |
 |---|---|---|
-| tf2、Lifecycle管理、Nav2/MoveIt业务封装 | 实际工作需要的API/平台/错误语义 | 若首业务需要，1007冻结为1011必做切片（复用原生库）；其余API后续，不把监听/tf算完整tf2 |
+| tf2、Lifecycle管理、Nav2/MoveIt业务封装 | 实际工作需要的API/平台/错误语义 | 若首业务需要，1011 T-01 按实际任务确定必做范围（复用原生库）；其余API后续，不把监听/tf算完整tf2 |
 | AGE姿态/轨迹/点云/图像展示 | SDK与AGE所需图形切片正式交付 | 选定展示可选；不替RViz互通或普通UI必做项 |
 | 多ROS版本/多RMW/跨发行桥接 | 逐组合真实设备与工具证据 | 后续扩面，不默认跨版本wire兼容 |
-| ARM64与边缘GPU | 工作设备/供应商SDK支持矩阵 | 首任务必要则前移必做，否则后续 |
+| 其他 ARM64 设备与边缘 GPU | 工作设备和供应商 SDK 支持矩阵 | RK3588、RDK S100P 已列入 1012 实板验收。其他设备按业务需要另定 |
 | 零拷贝/loaned/shared memory | §12数据路径、实际消息/RMW/部署与ownership支持 | SDK低复制缓冲区适配与计量属v0.6必做；RMW loan/shared-memory在支持矩阵成立时验证，跨部署/GPU/全消息零拷贝为后续扩面；不以标量loan成功推导Image/PointCloud2全链零拷贝 |
 | AutoOS能力/Agent adapter | F0–F2、授权与goal/receipt映射 | 可独立追加；不开放未经授权的全图控制 |
-| DDS安全/SROS2、多机/多机器人运维 | 实际部署信任/网络与身份要求 | 默认后续；若首任务环境强制要求，1007必须前移并具名修约，不能先不安全部署 |
+| DDS安全/SROS2、多机/多机器人运维 | 实际部署信任/网络与身份要求 | 默认后续；若首任务环境强制要求，相应实施计划须前移并具名修约，不能先不安全部署 |
 | 原生控制/新算法/micro-ROS | 独立实时/设备/算法合同 | 另议，非SDK首版旁带义务 |
 
 ## 10. 本轮交接
 
-1007实现、规范和复审证据已落主，其独立树已清理。1008–1010 已交付，后续状态见专项路线。[现行 SDK 规范](../specs/ros2-sdk/project.md)记录已验的类型、运行时与工程入口。
+| 验收范围 | 已有证据 | 下一次验收要回答的问题 |
+|---|---|---|
+| `R06-01..02` | 锁定的工具链、接口包与生成物，目标和依赖准入 | 1018 能否用官方包在新工程重建并明确拒绝错型和过期输入？ |
+| `R06-03..07` | §2 的节点与显式端点，含异步、取消和关闭 | 官方 String、Fibonacci 及 turtlesim 类型能否复用公共 API，保留请求关联、序列和取消语义？ |
+| `R06-08..09` | 同源 AV/A2R、colcon、run/launch、参数、录放与 RViz2 订阅 | 新用户能否按 1018/1019 的教程从干净工程复现？RViz2 订阅证据只覆盖连接与消息，未检查显示像素 |
+| `R06-10..12` | 有通用载荷计量和 Aunix 无 ROS 依赖的加载试验 | 1011 验真实任务与 AutoUI。1012 验 Humble 本地装配、实板、长稳和恢复，再核全矩阵 |
 
-## 11. 官方示例首组合同（2026-11-12增补，仅规划）
+**下一步设计建议，待确认。** 让工程选择要使用的接口，由 SDK 根据生成清单装配对应的类型化端点。先以 String 双向传递证明最小路径，再以 Fibonacci 验证可变长反馈与结果。把 lab_interfaces 留给项目示例，验证只依赖标准接口的消费者也能构建。复用现有 Session、事件端口、错误模型和安装锁。公共 SDK 缺口由 SDK 仓解决，示例只写业务源码，不新增示例专用 ABI。该建议不改变已归档的验收范围。
 
-用户于2026-11-12确定“官方基础示例→turtlesim综合示例→传感器工作流”的顺序，并建立[1018官方基础示例](../plans/1018-ros2-sdk-official-examples-conformance.md)和[1019 turtlesim](../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md)。1007已完成正式输入交接。两项示例计划在1010交付后沿各自实施、显示环境及GUI授权执行。
+<a id="11-官方示例首组合同2026-11-12增补仅规划"></a>
+
+## 11. 官方示例首组合同
+
+用户于2026-11-12确定“官方基础示例→turtlesim综合示例→传感器工作流”的顺序，并建立[1018官方基础示例](../plans/1018-ros2-sdk-official-examples-conformance.md)和[1019 turtlesim](../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md)。1007 的接口输入与 1010 的工程入口已交付。1018、1019 仍为草案。示例编号以本节与两份计划为准。
 
 三层结果必须分开：1007-A的原生ROS对照是可行性证据；1018/1019是实际Auto公共SDK同源AV/A2R消费者；1011/1012是传感器真实工作/负载/部署。官方节点是独立oracle，复用原版ROS节点和工具，Auto实现其客户端/业务逻辑，不在SDK内增加turtlesim特判、私有native或另一套类型映射。两份新Plan是R06-02..09的具体消费者验证，不替代R06-10..12。
 
@@ -173,14 +192,16 @@ x86-64为已实测验证架构。RK3588与RDK S100P的aarch64规格已冻结，�
 
 Humble已由1007正式冻结。实施时沿[官方输入规范](../specs/ros2-sdk/official-example-input.md)核包版本、源码身份、接口hash、官方默认名字和命令参数，保持样本接口和验收。
 
-外部依据（本轮只读）：[demo_nodes_cpp构建目标](https://raw.githubusercontent.com/ros2/demos/humble/demo_nodes_cpp/CMakeLists.txt)列出talker/listener/AddTwoInts入口；[官方Fibonacci server](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_server/examples_rclpy_minimal_action_server/server.py)使用example_interfaces并接受goal、处理取消；[官方client入口](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_client/setup.py)提供client/client_cancel。[Pose](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/msg/Pose.msg)、[Spawn](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/srv/Spawn.srv)、[RotateAbsolute](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/action/RotateAbsolute.action)为turtlesim接口输入；[原版frame实现](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/src/turtle_frame.cpp)包含Qt事件循环及重复名字处理。未检查本机是否安装turtlesim/GUI，不把上游源码可读当运行证据。
+官方节点选型依据（历史调研）：[demo_nodes_cpp构建目标](https://raw.githubusercontent.com/ros2/demos/humble/demo_nodes_cpp/CMakeLists.txt)列出talker/listener/AddTwoInts入口；[官方Fibonacci server](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_server/examples_rclpy_minimal_action_server/server.py)使用example_interfaces并接受goal、处理取消；[官方client入口](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_client/setup.py)提供client/client_cancel。[Pose](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/msg/Pose.msg)、[Spawn](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/srv/Spawn.srv)、[RotateAbsolute](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/action/RotateAbsolute.action)为turtlesim接口输入；[原版frame实现](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/src/turtle_frame.cpp)包含Qt事件循环及重复名字处理。1007 已核 turtlesim 包和接口库存。Qt 节点运行与画面验证留给 1019。
 
 正式消费顺序为1007已交官方输入→1008及1009→1010→1018→1019→1011→1012。1008–1010 已按序交付。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
 
 
-## 12. ROS2传感器数据的专门适配与低复制合同（2026-11-12，仅规划）
+<a id="12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划"></a>
 
-用户于2026-11-25确定小消息采用生成的Auto原生 `type`，大载荷采用类型化视图。低复制是v0.6基础设施义务，落实到1007–1012。R06-02/04/08/10/12验收须引用DP-01..08，小消息和官方样例的验证仅覆盖相应语料。本次更新设计与计划，沿用现有实施授权与进入门。
+## 12. ROS2传感器数据的专门适配与低复制合同
+
+用户于2026-11-25确定小消息采用生成的Auto原生 `type`，大载荷采用类型化视图。低复制是v0.6基础设施义务，落实到1007–1012。R06-02/04/08/10/12验收须引用DP-01..08，小消息和官方样例的验证仅覆盖相应语料。1010 已完成通用样本验证，真实工作流和发行验收仍待执行。
 
 ### 12.1 路径和计量边界
 
@@ -213,7 +234,7 @@ SDK额外开销的计量窗口从原生收到消息后开始，到Auto消费者�
 | 类型化元数据＋只读视图 | `Image`、`PointCloud2`、大数值载荷 | 应用按字段、行、列或块访问。视图关联受检owner、代次、范围和布局，底层可使用原生buffer。布局和字节序匹配时直接访问。合法非对齐、跨字节序或跨步布局走受检读取，需要稠密数组时显式物化 |
 | 已序列化消息 | 纯转发、录制及回放 | 携带类型身份与编码标记，目标接受同一表示时保留字节。需要读取字段时选用相应解码入口。CDR等线格式字节按序列化数据处理 |
 
-同一ROS接口由生成合同确定字段的表示，AV/A2R共享这一选择。消息实际长度只参与资源校验和缓冲区用量，类型不会逐帧切换。接口内容、依赖、表示规则、目标和type support身份进入生成与准入。大载荷只读访问可用行、列或块的类型化视图，避免逐元素FFI和动态装箱。AV的受检FFI接面只交受控值、handle和布局事实，Rust私有布局和原始地址留在provider。公共API拼写和ACE能力探针由1007/1008/1009在正式来源确认后冻结。
+同一ROS接口由生成合同确定字段的表示，AV/A2R共享这一选择。消息实际长度只参与资源校验和缓冲区用量，类型不会逐帧切换。接口内容、依赖、表示规则、目标和type support身份进入生成与准入。大载荷只读访问可用行、列或块的类型化视图，避免逐元素FFI和动态装箱。AV的受检FFI接面只交受控值、handle和布局事实，Rust私有布局和原始地址留在provider。当前 Auto 可直接调用的批量入口是 ros_row_sum。Rust 的行、块与列视图见[接口规范](../specs/ros2-sdk/interfaces-and-type-support.md)。
 
 ### 12.4 借用、保留与复制回退
 
@@ -224,7 +245,7 @@ SDK额外开销的计量窗口从原生收到消息后开始，到Auto消费者�
 | 原缓冲无法保留，或选择独立/可写副本 | 在借用仍有效时按显式允许复制策略物化一次owned载荷，并交同一owner继续流转。要求仅借用或预算不足时，返回具名拒绝 | 调用方能区分原生保留、复制回退和显式物化。记录复制原因和字节数，之后的队列、唤醒及FFI复用同一份载荷 |
 | 关闭、取消、丢帧与发布 | 停止接纳新借用，保护已准入的读取到作用域结束。队列受帧数、驻留字节和所持loan限制。共享帧只读。发布优先填充唯一可写的最终ROS缓冲区，转移后该写视图失效 | 最后一个持有者释放后，按原provider合同恰好销毁或归还一次。关闭/重绑后的旧代次访问及迟到工作受控拒绝或丢弃。发布失败按provider约定结清owner，并可核对终态 |
 
-若选rclrs，优先验证RMW-native表示直接进入视图的路径，记录SDK为兼容其他表示所需的实际转换。普通无变换路径对可安全借用或保留的载荷以零额外深复制为目标，强制回退的同一载荷只物化一次。RMW loan能力不足时仍验owned路径。能借用SDK收到的buffer只证明SDK本段的复制情况，DDS和共享内存的端到端结论取决于实际profile。
+当前 rclrs 实现让原生消息直接进入视图，记录SDK为兼容其他表示所需的实际转换。普通无变换路径对可安全借用或保留的载荷以零额外深复制为目标，强制回退的同一载荷只物化一次。RMW loan能力不足时仍验owned路径。能借用SDK收到的buffer只证明SDK本段的复制情况，DDS和共享内存的端到端结论取决于实际profile。
 
 ### 12.5 AV/A2R 验收与实施顺序
 
@@ -236,4 +257,4 @@ SDK额外开销的计量窗口从原生收到消息后开始，到Auto消费者�
 
 v0.6必须交安全低复制表示、批量FFI访问、无无谓重编码、计量/负控和实际支持矩阵；RMW零拷贝在成立的profile逐项证实，跨进程/跨容器/跨机/GPU或所有消息零拷贝仍不普遍承诺。旧§9“零拷贝后续”只约束这些扩面，不再把SDK缓冲区设计与消除重复转换推迟。
 
-历史技术依据见[ROS2 loan设计](https://design.ros2.org/articles/zero_copy.html)、[loaned messages指南](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/How-To-Guides/Configure-ZeroCopy-loaned-messages.rst)和[FastDDS RMW配置](https://raw.githubusercontent.com/ros2/rmw_fastrtps/jazzy/README.md)。1007实测Humble profile的RMW loan不支持，外部C/RMW分配保持 `unknown`。64 KiB与1 MiB Image已有SDK/provider观测，后续矩阵沿各Plan验证。
+历史技术依据见[ROS2 loan设计](https://design.ros2.org/articles/zero_copy.html)、[loaned messages指南](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/How-To-Guides/Configure-ZeroCopy-loaned-messages.rst)和[FastDDS RMW配置](https://raw.githubusercontent.com/ros2/rmw_fastrtps/jazzy/README.md)。1007实测Humble profile的RMW loan不支持，外部C/RMW分配保持 `unknown`。详见[1010 原生与双端计量](../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md#9-复审记录)。

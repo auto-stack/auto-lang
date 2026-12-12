@@ -1,5 +1,7 @@
 # ACE 外部事件、载荷视图与 Linux provider：ROS2 SDK 能力阶段设计
 
+> **交付状态**　[1007](../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) 已归档。下文保留 C 批实施前的缺口和当时的探针记录。已落地的 Linux 装载、事件与视图见[平台规范](../specs/ros2-sdk/platform-and-provider.md)，普通 Auto 的 AV/A2R 使用方式见[工程入口](../specs/ros2-sdk/ace-tooling-and-packaging.md)。
+
 confirmed r2 · 2026-12-08 · PLAN-1007 phase C（T-C00）。设计方向已经用户确认（r8裁定，见计划§9），实施按C01a→C01→C03→C02→C04→C05分步进行，每步独立复审；它扩展ACE核心，属于AGENTS的L2（先设计、再分步执行）。上游设计：[Design57](57-auto-ros2-sdk.md)（ROS2 SDK，§12数据路径）、[Design56](56-ace-m2-ffi-and-native-stdlib.md)（FFI与标准库）、[Design68](68-ac-native-scheduler-and-unwind.md)（原生调度与展开）。
 
 ## 1. 为什么需要
