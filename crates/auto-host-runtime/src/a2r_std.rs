@@ -602,7 +602,11 @@ pub use serde_json::json;
 // `auto_lang_core::a2r_std::time::now_sec()/now_ms()`；独立 a2r-std crate
 // 已实现（epoch i64，与 VM 轨 native.rs/sys_env.rs 同源）。内嵌 facade
 // 缺该模块导致生成后端 E0433（001 记录的 time 路径缺口）。
-pub use ::a2r_std::time;
+pub mod time {
+    pub use ::a2r_std::time::*;
+
+    pub use crate::host_runtime::time_shims::local_clock_json;
+}
 
 // PLAN-714 r3 R3-T1: `.at` 裸 `list` 动态型的 a2r 形（Vec<Value>——
 // glob 导入下裸名直接解析；VM list 动态语义的 serde 对应面）。
@@ -944,6 +948,18 @@ pub mod http {
             ClientError::Transport(m) => m.clone(),
             other => format!("{other}"),
         }
+    }
+
+    /// Send a JSON POST from a synchronous source-level API handler.
+    pub fn post_json(url: &str, body: &str) -> String {
+        let mut request = HttpRequest::new("POST", url);
+        request
+            .headers
+            .push(("Content-Type".into(), "application/json".into()));
+        request.body = Some(body.as_bytes().to_vec());
+        client::execute_sync_facade(request)
+            .map(|response| String::from_utf8_lossy(&response.body).into_owned())
+            .unwrap_or_default()
     }
 
     /// Async HTTP POST with Anthropic API headers.

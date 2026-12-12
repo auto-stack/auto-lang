@@ -11464,7 +11464,7 @@ impl<'a> Engine<'a> {
             .into_iter()
             .filter(|&c| {
                 let kind = self.cx.tree.kind(c);
-                kind == field_kind || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+                kind == field_kind || self.rule_name_of_kind(kind) == "keyword-field-member"
             })
             .collect();
         fnodes.sort_by_key(|&n| self.cx.tree.abs_range(n).0);
@@ -11801,7 +11801,7 @@ impl<'a> Engine<'a> {
                 .unwrap_or(c_raw);
             let kind = self.cx.tree.kind(c);
             if kind == self.cx.k.field_member
-                || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+                || self.rule_name_of_kind(kind) == "keyword-field-member"
             {
                 if self.cx.field_child(c, "attribute").is_some() {
                     self.project_decl_attributes(c, c, true);
@@ -11905,7 +11905,7 @@ impl<'a> Engine<'a> {
                 .unwrap_or(c_raw);
             let kind = self.cx.tree.kind(c);
             if kind == self.cx.k.field_member
-                || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+                || self.rule_name_of_kind(kind) == "keyword-field-member"
             {
                 let span = self.cx.span_of(c);
                 self.cx.reject(span, || {

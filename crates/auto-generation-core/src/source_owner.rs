@@ -26,7 +26,7 @@ fn sdk_install_parent(producer_root: &Path) -> Option<PathBuf> {
     (actual == expected).then(|| parent.to_path_buf())
 }
 
-/// Verify the actual UI crate files against a managed Full installation's
+/// Verify the actual crate files against a managed UI installation's
 /// ownership and content receipt. This is consistency checking, not a signature.
 fn installed_crate_source(
     producer_root: &Path,
@@ -46,7 +46,7 @@ fn installed_crate_source(
         .map_err(|e| format!("delivery: producer 安装清单无效: {e}"))?;
     let source_rev = doc["sources"][owner].as_str().unwrap_or("");
     if doc["schema"] != "man-install/1"
-        || doc["profile"] != "full"
+        || !is_ui_sdk_profile(&doc["profile"])
         || doc["source_closure"]["sdk_layout"] != "combined-crates"
         || source_rev.len() != 40
         || !source_rev.bytes().all(|b| b.is_ascii_hexdigit())
@@ -184,7 +184,11 @@ pub fn is_managed_sdk(producer_root: &Path) -> bool {
         .is_some_and(|(adjacent, source)| adjacent == source)
 }
 
-/// Frozen consistency receipt for one managed Full SDK. Hashes are integrity
+fn is_ui_sdk_profile(profile: &serde_json::Value) -> bool {
+    matches!(profile.as_str(), Some("full" | "ace-candidate"))
+}
+
+/// Frozen consistency receipt for one managed SDK. Hashes are integrity
 /// checks against the local receipt; they are not signatures.
 pub struct InstalledSdkReceipt {
     path: PathBuf,
@@ -197,8 +201,8 @@ impl InstalledSdkReceipt {
         Self::open_for(producer_root, false)
     }
 
-    /// Services accept the minimal SDK profile; UI callers retain Full-only
-    /// admission through `open`. Both profiles use identical ownership/hashes.
+    /// Service producers can also use a Core or Web installation. UI
+    /// producers require a complete renderer SDK.
     pub fn open_service(producer_root: &Path) -> AutoResult<Option<Self>> {
         Self::open_for(producer_root, true)
     }
@@ -216,7 +220,7 @@ impl InstalledSdkReceipt {
             serde_json::from_slice(&raw).map_err(|e| format!("producer 安装清单无效: {e}"))?;
         let rev = doc["sources"]["auto-lang"].as_str().unwrap_or("");
         let profile_valid = (doc["schema"] == "man-install/1"
-            && (doc["profile"] == "full" || service && doc["profile"] == "core"))
+            && (is_ui_sdk_profile(&doc["profile"]) || service && doc["profile"] == "core"))
             || service && doc["schema"] == "web-install/1" && doc["profile"] == "web";
         if !profile_valid
             || doc["source_closure"]["sdk_layout"] != "combined-crates"
@@ -228,6 +232,11 @@ impl InstalledSdkReceipt {
             return Err("producer 安装 SDK 清单版本、来源或闭包无效".into());
         }
         Ok(Some(Self { path, raw, doc }))
+    }
+
+    /// Whether this installation carries the checked ACE SDK.
+    pub fn is_ace_candidate(&self) -> bool {
+        self.doc["profile"] == "ace-candidate"
     }
 
     /// Source identity from the exact receipt already validated for this run.
@@ -345,7 +354,9 @@ impl InstalledSdkReceipt {
 pub fn validate_installed_language_source(producer_root: &Path) -> AutoResult<()> {
     let receipt = InstalledSdkReceipt::open(producer_root)?.ok_or("producer 安装 SDK 清单缺失")?;
     receipt.verify_tree("", producer_root)?;
-    for name in ["auto-lang", "auto-host-runtime", "a2r-std", "auto-media-core"] {
+    let language_crates = ["auto-host-runtime", "a2r-std", "auto-media-core"];
+    let legacy = (!receipt.is_ace_candidate()).then_some("auto-lang");
+    for name in language_crates.into_iter().chain(legacy) {
         let source = installed_crate_source(producer_root, name, None, "auto-lang")
             .map_err(|err| format!("producer 安装语言源校验失败 {name}: {err}"))?
             .ok_or("producer 安装 SDK 清单缺失")?;
@@ -357,7 +368,7 @@ pub fn validate_installed_language_source(producer_root: &Path) -> AutoResult<()
 }
 
 /// Validate the entire minimal service SDK, including its one Web producer.
-/// This never relaxes Full-only validation used by renderer/UI generation.
+/// UI generation retains its own renderer SDK validation.
 pub fn validate_installed_service_source(producer_root: &Path) -> AutoResult<()> {
     let receipt = InstalledSdkReceipt::open_service(producer_root)?
         .ok_or("producer 安装服务 SDK 清单缺失")?;
@@ -701,6 +712,10 @@ pub fn ui_crate_source(producer_root: &Path, name: &str) -> AutoResult<PathBuf> 
             }
             return Ok(source);
         }
+        if is_managed_sdk(producer_root) {
+            validate_installed_service_source(producer_root)?;
+            return Ok(producer_root.join("crates").join(name));
+        }
         if let Some(parent) = producer_root.parent() {
             let source = parent.join("auto-web/crates").join(name);
             if source.is_dir() {
@@ -1031,7 +1046,7 @@ version = \"0.1.0\"
     }
 
     #[test]
-    fn service_sdk_profiles_require_web_owner_hashes_and_do_not_admit_ui() {
+    fn service_sdk_profiles_require_web_owner_hashes_and_ace_admits_ui() {
         let tmp = tempfile::tempdir().unwrap();
         let sdk = tmp.path().join("sdk");
         fs::create_dir_all(&sdk).unwrap();
@@ -1079,15 +1094,17 @@ version = \"0.1.0\"
             ("web-install/1", "web"),
             ("man-install/1", "core"),
             ("man-install/1", "full"),
+            ("man-install/1", "ace-candidate"),
         ] {
             let mut doc = base.clone();
             doc["schema"] = schema.into();
             doc["profile"] = profile.into();
             fs::write(&receipt, serde_json::to_vec(&doc).unwrap()).unwrap();
             validate_installed_service_source(&sdk).unwrap();
-            assert!(
-                validate_installed_language_source(&sdk).is_err(),
-                "minimal service SDK cannot satisfy UI requirements"
+            assert_eq!(
+                validate_installed_language_source(&sdk).is_ok(),
+                profile == "ace-candidate",
+                "UI must accept the complete ACE profile and reject service-only inputs"
             );
         }
         for mutation in [

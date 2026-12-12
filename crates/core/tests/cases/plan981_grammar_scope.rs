@@ -455,6 +455,18 @@ fn p981_age_package_grammar_id_is_frozen() {
         // arm. This identity also includes the PLAN-1299 .wait rules.
         // PLAN-1328: comma-separated record field declarations enter the AGE
         // package profile. The previous identity began with 63a09123.
+        // PLAN-1324: sharing the two keyword field rules with Auto changed
+        // their names. Keep the prior package identity as a second check.
+        "572ce679b22510f748421df1e22b82e663dc46c281c5a3e22959b6aeafd417cc"
+    );
+
+    let prior_names = include_str!("../../../../grammars/auto-source.at")
+        .replace("keyword-field-member", "age-keyword-field-member")
+        .replace("keyword-field-name", "age-keyword-field-name");
+    let prior = ace_syntax_grammar::compile_profile(&prior_names, "age-package")
+        .expect("AGE package with the original field rule names");
+    assert_eq!(
+        prior.identity.grammar_id.0.to_string(),
         "07ee56a64c188302f3e62cc074143f187d62c68fbbf6af8c1b8cd270290229bf"
     );
 
