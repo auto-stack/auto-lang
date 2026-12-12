@@ -218,8 +218,13 @@ def owner_selection(name, ids, selected, passed_media=None):
     if name == 'web':
         rows = load(ROOT / 'scripts/test-governance/web-test-migrations.json')['migrations']
         required = {r['new']['binary'] + '\t' + r['new']['test'] for r in rows if not r['original_ignored']}
-        if not required.issubset(selected):
-            raise ValueError('Web selection lost original migrated required tests')
+        from test_identity_migrations import web_coverage
+        coverage = web_coverage(ROOT)
+        retired = set(coverage['retirement']['ids'])
+        current = set(coverage['required'])
+        if (not retired <= required or retired & ids or not required - retired <= current
+                or not current <= selected or not set(coverage['ignored']) <= ids):
+            raise ValueError('Web selection lost original migrated required tests or current owner coverage')
 
 
 def native_commands(spec):
@@ -406,7 +411,8 @@ def validate(receipt, output):
             historical.update('web-http|' + identity.replace('\t', '|') for identity in ids)
             historical.update('web-generation|' + identity.replace('\t', '|') for identity in ids)
     from test_identity_migrations import validate_historical_obligations
-    validate_historical_obligations({'obligations': [{'id': identity} for identity in historical]}, ROOT)
+    validate_historical_obligations(
+        {'obligations': [{'id': identity} for identity in historical]}, ROOT, combined_passed=passed)
     return True
 
 

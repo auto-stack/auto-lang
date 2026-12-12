@@ -36,12 +36,30 @@ class FourOwnerControls(unittest.TestCase):
         suite.WebOwnershipTests('test_distribution_rejects_partial_missing_steps_changed_sources_and_unexecuted_commands').debug()
 
     def test_web_original_required_cannot_be_consistently_dropped(self):
-        rows = gate.load(gate.ROOT / 'scripts/test-governance/web-test-migrations.json')['migrations']
-        selected = {r['new']['binary'] + '\t' + r['new']['test'] for r in rows if not r['original_ignored']}
-        gate.owner_selection('web', selected, selected)
-        selected.pop()
+        from test_identity_migrations import web_coverage
+        coverage = web_coverage(gate.ROOT)
+        selected = set(coverage['required'])
+        ids = selected | set(coverage['ignored'])
+        self.assertEqual((len(ids), len(selected)), (194, 192))
+        gate.owner_selection('web', ids, selected)
+        for name in selected:
+            with self.assertRaisesRegex(ValueError, 'migrated required'):
+                gate.owner_selection('web', ids | {'replacement'}, selected - {name} | {'replacement'})
         with self.assertRaisesRegex(ValueError, 'migrated required'):
-            gate.owner_selection('web', selected, selected)
+            gate.owner_selection('web', ids | set(coverage['retirement']['ids']), selected)
+
+    def test_combined_migration_requires_all_current_passes(self):
+        from test_identity_migrations import validate_historical_obligations, web_coverage
+        coverage = web_coverage(gate.ROOT)
+        passed = set(coverage['combined'].values())
+        self.assertEqual(len(passed), 28)
+        ids = coverage['required'] + coverage['ignored']
+        catalog = {'obligations': [{'id': leg + '|' + name.replace('\t', '|')}
+                                   for leg in ('web-unit', 'web-http', 'web-generation') for name in ids]}
+        validate_historical_obligations(catalog, gate.ROOT, combined_passed=passed)
+        passed.pop()
+        with self.assertRaisesRegex(ValueError, 'combined Web consumer'):
+            validate_historical_obligations(catalog, gate.ROOT, combined_passed=passed)
 
     def test_ui_required_and_actual_media_credit_are_both_required(self):
         baseline, required = gate.full.owner_baseline('ui-full')
