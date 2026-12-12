@@ -204,6 +204,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 - AutoUI d0b3956b，发行 e4b234d。RQ 仅对控件未捕获的按键走独立窗同一快捷键映射。专用 Linux 原生 cargo test --offline -j2 -p auto-ui-runtime --lib -- native_headless_ --test-threads=1 3/3，过滤 1042，0.54s。离线 nix build 增量 F 7m51.356s 退出 0，8/863 路径变，Counter skj9b4by6gszhp99zg2vvcwwjxi0nnzz、Notes cszqjnjhgpyhbdg4w8b7ljq386kb9mm1、宿主同 E。三地 SHA256 3ea90a9fc516307c015d150909e6860a06af840052335ec0b4c44499a5bc4f77。发行 patch 提交前规范空白上下文标记，专用 Linux 对原归档分别 patch -p1 后 diff -qr 完全一致。源码分支单独整理新增代码格式。
 - target-308～350，仅批准的新安装机。离线更新后 n-1/8，Counter 真实 RQ 客户端 26913、宿主 26963。上下键和 Home、鼠标 +/+/-/Reset 各 0→1→2→1→0；再加一，最大化 1280×732 保留 1。末窗关闭，daemon 和客户端退出，重新打开 0。独立窗 28060，无 RQHost，同键盘和鼠标两次全序，最大化保留 1，关闭无残留，重开 0。仅计实窗行为，OS-062 开发态、准入驱动和发行全部关口未据此签收。
+### 2026-12-12 · Linux 共享宿主与故障隔离
+
+- 仅限已批准的独立安装机及新建空盘。target-351～371，F 同时启动 Counter 29468、Notes 29469 共用宿主 29507。Counter 0→1，关闭后 Notes 再保存 n-1/9。抢锁落败的 daemon 29509 留在 defunct 62 秒。原因是丢弃 spawn 返回的 Child。AutoUI 24534556、发行 b538ab8，Unix 在 spawn 前就绪等待线程，回收早退进程。专用 Linux cargo test --offline -j 2 -p auto-ui-runtime --lib -- rqhost_reaps_early_exit --test-threads=1 实跑 1/1，过滤 1045，0.02s，核真实进程 /proc 消失。
+- nix build --offline 三包退出 0。增量 G 8/863 路径变，三地 SHA256 a2a756aedd404ab6095c96dad1ac2b3ba4d1cdb65b1ab5e108ae178e43f198e1。Counter sf9zpbvpwv0cxzf8i7bcx9ag919dvw84、Notes qs61aszacpqkpda34hl557c9k9sf0nlw、RQHost 5107jamzw9lxrakz3ikqfa7z6bm763pm。target-372～404，离线更新后 n-1/9。并发打开两窗，4s、40s 仅 Counter 31929、Notes 31930 和宿主 31994。抢锁落败方无僵尸。Counter 0→1 后关闭，宿主 PPID 1，Notes 最大化编辑并保存 -G，SQLite n-1/10。关末窗后二者退出。
+- target-405～428，核 PPID 和命令行后仅终止测试宿主 34071，Notes 34012 报 HostLost，3s 内二者退出。独立旁观者 Counter 33727 仍能 0→1。RQ 重开实窗与 SQLite 只读均为 n-1/10，标题 Verify-1336-D2，正文三行「中文」「Line-2-🙂-retry-F-G」「I-中文🙂」。target-429～434，核子进程及 /proc/exe 后仅强杀共用宿主中的 Notes 35764，宿主 35445 记录单窗回收，Counter 35369 仍能 0→1，末窗退出后无残留，SQLite 未变。
+- target-435～447，单进程指定 NOTES_DATA_DIR 为本测试已存在的普通日志文件。RQ 点击创建，日志 storage_error op=write phase=open err=storage_unavailable，未报成功，但空列表未显示可见错误。恢复正常路径用独立窗重开，原三行完整。此项只证后端拒绝与旧库隔离，缺错误提示单列，未签 OS-062 全部门槛。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
