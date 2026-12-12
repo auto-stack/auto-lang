@@ -1413,6 +1413,7 @@ fn invoke_result_slot(m: &MirModule, bi: usize) -> Option<SlotId> {
             | MirInstr::CallClosure { dst, .. }
             | MirInstr::ListGet { dst, .. }
             | MirInstr::ListPlace { dst, .. }
+            | MirInstr::ObjectGet { dst, .. }
             | MirInstr::ForeignCall { dst, .. }
             | MirInstr::HttpCall { dst, .. }
             | MirInstr::SchedAwait { dst, .. } => Some(*dst),
