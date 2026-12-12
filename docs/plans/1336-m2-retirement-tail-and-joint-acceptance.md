@@ -255,6 +255,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - PLAN-729 旧 23 项中，1318 a90231b1b1 同时删除项目转译器和 001_http_file_response 旧金样。迁移到公开 generate_api 的 Rust 服务，核原 root、相对路径、转义 options、同步/异步类型和显式 HEAD 两种顺序。外置 AUTO_GENERATED_TARGET_ROOT 必须存在，初轮指到兄弟仓 target / 未建目录被拒。真生成暴露委派路径对 POST 文件端点虽报 405 实发 500 且先提取 JSON，已统一生成拒绝处理器。原 VM 用 int 误充 FileResponse 期待运行期 500，现行强类型以描述符传参，尚需核对等价负控。原 VM 注册表用 typed descriptor 身份检查承接。
 - 实连 14 项首轮缺正式 CORS 层 13 绿，补回同配置后 14/14。增加 POST 405、Allow 和普通整数检查，all729 生成 9/9、实连 14/15、736 1/1。路径替换断言左值 524136，旧读循环把 header 计入目标长度提前停读，改为 Connection: close 读到 EOF 再按原正文长度和 BLAKE3 核验，file03 实连 15/15，21.82s。实测含 12 MiB、Range/条件请求、传输客户端、慢读和饱和恢复、半关闭。尚未计为整个四仓通过。
 
+
+#### T-01 730 与生成器增量（12-12）
+
+- AutoWeb 4a6304c 文件方法修复，cargo test --locked --offline -p auto-web --lib plan729 22/22，134 未选。AutoLang f0c08b3b0b 锁定 729/736 和 11 项上传实连。首轮共享进程已初始化配额，第二笔返回 201 而非 503，保持 active=1、queue=1、timeout=600 ms 在独立子进程重放，真实 queue_full 503、20 次轻查询和占位上传完成同时通过。分块终帧写入核结果。四目标联合 nextest 36/36，55.954s。
+- AutoWeb 1c78a20 对受检 merged 入口补 GET 上传、混合 body、无请求返回收据的加载诊断。AutoLang 759d70a569 对 A2R Web 同步上下文的异步上传调用前置报错；730 原 20 项转为 6 项正式类型、生成、加载负控与 14 项真实 TCP。旧 AUTO_UPLOAD_DIR 和 VM 临时表已删除，typed upload_receive/commit/reject + 正式文件下载替代。首个合法 multipart 201（旧隐式落盘为 200），中间件拒绝仍短路 200、无第二个文件；未绑定 alpha/beta 400 清空，blocker.file/uploads 无法接收 500，首轮 handler 用通用 receive failed 覆盖了真实原因，改透传接收元数据后可见 staging_root，原文件完整。编组用真实 typed descriptor/receipt 和会话计数，整数伪句柄不再是参数类型，历史适用边界待复审核销。
+- post730 的 metadata --locked --offline 成功，nextest run --locked --offline 五目标 729/730 生成+实连和 736 关停，45/45 零跳过 114.599s，慢上传 37.766s。ace-a2x 直接跑缺 prepared，首轮准备后 674/674 但在执行中改夹具导致 source changed，父 exit 1 如实保留。759d70a569 冻结后重新准备及 cargo t --run-prepared，t03-a2x-upload03 gate_passed=true、exit 0、674/674，固定门 148.105s，含准备 164.558s。Linux/WSL 腿不在 Windows 计入。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
