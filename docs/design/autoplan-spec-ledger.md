@@ -90,17 +90,20 @@ docs/specs/
 
 ## 4. 四技能 ↔ 本仓路径映射表
 
-技能文档（用户级 `~/.zcode/skills/auto-plan-*/SKILL.md`，为 auto-os 仓书写）中的硬编码
-路径在本仓的对应关系——**执行技能时以本表为准**：
+技能文档（源为 auto-ai 仓技能包 `D:/autostack/auto-ai/.agents/skills/auto-plan-*`，本机经链接接入；
+为通用仓书写）中的硬编码路径在本仓的对应关系——**执行技能时以本表为准**：
 
 | 技能文档写的 | 本仓实际 | 说明 |
 |---|---|---|
 | `docs/plans/NNN-slug.md` | 相同 | ✅ 一致 |
-| `docs/plans/archived/` | **`docs/plans/archive/`** | 不改名：仓内 68 处引用 + archive-plan 技能 + auto-musk 跨仓引用均用 archive/ |
+| `docs/plans/archived/` | **`docs/plans/archive/`** | 不改名：仓内引用 + auto-musk 跨仓引用均用 archive/ |
 | `.worktrees/plan-<NNN>-dev` | `D:/autostack/.wt/lang-<NNN>/auto-lang` | Plan 529 sibling-group；禁止 junction/symlink |
-| `.autoos/specs.json` | 相同 | ✅ 一致（project=auto-lang） |
+| `.autoos/specs.json` | 只读旧数据来源 | PLAN-107 起不再写入 |
 | `docs/designs/008-auto-plan.md` | 本文档（Design 26） | 范式设计源的本仓对应 |
-| musk 后端 `127.0.0.1:8080` | 通常不可用 | 走技能的手工回退路径 + §5 扩展程序 |
+| 应用后端不可用 | 不阻断 | 走 Git 源核验 + §5 沉淀程序 |
+
+技能包自身的 SD-* / 无影响结论 / 只落必要改动规则（new §5 表、review 第 5 步、merge 第 2 步）
+与本文 §5 一致；本仓的落地细则见 [Specs 规约 §4](../specs/README.md)（PLAN-1004）。
 
 ## 5. 沉淀程序（/auto-plan:merge 的本仓扩展）
 
