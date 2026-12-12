@@ -592,6 +592,8 @@ mod plan176_rapier3d_physics;
 mod plan177_effects3d;
 #[path = "cases/plan178_wave2.rs"]
 mod plan178_wave2;
+#[path = "cases/plan186_large_scene.rs"]
+mod plan186_large_scene;
 #[path = "cases/plan164_lighting_env.rs"]
 mod plan164_lighting_env;
 #[path = "cases/plan165_materials_postfx.rs"]

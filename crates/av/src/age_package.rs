@@ -25,12 +25,17 @@ use ace_core::source::age_package::{
 
 mod interaction_events;
 mod effects3d;
+mod large_scene;
 pub use effects3d::{
     ParticleBurstBinding, ParticleBurstEvent,
     project_effects3d, DeformModel, EffectsCommand, ObservedEffectsScene, ParticleBlending,
     ParticleEmitter, ParticleShape,
 };
 pub use interaction_events::InteractionEventSession;
+pub use large_scene::{
+    project_large_scene, BatchedMesh3d, ClusteredLights3d, LargeSceneCommand, LargeSceneRow,
+    ObservedLargeScene, Terrain3d, VoxelChunk3d, VoxelPreset,
+};
 mod lighting_env;
 mod live_view;
 mod opaque_pbr;
