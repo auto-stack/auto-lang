@@ -237,4 +237,33 @@ mod http_e2e {
         assert_eq!(s, 200);
         assert_eq!(b, b"734734", "plain int as JSON number");
     }
+
+    #[test]
+    fn plan705_e2e_async_return_final_value_and_int_counterexample() {
+        let server = super::common::start_server(super::router());
+        for (path, expected) in [("/api/async-later", "150"), ("/api/plain-int", "240")] {
+            let (s, _, body) = raw_request_with_body(server.port, "GET", path, &[], b"");
+            assert_eq!(s, 200);
+            assert_eq!(body, expected.as_bytes());
+        }
+    }
+
+    #[test]
+    fn http_e2e_plan776_async_terminal_i64_full_width() {
+        let server = super::common::start_server(super::router());
+        let (s, _, body) = raw_request_with_body(server.port, "GET", "/api/async-big", &[], b"");
+        assert_eq!(s, 200);
+        assert_eq!(body, b"5000000000");
+    }
+
+    #[test]
+    fn http_e2e_plan776_async_terminal_record_json() {
+        let server = super::common::start_server(super::router());
+        let (s, _, body) = raw_request_with_body(server.port, "GET", "/api/async-note", &[], b"");
+        assert_eq!(s, 200);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"id":7,"title":"plan776"})
+        );
+    }
 }

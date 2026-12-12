@@ -91,7 +91,7 @@ fn build_http_contract() {
         .map(str::trim)
         .filter(|line| line.starts_with(".route(") && line.contains("(api::"))
         .collect::<Vec<_>>();
-    assert_eq!(routes.len(), 6, "{main}");
+    assert_eq!(routes.len(), 10, "{main}");
     rs.push_str(&format!(
         "fn router()->axum::Router {{axum::Router::new(){} }}",
         routes.join("\n")

@@ -41,3 +41,25 @@ pub fn encoded() str {
 pub fn label() str {
     return "id=" + big()
 }
+
+#[api(method = "GET", path = "/api/async-later")]
+pub fn async_later() ~int {
+    return 150
+}
+
+#[api(method = "GET", path = "/api/plain-int")]
+pub fn plain_int() int {
+    return 240
+}
+
+#[api(method = "GET", path = "/api/async-big")]
+pub fn async_big() ~int {
+    return 5000000000i64
+}
+
+pub type Note = { id: int, title: str }
+
+#[api(method = "GET", path = "/api/async-note")]
+pub fn async_note() ~Note {
+    return Note { id: 7, title: "plan776" }
+}
