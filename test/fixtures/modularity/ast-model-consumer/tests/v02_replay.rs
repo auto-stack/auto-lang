@@ -1,12 +1,12 @@
-//! PLAN-799 V02 golden 重放（新臂：直接消费 auto_ast）。
+//! PLAN-799 V02 golden 重放（新臂：直接消费 auto_ui_dialect::ir）。
 //!
 //! 与冻结探针同源（docs/plans/attachments/799/v02-probe.rs，仅两处等价
-//! 适配：use 行 auto_lang::ast → auto_ast::ast；println 输出改为写缓冲，
+//! 适配：use 行 auto_lang::ast → auto_ui_dialect::ir；println 输出改为写缓冲，
 //! 单测试内重放 Core/Scene case，并与冻结 golden 的对应段整体比对；
 //! 9 个 UI case 由 ui-ast-model-consumer 经新 owner 重放同一文件。golden
 //! 由旧实现生成，不由本实现再造——逐字节相等即 AC-02 投影保持。
 
-use auto_ast::ast::*;
+use auto_ui_dialect::ir::*;
 
 fn name(s: &str) -> Name {
     AutoStr::from(s)

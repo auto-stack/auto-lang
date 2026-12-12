@@ -1,12 +1,10 @@
 //! PLAN-799 V01 外部 AST 模型消费方（AC-01）。
 //!
-//! 本 crate 的 manifest 是验收证据：唯一依赖是 `auto-ast`（path）——构建并
-//! 运行这些测试证明 AST 模型可在没有 auto-lang（Parser/TypeStore/推断/
-//! VM/转译）/auto-man/UI 的依赖树里真实构造、检查、序列化，不借主库
-//! rlib。V02 投影保持的 golden 重放在 tests/v02_replay.rs。
+//! PLAN-1320 后通过 auto-ui-dialect 的前端与 IR 实测相同行为。
+//! 无 auto-lang、auto-man 或桌面渲染器依赖，纯 ACE 语言词法另行验证。
 
 #[cfg(test)]
-use auto_ast::ast::{
+use auto_ui_dialect::ir::{
     AtomWriter, AutoStr, Body, Closure, ClosureParam, Code, Expr, Fn, FnKind, GenericInstance,
     ModulePath, Name, OnEvents, Op, Pair, PathPrefix, Stmt, ToAtom, ToAtomStr, ToNode, Type, Use,
     UseKind, Value,
@@ -57,7 +55,7 @@ fn consumer_module_path_and_import_model() {
 #[test]
 fn consumer_traits_and_type_identity() {
     // Name = AutoStr 同一身份（pub type 别名，非 newtype 转换副本）；经
-    // auto-ast 同源 re-export 直接命名 AutoStr 互证。
+    // auto-ui-dialect::ir 同源 re-export 直接命名 AutoStr 互证。
     let n: Name = "x".into();
     let s: AutoStr = n.clone();
     assert_eq!(s.as_str(), "x");
@@ -102,7 +100,7 @@ fn consumer_traits_and_type_identity() {
     assert_eq!(v.to_string(), "7");
 
     let pair = Pair {
-        key: auto_ast::ast::Key::StrKey(Name::from("k")),
+        key: auto_ui_dialect::ir::Key::StrKey(Name::from("k")),
         value: Box::new(Expr::Int(1)),
     };
     assert_eq!(pair.to_atom_str().as_str(), "pair(\"k\", 1)");
