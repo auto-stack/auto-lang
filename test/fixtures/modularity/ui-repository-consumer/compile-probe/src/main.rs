@@ -1,15 +1,5 @@
-//! PLAN-831 T-09/F831-09-02 编译探针——旧公开 API 实编 + 类型单源身份。
-//!
-//! 覆盖 compat-touchpoints.toml 冻结的 16 条 `auto_lang::` 路径（TYP-C01..C16）：
-//! - 轻入口**真调用**（parse 族/回调安装/has_ui_keywords/类型转换）；
-//! - 重入口（VM 捕获/执行、trans）以 fn item 引用钉住符号与可调用形态；
-//! - pub 字段（`Parser::{scope,db,cur}`）以字段读取编译证明；
-//! - `cargo run` 执行运行时断言：新旧路径函数指针同一（单源身份）、
-//!   SDK 轻数据类型流入 UI 消费（跨包类型传递）。
-//!
-//! feature 组合（见 Cargo.toml）：default=full；`--no-default-features
-//! --features lang-core`=核心面；`... lang-core,ui-face`=显式 UI 组合。
-//! 三组合的编译/运行为 F831-09-02 的闭合证据。
+//! PLAN-831 C01–16 on the public owners after PLAN-1320.
+//! Run default, lang-core and lang-core,ui-face separately.
 
 fn noop_install_hook() {}
 
@@ -18,35 +8,49 @@ fn core_face() -> usize {
     let mut proofs = 0usize;
 
     // C02：SDK 解析入口族——真实调用
-    let code = auto_lang::parse("let a = 1").expect("auto_lang::parse");
+    let code = auto_ui_dialect::parse_ui_code("let a = 1").expect("auto_ui_dialect::parse_ui_code");
     let _ = code;
-    let preserved = auto_lang::parse_preserve_error("let a = 1").expect("parse_preserve_error");
+    let preserved = auto_ui_dialect::parse_core_code("let a = 1").expect("parse_preserve_error");
     let _ = preserved;
     proofs += 2;
 
     // C06：公开回调 seam——真实安装 no-op 回调（探针自有进程内全局钩子）
-    auto_lang::set_ui_host_install_hook(noop_install_hook);
+    auto_host_runtime::runtime_globals::set_ui_host_install_hook(noop_install_hook);
     proofs += 1;
 
-    // C03/C04/C05：VM 捕获/执行与 trans 出口——fn item 引用（重入口不执行）
-    let _capture = auto_lang::run_with_capture_and_bytecode;
-    let _exec = auto_lang::execute_autovm_with_deadline_and_input;
-    let _trans = auto_lang::trans_rust_with_session;
-    let _ = (&_capture, &_exec, &_trans);
+    // C03–05. Run the current AV console entry through its bytecode loader,
+    // with a bounded execution policy and output capture. Keep the Rust exit public.
+    let program = ace_av::console_host::compile("fn main() void { print(42) }", "d_main").unwrap();
+    assert!(!program.wire().is_empty());
+    let mut capture = ace_av::console_host::ConsoleCapture::default();
+    let (result, _) = program
+        .run(
+            &["console.stdout".into()],
+            &ace_av_core::av::ExecLimits::default(),
+            &ace_av_core::av::CancelFlag::new(false),
+            &mut capture,
+        )
+        .unwrap();
+    assert!(matches!(
+        result,
+        ace_av_core::contract::ExecOutcome::Success { .. }
+    ));
+    assert_eq!(capture.stdout, b"42\n");
+    let _trans = auto_lang_ace_host::rust_transpile::transpile_scalar_source;
     proofs += 3;
 
-    // C01：Parser 类型 + pub 字段读取（`scope`/`db`/`cur`——类型检查即证据）
-    fn touch_parser_pub_fields(p: &auto_lang::Parser) {
+    // C01. The dialect parser now owns its scope, registry and current token.
+    fn touch_parser_pub_fields(p: &auto_ui_dialect::UiParser) {
         let _scope = &p.scope;
-        let _db = &p.db;
+        let _registry = &p.type_registry;
         let _cur = &p.cur;
     }
-    let _ = touch_parser_pub_fields;
+    touch_parser_pub_fields(&auto_ui_dialect::UiParser::from("let a = 1"));
     proofs += 1;
 
-    // C15/C16：auto-lang crate 本地 pub 类型（非 SDK 转发）
-    fn _c15(_: Option<&auto_lang::InferenceContext>) {}
-    fn _c16(_: Option<&auto_lang::SharedTypeRegistry>) {}
+    // C15/C16：方言前端提供的类型推断上下文与共享类型表
+    fn _c15(_: Option<&auto_ui_dialect::frontend::infer::InferenceContext>) {}
+    fn _c16(_: Option<&auto_ui_dialect::frontend::type_registry::SharedTypeRegistry>) {}
     let _ = (&_c15, &_c16);
     proofs += 2;
 
@@ -59,15 +63,15 @@ fn ui_face() -> usize {
     let mut proofs = 0usize;
 
     // C11：UIC 指纹（真调用）
-    let _fingerprint = auto_lang::generator_fingerprint();
+    let _fingerprint = auto_ui_compiler::generator_fingerprint();
     proofs += 1;
 
     // C08/C09/C10/C12/C13：模块面 pub 项类型引用（编译即证据）
-    fn _c08(_: Option<auto_lang::ui_gen::shared::SharedGen>) {}
-    fn _c09(_: Option<auto_lang::aura::AuraWidget>) {}
-    fn _c10(_: Option<auto_lang::a2ui::A2UIError>) {}
-    fn _c12(_: Option<auto_lang::back_proxy::BackProxyConfig>) {}
-    fn _c13(_: Option<auto_lang::host_adapters::dialog::ParentedOsDialogProvider>) {}
+    fn _c08(_: Option<auto_ui_compiler::ui_gen::shared::SharedGen>) {}
+    fn _c09(_: Option<auto_ui_compiler::aura::AuraWidget>) {}
+    fn _c10(_: Option<auto_ui_compiler::a2ui::A2UIError>) {}
+    fn _c12(_: Option<auto_ui_runtime::native_proxy::BackProxyConfig>) {}
+    fn _c13(_: Option<auto_ui_runtime::host_adapters::dialog::ParentedOsDialogProvider>) {}
     let _ = (&_c08, &_c09, &_c10, &_c12, &_c13);
     proofs += 5;
 
@@ -81,7 +85,7 @@ fn ui_face() -> usize {
     // nominal 类型身份：runtime 再导出的 Parser 与 SDK 原始 Parser 同一类型
     // （编译期即约束——不同源的同名类型在此无法通过）。
     fn same_type<T>(_: &T, _: &T) {}
-    fn parser_identity(p: &auto_lang_core::Parser) {
+    fn parser_identity(p: &auto_ui_dialect::UiParser) {
         let via_runtime: &auto_ui_runtime::Parser = p;
         same_type(p, via_runtime);
     }
@@ -91,28 +95,25 @@ fn ui_face() -> usize {
     proofs
 }
 
-/// C07/C14——旧路径面的 iced/interpreter 门子集：`auto_lang::has_ui_keywords`
-/// 的转发在 auto-lang `ui-iced` 门、`auto_lang::ui::i18n_lookup` 在 runtime
-/// `ui-interpreter` 门（随 ui-iced 激活）；`ui` 门组合下这两项按 feature
-/// 条件性缺席（门名与迁移前同名保持——探针分面如实记录该矩阵）。
+/// C07/C14. The Iced facade must re-export the compiler lookup directly.
 #[cfg(feature = "iced-face")]
 fn iced_face() -> usize {
     let mut proofs = 0usize;
 
     // C14：动态构建管线族——has_ui_keywords 真调用
     assert!(
-        auto_lang::has_ui_keywords("widget W { view { col { text \"hi\" } } }"),
+        auto_ui_runtime::has_ui_keywords("widget W { view { col { text \"hi\" } } }"),
         "has_ui_keywords 应识别 widget 源"
     );
     proofs += 1;
 
     // C07：ui 再导出面——新旧路径同一函数体（i18n_lookup 单源=compiler，
     // 指针级同一性是运行时可观察的单源 oracle）
-    let old_path_lookup: fn(&str) -> Option<String> = auto_lang::ui::i18n_lookup::lookup;
+    let runtime_lookup: fn(&str) -> Option<String> = auto_ui_runtime::ui::i18n_lookup::lookup;
     let direct_lookup: fn(&str) -> Option<String> = auto_ui_compiler::i18n_lookup::lookup;
     assert!(
-        std::ptr::eq(old_path_lookup as *const (), direct_lookup as *const ()),
-        "auto_lang::ui::i18n_lookup::lookup 与 auto_ui_compiler 直依赖必须是同一函数体"
+        std::ptr::eq(runtime_lookup as *const (), direct_lookup as *const ()),
+        "auto_ui_runtime::ui::i18n_lookup::lookup 与 auto_ui_compiler 直依赖必须是同一函数体"
     );
     proofs += 1;
 

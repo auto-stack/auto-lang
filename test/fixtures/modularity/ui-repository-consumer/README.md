@@ -1,5 +1,13 @@
 # PLAN-831 ui-repository-consumer — 三仓验证设施（T-03 接口冻结）
 
+PLAN-1336 改用现行所有者。兼容表以 previous 记录原路径，C01–16 直接消费
+ACE、AutoUI 与宿主运行时。执行 `driver.py type --compile-probe` 将运行默认、
+仅核心和显式 UI 三组，并核对相同版本的双来源冲突。Cargo 别名按 PLAN-898
+只保留 t。全族验收可用 `--receipt-root <计划材料目录>` 指向本次构建的
+scratch-ui-repo-distribution、scratch-consumer 与 scratch-ui-repo-fixture。
+发行与恢复收据仍须匹配提交，编译探针单独通过不代表全族签收。
+
+
 本目录是 PLAN-831「auto-ui 独立仓承接与完整发行交付」的 fixture 与 driver 集：
 五族 driver（source/type/test-id/distribution/failure）的具体接口在 T-03 冻结，
 预迁移态的有效控制即刻执行；T-05..T-09 按 `migration-phases.json` 的
