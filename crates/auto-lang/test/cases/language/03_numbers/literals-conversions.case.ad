@@ -253,15 +253,11 @@ trap:Overflow
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C4"
-skip-reason: "runtime/observation divergence from the declared oracle (run-exit 70)"
-skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.int-overflow"
+code: "mn.trap.add-overflow"
 
 
 ### Probe gen1
