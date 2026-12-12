@@ -50,8 +50,16 @@ producer 实际发行执行，producer 仍为 Web 域单源。
 执行端和收据消费端共享原baseline/retirement/migration/frozen-floor规则；清单/输出/ID/数量/hash彼此一致
 也不能删去原必需用例。迁移credit只来自原必需ID对应目标的实际PASS，不来自自报count或仅在清单出现。
 原ignored/platform/manual/milestone保持NOT_APPLICABLE，不算执行或通过；ui-tu使用同批ui-full原ignore身份
-补足libtest清单不标ignore的缺口，exact condition_excluded拒绝任意排除，原floor不降。
+补足libtest清单不标ignore的缺口，exact condition_excluded拒绝任意排除，执行时按批准的退役清单与现役必需 ID 核对。
 用途建议不改变启用条件；最终显式受影响固定组及必要消费者/集成、实际四仓与发行门分列，周期门只在主检出到期执行。
+
+## ACE/AGE 夹具与 Windows 验收（PLAN-1336）
+
+当前仓外工程在 `test/fixtures/modularity`。应用模型、解析和诊断从 `auto-ast`、`auto-lang-core`、`auto-lex`、`auto-parser-api` 转到 ACE 源码接口、`auto-diagnostics` 和 UI 方言包。语言 SDK 消费者检查 MIR、ABC、AV 控制台与 A2R 文件。宿主装配检查无 UI、默认与显式 provider、线程退出。协议和事务消费者沿用 `python scripts/three-repository-fixture.py run --phase ace --require-complete`。旧阶段的发行收据不能替代这些检查。
+
+四仓入口另执行 `lang-web-e2e`，通过真实 AV 监听与生成 Rust 服务核对路由、上传、响应体、取消及关闭。执行记录必须包含发现结果、逐项终态、命令输出与依赖身份。锁定离线解析只证明依赖可用。Settings 集成从启动准备到执行结束固定应用和后端文件。发现时 Cargo 可以在同一路径重新链接工具，执行前固定实际工具摘要，执行后与准入时分别复核。
+
+Windows UI 清单在 `scripts/test-governance/ui-owner-coverage.json`。历史 3117 门按用户批准的 1315、1316、1320 删除记录对账。首批固定 2378 个身份，2373 启用，5 个沿原忽略，另查 10 个媒体身份的真实终态。1133 个退役身份保留原文件和删除提交，零通过计数。新增用例仍参与发现，不能借基数相同抵消漏项。
 
 ## 支持与证据
 
