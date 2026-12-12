@@ -1717,6 +1717,53 @@ impl Drop for RoundsWorker {
     }
 }
 
+/// PLAN-1000: only a bounded, matching observation can distinguish a
+/// scalar trap from an ordinary program that intentionally returned 70.
+/// This mirrors ace_native::typed_entry::trap_label without linking the
+/// native compiler into the case parent.
+fn scalar_trap(ok: &serde_json::Value) -> Option<&'static str> {
+    if ok.get("exit_code")?.as_i64()? != 70
+        || !ok.get("stdout_hex")?.as_str()?.is_empty()
+        || !ok.get("stderr_hex")?.as_str()?.is_empty()
+        || ok.get("trap_observation")?.as_str()? != "trap-probe/1"
+    {
+        return None;
+    }
+    let label = match ok.get("trap_reason")?.as_u64()? {
+        1 => "mn.trap.div-zero",
+        2 => "mn.trap.div-overflow",
+        3 => "mn.trap.add-overflow",
+        4 => "mn.trap.sub-overflow",
+        5 => "mn.trap.mul-overflow",
+        6 => "mn.trap.neg-overflow",
+        _ => return None,
+    };
+    (ok.get("trap")?.as_str()? == label).then_some(label)
+}
+
+#[test]
+fn scalar_trap_requires_matching_machine_observation() {
+    use serde_json::json;
+    let mut ok = json!({"exit_code":70, "stdout_hex":"", "stderr_hex":""});
+    assert_eq!(scalar_trap(&ok), None);
+    ok["trap_observation"] = json!("trap-probe/1");
+    ok["trap_reason"] = json!(3);
+    ok["trap"] = json!("mn.trap.add-overflow");
+    assert_eq!(scalar_trap(&ok), Some("mn.trap.add-overflow"));
+    for (key, value) in [
+        ("trap_reason", json!(4)),
+        ("trap", json!("mn.trap.div-zero")),
+        ("trap_observation", json!("trap-probe/2")),
+        ("exit_code", json!(0)),
+        ("stdout_hex", json!("30")),
+        ("stderr_hex", json!("00")),
+    ] {
+        let mut invalid = ok.clone();
+        invalid[key] = value;
+        assert_eq!(scalar_trap(&invalid), None, "{key}");
+    }
+}
+
 /// One executed session's parent-side record (receipt evidence).
 struct SessionRecord {
     steps: Vec<String>,
@@ -1864,6 +1911,7 @@ pub fn run_check(
     let mut result_text: Option<String> = None;
     let mut observed_nodes: Vec<(String, Vec<String>)> = Vec::new();
     let mut session_records: Vec<SessionRecord> = Vec::new();
+    let mut observed_trap = None;
     // Parent-side manifest identity admission: source-hash → manifest fp.
     let mut collection_runtime: Option<serde_json::Value> = None;
     let mut collection_ids: std::collections::BTreeMap<String, String> =
@@ -2317,6 +2365,9 @@ pub fn run_check(
             if run_index + 1 == total_runs {
                 // The judged session: its raw PE bytes and observed result/node
                 // facts ride the receipt.
+                if recipe == MN_RECIPE {
+                    observed_trap = scalar_trap(ok);
+                }
                 stdout_hex = session_stdout;
                 stderr_hex = session_stderr;
                 result_channel = session_res_channel;
@@ -2487,6 +2538,17 @@ pub fn run_check(
             }
         }
     }
+    // Retain the original exit-only contract for scalar checks. A named
+    // run rejection additionally requires the machine probe's exact kind.
+    if let (
+        Some(label),
+        Completion::Error {
+            stage: Stage::Run, ..
+        },
+    ) = (observed_trap, &oracle.completion)
+    {
+        diag = Some((label.into(), "scalar trap-probe/1".into()));
+    }
     // ---- parent-side judgement -----------------------------------------
     let observed = if let Some((code, message)) = &diag {
         // Map the mn.* / mir.* diagnostic onto the contract stages:
@@ -2500,7 +2562,9 @@ pub fn run_check(
             // bind→resolve, verify→typecheck) — the admission already
             // rejected every non-language stage, so this never defaults.
             fact.mapped_stage
-        } else if recipe == COLLECTIONS_RECIPE && code.starts_with("mn.trap.") {
+        } else if observed_trap == Some(code.as_str())
+            || (recipe == COLLECTIONS_RECIPE && code.starts_with("mn.trap."))
+        {
             Stage::Run
         } else if (recipe == RESOURCE_EVENTS_RECIPE
             || recipe == RESOURCE_GUARDS_RECIPE
@@ -2725,6 +2789,10 @@ pub fn run_check(
             "mn-worker-exe-sha256": exe_sha,
         },
     });
+    if let Some(label) = observed_trap {
+        receipt["trap_observation"] = serde_json::json!("trap-probe/1");
+        receipt["trap"] = serde_json::json!(label);
+    }
     if recipe == COLLECTIONS_RECIPE {
         receipt["collections_runtime"] = serde_json::json!(collection_runtime);
     }

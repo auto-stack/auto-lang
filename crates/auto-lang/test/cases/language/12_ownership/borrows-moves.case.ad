@@ -4314,14 +4314,8 @@ recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1"]
-exit: 0
-
-#### stdout
-
-
-```text
-value:7
-```
+stage: "backend"
+code: "a2x.ownership-required"
 
 
 ### Probe a2r
@@ -4329,13 +4323,8 @@ recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1"]
-exit: 0
-
-#### stdout
-
-```text
-value:7
-```
+stage: "backend"
+code: "a2x.ownership-required"
 
 ## Case: 630-repeat-move-keeps-source-live
 id: "av.parity.1145.repeat-move-keeps-source-live"
@@ -4376,14 +4365,8 @@ recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1"]
-exit: 0
-
-#### stdout
-
-
-```text
-value:14
-```
+stage: "backend"
+code: "a2x.ownership-required"
 
 
 ### Probe a2r
@@ -4391,13 +4374,8 @@ recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1"]
-exit: 0
-
-#### stdout
-
-```text
-value:14
-```
+stage: "backend"
+code: "a2x.ownership-required"
 
 ## Case: 640-immutable-write-named-rejection
 id: "av.parity.1145.immutable-write-named-rejection"

@@ -16,7 +16,16 @@ use ace_core::source::compile_scheduler_source;
 /// Full producer→consumer chain: scheduler source → compile → lower →
 /// verify → ABC admit → the deterministic cooperative scheduler.
 fn run_sched(src: &str) -> Result<(ExecOutcome, String), String> {
-    let compiled = compile_scheduler_source(src, "probe.at", &[]).map_err(|ds| {
+    run_reply_profile(src, false)
+}
+
+fn run_reply_profile(src: &str, ordinary: bool) -> Result<(ExecOutcome, String), String> {
+    let compile = if ordinary {
+        ace_core::source::compile_language_source
+    } else {
+        compile_scheduler_source
+    };
+    let compiled = compile(src, "probe.at", &[]).map_err(|ds| {
         ds.iter()
             .map(|d| d.render("probe.at", src))
             .collect::<Vec<_>>()
@@ -253,6 +262,48 @@ fn main() {
 "#;
     ok(src, "true\n", Some(0));
 }
+
+#[test]
+fn reply_local_and_literal_agree_in_both_profiles() {
+    let template = r#"task Q {
+    on {
+        n int -> {
+            reply(true)
+        }
+    }
+}
+fn main() {
+    let h = Task.spawn("Q", 4)
+    let v = h.ask(1).wait
+    print(v)
+}
+"#;
+    for ordinary in [false, true] {
+        for (body, stdout) in [
+            ("reply(true)", "true\n"),
+            ("let b = true\n            reply(b)", "true\n"),
+            (
+                "let b = false\n            let c = b\n            reply(c)",
+                "false\n",
+            ),
+        ] {
+            let src = template.replace("reply(true)", body);
+            let (out, text) = run_reply_profile(&src, ordinary).expect("typed reply");
+            assert!(matches!(out, ExecOutcome::Success { .. }), "{out:?}");
+            assert_eq!(text, stdout, "{ordinary}: {body}");
+        }
+        let bad = template.replace(
+            "reply(true)",
+            "let b = true\n            reply(b)\n            reply(1)",
+        );
+        let error = run_reply_profile(&bad, ordinary).unwrap_err();
+        assert!(
+            error.contains("source.sched-argument") && error.contains("takes bool"),
+            "{error}"
+        );
+    }
+}
+
 /// PLAN-1067 T-05 (parity): an ask future whose actor stops WITHOUT replying
 /// is a CLOSED future. The waiter terminates with the named language error —
 /// never a fuel-guard exhaustion (the pre-T-05 behaviour) and never a hang.

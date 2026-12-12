@@ -1970,7 +1970,7 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
     // (a free, parameterless `main` resulting in i32 or unit).
     if profile == "language" {
         if let Err(e) = view.entry_language(&entry) {
-            fail_at("lowering", &format!("lowering: entry: {}", e.detail));
+            fail_at("lowering", &format!("lowering: entry: {e}"));
         }
     }
     let provider = ace_a2x_python::PythonTargetProvider;

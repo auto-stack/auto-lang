@@ -1317,3 +1317,127 @@ fn main() int {
     let p = asm_lane_product("enc", ENC_MAIN);
     assert_eq!(run_av("enc", &p), Value::I32(111111126));
 }
+
+// PLAN-1337 value checks compile the imported modules with their real
+// providers. Whole-library assembly and identity checks above remain separate.
+pub(super) fn legacy_value_product(
+    src: &str,
+    assemble: fn(
+        &[(String, String)],
+        &str,
+        &mut PackageAssemblyContext,
+    ) -> Result<Vec<PackageModuleInput>, String>,
+    modules: &[&str],
+) -> ace_source_query::modules::packages::PackageProduct {
+    let mut ctx =
+        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+    let mut inputs = assemble(&[("main.at".into(), src.into())], "app::main", &mut ctx)
+        .expect("assemble standard library inputs");
+    inputs.retain(|m| m.package != STDLIB_PACKAGE || modules.contains(&m.id.as_str()));
+    for name in modules {
+        assert!(
+            inputs
+                .iter()
+                .any(|m| m.package == STDLIB_PACKAGE && m.id == *name),
+            "missing std.{name}"
+        );
+    }
+    compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
+        .unwrap_or_else(|ds| panic!("stdlib value check: {:?}", ds[0].diagnostic))
+}
+
+#[test]
+fn plan1337_text_char_math_legacy_values() {
+    let src = r#"use std.text.scalar_len
+use std.text.contains
+use std.text.starts_with
+use std.text.ends_with
+use std.text.char_code_at
+use std.text.substr
+use std.text.trim
+use std.text.repeat
+use std.text.replace
+use std.text.upper_ascii
+use std.text.reverse
+use std.text.find
+use std.char.is_alpha_ascii
+use std.char.is_digit
+use std.char.is_alphanum_ascii
+use std.char.is_whitespace
+use std.char.to_lower_ascii
+use std.char.to_upper_ascii
+use std.math.abs_f
+use std.math.powf
+fn single_digit(text Str) bool {
+    if scalar_len(text.clone()) != 1 { return false }
+    return is_digit(text.char_at(0))
+}
+fn main() int {
+    if scalar_len("hello") != 5 { return 6 }
+    if scalar_len("") != 0 { return 7 }
+    if !contains("hello", "ell") { return 8 }
+    if !starts_with("hello", "hel") { return 9 }
+    if !ends_with("hello", "llo") { return 10 }
+    if !is_alpha_ascii('A') { return 12 }
+    if !is_digit('0') { return 13 }
+    if abs_f(-3.14f64) != 3.14f64 { return 19 }
+    if char_code_at("hello", 0) != 104 { return 20 }
+    if substr("hello world", 0, 5) != "hello" { return 21 }
+    if trim("  hello  ") != "hello" { return 22 }
+    if repeat("ab", 3) != "ababab" { return 23 }
+    if replace("hello world", "world", "auto") != "hello auto" { return 24 }
+    if upper_ascii("hello") != "HELLO" { return 25 }
+    if reverse("hello") != "olleh" { return 26 }
+    let hit = find("hello world", "world")
+    is hit {
+        Some(i) -> { if i != 6 { return 27 } }
+        None -> { return 27 }
+    }
+    if !is_alphanum_ascii('A') { return 34 }
+    if !is_whitespace(' ') { return 35 }
+    if to_lower_ascii(65) != 97 { return 36 }
+    if to_upper_ascii(97) != 65 { return 37 }
+    if powf(2.0f64, 10.0f64) != 1024.0f64 { return 56 }
+    if !single_digit("7") || single_digit("12") || single_digit("") || single_digit("x") { return 57 }
+    return 0
+}"#;
+    let product = legacy_value_product(
+        src,
+        assemble_stdlib_aggregates_inputs,
+        &["text", "char", "math"],
+    );
+    assert_eq!(run_av("legacy-0", &product), Value::I32(0));
+}
+
+#[test]
+fn plan1337_url_regex_legacy_values() {
+    let src = r#"use std.url.url_encode
+use std.url.url_decode
+use std.url.url_parse
+use std.regex.regex_is_match
+use std.regex.regex_replace_first
+use std.regex.regex_find_all
+fn main() int {
+    if regex_replace_first("hello", "hello hello", "hi") != "hi hello" { return 28 }
+    var spans = List<int>.new()
+    if regex_find_all("hello", "hello hello hello", spans) != 3 { return 29 }
+    if url_encode("hello world") != "hello%20world" { return 48 }
+    if url_encode("a=b&c=d") != "a%3Db%26c%3Dd" { return 48 }
+    let d1 = url_decode("hello%20world")
+    let d2 = url_decode("a%3Db%26c%3Dd")
+    if !d1.ok || d1.value != "hello world" || !d2.ok || d2.value != "a=b&c=d" { return 48 }
+    let u = url_parse("https://example.com:8080/path/to/page?name=test#section")
+    if !u.ok || u.scheme != "https" || u.host != "example.com" || u.port != 8080 { return 49 }
+    if u.path != "/path/to/page" || u.query != "name=test" || u.fragment != "section" { return 49 }
+    if regex_is_match("\\d+", "abc123") != 1 || regex_is_match("\\d+", "abcdef") != 0 { return 50 }
+    if regex_is_match("hello\\s+world", "hello world") != 1 { return 50 }
+    if regex_is_match("^abc", "abcdef") != 1 || regex_is_match("xyz$", "abcdef") != 0 { return 50 }
+    return 0
+}"#;
+    let product = legacy_value_product(
+        src,
+        assemble_stdlib_aggregates_inputs,
+        &["url", "text", "regex", "unicode", "bytes"],
+    );
+    assert_eq!(run_av("legacy-1", &product), Value::I32(0));
+}

@@ -45,6 +45,23 @@ check-id: "vm-stdout"
 permission scalar mode: ok
 ```
 
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+permission scalar mode: ok
+```
+
+#### stderr
+
+```text
+```
+
 ## Case: 200-legacy-20-permission-002-ext-policy
 id: "legacy.20_permission.002_ext_policy"
 entry-mode: "program"
@@ -93,4 +110,25 @@ check-id: "vm-stdout"
 1
 0
 1
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+1
+1
+1
+0
+1
+```
+
+#### stderr
+
+```text
 ```

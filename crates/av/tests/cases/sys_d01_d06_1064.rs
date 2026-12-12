@@ -526,3 +526,81 @@ fn v02_d01_d06_a2py_cross_end() {
     );
     let _ = std::fs::remove_dir_all(&pdir);
 }
+
+#[test]
+fn plan1337_files_paths_clock_and_cwd() {
+    let tmp = scratch("legacy_files");
+    let base = tmp.to_string_lossy().replace('\\', "/");
+    let src = r#"use std.file.exists
+use std.file.is_dir
+use std.file.read_text
+use std.file.write_text
+use std.file.append_text
+use std.file.delete
+use std.file.create_dir
+use std.file.remove_dir
+use std.path.parent
+use std.path.extension
+use std.path.filename
+use std.process.current_dir
+use std.time.now_ms
+use std.time.now_sec
+fn main() int {
+    let base Str = "__BASE__"
+    if exists(base + "/nonexistent_file_xyz_12345.txt") { return 1 }
+    if is_dir(base + "/nonexistent_dir_xyz_12345") { return 3 }
+    if parent("/usr/local/bin") != "/usr/local" || parent("/usr/local") != "/usr" || parent("/usr") != "/" { return 43 }
+    if extension("file.tar.gz") != "gz" || filename("/usr/local/file.txt") != "file.txt" { return 44 }
+    if extension("noext") != "" || filename("/path/to/") != "to" { return 44 }
+    if extension("archive.tar.gz") != "gz" || filename("/home/user/docs/readme.md") != "readme.md" || parent("/home/user/docs") != "/home/user" { return 45 }
+    if now_ms() <= 0i64 || now_sec() <= 0i64 { return 47 }
+    let wr = base + "/tmp_test_vm_wr.txt"
+    if write_text(wr.clone(), "hello auto") != 0 || read_text(wr.clone()) != "hello auto" { return 51 }
+    if delete(wr.clone()) != 0 || exists(wr.clone()) { return 51 }
+    let app = base + "/tmp_test_vm_append.txt"
+    if write_text(app.clone(), "hello") != 0 || append_text(app.clone(), " world") != 0 { return 52 }
+    if read_text(app.clone()) != "hello world" || delete(app.clone()) != 0 { return 52 }
+    let dir = base + "/tmp_test_vm_dir"
+    if create_dir(dir.clone()) != 0 || !is_dir(dir.clone()) || !exists(dir.clone()) { return 53 }
+    let child = dir + "/test.txt"
+    if write_text(child.clone(), "in dir") != 0 || read_text(child.clone()) != "in dir" { return 53 }
+    if delete(child.clone()) != 0 || remove_dir(dir.clone()) != 0 { return 53 }
+    if current_dir().len() == 0 { return 54 }
+    return 0
+}"#
+        .replace("__BASE__", &base);
+    let product = super::stdlib_asm_972::legacy_value_product(
+        &src,
+        assemble_stdlib_sys_inputs,
+        &[
+            "io",
+            "file",
+            "path",
+            "time",
+            "process",
+            "bytes",
+            "cancel",
+            "datetime",
+            "syscommon",
+            "sysplat_win",
+            "sysplat_win_proc",
+        ],
+    );
+    let store = scratch("legacy_files_store");
+    let target = PackageAvTarget::cold(&store, &product).expect("cold link");
+    let (out, _) = target
+        .run_platform_value(&sys_grants(), &mut Win32PlatformIo::default())
+        .expect("av exec");
+    let _ = std::fs::remove_dir_all(&store);
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: ace_av_core::contract::Value::I32(0),
+                ..
+            }
+        ),
+        "{out:?}"
+    );
+}

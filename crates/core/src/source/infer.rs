@@ -2816,11 +2816,20 @@ pub(crate) fn normalize_auto_face(program: &mut Program) {
                         _ => false,
                     });
                 if !return_armed {
+                    // A complete conditional in a value arm must yield its
+                    // selected tail, just like a script conditional. Otherwise
+                    // the arm silently receives the result type's filler.
+                    let mut value_arms = arms.clone();
+                    for arm in &mut value_arms {
+                        if let super::ast::AggArmBody::Block(body) = &mut arm.body {
+                            normalize_script_if(body);
+                        }
+                    }
                     let is_expr = Expr {
                         span: *span,
                         kind: ExprKind::IsExpr {
                             scrutinee: Box::new(scrutinee.clone()),
-                            arms: arms.clone(),
+                            arms: value_arms,
                         },
                     };
                     let span = *span;

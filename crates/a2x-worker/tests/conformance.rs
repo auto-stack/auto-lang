@@ -126,6 +126,8 @@ mod tsready_976;
 #[path = "cases/worker_ct_frontdoor_958.rs"]
 mod worker_ct_frontdoor_958;
 
+#[path = "ct_lane_936.rs"]
+mod ct_lane_936;
 #[path = "cases/p977_cover_certify.rs"]
 mod p977_cover_certify;
 #[path = "cases/p977_py_public_surface.rs"]
