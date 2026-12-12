@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 4
+current_step: 5
 total_steps: 10
 ---
 
@@ -110,7 +110,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 - [✅] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
 - [ ] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
 - [ ] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
-- [ ] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
+- [✅] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
 - [ ] T-08（work，依赖 T-01）核同源诊断及 `12_ownership/borrows-moves.case.ad`，执行 V-10，验 AC-07。
 - [ ] T-09（review，依赖 T-02～08）按 V-07 独立复审所有 AC，未解必做项退回，核规范影响和遗漏。
 - [ ] T-10（merge，依赖 T-09 通过）在冻结提交复核受影响组及消费者并集、落主身份和交接，证据摘要折回本计划，清理归档，验 AC-04。
@@ -253,6 +253,88 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 
 - UI 0a7db725、cfa69ef3，语言 cd9cadaf54。沿用 1324 已归档的 ~T、typed None、URL、请求体与解码断言。新增真实 PATCH /api/notes/:id/pin。实测原合并后端向 json.stringify 传 variant 返回 500，直接在受限 handler 内写 is 与临时函数接收可选值均触语法拒绝，未纳入交付。当前仅对契约中的可选记录，在已检查非空分支按具名字段序列化，空值发送 JSON null。实际编译生成的客户端、挂载、从同一消息分别等待两次独立请求各一次并取提交结果，空值累计 1、记录再加 8 等于 9。未扩大到其他返回类型。
 - bridge4 141/141、过滤 1411、6.10 秒，命令 62.598 秒。mpv2 143/143、过滤 1418、4.79 秒，命令 62.699 秒，含视频两项析构，旧 5 处 E0509 在 b8888373 采用 default 后赋 id，未改 Drop。session2 六个集成目标 15+14+15+4+3+10 共 61 绿，命令 48.275 秒，lib 无例不算通过。命令与 V-03/04 一致。015/018/022 独立执行，018 以正式项目入口装入路由页和后端，保留 store.Init 源与引擎断言，实窗书架内容见 UI-180 demo/018。025 双字段及旧形合成独立核验，VM adapter 在挂载前具名拒绝、合法挂载后 42。T-04 核销。
+
+### 2026-12-13 · V-08 旧 VM 逐项分流与 T-07 直接 AC
+
+以 1268 的权限 2、1269 标准库 54、1272 外部调用 14 为分母。1297 的 vm_file_tests 文件级 ALREADY-COVERED 只能证明已有语料映射，不能证明每项在 ACE 执行。以下对应原 ID，不累计为新增 70 个独立测试。
+
+- b11cb6bd68 将值匹配分支内的完整尾 if 按普通脚本规则归一，修正选中分支却得到填充值的问题。显式 return 的诊断探针没有用作证据。两个 #ignore VM 原段落逐字核对，新 AV 走 language-source-run-v1、d_main、unit，原 stdout 与空 stderr 均验证。
+- 51 个标准库原值检查由 cd9cadaf54 的 4 个 AV 集成函数承担，另 3 个核 1064 的真实环境/进程/文件契约。030～033 与 008、009、012、013 共用相同输入和断言。用当代 API 的 Bool、Option 和 JSON 值核原来的 0/1、索引、类型、内容等，旧 VM 句柄和文本包装不作生产接口。单项回归命令 cargo test --offline --locked -p ace-av --test conformance -- plan1337_ reply_local_and_literal_agree_in_both_profiles --test-threads=1，5/5，过滤 2231，执行 217.73 秒，含真实编译共 300.343 秒。057 首轮仅传字符，复审要求补字符串单标量及反例，等正式组核定。
+- 14 条旧外部调用均以原始源做 AV 反查，ffi-raw1/report.json 的成功预期全部失败，**0 条计为 ACE 通过**。1272 的 10 条通过来自旧 VM，另 3 条 C smoke 原忽略、serde_json 原忽略重放失败。1297 §4 的 DROP-LEGACY、1277 Wave 3 删除 vm_file_tests、1317 的 7024416e1e 物理删除旧执行器及 vm/ffi/c_ffi.rs、rust_stdlib.rs、stdlib/rust_stdlib_dispatch.rs。原 Rust 对象由 push_rust_obj 存入 AutoVM 堆并动态派发，含专用打印形式。按这些依据退役的是隐式头文件/库、VM 动态 Rust 对象和旧 dep 契约。旧拼法及调试串不宣称可运行。1093 仍要求真实 provider、授权和 ABI，19_ffi/imports-callbacks 的 5 AV、5 AC、3 A2R 单列，当前原检查均通过，含 C 原头文件形式具名拒绝与 Rust 缺能力拒绝。无 provider 的旧源失败没有充当正式反例通过。
+- V-09 冻结 cd9cadaf54，par2-run/1 的 case-ac-language-parity 530/530，88.939 秒，退出 0。逐条核 530 个 mn-probe-receipt。1079 由 C4 恢复，实际运行退出 70，原生陷阱记录与加法溢出一致。1124 CSV 由 D-1144-01 恢复，实际运行退出 42。其余 AC-SCOPE-PYTHON 67，D-1144-01 34，C1 12，保留原条件共 113。完整 2702 项含其他目标，346 SKIP、1826 NOT_RUN 均未计入。
+
+|旧 ID|原判据或原输出|处置与现役位置|
+|---|---|---|
+| legacy.20_permission.001_scalar_mode | permission scalar mode: ok | 迁移，同源 AV stdout |
+| legacy.20_permission.002_ext_policy | 1 / 1 / 1 / 0 / 1 | 迁移，同源 AV stdout |
+| legacy.17_cffi.001_strlen.strlen | vm-smoke | C 头/隐式库 退役，原源 source.unsupported |
+| legacy.17_cffi.002_math.math | vm-smoke | C 头/隐式库 退役，原源 source.undefined |
+| legacy.17_cffi.003_string.string | vm-smoke | C 头/隐式库 退役，原源 source.unsupported |
+| legacy.19_rust_std.001_time | ok | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.002_duration | ok | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.003_pathbuf | ok | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.004_duration_print | 500ms | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.005_instant_duration | <Instant> / 5000ms / 500ms | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.006_sync | <Arc> | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.007_pathbuf | src/main.rs | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.008_box_cell | <Box> / <RefCell> | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.009_duration_f64 | 1500ms | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.19_rust_std.010_process_command | ok | VM Rust 堆对象 退役，原源 source.syntax |
+| legacy.20_rust_ffi.001_serde_json | vm-error | 旧 dep/serde_json 退役，原源 source.unsupported |
+| legacy.18_ffi.001_file_exists | 0 | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.003_file_is_dir | 0 | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.006_string_len | 5 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.007_string_is_empty | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.008_string_contains | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.009_string_starts_with | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.010_string_ends_with | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.012_char_is_alpha | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.013_char_is_digit | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.014_json_is_valid | 1 | 迁移，json_legacy_values |
+| legacy.18_ffi.015_json_len | 3 | 迁移，json_legacy_values |
+| legacy.18_ffi.016_json_is_null | 1 | 迁移，json_legacy_values |
+| legacy.18_ffi.017_json_as_bool | 1 | 迁移，json_legacy_values |
+| legacy.18_ffi.018_json_has_key | 1 | 迁移，json_legacy_values |
+| legacy.18_ffi.019_math_abs_f | 3.14 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.020_str_char_at | 104 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.021_str_substr | hello | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.022_str_trim | hello | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.023_str_repeat | ababab | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.024_str_replace | hello auto | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.025_str_case | HELLO | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.026_str_reverse_find | olleh | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.027_str_find | 6 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.028_str_replace_first | hi hello | 迁移，url_regex_legacy_values |
+| legacy.18_ffi.029_str_match_count | 3 | 迁移，url_regex_legacy_values |
+| legacy.18_ffi.030_str_contains | 1 | 迁移，text_char_math_legacy_values 同 8 |
+| legacy.18_ffi.031_str_starts_ends | 1 | 迁移，text_char_math_legacy_values 同 9 |
+| legacy.18_ffi.032_char_is_alpha | 1 | 迁移，text_char_math_legacy_values 同 12 |
+| legacy.18_ffi.033_char_is_digit | 1 | 迁移，text_char_math_legacy_values 同 13 |
+| legacy.18_ffi.034_char_is_alphanum | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.035_char_is_whitespace | 1 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.036_char_to_lower | 97 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.037_char_to_upper | 65 | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.038_json_encode_parse | "hello" / object | 迁移，json_legacy_values |
+| legacy.18_ffi.039_json_get | "auto" / number / 1 / 0 | 迁移，json_legacy_values |
+| legacy.18_ffi.040_json_array | 3 / 1 / 2 | 迁移，json_legacy_values |
+| legacy.18_ffi.041_json_keys | 1 / 1 / 0 | 迁移，json_legacy_values |
+| legacy.18_ffi.042_json_type_as | string / hello | 迁移，json_legacy_values |
+| legacy.18_ffi.043_path_parent | /usr/local / /usr / / | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.044_path_ext_filename | gz / file.txt /  / to | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.045_path_join | gz / readme.md / /home/user | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.046_env_get_set | hello | 既有 sys_d01_d06_1064 环境、argv |
+| legacy.18_ffi.047_time_now.time_now | vm-smoke | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.048_url_encode_decode | hello%20world / hello world / a%3Db%26c%3Dd / a=b&c=d | 迁移，url_regex_legacy_values |
+| legacy.18_ffi.049_url_parts | https / example.com / 8080 / /path/to/page / name=test / section | 迁移，url_regex_legacy_values |
+| legacy.18_ffi.050_regex_is_match | 1 / 0 / 1 / 1 / 0 | 迁移，url_regex_legacy_values |
+| legacy.18_ffi.051_file_write_read | hello auto / 0 | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.052_file_copy_append | hello world | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.053_file_dir_ops | 1 / 1 / in dir | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.054_process_current_dir | ok | 迁移，files_paths_clock_and_cwd |
+| legacy.18_ffi.055_process_args.process_args | vm-smoke | 既有 sys_d01_d06_1064 环境、argv |
+| legacy.18_ffi.056_math_pow | true | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.057_str_is_digit | true | 迁移，text_char_math_legacy_values |
+| legacy.18_ffi.058_read_text_range | 原 10 行 JSON，含边界与 UTF-8 | 既有 sys_d01_d06_1064 十组分块 |
 
 ## 10. 待澄清事项
 
