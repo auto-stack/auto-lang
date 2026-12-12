@@ -6,3 +6,4 @@ pub mod rust_workspace;
 pub mod shared_generation;
 pub mod sidecar;
 pub mod source_owner;
+pub mod web_provider;

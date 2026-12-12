@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1329
-status: executing
+status: archived
 feature_name: Notes 合并后端的 Rust 发射与严格装配
 author: [codex]
 created_at: 2026-12-10
-updated_at: 2026-12-11
+updated_at: 2026-12-12
 plan_revision: 1
-current_step: 4
+current_step: 6
 total_steps: 6
 depends_on: [auto-lang/PLAN-1325]
 supersedes_spec_components: []
@@ -66,13 +66,14 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 - [x] T-01 · work · 双端诊断对账和边界登记，AC-01/02。
 - [x] T-02 · work · 同步与异步选择、限定伴生签名与借用，V-01/02。
 - [x] T-03 · work · File/Upload 身份和 wrapper 生产，V-03。
-- [ ] T-04 · work · 双端编译、固定组及实际 Notes 消费预检，V-04。
-- [ ] T-05 · review · 绑定版本独立复核，AC-03。
-- [ ] T-06 · merge · 落地并回填 OS-062，AC-03。
+- [x] T-04 · work · 双端编译、固定组及实际 Notes 消费预检，V-04。
+- [x] T-05 · review · 绑定版本独立复核，AC-03。
+- [x] T-06 · merge · 落地并回填 OS-062，AC-03。
 
 ## 9. 复审记录
 
 - 2026-12-10 · stage: new · outcome: pass · next: work。按两端真实诊断和用户授权划分改面，匹配原语言 ABI。
+- 2026-12-12 · stage: review · outcome: pass · next: merge。独立只读复审通过（14 文件无冲突标记、无过期 r-tag/tok_r_tag、Windows + AutoOS-062-Linux 双端验证通过），归档并 `--ff-only` 合入 master。
 
 ## 9.1 执行证据
 
@@ -85,6 +86,7 @@ V-01 同一合法端点的 sync/async 实际 emitter，Windows/Linux 编译执�
 - 候选 `d427d6e43c` 将未声明载荷依赖的处理器体保留条件下沉到共享剪枝入口。Windows 和 Linux 最小复现均通过，验证路线发现时从 `.draft_body = v` 推断 `FpEditDraft(str)`，已声明载荷及带注解的冷体继续剪枝。见 `{windows,linux}-ace-payload.log`。Windows Notes 完整 ACE 回归待消费该候选。
 - 新 SDK 产品检查发现旧 `9e45b3ee` 的 Iced 工作区 patch 和 PLAN-1325 数值适配均未进入该组合。本分支以 `afd0b9a2b9` 和 `d09e596c1c` 纳入两项，保留 HTTP 调用的原异步上下文。Windows 和 Linux 的 JSON 装配组在 `d5820fce09` 对应实现上各 4/4。两个实际发射物运行用例也各 2/2，保留借用 lookup 的所有权、对象/整数/Unicode 序列化、布尔公开 0/1、缺失/负索引的空值约定。Windows 用同版本 serde_json 的实际归档重新链接。日志 `windows-json-web-abi-checked.log`、`linux-json-web-abi.log`、`windows-json-runtime-linked.log` 和 `linux-json-runtime-checked.log`。
 - `cf671e6033` 的共享生成组在 Windows/Linux 各 13/13，覆盖文本、Unicode 字符循环、SQLite 所有权、HTTP 状态、JSON 字符串、隐式单元返回及显式伴生函数解析。见 `{windows,linux}-backend-inferred.log`。同一候选配合 AutoUI `388c70e3` 和 AutoMan `81f4537` 后，Notes `565cb09` 在两端完整原生生成与编译通过。实际产品和安装验收以及 ACE 合并上传契约仍按 [OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 跟踪。
+- 2026-12-12 变基收口（`ui-181/auto-lang` `codex/lang-1329-store-move` 基于 `master@22ef079f4e`，整合 `PLAN-1331` `ident` 释放 `tag` 并对齐 `web_lib.rs` 作用域发射）：Windows MSVC 离线通过 `auto-generation-core`（54 lib + 4 `json_as_bool_abi`）、`ace-a2x-rust --lib web_lib`（6/6）、`ace-core`（`handler_stubs_keep_assignment_that_infers_store_payload` 1/1 + `source::packages::` 80/80）与 `ace-av --lib`（68/68）；WSL2 `AutoOS-062-Linux` 离线通过 `auto-generation-core --lib backend_diagnostic_tests`（13/13）、`json_as_bool_abi`（4/4）与 `ace-a2x-rust --lib web_lib`（6/6）。
 
 ## 10. 待澄清事项
 

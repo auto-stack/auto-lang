@@ -47,6 +47,34 @@ const HIDDEN_OBJECT_SCALAR_DFS: &str = r#"node HiddenScalarDfs {
     }
 }"#;
 
+const HIDDEN_OBJECT_EARLY_ERROR: &str = r#"pub type Row {
+    label: str,
+    x: int,
+}
+
+fn sum_rows() int {
+    let left = Row { label: "first-owned", x: 1 }
+    var right = Row { label: "second-owned", x: 2 }
+    if left.x == 1 {
+        return left.x + right.x
+    }
+    return 0
+}
+
+node HiddenEarlyError {
+    msg { Step }
+    model {
+        var count int = 0
+        var board []int = []
+    }
+    view { button "Step" { onclick: .Step } }
+    on {
+        .Step -> {
+            .count += sum_rows()
+        }
+    }
+}"#;
+
 fn compile_package(source: &str, name: &str) -> ComponentEventProgram {
     let units = vec![PackageModuleInput {
         package: "app".into(),
@@ -244,6 +272,54 @@ fn p1192_hidden_object_scalar_dfs_runs_multiple_rounds() {
         assert_eq!(visited(), 6);
         assert_eq!(reveal(), 0);
         assert_eq!(visited(), 12);
+    }
+    let _ = std::fs::remove_dir_all(dll.parent().unwrap());
+}
+
+#[test]
+#[ignore = "explicit build lane: invokes rustc"]
+fn p1328_error_return_releases_the_already_moved_record_field() {
+    let probe = r#"
+#[export_name = "test.fail_second_alloc"]
+pub extern "C" fn test_fail_second_alloc() {
+    coll_with(|state| state.fault_alloc = state.alloc_count + 2);
+}
+#[export_name = "test.live_str_bytes"]
+pub extern "C" fn test_live_str_bytes() -> i64 {
+    a2x_coll_live_str_bytes()
+}
+"#;
+    let (module, dll) = compile_and_check_dll(HIDDEN_OBJECT_EARLY_ERROR, "early_error", probe);
+    let handler = module
+        .entries
+        .iter()
+        .find(|entry| entry.kind == ModuleEntryKind::Handler)
+        .expect("handler entry");
+    let cell = module
+        .cells
+        .iter()
+        .find(|cell| cell.name == "count")
+        .expect("count cell");
+    unsafe {
+        let lib = Library::new(&dll).expect("load cdylib");
+        let init: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.init.v1").unwrap();
+        let step: Symbol<extern "C" fn() -> i32> = lib.get(handler.symbol.as_bytes()).unwrap();
+        let count: Symbol<extern "C" fn() -> i64> = lib.get(cell.symbol.as_bytes()).unwrap();
+        let fault: Symbol<extern "C" fn()> = lib.get(b"test.fail_second_alloc").unwrap();
+        let live_str: Symbol<extern "C" fn() -> i64> = lib.get(b"test.live_str_bytes").unwrap();
+
+        assert_eq!(init(), 0);
+        fault();
+        assert_eq!(step(), -1);
+        assert_eq!(count(), 0, "the failing handler must not commit");
+        assert_eq!(
+            live_str(),
+            0,
+            "the first record's label must be released on the failing path"
+        );
+        assert_eq!(step(), 0);
+        assert_eq!(count(), 3);
+        assert_eq!(live_str(), 0);
     }
     let _ = std::fs::remove_dir_all(dll.parent().unwrap());
 }

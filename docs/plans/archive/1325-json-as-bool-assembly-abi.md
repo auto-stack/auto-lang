@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1325
-status: execution_done
+status: archived
 feature_name: JSON 布尔转换的 Rust ABI 与装配校验
 author: [codex]
 created_at: 2026-12-10
-updated_at: 2026-12-10
+updated_at: 2026-12-12
 plan_revision: 1
 supersedes_spec_components:
   - docs/specs/stdlib/design/backend-assembly.md
 new_spec_components: []
 touched_goals: []
 affects: [stdlib-assembly, json, a2r, web-generation]
-current_step: 3
+current_step: 5
 total_steps: 5
 ---
 
@@ -69,8 +69,8 @@ SD-01 · docs/specs/stdlib/design/backend-assembly.md · 从登记 as_bool 未�
 - [x] T-01 · work · 追踪现行发射路由和严格 proof，实现 ABI 保持的适配并验证真实发射与负控。AC-01。
 - [x] T-02 · work · 运行受影响固定组及双平台最小复现，绑定版本和产物。AC-01、AC-02。
 - [x] T-03 · work · 冻结提交与证据，准备 SD-01 和 OS-062 兼容组合交接。AC-01、AC-02。
-- [ ] T-04 · review · 独立复核，绑定提交及 Plan revision。依赖 T-03，AC-03。
-- [ ] T-05 · merge · 落地、规范沉淀、归档及回填 OS-062。依赖 T-04，AC-04。
+- [x] T-04 · review · 独立复核，绑定提交及 Plan revision。依赖 T-03，AC-03。
+- [x] T-05 · merge · 落地、规范沉淀、归档及回填 OS-062。依赖 T-04，AC-04。
 
 ## 9. 复审记录
 
@@ -80,6 +80,15 @@ SD-01 · docs/specs/stdlib/design/backend-assembly.md · 从登记 as_bool 未�
 - 2026-12-10 · stage: work · OS-062 消费预检。用相同候选在 Windows 和 Linux 各检查 Notes `6479472` 的 72 个真实 API/伴生源单元，64 项通过，共有 6 份 `JsonValue.as_bool` 签名证明。两端余 8 项同错（5 个 `http.post_bearer` 异步/发射模式不匹配，`assets/db` 的 `str` 与 `repository` 的 `tag` 解析）。本预检直接调用生成/装配入口，范围止于源码生成。日志 `{windows,linux}-notes-backend-preflight.log`。
 - 2026-12-10 · stage: work · Windows 固定组 `cargo t auto-stdlib-assembly auto-generation-core` 在候选 `6615fcfe1334bc47a21502fd51dc8120e02b6612` 上通过。装配 40/40，准备与发现合计 112.173 s，执行 4.642 s。生成核心 48/48，准备与发现合计 76.727 s，执行 1.892 s。两组均无排除，清理未分测。命令总墙钟 196.331 s，机器占用另等 204 s。收据 `windows-fixed/results.json`。
 - 2026-12-10 · stage: work · outcome: execution_done · code commit `6615fcfe1334bc47a21502fd51dc8120e02b6612` · next: independent review。SD-01 待复核。OS-062 原 SDK 已回移相同值接收者适配 `38ad29b55e`，Notes Linux 严格后端预检 72/72，30 份证明。Notes `565cb09` 将布尔消费显式保持为 0/1 比较。该依赖集成和产品双格由 OS-062 继续。
+- 2026-12-12 · stage: review · PLAN-1325 r1 · scope: final · outcome: pass · reviewed_commit：master `b3c0f43715`（落地身份），非分支提交 `6615fcfe13` · reviewer：ZCode 独立会话（非实施会话；Windows 单平台，Linux 腿本次未重放，沿用上方 12-10 开发验证记录，按 2026-11-14 裁定不在 Windows 环境执行）。
+  - 落地身份核实：分支 `6615fcfe13` 的四个代码文件已全部在 master，由 PLAN-1329 提交 `b3c0f43715` 以同源候选 `d09e596c1c` 带入。逐文件比对无缺失；`web_lib.rs` 中模块限定的类型推断在 master 为超集臂（`"as_bool" | "as_int" | "len" => I64`）；测试文件 master 为超集（多 1 例）。直接合并分支只会产生 3 个冲突（`web_lib.rs`、测试文件、计划文件）且不引入新代码，故分支不合并。
+  - AC-01/V-01、V-02：`cargo test -p auto-generation-core --test json_as_bool_abi` 在 master `bb030364e4` 上 4/4 通过，0.31 s，无排除（编译 1 m 26 s）。断言实读：三处 0/1 投影、仅 bool 上下文一处 `!= 0`、两份 `JsonValue.as_bool` 为 `SignatureChecked`；裸 bool 与 `{ 2 }` 坏包装在 Embedded/Standalone 两运行时分别拒绝。
+  - AC-01 装配面：`cargo t auto-stdlib-assembly` 在 master `bb030364e4` 上 PASS，命令墙钟 18.3 s（热缓存），无排除。
+  - AC-02/V-03：双平台真实产物执行沿用 12-10 记录（Windows、Linux 各 12/12），本次未重放。
+  - SD-01：`backend-assembly.md` 原把 `as_bool` 列为“已证漂移、一致拒绝”，与落地行为相反，PLAN-1329 未沉淀。本次改写为只接受验证过的 0/1 适配，裸 bool 与坏包装继续拒绝。`supersedes_spec_components` 即该文件，无新增组件。
+  - 遗漏/延后扫描：无 workaround。§10 两项（OS-062 legacy 组合与 PLAN-1320 后组合的消费路径、产品端 Windows 与 NixOS 前置）归 OS-062，不在本计划内关闭。
+  - 健康检查：`ace-a2x-rust` 3 条、`ace-core` 26 条 dead_code 警告为 master 既有，不在本计划改动行内；本计划代码无新增警告、无调试输出。
+- 2026-12-12 · stage: merge · outcome: archived。SD-01 已沉淀到 `docs/specs/stdlib/design/backend-assembly.md`。AC-04 的 OS-062 回填由 PLAN-1329 完成（1329 §9 记录同源候选与 OS 固定回移进入其组合，并作为其 `depends_on`），本计划不再向 auto-os 写入。收尾删除：worktree `C:/Users/zhaop/.codex/worktrees/lang-1325/auto-lang`（先过 `wt-guard.ps1`；其未提交的计划文件改动已全部在 master）与分支 `codex/plan-1325-dev`（Git 视角未合并，按内容已落地删除）；`D:/autostack/plan-artifacts/plan-1325/`（13098 个文件，4.06 GB，38 个顶层项，无 reparse point、无进程占用；主体为 `target-windows`/`target-linux` 构建中间产物及双平台探针日志，日志结论已折入上方记录）整目录删除，无具名持有。
 
 ## 10. 待澄清事项
 

@@ -118,8 +118,17 @@ Upload*/Response/HTTPStream）按名身份，适配变体写入证明单独记�
 
 ## 已证漂移面（如实上报，不擅改公开 ABI）
 
-json.is_valid/is_null/as_bool：公共声明 int，Rust producer bool——跨
-拼写一致拒绝（VM 面 int 在案）；json.len 宽度归一经 cast 壳契约证明。
+json.is_valid/is_null：公共声明 int，Rust producer bool——跨拼写一致拒绝
+（VM 面 int 在案）；json.len 宽度归一经 cast 壳契约证明。
+
+json.as_bool（PLAN-1325）：公共声明保持 int 0/1，Rust producer 保持 bool。
+仅接受经验证的 0/1 适配发射：`if a2r_std::json::as_bool(&value) { 1_i64 } else { 0_i64 }`，
+作为 `AdapterShape::BoolToIntIf` 契约登记（公共参数 JsonValue，公共返回 int，两种运行时），
+与 `JsonValue.has_key` 同一先例。Web Rust 发射器对模块限定 `json.as_bool(v)` 与接收者
+`v.as_bool()` 两种拼写、以及返回 bool 的 inline API 都输出该投影，在显式 bool 上下文追加
+`!= 0` 比较，并提交 `SignatureChecked` 发射证明。直接返回裸 bool 的未适配发射仍以
+`SIGNATURE_DRIFT` 拒绝，参数、返回或包装形状不符以 `SIGNATURE_UNVERIFIED` 拒绝；
+其他 JSON 符号及字符串视图变体沿原支持边界，拒绝漂移原则不变。
 
 ## PLAN-890 owner映射
 

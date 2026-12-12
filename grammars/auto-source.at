@@ -3325,9 +3325,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             opt { colon() {} }
             opt(profiles: [auto-packages]) { colon() {} }
             ann-ty(field: "ty")
-            // PLAN-1083（auto 面）：字段后逗号吸收（命名载荷 `Rect { w int, h int }`
-            // 的同行拼写；冻结面行为不变）。
-            opt(profiles: [auto, auto-packages]) { comma() {} }
+            // Named records can use the same comma delimiter when a checked
+            // desktop backend is compiled through the AGE package profile.
+            opt(profiles: [auto, auto-packages, age-package]) { comma() {} }
         }
         keyword-field-member(profiles: [age-package, auto, auto-packages]) {
             keyword-field-name(field: "name") {}

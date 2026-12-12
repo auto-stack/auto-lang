@@ -6,6 +6,7 @@ license = "MIT"
 
 [dependencies]
 ace-a2x-rust = { path = "../a2x-rust" }
+ace-foreign-contract = { path = "../foreign-contract" }
 auto-ace-config = { path = "../auto-ace-config" }
 auto-api-contract = { path = "../auto-api-contract" }
 auto-host-runtime = { path = "../auto-host-runtime" }

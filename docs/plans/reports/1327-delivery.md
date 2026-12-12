@@ -14,6 +14,6 @@
 
 修复覆盖两项包集合运行时、三项 Windows 原生检查、两项标准库校验、十三项 AGE/AV 检查及七项预算复验。另修复合入时发现的 Wave 2 宽场景入口回归，以及 AutoMusk 具名和位置记录构造中的整数上下文。AutoMusk 同 pin 定向 5.673 秒与全量 5.336 秒均出首帧。Native 所余断言在两侧的闭包指纹均为 `e9082b7f5289a35f`。
 
-新确认的首帧应用为 0。Launcher、Jade Edit、File Manager 的生成 Rust 摘要与历史候选一致。Jade Edit 在 170.011 秒显露 `back::wsys` 的 `has` 局部名源码诊断，File Manager 在 231.733 秒显露 `E0382` 已移动值诊断。剩余源码和后端问题按 [AutoOS PLAN-096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 跟进，生成体量与冷编译按 [PLAN-1328](../1328-a2r-module-size-and-compile-time.md) 跟进。
+新确认的首帧应用为 0。Launcher、Jade Edit、File Manager 的生成 Rust 摘要与历史候选一致。Jade Edit 在 170.011 秒显露 `back::wsys` 的 `has` 局部名源码诊断，File Manager 在 231.733 秒显露 `E0382` 已移动值诊断。剩余源码和后端问题按 [AutoOS PLAN-096](../../../../auto-os/docs/plans/096-os-apps-source-cleanup-and-config-backend.md) 跟进，生成体量与冷编译按 [PLAN-1328](../archive/1328-a2r-module-size-and-compile-time.md) 跟进。
 
 [逐应用审计](../../../../plan-artifacts/plan-1327/phase4-product-merge/report.md) · [复跑入口和 SHA-256 清单](1327-replay.md) · [复审记录](../../reviews/1327-a2r-codegen-record-pack-and-av-backend-builtins-review.md#r3-phase-4-最终复审) · [归档计划](../archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md)

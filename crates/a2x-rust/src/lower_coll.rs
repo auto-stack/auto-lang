@@ -97,6 +97,18 @@ pub fn lower_collections_program(
     Ok(p)
 }
 
+/// Event modules link the standard-library runtime, whose owned collections
+/// release through Rust drop glue on an uncaught error return.
+pub(crate) fn lower_event_collections_program(
+    view: &SemanticView<'_>,
+    entry_name: &str,
+) -> Result<RustProgram, A2xReject> {
+    let entry = view.entry(entry_name)?;
+    let mut program = lower_coll_functions_channel(view, false, true)?;
+    program.entry = rust_fn_name(entry.source_name);
+    Ok(program)
+}
+
 /// PLAN-1115 (T-02): lower a whole ORDINARY-language module (profile
 /// `auto.source.language.av/v1`, aggregates/closures superset) and select
 /// its entry. The ordinary face rides the collections-family lowerer —
@@ -111,7 +123,7 @@ pub fn lower_language_program(
     // PLAN-1168 T-02: the language entry accepts `void` too (unit mains are
     // observed through their prints; the wrapper prints no value line).
     let entry = view.entry_language(entry_name)?;
-    let mut p = lower_coll_functions_channel(view, true)?;
+    let mut p = lower_coll_functions_channel(view, true, false)?;
     p.entry = rust_fn_name(entry.source_name);
     Ok(p)
 }
@@ -119,17 +131,18 @@ pub fn lower_language_program(
 /// Lower every function of a collections view WITHOUT entry selection
 /// (the store's per-fragment produce path needs the function table only).
 pub fn lower_coll_functions(view: &SemanticView<'_>) -> Result<RustProgram, A2xReject> {
-    lower_coll_functions_channel(view, false)
+    lower_coll_functions_channel(view, false, false)
 }
 
 fn lower_coll_functions_channel(
     view: &SemanticView<'_>,
     lang_channel: bool,
+    drop_on_error_return: bool,
 ) -> Result<RustProgram, A2xReject> {
     let mut functions = Vec::new();
     let mut clones: Vec<u32> = Vec::new();
     for f in view.functions() {
-        let (rf, used) = lower_coll_fn_channel(view, f, lang_channel)?;
+        let (rf, used) = lower_coll_fn_with_cleanup(view, f, lang_channel, drop_on_error_return)?;
         for c in used {
             if !clones.contains(&c) {
                 clones.push(c);
@@ -237,6 +250,15 @@ pub fn lower_coll_fn_channel(
     f: &FnFacts<'_>,
     lang_channel: bool,
 ) -> Result<(RustFn, Vec<u32>), A2xReject> {
+    lower_coll_fn_with_cleanup(view, f, lang_channel, false)
+}
+
+fn lower_coll_fn_with_cleanup(
+    view: &SemanticView<'_>,
+    f: &FnFacts<'_>,
+    lang_channel: bool,
+    drop_on_error_return: bool,
+) -> Result<(RustFn, Vec<u32>), A2xReject> {
     let facts = view.body_facts(f).ok_or_else(|| {
         A2xReject::new(
             "a2x.internal",
@@ -256,13 +278,19 @@ pub fn lower_coll_fn_channel(
         }
     }
     let mut freed_temps = std::collections::HashSet::new();
+    let mut error_deep_types = std::collections::HashSet::new();
     for free in facts.err_frees.values().flatten() {
         match *free {
             FreeRef::Local(local) => {
                 freed_locals.insert(local);
             }
-            FreeRef::Temp(expr, _) => {
+            FreeRef::Temp(expr, kind) => {
                 freed_temps.insert(expr);
+                if drop_on_error_return {
+                    if let OwnedKind::Deep(ty) = kind {
+                        error_deep_types.insert(ty.0);
+                    }
+                }
             }
         }
     }
@@ -285,6 +313,7 @@ pub fn lower_coll_fn_channel(
         pending_writebacks: Vec::new(),
         protected: None,
         lang_channel,
+        drop_on_error_return,
         shared_captures: std::collections::HashSet::new(),
         copy_seq: 0,
         branch_locals: Vec::new(),
@@ -383,6 +412,24 @@ pub fn lower_coll_fn_channel(
         });
     }
     w.locals = f.body.locals.clone();
+    if w.drop_on_error_return {
+        let known_deep_type = |id| {
+            view.record(id).is_some() || view.variant(id).is_some() || view.is_dyn_or_object(id)
+        };
+        // Bound the renderer's work by distinct cleanup types. Unknown
+        // helper names still go through the module verifier's rejection.
+        w.drop_on_error_return = error_deep_types.into_iter().all(known_deep_type)
+            && w.freed_locals.iter().all(|local| {
+                match w
+                    .local_ty(hir::LocalId(*local))
+                    .ok()
+                    .and_then(|ty| w.owned_kind_of_ty(ty))
+                {
+                    Some(OwnedKind::Deep(ty)) => known_deep_type(ty.0),
+                    _ => true,
+                }
+            });
+    }
     let mut body: Vec<RStmt> = Vec::new();
     // callee-frame work charge (billing table: 4 WU per call frame); its
     // failure path frees nothing (the frame is empty at entry)
@@ -710,6 +757,7 @@ struct CollLower<'a, 'v> {
     /// the language runtime; the collections channel keeps its frozen
     /// `a2x_coll_fail` shape.
     lang_channel: bool,
+    drop_on_error_return: bool,
     /// PLAN-1168 T-02 (D-1145-03): Capture-role locals whose capture mode
     /// is SHARED (the var-cell write-through). Their Rust binding is an
     /// exclusive borrow of the enclosing binding (`&mut T`), so body
@@ -1263,14 +1311,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
         }
         RStmt::EvalExpr {
-            expr: RExpr::Wrap {
-                inner: Box::new(RExpr::CollCall {
+            expr: self.propagate(
+                RExpr::CollCall {
                     func: "a2x_coll_poll".into(),
                     turbo: None,
                     args: Vec::new(),
-                }),
-                frees: poll_frees,
-            },
+                },
+                poll_frees,
+            ),
         }
     }
 
@@ -1336,6 +1384,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
     }
 
     fn err_frees_of(&self, expr_id: u32) -> Vec<(String, String)> {
+        if self.drop_on_error_return && self.protected.is_none() {
+            return Vec::new();
+        }
         self.facts
             .err_frees
             .get(&expr_id)
@@ -2002,6 +2053,27 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 label: label.clone(),
             }));
         }
+        self.propagate(inner, frees)
+    }
+
+    fn propagate(&self, inner: RExpr, frees: Vec<(String, String)>) -> RExpr {
+        let frees = if self.drop_on_error_return
+            && !frees.iter().any(|(_, call)| {
+                call.strip_prefix("a2x_coll_free_T")
+                    .is_some_and(|suffix| suffix.bytes().all(|byte| byte.is_ascii_digit()))
+            })
+        {
+            // The std guest runtime releases strings and lists in Drop.
+            // Records, variants and dynamic containers drop their owned
+            // fields. Rust drops live slots on return in reverse binding
+            // order and follows transfers into aggregates. In particular,
+            // a fallible operation after a move must not borrow the old slot.
+            // Explicit scoped deaths and caught-error cleanup keep their
+            // verifier schedules.
+            Vec::new()
+        } else {
+            frees
+        };
         RExpr::Wrap {
             inner: Box::new(inner),
             frees,
@@ -2018,10 +2090,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             .into_iter()
             .filter(|(name, _)| name != &format!("e{}", value.0))
             .collect();
-        RExpr::Wrap {
-            inner: Box::new(inner),
-            frees,
-        }
+        self.propagate(inner, frees)
     }
 
     fn block(&mut self, block: hir::BlockId) -> Result<Vec<RStmt>, A2xReject> {
@@ -2741,14 +2810,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         ("a2x_coll_fail".to_string(), Vec::new())
                     };
                     out.push(RStmt::Return {
-                        value: RExpr::Wrap {
-                            inner: Box::new(RExpr::CollCall {
+                        value: self.propagate(
+                            RExpr::CollCall {
                                 func,
                                 turbo: None,
                                 args,
-                            }),
+                            },
                             frees,
-                        },
+                        ),
                     });
                 }
                 hir::Stmt::Drop { local } => {
@@ -5190,10 +5259,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             label,
                         }))
                     } else {
-                        RExpr::Wrap {
-                            inner: Box::new(call),
-                            frees,
-                        }
+                        self.propagate(call, frees)
                     };
                     out.push(RStmt::CollLet {
                         name: name.clone(),

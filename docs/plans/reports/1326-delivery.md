@@ -10,7 +10,7 @@
 
 原审计的所有冻结输入在候选回读时一致。合入版保持相同 App pin、240 秒预算和审计入口。运行时编译产物与收据使用独立冷缓存。
 
-同一组 app 的原始基线参见 [AutoOS PLAN-095 审计](../../../../auto-os/docs/reports/plan-095-a2r-audit.md)。Launcher 的大模块冷编译边界见 [PLAN-1328](../1328-a2r-module-size-and-compile-time.md)。
+同一组 app 的原始基线参见 [AutoOS PLAN-095 审计](../../../../auto-os/docs/reports/plan-095-a2r-audit.md)。Launcher 的大模块冷编译边界见 [PLAN-1328](../archive/1328-a2r-module-size-and-compile-time.md)。
 
 复跑使用 AutoOS 的 scripts/tests/audit_a2r_apps.py，参数和固定输入保存在 `D:/autostack/plan-artifacts/plan-1326`。原覆盖见 comparison.json、apps.json、full-audit/report.json 与 frame-recheck/report.json。合入版见 final-review/repos.json、final-review/three-apps/report.json 与 final-review/ace-a2x-result/results.json。
 

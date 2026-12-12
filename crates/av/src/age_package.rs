@@ -25,12 +25,29 @@ use ace_core::source::age_package::{
 
 mod interaction_events;
 mod effects3d;
+mod advanced_sim;
+mod compute_shader;
+mod large_scene;
+pub use advanced_sim::{
+    project_advanced_sim, AdvancedSimCommand, AdvancedSimRow, IkChain3d, IkSolverKind,
+    KeyframePreset, KeyframeRig3d, NavAgent3d, NavMesh3d, NavMeshPreset, ObservedAdvancedSim,
+    PostFxAdvanced3d, TransmissionMaterial3d,
+};
+pub use compute_shader::{
+    project_compute_shader, ComputeParticleBlend, ComputeParticleMode, ComputeParticles3d,
+    ComputeShaderCommand, ComputeShaderRow, CustomMaterial3d, CustomMaterialPreset,
+    ObservedComputeShader,
+};
 pub use effects3d::{
     ParticleBurstBinding, ParticleBurstEvent,
     project_effects3d, DeformModel, EffectsCommand, ObservedEffectsScene, ParticleBlending,
     ParticleEmitter, ParticleShape,
 };
 pub use interaction_events::InteractionEventSession;
+pub use large_scene::{
+    project_large_scene, BatchedMesh3d, ClusteredLights3d, LargeSceneCommand, LargeSceneRow,
+    ObservedLargeScene, Terrain3d, VoxelChunk3d, VoxelPreset,
+};
 mod lighting_env;
 mod live_view;
 mod opaque_pbr;
