@@ -195,6 +195,15 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AutoUI 19a924e3 把 RqIme 的零尺寸提示改为 Shrink，保留空布局而使真实 Stack 接纳监听器。专用 Linux 同源覆盖包 SHA256 b5fa350c3723e759f4cc8e6ea2fc872904a2e3880cd851031e8dd147f902e035，cargo test --offline -j 2 -p auto-ui-runtime --lib -- stack_keeps_the_ime_listener --test-threads=1 原生 1/1，过滤 1043。发行 e22227c 在 D 上纳入同一修正。nix build --offline 15m00.204s 退出 0，Counter 66yjfgjd22b48fgf5ia140c6v5m7x7r9、Notes 333a3bfsm8zclb2a3qv5c2ck8mziip5h、RQHost 5107jamzw9lxrakz3ikqfa7z6bm763pm，9/863 路径替换，三地 delta SHA256 d3cc2d4c4c63d3e169f65e2b695d27b8aebc45d836cf61dae3351b2fbbb3f668，独立安装机离线导入重装。
 - target-270～307。RQ 客户端 22515/宿主 22576，真实拼音 preedit → 中文、换行、Line-2-🙂，SQLite n-1/6。BEGIN IMMEDIATE 阻塞 41 秒可见 Save failed，second_writer 3 次，-retry 保留且原版字节稳定；解锁后一次保存 n-1/7。关闭客户端和末窗宿主均退出。独立窗重开读回两行，追加换行与 I-中文🙂，保存退出，只读 n-1/8/Verify-1336-D2，三行 hex 与 UTF-8 相符。nqE.log/niE.log SHA256 ee215195c3244592342bcd15897a30ebd91165b5fe7bb45fa314bf0ceeb5c60a / b39886c6ebbf084b8282b2bc850101bc08aba4fb166a421615f1b664a2370eb4。仅计安装态，Counter 键盘及开发态另验。
 - 在途缓存清理限 fixture-target，cargo clean --offline --locked -p ace-core -p ace-av-core -p ace-av 删除 7841 项、20.4 GiB。
+### 2026-12-12 · T-01 方言和 IR
+
+- AutoUI 23d41ec5、AutoLang b0de21a94e。现有 DomainDialect<Output=Infallible> 支持核心语句扩展，复用带作用域的检查点，保留回退、递归注册和错误上下文。UI/Core 同文件混合派发、注册顺序、session 跨端口、scope 过期及其余原案例以当前端口运行，历史 ID 保留，未恢复旧 SDK。修正 scene 声明门与普通调用分流。ui-dialect-consumer 依次 6+12+8+12+4+3+3=48/48。Windows cargo metadata --offline --locked，cargo test --offline --locked --no-run -j4 91.262s（含共享 target 等待），实际运行 1.017s。UI 根锁补 ace-foreign-contract/libc，831 compile-probe 锁同步 libc。
+- AutoUI 77b55954、AutoLang 1b26faf142。迁移旧模型的 Display/ToAtom/ToNode 到当前 IR，HashIf、MacroCall 仅数据与投影，未恢复旧编译器。修正 UiStmt writer 递归，自 10c914c2dc^ 和 f1df03b0^ 核投影。初轮 39 条编译错误、WidgetDecl 缺 design，补足后按相同入口，ast-model-consumer 4/4（构建 8.465s、运行 0.652s），ui-ast-model-consumer 1/1（2.792s、0.573s）。原 v02-golden.txt 36 段 SHA256 1e74a8df6a9eb0f9ca68296223d974795052ba29a05b415fd858893e3f1ac964 未动。AutoUI cargo test --locked --offline -p auto-ui-dialect --lib 88/88，cargo build --locked --offline -p auto-ui-compiler 52.34s 退出 0。方言、编译器仍有 54/48 条告警，未签零告警。其余夹具与四仓门另计。
+
+### 2026-12-12 · 安装态 Counter 两窗
+
+- AutoUI d0b3956b，发行 e4b234d。RQ 仅对控件未捕获的按键走独立窗同一快捷键映射。专用 Linux 原生 cargo test --offline -j2 -p auto-ui-runtime --lib -- native_headless_ --test-threads=1 3/3，过滤 1042，0.54s。离线 nix build 增量 F 7m51.356s 退出 0，8/863 路径变，Counter skj9b4by6gszhp99zg2vvcwwjxi0nnzz、Notes cszqjnjhgpyhbdg4w8b7ljq386kb9mm1、宿主同 E。三地 SHA256 3ea90a9fc516307c015d150909e6860a06af840052335ec0b4c44499a5bc4f77。发行 patch 提交前规范空白上下文标记，专用 Linux 对原归档分别 patch -p1 后 diff -qr 完全一致。源码分支单独整理新增代码格式。
+- target-308～350，仅批准的新安装机。离线更新后 n-1/8，Counter 真实 RQ 客户端 26913、宿主 26963。上下键和 Home、鼠标 +/+/-/Reset 各 0→1→2→1→0；再加一，最大化 1280×732 保留 1。末窗关闭，daemon 和客户端退出，重新打开 0。独立窗 28060，无 RQHost，同键盘和鼠标两次全序，最大化保留 1，关闭无残留，重开 0。仅计实窗行为，OS-062 开发态、准入驱动和发行全部关口未据此签收。
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
