@@ -311,6 +311,18 @@ examples/rust-workspace/testt1/
 /crates/Cargo.lock
 /test/fixtures/modularity/tool-client-consumer/
 /test/fixtures/modularity/*/Cargo.lock
+!/test/fixtures/modularity/ast-model-consumer/Cargo.lock
+!/test/fixtures/modularity/lex-consumer/Cargo.lock
+!/test/fixtures/modularity/dialect-api-consumer/Cargo.lock
+!/test/fixtures/modularity/ui-declarations-consumer/Cargo.lock
+!/test/fixtures/modularity/ui-grammar-consumer/Cargo.lock
+!/test/fixtures/modularity/ui-ast-model-consumer/Cargo.lock
+!/test/fixtures/modularity/language-sdk-consumer/Cargo.lock
+!/test/fixtures/modularity/diagnostics-consumer/Cargo.lock
+!/test/fixtures/modularity/diagnostics-interop-consumer/Cargo.lock
+!/test/fixtures/modularity/web-foundation-consumer/Cargo.lock
+!/test/fixtures/modularity/ui-runtime-consumer/Cargo.lock
+!/test/fixtures/modularity/web-shared-generation-probe/Cargo.lock
 
 # PLAN-888: durable module contracts; runtime receipts remain ignored.
 !scripts/test-governance/recipes.json
@@ -329,6 +341,7 @@ examples/rust-workspace/testt1/
 !crates/auto-lang/test/cases/governance-888/batch-allowlist.json
 
 !scripts/test-governance/input-contract.json
+!scripts/test-governance/ui-owner-coverage.json
 
 !crates/auto-lang/test/cases/ace-m1-expanded/text-q4-contract.json
 

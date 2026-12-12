@@ -22,9 +22,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use auto_parser_api::error::AutoResult;
-use auto_parser_api::session::{CompilerSession, Scenario};
-use auto_parser_api::{DomainDialect, DomainParseContext, DomainStmt};
+use auto_diagnostics::error::AutoResult;
+use auto_host_runtime::session::{CompilerSession, Scenario};
+use auto_ui_dialect::{DomainDialect, DomainParseContext, DomainStmt};
 use auto_ui_dialect::{UiDialect, UiStmt};
 
 /// 探针计数：证明外部方言真实被派发（attempt）与真实接管（accept）。
@@ -127,7 +127,7 @@ impl DomainDialect for ExternalUiDialect {
     fn try_parse_token_stmt(
         &self,
         ctx: &mut dyn DomainParseContext,
-        kind: auto_parser_api::token::TokenKind,
+        kind: auto_ui_dialect::token::TokenKind,
     ) -> AutoResult<Option<DomainStmt<UiStmt>>> {
         UiDialect.try_parse_token_stmt(ctx, kind)
     }

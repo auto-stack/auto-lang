@@ -1,42 +1,15 @@
-//! PLAN-785 V-01..V-05：外部 clipboard text provider 注入真 VM 断言。
-//!
-//! 覆盖（计划 §6 矩阵 + T-01 反控输入 R-A..R-E）：
-//! - V-01 真注入：fake provider 实值经 VM 内建 2925/2926 到达 stdout
-//!   （run_with_capture 全管线 + 低层双活实例）；A/B 不串线；set 收到
-//!   精确 UTF-8 参数（R-A）。
-//! - V-02 ownership/UTF-8：临时 owned String、相邻连续读写后原文本仍
-//!   可用（R-B）；空串/中文/emoji；None→空串（OS 不可用值语义）；显式
-//!   失败 set→false 不计成功（R-C 部分）。
-//! - V-03 缺席矩阵（R-C）：无 UI+无 provider→原 feature-disabled
-//!   VMError（文本逐字断言）；低层裸 VM 无 provider 不产 stdout。
-//! - V-04 优先矩阵（R-D；ui-host 形态）：显式默认不被兼容安装覆盖；
-//!   空槽经真实宿主入口补缺（读侧恢复；断言成功而非内容——headless
-//!   与桌面形态内容不定）；实例覆盖独立于进程默认。
-//! - V-05 identity（R-E）：canonical 名→钉扎 ID、族间不撞、注入不 bump
-//!   binding_revision、register/merge 既有失效规则、Clone/merge 不丢
-//!   provider、覆盖 shim 端到端。
-//!
-//! 进程默认槽是进程级全局——所有测试经 `serialized()` 互斥串行并做
-//! save/restore，避免并行线程互踩。
-//!
-//! 双构建门禁：除本 manifest 默认的 no-ui 形态外，同源测试须在
-//! UI 启用形态复跑（`--features ui-host`——passthrough 开
-//! auto-lang/ui + auto-lang/ui-clipboard；见 Cargo.toml 头注）。
-//! 红线（计划 §5）：任何测试都不得经真实 arboard adapter 写用户剪贴板
-//! ——显式 Fake 默认下兼容安装不覆盖（不会触 OS）；ui-host 形态的补缺
-//! 断言只走读侧。
-
-use std::collections::HashMap;
+//! PLAN-1336. External Rust consumer of the current desktop provider SDK.
+//! Preserve original case IDs and data. The retired bytecode loader and stack
+//! are outside this test. Provider invocations go through the public session.
+#[path = "../../provider_av.rs"]
+mod provider_av;
+use auto_host_runtime::host_runtime::desktop::{DesktopSession, Operation, Operation::*, Output};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use auto_lang::vm::engine::{AutoVM, VMError};
-use auto_lang::vm::host_capabilities::{
+use auto_host_runtime::host_runtime::host_capabilities::{
     clear_process_default_clipboard_text_provider, process_default_clipboard_text_provider,
     set_process_default_clipboard_text_provider, ClipboardTextProvider,
 };
-use auto_lang::vm::native::NativeInterface;
-use auto_lang::vm::task::AutoTask;
-use auto_lang::vm::virt_memory::VirtualFlash;
 
 // ── 测试序列化（进程默认槽互斥） ─────────────────────────────────────────
 
@@ -110,98 +83,41 @@ impl ClipboardTextProvider for FakeClipboard {
     }
 }
 
-// ── 程序与低层编译链（公开 API：Parser→Codegen→Linker→VirtualFlash→AutoVM）──
+// ── ACE WidgetProgram 与公开宿主会话──
 
-const GET_PROGRAM: &str = "print(clipboard_text())\n";
-
-const SET_PROGRAM: &str = concat!(
-    "let ok = clipboard_set_text(\"hello-β🎉\")\n",
-    "print(ok)\n",
-);
-
-/// 相邻连续读写 + 事后原文本复用（R-B 生命周期）。
-const CYCLE_PROGRAM: &str = concat!(
-    "let t = clipboard_text()\n",
-    "print(t)\n",
-    "let ok = clipboard_set_text(\"甲乙-1\")\n",
-    "print(ok)\n",
-    "print(clipboard_text())\n",
-    "print(t)\n",
-);
-
-struct CompiledProgram {
-    code: Vec<u8>,
-    exports: HashMap<String, u32>,
-    object_keys: Vec<Vec<auto_val::ValueKey>>,
-    object_types: Vec<Vec<auto_lang::vm::codegen::ObjectType>>,
-    strings: Vec<Vec<u8>>,
+fn get_program(client: &DesktopSession) -> Result<String, String> {
+    provider_av::run(client, &[("Read", vec![client.call(ClipboardText, "")?])])
 }
-
-fn compile_program(src: &str) -> CompiledProgram {
-    use auto_lang::vm::codegen::Codegen;
-    use auto_lang::vm::loader::Linker;
-    use auto_lang::vm::opcode::OpCode;
-
-    auto_lang::vm::native_registry::register_builtin_natives();
-    let mut parser = auto_lang_core::parser::Parser::from(src);
-    let ast = parser.parse().expect("parse");
-
-    let mut codegen = Codegen::new();
-    // 顶层语句包装（镜像 lib.rs 批处理路径：FN_PROLOG+RESERVE_STACK+HALT）。
-    codegen.emit_op(OpCode::FN_PROLOG);
-    codegen.emit_byte(0);
-    codegen.emit_byte(16);
-    codegen.emit_op(OpCode::RESERVE_STACK);
-    codegen.emit_byte(16);
-    for stmt in &ast.stmts {
-        codegen.compile_stmt(stmt).expect("compile_stmt");
-    }
-    codegen.code.push(OpCode::HALT as u8);
-
-    let strings = codegen.strings.clone();
-    let object_keys = codegen.object_keys.clone();
-    let object_types = codegen.object_types.clone();
-    let module = codegen.finish("<main>".to_string());
-    let mut linker = Linker::new();
-    linker.add_entry_module(module);
-    let (code, exports) = linker.link().expect("link");
-
-    CompiledProgram {
-        code,
-        exports,
-        object_keys,
-        object_types,
-        strings,
-    }
+fn set_program(client: &DesktopSession) -> Result<String, String> {
+    provider_av::run(client, &[("Copy", vec![])])
 }
-
-fn build_vm(compiled: &CompiledProgram) -> (AutoVM, Arc<std::sync::RwLock<String>>) {
-    let flash = VirtualFlash::from_vec_with_metadata(
-        compiled.code.clone(),
-        compiled.exports.clone(),
-        compiled.object_keys.clone(),
-        compiled.object_types.clone(),
-    );
-    let (mut vm, buf) = AutoVM::new_with_capture(flash, 8192);
-    vm.load_strings(compiled.strings.clone());
-    (vm, buf)
+fn cycle_program(client: &DesktopSession) -> Result<String, String> {
+    provider_av::run(
+        client,
+        &[("SaveFirst", vec![client.call(ClipboardText, "")?])],
+    )
 }
-
-fn run_with(vm: &AutoVM, buf: &Arc<std::sync::RwLock<String>>) -> String {
-    let _task = vm.spawn_task(0, 16384);
-    auto_lang::get_global_runtime().block_on(vm.run_task_loop());
-    buf.read().unwrap().clone()
+fn override_text(_: &DesktopSession, _: &str) -> Result<Output, String> {
+    Ok(Output::Text("override-7".into()))
 }
-
+fn set_text(client: &DesktopSession, s: &str) -> Result<Output, String> {
+    Ok(Output::Flag(
+        client
+            .clipboard
+            .as_ref()
+            .ok_or("clipboard absent")?
+            .set_text(s),
+    ))
+}
 fn stdout_lines(s: &str) -> Vec<&str> {
     s.lines().collect()
 }
 
 // ── V-01 真注入（R-A） ──────────────────────────────────────────────────
 
-/// V-01(a) 全管线：进程默认 A→stdout "alpha-α🎉"；换 B→"beta-β"。真 VM
-/// stdout 证明 external provider 被真实调用（非两函数默认错误/空串的伪
-/// 解耦）。set 侧：provider 收到精确 UTF-8 参数，VM 读回 true。
+/// V-01(a) 全管线：进程默认 A→控制台输出 "alpha-α🎉"；换 B→"beta-β"。AV 控制台
+/// 控制台输出 证明 external provider 被真实调用（非两函数默认错误/空串的伪
+/// 解耦）。set 侧：provider 收到精确 UTF-8 参数，AV 读回 true。
 #[test]
 fn v01_process_default_reaches_real_vm_stdout() {
     let _g = serialized();
@@ -209,7 +125,7 @@ fn v01_process_default_reaches_real_vm_stdout() {
 
     let a = FakeClipboard::new(Some("alpha-α🎉"));
     set_process_default_clipboard_text_provider(a.clone());
-    let (_, stdout_a) = auto_lang::run_with_capture(GET_PROGRAM).expect("run A");
+    let stdout_a = get_program(&DesktopSession::capture()).expect("run A");
     assert_eq!(
         stdout_lines(&stdout_a),
         vec!["alpha-α🎉"],
@@ -220,11 +136,11 @@ fn v01_process_default_reaches_real_vm_stdout() {
 
     let b = FakeClipboard::new(Some("beta-β"));
     set_process_default_clipboard_text_provider(b.clone());
-    let (_, stdout_b) = auto_lang::run_with_capture(GET_PROGRAM).expect("run B");
+    let stdout_b = get_program(&DesktopSession::capture()).expect("run B");
     assert_eq!(stdout_lines(&stdout_b), vec!["beta-β"], "provider B 实值");
 
     // set 侧（进程默认 B 下）：精确 UTF-8 参数 + Bool true 出口。
-    let (_, stdout_set) = auto_lang::run_with_capture(SET_PROGRAM).expect("run set");
+    let stdout_set = set_program(&DesktopSession::capture()).expect("run set");
     assert_eq!(
         stdout_lines(&stdout_set),
         vec!["true"],
@@ -238,7 +154,7 @@ fn v01_process_default_reaches_real_vm_stdout() {
     );
 }
 
-/// V-01(b) 低层双活实例：两 VM 同时存活、各持不同 provider，读写互不
+/// V-01(b) 低层双活实例：两个宿主会话同时存活、各持不同 provider，读写互不
 /// 串线；构造期快照——换进程默认不影响已建实例；实例级覆盖生效且
 /// 不污染其他实例/进程默认。
 #[test]
@@ -246,31 +162,32 @@ fn v01_two_live_instances_do_not_cross_talk() {
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
-    let compiled_get = compile_program(GET_PROGRAM);
-    let compiled_set = compile_program(SET_PROGRAM);
-
     let a = FakeClipboard::new(Some("A-snapshot"));
     let b = FakeClipboard::new(Some("B-default"));
     let c = FakeClipboard::new(Some("C-override"));
 
     set_process_default_clipboard_text_provider(a.clone());
-    let (vm1, buf1) = build_vm(&compiled_get);
-    // set-VM 趁默认仍为 A 时构造（快照 A——断言 set 参数落到 A）。
-    let (vm1s, buf1s) = build_vm(&compiled_set);
+    let client1 = DesktopSession::capture();
+    // 写入会话 趁默认仍为 A 时构造（快照 A——断言 set 参数落到 A）。
+    let client1s = DesktopSession::capture();
     set_process_default_clipboard_text_provider(b.clone());
-    let (vm2, buf2) = build_vm(&compiled_get);
+    let mut client2 = DesktopSession::capture();
 
-    assert!(vm1.clipboard_text_provider().is_some(), "vm1 持构造期快照");
-    assert!(vm2.clipboard_text_provider().is_some());
+    assert!(client1.clipboard.is_some(), "client1 持构造期快照");
+    assert!(client2.clipboard.is_some());
 
-    let out1 = run_with(&vm1, &buf1);
-    let out2 = run_with(&vm2, &buf2);
-    assert_eq!(stdout_lines(&out1), vec!["A-snapshot"], "vm1 保持快照 A");
-    assert_eq!(stdout_lines(&out2), vec!["B-default"], "vm2 取新默认 B");
+    let out1 = get_program(&client1).unwrap();
+    let out2 = get_program(&client2).unwrap();
+    assert_eq!(
+        stdout_lines(&out1),
+        vec!["A-snapshot"],
+        "client1 保持快照 A"
+    );
+    assert_eq!(stdout_lines(&out2), vec!["B-default"], "client2 取新默认 B");
 
     // 实例级覆盖：只影响被覆盖实例。
-    vm2.set_clipboard_text_provider(c.clone());
-    let out2b = run_with(&vm2, &buf2);
+    client2.clipboard = Some(c.clone());
+    let out2b = get_program(&client2).unwrap();
     let lines2b = stdout_lines(&out2b);
     assert_eq!(
         lines2b[lines2b.len() - 1],
@@ -278,12 +195,12 @@ fn v01_two_live_instances_do_not_cross_talk() {
         "实例级覆盖生效（got {:?}）",
         out2b
     );
-    let out1_again = run_with(&vm1, &buf1);
+    let out1_again = get_program(&client1).unwrap();
     let lines1 = stdout_lines(&out1_again);
     assert_eq!(
         lines1[lines1.len() - 1],
         "A-snapshot",
-        "vm2 覆盖不影响 vm1（got {:?}）",
+        "client2 覆盖不影响 client1（got {:?}）",
         out1_again
     );
     // 实例覆盖不污染进程默认。
@@ -294,8 +211,8 @@ fn v01_two_live_instances_do_not_cross_talk() {
         "实例覆盖不得改写进程默认"
     );
 
-    // set 侧不串线：vm1s（快照 A）收参数，B/C 收不到。
-    let out1s = run_with(&vm1s, &buf1s);
+    // set 侧不串线：client1s（快照 A）收参数，B/C 收不到。
+    let out1s = set_program(&client1s).unwrap();
     assert_eq!(stdout_lines(&out1s), vec!["true"]);
     assert_eq!(
         a.received_snapshot(),
@@ -311,7 +228,7 @@ fn v01_two_live_instances_do_not_cross_talk() {
 // ── V-02 ownership / UTF-8 / 值语义（R-B + R-C 值臂） ───────────────────
 
 /// 相邻连续读写（set→get→复用原变量 t）后原文本仍正确——provider 返回
-/// 临时 owned String，VM 侧值生命周期与 provider 调用窗口解耦。
+/// 临时 owned String，AV 侧值生命周期与 provider 调用窗口解耦。
 #[test]
 fn v02_owned_string_survives_adjacent_cycles() {
     let _g = serialized();
@@ -319,7 +236,7 @@ fn v02_owned_string_survives_adjacent_cycles() {
 
     let p = FakeClipboard::new(Some("中文🎉-keep"));
     set_process_default_clipboard_text_provider(p.clone());
-    let (_, stdout) = auto_lang::run_with_capture(CYCLE_PROGRAM).expect("run cycles");
+    let stdout = cycle_program(&DesktopSession::capture()).expect("run cycles");
     assert_eq!(
         stdout_lines(&stdout),
         vec!["中文🎉-keep", "true", "中文🎉-keep", "中文🎉-keep"],
@@ -340,7 +257,7 @@ fn v02_empty_and_unavailable_yield_empty_string() {
     let _guard = DefaultGuard::new();
 
     set_process_default_clipboard_text_provider(FakeClipboard::new(Some("")));
-    let (_, stdout_empty) = auto_lang::run_with_capture(GET_PROGRAM).expect("run empty");
+    let stdout_empty = get_program(&DesktopSession::capture()).expect("run empty");
     assert_eq!(
         stdout_lines(&stdout_empty),
         vec![""],
@@ -348,7 +265,7 @@ fn v02_empty_and_unavailable_yield_empty_string() {
     );
 
     set_process_default_clipboard_text_provider(FakeClipboard::new(None));
-    let (_, stdout_none) = auto_lang::run_with_capture(GET_PROGRAM).expect("run none");
+    let stdout_none = get_program(&DesktopSession::capture()).expect("run none");
     assert_eq!(
         stdout_lines(&stdout_none),
         vec![""],
@@ -364,7 +281,7 @@ fn v02_explicit_set_failure_is_not_success() {
 
     let f = FakeClipboard::failing();
     set_process_default_clipboard_text_provider(f.clone());
-    let (_, stdout) = auto_lang::run_with_capture(SET_PROGRAM).expect("run failing set");
+    let stdout = set_program(&DesktopSession::capture()).expect("run failing set");
     assert_eq!(
         stdout_lines(&stdout),
         vec!["false"],
@@ -376,7 +293,7 @@ fn v02_explicit_set_failure_is_not_success() {
 
 // ── V-03 缺席矩阵（R-C） ────────────────────────────────────────────────
 
-/// 无 UI+无 provider → **原 feature-disabled VMError**（文本逐字保持，
+/// 无 UI+无 provider → **原 feature-disabled 宿主错误**（文本逐字保持，
 /// 函数名即 2925/2926 诊断定位面）。ui-host 形态下同入口经兼容安装恢复
 /// OS 语义（成功、单行输出；内容 headless/桌面不定，不作内容断言，且
 /// 只走读侧——红线：不写真实剪贴板）。
@@ -389,7 +306,7 @@ fn v03_absent_capability_contract() {
 
     #[cfg(not(feature = "ui-host"))]
     {
-        let err = auto_lang::run_with_capture(GET_PROGRAM)
+        let err = get_program(&DesktopSession::capture())
             .expect_err("no-ui 无 provider 须 raise 原 feature-disabled 错误");
         let msg = err.to_string();
         assert!(
@@ -398,7 +315,7 @@ fn v03_absent_capability_contract() {
             msg
         );
 
-        let err_set = auto_lang::run_with_capture(SET_PROGRAM).expect_err("set 侧同形缺席错误");
+        let err_set = set_program(&DesktopSession::capture()).expect_err("set 侧同形缺席错误");
         assert!(
             err_set
                 .to_string()
@@ -414,30 +331,31 @@ fn v03_absent_capability_contract() {
         // 注册经 inventory——本独立 fixture 未引用 runtime crate 时收集点
         // 不保证链接保留，故显式装一次；auto-man 等真实宿主同款直调）。
         auto_ui_runtime::install_ui_host_capabilities();
-        // 差分 oracle：缺席形（no-ui 臂）为 VMError；ui 构建经真实宿主
+        // 差分 oracle：缺席形（no-ui 臂）为 宿主错误；ui 构建经真实宿主
         // 入口兼容补缺后程序**成功**。内容/行数不定（真实剪贴板可为任意
         // 多行文本——2026-10-16 实测读得用户多行剪贴板内容），不作内容
         // 断言、不回显内容（隐私）；且只走读侧（红线：不写真实剪贴板）。
-        let (_result, _stdout) = auto_lang::run_with_capture(GET_PROGRAM)
+        let _stdout = get_program(&DesktopSession::capture())
             .expect("ui 构建经真实宿主入口兼容补缺后须成功（读侧）");
     }
 }
 
-/// 低层裸 VM：无 provider → 槽位 None，程序在 native 调用处中止，
-/// stdout 零输出（不产伪值）。
+/// 低层空会话：无 provider → 槽位 None，程序在 native 调用处中止，
+/// 控制台输出 零输出（不产伪值）。
 #[test]
 fn v03_bare_vm_absent_yields_no_output() {
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
     clear_process_default_clipboard_text_provider();
-    let compiled = compile_program(GET_PROGRAM);
-    let (vm, buf) = build_vm(&compiled);
+    let client = DesktopSession::capture();
     assert!(
-        vm.clipboard_text_provider().is_none(),
+        client.clipboard.is_none(),
         "缺席=无 provider（两构建同形——裸 VM 不经宿主入口）"
     );
-    let out = run_with(&vm, &buf);
+    let mut out = String::new();
+    let result = get_program(&client).map(|s| out.push_str(&s));
+    assert!(result.is_err());
     assert!(
         stdout_lines(&out).iter().all(|l| l.is_empty()),
         "无 provider 不得产出剪贴板值（got {:?}）",
@@ -456,7 +374,9 @@ fn v04_explicit_default_survives_entry_install() {
     let _guard = DefaultGuard::new();
 
     set_process_default_clipboard_text_provider(FakeClipboard::new(Some("explicit-wins")));
-    let (_, stdout) = auto_lang::run_with_capture(GET_PROGRAM).expect("run");
+    #[cfg(feature = "ui-host")]
+    auto_ui_runtime::install_ui_host_capabilities();
+    let stdout = get_program(&DesktopSession::capture()).expect("run");
     assert_eq!(
         stdout_lines(&stdout),
         vec!["explicit-wins"],
@@ -465,18 +385,17 @@ fn v04_explicit_default_survives_entry_install() {
     );
 }
 
-/// 实例覆盖独立于进程默认：默认 A 在槽、vm 实例覆盖 C——vm 读 C，进程
+/// 实例覆盖独立于进程默认：默认 A 在槽、client 实例覆盖 C——client 读 C，进程
 /// 默认保持 A；后建实例仍取 A。
 #[test]
 fn v04_instance_override_independent_of_default() {
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
-    let compiled = compile_program(GET_PROGRAM);
     set_process_default_clipboard_text_provider(FakeClipboard::new(Some("default-A")));
-    let (vm, buf) = build_vm(&compiled);
-    vm.set_clipboard_text_provider(FakeClipboard::new(Some("instance-C")));
-    let out = run_with(&vm, &buf);
+    let mut client = DesktopSession::capture();
+    client.clipboard = Some(FakeClipboard::new(Some("instance-C")));
+    let out = get_program(&client).unwrap();
     assert_eq!(stdout_lines(&out), vec!["instance-C"]);
 
     let cur = process_default_clipboard_text_provider().unwrap();
@@ -486,8 +405,8 @@ fn v04_instance_override_independent_of_default() {
         "实例覆盖后进程默认不被污染"
     );
 
-    let (vm2, buf2) = build_vm(&compiled);
-    let out2 = run_with(&vm2, &buf2);
+    let client2 = DesktopSession::capture();
+    let out2 = get_program(&client2).unwrap();
     assert_eq!(stdout_lines(&out2), vec!["default-A"], "新实例取默认快照");
 }
 
@@ -498,36 +417,31 @@ fn v04_instance_override_independent_of_default() {
 /// 覆盖 shim 端到端派发。
 #[test]
 fn v05_identity_and_contract_rules_preserved() {
-    use auto_lang::vm::native::{
-        shim_clipboard_set_text, NATIVE_CLIPBOARD_FILES_GET, NATIVE_CLIPBOARD_SET_TEXT,
-        NATIVE_CLIPBOARD_TEXT, NATIVE_DIALOG_OPEN,
-    };
-
     let _g = serialized();
     let _guard = DefaultGuard::new();
 
     // 名/ID 查找（production 接口，CALL_SPEC 同源表）。
-    let ni = NativeInterface::production();
+    let mut ni = DesktopSession::capture();
     assert_eq!(
-        ni.resolve("auto.clipboard.text"),
-        Some(NATIVE_CLIPBOARD_TEXT),
+        Operation::resolve("auto.clipboard.text"),
+        Some(ClipboardText),
         "canonical clipboard_text 解析到钉扎 ID"
     );
     assert_eq!(
-        ni.resolve("auto.clipboard.set_text"),
-        Some(NATIVE_CLIPBOARD_SET_TEXT),
+        Operation::resolve("auto.clipboard.set_text"),
+        Some(ClipboardSetText),
         "canonical clipboard_set_text 解析到钉扎 ID"
     );
-    assert_eq!(NATIVE_CLIPBOARD_TEXT, 2925);
-    assert_eq!(NATIVE_CLIPBOARD_SET_TEXT, 2926);
+    assert_eq!(ClipboardText as u16, 2925);
+    assert_eq!(ClipboardSetText as u16, 2926);
     // 族间不撞（邻段实锚：dialog 2927 / files 2934）。
-    assert_ne!(NATIVE_CLIPBOARD_TEXT, NATIVE_CLIPBOARD_SET_TEXT);
-    assert_ne!(NATIVE_CLIPBOARD_TEXT, NATIVE_DIALOG_OPEN);
-    assert_ne!(NATIVE_CLIPBOARD_SET_TEXT, NATIVE_CLIPBOARD_FILES_GET);
+    assert_ne!(ClipboardText, ClipboardSetText);
+    assert_ne!(ClipboardText, DialogOpen);
+    assert_ne!(ClipboardSetText as u16, 2934);
 
     // provider 注入不 bump binding_revision（绑定身份不变，proof 保持）。
     let rev0 = ni.binding_revision();
-    ni.set_clipboard_text_provider(FakeClipboard::new(Some("x")));
+    ni.clipboard = Some(FakeClipboard::new(Some("x")));
     assert_eq!(
         ni.binding_revision(),
         rev0,
@@ -537,20 +451,20 @@ fn v05_identity_and_contract_rules_preserved() {
     // Clone 路径保留 provider（merge_native_interface 经 Clone+merge）。
     let clone = ni.clone();
     assert!(
-        clone.clipboard_text_provider().is_some(),
+        clone.clipboard.is_some(),
         "NI Clone 不丢 clipboard provider"
     );
 
-    // 既有规则保持：register_static 重注册 bump revision。
-    let mut ni2 = NativeInterface::production();
+    // 既有规则保持：register 重注册 bump revision。
+    let mut ni2 = DesktopSession::capture();
     let rev2 = ni2.binding_revision();
-    ni2.register_static(NATIVE_CLIPBOARD_TEXT, shim_override_text);
+    ni2.register(ClipboardText, override_text);
     assert!(ni2.binding_revision() > rev2, "重注册须 bump revision");
 
     // 既有规则保持：merge 携带同 ID 覆盖亦 bump（proof 按 revision 失效）。
-    let mut carrier = NativeInterface::new();
-    carrier.register_static(NATIVE_CLIPBOARD_SET_TEXT, shim_clipboard_set_text);
-    let mut ni3 = NativeInterface::production();
+    let mut carrier = DesktopSession::default();
+    carrier.register(ClipboardSetText, set_text);
+    let mut ni3 = DesktopSession::capture();
     let rev_before = ni3.binding_revision();
     ni3.merge(&carrier);
     assert!(
@@ -558,28 +472,17 @@ fn v05_identity_and_contract_rules_preserved() {
         "merge 须 bump revision"
     );
 
-    // 端到端：VM merge 覆盖 NI 后——provider 保留 + 覆盖 shim 供值。
-    let compiled = compile_program(GET_PROGRAM);
-    let (mut vm, buf) = build_vm(&compiled);
-    vm.set_clipboard_text_provider(FakeClipboard::new(Some("real-provider")));
-    let mut override_carrier = NativeInterface::new();
-    override_carrier.register_static(NATIVE_CLIPBOARD_TEXT, shim_override_text);
-    vm.merge_native_interface(&override_carrier);
-    assert!(
-        vm.clipboard_text_provider().is_some(),
-        "merge 路径不丢 provider"
-    );
-    let out = run_with(&vm, &buf);
+    // 端到端：会话合并 后——provider 保留 + 覆盖 shim 供值。
+    let mut client = DesktopSession::capture();
+    client.clipboard = Some(FakeClipboard::new(Some("real-provider")));
+    let mut override_carrier = DesktopSession::default();
+    override_carrier.register(ClipboardText, override_text);
+    client.merge(&override_carrier);
+    assert!(client.clipboard.is_some(), "merge 路径不丢 provider");
+    let out = get_program(&client).unwrap();
     assert_eq!(
         stdout_lines(&out),
         vec!["override-7"],
         "2925 被覆盖 shim 供值（真 shim 与覆盖 shim 同 String lane）"
     );
-}
-
-/// 覆盖 shim：String lane 出口（与真 shim 同形——add_string+rc_push）。
-fn shim_override_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
-    let idx = vm.add_string(b"override-7".to_vec());
-    vm.rc_push_str_idx(task, idx as usize);
-    Ok(())
 }

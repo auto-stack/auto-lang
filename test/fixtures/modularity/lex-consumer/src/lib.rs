@@ -1,16 +1,13 @@
 //! PLAN-789 V01 外部词法消费方（AC-01）。
 //!
-//! 本 crate 的 manifest 是验收证据：唯一依赖是 `auto-lex`（path）——构建并
-//! 运行这些测试证明词法基础（Token/Lexer/位置/错误）可在没有
-//! auto-lang / auto-man / auto-vm / UI 的依赖树里真实工作，不借主库 rlib。
-//! lib 本体无运行时面（纯消费方探针），全部测试代码收在 `#[cfg(test)]`
-//! 模块内——正常 lib 编译零警告（F-789-R1-03）。
+//! PLAN-1320 后通过 auto-ui-dialect 的前端与 IR 实测相同行为。
+//! 无 auto-lang、auto-man 或桌面渲染器依赖，纯 ACE 语言词法另行验证。
 
 #[cfg(test)]
 mod tests {
-    use auto_lex::error::{LexError, LexerError};
-    use auto_lex::lexer::Lexer;
-    use auto_lex::token::{Token, TokenKind};
+    use auto_diagnostics::error::{LexError, LexerError};
+    use auto_ui_dialect::frontend::lexer::Lexer;
+    use auto_ui_dialect::token::{Token, TokenKind};
 
     /// 全量 tokenize 到 EOF，含 EOF token。
     fn tokenize_all(src: &str) -> Vec<Token> {
@@ -73,8 +70,7 @@ mod tests {
 
     #[test]
     fn consumer_keyword_surface_is_interned_in_auto_lex() {
-        // keyword_kind/all_keywords 单一来源在 auto-lex（PLAN-789），LSP/工具
-        // 面经 auto_lang::token re-export 拿到的是同一份。
+        // 核对 UI 方言端口公开的关键字集合与实际识别结果。
         assert_eq!(Token::keyword_kind("fn"), Some(TokenKind::Fn));
         assert_eq!(Token::keyword_kind("view"), Some(TokenKind::View));
         assert_eq!(Token::keyword_kind("Fn"), None);
@@ -155,8 +151,6 @@ mod tests {
             }
             other => panic!("expected UnknownCharacter, got {:?}", other),
         }
-        // 诊断 code 面（miette Diagnostic）由 auto-lex V02 重放与 auto-lang
-        // plan789_lex_extraction 测试覆盖；消费方不直接引 miette，保持
-        // manifest 纯 auto-lex 依赖作为 AC-01 证据。
+        // 诊断码由 diagnostics-consumer 独立核验。
     }
 }

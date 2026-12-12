@@ -27,20 +27,18 @@ def main() -> None:
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
-    env = dict(os.environ, AUTO_HTTP_PORT=str(port), AUTO_EXECUTION_ENGINE="autovm")
+    env = dict(os.environ, AUTO_HTTP_PORT=str(port), AUTO_EXECUTION_ENGINE="av")
     if args.mode == "pre-stopped":
         env["PLAN890_PRESTOPPED"] = "1"
-    scratch = Path(__file__).resolve().parent / "target" / "sdk-runs"
+    scratch = Path(tempfile.gettempdir()) / "sdk-runs"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="p890-sdk-", dir=scratch) as temporary:
         root = Path(temporary)
         source = root / "api.at"
-        source.write_text(
-            '#[api(method = "GET", path = "/api/probe")]\n'
-            f'fn probe() str {{ "{token}" }}\n', encoding="utf-8"
-        )
+        from av_source import write_service
+        write_service(source, "/api/probe", token)
         if args.mode == "plain":
-            source.write_text("40 + 2", encoding="utf-8")
+            source.write_text("fn main() void { print(40 + 2) }", encoding="utf-8")
         with (root / "stdout.txt").open("w+") as stdout, (root / "stderr.txt").open("w+") as stderr:
             command = [str(args.exe.resolve()), str(source)]
             if args.mode in ("installed", "pre-stopped"):
@@ -97,7 +95,7 @@ def main() -> None:
                     finally:
                         connection.close()
                     time.sleep(0.05)
-                assert observed is not None, "Core-only default failed to serve the exact probe value"
+                assert observed is not None, "explicit AV adapter failed to serve the exact probe value"
                 assert child.stdin is not None
                 child.stdin.write("shutdown\n")
                 child.stdin.flush()

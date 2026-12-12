@@ -443,10 +443,8 @@ fn render_instr(m: &MirModule, i: &MirInstr) -> Result<String, MnError> {
         }
         MirInstr::PlaceGet { dst, src } => format!("placeget {dst} {src}"),
         MirInstr::PlaceSet { place, value } => format!("placeset {place} {value}"),
-        // PLAN-972 (T-03): capture-free closure VALUES render (pure
-        // formatting like the widened sets below — the collections emitter
-        // admits construction/indirect-call; EnvGet only exists in
-        // capturing closure bodies and stays a named rejection there).
+        // PLAN-1309 extends the PLAN-972 capture-free surface with
+        // capturing bodies. Include each environment field in cache identity.
         MirInstr::CreateClosure {
             dst,
             callee,

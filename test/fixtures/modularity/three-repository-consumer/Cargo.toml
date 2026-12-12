@@ -6,7 +6,8 @@ publish = false
 
 [dependencies]
 auto-man-core = { path = "../../../../../auto-man/crates/auto-man-core" }
-auto-lang-core = { path = "../../../../crates/auto-lang-core" }
+ace-av = { path = "../../../../crates/av" }
+ace-av-core = { path = "../../../../crates/av-core" }
 auto-tool-protocol = { path = "../../../../crates/auto-tool-protocol" }
 auto-project-model = { path = "../../../../crates/auto-project-model" }
 auto-val = { path = "../../../../crates/auto-val" }

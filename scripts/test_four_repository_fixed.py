@@ -12,6 +12,23 @@ import four_repository as gate
 
 
 class FourOwnerControls(unittest.TestCase):
+    def test_core_install_requires_current_owner_host(self):
+        lang, ui, man = (Path(name) for name in ("lang", "ui", "man"))
+        legs = [{"leg": "man-tcore", "cwd": man}]
+        with patch.object(gate.full.os, "environ", {"AUTO_INSTALL_FAKE_HOST": "stale"}):
+            env = gate.full.child_env(lang, ui, man)
+        host = Path(env["AUTO_INSTALL_FAKE_HOST"])
+        self.assertEqual(host.parent, man / "target/debug")
+        self.assertEqual(host.stem, "fake-host")
+        with patch.object(gate.full, "command", side_effect=[0, 0]) as command:
+            gate.full.man_bootstrap(legs, lang, ui, Path("out"), 10, env)
+            self.assertEqual(command.call_args.args[1], man)
+            self.assertEqual(command.call_args.args[0], [
+                "cargo", "build", "--locked", "-p", "auto-man-install", "--bin", "fake-host"])
+        with patch.object(gate.full, "command", side_effect=[0, 1]):
+            with self.assertRaisesRegex(ValueError, "fake-host"):
+                gate.full.man_bootstrap(legs, lang, ui, Path("out"), 10, env)
+
     def test_distribution_consumer_source_and_closure_controls(self):
         # Run the existing real distribution-consumer oracle, including its
         # current-cohort source/closure mutations, without legacy tm fixtures.
@@ -19,12 +36,30 @@ class FourOwnerControls(unittest.TestCase):
         suite.WebOwnershipTests('test_distribution_rejects_partial_missing_steps_changed_sources_and_unexecuted_commands').debug()
 
     def test_web_original_required_cannot_be_consistently_dropped(self):
-        rows = gate.load(gate.ROOT / 'scripts/test-governance/web-test-migrations.json')['migrations']
-        selected = {r['new']['binary'] + '\t' + r['new']['test'] for r in rows if not r['original_ignored']}
-        gate.owner_selection('web', selected, selected)
-        selected.pop()
+        from test_identity_migrations import web_coverage
+        coverage = web_coverage(gate.ROOT)
+        selected = set(coverage['required'])
+        ids = selected | set(coverage['ignored'])
+        self.assertEqual((len(ids), len(selected)), (194, 192))
+        gate.owner_selection('web', ids, selected)
+        for name in selected:
+            with self.assertRaisesRegex(ValueError, 'migrated required'):
+                gate.owner_selection('web', ids | {'replacement'}, selected - {name} | {'replacement'})
         with self.assertRaisesRegex(ValueError, 'migrated required'):
-            gate.owner_selection('web', selected, selected)
+            gate.owner_selection('web', ids | set(coverage['retirement']['ids']), selected)
+
+    def test_combined_migration_requires_all_current_passes(self):
+        from test_identity_migrations import validate_historical_obligations, web_coverage
+        coverage = web_coverage(gate.ROOT)
+        passed = set(coverage['combined'].values())
+        self.assertEqual(len(passed), 28)
+        ids = coverage['required'] + coverage['ignored']
+        catalog = {'obligations': [{'id': leg + '|' + name.replace('\t', '|')}
+                                   for leg in ('web-unit', 'web-http', 'web-generation') for name in ids]}
+        validate_historical_obligations(catalog, gate.ROOT, combined_passed=passed)
+        passed.pop()
+        with self.assertRaisesRegex(ValueError, 'combined Web consumer'):
+            validate_historical_obligations(catalog, gate.ROOT, combined_passed=passed)
 
     def test_ui_required_and_actual_media_credit_are_both_required(self):
         baseline, required = gate.full.owner_baseline('ui-full')
@@ -41,6 +76,54 @@ class FourOwnerControls(unittest.TestCase):
         victim = sorted(required - moved)[0]
         with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
             gate.owner_selection('ui-full', ids - {victim}, selected - {victim}, credit)
+
+    def test_ui_retirements_are_disjoint_and_cannot_replace_live_tests(self):
+        snapshot = gate.load(gate.full.UI_COVERAGE)
+        original = gate.load(gate.full.DATA)['ui_original']
+        listed, active = gate.full.owner_baseline('ui-full')
+        retired = {test for row in snapshot['retired'] for test in row['ids']}
+        self.assertEqual((len(listed), len(active), len(retired)), (2378, 2373, 1133))
+        self.assertEqual(len(retired - set(original['required_active'])), 14)
+        self.assertEqual(gate.full.minimums()['ui-full']['minimum'], len(active) + 10)
+        gate.owner_selection('ui-full', listed, active)
+        victim = min(active - set(original['required_active']))
+        with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
+            gate.owner_selection('ui-full', listed | retired, (active - {victim}) | retired)
+        with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
+            gate.owner_selection('ui-full', active, active)
+        changed = copy.deepcopy(snapshot)
+        changed['retired'][0]['ids'].pop()
+        with self.assertRaisesRegex(ValueError, 'partition'):
+            gate.full.reconcile_ui_baseline(changed, original)
+        changed = copy.deepcopy(snapshot)
+        changed['ignored'].append(min(active & set(original['required_active'])))
+        with self.assertRaisesRegex(ValueError, 'suppressed'):
+            gate.full.reconcile_ui_baseline(changed, original)
+        with patch.object(gate.full, 'UI_COVERAGE_SHA256', '0' * 64):
+            with self.assertRaisesRegex(ValueError, 'snapshot'):
+                gate.full.owner_baseline('ui-full')
+
+    def test_osconfig_requires_real_inputs_and_binds_the_selected_tool(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = {'AUTOOS_CONFIG_APP_ROOT': td, 'AUTO_UI_TOOL_BIN': str(root / 'tool')}
+            with self.assertRaisesRegex(ValueError, 'AUTOOS_CONFIG_APP_ROOT'):
+                gate.osconfig_inputs(root, env)
+            bins = root / 'auto-os-config-back/target/debug'
+            bins.mkdir(parents=True)
+            front = root / 'auto/src/front'
+            front.mkdir(parents=True)
+            for name in ('auto-os-config-back-server', 'auto-os-config-back-server.exe',
+                         'auto_os_config_back.dll', 'libauto_os_config_back.so', 'libauto_os_config_back.dylib'):
+                (bins / name).write_bytes(b'fixture')
+            for name in ('tool', 'auto/pac.at', 'auto/src/front/app.at', 'auto/src/front/sidebar.at'):
+                (root / name).write_bytes(b'fixture')
+            first = gate.osconfig_inputs(root, env)
+            (front / 'sidebar.at').write_bytes(b'changed')
+            second = gate.osconfig_inputs(root, env)
+            self.assertNotEqual(first['files'], second['files'])
+            (root / 'tool').write_bytes(b'changed')
+            self.assertNotEqual(second['tool'], gate.osconfig_inputs(root, env)['tool'])
 
     def test_man_floor_is_shared_with_receipt_consumer(self):
         with self.assertRaisesRegex(ValueError, 'minimum'):
@@ -93,6 +176,19 @@ class FourOwnerControls(unittest.TestCase):
             row['execution']['meter']['error'] = 'descendant leak'
             with self.assertRaisesRegex(ValueError, 'process tree'):
                 gate.native_proof(row, spec, {}, root / 'check')
+
+    def test_combined_web_requires_real_passes_and_unchanged_invocation(self):
+        spec = gate.combined_web_spec(gate.ROOT)
+        self.assertEqual(spec['cwd'], gate.ROOT / 'test/fixtures/modularity/lang-web-e2e')
+        for command in gate.native_commands(spec):
+            for flag in ('--locked', '--offline', '--config-file'):
+                self.assertIn(flag, command)
+        ok = b'   Summary [  1.023s] 2 tests run: 2 passed (1 slow), 1 skipped\n'
+        gate.verify_combined_summary(ok, 2)
+        for bad, count in ((ok, 1), (ok + ok, 2), (ok.replace(b'2 passed', b'1 passed, 1 failed'), 2),
+                           (b'Summary [ 0s] 0 tests run: 0 passed\n', 0), (b'', 2)):
+            with self.assertRaises(ValueError):
+                gate.verify_combined_summary(bad, count)
 
     def test_output_path_cannot_escape_invocation(self):
         with tempfile.TemporaryDirectory() as td:

@@ -1,4 +1,25 @@
-# PLAN-890 external runtime boundary
+# ACE Web runtime boundary
+
+Run from this directory with the AutoWeb sibling at the recorded revision.
+Set CARGO_TARGET_DIR and TEMP to the plan's isolated build and scratch directories.
+
+```powershell
+$env:PLAN890_NETWORK_TAIL_MS = '250'
+cargo metadata --locked --offline --features boundary --format-version 1 > $null
+cargo test --offline --locked --features boundary -- --test-threads=1
+```
+
+The opt-in boundary compiles the production AV file and text engines, HTTP
+server and transport by path. The fixture adds a bounded delay after the
+transport returns so the caller must join the real network thread. The TCP
+tests check UTF-8 replies, dispatch counts, scope reclamation, bind failure,
+port reuse and rejection of a mismatched launch configuration. The sibling
+web-port-probe exercises the same sources with configured service sessions.
+
+## Historical PLAN-890 baseline
+
+The commands below document the original coverage and its VM dependencies.
+They are retained for assertion accounting during PLAN-1336.
 
 This package compiles the actual service source by path in an external crate.
 It imports the existing public Core SDK and shared owned message types; no VM,

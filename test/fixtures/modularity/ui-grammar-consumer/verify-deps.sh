@@ -13,13 +13,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # 端口冲突会让 rustc -vV 探测失败（801 复审在案），显式禁用 wrapper。
 export RUSTC_WRAPPER=""
 
-TREE="$(cd "$HERE" && cargo tree --workspace --edges normal,build,dev 2>/dev/null)"
+TREE="$(cd "$HERE" && cargo tree --locked --offline --workspace --edges normal,build,dev 2>/dev/null)"
 
 # Match on "<crate> v" so checkout paths containing the repo directory name
 # (e.g. .../.wt/lang-810/auto-lang/crates/...) are not false positives.
-if grep -Eq "(auto-lang|auto-man|auto-vm|auto-ui) v" <<<"$TREE"; then
+if grep -Eq "(auto-lang|auto-lang-core|auto-man|auto-vm|auto-ui|auto-lex|auto-parser-api|auto-ast) v" <<<"$TREE"; then
   echo "FAIL: forbidden crates in the ui-grammar-consumer dependency closure:"
-  grep -E "(auto-lang|auto-man|auto-vm|auto-ui) v" <<<"$TREE"
+  grep -E "(auto-lang|auto-lang-core|auto-man|auto-vm|auto-ui|auto-lex|auto-parser-api|auto-ast) v" <<<"$TREE"
   exit 1
 fi
 

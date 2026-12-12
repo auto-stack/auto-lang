@@ -1,13 +1,6 @@
 //! PLAN-793 V01 外部诊断消费方（AC-01）。
 //!
-//! 本 crate 的 manifest 是验收证据：正常依赖只有 auto-diagnostics
-//! （诊断单一来源）、auto-lex（LexError/LexerError 构造面，本就在
-//! auto-diagnostics 闭包内）与 miette（Diagnostic 投影 trait）——构建并
-//! 运行这些测试证明诊断基础（各族错误/attach source/格式化/建议）
-//! 可在没有 auto-lang / auto-man / auto-vm / UI 的依赖树里真实工作，
-//! 不借主库 rlib。lib 本体无运行时面（纯消费方探针），全部测试代码
-//! 收在 `#[cfg(test)]` 模块内——正常 lib 编译零警告（对齐 F-789-R1-03）。
-//!
+//! Independent diagnostic projection, including lexical errors and spans.
 //! 期望值取自 PLAN-793 V02 冻结件（docs/plans/attachments/793/
 //! v02-golden-frozen.json 对应案例的逐字段值，非新造）。
 
@@ -17,8 +10,7 @@ mod tests {
         attach_source, find_best_match, format_error, pos_to_span, span_from, AutoError,
         ComptimeError, LexerError, NameError, RuntimeError, SyntaxError, TypeError, Warning,
     };
-    use auto_lex::error::LexError;
-    use auto_lex::token::Pos;
+    use auto_diagnostics::error::{LexError, Pos};
     use miette::Diagnostic;
 
     fn variant(e: &AutoError) -> &'static str {

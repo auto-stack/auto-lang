@@ -1,47 +1,39 @@
-//! PLAN-801 V03（AC-02）：新接口方言的生产派发——新旧混排、同段顺序、
-//! with_session 保留。None/Err 恢复与递归传播腿由 v01_v05/r1（model 实现
-//! 已走新接口）与 r1 内联旧 trait 方言共同覆盖，本文件补混合与顺序差异面。
-//!
-//! oracle 区分度：顺序/命中由 attempts/accepts 计数与产出节点共同证明，
-//! 不只断言无 panic。
+//! PLAN-801 V03. Combine a scoped UI domain with registered Core dialects.
+//! Preserve registration order, hit counts and the original statement values.
 
+use auto_ui_dialect::{DomainDialect, DomainParseContext, DomainStmt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use auto_ast::ast::{Expr, Stmt};
 use auto_diagnostics::error::AutoResult;
-use auto_lang_core::parser::Parser;
-use auto_lang_core::session::CompilerSession;
-use auto_parser_api::{ExternalDialect, ParseContext};
+use auto_host_runtime::session::CompilerSession;
+use auto_ui_dialect::ir::{Expr, Stmt};
+use auto_ui_dialect::UiParser as Parser;
 use auto_ui_dialect::{UiCode, UiStmt};
 use dialect_api_consumer::{ExternalUiDialect, Probe};
 use ui_dialect_consumer::{LegacyProbe, LegacyProbeDialect};
 
-/// UI 领域组合与非 UI 旧 trait 分别经各自公开入口真实接管。
+/// 同一源文件中的 UI 与 Core 语句各由相应端口接管。
 #[test]
 fn v03_mixed_new_and_old_dialects_dispatch_independently() {
     let model_probe = Arc::new(Probe::default());
     let legacy_probe = Arc::new(LegacyProbe::default());
-    let model_ast = Parser::from("model { count int = 1 }")
+    let model_ast = Parser::from("model { count int = 1 }\nprobe 7")
+        .with_core_dialect(Box::new(LegacyProbeDialect::new(legacy_probe.clone())))
         .with_session(CompilerSession::ui())
         .parse_domain(&ExternalUiDialect::new(model_probe.clone()))
         .map(UiCode)
-        .expect("domain model parse");
-    let legacy_ast = Parser::from("probe 7")
-        .with_session(CompilerSession::ui())
-        .with_dialect(
-            Box::new(LegacyProbeDialect::new(legacy_probe.clone())),
-            auto_lang::dialect::DialectPriority::Append,
-        )
-        .parse()
-        .expect("legacy Core parse");
+        .expect("mixed UI and Core parse");
     assert_eq!(model_probe.accepts.load(Ordering::SeqCst), 1);
     assert_eq!(legacy_probe.accepts.load(Ordering::SeqCst), 1);
     assert!(matches!(
         model_ast.domain_stmts().next(),
         Some(UiStmt::ModelBlock(_))
     ));
-    assert!(matches!(&legacy_ast.stmts[0], Stmt::Expr(Expr::Int(7))));
+    assert!(matches!(
+        model_ast.core_stmts().next(),
+        Some(Stmt::Expr(Expr::Int(7)))
+    ));
 }
 
 /// 同段（Override）内按注册顺序咨询：先注册者先被调用，其 Ok(None) 让行后
@@ -50,7 +42,8 @@ struct YieldingDialect {
     attempts: Arc<AtomicUsize>,
 }
 
-impl ExternalDialect for YieldingDialect {
+impl DomainDialect for YieldingDialect {
+    type Output = std::convert::Infallible;
     fn matches(&self, _s: &CompilerSession) -> bool {
         true
     }
@@ -59,9 +52,9 @@ impl ExternalDialect for YieldingDialect {
     }
     fn try_parse_stmt(
         &self,
-        _ctx: &mut dyn ParseContext,
+        _ctx: &mut dyn DomainParseContext,
         _keyword: &str,
-    ) -> AutoResult<Option<Stmt>> {
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         self.attempts.fetch_add(1, Ordering::SeqCst);
         Ok(None)
     }
@@ -72,16 +65,10 @@ fn v03_same_section_registration_order_is_consulted_in_order() {
     let first_attempts = Arc::new(AtomicUsize::new(0));
     let ast = Parser::from("pick")
         .with_session(CompilerSession::ui())
-        .with_external_dialect(
-            Box::new(YieldingDialect {
-                attempts: first_attempts.clone(),
-            }),
-            auto_parser_api::DialectPriority::Override,
-        )
-        .with_external_dialect(
-            Box::new(RecordingPickerDialect::default()),
-            auto_parser_api::DialectPriority::Override,
-        )
+        .with_core_dialect(Box::new(YieldingDialect {
+            attempts: first_attempts.clone(),
+        }))
+        .with_core_dialect(Box::new(RecordingPickerDialect::default()))
         .parse()
         .expect("让行后后注册方言接管 pick");
     assert_eq!(first_attempts.load(Ordering::SeqCst), 1, "先注册者先被咨询");
@@ -103,7 +90,8 @@ impl Default for RecordingPickerDialect {
     }
 }
 
-impl ExternalDialect for RecordingPickerDialect {
+impl DomainDialect for RecordingPickerDialect {
+    type Output = std::convert::Infallible;
     fn matches(&self, _s: &CompilerSession) -> bool {
         true
     }
@@ -112,12 +100,12 @@ impl ExternalDialect for RecordingPickerDialect {
     }
     fn try_parse_stmt(
         &self,
-        ctx: &mut dyn ParseContext,
+        ctx: &mut dyn DomainParseContext,
         _keyword: &str,
-    ) -> AutoResult<Option<Stmt>> {
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         self.accepts.fetch_add(1, Ordering::SeqCst);
         ctx.expect_keyword("pick")?;
-        Ok(Some(Stmt::Expr(Expr::Int(11))))
+        Ok(Some(DomainStmt::Core(Stmt::Expr(Expr::Int(11)))))
     }
 }
 

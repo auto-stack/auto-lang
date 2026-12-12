@@ -1,4 +1,6 @@
 """Native owner contracts for Web delivery, independent of retired scheduling."""
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -23,10 +25,35 @@ def owner_specs(roots):
         result[name] = spec
     return result
 
+# PLAN-1336: freeze the owner IDs independently of each run's discovery.
+# The legacy minimum was 3117 including media. Retired IDs earn no credit.
+UI_COVERAGE = DATA.with_name('ui-owner-coverage.json')
+UI_COVERAGE_SHA256 = 'ca2180dd47c8816130cd35ad678d09e1f865694bbfb0f1cdfc153b47f99fb6c7'
+
+
 def owner_baseline(name):
-    if name != 'ui-full': raise ValueError('no baseline for owner: '+name)
-    row = load(DATA)['ui_original']
-    return set(row['required_listed']), set(row['required_active'])
+    if name != 'ui-full':
+        raise ValueError('no baseline for owner: ' + name)
+    raw = UI_COVERAGE.read_bytes().replace(b'\r\n', b'\n')
+    if hashlib.sha256(raw).hexdigest() != UI_COVERAGE_SHA256:
+        raise ValueError('UI coverage manifest differs from the reviewed snapshot')
+    return reconcile_ui_baseline(json.loads(raw), load(DATA)['ui_original'])
+
+
+def reconcile_ui_baseline(snapshot, original):
+    listed = set(snapshot['listed'])
+    ignored = set(snapshot['ignored'])
+    retired = [test for row in snapshot['retired'] for test in row['ids']]
+    removed = set(retired)
+    moved = {row['old'] for row in load(DATA.with_name('media-test-migrations.json'))['migrations']}
+    if (len(listed) != len(snapshot['listed']) or not ignored <= listed
+            or len(removed) != len(retired) or removed & (listed | moved)
+            or removed != set(original['required_listed']) - listed - moved):
+        raise ValueError('UI retirement does not partition the original IDs')
+    active = listed - ignored
+    if set(original['required_active']) - moved - removed - active:
+        raise ValueError('historically active UI identity suppressed')
+    return listed, active
 
 def ui_original_baseline():
     row = load(DATA)['ui_original']
@@ -117,13 +144,16 @@ def check_minimum(legs, label, count):
 
 
 def man_bootstrap(legs_spec, lang, ui, out, timeout, env):
-    """Same bootstrap contract as scripts/cross-repo-tiers.py: te-child and
-    auto-ui-tool are real cross-repository binaries Man integration tests spawn."""
+    """Build the real tools used by Man integration and Core install tests."""
     commands = []
     if any(leg["leg"] == "man-ti" for leg in legs_spec):
         commands.append((ui, ["cargo", "build", "--locked", "-p", "auto-ui-tools"]))
     if any(leg["leg"] in ("man-ti", "man-tcore") for leg in legs_spec):
         commands.append((lang, ["cargo", "build", "--locked", "-p", "auto-tool-execution", "--bin", "te-child"]))
+    for leg in legs_spec:
+        if leg["leg"] == "man-tcore":
+            commands.append((leg["cwd"], ["cargo", "build", "--locked", "-p", "auto-man-install",
+                                          "--bin", "fake-host"]))
     results = []
     for index, (cwd, cmd) in enumerate(commands):
         code = command(cmd, cwd, out / f"bootstrap-{index}.log", timeout, env)
@@ -142,5 +172,8 @@ def child_env(lang, ui, man):
     te_child = str(lang / "target/debug" / f"te-child{exe}")
     result.setdefault("AUTO_TE_CHILD_BIN", te_child)
     result.setdefault("TE_CHILD_BIN", te_child)
+    # The Core workspace has its own target tree. Pin the host built from
+    # this owner even if the caller has a different installation configured.
+    result["AUTO_INSTALL_FAKE_HOST"] = str(man / "target/debug" / f"fake-host{exe}")
     return result
 

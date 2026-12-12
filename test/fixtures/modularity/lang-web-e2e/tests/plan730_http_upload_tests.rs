@@ -1,225 +1,5 @@
-//! PLAN-730: HTTP 服务端上传（T-01 平台探针 + 后续单元/e2e 族）。
-//!
-//! 本文件随任务推进扩充：T-01 = no-replace 原语/同卷判定/rename 语义探针
-//! （决策报告 §3 的平台证据）；T-03/T-04 追加 parser/预算/存储矩阵；
-//! `http_e2e_plan730` 真 TCP 族挂在 `test-http-e2e` feature 下。
-
-// ============================================================================
-// T-01 平台探针：create-only 原子发布原语（Windows/Linux 双面证据）
-// ============================================================================
-
-mod plan730_probe {
-    use std::path::{Path, PathBuf};
-
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plan730-probe-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("probe temp dir");
-        dir
-    }
-
-    /// P1（Windows 核心）：`std::fs::hard_link` 对已存在目标失败
-    /// （ERROR_ALREADY_EXISTS / EEXIST）——std 级**原子 create-only** 原语。
-    /// 成功路径：hard_link 后 staging 与 target 同内容，删 staging 后
-    /// target 完整保留（发布语义 = link + unlink）。
-    #[test]
-    fn plan730_probe_hard_link_is_create_only() {
-        let dir = temp_dir("hardlink");
-        let staging = dir.join("staging.part");
-        std::fs::write(&staging, b"plan730 probe payload").unwrap();
-
-        // 已存在目标 → AlreadyExists（不覆盖、不改既有内容）。
-        let occupied = dir.join("occupied.bin");
-        std::fs::write(&occupied, b"original").unwrap();
-        let err = std::fs::hard_link(&staging, &occupied).expect_err("must refuse existing target");
-        assert_eq!(
-            err.kind(),
-            std::io::ErrorKind::AlreadyExists,
-            "hard_link over existing target must be AlreadyExists (got {err:?})"
-        );
-        assert_eq!(std::fs::read(&occupied).unwrap(), b"original");
-
-        // 新目标 → 成功；删 staging 后 target 保留（link 计数语义）。
-        let target = dir.join("published.bin");
-        std::fs::hard_link(&staging, &target).expect("fresh hard_link succeeds");
-        assert_eq!(std::fs::read(&target).unwrap(), b"plan730 probe payload");
-        std::fs::remove_file(&staging).unwrap();
-        assert_eq!(
-            std::fs::read(&target).unwrap(),
-            b"plan730 probe payload",
-            "target survives staging removal"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// P2（反证）：`std::fs::rename` 在 Windows = MoveFileExW
-    /// (REPLACE_EXISTING)、在 Linux = rename(2)——**两者都覆盖已存在
-    /// 目标**，不满足 create-only 合同（决策报告 §3 的拒绝理由）。
-    #[test]
-    fn plan730_probe_rename_replaces_existing() {
-        let dir = temp_dir("rename");
-        let staging = dir.join("staging.part");
-        std::fs::write(&staging, b"new content").unwrap();
-        let target = dir.join("target.bin");
-        std::fs::write(&target, b"original").unwrap();
-        std::fs::rename(&staging, &target).expect("std rename overwrites by platform semantics");
-        assert_eq!(
-            std::fs::read(&target).unwrap(),
-            b"new content",
-            "rename replaced the target — NOT create-only"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// P3：同卷前置判定证据——Windows 走 canonicalize 前缀
-    /// （`\\?\C:\` / `\\?\Volume{GUID}\`），unix 走 st_dev。同卷 staging
-    /// 才能用 hard_link 原子发布（跨卷 → 配置错误，须在读取 body 前拒绝）。
-    #[test]
-    fn plan730_probe_same_volume_detection() {
-        let root = temp_dir("volume");
-        let staging = root.join("private-staging");
-        std::fs::create_dir_all(&staging).unwrap();
-        let same_volume = same_volume_probe(&root, &staging);
-        assert!(same_volume, "sibling dirs on the same volume");
-
-        // 嵌套关系（staging 在 root 之内）必须被词法检查拒绝（私有性合同）。
-        let nested = root.join("public/nested");
-        std::fs::create_dir_all(&nested).unwrap();
-        assert!(
-            is_lexically_inside(&root, &nested),
-            "lexical nesting detected"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    fn volume_key(p: &Path) -> String {
-        let canon = std::fs::canonicalize(p).expect("canonicalize probe dir");
-        let s = canon.to_string_lossy().to_string();
-        #[cfg(windows)]
-        {
-            // `\\?\C:\x` / `\\?\Volume{GUID}\x` → 卷键 = 第三个反斜杠前的段。
-            if let Some(rest) = s.strip_prefix(r"\\?\") {
-                if let Some(idx) = rest.find('\\') {
-                    return rest[..idx].to_ascii_lowercase();
-                }
-            }
-            s.to_ascii_lowercase()
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let dev = std::fs::metadata(&canon).map(|m| m.dev().to_string());
-            dev.unwrap_or(s)
-        }
-    }
-
-    fn same_volume_probe(a: &Path, b: &Path) -> bool {
-        volume_key(a) == volume_key(b)
-    }
-
-    fn is_lexically_inside(parent: &Path, child: &Path) -> bool {
-        let p = parent.canonicalize().unwrap();
-        let c = child.canonicalize().unwrap();
-        c.starts_with(&p)
-    }
-}
-
-// ============================================================================
-// T-02：路由能力分类 + 加载期合同诊断 + VM 纯面 native 探针
-// ============================================================================
-
-mod plan730_t02 {
-    /// 路由分类门：方法+参数类型双条件——声明 UploadRequest 参数的 fn 才
-    /// 是上传路由；同名用户函数/普通参数不误判（AC-01 反例）。
-    #[test]
-    fn plan730_route_classification_by_param_type() {
-        use auto_web::http_server::{
-            record_api_param_sigs, route_declares_upload, ApiParamSig,
-        };
-        let sig = |name: &str, ty: &str| ApiParamSig {
-            name: name.to_string(),
-            ty: ty.to_string(),
-        };
-        record_api_param_sigs(
-            "upload_doc",
-            vec![sig("req", "UploadRequest"), sig("meta", "str")],
-        );
-        record_api_param_sigs("plain_json", vec![sig("data", "str")]);
-        record_api_param_sigs("req_named_str", vec![sig("req", "str")]);
-        assert!(route_declares_upload("upload_doc"));
-        assert!(!route_declares_upload("plain_json"));
-        // 名为 req 的普通 str 参数不是注入参数（类型识别优先于命名约定）。
-        assert!(!route_declares_upload("req_named_str"));
-        assert!(!route_declares_upload("no_such_fn"));
-    }
-
-    /// 加载期合同诊断：GET 上传方法、body 参数混用、缺 UploadRequest 的
-    /// UploadReceipt 返回——编译错误指名（AC-01/AC-07 的加载面）。
-    #[test]
-    fn plan730_codegen_upload_contract_diagnostics() {
-        let get_upload = r#"
-#[api(method = "GET", path = "/up")]
-fn up(req UploadRequest) UploadReceipt {
-    return http.upload_error(500, "x")
-}
-"#;
-        let err = auto_lang::run_with_capture(get_upload).expect_err("GET upload must be rejected");
-        let msg = format!("{err:?}");
-        assert!(msg.contains("POST/PUT"), "method diagnostic: {msg}");
-
-        let mixed_body = r#"
-#[api(method = "POST", path = "/up")]
-fn up(req UploadRequest, note str) UploadReceipt {
-    return http.upload_error(500, "x")
-}
-"#;
-        let err = auto_lang::run_with_capture(mixed_body).expect_err("body param must be rejected");
-        let msg = format!("{err:?}");
-        assert!(
-            msg.contains("upload endpoints allow only path params"),
-            "{msg}"
-        );
-
-        let no_param = r#"
-#[api(method = "POST", path = "/up")]
-fn up() UploadReceipt {
-    return http.upload_error(500, "x")
-}
-"#;
-        let err = auto_lang::run_with_capture(no_param).expect_err("receipt without request rejected");
-        let msg = format!("{err:?}");
-        assert!(msg.contains("no UploadRequest param"), "{msg}");
-    }
-
-    /// 合法形态的编译/运行证明经 T-05/T-08 e2e（start_server fixture——
-    /// run_with_capture 对含 #[api] 路由的程序会自动起服并阻塞，不适用）。
-
-    /// VM 纯面 native：upload_error 构造登记收据（零 I/O）；upload_metadata
-    /// 未知句柄返回可观察冲突形态（不挂死）。
-    #[test]
-    fn plan730_vm_upload_error_and_metadata_probe() {
-        let code = r#"
-let receipt = http.upload_error(401, "missing token")
-let unknown = http.upload_metadata(99999)
-print("done")
-"#;
-        let (_, out) = auto_lang::run_with_capture(code).expect("run");
-        assert!(out.contains("done"), "{out}");
-        let (reqs, sessions, receipts) = auto_lang::vm::ffi::http_upload::vm_upload_counts();
-        assert_eq!(reqs, 0, "no injected capability in plain script");
-        assert!(receipts >= 1, "upload_error receipt registered");
-        assert_eq!(sessions, 0);
-        // 编组门反例：普通 fn（非 #[api]）不在上传返回表。
-        assert!(!auto_web::http_server::fn_is_api_upload_return(
-            "main"
-        ));
-    }
-}
-
-// ===========================================================================
-// e2e（`test-http-e2e` 串行档）：VM 默认 HTTP 真 TCP 上传矩阵（T-05）。
-// 生成 Rust 腿 + 727/729 互通在 T-06/T-08（auto-man api_gen 测试 + 本族扩展）。
-// ===========================================================================
-
+//! PLAN-730: upload and download against production A2R transport adapters.
+include!(concat!(env!("OUT_DIR"), "/upload.rs"));
 mod http_e2e {
     use std::io::{Read, Write};
     use std::net::TcpStream;
@@ -236,7 +16,7 @@ mod http_e2e {
 
     fn temp_roots(tag: &str) -> (PathBuf, PathBuf) {
         let base = std::env::temp_dir().join(format!("plan730-e2e-{}-{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir(&base).unwrap();
         let root = base.join("public");
         let staging = base.join("private-staging");
         std::fs::create_dir_all(root.join("mp")).unwrap();
@@ -245,112 +25,154 @@ mod http_e2e {
         (root, staging)
     }
 
-    /// .at 字符串字面量：反斜杠必须转正斜杠（729 同款约束）。
-    fn fwd(p: &std::path::Path) -> String {
-        p.to_string_lossy().replace('\\', "/")
+    struct Service {
+        stop: Option<tokio::sync::oneshot::Sender<()>>,
+        thread: Option<std::thread::JoinHandle<()>>,
     }
-
-    /// PLAN-755 T-02：启动诊断有界化。751-R2 复验实证——启动失败（如
-    /// SIGNATURE_UNVERIFIED，`auto_lang::run` 32ms 即返 Err）被 `let _ =` 吞掉
-    /// 后，客户端 connect-refused 等待把它藏成 nextest 120s TERMINATING
-    /// （本机每次拒绝连接实测 ~2.15s，50+60 次重试远超击杀线）。run 的
-    /// Err/panic 载荷必须在 ready 窗口内有界上报（R2 共享核心），不得落入
-    /// 客户端等待。
-    pub(super) fn start_server(code: &str, port: u16) -> u16 {
-        crate::install_web_http_host();
-        auto_lang::vm::ffi::stdlib::clear_http_routes();
-        std::env::set_var("AUTO_HTTP_PORT", port.to_string());
-        let code = code.to_string();
-        let outcome_rx = auto_web::http_server::spawn_outcome_reporter_for_test(
-            8 * 1024 * 1024,
-            "auto_lang::run",
-            move || auto_lang::run(&code),
-        );
-        for _ in 0..50 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                return port;
-            }
-            if let Ok(outcome) = outcome_rx.try_recv() {
-                panic!("test server failed to start on port {port}: {outcome}");
-            }
-            std::thread::sleep(Duration::from_millis(100));
+    impl Drop for Service {
+        fn drop(&mut self) {
+            let _ = self.stop.take().unwrap().send(());
+            self.thread.take().unwrap().join().unwrap();
         }
-        panic!(
-            "test server never accepted connections on port {port}: {}",
-            outcome_rx.try_recv().unwrap_or_else(|_| {
-                "auto_lang::run still blocking but the port is not accepting".to_string()
-            })
-        );
     }
-
-    /// 上传程序：multipart/raw 端点 + 业务拒绝 + 早拒 + 729 下载路由 +
-    /// middleware guard（http.server.use 注册）。
-    fn upload_program(root: &std::path::Path, staging: &std::path::Path) -> String {
-        let root_s = fwd(root);
-        let staging_s = fwd(staging);
-        let mut src = format!(
-            r#"
-fn plan730_guard(info str) ?str {{
-    if info.contains("/guarded/") {{
-        return "{{\"error\":\"auth required\"}}"
-    }}
-    return nil
-}}
-
-fn plan730_block_all(info str) str {{
-    return "{{\"error\":\"blocked\"}}"
-}}
-
-#[api(method = "POST", path = "/api/uploads/mp")]
-fn upload_mp(req UploadRequest) ~UploadReceipt {{
-    let session = http.upload_receive(req, "{root_s}", "{staging_s}", "{{\"mode\":\"multipart\",\"text_fields\":[\"note\"]}}")
-    let meta = http.upload_metadata(session)
-    if meta.contains("{{\"state\":\"failed\"") {{
-        return http.upload_reject(session, 0, "receive failed")
-    }}
-    if meta.contains("\"value\":\"deny\"") {{
-        return http.upload_reject(session, 422, "business check failed")
-    }}
-    return http.upload_commit(session, "mp/blob.bin")
-}}
-
-#[api(method = "POST", path = "/api/uploads/raw")]
-fn upload_raw(req UploadRequest) ~UploadReceipt {{
-    let session = http.upload_receive(req, "{root_s}", "{staging_s}", "{{\"mode\":\"raw\"}}")
-    let meta = http.upload_metadata(session)
-    if meta.contains("{{\"state\":\"failed\"") {{
-        return http.upload_reject(session, 0, "receive failed")
-    }}
-    return http.upload_commit(session, "raw/data.bin")
-}}
-
-#[api(method = "POST", path = "/api/early")]
-fn upload_early(req UploadRequest) ~UploadReceipt {{
-    return http.upload_error(401, "missing token")
-}}
-
-#[api(method = "POST", path = "/guarded/mp")]
-fn upload_guarded(req UploadRequest) ~UploadReceipt {{
-    let session = http.upload_receive(req, "{root_s}", "{staging_s}", "{{\"mode\":\"raw\"}}")
-    return http.upload_commit(session, "mp/guarded.bin")
-}}
-
-#[api(method = "GET", path = "/api/files/:d/:name")]
-fn download(d str, name str) FileResponse {{
-    return http.file_response("{root_s}", d + "/" + name, "{{}}")
-}}
-
-#[api(method = "GET", path = "/plain")]
-fn plain_int() int {{
-    return 730730
-}}
-"#
-        );
-        let _ = &mut src;
-        src
+    fn start_server(root: &std::path::Path, staging: &std::path::Path, port: u16) -> Service {
+        use super::{__file_reply, __upload_reply, __upload_request};
+        use a2r_std::http::{
+            file_response, upload_commit, upload_error, upload_metadata, upload_receive,
+            upload_reject,
+        };
+        use axum::{
+            extract::{Path, Request, State},
+            http::{HeaderMap, Method},
+            routing::{get, post},
+            Router,
+        };
+        auto_web::http_upload_service::install_upload_executor_service();
+        type Roots = (String, String);
+        async fn upload(
+            State((root, staging)): State<Roots>,
+            Path(kind): Path<String>,
+            method: Method,
+            headers: HeaderMap,
+            request: Request,
+        ) -> axum::response::Response {
+            let (options, target) = match kind.as_str() {
+                "mp" | "required" => (
+                    r#"{"mode":"multipart","text_fields":["note","alpha","beta"]}"#,
+                    "mp/blob.bin",
+                ),
+                "raw" => (r#"{"mode":"raw"}"#, "raw/data.bin"),
+                _ => return __upload_reply(upload_error(404, "unknown upload kind")),
+            };
+            let session = upload_receive(
+                __upload_request(&method, &headers, request),
+                root,
+                staging,
+                options,
+            )
+            .await;
+            let meta = upload_metadata(&session);
+            if meta.contains(r#"{"state":"failed""#) {
+                let failure: serde_json::Value = serde_json::from_str(&meta).unwrap();
+                let message = failure["message"].as_str().unwrap();
+                return __upload_reply(upload_reject(session, 0, message).await);
+            }
+            if kind == "required" {
+                let info: serde_json::Value = serde_json::from_str(&meta).unwrap();
+                for name in ["alpha", "beta"] {
+                    if !info["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|item| item["name"] == name)
+                    {
+                        return __upload_reply(
+                            upload_reject(session, 400, "missing required field").await,
+                        );
+                    }
+                }
+            }
+            if meta.contains(r#""value":"deny""#) {
+                return __upload_reply(upload_reject(session, 422, "business check failed").await);
+            }
+            __upload_reply(upload_commit(session, target).await)
+        }
+        async fn download(
+            State((root, _)): State<Roots>,
+            Path((dir, name)): Path<(String, String)>,
+            method: Method,
+            headers: HeaderMap,
+        ) -> axum::response::Response {
+            __file_reply(
+                file_response(&root, &format!("{dir}/{name}"), "{}"),
+                &method,
+                &headers,
+            )
+            .await
+        }
+        async fn guarded(
+            State((root, staging)): State<Roots>,
+            method: Method,
+            headers: HeaderMap,
+            request: Request,
+        ) -> axum::response::Response {
+            let session = upload_receive(
+                __upload_request(&method, &headers, request),
+                root,
+                staging,
+                r#"{"mode":"multipart"}"#,
+            )
+            .await;
+            __upload_reply(upload_commit(session, "mp/guarded.bin").await)
+        }
+        let app = Router::new()
+            .route("/plain", get(|| async { axum::Json(730730) }))
+            .route("/api/files/{dir}/{name}", get(download))
+            .route("/api/uploads/{kind}", post(upload))
+            .route(
+                "/api/early",
+                post(|| async { __upload_reply(upload_error(401, "missing token")) }),
+            )
+            .route("/guarded/mp", post(guarded))
+            .route("/guarded/block", post(guarded))
+            .layer(axum::middleware::from_fn(
+                |req: Request, next: axum::middleware::Next| async move {
+                    use axum::response::IntoResponse;
+                    if req.uri().path() == "/guarded/block" {
+                        return axum::Json(serde_json::json!({"error":"blocked"})).into_response();
+                    }
+                    if req.uri().path().starts_with("/guarded/") {
+                        return axum::Json(serde_json::json!({"error":"auth required"}))
+                            .into_response();
+                    }
+                    next.run(req).await
+                },
+            ))
+            .with_state((
+                root.to_str().unwrap().to_owned(),
+                staging.to_str().unwrap().to_owned(),
+            ));
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (stop, rx) = tokio::sync::oneshot::channel();
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener=tokio::net::TcpListener::from_std(listener).unwrap();
+                tokio::select!{
+                    _=rx=>{},
+                    result=std::future::IntoFuture::into_future(axum::serve(listener,app))=>result.unwrap(),
+                }
+            });
+        });
+        Service {
+            stop: Some(stop),
+            thread: Some(thread),
+        }
     }
-
-    /// 带体的二进制安全原始请求。
     fn raw_request_with_body(
         port: u16,
         method: &str,
@@ -464,9 +286,10 @@ fn plain_int() int {{
 
     /// multipart 上传→commit 201→729 路由下载同字节（12MiB>普通 10MiB）。
     #[test]
-    fn http_e2e_plan730_vm_multipart_upload_commit_download() {
+    fn http_e2e_plan730_a2r_multipart_upload_commit_download() {
         let (root, staging) = temp_roots("mp");
-        let port = start_server(&upload_program(&root, &staging), PORT_MP);
+        let port = PORT_MP;
+        let _service = start_server(&root, &staging, port);
         let payload: Vec<u8> = (0..12usize * 1024 * 1024)
             .map(|i| (i % 253) as u8)
             .collect();
@@ -510,9 +333,10 @@ fn plain_int() int {{
 
     /// raw 上传 + 业务拒绝（字段 deny → 422，无公开文件，staging 清零）。
     #[test]
-    fn http_e2e_plan730_vm_raw_upload_and_business_reject() {
+    fn http_e2e_plan730_a2r_raw_upload_and_business_reject() {
         let (root, staging) = temp_roots("raw");
-        let port = start_server(&upload_program(&root, &staging), PORT_RAW);
+        let port = PORT_RAW;
+        let _service = start_server(&root, &staging, port);
         let (s1, _h1, b1) = raw_request_with_body(
             port,
             "POST",
@@ -549,9 +373,10 @@ fn plain_int() int {{
     /// 鉴权先于存储：404 不解析不落盘；早拒（Expect: 100-continue 只发
     /// headers）不接收文件、staging 零创建；middleware 拒绝零落盘。
     #[test]
-    fn http_e2e_plan730_vm_auth_before_storage() {
+    fn http_e2e_plan730_a2r_auth_before_storage() {
         let (root, staging) = temp_roots("auth");
-        let port = start_server(&upload_program(&root, &staging), PORT_AUTH);
+        let port = PORT_AUTH;
+        let _service = start_server(&root, &staging, port);
         // 404：multipart 打未知路径——零文件零 staging（T-07 顺序修复证据）。
         let body = multipart_body("B3", "x", b"SHOULD-NOT-LAND");
         let (s1, _h1, _b1) = raw_request_with_body(
@@ -575,11 +400,6 @@ fn plain_int() int {{
         assert!(String::from_utf8_lossy(&b2).contains("missing token"));
         assert!(staging_is_empty(&staging), "early reject stages nothing");
         // middleware 拒绝（短路体 legacy 200 形状）：零落盘（授权先于存储）。
-        {
-            if let Ok(mut chain) = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN.lock() {
-                chain.push("plan730_guard".to_string());
-            }
-        }
         let (s3, _h3, b3) = raw_request_with_body(
             port,
             "POST",
@@ -601,18 +421,14 @@ fn plain_int() int {{
             std::fs::read_dir(root.join("mp")).unwrap().next().is_none(),
             "no published file"
         );
-        {
-            if let Ok(mut chain) = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN.lock() {
-                chain.clear();
-            }
-        }
     }
 
     /// 超限与畸形：CL 超 wire 预算 413（读体前）；坏 multipart 400 无发布。
     #[test]
-    fn http_e2e_plan730_vm_wire_caps_and_malformed() {
+    fn http_e2e_plan730_a2r_wire_caps_and_malformed() {
         let (root, staging) = temp_roots("cap");
-        let port = start_server(&upload_program(&root, &staging), PORT_CONF);
+        let port = PORT_CONF;
+        let _service = start_server(&root, &staging, port);
         let mut stream = connect(port);
         stream.set_read_timeout(Some(Duration::from_secs(20))).ok();
         let req = "POST /api/uploads/mp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\
@@ -641,9 +457,10 @@ fn plain_int() int {{
 
     /// >30s 受控慢上传仍合法成功（期限切换：30s handler deadline 不杀上传）。
     #[test]
-    fn http_e2e_plan730_vm_slow_upload_survives_handler_deadline() {
+    fn http_e2e_plan730_a2r_slow_upload_survives_handler_deadline() {
         let (root, staging) = temp_roots("slow");
-        let port = start_server(&upload_program(&root, &staging), PORT_SLOW);
+        let port = PORT_SLOW;
+        let _service = start_server(&root, &staging, port);
         let payload: Vec<u8> = vec![0x5A; 12 * 1024 * 1024];
         let body = multipart_body("SLOWB", "slow", &payload);
         let mut stream = connect(port);
@@ -674,9 +491,10 @@ fn plain_int() int {{
     /// R1 F-3：chunked 上传（Transfer-Encoding，无声明 Content-Length）——
     /// 逐块 wire 计数承载总量（不能只信声明值）；raw 201 字节一致。
     #[test]
-    fn http_e2e_plan730_vm_chunked_upload() {
+    fn http_e2e_plan730_a2r_chunked_upload() {
         let (root, staging) = temp_roots("chunked");
-        let port = start_server(&upload_program(&root, &staging), 18981);
+        let port = 18981;
+        let _service = start_server(&root, &staging, port);
         let payload: Vec<u8> = (0..300_000usize).map(|i| (i % 251) as u8).collect();
         let mut stream = connect(port);
         stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
@@ -691,7 +509,7 @@ fn plain_int() int {{
             stream.write_all(b"\r\n").unwrap();
         }
         // 终块：keep-alive 下无关闭竞态——严格写入。
-        stream.write_all(b"0\r\n\r\n");
+        stream.write_all(b"0\r\n\r\n").expect("last chunk");
         let (status, _h, b) = read_response(&mut stream);
         assert_eq!(status, 201, "{}", String::from_utf8_lossy(&b));
         assert_eq!(std::fs::read(root.join("raw/data.bin")).unwrap(), payload);
@@ -701,12 +519,38 @@ fn plain_int() int {{
     /// 慢上传占住 active，第二笔在队列 600ms 期限后 503）+ 慢传输期间
     /// 20 次 health 独立连接均 <500ms（owner 不被接收阻塞）。
     #[test]
-    fn http_e2e_plan730_vm_quota_and_health_under_load() {
-        std::env::set_var("AUTO_HTTP_UPLOAD_ACTIVE", "1");
-        std::env::set_var("AUTO_HTTP_UPLOAD_QUEUE", "1");
-        std::env::set_var("AUTO_HTTP_UPLOAD_QUEUE_TIMEOUT_MS", "600");
+    fn http_e2e_plan730_a2r_quota_and_health_under_load() {
+        // The host samples quotas once per process. Start this case with its
+        // own limits even when a libtest run has already served other requests.
+        let limits = [
+            ("AUTO_HTTP_UPLOAD_ACTIVE", "1"),
+            ("AUTO_HTTP_UPLOAD_QUEUE", "1"),
+            ("AUTO_HTTP_UPLOAD_QUEUE_TIMEOUT_MS", "600"),
+        ];
+        if !limits
+            .iter()
+            .all(|(key, value)| std::env::var(key).as_deref() == Ok(*value))
+        {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .envs(limits)
+                .args([
+                    "--exact",
+                    "http_e2e::http_e2e_plan730_a2r_quota_and_health_under_load",
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{} {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
         let (root, staging) = temp_roots("quota");
-        let port = start_server(&upload_program(&root, &staging), 18982);
+        let port = 18982;
+        let _service = start_server(&root, &staging, port);
         // 占位连接：raw 慢上传（占住唯一 active 许可）。
         let mut holder = connect(port);
         holder.set_read_timeout(Some(Duration::from_secs(60))).ok();
@@ -763,16 +607,14 @@ fn plain_int() int {{
             std::fs::read(root.join("raw/data.bin")).unwrap().len(),
             524288
         );
-        std::env::remove_var("AUTO_HTTP_UPLOAD_ACTIVE");
-        std::env::remove_var("AUTO_HTTP_UPLOAD_QUEUE");
-        std::env::remove_var("AUTO_HTTP_UPLOAD_QUEUE_TIMEOUT_MS");
     }
 
     /// R1 F-2：quoted boundary wire（独立测试——默认配额环境）。
     #[test]
-    fn http_e2e_plan730_vm_quoted_boundary_wire() {
+    fn http_e2e_plan730_a2r_quoted_boundary_wire() {
         let (root, staging) = temp_roots("quoted");
-        let port = start_server(&upload_program(&root, &staging), 18983);
+        let port = 18983;
+        let _service = start_server(&root, &staging, port);
         let payload: Vec<u8> = (0..4096usize).map(|i| (i % 251) as u8).collect();
         let body = multipart_body("QB730", "hi", &payload);
         let (sq, _hq, bq) = raw_request_with_body(
@@ -788,9 +630,10 @@ fn plain_int() int {{
 
     /// R1 F-5：断连收口——接收中途客户端关连接 → staging 清理（无残留）。
     #[test]
-    fn http_e2e_plan730_vm_disconnect_cleans_staging() {
+    fn http_e2e_plan730_a2r_disconnect_cleans_staging() {
         let (root, staging) = temp_roots("disc");
-        let port = start_server(&upload_program(&root, &staging), 18383 + 600);
+        let port = 18983;
+        let _service = start_server(&root, &staging, port);
         let mut s = connect(port);
         let head = "POST /api/uploads/raw HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nContent-Length: 524288\r\n\r\n";
         s.write_all(head.as_bytes()).unwrap();
@@ -819,7 +662,8 @@ fn plain_int() int {{
     #[test]
     fn http_e2e_plan730_client730_server_interop() {
         let (root, staging) = temp_roots("interop");
-        let port = start_server(&upload_program(&root, &staging), 18980);
+        let port = 18980;
+        let _service = start_server(&root, &staging, port);
         let base = format!("http://127.0.0.1:{port}");
         let src_file = root.parent().unwrap().join("client-src.bin");
         let data: Vec<u8> = (0usize..(2 * 1024 * 1024))
@@ -898,132 +742,12 @@ fn plain_int() int {{
         assert!(staging_is_empty(&staging), "拒绝后 staging 清零");
     }
 
-    /// T-07 legacy 探针：中间件拒绝零写盘（落盘在 middleware 之后）。
-    #[test]
-    fn http_e2e_plan730_legacy_middleware_reject_no_write() {
-        let (root, staging) = temp_roots("legacy-mw");
-        let upload_dir = staging.join("legacy-uploads");
-        std::fs::create_dir_all(&upload_dir).unwrap();
-        let mut program = upload_program(&root, &staging);
-        program.push_str(
-            "\n#[api(method = \"POST\", path = \"/legacy/form\")]\nfn legacy_form(form str) str {\n    return form\n}\n",
-        );
-        std::env::set_var("AUTO_UPLOAD_DIR", upload_dir.to_string_lossy().to_string());
-        let port = start_server(&program, 18977);
-        {
-            if let Ok(mut chain) = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN.lock() {
-                chain.push("plan730_guard".to_string());
-            }
-        }
-        // middleware guard 只拦 /guarded/——用 guarded 路径打 legacy 形态：
-        // 程序里没有该路由 → 404；为测 middleware 短路，直接推入拦截型 guard。
-        // （upload_program 的 guard 拦 /guarded/——补一条 guarded legacy 路由。）
-        let body = multipart_body("L1", "x", b"LEGACY-DATA");
-        let (s, _h, _b) = raw_request_with_body(
-            port,
-            "POST",
-            "/legacy/form",
-            &[("Content-Type", "multipart/form-data; boundary=L1")],
-            &body,
-        );
-        // 无 guard 命中 → 正常执行（成功形状保持）——本探针先证明成功路径。
-        assert_eq!(s, 200);
-        // 中间件拦截（短路）后零写盘：推一个全拦 guard。
-        {
-            if let Ok(mut chain) = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN.lock() {
-                chain.clear();
-                chain.push("plan730_block_all".to_string());
-            }
-        }
-        let body = multipart_body("L2", "y", b"LEGACY-DATA-2");
-        let (s2, _h2, b2) = raw_request_with_body(
-            port,
-            "POST",
-            "/legacy/form",
-            &[("Content-Type", "multipart/form-data; boundary=L2")],
-            &body,
-        );
-        assert_eq!(s2, 200, "短路体 legacy 形状");
-        assert!(String::from_utf8_lossy(&b2).contains("blocked"));
-        let entries: Vec<_> = std::fs::read_dir(&upload_dir).unwrap().collect();
-        assert_eq!(entries.len(), 1, "只有成功请求的 1 个文件；拦截请求零写盘");
-        {
-            if let Ok(mut chain) = auto_lang::vm::ffi::stdlib::MIDDLEWARE_CHAIN.lock() {
-                chain.clear();
-            }
-        }
-        std::env::remove_var("AUTO_UPLOAD_DIR");
-    }
-
-    /// T-07 legacy 探针：写失败 → 真实 500（不返回不存在的假路径）。
-    #[test]
-    fn http_e2e_plan730_legacy_write_failure_500() {
-        let (root, staging) = temp_roots("legacy-wf");
-        // AUTO_UPLOAD_DIR 指向一个已存在文件之下——create_dir_all 必败。
-        let blocker = staging.join("blocker.file");
-        std::fs::write(&blocker, b"not a dir").unwrap();
-        std::env::set_var(
-            "AUTO_UPLOAD_DIR",
-            blocker.join("uploads").to_string_lossy().to_string(),
-        );
-        let mut program = upload_program(&root, &staging);
-        program.push_str(
-            "\n#[api(method = \"POST\", path = \"/legacy/form\")]\nfn legacy_form(form str) str {\n    return form\n}\n",
-        );
-        let port = start_server(&program, 18978);
-        let body = multipart_body("W1", "x", b"FAIL-WRITE");
-        let (s, _h, b) = raw_request_with_body(
-            port,
-            "POST",
-            "/legacy/form",
-            &[("Content-Type", "multipart/form-data; boundary=W1")],
-            &body,
-        );
-        assert_eq!(s, 500, "写失败真实 500");
-        let text = String::from_utf8_lossy(&b).to_string();
-        assert!(
-            text.contains("upload dir create failed"),
-            "错误信息可见（非假路径）: {text}"
-        );
-        std::env::remove_var("AUTO_UPLOAD_DIR");
-    }
-
-    /// T-07 legacy 探针：绑定失败 → provisional 文件清理（无残留）。
-    #[test]
-    fn http_e2e_plan730_legacy_bind_failure_cleans() {
-        let (root, staging) = temp_roots("legacy-bind");
-        let upload_dir = staging.join("legacy-uploads");
-        std::fs::create_dir_all(&upload_dir).unwrap();
-        std::env::set_var("AUTO_UPLOAD_DIR", upload_dir.to_string_lossy().to_string());
-        // handler 声明 sigs 缺参（note2 不存在）→ 绑定 400 → 本次文件删除。
-        let mut program = upload_program(&root, &staging);
-        program.push_str(
-            "\n#[api(method = \"POST\", path = \"/legacy/missing\")]\nfn legacy_missing(alpha str, beta str) str {\n    return alpha\n}\n",
-        );
-        let port = start_server(&program, 18979);
-        let body = multipart_body("B9", "x", b"TO-BE-CLEANED");
-        let (s, _h, _b) = raw_request_with_body(
-            port,
-            "POST",
-            "/legacy/missing",
-            &[("Content-Type", "multipart/form-data; boundary=B9")],
-            &body,
-        );
-        assert_eq!(s, 400, "缺参绑定 400");
-        let entries: Vec<_> = std::fs::read_dir(&upload_dir).unwrap().collect();
-        assert!(
-            entries.is_empty(),
-            "绑定失败后 provisional 文件被清理（{} 残留）",
-            entries.len()
-        );
-        std::env::remove_var("AUTO_UPLOAD_DIR");
-    }
-
     /// 上传路由存在时普通端点不受影响（普通 int 反例不被上传收据门误判）。
     #[test]
-    fn http_e2e_plan730_vm_plain_endpoint_untouched() {
+    fn http_e2e_plan730_a2r_plain_endpoint_untouched() {
         let (root, staging) = temp_roots("plain");
-        let port = start_server(&upload_program(&root, &staging), PORT_LEGACY);
+        let port = PORT_LEGACY;
+        let _service = start_server(&root, &staging, port);
         let (s, _h, b) = raw_request_with_body(port, "GET", "/plain", &[], b"");
         assert_eq!(s, 200);
         assert_eq!(
@@ -1031,81 +755,78 @@ fn plain_int() int {{
             "plain int endpoint not hijacked by upload gates"
         );
     }
-}
 
-// ===========================================================================
-// T-06 golden：`test/a2r/33_plan730/001_http_upload` 冻结发射形态
-// ===========================================================================
-
-const UPLOAD_CASE_DIR: &str = "test/a2r/33_plan730/001_http_upload";
-
-#[test]
-fn plan730_golden_upload_lowering_matrix() {
-    let d = std::path::// PLAN-906: golden 用例随 facade crate 留语言仓（test/a2r/...），
-        // 探针经组内 5 级相对路径回指 crates/auto-lang。
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../../auto-lang/crates/auto-lang");
-    let full = d.join(UPLOAD_CASE_DIR);
-    let name = "http_upload";
-    let src = std::fs::read_to_string(full.join(format!("{name}.at"))).expect("case .at");
-    let mut rcode =
-        auto_generation_core::rust_backend::transpile_rust_with_source_dir(&full, name, &src).expect("transpile");
-    let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
-    let expected =
-        std::fs::read_to_string(full.join(format!("{name}.expected.rs"))).unwrap_or_default();
-    if rs != expected {
-        let wrong = full.join(format!("{name}.wrong.rs"));
-        std::fs::write(&wrong, &rs).expect("write wrong.rs");
-        panic!(
-            "golden mismatch for plan730 upload lowering; actual written to {}",
-            wrong.display()
+    /// PLAN-1317 removed VM multipart storage. The typed adapter admits one
+    /// file, short circuits denied requests and leaves the admitted file intact.
+    #[test]
+    fn http_e2e_plan730_legacy_middleware_reject_no_write() {
+        let (root, staging) = temp_roots("legacy-mw");
+        let port = 18977;
+        let _service = start_server(&root, &staging, port);
+        let (s, _, _) = raw_request_with_body(
+            port,
+            "POST",
+            "/api/uploads/mp",
+            &[("Content-Type", "multipart/form-data; boundary=L1")],
+            &multipart_body("L1", "x", b"LEGACY-DATA"),
         );
+        assert_eq!(s, 201);
+        let (s, _, b) = raw_request_with_body(
+            port,
+            "POST",
+            "/guarded/block",
+            &[("Content-Type", "multipart/form-data; boundary=L2")],
+            &multipart_body("L2", "y", b"LEGACY-DATA-2"),
+        );
+        assert_eq!(s, 200);
+        assert!(String::from_utf8_lossy(&b).contains("blocked"));
+        assert_eq!(std::fs::read_dir(root.join("mp")).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read(root.join("mp/blob.bin")).unwrap(),
+            b"LEGACY-DATA"
+        );
+        assert!(staging_is_empty(&staging));
     }
-}
 
-/// T-06 探针：同步上下文调用 upload_receive → 指名诊断（不发射伪同步调用）。
-#[test]
-fn plan730_probe_sync_ctx_upload_receive_diagnosed() {
-    let src = r#"
-fn sync_caller(req UploadRequest) UploadReceipt {
-    let session = http.upload_receive(req, "C:/r", "C:/s", "{\"mode\":\"raw\"}")
-    return http.upload_error(500, "unreachable")
-}
-"#;
-    let err = match auto_generation_core::rust_backend::transpile_rust("plan730_sync_probe", src) {
-        Err(e) => e,
-        Ok(_) => panic!("sync ctx upload_receive must be diagnosed, not emitted"),
-    };
-    let msg = format!("{err:?}");
-    assert!(
-        msg.contains("requires an async context"),
-        "sync-ctx diagnostic: {msg}"
-    );
-}
+    #[test]
+    fn http_e2e_plan730_legacy_write_failure_500() {
+        let (root, staging) = temp_roots("legacy-wf");
+        let blocker = staging.join("blocker.file");
+        std::fs::write(&blocker, b"not a dir").unwrap();
+        let port = 18978;
+        let _service = start_server(&root, &blocker.join("uploads"), port);
+        let (s, _, b) = raw_request_with_body(
+            port,
+            "POST",
+            "/api/uploads/mp",
+            &[("Content-Type", "multipart/form-data; boundary=W1")],
+            &multipart_body("W1", "x", b"LEGACY"),
+        );
+        let text = String::from_utf8(b).unwrap();
+        assert_eq!(s, 500, "{text}");
+        assert!(
+            text.contains("staging") || text.contains("storage"),
+            "{text}"
+        );
+        assert!(!root.join("mp/blob.bin").exists());
+        assert_eq!(std::fs::read(blocker).unwrap(), b"not a dir");
+    }
 
-/// T-06 探针：类型映射三类型全限定（参数位/返回位/解包后）。
-#[test]
-fn plan730_probe_upload_type_mapping() {
-    let src = r#"
-fn upload_typed(req UploadRequest) ~UploadReceipt {
-    let session = http.upload_receive(req, "r", "s", "{\"mode\":\"raw\"}")
-    return http.upload_commit(session, "x.bin")
-}
-fn main() {
-    let _ = 1
-}
-"#;
-    let mut rcode =
-        auto_generation_core::rust_backend::transpile_rust("plan730_type_probe", src).expect("transpile");
-    let rs = String::from_utf8(rcode.done().expect("finalize").clone()).expect("utf8");
-    assert!(rs.contains("-> a2r_std::http::UploadReceipt"), "{rs}");
-    assert!(rs.contains("req: a2r_std::http::UploadRequest"), "{rs}");
-    assert!(
-        rs.contains(r#"a2r_std::http::upload_receive(req, "r", "s""#),
-        "{rs}"
-    );
-    assert!(
-        rs.contains(r#"a2r_std::http::upload_commit(session, "x.bin").await"#),
-        "{rs}"
-    );
-    assert!(!rs.contains("impl Upload"), "类型不误判 trait: {rs}");
+    #[test]
+    fn http_e2e_plan730_legacy_bind_failure_cleans() {
+        let (root, staging) = temp_roots("legacy-bind");
+        let port = 18979;
+        let _service = start_server(&root, &staging, port);
+        let (s, _, b) = raw_request_with_body(
+            port,
+            "POST",
+            "/api/uploads/required",
+            &[("Content-Type", "multipart/form-data; boundary=B1")],
+            &multipart_body("B1", "x", b"LEGACY"),
+        );
+        assert_eq!(s, 400, "{}", String::from_utf8_lossy(&b));
+        assert!(String::from_utf8_lossy(&b).contains("missing required field"));
+        assert!(staging_is_empty(&staging));
+        assert!(!root.join("mp/blob.bin").exists());
+    }
 }

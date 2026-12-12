@@ -1,3 +1,4 @@
+# PLAN-1336 · PLAN-1320 后的独立前端消费者，直接使用现行方言端口与 IR。
 [package]
 name = "ui-ast-model-consumer"
 version = "0.1.0"
@@ -7,5 +8,4 @@ publish = false
 [workspace]
 
 [dependencies]
-auto-ast = { path = "../../../../crates/auto-ast" }
 auto-ui-dialect = { path = "../../../../../auto-ui/crates/auto-ui-dialect" }

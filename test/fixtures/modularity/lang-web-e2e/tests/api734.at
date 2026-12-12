@@ -1,0 +1,65 @@
+pub type Echo = { ok: bool, n: int, tag: str }
+
+#[api(method = "POST", path = "/api/echo")]
+pub fn echo(n int, tag str) Echo {
+    return Echo { ok: true, n: n, tag: tag }
+}
+
+#[api(method = "GET", path = "/api/big")]
+pub fn big() int {
+    return 5000000000i64
+}
+
+#[api(method = "GET", path = "/api/bigparam/:n")]
+pub fn bigparam(n int) int {
+    return n + 1
+}
+
+pub type Note2 = { error: str, value: int }
+
+#[api(method = "GET", path = "/api/errorfield")]
+pub fn errorfield() Note2 {
+    return Note2 { error: "business-rejected", value: 7 }
+}
+
+#[api(method = "GET", path = "/api/plain")]
+pub fn plain() int {
+    return 734734
+}
+
+pub type Calc = { op: str, value: int }
+
+#[api(method = "GET", path = "/api/calc")]
+pub fn calc() Calc {
+    return Calc { op: "sum", value: 41 + 1 }
+}
+
+pub fn encoded() str {
+    return json.encode(bigparam(big()))
+}
+
+pub fn label() str {
+    return "id=" + big()
+}
+
+#[api(method = "GET", path = "/api/async-later")]
+pub fn async_later() ~int {
+    return 150
+}
+
+#[api(method = "GET", path = "/api/plain-int")]
+pub fn plain_int() int {
+    return 240
+}
+
+#[api(method = "GET", path = "/api/async-big")]
+pub fn async_big() ~int {
+    return 5000000000i64
+}
+
+pub type Note = { id: int, title: str }
+
+#[api(method = "GET", path = "/api/async-note")]
+pub fn async_note() ~Note {
+    return Note { id: 7, title: "plan776" }
+}

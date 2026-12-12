@@ -875,6 +875,7 @@ pub fn emit_function_with(
                 | MirInstr::CallClosure { dst, .. }
                 | MirInstr::ListGet { dst, .. }
                 | MirInstr::ListPlace { dst, .. }
+                | MirInstr::ObjectGet { dst, .. }
                 | MirInstr::ForeignCall { dst, .. }
                 | MirInstr::HttpCall { dst, .. }
                 | MirInstr::SchedAwait { dst, .. } => Some(*dst),

@@ -2644,11 +2644,12 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
                     })
                 })
         });
+    // An import alone can belong to a different rendering target. Only a
+    // linked API unit or an actual HTTP reference requires an HTTP owner.
     hints.uses_http = inputs.iter().any(|unit| {
         (unit.package == "back" && unit.id == "api")
             || unit.source.contains("Http.")
             || unit.source.contains("auto:back:")
-            || unit.source.contains("use back.api")
     });
 
     let mut trees = BTreeMap::new();
@@ -2710,7 +2711,18 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
             for h in &comp.handlers {
                 let body = h.body.span.slice(mod_src);
                 let (o, f, n) = scan_queue_flags_in_body(body, &chan_params);
-                outbound |= o;
+                // A declared message without a local handler is an outbound
+                // send. Its queue must exist before the sender is compiled.
+                outbound |= o
+                    || scan_dot_message_calls_in_body(body).iter().any(|name| {
+                        !comp.handlers.iter().any(|handler| &handler.message == name)
+                            && comp.msg.as_ref().is_some_and(|msg| {
+                                msg.span
+                                    .slice(mod_src)
+                                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                                    .any(|word| word == name)
+                            })
+                    });
                 focus |= f;
                 navigation |= n;
                 scan_view_data_usage_in_body(body, "", &mut vd_mutated, &mut vd_used);
@@ -2793,10 +2805,20 @@ pub fn compute_handler_store_closure(
             }
         }
     }
-    for h in &comp.handlers {
-        if !seed_messages.contains(&h.message) {
+    // A widget may forward to another handler before reaching a store.
+    // Keep that call chain in both the stub selection and the cache fingerprint.
+    let mut aliases = vec!["store", "self"];
+    aliases.extend(imported_stores.iter().map(|(_, store)| store.name.as_str()));
+    let mut pending: Vec<_> = seed_messages.iter().cloned().collect();
+    let mut visited = BTreeSet::new();
+    while let Some(message) = pending.pop() {
+        if !visited.insert(message.clone()) {
             continue;
         }
+        let Some(h) = comp.handlers.iter().find(|h| h.message == message) else {
+            continue;
+        };
+        pending.extend(scan_dot_message_calls_in_body(h.body.span.slice(comp_src)));
         keep_by_mod
             .entry(seed_module.to_string())
             .or_default()
@@ -2806,7 +2828,7 @@ pub fn compute_handler_store_closure(
             h.message, h.body.hash
         ));
         let body = h.body.span.slice(comp_src);
-        for callee in scan_store_calls_in_body(body, &["store", "self"]) {
+        for callee in scan_store_calls_in_body(body, &aliases) {
             for (s_mod, store) in &imported_stores {
                 if store.handlers.iter().any(|sh| sh.message == callee)
                     && visited_store_msgs.insert((s_mod.clone(), callee.clone()))
@@ -2822,7 +2844,7 @@ pub fn compute_handler_store_closure(
             .iter()
             .chain(comp.named_views.iter().map(|(_, b)| b));
         for v_slice in view_slices {
-            for callee in scan_store_calls_in_body(v_slice.span.slice(comp_src), &["store", "self"]) {
+            for callee in scan_store_calls_in_body(v_slice.span.slice(comp_src), &aliases) {
                 for (s_mod, store) in &imported_stores {
                     if store.handlers.iter().any(|sh| sh.message == callee)
                         && visited_store_msgs.insert((s_mod.clone(), callee.clone()))
@@ -3696,6 +3718,58 @@ mod tests {
     use super::*;
     use std::path::Path;
     use std::time::Instant;
+
+    #[test]
+    fn lazy_widget_keeps_forwarded_handlers_and_named_store_calls() {
+        let widget = r#"use data: DataStore
+widget App {
+    msg { Open, Refresh, Report, Unused }
+    on {
+        .Open -> { .Refresh() }
+        .Refresh -> { DataStore.Load() }
+        .Unused -> { .Report() }
+    }
+}"#;
+        let store = r#"store DataStore {
+    on {
+        .Load -> { .Count() }
+        .Count -> { }
+    }
+}"#;
+        let sources = BTreeMap::from([("app::app".into(), widget), ("app::data".into(), store)]);
+        let trees = sources
+            .iter()
+            .map(|(k, s): (&String, &&str)| (k.clone(), scan_module_item_tree(k, s).unwrap()))
+            .collect();
+        let (kept, _) = compute_handler_store_closure(
+            &trees,
+            &sources,
+            "app::app",
+            "App",
+            &BTreeSet::from(["Open".into()]),
+        );
+        assert_eq!(
+            kept["app::app"],
+            BTreeSet::from(["Open".into(), "Refresh".into()])
+        );
+        assert_eq!(
+            kept["app::data"],
+            BTreeSet::from(["Load".into(), "Count".into()])
+        );
+        let mut input = crate::source::packages::PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: format!("use back.api: list\n{widget}"),
+            provider: None,
+        };
+        let hints = scan_package_lazy_hints(std::slice::from_ref(&input));
+        assert!(hints.component_queues[&("app::app".into(), "App".into())].0);
+        assert!(!hints.uses_http);
+        input.source = widget.replace("DataStore.Load()", "Http.get_json(\"/data\")");
+        let hints = scan_package_lazy_hints(&[input]);
+        assert!(hints.uses_http);
+    }
 
     #[test]
     fn scans_top_level_decls_and_skips_bodies_with_strings_fstrings_and_comments() {

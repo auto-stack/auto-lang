@@ -8,7 +8,9 @@ publish = false
 
 [dependencies]
 auto-web={path="../../../../../auto-web/crates/auto-web"}
-auto-lang-core = { path = "../../../../crates/auto-lang-core" }
+auto-host-runtime = { path = "../../../../crates/auto-host-runtime" }
+ace-av = { path = "../../../../crates/av" }
+ace-av-core = { path = "../../../../crates/av-core" }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 web-runtime-boundary-probe = { path = "../web-runtime-boundary-probe", features = ["boundary"], optional = true }
 

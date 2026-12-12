@@ -1,0 +1,22 @@
+# PLAN-1336: this owner has no language workspace binaries. Keep all UI
+# cases visible, including ui_gen and native windows. Preserve the original
+# full-suite timeout and resource restrictions without referencing ACE bins.
+[profile.default]
+test-threads = 4
+slow-timeout = { period = "900s", terminate-after = 2 }
+
+[test-groups]
+rq-native = { max-threads = 1 }
+fixed-http = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(p073_t01) or test(p073_t02) or test(p073_t05) or test(/(^|::)performance::/) or test(/plan133_managed_vm_backend/)'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = "test(/(^|::)rq/) or test(/^ui_tests::plan498_chart_interaction_tests/)"
+test-group = "rq-native"
+
+[[profile.default.overrides]]
+filter = "test(/http/)"
+test-group = "fixed-http"

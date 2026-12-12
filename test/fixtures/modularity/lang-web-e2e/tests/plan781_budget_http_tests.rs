@@ -1,105 +1,216 @@
-//! PLAN-781 T-16/T-22: HTTP 请求级累计步预算真 TCP e2e（合同 =
-//! docs/plans/reports/781-budget-decision.md D-2 入口矩阵 / §2 V-14/V-18；
-//! W-04 生命周期 oracle = F-781-R04 修正要求）。
-//!
-//! `http_e2e_plan781` 族挂 `test-http-e2e`（cargo th 档；nextest 每测试
-//! 一进程——env 置换天然隔离）。服务器 fixture 同 plan730 `start_server`
-//! 形态（真 TCP、auto_lang::run 自动起服）；预算经 `AUTO_HTTP_STEP_BUDGET`
-//! env 注入（AutoVM 构造期快照 → LegacyHttp 累计档）。
-//!
-//! 覆盖：低预算 = 指名资源拒绝（500 + "per-request cumulative budget"）
-//! 且服务继续服务后续请求（V-14/V-18 单失败终态）；高预算同 handler 完成
-//! （V-14 正例）。closure 入口（V-20）在 plan781_budget_tests 引擎级覆盖
-//! （plan705 合成 fn-ref closure 模式）。
-//!
-//! W-04（T-22 / AC-17 / F-781-R04）：LegacyHttp 长忙请求的三路生命周期
-//! oracle——`/api/slowwrite` 以 `io.write_text_async` 为每次心跳的真 park
-//! 点（副作用文件落盘 + live-op/COMPLETION_NOTIFY 事件驱动恢复），entered
-//! 握手确认执行已开始；deadline/断连/服务关闭三路各自断言：取消后零新
-//! 写入（心跳冻结、至多一个在飞写落盘）、无迟到成功（done 永不出现）、
-//! 单终态（客户端恰一次 503/连接终结；scope 状态机幂等收敛）、task/scope/
-//! live-op 回收（`live_scope_count`/`live_op_count` 回基线）与生命期许可
-//! 归还（容量 1 下 cancel 前 ping 503、cancel 后 ping 200）。R04 修复轮
-//! 补 CPU 段形态（`/api/cpuloop`：同步 entered/late + 4M 纯 CPU 环、无
-//! park 边界）——engine 驱动环每 HTTP_CANCEL_PROBE_EVERY 步协作式取消
-//! 探测，deadline 负/正对照 + RST/关闭组合，终态后 late 副作用在超全程
-//! 观测窗内缺席。旧"断连仅查 ping 存活"短路径证据已并入 W-04 断连测
-//! （ping 存活在许可归还断言中承载）；plan705/707 族的 scope 机制单测
-//! 仍持有失效队列/半关闭边界，本族持有 LegacyHttp policy 长忙路径的端
-//! 到端绑定。
-
+//! PLAN-781. Windows AV file-channel execution, real per-request budgets,
+//! cancellation and durable side effects. Isolate the environment per case.
+#![cfg(windows)]
 mod budget_e2e {
+    use auto_web::av_service::{AvServiceEngine, AvServiceReceipt};
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    /// 同 plan730 start_server 形态：编译+运行 .at（#[api] 路由自动起服，
-    /// 真 TCP），失败载荷有界上报。
-    fn start_server(code: &str, port: u16) -> u16 {
-        crate::install_web_http_host();
-        auto_lang::vm::ffi::stdlib::clear_http_routes();
-        std::env::set_var("AUTO_HTTP_PORT", port.to_string());
-        let code = code.to_string();
-        let outcome_rx = auto_web::http_server::spawn_outcome_reporter_for_test(
-            8 * 1024 * 1024,
-            "auto_lang::run",
-            move || auto_lang::run(&code),
-        );
-        for _ in 0..50 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                return port;
-            }
-            if let Ok(outcome) = outcome_rx.try_recv() {
-                panic!("test server failed to start on port {port}: {outcome}");
-            }
-            std::thread::sleep(Duration::from_millis(100));
+    fn isolated() -> bool {
+        let name = std::thread::current().name().unwrap().to_string();
+        if std::env::var("PLAN781_CASE").ok().as_ref() == Some(&name) {
+            return false;
         }
-        panic!("test server never accepted connections on port {port}");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env("PLAN781_CASE", &name)
+            .env_remove("AUTO_HTTP_MAX_INFLIGHT")
+            .env_remove("AUTO_HTTP_REQUEST_TIMEOUT_MS")
+            .env_remove("AUTO_HTTP_SHUTDOWN_DRAIN_MS")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{name}: {status}");
+        true
     }
 
-    const PROGRAM: &str = r#"
-#[api(method = "GET", path = "/api/heavy")]
-fn heavy() str {
-    var acc int = 0
-    var i int = 0
-    while i < 200000 {
+    struct Server {
+        stop: tokio::sync::watch::Sender<bool>,
+        owner: Option<std::thread::JoinHandle<()>>,
+        receipt: std::sync::Arc<AvServiceReceipt>,
+    }
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.stop.send(true);
+            let joined = self.owner.take().unwrap().join();
+            if !std::thread::panicking() {
+                joined.unwrap();
+                assert_eq!(self.receipt.active_dispatches(), 0);
+                assert_eq!(self.receipt.legacy_dispatches(), 0);
+            }
+        }
+    }
+
+    fn start_server(code: &str, port: u16) -> Server {
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        auto_web::http_server::bind_control_plane_shutdown(stop.clone());
+        let code = code.to_string();
+        let (tx, ready) = std::sync::mpsc::channel();
+        let owner = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || {
+                let temp = tempfile::tempdir().unwrap();
+                let code = if code.contains("PONG") {
+                    code.replace("PONG", &stage_literal_reply(temp.path(), "pong"))
+                        .replace("DONE", &stage_literal_reply(temp.path(), "done"))
+                } else {
+                    code
+                };
+                let engine = AvServiceEngine::new(&code, temp.path()).unwrap();
+                let config = auto_web::http_transport::TransportConfig::from_env();
+                tx.send(engine.receipt()).unwrap();
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(auto_web::http_server::serve_av(
+                        engine,
+                        &format!("127.0.0.1:{port}"),
+                        config,
+                        rx,
+                    ))
+                    .unwrap();
+            })
+            .unwrap();
+        let receipt = ready.recv_timeout(Duration::from_secs(30)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(Instant::now() < deadline, "AV listener not ready");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Server {
+            receipt,
+            stop,
+            owner: Some(owner),
+        }
+    }
+
+    fn program(dir: &str, endpoint: &str, work: &str) -> String {
+        let base=include_str!("../../../../../../auto-web/crates/auto-web/tests/fixtures/ace-p983/av-runtime-service.at");
+        let helpers =
+            &base[base.find("fn digit_of(").unwrap()..base.find("fn cl_prefix_byte(").unwrap()];
+        let helpers = helpers
+            .replace("mem_alloc(256)", "mem_alloc(2048)")
+            .replace("{data_root}", dir);
+        let src = r#"
+#[api(method = "GET", path = "/api/ENDPOINT")]
+fn heavy() int { return 0 }
+#[api(method = "GET", path = "/api/ping")]
+fn ping() int { return 0 }
+
+fn mark(path Str) int {
+    let r = mem_alloc(2048)
+    let units = stage_ascii_w16(path, r)
+    let h = file_open_w16(r, 0, units, 14)
+    let x = mem_write_u8(r, 0, 49)
+    let w = file_write_some(h, r, 0, 1)
+    let closed = file_close(h)
+    let freed = mem_free(r)
+    return w
+}
+
+fn main() int {
+    let r = mem_alloc(4096)
+    let n = read_request_into(r)
+    let c = mem_read_u8(r, 9)
+    let freed = mem_free(r)
+    if c == 112 {
+        let response = write_response_text("200 OK","pong")
+        return 0
+    }
+    WORK
+    let written = write_response_text("200 OK","done")
+    return 0
+}
+"#;
+        helpers
+            + &src
+                .replace("ENDPOINT", endpoint)
+                .replace("WORK", work)
+                .replace("DIR", dir)
+    }
+
+    fn slowwrite_program(dir: &str, iterations: usize) -> String {
+        program(
+            dir,
+            "slowwrite",
+            &r#"
+    let entered = mark("DIR/entered")
+    var i = 0
+    for i < TOTAL {
+        let progress = mark("DIR/hb-" + int_to_str(i))
+        i = i + 1
+    }
+    let finished = mark("DIR/done")
+    "#
+            .replace("TOTAL", &iterations.to_string()),
+        )
+    }
+    fn cpuloop_program(dir: &str) -> String {
+        program(
+            dir,
+            "cpuloop",
+            r#"
+    let entered = mark("DIR/entered")
+    var acc = 0
+    var i = 0
+    for i < 4000000 {
         acc = acc + 1
         i = i + 1
     }
-    return "done"
-}
-
-#[api(method = "GET", path = "/api/ping")]
-fn ping() str {
-    return "pong"
-}
-"#;
-
-    /// W-04 slowwrite：entered 握手 → N 次心跳副作用写（每次
-    /// `io.write_text_async` = 真 park 点，LegacyHttp policy 下跨多段累计）
-    /// → done 迟到成功标记。正常完成需远超各取消路的触发时刻。
-    fn slowwrite_program(dir: &str, iterations: usize) -> String {
-        format!(
-            r#"
-#[api(method = "GET", path = "/api/slowwrite")]
-fn slowwrite() str {{
-    io.write_text_async("{dir}/entered", "1")
-    var i int = 0
-    while i < {iterations} {{
-        io.write_text_async("{dir}/hb-" + i.to_string(), "x")
-        i = i + 1
-    }}
-    io.write_text_async("{dir}/done", "1")
-    return "slowwrite-done"
-}}
-
-#[api(method = "GET", path = "/api/ping")]
-fn ping() str {{
-    return "pong"
-}}
-"#
+    let late = mark("DIR/late")
+    "#,
         )
+    }
+
+    // Bind each handler to its actual AV text entry. With just 1000
+    // instructions the file-channel main's request decoding loop alone
+    // would exhaust the budget, before either handler runs. Emit literal
+    // response paths/frames as byte stores instead of a runtime text loop.
+    fn heavy_program() -> String {
+        r#"
+#[api(method = "GET", path = "/api/heavy")]
+fn heavy(body str) int {
+    var i = 0
+    var acc = 0
+    for i < 200000 {
+        acc = acc + 1
+        i = i + 1
+    }
+    DONE
+}
+#[api(method = "GET", path = "/api/ping")]
+fn ping(body str) int {
+    PONG
+}
+fn main() int {return 1}
+"#
+        .to_string()
+    }
+
+    fn stage_literal_reply(root: &Path, body: &str) -> String {
+        use std::fmt::Write;
+        let path = root
+            .join("av-service/p983-resp.txt")
+            .to_str()
+            .unwrap()
+            .replace('\\', "/");
+        assert!(path.is_ascii());
+        let frame = format!("HTTP/1.1 200 OK\r\n\r\n{body}");
+        let mut code = String::from("let r = mem_alloc(2048)\n");
+        for (i, v) in path.bytes().enumerate() {
+            // Win32 allocates a zero-initialized region. The high bytes
+            // of these ASCII code units stay zero.
+            writeln!(code, "let p{i} = mem_write_u8(r, {}, {v})", i * 2).unwrap();
+        }
+        writeln!(code, "let h = file_open_w16(r, 0, {}, 14)", path.len()).unwrap();
+        for (i, v) in frame.bytes().enumerate() {
+            writeln!(code, "let b{i} = mem_write_u8(r, {i}, {v})").unwrap();
+        }
+        writeln!(code, "let w = file_write_some(h, r, 0, {})", frame.len()).unwrap();
+        code.push_str("let c = file_close(h)\nlet f = mem_free(r)\nreturn 0\n");
+        code
     }
 
     fn http_get(port: u16, path: &str) -> (u16, String) {
@@ -190,30 +301,6 @@ fn ping() str {{
     //（~6s）的观测窗证明缺席。
     // ------------------------------------------------------------------
 
-    fn cpuloop_program(dir: &str) -> String {
-        format!(
-            r#"
-#[api(method = "GET", path = "/api/cpuloop")]
-fn cpuloop() str {{
-    File.write_text("{dir}/entered", "1")
-    var acc int = 0
-    var i int = 0
-    while i < 4000000 {{
-        acc = acc + i
-        i = i + 1
-    }}
-    File.write_text("{dir}/late", "1")
-    return "done"
-}}
-
-#[api(method = "GET", path = "/api/ping")]
-fn ping() str {{
-    return "pong"
-}}
-"#
-        )
-    }
-
     fn wait_entered(dir: &Path, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         while !dir.join("entered").exists() {
@@ -249,6 +336,7 @@ fn ping() str {{
     /// 探测余量）、远未跑满（取消确实生效于中途）、done 永不出现（无
     /// 迟到成功）、scope/live-op 回基线（task/scope/许可归还）。
     fn assert_cancelled_clean(
+        server: &Server,
         dir: &Path,
         at_cancel: usize,
         total: usize,
@@ -271,7 +359,7 @@ fn ping() str {{
         );
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(
-            auto_lang::vm::ffi::async_http::live_op_count(),
+            server.receipt.active_dispatches(),
             op_baseline,
             "{ctx}: live-op must return to baseline (task/scope reclaimed)"
         );
@@ -287,9 +375,12 @@ fn ping() str {{
     /// 由下方 W-04 三路持有，本测只持预算耗尽终态本身。
     #[test]
     fn http_e2e_plan781_budget_low_rejects_named_and_server_continues() {
+        if isolated() {
+            return;
+        }
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "1000");
-        start_server(PROGRAM, port);
+        let _server = start_server(&heavy_program(), port);
         let (status, body) = http_get(port, "/api/heavy");
         assert_eq!(status, 500, "{body}");
         assert!(
@@ -311,9 +402,12 @@ fn ping() str {{
     /// 的“成功”半边；低预算半边由上一测持有）。
     #[test]
     fn http_e2e_plan781_budget_generous_completes() {
+        if isolated() {
+            return;
+        }
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "50000000");
-        start_server(PROGRAM, port);
+        let _server = start_server(&heavy_program(), port);
         let (status, body) = http_get(port, "/api/heavy");
         assert_eq!(status, 200, "{body}");
         assert!(body.contains("done"), "{body}");
@@ -326,13 +420,16 @@ fn ping() str {{
     /// “policy 生效下的长忙请求被 deadline 取消”这一生命周期面。
     #[test]
     fn http_e2e_plan781_w04_deadline_cancels_writes_single_terminal_reclaims() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "600");
         let total = 20000;
-        start_server(&slowwrite_program(&d, total), port);
-        let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+        let server = start_server(&slowwrite_program(&d, total), port);
+        let op_baseline = server.receipt.active_dispatches();
         let t0 = Instant::now();
         let (status, body) = http_get(port, "/api/slowwrite");
         let elapsed = t0.elapsed();
@@ -356,7 +453,14 @@ fn ping() str {{
             "handler must have entered execution before deadline terminal"
         );
         let at_cancel = hb_count(dir.path());
-        assert_cancelled_clean(dir.path(), at_cancel, total, op_baseline, "deadline");
+        assert_cancelled_clean(
+            &server,
+            dir.path(),
+            at_cancel,
+            total,
+            op_baseline,
+            "deadline",
+        );
     }
 
     /// W-04 路 2/3 —— 断连（V-18）：entered 握手 + 心跳持续后客户端以
@@ -373,14 +477,17 @@ fn ping() str {{
     /// 由 deadline 路与 plan705 T-05(4) 分别持有，不在本路断言取消。
     #[test]
     fn http_e2e_plan781_w04_client_disconnect_stops_writes_and_returns_permit() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "30000");
         std::env::set_var("AUTO_HTTP_MAX_INFLIGHT", "1");
         let total = 20000;
-        start_server(&slowwrite_program(&d, total), port);
-        let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+        let server = start_server(&slowwrite_program(&d, total), port);
+        let op_baseline = server.receipt.active_dispatches();
         let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
         write!(
             &mut s,
@@ -403,7 +510,14 @@ fn ping() str {{
             .set_linger(Some(Duration::ZERO))
             .expect("SO_LINGER(0) for RST abort");
         drop(s);
-        assert_cancelled_clean(dir.path(), at_cancel, total, op_baseline, "disconnect");
+        assert_cancelled_clean(
+            &server,
+            dir.path(),
+            at_cancel,
+            total,
+            op_baseline,
+            "disconnect",
+        );
         // 许可归还：同一容量 1 下新请求必须重新可得且服务存活。
         let (after, after_body) = http_get(port, "/api/ping");
         assert_eq!(
@@ -419,18 +533,21 @@ fn ping() str {{
     /// scope/live-op 回基线。
     #[test]
     fn http_e2e_plan781_w04_shutdown_drain_cancels_writes_and_reclaims() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "30000");
         std::env::set_var("AUTO_HTTP_SHUTDOWN_DRAIN_MS", "300");
         let total = 20000;
-        start_server(&slowwrite_program(&d, total), port);
-        let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+        let server = start_server(&slowwrite_program(&d, total), port);
+        let op_baseline = server.receipt.active_dispatches();
         let client = std::thread::spawn(move || http_get(port, "/api/slowwrite"));
         wait_handshake(dir.path(), 3, Duration::from_secs(15));
         assert!(
-            auto_web::http_server::test_trigger_shutdown(),
+            server.stop.send(true).is_ok(),
             "shutdown trigger must be registered"
         );
         let (status, body) = client.join().expect("client thread");
@@ -439,7 +556,14 @@ fn ping() str {{
             "shutdown terminal must be 503 or connection close: {status} {body}"
         );
         let at_cancel = hb_count(dir.path());
-        assert_cancelled_clean(dir.path(), at_cancel, total, op_baseline, "shutdown");
+        assert_cancelled_clean(
+            &server,
+            dir.path(),
+            at_cancel,
+            total,
+            op_baseline,
+            "shutdown",
+        );
     }
 
     /// W-04/R06（修复轮）：同进程关停→重启——旧服务的排水截止不得污
@@ -449,12 +573,15 @@ fn ping() str {{
     /// 200**（非 503 cancelled）→ 次实例关停 202。
     #[test]
     fn http_e2e_plan781_w04_restart_after_shutdown_not_poisoned_by_stale_cutoff() {
+        if isolated() {
+            return;
+        }
         let (_dir, d) = slowwrite_dir();
         let port1 = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "30000");
         std::env::set_var("AUTO_HTTP_SHUTDOWN_DRAIN_MS", "100");
-        start_server(&cpuloop_program(&d), port1);
+        let server1 = start_server(&cpuloop_program(&d), port1);
         // 首实例：长忙请求正常完成。
         let (s1, b1) = http_get(port1, "/api/cpuloop");
         assert_eq!(s1, 200, "first instance heavy must complete: {b1}");
@@ -483,7 +610,8 @@ Connection: close
         std::thread::sleep(Duration::from_millis(400));
         let (_dir2, d2) = slowwrite_dir();
         let port2 = free_port();
-        start_server(&cpuloop_program(&d2), port2);
+        drop(server1);
+        let _server2 = start_server(&cpuloop_program(&d2), port2);
         let (p2, pb2) = http_get(port2, "/api/ping");
         assert_eq!(p2, 200, "second instance must be up: {pb2}");
         // R06 核心：同有限计算在新实例必须正常完成，不得被旧截止误取消。
@@ -515,12 +643,15 @@ Connection: close
     /// live-op 回收。entered 证明执行确已开始后才被取消。
     #[test]
     fn http_e2e_plan781_w04_cpu_deadline_cancels_before_late_write() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "200");
-        start_server(&cpuloop_program(&d), port);
-        let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+        let server = start_server(&cpuloop_program(&d), port);
+        let op_baseline = server.receipt.active_dispatches();
         let t0 = Instant::now();
         let (status, body) = http_get(port, "/api/cpuloop");
         let elapsed = t0.elapsed();
@@ -536,7 +667,7 @@ Connection: close
         assert_late_never_written(dir.path(), "cpu-deadline");
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(
-            auto_lang::vm::ffi::async_http::live_op_count(),
+            server.receipt.active_dispatches(),
             op_baseline,
             "live-op must return to baseline"
         );
@@ -552,11 +683,14 @@ Connection: close
     /// 行 2 的镜像）。
     #[test]
     fn http_e2e_plan781_w04_cpu_generous_deadline_completes() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "30000");
-        start_server(&cpuloop_program(&d), port);
+        let _server = start_server(&cpuloop_program(&d), port);
         let (status, body) = http_get(port, "/api/cpuloop");
         assert_eq!(status, 200, "{body}");
         assert!(body.contains("done"), "{body}");
@@ -571,13 +705,16 @@ Connection: close
     /// ping 503、归还后 ping 200）。
     #[test]
     fn http_e2e_plan781_w04_cpu_rst_disconnect_no_late_write() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "30000");
         std::env::set_var("AUTO_HTTP_MAX_INFLIGHT", "1");
-        start_server(&cpuloop_program(&d), port);
-        let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+        let server = start_server(&cpuloop_program(&d), port);
+        let op_baseline = server.receipt.active_dispatches();
         let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
         write!(
             &mut s,
@@ -597,7 +734,7 @@ Connection: close
         assert_late_never_written(dir.path(), "cpu-rst");
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(
-            auto_lang::vm::ffi::async_http::live_op_count(),
+            server.receipt.active_dispatches(),
             op_baseline,
             "live-op must return to baseline"
         );
@@ -619,17 +756,20 @@ Connection: close
     /// 基线。
     #[test]
     fn http_e2e_plan781_w04_cpu_shutdown_no_late_write() {
+        if isolated() {
+            return;
+        }
         let (dir, d) = slowwrite_dir();
         let port = free_port();
         std::env::set_var("AUTO_HTTP_STEP_BUDGET", "400000000");
         std::env::set_var("AUTO_HTTP_REQUEST_TIMEOUT_MS", "30000");
         std::env::set_var("AUTO_HTTP_SHUTDOWN_DRAIN_MS", "300");
-        start_server(&cpuloop_program(&d), port);
-        let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+        let server = start_server(&cpuloop_program(&d), port);
+        let op_baseline = server.receipt.active_dispatches();
         let client = std::thread::spawn(move || http_get(port, "/api/cpuloop"));
         wait_entered(dir.path(), Duration::from_secs(15));
         assert!(
-            auto_web::http_server::test_trigger_shutdown(),
+            server.stop.send(true).is_ok(),
             "shutdown trigger must be registered"
         );
         let (status, body) = client.join().expect("client thread");
@@ -640,7 +780,7 @@ Connection: close
         assert_late_never_written(dir.path(), "cpu-shutdown");
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(
-            auto_lang::vm::ffi::async_http::live_op_count(),
+            server.receipt.active_dispatches(),
             op_baseline,
             "live-op must return to baseline"
         );

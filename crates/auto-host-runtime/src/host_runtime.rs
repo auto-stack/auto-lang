@@ -5,6 +5,7 @@ pub mod backend_abi;
 pub mod budget_policy;
 pub mod c_ffi_manifest;
 pub mod dep_track;
+pub mod desktop;
 pub mod exit_audit;
 pub mod host_bridge;
 pub mod host_capabilities;

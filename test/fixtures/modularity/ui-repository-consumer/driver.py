@@ -61,7 +61,8 @@ EXIT_USAGE = 3
 # 测试 ID 源码枚举法覆盖的属性宏（cargo -- --list 正典法无此盲区，T-06+ 生效）。
 TEST_ATTR_RE = re.compile(r"^\s*#\[(test|tokio::test[^\]]*)\]\s*$")
 FN_NAME_RE = re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z0-9_]+)")
-TIER_ALIASES = ("t", "tf", "tv", "tt", "tb", "tu", "taa", "ta")
+TIER_ALIASES = ("t",)
+RETIRED_ALIASES = ("tf", "tv", "tt", "tb", "tu", "taa", "ta", "tm")  # PLAN-898
 
 TEST_ID_LIMITATIONS = [
     "源码枚举法（source-enumeration/1）：只统计显式 #[test]/#[tokio::test] 属性后邻 fn，",
@@ -550,13 +551,13 @@ def run_type(ctx: dict, phases: dict, ledger: Ledger) -> None:
 
     for face in tp.get("compat_face", []):
         anchor = face["anchor"]
-        file = lang.path / compat_crate / anchor["file"]
+        file = ctx["repos"][anchor["repo"]].path / anchor["file"]
         body = read_text_or_none(file)
         ok = body is not None and word_contains(body, anchor["contains"])
         ledger.add(face["id"], "pass" if ok else "fail",
-                   f"{face['item']} 锚点在位（{compat_crate}/{anchor['file']}）"
+                   f"{face['item']} 锚点在位（{anchor['repo']}/{anchor['file']}）"
                    if ok else
-                   f"{face['item']} 锚点缺失（{compat_crate}/{anchor['file']} 不含 {anchor['contains']!r}）")
+                   f"{face['item']} 锚点缺失（{anchor['repo']}/{anchor['file']} 不含 {anchor['contains']!r}）")
 
     for home_entry in tp.get("declaration_home", []):
         symbol = home_entry["symbol"]
@@ -616,10 +617,10 @@ def run_type(ctx: dict, phases: dict, ledger: Ledger) -> None:
     # 组合语义与 feature 条件性分面（iced/interpreter 门子集）见探针 Cargo.toml。
     probe_dir = HERE / "compile-probe"
     combos = [
-        ("A:default+run", ["cargo", "run", "--quiet"]),
-        ("B:core-only", ["cargo", "check", "--quiet", "--no-default-features",
+        ("A:default+run", ["cargo", "run", "--locked", "--quiet"]),
+        ("B:core-only", ["cargo", "run", "--locked", "--quiet", "--no-default-features",
                          "--features", "lang-core"]),
-        ("C:core+explicit-ui", ["cargo", "check", "--quiet", "--no-default-features",
+        ("C:core+explicit-ui", ["cargo", "run", "--locked", "--quiet", "--no-default-features",
                                 "--features", "lang-core,ui-face"]),
     ]
     combo_results: list[str] = []
@@ -638,7 +639,8 @@ def run_type(ctx: dict, phases: dict, ledger: Ledger) -> None:
     dual = subprocess.run(
         ["cargo", "metadata", "--format-version", "1"], cwd=str(dual_dir),
         capture_output=True, text=True, encoding="utf-8", errors="replace")
-    dual_rejected = dual.returncode != 0 and "auto-ui-dialect" in (dual.stderr or "")
+    dual_rejected = (dual.returncode != 0 and "package collision" in dual.stderr
+                     and dual.stderr.count("auto-ui-dialect v") >= 2)
     dual_lock = dual_dir / "Cargo.lock"
     if dual_lock.exists():
         dual_lock.unlink()  # 负控判定面=解析错误文本；半写锁可再生，不入收据
@@ -717,8 +719,9 @@ def run_test_id(ctx: dict, phases: dict, ledger: Ledger) -> None:
             captured = {k: aliases[k] for k in TIER_ALIASES if k in aliases}
             missing_tiers = [k for k in TIER_ALIASES if k not in captured]
             ctx.setdefault("inventories", {})["tier_aliases"] = captured
-            ledger.add("TID-A2", "pass" if not missing_tiers else "fail",
-                       f"档位别名表快照 {len(captured)}/{len(TIER_ALIASES)}"
+            unexpected = sorted(set(aliases).intersection(RETIRED_ALIASES))
+            ledger.add("TID-A2", "pass" if not missing_tiers and not unexpected else "fail",
+                       f"档位别名表快照 {len(captured)}/{len(TIER_ALIASES)}，已退役别名回流={unexpected}"
                        + ("" if not missing_tiers else "，缺 " + ",".join(missing_tiers)))
         except tomllib.TOMLDecodeError as exc:
             ledger.add("TID-A2", "fail", f"别名表解析失败: {exc}")
@@ -776,8 +779,10 @@ D792_RECEIPT_MAP = {
 }
 
 
-def _load_bound_receipt(rel: str) -> dict | None:
-    path = (HERE / rel).resolve()
+def _load_bound_receipt(ctx: dict, rel: str) -> dict | None:
+    root = ctx.get("receipt_root")
+    # Retain each producer's directory and file name under a plan-specific root.
+    path = ((root / Path(rel).parent.name / Path(rel).name) if root else HERE / rel).resolve()
     if not path.is_file():
         return None
     try:
@@ -857,8 +862,8 @@ def admit_receipt(receipt: dict | None, ctx: dict, label: str,
 
 def run_distribution(ctx: dict, phases: dict, ledger: Ledger) -> None:
     phase = ctx["phase"]
-    bound = _load_bound_receipt(DISTRIBUTION_RECEIPT_REL) if phase == "source-switched" else None
-    bound792 = _load_bound_receipt(D792_RECEIPT_REL) if phase == "source-switched" else None
+    bound = _load_bound_receipt(ctx, DISTRIBUTION_RECEIPT_REL) if phase == "source-switched" else None
+    bound792 = _load_bound_receipt(ctx, D792_RECEIPT_REL) if phase == "source-switched" else None
     # F831-09-05 收据身份 admission：静态 ok 读取升级为身份核对后的采信——
     # 源身份缺失/漂移的收据其结果一律 RED（错源证据不得充当当前结论）。
     if phase == "source-switched":
@@ -896,8 +901,8 @@ def run_distribution(ctx: dict, phases: dict, ledger: Ledger) -> None:
 
 def run_failure(ctx: dict, phases: dict, ledger: Ledger) -> None:
     phase = ctx["phase"]
-    bound792 = _load_bound_receipt(D792_RECEIPT_REL) if phase == "source-switched" else None
-    drill = _load_bound_receipt(SWITCH_DRILL_RECEIPT_REL) if phase == "source-switched" else None
+    bound792 = _load_bound_receipt(ctx, D792_RECEIPT_REL) if phase == "source-switched" else None
+    drill = _load_bound_receipt(ctx, SWITCH_DRILL_RECEIPT_REL) if phase == "source-switched" else None
     if phase == "source-switched":
         admit_792, d792_detail = admit_receipt(bound792, ctx, "792-driver")
         admit_drill, drill_detail = admit_receipt(drill, ctx, "switch-drill", require=("lang",))
@@ -1226,6 +1231,7 @@ def main() -> int:
                         choices=["auto", "pre-migration", "import-window",
                                  "source-switched"])
     parser.add_argument("--output", default=None)
+    parser.add_argument("--receipt-root", type=Path, help="包含发行、消费者和恢复演练三个 scratch 子目录的根")
     parser.add_argument("--compile-probe", action="store_true",
                         help="编译探针实编（F831-09-02 起启用：三 feature 组合 + 双 source 负控；默认零 cargo 记 pending）")
     args = parser.parse_args()
@@ -1272,6 +1278,7 @@ def main() -> int:
     for family in families:
         ledger = Ledger(sanitize)
         ctx = {"repos": repos, "phase": phase, "compile_probe": args.compile_probe,
+               "receipt_root": args.receipt_root,
                "inventories": {}}
         try:
             RUNNERS[family](ctx, phases, ledger)

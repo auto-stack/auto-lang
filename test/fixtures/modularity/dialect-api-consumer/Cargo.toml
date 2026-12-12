@@ -1,30 +1,13 @@
-# PLAN-801 V01 外部方言 API 消费方探针（独立 fixture crate）。
-#
-# 角色：真实外部文法实现——model 子集方言的单份实现（PLAN-778 外部
-# model 探针收编，不留第二份算法）。依赖为中立 parser 端口与 UI-owned
-# AST/字段算法；normal/build 闭包 = auto-ast/auto-lex/
-# auto-diagnostics + auto-val（lang-core 轻层），**不含** auto-lang/
-# Parser/VM/UI/Man——证明外部文法实现不再依赖语言实现（AC-01 依赖倒置）。
-# 本 crate 的测试不以 auto-lang 作 dev 依赖（解析集成测试放上层 driver
-# test/fixtures/modularity/ui-dialect-consumer）。
-#
-# 显式脱离根 workspace：本目录不在根 members 内，且此处空 [workspace] 表
-# 使其成为独立解析单元（根 Cargo.toml 的 exclude 为双保险）。门禁入口：
-#   cargo test --manifest-path test/fixtures/modularity/dialect-api-consumer/Cargo.toml
-#   bash test/fixtures/modularity/dialect-api-consumer/verify-deps.sh
-
+# PLAN-1336 · PLAN-1320 后的独立前端消费者，直接使用现行方言端口与 IR。
 [package]
 name = "dialect-api-consumer"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
-[dependencies]
-auto-parser-api = { path = "../../../../crates/auto-parser-api" }
-# PLAN-806 T-04：model 子集不再保有第二份字段算法——单份实现在
-# auto-ui-dialect（ModelGrammar::ExternalSubset 策略），本 crate 仅保留
-# 方言包装（probe/checkpoint 回滚/让行协议）。闭包仍为轻层（无 auto-lang）。
-auto-ui-dialect = { path = "../../../../../auto-ui/crates/auto-ui-dialect" }
-
-# 独立 workspace（见上）；无锁文件、无成员。
 [workspace]
+
+[dependencies]
+auto-ui-dialect = { path = "../../../../../auto-ui/crates/auto-ui-dialect" }
+auto-diagnostics = { path = "../../../../crates/auto-diagnostics" }
+auto-host-runtime = { path = "../../../../crates/auto-host-runtime" }

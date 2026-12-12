@@ -118,7 +118,15 @@ def validate_resources(root, path=None):
             raise ValueError('moved Web resource still has an old duplicate owner')
 
 
-def validate_historical_obligations(catalog, root, path=None):
+def web_coverage(root):
+    # Canonical LF digest also accepts Windows autocrlf checkouts.
+    raw = (Path(root) / 'scripts/test-governance/web-owner-coverage.json').read_text(encoding='utf-8')
+    if hashlib.sha256(raw.encode()).hexdigest() != 'ec358accc5d19bdd65fb30014f390fc52b2c1790e30667dca121f22b22de0c47':
+        raise ValueError('Web owner coverage differs from PLAN-1336 frozen IDs')
+    return json.loads(raw)
+
+
+def validate_historical_obligations(catalog, root, path=None, *, combined_passed=None):
     from process_capture import checked_output
     path = path or Path(root) / 'scripts/test-governance/web-historical-obligations.json'
     if not path.is_file():
@@ -134,6 +142,15 @@ def validate_historical_obligations(catalog, root, path=None):
             or len({r['target'] for r in rows}) != len(rows)):
         raise ValueError('historical Web obligation loss/duplication')
     actual = {r['id'] for r in catalog['obligations']}
+    moved, retired = {}, set()
+    if combined_passed is not None:
+        coverage = web_coverage(root)
+        moved = coverage['combined']
+        if not set(moved.values()) <= combined_passed:
+            raise ValueError('missing combined Web consumer PASS')
+        retired = {'web-unit|' + i.replace('\t', '|') for i in coverage['retirement']['ids']}
+        if not set(moved) <= {r['target'] for r in rows} or retired & actual:
+            raise ValueError('stale Web migration or retirement')
     total = 0
     for tier, expected_hash in document['original_manifest_hashes'].items():
         original = checked_output(['git', '-C', str(root), 'show',
@@ -142,7 +159,9 @@ def validate_historical_obligations(catalog, root, path=None):
             raise ValueError('historical manifest identity differs')
         identities = set(original.decode('utf-8').splitlines())
         selected = [r for r in rows if tier in r['historical_tiers']]
-        if any(r['old'] not in identities or r['target'] not in actual for r in selected):
+        if any(r['old'] not in identities or (
+                r['target'] not in actual and r['target'] not in moved and r['target'] not in retired
+        ) for r in selected):
             raise ValueError('original Web ID omitted from its source/destination')
         total += len(selected)
     if total != document['historical_rows']:

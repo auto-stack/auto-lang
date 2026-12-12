@@ -7,10 +7,18 @@ license = "MIT"
 publish = false
 
 [dependencies]
-auto-lang = { path = "../../../../../auto-lang/crates/auto-lang" }
+auto-api-contract = { path = "../../../../crates/auto-api-contract" }
+ace-a2x-rust = { path = "../../../../crates/a2x-rust" }
+futures = "0.3"
+tower-http = { version = "0.6", features = ["cors"] }
+axum07 = { package="axum", version="0.7" }
+axum = "0.8"
+hyper-util = {version="0.1",features=["tokio","server-auto","server-graceful","service"]}
+serde_json = "1"
+web-runtime-boundary-probe = { path = "../web-runtime-boundary-probe", features = ["boundary"] }
+auto-host-runtime = { path = "../../../../crates/auto-host-runtime" }
 auto-generation-core = { path = "../../../../../auto-lang/crates/auto-generation-core" }
 a2r-std = { path = "../../../../../auto-lang/crates/a2r-std" }
-auto-lang-core = { path = "../../../../../auto-lang/crates/auto-lang-core" }
 auto-val = { path = "../../../../../auto-lang/crates/auto-val", features = ["serde"] }
 socket2 = "0.5"
 auto-web = { path = "../../../../../auto-web/crates/auto-web" }
@@ -18,4 +26,14 @@ blake3 = "1.5"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+auto-web = { path = "../../../../../auto-web/crates/auto-web" }
+
 [workspace]
+
+# PLAN-781 executes the full 4M-iteration control in AV's 10s wall budget.
+# Optimize just the interpreter. Keep assertions and inputs unchanged.
+[profile.test.package.ace-av-core]
+opt-level = 2

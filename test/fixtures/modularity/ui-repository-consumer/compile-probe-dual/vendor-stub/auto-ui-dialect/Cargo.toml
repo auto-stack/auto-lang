@@ -2,6 +2,6 @@
 # 检测的触发条件）；无源码内容——拒绝发生在依赖解析，内容不参与。
 [package]
 name = "auto-ui-dialect"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false

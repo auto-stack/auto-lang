@@ -1,3 +1,59 @@
+# ACE/AV HTTP consumer checks
+
+Run from this directory with the AutoWeb sibling checkout available. Use a
+dedicated CARGO_TARGET_DIR. The external-runtime feature selects the production
+AutoWeb source through the boundary consumer.
+
+```powershell
+cargo metadata --locked --offline --features external-runtime --format-version 1
+cargo build --locked --offline --features external-runtime --bin web-port-probe --bin session --bin isolation
+$bin = "$env:CARGO_TARGET_DIR/debug"
+foreach ($mode in 'installed','missing','plain','pre-stopped') {
+    python -B probe.py --mode $mode --exe "$bin/web-port-probe.exe"
+}
+python -B t02_session_probe.py --sdk-exe "$bin/web-port-probe.exe" --session-exe "$bin/session.exe" --isolation-exe "$bin/isolation.exe"
+# Negative control, must fail with E0277 on the AV owner
+cargo check --locked --offline --bin web-port-probe --features external-runtime,compile-fail-owner-send
+```
+
+The blocking client uses a current-thread executor and owns the external
+listener adapter. It checks the actual AV route, query validation, exact JSON,
+unknown-route status and empty AV body, listener release, request scopes and
+owner thread. The three language modes first compile the retired expression
+and require an explicit failure, then exercise its host-managed replacement.
+The historical VM used a nonempty 404 body and VM task counters.
+
+```powershell
+cargo build --offline --locked --bin blocking
+foreach ($mode in 'installed','direct-installed','direct-missing','unsupported','missing','language-installed','language-missing','language-unsupported') {
+    python -B blocking_probe.py --mode $mode --exe "$bin/blocking.exe"
+}
+```
+
+The metadata checks park the first compiled owner before activation, then
+exercise distinct routes, parameter types and responses. The ordinary first
+program remains independent. The AV owner uses a host task for parking. The
+old VM's async-return convention is checked separately by the combined HTTP
+suite. The typed file endpoint runs in the generated Rust service while both
+AV services are live. Configure the same target directory for both builds.
+
+```powershell
+cargo build --locked --offline --manifest-path ../lang-web-e2e/Cargo.toml --bin file-drain
+python -B metadata_gap_probe.py --exe "$bin/isolation.exe"
+python -B metadata_gap_probe.py --exe "$bin/isolation.exe" --ordinary-first
+python -B service_state_probe.py --exe "$bin/isolation.exe"
+python -B service_state_probe.py --exe "$bin/isolation.exe" --idle-on-shutdown
+python -B service_state_probe.py --exe "$bin/isolation.exe" --file-during-drain --file-server "$bin/file-drain.exe"
+# Negative control must reject the shared instance identity.
+python -B service_state_probe.py --exe "$bin/isolation.exe" --shared-observation-negative
+```
+
+The service checks use real listeners, independent AV engines, a nonzero
+handler exit and cancellation during shutdown. The historical VM-only commands
+below describe their original environment.
+
+---
+
 # PLAN-890 HTTP host feasibility probes
 
 These bounded probes check the explicit host handoff. The original Core-only

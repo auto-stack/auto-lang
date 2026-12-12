@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """PLAN-832 three-repository consumer, command, and test-id verification.
 
+Use run --phase ace for the current external consumer. Historical PLAN-832
 T-03 executes only the pre-migration controls. Import, installation, upgrade,
 failure recovery, and the final switched phase deliberately remain pending until
 their real producers exist. --require-complete turns every pending check into a
@@ -120,7 +121,7 @@ def dag_errors(lang: Path) -> list[str]:
     return errors
 
 
-def closure_errors(tree: str) -> list[str]:
+def closure_errors(tree: str, *, ace: bool = False) -> list[str]:
     lines = {line.removesuffix(" (*)") for line in tree.splitlines() if line.strip()}
     packages = [line.split()[0] for line in lines]
     errors = []
@@ -129,11 +130,52 @@ def closure_errors(tree: str) -> list[str]:
             errors.append(f"forbidden implementation in Core closure: {name}")
         if "iced" in name:
             errors.append(f"UI renderer in Core closure: {name}")
-    for required in ("auto-lang-core", "auto-man-core", "auto-tool-protocol", "auto-project-model"):
+    sdk = ("ace-av", "ace-av-core") if ace else ("auto-lang-core",)
+    if ace and "auto-lang-core" in packages:
+        errors.append("retired core package in ACE closure")
+    for required in (*sdk, "auto-man-core", "auto-tool-protocol", "auto-project-model"):
         count = sum(line.split()[0] == required for line in lines)
         if count != 1:
             errors.append(f"{required} source count={count}, expected exactly one")
     return errors
+
+
+def current_consumer(scratch: Path) -> list[dict]:
+    """Run the cross-repo consumer without claiming the PLAN-832 installation ledger."""
+    env = clean_env(scratch / "fixture-target")
+    checks = []
+    expected = {
+        "ace-av": ROOT / "crates/av",
+        "ace-av-core": ROOT / "crates/av-core",
+        "auto-man-core": MAN / "crates/auto-man-core",
+        "auto-tool-protocol": ROOT / "crates/auto-tool-protocol",
+        "auto-project-model": ROOT / "crates/auto-project-model",
+    }
+    for case, cmd in (
+        ("metadata", ["metadata", "--format-version", "1"]),
+        ("closure", ["tree", "--workspace", "--edges", "normal,build", "--prefix", "none"]),
+        ("consumer", ["test", "--lib"]),
+    ):
+        proc = run(["cargo", *cmd, "--locked", "--offline"], FIXTURE, env)
+        errors = []
+        if proc.returncode:
+            errors.append(proc.stderr[-2000:])
+        elif case == "metadata":
+            pkgs = json.loads(proc.stdout)["packages"]
+            for name, root in expected.items():
+                paths = [Path(p["manifest_path"]).resolve() for p in pkgs if p["name"] == name]
+                if paths != [(root / "Cargo.toml").resolve()]:
+                    errors.append(f"{name}: unexpected manifest sources {paths}")
+        elif case == "closure":
+            errors.extend(closure_errors(proc.stdout, ace=True))
+        elif "test result: ok. 3 passed; 0 failed; 0 ignored;" not in proc.stdout:
+            errors.append("incomplete three-test consumer result")
+        checks.append({"id": f"ACE-{case}", "status": "fail" if errors else "pass",
+                       "detail": "; ".join(errors) or f"cargo {case} exit=0",
+                       "stdout": proc.stdout[-1400:] if case == "consumer" else ""})
+        if errors:
+            break
+    return checks
 
 
 def pre_migration_checks(auto_bin: Path, scratch: Path) -> tuple[list[dict], list[dict]]:
@@ -340,7 +382,7 @@ def write_receipt(path: Path, phase: str, checks: list[dict], pending: list[dict
     failed = [c for c in checks if c["status"] == "fail"]
     receipt = {
         "schema": "three-repository-fixture/1",
-        "plan": "PLAN-832",
+        "plan": "PLAN-1336" if phase == "ace" else "PLAN-832",
         "phase": phase,
         "sources": {"lang": git_head(ROOT), "man": git_head(MAN),
                     "ui": git_head(UI), "down": git_head(DOWN)},
@@ -395,6 +437,13 @@ def selftest() -> int:
             failures.append("UI implementation dependency not detected")
 
         valid_tree = "three-repository-consumer v0.1.0\nauto-lang-core v0.1.0\nauto-man-core v0.1.0\nauto-tool-protocol v0.1.0\nauto-project-model v0.1.0\n"
+        ace_tree = valid_tree.replace("auto-lang-core v0.1.0", "ace-av v0.1.0\nace-av-core v0.1.0")
+        if closure_errors(ace_tree, ace=True):
+            failures.append("valid ACE closure rejected")
+        for invalid in (valid_tree, ace_tree + "ace-av v0.1.0 (another source)\n",
+                        ace_tree + "auto-lang-core v0.1.0\n", ace_tree + "auto-ui-runtime v0.1.0\n"):
+            if not closure_errors(invalid, ace=True):
+                failures.append("incorrect ACE dependency accepted")
         if closure_errors(valid_tree):
             failures.append("valid dependency closure rejected")
         if not closure_errors(valid_tree + "auto-ui-tools v0.1.0\n"):
@@ -416,7 +465,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", choices=("run", "selftest"))
     parser.add_argument("--phase", default="pre-migration",
-                        choices=("pre-migration", "import-window", "source-switched", "installed"))
+                        choices=("ace", "pre-migration", "import-window", "source-switched", "installed"))
     parser.add_argument("--auto-bin", type=Path, default=ROOT / "target/debug" / exe("auto"))
     parser.add_argument("--scratch", type=Path, default=GROUP / "scratch-three-repo-fixture")
     parser.add_argument("--output", type=Path)
@@ -432,10 +481,12 @@ def main(argv=None) -> int:
     auto_bin = args.auto_bin
     if args.phase in ("source-switched", "installed") and auto_bin == ROOT / "target/debug" / exe("auto"):
         auto_bin = MAN / "target/debug" / exe("auto")
-    if not auto_bin.is_file():
+    if args.phase != "ace" and not auto_bin.is_file():
         print(f"FAIL: auto binary missing: {auto_bin}; build the current source first")
         return 2
-    if args.phase == "pre-migration":
+    if args.phase == "ace":
+        checks, pending = current_consumer(scratch), []
+    elif args.phase == "pre-migration":
         checks, pending = pre_migration_checks(auto_bin, scratch)
     else:
         checks, pending = source_switched_checks(auto_bin, scratch)

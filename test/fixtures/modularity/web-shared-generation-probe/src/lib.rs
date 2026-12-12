@@ -22,13 +22,13 @@ mod controls {
             let previous = std::fs::read(ws.join("Cargo.toml")).unwrap();
             let manifest: toml::Value = std::str::from_utf8(&previous).unwrap().parse().unwrap();
             let deps = &manifest["workspace"]["dependencies"];
-            assert!(deps.get("auto-lang-core").is_some());
+            assert!(deps.get("auto-host-runtime").is_some());
             assert!(deps.get("auto-ui-runtime").is_none());
             assert!(deps.get("iced").is_none());
             // Skipping the unused UI facade must never skip the selected Core.
             let core_manifest =
                 std::path::PathBuf::from(std::env::var_os("AUTO_LANG_ROOT").unwrap())
-                    .join("crates/auto-lang-core/Cargo.toml");
+                    .join("crates/auto-host-runtime/Cargo.toml");
             let original_core = std::fs::read(&core_manifest).unwrap();
             let mut broken_core = String::from_utf8(original_core.clone()).unwrap();
             broken_core.push_str("[dependencies]\nmissing = { path = \"../missing-selected-core-dep\", optional = true }\n");
@@ -61,7 +61,12 @@ mod controls {
         let lang = temp.path().join("auto-lang");
         std::fs::create_dir_all(&lang).unwrap();
         std::fs::write(lang.join("Cargo.toml"), "[workspace]\n").unwrap();
-        for name in ["auto-lang", "auto-lang-core", "a2r-std", "auto-media-core"] {
+        for name in [
+            "auto-lang",
+            "auto-host-runtime",
+            "a2r-std",
+            "auto-media-core",
+        ] {
             let package = lang.join("crates").join(name);
             std::fs::create_dir_all(package.join("src")).unwrap();
             std::fs::write(package.join("src/lib.rs"), "").unwrap();

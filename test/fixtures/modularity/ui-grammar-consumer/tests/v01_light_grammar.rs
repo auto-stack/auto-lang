@@ -1,8 +1,8 @@
 //! PLAN-810 V-06 轻文法测试：无 auto-lang 闭包内驱动 auto-ui-dialect
 //! **完整 UI 文法**真算法（widget/store/fragment/style recipe 族）。
 
-use auto_parser_api::DomainParseContext;
 use auto_ui_dialect::grammar::{actions, store, view, widget};
+use auto_ui_dialect::DomainParseContext;
 use auto_ui_dialect::UiStmt;
 use ui_grammar_consumer::ToyUiContext;
 

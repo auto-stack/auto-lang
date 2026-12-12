@@ -1,0 +1,6 @@
+# The standalone project has no language-workspace packages. Serialize
+# all HTTP cases (including those without "http" in their Rust names).
+# Match the full suite slow-test deadline.
+[profile.default]
+test-threads = 1
+slow-timeout = { period = "900s", terminate-after = 2 }

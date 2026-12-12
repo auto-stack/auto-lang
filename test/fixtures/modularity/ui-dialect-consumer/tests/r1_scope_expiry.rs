@@ -14,14 +14,14 @@
 //! Err 结局例中 lambda 体恢复可收集子错误后仍返回表达式——held 非空即
 //! 证明子回调真实执行，不以 parse_expr 顶层 Err 为必要假设。
 
+use auto_ui_dialect::{DomainDialect, DomainParseContext, DomainStmt, ParseCheckpoint};
 use std::sync::{Arc, Mutex};
 
-use auto_lang_core::parser::Parser;
-use auto_parser_api::ast::{Expr, Stmt};
-use auto_parser_api::error::AutoResult;
-use auto_parser_api::session::CompilerSession;
-use auto_parser_api::token::TokenKind;
-use auto_parser_api::{DialectPriority, ExternalDialect, ParseCheckpoint, ParseContext};
+use auto_diagnostics::error::AutoResult;
+use auto_host_runtime::session::CompilerSession;
+use auto_ui_dialect::ir::{Expr, Stmt};
+use auto_ui_dialect::token::TokenKind;
+use auto_ui_dialect::UiParser as Parser;
 
 #[derive(Default)]
 struct State {
@@ -41,25 +41,33 @@ struct ScopeProbe {
 }
 
 impl ScopeProbe {
-    fn child(&self, c: &mut dyn ParseContext) -> AutoResult<Option<Stmt>> {
+    fn child(
+        &self,
+        c: &mut dyn DomainParseContext,
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         self.state.lock().unwrap().held = Some(c.checkpoint());
         c.advance();
         match self.outcome {
             1 => Ok(None),
             2 => Err(c.syntax_error("review child error".into())),
-            _ => Ok(Some(Stmt::Expr(Expr::Int(7)))),
+            _ => Ok(Some(DomainStmt::Core(Stmt::Expr(Expr::Int(7))))),
         }
     }
 }
 
-impl ExternalDialect for ScopeProbe {
+impl DomainDialect for ScopeProbe {
+    type Output = std::convert::Infallible;
     fn matches(&self, _: &CompilerSession) -> bool {
         true
     }
     fn keywords(&self) -> &'static [&'static str] {
         &["outer", "inner"]
     }
-    fn try_parse_stmt(&self, c: &mut dyn ParseContext, kw: &str) -> AutoResult<Option<Stmt>> {
+    fn try_parse_stmt(
+        &self,
+        c: &mut dyn DomainParseContext,
+        kw: &str,
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         if kw == "inner" {
             return self.child(c);
         }
@@ -83,13 +91,13 @@ impl ExternalDialect for ScopeProbe {
         let rejected = c.restore(child).is_err();
         let cursor_unchanged = c.cur_text() == "outer";
         self.state.lock().unwrap().observed = Some((outer_ok, rejected, cursor_unchanged));
-        Ok(Some(Stmt::Expr(Expr::Int(99))))
+        Ok(Some(DomainStmt::Core(Stmt::Expr(Expr::Int(99)))))
     }
     fn try_parse_token_stmt(
         &self,
-        c: &mut dyn ParseContext,
+        c: &mut dyn DomainParseContext,
         k: TokenKind,
-    ) -> AutoResult<Option<Stmt>> {
+    ) -> AutoResult<Option<DomainStmt<std::convert::Infallible>>> {
         if self.token && k == TokenKind::View {
             self.child(c)
         } else {
@@ -105,15 +113,12 @@ fn run(hole: bool, token: bool, outcome: u8) {
     } else {
         "outer () => { inner }"
     };
-    let mut p = Parser::from(source).with_external_dialect(
-        Box::new(ScopeProbe {
-            state: state.clone(),
-            hole,
-            token,
-            outcome,
-        }),
-        DialectPriority::Override,
-    );
+    let mut p = Parser::from(source).with_core_dialect(Box::new(ScopeProbe {
+        state: state.clone(),
+        hole,
+        token,
+        outcome,
+    }));
     assert!(matches!(p.parse_stmt(), Ok(Stmt::Expr(Expr::Int(99)))));
     let actual = state.lock().unwrap().observed.unwrap();
     assert_eq!(

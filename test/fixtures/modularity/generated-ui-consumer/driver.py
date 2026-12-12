@@ -34,6 +34,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -560,9 +561,12 @@ def main() -> int:
 
     # metadata：所有本地 path source 均在 B 内；source 唯一
     r = run(
-        ["cargo", "metadata", "--format-version", "1"],
+        ["cargo", "metadata", "--locked", "--format-version", "1"],
         bundle_b, consumer_env(), timeout=600,
     )
+    if r.returncode != 0:
+        record("V02-metadata-identity", False, f"cargo exit={r.returncode}: {r.stderr[-1200:]}")
+        return 1
     meta = json.loads(r.stdout)
     # R1-F03/R2：真实路径包含（组件级）——所有 path 依赖（source 为空）
     # 的 manifest_path 必须在 B 内（无盘符前缀过滤/包名特例/子串误判）。
@@ -886,16 +890,16 @@ def main() -> int:
     member_cargo = member / "Cargo.toml" if member else dev_proj / "rust-workspace" / "MISSING"
     ws_cargo = ws_dir / "Cargo.toml"
     # PLAN-814 T-05：canonical 双直依赖（import_policy.rs）——成员
-    # runtime/core workspace 继承 + workspace path 注入。
+    # runtime/host workspace 继承（1320 后） + workspace path 注入。
     dev_shape = (
         r.returncode == 0
         and member is not None
         and member_cargo.is_file()
         and "auto-ui-runtime.workspace = true" in member_cargo.read_text(encoding="utf-8")
-        and "auto-lang-core.workspace = true" in member_cargo.read_text(encoding="utf-8")
+        and "auto-host-runtime.workspace = true" in member_cargo.read_text(encoding="utf-8")
         and ws_cargo.is_file()
         and 'auto-ui-runtime = { path = "' in ws_cargo.read_text(encoding="utf-8")
-        and 'auto-lang-core = { path = "' in ws_cargo.read_text(encoding="utf-8")
+        and 'auto-host-runtime = { path = "' in ws_cargo.read_text(encoding="utf-8")
     )
     record(
         "V04-dev-mode-preserved",
@@ -962,7 +966,7 @@ def main() -> int:
     if not tool_b.is_file():
         return 1
 
-    # 真实外部消费者工程（独立于 fixture；button 节点 → 转译产物 import
+    # 真实外部消费者工程（独立于 fixture；ACE 原生按钮和显式 Vue 组件 import
     # @/components/ui/button → 触发 shadcn 资源物化——embed 消费面）。
     tool_proj = scratch / "tool-consumer"
     (tool_proj / "ui" / "front").mkdir(parents=True)
@@ -970,10 +974,23 @@ def main() -> int:
         'name: "tool-consumer"\nversion: "1.0.0"\nscene: "ui"\nrender: "vue"\n',
         encoding="utf-8",
     )
+    ext_component = tool_proj / "ui" / "front" / "DeliveryButton.vue"
+    ext_component.write_text(
+        """<script setup lang="ts">
+import { Button } from '@/components/ui/button'
+</script>
+<template><Button>Continue</Button></template>
+""",
+        encoding="utf-8",
+    )
     (tool_proj / "ui" / "front" / "app.at").write_text(
         "widget App {\n"
+        "    use {\n"
+        '        component: DeliveryButton from "ui/front/DeliveryButton.vue"\n'
+        "    }\n"
         "    view {\n"
         "        col {\n"
+        "            DeliveryButton {}\n"
         "            button {\n"
         "                text \"交付工具资源面\" { style: \"text-sm font-medium\" }\n"
         "            }\n"
@@ -1041,6 +1058,14 @@ def main() -> int:
             rel for rel in materialized
             if (button_dir / rel).read_bytes() != (button_src / rel).read_bytes()
         ]
+        app_vue = vue_root / "src/App.vue"
+        ext_vue = vue_root / "src/ext/ui/front/DeliveryButton.vue"
+        template = app_vue.read_text(encoding="utf-8") if app_vue.is_file() else ""
+        linked = (
+            "from '@/ext/ui/front/DeliveryButton.vue'" in template
+            and "<DeliveryButton" in template and "交付工具资源面" in template
+            and ext_vue.is_file() and ext_vue.read_bytes() == ext_component.read_bytes()
+        )
         record(
             "V05e-tool-generate-real",
             resp.get("body", {}).get("type") == "generate_ok"
@@ -1048,11 +1073,11 @@ def main() -> int:
             and isinstance(gen_report.get("files_written"), int)
             and gen_report["files_written"] > 0
             and package_json.is_file()
-            and materialized
+            and linked and materialized
             and not byte_mismatch,
             f"generate_ok frontends={gen_report.get('frontends')} "
             f"files_written={gen_report.get('files_written')}；"
-            f"shadcn button 物化 {len(materialized)} 文件"
+            f"组件引用={linked}，shadcn button 物化 {len(materialized)} 文件"
             f"（字节=包内 vendored 源，mismatch={byte_mismatch or '无'}）",
         )
 
@@ -1119,17 +1144,17 @@ def main() -> int:
     # ================= V06：F831-09-03 真实 run + 支持矩阵 profile 面 =================
     # 迁移后发行验收补面：①生成 Rust 应用真实 run（Win32 主窗口句柄可观察
     # + 受控终止退出可观测）；②generate 支持矩阵 6 profile 逐项真实生成
-    # （工具侧确定性）；③build 支持矩阵 5 profile 逐项真实构建（vm=解释
+    # （工具侧确定性）；③build 支持矩阵 5 profile 逐项真实构建（AV=解释
     # 形态无 build 步，不在矩阵；环境缺席=具名红，不默认不适用）；④真实
-    # 安装中取消（vue pnpm 链中途杀工具进程树）+ 重试恢复；⑤vm profile
+    # 安装中取消（vue pnpm 链中途杀工具进程树）+ 重试恢复；⑤受检 AV profile
     # 经 run_ui 真实运行 + 协议 cancel 取消（run 级取消可观测）。
     # 其余 run 面（vue/jet/ark dev 服务器、tauri CLI、vscode）属宿主域：
     # build 矩阵承载其真实链路，run 缺席逐项具名记录于收据 dispositions。
-    def spawn_tool() -> subprocess.Popen:
+    def spawn_tool(extra: dict | None = None) -> subprocess.Popen:
         logf = open(scratch / "delivered-tool-v06-stderr.log", "ab")
         return subprocess.Popen(
             [str(tool_b)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=logf, env=consumer_env(),
+            stderr=logf, env=consumer_env(extra),
         )
 
     def _rm_rf(target: Path) -> None:
@@ -1437,7 +1462,7 @@ def main() -> int:
         stop8.set()
     record("V06d-install-cancel-retry", cancel_ok, cancel_detail)
 
-    # ---- V06e：vm profile 经 run_ui 真实运行 + 协议 cancel ----
+    # ---- V06e：受检 AV profile 经 run_ui 真实运行 + 协议 cancel ----
     # R2 诊断与 oracle 调整（F831-09-03 B 面）：R1 闭合把"任意操作事件"当
     # 接受证据，观测对象错置在事件通道——run_vm 在解释器启动前即发进度
     # （:292 resolve backend、:558 vm interpreter 亦为进入解释器前），故
@@ -1451,15 +1476,15 @@ def main() -> int:
     # =资源未收口诚实红）——不以 report 自称"已回收"代替观测。宿主存续
     # describe 复验保持；窗口/终端/媒体全寿命矩阵仍由 autoui-verifier MCP
     # 冒烟承载（发行收据外记录）。
-    vm_ok, vm_detail = False, "未执行"
-    vm_proj = scratch / "v06-vm"
-    if vm_proj.exists():
-        _rm_rf(vm_proj)
-    (vm_proj / "ui" / "front").mkdir(parents=True)
-    (vm_proj / "pac.at").write_text(
-        'name: "v06-vm"\nversion: "1.0.0"\nscene: "ui"\nrender: "vm"\n', encoding="utf-8")
-    (vm_proj / "ui" / "front" / "app.at").write_text(
-        "widget App {\n    view {\n        col {\n            text \"vm run\"\n        }\n    }\n}\n",
+    av_ok, av_detail = False, "未执行"
+    av_proj = scratch / "v06-av"
+    if av_proj.exists():
+        _rm_rf(av_proj)
+    (av_proj / "ui" / "front").mkdir(parents=True)
+    (av_proj / "pac.at").write_text(
+        'name: "v06-av"\nversion: "1.0.0"\nscene: "ui"\nrender: "vm"\n', encoding="utf-8")
+    (av_proj / "ui" / "front" / "app.at").write_text(
+        "widget App {\n    view {\n        col {\n            text \"av run\"\n        }\n    }\n}\n",
         encoding="utf-8")
 
     def _mcp_probe(url: str) -> tuple[str, str]:
@@ -1489,7 +1514,19 @@ def main() -> int:
             return "unknown", repr(e)[:110]
 
     t0 = time.time()
-    toolA = spawn_tool()
+    # Keep the original source render, and select the checked backend
+    # exactly as auto run -r av does. TickWrap only starts MCP on request.
+    trace = scratch / "v06-av-entry.jsonl"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    toolA = spawn_tool({
+        "AUTOUI_MCP_PORT": str(port),
+        "AUTO_UI_TOOL_BIN": str(tool_b),
+        "AUTO_UI_ACE_ENTRY_TRACE": str(trace),
+        "AUTO_UI_ENGINE": "ace",
+        "AUTO_UI_BACK_TOPOLOGY": "merged",
+    })
     framesA: list[dict] = []
     stopA = threading.Event()
     readerA = threading.Thread(target=tool_frame_collector, args=(toolA, framesA, stopA),
@@ -1498,9 +1535,9 @@ def main() -> int:
     try:
         req = {"protocol_version": 1, "id": 500,
                "body": {"op": "run_ui", "request": tool_wire_request(
-                   vm_proj, "v06-vm",
+                   av_proj, "v06-av",
                    render={"render": {"kind": "single", "name": "vm"},
-                           "legacy_backend": None, "effective_backend": None})}}
+                           "legacy_backend": None, "effective_backend": "av"})}}
         tool_send(toolA, req)
         # 接受观测窗：等 Launched(url)（子应用服务实际监听）；进度仅收集
         # 作过程信息，不作接受证据（R2 反例面：仅启动前进度≠实际运行）。
@@ -1529,13 +1566,13 @@ def main() -> int:
         if not launched_url:
             finalsA = [f.get("body", {}).get("type") for f in framesA
                        if f.get("id") == 500 and f.get("body", {}).get("type") != "event"]
-            vm_detail = (f"run_ui(vm) 观测窗内无 Launched 子应用事件（进度={progress_seen[:3]}"
+            av_detail = (f"run_ui(av) 观测窗内无 Launched 子应用事件（进度={progress_seen[:3]}"
                          f" 终态={finalsA[:1]} 工具存活={toolA.poll() is None}）——仅有启动前"
                          f"进度不能证明 VM 实际运行（R2 progress-only 反例面）")
         else:
             liveness_state, liveness_note = _mcp_probe(launched_url)
             if liveness_state != "http":
-                vm_detail = (f"Launched url={launched_url} 端点探活未获 HTTP 应答"
+                av_detail = (f"Launched url={launched_url} 端点探活未获 HTTP 应答"
                              f"（state={liveness_state}：{liveness_note}）——"
                              f"子应用服务真实可用未被证实")
             else:
@@ -1584,27 +1621,34 @@ def main() -> int:
                         if session_ok or toolA.poll() is not None:
                             break
                         time.sleep(0.2)
-                vm_ok = (liveness_state == "http" and cancel_ack and outcome == "cancelled"
+                av_ok = (liveness_state == "http" and cancel_ack and outcome == "cancelled"
                          and endpoint_closed and session_ok)
-                vm_detail = (f"run_ui(vm) 进度={progress_seen[:3]}；Launched={launched_url}"
+                av_detail = (f"run_ui(av) 进度={progress_seen[:3]}；Launched={launched_url}"
                              f"（vm-session MCP 子应用）探活[{liveness_note}]；协议cancel回执="
                              f"{cancel_ack}；终态run_ok outcome={outcome}；同端点收口="
                              f"{endpoint_closed}（state 序列末值：{closure_note[:60]}——仅连接拒"
                              f"绝计为确证关闭）；cancel后宿主describe复验={session_ok}"
                              f"（{time.time() - t0:.0f}s）")
     except (EOFError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        vm_detail = f"会话异常: {exc!r}"
+        av_detail = f"会话异常: {exc!r}"
     finally:
         if toolA.poll() is None:
             toolA.kill()
             toolA.wait()
         stopA.set()
-    record("V06e-vm-run-ui-real", vm_ok, vm_detail)
+    entries = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()] if trace.is_file() else []
+    checked = any(
+        row.get("stage") == "loader_entered" and not row.get("error")
+        and Path(row["exe"]).resolve() == tool_b.resolve()
+        and Path(row["entry"]).resolve() == (av_proj / "ui/front/app.at").resolve()
+        for row in entries
+    )
+    record("V06e-av-run-ui-real", av_ok and checked, f"{av_detail}；relocated ACE loader={checked}")
 
     receipt["v06_dispositions"] = {
         "run_faces": {
             "rust": "V06a 真实窗口 run（主窗口句柄+受控终止）",
-            "vm": "V06e 解释形态 run_ui 真实运行链（事件观测）+ 协议 cancel 终态/宿主存续",
+            "av": "V06e 受检 AV run_ui 真实运行链（事件观测）+ 协议 cancel 终态/宿主存续",
             "vue/jet/ark": "run 宿主域=dev server 交互面，build 矩阵（V06c）承载真实"
                            "安装/构建链；浏览器交互面归 autoui-verifier 双端设施",
             "tauri/vscode": "run 宿主域（tauri CLI/vscode 环境），generate 真实（V06b）；"

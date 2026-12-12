@@ -1,5 +1,5 @@
-use auto_ast::ast::{Name, ToAtom, ToNode};
 use auto_ui_dialect::ast::*;
+use auto_ui_dialect::ir::{Name, ToAtom, ToNode};
 use auto_ui_dialect::UiStmt as Stmt;
 
 fn name(s: &str) -> Name {
@@ -45,6 +45,7 @@ fn ui_golden() -> String {
 #[test]
 fn v02_golden_replay_auto_ui_dialect() {
     let widget = Stmt::WidgetDecl(WidgetDecl {
+        design: None,
         name: name("Counter"),
         messages: Vec::new(),
         model: None,
@@ -87,7 +88,7 @@ fn v02_golden_replay_auto_ui_dialect() {
     let style_recipe = Stmt::StyleRecipeDecl(StyleRecipeDecl {
         name: name("btn-primary"),
         params: Vec::new(),
-        body: auto_ast::ast::Expr::Int(1),
+        body: auto_ui_dialect::ir::Expr::Int(1),
         is_pub: false,
         doc: None,
     });

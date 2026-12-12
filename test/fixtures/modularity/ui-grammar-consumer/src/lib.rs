@@ -13,14 +13,14 @@
 //! - probe/raw save/advance-peek：预词法向量下标语义（无词法失败路径）；
 //! - 诊断/scope/样式配方注册：RefCell 观察口，供测试断言副作用单调性。
 
-use auto_lex::lexer::Lexer;
-use auto_lex::token::{Pos, Token, TokenKind};
-use auto_parser_api::ast::{Body, Expr, OnEvents, Pair, Stmt, Type};
-use auto_parser_api::context::ParseContext;
-use auto_parser_api::error::{AutoError, AutoResult};
-use auto_parser_api::session::{CompilerSession, Scenario};
-use auto_parser_api::DomainParseContext;
-use auto_parser_api::ParseCheckpoint;
+use auto_diagnostics::error::{AutoError, AutoResult};
+use auto_host_runtime::session::{CompilerSession, Scenario};
+use auto_ui_dialect::frontend::lexer::Lexer;
+use auto_ui_dialect::ir::{Body, Expr, OnEvents, Pair, Stmt, Type};
+use auto_ui_dialect::port::ParseContext;
+use auto_ui_dialect::token::{Pos, Token, TokenKind};
+use auto_ui_dialect::DomainParseContext;
+use auto_ui_dialect::ParseCheckpoint;
 
 /// 快照：游标下标 + 语句级旗标（checkpoint 用；raw save 只用下标）。
 #[derive(Clone)]

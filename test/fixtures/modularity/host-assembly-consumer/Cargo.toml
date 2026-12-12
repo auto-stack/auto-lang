@@ -11,4 +11,9 @@ ui = ["lang", "dep:auto-ui-runtime"]
 auto-lang = { path = "../../../../crates/auto-lang", version = "=0.2.0", optional = true, default-features = false }
 # PLAN-900：UI 宿主形态直连 auto-ui-runtime（facade 去 UI 后装配扇入单点）。
 auto-ui-runtime = { path = "../../../../../auto-ui/crates/auto-ui-runtime", optional = true }
-auto-lang-core = { path = "../../../../crates/auto-lang-core" }
+auto-host-runtime = { path = "../../../../crates/auto-host-runtime" }
+
+# Patches are workspace-local. Use the same renderer as the production UI.
+[patch.crates-io]
+iced_widget = { path = "../../../../../auto-ui/crates/patches/iced_widget" }
+iced_wgpu = { path = "../../../../../auto-ui/crates/patches/iced_wgpu" }

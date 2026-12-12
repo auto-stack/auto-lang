@@ -1253,7 +1253,7 @@ pub mod frame {
     /// 口径：毫秒值域 <2^31≈24.8 天，进程起点起算单调时源在值域内）。
     /// 此前 i64 直赋 .at `int`（i32）字段 → E0308 mismatched types（下游
     /// a2r regen 实录）；VM 轨 9918/9919 lane 不受影响（i64 内部态）。
-    fn narrow_i32(ms: i64) -> i32 {
+    pub(crate) fn narrow_i32(ms: i64) -> i32 {
         ms.clamp(i32::MIN as i64, i32::MAX as i64) as i32
     }
 

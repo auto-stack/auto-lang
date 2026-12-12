@@ -13,12 +13,14 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
-use a2r_std::http::{self, client, HttpRequest, HttpResponse, StreamItem, StreamMode, StreamSpec};
+use a2r_std::http::{self, client, HttpRequest, StreamItem, StreamMode, StreamSpec};
 
 // ============================================================================
 // 回环 stub（方法路由：POST → 回显；GET /drip → 分帧慢流；其余 GET → text）
 // ============================================================================
 
+// Each accepted socket serves exactly one request. Announce closure before
+// completing the response so a subsequent GET cannot reuse a closing socket.
 fn spawn_stub() -> (u16, std::sync::mpsc::Receiver<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -55,7 +57,7 @@ fn spawn_stub() -> (u16, std::sync::mpsc::Receiver<()>) {
                     .to_string();
                 let body = format!("echo:{auth}|{payload}");
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nX-Plan724: echoed\r\nContent-Length: {}\r\n\r\n{}",
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nX-Plan724: echoed\r\nContent-Length: {}\r\n\r\n{}",
                     body.len(),
                     body
                 );
@@ -63,7 +65,7 @@ fn spawn_stub() -> (u16, std::sync::mpsc::Receiver<()>) {
             } else if is_drip {
                 // 分帧慢流：UTF-8 码点切在 chunk 边界 + 间隔（reactor 让出判据）。
                 let _ = s.write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+                    b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
                 );
                 let frames: &[&[u8]] = &[
                     b"data: \xE4\xB8",       // 「中」前 2 字节（跨帧 carry）
@@ -81,7 +83,7 @@ fn spawn_stub() -> (u16, std::sync::mpsc::Receiver<()>) {
             } else {
                 let body = b"plan724-native-ok";
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nX-Plan724: alpha\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nX-Plan724: alpha\r\nContent-Length: {}\r\n\r\n",
                     body.len()
                 );
                 let _ = s.write_all(resp.as_bytes());
@@ -392,8 +394,7 @@ fn plan724_native_kernel_stream_direct_api() {
     );
     drop(s); // Drop = close（幂等）
 
-    // 非 2xx GET（raw 模式保留读体行为；这里 404 分支由 stub 的 POST 外路径
-    // 不触发——直接用内核请求验证 500 值语义）。
+    // The GET after the stream exercises the same kernel and the text route.
     let resp = client::execute_blocking(HttpRequest {
         method: "GET".into(),
         url: format!("http://127.0.0.1:{port}/echo"),
@@ -401,11 +402,8 @@ fn plan724_native_kernel_stream_direct_api() {
         body: None,
         timeout_ms: None,
     })
-    .unwrap_or(HttpResponse {
-        status: 0,
-        headers: Vec::new(),
-        body: Vec::new(),
-    });
+    .expect("GET /echo after closing the SSE stream");
     assert_eq!(resp.status, 200, "GET 走 text 路由（非 POST）→ 200");
+    assert_eq!(resp.body, b"plan724-native-ok");
     join_bounded(done);
 }

@@ -1,51 +1,57 @@
-//! PLAN-707 T-06：端到端流转发与取消生命周期（真 TCP，`cargo th` 串行池）。
-//!
-//! 拓扑（AC-02/AC-03/AC-05 relay 面）：
-//! ```text
-//! 上游 SSE 服务器(真 TCP,分时 2 帧) → VM #[api] relay(~Iter<str> generator
-//!   消费 http.sse_get_stream) → VM HTTP server → 真 TCP 下游客户端
-//! ```
-//! - 帧分时到达、末尾仅终结一次；
-//! - 下游断连 → 上游连接在限定等待内被取消（资源组收口）；
-//! - 自然 EOF/close 资源回基线。
-//!
-//! 命名含 `http_e2e` 与 `plan707`（th 名过滤器与交集命令双覆盖）。
+//! PLAN-707: TCP → A2R client kernel SSE decoder → Axum body → TCP.
+//! Each relay owns its kernel, so permit accounting is independent of other tests.
+use a2r_std::http::client::{HttpClientStream, KernelInstance, StreamItem, StreamMode, StreamSpec};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+mod common;
 
-/// 在独立线程起 VM HTTP server（AUTO_HTTP_PORT 进程内一次性；nextest 每
-/// 测试独立进程，无 env 竞争），5s 内探活。
-fn start_plan707_server(code: &str, port: u16) {
-    crate::install_web_http_host();
-    auto_lang::vm::ffi::stdlib::clear_http_routes();
-    std::env::set_var("AUTO_HTTP_PORT", port.to_string());
-    let code = code.to_string();
-    std::thread::Builder::new()
-        .stack_size(8 * 1024 * 1024)
-        .spawn(move || {
-            let _ = auto_lang::run(&code);
-        })
-        .expect("spawn plan707 server thread");
-    for _ in 0..50 {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+fn open(kernel: &KernelInstance, port: u16) -> HttpClientStream {
+    kernel.open_stream(StreamSpec {
+        method: "GET".into(),
+        url: format!("http://127.0.0.1:{port}/sse"),
+        headers: vec![],
+        body: None,
+        mode: StreamMode::Sse,
+    })
+}
+fn relay(kernel: Arc<KernelInstance>, port: u16) -> common::Server {
+    let app = axum07::Router::new().route(
+        "/api/relay",
+        axum07::routing::get(move || async move {
+            let body = futures::stream::unfold(open(&kernel, port), |mut input| async move {
+                match input.next().await {
+                    Some(StreamItem::Data(s)) => {
+                        Some((axum07::response::sse::Event::default().json_data(s), input))
+                    }
+                    Some(StreamItem::Failed(error)) => panic!("{error}"),
+                    _ => None,
+                }
+            });
+            axum07::response::Sse::new(body)
+        }),
+    );
+    common::start_server(app)
+}
+
+fn check_released(kernel: &KernelInstance, baseline: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while kernel.stream_active_available() != baseline {
+        assert!(Instant::now() < deadline, "stream permit leak");
+        std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("plan707 server 未在 5s 内就绪 port={port}");
 }
-
-/// OS 分配临时端口（fix-test-tiering：固定端口在并行 worktree/多 agent 下
-/// bind 互踩或跨 run 连错 mock；Windows 临时端口顺序分配，TOCTOU 窗口可忽略）。
-fn ephemeral_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind :0")
-        .local_addr()
-        .expect("local_addr")
-        .port()
-}
-
 /// 上游 SSE 服务器：accept 一连接，回 headers + frames（间隔 gap_ms），
 /// 之后**握住连接**不 EOF（由客户端断连/取消收尾）。返回关闭观测通道。
 fn serve_upstream_sse(
+    frames: Vec<String>,
+    gap_ms: u64,
+) -> (u16, std::sync::mpsc::Receiver<&'static str>) {
+    serve_sse(true, frames, gap_ms)
+}
+fn serve_sse(
+    hold: bool,
     frames: Vec<String>,
     gap_ms: u64,
 ) -> (u16, std::sync::mpsc::Receiver<&'static str>) {
@@ -71,6 +77,10 @@ fn serve_upstream_sse(
             }
             let _ = stream.flush();
             std::thread::sleep(std::time::Duration::from_millis(gap_ms));
+        }
+        if !hold {
+            tx.send("complete").unwrap();
+            return;
         }
         // 发完帧后握住：观察读端何时断（下游断连 → 上游被取消的信号）。
         stream
@@ -175,11 +185,12 @@ fn sse_client_read(
     (frames, at, end)
 }
 
-/// AC-02/AC-05：本地 POST+auth 上游 → Auto public http API → ~Iter<str> →
+/// AC-02/AC-05：本地 SSE 上游 → A2R client::StreamMode::Sse → Sse →
 /// 真 TCP 下游；两帧分时到达、末尾仅终结一次；上游流经请求资源组登记。
 #[test]
 fn http_e2e_plan707_relay_frames_timed_single_termination() {
-    let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+    let kernel = Arc::new(KernelInstance::new(Default::default(), Default::default()));
+    let baseline = kernel.stream_active_available();
 
     // 上游：两帧间隔 250ms。
     let (up_port, _up_rx) = serve_upstream_sse(
@@ -187,23 +198,11 @@ fn http_e2e_plan707_relay_frames_timed_single_termination() {
         250,
     );
 
-    let server_port = ephemeral_port();
-    start_plan707_server(
-        &format!(
-            r#"
-#[api(method = "GET", path = "/api/relay")]
-fn relay() ~Iter<str> {{
-    for e in http.sse_get_stream("http://127.0.0.1:{up_port}/sse") {{
-        yield e
-    }}
-}}
-"#
-        ),
-        server_port,
-    );
+    let server = relay(kernel.clone(), up_port);
+    let server_port = server.port;
 
     let (frames, at, end) = sse_client_read(server_port, "/api/relay", 8000);
-    // SSE 帧载荷为 JSON 值形态（sse_frame_from_nv 对 str 加引号）——线上
+    // SSE 帧载荷为 JSON 值形态——线上
     // 契约即如此（017-chat publisher 同形）。
     assert_eq!(
         frames,
@@ -220,42 +219,21 @@ fn relay() ~Iter<str> {{
         "末尾终结形态异常: {end}"
     );
 
-    // 资源回基线（SSE 输出结束后 generator/stream 收口）。
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while auto_lang::vm::ffi::http_stream::stream_live_count() > 0 {
-        assert!(std::time::Instant::now() < deadline, "5s 内流未回基线");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert_eq!(
-        auto_lang::vm::ffi::async_http::live_op_count(),
-        op_baseline,
-        "live-op 未回基线"
-    );
+    check_released(&kernel, baseline);
 }
 
 /// AC-03：下游断连 → 上游连接在限定等待内被取消（请求资源组收口判据：
 /// 上游读端观测到连接关闭，而非 timeout）。
 #[test]
 fn http_e2e_plan707_relay_downstream_disconnect_cancels_upstream() {
-    let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
+    let kernel = Arc::new(KernelInstance::new(Default::default(), Default::default()));
+    let baseline = kernel.stream_active_available();
 
     // 上游发 1 帧后握住——下游收帧后立即断连，上游读端应观测到关闭。
     let (up_port, up_rx) = serve_upstream_sse(vec!["data: only\n\n".to_string()], 0);
 
-    let server_port = ephemeral_port();
-    start_plan707_server(
-        &format!(
-            r#"
-#[api(method = "GET", path = "/api/relay")]
-fn relay() ~Iter<str> {{
-    for e in http.sse_get_stream("http://127.0.0.1:{up_port}/sse") {{
-        yield e
-    }}
-}}
-"#
-        ),
-        server_port,
-    );
+    let server = relay(kernel.clone(), up_port);
+    let server_port = server.port;
 
     // 下游：收 1 帧后 RST（SO_LINGER 0 硬断）。
     {
@@ -297,58 +275,143 @@ fn relay() ~Iter<str> {{
         "下游断连后上游应被取消（观测到 {observed:?}；timeout=上游未断）"
     );
 
-    // 资源回基线。
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while auto_lang::vm::ffi::http_stream::stream_live_count() > 0 {
-        assert!(std::time::Instant::now() < deadline, "5s 内流未回基线");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert_eq!(
-        auto_lang::vm::ffi::async_http::live_op_count(),
-        op_baseline,
-        "live-op 未回基线"
-    );
+    check_released(&kernel, baseline);
 }
 
 /// AC-03：显式 close 路径（无 request scope）——open 后 close，资源出表、
 /// 上游连接终结；两轮无增长（风暴收口的直接证据面）。
 #[test]
 fn http_e2e_plan707_stream_explicit_close_two_rounds_baseline() {
-    let op_baseline = auto_lang::vm::ffi::async_http::live_op_count();
-    let mut task = auto_lang::vm::task::AutoTask::new(0, 65536, 0);
-    let (vm, _out, _e, _o) = auto_lang::create_vm_from_source("fn main() {}").expect("vm");
+    let kernel = Arc::new(KernelInstance::new(Default::default(), Default::default()));
+    let baseline = kernel.stream_active_available();
 
-    // 上游：accept 后握住（close 必须不依赖 EOF 生效）。
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let up_port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        if let Ok((s, _)) = listener.accept() {
-            let _ = s;
-            std::thread::sleep(std::time::Duration::from_secs(15));
-        }
-    });
-
-    for round in 0..2 {
-        let url_idx =
-            vm.add_string(format!("http://127.0.0.1:{up_port}/hold?r={round}").into_bytes());
-        vm.rc_push_str_idx(&mut task, url_idx as usize);
-        auto_lang::vm::ffi::stdlib::shim_http_get_stream(&mut task, &vm).expect("open");
-        let id = task.ram.pop_i32() as u64;
-        assert!(
-            auto_lang::vm::ffi::http_stream::stream_is_live_for_test(id),
-            "round {round} 应存活"
-        );
-        task.ram.push_i32(id as i32);
-        auto_lang::vm::ffi::stdlib::shim_http_stream_close(&mut task, &vm).expect("close");
-        assert_eq!(
-            auto_lang::vm::ffi::http_stream::stream_live_count(),
-            0,
-            "round {round} close 后应回基线"
-        );
+    for _ in 0..2 {
+        let (port, rx) = serve_upstream_sse(vec!["data: ready\n\n".into()], 0);
+        let mut stream = open(&kernel, port);
+        let item = kernel.handle().block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), stream.next())
+                .await
+                .unwrap()
+        });
+        assert_eq!(item, Some(StreamItem::Data("ready".into())));
+        assert_eq!(kernel.stream_active_available() + 1, baseline);
+        stream.close();
+        stream.close();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(8)),
+            Ok("eof" | "reset")
+        ));
+        check_released(&kernel, baseline);
     }
-    assert_eq!(
-        auto_lang::vm::ffi::async_http::live_op_count(),
-        op_baseline,
-        "live-op 未回基线"
-    );
+}
+/// 起 SSE 上游：headers + 首事件立即发送，随后**握住**直到放行栅栏。
+/// 返回 (port, open_tx, done_rx)——open_tx 发送后补发第二事件。
+fn serve_gated_sse() -> (
+    u16,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    let (open_tx, open_rx) = std::sync::mpsc::channel::<()>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        use std::io::{Read, Write};
+        let _ = stream.set_nodelay(true);
+        let mut buf = [0u8; 4096];
+        let _ = stream.read(&mut buf);
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        );
+        let _ = stream.write_all(b"data: first\n\n");
+        let _ = stream.flush();
+        // gate：收到放行信号后补发第二事件（OS channel 阻塞读）。
+        let _ = open_rx.recv();
+        let _ = stream.write_all(b"data: second\n\n");
+        let _ = stream.flush();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let _ = done_tx.send(());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    });
+    (port, open_tx, done_rx)
+}
+
+#[test]
+fn plan707_wait_generator_park_drive_count_static() {
+    use std::future::{poll_fn, Future};
+    let kernel = KernelInstance::new(Default::default(), Default::default());
+    let baseline = kernel.stream_active_available();
+    let (port, gate, _done) = serve_gated_sse();
+    let mut stream = open(&kernel, port);
+    kernel.handle().block_on(async {
+        use tokio::time::timeout;
+        let limit = Duration::from_secs(5);
+        assert_eq!(
+            timeout(limit, stream.next()).await.unwrap(),
+            Some(StreamItem::Data("first".into()))
+        );
+        {
+            let pending = stream.next();
+            tokio::pin!(pending);
+            let polls = std::cell::Cell::new(0);
+            let mut counted = poll_fn(|cx| {
+                polls.set(polls.get() + 1);
+                pending.as_mut().poll(cx)
+            });
+            for _ in 0..3 {
+                assert!(timeout(Duration::from_millis(200), &mut counted)
+                    .await
+                    .is_err());
+            }
+            assert!(polls.get() < 30, "{} polls while gated", polls.get());
+            gate.send(()).unwrap();
+            assert_eq!(
+                timeout(limit, counted).await.unwrap(),
+                Some(StreamItem::Data("second".into()))
+            );
+        }
+        assert_eq!(
+            timeout(Duration::from_secs(3), stream.next())
+                .await
+                .unwrap(),
+            Some(StreamItem::Eof)
+        );
+        assert_eq!(timeout(limit, stream.next()).await.unwrap(), None);
+    });
+    check_released(&kernel, baseline);
+}
+
+// PLAN-840: no VM task-id map in this host. Drive a nested pull on the
+// same single-thread executor, require one value, one EOF and both joins.
+#[tokio::test(flavor = "current_thread")]
+async fn plan840_nested_generator_single_executor_completes() {
+    let (port, closed) = serve_sse(false, vec!["data: nested\n\n".into()], 0);
+    let outer = tokio::spawn(async move {
+        let mut stream = a2r_std::http::client::open_stream(StreamSpec {
+            method: "GET".into(),
+            url: format!("http://127.0.0.1:{port}/sse"),
+            headers: vec![],
+            body: None,
+            mode: StreamMode::Sse,
+        });
+        let child = tokio::spawn(async move {
+            let item = stream.next().await;
+            (item, stream)
+        });
+        let (item, mut stream) = child.await.unwrap();
+        assert_eq!(item, Some(StreamItem::Data("nested".into())));
+        assert_eq!(stream.next().await, Some(StreamItem::Eof));
+        assert_eq!(stream.next().await, None);
+    });
+    tokio::time::timeout(Duration::from_secs(5), outer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        closed.recv_timeout(Duration::from_secs(5)),
+        Ok("complete")
+    ));
 }

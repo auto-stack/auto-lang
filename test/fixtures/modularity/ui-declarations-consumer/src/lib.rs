@@ -8,12 +8,12 @@
 //! 策略差异/错误文本）全部走 auto-ui-dialect 真实现。字节级类型/表达式
 //! 保真由上层 driver（真 Parser）侧测试钉住。
 
-use auto_lex::lexer::Lexer;
-use auto_lex::token::{Pos, Token, TokenKind};
-use auto_parser_api::ast::{Expr, Type};
-use auto_parser_api::context::ParseContext;
-use auto_parser_api::error::AutoResult;
-use auto_parser_api::session::{CompilerSession, Scenario};
+use auto_diagnostics::error::AutoResult;
+use auto_host_runtime::session::{CompilerSession, Scenario};
+use auto_ui_dialect::frontend::lexer::Lexer;
+use auto_ui_dialect::ir::{Expr, Type};
+use auto_ui_dialect::port::ParseContext;
+use auto_ui_dialect::token::{Pos, Token, TokenKind};
 
 /// 预词法 token 向量上的消费方游标上下文。
 ///
@@ -132,12 +132,12 @@ impl ParseContext for ToyContext {
         self.tokens.get(self.idx + 1).map(|t| t.kind)
     }
 
-    fn checkpoint(&mut self) -> auto_parser_api::ParseCheckpoint {
+    fn checkpoint(&mut self) -> auto_ui_dialect::ParseCheckpoint {
         // 消费方实现侧：凭据编码 (parser_id=1, slot=idx, gen=签发计数)。
-        auto_parser_api::ParseCheckpoint::new(1, self.idx as u32, self.idx as u64 + 1)
+        auto_ui_dialect::ParseCheckpoint::new(1, self.idx as u32, self.idx as u64 + 1)
     }
 
-    fn restore(&mut self, cp: auto_parser_api::ParseCheckpoint) -> AutoResult<()> {
+    fn restore(&mut self, cp: auto_ui_dialect::ParseCheckpoint) -> AutoResult<()> {
         let (parser_id, slot, _gen) = cp.parts();
         if parser_id != 1 {
             return Err(self.syntax_error("checkpoint from another context".to_string()));
@@ -197,10 +197,10 @@ impl ParseContext for ToyContext {
         false
     }
 
-    fn syntax_error(&self, message: String) -> auto_parser_api::error::AutoError {
+    fn syntax_error(&self, message: String) -> auto_diagnostics::error::AutoError {
         // 记录到单调诊断表后返回（消费方观察口；AutoError::Msg 携带文本）。
         self.errors.borrow_mut().push(message.clone());
-        auto_parser_api::error::AutoError::from(message)
+        auto_diagnostics::error::AutoError::from(message)
     }
 }
 
