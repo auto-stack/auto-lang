@@ -314,6 +314,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AutoMan 95cfa2d 将驱动适配现役合同。Core 针对脚本与 daemon 检查退役错误，不计正向执行。完整 CLI 运行 std.process.args()，脚本和三个参数合计 4，ACE 管道创建会话、执行表达式得 14、list 精确返回该 ID，旧 req 选项具名拒绝。watch 保留 20s 总限与变更内容强断言，按当前生成器检查 src/App.vue。过渡重放曾取到打印后的返回值 0 及旧路径，已改为直接返回长度及检查真实生成位置。Web 走 AutoWeb AV 真实文件通道，配置 hash、/nonce 及正文、202 关闭、退出重绑、1 次 AV 零 legacy；非 UI 脱离 UI provider 到真实占用端口失败。最终 Core 32/32（原跳过 1，0.979s），集成 43/43（3.015s）。四组 644 项通过、9 项跳过，含跨组重复。rustfmt --check 覆盖改动文件，既有 CLI 特性、未用代码与依赖警告保留，未新增测试文件警告。
 - AutoLang 7e341e16c3 四仓启动时构建固定安装宿主并绑定正确路径，加入旧环境与准备失败负控。首次测试直接替换进程环境导致后续 Windows 临时库 git init 128，改为局部替代环境对象后 python -B scripts/test_four_repository_fixed.py 16/16。以上是分组定位，四仓整批仍待 UI 身份、原生桌面交互等闭合。
 
+### 2026-12-12 · T-01 锁文件、控制及独立发行
+
+- 7e341e16c3 在 22 目录逐一 cargo metadata --format-version 1 --locked --offline，20/22，host-assembly-consumer 和 ui-runtime-consumer 的 AutoUI runtime 锁各缺 libc 依赖一行。09b8c73703 仅补这两条，不换版本。复查 22/22，meta22-1835.json SHA256 017f8b8b850430a952f125a79ff0104029683f8fa048dc5c2fa50e55c6d43fc7。重跑 UI runtime 5/5（0.19s），host-assembly --features ui 构建 72s，default、explicit、thread-exit 输出 ok，退出 0、0、23 符合预期。无 UI 两项未变。既有 AutoUI 警告保留。
+- cargo t web-delivery-controls generated-delivery-controls --out gate-1834 退出 0，两组实际 16、15 项通过，1.695s、0.602s，整体 2.858s。门禁负控和锁文件运行分别验收。
+- 831-a 绑定 lang 09b8c73703、UI ec5a70ad、Web cbef764、Down 6cdc263、Man 95cfa2d。scripts/ui-repository-switch.py drill 19/19，含中断、失败和恢复；switch-drill-receipt.json SHA256 1091427a251c9b0d6d0efc42afdaab049729388b30dc4b25f51e8247c78de206。scripts/ui-repository-distribution.py 退出 0，5/5，四仓独立 clone、新锁五包、首次 --locked 194s、移除 target 后 A→B 重建 182s、无 UI 兄弟仓 SDK 实建实测 106s，distribution-receipt.json SHA256 4f382a537a1f43a0ec814cae1e3301730e1f836136196e30514e8fd70dc80656。仍须接 792 生成消费与严格身份复核。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
