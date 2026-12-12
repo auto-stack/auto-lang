@@ -25,8 +25,14 @@ use ace_core::source::age_package::{
 
 mod interaction_events;
 mod effects3d;
+mod advanced_sim;
 mod compute_shader;
 mod large_scene;
+pub use advanced_sim::{
+    project_advanced_sim, AdvancedSimCommand, AdvancedSimRow, IkChain3d, IkSolverKind,
+    KeyframePreset, KeyframeRig3d, NavAgent3d, NavMesh3d, NavMeshPreset, ObservedAdvancedSim,
+    PostFxAdvanced3d, TransmissionMaterial3d,
+};
 pub use compute_shader::{
     project_compute_shader, ComputeParticleBlend, ComputeParticleMode, ComputeParticles3d,
     ComputeShaderCommand, ComputeShaderRow, CustomMaterial3d, CustomMaterialPreset,

@@ -40,6 +40,7 @@ pub const CAP_AGE3D_PARTICLES_SKINNING: &str = "age3d.particles-skinning.v1";
 pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const CAP_AGE3D_LARGE_SCENE_PERF: &str = "age3d.large-scene-perf.v1";
 pub const CAP_AGE3D_COMPUTE_CUSTOM_WGSL: &str = "age3d.compute-custom-wgsl.v1";
+pub const CAP_AGE3D_ADVANCED_SIM_RENDER: &str = "age3d.advanced-sim-render.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
 pub const MAX_POINT_LIGHTS: usize = 16;
@@ -54,6 +55,10 @@ pub const MAX_VOXEL_CHUNK_DIM: u32 = 32;
 pub const MAX_VOXEL_CHUNK_CELLS: usize = 32_768;
 pub const MAX_COMPUTE_PARTICLES: usize = 1_048_576;
 pub const MAX_CUSTOM_WGSL_BYTES: usize = 16_384;
+pub const MAX_NAVMESH_GRID_CELLS: usize = 16_384;
+pub const MAX_IK_JOINTS: usize = 16;
+pub const MAX_KEYFRAME_PARTS: usize = 64;
+pub const MAX_TRANSMISSION_SURFACES: usize = 32;
 pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
     "box", "sphere", "cylinder", "cone", "capsule", "plane", "torus",
 ];
@@ -530,6 +535,12 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "clusteredLights3d",
     "computeParticles3d",
     "customMaterial3d",
+    "navMesh3d",
+    "navAgent3d",
+    "ikChain3d",
+    "keyframeRig3d",
+    "transmissionMaterial3d",
+    "postfxAdvanced3d",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -572,6 +583,7 @@ pub enum AttrValueKind {
     EffectsLiteral,
     LargeSceneLiteral,
     ComputeShaderLiteral,
+    AdvancedSimLiteral,
     InteractionBool,
     InteractionTarget,
     PostFxFloat,
@@ -626,6 +638,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
     }
     if is_compute_shader_row(element) {
         return compute_shader_attr(element, key).then_some(AttrValueKind::ComputeShaderLiteral);
+    }
+    if is_advanced_sim_row(element) {
+        return advanced_sim_attr(element, key).then_some(AttrValueKind::AdvancedSimLiteral);
     }
     if element == "particleEmitter3d" {
         return matches!(key,
@@ -861,6 +876,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_physics_row(element)
         || is_large_scene_row(element)
         || is_compute_shader_row(element)
+        || is_advanced_sim_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
     }
@@ -998,6 +1014,74 @@ fn compute_shader_attr(element: &str, key: &str) -> bool {
                 | "u3"
                 | "transparent"
                 | "double_sided"
+        ),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_advanced_sim_row(element: &str) -> bool {
+    matches!(
+        element,
+        "navMesh3d"
+            | "navAgent3d"
+            | "ikChain3d"
+            | "keyframeRig3d"
+            | "transmissionMaterial3d"
+            | "postfxAdvanced3d"
+    )
+}
+
+fn advanced_sim_attr(element: &str, key: &str) -> bool {
+    match element {
+        "navMesh3d" => matches!(
+            key,
+            "width" | "depth" | "cell_size" | "agent_radius" | "preset" | "obstacles" | "seed"
+        ),
+        "navAgent3d" => matches!(
+            key,
+            "navmesh" | "start" | "goal" | "speed" | "radius" | "color"
+        ),
+        "ikChain3d" => matches!(
+            key,
+            "solver"
+                | "root"
+                | "target"
+                | "pole"
+                | "lengths"
+                | "max_iterations"
+                | "tolerance"
+                | "follow_agent"
+                | "orbit_speed"
+                | "color"
+        ),
+        "keyframeRig3d" => matches!(
+            key,
+            "preset" | "position" | "scale" | "duration" | "speed" | "morph_weight" | "playing"
+        ),
+        "transmissionMaterial3d" => matches!(
+            key,
+            "kind"
+                | "position"
+                | "scale"
+                | "rotation"
+                | "ior"
+                | "transmission"
+                | "thickness"
+                | "roughness"
+                | "dispersion"
+                | "attenuation_color"
+                | "color"
+                | "double_sided"
+        ),
+        "postfxAdvanced3d" => matches!(
+            key,
+            "ssao_enabled"
+                | "ssao_radius"
+                | "ssao_intensity"
+                | "dof_enabled"
+                | "dof_focus_distance"
+                | "dof_focus_range"
+                | "dof_bokeh_radius"
         ),
         _ => false,
     }
