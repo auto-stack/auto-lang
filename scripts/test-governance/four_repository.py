@@ -208,9 +208,9 @@ def owner_selection(name, ids, selected, passed_media=None):
     if name == 'ui-full':
         expected, required = full.owner_baseline(name)
         media = load(ROOT / 'scripts/test-governance/media-test-migrations.json')['migrations']
-        credit = {r['new'] for r in media if r['old'] in full.ui_original_baseline()[1]}
-        moved = {r['old'] for r in media}
-        full.validate_ids(ids, selected, expected - moved, required - moved)
+        original_active = full.ui_original_baseline()[1]
+        credit = {r['new'] for r in media if r['old'] in original_active}
+        full.validate_ids(ids, selected, expected, required)
         if passed_media is not None and not credit.issubset(passed_media):
             raise ValueError('original UI migration credit lacks actual media PASS')
     if name != 'web':

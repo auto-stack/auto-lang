@@ -42,7 +42,13 @@ Windows受计量命令明确禁用RUSTC_WRAPPER/RUSTC_WORKSPACE_WRAPPER，直接
 
 `four_repository.py` uses explicit fixed language groups and native Web/UI/Man
 commands. `web_native_owners.py` and `web-native-owner-contracts.json` preserve
-the original owner command/ID/minimum obligations for that integration contract.
+the original commands and UI identities. PLAN-1336 replaces the former Windows
+UI minimum of 3117 with 2373 active UI IDs and 10 separately executed media IDs.
+`ui-owner-coverage.json` freezes all 2378 listed IDs, including five ignored
+tests. Its retirement records link each of the 1133 deleted IDs to the original
+source blob and removal commit in plans 1315, 1316 or 1320. Retirement gives
+no passing credit. The same checks apply when issuing and admitting receipts.
+Future tests are still discovered and must run under the original conditions.
 They do not restore a generic catalog, inferred closure, or periodic dispatcher.
 Distribution admission remains in `web_delivery.py`; current evidence is folded
 into archived PLAN-890 at closeout.

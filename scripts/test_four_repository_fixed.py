@@ -59,6 +59,32 @@ class FourOwnerControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
             gate.owner_selection('ui-full', ids - {victim}, selected - {victim}, credit)
 
+    def test_ui_retirements_are_disjoint_and_cannot_replace_live_tests(self):
+        snapshot = gate.load(gate.full.UI_COVERAGE)
+        original = gate.load(gate.full.DATA)['ui_original']
+        listed, active = gate.full.owner_baseline('ui-full')
+        retired = {test for row in snapshot['retired'] for test in row['ids']}
+        self.assertEqual((len(listed), len(active), len(retired)), (2378, 2373, 1133))
+        self.assertEqual(len(retired - set(original['required_active'])), 14)
+        self.assertEqual(gate.full.minimums()['ui-full']['minimum'], len(active) + 10)
+        gate.owner_selection('ui-full', listed, active)
+        victim = min(active - set(original['required_active']))
+        with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
+            gate.owner_selection('ui-full', listed | retired, (active - {victim}) | retired)
+        with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
+            gate.owner_selection('ui-full', active, active)
+        changed = copy.deepcopy(snapshot)
+        changed['retired'][0]['ids'].pop()
+        with self.assertRaisesRegex(ValueError, 'partition'):
+            gate.full.reconcile_ui_baseline(changed, original)
+        changed = copy.deepcopy(snapshot)
+        changed['ignored'].append(min(active & set(original['required_active'])))
+        with self.assertRaisesRegex(ValueError, 'suppressed'):
+            gate.full.reconcile_ui_baseline(changed, original)
+        with patch.object(gate.full, 'UI_COVERAGE_SHA256', '0' * 64):
+            with self.assertRaisesRegex(ValueError, 'snapshot'):
+                gate.full.owner_baseline('ui-full')
+
     def test_osconfig_requires_real_inputs_and_binds_the_selected_tool(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

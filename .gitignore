@@ -341,6 +341,7 @@ examples/rust-workspace/testt1/
 !crates/auto-lang/test/cases/governance-888/batch-allowlist.json
 
 !scripts/test-governance/input-contract.json
+!scripts/test-governance/ui-owner-coverage.json
 
 !crates/auto-lang/test/cases/ace-m1-expanded/text-q4-contract.json
 
