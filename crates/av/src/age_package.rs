@@ -25,7 +25,13 @@ use ace_core::source::age_package::{
 
 mod interaction_events;
 mod effects3d;
+mod compute_shader;
 mod large_scene;
+pub use compute_shader::{
+    project_compute_shader, ComputeParticleBlend, ComputeParticleMode, ComputeParticles3d,
+    ComputeShaderCommand, ComputeShaderRow, CustomMaterial3d, CustomMaterialPreset,
+    ObservedComputeShader,
+};
 pub use effects3d::{
     ParticleBurstBinding, ParticleBurstEvent,
     project_effects3d, DeformModel, EffectsCommand, ObservedEffectsScene, ParticleBlending,

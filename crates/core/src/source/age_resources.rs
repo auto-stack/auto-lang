@@ -39,6 +39,7 @@ pub const CAP_AGE3D_RAPIER_PHYSICS: &str = "age3d.physics-rapier3d.v1";
 pub const CAP_AGE3D_PARTICLES_SKINNING: &str = "age3d.particles-skinning.v1";
 pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const CAP_AGE3D_LARGE_SCENE_PERF: &str = "age3d.large-scene-perf.v1";
+pub const CAP_AGE3D_COMPUTE_CUSTOM_WGSL: &str = "age3d.compute-custom-wgsl.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
 pub const MAX_POINT_LIGHTS: usize = 16;
@@ -51,6 +52,8 @@ pub const MAX_BATCHED_LOD_INSTANCES: usize = 32_768;
 pub const MAX_TERRAIN_GRID_SIZE: u32 = 256;
 pub const MAX_VOXEL_CHUNK_DIM: u32 = 32;
 pub const MAX_VOXEL_CHUNK_CELLS: usize = 32_768;
+pub const MAX_COMPUTE_PARTICLES: usize = 1_048_576;
+pub const MAX_CUSTOM_WGSL_BYTES: usize = 16_384;
 pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
     "box", "sphere", "cylinder", "cone", "capsule", "plane", "torus",
 ];
@@ -525,6 +528,8 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "terrain3d",
     "voxelChunk3d",
     "clusteredLights3d",
+    "computeParticles3d",
+    "customMaterial3d",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -566,6 +571,7 @@ pub enum AttrValueKind {
     PhysicsLiteral,
     EffectsLiteral,
     LargeSceneLiteral,
+    ComputeShaderLiteral,
     InteractionBool,
     InteractionTarget,
     PostFxFloat,
@@ -617,6 +623,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
             return Some(AttrValueKind::InteractionBool);
         }
         return large_scene_attr(element, key).then_some(AttrValueKind::LargeSceneLiteral);
+    }
+    if is_compute_shader_row(element) {
+        return compute_shader_attr(element, key).then_some(AttrValueKind::ComputeShaderLiteral);
     }
     if element == "particleEmitter3d" {
         return matches!(key,
@@ -851,6 +860,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || matches!(element, "cameraController3d" | "particleEmitter3d")
         || is_physics_row(element)
         || is_large_scene_row(element)
+        || is_compute_shader_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
     }
@@ -945,6 +955,49 @@ fn large_scene_attr(element: &str, key: &str) -> bool {
                 | "height_max"
                 | "orbit_speed"
                 | "seed"
+        ),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_compute_shader_row(element: &str) -> bool {
+    matches!(element, "computeParticles3d" | "customMaterial3d")
+}
+
+fn compute_shader_attr(element: &str, key: &str) -> bool {
+    match element {
+        "computeParticles3d" => matches!(
+            key,
+            "count"
+                | "mode"
+                | "position"
+                | "spread"
+                | "particle_size"
+                | "speed"
+                | "curl_strength"
+                | "soft_depth_range"
+                | "color_a"
+                | "color_b"
+                | "alpha"
+                | "blending"
+                | "playing"
+                | "seed"
+        ),
+        "customMaterial3d" => matches!(
+            key,
+            "kind"
+                | "position"
+                | "scale"
+                | "rotation"
+                | "preset"
+                | "wgsl_fragment"
+                | "color"
+                | "u0"
+                | "u1"
+                | "u2"
+                | "u3"
+                | "transparent"
+                | "double_sided"
         ),
         _ => false,
     }

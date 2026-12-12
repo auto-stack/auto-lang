@@ -41,6 +41,7 @@ use crate::verify::CheckedModule;
 
 mod lighting_env;
 pub mod effects3d;
+pub mod compute_shader;
 pub mod large_scene;
 mod live_view;
 mod materials_postfx;
@@ -610,6 +611,7 @@ pub enum AgeSceneElement {
     },
     Physics3d(Box<physics3d::PhysicsRow>),
     LargeScene(Box<large_scene::LargeSceneRow>),
+    ComputeShader(Box<compute_shader::ComputeShaderRow>),
     ParticleEmitter3d(Box<effects3d::ParticleEmitter>),
     DeformModel3d(Box<effects3d::DeformModel>),
     PostFx3d {
@@ -7282,12 +7284,19 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        let mut compute_shader =
+            compute_shader::check_profile(&comp.node, capabilities).map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for (index, row) in comp.node.view.scene_components.iter().enumerate() {
             let element = if let Some(physical) = physics.remove(&index) {
                 AgeSceneElement::Physics3d(Box::new(physical))
             } else if let Some(large) = large_scene.remove(&index) {
                 AgeSceneElement::LargeScene(Box::new(large))
+            } else if let Some(shader_row) = compute_shader.remove(&index) {
+                AgeSceneElement::ComputeShader(Box::new(shader_row))
             } else if let Some(effect) = effects.remove(&index) {
                 effect
             } else if row.kind == "shape2d" {

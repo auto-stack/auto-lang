@@ -594,6 +594,8 @@ mod plan177_effects3d;
 mod plan178_wave2;
 #[path = "cases/plan186_large_scene.rs"]
 mod plan186_large_scene;
+#[path = "cases/plan187_compute_shader.rs"]
+mod plan187_compute_shader;
 #[path = "cases/plan164_lighting_env.rs"]
 mod plan164_lighting_env;
 #[path = "cases/plan165_materials_postfx.rs"]
