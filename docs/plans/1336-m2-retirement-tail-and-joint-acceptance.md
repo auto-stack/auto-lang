@@ -215,6 +215,11 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 - 用户冻结 Windows v12。安装包及哈希按 [1324 记录](1324-m2-windows-app-acceptance.md) 保留，不再同步无关提交或滚动换包。修复只交具名增量并按实际影响复验，基线替换须先交用户裁决。原 29 个注册入口取得同版通过收据，含 os-config 首红后的单项复验。尚未签全部业务或删除旧选项。
 
+### 2026-12-12 · 公开宿主会话与真实 AV 控制台
+
+- AutoLang be953bde0a，native-provider、clipboard-provider、dialog-dnd-provider 消费方沿用原用例 ID。DesktopSession 快照、覆盖、合并及绑定修订独立于旧 VM。ACE WidgetProgram 实编、开会话并 dispatch，frame / clipboard_set_text 从 AV 调用宿主，剪贴板读取、对话框结果和拖拽经类型化事件送入 AV。控制台行由 AV 发出，跨更新留存的文本由 model 保存。旧字节码、栈、NI 实现已退役，ID 只作宿主操作标识。含原生驱动的打开、取消和中文表情路径。
+- 起初 UI 选项 gpu-allocator 误连 windows 0.57，改用 UI 锁后发现组件补丁缺失，应用同版 iced_widget / iced_wgpu。AV 首轮直接插值 i64 被 mir.text-display 拒，改用合同规定的 int 和显式布尔分支。host09 cargo metadata --locked --offline，cargo test --offline --locked --no-run -j 2 和串行实跑 native 6/6、clipboard 10/10、dialog-dnd 7/7，编译 14.102/4.585/2.096s，运行 1.895/1.769/1.614s。host08 同命令加 ui-host、ui-dialog-host（AUTO_LANG_DIALOG_E2E=1），10/10、8/8，编译 70.526/3.601s，运行 2.790/3.346s。四仓、Web 余项另核。Windows v12 安装件无改动。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。

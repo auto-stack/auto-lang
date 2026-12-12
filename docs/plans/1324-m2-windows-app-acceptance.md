@@ -449,3 +449,8 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - 固定 v12 原件，停止滚动换包与主动同步无关主线。只修阻断验收的缺陷，增量独立标记身份。单 App 只复验该 App，共享变更按实际触面复验，输入和判据不变的收据复用。确需更换基线先交用户裁决。原安装包和哈希按用户要求保留，已登记 .retention/policy.json 的 frozen_baseline。D:/autostack/plan-artifacts/plan-1324/freeze-v12.json 内容 SHA256 498d1ee9063100a48408adf8309700660831163e9899489d3aae901dc8242c54。candidate 4 文件 465285739 B，install 5750 文件 571853336 B（含清单自身），构建收据 12 文件 1614088 B，应用源归档 32 文件 410583040 B。AutoScape 本地构建 exe SHA256 b05c88bc3ed42cd53670cd1dbdacc4112757e8d878effe71dc5b3c87c9601c4a。
 - python -B verify-v12.py v12 --include-native --target <组>/targets/registered-desktop-r，首轮 28/29，os-config loader_entered 后 187.359s 报 probe produced no evidence，退出 1。相同安装件、输入、420000 ms 探针与 455s 外层限时，仅 os-config --replay os-r1，隔离配置与提供者，14.000s 退出 0。合计 29/29（含 native）。逐入口核 dock、激活、隔离、关闭、默认状态哈希，不推断完整业务。
 - suite12replay A26 补解同版 auto-get 归档 06d882cd7253e18dd6db249a3ff7b3c344b55cccb0b67fe093f76fee3023c795，原脚本 4/4，32.975s。A18 1/2，120.72s。A16 3/4，240.919s，编辑态未更新标题，旧版迁移、非法和未授权写、旧引擎拒绝均通过。
+
+### 2026-12-12 · A16 测试增量
+
+- Calendar 37d88a34f9f96bcd159c148b3b97c6bd6a3f1bb4，仅 tests/ace_acceptance.py，SHA256 42a00f1e2507ecc3820acae25c640a013c5ef2ccbfd0dd52273f0fcc6a5379b7。原应用及运行时未变。闰日事件创建、双实例重开编辑、跨月及删除脚本改等实际消息与 FormTitle、FormNotes 绑定，保留原断言、时限与输入。v12restart A16 单例 1/1 244.108s，合并 suite12replay 其余 3/3。
+- 仅清理 D:/autostack/plan-artifacts/plan-1324/windows-toolchain-target，核原路径、CACHEDIR.TAG、活动进程无占用及 wt-guard clean。cargo clean --offline --locked --target-dir <该绝对路径> 删除 87608 文件 37.8 GiB。v12 原包及收据独立保留。
