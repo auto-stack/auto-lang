@@ -350,6 +350,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 区分 transport 的真实业务与已移除 VM 私有计数。lang-web-e2e 的 111 项分别为 349 四项、705 十三项、707 五项、729 二十四项、730 二十三项、734 十二项、736 十一项、776 九项、781 十项。另核 AutoWeb 的计划 729 空闲看门狗与 EOF 请求许可、730 取消及超限回收、776 SSE 断开释放、独立观察一次终结、日志 drain/join。旧 stdnet 凭据、调用者 generator 键与 VM 任务表只在历史对照，不计现役成功。正式四仓门仍待完成。
 - 将 t03-07/0、05/1、04/2 的 2700 行 result.json 分别按 case 汇合。1699 个通过检查涉及 646 个 ID，三路共有 504、仅 AV 77、仅 AC 20、AV 与 A2R 41、AV 与 AC 4。共同 ID 上 suite、case_file、source、contract 摘要逐一相等。549 个多路 ID 的 oracle 摘要各路不同，须按 1337 对账实际预期及语义，不能把各自通过当成三路等价。t03-input-overlap.json SHA256 8ac867ef229bad4d4d49dbe7f5d37cdb2c127a13e9d674da56efd76c44190acc。
 
+### T-03 · 2026-12-12 逐格返回值与诊断分流
+
+- 在以上三个真实固定组的原收据上，用 t03-compare-declared.py 回查 646 个 Case ID 和 1699 个 Probe，逐一核 case_file 的原字节 SHA-256。对 549 个跨路线 ID 解析原声明。427 项正常返回，按 AV 的 exit、unit、text 或 object 与 AC 明示结果、A2R 的 value 行和业务 stdout 分开对照，一致。这里仅比较已声明值与输出。未把原文不同的 oracle 摘要认作相同，也未据此判定全部副作用与未声明通道等价。t03-expectations.json SHA-256 71b068345cab5166758a9c2b26b54c2895e9803c75f6d2f63900da48a695ff53。
+- AC 的 ac_mn.rs 只在声明 stdout 时比对。AV 有业务输出而 AC 未声明的 114 项，执行 python -B t03-pe-replay.py，退出 0。按原 check、第一源文件摘要、mn-probe-receipt 和唯一 PE 绑定，隔离目录直接运行已产出的 exe，逐字节核 stdout 与 AV 预期、退出码与 AC 预期，核前后程序 SHA。114/114 通过，子进程共 17.6162 秒，最长 0.2843 秒。t03-pe-stdout/actual.json SHA-256 8e288786c0dc8646b859100dfb0ecfb76a0695c6f451cad031c2a686a9973c23。1091 runtime-log-streams 的 AC stderr 有运行时跟踪及原 [ERROR] e 行，未判整流字节一致。
+- 100 项各端均预期诊断，82 项阶段与码一致，10 项 verify/typecheck 标签不同，6 项 lang.error 对 a2x.program-exit，借用逃逸和移动后使用 2 项为 verify 对 backend/a2x.unsupported-expr。另 20 项 run 陷阱比对各端具名错误及 A2R trap 输出，含 1084 null-boxed-callee 的前置 got 行，AC 对应 collections.exe（6411a353932d738106a11bf6b944ab9a505c827a2b0bb918c200ce38fc7f736c）直接运行退出 73，stdout 为 got 加换行。其余两项 1145 move-transfer-value、repeat-move-keeps-source-live 在 AV/AC 为 verify/mir.ownership-required，A2R 返回 7 和 14。继续阻止 AC-03，等 1337 明确诊断及语义、重验受影响格。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
