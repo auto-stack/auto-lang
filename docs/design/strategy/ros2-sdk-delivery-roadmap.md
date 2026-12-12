@@ -2,7 +2,7 @@
 
 > 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
-2026-12-12 · PLAN-1007 r24 于12月9日归档 **24/24**，实现 `cbdd0622fc`、规范 `98235ae3d2` 已在 `master`。A批原生研究、C批ACE能力及Humble provider、B批双端验证与官方输入均已正式交接。现行输入见[平台与provider规范](../../specs/ros2-sdk/platform-and-provider.md)和[官方示例输入规范](../../specs/ros2-sdk/official-example-input.md)，R06-01..12与架构见[Design57](../57-auto-ros2-sdk.md)。1008 已交付，1009–1012、1018/1019 见下表。
+2026-12-12 · PLAN-1007 r24 于12月9日归档 **24/24**，实现 `cbdd0622fc`、规范 `98235ae3d2` 已在 `master`。A批原生研究、C批ACE能力及Humble provider、B批双端验证与官方输入均已正式交接。现行输入见[平台与provider规范](../../specs/ros2-sdk/platform-and-provider.md)和[官方示例输入规范](../../specs/ros2-sdk/official-example-input.md)，R06-01..12与架构见[Design57](../57-auto-ros2-sdk.md)。1008、1009 已交付，1010–1012、1018/1019 见下表。
 
 ## 1. 版本定位
 
@@ -16,7 +16,7 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 |---|---|---|---|---|
 | R0 [1007 环境/provider合同](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) | 原生样本、Linux glibc provider、ACE外部事件与视图、Humble双端实跑、平台和官方示例输入 | 已完成A→C→B、独立复审和同源落主 | 实现和规范正式交下游，公开SDK及支持矩阵分阶段验收 | archived r24，24/24 |
 | R1 [1008 接口生成](../../plans/archive/1008-ros2-sdk-interface-generation.md) | 生成小消息Auto原生 `type`、大载荷类型化视图和ROS type support绑定；R06-02 | 消费1007已落主schema/IDL清单与只读视图接缝，核960/962/963适用接口 | 同版生成物、类型身份、布局和双向原生值/字节对照；供1009/1010 | archived r5，6/6 |
-| R2 [1009 运行时语义](../../plans/1009-ros2-sdk-runtime-and-task-semantics.md) | 公共Node/Topic/Service/Action/参数/时间、帧所有权和发布；R06-03..07 | 复用1007事件、线程、队列、view与Humble样板，先和1008对齐类型合同，最终联调消费其正式产物 | 跨挂起重借、一次物化回退、取消/close/重启和资源终态；供1010 | drafting r5，0/6 |
+| R2 [1009 运行时语义](../../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) | 公共Node/Topic/Service/Action/参数/时间、帧所有权和发布；R06-03..07 | 复用1007事件、线程、队列、view与Humble样板，先和1008对齐类型合同，最终联调消费其正式产物 | 跨挂起重借、一次物化回退、取消/close/重启和资源终态；供1010 | archived r5，6/6 |
 | R3 [1010 双端与工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008与1009正式来源，复用1007的Linux ABI与双端基线、978的SDK接缝 | 干净Linux工程同源实跑、借用/回退计量、原生工具对照；供1018/1019及1011/1012 | drafting r5，0/6 |
 | E1 [1018 官方基础示例](../../plans/1018-ros2-sdk-official-examples-conformance.md) | OF-01..05：公开Auto SDK对接官方双向Topic/Service/Action、参数与干净工程，两端教程 | 1010正式来源；间接核1007有限输入/1008类型/1009运行时，不等真实设备或AGE | 原版独立节点与普通Auto源码双端互验；供1019 | drafting r1，0/9 |
 | E2 [1019 turtlesim综合教程](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | TS-01..05：运动/Pose、服务、RotateAbsolute/取消、实例与恢复、AV/A2R教程 | 1018已交；官方Qt/显示环境实际准入，普通CLI不等AutoUI/AGE | 数据/错误/必要画面分别验；供1011，不代传感器生产 | drafting r1，0/8 |
