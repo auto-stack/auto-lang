@@ -4,7 +4,7 @@ status: executing
 feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
-updated_at: 2026-12-12
+updated_at: 2026-12-13
 plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
@@ -359,9 +359,15 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 ### T-01 现役清单冻结、四仓执行与业务补测（2026-12-12）
 
 - 用户批准按已归档的退役范围逐名核销，冻结并执行全部现役清单，补测适用业务。fe035ef31f 保留历史清单，按原文件与删除提交核对缺失的 1,133 个 ID（1316 旧宿主 24894344 共 1,114，1315 旧转译器 9d2c6e9e 共 17，1320 旧会话 f1df03b0 共 2，含原忽略 14）。退役项不计通过。AutoUI 2b33428f 现役列出 2,378，启用 2,373、原忽略 5，新增 420 其中启用 419。另核 10 项媒体迁移。四仓校验器 `python -B scripts/test_four_repository_fixed.py` 17/17，1.550s，清单 SHA-256 ca2180dd47c8816130cd35ad678d09e1f865694bbfb0f1cdfc153b47f99fb6c7。
-- `python -B scripts/web-four-repository.py --out <证据根>/four02` 438.931s，语言 487/488，plan724_native_kernel_stream_direct_api 状态 0，原二进制单跑 3/3。edc5b9a93d 单请求夹具声明关闭、错误直报并加正文断言。http_client 8/8，40.557s。four03 125.617s，487/488，plan727_execute_queued_cancel_returns_permit_without_gate 5.129s，服务器回收超时。7b84c06b42 在原 3s 内等已读请求信号，避免只占许可而尚未建连时取消。队列两例 2/2，0.838s，保留 5s 回收断言。four04 语言六组 78+58+5+62+116+169=488/488，媒体原条件排除 2，整段 {j['wall_seconds']}s，results.json SHA-256 {hashlib.sha256(f.read_bytes()).hexdigest()}。其余仓尚在执行。
+- `python -B scripts/web-four-repository.py --out <证据根>/four02` 438.931s，语言 487/488，plan724_native_kernel_stream_direct_api 状态 0，原二进制单跑 3/3。edc5b9a93d 单请求夹具声明关闭、错误直报并加正文断言。http_client 8/8，40.557s。four03 125.617s，487/488，plan727_execute_queued_cancel_returns_permit_without_gate 5.129s，服务器回收超时。7b84c06b42 在原 3s 内等已读请求信号，避免只占许可而尚未建连时取消。队列两例 2/2，0.838s，保留 5s 回收断言。four04 语言六组 78+58+5+62+116+169=488/488，媒体原条件排除 2，整段 124.201s，results.json SHA-256 0d127c76eb0ed28c55b6d9bff336e9f286baeac2831c88633fe24bb6884a8e2b。其余仓执行见下。
 - 业务补测选 11 个集成目标，首次准备并发构建内存不足，单作业重试成功。owner-business/run01.log 列 49，执行 43，18 通过、25 失败、原条件排除 6。Todo 隔离目录、Gallery Store 的 St_Query 和 __age_store_call_GalWinQuery 以及脚本点击、输入、HTTP 等逐项追查。未计签收。
 - 用户授权按审批和依赖接手前置。UI-180 已批准在原 v12 上执行，1324 已归档。1337 r2 等待前置交付后再确认启动，两条 .move 分歧仍保留。
+
+### 2026-12-13 · T-01 业务与按需处理器，T-04 Linux 开发机
+
+- four04 总计 1167.243s，退出 1。lang-web-e2e 111/111，实跑 223.097s。Web 执行前拦截 38 个缺失的 VM HTTP ID，逐名确认由 PLAN-1317 的 787af9582e 删除。eff5de046b 保留旧清单，另冻现役 194 项，启用 192 项、原忽略 2 项，退役项不给通过数。迁移到 lang-web-e2e 的 28 项要求实跑，对 729/730 改名做映射。web-owner-coverage.json SHA256 ec358accc5d19bdd65fb30014f390fc52b2c1790e30667dca121f22b22de0c47。python -B scripts/test_four_repository_fixed.py，18/18，1.802s。
+- 11 个集成目标在默认按需编译下，run02 40/43，108.792s。两个 Gallery 页面缺 outbound 队列，Todo 仅导入 back.api、实际使用 ASE，误走异步 HTTP。run03 43/43，87.240s，原忽略 6 项。禁用按需仅诊断。AutoUI 261c92a8 单列断言一次完整缓存探针后仍要求三个原始单元。AutoLang 68a7559928 发布根 store 按需入口、保留组件转发与具名 store 调用链、补队列判断及 HTTP 所有者选择。缓存保存队列和 uses_http，故在 run03 之后把组件缓存版本 v6 调到 v7。新回归与 lazy/cache 共 14/14，过滤 240，2.748s，新增单例 0.011s。与 Windows v12 原件隔离。four05 按上述提交重跑。
+- 专用 .131 恢复显示后在用户确认的 visus COSMIC 会话验 Nix 源构建 H 输出。dev-518～527 独立 PID 567925、568107；dev-528～535 RQ 客户端 568161、568231，宿主 568165、568236。上下与 Home 实键均 0→1→2→1→0，最大化/还原和再次加一后重开 0，四次退出 0，无组内进程。RQ 日志 adopt counter，末窗 daemon 退出。Counter ELF SHA256 3b5b05ce79dae6a4e48122109095b30acd8d6d4ea0a849082274fddea243dfe0，宿主 a57f8b6a8a4363cacc57bafe5020d4c2a3326ce4af600004。OS-062 各形态及负控分别取证。
 
 ## 10. 待澄清事项
 
