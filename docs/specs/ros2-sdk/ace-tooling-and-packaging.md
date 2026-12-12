@@ -1,6 +1,6 @@
 # ROS 2 的 ACE 双端与工程工具
 
-PLAN-1010，auto-ros2 58c8628，auto-lang 基线 594f6dc647。入口与样例由兄弟仓 README.md、runtime.md、fixtures/auto_lab 维护。平台限 Humble、x86_64 Linux glibc、rmw_fastrtps_cpp。验证采用 Ubuntu 22.04 WSL 的独立 loopback。语言仓不引入 ROS 构建依赖。
+PLAN-1010，auto-ros2 c141a7b，auto-lang 基线 594f6dc647。入口与样例由兄弟仓 README.md、runtime.md、fixtures/auto_lab 维护。平台限 Humble、x86_64 Linux glibc、rmw_fastrtps_cpp。验证采用 Ubuntu 22.04 WSL 的独立 loopback。语言仓不引入 ROS 构建依赖。
 
 ## 工程与运行
 
