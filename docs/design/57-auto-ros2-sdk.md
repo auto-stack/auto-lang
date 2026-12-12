@@ -131,7 +131,7 @@ x86-64为已实测验证架构。RK3588与RDK S100P的aarch64规格已冻结，�
 | Autonix发行owner | 1007锁profile合同；1012依赖候选镜像/安装更新回退接口的具名正式来源 | 不指定“必须M4才能测SDK”；ROS专项不凭自身收据签整条发行路线完成 |
 | AutoOS F0–F2 | 可选系统adapter用能力/错误/取消/receipt合同 | 直接节点不等完整系统通信；新机器人算法仍另行设计 |
 
-1007–1010 的已审提交已依次落主。1018 取 1010 作为起点，1019 取 1018 的正式交付。1011 还需要业务对端与 Linux UI 能力，1012 汇总实际部署和发行候选。
+1007–1010 的已审提交已依次落主。1339–1345 从 1010 扩展类型化端点，1018 消费 1345 验过的公开 SDK，1019 取 1018 的正式交付。1011 还需要业务对端与 Linux UI 能力，1012 汇总实际部署和发行候选。
 
 ## 8. 验证与发布
 
@@ -167,7 +167,7 @@ SDK 仓的 `tools/check_interfaces.py` 核生成，`tests/interop.py` 核原生�
 | `R06-08..09` | 同源 AV/A2R、colcon、run/launch、参数、录放与 RViz2 订阅 | 新用户能否按 1018/1019 的教程从干净工程复现？RViz2 订阅证据只覆盖连接与消息，未检查显示像素 |
 | `R06-10..12` | 有通用载荷计量和 Aunix 无 ROS 依赖的加载试验 | 1011 验真实任务与 AutoUI。1012 验 Humble 本地装配、实板、长稳和恢复，再核全矩阵 |
 
-**下一步设计草案，待确认。** [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)提出由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。以不依赖 lab_interfaces 的 String 工程验证最小路径，再用 Service、Fibonacci 和 SDK 从未见过的自定义包验证双向扩展。草案列出 ACE 边界、旧工程兼容和失败条件。设计确认后再更新路线和建立计划。
+**已确认设计，待实施。** [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
 
 <a id="11-官方示例首组合同2026-11-12增补仅规划"></a>
 
@@ -194,7 +194,7 @@ Humble已由1007正式冻结。实施时沿[官方输入规范](../specs/ros2-sd
 
 官方节点选型依据（历史调研）：[demo_nodes_cpp构建目标](https://raw.githubusercontent.com/ros2/demos/humble/demo_nodes_cpp/CMakeLists.txt)列出talker/listener/AddTwoInts入口；[官方Fibonacci server](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_server/examples_rclpy_minimal_action_server/server.py)使用example_interfaces并接受goal、处理取消；[官方client入口](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_client/setup.py)提供client/client_cancel。[Pose](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/msg/Pose.msg)、[Spawn](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/srv/Spawn.srv)、[RotateAbsolute](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/action/RotateAbsolute.action)为turtlesim接口输入；[原版frame实现](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/src/turtle_frame.cpp)包含Qt事件循环及重复名字处理。1007 已核 turtlesim 包和接口库存。Qt 节点运行与画面验证留给 1019。
 
-正式消费顺序为1007已交官方输入→1008及1009→1010→1018→1019→1011→1012。1008–1010 已按序交付。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
+正式消费顺序为1007已交官方输入→1008及1009→1010→1339–1345→1018→1019→1011→1012。1008–1010 已按序交付。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
 
 
 <a id="12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划"></a>

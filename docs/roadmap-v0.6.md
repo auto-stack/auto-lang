@@ -23,7 +23,7 @@ v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付�
 | 3. AGE（M1、M2） | AGE M2 联合验收已于 2026-12-06 归档，覆盖 AGE 语法、ACE 接入、2D/3D 增强以及与实际应用和桌面 UI 的融合。 | [AGE 两阶段路线](../../auto-ui/docs/design/autographics/age-three-milestones-and-ace-m2.md) · [AG-031 验收](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
 | 4. Linux 发行版与 App 强化 | 交付 Linux 发行版，完善 AutoOS 应用的实际使用能力。版本所含发行范围、应用清单与验收场景由本路线核定。 | [发行版仓库路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) · [App 基础能力盘点](../../auto-os/docs/research/apps/basic-capability-audit-20261029.md) · [应用强化与 Linux 移植分期](../../auto-os/docs/research/apps/linux-mvp-priorities.md) |
 
-**Auto ROS2 SDK** 已在 Humble x86_64 上验证接口生成、节点运行、同源 AV/A2R 和 ROS 工程工具。后续用官方节点验双向互操作，再接真实任务、AutoUI 与 Aunix。核心 SDK 可独立于 AGE 增强推进。正式交付须满足[设计中的 12 项要求](design/57-auto-ros2-sdk.md#3-v06-必做矩阵)，进度与执行顺序见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。
+**Auto ROS2 SDK** 已在 Humble x86_64 上验证接口生成、节点运行、同源 AV/A2R 和 ROS 工程工具。先按工程生成类型化端点并用仓外新包验六种角色，再用官方节点验双向互操作，再接真实任务、AutoUI 与 Aunix。核心 SDK 可独立于 AGE 增强推进。正式交付须满足[设计中的 12 项要求](design/57-auto-ros2-sdk.md#3-v06-必做矩阵)，进度与执行顺序见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。
 
 ## 联合里程碑与正式发布
 
@@ -54,7 +54,7 @@ v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付�
 | ACE / AGE 收据与批量回归 | 987 **9/9**、1068 **17/17**、AG-031 **10/10** 已归档。批量收据覆盖到 1255，未覆盖 1320。 | 1336 复验删码后的同源三路线、下游正式入口及最终采用提交。 [联合签收计划](plans/1336-m2-retirement-tail-and-joint-acceptance.md) · [批量回归台账](plans/.last-batch-regression.json) |
 | Windows 应用与发行 | 1324 **6/6**。v12 桌面启动与关闭 **29/29**，业务及恢复另验。 | 1336 按候选身份接收 Windows 分项。1328 的首帧与 180 的双轨独立计数。[Windows 补验](plans/archive/1324-m2-windows-app-acceptance.md) · [OS-095 基线](../../auto-os/docs/plans/archive/095-ace-candidate-a2r-audit.md) |
 | Linux 发行版与 App | OS-062 实施树 **4/13**，Autonix 001 **5/10**。Counter 已有开发态实证，Notes 仍待同版正式安装态。 | 接 1325 与 1329／AutoUI 181–185 的适用交付，复验两 App，完成空盘安装、硬盘启动、更新和回滚。 [OS-062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) · [Autonix 路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) |
-| ROS2 SDK | 1007–1010 已归档，已交付初步 SDK。 | 1018 → 1019 → 1011 → 1012 验官方示例、工作流、Aunix、设备和质量预算。[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md) |
+| ROS2 SDK | 1007–1010 已归档，已交付初步 SDK。 | 1339–1345 验工程端点与自定义接口，随后 1018 → 1019 → 1011 → 1012 验官方示例、工作流、Aunix、设备和质量预算。[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md) |
 | 正式版本联合验收 | 待上列适用结果汇合。 | 冻结各仓提交、依赖与产物校验值，逐项核支持范围和批准延期，补验跨仓组合并完成独立复审。按发布流程签收和打标。 |
 
 <a id="7-v06路线阶段与拆分边界矩阵2026-10-16"></a>

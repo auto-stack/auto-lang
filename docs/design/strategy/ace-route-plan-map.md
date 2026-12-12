@@ -74,7 +74,7 @@ flowchart TD
   A --> B["M2-B：全部产品迁移、安装、退役"]
   A --> AAC["AAC 1044–1056独立路线"]
   FFI --> PY["1026：AV调用Python并训练"]
-  FFI --> ROS["ROS2 1007–1012、1018/1019"]
+  FFI --> ROS["ROS2 1007–1012、1339–1345、1018/1019"]
   SDK --> ROS
   DOMAIN --> AGE["AGE图形与内容增强，独立验收"]
   B -->|所需OS与产品切片| AGE
@@ -220,7 +220,7 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 
 ## 6 ROS2 SDK
 
-[专项路线](ros2-sdk-delivery-roadmap.md)维护各计划进度和正式输入。1007～1010 已归档。后续顺序为 1018 → 1019 → 1011 → 1012。核心 SDK 不依赖 AGE 扩展。按 [1012](../../plans/1012-ros2-sdk-autonix-release-and-certification.md)区分专项签收与整版联验。
+[专项路线](ros2-sdk-delivery-roadmap.md)维护各计划进度和正式输入。1007～1010 已归档。先做 1339–1345 的类型化端点与仓外新包验收，再按 1018 → 1019 → 1011 → 1012 推进。核心 SDK 不依赖 AGE 扩展。按 [1012](../../plans/1012-ros2-sdk-autonix-release-and-certification.md)区分专项签收与整版联验。
 
 ## 7 AutoUI AGE 与跨仓内容
 
@@ -640,7 +640,7 @@ AGE现状仍为UI058/AG023/AG030/AG031各0/10、UI080 3/10、AG029 2/10且用户
 | AGE二维/三维增强与内容 | UI058→AG023→AG029；UI080→AG030；AG031联合终验 | 所述M2范围已有计划。UI080已archived10/10、completion_kind=delivered、cleanup_status=cleaned，不再沿旧3/10安排重做；AG030独立内容/oracle尚待交。AG029当前executing2/10且有用户暂停记录，本次排程不恢复它。 |
 | 既有UI库的ACE迁移 | 980各模式/全组件＋981组合＋1068 AC | 已有B承接；NATIVE/WEB/RUST/TAURI按现役范围，JET/ARK归M3、Godot移出M2，生产TS/JS仍required。 |
 | UI库新增通用组件 | [组件扩展路线](../../../../auto-ui/docs/design/autoui/component-library-extension-strategy.md)：UI084–097 | 084/085/086/087已有归档件，不能沿旧README泛称都未实施；088–097各有草案。组件开发不自动等985/B，原有VM/Vue入口可按本包依赖先行；这类代码交付不等于新ACE三端已验。 |
-| ROS2 / ASE等消费者 | 1007–1012＋1018/1019；1020–1023 | 按实际已交能力/平台切片推进，不必等985/B。ROS2是整版必做专项；ASE现有计划只覆盖M0，后续服务/网络/混合产品面仍是滚动规划，不自动增加M2硬门。 |
+| ROS2 / ASE等消费者 | 1007–1012、1339–1345、1018/1019；1020–1023 | 按实际已交能力/平台切片推进，不必等985/B。ROS2是整版必做专项；ASE现有计划只覆盖M0，后续服务/网络/混合产品面仍是滚动规划，不自动增加M2硬门。 |
 
 ### 确实需要补齐或具体化的规划
 
