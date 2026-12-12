@@ -2027,15 +2027,31 @@ impl<'a, 'v> CollLower<'a, 'v> {
         } else {
             rust_ty_str(self.view, ty)
         };
-        let res_expr = self.coll_temp(
-            id,
-            ty_str,
+        let call = if crate::foreign_bridge::structured_i32(res) {
+            // Use the checked variant name, keeping traps on the normal
+            // cleanup path and provider failures in the language Result.
+            let adapter = format!("_a2x_foreign_result_{}", id.0);
+            self.emit_raw_fn_once(
+                out,
+                format!(
+                    "fn {adapter}(value: A2xResult<core::result::Result<i32, i32>>) -> A2xResult<{ty_str}> {{ value.map(|r| match r {{ Ok(v) => {ty_str}::Ok(v), Err(e) => {ty_str}::Err(e) }}) }}"
+                ),
+            );
+            RExpr::Call {
+                func: adapter,
+                // Keep the outer A2xResult intact until the cleanup-aware wrap.
+                args: vec![RExpr::PlainCall {
+                    func: wrapper,
+                    args,
+                }],
+            }
+        } else {
             RExpr::Call {
                 func: wrapper,
                 args,
-            },
-            out,
-        )?;
+            }
+        };
+        let res_expr = self.coll_temp(id, ty_str, call, out)?;
         for wb in post_writebacks {
             out.push(RStmt::EvalExpr { expr: wb });
         }

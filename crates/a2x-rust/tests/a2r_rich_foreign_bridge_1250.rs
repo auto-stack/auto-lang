@@ -10,7 +10,8 @@ use ace_a2x_rust::foreign_bridge::wrapper_source;
 use ace_a2x_rust::rt::record_text_runtime_source_with;
 use ace_foreign_contract::manual::SourceDecl;
 use ace_foreign_contract::resource::{
-    FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, ViewRole, RESOURCE_SIG_FORMAT,
+    FieldKind, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, StructuredReturn, ViewRole,
+    RESOURCE_SIG_FORMAT,
 };
 use ace_foreign_contract::{FnFact, FnForm, LaneKind};
 use std::process::Command;
@@ -59,7 +60,26 @@ fn make_decl(name: &str, symbol: &str, params: Vec<ResKind>, form: ResourceForm)
 
 #[test]
 fn a2r_rich_foreign_bridge_compiles_and_executes_via_rustc() {
+    let mut transaction = make_decl(
+        "transaction",
+        "mock_transaction",
+        vec![
+            ResKind::TypedSlice {
+                elem: SliceElem::I32,
+                role: ViewRole::Mut,
+            },
+            ResKind::I32,
+        ],
+        ResourceForm::Fallible {
+            ctx: None,
+            out: Some(ResOut::I32),
+        },
+    );
+    let sig = transaction.function.resource.as_mut().unwrap();
+    sig.typed_slices = true;
+    sig.structured_error = Some(StructuredReturn::ResultI32);
     let decls = vec![
+        transaction,
         make_decl(
             "mixed",
             "mock_mixed",
@@ -138,6 +158,14 @@ use a2x_runtime::*;
 
 mod mock_impls {{
 #[no_mangle]
+pub unsafe extern "C" fn mock_transaction(ptr: *mut i32, len: u64, fail: i32, out: *mut i32) -> i32 {{
+    if len != 1 {{ return -1; }}
+    *ptr = 77;
+    *out = -74;
+    if fail == 0 {{ 0 }} else {{ -74 }}
+}}
+
+#[no_mangle]
 pub unsafe extern "C" fn mock_mixed(
     a: i32,
     p1: *const u8,
@@ -190,6 +218,11 @@ fn main() {{
     assert!(matches!(a2x_foreign_u64_ret(1), Err(AutoTrap::Overflow)));
     assert_eq!(a2x_foreign_fallible_bool(0).unwrap(), true);
     assert!(matches!(a2x_foreign_fallible_bool(1), Err(AutoTrap::Foreign(7))));
+    let mut value = [42];
+    assert_eq!(a2x_foreign_transaction(&mut value, 1).unwrap(), Err(-74));
+    assert_eq!(value, [42]);
+    assert_eq!(a2x_foreign_transaction(&mut value, 0).unwrap(), Ok(-74));
+    assert_eq!(value, [77]);
     println!("A2R_RICH_BRIDGE_OK");
 }}
 "#

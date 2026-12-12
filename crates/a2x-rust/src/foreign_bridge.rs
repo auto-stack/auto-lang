@@ -11,8 +11,23 @@ use std::collections::BTreeSet;
 use ace_a2x_core::A2xReject;
 use ace_foreign_contract::manual::SourceDecl;
 use ace_foreign_contract::resource::{
-    CFieldType, CStructDef, ResKind, ResOut, ResourceForm, SliceElem, ViewRole,
+    CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, StructuredReturn,
+    ViewRole,
 };
+
+/// The outer Result carries runtime traps. The inner one carries provider
+/// status, including an error after writing a mutable slice shadow.
+pub(crate) fn structured_i32(res: &ResourceSig) -> bool {
+    !res.async_completion
+        && res.structured_error == Some(StructuredReturn::ResultI32)
+        && matches!(
+            res.form,
+            ResourceForm::Fallible {
+                out: Some(ResOut::I32),
+                ..
+            }
+        )
+}
 
 #[derive(Clone, Debug)]
 enum OutKind {
@@ -643,10 +658,15 @@ pub(crate) fn wrapper_source_with_link(
                  \x20   if status != 0 {{ return Err(AutoTrap::Foreign(status)); }}\n"
             )
         } else if needs_out_ptr {
+            let on_error = if structured_i32(res) {
+                "Ok(Err(status))"
+            } else {
+                "Err(AutoTrap::Foreign(status))"
+            };
             format!(
                 "    let mut out: {out_c} = unsafe {{ core::mem::zeroed() }};\n\
                  \x20   let status = unsafe {{ {symbol}({call_list}) }};\n\
-                 \x20   if status != 0 {{ return Err(AutoTrap::Foreign(status)); }}\n"
+                 \x20   if status != 0 {{ return {on_error}; }}\n"
             )
         } else {
             format!(
@@ -662,6 +682,7 @@ pub(crate) fn wrapper_source_with_link(
         let ret_expr = match &out_map {
             OutKind::None => "Ok(0)".to_string(),
             OutKind::Void => "Ok(())".to_string(),
+            OutKind::Direct if structured_i32(res) => "Ok(Ok(out))".to_string(),
             OutKind::Direct | OutKind::RecVal => "Ok(out)".to_string(),
             OutKind::Bool => "Ok(out != 0)".to_string(),
             OutKind::Char => "char::from_u32(out).ok_or(AutoTrap::Overflow)".to_string(),
@@ -726,6 +747,11 @@ pub(crate) fn wrapper_source_with_link(
         }
     }
 
+    let wrap_ret = if structured_i32(res) {
+        "core::result::Result<i32, i32>".to_string()
+    } else {
+        wrap_ret
+    };
     out.push_str(&format!(
         "pub fn {wrapper_name}({wrapper_sig}) -> A2xResult<{wrap_ret}> {{\n{body}\n}}\n"
     ));
