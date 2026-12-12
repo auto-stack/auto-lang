@@ -596,6 +596,15 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 - 5777161d19 只增加 981 同一测试的两条规则名反向编译及精确值对照。rustfmt --edition 2024 --check 和 git diff --check 通过。cargo t ace-source --prepare-only 90.968 秒，cargo t --run-prepared 指向 prep2/prepared.json，整命令 21.764 秒退出 0，发现 1.918 秒，执行 19.802 秒，1363/1363、原 ignore 1，child_validation 有效。原失败用例 0.396667 秒通过，保留原逗号正反例。其余组、安装物和业务判据未变。
 - 用户允许仅对 1324 和 1336 的真实端到端验收单列。保留相册 77.568 秒、图表 36.123 秒等真实启动及重开时间与原超时。新日常测试仍受 10 秒限额。暂存增量缓存的递归删除曾被自动审批拒绝，1320 个 bin 文件改用 NTFS 压缩，SHA-256 未变。23 个既有目录联接首次摘除被拒后，用户限定授权仅摘联接，逐项验明路径和目标，非递归摘除 23/23，现存目标保持，原先缺失的 windows-toolchain-target 仍缺失。六个原含联接目录重新跑 wt-guard 均 clean。stage: work，outcome: pass，next: review。
 
+### 2026-12-12 · 交付后路径与持有核对
+
+- 归档 774b20ef4d 后清理。A29 的 sc12-r3 早期验收留有 downloads-service.exe（PID 36920）。以 receipt.service 校验路径和 SHA-256，父进程已退出，仅监听回环 17854 且无活动连接，停止后等待退出。未把该次服务回收算成测试自动完成。
+- C:/Users/zhaop/.codex/worktrees/ 下 lang-1324 与 lang-1324-runtime 共 25 处工作树。23 个联接仅摘联接，逐项复核目标后再按用户授权清理计划专属缓存。所有移除前的 wt-guard 均 clean。中断时 runtime/auto-lang 的 .git 文件已移除，重扫 clean，git worktree prune --dry-run 仅列该项，核分支已合并与登记路径一致后清除失效登记。28 仓复核无 1324 工作树。已合入分支按 git branch -d 回收。早期冲突移植的 Lang codex/plan-1324-dev（83aa3e9c）与 UI codex/plan-1324-ui-route（eca6226a）保留原引用。自动审批以 blocked by policy 拒绝引用迁移及清空组目录的组合命令，未强制删除两条分支，两个组目录均为空。
+- 逐项核对 1324 专属输出、活动进程及链接。D:/autostack/plan-artifacts/plan-1324 删除 872 个条目，共 910236 文件、122975030938 字节。两个工作树组的其余输出 30 个条目，共 272053 文件、43407421581 字节。各删除路径均已核不存在。两清单 SHA-256 分别为 acb626369212b6c962789eea3eb45e42adf479237b31278817943dad4dcfe377 与 415785a56825f140d1ea466e10a4e48583829ad21511b6f447e6f2963e064835。清理后逐项核 v12 原件的文件名、字节数与内容哈希，候选 4、安装 5750、记录 12、归档 32 全部一致。
+- 由 1324/1336 保留 freeze-v12.json 所列原件，原包与哈希待用户解除冻结。windows-audit.json 和 v12-settings-source/auto-os/apps/auto-os-config 供 1336 收据核对与四仓设置实测，在联合验收完毕后释放。后者 11766 文件、3800467615 字节，按 scope 相对路径、制表符、文件 SHA-256、换行逐条叠加摘要 541efbd2a82935144b0da2ab95b242033e1bbf8923e91d86c53e2effcbbf14ae。
+- 早期默认 desktop-storage.json 曾发生变化，原记录 28DB8151…，本次只读复核 C4DB2FDB2C0897211468878BEFFE3078D5E253FC00A8BA2FB10841406137BE39，和隔离复测后相同。两份 desktop-user-state-* 摘要与 t04-cli-code-rs/reclaimed-default-settings.json（FBF3FF25E57C5EF50958D331C506D4DCF77836B1814FEF56661E031977E84E6F）、初期 AutoUI 的 23 字节 .am/state.at 移出后保存在 legacy-ui-state.at（904FED77E2E233290784516BE57CCCEF3A4DCE08FB6F63F3E12D236353488C6C），由用户持有至确认释放。原仓两份 Cargo.lock stash 仍在。既有共享 provider 和 AutoMan 配置未删。
+- 自动审批以 blocked by policy 拒绝删除 review1324。Plan 1324 持有该目录 5957 文件、1365354218 字节，解除条件为获得可执行的清理授权、复核无活动进程及无链接后回收。此前被拒的联接与增量缓存已在明确授权后处置。禁止将剩余目录算作已删除。
+
 ## 10. 待澄清事项
 
 原 os-config 注册差额已按 AC-02 验收。1323 已归档，AutoEdit 正式发行入口、编辑保存与失败恢复已验。Windows 无待澄清项。联合候选另按 1336 执行。
