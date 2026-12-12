@@ -75,6 +75,7 @@ pub fn emit_objects(
                         | MirInstr::Copy { .. }
                         | MirInstr::Bin { .. }
                         | MirInstr::Un { .. }
+                        | MirInstr::BorrowEnd { .. }
                 )
             })
         {
