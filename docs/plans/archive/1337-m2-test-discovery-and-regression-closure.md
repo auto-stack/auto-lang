@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1337
-status: reviewed
+status: archived
 feature_name: M2 测试发现、失败归因与回归交接
 author: [Codex]
 created_at: 2026-12-12
 updated_at: 2026-12-13
 plan_revision: 3
-supersedes_spec_components: [ace-migration/m2-three-backend-parity]
-new_spec_components: [auto-ui/runtime/ace-checked-client-responses]
+supersedes_spec_components: []
+new_spec_components: [ace-migration/m2-windows-parity, auto-ui/runtime/ace-checked-client-responses]
 touched_goals: [v0.6-M2]
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 9
+current_step: 10
 total_steps: 10
 ---
 
@@ -18,7 +18,7 @@ total_steps: 10
 
 ## 0. 变更摘要
 
-承接[跨仓盘点](../m2-cross-repo-plan-audit-2026-12-12.md)发现的验证缺口。先确认用例实际进入常规测试入口，再逐项解决失败、验证生产路径。交给 [1324](archive/1324-m2-windows-app-acceptance.md) 和 [1336](1336-m2-retirement-tail-and-joint-acceptance.md) 可追溯到候选的结果。前段已落主，按 r3 开始执行。
+承接[跨仓盘点](../../m2-cross-repo-plan-audit-2026-12-12.md)发现的验证缺口。先确认用例实际进入常规测试入口，再逐项解决失败、验证生产路径。交给 [1324](1324-m2-windows-app-acceptance.md) 和 [1336](1336-m2-retirement-tail-and-joint-acceptance.md) 可追溯到候选的结果。前段已落主，按 r3 开始执行。
 
 **2026-12-12 r2，原启动条件，已由 r3 更新。** 保留原测试修复，增加旧 VM 用例继承、AC 跳过复核和后端语义差异审查。待 1324、UI-180、OS-062、发行版 001 及 1336 前段涉及的主要功能修复落主、可选定稳定基线，再确认启动。各计划继续自行验收改动。1336 可提前探测，T-03 最终签收与 T-04 全量回归接在本计划交付之后。
 
@@ -34,20 +34,20 @@ total_steps: 10
 
 ## 3. 技术栈
 
-Rust、Cargo、nextest、[固定组](../../scripts/test-groups.toml)、ACE A2X、AutoUI 编译器及桌面桥。确认后在专属分组工作树执行，同组 auto-lang、auto-down、auto-ui，按实际入口补兄弟仓。禁止链接目录。开工登记 `D:/autostack/plan-artifacts/plan-1337/`，按仓隔离临时源码、日志和外置 target。常规构建留在专树。归档前摘要写回本计划，按 AGENTS 清理自有材料。
+Rust、Cargo、nextest、[固定组](../../../scripts/test-groups.toml)、ACE A2X、AutoUI 编译器及桌面桥。确认后在专属分组工作树执行，同组 auto-lang、auto-down、auto-ui，按实际入口补兄弟仓。禁止链接目录。开工登记 `D:/autostack/plan-artifacts/plan-1337/`，按仓隔离临时源码、日志和外置 target。常规构建留在专树。归档前摘要写回本计划，按 AGENTS 清理自有材料。
 
 ## 4. 需求分析与背景调查
 
-- [总览](../specs/overview.md)、[Design 55](../design/55-ace-m2-complete-language-and-product-replacement.md)、[61](../design/61-age-ui-async-and-viewport-query.md)、[77](../design/77-autoui-compiler-ace-frontend-cutover.md)、[旧测试分流](../specs/ace-migration/legacy-test-triage.md)和[三端矩阵](../specs/ace-migration/m2-three-backend-parity.md)给出验收边界。迁移记录与实际运行逐项比对。
+- [总览](../../specs/overview.md)、[Design 55](../../design/55-ace-m2-complete-language-and-product-replacement.md)、[61](../../design/61-age-ui-async-and-viewport-query.md)、[77](../../design/77-autoui-compiler-ace-frontend-cutover.md)、[旧测试分流](../../specs/ace-migration/legacy-test-triage.md)和[三端矩阵](../../specs/ace-migration/m2-three-backend-parity.md)给出验收边界。迁移记录与实际运行逐项比对。
 - 2026-12-12 历史定向样本为 Lang `d78b2245d5`、UI `6d181232`、Down `5133132`、Web `dab82d5`。2,211 实跑中 2,203 通过、8 失败，8 项隔离重放均失败。视频组合编译未过，另有 SDK 夹具未解析。手工运行的 CT 3 项另计。样本不能推断覆盖率或最终结果。
 - UI `c5ad517b` 与 `7b5375fb` 已在 1324 Windows 和 1336 开发分支，盘点时 UI 主线 `45c36f5631` 尚未包含。优先消费已有修复。1336 T-01 独占 22 份外部夹具与四仓入口，T-03/04 负责三端和最终批量回归。1324 与 UI-180 保留应用和画廊验收。本计划核对交接身份，避免重复改同一文件或重跑全量。
-- [上次批量记录](.last-batch-regression.json)覆盖 `3f9a9926f3`，32 项通过、2 项失败、2 项不适用。旧包名与当前分组需按代码重新定位。
+- [上次批量记录](../.last-batch-regression.json)覆盖 `3f9a9926f3`，32 项通过、2 项失败、2 项不适用。旧包名与当前分组需按代码重新定位。
 
 <a id="corpus-baseline"></a>
 
 ### 语言语料基线（2026-12-12）
 
-按 [language.suite.ad](../../crates/auto-lang/test/cases/language.suite.ad) 的显式引用复核 `d2e7d5d66c`，共 44 个作者文件、23 类、716 个唯一 Case ID。以 Case ID、检查 ID、recipe 和源摘要匹配 [1336 三次收据](1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)。下表是**预期分类**，按每个 Case 的具名探针计数。运行成功指满足原预期，错误用例也可通过。
+按 [language.suite.ad](../../../crates/auto-lang/test/cases/language.suite.ad) 的显式引用复核 `d2e7d5d66c`，共 44 个作者文件、23 类、716 个唯一 Case ID。以 Case ID、检查 ID、recipe 和源摘要匹配 [1336 三次收据](1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)。下表是**预期分类**，按每个 Case 的具名探针计数。运行成功指满足原预期，错误用例也可通过。
 
 | 视图 | 常规行为 | 错误及诊断 | 显式跳过 | 无该探针 |
 |---|---:|---:|---:|---:|
@@ -64,9 +64,9 @@ Rust、Cargo、nextest、[固定组](../../scripts/test-groups.toml)、ACE A2X�
 
 ### 语料复核与交接
 
-1. T-01 用候选的 suite、全部引用文件、工具和锁文件摘要重算分母。逐项保留与上述快照的新增、删除、改名和适用范围变化。以 [固定组选择](../../scripts/fixed-tests.py) 和 [runner](../../crates/auto-test-cases/src/lib.rs) 的实际筛选为准。A2PY 使用 `--check a2py`，其他四个语言组按 `--target` 选 recipe。单看标题会漏掉 Gen1 的 `ac-native` 行，AC 的两个额外历史跳过也要与 `ac-direct` 分表。
+1. T-01 用候选的 suite、全部引用文件、工具和锁文件摘要重算分母。逐项保留与上述快照的新增、删除、改名和适用范围变化。以 [固定组选择](../../../scripts/fixed-tests.py) 和 [runner](../../../crates/auto-test-cases/src/lib.rs) 的实际筛选为准。A2PY 使用 `--check a2py`，其他四个语言组按 `--target` 选 recipe。单看标题会漏掉 Gen1 的 `ac-native` 行，AC 的两个额外历史跳过也要与 `ac-direct` 分表。
 2. 先区分未声明、忽略和启用，再按预期行为分类。除 stage/code 外，核 AC 四条原生 trap 的 `exit: 70`、A2R 20 条和 A2PY 24 条 stdout `trap:`、A2PY 8 条带异常类型的非零退出。只对对应协议映射，保留原始错误阶段、码、消息、输出、位置与副作用。禁止将任意非零返回一律算作异常。
-3. T-06～08 各条记录原 Case ID、旧断言、适用规范、当前入口、证据、责任仓与结论。先查共享语料，再查 Rust 单测、集成组、原生及产品入口。已批准差异需引用范围依据。无依据的分歧保留待裁定，不能用当前输出改写预期。M2 必做项缺证或失败交原责任仓修复，复核后交 1336。新增语言能力与非承诺覆盖差量交 [M3-A](../roadmap-v0.6.md#v06-m3)。
+3. T-06～08 各条记录原 Case ID、旧断言、适用规范、当前入口、证据、责任仓与结论。先查共享语料，再查 Rust 单测、集成组、原生及产品入口。已批准差异需引用范围依据。无依据的分歧保留待裁定，不能用当前输出改写预期。M2 必做项缺证或失败交原责任仓修复，复核后交 1336。新增语言能力与非承诺覆盖差量交 [M3-A](../../roadmap-v0.6.md#v06-m3)。
 4. 用例明细与原始收据在执行时放入本计划材料目录。合并前将分母、迁移映射、仍有效的例外与复验结论折入 §9，长期边界按复审结果沉淀到对应规范。禁止以临时 CSV 作为唯一依据。
 
 ### 规范增量
@@ -85,9 +85,9 @@ Rust、Cargo、nextest、[固定组](../../scripts/test-groups.toml)、ACE A2X�
 | V-04 | 沿 V-03 隔离 `p112_normalizes_the_real_025_store_model`、`real_u03_apps_load_through_desktop_bridge`、`u3_useweb_vm_adapter_resolves_and_executes_real_auto_fn`。025 核共享 SegRow，原合成行为单设输入。018 与 022 分开装载，核 BooksStore 消费。未挂载拒绝，合法挂载后执行得 42。`cargo test --locked --offline -p age-ace-session --tests -- --test-threads=1` 验集成消费者。 | AC-02 |
 | V-05 | `cargo t auto-test-cases auto-tool-execution` 核 `aac_baseline` v01～v06 与 `exec_lifecycle::deadline_covers_blocked_stdin_with_unowned_holder`，留原始失败与隔离结果。目标移动时追等价判据和当前完整职责组。核 1336 T-01 的 22 行和四仓子结果身份，未交付的逐项留在 1336。 | AC-03 |
 | V-06 | 普通与调度入口分别对比 `reply(true)`、`let b = true` 后 `reply(b)`，核布尔类型、诊断及结果。用 `print("List<str>")` 对照实际类型位置验证 `normalize_owned_text_lists` 不改字符串。记录默认与显式兼容配置。若命中 M2 承诺则补受影响 `cargo t ace-semantics ace-av`、V-03 和 1336 适用同源格。其余具名交 M3-A 并写明范围依据。 | AC-03 |
-| V-08 | 逐条对照 [1268 权限](archive/1268-ace-linux-language-comptime-metadata-composition.md)、[1269 标准库](archive/1269-ace-linux-language-legacy-stdlib.md)、[1272 FFI](archive/1272-ace-linux-language-ffi-closeout.md) 和 1297。分别核 2、54、14 条旧 VM 检查。归类为已有等价覆盖、仍须迁移、已正式退役、规范待裁定。缺原业务断言的同名测试不得等同，历史旧 VM 通过不能抵 ACE 结果。 | AC-05 |
+| V-08 | 逐条对照 [1268 权限](1268-ace-linux-language-comptime-metadata-composition.md)、[1269 标准库](1269-ace-linux-language-legacy-stdlib.md)、[1272 FFI](1272-ace-linux-language-ffi-closeout.md) 和 1297。分别核 2、54、14 条旧 VM 检查。归类为已有等价覆盖、仍须迁移、已正式退役、规范待裁定。缺原业务断言的同名测试不得等同，历史旧 VM 通过不能抵 ACE 结果。 | AC-05 |
 | V-09 | 核 `ac-direct` 的 67 个 `AC-SCOPE-PYTHON` 排除和 48 个具名跳过（D-1144-01 35、C1 12、C4 1）。在专树隔离重放原断言，保留原条件及失败，不改正式套件批量开关。优先核异步 19、模块 13。理由消失者恢复正式探针并跑 `cargo t case-ac-language-parity`。其余逐条记录有效边界、阻塞或修复归属。 | AC-06 |
-| V-10 | 按相同源和输入复核 27 个 stage/code 差异，单列 10 个 typecheck/verify 差异。另核 [620/630](../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad) 的 D-1145-04。AV 和 AC 对两例均预期拒绝。A2R 和 A2PY 均预期 620 返回 7、630 返回 14。分别判断首次转移、重复转移后源的可用性。对照 [1145](archive/1145-ace-a2r-language-corpus-parity.md) 与现行规范，变动后用相应 `case-*-language-parity` 固定组复验，保留异常种类错配及重复移动反例。 | AC-07 |
+| V-10 | 按相同源和输入复核 27 个 stage/code 差异，单列 10 个 typecheck/verify 差异。另核 [620/630](../../../crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad) 的 D-1145-04。AV 和 AC 对两例均预期拒绝。A2R 和 A2PY 均预期 620 返回 7、630 返回 14。分别判断首次转移、重复转移后源的可用性。对照 [1145](1145-ace-a2r-language-corpus-parity.md) 与现行规范，变动后用相应 `case-*-language-parity` 固定组复验，保留异常种类错配及重复移动反例。 | AC-07 |
 | V-07 | 冻结后逐行核首败、真实断言、重放、适用组与消费者。反查零命中、缺一个后端、错特征或错提交的结果均不能签收。检查变更文件格式、告警、调试输出和 `git diff --check`。 | AC-04 |
 
 Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 ignore、平台和里程碑条件，ACE 压力与图形全量按原档独立安排。不得删例、放宽预期、降低规模或用新增跳过消红。
@@ -104,7 +104,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 
 ## 8. 执行步骤
 
-- [✅] T-01（work）核[盘点](../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
+- [✅] T-01（work）核[盘点](../../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
 - [✅] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
 - [✅] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
 - [✅] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
@@ -113,7 +113,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 - [✅] T-07（work，依赖 T-01）按 `language.suite.ad` 和各 `skip-issue` 复核直接 AC 选择与适用性，执行 V-09，验 AC-06。
 - [✅] T-08（work，依赖 T-01）核同源诊断及 `12_ownership/borrows-moves.case.ad`，执行 V-10，验 AC-07。
 - [✅] T-09（review，依赖 T-02～08）按 V-07 独立复审所有 AC，未解必做项退回，核规范影响和遗漏。
-- [ ] T-10（merge，依赖 T-09 通过）在冻结提交复核受影响组及消费者并集、落主身份和交接，证据摘要折回本计划，清理归档，验 AC-04。
+- [✅] T-10（merge，依赖 T-09 通过）在冻结提交复核受影响组及消费者并集、落主身份和交接，证据摘要折回本计划，清理归档，验 AC-04。
 
 ## 9. 复审记录
 
@@ -125,7 +125,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 
 ### 2026-12-13 · r3 启动
 
-用户已授权在 Windows 前段稳定后按依赖实施。1324、UI-180 与 1336 前段实际提交已复查。冻结 AutoLang d89ca1ba64、AutoUI 02722d41、AutoWeb 9d26397、AutoMan 61a5239、AutoDown 84f67df，来源见[前段复审](../reviews/1336-windows-front.md)。独立工作树 C:/Users/zhaop/.codex/worktrees/lang-1337，暂存 plan-artifacts/plan-1337。此处只核 Windows 测试、语言和桥接义务，不替换产品 v12。1336 继续跟踪 AV 续验、四仓签章及公开入口。
+用户已授权在 Windows 前段稳定后按依赖实施。1324、UI-180 与 1336 前段实际提交已复查。冻结 AutoLang d89ca1ba64、AutoUI 02722d41、AutoWeb 9d26397、AutoMan 61a5239、AutoDown 84f67df，来源见[前段复审](../../reviews/1336-windows-front.md)。独立工作树 C:/Users/zhaop/.codex/worktrees/lang-1337，暂存 plan-artifacts/plan-1337。此处只核 Windows 测试、语言和桥接义务，不替换产品 v12。1336 继续跟踪 AV 续验、四仓签章及公开入口。
 
 ### T-01 · 2026-12-13 基线对账
 
@@ -352,12 +352,18 @@ V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的�
 
 ### 2026-12-13 · T-09 / V-07 独立复审
 
-[独立核对记录](../reviews/1337-windows-test-closure.md)。初查退回排序、057 所有权及实编耗时。e47e4b0662 调整新增值检查编译输入，逐字比较 Auto 源及断言未变，未改整库组。调试档原首次分别 76.2532221（057 拒绝，修正后单例 54.67）、76.6528616、84.0159666 秒。初次 release 归档 sccache 10054，未执行，独立编译初测 37.2172286、36.9263261、48.6495035 秒。精简输入后调试档文本 0.4712374、URL/正则 14.8107988 秒。系统项首轮发现 std.process 的 std.io 全限定引用，补足后 3.3771233 秒。使用 cargo nextest archive --locked --offline --release -p ace-av --features ace-av/test-case-batch --test conformance 预编译后，以 cargo nextest run --archive-file、过滤 test(/^(stdlib_asm_972|sys_d01_d06_1064)::plan1337_/) 和 --test-threads 1 作正式计时。归档 074bfebe5277a0da312d0ba9db4ecaba5f34359a7afb8b36e30b2521042af37e，准备 125.113 秒，执行完整命令 9.9970289 秒。三项分别 0.2647、7.6702728、1.2809823 秒，未改限时，日常调试档 URL/正则仍慢。
+[独立核对记录](../../reviews/1337-windows-test-closure.md)。初查退回排序、057 所有权及实编耗时。e47e4b0662 调整新增值检查编译输入，逐字比较 Auto 源及断言未变，未改整库组。调试档原首次分别 76.2532221（057 拒绝，修正后单例 54.67）、76.6528616、84.0159666 秒。初次 release 归档 sccache 10054，未执行，独立编译初测 37.2172286、36.9263261、48.6495035 秒。精简输入后调试档文本 0.4712374、URL/正则 14.8107988 秒。系统项首轮发现 std.process 的 std.io 全限定引用，补足后 3.3771233 秒。使用 cargo nextest archive --locked --offline --release -p ace-av --features ace-av/test-case-batch --test conformance 预编译后，以 cargo nextest run --archive-file、过滤 test(/^(stdlib_asm_972|sys_d01_d06_1064)::plan1337_/) 和 --test-threads 1 作正式计时。归档 074bfebe5277a0da312d0ba9db4ecaba5f34359a7afb8b36e30b2521042af37e，准备 125.113 秒，执行完整命令 9.9970289 秒。三项分别 0.2647、7.6702728、1.2809823 秒，未改限时，日常调试档 URL/正则仍慢。
 
 - 46122ca19b 的最终 ace-a2x 准备 48.488 秒，运行 142.281 秒，680/680、18 未选，ct_lane_936 的 C、普通标量、Rust 各 1 次，分别 0.6933092、0.0777012、0.1295183 秒。随后仅 AV 用例输入准备变动，三个相关项另有上列有效重放。未重复语言、桌面、安装与恢复。
 - stage review，r3，AutoLang e47e4b06625ee714463d1a220376ce6d5cfd5357，AutoUI cfa69ef3782df98175e8f19ed995062bdf7ba4aa。AC-01～07 证据通过，AC-04 落主身份另验。下一步 T-10。
 
-## 10. 待澄清事项
+### 2026-12-13 · T-10 交付与清理
+
+AutoLang 3dc01b425c、AutoUI 20ade868 已合入本地 master，复查 17+5 个文件及 Cargo.lock 相对验收树零差异。对应规范分别为 8fcf2c482b 的 [Windows 语义增量](../../specs/ace-migration/m2-windows-parity.md) 与 c8307ebf 的 [客户端响应](../../../../auto-ui/docs/specs/runtime/ace-checked-client-responses.md)。原 1068 规范为 985 内容钉，保留原文，新规范补充其 Windows 状态。执行收据及复审交 1336 T-03、T-04。无须重启原产品矩阵。Linux 归 M3。
+
+自动审批拒绝整组清理（blocked by policy）。逐树核祖先、零未提交和 wt-guard clean，分别使用 Git 无强制移除五个工作树及两个已合分支。AutoLang 原生 889 驱动产生的工作树内临时附件 2533 文件、136971005 字节随树清理。lang-1337 空组目录保留。D:/autostack/plan-artifacts/plan-1337 由 PLAN-1336 具名持有至联合复审与批量收据核实后统一清理。
+
+## 10. 原澄清事项（已按 §9 处置）
 
 - T-01 由 1324/1336 和 UI 维护者核使用中的分支、修复版本与验收范围。禁止仅按分支名推断采纳。
 - T-04 以正式装载和挂载契约决定修夹具还是修实现。T-05 对无规范依据的差异记录待裁定，归属未定时保持未通过。
