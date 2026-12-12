@@ -125,6 +125,21 @@ class FourOwnerControls(unittest.TestCase):
             (root / 'tool').write_bytes(b'changed')
             self.assertNotEqual(second['tool'], gate.osconfig_inputs(root, env)['tool'])
 
+    def test_osconfig_relink_is_limited_to_discovery_at_the_same_path(self):
+        initial = {'root': 'app', 'files': ['app', 'daemon', 'provider'],
+                   'tool': {'path': 'bin/tool', 'sha256': 'before'}}
+        rebuilt = {**initial, 'tool': {'path': 'bin/tool', 'sha256': 'rebuilt'}}
+        bound = gate.bind_osconfig_tool(initial, rebuilt, discovery=True)
+        self.assertEqual(bound, rebuilt)
+        self.assertNotEqual(initial, bound)
+        gate.bind_osconfig_tool(bound, rebuilt)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            gate.bind_osconfig_tool(bound, initial)
+        for drift in ({**rebuilt, 'files': ['changed']}, {**rebuilt, 'root': 'other'},
+                      {**rebuilt, 'tool': {'path': 'another/tool', 'sha256': 'rebuilt'}}):
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                gate.bind_osconfig_tool(initial, drift, discovery=True)
+
     def test_man_floor_is_shared_with_receipt_consumer(self):
         with self.assertRaisesRegex(ValueError, 'minimum'):
             gate.owner_selection('man-t', {'p\tt'}, {'p\tt'})

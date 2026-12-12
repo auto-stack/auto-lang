@@ -358,6 +358,15 @@ def osconfig_inputs(ui, env):
             'tool': proof(env['AUTO_UI_TOOL_BIN'])}
 
 
+def bind_osconfig_tool(original, current, *, discovery=False):
+    """Only ui-ti discovery may relink the same tool at the same path."""
+    if discovery:
+        original = {**original, 'tool': {**original['tool'], 'sha256': current['tool']['sha256']}}
+    if current != original:
+        raise ValueError('osconfig application, daemon, provider or UI tool changed')
+    return current
+
+
 def environment(selected_roots):
     env = os.environ.copy()
     env.pop('CARGO_TARGET_DIR', None)
@@ -435,7 +444,7 @@ def run(output):
             if result.returncode:
                 raise ValueError('fixed language groups failed')
             full.man_bootstrap(list(specs.values()), selected_roots['language'], selected_roots['ui'], output, 14400, env)
-            receipt['osconfig'] = osconfig_inputs(selected_roots['ui'], env)
+            bootstrap_inputs = osconfig_inputs(selected_roots['ui'], env)
             # PLAN-906: http e2e 家族（plan705/707/729/730/734/736/776/781 +
             # 707_wait/349 CORS）迁出语言 facade 后的强制组合面执行——独立
             # 探针工程显式装配 Web 宿主，串行配置与原 http 固定组同源。
@@ -449,6 +458,11 @@ def run(output):
                 result, prep = fixed.invoke(list_cmd, spec['cwd'], env, directory, 'discovery', preparation=True)
                 if result.returncode:
                     raise ValueError(name + ': source discovery/build failed')
+                if name == 'ui-ti':
+                    # nextest list can relink auto-ui-tool. Pin what the test
+                    # will execute, preserving the app and bootstrap tool path.
+                    receipt['osconfig'] = bind_osconfig_tool(
+                        bootstrap_inputs, osconfig_inputs(selected_roots['ui'], env), discovery=True)
                 if name == 'ui-full':
                     ui_listing = json.loads(result.stdout)
                 ids, selected, excluded, _ = native_selection(result.stdout, spec, ui_listing)
@@ -468,6 +482,8 @@ def run(output):
                     receipt['results'].append(row)
                 if actual.returncode:
                     raise ValueError(name + ': execution failed')
+                if name == 'ui-ti':
+                    bind_osconfig_tool(receipt['osconfig'], osconfig_inputs(selected_roots['ui'], env))
             for key, path in selected_roots.items():
                 require_clean(key, path)
             receipt['identities_after'] = {k: snapshot(p) for k, p in selected_roots.items()}
