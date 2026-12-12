@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1340
-status: executing
+status: execution_done
 feature_name: ROS2 类型化 Topic 与字符串双向传递
 author: [Codex]
 created_at: 2026-12-13
 updated_at: 2026-12-13
 plan_revision: 1
-supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md]
+supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md, docs/specs/ros2-sdk/ace-tooling-and-packaging.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 0
+current_step: 4
 total_steps: 6
 depends_on: [PLAN-1339]
 ---
@@ -60,7 +60,7 @@ PLAN-1339 已审交付归档。执行前核其独立复审、落主提交、SDK 
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
-| SD-01 | modify | docs/specs/ros2-sdk/runtime-and-task-semantics.md | 固定 Topic 增加生成的标量与字符串操作、端口清理和共享驻留限制 | 同源 String 双向与会话清理 | AC-01、AC-02、AC-03、AC-04 |
+| SD-01 | modify | docs/specs/ros2-sdk/runtime-and-task-semantics.md | 同步工程规范中的支持范围，固定 Topic 增加生成的标量与字符串操作、端口清理和共享驻留限制 | 同源 String 双向与会话清理 | AC-01、AC-02、AC-03、AC-04 |
 
 ## 6. 测试设计
 
@@ -90,14 +90,37 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1340/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1340-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1340/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
-- [ ] T-01（work，依赖 PLAN-1339 正式交付及实施指令）核 §4 身份并建立 `tools/check-typed-topics`。用 `tools/host/src/main.rs` 双端与 `crates/auto-bindgen/src/rust_import.rs`、`crates/abi/src/rust_provider.rs` 核受检字符串、宽标量及完成端口，按 §5 执行 V-01，记录 AC-01 的可重放证据。
-- [ ] T-02（work，依赖 T-01）扩展 `auto_ros2/endpoints.py` 生成名义发布与订阅类型、消息构造与同步写入，按 §5 执行 V-02，记录 AC-02 的可重放证据。
-- [ ] T-03（work，依赖 T-02）接通 `Session::subscribe` 与等待、取值、清理，按 §5 执行 V-03，记录 AC-03 的可重放证据。
-- [ ] T-04（work，依赖 T-03）在 `provider/runtime.rs` 与拟新增 `tests/typed_topics.py` 检查关闭、迟到和资源回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
+- [x] T-01（work，依赖 PLAN-1339 正式交付及实施指令）核 §4 身份并建立 `tools/check-typed-topics`。用 `tools/host/src/main.rs` 双端与 `crates/auto-bindgen/src/rust_import.rs`、`crates/abi/src/rust_provider.rs` 核受检字符串、宽标量及完成端口，按 §5 执行 V-01，记录 AC-01 的可重放证据。
+- [x] T-02（work，依赖 T-01）扩展 `auto_ros2/endpoints.py` 生成名义发布与订阅类型、消息构造与同步写入，按 §5 执行 V-02，记录 AC-02 的可重放证据。
+- [x] T-03（work，依赖 T-02）接通 `Session::subscribe` 与等待、取值、清理，按 §5 执行 V-03，记录 AC-03 的可重放证据。
+- [x] T-04（work，依赖 T-03）在 `provider/runtime.rs` 与拟新增 `tests/typed_topics.py` 检查关闭、迟到和资源回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: work · outcome: pass · r1 T-04/AC-04，待独立终审。语言 7530eb19735ee0b86f222df84d2aa7a1fb08d5e3 → b449b70067358cfbd1220b72aaa1adaff589a634（仅规范），SDK e864f56743c4fc6ad8bf0e82ca9724d2bcb36d34 → 84ca3fbf1bcfd8a916a85e78ae3adc894e4bd9d2。冻结宿主 SHA256 696ec903e1733656f073ad58480900ad8d38e137d86b366a521be6fa342c54ae，String 工程 88ce032f03f317e79095aac9004d8dae39c855b7f15d074a5c47dd0e39c366a6。SDK README 命令和 §6 同源。以逐文件核 SHA 的 $A/check 为预制检查包，$A=/home/visus/.cache/auto-ros2-1340。测试输入未变，Linux dev 2 线程，回环 89/90，无 Windows 用例混计。
+
+| 冻结检查 | 预备 s | 执行数、发现 s、各项含清理 s、整命令 s |
+|---|---|---|
+| python3 tools/check-typed-topics | text colcon 155.008，prepare-topic-ports 1.419，错型 2.079，Foreign 3.964 | 4/4，.159420，.490087 / 1.417209 / 1.895612 / .270201，墙 4.388。含真实端口 qos 和 lifetime 各 1 项 .44/.16 |
+| python3 tools/check-project-bindings | 单发布 76.628，双角色复用 text | 4/4，.001587，.490223/.875398/6.715415/2.719460，墙 11.128，单项均合规。整组超过 10s 后原样重放 4/4，.001458，.341225/.576333/5.321343/2.611975，墙 9.099 |
+| ros2 run auto_minimal scalars_av / scalars_a2r | mixed colcon 67.748 | 显式 2/2，墙 .778/.466，SetParametersResult 布尔与中文、u64 最大、16 位有符号 -1，进程内回环 |
+| v1 prepare-ports、check-installed --case lifecycle-av | provider 19.055，app 11.629，ports 1.956 | check-ports 1/1 .10 墙 .248，lifecycle-av 1/1，发现 .012477，1.7245 墙 1.787，host_large=0 host_bytes=0 |
+
+全部 exit 0，各选集条件排除 0。旧安装对照定向执行，其余未计。未改语言通用实现，无 Windows cargo t 职责组。SDK 新源码 rustfmt/差异检查通过。上游 ACE 宿主与生成运行时代码原有告警按来源区分，未修改自动生成物。持有中关闭 -16，重试 0，记录和字节归零。仅标量与文本，复合字段交 1341，官方示例独立验收。
+
+2026-12-13 · T-04 过程证据。测试端首次用一次 wait_events 当作完整截止，被其他端口唤醒后报 TimedOut（lifetime exit 101）。改在相同 2s 单调截止内检查指定端口是否 Published，未放宽预算。重备 1.718s，V-04 1/1，发现 1.651629、含清理 .372446、墙 3.519s。已取消、已发布未取、持有与关闭竞争共 4 个 owner 各还一次。满 64 MiB 与 254+2 个句柄拒绝后释放，重建后旧句柄拒绝，原文本可发送。跨盘全组首跑 V-02 结果正确但含清理 10.578331s 超预算，整次失败。工作树将检查脚本、夹具和合同输入按 SHA-256 逐项核对后暂存本计划 WSL 缓存，使用同一入口，4/4 重放墙 4.214s。
+
+同步前 SDK 8420d8a、语言 bfca6b4315。String、单发布、混合工程 dev 预构建 82.704 / 88.606 / 51.496s，端口与错型预备 1.475 / 4.158s，旧版 lab、provider、app、ports 21.527 / 47.682 / 7.106 / 2.006s。工程组 4/4 墙 8.406s，Topic 4/4 墙 3.135s，混合标量 AV/A2R .509/.398s，旧版端口与 lifecycle-av 各 1/1 墙 .173/.975s。检查纯发布构建提示 Record 未实例化，在该枚举分支注明角色条件。主线同时合入 1336 ACE 宿主改动，先同步语言基线至 7530eb1973，range-diff 与 patch-id 核规范补丁等价，再按实际依赖复验。
+
+2026-12-13 · T-03 AC-03 通过。SDK c5a6956，首次 colcon 161.654s 因消费示例 while 下 source.unsupported 拒绝 !=，同宿主最小对照确认使用 ACE 支持的 for 0..6，保留 6 次逐项判断。重建 118.634s，bash tools/prepare-topic-ports 1.813s。V-03 1/1，发现 2.028679、含清理 3.497175、墙 7.493s，内部 qos 1/1 0.47s。双端各收发 6 条含空、1–3、中文与 65536 字节，双 remap 互不串用，错误名 0 匹配，超时 -110，可靠与尽力不兼容、匹配 1、深度 1 溢出拒新 1、256 和非法深度、transient-local 晚加入与 volatile 对照。原生字节校验器注入内嵌零和非法 UTF-8，原生在途超界 65537 返回 -34，余额零。
+
+2026-12-13 · T-02 AC-02 通过。SDK 5db5886，v2 组合使用 provider/typed.rs 和公共 common.rs，旧 runtime.rs 不承载新工程。colcon auto_minimal（仅 String 两角色）dev 358.488s，python3 tools/prepare-topic-errors 3.677s，两个错型均 source.type-mismatch，span 分别落在订阅端与另一包的 String，收紧检查器要求该码。V-02 搬迁后 ros2 run 双端 + rclpy 对端 1/1 无排除，含清理 3.367198、总 4.778595、墙 5.974s。两端各 4 条 [0,9,65536,4] 逐字节匹配，伪造 -12、NUL -74、超界 -34 均未发送，随后合法消息正常，暂存清零。
+
+2026-12-13 · T-01 AC-01 通过。复核 1339 归档与独立复审，SDK e864f56、ros2-humble.v2。基线 colcon auto_minimal Debug 140.440s，check-project-bindings --case V-03 1/1 搬迁前后通过，发现 .017546、含清理 6.636524、墙 8.517s。SDK b8d06b5 无 ROS 对照，dev host 429.511s、bash tools/prepare-foreign-values "$A/probe" 24.750s，FOREIGN_PROBE=$A/probe python3 tools/check-typed-topics --case V-01 1/1 无排除，发现 .019644、含清理 .869430、墙 1.133s。经 rust_import / rust_provider 的 F0 complete_event，普通 .at 在 AV 与 A2R 运行，Str 记录跨函数、9 字节、空串、全宽极值与 view=42 一致，两端均在真端口取消后放行回调，各释放一次。上游 ACE 生成物命名、静态可变引用及未消费 helper 告警单列，未改通用 ABI。
+
+2026-12-13 · T-01 样本冻结。Ubuntu-22.04 Humble localhost、rmw_fastrtps_cpp、ROS_DOMAIN_ID=89（旧版 90），dev 离线预构建，2 线程。无 ROS 对照为「新消息」与空串、i64::MIN/u64::MAX、异步 view 字节 42，取消在放行回调前，释放次数恰一。Topic 使用仅 std_msgs/msg/String 的 auto_minimal 派生工程，ros2 run 与独立 rclpy 对端逐字节核空、中文、65,536 个 ASCII x，负例 65,537、内嵌 NUL、非法 UTF-8，递增序列验证深度和重映射。错型编译单独准备。另在真实 shim 上核伪造、关闭和限额。各测试含子进程与清理 ≤10s。
 
 2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1339 已审合入，SDK 基线 e864f56743c4fc6ad8bf0e82ca9724d2bcb36d34。开始 T-01。
 
