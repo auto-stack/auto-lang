@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: execution_done         # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -588,3 +588,11 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - 28 仓 204 个交付路径合并预演无冲突。windows-audit.py 复算与 26fe595e… 相同。冻结 dc6dedd2b2 执行 7 个固定职责组，ace-source 首轮 1362 通过、1 失败、1 跳过。失败为 p981_age_package_grammar_id_is_frozen，原 07ee56a6…，实际 572ce679…。其他固定组继续原样运行。
 - 用同一 ace_syntax_grammar rlib 对主线 dbc29a4785 与候选 grammars/auto-source.at 逐个 compile_profile。普通 auto 和 auto-packages 增加 link 字段，age-component 编译结果完全相等。age-package 仅在两条 age-keyword-field-* 名称变为 keyword-field-* 后漂移。将候选这两个规则名复原再编译，完整 GrammarProgram 与主线相等（包括 identity），证实无额外 AGE 语法变化。限定修复仅在 981 测试中保留原值对照并冻结新名精确值，保留逗号正反例，不改生产代码、锁或 v12。
+
+### T-05 退回修复、固定组实跑与定向复验（2026-12-12）
+
+- 在 runtime 组 Lang dc6dedd2b2，首次缺预构建返回 PREPARATION_REQUIRED。cargo t ace-syntax ace-source ace-av ace-a2x --prepare-only 准备 1461.686 秒，按原目录发现规则登记同哈希 manifest。checkout_state 20da92a53c7903f0d71bd2d17b9e9006c9865ff34127dd1fdc0b1a3783eaadff。cargo t a2r-std auto-host-runtime auto-generation-core ace-syntax ace-source ace-av ace-a2x 原命令 2016.212 秒，退出 1。以下秒数为发现（含必要构建）/执行，未独立计时的清理含在整命令中。
+- a2r-std 116/116（27.724/9.441），auto-host-runtime 143/143（16.823/2.942），auto-generation-core 58/58（33.962/2.229），ace-syntax 175/175（1.128/3.260），ace-source 1362/1363 加 1 ignore（0.615/14.539，见上次退回），ace-av 2087 通过、27 失败、384 未终结，执行 2114/2498，另 1 ignore（2.806/1800.028，退出 124），ace-a2x 675/675 加 15 排除（5.998/94.390）。未扩展 Linux/WSL 或正式性能档。
+- 补齐 ace-abi 的 prepare-av-providers（56.91 秒）、ace-sqlite-provider（0.56 秒），以 parity1093_c 及原工具准备 C/Python/F0（25.415 秒）。复用同一预构建归档，原 fixed-tests.py 的 run_rust、verify_prepared 与执行锁，逐项比对 binary ID、test、独立终态与 child_validation。仅选失败或无终态 ID，维持原单测及组上限。供应库 23/23（8.790），原超时项 4/4（168.609），其他目标 236/236（6.347）。剩余 148 中 conformance 过滤选中 145，88 PASS 后到时退出 124（1801.034），57 未终结与另 3 项按名续跑。跨后端 17/17（1045.407），UI HTTP 27/27（3.932），传输 9/9（806.048），续传 7/7（469.107）。原组及 8 份补验结果的路径与文件摘要表 SHA-256 4e6505df35628230ee043251f951e800e1b0a68a33690286ca14b4136f95b5c9。按原清单取并集 2498/2498 具备真实通过终态，未把两次组时限退出改记为单次通过。
+- 5777161d19 只增加 981 同一测试的两条规则名反向编译及精确值对照。rustfmt --edition 2024 --check 和 git diff --check 通过。cargo t ace-source --prepare-only 90.968 秒，cargo t --run-prepared 指向 prep2/prepared.json，整命令 21.764 秒退出 0，发现 1.918 秒，执行 19.802 秒，1363/1363、原 ignore 1，child_validation 有效。原失败用例 0.396667 秒通过，保留原逗号正反例。其余组、安装物和业务判据未变。
+- 用户允许仅对 1324 和 1336 的真实端到端验收单列。保留相册 77.568 秒、图表 36.123 秒等真实启动及重开时间与原超时。新日常测试仍受 10 秒限额。暂存增量缓存的递归删除曾被自动审批拒绝，1320 个 bin 文件改用 NTFS 压缩，SHA-256 未变。23 个既有目录联接首次摘除被拒后，用户限定授权仅摘联接，逐项验明路径和目标，非递归摘除 23/23，现存目标保持，原先缺失的 windows-toolchain-target 仍缺失。六个原含联接目录重新跑 wt-guard 均 clean。stage: work，outcome: pass，next: review。
