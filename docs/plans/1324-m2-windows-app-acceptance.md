@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1324
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: execution_done         # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-windows-app-acceptance
 author: []
 created_at: 2026-12-10
@@ -576,3 +576,10 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 用户明确同意仅 PLAN-1324、1336 启动真实产品、打包、跨进程重开或实际编译的端到端验收从新增日常用例 10 秒门单列。保留原断言、原超时及耗时（相册冷启读回 77.568 s，直方图和地图 36.123 s），日常新增用例仍连同子进程按 10 秒审核。
 
 复审在 AutoUI ae77a0c2 的 ace-bridge 集成测试 av_backend.rs 找到 6 个重复 Rust 定义。逐行比较 L261–538 和 L684–961 完全一致，移除前一块及分隔空行正好等于本地主线对应文件。仅退回该测试目标去重并复测，产品输入、T-04 已有凭证与 v12 包不变。待复核后再签 T-05。
+
+### T-05 退回项修复与再提交（2026-12-12）
+
+- 首轮针对 AutoUI 5d6ddebd（含 ae77a0c2）检查，f03ccbc7 去掉集成制造的 6 个重复函数。cargo nextest run --locked --offline --no-fail-fast --no-tests fail --test-threads=1 按场景、受检后端、缓存、挂载、快捷键、宿主命令、工具及 av_backend 集成筛选，首轮 24/25，7.650s，1889 未选。唯一失败是 12 示例中的 017-chat，解析器把 ~Stream<T> 规范成 Future<Stream<T>> 后丢掉了流标签过滤。AutoUI 7dcc46a3 仅在已分类为流的路由剥一层 Future，维持原 SSE 拒绝与非流端点，原 av_backend 13/13（5.321s）。产品 auto-chat 及 v12 原包未替换。对账原分支又恢复 cfb7c45f 的设置键序和终端隔离原测试，d3a4d21d 以 ace-bridge,mpv-widget 执行 av_backend 14/14（5.076s，新增项 0.176s）。
+- AutoWeb 2fdcb7a 测试目标 E0428。ca1fd8a 保留同名测试的全体断言以及重生 HTTP 与 merged 共存的三条检查。首次指定了未创建的 AUTO_GENERATED_TARGET_ROOT 被拒，创建后 merged_receipts_preserve_only_fresh_http_reuse 和 scoped_api_generation_preserves_helpers_imports_and_resource_adapters 2/2，9.872s 和 5.012s，153 未选，主线净增 10 行测试。
+- AutoMan 4cac66c bin/auto 与 plan005_av_ui_cli 的相对 URL 与受检 rs 选择 2/2（0.024/0.235s，40 未选）。AutoAI f1cac46 使用冻结 ash.exe SHA256 39ae400b9466214399c34212a7670ca626b8e367e9d9f9de5ecd9a25606c45e9，--exact live_av_bind_error_text_surfaces 实际 1/1，0.39s，无 SKIP。配置原生 42/42 共 0.12s 含新增 edit_field_text。Linux 专属宿主单测归 Linux 验证。
+- 冻结复审增量。仅 7dcc46a3 改变混合 SSE API 的适配，已按影响复验 12 个示例的普通端点及原 AV 集成。其余仅为测试变更。保留 v12 原包与业务收据。
