@@ -19,6 +19,7 @@ flowchart LR
 | [platform-and-provider](platform-and-provider.md) | 平台矩阵、支持与拒绝集、公共 ABI、Aunix 定位与通用 `DP-01..08` 预算（`SD-01` + `SD-DATA`） | [platform-and-provider-contract.md](../../design/ros2/platform-and-provider-contract.md) / `(plan-1007)` |
 | [official-example-input](official-example-input.md) | 13 Humble `dpkg` 版本、13 `.idl` SHA256、`Fibonacci` 与 `std_srvs/Empty` 消歧、`OF/TS` 范围（`SD-02`） | [official-example-input.md](../../design/ros2/official-example-input.md) / `(plan-1007)` |
 | [接口与类型支持](interfaces-and-type-support.md) | ROSIDL、Auto 记录、CDR 与原生视图 | PLAN-1008 / auto-ros2 b84c8a1 |
+| [节点与运行时](runtime-and-task-semantics.md) | 会话、完成端口、服务与动作、帧所有权及计量 | PLAN-1009 / auto-ros2 1829f8d |
 
 ## 关联设计与历史计划
 
