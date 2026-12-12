@@ -1318,6 +1318,34 @@ fn main() int {
     assert_eq!(run_av("enc", &p), Value::I32(111111126));
 }
 
+// PLAN-1337 value checks compile the imported modules with their real
+// providers. Whole-library assembly and identity checks above remain separate.
+pub(super) fn legacy_value_product(
+    src: &str,
+    assemble: fn(
+        &[(String, String)],
+        &str,
+        &mut PackageAssemblyContext,
+    ) -> Result<Vec<PackageModuleInput>, String>,
+    modules: &[&str],
+) -> ace_source_query::modules::packages::PackageProduct {
+    let mut ctx =
+        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+    let mut inputs = assemble(&[("main.at".into(), src.into())], "app::main", &mut ctx)
+        .expect("assemble standard library inputs");
+    inputs.retain(|m| m.package != STDLIB_PACKAGE || modules.contains(&m.id.as_str()));
+    for name in modules {
+        assert!(
+            inputs
+                .iter()
+                .any(|m| m.package == STDLIB_PACKAGE && m.id == *name),
+            "missing std.{name}"
+        );
+    }
+    compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
+        .unwrap_or_else(|ds| panic!("stdlib value check: {:?}", ds[0].diagnostic))
+}
+
 #[test]
 fn plan1337_text_char_math_legacy_values() {
     let src = r#"use std.text.scalar_len
@@ -1373,7 +1401,11 @@ fn main() int {
     if !single_digit("7") || single_digit("12") || single_digit("") || single_digit("x") { return 57 }
     return 0
 }"#;
-    let product = asm_lane_product("legacy-0", src);
+    let product = legacy_value_product(
+        src,
+        assemble_stdlib_aggregates_inputs,
+        &["text", "char", "math"],
+    );
     assert_eq!(run_av("legacy-0", &product), Value::I32(0));
 }
 
@@ -1402,6 +1434,10 @@ fn main() int {
     if regex_is_match("^abc", "abcdef") != 1 || regex_is_match("xyz$", "abcdef") != 0 { return 50 }
     return 0
 }"#;
-    let product = asm_lane_product("legacy-1", src);
+    let product = legacy_value_product(
+        src,
+        assemble_stdlib_aggregates_inputs,
+        &["url", "text", "regex", "unicode", "bytes"],
+    );
     assert_eq!(run_av("legacy-1", &product), Value::I32(0));
 }

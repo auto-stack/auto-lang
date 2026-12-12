@@ -569,7 +569,28 @@ fn main() int {
     return 0
 }"#
         .replace("__BASE__", &base);
-    let (out, store) = run_av_check("legacy_files", &src);
+    let product = super::stdlib_asm_972::legacy_value_product(
+        &src,
+        assemble_stdlib_sys_inputs,
+        &[
+            "io",
+            "file",
+            "path",
+            "time",
+            "process",
+            "bytes",
+            "cancel",
+            "datetime",
+            "syscommon",
+            "sysplat_win",
+            "sysplat_win_proc",
+        ],
+    );
+    let store = scratch("legacy_files_store");
+    let target = PackageAvTarget::cold(&store, &product).expect("cold link");
+    let (out, _) = target
+        .run_platform_value(&sys_grants(), &mut Win32PlatformIo::default())
+        .expect("av exec");
     let _ = std::fs::remove_dir_all(&store);
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(
