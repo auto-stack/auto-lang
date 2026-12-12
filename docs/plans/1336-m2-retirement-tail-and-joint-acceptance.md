@@ -295,6 +295,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - 17、18、30、41、46、47、50、51 按源提取七项与 Web plan776_generation_consumes_source_identity。15、33、43、45、48、53、54、56、58 的流行为由 707、FrameStream 真 TCP 断连、生成 bus SSE 与嵌套流等待检查承接，旧 VM 内部 iterator stake 计数无现役注册表。源序逐项仍需独立复审。729 补编译器正负控，同一生成函数合法描述符 rustc 成功，4242 实得 E0308。
 - cargo test --locked --offline -p auto-web --lib -- plan705 plan776 http_transport:: --test-threads=1 16/16，150 未选，10.39s。--features auto-web/test-http-e2e --lib http_e2e_plan 三项真实生成服务器与三项 transport 6 绿，738 原忽略一项，未选 163，67.54s。Windows 改为先 build 后持有实际 exe，退出 kill + wait 收本监听器。独立 lang-web-e2e 沿用根 .config/nextest-full.toml 首红为无匹配包，改为独立串行配置，保留 900s×2 截止。cargo metadata --locked --offline 和 cargo nextest run --locked --offline --config-file nextest.toml --no-fail-fast 退出 0，14 二进制，111/111 零跳过，准备 4.18s，执行 145.969s。两条生成模板未用导入与 Db 告警已记录。未据此签收四仓。
 
+#### T-01 · 四仓实跑与历史清单核对 · 2026-12-12
+
+- AutoLang 6d3dac03c1 的 python -B scripts/web-four-repository.py --out …/four01 742.238s 退出 1。首阶段 integration 78、auto-generation-core 58、auto-api-gen 5、auto-media-core 62、a2r-std 116、auto-test-case 169 实际通过 488，另排除 2，语言结果 SHA256 0b72afb50523e3f4e799c03fb1ba48304bc72d6fc9fabb346d06217d8d82a082。随后 AutoUI 工具缺 try_file_sha256。逐层排除 captures_view 和 is_ace_candidate 缺失，仅引入已存在于冻结 Windows 提交 dc6dedd2b2 的直接依赖，分别见 978f732f35、a3ac3e16d5、18853f8be4。cargo build --locked --offline -p auto-ui-tools 38.73s 退出 0。保留已有警告。未更换 Windows 原包。
+- UI 单仓原配置误引用语言专属 binary_id 与 package，nextest list 失败。独立无过滤串行诊断保留原 900s×2，发现 2378，执行 2373，忽略 5。ui-run02 首轮 556.310s，2369 通过。T02 1080p 同机编译时 6 秒收到 9 帧，原门 ≥12，隔离原 exe 同例 41 帧、6.18s。剪贴板写入失败，拖动 SendInput 和挖孔遮挡检测失败，主机 LogonUI 在场，待实测。此为定位跑次。
+- 旧清单扣除已登记媒体迁移后剩余缺失 1133 个 ID，其中原忽略 14。逐个对照 git diff -U0 的删除函数和所属模块，细表含 101 个原文件 blob，old-ui-ids.json SHA256 1a938b7429deb6b25f6306c8833d4633c7a7a56c00e704a4496bfa3ea160475b。AutoUI 24894344 删除 1114，9d2c6e9e 删除 17，f1df03b0 删除 2。未以删除数量充当通过数，保留旧清单和 3117 原始门槛，待核定退役与替代。
+- 501 T3 旧动态启动测试随 1316 删除。恢复真实 ACE 入口，用 1324 的 v12-settings-source/auto-os/apps/auto-os-config 与 v12 原工具，实窗由侧栏 SelectOverview 及 Tick 激活概览。os501-02 真实 daemon、DLL 桥、主机名非空且相符、9 模块逐项相等、ai-daemon 的 PUT 和磁盘/GET 一致、停服回收均过，1/1 13.31s。原记录的本地无材料条件保留，四仓须显式供料并绑定真实输入。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
