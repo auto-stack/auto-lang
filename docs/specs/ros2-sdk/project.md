@@ -1,6 +1,6 @@
 # ros2-sdk — Auto ROS 2 SDK 平台、输入与 Provider 契约
 
-> 现状卡（`(plan-1007)` 交付合入 `cbdd0622fc`）：定义 Auto ROS 2 SDK 的目标平台矩阵、Linux ACE 外部事件/只读视图/`dlopen` 接缝、数据路径低复制预算与官方示例有限输入；SDK 产品仓（`D:/autostack/auto-ros2`）尚未建仓，当前根与 ACE 工作区 `Cargo.toml` 保持零 ROS 2 依赖。
+> 现状卡（`(plan-1007)` 交付合入 `cbdd0622fc`）：定义 Auto ROS 2 SDK 的目标平台矩阵、Linux ACE 外部事件/只读视图/`dlopen` 接缝、数据路径低复制预算与官方示例有限输入；SDK 产品仓（`D:/autostack/auto-ros2`）已由 1008 建仓，当前根与 ACE 工作区 `Cargo.toml` 保持零 ROS 2 依赖。
 
 ## 架构关系
 
@@ -18,6 +18,7 @@ flowchart LR
 |---|---|---|
 | [platform-and-provider](platform-and-provider.md) | 平台矩阵、支持与拒绝集、公共 ABI、Aunix 定位与通用 `DP-01..08` 预算（`SD-01` + `SD-DATA`） | [platform-and-provider-contract.md](../../design/ros2/platform-and-provider-contract.md) / `(plan-1007)` |
 | [official-example-input](official-example-input.md) | 13 Humble `dpkg` 版本、13 `.idl` SHA256、`Fibonacci` 与 `std_srvs/Empty` 消歧、`OF/TS` 范围（`SD-02`） | [official-example-input.md](../../design/ros2/official-example-input.md) / `(plan-1007)` |
+| [接口与类型支持](interfaces-and-type-support.md) | ROSIDL、Auto 记录、CDR 与原生视图 | PLAN-1008 / auto-ros2 b84c8a1 |
 
 ## 关联设计与历史计划
 

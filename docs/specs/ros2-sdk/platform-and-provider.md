@@ -1,6 +1,6 @@
 # Auto ROS 2 SDK 平台、Provider 合同与数据路径预算（SD-01 + SD-DATA）
 
-> 归属模块：`ros2-sdk` ｜ 落地来源：`(plan-1007)`（`cbdd0622fc`）｜ 目标产品仓：`D:/autostack/auto-ros2`（未建仓）
+> 归属模块：`ros2-sdk` ｜ 落地来源：`(plan-1007)`（`cbdd0622fc`）｜ 目标产品仓：`D:/autostack/auto-ros2`（1008 已建仓）
 
 ## 1. 目标平台与硬件两级矩阵
 

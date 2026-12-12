@@ -1,8 +1,8 @@
 # Auto ROS2 SDK：v0.6 分阶段交付路线
 
-> 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。ROS2只消费所需接口，核心SDK不等待AGE，1007-A原生研究与后续正式ACE接缝分开。
+> 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
-2026-11-13 · r5 · 1007-A已授权实施，其余仍规划。目标/required矩阵与架构权威为[Design57](../57-auto-ros2-sdk.md)。当前仅PLAN-1007 r5的A批可在独立worktree进行原生ROS/provider/ROSIDL与部署研究；不修改ACE核心、不绕M1-TAG、不合并。1007-B、1008–1012及1018/1019仍未授权实施，正式SDK/设备部署与发布未启动。用户要求的“实际工作SDK”替代旧bridge首版上限，历史[ROS2战略](ros2-ecosystem-strategy.md)不再决定本路线排序。
+2026-12-12 · PLAN-1007 r24 于12月9日归档 **24/24**，实现 `cbdd0622fc`、规范 `98235ae3d2` 已在 `master`。A批原生研究、C批ACE能力及Humble provider、B批双端验证与官方输入均已正式交接。现行输入见[平台与provider规范](../../specs/ros2-sdk/platform-and-provider.md)和[官方示例输入规范](../../specs/ros2-sdk/official-example-input.md)，R06-01..12与架构见[Design57](../57-auto-ros2-sdk.md)。1008 已交付，1009–1012、1018/1019 见下表。
 
 ## 1. 版本定位
 
@@ -14,18 +14,16 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 
 | 阶段 / Plan | 独立结果 | 实际进入条件 | 出口 / 下游 | 状态 |
 |---|---|---|---|---|
-| R0 [1007 环境/provider合同](../../plans/1007-ros2-sdk-platform-and-provider-contract.md) | A原生验证/类型与部署研究，B正式ACE接缝和最终业务平台合同；原required保留 | A已授权且不依赖M1 tag；B等新授权/M1正式tag及所需正式接口，不改ACE核心 | A保留独立分支不合并，不作为下游已交依赖；官方示例可消费B05/06/07有限正式来源，完整R0仍保留 | executing r5，2/17；进度见Plan |
-| R1 [1008 接口生成](../../plans/1008-ros2-sdk-interface-generation.md) | 生成小消息Auto原生 `type`、大载荷类型化视图和ROS type support绑定；R06-02 | 1007官方示例输入正式切片；960/962/963相关能力切片 | 公共类型、布局描述与原生双向值/字节对照；供1009/1010 | drafting r4，0/6 |
-| R2 [1009 运行时语义](../../plans/1009-ros2-sdk-runtime-and-task-semantics.md) | Node/Topic/Service/Action/参数/时间；帧借用、owner跨挂起、复制回退和发布转移；R06-03..07 | 1007官方示例输入正式切片；967/968/969及库的所需切片；类型合同可与1008并行，最终联调等其正式来源 | 跨挂起重借、一次物化回退、有界队列、取消/close/重启及资源终态；供1010 | drafting r4，0/6 |
-| R3 [1010 双端与工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008/1009正式来源，967 A2R/978装配及Linux目标接口 | 干净Linux工程同源双端实跑、借用/回退与收发复制计量、原生工具对照；供1018/1019及1011/1012 | drafting r4，0/6 |
+| R0 [1007 环境/provider合同](../../plans/archive/1007-ros2-sdk-platform-and-provider-contract.md) | 原生样本、Linux glibc provider、ACE外部事件与视图、Humble双端实跑、平台和官方示例输入 | 已完成A→C→B、独立复审和同源落主 | 实现和规范正式交下游，公开SDK及支持矩阵分阶段验收 | archived r24，24/24 |
+| R1 [1008 接口生成](../../plans/archive/1008-ros2-sdk-interface-generation.md) | 生成小消息Auto原生 `type`、大载荷类型化视图和ROS type support绑定；R06-02 | 消费1007已落主schema/IDL清单与只读视图接缝，核960/962/963适用接口 | 同版生成物、类型身份、布局和双向原生值/字节对照；供1009/1010 | archived r5，6/6 |
+| R2 [1009 运行时语义](../../plans/1009-ros2-sdk-runtime-and-task-semantics.md) | 公共Node/Topic/Service/Action/参数/时间、帧所有权和发布；R06-03..07 | 复用1007事件、线程、队列、view与Humble样板，先和1008对齐类型合同，最终联调消费其正式产物 | 跨挂起重借、一次物化回退、取消/close/重启和资源终态；供1010 | drafting r5，0/6 |
+| R3 [1010 双端与工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008与1009正式来源，复用1007的Linux ABI与双端基线、978的SDK接缝 | 干净Linux工程同源实跑、借用/回退计量、原生工具对照；供1018/1019及1011/1012 | drafting r5，0/6 |
 | E1 [1018 官方基础示例](../../plans/1018-ros2-sdk-official-examples-conformance.md) | OF-01..05：公开Auto SDK对接官方双向Topic/Service/Action、参数与干净工程，两端教程 | 1010正式来源；间接核1007有限输入/1008类型/1009运行时，不等真实设备或AGE | 原版独立节点与普通Auto源码双端互验；供1019 | drafting r1，0/9 |
 | E2 [1019 turtlesim综合教程](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | TS-01..05：运动/Pose、服务、RotateAbsolute/取消、实例与恢复、AV/A2R教程 | 1018已交；官方Qt/显示环境实际准入，普通CLI不等AutoUI/AGE | 数据/错误/必要画面分别验；供1011，不代传感器生产 | drafting r1，0/8 |
-| R4 [1011 工作流与控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 一个真实工作任务＋AutoUI、项目所需tf2等；R06-10 | 1010/1019正式来源、980/auto-ui的所需Linux UI/事件切片、1007冻结业务/设备 | 真实对端任务/反馈/取消/失败恢复/回放；供1012 | drafting r3，0/6 |
-| R5 [1012 Autonix与终验](../../plans/1012-ros2-sdk-autonix-release-and-certification.md) | 本地profile安装运行/更新恢复、长稳/性能、全矩阵独立验收；R06-11/12 | 1007–1011及1018/1019交付；发行owner候选与ACE M2最终SDK/无legacy来源 | R06全齐、候选身份/安装产物/文档一致，专项签章 | drafting r3，0/6 |
+| R4 [1011 工作流与控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 一个真实工作任务＋AutoUI、项目所需tf2等；R06-10 | 1010/1019正式来源、980/auto-ui所需Linux UI/事件切片、1007通用传感器基线 | 真实对端任务/反馈/取消/失败恢复/回放；供1012 | drafting r3，0/6 |
+| R5 [1012 Aunix与终验](../../plans/1012-ros2-sdk-autonix-release-and-certification.md) | Aunix安装Humble并实跑、ARM64实板验证、更新恢复、长稳/性能和联合验收；R06-11/12 | 1007–1011及1018/1019交付，发行owner候选与ACE M2最终SDK/无legacy来源 | R06全齐、候选身份/安装产物/文档一致，专项签章 | drafting r3，0/6 |
 
-1007 r5为A八项＋B七项（含有限输入work/review/未来merge）＋原T-05/06，共17项；1008–1012各6项，1018九项、1019八项，八包共64项，目前仅1007的A01/A04两项完成。1007实际进度见唯一Plan，A部分通过不构成R0已交；计划勾数不替验收。
-
-R0的A批有界原生验证现已授权，B的ACE接缝仍未启动。R1/R2可在R0的B05/06/07官方示例输入切片已审已落主后并行，不能用A分支或B05候选代替；联调必须消费正式依赖。正式消费者按R3→E1官方基础→E2 turtlesim→R4传感器工作流→R5发行终验串接；传感器类型/业务调查可在1007内并行，不等官方教程。Autonix profile原生/容器可行性须在R0完整合同解决，不能到R5才发现安装路线不存在；它与设备/生产预算不反向卡官方示例有限输入。每包仍遵守上游Plan内部进入门，不替945–948放宽M1-TAG。
+1007的正式来源门已满足。R1与R2可并行开展T-01，R2最终联调取R1已审已落主的同版产物，R3接收两者。暂不接物理传感器，以常见官方对端和通用传感器载荷起步。Aunix完整部署和ARM64板卡实测归1012。
 
 ## 3. 与三条主线的交接
 
@@ -34,29 +32,29 @@ R0的A批有界原生验证现已授权，B的ACE接缝仍未启动。R1/R2可�
 | ACE M2-A | 967 FFI/资源/callback、968任务调度、969宿主、972/973库、978构建；1008另需模块/组合/泛型相关能力 | 类型/异步/生命周期与真实ROS场景反例；通用缺陷回原owner | 不把ROS新义务偷塞冻结分母；依赖接口分窗，最终1012绑定完整M2候选 |
 | ACE M2-B | 实际SDK/产品安装发行、旧执行链退出 | 同源AV/A2R SDK消费者和安装结果 | SDK不使用旧VM临时兜底；ROS失败保持本专项pending，不伪造ACE原门通过/失败 |
 | AGE M2 | 可选空间可视化所需Node/图形/session能力 | 机器人姿态/轨迹/传感器领域消费者 | 默认不在核心SDK关键路径；若追加为首业务必需须明确修约，AGE完整门仍独立 |
-| Linux / Autonix | NixOS＋COSMIC候选、安装/profile/网络/设备/回退合同 | 固定版本机器人开发/运行profile和原生ROS工具互通证据 | 不用Ubuntu单机结果代Autonix，不用VM/NAT替真实机器人网络；不自行把发行M1–M4重排 |
+| Linux / Aunix（原Autonix） | glibc provider装载已实测，后续消费安装/profile/网络/设备/回退接口 | 固定版本机器人开发/运行profile和原生ROS工具互通证据 | Aunix VM已验无ROS依赖的 `.so`。Humble安装、实际网络与目标设备由发行验收核对 |
 
 AutoUI控制台依赖UI而非AGE增强。若使用系统级能力代理，另加AutoOS通信adapter及授权映射；普通SDK节点不受此全局前置约束。
 
-## 4. R0 必须冻结的决定
+## 4. R0 已冻结的基线与接续顺序
 
-| 决定 | 当前候选 / 未知 | owner与关闭条件 |
+| 项目 | 1007已交基线 | 下游责任 |
 |---|---|---|
-| 首业务 | 已选传感器采集与处理，设备未定先通用路径 | 1007/T-A02与B03冻结真实任务/设备/预算；官方例子输入由B05/06/07独立交接，turtlesim不替生产 |
-| ROS与RMW | Ubuntu24.04/Jazzy/x86_64优先候选；可能随设备选Lyrical/其他 | 1007/T-A02/B03核供应商SDK/驱动、接口包和依赖版本，锁一个主要组合；未测试组合列not-tested |
-| ARM64 | 是否首设备必需未知 | 1007/T-A02/B03，必需则加入全部相关实现与发行行，不自动后移 |
-| provider/API | rclrs首选，稳定性和Linux/Action/tf2能力待验证 | 1007/T-A03与B01/02/03给一个正式选择、受检ABI、公共接口、关闭/错误/线程规则；无可行选择不得放行R2 |
-| Autonix部署 | 整体ROS node/host容器化优先评估，原生Nix封装作比较 | 1007/T-A05与B03/04核本地运行/设备/发现/GUI/可恢复更新；冻结workstation/device角色和边界；Ubuntu库不能直接混链接 |
-| 资源/性能 | 无已批准数字 | 1007/T-A02/B03在实现结果前冻结消息/频率/并发/长稳时长/延迟/内存等预算、测量与oracle；各包沿用 |
-| SDK仓/runner | 独立auto-ros2逻辑owner，物理承载未定 | 1007/T-B05先定示例切片的仓/路径/当地Plan/测试命令，B03核完整业务合同与同组布局，才允许跨仓写代码；语言Plan作协调合同 |
+| 首阶段场景 | 常见官方示例与通用 `Image`/`PointCloud2` 载荷，暂不接具体物理传感器 | 1011接通真实ROS对端、工作流与AutoUI，后续设备按目标配置验收 |
+| ROS与RMW | Ubuntu 22.04 x86-64／Humble／`rmw_fastrtps_cpp`／`rclrs 0.8.0`，已有WSL双端实跑收据 | 后续正式Linux验证依专用环境规则，按冻结版本和IDL身份重核 |
+| ARM64 | RK3588、RDK S100P，`aarch64-unknown-linux-gnu`，`NOT_RUN` | 1012验交叉构建、实板安装与运行 |
+| provider/API | Linux glibc装载、`Completion::Event/EventUnit/EventView`、`AceEventHostCtx`、`ForeignView`/`ByteView` 与Humble参考provider | 1008生成类型和布局，1009交通用公开ROS API，1010交面向用户的工程/SDK入口 |
+| Aunix部署 | VM已实测无ROS依赖provider `.so` 2/2 | 1012补Humble依赖闭包，验证本地示例、升级、回退与目标拓扑 |
+| 资源/性能 | 默认传感器队列2–4，常驻视图64 MiB/256。64 KiB及1 MiB Image有双端计量证据 | 4 MiB与点云待扩双端覆盖。1009/1010核所有权与低复制，外部C/RMW计量保留 `unknown` |
+| SDK仓/runner | 独立兄弟仓 `D:/autostack/auto-ros2` 1008 已建仓并交付接口生成。1007已有ACE回归入口 | 1008 已交 python3 -m auto_ros2.schema，1009/1010沿同一仓与约定。ROS依赖留在SDK仓 |
 
-这些是实施进入条件，不阻本次设计草拟。所有未知保留具名owner与关闭条件，不用无数据的“性能良好”验收。
+已交验证仅覆盖收据列出的目标与样本。公开SDK的新命令由各包在实施时登记并实跑。
 
 ### 首组计划的可消费顺序
 
-1. 1007-A03/A07：原生官方对端/接口库存，补客户端方向，仍不证明Auto支持；当前不新增GUI或运行授权。
-2. 1007-B05/06/07：未来B进入后先交示例所需SDK/API/平台的正式输入，完整设备/Autonix合同留原任务；当前不授权B/merge。
-3. 1008/1009/1010：交共用类型、运行时和同源AV/A2R/包入口，明确承担示例需要的浮点/Action类型事实，不靠特判。
+1. **1007已交。** 消费平台/provider规范和13份官方IDL输入，使用归档的Humble双端证据作回归基线。
+2. **1008先交生成产物，1009并行准备。** 获实施授权后核SDK仓与生成器入口。两包T-01可并行，1009 T-02/03沿冻结的类型与owner合同开发。1009 T-04使用1008正式生成物完成真实ROS联调。
+3. **1010汇合。** 1008/1009正式交接后，接通干净工程、colcon/ament与部署入口，核同源AV/A2R功能、所有权与复制计量。
 4. 1018→1019：分别交官方基础套件与turtlesim完整普通Auto CLI教程，独立复审后按未来授权落主，成为1011消费者输入。
 5. 1011→1012：真实传感器工作流、AutoUI、负载/长稳与Autonix终验；保留原R06-10..12。
 
@@ -76,15 +74,15 @@ v0.6必做以Design57 R06-01..12为准：标准/自定义类型、Topic/Service/
 2. **1009 → 1010。** 1009交借用作用域、跨 `await` 持有owner并重借、收发和释放合同。原生buffer不能保活时，由允许复制的策略物化一次，其他队列或FFI边界复用这份载荷。仅借用的请求在无法保留时具名拒绝。
 3. **1010 → 1011/1012。** 用同一普通Auto源码在Linux真实运行AV和新A2R，双向对照独立原生ROS节点。分别核字段/字节、过期访问、取消/关闭和资源终态，并记录实际载荷复制、分配、编码和批量调用。借用/保留案核零额外载荷复制，强制回退案核一次，正常typed路径核SDK额外重编码为零。1011用真实传感器工作负载测量，1012汇总发行与独立反例证据。
 
-RMW loan/shared-memory按Image/PointCloud2的实际profile验证，SDK收到原生载荷后的本地视图另行计量。小消息、原生探针和官方OF/TS结果只覆盖各自已验证范围。1007-B仍需正式Linux ACE接口和现有授权，任何缺口回上游owner。当前仅更新合同。
+本机Humble/Fast DDS的RMW loan按1007收据标为不支持。SDK收到原生载荷后的视图另行计量，外部C/RMW记 `unknown`。普通热路径沿用零额外深复制，允许复制的回退走显式一次物化。通用布局、发布缓冲和全量验收由下游继续，ACE通用缺口回对应owner。
 
 ## 6. 验收和执行纪律
 
-各Plan §6/7以真实对端、类型oracle、状态/资源反例与固定职责组验证；历史r1只做文档检查；当前1007-A按r5保留原已授范围，本轮新增官方任务只规划；后续可依原授权在统一材料scope运行独立原生ROS/Rust探针，禁止从语言根运行Cargo/ACE/AG门或生成正式Auto接口代码；GUI/设备/ISO仍未启动。没有review/merge/正式来源的候选不能被下游登记已交。
+各Plan §6/7以真实对端、类型oracle、状态/资源反例与固定职责组验证。1007的WSL收据作为既有证据，后续Linux验证按仓规在专用Linux环境执行。下游候选经过独立复审与同源落主后供后续计划消费，turtlesim GUI沿1019的显示环境与授权门执行。
 
 实施时一Plan一worktree：`D:/autostack/.wt/lang-<NNN>/auto-lang`，分支`plan-<NNN>-dev`；SDK/UI/发行仓使用同组、当地规则与所属owner计划。材料仅`D:/autostack/plan-artifacts/plan-<NNN>/`，merge折叠摘要到Plan后按现行保留政策核路径清理；不建junction/symlink。
 
-最终专项收据包含R06逐行结果、源/接口/工具链/镜像hash、实际平台设备与not-tested组合、用例数与排除、性能/长稳数据、真实安装更新恢复、review结论。缺一required行不得报告“实际工作SDK完成”。当前无实施/运行/签章证据。
+最终专项收据包含R06逐行结果、源/接口/工具链/镜像hash、实际平台设备与未测组合、用例数与排除、性能/长稳数据、真实安装更新恢复、复审结论。1007的底座证据已入库，公开SDK的对应验收待执行。
 
 r1历史文档检查：8份新增设计/路线/Plan的本地引用、6个唯一计划号与依赖DAG、36项任务/36项AC、12行required矩阵、9个引用固定组名称均核对通过；相关已跟踪文档diff whitespace检查通过。该记录仅为文档一致性核验，不是SDK测试或独立功能复审。共享检出的他方WIP及后续分配计划号未改写、未纳入本专项提交；本轮未提交。
 
