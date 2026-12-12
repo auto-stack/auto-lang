@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1340
-status: reviewed
+status: archived
 feature_name: ROS2 类型化 Topic 与字符串双向传递
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md, 
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1339]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1339]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1339，交付给 PLAN-1341。本计划负责生成的发布、订阅和字符串取值。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已归档，6/6。前置 PLAN-1339，交付给 PLAN-1341。本计划负责生成的发布、订阅和字符串取值。
 
 ## 1. 目标
 
@@ -37,7 +37,7 @@ Ubuntu 22.04 x86_64 glibc、Humble、rmw_fastrtps_cpp、ros-env 0.3.0、rclrs 0.
 
 ## 4. 需求分析与背景调查
 
-依据[总览](../specs/overview.md)、[已交 SDK](../specs/ros2-sdk/project.md)、[Design 57](../design/57-auto-ros2-sdk.md)及[端点设计](../design/ros2/typed-endpoint-bindings.md) §2–§5，对应[专项路线 §2](../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B2。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
+依据[总览](../../specs/overview.md)、[已交 SDK](../../specs/ros2-sdk/project.md)、[Design 57](../../design/57-auto-ros2-sdk.md)及[端点设计](../../design/ros2/typed-endpoint-bindings.md) §2–§5，对应[专项路线 §2](../../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B2。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
 
 核查 `auto-ros2@742ac11`。`provider/runtime.rs` 的 `ros_publisher/ros_subscribe` 按整数选 Image、PointCloud2 或 Sample。`src/session.rs` 有 `publisher<T>/subscribe<T>`。`tests/interop.py` 的显式适配不能证明生成 String 操作可用。
 
@@ -64,7 +64,7 @@ PLAN-1339 已审交付归档。执行前核其独立复审、落主提交、SDK 
 
 ## 6. 测试设计
 
-以下均未执行。T-01 在 SDK 新增 `tools/check-typed-topics`，提供 `python3 tools/check-typed-topics --case V-01` 至 `V-04` 与无筛选全组。T-02 至 T-04 各补对应案例。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
+以下为原定检查，实跑见 §9。T-01 在 SDK 新增 `tools/check-typed-topics`，提供 `python3 tools/check-typed-topics --case V-01` 至 `V-04` 与无筛选全组。T-02 至 T-04 各补对应案例。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
 
 | 用例 | 输入和对照 | 必须观察到的结果 |
 |---|---|---|
@@ -95,11 +95,13 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-03（work，依赖 T-02）接通 `Session::subscribe` 与等待、取值、清理，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）在 `provider/runtime.rs` 与拟新增 `tests/typed_topics.py` 检查关闭、迟到和资源回收，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
-- [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
+- [x] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
 
-2026-12-13 · stage: review · review_scope: final · r1 · outcome: pass。独立 reviewer review1340 核 1339、2a6016177e 设计、语言 b449b70067 与 SDK 84ca3fb，AC-01..05、SD-01 通过，重放 4/4，3.988s。[正式复审](../reviews/plan-1340.md)。下一步合入及清理。
+2026-12-13 · stage: merge · landed，T-06 [✅ 已完成]。SDK 84ca3fb、语言 6767f70a26 ff-only。语言相对终审仅承接同期文档，range-diff 与 patch-id 相等，运行与工程规范 blob db823c35、3ac8302c，与受审文件无差。复用冻结组和独立重放。1340 触发同批窗口，3f9a9926f3 后与 1010 等到期交付合并至 1336 T-04，Windows cargo t all 待执行，未推进覆盖点。[报告](../../reports/plan-1340.md)。
+
+2026-12-13 · stage: review · review_scope: final · r1 · outcome: pass。独立 reviewer review1340 核 1339、2a6016177e 设计、语言 b449b70067 与 SDK 84ca3fb，AC-01..05、SD-01 通过，重放 4/4，3.988s。[正式复审](../../reviews/plan-1340.md)。下一步合入及清理。
 
 2026-12-13 · stage: work · outcome: pass · r1 T-04/AC-04，待独立终审。语言 7530eb19735ee0b86f222df84d2aa7a1fb08d5e3 → b449b70067358cfbd1220b72aaa1adaff589a634（仅规范），SDK e864f56743c4fc6ad8bf0e82ca9724d2bcb36d34 → 84ca3fbf1bcfd8a916a85e78ae3adc894e4bd9d2。冻结宿主 SHA256 696ec903e1733656f073ad58480900ad8d38e137d86b366a521be6fa342c54ae，String 工程 88ce032f03f317e79095aac9004d8dae39c855b7f15d074a5c47dd0e39c366a6。SDK README 命令和 §6 同源。以逐文件核 SHA 的 $A/check 为预制检查包，$A=/home/visus/.cache/auto-ros2-1340。测试输入未变，Linux dev 2 线程，回环 89/90，无 Windows 用例混计。
 
@@ -129,5 +131,7 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 2026-12-13 · stage: new · PLAN-1340 · revision: 1 · outcome: pass（建档）· next: work（待 PLAN-1339 正式交付及实施指令）。尚无实现、运行或独立复审结果。
 
 ## 10. 待澄清事项
+
+已按 §9 实证关闭。建档时约定如下。
 
 ACE owner 用 T-01 区分导入器描述与 Linux 调度器实际支持。若借用文本、拥有的 Str、全宽标量或清理路径缺失，先交可独立复现的通用修复并在原例重放，未闭合不得发布该形态。
