@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 1
+current_step: 2
 total_steps: 10
 ---
 
@@ -106,7 +106,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 
 - [✅] T-01（work）核[盘点](../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
 - [ ] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
-- [ ] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
+- [✅] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
 - [ ] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
 - [ ] T-05（work，依赖 T-01）核 `crates/auto-test-cases/src/aac_baseline.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`、异步与预处理反例，执行 V-05/06，验 AC-03。
 - [ ] T-06（work，依赖 T-01）对账 `language/{18_metadata,19_ffi,23_stdlib}/legacy-*.case.ad` 与现役替代入口，执行 V-08，验 AC-05。
@@ -132,6 +132,17 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 五个工作树均为所列提交、启动前 Git 差异为空。Windows 11、Cargo 1.98.0，plan-1337/inventory.json（SHA256 f125c7ec5c83e329444d016bd61f18c125ffe1c10814a918e35644e162c1d291）逐文件冻结 suite、用例、探针、工具链、固定组、runner 和 V-01～06 目标源码及锁。inventory.py 退出 0。与 d2e7d5d66c 比较 44 个作者文件和 suite 无文件差异，无改名或适用范围变化。716 个唯一 ID，4/3/2/1/0 路启用分别 504/43/79/20/70。1336 的 t03-07/0、05/1、04/2 逐格按 ID、检查 ID、作者文件哈希比对，626/528/545 无缺项。仅对账，未冒充新候选实跑。
 
 AC-direct 643 条含 Python 67 和 D-1144-01/C1/C4 各 35/12/1 跳过，ac-native 另有 C1 两条，Gen1 28 条，A2PY 626 含两条跳过。诊断 stage/code 差异 27，混合 run 错误与标准输出陷阱另比对，非 run 阶段接受与拒绝冲突为 move-transfer-value、repeat-move-keeps-source-live。按 §6 逐项留首败与修复归属。T-02 确认 Cargo 禁用自动发现且 conformance 未挂 ct_lane_936；T-03～05 依次核对 Vue、桥接/视频和普通语言固定组及预处理，T-06～08 依上述清单复核 70、48、27 与两项冲突。
+
+### 2026-12-13 · T-03 / V-02，UI 339d3eff
+
+- Vue 的 test_pattern_to_handler_name 和 test_actions_menubar_synthesis 原来有函数体但没有 #[test]。补注册，在 UI 工作树按 V-02 以单测试线程实跑。库目标发现 1212，原忽略 2，执行 1210 全过，退出 0。编译 20m31s，测试 49.33s，整命令 1281.681s。两项均有逐项 PASS，核 Msg::Inc、.Inc、.openSidebar 和 Dec 的处理器名，以及菜单标题、ActNew 分派、可用性和图标条件。vue-lib1.log SHA256 a03e75834b949258733c0b5d62788a57da9a7608213774eed174701bb2c5a6cd。
+- 主题集成首轮 4/5，退出 101。theme_widget_projects_vars_to_container_root 把有字段时的模式来源误写成 DOM。核对 67565ff3（PLAN-033 同一轮切换）和脚本生成器，显式模式须直接读取 dark_mode.value，DOM 类此刻可能仍是旧值。将原容器读取断言移至无字段用例，核自身容器优先和 document 缺省，显式字段用例另拒读 DOM。保留 root、accent、模式翻转、嵌套隔离、无 div、无主题和 store 分界。原生产路径未改。V-02 主题命令复验 6/6，退出 0。编译 5.56s，执行 0.49s，整命令 6.372s。vue-theme2.log SHA256 ec561b8ff458d5be67044578b5c68d9cf6eabc0cf8fa91c154457a1678487164。原库 47 条编译警告含 key_of 与 OutletRoute::Reject，测试改动未引入新生产声明。
+
+### 2026-12-13 · T-02、T-07、T-08 中间核查
+
+语言 24e20c3641 注册 CT 三例，按生成入口赋值、返回值核 42→43，含负控，定向 3/3。67570b0d1e 在 A2R / Python 共同读取的语言视图核查可复制记录的显式转移，按 PLAN-1035 资源叶区分闭包字段。非资源记录首次转移本身即无效，重复转移也不得靠复制源变量返回 14。保留原 620、630 程序和 AV、AC 的 mir.ownership-required，A2X 两路独立要求 backend/a2x.ownership-required。定向拒绝纯值记录、允许拥有 Str 的记录 2/2。待正式固定组。
+
+V-09 在专树将 48 个具名隔离项按原 Case 分块，仅去该探针的忽略元数据。auto-case inventory 核 48/48 ID 和 RUN，run --target ac 复用 1336 t03-prep03 已验工具（mn-worker 4a62afd3…）。首次输出目录与输入重叠遭拒，分离后原 scalar 配方 48 FAIL，8.459s，退出 1，报告 1f819e47e8019c505aa9f0abc23ec983335dc8d71e5df6c26a1596f7ef642bc9。仅把这 48 项切至 language 配方、不动期望，1 PASS、40 FAIL、7 ERROR，14.000s，退出 2，报告 7dab1472be4450e67b197f5fc90c570d6e352005ef9e230f2cfc3be86cbb9cc6。csv-rfc4180 真产物返回 42，待恢复和正式验证。其余逐项保留，未认作通过。
 
 ## 10. 待澄清事项
 
