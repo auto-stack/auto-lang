@@ -391,6 +391,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - [OS-062 r3](../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 028331a 已完成 Windows 范围并清理。AutoMan 4618785 补充 UI 声明根，Notes 70cc028 接收 AutoOS 已采用的 78d2b4a。独立验收机经 VMware Tools 正常软关机，未删除磁盘。发行仓 001 r3 878ad51 归档预览交接，未签发发行版里程碑。M3 按实际候选另立计划。保留备份 refs/backup/m3/os-062-<仓名>-20261213，不从实验分支替换 Windows 源。
 - V-03 适用性预核发现 [MIR 所有权合同](../specs/auto-mir/owned-access-profile.md) 的 1035 增量规定纯标量 record 为 Copy，MIR MOVE 要求 mir.ownership-required。[AC 源合同](../specs/auto-ac/source-text-record.md) 也限制 move 形参。两例 Boxed 仅含 int，应由 1337 核查表层语义和共享拒绝路径，不能凭一次返回值成功判定为可移动资源。
 
+### 2026-12-13 · T-01 四仓原始实跑与 Windows 输入核对
+
+- 同组 AutoLang 68a7559928、AutoUI 261c92a8、AutoWeb cbef764、AutoMan 95cfa2d、Down 6cdc263。四仓入口 four05 在媒体通道饱和用例超时，原二进制单跑 33.74s 通过。four06 双线程 1352.996s 退出 1，lang-web-e2e 110/111，慢下载下的 health 请求 766.967ms 超出 500ms。保留原上限。
+- `NEXTEST_TEST_THREADS=1 python -B scripts/web-four-repository.py --out <scope>/four07` 用时 2061.377s 退出 1，原收据 SHA256 83c00694adedb2b05198dd9c2d238ab046715d784b952a3eb3bdba17f34d37f6。6 组 488 项全部通过（78、58、5、62、116、169），162.468s。lang-web-e2e 111/111，181.205s，AutoWeb 192/192，原忽略 2。AutoUI 列 2378，实跑 2373，通过 2372，原忽略 5，463.318s，唯一失败 drag_sim_captions_drags_scratch_window。未到达后续 owner 和总校验。
+- 3840×2560、DPI 216，Win32 默认窗过程在标题栏 y+16 命中 HTCAPTION。SendInput 报成功，目标 (1060,96)，实读 (1329,1637)，静置独立探针位移 30×20 也未生效。a789f692 在两次按键前都核实光标实落点及窗口归属。独立 SC_MOVE 探针收到 WM_ENTERSIZEMOVE、WM_MOVING、WM_EXITSIZEMOVE，窗口 (80,80)→(600,428)，仅作定位，未计原手势通过。
+- 按 r4 划出 Linux 专属工作树。auto-os-distro 3297080、auto-notes 742d235 无未提交及忽略文件，无活动消费者，wt-guard 均 clean，已移除两树和临时分支。前后校验对应 refs/backup/m3/os-062-<仓名>-20261213 均包含原提交。M3 新立计划决定采用范围。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
