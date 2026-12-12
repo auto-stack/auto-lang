@@ -41,6 +41,7 @@ pub const CAP_AGE3D_MATERIALS_POSTFX: &str = "age3d.materials-postfx.v1";
 pub const CAP_AGE3D_LARGE_SCENE_PERF: &str = "age3d.large-scene-perf.v1";
 pub const CAP_AGE3D_COMPUTE_CUSTOM_WGSL: &str = "age3d.compute-custom-wgsl.v1";
 pub const CAP_AGE3D_ADVANCED_SIM_RENDER: &str = "age3d.advanced-sim-render.v1";
+pub const CAP_AGE3D_GAUSSIAN_SPLAT: &str = "age3d.gaussian-splat.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_DIR_LIGHTS: usize = 4;
 pub const MAX_POINT_LIGHTS: usize = 16;
@@ -59,6 +60,7 @@ pub const MAX_NAVMESH_GRID_CELLS: usize = 16_384;
 pub const MAX_IK_JOINTS: usize = 16;
 pub const MAX_KEYFRAME_PARTS: usize = 64;
 pub const MAX_TRANSMISSION_SURFACES: usize = 32;
+pub const MAX_SPLAT_COUNT: usize = 524_288;
 pub const PROCEDURAL_PRIMITIVE_KINDS: &[&str] = &[
     "box", "sphere", "cylinder", "cone", "capsule", "plane", "torus",
 ];
@@ -541,6 +543,7 @@ pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
     "keyframeRig3d",
     "transmissionMaterial3d",
     "postfxAdvanced3d",
+    "splat3d",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -584,6 +587,7 @@ pub enum AttrValueKind {
     LargeSceneLiteral,
     ComputeShaderLiteral,
     AdvancedSimLiteral,
+    SplatLiteral,
     InteractionBool,
     InteractionTarget,
     PostFxFloat,
@@ -641,6 +645,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
     }
     if is_advanced_sim_row(element) {
         return advanced_sim_attr(element, key).then_some(AttrValueKind::AdvancedSimLiteral);
+    }
+    if is_splat_row(element) {
+        return splat_attr(element, key).then_some(AttrValueKind::SplatLiteral);
     }
     if element == "particleEmitter3d" {
         return matches!(key,
@@ -877,6 +884,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         || is_large_scene_row(element)
         || is_compute_shader_row(element)
         || is_advanced_sim_row(element)
+        || is_splat_row(element)
     {
         return scene_attr_value_kind(element, key).is_some();
     }
@@ -1085,6 +1093,29 @@ fn advanced_sim_attr(element: &str, key: &str) -> bool {
         ),
         _ => false,
     }
+}
+
+pub(crate) fn is_splat_row(element: &str) -> bool {
+    element == "splat3d"
+}
+
+fn splat_attr(element: &str, key: &str) -> bool {
+    element == "splat3d"
+        && matches!(
+            key,
+            "source"
+                | "preset"
+                | "count"
+                | "position"
+                | "rotation"
+                | "scale"
+                | "splat_scale"
+                | "opacity_scale"
+                | "sh_degree"
+                | "sort_mode"
+                | "depth_test"
+                | "seed"
+        )
 }
 
 pub(crate) fn is_physics_row(element: &str) -> bool {

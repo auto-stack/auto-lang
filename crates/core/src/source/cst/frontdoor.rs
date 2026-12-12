@@ -2684,7 +2684,8 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                             | AttrValueKind::EffectsLiteral
                             | AttrValueKind::LargeSceneLiteral
                             | AttrValueKind::ComputeShaderLiteral
-                            | AttrValueKind::AdvancedSimLiteral => {}
+                            | AttrValueKind::AdvancedSimLiteral
+                            | AttrValueKind::SplatLiteral => {}
                             AttrValueKind::PbrFloat | AttrValueKind::PbrVec3 | AttrValueKind::PbrIndex
                             | AttrValueKind::ClipText | AttrValueKind::ClipFlag
                             | AttrValueKind::ClipFloat | AttrValueKind::ClipIndex => {

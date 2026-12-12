@@ -27,7 +27,9 @@ mod interaction_events;
 mod effects3d;
 mod advanced_sim;
 mod compute_shader;
+mod gaussian_splat;
 mod large_scene;
+pub use gaussian_splat::{project_gaussian_splat, ObservedGaussianSplat, Splat3d, SplatCommand, SplatPreset, SplatSortMode};
 pub use advanced_sim::{
     project_advanced_sim, AdvancedSimCommand, AdvancedSimRow, IkChain3d, IkSolverKind,
     KeyframePreset, KeyframeRig3d, NavAgent3d, NavMesh3d, NavMeshPreset, ObservedAdvancedSim,

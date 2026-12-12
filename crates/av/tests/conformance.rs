@@ -598,6 +598,8 @@ mod plan186_large_scene;
 mod plan187_compute_shader;
 #[path = "cases/plan188_advanced_sim.rs"]
 mod plan188_advanced_sim;
+#[path = "cases/plan189_gaussian_splat.rs"]
+mod plan189_gaussian_splat;
 #[path = "cases/plan164_lighting_env.rs"]
 mod plan164_lighting_env;
 #[path = "cases/plan165_materials_postfx.rs"]

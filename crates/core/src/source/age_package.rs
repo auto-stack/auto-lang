@@ -43,6 +43,7 @@ mod lighting_env;
 pub mod effects3d;
 pub mod advanced_sim;
 pub mod compute_shader;
+pub mod gaussian_splat;
 pub mod large_scene;
 mod live_view;
 mod materials_postfx;
@@ -614,6 +615,7 @@ pub enum AgeSceneElement {
     LargeScene(Box<large_scene::LargeSceneRow>),
     ComputeShader(Box<compute_shader::ComputeShaderRow>),
     AdvancedSim(Box<advanced_sim::AdvancedSimRow>),
+    GaussianSplat(Box<gaussian_splat::Splat3d>),
     ParticleEmitter3d(Box<effects3d::ParticleEmitter>),
     DeformModel3d(Box<effects3d::DeformModel>),
     PostFx3d {
@@ -7296,6 +7298,11 @@ fn resolve_scene_elements(
                 diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                 vec![diagnostic]
             })?;
+        let mut gaussian_splats =
+            gaussian_splat::check_profile(&comp.node, capabilities).map_err(|mut diagnostic| {
+                diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                vec![diagnostic]
+            })?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for (index, row) in comp.node.view.scene_components.iter().enumerate() {
             let element = if let Some(physical) = physics.remove(&index) {
@@ -7306,6 +7313,8 @@ fn resolve_scene_elements(
                 AgeSceneElement::ComputeShader(Box::new(shader_row))
             } else if let Some(adv) = advanced_sim.remove(&index) {
                 AgeSceneElement::AdvancedSim(Box::new(adv))
+            } else if let Some(splat) = gaussian_splats.remove(&index) {
+                AgeSceneElement::GaussianSplat(Box::new(splat))
             } else if let Some(effect) = effects.remove(&index) {
                 effect
             } else if row.kind == "shape2d" {
