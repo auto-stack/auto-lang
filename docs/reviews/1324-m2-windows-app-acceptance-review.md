@@ -3,7 +3,7 @@
 - review_scope: final
 - reviewer: Codex，本会话在冻结后另行执行复审。未指派另一位终审人，复审与实施为同一会话。
 - reviewed_commit: `5777161d19110b630a3b932d06200961d9da2334`
-- 复审依据为 [PLAN-1324 r2](../plans/1324-m2-windows-app-acceptance.md) 的 §5–8，批准范围含 Todo R6、保留 v12 与端到端单独计时。复审前计划快照 `103dc0d6edaa6ab47e144d8ad22b7e53ffff4c96`，文件 SHA256 `e8e10d25aab345a7933ed8b39ce986a1a2fa502ed7968faa0d07818d1b1534b3`。
+- 复审依据为 [PLAN-1324 r2](../plans/archive/1324-m2-windows-app-acceptance.md) 的 §5–8，批准范围含 Todo R6、保留 v12 与端到端单独计时。复审前计划快照 `103dc0d6edaa6ab47e144d8ad22b7e53ffff4c96`，文件 SHA256 `e8e10d25aab345a7933ed8b39ce986a1a2fa502ed7968faa0d07818d1b1534b3`。
 - 冻结清单 SHA256 `498d1ee9063100a48408adf8309700660831163e9899489d3aae901dc8242c54`。独立核验汇总 SHA256 `26fe595eb2ca7cb6fb0fd3a6159d5bdf3077c703a948030aede62915e2046534`。
 
 ## 复审范围

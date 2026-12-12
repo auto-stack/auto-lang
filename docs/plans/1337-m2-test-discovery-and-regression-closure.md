@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-承接[跨仓盘点](../m2-cross-repo-plan-audit-2026-12-12.md)发现的验证缺口。先确认用例实际进入常规测试入口，再逐项解决失败、验证生产路径。交给 [1324](1324-m2-windows-app-acceptance.md) 和 [1336](1336-m2-retirement-tail-and-joint-acceptance.md) 可追溯到候选的结果。当前仅起草。
+承接[跨仓盘点](../m2-cross-repo-plan-audit-2026-12-12.md)发现的验证缺口。先确认用例实际进入常规测试入口，再逐项解决失败、验证生产路径。交给 [1324](archive/1324-m2-windows-app-acceptance.md) 和 [1336](1336-m2-retirement-tail-and-joint-acceptance.md) 可追溯到候选的结果。当前仅起草。
 
 ## 1. 目标
 

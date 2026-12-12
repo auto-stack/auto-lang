@@ -30,7 +30,7 @@ total_steps: 6
 
 ## 2. 架构方案
 
-复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 与 Autonix 001 分别提供桌面和发行安装收据。
+复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](archive/1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) 与 Autonix 001 分别提供桌面和发行安装收据。
 
 ## 3. 技术栈
 
@@ -124,7 +124,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 
 用户已指定本会话按依赖顺序接续两计划。1336 T-02 的 Windows 结果先交 1324 T-04，1324 归档后的 Windows 清单再交 1336 T-04。OS-062 实施树 D:/autostack/.wt/os-062/auto-os 的计划为 executing 4/13，主检出为旧草稿。Autonix 001 路线记录 5/10，未取得同版安装、启动、更新回退收据。1329、AutoUI 181–185 已见归档，未据此推断下游通过。Windows 不运行 Linux/WSL。
 
-AutoShell 58294af → **c7f164a6f6ec59b5a28b7762b30778cf528992e5**，沿用 lang-1336/auto-shell。已逐字节对照实际消费的入口、前端、测试、后端源码及清单和锁。独立外部消费根 plan-artifacts/plan-1336/candidate，target 同 scope，cargo build --offline --locked 为 dev，原始依赖构建 114s，最后增量 4.31s。Cargo.lock SHA256 ff76bcc01e4cb5bf3b875f9729cee030af8344738b7b724ce016aa5b0b8fe221，ash_server.dll f5d32341e251aae3a2b117b5fc75bbd542f859047f7f7beb2dcd667b116bed1e。正式安装身份见 [1324 v7](1324-m2-windows-app-acceptance.md#windows-shell-v7)。
+AutoShell 58294af → **c7f164a6f6ec59b5a28b7762b30778cf528992e5**，沿用 lang-1336/auto-shell。已逐字节对照实际消费的入口、前端、测试、后端源码及清单和锁。独立外部消费根 plan-artifacts/plan-1336/candidate，target 同 scope，cargo build --offline --locked 为 dev，原始依赖构建 114s，最后增量 4.31s。Cargo.lock SHA256 ff76bcc01e4cb5bf3b875f9729cee030af8344738b7b724ce016aa5b0b8fe221，ash_server.dll f5d32341e251aae3a2b117b5fc75bbd542f859047f7f7beb2dcd667b116bed1e。正式安装身份见 [1324 v7](archive/1324-m2-windows-app-acceptance.md#windows-shell-v7)。
 
 - 受检 Store 订阅同一 worker 的 command_progress，按 block_id 匹配，保留 HTTP SSE。ToolEntry 去掉真实返回缺失的 usage。初跑 POST 遇推导、Unit 和 Str 所有权错误，逐轮由 1324 修复。Windows 外部命令继承宿主输入管道时，Python 脚本首行直到关窗才执行，延长至 38s 仍失败。独立命令现使用已有 Both 通道并给 stdin 发送 EOF。管线保留原始 stdout 串接。显式 python.exe 的 PATH 查找、带空格开机脚本和参数均实测。
 - cargo test --locked --offline --no-run 3.383s，随后串行测试 2.109s，11 单测、5 HTTP 防护、7 引擎用例均通过，0 忽略。新增 progress::tests::streamed_result_replaces_chunks_and_isolated_failure_preserves_exit 随整个单测进程 <0.01s，覆盖分块、整包去重、切命令清空、失败码及取消。上游 auto-shell 首构仍有既存 warnings，未授最终健康检查。
@@ -217,7 +217,7 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 ### 2026-12-12 · 联合验收版本约束
 
-- 用户冻结 Windows v12。安装包及哈希按 [1324 记录](1324-m2-windows-app-acceptance.md) 保留，不再同步无关提交或滚动换包。修复只交具名增量并按实际影响复验，基线替换须先交用户裁决。原 29 个注册入口取得同版通过收据，含 os-config 首红后的单项复验。尚未签全部业务或删除旧选项。
+- 用户冻结 Windows v12。安装包及哈希按 [1324 记录](archive/1324-m2-windows-app-acceptance.md) 保留，不再同步无关提交或滚动换包。修复只交具名增量并按实际影响复验，基线替换须先交用户裁决。原 29 个注册入口取得同版通过收据，含 os-config 首红后的单项复验。尚未签全部业务或删除旧选项。
 
 ### 2026-12-12 · 公开宿主会话与真实 AV 控制台
 

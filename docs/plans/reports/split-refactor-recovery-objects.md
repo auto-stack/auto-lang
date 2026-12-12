@@ -27,7 +27,11 @@ M1收口（2026-11-12）：用户接受013 AddTodo移至M2并确认进入本路�
 ### RC-UI-01：UI独立交付包
 
 - owner：auto-ui tools delivery；语言供应SDK契约。1015承担当前有限补验，989历史交付不改。
-- 1015已执行适配：002/013正式源副本只作最小Rust入口/依赖定位变更，保留真实view/handler/store/API/主题；原013是内存教学后端，不以auto-todo产品SQLite替代，也不新承诺持久化。适配/Counter真实交互与013有限业务已由1015验证；AddTodo仍待生产owner修复，不能从其余业务通过推断已完成。
+- 1015已执行适配：002/013正式源副本只作最小Rust入口/依赖定位变更，保留真实view/handler/store/API/主题；原013是内存教学后端，不以auto-todo产品SQLite替代，也不新承诺持久化。适配/Counter真实交互与013有限业务已由1015验证；1015 的 AddTodo 失败保留。M2 的恢复验收使用以下独立版本。
+- [PLAN-1324 r2](../archive/1324-m2-windows-app-acceptance.md#5-详细设计) 的 SD-01 仅更新 013 M2。以正式安装的 Rust R6 A 为恢复包，候选 B 使用独立目录。下面的旧 A 定义继续用于 002 和 M1 历史。程序及清单依次按 SHA-256 校验。
+  - R6 A 使用 rs-route-installed-r6-1324，程序 124f225e4f92647cfc83cd4b5e712885e11386300e2b59e891a809e611274a8b，清单 2968c8b578614e887d9c775b91d775bc6d4344c46354e51d4127bd3381bfd97c。
+  - B 使用 current-b-exact-source-1324，程序 dfaa6d98291716a2cc2f7172827ba70983b8daaa97131a1e55ec1d9e0d1c2e21，清单 9ee010ae3f6194215168a2b7aa85c20e5c4b07507f4747a57add75e6dff6a349。
+  - A、缺资源 B 被拒后继续用 A、切换到 B、恢复 A 四次独立启动均须经实窗输入唯一标记，提交后列表恰增一条，勾选后在 Completed 读回。坏 B 返回非零且不得改变活动包或 A。恢复后逐文件核对 A。
 - 对象：002-counter与013-todo各一对独立源交付包；旧=L-C/U-C及M-BASE正式CLI，新=N实际选中生产工具/UI/SDK。旧包在隔离scope由正式源重建，不拿P1缺件包当可用基线。
 - 入口：已存在`auto gen --delivery-root <bundle>`，项目选择及参数以Man正式help和930/1003 driver实际入口为准；`test/fixtures/modularity/generated-ui-consumer/driver.py`是现有消费探针，全部scratch/tool/producer/target须显式指定。新旧都fresh/locked/移根构建，不能手改Cargo补依赖。
 - 资源/数据：包内字体/主题/stdlib契约等只读资源按内容hash；Counter从初态增加一次应为1；Todo用隔离合成任务。未证明该形态有持久化时，Todo只作会话业务/资源oracle，**不冒数据库恢复**；跨进程持久化由RC-RQ-01和RC-WEB-01承担。

@@ -366,7 +366,12 @@ PLAN-1051 的 `a2849cf3d6` 为 `ace-aac-bridge` 设置 `all = true`。在主检�
 - A2PY 按实际端口表核对并保留八个外部视图拒绝。Web 守卫区分发射文本和编译器依赖。独立标量入口仅省略未被引用的受检生成视图。
 - 修复 `cf00499c3390b7d08878d3170f5c685e01f14cb5` 已合入。重现条件与结果见 [PLAN-1322](archive/1322-a2r-dynamic-list-recovery.md#9-复审记录) 和 [最终复审](../reviews/1322-a2r-dynamic-list-recovery-review.md#最终复审--2026-12-10)。
 
-### D-1015-UI-ADD — 013静态生成AddTodo输入未同步（2026-11-12，M2 AutoUI修复项，开放）
+<a id="d-1015-ui-add--013静态生成addtodo输入未同步2026-11-12m2-autoui修复项开放"></a>
+
+### D-1015-UI-ADD — 013 静态生成 AddTodo 输入未同步（2026-12-12，M2 已关闭）
+
+- [PLAN-1324 r2](archive/1324-m2-windows-app-acceptance.md) 按 [RC-UI-01](reports/split-refactor-recovery-objects.md#rc-ui-01ui独立交付包) 复验。使用正式 Rust 生成及类型化后端。R6 A、缺资源 B 拒绝后的 A、B、恢复 A 四次独立实窗均由 4 增至 5，勾选后读回各自标记。坏包退出 1，活动版本和 A 内容保持，A/B 各核 3150 个文件。保留 1015 旧包失败、M1 边界与 Vue 未验证说明。
+- 以下为原排期和历史判据，状态以本次关闭记录为准。
 
 - owner：auto-ui源/生成器域；依据[1015归档§10.5](archive/1015-split-refactor-closeout-supplement-and-contract-alignment.md#10-待澄清事项)所记用户裁定“回owner修复后消费”。1015有限完成/两债关闭不等该生产能力实现。
 - 阶段裁定（2026-11-12）：用户同意在不影响M1的前提下移至M2。按1015已接受的具名交付边界，本项**不阻拆分重构M1收口，也不单独阻联合v0.6-M1标签**；M1支持清单明确013静态生成AddTodo未交付，其他领域签章/来源门保持。

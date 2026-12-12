@@ -36,7 +36,7 @@
 
 | 仓 / 计划 | 主检出状态 | 交付边界与下一步 |
 |---|---|---|
-| [auto-lang 1324](plans/1324-m2-windows-app-acceptance.md) Windows 应用验收 | executing 3/6 | T-04 核正式安装及逐项业务，T-05 独立复审，T-06 对账落主，向 1336 交付。 |
+| [auto-lang 1324](plans/archive/1324-m2-windows-app-acceptance.md) Windows 应用验收 | executing 3/6 | T-04 核正式安装及逐项业务，T-05 独立复审，T-06 对账落主，向 1336 交付。 |
 | [auto-ui 180](../../auto-ui/docs/plans/180-av-71-gallery-and-dual-lane-reverification.md) AV 画廊与双路线复验 | drafting 0/4 | T-01～04 锁版本、71 个 AV 入口、28 App 的 A2R 对账及交接。1324 接收适用实窗，业务另验。 |
 | [auto-os 062](../../auto-os/docs/plans/062-linux-native-rqhost-admission.md) Linux 原生和 RQHost | drafting 0/13 △ | 开发树 codex/plan-062-dev executing 4/13。T-05～13 含四格、共宿主、安装、回归、复审与落主。 |
 | [auto-os-distro 001](https://github.com/auto-stack/auto-os-distro/blob/main/docs/plans/001-nixos-cosmic-iso.md) NixOS + COSMIC 安装介质 | executing 5/10 | T-06～10 接收 1336 实测差量，补失败演练、安装说明与清单，完成复审归档。 |
