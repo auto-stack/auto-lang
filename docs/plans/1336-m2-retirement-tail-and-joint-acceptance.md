@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [web-delivery-controls, generated-delivery-controls, ace-m2-build, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, auto-shell]
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -22,7 +22,7 @@ total_steps: 6
 
 2026-12-11 r2。用户指定 AutoShell GUI 一律先迁到 `auto run -r av`，并为 `-r vm` 与 `-r rust` 的删除设独立通过条件。T-02 启动实施。
 
-2026-12-12 r3。补充 [1337 r2](1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) 的交接条件。T-01/02 和平台验收照常推进，T-03 可先执行定位与基线检查。主要功能改动落主后开展 1337，接收结论后完成 T-03 最终签收和 T-04 批量回归。保留原 1068 范围、已完成的 T-02 与全部既有收据。
+2026-12-12 r3。补充 [1337 r2](archive/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) 的交接条件。T-01/02 和平台验收照常推进，T-03 可先执行定位与基线检查。主要功能改动落主后开展 1337，接收结论后完成 T-03 最终签收和 T-04 批量回归。保留原 1068 范围、已完成的 T-02 与全部既有收据。
 
 2026-12-13 r4。用户收窄本轮签收平台为 Windows。Linux 桌面、发行与安装态归 M3 新计划，现有计划不再要求这些验证。保留三后端、四仓、Windows 产品、旧选项退役和主线回归要求。
 
@@ -103,7 +103,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 
 - [✅] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
 - [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04，关闭 AC-02。
-- [ ] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
+- [✅] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
 - [ ] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
 - [ ] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
@@ -517,6 +517,12 @@ AutoMan aaf6db1 只改 cli_spec.rs（源码 603c904bcf69b712945373be61d451613b5e
 - 1337 cd9cadaf54 以同一工作树、同一批准备输入启动 par2-run。原 44 文件 716 Case 中仅 6 个 Case 有变更，原 2 个权限正文和 stdout 均保留。AV 首次 627/628，py.float-args.1129.torch-lr-computed 的准备阶段超出原墙钟预算（原诊断 av.resource.execution-wall）。以原 auto-case ad90b8194a50、av-worker 98b632a1b620、同一输入及预算，仅加 --case 过滤该项，10.530 秒 PASS，execution_key、identity、check 逐项相等，binding SHA-256 efed1bfd5946339333b8f3fa4de525359912e583a9962c5ad1163da892b50c35。原组失败保留。AC 530/530，A2R 545/545。三端 1703 个已执行检查，648 个唯一源 ID，506 个三端均启用。核所有适用行的 suite、文件 SHA、source 与执行结果。
 - 549 个多路线 ID，427 个值/输出全匹配，20 个运行陷阱匹配，102 个诊断含 82 个阶段码相同、10 个阶段不同、10 个诊断码不同。新增两个 .move 例均在首个非法转移拒绝，A2R 不再返回 7/14。three-backend-expectations.json SHA-256 f4626abf312b9abd32436b8b1e661b4a2da6fe50feaa9e4147ea925b34802c29。AC 114 个 stdout 检查逐一对照旧 PE，25 个除 PE/COFF 时间戳四字节外整件相等且原输出及退出断言相同。其余 89 个隔离执行 89/89，9.2134 秒，SHA-256 a0ba86b9d6bde81f13617ad13c074cdf92d91ae3e57c2279203312d2bf3e798d。1084 null-boxed-callee 单测另核新 PE 5eb66e405aed，退出 73，先输出 got 换行。1091 原生 stderr 保留 PLAN-1067 运行时观测行与业务 [ERROR] e，未声称原始字节相同。
 - [Windows 旧渲染参数独立复核](../reviews/1336-run-renderers.md) de7388d0ba。AutoMan bf2d976 合入 aaf6db1，caf1e82 沉淀 docs/specs/cli/windows-run-renderers.md。保留 v12，与退役增量分开记账。剩余独立组及最终主线回归另录。
+
+### 2026-12-13 · T-03 接收 1337 / AC-03
+
+接收 [1337 归档](archive/1337-m2-test-discovery-and-regression-closure.md) ae2886e28c，[独立复审](../reviews/1337-windows-test-closure.md) 61b5a9e44c。AutoLang 3dc01b425c 与 AutoUI 20ade868 实际落主并逐文件核对。直接 AC 原生 41 正例及 3 项原负控、ace-native 530、ace-a2x 680、语义 301、源码 1364、适配 129、AV 2505 个有效终态，原始超时及更正见 1337 §9。汇入三路线 1703 项、实际 PE、FFI、调度和 1324 AGE 三路线业务，支持范围内未决语义差异归零。具体入口与原判据见以上逐格记录，原条件排除维持。原候选四组 4+5750+12+32 共 5798 个文件复核完整清单及逐文件哈希，freeze-v12.json 498d1ee9063100a48408adf8309700660831163e9899489d3aae901dc8242c54。未换包。
+
+T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D 盘曾低至约 10 MB，自动审批拒绝删除 rs-daemons 缓存（blocked by policy）。只对非链接、单硬链接的本计划编译文件作可逆 NTFS 压缩，rs-daemons/target 4437628296、fixture-target 27364373845 字节逐文件对比压缩前后 SHA 相同，v12 无改动。
 
 ## 10. 待澄清事项
 
