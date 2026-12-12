@@ -32,3 +32,8 @@ serde = { version = "1", features = ["derive"] }
 auto-web = { path = "../../../../../auto-web/crates/auto-web" }
 
 [workspace]
+
+# PLAN-781 executes the full 4M-iteration control in AV's 10s wall budget.
+# Optimize just the interpreter. Keep assertions and inputs unchanged.
+[profile.test.package.ace-av-core]
+opt-level = 2

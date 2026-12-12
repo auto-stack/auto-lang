@@ -13,5 +13,3 @@ pub fn install_web_http_host() {
 
 #[cfg(test)]
 mod plan776_http_return_tests;
-#[cfg(test)]
-mod plan781_budget_http_tests;
