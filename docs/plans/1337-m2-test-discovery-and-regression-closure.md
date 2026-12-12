@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [ace-a2x, auto-test-cases, auto-tool-execution, auto-ui-compiler, auto-ui-runtime, age-ace-session, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, case-a2py-language-parity]
-current_step: 0
+current_step: 1
 total_steps: 10
 ---
 
@@ -104,7 +104,7 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 
 ## 8. 执行步骤
 
-- [ ] T-01（work）核[盘点](../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
+- [✅] T-01（work）核[盘点](../m2-cross-repo-plan-audit-2026-12-12.md)、`scripts/test-groups.toml`、UI Cargo 入口及两条开发线，冻结 V-01～06、V-08～10 清单与语料差量，按 AC-01～03、AC-05～07 记录首败和未执行项。
 - [ ] T-02（work，依赖 T-01）核 `crates/a2x-worker` 注册与常量判据，执行 V-01，验 AC-01。
 - [ ] T-03（work，依赖 T-01）核 UI 编译器 Vue 模块与 `tests/vue_theme_container.rs`，执行 V-02，验 AC-01/02。
 - [ ] T-04（work，依赖 T-01）对齐 1324 已有修复，核 UI runtime 的 `ace_back_api.rs`、`ace_source_prep.rs`、`mpv/widget.rs` 及真实调用者，执行 V-03/04，验 AC-02。
@@ -126,6 +126,12 @@ Windows 排除 Linux/WSL，不计通过。Linux 交专用环境。保留原 igno
 ### 2026-12-13 · r3 启动
 
 用户已授权在 Windows 前段稳定后按依赖实施。1324、UI-180 与 1336 前段实际提交已复查。冻结 AutoLang d89ca1ba64、AutoUI 02722d41、AutoWeb 9d26397、AutoMan 61a5239、AutoDown 84f67df，来源见[前段复审](../reviews/1336-windows-front.md)。独立工作树 C:/Users/zhaop/.codex/worktrees/lang-1337，暂存 plan-artifacts/plan-1337。此处只核 Windows 测试、语言和桥接义务，不替换产品 v12。1336 继续跟踪 AV 续验、四仓签章及公开入口。
+
+### T-01 · 2026-12-13 基线对账
+
+五个工作树均为所列提交、启动前 Git 差异为空。Windows 11、Cargo 1.98.0，plan-1337/inventory.json（SHA256 f125c7ec5c83e329444d016bd61f18c125ffe1c10814a918e35644e162c1d291）逐文件冻结 suite、用例、探针、工具链、固定组、runner 和 V-01～06 目标源码及锁。inventory.py 退出 0。与 d2e7d5d66c 比较 44 个作者文件和 suite 无文件差异，无改名或适用范围变化。716 个唯一 ID，4/3/2/1/0 路启用分别 504/43/79/20/70。1336 的 t03-07/0、05/1、04/2 逐格按 ID、检查 ID、作者文件哈希比对，626/528/545 无缺项。仅对账，未冒充新候选实跑。
+
+AC-direct 643 条含 Python 67 和 D-1144-01/C1/C4 各 35/12/1 跳过，ac-native 另有 C1 两条，Gen1 28 条，A2PY 626 含两条跳过。诊断 stage/code 差异 27，混合 run 错误与标准输出陷阱另比对，非 run 阶段接受与拒绝冲突为 move-transfer-value、repeat-move-keeps-source-live。按 §6 逐项留首败与修复归属。T-02 确认 Cargo 禁用自动发现且 conformance 未挂 ct_lane_936；T-03～05 依次核对 Vue、桥接/视频和普通语言固定组及预处理，T-06～08 依上述清单复核 70、48、27 与两项冲突。
 
 ## 10. 待澄清事项
 
