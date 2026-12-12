@@ -99,6 +99,8 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 9. 复审记录
 
+2026-12-13 · stage: merge · cleaned。归档 3343498a0e。逐项核查工作树、安装、探针、负控、日志与缓存输出，仅用登记的两个根。双仓 wt-guard clean 后移除两树和已合分支、空组。核无活动持有后移除本计划 WSL 缓存 36605 文件 8669423456 B，链接 10 个按链接本身处理。D 盘 scope 21 文件 539451643 B，guard clean 后整目录删除。无保留项。登记表已刷新。Git 移除语言树时末级空目录被占用，确认登记已解除、guard clean 且目录空，待占用释放后以非递归方式删除。窗口 3f9a9926f3 至 3343498a0e 新增归档含 1010、1260–1330 整十及 1340，Windows 批量待 1336 T-04，不推进覆盖点。
+
 2026-12-13 · stage: merge · landed，T-06 [✅ 已完成]。SDK 84ca3fb、语言 6767f70a26 ff-only。语言相对终审仅承接同期文档，range-diff 与 patch-id 相等，运行与工程规范 blob db823c35、3ac8302c，与受审文件无差。复用冻结组和独立重放。1340 触发同批窗口，3f9a9926f3 后与 1010 等到期交付合并至 1336 T-04，Windows cargo t all 待执行，未推进覆盖点。[报告](../../reports/plan-1340.md)。
 
 2026-12-13 · stage: review · review_scope: final · r1 · outcome: pass。独立 reviewer review1340 核 1339、2a6016177e 设计、语言 b449b70067 与 SDK 84ca3fb，AC-01..05、SD-01 通过，重放 4/4，3.988s。[正式复审](../../reviews/plan-1340.md)。下一步合入及清理。
