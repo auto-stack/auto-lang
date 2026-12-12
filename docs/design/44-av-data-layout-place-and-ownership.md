@@ -2,7 +2,7 @@
 status: accepted-direction
 describes: target-state
 created_at: 2026-10-20
-updated_at: 2026-10-28
+updated_at: 2026-12-13
 implemented_by_plans: []
 planned_by: [PLAN-820, PLAN-821, PLAN-822, PLAN-823, PLAN-824, PLAN-825, PLAN-826]
 ---
@@ -12,6 +12,8 @@ planned_by: [PLAN-820, PLAN-821, PLAN-822, PLAN-823, PLAN-824, PLAN-825, PLAN-82
 # Design 44：AV 数据表示、类型布局、Place 与所有权
 
 > **2026-10-28续接基线**：820–824具名typed数据/所有权/集合/闭包/Dyn合同及825/826有限执行/编码优化已有current Spec，不能把下文初稿计划修订号读成当前在途状态。864/865承担集合/闭包源码接线，864必须含List<Str>/List<拥有型type>；CTE/native扩面仍需自己的消费者证据。 统一进度快照与未完工作见[ACE续接基线](strategy/ace-implementation-handoff.md)，后续按current Spec/Plan及merge收据重核；本注不扩大原Plan验收。
+
+跨后端的内存原则和当前实现边界见 [Design 04](04-memory-ownership.md)。AV 的位置、借用、持有者及释放事件与 AC 的同源验收由[内存长期路线](strategy/auto-memory-roadmap.md)跟踪。
 
 ## 1. 决策、范围与现状
 

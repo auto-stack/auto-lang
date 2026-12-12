@@ -1,5 +1,7 @@
 # Auto 远期 TODO：滚动规划候选池
 
+**Auto 内存设计长期跟踪。** [内存路线](design/strategy/auto-memory-roadmap.md)与 [Design 04](design/04-memory-ownership.md)记录无需手写生命周期的借用推导、普通引用零 RC 和树形关系等候选。P2 尚未排期，不随现有行为验收自动启动。
+
 > 更新：2026-10-26。承接超出当前交付范围的目标，以及后续技术与产品方向；图形排期见当日补充。
 > 本文不承诺交付月份，不把全部候选自动装入 v0.7；当前版见 [v0.6 Roadmap](roadmap-v0.6.md)，节奏见[总入口](roadmap.md)。
 > 2026-10-24 补充 AutoUI 完整组件接入与默认设计体系候选；研究范围见 Design47 §16，PLAN-840 保持原范围，暂不实施。

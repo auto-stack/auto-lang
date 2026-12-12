@@ -96,7 +96,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 01 | [Architecture](01-architecture.md) | 编译器管线、核心组件、AIE 增量编译 |
 | 02 | [Type System](02-type-system.md) | 类型修饰符、推断、泛型、字符串、枚举、联合 |
 | 03 | [Error Handling](03-error-handling.md) | Option/Result/Panic、May\<T\>、后缀操作符 |
-| 04 | [Memory & Ownership](04-memory-ownership.md) | view/mut/move 三元组、hold、存储修饰符；[Storage 与内存分配资源](memory/storage-and-allocation.md)为分配专题方向，M2 再定接口 |
+| 04 | [Memory & Ownership](04-memory-ownership.md) | ACE 静态检查、确定性回收与未来语言设计。[内存长期路线](strategy/auto-memory-roadmap.md)维护验收进度，分配策略见 [Storage 专题](memory/storage-and-allocation.md) |
 | 05 | [VM & Runtime](05-vm-runtime.md) | ABC ISA、ART、AutoVM、MicroVM、并发模型 |
 | 06 | [Code Generation](06-code-generation.md) | a2c、a2r、a2ark、a2jet、AutoGen、ASTL、FFI |
 | 07 | [Data Structures](07-data-structures.md) | Node、Atom、Obj、ListData、存储式列表 |
