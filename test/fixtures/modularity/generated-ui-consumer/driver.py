@@ -889,16 +889,16 @@ def main() -> int:
     member_cargo = member / "Cargo.toml" if member else dev_proj / "rust-workspace" / "MISSING"
     ws_cargo = ws_dir / "Cargo.toml"
     # PLAN-814 T-05：canonical 双直依赖（import_policy.rs）——成员
-    # runtime/core workspace 继承 + workspace path 注入。
+    # runtime/host workspace 继承（1320 后） + workspace path 注入。
     dev_shape = (
         r.returncode == 0
         and member is not None
         and member_cargo.is_file()
         and "auto-ui-runtime.workspace = true" in member_cargo.read_text(encoding="utf-8")
-        and "auto-lang-core.workspace = true" in member_cargo.read_text(encoding="utf-8")
+        and "auto-host-runtime.workspace = true" in member_cargo.read_text(encoding="utf-8")
         and ws_cargo.is_file()
         and 'auto-ui-runtime = { path = "' in ws_cargo.read_text(encoding="utf-8")
-        and 'auto-lang-core = { path = "' in ws_cargo.read_text(encoding="utf-8")
+        and 'auto-host-runtime = { path = "' in ws_cargo.read_text(encoding="utf-8")
     )
     record(
         "V04-dev-mode-preserved",
