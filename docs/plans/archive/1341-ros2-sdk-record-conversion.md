@@ -99,6 +99,8 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 9. 复审记录
 
+2026-12-13 · stage: merge · cleaned。归档 8349a5912f。逐项核查工作树、安装、探针、负控、日志与缓存输出，仅用登记的两个根。双仓 wt-guard clean 后移除两树和已合分支、空组。核无活动持有后移除本计划 WSL 缓存 37538 文件 9769055936 B，链接 8 个按链接本身处理。D 盘 scope 169 文件 749789847 B，guard clean 后整目录删除。无保留项。登记表已刷新。Windows 工作树内 target 39630 文件 15053639970 B，驱动 target 64 文件 7681466 B，两处 Python 缓存 9 文件 170240 B 随树移除。D 盘数含提前释放的传输副本和预制、实跑各三轮。
+
 2026-12-13 · stage: merge · r1 · AC-06。SDK 落主 d4f52a2773f1fc4ca42af5cbd519fadd840f5525，语言落主 d3caa1d8fff8863d7def0e5db28dc732b31fb8ba。最后仅同步复审文档，四项等价 e364c85ae2→1f86eb1f0f、04b62b4519→aefd2170a4、c8969bf2fe→10c68c436d、0c1b0dc9e3→d3caa1d8ff。双树前后 guard clean，ff-only，SD-01 与工具交叉引用落主。[交付报告](../../reports/plan-1341.md)。1340 等待的全量仍由 1336 T-04 合并处理，未运行，覆盖点 3f9a9926f3 未变。
 
 语言 48f387faa749689527f1670913737624b8030b0a → 0c1b0dc9e3b56a3b1d7e9fe3ca6bbca57817a9c4。SDK 84ca3fbf1bcfd8a916a85e78ae3adc894e4bd9d2 → d4f52a2773f1fc4ca42af5cbd519fadd840f5525。以下为两次同步主线后的实测。各项 exit 0，清理包含在执行内，未单独计时。
