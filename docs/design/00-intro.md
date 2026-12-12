@@ -212,6 +212,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [40-compiler-artifacts-and-cache-lifecycle](40-compiler-artifacts-and-cache-lifecycle.md) | 编译全阶段产物目录、HIR/MIR/ABC等查询/产物/页/装载四种粒度、持久格式与依赖验收；共享store/lease/预算及自动GC | 📝 目标态合同草案（2026-10-20补§3.2–3.6决策基线；参数/codec迁移待Plan冻结，现状查producer Spec） |
 | [41-interface-metadata-and-foreign-abi](41-interface-metadata-and-foreign-abi.md) | AutoABI/Foreign IR/FFI分层；§12 CA-D正式拆937底座→938源调用→939资源/回调 | 三包仅规划；937可独立于929主体、H/采样分窗，938/939接稳定source事实；797仍candidate/descriptor3，M2现有host不免验 |
 | [42-semantic-metadata-inference-and-comptime](42-semantic-metadata-inference-and-comptime.md) | v0.6语义meta/类型推导/泛型与AV驱动CTE；双期反射、runtime保留、统一查询/依赖及可缓存冻结结果 | 796/817有限语义与AV标量CTE已交付；完整泛型/meta/双期反射待扩面 §10正式规划934源码SQ/935有限实例/936源码AV CTE接线（均r2、未实施）；完整泛型与双期反射仍待扩面 |
+| [79 · AMP · Auto's Unified Meta Programming](79-amp-unified-meta-programming.md) | 从编译期值、类型与语法到语义查询、契约、自动验证和证明编程 | 目标态提案。现行 CTE 见 Design 42，排期见 [AMP 长期路线](strategy/amp-roadmap.md) |
 | [43-ac-av-typed-mir-and-abc](43-ac-av-typed-mir-and-abc.md) | ACE Typed MIR/ABC/CTE与增量；§18 A2C/Q4、§19 M2替换、§20 919–922、§21 native R02/R03/R05分包 | 📝 915/917/919/920已交付；921实施、922已有树；923故障/Place与924有限native闭包仅规划，三格分层关闭；M1含C、M2全替换为v0.6硬门 |
 | [44-av-data-layout-place-and-ownership](44-av-data-layout-place-and-ownership.md) | AV布局、Place/owned、集合/闭包/Dyn；820–824扩面与825/826性能分工 | 📝 先798交付→优先828→其余ACE扩展；各Plan强制保留全链路增量，实际能力查Spec |
 | [45-autographics-wgpu-engine-and-game-prototypes](45-autographics-wgpu-engine-and-game-prototypes.md) | wgpu 共同图形基础、2D/3D 游戏原型与生产集成边界；§13为M2有界运行对象/触发/新局事务拟议合同（882→883） | M1已交付；M2角色/相机与879纯迁仓已交付、源码权威auto-ui；880在途、882→883规划，生产AutoUI/HIR/ACE仍待相应成熟度门 |
@@ -229,6 +230,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [plan-spec-hybrid-model](plan-spec-hybrid-model.md) | Plan+Spec v1 五环流程（2026-07-23） | ⚠️ 已被取代（诊断与反模式清单仍有效） |
 
 ## 五、战略路线图（`strategy/`）
+
+2026-12-13 [AMP 长期路线](strategy/amp-roadmap.md)衔接 v0.6 既有元编程目标与 v0.7 契约验证候选，记录试点的准入条件与验收样本。
 
 2026-11-19测试组织目标：[ACE按语言特性共享AutoDown语料](testing/ace-feature-organized-autodown-corpus.md)，由1078建立唯一作者/多后端检查/旧例迁移去重合同；仅规划，未移动实际用例。 AV专线当前只选AV，AC/A2X检查先#ignore，非AV未齐不阻AV，后续逐项启用。
 

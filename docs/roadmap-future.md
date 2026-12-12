@@ -26,6 +26,7 @@
 
 | 候选 | 后续选择的成果边界 | 依赖、来源与约束 |
 |---|---|---|
+| AMP 契约与自动验证 | 建议 v0.7 选版时评估。用普通 Auto 编译期函数为一个纯函数写契约，在受检 MIR 上验证并重放反例。 | [Design 79](design/79-amp-unified-meta-programming.md) · [AMP 长期路线](design/strategy/amp-roadmap.md)。依赖接管后的 ACE、类型与 CTE 基线及验证预算。证明内核和经验证的程序变换另议 |
 | CAP 跨生态编程架构 | Context/Profile/Capability推导与求解、合法实现选择、弹性stdlib/包；再按需扩展MCU、GPU compute、realtime/deterministic及accelerator | [Design46](design/46-context-profile-capability-cross-ecosystem.md)、[跨生态战略](design/strategy/cross-ecosystem-programming-strategy.md)；新版ACE架构完成且基础AutoGraphics建立后进入实现；AutoShader/Shader Components为纵向候选，未承诺全部平台/后端或固定版次，不扩张在途Plan |
 | ACE 性能与后端扩面 | 按实测收益选择 MIR 优化、SSA/低层 IR、自主代码生成、多 native target 或完整 AJ 分层执行 | [ACE 总入口](design/strategy/auto-native-backend-evolution.md)、[Design43](design/43-ac-av-typed-mir-and-abc.md)；Cranelift 可保留，不要求一次完成全部方向 |
 | AACE：Auto实现的ACE主体（已定v0.7） | Rust版ACE成熟并复刻现有AutoVM/A2X全部示例后，实施约定Auto主体及代际构建/行为对拍；AAC/AAV组件范围与宿主桥单列 | [主体合同](design/strategy/auto-acc-bootstrap-contract.md)、[版本合同](plans/reports/ace-milestones-version-boundary-2026-10-24.md)；不在v0.6提前迁移，不以包装Rust引擎冒充自举，不保证所有远期优化同版完成 |

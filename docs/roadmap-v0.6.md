@@ -2,6 +2,8 @@
 
 **M3-A 内存安全专项。** [Auto 内存长期路线](design/strategy/auto-memory-roadmap.md)承接共享检查、AV 和 AC 的同源验收与确定性回收。结果回填语言特性矩阵，M2 既有承诺仍由原责任项处理。
 
+**AMP 与元编程。** 按 2026-12-13 联合路线，M9 的类型、借用与效果和 M10 的编译期执行、反射与受控生成构成 [AMP](design/79-amp-unified-meta-programming.md) 的基础。沿用原验收范围，契约与证明工具留作[后续候选](design/strategy/amp-roadmap.md)，不增加发布门槛。
+
 v0.6 按 **1–2 个月**的快速发布周期开列范围。本版集中交付四条主线，并于2026-11-12追加面向实际工作的Auto ROS2 SDK专项；具体发布日期随交付与联合验收确定，不据此推导已核定工期。
 
 <a id="5-linux-发行版与-rqhost"></a>

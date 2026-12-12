@@ -2,11 +2,13 @@
 status: proposed
 describes: target-state
 created_at: 2026-10-16
-updated_at: 2026-11-04
+updated_at: 2026-12-13
 implemented_by_plans: []
 ---
 
 # Design 42：语义元信息、类型推导、反射与编译期执行
+
+[Design 79 · AMP](79-amp-unified-meta-programming.md)在本篇的 AV 编译期执行与语义查询之上，讨论如何用普通 Auto 函数表达契约和构造证明。[AMP 路线](strategy/amp-roadmap.md)单列验证试点，不扩大现有反射、生成或冻结值的交付范围。
 
 > **2026-10-28续接基线**：796已交付有限不可变meta/推导查询，817已交付真实AV标量CTE与A05冻结cache（见[auto-semantics](../specs/auto-semantics/project.md)、[auto-cte](../specs/auto-cte/project.md)）；完整泛型、类型/声明生成、双期反射尚需逐项扩面。helper body/类型查询/target/权限等完整输入不变才可跳过AV执行，不只比较CTE调用点源码。 统一进度快照与未完工作见[ACE续接基线](strategy/ace-implementation-handoff.md)，后续按current Spec/Plan及merge收据重核；本注不扩大原Plan验收。
 
