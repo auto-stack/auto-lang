@@ -244,6 +244,10 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 - fe4e82c12d 的 t03-prep03 376.134s，t03-05 357.378s。case-ac-language-parity 528/528，其中 1084 脚本原预期通过，348 SKIP，1824 NOT_RUN。case-ac-native 的 41 正例与 3 个原负控通过。ace-native 530/530，19 条件排除，98.732s。AV 625 通过，torch-lr-computed 仍有一次 preparation 超原墙钟，组退出 1。原 AV/A2R 预期未变。
 - 007bba845d 把 lang-web-e2e 的跨域检查接生产 AV Text 和真实 HTTP transport，用 204、允许头、OPTIONS、普通请求结果、精确响应体、实际 dispatch 次数和关闭重绑验收。服务策略与上传原子发布测试保留。cargo metadata --locked --offline 及 cargo test --locked --offline --test plan349_cors_tests --test plan736_http_service_policy --test plan730_upload_fs --no-fail-fast -- --test-threads=1 退出 0，编译 11.46s，4+10+3 通过，0 忽略。只覆盖原 162 项中的 17 项，原 VM 余项仍待迁移与对账。
+### 2026-12-12 · AV 整组与阻塞服务
+
+- t03-prep04 基于 007bba845d，12.467s 准备。ACE_CASE_PARALLEL=0 的 t03-06 串行 641.135s 仍有上述两次 Torch 墙钟超时。在命令进程内设 OMP_NUM_THREADS=1、MKL_NUM_THREADS=1、OPENBLAS_NUM_THREADS=1，恢复原用例并发，cargo t --run-prepared t03-prep04/prepared.json --out t03-07，122.364s 退出 0，626 PASS，348 SKIP，1726 NOT_RUN。未调整样本、判据、外调或控制台时间预算。此处只核了 Windows 固定组，未据此关闭整个 1068 矩阵。
+- 7ae6edfd60 web-port-probe 的 blocking 使用 WebHostedService::admit、serve_av、真实请求文件与 AV 解析 id / suffix，返回随机 token，缺参数和非数值拒绝 400。cargo metadata --locked --offline、cargo build --bin blocking 18.17s，bl04 八种模式均符合控制脚本。首版使用偏移量记录后缀，改为实际 Str，char.to_string 不可用后改 to(Str)。运行时主线程不换线程，实际 AV dispatch 三次，未注册路径无 dispatch，shutdown 唤醒并 join、scope 无增量且同地址重绑。旧 VM 的 404 正文 Not Found 与 AV 空体有别，语言 http.server_listen 在三种适配器条件下均先实测 source.undefined 退出 1，再走 AV 宿主。缺适配器和仅异步由外部消费者准入检查。旧 stdnet、任务、凭据及 SSE 生命周期仍需另核。
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。

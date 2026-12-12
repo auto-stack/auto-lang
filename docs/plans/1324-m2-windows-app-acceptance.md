@@ -478,3 +478,13 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - 补充真实窗口检查时，rd12-ui1 超过外部探针截止，rd12-ui2 在内部工具中书库 GET 均为 200，出现两本山月小说，但脚本作用于根会话，子页 CardClick 没有触发，96 帧后失败。rd12-live1 未带 notesfp 依赖，随后核对 auto-notes 78d2b4a 的归档并补齐原始五个组件文件。rd12-live2 隔离目录下 sccache 无配置路径，后续仅该进程关闭 RUSTC_WRAPPER。rd12-live3 使用 v12 正式 auto run -r av，merged，184.257s 启动，书库读取失败，两次点击 RetryLibrary 令 load_epoch 1→2→3，visible_n 仍为 0，q 退出 0。rd12-live4 启用请求记录，只有 /api/books 200，工具先退出后控制脚本写 stdin 报错。窗口示例书不计真实书库。
 - v12 AutoMan 92a1acb 的 cmd_run.rs 将 pac.at 开发端口 17825 注入 AUTO_HTTP_PORT / AUTO_HTTP_BASE。相对 URI 在 checked session 判断前被改写为绝对地址，绕过进程内 handler。只在 AutoMan 专属分支修改有 src/back/api.at 的受检桌面场景，保留显式 CLI 端口、用户环境和普通服务默认值。未替换安装包。按锁定归档逐文件核查，A17/18/21/22/27 有直接 Http 调用且带开发端口，作为公开入口定向核验对象。
+### 2026-12-12 · 受检桌面启动器修复增量
+
+- AutoMan 377830b 单独在 cli-relative-url/target 构建，五仓其余源码保持 v12 input-revisions。cargo build --locked --offline -j 3 -p auto --bin auto --features mpv-widget 303s，沿用三项原警告。增量 auto.exe SHA256 3a8581e5002eacf13f313ad13a959f25a89b7ffc1ce4b0c2b54910aa6c38ed43，v12 原件 20e3591c98aaf3bad59006cae737a50f076e6b9edc20cfaacdaa319216179f53 未覆盖。通过 AUTO_UI_TOOL_BIN 绑定安装件 d207573581e5a15a6bf58710e4475a8dd95be113dd5f88f17beb679d345960a5。端口优先级单测通过，28 其他项未选。
+- 追加验收 deltaApps.py 用同一归档中原 ace_acceptance.py 正向业务断言，单独将启动命令换为公开 auto run -r av，给带生成与编译的外层进程 540s 截止，原脚本、帧数、业务时限及原 gate 记录不变。A18 书库与目录 195.923s，A17 注册校验交互 50.991s，A21 真 mpv 播放拖动暂停回收 9.954s，A22 收藏相册及子目录 98.223s，A27 CSV/错误恢复/保存/SVG 35.365s，五项均 exit 0。上述时间包含额外启动成本，未作内部工具性能成绩。
+- CLI plan005_av_ui_cli 原 3 项中 2 通过，merged 实际 Value: 42 但仍查已删除的 back-proxy REQ 调试日志。改用声明和请求 GET /api/ping、开发端口 0、真实 Ask 状态及仅后端改变的 42→73 帧验证，保留零 TCP 拓扑、无独立服务和两个 PID 回收断言。与 AV split、A2R split 缺工具诊断复跑 3/3，4.95s，提交后 5.17s，10 项未选。首次 CLI 测试有读取用户默认 AutoMan 配置的日志，后两次隔离 USERPROFILE/HOME。
+
+#### 12-12 A18 桌面增量与 EPUB 表面核验
+
+- v12 AutoReader 1a43f34942 + CLI 377830b，rd12-delta1 merged 实窗 MCP 从书架 2 本中打开书，目录和“重开读回-1324”批注可见。翻章序号变更但章节标题未更新。Reader 侧将前后章动作交由 SelectChapter 一并更新，rd12-delta2 显示 第一章 山月 → 第二章 心底事 → 第一章，50% → 100% → 50%，后端收到 goto 0、settings、goto 1、goto 0。两次 q 关闭 exit 0，首启 179.572/191.026 s，总时 501.660/268.422 s。
+- 正文未显，原工具无 doc-surface。用原工具同源增开该 feature 的独立调试产物 aa84a116532da096ec2630eb8c3597c66684c92abc649b137bb1b636b671f650，Reader 后端及静态页修正 split 地址前缀。rd12-delta3 混用仓库路径导致重复 links，delta4 显式固定 v12 SDK 后 177.076 s 启动，413.565 s 正常退。原生宿主页、引擎脚本分别返回 2903/51699 字节，EPUB HTTP 200 application/epub+zip 1948 字节与源 SHA256 bfdab693377e59a55d39a8575b748c5c73172fb7ee2f5d97011168629662b218 一致。尚无 doc-surface 投影日志，未计正文 PASS。打开会话时另见被捕获的 str + NoneType 异常，待定位。
