@@ -473,3 +473,8 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - cold12reader 在 v12 SDK 实际生成 auto-reader-585d092a-back，cargo build --locked --offline 27.09s 退出 0，既有 PDB 文件名冲突警告和 28 项生成代码警告。后端 exe SHA256 1b0a89efe03c86af5fc3eb7132e2aa99b51c3f92d3f438f3f30cfbee114237f7。tests/epub/verify_epub.py 原 SHA256 ba3595ed703bd6cb13bbd1a24480e094c91cf6020a8f4367c7599bee3db9529d，临时副本仅改变端口，禁用脚本自启动旧引擎。
 - 初次探针误判空书库 version 字段，第二次退出由探针终止。epub12-r3 配置独立服务和状态，原 22/22。中文书籍、图像标记及媒体 URI、两章正文、目录、段落进度、重复和强制导入、非书、缺容器、空 spine、超预算及越界检查。另以真实 HTTP 写中文批注，POST /__auto/shutdown 202、exit 0，第二进程换端口同数据冷启，逐项比较批注及第 2 章→第 1 章正文一致，再次 202 退出 0。该记录为 HTTP 业务，未将脚本 profile 名 vue 计作 UI 操作。
+
+### 2026-12-12 · A18 公开命令增测与相对 URL
+
+- 补充真实窗口检查时，rd12-ui1 超过外部探针截止，rd12-ui2 在内部工具中书库 GET 均为 200，出现两本山月小说，但脚本作用于根会话，子页 CardClick 没有触发，96 帧后失败。rd12-live1 未带 notesfp 依赖，随后核对 auto-notes 78d2b4a 的归档并补齐原始五个组件文件。rd12-live2 隔离目录下 sccache 无配置路径，后续仅该进程关闭 RUSTC_WRAPPER。rd12-live3 使用 v12 正式 auto run -r av，merged，184.257s 启动，书库读取失败，两次点击 RetryLibrary 令 load_epoch 1→2→3，visible_n 仍为 0，q 退出 0。rd12-live4 启用请求记录，只有 /api/books 200，工具先退出后控制脚本写 stdin 报错。窗口示例书不计真实书库。
+- v12 AutoMan 92a1acb 的 cmd_run.rs 将 pac.at 开发端口 17825 注入 AUTO_HTTP_PORT / AUTO_HTTP_BASE。相对 URI 在 checked session 判断前被改写为绝对地址，绕过进程内 handler。只在 AutoMan 专属分支修改有 src/back/api.at 的受检桌面场景，保留显式 CLI 端口、用户环境和普通服务默认值。未替换安装包。按锁定归档逐文件核查，A17/18/21/22/27 有直接 Http 调用且带开发端口，作为公开入口定向核验对象。

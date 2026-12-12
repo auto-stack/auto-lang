@@ -231,6 +231,19 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - AutoLang c2265e8f60，AutoWeb e5275c3（基于 dab82d5，两个修改文件与 v12 的底本相同）。web-runtime-boundary-probe 编入实际 av_service、av_text_service、http_server 与 http_transport。cargo metadata --offline --locked --features boundary，PLAN890_NETWORK_TAIL_MS=250 cargo test --offline --locked --features boundary -- --test-threads=1 --nocapture，boundary04 16+3，增量后 boundary05 17+3，实跑 0.08/0.60s，无忽略。真端口、UTF-8、占用失败、释放重绑、错配置拒绝及尾线程等待。共享源码既有警告保留。Windows v12 原件未变。
 - t02_session_probe 初次发现 POST /__auto/shutdown 错返 200 shutdown，按 787af95 删除前合同与 AutoMan plan983_c0_cli 恢复 202 draining 和 drain 事件。第二次真 AV 非零退出 37 后旧 Content-Length 34 与错误体 69 不符触发 Hyper panic，改写 JSON 诊断时剔除原实体与传输头，保留请求标识。第三次重用目录出错，改隔离 scratch。sess-iso01 在长临时路径未就绪，扩大 Auto 测试路径区并缩短文件名。sess-iso02 5/5，显式优先、端口 0、占端后关闭/取消、两配置交错激活独立关闭。错误体 500/69 字节，慢请求单次 canceled，回收网络与日志。取消作用于真实 RQ 之外的 HTTP 排队请求，不充当原 VM 异步语言错误覆盖。原 owner Send 负控改约束实际 AvServiceEngine，port-send01 退出 101，13 项均 E0277。四仓与其余原断言仍待核。
 
+### 2026-12-12 · 专用 Linux 开发机及 AV 服务边界
+
+- 192.168.29.131 的 Nix H 输出通过 dist-h.py 分别读取真实 desktop Exec，使用隔离 XDG，实际 COSMIC 标题匹配，Desktop.close 后各退出 0 且无残留。Counter independent / RQ 4.018 / 2.161s，Notes 1.667 / 2.028s。首次 PATH 无 python 后用已安装的 Nix Python。未替换该机的已安装系统。追加 Counter RQ 进程在会话锁屏下仅做关闭，419.474s，退出 0 且无残留，未将锁屏计成交互。
+- AutoLang fe4e82c12d，web-port-probe 的 web-port-probe、session、isolation 使用同组 AutoWeb e5275c3 和外部源边界，cargo metadata / build --locked --offline --features external-runtime（显式三个 bin）通过。session05 编译 7.83s，源边界继承上游警告。sess-iso03 原五项通过，port02 installed/missing/plain/pre-stopped 4/4，缺适配器子进程退出 1，普通控制台实际打印 42，预停回收重绑。port-send02 cargo check --features external-runtime,compile-fail-owner-send 退出 101，13 项 E0277。blocking 等旧入口另核。
+
+### 2026-12-12 · 三路线第一次冻结实跑
+
+- c2265e8f60 加随后提交为 fe4e82c12d 的 Web 端口文件。cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity case-ac-native ace-native ace-a2x --prepare-only 后 --run-prepared。最初未分准备、参数有误、准备中源码变化均退出 2，未计数。t03-prep02 93.744s 成功，t03-04 558.415s 返回 1。三路线各 2700 行，历史 SKIP 各 348，其他目标 NOT_RUN 1726/1824/1807。AV 624 通过，py.slicing.1127.numpy-torch 与 py.float-args.1129.torch-lr-computed 分别外调和准备超过墙钟，同一 prepared 命令追加 --case 分开重放，原预算各通过 1。AC 527 通过，av.parity.1084.boxed-nil-arithmetic-script-catch 被 mn.unsupported.mn.invoke 拒绝。A2R 545 通过。case-ac-native 41 正例及 3 个指定红例符合套件预期。ace-native 529/530、19 排除、97.167s，闭包测试仍要求拒绝 PLAN-1309 AC-4 已纳入的 EnvGet。ace-a2x 674/674、18 排除、106.796s。
+- 81ab677a4a 修正两个支持 ObjectGet 的原生分支中 Invoke 异常边的结果槽识别，沿用原脚本捕获具体 TypeError 并返回 42 的合同。闭包回归覆盖有无捕获，另改动单一字段索引验证缓存指纹区别，保留真实 PE 闭包执行组。Windows v12 原包未动，原生 AC 变更单列。
+### 2026-12-12 · AC 修复实跑与外部 HTTP 合同
+
+- fe4e82c12d 的 t03-prep03 376.134s，t03-05 357.378s。case-ac-language-parity 528/528，其中 1084 脚本原预期通过，348 SKIP，1824 NOT_RUN。case-ac-native 的 41 正例与 3 个原负控通过。ace-native 530/530，19 条件排除，98.732s。AV 625 通过，torch-lr-computed 仍有一次 preparation 超原墙钟，组退出 1。原 AV/A2R 预期未变。
+- 007bba845d 把 lang-web-e2e 的跨域检查接生产 AV Text 和真实 HTTP transport，用 204、允许头、OPTIONS、普通请求结果、精确响应体、实际 dispatch 次数和关闭重绑验收。服务策略与上传原子发布测试保留。cargo metadata --locked --offline 及 cargo test --locked --offline --test plan349_cors_tests --test plan736_http_service_policy --test plan730_upload_fs --no-fail-fast -- --test-threads=1 退出 0，编译 11.46s，4+10+3 通过，0 忽略。只覆盖原 162 项中的 17 项，原 VM 余项仍待迁移与对账。
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
