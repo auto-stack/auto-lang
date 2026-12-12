@@ -531,3 +531,10 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - Database 45e33c042331683399b24095271a9a21b4d714f0，归档 09624f54280a8eeb5a1bf23b38c2335ff6023b07d541ceaa24871a9b9b2339f4。沿用原 4/4，增跑 db12.py db12 A25，v12 Tool d207573581e5a15a6bf58710e4475a8dd95be113dd5f88f17beb679d345960a5，退出 0（107.444 秒），三次 package。缺表 SELECT 获 no such table，DELETE 获 not_readonly，重新打开并按 id 查询成功。每次从独立只读连接核 Alice、Bob 及文件 SHA256 1c0cc53e55d967275e0f3c1ae52957769980b7553a50fcee1494398f0cb47169 不变，关闭后改名成功。日志 fac88fa0a17344766c82263d48f6569159946593c969018a3995bb46788db459。
 - 对照该产品 docs/specs/database/basic-capabilities.md 与 standalone-native-acceptance.md 的只读边界，SQL 报错后检查文件无变更、旧库可重开。写事务回滚、连接历史迁移无产品入口，列原合同不适用，未计作成功执行。
+
+
+### T-04 A14 查询并发与 v12 三项增量复验
+
+- Weather 44d3f73 首测 wx12r1 隔离 HOME 后未显式传 Rustup 根。r2 只查 texts 漏取 labels。r3 东京先发、巴黎后发，后者在 2540ms 派发，3228ms 东京返回抢占六个数组，巴黎 3455ms 终态 Conflict，输入巴黎仍见东京。r4 仅在 wait 后比较查询词，续跑读旧模型，仍红。r5/6 嵌套对象未见结果。bdbc070 用同一列表承载当前查询、错误或候选及其坐标，修改输入立即清旧结果，AddHit 只接收当前结果。r7 并发复绿。
+- wxfinal.py v12 wx12r8 原 Tool d2075735，退出 0，48.516s。预报离线，地理查询联网。仅子进程使用本地返回 503 的代理，观察到真实 geocoding 请求、界面无结果提示；撤掉代理重开同一数据，再搜东京成功。相邻两帧请求，4263ms 东京起，4481ms 巴黎起，5130ms 旧请求在 search_hits 一处被 Conflict 拒写，5354ms 新请求 Ok，仅巴黎。再搜东京，添加 35.68_139.69 并重开读回。wxprod1 原 4 过、联网项因隔离环境未转发开关跳过；wxprod2.py wxprod2 A14 显式传 AUTO_WEATHER_TEST_ONLINE=1，5/5（28.524s），回归要求确实重叠。日志 fd8ad80c949529fec826213ab0f86ceb1429f93bda915b5a119de4ce80b1e4ce。
+- desktopDelta.py v12 014-weather 017-chat 018-book-reader --replay scoped1，退出 0。冻结包哈希、注册表、三份归档及增量父提交核对，逐文件补 Weather bdbc070、Chat 7849a0a、Reader 970d04e。原 ui-desktop.exe 默认 ACE 真实派发、停靠、激活、关闭和隔离回收 3/3（14.598/59.180/112.276s），默认状态未动。增量表 SHA256 3931a4657c6a759a9fdb27a9ff8bd9dd0cd5a695f7777b40332e540af64b0246，摘要 3186dc802729fbc64c33a6b3fd57c0e53846d4571089129da15575381a3c7f43。Reader 暂存工作树已不在 Git 登记，增量分支仍在，使用 git show 逐文件复原验收，未动 Reader 012/014。
