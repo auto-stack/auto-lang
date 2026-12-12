@@ -4,7 +4,7 @@ status: executing
 feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
-updated_at: 2026-12-11
+updated_at: 2026-12-12
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -116,6 +116,20 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 - Windows 实跑 `python -B -m pytest -p no:cacheprovider -q -s ash-gui/ash-gui-auto/tests/test_smoke.py::test_mcp_server_responds`。1324 正式安装候选 `rs-route-desktop-external-backend-1324` 的 `auto.exe` SHA-256 `562c3079ec3c4ebd427f2d4ff554f275567ddf0c3d0fdf256b3b60aa7d069355`；工具 SHA-256 `e62ff1b29761679aa486c65d33a283b5c9b8b505dc57bb67653c7d555ac6595b`。确认 `engine=ace`、`topology=merged` 并识别 `ash-server`。旧候选的 `extract_quoted_toml_path` 在 Cargo 清单 description 的长破折号上发生 UTF-8 字节切片 panic，工具退出 101，公开入口退出 1。pytest 为 1 项启动错误，未到窗口/MCP，墙钟 93.331s。用同候选执行旧 `-r vm` 得到具名 `ace.ui/vm-retired`，退出 1。
 - AutoUI `ce9a98ea13ac615c97b8ea7b328520d3b7faf238` 以字节比较扫描 `path` 并在现有清单重写用例增加含长破折号的 description。提取实际生产函数，用 AutoShell 清单行和有效 `path` 对照复验。旧实现重现 rc=101，准备 0.744s、测试 0.350s，新实现 rc=0，准备 0.287s、测试 0.097s。原始结果位于 `plan-artifacts/plan-1336/focused-verification.json`。
 - 源码与定向控制已提交，仍待以重建的同版 AutoUI 工具与准备好的 `ash-server` 运行真实 GUI、命令操作及回收后续验收。两仓的 `codex/plan-1336-dev` 保留。T-02 继续开放，进度保持 0/6。
+### 2026-12-12 · T-02 Windows 交接与 T-01 开工
+
+用户已指定本会话按依赖顺序接续两计划。1336 T-02 的 Windows 结果先交 1324 T-04，1324 归档后的 Windows 清单再交 1336 T-04。OS-062 实施树 D:/autostack/.wt/os-062/auto-os 的计划为 executing 4/13，主检出为旧草稿。Autonix 001 路线记录 5/10，未取得同版安装、启动、更新回退收据。1329、AutoUI 181–185 已见归档，未据此推断下游通过。Windows 不运行 Linux/WSL。
+
+AutoShell 58294af → **c7f164a6f6ec59b5a28b7762b30778cf528992e5**，沿用 lang-1336/auto-shell。已逐字节对照实际消费的入口、前端、测试、后端源码及清单和锁。独立外部消费根 plan-artifacts/plan-1336/candidate，target 同 scope，cargo build --offline --locked 为 dev，原始依赖构建 114s，最后增量 4.31s。Cargo.lock SHA256 ff76bcc01e4cb5bf3b875f9729cee030af8344738b7b724ce016aa5b0b8fe221，ash_server.dll f5d32341e251aae3a2b117b5fc75bbd542f859047f7f7beb2dcd667b116bed1e。正式安装身份见 [1324 v7](1324-m2-windows-app-acceptance.md#windows-shell-v7)。
+
+- 受检 Store 订阅同一 worker 的 command_progress，按 block_id 匹配，保留 HTTP SSE。ToolEntry 去掉真实返回缺失的 usage。初跑 POST 遇推导、Unit 和 Str 所有权错误，逐轮由 1324 修复。Windows 外部命令继承宿主输入管道时，Python 脚本首行直到关窗才执行，延长至 38s 仍失败。独立命令现使用已有 Both 通道并给 stdin 发送 EOF。管线保留原始 stdout 串接。显式 python.exe 的 PATH 查找、带空格开机脚本和参数均实测。
+- cargo test --locked --offline --no-run 3.383s，随后串行测试 2.109s，11 单测、5 HTTP 防护、7 引擎用例均通过，0 忽略。新增 progress::tests::streamed_result_replaces_chunks_and_isolated_failure_preserves_exit 随整个单测进程 <0.01s，覆盖分块、整包去重、切命令清空、失败码及取消。上游 auto-shell 首构仍有既存 warnings，未授最终健康检查。
+- 在 v7 以 python -B -m pytest -p no:cacheprovider 执行 test_smoke、test_command_exec、test_command_lifecycle、test_boot_script。默认 17 通过、3 条件排除，43.145s，pytest 42.75s 含启动 3.54s、回收 0.24s。开机轮 2 通过、1 条件排除，pytest 5.31s 含启动 5.06s、回收 0.19s。两轮并集 19 项，打开 OS 窗口的 CMD-12 原跳过。pytest 进程树强制清理与下列正常关闭分开计。
+- 正式 run_vm.ps1 + v7，MCP 实窗独立轮。accept-boot 5.601s，start space.ash 的两行输出含 arg-is-hello。accept-stream 8.360s，先 Running + out-1336，后 err-1336、Failed、av exit 7，History 读回。accept-multi 10.877s 为手工集成连跑，Alpha 重跑两块、Beta 第三块，删除、清屏。accept-cancel 7.485s，真实持续输出按 Stop 至 Cancelled。四个隔离 HOME 的历史为 1/1/3/1 条且互不混入，入口 trace 均 completed，逐次向自有窗发 WM_CLOSE 后 exit 0，进程和监听端口释放。缺 DLL、错误 CLI、旧 vm 均 rc=1，对应 1.102/0.351/0.080s，旧入口 ace.ui/vm-retired。原始材料在同 scope 的 accept-*、av31/32。
+- Vue 最初无法解析 command_list，迁回同源 ShellStore 后生成通过。旧 JSON 客户端把 SSE 误生成为未定义 Future/Stream，HTTP /api/stream 仍由服务端独立提供。清洁 auto gen 1.989s，npm run build 通过，Vite 1.14s，浏览器曾在重跑按钮报 unknown operation view-event，1324 修复后 Chromium + 真实 ash-server / Vite 2.272s，执行 echo Browser1336、输出、exit 0、重跑第二块和历史读回均过。详见 web13、vue-build4.log、web14.log。Linux 未执行。src/rich 为旧组件迁移参考，现役结构化输出为文本，未核销原表格增强、AI 抽屉和完整键盘交互。未把 138 项收集数计入通过。T-02 仍开放。
+
+T-01 同组补齐 auto-lang@9badc775a4 (codex/plan-1336-dev)、AutoUI 原分支 ce9a98ea、只读兄弟 auto-down@6cdc263、auto-man@e7f219c、auto-web@dab82d5。fixtures-22.json 记录原清单、缺失依赖、源 SHA256 与 290 个静态 test 标记（含条件项，非执行数）。lang-web-e2e 单项占 162 个，原四仓脚本实际执行该工程。后续逐项对账。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
