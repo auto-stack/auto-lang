@@ -112,6 +112,8 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 
 ## 9. 复审记录
 
+2026-12-13 · T-04 / V-04 待执行。用户指定将 PLAN-1010（归档 bc1f92ab6f）触发的 Windows 批量回归并入本步。首次预构建 36 组期间主线文档提交改变了 HEAD，实际运行 0 组。[批量记录](.last-batch-regression.json)保留覆盖点 3f9a9926f3。最终主线按 V-04 重新准备并单实例执行 `cargo t all`，按实际结果更新收据，Windows 排除 Linux/WSL。
+
 2026-12-11 · `stage: new` · `PLAN-1336 r1` · `outcome: pass` · `next: work`。批准依据为本次用户要求及 §4 的已复现事实。T-01/T-02 可先行，最终候选须消费 §8 的已验证产品与平台收据。
 
 2026-12-11 · `stage: new` · `PLAN-1336 r2` · `outcome: pass` · `next: work T-02`。按用户指令先切 AutoShell GUI 到 AV，再按两个 UI 矩阵分别起算旧选项删除。AutoMan `master@e7f219c` 的 Windows `vm` 保留具名退役诊断，公开 `rs` 实现在 1324 的 AutoMan 候选 `48c0008`，随正式交付消费。
