@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [web-delivery-controls, generated-delivery-controls, ace-m2-build, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, auto-shell]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -96,7 +96,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 ## 8. 执行步骤
 
 - [ ] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
-- [ ] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04 及适用 Linux 格，关闭 AC-02。
+- [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04 及适用 Linux 格，关闭 AC-02。
 - [ ] **T-03（work）** 三端各 owner 复用有效基线并准备三端检查，在共享改动冻结后按 V-03 实测，修复归原 owner，关闭 AC-03。
 - [ ] **T-04（work）** 汇合 T-01～03、1324 正式 Windows 收据、OS-062 与 Autonix 001，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
@@ -151,6 +151,22 @@ run_vm.sh → auto run -r av，实查 /proc 映射、每轮一个新窗。gui-e 
 ### T-04 · Linux 发行依赖核对（2026-12-12）
 
 本机 E:/AutoOS/src/auto-os-distro 主线 48e7b77 的 001 仍为 5/10，VMware 活动机使用 79e1435 介质，既有系统盘不重装。OS-062 的独立打包树 14c8953 与客体 flake-candidate-uOCa2T 的 apps.nix 哈希相同，6d6ae4911a7a756c4d7e6b46142b30ea9b2b70ca679c8f2a2087028b33a9ecb2。固定应用归档 b40a556cd13e419d3f416faef8110e1341877d6c4087050dcb81ea6dc0c0add0 在 Nix store 实测相符。原 final-source-build 日志中 Counter 缺 ../../../packages/themes，Notes 显式 CARGO_TARGET_DIR 未建立。已有另一份 Nix store launcher 指向 os062-notes 开发闭包，不能计入同版安装。独立 C:/Users/zhaop/.codex/worktrees/lang-1336/auto-os-distro，codex/plan-1336-dev 基于 14c8953，修正该发行依赖并在客体独立目录离线重放。未改 OS-062 工作树或活动系统。
+
+### 2026-12-12 · Windows 复验与发行包进展
+
+- AutoShell cd0d3a2 复核。在既有候选根用 cargo build --offline --locked 8.20s，ash_server.dll 与消费副本同哈希 86a42959e006db58f9167f14a7c370ead83db402e6ab6bfd50b43d0099ca5c79。准备等待 596.203s。cargo test --locked --offline --no-run 3.702s、-- --test-threads=1 2.582s，12+5+7 全过。v7 的四次 run_vm.ps1 都实见 loaded、merged、completed，正常关窗和监听端口释放。recheck-stream 9.228s 先 stdout Running 后 stderr Failed/7，recheck-boot 6.505s 复验带空格脚本和参数，recheck-multi 12.852s、recheck-cancel 10.328s 复验删除重跑和阻止子进程（PID 51208 不再存活），历史各 1/1/3/1 条无串扰。后两项为集成复跑时长，不报 ≤10s。缺 DLL、错误 CLI、显式 vm 各具名退出 1，1.603/0.452/0.098s。pytest 默认 17 通过 3 条件排除/49.94s（含存量 CMD-06 用时 15.19s），开机轮 2 通过 1 排除/5.35s。web15 重建后端 exe e77451bcc3a1d3f5b6a16fec6efdc02367f2be324832e91e1f526053d6c61b07，浏览器复跑 echo、exit 0、重跑、History 4.563s。
+- 发行树 9febe6d。NixOS 实机恢复 Counter 缺失的相对主题依赖，使用固定归档内 auto-ui/packages/themes；两包在生成前建立 target。nix build --offline --no-write-lock-file --no-link --max-jobs 1 --cores 2 --keep-going 三包退出 0，749.423s，外部依赖身份与锁分别 784/788 项完全一致，rqhost 为同源已有 store 产物。nix-a.log SHA256 db37e8c8d0d60faf71fcf3a706b416e41d2a41ef8ee342625bb33c6e39a380fa。/nix/store 下 k4hnb8jaxvrdyh1rl5hwidkvx6i64d27-autonix-counter-1.0.0、a7bjxhhk8q51f2zpmril9izy3rp2d989-autonix-notes-1.0.0、gjicagczbmlglwpjk88dbpnyyzxqnd6a-autonix-rqhost-0.1.0。dist01-* 按 .desktop 实际 Exec 以独立的 HOME、XDG、数据根和端点启动。Counter independent/rq 为 3.733/2.153s，Notes 为 1.839/2.030s，均出现具名新窗、COSMIC 关闭退出 0，两个 rq 均 first frame 且末窗退出，四轮无残留。属既有用户的固定产物启动检查，未核销 V05–12 全量业务和干净安装。
+- Autonix 001 空盘专机取得用户专项许可，仅 E:/AutoOS/vms/PLAN-001/verify-1336/verify-1336.vmdk，已登记。独立 EFI，2 vCPU/4GiB，ISO 79e1435、3791650816 字节，SHA256 52ec7ed3df8938dfc564b358d89e864c9b28355908f27026de826f6865c1c04b，与 SHA256SUMS 相符。vmware-vdiskmanager 创建 60 GiB 单文件稀疏盘，无 parent，lsblk 唯一 disk 60G 无分区，另有 sr0 和 loop0。COSMIC Live 自动登录并运行 autoos-install，欢迎页 American English 且允许 Next。原机未重启。
+
+### T-01 阶段对账与 T-02 交接（2026-12-12）
+
+AutoLang 31d13e33f3，累计 11/22 完成定向迁移运行。Windows 统一 fixture-target，cargo metadata --locked --offline、预编译与 cargo test --locked --offline。web-foundation-consumer 构建 167.247s、运行 0.185s，核 Arc 身份、坏字段、42、生成。web-shared-generation-probe 首轮真实子运行缺 auto-host-runtime 报 E0433，修复消费清单和锁，原 2 个单测加 1 个实编集成（类型身份、导入签名两次 E0308 后恢复）全过，构建 13.757s，运行 96.901s，原集成含子编译 95.63s。ui-runtime-consumer 编译 91.568s、运行 2.503s，5/5；已删除的动态组件入口改从当前编译器消费正式 desktop.at 资产生成 Vue，运行时组件与 AV 输出另测。不能据此声称旧动态 API 仍在。
+
+lex 4/4、ui-declarations 10/10（初次文档注释截断、MsgDecl/ModelBlock 所属模块错误均修复，末次编译 4.502/2.306s，运行 0.621/0.830s）、ui-grammar 6/6、dialect-api 3/3。按 verify-deps 的原约束用 cargo tree --locked --offline --workspace --edges normal,build,dev 复核四份闭包，均有正式方言包且无已删内核、自动管理或桌面运行时。另两份 AST 夹具仍缺 ToAtom、ToNode 和 SceneDecl 等，金样未改。三仓 ace 阶段再次通过 3/3，12.147s 含重编。Codex startup-cleanup 曾回收 3 份工作树，按 2e23f670c5、6cdc263、dab82d5 原位恢复，用 e0cc70599e 比对恢复的 14 份文件完全一致，已加锁。
+
+四仓组合面改为实际清点、锁定离线执行、逐例 started/terminal 与唯一 summary 双核。cargo t --list 正常，首次 --select-only 与控制组因外置目标目录退出 2。改在专用 worktree/target，等待 627.465s，八组 --select-only 通过，cargo t web-delivery-controls generated-delivery-controls --out .../controls-b 退出 0，3.260s，分别 14/14（1.062s）、15/15（0.442s），无忽略。补跑 test_web_test_ownership 2/2（0.069s）。仅控制组，四仓真运行仍待 lang-web-e2e 等。
+
+T-02 的现役入口合同以 pac.at 外置 ash-server、启动脚本、pytest、README 核定为 ACE/AV merged 与 Vue 独立 HTTP，未声明 AV split。Windows 正式 v7 的 1324 T-04 已接收，Linux 开发态的同源 CLI、工具、so 及 COSMIC 结果交联合清单。按 r2 保留两个旧参数的原行为，删除及其最终负控属 T-04。当前签入范围为 AC-02 指定的基本业务，未扩展为原富交互全量认证。
 
 ## 10. 待澄清事项
 
