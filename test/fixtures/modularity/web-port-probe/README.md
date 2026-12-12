@@ -1,3 +1,27 @@
+# ACE/AV HTTP consumer checks
+
+Run from this directory with the AutoWeb sibling checkout available. Use a
+dedicated CARGO_TARGET_DIR. The external-runtime feature selects the production
+AutoWeb source through the boundary consumer.
+
+```powershell
+cargo metadata --locked --offline --features external-runtime --format-version 1
+cargo build --locked --offline --features external-runtime --bin web-port-probe --bin session --bin isolation
+$bin = "$env:CARGO_TARGET_DIR/debug"
+foreach ($mode in 'installed','missing','plain','pre-stopped') {
+    python -B probe.py --mode $mode --exe "$bin/web-port-probe.exe"
+}
+python -B t02_session_probe.py --sdk-exe "$bin/web-port-probe.exe" --session-exe "$bin/session.exe" --isolation-exe "$bin/isolation.exe"
+# Negative control, must fail with E0277 on the AV owner
+cargo check --locked --offline --bin web-port-probe --features external-runtime,compile-fail-owner-send
+```
+
+The service checks use real listeners, independent AV engines, a nonzero
+handler exit and cancellation during shutdown. The historical VM-only commands
+below describe their original environment.
+
+---
+
 # PLAN-890 HTTP host feasibility probes
 
 These bounded probes check the explicit host handoff. The original Core-only

@@ -11,6 +11,7 @@ import tempfile
 import time
 import uuid
 
+from av_source import write_service
 from t02_closeout_audit import ports, get, ready, stop
 
 
@@ -20,11 +21,11 @@ def configured(root, sdk, dynamic):
         declared = 0
     nonce = uuid.uuid4().hex
     source, config = root / "sdk.at", root / "sdk.json"
-    source.write_text('#[api(method = "GET", path = "/identity")]\nfn identity() str { "' + nonce + '" }\n')
+    write_service(source, "/identity", nonce)
     config.write_text(json.dumps({"profile": "development", "listen": {"port": declared}, "limits": {"drain_timeout_ms": 200}}))
     with (root / "sdk.out").open("w+") as out, (root / "sdk.err").open("w+") as err:
         child = subprocess.Popen([str(sdk), str(source), "--install-adapter"], stdin=subprocess.PIPE, stdout=out, stderr=err, text=True,
-                                 env=dict(os.environ, PLAN890_AUDIT_ACTIVE_CONFIG=str(config), PLAN890_EXPLICIT_LAUNCH="1", AUTO_HTTP_PORT=str(fallback), AUTO_EXECUTION_ENGINE="autovm"))
+                                 env=dict(os.environ, PLAN890_AUDIT_ACTIVE_CONFIG=str(config), PLAN890_EXPLICIT_LAUNCH="1", AUTO_HTTP_PORT=str(fallback), AUTO_EXECUTION_ENGINE="av"))
         try:
             deadline = time.monotonic() + 8
             bound = None
@@ -54,6 +55,8 @@ def configured(root, sdk, dynamic):
         err.seek(0)
         diagnostics = err.read()
         assert "probe logger joined instance=" in diagnostics, diagnostics
+        drain = [json.loads(line) for line in diagnostics.splitlines() if '"event":"drain"' in line]
+        assert len(drain) == 1 and drain[0]["trigger"] == "shutdown_endpoint" and drain[0]["delivered"] is True, drain
         print(json.dumps({"case": "explicit-launch-port0" if dynamic else "explicit-launch-priority", "bound": bound, "config_hash": expected_hash, "exit": child.returncode, "log_join": True}))
 
 
@@ -65,22 +68,26 @@ def failure_then_service(root, session, cancel):
     second, _ = ports()
     sources, configs = [], []
     for index, port in enumerate((occupied.getsockname()[1], second)):
-        source, config = root / f"session{index}.at", root / f"session{index}.json"
-        source.write_text('#[api(method = "GET", path = "/value")]\nfn value() str { "' + nonce + '" }\n'
-                          '#[api(method = "GET", path = "/slow")]\nfn slow() ~int { delay_async(4000) }\n'
-                          '#[api(method = "GET", path = "/bad")]\nfn bad() int { delay_async(20).await\npanic("controlled async failure")\n0 }\n')
+        source, config = root / f"s{index}-{int(cancel)}.at", root / f"session{index}.json"
+        write_service(source, "/value", nonce, failures=True)
         config.write_text(json.dumps({"profile": "development", "listen": {"port": port}, "limits": {"drain_timeout_ms": 100}, "observability": {"log_sink_capacity": 128}}))
         sources.append(source)
         configs.append(config)
     pending = None
     with (root / "session.out").open("w+") as out, (root / "session.err").open("w+") as err:
         child = subprocess.Popen([str(session), *map(str, sources), *map(str, configs)], stdin=subprocess.PIPE, stdout=out, stderr=err, text=True,
-                                 env=dict(os.environ, AUTO_EXECUTION_ENGINE="autovm", PLAN890_NETWORK_TAIL_MS="150"))
+                                 env=dict(os.environ, AUTO_EXECUTION_ENGINE="av", PLAN890_NETWORK_TAIL_MS="150"))
         try:
             ready(child, [second], "/value", nonce)
-            status, _ = get(second, "/bad")
-            assert status == 500
+            status, failure = get(second, "/bad")
+            assert status == 500 and failure["detail"] == "av service program exit: 37", failure
             if cancel:
+                child.stdin.write("park\n")
+                child.stdin.flush()
+                deadline = time.monotonic() + 5
+                while "owner parked" not in (root / "session.out").read_text():
+                    assert child.poll() is None and time.monotonic() < deadline
+                    time.sleep(0.02)
                 pending = socket.create_connection(("127.0.0.1", second), timeout=2)
                 pending.sendall(b"GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                 time.sleep(0.05)
@@ -116,7 +123,7 @@ def failure_then_service(root, session, cancel):
             assert len(slow) == 1 and slow[0]["outcome"] == "canceled", slow
         with socket.socket() as released:
             released.bind(("127.0.0.1", second))
-        print(json.dumps({"case": "failure-then-cancel" if cancel else "failure-then-shutdown", "exit": child.returncode, "async_error_event": bad, "cancel_event": slow, "actual_join_and_registries": True}))
+        print(json.dumps({"case": "failure-then-cancel" if cancel else "failure-then-shutdown", "exit": child.returncode, "av_exit_error_event": bad, "cancel_event": slow, "actual_join_and_registries": True}))
 
 
 def interleaved_launch(root, isolation, negative=False):
@@ -125,16 +132,13 @@ def interleaved_launch(root, isolation, negative=False):
     sources, configs = [], []
     for index, port in enumerate((a, b)):
         source, config = root / f"gap{index}.at", root / f"gap{index}.json"
-        text = '#[api(method = "GET", path = "/value")]\nfn value() str { "' + tokens[index] + '" }\n'
-        if index == 0:
-            text += 'fn main() { delay_async(300).await }\n'
-        source.write_text(text)
+        write_service(source, "/value", tokens[index])
         config.write_text(json.dumps({"profile": "development", "listen": {"port": port}, "limits": {"max_inflight_requests": 20 + index, "drain_timeout_ms": 100}}))
         sources.append(source)
         configs.append(config)
     with (root / "gap.out").open("w+") as out, (root / "gap.err").open("w+") as err:
         child = subprocess.Popen([str(isolation), *map(str, sources), str(a), str(b), *map(str, configs)], stdin=subprocess.PIPE, stdout=out, stderr=err, text=True,
-                                 env=dict(os.environ, PLAN890_METADATA_GAP="1", PLAN890_USE_LAUNCH="1", PLAN890_SWAP_LAUNCH_NEGATIVE="1" if negative else "0", AUTO_EXECUTION_ENGINE="autovm"))
+                                 env=dict(os.environ, PLAN890_METADATA_GAP="1", PLAN890_USE_LAUNCH="1", PLAN890_SWAP_LAUNCH_NEGATIVE="1" if negative else "0", AUTO_EXECUTION_ENGINE="av"))
         try:
             ready(child, [b], "/value", tokens[1])
             ready(child, [a], "/value", tokens[0])
@@ -151,7 +155,7 @@ def interleaved_launch(root, isolation, negative=False):
             while "first owner drained independently" not in (root / "gap.out").read_text():
                 assert child.poll() is None and time.monotonic() < deadline
                 time.sleep(0.02)
-            # B activates first while A is parked in main. stop-first is
+            # B activates first while A is parked before serving. stop-first is
             # activation order; the surviving service is A.
             assert get(a, "/value") == (200, tokens[0])
             assert get(a, "/__auto/health/ready")[1] == identities[0]
@@ -169,7 +173,7 @@ def main():
     parser.add_argument("--session-exe", type=Path, required=True)
     parser.add_argument("--isolation-exe", type=Path, required=True)
     args = parser.parse_args()
-    scratch = Path(__file__).resolve().parent / "target" / "t02-session"
+    scratch = Path(tempfile.gettempdir()) / "t02-session"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         root = Path(directory)

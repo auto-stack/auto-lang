@@ -1,138 +1,56 @@
-//! Actual two-service metadata isolation oracle on one local VM owner thread.
-use auto_lang_core::vm::host_capabilities::http_service::{
-    self, HttpServiceFuture, HttpServiceHost, HttpVmOwner,
+//! Two independent compiled AV programs on the same local owner thread.
+use auto_host_runtime::{
+    host_runtime::http_service_launch::{
+        current_http_service_launch, with_http_service_launch_async, HttpServiceLaunch,
+    },
+    http_service_config::resolve_service_config,
 };
-use std::{
-    cell::RefCell,
-    io::BufRead,
-    sync::{Arc, Mutex},
-};
+#[cfg(not(feature = "external-runtime"))]
+use auto_web as web;
+use std::{io::BufRead, path::Path, sync::Arc, time::Duration};
+use tokio::{sync::watch, task::JoinHandle};
+#[cfg(feature = "external-runtime")]
+use web_runtime_boundary_probe as web;
 
-thread_local! {
-    static SERVICES: RefCell<Vec<tokio::task::JoinHandle<auto_lang_core::AutoResult<()>>>> = const { RefCell::new(Vec::new()) };
+fn flag(name: &str) -> bool {
+    std::env::var(name).as_deref() == Ok("1")
 }
 
-struct Adapter {
-    label: &'static str,
-    index: usize,
-    addresses: Vec<String>,
-    shutdowns: Arc<Mutex<Vec<tokio::sync::watch::Sender<bool>>>>,
-    configuration: Option<Arc<auto_lang_core::http_service_config::HttpServiceConfig>>,
+struct Service {
+    stop: watch::Sender<bool>,
+    task: JoinHandle<auto_host_runtime::AutoResult<()>>,
+    receipt: Arc<web::av_service::AvServiceReceipt>,
 }
 
-impl HttpServiceHost for Adapter {
-    fn serve(&self, owner: HttpVmOwner) -> HttpServiceFuture {
-        eprintln!("isolation host={} activated", self.label);
-        #[cfg(feature = "external-runtime")]
-        eprintln!("isolation runtime=external");
-        let mut controls = self.shutdowns.lock().unwrap();
-        let address = self.addresses[self.index].clone();
-        let (sender, receiver) = tokio::sync::watch::channel(false);
-        controls.push(sender.clone());
-        let configuration = if std::env::var("PLAN890_USE_LAUNCH").as_deref() == Ok("1") {
-            let config = owner
-                .launch()
-                .expect("invocation launch missing")
-                .settings::<auto_lang_core::http_service_config::HttpServiceConfig>()
-                .expect("wrong launch type");
-            Some(config)
-        } else {
-            self.configuration.clone()
-        };
-        Box::pin(async move {
-            #[cfg(not(feature = "external-runtime"))]
-            assert!(
-                configuration.is_none(),
-                "configured probe requires external-runtime"
-            );
-            #[cfg(not(feature = "external-runtime"))]
-            let service = auto_web::serve_owned(
-                owner,
-                &address,
-                auto_web::http_transport::TransportConfig::from_env(),
-                receiver,
-            );
-            #[cfg(feature = "external-runtime")]
-            let service: HttpServiceFuture = match configuration {
-                Some(config) => Box::pin(web_runtime_boundary_probe::serve_service_owned(
-                    owner, address, config, sender, receiver,
-                )),
-                None => Box::pin(web_runtime_boundary_probe::serve_owned(
-                    owner, address, sender, receiver,
-                )),
-            };
-            SERVICES.with(|services| {
-                services
-                    .borrow_mut()
-                    .push(tokio::task::spawn_local(service))
-            });
-            tokio::task::yield_now().await;
-            Ok(())
-        })
+impl Service {
+    async fn drain(self) {
+        let _ = self.stop.send(true);
+        self.task.await.unwrap().unwrap();
+        assert_eq!(self.receipt.legacy_dispatches(), 0);
     }
 }
 
 fn main() {
-    if std::env::var("PLAN890_EMBEDDING_RATE_DEFAULT").as_deref() == Ok("1") {
-        // Real compatibility SDK setter in Core, not this external source
-        // crate's former private copy of the process configuration.
-        auto_lang_core::vm::ffi::http_server::set_rate_limit(1, 60_000);
-        eprintln!("isolation embedding rate default=1");
-    }
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let first = std::fs::read_to_string(&args[0]).unwrap();
-    let second = std::fs::read_to_string(&args[1]).unwrap();
-    let adapter = Arc::new(Adapter {
-        label: "first",
-        index: 0,
-        addresses: vec![
-            format!("127.0.0.1:{}", args[2]),
-            format!("127.0.0.1:{}", args[3]),
-        ],
-        shutdowns: Arc::new(Mutex::new(Vec::new())),
-        configuration: args.get(4).map(|path| {
-            Arc::new(
-                auto_lang_core::http_service_config::resolve_service_config(
-                    &std::fs::read_to_string(path).unwrap(),
-                    None,
-                )
-                .unwrap(),
-            )
-        }),
-    });
-    assert!(http_service::install_process_http_service_host_if_absent(
-        adapter.clone()
-    ));
-    let replacement = Arc::new(Adapter {
-        label: "second",
-        index: 1,
-        addresses: adapter.addresses.clone(),
-        shutdowns: adapter.shutdowns.clone(),
-        configuration: args.get(5).map(|path| {
-            Arc::new(
-                auto_lang_core::http_service_config::resolve_service_config(
-                    &std::fs::read_to_string(path).unwrap(),
-                    None,
-                )
-                .unwrap(),
-            )
-        }),
-    });
-    if std::env::var("PLAN890_USE_LAUNCH").as_deref() == Ok("1") {
-        for (index, configuration) in [&adapter.configuration, &replacement.configuration]
-            .into_iter()
-            .enumerate()
-        {
+    let gap = flag("PLAN890_METADATA_GAP");
+    let ordinary = flag("PLAN890_ORDINARY_FIRST");
+    let configs = [0, 1].map(|index| {
+        args.get(4 + index).map(|path| {
+            let cfg = Arc::new(
+                resolve_service_config(&std::fs::read_to_string(path).unwrap(), None).unwrap(),
+            );
             eprintln!(
                 "launch config index={} expected_hash={:016x}",
                 index,
-                configuration.as_ref().unwrap().effective_config_hash()
+                cfg.effective_config_hash()
             );
-        }
+            cfg
+        })
+    });
+    let mut launches = configs.map(|cfg| cfg.map(HttpServiceLaunch::new));
+    if flag("PLAN890_SWAP_LAUNCH_NEGATIVE") {
+        launches.swap(0, 1);
     }
-    assert!(!http_service::install_process_http_service_host_if_absent(
-        replacement.clone()
-    ));
     let (commands, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let controller = std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -148,92 +66,113 @@ fn main() {
         .build()
         .unwrap();
     tokio::task::LocalSet::new().block_on(&runtime, async {
-        if std::env::var("PLAN890_METADATA_GAP").as_deref() == Ok("1") {
-            use std::future::Future;
-            let mut first_launch = adapter
-                .configuration
-                .clone()
-                .map(http_service::HttpServiceLaunch::new);
-            let mut second_launch = replacement
-                .configuration
-                .clone()
-                .map(http_service::HttpServiceLaunch::new);
-            if std::env::var("PLAN890_SWAP_LAUNCH_NEGATIVE").as_deref() == Ok("1") {
-                std::mem::swap(&mut first_launch, &mut second_launch);
+        let mut services = Vec::new();
+        let mut ordinary_task = None;
+        let (activated, mut order) = tokio::sync::mpsc::unbounded_channel();
+        for (index, launch) in launches.into_iter().enumerate() {
+            if index == 1 && !gap {
+                assert_eq!(receiver.recv().await.as_deref(), Some("second"));
             }
-            let mut pending = Box::pin(http_service::with_http_service_launch_async(
-                first_launch,
-                auto_lang_core::execute_autovm(&first, true),
+            let source = std::fs::read_to_string(&args[index]).unwrap();
+            if index == 0 && ordinary {
+                let program = ace_av::console_host::compile(&source, "d_main").unwrap();
+                ordinary_task = Some(tokio::task::spawn_local(async move {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    assert!(current_http_service_launch().is_none());
+                    let mut host = ace_av::console_host::ConsoleCapture::default();
+                    let (out, _) = program
+                        .run(
+                            &["console.stdout".to_owned()],
+                            &Default::default(),
+                            &ace_av_core::av::CancelFlag::new(false),
+                            &mut host,
+                        )
+                        .unwrap();
+                    assert!(matches!(
+                        out,
+                        ace_av_core::contract::ExecOutcome::Success { .. }
+                    ));
+                    println!(
+                        "gap first result={}",
+                        String::from_utf8(host.stdout).unwrap().trim_end()
+                    );
+                }));
+                continue;
+            }
+            let scratch = Path::new(&args[index]).with_extension("owner");
+            let engine = web::av_service::AvServiceEngine::new(&source, &scratch).unwrap();
+            let receipt = engine.receipt();
+            let address = format!("127.0.0.1:{}", args[2 + index]);
+            let (stop, rx) = watch::channel(false);
+            let sender = stop.clone();
+            let label = ["first", "second"][index];
+            let notify = activated.clone();
+            let task =
+                tokio::task::spawn_local(with_http_service_launch_async(launch, async move {
+                    if gap && index == 0 {
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                    }
+                    eprintln!("isolation host={label} activated");
+                    notify.send(index).unwrap();
+                    #[cfg(feature = "external-runtime")]
+                    {
+                        eprintln!("isolation runtime=external");
+                        web::serve_owned(engine, address, sender, rx).await
+                    }
+                    #[cfg(not(feature = "external-runtime"))]
+                    {
+                        let _keep = sender;
+                        assert!(current_http_service_launch().is_none());
+                        web::http_server::serve_av(
+                            engine,
+                            &address,
+                            web::http_transport::TransportConfig::from_env(),
+                            rx,
+                        )
+                        .await
+                    }
+                }));
+            services.push((
+                index,
+                Service {
+                    stop,
+                    task,
+                    receipt,
+                },
             ));
-            std::future::poll_fn(|cx| {
-                assert!(
-                    pending.as_mut().poll(cx).is_pending(),
-                    "first main must actually park"
-                );
-                std::task::Poll::Ready(())
-            })
-            .await;
-            http_service::set_process_default_http_service_host(replacement);
-            http_service::with_http_service_launch_async(
-                second_launch,
-                auto_lang_core::execute_autovm(&second, true),
-            )
-            .await
-            .unwrap();
-            if std::env::var("PLAN890_ORDINARY_FIRST").as_deref() == Ok("1") {
-                http_service::clear_process_default_http_service_host();
-            } else {
-                http_service::set_process_default_http_service_host(adapter.clone());
-            }
-            let outcome = pending.await.unwrap();
-            println!("gap first result={}", outcome.0);
-        } else {
-            auto_lang_core::execute_autovm(&first, true).await.unwrap();
-            assert_eq!(receiver.recv().await.as_deref(), Some("second"));
-            http_service::set_process_default_http_service_host(replacement);
-            auto_lang_core::execute_autovm(&second, true).await.unwrap();
+            // Poll the first invocation before constructing the second owner.
+            tokio::task::yield_now().await;
+            assert!(current_http_service_launch().is_none());
         }
-        http_service::clear_process_default_http_service_host();
+        drop(activated);
+        let first_index = order.recv().await.unwrap();
+        if gap {
+            assert_eq!(first_index, 1);
+        }
+        if let Some(handle) = ordinary_task {
+            handle.await.unwrap();
+        }
         let mut command = receiver.recv().await.unwrap();
-        let first_stopped = command == "stop-first";
-        if first_stopped {
-            let _ = adapter.shutdowns.lock().unwrap()[0].send(true);
-            let first_service = SERVICES.with(|services| services.borrow_mut().remove(0));
-            first_service.await.unwrap().unwrap();
+        if command == "stop-first" {
+            let pos = services
+                .iter()
+                .position(|(id, _)| *id == first_index)
+                .unwrap();
+            services.remove(pos).1.drain().await;
             println!("first owner drained independently");
             command = receiver.recv().await.unwrap();
         }
         assert_eq!(command, "shutdown");
-        for shutdown in adapter
-            .shutdowns
-            .lock()
-            .unwrap()
-            .iter()
-            .skip(usize::from(first_stopped))
-        {
-            shutdown.send(true).unwrap();
+        for (_, service) in services {
+            service.drain().await;
         }
-        let services = SERVICES.with(|services| std::mem::take(&mut *services.borrow_mut()));
-        for service in services {
-            service.await.unwrap().unwrap();
-        }
-        #[cfg(not(feature = "external-runtime"))]
-        assert_eq!(auto_web::http_server::live_scope_count(), 0);
+        assert_eq!(web::http_server::live_scope_count(), 0);
+        assert_eq!(web::http_file_service::file_active_count(), 0);
+        assert_eq!(web::http_file_service::file_queued_count(), 0);
+        assert_eq!(web::http_upload_service::upload_session_count(), 0);
+        assert_eq!(web::http_upload_service::upload_staged_count(), 0);
         #[cfg(feature = "external-runtime")]
-        assert_eq!(
-            web_runtime_boundary_probe::http_server::live_scope_count(),
-            0
-        );
-        assert_eq!(
-            auto_lang_core::vm::ffi::http_server_file::vm_file_response_count(),
-            0
-        );
-        assert_eq!(
-            auto_lang_core::vm::ffi::http_upload::vm_upload_counts(),
-            (0, 0, 0)
-        );
-        assert_eq!(auto_lang_core::vm::ffi::http_stream::stream_live_count(), 0);
-        assert_eq!(auto_lang_core::vm::ffi::async_http::live_op_count(), 0);
+        assert_eq!(web::http_transport::live_network_tails(), 0);
         println!("two owners drained");
     });
     controller.join().unwrap();
