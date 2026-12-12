@@ -1,14 +1,15 @@
-"""Real borrowed-VM listener and direct-language missing-provider controls."""
+"""Blocking AV owner and external consumer capability checks."""
 import argparse
 import http.client
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess
 import tempfile
 import time
 import uuid
+
+from av_source import write_blocking_service
 
 
 def main():
@@ -21,35 +22,46 @@ def main():
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     address = f"127.0.0.1:{port}"
-    source = ('#[api(method = "GET", path = "/api/value/:id")]\n'
-              f'fn value(id int, suffix str) str {{ "{token}" }}\n'
-              'fn main() {}\n')
-    if args.mode.startswith("language-"):
-        source = ('use auto.http\n' + source.replace('fn main() {}',
-                  f'fn main() {{ http.server_listen(http.server(), "{address}") }}'))
-    scratch = Path(__file__).resolve().parent / "target/direct-language"
-    scratch.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.gettempdir())
     with tempfile.TemporaryDirectory(prefix="plan890-blocking-", dir=scratch) as directory:
         path = Path(directory) / "main.at"
-        path.write_text(source, encoding="utf-8")
+        # The language-level listener was removed with AutoVM. Exercise
+        # the original expression as a separate no-fallback control before
+        # running the supported host-managed AV equivalent.
+        mode = args.mode.removeprefix("language-")
+        if args.mode.startswith("language-"):
+            path.write_text(
+                '#[api(method = "GET", path = "/api/value/:id")]\n'
+                f'fn value(id int, suffix str) Str {{ return "{token}" }}\n'
+                f'fn main() int {{ http.server_listen(http.server(), "{address}"); return 0 }}\n',
+                encoding="utf-8",
+            )
+            old = [str(args.exe.resolve()), str(path), address]
+            if mode == "installed":
+                old.append("--install-adapter")
+            if mode == "unsupported":
+                old.append("--async-only")
+            retired = subprocess.run(old, input="shutdown\n", text=True, capture_output=True, timeout=20)
+            assert retired.returncode != 0, retired
+            assert "source.undefined" in retired.stderr and "server_listen" in retired.stderr, retired
+            with socket.socket() as released:
+                released.bind(("127.0.0.1", port))
+            print(json.dumps({"retired_expression": "http.server_listen", "exit": retired.returncode}))
+        write_blocking_service(path, token, mode.startswith("direct-"))
         with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as output, tempfile.TemporaryFile(mode="w+", encoding="utf-8") as errors:
             command = [str(args.exe.resolve()), str(path), address]
-            if args.mode in ("installed", "direct-installed", "language-installed"):
+            if mode in ("installed", "direct-installed"):
                 command.append("--install-adapter")
-            if args.mode.startswith("direct-") or args.mode == "unsupported":
-                command.append("--direct-native")
-            if args.mode in ("unsupported", "language-unsupported"):
+            if mode == "unsupported":
                 command.append("--async-only")
             child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=output, stderr=errors, text=True)
             try:
-                if args.mode not in ("installed", "direct-installed", "language-installed"):
+                if mode not in ("installed", "direct-installed"):
                     child.communicate(input="", timeout=20)
                     errors.seek(0)
                     diagnostics = errors.read()
                     assert child.returncode != 0, diagnostics
-                    assert ("does not support blocking listeners" if args.mode in ("unsupported", "language-unsupported") else "adapter is not installed") in diagnostics, diagnostics
-                    if args.mode.startswith("language-"):
-                        assert "RuntimeError" in diagnostics, diagnostics
+                    assert ("does not support blocking listeners" if mode == "unsupported" else "adapter is not installed") in diagnostics, diagnostics
                     with socket.socket() as released:
                         released.bind(("127.0.0.1", port))
                     print(json.dumps({"mode": args.mode, "child_exit": child.returncode, "no_listener": True}))
@@ -70,13 +82,13 @@ def main():
                         raise AssertionError(errors.read())
                     try:
                         observed = request("/api/value/17?suffix=ok")
-                        if observed == ((404, b"Not Found") if args.mode == "direct-installed" else (200, json.dumps(token).encode())):
+                        if observed == ((404, b"") if mode == "direct-installed" else (200, json.dumps(token).encode())):
                             break
                     except (OSError, http.client.HTTPException):
                         pass
                     time.sleep(0.05)
-                if args.mode == "direct-installed":
-                    assert observed == (404, b"Not Found"), observed
+                if mode == "direct-installed":
+                    assert observed == (404, b""), observed
                 else:
                     assert observed == (200, json.dumps(token).encode()), observed
                     assert request("/api/value/17")[0] == 400
@@ -87,16 +99,14 @@ def main():
                 assert child.wait(timeout=15) == 0
                 errors.seek(0)
                 diagnostics = errors.read()
-                assert "blocking runtime=external" in diagnostics, diagnostics
-                assert "handler_tasks_delta=0 owner_thread_preserved=true" in diagnostics, diagnostics
-                assert "blocking shutdown wake=true" in diagnostics, diagnostics
-                assert "blocking controller_joined=true" in diagnostics, diagnostics
-                if args.mode == "language-installed":
-                    assert "blocking adapter async_activation=true" not in diagnostics, diagnostics
-                    assert diagnostics.count("blocking runtime=external") == 1, diagnostics
+                assert "shutdown wake=true controller_joined=true owner_thread_preserved=true scopes_delta=0" in diagnostics, diagnostics
+                expected_calls = 0 if mode == "direct-installed" else 3
+                assert f"scopes_delta=0 av={expected_calls}" in diagnostics, diagnostics
                 output.seek(0)
-                assert ("direct native returned=true" if args.mode == "direct-installed" else "blocking returned=") in output.read()
-                print(json.dumps({"mode": args.mode, "exact_json": args.mode in ("installed", "language-installed"), "unknown_route": 404, "owner_returned": True, "handler_tasks_delta": 0, "controller_joined": True, "single_explicit_activation": args.mode == "language-installed"}))
+                assert "blocking returned=true" in output.read()
+                print(json.dumps({"mode": args.mode, "exact_json": mode != "direct-installed",
+                                  "unknown_route":404, "owner_returned":True, "scopes_delta":0,
+                                  "controller_joined":True}))
             finally:
                 if child.poll() is None:
                     # Failure cleanup only, never counted as a successful return.

@@ -1,268 +1,95 @@
-//! Borrowed VM owner test. No VM, task or AST is sent to the controller thread.
-use auto_lang_core::vm::host_capabilities::http_service::{
-    messages::HttpProgramMetadata, BlockingListenerKind, HttpServiceFuture, HttpServiceHost,
-    HttpVmOwner,
-};
-use std::io::BufRead;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
-static STOP: AtomicBool = AtomicBool::new(false);
-// Inspect actual retained credentials, distinguishing live ownership from the
-// VM's bounded RC grace queue. This is a probe over existing public SDK data.
-fn retained_credentials(vm: &auto_lang_core::vm::engine::AutoVM) -> Vec<(u64, Option<u32>)> {
-    vm.heap_objects
+//! Synchronous SDK caller driving the checked AV service on its owner thread.
+use auto_web::web_host_port::{WebHostedService, WebListenKind, WebListenRequest, WebRouteDecl};
+use std::{io::BufRead, path::Path};
+use tokio::sync::watch;
+
+fn listen(engine: auto_web::av_service::AvServiceEngine, address: &str) -> Result<(), String> {
+    let routes = engine.routes().to_vec();
+    let declarations: Vec<_> = routes
         .iter()
-        .filter_map(|entry| {
-            let object = entry.value().read().unwrap();
-            let resource = object
-                .as_any()
-                .downcast_ref::<auto_lang_core::vm::ffi::http_return_resource::HttpReturnResource>(
-            )?;
-            if vm.rc_count(*entry.key()) == 0 {
-                return None;
-            }
-            assert_eq!(resource.owner, vm.instance_id);
-            let iterator = match resource.kind {
-                auto_lang_core::vm::ffi::http_return_resource::HttpReturnKind::Sse {
-                    iterator_id,
-                } => Some(iterator_id),
-                _ => None,
-            };
-            Some((*entry.key(), iterator))
-        })
-        .collect()
-}
-
-struct Adapter {
-    address: String,
-    legacy: bool,
-    swap_legacy_grade: bool,
-}
-impl HttpServiceHost for Adapter {
-    fn serve(&self, owner: HttpVmOwner) -> HttpServiceFuture {
-        eprintln!("blocking adapter async_activation=true");
-        let address = self.address.clone();
-        let legacy = self.legacy;
-        Box::pin(async move {
-            let (vm, _) = owner.into_local_parts();
-            if legacy {
-                // Exercise the actual public compatibility SDK entry, not a
-                // private runtime call or hand-built VM response.
-                // Produce a real lazy generator through the existing VM SDK.
-                // Its live iterator key intentionally collides with JSON zero.
-                let seed_task_id = vm.spawn_task(0, 8192);
-                let seed_task = vm.tasks.get(&seed_task_id).unwrap().value().clone();
-                let mut seed_task = seed_task.try_lock().unwrap();
-                vm.call_fn_by_name_http(&mut seed_task, "collision_seed", 0)
-                    .map_err(|error| auto_lang_core::error::AutoError::Msg(format!("{error:?}")))?;
-                let value = seed_task.ram.pop_nv();
-                let slot = seed_task.ram.sp;
-                seed_task.ram.raw_nv[slot] = 0;
-                let stake = auto_lang_core::vm::native::StakeGuard::nv(&vm, value);
-                let Some(auto_lang_core::vm::ffi::http_return_resource::ResourceClaim::Sse {
-                    iterator_id,
-                }) = auto_lang_core::vm::ffi::http_return_resource::resolve_resource(&vm, value)
-                else {
-                    panic!("real seed did not produce its Sse credential");
-                };
-                assert_eq!(
-                    iterator_id, 0,
-                    "collision must use the actual first live key"
-                );
-                drop(seed_task);
-                vm.remove_task(seed_task_id);
-                auto_lang_core::vm::ffi::http_server::serve_blocking_stdnet(&vm, &address);
-                let (_, seed) = vm
-                    .iterators
-                    .remove(&iterator_id)
-                    .expect("ordinary integer must leave caller iterator alive");
-                match seed {
-                    auto_lang_core::vm::engine::Iterator::Generator(state) => {
-                        assert!(
-                            !state.started && state.task_id.is_none(),
-                            "ordinary integer must not pull caller generator"
-                        );
-                    }
-                    _ => panic!("seed identity changed"),
-                }
-                drop(stake);
-                assert!(
-                    retained_credentials(&vm).is_empty(),
-                    "caller and request credential ownership released before VM drop"
-                );
-                eprintln!("legacy collision actual_key=0 caller_generator_untouched=true");
-                Ok(())
-            } else {
-                auto_lang_core::vm::host_capabilities::http_service::listen_registered(
-                    &vm, &address,
-                )
-            }
-        })
-    }
-    fn listen_blocking(
-        &self,
-        vm: &auto_lang_core::vm::engine::AutoVM,
-        address: &str,
-        metadata: Arc<HttpProgramMetadata>,
-        kind: BlockingListenerKind,
-    ) -> auto_lang_core::AutoResult<()> {
-        // Fixture-only wrong-grade mutation: the wire oracle must reject it.
-        let effective_kind = if self.swap_legacy_grade && kind == BlockingListenerKind::LegacyStdnet
-        {
-            BlockingListenerKind::ServerHandle
-        } else {
-            kind
-        };
-        #[cfg(feature = "external-runtime")]
-        {
-            eprintln!(
-                "blocking runtime=external owner={:?}",
-                std::thread::current().id()
-            );
-            let owner_thread = std::thread::current().id();
-            let tasks_before = vm.tasks.len();
-            let iterators_before = vm.iterators.len();
-            let result = web_runtime_boundary_probe::listen_borrowed(
-                vm,
-                address,
-                metadata,
-                effective_kind,
-                &STOP,
-            );
-            assert_eq!(std::thread::current().id(), owner_thread);
-            assert_eq!(
-                vm.tasks.len(),
-                tasks_before,
-                "all fresh handler tasks removed"
-            );
-            if kind == BlockingListenerKind::LegacyStdnet {
-                assert_eq!(
-                    vm.iterators.len(),
-                    iterators_before,
-                    "legacy iterator reclaimed before VM drop"
-                );
-                assert_eq!(
-                    auto_lang_core::vm::ffi::http_server_file::vm_file_response_count(),
-                    0
-                );
-                let retained = retained_credentials(vm);
-                assert_eq!(
-                    retained.len(),
-                    1,
-                    "only caller-owned seed remains; no retained request credentials"
-                );
-                assert_eq!(
-                    retained[0].1,
-                    Some(0),
-                    "remaining credential is the unrelated seed"
-                );
-                eprintln!("legacy terminal iterators_delta=0 file_descriptors=0 request_credential_owners=0");
-            }
-            eprintln!("blocking terminal handler_tasks_delta=0 owner_thread_preserved=true");
-            result
-        }
-        #[cfg(not(feature = "external-runtime"))]
-        {
-            let _ = (vm, address, metadata, kind, effective_kind);
-            Err("blocking fixture requires external-runtime".into())
-        }
-    }
-}
-struct AsyncOnly;
-impl HttpServiceHost for AsyncOnly {
-    fn serve(&self, _owner: HttpVmOwner) -> HttpServiceFuture {
-        Box::pin(async { Ok(()) })
-    }
-}
-
-fn main() {
-    let args: Vec<_> = std::env::args().collect();
-    let source = std::fs::read_to_string(&args[1]).unwrap();
-    let address = args[2].clone();
-    if args.iter().any(|arg| arg == "--install-adapter") {
-        auto_lang_core::vm::host_capabilities::http_service::install_process_http_service_host_if_absent(
-            Arc::new(Adapter { address: address.clone(), legacy: args.iter().any(|arg| arg == "--legacy"), swap_legacy_grade: args.iter().any(|arg| arg == "--swap-legacy-grade") }));
-    }
-    if args.iter().any(|arg| arg == "--async-only") {
-        auto_lang_core::vm::host_capabilities::http_service::set_process_default_http_service_host(
-            Arc::new(AsyncOnly),
-        );
-    }
+        .map(|r| WebRouteDecl::new(&r.method, &r.path, &r.fn_name))
+        .collect();
+    WebHostedService::admit(
+        &declarations,
+        &WebListenRequest::new(address, WebListenKind::ServerHandle),
+    )
+    .map_err(|e| e.message())?;
+    let owner = std::thread::current().id();
+    let receipt = engine.receipt();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let (stop, shutdown) = watch::channel(false);
     let controller = std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines() {
-            if matches!(line.as_deref(), Ok("shutdown")) {
-                STOP.store(true, Ordering::Release);
-                let wake = std::net::TcpStream::connect(&address).is_ok();
-                eprintln!("blocking shutdown wake={wake}");
-                break;
-            }
-        }
+        let line = std::io::stdin().lock().lines().next();
+        let requested = matches!(line,Some(Ok(ref s)) if s=="shutdown");
+        stop.send(true).is_ok() && requested
     });
-    if args.iter().any(|arg| arg == "--direct-legacy") {
-        let vm = auto_lang_core::vm::engine::AutoVM::new_without_host_snapshot(
-            auto_lang_core::vm::virt_memory::VirtualFlash::new(0),
-            8192,
-        );
-        auto_lang_core::vm::ffi::http_server::serve_blocking_stdnet(&vm, &args[2]);
-        controller
-            .join()
-            .expect("owned compatibility controller joined");
-        println!("legacy compatibility returned=unit");
-        return;
+    let metadata = std::sync::Arc::new(auto_web::http_server::HttpProgramMetadata {
+        routes,
+        ..Default::default()
+    });
+    let before = auto_web::http_server::live_scope_count();
+    let result = tokio::task::LocalSet::new().block_on(
+        &runtime,
+        auto_web::http_server::with_owner_metadata(metadata, async {
+            auto_web::http_server::serve_av(
+                engine,
+                address,
+                auto_web::http_transport::TransportConfig::from_env(),
+                shutdown,
+            )
+            .await
+        }),
+    );
+    result.map_err(|e| e.to_string())?;
+    assert!(controller.join().expect("shutdown controller"));
+    assert_eq!(owner, std::thread::current().id());
+    assert_eq!(before, auto_web::http_server::live_scope_count());
+    assert_eq!(receipt.legacy_dispatches(), 0);
+    let _released = std::net::TcpListener::bind(address).map_err(|e| e.to_string())?;
+    eprintln!("blocking shutdown wake=true controller_joined=true owner_thread_preserved=true scopes_delta=0 av={}",receipt.av_dispatches());
+    Ok(())
+}
+
+type Listener = fn(auto_web::av_service::AvServiceEngine, &str) -> Result<(), String>;
+struct Host {
+    blocking: Option<Listener>,
+}
+fn run() -> Result<(), String> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let path = Path::new(args.first().ok_or("missing service source")?);
+    let address = args.get(1).ok_or("missing address")?;
+    let has = |flag: &str| args[2..].iter().any(|a| a == flag);
+    if has("--legacy") || has("--swap-legacy-grade") {
+        return Err("ace.web/vm-retired: LegacyStdnet is retired".into());
     }
-    if args.iter().any(|arg| arg == "--direct-native") {
-        use auto_lang_core::vm::ffi::VMConvertible;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async {
-            let vm = auto_lang_core::vm::engine::AutoVM::new_without_host_snapshot(
-                auto_lang_core::vm::virt_memory::VirtualFlash::new(0),
-                8192,
-            );
-            let id = vm.spawn_task(0, 8192);
-            let task = vm.tasks.get(&id).unwrap().value().clone();
-            let mut task = task.try_lock().unwrap();
-            task.ram.push_i64(0);
-            args[2].push_to_stack(&mut task, &vm).unwrap();
-            let result = auto_lang_core::vm::ffi::stdlib::shim_http_server_listen(&mut task, &vm);
-            drop(task);
-            vm.remove_task(id);
-            match result {
-                Ok(()) => println!("direct native returned=true"),
-                Err(error) => {
-                    eprintln!("direct native failed: {error:?}");
-                    std::process::exit(1);
-                }
-            }
-        });
-        controller.join().expect("owned shutdown controller joined");
-        eprintln!("blocking controller_joined=true");
-        return;
+    let host = if has("--async-only") {
+        Some(Host { blocking: None })
+    } else if has("--install-adapter") {
+        Some(Host {
+            blocking: Some(listen),
+        })
+    } else {
+        None
+    };
+    let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let engine = auto_web::av_service::AvServiceEngine::new(
+        &source,
+        path.parent().ok_or("missing parent")?,
+    )?;
+    let installed = host.ok_or("HTTP service host adapter is not installed")?;
+    let drive = installed
+        .blocking
+        .ok_or("HTTP service host does not support blocking listeners")?;
+    drive(engine, address)?;
+    println!("blocking returned=true");
+    Ok(())
+}
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("blocking SDK failed: {e}");
+        std::process::exit(1);
     }
-    match auto_lang_core::run_with_capture(&source) {
-        Ok((value, _)) => {
-            if args.iter().any(|arg| arg == "--legacy") {
-                assert_eq!(
-                    auto_lang_core::vm::ffi::http_return_resource::live_resource_count(),
-                    0
-                );
-                assert_eq!(
-                    auto_lang_core::vm::ffi::http_upload::vm_upload_counts(),
-                    (0, 0, 0)
-                );
-                eprintln!("legacy owner returned credentials=0 uploads=0");
-            }
-            println!("blocking returned={value:?}");
-        }
-        Err(error) => {
-            eprintln!("blocking SDK failed: {error}");
-            std::process::exit(1);
-        }
-    }
-    controller.join().expect("owned shutdown controller joined");
-    eprintln!("blocking controller_joined=true");
 }

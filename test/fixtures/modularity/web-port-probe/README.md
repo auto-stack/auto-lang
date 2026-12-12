@@ -16,6 +16,20 @@ python -B t02_session_probe.py --sdk-exe "$bin/web-port-probe.exe" --session-exe
 cargo check --locked --offline --bin web-port-probe --features external-runtime,compile-fail-owner-send
 ```
 
+The blocking client uses a current-thread executor and owns the external
+listener adapter. It checks the actual AV route, query validation, exact JSON,
+unknown-route status and empty AV body, listener release, request scopes and
+owner thread. The three language modes first compile the retired expression
+and require an explicit failure, then exercise its host-managed replacement.
+The historical VM used a nonempty 404 body and VM task counters.
+
+```powershell
+cargo build --offline --locked --bin blocking
+foreach ($mode in 'installed','direct-installed','direct-missing','unsupported','missing','language-installed','language-missing','language-unsupported') {
+    python -B blocking_probe.py --mode $mode --exe "$bin/blocking.exe"
+}
+```
+
 The service checks use real listeners, independent AV engines, a nonzero
 handler exit and cancellation during shutdown. The historical VM-only commands
 below describe their original environment.
