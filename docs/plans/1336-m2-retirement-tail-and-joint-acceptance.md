@@ -142,6 +142,12 @@ AutoLang 2e23f670c5。独立 workspace 各自锁定，在 plan-1336/fixture-targ
 
 实际访问授权客体，COSMIC/Wayland 已活动，仅见一块已使用的系统盘。客体保留的 Autonix 001 候选副本进度 5/10，OS-062 工作树 4/13。未改系统、未改现有桌面或安装盘。Linux 伴随材料放在该用户 ~/plan-artifacts/plan-1336 下，已登记。AutoShell a317629 将通用 Tokio、Serde、Axum 从 Windows 条件中移出。cargo vendor --versioned-dirs --locked 离线供料，首轮压缩误滤 cc/src/target 源码，被 Cargo 校验拒绝，补全原始包文件后 cargo metadata 和 cargo build --locked --offline 成功。原生 rustc/Cargo 1.95.0、OpenSSL 3.6.5，构建 288s，libash_server.so SHA256 b1ec14fcd976c925d6999ef4855e916cb70be209c015e61717058fc31fa23419。v7 对应五仓归档已传输核验，构建 Linux CLI 与 AutoUI 工具。尚未核销 GUI 或联合 Linux 关口。
 
+### T-02 · Linux NixOS/COSMIC 开发态实窗（2026-12-12）
+
+原生环境同上。AutoShell cd0d3a2 修复 sh 带脚本被误作交互终端，保留无参数与交互模式。ash-c 锁定离线编译 18s，库测试 12/12，Linux 直连 http-c 实测 echo、Python3 子进程 stdout Running → stderr Failed/7、历史及释放 1.241s，报告 f32fc02c78a57f85b26f1be24191d04e3b7f14ba8e8a927d7d547570b83f053d。缺 CLI 和缺 so 分别退出 1。CLI 首次 rustc SIGSEGV 加栈后报 20 项编译错误，AutoMan afbc917 修复平台依赖和 ace_value_repr，栈 64MiB 单工 cargo build --offline --locked -p auto --bin auto 23s。隔离 HOME 首轮默认索引无法获取，以原索引 1d34e1d7d8de16eb18358e5bca501d931b2c6469 的 Git bundle 独立克隆。AutoUI 首次实跑因注册目标硬编码 Windows 被 UI980 拒绝，从 v7 合入 af9203fb 后 680fa33b 两处使用 host_rust_target，重编 72s。SHA256 分别为 auto 2b1f75d8348bcaac9e734d4d2878db83d4e85b97c5a81e761b0e81e809066014、auto-ui-tool 2ca14a088a0b2d7b31f41b8ae01cf74ded48db98d02ba88d9d0732714a262a89、libash_server.so a8ae9c89794f188c9170461cde1d93548a2a2fb5df3bdb10f3e367f81afdf0d7。
+
+run_vm.sh → auto run -r av，实查 /proc 映射、每轮一个新窗。gui-e 启动 1.071s，总计 5.674s，PID 338170，echo/0、流式输出/7、历史回取。gui-g 带空格 .ash 与参数 hello，PID 338495，3.033s，Success/0。均 COSMIC 关窗后退出 0，SID 无残留且端口已释放。receipt.json SHA256 分别 6a11a1c13610635b5a4638ee11dbb3046afa8e43b7734db30af9760e69b1d10e 和 a489b6dc50d37a82a84378f6a7a9abd579cc7fd7966c713892aac9ee6da42208。早期 gui-d、f 探针进程组或窗口枚举时序错误，按实际会话清理残留 PID 337959、338320，改验 SID 并等合成器可见。Linux 显式 -r vm 仍按原 split 分派，生成后端报 Module not found: types，未命中 Windows 专属 vm-retired。按 r2 保留分派，最终拒绝负控未通过。以上不替代安装态、OS-062 或 Autonix 001。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。

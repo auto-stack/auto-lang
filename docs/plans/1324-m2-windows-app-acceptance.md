@@ -405,3 +405,7 @@ T-04 候选 s 安装校验 5,728 个文件，安装清单 SHA-256 `f3fdab48bdbf3
 
 - v2 受检空回包 POST 无法推导返回类型，v3 void 在包面非法，v4 Unit 被 widget MIR 拒绝，v5 str 与 Http.post_json 的 Str 不匹配，v6 起使用实际所有权的原始回包，保同步效果，不做 JSON 解码。AutoUI 5d268b88、c5ad517b 增真实 load_app_in 编译校验，修临时工程根及旧异步签名断言。首次未选 feature 实跑 0，补 feature 后 fixture 错误，修后组测 15/19，4 条旧同步或 None 文本预期不符。修为现行 ~T 和 typed None 并保留请求、空值及解码断言。cargo test --locked --offline -j 3 -p auto-ui-runtime --features ace-bridge,mpv-widget --lib ui::ace_back_api::tests:: -- --test-threads=1 最后 19/19，1,524 过滤，测试 0.08s，总 14.049s。v7 补 Vue view-event，沿用当前 frame 所有权检查。未计为旧候选全量产品重验。
 - 从实窗运行命令已验证 stdout/stderr、退出 0/7、历史、脚本、取消和关窗回收。原 GUI 阻塞的 Windows 基本业务取得正证。Vue 生成、构建、浏览器重跑和历史通过。细节见 1336 §9。旧富交互余项、Windows 其他产品的逐格身份与业务核销、复审、合入及清理均仍待处理，保持 executing 3/6。
+
+### 2026-12-12 · AutoShell 跨平台回验范围
+
+1336 T-02 已在 Linux 专用客体跑通真实 COSMIC/Wayland 开发态 merged 命令和启动脚本两窗，详见 1336 §9 记录 gui-e、gui-g。AutoShell cd0d3a2 的命令分流与 Linux 依赖、AutoUI 680fa33b 平台目标、AutoMan afbc917 平台编译修正需对照 Windows v7 冻结输入复核。Windows v7 的 29 入口复跑使用隔离桌面和用户目录，首轮 Todo 冷启动超时保留。此处不计作全格通过。
