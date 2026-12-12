@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1349
-status: executing
+status: execution_done
 plan_revision: 1
 feature_name: AutoWeb Windows ACE Native 独立服务
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-web, auto-man, auto-ac]
-current_step: 2
+current_step: 4
 total_steps: 5
 ---
 
@@ -73,9 +73,9 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 三仓使用 `C:/Users/zhaop/.codex/worktrees/lang-1349/` 下独立仓工作树，`codex/plan-1349-dev` 分支。临时构建、日志和验证使用 `D:/autostack/plan-artifacts/plan-1349` 或工作树内正常构建目录。统一回归选测走拥有者组，work 先做 package/real consumer 验证。
 
 - [x] T-01 · work · 在 `crates/native` 提供受检有界机器码调用对象和 ABI，覆盖 V-01 发射及域外拒绝。
-- [ ] T-02 · work · 在 AutoWeb 接入路由、传输和 PE 构建/发布，覆盖 V-01/V-02/V-03，依赖 T-01。
+- [x] T-02 · work · 在 AutoWeb 接入路由、传输和 PE 构建/发布，覆盖 V-01/V-02/V-03，依赖 T-01。
 - [x] T-03 · work · 在 AutoMan 增加显式 Native 启动，消费 AutoWeb 的公开构建入口，覆盖 V-04。
-- [ ] T-04 · work · 从专用树验证真实 PE 和现有入口，形成提交与验收摘要，冻结规范增量。
+- [x] T-04 · work · 从专用树验证真实 PE 和现有入口，形成提交与验收摘要，冻结规范增量。
 - [ ] T-05 · review/merge · 独立复审后执行合入、回读和清理门。
 
 ## 9. 复审记录
@@ -105,6 +105,32 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 `stage: work | plan_id: PLAN-1349 | plan_revision: 1 | outcome: pass | completed: T-01..T-04 | next: review`。保留三仓计划工作树、两个只读依赖工作树、分支与本地实机证据。
 
 2026-12-13 用户授权审核及本地合入。stage: review | r1 | final | needs_fix | 27249782d5 / 91e1e8d / 9a5e4f0 | AC-01、02、04。见[正式复审](../reviews/1349-autoweb-ace-native-windows-service-review.md)。重开 T-02、T-04，修复路径与查询绑定及消费锁，重新验证并复审。UI 仅同步必要消费锁，不修改实现。
+
+### 2026-12-13 · r1 第一轮修复与实机重放
+
+Lang master 已含 PLAN-1336，工作树同步到 7530eb1973。range-diff 0130a8e93e → 20cab4412f、27249782d5 → 50f4cf0bed 均为等价补丁。修复提交为 Lang 6aa1512a32、Web 10db131、Man 1d29cc9、UI 138a72f7（仅 Cargo.lock，基于 02722d41），Down 84f67df。所有操作使用 §8 的同一组工作树。复审开始时两份 PE 先各重放 12 项通过，时间见正式复审。
+
+| 编号 | 修复和实际验证 |
+|---|---|
+| F-01 | server_route 共享匹配，Native 对 URL 逐字节解码后校验 UTF-8，路径保留 +，查询将 + 解作空格。AV 维持原入口。独立 PE 实测中+🙂、中加空格和加号，非法百分号及残缺 UTF-8 四项均 400。|
+| F-02 | auto-api-contract 的 plan_param 按完整路径段分类。GET /foo/:ids，声明 (id int, ids int)，/foo/2?id=3 得 5。POST /foo/{ids}，声明 (ids int, id int)，2 减 body 的 3 得 -1。两者缺参 400。混合 str/int/bool/str 返回末个字符串，静态路由优先，空文本可传。|
+| F-03 | Web 和 Man 根锁原先通过，UI、Man core 和四个 Lang 消费夹具首次 locked 返回 101。离线同步新增的依赖后，八处 cargo metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc 均成功，共 12.059s。四个夹具为 lang-web-e2e、web-foundation-consumer、web-port-probe、web-runtime-boundary-probe。未声称构建全套 UI。|
+
+| Windows x64 MSVC dev/test，修复后 | 准备 | 实际运行（秒，含用例内清理） | 墙钟（秒） |
+|---|---:|---|---:|
+| auto-web 单二进制 --locked --offline -j 1 | 76.943 | 成功 | 76.943 |
+| F-01/02 新服务，6 路由 | 57.914 | 独立 TCP 15/15，0.997 | 运行命令 1.147 |
+| 原样 P983、乘数变异、float 保旧、IPv6 | 4.330 / 3.017 | 各 12/12，0.905、0.913、1.030、0.968，乘数 2→3 使 22→33 | 前三次含构建 11.656，IPv6 1.161 |
+| Web nextest --lib --test http_runtime，Native、plan093、ace_av_p983、av_service_p983、av_text_p983、ace_a2r_lane::lane_tests | 21.850 | 18 通过，163 未选，5.659 | 29.536 |
+| auto --no-default-features --features core，service --server native，IPv6 | 92.241 | 12/12，CLI 含链接、启动和退出 8.856 | 运行命令 9.158 |
+
+新增用例完整 ID 及秒数见正式复审。未单独测量发现和用例外清理。原样 PE 14,341,632 B，SHA-256 4a2b9e55379c167a4248142c47b65e4bfdb58c2ec60a3acc08b5ef39f4746ad9。变异件 9a53c0edde3c7a9acaf19fb6e863cecbc97e851d371fc97e66a0bc1579259a6e。独立目录只放 exe，PATH 仅 System32，六项导入沿用前述系统库。错误 float 与不存在的显式 AUTO_WEB_ROOT 均失败且旧件哈希不变，后者 0.224s。四仓 diff --check 与改动 Rust 文件 rustfmt --edition 2021 --config skip_children=true --check 通过。既有编译警告见复审。
+
+04:15:45 起观察到 1336 AV、1337 A2X 及其他任务并发。按用户选择等待统一组。04:55:10 机器空闲，定向契约首试显式 CARGO_INCREMENTAL=1 被 sccache 拒绝，0.379s，执行 0。04:55:27 空闲重试恢复默认 test 配置，cargo nextest run -p auto-api-contract --lib -E 'test(capture_names_match_whole_segments)' 通过 1，未选 23，准备 14.850s，用例 0.009s，运行 0.010s，墙钟 15.965s。
+
+等待期间 Web、Man 工作树与登记消失，原因不明。已从原分支原提交在原路径恢复，并对五树加临时 Git 锁。复核 HEAD 及文档一致。D 盘空间紧张，提前用 cargo clean -p 清除本计划可重建依赖缓存（man-target 3721 文件 2.2GiB，target 2722 文件 1.9GiB，host-target 2104 文件 1.4GiB），PE、CLI 和日志保留至合入清理。
+
+stage: work | r1 | repair 1 | pass | AC-01..03 | T-01..04 | next: final review。合入门为 cargo t ace-native api 两个完整组，api 包含 auto-api-contract 及其 auto-api-gen 消费者。Web、Man 实际入口另按上表验证。
 
 ## 10. 待澄清事项
 
