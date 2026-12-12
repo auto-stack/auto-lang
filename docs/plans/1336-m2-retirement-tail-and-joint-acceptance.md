@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [web-delivery-controls, generated-delivery-controls, ace-m2-build, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, auto-shell]
-current_step: 1
+current_step: 2
 total_steps: 6
 ---
 
@@ -101,7 +101,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 
 ## 8. 执行步骤
 
-- [ ] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
+- [✅] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
 - [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04，关闭 AC-02。
 - [ ] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
 - [ ] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
@@ -473,6 +473,12 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 - A10 第一轮 Edit 早于 OpenFile，测试数据含转义换行。沿用原始字节和 500 ms 节拍，OpenFile → Edit → ActSave，保留标题，落盘新正文且旧正文不再存在。239.817 秒，退出 0，零残留。public-rs/jade-edit/gap2/receipt.json SHA-256 157d3c1b72808dddd6008874f5f956dddbde74e9de37d88d748b6dd936350fe0。
 - A26 第一轮在第三次 Tick 后发 NavTo，第四次 Tick 初始化时回到根。恢复原 100 ms 节拍，在初始化后导航到 alpha_dir/sub1/sub2/leaf，核绝对路径与 CrumbsExpand、crumb_gap=false。134.970 秒，退出 0，零残留。public-rs/auto-explorer/gap2/receipt.json SHA-256 717477839358e1a8390c676992698c757772ae3189eed8c146c0e169b1fcd0f9。
 - A04 首次后端 HTTP 500 / ExecutionWall，仍缺终端实交互。另缺 A02、03、17～22、25、28、30。
+
+### T-01 / AC-01 复核结案 · 2026-12-13
+
+22 份失效清单的逐文件归属、原业务、负控、四仓各腿和身份详见本节前述记录及 admit12。核验组合收据 SHA-256 acf042d59dcee9d741915f17dd72f791b681d912b9df737a2976116466a92f02，outcome=pass，lang_web_e2e.run_exit=0。签章时机修正 c9bd710d93 通过 [绑定复审](../reviews/1336-discovery-binding.md)，合入 1233183448，SD-01 落在 aced761904 的 [四仓合同](../specs/repository-boundaries/web-four-repository-delivery.md)。cargo t web-delivery-controls generated-delivery-controls 退出 0，执行 19/19、15/15，路径、内容漂移和失败传播负控保留。四仓业务没有重复执行。窗口移动采用用户批准的 Windows 原生移动路径，SendInput 未通过的事实不变。
+
+ACE 补集第三轮使用 ace-prep01 的同一 nextest 归档 9e205c737db750cb7484adac9ed0f058153a52da4491a16443e7831f0d0202e9。av-remaining.py 在运行前核源码和已准备工具，重新发现集合必须精确等于原清单减去已通过项。第三轮 280/280、零遗漏、退出 0，av-remaining/batch-3/result.json SHA-256 6cac573a7d71b5504f448ebf0eb887c181fd918592243d7ca742a4c9625b001d。去重为 1126 + 949 + 137 + 280 = 2492/2492，原忽略 1。首轮及前两次补集的父超时保持 FAIL，未改原门限，未把合计当作单轮全绿。SQLite 需先在同树准备 ace-sqlite-provider，主线验收前需核供应文件。
 
 ## 10. 待澄清事项
 
