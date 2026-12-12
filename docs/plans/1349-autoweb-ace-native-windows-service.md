@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1349
-status: executing
+status: execution_done
 plan_revision: 1
 feature_name: AutoWeb Windows ACE Native 独立服务
 author: []
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-web, auto-man, auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 5
 ---
 
@@ -72,15 +72,37 @@ Windows x64 MSVC，ACE Native、COFF、Rust 固定宿主、Axum/Hyper/Tokio。�
 
 三仓使用 `C:/Users/zhaop/.codex/worktrees/lang-1349/` 下独立仓工作树，`codex/plan-1349-dev` 分支。临时构建、日志和验证使用 `D:/autostack/plan-artifacts/plan-1349` 或工作树内正常构建目录。统一回归选测走拥有者组，work 先做 package/real consumer 验证。
 
-- [ ] T-01 · work · 在 `crates/native` 提供受检有界机器码调用对象和 ABI，覆盖 V-01 发射及域外拒绝。
-- [ ] T-02 · work · 在 AutoWeb 接入路由、传输和 PE 构建/发布，覆盖 V-01/V-02/V-03，依赖 T-01。
-- [ ] T-03 · work · 在 AutoMan 增加显式构建及启动，覆盖 V-04，依赖 T-02。
-- [ ] T-04 · work · 从专用树验证真实 PE 和现有入口，形成提交与验收摘要，冻结规范增量。
+- [x] T-01 · work · 在 `crates/native` 提供受检有界机器码调用对象和 ABI，覆盖 V-01 发射及域外拒绝。
+- [x] T-02 · work · 在 AutoWeb 接入路由、传输和 PE 构建/发布，覆盖 V-01/V-02/V-03，依赖 T-01。
+- [x] T-03 · work · 在 AutoMan 增加显式 Native 启动，消费 AutoWeb 的公开构建入口，覆盖 V-04。
+- [x] T-04 · work · 从专用树验证真实 PE 和现有入口，形成提交与验收摘要，冻结规范增量。
 - [ ] T-05 · review/merge · 独立复审后执行合入、回读和清理门。
 
 ## 9. 复审记录
 
 `stage: new | plan_id: PLAN-1349 | plan_revision: 1 | outcome: pass | next: work`。依据用户确认先讨论的静态链接、独立 PE、原样 P983 夹具方案，当前仅 work 已授权。验收尚未运行。
+
+2026-12-13 work 取证。实施基线 AutoLang `cc8f9bd241`、AutoWeb `9d26397`、AutoMan `61a5239`。AutoUI `7f2e29ab` 与 AutoDown `84f67df` 为只读 detached Cargo 路径依赖。专用积累目录 `D:/autostack/plan-artifacts/plan-1349` 只放缓存、验证脚本及原始日志。本次源码编辑都在实施树。主检出已有无关未提交编辑保持原样。
+
+- AutoLang scoped `cargo check --locked --offline -p ace-native -j 3` exit 0，Cargo wall 9m34s。该项确认编译接口，机器码链接与 HTTP 正反控仍待实跑。
+- AutoMan 默认 Full check 最初缺 detached AutoDown，补齐后转实际 Core 构建以验证同一 HTTP CLI 分派。默认 Full check 的中止不计通过。
+- T-01/T-02 固定工作态提交：AutoLang `27249782d5`，AutoWeb `b60c9f4`。首轮正例与域外对照均被 `d_nonce` 过严白名单提前拒绝。读回受检 MIR 后仅放行无运行副作用的 `BorrowEnd`，保留原样业务与 MIR 验证。原错误收据留本地。
+- V-01～03：`auto-web native-build` 原样夹具生成 14,322,688 B PE。仅复制单个 exe 至净目录，PATH 仅 Windows System32，PE 导入只有 Kernel32、同步 API set、WinSock、NTDLL、BCrypt/BCryptPrimitives。每次真实 TCP 12 项，验证六条路由、布尔类型、Unicode、JSON 坏参数 400、算术溢出 500 后继续服务、404 与关停。基线构建 16.026s，运行含清理 1.194s。乘数由 2 改为 3 后相同请求从 22 变为 33，构建 5.195s，运行含清理 1.162s。float 入口具名拒绝，旧 PE SHA-256 `c2bfdf3b32c94e3e228462af829d27eff7063b4658591612753c51ab354ed9a6` 保持，复跑 12 项、1.094s。
+- AutoWeb nextest `--lib --test http_runtime` 的精确过滤执行 3/3，176 未选，准备 11.29s，执行含用例清理 2.040s。新用例 `checked_fixture_emits_win64_handler_objects` 0.392s，`effectful_or_unbounded_handlers_cannot_link` 0.342s。原 AV 真 TCP `ace_av_service_serves_member_delivery_routes_over_real_tcp` 1.692s。发现与调度未单独测量。
+- 既有 Rust 发射 `ace_a2r_lane::lane_tests` 定向 5/5，164 未选，准备 1.89s，执行 0.429s。该记录验证发射与引擎选择。A2R 冷编服务套件未在本轮运行。
+
+**最终 work 收据。** AutoLang `27249782d5`，AutoWeb `91e1e8d`，AutoMan `9a5e4f0`。三树均 clean。Windows x64 MSVC，rustc 1.98.0。后置检查发现配置允许 IPv6，Web Host 改用 `SocketAddr` 格式化，最终版本重放 V-01～04。验收产物 `D:/autostack/plan-artifacts/plan-1349/baseline-service.exe`，14,322,688 字节，SHA-256 `c94cdba0f6c8664f87d325433a97ed845b442274a840d6ada08d7c2db46dd73f`。缺失显式 SDK 的产物保留反控也通过。
+
+| 最终范围 | 准备 | 实际执行及结果 |
+|---|---:|---|
+| `cargo build --locked --offline -p auto-web --bin auto-web -j 2` | 13.21s | exit 0 |
+| 原样发布、变异、坏源码保旧、IPv6 独立 PE | 原样 6.876s，变异 3.839s | 每组 12 项；分别 0.900s、0.895s、0.956s、1.076s（含清理） |
+| Core AutoMan `cargo build --locked --offline -p auto --no-default-features --features core -j 2` | 17.12s 增量，初次 Core 冷构建 18m48s | `auto service --server native` IPv6 TCP 12 项通过，启动、内部链接、请求与清理共 4.224s；前一 IPv4 CLI 实跑 12 项、9.984s |
+| Web nextest Native 两例、AV 实连一例、A2R 发射五例 | 6.10s | 8/8 通过，171 未选，执行 1.207s；日常新增两例分别 0.080s、0.081s |
+
+发现、重叠构建锁等待及用例外的清理未单测。V-01～04 和 AC-01～03 均有当前工作态直接证据。SD-01 与 SD-02 随 Web 提交准备，独立复审、合入及更大回归待相应阶段。
+
+`stage: work | plan_id: PLAN-1349 | plan_revision: 1 | outcome: pass | completed: T-01..T-04 | next: review`。保留三仓计划工作树、两个只读依赖工作树、分支与本地实机证据。
 
 ## 10. 待澄清事项
 
