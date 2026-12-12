@@ -14,8 +14,13 @@ boundary = []
 test-http-e2e = []
 
 [dependencies]
-auto-web={path="../../../../../auto-web/crates/auto-web"}
-auto-lang-core = { path = "../../../../crates/auto-lang-core" }
+auto-web = { path = "../../../../../auto-web/crates/auto-web" }
+auto-host-runtime = { path = "../../../../crates/auto-host-runtime" }
+ace-av = { path = "../../../../crates/av" }
+ace-av-core = { path = "../../../../crates/av-core" }
+ace-core = { path = "../../../../crates/core" }
+ace-lowering = { path = "../../../../crates/lowering" }
+mime_guess = "2"
 a2r-std = { path = "../../../../crates/a2r-std" }
 auto-val = { path = "../../../../crates/auto-val", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }

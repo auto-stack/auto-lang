@@ -1,7 +1,13 @@
-//! PLAN-890 bounded external-crate audit of the actual service source.
-//! No source/VM/AST copy, no public re-export of private Core modules, and
-//! no production Web repository. Default feature selection is not a check.
-pub use auto_lang_core::*;
+//! Bounded source-boundary audit of the actual ACE Web server and transport.
+//! The external host owns its listeners, metadata, observations and shutdown.
+pub use auto_host_runtime::{error, AutoResult};
+pub use auto_web::web_host_port;
+#[cfg(feature = "boundary")]
+#[path = "../../../../../../auto-web/crates/auto-web/src/av_service.rs"]
+pub mod av_service;
+#[cfg(feature = "boundary")]
+#[path = "../../../../../../auto-web/crates/auto-web/src/av_text_service.rs"]
+pub mod av_text_service;
 pub use auto_web::{
     http_file_service, http_service_config, http_service_observability, http_upload_service,
 };
@@ -56,72 +62,89 @@ pub mod http_transport {
     }
 }
 
-pub use auto_lang_core::vm::ffi::{
-    async_http, axum_adapter, http_return_resource, http_server_file, http_stream, http_transfer,
-    http_upload, stdlib,
-};
-
+/// A single-use owner publishes only immutable route metadata to the network.
 #[cfg(feature = "boundary")]
-pub mod vm {
-    pub use auto_lang_core::vm::*;
-    pub mod ffi {
-        pub use crate::{http_server, http_transport};
-        pub use auto_lang_core::vm::ffi::*;
+pub enum Owner {
+    File(Box<av_service::AvServiceEngine>),
+    Text(Box<av_text_service::AvTextServiceEngine>),
+}
+#[cfg(feature = "boundary")]
+impl From<av_service::AvServiceEngine> for Owner {
+    fn from(value: av_service::AvServiceEngine) -> Self {
+        Self::File(Box::new(value))
+    }
+}
+#[cfg(feature = "boundary")]
+impl From<av_text_service::AvTextServiceEngine> for Owner {
+    fn from(value: av_text_service::AvTextServiceEngine) -> Self {
+        Self::Text(Box::new(value))
+    }
+}
+#[cfg(feature = "boundary")]
+impl Owner {
+    async fn listen(
+        self,
+        addr: &str,
+        cfg: http_transport::TransportConfig,
+        shutdown: tokio::sync::watch::Receiver<bool>,
+    ) -> AutoResult<()> {
+        let routes = match &self {
+            Self::File(f) => f.routes(),
+            Self::Text(t) => t.routes(),
+        };
+        let metadata = std::sync::Arc::new(http_server::HttpProgramMetadata {
+            routes: routes.to_vec(),
+            ..Default::default()
+        });
+        http_server::with_owner_metadata(metadata, async move {
+            match self {
+                Self::File(f) => http_server::serve_av(*f, addr, cfg, shutdown).await,
+                Self::Text(t) => http_server::serve_av_text(*t, addr, cfg, shutdown).await,
+            }
+        })
+        .await
     }
 }
 
-/// The actual service owner/transport run in this external crate. No call to
-/// Core's temporary run_existing_runtime_for_probe is made on this path.
 #[cfg(feature = "boundary")]
 pub async fn serve_owned(
-    owner: auto_lang_core::vm::host_capabilities::http_service::HttpVmOwner,
+    engine: impl Into<Owner>,
     address: String,
     sender: tokio::sync::watch::Sender<bool>,
     shutdown: tokio::sync::watch::Receiver<bool>,
-) -> auto_lang_core::AutoResult<()> {
-    let configured = owner
-        .launch()
-        .map(|launch| {
-            launch
-                .settings::<auto_lang_core::http_service_config::HttpServiceConfig>()
+) -> AutoResult<()> {
+    let launch =
+        auto_host_runtime::host_runtime::http_service_launch::current_http_service_launch();
+    let configured = launch
+        .map(|item| {
+            item.settings::<http_service_config::HttpServiceConfig>()
                 .ok_or_else(|| {
-                    auto_lang_core::error::AutoError::Msg(
-                        "unsupported HTTP launch settings type".into(),
-                    )
+                    error::AutoError::Msg("unsupported HTTP launch settings type".into())
                 })
         })
         .transpose()?;
     if let Some(config) = configured {
         let address = format!("{}:{}", config.listen_addr, config.listen_port);
-        return serve_service_owned(owner, address, config, sender, shutdown).await;
+        return serve_service_owned(engine, address, config, sender, shutdown).await;
     }
-    let (vm, metadata) = owner.into_local_parts();
-    if std::env::var("PLAN890_METADATA_GAP").as_deref() == Ok("1") {
-        let first = metadata.routes.iter().any(|r| r.path == "/one/:n");
-        let declared_async = http_server::with_owner_metadata_sync(metadata.clone(), || {
-            http_server::fn_is_api_async("later")
-        });
-        assert_eq!(
-            declared_async, first,
-            "actual external reader must select this owner's async declarations"
-        );
-    }
-    let config = http_transport::TransportConfig::from_env();
-    http_server::with_owner_metadata(
-        metadata,
-        http_server::serve_with(vm, &address, config, shutdown),
-    )
-    .await
+    engine
+        .into()
+        .listen(
+            &address,
+            http_transport::TransportConfig::from_env(),
+            shutdown,
+        )
+        .await
 }
 
 #[cfg(feature = "boundary")]
 pub async fn serve_service_owned(
-    owner: auto_lang_core::vm::host_capabilities::http_service::HttpVmOwner,
+    engine: impl Into<Owner>,
     address: String,
-    config: std::sync::Arc<auto_lang_core::http_service_config::HttpServiceConfig>,
+    config: std::sync::Arc<http_service_config::HttpServiceConfig>,
     sender: tokio::sync::watch::Sender<bool>,
     shutdown: tokio::sync::watch::Receiver<bool>,
-) -> auto_lang_core::AutoResult<()> {
+) -> AutoResult<()> {
     let mut runtime = auto_web::ServiceRuntime::new(config);
     // Deliberate fixture-only mutation: the oracle must reject the old shared
     // observation model instead of accepting two listeners as isolation proof.
@@ -142,38 +165,11 @@ pub async fn serve_service_owned(
     let runtime = std::sync::Arc::new(runtime);
     sessions_slot().lock().unwrap().push(runtime.clone());
     let config = http_transport::TransportConfig::from_service_runtime(runtime);
-    let (vm, metadata) = owner.into_local_parts();
-    http_server::with_owner_metadata(
-        metadata,
-        http_server::serve_with(vm, &address, config, shutdown),
-    )
-    .await?;
+    engine.into().listen(&address, config, shutdown).await?;
     assert_eq!(observation.counters().snapshot()["connections_active"], 0);
     assert_eq!(observation.log_threads_active(), 0);
     eprintln!("probe logger joined instance={}", observation.instance_id());
     Ok(())
-}
-
-/// Borrowed synchronous handoff uses this external crate's one-source runtime.
-#[cfg(feature = "boundary")]
-pub fn listen_borrowed(
-    vm: &auto_lang_core::vm::engine::AutoVM,
-    address: &str,
-    metadata: std::sync::Arc<
-        auto_lang_core::vm::host_capabilities::http_service::messages::HttpProgramMetadata,
-    >,
-    kind: auto_lang_core::vm::host_capabilities::http_service::BlockingListenerKind,
-    stop: &std::sync::atomic::AtomicBool,
-) -> auto_lang_core::AutoResult<()> {
-    let result = match kind {
-        auto_lang_core::vm::host_capabilities::http_service::BlockingListenerKind::ServerHandle => {
-            http_server::server_blocking::serve_server_handle(vm, address, metadata, Some(stop))
-        }
-        auto_lang_core::vm::host_capabilities::http_service::BlockingListenerKind::LegacyStdnet => {
-            http_server::server_legacy::serve_legacy_stdnet(vm, address, metadata, Some(stop))
-        }
-    };
-    result.map_err(|error| auto_lang_core::error::AutoError::Msg(format!("{error:?}")))
 }
 
 #[cfg(feature = "boundary")]
