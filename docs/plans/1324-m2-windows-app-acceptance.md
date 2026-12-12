@@ -488,3 +488,10 @@ A01 旧 kanban 与已存在的 013-todo 去重，固定项顺序 011-calculator,
 
 - v12 AutoReader 1a43f34942 + CLI 377830b，rd12-delta1 merged 实窗 MCP 从书架 2 本中打开书，目录和“重开读回-1324”批注可见。翻章序号变更但章节标题未更新。Reader 侧将前后章动作交由 SelectChapter 一并更新，rd12-delta2 显示 第一章 山月 → 第二章 心底事 → 第一章，50% → 100% → 50%，后端收到 goto 0、settings、goto 1、goto 0。两次 q 关闭 exit 0，首启 179.572/191.026 s，总时 501.660/268.422 s。
 - 正文未显，原工具无 doc-surface。用原工具同源增开该 feature 的独立调试产物 aa84a116532da096ec2630eb8c3597c66684c92abc649b137bb1b636b671f650，Reader 后端及静态页修正 split 地址前缀。rd12-delta3 混用仓库路径导致重复 links，delta4 显式固定 v12 SDK 后 177.076 s 启动，413.565 s 正常退。原生宿主页、引擎脚本分别返回 2903/51699 字节，EPUB HTTP 200 application/epub+zip 1948 字节与源 SHA256 bfdab693377e59a55d39a8575b748c5c73172fb7ee2f5d97011168629662b218 一致。尚无 doc-surface 投影日志，未计正文 PASS。打开会话时另见被捕获的 str + NoneType 异常，待定位。
+
+
+#### 12-12 A18 真实正文与关闭
+
+- 在现有 v12 工具源码的 Windows checked package 通道内接通 doc-surface。分离请求使用受检地址，合并请求经 WebView2 本地协议从当前实例的 FileBackendSession 读文件和命令，零 TCP。页面离开释放原生表面，会话仅保留弱引用。安装包原件及两只工具哈希不动。
+- rd12-delta5 --no-merge 工具 ae5810f83c222210bf5bddab455734a0fb8c620dbdc8f39b97276c3f1d65b53e，182.895 s 进入，281.836 s 退出。Windows UIAutomation 限定 Reader 自身 WebView 子窗，读得“山月不知心底事。”“水调歌头，明月几时有。”“第二 chapter 内容。”，均 IsOffscreen=False。MCP 下一章/上一章核标题、序号及进度，目录见两章，批注“重开读回-1324”，命令队列 goto 0/settings/goto 1/goto 0，q 正常回收。
+- rd12-delta6 开 AUTO_UI_EVIDENCE_PATH 保存首帧即退，delta7 创建正文后进程先于探针结束，写 stdin Errno 22，两轮不计业务。rd12-delta8 auto run -r av 默认 merged，工具 eba3e5e6f25199b362a571b37f617d7f101716c2987659149784625751b76a82 显式记录 in-process backend, zero TCP，187.690 s 首启，227.426 s 退出，重复上述实窗正文、双向翻章、目录、批注与命令断言，business=true、closed_normally=true，无工具进程残留。同源将 feature 传入工具默认 ace-vue，原构建参数 auto-ui-runtime/mpv-widget,ace-vue --locked --offline 编出相同哈希。七次被捕获的空字段异常另用带行号的正式生成后端 d73b1a0ddbfd73937e43ee07e30b723962ff13b66122a34dad40a57686c09031 隔离定位，GET progress 中 layout/theme 缺席，读旧档每次产生两条，继续核其余来源。

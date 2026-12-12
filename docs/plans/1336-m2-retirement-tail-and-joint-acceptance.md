@@ -248,6 +248,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 - t03-prep04 基于 007bba845d，12.467s 准备。ACE_CASE_PARALLEL=0 的 t03-06 串行 641.135s 仍有上述两次 Torch 墙钟超时。在命令进程内设 OMP_NUM_THREADS=1、MKL_NUM_THREADS=1、OPENBLAS_NUM_THREADS=1，恢复原用例并发，cargo t --run-prepared t03-prep04/prepared.json --out t03-07，122.364s 退出 0，626 PASS，348 SKIP，1726 NOT_RUN。未调整样本、判据、外调或控制台时间预算。此处只核了 Windows 固定组，未据此关闭整个 1068 矩阵。
 - 7ae6edfd60 web-port-probe 的 blocking 使用 WebHostedService::admit、serve_av、真实请求文件与 AV 解析 id / suffix，返回随机 token，缺参数和非数值拒绝 400。cargo metadata --locked --offline、cargo build --bin blocking 18.17s，bl04 八种模式均符合控制脚本。首版使用偏移量记录后缀，改为实际 Str，char.to_string 不可用后改 to(Str)。运行时主线程不换线程，实际 AV dispatch 三次，未注册路径无 dispatch，shutdown 唤醒并 join、scope 无增量且同地址重绑。旧 VM 的 404 正文 Not Found 与 AV 空体有别，语言 http.server_listen 在三种适配器条件下均先实测 source.undefined 退出 1，再走 AV 宿主。缺适配器和仅异步由外部消费者准入检查。旧 stdnet、任务、凭据及 SSE 生命周期仍需另核。
+
+#### T-01 736、729 文件服务与生成器复验（12-12）
+
+- df4e8d8aee，lang-web-e2e 直接编译 AutoWeb 生成器的 SERVICE_MAIN_MACHINERY / SERVICE_RUN_LOOP / FILE_RESPONSE_GLUE。原 736 真实 18610 端口，下载 65536 字节中途发送 shutdown watch，drain_timeout_ms 2000，ready 不再 200，原字节齐全，线程退出、重绑通过 1/1（2.20s）。
+- PLAN-729 旧 23 项中，1318 a90231b1b1 同时删除项目转译器和 001_http_file_response 旧金样。迁移到公开 generate_api 的 Rust 服务，核原 root、相对路径、转义 options、同步/异步类型和显式 HEAD 两种顺序。外置 AUTO_GENERATED_TARGET_ROOT 必须存在，初轮指到兄弟仓 target / 未建目录被拒。真生成暴露委派路径对 POST 文件端点虽报 405 实发 500 且先提取 JSON，已统一生成拒绝处理器。原 VM 用 int 误充 FileResponse 期待运行期 500，现行强类型以描述符传参，尚需核对等价负控。原 VM 注册表用 typed descriptor 身份检查承接。
+- 实连 14 项首轮缺正式 CORS 层 13 绿，补回同配置后 14/14。增加 POST 405、Allow 和普通整数检查，all729 生成 9/9、实连 14/15、736 1/1。路径替换断言左值 524136，旧读循环把 header 计入目标长度提前停读，改为 Connection: close 读到 EOF 再按原正文长度和 BLAKE3 核验，file03 实连 15/15，21.82s。实测含 12 MiB、Range/条件请求、传输客户端、慢读和饱和恢复、半关闭。尚未计为整个四仓通过。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
