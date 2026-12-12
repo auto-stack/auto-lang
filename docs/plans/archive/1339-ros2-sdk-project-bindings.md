@@ -100,7 +100,9 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 9. 复审记录
 
-2026-12-13 · stage: merge · landed，T-06 [✅ 已完成]。SDK e864f56，语言规范 6cfee4e7ca。两仓 ff-only、核同源，语言基面只承接同期文档，range-diff 等价。SDK 受验 4+23 全组复用，语言树无编译触面。批量窗口 3f9a9926f3 后含 1010 等既有触发项，同批待 1336 T-04，未推进覆盖点。材料清理另记。[报告](../../reports/plan-1339.md)。
+2026-12-13 · stage: merge · outcome: pass · archived 8b4ae90f06。受验规范与落主逐字节一致。双树 guard clean，无未合入内容，双分支、树与空组均已移除。核无活动使用者。Ubuntu-22.04 /home/visus/.cache/auto-ros2-1339 下含 Cargo、target、临时项目、两套 provider、原版包、预制安装、构建和临时日志，共 30709 文件、6529901918 逻辑字节、8 个内部链接，按不跟随链接方式清除。D:/autostack/plan-artifacts/plan-1339 内 registry.tar 与日志 14 文件、539361491 字节，guard clean 后清除。无第二输出目录或持有。批量回归仍按 1336 T-04 记录。
+
+2026-12-13 · stage: merge · landed，T-06 [✅ 已完成]。SDK e864f56，语言规范 6cfee4e7ca。两仓 ff-only、核同源，语言基面只承接同期文档，range-diff 等价。SDK 受验 4+23 全组复用，语言树无编译触面。批量窗口 3f9a9926f3 后含 1010 等既有触发项，同批待 1336 T-04，未推进覆盖点。材料对账如下。[报告](../../reports/plan-1339.md)。
 
 2026-12-13 · stage: review · final · r1 · pass。独立 review1339 核 e864f56 / 9e2178b6e1，修复 1 定向 2/2，R1/R2 关闭，T-05 [✅ 已完成]。AC-01..05、SD-01/02 通过。[正式复审](../../reviews/plan-1339.md)。下一项 T-06。
 
