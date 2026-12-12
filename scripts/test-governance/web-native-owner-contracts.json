@@ -31,7 +31,7 @@
     "auto-ui-runtime",
     "--lib",
     "--config-file",
-    "{language}\\.config\\nextest-full.toml",
+    "{language}\\.config\\nextest-ui-owner.toml",
     "--test",
     "design_tokens_recipe",
     "--features",

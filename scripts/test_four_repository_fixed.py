@@ -42,6 +42,28 @@ class FourOwnerControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'baseline coverage lost'):
             gate.owner_selection('ui-full', ids - {victim}, selected - {victim}, credit)
 
+    def test_osconfig_requires_real_inputs_and_binds_the_selected_tool(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = {'AUTOOS_CONFIG_APP_ROOT': td, 'AUTO_UI_TOOL_BIN': str(root / 'tool')}
+            with self.assertRaisesRegex(ValueError, 'AUTOOS_CONFIG_APP_ROOT'):
+                gate.osconfig_inputs(root, env)
+            bins = root / 'auto-os-config-back/target/debug'
+            bins.mkdir(parents=True)
+            front = root / 'auto/src/front'
+            front.mkdir(parents=True)
+            for name in ('auto-os-config-back-server', 'auto-os-config-back-server.exe',
+                         'auto_os_config_back.dll', 'libauto_os_config_back.so', 'libauto_os_config_back.dylib'):
+                (bins / name).write_bytes(b'fixture')
+            for name in ('tool', 'auto/pac.at', 'auto/src/front/app.at', 'auto/src/front/sidebar.at'):
+                (root / name).write_bytes(b'fixture')
+            first = gate.osconfig_inputs(root, env)
+            (front / 'sidebar.at').write_bytes(b'changed')
+            second = gate.osconfig_inputs(root, env)
+            self.assertNotEqual(first['files'], second['files'])
+            (root / 'tool').write_bytes(b'changed')
+            self.assertNotEqual(second['tool'], gate.osconfig_inputs(root, env)['tool'])
+
     def test_man_floor_is_shared_with_receipt_consumer(self):
         with self.assertRaisesRegex(ValueError, 'minimum'):
             gate.owner_selection('man-t', {'p\tt'}, {'p\tt'})

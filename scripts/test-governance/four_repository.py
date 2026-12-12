@@ -336,11 +336,29 @@ def fixed_proof(path, required_groups, env, output):
     return passed
 
 
+def osconfig_inputs(ui, env):
+    """Pin the external application and real form-b provider used by ui-ti."""
+    project = Path(env.get('AUTOOS_CONFIG_APP_ROOT') or ui.parent / 'auto-os-config').resolve()
+    app = project / 'auto'
+    bins = project / 'auto-os-config-back/target/debug'
+    windows = os.name == 'nt'
+    provider = ('auto_os_config_back.dll' if windows else
+                'libauto_os_config_back.dylib' if sys.platform == 'darwin' else 'libauto_os_config_back.so')
+    required = [app / 'pac.at', app / 'src/front/app.at', bins / provider,
+                bins / ('auto-os-config-back-server' + ('.exe' if windows else ''))]
+    if not all(path.is_file() for path in required):
+        raise ValueError('ui-ti requires AUTOOS_CONFIG_APP_ROOT with built server, provider and application')
+    files = set(required) | {p for p in (app / 'src').rglob('*') if p.is_file()}
+    return {'root': str(project), 'files': [proof(p) for p in sorted(files)],
+            'tool': proof(env['AUTO_UI_TOOL_BIN'])}
+
+
 def environment(selected_roots):
     env = os.environ.copy()
     env.pop('CARGO_TARGET_DIR', None)
     for key, value in selected_roots.items():
         env['AUTO_' + ('LANG' if key == 'language' else key.upper()) + '_ROOT'] = str(value)
+    env.setdefault('AUTOOS_CONFIG_APP_ROOT', str(selected_roots['ui'].parent / 'auto-os-config'))
     env['NEXTEST_EXPERIMENTAL_LIBTEST_JSON'] = '1'
     env.update(full.child_env(selected_roots['language'], selected_roots['ui'], selected_roots['man']))
     env.pop('CARGO_TARGET_DIR', None)
@@ -375,6 +393,8 @@ def validate(receipt, output):
         raise ValueError('PLAN-906 lang-web-e2e combined-face leg missing or failed')
     _, passed = native_proof(e2e, combined_web_spec(selected_roots['language']), env, output / 'lang-web-e2e')
     verify_combined_summary(read(e2e['summary']), len(passed))
+    if receipt.get('osconfig') != osconfig_inputs(selected_roots['ui'], env):
+        raise ValueError('osconfig application, daemon, provider or UI tool changed')
     by_name = {r['leg']: r for r in rows}
     ui_listing = json.loads(read(by_name['ui-full']['listing']))
     historical = {'language|' + identity.replace('\t', '|') for identity in media}
@@ -409,6 +429,7 @@ def run(output):
             if result.returncode:
                 raise ValueError('fixed language groups failed')
             full.man_bootstrap(list(specs.values()), selected_roots['language'], selected_roots['ui'], output, 14400, env)
+            receipt['osconfig'] = osconfig_inputs(selected_roots['ui'], env)
             # PLAN-906: http e2e 家族（plan705/707/729/730/734/736/776/781 +
             # 707_wait/349 CORS）迁出语言 facade 后的强制组合面执行——独立
             # 探针工程显式装配 Web 宿主，串行配置与原 http 固定组同源。
