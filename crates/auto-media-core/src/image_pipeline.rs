@@ -3182,9 +3182,10 @@ mod tests {
             "idle gauge reads zero"
         );
 
-        // Real small renditions flow through the lane; observe a transient
-        // positive reading or completion (both prove the gauge moves with
-        // real Work), then drain back to exactly zero.
+        // Hold publication of the first rendition until another real Work
+        // item is queued. A fast resize can otherwise drain all six between
+        // polls. Decode and submit never take the publication cache lock.
+        let publication = runtime.worker_pool().inner.caches.lock().unwrap();
         let registry = runtime.registry().clone();
         let payload: Arc<[u8]> = Arc::from(png_bytes(64, 48).into_boxed_slice());
         let target = RenditionSpec::viewport(48, 36);
@@ -3210,11 +3211,18 @@ mod tests {
             tickets.push(ticket);
         }
         let deadline = Instant::now() + Duration::from_secs(10);
-        let mut saw_positive = false;
+        let saw_positive = loop {
+            if runtime.worker_pool().resize_backlog() > 0 {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        drop(publication);
         let mut all_ready = false;
         while Instant::now() < deadline {
-            let backlog = runtime.worker_pool().resize_backlog();
-            saw_positive |= backlog > 0;
             if tickets
                 .iter()
                 .all(|t| matches!(registry.lookup(t.id, t.revision), MediaLookup::Ready(_)))
