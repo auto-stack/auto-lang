@@ -1,0 +1,13 @@
+# Windows pilot behavior on ACE
+
+The original PLAN-768 documents are kept beside this suite as read-only
+references. The AV and A2R probes here have independent output oracles.
+
+```test-suite
+suite {
+  schema: "autolang.suite/1"
+  id: "pilot-checked"
+  fixture_root: "."
+  include: ["checked.case.ad"]
+}
+```

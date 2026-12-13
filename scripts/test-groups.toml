@@ -1351,15 +1351,40 @@ all = false
 
 [[group]]
 name = "case-pilot"
-title = "TestCase case-pilot"
+title = "PLAN-768 历史清单与旧引擎退役诊断，行为验收见 case-pilot-av 和 case-pilot-a2r"
+runner = "nextest"
+workspace = "."
+args = ["-p", "auto-test-cases", "--tests", "--lib"]
+expression = "binary(=pilot_retirement)"
+tools = []
+domain = "legacy"
+all = true
+
+[[group]]
+name = "case-pilot-av"
+title = "PLAN-768 现役 AV 行为验收"
 runner = "case"
 workspace = "."
 args = []
 expression = "all()"
+target = "av"
 tools = []
-domain = "legacy"
-suite = "crates/auto-lang/test/cases/pilot/pilot.suite.ad"
-all = true
+domain = "ace"
+suite = "crates/auto-lang/test/cases/pilot/checked.suite.ad"
+all = false
+
+[[group]]
+name = "case-pilot-a2r"
+title = "PLAN-768 现役 A2R 行为验收"
+runner = "case"
+workspace = "."
+args = []
+expression = "all()"
+target = "a2r"
+tools = []
+domain = "ace"
+suite = "crates/auto-lang/test/cases/pilot/checked.suite.ad"
+all = false
 
 [[group]]
 name = "case-ace-m1-native-collections-889"
