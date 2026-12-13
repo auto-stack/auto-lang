@@ -2357,6 +2357,9 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                     .push(format!("a2x_coll_list_{}_clear({});", tag, l));
                 Ok("void".to_string())
             }
+            hir::ExprKind::ListSameRef { .. } => {
+                Err(A2xReject::unsupported_expr("list_same_ref is not part of the C backend"))
+            }
             hir::ExprKind::VariantCtor {
                 variant,
                 disc,

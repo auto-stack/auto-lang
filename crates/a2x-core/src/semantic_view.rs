@@ -1757,6 +1757,7 @@ fn kind_in_family(k: &hir::ExprKind, family: Family) -> bool {
             | hir::ExprKind::ListSet { .. }
             | hir::ExprKind::ListRemove { .. }
             | hir::ExprKind::ListClear { .. }
+            | hir::ExprKind::ListSameRef { .. }
             | hir::ExprKind::VariantCtor { .. }
             | hir::ExprKind::VariantGuardTest { .. }
             | hir::ExprKind::VariantProject { .. }
@@ -2737,6 +2738,7 @@ fn kind_name(k: &hir::ExprKind) -> &'static str {
         hir::ExprKind::ListSet { .. } => "ListSet",
         hir::ExprKind::ListRemove { .. } => "ListRemove",
         hir::ExprKind::ListClear { .. } => "ListClear",
+        hir::ExprKind::ListSameRef { .. } => "ListSameRef",
         hir::ExprKind::VariantCtor { .. } => "VariantCtor",
         hir::ExprKind::VariantGuardTest { .. } => "VariantGuardTest",
         hir::ExprKind::VariantProject { .. } => "VariantProject",

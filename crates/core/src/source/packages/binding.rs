@@ -3294,6 +3294,8 @@ fn bind_package_syntax_inner(
                 Item::Enum(original) => {
                     let owner = type_symbol(pkg, module, &original.name.name);
                     let mut item = original.clone();
+                    let saved_tyvars = std::mem::take(&mut walker.tyvars);
+                    walker.tyvars = item.type_params.iter().map(|p| p.name.name.clone()).collect();
                     walker.current_owner.clone_from(&owner);
                     for arm in &mut item.arms {
                         if let Some(payload) = &mut arm.payload {
@@ -3323,6 +3325,7 @@ fn bind_package_syntax_inner(
                         });
                         shift_fn(method, offset);
                     }
+                    walker.tyvars = saved_tyvars;
                     type_origins.insert(owner.clone(), (pkg.into(), module.into(), original.name.name.clone()));
                     item.name.name = owner;
                     sh(&mut item.name.span, offset);

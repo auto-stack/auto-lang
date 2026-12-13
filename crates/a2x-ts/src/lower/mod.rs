@@ -947,6 +947,11 @@ impl<'v, 'a> Cx<'v, 'a> {
                 let l = self.lower_expr(list)?;
                 Ok(m(self, format!("a2x_list_clear({l})")))
             }
+            hir::ExprKind::ListSameRef { lhs, rhs } => {
+                let l = self.lower_expr(lhs)?;
+                let r = self.lower_expr(rhs)?;
+                Ok(m(self, format!("({l} === {r})")))
+            }
             hir::ExprKind::VariantCtor {
                 variant,
                 disc,

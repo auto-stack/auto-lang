@@ -958,6 +958,11 @@ pub enum ExprKind {
     ListClear {
         list: ExprId,
     },
+    /// `xs.same_ref(other)` (result bool): compares backing list-box identity.
+    ListSameRef {
+        lhs: ExprId,
+        rhs: ExprId,
+    },
     /// `Some(e)/None/Ok(e)/Err(e)/E.A/E.A(e)` — variant construction
     /// (result = the nominal variant type). `disc` is the arm index;
     /// a payload arm transfers its operand at commit.

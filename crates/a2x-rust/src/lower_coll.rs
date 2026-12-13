@@ -2295,7 +2295,27 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // ALIAS renders as an exclusive borrow binding — the
                     // local table keeps the LIST type (the facts address
                     // it as a list operand), the Rust binding borrows.
-                    if matches!(
+                    if self.lang_channel
+                        && matches!(ty, Ty::List(_))
+                        && matches!(
+                            &v,
+                            RExpr::RefMut { inner }
+                                if matches!(inner.as_ref(), RExpr::FieldPath { .. })
+                        )
+                    {
+                        let RExpr::RefMut { inner } = v else {
+                            unreachable!();
+                        };
+                        out.push(RStmt::CollLet {
+                            name: self.local_name_of(*local),
+                            ty_str: rust_ty_str(self.view, ty),
+                            mutable: true,
+                            init: RExpr::PlainCall {
+                                func: "a2x_coll_list_alias".into(),
+                                args: vec![RExpr::Ref { inner }],
+                            },
+                        });
+                    } else if matches!(
                         &v,
                         RExpr::RefMut { inner }
                             if matches!(inner.as_ref(), RExpr::FieldPath { .. })
@@ -6141,6 +6161,32 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     },
                 });
                 Ok(RExpr::UnitExpr)
+            }
+            hir::ExprKind::ListSameRef { lhs, rhs } => {
+                let l = match &self.f.body.exprs[lhs.0 as usize].kind {
+                    hir::ExprKind::ReadLocal { .. }
+                    | hir::ExprKind::FieldGet { .. }
+                    | hir::ExprKind::ListGet { .. } => self.place_ref(lhs, false, out)?,
+                    _ => {
+                        let temp = self.expr(lhs, out)?;
+                        RExpr::Ref { inner: Box::new(temp) }
+                    }
+                };
+                let r = match &self.f.body.exprs[rhs.0 as usize].kind {
+                    hir::ExprKind::ReadLocal { .. }
+                    | hir::ExprKind::FieldGet { .. }
+                    | hir::ExprKind::ListGet { .. } => self.place_ref(rhs, false, out)?,
+                    _ => {
+                        let temp = self.expr(rhs, out)?;
+                        RExpr::Ref { inner: Box::new(temp) }
+                    }
+                };
+                let call = RExpr::CollCall {
+                    func: "a2x_coll_list_same_ref".into(),
+                    turbo: None,
+                    args: vec![l, r],
+                };
+                self.coll_temp_plain(id, "bool".into(), call, out)
             }
             hir::ExprKind::VariantCtor {
                 variant,

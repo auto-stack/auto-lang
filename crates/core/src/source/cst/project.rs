@@ -18052,51 +18052,91 @@ impl GenericExpand {
     /// 记录名（并登记/合成实例）。注解驱动的换名只覆盖带注解的位置，本遍
     /// 覆盖任意表达式位置（调用实参、字段值、返回、条件……）。
     fn resolve_typed_ctor(&mut self, e: &mut Expr) {
-        let ExprKind::CtorNamed { ty, args, .. } = &mut e.kind else {
-            return;
-        };
-        if args.is_empty() {
+        let span = e.span;
+        if let ExprKind::CtorNamed { ty, args, .. } = &mut e.kind {
+            if args.is_empty() {
+                return;
+            }
+            if let Some(aliases) = self.aliases.as_mut() {
+                for arg in args {
+                    *arg = aliases.ann(arg);
+                }
+                return;
+            }
+            if self.keep_templates && args.iter().any(type_contains_variable) {
+                return;
+            }
+            let name = ty.clone();
+            let taken = std::mem::take(args);
+            // 非泛型/实参个数不符：具名拒（不静默丢实参）。
+            match self.templates.get(&name.name) {
+                None => {
+                    self.diags.push(Diagnostic::new(
+                        Stage::Text,
+                        "source.unsupported",
+                        format!("type `{}` takes no type arguments", name.name),
+                        span,
+                    ));
+                    return;
+                }
+                Some(tpl) if tpl.type_params.len() != taken.len() => {
+                    self.diags.push(Diagnostic::new(
+                        Stage::Text,
+                        "source.unsupported",
+                        format!(
+                            "generic type `{}` takes {} type argument(s), got {}",
+                            name.name,
+                            tpl.type_params.len(),
+                            taken.len()
+                        ),
+                        span,
+                    ));
+                    return;
+                }
+                Some(_) => {}
+            }
+            let resolved = self.ann(&TypeAnn {
+                kind: TypeRef::Generic { name, args: taken },
+                span,
+            });
+            let TypeRef::Record(id) = resolved.kind else {
+                return;
+            };
+            if let ExprKind::CtorNamed { ty, .. } = &mut e.kind {
+                ty.name = id.name;
+                ty.span = id.span;
+            }
             return;
         }
-        if let Some(aliases) = self.aliases.as_mut() {
-            for arg in args {
-                *arg = aliases.ann(arg);
-            }
+        if self.aliases.is_some() {
+            return;
+        }
+        let ExprKind::GenericType { name, args } = &mut e.kind else {
+            return;
+        };
+        if args.is_empty() || !self.templates.contains_key(&name.name) {
             return;
         }
         if self.keep_templates && args.iter().any(type_contains_variable) {
             return;
         }
-        let span = e.span;
-        let name = ty.clone();
-        let taken = std::mem::take(args);
-        // 非泛型/实参个数不符：具名拒（不静默丢实参）。
-        match self.templates.get(&name.name) {
-            None => {
-                self.diags.push(Diagnostic::new(
-                    Stage::Text,
-                    "source.unsupported",
-                    format!("type `{}` takes no type arguments", name.name),
-                    span,
-                ));
-                return;
-            }
-            Some(tpl) if tpl.type_params.len() != taken.len() => {
-                self.diags.push(Diagnostic::new(
-                    Stage::Text,
-                    "source.unsupported",
-                    format!(
-                        "generic type `{}` takes {} type argument(s), got {}",
-                        name.name,
-                        tpl.type_params.len(),
-                        taken.len()
-                    ),
-                    span,
-                ));
-                return;
-            }
-            Some(_) => {}
+        let tpl_len = self.templates[&name.name].type_params.len();
+        if tpl_len != args.len() {
+            self.diags.push(Diagnostic::new(
+                Stage::Text,
+                "source.unsupported",
+                format!(
+                    "generic type `{}` takes {} type argument(s), got {}",
+                    name.name,
+                    tpl_len,
+                    args.len()
+                ),
+                span,
+            ));
+            return;
         }
+        let name = name.clone();
+        let taken = std::mem::take(args);
         let resolved = self.ann(&TypeAnn {
             kind: TypeRef::Generic { name, args: taken },
             span,
@@ -18104,10 +18144,7 @@ impl GenericExpand {
         let TypeRef::Record(id) = resolved.kind else {
             return;
         };
-        if let ExprKind::CtorNamed { ty, .. } = &mut e.kind {
-            ty.name = id.name;
-            ty.span = id.span;
-        }
+        e.kind = ExprKind::Var(id);
     }
 
     fn resolve_typed_ctors_in_expr(&mut self, mut e: &mut Expr) {
@@ -18634,7 +18671,25 @@ fn type_spelling(a: &TypeAnn) -> Option<String> {
         // `str` 是借用视图、`Str` 是 owned，两者拼写不同即不同实例。
         TypeRef::Builtin(TypeWord::Str) => Some("str".into()),
         TypeRef::Builtin(TypeWord::StrOwned) => Some("Str".into()),
+        TypeRef::Builtin(TypeWord::I8) => Some("i8".into()),
+        TypeRef::Builtin(TypeWord::U8) | TypeRef::Builtin(TypeWord::Byte) => Some("u8".into()),
+        TypeRef::Builtin(TypeWord::Uint) | TypeRef::Builtin(TypeWord::U32) => Some("u32".into()),
+        TypeRef::Builtin(TypeWord::I64) => Some("i64".into()),
+        TypeRef::Builtin(TypeWord::U64) => Some("u64".into()),
+        TypeRef::Builtin(TypeWord::Float) => Some("f32".into()),
+        TypeRef::Builtin(TypeWord::Double) | TypeRef::Builtin(TypeWord::F64) => Some("f64".into()),
+        TypeRef::Builtin(TypeWord::Char) => Some("char".into()),
+        TypeRef::Builtin(TypeWord::Void) => Some("void".into()),
         TypeRef::Record(id) => Some(id.name.clone()),
+        TypeRef::Optional(inner) => Some(format!("opt_{}", type_spelling(inner)?)),
+        TypeRef::Generic { name, args } if !args.is_empty() => {
+            let parts = args.iter().map(type_spelling).collect::<Option<Vec<_>>>()?;
+            Some(format!("{}_{}", name.name, parts.join("_")))
+        }
+        TypeRef::Tuple(elems) if !elems.is_empty() => {
+            let parts = elems.iter().map(type_spelling).collect::<Option<Vec<_>>>()?;
+            Some(format!("tup_{}", parts.join("_")))
+        }
         _ => None,
     }
 }
@@ -18676,30 +18731,273 @@ fn subst_ty(a: &TypeAnn, subst: &BTreeMap<String, TypeAnn>) -> TypeAnn {
     }
 }
 
+fn subst_arg(a: &mut Arg, subst: &BTreeMap<String, TypeAnn>) {
+    match a {
+        Arg::Pos(e) | Arg::MovePos(e) => subst_expr(e, subst),
+        Arg::Named { value, .. } => subst_expr(value, subst),
+    }
+}
+
+fn subst_expr(e: &mut Expr, subst: &BTreeMap<String, TypeAnn>) {
+    match &mut e.kind {
+        ExprKind::TupleLit(items) | ExprKind::ArrayLit(items) => {
+            for x in items.iter_mut() {
+                subst_expr(x, subst);
+            }
+        }
+        ExprKind::GridLit { rows, .. } => {
+            for row in rows.iter_mut() {
+                for x in row.iter_mut() {
+                    subst_expr(x, subst);
+                }
+            }
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            subst_expr(cond, subst);
+            subst_expr(value, subst);
+        }
+        ExprKind::Index { base, index } => {
+            subst_expr(base, subst);
+            subst_expr(index, subst);
+        }
+        ExprKind::PySlice { base, bounds } => {
+            subst_expr(base, subst);
+            for b in bounds.iter_mut().flatten() {
+                subst_expr(b, subst);
+            }
+        }
+        ExprKind::ObjectLit { fields } => {
+            for f in fields.iter_mut() {
+                subst_expr(&mut f.value, subst);
+            }
+        }
+        ExprKind::TextDisplay(inner)
+        | ExprKind::Await(inner)
+        | ExprKind::Go(inner)
+        | ExprKind::HashExpr { expr: inner }
+        | ExprKind::Propagate { inner } => subst_expr(inner, subst),
+        ExprKind::Range { start, end, .. } => {
+            subst_expr(start, subst);
+            subst_expr(end, subst);
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            subst_expr(cond, subst);
+            subst_expr(then, subst);
+            for (c, v) in else_chain.iter_mut() {
+                subst_expr(c, subst);
+                subst_expr(v, subst);
+            }
+            if let Some(el) = els {
+                subst_expr(el, subst);
+            }
+        }
+        ExprKind::Method { recv, args, .. } => {
+            subst_expr(recv, subst);
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::MethodCall {
+            recv,
+            args,
+            instance,
+            ..
+        } => {
+            if let Some(inst) = instance {
+                for ty in inst.types.iter_mut() {
+                    *ty = subst_ty(ty, subst);
+                }
+            }
+            subst_expr(recv, subst);
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::Call { args, .. } => {
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::ConstCall { types, args, .. } => {
+            for ty in types.iter_mut() {
+                *ty = subst_ty(ty, subst);
+            }
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::CallValue { callee, args } => {
+            subst_expr(callee, subst);
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            subst_expr(lhs, subst);
+            subst_expr(rhs, subst);
+        }
+        ExprKind::Unary { operand, .. } => subst_expr(operand, subst),
+        ExprKind::CtorNamed { args, fields, .. } => {
+            for ty in args.iter_mut() {
+                *ty = subst_ty(ty, subst);
+            }
+            for f in fields.iter_mut() {
+                subst_expr(&mut f.value, subst);
+            }
+        }
+        ExprKind::Field { base, .. } => subst_expr(base, subst),
+        ExprKind::GenericType { args, .. } => {
+            for ty in args.iter_mut() {
+                *ty = subst_ty(ty, subst);
+            }
+        }
+        ExprKind::Closure {
+            params,
+            result,
+            body,
+            ..
+        } => {
+            for p in params.iter_mut() {
+                p.ty = subst_ty(&p.ty, subst);
+            }
+            if let Some(r) = result {
+                *r = subst_ty(r, subst);
+            }
+            match &mut **body {
+                ClosureBody::Expr(ex) => subst_expr(ex, subst),
+                ClosureBody::Block(b) => subst_block_lets(b, subst),
+            }
+        }
+        ExprKind::UnwrapOr { inner, fallback } => {
+            subst_expr(inner, subst);
+            subst_expr(fallback, subst);
+        }
+        ExprKind::IsExpr { scrutinee, arms } => {
+            subst_expr(scrutinee, subst);
+            for arm in arms.iter_mut() {
+                if let Some(g) = &mut arm.guard {
+                    subst_expr(g, subst);
+                }
+                match &mut arm.body {
+                    AggArmBody::Block(b) => subst_block_lets(b, subst),
+                    AggArmBody::Expr(ex) => subst_expr(ex, subst),
+                }
+            }
+        }
+        ExprKind::IntLit(_)
+        | ExprKind::NilLit
+        | ExprKind::TypedLit { .. }
+        | ExprKind::BoolLit(_)
+        | ExprKind::Var(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::TypeWordArg(_)
+        | ExprKind::ViewArg { .. }
+        | ExprKind::MutArg { .. } => {}
+    }
+}
+
 fn subst_block_lets(b: &mut Block, subst: &BTreeMap<String, TypeAnn>) {
     for s in b.stmts.iter_mut() {
         match s {
-            Stmt::Let { ann, .. } => {
+            Stmt::ExprStmt { value, .. } => subst_expr(value, subst),
+            Stmt::Let { ann, value, .. } => {
                 if let Some(a) = ann {
                     *a = subst_ty(a, subst);
                 }
+                subst_expr(value, subst);
             }
-            Stmt::If { then, els, .. } => {
+            Stmt::VarUninit { ann, .. } => {
+                *ann = subst_ty(ann, subst);
+            }
+            Stmt::Assign { value, .. } => subst_expr(value, subst),
+            Stmt::IndexAssign(ia) => {
+                subst_expr(&mut ia.index, subst);
+                subst_expr(&mut ia.value, subst);
+            }
+            Stmt::PlaceAssign(pa) => {
+                for step in pa.steps.iter_mut() {
+                    if let PlaceStep::Index(idx) = step {
+                        subst_expr(idx, subst);
+                    }
+                }
+                subst_expr(&mut pa.value, subst);
+            }
+            Stmt::LetDestruct { value, .. } | Stmt::Return { value, .. } | Stmt::Yield { value, .. } => {
+                subst_expr(value, subst);
+            }
+            Stmt::If { cond, then, els, .. } => {
+                subst_expr(cond, subst);
                 subst_block_lets(then, subst);
                 if let Some(e) = els {
                     subst_block_lets(e, subst);
                 }
             }
-            Stmt::While { body, .. } => subst_block_lets(body, subst),
-            Stmt::Loop { body, .. } => subst_block_lets(body, subst),
-            Stmt::ForIn { body, .. } => subst_block_lets(body, subst),
-            Stmt::Hold { body, .. } => subst_block_lets(body, subst),
+            Stmt::While { cond, body, .. } => {
+                subst_expr(cond, subst);
+                subst_block_lets(body, subst);
+            }
+            Stmt::Loop { body, .. } | Stmt::Hold { body, .. } => subst_block_lets(body, subst),
+            Stmt::ForIn { iter, body, .. } => {
+                subst_expr(iter, subst);
+                subst_block_lets(body, subst);
+            }
+            Stmt::With { expr, body, .. } => {
+                subst_expr(expr, subst);
+                subst_block_lets(body, subst);
+            }
             Stmt::IsMatch { arms, .. } => {
                 for arm in arms.iter_mut() {
                     subst_block_lets(&mut arm.body, subst);
                 }
             }
-            _ => {}
+            Stmt::AggIsMatch { scrutinee, arms, .. } => {
+                subst_expr(scrutinee, subst);
+                for arm in arms.iter_mut() {
+                    if let Some(g) = &mut arm.guard {
+                        subst_expr(g, subst);
+                    }
+                    match &mut arm.body {
+                        AggArmBody::Block(bl) => subst_block_lets(bl, subst),
+                        AggArmBody::Expr(ex) => subst_expr(ex, subst),
+                    }
+                }
+            }
+            Stmt::Try { body, catch, finally, .. } => {
+                subst_block_lets(body, subst);
+                if let Some(c) = catch {
+                    subst_block_lets(&mut c.body, subst);
+                }
+                if let Some(f) = finally {
+                    subst_block_lets(f, subst);
+                }
+            }
+            Stmt::HashIf { then, els, .. } => {
+                subst_block_lets(then, subst);
+                if let Some(e) = els {
+                    subst_block_lets(e, subst);
+                }
+            }
+            Stmt::HashFor { body, .. } => subst_block_lets(body, subst),
+            Stmt::HashIs { arms, .. } => {
+                for arm in arms.iter_mut() {
+                    subst_block_lets(&mut arm.body, subst);
+                }
+            }
+            Stmt::NestedFn { item } => {
+                for p in item.params.iter_mut() {
+                    p.ty = subst_ty(&p.ty, subst);
+                }
+                item.ret = subst_ty(&item.ret, subst);
+                subst_block_lets(&mut item.body, subst);
+            }
+            Stmt::Break { .. } | Stmt::Continue { .. } => {}
         }
     }
 }

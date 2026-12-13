@@ -509,6 +509,7 @@ fn expr_kind_tag(k: &RExprKind) -> &'static str {
         RExprKind::ListSet { .. } => "expr.list_set",
         RExprKind::ListRemove { .. } => "expr.list_remove",
         RExprKind::ListClear { .. } => "expr.list_clear",
+        RExprKind::ListSameRef { .. } => "expr.list_same_ref",
         RExprKind::ListFieldGet { .. } => "expr.list_field_get",
         RExprKind::ElemView { .. } => "expr.elem_view",
         RExprKind::ObjectCtor { .. } => "expr.object_ctor",
@@ -931,7 +932,11 @@ pub fn produce_full_body_facts(
                         stack.push(WalkTask::Expr(list));
                     }
                     RExprKind::ListGet { list, index }
-                    | RExprKind::ListRemove { list, index } => {
+                    | RExprKind::ListRemove { list, index }
+                    | RExprKind::ListSameRef {
+                        lhs: list,
+                        rhs: index,
+                    } => {
                         stack.push(WalkTask::Expr(index));
                         stack.push(WalkTask::Expr(list));
                     }

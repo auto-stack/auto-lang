@@ -807,6 +807,28 @@ fn rewrite_expr_reads_to_st(
                 pre_stmts,
             );
         }
+        RExprKind::ListSameRef { lhs, rhs } => {
+            rewrite_expr_reads_to_st(
+                lhs,
+                st_local,
+                rec_idx,
+                field_map,
+                coll,
+                records,
+                temp_locals,
+                pre_stmts,
+            );
+            rewrite_expr_reads_to_st(
+                rhs,
+                st_local,
+                rec_idx,
+                field_map,
+                coll,
+                records,
+                temp_locals,
+                pre_stmts,
+            );
+        }
         RExprKind::FieldGet { base, .. } => {
             rewrite_expr_reads_to_st(
                 base,
@@ -1269,7 +1291,7 @@ fn visit_local_refs_expr(e: &mut ResolvedExpr, visit: &mut impl FnMut(&mut Local
                     visit(local);
                 }
             }
-            RExprKind::Binary { lhs, rhs, .. } => {
+            RExprKind::Binary { lhs, rhs, .. } | RExprKind::ListSameRef { lhs, rhs } => {
                 stack.push(&mut **lhs);
                 stack.push(&mut **rhs);
             }
@@ -1475,7 +1497,7 @@ fn offset_step_locals_expr(e: &mut ResolvedExpr, offset: usize) {
                     lref.0 += offset;
                 }
             }
-            RExprKind::Binary { lhs, rhs, .. } => {
+            RExprKind::Binary { lhs, rhs, .. } | RExprKind::ListSameRef { lhs, rhs } => {
                 stack.push(&mut **lhs);
                 stack.push(&mut **rhs);
             }

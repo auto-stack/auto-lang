@@ -414,6 +414,7 @@ pub fn compile_package_product_auto_prepared_with_context(
     }
     if bound.program.has_instance_templates() {
         let origins = &bound.origins;
+        let type_origins = &bound.type_origins;
         let version_by_module: std::collections::BTreeMap<_, _> = inputs
             .iter()
             .map(|unit| {
@@ -427,7 +428,10 @@ pub fn compile_package_product_auto_prepared_with_context(
             &mut bound.program,
             &caps,
             |symbol| {
-                let (package, module, name) = &origins[symbol];
+                let (package, module, name) = origins
+                    .get(symbol)
+                    .or_else(|| type_origins.get(symbol))
+                    .expect("package template origin");
                 let version = version_by_module
                     .get(&(package.as_str(), module.as_str()))
                     .copied()

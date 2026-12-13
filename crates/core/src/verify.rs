@@ -544,6 +544,7 @@ fn verify_function_impl_with(
     let mut v = Verifier {
         elem_view_owned: opts.elem_view_owned,
         foreign_allowed: opts.foreign_allowed,
+        ordinary_auto: opts.ordinary_auto,
         diags: Vec::new(),
         closures_ctx: closures.map(|c| c.view()),
         domain: bundle.domain,
@@ -874,6 +875,7 @@ fn verify_text_function_impl(
     let mut v = Verifier {
         elem_view_owned: false,
         age_eq: false,
+        ordinary_auto: false,
         foreign_allowed,
         diags: Vec::new(),
         closures_ctx: None,
@@ -2026,6 +2028,7 @@ pub fn verify_foreign_scalar(
     let mut verifier = Verifier {
         elem_view_owned: false,
         age_eq: false,
+        ordinary_auto: false,
         diags: Vec::new(),
         foreign_allowed: true,
         domain: HirDomain::Scalar,
@@ -2488,6 +2491,7 @@ fn verify_text_domain(
     let mut v = Verifier {
         elem_view_owned: false,
         age_eq: false,
+        ordinary_auto: false,
         foreign_allowed: false,
         diags: Vec::new(),
         closures_ctx: None,
@@ -2646,6 +2650,7 @@ fn verify_text_record_impl(
     let mut v = Verifier {
         age_eq,
         elem_view_owned,
+        ordinary_auto: false,
         foreign_allowed,
         diags: Vec::new(),
         closures_ctx: None,
@@ -2889,6 +2894,7 @@ fn verify_collection_family_inner(
     let mut v = Verifier {
         elem_view_owned,
         age_eq: age_eq_flag,
+        ordinary_auto,
         foreign_allowed,
         diags: Vec::new(),
         closures_ctx: None,
@@ -3022,6 +3028,7 @@ fn verify_domain(bundle: hir::Bundle, expect: HirDomain) -> Result<CheckedModule
     let mut v = Verifier {
         elem_view_owned: false,
         age_eq: false,
+        ordinary_auto: false,
         foreign_allowed: false,
         diags: Vec::new(),
         closures_ctx: None,
@@ -3256,6 +3263,7 @@ pub(crate) struct Verifier {
     /// PLAN-980 on-if 刀：AGE 检查函数模块的字符串相等性跨借用/owned
     /// 放行旗（仅 verify_text_record_age 入口置位——text 族严格保持）。
     age_eq: bool,
+    ordinary_auto: bool,
     diags: Vec<Diagnostic>,
     domain: HirDomain,
     /// PLAN-912 §5.2: the resident closures registry view for a SINGLE-
@@ -3915,6 +3923,7 @@ impl Verifier {
             | E::ListGet { list, .. }
             | E::ListRemove { list, .. } => vec![*list],
             E::ListPush { list, value } => vec![*list, *value],
+            E::ListSameRef { lhs, rhs } => vec![*lhs, *rhs],
             E::ListInsert { list, index, value } | E::ListSet { list, index, value } => {
                 vec![*list, *index, *value]
             }
@@ -5383,7 +5392,11 @@ impl Verifier {
                 | hir::ExprKind::ListGet { list, .. }
                 | hir::ExprKind::ListRemove { list, .. } => children.push(list.0),
                 hir::ExprKind::ListPush { list, value }
-                | hir::ExprKind::ListSet { list, value, .. } => {
+                | hir::ExprKind::ListSet { list, value, .. }
+                | hir::ExprKind::ListSameRef {
+                    lhs: list,
+                    rhs: value,
+                } => {
                     children.push(list.0);
                     children.push(value.0);
                 }
@@ -5893,7 +5906,11 @@ impl Verifier {
                         bad("expression", list.0, n_exprs, e.span);
                     }
                 }
-                hir::ExprKind::ListPush { list, value } => {
+                hir::ExprKind::ListPush { list, value }
+                | hir::ExprKind::ListSameRef {
+                    lhs: list,
+                    rhs: value,
+                } => {
                     for id in [list, value] {
                         if (id.0 as usize) >= n_exprs {
                             bad("expression", id.0, n_exprs, e.span);
@@ -6690,6 +6707,11 @@ impl Verifier {
                             stack.push(Visit::Exit(id));
                             stack.push(Visit::Enter(*list));
                         }
+                        hir::ExprKind::ListSameRef { lhs, rhs } => {
+                            stack.push(Visit::Exit(id));
+                            stack.push(Visit::Enter(*lhs));
+                            stack.push(Visit::Enter(*rhs));
+                        }
                         hir::ExprKind::VariantCtor { payload, .. } => {
                             stack.push(Visit::Exit(id));
                             if let Some(p) = payload {
@@ -6792,6 +6814,7 @@ impl Verifier {
                         | hir::ExprKind::ListSet { .. }
                         | hir::ExprKind::ListRemove { .. }
                         | hir::ExprKind::ListClear { .. }
+                        | hir::ExprKind::ListSameRef { .. }
                         | hir::ExprKind::VariantCtor { .. }
                         | hir::ExprKind::VariantGuardTest { .. }
                         | hir::ExprKind::VariantProject { .. } => declared,
@@ -6957,7 +6980,7 @@ impl Verifier {
                                             (ValueType::Str, ValueType::StrOwned)
                                                 | (ValueType::StrOwned, ValueType::Str)
                                         );
-                                    let dyn_pair = self.age_eq
+                                    let dyn_pair = (self.age_eq || self.ordinary_auto)
                                         && lt == ValueType::Dyn
                                         && rt == ValueType::Dyn;
                                     let same_pair = str_cross
@@ -8215,7 +8238,11 @@ impl Verifier {
                 hir::ExprKind::ListLen { list } | hir::ExprKind::ListClear { list } => {
                     targets.push(list.0);
                 }
-                hir::ExprKind::ListPush { list, value } => {
+                hir::ExprKind::ListPush { list, value }
+                | hir::ExprKind::ListSameRef {
+                    lhs: list,
+                    rhs: value,
+                } => {
                     targets.push(list.0);
                     targets.push(value.0);
                 }
@@ -8932,6 +8959,10 @@ impl Verifier {
                 | hir::ExprKind::ListGet { list, .. }
                 | hir::ExprKind::ListSet { list, .. }
                 | hir::ExprKind::ListRemove { list, .. } => stack.push(*list),
+                hir::ExprKind::ListSameRef { lhs, rhs } => {
+                    stack.push(*rhs);
+                    stack.push(*lhs);
+                }
                 hir::ExprKind::ListNew { .. } => {}
                 hir::ExprKind::VariantCtor { payload, .. } => {
                     if let Some(p) = payload {
@@ -9194,6 +9225,7 @@ pub fn verify_host_console(bundle: hir::Bundle) -> Result<CheckedModule, Vec<Dia
                     let v = Verifier {
                         elem_view_owned: false,
                         age_eq: false,
+                        ordinary_auto: false,
                         foreign_allowed: false,
                         diags: Vec::new(),
                         closures_ctx: None,

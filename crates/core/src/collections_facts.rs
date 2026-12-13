@@ -371,7 +371,11 @@ impl<'a> Walker<'a> {
             E::RecordCtor { eval_args, .. } => eval_args.clone(),
             E::ListPush { list, value } => vec![*list, *value],
             E::ListInsert { list, index, value } => vec![*list, *index, *value],
-            E::ListGet { list, index } => vec![*list, *index],
+            E::ListGet { list, index }
+            | E::ListSameRef {
+                lhs: list,
+                rhs: index,
+            } => vec![*list, *index],
             E::ListSet { list, index, value } => vec![*list, *index, *value],
             E::ListRemove { list, index } => vec![*list, *index],
             E::VariantCtor { payload, .. } => payload.iter().copied().collect(),
@@ -738,6 +742,10 @@ impl<'a> Walker<'a> {
                 self.expr(index);
             }
             E::ListClear { list } => self.expr(list),
+            E::ListSameRef { lhs, rhs } => {
+                self.expr(lhs);
+                self.expr(rhs);
+            }
             E::VariantCtor { payload, .. } => {
                 if let Some(p) = payload {
                     self.owned_value_child(p);
@@ -1178,6 +1186,11 @@ fn digest_expr_kind(h: &mut Fnv64, k: &hir::ExprKind) {
         E::ListClear { list } => {
             h.str("lc");
             h.u32(list.0);
+        }
+        E::ListSameRef { lhs, rhs } => {
+            h.str("lsr");
+            h.u32(lhs.0);
+            h.u32(rhs.0);
         }
         E::VariantCtor {
             variant,

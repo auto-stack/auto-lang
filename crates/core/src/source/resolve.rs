@@ -571,6 +571,11 @@ pub enum RExprKind {
     ListClear {
         list: Box<ResolvedExpr>,
     },
+    /// `xs.same_ref(other)` — bool result; checks backing-storage identity.
+    ListSameRef {
+        lhs: Box<ResolvedExpr>,
+        rhs: Box<ResolvedExpr>,
+    },
     /// `xs.get(i).f.g` — a scalar-terminal field projection on an owned
     /// element (ListFieldGet in MIR). Str-terminal projections must ride
     /// [`RExprKind::ElemView`] (under `.len()`).
@@ -811,7 +816,12 @@ impl Drop for ResolvedExpr {
                     stack.push(e);
                 }
             }
-            RExprKind::ListGet { list, index } | RExprKind::ListRemove { list, index } => {
+            RExprKind::ListGet { list, index }
+            | RExprKind::ListRemove { list, index }
+            | RExprKind::ListSameRef {
+                lhs: list,
+                rhs: index,
+            } => {
                 for slot in [list.as_mut(), index.as_mut()] {
                     let e = std::mem::replace(slot, dummy());
                     stack.push(e);
@@ -4002,7 +4012,7 @@ fn patch_foreign_sentinels(fns: &mut [ResolvedFn], sigs: &mut BTreeMap<String, F
                     patch_expr(&mut a.value, patch_idx);
                 }
             }
-            RExprKind::Binary { lhs, rhs, .. } => {
+            RExprKind::Binary { lhs, rhs, .. } | RExprKind::ListSameRef { lhs, rhs } => {
                 patch_expr(lhs, patch_idx);
                 patch_expr(rhs, patch_idx);
             }
@@ -16028,6 +16038,27 @@ impl<'a, 's> FnResolver<'a, 's> {
                 self.sort_text_list(li, *list, span)
             }
             "clear" if rargs.is_empty() => mk(VT::Unit, RExprKind::ListClear { list }),
+            "same_ref" if rargs.len() == 1 => {
+                let rhs = rargs.remove(0).value;
+                if rhs.vt != VT::List(li) {
+                    self.bind_err(
+                        "source.type-mismatch",
+                        format!(
+                            "`same_ref` expects same list type (`{}` vs `{}`)",
+                            VT::List(li).as_str(),
+                            rhs.vt.as_str()
+                        ),
+                        rhs.span,
+                    );
+                }
+                mk(
+                    VT::Bool,
+                    RExprKind::ListSameRef {
+                        lhs: list,
+                        rhs: Box::new(rhs),
+                    },
+                )
+            }
             "clone" if rargs.is_empty() => {
                 self.bind_err(
                     "source.unsupported",
@@ -17860,6 +17891,47 @@ impl<'a, 's> FnResolver<'a, 's> {
         first
     }
 
+    fn rebind_option_store_value(&mut self, want_vt: VT, value: &mut ResolvedExpr) {
+        let VT::Variant(want_vi) = want_vt else {
+            return;
+        };
+        if self.coll.variants.get(want_vi).map(|v| v.name.as_str()) != Some("Option") {
+            return;
+        }
+        let RExprKind::VariantCtor {
+            variant,
+            disc,
+            payload,
+        } = &mut value.kind
+        else {
+            return;
+        };
+        if self.coll.variants.get(*variant).map(|v| v.name.as_str()) != Some("Option") {
+            return;
+        }
+        if *disc == 1 && payload.is_none() {
+            *variant = want_vi;
+            value.vt = want_vt;
+            return;
+        }
+        if *disc == 0 {
+            if let (Some(Some(want_pl_vt)), Some(pl)) = (
+                self.coll.variants[want_vi].arms.first().and_then(|a| Some(a.1)),
+                payload.as_mut(),
+            ) {
+                if pl.vt != want_pl_vt {
+                    self.rebind_option_store_value(want_pl_vt, pl);
+                    retag_literal(pl, want_pl_vt);
+                    self.promote_auto_owned_storage(pl, want_pl_vt);
+                }
+                if pl.vt == want_pl_vt {
+                    *variant = want_vi;
+                    value.vt = want_vt;
+                }
+            }
+        }
+    }
+
     fn check_push_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span) {
         self.check_store_value(elem, value, span, "pushing");
     }
@@ -17909,6 +17981,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             };
             *value = Self::coerce_dynamic(std::mem::replace(value, placeholder), VT::Dyn);
         }
+        self.rebind_option_store_value(*elem, value);
         if !self.vt_is_coll_owned(*elem) {
             return;
         }
@@ -25588,7 +25661,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                     }
                     if l.vt == VT::Dyn && r.vt == VT::Dyn {
-                        if self.is_checked_age_execution() && matches!(op, BinOp::Eq | BinOp::Ne) {
+                        if (self.is_checked_age_execution() || self.profile.is_auto_language())
+                            && matches!(op, BinOp::Eq | BinOp::Ne)
+                        {
                             out[dest] = ResolvedExpr {
                                 span,
                                 vt: self.node_ty(span, VT::Bool),
