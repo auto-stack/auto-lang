@@ -4710,6 +4710,12 @@ impl<'a> Walker<'a> {
         if name.name == "Map" {
             return Ok(name.name.clone());
         }
+        // PLAN-1347: `Slice<T>` is the builtin read-only slice parameter
+        // type on the ordinary language face — not a module symbol. The
+        // name reaches the resolver, which owns its rules.
+        if self.auto_language && name.name == "Slice" {
+            return Ok(name.name.clone());
+        }
         Err(fail(
             self.key,
             "source.module-symbol",

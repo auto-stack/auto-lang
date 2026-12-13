@@ -315,6 +315,8 @@ mod plan1215_age_syntax_and_backticks;
 mod plan1221_os064_frontdoor_and_profile;
 #[path = "cases/plan1346_dynamic_array_type.rs"]
 mod plan1346_dynamic_array_type;
+#[path = "cases/plan1347_readonly_slices.rs"]
+mod plan1347_readonly_slices;
 #[path = "cases/plan1216_wave1.rs"]
 mod plan1216_wave1;
 #[path = "cases/plan1216_wave2.rs"]
