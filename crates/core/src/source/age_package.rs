@@ -2259,7 +2259,7 @@ pub fn compile_age_package_with_scenario(
 /// PLAN-1350: [`compile_age_package_widget_runtime`] under the host's Web
 /// bindings (`use.web <fn> from "<path>"`). Each import is resolved against
 /// `web`; an import the host did not bind is a named rejection. The bindings
-/// enter `input_hash`, and every Web export the checked sources call is
+/// enter `input_hash`, and every host-bound Web export (called or not) is
 /// reported in `web_calls`.
 pub fn compile_age_package_widget_runtime_web(
     inputs: &[PackageModuleInput],
