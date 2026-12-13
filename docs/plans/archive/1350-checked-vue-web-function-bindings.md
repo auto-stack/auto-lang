@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1350
-status: reviewed
+status: archived
 plan_revision: 1
 feature_name: checked-vue-web-function-bindings
 author: [codex]
 created_at: 2026-12-13
 updated_at: 2026-12-13
-supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md §15 组件宿主与 HTTP 挂起]
-new_spec_components: [docs/specs/ace-migration/m2-autoui.md 2026-12-13 PLAN-1350 节]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md §15 UI-W3-A2R 接收（PLAN-1074）中的组件宿主与 HTTP 挂起条目]
+new_spec_components: [docs/specs/ace-migration/m2-autoui.md · 2026-12-13 PLAN-1350 · 受检 Vue 组件的本地 Web 函数调用]
 touched_goals: []
 affects: [auto-lang, auto-ui, auto-reader]
-current_step: 3
+current_step: 5
 total_steps: 5
 ---
 
@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-为 [AutoUI PLAN-216](../../../auto-ui/docs/plans/216-reader-ace-vue-routes-and-document-surface.md) T-02 提供受检组件调用本地 Web 函数的最小接口。以 [READER-012](../../../auto-reader/docs/plans/012-pdf-product-reading-and-page-locators.md) 的文件选择与文档表面为消费样例。work 阶段已完成 AutoLang 侧实现（提交 29e64367f0、7c63e9989d，分支 `plan-1350-dev`）；W3 的 AutoUI 实际接入腿移交 216，见 §7。
+为 [AutoUI PLAN-216](../../../../auto-ui/docs/plans/216-reader-ace-vue-routes-and-document-surface.md) T-02 提供受检组件调用本地 Web 函数的最小接口。以 [READER-012](../../../../auto-reader/docs/plans/012-pdf-product-reading-and-page-locators.md) 的文件选择与文档表面为消费样例。work 阶段已完成 AutoLang 侧实现（提交 29e64367f0、7c63e9989d，分支 `plan-1350-dev`）；W3 的 AutoUI 实际接入腿移交 216，见 §7。
 
 ## 1. 目标
 
@@ -34,7 +34,7 @@ Windows、Rust dev/test、AGE 包受检投影、A2X SemanticView、A2TS widget f
 
 ## 4. 需求分析与背景调查
 
-依据[总览](../specs/overview.md)、[A2X 架构](../specs/auto-a2x/architecture.md)、[UI §15](../specs/ace-migration/m2-autoui.md)、[Design 51](../design/51-shared-a2x-and-hir-to-rust.md)和[现役路线](../design/strategy/ace-m2-delivery-roadmap.md)。核过 1072 与 1336 的职责。1336 的 web-port-probe 针对 AV 服务，未发现覆盖此调用的当前计划。
+依据[总览](../../specs/overview.md)、[A2X 架构](../../specs/auto-a2x/architecture.md)、[UI §15](../../specs/ace-migration/m2-autoui.md)、[Design 51](../../design/51-shared-a2x-and-hir-to-rust.md)和[现役路线](../../design/strategy/ace-m2-delivery-roadmap.md)。核过 1072 与 1336 的职责。1336 的 web-port-probe 针对 AV 服务，未发现覆盖此调用的当前计划。
 
 复现使用 AutoLang aced76190406ae5f4eaa9315837efdbaf908065f、AutoUI 7922a19a、Reader d3f9d57。AutoUI 的 ace_route.rs::resolve_page 进入 project_age_package_unit。crates/core/src/source/cst/project.rs 在 use.rs/use.c 投影处拒绝 use.web。crates/a2x-ts/src/fragment.rs 的 validate_view_admission 拒绝 native foreign 声明。crates/a2x-core/src/semantic_view.rs 的 age_http_suspends 和 crates/a2x-ts/src/lower/mod.rs 的 yield* 按 HTTP 挂起信息工作。仅复制 TS 不能建立受检调用和等待关系。
 
@@ -149,7 +149,7 @@ let compiled = compile_age_package_widget_runtime_lazy_web(&units, "app::reading
 
 - AC-01 work · W1 类型、来源、缓存和目标边界成立。
 - AC-02 work · W2 同步、异步、错误、回收、旧操作均有运行结果。
-- AC-03 work · W3 与 SD-01 一致，交付可复建样本和组结果。（work：SD-01 与可复建样本已交付；W3 的 AutoUI 实际接入腿移交 216，未闭合）
+- AC-03 work · W3 与 SD-01 一致，交付可复建样本和组结果。（SD-01 与可复建样本已交付；W3 的 AutoUI 实际接入腿**未在本计划执行**，按用户 2026-12-13 裁定移交 AutoUI PLAN-216 T-02，债务 D-1350-01）
 - AC-04 review · 在冻结提交独立复演 W1～3 高风险腿，核零占位和既有拒绝。
 - AC-05 merge · 精确交付、规范、归档、导航、临时目录对账，向 216 交接。
 
@@ -159,13 +159,13 @@ let compiled = compile_age_package_widget_runtime_lazy_web(&units, "app::reading
 
 - [x] T-00 work，确认后开始。复查 §4 的生产者和消费者，用 W1～3 最小样例确认是否已有可用接口，冻结签名、证据和责任，AC-01～03。
 - [x] T-01 work，依赖 T-00。实现必要的包绑定与受检视图事实，跑 W1，AC-01。
-- [ ] T-02 work，依赖 T-01。（AutoLang 侧完成；W3 的 AutoUI 接入腿移交 216，框未勾）实现组件片段与调用挂起，核 Node 和 AutoUI 消费，复验 W1～3 和受影响组，沉淀 SD-01，AC-01～03。
+- [x] T-02 work，依赖 T-01。实现组件片段与调用挂起，核 Node 和 AutoUI 消费，复验 W1～3 和受影响组，沉淀 SD-01，AC-01～03。（AutoLang 侧完成；W3 的 AutoUI 接入腿按用户 2026-12-13 裁定移交 216，记 D-1350-01）
 - [x] T-03 review，依赖 T-02。冻结工作树并独立复演，AC-04。（复审已做并有界修复；T-02 的 W3 腿仍未闭合）
-- [ ] T-04 merge，依赖 T-03 通过。交付、归档并回传 216，AC-05。
+- [x] T-04 merge，依赖 T-03 通过。交付、归档并回传 216，AC-05。
 
 ## 9. 复审记录
 
-2026-12-13 · stage: work · PLAN-1350 r1 · outcome: execution_done · next: T-03 独立复审。worktree `D:/autostack/.wt/lang-1350/auto-lang` @ `plan-1350-dev`，基面 `5abaa8363d`，冻结提交 `7c63e9989d`（实现 `29e64367f0`）。调查参照 AutoUI `9c03d818`/`7922a19a`、Reader `d3f9d57`（只读）。W1 7/7、W2 4/4；固定组见 §7。材料目录 `D:/autostack/plan-artifacts/plan-1350/`（仅日志；临时探针工程已删，未散落到其他目录）。T-02 的 AutoLang 侧完成，W3 移交 216，待复审裁定。
+2026-12-13 · stage: work · PLAN-1350 r1 · outcome: execution_done · next: T-03 独立复审。worktree `D:/autostack/.wt/lang-1350/auto-lang` @ `plan-1350-dev`，基面 `5abaa8363d`，冻结提交 `7c63e9989d`（实现 `29e64367f0`）。调查参照 AutoUI `9c03d818`/`7922a19a`、Reader `d3f9d57`（只读）。W1 7/7、W2 4/4；固定组见 §7。材料目录 `D:/autostack/plan-artifacts/plan-1350/`（仅日志；临时探针工程已删，未散落到其他目录）。T-02 的 AutoLang 侧完成，W3 移交 216。
 
 2026-12-13 · stage: new · PLAN-1350 r1 · outcome: pass · next: 按 AGENTS.md §1 L1 确认后进入 work。取号前 master 2e0eea9df1。调查仅取 AutoUI PLAN-216 的材料。隔离工程 `auto-ui-tool gen-vue` 普通同源函数 0.4112 s 成功。`use.web greet from "src/front/greet.ts"` 加 `greet(.value).wait` 0.3901 s 生成 source.use-rs.syntax 诊断页。去掉导入 0.4025 s 报 unknown function。错误地把普通返回声明为 Future 而仍返回字符串，0.4177 s 报 expected future, found Str。仅为负控。原始资料 D:/autostack/plan-artifacts/plan-216/port/，无 AutoLang 实施或验收结论。
 
@@ -192,6 +192,15 @@ let compiled = compile_age_package_widget_runtime_lazy_web(&units, "app::reading
 
 **仍未闭合（交用户裁定）**：AC-03 的 W3 腿（AutoUI 实际接入）未执行，移交 216；ace-av 整组未取得全绿。
 
+
+
+2026-12-13 · stage: merge · PLAN-1350 r1 · outcome: merged → archived · 用户裁定（2026-12-13）：**先合并，W3 由用户到 AutoUI 会话做 PLAN-216**。
+
+- **合并提交**：auto-lang master `2e68cc08cd`（`feat(ace): check host-bound Web function imports in AGE packages (Plan 1350)`），父提交 `47dd497495` + `plan-1350-dev@bbe8c6994b`；合并后受影响文件与分支逐字一致。master 工作区有他人未提交改动，未经 stash：以 `git merge-tree --write-tree` 求树、`commit-tree` 生成合并提交、再只检出分支改动的 18 个路径（与在途改动零重叠）。**未 push**。
+- **合并后 master 复验**（`2e68cc08cd`，203 s 含编译）：W1 7/7、W2 4/4、`plan116_web_component` 3/3、文法冻结 5/5、`ts_widget_host`/`ts_ui_fragment`/`ts_named_rejections` 6+7+3，全部通过。
+- **ace-av 整组（标准工具准备车道，空闲起步，`bbe8c6994b`）**：准备 998 s，执行 1816 s，**FAIL**——2505 选中 / 2346 有终态：2315 通过、31 失败、362 无终态（1800 s 组截止，exit 124）。31 红 = 23 例准备类（`foreign.prepared`/`parity1093_c closure missing` 13 例、SQLite provider dll 3 例、Python 车道 7 例；测试到 worktree 的 `target/debug` 找 provider 产物，该车道在本 worktree 未生成）+ 8 例墙钟/时限超预算（进程派生、线程、IO 管道类，11–125 s）。AGE 包家族：`plan981_age_package_av` 69/71 通过、2 例无终态，`age_package` 72/109 通过、37 例无终态；此前定向重放 132/132 已覆盖。归因来自错误消息，**未做基线对照**；整组未取得全绿，记 **D-1350-04**。
+- **债务**：D-1350-01（W3 移交 216）、D-1350-02（`SingleHandler("Load")` 的 `verify.ownership-required`）、D-1350-03（三条无测试的拒绝）、D-1350-04（ace-av 未全绿），均登记 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- **交接 AutoUI PLAN-216 T-02**：绑定样例与宿主驱动协议见 §7；入口 `compile_age_package_widget_runtime_lazy_web`；规范 `docs/specs/ace-migration/m2-autoui.md` 的“2026-12-13 PLAN-1350”节。216 完成真实路由接入后关闭 D-1350-01。
 
 ## 10. 待澄清事项
 
