@@ -1016,6 +1016,18 @@ mod ext_fs_win {
         pub fn GetProcAddress(h: isize, name: *const u8) -> *const core::ffi::c_void;
         pub fn FreeLibrary(h: isize) -> i32;
         pub fn GetLastError() -> u32;
+        pub fn GetTimeZoneInformation(lp_tzi: *mut TzInfo) -> u32;
+    }
+
+    #[repr(C)]
+    pub struct TzInfo {
+        pub bias: i32,
+        pub std_name: [u16; 32],
+        pub std_date: [u16; 8],
+        pub std_bias: i32,
+        pub dst_name: [u16; 32],
+        pub dst_date: [u16; 8],
+        pub dst_bias: i32,
     }
 }
 
@@ -1330,7 +1342,52 @@ pub fn a2x_sys_info_i32(kind: i32) -> i32 {
             .map(|n| n.get() as i32)
             .unwrap_or(1),
         1 => 4096,
-        2 => 0,
+        2 => {
+            #[cfg(windows)]
+            unsafe {
+                let mut tzi = core::mem::zeroed::<ext_fs_win::TzInfo>();
+                let mode = ext_fs_win::GetTimeZoneInformation(&mut tzi);
+                if mode == u32::MAX {
+                    return 0;
+                }
+                let extra = if mode == 2 { tzi.dst_bias } else { tzi.std_bias };
+                -(tzi.bias + extra) * 60
+            }
+            #[cfg(all(unix, target_pointer_width = "64"))]
+            unsafe {
+                #[repr(C)]
+                struct Tm {
+                    tm_sec: i32,
+                    tm_min: i32,
+                    tm_hour: i32,
+                    tm_mday: i32,
+                    tm_mon: i32,
+                    tm_year: i32,
+                    tm_wday: i32,
+                    tm_yday: i32,
+                    tm_isdst: i32,
+                    tm_gmtoff: i64,
+                    tm_zone: *const u8,
+                }
+                extern "C" {
+                    fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+                }
+                let now_sec = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let mut tm = core::mem::zeroed::<Tm>();
+                if localtime_r(&now_sec, &mut tm).is_null() {
+                    0
+                } else {
+                    tm.tm_gmtoff as i32
+                }
+            }
+            #[cfg(not(any(windows, all(unix, target_pointer_width = "64"))))]
+            {
+                0
+            }
+        }
         _ => -7,
     }
 }
