@@ -145,6 +145,8 @@ pub(crate) fn admit_layouts_lane(
                     MirType::Unit
                         | MirType::Str
                         | MirType::List(_)
+            | MirType::Array(_)
+                        | MirType::Array(_)
                         | MirType::Variant(_)
                         | MirType::Closure(_)
                 )
@@ -222,6 +224,7 @@ pub(crate) fn admit_layouts_lane(
             | MirType::Record(_)
             | MirType::RecordView(_)
             | MirType::List(_)
+            | MirType::Array(_)
             | MirType::Variant(_) => {}
             // PLAN-972 (T-03): the char/numeric scalars ride the immediate
             // kind-0 carrier (char IS its codepoint; typed scalars are cell
@@ -343,6 +346,7 @@ pub(crate) fn admit_layouts_lane(
                     | MirInstr::BorrowEnd { .. }
                     | MirInstr::Drop { .. }
                     | MirInstr::StrLen { .. }
+                    | MirInstr::ArrayNew { .. }
                     | MirInstr::ListNew { .. }
                     | MirInstr::ListLen { .. }
                     | MirInstr::ListPush { .. }
@@ -766,7 +770,7 @@ fn emit_admitted(
                 // dead for them). Str/record params keep the 889 move.
                 let container = matches!(
                     m.types[slot.ty as usize],
-                    MirType::List(_) | MirType::Variant(_)
+                    MirType::List(_) | MirType::Array(_) | MirType::Variant(_)
                 );
                 let name = if container || !ace_av_core::ownership::type_is_owned(m, slot.ty) {
                     "mn_coll_share"
@@ -1056,6 +1060,7 @@ fn dst_and_bind(instruction: &MirInstr) -> Option<(SlotId, bool)> {
         | Aggregate { dst, .. }
         | FieldGet { dst, .. }
         | FieldMove { dst, .. }
+        | ArrayNew { dst, .. }
         | ListNew { dst, .. }
         | ListGet { dst, .. }
         | ListRemove { dst, .. }
@@ -1086,6 +1091,7 @@ fn dst_and_bind(instruction: &MirInstr) -> Option<(SlotId, bool)> {
         instruction,
         Const { .. }
             | Aggregate { .. }
+            | ArrayNew { .. }
             | ListNew { .. }
             | VariantPack { .. }
             | VariantSwitch { .. }
@@ -1143,6 +1149,7 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
         | StrCmp { dst, .. }
         | CharToCodepoint { dst, .. }
         | CharFromCodepoint { dst, .. }
+        | ArrayNew { dst, .. }
         | ListNew { dst, .. }
         | ListLen { dst, .. }
         | ListCap { dst, .. }
@@ -1212,7 +1219,7 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
             for &a in args {
                 let ty = f.slots[a as usize].ty;
                 if ace_av_core::ownership::type_is_owned(m, ty)
-                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Variant(_))
+                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Array(_) | MirType::Variant(_))
                 {
                     out.push(a);
                 }
@@ -2696,6 +2703,23 @@ impl Lower<'_, '_> {
                     self.call("mn_coll_drop", &[(temp, types::I64)], None)?;
                 }
             }
+            ArrayNew { dst, elems, .. } => {
+                let dst_addr = self.addr(*dst);
+                let cap = self.i64(elems.len() as i64);
+                self.checked(
+                    "mn_coll_list_new",
+                    &[(dst_addr, types::I64), (cap, types::I64)],
+                )?;
+                let bits = self.bits(*dst);
+                for (idx, &el) in elems.iter().enumerate() {
+                    let i = self.i32(idx as i32);
+                    let src = self.transfer_arg(el)?;
+                    self.checked(
+                        "mn_coll_list_insert",
+                        &[(bits, types::I64), (i, types::I32), (src, types::I64)],
+                    )?;
+                }
+            }
             ListNew { dst, cap, .. } => {
                 let dst = self.addr(*dst);
                 let cap = self.i64(*cap as i64);
@@ -2774,7 +2798,9 @@ impl Lower<'_, '_> {
                     &[(temp, types::I64), (bits, types::I64), (i, types::I32)],
                 )?;
                 let ty = self.m.funcs[0].slots[*base as usize].ty;
-                let MirType::List(l) = &self.m.types[ty as usize] else {
+                let elem_ty = match &self.m.types[ty as usize] { MirType::List(l) => l.elem, MirType::Array(a) => a.elem, _ => return Err(MnError::Unsupported("list", "expected list/array".into())) };
+                let l = ace_av_core::mir::ListTypeRef { elem: elem_ty };
+                if false {
                     unreachable!()
                 };
                 self.field(*dst, self.scratch, l.elem, path)?;

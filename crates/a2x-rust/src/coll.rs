@@ -1215,6 +1215,56 @@ fn a2x_coll_list_free_vec<E: A2xCollElem>(buf: &mut Vec<E>) {
     }
 }
 
+/// PLAN-1357: fixed-length array `[N]E` in A2R. Backed by `[E; N]` with
+/// no length-mutating methods (`push`/`pop`/`insert`/`remove`/`clear` do not
+/// exist on this type).
+#[derive(Debug)]
+pub struct A2xArray<E, const N: usize> {
+    inner: std::rc::Rc<std::cell::RefCell<[E; N]>>,
+}
+
+impl<E, const N: usize> Clone for A2xArray<E, N> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: std::rc::Rc::clone(&self.inner),
+        }
+    }
+}
+
+impl<E, const N: usize> A2xArray<E, N> {
+    pub fn new(elems: [E; N]) -> Self {
+        Self {
+            inner: std::rc::Rc::new(std::cell::RefCell::new(elems)),
+        }
+    }
+
+    pub fn len(&self) -> i32 {
+        N as i32
+    }
+
+    pub fn get(&self, idx: i32) -> Result<E, A2xTrap>
+    where
+        E: Clone,
+    {
+        if idx < 0 || (idx as usize) >= N {
+            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
+        }
+        Ok(self.inner.borrow()[idx as usize].clone())
+    }
+
+    pub fn set(&self, idx: i32, val: E) -> Result<(), A2xTrap> {
+        if idx < 0 || (idx as usize) >= N {
+            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
+        }
+        self.inner.borrow_mut()[idx as usize] = val;
+        Ok(())
+    }
+}
+
+pub fn a2x_coll_array_new<E, const N: usize>(elems: [E; N]) -> A2xArray<E, N> {
+    A2xArray::new(elems)
+}
+
 pub struct A2xList<E> {
     ptr: *mut A2xListBox<E>,
 }
@@ -2063,6 +2113,56 @@ impl A2xCollElem for bool {
 }
 
 // ---- typed list ----------------------------------------------------------
+
+/// PLAN-1357: fixed-length array `[N]E` in A2R. Backed by `[E; N]` with
+/// no length-mutating methods (`push`/`pop`/`insert`/`remove`/`clear` do not
+/// exist on this type).
+#[derive(Debug)]
+pub struct A2xArray<E, const N: usize> {
+    inner: std::rc::Rc<std::cell::RefCell<[E; N]>>,
+}
+
+impl<E, const N: usize> Clone for A2xArray<E, N> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: std::rc::Rc::clone(&self.inner),
+        }
+    }
+}
+
+impl<E, const N: usize> A2xArray<E, N> {
+    pub fn new(elems: [E; N]) -> Self {
+        Self {
+            inner: std::rc::Rc::new(std::cell::RefCell::new(elems)),
+        }
+    }
+
+    pub fn len(&self) -> i32 {
+        N as i32
+    }
+
+    pub fn get(&self, idx: i32) -> Result<E, A2xTrap>
+    where
+        E: Clone,
+    {
+        if idx < 0 || (idx as usize) >= N {
+            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
+        }
+        Ok(self.inner.borrow()[idx as usize].clone())
+    }
+
+    pub fn set(&self, idx: i32, val: E) -> Result<(), A2xTrap> {
+        if idx < 0 || (idx as usize) >= N {
+            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
+        }
+        self.inner.borrow_mut()[idx as usize] = val;
+        Ok(())
+    }
+}
+
+pub fn a2x_coll_array_new<E, const N: usize>(elems: [E; N]) -> A2xArray<E, N> {
+    A2xArray::new(elems)
+}
 
 pub struct A2xList<E> {
     buf: std::mem::ManuallyDrop<Vec<E>>,

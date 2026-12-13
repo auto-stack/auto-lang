@@ -431,6 +431,7 @@ pub fn emit_function_with(
             // `Cell { bits, owned }` image (16 bytes), so `mn_coll_*` can take
             // its address; the root cell uses the same 16-byte image.
             Some(MirType::List(_))
+            | Some(MirType::Array(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Place(_))
             | Some(MirType::Dyn)
@@ -1173,6 +1174,7 @@ fn sweep_order(
             // at the exit sweep; a borrowed image (`owned = 0`) releases
             // nothing, so sweeping every such slot is safe.
             Some(MirType::List(_))
+            | Some(MirType::Array(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Dyn)
             | Some(MirType::Object { .. })

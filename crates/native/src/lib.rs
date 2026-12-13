@@ -50,13 +50,8 @@ pub mod lower;
 /// `ARRAY_NEW`) is rejected by name at every native admission until the
 /// backend lowers it (PLAN-1357). No native lane may treat an array as a
 /// List.
-pub(crate) fn reject_fixed_arrays(m: &ace_av_core::mir::MirModule) -> Result<(), MnError> {
-    if ace_av_core::abc::module_uses_arrays(m) {
-        return Err(MnError::Unsupported(
-            "array.backend",
-            "fixed-length arrays are not lowered by the native backend yet".into(),
-        ));
-    }
+/// PLAN-1357: native backend now lowers `MirType::Array` and `ARRAY_NEW`.
+pub(crate) fn reject_fixed_arrays(_m: &ace_av_core::mir::MirModule) -> Result<(), MnError> {
     Ok(())
 }
 mod lower_arith;

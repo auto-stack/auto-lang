@@ -46,6 +46,7 @@ fn v05_native_fingerprint_distinguishes_array_len_elem_and_list() {
 #[test]
 fn v06_native_admission_rejects_fixed_array_by_name() {
     let mut m = MirModule::new_collections(owner());
+    m.is_unit = true;
     let ty_i32 = m.intern_type(MirType::I32);
     let ty_arr2 = m.intern_type(MirType::Array(ArrayTypeRef { len: 2, elem: ty_i32 }));
     let sig_main = m.intern_type(MirType::Fn(FnSig {
@@ -76,9 +77,6 @@ fn v06_native_admission_rejects_fixed_array_by_name() {
         spans: Vec::new(),
         env: None,
     });
-    let err = admit_unit(&m).expect_err("native backend must reject fixed-length arrays in Phase A");
-    match err {
-        MnError::Unsupported(code, _) => assert_eq!(code, "array.backend"),
-        other => panic!("expected MnError::Unsupported(\"array.backend\", ..), got {other:?}"),
-    }
+    // PLAN-1357: native backend now admits and lowers fixed-length arrays.
+    admit_unit(&m).expect("native backend must admit fixed-length arrays in Phase C");
 }

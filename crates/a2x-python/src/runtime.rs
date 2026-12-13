@@ -735,7 +735,7 @@ def a2x_str_from_char(cp: int) -> A2xOwnedStr:
 
 
 class A2xList:
-    __slots__ = ("id", "elems", "elem_kind", "freed")
+    __slots__ = ("id", "elems", "elem_kind", "freed", "fixed")
 
     def __init__(self, elem_kind: str):
         _RT.bill(2)
@@ -743,6 +743,7 @@ class A2xList:
         self.elems = []
         self.elem_kind = elem_kind
         self.freed = False
+        self.fixed = False
 
     def len(self) -> int:
         if self.freed:
@@ -752,6 +753,8 @@ class A2xList:
     def push(self, val):
         if self.freed:
             raise A2xTrap("Resource", "push to freed list")
+        if self.fixed:
+            raise A2xTrap("Resource", "cannot change length of fixed-length array")
         _RT.bill(2)
         self.elems.append(val)
 
@@ -860,6 +863,13 @@ class A2xVariant:
         self.freed = True
         a2x_coll_free_any(self.payload)
         self.payload = None
+
+
+def a2x_array_new(elems, elem_kind: str = "any") -> A2xList:
+    lst = A2xList(elem_kind)
+    lst.elems = list(elems)
+    lst.fixed = True
+    return lst
 
 
 def a2x_list_new(elem_kind: str = "any") -> A2xList:

@@ -53,6 +53,8 @@ pub enum Ty {
     /// STRUCTURALLY (same element type ⇒ same entry), so index equality
     /// within one module is structural equality.
     List(u32),
+    /// PLAN-1357: fixed-length array `[N]T`, payload is module type-table index.
+    Array(u32),
     /// Nominal variant (PLAN-904: `enum`/`?T`/`Result<T,E>`); the payload
     /// is the module type-table index of the `Variant { arms }` entry
     /// (nominal identity by declaration).
@@ -98,6 +100,7 @@ impl Ty {
             // SemanticView::ty_name
             Ty::Record(_) => "record",
             Ty::List(_) => "list",
+            Ty::Array(_) => "array",
             Ty::Variant(_) => "variant",
             Ty::Unit => "unit",
             Ty::I8 => "i8",
@@ -687,6 +690,22 @@ impl<'a> SemanticView<'a> {
     }
 
     /// The element type of the list type-table entry (PLAN-904).
+    /// PLAN-1357: fixed length of `Ty::Array(type_index)`.
+    pub fn array_len(&self, type_index: u32) -> Result<u32, A2xReject> {
+        match self.module.types.get(type_index as usize).map(|t| &t.kind) {
+            Some(hir::TypeKind::Array { len, .. }) => Ok(*len),
+            _ => Err(A2xReject::new("a2x.internal", "type id is not an array")),
+        }
+    }
+
+    /// PLAN-1357: element type of `Ty::Array(type_index)`.
+    pub fn array_elem(&self, type_index: u32) -> Result<Ty, A2xReject> {
+        match self.module.types.get(type_index as usize).map(|t| &t.kind) {
+            Some(hir::TypeKind::Array { elem, .. }) => resolve_ty(self.module, *elem),
+            _ => Err(A2xReject::new("a2x.internal", "type id is not an array")),
+        }
+    }
+
     pub fn list_elem(&self, type_index: u32) -> Result<Ty, A2xReject> {
         match self.module.types.get(type_index as usize).map(|t| &t.kind) {
             Some(hir::TypeKind::List { elem }) => resolve_ty(self.module, *elem),
@@ -1340,6 +1359,19 @@ impl<'a> SemanticView<'a> {
                 seen_lists.remove(&id);
                 rendered
             }
+            Ty::Array(id) => {
+                if !seen_lists.insert(id) {
+                    return format!("array#{}", id);
+                }
+                let rendered = match (self.array_len(id), self.array_elem(id)) {
+                    (Ok(len), Ok(elem)) => {
+                        format!("[{}]{}", len, self.ty_name_inner(elem, seen_lists))
+                    }
+                    _ => format!("array#{}", id),
+                };
+                seen_lists.remove(&id);
+                rendered
+            }
             other => other.as_str().to_string(),
         }
     }
@@ -1750,6 +1782,7 @@ fn kind_in_family(k: &hir::ExprKind, family: Family) -> bool {
     let collections_kinds = matches!(
         k,
         hir::ExprKind::ListNew { .. }
+        | hir::ExprKind::ArrayNew { .. }
             | hir::ExprKind::ListLen { .. }
             | hir::ExprKind::ListPush { .. }
             | hir::ExprKind::ListInsert { .. }
@@ -2049,6 +2082,7 @@ fn collect_records(module: &hir::Module) -> Result<Vec<RecordFacts>, A2xReject> 
             let is_res = rec.fields.iter().any(|f| match f.ty {
                 Ty::StrOwned
                 | Ty::List(_)
+                | Ty::Array(_)
                 | Ty::Variant(_)
                 | Ty::Closure(_)
                 | Ty::Dyn
@@ -2144,7 +2178,7 @@ fn validate_recursive_types(
     ) -> Result<(), A2xReject> {
         let (idx, kind) = match ty {
             Ty::Record(id) => (id, NodeKind::Record),
-            Ty::List(id) => (id, NodeKind::List),
+            Ty::List(id) | Ty::Array(id) => (id, NodeKind::List),
             Ty::Variant(id) => (id, NodeKind::Variant),
             _ => return Ok(()),
         };
@@ -2687,6 +2721,7 @@ fn resolve_ty(module: &hir::Module, ty: hir::TypeUse) -> Result<Ty, A2xReject> {
             Some(hir::TypeKind::Record(_)) => Ok(Ty::Record(id.0)),
             // PLAN-904: structural lists and nominal variants
             Some(hir::TypeKind::List { .. }) => Ok(Ty::List(id.0)),
+            Some(hir::TypeKind::Array { .. }) => Ok(Ty::Array(id.0)),
             Some(hir::TypeKind::Variant { .. }) => Ok(Ty::Variant(id.0)),
             // PLAN-1115 (T-03, PLAN-964): the ordinary dynamic surface.
             Some(hir::TypeKind::Nil) => Ok(Ty::Nil),
@@ -2731,6 +2766,7 @@ fn kind_name(k: &hir::ExprKind) -> &'static str {
         hir::ExprKind::RecordClone { .. } => "RecordClone",
         hir::ExprKind::Move { .. } => "Move",
         hir::ExprKind::ListNew { .. } => "ListNew",
+        hir::ExprKind::ArrayNew { .. } => "ArrayNew",
         hir::ExprKind::ListLen { .. } => "ListLen",
         hir::ExprKind::ListPush { .. } => "ListPush",
         hir::ExprKind::ListInsert { .. } => "ListInsert",

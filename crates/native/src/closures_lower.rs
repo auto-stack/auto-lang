@@ -50,7 +50,7 @@ fn capture_value_domain(m: &MirModule, ty: TypeIdx, language: bool) -> Result<()
         // PLAN-1170 (T-04): List/Variant cells capture like any other
         // runtime cell (env staging is type-generic: validate + retain) —
         // a Shared capture's one-element List cell included.
-        Some(MirType::List(_)) | Some(MirType::Variant(_)) if language => Ok(()),
+        Some(MirType::List(_)) | Some(MirType::Array(_)) | Some(MirType::Variant(_)) if language => Ok(()),
         other => Err(unsupported(
             "capture",
             format!(
@@ -139,7 +139,7 @@ fn fn_signature_domain(
             | Some(MirType::Closure(_)) => Ok(()),
             // PLAN-1170 (T-04): container params/results cross on the I64
             // handle carrier (the collections lane's PLAN-946 admission).
-            Some(MirType::List(_)) | Some(MirType::Variant(_)) | Some(MirType::Place(_))
+            Some(MirType::List(_)) | Some(MirType::Array(_)) | Some(MirType::Variant(_)) | Some(MirType::Place(_))
                 if language =>
             {
                 Ok(())
@@ -259,6 +259,7 @@ fn admit_layouts_impl(
             // collections lane's `admit_layouts`; same cells, same
             // `mn_coll_*` runtime).
             | MirType::List(_)
+            | MirType::Array(_)
             | MirType::Variant(_)
                 if language => {}
             MirType::Place(p) if language => {
@@ -312,6 +313,7 @@ fn admit_layouts_impl(
                             m.types.get(f.ty as usize),
                             Some(MirType::StrView)
                                 | Some(MirType::List(_))
+                                | Some(MirType::Array(_))
                                 | Some(MirType::Variant(_))
                                 | Some(MirType::Record(_))
                                 | Some(MirType::Unit)
@@ -338,6 +340,7 @@ fn admit_layouts_impl(
             MirType::Fn(s) => fn_signature_domain(m, s, language, platform)?,
             MirType::Closure(s) => lambda_signature_domain(m, s, language)?,
             MirType::List(l) if language => {
+                let _ = l;
                 let elem = m.types.get(l.elem as usize);
                 if matches!(
                     elem,
@@ -439,6 +442,7 @@ fn admit_layouts_impl(
                     i,
                     MirInstr::FieldMove { .. }
                         | MirInstr::FieldSet { .. }
+                        | MirInstr::ArrayNew { .. }
                         | MirInstr::ListNew { .. }
                         | MirInstr::ListLen { .. }
                         | MirInstr::ListPush { .. }
@@ -763,7 +767,7 @@ fn emit_admitted_for(
                 // never drop a view param).
                 let container = matches!(
                     m.types[slot.ty as usize],
-                    MirType::List(_) | MirType::Variant(_)
+                    MirType::List(_) | MirType::Array(_) | MirType::Variant(_)
                 );
                 let name = if container || !ace_av_core::ownership::type_is_owned(m, slot.ty) {
                     "mn_coll_share"
@@ -1082,6 +1086,7 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
         | StrCmp { dst, .. }
         | CharToCodepoint { dst, .. }
         | CharFromCodepoint { dst, .. }
+        | ArrayNew { dst, .. }
         | ListNew { dst, .. }
         | ListLen { dst, .. }
         | ListCap { dst, .. }
@@ -1151,7 +1156,7 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
             for &a in args {
                 let ty = f.slots[a as usize].ty;
                 if ace_av_core::ownership::type_is_owned(m, ty)
-                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Variant(_))
+                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Array(_) | MirType::Variant(_))
                 {
                     out.push(a);
                 }
@@ -1642,7 +1647,8 @@ impl Lower<'_, '_> {
             | Aggregate { dst, .. }
             | FieldGet { dst, .. }
             | FieldMove { dst, .. }
-            | ListNew { dst, .. }
+            | ArrayNew { dst, .. }
+        | ListNew { dst, .. }
             | ListGet { dst, .. }
             | ListRemove { dst, .. }
             | ListFieldGet { dst, .. }
@@ -1673,6 +1679,7 @@ impl Lower<'_, '_> {
                 Const { .. }
                     | Aggregate { .. }
                     | CreateClosure { .. }
+                    | ArrayNew { .. }
                     | ListNew { .. }
                     | VariantPack { .. }
                     | VariantSwitch { .. }
@@ -1897,6 +1904,23 @@ impl Lower<'_, '_> {
                     self.call("mn_coll_drop", &[(temp, types::I64)], None)?;
                 }
             }
+            ArrayNew { dst, elems, .. } => {
+                let dst_addr = self.addr(*dst);
+                let cap = self.i64(elems.len() as i64);
+                self.checked(
+                    "mn_coll_list_new",
+                    &[(dst_addr, types::I64), (cap, types::I64)],
+                )?;
+                let bits = self.bits(*dst);
+                for (idx, &el) in elems.iter().enumerate() {
+                    let i = self.i32(idx as i32);
+                    let src = self.transfer_arg(el)?;
+                    self.checked(
+                        "mn_coll_list_insert",
+                        &[(bits, types::I64), (i, types::I32), (src, types::I64)],
+                    )?;
+                }
+            }
             ListNew { dst, cap, .. } => {
                 let dst = self.addr(*dst);
                 let cap = self.i64(*cap as i64);
@@ -1975,7 +1999,9 @@ impl Lower<'_, '_> {
                     &[(temp, types::I64), (bits, types::I64), (i, types::I32)],
                 )?;
                 let ty = self.m.funcs[0].slots[*base as usize].ty;
-                let MirType::List(l) = &self.m.types[ty as usize] else {
+                let elem_ty = match &self.m.types[ty as usize] { MirType::List(l) => l.elem, MirType::Array(a) => a.elem, _ => return Err(MnError::Unsupported("list", "expected list/array".into())) };
+                let l = ace_av_core::mir::ListTypeRef { elem: elem_ty };
+                if false {
                     return Err(unsupported("field", "LIST_FIELD_GET over a non-list slot"));
                 };
                 self.field_typed(*dst, self.scratch, l.elem, path)?;

@@ -51,6 +51,10 @@ pub fn rust_ty_str(view: &SemanticView<'_>, ty: Ty) -> String {
             .ok()
             .map(|e| format!("A2xList<{}>", rust_ty_str(view, e)))
             .unwrap_or_else(|| "A2xList".into()),
+        Ty::Array(id) => match (view.array_elem(id), view.array_len(id)) {
+            (Ok(e), Ok(len)) => format!("A2xArray<{}, {}>", rust_ty_str(view, e), len),
+            _ => "A2xArray<i32, 0>".into(),
+        },
         Ty::Unit => "()".into(),
         // PLAN-972 (T-03): closure values render as argument-position
         // `impl Fn(P...) -> R` (params take them by value). The signature
@@ -3381,7 +3385,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             hir::ExprKind::TextConcat { .. }
             | hir::ExprKind::TextClone { .. }
             | hir::ExprKind::TextToOwned { .. } => Some(OwnedKind::Str),
-            hir::ExprKind::ListNew { .. } => Some(OwnedKind::List),
+            hir::ExprKind::ListNew { .. } | hir::ExprKind::ArrayNew { .. } => Some(OwnedKind::List),
             _ => self.owned_kind_of_expr_ty(e),
         }
     }
@@ -6232,6 +6236,21 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     },
                     out,
                 )
+            }
+            hir::ExprKind::ArrayNew { array, elems } => {
+                let elem = self.view.array_elem(array.0)?;
+                let len = self.view.array_len(array.0)?;
+                let mut args = Vec::with_capacity(elems.len());
+                for el in elems {
+                    args.push(self.expr(el, out)?);
+                }
+                let call = RExpr::CollCall {
+                    func: "a2x_coll_array_new".into(),
+                    turbo: Some(format!("{}, {}", rust_ty_str(self.view, elem), len)),
+                    args,
+                };
+                let ty = self.view.resolve_use_ty(e.ty)?;
+                self.coll_temp(id, rust_ty_str(self.view, ty), call, out)
             }
             hir::ExprKind::ListNew { list } => {
                 let elem = self.view.list_elem(list.0)?;

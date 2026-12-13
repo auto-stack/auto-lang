@@ -2368,6 +2368,15 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 self.emit_line(&format!("{t} = a2x_list_new()"));
                 Ok(t)
             }
+            hir::ExprKind::ArrayNew { elems, .. } => {
+                let mut vs = Vec::with_capacity(elems.len());
+                for &el in elems {
+                    vs.push(self.lower_expr(el)?);
+                }
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = a2x_array_new([{}])", vs.join(", ")));
+                Ok(t)
+            }
             hir::ExprKind::ListLen { list } => {
                 let l = self.list_operand(*list)?;
                 let t = self.fresh_temp();
