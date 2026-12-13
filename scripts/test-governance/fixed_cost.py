@@ -29,6 +29,17 @@ def summarize(summary):
                 cases[names + '/' + name] = row['exec_time']
                 binary, _, test = name.partition('$')
                 modules[binary + '$' + test.split('::')[0]] += row['exec_time']
+        for name, seconds in result.get('report', {}).get('seconds', {}).items():
+            if _seconds(seconds):
+                cases[names + '/' + name] = seconds
+                modules[name.rpartition('.')[0]] += seconds
+        for item in result.get('checks', []):
+            if item['status'] in ('NOT_RUN', 'SKIP') or not _seconds(item.get('duration_ms')):
+                continue
+            seconds = item['duration_ms'] / 1000
+            name = '/'.join((names, item['suite'], item['case'], item['check']))
+            cases[name] = seconds
+            modules[item['suite']] += seconds
         groups.append(dict(group=names, outcome=result['outcome'],
                            executed=result.get('executed'), excluded=len(result.get('excluded') or []),
                            seconds=result.get('invocation_seconds'), **stages))
@@ -38,7 +49,10 @@ def summarize(summary):
             'environment': summary.get('timing_environment'),
             'driver_seconds': summary.get('wall_seconds'),
             'complete': bool(summary.get('gate_passed') and groups
-                             and len(groups) == len(summary['invocations']))}
+                             and _seconds(summary.get('wall_seconds'))
+                             and len(groups) == len(summary['invocations'])
+                             and all(g['outcome'] in ('PASS', 'NOT_APPLICABLE') for g in groups)
+                             and any(g['outcome'] == 'PASS' for g in groups))}
 
 
 def compare(current, old):
@@ -47,7 +61,8 @@ def compare(current, old):
             or any(current.get(k) != old.get(k) for k in ('selection', 'environment', 'config'))):
         raise ValueError('incomplete or incomparable baseline (selection, configuration or environment)')
     a, b = old['cases'], current['cases']
-    if not isinstance(a, dict) or not all(map(_seconds, a.values())):
+    if (not isinstance(a, dict) or not all(map(_seconds, a.values()))
+            or not _seconds(old.get('driver_seconds'))):
         raise ValueError('invalid baseline times')
     delta = {k: b[k] - a[k] for k in sorted(b.keys() & a.keys())}
     return {'baseline_source': old.get('source'), 'added': sorted(b.keys() - a.keys()),
@@ -65,7 +80,7 @@ def _duration(value):
 def render(record):
     lines = ['Driver wall: ' + _duration(record['driver_seconds']) +
              ' (excludes Cargo startup and separate preparation)']
-    for g in record['groups']:
+    for g in sorted(record['groups'], key=lambda g: g['seconds'] or 0, reverse=True):
         lines.append(f"{g['group']} {g['outcome']} {g['executed']} executed / {g['excluded']} excluded"
                      f" | wall {_duration(g['seconds'])} | build/list {_duration(g['discovery'])}"
                      f" | run {_duration(g['execution'])}")

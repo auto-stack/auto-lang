@@ -383,7 +383,7 @@ def run_python(group, output, env, discover_only=False):
     if not path.resolve().is_relative_to(ROOT):
         raise ValueError('Python target escapes repository')
     base = [sys.executable, str(ROOT / 'scripts/test-governance/python_tests.py'), '--file', str(path)]
-    listing, _ = invoke([*base, '--list'], ROOT, env, output, 'discovery')
+    listing, discovery = invoke([*base, '--list'], ROOT, env, output, 'discovery')
     if listing.returncode:
         raise ValueError('Python target discovery failed')
     declared = json.loads(listing.stdout)['tests']
@@ -409,7 +409,8 @@ def run_python(group, output, env, discover_only=False):
         raise ValueError('Python execution incomplete or missing original result')
     report = reports[0]
     valid = result.returncode == 0 and not any(report[k] for k in ('skipped', 'failures', 'errors'))
-    return {'outcome': 'PASS' if valid else 'FAIL', 'execution': execution, 'executed': len(active), 'report': report}
+    return {'outcome': 'PASS' if valid else 'FAIL', 'execution': execution, 'executed': len(active),
+            'report': report, 'preparation': discovery, 'excluded': [r for r in declared if r['ignored']]}
 
 
 def case_inventory(group, output, env):
@@ -987,7 +988,12 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     prepared = {tool for entry in (prepared_by_index or {}).values() for tool in entry['tools']}
     before = checkout_state()
     summary['source_state'] = before
+    from prepare_tools import toolchain_marker
     summary['timing_environment'] = {
+        'rustc': toolchain_marker(),
+        'python': sys.version.split()[0],
+        'parallelism': {k: os.environ.get(k) for k in (
+            'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'RAYON_NUM_THREADS')},
         'platform': sys.platform, 'cpu_count': os.cpu_count(),
         'machine': os.environ.get('COMPUTERNAME') or os.environ.get('HOSTNAME'),
         'threads': os.environ.get('NEXTEST_TEST_THREADS', 'default'),
@@ -1075,7 +1081,8 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     }
     write(output / 'results.json', summary)
     print('Results: ' + str(output / 'results.json'))
-    print(f"Driver: {summary['wall_seconds']:.3f}s (excludes Cargo startup and separate preparation)")
+    if not args.timings:
+        print(f"Driver: {summary['wall_seconds']:.3f}s (excludes Cargo startup and separate preparation)")
     if args.timings:
         import fixed_cost
         cost = fixed_cost.summarize(summary)

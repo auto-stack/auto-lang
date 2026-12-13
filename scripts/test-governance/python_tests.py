@@ -6,6 +6,22 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import time
+
+
+class TimedResult(unittest.TextTestResult):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.seconds = {}
+
+    def startTest(self, test):
+        super().startTest(test)
+        self.started = time.monotonic()
+
+    def stopTest(self, test):
+        self.seconds[test.id()] = time.monotonic() - self.started
+        super().stopTest(test)
+
 
 
 def flatten(suite):
@@ -58,8 +74,8 @@ def main():
         raise ValueError("unknown unittest identity: " + str(sorted(set(cases) - known.keys())))
     suite = unittest.TestSuite(known[name] for name in cases)
     with contextlib.redirect_stdout(sys.stderr):
-        result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2).run(suite)
-    report = {"schema": "python-unittest-result/1", "selected": cases,
+        result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=TimedResult).run(suite)
+    report = {"schema": "python-unittest-result/1", "selected": cases, "seconds": result.seconds,
               "executed": result.testsRun, "skipped": [(t.id(), reason) for t, reason in result.skipped],
               "failures": [t.id() for t, _ in result.failures], "errors": [t.id() for t, _ in result.errors]}
     print(json.dumps(report))

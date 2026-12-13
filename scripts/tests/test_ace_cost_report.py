@@ -35,6 +35,24 @@ class TimingComparison(unittest.TestCase):
         self.assertEqual(current['driver_seconds'], 10)
         self.assertIn('unobserved', fixed_cost.render(current))
 
+    def test_python_and_case_duration_keep_only_executed_items(self):
+        summary = {
+            'gate_passed': True, 'wall_seconds': 5, 'config_sha256': 'abc',
+            'selected_groups': ['py', 'suite'], 'invocations': [{}, {}],
+            'results': [
+                {'groups': ['py'], 'outcome': 'PASS', 'report': {'seconds': {'a.b': 2}}},
+                {'groups': ['suite'], 'outcome': 'PASS', 'checks': [
+                    {'suite': 's', 'case': 'c', 'check': 'x', 'duration_ms': 50, 'status': 'PASS'},
+                    {'status': 'NOT_RUN', 'duration_ms': 400},
+                ]},
+            ],
+        }
+        record = fixed_cost.summarize(summary)
+        self.assertEqual(record['cases'], {'py/a.b': 2, 'suite/s/c/x': .05})
+        self.assertTrue(record['complete'])
+        summary['results'][0]['outcome'] = 'FAIL'
+        self.assertFalse(fixed_cost.summarize(summary)['complete'])
+
     def test_cost_alerts_and_membership(self):
         old, current = self.sample(), self.sample()
         old['cases'] = {'x/pkg::bin$mod::a': 3, 'removed': 2}
