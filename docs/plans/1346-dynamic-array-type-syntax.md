@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1346
-status: drafting
+status: executing
 feature_name: dynamic-array-type-syntax
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-syntax/grammar-contract.md, docs/sp
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-syntax, ace-migration, auto-semantics, auto-av, auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 5
 ---
 
@@ -93,17 +93,40 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 
 获准后用 `codex/plan-1346-dev` 和 `C:/Users/zhaop/.codex/worktrees/lang-1346/auto-lang`，按桌面约定关联会话。主检出只做计划簿记。禁止链接，实施和测试在专树。开工登记 `D:/autostack/plan-artifacts/plan-1346/`，按仓规合并时摘要回填、对账清理，移除树前执行 wt-guard。任务跟踪器如可用按原 ID 登记。
 
-- [ ] T-01 · work · 前置见 §4 · AC-01、AC-04。核 `grammars/auto-source.at`、`stdlib/auto/file.at`、`crates/auto-api-contract/src/contract.rs`、`crates/core/src/source/age_component.rs` 及实际调用，按 §6.1 建表并重放 V-01、V-06 至 V-09 的 M2 基线，记录 1350、1351 的当前版本和影响。
-- [ ] T-02 · work · 依赖 T-01 · AC-02。在 `crates/core/tests/cases/` 新增 plan1346 用例并在 `crates/core/tests/conformance.rs` 注册，扩充 `grammars/auto-source.at` 类型分支及 `crates/core/src/source/cst/project.rs` 的 classify_word_at、project_generic_ty，按 §6.1–2 验 V-02、V-03、V-07。
-- [ ] T-03 · work · 依赖 T-02 · AC-03。核 `crates/core/src/source/packages/binding.rs`、`crates/core/src/source/type_interner.rs` 与 `crates/core/src/source/resolve.rs` 的 intern_list，补混用、跨包重编与所有权 V-04、V-05、V-07、V-08，并复核 `crates/a2x-core/src/semantic_view.rs` 资源分类，执行 §6.2。
+- [x] T-01 · work · 前置见 §4 · AC-01、AC-04。核 `grammars/auto-source.at`、`stdlib/auto/file.at`、`crates/auto-api-contract/src/contract.rs`、`crates/core/src/source/age_component.rs` 及实际调用，按 §6.1 建表并重放 V-01、V-06 至 V-09 的 M2 基线，记录 1350、1351 的当前版本和影响。
+- [x] T-02 · work · 依赖 T-01 · AC-02。在 `crates/core/tests/cases/` 新增 plan1346 用例并在 `crates/core/tests/conformance.rs` 注册，扩充 `grammars/auto-source.at` 类型分支及 `crates/core/src/source/cst/project.rs` 的 classify_word_at、project_generic_ty，按 §6.1–2 验 V-02、V-03、V-07。
+- [x] T-03 · work · 依赖 T-02 · AC-03。核 `crates/core/src/source/packages/binding.rs`、`crates/core/src/source/type_interner.rs` 与 `crates/core/src/source/resolve.rs` 的 intern_list，补混用、跨包重编与所有权 V-04、V-05、V-07、V-08，并复核 `crates/a2x-core/src/semantic_view.rs` 资源分类，执行 §6.2。
 - [ ] T-04 · work · 依赖 T-03 · AC-01、AC-03。核 `crates/core/src/source/cst/frontdoor.rs`、`crates/core/src/source/age_component.rs`、`crates/a2x-rust/src/lower_coll.rs`。在公共语料注册两种拼写并用 §6.2 复验 V-01 至 V-05、V-07 至 V-09，核 `crates/abi/tests/cases/ffi_1c_owned_str_bytes_1305.rs` 实际选中。
-- [ ] T-05 · work · 依赖 T-04 · AC-04。用 §6.2 复验 V-06 及 `docs/tour/ch07-collections/01_arrays.at` 可运行示例，更新教程并回填 §9 和两份接口清单。
+- [x] T-05T-05 · work · 依赖 T-04 · AC-04。用 §6.2 复验 V-06 及 `docs/tour/ch07-collections/01_arrays.at` 可运行示例，更新教程并回填 §9 和两份接口清单。
 
 ## 9. 复审记录
 
 2026-12-13 · stage: new | plan_id: PLAN-1346 | plan_revision: 1 | outcome: pass | next: work（待确认及 §4 前置成立）。已核对取号唯一性、YAML、章节、任务与验收引用、固定组定义、文件路径及新增链接。work 回填 §6 命令、提交、用例和结果。review 逐条核 AC、遗漏、兼容、格式、警告和调试残留，记录债务及结论。merge 核 AC-05。各阶段均未执行。
 
 2026-12-13 · stage: new | plan_id: PLAN-1346 | plan_revision: 2 | outcome: pass | next: work（打标前置已满足，待确认开工）。对比 r1 源码基面 `3cd802b52b`、联合标签及 §4 主线。更新并行边界、类型投影、现役字节接口及复制和移动对照。仅核源码、语料和文档结构。未执行实现或测试，无既有执行证据可复用。
+
+2026-12-13 · stage: work-start | plan_id: PLAN-1346 | plan_revision: 2 | outcome: in-progress | next: work。用户目标指令「按顺序完成计划1346，1347和1348」即开工确认。专树 `C:/Users/zhaop/.codex/worktrees/lang-1346/auto-lang`、分支 `codex/plan-1346-dev`，基面 master `657fe5b430`（标签 `v0.6-M2` 解引用 `cae97b7a8f1d`；标签到基面只改文档）。暂存区 `D:/autostack/plan-artifacts/plan-1346/`（owner PLAN-1346，在途）。T-01 分类结论：`[]T` 的全部现有入口均为拥有列表，无真实借用视图，§10 不触发。work 中途 master 前进到 `d9230278ae`（PLAN-1350 合入，触及同一文法/frontdoor/包绑定/A2X 共享视图），已把 master 合入专树（`56cb62dc61`，无冲突），后续证据一律取自合并后修订。
+
+2026-12-13 · stage: work | plan_id: PLAN-1346 | plan_revision: 2 | outcome: evidence | next: 固定组收口后置 execution_done。修订：实现提交 `807df4ff9b`，同步 master（PLAN-1350 合入）`56cb62dc61`，语料 AC 阶段名修正为其后一提交；专树 `C:/Users/zhaop/.codex/worktrees/lang-1346/auto-lang`、分支 `codex/plan-1346-dev`。组内另置 auto-ui 只读检出（`ace-native` 的 `acmod_package_lane.rs` 以相对路径引用 `auto-ui/packages/dock-layout/layout_model.at`），无任何链接。
+
+**实现（等价局部修正）**。文法只在规则段末尾新增 `dyn-arr-ty(profiles: [auto, auto-packages])`：`[` `]`（同行）+ 同行完整 `ann-ty` 元素，并在 `ret-ty`/`ann-ty`/`type-arg`/`optional-inner` 四处加一条先行臂。投影层 `classify_word_at` 的既有 `list` 分支按结构投为 `List<elem>`，`intern_list` 按元素类型去重，因此类型身份、实例表、签名和三后端降层都不需要改动——`crates/core/src/source/cst/project.rs`、`packages/binding.rs`、`type_interner.rs`、`resolve.rs`、`semantic_view.rs` 均只核未改。与原步骤的差异：核心用例放 `crates/core/tests/cases/plan1346_dynamic_array_type.rs`（13 例，编译期身份与拒绝）；运行期、跨包与所有权放 `crates/av/tests/cases/plan1346_dynamic_array_runtime.rs`（11 例，AV 实跑 + arena 账本 + `compile_package_product_auto` 包闭包 + AGE 组件场景）；A2R 孪生放 `crates/a2x-worker/tests/cases/plan1346_dynamic_array_a2r.rs`（6 例，真实 rustc）。core crate 无法运行 AV 与完整包链，故 V-04/V-05/V-08 的运行期证据由后两者提供。公共语料新增 `crates/auto-lang/test/cases/language/07_collections/array-type-syntax.case.ad`（11 例，AV/AC/A2R 同源）并登记进 `language.suite.ad`。
+
+**文法身份**。对 master 逐 profile 比较编译产物：`core/age-component/age-package/record/closures/scheduler/config-document/numeric/aggregates/packages-aggregates-ct/packages-modules` 字节相同；仅 `auto`（263→264 条规则）、`auto-packages`（265→266）、`aac`（483→484）按预期变化。冻结 grammar-id 测试（`plan981_grammar_scope` 等）全部通过，无需重基线。`[N]T` 不走新规则：auto-packages 面仍落 `age-list-ty` 旧臂，普通 auto 面保持原拒绝。
+
+**T-01 分类表（AC-01，全部为拥有列表，无真实视图）**。`stdlib/auto/file.at:30,35` `read_bytes` 返回拥有、`write_bytes` 参数只读无写回；`stdlib/ace/avrs/file.at:34-35` 与 `avc/fs.at:26-27` `List<u8>` 参数调用期借用（宿主 `&[u8]`/`const ace_byte_t*`）、返回拥有；`age_component.rs:9040 field_ann`、`:11284 root_list_ann` 把 `[]T`/`[N]T` 投为 List 并丢长度，`:8693` 与 `frontdoor.rs:1870` 只给 `[]T` 发具名访问器、`[N]T` 不发；`auto-api-contract/src/contract.rs:189-196` 两种方括号都归 `ParamKind::Array`（无拥有/借用轴），`targets/tauri.rs:52-69` 都发射 `Vec`；`aac/syntax/syntax_smoke.at:467 build_gcand` 用 `List<List<int>>`（无方括号拼写）。唯一真实的写回是 `stdlib/ace/sys/{buffer,fsx,file}.at` 的 `out List<int>` 追加参数，属普通 Auto 语义，与方括号拼写无关。结论：§10 不触发。
+
+**实测对照**。`[]List<int>`、`List<[]int>`、`[][]int`、`List<List<int>>` 的 HIR 类型表与全 `List` 程序逐行相同（仅一个 `t_list_i32` 与一个 `t_list_list_i32`）；同名用户类型 `List` 不截获；`fn f(x []int)` 遇 `[]bool`/`List<bool>` 在 Verify 报 `source.type-mismatch`，跨包同理。V-07 方括号版 `325-array-copy-nested` 三端均为 42。V-08 含列表字段的记录：合法移动三端通过且 AV arena 分配=释放、live=0；移动后再读 AV/AC 为 `mir.use-after-move`（不是纯整数 620/630 的 `mir.ownership-required`）。V-09 `[]u8` 与 `[]byte` 同元素类型（0、255、128、空表），`ffi_1c_owned_str_bytes_1305` 三例在 ace-abi 中实际选中并通过。V-06 按 `build_gcand` 参数形状做小型孪生（四个二维列表参数跨拼写 + 两个 int），值 27、分配数相同；AAC 主体未换写。
+
+**给 1347 的借用清单**。逐项结论：不得改为视图——(1) `stdlib/auto/file.at` read_bytes/write_bytes；(2) avrs/avc 的 `List<u8>` 字节接口；(3) AGE `[]Todo` 状态与 `frontdoor.rs:1870` 的 `[]T` 具名访问器（返回列表本身）；(4) `stdlib/ace/sys/{buffer,fsx,file}.at` 的 `out List<int>` 写回参数；(5) API 生成器 `ParamKind::Array`/Tauri `Vec`。可评估但不能静默切换——`write_bytes` 类只读参数（需新签名）。名称核查：`Slice` 类型名未被占用；`.slice(a, b)` 目前只在文本接收者上（`resolve.rs:203 BuiltinMethod::Slice`，结果为借用 `str`），列表无 `slice` 臂。
+
+**给 1348 的长度清单**。读长度或丢长度的位置：(1) `grammars/auto-source.at` `age-list-ty` 的 `len`（age-component/age-package/auto-packages 三面可读）；(2) `cst/project.rs classify_word_at` 的 list 分支只取元素；(3) `age_component.rs:9040 field_ann`、`:11284 root_list_ann` 取首个 `]` 之后的元素，`:8693` 与 `frontdoor.rs:1876` 以 `[` 且非 `[]` 作为「不发访问器」的判据；(4) `auto-api-contract/src/contract.rs:192-196` `[N]T`→`Array`、`targets/tauri.rs:58-69` →`Vec`；(5) `a2x-rust/web_lib.rs:563` 与 `auto-generation-core` 把 `[]T` 归一为 `List<T>`；(6) 既有实例 `plan1216_wave5b.rs` CalendarStore 的 `[12]int`。普通 auto 面当前对 `[3]int`/`[0]int` 的首诊断为 `source.unsupported`（语料用例 100 已冻结三端）。
+
+**偏离与说明**。(a) 向嵌套列表追加列表字面量需 `.move`（`rows.push([1, 2].move)`），`rows.push([1, 2])` 在旧 `List<List<int>>` 拼写下同样报 `source.move-required`，`[]T` 沿用，见 D-1346-02。(b) 教程 `docs/tour/ch07-collections/01_arrays.at` 原有写法（`fn main()`、`print(x)`、`buffer.len`）不是受检 Auto 面的可运行程序，仓内也无执行它的测试；本计划只更正其「`[]T` 是视图」的错误陈述并加入经 AV 用例验证的类型写法，未把它改写成可运行文件。(c) 并行边界：1350 已于 work 期间合入，合并后 `ace-source`（含 `plan1350_web_bindings`）与 `ace-a2x`（含 `ts_web_calls`）均实际执行并通过；1351 的 V-05 窗口未见触发，合入前再核。
+
+**债务候选**（复审后入 KNOWN-DEBT）。D-1346-01 类型嵌套无显式深度上限：`[]` 与 `List<` 两种拼写在约 3072 至 4096 层间栈溢出（1024 层正常），既有行为。D-1346-02 嵌套列表字面量追加需 `.move`，既有行为。D-1346-03 A2R 把嵌套列表的借入行传给列表形参时生成 `&mut &A2xList<i32>`，rustc 拒绝；两种拼写生成代码逐字节相同（`plan1346_a2r_borrowed_row_to_list_parameter_twin_agrees`）。D-1346-04 A2R 不拒绝「含列表字段的记录移动后再读」，输出 `value:4`，AV/AC 为 `mir.use-after-move`；孪生同（`plan1346_a2r_moved_record_with_list_field_twin_agrees`）。D-1346-05 Tauri 生成器把 `byte` 映为 `i8` 而 `contract.rs` 归 Int（Design 80 已记），本计划未动。
+
+2026-12-13 · stage: work | plan_id: PLAN-1346 | plan_revision: 2 | outcome: landed-pending-gates | next: 1347、1348 后统一全量验证，再做独立复审、归档。**用户裁定（2026-12-13）**：先继续做完 1347 与 1348，再统一全面测试；1346 代码先行落 master 并清理专树。**落主**：master 第二次前进（`e046d32044`，含 `#[readonly]` 字段、`Deque<T>`、`List.same_ref`）后再次合入专树（`96886bc2b3`，无冲突），快进落主即该提交。落主前冒烟：文法相对最新 master 仍只有 `auto`/`auto-packages`/`aac` 三面变化；`plan1346` core 13 例、`plan981_grammar*` 5 例与 syntax 各 crate 全绿。**清理**：`wt-guard` 两树均 clean 后移除 `lang-1346/{auto-lang,auto-ui}`、分支 `codex/plan-1346-dev` 与组目录；暂存区仅留 `logs/`（运行产物与 AAC native 已删）。**未闭合门（T-04 保持未勾，AC-05 未成立）**，合并前修订 `1e04448947` 上的固定组结果：通过——A2R 语料 555、ace-syntax 175、ace-source 1384、ace-semantics 301、ace-lowering 12、ace-a2x 690、auto-api-contract 24、ace-stdlib 2、ace-native 530（重跑）、AC 语料 541（重跑，修正阶段名后）。未闭合——(1) ace-av 两次都被普通组 1800 秒截止杀掉（首轮 384、次轮 460 个未执行），已执行部分 2118/2037 通过，失败项均为加密/摘要/压缩/进程/文件遍历等外部集成用例的墙钟超时，无类型或文法相关失败；(2) AV 语料视图 637 通过、0 功能失败，`py.slicing.1127.numpy-torch` 与 `py.float-args.1129.torch-lr-computed` 两行报 `av.resource.execution-wall`（torch 外部调用墙钟预算），`py.slicing/1090` 类 infra 行需隔离重放；(3) ace-abi 首轮 444/453，9 个失败为 10 秒门超时与缺少 `ace_std_sqlite.dll`（已补建），重跑被中断未见终态；ace-aac-syntax 首轮因 AAC native 驱动先于合并制备而身份不符，重跑被中断未见终态。机器当时有其他会话 40+ 个编译进程。以上统一验证阶段在空闲时重跑并补记。独立复审未做，计划保持 `executing`，不归档。
+
 
 ## 10. 待澄清事项
 
