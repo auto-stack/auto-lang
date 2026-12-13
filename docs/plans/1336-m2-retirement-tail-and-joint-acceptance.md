@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1336
-status: executing
+status: execution_done
 feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [web-delivery-controls, generated-delivery-controls, ace-m2-build, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, auto-shell]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -106,7 +106,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 - [✅] **T-01（work）** AutoLang 测试与交付维护者迁移失效夹具及现役四仓/三仓入口，验证 V-01，关闭 AC-01。可与 T-02 和平台准备并行。
 - [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04，关闭 AC-02。
 - [✅] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
-- [ ] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
+- [✅] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
 - [ ] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
 
@@ -586,6 +586,16 @@ AutoShell main 361eaca 已包含 cd0d3a27c43c3cd207f1bc7d5cff531f07e938b3，源�
 - checked.suite.ad 使用两个显式目标。AV/Rust 对照 13/9 互补，另一目标的 NOT_RUN 不计通过。多文件例收紧到校验实传 localhost。cargo t case-pilot infra-fixed case-pilot-av case-pilot-a2r 先准备 96.414 秒，后执行 32.444 秒，四组通过，调度 115 项。pivot1-run/results.json 75d78d702c9c14581dd78085568dbbf4ce7a0150e167712221cf7a1cd5267646。
 - 91dd49c85d 加漏项控制后 cargo t case-pilot auto-test-cases case-pilot-av case-pilot-a2r 准备 11.110 秒，执行 13.913 秒。新负控 2/2（0.484、0.584 秒），AV 13/13，A2R 9/9，两个独立目标均退出 0。扩大到整包后旧实施树 29/40，进程退出 1。pivot2-run/results.json 2eada79ecd6e1dbd2be75ddb47c25b17e9f12cf0500d0d5c4b830dfc8cd6761c。失败 11 项为 6 个 AAC 和 5 个 985 台账测试。实施树早于 1337 的 bc5b9d67af，已核语法和两个表的实际差异，11 个同名项在 2e55a572ee9a 的主线实跑均通过。合入预演 7 份 Git blob 逐一与已验提交相同，实际合入须再验合并态。
 - scripts/verify-pilot-cabi.py 在 Windows MSVC 接 v12 原终端源码、libloading rlib、全新输出目录。18.070 秒退出 0，端到端单列。核原金样、清单、两种链接、非空句柄、释放事件，两个 Job 各 4 进程，存活 0。pilot-abi1/receipt.json 2749ddfdebc9ef46ab630af360486fe60b74896f94ee143eeb3c5005f5d70ffa。独立核对 13+9+2 与 win-all2-run/29 的旧键一一对应，保留旧 JSON 无法生成的记录。格式检查干净，无新增忽略或调试输出，只批准本阶段合入。
+
+### Windows 主线批量回归
+
+[批量台账](../plans/.last-batch-regression.json) 9eb099a814 覆盖 AutoLang cae97b7a8f1d86cdab21446c894b642d15ef9828。Windows 默认主检出单实例 cargo t all --prepare-only，61.916 秒。win-all3-prep/prepared.json SHA-256 32b5b8081450f12b523469eb86279a7fbb1f86042b2f95d0b1aec0bbd885f657。配置 01a804bd1479c1eb0917ef4e3623f32d06ddb83532c7ec8f6df33b0ad24a8e7f。准备和执行来源均为 e1a12bc1e78a52bb245dc894f12e08aa8ff13742c7df59ac646caf2ac514c1be。
+
+- cargo t all --run-prepared 首跑 247.399 秒，退出 1。34/35 次通过，auto-tool-execution 的 deadline_covers_blocked_stdin_with_unowned_holder 未在两秒内观察到孙进程心跳。win-all3-run/results.json SHA-256 35910901a9463b6ba83ca35a2ddc42a5aa90191d75cb59e2682c7e99cfe94ac5。没有证据将其归为确定的代码或环境缺陷。
+- 其他重编结束后，只调整外层 NEXTEST_TEST_THREADS=1，复用同一 prepared.json。未改断言、超时或编译输入。win-all3-replay/results.json SHA-256 814ef2a4c2a474435cc16ff0690df05fa67fee24674d5aef85c2b05c7efb4745，218.562 秒，退出 0。单列计量的发现合计 12.055 秒，测试执行 203.057 秒，整轮另含校验与清理。心跳用例 5.149 秒通过。逐一比对两轮 ID、执行事件、子项、进程退出码及报告，36 个固定组共 35 次调度，1606 项通过。auto-media-core 2、auto-text-core 3、auto-macros 9 原排除未计。无缺项。
+- 复核原有 35 个非 pilot 组全部 ID，完整保留。auto-test-cases 与 case-pilot 计 40 项，infra-fixed 115、auto-generation-core 58、auto-tool-execution 50。独立子报告保留 24 条退役 ERROR，未计行为通过。1010 准备记录和 1255 旧批结果均保留。Linux/WSL 不计执行。
+
+T-04 工作结论为通过。AC-01～04 进入联合复审，AC-05 待独立复核、归档与标签回读。
 
 ## 10. 待澄清事项
 
