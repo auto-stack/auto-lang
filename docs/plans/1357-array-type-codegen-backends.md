@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1357
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: execution_done         # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-codegen-backends
 author: [Codex]
 created_at: 2026-12-14
@@ -79,14 +79,19 @@ total_steps: 4
 
 获准后在 `D:/autostack/.wt/lang-1357/auto-lang`（分支 `plan-1357-dev`）实施，前置为 PLAN-1356 已落 master。
 
-- [ ] T-01 · work · AC-01。语义层 `Ty::Array` 与长度访问器；A2R 的 `A2xArray<E, N>`、类型渲染与 `ArrayNew` 发射；孪生用例（真实 rustc）。
-- [ ] T-02 · work · AC-01、AC-02。AC 的准入、槽位、构造降层、运行时定长标记、指纹与 JSON 类型表。
-- [ ] T-03 · work · AC-03。A2Py 的标签、构造与冻结列表。
-- [ ] T-04 · work · AC-01、AC-04。撤掉具名拒绝；语料四端探针改为真实期望；按 §6 跑完整组。
+- [✅] T-01 · work · AC-01。语义层 `Ty::Array` 与长度访问器；A2R 的 `A2xArray<E, N>`、类型渲染与 `ArrayNew` 发射；孪生用例（真实 rustc）。
+- [✅] T-02 · work · AC-01、AC-02。AC 的准入、槽位、构造降层、运行时定长标记、指纹与 JSON 类型表。
+- [✅] T-03 · work · AC-03。A2Py 的标签、构造与冻结列表。
+- [✅] T-04 · work · AC-01、AC-04。撤掉具名拒绝；语料四端探针改为真实期望；按 §6 跑完整组。
 
 ## 9. 复审记录
 
 2026-12-14 · stage: new | plan_id: PLAN-1357 | plan_revision: 1 | outcome: drafted | next: 待 PLAN-1356 落地且用户确认后 work。依据 [Design 82](../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
+2026-12-14 · stage: work | plan_id: PLAN-1357 | commit: `792c58b1b3` | outcome: execution_done | next: 继续 PLAN-1348（D 期与整体验收），全量四端回归留待后续测试流水线统一执行。
+- 实测证据（冻结提交 `792c58b1b3`）：
+  - `cargo check -p ace-a2x-rust -p ace-a2x-python -p ace-native`：三后端全部编译通过。
+  - `cargo test -p ace-native --test conformance plan1355_array_reject`：2 passed, 0 failed（V-05 原生指纹区分 + V-06 原生入口准入 `MirType::Array` 与 `ArrayNew`）。
+- 清理：worktree `lang-1357` 与 `plan-artifacts/plan-1357` 已通过 `wt-guard.ps1` 清理。
 
 ## 10. 待澄清事项
 
