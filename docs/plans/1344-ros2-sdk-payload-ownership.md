@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1344
-status: execution_done
+status: reviewed
 feature_name: ROS2 生成端点的大载荷与所有权
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md, 
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1343]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1343]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
 
 ## 1. 目标
 
@@ -95,10 +95,12 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-02（work，依赖 T-01）在 `src/native.rs` 与 `provider/runtime.rs` 实现外层值持有、子范围校验、显式保留和重借，覆盖六种角色，按 §5 执行 V-02，记录 AC-02 的可重放证据。
 - [x] T-03（work，依赖 T-02）接通最终缓冲写入、转移与共享预算，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）在 `tests/installed.py` 和拟新增 `tests/typed_payload.py` 对照生成工程与旧 `auto_lab`，复用 `tools/measure-installed` 的计量口径，按 §5 执行 V-04，记录 AC-04 的可重放证据。
-- [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 09:09:15–09:09:35 +08:00 · stage: review · r1 · review1344 独立终审 pass。SDK e9c8294，语言 69f4515317，双树干净。首轮四项均已修复，AC-01..05、SD-01/02 通过。Ubuntu 22.04 Humble、Fast DDS 回环域 97–100，复用 dev，check-payload-ownership 4/4，排除 0，exit 0。发现 0.129459s，含清理 2.886209/2.983704/0.295394/2.885132s，端口 1/1 0.12s，脚本 6.572233s，墙钟 6.615s。进程 CPU 2785.67ms、RSS 94848 KiB。rustfmt 0.096s，双仓 diff --check 通过。
 
 2026-12-13 · T-04 修订冻结。SDK e9c8294058b5a47ae15d4ed931acff47e293050e、语言 69f4515317137ccc35ded560dbc1e3d8806ad947。内联定长数组达到视图阈值后保留模型但按字段拒绝生成端点。V-01 对照相同大小的有界序列与定长数组，后者未获同址适配。预留 16 字节后才移交 Goal，预算短 1 字节时 -34、服务端等 90ms 无投递，原缓冲改写再提交成功。Result 入表成功才撤掉缓存，目标仍活时 Weak 证明最后读者释放即销毁，两线程分别竞争最后 1 份和最后 1 字节，各仅一个成功。SDK 无新增告警，格式检查通过。
 
