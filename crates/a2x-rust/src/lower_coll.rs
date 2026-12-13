@@ -3453,6 +3453,53 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                         inner: Box::new(RExpr::Local(cap_name)),
                                     }],
                                 });
+                            } else if matches!(ty, Ty::Str | Ty::StrOwned) {
+                                // Capture params render as `&'a str` (`ParamMode::View`),
+                                // so `move` promotes views/clones live locals into an
+                                // owned `A2xStr` captured inside the `move` closure
+                                // and passed to each `FnMut` invocation as `.as_str()`.
+                                let cap_name = format!("__cap_str_{}_{}", id.0, env_args.len());
+                                let src_name = self.local_name_of(c.local);
+                                let is_view = matches!(ty, Ty::Str)
+                                    || self.f.body.locals.get(c.local.0 as usize).is_some_and(|d| {
+                                        matches!(
+                                            d.role,
+                                            hir::LocalRole::Param | hir::LocalRole::Capture
+                                        ) && !matches!(d.param_mode, hir::ParamMode::MoveOwn)
+                                    });
+                                let init = if is_view {
+                                    self.wrap(
+                                        id,
+                                        RExpr::StrFn {
+                                            func: "a2x_str_to_owned".into(),
+                                            args: vec![RExpr::Local(src_name)],
+                                        },
+                                    )
+                                } else if self.should_clone_owned_local(c.local.0) {
+                                    self.wrap(
+                                        id,
+                                        RExpr::StrFn {
+                                            func: "a2x_str_clone".into(),
+                                            args: vec![RExpr::AsStr {
+                                                val: Box::new(RExpr::Local(src_name)),
+                                                owned: true,
+                                            }],
+                                        },
+                                    )
+                                } else {
+                                    self.moved_locals.insert(c.local.0);
+                                    RExpr::Local(src_name)
+                                };
+                                out.push(RStmt::CollLet {
+                                    name: cap_name.clone(),
+                                    ty_str: "A2xStr".into(),
+                                    mutable: false,
+                                    init,
+                                });
+                                env_args.push(RExpr::AsStr {
+                                    val: Box::new(RExpr::Local(cap_name)),
+                                    owned: true,
+                                });
                             } else {
                                 env_args.push(RExpr::Local(self.local_name_of(c.local)));
                             }
@@ -3631,9 +3678,60 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
             // PLAN-972 (T-03): indirect call through the closure value.
             hir::ExprKind::CallClosure { callee, eval_args } => {
+                let callee_ty = self
+                    .view
+                    .resolve_use_ty(self.f.body.exprs[callee.0 as usize].ty)
+                    .ok();
+                let closure_param_tys: Vec<Option<Ty>> = match callee_ty {
+                    Some(Ty::Closure(idx)) => self
+                        .view
+                        .closure_sig(idx)
+                        .map(|sig| {
+                            sig.params
+                                .iter()
+                                .map(|t| self.view.resolve_use_ty(*t).ok())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
                 let f = self.expr(callee, out)?;
                 let mut args = Vec::with_capacity(eval_args.len());
-                for a in eval_args {
+                for (idx, a) in eval_args.into_iter().enumerate() {
+                    let param_ty = closure_param_tys.get(idx).and_then(|t| *t);
+                    if matches!(param_ty, Some(Ty::StrOwned)) {
+                        let is_lit = matches!(
+                            self.f.body.exprs[a.0 as usize].kind,
+                            hir::ExprKind::StrLit { .. }
+                        );
+                        let arg_ty = self
+                            .view
+                            .resolve_use_ty(self.f.body.exprs[a.0 as usize].ty)
+                            .ok();
+                        if is_lit {
+                            args.push(self.owned_or_plain_child(a, out)?);
+                            continue;
+                        } else if self.text_operand_is_view(a) || matches!(arg_ty, Some(Ty::Str)) {
+                            let raw = self.expr(a, out)?;
+                            let seq = self.copy_seq;
+                            self.copy_seq += 1;
+                            let name = format!("e{}_own_{}", a.0, seq);
+                            out.push(RStmt::CollLet {
+                                name: name.clone(),
+                                ty_str: "A2xStr".into(),
+                                mutable: false,
+                                init: self.wrap(
+                                    a,
+                                    RExpr::StrFn {
+                                        func: "a2x_str_to_owned".into(),
+                                        args: vec![raw],
+                                    },
+                                ),
+                            });
+                            args.push(RExpr::Local(name));
+                            continue;
+                        }
+                    }
                     let v = self.expr(a, out)?;
                     // PLAN-1145 T-02: an indirect call has no declared
                     // parameter modes; a closure's by-value record param
