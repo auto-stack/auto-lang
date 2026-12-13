@@ -1,3 +1,17 @@
+## D-1336-01 — Jade Garden 外部服务旧分支阻断源码重建（OPEN）
+
+- 2026-12-13，AutoDown 84f67df，jade-garden/back/server。默认 axum 发行服务 8192ff314a96 已通过公开 RS 的集合、文章保存及检索。重建服务端退出 101，旧 JADE_GARDEN_SERVER=vm 分支引用已删除的 auto_lang::vm、run_file。
+- AutoDown 维护者需处理旧分支，离线构建服务并以同样的业务操作验收。现有发行服务的业务通过不能证明外部服务可重建。
+
+## D-1336-02 — Windows 桌面拖动环境（OPEN）
+
+- 本机默认 SendInput 返回成功但没有光标位移。按用户裁定单列原生命令 SC_MOVE 的真实位移及移动起止事件。保留原测试与失败，AutoUI owner 在可用输入环境按原路径复验后关闭。
+
+## D-1336-03 — case-pilot 仍调用两个退役执行器（OPEN）
+
+- 2026-12-13，Windows 批次 2e55a572ee9a，21 个源 ID 的 13 个 VM 和 11 个旧 Rust 金样检查均报 1317 退役错误。原文档与判据保留。PLAN-1336 §9 已逐项记录 AV 行为 13、A2R 生成并运行 9，以及两项 use.c 旧 JSON 输入无法重新生成的差距。
+- AutoLang 测试与 FFI 维护者需确认旧快照与替代入口的关系。原金样可编译不能证明当前工具可重新生成。验收范围确认并验证前保持 M2 联合签收阻塞。
+
 ## D-1169-01 — 受检前端不绑定 `#in sys { ... }` 块内的条件 `use`（CLOSED，2026-12-04 PLAN-1169 复审撤销）
 
 - **现象**：`av.parity.1091.assembly-namespace-package` 的 `#in sys { if current == Windows { use auto.math.answer } ... }` 经 ACE 受检前门（`compile_language_source`，A2X 各车道共用）时报 `resolve/source.module-missing: unknown module `auto.math``；该模块是 Case 自带的包文件 `math.at`。AV 行通过，A2PY 行以 `skip-issue: ACE-CORE-FRONTEND-GAP` 具名跳过。
@@ -5464,7 +5478,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 关闭条件：该行的 A2R 行转绿，并补一条写穿捕获的副作用计数行（读/写各一次）保持绿。
 - 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以 `&mut` 写穿环境与 `FnMut` 捕获真实运行闭合。
 
-### D-1145-04 — AV 语言通道拒绝记录型 `.move`（`mir.ownership-required`），A2R 执行（OPEN，2026-11-29 PLAN-1145）
+### D-1145-04 — AV 语言通道拒绝记录型 `.move`（`mir.ownership-required`），A2R 执行（CLOSED，2026-11-29 PLAN-1145）
+
+- **2026-12-13 关闭**。PLAN-1337 67570b0d1e 依 PLAN-1035 拒绝复制型记录的显式移动，620、630 均在第一次转移被拒。AV、直接 AC、A2R、A2PY 同源复验通过，资源型正控保留。
 
 - 现象：共享源 `av.parity.1145.move-transfer-value`（`type Boxed { n int }` + `fn consume(move b Boxed)` + `consume(b.move)`）在 AV 视图报 `diag mir.ownership-required`（`ac-av/language-source-run-v1`），A2R 视图真编真跑 `value:7`；`av.parity.1145.repeat-move-keeps-source-live`（`.move` 后再 `.move`）同形（A2R `value:14`）。两行已改为 A2R-only，AV 视图不含。
 - 判断依据：`.move` 的转移语义在 A2R 车道有具名实现（`Move{ReadLocal}`），AV 的 MIR 侧要求显式所有权标注才接纳记录值。
@@ -6717,6 +6733,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1144-01 — 直接 AC 原生车道的普通语言前端覆盖只有 21/625 行（OPEN，2026-11-29 PLAN-1144 T-02/T-03 实测登记）
 
+- **2026-12-13 复核**。PLAN-1337 恢复 1124 CSV 和 C4 的 1079 溢出。直接 AC 530 项运行通过。34 个 D-1144-01、12 个 C1 仍有具名边界，原输入与诊断见 1337 V-09。另有 67 项为 Python 范围。
+
 - **现象**：共享语料 `--target ac`（recipe `ac/mir-native-scalar-v1`）625 行实测：21 行通过（15 行真实 PE、6 行协议诊断拒绝），443 行在前端 parse/surface 面被拒（`source.syntax`/`source.unsupported`/`source.lex`/`source.fstr-syntax`/`source.entry-order`，`D-1144-C1`，含 collections-source 行实测 `source.syntax`），36 行在 Resolve/Typecheck/Verify/Bind 面或诊断码上 与 AV 参考判定分歧（`D-1144-C2`，含 3 条 `code` 分歧；含 `while`/`for-in` 的 41 例「function return type annotation ... required」、泛型/枚举/`task`/属性族）。
 - **归因**：MN 标量事实面（`compile_scalar_source_product`）的前端宽度远窄于 AV 语言车道所用的 CST Auto 前端（`ace_core::source::cst` + packages）；`native/src/driver.rs` 的升级阶梯只对 profile-surface 拒绝（`source.unsupported`@Text）升级，纯语法拒绝在标量面终态。**已试并回退**：把 `incremental.rs::whole_module_units` 接到 `driver::compile_escalating` 阶梯，519 行无一条改变（语法拒绝不升级；828 warm 会话仍走标量门），按"无实测收益的改动不入库"回退。
 - **影响**：直接 AC 对普通语言语料的能力即 21 行（15 真实 PE + 6 诊断拒绝）；`case-ac-language-parity` 的门绿灯由 604 条具名 skip 维持，真实覆盖不能据此高估。
@@ -7274,7 +7292,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
 
-## D-1108-03 — `auto-lang-core` 的 11 个内容 pin 断言红（OPEN，2026-12-01 PLAN-1108 merge 记录，基面既有）
+## D-1108-03 — `auto-lang-core` 的 11 个内容 pin 断言红（CLOSED，2026-12-01 PLAN-1108 merge 记录，基面既有）
+
+- **2026-12-13 关闭**。PLAN-1337 bc5b9d67af 保留 985 签收段并重绑经历史逐项复核的内容身份。11 项已迁入 auto-test-cases，正式职责组 38/38，PLAN-1336 主线批次 2e55a572ee9a 的 auto-test-cases 单组通过，批次另有三组失败，详见该计划。
 
 - **现象**：`aac_baseline::tests::v01`–`v06` 与 `obligation_ledger::tests::p985_*` ×5 失败：`docs/specs/ace-migration/m2-certification.md`、`docs/design/59-aac-native-bootstrap-and-compiler-subject.md`、`docs/specs/ace-migration/m2-numbers.md` 的 sha256 与 pin 不符。1162 批次、PLAN-1108 的普通与 prepared 运行身份集合相同。
 - **归因**：基面既有。三份文档被改动后未重新钉定；PLAN-1108 未触及这些文档与 pin。
