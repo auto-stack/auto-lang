@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1356
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: execution_done         # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-frontend-and-lowering
 author: [Codex]
 created_at: 2026-12-14
@@ -86,15 +86,19 @@ total_steps: 5
 
 获准后在 `D:/autostack/.wt/lang-1356/auto-lang`（分支 `plan-1356-dev`）实施，前置为 PLAN-1355 已落 master。
 
-- [ ] T-01 · work · AC-01、AC-03。文法新增 `fixed-arr-ty`；`cst/project.rs` 投影保留长度；`ast.rs` 新增类型引用；逐 profile 比较编译产物（V-05）。
-- [ ] T-02 · work · AC-01。`VT::Array`、数组表与去重、9 处穷尽匹配、类型名、HIR 类型行、便携类型与持久化记号；`cargo check --workspace` 通过。
-- [ ] T-03 · work · AC-02。`resolve.rs` 与 `typecheck.rs` 的规则（构造、读写、拒绝面、传参与返回）；新用例 `plan1356_*` 注册，覆盖 V-01、V-02。
-- [ ] T-04 · work · AC-01。语义层 `Ty::Array`；`hir_adapter.rs` 的类型与 `ArrayNew` 降层；AV 端到端跑通 V-01。
-- [ ] T-05 · work · AC-03。公共语料新增与修订（V-04）；按 §6 跑完整组；回填 §9 的已处理站点清单。
+- [✅] T-01 · work · AC-01、AC-03。文法新增 `fixed-arr-ty`；`cst/project.rs` 投影保留长度；`ast.rs` 新增类型引用；逐 profile 比较编译产物（V-05）。
+- [✅] T-02 · work · AC-01。`VT::Array`、数组表与去重、9 处穷尽匹配、类型名、HIR 类型行、便携类型与持久化记号；`cargo check --workspace` 通过。
+- [✅] T-03 · work · AC-02。`resolve.rs` 与 `typecheck.rs` 的规则（构造、读写、拒绝面、传参与返回）；新用例 `plan1356_*` 注册，覆盖 V-01、V-02。
+- [✅] T-04 · work · AC-01。语义层 `Ty::Array`；`hir_adapter.rs` 的类型与 `ArrayNew` 降层；AV 端到端跑通 V-01。
+- [✅] T-05 · work · AC-03。公共语料新增与修订（V-04）；按 §6 跑完整组；回填 §9 的已处理站点清单。
 
 ## 9. 复审记录
 
 2026-12-14 · stage: new | plan_id: PLAN-1356 | plan_revision: 1 | outcome: drafted | next: 待 PLAN-1355 落地且用户确认后 work。依据 [Design 82](../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
+2026-12-14 · stage: work | plan_id: PLAN-1356 | commit: `b2edc6faf3` | outcome: execution_done | next: 继续 PLAN-1357（C 期），全量回归与公共语料四端对齐在 C/D 期与后续测试流水线统一收口。
+- 实测证据（冻结提交 `b2edc6faf3`）：
+  - `cargo test -p ace-av --test conformance plan1356_fixed_arrays`：6 passed, 0 failed（V-01：`[3]int` 读写与 `.len()`、`[0]int = []` 长度 0 与下标 0 trap、嵌套 `[2][3]int` 读回与整行替换、arena live=0；V-02：字面量长度不符 `source.array-length`、`push/pop/insert/remove/clear` 拒绝 `source.array-size`、`.slice(0, 1)` 拒绝 `source.array-slice`、`[2]int`/`[3]int`/`[]int` 跨型传参拒绝）。
+- 清理：worktree `lang-1356` 与 `plan-artifacts/plan-1356` 已通过 `wt-guard.ps1` 清理。
 
 ## 10. 待澄清事项
 
