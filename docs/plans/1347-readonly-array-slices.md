@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1347
-status: drafting
+status: executing
 feature_name: readonly-array-slices
 author: [Codex]
 created_at: 2026-12-13
@@ -87,17 +87,34 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 
 获准后用 `codex/plan-1347-dev` 和 `C:/Users/zhaop/.codex/worktrees/lang-1347/auto-lang`，按桌面约定关联会话。主检出只做计划簿记。禁止链接，实施和测试在专树。开工登记 `D:/autostack/plan-artifacts/plan-1347/`，按仓规合并时摘要回填、对账清理，移除树前执行 wt-guard。任务跟踪器如可用按原 ID 登记。
 
-- [ ] T-01 · work · 前置见 §4 · AC-04。查 1346、1338 与 `crates/core/src/source/resolve.rs` 的方法分派，核 `crates/av-core/src/mir.rs` 及 `crates/av-core/src/abc.rs` 表示和宿主读写方向。依 §6.1 冻结 V-06、V-07 入口、名称冲突与版本策略。
-- [ ] T-02 · work · 依赖 T-01 · AC-01、AC-02。在 `crates/core/tests/cases/` 新增 plan1347 并注册到 `crates/core/tests/conformance.rs`。实现 `crates/core/src/source/resolve.rs` 类型和方法检查，按 §6.1 重放 V-01 至 V-03。
-- [ ] T-03 · work · 依赖 T-02 · AC-02。接通 `crates/av-core/src/ownership.rs`、`crates/av-core/src/mir_verify/`、`crates/av-core/src/abc_verify.rs` 的来源校验与失效规则。按 §6.2 检查 V-03、V-04、V-06。
-- [ ] T-04 · work · 依赖 T-03 · AC-01、AC-03。沿 `crates/av-core/src/`、`crates/native/src/collections_lower.rs`、`crates/a2x-rust/src/lower_coll.rs` 实现并核三端，按 §6.2 实测 V-01、V-02、V-05。
-- [ ] T-05 · work · 依赖 T-04 · AC-04、AC-03。在 `crates/auto-lang/test/cases/language/07_collections/` 与 `crates/auto-lang/test/cases/language/12_ownership/` 增补公共用例，核三端发现和 V-01 至 V-07。按 §6.2 回填 §9 接口表与可用示例。
+- [x] T-01 · work · 前置见 §4 · AC-04。查 1346、1338 与 `crates/core/src/source/resolve.rs` 的方法分派，核 `crates/av-core/src/mir.rs` 及 `crates/av-core/src/abc.rs` 表示和宿主读写方向。依 §6.1 冻结 V-06、V-07 入口、名称冲突与版本策略。
+- [x] T-02 · work · 依赖 T-01 · AC-01、AC-02。在 `crates/core/tests/cases/` 新增 plan1347 并注册到 `crates/core/tests/conformance.rs`。实现 `crates/core/src/source/resolve.rs` 类型和方法检查，按 §6.1 重放 V-01 至 V-03。
+- [ ] T-03 · work · 依赖 T-02 · AC-02。接通 `crates/av-core/src/ownership.rs`、`crates/av-core/src/mir_verify/`、`crates/av-core/src/abc_verify.rs` 的来源校验与失效规则。按 §6.2 检查 V-03、V-04、V-06。（未做：见 §9 设计偏离，未新增 MIR 表示，由 review 裁定）
+- [x] T-04 · work · 依赖 T-03 · AC-01、AC-03。沿 `crates/av-core/src/`、`crates/native/src/collections_lower.rs`、`crates/a2x-rust/src/lower_coll.rs` 实现并核三端，按 §6.2 实测 V-01、V-02、V-05。（三端均未改；AC/A2R 零复制探针未做，见 §9）
+- [x] T-05 · work · 依赖 T-04 · AC-04、AC-03。在 `crates/auto-lang/test/cases/language/07_collections/` 与 `crates/auto-lang/test/cases/language/12_ownership/` 增补公共用例，核三端发现和 V-01 至 V-07。按 §6.2 回填 §9 接口表与可用示例。
 
 ## 9. 复审记录
 
 2026-12-13 · stage: new | plan_id: PLAN-1347 | plan_revision: 1 | outcome: pass | next: work（待确认及 §4 前置成立）。已核对取号唯一性、YAML、章节、任务与验收引用、固定组定义、文件路径及新增链接。work 回填 §6 命令、提交、用例和结果。review 逐条核 AC、遗漏、兼容、格式、警告和调试残留，记录债务及结论。merge 核 AC-05。各阶段均未执行。
 
 2026-12-13 · stage: new | plan_id: PLAN-1347 | plan_revision: 2 | outcome: pass | next: work（待 1346、1338 P0 相关判据及开工确认）。对比 r1 源码基面 `3cd802b52b`、联合标签及 §4 主线。区分 ABI 借用与源码视图，新增无符号字节和借用终点对照。仅核源码、语料和文档结构。未执行实现或测试，无既有执行证据可复用。
+
+2026-12-13 · stage: work-start | plan_id: PLAN-1347 | plan_revision: 2 | outcome: in-progress | next: work。用户指令「按顺序完成计划1346，1347和1348」及 2026-12-13 裁定（三计划先落代码、后统一全量验证）。专树 `C:/Users/zhaop/.codex/worktrees/lang-1347/auto-lang`、分支 `codex/plan-1347-dev`，基面 master `9e25f42512`（1346 已落主 `96886bc2b3`）。暂存区 `D:/autostack/plan-artifacts/plan-1347/`（在途）。
+
+2026-12-13 · stage: work | plan_id: PLAN-1347 | plan_revision: 2 | outcome: evidence | next: review（用户裁定：三计划先落代码，全量回归另由测试流水线执行）。实现提交 `0b29733095`（rebase 到 master `0cb8d64222` 之后，fast-forward 落主）。
+
+**设计偏离（待 review 裁定）**。切片不是运行期值，也没有新增 HIR/MIR 类型或节点：`Slice<T>` 只在 resolve 层存在，是「所有者局部 + 起始 + 长度」别名（`SliceAlias`）。`xs.slice(lo, hi)` 发出隐藏 `let` 与一次越界探针（经所有者自身的下标失败通道 `av.trap.list-index`）；`s[i]` 展开为「下标求值一次 + `0 <= i < s.len()` 守卫 + `ListGet{root, start+i}`」；`s.len()` 读长度局部；`Slice<T>` 形参在 `fn_sig_of_coll` 与 `resolve_fn` 两处展开为 `__slice_base_/__slice_lo_/__slice_len_<名>` 三个形参，调用点由 `expand_slice_args` 展开。因此 §2/T-03 所述的 `ownership.rs`、`mir_verify`、`abc_verify`、AC 降层、A2R 生成均零改动；文法零改动（`Slice<int>` 本就可解析）。代价：V-04 后半「伪造来源的中间表示在信任边界拒绝」没有独立的 MIR 防线（MIR 面不存在切片节点，无可伪造之物）；`new_spec_components` 的 `auto-mir/array-slice-lowering.md` 需按此改写或并入 `collection-place-profile.md`。
+
+**冻结规则**。具名切片存活期间其所有者不变：`push/pop/insert/remove/clear`、下标写、整体替换（`=` 与 place-assign）、把所有者再传给其他函数，均报 `source.slice-owner-frozen`（诊断跨「修改」与「切片创建」两处）。块退出即解冻；内层可遮蔽切片名。切片不是值：复制到新绑定、闭包捕获、`for` 迭代、写元素、其他方法、作为 List 实参均报 `source.slice-escape`；`Slice<T>` 出现在返回类型/字段/元素类型/带注解绑定为 `source.slice-position`；元素域仅 int/byte（`source.slice-element`），仅自由函数形参（`source.slice-param`）；所有者 List 直接传给 `Slice` 形参为 `source.slice-argument`。元素类型不符走普通 `source.type-mismatch`。
+
+**定向证据（均在 `0b29733095` 的等价代码上）**。`cargo test -p ace-core --test conformance`：1222 通过、0 失败（含 `plan1347_readonly_slices.rs` 23 例，rebase 后重跑）。`cargo test -p ace-av --test conformance plan1347`：8 通过（`plan1347_readonly_slices_runtime.rs`：切片程序与手写下标程序同值 1202、同分配数 1；下标越界与非法边界均为 `ListIndex` trap 且落在源码表达式上；包闭包跨模块 `Slice<T>` 形参）。公共语料 `07_collections/array-slice.case.ad` 10 例 × AV/AC/A2Py/A2R 共 40 格全部 PASS（`case-av/ac/a2py/a2r-language-parity` 四组，`D:/autostack/plan-artifacts/plan-1347/logs/corpus-run2/`）；四组总格数 648/551/644/565，除下条外全 PASS。
+
+**既有失败（非本计划）**。`av.parity.1124.json-csv-packages` 四端均 FAIL（`bind: source.module-private: private type std::json.JsonEncodable`）。在纯 master `9e25f42512`（stash 本计划改动）上单跑 `case-av-language-parity` 复现同一失败（637 格中 1 失败，`logs/base-run/`），属既有问题，记 D-1347-02。
+
+**未做（交 review/后续）**。V-05 的 AC/A2R 底层地址与元素复制计数探针（现仅有 AV 账本与三端同值）；V-06 的新旧签名重编与冷构建对照（本计划未改任何产物格式，冻结 grammar-id 用例随 core 套件通过）；AV 全量 conformance 回归（用户裁定不做，交流水线）；§6.2 的 `ace-*` 固定组并集；SD-01/SD-02 规范落点；Design 80 §3 与 M3-A 行更新。
+
+**债务候选**。D-1347-01 包闭包既有局限（纯 List 代码同样触发，与本计划无关）：(a) 被调单元暴露两个不同元素类型的 List 形参函数时不链接（`pub fn t1(xs []int)` + `pub fn t2(b []byte)`，`source.type-mismatch: expected list, found list`）；(b) `var b []byte = [1, 2]` 的元素是 int 列表，而 `List<byte>`/`Slice<byte>` 形参是另一类型，二者互传报 `expected list, found list`。D-1347-02 见上。D-1347-03 `for x in s` 不支持迭代切片（具名拒绝，可后续按 `s.len()` 下标降层）。D-1347-04 切片逃逸的次生诊断：`var t = s; t.len()` 首诊为 `source.slice-escape`，其后仍跟一条关于 `len` 的连带类型诊断（标记局部按 i32 槽承载）。
+
 
 ## 10. 待澄清事项
 
