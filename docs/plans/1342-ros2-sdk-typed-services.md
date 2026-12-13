@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1342
-status: executing
+status: execution_done
 feature_name: ROS2 类型化 Service 与有界异步应答
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 0
+current_step: 4
 total_steps: 6
 depends_on: [PLAN-1341]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1341]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1341，交付给 PLAN-1343。本计划负责请求关联、一次应答及过载恢复。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1341，交付给 PLAN-1343。本计划负责请求关联、一次应答及过载恢复。
 
 ## 1. 目标
 
@@ -90,14 +90,28 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1342/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1342-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1342/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
-- [ ] T-01（work，依赖 PLAN-1341 正式交付及实施指令）核 §4 身份并建立 `tools/check-typed-services`。在 `src/session.rs` 与 `provider/server.rs` 建立饱和探针，冻结接单、排队、处理中和未答总数上限及关闭截止，核对拒收策略，按 §5 执行 V-01，记录 AC-01 的可重放证据。
-- [ ] T-02（work，依赖 T-01）扩展 `auto_ros2/endpoints.py` 和 `Rpc::call` 适配，生成类型化 call、请求标识与完整 Response 读取，按 §5 执行 V-02，记录 AC-02 的可重放证据。
-- [ ] T-03（work，依赖 T-02）在 `provider/server.rs` 将 `respond` 的固定字段与公共收发逻辑分开，按 §5 执行 V-03，记录 AC-03 的可重放证据。
-- [ ] T-04（work，依赖 T-03）拟新增 `tests/typed_services.py`，复用 `tests/interop.py` 的独立对端组织方式，覆盖释放和恢复，按 §5 执行 V-04，记录 AC-04 的可重放证据。
+- [x] T-01（work，依赖 PLAN-1341 正式交付及实施指令）核 §4 身份并建立 `tools/check-typed-services`。在 `src/session.rs` 与 `provider/server.rs` 建立饱和探针，冻结接单、排队、处理中和未答总数上限及关闭截止，核对拒收策略，按 §5 执行 V-01，记录 AC-01 的可重放证据。
+- [x] T-02（work，依赖 T-01）扩展 `auto_ros2/endpoints.py` 和 `Rpc::call` 适配，生成类型化 call、请求标识与完整 Response 读取，按 §5 执行 V-02，记录 AC-02 的可重放证据。
+- [x] T-03（work，依赖 T-02）在 `provider/server.rs` 将 `respond` 的固定字段与公共收发逻辑分开，按 §5 执行 V-03，记录 AC-03 的可重放证据。
+- [x] T-04（work，依赖 T-03）拟新增 `tests/typed_services.py`，复用 `tests/interop.py` 的独立对端组织方式，覆盖释放和恢复，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: work · r1 · T-04 / AC-04 pass。冻结语言 15d63eab2ee09f2dbee97710d6e8a27744c707d8（仅运行语义和工具规范交叉链接），SDK 10db328b40fb14cc1391c8a431b13fcce71b5a18，双树洁净，rustfmt --check 和 git diff --check 通过，未增 SDK 告警，宿主保留原 ACE 既有未用项。仅 SDK 变更，未改语言实现，无 Windows 职责组。批量仍属 1336 T-04。
+
+服务 V-04 首次 1/1，发现 0.079510s，含清理 0.216952s，墙钟 0.360s。隔离 /left 和 /right 的同名服务，满深度 1 队列拒新一次，应答得 42。分别取消已挂起和已发布的响应，取件后错误草稿、跨会话和旧权拒绝，归还全部视图、live 和字节，重建得 7。v1 lab overlay 曾混入一次试装（21.801s），清洁环境重新安装 22.969s，仅 record_interfaces 和 Humble，预制端口 3.950s、错误 0.523s。容量例在切换 overlay 后首次预制链接失败 5.935s，显式传当前 LIBRARY_PATH 后 0.274s。python3 tools/check-typed-services 4/4，排除 0，发现 0.053304s，V-01..04 含清理 0.587350/1.190204/0.854903/0.223526s，端口子项 0.05s，两路，脚本 1.985855s，总墙钟 2.039s。
+
+旧版 lab colcon 6.199s，首次 build-runtime 10.424s 缺 lab 的链接目录，设置 LIBRARY_PATH=$LD_LIBRARY_PATH 后 3.885s，auto_lab 安装 4.782s，python3 tools/check-installed --case matrix-a2r --domain 84 1/1，发现 0.009167s，执行含清理 1.0417s，墙钟 1.095s，host_allocs=74 host_large=0 host_bytes=0。原 Topic 双向与纯发布 colcon 21.638/20.332s，Foreign/错型/端口 3.690/0.290/2.878s。check-typed-topics 4/4，发现 0.039399s，含清理 0.237218/0.775366/1.044627/0.261275s，墙钟 2.487s。check-project-bindings 4/4，发现 0.000789s，0.190524/0.344174/4.255109/1.761723s，墙钟 6.739s。 原记录安装 26.628s、端口 3.454s，check-record-conversion 4/4，发现 0.091158s，0.344722/1.792089/5.282618/1.921090s，墙钟 5.653s。均 exit 0，排除 0，清理未另计。
+
+2026-12-13 · T-03 / AC-03 pass。服务端由 provider/typed_service.rs 连接独立会话和 1341 的普通写入、列读取，Reading 持有未领取回复权。先核所属服务、所有字段及分段，再从节点消费。响应经原生执行器领取才返回本地提交成功。自定义 Describe 接口 6.622s，安装 22.018s，python3 tools/prepare-service-errors 0.476s，Request 及另一服务 Response 均在接触 ROS 前 source.type-mismatch。python3 tools/check-typed-services --case V-03 1/1，发现 0.065011s，含清理 0.846503s，墙钟 1.068s。独立对端对 AV、A2R 各核 42、−12、4294967296、Empty 和 “原生!” 与嵌套 [0,−1,42]。跨服务 -12、超界 -34 后合法权有效，再答 -12。
+
+2026-12-13 · T-02 / AC-02 pass。抽出 writer/reader，按 Request/Response 使用真实 rmw 类型，隔离各次原生请求板和挂起键。rclrs 0.8 不因 Promise 丢弃而撤销请求；本地截止仅结束等待。首次 colcon 19.481s，类型标记误引入 S: Send 导致 E0277，改用不持有 S 的函数类型标记。dev 重制 19.940s，python3 tools/check-typed-services --case V-02 1/1，发现 0.073758s，含清理 1.013809s，墙钟 1.245s，exit 0。独立 rclpy 逐个取原生请求头，将首四个逆序返回。同参键不同，异参 42、−12、4294967296 正确，旧等待 -12。缺席和延迟 -110，旧响应在新请求之后才发送，新等待得 84。两端各 6 次，无重发，余额归零。
+
+2026-12-13 · T-01 / AC-01 pass。WSL 2 线程 dev 宿主 70.744s，前置记录接口/安装 6.201/26.681s，块与端口准备 0.594/3.367s，check-record-conversion 4/4，发现 0.159459s，含清理 0.243996/1.564498/4.929905/1.939222s，总墙钟 5.368s。SDK 新增 src/service.rs 供 v2，v1 server.rs 保留。cargo build --locked --offline --no-default-features 13.032s，bash tools/prepare-service-capacity 0.856s。python3 tools/check-typed-services --case V-01 1/1，发现 0.089738s，含清理 0.657832s，墙钟 0.901s，均退出 0。rclrs 0.8 BasicExecutor 在接收回调取件后才调度任务，入队前计数。第 5 个任务立即卸下服务 WaitableLifecycle，累计 5、峰值 5，关闭前释放 5；遗弃轮 1/1；独立客户端观察服务消失且截止无应答，节点仍可读时钟；同名重建 42，1/1。三轮退出 6267/5044/2707 微秒，live 和字节归零。依赖当前执行器对无 waker future 的释放行为。
+
+2026-12-13 · T-01 冻结。前置 SDK d4f52a2、语言 d3caa1d8ff、归档 8349a5912f，独立复审与清理已核，ros2-humble.v2。沿用 §6。域 92，Fast DDS 回环，服务 /limit/add，每服务最多 4 个在途（含排队、处理中、已提交待发送），另准 1 个触发停收的拒绝 future。四件后取一件阻塞，再发第五件；另轮取一件后遗弃；独立 rclpy 等本地截止，图消失后同名重建应答 42。停收和退出各限 1s，单例与无筛选总入口限 10s。V-02..04 按 §6，i64 宽值 4294967296，服务缺席与延迟只计本地，旧权、错分段和关联核提交次数与余额。
 
 2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1341 已审合入，SDK 基线 d4f52a2773f1fc4ca42af5cbd519fadd840f5525。开始 T-01。
 
