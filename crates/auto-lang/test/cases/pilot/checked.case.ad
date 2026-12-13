@@ -1,0 +1,669 @@
+## Case: lang-basic-hello
+id: "lang.basic.hello"
+tags: ["pilot", "ace"]
+module-name: "hello"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() {
+    print("hello")
+}
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+~~~~text
+hello
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+hello
+~~~~
+
+## Case: lang-basic-str-upper
+id: "lang.basic.str-upper"
+tags: ["pilot", "ace"]
+module-name: "str_upper"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn my_upper(s str) str {
+    s.upper()
+}
+
+fn main() {
+    print(my_upper("hello"))
+}
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+~~~~text
+HELLO
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+HELLO
+~~~~
+
+## Case: lang-basic-eq-false
+id: "lang.basic.eq-false"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+module-name: "eq_false"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() int { if 1 == 2 { return 1 } else { return 0 } }
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+value:0
+~~~~
+
+## Case: lang-basic-arithmetic
+id: "lang.basic.arithmetic"
+tags: ["pilot", "ace"]
+entry-mode: "expression"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+1 + 2
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 3
+
+## Case: lang-basic-uint
+id: "lang.basic.uint"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() int { return (1u + 2u) as int }
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 3
+
+## Case: lang-basic-byte
+id: "lang.basic.byte"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() int { let a byte = 255
+ return a as int }
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 255
+
+## Case: lang-basic-unary
+id: "lang.basic.unary"
+tags: ["pilot", "ace"]
+entry-mode: "expression"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+-2 * 3
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: -6
+
+## Case: lang-basic-group
+id: "lang.basic.group"
+tags: ["pilot", "ace"]
+entry-mode: "expression"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+(1 + 2) * 3
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 9
+
+## Case: lang-basic-comp
+id: "lang.basic.comp"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() int { if 1 < 2 { return 1 } else { return 0 } }
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 1
+
+## Case: lang-script-json-is-null
+id: "lang.script.json-is-null"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+
+~~~~auto
+fn main() int { if parse_strict("null").is_null() { return 1 } else { return 0 } }
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 1
+
+## Case: lang-shortcircuit-and-or
+id: "lang.shortcircuit.and-or"
+tags: ["pilot", "ace"]
+
+### Auto
+path: "main.at"
+
+~~~~auto
+// PLAN-615 T-02: && / || 短路求值语义常驻回归。
+// 真值要求：LHS 已定真值时 RHS 不得求值（副作用计数为零）；索引型 RHS 在
+// 空容器上不得触发 GET_ELEM（Plan 550 IndexError）；短路结果恒归一化 bool。
+fn side(x int) bool {
+    print("SIDE")
+    return true
+}
+
+fn truth(v bool) str { if v { return "true" } else { return "false" } }
+fn main() {
+    // A: while 条件位索引守卫——空列表上 xs[-1] 不得求值（calc eval_expr 守卫形态）
+    var xs List<int> = []
+    var i int = 0
+    while xs.len() > 0 && xs[xs.len() - 1] != 9 {
+        i = i + 1
+    }
+    print(f"A: ${i}")
+    // B: if 条件位同形
+    if xs.len() > 0 && xs[xs.len() - 1] != 9 {
+        print("B taken")
+    } else {
+        print("B else")
+    }
+    // C: && LHS=false → RHS 副作用不得执行
+    if 1 > 2 && side(1) {
+        print("C taken")
+    } else {
+        print("C else")
+    }
+    // D: && LHS=true → RHS 恰执行一次，循环体执行后收敛
+    var m int = 0
+    while m < 1 && side(2) {
+        m = m + 1
+    }
+    print(f"D: ${m}")
+    // E: || LHS=true → RHS 不得执行
+    if 1 < 2 || side(3) {
+        print("E taken")
+    } else {
+        print("E else")
+    }
+    // F: || LHS=false → RHS 求值路径
+    var n int = 0
+    while n < 1 || side(4) {
+        n = n + 1
+        if n > 3 {
+            break
+        }
+    }
+    print(f"F: ${n}")
+    // G: 链式 a && b && c——末端臂短路可见
+    var k int = 0
+    if 1 < 2 && 2 < 3 && side(5) {
+        k = 1
+    }
+    print(f"G: ${k}")
+    // H: 值上下文——短路结果可赋值且恒归一化 bool
+    var t bool = xs.len() > 0 && xs[xs.len() - 1] == 9
+    var u bool = 1 < 2 || side(6)
+    let ts = truth(t)
+    let us = truth(u)
+    print(f"H: ${ts} ${us}")
+    // I: 归一化结果参与比较（PUSH_BOOL tagged 语义，Plan 318 面）
+    if (1 > 2 && side(7)) == false {
+        print("I norm-false")
+    }
+}
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+~~~~text
+A: 0
+B else
+C else
+SIDE
+D: 1
+E taken
+SIDE
+SIDE
+SIDE
+F: 4
+SIDE
+G: 1
+H: false true
+I norm-false
+~~~~
+
+## Case: lang-shortcircuit-negative-index
+id: "lang.shortcircuit.negative-index"
+tags: ["pilot", "ace"]
+
+### Auto
+path: "main.at"
+
+~~~~auto
+// PLAN-615 T-02: Plan 550 T05 IndexError 语义与短路正交共存——
+// 合法负索引（-1 尾元素，Python 式 normalize）保持合法；真越界仍报错；
+// 短路守卫使带负索引的 RHS 在空容器上不可达。
+fn truth(v bool) str { if v { return "true" } else { return "false" } }
+fn main() {
+    var xs List<int> = [10, 20, 30]
+    // 合法负索引：-1 尾元素、-2 倒二
+    print(xs[xs.len() - 1])
+    print(xs[xs.len() - 2])
+    // 短路守卫 + 负索引 RHS：非空时求值，空时不可达
+    var guard List<int> = [7]
+    if guard.len() > 0 && guard[guard.len() - 1] == 7 {
+        print("G tail-7")
+    }
+    var empty List<int> = []
+    if empty.len() > 0 && empty[empty.len() - 1] == 7 {
+        print("unreachable")
+    } else {
+        print("E guarded")
+    }
+    // || 同理：第一臂为真即可短路掉索引 RHS
+    var ok bool = guard.len() == 0 || guard[guard.len() - 1] == 7
+    let os = truth(ok)
+    print(f"O: ${os}")
+}
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+~~~~text
+30
+20
+G tail-7
+E guarded
+O: true
+~~~~
+
+## Case: lang-error-out-of-bounds
+id: "lang.error.out-of-bounds"
+tags: ["pilot", "ace"]
+links: ["PLAN-768"]
+entry-mode: "script"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+var obj = { items: [1, 2, 3] }
+obj.items[10] = 100
+~~~~
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "av.trap.list-index"
+
+## Case: trans-basics-func
+id: "trans.basics.func"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+// use defined function
+fn add(a int, b int) int {
+    a + b
+}
+
+fn main() {
+    let result int = add(5, 3);
+    print(f"The result is: ${result}");
+}
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+The result is: 8
+~~~~
+
+## Case: trans-basics-doc-comments
+id: "trans.basics.doc-comments"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+/// This is a test function
+/// With multiple lines
+fn test_func(x int) int {
+    x + 1
+}
+
+fn main() {
+    let result = test_func(5)
+    print(result)
+}
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+6
+~~~~
+
+## Case: trans-basics-arithmetic
+id: "trans.basics.arithmetic"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() {
+    let x = 10
+    let y = 20
+    let z = 30
+
+    let result1 = (x + y) * z
+    let result2 = x + y * z
+    let result3 = (x + y) * (z - x)
+
+    print(f"Result1: ${result1}")
+    print(f"Result2: ${result2}")
+    print(f"Result3: ${result3}")
+
+    let a = 5
+    let b = a * 2 + a / 2 - 1
+    print(f"b: ${b}")
+}
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+Result1: 900
+Result2: 610
+Result3: 600
+b: 11
+~~~~
+
+## Case: trans-basics-struct
+id: "trans.basics.struct"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+type Point {
+    x int
+    y int
+}
+
+type Circle {
+    radius float
+    border uint
+    center Point
+}
+
+fn main() {
+    var p = Point(1, 2)
+    p.x = 3
+    print(`P: ${p.x}, ${p.y}`)
+
+    let circle = Circle(5.0, 1, Point(50, 50))
+    print(`C: ${circle.center.x}, ${circle.center.y}, ${circle.radius}`)
+}
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+P: 3, 2
+C: 50, 50, 5
+~~~~
+
+## Case: trans-basics-for-range
+id: "trans.basics.for-range"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+fn main() {
+    for j in 0..10 {
+        print(j)
+    }
+
+    let arr = [1, 2, 3]
+    for n in arr {
+        print(n)
+    }
+}
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+1
+2
+3
+~~~~
+
+## Case: trans-project-multi-file
+id: "trans.project.multi-file"
+tags: ["pilot", "ace"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+~~~~auto
+use db
+use api
+
+fn main() int {
+    let conn = db.connect()
+    return api.handle_request(conn)
+}
+~~~~
+
+#### db.at
+
+~~~~auto
+pub type Connection {
+    url str
+}
+
+pub fn connect() Connection {
+    Connection(url: "localhost")
+}
+~~~~
+
+#### api.at
+
+~~~~auto
+use db
+pub fn handle_request(conn db.Connection) int {
+    if conn.url == "localhost" { return 0 }
+    return 1
+}
+~~~~
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+~~~~text
+value:0
+~~~~

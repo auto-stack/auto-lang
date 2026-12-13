@@ -197,7 +197,7 @@ class FixedGroups(unittest.TestCase):
             with mock.patch.object(fixed, 'audit_suite_outputs', side_effect=ValueError('protected source domain')) as audit, \
                     mock.patch.object(fixed.tempfile, 'mkdtemp', return_value=str(Path(temp) / 'diagnostics')) as admission_scope:
                 with self.assertRaisesRegex(ValueError, 'protected source domain'):
-                    fixed.main(['case-pilot', '--out', str(output)])
+                    fixed.main(['case-pilot-av', '--discover-only', '--out', str(output)])
                 self.assertEqual(audit.call_count, 1)
                 self.assertFalse(output.exists())
                 requested_home = admission_scope.call_args.kwargs.get('dir') or tempfile.gettempdir()
@@ -207,7 +207,7 @@ class FixedGroups(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(fixed, 'capture', side_effect=AssertionError('static preview must not build')):
             output = Path(temp) / 'output'
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                fixed.main(['case-pilot', '--select-only', '--out', str(output)])
+                fixed.main(['case-pilot-av', '--select-only', '--out', str(output)])
             self.assertFalse(output.exists())
 
     def test_receipt_write_failure_preserves_previous_committed_result(self):
@@ -1109,6 +1109,12 @@ class FixedGroups(unittest.TestCase):
         self.assertFalse(any(n.startswith('ace-') or n.startswith('case-ace-')
                              for n in names) or any(
             self.groups[n].get('domain') == 'ace' for n in names))
+        self.assertIn('case-pilot', names)
+        for target in ('av', 'a2r'):
+            name = 'case-pilot-' + target
+            self.assertNotIn(name, names)
+            self.assertEqual(self.groups[name]['domain'], 'ace')
+            self.assertEqual(self.groups[name]['target'], target)
         self.assertNotIn('daily', names)
         self.assertNotIn('autodown', names)  # covered by full package; avoid repeated execution
         with self.assertRaises(ValueError):
