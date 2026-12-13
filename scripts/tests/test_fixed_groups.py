@@ -188,7 +188,8 @@ class FixedGroups(unittest.TestCase):
     def test_static_list_never_launches_a_process(self):
         with mock.patch.object(fixed, 'capture', side_effect=AssertionError('must not build')), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(fixed.main(['--list']), 0)
-        self.assertIn('parser:', out.getvalue())
+        self.assertIn('autodown:', out.getvalue())
+        self.assertNotIn('\nparser:', out.getvalue())
 
     def test_case_owner_rejection_precedes_all_final_output_writes(self):
         with tempfile.TemporaryDirectory() as temp,                 mock.patch.object(fixed, 'execution_lease', lambda: contextlib.nullcontext()):
@@ -221,24 +222,30 @@ class FixedGroups(unittest.TestCase):
 
     def test_selection_does_not_use_a_catalog_or_auto_consumers(self):
         with mock.patch.object(fixed, 'capture', side_effect=AssertionError('selection builds nothing')):
-            selected = fixed.select(['parser'], self.value, self.groups)
-            self.assertEqual([r['name'] for r in selected], ['parser'])
+            selected = fixed.select(['autodown'], self.value, self.groups)
+            self.assertEqual([r['name'] for r in selected], ['autodown'])
             self.assertEqual(fixed.select([], self.value, self.groups)[0]['name'], 'daily')
         with self.assertRaises(ValueError):
             fixed.select(['parse_typo'], self.value, self.groups)
 
     def test_compatible_native_modules_merge_once_not_by_leaf(self):
-        groups = fixed.select(['parser', 'infer', 'parser'], self.value, self.groups)
+        # Exercise the two live module selectors with identical Cargo arguments.
+        base = self.groups['autodown']
+        left, right = base['expression'].split(' or ')
+        modules = {name: dict(base, name=name, expression=expr)
+                   for name, expr in [('autodown', left), ('autodown-tests', right)]}
+        groups = fixed.select(['autodown', 'autodown-tests', 'autodown'], self.value, modules)
         calls = fixed.invocations(groups)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]['groups'], ['parser', 'infer'])
+        self.assertEqual(calls[0]['groups'], ['autodown', 'autodown-tests'])
         self.assertEqual(calls[0]['tools'], [])
-        self.assertIn('parser::', calls[0]['expression'])
-        self.assertIn('infer', calls[0]['expression'])
+        self.assertIn('^autodown::', calls[0]['expression'])
+        self.assertIn('^tests::autodown_tests::', calls[0]['expression'])
 
     def test_parser_http_union_keeps_parallel_scheduler_and_http_resource_limit(self):
-        group = fixed.invocations([self.groups['parser'], self.groups['http']])[0]
-        self.assertEqual(group['groups'], ['parser', 'http'])
+        host = self.groups['auto-host-runtime']
+        group, = fixed.invocations([host, self.groups['http']])
+        self.assertEqual(group['groups'], ['auto-host-runtime', 'http'])
         listing = subprocess.CompletedProcess([], 0, json.dumps(self.enumeration()).encode(), b'')
         terminal = {'type': 'test', 'event': 'ok', 'name': 'p::p$parser::decls::a'}
         execution = subprocess.CompletedProcess([], 0, (json.dumps(terminal) + '\n').encode(), b'')
@@ -1030,7 +1037,7 @@ class FixedGroups(unittest.TestCase):
 
 
     def test_incompatible_packages_remain_separate(self):
-        self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
+        self.assertEqual(len(fixed.invocations(fixed.select(['http', 'autodown'], self.value, self.groups))), 2)
 
     def test_shared_nextest_config_package_operators_match_every_workspace_that_loads_it(self):
         # PLAN-1108 G-01: the AAC selectors added by PLAN-1056/1045 matched no
@@ -1093,8 +1100,9 @@ class FixedGroups(unittest.TestCase):
 
     def test_all_is_explicit_language_only(self):
         names = {r['name'] for r in fixed.select(['all'], self.value, self.groups)}
-        self.assertIn('auto-lang-core', names)
-        self.assertIn('auto-lex', names)
+        self.assertIn('auto-lang', names)
+        self.assertIn('auto-host-runtime', names)
+        self.assertFalse(names.intersection({'auto-lang-core', 'auto-lex', 'parser', 'infer', 'lexer'}))
         # PLAN-898 user ruling: `all` is the language-side union only; ACE
         # domain groups (incl. ace-host) run explicitly via `cargo t ace`.
         self.assertNotIn('ace-host', names)
@@ -1102,14 +1110,14 @@ class FixedGroups(unittest.TestCase):
                              for n in names) or any(
             self.groups[n].get('domain') == 'ace' for n in names))
         self.assertNotIn('daily', names)
-        self.assertNotIn('parser', names)  # covered by full package; avoid repeated execution
+        self.assertNotIn('autodown', names)  # covered by full package; avoid repeated execution
         with self.assertRaises(ValueError):
-            fixed.select(['all', 'parser'], self.value, self.groups)
+            fixed.select(['all', 'autodown'], self.value, self.groups)
 
     def test_namespace_descendants_not_only_tests_submodule(self):
-        expression = self.groups['parser']['expression']
-        self.assertIn('^parser::', expression)
-        self.assertNotIn('^parser::tests::', expression)
+        expression = self.groups['autodown']['expression']
+        self.assertIn('^autodown::', expression)
+        self.assertNotIn('^autodown::tests::', expression)
 
     def test_shared_target_does_not_redirect_nested_shim_builds(self):
         group = fixed.invocations([self.groups['ace-native']])[0]
@@ -1120,7 +1128,7 @@ class FixedGroups(unittest.TestCase):
     def test_outer_target_override_does_not_leak_to_private_build_consumers(self):
         import os
         target = ROOT / 'target/isolated-outer-control'
-        group = fixed.invocations([self.groups['parser']])[0]
+        group = fixed.invocations([self.groups['autodown']])[0]
         listing = subprocess.CompletedProcess([], 0, json.dumps(self.enumeration()).encode(), b'')
         terminal = {'type': 'test', 'event': 'ok', 'name': 'p::p$parser::decls::a'}
         execution = subprocess.CompletedProcess([], 0, (json.dumps(terminal) + '\n').encode(), b'')
@@ -1156,13 +1164,13 @@ class FixedGroups(unittest.TestCase):
 
     def test_daily_keeps_original_filter_but_named_modules_are_complete(self):
         daily = fixed.invocations([self.groups['daily']])[0]
-        parser = fixed.invocations([self.groups['parser']])[0]
+        named = fixed.invocations([self.groups['autodown']])[0]
         self.assertNotIn('--ignore-default-filter', fixed.nextest_args(daily))
-        self.assertIn('--ignore-default-filter', fixed.nextest_args(parser))
+        self.assertIn('--ignore-default-filter', fixed.nextest_args(named))
 
     def test_non_ace_scope_has_no_experimental_target_or_tools(self):
-        for name, tools in {'daily': [], 'parser': [], 'infer': [],
-                            'autodown': [], 'lexer': []}.items():
+        for name, tools in {'daily': [], 'integration': [], 'http': [],
+                            'autodown': [], 'auto-lang': ['case-parent']}.items():
             group = self.groups[name]
             self.assertEqual(group['domain'], 'legacy')
             self.assertEqual(group['tools'], tools)
@@ -1215,16 +1223,16 @@ class FixedGroups(unittest.TestCase):
 
     def test_invalid_navigation_cannot_inject_a_filter(self):
         with self.assertRaises(ValueError):
-            fixed.invocations([self.groups['parser']], 'x) or all()')
+            fixed.invocations([self.groups['autodown']], 'x) or all()')
 
     def test_milestone_not_implicitly_enabled_even_for_ignored_replay(self):
         with mock.patch.dict('os.environ', {}, clear=True):
-            expression = fixed.invocations([self.groups['parser']])[0]['expression']
+            expression = fixed.invocations([self.groups['autodown']])[0]['expression']
         self.assertIn('not test(=tests::aavm2_t3::', expression)
 
     def test_explicit_ignored_replay_cannot_disable_unrelated_defaults(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            fixed.main(['parser', '--ignored', '--select-only'])
+            fixed.main(['autodown', '--ignored', '--select-only'])
 
     def test_self_hosting_legacy_tests_are_retired(self):
         self.assertEqual(list((ROOT / 'crates/auto-lang/src/tests').glob('aavm*.rs')), [])
