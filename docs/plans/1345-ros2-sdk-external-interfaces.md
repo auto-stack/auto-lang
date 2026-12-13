@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1345
-status: executing
+status: execution_done
 feature_name: ROS2 仓外自定义接口包与六角色验收
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/ace-tooling-and-packaging.md, d
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 0
+current_step: 4
 total_steps: 6
 depends_on: [PLAN-1344]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1344]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
 
 ## 1. 目标
 
@@ -91,14 +91,79 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1345/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1345-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1345/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
-- [ ] T-01（work，依赖 PLAN-1344 正式交付及实施指令）核 §4 身份。新增 SDK 侧 `tools/check-external-bindings` 和使用说明，先验收其错误传播，冻结工具与产品，登记输入生成规则和冷环境，按 §5 执行 V-01，记录 AC-01 的可重放证据。
-- [ ] T-02（work，依赖 T-01）在登记的材料目录新建接口包及 ament 应用，按 §5 执行 V-02，记录 AC-02 的可重放证据。
-- [ ] T-03（work，依赖 T-02）用外部 rclpy 或 C++ 进程逐向验证 SDK，保存逐角色逐后端结果和例外，按 §5 执行 V-03，记录 AC-03 的可重放证据。
-- [ ] T-04（work，依赖 T-03）按公开教程修改依赖消息及角色并重建，核对旧安装、混装拒绝和兼容入口，按 §5 执行 V-04，记录 AC-04 的可重放证据。
+- [x] T-01（work，依赖 PLAN-1344 正式交付及实施指令）核 §4 身份。新增 SDK 侧 `tools/check-external-bindings` 和使用说明，先验收其错误传播，冻结工具与产品，登记输入生成规则和冷环境，按 §5 执行 V-01，记录 AC-01 的可重放证据。
+- [x] T-02（work，依赖 T-01）在登记的材料目录新建接口包及 ament 应用，按 §5 执行 V-02，记录 AC-02 的可重放证据。
+- [x] T-03（work，依赖 T-02）用外部 rclpy 或 C++ 进程逐向验证 SDK，保存逐角色逐后端结果和例外，按 §5 执行 V-03，记录 AC-03 的可重放证据。
+- [x] T-04（work，依赖 T-03）按公开教程修改依赖消息及角色并重建，核对旧安装、混装拒绝和兼容入口，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · T-04 / AC-04 pass。SDK 冻结点 a3931e306bc1faff8ef5e402820588cd702cb8b0 至终审零改动，语言 7fcd73e9c8331fdba30cbd536ae3ec7506989660 仅 SD-01/02，crates tree 同前。$EXTERNAL_ROOT 内创建时间为 freeze 09:14:45、old/idl 09:15:40、old/app/src 09:16:55、native.py 09:18:22、new/idl 09:18:52（+08:00）。外部产品无 Rust、无 ABI、无预生成绑定。85 个冻结输入逐项核对。
+
+复制 old/app 至 removed，仅移除 Scan.server，原 overlay 下 check 0.530s 拒绝。$W=$EXTERNAL_ROOT/new，Tag.msg 新增一行 int32 rank 13，其余声明相同。新接口 5.394s，旧清单 check 0.229s 拒绝。两个反例均 stale-project-lock，前后锁与原件逐字节相同。Tag 与传递 Note 身份均改变。加入 Tag 的 Marker 发布角色，显式 update 0.460s，锁 e00a6178f19dfe780a58706cfaa634cb6e7ab38a446b3ab2fffc7f4a56ff5e6c。同一公开入口重建 28.266s，搬迁，provider 64d6514b59fb1c03794376717a627f4f60eb20de2a77f930b91113c88552a2e6。新探针独立 env -i 双端 verified 1.340s。混装为复制 old/deploy 到 mixed 仅换新 so，另在 shadow 前置同名无效 Fast DDS C 支持库。两端各拒 missing-or-stale-artifact 与 shadowed-type-support，无业务输出。
+
+V-04 1/1，发现 1.637231s，含清理 1.532828s，墙钟 3.371s。旧项目搬迁后双端独立可用，旧 auto_lab runtime 1/1 十二项准入拒绝。新项目重验上表 12/12，新增 rank 默认 13，双端接收 37、交互后发布 38，服务两向均 37。仅声明的 Marker 无业务证明。native.py 同份 SHA256 32f557e7150fe933fa445518a9b33710415e9ff2634e767335e223b32e6c14c8。各版本目录 find idl app -type f | sort | xargs sha256sum | sha256sum 得 old 7d69e490c435ad927c5f9fce31fce4a1d14bcbaea1f1d3b4f3b28f39899fd6c7、new d87ed02d44ce8a6a30da210cbc586deb00c7fc2c0d03d46cd82189cef81caf5d。两版 expected.json 摘要 196d0afbda697344a424af31280575e139e29624e8229d2b1a9a585fe4c4e425 / baed3836258c6e1e1382095c1aa76c191689359adaed529ce86a4e5034ba4008。
+
+干净 Humble Shell、ROS_LOCALHOST_ONLY=1、域 85 起、LEGACY_ROOT=$A、EXTERNAL_ROOT=$A/exam、SDK_COMMIT 与 ACE_TREE 按 T-01，python3 tools/check-external-bindings 无筛选 4/4，发现 0.236209s，四例执行含清理 0.010962/1.195603/1.454385/1.586491s，脚本 1.824607s，墙钟 1.899s。两个版本各 12 项，v1 runtime 发现 0.011578s、执行 0.8936s、入口 0.905222s。冻结重复 3 轮均 4/4，发现 0.445070/0.242443/0.272858s，墙钟 2.041/1.746/1.749s。以上成功项均退出 0、排除 0。SDK 无新增告警，ACE 依赖原有告警，双仓 diff --check 通过。Windows 固定组排除 Linux/WSL，无语言实现改动。里程碑全量按 1336 T-04 另记。
+
+2026-12-13 · T-03 / AC-03 pass。原生 rclpy 非 SDK 对端在域 87 建 /av、/a2r，READY 后由独立 runner 拉起两个 ros2 run field_15547bbe exchange_{av,a2r} --ros-args -r __ns:=/{av,a2r}。V-03 1/1，发现 0.492562s，含清理 1.424926s，墙钟 1.982s，原生与两后端各 exit 0、排除 0。两端均核关闭前 live 与 bytes 为 0，输出 verified 后退出。各列为独立读回，共 12/12。
+
+| Auto 角色 | AV | A2R |
+|---|---|---|
+| 发布 | code 41，mnopqrstuvwx，8/-4/23 | code 41，mnopqrstuvwx，8/-4/23 |
+| 订阅 | code 31，abcdefghijkl，7/-4/23 | code 31，abcdefghijkl，7/-4/23 |
+| 服务客户 | 请求 7、8，按 8、7 回应，107/108 | 请求 7、8，按 8、7 回应，107/108 |
+| 服务提供 | reply-ten 110 先于 reply-nine 109 | reply-ten 110 先于 reply-nine 109 |
+| 动作客户 | -1 拒，5 成功 5.25，6 取消 6.25 | -1 拒，5 成功 5.25，6 取消 6.25 |
+| 动作提供 | -2 拒，反馈 11/-4/23，4→11.5，5→12.5 | -2 拒，反馈 11/-4/23，4→11.5，5→12.5 |
+
+13 字节越界 -34 后只收合法 12 字节帧各一条。请求头逐一关联，重复等待与重复应答 -12。两端校验反馈全部三项和终态，取消回执核 UUID，重复终结及二次取值 -12。业务域外未运行图形、硬件或官方节点。
+
+2026-12-13 · T-02 / AC-02 pass。冻结后首次定义 atlas_15547bbe、field_15547bbe 0.1.0，种子首字节 0x15 决定 21。两个 ament_cmake 包，无 lab、无手写 Rust 或 ABI。原始声明如下，UTF-8 LF 含尾换行。
+
+`msg/Tag.msg`
+
+```text
+int32 code 21
+```
+
+`msg/Note.msg`
+
+```text
+int32 LIMIT=23
+atlas_15547bbe/Tag tag
+int32[3] lanes
+string<=12 caption
+```
+
+`srv/Lookup.srv`
+
+```text
+int32 seq
+---
+string<=12 text
+atlas_15547bbe/Tag hit
+```
+
+`action/Sweep.action`
+
+```text
+int32 lane
+---
+float64 ratio
+---
+int32[<=4] trace
+```
+
+以上 Note/Tag/Lookup/Sweep 的 SHA256 依次为 631f17bbab3aaccbff77fd42c8f5d8fd6dfd7a12e93fe09767946dc475476d6b、0987ac975192e47cb8894d6f53c53b88a43e803cf1e6e9e0b398e14cbe7bb7e1、cc4aed8256e2d60b8301d33ded16b3dafd481165c5c47e59f1907775f068b697、eec15d772500fc6f0242e7711aea75da6bba40e8e864407d14dca9cc25101a87。
+
+$W=$EXTERNAL_ROOT/old，colcon build --paths "$W/idl" --build-base "$W/idl-build" --install-base "$W/ros" 5.433s。source "$W/ros/setup.bash"，version 1 清单，Note 为 Memo、Lookup 为 Query、Sweep 为 Scan，各选双向。python3 -m auto_ros2.endpoints init "$W/app" 生成锁 c997b66620d8b481db0b71ba7cd8ec1e1ab47602a029323670144c65a86689b4。CARGO_TARGET_DIR=$A/cold 首次创建前确认为空缺，复用离线依赖源。cargo build --offline --locked --manifest-path tools/host/Cargo.toml 66.073s。按 §6 在 $W 独立 build/install，colcon app 22.960s，全部 Debug，无额外编译选项。生成 provider 7339422a0946744ec6effd71bc6ce65cdb1471d1c9c9ac31381f60843bf14e2d。install 搬至 deploy、build 改名 retired，原路径不可用。干净环境 V-02 核源文件、锁及摘要，独立 ros2 run 两后端 probe，检查默认记录、常量、定长零值、打开与关闭，均输出 verified 并返回 0。发现 0.292908s，含清理 1.033375s，墙钟 1.408s，1/1 排除 0。
+
+2026-12-13 · T-01 / AC-01。1344 final pass，SDK e9c8294，语言 c0eaac5806，归档 a730de57b8，清理 246ebe9980。Ubuntu 22.04 Humble Fast DDS 独立回环预制 host 74.452s，payload 接口/安装/端口 6.385/30.351/3.942s，check-payload-ownership 4/4，发现 0.157945s，含清理 2.771725/2.918958/0.290686/2.829748s，墙钟 6.607s。v1 接口、provider、应用 5.579/17.906/4.683s，check-installed --case runtime 1/1，发现 0.008487s，执行 0.7560s，墙钟 0.809s。均 exit 0、排除 0。
+
+09:14:45 +08:00 以前空 EXTERNAL_ROOT=$A/exam，$A=/home/visus/.cache/auto-ros2-1345，cold 不存在。SDK a3931e306bc1faff8ef5e402820588cd702cb8b0 仅加通用 runner、README。ACE 92dc77595f06091c070fae1999c29e18c5ba657d，crates tree a59beeb99ab131b72681e8eb325bc88955eca1a6。SDK 与 ACE 干净。python3 tools/check-external-bindings --freeze，先拒空选择、无对端、子项 19，再记录 SHA256 c4165bbc8a098ff7aba23059cac14d2b4781a73fb814dbaaf5a29b6c3e309e42，随机 token_hex(4) 15547bbe 作两包后缀。git grep 零匹配。runner / endpoints.py SHA256 4ebc699734b25c2d85548fb64b54faaaa37a52d42fb7a6742898222d57c9c838 / e57c32dad6ccae32645c041e1307c24cae5ed81b253c535afb241db5fbf05e44，根/provider/host Cargo.lock SHA256 abe2179c7cec2dea1390b6c0c4925c3b1341b96bdc9a0685ef1135e8a4f6f1b0 / 158a67686c8e14d9aeb91422c488d473a7395411c88b4961e614d6eb41c30ffe / 2c1db7b76f980025ea3dc78062ef1d2c1d2d8e1679b33d44ba933599fd8faa9d。空 --case 退出 2，冻结 0.588s，V-01 1/1，发现 0.305328s、含清理 0.009572s、墙钟 0.382s，exit 0。域 85–92，单例与全入口各限 10s，实际安装双端 ros2 run 和独立 python3 -B native.py。仓外材料、冷目标及搬迁前后缀归同一登记缓存，D 盘仅作日志与离线依赖暂存。
 
 2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1344 已审合入，SDK 基线 e9c8294058b5a47ae15d4ed931acff47e293050e。开始 T-01。
 
