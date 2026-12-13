@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1344
-status: reviewed
+status: archived
 feature_name: ROS2 生成端点的大载荷与所有权
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md, 
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1343]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1343]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已归档，6/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
 
 ## 1. 目标
 
@@ -37,7 +37,7 @@ Ubuntu 22.04 x86_64 glibc、Humble、rmw_fastrtps_cpp、ros-env 0.3.0、rclrs 0.
 
 ## 4. 需求分析与背景调查
 
-依据[总览](../specs/overview.md)、[已交 SDK](../specs/ros2-sdk/project.md)、[Design 57](../design/57-auto-ros2-sdk.md)及[端点设计](../design/ros2/typed-endpoint-bindings.md) §4.2、§5、§7，对应[专项路线 §2](../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B6。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
+依据[总览](../../specs/overview.md)、[已交 SDK](../../specs/ros2-sdk/project.md)、[Design 57](../../design/57-auto-ros2-sdk.md)及[端点设计](../../design/ros2/typed-endpoint-bindings.md) §4.2、§5、§7，对应[专项路线 §2](../../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B6。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
 
 核查 `auto-ros2@742ac11`。`src/frame.rs` 的 Payload 当前适配 Image 和 PointCloud2，`src/native.rs` 校验布局。`provider/runtime.rs` 的 `ros_receive` 传四字节描述符，`tests/installed.py` 与 `tools/measure-installed` 有旧工程的复制对照。嵌套请求和反馈的外层 owner 尚无实证。
 
@@ -65,7 +65,7 @@ PLAN-1343 已审交付归档。执行前核其独立复审、落主提交、SDK 
 
 ## 6. 测试设计
 
-以下均未执行。T-01 在 SDK 新增 `tools/check-payload-ownership`，提供 `python3 tools/check-payload-ownership --case V-01` 至 `V-04` 与无筛选全组。T-02 至 T-04 各补对应案例。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
+以下为原定检查，实跑见 §9。T-01 在 SDK 新增 `tools/check-payload-ownership`，提供 `python3 tools/check-payload-ownership --case V-01` 至 `V-04` 与无筛选全组。T-02 至 T-04 各补对应案例。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
 
 | 用例 | 输入和对照 | 必须观察到的结果 |
 |---|---|---|
@@ -96,9 +96,11 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-03（work，依赖 T-02）接通最终缓冲写入、转移与共享预算，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）在 `tests/installed.py` 和拟新增 `tests/typed_payload.py` 对照生成工程与旧 `auto_lab`，复用 `tools/measure-installed` 的计量口径，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
-- [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
+- [x] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: merge · r1 · AC-06 pass。SDK e9c8294058b5a47ae15d4ed931acff47e293050e，语言 c0eaac5806976ef203a8e18b4f3fc4041eb3d0b2，主线仅文档，变基两项 range-diff 全等，patch-id 一致，双仓快进。SD-01/02 落运行语义及工程规范。终审后复用冻结主组、Action 和旧入口。相邻四组全部在修订冻结源重建，Service 预制 0.635/21.790/3.202/0.151/0.530s，Topic 与工程 21.744/20.267/3.523/0.289/2.993s，普通记录 25.928/0.579/3.291s，四组各 4/4，发现 0.065811/0.040304/0.000791/0.098313s，总 2.105/2.489/6.657/5.261s，含清理，排除 0，exit 0。见[报告](../../reports/plan-1344.md)。定长内联视图及重复记录视图按能力拒绝，无未处置债务。Windows 全量归 1336 T-04 NOT_RUN，不推进覆盖点。交 1345 复验大载荷。
 
 2026-12-13 09:09:15–09:09:35 +08:00 · stage: review · r1 · review1344 独立终审 pass。SDK e9c8294，语言 69f4515317，双树干净。首轮四项均已修复，AC-01..05、SD-01/02 通过。Ubuntu 22.04 Humble、Fast DDS 回环域 97–100，复用 dev，check-payload-ownership 4/4，排除 0，exit 0。发现 0.129459s，含清理 2.886209/2.983704/0.295394/2.885132s，端口 1/1 0.12s，脚本 6.572233s，墙钟 6.615s。进程 CPU 2785.67ms、RSS 94848 KiB。rustfmt 0.096s，双仓 diff --check 通过。
 
@@ -135,5 +137,7 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 2026-12-13 · stage: new · PLAN-1344 · revision: 1 · outcome: pass（建档）· next: work（待 PLAN-1343 正式交付及实施指令）。尚无实现、运行或独立复审结果。
 
 ## 10. 待澄清事项
+
+已按 §9 实证关闭。建档时约定如下。
 
 SDK owner 在 T-01 为各角色标明原生持有或转换成本，若不能满足读写与释放合同，生成时按字段拒绝并保留必需验收缺口。未观测的 DDS 成本不能归零。
