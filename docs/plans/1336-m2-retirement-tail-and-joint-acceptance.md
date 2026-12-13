@@ -5,7 +5,7 @@ feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
 updated_at: 2026-12-13
-plan_revision: 4
+plan_revision: 5
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -25,6 +25,8 @@ total_steps: 6
 2026-12-12 r3。补充 [1337 r2](archive/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) 的交接条件。T-01/02 和平台验收照常推进，T-03 可先执行定位与基线检查。主要功能改动落主后开展 1337，接收结论后完成 T-03 最终签收和 T-04 批量回归。保留原 1068 范围、已完成的 T-02 与全部既有收据。
 
 2026-12-13 r4。用户收窄本轮签收平台为 Windows。Linux 桌面、发行与安装态归 M3 新计划，现有计划不再要求这些验证。保留三后端、四仓、Windows 产品、旧选项退役和主线回归要求。
+
+2026-12-13 r5。用户批准 24 项 pilot 验收迁移。旧引擎和旧 Rust 格式重新生成退役，原输入、金样与负控保留，显式运行 13 AV、9 A2R 和 2 份 C ABI 快照。主线全量与显式验收共同签收。
 
 ## 1. 目标
 
@@ -575,6 +577,15 @@ T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D
 AutoShell main 361eaca 已包含 cd0d3a27c43c3cd207f1bc7d5cff531f07e938b3，源树无差异。查无活动消费者，实施树无未提交文件，忽略项仅 .am/state.at（23 字节）。wt-guard clean 后通过 Git 移除 lang-1336/auto-shell 与已合分支 codex/plan-1336-dev，回读两者均不存在，未触及 AutoShell 主检出的 7 项原有改动。
 
 保留 lang-1336 下 auto-lang、auto-man、auto-web、auto-ui、auto-down。同组清单仍直接引用相邻仓。逐一核实 c678bf5c13、aaf6db13cd、cbef76435f、b911179bf8、6cdc26304a 均已落主、工作树未提交项为零。待确认 24 项旧判据处置并完成正式回归、复审后一起收尾。原 1197 个链接清单与测试副本保持不动，待单独授权。
+
+### 2026-12-13 · T-04 r5 业务迁移与独立分段复审
+
+用户批准以现役能力承接 24 项，保留原始 ID、输入、金样、退役负控和首败，单列旧格式重新生成已退役。批准按 m2-link-audit-1.json 清理。原 1197 个联接逐个检查路径、类型、目标和卷上目录身份，仅非递归摘除联接，513 个不同目标前后身份一致。复查 wt-guard clean。m2-unlink-verified.json 96824e5fc9840a3fb3f2f2219d0c09abab4089e61c953fb75ded963d63e11662。自动审批仍拒绝一次批量递归清理六个依赖缓存目录（blocked by policy），该命令未执行。
+
+- 审查 c678bf5c13..91dd49c85db458c1811f8d0a3271f77c200b5ac4 的 7 个文件。case-pilot 改用 auto-test-cases 内真实运行原 suite 的退役负控。原 runner 和判定器、6 份历史文档、legacy-map 和 24 项原身份未改。负控要求恰好 24 个原 ERROR、退出 2、逐项匹配诊断，无载入错误和覆盖缺失，原执行键、文件、源、预期及合同散列合并锁定。第二个测试检查每个旧 ID 的目标、recipe 与启用状态。合并调度与整包共用参数，保留不同组名。普通 all 不触发 ACE 构建。
+- checked.suite.ad 使用两个显式目标。AV/Rust 对照 13/9 互补，另一目标的 NOT_RUN 不计通过。多文件例收紧到校验实传 localhost。cargo t case-pilot infra-fixed case-pilot-av case-pilot-a2r 先准备 96.414 秒，后执行 32.444 秒，四组通过，调度 115 项。pivot1-run/results.json 75d78d702c9c14581dd78085568dbbf4ce7a0150e167712221cf7a1cd5267646。
+- 91dd49c85d 加漏项控制后 cargo t case-pilot auto-test-cases case-pilot-av case-pilot-a2r 准备 11.110 秒，执行 13.913 秒。新负控 2/2（0.484、0.584 秒），AV 13/13，A2R 9/9，两个独立目标均退出 0。扩大到整包后旧实施树 29/40，进程退出 1。pivot2-run/results.json 2eada79ecd6e1dbd2be75ddb47c25b17e9f12cf0500d0d5c4b830dfc8cd6761c。失败 11 项为 6 个 AAC 和 5 个 985 台账测试。实施树早于 1337 的 bc5b9d67af，已核语法和两个表的实际差异，11 个同名项在 2e55a572ee9a 的主线实跑均通过。合入预演 7 份 Git blob 逐一与已验提交相同，实际合入须再验合并态。
+- scripts/verify-pilot-cabi.py 在 Windows MSVC 接 v12 原终端源码、libloading rlib、全新输出目录。18.070 秒退出 0，端到端单列。核原金样、清单、两种链接、非空句柄、释放事件，两个 Job 各 4 进程，存活 0。pilot-abi1/receipt.json 2749ddfdebc9ef46ab630af360486fe60b74896f94ee143eeb3c5005f5d70ffa。独立核对 13+9+2 与 win-all2-run/29 的旧键一一对应，保留旧 JSON 无法生成的记录。格式检查干净，无新增忽略或调试输出，只批准本阶段合入。
 
 ## 10. 待澄清事项
 
