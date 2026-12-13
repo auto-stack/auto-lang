@@ -25,6 +25,7 @@ v0.6 本专项完成谓词：§3 的 R06-01..12 全部通过，绑定同一 SDK/
 | 类型化 Topic | [1340](../plans/archive/1340-ros2-sdk-typed-topics.md) 在 SDK `84ca3fb` 增加生成的发布与异步接收，String 双端独立对端、标量与文本同记录、取消及持有关闭已验 | 复杂字段、服务、动作和大载荷仍按 B3–B6 分项验证 |
 | 普通记录与集合 | [1341](../plans/archive/1341-ros2-sdk-record-conversion.md) 在 SDK `d4f52a2` 加入递归默认值与分块读写。原生对照验证嵌套消息、UTF-8 列表、定长与有界序列、累计 65,536 项和会话共享 64 MiB | 声明为视图的字段仍拒绝普通读写。Service、Action、载荷和仓外新包按 B4–B7 分验 |
 | 类型化 Service | [1342](../plans/archive/1342-ros2-sdk-typed-services.md) 在 SDK `621be05` 接入普通 Request 和 Response。每服务 4 个准入任务，过载撤下服务，遗弃后清空应答权，独立对端复核同名重启 | 本地提交仅确认执行器领取。释放语义限定 rclrs 0.8.0 BasicExecutor。Action 和视图待 B5、B6 |
+| 类型化 Action | [1343](../plans/archive/1343-ros2-sdk-typed-actions.md) 在 SDK `f9a34b6` 交付两包 Fibonacci 双向角色，按 UUID 验证反馈、取消与终态。SDK 反馈队列每目标 4 条，终态独立 | 原生上游队列不计入 4 条。生成服务端单目标，忙拒新，执行时接受取消。取消拒绝由独立对端验证 |
 
 **调用边界。** Auto 的 `ros_integer` 声明整数参数，`ros_get` 取得值句柄，参数修改已通过原生服务验证。`use_sim_time` 仅在启动时配置。Auto 的 Topic 标志选择可靠性和持久性，深度为 3。Rust 端另有可配置深度。读取服务结果应先核事件返回的句柄，再读取 i64 值，避免把合法负值当作错误码。
 
@@ -171,7 +172,7 @@ SDK 仓的 `tools/check_interfaces.py` 核生成，`tests/interop.py` 核原生�
 | `R06-08..09` | 同源 AV/A2R、colcon、run/launch、参数、录放与 RViz2 订阅 | 新用户能否按 1018/1019 的教程从干净工程复现？RViz2 订阅证据只覆盖连接与消息，未检查显示像素 |
 | `R06-10..12` | 有通用载荷计量和 Aunix 无 ROS 依赖的加载试验 | 1011 验真实任务与 AutoUI。1012 验 Humble 本地装配、实板、长稳和恢复，再核全矩阵 |
 
-**类型化端点实施中。** 1339–1342 已交付工程锁、普通记录双向 Topic 和类型化 Service，下一项 1343 验证目标、反馈、取消与终态。 [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
+**类型化端点实施中。** 1339–1343 已交付工程锁、普通记录的 Topic、Service 与 Action。下一项 1344 验证载荷视图。 [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
 
 <a id="11-官方示例首组合同2026-11-12增补仅规划"></a>
 
