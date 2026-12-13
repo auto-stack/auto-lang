@@ -305,6 +305,7 @@ fn lower_coll_fn_with_cleanup(
         loop_stack: Vec::new(),
         clones: Vec::new(),
         borrow_list_locals: std::collections::HashSet::new(),
+        borrowed_place_temps: std::collections::HashSet::new(),
         moved_locals: std::collections::HashSet::new(),
         multi_read_locals: local_read_counts(f.body, 2),
         multi_project_roots: multi_project_roots(f.body),
@@ -718,6 +719,10 @@ struct CollLower<'a, 'v> {
     /// shares container handles; writes flow through). They never free
     /// (the owning record does) and list operands pass them bare.
     borrow_list_locals: std::collections::HashSet<u32>,
+    /// Expression IDs (`e<id>`) of module-global list accessors lowered
+    /// in place (`GlobalPlace` / `GlobalRead`) without binding an owned `e<id>`
+    /// temp; skip them when rendering `FreeRef::Temp` schedules.
+    borrowed_place_temps: std::collections::HashSet<u32>,
     /// PLAN-1115 (T-02): locals whose owned value already MOVED into a
     /// record construction (or another consumer) — later error-path and
     /// exit frees of these names are stale (the consumer owns them now).
@@ -1247,6 +1252,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
             hir::ExprKind::Call { callee, .. } => {
                 if let Some((sym, false)) = self.view.global_accessor(callee.0 as usize) {
+                    self.borrowed_place_temps.insert(e.0);
                     return Ok(RExpr::GlobalPlace {
                         name: crate::lower::global_static_name(&sym),
                     });
@@ -1363,10 +1369,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         call,
                     })
                 }
-                FreeRef::Temp(e, kind) => Some(RStmt::FreeSlot {
-                    name: format!("e{}", e),
-                    call: self.free_call(*kind),
-                }),
+                FreeRef::Temp(e, kind) => {
+                    if self.borrowed_place_temps.contains(e) {
+                        return None;
+                    }
+                    Some(RStmt::FreeSlot {
+                        name: format!("e{}", e),
+                        call: self.free_call(*kind),
+                    })
+                }
             })
             .collect()
     }
@@ -1428,7 +1439,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             let call = call?;
                             Some((self.local_name_of(hir::LocalId(*l)), call))
                         }
-                        FreeRef::Temp(e, kind) => Some((format!("e{}", e), self.free_call(*kind))),
+                        FreeRef::Temp(e, kind) => {
+                            if self.borrowed_place_temps.contains(e) {
+                                return None;
+                            }
+                            Some((format!("e{}", e), self.free_call(*kind)))
+                        }
                     })
                     .collect()
             })
@@ -2876,6 +2892,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                         })
                                     }
                                     FreeRef::Temp(e, kind) => {
+                                        if self.borrowed_place_temps.contains(e) {
+                                            return None;
+                                        }
                                         Some((format!("e{}", e), self.free_call(*kind)))
                                     }
                                 })
@@ -3044,6 +3063,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
         }
     }
 
+    /// True when `e` denotes a persistent list place (not a fresh value/temp)
+    /// that `place_ref` can borrow directly without materializing a clone.
+    fn is_shared_place(&self, e: hir::ExprId) -> bool {
+        match &self.f.body.exprs[e.0 as usize].kind {
+            hir::ExprKind::ReadLocal { .. }
+            | hir::ExprKind::FieldGet { .. }
+            | hir::ExprKind::ListGet { .. } => true,
+            hir::ExprKind::Call { callee, .. } => {
+                matches!(self.view.global_accessor(callee.0 as usize), Some((_, false)))
+            }
+            _ => false,
+        }
+    }
+
     /// A reference to a local's value place (for &list / &mut list args).
     fn place_ref(
         &mut self,
@@ -3052,6 +3085,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
         out: &mut Vec<RStmt>,
     ) -> Result<RExpr, A2xReject> {
         let inner = match &self.f.body.exprs[e.0 as usize].kind {
+            hir::ExprKind::Call { callee, .. }
+                if matches!(self.view.global_accessor(callee.0 as usize), Some((_, false))) =>
+            {
+                let (sym, _) = self
+                    .view
+                    .global_accessor(callee.0 as usize)
+                    .expect("checked global accessor");
+                self.borrowed_place_temps.insert(e.0);
+                let name = crate::lower::global_static_name(&sym);
+                return Ok(if mut_ {
+                    RExpr::GlobalPlace { name }
+                } else {
+                    RExpr::GlobalRead {
+                        name,
+                        owned_clone: false,
+                        list_clone: false,
+                        record_read: true,
+                    }
+                });
+            }
             hir::ExprKind::ReadLocal { local } => {
                 if self.moved_locals.contains(&local.0) {
                     return Err(A2xReject::unsupported_expr(format!(
@@ -3116,15 +3169,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // value — is indexed through an owned temp. Reading a temp
                 // is legal; write-through is impossible through a temporary
                 // (AV's value semantics are the same).
-                let l = match &self.f.body.exprs[list.0 as usize].kind {
-                    hir::ExprKind::ReadLocal { .. }
-                    | hir::ExprKind::FieldGet { .. }
-                    | hir::ExprKind::ListGet { .. } => self.place_ref(*list, false, out)?,
-                    _ => {
-                        let temp = self.expr(*list, out)?;
-                        RExpr::Ref {
-                            inner: Box::new(temp),
-                        }
+                let l = if self.is_shared_place(*list) {
+                    self.place_ref(*list, false, out)?
+                } else {
+                    let temp = self.expr(*list, out)?;
+                    RExpr::Ref {
+                        inner: Box::new(temp),
                     }
                 };
                 let i = self.expr(*index, out)?;
@@ -6369,23 +6419,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 Ok(RExpr::UnitExpr)
             }
             hir::ExprKind::ListSameRef { lhs, rhs } => {
-                let l = match &self.f.body.exprs[lhs.0 as usize].kind {
-                    hir::ExprKind::ReadLocal { .. }
-                    | hir::ExprKind::FieldGet { .. }
-                    | hir::ExprKind::ListGet { .. } => self.place_ref(lhs, false, out)?,
-                    _ => {
-                        let temp = self.expr(lhs, out)?;
-                        RExpr::Ref { inner: Box::new(temp) }
-                    }
+                let l = if self.is_shared_place(lhs) {
+                    self.place_ref(lhs, false, out)?
+                } else {
+                    let temp = self.expr(lhs, out)?;
+                    RExpr::Ref { inner: Box::new(temp) }
                 };
-                let r = match &self.f.body.exprs[rhs.0 as usize].kind {
-                    hir::ExprKind::ReadLocal { .. }
-                    | hir::ExprKind::FieldGet { .. }
-                    | hir::ExprKind::ListGet { .. } => self.place_ref(rhs, false, out)?,
-                    _ => {
-                        let temp = self.expr(rhs, out)?;
-                        RExpr::Ref { inner: Box::new(temp) }
-                    }
+                let r = if self.is_shared_place(rhs) {
+                    self.place_ref(rhs, false, out)?
+                } else {
+                    let temp = self.expr(rhs, out)?;
+                    RExpr::Ref { inner: Box::new(temp) }
                 };
                 let call = RExpr::CollCall {
                     func: "a2x_coll_list_same_ref".into(),
