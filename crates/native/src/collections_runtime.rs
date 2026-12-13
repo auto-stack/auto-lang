@@ -56,7 +56,12 @@ fn workspace() -> Result<PathBuf, MnError> {
     if let Some(root) = std::env::var_os("AUTO_LANG_ROOT") {
         roots.push(PathBuf::from(root));
     }
-    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    // Hash each ancestor Cargo config once. Walking a lexical
+    // crates/native/../.. would also visit the checkout a second time,
+    // invalidating the attestation when another worker uses AUTO_LANG_ROOT.
+    if let Some(root) = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2) {
+        roots.push(root.to_owned());
+    }
     roots.push(PathBuf::from("D:/autostack/auto-lang"));
     roots
         .into_iter()

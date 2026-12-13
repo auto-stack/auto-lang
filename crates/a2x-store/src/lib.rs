@@ -1777,7 +1777,7 @@ impl A2xSession {
         // Leave room for the journal and index pages. Tight quotas still
         // get a real per-artifact decision, never a speculative refusal.
         let reserve = framed + 48 * 1024 + requests.len() as u64 * 8192;
-        if framed > ManagedStore::STAGING_BUDGET / 2 || self.quota_guard(reserve).is_err() {
+        if framed > ManagedStore::STAGING_BUDGET / 2 || !self.batch_fits(reserve)? {
             let tail = requests.split_off(requests.len() / 2);
             let mut ids = self.publish_layer(requests)?;
             ids.extend(self.publish_layer(tail)?);
@@ -1791,6 +1791,30 @@ impl A2xSession {
                 detail: format!("store put rejected: {:?}", e),
             })
         })
+    }
+
+    // Large commits can leave an already-checkpointed SQLite WAL allocated
+    // at its high-water mark. Reclaim it before splitting a cold publication.
+    // Never discount the WAL: a busy reader can prevent truncation, so only
+    // the measured total *after* the attempt can admit the batch.
+    fn batch_fits(&self, reserve: u64) -> Result<bool, A2xRejectOrResource> {
+        let usage = self.space();
+        if usage.total.saturating_add(reserve) <= self.quota_bytes {
+            return Ok(true);
+        }
+        if usage.db == usage.db_main
+            || (usage.total - usage.db + usage.db_main).saturating_add(reserve) > self.quota_bytes
+        {
+            return Ok(false);
+        }
+        self.store
+            .db()
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|err| ResourceReject {
+                code: "a2x.resource",
+                detail: format!("store checkpoint rejected: {err}"),
+            })?;
+        Ok(self.quota_guard(reserve).is_ok())
     }
 
     fn quota_put(
