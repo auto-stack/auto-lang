@@ -417,6 +417,22 @@ pub struct UsePyItem {
     pub span: Span,
 }
 
+/// A `use.web <fn>[, <fn>] from "<path>"` module item (PLAN-1350). The
+/// import is an AGE package side fact (not an [`Item`]): it records the
+/// local names and the written source path only, and the host resolves each
+/// name to a local Auto module or a Web export through `AgeWebImports`.
+#[derive(Clone, Debug)]
+pub struct UseWebItem {
+    /// Imported local names in source order.
+    pub syms: Vec<Ident>,
+    /// The source path exactly as written (string literal contents).
+    pub path: String,
+    /// Source span of the path literal (quotes excluded).
+    pub path_span: Span,
+    /// `use` keyword through the path literal.
+    pub span: Span,
+}
+
 /// A `const NAME: T = expr` module item (PLAN-960).
 #[derive(Clone, Debug)]
 pub struct ConstItem {

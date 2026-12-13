@@ -457,7 +457,10 @@ fn p981_age_package_grammar_id_is_frozen() {
         // package profile. The previous identity began with 63a09123.
         // PLAN-1324: sharing the two keyword field rules with Auto changed
         // their names. Keep the prior package identity as a second check.
-        "572ce679b22510f748421df1e22b82e663dc46c281c5a3e22959b6aeafd417cc"
+        // PLAN-1350: the `use.web <fn>[, <fn>] from "<path>"` import arm
+        // (`age-use-web-fn-item` / `age-use-web-fn-tail`) is age-package only;
+        // every other frozen profile keeps its ID. 572ce679… → this value.
+        "93ad28e8d7cf71c280eef4edc45d67c9f5d9abc2399d4e6d151c0781cdecbe48"
     );
 
     let prior_names = include_str!("../../../../grammars/auto-source.at")
@@ -467,7 +470,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         .expect("AGE package with the original field rule names");
     assert_eq!(
         prior.identity.grammar_id.0.to_string(),
-        "07ee56a64c188302f3e62cc074143f187d62c68fbbf6af8c1b8cd270290229bf"
+        // PLAN-1350: same renamed-field replay now carries the Web function
+        // import arm as well. 07ee56a6… → this value.
+        "812afaa3c77167705f35c0dfa44008eb4cc9fc50cacb26a0f433a79964a2a058"
     );
 
     use ace_core::source::cst::FrontBudget;

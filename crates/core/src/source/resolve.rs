@@ -3394,6 +3394,47 @@ pub(crate) fn resolve_detailed_in_mode(
             });
         }
     }
+    // PLAN-1350: host-resolved Web functions (`use.web <fn> from "<path>"`).
+    // The binder renamed each call to its owner symbol and handed the
+    // host-declared signature over; the declaration has no source body, so
+    // `try_resolve_web_call` types every call site against this signature.
+    // An asynchronous export results in `~T`: `.wait` at the call site
+    // yields the payload, a bare discard is the existing named rejection.
+    for host in super::web_imports::scope_host_facts() {
+        if sigs.contains_key(&host.owner) {
+            diags.push(Diagnostic::new(
+                Stage::Bind,
+                "source.use-web.conflict",
+                format!(
+                    "Web function `{}` collides with the function symbol `{}`",
+                    host.local, host.owner
+                ),
+                host.span,
+            ));
+            continue;
+        }
+        let params: Vec<VT> = host.host.params.iter().map(|(_, ty)| ty.param_vt()).collect();
+        let payload = host.host.result.result_vt();
+        let result = if host.host.asynchronous {
+            VT::Deferred(coll.intern_function(ClosureFnType {
+                params: Vec::new(),
+                result: payload,
+            }))
+        } else {
+            payload
+        };
+        let slots = params.len();
+        sigs.insert(
+            host.owner.clone(),
+            FnSig {
+                param_names: host.host.params.iter().map(|(name, _)| name.clone()).collect(),
+                params,
+                defaults: vec![None; slots],
+                result,
+                index: usize::MAX,
+            },
+        );
+    }
 
     // Pass 2: per-function body resolution. PLAN-909 §5.5: with a warm
     // cache present, an owner whose ITEM TEXT and the module's DECLARATION
@@ -10986,6 +11027,99 @@ impl<'a, 's> FnResolver<'a, 's> {
                 | SourceProfile::AgeH0
         ) || ((self.coll.age_package || self.coll.elem_view_admission)
             && self.profile.is_auto_language())
+    }
+
+    /// PLAN-1350: a call of a host-resolved Web function (`use.web <fn> from
+    /// "<path>"`). The binder renamed the callee to its owner symbol; the
+    /// host-declared signature types the call here — arity, argument types,
+    /// the result, and `~T` for an asynchronous export (`.wait` at the call
+    /// site yields the payload). Anything else is a named rejection.
+    fn try_resolve_web_call(
+        &mut self,
+        id: &ast::Ident,
+        rargs: Vec<ResolvedArg>,
+        span: Span,
+    ) -> Result<ResolvedExpr, Vec<ResolvedArg>> {
+        let Some(host) = super::web_imports::scope_host_by_owner(&id.name) else {
+            return Err(rargs);
+        };
+        let payload = host.host.result.result_vt();
+        let declared = if host.host.asynchronous {
+            VT::Deferred(self.coll.intern_function(ClosureFnType {
+                params: Vec::new(),
+                result: payload,
+            }))
+        } else {
+            payload
+        };
+        // A rejected call still carries its declared result, so the
+        // surrounding `.wait` and bindings type as written and the caller
+        // sees exactly one diagnostic for the call.
+        let rejected = |this: &mut Self, message: String| {
+            this.bind_err("source.use-web.argument", message, span);
+            let vt = this.node_ty(span, declared);
+            Ok(ResolvedExpr {
+                span,
+                vt,
+                kind: RExprKind::Unit,
+            })
+        };
+        if rargs.iter().any(|arg| arg.name.is_some()) {
+            return rejected(
+                self,
+                format!(
+                    "Web function `{}` takes positional arguments only",
+                    host.local
+                ),
+            );
+        }
+        if rargs.len() != host.host.params.len() {
+            return rejected(
+                self,
+                format!(
+                    "Web function `{}` expects {} argument(s), got {}",
+                    host.local,
+                    host.host.params.len(),
+                    rargs.len()
+                ),
+            );
+        }
+        let mut values = Vec::with_capacity(rargs.len());
+        for (position, (arg, (param_name, param_ty))) in rargs
+            .into_iter()
+            .zip(host.host.params.iter())
+            .enumerate()
+        {
+            let value = arg.value;
+            let fits = match param_ty {
+                super::web_imports::AgeWebType::Str => value.vt.is_text(),
+                super::web_imports::AgeWebType::Bool => value.vt == VT::Bool,
+                super::web_imports::AgeWebType::Int => value.vt == VT::I32,
+            };
+            if !fits {
+                return rejected(
+                    self,
+                    format!(
+                        "argument {} (`{param_name}`) of Web function `{}` expects `{}`, found `{}`",
+                        position + 1,
+                        host.local,
+                        param_ty.name(),
+                        value.vt.as_str()
+                    ),
+                );
+            }
+            values.push(value);
+        }
+        self.used_intrinsics.insert(host.symbol);
+        let vt = self.node_ty(span, declared);
+        Ok(ResolvedExpr {
+            span,
+            vt,
+            kind: RExprKind::CallIntrinsic {
+                symbol: host.symbol,
+                args: values,
+            },
+        })
     }
 
     fn is_checked_age_execution(&self) -> bool {
@@ -27435,6 +27569,8 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     fn call(&mut self, callee: &ast::Ident, args: &[Arg], call_span: Span) -> ResolvedExpr {
+        // PLAN-1350: a host-resolved Web function (`use.web <fn> from
+        // "<path>"`); every other callee continues below.
         // PLAN-936（T-04）：meta 查询内在在此拦截——selector 实参绝不进入
         // 值解析（裸 record 名/字符串字面量不是值位置合法形状）。
         // A grant protects the names. Without it, declared user functions
@@ -27495,6 +27631,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         mut rargs: Vec<ResolvedArg>,
         call_span: Span,
     ) -> ResolvedExpr {
+        // PLAN-1350: a host-resolved Web function (`use.web <fn> from
+        // "<path>"`); every other callee continues below. A non-Web callee
+        // gets its arguments straight back.
+        rargs = match self.try_resolve_web_call(callee, rargs, call_span) {
+            Ok(web) => return web,
+            Err(rargs) => rargs,
+        };
         if self.is_template_call(callee) {
             return self
                 .probe_template_call(callee, rargs, None, call_span, None)
