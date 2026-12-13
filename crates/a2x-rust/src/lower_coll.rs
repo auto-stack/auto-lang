@@ -819,6 +819,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
             && matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::Record(_)))
     }
 
+    fn is_borrowed_str_param(&self, local: u32) -> bool {
+        let Some(d) = self.f.body.locals.get(local as usize) else {
+            return false;
+        };
+        matches!(d.role, hir::LocalRole::Param | hir::LocalRole::Capture)
+            && !matches!(d.param_mode, hir::ParamMode::MoveOwn)
+            && matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::StrOwned | Ty::Str))
+    }
+
     fn is_borrowed_record_expr(&self, e: hir::ExprId) -> bool {
         match &self.f.body.exprs[e.0 as usize].kind {
             hir::ExprKind::BorrowView { .. } | hir::ExprKind::ListGet { .. } => true,
@@ -2164,29 +2173,27 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // import seam types spawn initializers as the str
                     // view). The let TARGET is owned — promote the source
                     // local read through the runtime's owned conversion.
+                    let mut promoted_str_param = false;
                     if owned_target(self, local.0) && !is_lit(self.f.body, *value) {
-                        // A PARAM read renders as a borrowed view (view
-                        // mode) even when its declared type is owned —
-                        // promote the param-read initializer.
+                        // A PARAM/CAPTURE read renders as a borrowed view
+                        // (`&'a str`) even when its declared type is `Str`
+                        // (`Ty::StrOwned`) — promote once via `a2x_str_to_owned`
+                        // and wrap errors without moving or double-cloning.
                         let src_param = match &self.f.body.exprs[value.0 as usize].kind {
-                            hir::ExprKind::ReadLocal { local: src } => self
-                                .locals
-                                .get(src.0 as usize)
-                                .map(|l| {
-                                    matches!(l.role, hir::LocalRole::Param)
-                                        && matches!(
-                                            self.view.resolve_use_ty(l.ty),
-                                            Ok(Ty::StrOwned | Ty::Str)
-                                        )
-                                })
-                                .unwrap_or(false),
+                            hir::ExprKind::ReadLocal { local: src } => {
+                                self.is_borrowed_str_param(src.0)
+                            }
                             _ => false,
                         };
                         if src_param {
-                            v = RExpr::StrFn {
-                                func: "a2x_str_to_owned".into(),
-                                args: vec![v],
-                            };
+                            v = self.wrap(
+                                *value,
+                                RExpr::StrFn {
+                                    func: "a2x_str_to_owned".into(),
+                                    args: vec![v],
+                                },
+                            );
+                            promoted_str_param = true;
                         }
                     }
                     let l = self.locals.get(local.0 as usize).ok_or_else(|| {
@@ -2199,10 +2206,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // verifier still schedules the source's own free. Deep
                     // copy the scrutinee instead.
                     let mut scrutinee_cloned = false;
-                    if self
-                        .locals
-                        .get(local.0 as usize)
-                        .is_some_and(|d| d.name.starts_with("__agg_is_scr_"))
+                    if !promoted_str_param
+                        && self
+                            .locals
+                            .get(local.0 as usize)
+                            .is_some_and(|d| d.name.starts_with("__agg_is_scr_"))
                     {
                         if let hir::ExprKind::ReadLocal { local: src } =
                             &self.f.body.exprs[value.0 as usize].kind
@@ -2265,7 +2273,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                     if matches!(ty, Ty::List(_)) && self.alias_list_local(*value).is_some() {
                         v = self.ensure_owned_list(*value, ty, v, &mut out)?;
-                    } else if !dyn_shared {
+                    } else if !dyn_shared && !promoted_str_param {
                         if let hir::ExprKind::ReadLocal { local: src } =
                             &self.f.body.exprs[value.0 as usize].kind
                         {
@@ -2423,6 +2431,25 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             {
                                 v = cloned;
                             }
+                        } else if matches!(self.f.result, Ty::StrOwned)
+                            && self.is_borrowed_str_param(src.0)
+                        {
+                            let seq = self.copy_seq;
+                            self.copy_seq += 1;
+                            let name = format!("e{}_own_{}", value.0, seq);
+                            out.push(RStmt::CollLet {
+                                name: name.clone(),
+                                ty_str: "A2xStr".into(),
+                                mutable: false,
+                                init: self.wrap(
+                                    *value,
+                                    RExpr::StrFn {
+                                        func: "a2x_str_to_owned".into(),
+                                        args: vec![v],
+                                    },
+                                ),
+                            });
+                            v = RExpr::Local(name);
                         }
                     }
                     v = self.ensure_owned_list(*value, self.f.result, v, &mut out)?;
@@ -2508,11 +2535,25 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     let value_ty = self
                         .view
                         .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
-                    let mut v = if owned_place && matches!(value_ty, Ty::Str) {
-                        RExpr::StrFn {
-                            func: "a2x_str_to_owned".into(),
-                            args: vec![v],
+                    let assign_str_param =
+                        match &self.f.body.exprs[value.0 as usize].kind {
+                            hir::ExprKind::ReadLocal { local: src } => {
+                                self.is_borrowed_str_param(src.0)
+                            }
+                            _ => false,
+                        };
+                    let mut v = if owned_place && (matches!(value_ty, Ty::Str) || assign_str_param)
+                    {
+                        if assign_str_param {
+                            src_read = None;
                         }
+                        self.wrap(
+                            *value,
+                            RExpr::StrFn {
+                                func: "a2x_str_to_owned".into(),
+                                args: vec![v],
+                            },
+                        )
                     } else if let (Some(Ty::List(dst_i)), Ty::List(src_i)) = (target_ty, value_ty) {
                         let dst_elem = self.view.list_elem(dst_i);
                         let src_elem = self.view.list_elem(src_i);
