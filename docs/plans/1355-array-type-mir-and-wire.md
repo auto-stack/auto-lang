@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1355
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-mir-and-wire
 author: [Codex]
 created_at: 2026-12-14
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-mir/collection-place-profile.md]
 new_spec_components: [docs/specs/auto-mir/array-type-and-array-new.md]
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-mir, auto-av, auto-ac]
-current_step: 0
+current_step: 1
 total_steps: 5
 ---
 
