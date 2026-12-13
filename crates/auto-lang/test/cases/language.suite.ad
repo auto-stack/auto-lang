@@ -16,6 +16,8 @@ suite { schema: "autolang.suite/2", id: "language", include: [
   "language/05_calls/named-arguments.case.ad",
   "language/06_functions/references-closures.case.ad",
   "language/07_collections/list-places.case.ad",
+  // PLAN-1346: the dynamic-array type spelling `[]T` is `List<T>`.
+  "language/07_collections/array-type-syntax.case.ad",
   "language/08_types/variants.case.ad",
   "language/08_types/operator-methods.case.ad",
   "language/09_patterns/nested-match.case.ad",

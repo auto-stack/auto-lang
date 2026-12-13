@@ -1,7 +1,7 @@
 # Chapter 7: Collections
 
 
-<Listing file="ch07-collections/01_arrays.at" caption="Arrays — Static arrays and slices" />
+<Listing file="ch07-collections/01_arrays.at" caption="Arrays — Dynamic arrays `[]T` and `List<T>`" />
 
 
 <Listing file="ch07-collections/02_lists.at" caption="Lists — Dynamic List<T> type" />

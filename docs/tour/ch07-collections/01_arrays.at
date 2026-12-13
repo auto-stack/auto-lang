@@ -1,7 +1,10 @@
-// Arrays — Static arrays and slices
+// Arrays — Dynamic arrays `[]T` and the builtin `List<T>`
 //
-// Auto has static arrays `[N]T` and dynamic slices `[]T`.
-// Arrays have fixed size; slices are views into arrays.
+// `[]T` is a dynamic array: the same type as the builtin `List<T>`, written
+// shorter. `[][]int` is a list of int lists, and its rows may have different
+// lengths.
+// A fixed-length array (`[3]int`) and a borrowed slice are not part of the
+// language yet — `xs[1:3]` is not an array slice.
 
 fn main() {
     // Array literal (dynamic)
@@ -9,14 +12,23 @@ fn main() {
     print(nums[0])
     print(nums[4])
 
-    // Static array type
-    let buffer = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    print(buffer.len)
+    // Dynamic array type — the same type as List<int>
+    var scores []int = []
+    scores.push(90)
+    scores.push(75)
+    print(scores.len)
 
     // Modify array elements
     var arr = [10, 20, 30]
     arr[1] = 25
     print(arr[1])
+
+    // Rows of different lengths: `rows.push(row.move)` or a literal `.move`
+    var rows [][]int = []
+    rows.push([1, 2].move)
+    rows.push([7].move)
+    print(rows[0][1])
+    print(rows[1][0])
 
     // Array length
     print(nums.len)

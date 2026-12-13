@@ -35,6 +35,8 @@ mod plan1139_script_dyn_type_error;
 mod plan1131_public_types;
 #[path = "cases/plan1131_multi_module.rs"]
 mod plan1131_multi_module;
+#[path = "cases/plan1346_dynamic_array_runtime.rs"]
+mod plan1346_dynamic_array_runtime;
 #[path = "cases/plan980_lambda_if.rs"]
 mod plan980_lambda_if;
 #[path = "cases/plan980_web_6o_face.rs"]

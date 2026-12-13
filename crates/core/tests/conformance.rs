@@ -310,6 +310,8 @@ mod plan1206_os064_frontdoor_and_binding;
 mod plan1215_age_syntax_and_backticks;
 #[path = "cases/plan1221_os064_frontdoor_and_profile.rs"]
 mod plan1221_os064_frontdoor_and_profile;
+#[path = "cases/plan1346_dynamic_array_type.rs"]
+mod plan1346_dynamic_array_type;
 #[path = "cases/plan1216_wave1.rs"]
 mod plan1216_wave1;
 #[path = "cases/plan1216_wave2.rs"]

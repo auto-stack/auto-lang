@@ -2855,6 +2855,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { optional-ty(field: "optional") }
             // PLAN-105 T-02（U03 真语料 012）：三层面的注解类型也收列表形
             //（`var rows []str = []` 在 handler 体里）与泛型形（`List<str>`）。
+            // PLAN-1346：普通 Auto 两面收递归动态数组 `[]T`（先行臂；`[N]T` 首步非空，
+            // 在 auto-packages 面仍落下方 age-list-ty 旧臂，定长校验归 PLAN-1348）。
+            alt(profiles: [auto, auto-packages]) { dyn-arr-ty(field: "list") }
             alt(profiles: [age-component, age-package, auto-packages]) { age-list-ty(field: "list") }
             alt(profiles: [age-component]) { generic-ty(field: "generic") }
             alt { int-kw(field: "word") }
@@ -2895,6 +2898,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-105 T-02（U03 真语料 012）：三层面的注解类型也收列表形
             //（`var rows []str = []` 在 handler 体里）与泛型形（`List<str>`）。
             // PLAN-1188（T-04）：与 ret-ty 对齐，auto-packages 同样放行 `[]T`。
+            // PLAN-1346：普通 Auto 两面收递归动态数组 `[]T`（先行臂；`[N]T` 首步非空，
+            // 在 auto-packages 面仍落下方 age-list-ty 旧臂，定长校验归 PLAN-1348）。
+            alt(profiles: [auto, auto-packages]) { dyn-arr-ty(field: "list") }
             alt(profiles: [age-component, age-package, auto-packages]) { age-list-ty(field: "list") }
             alt(profiles: [age-component]) { generic-ty(field: "generic") }
             alt { int-kw(field: "word") }
@@ -2979,6 +2985,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
 
 
             // PLAN-105 T-02（U03 真语料 012）：注解类型也收列表形/泛型形。
+            // PLAN-1346：普通 Auto 两面收递归动态数组 `[]T`（先行臂；`[N]T` 首步非空，
+            // 在 auto-packages 面仍落下方 age-list-ty 旧臂，定长校验归 PLAN-1348）。
+            alt(profiles: [auto, auto-packages]) { dyn-arr-ty(field: "list") }
             alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") }
             alt(profiles: [age-component]) { generic-ty(field: "generic") }
             alt { int-kw(field: "word") }
@@ -3012,6 +3021,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         optional-inner(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, auto-packages, age-package]) {
 
             // PLAN-105 T-02（U03 真语料 012）：注解类型也收列表形/泛型形。
+            // PLAN-1346：普通 Auto 两面收递归动态数组 `[]T`（先行臂；`[N]T` 首步非空，
+            // 在 auto-packages 面仍落下方 age-list-ty 旧臂，定长校验归 PLAN-1348）。
+            alt(profiles: [auto, auto-packages]) { dyn-arr-ty(field: "list") }
             alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") }
             alt(profiles: [age-component]) { generic-ty(field: "generic") }
             alt { int-kw(field: "word") }
@@ -4748,6 +4760,17 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
     age-view-entry-sep(profiles: [age-component, age-package]) {
         alt { comma() {} }
         alt { semi() {} }
+    }
+    // PLAN-1346：动态数组类型 `[]T`（普通 Auto 单模块与包面；定义置于规则段
+    // 末尾，不挤动既有规则位置）。与内建 `List<T>` 同型——投影层按结构投为
+    // `List<elem>`，CST 保留源范围供诊断。元素取完整 ann-ty 且同行书写，故
+    // `[][]int`、`[]List<int>`、`List<[]int>`、`[]mod.Record` 同型；长度前缀
+    // `[N]T` 不走本规则（auto-packages 面沿 age-list-ty 的旧合同，定长校验
+    // 归 PLAN-1348）。
+    dyn-arr-ty(profiles: [auto, auto-packages]) {
+        lbracket() {}
+        rbracket(same-line: true) {}
+        ann-ty(field: "elem", same-line: true) {}
     }
     }
     pratt(core-ops, profiles: [core]) {
