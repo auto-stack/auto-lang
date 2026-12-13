@@ -171,14 +171,10 @@ impl PackageA2xTarget {
             manifest: String::new(),
             collections: family == Family::Collections,
         };
+        let runtime_sha = sha256_hex(root.runtime.as_bytes());
         for f in view.functions() {
             let r = &inner.resident[&(root.backend.clone(), f.source_name.into())];
-            let key = inner.fragment_key_with_context(
-                f,
-                &r.sem_fp,
-                &sha256_hex(root.runtime.as_bytes()),
-                None,
-            );
+            let key = inner.fragment_key_with_context(f, &r.sem_fp, &runtime_sha, None);
             let a = inner
                 .store
                 .get_artifact(inner.layer_fragment().id, &key)
@@ -395,17 +391,14 @@ impl PackageA2xTarget {
 
 fn read_pkg_fragments(inner: &A2xSession, root: &PkgRoot) -> Result<Vec<String>, String> {
     let mut text = Vec::new();
+    let runtime_sha = sha256_hex(root.runtime.as_bytes());
     for r in &root.fragments {
         let mut inputs = vec![
             ("owner".into(), root.owner.clone()),
             ("decl".into(), r.name.clone()),
             ("sem_fp".into(), r.sem_fp.clone()),
         ];
-        inputs.extend(
-            inner
-                .provider
-                .fragment_key_inputs(&sha256_hex(root.runtime.as_bytes())),
-        );
+        inputs.extend(inner.provider.fragment_key_inputs(&runtime_sha));
         let key = QueryKey::new(inner.layer_fragment(), inputs);
         let a = inner
             .store
