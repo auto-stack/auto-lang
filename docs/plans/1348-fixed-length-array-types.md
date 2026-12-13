@@ -5,7 +5,7 @@ feature_name: fixed-length-array-types
 author: [Codex]
 created_at: 2026-12-13
 updated_at: 2026-12-13
-plan_revision: 2
+plan_revision: 3
 supersedes_spec_components: [docs/specs/auto-syntax/grammar-contract.md, docs/specs/ace-migration/m2-age.md]
 new_spec_components: [docs/specs/auto-semantics/fixed-length-arrays.md]
 touched_goals: [GOAL-001, GOAL-003]
@@ -14,11 +14,15 @@ current_step: 0
 total_steps: 5
 ---
 
-# [PLAN-1348] 定长数组 `[N]T` 与混合维度的长度校验
+# [PLAN-1348] 定长数组 `[N]T` 与混合维度的长度校验 · D 期与整体验收
+
+> **r3（2026-12-14 用户裁定）**：本计划按 [Design 82](../design/82-fixed-length-array-type.md) 修订为四期中的 **D 期与最终整体验收**。A、B、C 三期分别是 [PLAN-1355](1355-array-type-mir-and-wire.md)（MIR、`ArrayNew` 与线格式）、[PLAN-1356](1356-array-type-frontend-and-lowering.md)（前端、HIR、降层与 AV）、[PLAN-1357](1357-array-type-codegen-backends.md)（AC、A2R、A2Py）。本计划保持未完成状态直到 D 期验收通过；路线图与 Q0（[PLAN-1352](1352-q0-test-cost-baseline.md)）以本计划完成为前置的条件不变。下方 AC-01 至 AC-04 的验收范围不缩减：其中已由 A/B/C 三期交付的部分在 D 期做跨期整体验收，其余（混合维度、数组切片、AGE 与生成器）在 D 期实施。
 
 ## 0. 变更摘要
 
-让长度参与类型检查、跨模块签名和组件状态写入。保留动态数组的独立能力，阻止定长维度通过别名或跨包调用改变长度。
+让长度参与类型检查、跨模块签名和组件状态写入。定长数组是与 `List<T>` 并列的独立类型（`Array(len, elem)`），不是 List 的另一种写法。保留动态数组的独立能力，阻止定长维度通过别名或跨包调用改变长度。
+
+D 期在 A/B/C 三期之上交付：`[][3]int` 与 `[3][]int` 两种混合维度、数组的显式只读切片、跨包签名与增量重编译一致性、AGE 迁移与实际验收、API 生成器、规范与教程，以及对 AC-01 至 AC-04 的整体验收。
 
 ## 1. 目标
 
@@ -94,6 +98,8 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 - [ ] T-05 · work · 依赖 T-04 · AC-04。核 field_ann、root_list_ann、`crates/core/src/source/cst/frontdoor.rs` 与 `crates/auto-api-contract/src/targets/tauri.rs` 及实际接收入口，复验 §6.2 的 V-05、V-06，补 `docs/tour/ch07-collections/01_arrays.at` 显式定长例及迁移说明。
 
 ## 9. 复审记录
+
+2026-12-14 · stage: new | plan_id: PLAN-1348 | plan_revision: 3 | outcome: revised | next: 待 PLAN-1355、1356、1357 落地后 work。用户裁定（2026-12-14）：本计划保留为 D 期与整体验收，A/B/C 另立计划。架构由“复用集合载体并校验长度”改为独立 `Array` 类型（[Design 82](../design/82-fixed-length-array-type.md)）。§5、§6、§8 的任务分解按 D 期范围重写在 T-01 开工时完成，验收标准 AC-01 至 AC-05 不变。此前一次按 List 载体的实现尝试已全部撤销，未进入 master。
 
 2026-12-13 · stage: new | plan_id: PLAN-1348 | plan_revision: 1 | outcome: pass | next: work（待确认及 §4 前置成立）。已核对取号唯一性、YAML、章节、任务与验收引用、固定组定义、文件路径及新增链接。work 回填 §6 命令、提交、用例和结果。review 逐条核 AC、遗漏、兼容、格式、警告和调试残留，记录债务及结论。merge 核 AC-05。各阶段均未执行。
 
