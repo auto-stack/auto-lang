@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1342
-status: execution_done
+status: reviewed
 feature_name: ROS2 类型化 Service 与有界异步应答
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1341]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1341]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1341，交付给 PLAN-1343。本计划负责请求关联、一次应答及过载恢复。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1341，交付给 PLAN-1343。本计划负责请求关联、一次应答及过载恢复。
 
 ## 1. 目标
 
@@ -94,10 +94,12 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-02（work，依赖 T-01）扩展 `auto_ros2/endpoints.py` 和 `Rpc::call` 适配，生成类型化 call、请求标识与完整 Response 读取，按 §5 执行 V-02，记录 AC-02 的可重放证据。
 - [x] T-03（work，依赖 T-02）在 `provider/server.rs` 将 `respond` 的固定字段与公共收发逻辑分开，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）拟新增 `tests/typed_services.py`，复用 `tests/interop.py` 的独立对端组织方式，覆盖释放和恢复，按 §5 执行 V-04，记录 AC-04 的可重放证据。
-- [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 08:14:46–08:15:07 +08:00 · stage: review · r1 · review1342 独立增量终审 pass。AC-01..05、SD-01 通过。核语言 16bddab31d、SDK 621be05。域 92 独立重放 python3 tools/check-typed-services 4/4，排除 0，exit 0，发现 0.096848s，V-01..04 含清理 0.617148/1.302596/0.861215/0.316471s，端口子项 0.13s，脚本 2.079300s，入口 2.131s。三项初审问题均已关闭。详见[独立复审](../reviews/plan-1342.md)。
 
 2026-12-13 · stage: work · r1 · T-01..04 修复，重新冻结语言 16bddab31d、SDK 621be05。首次预制 18.639s E0308/E0599，纠正弱引用仅存挂起键。提交前预留 64 共享等待名额，未完成时等待沿用同一份，超时、释放或完成归还。遗弃先核服务和权，AV 与 A2R 均拒绝重组权。重装 21.762s、端口 3.015s，V-04 1/1 发现 0.068845s，含清理 0.289753s，墙钟 0.409s。两件未答持一权一票关闭 -16，任务归零、两笔无假答，撤销再关 0。旧权拒绝。64 个缺席请求后第 65 个 -34，释放与 30ms 超时回收，满载仍能领取原请求，恢复应答 21。容量与错型预备 0.517/0.525s，rustfmt --check、git diff --check 通过，双树干净。check-typed-services 4/4，发现 0.055103s，V-01..04 含清理 0.620112/1.187031/0.854232/0.326991s，入口 2.038s。v1 预备 9.758/4.587s，matrix-a2r 域 84 1/1，发现 0.007901s，执行 0.9826s，入口 1.027s。同源回归双包安装 20.945/19.826s，探针预备 4.053/0.288/2.995s。Topic 4/4，发现 0.039809s，0.237088/0.768915/1.106941/0.264814s，入口 2.552s。工程 4/4，发现 0.000742s，0.193447/0.353732/4.162508/1.726398s，入口 6.636s。记录安装 25.896s，端口 3.447s，记录 4/4，发现 0.084177s，0.295387/1.576215/5.258148/1.913410s，入口 5.644s。均含清理、排除 0、exit 0。
 
