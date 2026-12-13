@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1345
-status: execution_done
+status: reviewed
 feature_name: ROS2 仓外自定义接口包与六角色验收
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/ace-tooling-and-packaging.md, d
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1344]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1344]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
 
 ## 1. 目标
 
@@ -95,10 +95,14 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-02（work，依赖 T-01）在登记的材料目录新建接口包及 ament 应用，按 §5 执行 V-02，记录 AC-02 的可重放证据。
 - [x] T-03（work，依赖 T-02）用外部 rclpy 或 C++ 进程逐向验证 SDK，保存逐角色逐后端结果和例外，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）按公开教程修改依赖消息及角色并重建，核对旧安装、混装拒绝和兼容入口，按 §5 执行 V-04，记录 AC-04 的可重放证据。
-- [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 09:21:47–09:23:16 +08:00 · stage: review · r1 · review1345 独立 final pass，AC-01..05 与 SD-01/02 通过。SDK a3931e3、语言 7fcd73e9c8、crates a59beeb9，双树干净。Humble 回环、已预制 dev，check-external-bindings 4/4，发现 0.372352s，四例含清理 0.011497/1.298031/1.509935/1.551509s，脚本 1.925120s，墙钟 2.136s。v1 runtime 1/1 发现 0.009482s、执行 0.9433s、脚本 0.952813s。补测 4/4，发现 0.441280s，含清理 0.013014/1.280004/1.514523/1.529548s，脚本 1.972089s，墙钟 2.031068s，子进程单体最大 RSS 103060 KiB。两次 exit 0，排除 0。源及链接检查 0.241922s，待落归档相对链接两处。
+
+执行者另在域 71–78 同一入口计量，4/4、两版 24 行，exit 0。发现 0.395834s，四例含清理 0.010181/1.297282/1.484941/1.532059s，脚本 1.929203s，总 1.998417s，子进程 CPU 6.914975s，ru_maxrss 102800 KiB。每轮读取 /proc 父子树后休眠 5ms，共 339 轮，最多 25 个进程，采样 RSS 和最高 694700 KiB，可能重计共享页、漏掉瞬时峰值。应用退出时 live 与 bytes 均为零。
 
 2026-12-13 · T-04 / AC-04 pass。SDK 冻结点 a3931e306bc1faff8ef5e402820588cd702cb8b0 至终审零改动，语言 7fcd73e9c8331fdba30cbd536ae3ec7506989660 仅 SD-01/02，crates tree 同前。$EXTERNAL_ROOT 内创建时间为 freeze 09:14:45、old/idl 09:15:40、old/app/src 09:16:55、native.py 09:18:22、new/idl 09:18:52（+08:00）。外部产品无 Rust、无 ABI、无预生成绑定。85 个冻结输入逐项核对。
 
