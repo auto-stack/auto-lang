@@ -1,6 +1,6 @@
 # v0.6 联合 M1～M13 对在途计划的影响 · 2026-12-13
 
-**核查结论。** 2026-12-13 复核时，17 个仓共有 52 份非终态计划，含 7 份新登记的 ROS2 草案。M2 的在途主线为 1336 和 1337，Windows 以外的 Linux 平台、发行和安装验收交 M3 另立计划。此处登记交接，不改变各仓执行权限。
+**核查结论。** 2026-12-13 复核时，17 个仓共有 52 份非终态计划，含 7 份新登记的 ROS2 草案。当时在途的 M2 主线 1336 和 1337 已归档，Windows 以外的 Linux 平台、发行和安装验收交 M3 另立计划。此处登记交接，不改变各仓执行权限。
 
 [版本路线](roadmap-v0.6.md#joint-milestones)负责进度，[Design 78](design/78-v06-aace-and-product-architecture.md)负责架构。[12 月 12 日盘点](m2-cross-repo-plan-audit-2026-12-12.md)是当时的 M2 快照。本表重新按当前文件计数，未把 1324、1008、1009 等已归档交付列回活动队列。旧分组中高级类型、元编程、协程、调度、IPC 依次改为联合 M9～M13。
 
@@ -17,7 +17,7 @@
 
 | 仓与计划 | 处理 | 理由与交接 |
 |---|---|---|
-| auto-lang [1336](plans/1336-m2-retirement-tail-and-joint-acceptance.md)、[1337](plans/1337-m2-test-discovery-and-regression-closure.md) | M2 Windows | 1336 r4 先核退役尾项和四仓入口。主要修复落主、核对 1324 与 UI-180 并冻结 Windows 基线后，执行 1337 r3，结果交 1336 T-03～06 做同源三端、产品、回归、复核与打标。M3-A 接收所有权差异和失败记录。 |
+| auto-lang [1336](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md)、[1337](plans/archive/1337-m2-test-discovery-and-regression-closure.md) | M2 Windows 已交付 | 1336 r5 已接收 1324、UI-180 与 1337 r3。Windows 交付清单见[联合复审](reviews/1336-windows-joint.md)。M3-A 接收所有权差异和失败记录。 |
 | auto-lang [1339](plans/archive/1339-ros2-sdk-project-bindings.md)、[1340](plans/archive/1340-ros2-sdk-typed-topics.md)、[1341](plans/archive/1341-ros2-sdk-record-conversion.md)、[1342](plans/archive/1342-ros2-sdk-typed-services.md)、[1343](plans/archive/1343-ros2-sdk-typed-actions.md)、[1344](plans/archive/1344-ros2-sdk-payload-ownership.md)、[1345](plans/archive/1345-ros2-sdk-external-interfaces.md) | ROS2 第二阶段已归档 | 工程绑定、类型化端点、记录转换、载荷所有权与外部接口。按[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)承接 1010，1339～1345 已向 1018 交付仓外接口证据。此链不阻塞 Windows M2。 |
 | auto-lang [1338](plans/1338-ace-memory-safety-acceptance.md) | M3-A 输入 | 只验共享层、AV、直接 AC 和相关宿主的 P0/P1。公共语义由 M3-A 另验适用的 A2R。M6 复用外来视图、回调、取消反例，M7 换实现复验。P2 语言设计不随本次扩入。 |
 | auto-lang [1018](plans/1018-ros2-sdk-official-examples-conformance.md)、[1019](plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md)、[1011](plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 专项并行 | 1007～1010 已归档。1018 接 1345，随后 1019 核互操作、1011 核工作流，1012 签收专项。M6 取 provider 样本，M8 核 SDK，M13 核 IPC。 |
