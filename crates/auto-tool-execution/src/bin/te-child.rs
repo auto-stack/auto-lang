@@ -7,6 +7,10 @@
 //!   fd-receiver(Unix) | signal-tree | terminate-wait
 //! - `TE_CHILD_ARG1`/`TE_CHILD_ARG2`:模式的参数(见各分支)。
 //!   `TE_CHILD_ARG3`(仅 Unix fd-receiver):持有秒数。
+//! - `TE_CHILD_HOLDER_DELAY_MS`(仅 stdin-holder):派生持读者前的延迟毫秒
+//!   (默认 0;负控用)。
+//! - `TE_CHILD_HOLDER_SECS`(仅 stdin-holder):持读者寿命秒数
+//!   (默认同 ARG1 的根存活秒数)。
 //!
 //! 所有模式自带截止(sleep 秒数有限),不做无界等待。
 
@@ -117,14 +121,30 @@ fn main() {
         // ARG1 = 根存活秒数;ARG2 = heartbeat 文件路径。派生一个**仅继承
         // stdin** 的后代(heartbeat 模式,stdout/stderr 置 null)后根保持
         // 睡眠——供上层写端在"根活着 + 非拥有持读者不读"语境下验证
-        // 取消真停(816 R5)。
+        // 取消真停(816 R5)。`TE_CHILD_HOLDER_DELAY_MS`(默认 0)把派生
+        // 推后指定毫秒——确定性复现"截止先于后代存在";
+        // `TE_CHILD_HOLDER_SECS`(默认同 ARG1)单独设定后代寿命
+        // (PLAN-1351 负控)。
         "stdin-holder" => {
             let secs: u64 = arg1().trim().parse().unwrap_or(5).min(30);
+            let holder_secs: u64 = std::env::var("TE_CHILD_HOLDER_SECS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(secs)
+                .min(30);
             let hb = arg2();
+            let delay_ms: u64 = std::env::var("TE_CHILD_HOLDER_DELAY_MS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0)
+                .min(30_000);
+            if delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
             let exe = std::env::current_exe().unwrap();
             let _child = Command::new(&exe)
                 .env(MODE, "heartbeat")
-                .env(ARG1, secs.to_string())
+                .env(ARG1, holder_secs.to_string())
                 .env(ARG2, &hb)
                 .stdin(std::process::Stdio::inherit()) // 持有根的 stdin 读端
                 .stdout(std::process::Stdio::null())

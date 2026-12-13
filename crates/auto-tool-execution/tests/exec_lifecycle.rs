@@ -73,6 +73,10 @@ fn prepared_command_keeps_environment_clear_argv_and_cwd() {
     );
 }
 
+/// 超时路径保留已捕获字节（F-816 R2-06）。截止取本文件"子进程须先
+/// 动作"用例的统一 5s：`run()` 的截止覆盖进程创建，本机进程创建延迟
+/// 在负载下成簇尖峰（实测最大约 0.7s），原 500ms 会让子进程在写出
+/// 任何字节前即被终止（PLAN-1351 复现 2/40），场景落空。
 #[test]
 fn prepared_command_timeout_keeps_partial_capture() {
     let mut command = std::process::Command::new(TE_CHILD);
@@ -83,7 +87,7 @@ fn prepared_command_timeout_keeps_partial_capture() {
     let result = auto_tool_execution::run_command_capture(
         command,
         TreeScope::ProcessTree,
-        Some(Duration::from_millis(500)),
+        Some(Duration::from_secs(5)),
     )
     .unwrap();
     assert!(matches!(result.kind, ExitKind::Timeout { .. }));
@@ -653,11 +657,49 @@ fn stdin_writer_failure_is_named() {
     }
 }
 
-/// F-816-R5 写端真停（Windows 实机,生产路径）：根存活 +
-/// 非拥有持读者（stdin-holder 后代继承 stdin 且不读）——1MiB
-/// stdin_data 超缓冲阻塞写;250ms deadline 后 run 必须以 Timeout 分类
-/// 有界返回（写线程经 CancelIoEx 取消真停,kind=Stopped 部分写;
-/// 非owned 后代保留,heartbeat 继续推进）。
+/// F-816-R5 写端真停（Windows 实机,生产生命周期原语）：根存活 +
+/// 非拥有持读者（stdin-holder 后代继承 stdin 且不读）——1MiB 写入在
+/// 管道上真实挂起;deadline 到期只终止直接子进程（DirectChildOnly
+/// 合同）,后代保留读端使写仍挂起;写端经取消凭证（CancelIoEx）真停
+/// （ERROR_OPERATION_ABORTED,而非对端关闭的 BrokenPipe）,后代心跳
+/// 继续推进并按自身寿命退出。
+///
+/// 就绪先于计时（PLAN-1351,D-954-2 根因修复）：`run()` 的 deadline 自
+/// API 入口起算并覆盖进程创建,而本场景要求根进程先派生出后代。实测
+/// 进程创建延迟成簇尖峰（根 main 入口 p90=116ms,最大 229ms;派生调用
+/// 本身亦可超过 250ms）,截止会先于后代存在而到期——场景落空,随后
+/// 2s 等不到首心跳。故经公开 `spawn()` 先用真实首心跳确认后代已就绪
+/// （计时外）,再对 run() 同一组生产原语计时：`wait_deadline` →
+/// `cancel_within` → 取消凭证。1MiB、250ms、<1500ms、DirectChildOnly、
+/// 后代 5s 寿命与 6s 自退等待全部保留;run() 组合面的 `ExitKind::Timeout`
+/// 分类由 `deadline_covers_blocked_stdin_write` 与下方根因见证继续覆盖。
+#[cfg(windows)]
+#[test]
+fn deadline_covers_blocked_stdin_with_unowned_holder() {
+    let dir = TempDir::new("r5-writer");
+    let hb = dir.path().join("hb.log");
+    let mut spec = with_args(child_spec("stdin-holder"), "5", Some(hb.to_str().unwrap()));
+    spec.stdin = StdioPolicy::Piped;
+    spec.tree_scope = TreeScope::DirectChildOnly; // 非拥有后代保留(scope 合同)
+    let witness = witness_blocked_stdin(&spec, Some(&hb), vec![b'x'; 1024 * 1024]);
+    wait_heartbeat_fixture_exit(&hb);
+    assert_eq!(witness.end, WriteEnd::Cancelled, "{witness:?}");
+    assert_eq!(witness.raw, Some(995), "cancelled write: {witness:?}");
+    assert!(
+        witness.holder_tick_after_kill,
+        "unowned holder must outlive the direct child: {witness:?}"
+    );
+    assert!(
+        witness.elapsed < Duration::from_millis(1500),
+        "writer must truly stop via cancel (elapsed={:?})",
+        witness.elapsed
+    );
+}
+
+/// F-816-R5 写端真停（Unix,生产路径）：根存活 + 非拥有持读者——
+/// 1MiB stdin_data 超缓冲阻塞写;250ms deadline 后 run 以 Timeout 分类
+/// 有界返回,非 owned 后代保留,heartbeat 继续推进。
+#[cfg(not(windows))]
 #[test]
 fn deadline_covers_blocked_stdin_with_unowned_holder() {
     let dir = TempDir::new("r5-writer");
@@ -680,6 +722,202 @@ fn deadline_covers_blocked_stdin_with_unowned_holder() {
     assert!(
         elapsed < Duration::from_millis(1500),
         "writer must truly stop via cancel (elapsed={elapsed:?})"
+    );
+}
+
+/// D-954-2 根因见证（确定性,生产路径 run）：截止先于非拥有后代存在。
+/// 根被派生前的 400ms 延迟挡住,250ms 到期即被终止并收尸——后代永远
+/// 不会出现。run 仍以 Timeout 有界返回（分类正确）,但"非拥有持读者
+/// 使写挂起"的场景并未发生：写端是被对端关闭解除,而非取消。
+#[test]
+fn deadline_before_unowned_holder_exists_times_out_without_blocked_write() {
+    let dir = TempDir::new("r5-vacuous");
+    let hb = dir.path().join("hb.log");
+    let mut spec = with_args(child_spec("stdin-holder"), "1", Some(hb.to_str().unwrap()));
+    spec.stdin = StdioPolicy::Piped;
+    spec.tree_scope = TreeScope::DirectChildOnly;
+    spec.stdin_data = Some(vec![b'x'; 1024 * 1024]);
+    spec.deadline = Some(Duration::from_millis(250));
+    spec.env
+        .push(("TE_CHILD_HOLDER_DELAY_MS".into(), "400".into()));
+    let started = Instant::now();
+    let result = run(&spec).expect("run with deadline");
+    let elapsed = started.elapsed();
+    assert!(
+        matches!(result.kind, ExitKind::Timeout { .. }),
+        "{:?}",
+        result.kind
+    );
+    assert!(elapsed < Duration::from_millis(1500), "{elapsed:?}");
+    // 根已收尸:没有进程能在稍后派生持读者。
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !hb.exists() && !PathBuf::from(format!("{}.pid", hb.display())).exists(),
+        "holder must never exist when the deadline precedes its creation"
+    );
+}
+
+/// 1MiB 写入在 deadline 到期前后的结束方式。
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+enum WriteEnd {
+    /// 挂起写被取消凭证中止（ERROR_OPERATION_ABORTED）。
+    Cancelled,
+    /// 未经取消即结束：对端读端全部关闭（BrokenPipe/NoData）或写完。
+    NotCancelled,
+}
+
+#[cfg(windows)]
+#[derive(Debug)]
+struct BlockedWriteWitness {
+    end: WriteEnd,
+    /// 自 `wait_deadline` 起到写线程 join 的耗时。
+    elapsed: Duration,
+    /// 直接子进程被终止后,非拥有后代的心跳仍在推进。
+    holder_tick_after_kill: bool,
+    /// 写调用的原始 OS 错误码（Ok 为 None）。
+    raw: Option<i32>,
+}
+
+/// 阻塞写见证（Windows）：对 `spec` 走 run() 超时路径的同一组生产
+/// 原语——`spawn` → [`OwnedProcess::wait_deadline`]（250ms）→
+/// [`OwnedProcess::cancel_within`]（只终止直接子进程）→ 取消凭证。
+/// `holder` 给出心跳文件时,先在计时外等到后代首心跳并确认它不是
+/// 直接子进程;写线程的 stop 标志永不置位,故写只可能因取消或对端
+/// 关闭而结束。返回见证而不自行断言,供正例与负控共用同一判据。
+#[cfg(windows)]
+fn witness_blocked_stdin(
+    spec: &ExecutionSpec,
+    holder: Option<&Path>,
+    data: Vec<u8>,
+) -> BlockedWriteWitness {
+    use auto_tool_execution::{spawn, StoppableWrite};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    assert_eq!(spec.tree_scope, TreeScope::DirectChildOnly);
+    let deadline = Duration::from_millis(250);
+    // run() 超时路径的收尾宽限同值（库内 TEARDOWN_GRACE 未导出）。
+    let cancel_grace = Duration::from_secs(3);
+
+    let mut proc = spawn(spec).expect("spawn");
+    if let Some(hb) = holder {
+        wait_first_tick(hb, Duration::from_secs(2)); // 后代已存在（计时外）
+        let pid: u32 = std::fs::read_to_string(format!("{}.pid", hb.display()))
+            .expect("fixture PID published before first tick")
+            .parse()
+            .expect("fixture PID");
+        assert_ne!(pid, proc.id(), "holder must not be the direct child");
+    }
+    let mut stdin = proc
+        .take_stdin()
+        .expect("piped stdin with its cancel credential");
+    let cancel = stdin
+        .cancel_handle()
+        .expect("clone stdin cancel credential");
+    let stop = Arc::new(AtomicBool::new(false));
+    let entered = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let stop = Arc::clone(&stop);
+        let entered = Arc::clone(&entered);
+        std::thread::spawn(move || {
+            entered.store(true, Ordering::SeqCst);
+            stdin.write_stoppable(&data, &stop)
+        })
+    };
+    let enter_by = Instant::now() + Duration::from_secs(2);
+    while !entered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < enter_by, "writer never entered the write");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let started = Instant::now();
+    assert!(
+        proc.wait_deadline(deadline)
+            .expect("wait_deadline")
+            .is_none(),
+        "direct child must still be alive at the deadline"
+    );
+    let tick_before = holder.and_then(last_tick_millis);
+    proc.cancel_within(cancel_grace)
+        .expect("cancel direct child");
+    let mut holder_tick_after_kill = false;
+    if let (Some(hb), Some(before)) = (holder, tick_before) {
+        let tick_by = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < tick_by {
+            match last_tick_millis(hb) {
+                Some(now) if now > before => {
+                    holder_tick_after_kill = true;
+                    break;
+                }
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    }
+    cancel.cancel();
+    let result = writer.join().expect("writer thread");
+    let elapsed = started.elapsed();
+    // 挂起写被取消 = ERROR_OPERATION_ABORTED(995);对端读端全关 =
+    // ERROR_BROKEN_PIPE(109)/ERROR_NO_DATA(232);完整写入 = Ok。
+    let raw = result.as_ref().err().and_then(|e| e.raw_os_error());
+    let end = match raw {
+        Some(995) => WriteEnd::Cancelled,
+        _ => WriteEnd::NotCancelled,
+    };
+    BlockedWriteWitness {
+        end,
+        elapsed,
+        holder_tick_after_kill,
+        raw,
+    }
+}
+
+/// D-954-2 负控一：持读者缺席——直接子进程自己持有读端,被终止后读端
+/// 全关,写以对端关闭解除。同一判据必须判"未经取消",证明正例的
+/// `WriteEnd::Cancelled` 不是任何停止方式都能满足的恒真断言。
+#[cfg(windows)]
+#[test]
+fn blocked_stdin_witness_rejects_missing_unowned_holder() {
+    let mut spec = with_args(child_spec("sleep"), "5", None);
+    spec.stdin = StdioPolicy::Piped;
+    spec.tree_scope = TreeScope::DirectChildOnly;
+    let witness = witness_blocked_stdin(&spec, None, vec![b'x'; 1024 * 1024]);
+    assert_eq!(
+        witness.end,
+        WriteEnd::NotCancelled,
+        "no unowned holder: {witness:?}"
+    );
+    assert!(
+        matches!(witness.raw, Some(109 | 232)),
+        "writer must be released by the closed reader, not by cancellation: {witness:?}"
+    );
+}
+
+/// D-954-2 负控二：持读者在到期前已自行退出（寿命 0,根仍存活 5s）——
+/// 首心跳成立不能替代"到期时仍在"。读端随直接子进程终止而全关,写以
+/// 对端关闭解除,且终止后心跳不再推进。
+#[cfg(windows)]
+#[test]
+fn blocked_stdin_witness_rejects_holder_gone_before_deadline() {
+    let dir = TempDir::new("r5-gone");
+    let hb = dir.path().join("hb.log");
+    let mut spec = with_args(child_spec("stdin-holder"), "5", Some(hb.to_str().unwrap()));
+    spec.stdin = StdioPolicy::Piped;
+    spec.tree_scope = TreeScope::DirectChildOnly;
+    spec.env.push(("TE_CHILD_HOLDER_SECS".into(), "0".into()));
+    let witness = witness_blocked_stdin(&spec, Some(&hb), vec![b'x'; 1024 * 1024]);
+    assert_eq!(
+        witness.end,
+        WriteEnd::NotCancelled,
+        "holder exited before the deadline: {witness:?}"
+    );
+    assert!(
+        matches!(witness.raw, Some(109 | 232)),
+        "writer must be released by the closed reader, not by cancellation: {witness:?}"
+    );
+    assert!(
+        !witness.holder_tick_after_kill,
+        "exited holder cannot keep ticking: {witness:?}"
     );
 }
 
