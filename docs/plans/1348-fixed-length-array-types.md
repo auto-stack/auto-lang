@@ -5,7 +5,7 @@ feature_name: fixed-length-array-types
 author: [Codex]
 created_at: 2026-12-13
 updated_at: 2026-12-13
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-syntax/grammar-contract.md, docs/specs/ace-migration/m2-age.md]
 new_spec_components: [docs/specs/auto-semantics/fixed-length-arrays.md]
 touched_goals: [GOAL-001, GOAL-003]
@@ -34,15 +34,19 @@ Auto 源码、Rust ACE 共享前端、Checked HIR、Typed MIR、AV、AC 与 A2R�
 
 ## 4. 需求分析与背景调查
 
-承接 [Design 80 §1–4](../design/80-array-types-and-slices.md) 与 [M3-A 数组类型](../roadmap-v0.6.md#array-types)。[仓库总览](../specs/overview.md)说明多目标职责，旧路径按当前检出核实。起草源码基面 `3cd802b52b`，开工重新核对联合 `v0.6-M2` 指向及后续变更。仅授权在 auto-lang 设计立项，实施待确认。外仓只核对公开调用或接收维护者结果，不改外仓。
+承接 [Design 80 §1–4](../design/80-array-types-and-slices.md) 与 [M3-A 数组类型](../roadmap-v0.6.md#array-types)。[仓库总览](../specs/overview.md)说明多目标职责，旧路径按当前检出核实。r2 以联合 `v0.6-M2` 解引用提交 `cae97b7a8f1d86cdab21446c894b642d15ef9828` 为旧行为基线。复核时主线 `0d166580b3` 相对标签仅改 14 份文档。实施从当时 master 建树，先核 `git diff --name-status v0.6-M2 HEAD`，分别记录标签、实施及验收提交。仅授权在 auto-lang 设计立项，实施待确认。外仓只核对公开调用或接收维护者结果，不改外仓。
 
-在 1346 与 1347 后串行，接收 AGE 和标准库清单及切片边界。配合 M3-A 语言矩阵，不扩展 M2 发布承诺。[AGE 规范](../specs/ace-migration/m2-age.md)保留既有字段合同。`grammars/auto-source.at` 的 age-list-ty 在部分入口可读长度，但 `crates/core/src/source/cst/project.rs` 的 classify_storage_word 会投影到 List。`crates/core/src/source/age_component.rs` 的 field_ann、root_list_ann 与 `crates/core/src/source/cst/frontdoor.rs` 的访问器准入需要逐一核实。
+在 1346 与 1347 后串行，接收 AGE 和标准库清单及切片边界。配合 M3-A 语言矩阵，不扩展 M2 发布承诺。[AGE 规范](../specs/ace-migration/m2-age.md)保留既有字段合同。`grammars/auto-source.at` 的 age-list-ty 在部分入口可读长度，但 `crates/core/src/source/cst/project.rs` 的 classify_word_at 会投影到 List。`crates/core/src/source/age_component.rs` 的 field_ann、root_list_ann 与 `crates/core/src/source/cst/frontdoor.rs` 的访问器准入需要逐一核实。
+
+M2 的 [CalendarStore](../../crates/core/tests/cases/plan1216_wave5b.rs) 在处理器内用 `[12]int` 保存月份天数。组件字段拼写保留长度，但 field_ann 只取首个右括号之后的元素。[ParamKind::from_param_string](../../crates/auto-api-contract/src/contract.rs) 将两种数组都归为 Array，[Tauri](../../crates/auto-api-contract/src/targets/tauri.rs) 的 to_rust_type 都能输出 Vec。上述路径须分别验证。
 
 ## 5. 详细设计
 
 1. 首批 N 是非负整数字面量，含 0。按现有目标、元素和嵌套资源预算检查长度、维度乘积与布局溢出，失败先诊断，禁止按未验证长度分配。不增常量泛型、隐式补零、截断、自动扩容或布局承诺。
 2. 明确上下文时用等长字面量构造，显式同型初始化、整体赋值、参数及返回必须所有维度一致。无类型上下文沿用原推导。允许可变绑定的合法下标替换。定长维度不能 push、pop 或经任何可扩缩接口写入。维度是动态时继续允许。无隐式 List 互转，首批不增定长到 Slice 的转换。
 3. 持久签名、缓存键、类型比较和诊断都要区分 N。识别旧 AGE、生成器和包调用中依赖长度丢失的写法。先以等价动态拼写迁移经确认的变长用法并给出复现，外仓通过维护者交接。未适配的合法调用阻止切换。保留已有独立的 AGE 视图能力边界。
+
+4. 将长度约束随声明传到实际写入点，不能从首个元素或传输容器反推。对已支持的外部输入先逐维校验再提交，未支持的形态在生成或绑定时明确拒绝。保持既有传输布局。若核实需扩展公开协议，按 §10 处理。
 
 merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵，独立记录尚未支持的情形。
 
@@ -65,6 +69,7 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 | V-03 | AC-02 | 直接与经跨包参数、泛型、别名、字段的扩缩、整体异长赋值及混入动态类型拒绝。对照两个不同长度的同元素实例与动态数组，确保类型不合并。拒绝借道 Slice 写回。 |
 | V-04 | AC-03 | 只改导出长度 2 为 3，旧调用者增量重编同冷编拒绝。同步改调用者后通过。实跑三端，核值、行长、索引越界和内层动态存储释放。构造错误签名或旧缓存验证拒绝或失效重建。 |
 | V-05 | AC-04 | AGE 初值、事件写、模型恢复分别测试合法同长和非法异长。失败前后比较原状态，不能部分写入。原 []Todo 增长、访问器与未开放定长访问器按原行为对照。核对 API 生成器长度信息和旧调用。 |
+| V-06 | AC-04 | 沿原 CalendarStore 用例保留编译正例，另加少一个月份的拒绝例。对已接通的生成入口并列传入 `[2]int`、`[3]int` 与 `[]int`，相同两元素输入只允许第一和第三种。嵌套时用第二行少一项检验逐行约束。拒绝时处理器无副作用，旧状态未变。核实际生成代码和接收结果，未支持的入口记录原拒绝，不算运行通过。 |
 
 1. `cargo t --list` 核组。定向用 `cargo t ace-source --test-name plan1348`（新增用例注册后），核非零发现。其他组按同法或原入口重放。
 2. work 按触面执行完整组 `cargo t ace-syntax ace-source ace-semantics ace-lowering ace-av ace-native ace-a2x auto-api-contract`。公共语料运行 `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity`，逐格核实选择、实际产物与断言。未接入的新增案例须补注册。签名或序列化改动补 `cargo t ace-artifacts`。外仓实窗与生成工程由对应维护者提供结果。
@@ -75,22 +80,24 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 - AC-01 · work 提供、review 复核。构造、读写和资源边界符合 V-01。
 - AC-02 · work 提供、review 复核。混合维度及间接扩缩限制满足 V-02、V-03。
 - AC-03 · work 提供、review 复核。公共三后端、跨包及缓存身份满足 V-04。
-- AC-04 · work 提供、review 复核。AGE 和生成接口完成 V-05 及旧用法核对，无未迁移的静默改义。
+- AC-04 · work 提供、review 复核。AGE 和生成接口完成 V-05、V-06 及旧用法核对，无未迁移的静默改义。
 - AC-05 · merge。冻结提交的 §6 适用组和真实消费者全通过，复审结论、SD 落点、原始失败及解决结果可追溯，路线上只标记已验范围。
 
 ## 8. 执行步骤
 
 获准后用 `codex/plan-1348-dev` 和 `C:/Users/zhaop/.codex/worktrees/lang-1348/auto-lang`，按桌面约定关联会话。主检出只做计划簿记。禁止链接，实施和测试在专树。开工登记 `D:/autostack/plan-artifacts/plan-1348/`，按仓规合并时摘要回填、对账清理，移除树前执行 wt-guard。任务跟踪器如可用按原 ID 登记。
 
-- [ ] T-01 · work · 前置见 §4 · AC-04。按 §6.1 对照 1346 清单，查 `crates/core/src/source/age_component.rs`、`crates/auto-api-contract/src/contract.rs` 和 1347 边界，重放 V-05 并冻结原用例、输入预算及受影响消费者。
+- [ ] T-01 · work · 前置见 §4 · AC-04。按 §6.1 对照 1346 清单，查 `crates/core/src/source/age_component.rs`、`crates/auto-api-contract/src/contract.rs` 和 1347 边界，重放 V-05、V-06 的既有输入 并冻结原用例、输入预算及受影响消费者。
 - [ ] T-02 · work · 依赖 T-01 · AC-01。调整 `grammars/auto-source.at`、`crates/core/src/source/cst/project.rs` 与 `crates/core/src/source/ast.rs`。在 `crates/core/tests/cases/` 新增 plan1348 并在 `crates/core/tests/conformance.rs` 注册，用 §6.1 验 V-01。
 - [ ] T-03 · work · 依赖 T-02 · AC-02、AC-03。核 `crates/core/src/source/type_interner.rs`、`crates/core/src/source/resolve.rs`、`crates/core/src/source/packages/binding.rs`，接通声明与赋值、泛型、签名和缓存。执行 §6.2 的 V-02 至 V-04。
 - [ ] T-04 · work · 依赖 T-03 · AC-03。核 `crates/av-core/src/mir_verify/`、`crates/native/src/collections_lower.rs`、`crates/a2x-rust/src/lower_coll.rs`。按 §6.2 补 `crates/auto-lang/test/cases/language/07_collections/` 公共输入和 V-01 至 V-04 三端结果。
-- [ ] T-05 · work · 依赖 T-04 · AC-04。核 field_ann、root_list_ann、`crates/core/src/source/cst/frontdoor.rs` 与 API 生成入口，复验 §6.2 的 V-05，补 `docs/tour/ch07-collections/01_arrays.at` 显式定长例及迁移说明。
+- [ ] T-05 · work · 依赖 T-04 · AC-04。核 field_ann、root_list_ann、`crates/core/src/source/cst/frontdoor.rs` 与 `crates/auto-api-contract/src/targets/tauri.rs` 及实际接收入口，复验 §6.2 的 V-05、V-06，补 `docs/tour/ch07-collections/01_arrays.at` 显式定长例及迁移说明。
 
 ## 9. 复审记录
 
 2026-12-13 · stage: new | plan_id: PLAN-1348 | plan_revision: 1 | outcome: pass | next: work（待确认及 §4 前置成立）。已核对取号唯一性、YAML、章节、任务与验收引用、固定组定义、文件路径及新增链接。work 回填 §6 命令、提交、用例和结果。review 逐条核 AC、遗漏、兼容、格式、警告和调试残留，记录债务及结论。merge 核 AC-05。各阶段均未执行。
+
+2026-12-13 · stage: new | plan_id: PLAN-1348 | plan_revision: 2 | outcome: pass | next: work（待 1346、1347 交接及开工确认）。对比 r1 源码基面 `3cd802b52b`、联合标签及 §4 主线。补充长度丢失路径、AGE 实例和外部写入负控。仅核源码、语料和文档结构。未执行实现或测试，无既有执行证据可复用。
 
 ## 10. 待澄清事项
 
