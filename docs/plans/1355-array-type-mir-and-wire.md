@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1355
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: execution_done          # drafting → executing → execution_done → reviewed → archived
 feature_name: array-type-mir-and-wire
 author: [Codex]
 created_at: 2026-12-14
@@ -91,15 +91,21 @@ Rust，`crates/av-core`（`mir.rs`、`abc.rs`、`mir_verify/`、`ownership.rs`�
 
 获准后在 `D:/autostack/.wt/lang-1355/auto-lang`（分支 `plan-1355-dev`）实施，主检出只做计划簿记。暂存区 `D:/autostack/plan-artifacts/plan-1355/`。
 
-- [ ] T-01 · work · AC-01。`crates/av-core/src/mir.rs`：新增 `MirType::Array`、`ArrayTypeRef`、`MirInstr::ArrayNew`，补 `type_shape`、`heap_estimate`、`can_trap`。`cargo check -p ace-av-core` 通过（其余分支按编译器提示补齐）。
-- [ ] T-02 · work · AC-02。`crates/av-core/src/mir_verify/mod.rs`：类型表准入、元素域、`ArrayNew` 的类型规则、改长度指令的拒绝、`type_label`、定义/操作数/初始化数据流登记；`crates/av-core/src/ownership.rs` 的叶子、资源推导、形参判定与 `ArrayNew` 的移动格。
-- [ ] T-03 · work · AC-01、AC-02。`crates/av-core/src/av.rs` 的 `ArrayNew` 执行、槽位占位、入口复核；`contract.rs` 的 `ListBuf` 定长标记与改长度指令的运行期拒绝；`layout.rs` 分支；`program_snapshot.rs` 类型图。
-- [ ] T-04 · work · AC-03。`crates/av-core/src/abc.rs`：`TY_ARRAY`、`OP_ARRAY_NEW`、`WireFamily::Arrays`（版本 6）、按内容选家族、编码与解码；`contract.rs` 的版本与语义常量。
-- [ ] T-05 · work · AC-03。指纹（`crates/native/src/fingerprint.rs`、`collections_layout.rs`、`closures_layout.rs`、`crates/av/src/cache.rs`）与 AC/A2R/A2Py 入口的具名拒绝；新增测试文件覆盖 V-01 至 V-06；按 §6 跑定向测试与完整组。
+- [✅] T-01 · work · AC-01。`crates/av-core/src/mir.rs`：新增 `MirType::Array`、`ArrayTypeRef`、`MirInstr::ArrayNew`，补 `type_shape`、`heap_estimate`、`can_trap`。`cargo check -p ace-av-core` 通过（其余分支按编译器提示补齐）。
+- [✅] T-02 · work · AC-02。`crates/av-core/src/mir_verify/mod.rs`：类型表准入、元素域、`ArrayNew` 的类型规则、改长度指令的拒绝、`type_label`、定义/操作数/初始化数据流登记；`crates/av-core/src/ownership.rs` 的叶子、资源推导、形参判定与 `ArrayNew` 的移动格。
+- [✅] T-03 · work · AC-01、AC-02。`crates/av-core/src/av.rs` 的 `ArrayNew` 执行、槽位占位、入口复核；`contract.rs` 的 `ListBuf` 定长标记与改长度指令的运行期拒绝；`layout.rs` 分支；`program_snapshot.rs` 类型图。
+- [✅] T-04 · work · AC-03。`crates/av-core/src/abc.rs`：`TY_ARRAY`、`OP_ARRAY_NEW`、`WireFamily::Arrays`（版本 6）、按内容选家族、编码与解码；`contract.rs` 的版本与语义常量。
+- [✅] T-05 · work · AC-03。指纹（`crates/native/src/fingerprint.rs`、`collections_layout.rs`、`closures_layout.rs`、`crates/av/src/cache.rs`）与 AC/A2R/A2Py 入口的具名拒绝；新增测试文件覆盖 V-01 至 V-06；按 §6 跑定向测试与完整组。
 
 ## 9. 复审记录
 
 2026-12-14 · stage: new | plan_id: PLAN-1355 | plan_revision: 1 | outcome: drafted | next: 待用户确认后 work。依据 [Design 82](../design/82-fixed-length-array-type.md) 2026-12-14 裁定拆出。未执行实现或测试。
+2026-12-14 · stage: work | plan_id: PLAN-1355 | commit: `4813c59d11` | outcome: execution_done | next: 继续 PLAN-1356（B 期），全量回归与独立复审留待三期合并后统一流水线。
+- 实测证据（冻结提交 `4813c59d11`）：
+  - `cargo test -p ace-av-core --test conformance plan1355_array_mir`：4 passed, 0 failed（V-01 构造/读回/arena live=0；V-02 长度不变量全反例 + List 对照；V-03 实参形参长度与 List/Array 区分 + 嵌套 `[2][3]int` 构造/行替换/PlaceGet 读回/arena live=0；V-04 ABC v6 编码解码 + v3 降级拒绝 + 非数组保持 v3）。
+  - `cargo test -p ace-native --test conformance plan1355_array_reject`：2 passed, 0 failed（V-05 `[2]int`/`[3]int`/`[]int`/`[2]bool` 原生指纹两两不同；V-06 原生入口具名拒绝 `MnError::Unsupported("array.backend", ..)`）。
+  - `cargo test -p ace-av-core --lib`：133 passed, 0 failed。
+- 实现备注：ABC 线格式以 `AVAD` 魔数族 + `ABC_ARRAYS_VERSION = 6` + 原 profile id 标定数组世代（不新增独立 `WireFamily` 枚举值，避免破坏 profile id 透传）；A2R/A2Py 消费语义 `Ty`（尚未有 `Ty::Array`，由 PLAN-1356/1357 接入），本阶段不会接收数组。worktree `lang-1355` 与 `plan-artifacts/plan-1355` 已通过 `wt-guard.ps1` 清理。
 
 ## 10. 待澄清事项
 
