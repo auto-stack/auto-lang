@@ -532,6 +532,37 @@ T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D
 - 分段复审。对照 c9bd710d93、c678bf5c13 及主线的三个脚本，选择与调度代码未动。检查真实自动发现列表、全量域边界、去重、包隔离、命名空间子树、ignore、安全过滤、资源约束与目标目录。保留所有原测试 ID，增加退役名缺席检查。无新增忽略、超时调整、编译警告或调试出口，git diff --check 通过。仅批准该控制用例变更，整体复审仍待 T-04。
 - case-pilot 的 21 个源 ID、24 个检查全部返回 1317 的具名退役诊断，13 个 avm 和 11 个旧 a2r。原始 29/result.json SHA-256 90ff003604d635f9ecd1744888b7376195f4ea40e7b28e70f7d14cb4686a2c34，全部保留为首败。未改变原分母或把拒绝当作业务通过。
 
+### 2026-12-13 · T-04 case-pilot 的 24 项独立对照，待定迁移口径
+
+旧入口清单仍指向 crates/auto-lang/test/cases/pilot/pilot.suite.ad，SHA-256 9835ba7242dea88b7cf5bd5504a9d67f033d27a8f2f9e21e3975262139f7b8d7。保留 6 份原文档、旧 Rust 金样、源和检查 ID。以下是隔离调查，不计主线通过。pilot-review/mapping.json SHA-256 a6f5b6dee29fc40f4863339e2610827a3c1794c738646c1126f1cda2e815efa7 包含原 execution 身份与错误、探针输入、输出和工具摘要。
+
+| 原 ID | 原检查 | 原主文件 SHA 前缀 | 现役探针及差异 |
+|---|---|---|---|
+| lang.basic.hello | vm / rust | 05264bcb8e | AV 和 A2R 均输出 hello |
+| lang.basic.str-upper | vm / rust | bb7e9b3649 | AV 和 A2R 均输出 HELLO |
+| lang.basic.eq-false | vm / rust | 885bb242c8 | 布尔结果用分支显式返回 0，双端符合 false |
+| lang.basic.arithmetic | vm | cb898749d7 | 原表达式返回 3 |
+| lang.basic.uint | vm | ab713e0e98 | 1u + 2u 后显式转 int 取 3，原 VM 后缀 3u 保留在原件 |
+| lang.basic.byte | vm | 76950bc1ad | 原 byte 值显式转 int 取 255，原 0xFF 文本保留 |
+| lang.basic.unary | vm | c85ac4c786 | 原表达式返回 -6 |
+| lang.basic.group | vm | 5a7e0aea55 | 原表达式返回 9 |
+| lang.basic.comp | vm | eb78545180 | 比较结果按分支返回 1 |
+| lang.shortcircuit.and-or | vm | b6fcfae109 | 布尔显示显式转字符串，核 A～I 各分支及 SIDE 次数和顺序 |
+| lang.shortcircuit.negative-index | vm | fe101d236d | 同样适配显示，核 30、20、尾项、空集合守卫与 O 行 |
+| lang.error.out-of-bounds | vm | a5be4f00e5 | 同源越界写触发 run 阶段 av.trap.list-index |
+| lang.script.json-is-null | vm | 76938dd2ed | 现役 parse_strict("null").is_null() 为真，保留旧 Json 入口失败 |
+| trans.basics.func | emit | 31457f2720 | 多参数 print 改单字符串插值，输出 The result is: 8 |
+| trans.basics.doc-comments | emit | a1c643eb7f | 保留注释输入，调用结果 6，未声称发射旧注释格式 |
+| trans.basics.struct | emit | f9cd4417d2 | 核字段更新、嵌套坐标和半径 |
+| trans.basics.for-range | emit | 4e7f76e6a3 | 逐行 0 到 9 再 1、2、3 |
+| trans.basics.arithmetic | emit | f9b5dc0e05 | 同样适配 print，核 900、610、600、11 及四行标签 |
+| trans.cabi.static | emit | 438119528d | 原 12 符号静态金样 b2481e447e 通过元数据编译，现役从源生成失败 |
+| trans.cabi.dynamic | emit | dee2cf8b10 | 原 12 符号动态金样 62d78ef17f 通过元数据编译，现役从源生成失败 |
+| trans.project.multi-file | emit | 8434a96fbf | 原嵌套模块重导出改显式公开类型和函数，main/db/api 三模块，核连接传递与退出值 0 |
+
+- AV 以实施树 auto-case adfa0a1db0a5、av-worker 0144f042cf76 运行 ac-av/language-source-run-v1。原探针对 unit、非 i32 返回、布尔插值及 JSON 表记不适用。改为 channel unit 加原 stdout 字节、在源中明确转换或分支后，av-probe3/report.json 00e7f4ce25576be7d9083bb3110674bbe33f9c7191e9a9f5887f1c5c56b5a57a，13/13。该轮工具与 1337 最终三端签章分列。
+- v12 auto.exe 20e3591c98aa trans --path main.at rust，单文件以额外独立模块进入工程发射入口，rustc --edition=2021 main.rs 后实跑，9 个进程退出 0，逐字节检查输出。两项旧 use.c JSON 在正式入口报 Bind/source.inference。rustc --emit=metadata 仅验证原快照可类型检查，未完成链接、加载或重新生成。普通 all 禁止隐式构建 ACE，待明确退役与现役验收边界后再改正式门。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
