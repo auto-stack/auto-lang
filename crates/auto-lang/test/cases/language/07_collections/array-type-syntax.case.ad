@@ -376,7 +376,7 @@ code: "source.type-mismatch"
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "source.type-mismatch"
 
 ### Probe a2py
