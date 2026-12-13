@@ -28,7 +28,7 @@ pub mod units;
 pub(crate) use frontdoor::auto_literal_spans;
 pub(crate) use frontdoor::parse_auto_program_for_instances;
 pub use project::materialize_auto_record_instances;
-pub(crate) use project::monomorphize_package_program;
+pub(crate) use project::{apply_package_specs, monomorphize_package_program_with_specs};
 
 pub use frontdoor::{
     ct_grammar, instances_grammar, parse_closure_fragment_via_cst, parse_fragment_front,

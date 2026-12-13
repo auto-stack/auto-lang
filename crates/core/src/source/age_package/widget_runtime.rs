@@ -1064,11 +1064,12 @@ pub(super) fn model_record(node: &ComponentNode, model: &Ident, queues: &[&str])
         Ok(FieldDecl {
             name: ident(&field.name, field.span),
             ty: model_type(field, true)?,
+            readonly: false,
             span: field.span,
         })
     }).collect::<Result<Vec<_>, Vec<Diagnostic>>>()?;
     for &field in queues {
-        fields.push(FieldDecl { name: ident(field, model.span), ty: outbound::queue_type(model.span), span: model.span });
+        fields.push(FieldDecl { name: ident(field, model.span), ty: outbound::queue_type(model.span), readonly: false, span: model.span });
     }
     Ok(TypeItem {
         name: model.clone(),

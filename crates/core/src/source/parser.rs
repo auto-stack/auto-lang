@@ -1785,6 +1785,7 @@ impl<'s> Parser<'s> {
                         span: fname_ident.span.join(ty.span),
                         name: fname_ident,
                         ty,
+                        readonly: false,
                     });
                 }
                 Some(Tok::Kw(k)) => {

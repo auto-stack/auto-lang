@@ -4202,6 +4202,10 @@ enum EKind {
     ListClear {
         list: usize,
     },
+    ListSameRef {
+        lhs: usize,
+        rhs: usize,
+    },
     // -- PLAN-964 object/nil/FStr surface --
     ObjectCtor {
         keys: Vec<crate::hir::ObjectKey>,
@@ -5962,6 +5966,16 @@ impl PlanCtx<'_> {
                 };
                 plan.exprs.push(ENode {
                     kind,
+                    vt: e.vt,
+                    span: e.span,
+                });
+                plan.exprs.len() - 1
+            }
+            RExprKind::ListSameRef { lhs, rhs } => {
+                let l = self.plan_expr(plan, f, lhs);
+                let r = self.plan_expr(plan, f, rhs);
+                plan.exprs.push(ENode {
+                    kind: EKind::ListSameRef { lhs: l, rhs: r },
                     vt: e.vt,
                     span: e.span,
                 });
@@ -8237,6 +8251,12 @@ impl<'p> Emitter<'p> {
                             format!(
                                 "expr e{} list_clear {{ type: {}; list: e{} }}",
                                 ei, ty, list
+                            )
+                        }
+                        EKind::ListSameRef { lhs, rhs } => {
+                            format!(
+                                "expr e{} list_same_ref {{ type: {}; lhs: e{}; rhs: e{} }}",
+                                ei, ty, lhs, rhs
                             )
                         }
                         EKind::ListPush { list, value } => {

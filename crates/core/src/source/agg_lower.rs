@@ -521,11 +521,13 @@ pub(super) fn collect_agg_iter_records(
                     ResolvedField {
                         name: "__state".to_string(),
                         vt: VT::I32,
+                        readonly: false,
                         span: Span { start: 0, end: 0 },
                     },
                     ResolvedField {
                         name: "__gen_id".to_string(),
                         vt: VT::I32,
+                        readonly: false,
                         span: Span { start: 0, end: 0 },
                     },
                 ],
@@ -798,6 +800,28 @@ fn rewrite_expr_reads_to_st(
         | RExprKind::TupleGet { base: operand, .. } => {
             rewrite_expr_reads_to_st(
                 operand,
+                st_local,
+                rec_idx,
+                field_map,
+                coll,
+                records,
+                temp_locals,
+                pre_stmts,
+            );
+        }
+        RExprKind::ListSameRef { lhs, rhs } => {
+            rewrite_expr_reads_to_st(
+                lhs,
+                st_local,
+                rec_idx,
+                field_map,
+                coll,
+                records,
+                temp_locals,
+                pre_stmts,
+            );
+            rewrite_expr_reads_to_st(
+                rhs,
                 st_local,
                 rec_idx,
                 field_map,
@@ -1269,7 +1293,7 @@ fn visit_local_refs_expr(e: &mut ResolvedExpr, visit: &mut impl FnMut(&mut Local
                     visit(local);
                 }
             }
-            RExprKind::Binary { lhs, rhs, .. } => {
+            RExprKind::Binary { lhs, rhs, .. } | RExprKind::ListSameRef { lhs, rhs } => {
                 stack.push(&mut **lhs);
                 stack.push(&mut **rhs);
             }
@@ -1475,7 +1499,7 @@ fn offset_step_locals_expr(e: &mut ResolvedExpr, offset: usize) {
                     lref.0 += offset;
                 }
             }
-            RExprKind::Binary { lhs, rhs, .. } => {
+            RExprKind::Binary { lhs, rhs, .. } | RExprKind::ListSameRef { lhs, rhs } => {
                 stack.push(&mut **lhs);
                 stack.push(&mut **rhs);
             }
@@ -2352,6 +2376,7 @@ pub(super) fn finalize_one_generator(
             records[rec_idx].fields.push(ResolvedField {
                 name: field_name,
                 vt: VT::Variant(opt_vi),
+                readonly: false,
                 span: decl.span,
             });
             field_map.insert(li, (fi, decl.vt, Some((opt_vi, decl.vt))));
@@ -2359,6 +2384,7 @@ pub(super) fn finalize_one_generator(
             records[rec_idx].fields.push(ResolvedField {
                 name: field_name,
                 vt: decl.vt,
+                readonly: false,
                 span: decl.span,
             });
             field_map.insert(li, (fi, decl.vt, None));

@@ -58,6 +58,12 @@
 6. **旧渲染选项按各自矩阵退役。** Windows 发行支持的 UI 应用全部通过 `auto run -r av` 后删除 `-r vm`。Windows 发行支持的应用全部通过 ACE A2R `auto run -r rs` 的生成、冷编译、实窗和基本业务后删除历史 `-r rust`。两个条件独立判断，删除后分别补验公开帮助、旧参数受控拒绝及新入口。 [1336 T-04](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤)
 7. **冻结候选、回归与打标。** [1336 T-04～T-06](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) 核对各仓采用提交、依赖锁、特征、安装物摘要和支持范围。AutoLang 在默认主检出单实例运行覆盖最终提交的 `cargo t all`，核实各子项终态并更新[批量回归台账](plans/.last-batch-regression.json)。AutoUI、AutoMan、AutoOS 和 App 由各仓执行相应验证。本轮排除 Linux／WSL，排除项不计通过。候选变更后重验受影响项，所有必做项实跑通过、无未解阻断或缺证，独立复审并确认交付已落主后，在签收提交建立 `v0.6-M2`，回读标签目标并与跨仓清单核对。 AutoGraphics 全量和 ACE 正式性能档按原范围单独排期、分别记录。
 
+<a id="v06-q0"></a>
+
+### M3 前独立专项 Q0 · 测试优化
+
+按 [Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)先做规划。1351 与数组 1346～1348 全部完成后，接收 M2 封尾和内存初析结果，再开始实测。先查各模块准备与执行成本，再优化并建立长期预算。目标为 `cargo t` 与 `cargo t daily` 覆盖关键回归且热启动整命令各自不超过 60 秒。专项独立验收后进入 M3 正式开发。
+
 <a id="v06-m3"></a>
 
 ### v0.6-M3 · Linux、Aunix 与 ACE 语言稳定化
@@ -97,7 +103,7 @@
 
 **M3-A 第二批，解决适用后端的语义差异。** 优先核所有权、模块全局与异步。接收 1337 对首次和重复移动的判定，按第一批清单分责任仓修复。1338 只验共享层、AV、直接 AC 和相连宿主。公共所有权语义由 M3-A 另在适用的 A2R 产物上复验。每项比较值、副作用、诊断和清理行为。保留 [1262 已说明的 9 个 A2R 全局边界](plans/archive/1262-ace-linux-language-modules-globals.md)，扩展前先裁定支持范围。涉及 M2 共同承诺的缺陷直接交回 M2 责任计划。
 
-**测试基础设施单独规划。** 先按[实测记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)量化外层用例并发与 Torch、BLAS 内部线程争用，再比较构建特征、工具目录复用、重复执行及 inventory 成本。冷准备、热准备、发现、执行、清理和整命令分列。现有批处理仅限原白名单。扩大前验证隔离、超时、回收、错误传播、逐项结果和真实产物等价，保留原样本、预算与压力档。该专项不阻塞 M2。
+**测试基础设施**由 [Q0](#v06-q0) 在 M3 前独立治理，不阻塞 M2。[1336 实测记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)保留为并发与工具成本排查线索。
 
 <a id="joint-m4-m10"></a>
 <a id="joint-m4-m13"></a>

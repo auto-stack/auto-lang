@@ -913,6 +913,7 @@ pub fn restore_context(
                 .map(|f| ResolvedField {
                     name: f.name.clone(),
                     vt: vt_in(f.vt),
+                    readonly: false,
                     span: span(f.span),
                 })
                 .collect(),

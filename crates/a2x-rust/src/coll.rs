@@ -1368,6 +1368,10 @@ pub fn a2x_coll_list_len<E>(l: &A2xList<E>) -> i32 {
     l.slice().len() as i32
 }
 
+pub fn a2x_coll_list_same_ref<E>(a: &A2xList<E>, b: &A2xList<E>) -> bool {
+    !a.ptr.is_null() && a.ptr == b.ptr
+}
+
 pub fn a2x_coll_list_push<E: A2xCollElem>(l: &mut A2xList<E>, v: E) -> A2xResult<()> {
     let need = l.slice().len() + 1;
     if need > LIST_MAX_ELEMS {
@@ -2149,6 +2153,10 @@ pub fn a2x_coll_list_from_vec<E: A2xCollElem>(v: Vec<E>) -> A2xResult<A2xList<E>
 
 pub fn a2x_coll_list_len<E>(l: &A2xList<E>) -> i32 {
     l.buf.len() as i32
+}
+
+pub fn a2x_coll_list_same_ref<E>(a: &A2xList<E>, b: &A2xList<E>) -> bool {
+    std::ptr::eq(a, b)
 }
 
 pub fn a2x_coll_list_push<E: A2xCollElem>(l: &mut A2xList<E>, v: E) -> A2xResult<()> {

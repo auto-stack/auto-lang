@@ -688,6 +688,7 @@ fn source_annotation_by_name(
         VT::U64 => TypeRef::Builtin(TypeWord::U64),
         VT::F32 => TypeRef::Builtin(TypeWord::Float),
         VT::F64 => TypeRef::Builtin(TypeWord::F64),
+        VT::Dyn => TypeRef::Record(ident("dynamic")),
         VT::Rec(index) => record_instance_annotation(&record_name(index)?, tables, span),
         VT::List(index) => TypeRef::Generic {
             name: ident("List"),

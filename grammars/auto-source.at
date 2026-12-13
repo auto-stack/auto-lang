@@ -2395,6 +2395,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { fn-item(field: "function") }
             alt { type-item(field: "type") }
             alt(profiles: [auto, auto-packages]) { enum-item(field: "type") }
+            alt(profiles: [auto, auto-packages]) { spec-item(field: "spec") }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package, auto-packages]) { const-item(field: "const") }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package]) { use-tail-p(field: "use") }
             alt(profiles: [auto-packages]) { auto-use-tail-p(field: "use") }

@@ -2413,6 +2413,13 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 self.emit_line(&format!("a2x_list_clear({l})"));
                 Ok("None".to_string())
             }
+            hir::ExprKind::ListSameRef { lhs, rhs } => {
+                let l = self.lower_expr(*lhs)?;
+                let r = self.lower_expr(*rhs)?;
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = ({l} is {r})"));
+                Ok(t)
+            }
             hir::ExprKind::VariantCtor {
                 variant: _,
                 disc,

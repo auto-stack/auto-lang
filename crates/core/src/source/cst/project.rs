@@ -162,7 +162,21 @@ pub(crate) fn project_program_deferring_templates(
     profile: SourceProfile,
     age_face: bool,
 ) -> Result<(Program, SourceMetadata), Vec<Diagnostic>> {
-    project_program_with_caps(
+    let (program, meta, _) = project_program_deferring_templates_with_specs(
+        p, k, tree, snap, profile, age_face,
+    )?;
+    Ok((program, meta))
+}
+
+pub(crate) fn project_program_deferring_templates_with_specs(
+    p: &GrammarProgram,
+    k: &SourceKinds,
+    tree: &CstTree,
+    snap: &Snapshot,
+    profile: SourceProfile,
+    age_face: bool,
+) -> Result<(Program, SourceMetadata, Vec<SpecDecl>), Vec<Diagnostic>> {
+    project_program_with_caps_and_specs(
         p, k, tree, snap, profile, false, profile.is_auto_language(), true, age_face,
     )
 }
@@ -197,6 +211,31 @@ pub(crate) fn project_program_with_caps(
     defer_templates: bool,
     age_face: bool,
 ) -> Result<(Program, SourceMetadata), Vec<Diagnostic>> {
+    let (program, meta, _) = project_program_with_caps_and_specs(
+        p,
+        k,
+        tree,
+        snap,
+        profile,
+        ct_face,
+        instances_face,
+        defer_templates,
+        age_face,
+    )?;
+    Ok((program, meta))
+}
+
+pub(crate) fn project_program_with_caps_and_specs(
+    p: &GrammarProgram,
+    k: &SourceKinds,
+    tree: &CstTree,
+    snap: &Snapshot,
+    profile: SourceProfile,
+    ct_face: bool,
+    instances_face: bool,
+    defer_templates: bool,
+    age_face: bool,
+) -> Result<(Program, SourceMetadata, Vec<SpecDecl>), Vec<Diagnostic>> {
     // 词法层先行（旧 tokenize 全文件先行的首事实序）。
     // PLAN-936（T-04）：ct 面上字符串 token 仅作为 meta 字段选择子进入词法事实（值位置由
     // resolve 拒绝）。
@@ -396,7 +435,7 @@ pub(crate) fn project_program_with_caps(
         last_item_errored = false;
         let av_visible =
             attributed.is_none_or(|(wrapper, _)| attribute_targets_av(p, tree, snap, wrapper));
-        let (attribute_params, test, single) = attributed
+        let (attribute_params, test, single, _) = attributed
             .map_or_else(Default::default, |(wrapper, _)| {
                 eng.project_decl_attributes(wrapper, node, av_visible)
             });
@@ -799,12 +838,17 @@ pub(crate) fn project_program_with_caps(
     }
     // PLAN-963（T-03）：`type X as S` 遵从检查 + spec 默认方法注入。放在单态化
     // 之后：合成实例同样按具体方法签名核验，注入的默认体随实例一起进入 resolve。
-    for d in apply_spec_conformance(&mut items, &specs, profile.is_auto_language()) {
-        eng.cx.diags.push((d.span.start as u64, d));
-    }
-    if profile.is_auto_language() && !defer_templates && eng.cx.first_diag().is_none() {
-        for d in materialize_spec_values(&mut items, &specs) {
+    // 包模块面（`defer_templates && is_auto_language`）推迟到绑定器扁平程序后统一做，
+    // 以支持跨模块 `pub spec` 导出与继承。
+    let defer_specs = defer_templates && profile.is_auto_language();
+    if !defer_specs {
+        for d in apply_spec_conformance(&mut items, &specs, profile.is_auto_language()) {
             eng.cx.diags.push((d.span.start as u64, d));
+        }
+        if profile.is_auto_language() && !defer_templates && eng.cx.first_diag().is_none() {
+            for d in materialize_spec_values(&mut items, &specs) {
+                eng.cx.diags.push((d.span.start as u64, d));
+            }
         }
     }
     // PLAN-963（T-03）：spec 默认体注入的类型注解未经过首遍展开（spec 声明不在
@@ -812,10 +856,15 @@ pub(crate) fn project_program_with_caps(
     for d in expand_type_aliases(&mut items, &aliases, profile.is_auto_language()) {
         eng.cx.diags.push((d.span.start as u64, d));
     }
+    if defer_specs && !aliases.is_empty() {
+        for d in expand_type_aliases_in_specs(&mut specs, &aliases, profile.is_auto_language()) {
+            eng.cx.diags.push((d.span.start as u64, d));
+        }
+    }
     if let Some(first) = eng.cx.first_diag() {
         return Err(vec![first]);
     }
-    if items.is_empty() {
+    if items.is_empty() && !(defer_specs && !specs.is_empty()) {
         // 空程序区分（旧合同）：无任何非 trivia token → "expected `fn`, found end
         // of file"（span=EOF）；只有分隔符 token → Ok(empty)。
         let leaves = lex::collect_leaves(tree);
@@ -835,6 +884,7 @@ pub(crate) fn project_program_with_caps(
             pragmas,
             annotations: eng.cx.annotations,
         },
+        specs,
     ))
 }
 
@@ -7304,7 +7354,7 @@ impl<'a> Engine<'a> {
                 };
                 let column = FieldDecl { name: name.clone(), ty: TypeAnn {
                     kind: TypeRef::Builtin(word), span: value.span,
-                }, span };
+                }, readonly: false, span };
                 if columns.insert(name.name.clone(), column).is_some() {
                     return None;
                 }
@@ -9856,15 +9906,18 @@ impl<'a> Engine<'a> {
         wrapper: u32,
         owner: u32,
         av_visible: bool,
-    ) -> (Vec<TypeParamDecl>, Option<Span>, bool) {
+    ) -> (Vec<TypeParamDecl>, Option<Span>, bool, bool) {
         let kind = self.cx.tree.kind(owner);
         let function = kind == self.cx.k.fn_item;
         let method = kind == self.cx.k.static_method || kind == self.cx.k.view_method;
         let record = Some(kind) == self.cx.k.type_item;
+        let field = kind == self.cx.k.field_member
+            || self.rule_name_of_kind(kind) == "keyword-field-member";
         let body = function && self.cx.field_child(owner, "proto").is_none();
         let mut params = Vec::new();
         let mut test = None;
         let mut single = false;
+        let mut readonly = false;
         let mut seen = BTreeSet::new();
         for entry in attribute_entries(self.cx.p, self.cx.tree, wrapper) {
             let name_node = self.cx.field_child(entry, "name").expect("attribute name");
@@ -9922,6 +9975,15 @@ impl<'a> Engine<'a> {
                     self.cx.reject(diagnostic.span, || diagnostic);
                 }
                 continue;
+            } else if name == "readonly" {
+                if field && args.is_none() {
+                    readonly = true;
+                    continue;
+                }
+                Some((
+                    "source.attribute-position",
+                    "`readonly` applies to a record field and takes no arguments".into(),
+                ))
             } else if matches!(name.as_str(), "script" | "rust") {
                 Some((
                     "source.attribute-position",
@@ -9975,7 +10037,7 @@ impl<'a> Engine<'a> {
                 });
             }
         }
-        (params, test, single)
+        (params, test, single, readonly)
     }
 
     fn merge_attribute_params(
@@ -10165,7 +10227,7 @@ impl<'a> Engine<'a> {
         let mut params = Vec::new();
         if attributed.is_some() {
             let visible = attribute_targets_av(self.cx.p, self.cx.tree, self.cx.snap, wrapper);
-            (params, _, _) = self.project_decl_attributes(wrapper, node, visible);
+            (params, _, _, _) = self.project_decl_attributes(wrapper, node, visible);
             if !visible {
                 return None;
             }
@@ -11803,8 +11865,9 @@ impl<'a> Engine<'a> {
             if kind == self.cx.k.field_member
                 || self.rule_name_of_kind(kind) == "keyword-field-member"
             {
+                let mut readonly = false;
                 if self.cx.field_child(c, "attribute").is_some() {
-                    self.project_decl_attributes(c, c, true);
+                    (_, _, _, readonly) = self.project_decl_attributes(c, c, true);
                 }
                 let fname_leaf = self.cx.field_child(c, "name").expect("field name");
                 let fname = ident_of(&mut self.cx, fname_leaf);
@@ -11839,6 +11902,7 @@ impl<'a> Engine<'a> {
                     span,
                     name: fname,
                     ty,
+                    readonly,
                 });
             } else if let Some(method) = self.project_record_method(c, &name) {
                 methods.push(method);
@@ -16879,21 +16943,60 @@ fn self_param(span: Span) -> Diagnostic {
 // 方法解析——不需要 witness/dyn 表示，也不引入第二套语义。
 // ---------------------------------------------------------------------------
 
-/// Spec declarations are checked here. The ordinary surface can produce
-/// concrete dispatch variants from the verified conformance declarations.
-struct SpecDecl {
-    name: Ident,
-    span: Span,
-    /// PLAN-963（T-03）：通用 spec 的类型参数（`spec Storage<T>`）；实例化
-    /// 发生在 `as Storage<int>` 处，注入方法已是具体签名。
-    type_params: Vec<Ident>,
-    /// PLAN-963（T-05）：`spec Tool: Send + Sync` 的 super-spec（书写序）。
-    /// 遵从 `Tool` 即须同时满足其 super-spec 的方法义务（传递闭包）。
-    supers: Vec<Ident>,
-    /// PLAN-963（T-05）：关联类型名（`type Item`）——实现者须在遵从列表
-    /// 以命名实参 `as Container<Item=int>` 绑定。
-    assoc: Vec<Ident>,
-    methods: Vec<SpecMethodDecl>,
+/// `spec` conformance / witness materialization entry for flattened auto packages.
+pub(crate) fn apply_package_specs(items: &mut Vec<Item>, specs: &[SpecDecl]) -> Vec<Diagnostic> {
+    let mut diags = apply_spec_conformance(items, specs, true);
+    if diags.is_empty() {
+        diags.extend(materialize_spec_values(items, specs));
+    }
+    diags
+}
+
+fn type_ref_eq_ignoring_span(a: &TypeRef, b: &TypeRef) -> bool {
+    match (a, b) {
+        (TypeRef::Builtin(x), TypeRef::Builtin(y)) => x == y,
+        (TypeRef::Inferred, TypeRef::Inferred) => true,
+        (TypeRef::TyVar(x), TypeRef::TyVar(y)) => x.name == y.name,
+        (TypeRef::Record(x), TypeRef::Record(y)) => x.name == y.name,
+        (TypeRef::Optional(x), TypeRef::Optional(y))
+        | (TypeRef::ResultBang(x), TypeRef::ResultBang(y))
+        | (TypeRef::Stream(x), TypeRef::Stream(y)) => {
+            type_ref_eq_ignoring_span(&x.kind, &y.kind)
+        }
+        (TypeRef::Generic { name: nx, args: ax }, TypeRef::Generic { name: ny, args: ay }) => {
+            nx.name == ny.name
+                && ax.len() == ay.len()
+                && ax
+                    .iter()
+                    .zip(ay.iter())
+                    .all(|(x, y)| type_ref_eq_ignoring_span(&x.kind, &y.kind))
+        }
+        (TypeRef::Tuple(ax), TypeRef::Tuple(ay)) => {
+            ax.len() == ay.len()
+                && ax
+                    .iter()
+                    .zip(ay.iter())
+                    .all(|(x, y)| type_ref_eq_ignoring_span(&x.kind, &y.kind))
+        }
+        (
+            TypeRef::Function {
+                params: px,
+                result: rx,
+            },
+            TypeRef::Function {
+                params: py,
+                result: ry,
+            },
+        ) => {
+            px.len() == py.len()
+                && px
+                    .iter()
+                    .zip(py.iter())
+                    .all(|(x, y)| type_ref_eq_ignoring_span(&x.kind, &y.kind))
+                && type_ref_eq_ignoring_span(&rx.kind, &ry.kind)
+        }
+        _ => false,
+    }
 }
 
 /// 投影侧 `ext Type { .. }`（不进 AST；方法在单态化/遵从检查前合入该类型）。
@@ -16958,15 +17061,6 @@ fn merge_ext_blocks(
         }
     }
     diags
-}
-
-/// spec 方法签名：抽象（无体）或默认（有体，可被实现者的显式方法覆盖）。
-struct SpecMethodDecl {
-    name: Ident,
-    params: Vec<Param>,
-    ret: TypeAnn,
-    body: Option<Block>,
-    span: Span,
 }
 
 /// PLAN-963（T-03）：核验每个声明遵从的类型，并把默认方法注入到**具体**
@@ -17181,7 +17275,7 @@ fn apply_spec_conformance(
             }
             for (k, v) in bound.iter() {
                 match assoc_bound.get(k) {
-                    Some(prev) if prev.kind != v.kind => {
+                    Some(prev) if !type_ref_eq_ignoring_span(&prev.kind, &v.kind) => {
                         diags.push(Diagnostic::new(
                             Stage::Text,
                             "source.unsupported",
@@ -17260,11 +17354,11 @@ fn apply_spec_conformance(
                         // 显式实现优先于默认体；签名必须与 spec 一致（按类型
                         // kind 比较，span 不参与语义身份）。
                         let same = f.params.len() == m_params.len()
-                            && f.ret.kind == m_ret.kind
+                            && type_ref_eq_ignoring_span(&f.ret.kind, &m_ret.kind)
                             && f.params
                                 .iter()
                                 .zip(m_params.iter())
-                                .all(|(a, b)| a.ty.kind == b.ty.kind);
+                                .all(|(a, b)| type_ref_eq_ignoring_span(&a.ty.kind, &b.ty.kind));
                         if !same {
                             let sp = m.name.span;
                             let mn = m.name.name.clone();
@@ -17590,10 +17684,16 @@ pub(crate) fn monomorphize_package_program(
     items: &mut Vec<Item>,
     ordinary: bool,
 ) -> (Vec<Diagnostic>, BTreeMap<String, String>) {
-    // 包模块面无 spec（`spec` 不在 packages-modules 裁剪内），遵从核验空转。
-    let specs: Vec<SpecDecl> = Vec::new();
+    monomorphize_package_program_with_specs(items, &[], ordinary)
+}
+
+pub(crate) fn monomorphize_package_program_with_specs(
+    items: &mut Vec<Item>,
+    specs: &[SpecDecl],
+    ordinary: bool,
+) -> (Vec<Diagnostic>, BTreeMap<String, String>) {
     let keep_templates = ordinary && has_dependent_record_uses(items);
-    expand_user_generic_types_with_origins(items, &specs, keep_templates, ordinary)
+    expand_user_generic_types_with_origins(items, specs, keep_templates, ordinary)
 }
 
 fn expand_user_generic_types_with_origins(
@@ -17798,6 +17898,39 @@ fn expand_type_aliases(
     }
     diags.append(&mut ex.diags);
     diags
+}
+
+fn expand_type_aliases_in_specs(
+    specs: &mut [SpecDecl],
+    aliases: &[TypeAliasDecl],
+    _explicit_type_arguments: bool,
+) -> Vec<Diagnostic> {
+    if aliases.is_empty() || specs.is_empty() {
+        return Vec::new();
+    }
+    let mut map: BTreeMap<String, TypeAnn> = BTreeMap::new();
+    for a in aliases {
+        map.entry(a.name.name.clone()).or_insert_with(|| a.target.clone());
+    }
+    let mut ex = TypeSubst {
+        map,
+        diags: Vec::new(),
+        depth: 0,
+        cycle_code: "source.alias-cycle",
+        cycle_msg: "type alias cycle: expanding the alias chain does not terminate",
+    };
+    for s in specs.iter_mut() {
+        for m in s.methods.iter_mut() {
+            for p in m.params.iter_mut() {
+                p.ty = ex.ann(&p.ty);
+            }
+            m.ret = ex.ann(&m.ret);
+            if let Some(body) = m.body.as_mut() {
+                ex.rewrite_block(body);
+            }
+        }
+    }
+    ex.diags
 }
 
 struct TypeSubst {
@@ -18052,51 +18185,91 @@ impl GenericExpand {
     /// 记录名（并登记/合成实例）。注解驱动的换名只覆盖带注解的位置，本遍
     /// 覆盖任意表达式位置（调用实参、字段值、返回、条件……）。
     fn resolve_typed_ctor(&mut self, e: &mut Expr) {
-        let ExprKind::CtorNamed { ty, args, .. } = &mut e.kind else {
-            return;
-        };
-        if args.is_empty() {
+        let span = e.span;
+        if let ExprKind::CtorNamed { ty, args, .. } = &mut e.kind {
+            if args.is_empty() {
+                return;
+            }
+            if let Some(aliases) = self.aliases.as_mut() {
+                for arg in args {
+                    *arg = aliases.ann(arg);
+                }
+                return;
+            }
+            if self.keep_templates && args.iter().any(type_contains_variable) {
+                return;
+            }
+            let name = ty.clone();
+            let taken = std::mem::take(args);
+            // 非泛型/实参个数不符：具名拒（不静默丢实参）。
+            match self.templates.get(&name.name) {
+                None => {
+                    self.diags.push(Diagnostic::new(
+                        Stage::Text,
+                        "source.unsupported",
+                        format!("type `{}` takes no type arguments", name.name),
+                        span,
+                    ));
+                    return;
+                }
+                Some(tpl) if tpl.type_params.len() != taken.len() => {
+                    self.diags.push(Diagnostic::new(
+                        Stage::Text,
+                        "source.unsupported",
+                        format!(
+                            "generic type `{}` takes {} type argument(s), got {}",
+                            name.name,
+                            tpl.type_params.len(),
+                            taken.len()
+                        ),
+                        span,
+                    ));
+                    return;
+                }
+                Some(_) => {}
+            }
+            let resolved = self.ann(&TypeAnn {
+                kind: TypeRef::Generic { name, args: taken },
+                span,
+            });
+            let TypeRef::Record(id) = resolved.kind else {
+                return;
+            };
+            if let ExprKind::CtorNamed { ty, .. } = &mut e.kind {
+                ty.name = id.name;
+                ty.span = id.span;
+            }
             return;
         }
-        if let Some(aliases) = self.aliases.as_mut() {
-            for arg in args {
-                *arg = aliases.ann(arg);
-            }
+        if self.aliases.is_some() {
+            return;
+        }
+        let ExprKind::GenericType { name, args } = &mut e.kind else {
+            return;
+        };
+        if args.is_empty() || !self.templates.contains_key(&name.name) {
             return;
         }
         if self.keep_templates && args.iter().any(type_contains_variable) {
             return;
         }
-        let span = e.span;
-        let name = ty.clone();
-        let taken = std::mem::take(args);
-        // 非泛型/实参个数不符：具名拒（不静默丢实参）。
-        match self.templates.get(&name.name) {
-            None => {
-                self.diags.push(Diagnostic::new(
-                    Stage::Text,
-                    "source.unsupported",
-                    format!("type `{}` takes no type arguments", name.name),
-                    span,
-                ));
-                return;
-            }
-            Some(tpl) if tpl.type_params.len() != taken.len() => {
-                self.diags.push(Diagnostic::new(
-                    Stage::Text,
-                    "source.unsupported",
-                    format!(
-                        "generic type `{}` takes {} type argument(s), got {}",
-                        name.name,
-                        tpl.type_params.len(),
-                        taken.len()
-                    ),
-                    span,
-                ));
-                return;
-            }
-            Some(_) => {}
+        let tpl_len = self.templates[&name.name].type_params.len();
+        if tpl_len != args.len() {
+            self.diags.push(Diagnostic::new(
+                Stage::Text,
+                "source.unsupported",
+                format!(
+                    "generic type `{}` takes {} type argument(s), got {}",
+                    name.name,
+                    tpl_len,
+                    args.len()
+                ),
+                span,
+            ));
+            return;
         }
+        let name = name.clone();
+        let taken = std::mem::take(args);
         let resolved = self.ann(&TypeAnn {
             kind: TypeRef::Generic { name, args: taken },
             span,
@@ -18104,10 +18277,7 @@ impl GenericExpand {
         let TypeRef::Record(id) = resolved.kind else {
             return;
         };
-        if let ExprKind::CtorNamed { ty, .. } = &mut e.kind {
-            ty.name = id.name;
-            ty.span = id.span;
-        }
+        e.kind = ExprKind::Var(id);
     }
 
     fn resolve_typed_ctors_in_expr(&mut self, mut e: &mut Expr) {
@@ -18558,6 +18728,7 @@ impl GenericExpand {
                     fields.push(FieldDecl {
                         name: f.name.clone(),
                         ty: self.ann(&sub),
+                        readonly: f.readonly,
                         span: f.span,
                     });
                 }
@@ -18634,7 +18805,25 @@ fn type_spelling(a: &TypeAnn) -> Option<String> {
         // `str` 是借用视图、`Str` 是 owned，两者拼写不同即不同实例。
         TypeRef::Builtin(TypeWord::Str) => Some("str".into()),
         TypeRef::Builtin(TypeWord::StrOwned) => Some("Str".into()),
+        TypeRef::Builtin(TypeWord::I8) => Some("i8".into()),
+        TypeRef::Builtin(TypeWord::U8) | TypeRef::Builtin(TypeWord::Byte) => Some("u8".into()),
+        TypeRef::Builtin(TypeWord::Uint) | TypeRef::Builtin(TypeWord::U32) => Some("u32".into()),
+        TypeRef::Builtin(TypeWord::I64) => Some("i64".into()),
+        TypeRef::Builtin(TypeWord::U64) => Some("u64".into()),
+        TypeRef::Builtin(TypeWord::Float) => Some("f32".into()),
+        TypeRef::Builtin(TypeWord::Double) | TypeRef::Builtin(TypeWord::F64) => Some("f64".into()),
+        TypeRef::Builtin(TypeWord::Char) => Some("char".into()),
+        TypeRef::Builtin(TypeWord::Void) => Some("void".into()),
         TypeRef::Record(id) => Some(id.name.clone()),
+        TypeRef::Optional(inner) => Some(format!("opt_{}", type_spelling(inner)?)),
+        TypeRef::Generic { name, args } if !args.is_empty() => {
+            let parts = args.iter().map(type_spelling).collect::<Option<Vec<_>>>()?;
+            Some(format!("{}_{}", name.name, parts.join("_")))
+        }
+        TypeRef::Tuple(elems) if !elems.is_empty() => {
+            let parts = elems.iter().map(type_spelling).collect::<Option<Vec<_>>>()?;
+            Some(format!("tup_{}", parts.join("_")))
+        }
         _ => None,
     }
 }
@@ -18676,30 +18865,273 @@ fn subst_ty(a: &TypeAnn, subst: &BTreeMap<String, TypeAnn>) -> TypeAnn {
     }
 }
 
+fn subst_arg(a: &mut Arg, subst: &BTreeMap<String, TypeAnn>) {
+    match a {
+        Arg::Pos(e) | Arg::MovePos(e) => subst_expr(e, subst),
+        Arg::Named { value, .. } => subst_expr(value, subst),
+    }
+}
+
+fn subst_expr(e: &mut Expr, subst: &BTreeMap<String, TypeAnn>) {
+    match &mut e.kind {
+        ExprKind::TupleLit(items) | ExprKind::ArrayLit(items) => {
+            for x in items.iter_mut() {
+                subst_expr(x, subst);
+            }
+        }
+        ExprKind::GridLit { rows, .. } => {
+            for row in rows.iter_mut() {
+                for x in row.iter_mut() {
+                    subst_expr(x, subst);
+                }
+            }
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            subst_expr(cond, subst);
+            subst_expr(value, subst);
+        }
+        ExprKind::Index { base, index } => {
+            subst_expr(base, subst);
+            subst_expr(index, subst);
+        }
+        ExprKind::PySlice { base, bounds } => {
+            subst_expr(base, subst);
+            for b in bounds.iter_mut().flatten() {
+                subst_expr(b, subst);
+            }
+        }
+        ExprKind::ObjectLit { fields } => {
+            for f in fields.iter_mut() {
+                subst_expr(&mut f.value, subst);
+            }
+        }
+        ExprKind::TextDisplay(inner)
+        | ExprKind::Await(inner)
+        | ExprKind::Go(inner)
+        | ExprKind::HashExpr { expr: inner }
+        | ExprKind::Propagate { inner } => subst_expr(inner, subst),
+        ExprKind::Range { start, end, .. } => {
+            subst_expr(start, subst);
+            subst_expr(end, subst);
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            subst_expr(cond, subst);
+            subst_expr(then, subst);
+            for (c, v) in else_chain.iter_mut() {
+                subst_expr(c, subst);
+                subst_expr(v, subst);
+            }
+            if let Some(el) = els {
+                subst_expr(el, subst);
+            }
+        }
+        ExprKind::Method { recv, args, .. } => {
+            subst_expr(recv, subst);
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::MethodCall {
+            recv,
+            args,
+            instance,
+            ..
+        } => {
+            if let Some(inst) = instance {
+                for ty in inst.types.iter_mut() {
+                    *ty = subst_ty(ty, subst);
+                }
+            }
+            subst_expr(recv, subst);
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::Call { args, .. } => {
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::ConstCall { types, args, .. } => {
+            for ty in types.iter_mut() {
+                *ty = subst_ty(ty, subst);
+            }
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::CallValue { callee, args } => {
+            subst_expr(callee, subst);
+            for a in args.iter_mut() {
+                subst_arg(a, subst);
+            }
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            subst_expr(lhs, subst);
+            subst_expr(rhs, subst);
+        }
+        ExprKind::Unary { operand, .. } => subst_expr(operand, subst),
+        ExprKind::CtorNamed { args, fields, .. } => {
+            for ty in args.iter_mut() {
+                *ty = subst_ty(ty, subst);
+            }
+            for f in fields.iter_mut() {
+                subst_expr(&mut f.value, subst);
+            }
+        }
+        ExprKind::Field { base, .. } => subst_expr(base, subst),
+        ExprKind::GenericType { args, .. } => {
+            for ty in args.iter_mut() {
+                *ty = subst_ty(ty, subst);
+            }
+        }
+        ExprKind::Closure {
+            params,
+            result,
+            body,
+            ..
+        } => {
+            for p in params.iter_mut() {
+                p.ty = subst_ty(&p.ty, subst);
+            }
+            if let Some(r) = result {
+                *r = subst_ty(r, subst);
+            }
+            match &mut **body {
+                ClosureBody::Expr(ex) => subst_expr(ex, subst),
+                ClosureBody::Block(b) => subst_block_lets(b, subst),
+            }
+        }
+        ExprKind::UnwrapOr { inner, fallback } => {
+            subst_expr(inner, subst);
+            subst_expr(fallback, subst);
+        }
+        ExprKind::IsExpr { scrutinee, arms } => {
+            subst_expr(scrutinee, subst);
+            for arm in arms.iter_mut() {
+                if let Some(g) = &mut arm.guard {
+                    subst_expr(g, subst);
+                }
+                match &mut arm.body {
+                    AggArmBody::Block(b) => subst_block_lets(b, subst),
+                    AggArmBody::Expr(ex) => subst_expr(ex, subst),
+                }
+            }
+        }
+        ExprKind::IntLit(_)
+        | ExprKind::NilLit
+        | ExprKind::TypedLit { .. }
+        | ExprKind::BoolLit(_)
+        | ExprKind::Var(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::TypeWordArg(_)
+        | ExprKind::ViewArg { .. }
+        | ExprKind::MutArg { .. } => {}
+    }
+}
+
 fn subst_block_lets(b: &mut Block, subst: &BTreeMap<String, TypeAnn>) {
     for s in b.stmts.iter_mut() {
         match s {
-            Stmt::Let { ann, .. } => {
+            Stmt::ExprStmt { value, .. } => subst_expr(value, subst),
+            Stmt::Let { ann, value, .. } => {
                 if let Some(a) = ann {
                     *a = subst_ty(a, subst);
                 }
+                subst_expr(value, subst);
             }
-            Stmt::If { then, els, .. } => {
+            Stmt::VarUninit { ann, .. } => {
+                *ann = subst_ty(ann, subst);
+            }
+            Stmt::Assign { value, .. } => subst_expr(value, subst),
+            Stmt::IndexAssign(ia) => {
+                subst_expr(&mut ia.index, subst);
+                subst_expr(&mut ia.value, subst);
+            }
+            Stmt::PlaceAssign(pa) => {
+                for step in pa.steps.iter_mut() {
+                    if let PlaceStep::Index(idx) = step {
+                        subst_expr(idx, subst);
+                    }
+                }
+                subst_expr(&mut pa.value, subst);
+            }
+            Stmt::LetDestruct { value, .. } | Stmt::Return { value, .. } | Stmt::Yield { value, .. } => {
+                subst_expr(value, subst);
+            }
+            Stmt::If { cond, then, els, .. } => {
+                subst_expr(cond, subst);
                 subst_block_lets(then, subst);
                 if let Some(e) = els {
                     subst_block_lets(e, subst);
                 }
             }
-            Stmt::While { body, .. } => subst_block_lets(body, subst),
-            Stmt::Loop { body, .. } => subst_block_lets(body, subst),
-            Stmt::ForIn { body, .. } => subst_block_lets(body, subst),
-            Stmt::Hold { body, .. } => subst_block_lets(body, subst),
+            Stmt::While { cond, body, .. } => {
+                subst_expr(cond, subst);
+                subst_block_lets(body, subst);
+            }
+            Stmt::Loop { body, .. } | Stmt::Hold { body, .. } => subst_block_lets(body, subst),
+            Stmt::ForIn { iter, body, .. } => {
+                subst_expr(iter, subst);
+                subst_block_lets(body, subst);
+            }
+            Stmt::With { expr, body, .. } => {
+                subst_expr(expr, subst);
+                subst_block_lets(body, subst);
+            }
             Stmt::IsMatch { arms, .. } => {
                 for arm in arms.iter_mut() {
                     subst_block_lets(&mut arm.body, subst);
                 }
             }
-            _ => {}
+            Stmt::AggIsMatch { scrutinee, arms, .. } => {
+                subst_expr(scrutinee, subst);
+                for arm in arms.iter_mut() {
+                    if let Some(g) = &mut arm.guard {
+                        subst_expr(g, subst);
+                    }
+                    match &mut arm.body {
+                        AggArmBody::Block(bl) => subst_block_lets(bl, subst),
+                        AggArmBody::Expr(ex) => subst_expr(ex, subst),
+                    }
+                }
+            }
+            Stmt::Try { body, catch, finally, .. } => {
+                subst_block_lets(body, subst);
+                if let Some(c) = catch {
+                    subst_block_lets(&mut c.body, subst);
+                }
+                if let Some(f) = finally {
+                    subst_block_lets(f, subst);
+                }
+            }
+            Stmt::HashIf { then, els, .. } => {
+                subst_block_lets(then, subst);
+                if let Some(e) = els {
+                    subst_block_lets(e, subst);
+                }
+            }
+            Stmt::HashFor { body, .. } => subst_block_lets(body, subst),
+            Stmt::HashIs { arms, .. } => {
+                for arm in arms.iter_mut() {
+                    subst_block_lets(&mut arm.body, subst);
+                }
+            }
+            Stmt::NestedFn { item } => {
+                for p in item.params.iter_mut() {
+                    p.ty = subst_ty(&p.ty, subst);
+                }
+                item.ret = subst_ty(&item.ret, subst);
+                subst_block_lets(&mut item.body, subst);
+            }
+            Stmt::Break { .. } | Stmt::Continue { .. } => {}
         }
     }
 }

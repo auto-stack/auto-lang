@@ -3035,6 +3035,23 @@ impl<'d> Binder<'d> {
                     hir::ExprKind::ListRemove { list, index }
                 }
             }
+            "list_same_ref" => {
+                let Some((lt, lspan)) = self.text_ref(&fields, "lhs") else {
+                    return None;
+                };
+                let lhs = match self.resolve_in(&lt, lspan, "ExprRef", &body.exprs, expr_sibs) {
+                    Some(e) => hir::ExprId(e),
+                    None => return None,
+                };
+                let Some((rt, rspan)) = self.text_ref(&fields, "rhs") else {
+                    return None;
+                };
+                let rhs = match self.resolve_in(&rt, rspan, "ExprRef", &body.exprs, expr_sibs) {
+                    Some(e) => hir::ExprId(e),
+                    None => return None,
+                };
+                hir::ExprKind::ListSameRef { lhs, rhs }
+            }
             "list_insert" | "list_set" => {
                 let Some((lt, lspan)) = self.text_ref(&fields, "list") else {
                     return None;
@@ -4218,6 +4235,7 @@ fn write_expr(w: &mut Writer, e: &hir::Expr, b: &hir::Body, m: &hir::Module) {
         hir::ExprKind::ListSet { .. } => "list_set",
         hir::ExprKind::ListRemove { .. } => "list_remove",
         hir::ExprKind::ListClear { .. } => "list_clear",
+        hir::ExprKind::ListSameRef { .. } => "list_same_ref",
         hir::ExprKind::VariantCtor { .. } => "variant_ctor",
         hir::ExprKind::VariantGuardTest { .. } => "variant_guard_test",
         hir::ExprKind::VariantProject { .. } => "variant_project",
@@ -4486,6 +4504,16 @@ fn write_expr(w: &mut Writer, e: &hir::Expr, b: &hir::Body, m: &hir::Module) {
             body_fields.push(format!(
                 "list: {}",
                 quote(&b.exprs[list.0 as usize].id_text)
+            ));
+        }
+        hir::ExprKind::ListSameRef { lhs, rhs } => {
+            body_fields.push(format!(
+                "lhs: {}",
+                quote(&b.exprs[lhs.0 as usize].id_text)
+            ));
+            body_fields.push(format!(
+                "rhs: {}",
+                quote(&b.exprs[rhs.0 as usize].id_text)
             ));
         }
         hir::ExprKind::ListPush { list, value } => {

@@ -426,6 +426,7 @@ fn scan_expr(m: &hir::Module, body: &hir::Body, root: hir::ExprId) -> ExprScan {
             | hir::ExprKind::ListSet { .. }
             | hir::ExprKind::ListRemove { .. }
             | hir::ExprKind::ListClear { .. }
+            | hir::ExprKind::ListSameRef { .. }
             | hir::ExprKind::VariantCtor { .. }
             | hir::ExprKind::VariantGuardTest { .. }
             | hir::ExprKind::VariantProject { .. } => {}

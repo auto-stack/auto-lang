@@ -8759,6 +8759,7 @@ fn expr_kind_name(k: &hir::ExprKind) -> &'static str {
         ListSet { .. } => "list-set",
         ListRemove { .. } => "list-remove",
         ListClear { .. } => "list-clear",
+        ListSameRef { .. } => "list-same-ref",
         VariantCtor { .. } => "variant-ctor",
         VariantGuardTest { .. } => "variant-guard-test",
         VariantProject { .. } => "variant-project",

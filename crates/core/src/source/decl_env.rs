@@ -724,6 +724,7 @@ pub fn decl_env_restore_with_foreign(
                         Ok(ResolvedField {
                             name: n.clone(),
                             vt: vt_parse(t)?,
+                            readonly: false,
                             span: Span { start: *s, end: *e },
                         })
                     })

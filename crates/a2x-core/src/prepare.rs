@@ -348,6 +348,11 @@ fn collect_expr(
                 ops.insert("list_clear");
                 stack.push((*list, d + 1));
             }
+            hir::ExprKind::ListSameRef { lhs, rhs } => {
+                ops.insert("list_same_ref");
+                stack.push((*lhs, d + 1));
+                stack.push((*rhs, d + 1));
+            }
             hir::ExprKind::VariantCtor { payload, .. } => {
                 ops.insert("variant_ctor");
                 if let Some(p) = payload {
@@ -1003,6 +1008,13 @@ fn ser_expr(
         hir::ExprKind::ListClear { list } => {
             out.push_str("lclr(");
             ser_expr(view, f, *list, canon, next, out, depth + 1)?;
+            out.push(')');
+        }
+        hir::ExprKind::ListSameRef { lhs, rhs } => {
+            out.push_str("lsr(");
+            ser_expr(view, f, *lhs, canon, next, out, depth + 1)?;
+            out.push(',');
+            ser_expr(view, f, *rhs, canon, next, out, depth + 1)?;
             out.push(')');
         }
         hir::ExprKind::VariantCtor {

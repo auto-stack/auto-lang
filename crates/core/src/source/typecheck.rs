@@ -794,6 +794,18 @@ fn check_expr(
                     expect_vt(program, diags, VT::Unit, e.vt, e.span);
                 }
             }
+            RExprKind::ListSameRef { lhs, rhs } => {
+                stack.push(lhs.as_ref());
+                stack.push(rhs.as_ref());
+                if !matches!(lhs.vt, VT::List(_)) {
+                    expect_vt(program, diags, VT::List(0), lhs.vt, lhs.span);
+                } else if rhs.vt != lhs.vt {
+                    expect_vt(program, diags, lhs.vt, rhs.vt, rhs.span);
+                }
+                if e.vt != VT::Bool {
+                    expect_vt(program, diags, VT::Bool, e.vt, e.span);
+                }
+            }
             RExprKind::ListPush { list, value } => {
                 stack.push(list.as_ref());
                 stack.push(value.as_ref());

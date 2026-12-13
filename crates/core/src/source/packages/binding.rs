@@ -413,6 +413,7 @@ pub fn init_symbol(package: &str, module: &str) -> String {
 struct UnitDecls {
     fns: BTreeMap<String, Span>,
     types: BTreeMap<String, Span>,
+    specs: BTreeMap<String, Span>,
     consts: BTreeMap<String, Span>,
     stores: BTreeMap<String, Span>,
 }
@@ -2171,6 +2172,7 @@ fn bind_package_syntax_inner(
         let mut d = UnitDecls {
             fns: BTreeMap::new(),
             types: BTreeMap::new(),
+            specs: BTreeMap::new(),
             consts: BTreeMap::new(),
             stores: BTreeMap::new(),
         };
@@ -2252,6 +2254,19 @@ fn bind_package_syntax_inner(
                 Item::UseRs(_) | Item::UsePy(_) | Item::Task(_) => unreachable!(),
                 Item::Node(_) | Item::ExternType(_) => None,
             };
+        }
+        for spec in &unit.specs {
+            if all.insert(spec.name.name.clone(), spec.name.span).is_some()
+                || unit.imports.iter().any(|i| i.bound_name() == spec.name.name)
+            {
+                return Err(fail(
+                    key,
+                    "source.module-duplicate-declaration",
+                    format!("duplicate declaration `{}`", spec.name.name),
+                    spec.name.span,
+                ));
+            }
+            d.specs.insert(spec.name.name.clone(), spec.name.span);
         }
         decls.insert(key.clone(), d);
     }
@@ -2463,7 +2478,7 @@ fn bind_package_syntax_inner(
                     ))
                 };
             }
-            if d.types.contains_key(&cursor.1) {
+            if d.types.contains_key(&cursor.1) || d.specs.contains_key(&cursor.1) {
                 return if exported {
                     Ok(Target::Type(type_symbol(pkg, module, &cursor.1)))
                 } else {
@@ -2686,6 +2701,7 @@ fn bind_package_syntax_inner(
                 };
                 d.fns.contains_key(item)
                     || d.types.contains_key(item)
+                    || d.specs.contains_key(item)
                     || d.consts.contains_key(item)
                     || d.stores.contains_key(item)
                     || u.imports
@@ -3010,6 +3026,8 @@ fn bind_package_syntax_inner(
 
     // ---- 体改写（名字 mangle、限定调用/常量读取、全局 get/set）----
     let mut program_items: Vec<Item> = Vec::new();
+    let mut all_specs: Vec<crate::source::ast::SpecDecl> = Vec::new();
+    let mut spec_origins: BTreeMap<String, (String, String, String)> = BTreeMap::new();
     let mut segments: Vec<PackageSegment> = Vec::new();
     let mut origins: BTreeMap<String, (String, String, String)> = BTreeMap::new();
     let mut type_origins: BTreeMap<String, (String, String, String)> = BTreeMap::new();
@@ -3218,6 +3236,24 @@ fn bind_package_syntax_inner(
                     // 程序级单态化；成员里的 `T` 只在本模板范围内是合法类型变量。
                     let saved_tyvars = std::mem::take(&mut walker.tyvars);
                     walker.tyvars = t.type_params.iter().map(|p| p.name.name.clone()).collect();
+                    for tp in &mut t.type_params {
+                        if let Some(bound) = &mut tp.bound {
+                            if !(walker.auto_language && bound.name == "JsonEncodable") {
+                                bound.name = walker.type_name(bound)?;
+                            }
+                        }
+                    }
+                    for conform in &mut t.conforms {
+                        if !(walker.auto_language && conform.name.name == "JsonEncodable") {
+                            conform.name.name = walker.type_name(&conform.name)?;
+                        }
+                        for arg in &mut conform.args {
+                            walker.walk_ann(arg)?;
+                        }
+                        for (_, assoc_ty) in &mut conform.assoc {
+                            walker.walk_ann(assoc_ty)?;
+                        }
+                    }
                     for fd in &mut t.fields {
                         walker.walk_ann(&mut fd.ty)?;
                     }
@@ -3294,6 +3330,8 @@ fn bind_package_syntax_inner(
                 Item::Enum(original) => {
                     let owner = type_symbol(pkg, module, &original.name.name);
                     let mut item = original.clone();
+                    let saved_tyvars = std::mem::take(&mut walker.tyvars);
+                    walker.tyvars = item.type_params.iter().map(|p| p.name.name.clone()).collect();
                     walker.current_owner.clone_from(&owner);
                     for arm in &mut item.arms {
                         if let Some(payload) = &mut arm.payload {
@@ -3323,6 +3361,7 @@ fn bind_package_syntax_inner(
                         });
                         shift_fn(method, offset);
                     }
+                    walker.tyvars = saved_tyvars;
                     type_origins.insert(owner.clone(), (pkg.into(), module.into(), original.name.name.clone()));
                     item.name.name = owner;
                     sh(&mut item.name.span, offset);
@@ -3330,6 +3369,36 @@ fn bind_package_syntax_inner(
                     program_items.push(Item::Enum(item));
                 }
             }
+        }
+        for spec_decl in &unit.specs {
+            let owner = type_symbol(pkg, module, &spec_decl.name.name);
+            let orig_name = spec_decl.name.name.clone();
+            let mut spec = spec_decl.clone();
+            let saved_tyvars = std::mem::take(&mut walker.tyvars);
+            walker.tyvars = spec.type_params.iter().map(|p| p.name.clone()).collect();
+            walker.tyvars.extend(spec.assoc.iter().map(|a| a.name.clone()));
+            for sup in &mut spec.supers {
+                sup.name = walker.type_name(sup)?;
+            }
+            for m in &mut spec.methods {
+                let m_owner = format!("{owner}.{}", m.name.name);
+                walker.current_owner = m_owner;
+                walker.walk_ann(&mut m.ret)?;
+                for p in &mut m.params {
+                    walker.walk_ann(&mut p.ty)?;
+                }
+                if let Some(body) = &mut m.body {
+                    let mut locals: BTreeSet<String> =
+                        m.params.iter().map(|p| p.name.name.clone()).collect();
+                    locals.insert("self".into());
+                    walker.walk_block(body, locals)?;
+                }
+            }
+            walker.tyvars = saved_tyvars;
+            spec_origins.insert(owner.clone(), (pkg.into(), module.into(), orig_name));
+            spec.name.name = owner;
+            shift_spec(&mut spec, offset);
+            all_specs.push(spec);
         }
         drop(walker);
         if !inits.is_empty() {
@@ -3359,8 +3428,11 @@ fn bind_package_syntax_inner(
     // `Point<int>` mangle 成「模板符号 + 实参」，此处按模板合成具体实例（实例
     // 符号由已 mangle 的模板符号派生，天然区分两包同名模板），并把实例成员
     // 归属与源位置补登记。const/store 的值体与注解同在本程序内，一并改写。
-    let (mono_diags, mono_origins) =
-        crate::source::cst::monomorphize_package_program(&mut program_items, face == Faces::Auto);
+    let (mono_diags, mono_origins) = crate::source::cst::monomorphize_package_program_with_specs(
+        &mut program_items,
+        &all_specs,
+        face == Faces::Auto,
+    );
     if let Some(d) = mono_diags
         .into_iter()
         .min_by_key(|d| (d.span.start, d.span.end))
@@ -3407,6 +3479,45 @@ fn bind_package_syntax_inner(
             })
             .collect();
         type_origins.retain(|k, _| live.contains(k));
+    }
+    if face == Faces::Auto && !all_specs.is_empty() {
+        let spec_diags = crate::source::cst::apply_package_specs(&mut program_items, &all_specs);
+        if let Some(d) = spec_diags
+            .into_iter()
+            .min_by_key(|d| (d.span.start, d.span.end))
+        {
+            return Err(locate_flat(&segments, d));
+        }
+        for item in &program_items {
+            match item {
+                Item::Enum(en) if en.spec_witnesses => {
+                    if let Some((pkg, module, short)) = spec_origins.get(&en.name.name).cloned() {
+                        type_origins.insert(
+                            en.name.name.clone(),
+                            (pkg.clone(), module.clone(), short.clone()),
+                        );
+                        for m in &en.methods {
+                            origins.insert(
+                                format!("{}.{}", en.name.name, m.name.name),
+                                (pkg.clone(), module.clone(), format!("{short}.{}", m.name.name)),
+                            );
+                        }
+                    }
+                }
+                Item::Type(t) => {
+                    if let Some((pkg, module, short)) = type_origins.get(&t.name.name).cloned() {
+                        for m in &t.methods {
+                            origins
+                                .entry(format!("{}.{}", t.name.name, m.name.name))
+                                .or_insert_with(|| {
+                                    (pkg.clone(), module.clone(), format!("{short}.{}", m.name.name))
+                                });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     // ---- 值初始化图：g 依赖 h 当 g 的初始化（经被调函数传递）读 h ----
@@ -3747,6 +3858,35 @@ fn shift_type(t: &mut TypeItem, offset: usize) {
     }
     for m in &mut t.methods {
         shift_fn(m, offset);
+    }
+}
+fn shift_spec(s: &mut crate::source::ast::SpecDecl, offset: usize) {
+    sh(&mut s.name.span, offset);
+    sh(&mut s.span, offset);
+    for tp in &mut s.type_params {
+        sh(&mut tp.span, offset);
+    }
+    for sup in &mut s.supers {
+        sh(&mut sup.span, offset);
+    }
+    for a in &mut s.assoc {
+        sh(&mut a.span, offset);
+    }
+    for m in &mut s.methods {
+        sh(&mut m.name.span, offset);
+        sh(&mut m.span, offset);
+        for p in &mut m.params {
+            sh(&mut p.name.span, offset);
+            shift_ann(&mut p.ty, offset);
+            if let Some(default) = &mut p.default {
+                shift_expr(default, offset);
+            }
+            sh(&mut p.span, offset);
+        }
+        shift_ann(&mut m.ret, offset);
+        if let Some(body) = &mut m.body {
+            shift_block(body, offset);
+        }
     }
 }
 fn shift_block(b: &mut Block, offset: usize) {
@@ -4465,7 +4605,9 @@ impl<'a> Walker<'a> {
                 ));
             }
         }
-        if self.my_decls().types.contains_key(&name.name) {
+        if self.my_decls().types.contains_key(&name.name)
+            || self.my_decls().specs.contains_key(&name.name)
+        {
             return Ok(type_symbol(self.pkg(), self.module(), &name.name));
         }
         // PLAN-981：AGE typed 端口是内建领域类型——不是模块符号，保持原名交
@@ -4577,6 +4719,7 @@ impl<'a> Walker<'a> {
     }
     fn is_type_name(&self, name: &str) -> bool {
         self.my_decls().types.contains_key(name)
+            || self.my_decls().specs.contains_key(name)
             || self.binds.get(name).is_some_and(|b| b.is_type)
             // PLAN-981：AGE typed 端口（`Material2D`/`Mesh2D`）是内建领域类型，
             // 既非本模块声明也非导入；按内建类型词同等待遇。
@@ -5897,7 +6040,7 @@ impl<'a> Walker<'a> {
     ) -> Result<String, PackageDiagnostic> {
         let d = &self.decls[target];
         let (pkg, module) = split_key(target);
-        if d.types.contains_key(item) {
+        if d.types.contains_key(item) || d.specs.contains_key(item) {
             if self.units[target].exports.contains(item) || target == self.key {
                 return Ok(type_symbol(pkg, module, item));
             }
@@ -7953,9 +8096,11 @@ fn assemble_unit(
     expand_ct_statements(key, &mut program, &facts)?;
     Ok(PackageSyntax {
         program,
+        specs: public.specs.clone(),
         source_metadata: public.source_metadata.clone(),
         exports,
         type_exports,
+        spec_exports: public.spec_exports.clone(),
         const_exports,
         imports,
         // PLAN-980 ④-A：装配路径沿用源前门产出的引用集（否则 AGE 面的惰性
