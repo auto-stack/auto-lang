@@ -143,7 +143,7 @@ impl TypeClassifier {
                     // PLAN-964: nil is a zero-width null — owns nothing.
                     | hir::TypeKind::Nil => None,
                     hir::TypeKind::StrOwned => Some(OwnedKind::Str),
-                    hir::TypeKind::List { .. } => Some(OwnedKind::List),
+                    hir::TypeKind::List { .. } | hir::TypeKind::Array { .. } => Some(OwnedKind::List),
                     // records/variants release through a generated deep
                     // free keyed by their OWN type id, even when the
                     // resource comes from a payload
@@ -393,6 +393,7 @@ impl<'a> Walker<'a> {
             | E::BorrowMut { .. }
             | E::CreateClosure { .. }
             | E::ListNew { .. } => Vec::new(),
+            E::ArrayNew { elems, .. } => elems.clone(),
         };
         for k in kids {
             self.collect_kills_expr(k, out);
@@ -718,6 +719,11 @@ impl<'a> Walker<'a> {
                 }
             }
             E::ListNew { .. } => {}
+            E::ArrayNew { elems, .. } => {
+                for el in elems {
+                    self.owned_value_child(el);
+                }
+            }
             E::ListLen { list } => self.expr(list),
             E::ListPush { list, value } => {
                 self.expr(list);
@@ -806,7 +812,7 @@ impl<'a> Walker<'a> {
             hir::ExprKind::TextConcat { .. }
             | hir::ExprKind::TextClone { .. }
             | hir::ExprKind::TextToOwned { .. } => Some(OwnedKind::Str),
-            hir::ExprKind::ListNew { .. } => Some(OwnedKind::List),
+            hir::ExprKind::ListNew { .. } | hir::ExprKind::ArrayNew { .. } => Some(OwnedKind::List),
             hir::ExprKind::RecordCtor { .. }
             | hir::ExprKind::RecordClone { .. }
             | hir::ExprKind::OwnedClone { .. }
@@ -1147,6 +1153,14 @@ fn digest_expr_kind(h: &mut Fnv64, k: &hir::ExprKind) {
         E::Move { inner } => {
             h.str("mv");
             h.u32(inner.0);
+        }
+        E::ArrayNew { array, elems } => {
+            h.str("an");
+            h.u32(array.0);
+            h.u32(elems.len() as u32);
+            for el in elems {
+                h.u32(el.0);
+            }
         }
         E::ListNew { list } => {
             h.str("ln");

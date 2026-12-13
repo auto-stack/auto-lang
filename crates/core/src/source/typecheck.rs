@@ -779,12 +779,26 @@ fn check_expr(
                     expect_vt(program, diags, VT::List(*list), e.vt, e.span);
                 }
             }
+            RExprKind::ArrayNew { array, elems } => {
+                if e.vt != VT::Array(*array) {
+                    expect_vt(program, diags, VT::Array(*array), e.vt, e.span);
+                }
+                if let Some(&(len, elem_vt)) = program.arrays.get(*array) {
+                    for el in elems {
+                        stack.push(el);
+                        if el.vt != elem_vt {
+                            expect_vt(program, diags, elem_vt, el.vt, el.span);
+                        }
+                    }
+                    let _ = len;
+                }
+            }
             RExprKind::ListLen { list } => {
                 stack.push(list.as_ref());
                 if e.vt != VT::I32 {
                     expect_vt(program, diags, VT::I32, e.vt, e.span);
                 }
-                if !matches!(list.vt, VT::List(_)) {
+                if !matches!(list.vt, VT::List(_) | VT::Array(_)) {
                     expect_vt(program, diags, VT::List(0), list.vt, list.span);
                 }
             }
@@ -827,8 +841,11 @@ fn check_expr(
                 if index.vt != VT::I32 {
                     expect_vt(program, diags, VT::I32, index.vt, index.span);
                 }
-                if let VT::List(li) = list.vt {
-                    let elem = program.lists.get(li).copied().unwrap_or(VT::I32);
+                if let Some(elem) = match list.vt {
+                    VT::List(li) => program.lists.get(li).copied(),
+                    VT::Array(ai) => program.arrays.get(ai).map(|&(_, ev)| ev),
+                    _ => None,
+                } {
                     if value.vt != elem {
                         expect_vt(program, diags, elem, value.vt, value.span);
                     }
@@ -843,8 +860,11 @@ fn check_expr(
                 if index.vt != VT::I32 {
                     expect_vt(program, diags, VT::I32, index.vt, index.span);
                 }
-                if let VT::List(li) = list.vt {
-                    let elem = program.lists.get(li).copied().unwrap_or(VT::I32);
+                if let Some(elem) = match list.vt {
+                    VT::List(li) => program.lists.get(li).copied(),
+                    VT::Array(ai) => program.arrays.get(ai).map(|&(_, ev)| ev),
+                    _ => None,
+                } {
                     if e.vt != elem {
                         expect_vt(program, diags, elem, e.vt, e.span);
                     }

@@ -62,6 +62,7 @@ pub enum VtDump {
     Rec(usize),
     Unit,
     List(usize),
+    Array(usize),
     Variant(usize),
     /// PLAN-962: structural tuple shape (interned index).
     Tuple(usize),
@@ -313,6 +314,7 @@ fn vt_dump(v: VT) -> VtDump {
         VT::Rec(i) => VtDump::Rec(i),
         VT::Unit => VtDump::Unit,
         VT::List(i) => VtDump::List(i),
+        VT::Array(i) => VtDump::Array(i),
         VT::Variant(i) => VtDump::Variant(i),
         VT::Function(i) => VtDump::Function(i),
         // PLAN-961 numeric kinds.
@@ -570,6 +572,7 @@ fn vt_in(d: VtDump) -> VT {
         VtDump::Rec(i) => VT::Rec(i),
         VtDump::Unit => VT::Unit,
         VtDump::List(i) => VT::List(i),
+        VtDump::Array(i) => VT::Array(i),
         VtDump::Variant(i) => VT::Variant(i),
         VtDump::Function(i) => VT::Function(i),
         // PLAN-961 numeric kinds.
@@ -1023,6 +1026,7 @@ pub fn restore_context(
             fns,
             records,
             lists: dump.lists.iter().map(|v| vt_in(*v)).collect(),
+            arrays: Vec::new(),
             tuples: Vec::new(),
             variants,
             function_types,

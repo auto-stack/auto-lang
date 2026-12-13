@@ -210,6 +210,11 @@ pub(super) fn dummy_expr_for_vt(
             vt,
             kind: RExprKind::ListNew { list: li },
         },
+        VT::Array(_) => ResolvedExpr {
+            span,
+            vt,
+            kind: RExprKind::IntLit(0),
+        },
         VT::Object(_) => ResolvedExpr {
             span,
             vt,

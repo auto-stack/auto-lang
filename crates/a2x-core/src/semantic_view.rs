@@ -2784,6 +2784,7 @@ fn type_kind_name(k: &hir::TypeKind) -> &'static str {
         hir::TypeKind::F32 => "f32",
         hir::TypeKind::F64 => "f64",
         hir::TypeKind::ExternHandle { .. } => "extern_handle",
+        hir::TypeKind::Array { .. } => "array",
     }
 }
 

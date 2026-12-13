@@ -189,6 +189,7 @@ fn spell_ty(t: &TypeRef) -> String {
         TypeRef::Function { .. } => "fn(..)".into(),
         TypeRef::ResultBang(inner) => format!("!{}", spell_ty(&inner.kind)),
         TypeRef::Stream(inner) => format!("~Iter<{}>", spell_ty(&inner.kind)),
+        TypeRef::FixedArr { len, elem } => format!("[{len}]{}", spell_ty(&elem.kind)),
     }
 }
 

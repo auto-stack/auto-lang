@@ -42,6 +42,7 @@ fn shift_type_ann(t: &mut TypeAnn, delta: SpanPlacement) {
         TypeRef::Optional(inner) | TypeRef::ResultBang(inner) | TypeRef::Stream(inner) => {
             shift_type_ann(inner, delta)
         }
+        TypeRef::FixedArr { elem, .. } => shift_type_ann(elem, delta),
         // PLAN-962：tuple 类型界平移。
         TypeRef::Tuple(args) => {
             for a in args {

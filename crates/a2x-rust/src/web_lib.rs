@@ -212,6 +212,8 @@ impl RType {
                 RType::Result(Box::new(Self::from_type_ann(inner, false)))
             }
             TypeRef::Stream(inner) => Self::from_type_ann(inner, false),
+            // PLAN-1348: a fixed-length array is the `List<T>` value type.
+            TypeRef::FixedArr { elem, .. } => Self::from_type_ann(elem, false),
         }
     }
 

@@ -4020,6 +4020,7 @@ fn ty_name_t(
         // PLAN-964: object identity is its element type (structural —
         // index into the interned objects table); nil is the nominal
         // `t_nil` row.
+        VT::Array(i) => format!("t_array_{}", i),
         VT::Object(i) => format!("t_object_{}", i),
         VT::ExternHandle(i) => format!("t_handle_{}", extern_handles[i].name),
         VT::Nil => "t_nil".to_string(),
@@ -4173,6 +4174,10 @@ enum EKind {
     // -- PLAN-864 collections surface --
     ListNew {
         list: usize,
+    },
+    ArrayNew {
+        array: usize,
+        elems: Vec<usize>,
     },
     ListLen {
         list: usize,
@@ -5958,6 +5963,18 @@ impl PlanCtx<'_> {
                 });
                 plan.exprs.len() - 1
             }
+            RExprKind::ArrayNew { array, elems } => {
+                let es: Vec<usize> = elems.iter().map(|el| self.plan_expr(plan, f, el)).collect();
+                plan.exprs.push(ENode {
+                    kind: EKind::ArrayNew {
+                        array: *array,
+                        elems: es,
+                    },
+                    vt: e.vt,
+                    span: e.span,
+                });
+                plan.exprs.len() - 1
+            }
             RExprKind::ListLen { list } | RExprKind::ListClear { list } => {
                 let l = self.plan_expr(plan, f, list);
                 let kind = match &e.kind {
@@ -7103,6 +7120,22 @@ impl<'p> Emitter<'p> {
                 spans.types.push(program_span);
                 nl!(12);
             }
+            for (ai, &(len, elem)) in self.program.arrays.iter().enumerate() {
+                let ename = ty_name(
+                    elem,
+                    &self.program.records,
+                    &self.program.lists,
+                    &self.program.variants,
+                    &self.program.objects,
+                    &self.program.extern_handles,
+                );
+                frag!(
+                    &format!("type t_array_{} array {{ len: {}; elem: {} }}", ai, len, ename),
+                    program_span
+                );
+                spans.types.push(program_span);
+                nl!(12);
+            }
             for (vi, v) in self.program.variants.iter().enumerate() {
                 // Interned body-local Option/Result entries can outlive the
                 // source revision that created their name_span. In a scoped
@@ -8242,6 +8275,17 @@ impl<'p> Emitter<'p> {
                             format!(
                                 "expr e{} list_new {{ type: {}; record: {} }}",
                                 ei, ty, lname
+                            )
+                        }
+                        EKind::ArrayNew { array, elems } => {
+                            let aname = self.ty_name(VT::Array(*array));
+                            let es: Vec<String> = elems.iter().map(|e| format!("e{}", e)).collect();
+                            format!(
+                                "expr e{} array_new {{ type: {}; record: {}; elems: [{}] }}",
+                                ei,
+                                ty,
+                                aname,
+                                es.join(", ")
                             )
                         }
                         EKind::ListLen { list } => {

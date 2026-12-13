@@ -112,6 +112,7 @@ fn vt_token(v: &super::resolve::VT) -> String {
         VT::Unit => "unit".into(),
         VT::Rec(i) => format!("rec:{i}"),
         VT::List(i) => format!("list:{i}"),
+        VT::Array(i) => format!("array:{i}"),
         VT::Variant(i) => format!("var:{i}"),
         VT::Function(i) => format!("fn:{i}"),
         // PLAN-961 numeric names.
@@ -883,6 +884,7 @@ pub fn decl_env_restore_with_foreign(
         fns,
         records,
         lists,
+        arrays: Vec::new(),
         tuples: Vec::new(),
         variants,
         function_types,

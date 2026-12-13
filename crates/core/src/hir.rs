@@ -215,6 +215,11 @@ pub enum TypeKind {
     List {
         elem: TypeUse,
     },
+    /// PLAN-1356: fixed-length array `[N]T`, structural by `(len, elem)`.
+    Array {
+        len: u32,
+        elem: TypeUse,
+    },
     /// Nominal variant (PLAN-864): `?T`/`Result<T,E>` and declared finite
     /// `enum`s all bind to this one shape, mirroring `MirType::Variant`.
     /// `id_text` carries the variant name; arms are declaration order and
@@ -915,6 +920,11 @@ pub enum ExprKind {
     ListNew {
         list: TypeId,
     },
+    /// PLAN-1356: fixed-length array construction `[e0, e1, ...]`.
+    ArrayNew {
+        array: TypeId,
+        elems: Vec<ExprId>,
+    },
     /// `xs.len()` — element count (result i32).
     ListLen {
         list: ExprId,
@@ -1218,6 +1228,16 @@ impl PartialEq for TypeDef {
                 }
                 (TypeKind::Record(a), TypeKind::Record(b)) => a == b,
                 (TypeKind::List { elem: a }, TypeKind::List { elem: b }) => a == b,
+                (
+                    TypeKind::Array {
+                        len: la,
+                        elem: ea,
+                    },
+                    TypeKind::Array {
+                        len: lb,
+                        elem: eb,
+                    },
+                ) => la == lb && ea == eb,
                 (TypeKind::Variant { arms: a }, TypeKind::Variant { arms: b }) => a == b,
                 (a, b) => discriminant(a) == discriminant(b),
             }
@@ -1252,6 +1272,7 @@ fn discriminant(k: &TypeKind) -> u8 {
         TypeKind::Object { .. } => 18,
         TypeKind::Dyn => 19,
         TypeKind::ExternHandle { .. } => 20,
+        TypeKind::Array { .. } => 21,
     }
 }
 

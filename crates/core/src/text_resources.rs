@@ -418,6 +418,7 @@ fn scan_expr(m: &hir::Module, body: &hir::Body, root: hir::ExprId) -> ExprScan {
             // PLAN-864: collections-domain expressions never receive a text
             // resource plan (verify_collections never calls this walk).
             hir::ExprKind::ListNew { .. }
+            | hir::ExprKind::ArrayNew { .. }
             | hir::ExprKind::CreateClosure { .. }
             | hir::ExprKind::ListLen { .. }
             | hir::ExprKind::ListPush { .. }
@@ -2748,7 +2749,9 @@ fn place_final_vt(m: &hir::Module, root_vt: ValueType, path: &[u32]) -> ValueTyp
                 Some(hir::TypeKind::F64) => ValueType::F64,
                 // PLAN-864: totality only; the text resource walk never
                 // sees collections types.
-                Some(hir::TypeKind::List { .. }) | Some(hir::TypeKind::Variant { .. }) => {
+                Some(hir::TypeKind::List { .. })
+                | Some(hir::TypeKind::Array { .. })
+                | Some(hir::TypeKind::Variant { .. }) => {
                     ValueType::Unit
                 }
                 // PLAN-964: totality only — nil is zero-width, object is

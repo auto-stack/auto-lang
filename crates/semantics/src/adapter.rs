@@ -114,6 +114,8 @@ fn vt_name(v: &ace_core::source::resolve::VT) -> &'static str {
     use ace_core::source::resolve::VT;
     match v {
         VT::I32 => "i32",
+        // PLAN-1356: fixed-length array surface.
+        VT::Array(_) => "array",
         // PLAN-962: the tuple surface is outside this inference profile.
         VT::Tuple(_) => "tuple",
         // PLAN-961: the numeric surface is outside this inference
@@ -416,6 +418,8 @@ fn ann_of(a: &core_ast::TypeAnn) -> Result<Ann, String> {
         core_ast::TypeRef::Inferred => Err("inferred-annotation".to_string()),
         // PLAN-962: tuple types are outside the query surface (named).
         core_ast::TypeRef::Tuple(_) => Err("tuple-type".to_string()),
+        // PLAN-1356: fixed-length arrays are outside the query surface (named).
+        core_ast::TypeRef::FixedArr { .. } => Err("fixed-array-type".to_string()),
         core_ast::TypeRef::Builtin(w) => Ok(match w {
             core_ast::TypeWord::Int | core_ast::TypeWord::I32 => Ann::I32,
             core_ast::TypeWord::Bool => Ann::Bool,

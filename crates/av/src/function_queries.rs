@@ -298,6 +298,7 @@ fn sig_debug_of(m: &hir::Module, d: &hir::Def) -> String {
                 Some(hir::TypeKind::U64) => "u64".to_string(),
                 Some(hir::TypeKind::F32) => "f32".to_string(),
                 Some(hir::TypeKind::F64) => "f64".to_string(),
+                Some(hir::TypeKind::Array { len, .. }) => format!("array:{len}"),
                 Some(hir::TypeKind::List { .. }) => "list".to_string(),
                 Some(hir::TypeKind::Variant { .. }) => "variant".to_string(),
                 Some(hir::TypeKind::Function(sig)) | Some(hir::TypeKind::Closure(sig)) => {

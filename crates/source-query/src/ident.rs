@@ -155,6 +155,10 @@ pub fn type_canonical(t: &TypeAnn, out: &mut Vec<u8>) {
             out.extend_from_slice(b"stream:");
             type_canonical(inner, out);
         }
+        TypeRef::FixedArr { len, elem } => {
+            out.extend_from_slice(format!("fixed:{len}:").as_bytes());
+            type_canonical(elem, out);
+        }
     }
     out.push(0);
 }

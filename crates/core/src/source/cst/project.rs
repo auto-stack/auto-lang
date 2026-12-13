@@ -10478,6 +10478,29 @@ impl<'a> Engine<'a> {
         // PLAN-105 T-02（U03 真语料 012）：`[]T` / `[N]T` 列表注解（age-list-ty）
         // ——按 `List<T>` 承载；元素注解递归同一入口。此前落到「type word leaf」
         // 的 `.expect`（真语料 012 直接 panic），现在按结构投影。
+        // PLAN-1348: `[N]T` (fixed-arr-ty) — carried as `List<T>` at run
+        // time, with the written length kept on the annotation so resolve
+        // can hold every construction, assignment and signature to it.
+        if let Some(f) = self.cx.field_child(node, "fixed") {
+            let span = self.cx.span_of(f);
+            let len = self
+                .cx
+                .field_child(f, "len")
+                .and_then(|n| self.cx.spelling(n).trim().parse::<u32>().ok())
+                .unwrap_or(u32::MAX);
+            let elem_node = self.cx.field_child(f, "elem").unwrap_or(f);
+            let mut elem = self.classify_storage_word(elem_node);
+            if matches!(elem.kind, TypeRef::Builtin(crate::source::ast::TypeWord::Str)) {
+                elem.kind = TypeRef::Builtin(crate::source::ast::TypeWord::StrOwned);
+            }
+            return TypeAnn {
+                kind: TypeRef::FixedArr {
+                    len,
+                    elem: Box::new(elem),
+                },
+                span,
+            };
+        }
         if let Some(l) = self.cx.field_child(node, "list") {
             let span = self.cx.span_of(l);
             let elem_node = self.cx.field_child(l, "elem").unwrap_or(l);
@@ -17971,6 +17994,16 @@ impl TypeSubst {
                 }
                 None => a.clone(),
             },
+            TypeRef::FixedArr { len, elem } => {
+                let elem = self.ann(elem);
+                TypeAnn {
+                    kind: TypeRef::FixedArr {
+                        len: *len,
+                        elem: Box::new(elem),
+                    },
+                    span: a.span,
+                }
+            }
             TypeRef::Optional(inner) => {
                 let inner = self.ann(inner);
                 TypeAnn {

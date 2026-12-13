@@ -337,6 +337,7 @@ pub fn encode_bundle(bundle: &Bundle) -> Result<Vec<u8>, CodecError> {
                 // PLAN-864: List/Variant types live only in the collections
                 // domain, which this core/scalar artifact codec never sees.
                 | TypeKind::List { .. }
+                | TypeKind::Array { .. }
                 | TypeKind::Variant { .. }
                 // PLAN-964: nil/object types live only in the aggregates
                 // domain, which this core/scalar artifact codec never sees.
@@ -1545,6 +1546,10 @@ pub fn canonical_type_word(t: &ace_core::source::ast::TypeAnn) -> String {
         }
         TypeRef::ResultBang(inner) => format!("!{}", canonical_type_word(inner)),
         TypeRef::Stream(inner) => format!("~Iter<{}>", canonical_type_word(inner)),
+        // PLAN-1348: the canonical word keeps the written length.
+        TypeRef::FixedArr { len, elem } => {
+            format!("[{len}]{}", canonical_type_word(elem))
+        }
     }
 }
 

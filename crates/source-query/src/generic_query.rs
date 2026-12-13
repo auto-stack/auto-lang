@@ -221,6 +221,12 @@ fn portable_of_ann_depth(ann: &TypeAnn, depth: usize) -> Result<PortableType, St
                 }
             }
         }
+        // PLAN-1348: the portable summary carries the element only (the
+        // written length is not part of the portable type model).
+        TypeRef::FixedArr { elem, .. } => PortableType::List(Box::new(portable_of_ann_depth(
+            elem,
+            depth + 1,
+        )?)),
         TypeRef::Tuple(elems) => {
             let mut out = Vec::with_capacity(elems.len());
             for el in elems {

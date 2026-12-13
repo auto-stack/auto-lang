@@ -1794,6 +1794,10 @@ pub fn declaration_context_fingerprint_in(m: &hir::Module, domain: HirDomain) ->
                 mix(&mut h, "list");
                 use_type(&mut h, elem, m)
             }
+            hir::TypeKind::Array { len, elem } => {
+                mix(&mut h, &format!("array:{len}"));
+                use_type(&mut h, elem, m)
+            }
             hir::TypeKind::Function(s) | hir::TypeKind::Closure(s) => {
                 mix(
                     &mut h,
@@ -1915,6 +1919,11 @@ fn context_fingerprint(m: &hir::Module) -> String {
                 // nominal (owner name) plus its arm/payload shape.
                 Some(hir::TypeKind::List { elem }) => {
                     mix(h, "list[");
+                    mix_use(h, elem, m, depth - 1);
+                    mix(h, "]");
+                }
+                Some(hir::TypeKind::Array { len, elem }) => {
+                    mix(h, &format!("array[{len};"));
                     mix_use(h, elem, m, depth - 1);
                     mix(h, "]");
                 }
@@ -3571,7 +3580,7 @@ impl Verifier {
                     hir::TypeKind::Record(_) => ValueType::Record(i as u32),
                     // PLAN-864: totality for the shared walk; collections
                     // verification gives these types their own rules.
-                    hir::TypeKind::List { .. } => ValueType::Opaque,
+                    hir::TypeKind::List { .. } | hir::TypeKind::Array { .. } => ValueType::Opaque,
                     hir::TypeKind::Variant { .. } => ValueType::Opaque,
                     // PLAN-961 numeric surface.
                     hir::TypeKind::I8 => ValueType::I8,
@@ -3888,6 +3897,7 @@ impl Verifier {
             | E::ListNew { .. }
             // PLAN-939 S06: a named callback target has no operands.
             | E::CallbackRef { .. } => Vec::new(),
+            E::ArrayNew { elems, .. } => elems.clone(),
             E::Binary { lhs, rhs, .. } | E::Logical { lhs, rhs, .. } => vec![*lhs, *rhs],
             // PLAN-961: a numeric constant is a leaf; a cast reads its operand.
             E::NumericConst { .. } => Vec::new(),
@@ -5406,6 +5416,11 @@ impl Verifier {
                     children.push(value.0);
                 }
                 hir::ExprKind::ListNew { .. } => {}
+                hir::ExprKind::ArrayNew { elems, .. } => {
+                    for el in elems {
+                        children.push(el.0);
+                    }
+                }
                 hir::ExprKind::VariantCtor { payload, .. } => {
                     if let Some(p) = payload {
                         children.push(p.0);
@@ -5901,6 +5916,13 @@ impl Verifier {
                 hir::ExprKind::Constant { .. } => {}
                 // PLAN-864 collections kinds: operand bounds.
                 hir::ExprKind::ListNew { .. } => {}
+                hir::ExprKind::ArrayNew { elems, .. } => {
+                    for el in elems {
+                        if (el.0 as usize) >= n_exprs {
+                            bad("expression", el.0, n_exprs, e.span);
+                        }
+                    }
+                }
                 hir::ExprKind::ListLen { list } | hir::ExprKind::ListClear { list } => {
                     if (list.0 as usize) >= n_exprs {
                         bad("expression", list.0, n_exprs, e.span);
@@ -6693,7 +6715,7 @@ impl Verifier {
                         // cross-expression invariants (element domain, disc
                         // bounds, view discipline) live in the collections
                         // verification pass.
-                        hir::ExprKind::ListNew { .. } => {
+                        hir::ExprKind::ListNew { .. } | hir::ExprKind::ArrayNew { .. } => {
                             tm.gray.remove(&id.0);
                             tm.memo.insert(id.0, declared);
                         }
@@ -6807,6 +6829,7 @@ impl Verifier {
                         // guard bool, projection payload); the operand
                         // invariants are the collections pass's job.
                         hir::ExprKind::ListNew { .. }
+                        | hir::ExprKind::ArrayNew { .. }
                         | hir::ExprKind::ListLen { .. }
                         | hir::ExprKind::ListPush { .. }
                         | hir::ExprKind::ListInsert { .. }
@@ -8292,6 +8315,11 @@ impl Verifier {
                 hir::ExprKind::TextDisplay { operand } | hir::ExprKind::DynCast { operand, .. } => {
                     targets.push(operand.0);
                 }
+                hir::ExprKind::ArrayNew { elems, .. } => {
+                    for el in elems {
+                        targets.push(el.0);
+                    }
+                }
                 _ => {}
             }
             for t in targets {
@@ -8964,6 +8992,11 @@ impl Verifier {
                     stack.push(*lhs);
                 }
                 hir::ExprKind::ListNew { .. } => {}
+                hir::ExprKind::ArrayNew { elems, .. } => {
+                    for el in elems {
+                        stack.push(*el);
+                    }
+                }
                 hir::ExprKind::VariantCtor { payload, .. } => {
                     if let Some(p) = payload {
                         stack.push(*p);
