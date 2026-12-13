@@ -89,6 +89,13 @@ pub enum MirType {
     /// by the collections contract-decision §2 (borrowed views, `Fn`, and
     /// List-of-List are rejected at verification).
     List(ListTypeRef),
+    /// Fixed-length array (PLAN-1355, Design 82, wire tag 25): `len` is
+    /// the fixed element count and `elem` the element type index. Identity
+    /// is `(len, elem)` — `[2]int` and `[3]int` are different types, and
+    /// no array equals any list. The VALUE is the list's buffer with
+    /// capacity == len: it is minted only by ARRAY_NEW and no verified
+    /// instruction changes its length.
+    Array(ArrayTypeRef),
     /// Nominal variant (PLAN-822): Option/Result/finite enums all lower to
     /// this one shape. `arms` in declaration order carry optional payload
     /// type indices; the arm INDEX is the runtime discriminant.
@@ -165,6 +172,13 @@ pub struct ExternHandleRef {
 /// PLAN-822: element type reference of a `List<T>` type.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ListTypeRef {
+    pub elem: TypeIdx,
+}
+
+/// PLAN-1355: `(len, elem)` of a `MirType::Array`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ArrayTypeRef {
+    pub len: u32,
     pub elem: TypeIdx,
 }
 
@@ -731,6 +745,16 @@ pub enum MirInstr {
         dst: SlotId,
         list_ty: TypeIdx,
         cap: u32,
+    },
+    /// ARRAY_NEW (PLAN-1355): an array of the ARRAY type `array_ty`,
+    /// built from exactly `len` element slots (`len` = the type's length;
+    /// a count mismatch is a verification reject). Elements are consumed
+    /// in order — an owned element moves in, a Copy element is copied.
+    /// This is the only instruction that mints an `Array`-typed slot.
+    ArrayNew {
+        dst: SlotId,
+        array_ty: TypeIdx,
+        elems: Vec<SlotId>,
     },
     /// LIST_LEN: element count as i32.
     ListLen {
@@ -1414,6 +1438,7 @@ impl MirModule {
             | MirType::StrView
             | MirType::MutRef
             | MirType::List(_)
+            | MirType::Array(_)
             | MirType::Variant(_)
             | MirType::Place(_)
             | MirType::Closure(_)
@@ -1625,7 +1650,7 @@ impl MirModule {
                 // PLAN-822: List carries one element index inline; Variant
                 // owns its arm table (names + payload indices); Place is
                 // an inline capability type.
-                MirType::List(_) | MirType::Place(_) => 0,
+                MirType::List(_) | MirType::Array(_) | MirType::Place(_) => 0,
                 // PLAN-823: a Closure owns its signature's param vec (like Fn).
                 MirType::Closure(s) => s.params.len() * std::mem::size_of::<TypeIdx>() + VEC,
                 // PLAN-824: the erased Dyn type is an inline capability

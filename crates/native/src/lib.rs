@@ -45,6 +45,20 @@ pub mod linux_exec;
 pub mod linux_lang;
 pub mod linux_support;
 pub mod lower;
+
+/// PLAN-1355: a module carrying a fixed-length array (`MirType::Array` /
+/// `ARRAY_NEW`) is rejected by name at every native admission until the
+/// backend lowers it (PLAN-1357). No native lane may treat an array as a
+/// List.
+pub(crate) fn reject_fixed_arrays(m: &ace_av_core::mir::MirModule) -> Result<(), MnError> {
+    if ace_av_core::abc::module_uses_arrays(m) {
+        return Err(MnError::Unsupported(
+            "array.backend",
+            "fixed-length arrays are not lowered by the native backend yet".into(),
+        ));
+    }
+    Ok(())
+}
 mod lower_arith;
 pub mod mn_target;
 pub mod observe;

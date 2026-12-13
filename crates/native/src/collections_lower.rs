@@ -110,6 +110,7 @@ pub(crate) fn admit_layouts_lane(
     hosted: bool,
     language_program: bool,
 ) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
+    crate::reject_fixed_arrays(m)?;
     let dynamic = m.profile == ace_av_core::contract::AV_DYNAMIC_PROFILE
         || m.capabilities
             .iter()
@@ -1185,6 +1186,10 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
             if let Some(p) = payload {
                 out.push(*p);
             }
+        }
+        ArrayNew { dst, elems, .. } => {
+            out.push(*dst);
+            out.extend_from_slice(elems);
         }
         VariantSwitch { root, payload, .. } => {
             out.push(*root);

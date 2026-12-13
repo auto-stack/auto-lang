@@ -57,7 +57,7 @@ pub fn scalar_layout(t: &MirType) -> Option<ScalarLayout> {
         // the pointer, counted per element by deep_size); a variant value
         // is {disc u32, pad, inline payload} = 16 bytes at align 8 (the
         // payload is inline, sized by its own type at execution).
-        MirType::List(_) => ScalarLayout { size: 16, align: 8 },
+        MirType::List(_) | MirType::Array(_) => ScalarLayout { size: 16, align: 8 },
         MirType::Variant(_) => ScalarLayout { size: 16, align: 8 },
         // PLAN-822 R2: a retained element reference — frame/slot root plus
         // buffer identity/epoch/index/generation, {u32,u32,u64,u64,u32,u32}

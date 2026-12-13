@@ -190,6 +190,7 @@ pub fn admit_layouts_platform(
     language: bool,
     platform: bool,
 ) -> Result<Vec<Descriptor>, MnError> {
+    crate::reject_fixed_arrays(m)?;
     admit_layouts_impl(m, language, platform)
 }
 
@@ -207,6 +208,7 @@ fn admit_layouts_impl(
     language: bool,
     platform: bool,
 ) -> Result<Vec<Descriptor>, MnError> {
+    crate::reject_fixed_arrays(m)?;
     // PLAN-1147 T-02b (ruling 6a): the authorized platform-call route is the
     // CLOSURE/CONTAINER emitter path — it rides the widened domain that
     // PLAN-1170 put on the ordinary-language route (the std.file face returns
@@ -1123,6 +1125,10 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
             if let Some(p) = payload {
                 out.push(*p);
             }
+        }
+        ArrayNew { dst, elems, .. } => {
+            out.push(*dst);
+            out.extend_from_slice(elems);
         }
         VariantSwitch { root, payload, .. } => {
             out.push(*root);

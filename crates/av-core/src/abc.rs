@@ -108,6 +108,9 @@ pub const OP_LIST_FIELD_GET: u8 = 0x25;
 pub const OP_LIST_FIELD_SET: u8 = 0x26;
 /// PLAN-105 W105: non-destructive owned-Str element field view.
 pub const OP_LIST_FIELD_VIEW: u8 = 0x57;
+/// PLAN-1355: ARRAY_NEW (arrays generation only): `dst: u32`,
+/// `array_ty: u32`, `count: u32`, then `count` element slots.
+pub const OP_ARRAY_NEW: u8 = 0x5A;
 // The original collections-only encoding can still be read. Mixed families
 // have always reserved this byte for OBJECT_SET.
 const OP_LIST_FIELD_VIEW_COLLECTIONS_V3: u8 = 0x37;
@@ -311,6 +314,9 @@ pub const TY_NIL: u8 = 22;
 pub const TY_OBJECT: u8 = 23;
 /// PLAN-1307 (`FFI-2B`): nominal opaque foreign handle type (collections family).
 pub const TY_EXTERN_HANDLE: u8 = 24;
+/// PLAN-1355: fixed-length array type tag (arrays generation only):
+/// `elem: u32`, `len: u32`.
+pub const TY_ARRAY: u8 = 25;
 
 // const tags (data profile adds 2..5)
 pub const CONST_I32: u8 = 0;
@@ -878,6 +884,19 @@ fn dynamic_event_host_capabilities(capabilities: &[String]) -> bool {
         })
 }
 
+/// PLAN-1355: does this module carry a fixed-length array? Such a module
+/// is written in the arrays generation; all others keep their bytes.
+pub fn module_uses_arrays(m: &MirModule) -> bool {
+    m.types.iter().any(|t| matches!(t, MirType::Array(_)))
+        || m.funcs.iter().any(|f| {
+            f.blocks.iter().any(|b| {
+                b.instrs
+                    .iter()
+                    .any(|i| matches!(i, MirInstr::ArrayNew { .. }))
+            })
+        })
+}
+
 fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, AbcDecodeError> {
     let family = match m.profile.as_str() {
         crate::contract::AV_PROFILE
@@ -941,11 +960,28 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
             "host imports require AVHC and bounded declarations".into(),
         ));
     }
+    // PLAN-1355: a module that carries a fixed-length array is written in
+    // the arrays generation (same magic, same profile id, version 6); every
+    // other module keeps its family's version and its bytes.
+    let wire_version = if module_uses_arrays(m) {
+        if !matches!(
+            family,
+            WireFamily::Collections | WireFamily::Closures | WireFamily::Dynamic
+        ) {
+            return Err(AbcDecodeError::fmt_err(
+                "abc.encode.profile",
+                "fixed-length arrays exist only in the collections-profile generation".to_string(),
+            ));
+        }
+        crate::contract::ABC_ARRAYS_VERSION
+    } else {
+        family.version()
+    };
     let mut w = PageWriter::new(expected)?;
     // Header.
     let magic = family.magic();
     w.push(&magic);
-    put_u16(&mut w, family.version());
+    put_u16(&mut w, wire_version);
     put_u16(&mut w, family.profile_id());
     let has_sidecar = m
         .funcs
@@ -1261,6 +1297,13 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
                 }
                 put_u8(&mut w, TY_LIST);
                 put_u32(&mut w, l.elem);
+            }
+            // PLAN-1355: reachable only in the arrays generation (a module
+            // holding an Array is encoded at `ABC_ARRAYS_VERSION`).
+            MirType::Array(a) => {
+                put_u8(&mut w, TY_ARRAY);
+                put_u32(&mut w, a.elem);
+                put_u32(&mut w, a.len);
             }
             MirType::Variant(v) => {
                 if !family.allows_collections_tags() {
@@ -2120,6 +2163,27 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
                     }
                     // PLAN-822 collections instructions (collections
                     // generation only).
+                    // PLAN-1355: ARRAY_NEW — arrays generation only.
+                    MirInstr::ArrayNew {
+                        dst,
+                        array_ty,
+                        elems,
+                    } => {
+                        if !family.allows_collections_tags() {
+                            return Err(AbcDecodeError::fmt_err(
+                                "abc.encode.profile",
+                                "fixed-length arrays exist only in the collections-profile generation"
+                                    .to_string(),
+                            ));
+                        }
+                        put_u8(&mut w, OP_ARRAY_NEW);
+                        put_u32(&mut w, *dst);
+                        put_u32(&mut w, *array_ty);
+                        put_u32(&mut w, elems.len() as u32);
+                        for e in elems {
+                            put_u32(&mut w, *e);
+                        }
+                    }
                     MirInstr::ListNew { dst, list_ty, cap } => {
                         if !family.allows_collections_tags() && !elem_view_owned {
                             return Err(AbcDecodeError::fmt_err(
@@ -2728,6 +2792,8 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
     }
     // Trailer checksum.
     let mut out = w.finish(family)?;
+    // PLAN-1355: the arrays generation overrides the family's version.
+    out.version = wire_version;
     // Trailer rides as one final page (≤ 8 bytes, page budget trivially ok).
     out.total_len += 8;
     if expected.is_some() {
@@ -2853,6 +2919,9 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
         steps: 0,
     };
     let magic = c.take(4)?;
+    // PLAN-1355: the arrays generation rides the `AVAD` magic family at
+    // version 6 with the module's own profile id.
+    let mut arrays_gen = false;
     let family = if magic == ABC_FOREIGN_MAGIC {
         WireFamily::ForeignScalar
     } else if magic == ABC_MAGIC {
@@ -2870,7 +2939,17 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
         // generation isolation; never read as the other generation's
         // semantics).
         let ver = bytes.get(4..6).map(|v| u16::from_le_bytes([v[0], v[1]]));
-        if ver == Some(crate::contract::ABC_OWNED_VERSION) {
+        let pid = bytes.get(6..8).map(|v| u16::from_le_bytes([v[0], v[1]]));
+        if ver == Some(crate::contract::ABC_ARRAYS_VERSION) {
+            arrays_gen = true;
+            match pid {
+                Some(crate::contract::ABC_PROFILE_COLLECTIONS) => WireFamily::Collections,
+                Some(crate::contract::ABC_PROFILE_CLOSURES) => WireFamily::Closures,
+                Some(crate::contract::ABC_PROFILE_DYNAMIC) => WireFamily::Dynamic,
+                // Any other profile id at this version is rejected below.
+                _ => WireFamily::Data,
+            }
+        } else if ver == Some(crate::contract::ABC_OWNED_VERSION) {
             WireFamily::Owned
         } else if ver == Some(crate::contract::ABC_COLLECTIONS_VERSION) {
             WireFamily::Collections
@@ -2890,7 +2969,8 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
         ));
     };
     let version = c.u16()?;
-    if version != family.version() {
+    if version != family.version() && !(arrays_gen && version == crate::contract::ABC_ARRAYS_VERSION)
+    {
         return Err(AbcDecodeError::fmt_err(
             "abc.decode.version",
             format!(
@@ -3304,6 +3384,15 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
             TY_LIST if family.allows_collections_tags() || elem_view_owned => {
                 let elem = c.u32()?;
                 module.types.push(MirType::List(ListTypeRef { elem }));
+            }
+            // PLAN-1355: the array type tag exists only in the arrays
+            // generation; elsewhere it falls to the unknown-tag reject.
+            TY_ARRAY if arrays_gen => {
+                let elem = c.u32()?;
+                let len = c.u32()?;
+                module
+                    .types
+                    .push(MirType::Array(crate::mir::ArrayTypeRef { len, elem }));
             }
             TY_VARIANT if family.allows_collections_tags() => {
                 let olen = c.u16()? as usize;
@@ -4225,6 +4314,27 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
                         MirInstr::FieldMove { dst, root, path }
                     }
                     // PLAN-822 collections opcodes.
+                    // PLAN-1355: arrays generation only.
+                    OP_ARRAY_NEW if arrays_gen => {
+                        let dst = c.u32()?;
+                        let array_ty = c.u32()?;
+                        let count = c.u32()?;
+                        if count as usize > crate::contract::MAX_LIST_ELEMS {
+                            return Err(AbcDecodeError::fmt_err(
+                                "abc.decode.array-new",
+                                format!("array-new element count {} above the frozen guard", count),
+                            ));
+                        }
+                        let mut elems = Vec::with_capacity(count as usize);
+                        for _ in 0..count {
+                            elems.push(c.u32()?);
+                        }
+                        MirInstr::ArrayNew {
+                            dst,
+                            array_ty,
+                            elems,
+                        }
+                    }
                     OP_LIST_NEW if family.allows_collections_tags() || elem_view_owned => {
                         let dst = c.u32()?;
                         let list_ty = c.u32()?;

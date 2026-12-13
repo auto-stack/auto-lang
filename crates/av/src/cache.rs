@@ -1798,6 +1798,8 @@ pub fn render_unit_sig(unit: &MirModule) -> String {
             Some(MirType::Record(r)) => format!("rec:{}", r.name),
             Some(MirType::RecordView(r)) => format!("recview:{}", r.name),
             Some(MirType::List(_)) => "list".to_string(),
+            // PLAN-1355: the length is part of the array's identity.
+            Some(MirType::Array(a)) => format!("array:{}", a.len),
             Some(MirType::Variant(v)) => format!("variant:{}", v.name),
             Some(MirType::Place(_)) => "place".to_string(),
             Some(MirType::Closure(_)) => "closure".to_string(),

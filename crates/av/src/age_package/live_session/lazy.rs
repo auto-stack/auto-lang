@@ -293,6 +293,10 @@ fn intern_type_tree(
             let elem = intern_type_tree(dst, src_types, l.elem, memo)?;
             dst.intern_type(MirType::List(ListTypeRef { elem }))
         }
+        MirType::Array(a) => {
+            let elem = intern_type_tree(dst, src_types, a.elem, memo)?;
+            dst.intern_type(MirType::Array(ace_av_core::mir::ArrayTypeRef { len: a.len, elem }))
+        }
         MirType::Place(l) => {
             let elem = intern_type_tree(dst, src_types, l.elem, memo)?;
             dst.intern_type(MirType::Place(ListTypeRef { elem }))

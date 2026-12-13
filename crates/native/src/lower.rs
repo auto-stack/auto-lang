@@ -467,6 +467,15 @@ pub fn emit_function_with(
             }
             // A list/place slot in the scalar-only lane stays a named
             // rejection (PLAN-1167 admits it only where wide carriers exist).
+            // PLAN-1355: fixed-length arrays are rejected at native
+            // admission (PLAN-1357 lowers them); reject here too as defense
+            // in depth.
+            Some(MirType::Array(_)) => {
+                return Err(format!(
+                    "fixed-length array slot type {} is not lowered by the native backend yet",
+                    s.ty
+                ))
+            }
             Some(
                 MirType::List(_)
                 | MirType::Place(_)
@@ -5337,7 +5346,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.drop_cell(addr)?;
                 }
             }
-            MirInstr::ListNew { .. }
+            MirInstr::ArrayNew { .. }
+            | MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
             | MirInstr::ListCap { .. }
             | MirInstr::ListGet { .. }
