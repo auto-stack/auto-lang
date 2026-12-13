@@ -43,3 +43,5 @@ Rust Session 以 MessageIDL、ServiceIDL、ActionIDL 接受原生类型。Auto �
 - `Fib_cancel(g, ms)` 发出请求，返回 1 要求原生码成功且单目标列表非空，0 表示未确认，负数为错误。Humble 的 rclpy 即使拒绝也可能保留成功码。终态只按实际 Result 判断，terminal 为 4 成功、5 已取消、6 中止。受理、取消及等待均使用本地截止，-110 无法推断远端状态。结果等待超时可再等，成功领取一次后不得重复。`Fib_release(g)` 释放本地目标，无自动重发或自动取消。
 - `Fib_server(node, name)` 每实例最多一个待决或执行中目标，忙拒新。`Fib_take(ep, ms)` 读出 Goal 和一次决策权。`Fib_reject(right)` 或 `Fib_accept(right)` 决策后，仅受理者可用原权调用 `Fib_publish_feedback(ep, right, feedback)`。原生执行器接受执行中的取消，`Fib_cancelling(right)` 返回 1 后提交 `Fib_cancelled(ep, right, result)`。正常完成用 `Fib_succeed`，业务中止用 `Fib_abort`。只有执行器完成转换才回执，重复结束和终态后反馈 -12。本地命令 500ms 未确认即废弃权利，远端未知。遗弃待决权会拒绝，遗弃已受理权可由原生回调以默认结果中止，业务应显式结束。
 - 负控与回环验证见 SDK `tools/check-typed-actions`。取消拒绝由独立 rclpy 策略发出。生成服务端仅支持上述单目标和自动接受取消策略。
+
+目标句柄的生成名为 `Fib_GoalHandle`。省略别名时用完整接口名前缀，避开 `_Goal` 记录。终态已就绪但驻留预算或句柄耗尽时返回 -34，归还资源后仍可重取。释放本地目标时停止并等待反馈任务和原生等待引用退出。
