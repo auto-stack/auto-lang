@@ -2,6 +2,8 @@
 
 ## v0.6 联合设计（2026-12-13）
 
+[Design 81 · Q0 测试成本与一分钟日常回归](81-q0-test-cost-and-daily.md) 定义 M3 前独立专项的计时、覆盖与长期预算。进度见 [Q0 路线](strategy/q0-test-optimization-roadmap.md)。
+
 [Design 80 · 动态数组、借用切片与定长数组](80-array-types-and-slices.md) 定义 `[]T`、`Slice<T>`、`[N]T` 的关系与兼容策略，拟从 [M3-A](../roadmap-v0.6.md#array-types) 分期实施。
 
 [Design 78 · 整体设计与 ACE 自举接管](78-v06-aace-and-product-architecture.md)统一语言、三条执行路线、AGE 服务与恢复边界。[内存安全和 AMP 的阶段交接](78-v06-aace-and-product-architecture.md#safety-amp)规定自举前后的复验范围。[M1～M13 交付路线](../roadmap-v0.6.md#joint-milestones)维护版本进度，[跨仓计划核查](../v06-plan-impact-2026-12-13.md)记录在途交接。
