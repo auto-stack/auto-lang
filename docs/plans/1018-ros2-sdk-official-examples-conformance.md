@@ -18,7 +18,7 @@ touched_goals: []
 
 ## 0. 变更摘要
 
-2026-12-13 r2，新增 [1345 仓外六角色验收](1345-ros2-sdk-external-interfaces.md) 为正式前置，沿用 1010 安装入口与[工程端点合同](../design/ros2/typed-endpoint-bindings.md)。OF-01..05、9 项任务与 0/9 进度保持。
+2026-12-13 r2，新增 [1345 仓外六角色验收](archive/1345-ros2-sdk-external-interfaces.md) 为正式前置，沿用 1010 安装入口与[工程端点合同](../design/ros2/typed-endpoint-bindings.md)。OF-01..05、9 项任务与 0/9 进度保持。
 
 历史记录。2026-11-12 r1，仅规划，0/9未执行。用户确认官方基础示例→turtlesim→传感器工作流的顺序，要求第一组计划并纳入ROS2路线。此次授权只含设计/计划/导航，不含运行/安装/GUI/接口生成、建实施树、提交、merge或发布。1007既有A-only/no-merge授权独立保留，不因本包草案扩大。
 
@@ -32,7 +32,7 @@ touched_goals: []
 
 ## 2. 架构方案
 
-1007–1010 已归档，1010 提供双端运行与安装基础。须再取得 1339–1345 已审已落主的 SDK、锁版本和新包互通结果。官方工程通过清单选择角色，不依赖 lab_interfaces。按实交接口核对 M1 与 ACE 通用依赖，不等待 AGE 或设备。
+1007–1010 已归档，1010 提供双端运行与安装基础。1339–1345 已交付 SDK `a3931e3`、`ros2-humble.v2`、工程锁和[仓外互通结果](../reports/plan-1345.md)。官方工程通过清单选择角色，不依赖 lab_interfaces。按实交接口核对 M1 与 ACE 通用依赖，不等待 AGE 或设备。
 
 普通 Auto 源码与工程清单 → SDK 生成的类型和端点 → 受检 provider 与 AV/A2R → 原版 ROS 节点。示例只写业务与教程。公共能力缺口回 SDK 或 ACE owner 修复，重核受影响的上游结果。
 

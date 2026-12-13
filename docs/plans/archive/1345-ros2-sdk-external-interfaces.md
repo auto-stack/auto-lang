@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1345
-status: reviewed
+status: archived
 feature_name: ROS2 仓外自定义接口包与六角色验收
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/ace-tooling-and-packaging.md, d
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1344]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1344]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已归档，6/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
 
 ## 1. 目标
 
@@ -37,7 +37,7 @@ Ubuntu 22.04 x86_64 glibc、Humble、rmw_fastrtps_cpp、ros-env 0.3.0、rclrs 0.
 
 ## 4. 需求分析与背景调查
 
-依据[总览](../specs/overview.md)、[已交 SDK](../specs/ros2-sdk/project.md)、[Design 57](../design/57-auto-ros2-sdk.md)及[端点设计](../design/ros2/typed-endpoint-bindings.md) §6–§8，对应[专项路线 §2](../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B7。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
+依据[总览](../../specs/overview.md)、[已交 SDK](../../specs/ros2-sdk/project.md)、[Design 57](../../design/57-auto-ros2-sdk.md)及[端点设计](../../design/ros2/typed-endpoint-bindings.md) §6–§8，对应[专项路线 §2](../../design/strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划) B7。设计语义基线为 `auto-lang@2a6016177e` 的子设计 §2–8。
 
 核查 `auto-ros2@742ac11`。`fixtures/auto_lab`、`tools/check-installed` 与 `tests/admission.py` 可验证既有安装及负控，但夹具类型在 SDK 编写时已知。需要冻结交付后由外部消费者首次定义接口。
 
@@ -65,7 +65,7 @@ PLAN-1344 已审交付归档。执行前核其独立复审、落主提交、SDK 
 
 ## 6. 测试设计
 
-以下均未执行。T-01 在 SDK 新增 `tools/check-external-bindings`，提供 `python3 tools/check-external-bindings --case V-01` 至 `V-04` 与无筛选全组。T-01 冻结前备齐四个通用入口，之后只提供仓外样本。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
+以下为原定检查，实跑见 §9。T-01 在 SDK 新增 `tools/check-external-bindings`，提供 `python3 tools/check-external-bindings --case V-01` 至 `V-04` 与无筛选全组。T-01 冻结前备齐四个通用入口，之后只提供仓外样本。先冻结样本、校验值、截止、资源限制、对端命令与独立域。各例用实际构建或安装入口，校验所有子项，空选择、超时及被测进程非预期退出均判失败。
 
 | 用例 | 输入和对照 | 必须观察到的结果 |
 |---|---|---|
@@ -96,9 +96,11 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-03（work，依赖 T-02）用外部 rclpy 或 C++ 进程逐向验证 SDK，保存逐角色逐后端结果和例外，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）按公开教程修改依赖消息及角色并重建，核对旧安装、混装拒绝和兼容入口，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
-- [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
+- [x] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: merge · r1 · AC-06 pass。SDK a3931e306bc1faff8ef5e402820588cd702cb8b0，语言 4f57d68e9faa05c439b66056923d0556b4e054f1，主线仅文档，range-diff 全等，patch-id 一致，双仓快进。SD-01/02 落工程规范与能力表。复用冻结全组与独立终审。无未处置债务。B1–B7 闭合，交接 1018 的 T-01，官方示例验收仍为 0/9，未代跑。见[报告](../../reports/plan-1345.md)。自 3f9a9926f3 后同一 Windows 批次含 1010、1340 和本里程碑，cargo t all 归 1336 T-04，NOT_RUN，覆盖点未推进。
 
 2026-12-13 09:21:47–09:23:16 +08:00 · stage: review · r1 · review1345 独立 final pass，AC-01..05 与 SD-01/02 通过。SDK a3931e3、语言 7fcd73e9c8、crates a59beeb9，双树干净。Humble 回环、已预制 dev，check-external-bindings 4/4，发现 0.372352s，四例含清理 0.011497/1.298031/1.509935/1.551509s，脚本 1.925120s，墙钟 2.136s。v1 runtime 1/1 发现 0.009482s、执行 0.9433s、脚本 0.952813s。补测 4/4，发现 0.441280s，含清理 0.013014/1.280004/1.514523/1.529548s，脚本 1.972089s，墙钟 2.031068s，子进程单体最大 RSS 103060 KiB。两次 exit 0，排除 0。源及链接检查 0.241922s，待落归档相对链接两处。
 
@@ -174,5 +176,7 @@ $W=$EXTERNAL_ROOT/old，colcon build --paths "$W/idl" --build-base "$W/idl-build
 2026-12-13 · stage: new · PLAN-1345 · revision: 1 · outcome: pass（建档）· next: work（待 PLAN-1344 正式交付及实施指令）。尚无实现、运行或独立复审结果。
 
 ## 10. 待澄清事项
+
+已按 §9 实证关闭。建档时约定如下。
 
 验收 owner 在 T-01 设计可复现的样本种子选择规则，记录冻结前不含被测包的证据。独立复审核创建顺序、模板来源、实际文件差异与第三方对端，禁止在产品中提前适配该包。

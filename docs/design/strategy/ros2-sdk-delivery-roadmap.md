@@ -4,7 +4,7 @@
 
 > 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
-**2026-12-13 · R0–R3 与 B1–B6 已归档，下一项为 1345。** 六种角色及载荷所有权已在 Ubuntu 22.04 x86_64、ROS 2 Humble、Fast DDS 回环验证。后续顺序为 **1345 → 1018 → 1019 → 1011 → 1012**。
+**2026-12-13 · R0–R3、B1–B7 已归档，下一项为 1018。** 在 Ubuntu 22.04 x86_64、ROS 2 Humble、Fast DDS 回环，冻结 SDK 后新建的接口包经 AV 和 A2R 验证 12/12，传递字段升级后再次通过 12/12。后续顺序为 **1018 → 1019 → 1011 → 1012**。
 
 [Design 57](../57-auto-ros2-sdk.md) 定义 R06-01..12、示例与数据路径要求。[SDK 规范](../../specs/ros2-sdk/project.md)记录已交接口与使用限制。本页维护各计划进度及交接顺序。
 
@@ -28,7 +28,7 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | B4 [1342 类型化 Service](../../plans/archive/1342-ros2-sdk-typed-services.md) | 请求关联、一次应答及过载恢复 | 1341 已交，先核饱和与遗弃回收 | 普通 Request 与 Response 双向互通 | archived r1，6/6 |
 | B5 [1343 类型化 Action](../../plans/archive/1343-ros2-sdk-typed-actions.md) | 目标、序列反馈、取消与唯一终态 | 1342 已交，分开验证受理、反馈、取消与终态 | 两种 Fibonacci 双向及差异验证 | archived r1，6/6 |
 | B6 [1344 大载荷与所有权](../../plans/archive/1344-ros2-sdk-payload-ownership.md) | 六种角色中的视图、转移和低复制 | 1343 已交，核各分段 owner 与低复制 | 大载荷兼容和生命周期证据 | archived r1，6/6 |
-| B7 [1345 仓外扩展验证](../../plans/1345-ros2-sdk-external-interfaces.md) | 冻结后新包的可复现接入与六角色验收 | 1344 已交，冻结后首次定义仓外接口 | 独立消费者证据，供 1018 | drafting r1，0/6 |
+| B7 [1345 仓外扩展验证](../../plans/archive/1345-ros2-sdk-external-interfaces.md) | 冻结后新包的可复现接入与六角色验收 | 1344 已交，冻结后首次定义仓外接口 | 独立消费者证据，供 1018 | archived r1，6/6 |
 | E1 [1018 官方基础示例](../../plans/1018-ros2-sdk-official-examples-conformance.md) | OF-01..05，官方双向 Topic、Service、Action、参数和干净工程教程 | 1010、1345 正式来源及 1007 官方输入 | 原版独立节点与普通 Auto 源码双端互验，供 1019 | drafting r2，0/9 |
 | E2 [1019 turtlesim综合教程](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | TS-01..05：运动/Pose、服务、RotateAbsolute/取消、实例与恢复、AV/A2R教程 | 1018已交；官方Qt/显示环境实际准入，普通CLI不等AutoUI/AGE | 数据/错误/必要画面分别验；供1011，不代传感器生产 | drafting r1，0/8 |
 | R4 [1011 工作流与控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 一个真实工作任务＋AutoUI、项目所需tf2等；R06-10 | 1010/1019正式来源、980/auto-ui所需Linux UI/事件切片、1007通用传感器基线 | 真实对端任务/反馈/取消/失败恢复/回放；供1012 | drafting r3，0/6 |
@@ -48,8 +48,9 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | B4 | SDK `621be05` · [复审](../../reviews/plan-1342.md) | 乱序并发、负数与宽值、字符串与嵌套响应、空服务、过载和遗弃均已验证。见[运行语义](../../specs/ros2-sdk/runtime-and-task-semantics.md) |
 | B5 | SDK `f9a34b6` · [复审](../../reviews/plan-1343.md) | 同名分段、交错反馈、取消、唯一终态与断连重建见[运行语义](../../specs/ros2-sdk/runtime-and-task-semantics.md) |
 | B6 | SDK `e9c8294` · [复审](../../reviews/plan-1344.md) | 视图跨等待保留、移交与 64 MiB/256 份共账见[运行语义](../../specs/ros2-sdk/runtime-and-task-semantics.md)，旧工程与生成工程[计量边界](../../specs/ros2-sdk/ace-tooling-and-packaging.md) |
+| B7 | SDK `a3931e3` · [复审](../../reviews/plan-1345.md) | 冻结后定义仓外消息、服务和动作，首次与新增传递字段后的两版均 12/12。见[接入步骤](../../specs/ros2-sdk/ace-tooling-and-packaging.md)与[能力表](../../specs/ros2-sdk/project.md) |
 
-以上为归档收据，采用用户批准的 WSL Ubuntu-22.04 专项环境。1010 触发的 Windows 批量回归仅完成首次预构建，执行并入 1336 T-04，见[批量记录](../../plans/.last-batch-regression.json)。这项回归不含 Linux/WSL。
+以上为归档收据，采用用户批准的 WSL Ubuntu-22.04 专项环境。1010 触发的 Windows 批量回归仅完成首次预构建，执行并入 1336 T-04，见[批量记录](../../plans/.last-batch-regression.json)。1340 与第二阶段里程碑同列待执行，未推进覆盖点。这项回归不含 Linux/WSL。
 
 ## 3. 与三条主线的交接
 
@@ -82,17 +83,17 @@ AutoUI控制台依赖UI而非AGE增强。若使用系统级能力代理，另加
 
 - B1–B3 先冻结工程锁与生成合同，打通无 lab_interfaces 的 String 双向收发，再验证复合字段批量转换。受检 Foreign 缺口先用无 ROS 用例交 ACE，解决后回到原工程复验。
 - B4–B6 验证有界异步应答、两个同名 Fibonacci、取消与终态，随后覆盖各分段的视图生命周期和旧工程低复制回归。
-- B7 冻结 SDK、ACE 和验证工具后，在仓外首次定义自有接口。六种角色乘 AV/A2R 共 12 项都要有原生对端读回。产品代码若有修复，重新冻结并更换未知样本。
+- B7 冻结 SDK、ACE 和验证工具后，在仓外首次定义自有接口。六种角色乘 AV/A2R 共 12 项均有原生对端读回。产品代码若有修复，重新冻结并更换未知样本。
 
-**1018 等待 1345。** 交接 SDK 提交、生成合同版本、工程锁、支持与拒绝清单和可重建步骤。下表“可以复用”指 1010 时已有基础。1018 保持 OF-01..05，以未修改的官方节点独立验证，公共端点缺陷回所属仓处理。
+**1018 的 SDK 前置已交付。** 使用 `a3931e3` 的 `ros2-humble.v2`、版本 1 工程清单和锁，见[能力边界](../../specs/ros2-sdk/project.md)及[新包接入](../../specs/ros2-sdk/ace-tooling-and-packaging.md)。1018 保持 OF-01..05，以未修改的官方节点独立验证，公共端点缺陷回所属仓处理。
 
 | 1018 验收 | 可以复用 | 还需交付或核对 |
 |---|---|---|
-| OF-01 双向 Topic | String 类型与序列化、QoS、队列、端点发现 | 公开 String 发布与订阅，官方 talker/listener 两方向核文本和顺序，另验不匹配 |
+| OF-01 双向 Topic | String 发布与订阅、QoS、队列、端点发现 | 官方 talker/listener 两方向核文本和顺序，另验不匹配 |
 | OF-02 双向 Service | AddTwoInts 客户端和服务端，已有官方服务端正控 | 两端都与官方节点双向核 41+1 和 −17+5。区分结果 −12 与无效句柄 −12，验服务缺席、超时及迟响应 |
-| OF-03 双向 Action | 两份 Fibonacci 类型身份及 Measure 的状态机 | 核 examples_rclpy 服务端、客户端和 client_cancel 的真实安装与版本。接通 example_interfaces 的序列反馈与结果，分列取消请求、确认、终态和拒绝策略 |
+| OF-03 双向 Action | 两种 Fibonacci 的双向生成端点、序列反馈、取消与唯一终态 | 核 examples_rclpy 服务端、客户端和 client_cancel 的真实安装与版本。核官方 example_interfaces 的序列反馈与结果，分列取消请求、确认、终态和拒绝策略 |
 | OF-04 参数与实例 | 整数参数、YAML、remap、graph 与原生服务 | 两个命名空间并行，核错类型、错 remap、读回及关闭隔离。明确 Auto 调用与外部 CLI 操作的分工 |
-| OF-05 工程与教程 | colcon/ament、AV/A2R、依赖锁及安装拒绝 | 干净工程按教程重建，核缺包、错类型支持、非零退出与进程清理。用不引入 lab_interfaces 的标准接口项目检验可移植性 |
+| OF-05 工程与教程 | 仓外新包、工程锁、双端安装搬迁和混装拒绝 | 干净工程按教程重建，核缺包、错类型支持、非零退出与进程清理。用不引入 lab_interfaces 的标准接口项目检验可移植性 |
 
 **1019 接收 1018。** 先核 Twist/Pose 的实际运动与数值，再核 Spawn、Kill、SetPen、Clear/Reset 和 RotateAbsolute。两实例、重启和取消按 [TS-01..05](../57-auto-ros2-sdk.md#11-官方示例首组合同)分列。原版 Qt 运行须确认显示环境与授权。
 

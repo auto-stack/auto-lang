@@ -1,14 +1,14 @@
 # ROS 2 按工程生成类型化端点
 
-**Design 57 子设计 · 2026-12-13 · 设计已确认，待实施**
+**Design 57 子设计 · 2026-12-13 · 1339–1345 已按序交付**
 
 希望开发者安装自己的 ROS 接口包后，只需在应用工程声明接口、编写普通 Auto 代码，就能用 AV 调试，用 A2R 构建安装程序。增加一个符合支持范围的新包，SDK 和语言仓的源码应当零改动。
 
-本文提出实现这一目标的公共 SDK 合同。现行行为以[接口生成](../../specs/ros2-sdk/interfaces-and-type-support.md)、[运行语义](../../specs/ros2-sdk/runtime-and-task-semantics.md)和[工程工具](../../specs/ros2-sdk/ace-tooling-and-packaging.md)为准。第 2 节起是目标合同，实施与验证见[专项路线 B1–B7](../strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)。[Design 57](../57-auto-ros2-sdk.md) 的 R06 验收范围保持不变。
+SDK `a3931e3` 已通过[仓外两版验证](../../plans/archive/1345-ros2-sdk-external-interfaces.md)，两个后端的六种角色均与独立原生对端互通。现行行为以[接口生成](../../specs/ros2-sdk/interfaces-and-type-support.md)、[运行语义](../../specs/ros2-sdk/runtime-and-task-semantics.md)和[工程工具](../../specs/ros2-sdk/ace-tooling-and-packaging.md)为准。第 2 节起是目标合同，实施与验证见[专项路线 B1–B7](../strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)。[Design 57](../57-auto-ros2-sdk.md) 的 R06 验收范围保持不变。
 
-## 1. 现有能力和断点
+## 1. 实施前的能力和断点
 
-核查基线为独立仓 `auto-ros2@742ac11`。以 `std_msgs/msg/String` 为例，生成器能给出带 `data Str` 的记录，Rust 能实例化发布者，但 Auto 目前无法通过公共端点把这个记录发出去。
+核查基线为独立仓 `auto-ros2@742ac11`。以 `std_msgs/msg/String` 为例，生成器能给出带 `data Str` 的记录，Rust 能实例化发布者，但 当时 Auto 无法通过公共端点把这个记录发出去。
 
 | 层次 | 现有入口 | 还缺什么 |
 |---|---|---|
@@ -118,6 +118,8 @@ package.xml + ros2.bindings.json + 已安装接口包
 普通字段照常生成。视图字段引用经过检查的 owner 和范围，批读期间才借用。跨挂起须先保留 owner，再重新借用。已有 `ros_receive` 的四字节描述符只标识帧，不能解释为字符串或序列内容。无变换转发复用载荷，显式允许回退才可物化一次，转移后原写权限失效。
 
 当嵌套消息或请求、反馈也包含视图时，外层值必须保有对应 owner，释放外层后旧视图失效。只有读、写、保留和释放路径均能满足所选角色时才准入。缺适配时标出具体字段并拒绝生成该角色，不能静默展开成普通列表。现有图像和点云路径要独立做兼容回归。
+
+实交边界见 [1344](../../plans/archive/1344-ros2-sdk-payload-ownership.md)。达到视图阈值的内联定长数组在交接时会搬动数据，当前生成器按字段拒绝。重复记录内部需要视图的字段也明确拒绝。数值有界序列、单值嵌套载荷、图像和点云已有对应验证。
 
 ## 5. 运行时约束
 

@@ -1,6 +1,6 @@
 # Design 57：面向实际工作的 Auto ROS2 SDK
 
-**2026-12-13 · 初步 SDK 已交付，v0.6 专项尚未签收。** 在 Ubuntu 22.04 x86_64 的 ROS 2 Humble 环境中，同一份普通 Auto 源码可以作为节点运行，经 AV 开发和 A2R 编译，再用 colcon 安装。当前可调用的类型见 §2。官方示例、真实业务和发行环境按[专项路线](strategy/ros2-sdk-delivery-roadmap.md)分别验收。
+**2026-12-13 · 初步 SDK 和类型化端点已交付，v0.6 专项尚未签收。** 在 Ubuntu 22.04 x86_64 的 ROS 2 Humble 环境中，同一份普通 Auto 源码可以作为节点运行，经 AV 开发和 A2R 编译，再用 colcon 安装。当前可调用的类型见 §2。官方示例、真实业务和发行环境按[专项路线](strategy/ros2-sdk-delivery-roadmap.md)分别验收。
 
 [已交付接口与限制](../specs/ros2-sdk/project.md)记录实现事实。本文保留 v0.6 的完整验收要求。早期 bridge 和 C 绑定方案见[生态策略](strategy/ros2-ecosystem-strategy.md)。
 
@@ -14,12 +14,12 @@ v0.6 本专项完成谓词：§3 的 R06-01..12 全部通过，绑定同一 SDK/
 
 ## 2. 现状、来源与未决事实
 
-初步 SDK 基线为兄弟仓 `auto-ros2` 的 `742ac11` 及其语言仓[同版规范](../specs/ros2-sdk/ace-tooling-and-packaging.md)。核查分别关注接口生成、普通 Auto 调用和目标工作负载的验收结果。
+初步 SDK 基线为兄弟仓 `auto-ros2` 的 `742ac11` 及其语言仓[同版规范](../specs/ros2-sdk/ace-tooling-and-packaging.md)。第二阶段采用 SDK `a3931e3` 的工程选型和生成入口，应用接入见[工程规范](../specs/ros2-sdk/ace-tooling-and-packaging.md)。前 3 行记录 v1，后 7 行记录 v2。
 
 | 层次 | 当前能力与依据 | 使用限制 |
 |---|---|---|
 | 接口生成 | [1008](../plans/archive/1008-ros2-sdk-interface-generation.md) 的 `auto_ros2.schema` 从 overlay 生成 `schema.json`、`interfaces.at`、`bindings.rs`。验证集含 13 项冻结 IDL、Imu 与项目自定义 Sample、Scale、Measure | 接口声明只确定字段和类型身份。CDR、原生布局和 Auto 值各有验证入口。16 位整数在 Auto 聚合中以 RosI16/RosU16 表示 |
-| 节点和端点 | [1009](../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) 的 Rust Session 可按原生类型创建端点。普通 Auto 通过 `provider/runtime.rs` 调用已适配的 Image、PointCloud2、Sample、Scale、AddTwoInts、Measure | Auto 端点按类型显式分派。能生成 String、Fibonacci 或 Pose 的声明，仍需为这些类型接通收发。v1 provider 编译时引用 `lab_interfaces` |
+| 节点和端点 | [1009](../plans/archive/1009-ros2-sdk-runtime-and-task-semantics.md) 的 Rust Session 可按原生类型创建端点。普通 Auto 通过 `provider/runtime.rs` 调用已适配的 Image、PointCloud2、Sample、Scale、AddTwoInts、Measure | v1 端点按类型显式分派。v2 已验证 String 和两种 Fibonacci，Pose 互操作归 1019。v1 provider 编译时引用 `lab_interfaces` |
 | 运行与安装 | [1010](../plans/archive/1010-ros2-sdk-ace-dual-backend-and-tooling.md) 的 `tools/build-runtime` 预构建宿主与 provider。ament 工程调用 `AutoRos2.cmake`，按同一源码安装 `*_av` 和 `*_a2r`。两端均已从搬迁后的包运行 | 仍需匹配的 ROS 和接口 overlay、Python/ament、系统库。安装样例 `auto_lab` 使用项目夹具。真实业务、独立官方教程和目标设备分开验收 |
 | 工程选型 | [1339](../plans/archive/1339-ros2-sdk-project-bindings.md) 在 SDK `e864f56` 增加工程锁、生成的消息端点工厂、双端安装和失败回滚。已在无 lab_interfaces 的工程观察 String 发布端 | v2 此阶段仅验创建与关闭，收发和复合字段见后续交付 |
 | 类型化 Topic | [1340](../plans/archive/1340-ros2-sdk-typed-topics.md) 在 SDK `84ca3fb` 增加生成的发布与异步接收，String 双端独立对端、标量与文本同记录、取消及持有关闭已验 | 复杂字段、服务、动作和大载荷的独立证据见 B3–B6 |
@@ -27,8 +27,9 @@ v0.6 本专项完成谓词：§3 的 R06-01..12 全部通过，绑定同一 SDK/
 | 类型化 Service | [1342](../plans/archive/1342-ros2-sdk-typed-services.md) 在 SDK `621be05` 接入普通 Request 和 Response。每服务 4 个准入任务，过载撤下服务，遗弃后清空应答权，独立对端复核同名重启 | 本地提交仅确认执行器领取。释放语义限定 rclrs 0.8.0 BasicExecutor。Action 和视图见 B5、B6 |
 | 类型化 Action | [1343](../plans/archive/1343-ros2-sdk-typed-actions.md) 在 SDK `f9a34b6` 交付两包 Fibonacci 双向角色，按 UUID 验证反馈、取消与终态。SDK 反馈队列每目标 4 条，终态独立 | 原生上游队列不计入 4 条。生成服务端单目标，忙拒新，执行时接受取消。取消拒绝由独立对端验证 |
 | 生成端点的载荷 | [1344](../plans/archive/1344-ros2-sdk-payload-ownership.md) 在 SDK `e9c8294` 验证六角色的嵌套视图、外层持有、转移与释放。图像和点云共享、强制回退、再复制累计 0/1/2 次 | 达到阈值的定长内联数组和重复记录内部的视图按路径拒绝。仅计 SDK 额外深复制，C/RMW/DDS 内部分配未知 |
+| 仓外接口 | [1345](../plans/archive/1345-ros2-sdk-external-interfaces.md) 冻结 SDK `a3931e3` 后新建接口包，两版均经搬迁后在 AV/A2R 跑通六种角色各 12/12。锁变更、混装及类型支持遮蔽均能拒绝 | 使用自有 rclpy 对端。官方节点与完整教程留给 1018 |
 
-**调用边界。** Auto 的 `ros_integer` 声明整数参数，`ros_get` 取得值句柄，参数修改已通过原生服务验证。`use_sim_time` 仅在启动时配置。Auto 的 Topic 标志选择可靠性和持久性，深度为 3。Rust 端另有可配置深度。读取服务结果应先核事件返回的句柄，再读取 i64 值，避免把合法负值当作错误码。
+**调用边界。** Auto 的 `ros_integer` 声明整数参数，`ros_get` 取得值句柄，参数修改已通过原生服务验证。`use_sim_time` 仅在启动时配置。旧版 Topic 标志选择可靠性和持久性，默认深度为 3。v2 生成端点还提供可配置深度。读取服务结果应先核事件返回的句柄，再读取 i64 值，避免把合法负值当作错误码。
 
 ### 来源与历史调研
 
@@ -173,7 +174,7 @@ SDK 仓的 `tools/check_interfaces.py` 核生成，`tests/interop.py` 核原生�
 | `R06-08..09` | 同源 AV/A2R、colcon、run/launch、参数、录放与 RViz2 订阅 | 新用户能否按 1018/1019 的教程从干净工程复现？RViz2 订阅证据只覆盖连接与消息，未检查显示像素 |
 | `R06-10..12` | 有通用载荷计量和 Aunix 无 ROS 依赖的加载试验 | 1011 验真实任务与 AutoUI。1012 验 Humble 本地装配、实板、长稳和恢复，再核全矩阵 |
 
-**类型化端点实施中。** 1339–1344 已交工程锁、六种角色、普通记录和大载荷视图。下一项 1345 用冻结后的 SDK 验证仓外新包。 [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
+**类型化端点第二阶段已交付。** 1339–1345 已按序归档。冻结版本通过两个独立安装前缀的仓外六角色验证。 [按工程生成类型化端点](ros2/typed-endpoint-bindings.md)由应用选择 ROS 接口及角色，SDK 同时生成 Auto 操作和原生适配。[专项路线 B1–B7](strategy/ros2-sdk-delivery-roadmap.md#2-阶段与正式计划)先用不依赖 lab_interfaces 的 String 工程打通双端，再验复合消息、Service、Action 与大载荷。最后冻结 SDK，用仓外新包验证六种角色。
 
 <a id="11-官方示例首组合同2026-11-12增补仅规划"></a>
 
@@ -200,7 +201,7 @@ Humble已由1007正式冻结。实施时沿[官方输入规范](../specs/ros2-sd
 
 官方节点选型依据（历史调研）：[demo_nodes_cpp构建目标](https://raw.githubusercontent.com/ros2/demos/humble/demo_nodes_cpp/CMakeLists.txt)列出talker/listener/AddTwoInts入口；[官方Fibonacci server](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_server/examples_rclpy_minimal_action_server/server.py)使用example_interfaces并接受goal、处理取消；[官方client入口](https://raw.githubusercontent.com/ros2/examples/humble/rclpy/actions/minimal_action_client/setup.py)提供client/client_cancel。[Pose](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/msg/Pose.msg)、[Spawn](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/srv/Spawn.srv)、[RotateAbsolute](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/action/RotateAbsolute.action)为turtlesim接口输入；[原版frame实现](https://raw.githubusercontent.com/ros/ros_tutorials/humble/turtlesim/src/turtle_frame.cpp)包含Qt事件循环及重复名字处理。1007 已核 turtlesim 包和接口库存。Qt 节点运行与画面验证留给 1019。
 
-正式消费顺序为1007已交官方输入→1008及1009→1010→1339–1345→1018→1019→1011→1012。1008–1010 已按序交付。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
+正式消费顺序为1007已交官方输入→1008及1009→1010→1339–1345→1018→1019→1011→1012。1008–1010 和 1339–1345 已按序交付。核心和官方CLI可独立于AGE及具体设备推进，最后保留工作流、负载与发行验收。
 
 
 <a id="12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划"></a>
