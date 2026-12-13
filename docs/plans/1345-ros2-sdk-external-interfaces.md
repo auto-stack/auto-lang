@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1345
-status: drafting
+status: executing
 feature_name: ROS2 仓外自定义接口包与六角色验收
 author: [Codex]
 created_at: 2026-12-13
@@ -19,7 +19,7 @@ depends_on: [PLAN-1344]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。本轮仅规划，0/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1344，交付给 PLAN-1018。本计划负责冻结后新包的可复现接入与六角色验收。
 
 ## 1. 目标
 
@@ -41,7 +41,7 @@ Ubuntu 22.04 x86_64 glibc、Humble、rmw_fastrtps_cpp、ros-env 0.3.0、rclrs 0.
 
 核查 `auto-ros2@742ac11`。`fixtures/auto_lab`、`tools/check-installed` 与 `tests/admission.py` 可验证既有安装及负控，但夹具类型在 SDK 编写时已知。需要冻结交付后由外部消费者首次定义接口。
 
-PLAN-1344 仍是草案。执行前核其独立复审、落主提交、SDK 与 ABI 版本，并在 PLAN-1344 实际产物上复现正控。本组新增路径在对应计划交付前均为拟议，已有路径相对 SDK 根，`crates/` 相对语言仓。执行时按两仓 AGENTS 核共同计划、写入范围和专用 Linux 环境，使用隔离回环。1008–1010 的 WSL 许可仅适用于当时三项。
+PLAN-1344 已审交付归档。执行前核其独立复审、落主提交、SDK 与 ABI 版本，并在 PLAN-1344 实际产物上复现正控。本组新增路径在对应计划交付前均为拟议，已有路径相对 SDK 根，`crates/` 相对语言仓。执行时按两仓 AGENTS 核共同计划、写入范围和专用 Linux 环境，使用隔离回环。用户另准 1339–1345 使用 Ubuntu-22.04 WSL 专项，两个构建线程，可与 Windows 任务并行。/home/visus/.cache/auto-ros2-1345 登记为合入即删的临时缓存。
 
 ## 5. 详细设计
 
@@ -89,7 +89,7 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 8. 执行步骤
 
-拟用 `D:/autostack/.wt/lang-1345/auto-lang` 与同组 `auto-ros2`，分支 `plan-1345-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1345/`。有任务跟踪器时按下列 ID 登记依赖和结果。
+采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1345/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1345-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1345/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
 - [ ] T-01（work，依赖 PLAN-1344 正式交付及实施指令）核 §4 身份。新增 SDK 侧 `tools/check-external-bindings` 和使用说明，先验收其错误传播，冻结工具与产品，登记输入生成规则和冷环境，按 §5 执行 V-01，记录 AC-01 的可重放证据。
 - [ ] T-02（work，依赖 T-01）在登记的材料目录新建接口包及 ament 应用，按 §5 执行 V-02，记录 AC-02 的可重放证据。
@@ -99,6 +99,8 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1344 已审合入，SDK 基线 e9c8294058b5a47ae15d4ed931acff47e293050e。开始 T-01。
 
 2026-12-13 · stage: new · PLAN-1345 · revision: 1 · outcome: pass（建档）· next: work（待 PLAN-1344 正式交付及实施指令）。尚无实现、运行或独立复审结果。
 
