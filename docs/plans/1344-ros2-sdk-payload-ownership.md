@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1344
-status: drafting
+status: executing
 feature_name: ROS2 生成端点的大载荷与所有权
 author: [Codex]
 created_at: 2026-12-13
@@ -19,7 +19,7 @@ depends_on: [PLAN-1343]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。本轮仅规划，0/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
 
 ## 1. 目标
 
@@ -41,7 +41,7 @@ Ubuntu 22.04 x86_64 glibc、Humble、rmw_fastrtps_cpp、ros-env 0.3.0、rclrs 0.
 
 核查 `auto-ros2@742ac11`。`src/frame.rs` 的 Payload 当前适配 Image 和 PointCloud2，`src/native.rs` 校验布局。`provider/runtime.rs` 的 `ros_receive` 传四字节描述符，`tests/installed.py` 与 `tools/measure-installed` 有旧工程的复制对照。嵌套请求和反馈的外层 owner 尚无实证。
 
-PLAN-1343 仍是草案。执行前核其独立复审、落主提交、SDK 与 ABI 版本，并在 PLAN-1343 实际产物上复现正控。本组新增路径在对应计划交付前均为拟议，已有路径相对 SDK 根，`crates/` 相对语言仓。执行时按两仓 AGENTS 核共同计划、写入范围和专用 Linux 环境，使用隔离回环。1008–1010 的 WSL 许可仅适用于当时三项。
+PLAN-1343 已审交付归档。执行前核其独立复审、落主提交、SDK 与 ABI 版本，并在 PLAN-1343 实际产物上复现正控。本组新增路径在对应计划交付前均为拟议，已有路径相对 SDK 根，`crates/` 相对语言仓。执行时按两仓 AGENTS 核共同计划、写入范围和专用 Linux 环境，使用隔离回环。用户另准 1339–1345 使用 Ubuntu-22.04 WSL 专项，两个构建线程，可与 Windows 任务并行。/home/visus/.cache/auto-ros2-1344 登记为合入即删的临时缓存。
 
 ## 5. 详细设计
 
@@ -89,7 +89,7 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 ## 8. 执行步骤
 
-拟用 `D:/autostack/.wt/lang-1344/auto-lang` 与同组 `auto-ros2`，分支 `plan-1344-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1344/`。有任务跟踪器时按下列 ID 登记依赖和结果。
+采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1344/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1344-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1344/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
 - [ ] T-01（work，依赖 PLAN-1343 正式交付及实施指令）核 §4 身份并建立 `tools/check-payload-ownership`。扩展 `auto_ros2/schema.py`、`auto_ros2/endpoints.py` 和 `src/frame.rs`，建立角色、分段、表示和 owner 对照，按 §5 执行 V-01，记录 AC-01 的可重放证据。
 - [ ] T-02（work，依赖 T-01）在 `src/native.rs` 与 `provider/runtime.rs` 实现外层值持有、子范围校验、显式保留和重借，覆盖六种角色，按 §5 执行 V-02，记录 AC-02 的可重放证据。
@@ -99,6 +99,8 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1343 已审合入，SDK 基线 f9a34b67e7df8f096ced48a65179048efcbe657b。开始 T-01。
 
 2026-12-13 · stage: new · PLAN-1344 · revision: 1 · outcome: pass（建档）· next: work（待 PLAN-1343 正式交付及实施指令）。尚无实现、运行或独立复审结果。
 
