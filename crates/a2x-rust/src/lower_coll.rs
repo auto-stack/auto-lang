@@ -3388,7 +3388,33 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 for c in &captures {
                     match c.mode {
                         hir::CaptureMode::Move => {
-                            env_args.push(RExpr::Local(self.local_name_of(c.local)));
+                            let ty = self.local_ty(c.local)?;
+                            if matches!(ty, Ty::Dyn | Ty::Object(_) | Ty::Nil) {
+                                let cap_name = format!("__cap_dyn_{}_{}", id.0, env_args.len());
+                                let src_name = self.local_name_of(c.local);
+                                out.push(RStmt::CollLet {
+                                    name: cap_name.clone(),
+                                    ty_str: "A2xDyn".into(),
+                                    mutable: false,
+                                    init: self.wrap(
+                                        id,
+                                        RExpr::Call {
+                                            func: "a2x_dyn_share".into(),
+                                            args: vec![RExpr::Ref {
+                                                inner: Box::new(RExpr::Local(src_name)),
+                                            }],
+                                        },
+                                    ),
+                                });
+                                env_args.push(RExpr::Call {
+                                    func: "a2x_dyn_share".into(),
+                                    args: vec![RExpr::Ref {
+                                        inner: Box::new(RExpr::Local(cap_name)),
+                                    }],
+                                });
+                            } else {
+                                env_args.push(RExpr::Local(self.local_name_of(c.local)));
+                            }
                         }
                         hir::CaptureMode::Borrow => {
                             let ty = self.local_ty(c.local)?;
@@ -3575,9 +3601,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // from the same binding). Copy when the local is read
                     // again later.
                     let cloned = match &self.f.body.exprs[a.0 as usize].kind {
-                        hir::ExprKind::ReadLocal { local }
-                            if self.multi_read_locals.contains(&local.0) =>
-                        {
+                        hir::ExprKind::ReadLocal { local } => {
                             let local = local.0;
                             self.copy_for_live_source(id, local, v.clone(), out)
                         }
