@@ -34,3 +34,12 @@ Rust Session 以 MessageIDL、ServiceIDL、ActionIDL 接受原生类型。Auto �
 - 有界性依赖 rclrs 0.8.0 BasicExecutor。服务卸载移除 WaitableLifecycle；失去应答通道的任务不再登记 waker，执行器释放任务。升级前必须用 `tools/check-typed-services` 复核关闭前的任务归还、图消失和同名重建。传感器拒新不驱逐服务应答。
 
 `Sum_begin` 在启动原生请求前占用 provider 共用的 64 个并发等待名额之一，满时 -34。等待中的同笔请求只占一个名额。未挂接等待的在途请求在本地截止、释放键或返回后归还名额，未取结果仍受会话预算限制。`Sum_abandon` 先检查服务实例和应答权，错权 -12，不释放无关资源。关闭时停止未答任务，未领取的凭据仍须归还再重试关闭。
+
+## 生成的类型化 Action（PLAN-1343）
+
+选择 action 的 client、server 或两者。类型由包、接口名和 Goal、Feedback、Result 共同确定。相同短名和字段不允许相互代用。以下以别名 Fib 说明 ros2-humble.v2。
+
+- 用 `Fib_client(node, name)` 绑定。`Fib_start(ep, goal, ms)` 等到受理才返回正键，拒绝 -13。目标持有端点身份和原生 UUID，`Fib_uuid(g)` 可查。`Fib_feedback(g, ms)` 与 `Fib_result(g, ms)` 只在 status 为 0 时读 value。`Fib_dropped(g)` 是 SDK 深度 4 队列拒新的累计数。后台独立排空上游，不限制 DDS 和 rclrs 0.8 的无界原生反馈队列。结果与取消回执走独立通道。
+- `Fib_cancel(g, ms)` 发出请求，返回 1 要求原生码成功且单目标列表非空，0 表示未确认，负数为错误。Humble 的 rclpy 即使拒绝也可能保留成功码。终态只按实际 Result 判断，terminal 为 4 成功、5 已取消、6 中止。受理、取消及等待均使用本地截止，-110 无法推断远端状态。结果等待超时可再等，成功领取一次后不得重复。`Fib_release(g)` 释放本地目标，无自动重发或自动取消。
+- `Fib_server(node, name)` 每实例最多一个待决或执行中目标，忙拒新。`Fib_take(ep, ms)` 读出 Goal 和一次决策权。`Fib_reject(right)` 或 `Fib_accept(right)` 决策后，仅受理者可用原权调用 `Fib_publish_feedback(ep, right, feedback)`。原生执行器接受执行中的取消，`Fib_cancelling(right)` 返回 1 后提交 `Fib_cancelled(ep, right, result)`。正常完成用 `Fib_succeed`，业务中止用 `Fib_abort`。只有执行器完成转换才回执，重复结束和终态后反馈 -12。本地命令 500ms 未确认即废弃权利，远端未知。遗弃待决权会拒绝，遗弃已受理权可由原生回调以默认结果中止，业务应显式结束。
+- 负控与回环验证见 SDK `tools/check-typed-actions`。取消拒绝由独立 rclpy 策略发出。生成服务端仅支持上述单目标和自动接受取消策略。
