@@ -305,7 +305,7 @@ class FixedGroups(unittest.TestCase):
                     (base, {'WSL_INTEROP': '/run/WSL/1_interop'})]
         for host, environment in rejected:
             with (mock.patch('ace_linux_suite.platform.uname', return_value=type('Uname', (), host)()),
-                  mock.patch.dict(os.environ, environment, clear=True),
+                  mock.patch.object(os, 'environ', environment),
                   mock.patch.object(fixed, 'owned_target_override') as target,
                   mock.patch.object(fixed, 'run_bundle') as bundle,
                   mock.patch.object(fixed, 'prepare_plan') as prep,
@@ -1138,7 +1138,7 @@ class FixedGroups(unittest.TestCase):
         listing = subprocess.CompletedProcess([], 0, json.dumps(self.enumeration()).encode(), b'')
         terminal = {'type': 'test', 'event': 'ok', 'name': 'p::p$parser::decls::a'}
         execution = subprocess.CompletedProcess([], 0, (json.dumps(terminal) + '\n').encode(), b'')
-        with mock.patch.dict(os.environ, {'CARGO_TARGET_DIR': str(target)}), tempfile.TemporaryDirectory() as temp:
+        with mock.patch.object(os, 'environ', {**os.environ, 'CARGO_TARGET_DIR': str(target)}), tempfile.TemporaryDirectory() as temp:
             with mock.patch.object(fixed, 'invoke', side_effect=[(listing, {}), (execution, {})]) as invoke:
                 self.assertEqual(fixed.run_rust(group, Path(temp), dict(os.environ))['outcome'], 'PASS')
                 for call in invoke.call_args_list:
@@ -1167,6 +1167,29 @@ class FixedGroups(unittest.TestCase):
         doc['rust-suites']['p']['cwd'] = str(ROOT.parent / 'foreign')
         with self.assertRaisesRegex(ValueError, 'cwd escapes'):
             fixed.enumerate_rust(doc)
+
+    def test_daily_and_default_keep_smoke_and_the_original_lib(self):
+        def selected(names):
+            return fixed.select(names, self.value, self.groups)
+
+        self.assertEqual(selected([]), selected(['daily']))
+        self.assertEqual(selected([])[0]['args'], ['-p', 'auto-lang', '--lib'])
+        if os.name == 'nt':
+            self.assertEqual(selected([])[1]['name'], 'daily-core')
+        smoke = set(selected(['smoke'])[0]['required_tests'])
+        daily = set(self.groups['daily-core']['required_tests'])
+        self.assertTrue(smoke < daily)
+        self.assertIn('stdlib_contract_975::json975_packages_coverage_av_mn_a2r', daily)
+        self.assertNotIn('daily-core', {g['name'] for g in selected(['all'])})
+
+    def test_missing_quick_witness_fails_before_execution(self):
+        group = fixed.invocations([self.groups['smoke']])[0]
+        listing = subprocess.CompletedProcess([], 0, b'{"rust-suites": {}}', b'')
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+                fixed, 'invoke', return_value=(listing, {})) as invoke:
+            with self.assertRaisesRegex(ValueError, 'quick coverage drift'):
+                fixed.run_rust(group, Path(temp), {})
+            self.assertEqual(invoke.call_count, 1)
 
     def test_daily_keeps_original_filter_but_named_modules_are_complete(self):
         daily = fixed.invocations([self.groups['daily']])[0]
@@ -1232,7 +1255,7 @@ class FixedGroups(unittest.TestCase):
             fixed.invocations([self.groups['autodown']], 'x) or all()')
 
     def test_milestone_not_implicitly_enabled_even_for_ignored_replay(self):
-        with mock.patch.dict('os.environ', {}, clear=True):
+        with mock.patch.object(os, 'environ', {}):
             expression = fixed.invocations([self.groups['autodown']])[0]['expression']
         self.assertIn('not test(=tests::aavm2_t3::', expression)
 

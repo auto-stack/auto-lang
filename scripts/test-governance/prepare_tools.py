@@ -129,32 +129,35 @@ def prepare(root, names, output, prepared, source_state=None, *, tools=None):
         if not cwd.is_relative_to(root) or not target.is_relative_to(root):
             raise ValueError("test tool escapes authorized repository")
         identity = tool_identity(tool, target, source_state)
-        reused = None
-        if name not in prepared:
-            cached = read_receipt(receipt_path(target, name), identity)
-            if cached is not None and artifacts_match(cached):
-                reused = cached
-                prepared.add(name)
-            else:
-                command=["cargo","build","--locked","--offline","-p",tool["package"],"--target-dir",str(target)]
-                if tool["profile"]=="release":command.append("--release")
-                elif tool["profile"]!="debug":command += ["--profile",tool["profile"]]
-                if tool.get("features"):command += ["--features",tool["features"]]
-                for binary in tool["binaries"]:command += ["--bin",binary]
-                started=time.monotonic()
-                output.mkdir(parents=True,exist_ok=True)
-                log=output/(name+"-build.log")
-                build_env = dict(os.environ)
-                build_env.pop('CARGO_TARGET_DIR', None)
-                result = capture(command, cwd=cwd, env=build_env, timeout=1800, compiler_auxiliary_cleanup=True)
-                log.write_bytes(result.stdout + result.stderr)
-                if result.measurement is not None:
-                    write(log.with_suffix('.meter.json'), result.measurement)
-                if result.returncode:
-                    raise ValueError(f"tool preparation failed: {name}; {log}")
-                receipts.append({"tool":name,"command":command,"exit":0,"build_seconds":time.monotonic()-started,"log":str(log),
-                                 "meter": result.measurement})
-                prepared.add(name)
+        # A name in the invocation's set alone is not proof: another build
+        # can replace target/debug/<binary> between two consumers. Always
+        # validate and reuse the pinned artifact, even within a single run.
+        cached = read_receipt(receipt_path(target, name), identity)
+        reused = cached if cached is not None and artifacts_match(cached) else None
+        if reused is not None:
+            prepared.add(name)
+        elif name in prepared:
+            raise ValueError(f"prepared tool changed during the run: {name}")
+        else:
+            command=["cargo","build","--locked","--offline","-p",tool["package"],"--target-dir",str(target)]
+            if tool["profile"]=="release":command.append("--release")
+            elif tool["profile"]!="debug":command += ["--profile",tool["profile"]]
+            if tool.get("features"):command += ["--features",tool["features"]]
+            for binary in tool["binaries"]:command += ["--bin",binary]
+            started=time.monotonic()
+            output.mkdir(parents=True,exist_ok=True)
+            log=output/(name+"-build.log")
+            build_env = dict(os.environ)
+            build_env.pop('CARGO_TARGET_DIR', None)
+            result = capture(command, cwd=cwd, env=build_env, timeout=1800, compiler_auxiliary_cleanup=True)
+            log.write_bytes(result.stdout + result.stderr)
+            if result.measurement is not None:
+                write(log.with_suffix('.meter.json'), result.measurement)
+            if result.returncode:
+                raise ValueError(f"tool preparation failed: {name}; {log}")
+            receipts.append({"tool":name,"command":command,"exit":0,"build_seconds":time.monotonic()-started,"log":str(log),
+                             "meter": result.measurement})
+            prepared.add(name)
         paths=[target/tool["profile"]/(binary+(".exe" if os.name=="nt" else "")) for binary in tool["binaries"]]
         paths += [target/tool["profile"]/artifact for artifact in tool.get("artifacts",[])]
         if reused is not None:

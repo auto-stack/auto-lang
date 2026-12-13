@@ -2,6 +2,7 @@
   "schema": "test-module-tools/1",
   "tools": {
     "case-parent": {
+      "env": "AUTO_FIXED_CASE_PARENT",
       "workspace": ".",
       "package": "auto-lang",
       "binaries": [
@@ -236,6 +237,15 @@
       "warm": [
         "prepare-avrs-tls"
       ]
+    },
+    "sqlite-provider": {
+      "workspace": ".",
+      "package": "ace-sqlite-provider",
+      "binaries": [],
+      "artifacts": ["ace_std_sqlite.dll"],
+      "profile": "debug",
+      "target": "target",
+      "env": "ACE_SQLITE_PROVIDER_DLL"
     },
     "tls-stream-provider": {
       "workspace": ".",

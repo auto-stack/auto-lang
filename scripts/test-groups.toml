@@ -5,12 +5,32 @@
 schema = 1
 default = ["daily"]
 
+# Windows x64 checks run in-process through the existing AV conformance binary.
+# Static IDs are also checked after discovery, so a rename cannot silently
+# reduce coverage. Other platforms retain their original daily applicability.
+[quick]
+smoke = [
+    "plan1346_dynamic_array_runtime::plan1346_v02_empty_outer_list_takes_rows",
+    "plan1346_dynamic_array_runtime::plan1346_v05_v08_move_then_read_is_rejected_for_both_spellings",
+]
+daily = [
+    "plan1346_dynamic_array_runtime::plan1346_v04_cross_module_spellings_interchange",
+    "plan1346_dynamic_array_runtime::plan1346_v04_cross_module_inner_mismatch_rejects",
+    "plan1088_generics::cancelled_callback_releases_the_generic_owner_and_replays",
+    "plan1088_generics::lowercase_roundtrips_the_wire_and_preserves_contextual_unicode",
+    "av_runtime_semantics::av_runtime_calls_params_and_recursion",
+    "av_owned_resources::av_owned_v04_cancel_mid_run_cleans",
+    "view_teardown_releases_unclosed_owners_once",
+    "view_negative_controls_closed_oob_stale_gen_and_readonly",
+    "stdlib_contract_975::json975_packages_coverage_av_mn_a2r",
+]
+
 [sets]
 ace = ["ace-workspace", "ace-adapters", "ace-batch", "ace-facade"]
 
 [[group]]
 name = "daily"
-title = "原日常范围（无参数）"
+title = "日常回归（原 lib 范围与 Windows 核心路径）"
 runner = "nextest"
 workspace = "."
 # PLAN-900：schema_drift/docs_gen/component_registry_test 三集成目标随
@@ -21,6 +41,28 @@ args = ["-p", "auto-lang", "--lib"]
 expression = "all()"
 tools = []
 domain = "legacy"
+all = false
+
+[[group]]
+name = "smoke"
+title = "快速语言执行与移动拒绝"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-av", "--test", "conformance", "--features", "ace-av/test-case-batch", "--config-file", ".config/nextest-full.toml"]
+expression = "none()"
+tools = []
+domain = "ace"
+all = false
+
+[[group]]
+name = "daily-core"
+title = "日常核心回归（含真实 AV、AC 和 A2R）"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-av", "--test", "conformance", "--test", "p1007_foreign_views", "--features", "ace-av/test-case-batch", "--config-file", ".config/nextest-full.toml"]
+expression = "none()"
+tools = ["text-runtime"]
+domain = "ace"
 all = false
 
 [[group]]
@@ -441,7 +483,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "ace-av-core", "-p", "ace-av", "-p", "ace-session-host", "--lib", "--tests", "--config-file", ".config/nextest-full.toml", "--features", "ace-av/test-case-batch"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "tls-stream-provider"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "tls-stream-provider", "av-providers", "sqlite-provider"]
 domain = "ace"
 all = false
 
@@ -1602,7 +1644,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "ace-a2x-core", "-p", "ace-a2x-rust", "-p", "ace-a2x-python", "-p", "ace-a2x-store", "-p", "ace-a2x-worker", "-p", "ace-abi", "-p", "ace-artifacts", "-p", "ace-av", "-p", "ace-av-core", "-p", "ace-case-worker", "-p", "ace-comptime", "-p", "ace-comptime-contract", "-p", "ace-comptime-core", "-p", "ace-core", "-p", "ace-lowering", "-p", "ace-native", "-p", "ace-semantics", "-p", "ace-semantics-contract", "-p", "ace-semantics-store", "-p", "ace-syntax-artifacts", "-p", "ace-syntax-core", "-p", "ace-syntax-grammar", "-p", "ace-syntax-runtime", "-p", "ace-conformance", "-p", "ace-stdlib-conformance", "-p", "ace-data-conformance", "-p", "ace-text-conformance", "--lib", "--tests", "--config-file", ".config/nextest-full.toml", "--features", "ace-av/test-case-batch"]
 expression = "all() and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "execution-fixture", "store-gc", "av-providers", "collections-runtime", "collections-runtime-inprocess", "avrs-tls-provider", "tls-stream-provider"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "execution-fixture", "store-gc", "av-providers", "collections-runtime", "collections-runtime-inprocess", "avrs-tls-provider", "tls-stream-provider", "sqlite-provider"]
 domain = "ace"
 all = false
 
