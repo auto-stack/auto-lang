@@ -62,7 +62,7 @@
 
 ### M3 前独立专项 Q0 · 测试优化
 
-按 [Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)先做规划。1351 与数组 1346～1348 全部完成后，接收 M2 封尾和内存初析结果，再开始实测。先查各模块准备与执行成本，再优化并建立长期预算。目标为 `cargo t` 与 `cargo t daily` 覆盖关键回归且热启动整命令各自不超过 60 秒。专项独立验收后进入 M3 正式开发。
+按 [Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)直接实施。按 12 月 13 日后续裁定，定向测试可与 1351、1346～1348 并行，完整回归在合并前避开其他批量窗口。先查各模块准备与执行成本，再优化并建立长期预算。目标为 `cargo t` 与 `cargo t daily` 覆盖关键回归且热启动整命令各自不超过 60 秒。专项独立验收后进入 M3 正式开发。2026-12-14 的[复核记录](design/strategy/q0-test-optimization-roadmap.md#最近一次复核)显示 Windows 日常和 all 达到预算，ACE 的单次完整执行与历史失败仍待处理。
 
 <a id="v06-m3"></a>
 
