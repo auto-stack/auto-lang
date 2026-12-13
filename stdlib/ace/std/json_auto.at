@@ -3,7 +3,7 @@
 // Composes with `stdlib/ace/std/json.at` (PLAN-975 low-level primitives)
 // without altering the frozen TextRecord / AGE `std::json` identity.
 
-spec JsonEncodable {
+pub spec JsonEncodable {
     fn json_encode() Str
 }
 
