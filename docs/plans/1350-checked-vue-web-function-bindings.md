@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1350
-status: execution_done
+status: reviewed
 plan_revision: 1
 feature_name: checked-vue-web-function-bindings
 author: [codex]
@@ -160,7 +160,7 @@ let compiled = compile_age_package_widget_runtime_lazy_web(&units, "app::reading
 - [x] T-00 work，确认后开始。复查 §4 的生产者和消费者，用 W1～3 最小样例确认是否已有可用接口，冻结签名、证据和责任，AC-01～03。
 - [x] T-01 work，依赖 T-00。实现必要的包绑定与受检视图事实，跑 W1，AC-01。
 - [ ] T-02 work，依赖 T-01。（AutoLang 侧完成；W3 的 AutoUI 接入腿移交 216，框未勾）实现组件片段与调用挂起，核 Node 和 AutoUI 消费，复验 W1～3 和受影响组，沉淀 SD-01，AC-01～03。
-- [ ] T-03 review，依赖 T-02。冻结工作树并独立复演，AC-04。
+- [x] T-03 review，依赖 T-02。冻结工作树并独立复演，AC-04。（复审已做并有界修复；T-02 的 W3 腿仍未闭合）
 - [ ] T-04 merge，依赖 T-03 通过。交付、归档并回传 216，AC-05。
 
 ## 9. 复审记录
@@ -168,6 +168,30 @@ let compiled = compile_age_package_widget_runtime_lazy_web(&units, "app::reading
 2026-12-13 · stage: work · PLAN-1350 r1 · outcome: execution_done · next: T-03 独立复审。worktree `D:/autostack/.wt/lang-1350/auto-lang` @ `plan-1350-dev`，基面 `5abaa8363d`，冻结提交 `7c63e9989d`（实现 `29e64367f0`）。调查参照 AutoUI `9c03d818`/`7922a19a`、Reader `d3f9d57`（只读）。W1 7/7、W2 4/4；固定组见 §7。材料目录 `D:/autostack/plan-artifacts/plan-1350/`（仅日志；临时探针工程已删，未散落到其他目录）。T-02 的 AutoLang 侧完成，W3 移交 216，待复审裁定。
 
 2026-12-13 · stage: new · PLAN-1350 r1 · outcome: pass · next: 按 AGENTS.md §1 L1 确认后进入 work。取号前 master 2e0eea9df1。调查仅取 AutoUI PLAN-216 的材料。隔离工程 `auto-ui-tool gen-vue` 普通同源函数 0.4112 s 成功。`use.web greet from "src/front/greet.ts"` 加 `greet(.value).wait` 0.3901 s 生成 source.use-rs.syntax 诊断页。去掉导入 0.4025 s 报 unknown function。错误地把普通返回声明为 Future 而仍返回字符串，0.4177 s 报 expected future, found Str。仅为负控。原始资料 D:/autostack/plan-artifacts/plan-216/port/，无 AutoLang 实施或验收结论。
+
+2026-12-13 · stage: review · PLAN-1350 r1 · outcome: pass-with-findings → 有界修复后待用户裁定 · 独立复审（只读子代理，非实现者）在 `7c63e9989d` 上复演：W1 7/7（0.10 s）、W2 4/4（0.19 s，Node v25.2.1）、`plan116_web_component` 3/3、文法冻结 5/5、`ts_widget_host`/`ts_ui_fragment`/`ts_named_rejections` 6+7+3；自建负控 C0/C1/C2 通过，**C3 抓到泄漏**（闭包内 panic 被捕获后，同线程下一次无宿主编译返回 Ok）。健康面干净：生产代码无调试输出、无 TODO/HACK，三个新文件 rustfmt 通过，ace-core 26 条警告全在改动之外。
+
+**发现与处置**：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| 1 | major | `with_web_imports` 无 Drop 守卫，panic 后宿主作用域残留 | 已修：Drop 守卫恢复（`1cdfe0b9b4`）；W1 新增 panic 负控断言（捕获 panic 后无宿主编译仍拒 `source.use-web.target`） |
+| 2 | minor | 规范称 A2R 由“视图准入”拒绝并引用了不存在的消息 | 已改规范：降级器拒绝（`call target def #N is not an admitted function`），并写明**无测试**、只有代码路径保证 |
+| 3 | minor | 规范/文档称 `web_calls` 只列“实际调用”的导出，实际列全部宿主绑定 | 已改规范与入口文档注释（`bbe8c6994b`）为“每个宿主绑定的导出各一条，不论是否调用”；未改行为 |
+| 4 | minor | 具名实参拒绝无测试 | 已补：`pdfsid: a` → `source.use-web.argument`，恰一条 |
+| 5 | minor | “改签名即改输入”断言空转（改后编译失败，哈希被丢弃） | 已改为重命名形参（仍可编译）并 `assert_ne` |
+| 7 | note | “挂起函数不得作回调”这条拒绝全仓无测试（HTTP 与 Web 皆无） | 未补，留给合并时记债务 |
+| 8 | note | `source.use-web.syntax`（坏路径）与同名冲突两条拒绝只有代码阅读；`signature()` 每次克隆整张 hosts 表 | 未补 |
+| 11 | note | `SingleHandler("Load")` 对 HTTP 对照页与 Web 页都给 `verify.ownership-required`，即“惰性通道一致”不等于“惰性通道可用”；AGENTS §3 要求记入 KNOWN-DEBT | 未记：master 上 `KNOWN-DEBT-AND-RISKS.md` 有他人未提交改动，合并时再记 |
+| 12 | note | ace-av 28 例失败的逐例清单无法从保留日志追溯 | 已把完整 `run.stderr` 存入材料目录（`logs/ace-av.run.stderr.txt`，292 KB） |
+| 13 | note | frontmatter 的 `supersedes_spec_components` 引用的节标题不存在 | 合并时改为实际标题 |
+| 6 | — | AC-03 的 W3 腿未执行 | 见下，未处置 |
+| — | — | ace-av 整组未全绿，且无基线对照 | 复审意见：合并前应在空闲机器上跑一次带 provider 准备车道的完整 `ace-av`；**未执行** |
+
+**修复后的冻结提交**：`bbe8c6994b`（`1cdfe0b9b4` 代码与规范修复 + `bbe8c6994b` 仅一行文档注释）。固定组在 `1cdfe0b9b4` 上重跑：ace-source 1371/1371（准备 3.8 s，执行 23.9 s）、ace-a2x 684/684（准备 37.3 s，执行 267.1 s），均 PASS；W1 逐例 0.09–0.17 s，W2 逐例 0.27–0.29 s（本次机器空闲，远低于首轮的 1.3–1.9 s）。`bbe8c6994b` 只改注释，未重跑组。
+
+**仍未闭合（交用户裁定）**：AC-03 的 W3 腿（AutoUI 实际接入）未执行，移交 216；ace-av 整组未取得全绿。
+
 
 ## 10. 待澄清事项
 
