@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1344
-status: executing
+status: execution_done
 feature_name: ROS2 生成端点的大载荷与所有权
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md, 
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 0
+current_step: 4
 total_steps: 6
 depends_on: [PLAN-1343]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1343]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，执行中 0/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1343，交付给 PLAN-1345。本计划负责六种角色中的视图、转移和低复制。
 
 ## 1. 目标
 
@@ -91,14 +91,28 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 
 采用桌面实施树 `C:/Users/zhaop/.codex/worktrees/lang-1344/auto-lang` 与同组 `auto-ros2`，分支 `codex/plan-1344-dev`，每仓一棵树，禁止链接。材料、外部消费者、临时安装和外置缓存登记在 `D:/autostack/plan-artifacts/plan-1344/`。有任务跟踪器时按下列 ID 登记依赖和结果。
 
-- [ ] T-01（work，依赖 PLAN-1343 正式交付及实施指令）核 §4 身份并建立 `tools/check-payload-ownership`。扩展 `auto_ros2/schema.py`、`auto_ros2/endpoints.py` 和 `src/frame.rs`，建立角色、分段、表示和 owner 对照，按 §5 执行 V-01，记录 AC-01 的可重放证据。
-- [ ] T-02（work，依赖 T-01）在 `src/native.rs` 与 `provider/runtime.rs` 实现外层值持有、子范围校验、显式保留和重借，覆盖六种角色，按 §5 执行 V-02，记录 AC-02 的可重放证据。
-- [ ] T-03（work，依赖 T-02）接通最终缓冲写入、转移与共享预算，按 §5 执行 V-03，记录 AC-03 的可重放证据。
-- [ ] T-04（work，依赖 T-03）在 `tests/installed.py` 和拟新增 `tests/typed_payload.py` 对照生成工程与旧 `auto_lab`，复用 `tools/measure-installed` 的计量口径，按 §5 执行 V-04，记录 AC-04 的可重放证据。
+- [x] T-01（work，依赖 PLAN-1343 正式交付及实施指令）核 §4 身份并建立 `tools/check-payload-ownership`。扩展 `auto_ros2/schema.py`、`auto_ros2/endpoints.py` 和 `src/frame.rs`，建立角色、分段、表示和 owner 对照，按 §5 执行 V-01，记录 AC-01 的可重放证据。
+- [x] T-02（work，依赖 T-01）在 `src/native.rs` 与 `provider/runtime.rs` 实现外层值持有、子范围校验、显式保留和重借，覆盖六种角色，按 §5 执行 V-02，记录 AC-02 的可重放证据。
+- [x] T-03（work，依赖 T-02）接通最终缓冲写入、转移与共享预算，按 §5 执行 V-03，记录 AC-03 的可重放证据。
+- [x] T-04（work，依赖 T-03）在 `tests/installed.py` 和拟新增 `tests/typed_payload.py` 对照生成工程与旧 `auto_lab`，复用 `tools/measure-installed` 的计量口径，按 §5 执行 V-04，记录 AC-04 的可重放证据。
 - [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 · T-04 / AC-04 pass。SDK 40c8b1047468c320ff69c0a4fe6cb414f3a5f276，语言 1e639c7705b210683d8780dcb7674cfede02120a，r1。SDK README 的独立 payload_interfaces → init → colcon → prepare-payload-ports → python3 tools/check-payload-ownership。初装 15.522s，V-04 首次 0.911s 把无语义 CDR 对齐字节当值，改核全部字段和原始载荷后 1/1，发现 0.154317s、含清理 2.951383s、总 3.276s。补图像行、大端列和复制逐字节校验，30.934/4.066s 预制后 4/4，6.701s。使深复制字节累计同记录全部视图字段，最终重装/预制 30.371/3.588s，发现 0.133006s，四例含清理 2.748376/2.904501/0.195061/2.866183s，内层端口 1/1，入口 6.574554s，墙钟 6.624s。均 4 选 4，排除 0，exit 0。rustfmt --check、git diff --check 通过，依赖 ACE 原有告警，SDK 无新增告警。
+
+按 65536/1048576/4194304/16 字节顺序，独立 rclpy 逐字节与元数据全等，两端 SHA256 前缀 7daca209/fbbab289/2b078110/a9cc43c2。共享原址、禁用回退、再复制累计深复制 0/1/2 次与 0/N/2N 字节，回退与克隆各异址。三个外层共驻留 196917/3146037/12583221/537 字节，最终 0。普通转发不重编码，显式图像 CDR 65584/1048624/4194352 字节。A2R 与 AV provider Rust 分配各 470/60/100/77 与 469/60/74/77，显式编码前大分配 0，宿主 88 与 14557，大分配均 0。C/RMW/DDS 内部未知。含上述额外操作单次往返 A2R 3.300/32.751/37.543/2.236ms，AV 1.704/22.087/35.185/2.599ms，合计子进程 CPU 2737.36ms、峰值 RSS 95692 KiB。
+
+旧入口保留原样。按 README 预制 lab、av、layout 6.109/25.750/5.858s，layout 5/5 0.007s、check_interfaces.py 8/8 3.600s 总 3.910s。旧 provider、auto_lab 5.757/4.666s，check-installed --case data-a2r 1/1 发现 0.008545s 执行 0.7924s 总 0.844s，measure-installed --samples 10 50/50 共 53.049s，退出 0、排除 0。4 MiB P50 原生/AV/AV 回退/A2R/A2R 回退各 43.389/36.642/37.878/36.074/36.448ms。采样期另有预构建，计时只作记录。未改语言实现，Windows 固定组无新增触面，Windows 排除 Linux 和 WSL，批量另列。
+
+2026-12-13 · T-03 / AC-03 pass。补齐 T-02 取消与迟到。重装 27.825s，补原生指针对照后 27.937s，端口预制 4.118s，首次脚本漏导入 hashlib，修复后 V-03 1/1，发现 0.158405s，含清理 0.465268s，端口子项 0.29s，入口 0.682s，exit 0，排除 0。实际生成 shim 试错型与范围预检、提交时核最终 RMW 地址一致，再于最终发送回调注入 -107，旧写 -32。等待中取消、已投递撤销、半读放弃、共享同址、禁保留 -95、独立物化和再复制异址，256 份与 64 MiB 共账，持有关闭 -16、归还再关 0，视图与驻留归零。
+
+2026-12-13 · T-02 / AC-02。安装 13.739s，V-02 1/1，排除 0，发现 0.190803s，含清理 2.897275s，总入口 3.259s，exit 0。两个安装后端各验 12 个不同 f32 值，原生消息嵌套 Packet，服务 Request、Response 与动作 Goal、Feedback、Result 双向，跨服务等待后从保留 owner 重新读取并转发，旧视图 -12，最终字节与帧归零。独立 rclpy 核 1..12。取消、迟到与释放顺序另并入 T-03 原生端口反例。
+
+2026-12-13 · T-01 / AC-01 pass。宿主 68.733s，前置 Action 安装及预制 31.111/3.862/9.412s，4/4，发现 0.176652s，含清理 3.081007/3.801197/3.244736/0.308422s，入口 7.183s。新接口 6.861s，原生离线 13.107s。探针首次 0.127s 拒导入 trait object，移入原生 frame/shared 模块，旧输入编译后 seal 按预期拒绝 stale-project-inputs 16.706s。新装 25.103s 运行双端验证分配，三个双下划线告警已修。重装 25.073s，A2R 正常，AV 拒重复移走 Header，改每次构造并从键重借。再装 9.683s，check-payload-ownership --case V-01 1/1，发现 0.158762s，含清理 2.620344s，入口 2.959s。按声明核 65535 List 与 65536 视图，独立输入 1/65536 项；不支持重复记录内部的视图，具名拒绝。错误长度、步长及点云字段 -74 后仅送合法带填充图像，超界 -34。各成功项 exit 0、排除 0。
+
+2026-12-13 · T-01 冻结。前置 1343 独立终审 pass，SDK f9a34b6、语言 5689e33bf2、归档 7061b2792c、清理 a2b0a94c15。按 §6，ros2-humble.v2，域 97–100，Fast DDS 回环。每例与无筛选入口分别限 10s，预制分列。声明 65535 与 65536 项，短长帧、图像 mono8 行尾填充、点云大端浮点和偏移。共用 256 份、64 MiB 上限，保留、显式物化、再克隆的额外深复制 0/1/2，计量 65536、1048576、4194304 字节和点云，显式编码分开。旧工程沿用 check-installed data-a2r、matrix 与 fallback 原样本。计原生分配边界、进程延迟和未观察项，禁用与借用失败须可区分。
 
 2026-12-13 · stage: work · r1 · 依序交付授权。前置 PLAN-1343 已审合入，SDK 基线 f9a34b67e7df8f096ced48a65179048efcbe657b。开始 T-01。
 
