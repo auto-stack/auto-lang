@@ -399,7 +399,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             //手写 Vue 组件导入（030 `file_picker.vue`）。AGE/AV 面**不渲染** web
             //组件：030 自带的设计就是"size: 0 占位、onready 不触发、
             //local_pick_ready 恒 false 的诚实降级"，故本面只记录名字与来源。
-            alt(profiles: [age-package]) { age-use-web-item() {} }
+            // PLAN-1350：`use.web <fn>[, <fn>] from "<path>"` —— 受检 Web 函数
+            //导入（排在组件形之后、use.rs 之前，互不为前缀歧义）。只记录
+            //名字与来源；绑定由宿主经 `AgeWebImports` 供给。
+            alt(profiles: [age-package]) { age-use-web-fn-item() {} }
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-rs-item() {} }
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-c-item() {} }
             // PLAN-980：`use themes.themes: Auto, Solarized` 模块成员导入
@@ -2434,6 +2437,20 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             ident(field: "name") {}
             name(of: "age-package-import-from", field: "source") {}
             str-lit(field: "path") {}
+        }
+        // PLAN-1350：受检 Web 函数导入形（PLAN-116 组件形的函数对应物）。
+        age-use-web-fn-item(profiles: [age-package], expect: "a `use.web <fn>[, <fn>] from \"<path>\"` import") {
+            r-use(field: "kw") {}
+            dot(same-line: true) {}
+            ident(field: "kind") {}
+            ident(field: "head") {}
+            many { age-use-web-fn-tail() {} }
+            name(of: "age-package-import-from", field: "source") {}
+            str-lit(field: "path") {}
+        }
+        age-use-web-fn-tail(profiles: [age-package]) {
+            comma() {}
+            ident(field: "name") {}
         }
         age-use-sym-tail(profiles: [age-package, auto-packages]) {
             comma() {}

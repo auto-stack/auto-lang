@@ -939,6 +939,15 @@ pub struct AgePackageCompilation {
     pub lazy_hints: Option<PackageLazyHints>,
     pub eager_emitted_handlers: usize,
     pub lazy_omitted_handlers: usize,
+    /// PLAN-1350: the host-resolved Web calls of this package, one per
+    /// distinct Web export the checked sources call. The JS widget consumer
+    /// maps `symbol` to the ES import it generates; other targets must
+    /// reject a package with a non-empty list.
+    pub web_calls: Vec<crate::source::web_imports::AgeWebCallFact>,
+    /// PLAN-1350: content identity of the host Web bindings (already mixed
+    /// into `input_hash`). `None` when the package was compiled without a
+    /// host Web scope.
+    pub web_imports_digest: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -2247,6 +2256,84 @@ pub fn compile_age_package_with_scenario(
     compile_age_package_mode(inputs, entry, alias, capabilities, scenario, false)
 }
 
+/// PLAN-1350: [`compile_age_package_widget_runtime`] under the host's Web
+/// bindings (`use.web <fn> from "<path>"`). Each import is resolved against
+/// `web`; an import the host did not bind is a named rejection. The bindings
+/// enter `input_hash`, and every Web export the checked sources call is
+/// reported in `web_calls`.
+pub fn compile_age_package_widget_runtime_web(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    web: &crate::source::web_imports::AgeWebImports,
+) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
+    crate::source::web_imports::with_web_imports(web, || {
+        under_web_bindings(compile_age_package_widget_runtime(
+            inputs,
+            entry,
+            alias,
+            capabilities,
+        ))
+    })
+}
+
+/// PLAN-1350: [`compile_age_package_widget_runtime_lazy`] under the host's
+/// Web bindings — the same contract as
+/// [`compile_age_package_widget_runtime_web`] for the incremental consumer
+/// that compiles one handler or the eager startup set per `mode`.
+pub fn compile_age_package_widget_runtime_lazy_web(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    mode: &WidgetLazyMode,
+    web: &crate::source::web_imports::AgeWebImports,
+) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
+    crate::source::web_imports::with_web_imports(web, || {
+        under_web_bindings(compile_age_package_widget_runtime_lazy(
+            inputs,
+            entry,
+            alias,
+            capabilities,
+            mode,
+        ))
+    })
+}
+
+/// The shared tail of a Web compile: report the Web exports the checked
+/// sources call, and report one rejection per source position.
+fn under_web_bindings(
+    result: Result<AgePackageCompilation, Vec<Diagnostic>>,
+) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
+    match result {
+        Ok(mut compiled) => {
+            compiled.web_calls = crate::source::web_imports::scope_call_facts();
+            Ok(compiled)
+        }
+        // One widget handler is checked through more than one derived
+        // function (the model transition and the runtime handler). They
+        // read the same source call, so the same rejection at the same
+        // source position is reported once.
+        Err(diagnostics) => {
+            let mut seen: Vec<Diagnostic> = Vec::new();
+            Err(diagnostics
+                .into_iter()
+                .filter(|d| {
+                    if seen.iter().any(|kept| {
+                        kept.code == d.code && kept.span == d.span && kept.message == d.message
+                    }) {
+                        false
+                    } else {
+                        seen.push(d.clone());
+                        true
+                    }
+                })
+                .collect())
+        }
+    }
+}
+
 /// Compile the widget closure with reusable initialization and event functions.
 /// Each handler accepts the previous model and returns the entire updated model.
 pub fn compile_age_package_widget_runtime(
@@ -2922,6 +3009,16 @@ fn compile_age_package_mode_with(
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     }
     let input_hash = parts.input_hash.clone();
+    // PLAN-1350: a changed host binding is a changed input (clean and
+    // incremental compilations of the same sources must not share an
+    // identity once a signature or resolution moves).
+    let web_digest = crate::source::web_imports::scope_digest();
+    let input_hash = match &web_digest {
+        Some(digest) => crate::runtime_contract::sha256_hex(
+            format!("{input_hash}\nweb:{digest}").as_bytes(),
+        ),
+        None => input_hash,
+    };
     let desugar_hash = crate::source::cst::content_sha(parts.atom_text.as_bytes());
     let mut checked = if profile == SourceProfile::Auto {
         crate::verify::verify_auto_language_age_elem_view(parts.bundle)
@@ -3035,6 +3132,8 @@ fn compile_age_package_mode_with(
         lazy_hints: None,
         eager_emitted_handlers: 0,
         lazy_omitted_handlers: 0,
+        web_calls: crate::source::web_imports::scope_call_facts(),
+        web_imports_digest: web_digest,
     })
 }
 

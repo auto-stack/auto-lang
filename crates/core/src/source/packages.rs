@@ -211,6 +211,10 @@ pub struct PackageSyntax {
     pub declarations: BTreeMap<String, Span>,
     /// PLAN-1043（T-02）：`pub spec fn` bodyless 需求声明（packages-ct 面；
     /// plain 面恒空）。
+    /// PLAN-1350: `use.web <fn>[, <fn>] from "<path>"` imports (AGE package
+    /// face only; every other face keeps this empty). The binder resolves
+    /// each name against the host-supplied `AgeWebImports`.
+    pub web_imports: Vec<super::ast::UseWebItem>,
     pub requires: Vec<PackageRequire>,
     /// PLAN-1043（T-03）/PLAN-966（T-02）：项位编译期选择项（packages-ct
     /// 面；plain 面恒空）。绑定期按事实求值，未选分支不进任何绑定。

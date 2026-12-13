@@ -2546,9 +2546,24 @@ fn bind_package_syntax_inner(
         .flat_map(|(key, stores)| stores.into_iter().map(move |store| (key.clone(), store.name.name)))
         .collect();
     let store_units: BTreeSet<String> = age_store_decls.iter().map(|(key, _)| key.clone()).collect();
+    // ---- PLAN-1350: Web imports (`use.web <fn> from "<path>"`) ----
+    // `Local` names become ordinary imports of their module; `Host` names
+    // bind to a host-declared Web function typed in the shared resolver.
+    let web_plan = crate::source::web_imports::plan_web_imports(&units, entry, face == Faces::Age)
+        .map_err(|(module, diagnostic)| PackageDiagnostic {
+            module,
+            function: None,
+            diagnostic,
+        })?;
+    crate::source::web_imports::set_scope_hosts(web_plan.hosts.clone());
     for (key, unit) in &units {
         let mut binds = BTreeMap::new();
-        for i in &unit.imports {
+        let web_imports = web_plan
+            .local_imports
+            .get(key)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for i in unit.imports.iter().chain(web_imports.iter()) {
             // PLAN-980 ④-A（A3，引用驱动/惰性导入）：AGE 包面上**未被引用**的
             // 导入不解析、不建模块边、不要求目标模块在场（`use themes.themes:
             // Auto` 这类只声明不用的行）；被引用的导入仍走 eager 解析并保留全部
@@ -2875,6 +2890,20 @@ fn bind_package_syntax_inner(
                 },
             );
             edges.get_mut(key).unwrap().insert(target);
+        }
+        // PLAN-1350: host-resolved Web functions bind like imported ones.
+        if let Some(web_binds) = web_plan.binds.get(key) {
+            for (name, symbol) in web_binds {
+                binds.insert(
+                    name.clone(),
+                    BoundImport {
+                        symbol: symbol.clone(),
+                        is_type: false,
+                        is_const: false,
+                        is_module: false,
+                    },
+                );
+            }
         }
         binds_by_unit.insert(key.clone(), binds);
     }
@@ -7939,6 +7968,8 @@ fn assemble_unit(
         source_hash,
         pieces,
         declarations,
+        // PLAN-1350: Web imports ride through assembly like the AGE candidates.
+        web_imports: public.web_imports.clone(),
         requires: all_requires,
         ct_items: public.ct_items.clone(),
         // PLAN-981：AGE 领域候选随公共模块源一起穿过装配（实现层不带领域行）。
