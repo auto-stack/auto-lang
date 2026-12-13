@@ -16,6 +16,8 @@ smoke = [
 daily = [
     "plan1346_dynamic_array_runtime::plan1346_v04_cross_module_spellings_interchange",
     "plan1346_dynamic_array_runtime::plan1346_v04_cross_module_inner_mismatch_rejects",
+    "plan1347_readonly_slices_runtime::plan1347_v01_slices_copy_nothing",
+    "plan1347_readonly_slices_runtime::plan1347_v02_index_outside_the_slice_traps",
     "plan1088_generics::cancelled_callback_releases_the_generic_owner_and_replays",
     "plan1088_generics::lowercase_roundtrips_the_wire_and_preserves_contextual_unicode",
     "av_runtime_semantics::av_runtime_calls_params_and_recursion",

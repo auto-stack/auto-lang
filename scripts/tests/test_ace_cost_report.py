@@ -9,6 +9,8 @@ UNOBSERVED instead of zero, stale runs are marked, and existing reports are
 never overwritten.
 """
 import hashlib
+import runpy
+from unittest import mock
 import json
 from pathlib import Path
 import subprocess
@@ -19,6 +21,46 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-governance"))
 import ace_cost_report as report
 import fixed_cost
+
+
+class QuickBudget(unittest.TestCase):
+    def setUp(self):
+        self.budget = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'test-budget.py'))
+
+    def test_ordinary_run_warns_without_making_a_warm_claim(self):
+        self.assertIsNone(fixed_cost.quick_warning(['daily'], 47.999))
+        self.assertIsNone(fixed_cost.quick_warning(['other'], 90))
+        self.assertIn('60s', fixed_cost.quick_warning(['daily', 'daily-core'], 48))
+        self.assertIn('10s', fixed_cost.quick_warning(['smoke'], 8))
+
+    def test_tool_receipts_do_not_charge_separate_preparation_to_the_run(self):
+        record = fixed_cost.summarize({
+            'selected_groups': ['ace'], 'config_sha256': 'abc', 'invocations': [{}],
+            'gate_passed': True, 'wall_seconds': 5,
+            'results': [{'groups': ['ace'], 'outcome': 'PASS', 'prepared': True,
+                         'tools': [{'tool': 'ac', 'build_seconds': 99},
+                                   {'tool': 'av', 'reused': True}]}]})
+        self.assertEqual(record['driver_seconds'], 5)
+        self.assertIn('separate preparation): 99.000s', fixed_cost.render(record))
+        self.assertIn('separate preparation): reused', fixed_cost.render(record))
+
+    def test_warm_boundary_and_first_build(self):
+        for limit in (10, 60):
+            for seconds, status in [(0, 'OK'), (0.8 * limit, 'WARN'), (limit, 'WARN'),
+                                    (limit + 0.001, 'OVER')]:
+                self.assertEqual(self.budget['classify'](seconds, 'warm', limit), status)
+            for state in ('cold', 'incremental'):
+                self.assertEqual(self.budget['classify'](1000, state, limit), 'OBSERVED')
+
+    def test_failed_cargo_cannot_write_a_passing_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'budget'
+            with mock.patch.object(sys, 'argv', ['test-budget', 'default', '--state', 'warm',
+                                                  '--out', str(out)]), mock.patch.object(
+                    subprocess, 'run', return_value=subprocess.CompletedProcess([], 17)) as call:
+                self.assertEqual(self.budget['main'](), 17)
+            self.assertEqual(call.call_args.args[0][:3], ['cargo', 't', '--out'])
+            self.assertFalse((out / 'budget.json').exists())
 
 
 class TimingComparison(unittest.TestCase):

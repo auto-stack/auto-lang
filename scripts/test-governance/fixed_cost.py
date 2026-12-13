@@ -4,37 +4,58 @@ import math
 from collections import Counter
 
 
-def _seconds(value):
+def valid_seconds(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+QUICK_LIMITS = {'smoke': 10, 'daily': 60, 'default': 60}
+
+
+def quick_warning(selection, seconds):
+    if selection not in (['smoke'], ['daily'], ['daily', 'daily-core']):
+        return None
+    limit = QUICK_LIMITS[selection[0]]
+    if seconds >= 0.8 * limit:
+        return (f"Time warning: driver alone took {seconds:.3f}s. "
+                f"Check the {limit}s warm command budget using scripts/test-budget.py.")
+    return None
 
 
 def _command_seconds(command):
     ms = ((command or {}).get('meter') or {}).get('wall_ms')
-    return ms / 1000 if _seconds(ms) else None
+    return ms / 1000 if valid_seconds(ms) else None
 
 
 def summarize(summary):
     groups, cases = [], {}
     modules = Counter()
+    tools = []
     for result in summary['results']:
         names = '+'.join(result['groups'])
         stages = {'discovery': _command_seconds(result.get('preparation')),
                   'execution': _command_seconds(result.get('execution'))}
+        for receipt in result.get('tools', []):
+            # A prepared manifest can carry timings from a different command.
+            seconds = receipt.get('build_seconds', receipt.get('warm_seconds'))
+            if valid_seconds(seconds) or receipt.get('reused'):
+                tools.append(dict(group=names, tool=receipt['tool'], seconds=seconds,
+                                  reused=bool(receipt.get('reused')),
+                                  separate_preparation=bool(result.get('prepared'))))
         rows = result.get('results')
         if isinstance(rows, dict):
             for name, row in rows.items():
-                if not isinstance(row, dict) or not _seconds(row.get('exec_time')):
+                if not isinstance(row, dict) or not valid_seconds(row.get('exec_time')):
                     continue
                 # exec_time is a test duration, NOT additive wall time.
                 cases[names + '/' + name] = row['exec_time']
                 binary, _, test = name.partition('$')
                 modules[binary + '$' + test.split('::')[0]] += row['exec_time']
         for name, seconds in result.get('report', {}).get('seconds', {}).items():
-            if _seconds(seconds):
+            if valid_seconds(seconds):
                 cases[names + '/' + name] = seconds
                 modules[name.rpartition('.')[0]] += seconds
         for item in result.get('checks', []):
-            if item['status'] in ('NOT_RUN', 'SKIP') or not _seconds(item.get('duration_ms')):
+            if item['status'] in ('NOT_RUN', 'SKIP') or not valid_seconds(item.get('duration_ms')):
                 continue
             seconds = item['duration_ms'] / 1000
             name = '/'.join((names, item['suite'], item['case'], item['check']))
@@ -43,13 +64,13 @@ def summarize(summary):
         groups.append(dict(group=names, outcome=result['outcome'],
                            executed=result.get('executed'), excluded=len(result.get('excluded') or []),
                            seconds=result.get('invocation_seconds'), **stages))
-    return {'schema': 'fixed-cost/1', 'groups': groups, 'cases': cases,
+    return {'schema': 'fixed-cost/1', 'groups': groups, 'cases': cases, 'tools': tools,
             'module_seconds': dict(modules), 'source': summary.get('source_state'),
             'selection': summary['selected_groups'], 'config': summary['config_sha256'],
             'environment': summary.get('timing_environment'),
             'driver_seconds': summary.get('wall_seconds'),
             'complete': bool(summary.get('gate_passed') and groups
-                             and _seconds(summary.get('wall_seconds'))
+                             and valid_seconds(summary.get('wall_seconds'))
                              and len(groups) == len(summary['invocations'])
                              and all(g['outcome'] in ('PASS', 'NOT_APPLICABLE') for g in groups)
                              and any(g['outcome'] == 'PASS' for g in groups))}
@@ -61,8 +82,8 @@ def compare(current, old):
             or any(current.get(k) != old.get(k) for k in ('selection', 'environment', 'config'))):
         raise ValueError('incomplete or incomparable baseline (selection, configuration or environment)')
     a, b = old['cases'], current['cases']
-    if (not isinstance(a, dict) or not all(map(_seconds, a.values()))
-            or not _seconds(old.get('driver_seconds'))):
+    if (not isinstance(a, dict) or not all(map(valid_seconds, a.values()))
+            or not valid_seconds(old.get('driver_seconds'))):
         raise ValueError('invalid baseline times')
     delta = {k: b[k] - a[k] for k in sorted(b.keys() & a.keys())}
     return {'baseline_source': old.get('source'), 'added': sorted(b.keys() - a.keys()),
@@ -74,7 +95,7 @@ def compare(current, old):
 
 
 def _duration(value):
-    return f'{value:.3f}s' if _seconds(value) else 'unobserved'
+    return f'{value:.3f}s' if valid_seconds(value) else 'unobserved'
 
 
 def render(record):
@@ -84,6 +105,10 @@ def render(record):
         lines.append(f"{g['group']} {g['outcome']} {g['executed']} executed / {g['excluded']} excluded"
                      f" | wall {_duration(g['seconds'])} | build/list {_duration(g['discovery'])}"
                      f" | run {_duration(g['execution'])}")
+    for tool in record.get('tools', []):
+        scope = 'separate preparation' if tool['separate_preparation'] else 'in command'
+        timing = 'reused' if tool['reused'] else _duration(tool['seconds'])
+        lines.append(f"Tool {tool['tool']} ({tool['group']}, {scope}): {timing}")
     for key in ('module_seconds', 'cases'):
         if record[key]:
             lines.append('Top 20 ' + key + ' (cumulative, may overlap)')

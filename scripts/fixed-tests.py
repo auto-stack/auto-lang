@@ -119,6 +119,10 @@ def invocations(groups, test_name=None):
             expression = '(' + expression + ') and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)'
         if test_name:
             g.pop('required_tests', None)
+            # Windows daily spans two Cargo invocations. A name may live in
+            # either one. The aggregate still requires a real PASS.
+            if (len(groups) == 2 and {item['name'] for item in groups} == {'daily', 'daily-core'}):
+                g['daily_navigation'] = True
             # Deliberate navigation inside the fixed selected groups, not a global scan.
             if not all(c.isalnum() or c in '_:-./' for c in test_name):
                 raise ValueError('unsupported test-name characters')
@@ -339,7 +343,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         return {'outcome': 'DISCOVERED', 'executed': 0, 'selected': list(expected.values()),
                 'excluded': excluded, 'preparation': prep}
     if not expected:
-        if excluded or (group['expressions'] == ['all()'] and not any(s.get('testcases') for s in document['rust-suites'].values())):
+        if group.get('daily_navigation') or excluded or (group['expressions'] == ['all()'] and not any(s.get('testcases') for s in document['rust-suites'].values())):
             return {'outcome': 'NOT_APPLICABLE', 'executed': 0, 'excluded': excluded, 'preparation': prep}
         raise ValueError('fixed group selected zero actual tests')
     # Preserve original wrapper child identities using their existing read-only
@@ -1083,8 +1087,12 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     print('Results: ' + str(output / 'results.json'))
     if not args.timings:
         print(f"Driver: {summary['wall_seconds']:.3f}s (excludes Cargo startup and separate preparation)")
+    import fixed_cost
+    if not (args.discover_only or args.test_name or args.ignored):
+        warning = fixed_cost.quick_warning(summary['selected_groups'], summary['wall_seconds'])
+        if warning:
+            print(warning, file=sys.stderr)
     if args.timings:
-        import fixed_cost
         cost = fixed_cost.summarize(summary)
         write(output / 'timings.json', cost)
         print(fixed_cost.render(cost), end='')

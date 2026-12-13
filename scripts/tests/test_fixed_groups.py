@@ -1182,6 +1182,12 @@ class FixedGroups(unittest.TestCase):
         self.assertIn('stdlib_contract_975::json975_packages_coverage_av_mn_a2r', daily)
         self.assertNotIn('daily-core', {g['name'] for g in selected(['all'])})
 
+    def test_daily_navigation_keeps_empty_sibling_out_of_the_verdict(self):
+        pair = [self.groups[name] for name in ('daily', 'daily-core')]
+        self.assertTrue(all(g.get('daily_navigation') for g in fixed.invocations(pair, 'slices')))
+        self.assertFalse(any(g.get('daily_navigation') for g in fixed.invocations(pair)))
+        self.assertFalse(fixed.invocations([pair[0]], 'missing')[0].get('daily_navigation'))
+
     def test_missing_quick_witness_fails_before_execution(self):
         group = fixed.invocations([self.groups['smoke']])[0]
         listing = subprocess.CompletedProcess([], 0, b'{"rust-suites": {}}', b'')

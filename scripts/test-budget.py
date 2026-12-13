@@ -14,6 +14,12 @@ import fixed_cost
 from output_admission import admit_output
 
 
+def classify(elapsed, state, limit):
+    if state != 'warm':
+        return 'OBSERVED'
+    return 'OVER' if elapsed > limit else 'WARN' if elapsed >= 0.8 * limit else 'OK'
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('entry', choices=['default', 'daily', 'smoke'])
@@ -39,15 +45,14 @@ def main():
             g['outcome'] != 'PASS' or not g['executed'] for g in cost['groups']):
         raise ValueError('missing required daily coverage')
     record = {**cost, 'command_seconds': elapsed, 'state': args.state,
-              'limit_seconds': 10 if args.entry == 'smoke' else 60}
-    status = 'OBSERVED'
-    if args.state == 'warm':
-        status = ('OVER' if elapsed > record['limit_seconds'] else
-                  'WARN' if elapsed >= 0.8 * record['limit_seconds'] else 'OK')
+              'limit_seconds': fixed_cost.QUICK_LIMITS[args.entry]}
+    status = classify(elapsed, args.state, record['limit_seconds'])
     record['budget'] = status
     if args.baseline:
         old = json.loads(args.baseline.read_text(encoding='utf-8'))
-        if args.state != 'warm' or old.get('state') != 'warm':
+        if (args.state != 'warm' or old.get('state') != 'warm'
+                or not fixed_cost.valid_seconds(old.get('command_seconds'))
+                or old.get('limit_seconds') != record['limit_seconds']):
             raise ValueError('compare like warm runs only')
         delta = fixed_cost.compare(record, old)
         delta['command_delta_seconds'] = elapsed - old['command_seconds']
