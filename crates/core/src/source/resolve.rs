@@ -8196,8 +8196,55 @@ impl<'a, 's> FnResolver<'a, 's> {
                 _ => VT::I32,
             },
             ExprKind::Method { recv, name, .. } | ExprKind::MethodCall { recv, name, .. } => {
-                let recv = self.infer_closure_expr(recv, locals);
-                super::resolve::builtin_method(recv, &name.name)
+                if let ExprKind::Var(id) = &recv.kind {
+                    if !locals.contains_key(&id.name) {
+                        if let Some(&ri) = self.rec_index.get(&id.name) {
+                            if let Some(m) = self.records[ri]
+                                .methods
+                                .iter()
+                                .find(|m| m.is_static && m.name == name.name)
+                            {
+                                return self.method_sig_result(m.fn_index);
+                            }
+                        }
+                        if let Some(vi) = self.coll.variants.iter().position(|v| v.name == id.name)
+                        {
+                            if let Some(m) = self.coll.variants[vi]
+                                .methods
+                                .iter()
+                                .find(|m| m.is_static && m.name == name.name)
+                            {
+                                return self.method_sig_result(m.fn_index);
+                            }
+                            if self.coll.variants[vi]
+                                .arms
+                                .iter()
+                                .any(|arm| arm.0 == name.name)
+                            {
+                                return VT::Variant(vi);
+                            }
+                        }
+                    }
+                }
+                let recv_vt = self.infer_closure_expr(recv, locals);
+                if let VT::Rec(ri) = recv_vt {
+                    if let Some(m) = self.records[ri]
+                        .methods
+                        .iter()
+                        .find(|m| !m.is_static && m.name == name.name)
+                    {
+                        return self.method_sig_result(m.fn_index);
+                    }
+                } else if let VT::Variant(vi) = recv_vt {
+                    if let Some(m) = self.coll.variants[vi]
+                        .methods
+                        .iter()
+                        .find(|m| !m.is_static && m.name == name.name)
+                    {
+                        return self.method_sig_result(m.fn_index);
+                    }
+                }
+                super::resolve::builtin_method(recv_vt, &name.name)
                     .map(|(_, _, result)| result)
                     .unwrap_or(VT::I32)
             }

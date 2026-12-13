@@ -146,3 +146,44 @@ fn main() int {
     let out = compile_and_run_single(src, "closure_obj");
     assert!(out.contains("CLOSURE_OBJ_OK"), "unexpected output:\n{out}");
 }
+
+#[test]
+fn dsh_003_closure_returns_record_static_and_instance_method() {
+    let src = r#"
+type Boxed {
+    val_n int
+    label Str
+
+    static fn make(n int, s Str) Boxed {
+        return Boxed { val_n: n, label: s }
+    }
+
+    fn bump(delta int, suffix Str) Boxed {
+        return Boxed { val_n: .val_n + delta, label: .label + suffix }
+    }
+}
+
+fn apply_boxed(src Boxed, f fn(Boxed, Str) Boxed) Boxed {
+    var suffix = ":ok".clone()
+    return f(src, suffix)
+}
+
+fn main() int {
+    var b0 = Boxed.make(10, "base")
+    var r1 = apply_boxed(b0, (b Boxed, tag Str) => {
+        return Boxed.make(b.val_n + 5, b.label + tag)
+    })
+    var r2 = apply_boxed(r1, (b Boxed, tag Str) => {
+        var next = b.bump(7, tag)
+        return next
+    })
+    print("BOX|" + r1.label + "|" + r2.label)
+    if r2.val_n == 22 && r2.label == "base:ok:ok" {
+        print("CLOSURE_REC_METHOD_OK")
+    }
+    return 0
+}
+"#;
+    let out = compile_and_run_single(src, "closure_rec_method");
+    assert!(out.contains("CLOSURE_REC_METHOD_OK"), "unexpected output:\n{out}");
+}
