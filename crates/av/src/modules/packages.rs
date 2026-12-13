@@ -4,7 +4,7 @@
 //! a failing init leaves the generation uninitialized — the caller keeps the
 //! previous current). No warm body-edit path in this first cut: declaration
 //! changes and body edits recompile through the packages lane.
-use crate::modules::{persist_unit_detailed, split_units, UnitPersistError};
+use crate::modules::{caps_fingerprint, encode_unit, split_units, UnitPersistError};
 use ace_artifacts::store::ManagedStore;
 use ace_source_query::modules::PackageProduct;
 use std::path::Path;
@@ -194,15 +194,38 @@ impl PackageAvTarget {
         // lane. Linked global ordinals and types are checked across units.
         let units = split_units(&mir)
             .map_err(|e| PackageLinkError::single("ace.project/split", e))?;
+        // Each independent put measures all existing store files. Bound
+        // staging memory while amortizing namespace scans and SQLite commits.
+        let caps = caps_fingerprint(&bound.capabilities);
+        let mut pending = Vec::new();
+        let mut bytes = 0usize;
+        let publish = |requests| {
+            store
+                .put_artifact_batch(requests)
+                .map_err(|e| PackageLinkError::single("ace.project/store", e.to_string()))
+        };
         for unit in units {
             let unit_name = unit.funcs[0].name.clone();
-            let mint = package_span(bound, &unit_name)
+            package_span(bound, &unit_name)
                 .map_err(|e| PackageLinkError::single("ace.project/span", e))?;
-            match persist_unit_detailed(&store, &unit, mint, &bound.capabilities, 0, "") {
-                Ok((_record, code)) => codes.push(code),
+            match encode_unit(&unit, &caps, 0, "") {
+                Ok((request, code, _)) => {
+                    let framed = request.payload.len() + ace_artifacts::codec::CHUNK_HEADER_LEN;
+                    if !pending.is_empty()
+                        && (pending.len() >= 512
+                            || bytes + framed > (ManagedStore::STAGING_BUDGET / 2) as usize)
+                    {
+                        publish(std::mem::take(&mut pending))?;
+                        bytes = 0;
+                    }
+                    bytes += framed;
+                    pending.push(request);
+                    codes.push(code);
+                }
                 Err(err) => link_diags.push(package_link_diag(bound, &unit_name, err)),
             }
         }
+        publish(pending)?;
         if !link_diags.is_empty() {
             return Err(PackageLinkError {
                 diagnostics: link_diags,
@@ -571,6 +594,28 @@ mod tests {
         let dir = tmp("run");
         let av = PackageAvTarget::cold(&dir, &product).unwrap();
         assert_eq!(av.run_value(), Ok(ace_av_core::contract::Value::I32(13)));
+        // Cold publication must preserve every separately addressable A09
+        // envelope. Reconstruct the original unit keys and payloads, including
+        // units other than the entry, and read them through the managed store.
+        let initializers: Vec<_> = product.bound.module_init_order.iter()
+            .filter_map(|k| product.bound.module_init_fns.get(k).map(|s| format!("d_{s}")))
+            .collect();
+        let mir = ace_lowering::lower_checked_owned_with_init(
+            &product.compiled.checked, "d_main", 0, &initializers,
+        ).unwrap();
+        let units = split_units(&mir).unwrap();
+        assert_eq!(av.lowered, units.len() as u64);
+        for unit in units {
+            let bytes = crate::wire::WireCodec::LegacyAbc.encode(&unit).unwrap();
+            let owner = &unit.owner.module;
+            let name = &unit.funcs[0].name;
+            let body = super::super::unit_fingerprint(&bytes, "");
+            let caps = caps_fingerprint(&product.bound.capabilities);
+            let key = crate::cache::abc_unit_key(owner, name, &body, &caps);
+            let id = crate::cache::EnvelopeIdentity::abc_bound(owner, name, &body);
+            let found = av.store.get_artifact("A09", &key).unwrap().unwrap();
+            assert_eq!(found.payload, crate::cache::envelope_wrap(&bytes, &id));
+        }
         // the Str function itself runs and is observed as a Str view
         let av2 = PackageAvTarget::cold_with_entry(&dir, &product, "d_p3_appm3_std_greet").unwrap();
         match av2.run_value() {
