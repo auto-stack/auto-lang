@@ -1,10 +1,10 @@
 # ACE M2执行路线：完整语言到全部产品替换
 
-> **2026-12-13 · v0.6 联合路线。** 按 [1336 r4](../../plans/1336-m2-retirement-tail-and-joint-acceptance.md) 只签 Windows，Linux 交 M3。1337 的适用结果交 1336，M3-A 可复用语料。原 ACE 分期和 AACE 后移说法按历史阅读。[新版分工](ace-route-plan-map.md)单列 M6 互操作、M7 自举与 M8 生产替换。
+> **2026-12-13 · v0.6 联合路线。** 按 [1336 r5](../../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md) 只签 Windows，Linux 交 M3。1337 的适用结果已交 1336，M3-A 可复用语料。原 ACE 分期和 AACE 后移说法按历史阅读。[新版分工](ace-route-plan-map.md)单列 M6 互操作、M7 自举与 M8 生产替换。
 
 <a id="ace-m2-delivered-and-next"></a>
 
-## 2026-12-13 · Windows ACE/AGE M2 已交收据与联合验收余项
+## 2026-12-13 · Windows ACE/AGE M2 联合验收记录
 
 原路线 959–987 全部归档。987 的签章绑定当时的 Windows 冻结候选，后续 1274/1275 完成默认切换与 UI/Vue 迁移，1277 转正 ACE/AGE，1297 及 1314–1320 完成测试迁移、宿主切割与物理删码。现役调用的兼容尾项、产品及安装证据和三路线同源复验汇入 1336。下方 A/B 段落是早期实施快照，当前排程以本节为准。
 
@@ -13,19 +13,19 @@
 | [985](../../plans/archive/985-ace-m2-certification.md)／[986](../../plans/archive/986-ace-m2-release.md)／[987](../../plans/archive/987-ace-m2-retirement.md) | 已归档 | 交付 M2-A/B 候选、安装默认切换、旧 `auto-vm` crate 退役及当时的仓外验证。冻定义务 **159 已落地、3 已裁定延期**，Godot、SCENE、Jet/Ark 仍归 v0.7/M3。 |
 | [1274](../../plans/archive/1274-windows-ace-cli-legacy-retirement.md)／[1275](../../plans/archive/1275-windows-ace-ui-vue-retirement.md)／[1277](../../plans/archive/1277-ace-age-experimental-promotion.md)／[1320](../../plans/archive/1320-autoui-ace-frontend-and-core-deletion.md) | 已归档 | CLI 和生成默认 ACE，ACE/AGE 生产实现移出 `experimental/`，旧执行引擎、Rust 后端和旧前端核心 crate 物理删除。AutoShell 脚本引擎默认 AV。 |
 | [1321](../../plans/archive/1321-ace-a2r-widget-http.md) → [1322](../../plans/archive/1322-a2r-dynamic-list-recovery.md) → [1323](../../plans/archive/1323-a2r-editor-host-and-a2py-catalog.md)，[1326](../../plans/archive/1326-a2r-desktop-dyn-display.md) | 已归档 | 桌面 HTTP 两拓扑、动态列表、AutoEdit 编辑器宿主、A2R 动态显示已交付。 |
-| [1336 T-01／T-02](../../plans/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) | 执行中 **1/6** | T-01 对账 22 份夹具，`lang-web-e2e` 已有分项重放，四仓整体验收待核。T-02 已交 AutoShell GUI 的 AV 基本业务，正式候选复核入口与旧参数负控。 |
+| [1336 T-01／T-02](../../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) | 已归档 **6/6** | 22 份清单、四仓实跑与 AutoShell GUI 通过。Windows 原生命令移动路径已单列，SendInput 原路径仍未通过。 |
 | [1327](../../plans/archive/1327-a2r-codegen-record-pack-and-av-backend-builtins.md)／[AutoOS 096](../../../../auto-os/docs/plans/archive/096-os-apps-source-cleanup-and-config-backend.md)／[1328](../../plans/archive/1328-a2r-module-size-and-compile-time.md) | 已归档 | 1327 交付共享修复，096 交产品源码及配置后端。1328 冻结输入的 A2R 首帧为 19/28。最终业务以 1324 为准。 |
 | [1324](../../plans/archive/1324-m2-windows-app-acceptance.md)／[AutoUI 180](../../../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) | 两项均已归档 | v12 的 29 个入口启动与关闭均通过，业务及恢复见 1324 分项。180 的额外视窗和双轨对账单列。 |
 | Linux 1063、1258–1272、AGE AG-031、AutoUI 153 | 已归档 | 标准库、语言/FFI、AGE 和 Wayland 基线可按候选身份复用。1258–1272 已交 **715 Case／1,812 检查**。[1272](../../plans/archive/1272-ace-linux-language-ffi-closeout.md) · [AG-031](../../../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
 | [OS-062 r3](../../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 与发行仓 001 r3 | 已归档，交接 M3 | 062 签收 Windows 共享改动，001 交 ISO 预览。Linux 桌面、Counter/Notes 四格、安装与故障恢复由 [M3](../../roadmap-v0.6.md#v06-m3) 另立计划验收。 |
-| [1337 r3](../../plans/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) | 草案 **0/10**，待 Windows 基线冻结 | 主要功能落主后核已有测试、历史义务、AC 跳过和语义差异。M3-A 负责新增覆盖与后端扩展，runner 优化另行规划。 |
-| [1068](../../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)／[1336 T-03～T-06](../../plans/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) | 1068 已归档 **17/17**，最终联合复验待做 | 用实际最终发布候选确认 AV／AC／A2R 同源共同格、Windows 安装和业务、旧链负控及批量回归。[分轮实测](../../plans/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)只作基线。 |
+| [1337 r3](../../plans/archive/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) | 已归档 **10/10** | 716 个 Case 的覆盖与边界已对账。两项复制型记录 .move 在第一次转移均拒绝，资源类型正控通过。 |
+| [1068](../../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)／[1336 T-03～T-06](../../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#8-执行步骤) | 联合签收 | AV 628、直接 AC 530、A2R 545 共 1703 项。Windows 业务、安装恢复、旧参数拒绝及主线回归见[联合复审](../../reviews/1336-windows-joint.md)。 |
 
 历史 WSL 测试文件清理和中立桥接层瘦身沿用既定安排。阶段标签 `v0.6-ACE-M2` 保留其历史候选 `58a1046b52`。
 
 <a id="windows-m2-retirement-sequence"></a>
 
-### Windows 联合签收顺序
+### Windows 联合签收顺序（执行记录）
 
 1. **核对退役入口。** 1336 T-01 迁移夹具并核四仓入口，T-03 可提前探测。保留首次失败、隔离重放和完整复验记录，逐项确认 Windows 结果。
 2. **Windows 汇合。** 1327 交共享修复后接 1328 的冷编译修复。096 交产品源与 gitlink，180 已交适用实窗与双轨证据。1324 已复审正式入口、逐 App 业务、重开、恢复及 1336 T-02 的 AutoShell 收据。1336 按实际输入核对复用范围。
@@ -33,7 +33,7 @@
 4. **集中治理测试。** 主要功能改动落主后执行 1337。按原义务判定等价覆盖、需迁移和正式退役的用例，核对所有权与错误行为。交 1336 适用范围、修复提交、有效证据和待重验清单。
 5. **三路线同源复验。** 1336 T-03 接收 1337 后，逐格核对 AV、AC、A2R 是否满足共同能力矩阵的独立预期。复验变更项，未解决的分歧仍阻塞签收。
 6. **分别删除旧渲染选项。** 1336 T-04 汇合 T-01～03、1324 和 UI-180。Windows 应用的 `-r av` 矩阵全部通过后删除 `-r vm`，ACE A2R 的 `-r rs` 矩阵全部通过后删除 `-r rust`。AutoMan 分别记录新入口与旧参数拒绝结果。
-7. **联合签收。** T-04 绑定最终 Windows 候选，复验受影响项，核四仓结果与主线单实例 `cargo t all` 各子项。T-05 独立复核，T-06 核实落主与标签目标。全部条件满足后按 [v0.6-M2 打标关口](../../roadmap-v0.6.md#v06-m2-tag-gate)执行。
+7. **联合签收。** 版本身份及子项见[批量回归台账](../../plans/.last-batch-regression.json)与[联合复审](../../reviews/1336-windows-joint.md)。签收提交与冻结产品分项见 [v0.6-M2 记录](../../roadmap-v0.6.md#v06-m2-tag-gate)。
 
 标准库 Wave 8–11 与 AAC 各有独立交付合同。[标准库三期](#45-三期标准库演进wave-8--wave-11design-752026-12-07) · [AAC 1252](../../plans/archive/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/archive/1143-aac-cl-three-generation-certification.md)
 
