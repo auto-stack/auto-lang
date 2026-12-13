@@ -20,4 +20,4 @@ PLAN-1010，auto-ros2 742ac11，auto-lang 基线 594f6dc647。入口与样例由
 
 `fixtures/auto_minimal` 展示 `AutoRos2.cmake` 的 `auto_ros2_applications(... BINDINGS ros2.bindings.json)`。使用 SDK tools 目录和独立的已安装接口包，在应用包执行 colcon 构建。构建阶段需要匹配的语言仓、SDK、Rust 和离线依赖。按清单和工程锁装配 `ros2-humble.v2`，按角色生成原生工厂与 Auto 类型，包内所有程序共用一份 provider。构建身份包含宿主、工具链、模板、生成规则、接口及实际发现的 Rust 包和前缀顺序。先构建临时目录，全部链接后才发布。CMake 的安装步骤在目标前缀中暂存并核对运行时和启动程序。更新中途重命名失败会撤销本次发布，恢复旧运行时和原有启动程序。删除应用时只清理旧清单记录的启动程序，保留同目录的其他工具。若回滚本身失败，报告保留目录。此保证针对本 SDK 管理的文件，不覆盖其他 ament 安装规则、掉电或并发安装。
 
-该阶段开放普通消息的发布和订阅端点创建，示例用 String 检查发现与关闭。生成入口返回含节点与 key 的端点，正值表示创建成功。标量与字符串消息的收发见[运行语义](runtime-and-task-semantics.md) PLAN-1340。普通嵌套与集合见[接口规范](interfaces-and-type-support.md) PLAN-1341。服务、动作及视图由后续阶段验收。实际运行只读安装物与系统依赖，校验生成文件和共享库摘要、动态类型支持、应用与运行锁关联。保留 v1 auto_lab 入口和原有支持范围。完整重建与验证命令见 SDK README。
+该阶段开放普通消息的发布和订阅端点创建，示例用 String 检查发现与关闭。生成入口返回含节点与 key 的端点，正值表示创建成功。标量与字符串消息的收发见[运行语义](runtime-and-task-semantics.md) PLAN-1340。普通嵌套与集合见[接口规范](interfaces-and-type-support.md) PLAN-1341。服务的请求关联与应答权见[运行语义](runtime-and-task-semantics.md) PLAN-1342。动作及视图由后续阶段验收。实际运行只读安装物与系统依赖，校验生成文件和共享库摘要、动态类型支持、应用与运行锁关联。保留 v1 auto_lab 入口和原有支持范围。完整重建与验证命令见 SDK README。
