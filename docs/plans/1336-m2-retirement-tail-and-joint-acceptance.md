@@ -563,6 +563,13 @@ T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D
 - AV 以实施树 auto-case adfa0a1db0a5、av-worker 0144f042cf76 运行 ac-av/language-source-run-v1。原探针对 unit、非 i32 返回、布尔插值及 JSON 表记不适用。改为 channel unit 加原 stdout 字节、在源中明确转换或分支后，av-probe3/report.json 00e7f4ce25576be7d9083bb3110674bbe33f9c7191e9a9f5887f1c5c56b5a57a，13/13。该轮工具与 1337 最终三端签章分列。
 - v12 auto.exe 20e3591c98aa trans --path main.at rust，单文件以额外独立模块进入工程发射入口，rustc --edition=2021 main.rs 后实跑，9 个进程退出 0，逐字节检查输出。两项旧 use.c JSON 在正式入口报 Bind/source.inference。rustc --emit=metadata 仅验证原快照可类型检查，未完成链接、加载或重新生成。普通 all 禁止隐式构建 ACE，待明确退役与现役验收边界后再改正式门。
 
+### 2026-12-13 · T-04 两项 C ABI 的真实链接、运行与回收
+
+- [1062 G51](archive/1062-remaining-code-cases-to-autodown.md) 给出 case-pilot 21 例 24 检查。legacy-map.tsv 的 21 行按分号展开为 24 对，6 份文档的 check-id 分别为 5/2/1/12/1/3，无 ignore，与主线实际枚举吻合。pilot/README.md 的旧 26 说法与这三处不符。1317 将历史语料定为只读参照，未恢复已删除引擎。
+- 对照 freeze-v12.json，全量核验 product-sources-v12/archives/auto-term.tar SHA-256 72d4e9bdcfe6cfc94365d3a4561b3b4d8ca8a91936b61e489f107412bf9f30f0，仅读取其 Cargo 根、配置与 crates、spikes 普通文件，隔离到 plan-1336/pilot-review/term。锁 bc2d7d2eea9a6e9f609f314df69e70816066111667e0177aa6446528582c594f。cargo build --offline --locked -p autoterm-core 独立输出，退出 0，14.90 秒。候选存量 SCHEME_COUNT 未用导入、exe_w 未用变量仍在。cargo rustc --offline --locked -p autoterm-core --lib --crate-type=staticlib -- --print=native-static-libs 退出 0，0.61 秒。
+- 两个原始 Rust 块分别逐字节核对，原清单各 12 个导出名均有对应 wrapper。静态金样 b2481e447e4554f90514f1183f41ca5b39213ae35b30037d10c20e65b3da9a0a，默认 MSVC 按导入库解释链接名，首试 LNK2019。用 rustc --edition=2021 -l static=autoterm_core 与原生依赖显式链接静态库 c53fd2d7f3044c4df8847d87f1acc961af51d57aae537fcf0b5c8d074a32d76c，PE 1ba46c3d0730c8c99ed18911647bfbd76c241248600d3720e907f4b80fa973fe。动态金样 62d78ef17f28c54bbca198d5b7cade8b89d6fe4925077488bb924b6781e04fd7 用 --extern libloading 编译，PE dacc7301fe5d4797fe2a5def8d687569562caba166d7960cbb665df81b05fcfa，AUTOTERM_CORE_DLL 指向隔离 DLL 91c3f1d850c93a65e52d7346597ffb7a999e378f25786ae3b34f290488806d7b。
+- 以独立 Windows Job 检查两个 PE（0.1899/0.1118 秒），AUTO_FFI_TRACE=1。二者均 stdout 逐字节为 false 加 LF（句柄非空），依次进入及离开 spawn、进入及离开 free，释放时非空。各自退出 0、进程总计 4、存活 0。trans.cabi.static/abi.json 7d008f5b400b78c4f06dc8509139e4dafc2bc86582e562a70903f8985279a6f0，trans.cabi.dynamic/abi.json d30287b002029b8df34001e8489ebdc7852ce529c853fa519bb8e69a3dc6c6c4。实跑覆盖原金样里的 spawn、判空和 free，不代表运行全部导出。原 JSON 到 Rust 的现役生成仍报错。未改写旧断言，未解除 D-1336-03。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
