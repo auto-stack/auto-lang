@@ -18,6 +18,37 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-governance"))
 import ace_cost_report as report
+import fixed_cost
+
+
+class TimingComparison(unittest.TestCase):
+    def sample(self):
+        rows = {f'pkg::bin$mod::{name}': {'exec_time': 7} for name in ('a', 'b')}
+        return fixed_cost.summarize({
+            'selected_groups': ['x'], 'config_sha256': 'abc', 'invocations': [{}],
+            'timing_environment': {'threads': 4}, 'gate_passed': True, 'wall_seconds': 10,
+            'results': [{'groups': ['x'], 'outcome': 'PASS', 'results': rows}]})
+
+    def test_parallel_wall_and_cumulative_are_distinct(self):
+        current = self.sample()
+        self.assertEqual(current['module_seconds'], {'pkg::bin$mod': 14})
+        self.assertEqual(current['driver_seconds'], 10)
+        self.assertIn('unobserved', fixed_cost.render(current))
+
+    def test_cost_alerts_and_membership(self):
+        old, current = self.sample(), self.sample()
+        old['cases'] = {'x/pkg::bin$mod::a': 3, 'removed': 2}
+        delta = fixed_cost.compare(current, old)
+        self.assertEqual(delta['new_over_5s'], ['x/pkg::bin$mod::b'])
+        self.assertEqual(delta['removed'], ['removed'])
+        self.assertEqual(delta['increases'], {'x/pkg::bin$mod::a': 4})
+
+    def test_invalid_baselines_do_not_compare(self):
+        for change in ({'environment': None}, {'complete': False}, {'config': 'other'},
+                       {'cases': {'bad': -1}}, {'selection': ['y']}):
+            with self.assertRaises(ValueError):
+                fixed_cost.compare(self.sample(), dict(self.sample(), **change))
+
 
 
 POLICY = {

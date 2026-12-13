@@ -702,6 +702,15 @@ def prepare_plan(plan, output, summary, args):
         write(destination / 'prepared.json', entry)
     manifest['prepared_seconds'] = time.monotonic() - started
     write(output / 'prepared.json', manifest)
+    print(f"Preparation: {manifest['prepared_seconds']:.3f}s")
+    if args.timings:
+        for entry in entries:
+            for receipt in entry['receipts']:
+                if 'build_seconds' in receipt or 'warm_seconds' in receipt:
+                    seconds = receipt.get('build_seconds', receipt.get('warm_seconds'))
+                    print(f"{seconds:9.3f}s  {receipt['tool']}")
+                elif receipt.get('reused'):
+                    print('   reused  ' + receipt['tool'])
     print('PREPARED: ' + str(len(manifest['invocations'])) + ' invocation(s) -> ' + str(output / 'prepared.json'))
     return 0
 
@@ -795,6 +804,7 @@ def plan_from_manifest(manifest):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--timings', action='store_true', help='show phase costs and slowest modules/tests')
     ap.add_argument('groups', nargs='*')
     ap.add_argument('--list', action='store_true', help='read fixed names only; never build')
     ap.add_argument('--select-only', '--list-only', action='store_true', help='print static invocation plan; never build')
@@ -941,6 +951,15 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     prepared = {tool for entry in (prepared_by_index or {}).values() for tool in entry['tools']}
     before = checkout_state()
     summary['source_state'] = before
+    summary['timing_environment'] = {
+        'platform': sys.platform, 'cpu_count': os.cpu_count(),
+        'machine': os.environ.get('COMPUTERNAME') or os.environ.get('HOSTNAME'),
+        'threads': os.environ.get('NEXTEST_TEST_THREADS', 'default'),
+        'debug_tools': summary.get('debug_tools', False),
+        'prepared': prepared_by_index is not None,
+        'expressions': [g['expression'] for g in plan],
+        'configs': [nextest_config_identity(g) for g in plan],
+    }
     if hashlib.sha256((ROOT / 'scripts/test-groups.toml').read_bytes()).hexdigest() != summary['config_sha256']:
         raise ValueError('fixed configuration changed after selection')
     started = time.monotonic()
@@ -953,6 +972,7 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     write(output / 'selection.json', summary)
     write(output / 'results.json', summary)
     for index, group in enumerate(plan):
+        invocation_start = time.monotonic()
         destination = output / str(index); destination.mkdir()
         env = {**os.environ, 'AUTO_TEST_DOMAIN': group['domain']}
         env.pop('CARGO_TARGET_DIR', None)
@@ -980,6 +1000,7 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
                 result['prepared'] = True
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
             result = {'outcome': 'FAIL', 'error': str(error)}
+        result['invocation_seconds'] = time.monotonic() - invocation_start
         result['groups'] = group['groups']
         write(destination / 'result.json', result)
         summary['results'].append(result)
@@ -1013,6 +1034,12 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     }
     write(output / 'results.json', summary)
     print('Results: ' + str(output / 'results.json'))
+    print(f"Driver: {summary['wall_seconds']:.3f}s (excludes Cargo startup and separate preparation)")
+    if args.timings:
+        import fixed_cost
+        cost = fixed_cost.summarize(summary)
+        write(output / 'timings.json', cost)
+        print(fixed_cost.render(cost), end='')
     return 0 if summary['gate_passed'] or summary['discovery_complete'] else 1
 
 
