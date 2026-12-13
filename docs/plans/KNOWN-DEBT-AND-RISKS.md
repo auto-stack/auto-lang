@@ -1,11 +1,19 @@
-## D-1336-01 — Jade Garden 外部服务旧分支阻断源码重建（OPEN）
+## D-1351-01 — age-examples 画廊校验与单测在更名后的根失败（OPEN，2026-12-13）
+
+age-examples `45a25c7` 起，`python tools/gallery.py validate --all` 报 `2d: example.json missing`（exit 1），`python -m unittest discover -s tests -p test_gallery.py` exit 1（`engine-locks/auto-ui-034.json missing`、g07 验收源漂移等）。主检出与干净工作树结果逐条相同；工具按 `__file__` 解析根、不含目录名依赖，判定为既有的内容状态问题，与 `ag-examples` → `age-examples` 更名无关。owner：age-examples 画廊与 g07/g10 内容维护方。关闭条件：补齐缺失的 `example.json` 与 engine-lock、重新验证 g07 验收源后，在新根上述两条命令 exit 0。来源：PLAN-1351 处理 age-examples PLAN-020 时的差量核对。
+
+## D-1336-01 — Jade Garden 外部服务旧分支阻断源码重建（CLOSED，2026-12-13，PLAN-1351）
 
 - 2026-12-13，AutoDown 84f67df，jade-garden/back/server。默认 axum 发行服务 8192ff314a96 已通过公开 RS 的集合、文章保存及检索。重建服务端退出 101，旧 JADE_GARDEN_SERVER=vm 分支引用已删除的 auto_lang::vm、run_file。
 - AutoDown 维护者需处理旧分支，离线构建服务并以同样的业务操作验收。现有发行服务的业务通过不能证明外部服务可重建。
+- **关闭记录（2026-12-13，PLAN-1351）**：auto-down `5ecd466` 删除 `jade-garden/back/server` 的 `vm_server.rs`、`vm_dispatch.rs` 与对已删除 `auto_lang::vm`、`run_file` 的依赖，旧选择器 `JADE_GARDEN_SERVER=vm` 改为具名拒绝（退出 2）。`cargo build --locked --offline` 的 debug 与 release 均通过，`cargo test --locked --offline` 47 通过。用 PLAN-1336 A03 的同一驱动与业务脚本（创建集合、建文章、改标题、改正文、保存、检索）对源码重建的 release 服务（SHA-256 `afc50cb095c2f59ea37e19216173855549261acf064d43fc0c1544843529cfd7`）运行：六个动作全部派发，`save_count=1`，正文落盘，无残留进程。产品输入为 PLAN-1336 gap4 的解包工程（冻结的 `auto-down.tar` 已随收尾清理删除，按 gap4 收据的 SHA 追溯）。
 
-## D-1336-02 — Windows 桌面拖动环境（OPEN）
+
+## D-1336-02 — Windows 桌面拖动环境（CLOSED，2026-12-13，PLAN-1351）
 
 - 本机默认 SendInput 返回成功但没有光标位移。按用户裁定单列原生命令 SC_MOVE 的真实位移及移动起止事件。保留原测试与失败，AutoUI owner 在可用输入环境按原路径复验后关闭。
+- **关闭记录（2026-12-13，PLAN-1351）**：在当前交互会话按原路径复验——auto-ui master `fc25e3f7`，`cargo nextest run -p auto-ui-runtime --lib --ignore-default-filter drag_sim_captions_drags_scratch_window`，未设 `AUTO_UI_DOCK_MOVE_RECEIPT`（即默认 `SendInput` 分支），连续两次通过（1.885 s、1.570 s），scratch 窗有真实位移并收到移动起始事件。原失败记录保留在上文与 PLAN-1336；该用例被 nextest 默认过滤排除，需显式 `--ignore-default-filter` 才会运行。
+
 
 ## D-1336-03 — case-pilot 仍调用两个退役执行器（CLOSED，2026-12-13）
 
@@ -4494,7 +4502,7 @@ owner=auto-tool-execution；PLAN-953 r2已交付65db88be2150991b9c3bbe79d527891f
 以 [ACE HTTP 文件路径接替验收](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)
 中的四项真实文件结果关闭。目前待验，PLAN-1140 批次的 auto-lang 组未执行到这些用例。
 
-### D-954-2 — auto-tool-execution 非拥有后代就绪证据
+### D-954-2 — auto-tool-execution 非拥有后代就绪证据（CLOSED，2026-12-13，PLAN-1351）
 
 维护方为 auto-tool-execution。11 月 6 日批量回归中，
 `deadline_covers_blocked_stdin_with_unowned_holder` 在原 250 ms 截止后，
@@ -4503,6 +4511,8 @@ auto-tool-execution 50/50 通过，含原例。首红原因仍未知。
 同类失败再现时，核对创建、心跳、截止与退出时序。关闭时须实证写阻塞、非拥有后代
 已启动且存活、实际退出，保留 250 ms 截止、运行耗时小于 1500 ms、2 s 心跳窗口和
 原所有权断言。来源见 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md)。
+- **关闭记录（2026-12-13，PLAN-1351）**：根因是夹具前提与截止的竞态，不是生产缺陷。`run()` 的截止自 API 入口起算并覆盖进程创建，而场景要求根进程先派生出持 stdin 的后代；本机进程创建延迟在负载下成簇尖峰（真实组 4 线程探针 420 次：根 main 入口 p50 7 ms、p90 116 ms、最大 229 ms，API 最大 698 ms），截止先于后代存在而到期。生产路径三种情形都正确返回 `Timeout`，只是场景落空，随后 2 s 等不到首心跳。修复前原用例在真实组 4 线程 14 轮中红 2 轮。修复 `43a949a089`：Windows 改为两阶段——先在计时外经真实首心跳确认非拥有后代就绪且不是直接子进程，再对 `run()` 使用的同一组生产原语计时（`wait_deadline` 250 ms → `cancel_within` → 取消凭证）；写必须以 `ERROR_OPERATION_ABORTED`(995) 结束，对端关闭的 109/232 判负，后代在根被终止后必须继续心跳并自退。1 MiB、250 ms、<1500 ms、`DirectChildOnly`、后代 5 s 寿命与 6 s 自退等待不变；经 `run()` 的 `ExitKind::Timeout` 由 `deadline_covers_blocked_stdin_write` 与新增的根因见证覆盖（派生被延迟到截止之后时 `run()` 返回 `Timeout` 且后代永不存在）。两个负控与正例共用同一判据并被正确拒绝；去掉取消的变异使正例失败（写直到后代 5 s 寿命结束才以 109 解除）。修复后真实组 4 线程 74/74 轮全绿。两阶段写法经用户裁定，取代原先“不得把启动成本移出 API 计时”的约束。
+
 
 ### D-944-R1 — assembly batch诊断与取消缓存生命周期（CLOSED，PLAN-944 final re-review r2）
 
@@ -4614,21 +4624,25 @@ owner=PLAN-917 域（a2r_std 发射条件变化 vs 917 T-05 冻结金样）。�
 - **关闭记录（2026-11-12）**：PLAN-1014 重写 `execution_lease`：原子 mkdir 获取、owner 写入入 try 且失败回滚、finally 具名清理失败诊断；存量租约仅在本树归属+pid 确认死亡（tasklist 活性，复用 build_storage.process_alive）时经 rename 互斥+隔离区重验恢复，活/外树/不可读/未知内容一律保守拒绝。build_storage 消费者由"目录存在即拒"改验 pid 活性（死租约只读 inspect 放行）。7/7 生命周期探针（正常/死恢复/活拒/外树拒/不可读闭/未知拒/写失败回滚）+ 消费者活拒/死行探针全绿；收据 PLAN-1014 §9（eb278ca79）。
 
 
-### D-1014-P988-BUDGET — plan988 compile-farm 测试越过 nextest slow-timeout 预算（2026-11-12，开放）
+### D-1014-P988-BUDGET — plan988 compile-farm 测试越过 nextest slow-timeout 预算（2026-11-12 开放，CLOSED 2026-11-27 起失效，2026-12-13 PLAN-1351 结账）
 
 - 候选/owner：测试预算治理 / auto-generation-core。
 - 现象：PLAN-1014 正式 `cargo t all`（@82fc90f86，4524 例）中 `auto-generation-core::plan988_byte_consumers::plan988_source_bytes_compile_run_and_preserve_rejected_targets` 于 121.3s 被 slow-timeout（60s 警告/120s 终止）终结；**功能绿**——直跑串行 119.25s 全部子例断言 PASS。@1005 门内同预算下曾通过；本门总负载随 auto-lang-core 1602 例解封而增大，该编译农场测试天然贴预算边。
 - 关闭条件：预算裁定（该具名测试的 slow-timeout override 或整体预算审议——属门配置变更，须 owner/用户裁定，不随单计划顺手改）或测试拆分/瘦身（auto-generation-core owner）。PLAN-1014 未改该测试与预算配置。
 - **阶段裁定（2026-11-12，用户确认移至M2）**：列入M2公共测试成本/预算治理，owner仍为auto-generation-core/测试预算维护者。目前不是ACE M1/1013前置，不给1013新增修复phase；此项验证旧VM与Rust生成字节消费者，整项120秒测试超时不等同ACE M1自身周转预算失败。若后续证据显示共享路径影响M1 required，按实际影响恢复阻断；M1原required/独立审计/签前来源门不减少。
 - **最新复测**：主线`d1ee64099`原配置正式`cargo t all`执行4524项，本测试120.1504676秒被time limit exceeded终止；收据提交`8a0d2101d`，见[回归收据](.last-batch-regression.json)。本轮未单跑、未调超时或改源码；历史119.25秒直跑功能绿不替代本次全量失败。状态仍OPEN，M2须保原样本/字节及拒绝后文件保全断言，以有界成本修复或明确预算裁定闭合，不能以skip/ignore/无依据NA消红。
+- **关闭记录（2026-12-13，PLAN-1351）**：预算问题由 `722dfdcd5c`（PLAN-983 r23）把 `plan988_byte_consumers` 拆成五个语义族修复，组墙钟 106–118 s → 50.4 s；归档运行模式缺 rlib 由 `096acdebe2`（PLAN-985）修复。此后该文件验证的旧 VM 字节消费者随旧引擎删除：`7024416e1e`（PLAN-1317 物理删除）移除 `crates/auto-generation-core/tests/plan988_byte_consumers.rs`，现役代码树中已无该测试，预算约束失去对象。两个修复提交都在 master 与 `v0.6-M2` 内。结账依据是“已修复后被测对象退役”，不是放宽预算、skip 或 ignore。
 
-### D-1014-P707-CANCEL — 旧VM HTTP managed job取消断言间歇失败（2026-11-12，M2待修，开放）
+
+### D-1014-P707-CANCEL — 旧VM HTTP managed job取消断言间歇失败（2026-11-12 开放，CLOSED 2026-12-13，PLAN-1351）
 
 - owner：语言旧VM `async_http`取消/测试维护者。关联新引擎迁移时968/974的取消核验，但本轮不自动扩既有Plan任务/验收，也不以未来ACE替换代替旧producer实际关闭证据。
 - 事实：`auto-lang::auto_lang$tests::plan707_spike_tests::plan707_spike_cancel_gap_active_job_future_not_stopped`在主线`d1ee64099`全量复测中2.1243835秒失败，`plan707_spike_tests.rs:66`报告cancel后job future仍被gate唤醒推进；与1014首轮`run-nzdol092`的同名测试/断言/消息一致。858及916批量历史已记录同族现象；历史全绿或“时序族”不豁免本轮红，生产取消竞态与测试时序责任尚未最终判根因。
 - **阶段裁定（用户确认）**：列为M2旧VM兼容遗留修复，不单独阻ACE M1/1013。这是旧VM HTTP managed job链，不替代M1的ACE查询/编译候选/资源取消义务，后者仍由1013按原required验收；若共享故障路径实际影响M1，按证据恢复对应阻断。
 - 关闭条件：先对齐取消合同和真实entered/cancel/gate/abort/late-result顺序，给区分性正反控；支持域内取消后不再推进、迟到结果丢弃、资源收敛成立，相关完整职责组与正式门验证有效。不得以增加sleep、删断言或忽略测试充修复。M2收口前有界修复交付或另有明确裁定；本轮仅记排期，未新建实施Plan/施工。
 - 来源/保留：两项最新结果、源/配置/终态和具名材料持有均在[回归收据](.last-batch-regression.json)及`D:/autostack/plan-artifacts/batch-regression-1014-recheck-20261112-122027/`。全仓结果继续为`known-reds-only / gate_passed=false`，不改PASS/NA，也不改写1014原全绿验收尚未满足的历史。
+- **关闭记录（2026-12-13，PLAN-1351）**：`20f1af3a00`（PLAN-983 r24）以 drop 观测把取消缺口用例改成确定性判据后落主。其后 `b37851956c`（PLAN-1277 Wave 3）按 1297 删除门移除 `crates/auto-lang/src/tests/plan707_spike_tests.rs`，`7024416e1e`（PLAN-1317）物理删除旧 VM，被测的旧 VM HTTP managed job 取消路径已不存在；该文件的 SSE 行为迁移为 `legacy_regression_parity_1297::p1297_http_sse_utf8_split_across_tcp_chunks`。修复提交在 master 与 `v0.6-M2` 内。现役引擎的取消语义由 `crates/av/tests/cases/deadline_cancel_1180.rs` 覆盖（`v03`/`v04` 截止与取消，6/6 通过），旧回归迁移面 `legacy_regression_parity_1297` 3/3 通过；实跑收据见 PLAN-1351 §9。
+
 
 ### D-1001-R4 — retention registry 未登记用户持有 fix-cache-governance-20261110（2026-11-10，开放）
 
@@ -5183,9 +5197,11 @@ PLAN-1109 冻结 `ace-abi` 运行中 25 条 `source_foreign` 用例失败。以�
 
 批量回归（last_covered 1109→1114，触发 PLAN-1050）首次完整执行 auto-lang-core（1682 用例）：aac_baseline v01–v06 与 obligation_ledger p985_* 共 11 例红——`docs/specs/ace-migration/m2-certification.md` 身份钉（pin 045340642830E6B0 vs 实际 6eb773b2…）与 `docs/specs/ace-migration/m2-numbers.md` 收据钉（pin 8f10b476C76D8AC4 vs 实际 b776a27d…）过期；两规范分别被 PLAN-985（95c7fbad8）与 PLAN-1096（b8e2edf6e）正式改写但 checker 钉未同步。owner=aac_baseline/obligation_ledger checker 维护方（985/1096 spec as-built 线）；关闭条件=按现行规范 as-built 状态复核并刷新两处钉，同一 auto-lang-core 完整段重跑全绿。非 PLAN-1050 归因（其落地集未触及 checker 与上述规范）。
 
-## D-BATCH-02-PLAN988-ARCHIVE — plan988_byte_consumers 在 prepared archive 运行模式缺 rlib（OPEN，2026-11-22）
+## D-BATCH-02-PLAN988-ARCHIVE — plan988_byte_consumers 在 prepared archive 运行模式缺 rlib（CLOSED 2026-12-13，PLAN-1351）
 
 批量回归中 auto-generation-core plan988_byte_consumers 5 例红：`newest_rlib` 在 archive 运行模式下从测试二进制解包目录（非 target/debug/deps）找 rlib 失败（expect「Cargo must build the current core dependency before this consumer test」）。owner=批量选择机制（PLAN-1108/D-1051-BATCH-SELECTION 线）与 plan988 字节消费者测试维护方；关闭条件=archive 运行保留 rlib 依赖定位或该组改显式 cargo-parented 上下文，同组复跑全绿。非 PLAN-1050 归因。
+- **关闭记录（2026-12-13，PLAN-1351）**：与 D-1014-P988-BUDGET 同一测试文件。归档模式的 rlib 定位由 `096acdebe2`（PLAN-985）修复，文件其后在 `7024416e1e`（PLAN-1317）随旧 VM 删除。
+
 
 ## D-1121-MAP-PARAM-ANNOTATION — 迁移 HashMap/HashSet 类型不可作函数形参注解（CLOSED，2026-11-24）
 
@@ -7949,10 +7965,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：`crates/a2x-core/src/semantic_view.rs` 与 `crates/core/src/source/` 维护方。
 - **关闭条件**：各补一条负例。
 
-## D-1350-04 · `ace-av` 整组在 lang-1350 worktree 未取得全绿（2505 例：2315 过 / 31 红 / 362 无终态）
+## D-1350-04 · `ace-av` 整组在 lang-1350 worktree 未取得全绿（2505 例：2315 过 / 31 红 / 362 无终态）（CLOSED，2026-12-13，PLAN-1351，逐例具名关闭）
 
 - **来源**：PLAN-1350 合并前下游验证（2026-12-13，标准工具准备车道，空闲起步，`bbe8c6994b`）。
 - **构成**：23 例准备类（provider 闭包 `parity1093_c.descriptor.json`、`ace_std_sqlite.dll`、Python 车道在 worktree 的 `target/debug` 不存在）；8 例墙钟/时限超预算（进程派生、线程、IO 管道）；362 例在 1800 s 组截止无终态。与 AGE 包文法相关的用例定向重放 132/132 通过。
 - **保留**：归因只来自错误消息，没有基线对照跑；不排除组本身的准备车道与截止时长问题。
 - **owner**：ace-av 固定组维护方。
 - **关闭条件**：在带完整 provider 准备产物的环境跑一次整组全绿，或逐例具名说明剩余红。
+- **关闭记录（2026-12-13，PLAN-1351）**：成因是 `ace-av` 组的 `tools` 列表不含 `av-providers` 车道，也没有车道构建 `ace_std_sqlite.dll`，测试按 `target/debug` 回退路径找不到产物。手工补齐三族产物（`cargo build -p ace-abi --bin prepare-av-providers` 并设 `ACE_AV_C_PROVIDER_DIR` 运行；`cargo build -p ace-sqlite-provider`）后，本条具名的红项全部取得终态并通过：`c_provider_1125` 8/8、`import_fixture_1148` 6/6、`sqlite_1301` 3/3、`py_lane_probe_1094` 7/7；原 8 例墙钟超预算所在的 `crypto_1229`、`crypto_x509_1245`、`kv_zip_1064`、`httpclient_1184` 也全部通过；`age_package` 家族 107/107。**整组仍未取得一次预算内的全绿**：驱动运行在 1800 s 组截止时只到 1254/2505（1252 通过、2 例 ed25519 校验墙钟超预算）；取消截止的完整重跑被用户叫停于 2161/2506（2157 通过、3 例墙钟类失败：`decompress_archive_1232_v02`、`digest_1186_v01_sha256/crc32`），345 例未轮到。本条按“逐例具名说明”关闭；组预算与墙钟类问题归用户裁定后的测试体系修改与整体回归，不在本条范围。组的 `tools` 列表未改。
+
