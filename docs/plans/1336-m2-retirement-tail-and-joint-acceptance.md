@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1336
-status: execution_done
+status: reviewed
 feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
 updated_at: 2026-12-13
 plan_revision: 5
-supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+supersedes_spec_components: [repository-boundaries/web-four-repository-delivery, auto-test-case/fixed-regression-baseline-and-ownership]
+new_spec_components: [auto-man/cli/windows-run-renderers]
+touched_goals: [v0.6-M2]
 affects: [web-delivery-controls, generated-delivery-controls, ace-m2-build, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, auto-shell]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -107,7 +107,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 - [✅] **T-02（work）** AutoShell GUI 维护者把正式启动脚本与 GUI 测试改为 `auto run -r av`，同步文档并验证 V-02，交 1324 T-04，关闭 AC-02。
 - [✅] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
 - [✅] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
-- [ ] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
+- [✅] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
 - [ ] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
 
 实施使用 `C:/Users/zhaop/.codex/worktrees/lang-1336` 同组专属工作树，各修改仓分支使用 `codex/plan-1336-dev`。T-02 已创建 `auto-shell` 和 `auto-ui`，T-01 开工时补 `auto-lang`。验证材料归 `D:/autostack/plan-artifacts/plan-1336/`，Windows 批量回归按仓规在主检出单实例执行。
@@ -596,6 +596,10 @@ AutoShell main 361eaca 已包含 cd0d3a27c43c3cd207f1bc7d5cff531f07e938b3，源�
 - 复核原有 35 个非 pilot 组全部 ID，完整保留。auto-test-cases 与 case-pilot 计 40 项，infra-fixed 115、auto-generation-core 58、auto-tool-execution 50。独立子报告保留 24 条退役 ERROR，未计行为通过。1010 准备记录和 1255 旧批结果均保留。Linux/WSL 不计执行。
 
 T-04 工作结论为通过。AC-01～04 进入联合复审，AC-05 待独立复核、归档与标签回读。
+
+### 2026-12-13 · T-05 复审记录
+
+阶段 review，revision 5，结论通过。[联合复审](../reviews/1336-windows-joint.md) becc8aecae 独立核查 AC-01～05、子项终态、旧判据、增量来源、落主身份和计数。冻结主线 cae97b7a8f1d86cdab21446c894b642d15ef9828，主线批量台账 9eb099a814。AutoMan 1349 后续帮助变化未改 Run 解析，未换包。D-1336-03 已关闭，D-1336-01/02 保留具名边界。旧 D3D12 超时、SendInput 未移动、Jade Garden 非默认 VM 分支源码重建及 159 原图缺失均未伪作通过。确认 SD-01 由四仓规范承接、SD-02 在 AutoShell README、Windows run 解析在 AutoMan 规范。r5 补充固定回归归属。AC-05 归档和本地标签留 T-06 执行。
 
 ## 10. 待澄清事项
 
