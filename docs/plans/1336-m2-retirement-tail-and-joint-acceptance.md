@@ -570,6 +570,12 @@ T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D
 - 两个原始 Rust 块分别逐字节核对，原清单各 12 个导出名均有对应 wrapper。静态金样 b2481e447e4554f90514f1183f41ca5b39213ae35b30037d10c20e65b3da9a0a，默认 MSVC 按导入库解释链接名，首试 LNK2019。用 rustc --edition=2021 -l static=autoterm_core 与原生依赖显式链接静态库 c53fd2d7f3044c4df8847d87f1acc961af51d57aae537fcf0b5c8d074a32d76c，PE 1ba46c3d0730c8c99ed18911647bfbd76c241248600d3720e907f4b80fa973fe。动态金样 62d78ef17f28c54bbca198d5b7cade8b89d6fe4925077488bb924b6781e04fd7 用 --extern libloading 编译，PE dacc7301fe5d4797fe2a5def8d687569562caba166d7960cbb665df81b05fcfa，AUTOTERM_CORE_DLL 指向隔离 DLL 91c3f1d850c93a65e52d7346597ffb7a999e378f25786ae3b34f290488806d7b。
 - 以独立 Windows Job 检查两个 PE（0.1899/0.1118 秒），AUTO_FFI_TRACE=1。二者均 stdout 逐字节为 false 加 LF（句柄非空），依次进入及离开 spawn、进入及离开 free，释放时非空。各自退出 0、进程总计 4、存活 0。trans.cabi.static/abi.json 7d008f5b400b78c4f06dc8509139e4dafc2bc86582e562a70903f8985279a6f0，trans.cabi.dynamic/abi.json d30287b002029b8df34001e8489ebdc7852ce529c853fa519bb8e69a3dc6c6c4。实跑覆盖原金样里的 spawn、判空和 free，不代表运行全部导出。原 JSON 到 Rust 的现役生成仍报错。未改写旧断言，未解除 D-1336-03。
 
+### 2026-12-13 · T-02 工作树清理与 T-04 待决边界
+
+AutoShell main 361eaca 已包含 cd0d3a27c43c3cd207f1bc7d5cff531f07e938b3，源树无差异。查无活动消费者，实施树无未提交文件，忽略项仅 .am/state.at（23 字节）。wt-guard clean 后通过 Git 移除 lang-1336/auto-shell 与已合分支 codex/plan-1336-dev，回读两者均不存在，未触及 AutoShell 主检出的 7 项原有改动。
+
+保留 lang-1336 下 auto-lang、auto-man、auto-web、auto-ui、auto-down。同组清单仍直接引用相邻仓。逐一核实 c678bf5c13、aaf6db13cd、cbef76435f、b911179bf8、6cdc26304a 均已落主、工作树未提交项为零。待确认 24 项旧判据处置并完成正式回归、复审后一起收尾。原 1197 个链接清单与测试副本保持不动，待单独授权。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
