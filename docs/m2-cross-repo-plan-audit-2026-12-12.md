@@ -2,6 +2,8 @@
 
 > **2026-12-13 更新** 本页为 12 月 12 日历史快照。下文的 5 份前置、剩余步数、1337 r2 与双平台签收条件均已过期，保留当日统计和失败记录供追溯。现行顺序见 [M2 Windows 签收](roadmap-v0.6.md#v06-m2-tag-gate)，当前状态见[跨仓清单](v06-plan-impact-2026-12-13.md)。
 >
+> **2026-12-13 PLAN-1351 清理**：“已失效待关闭”四项与 auto-os 081 已处置：UI-039 删除重复草稿，UI-068 的 T08 记为被 PLAN-069 接替后归档，UI-155 补复审归档，AGE-020 按差量结案（指向旧根 `ag-examples` 的现役引用已改到 `age-examples`），OS-081 的归档簿记已落库。链接已跟随归档路径。
+>
 > 1324 与 UI-180 已归档。1336 r4 前段主要修复落主并冻结 Windows 基线后执行 1337 r3，再由 1336 签收。OS-062 与发行仓 001 已按收窄范围归档，Linux 和安装态交 [M3](roadmap-v0.6.md#v06-m3) 另立计划。
 
 ## 2026-12-12 盘点原文
@@ -107,10 +109,10 @@
 
 | 仓 / 计划 | 主检出状态 | 交付边界与下一步 |
 |---|---|---|
-| [auto-ui 039](../../auto-ui/docs/plans/039-autographics-node3d-queries-and-mixed-markers.md) 3D 查询和混合标记 | drafting 0/10 | 同名归档已为 archived 6/10，正文 T-10 已勾，活动副本 0/10。核任务差异和签收记录后清重复。 |
-| [auto-ui 068](../../auto-ui/docs/plans/068-reader-native-async-routing-and-system-accessibility.md) Reader 原生宿主 | executing 8/9 | 重开 T08 指向旧 VM 的 MCP 写值。先查 Reader 009 与现行宿主的输入、状态投影和无障碍反例。仍可复现则交责任仓，阻断当前承诺时回 M2。 |
-| [auto-ui 155](../../auto-ui/docs/plans/155-av-startup-screenshot-audit.md) 旧 AV 截图审计 | execution_done 4/4 ＊ | 执行已结束，保留 71 入口记录和 36 个有图目标作 180 历史对照。核交付、复审及归档，勿重跑旧候选。 |
-| [age-examples 020](../../age-examples/docs/plans/020-age-examples-repository-rename.md) 内容仓更名 | drafting 0/10 △ | 当前目录及 README 已用 age-examples，草案仍以旧根为起点。核工具、引用和项目路径后结案或改为差量维护，禁止重复搬仓。 |
+| [auto-ui 039](../../auto-ui/docs/plans/archived/039-autographics-node3d-queries-and-mixed-markers.md) 3D 查询和混合标记 | drafting 0/10 | 同名归档已为 archived 6/10，正文 T-10 已勾，活动副本 0/10。核任务差异和签收记录后清重复。 |
+| [auto-ui 068](../../auto-ui/docs/plans/archived/068-reader-native-async-routing-and-system-accessibility.md) Reader 原生宿主 | executing 8/9 | 重开 T08 指向旧 VM 的 MCP 写值。先查 Reader 009 与现行宿主的输入、状态投影和无障碍反例。仍可复现则交责任仓，阻断当前承诺时回 M2。 |
+| [auto-ui 155](../../auto-ui/docs/plans/archive/155-av-startup-screenshot-audit.md) 旧 AV 截图审计 | execution_done 4/4 ＊ | 执行已结束，保留 71 入口记录和 36 个有图目标作 180 历史对照。核交付、复审及归档，勿重跑旧候选。 |
+| [age-examples 020](../../age-examples/docs/plans/archived/020-age-examples-repository-rename.md) 内容仓更名 | drafting 0/10 △ | 当前目录及 README 已用 age-examples，草案仍以旧根为起点。核工具、引用和项目路径后结案或改为差量维护，禁止重复搬仓。 |
 
 ## 3. 易误计的计划与历史材料
 

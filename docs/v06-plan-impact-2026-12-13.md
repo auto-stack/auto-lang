@@ -41,7 +41,7 @@
 | auto-pub [001](../../auto-pub/docs/plans/001-native-preview-probe.md)、[002](../../auto-pub/docs/plans/002-authoring-document-workspace.md)、[003](../../auto-pub/docs/plans/003-publishing-session-and-presets.md)、[004](../../auto-pub/docs/plans/004-native-paper-preview-and-export.md) | 独立 | 预览、文档、会话与导出保留原审批与依赖，实际发行时跟踪候选。 |
 | auto-weather [008](../../auto-weather/docs/plans/008-interaction-polish.md) | 独立 | 交互修复按原流程复审，应用回归随实际发行清单。 |
 | age-examples [020](../../age-examples/docs/plans/020-age-examples-repository-rename.md) | 先核历史 | 更名和旧目录迁移保留原交接记录，避免与现仓路径重复施工。 |
-| auto-ui [039](../../auto-ui/docs/plans/039-autographics-node3d-queries-and-mixed-markers.md)、[068](../../auto-ui/docs/plans/068-reader-native-async-routing-and-system-accessibility.md)、[155](../../auto-ui/docs/plans/155-av-startup-screenshot-audit.md) | 先核历史 | 039 核同号归档，068 核 Reader 已交部分与新增项，155 保留为 180 的旧比较输入。不得由状态冲突推断新开发义务。 |
+| auto-ui [039](../../auto-ui/docs/plans/archived/039-autographics-node3d-queries-and-mixed-markers.md)、[068](../../auto-ui/docs/plans/archived/068-reader-native-async-routing-and-system-accessibility.md)、[155](../../auto-ui/docs/plans/archive/155-av-startup-screenshot-audit.md) | 先核历史 | 039 核同号归档，068 核 Reader 已交部分与新增项，155 保留为 180 的旧比较输入。不得由状态冲突推断新开发义务。 |
 
 ## 核查范围与后续工作
 
