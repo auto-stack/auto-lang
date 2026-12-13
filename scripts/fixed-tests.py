@@ -526,7 +526,10 @@ def run_case(group, output, env, prepared, discover_only=False, source_state=Non
 
 def checkout_state():
     """Run provenance and a write-during-test guard, not a discovery/cache identity."""
-    scope = ['crates', 'test', 'experimental', 'scripts', '.cargo', '.config', 'Cargo.toml', 'Cargo.lock']
+    # Root-workspace conformance targets and embedded language inputs
+    # can change without a commit or any change under crates/.
+    scope = ['crates', 'test', 'tests', 'stdlib', 'grammars', 'experimental', 'scripts',
+             '.cargo', '.config', 'Cargo.toml', 'Cargo.lock']
     head = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD']).strip()
     diff = subprocess.check_output(['git', '-C', str(ROOT), 'diff', 'HEAD', '--binary', '--', *scope])
     paths = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '--others', '--exclude-standard', '--', *scope]).decode().splitlines()
@@ -700,6 +703,7 @@ def prepare_plan(plan, output, summary, args):
                  'check': group.get('check'), 'target': group.get('target'),
                  'respect_default_filter': group.get('respect_default_filter') or group['groups'] == ['daily'],
                  'required_tests': group.get('required_tests'),
+                 'daily_navigation': group.get('daily_navigation', False),
                  'timeout_seconds': group.get('timeout_seconds')}
         if group['runner'] == 'nextest':
             entry['archive'] = build_archive(group, destination, env, index)
@@ -836,6 +840,7 @@ def plan_from_manifest(manifest):
                  'suite': entry.get('suite'), 'check': entry.get('check'), 'target': entry.get('target'),
                  'respect_default_filter': entry.get('respect_default_filter') or entry['groups'] == ['daily'],
                  'required_tests': entry.get('required_tests'),
+                 'daily_navigation': entry.get('daily_navigation', False),
                  'config_file': entry.get('config_file')}
         if entry.get('timeout_seconds'):
             group['timeout_seconds'] = entry['timeout_seconds']

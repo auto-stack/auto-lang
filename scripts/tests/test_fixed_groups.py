@@ -1182,6 +1182,12 @@ class FixedGroups(unittest.TestCase):
         self.assertIn('stdlib_contract_975::json975_packages_coverage_av_mn_a2r', daily)
         self.assertNotIn('daily-core', {g['name'] for g in selected(['all'])})
 
+    def test_embedded_inputs_and_conformance_are_part_of_run_identity(self):
+        with mock.patch.object(subprocess, 'check_output', return_value=b'') as git:
+            fixed.checkout_state()
+        for invocation in git.call_args_list[1:]:
+            self.assertTrue({'tests', 'stdlib', 'grammars'} <= set(invocation.args[0]))
+
     def test_daily_navigation_keeps_empty_sibling_out_of_the_verdict(self):
         pair = [self.groups[name] for name in ('daily', 'daily-core')]
         self.assertTrue(all(g.get('daily_navigation') for g in fixed.invocations(pair, 'slices')))
