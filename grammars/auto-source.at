@@ -402,6 +402,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-1350：`use.web <fn>[, <fn>] from "<path>"` —— 受检 Web 函数
             //导入（排在组件形之后、use.rs 之前，互不为前缀歧义）。只记录
             //名字与来源；绑定由宿主经 `AgeWebImports` 供给。
+            alt(profiles: [age-package]) { age-use-web-item() {} }
             alt(profiles: [age-package]) { age-use-web-fn-item() {} }
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-rs-item() {} }
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-c-item() {} }
