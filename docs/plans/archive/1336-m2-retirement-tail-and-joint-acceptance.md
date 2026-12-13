@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1336
-status: reviewed
+status: archived
 feature_name: m2-retirement-tail-and-joint-acceptance
 author: []
 created_at: 2026-12-11
@@ -10,7 +10,7 @@ supersedes_spec_components: [repository-boundaries/web-four-repository-delivery,
 new_spec_components: [auto-man/cli/windows-run-renderers]
 touched_goals: [v0.6-M2]
 affects: [web-delivery-controls, generated-delivery-controls, ace-m2-build, case-av-language-parity, case-ac-language-parity, case-a2r-language-parity, auto-shell]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -22,7 +22,7 @@ total_steps: 6
 
 2026-12-11 r2。用户指定 AutoShell GUI 一律先迁到 `auto run -r av`，并为 `-r vm` 与 `-r rust` 的删除设独立通过条件。T-02 启动实施。
 
-2026-12-12 r3。补充 [1337 r2](archive/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) 的交接条件。T-01/02 和平台验收照常推进，T-03 可先执行定位与基线检查。主要功能改动落主后开展 1337，接收结论后完成 T-03 最终签收和 T-04 批量回归。保留原 1068 范围、已完成的 T-02 与全部既有收据。
+2026-12-12 r3。补充 [1337 r2](1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) 的交接条件。T-01/02 和平台验收照常推进，T-03 可先执行定位与基线检查。主要功能改动落主后开展 1337，接收结论后完成 T-03 最终签收和 T-04 批量回归。保留原 1068 范围、已完成的 T-02 与全部既有收据。
 
 2026-12-13 r4。用户收窄本轮签收平台为 Windows。Linux 桌面、发行与安装态归 M3 新计划，现有计划不再要求这些验证。保留三后端、四仓、Windows 产品、旧选项退役和主线回归要求。
 
@@ -34,7 +34,7 @@ total_steps: 6
 
 ## 2. 架构方案
 
-复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](archive/1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 与发行版 001 的 Linux 验证均由 M3 新立计划。
+复用 ACE/AGE 正式入口、AutoShell 的 AV 引擎与原生 `ash-server` 后端、四仓验收器和各产品现有入口。以 985/986/987、1068、1274/1275、1320 的正式合同与原义务定义分母。[1324](1324-m2-windows-app-acceptance.md#8-执行步骤) 接收 AutoShell GUI 的实际安装收据并负责 Windows 逐 App 核销，[OS-062](../../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 与发行版 001 的 Linux 验证均由 M3 新立计划。
 
 ## 3. 技术栈
 
@@ -42,10 +42,10 @@ Windows 正式 SDK/安装件、NixOS + COSMIC/Wayland、AutoLang 固定组与 Au
 
 ## 4. 需求分析与背景调查
 
-- [v0.6-M2 关口](../roadmap-v0.6.md#v06-m2-tag-gate)、[ACE M2 路线](../design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)、[Design 55 §16.4a](../design/55-ace-m2-complete-language-and-product-replacement.md#windows-m2-retirement-followup) 和 [全局总览](../specs/overview.md) 定义版本范围。旧引擎技术基线见 [1320](archive/1320-autoui-ace-frontend-and-core-deletion.md#验证记录)，原支持格见 [1274](archive/1274-windows-ace-cli-legacy-retirement.md) 与 [1275](archive/1275-windows-ace-ui-vue-retirement.md)。
+- [v0.6-M2 关口](../../roadmap-v0.6.md#v06-m2-tag-gate)、[ACE M2 路线](../../design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)、[Design 55 §16.4a](../../design/55-ace-m2-complete-language-and-product-replacement.md#windows-m2-retirement-followup) 和 [全局总览](../../specs/overview.md) 定义版本范围。旧引擎技术基线见 [1320](1320-autoui-ace-frontend-and-core-deletion.md#验证记录)，原支持格见 [1274](1274-windows-ace-cli-legacy-retirement.md) 与 [1275](1275-windows-ace-ui-vue-retirement.md)。
 - 2026-12-11 核查的 AutoLang `master@e2662b4fe3` 中，22 份 `test/fixtures/**/Cargo.toml` 声明已删除的旧 crate。`scripts/test-governance/four_repository.py::run` 实际构建 `test/fixtures/modularity/lang-web-e2e`。`cargo metadata --locked --offline --format-version 1 --manifest-path test/fixtures/modularity/lang-web-e2e/Cargo.toml` 已复现缺少 `crates/auto-lang-core/Cargo.toml`。四仓固定组中的源码准入负控和四仓真实执行分别取证。
 - AutoShell `main@b337962` 的脚本引擎默认 AV。`ash-gui/ash-gui-auto/{run_vm.ps1,run_vm.sh,tests/conftest.py,README.md}` 仍有真实 `auto run -r vm` 调用或用户入口说明。盘点 `pac.at`、后端形态及正式分发引用，按发行支持合同迁移。
-- [1068](archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 和 [冻结能力矩阵](../specs/ace-migration/m2-three-backend-parity.md) 已有历史三路线实证。ACE Linux 标准库/语言/FFI、AGE AG-031、Wayland 153 按可追溯身份复用。批量收据仍止于 1255，最终主线须实际复跑。
+- [1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 和 [冻结能力矩阵](../../specs/ace-migration/m2-three-backend-parity.md) 已有历史三路线实证。ACE Linux 标准库/语言/FFI、AGE AG-031、Wayland 153 按可追溯身份复用。批量收据仍止于 1255，最终主线须实际复跑。
 - 用户已授权登记两处尾项、三路线验收及最终打标条件。r2 授权实施 AutoShell GUI 的 AV 入口迁移，并规定旧渲染选项在对应矩阵通过后才删除。实施按 T-01/T-02 文件归属进行，本轮优先 Windows，共享文件同一时间只由其负责计划写入。
 
 ## 5. 详细设计
@@ -108,13 +108,13 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 - [✅] **T-03（work）** 三端维护者先核基线、定位和修复。接收 1337 交付并冻结共享改动后，按 V-03 复验受影响格，逐项确认同版有效证据，关闭 AC-03。
 - [✅] **T-04（work）** 汇合 T-01～03、1337 的修复与复验清单、1324 正式 Windows 收据与 UI-180 双轨对照，按各自 AV／A2R 矩阵通过结果执行旧渲染选项删除，重放失效证据并在最终主线完成 V-04，关闭 AC-04。
 - [✅] **T-05（review，依赖 T-04）** 独立复核最终候选、实际执行证据、适用范围和遗留项，绑定提交、锁、安装件哈希与 AC-01～05。
-- [ ] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
+- [✅] **T-06（merge，依赖 T-05）** 核实交付落主、更新路线和台账、归档。仅在同一最终候选全部关口通过后建立 `v0.6-M2` 并回读标签目标。
 
 实施使用 `C:/Users/zhaop/.codex/worktrees/lang-1336` 同组专属工作树，各修改仓分支使用 `codex/plan-1336-dev`。T-02 已创建 `auto-shell` 和 `auto-ui`，T-01 开工时补 `auto-lang`。验证材料归 `D:/autostack/plan-artifacts/plan-1336/`，Windows 批量回归按仓规在主检出单实例执行。
 
 ## 9. 复审记录
 
-2026-12-13 · T-04 / V-04 待执行。用户指定将 PLAN-1010（归档 bc1f92ab6f）触发的 Windows 批量回归并入本步。首次预构建 36 组期间主线文档提交改变了 HEAD，实际运行 0 组。[批量记录](.last-batch-regression.json)保留覆盖点 3f9a9926f3。最终主线按 V-04 重新准备并单实例执行 `cargo t all`，按实际结果更新收据，Windows 排除 Linux/WSL。
+2026-12-13 · T-04 / V-04 待执行。用户指定将 PLAN-1010（归档 bc1f92ab6f）触发的 Windows 批量回归并入本步。首次预构建 36 组期间主线文档提交改变了 HEAD，实际运行 0 组。[批量记录](../.last-batch-regression.json)保留覆盖点 3f9a9926f3。最终主线按 V-04 重新准备并单实例执行 `cargo t all`，按实际结果更新收据，Windows 排除 Linux/WSL。
 
 2026-12-11 · `stage: new` · `PLAN-1336 r1` · `outcome: pass` · `next: work`。批准依据为本次用户要求及 §4 的已复现事实。T-01/T-02 可先行，最终候选须消费 §8 的已验证产品与平台收据。
 
@@ -130,7 +130,7 @@ AutoMan CLI owner 按两个入口各自交付。`-r av` 的受支持 UI 应用�
 
 用户已指定本会话按依赖顺序接续两计划。1336 T-02 的 Windows 结果先交 1324 T-04，1324 归档后的 Windows 清单再交 1336 T-04。OS-062 实施树 D:/autostack/.wt/os-062/auto-os 的计划为 executing 4/13，主检出为旧草稿。Autonix 001 路线记录 5/10，未取得同版安装、启动、更新回退收据。1329、AutoUI 181–185 已见归档，未据此推断下游通过。Windows 不运行 Linux/WSL。
 
-AutoShell 58294af → **c7f164a6f6ec59b5a28b7762b30778cf528992e5**，沿用 lang-1336/auto-shell。已逐字节对照实际消费的入口、前端、测试、后端源码及清单和锁。独立外部消费根 plan-artifacts/plan-1336/candidate，target 同 scope，cargo build --offline --locked 为 dev，原始依赖构建 114s，最后增量 4.31s。Cargo.lock SHA256 ff76bcc01e4cb5bf3b875f9729cee030af8344738b7b724ce016aa5b0b8fe221，ash_server.dll f5d32341e251aae3a2b117b5fc75bbd542f859047f7f7beb2dcd667b116bed1e。正式安装身份见 [1324 v7](archive/1324-m2-windows-app-acceptance.md#windows-shell-v7)。
+AutoShell 58294af → **c7f164a6f6ec59b5a28b7762b30778cf528992e5**，沿用 lang-1336/auto-shell。已逐字节对照实际消费的入口、前端、测试、后端源码及清单和锁。独立外部消费根 plan-artifacts/plan-1336/candidate，target 同 scope，cargo build --offline --locked 为 dev，原始依赖构建 114s，最后增量 4.31s。Cargo.lock SHA256 ff76bcc01e4cb5bf3b875f9729cee030af8344738b7b724ce016aa5b0b8fe221，ash_server.dll f5d32341e251aae3a2b117b5fc75bbd542f859047f7f7beb2dcd667b116bed1e。正式安装身份见 [1324 v7](1324-m2-windows-app-acceptance.md#windows-shell-v7)。
 
 - 受检 Store 订阅同一 worker 的 command_progress，按 block_id 匹配，保留 HTTP SSE。ToolEntry 去掉真实返回缺失的 usage。初跑 POST 遇推导、Unit 和 Str 所有权错误，逐轮由 1324 修复。Windows 外部命令继承宿主输入管道时，Python 脚本首行直到关窗才执行，延长至 38s 仍失败。独立命令现使用已有 Both 通道并给 stdin 发送 EOF。管线保留原始 stdout 串接。显式 python.exe 的 PATH 查找、带空格开机脚本和参数均实测。
 - cargo test --locked --offline --no-run 3.383s，随后串行测试 2.109s，11 单测、5 HTTP 防护、7 引擎用例均通过，0 忽略。新增 progress::tests::streamed_result_replaces_chunks_and_isolated_failure_preserves_exit 随整个单测进程 <0.01s，覆盖分块、整包去重、切命令清空、失败码及取消。上游 auto-shell 首构仍有既存 warnings，未授最终健康检查。
@@ -223,7 +223,7 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 ### 2026-12-12 · 联合验收版本约束
 
-- 用户冻结 Windows v12。安装包及哈希按 [1324 记录](archive/1324-m2-windows-app-acceptance.md) 保留，不再同步无关提交或滚动换包。修复只交具名增量并按实际影响复验，基线替换须先交用户裁决。原 29 个注册入口取得同版通过收据，含 os-config 首红后的单项复验。尚未签全部业务或删除旧选项。
+- 用户冻结 Windows v12。安装包及哈希按 [1324 记录](1324-m2-windows-app-acceptance.md) 保留，不再同步无关提交或滚动换包。修复只交具名增量并按实际影响复验，基线替换须先交用户裁决。原 29 个注册入口取得同版通过收据，含 os-config 首红后的单项复验。尚未签全部业务或删除旧选项。
 
 ### 2026-12-12 · 公开宿主会话与真实 AV 控制台
 
@@ -385,13 +385,13 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 用户进一步明确 Linux 发行版构建是 M3 独立里程碑。M3 由新计划先做全面支持再验证。当前 OS-062 等计划移除 Linux 验证义务，完成 Windows 复核后即可合入、归档和清理。§9 旧 Linux 实测及失败留作历史，不能作为 M3 交付依据。
 
-[UI-180](../../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) 复审 0e5f8d9a，归档 508158f0，AutoUI 3b5c94b4 与 AutoOS 723913a 已落主。1324 v12 三工具哈希相同，AV 40 示例、29 产品、2 画廊首屏实窗均核图，A2R 28/28 单列。输入增量 201f9a6d37da346b4bffc5cfc924eaa68346a1123643d790415b8c5a915268d7，详见 D:/autostack/plan-artifacts/plan-180/auto-ui/input-deltas.json。Photos 的 AV 检查使用单独的 split 路径补丁。业务要求仍依 1324 实测和受影响重验逐项核销。未把首屏或 1324 的桌面派发视为另一条路线的业务证据。
+[UI-180](../../../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) 复审 0e5f8d9a，归档 508158f0，AutoUI 3b5c94b4 与 AutoOS 723913a 已落主。1324 v12 三工具哈希相同，AV 40 示例、29 产品、2 画廊首屏实窗均核图，A2R 28/28 单列。输入增量 201f9a6d37da346b4bffc5cfc924eaa68346a1123643d790415b8c5a915268d7，详见 D:/autostack/plan-artifacts/plan-180/auto-ui/input-deltas.json。Photos 的 AV 检查使用单独的 split 路径补丁。业务要求仍依 1324 实测和受影响重验逐项核销。未把首屏或 1324 的桌面派发视为另一条路线的业务证据。
 
 ### 2026-12-13 · 阶段复审、M3 交接和 T-03 判据
 
-- [T-02 阶段复审](../reviews/1336-autoshell-phase.md) ea7767a8ff，AutoShell main 361eaca 接收 cd0d3a2，工作树实现无差异。保留最终旧参数负控与交付身份核对。
-- [OS-062 r3](../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 028331a 已完成 Windows 范围并清理。AutoMan 4618785 补充 UI 声明根，Notes 70cc028 接收 AutoOS 已采用的 78d2b4a。独立验收机经 VMware Tools 正常软关机，未删除磁盘。发行仓 001 r3 878ad51 归档预览交接，未签发发行版里程碑。M3 按实际候选另立计划。保留备份 refs/backup/m3/os-062-<仓名>-20261213，不从实验分支替换 Windows 源。
-- V-03 适用性预核发现 [MIR 所有权合同](../specs/auto-mir/owned-access-profile.md) 的 1035 增量规定纯标量 record 为 Copy，MIR MOVE 要求 mir.ownership-required。[AC 源合同](../specs/auto-ac/source-text-record.md) 也限制 move 形参。两例 Boxed 仅含 int，应由 1337 核查表层语义和共享拒绝路径，不能凭一次返回值成功判定为可移动资源。
+- [T-02 阶段复审](../../reviews/1336-autoshell-phase.md) ea7767a8ff，AutoShell main 361eaca 接收 cd0d3a2，工作树实现无差异。保留最终旧参数负控与交付身份核对。
+- [OS-062 r3](../../../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 028331a 已完成 Windows 范围并清理。AutoMan 4618785 补充 UI 声明根，Notes 70cc028 接收 AutoOS 已采用的 78d2b4a。独立验收机经 VMware Tools 正常软关机，未删除磁盘。发行仓 001 r3 878ad51 归档预览交接，未签发发行版里程碑。M3 按实际候选另立计划。保留备份 refs/backup/m3/os-062-<仓名>-20261213，不从实验分支替换 Windows 源。
+- V-03 适用性预核发现 [MIR 所有权合同](../../specs/auto-mir/owned-access-profile.md) 的 1035 增量规定纯标量 record 为 Copy，MIR MOVE 要求 mir.ownership-required。[AC 源合同](../../specs/auto-ac/source-text-record.md) 也限制 move 形参。两例 Boxed 仅含 int，应由 1337 核查表层语义和共享拒绝路径，不能凭一次返回值成功判定为可移动资源。
 
 ### 2026-12-13 · T-01 四仓原始实跑与 Windows 输入核对
 
@@ -417,7 +417,7 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 ### 2026-12-13 · T-01 三仓阶段合入及 T-04 本地状态核查
 
-- [三仓独立复审](../reviews/1336-delivery-owners.md) f49b8cdf44。AutoWeb 9d26397、AutoMan 61a5239、AutoUI 7b307539 已接收 cbef764、95cfa2d、c4d54e33。合入前后其他待提交路径不变，未推送。语言侧待实际工具绑定修正。
+- [三仓独立复审](../../reviews/1336-delivery-owners.md) f49b8cdf44。AutoWeb 9d26397、AutoMan 61a5239、AutoUI 7b307539 已接收 cbef764、95cfa2d、c4d54e33。合入前后其他待提交路径不变，未推送。语言侧待实际工具绑定修正。
 - 公开 `auto run -r rs` 隔离试验。v12 计算器在点击后虽显示 5，但 Rust 处理器 0 次，直接消息调用 4 次但显示仍为 0。按原源码指纹提取五仓，仅叠加状态投影补丁、锁定离线构建 auto-ui-tool，不替换 v12 安装件。CLI、SDK 和产品 tar 仍验 freeze-v12。通过执行跟踪确认选择的工具，核 rustc、加载 DLL 摘要、帧、业务值、进程退出。收据在 plan-1336/public-rs。
 - proj1 工具 dbe6cdfd16a3。点击和直接消息两独立进程分别 7.345s、5.803s，均在 Rust 处理 Digit、Operator、Digit、Equals，显示 2+3 = 5。系统日志新增两条后仅见 2/5，Rust 私有列表未经过受检 Init。画板 saved 为 1，原预期 0。保留失败。
 - proj2 工具 1c5eff85b4c4。核完整模型和派发前两端单元值。系统日志 5.043s 读到 5/5 和首行时间 12:00:01。时钟 12.790s、启动器 59.258s 也通过。三项均为真实 A2R 模块、受检会话处理事件，不计 Rust 处理器调用。计算器点击 8.223s、消息 7.085s 各 4 次，图表 30.198s 五次。最终再限制仅实际走 Rust 时回写，避免状态不一致回受检会话时重复投影。AutoUI eaeb8556，对 v12 补丁 SHA256 7a543ddf0ea11aeceba71deb4b361da452b98af29c76087ccd5c41329da04162，工具 adcfd9bf77494a1c8f84317a5bf4adad1ab12d83885671ea7f39300adfb2f794。四项本地、HTTP、共享状态用例 4/4 1.292s，单项最长 0.405s。初版探针语法错误和参数借用编译错误均已修复。保留原编译告警。
@@ -427,8 +427,8 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 本表取代初始 public-matrix.json 的 pending 占位。只列每项实际证明的范围。逐格索引 plan-1336/matrix-audit-1.json SHA256 b2369563e6d884ef550d1070769bbefa797b93378387a028e6c518e8e2f39d86，含各归档 SHA、入口源指纹、原测试名、原证据摘要、AV 命令、A2R 轮次、RS 命令脚本与 DLL 摘要。复核脚本 matrix-audit-1.py 退出 0。
 
-- [1324 §9](archive/1324-m2-windows-app-acceptance.md) 及 plan-1324/windows-audit.json（26fe595eb2ca7cb6fb0fd3a6159d5bdf3077c703a948030aede62915e2046534）核销 29 个注册项。原 27 应用合计 123 个具名用例，含负控。另列 A12 计时与 A15 三项。测试名按冻结 tar 对照，历史原日志已随 1324 清理的部分仅引用归档结论及哈希。正式安装、重装、交换失败和损坏恢复见 1324 第 506–508 行，V-NEG/B-A01 5/5，A01 借 A13 真看板。AutoEdit 16fed8d 独立于 A10，接受原 AV/RS × merged/split 标签、保存重开与失败对照，见第 290、324、387 行。均不再重跑。
-- [UI-180 §9](../../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) 复核 29 份公开 `auto run -r av` 的结果、截图、完成轨迹和正常退出，另接 40 示例和两画廊。A2R 五轮 report.json 全部复算，实际 `auto-ui-tool --internal-vm-exec-ace`、AUTO_UI_ENGINE=a2r、merged，28 个唯一应用有生成 Rust、DLL、首帧、退出 0、无错误。仅作内部启动证据。A29 仅 AV 与独立原生，不列 RS。
+- [1324 §9](1324-m2-windows-app-acceptance.md) 及 plan-1324/windows-audit.json（26fe595eb2ca7cb6fb0fd3a6159d5bdf3077c703a948030aede62915e2046534）核销 29 个注册项。原 27 应用合计 123 个具名用例，含负控。另列 A12 计时与 A15 三项。测试名按冻结 tar 对照，历史原日志已随 1324 清理的部分仅引用归档结论及哈希。正式安装、重装、交换失败和损坏恢复见 1324 第 506–508 行，V-NEG/B-A01 5/5，A01 借 A13 真看板。AutoEdit 16fed8d 独立于 A10，接受原 AV/RS × merged/split 标签、保存重开与失败对照，见第 290、324、387 行。均不再重跑。
+- [UI-180 §9](../../../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) 复核 29 份公开 `auto run -r av` 的结果、截图、完成轨迹和正常退出，另接 40 示例和两画廊。A2R 五轮 report.json 全部复算，实际 `auto-ui-tool --internal-vm-exec-ace`、AUTO_UI_ENGINE=a2r、merged，28 个唯一应用有生成 Rust、DLL、首帧、退出 0、无错误。仅作内部启动证据。A29 仅 AV 与独立原生，不列 RS。
 - 表中首列对应 1324 编号。源码为冻结产品 pin，箭头指 1324 另验增量，未把增量倒填成旧包。AV rN 与 audit 编号分别查 plan-180/auto-ui/runs/app/应用/rN/result.json 和 auditN/report.json。实际输入看 input-deltas.json，A22 的 AV 为 c152385 的 split，内部 A2R 为原 pin。工具共用 v12 auto.exe 20e3591c98aa、auto-ui-tool d207573581e5、ui-desktop 307e18dda9ff，冻结清单 498d1ee90631。
 - 业务列按“工具轮次·1324 归档行号 · 原用例数 · 核心断言”标明。公表示另有公开 AV 业务，公早为 v2，8 为 v8，12 为 v12，增为归档对应的独立修复。第 483 行五项由 377830b 增量 CLI 3a8581e5002e 对接原工具。其余采用 AV 真实包业务或具名原生业务，结合公开 AV 同源首屏及第 524 行包面等价审查分别核销，未声称均为公开 CLI 端到端业务。时钟旧脚本 1/4 只计实窗；视频保留 D3D12 首次超时，按 GL 验收。设置按 DLL 实际注册和守护进程核对。
 - RS 仅接收本轮实际 `auto run -r rs` 且生成编译、模块哈希、业务、退出和回收可核的结果。r 为原工具，proj1/2/3/4 对应 dbe6cdfd16a3、1c5eff85b4c4、adcfd9bf7749、3fdf4683a53c，目录 plan-1336/public-rs/产品仓/轮次，A09 属 auto-os。会话表示已载入 Rust 模块，由受检会话执行对应动作；Rust 表示另实测 Rust 处理器调用。A06 按 PID 更正记录核销。A16 首轮固定时序未保存，改等原消息和绑定后核到闰日、revision 1、落盘标题与时间。A18 目录未读回，A26 对账时在跑。
@@ -478,7 +478,7 @@ T-04：9febe6d 固定 Nix 构建的三包在 .131 通过 nix-store --export 导�
 
 ### T-01 / AC-01 复核结案 · 2026-12-13
 
-22 份失效清单的逐文件归属、原业务、负控、四仓各腿和身份详见本节前述记录及 admit12。核验组合收据 SHA-256 acf042d59dcee9d741915f17dd72f791b681d912b9df737a2976116466a92f02，outcome=pass，lang_web_e2e.run_exit=0。签章时机修正 c9bd710d93 通过 [绑定复审](../reviews/1336-discovery-binding.md)，合入 1233183448，SD-01 落在 aced761904 的 [四仓合同](../specs/repository-boundaries/web-four-repository-delivery.md)。cargo t web-delivery-controls generated-delivery-controls 退出 0，执行 19/19、15/15，路径、内容漂移和失败传播负控保留。四仓业务没有重复执行。窗口移动采用用户批准的 Windows 原生移动路径，SendInput 未通过的事实不变。
+22 份失效清单的逐文件归属、原业务、负控、四仓各腿和身份详见本节前述记录及 admit12。核验组合收据 SHA-256 acf042d59dcee9d741915f17dd72f791b681d912b9df737a2976116466a92f02，outcome=pass，lang_web_e2e.run_exit=0。签章时机修正 c9bd710d93 通过 [绑定复审](../../reviews/1336-discovery-binding.md)，合入 1233183448，SD-01 落在 aced761904 的 [四仓合同](../../specs/repository-boundaries/web-four-repository-delivery.md)。cargo t web-delivery-controls generated-delivery-controls 退出 0，执行 19/19、15/15，路径、内容漂移和失败传播负控保留。四仓业务没有重复执行。窗口移动采用用户批准的 Windows 原生移动路径，SendInput 未通过的事实不变。
 
 ACE 补集第三轮使用 ace-prep01 的同一 nextest 归档 9e205c737db750cb7484adac9ed0f058153a52da4491a16443e7831f0d0202e9。av-remaining.py 在运行前核源码和已准备工具，重新发现集合必须精确等于原清单减去已通过项。第三轮 280/280、零遗漏、退出 0，av-remaining/batch-3/result.json SHA-256 6cac573a7d71b5504f448ebf0eb887c181fd918592243d7ca742a4c9625b001d。去重为 1126 + 949 + 137 + 280 = 2492/2492，原忽略 1。首轮及前两次补集的父超时保持 FAIL，未改原门限，未把合计当作单轮全绿。SQLite 需先在同树准备 ace-sqlite-provider，主线验收前需核供应文件。
 
@@ -518,11 +518,11 @@ AutoMan aaf6db1 只改 cli_spec.rs（源码 603c904bcf69b712945373be61d451613b5e
 
 - 1337 cd9cadaf54 以同一工作树、同一批准备输入启动 par2-run。原 44 文件 716 Case 中仅 6 个 Case 有变更，原 2 个权限正文和 stdout 均保留。AV 首次 627/628，py.float-args.1129.torch-lr-computed 的准备阶段超出原墙钟预算（原诊断 av.resource.execution-wall）。以原 auto-case ad90b8194a50、av-worker 98b632a1b620、同一输入及预算，仅加 --case 过滤该项，10.530 秒 PASS，execution_key、identity、check 逐项相等，binding SHA-256 efed1bfd5946339333b8f3fa4de525359912e583a9962c5ad1163da892b50c35。原组失败保留。AC 530/530，A2R 545/545。三端 1703 个已执行检查，648 个唯一源 ID，506 个三端均启用。核所有适用行的 suite、文件 SHA、source 与执行结果。
 - 549 个多路线 ID，427 个值/输出全匹配，20 个运行陷阱匹配，102 个诊断含 82 个阶段码相同、10 个阶段不同、10 个诊断码不同。新增两个 .move 例均在首个非法转移拒绝，A2R 不再返回 7/14。three-backend-expectations.json SHA-256 f4626abf312b9abd32436b8b1e661b4a2da6fe50feaa9e4147ea925b34802c29。AC 114 个 stdout 检查逐一对照旧 PE，25 个除 PE/COFF 时间戳四字节外整件相等且原输出及退出断言相同。其余 89 个隔离执行 89/89，9.2134 秒，SHA-256 a0ba86b9d6bde81f13617ad13c074cdf92d91ae3e57c2279203312d2bf3e798d。1084 null-boxed-callee 单测另核新 PE 5eb66e405aed，退出 73，先输出 got 换行。1091 原生 stderr 保留 PLAN-1067 运行时观测行与业务 [ERROR] e，未声称原始字节相同。
-- [Windows 旧渲染参数独立复核](../reviews/1336-run-renderers.md) de7388d0ba。AutoMan bf2d976 合入 aaf6db1，caf1e82 沉淀 docs/specs/cli/windows-run-renderers.md。保留 v12，与退役增量分开记账。剩余独立组及最终主线回归另录。
+- [Windows 旧渲染参数独立复核](../../reviews/1336-run-renderers.md) de7388d0ba。AutoMan bf2d976 合入 aaf6db1，caf1e82 沉淀 docs/specs/cli/windows-run-renderers.md。保留 v12，与退役增量分开记账。剩余独立组及最终主线回归另录。
 
 ### 2026-12-13 · T-03 接收 1337 / AC-03
 
-接收 [1337 归档](archive/1337-m2-test-discovery-and-regression-closure.md) ae2886e28c，[独立复审](../reviews/1337-windows-test-closure.md) 61b5a9e44c。AutoLang 3dc01b425c 与 AutoUI 20ade868 实际落主并逐文件核对。直接 AC 原生 41 正例及 3 项原负控、ace-native 530、ace-a2x 680、语义 301、源码 1364、适配 129、AV 2505 个有效终态，原始超时及更正见 1337 §9。汇入三路线 1703 项、实际 PE、FFI、调度和 1324 AGE 三路线业务，支持范围内未决语义差异归零。具体入口与原判据见以上逐格记录，原条件排除维持。原候选四组 4+5750+12+32 共 5798 个文件复核完整清单及逐文件哈希，freeze-v12.json 498d1ee9063100a48408adf8309700660831163e9899489d3aae901dc8242c54。未换包。
+接收 [1337 归档](1337-m2-test-discovery-and-regression-closure.md) ae2886e28c，[独立复审](../../reviews/1337-windows-test-closure.md) 61b5a9e44c。AutoLang 3dc01b425c 与 AutoUI 20ade868 实际落主并逐文件核对。直接 AC 原生 41 正例及 3 项原负控、ace-native 530、ace-a2x 680、语义 301、源码 1364、适配 129、AV 2505 个有效终态，原始超时及更正见 1337 §9。汇入三路线 1703 项、实际 PE、FFI、调度和 1324 AGE 三路线业务，支持范围内未决语义差异归零。具体入口与原判据见以上逐格记录，原条件排除维持。原候选四组 4+5750+12+32 共 5798 个文件复核完整清单及逐文件哈希，freeze-v12.json 498d1ee9063100a48408adf8309700660831163e9899489d3aae901dc8242c54。未换包。
 
 T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D 盘曾低至约 10 MB，自动审批拒绝删除 rs-daemons 缓存（blocked by policy）。只对非链接、单硬链接的本计划编译文件作可逆 NTFS 压缩，rs-daemons/target 4437628296、fixture-target 27364373845 字节逐文件对比压缩前后 SHA 相同，v12 无改动。
 
@@ -567,7 +567,7 @@ T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D
 
 ### 2026-12-13 · T-04 两项 C ABI 的真实链接、运行与回收
 
-- [1062 G51](archive/1062-remaining-code-cases-to-autodown.md) 给出 case-pilot 21 例 24 检查。legacy-map.tsv 的 21 行按分号展开为 24 对，6 份文档的 check-id 分别为 5/2/1/12/1/3，无 ignore，与主线实际枚举吻合。pilot/README.md 的旧 26 说法与这三处不符。1317 将历史语料定为只读参照，未恢复已删除引擎。
+- [1062 G51](1062-remaining-code-cases-to-autodown.md) 给出 case-pilot 21 例 24 检查。legacy-map.tsv 的 21 行按分号展开为 24 对，6 份文档的 check-id 分别为 5/2/1/12/1/3，无 ignore，与主线实际枚举吻合。pilot/README.md 的旧 26 说法与这三处不符。1317 将历史语料定为只读参照，未恢复已删除引擎。
 - 对照 freeze-v12.json，全量核验 product-sources-v12/archives/auto-term.tar SHA-256 72d4e9bdcfe6cfc94365d3a4561b3b4d8ca8a91936b61e489f107412bf9f30f0，仅读取其 Cargo 根、配置与 crates、spikes 普通文件，隔离到 plan-1336/pilot-review/term。锁 bc2d7d2eea9a6e9f609f314df69e70816066111667e0177aa6446528582c594f。cargo build --offline --locked -p autoterm-core 独立输出，退出 0，14.90 秒。候选存量 SCHEME_COUNT 未用导入、exe_w 未用变量仍在。cargo rustc --offline --locked -p autoterm-core --lib --crate-type=staticlib -- --print=native-static-libs 退出 0，0.61 秒。
 - 两个原始 Rust 块分别逐字节核对，原清单各 12 个导出名均有对应 wrapper。静态金样 b2481e447e4554f90514f1183f41ca5b39213ae35b30037d10c20e65b3da9a0a，默认 MSVC 按导入库解释链接名，首试 LNK2019。用 rustc --edition=2021 -l static=autoterm_core 与原生依赖显式链接静态库 c53fd2d7f3044c4df8847d87f1acc961af51d57aae537fcf0b5c8d074a32d76c，PE 1ba46c3d0730c8c99ed18911647bfbd76c241248600d3720e907f4b80fa973fe。动态金样 62d78ef17f28c54bbca198d5b7cade8b89d6fe4925077488bb924b6781e04fd7 用 --extern libloading 编译，PE dacc7301fe5d4797fe2a5def8d687569562caba166d7960cbb665df81b05fcfa，AUTOTERM_CORE_DLL 指向隔离 DLL 91c3f1d850c93a65e52d7346597ffb7a999e378f25786ae3b34f290488806d7b。
 - 以独立 Windows Job 检查两个 PE（0.1899/0.1118 秒），AUTO_FFI_TRACE=1。二者均 stdout 逐字节为 false 加 LF（句柄非空），依次进入及离开 spawn、进入及离开 free，释放时非空。各自退出 0、进程总计 4、存活 0。trans.cabi.static/abi.json 7d008f5b400b78c4f06dc8509139e4dafc2bc86582e562a70903f8985279a6f0，trans.cabi.dynamic/abi.json d30287b002029b8df34001e8489ebdc7852ce529c853fa519bb8e69a3dc6c6c4。实跑覆盖原金样里的 spawn、判空和 free，不代表运行全部导出。原 JSON 到 Rust 的现役生成仍报错。未改写旧断言，未解除 D-1336-03。
@@ -589,7 +589,7 @@ AutoShell main 361eaca 已包含 cd0d3a27c43c3cd207f1bc7d5cff531f07e938b3，源�
 
 ### Windows 主线批量回归
 
-[批量台账](../plans/.last-batch-regression.json) 9eb099a814 覆盖 AutoLang cae97b7a8f1d86cdab21446c894b642d15ef9828。Windows 默认主检出单实例 cargo t all --prepare-only，61.916 秒。win-all3-prep/prepared.json SHA-256 32b5b8081450f12b523469eb86279a7fbb1f86042b2f95d0b1aec0bbd885f657。配置 01a804bd1479c1eb0917ef4e3623f32d06ddb83532c7ec8f6df33b0ad24a8e7f。准备和执行来源均为 e1a12bc1e78a52bb245dc894f12e08aa8ff13742c7df59ac646caf2ac514c1be。
+[批量台账](../../plans/.last-batch-regression.json) 9eb099a814 覆盖 AutoLang cae97b7a8f1d86cdab21446c894b642d15ef9828。Windows 默认主检出单实例 cargo t all --prepare-only，61.916 秒。win-all3-prep/prepared.json SHA-256 32b5b8081450f12b523469eb86279a7fbb1f86042b2f95d0b1aec0bbd885f657。配置 01a804bd1479c1eb0917ef4e3623f32d06ddb83532c7ec8f6df33b0ad24a8e7f。准备和执行来源均为 e1a12bc1e78a52bb245dc894f12e08aa8ff13742c7df59ac646caf2ac514c1be。
 
 - cargo t all --run-prepared 首跑 247.399 秒，退出 1。34/35 次通过，auto-tool-execution 的 deadline_covers_blocked_stdin_with_unowned_holder 未在两秒内观察到孙进程心跳。win-all3-run/results.json SHA-256 35910901a9463b6ba83ca35a2ddc42a5aa90191d75cb59e2682c7e99cfe94ac5。没有证据将其归为确定的代码或环境缺陷。
 - 其他重编结束后，只调整外层 NEXTEST_TEST_THREADS=1，复用同一 prepared.json。未改断言、超时或编译输入。win-all3-replay/results.json SHA-256 814ef2a4c2a474435cc16ff0690df05fa67fee24674d5aef85c2b05c7efb4745，218.562 秒，退出 0。单列计量的发现合计 12.055 秒，测试执行 203.057 秒，整轮另含校验与清理。心跳用例 5.149 秒通过。逐一比对两轮 ID、执行事件、子项、进程退出码及报告，36 个固定组共 35 次调度，1606 项通过。auto-media-core 2、auto-text-core 3、auto-macros 9 原排除未计。无缺项。
@@ -599,10 +599,18 @@ T-04 工作结论为通过。AC-01～04 进入联合复审，AC-05 待独立复�
 
 ### 2026-12-13 · T-05 复审记录
 
-阶段 review，revision 5，结论通过。[联合复审](../reviews/1336-windows-joint.md) becc8aecae 独立核查 AC-01～05、子项终态、旧判据、增量来源、落主身份和计数。冻结主线 cae97b7a8f1d86cdab21446c894b642d15ef9828，主线批量台账 9eb099a814。AutoMan 1349 后续帮助变化未改 Run 解析，未换包。D-1336-03 已关闭，D-1336-01/02 保留具名边界。旧 D3D12 超时、SendInput 未移动、Jade Garden 非默认 VM 分支源码重建及 159 原图缺失均未伪作通过。确认 SD-01 由四仓规范承接、SD-02 在 AutoShell README、Windows run 解析在 AutoMan 规范。r5 补充固定回归归属。AC-05 归档和本地标签留 T-06 执行。
+阶段 review，revision 5，结论通过。[联合复审](../../reviews/1336-windows-joint.md) becc8aecae 独立核查 AC-01～05、子项终态、旧判据、增量来源、落主身份和计数。冻结主线 cae97b7a8f1d86cdab21446c894b642d15ef9828，主线批量台账 9eb099a814。AutoMan 1349 后续帮助变化未改 Run 解析，未换包。D-1336-03 已关闭，D-1336-01/02 保留具名边界。旧 D3D12 超时、SendInput 未移动、Jade Garden 非默认 VM 分支源码重建及 159 原图缺失均未伪作通过。确认 SD-01 由四仓规范承接、SD-02 在 AutoShell README、Windows run 解析在 AutoMan 规范。r5 补充固定回归归属。AC-05 归档和本地标签留 T-06 执行。
 
-## 10. 待澄清事项
+### 2026-12-13 · T-06 本地交付、归档与留存
+
+复审 becc8aecae，审核状态 41f046f376。原四仓规范 aced761904，退役负控与行为归属 8adef7093d，路线 cc3fe08617 / e00c647293 / 4e412f89a5，归档互链 84f146f18b / 7356ac4d27。交付代码已落对应主线。联合标签 v0.6-M2 仅签 Windows，目标 cae97b7a8f1d86cdab21446c894b642d15ef9828，由归档后动作建立并校验，不移动原 v0.6-ACE-M2。工作树、收据和版本交接以[联合复审](../../reviews/1336-windows-joint.md)和[主线批次](../.last-batch-regression.json)为准。
+
+- 专组 C:/Users/zhaop/.codex/worktrees/lang-1336 在途盘点 955614 文件、86316376850 字节，另有后续编译变化。AutoShell、AutoUI、AutoLang、AutoWeb、AutoMan、AutoDown 已逐项核祖先、未提交文件、活动进程与 wt-guard clean。经 git worktree remove 移除 6 树，5 条已合分支用 -d 删除，Down 为 detached。AutoWeb 首次 Git 已注销但空目录尚在，核实空且无链接后单独移除。六仓再次核对 1336 工作树、临时分支均为 0。非递归清理空组 lang-1336、lang-1337、lang-1324、lang-1324-runtime。
+- 暂存根 D:/autostack/plan-artifacts/plan-1336。按许可经 Cargo 原生清理 fixture-target、target、rs-daemons/target、v12-delta/target、两处终端探针及七处嵌套 target，逐次检查目录签名、路径、进程、链接和清单。13 处清理前计 153484 个文件、97903366989 逻辑字节。未将压缩、硬链接或保留副本计作物理释放量。fixture-exe-hold 的 8 份可执行件核哈希，其他 14 份 .exe/.dll 按原路径回填，逐一复核。原安装与产品源 5798 文件再次核对，未换包。画廊 index.html SHA-256 92d8bcedc669d7bb0407453ddd4c58ff20786452ecffe4aed5b64c8560cc37f2，页面内 254 个不同引用已核查。
+- 留存例外。执行人未删除链接目标。清理后复核 513 个目标身份均保持。自动审批以 blocked by policy 拒绝递归删除 831-a/scratch-ui-repo-fixture，常规临时副本及未回收目录暂由 AutoLang 1336 维护者持有，待可执行的清理路径获准并通过路径与进程复核后回收，不计已清除。1324 的非祖先引用、review1324、用户状态备份、两份具名 stash 与 v12 按原登记保留。UI-180 保留画廊与输入。1337 暂存目录在 11:22 复查时已不存在，未确认移除者或物理回收量，归档与摘要仍可读。Linux 伴随材料、固定源和测试机磁盘交 M3，解除条件为 M3 接收后由其维护者核定。未在本轮操作 Linux 或虚拟机。
+
+## 10. 原澄清事项（已按 §9 处置）
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
 - T-02 owner 以产品发布清单确认 GUI 入口和部署形态，按既有支持范围关闭。
-- 1327、1328、AutoOS 096 的交付依 Windows 候选实际消费身份接收。后续 Linux 组合单独接收 1325、1329 与 AutoUI 的 [181 前端](../../../auto-ui/docs/plans/archive/181-notes-native-frontend-codegen.md)、[182 上传](../../../auto-ui/docs/plans/archive/182-ace-av-merged-upload.md)、[183 文件响应](../../../auto-ui/docs/plans/archive/183-ace-av-merged-file-response.md)、[184 Linux 编译边界](../../../auto-ui/docs/plans/archive/184-linux-av-runtime-platform-boundary.md)、[185 合并 Rust 后端](../../../auto-ui/docs/plans/archive/185-checked-merged-rust-backend.md) 的适用交付。其他在途计划只有确认为当前承诺入口的直接前置才进入相应矩阵行。
+- 1327、1328、AutoOS 096 的交付依 Windows 候选实际消费身份接收。后续 Linux 组合单独接收 1325、1329 与 AutoUI 的 [181 前端](../../../../auto-ui/docs/plans/archive/181-notes-native-frontend-codegen.md)、[182 上传](../../../../auto-ui/docs/plans/archive/182-ace-av-merged-upload.md)、[183 文件响应](../../../../auto-ui/docs/plans/archive/183-ace-av-merged-file-response.md)、[184 Linux 编译边界](../../../../auto-ui/docs/plans/archive/184-linux-av-runtime-platform-boundary.md)、[185 合并 Rust 后端](../../../../auto-ui/docs/plans/archive/185-checked-merged-rust-backend.md) 的适用交付。其他在途计划只有确认为当前承诺入口的直接前置才进入相应矩阵行。
