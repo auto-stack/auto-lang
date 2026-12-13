@@ -23,14 +23,44 @@ if [ ! -f "$ID_FILE" ]; then
   exit 1
 fi
 
-ID="$(tr -d '[:space:]' < "$ID_FILE")"
-if ! [[ "$ID" =~ ^[0-9]+$ ]]; then
-  echo "error: $ID_FILE does not contain a number: '$ID'" >&2
+# 对并发取号串行化。锁只覆盖选号、落盘和更新计数器。
+lock_dir="$PLANS_DIR/.next-id.lock"
+if ! mkdir "$lock_dir" 2>/dev/null; then
+  echo "error: cannot acquire $lock_dir; check for another allocator" >&2
+  exit 1
+fi
+trap 'rmdir "$lock_dir"' EXIT
+
+HIGH="$(tr -d '[:space:]' < "$ID_FILE")"
+if ! [[ "$HIGH" =~ ^[1-9][0-9]*$ ]]; then
+  echo "error: invalid next plan number in $ID_FILE" >&2
   exit 1
 fi
 
-# 防御：若该编号文件已存在（活跃区或归档区），直接报错，不覆盖
-if ls "$PLANS_DIR/${ID}-"*.md "$PLANS_DIR/archive/${ID}-"*.md 2>/dev/null | grep -q .; then
+plan_exists() {
+  compgen -G "$PLANS_DIR/$1-*.md" >/dev/null ||
+    compgen -G "$PLANS_DIR/archive/$1-*.md" >/dev/null
+}
+
+# .next-id 必须大于已有计划号。只复用明确释放的编号，其他历史空洞不动。
+# 计划文件本身即占号记录，归档后也不可再领。
+next_available() {
+  local candidate
+  if [[ -f "$PLANS_DIR/.released-ids" ]]; then
+    while IFS= read -r candidate || [[ -n "$candidate" ]]; do
+      candidate=${candidate%$'\r'}
+      [[ "$candidate" =~ ^[1-9][0-9]*$ ]] || continue
+      if (( candidate < HIGH )) && ! plan_exists "$candidate"; then
+        echo "$candidate"
+        return
+      fi
+    done < "$PLANS_DIR/.released-ids"
+  fi
+  echo "$HIGH"
+}
+
+ID="$(next_available)"
+if plan_exists "$ID"; then
   echo "error: plan $ID already exists on disk; bump .next-id manually after checking" >&2
   exit 1
 fi
@@ -93,7 +123,10 @@ Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量�
 ## 10. 待澄清事项
 EOF
 
-echo "$((ID + 1))" > "$ID_FILE"
+if (( ID == HIGH )); then
+  HIGH=$((HIGH + 1))
+  echo "$HIGH" > "$ID_FILE"
+fi
 echo "created: $PLAN_FILE"
-echo "next id: $((ID + 1))"
+echo "next id: $(next_available)"
 echo "提醒：请先在 master 上 commit .next-id 与 plan 骨架，再创建分组平铺 worktree：git worktree add D:/autostack/.wt/lang-${ID}/auto-lang -b plan-${ID}-dev（Plan 529 布局）。"
