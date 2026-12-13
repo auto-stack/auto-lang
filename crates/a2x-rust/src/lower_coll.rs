@@ -1003,21 +1003,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
             });
             return (RExpr::Local(name), true);
         }
-        if self.read_local_unwrapping_dyn_cast(expr_id).is_some() {
-            return (
-                self.wrap(
-                    expr_id,
-                    RExpr::Call {
-                        func: "a2x_dyn_share".into(),
-                        args: vec![RExpr::Ref {
-                            inner: Box::new(val),
-                        }],
-                    },
-                ),
-                true,
-            );
-        }
-        (val, false)
+        // Share any live local/temp A2xDyn binding into a fresh temp so
+        // caller cleanup or earlier struct-ctor moves cannot borrow it.
+        let seq = self.copy_seq;
+        self.copy_seq += 1;
+        let name = format!("e{}_dyn_{}", expr_id.0, seq);
+        out.push(RStmt::CollLet {
+            name: name.clone(),
+            ty_str: "A2xDyn".into(),
+            mutable: false,
+            init: self.wrap(
+                expr_id,
+                RExpr::Call {
+                    func: "a2x_dyn_share".into(),
+                    args: vec![RExpr::Ref {
+                        inner: Box::new(val),
+                    }],
+                },
+            ),
+        });
+        (RExpr::Local(name), true)
     }
 
     fn pack_expr_to_dyn(
@@ -1030,6 +1035,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
         if matches!(ty, Ty::Dyn | Ty::Object(_)) {
             let (v, _) = self.ensure_owned_dyn(expr_id, ty, v, out);
             return pack_to_dyn(self.view, v, ty);
+        }
+        if matches!(ty, Ty::StrOwned) && self.text_operand_is_view(expr_id) {
+            return pack_to_dyn(self.view, v, Ty::Str);
         }
         if matches!(ty, Ty::List(_) | Ty::Record(_)) {
             if let Some(local) = self.read_local_unwrapping_dyn_cast(expr_id) {
@@ -2418,6 +2426,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         }
                     }
                     v = self.ensure_owned_list(*value, self.f.result, v, &mut out)?;
+                    if matches!(self.f.result, Ty::Dyn | Ty::Object(_))
+                        && self.is_borrowed_dyn_expr(*value)
+                    {
+                        let (owned, _) =
+                            self.ensure_owned_dyn(*value, self.f.result, v, &mut out);
+                        v = owned;
+                    }
                     // PLAN-1145 T-02: the exit frees run BEFORE the return
                     // value is evaluated. A value read through a borrow of a
                     // freed buffer (`return copied[0].id` → `let e: &Rec =
@@ -3204,13 +3219,24 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     inner: Box::new(v),
                 }],
             },
-            Ty::StrOwned => RExpr::StrFn {
-                func: "a2x_str_clone".into(),
-                args: vec![RExpr::AsStr {
-                    val: Box::new(v),
-                    owned: true,
-                }],
-            },
+            Ty::StrOwned => {
+                let is_view = self.f.body.locals.get(local as usize).is_some_and(|d| {
+                    matches!(d.role, hir::LocalRole::Param | hir::LocalRole::Capture)
+                        && !matches!(d.param_mode, hir::ParamMode::MoveOwn)
+                });
+                let arg = if is_view {
+                    v
+                } else {
+                    RExpr::AsStr {
+                        val: Box::new(v),
+                        owned: true,
+                    }
+                };
+                RExpr::StrFn {
+                    func: "a2x_str_clone".into(),
+                    args: vec![arg],
+                }
+            }
             _ => return None,
         };
         let seq = self.copy_seq;
@@ -5554,7 +5580,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let b = self.expr(base, out)?;
                 let k = self.expr(key, out)?;
                 let kty = root_ty_of(self, key)?;
-                let k = pack_to_dyn(self.view, k, kty)?;
+                let k = self.pack_expr_to_dyn(key, k, kty, out)?;
                 self.coll_temp(
                     id,
                     "A2xDyn".into(),
@@ -5572,7 +5598,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let b = self.expr(base, out)?;
                 let k = self.expr(key, out)?;
                 let kty = root_ty_of(self, key)?;
-                let k = pack_to_dyn(self.view, k, kty)?;
+                let k = self.pack_expr_to_dyn(key, k, kty, out)?;
                 let v = self.expr(value, out)?;
                 let vty = root_ty_of(self, value)?;
                 let v = self.pack_expr_to_dyn(value, v, vty, out)?;
@@ -5798,6 +5824,23 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 out,
                             );
                         }
+                    }
+                    Ty::Dyn | Ty::Nil | Ty::Object(_) => {
+                        let fp = RExpr::FieldPath {
+                            base: Box::new(b),
+                            path: names,
+                        };
+                        return self.coll_temp(
+                            id,
+                            "A2xDyn".into(),
+                            RExpr::Call {
+                                func: "a2x_dyn_share".into(),
+                                args: vec![RExpr::Ref {
+                                    inner: Box::new(fp),
+                                }],
+                            },
+                            out,
+                        );
                     }
                     _ => {}
                 }
@@ -6388,13 +6431,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
             break;
         }
-        let moved_owned_read = match self.f.body.exprs.get(read_expr.0 as usize).map(|e| &e.kind) {
-            Some(hir::ExprKind::ReadLocal { local }) => self
-                .local_ty(*local)
-                .ok()
-                .and_then(|ty| self.owned_kind_of_ty(ty))
-                .map(|_| local.0),
-            _ => None,
+        let moved_owned_read = if self.text_operand_is_view(read_expr) {
+            None
+        } else {
+            match self.f.body.exprs.get(read_expr.0 as usize).map(|e| &e.kind) {
+                Some(hir::ExprKind::ReadLocal { local }) => self
+                    .local_ty(*local)
+                    .ok()
+                    .and_then(|ty| self.owned_kind_of_ty(ty))
+                    .map(|_| local.0),
+                _ => None,
+            }
         };
         let lowered = self.expr(child, out)?;
         let cty = self.view.resolve_use_ty(ce_ty)?;

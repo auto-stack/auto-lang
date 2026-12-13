@@ -1141,6 +1141,9 @@ fn coll_record_helpers(
                 free_body.push_str(&format!("    a2x_coll_list_free(&mut v.{});\n", fname));
                 bytes_body.push_str(&format!("    b += self.{}.a2x_elem_str_bytes();\n", fname));
             }
+            Ty::Dyn | Ty::Nil | Ty::Object(_) => {
+                free_body.push_str(&format!("    a2x_coll_dyn_free(&mut v.{});\n", fname));
+            }
             _ => {}
         }
     }
@@ -1190,6 +1193,14 @@ fn coll_record_helpers(
                 ));
                 owned.push((fname.clone(), "a2x_coll_list_free".to_string()));
             }
+            Ty::Dyn | Ty::Nil | Ty::Object(_) => {
+                clone_stmts.push_str(&format!(
+                    "    let mut c_{f} = match a2x_dyn_share(&src.{f}) {{ Ok(v) => v, Err(e) => {{ {rollback} return Err(e) }} }};\n",
+                    f = fname,
+                    rollback = rollback_stmts(&owned)
+                ));
+                owned.push((fname.clone(), "a2x_coll_dyn_free".to_string()));
+            }
             _ => {}
         }
     }
@@ -1197,7 +1208,13 @@ fn coll_record_helpers(
         .fields
         .iter()
         .map(|(fname, ty)| match ty {
-            Ty::StrOwned | Ty::Record(_) | Ty::Variant(_) | Ty::List(_) => {
+            Ty::StrOwned
+            | Ty::Record(_)
+            | Ty::Variant(_)
+            | Ty::List(_)
+            | Ty::Dyn
+            | Ty::Nil
+            | Ty::Object(_) => {
                 format!("{}: c_{}", fname, fname)
             }
             _ => format!("{}: src.{}", fname, fname),
@@ -1258,6 +1275,7 @@ fn coll_variant_helpers(
                 format!("    a2x_coll_free_{}(p);\n", variant_name_of(p, *id))
             }
             Some(Ty::List(_)) => "    a2x_coll_list_free(p);\n".to_string(),
+            Some(Ty::Dyn | Ty::Nil | Ty::Object(_)) => "    a2x_coll_dyn_free(p);\n".to_string(),
             _ => String::new(),
         };
         match payload {

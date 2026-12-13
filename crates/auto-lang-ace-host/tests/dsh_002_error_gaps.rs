@@ -27,7 +27,12 @@ fn try_compile_multi_module(modules: &[(&str, &str)]) -> Result<String, String> 
     let caps = [LANG_CAP.to_string(), PACKAGES_CAPABILITY.to_string()];
     let mut product =
         compile_package_product_auto(&inputs, "auto::main", &caps, FrontBudget::WORK_OWNED_64MIB)
-            .map_err(|e| format!("{}:{}:{}", e.module, e.diagnostic.code, e.diagnostic.message))?;
+            .map_err(|errs| {
+                errs.into_iter()
+                    .map(|e| format!("{}:{}:{}", e.module, e.diagnostic.code, e.diagnostic.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })?;
     let plan = ace_core::verify::ModuleGlobalsPlan {
         init_order: product.bound.init_order.clone(),
         init_fns: product
@@ -49,9 +54,9 @@ fn try_compile_multi_module(modules: &[(&str, &str)]) -> Result<String, String> 
     };
     product.compiled.checked.set_module_globals(plan);
     let view = SemanticView::from_checked(&product.compiled.checked).expect("semantic view");
-    let prog = lower_language_program(&view, "dsh002").map_err(|e| format!("lower: {e:?}"))?;
+    let prog = lower_language_program(&view, "main").map_err(|e| format!("lower: {e:?}"))?;
     let cfg = canonical_execution_config("dsh002", 0, None, false, false);
-    let fs = assemble_language_file_set(&view, &prog, "hash", "sha", &cfg, "dsh002");
+    let fs = assemble_language_file_set(&view, &prog, "hash", "sha", &cfg, "main");
 
     let dir = std::env::temp_dir().join(format!("dsh_002_gap_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -214,8 +219,15 @@ pub use error.HarnessError
 pub use error.ErrorLike
 pub use error.HarnessErrorLike
 
+fn bool_str(b bool) Str {
+    if b {
+        return "true"
+    }
+    return "false"
+}
+
 pub fn accept_generic(e ErrorLike) Str {
-    return e.name() + ":" + e.is_error().to_string() + ":" + e.is_harness_error().to_string()
+    return e.name() + ":" + bool_str(e.is_error()) + ":" + bool_str(e.is_harness_error())
 }
 
 pub fn route_by_code(e HarnessErrorLike) Str {
@@ -272,7 +284,8 @@ fn main() int {
     var root = BaseError.new("root cause")
     var inner = HarnessError.new("inner fail", "INNER_ERR", root.as_cause())
     var outer = SampleError.new("outer fail", "OUTER_ERR", inner.as_cause())
-    var extra = ExtraError.new("outer fail", "EXTRA_ERR", nil)
+    var d_nil dynamic = nil
+    var extra = ExtraError.new("outer fail", "EXTRA_ERR", d_nil)
 
     print(accept_generic(root))
     print(accept_generic(inner))
@@ -308,4 +321,45 @@ fn main() int {
     assert!(out.contains("READ=OUTER_ERR"), "out={out}");
     assert!(out.contains("CHAIN1_OK"), "out={out}");
     assert!(out.contains("CHAIN2_OK"), "out={out}");
+}
+
+#[test]
+fn dsh_002_record_with_dynamic_field_clone_borrow_and_temp_view() {
+    let main_src = r#"
+type Boxed {
+    pub val dynamic
+
+    static fn new(v dynamic) Boxed {
+        return Boxed { val: v }
+    }
+
+    fn get_val() dynamic {
+        return .val
+    }
+}
+
+fn clone_boxed(b Boxed) Boxed {
+    return Boxed { val: b.val }
+}
+
+fn inspect_dyn(v dynamic) int {
+    return v.n
+}
+
+fn main() int {
+    var obj dynamic = { "n": 42 }
+    var b1 = Boxed.new(obj)
+    var b2 = clone_boxed(b1)
+    var via_method = b1.get_val()
+    var n1 = inspect_dyn(b1.get_val())
+    var n2 = inspect_dyn(b2.val)
+    if b1.val == obj && b2.val == obj && via_method == obj && n1 == 42 && n2 == 42 {
+        print("DYN_FIELD_OK")
+    }
+    return 0
+}
+"#;
+    let out = try_compile_multi_module(&[("main", main_src)])
+        .expect("record with dynamic field + clone + view param must compile and run");
+    assert!(out.contains("DYN_FIELD_OK"), "out={out}");
 }
