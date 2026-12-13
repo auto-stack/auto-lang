@@ -38,6 +38,18 @@
 - default-off 语义钉住：regular worker 下 independent 真实通过；group 模式明确
   拒绝（exit 2 + error + 全项 NOT_RUN），不 fallback regular 冒 batch。
 
+## PLAN-768 退役诊断与 ACE 行为验收
+
+[PLAN-1336 r5](../../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md) 将原 21 个 ID、24 项检查保留为只读对照。旧 VM 和 Rust 转译器由 1317 删除。仅按下表分开记账。原字节金样、旧入口首次错误以及原适用范围不得由新一轮结果覆盖。
+
+| 入口 | 义务 |
+|---|---|
+| `cargo t case-pilot` | 在普通 all 内与 auto-test-cases 同配置调度。原 runner 必须仍报 24 个精确退役错误且退出 2。输入、判据、合同、映射和显式目标均受检。负控通过只说明退役边界成立。 |
+| `cargo t case-pilot-av case-pilot-a2r` | 显式准备后执行。13 项 AV 核值、标准输出和越界陷阱，9 项 A2R 生成、编译并执行。原 ID 对应的目标必须启用，不能把另一目标的 NOT_RUN 算进已执行项。 |
+| [Windows C ABI 验收脚本](../../../scripts/verify-pilot-cabi.py) | 两个原始 Rust 快照用锁定的 AutoTerm 源码实测静态链接、动态加载、句柄状态和退出回收。保留旧 JSON 输入，历史 Rust 格式的重新生成已退役。 |
+
+各组接线与 Windows 输入见[操作说明](../../../crates/auto-lang/test/cases/pilot/README.md)。更改输入或支持范围时，先核对逐项映射，分别复验受影响的入口。
+
 ## 基线门与诚实报告口径
 
 - 六红基线（covered1005 收据）的闭合=每组根因修复+完整组绿，不以条件排除充 PASS。
