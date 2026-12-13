@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1343
-status: execution_done
+status: reviewed
 feature_name: ROS2 类型化 Action 与取消终态
 author: [Codex]
 created_at: 2026-12-13
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/ros2-sdk/runtime-and-task-semantics.md]
 new_spec_components: []
 touched_goals: []
 affects: [ros2-sdk]
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1342]
 ---
@@ -19,7 +19,7 @@ depends_on: [PLAN-1342]
 
 ## 0. 变更摘要
 
-2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，待复审，4/6。前置 PLAN-1342，交付给 PLAN-1344。本计划负责目标、序列反馈、取消与唯一终态。
+2026-12-13 r1，用户按 Design 57 子设计要求建计划。已获顺序交付授权，已复审，5/6。前置 PLAN-1342，交付给 PLAN-1344。本计划负责目标、序列反馈、取消与唯一终态。
 
 ## 1. 目标
 
@@ -94,10 +94,12 @@ work 跑定向反例和受影响完整组，review 核证据并独立复验关�
 - [x] T-02（work，依赖 T-01）扩展 `provider/runtime.rs`、`Actions::start` 适配，按 UUID 分派等待和反馈，分开取消确认与终态，按 §5 执行 V-02，记录 AC-02 的可重放证据。
 - [x] T-03（work，依赖 T-02）在 `provider/server.rs` 生成类型化待决权和受理后的操作，保持状态转移原子性，按 §5 执行 V-03，记录 AC-03 的可重放证据。
 - [x] T-04（work，依赖 T-03）拟新增 `tests/typed_actions.py` 以可控同步点复现取消和成功竞争，压力下单独保留终态，按 §5 执行 V-04，记录 AC-04 的可重放证据。
-- [ ] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
+- [x] T-05（review，依赖 T-04 和冻结提交）独立核对 AC-05，按提交和 revision 留结论，具名遗漏记入 `docs/plans/KNOWN-DEBT-AND-RISKS.md`。
 - [ ] T-06（merge，依赖 T-05 通过及合入授权）核 AC-06，沉淀 §5 增量和 §9 摘要，逐仓 guard clean 后清理树与分支，核材料全路径并归档。
 
 ## 9. 复审记录
+
+2026-12-13 08:39:55–08:40:21 +08:00 · stage: review · r1 · review1343 独立终审 pass。AC-01..05 和 SD-01 通过。SDK f9a34b6、语言 72540d4014，双树干净，基线祖先与 git diff --check 通过。预制 dev 回环 93–96，check-typed-actions 4/4，发现 0.186278s，含清理 3.260799/4.053777/3.114175/0.304353s，脚本 7.234112s，墙钟 7.298s。域 96 独立原生退出 24/24 stderr 空，单次 0.220869–0.254891s，共 5.775s，发现与清理未分计。以上排除 0，exit 0。见[独立复审](../reviews/plan-1343.md)。
 
 2026-12-13 · stage: work · r1 · T-01..04 修复。初审 08:33–08:35 +08:00，发现 0.584271s，V-01..04 含清理 3.177007/3.930395/3.303662/0.345198s，3/4，exit 1。原生释放时报 destroy_client failed，未取崩溃栈。修复版本 SDK f9a34b67e7df8f096ced48a65179048efcbe657b、语言 72540d4014d797cbddc595b3cde2e4bce7e9a9ec。默认别名生成 GoalHandle，V-01 从无 as 的工程复核。释放时等待反馈任务和取消与结果的原生引用退出，已受理遗弃权先通知执行器收尾。结果在 256 个驻留项或 256 个键耗尽时 -34，释放后合法再取，成功后 -12。修复首轮安装 31.117s、错型 9.485s、端口 4.768s，关闭碰到结果申请预算 -16。将状态复核与预算和入表放在同一锁内。末轮重制 30.276/3.844s。域 96 原生 test-ports --exact action_ports::isolation 独立退出 24/24 无 stderr，0.233464–0.256372s，合计入口 5.895s。check-typed-actions 4/4，发现 0.145280s，含清理 3.120896/3.848488/3.090972/0.308793s，入口 7.043s。全组 exit 0，排除 0，rustfmt --check 与 git diff --check 通过。v1 未改输入，沿用 matrix-av。
 
