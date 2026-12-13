@@ -97,7 +97,7 @@ fn source_foreign_daily_emit_and_metadata_spawn_no_tools_with_an_existing_provid
         .join("../../crates/auto-lang/test/cases/ace-ca-d-source-938/src/mixed.atomdata");
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(4)
+        .nth(2)
         .unwrap()
         .to_path_buf();
     // Reuse the repository's native, suspended-start process-tree meter.

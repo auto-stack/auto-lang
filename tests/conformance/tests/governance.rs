@@ -28,7 +28,7 @@ const M1_ENTRY_SUITE: &str = concat!(
     env!("AUTO_LANG_HOST_DIR"),
     "/test/cases/ace-m1/entry-862/entry-unit-862.suite.ad"
 );
-const D_SOURCE: &str = concat!(env!("AUTO_LANG_HOST_DIR"), "/test/vm/01_basics");
+const D_SOURCE: &str = concat!(env!("AUTO_LANG_HOST_DIR"), "/test/cases/governance-887/src");
 // pilot-recorded sha256 of the three D-group sources (identity must not drift).
 const SHA_ARITH: &str = "cb898749d76e51fdaf6c6636920ccdb4f415fc1cffd1e2497636b38cc2469807";
 const SHA_UNARY: &str = "c85ac4c786ef797783df4b2c58840ad717b70022fe78ff4f7753826ea929e405";
@@ -163,7 +163,7 @@ fn first_wave_suite_runs_green_with_d_values() {
     // never shipped to the worker — adapter contract; verified by protocol
     // tests). D sources byte-identical to pilot records.
     assert_eq!(
-        std::fs::read(format!("{D_SOURCE}/002_arithmetic/arithmetic.at")).unwrap(),
+        std::fs::read(format!("{D_SOURCE}/arithmetic.at")).unwrap(),
         b"1 + 2\n"
     );
 }
@@ -333,9 +333,9 @@ fn v06_stale_rejects_changed_source_identity() {
 
 #[test]
 fn sources_byte_identical_to_pilot_records() {
-    let arith = std::fs::read(format!("{D_SOURCE}/002_arithmetic/arithmetic.at")).unwrap();
-    let unary = std::fs::read(format!("{D_SOURCE}/006_unary/unary.at")).unwrap();
-    let group = std::fs::read(format!("{D_SOURCE}/007_group/group.at")).unwrap();
+    let arith = std::fs::read(format!("{D_SOURCE}/arithmetic.at")).unwrap();
+    let unary = std::fs::read(format!("{D_SOURCE}/unary.at")).unwrap();
+    let group = std::fs::read(format!("{D_SOURCE}/group.at")).unwrap();
     assert_eq!(arith, b"1 + 2\n");
     assert_eq!(unary, b"-2 * 3\n");
     assert_eq!(group, b"(1 + 2) * 3\n");
@@ -343,9 +343,7 @@ fn sources_byte_identical_to_pilot_records() {
     // sha256 values are verified by scripts/test-governance (see inventory).
     let _ = (SHA_ARITH, SHA_UNARY, SHA_GROUP);
     // sources must not be wrapped: raw bytes are the full source files.
-    assert!(Path::new(D_SOURCE)
-        .join("002_arithmetic/arithmetic.at")
-        .exists());
+    assert!(Path::new(D_SOURCE).join("arithmetic.at").exists());
 }
 
 /// V-04 control 1: a required source that is missing must be a contract
