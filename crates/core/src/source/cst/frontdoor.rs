@@ -1406,6 +1406,9 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     let auto_use_super_item = rule("auto-use-super-item");
     let auto_use_super_sym = rule("auto-use-super-sym-item");
     let use_alias = rule("use-alias");
+    // PLAN-1350：`use.web <fn>[, <fn>] from "<path>"`（仅 age-package 裁剪存在）。
+    let age_use_web_fn = rule("age-use-web-fn-item");
+    let age_use_web_fn_tail = rule("age-use-web-fn-tail");
     let tok_r_super = cached
         .program
         .tokens
@@ -1481,6 +1484,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     let mut saw_decl = false;
     let mut items = Vec::new();
     let mut source_metadata = super::SourceMetadata::default();
+    let mut web_imports = Vec::new();
     let node_span = |tree: &CstTree, n| {
         let (start, end) = tree.abs_range(n);
         crate::atom_text::Span {
@@ -1550,6 +1554,75 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
         items.extend(program.items);
         // PLAN-981（IF-981-MODULE）：AGE 领域候选从**同一次** CST 里投影，
         // 与普通包项并排记录（结构名按 Schema 的 role 归属，不按拼写猜）。
+        // PLAN-1350：Web 函数导入是包侧事实（不进 program.items）。名字、路径与
+        // 源位置原样记录；绑定由宿主在包绑定前经 `AgeWebImports` 供给。
+        if let Some(kind_web) = age_use_web_fn {
+            let mut stack = vec![tree.root];
+            let mut nodes = Vec::new();
+            while let Some(n) = stack.pop() {
+                if tree.kind(n) == kind_web {
+                    nodes.push(n);
+                    continue;
+                }
+                for c in tree.children(n) {
+                    stack.push(c);
+                }
+            }
+            nodes.sort_by_key(|&n| tree.abs_range(n).0);
+            let nontrivia = |n: u32| {
+                tree.children(n)
+                    .into_iter()
+                    .filter(|&c| tree.node(c).flags & ace_syntax_runtime::cst::FLAG_TRIVIA == 0)
+                    .collect::<Vec<_>>()
+            };
+            for node in nodes {
+                let (kw_start, _) = tree.abs_range(node);
+                let kind_leaf = field(tree, node, "kind").expect("use.web kind");
+                let spelled = text(tree, kind_leaf);
+                let kids = nontrivia(node);
+                let path_leaf = kids.last().copied().expect("use.web path literal");
+                let from_leaf = kids[kids.len() - 2];
+                if spelled != "web" || text(tree, from_leaf) != "from" {
+                    let (a, b) = tree.abs_range(node);
+                    return Err(err(
+                        "source.use-web.syntax",
+                        format!(
+                            "`use.{spelled}` is not the Web function import; the spelling is `use.web <fn>[, <fn>] from \"<path>\"`"
+                        ),
+                        Span { start: a as usize, end: b as usize },
+                    ));
+                }
+                let (pa, pb) = tree.abs_range(path_leaf);
+                let mut path = text(tree, path_leaf);
+                if path.starts_with('"') && path.ends_with('"') && path.len() >= 2 {
+                    path = path[1..path.len() - 1].to_string();
+                }
+                let head_leaf = field(tree, node, "head").expect("use.web head");
+                let ident_at = |leaf: u32| {
+                    let (a, b) = tree.abs_range(leaf);
+                    crate::source::ast::Ident {
+                        name: text(tree, leaf),
+                        span: Span { start: a as usize, end: b as usize },
+                    }
+                };
+                let mut syms = vec![ident_at(head_leaf)];
+                for c in &kids[1..] {
+                    if Some(tree.kind(*c)) != age_use_web_fn_tail {
+                        continue;
+                    }
+                    syms.push(ident_at(field(tree, *c, "name").expect("use.web name")));
+                }
+                web_imports.push(crate::source::ast::UseWebItem {
+                    syms,
+                    path,
+                    path_span: Span { start: pa as usize + 1, end: pb as usize - 1 },
+                    span: Span {
+                        start: kw_start as usize,
+                        end: pb as usize,
+                    },
+                });
+            }
+        }
         // 只有 `age-package` 裁剪存在 `age-node-c-item` 规则，其余面保持空集。
         //
         // 每条文本叶随即脱糖成**普通隐藏函数**并进本模块 items —— 这样共享
@@ -3486,6 +3559,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
         referenced,
         age_literal_styles: style_lits,
         age_deferred_styles,
+        web_imports,
         age_widget_record_types: Default::default(),
         grammar_id: format!("{}", cached.program.identity.grammar_id.0),
         source_hash: crate::runtime_contract::sha256_hex(src.as_bytes()),

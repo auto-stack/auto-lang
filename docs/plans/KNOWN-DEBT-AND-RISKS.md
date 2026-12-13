@@ -7927,3 +7927,32 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **关闭条件**：`build_direct_ac_linux` 对 lowering 适配器拒绝产出带 `stage`/`code` 的源诊断信封（与 `ac_mn.rs` 的映射一致），`lang.02_basics_200_entry_missing` 在 Aunix 直接 AC 通过，首批兼容回放 87 PASS / 0 FAIL。
 - **关闭记录（2026-12-07 PLAN-1258，合并提交 ac0afcb9edf2d3d203ce23e9f3883d3381c85d3a）**：提交 `86f8bc441f` 通过 `source_diagnostics::source_diagnostic_for_adapter_error` 使 `linux_lang::adapter_error` 仅对 `lower_checked_auto_language` 适配器拒绝产出绑定源码 SHA-256 的 `mn.source-diagnostic/1` 信封（`verify` → `typecheck / mn.unsupported.adapter`），非源码构建失败仍维持 `Error`（`linux_lang` 3 项单测通过）。冻结修订 `64de99ac81` 在 Aunix 实跑 `t04/bundle-compat`（`01_controls`+`02_basics`）取得 87 PASS / 0 FAIL / 0 SKIP，`lang.02_basics_200_entry_missing` 直接 AC 通过。
+
+## D-1350-01 · PLAN-1350 的 W3 腿（AutoUI 真实路由接入）移交 AutoUI PLAN-216 T-02
+
+- **来源**：PLAN-1350 复审（2026-12-13）。AC-03 要求“最小路由样例实际接入、改真实导出值并重建后点击看到变化”，需改 auto-ui 源码，属 216 T-02；用户裁定（2026-12-13）先合并，W3 由 216 承接。
+- **现状**：AutoLang 侧接口（`use.web` 函数形、`AgeWebImports`、`compile_age_package_widget_runtime_lazy_web`、JS 宿主协议）经独立复演；真实路由、浏览器打包与点击验证未做。绑定样例与驱动协议在归档计划 §7。
+- **owner**：AutoUI PLAN-216。
+- **关闭条件**：216 在真实路由上接入并回签（改导出值重建后点击可见变化；撤去绑定被拒，还原成功）。
+
+## D-1350-02 · `WidgetLazyMode::SingleHandler { target_message: "Load" }` 对 HTTP 与 Web 页都给 `verify.ownership-required`
+
+- **来源**：PLAN-1350 W1 的惰性通道对照（2026-12-13），HTTP 对照页与 Web 页同样出现，各两条；消息名为 `"Move"` 时不发射任何 handler。非 PLAN-1350 引入。
+- **影响**：“惰性通道与整体通道一致”不等于“该页形的惰性通道可用”。疑为该模式自带的命名约定问题，未定位根因。
+- **owner**：`crates/core/src/source/age_package.rs` 惰性 widget 模式维护方。
+- **关闭条件**：定位并修掉，或具名说明该模式的合法页形；补一条正例。
+
+## D-1350-03 · PLAN-1350 三条拒绝只有代码路径保证、没有测试
+
+- **来源**：PLAN-1350 复审（2026-12-13）。
+- **范围**：(a) “挂起函数不得用作回调或闭包”的拒绝（HTTP 与 Web 皆无测试，早于本计划）；(b) 带 Web 调用的受检包在 A2R 降级器被拒；(c) `source.use-web.syntax`（坏路径）与同名冲突 `source.use-web.conflict`。
+- **owner**：`crates/a2x-core/src/semantic_view.rs` 与 `crates/core/src/source/` 维护方。
+- **关闭条件**：各补一条负例。
+
+## D-1350-04 · `ace-av` 整组在 lang-1350 worktree 未取得全绿（2505 例：2315 过 / 31 红 / 362 无终态）
+
+- **来源**：PLAN-1350 合并前下游验证（2026-12-13，标准工具准备车道，空闲起步，`bbe8c6994b`）。
+- **构成**：23 例准备类（provider 闭包 `parity1093_c.descriptor.json`、`ace_std_sqlite.dll`、Python 车道在 worktree 的 `target/debug` 不存在）；8 例墙钟/时限超预算（进程派生、线程、IO 管道）；362 例在 1800 s 组截止无终态。与 AGE 包文法相关的用例定向重放 132/132 通过。
+- **保留**：归因只来自错误消息，没有基线对照跑；不排除组本身的准备车道与截止时长问题。
+- **owner**：ace-av 固定组维护方。
+- **关闭条件**：在带完整 provider 准备产物的环境跑一次整组全绿，或逐例具名说明剩余红。

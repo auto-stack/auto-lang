@@ -57,6 +57,8 @@ pub mod parser;
 pub mod platform_io;
 pub mod py;
 pub mod resolve;
+/// PLAN-1350：受检 Web 函数绑定（`use.web <fn> from "<path>"` 的宿主绑定与包计划）。
+pub mod web_imports;
 pub mod sched_desugar;
 /// PLAN-1124：单文件标准库嫁接的按名引用分析（JSON/CSV 公开名）。
 pub mod stdlib_refs;

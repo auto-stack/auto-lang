@@ -284,6 +284,9 @@ mod operator_methods_1136;
 mod plan1134_age_numeric_compat;
 #[path = "cases/plan1153_w1_source_binding.rs"]
 mod plan1153_w1_source_binding;
+// PLAN-1350: checked Web function bindings on the AGE package entry (W1).
+#[path = "cases/plan1350_web_bindings.rs"]
+mod plan1350_web_bindings;
 #[path = "cases/plan1134_age_await.rs"]
 mod plan1134_age_await;
 #[path = "cases/plan1135_viewport_binding.rs"]

@@ -245,7 +245,11 @@ pub struct SemanticView<'a> {
     /// The source profile identity this domain corresponds to.
     pub profile: &'static str,
     age_package: bool,
+    /// Checked direct call paths that can suspend for a browser read: an
+    /// HTTP operation or an asynchronous Web call (PLAN-1350), transitively.
     http_suspending: BTreeSet<usize>,
+    /// PLAN-1350: host-resolved Web calls (def index, call symbol).
+    web_defs: Vec<(usize, String)>,
     functions: Vec<FnFacts<'a>>,
     /// Signature-only functions (single-body fragments; see `ExternalFn`).
     externals: Vec<ExternalFn>,
@@ -417,6 +421,21 @@ impl<'a> SemanticView<'a> {
         } else {
             BTreeSet::new()
         };
+        // PLAN-1350: the host-resolved Web calls of the package lane (def
+        // index, call symbol), in def order.
+        let web_defs: Vec<(usize, String)> = module
+            .defs
+            .iter()
+            .enumerate()
+            .filter_map(|(def_index, def)| match &def.kind {
+                hir::DefKind::Intrinsic { symbol, .. }
+                    if age_package && ace_core::source::web_imports::is_web_symbol(symbol) =>
+                {
+                    Some((def_index, symbol.clone()))
+                }
+                _ => None,
+            })
+            .collect();
         // PLAN-981：全局访问器只在**事实在场**时放行（AGE 包前门钉的
         // plan）——无 plan 的路径维持旧的 compute-surface 拒绝。
         let globals_plan = checked.module_globals();
@@ -449,6 +468,7 @@ impl<'a> SemanticView<'a> {
             profile,
             age_package,
             http_suspending,
+            web_defs,
             functions,
             externals: Vec::new(),
             records,
@@ -586,6 +606,7 @@ impl<'a> SemanticView<'a> {
             profile,
             age_package: false,
             http_suspending: BTreeSet::new(),
+            web_defs: Vec::new(),
             functions,
             externals: collect_externals(module, credential.def_id_text())?,
             records,
@@ -893,6 +914,16 @@ impl<'a> SemanticView<'a> {
             .flatten()
     }
 
+    /// PLAN-1350: the declared result type of a call target's function type
+    /// (functions, methods and admitted intrinsics alike).
+    pub fn def_result_ty(&self, def_index: usize) -> Option<Ty> {
+        let ty = self.module.defs.get(def_index)?.kind.fn_type()?;
+        let hir::TypeKind::Function(sig) = &self.module.types.get(ty.0 as usize)?.kind else {
+            return None;
+        };
+        resolve_ty(self.module, sig.result).ok()
+    }
+
     pub fn is_age_widget_uuid(&self, def_index: usize) -> bool {
         self.age_package
             && matches!(self.module.defs.get(def_index).map(|def| &def.kind),
@@ -913,9 +944,28 @@ impl<'a> SemanticView<'a> {
         }
     }
 
-    /// Checked direct call paths that can suspend for a browser HTTP read.
+    /// Checked direct call paths that can suspend for a browser read: an
+    /// HTTP operation or an asynchronous Web call (PLAN-1350), transitively
+    /// through checked helpers. A suspending function must be driven by the
+    /// suspending widget host and cannot be used as a callback or closure.
     pub fn age_http_suspends(&self, def_index: usize) -> bool {
         self.http_suspending.contains(&def_index)
+    }
+
+    /// PLAN-1350: the host-resolved Web call symbol a def addresses
+    /// (`auto.web.call.v1/<id>` synchronous, `auto.web.await.v1/<id>`
+    /// asynchronous), or `None` when the def is not a Web call.
+    pub fn age_web_call_symbol(&self, def_index: usize) -> Option<&str> {
+        self.web_defs
+            .iter()
+            .find(|(d, _)| *d == def_index)
+            .map(|(_, symbol)| symbol.as_str())
+    }
+
+    /// PLAN-1350: every host-resolved Web call of the view as
+    /// (def index, call symbol), in def order.
+    pub fn age_web_calls(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.web_defs.iter().map(|(d, s)| (*d, s.as_str()))
     }
 
     /// PLAN-1115 (T-05): the checked text-scan intrinsic family's symbol
@@ -1541,6 +1591,10 @@ impl<'a> SemanticView<'a> {
                     || self.resource_symbol(target).is_some()
                     // PLAN-1190 (W3 A2R): widget-host storage/clock intrinsics.
                     || self.widget_host_symbol(target).is_some()
+                    // PLAN-1350: host-resolved Web calls reach the target
+                    // lane (the checked JS widget emits them; the other
+                    // lanes reject a package that carries one).
+                    || self.age_web_call_symbol(target).is_some()
                     // PLAN-968: scheduler-surface intrinsics reach the
                     // targets' scheduler runtimes.
                     || self.sched_symbol(target).is_some()
@@ -2241,6 +2295,22 @@ fn widget_http_op(module: &hir::Module, index: usize) -> Option<&'static http_op
     }
 }
 
+/// PLAN-1350: whether a def is an asynchronous Web call (its host export
+/// returns a Promise, so the calling checked function suspends).
+fn widget_web_await(module: &hir::Module, index: usize) -> bool {
+    match &module.defs.get(index).map(|def| &def.kind) {
+        Some(hir::DefKind::Intrinsic { symbol, .. }) => {
+            ace_core::source::web_imports::web_symbol_is_async(symbol)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a def is a suspending browser operation of the widget lane.
+fn widget_suspend_op(module: &hir::Module, index: usize) -> bool {
+    widget_http_op(module, index).is_some() || widget_web_await(module, index)
+}
+
 fn checked_http_callers(
     module: &hir::Module,
     functions: &[FnFacts<'_>],
@@ -2251,7 +2321,7 @@ fn checked_http_callers(
         for expr in &function.body.exprs {
             if let hir::ExprKind::Call { callee, .. } = expr.kind {
                 let target = callee.0 as usize;
-                if widget_http_op(module, target).is_some() {
+                if widget_suspend_op(module, target) {
                     pending.push(function.def_index);
                 } else {
                     callers.entry(target).or_default().push(function.def_index);
@@ -2272,9 +2342,9 @@ fn checked_http_callers(
                 hir::ExprKind::CallbackRef { def } => def.0 as usize,
                 _ => continue,
             };
-            if suspending.contains(&target) || widget_http_op(module, target).is_some() {
+            if suspending.contains(&target) || widget_suspend_op(module, target) {
                 return Err(A2xReject::unsupported_expr(
-                    "a suspending widget HTTP function cannot be used as a callback or closure",
+                    "a suspending widget function (HTTP or asynchronous Web call) cannot be used as a callback or closure",
                 ));
             }
         }
@@ -2343,6 +2413,12 @@ fn collect_trace_defs(
     for (def_index, def) in module.defs.iter().enumerate() {
         if let hir::DefKind::Intrinsic { symbol, .. } = &def.kind {
             use ace_core::source::age_package::{WIDGET_UUID_CAPABILITY, WIDGET_UUID_SYMBOL};
+            // PLAN-1350: a host-resolved Web call. Admitted on the package
+            // lane and collected below (`web_defs`); each target lane
+            // decides — the checked JS widget emits it, the others reject.
+            if age_package && ace_core::source::web_imports::is_web_symbol(symbol) {
+                continue;
+            }
             if age_package && symbol == WIDGET_UUID_SYMBOL {
                 if !bundle
                     .requires

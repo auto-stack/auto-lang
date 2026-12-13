@@ -1584,3 +1584,41 @@ Windows 应用定向复验见 [PLAN-1326 交付记录](../../plans/reports/1326-
 AV 宿主处理同时含普通 API 和流声明的模块时，对已判定为流的返回类型识别脱糖后的 Future 包装，隔离流声明后执行普通路由。流入口仍受原能力门约束。设置应用须核对实际注册的模块集、分组计数和写后重开，分别验证 DLL 和回环后端。AutoEdit 的 AV 与 A2R 分别验证 merged 和 split 的编辑、保存与重开。
 
 [Windows 验收](../../plans/archive/1324-m2-windows-app-acceptance.md) 以 v12 和逐项标识的修复增量交接。其他组合仅在输入和判据一致时复用该证据。
+
+### 2026-12-13 PLAN-1350 · 受检 Vue 组件的本地 Web 函数调用
+
+Vue/JS 组件页经 `use.web <fn>[, <fn>] from "<path>"` 导入本地 Web 端口的函数。该形只在 AGE 包面（`age-package`）解析，记为包侧事实（名字与所写路径），不是普通模块导入；既有的组件形 `use.web component <Name> from "<path>"` 不变。AutoUI 负责解析应用范围内的导入、选择 `.web.at`、生成 ES import 与资源清单；AutoLang 只检查绑定、参数、结果与等待关系。
+
+**宿主绑定。** 消费方经 `compile_age_package_widget_runtime_web` 或 `compile_age_package_widget_runtime_lazy_web` 传入 `AgeWebImports`，对每个（导入模块全键， 所写路径， 名字）给一条裁定：
+
+| 裁定 | 含义 | 检查 |
+|---|---|---|
+| `Local { module }` | 同一包闭包内另一模块的同步 Auto 函数 | 按普通模块导入检查（目标须有该 `pub fn`） |
+| `Host { export_module, export_name, params, result, asynchronous }` | Web 导出；形参与结果取 `str`/`bool`/`int` | 每个调用点按声明签名核对 |
+| `Unresolved { reason }` | 宿主找到了导出但无法声明签名 | 具名拒 |
+
+`params` 为调用序的（名字， 类型）；`asynchronous` 表示导出返回 Promise。既有入口（无宿主作用域）对 `use.web` 具名拒 `source.use-web.target`，普通 Auto 模块与其他目标语义不变。
+
+**调用检查。** 实参个数或类型不符、具名实参均为 `source.use-web.argument`，位置是整个调用表达式；被拒的调用仍带声明结果类型，一次错误只报一条。异步导出的类型是 `~T`：必须在调用处 `.wait`（丢弃未等、在同步导出或本地 Auto 函数上加 `.wait` 都是既有的 `source.age.await`）。同步导出与本地 Auto 函数直接返回值。
+
+| 诊断 | 触发 |
+|---|---|
+| `source.use-web.target` | 编译没有宿主作用域（非 Web 目标） |
+| `source.use-web.unbound` | 宿主没有为该（模块， 路径， 名字）给裁定 |
+| `source.use-web.module` / `source.use-web.export` | `Local` 指向的模块不在闭包 / 该模块没有此 `pub fn` |
+| `source.use-web.duplicate` / `source.use-web.conflict` | 名字与本模块声明或导入重名 / 同名绑定了两个不同路径 |
+| `source.use-web.signature` | `Unresolved` |
+| `source.use-web.syntax` | 路径为空或含引号、控制字符 |
+| `source.use-web.argument` | 实参个数、类型或具名实参 |
+
+包模块仍不得携带 `use.rs`/`use.c`（`source.use-rs.surface` 不变）。
+
+**目标隔离。** Web 调用在 HIR 中是内在符号：同步 `auto.web.call.v1/<身份>`，异步 `auto.web.await.v1/<身份>`；身份取自（导出模块， 导出名， 签名）的摘要。只有受检 JS 组件片段通道（`emit_widget_function_body_fragment`）发射它，其它 A2X 目标不发射该调用：TS 的非组件宿主、非 JS 通道具名拒；A2R 侧同一受检包在降级器拒绝（`call target def #N is not an admitted function`），这一条只有代码路径保证，没有测试。
+
+**挂起。** 异步 Web 调用与 HTTP 操作共用挂起事实 `age_http_suspends`：经受检 helper 传递，挂起函数不得用作回调或闭包。宿主把挂起函数发射为生成器。
+
+**JS 协议。** 运行期提供 `a2x_web_call(symbol, args)`：宿主在 `globalThis.__a2xWebImports[symbol]` 登记导出。实参按源序各求值一次，文本以 `a2x_str_utf8` 传为 JS 字符串，布尔、整数原样。同步调用返回值直接转回（文本为 owned、`Boolean`、`| 0`）。异步调用发射为 `a2x_web_take((yield a2x_web_settle(a2x_web_call(…))))`：驱动对生成器交出的 Promise 只需 `await` 后送回 `{ ok, value }` 或 `{ ok, error }`；导出拒绝由运行期转成 `A2xTrap('Internal', 'web call rejected: …')`，不被语言层 `try` 吞掉；未绑定的导入是 `A2xTrap('Internal', 'web import … is not bound by the widget host')`。实例销毁后驱动不得再恢复其生成器，迟到回包因此不会改变任何实例。
+
+**身份与事实。** 绑定内容进入 `input_hash`（签名、导出身份、同步/异步、裁定的任何变化都是新输入），`web_imports_digest` 给出其摘要。编译结果的 `web_calls: Vec<AgeWebCallFact>`（`symbol`、`module`、`local`、`path`、`host`）列出每个宿主绑定的 Web 导入（不论源里是否调用，各一条），宿主据此生成 ES import。
+
+**边界。** 取值集闭合为 `str`/`bool`/`int`；不开放对象、列表、通用脚本、动态执行、任意网络模块或原生 FFI。同一 handler 经多个派生函数检查，同一源位置的同一拒绝只报一次。验证见 `crates/core/tests/cases/plan1350_web_bindings.rs`（真实包入口的正反例与身份）与 `crates/a2x-ts/tests/ts_web_calls.rs`（Node 真实执行，含调用序、拒绝、双实例交错与迟到回包）。

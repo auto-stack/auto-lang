@@ -1348,6 +1348,47 @@ impl<'v, 'a> Cx<'v, 'a> {
                 _ => Err(A2xReject::new("a2x.internal", "invalid widget HTTP call")),
             };
         }
+        // PLAN-1350: a host-resolved Web call (`use.web <fn> from "<path>"`).
+        // Arguments cross as plain JS values in source order, evaluated
+        // exactly once; an asynchronous export yields the host's Promise to
+        // the suspending widget host, a synchronous one returns directly.
+        if let Some(symbol) = self.view.age_web_call_symbol(target) {
+            if !self.widget_host || self.lang != ScriptLang::JavaScript {
+                return Err(A2xReject::unsupported_expr(
+                    "Web calls (`use.web`) require the checked JS widget host",
+                ));
+            }
+            let lowered = eval_args
+                .iter()
+                .map(|arg| {
+                    let value = self.lower_expr(*arg)?;
+                    Ok(match self.expr_ty(*arg)? {
+                        Ty::Str | Ty::StrOwned => format!("a2x_str_utf8({value})"),
+                        _ => value,
+                    })
+                })
+                .collect::<Result<Vec<_>, A2xReject>>()?;
+            let call = format!(
+                "a2x_web_call({symbol:?}, [{}])",
+                lowered.join(", ")
+            );
+            let call = if ace_core::source::web_imports::web_symbol_is_async(symbol) {
+                if !self.widget_http {
+                    return Err(A2xReject::unsupported_expr(
+                        "an asynchronous Web call requires the suspending widget host",
+                    ));
+                }
+                format!("a2x_web_take((yield a2x_web_settle({call})))")
+            } else {
+                call
+            };
+            return Ok(match self.view.def_result_ty(target) {
+                Some(Ty::Str | Ty::StrOwned) => format!("a2x_str_to_owned(a2x_str_lit({call}))"),
+                Some(Ty::Bool) => format!("Boolean({call})"),
+                Some(Ty::I32) => format!("({call} | 0)"),
+                _ => call,
+            });
+        }
         if self.lang == ScriptLang::JavaScript {
             if let Some(op) = self.view.age_json_op(target) {
                 let helper = match op.symbol {

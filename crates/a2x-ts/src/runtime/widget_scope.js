@@ -2,6 +2,45 @@ const _widgetModuleConstants = new Map();
 const _widgetConsoleLines = [];
 let _widgetHostStorage;
 
+// PLAN-1350: a host-resolved Web call (`use.web <fn> from "<path>"`). The
+// checked JS widget host registers each Web export under its call symbol
+// (`globalThis.__a2xWebImports[symbol] = fn`); the emitted fragment passes
+// already-marshalled values (text as a JS string, booleans, integers) and
+// the export's value comes back — a Promise for an asynchronous export,
+// which the fragment yields to the suspending widget host. A call the host
+// did not bind is a named trap, never a silent success.
+function a2x_web_call(symbol, args) {
+  const imports = globalThis.__a2xWebImports;
+  const callee = imports == null ? undefined : imports[symbol];
+  if (typeof callee !== 'function') {
+    _trap('Internal', 'web import `' + symbol + '` is not bound by the widget host');
+  }
+  return callee.apply(null, args);
+}
+
+// An asynchronous Web call settles to a host outcome the suspending widget
+// host only has to await and send back. The runtime — not the host — turns a
+// rejected export into a named trap, so a rejection can never be mistaken
+// for a value, swallowed by a language `try`, or delivered late.
+function a2x_web_settle(outcome) {
+  return Promise.resolve(outcome).then(
+    (value) => ({ ok: true, value }),
+    (error) => ({ ok: false, error }),
+  );
+}
+
+function a2x_web_take(settled) {
+  if (settled == null || typeof settled !== 'object' || !('ok' in settled)) {
+    _trap('Internal', 'web call settled without a host outcome');
+  }
+  if (!settled.ok) {
+    const reason = settled.error;
+    const text = reason != null && reason.message !== undefined ? reason.message : reason;
+    _trap('Internal', 'web call rejected: ' + String(text));
+  }
+  return settled.value;
+}
+
 function a2x_widget_host_call(symbol, ...args) {
   const host = globalThis.__a2xWidgetHost;
   switch (symbol) {

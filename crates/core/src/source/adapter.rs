@@ -7318,6 +7318,11 @@ impl<'p> Emitter<'p> {
                 let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
                 let rs = format!("\"t_rec_{}\"", op.result_port);
                 (ps.join(", "), rs)
+            } else if let Some((params, res)) = super::web_imports::signature(sym) {
+                // PLAN-1350：Web 调用签名 = 宿主声明里的精确参数 VT + 结果
+                // 载荷 VT（与 resolve 侧 `try_resolve_web_call` 同一声明）。
+                let ps: Vec<String> = params.iter().map(|t| self.ty_use_ref(*t)).collect();
+                (ps.join(", "), self.ty_use_ref(res))
             } else if let Some(op) = super::http_ops::by_symbol(sym) {
                 // PLAN-108（T-03b M1）：Http 原语签名 = 目录里的精确参数 VT
                 // + 结果 VT（与 resolve 侧同一声明行，不另写一份）。
@@ -8773,8 +8778,11 @@ fn intrinsic_id_suffix(sym: &str) -> String {
         // PLAN-1150：Shell 宿主内建同律（`auto.shell.system.v1` 与
         // `auto.shell.query.v1` 的末段同为 `v1`）。
         || sym.starts_with("auto.shell.")
+        // PLAN-1350：Web 调用符号形如 `auto.web.call.v1/<16 hex>`——两个绑定
+        // 只差末段身份，用全名（`/` 归一成 `_`）。
+        || super::web_imports::is_web_symbol(sym)
     {
-        sym.replace('.', "_").replace('-', "_")
+        sym.replace(['.', '-', '/'], "_")
     } else {
         sym.rsplit('.').next().unwrap_or("x").to_string()
     }
