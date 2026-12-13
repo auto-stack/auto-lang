@@ -1457,6 +1457,7 @@ pub struct ResolvedRecord {
 pub struct ResolvedField {
     pub name: String,
     pub vt: VT,
+    pub readonly: bool,
     pub span: Span,
 }
 
@@ -2735,6 +2736,7 @@ pub(crate) fn resolve_detailed_in_mode(
                                         ),
                                     },
                                 },
+                                readonly: false,
                                 span: Span { start: 0, end: 0 },
                             })
                             .collect()
@@ -2844,6 +2846,7 @@ pub(crate) fn resolve_detailed_in_mode(
                 records[ri].fields.push(ResolvedField {
                     name: f.name.name.clone(),
                     vt,
+                    readonly: f.readonly,
                     span: f.name.span,
                 });
             }
@@ -2914,6 +2917,7 @@ pub(crate) fn resolve_detailed_in_mode(
                                 records[ri].fields.push(ResolvedField {
                                     name: fname.name.clone(),
                                     vt,
+                                    readonly: false,
                                     span: fname.span,
                                 });
                             }
@@ -10180,6 +10184,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                 );
                 return true;
             };
+            if self.records[ri].fields[fi].readonly {
+                self.bind_err(
+                    "source.immutable-field",
+                    format!(
+                        "cannot assign to readonly field `{}` of type `{}`",
+                        member.name, self.records[ri].name
+                    ),
+                    member.span,
+                );
+                return true;
+            }
             field_ty = self.records[ri].fields[fi].vt;
             path.push((ri, fi));
         }
@@ -19966,6 +19981,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     .position(|fl| fl.name == seg.name)
                                 {
                                     Some(fi) => {
+                                        if self.records[ri].fields[fi].readonly {
+                                            self.bind_err(
+                                                "source.immutable-field",
+                                                format!(
+                                                    "cannot assign to readonly field `{}` of type `{}`",
+                                                    seg.name, self.records[ri].name
+                                                ),
+                                                seg.span,
+                                            );
+                                            ok = false;
+                                            break;
+                                        }
                                         cur = self.records[ri].fields[fi].vt;
                                         path.push((ri, fi));
                                     }

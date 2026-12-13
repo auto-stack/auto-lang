@@ -393,6 +393,7 @@ fn record_fields(
                         kind: TypeRef::Builtin(word),
                         span: field.value.span,
                     },
+                    readonly: false,
                     span: field.span,
                 },
             )

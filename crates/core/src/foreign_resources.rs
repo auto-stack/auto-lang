@@ -1449,6 +1449,7 @@ mod tests {
             fields: vec![ResolvedField {
                 name: "value".into(),
                 vt: VT::I32,
+                readonly: false,
                 span: Span { start: 0, end: 0 },
             }],
             methods: vec![],
@@ -1501,6 +1502,7 @@ mod tests {
         wide.fields.push(ResolvedField {
             name: "extra".into(),
             vt: VT::Bool,
+            readonly: false,
             span: Span { start: 0, end: 0 },
         });
         let e = source_sig(&d, &[wide], &mut vec![]).unwrap_err();

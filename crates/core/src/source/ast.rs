@@ -193,7 +193,30 @@ pub struct FnItem {
 pub struct FieldDecl {
     pub name: Ident,
     pub ty: TypeAnn,
+    pub readonly: bool,
     /// Field name token through the type token.
+    pub span: Span,
+}
+
+/// PLAN-963 / PLAN-002: spec declaration projected for conformance checking,
+/// default method injection, and package-level spec witness materialization.
+#[derive(Clone, Debug)]
+pub struct SpecDecl {
+    pub name: Ident,
+    pub span: Span,
+    pub type_params: Vec<Ident>,
+    pub supers: Vec<Ident>,
+    pub assoc: Vec<Ident>,
+    pub methods: Vec<SpecMethodDecl>,
+}
+
+/// Spec method signature: abstract (no body) or default (has body).
+#[derive(Clone, Debug)]
+pub struct SpecMethodDecl {
+    pub name: Ident,
+    pub params: Vec<Param>,
+    pub ret: TypeAnn,
+    pub body: Option<Block>,
     pub span: Span,
 }
 

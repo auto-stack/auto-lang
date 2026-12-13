@@ -1466,6 +1466,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     let mut declarations = std::collections::BTreeMap::new();
     let mut exports = std::collections::BTreeSet::new();
     let mut type_exports = std::collections::BTreeSet::new();
+    let mut spec_exports = std::collections::BTreeSet::new();
     let mut const_exports = std::collections::BTreeSet::new();
     let mut imports = Vec::new();
     // PLAN-980 ④-A：导入项自身的 span（引用集要把导入拼写排除在外）。
@@ -1483,6 +1484,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     let mut age_components = Vec::new();
     let mut saw_decl = false;
     let mut items = Vec::new();
+    let mut specs = Vec::new();
     let mut source_metadata = super::SourceMetadata::default();
     let mut web_imports = Vec::new();
     let node_span = |tree: &CstTree, n| {
@@ -1506,7 +1508,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
         } else {
             SourceProfile::TextRecord
         };
-        let (program, metadata) = if super::lex::collect_leaves(tree).is_empty()
+        let (program, metadata, tree_specs) = if super::lex::collect_leaves(tree).is_empty()
             && !tree.has_error_nodes()
         {
             // PLAN-1188（T-03）：空包模块（0 字节 / 仅空白或注释的目录入口 `mod.at`）
@@ -1514,9 +1516,10 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
             (
                 crate::source::ast::Program { items: Vec::new() },
                 super::SourceMetadata::default(),
+                Vec::new(),
             )
         } else {
-            project::project_program_deferring_templates(
+            project::project_program_deferring_templates_with_specs(
                 &cached.program,
                 &cached.kinds,
                 tree,
@@ -1552,6 +1555,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
             && src.contains("Env") && src.contains("track")
             && unshadowed_package_env(cached, tree, &snap, &program);
         items.extend(program.items);
+        specs.extend(tree_specs);
         // PLAN-981（IF-981-MODULE）：AGE 领域候选从**同一次** CST 里投影，
         // 与普通包项并排记录（结构名按 Schema 的 role 归属，不按拼写猜）。
         // PLAN-1350：Web 函数导入是包侧事实（不进 program.items）。名字、路径与
@@ -3409,6 +3413,11 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                         text(tree, field(tree, body, "name").expect("type name")),
                         Some("type"),
                     )
+                } else if bkind == cached.kinds.spec_item.unwrap_or(u32::MAX) {
+                    (
+                        text(tree, field(tree, body, "name").expect("spec name")),
+                        Some("spec"),
+                    )
                 } else {
                     (
                         text(tree, field(tree, body, "name").expect("const name")),
@@ -3420,6 +3429,10 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                 match name_field {
                     Some("type") => {
                         type_exports.insert(name);
+                    }
+                    Some("spec") => {
+                        type_exports.insert(name.clone());
+                        spec_exports.insert(name);
                     }
                     Some("const") => {
                         const_exports.insert(name);
@@ -3458,9 +3471,11 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                     .expect("fn tail");
                 let name = text(tree, field(tree, tail, "name").expect("fn name"));
                 declarations.insert(name, node_span(tree, node));
-            } else if kind == cached.kinds.type_item.unwrap_or(u32::MAX) {
+            } else if kind == cached.kinds.type_item.unwrap_or(u32::MAX)
+                || kind == cached.kinds.spec_item.unwrap_or(u32::MAX)
+            {
                 saw_decl = true;
-                let name = text(tree, field(tree, node, "name").expect("type name"));
+                let name = text(tree, field(tree, node, "name").expect("type or spec name"));
                 declarations.insert(name, node_span(tree, node));
             }
         }
@@ -3551,9 +3566,11 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
     // `op.node_scope()` 过滤），故这里不再需要局部预检。
     Ok(PackageSyntax {
         program: crate::source::ast::Program { items },
+        specs,
         source_metadata,
         exports,
         type_exports,
+        spec_exports,
         const_exports,
         imports,
         referenced,

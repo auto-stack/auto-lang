@@ -521,11 +521,13 @@ pub(super) fn collect_agg_iter_records(
                     ResolvedField {
                         name: "__state".to_string(),
                         vt: VT::I32,
+                        readonly: false,
                         span: Span { start: 0, end: 0 },
                     },
                     ResolvedField {
                         name: "__gen_id".to_string(),
                         vt: VT::I32,
+                        readonly: false,
                         span: Span { start: 0, end: 0 },
                     },
                 ],
@@ -2374,6 +2376,7 @@ pub(super) fn finalize_one_generator(
             records[rec_idx].fields.push(ResolvedField {
                 name: field_name,
                 vt: VT::Variant(opt_vi),
+                readonly: false,
                 span: decl.span,
             });
             field_map.insert(li, (fi, decl.vt, Some((opt_vi, decl.vt))));
@@ -2381,6 +2384,7 @@ pub(super) fn finalize_one_generator(
             records[rec_idx].fields.push(ResolvedField {
                 name: field_name,
                 vt: decl.vt,
+                readonly: false,
                 span: decl.span,
             });
             field_map.insert(li, (fi, decl.vt, None));
