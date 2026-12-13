@@ -1613,12 +1613,12 @@ Vue/JS 组件页经 `use.web <fn>[, <fn>] from "<path>"` 导入本地 Web 端口
 
 包模块仍不得携带 `use.rs`/`use.c`（`source.use-rs.surface` 不变）。
 
-**目标隔离。** Web 调用在 HIR 中是内在符号：同步 `auto.web.call.v1/<身份>`，异步 `auto.web.await.v1/<身份>`；身份取自（导出模块， 导出名， 签名）的摘要。只有受检 JS 组件片段通道（`emit_widget_function_body_fragment`）发射它，其它 A2X 目标不发射该调用。A2R 侧同一受检包由视图准入拒绝（`intrinsic ... is outside the compute surface`）。
+**目标隔离。** Web 调用在 HIR 中是内在符号：同步 `auto.web.call.v1/<身份>`，异步 `auto.web.await.v1/<身份>`；身份取自（导出模块， 导出名， 签名）的摘要。只有受检 JS 组件片段通道（`emit_widget_function_body_fragment`）发射它，其它 A2X 目标不发射该调用：TS 的非组件宿主、非 JS 通道具名拒；A2R 侧同一受检包在降级器拒绝（`call target def #N is not an admitted function`），这一条只有代码路径保证，没有测试。
 
 **挂起。** 异步 Web 调用与 HTTP 操作共用挂起事实 `age_http_suspends`：经受检 helper 传递，挂起函数不得用作回调或闭包。宿主把挂起函数发射为生成器。
 
 **JS 协议。** 运行期提供 `a2x_web_call(symbol, args)`：宿主在 `globalThis.__a2xWebImports[symbol]` 登记导出。实参按源序各求值一次，文本以 `a2x_str_utf8` 传为 JS 字符串，布尔、整数原样。同步调用返回值直接转回（文本为 owned、`Boolean`、`| 0`）。异步调用发射为 `a2x_web_take((yield a2x_web_settle(a2x_web_call(…))))`：驱动对生成器交出的 Promise 只需 `await` 后送回 `{ ok, value }` 或 `{ ok, error }`；导出拒绝由运行期转成 `A2xTrap('Internal', 'web call rejected: …')`，不被语言层 `try` 吞掉；未绑定的导入是 `A2xTrap('Internal', 'web import … is not bound by the widget host')`。实例销毁后驱动不得再恢复其生成器，迟到回包因此不会改变任何实例。
 
-**身份与事实。** 绑定内容进入 `input_hash`（签名、导出身份、同步/异步、裁定的任何变化都是新输入），`web_imports_digest` 给出其摘要。编译结果的 `web_calls: Vec<AgeWebCallFact>`（`symbol`、`module`、`local`、`path`、`host`）列出受检源实际调用的每个 Web 导出，宿主据此生成 ES import。
+**身份与事实。** 绑定内容进入 `input_hash`（签名、导出身份、同步/异步、裁定的任何变化都是新输入），`web_imports_digest` 给出其摘要。编译结果的 `web_calls: Vec<AgeWebCallFact>`（`symbol`、`module`、`local`、`path`、`host`）列出每个宿主绑定的 Web 导入（不论源里是否调用，各一条），宿主据此生成 ES import。
 
 **边界。** 取值集闭合为 `str`/`bool`/`int`；不开放对象、列表、通用脚本、动态执行、任意网络模块或原生 FFI。同一 handler 经多个派生函数检查，同一源位置的同一拒绝只报一次。验证见 `crates/core/tests/cases/plan1350_web_bindings.rs`（真实包入口的正反例与身份）与 `crates/a2x-ts/tests/ts_web_calls.rs`（Node 真实执行，含调用序、拒绝、双实例交错与迟到回包）。

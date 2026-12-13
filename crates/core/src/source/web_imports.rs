@@ -222,17 +222,23 @@ struct WebScope {
 }
 
 /// Run `f` with the host's Web bindings in scope (the package lane). Nested
-/// scopes restore the outer one.
+/// scopes restore the outer one. The restore is a drop guard: a panic inside
+/// `f` that the host catches must not leave this thread's next compilation
+/// authorized by a stale host scope.
 pub fn with_web_imports<T>(imports: &AgeWebImports, f: impl FnOnce() -> T) -> T {
-    let previous = WEB_SCOPE.with(|scope| {
+    struct Restore(Option<WebScope>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WEB_SCOPE.with(|scope| scope.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(WEB_SCOPE.with(|scope| {
         scope.replace(Some(WebScope {
             imports: Some(imports.clone()),
             hosts: BTreeMap::new(),
         }))
-    });
-    let result = f();
-    WEB_SCOPE.with(|scope| scope.replace(previous));
-    result
+    }));
+    f()
 }
 
 /// Whether a host scope is active at all.

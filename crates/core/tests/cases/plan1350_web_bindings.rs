@@ -332,6 +332,20 @@ fn w1_argument_count_and_type_are_checked_at_the_call() {
     let (start, end) = at(&page, "transferLocalFile(local_id, usesNativeFileDialog())");
     let span = diagnostics[0].span;
     assert_eq!((span.start, span.end), (start, end), "{message}");
+
+    // A named argument is rejected even when count and types fit.
+    let page = reader_page().replace(
+        "mountProductEngine(a, b, c).wait",
+        "mountProductEngine(pdfsid: a, b, c).wait",
+    );
+    let (_, diagnostics) = compile(&[unit("main", &page), picker()], &positive_bindings());
+    let (code, message) = located(&diagnostics);
+    assert_eq!(code, "source.use-web.argument");
+    assert!(
+        message.contains("takes positional arguments only"),
+        "{message}"
+    );
+    assert_eq!(diagnostics.len(), 1, "{:?}", diagnostics);
 }
 
 #[test]
@@ -499,6 +513,25 @@ fn w1_targets_without_web_bindings_keep_the_named_rejections() {
         at(&page, "use.web mountProductEngine").0
     );
 
+    // A host scope left by a caught panic must not authorize the next
+    // compilation on this thread.
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ace_core::source::web_imports::with_web_imports(&positive_bindings(), || {
+            panic!("host gave up mid-compilation");
+        });
+    }));
+    assert!(caught.is_err(), "the closure panicked");
+    let inputs = [unit("main", &page), picker()];
+    let diagnostics = compile_age_package_widget_runtime(
+        &inputs,
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect_err("the stale scope is gone: no host, no Web import");
+    let (code, _) = rejection(&diagnostics);
+    assert_eq!(code, "source.use-web.target", "{:?}", diagnostics);
+
     // The native foreign-declaration rule is unchanged inside a Web
     // compile: a package module still cannot carry `use.rs`.
     let foreign_port = unit(
@@ -521,22 +554,20 @@ fn w1_bindings_enter_the_input_identity() {
         "identical sources and bindings share one identity"
     );
 
-    // A changed signature is a changed input.
+    // A changed signature is a changed input: a renamed parameter keeps the
+    // call shape legal, so the identity comparison is on a clean compile.
     let mut changed = positive_bindings();
     for binding in &mut changed.bindings {
         if binding.name == "mountProductEngine" {
             let AgeWebResolution::Host(host) = &mut binding.resolution else {
                 panic!("engine is a Web export");
             };
-            host.params.pop();
+            host.params[0].0 = "pdfsid".into();
         }
     }
     let (changed_hash, diagnostics) = compile(&inputs, &changed);
-    assert!(
-        !diagnostics.is_empty(),
-        "the three-argument call no longer fits"
-    );
-    let _ = changed_hash;
+    assert!(diagnostics.is_empty(), "{:?}", diagnostics);
+    assert_ne!(base.0, changed_hash, "a changed signature is a new input");
 
     // A changed export identity with the same call shape.
     let mut renamed = positive_bindings();
