@@ -1366,8 +1366,23 @@ widget App {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-const DOCK_LAYOUT_MODEL_041: &str =
-    include_str!("../../../../auto-ui/packages/dock-layout/layout_model.at");
+// Keep unrelated test targets buildable in a single-repository checkout.
+// A configured root or a checked-out sibling is authoritative, even on error.
+fn dock_layout_model_041() -> String {
+    let root = std::env::var_os("AUTO_UI_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            let sibling = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../auto-ui");
+            if sibling.is_dir() {
+                sibling
+            } else {
+                std::path::PathBuf::from("D:/autostack/auto-ui")
+            }
+        });
+    let path = root.join("packages/dock-layout/layout_model.at");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("required dock model {}: {e}", path.display()))
+}
 
 const DOCK_PROBE_ENTRY_041: &str = r##"
 use dock_layout.layout_model: dock_apply, dock_group_for, dock_validate_layout
@@ -1439,7 +1454,7 @@ fn plan1217_dock_probe_and_041_dynamic_surface_run_on_ac() {
             package: "dock_layout".to_string(),
             version: "0.1.0".to_string(),
             id: "layout_model".to_string(),
-            source: DOCK_LAYOUT_MODEL_041
+            source: dock_layout_model_041()
                 .replace("use auto.json\r\n", "")
                 .replace("use auto.json\n", "")
                 .replace(") str {", ") Str {"),
