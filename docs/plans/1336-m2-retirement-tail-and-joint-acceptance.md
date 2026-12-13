@@ -524,6 +524,14 @@ AutoMan aaf6db1 只改 cli_spec.rs（源码 603c904bcf69b712945373be61d451613b5e
 
 T-04 尚须在主检出合并执行 PLAN-1010 等待的 Windows 批量回归。D 盘曾低至约 10 MB，自动审批拒绝删除 rs-daemons 缓存（blocked by policy）。只对非链接、单硬链接的本计划编译文件作可逆 NTFS 压缩，rs-daemons/target 4437628296、fixture-target 27364373845 字节逐文件对比压缩前后 SHA 相同，v12 无改动。
 
+### 2026-12-13 · T-04 首轮主线批次与分段复审
+
+- 07:51 主检出单实例 cargo t all --prepare-only，首轮 417.098 秒。1341 归档使 HEAD 改变，原清单未投入运行。核六份文档变化后重新准备，2e55a572ee9a60b320da3f928225b64f9b9f099d 的 win-all2-prep 36.678 秒，SHA-256 27ec02b3663c60a21064c5a5cc2015e1f132fa0a2e25cbbbe798e7be96469c34。cargo t all --run-prepared 149.136 秒，退出 1，win-all2-run/results.json SHA-256 65306458949f6afd6f74a25ec834b466c24a60dcda171452bd55803e76395016。36 组中 33 通过，3 失败。已核 1255 旧红涉及的 auto-test-cases 和 auto-tool-execution 均通过。暂不推进批量 covered_commit，1010 等待同一批签收。
+- auto-generation-core 57/58，失败为 workspace_explicit_roots_fail_before_overwriting_manifest。执行人指定 AUTO_GENERATED_TARGET_ROOT 前遗漏建目录。预建隔离目录后用原 archive-33.tar.zst 仅重放该项，0.170 秒通过。保留无效路径拒绝与原清单保护断言。gen842-check.log SHA-256 db78eb88c5c8db235b2802be242b9c650a3a0e3776778c888439043da5cec2f8。
+- infra-fixed 有两类原因。测试子进程继承的 Git 临时配置缺空值，后续仅在离线测试进程设置 GIT_CONFIG_COUNT=0。另有控制用例仍指定已删除分组。实施树 c678bf5c13 只改 scripts/tests/test_fixed_groups.py，绑定现役命名空间、分包、同配置合并及 HTTP 限流。第一次定向仍错误预期 auto-lang 工具为空，按当前约束显式断言仅 case-parent，cargo t infra-fixed 115/115，墙钟 15.762 秒，infra-fix2/results.json SHA-256 c7a0e1a20da74419133bb060843e025fc7efda9d13b3dc8670465f5612d7448d。
+- 分段复审。对照 c9bd710d93、c678bf5c13 及主线的三个脚本，选择与调度代码未动。检查真实自动发现列表、全量域边界、去重、包隔离、命名空间子树、ignore、安全过滤、资源约束与目标目录。保留所有原测试 ID，增加退役名缺席检查。无新增忽略、超时调整、编译警告或调试出口，git diff --check 通过。仅批准该控制用例变更，整体复审仍待 T-04。
+- case-pilot 的 21 个源 ID、24 个检查全部返回 1317 的具名退役诊断，13 个 avm 和 11 个旧 a2r。原始 29/result.json SHA-256 90ff003604d635f9ecd1744888b7376195f4ea40e7b28e70f7d14cb4686a2c34，全部保留为首败。未改变原分母或把拒绝当作业务通过。
+
 ## 10. 待澄清事项
 
 - T-01 owner 核定各夹具的实际消费者与等价覆盖。发现仍受支持但缺替代入口时保留原断言，待迁移后通过。
