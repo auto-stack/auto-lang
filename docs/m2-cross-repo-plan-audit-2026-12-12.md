@@ -6,7 +6,7 @@
 
 ## 2026-12-12 盘点原文
 
-**当日建议先收口 5 份现有计划的 M2 交付，再决定联合标签。** 按[路线图](roadmap-v0.6.md#v06-m2-tag-gate)和 [1336 AC-01～05](plans/1336-m2-retirement-tail-and-joint-acceptance.md)筛选。测试治理[新草案 1337](plans/1337-m2-test-discovery-and-regression-closure.md)已修订为 r2，暂缓启动。各线先验收自身改动，主要功能落主后执行 1337，交回 1336 做最终联合签收。当前不满足打标条件。
+**当日建议先收口 5 份现有计划的 M2 交付，再决定联合标签。** 按[路线图](roadmap-v0.6.md#v06-m2-tag-gate)和 [1336 AC-01～05](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md)筛选。测试治理[新草案 1337](plans/archive/1337-m2-test-discovery-and-regression-closure.md)已修订为 r2，暂缓启动。各线先验收自身改动，主要功能落主后执行 1337，交回 1336 做最终联合签收。当前不满足打标条件。
 
 | 建议归类 | 原有计划 | 含新增草案 | 处理原则 |
 |---|---:|---:|---|
@@ -27,8 +27,8 @@
 | Windows · UI-180 → 1324 → AC-02/04 | v8 的 25 个 gitlink 对应 29/29 入口启动及关闭。[1328](plans/archive/1328-a2r-module-size-and-compile-time.md) 的另一冻结候选为 19/28 A2R 首帧。AutoShell 基本业务已由 1336 T-02 接收。 | UI-180 锁工具摘要，补两个 host-gallery，核 40 demo + 29 app + 2 gallery、28 App 双路线对账。1324 用正式安装候选核 os-config 两条后端、逐 App 业务、持久化、失败恢复、重开与进程回收。复核 AutoShell 入口与负控。首屏和业务分开计。 |
 | Linux · OS-062 → AC-04 | 1336 安装态记录有独立窗 Counter 点击、Notes 中文保存及重开。锁释放后原草稿一次重试已写入 revision 5，RQ 重开可见。RQ Counter 鼠标已验，键盘未激活，RQ Notes 拼音仍按英文输入。 | 在专用 NixOS/COSMIC Wayland 环境补 Tab/Enter/Space、IME 组合提交、emoji、字体和窗口尺寸。按 Counter/Notes × independent/RQ 四格核真实 ELF、宿主身份、共宿主隔离、故障回收、干净安装和重装后数据。分项成功不能签整格。 |
 | 发行 · distro-001 → AC-04 | 1336 已实测空盘安装、脱离 ISO 硬盘启动、更新、运行中回退及启动菜单回退。001 自身进度仍在 T-06。 | 对照介质、锁、应用和系统代际接收已有记录，补取消、受控失败、目标隔离、构建失败保留产物、安装说明与清单。最终同版整合 062 和声明支持的应用。 |
-| 主要功能落主后 · [1337 r2](plans/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) | 716 个语言用例中四路均启用 504 个，另有 142 个部分启用、70 个仅旧 VM。 | 核 UI 历史失败、特征组合、漏注册和批量回归，逐项对账 70 个继承项、48 个 AC 具名跳过、27 个诊断差异和 2 个所有权分歧。原始集合有交集，按用例和后端记账。非承诺扩展交 [M3-A](roadmap-v0.6.md#m3-a-coverage)。 |
-| 接收 1337 并冻结后 · 1336 T-03 / AC-03 | [1068 矩阵](specs/ace-migration/m2-three-backend-parity.md)给出必做集合。[三组分轮通过记录](plans/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)须核对最终候选。 | `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity`，加适用 `case-ac-native`、`ace-native`、`ace-a2x` 与实际宿主。用同源输入、独立预期核 AV、真实 AC/A2R 的语言、标准库、FFI、异步取消、AGE 状态和恢复。 |
+| 主要功能落主后 · [1337 r2](plans/archive/1337-m2-test-discovery-and-regression-closure.md#corpus-baseline) | 716 个语言用例中四路均启用 504 个，另有 142 个部分启用、70 个仅旧 VM。 | 核 UI 历史失败、特征组合、漏注册和批量回归，逐项对账 70 个继承项、48 个 AC 具名跳过、27 个诊断差异和 2 个所有权分歧。原始集合有交集，按用例和后端记账。非承诺扩展交 [M3-A](roadmap-v0.6.md#m3-a-coverage)。 |
+| 接收 1337 并冻结后 · 1336 T-03 / AC-03 | [1068 矩阵](specs/ace-migration/m2-three-backend-parity.md)给出必做集合。[三组分轮通过记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)须核对最终候选。 | `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity`，加适用 `case-ac-native`、`ace-native`、`ace-a2x` 与实际宿主。用同源输入、独立预期核 AV、真实 AC/A2R 的语言、标准库、FFI、异步取消、AGE 状态和恢复。 |
 | 汇合 · 1336 T-04～06 / AC-04～05 | [批量台账](plans/.last-batch-regression.json)只覆盖 1255、`3f9a9926f3`，32 通过、2 失败、2 不适用。已有 `v0.6-ACE-M2` 对应 `58a1046b52`。 | AV 承诺矩阵全过后移除 `-r vm`。A2R `-r rs` 生成、冷编译、实窗与业务全过后移除 `-r rust`。分别核帮助、旧选项拒绝、新入口。最终主检出单实例 `cargo t all` 与 UI/Man/OS/App 各仓验证，复核子项、落主、安装物和版本清单。独立复审后方可建立并回读 `v0.6-M2`。 |
 
 **版本交接。** 盘点时 1324 Windows 开发树为 Lang `dc6dedd2b2`、UI `a39f20feb7`、Man `859715e44a`、Web `2fdcb7aaef`、OS `b3b56baddb`。OS 已将 Notes 从 `938760e` 升至 `78d2b4a`，已有验收 3/3 和存储 83/83，需补正式注册入口及最终安装候选。1336 开发树为 Lang `7a4ea84217`、UI `7669b3f3bf`、Man `afbc917636`、Shell `cd0d3a27c4`、distro `ebdd8bef21`。OS-062 树为 `170c708b27`。这些是本地树的 HEAD，未提交变更与采用版本须另核。1325、1327～1329、OS-096、UI-181～185 和 AGE 031 已归档，只核版本及受影响消费结果。
@@ -47,7 +47,7 @@
 | [auto-ui 180](../../auto-ui/docs/plans/archive/180-av-71-gallery-and-dual-lane-reverification.md) AV 画廊与双路线复验 | drafting 0/4 | T-01～04 锁版本、71 个 AV 入口、28 App 的 A2R 对账及交接。1324 接收适用实窗，业务另验。 |
 | [auto-os 062](../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) Linux 原生和 RQHost | drafting 0/13 △ | 开发树 codex/plan-062-dev executing 4/13。T-05～13 含四格、共宿主、安装、回归、复审与落主。 |
 | [auto-os-distro 001](https://github.com/auto-stack/auto-os-distro/blob/main/docs/plans/archive/001-nixos-cosmic-iso.md) NixOS + COSMIC 安装介质 | executing 5/10 | T-06～10 接收 1336 实测差量，补失败演练、安装说明与清单，完成复审归档。 |
-| [auto-lang 1336](plans/1336-m2-retirement-tail-and-joint-acceptance.md) 退役尾项与联合签收 | executing 1/6 | T-02 基本业务已接收。T-01 继续核夹具。T-03 先探测，接 1337 后完成同源复验，再汇合平台、复审与标签。 |
+| [auto-lang 1336](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md) 退役尾项与联合签收 | executing 1/6 | T-02 基本业务已接收。T-01 继续核夹具。T-03 先探测，接 1337 后完成同源复验，再汇合平台、复审与标签。 |
 
 ### M3 承接（10）
 

@@ -1,6 +1,6 @@
 # PLAN-1324 Windows 应用验收交付
 
-2026-12-12 · [归档计划 r2](../plans/archive/1324-m2-windows-app-acceptance.md) · [最终复审](../reviews/1324-m2-windows-app-acceptance-review.md) · [联合签收](../plans/1336-m2-retirement-tail-and-joint-acceptance.md)
+2026-12-12 · [归档计划 r2](../plans/archive/1324-m2-windows-app-acceptance.md) · [最终复审](../reviews/1324-m2-windows-app-acceptance-review.md) · [联合签收](../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md)
 
 ## 验收结果
 
