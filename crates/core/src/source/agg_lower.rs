@@ -1276,7 +1276,7 @@ fn collect_guard_locals_expr(e: &ResolvedExpr, exclude: &mut BTreeSet<usize>) {
     }
 }
 
-fn visit_local_refs_expr(e: &mut ResolvedExpr, visit: &mut impl FnMut(&mut LocalRef)) {
+pub(crate) fn visit_local_refs_expr(e: &mut ResolvedExpr, visit: &mut impl FnMut(&mut LocalRef)) {
     let mut stack: Vec<*mut ResolvedExpr> = vec![e as *mut ResolvedExpr];
     while let Some(ptr) = stack.pop() {
         // SAFETY: each AST node pointer is owned exclusively and visited once.

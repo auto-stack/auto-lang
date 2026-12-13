@@ -1,0 +1,563 @@
+# PLAN-1347 — the read-only array slice `Slice<T>` (language corpus)
+
+`xs.slice(lo, hi)` is a read-only view of its owner: `s[i]` and `s.len()`
+read the owner, a `Slice<T>` function parameter receives it, and nothing
+is copied. The slice is not a value — it is not stored, returned, copied,
+captured or iterated — and its owner stays unchanged while a named slice
+is live. 010–040 are the plan's V-01/V-02 on AV; 050–080 the V-02/V-03
+rejections; 090 the V-04 owner freeze. The three backends share one Auto
+source per case.
+
+## Case: 010-slice-reads-the-owner
+id: "av.parity.1347.slice-reads-the-owner"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [10, 20, 30]
+ var s = xs.slice(0, 2)
+ return s[0] * 100 + s[1] * 10 + s.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 1202
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 1202
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:1202
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:1202
+```
+
+## Case: 020-slice-parameter-and-offset
+id: "av.parity.1347.slice-parameter-and-offset"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+A `Slice<int>` parameter takes a fresh slice and a slice binding; an
+offset slice reads the owner's later elements. 45 + 5600 + 2.
+
+### Auto
+path: "main.at"
+
+```auto
+fn pair(s Slice<int>) int {
+ return s[0] * 10 + s[1]
+}
+fn main() int {
+ var xs []int = [4, 5, 6]
+ var s = xs.slice(0, 2)
+ var tail = xs.slice(1, 3)
+ return pair(s) + pair(xs.slice(1, 3)) * 100 + tail.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 5647
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 5647
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:5647
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:5647
+```
+
+## Case: 030-slice-index-trap
+id: "av.parity.1347.slice-index-trap"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+The slice's length bounds its index, not the owner's: `s[2]` of a
+two-element slice is the owner's own index failure.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [10, 20, 30]
+ var s = xs.slice(0, 2)
+ return s[2]
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "av.trap.list-index"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+trap:ListIndex
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+trap:ListIndex
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "mn.trap.list-index"
+
+## Case: 040-slice-bounds-trap
+id: "av.parity.1347.slice-bounds-trap"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+Bounds outside `0..=xs.len()` trap when the slice is made.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [10, 20, 30]
+ var s = xs.slice(0, 5)
+ return s.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "av.trap.list-index"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+trap:ListIndex
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+trap:ListIndex
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "mn.trap.list-index"
+
+## Case: 050-slice-write-rejected
+id: "av.parity.1347.slice-write-rejected"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [1]
+ var s = xs.slice(0, 1)
+ s[0] = 2
+ return s.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-escape"
+
+## Case: 060-slice-is-not-a-value
+id: "av.parity.1347.slice-is-not-a-value"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+A slice binding is not copied into another binding.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [1]
+ var s = xs.slice(0, 1)
+ var t = s
+ return t.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-escape"
+
+## Case: 070-slice-is-not-a-return-type
+id: "av.parity.1347.slice-is-not-a-return-type"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+`Slice<T>` is a function parameter type only.
+
+### Auto
+path: "main.at"
+
+```auto
+fn head(xs []int) Slice<int> {
+ return 0
+}
+fn main() int {
+ var xs []int = [1]
+ return head(xs).len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.slice-position"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.slice-position"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-position"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-position"
+
+## Case: 080-owner-list-is-not-a-slice-argument
+id: "av.parity.1347.owner-list-is-not-a-slice-argument"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn size(s Slice<int>) int {
+ return s.len()
+}
+fn main() int {
+ var xs []int = [1, 2]
+ return size(xs)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.slice-argument"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.slice-argument"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-argument"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-argument"
+
+## Case: 090-owner-stays-unchanged
+id: "av.parity.1347.owner-stays-unchanged"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+The owner does not change while a named slice is live; the diagnostic
+joins the change with the slice's creation.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [1]
+ var s = xs.slice(0, 1)
+ xs.push(2)
+ return s.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.slice-owner-frozen"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.slice-owner-frozen"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-owner-frozen"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-owner-frozen"
+
+## Case: 100-slice-ends-with-its-block
+id: "av.parity.1347.slice-ends-with-its-block"
+tags: ["av-language-parity", "plan-1347", "collections"]
+links: ["PLAN-1347"]
+entry-mode: "program"
+
+After the slice's block the owner changes again. 10 + 2.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [1]
+ var n = 0
+ if true {
+ var s = xs.slice(0, 1)
+ n = s[0] * 10
+ }
+ xs.push(2)
+ return n + xs.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 12
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 12
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:12
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:12
+```

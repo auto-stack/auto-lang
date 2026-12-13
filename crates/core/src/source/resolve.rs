@@ -1484,6 +1484,45 @@ pub fn param_position(idx: usize, arg: &ResolvedArg, callee: &ResolvedFn) -> Opt
     }
 }
 
+/// PLAN-1347: the reserved parameter-name prefixes of an expanded `Slice<T>`
+/// parameter — (owner list view, start, length). The written parameter
+/// count stays the call-site arity; the three slots are never nameable.
+pub(crate) const SLICE_BASE: &str = "__slice_base_";
+pub(crate) const SLICE_LO: &str = "__slice_lo_";
+pub(crate) const SLICE_LEN: &str = "__slice_len_";
+
+/// PLAN-1347: one live slice — a named binding or an argument-position
+/// temporary. A slice is not a runtime value: it names the owner local and
+/// two hidden i32 locals (start, length) assigned when the slice was
+/// created; every read lowers to a guarded element read of the owner.
+#[derive(Clone, Debug)]
+struct SliceAlias {
+    marker: LocalRef,
+    name: String,
+    root: LocalRef,
+    start: LocalRef,
+    len: LocalRef,
+    /// A `let`/`var` binding: the owner stays frozen while it is in scope.
+    named: bool,
+    depth: usize,
+    span: Span,
+}
+
+/// PLAN-1347: the element annotation of a `Slice<T>` parameter.
+fn slice_param_ann(ty: &ast::TypeAnn) -> Option<&ast::TypeAnn> {
+    match &ty.kind {
+        ast::TypeRef::Generic { name, args } if name.name == "Slice" && args.len() == 1 => {
+            Some(&args[0])
+        }
+        _ => None,
+    }
+}
+
+/// PLAN-1347: the first element domain whose read is a plain value copy.
+fn is_slice_elem(vt: VT) -> bool {
+    matches!(vt, VT::I32 | VT::U8)
+}
+
 pub(crate) struct FnSig {
     param_names: Vec<String>,
     params: Vec<VT>,
@@ -5220,6 +5259,9 @@ pub(crate) fn resolve_lambda_in_context(
             }
             let mut r = FnResolver {
             instance_probe: None,
+            slice_aliases: BTreeMap::new(),
+            slice_param_inits: Vec::new(),
+            slice_plain_reads: Vec::new(),
             sigs: &env.sigs,
             trace_enabled: env.trace_enabled,
             meta_enabled: false,
@@ -6007,6 +6049,8 @@ fn fn_sig_of_coll(
             ));
         }
     }
+    // PLAN-963（T-08，L-24）：默认值与 param_names 逐位对齐（隐含 self 位恒 None）。
+    let mut defaults: Vec<Option<Box<ast::Expr>>> = vec![None; usize::from(recv.is_instance())];
     // PLAN-771: a view receiver occupies param 0; the visible param
     // names/types below are the written ones.
     let mut param_names: Vec<String> = Vec::new();
@@ -6021,18 +6065,50 @@ fn fn_sig_of_coll(
         });
     }
     for p in &f.params {
+        // PLAN-1347: a `Slice<T>` parameter is (owner view, start, length).
+        if let Some(elem_ann) = slice_param_ann(&p.ty) {
+            let elem = vt_of_ann_coll(elem_ann, rec_index, coll, diags, TypePos::Param);
+            if !is_slice_elem(elem) {
+                diags.push(Diagnostic::new(
+                    Stage::Bind,
+                    "source.slice-element",
+                    "`Slice<T>` takes `int` or `byte` elements".to_string(),
+                    p.span,
+                ));
+            } else if !is_coll || recv.is_instance() {
+                diags.push(Diagnostic::new(
+                    Stage::Bind,
+                    "source.slice-param",
+                    "`Slice<T>` is a free-function parameter type".to_string(),
+                    p.span,
+                ));
+            }
+            param_names.extend([
+                format!("{SLICE_BASE}{}", p.name.name),
+                format!("{SLICE_LO}{}", p.name.name),
+                format!("{SLICE_LEN}{}", p.name.name),
+            ]);
+            params.extend([VT::List(coll.intern_list(elem)), VT::I32, VT::I32]);
+            defaults.extend([None, None, None]);
+            continue;
+        }
+        if p.name.name.starts_with("__slice_") {
+            diags.push(Diagnostic::new(
+                Stage::Bind,
+                "source.duplicate",
+                "parameter names starting with `__slice_` are reserved".to_string(),
+                p.span,
+            ));
+        }
         param_names.push(p.name.name.clone());
         params.push(if is_coll {
             vt_of_ann_coll(&p.ty, rec_index, coll, diags, TypePos::Param)
         } else {
             vt_of_ann(&p.ty, rec_index, diags)
         });
-    }
-    // PLAN-963（T-08，L-24）：默认值与 param_names 逐位对齐（隐含 self 位恒 None）。
-    let mut defaults: Vec<Option<Box<ast::Expr>>> = vec![None; usize::from(recv.is_instance())];
-    for p in &f.params {
         defaults.push(p.default.clone());
     }
+    // PLAN-963（T-08，L-24）：默认值与 param_names 逐位对齐（隐含 self 位恒 None）。
     let result = if is_coll {
         vt_of_ann_coll(&f.ret, rec_index, coll, diags, TypePos::Result)
     } else {
@@ -6591,6 +6667,15 @@ fn vt_of_ann_coll(
                 "iterator types (`Iter<T>`) are part of the aggregates source profile".to_string(),
                 ann.span,
             ),
+            ("Slice", 1) => {
+                diags.push(Diagnostic::new(
+                    Stage::Bind,
+                    "source.slice-position",
+                    "`Slice<T>` is only a function parameter type: a slice is made with `xs.slice(lo, hi)` and is not stored, returned or nested".to_string(),
+                    ann.span,
+                ));
+                VT::I32
+            }
             (other, n) => {
                 diags.push(Diagnostic::new(
                     Stage::Bind,
@@ -6861,6 +6946,13 @@ struct FnResolver<'a, 's> {
     /// type). Method resolution rejects structural modification of the
     /// iterated list inside the body (`source.iterate-mutate`).
     iterate_targets: Vec<(LocalRef, VT, Span)>,
+    /// PLAN-1347: live slices by their marker local (see `SliceAlias`).
+    slice_aliases: BTreeMap<LocalRef, SliceAlias>,
+    /// PLAN-1347: the `let <marker> = ()` openers of expanded slice params.
+    slice_param_inits: Vec<RStmt>,
+    /// PLAN-1347: spans of slice markers read as plain values and not yet
+    /// claimed by `s[i]`, `s.len()` or a `Slice<T>` argument.
+    slice_plain_reads: Vec<Span>,
     /// PLAN-1036 (AUDIT-1024 F28/F29): the counted `for-in` LATCH — the
     /// hidden index advance that closes one iteration. The normal
     /// fall-through runs it at the body's tail; a `continue` into the same
@@ -7170,6 +7262,9 @@ fn resolve_fn_reuse<'a, 's>(
         rec_index,
         coll,
         iterate_targets: Vec::new(),
+        slice_aliases: BTreeMap::new(),
+        slice_plain_reads: Vec::new(),
+        slice_param_inits: Vec::new(),
         for_latches: Vec::new(),
         shared_cell_spans: super::closure_capture::scan_shared_capture_cells(&f.params, &f.body),
         dyn_field_locals: {
@@ -7235,7 +7330,66 @@ fn resolve_fn_reuse<'a, 's>(
         params.push(self_vt);
         param_modes.push(receiver == ast::Receiver::Mut);
     }
-    for (i, p) in f.params.iter().enumerate() {
+    for p in f.params.iter() {
+        // PLAN-1347: expand a `Slice<T>` parameter into (owner, start, length)
+        // and bind the written name to them for the body.
+        if let Some(elem_ann) = slice_param_ann(&p.ty) {
+            let elem = if is_coll {
+                vt_of_ann_coll(elem_ann, rec_index, r.coll, &mut Vec::new(), TypePos::Param)
+            } else {
+                vt_of_ann(elem_ann, rec_index, &mut Vec::new())
+            };
+            let li = r.coll.intern_list(elem);
+            let base = r.push_slice_param(
+                format!("{SLICE_BASE}{}", p.name.name),
+                VT::List(li),
+                p.span,
+                &mut param_names,
+                &mut params,
+                &mut param_modes,
+            );
+            let start = r.push_slice_param(
+                format!("{SLICE_LO}{}", p.name.name),
+                VT::I32,
+                p.span,
+                &mut param_names,
+                &mut params,
+                &mut param_modes,
+            );
+            let len = r.push_slice_param(
+                format!("{SLICE_LEN}{}", p.name.name),
+                VT::I32,
+                p.span,
+                &mut param_names,
+                &mut params,
+                &mut param_modes,
+            );
+            let marker = r.new_slice_marker(
+                &SliceAlias {
+                    marker: base,
+                    name: p.name.name.clone(),
+                    root: base,
+                    start,
+                    len,
+                    named: true,
+                    depth: 0,
+                    span: p.span,
+                },
+                true,
+            );
+            r.scopes[0].names.insert(p.name.name.clone(), marker);
+            r.declared_names.insert(p.name.name.clone());
+            r.slice_param_inits.push(RStmt::Let {
+                local: marker,
+                value: ResolvedExpr {
+                    span: p.span,
+                    vt: VT::I32,
+                    kind: RExprKind::IntLit(0),
+                },
+                span: p.span,
+            });
+            continue;
+        }
         if rec_index.contains_key(&p.name.name) {
             r.bind_err(
                 "source.duplicate",
@@ -7271,7 +7425,7 @@ fn resolve_fn_reuse<'a, 's>(
             mutable: p.mode == ast::ParamMode::Mut,
             is_param: true,
             mode: p.mode,
-            param_index: Some((i + if receiver.is_instance() { 1 } else { 0 }) as u32),
+            param_index: Some(params.len() as u32),
             capture_index: None,
             cell: false,
             is_capture: false,
@@ -7284,6 +7438,12 @@ fn resolve_fn_reuse<'a, 's>(
         param_modes.push(p.mode == ast::ParamMode::Mut);
     }
     let mut body = r.resolve_body(&f.body, true);
+    // PLAN-1347: the slice-param markers open the body.
+    {
+        let mut opening = std::mem::take(&mut r.slice_param_inits);
+        opening.append(&mut body.stmts);
+        body.stmts = opening;
+    }
     r.prepend_ctrl_inits(&mut body, f.span);
     if let Some(out) = gen_try_finals {
         *out = r.gen_try_finals;
@@ -8025,6 +8185,458 @@ impl<'a, 's> FnResolver<'a, 's> {
         None
     }
 
+    /// PLAN-1347: a legal read of the slice marker at `span`.
+    fn take_slice_read(&mut self, span: Span) {
+        self.slice_plain_reads.retain(|s| *s != span);
+    }
+
+    /// PLAN-1347: the slice named by the marker local `l`, if it is one.
+    fn slice_of(&self, l: LocalRef) -> Option<SliceAlias> {
+        self.slice_aliases.get(&l).cloned()
+    }
+
+    /// PLAN-1347: reject when a named slice of `root` is live in this block.
+    /// The owner stays unchanged — no growth, element replacement, whole
+    /// replacement, move or re-loan — until the binding leaves scope.
+    fn check_slice_root_free(&mut self, root: LocalRef, span: Span) -> bool {
+        let Some(a) = self
+            .slice_aliases
+            .values()
+            .find(|a| a.named && a.root == root)
+            .cloned()
+        else {
+            return false;
+        };
+        self.bind_err(
+            "source.slice-owner-frozen",
+            format!(
+                "`{}` is the owner of slice `{}` and stays unchanged while the slice is in scope",
+                self.locals[root.0].name, a.name
+            ),
+            span.join(a.span),
+        );
+        true
+    }
+
+    /// PLAN-1347: a fresh marker local naming the slice `a`.
+    fn new_slice_marker(&mut self, a: &SliceAlias, named: bool) -> LocalRef {
+        // `i32` rather than `unit`: a unit slot is not a local to MIR.
+        let marker = self.fresh_local(&a.name, VT::I32, false);
+        let mut a = a.clone();
+        a.marker = marker;
+        a.named = named;
+        a.depth = self.scopes.len().saturating_sub(1);
+        self.slice_aliases.insert(marker, a);
+        marker
+    }
+
+    fn slice_read(&self, l: LocalRef, vt: VT, span: Span) -> ResolvedExpr {
+        ResolvedExpr {
+            span,
+            vt,
+            kind: RExprKind::ReadLocal(l),
+        }
+    }
+
+    fn slice_bin(&self, op: BinOp, vt: VT, lhs: ResolvedExpr, rhs: ResolvedExpr, span: Span) -> ResolvedExpr {
+        ResolvedExpr {
+            span,
+            vt,
+            kind: RExprKind::Binary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            },
+        }
+    }
+
+    /// PLAN-1347: fail through the list's own index failure when `cond`
+    /// holds — the probe reads one past the end, the trap every out-of-range
+    /// index already takes. Bounds are judged before any offset is used.
+    fn emit_slice_trap(&mut self, root: LocalRef, li: usize, cond: ResolvedExpr, span: Span) {
+        let elem = self.coll.lists[li];
+        let probe = self.fresh_local("__slice_probe", elem, false);
+        let owner = self.slice_read(root, VT::List(li), span);
+        let length = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::ListLen {
+                list: Box::new(owner),
+            },
+        };
+        let past_end = ResolvedExpr {
+            span,
+            vt: elem,
+            kind: RExprKind::ListGet {
+                list: Box::new(self.slice_read(root, VT::List(li), span)),
+                index: Box::new(length),
+            },
+        };
+        self.emit_stmt(RStmt::If {
+            cond,
+            then: RBlock {
+                stmts: vec![RStmt::Let {
+                    local: probe,
+                    value: past_end,
+                    span,
+                }],
+                span,
+            },
+            els: None,
+            span,
+        });
+    }
+
+    /// PLAN-1347: `xs.slice(lo, hi)` — the bounds evaluate once, in order;
+    /// `0 <= lo <= hi <= xs.len()` else the list index failure; the result
+    /// names (owner, start, length). Half-open, element units, may be empty.
+    fn resolve_list_slice(
+        &mut self,
+        li: usize,
+        recv: ResolvedExpr,
+        rargs: Vec<ResolvedArg>,
+        span: Span,
+    ) -> ResolvedExpr {
+        let dummy = ResolvedExpr {
+            span,
+            vt: VT::Unit,
+            kind: RExprKind::Unit,
+        };
+        let elem = self.coll.lists[li];
+        if !is_slice_elem(elem) {
+            self.bind_err(
+                "source.slice-element",
+                "a slice takes `int` or `byte` elements in this version".to_string(),
+                span,
+            );
+            return dummy;
+        }
+        let two = rargs.len() == 2 && rargs.iter().all(|a| a.value.vt == VT::I32);
+        if !two {
+            self.bind_err(
+                "source.slice-arguments",
+                "`xs.slice(lo, hi)` takes two `int` bounds".to_string(),
+                span,
+            );
+            return dummy;
+        }
+        let mut bounds = rargs;
+        let hi = bounds.pop().map(|a| a.value).expect("checked two");
+        let lo = bounds.pop().map(|a| a.value).expect("checked two");
+        let RExprKind::ReadLocal(root) = recv.kind else {
+            self.bind_err(
+                "source.slice-owner",
+                "a slice needs a list held in a local or parameter".to_string(),
+                span,
+            );
+            return dummy;
+        };
+        let start = self.fresh_local("__slice_start", VT::I32, false);
+        self.emit_stmt(RStmt::Let {
+            local: start,
+            value: lo,
+            span,
+        });
+        let end = self.fresh_local("__slice_end", VT::I32, false);
+        self.emit_stmt(RStmt::Let {
+            local: end,
+            value: hi,
+            span,
+        });
+        let len = self.fresh_local("__slice_len", VT::I32, false);
+        let len_value = self.slice_bin(
+            BinOp::Sub,
+            VT::I32,
+            self.slice_read(end, VT::I32, span),
+            self.slice_read(start, VT::I32, span),
+            span,
+        );
+        self.emit_stmt(RStmt::Let {
+            local: len,
+            value: len_value,
+            span,
+        });
+        let zero = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::IntLit(0),
+        };
+        let owner_len = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::ListLen {
+                list: Box::new(self.slice_read(root, VT::List(li), span)),
+            },
+        };
+        let lt_start = self.slice_bin(
+            BinOp::Lt,
+            VT::Bool,
+            self.slice_read(start, VT::I32, span),
+            zero,
+            span,
+        );
+        let gt_end = self.slice_bin(
+            BinOp::Gt,
+            VT::Bool,
+            self.slice_read(end, VT::I32, span),
+            owner_len,
+            span,
+        );
+        let gt_start = self.slice_bin(
+            BinOp::Gt,
+            VT::Bool,
+            self.slice_read(start, VT::I32, span),
+            self.slice_read(end, VT::I32, span),
+            span,
+        );
+        let bad = self.slice_bin(
+            BinOp::Or,
+            VT::Bool,
+            self.slice_bin(BinOp::Or, VT::Bool, lt_start, gt_end, span),
+            gt_start,
+            span,
+        );
+        self.emit_slice_trap(root, li, bad, span);
+        let marker = self.new_slice_marker(
+            &SliceAlias {
+                marker: start,
+                name: "__slice".to_string(),
+                root,
+                start,
+                len,
+                named: false,
+                depth: 0,
+                span,
+            },
+            false,
+        );
+        self.slice_read(marker, VT::I32, span)
+    }
+
+    /// PLAN-1347: `s[i]` — the index evaluates once, `0 <= i < s.len()` else
+    /// the list index failure, then the owner's element at `start + i`.
+    fn resolve_slice_index(&mut self, a: &SliceAlias, idx: ResolvedExpr, span: Span) -> ResolvedExpr {
+        let VT::List(li) = self.locals[a.root.0].vt else {
+            return ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::IntLit(0),
+            };
+        };
+        let elem = self.coll.lists[li];
+        if idx.vt != VT::I32 {
+            self.bind_err(
+                "source.index-type",
+                "an index must be i32 in this profile".to_string(),
+                idx.span,
+            );
+        }
+        let i = self.fresh_local("__slice_i", VT::I32, false);
+        self.emit_stmt(RStmt::Let {
+            local: i,
+            value: idx,
+            span,
+        });
+        let zero = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::IntLit(0),
+        };
+        let negative = self.slice_bin(
+            BinOp::Lt,
+            VT::Bool,
+            self.slice_read(i, VT::I32, span),
+            zero,
+            span,
+        );
+        let past = self.slice_bin(
+            BinOp::Ge,
+            VT::Bool,
+            self.slice_read(i, VT::I32, span),
+            self.slice_read(a.len, VT::I32, span),
+            span,
+        );
+        let bad = self.slice_bin(BinOp::Or, VT::Bool, negative, past, span);
+        self.emit_slice_trap(a.root, li, bad, span);
+        let at = self.slice_bin(
+            BinOp::Add,
+            VT::I32,
+            self.slice_read(a.start, VT::I32, span),
+            self.slice_read(i, VT::I32, span),
+            span,
+        );
+        ResolvedExpr {
+            span,
+            vt: elem,
+            kind: RExprKind::ListGet {
+                list: Box::new(self.slice_read(a.root, VT::List(li), span)),
+                index: Box::new(at),
+            },
+        }
+    }
+
+    /// PLAN-1347: a `Slice<T>` parameter is three parameters (owner view,
+    /// start, length); a slice argument fills all three. `None` after a
+    /// reported error leaves the call without arguments.
+    fn expand_slice_args(
+        &mut self,
+        callee: &str,
+        param_names: &[String],
+        params: &[VT],
+        rargs: Vec<ResolvedArg>,
+        call_span: Span,
+    ) -> Option<Vec<ResolvedArg>> {
+        if !param_names.iter().any(|n| n.starts_with(SLICE_BASE)) {
+            for a in &rargs {
+                if let RExprKind::ReadLocal(l) = &a.value.kind {
+                    self.check_slice_root_free(*l, a.span);
+                }
+            }
+            return Some(rargs);
+        }
+        if rargs.iter().any(|a| a.name.is_some()) {
+            self.bind_err(
+                "source.slice-argument",
+                "a function with a `Slice<T>` parameter takes positional arguments only".to_string(),
+                call_span,
+            );
+            return None;
+        }
+        let mut out: Vec<ResolvedArg> = Vec::new();
+        let mut rest = rargs.into_iter();
+        let mut k = 0;
+        while k < param_names.len() {
+            let Some(a) = rest.next() else {
+                break;
+            };
+            let is_slice = param_names[k].starts_with(SLICE_BASE);
+            if !is_slice {
+                if let RExprKind::ReadLocal(l) = &a.value.kind {
+                    self.check_slice_root_free(*l, a.span);
+                }
+                out.push(a);
+                k += 1;
+                continue;
+            }
+            let owner = param_names[k][SLICE_BASE.len()..].to_string();
+            let found = match &a.value.kind {
+                RExprKind::ReadLocal(l) => self.slice_of(*l),
+                _ => None,
+            };
+            self.take_slice_read(a.value.span);
+            let Some(sl) = found else {
+                self.bind_err(
+                    "source.slice-argument",
+                    format!(
+                        "`{}` takes a slice for `{}`: pass `xs.slice(lo, hi)` or a slice binding",
+                        callee, owner
+                    ),
+                    a.span,
+                );
+                for vt in params.iter().skip(k).take(3) {
+                    out.push(ResolvedArg {
+                        span: a.span,
+                        value: ResolvedExpr {
+                            span: a.span,
+                            vt: *vt,
+                            kind: RExprKind::IntLit(0),
+                        },
+                        name: None,
+                        moved: false,
+                    });
+                }
+                k += 3;
+                continue;
+            };
+            let mut push = |r: &mut Self, l: LocalRef, vt: VT| {
+                out.push(ResolvedArg {
+                    span: a.span,
+                    value: r.slice_read(l, vt, a.span),
+                    name: None,
+                    moved: false,
+                });
+            };
+            // The argument carries the owner's own type: a different
+            // element type than the parameter's is the ordinary call
+            // type mismatch.
+            let root_vt = self.locals[sl.root.0].vt;
+            push(self, sl.root, root_vt);
+            push(self, sl.start, params[k + 1]);
+            push(self, sl.len, params[k + 2]);
+            k += 3;
+        }
+        out.extend(rest);
+        Some(out)
+    }
+
+    /// PLAN-1347: a slice marker that survives to a statement is a slice
+    /// used as a value — every legal read consumed it already.
+    fn reject_slice_leaks(&mut self, stmts: &mut [RStmt]) {
+        if self.slice_aliases.is_empty() {
+            return;
+        }
+        for s in stmts.iter_mut() {
+            let exprs: Vec<&mut ResolvedExpr> = match s {
+                RStmt::Let { value, .. }
+                | RStmt::Assign { value, .. }
+                | RStmt::Return { value, .. }
+                | RStmt::ExprStmt { value, .. }
+                | RStmt::Fail { value, .. } => vec![value],
+                RStmt::If { cond, .. } | RStmt::While { cond, .. } => vec![cond],
+                _ => continue,
+            };
+            for e in exprs {
+                let span = e.span;
+                let mut leak = false;
+                agg_lower::visit_local_refs_expr(e, &mut |l| {
+                    if self.slice_of(*l).is_some() {
+                        leak = true;
+                    }
+                });
+                if leak {
+                    self.bind_err(
+                        "source.slice-escape",
+                        "a slice is not a value: read it with `s[i]` or `s.len()`, or pass it to a `Slice<T>` parameter".to_string(),
+                        span,
+                    );
+                }
+            }
+        }
+    }
+
+    /// PLAN-1347: one slot of an expanded `Slice<T>` parameter.
+    #[allow(clippy::too_many_arguments)]
+    fn push_slice_param(
+        &mut self,
+        name: String,
+        vt: VT,
+        span: Span,
+        param_names: &mut Vec<String>,
+        params: &mut Vec<VT>,
+        param_modes: &mut Vec<bool>,
+    ) -> LocalRef {
+        let lref = LocalRef(self.locals.len());
+        let index = params.len() as u32;
+        self.locals.push(LocalDecl {
+            name: name.clone(),
+            vt,
+            mutable: false,
+            is_param: true,
+            mode: ast::ParamMode::Default,
+            param_index: Some(index),
+            capture_index: None,
+            cell: false,
+            is_capture: false,
+            span,
+        });
+        self.scopes[0].names.insert(name.clone(), lref);
+        self.declared_names.insert(name.clone());
+        param_names.push(name);
+        params.push(vt);
+        param_modes.push(false);
+        lref
+    }
+
     fn bind_text_mut_alias(&mut self, alias: &ast::Ident, root: LocalRef, span: Span) {
         if !self.locals[root.0].mutable {
             self.bind_err("source.immutable", "text .mut needs a mutable owner", span);
@@ -8552,6 +9164,17 @@ impl<'a, 's> FnResolver<'a, 's> {
             let source_mutable = self.locals[source_local.0].mutable;
             let source_cell = self.locals[source_local.0].cell;
             let owned = self.vt_is_coll_owned(source_vt);
+            if self
+                .lookup(&capture.name)
+                .is_some_and(|l| self.slice_of(l).is_some())
+            {
+                self.bind_err(
+                    "source.slice-escape",
+                    "a slice is not captured by a closure; pass it to a `Slice<T>` parameter instead".to_string(),
+                    capture.span,
+                );
+                continue;
+            }
             let (mode, body_vt, moved, writable, cell) = match decide_capture(
                 source_vt,
                 source_mutable,
@@ -8710,6 +9333,8 @@ impl<'a, 's> FnResolver<'a, 's> {
         let old_moved = std::mem::replace(&mut self.moved_locals, BTreeSet::new());
         let old_borrowed = std::mem::replace(&mut self.borrowed_closure_locals, BTreeSet::new());
         let old_iterate = std::mem::replace(&mut self.iterate_targets, Vec::new());
+        let old_slices = std::mem::replace(&mut self.slice_aliases, BTreeMap::new());
+        let old_plain = std::mem::take(&mut self.slice_plain_reads);
         let old_ctrl_frames = std::mem::replace(&mut self.ctrl_frames, Vec::new());
         let old_ctrl_state = self.ctrl_state.take();
         let old_catch_errs = std::mem::replace(&mut self.catch_err_locals, Vec::new());
@@ -8829,6 +9454,8 @@ impl<'a, 's> FnResolver<'a, 's> {
         self.moved_locals = old_moved;
         self.borrowed_closure_locals = old_borrowed;
         self.iterate_targets = old_iterate;
+        self.slice_aliases = old_slices;
+        self.slice_plain_reads = old_plain;
         self.ctrl_frames = old_ctrl_frames;
         self.ctrl_state = old_ctrl_state;
         self.catch_err_locals = old_catch_errs;
@@ -12119,6 +12746,10 @@ impl<'a, 's> FnResolver<'a, 's> {
             let _ = self.expr_iterative(&pa.value);
             return;
         };
+        // PLAN-1347: a whole-list replacement moves the owner of a live slice.
+        if pa.steps.is_empty() {
+            self.check_slice_root_free(xl, span);
+        }
         if pa.steps.is_empty()
             && self.py_locals.contains(&xl)
             && !matches!(pa.op, ast::PlaceOp::Set)
@@ -15878,8 +16509,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             && name.name == "pop"
             && matches!(elem, VT::Rec(_) | VT::Dyn);
         // Structural modification of an iterated list is a compile reject.
-        if record_pop || matches!(name.name.as_str(), "push" | "insert" | "remove" | "clear") {
+        if record_pop || matches!(name.name.as_str(), "push" | "insert" | "remove" | "pop" | "clear") {
             if let RExprKind::ReadLocal(l) = recv.kind {
+                self.check_slice_root_free(l, name.span);
                 let hit: Option<Span> = self
                     .iterate_targets
                     .iter()
@@ -18323,8 +18955,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                 next
             };
             let Some(s) = action else {
-                let frame = stack.pop().expect("resolve frame");
+                let mut frame = stack.pop().expect("resolve frame");
                 self.scopes.pop();
+                // PLAN-1347: a named slice ends with its defining block.
+                let depth = self.scopes.len();
+                self.slice_aliases.retain(|_, a| a.depth < depth);
+                let plain = std::mem::take(&mut self.slice_plain_reads);
+                for sp in plain {
+                    self.bind_err(
+                        "source.slice-escape",
+                        "a slice is not a value: read it with `s[i]` or `s.len()`, or pass it to a `Slice<T>` parameter".to_string(),
+                        sp,
+                    );
+                }
+                self.reject_slice_leaks(&mut frame.stmts);
                 if matches!(frame.cont, RCont::WhileArm { .. } | RCont::LoopArm { .. }
                     | RCont::TryBody { .. } | RCont::TryCatch { .. })
                 {
@@ -18927,6 +19571,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                 // index place (list-set semantics; the same op `.set(i, v)`
                 // lowers to). Base must be a List local.
                 Stmt::IndexAssign(ia) => {
+                    if let Some(l) = self.lookup(&ia.base.name) {
+                        if self.slice_of(l).is_some() {
+                            self.bind_err(
+                                "source.slice-escape",
+                                "a slice is read-only: assign to the owner list instead".to_string(),
+                                ia.span,
+                            );
+                            continue;
+                        }
+                    }
                     let Some(xl) = self.lookup(&ia.base.name) else {
                         self.bind_err(
                             "source.undefined",
@@ -19034,6 +19688,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // a fresh owned rvalue transfers at commit (same rule
                     // as push); an owned local must move explicitly.
                     self.check_store_value(&elem, &mut value, ia.base.span, "storing");
+                    // PLAN-1347: the owner of a live slice stays unchanged.
+                    self.check_slice_root_free(xl, ia.span);
                     // structural modification of an iterated list rejects
                     // (same contract as `.set`).
                     if let Some(hit) = self
@@ -19102,6 +19758,89 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 continue;
                             }
                         }
+                    }
+                    // PLAN-1347: a named slice is not copied into a new binding.
+                    if self.profile.is_auto_language() && ann.is_none() {
+                        if let ExprKind::Var(v) = &value.kind {
+                            let copied = self
+                                .lookup(&v.name)
+                                .filter(|l| self.slice_of(*l).is_some_and(|a| a.named))
+                                .is_some();
+                            if copied && v.name != name.name {
+                                self.take_slice_read(value.span);
+                                self.bind_err(
+                                    "source.slice-escape",
+                                    "a slice binding is not copied; take a new slice of the owner with `xs.slice(lo, hi)`".to_string(),
+                                    value.span,
+                                );
+                                self.declared_names.insert(name.name.clone());
+                                continue;
+                            }
+                        }
+                    }
+                    // PLAN-1347: `let s = xs.slice(lo, hi)` binds a slice.
+                    if self.profile.is_auto_language()
+                        && matches!(
+                            &value.kind,
+                            ExprKind::MethodCall { name: m, recv, .. }
+                                if m.name == "slice"
+                                    && matches!(&recv.kind, ExprKind::Var(v)
+                                        if self.lookup(&v.name)
+                                            .is_some_and(|l| matches!(self.locals[l.0].vt, VT::List(_))))
+                        )
+                    {
+                        if let Some(ann) = ann {
+                            self.bind_err(
+                                "source.slice-position",
+                                "a slice binding takes no type annotation; `Slice<T>` is a parameter type".to_string(),
+                                ann.span,
+                            );
+                        }
+                        let bound_span = value.span;
+                        let resolved = self.expr_iterative(value);
+                        let RExprKind::ReadLocal(source) = resolved.kind else {
+                            self.declared_names.insert(name.name.clone());
+                            continue;
+                        };
+                        let Some(a) = self.slice_of(source) else {
+                            self.declared_names.insert(name.name.clone());
+                            continue;
+                        };
+                        let scope = self.scopes.last().expect("binding scope");
+                        if scope.names.contains_key(&name.name) {
+                            self.bind_err(
+                                "source.duplicate",
+                                format!(
+                                    "local `{}` is declared more than once in this block",
+                                    name.name
+                                ),
+                                name.span.join(bound_span),
+                            );
+                            continue;
+                        }
+                        self.declared_names.insert(name.name.clone());
+                        let bound = self.new_slice_marker(
+                            &SliceAlias {
+                                name: name.name.clone(),
+                                ..a
+                            },
+                            true,
+                        );
+                        self.scopes
+                            .last_mut()
+                            .expect("binding scope")
+                            .names
+                            .insert(name.name.clone(), bound);
+                        self.emit_stmt(RStmt::Let {
+                            local: bound,
+                            value: ResolvedExpr {
+                                span: bound_span,
+                                vt: VT::I32,
+                                kind: RExprKind::IntLit(0),
+                            },
+                            span: *span,
+                        });
+                        continue;
                     }
                     // PLAN-962 (L-16): a NON-EMPTY array literal in the
                     // let/var initializer position desugars at the
@@ -19916,6 +20655,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                             ),
                             target.base.span,
                         );
+                    }
+                    // PLAN-1347: a whole-list replacement moves the owner of a
+                    // live slice.
+                    if target.path.is_empty() {
+                        if let Some(l) = self.lookup(&target.base.name) {
+                            self.check_slice_root_free(l, *span);
+                        }
                     }
                     if self.resolve_age_option_member_assign(target, value, *span) {
                         continue;
@@ -21088,6 +21834,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                         // way a package does — `for l in text.lines()` binds a
                         // local for the one evaluation; its element type is
                         // still read off the statically known list.
+                        // PLAN-1347: `for x in s` does not iterate a slice.
+                        if let ast::ExprKind::Var(id) = &iter.kind {
+                            if self.lookup(&id.name).is_some_and(|l| self.slice_of(l).is_some()) {
+                                self.bind_err(
+                                    "source.slice-escape",
+                                    "`for` does not iterate a slice; iterate the owner list or index the slice".to_string(),
+                                    id.span,
+                                );
+                                continue;
+                            }
+                        }
                         if (self.coll.age_package || self.profile.is_auto_language())
                             && matches!(iter_val.vt, VT::List(_))
                         {
@@ -21114,7 +21871,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                     } else {
                         match &iter.kind {
-                            ast::ExprKind::Var(id) => match self.lookup(&id.name) {
+                            ast::ExprKind::Var(id) => match self
+                                .lookup(&id.name)
+                                .filter(|l| self.slice_of(*l).is_some())
+                            {
+                                Some(_) => self.bind_err(
+                                    "source.slice-escape",
+                                    "`for` does not iterate a slice; iterate the owner list or index the slice".to_string(),
+                                    id.span,
+                                ),
+                                None => match self.lookup(&id.name) {
                                 Some(local) => self.bind_err(
                                     "source.iterate-scrutinee",
                                     format!(
@@ -21129,7 +21895,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     format!("no local named `{}` in scope", id.name),
                                     id.span,
                                 ),
-                            },
+                            }},
                             _ => self.bind_err(
                                 "source.iterate-scrutinee",
                                 "for-in iterates a List local in this profile".to_string(),
@@ -21339,6 +22105,15 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     fn expr(&mut self, e: &Expr) -> ResolvedExpr {
+        // PLAN-1347: a slice marker read as a plain value; a legal use claims
+        // it (`take_slice_read`), the rest report at the end of the body.
+        if let ExprKind::Var(id) = &e.kind {
+            if let Some(l) = self.lookup(&id.name) {
+                if self.slice_of(l).is_some() {
+                    self.slice_plain_reads.push(e.span);
+                }
+            }
+        }
         match &e.kind {
             // PLAN-968: `await`/`go` are desugared into `__sched_*`
             // intrinsic calls BEFORE resolve (sched_desugar); a stray node
@@ -21704,6 +22479,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                         );
                     }
                     return self.py_op_call("py_getitem", e.span, frame);
+                }
+                // PLAN-1347: `s[i]` on a slice is a guarded read of the owner.
+                if let RExprKind::ReadLocal(l) = &recv.kind {
+                    if let Some(a) = self.slice_of(*l) {
+                        self.take_slice_read(recv.span);
+                        return self.resolve_slice_index(&a, idx, e.span);
+                    }
                 }
                 match recv.vt {
                     VT::Str | VT::StrOwned if self.coll.generated_world_dialect => {
@@ -27172,6 +27954,33 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
             };
         }
+        // PLAN-1347: a slice answers `len` only; a list answers `slice`.
+        if self.profile.is_auto_language() {
+            if let RExprKind::ReadLocal(l) = &recv.kind {
+                if let Some(a) = self.slice_of(*l) {
+                    if name.name == "len" && args.is_empty() {
+                        self.take_slice_read(recv.span);
+                        return self.slice_read(a.len, VT::I32, span);
+                    }
+                    self.take_slice_read(recv.span);
+                    self.bind_err(
+                        "source.slice-escape",
+                        "a slice is read-only: use `s[i]`, `s.len()` or pass it to a `Slice<T>` parameter".to_string(),
+                        span,
+                    );
+                    return ResolvedExpr {
+                        span,
+                        vt: VT::I32,
+                        kind: RExprKind::IntLit(0),
+                    };
+                }
+            }
+            if name.name == "slice" {
+                if let VT::List(li) = recv.vt {
+                    return self.resolve_list_slice(li, recv, args, span);
+                }
+            }
+        }
         // PLAN-864: List receivers route to the collections method table.
         if let VT::List(li) = recv.vt {
             return self.resolve_list_method(li, name, recv, args, span);
@@ -28783,6 +29592,12 @@ impl<'a, 's> FnResolver<'a, 's> {
             .cloned()
             .or_else(|| self.sigs.get(&callee.name).cloned());
         if let Some(sig) = callee_sig {
+            // PLAN-1347: a `Slice<T>` parameter is three parameters.
+            if self.profile.is_auto_language() {
+                rargs = self
+                    .expand_slice_args(&callee.name, &sig.param_names, &sig.params, rargs, call_span)
+                    .unwrap_or_default();
+            }
             if self.coll.scoped_iter_fns.contains(&sig.index)
                 && self.scoped_iter_site != Some(call_span)
             {
@@ -30114,6 +30929,18 @@ impl<'a, 's> FnResolver<'a, 's> {
         args: &[ResolvedArg],
         call_span: Span,
     ) {
+        // PLAN-1347: a slice argument that was not expanded is not a value.
+        for a in args {
+            if let RExprKind::ReadLocal(l) = &a.value.kind {
+                if self.slice_of(*l).is_some() {
+                    self.bind_err(
+                        "source.slice-escape",
+                        "a slice is only passed to a `Slice<T>` parameter".to_string(),
+                        a.span,
+                    );
+                }
+            }
+        }
         for a in args {
             let shared_list_arg = self.profile.is_auto_language()
                 && !a.moved

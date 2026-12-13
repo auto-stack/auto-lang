@@ -18,6 +18,8 @@ suite { schema: "autolang.suite/2", id: "language", include: [
   "language/07_collections/list-places.case.ad",
   // PLAN-1346: the dynamic-array type spelling `[]T` is `List<T>`.
   "language/07_collections/array-type-syntax.case.ad",
+  // PLAN-1347: the read-only array slice `Slice<T>`.
+  "language/07_collections/array-slice.case.ad",
   "language/08_types/variants.case.ad",
   "language/08_types/operator-methods.case.ad",
   "language/09_patterns/nested-match.case.ad",
