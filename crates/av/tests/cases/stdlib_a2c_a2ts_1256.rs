@@ -63,8 +63,8 @@ fn compile_pure(backend: AssemblyBackend, src: &str, _keep_ids: &[&str]) -> Pack
         })
 }
 
-fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: i32) {
-    // 1. AV oracle
+fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<i32>) {
+    // 1. AV oracle (computed once and reused across A2C / A2TS)
     let av_prod = compile_pure(AssemblyBackend::Av, src, keep_ids);
     let av_store = scratch(&format!("{tag}_av"));
     let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
@@ -79,10 +79,14 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: i32) {
         .run_platform_value_with(&limits, &CancelFlag::default(), None, &[], &mut pio)
         .expect("av run");
     let _ = std::fs::remove_dir_all(&av_store);
-    assert!(
-        matches!(av_out, ExecOutcome::Success { value: Value::I32(n), .. } if n == expected),
-        "{tag} AV mismatch: expected {expected}, got {av_out:?}"
-    );
+    let expected = match (expected, av_out) {
+        (Some(want), ExecOutcome::Success { value: Value::I32(n), .. }) => {
+            assert_eq!(n, want, "{tag} AV mismatch");
+            want
+        }
+        (None, ExecOutcome::Success { value: Value::I32(n), .. }) => n,
+        (_, other) => panic!("{tag} AV oracle failed: {other:?}"),
+    };
 
     // 2. A2C (CTargetProvider + MSVC cl; pure-Auto stdlib_assembled_files has no provider files)
     let a2c_store = scratch(&format!("{tag}_a2c_store"));
@@ -259,7 +263,7 @@ fn main() int {
 }
 "#;
     // a=6, b=16, c=3, d=1, e=1, f=1, g=0, mv=0, bi=0, gc=4, hx=4, pr=0, er=0, tc=0 => 36
-    verify_av_a2c_a2ts("batch1", src, &keep, 36);
+    verify_av_a2c_a2ts("batch1", src, &keep, Some(36));
 }
 
 #[test]
@@ -308,19 +312,7 @@ fn main() int {
     return u + sh.len() + gz.len() + dm + un + js.len() + cs.len() + rx + ms + io + co + al + sp + di
 }
 "#;
-    let av_prod = compile_pure(AssemblyBackend::Av, src, &keep);
-    let av_store = scratch("batch2_oracle");
-    let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
-    let mut pio = Win32PlatformIo::default();
-    let (av_out, _) = av_tgt
-        .run_platform_value_with(&ExecLimits::default(), &CancelFlag::default(), None, &[], &mut pio)
-        .expect("av run");
-    let _ = std::fs::remove_dir_all(&av_store);
-    let expected = match av_out {
-        ExecOutcome::Success { value: Value::I32(n), .. } => n,
-        other => panic!("batch2 AV oracle failed: {other:?}"),
-    };
-    verify_av_a2c_a2ts("batch2", src, &keep, expected);
+    verify_av_a2c_a2ts("batch2", src, &keep, None);
 }
 
 #[test]
@@ -353,19 +345,7 @@ fn main() int {
     return acc
 }
 "#;
-    let av_prod = compile_pure(AssemblyBackend::Av, src, &keep);
-    let av_store = scratch("batch3_oracle");
-    let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
-    let mut pio = Win32PlatformIo::default();
-    let (av_out, _) = av_tgt
-        .run_platform_value_with(&ExecLimits::default(), &CancelFlag::default(), None, &[], &mut pio)
-        .expect("av run");
-    let _ = std::fs::remove_dir_all(&av_store);
-    let expected = match av_out {
-        ExecOutcome::Success { value: Value::I32(n), .. } => n,
-        other => panic!("batch3 AV oracle failed: {other:?}"),
-    };
-    verify_av_a2c_a2ts("batch3", src, &keep, expected);
+    verify_av_a2c_a2ts("batch3", src, &keep, None);
 }
 
 #[test]
@@ -398,17 +378,5 @@ fn main() int {
     return acc
 }
 "#;
-    let av_prod = compile_pure(AssemblyBackend::Av, src, &keep);
-    let av_store = scratch("batch4_oracle");
-    let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
-    let mut pio = Win32PlatformIo::default();
-    let (av_out, _) = av_tgt
-        .run_platform_value_with(&ExecLimits::default(), &CancelFlag::default(), None, &[], &mut pio)
-        .expect("av run");
-    let _ = std::fs::remove_dir_all(&av_store);
-    let expected = match av_out {
-        ExecOutcome::Success { value: Value::I32(n), .. } => n,
-        other => panic!("batch4 AV oracle failed: {other:?}"),
-    };
-    verify_av_a2c_a2ts("batch4", src, &keep, expected);
+    verify_av_a2c_a2ts("batch4", src, &keep, None);
 }

@@ -248,9 +248,10 @@ suite { schema: "autolang.suite/2", id: "atom", include: ["atom.case.ad"] }
     assert_eq!(status_of(&report, "c"), Status::Error);
 }
 
-/// v1/v2 compatibility: the legacy pilot suite still runs green with the
-/// probe seam present (the decoder change is a strict v2 superset; the
-/// v1 path is untouched).
+/// v1/v2 compatibility: the legacy pilot suite still decodes cleanly through the
+/// v1 path with the probe seam present (the decoder change is a strict v2
+/// superset; the v1 path is untouched) and returns only the exact PLAN-1317
+/// retired-engine verdicts without any decode, schema, or probe errors.
 #[test]
 fn probe_adapter_v1_pilot_untouched() {
     let suite_dir = PathBuf::from(env!("AUTO_LANG_HOST_DIR")).join("test/cases/pilot");
@@ -258,12 +259,30 @@ fn probe_adapter_v1_pilot_untouched() {
     let out = out_of(&root, "out");
     let report = run_suite(&suite_dir.join("pilot.suite.ad"), &out, &Limits::defaults())
         .expect("pilot suite still runs");
-    assert!(!report.results.is_empty());
+    assert!(
+        report.load_errors.is_empty(),
+        "v1 pilot load errors: {:?}",
+        report.load_errors
+    );
+    assert!(
+        report.coverage_gaps.is_empty(),
+        "v1 pilot coverage gaps: {:?}",
+        report.coverage_gaps
+    );
+    assert_eq!(report.results.len(), 24, "pilot suite check count");
     for r in &report.results {
-        assert_ne!(
-            r.status,
-            Status::Error,
-            "pilot check {} errored",
+        let expected = match (r.adapter.as_str(), r.action.as_str()) {
+            ("avm", "run") => "ace.avm/vm-retired: legacy AutoVM execution retired by PLAN-1317",
+            ("a2r", "emit") => {
+                "ace.a2r/legacy-trans-retired: legacy Auto->Rust transpiler retired by PLAN-1317"
+            }
+            other => panic!("unexpected pilot adapter/action {other:?}"),
+        };
+        assert_eq!(r.status, Status::Error, "pilot check {} status", r.check_id);
+        assert_eq!(
+            r.detail.as_deref(),
+            Some(expected),
+            "pilot check {} must surface PLAN-1317 retirement (not decode/probe failure)",
             r.check_id
         );
     }

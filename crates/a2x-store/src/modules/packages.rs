@@ -44,34 +44,32 @@ fn pkg_mapped_origins(
     bound: &BoundPackages,
     fragments: &[Fragment],
 ) -> Result<Vec<(usize, (u32, u32))>, String> {
+    let mut fn_spans: std::collections::HashMap<&str, (u32, u32)> =
+        std::collections::HashMap::with_capacity(bound.program.items.len());
+    for i in &bound.program.items {
+        if let ace_core::source::ast::Item::Fn(f) = i {
+            fn_spans
+                .entry(f.name.name.as_str())
+                .or_insert((f.span.start as u32, f.span.end as u32));
+        }
+    }
     fragments
         .iter()
         .map(|r| {
-            let f = bound
-                .program
-                .items
-                .iter()
-                .find_map(|i| match i {
-                    ace_core::source::ast::Item::Fn(f) if f.name.name == r.name => Some(f),
-                    _ => None,
-                });
             // PLAN-972 (T-03): synthetic closure-body fns have no AST item
             // of their own — their source-map origin rides the CreateClosure
             // site (a named source-map follow-up); (0,0) here keeps the
             // fragment mapping honest without blocking the cold target.
-            let f = match f {
-                Some(f) => f,
-                None if r.name.starts_with("__closure") => {
-                    return Ok((r.index, (0, 0)));
-                }
-                None => {
-                    return Err(format!(
-                        "A2X packages fragment `{}` is not a free function (type-bound methods close with the A2X follow-up)",
-                        r.name
-                    ))
-                }
-            };
-            Ok((r.index, (f.span.start as u32, f.span.end as u32)))
+            if let Some(&span) = fn_spans.get(r.name.as_str()) {
+                Ok((r.index, span))
+            } else if r.name.starts_with("__closure") {
+                Ok((r.index, (0, 0)))
+            } else {
+                Err(format!(
+                    "A2X packages fragment `{}` is not a free function (type-bound methods close with the A2X follow-up)",
+                    r.name
+                ))
+            }
         })
         .collect()
 }
@@ -172,6 +170,8 @@ impl PackageA2xTarget {
             collections: family == Family::Collections,
         };
         let runtime_sha = sha256_hex(root.runtime.as_bytes());
+        let mut indexed_texts: Vec<(usize, String)> =
+            Vec::with_capacity(view.functions().len());
         for f in view.functions() {
             let r = &inner.resident[&(root.backend.clone(), f.source_name.into())];
             let key = inner.fragment_key_with_context(f, &r.sem_fp, &runtime_sha, None);
@@ -180,17 +180,22 @@ impl PackageA2xTarget {
                 .get_artifact(inner.layer_fragment().id, &key)
                 .map_err(|e| format!("{e:?}"))?
                 .ok_or("new A2X packages fragment absent")?;
+            let digest = sha256_hex(&a.payload);
+            let text = String::from_utf8(a.payload).map_err(|e| format!("{e:?}"))?;
             root.fragments.push(Fragment {
                 name: r.source_name.clone(),
                 index: r.def_index,
                 sem_fp: r.sem_fp.clone(),
                 artifact: a.artifact_id,
-                digest: sha256_hex(&a.payload),
+                digest,
                 context: String::new(),
             });
+            indexed_texts.push((r.def_index, text));
         }
         root.fragments.sort_by_key(|r| r.index);
-        let current = Self::assemble(&inner, &mut root, &product.bound, &view)?;
+        indexed_texts.sort_by_key(|(idx, _)| *idx);
+        let texts: Vec<String> = indexed_texts.into_iter().map(|(_, t)| t).collect();
+        let current = Self::assemble_with_texts(&inner, &mut root, &product.bound, &view, Some(texts))?;
         Ok(Self {
             inner,
             root,
@@ -204,7 +209,20 @@ impl PackageA2xTarget {
         bound: &BoundPackages,
         view: &SemanticView,
     ) -> Result<Assembly, String> {
-        let text = read_pkg_fragments(inner, root)?;
+        Self::assemble_with_texts(inner, root, bound, view, None)
+    }
+
+    fn assemble_with_texts(
+        inner: &A2xSession,
+        root: &mut PkgRoot,
+        bound: &BoundPackages,
+        view: &SemanticView,
+        prefetched_texts: Option<Vec<String>>,
+    ) -> Result<Assembly, String> {
+        let text = match prefetched_texts {
+            Some(t) => t,
+            None => read_pkg_fragments(inner, root)?,
+        };
         let origins = pkg_mapped_origins(bound, &root.fragments)?;
         let fragments = root
             .fragments

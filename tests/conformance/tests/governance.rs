@@ -28,6 +28,10 @@ const M1_ENTRY_SUITE: &str = concat!(
     env!("AUTO_LANG_HOST_DIR"),
     "/test/cases/ace-m1/entry-862/entry-unit-862.suite.ad"
 );
+const COVER_977_SUITE: &str = concat!(
+    env!("AUTO_LANG_HOST_DIR"),
+    "/test/cases/ace-m2/cover-977/cover-977.suite.ad"
+);
 const D_SOURCE: &str = concat!(env!("AUTO_LANG_HOST_DIR"), "/test/cases/governance-887/src");
 // pilot-recorded sha256 of the three D-group sources (identity must not drift).
 const SHA_ARITH: &str = "cb898749d76e51fdaf6c6636920ccdb4f415fc1cffd1e2497636b38cc2469807";
@@ -92,10 +96,57 @@ fn first_wave_suite_admits_and_lists() {
 /// (admission forbids cross-root includes, so identity is kept in place).
 #[test]
 fn reuse_obligations_run_green_via_original_suites() {
-    for (name, suite) in [
-        ("ace-m1-base", M1_BASE_SUITE),
-        ("entry-862", M1_ENTRY_SUITE),
-    ] {
+    const VM_RETIRED: &str = "ace.avm/vm-retired: legacy AutoVM execution retired by PLAN-1317";
+    const A2R_RETIRED: &str =
+        "ace.a2r/legacy-trans-retired: legacy Auto->Rust transpiler retired by PLAN-1317";
+
+    let base_out = temp_dir("reuse-ace-m1-base");
+    let base_json = base_out.join("report.json");
+    let base_run = auto_case(&[
+        "run",
+        "--suite",
+        M1_BASE_SUITE,
+        "--out",
+        base_out.to_str().unwrap(),
+        "--json-out",
+        base_json.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        base_run.status.code(),
+        Some(2),
+        "ace-m1-base reports PLAN-1317 retired engine errors alongside passing live checks:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&base_run.stdout),
+        String::from_utf8_lossy(&base_run.stderr)
+    );
+    let base_report: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&base_json).expect("base report"))
+            .expect("base report json");
+    let base_results = base_report["results"].as_array().expect("results");
+    assert_eq!(base_results.len(), 97);
+    let mut live_count = 0usize;
+    let mut avm_count = 0usize;
+    let mut a2r_count = 0usize;
+    for r in base_results {
+        match r["adapter"].as_str() {
+            Some("avm") => {
+                avm_count += 1;
+                assert_eq!(r["status"], "ERROR", "{r}");
+                assert_eq!(r["detail"].as_str(), Some(VM_RETIRED), "{r}");
+            }
+            Some("a2r") => {
+                a2r_count += 1;
+                assert_eq!(r["status"], "ERROR", "{r}");
+                assert_eq!(r["detail"].as_str(), Some(A2R_RETIRED), "{r}");
+            }
+            _ => {
+                live_count += 1;
+                assert_eq!(r["status"], "PASS", "live M1 check must pass: {r}");
+            }
+        }
+    }
+    assert_eq!((live_count, avm_count, a2r_count), (42, 29, 26));
+
+    for (name, suite) in [("entry-862", M1_ENTRY_SUITE), ("cover-977", COVER_977_SUITE)] {
         let out = temp_dir(&format!("reuse-{name}"));
         let run = auto_case(&["run", "--suite", suite, "--out", out.to_str().unwrap()]);
         assert!(
@@ -603,6 +654,8 @@ fn v07_subset_selection_only() {
 /// suite run (a2r-snapshot checks carry declared artifact oracles).
 #[test]
 fn v07_emit_not_run() {
+    const A2R_RETIRED: &str =
+        "ace.a2r/legacy-trans-retired: legacy Auto->Rust transpiler retired by PLAN-1317";
     let out = temp_dir("v07-emit");
     let json_out = out.join("report.json");
     let run = auto_case(&[
@@ -614,9 +667,10 @@ fn v07_emit_not_run() {
         "--json-out",
         json_out.to_str().unwrap(),
     ]);
-    assert!(
-        run.status.success(),
-        "M1 emit-bearing run must pass:\n{}",
+    assert_eq!(
+        run.status.code(),
+        Some(2),
+        "M1 emit-bearing run surfaces PLAN-1317 retired checks:\n{}",
         String::from_utf8_lossy(&run.stdout)
     );
     let report: serde_json::Value =
@@ -624,16 +678,52 @@ fn v07_emit_not_run() {
             .expect("report json");
     let results = report["results"].as_array().expect("results");
     let emit: Vec<_> = results.iter().filter(|r| r["action"] == "emit").collect();
-    assert!(!emit.is_empty(), "the M1 suite must carry a2r emit checks");
+    assert_eq!(emit.len(), 26, "the M1 suite must carry 26 a2r emit checks");
     for r in emit {
-        assert_eq!(r["status"], "PASS");
+        assert_eq!(r["status"], "ERROR", "retired emit stays ERROR: {r}");
+        assert_eq!(r["detail"].as_str(), Some(A2R_RETIRED), "{r}");
         assert_ne!(r["action"], "run", "emit must never claim run");
     }
-    let run_actions: Vec<_> = results.iter().filter(|r| r["action"] == "run").collect();
+    let live_run_actions: Vec<_> = results
+        .iter()
+        .filter(|r| r["action"] == "run" && r["adapter"] != "avm")
+        .collect();
+    assert_eq!(live_run_actions.len(), 42);
+    for r in live_run_actions {
+        assert_eq!(r["status"], "PASS", "live M1 run check must pass: {r}");
+    }
+
+    // Live replacement verification: cover-977 exercises live emit-only legs
+    // (`a2r-emit`, `a2c-emit`) alongside live run legs (`av-native`, `ac-native`, `a2py-run`).
+    let cov_out = temp_dir("v07-emit-cover977");
+    let cov_json = cov_out.join("report.json");
+    let cov_run = auto_case(&[
+        "run",
+        "--suite",
+        COVER_977_SUITE,
+        "--out",
+        cov_out.to_str().unwrap(),
+        "--json-out",
+        cov_json.to_str().unwrap(),
+    ]);
     assert!(
-        !run_actions.is_empty(),
-        "the M1 suite must carry real run checks"
+        cov_run.status.success(),
+        "cover-977 live emit/run suite must pass:\n{}",
+        String::from_utf8_lossy(&cov_run.stdout)
     );
+    let cov_report: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cov_json).expect("cover report"))
+            .expect("cover report json");
+    let cov_results = cov_report["results"].as_array().expect("cover results");
+    assert_eq!(cov_results.len(), 5);
+    for check in ["av-native", "ac-native", "a2py-run", "a2r-emit", "a2c-emit"] {
+        assert!(
+            cov_results
+                .iter()
+                .any(|r| r["check"] == check && r["status"] == "PASS"),
+            "missing passing cover-977 check `{check}`"
+        );
+    }
 }
 
 /// PLAN-1057 + PLAN-1059: CLI wiring regression for the active AutoDown document

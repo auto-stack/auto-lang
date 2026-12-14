@@ -253,7 +253,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
 }
 
 #[test]
-fn wave9c_1279_protocols_six_backends() {
+fn wave9c_1279_protobuf_six_backends() {
     let pb_src = r#"
 use std.protobuf.pb_enc_varint_field
 use std.protobuf.pb_enc_sint_field
@@ -292,7 +292,10 @@ fn main() int {
         &["option", "bytes", "bits", "protobuf"],
         1279,
     );
+}
 
+#[test]
+fn wave9c_1279_http2_hpack_six_backends() {
     let h2_src = r#"
 use std.hpack.hpack_tbl_add
 use std.hpack.hpack_tbl_count
@@ -362,7 +365,10 @@ fn main() int {
         &["option", "bytes", "bits", "hpack", "http2"],
         1279,
     );
+}
 
+#[test]
+fn wave9c_1279_lz4_zstd_six_backends() {
     let comp_src = r#"
 use std.lz4.lz4_compress_frame
 use std.lz4.lz4_decompress_frame
@@ -420,7 +426,10 @@ fn main() int {
         &["bits", "lz4", "zstd"],
         1279,
     );
+}
 
+#[test]
+fn wave9c_1279_jwt_hs256_six_backends() {
     let jwt_hs256_src = r#"
 use std.jwt.jwt_sign_hs256
 use std.jwt.jwt_verify_hs256
@@ -459,7 +468,10 @@ fn main() int {
         &["bytes", "digest", "crypto", "cryptox", "ecc", "jwt"],
         1279,
     );
+}
 
+#[test]
+fn wave9c_1279_jwt_eddsa_sign_six_backends() {
     let jwt_eddsa_sign_src = r#"
 use std.jwt.jwt_sign_eddsa
 
@@ -497,7 +509,10 @@ fn main() int {
         &["bytes", "digest", "crypto", "cryptox", "ecc", "jwt"],
         1279,
     );
+}
 
+#[test]
+fn wave9c_1279_jwt_eddsa_verify_six_backends() {
     let jwt_eddsa_verify_src = r#"
 use std.jwt.jwt_verify_eddsa
 use std.jwt.JWT_ERR_SIG
@@ -538,7 +553,10 @@ fn main() int {
         &["bytes", "digest", "crypto", "cryptox", "ecc", "jwt"],
         1279,
     );
+}
 
+#[test]
+fn wave9c_1279_totp_six_backends() {
     let totp_src = r#"
 use std.totp.hotp_code
 use std.totp.totp_code_sha1

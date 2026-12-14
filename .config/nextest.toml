@@ -118,9 +118,10 @@ test-group = "ffi-dual"
 filter = 'test(=tests::plan716_supply_probes::plan716_supply::diff_window_census) | test(=tests::turnaround::performance::probe_adapter_turnaround_ipc_hard_gate_p95)'
 threads-required = "num-test-threads"
 
-# PLAN-896: preserve HTTP family serial access across fixed groups.
+# PLAN-896 / Q0: preserve HTTP family serial access for legacy/non-ACE packages;
+# ACE crates bind OS ephemeral ports (127.0.0.1:0) and run safely in parallel.
 [[profile.default.overrides]]
-filter = "test(/http/)"
+filter = "not package(/^(ace-|ase-m0$)/) and test(/http/)"
 test-group = "fixed-http"
 
 # PLAN-1195: A2R compile+rustc+run tests assert a strict <=10s wall gate.

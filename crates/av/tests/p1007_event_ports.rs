@@ -438,10 +438,10 @@ fn execute(
 
 /// How long after the provider acted the executor finished.
 fn since_triggered(run: &Run) -> Duration {
-    run.elapsed
-        - run
-            .triggered
-            .expect("the provider arm reports when it acted")
+    run.elapsed.saturating_sub(
+        run.triggered
+            .expect("the provider arm reports when it acted"),
+    )
 }
 
 fn run(

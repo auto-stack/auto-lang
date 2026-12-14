@@ -15,10 +15,10 @@ Q0 直接按下表分项实施，不占用计划编号。开发和实测记录�
 | Q0-01 | 固定组与模块成本基线 | 核对选例、准备、执行与异常成本，供 02～06 复核 | 已记录 Windows 基线 |
 | Q0-02 | 成本报告与预算比较 | 沿用现有报告器，区分整命令耗时和各阶段成本 | 已接入计时与比较 |
 | Q0-03 | 构建与准备复用 | 核验工具和产物身份，消除重复准备 | 已接入同树复用 |
-| Q0-04 | ACE 执行优化 | 依据 01～03 的净执行成本确定优先级，先查 ace-av、ace-a2x、Torch/BLAS 与重复启动 | 已优化 CST、AV、A2X，聚合目标未达 |
+| Q0-04 | ACE 执行优化 | 依据 01～03 的净执行成本确定优先级，先查 ace-av、ace-a2x、Torch/BLAS 与重复启动 | 8 项剩余失败已闭合；4/8 线程单轮已跑完 6,258 项；距 300s 目标仍有差额 |
 | Q0-05 | 其他职责组优化 | 先查 a2r-std、auto-media-core、auto-tool-execution 与基础设施组，按实测选择 | 已优化图片内核与夹具定位 |
 | Q0-06 | 重建 daily 和 smoke | 01 产出选例表，02 提供计量，03 解决热准备，按 04/05 实际依赖接入。核两种日常入口与覆盖负控 | 已接入日常入口 |
-| Q0-07 | 持续治理、联合验收 | 汇总同版结果、复审流程、责任人和回归阈值，更新规范及后续路线 | 持续预算已接入，联合验收待闭合 |
+| Q0-07 | 持续治理、联合验收 | 汇总同版结果、复审流程、责任人和回归阈值，更新规范及后续路线 | 持续预算已接入；待静默窗单实例 ACE 整单全绿后合入 |
 
 开发可按模块并行。计时窗口单实例，避免用互相抢占资源的结果做预算裁定。
 
@@ -145,3 +145,23 @@ faaaeb779c 上 `cargo t all --timings` 返回 0，整命令 225.63 秒，达到 
 提交 4ebfdb9b6c 包含配额与并发修复。此版本 `cargo t daily` 增量首次 27.604 秒，热启动 11.881 秒，`cargo t` 热启动 11.369 秒，`cargo t smoke` 热启动 3.627 秒。两个日常入口仍是相同的 87 项，smoke 两项。复核 `cargo t all --timings` 返回 0，耗时 224.72 秒，35 个调度单元、1,621 项通过、14 项条件排除。与上表的可计时用例 ID 集合相同。
 
 此版本的 ACE 证据为定向复验。另以 nextest 联合验证存储、配额、恢复、64 KiB 字符串和原生库篡改检查，13 项全部通过，执行 21.53 秒。最近一次 ACE 全量尝试对应 faaaeb779c。运行期间 master 的 2a98ed8b7a 未并入本次测试。Windows 批量不执行 Linux 或 WSL，正式 ace-perf 和外仓 UI、Man 发行验证仍归原入口。已有编译告警留在原日志，未将其计为零告警。日常和 Windows 固定组预算已满足，ACE 未闭合，Q0 暂不合回 master。分支 codex/q0-tests 的原始材料按 q0-tests 在途登记保留，合并时核对并清理。
+
+### ACE 剩余 8 项闭合与执行优化（2026-12-14）
+
+基于 06bca95f50 继续推进 Q0-04，未降低断言要求或删减原始语料，完成 8 项剩余 ACE 失败闭合与系统性耗时优化：
+
+1. **8 项剩余失败闭合**
+   - **7 项 PLAN-1317 退役引擎测试**（[governance.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/tests/conformance/tests/governance.rs)、[language_conformance.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/tests/conformance/tests/host/language_conformance.rs)、[semantics_protocol.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/tests/conformance/tests/host/semantics_protocol.rs)）：对 `M1_BASE_SUITE` / `PROBE_ADAPTER_V1` 等冻结历史语料精确校验 PLAN-1317 退役拒绝错误码与行分母（例如 42 活体 PASS + 29 `avm` 退役 ERROR + 26 `a2r` 退役 ERROR），同时由现役 `ace-m1-entry`、`ace-m2/cover-977` 与活体引擎接替覆盖正确执行、负控、金样漂移及只生成不执行，保留原 `ace-document-base.suite.ad` 迁移清单校验。
+   - **1 项 AP-11 / PLAN-1318 语料清单**（[source.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/tests/conformance/tests/host/source.rs)）：适配 `crates/auto-lang/test/cases/language`（46 个 `.case.ad` / 23 类）、`stdlib/auto` 门槛（`>= 80`）、已退役 VM 路径（`retired-plan-1318`）与 `moved-external` 锚点，保留 AP-11 `oracle=none` 与负控检查，更新 [inventory.json](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/docs/reports/plan827/inventory.json)。
+
+2. **ACE 执行优化**
+   - **消除 `fixed-http` 误串行**（[.config/nextest.toml](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/.config/nextest.toml)、[.config/nextest-full.toml](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/.config/nextest-full.toml)、[.config/nextest-t3.toml](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/.config/nextest-t3.toml)）：ACE 套件使用 `127.0.0.1:0` OS 临时端口，将 `fixed-http` 限定到非 ACE 包（`not package(/^(ace-|ase-m0$)/) and test(/http/)`），80 项并发复测两轮均 80/80 通过（26.34 秒/轮，消除 923.44 秒串行墙钟）。
+   - **标准库闭包裁剪与语法/存储缓存**：[packages.rs (source-query)](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/source-query/src/modules/packages.rs) 对 `std.*` 输入做传递闭包裁剪（`assemble_stdlib_sys_inputs` 保留 `sys_seeds` 维持 PLAN-973/1147/1224 平台车道契约，同时裁掉未用 aggregates 模块）；[binding.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/core/src/source/packages/binding.rs) 为冻结 `STDLIB_PACKAGE` 增加线程局部解析缓存；[packages.rs (a2x-store)](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/a2x-store/src/modules/packages.rs) 用 `HashMap` 替换 O(N²) 起源查找并消除 `cold_family` 二次 SQLite 读盘。
+   - **拆分长尾单测与去重**：[stdlib_autodown_runner_1286.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/av/tests/cases/stdlib_autodown_runner_1286.rs) 拆为 8 分片并附 `stdlib_autodown_1286_shard_coverage_exact`；[wave9c_protocols_1279.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/av/tests/cases/wave9c_protocols_1279.rs) 拆为 7 项独立测试；[stdlib_a2c_a2ts_1256.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/av/tests/cases/stdlib_a2c_a2ts_1256.rs) 消除第 2–4 批重复 AV 编译执行。
+   - **测试档热点内核与池隔离**：[Cargo.toml](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/Cargo.toml) 沿用 `ace-syntax-runtime`/`image` 先例，为 `ace-av-core`、`cranelift-{codegen,frontend,module,object}`、`regalloc2`、`sha2`、`blake3` 开启 `opt-level = 2`；[.config/nextest-full.toml](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/.config/nextest-full.toml) 为短墙钟/P90 控例（`combined_d3`、`batch_blocked_request_writer_is_deadlined_and_reaped`、`ace_m1_closures_source_suite_green`、`hang_hits_exec_deadline_as_error`）保留池独占；[p1007_event_ports.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/crates/av/tests/p1007_event_ports.rs) `since_triggered` 改为 `saturating_sub`；[batch.rs](file:///C:/Users/zhaop/.codex/worktrees/q0-tests/auto-lang/tests/conformance/tests/batch.rs) 在 `1s` 故障预算前预热 `batch-av` 可执行文件。
+
+3. **实测汇总与环境归因**
+   - **同口径 4 线程 `ace-workspace`（无外部抢占）**：由上轮 2,486.66 秒（1,826.28 + 660.38 两轮拼接、12 项失败）降至 **1,656.30 秒**，单轮完整执行 **6,258/6,258 全部通过（0 失败，排除 135 项），-33.4%**；其中累计执行时间 5,676.1 秒。
+   - **最终代码 8 线程 ACE 全量尝试（运行期间宿主机存在外部 `forge-outputs`/`forge-player`/`age-asset` 并发构建）**：准备 215.37 秒；`ace-adapters` **129/129 通过（32.03 秒）**，`ace-batch` **12/12 通过（28.09 秒）**，`ace-facade` **247/247 通过（110.58 秒）**，`ace-workspace` **6,256/6,258 通过（1,765.83 秒，累计执行 10,037.7 秒；此前无外部抢占的 8 线程实测曾达 1,153.67 秒 / 1,473.94 秒）**，驱动总计 2,067.08 秒。2 项首次红均为外部负载导致的墙钟敏感项：`tls_sse_1195::v01_https_tls_rejections_and_cancel_a2r`（功能 PASS 但 12.021 秒 > 10 秒门，单线程重放 **8.700 秒通过**）与 `stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit`（`ExecutionWall`；重放时外部 `age-asset` / `cargo check` 仍在运行，4.624 秒仍触及壁限）。按规范分别保留首次红、环境归因与重放记录，不将本次充作单命令整单全绿；合并 `master` 前须在无外部批量任务的静默窗口单实例复跑 `cargo t ace --run-prepared` 取得整单 0 失败收据。
+   - **非 ACE 与预算检查（4 线程）**：`python -m unittest scripts/tests/test_fixed_groups.py` **119/119 OK**（42.66 秒）；热启动 `cargo t smoke` **4.277 秒**（≤10 秒）、`cargo t daily` **12.621 秒**（≤60 秒）、`cargo t` **10.491 秒**（≤60 秒）；`cargo t all --timings` **35/35 调度单元全部通过（0 失败）**，驱动耗时 622.919 秒（含 `Cargo.toml` 调整后 `auto-playground`/`auto-api-gen`/`auto-ace-config` 增量重编约 238 秒）。
+   - **与 300 秒 ACE 目标的差额**：当前单轮已压至 ~19–27 分钟（8 线程无抢占 1,154–1,474 秒、4 线程 1,656 秒），仍高于 300 秒热启动目标 854–1,356 秒；剩余前十慢测集中在 `stdlib_autodown_runner_1286`（分片 0–4 共 77.6–147.2 秒）、`stdlib_a2c_a2ts_1256`、`wave9a`/`wave9b`/`wave9c` 与 `full_corpus_true_chain` 等反复调用外部 `rustc`/`cl.exe` 及 debug 编译的用例。

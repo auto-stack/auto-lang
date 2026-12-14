@@ -7680,6 +7680,36 @@ fn bind_packages_assembled_aggregates_inner(
                 s.source_hash = crate::runtime_contract::sha256_hex(input.source.as_bytes());
             }
             s
+        } else if input.package == super::stdlib::STDLIB_PACKAGE && input.provider.is_none() {
+            type FrozenStdKey = (String, String, String, Vec<String>, usize, usize);
+            thread_local! {
+                static FROZEN_STD_SYNTAX_CACHE: std::cell::RefCell<
+                    std::collections::HashMap<FrozenStdKey, PackageSyntax>,
+                > = std::cell::RefCell::new(std::collections::HashMap::new());
+            }
+            let cache_key: FrozenStdKey = (
+                input.id.clone(),
+                input.version.clone(),
+                crate::runtime_contract::sha256_hex(input.source.as_bytes()),
+                caps.to_vec(),
+                budget.work_bytes,
+                budget.max_parse_depth,
+            );
+            let cached = FROZEN_STD_SYNTAX_CACHE.with(|c| c.borrow().get(&cache_key).cloned());
+            if let Some(s) = cached {
+                s
+            } else {
+                let parsed = super::parse_package_source_aggregates_ct(&input.source, caps, budget)
+                    .map_err(|mut ds| PackageDiagnostic {
+                        module: key.clone(),
+                        function: None,
+                        diagnostic: ds.remove(0),
+                    })?;
+                FROZEN_STD_SYNTAX_CACHE.with(|c| {
+                    c.borrow_mut().insert(cache_key, parsed.clone());
+                });
+                parsed
+            }
         } else {
             super::parse_package_source_aggregates_ct(&input.source, caps, budget).map_err(
                 |mut ds| PackageDiagnostic {

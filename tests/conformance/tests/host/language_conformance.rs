@@ -47,12 +47,39 @@ fn stage_doc_base_corpus(cases_root: &Path, dst: &Path) {
     copy_tree(&cases_root.join("ace-m1"), &dst.join("ace-m1"));
 }
 
-/// The committed base corpus runs END TO END green: 36 cases / 97 checks —
-/// 24 inline AutoDown document cases (10 scalar four-path cases / 40 checks
-/// + 14 legacy composite cases / 28 checks, PLAN-1059) plus 29 shared legacy
-/// M1 BASE checks via `fixture_root: "ace-m1"`. The per-source membership
-/// below pins the document share: the 28 composite and 40 scalar checks must
-/// really come from the inline documents, not from a legacy sidecar.
+const RETIRED_AVM_DETAIL: &str =
+    "ace.avm/vm-retired: legacy AutoVM execution retired by PLAN-1317";
+const RETIRED_A2R_DETAIL: &str =
+    "ace.a2r/legacy-trans-retired: legacy Auto->Rust transpiler retired by PLAN-1317";
+
+fn expected_retired_detail(adapter: &str, action: &str) -> Option<&'static str> {
+    match (adapter, action) {
+        ("avm", "run") => Some(RETIRED_AVM_DETAIL),
+        ("a2r", "emit") => Some(RETIRED_A2R_DETAIL),
+        _ => None,
+    }
+}
+
+fn assert_retired_or_pass(r: &auto_test_case::report::CheckOutcome) -> Result<(), String> {
+    if let Some(expected) = expected_retired_detail(&r.adapter, &r.action) {
+        if r.status == Status::Error && r.detail.as_deref() == Some(expected) {
+            return Ok(());
+        }
+    } else if r.status == Status::Pass {
+        return Ok(());
+    }
+    Err(format!(
+        "{}:{} ({}/{}) = {:?} | {:?} | mismatches: {:?}",
+        r.case_id, r.check_id, r.adapter, r.action, r.status, r.detail, r.mismatches
+    ))
+}
+
+/// The committed base corpus runs END TO END green for all live ACE engines:
+/// 36 cases / 97 checks — 24 inline AutoDown document cases (10 scalar four-path
+/// cases / 40 checks + 14 legacy composite cases / 28 checks, PLAN-1059) plus
+/// 29 shared legacy M1 BASE checks via `fixture_root: "ace-m1"`. Retired
+/// `avm` (29) and `a2r-snapshot` (26) checks must preserve their exact PLAN-1317
+/// retirement errors while all 42 live ACE checks pass.
 #[test]
 fn ace_m1_base_suite_green() {
     let cases_dir = PathBuf::from(env!("AUTO_LANG_HOST_DIR")).join("test/cases");
@@ -67,18 +94,40 @@ fn ace_m1_base_suite_green() {
     let failing: Vec<String> = report
         .results
         .iter()
-        .filter(|r| r.status != Status::Pass)
-        .map(|r| {
-            format!(
-                "{}:{} = {:?} | {:?} | mismatches: {:?}",
-                r.case_id, r.check_id, r.status, r.detail, r.mismatches
-            )
-        })
+        .filter_map(|r| assert_retired_or_pass(r).err())
         .collect();
     assert!(
         failing.is_empty(),
-        "ace-document base suite has non-PASS checks:\n{}",
+        "ace-document base suite has unexpected verdicts:\n{}",
         failing.join("\n")
+    );
+    assert_eq!(
+        report
+            .results
+            .iter()
+            .filter(|r| expected_retired_detail(&r.adapter, &r.action).is_none()
+                && r.status == Status::Pass)
+            .count(),
+        42,
+        "all 42 live ACE checks must pass"
+    );
+    assert_eq!(
+        report
+            .results
+            .iter()
+            .filter(|r| r.adapter == "avm" && r.status == Status::Error)
+            .count(),
+        29,
+        "all 29 retired avm checks must report PLAN-1317 retirement"
+    );
+    assert_eq!(
+        report
+            .results
+            .iter()
+            .filter(|r| r.adapter == "a2r" && r.status == Status::Error)
+            .count(),
+        26,
+        "all 26 retired a2r-snapshot checks must report PLAN-1317 retirement"
     );
     assert_eq!(
         report.results.len(),
@@ -165,14 +214,13 @@ fn ace_m1_base_negative_oracle_fails() {
         "the failure must name the exit axis: {:?}",
         b01_ac.mismatches
     );
-    // Every other scalar ac check stays green — the mutation is localized.
-    let other_reds: Vec<&str> = report
+    // Every other live check stays green and retired legs keep exact PLAN-1317
+    // retirement errors — the mutation is localized.
+    let other_reds: Vec<String> = report
         .results
         .iter()
-        .filter(|r| {
-            r.status != Status::Pass && !(r.case_id == "ace.m1.b01" && r.check_id == "ac-native")
-        })
-        .map(|r| r.case_id.as_str())
+        .filter(|r| !(r.case_id == "ace.m1.b01" && r.check_id == "ac-native"))
+        .filter_map(|r| assert_retired_or_pass(r).err())
         .collect();
     assert!(
         other_reds.is_empty(),
@@ -181,44 +229,77 @@ fn ace_m1_base_negative_oracle_fails() {
     );
 }
 
-/// Golden-drift control (PLAN-852 G04 + PLAN-1057): when the emitted bytes stop
-/// matching the inline B01 Rust block, the a2r-snapshot check must be RED.
+/// Golden-drift control (PLAN-852 G04 + PLAN-1057 + PLAN-1317): legacy
+/// `a2r-snapshot` preserves its PLAN-1317 retirement verdict, while mutating one
+/// byte of the active `cover-977` A2R golden (`golden-a2r/generated.rs`) turns
+/// `a2r-emit` RED without disturbing sibling live legs.
 #[test]
 fn ace_m1_golden_drift_is_red() {
     let cases_dir = PathBuf::from(env!("AUTO_LANG_HOST_DIR")).join("test/cases");
-    let root = temp_root("drift");
-    let corpus = root.join("corpus");
-    stage_doc_base_corpus(&cases_dir, &corpus);
-    let scalar = corpus.join("ace-m2/documents/scalar.case.ad");
-    let text = std::fs::read_to_string(&scalar).unwrap();
-    let mutated = text.replacen("return 2 + 3 * 4;", "return 2 * 3 * 4;", 1);
-    assert_ne!(mutated, text, "mutation must change B01 inline Rust block");
-    std::fs::write(&scalar, mutated).unwrap();
-    let report = run_suite(
-        &corpus.join("ace-document-base.suite.ad"),
-        &root.join("out"),
+    let legacy_root = temp_root("drift-legacy");
+    let legacy_corpus = legacy_root.join("corpus");
+    stage_doc_base_corpus(&cases_dir, &legacy_corpus);
+    let legacy_report = run_suite(
+        &legacy_corpus.join("ace-document-base.suite.ad"),
+        &legacy_root.join("out"),
         &Limits::defaults(),
     )
-    .expect("mutated suite still runs");
-    let snap = report
+    .expect("legacy suite runs");
+    let snap = legacy_report
         .results
         .iter()
         .find(|r| r.case_id == "ace.m1.b01" && r.check_id == "a2r-snapshot")
         .expect("B01 a2r-snapshot check present");
-    assert_eq!(snap.status, Status::Fail, "golden drift must be RED");
+    assert_eq!(snap.status, Status::Error);
+    assert_eq!(snap.detail.as_deref(), Some(RETIRED_A2R_DETAIL));
+
+    let root = temp_root("drift");
+    let corpus = root.join("corpus");
+    copy_tree(&cases_dir.join("ace-m2/cover-977"), &corpus);
+    let golden = corpus.join("golden-a2r/generated.rs");
+    let text = std::fs::read_to_string(&golden).unwrap();
+    let mutated = text.replacen("a2x_mul(3, 4)", "a2x_mul(3, 5)", 1);
+    assert_ne!(mutated, text, "mutation must change cover-977 A2R golden");
+    std::fs::write(&golden, mutated).unwrap();
+    let report = run_suite(
+        &corpus.join("cover-977.suite.ad"),
+        &root.join("out"),
+        &Limits::defaults(),
+    )
+    .expect("mutated cover-977 suite runs");
+    let a2r = report
+        .results
+        .iter()
+        .find(|r| r.check_id == "a2r-emit")
+        .expect("a2r-emit check present");
+    assert_eq!(a2r.status, Status::Fail, "golden drift must be RED");
     assert!(
-        snap.mismatches
+        a2r.mismatches
             .iter()
-            .any(|m| m.observation.contains("m1_b01.rs")),
+            .any(|m| m.observation.contains("generated.rs")),
         "the failure must name the drifted artifact: {:?}",
-        snap.mismatches
+        a2r.mismatches
+    );
+    assert!(
+        report
+            .results
+            .iter()
+            .any(|r| r.check_id == "av-native" && r.status == Status::Pass),
+        "av-native stays green under A2R golden drift"
+    );
+    assert!(
+        report
+            .results
+            .iter()
+            .any(|r| r.check_id == "ac-native" && r.status == Status::Pass),
+        "ac-native stays green under A2R golden drift"
     );
 }
 
 /// PLAN-870 T-05: the T*/R* record/text rows REALLY bound on the ac-native
-/// (mn) path — every check green against the frozen oracle (the ac column
-/// of binding.tsv flips from `gap:mn-scalar-only` to graded results). T05
-/// is absent by the named upstream exclusion `gap:upstream-s-eq`.
+/// (mn) path — every live check green against the frozen oracle (the ac column
+/// of binding.tsv flips from `gap:mn-scalar-only` to graded results), while
+/// `ace.m1.t08:autovm` preserves its PLAN-1317 retirement error.
 #[test]
 fn ace_m1_tr_native_suite_green() {
     let suite_dir = PathBuf::from(env!("AUTO_LANG_HOST_DIR")).join("test/cases/ace-m1");
@@ -233,22 +314,21 @@ fn ace_m1_tr_native_suite_green() {
     let failing: Vec<String> = report
         .results
         .iter()
-        .filter(|r| r.status != Status::Pass)
-        .map(|r| {
-            format!(
-                "{}:{} = {:?} | {:?} | mismatches: {:?}",
-                r.case_id, r.check_id, r.status, r.detail, r.mismatches
-            )
-        })
+        .filter_map(|r| assert_retired_or_pass(r).err())
         .collect();
     assert!(
         failing.is_empty(),
-        "ace-m1 tr-native suite has non-PASS checks:
-{}",
-        failing.join(
-            "
-"
-        )
+        "ace-m1 tr-native suite has unexpected verdicts:\n{}",
+        failing.join("\n")
+    );
+    assert_eq!(
+        report
+            .results
+            .iter()
+            .filter(|r| r.check_id != "autovm" && r.status == Status::Pass)
+            .count(),
+        33,
+        "all 33 live tr-native checks must pass"
     );
     assert_eq!(
         report.results.len(),
