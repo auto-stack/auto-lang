@@ -194,3 +194,29 @@ fn v01_same_sources_as_the_other_backends() {
     assert_eq!(run_av_value("fn main() int { var rows [][3]int = []\n var r1 [3]int = [1, 2, 3]\n var r2 [3]int = [4, 5, 6]\n rows.push(r1.move())\n rows.push(r2.move())\n var buckets [3][]int = [[10], [20, 30], []]\n buckets[2].push(40)\n return rows.len() * 1000 + rows[1][2] * 100 + buckets[0][0] + buckets[1][1] + buckets[2][0] }"), 2680);
     assert_eq!(run_av_value("fn main() int { var a [4]int = [10, 20, 30, 40]\n let s = a.slice(1, 3)\n return s.len() * 100 + s[0] + s[1] }"), 250);
 }
+
+fn probe(name: &str, src: &str) -> Option<String> {
+    match compile_language_source(src, "p1356.at", &[]) {
+        Err(ds) => {
+            let code = ds[0].code.clone();
+            Some(code)
+        }
+        Ok(_) => {
+            None
+        }
+    }
+}
+
+#[test]
+fn v02_v03_mixed_dimension_and_length_rejections() {
+    assert_eq!(probe("short-row-literal", "fn main() int { var g [2][3]int = [[1, 2, 3], [4, 5]]\n return g[0][0] }").as_deref(), Some("source.array-length"));
+    assert_eq!(probe("short-row-assign", "fn main() int { var g [2][3]int = [[1, 2, 3], [4, 5, 6]]\n g[1] = [7, 8]\n return 0 }").as_deref(), Some("source.array-length"));
+    assert_eq!(probe("fixed-row-cannot-grow", "fn main() int { var r [3]int = [1, 2, 3]\n r.push(4)\n return 0 }").as_deref(), Some("source.array-size"));
+    assert_eq!(probe("row-of-other-length-into-list", "fn main() int { var rows [][3]int = []\n var r [2]int = [1, 2]\n rows.push(r.move())\n return 0 }").as_deref(), Some("source.type-mismatch"));
+    assert_eq!(probe("grid-shape-mismatch", "fn main() int { var g [2][3]int = [[1, 2, 3], [4, 5, 6]]\n var m [3][2]int = g\n return 0 }").as_deref(), Some("source.type-mismatch"));
+    assert_eq!(probe("nested-write-through-shape", "fn main() int { var g [2][3]int = [[1, 2, 3], [4, 5, 6]]\n g[2][0] = 9\n return 0 }").as_deref(), None);
+    assert_eq!(probe("slice-is-read-only", "fn main() int { var a [4]int = [10, 20, 30, 40]\n let s = a.slice(1, 3)\n s[0] = 1\n return 0 }").as_deref(), Some("source.slice-escape"));
+    assert_eq!(probe("array-length-over-limit", "fn main() int { var a [70000]int = []\n return 0 }").as_deref(), Some("source.array-length"));
+    assert_eq!(probe("negative-length", "fn main() int { var a [-1]int = []\n return 0 }").as_deref(), Some("source.array-length"));
+    assert_eq!(probe("whole-assign-other-length", "fn main() int { var a [3]int = [1, 2, 3]\n var b [2]int = [1, 2]\n a = b\n return 0 }").as_deref(), Some("source.type-mismatch"));
+}

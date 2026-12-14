@@ -671,6 +671,10 @@ Windows x64。交付版本：`auto-ui` `5c55de8fba`（分支提交 `97c4d7b5fd`�
 - **G3-01..08 原生 A2R Oracle 与 6 源变异（`age-examples` `platformer3d_runtime.rs`）**：`NativeModules::{Ac, A2r}` 支持 `GAME3D_A2R_MODULES` / `GAME3D_BASE_A2R_MODULES`（与 `GAME3D_AC_MODULES` 互斥），全套 **13/13 PASS**（61.48s，覆盖 3 币+终点胜与 PCM16 逐样本对账、陷阱/坠落败、早到终点不胜、单跳轨迹、20 局 Enter 轮换与释放、坏资产恢复、保存/重开/另存往返、GLB 外置 `Textures/colormap.png` 断纹理拒收与恢复、真 3D 轨道拖动误投相机偏离）；6/6 源变异经三步重生（`node2d-lower -> resource_meta -> node2d-lower --resources`）+ `--a2r-play-build` + `mutation_probe`（`gravity30`/`speed6`/`winatfirst`/`nodespawn`/`wronghud`/`extrawrite`）全过。
 - **AG028 便携 3D A2R 发行与仓外实证**：产出 `platformer-3d-windows-x64-20261203-a2r-2b796b69.zip`（23,942,398 B，`sha256: d5ce837bac286787ef22bba4310ee0285362707d1f6b6ae5e1250fc7d04fb517`，27+1 文件；内含 `age-game-player.exe` `2b796b69...`）；`verify_game_release.py --controls --qa-chain --play-win` 在生产者根不可见环境、`中文 目录`、只读根、10/10 篡改拒收（含 `corrupt-a2r-dll`/`corrupt-a2r-receipt`/`missing-a2r-dir`）、双修复重启、真窗 44100 Hz 音频+轨道拖动+滚轮缩放 `--qa-chain` 与 60 Hz `--play-win`（HUD `3 -> 0`）全过。
 
+## 26. 定长 store model 字段（PLAN-1348）
 
-
+store model 声明为 `[N]T` 的字段是定长数组，不是 List：组件初始化、事件中的整体赋值必须恰为 `N`
+个元素（否则 `source.array-length`），`push`/`clear` 等改变长度的调用被拒绝（`source.array-size`），
+按元素读写照常。恢复的模型同样保持长度。写成 `[]T` 的字段行为不变。语义总则见
+[fixed-length-arrays](../auto-semantics/fixed-length-arrays.md)。
 

@@ -420,6 +420,9 @@ struct Node {
     /// PLAN-923: per-element generation array (cap entries, allocated with
     /// the data buffer). An in-place set/PlaceSet bumps the target element.
     gens: *mut u64,
+    /// PLAN-1357: a fixed-length array buffer. Sealed right after its
+    /// construction; insert/remove refuse it for the rest of its life.
+    fixed: bool,
 }
 
 /// PLAN-923: a minted place token lives in the arena registry (S8 seam).
@@ -1424,6 +1427,7 @@ fn new_node(kind: u32, cap: usize, guest: usize) -> Result<*mut Node, i32> {
                 id,
                 epoch: 0,
                 gens,
+                fixed: false,
             },
         );
         if !state().head.is_null() {
@@ -2875,6 +2879,17 @@ pub unsafe extern "system" fn mn_coll_list_new(dst: *mut Cell, cap: u64) -> i32 
         Ok(())
     })())
 }
+/// PLAN-1357: seal a freshly built list node as a fixed-length array.
+/// Called by the native `ARRAY_NEW` lowering after its construction inserts.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_array_seal(bits: u64) -> i32 {
+    let _g = RtGuard::enter();
+    status((|| {
+        let p = of_kind(bits, LIST)?;
+        (*p).fixed = true;
+        Ok(())
+    })())
+}
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_list_len(bits: u64) -> i32 {
     match of_kind(bits, LIST) {
@@ -2887,6 +2902,9 @@ pub unsafe extern "system" fn mn_coll_list_insert(bits: u64, index: i32, src: *m
     let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, LIST)?;
+        if (*p).fixed {
+            return Err(INDEX);
+        }
         if index < 0 || index as usize > (*p).len {
             return Err(INDEX);
         }
@@ -2987,6 +3005,9 @@ pub unsafe extern "system" fn mn_coll_list_remove(dst: *mut Cell, bits: u64, ind
     let _g = RtGuard::enter();
     status((|| {
         let p = of_kind(bits, LIST)?;
+        if (*p).fixed {
+            return Err(INDEX);
+        }
         if index < 0 || index as usize >= (*p).len {
             return Err(INDEX);
         }
@@ -3725,6 +3746,7 @@ unsafe fn env_prepare_inner(
             id: 0,
             epoch: 0,
             gens: null_mut(),
+            fixed: false,
         },
     );
     for i in 0..len {

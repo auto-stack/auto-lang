@@ -16721,10 +16721,84 @@ impl<'a, 's> FnResolver<'a, 's> {
         ai: usize,
         name: &ast::Ident,
         recv: ResolvedExpr,
-        rargs: Vec<ResolvedArg>,
+        mut rargs: Vec<ResolvedArg>,
         span: Span,
     ) -> ResolvedExpr {
-        let _ = ai;
+        let elem = self.coll.arrays[ai].1;
+        // The component (AGE) face spells element access `get`/`set`; both
+        // are length-preserving and ride the same guarded channels.
+        if matches!(name.name.as_str(), "get" | "set") {
+            let want = if name.name == "get" { 1 } else { 2 };
+            if rargs.len() != want {
+                self.bind_err(
+                    "source.arity",
+                    format!("`{}` takes {want} argument(s) on a fixed-length array", name.name),
+                    span,
+                );
+                return ResolvedExpr {
+                    span,
+                    vt: VT::Unit,
+                    kind: RExprKind::Unit,
+                };
+            }
+            let mut index = rargs.remove(0).value;
+            if index.vt == VT::Dyn {
+                index = Self::coerce_dynamic(index, VT::I32);
+            }
+            if index.vt != VT::I32 {
+                self.bind_err(
+                    "source.index-type",
+                    "an index must be i32 in this profile".to_string(),
+                    index.span,
+                );
+            }
+            if name.name == "get" {
+                if self.vt_is_coll_owned(elem) && self.elem_view_admission() {
+                    return ResolvedExpr {
+                        span,
+                        vt: elem,
+                        kind: RExprKind::ElemView {
+                            list: Box::new(recv),
+                            index: Box::new(index),
+                            path: Vec::new(),
+                        },
+                    };
+                }
+                return ResolvedExpr {
+                    span,
+                    vt: elem,
+                    kind: RExprKind::ListGet {
+                        list: Box::new(recv),
+                        index: Box::new(index),
+                    },
+                };
+            }
+            let arg = rargs.remove(0);
+            let mut value = self.move_marked_value(arg);
+            if self.vt_is_coll_owned(elem) {
+                self.check_store_value(&elem, &mut value, span, "storing");
+            }
+            if value.vt != elem {
+                self.bind_err(
+                    "source.type-mismatch",
+                    format!(
+                        "element type `{}` expected, found `{}`",
+                        elem.as_str(),
+                        value.vt.as_str()
+                    ),
+                    value.span,
+                );
+            }
+            return ResolvedExpr {
+                span,
+                vt: VT::Unit,
+                kind: RExprKind::ListSet {
+                    list: Box::new(recv),
+                    index: Box::new(index),
+                    value: Box::new(value),
+                },
+            };
+        }
         match name.name.as_str() {
             "len" => {
                 if !rargs.is_empty() {

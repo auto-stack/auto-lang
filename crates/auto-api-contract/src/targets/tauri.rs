@@ -92,6 +92,48 @@ impl TauriGenerator {
         }
     }
 
+    /// PLAN-1348：声明类型里的定长维度（`[2][3]int` → `[2, 3]`）。动态 `[]`
+    /// 维度截断到它为止（其后的长度由运行期决定，不再是定长约束）。
+    fn fixed_dims(ty: &str) -> Vec<u32> {
+        let mut dims = Vec::new();
+        let mut rest = ty.trim();
+        while let Some(inner) = rest.strip_prefix('[') {
+            let Some((head, tail)) = inner.split_once(']') else {
+                break;
+            };
+            let Ok(len) = head.parse::<u32>() else {
+                break;
+            };
+            dims.push(len);
+            rest = tail.trim_start();
+        }
+        dims
+    }
+
+    /// PLAN-1348：逐维长度校验语句。传输布局保持 `Vec<T>`（JSON 数组不变），
+    /// 但每一维在调用适配层**之前**按声明长度校验；失败即拒绝，适配层无副作用。
+    fn fixed_length_guards(param: &str, dims: &[u32]) -> Vec<String> {
+        let pad = "    ";
+        let mut out = Vec::new();
+        let mut subject = param.to_string();
+        for depth in 0..dims.len() {
+            let len = dims[depth];
+            out.push(format!("{pad}if {subject}.len() != {len} {{"));
+            out.push(format!(
+                "{pad}{pad}return Err(format!(\"fixed-length array `{param}` dimension {depth} needs exactly {len} element(s); got {{}}\", {subject}.len()));",
+            ));
+            out.push(format!("{pad}}}"));
+            if depth + 1 < dims.len() {
+                let row = format!("__fixed_row_{depth}");
+                out.push(format!("{pad}for {row} in &{subject} {{"));
+                subject = row;
+            }
+        }
+        for _ in 0..dims.len().saturating_sub(1) {
+            out.push(format!("{pad}}}"));
+        }
+        out
+    }
     /// Generate Tauri command function
     fn generate_command(&self, endpoint: &ApiEndpoint) -> String {
         let mut lines = Vec::new();
@@ -132,6 +174,16 @@ impl TauriGenerator {
 
         let call_args: Vec<String> = endpoint.params.iter().map(|p| p.name.to_string()).collect();
 
+        // PLAN-1348：带定长数组参数的命令在调用前逐维校验，因而可失败——
+        // 返回类型包成 `Result<T, String>`（成功载荷不变，长度不符为拒绝）。
+        let guards: Vec<String> = endpoint
+            .params
+            .iter()
+            .filter(|p| !p.optional)
+            .flat_map(|p| Self::fixed_length_guards(&p.name, &Self::fixed_dims(&p.ty)))
+            .collect();
+        let checked = !guards.is_empty();
+
         let signature = if is_sse {
             format!(
                 "pub async fn {}({}) {{",
@@ -145,7 +197,14 @@ impl TauriGenerator {
             } else {
                 format!("-> {}", return_type)
             };
-            if return_sig.is_empty() {
+            if checked {
+                format!(
+                    "pub fn {}({}) -> Result<{}, String> {{",
+                    endpoint.fn_name,
+                    params.join(", "),
+                    return_type
+                )
+            } else if return_sig.is_empty() {
                 format!("pub fn {}({}) {{", endpoint.fn_name, params.join(", "))
             } else {
                 format!(
@@ -235,6 +294,17 @@ impl TauriGenerator {
             ));
             lines.push(format!("{}}}", self.indent));
         } else {
+            if checked {
+                lines.extend(guards);
+                lines.push(format!(
+                    "{}Ok(api::{}({}))",
+                    self.indent,
+                    endpoint.fn_name,
+                    call_args.join(", ")
+                ));
+                lines.push("}".to_string());
+                return lines.join("\n");
+            }
             // The adapter returns exactly the command's declared type (unit
             // included), so the call is the whole body.
             lines.push(format!(
@@ -575,5 +645,61 @@ mod tests {
         assert_eq!(super::tauri_ipc_type("[]Todo"), "Vec<Todo>");
         assert_eq!(super::tauri_ipc_type("?Todo"), "Option<Todo>");
         assert_eq!(super::tauri_ipc_type("Todo?"), "Option<Todo>");
+    }
+
+    /// PLAN-1348：定长数组参数跨 IPC 传输为 `Vec<T>`，命令在调用适配层之前
+    /// 逐维校验声明长度；因此命令可失败，返回类型包成 `Result<T, String>`。
+    /// 无定长维度的命令输出不变。
+    #[test]
+    fn plan1348_fixed_length_params_are_guarded_before_the_adapter_call() {
+        let endpoint = |name: &str, params: Vec<ApiParam>, ret: &str| crate::ApiEndpoint {
+            fn_name: name.into(),
+            params,
+            return_type: ret.into(),
+            attrs: ApiAttrs::new(),
+            body_source: None,
+            doc: None,
+            response: Default::default(),
+        };
+        let gen = TauriGenerator::new();
+        let plain = gen.generate_command(&endpoint(
+            "sum",
+            vec![ApiParam::new("xs".into(), "[]int".into())],
+            "int",
+        ));
+        assert!(plain.contains("pub fn sum(xs: Vec<i32>) -> i32 {"), "{plain}");
+        assert!(!plain.contains("Result<"), "{plain}");
+
+        let grid = gen.generate_command(&endpoint(
+            "sum",
+            vec![
+                ApiParam::new("g".into(), "[2][3]int".into()),
+                ApiParam::new("tag".into(), "str".into()),
+            ],
+            "int",
+        ));
+        assert!(grid.contains("pub fn sum(g: Vec<Vec<i32>>, tag: String) -> Result<i32, String> {"), "{grid}");
+        let expect = [
+            "if g.len() != 2 {",
+            "return Err(format!(\"fixed-length array `g` dimension 0 needs exactly 2 element(s); got {}\", g.len()));",
+            "for __fixed_row_0 in &g {",
+            "if __fixed_row_0.len() != 3 {",
+            "return Err(format!(\"fixed-length array `g` dimension 1 needs exactly 3 element(s); got {}\", __fixed_row_0.len()));",
+            "Ok(api::sum(g, tag))",
+        ];
+        for line in expect {
+            assert!(grid.contains(line), "missing {line:?} in:
+{grid}");
+        }
+        assert!(grid.find("if g.len() != 2").unwrap() < grid.find("Ok(api::sum").unwrap());
+
+        // A dynamic dimension ends the fixed prefix; nothing after it is fixed.
+        let mixed = gen.generate_command(&endpoint(
+            "take",
+            vec![ApiParam::new("rows".into(), "[][3]int".into())],
+            "void",
+        ));
+        assert!(mixed.starts_with("#[tauri::command]
+pub fn take(rows: Vec<Vec<i32>>) {"), "{mixed}");
     }
 }

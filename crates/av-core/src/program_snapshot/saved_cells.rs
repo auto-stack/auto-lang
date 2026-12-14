@@ -264,6 +264,12 @@ fn record_copy_compatible(module: &MirModule, left: u32, right: u32) -> bool {
                 || matches!(module.types.get(b.elem as usize), Some(MirType::Dyn))
                 || record_copy_compatible(module, a.elem, b.elem)
         }
+        // PLAN-1348: a fixed-length array copies only into an array of the
+        // SAME length and element shape; a list never copies into an array
+        // (and vice versa) — they are different types.
+        (Some(MirType::Array(a)), Some(MirType::Array(b))) => {
+            a.len == b.len && record_copy_compatible(module, a.elem, b.elem)
+        }
         // 记录按**位置布局**搬运：字段名/序/形状一致即可复制。名字不比较——
         // 单元副本的记录名带模块前缀（`t_rec_t3_<unit>_R`），同名声明在
         // 两个单元里名字本来就不同。
@@ -291,7 +297,49 @@ fn ty_text(module: &MirModule, ty: u32) -> String {
                 .join(", ")
         ),
         Some(MirType::List(list)) => format!("list of {}", ty_text(module, list.elem)),
+        Some(MirType::Array(array)) => {
+            format!("array of {} [{}]", ty_text(module, array.elem), array.len)
+        }
         Some(other) => format!("{other:?}"),
         None => "unknown".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod array_copy_tests {
+    use super::*;
+    use crate::mir::{ArrayTypeRef, ListTypeRef};
+
+    /// types: 0 = i32, 1 = [2]int, 2 = [3]int, 3 = []int, 4 = [2][2]int, 5 = [2][3]int
+    fn module() -> MirModule {
+        let mut module = MirModule::new_collections(crate::mir::OwnerScope {
+            schema: "auto.mir.av-collections/1".into(),
+            module: "array_copy_tests".into(),
+        });
+        module.types = vec![
+            MirType::I32,
+            MirType::Array(ArrayTypeRef { len: 2, elem: 0 }),
+            MirType::Array(ArrayTypeRef { len: 3, elem: 0 }),
+            MirType::List(ListTypeRef { elem: 0 }),
+            MirType::Array(ArrayTypeRef { len: 2, elem: 1 }),
+            MirType::Array(ArrayTypeRef { len: 2, elem: 2 }),
+        ];
+        module
+    }
+
+    #[test]
+    fn an_array_copies_only_into_the_same_length_and_shape() {
+        let module = module();
+        assert!(record_copy_compatible(&module, 1, 1));
+        // two different lengths never copy
+        assert!(!record_copy_compatible(&module, 1, 2));
+        // an array and a list of the same element never copy into each other
+        assert!(!record_copy_compatible(&module, 1, 3));
+        assert!(!record_copy_compatible(&module, 3, 1));
+        // the row length is part of the grid's shape
+        assert!(!record_copy_compatible(&module, 4, 5));
+        assert!(record_copy_compatible(&module, 4, 4));
+        // a list of a different element still follows the list rule
+        assert!(record_copy_compatible(&module, 3, 3));
     }
 }

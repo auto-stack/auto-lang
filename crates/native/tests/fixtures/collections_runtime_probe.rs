@@ -24,6 +24,7 @@ extern "system" {
     fn mn_coll_list_set(list: u64, index: i32, value: *mut Cell) -> i32;
     fn mn_coll_list_peek(dst: *mut Cell, list: u64, index: i32) -> i32;
     fn mn_coll_list_len(list: u64) -> i32;
+    fn mn_coll_array_seal(list: u64) -> i32;
     fn mn_coll_variant_pack(dst: *mut Cell, disc: u64, payload: *mut Cell) -> i32;
     fn mn_coll_variant_disc(bits: u64) -> i32;
     fn mn_coll_variant_project(dst: *mut Cell, root: u64, disc: u64, moving: u64) -> i32;
@@ -664,6 +665,18 @@ pub unsafe extern "system" fn ac_start() -> ! {
             111,
         );
         mn_coll_set_budget(8 << 20);
+        // PLAN-1357: a sealed (fixed-length array) node refuses every
+        // length change for the rest of its life.
+        check(mn_coll_list_new(&mut cells[2], 2) == 0, 113);
+        let sealed = cells[2].bits;
+        check(mn_coll_array_seal(sealed) == 0, 114);
+        {
+            let mut elem = Cell { bits: 7, owned: 0 };
+            check(mn_coll_list_insert(sealed, 0, &mut elem) == -21, 115);
+            check(mn_coll_list_remove(&mut cells[3], sealed, 0) == -21, 116);
+        }
+        check(mn_coll_list_len(sealed) == 0, 117);
+        mn_coll_drop(&mut cells[2]);
         if !cfg!(mn_probe_leak) {
             ok(mn_coll_frame_leave(frame.as_mut_ptr()));
             check(mn_coll_live_nodes() == 0 && mn_coll_live_bytes() == 0, 112);

@@ -3,8 +3,8 @@
 // `[]T` is a dynamic array: the same type as the builtin `List<T>`, written
 // shorter. `[][]int` is a list of int lists, and its rows may have different
 // lengths.
-// A fixed-length array (`[3]int`) and a borrowed slice are not part of the
-// language yet — `xs[1:3]` is not an array slice.
+// A fixed-length array `[N]T` is a different type from `[]T` (see the end of
+// this file); `xs[1:3]` is not an array slice — use `xs.slice(1, 3)`.
 
 fn main() {
     // Array literal (dynamic)
@@ -32,4 +32,35 @@ fn main() {
 
     // Array length
     print(nums.len)
+}
+
+// Fixed-length arrays — `[N]T`
+//
+// The length is part of the type. A `[3]int` always holds exactly 3 elements:
+// the initializer must have that many, elements can be replaced by index, and
+// the whole array can be replaced only by another `[3]int`.
+// It cannot grow or shrink: `push`, `pop`, `insert`, `remove` and `clear` are
+// compile-time errors on a fixed-length array.
+// There is no conversion in either direction between `[3]int` and `[]int`.
+
+fn fixed() {
+    var a [3]int = [1, 2, 3]
+    a[1] = 9
+    print(a[1])
+    a = [7, 8, 9]
+
+    var empty [0]int = []
+    print(empty.len)
+
+    // var bad [3]int = [1, 2]      // error: 2 element(s), expected 3
+    // a.push(4)                    // error: cannot change the length
+
+    // A slice of a fixed array is a read-only view of the same elements.
+    let s = a.slice(0, 2)
+    print(s[0] + s[1])
+
+    // Mixed dimensions: a dynamic list of fixed rows
+    var rows [][3]int = []
+    rows.push([1, 2, 3].move)
+    print(rows[0][2])
 }

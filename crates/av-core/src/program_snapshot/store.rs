@@ -113,6 +113,8 @@ fn canonical_type(
             }
         }
         MirType::List(list) => list.elem = canonical_type(program, list.elem, types, ids)?,
+        // PLAN-1348: the length is part of the canonical identity.
+        MirType::Array(array) => array.elem = canonical_type(program, array.elem, types, ids)?,
         MirType::I32
         | MirType::Bool
         | MirType::I64
@@ -305,6 +307,26 @@ impl StoreValue {
                         .try_alloc_list(items, 0)
                         .map_err(|_| "global.shared-store: list allocation failed")?,
                 )
+            }
+            // PLAN-1348: a stored array restores only with exactly `len`
+            // elements; the buffer is marked fixed.
+            (Self::List(values), MirType::Array(array)) => {
+                if values.len() != array.len as usize {
+                    return Err(format!(
+                        "global.shared-store: fixed-length array needs exactly {} element(s), got {}",
+                        array.len,
+                        values.len()
+                    ));
+                }
+                let items = values
+                    .iter()
+                    .map(|value| value.restore(program, array.elem, arena))
+                    .collect::<Result<_, _>>()?;
+                let handle = arena
+                    .try_alloc_list(items, array.len as usize)
+                    .map_err(|_| "global.shared-store: array allocation failed")?;
+                handle.rc.borrow_mut().fixed = true;
+                Value::List(handle)
             }
             (Self::Variant(disc, value), MirType::Variant(variant)) => {
                 let arm = variant.arms.get(*disc as usize).ok_or(INVALID)?;
