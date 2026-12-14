@@ -120,6 +120,14 @@ A/B/C 三期已交付独立 `Array` 类型的 MIR/线格式、前端/降层和 A
 - 债务：D-1348-01 至 D-1348-05 已登记 [KNOWN-DEBT-AND-RISKS](KNOWN-DEBT-AND-RISKS.md)。
 - 用户裁定（2026-12-14）：先提交、rebase 并合回 master；固定组在新测试系统下的结果随后在 master 上补。
 
+2026-12-14 · stage: work | plan_id: PLAN-1348 | plan_revision: 3 | commit: `c04584185a`（master 快进至 `plan-1348-dev`） | outcome: execution_done（已落 master，门禁仍未收口） | next: 在 master 上用新测试系统补齐固定组结果（尤其 `ace-av` 整组），再做独立复审。
+- 用户裁定（2026-12-14）：先提交计划簿记，rebase 到最新 master，再合回 master。master 相对分支只多一条簿记提交，`git rebase --rebase-merges master` 无冲突；master 快进合入，头提交 `c04584185a`。
+- **合入带来的副作用**：分支含 `codex/q0-tests` 的测试系统提交（合并提交 `fe5dc43493`，保留原提交身份，未复制）。这些提交此前不在 master 上。
+- rebase 后定向确认发现并修复的真实缺口：定长数组节点只加在 `auto-language.atom`，`aggregates`/`closures`/`collections`/`numeric` 四个 HIR 描述符 schema 没有 `type.array`/`expr.array_new` 及 `len`/`elems` 字段，AGE **组件面**的 `[N]T` 字段因此报 `source.internal`（D 期的 AGE 用例只走了包面，没覆盖到）。修复提交 `c04584185a`。
+- 同时把 1346 的 AGE 旧用例改钉为新合同：`[12]int` 初值须 12 个元素（不足 `source.array-length`），运行值由 205 改为 215。
+- rebase 后通过：`ace-core --lib` 185、`ace-core --test conformance` 1226、`ace-av --test conformance` 的 plan1346/1347/1356/1348 定向 27。
+- 清理：专树组 `D:/autostack/.wt/lang-1348/`（auto-lang、detached 的 auto-down/auto-ui/auto-man）经 wt-guard 后移除；`plan-artifacts/plan-1346`、`plan-1347`、`plan-1348` 在证据折叠进本计划后删除。
+
 ## 10. 待澄清事项
 
 T-01 由语言与 AGE 维护者确认旧字段实际依赖和目标资源上限。若发现真实外仓调用依赖动态增长，先交维护者确认迁移并在旧版与候选回放。超出当前元素域或需跨仓改动时修订计划。不得忽略长度以维持通过。
