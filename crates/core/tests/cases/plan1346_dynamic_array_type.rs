@@ -6,7 +6,7 @@
 //! tests pin: the HIR type table of a mixed-spelling program equals the
 //! `List`-only spelling's; every type position takes the recursive form;
 //! malformed forms reject with a positioned diagnostic; the pre-existing
-//! contracts (`[N]T` on the ordinary face, indexing, Python colon, text
+//! contracts (indexing, Python colon, text
 //! slice, operator methods, `List<T>.new()`, empty `[]` without context)
 //! keep their first diagnostic.
 
@@ -205,22 +205,40 @@ fn plan1346_v03_cross_spelling_inner_mismatch_rejects() {
     }
 }
 
-/// The ordinary face keeps rejecting the length-prefixed form (PLAN-1348
-/// owns fixed-length arrays); the first diagnostic covers the declaration.
+/// The length-prefixed form is a separate type, the fixed-length array
+/// (PLAN-1355..1348, Design 82). This case used to pin `[N]T` as rejected
+/// with `source.unsupported`; per the Design 82 ruling it now pins the
+/// array contract instead: declaring, indexing and `.len()` compile, and a
+/// length-changing call is refused by name.
 #[test]
-fn plan1346_v03_length_prefix_keeps_the_ordinary_face_contract() {
+fn plan1346_v03_length_prefix_is_a_fixed_length_array() {
     for src in [
-        "fn main() int { var xs [3]int = [1, 2, 3]\n return xs[0] }\n",
-        "fn main() int { var xs [0]int = []\n return xs.len() }\n",
-        "fn main() int { var xs [3]int = [1, 2, 3]\n xs.push(4)\n return xs.len() }\n",
+        "fn main() int { var xs [3]int = [1, 2, 3]
+ return xs[0] }
+",
+        "fn main() int { var xs [0]int = []
+ return xs.len() }
+",
     ] {
-        let f = first(src);
-        assert_eq!(
-            (f.1.as_str(), f.3, f.4),
-            ("source.unsupported", 16, 22),
-            "{src}: {f:?}"
-        );
+        compile_language_source(src, "p1346.at", &[])
+            .unwrap_or_else(|d| panic!("{src}: {d:?}"));
     }
+    let f = rejects(
+        "fn main() int { var xs [3]int = [1, 2, 3]
+ xs.push(4)
+ return xs.len() }
+",
+        "source.array-size",
+    );
+    assert_eq!(f.0, "bind", "{f:?}");
+    // A dynamic list is still a different type: no implicit conversion.
+    rejects(
+        "fn main() int { var xs []int = [1, 2, 3]
+ return take(xs) }
+fn take(x [3]int) int { return x[0] }
+",
+        "source.type-mismatch",
+    );
 }
 
 /// The pre-existing controls keep their first diagnostic.
