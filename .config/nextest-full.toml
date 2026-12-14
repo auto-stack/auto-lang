@@ -126,10 +126,9 @@ test-group = "rq-native"
 filter = 'test(p073_t01) or test(p073_t02) or test(p073_t05)'
 threads-required = "num-cpus"
 
-# PLAN-896 / Q0: preserve HTTP family serial access for legacy/non-ACE packages;
-# ACE crates bind OS ephemeral ports (127.0.0.1:0) and run safely in parallel.
+# PLAN-896: preserve HTTP family serial access per AGENTS.md policy.
 [[profile.default.overrides]]
-filter = "not package(/^(ace-|ase-m0$)/) and test(/http/)"
+filter = "test(/http/)"
 test-group = "fixed-http"
 
 # PLAN-1195: A2R compile+rustc+run tests assert a strict <=10s wall gate.

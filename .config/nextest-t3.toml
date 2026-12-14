@@ -52,10 +52,9 @@ threads-required = "num-test-threads"
 filter = "test(ffi_dual)"
 test-group = "ffi-dual"
 
-# PLAN-896 / Q0: preserve HTTP family serial access for legacy/non-ACE packages;
-# ACE crates bind OS ephemeral ports (127.0.0.1:0) and run safely in parallel.
+# PLAN-896: preserve HTTP family serial access across fixed groups.
 [[profile.default.overrides]]
-filter = "not package(/^(ace-|ase-m0$)/) and test(/http/)"
+filter = "test(/http/)"
 test-group = "fixed-http"
 
 # PLAN-938: source foreign publication/restart controls exercise real cl/link
