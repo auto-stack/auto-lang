@@ -8,7 +8,10 @@
 及必要工具，职责对应实际源码。小crate整体一组；parser/vm/a2r/a2c/a2py/a2ts等是大crate内的Rust
 模块组，不是新的Cargo package。不按20例/一分钟切叶，不维护逐测试新鲜度/动态消费者图。
 
-- `cargo t`：原固定日常范围，保原适用条件，ACE宿主改为显式组。
+- `cargo t` 与 `cargo t daily` 等价。保留原库测试和默认过滤，Windows 追加显式登记的 daily-core 代表集。只在这条路径准备所需文本库，完整 ACE 及宿主组仍单独选择。smoke 和 daily-core 是独立快速入口，均不加入 all 或 ace 的分母。
+- `cargo t smoke` 运行 daily-core 的确定性子集。未过滤的快速组校验全部必跑 ID，缺失、忽略和改名应报告覆盖漂移。配置见 scripts/test-groups.toml 的 quick 表。[日常回归与时间预算](../../guides/q0-test-cost.md)给出复验命令。
+- `--timings` 输出阶段和慢项，普通运行报告驱动墙钟。ACE 的完整组预算仍按原始 regular 合同。整命令的 60/10 秒热启动检查由 scripts/test-budget.py 计量。
+- 准备阶段按来源、工具和产物身份核对固定副本。同一轮的第二个消费者也须重新验证收据，不得用共享构建路径上的其他版本替换已固定的字节。Case 准入与库存消费同一固定的父程序。AV 单组与 ACE 聚合显式准备 AV 外部提供方和 SQLite 动态库。
 - `cargo t parser`、`cargo t parser vm`：完整命名空间子树及配置内明确的集成测试。
 - `cargo t ace`：独立ACE workspace常规自动测试与必要SDK私有桥接；不叠加语言日常包。
 - ACE模块组（`ace-syntax`、`ace-semantics`、`ace-comptime`等）：完整常规正确性集合，排除`::performance::`正式性能/压力。

@@ -414,11 +414,20 @@ pub fn echo(n int, tag str) Echo {
         let module = try_full_parse(api).expect("parse");
         use auto_api_contract::TargetGenerator as _;
         let generated = auto_api_contract::TauriGenerator::new().generate(&module);
-        let fixture = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../auto-man/crates/auto-man/tests/fixtures/plan734_commands_fixture.rs.txt"
-        ))
-        .expect("fixture readable");
+        let root = std::env::var_os("AUTO_MAN_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                let sibling =
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../auto-man");
+                if sibling.is_dir() {
+                    sibling
+                } else {
+                    std::path::PathBuf::from("D:/autostack/auto-man")
+                }
+            });
+        let path = root.join("crates/auto-man/tests/fixtures/plan734_commands_fixture.rs.txt");
+        let fixture = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("required Tauri fixture {}: {e}", path.display()));
         assert_eq!(
             generated.trim(),
             fixture.trim(),

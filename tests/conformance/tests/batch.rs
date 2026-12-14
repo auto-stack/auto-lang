@@ -17,12 +17,50 @@ fn module_case_cli_keeps_whole_suite_not_run_and_uses_original_oracle() {
     let inputs = root.join("inputs");
     std::fs::create_dir_all(&inputs).unwrap();
     let suite = inputs.join("s.suite.ad");
-    std::fs::write(&suite,"```test-suite\nsuite { schema: \"autolang.suite/1\", id: \"scope\", include: [\"c.case.ad\"] }\n```\n").unwrap();
+    std::fs::write(
+        &suite,
+        r#"```test-suite
+suite { schema: "autolang.suite/2", id: "scope", include: ["c.document.case.ad"] }
+```
+"#,
+    )
+    .unwrap();
+    // The AV entry wrapper is the same one used by governance-887.
+    // Change the independent oracle only, never the expression under test.
     let doc = |expected| {
-        format!("```test-case\ncase {{ schema: \"autolang.case/1\", id: \"first\", source: {{ text: \"1+2\", syntax: \"auto\", path: \"main.at\" }}, entry: {{ mode: \"expression\" }}, checks: [{{ id: \"vm\", adapter: \"avm\", action: \"run\", expect: {{ completion: \"success\", result: {{ format: \"legacy-display\", text: \"{expected}\" }} }} }}] }}\n```\n```test-case\ncase {{ schema: \"autolang.case/1\", id: \"second\", source: {{ text: \"4\", syntax: \"auto\", path: \"main.at\" }}, entry: {{ mode: \"expression\" }}, checks: [{{ id: \"vm\", adapter: \"avm\", action: \"run\", expect: {{ completion: \"success\", result: {{ format: \"legacy-display\", text: \"4\" }} }} }}] }}\n```\n")
+        format!(
+            r#"## Case: first
+id: "first"
+### Auto
+path: "main.at"
+~~~~auto
+fn main() int {{ return 1 + 2 }}
+~~~~
+### Probe av
+recipe: "ac-av/core-run-v1"
+entry: "d_main"
+profile: "entry-unit"
+exit: {expected}
+channel: "value"
+
+## Case: second
+id: "second"
+### Auto
+path: "main.at"
+~~~~auto
+fn main() int {{ return 4 }}
+~~~~
+### Probe av
+recipe: "ac-av/core-run-v1"
+entry: "d_main"
+profile: "entry-unit"
+exit: 4
+channel: "value"
+"#
+        )
     };
     for (expected, code, status) in [(3, 0, "PASS"), (4, 1, "FAIL")] {
-        std::fs::write(inputs.join("c.case.ad"), doc(expected)).unwrap();
+        std::fs::write(inputs.join("c.document.case.ad"), doc(expected)).unwrap();
         let traces = root.join(format!("trace-{expected}"));
         std::fs::create_dir(&traces).unwrap();
         let output = std::process::Command::new(env!("AUTO_LANG_CASE_BIN"))
@@ -74,22 +112,29 @@ fn module_case_cli_keeps_whole_suite_not_run_and_uses_original_oracle() {
 #[test]
 fn legacy_inventory_uses_real_discovery_and_preserves_distinct_engine_obligations() {
     let root = PathBuf::from(env!("AUTO_LANG_HOST_DIR")).join("test");
-    let inventory = auto_test_cases::inventory::legacy_inventory(&root).unwrap();
+    let rejected = auto_test_cases::inventory::legacy_inventory(&root).unwrap_err();
+    assert!(rejected.starts_with("ace.inventory/legacy-retired:"));
+    // PLAN-1317 retired the four legacy producers. Preserve discovery
+    // coverage with the independent, source-bound live engine checks.
+    let inventory = suite_inventory(&root.join("cases/language.suite.ad"), &Limits::defaults())
+        .expect("current language suite");
     assert_eq!(inventory["executed"], 0);
-    let rows = inventory["cases"].as_array().unwrap();
-    assert!(rows.iter().any(|r| r["family"] == "vm"));
-    assert!(rows.iter().any(|r| r["family"] == "a2r"));
-    assert!(rows.iter().any(|r| r["family"] == "a2c"));
-    assert!(rows.iter().any(|r| r["family"] == "a2ts"));
-    for row in rows {
-        assert_eq!(row["source"]["sha256"].as_str().unwrap().len(), 64);
+    let rows = inventory["checks"].as_array().unwrap();
+    for recipe in [
+        "ac-av/language-source-run-v1",
+        "ac/mir-native-language-v1",
+        "ac-a2r/hir-language-run-v1",
+        "ac-a2py/hir-language-run-v1",
+    ] {
         assert!(
-            !row["oracles"].as_array().unwrap().is_empty(),
-            "missing oracle for {} {} ({})",
-            row["family"],
-            row["id"],
-            row["source"]["path"],
+            rows.iter()
+                .any(|r| r["recipe"] == recipe && r["state"] == "RUN"),
+            "missing live engine obligation: {recipe}"
         );
+    }
+    for row in rows {
+        assert_eq!(row["source_sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(row["oracle_sha256"].as_str().unwrap().len(), 64);
     }
 }
 

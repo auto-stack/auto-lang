@@ -66,3 +66,7 @@
   逐例膨胀是资源争用，不是用例成本。配置作用域与 prepared 等价见
   [module-selection.md](module-selection.md)的"组专属资源配置的作用域与 prepared 等价"一节。
 
+
+## Q0 快速入口
+
+smoke、daily-core 都是既有完整职责组的具名子集，按日常代表集的[外部命令预算](../../guides/q0-test-cost.md)验收，不加入完整 ACE 单组数量。原始用例在其完整组保留原身份、判据和资源约束。

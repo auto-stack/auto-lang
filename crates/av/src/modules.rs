@@ -3,7 +3,7 @@
 //! preparation owned by ace-source-query. No source parser lives here.
 use crate::{
     cache::{
-        abc_unit_key, caps_fingerprint, envelope_unwrap, put_enveloped, split_units,
+        abc_unit_key, caps_fingerprint, envelope_unwrap, split_units,
         EnvelopeIdentity,
     },
     wire::WireCodec,
@@ -147,26 +147,13 @@ pub(crate) fn persist_unit_detailed(
     revision: u64,
     context: &str,
 ) -> Result<(Unit, Arc<FunctionCode>), UnitPersistError> {
-    let wire = WireCodec::LegacyAbc;
-    let bytes = wire
-        .encode(unit)
-        .map_err(|e| UnitPersistError::Other(format!("{e:?}")))?;
-    let body_fp = unit_fingerprint(&bytes, context);
-    let name = unit.funcs[0].name.clone();
-    let key = abc_unit_key(&unit.owner.module, &name, &body_fp, &caps_fingerprint(caps));
-    let envelope = EnvelopeIdentity::abc_bound(&unit.owner.module, &name, &body_fp);
-    let artifact = put_enveloped(store, &key, "A09", &envelope, &bytes, Vec::new(), None)
+    let (request, code, body_fp) = encode_unit(unit, &caps_fingerprint(caps), revision, context)?;
+    let artifact = store
+        .put_artifact(request)
         .map_err(|e| UnitPersistError::Other(e.to_string()))?;
-    let loaded = wire.admit_bytes(&bytes, &unit.owner).map_err(|e| match e {
-        ace_av_core::AbcAdmissionError::Verify(v) => UnitPersistError::Verify(v),
-        other => UnitPersistError::Other(format!("{other:?}")),
-    })?;
-    let code = Arc::new(
-        FunctionCode::admit_unit(loaded, revision).map_err(UnitPersistError::Other)?,
-    );
     Ok((
         Unit {
-            name,
+            name: unit.funcs[0].name.clone(),
             artifact,
             body_fp,
             mint,
@@ -174,6 +161,40 @@ pub(crate) fn persist_unit_detailed(
         },
         code,
     ))
+}
+
+// The package linker publishes the same verified ABC envelopes together.
+// Neither wire admission nor per-function code verification is shared.
+fn encode_unit(
+    unit: &ace_av_core::mir::MirModule,
+    caps_fp: &str,
+    revision: u64,
+    context: &str,
+) -> Result<(PutRequest, Arc<FunctionCode>, String), UnitPersistError> {
+    let wire = WireCodec::LegacyAbc;
+    let bytes = wire
+        .encode(unit)
+        .map_err(|e| UnitPersistError::Other(format!("{e:?}")))?;
+    let body_fp = unit_fingerprint(&bytes, context);
+    let name = unit.funcs[0].name.clone();
+    let key = abc_unit_key(&unit.owner.module, &name, &body_fp, caps_fp);
+    let envelope = EnvelopeIdentity::abc_bound(&unit.owner.module, &name, &body_fp);
+    let loaded = wire.admit_bytes(&bytes, &unit.owner).map_err(|e| match e {
+        ace_av_core::AbcAdmissionError::Verify(v) => UnitPersistError::Verify(v),
+        other => UnitPersistError::Other(format!("{other:?}")),
+    })?;
+    let code = Arc::new(
+        FunctionCode::admit_unit(loaded, revision).map_err(UnitPersistError::Other)?,
+    );
+    let request = PutRequest {
+        layer: "A09",
+        key,
+        kind: ChunkKind::LayoutData,
+        payload: crate::cache::envelope_wrap(&bytes, &envelope),
+        edges: Vec::new(),
+        project: None,
+    };
+    Ok((request, code, body_fp))
 }
 
 fn persist_unit_with_context(

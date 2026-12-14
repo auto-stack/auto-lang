@@ -1186,7 +1186,25 @@ fn ace_m1_native_collections_report_runtime_content_identity_is_current() {
     // cannot protect a shared product library against sibling processes.
     // Mirror only the runtime inputs/configuration and its attested output;
     // the real worker still prepares/hashes/adopts this private library.
-    let repo = PathBuf::from(env!("AUTO_LANG_HOST_DIR")).join("../..");
+    // The build identity includes each ancestor Cargo configuration.
+    // A lexical crates/native/../.. visits the same .cargo twice, whereas
+    // the mirror has one root. Prepare against the actual checkout once.
+    let repo = Path::new(env!("AUTO_LANG_HOST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("host is crates/auto-lang");
+    struct RestoreRoot(Option<std::ffi::OsString>);
+    impl Drop for RestoreRoot {
+        fn drop(&mut self) {
+            if let Some(old) = self.0.take() {
+                std::env::set_var("AUTO_LANG_ROOT", old);
+            } else {
+                std::env::remove_var("AUTO_LANG_ROOT");
+            }
+        }
+    }
+    let _restore_root = RestoreRoot(std::env::var_os("AUTO_LANG_ROOT"));
+    std::env::set_var("AUTO_LANG_ROOT", repo);
     let runtime_rel = Path::new("crates/collections-runtime");
     let text_rel = Path::new("crates/text-runtime");
     let lib_rel =
@@ -1235,17 +1253,6 @@ fn ace_m1_native_collections_report_runtime_content_identity_is_current() {
         library.with_extension("identity.json"),
     )
     .unwrap();
-    struct RestoreRoot(Option<std::ffi::OsString>);
-    impl Drop for RestoreRoot {
-        fn drop(&mut self) {
-            if let Some(old) = self.0.take() {
-                std::env::set_var("AUTO_LANG_ROOT", old);
-            } else {
-                std::env::remove_var("AUTO_LANG_ROOT");
-            }
-        }
-    }
-    let _restore_root = RestoreRoot(std::env::var_os("AUTO_LANG_ROOT"));
     std::env::set_var("AUTO_LANG_ROOT", &mirror);
     let report = crate::test_cases::run_suite_selected(
         &suite,

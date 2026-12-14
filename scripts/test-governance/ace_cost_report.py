@@ -920,7 +920,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', action='append', required=True, type=Path,
                         help='a fixed-driver --out directory (results.json inside)')
-    parser.add_argument('--mode', choices=('policy', 'regular', 'session'), default='policy',
+    parser.add_argument('--mode', choices=('policy', 'regular', 'session', 'timings'), default='policy',
                         help='policy = frozen 13-item attribution (default); regular = one ordinary '
                              'module budget; session = several modules + identity diff/new-item cap')
     parser.add_argument('--budget-seconds', type=float, default=120.0,
@@ -950,6 +950,12 @@ def main(argv=None):
     if args.mode == 'session' and args.baseline_out and args.baseline_out.exists():
         parser.error('baseline output already exists; keep the previous baseline: '
                      + str(args.baseline_out))
+    if args.mode == 'timings':
+        import fixed_cost
+        try:
+            return fixed_cost.report(args)
+        except (KeyError, ValueError, TypeError, OSError) as error:
+            parser.error(str(error))
     if args.mode != 'session' and (args.baseline or args.baseline_out):
         parser.error('--baseline/--baseline-out belong to --mode session')
     for run_dir in list(args.run) + list(args.cold_run):

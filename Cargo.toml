@@ -358,6 +358,11 @@ debug = false
 [profile.test.package.ace-syntax-runtime]
 opt-level = 2
 
+# Q0: preserve the real 3200x2400 Lanczos3 workload and 60 s drain
+# deadline. Optimize the third-party kernel only; retain test assertions.
+[profile.test.package.image]
+opt-level = 2
+
 [profile.release]
 debug = false
 

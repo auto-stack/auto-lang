@@ -13,6 +13,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-governance"))
 import prepare_tools as tools
@@ -98,6 +99,21 @@ class PrepareReceiptTests(unittest.TestCase):
         self.assertEqual(1, len(self.calls), 'second invocation must not rebuild')
         self.assertEqual(str(self.pinned()), env['FAKE_BIN'])
         self.assertTrue(any(row.get('reused') for row in receipts))
+
+    def test_second_consumer_must_not_repin_a_different_build(self):
+        prepared = set()
+        def run():
+            return tools.prepare(self.root, ['fake'], self.root / 'out', prepared, 'one')
+        env, _ = run()
+        self.binary.write_bytes(b'other profile')
+        with mock.patch.object(tools, 'pin_artifacts', side_effect=AssertionError('repinned')):
+            again, rows = run()
+        self.assertEqual(env, again)
+        self.assertEqual(b'built', self.pinned().read_bytes())
+        self.assertTrue(rows[0]['reused'])
+        self.pinned().write_bytes(b'damaged')
+        with self.assertRaisesRegex(ValueError, 'changed during'):
+            run()
 
     def test_changed_source_state_rebuilds(self):
         self.prepare('state-a')

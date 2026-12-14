@@ -39,6 +39,9 @@ def write(path, value):
         temporary.unlink(missing_ok=True)
 
 
+QUICK = {'smoke', 'daily-core'}
+
+
 def configuration(path=None):
     raw = (path or ROOT / 'scripts/test-groups.toml').read_bytes()
     value = tomllib.loads(raw.decode('utf-8'))
@@ -59,6 +62,16 @@ def configuration(path=None):
             allowed = {'case-parent'} if g['runner'] == 'nextest' else set()
             if g['workspace'].startswith('experimental/') or set(g['tools']) - allowed:
                 raise ValueError('ACE tools/workspace in a legacy group')
+    for g in groups:
+        if g['name'] in QUICK:
+            names = list(value['quick']['smoke'])
+            if g['name'] == 'daily-core':
+                names += value['quick']['daily']
+            if not names or len(names) != len(set(names)):
+                raise ValueError('missing or duplicate quick test')
+            g['required_tests'] = names
+            witnesses = ' or '.join(f'test(={name})' for name in names)
+            g['expression'] = f'({witnesses}) and not test(/(^|::)performance::/)'
     linux = next((g for g in groups if g['name'] == 'ace-linux'), None)
     if linux is not None and (
             linux['domain'] != 'ace' or linux['runner'] != 'nextest'
@@ -78,6 +91,8 @@ def select(names, value, groups):
         names = [name for name, g in groups.items() if g.get('all', name != 'daily')]
     sets = value.get('sets', {})
     names = [member for name in names for member in sets.get(name, [name])]
+    if os.name == 'nt' and 'daily' in names and 'daily-core' in groups:
+        names.append('daily-core')
     unknown = set(names) - groups.keys()
     if unknown:
         raise ValueError('unknown fixed group: ' + ', '.join(sorted(unknown)))
@@ -103,6 +118,11 @@ def invocations(groups, test_name=None):
         if os.environ.get('T3_MILESTONE') != '1':
             expression = '(' + expression + ') and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)'
         if test_name:
+            g.pop('required_tests', None)
+            # Windows daily spans two Cargo invocations. A name may live in
+            # either one. The aggregate still requires a real PASS.
+            if (len(groups) == 2 and {item['name'] for item in groups} == {'daily', 'daily-core'}):
+                g['daily_navigation'] = True
             # Deliberate navigation inside the fixed selected groups, not a global scan.
             if not all(c.isalnum() or c in '_:-./' for c in test_name):
                 raise ValueError('unsupported test-name characters')
@@ -287,6 +307,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         # without it a prepared run silently drops every resource rule (group
         # bounds, memory tiers, slow-timeout) that the ordinary run applies.
         config = ['--config-file', group['config_file']] if group.get('config_file') else []
+        filters = [] if group.get('respect_default_filter') or group['groups'] == ['daily'] else ['--ignore-default-filter']
         # The read-only input inventory runs one lib test binary. A prepared
         # listing names it inside nextest's short-lived archive extraction, so
         # the inventory runs the same source-bound binary out of the archive.
@@ -295,7 +316,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
                              '--run-ignored', 'only', '-E',
                              'test(=tests::vm_file_tests::inventory_vm_cache_read_only)'], cwd)
         listing_argv = [*nextest, 'list', '--archive-file', archive['path'],
-                        '--workspace-remap', str(cwd), *config, '--ignore-default-filter',
+                        '--workspace-remap', str(cwd), *config, *filters,
                         '-E', group['expression'], '--run-ignored', 'all', '--message-format', 'json']
     else:
         args = nextest_args(group, ignored)
@@ -308,6 +329,11 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         raise ValueError('selected Cargo target discovery/build failed')
     document = json.loads(listing.stdout)
     expected, excluded = enumerate_rust(document, ignored)
+    required = group.get('required_tests')
+    if required:
+        names = sorted(row['test'] for row in expected.values())
+        if names != sorted(required):
+            raise ValueError('quick coverage drift: ' + str(sorted(set(names) ^ set(required))))
     if group['domain'] == 'legacy':
         ace_prefixes = ('test_cases::ac', 'test_cases::abi::', 'test_cases::sema::', 'test_cases::ace_',
                         'tests::ac_', 'tests::ace_', 'tests::av_', 'tests::probe_adapter', 'tests::a2r_hir_892')
@@ -317,7 +343,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         return {'outcome': 'DISCOVERED', 'executed': 0, 'selected': list(expected.values()),
                 'excluded': excluded, 'preparation': prep}
     if not expected:
-        if excluded or (group['expressions'] == ['all()'] and not any(s.get('testcases') for s in document['rust-suites'].values())):
+        if group.get('daily_navigation') or excluded or (group['expressions'] == ['all()'] and not any(s.get('testcases') for s in document['rust-suites'].values())):
             return {'outcome': 'NOT_APPLICABLE', 'executed': 0, 'excluded': excluded, 'preparation': prep}
         raise ValueError('fixed group selected zero actual tests')
     # Preserve original wrapper child identities using their existing read-only
@@ -332,7 +358,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         # source-bound archive plus the run-time expression.
         argv = [*nextest, 'run', '--archive-file', archive['path'],
                 '--workspace-remap', str(cwd), '--archive-format', 'tar-zst', *config,
-                '--ignore-default-filter', '-E', group['expression'],
+                *filters, '-E', group['expression'],
                 '--no-fail-fast', '--no-tests', 'fail',
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
         if ignored:
@@ -361,7 +387,7 @@ def run_python(group, output, env, discover_only=False):
     if not path.resolve().is_relative_to(ROOT):
         raise ValueError('Python target escapes repository')
     base = [sys.executable, str(ROOT / 'scripts/test-governance/python_tests.py'), '--file', str(path)]
-    listing, _ = invoke([*base, '--list'], ROOT, env, output, 'discovery')
+    listing, discovery = invoke([*base, '--list'], ROOT, env, output, 'discovery')
     if listing.returncode:
         raise ValueError('Python target discovery failed')
     declared = json.loads(listing.stdout)['tests']
@@ -387,11 +413,12 @@ def run_python(group, output, env, discover_only=False):
         raise ValueError('Python execution incomplete or missing original result')
     report = reports[0]
     valid = result.returncode == 0 and not any(report[k] for k in ('skipped', 'failures', 'errors'))
-    return {'outcome': 'PASS' if valid else 'FAIL', 'execution': execution, 'executed': len(active), 'report': report}
+    return {'outcome': 'PASS' if valid else 'FAIL', 'execution': execution, 'executed': len(active),
+            'report': report, 'preparation': discovery, 'excluded': [r for r in declared if r['ignored']]}
 
 
 def case_inventory(group, output, env):
-    binary = str(ROOT / 'target/debug' / ('auto-case.exe' if os.name == 'nt' else 'auto-case'))
+    binary = env.get('AUTO_FIXED_CASE_PARENT') or str(ROOT / 'target/debug' / ('auto-case.exe' if os.name == 'nt' else 'auto-case'))
     suite = str(ROOT / group['suite'])
     inventory, _ = invoke([binary, 'inventory', '--suite', suite], ROOT, env, output, 'inventory')
     if inventory.returncode:
@@ -499,7 +526,10 @@ def run_case(group, output, env, prepared, discover_only=False, source_state=Non
 
 def checkout_state():
     """Run provenance and a write-during-test guard, not a discovery/cache identity."""
-    scope = ['crates', 'test', 'experimental', 'scripts', '.cargo', '.config', 'Cargo.toml', 'Cargo.lock']
+    # Root-workspace conformance targets and embedded language inputs
+    # can change without a commit or any change under crates/.
+    scope = ['crates', 'test', 'tests', 'stdlib', 'grammars', 'experimental', 'scripts',
+             '.cargo', '.config', 'Cargo.toml', 'Cargo.lock']
     head = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD']).strip()
     diff = subprocess.check_output(['git', '-C', str(ROOT), 'diff', 'HEAD', '--binary', '--', *scope])
     paths = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '--others', '--exclude-standard', '--', *scope]).decode().splitlines()
@@ -602,12 +632,13 @@ def find_matching_manifest(names):
             manifest = json.loads(path.read_text(encoding='utf-8'))
             if manifest.get('debug_tools'):
                 continue
+            covered = {name for entry in manifest.get('invocations', []) for name in entry.get('groups', [])}
+            if not wanted <= covered:
+                continue
             verify_prepared(manifest)
         except (ValueError, OSError):
             continue
-        covered = {name for entry in manifest.get('invocations', []) for name in entry.get('groups', [])}
-        if wanted <= covered:
-            return path
+        return path
     return None
 
 
@@ -670,6 +701,9 @@ def prepare_plan(plan, output, summary, args):
                  'tools': group['tools'], 'tool_env': {},
                  'file': group.get('file'), 'suite': group.get('suite'),
                  'check': group.get('check'), 'target': group.get('target'),
+                 'respect_default_filter': group.get('respect_default_filter') or group['groups'] == ['daily'],
+                 'required_tests': group.get('required_tests'),
+                 'daily_navigation': group.get('daily_navigation', False),
                  'timeout_seconds': group.get('timeout_seconds')}
         if group['runner'] == 'nextest':
             entry['archive'] = build_archive(group, destination, env, index)
@@ -702,6 +736,15 @@ def prepare_plan(plan, output, summary, args):
         write(destination / 'prepared.json', entry)
     manifest['prepared_seconds'] = time.monotonic() - started
     write(output / 'prepared.json', manifest)
+    print(f"Preparation: {manifest['prepared_seconds']:.3f}s")
+    if args.timings:
+        for entry in entries:
+            for receipt in entry['receipts']:
+                if 'build_seconds' in receipt or 'warm_seconds' in receipt:
+                    seconds = receipt.get('build_seconds', receipt.get('warm_seconds'))
+                    print(f"{seconds:9.3f}s  {receipt['tool']}")
+                elif receipt.get('reused'):
+                    print('   reused  ' + receipt['tool'])
     print('PREPARED: ' + str(len(manifest['invocations'])) + ' invocation(s) -> ' + str(output / 'prepared.json'))
     return 0
 
@@ -725,6 +768,12 @@ def verify_prepared(manifest):
     if not isinstance(debug_tools, bool):
         raise ValueError('PREPARATION_REQUIRED: invalid prepared tool mode')
     tools = configured_tools(ROOT, debug_tools)
+    verified = {}
+    def check_hash(path, digest):
+        if path not in verified and path.is_file():
+            verified[path] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return path in verified and verified[path] == digest
+
     for index, entry in enumerate(manifest.get('invocations', [])):
         archive = entry.get('archive')
         if debug_tools:
@@ -747,10 +796,13 @@ def verify_prepared(manifest):
                 # content-bound stamp validates the library at run time.
                 continue
             path = Path(row['path'])
-            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
+            if not check_hash(path, row['sha256']):
                 raise ValueError('PREPARATION_REQUIRED: tool artifact missing or tampered: ' + str(path))
-            if debug_tools:
-                artifacts.setdefault(row.get('tool'), row['path'])
+            artifacts.setdefault(row.get('tool'), row['path'])
+        if entry.get('suite') and 'case-parent' in entry.get('tools', []):
+            parent = entry['tool_env'].get('AUTO_FIXED_CASE_PARENT')
+            if not parent or parent != artifacts.get('case-parent'):
+                raise ValueError('PREPARATION_REQUIRED: unbound case-parent')
         if debug_tools:
             for name in entry['tools']:
                 binding = tools[name].get('env')
@@ -772,7 +824,7 @@ def verify_prepared(manifest):
             path = Path(archive['path'])
             if not path.is_file():
                 raise ValueError('PREPARATION_REQUIRED: archive missing: ' + str(path))
-            if hashlib.sha256(path.read_bytes()).hexdigest() != archive['sha256']:
+            if not check_hash(path, archive['sha256']):
                 raise ValueError('PREPARATION_REQUIRED: archive changed since preparation: ' + str(path))
 
 
@@ -786,6 +838,9 @@ def plan_from_manifest(manifest):
                  'expressions': entry.get('expressions') or [entry['expression']],
                  'tools': entry.get('tools', []), 'file': entry.get('file'),
                  'suite': entry.get('suite'), 'check': entry.get('check'), 'target': entry.get('target'),
+                 'respect_default_filter': entry.get('respect_default_filter') or entry['groups'] == ['daily'],
+                 'required_tests': entry.get('required_tests'),
+                 'daily_navigation': entry.get('daily_navigation', False),
                  'config_file': entry.get('config_file')}
         if entry.get('timeout_seconds'):
             group['timeout_seconds'] = entry['timeout_seconds']
@@ -795,6 +850,7 @@ def plan_from_manifest(manifest):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--timings', action='store_true', help='show phase costs and slowest modules/tests')
     ap.add_argument('groups', nargs='*')
     ap.add_argument('--list', action='store_true', help='read fixed names only; never build')
     ap.add_argument('--select-only', '--list-only', action='store_true', help='print static invocation plan; never build')
@@ -905,7 +961,7 @@ def main(argv=None):
         else:
             # Ordinary ACE entry: only a verified in-tree preparation may build-free run.
             ace_names = [name for group in plan for name in group['groups']
-                         if group['domain'] == 'ace']
+                         if group['domain'] == 'ace' and name not in QUICK]
             # Explicit ignored-only manual replay keeps its own entry discipline.
             if ace_names and not args.discover_only and not args.ignored:
                 manifest_path = find_matching_manifest(ace_names)
@@ -923,7 +979,7 @@ def main(argv=None):
                     entry = by_groups.get(tuple(group['groups']))
                     if entry is not None:
                         prepared_by_index[index] = entry
-                    elif group['domain'] == 'ace':
+                    elif group['domain'] == 'ace' and not set(group['groups']) <= QUICK:
                         missing.append(group['groups'])
                 if missing:
                     raise ValueError('PREPARATION_REQUIRED: prepared manifest lacks ' +
@@ -941,6 +997,20 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     prepared = {tool for entry in (prepared_by_index or {}).values() for tool in entry['tools']}
     before = checkout_state()
     summary['source_state'] = before
+    from prepare_tools import toolchain_marker
+    summary['timing_environment'] = {
+        'rustc': toolchain_marker(),
+        'python': sys.version.split()[0],
+        'parallelism': {k: os.environ.get(k) for k in (
+            'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'RAYON_NUM_THREADS')},
+        'platform': sys.platform, 'cpu_count': os.cpu_count(),
+        'machine': os.environ.get('COMPUTERNAME') or os.environ.get('HOSTNAME'),
+        'threads': os.environ.get('NEXTEST_TEST_THREADS', 'default'),
+        'debug_tools': summary.get('debug_tools', False),
+        'prepared': prepared_by_index is not None,
+        'expressions': [g['expression'] for g in plan],
+        'configs': [nextest_config_identity(g) for g in plan],
+    }
     if hashlib.sha256((ROOT / 'scripts/test-groups.toml').read_bytes()).hexdigest() != summary['config_sha256']:
         raise ValueError('fixed configuration changed after selection')
     started = time.monotonic()
@@ -948,11 +1018,17 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     suites = sorted({g['suite'] for g in plan if g['runner'] == 'case'})
     if suites:
         diagnostics = Path(tempfile.mkdtemp(prefix='fixed-admission-'))
-        summary['output_admission'] = audit_suite_outputs(ROOT, suites, output, diagnostics, prepared)
+        parents = {entry.get('tool_env', {}).get('AUTO_FIXED_CASE_PARENT')
+                   for entry in (prepared_by_index or {}).values() if entry.get('suite')}
+        if parents and (None in parents or len(parents) != 1):
+            raise ValueError('PREPARATION_REQUIRED: missing or ambiguous case-parent')
+        summary['output_admission'] = audit_suite_outputs(
+            ROOT, suites, output, diagnostics, prepared, before, next(iter(parents), None))
     output.mkdir(parents=True, exist_ok=True)
     write(output / 'selection.json', summary)
     write(output / 'results.json', summary)
     for index, group in enumerate(plan):
+        invocation_start = time.monotonic()
         destination = output / str(index); destination.mkdir()
         env = {**os.environ, 'AUTO_TEST_DOMAIN': group['domain']}
         env.pop('CARGO_TARGET_DIR', None)
@@ -980,6 +1056,7 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
                 result['prepared'] = True
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
             result = {'outcome': 'FAIL', 'error': str(error)}
+        result['invocation_seconds'] = time.monotonic() - invocation_start
         result['groups'] = group['groups']
         write(destination / 'result.json', result)
         summary['results'].append(result)
@@ -1013,6 +1090,17 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
     }
     write(output / 'results.json', summary)
     print('Results: ' + str(output / 'results.json'))
+    if not args.timings:
+        print(f"Driver: {summary['wall_seconds']:.3f}s (excludes Cargo startup and separate preparation)")
+    import fixed_cost
+    if not (args.discover_only or args.test_name or args.ignored):
+        warning = fixed_cost.quick_warning(summary['selected_groups'], summary['wall_seconds'])
+        if warning:
+            print(warning, file=sys.stderr)
+    if args.timings:
+        cost = fixed_cost.summarize(summary)
+        write(output / 'timings.json', cost)
+        print(fixed_cost.render(cost), end='')
     return 0 if summary['gate_passed'] or summary['discovery_complete'] else 1
 
 

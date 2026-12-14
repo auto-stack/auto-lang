@@ -4454,6 +4454,10 @@ struct CtIsCtx {
 }
 
 pub(crate) struct Cx<'a> {
+    // This projection only reads one immutable tree. Build these indexes
+    // lazily; most small declarations never need token lookahead.
+    lookahead: std::cell::OnceCell<Vec<lex::LeafInfo>>,
+    newlines: std::cell::OnceCell<Vec<u64>>,
     p: &'a GrammarProgram,
     k: &'a SourceKinds,
     tree: &'a CstTree,
@@ -4522,28 +4526,46 @@ impl<'a> Cx<'a> {
     }
     /// `pos` 之后的首个非 trivia 叶（错误叶也算——保真旧 describe_cur）。
     fn leaf_after(&self, pos: u64) -> Option<(u32, String, Span)> {
-        lex::collect_leaves(&self.tree)
-            .into_iter()
-            .filter(|l| l.start >= pos)
-            .min_by_key(|l| l.start)
-            .map(|l| {
-                (
-                    l.kind,
-                    self.spelling_by_range(l.start, l.end),
-                    Span {
-                        start: l.start as usize,
-                        end: l.end as usize,
-                    },
-                )
-            })
+        self.next_leaf(pos).map(|l| {
+            (
+                l.kind,
+                self.spelling_by_range(l.start, l.end),
+                Span {
+                    start: l.start as usize,
+                    end: l.end as usize,
+                },
+            )
+        })
     }
     /// 叶起始行（快照换行计数）。
     fn line_of_pos(&self, pos: u64) -> u32 {
-        let text = self
-            .snap
-            .read_str(0, pos.min(self.snap.len() as u64))
-            .unwrap_or_default();
-        1 + text.bytes().filter(|&b| b == b'\n').count() as u32
+        // read_str(0, pos) returned no prefix for an interior UTF-8 byte.
+        // Preserve that behavior for diagnostic anchors such as end - 1.
+        if pos < self.snap.len() as u64
+            && self.snap.read_bytes(pos, pos + 1)
+                .is_ok_and(|byte| byte[0] & 0xc0 == 0x80)
+        {
+            return 1;
+        }
+        let lines = self.newlines.get_or_init(|| {
+            self.snap
+                .read_str(0, self.snap.len() as u64)
+                .unwrap_or_default()
+                .match_indices('\n')
+                .map(|(i, _)| i as u64)
+                .collect()
+        });
+        1 + lines.partition_point(|&offset| offset < pos) as u32
+    }
+    fn next_leaf(&self, pos: u64) -> Option<&lex::LeafInfo> {
+        let leaves = self.lookahead.get_or_init(|| {
+            let mut leaves = lex::collect_leaves(self.tree);
+            // The traversal can visit top-level siblings in reverse. Stable
+            // sorting preserves min_by_key's tie order at recovery spans.
+            leaves.sort_by_key(|leaf| leaf.start);
+            leaves
+        });
+        leaves.get(leaves.partition_point(|leaf| leaf.start < pos))
     }
     fn children(&self, n: u32) -> Vec<u32> {
         self.tree.children(n)
@@ -5513,6 +5535,8 @@ impl<'a> Engine<'a> {
     ) -> Self {
         Engine {
             cx: Cx {
+                lookahead: std::cell::OnceCell::new(),
+                newlines: std::cell::OnceCell::new(),
                 p,
                 k,
                 tree,
@@ -13171,10 +13195,7 @@ impl<'a> Engine<'a> {
             // 旧 stmt head 的表达式候选只从 ident/true/false/int 起始——其余
             // 起始（如 `(`）是"expected statement, found X"（c03 差分）。
             if !self.cx.profile.is_entry_unit() && self.cx.profile != SourceProfile::Auto {
-                let first_leaf = lex::collect_leaves(&self.cx.tree)
-                    .into_iter()
-                    .filter(|l| l.start >= self.cx.tree.abs_range(value_n).0)
-                    .min_by_key(|l| l.start);
+                let first_leaf = self.cx.next_leaf(self.cx.tree.abs_range(value_n).0);
                 if let Some(l) = first_leaf {
                     let k = &self.cx.k;
                     let cand = l.kind == k.tok_ident

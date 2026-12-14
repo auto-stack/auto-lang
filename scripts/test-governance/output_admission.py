@@ -23,18 +23,19 @@ def audit_case_outputs(catalog, selected, output, diagnostics, prepared):
     return audit_suite_outputs(ROOT.resolve(), suites, output, diagnostics, prepared)
 
 
-def audit_suite_outputs(root, suites, output, diagnostics, prepared):
+def audit_suite_outputs(root, suites, output, diagnostics, prepared, source_state=None, parent=None):
     """Original TestCase authority for the final output, independent of catalogs."""
-    from governance_io import load, write
+    from governance_io import write
     from prepare_tools import prepare
     ROOT = Path(root)
     if not suites:
         return None
     diagnostics = Path(diagnostics).resolve()
     diagnostics.mkdir(parents=True, exist_ok=True)
-    _, preparation = prepare(ROOT.resolve(), ['case-parent'], diagnostics / 'tools', prepared)
-    tool = load(ROOT / 'scripts/test-governance/toolchains.json')['tools']['case-parent']
-    parent = ROOT / tool['target'] / tool['profile'] / (tool['binaries'][0] + ('.exe' if os.name == 'nt' else ''))
+    preparation = []
+    if parent is None:
+        env, preparation = prepare(ROOT.resolve(), ['case-parent'], diagnostics / 'tools', prepared, source_state)
+        parent = env['AUTO_FIXED_CASE_PARENT']
     existed = output.exists()
     rows = []
     try:

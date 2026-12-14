@@ -1482,42 +1482,62 @@ impl A2xSession {
                 .produce_fragments(view, &fns, family)
                 .map_err(A2xRejectOrResource::Reject)?;
             self.stats.fragments_produced += texts.len() as u64;
-            for (i, ((f, sem_fp), text)) in misses.iter().zip(texts).enumerate() {
-                if !read_only {
-                    // semantic layer first
-                    let sig_input = self.signature_input(view, f);
-                    let sem_key = self.semantic_key(f, sem_fp, view.domain.schema(), &sig_input);
-                    let sem_payload = format!(
-                        "{{\"schema\":\"{}\",\"decl\":\"{}\",\"signature\":\"{}\",\"sem_fp\":\"{}\"}}",
-                        self.layer_semantic().schema_id,
-                        f.source_name,
-                        view.canonical_signature(f),
-                        sem_fp
-                    );
-                    let sem_id = self.quota_put(
-                        self.layer_semantic().id,
-                        sem_key,
-                        ChunkKind::Hir,
-                        sem_payload.as_bytes(),
-                        vec![],
-                    )?;
-                    // fragment layer (provenance edge to its semantic input)
-                    let frag_key = self.fragment_key_with_context(
-                        f,
-                        sem_fp,
-                        &runtime_sha,
-                        contexts.get(f.source_name).map(String::as_str),
-                    );
-                    let frag_id = self.quota_put(
-                        self.layer_fragment().id,
-                        frag_key,
-                        ChunkKind::Object,
-                        text.as_bytes(),
-                        vec![(sem_id, RefKind::Provenance)],
-                    )?;
-                    staged_ids.insert((backend.clone(), f.source_name.to_string()), frag_id);
+            if texts.len() != misses.len() {
+                return Err(A2xRejectOrResource::Reject(A2xReject::new(
+                    "a2x.internal",
+                    "provider returned the wrong fragment count",
+                )));
+            }
+            if !read_only {
+                // Bound working memory. Publish semantic inputs first, then use
+                // the store's actual IDs (in request order) for provenance.
+                // No resident binding is installed until assembly succeeds.
+                for (chunk, output) in misses.chunks(256).zip(texts.chunks(256)) {
+                    let mut semantic = Vec::with_capacity(chunk.len());
+                    for (f, sem_fp) in chunk {
+                        let sig_input = self.signature_input(view, f);
+                        let key = self.semantic_key(f, sem_fp, view.domain.schema(), &sig_input);
+                        let payload = format!(
+                            "{{\"schema\":\"{}\",\"decl\":\"{}\",\"signature\":\"{}\",\"sem_fp\":\"{}\"}}",
+                            self.layer_semantic().schema_id,
+                            f.source_name,
+                            view.canonical_signature(f),
+                            sem_fp
+                        );
+                        semantic.push(PutRequest {
+                            layer: self.layer_semantic().id,
+                            key,
+                            kind: ChunkKind::Hir,
+                            payload: payload.into_bytes(),
+                            edges: Vec::new(),
+                            project: Some(self.project.clone()),
+                        });
+                    }
+                    let inputs = self.publish_layer(semantic)?;
+                    let mut objects = Vec::with_capacity(chunk.len());
+                    for (((f, sem_fp), text), sem_id) in chunk.iter().zip(output).zip(inputs) {
+                        let key = self.fragment_key_with_context(
+                            f,
+                            sem_fp,
+                            &runtime_sha,
+                            contexts.get(f.source_name).map(String::as_str),
+                        );
+                        objects.push(PutRequest {
+                            layer: self.layer_fragment().id,
+                            key,
+                            kind: ChunkKind::Object,
+                            payload: text.as_bytes().to_vec(),
+                            edges: vec![(sem_id, RefKind::Provenance)],
+                            project: Some(self.project.clone()),
+                        });
+                    }
+                    for ((f, _), id) in chunk.iter().zip(self.publish_layer(objects)?) {
+                        staged_ids.insert((backend.clone(), f.source_name.to_string()), id);
+                    }
                 }
-                fragments[miss_slots[i]].1.text = text;
+            }
+            for (slot, text) in miss_slots.into_iter().zip(texts) {
+                fragments[slot].1.text = text;
             }
         }
 
@@ -1733,6 +1753,68 @@ impl A2xSession {
                 ("entry".into(), entry.to_string()),
             ],
         )
+    }
+
+    // The store measures the whole namespace under lock on each commit.
+    // Reserve both staged and CAS copies, and split down to the original
+    // single-put path near the session quota. The store also enforces its
+    // own staging, metadata and namespace budgets on every transaction.
+    fn publish_layer(
+        &mut self,
+        mut requests: Vec<PutRequest>,
+    ) -> Result<Vec<String>, A2xRejectOrResource> {
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        if requests.len() == 1 {
+            let req = requests.pop().unwrap();
+            return self
+                .quota_put(req.layer, req.key, req.kind, &req.payload, req.edges)
+                .map(|id| vec![id]);
+        }
+        let bytes: u64 = requests.iter().map(|r| r.payload.len() as u64).sum();
+        let framed = bytes + requests.len() as u64 * ace_artifacts::codec::CHUNK_HEADER_LEN as u64;
+        // Leave room for the journal and index pages. Tight quotas still
+        // get a real per-artifact decision, never a speculative refusal.
+        let reserve = framed + 48 * 1024 + requests.len() as u64 * 8192;
+        if framed > ManagedStore::STAGING_BUDGET / 2 || !self.batch_fits(reserve)? {
+            let tail = requests.split_off(requests.len() / 2);
+            let mut ids = self.publish_layer(requests)?;
+            ids.extend(self.publish_layer(tail)?);
+            return Ok(ids);
+        }
+        self.stats.persist += requests.len() as u64;
+        self.stats.bytes_persisted += bytes;
+        self.store.put_artifact_batch(requests).map_err(|e| {
+            A2xRejectOrResource::Resource(ResourceReject {
+                code: "a2x.resource",
+                detail: format!("store put rejected: {:?}", e),
+            })
+        })
+    }
+
+    // Large commits can leave an already-checkpointed SQLite WAL allocated
+    // at its high-water mark. Reclaim it before splitting a cold publication.
+    // Never discount the WAL: a busy reader can prevent truncation, so only
+    // the measured total *after* the attempt can admit the batch.
+    fn batch_fits(&self, reserve: u64) -> Result<bool, A2xRejectOrResource> {
+        let usage = self.space();
+        if usage.total.saturating_add(reserve) <= self.quota_bytes {
+            return Ok(true);
+        }
+        if usage.db == usage.db_main
+            || (usage.total - usage.db + usage.db_main).saturating_add(reserve) > self.quota_bytes
+        {
+            return Ok(false);
+        }
+        self.store
+            .db()
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|err| ResourceReject {
+                code: "a2x.resource",
+                detail: format!("store checkpoint rejected: {err}"),
+            })?;
+        Ok(self.quota_guard(reserve).is_ok())
     }
 
     fn quota_put(
