@@ -117,3 +117,5 @@ mod platform_io_1039;
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "cases/linux_elf_1040_windows.rs"]
 mod linux_elf_1040_windows;
+#[path = "cases/plan1355_array_reject.rs"]
+mod plan1355_array_reject;

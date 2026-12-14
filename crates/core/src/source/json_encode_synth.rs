@@ -191,6 +191,7 @@ impl SynthCtx<'_> {
                         fields.iter().any(|(_, ty, _)| self.owns_data(ty, seen))
                     })
             }
+            TypeRef::FixedArr { elem, .. } => self.owns_data(elem, seen),
             TypeRef::Optional(_) | TypeRef::Function { .. } => true,
             TypeRef::Tuple(parts) => parts.iter().any(|part| self.owns_data(part, seen)),
             TypeRef::Builtin(_)
@@ -714,6 +715,7 @@ fn type_desc(kind: &TypeRef) -> String {
         TypeRef::Builtin(w) => format!("{w:?}"),
         TypeRef::Record(id) => id.name.clone(),
         TypeRef::Optional(inner) => format!("?{}", type_desc(&inner.kind)),
+        TypeRef::FixedArr { len, elem } => format!("[{len}]{}", type_desc(&elem.kind)),
         TypeRef::Generic { name, args } => {
             let parts: Vec<String> = args.iter().map(|a| type_desc(&a.kind)).collect();
             format!("{}<{}>", name.name, parts.join(", "))

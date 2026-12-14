@@ -3447,6 +3447,7 @@ fn hir_record_reaches_resource(m: &hir::Module, root: hir::TypeId) -> bool {
             Some(hir::TypeKind::StrOwned)
             | Some(hir::TypeKind::Str)
             | Some(hir::TypeKind::List { .. })
+            | Some(hir::TypeKind::Array { .. })
             | Some(hir::TypeKind::Variant { .. })
             | Some(hir::TypeKind::Closure(_))
             | Some(hir::TypeKind::Function(_))
@@ -3503,7 +3504,7 @@ fn record_reaches_self_through_opaque(m: &hir::Module, tid: hir::TypeId) -> bool
                 }
                 false
             }
-            hir::TypeKind::List { elem } => match elem {
+            hir::TypeKind::List { elem } | hir::TypeKind::Array { elem, .. } => match elem {
                 hir::TypeUse::Ref(eid) => reach(m, *eid, target, true, seen),
                 _ => false,
             },
@@ -3725,6 +3726,13 @@ fn collections_type_idx_of(
                         },
                         Err,
                     )
+                }
+                hir::TypeKind::Array { len, elem } => {
+                    let e = collections_type_idx_of(elem, m, out, memo, visiting)?;
+                    Ok(out.intern_type(MirType::Array(ace_av_core::mir::ArrayTypeRef {
+                        len: *len,
+                        elem: e,
+                    })))
                 }
                 hir::TypeKind::List { elem } => {
                     // PLAN-105 W108：列表**元素位**的 plain `str` 落 owned Str——
@@ -3975,6 +3983,13 @@ fn owned_type_idx_of(
                 // PLAN-117（round-26）：collections 域事件文档的 List 类型表
                 // 条目（view-data 初值 `[]` 物化 = List(Dyn)；与 collections
                 // mapper 同律——plain `str` 元素位落 owned Str）。
+                hir::TypeKind::Array { len, elem } => {
+                    let e = owned_type_idx_of(elem, m, out, memo, visiting)?;
+                    Ok(out.intern_type(MirType::Array(ace_av_core::mir::ArrayTypeRef {
+                        len: *len,
+                        elem: e,
+                    })))
+                }
                 hir::TypeKind::List { elem } => {
                     let plain_str_elem = match elem {
                         hir::TypeUse::Builtin(hir::BuiltinType::StrSlice) => true,
@@ -4408,10 +4423,9 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
         let Some(hir::TypeUse::Ref(tid)) = Some(ty) else {
             return Ok(false);
         };
-        let Some(hir::TypeKind::List { elem }) =
-            self.hir_module.types.get(tid.0 as usize).map(|t| &t.kind)
-        else {
-            return Ok(false);
+        let elem = match self.hir_module.types.get(tid.0 as usize).map(|t| &t.kind) {
+            Some(hir::TypeKind::List { elem }) | Some(hir::TypeKind::Array { elem, .. }) => elem,
+            _ => return Ok(false),
         };
         Ok(match elem {
             hir::TypeUse::Builtin(hir::BuiltinType::StrOwned) => true,
@@ -4431,8 +4445,8 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
                     Some(hir::TypeKind::Record(_)) => {
                         hir_record_reaches_resource(self.hir_module, *e)
                     }
-                    // PLAN-962: a nested List element owns its arena buffer.
-                    Some(hir::TypeKind::List { .. }) => true,
+                    // PLAN-962: a nested List/Array element owns its arena buffer.
+                    Some(hir::TypeKind::List { .. }) | Some(hir::TypeKind::Array { .. }) => true,
                     _ => false,
                 }
             }
@@ -4447,7 +4461,7 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
                 "list receiver is not a ref type".to_string(),
             ));
         };
-        let Some(hir::TypeKind::List { elem }) =
+        let (Some(hir::TypeKind::List { elem }) | Some(hir::TypeKind::Array { elem, .. })) =
             self.hir_module.types.get(tid.0 as usize).map(|t| &t.kind)
         else {
             return Err(AdapterError::inv(
@@ -5605,6 +5619,7 @@ k 0
     fn cell_elem_of(&self, list_ty: TypeIdx) -> Option<TypeIdx> {
         match self.out.types.get(list_ty as usize) {
             Some(MirType::List(list_ref)) => Some(list_ref.elem),
+            Some(MirType::Array(arr_ref)) => Some(arr_ref.elem),
             _ => None,
         }
     }
@@ -7827,6 +7842,26 @@ k 0
                 Ok(dst)
             }
             // -- PLAN-864 collections surface ------------------------------
+            hir::ExprKind::ArrayNew { elems, .. }
+                if self.collections() || self.collections_event() =>
+            {
+                let ty = self.expr_ty(eid)?;
+                let mut elem_slots = Vec::with_capacity(elems.len());
+                for &el in elems {
+                    let s = self.eval_expr(el, depth + 1)?;
+                    elem_slots.push(s);
+                }
+                let dst = self.temp_ty(ty)?;
+                self.emit(
+                    MirInstr::ArrayNew {
+                        dst,
+                        array_ty: ty,
+                        elems: elem_slots,
+                    },
+                    sp,
+                )?;
+                Ok(dst)
+            }
             hir::ExprKind::ListNew { list } if self.collections() || self.collections_event() => {
                 let ty = self.expr_ty(eid)?;
                 let dst = self.temp_ty(ty)?;
@@ -7855,6 +7890,7 @@ k 0
                 let l_ty = self.slot_ty_all(l);
                 let elem = match self.out.types.get(l_ty as usize).cloned() {
                     Some(MirType::List(ListTypeRef { elem })) => Some(elem),
+                    Some(MirType::Array(ace_av_core::mir::ArrayTypeRef { elem, .. })) => Some(elem),
                     _ => None,
                 };
                 let v = match elem {
@@ -7934,7 +7970,8 @@ k 0
                     .iter()
                     .any(|cap| cap == AGE_ELEM_VIEW_CAPABILITY);
                 let list_ty = self.slot_ty_all(l);
-                if let Some(MirType::List(ListTypeRef { elem })) =
+                if let Some(MirType::List(ListTypeRef { elem }))
+                | Some(MirType::Array(ace_av_core::mir::ArrayTypeRef { elem, .. })) =
                     self.out.types.get(list_ty as usize)
                 {
                     let elem = *elem;
@@ -8026,7 +8063,8 @@ k 0
                 let elem_ty = match &self.body.exprs[list.0 as usize].ty {
                     hir::TypeUse::Ref(tid) => {
                         match self.hir_module.types.get(tid.0 as usize).map(|t| &t.kind) {
-                            Some(hir::TypeKind::List { elem }) => Some(collections_type_idx_of(
+                            Some(hir::TypeKind::List { elem })
+                            | Some(hir::TypeKind::Array { elem, .. }) => Some(collections_type_idx_of(
                                 elem,
                                 self.hir_module,
                                 self.out,
@@ -8752,6 +8790,7 @@ fn expr_kind_name(k: &hir::ExprKind) -> &'static str {
         Move { .. } => "move",
         // PLAN-864 collections surface
         ListNew { .. } => "list-new",
+        ArrayNew { .. } => "array-new",
         ListLen { .. } => "list-len",
         ListPush { .. } => "list-push",
         ListInsert { .. } => "list-insert",

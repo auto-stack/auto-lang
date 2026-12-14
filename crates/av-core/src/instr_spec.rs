@@ -927,6 +927,7 @@ pub fn mnemonic_of_instr(i: &MirInstr) -> &'static str {
         MirInstr::StrCmp { .. } => "STR_CMP",
         MirInstr::CharToCodepoint { .. } => "CHAR_TO_CODEPOINT",
         MirInstr::CharFromCodepoint { .. } => "CHAR_FROM_CODEPOINT",
+        MirInstr::ArrayNew { .. } => "ARRAY_NEW",
         MirInstr::ListNew { .. } => "LIST_NEW",
         MirInstr::ListLen { .. } => "LIST_LEN",
         MirInstr::ListCap { .. } => "LIST_CAP",

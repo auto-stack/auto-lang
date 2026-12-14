@@ -176,6 +176,7 @@ impl Refs {
             TypeRef::Optional(inner) | TypeRef::ResultBang(inner) | TypeRef::Stream(inner) => {
                 self.type_ann(inner);
             }
+            TypeRef::FixedArr { elem, .. } => self.type_ann(elem),
             TypeRef::Generic { name, args } => {
                 self.type_name(name);
                 for arg in args {

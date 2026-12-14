@@ -590,6 +590,20 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         ),
                     ));
                 }
+                // PLAN-1355: the fixed-length array rides the same surfaces
+                // as the List (it IS the list's buffer with a frozen length).
+                MirType::Array(_)
+                    if !self.collections_surface() && !self.elem_view_surface() =>
+                {
+                    return Err(MirVerifyError::uns(
+                        "mir.profile-type",
+                        format!(
+                            "type #{ti} ({:?} …) exists only in the `{}`+ profiles",
+                            t,
+                            crate::contract::AV_COLLECTIONS_PROFILE
+                        ),
+                    ));
+                }
                 MirType::Variant(_) | MirType::Place(_)
                     if !self.collections_surface() =>
                 {
@@ -662,6 +676,28 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     ));
                 }
                 self.check_element_domain(l.elem, ti, "mir.type.list-elem")?;
+            }
+            // PLAN-1355: an array's element is in the same frozen domain as
+            // a list's; its length is a compile-time constant bounded by the
+            // frozen list guard (so no array can claim an unverified size).
+            if let MirType::Array(a) = t {
+                if a.elem as usize >= self.module.types.len() {
+                    return Err(MirVerifyError::inv(
+                        "mir.type-ref",
+                        format!("array type #{ti} references out-of-range element {}", a.elem),
+                    ));
+                }
+                if a.len as usize > crate::contract::MAX_LIST_ELEMS {
+                    return Err(MirVerifyError::inv(
+                        "mir.type.array-len",
+                        format!(
+                            "array type #{ti} has length {} above the frozen guard {}",
+                            a.len,
+                            crate::contract::MAX_LIST_ELEMS
+                        ),
+                    ));
+                }
+                self.check_element_domain(a.elem, ti, "mir.type.array-elem")?;
             }
             // F822-R4-01: the Place referent is a module TypeIdx exactly
             // like a List element — an unused table entry is still
@@ -738,7 +774,9 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 for f in &r.fields {
                     if matches!(
                         self.module.types.get(f.ty as usize),
-                        Some(MirType::List(_)) | Some(MirType::Variant(_))
+                        Some(MirType::List(_))
+                            | Some(MirType::Array(_))
+                            | Some(MirType::Variant(_))
                     ) && !self.aggregates_admission()
                     {
                         return Err(MirVerifyError::uns(
@@ -1632,6 +1670,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 format!("view of record `{}` of `{}`", record.name, record.owner_module)
             }
             Some(MirType::List(element)) => format!("list of {}", self.type_label(element.elem)),
+            Some(MirType::Array(array)) => format!(
+                "array of {} {}",
+                array.len,
+                self.type_label(array.elem)
+            ),
             Some(other) => format!("{other:?}"),
             None => "unknown".to_string(),
         }
@@ -1680,6 +1723,10 @@ impl<'a, 'r> Verifier<'a, 'r> {
             // nested container itself join the element closure.
             Some(MirType::I8 | MirType::U8 | MirType::U32) if aggregates => true,
             Some(MirType::List(_)) if aggregates => true,
+            // PLAN-1355: fixed-length arrays can be nested (e.g. `[2][3]int`)
+            // and stored in lists/variants/records; cycle rejection still runs
+            // over the type graph.
+            Some(MirType::Array(_)) => true,
             Some(MirType::Dyn)
                 if matches!(code, "mir.type.list-elem" | "mir.type.variant-payload")
                     && (self.language_values()
@@ -1719,7 +1766,40 @@ impl<'a, 'r> Verifier<'a, 'r> {
         Ok(())
     }
 
-    /// PLAN-822: the element type of the List-typed slot `base`.
+    /// PLAN-1355: the fixed length when `base` is an array-typed slot.
+    fn array_len_of(
+        &self,
+        f: &MirFunction,
+        base: SlotId,
+        sp: Option<SpanInfo>,
+    ) -> Result<Option<u32>, MirVerifyError> {
+        let bt = slot_ty_of(f, base, sp, "array base")?;
+        Ok(match self.module.types.get(bt as usize) {
+            Some(MirType::Array(a)) => Some(a.len),
+            _ => None,
+        })
+    }
+
+    /// PLAN-1355: the length of an array never changes — a size-changing
+    /// list instruction on an array-typed slot is a reject.
+    fn reject_array_size_change(
+        &self,
+        f: &MirFunction,
+        base: SlotId,
+        op: &str,
+        sp: Option<SpanInfo>,
+    ) -> Result<(), MirVerifyError> {
+        if self.array_len_of(f, base, sp)?.is_some() {
+            return Err(MirVerifyError::uns(
+                "mir.array-size",
+                format!("{op} changes the length of a fixed-length array"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// PLAN-822: the element type of the List-typed slot `base` (an
+    /// array-typed slot answers its element too — PLAN-1355).
     fn list_elem_of(
         &self,
         f: &MirFunction,
@@ -1729,6 +1809,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
         let bt = slot_ty_of(f, base, sp, "list base")?;
         match self.module.types.get(bt as usize) {
             Some(MirType::List(l)) => Ok(l.elem),
+            Some(MirType::Array(a)) => Ok(a.elem),
             _ => Err(MirVerifyError::inv(
                 "mir.list-type",
                 format!("slot type {} is not a List", bt),
@@ -2515,7 +2596,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     MirInstr::Aggregate { operands, .. }
                     | MirInstr::Call { args: operands, .. }
                     | MirInstr::ForeignCall { args: operands, .. }
-                    | MirInstr::CallClosure { args: operands, .. } => operands.clone(),
+                    | MirInstr::CallClosure { args: operands, .. }
+                    | MirInstr::ArrayNew { elems: operands, .. } => operands.clone(),
                     MirInstr::ListPush { value, .. }
                     | MirInstr::ListInsert { value, .. }
                     | MirInstr::ListSet { value, .. }
@@ -4028,11 +4110,87 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     });
                 }
             }
-            MirInstr::ListLen { dst, src } | MirInstr::ListCap { dst, src } => {
+            // PLAN-1355: ARRAY_NEW — the only mint of an array slot.
+            // Rule (a): exactly `len` element operands, each of the element
+            // type; rule (b): the declared type must BE an array type.
+            MirInstr::ArrayNew {
+                dst,
+                array_ty,
+                elems,
+            } => {
                 if !self.collections_surface() && !self.elem_view_surface() {
                     return Err(err(
                         "mir.profile-instr",
-                        "LIST_LEN/LIST_CAP exist only in the collections profile".to_string(),
+                        "ARRAY_NEW exists only in the collections profile".to_string(),
+                    ));
+                }
+                let at = slot_ty_of(f, *dst, sp, "array-new dst")?;
+                if !self.ty_equiv(at, *array_ty) {
+                    return Err(err(
+                        "mir.array-type",
+                        format!("array-new dst {} != declared array type {}", at, array_ty),
+                    ));
+                }
+                let Some(MirType::Array(a)) = self.module.types.get(*array_ty as usize) else {
+                    return Err(err(
+                        "mir.array-type",
+                        format!("array-new type {} is not an Array type", array_ty),
+                    ));
+                };
+                if elems.len() != a.len as usize {
+                    return Err(err(
+                        "mir.array-len",
+                        format!(
+                            "array-new of a {}-element array takes exactly that many elements, found {}",
+                            a.len,
+                            elems.len()
+                        ),
+                    ));
+                }
+                for (i, e) in elems.iter().enumerate() {
+                    let et = slot_ty_of(f, *e, sp, "array-new element")?;
+                    if !self.ty_equiv(et, a.elem) {
+                        return Err(err(
+                            "mir.array-elem",
+                            format!(
+                                "array-new element #{i} type {} != element type {}",
+                                et,
+                                a.elem
+                            ),
+                        ));
+                    }
+                }
+            }
+            MirInstr::ListLen { dst, src } => {
+                if !self.collections_surface() && !self.elem_view_surface() {
+                    return Err(err(
+                        "mir.profile-instr",
+                        "LIST_LEN exists only in the collections profile".to_string(),
+                    ));
+                }
+                let st = slot_ty_of(f, *src, sp, "list-op source")?;
+                if !matches!(
+                    self.module.types.get(st as usize),
+                    Some(MirType::List(_)) | Some(MirType::Array(_))
+                ) {
+                    return Err(err(
+                        "mir.list-type",
+                        format!("slot type {} is not a List", st),
+                    ));
+                }
+                let dt = slot_ty_of(f, *dst, sp, "list-op dst")?;
+                if !matches!(self.module.types.get(dt as usize), Some(MirType::I32)) {
+                    return Err(err(
+                        "mir.list-type",
+                        format!("list-op dst {} is not i32", dt),
+                    ));
+                }
+            }
+            MirInstr::ListCap { dst, src } => {
+                if !self.collections_surface() && !self.elem_view_surface() {
+                    return Err(err(
+                        "mir.profile-instr",
+                        "LIST_CAP exists only in the collections profile".to_string(),
                     ));
                 }
                 let st = slot_ty_of(f, *src, sp, "list-op source")?;
@@ -4083,6 +4241,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         "LIST_PUSH exists only in the collections profile".to_string(),
                     ));
                 }
+                self.reject_array_size_change(f, *root, "LIST_PUSH", sp)?;
                 let elem = self.list_elem_of(f, *root, sp)?;
                 let vt = slot_ty_of(f, *value, sp, "list-push value")?;
                 if !self.ty_equiv(vt, elem) {
@@ -4099,6 +4258,9 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         "mir.profile-instr",
                         "LIST_INSERT/LIST_SET exist only in the collections profile".to_string(),
                     ));
+                }
+                if matches!(instr, MirInstr::ListInsert { .. }) {
+                    self.reject_array_size_change(f, *root, "LIST_INSERT", sp)?;
                 }
                 let elem = self.list_elem_of(f, *root, sp)?;
                 self.check_list_index_slot(f, *index, sp)?;
@@ -4181,6 +4343,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         "LIST_REMOVE exists only in the collections profile".to_string(),
                     ));
                 }
+                self.reject_array_size_change(f, *root, "LIST_REMOVE", sp)?;
                 let elem = self.list_elem_of(f, *root, sp)?;
                 self.check_list_index_slot(f, *index, sp)?;
                 let dt = slot_ty_of(f, *dst, sp, "list-remove dst")?;
@@ -5767,7 +5930,8 @@ impl MirInstr {
             | MirInstr::SchedSleep { .. }
             | MirInstr::SchedGo { .. }
             | MirInstr::SchedDetach { .. } => None,
-            MirInstr::ListNew { dst, .. }
+            MirInstr::ArrayNew { dst, .. }
+            | MirInstr::ListNew { dst, .. }
             | MirInstr::ListLen { dst, .. }
             | MirInstr::ListCap { dst, .. }
             | MirInstr::ListGet { dst, .. }
@@ -5915,6 +6079,7 @@ impl MirInstr {
             | MirInstr::ListSet {
                 root, index, value, ..
             } => vec![*root, *index, *value],
+            MirInstr::ArrayNew { elems, .. } => elems.clone(),
             MirInstr::ListRemove { root, index, .. } => vec![*root, *index],
             MirInstr::ListFieldGet { base, index, .. } => vec![*base, *index],
             MirInstr::ListFieldView { base, index, .. } => vec![*base, *index],

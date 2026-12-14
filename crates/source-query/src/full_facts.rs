@@ -501,7 +501,7 @@ fn expr_kind_tag(k: &RExprKind) -> &'static str {
         RExprKind::OwnedClone { .. } => "expr.owned_clone",
         RExprKind::TupleLit { .. } => "expr.tuple_lit",
         RExprKind::TupleGet { .. } => "expr.tuple_get",
-        RExprKind::ListNew { .. } => "expr.list_new",
+        RExprKind::ListNew { .. } | RExprKind::ArrayNew { .. } => "expr.list_new",
         RExprKind::ListLen { .. } => "expr.list_len",
         RExprKind::ListPush { .. } => "expr.list_push",
         RExprKind::ListInsert { .. } => "expr.list_insert",
@@ -918,7 +918,7 @@ pub fn produce_full_body_facts(
                         push_u32(&mut canon, *index as u32);
                         stack.push(WalkTask::Expr(base));
                     }
-                    RExprKind::ListNew { list } => {
+                    RExprKind::ListNew { list } | RExprKind::ArrayNew { array: list, .. } => {
                         stack.push(WalkTask::Vt(VT::List(*list)));
                     }
                     RExprKind::ListPush { list, value } => {

@@ -92,6 +92,14 @@ pub enum TypeRef {
         name: Ident,
         args: Vec<TypeAnn>,
     },
+    /// PLAN-1348: the fixed-length array type `[N]T` on the ordinary Auto
+    /// faces. `len` is the written non-negative literal (the projection
+    /// keeps an unreadable or oversized length as `u32::MAX`, which resolve
+    /// rejects by name); `elem` is the element type.
+    FixedArr {
+        len: u32,
+        elem: Box<TypeAnn>,
+    },
     /// PLAN-962 (L-15): a tuple type `(T1, T2, ...)`.
     Tuple(Vec<TypeAnn>),
     /// PLAN-865: closure function type `fn(T0, T1) -> R`.

@@ -3789,6 +3789,7 @@ fn shift_ann(ann: &mut TypeAnn, offset: usize) {
         TypeRef::Optional(inner) | TypeRef::ResultBang(inner) | TypeRef::Stream(inner) => {
             shift_ann(inner, offset)
         }
+        TypeRef::FixedArr { elem, .. } => shift_ann(elem, offset),
         // PLAN-962：tuple 类型界平移。
         TypeRef::Tuple(args) => {
             for a in args {
@@ -4554,6 +4555,7 @@ impl<'a> Walker<'a> {
                 Ok(())
             }
             TypeRef::Stream(inner) if self.auto_language => self.walk_ann(inner),
+            TypeRef::FixedArr { elem, .. } => self.walk_ann(elem),
             TypeRef::Optional(_)
             | TypeRef::ResultBang(_)
             | TypeRef::Stream(_)

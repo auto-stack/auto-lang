@@ -45,7 +45,7 @@ pub(crate) fn module_has_collections_instructions(module: &MirModule) -> bool {
     module.types.iter().any(|t| {
         matches!(
             t,
-            MirType::List(_) | MirType::Variant(_) | MirType::Place(_)
+            MirType::List(_) | MirType::Array(_) | MirType::Variant(_) | MirType::Place(_)
         )
     }) || module.funcs.iter().any(|f| {
         f.blocks.iter().any(|b| {

@@ -268,6 +268,7 @@ enum MirTypeDto {
     StrView,
     MutRef,
     List(ListTypeRefDto),
+    Array(ArrayTypeRefDto),
     Variant(VariantTypeRefDto),
     Place(ListTypeRefDto),
     Closure(FnSigDto),
@@ -299,6 +300,13 @@ struct RecordTypeRefDto {
 
 #[derive(Serialize, Deserialize)]
 struct ListTypeRefDto {
+    elem: u32,
+}
+
+/// PLAN-1355: the `(len, elem)` of a fixed-length array type.
+#[derive(Serialize, Deserialize)]
+struct ArrayTypeRefDto {
+    len: u32,
     elem: u32,
 }
 
@@ -512,6 +520,10 @@ fn mir_type_to_dto(ty: &MirType) -> MirTypeDto {
         MirType::StrView => MirTypeDto::StrView,
         MirType::MutRef => MirTypeDto::MutRef,
         MirType::List(l) => MirTypeDto::List(ListTypeRefDto { elem: l.elem }),
+        MirType::Array(a) => MirTypeDto::Array(ArrayTypeRefDto {
+            len: a.len,
+            elem: a.elem,
+        }),
         MirType::Variant(v) => MirTypeDto::Variant(VariantTypeRefDto {
             owner_module: v.owner_module.clone(),
             name: v.name.clone(),
@@ -584,6 +596,10 @@ fn mir_type_from_dto(dto: MirTypeDto) -> MirType {
         MirTypeDto::StrView => MirType::StrView,
         MirTypeDto::MutRef => MirType::MutRef,
         MirTypeDto::List(l) => MirType::List(ListTypeRef { elem: l.elem }),
+        MirTypeDto::Array(a) => MirType::Array(ace_av_core::mir::ArrayTypeRef {
+            len: a.len,
+            elem: a.elem,
+        }),
         MirTypeDto::Variant(v) => MirType::Variant(VariantTypeRef {
             owner_module: v.owner_module,
             name: v.name,

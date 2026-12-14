@@ -966,7 +966,8 @@ fn shape_of_use(u: &hir::TypeUse, m: &hir::Module) -> String {
                 format!("fn({})->{}", params.join(","), shape_of_use(&sig.result, m))
             }
             Some(hir::TypeKind::Record(_)) => "record".to_string(),
-            Some(hir::TypeKind::List { .. }) => "list".to_string(),
+            Some(hir::TypeKind::Array { len, .. }) => format!("array:{len}"),
+                Some(hir::TypeKind::List { .. }) => "list".to_string(),
             Some(hir::TypeKind::Variant { .. }) => "variant".to_string(),
             // PLAN-964: nil/object shapes for the canonical digest.
             Some(hir::TypeKind::Nil) => "nil".to_string(),
@@ -1798,6 +1799,8 @@ pub fn render_unit_sig(unit: &MirModule) -> String {
             Some(MirType::Record(r)) => format!("rec:{}", r.name),
             Some(MirType::RecordView(r)) => format!("recview:{}", r.name),
             Some(MirType::List(_)) => "list".to_string(),
+            // PLAN-1355: the length is part of the array's identity.
+            Some(MirType::Array(a)) => format!("array:{}", a.len),
             Some(MirType::Variant(v)) => format!("variant:{}", v.name),
             Some(MirType::Place(_)) => "place".to_string(),
             Some(MirType::Closure(_)) => "closure".to_string(),

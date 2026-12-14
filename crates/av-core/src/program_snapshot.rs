@@ -22,7 +22,8 @@
 use crate::contract::MIR_SCHEMA;
 use crate::function_code::FunctionCode;
 use crate::mir::{
-    CalleeRef, FnSig, ListTypeRef, MirFieldDef, MirModule, MirType, RecordTypeRef, VariantArm,
+    ArrayTypeRef, CalleeRef, FnSig, ListTypeRef, MirFieldDef, MirModule, MirType, RecordTypeRef,
+    VariantArm,
     VariantTypeRef,
 };
 use std::sync::Arc;
@@ -1247,6 +1248,8 @@ fn type_children(t: &MirType, out: &mut Vec<usize>) {
     match t {
         MirType::Object { elem } => out.push(*elem as usize),
         MirType::Place(l) | MirType::List(l) => out.push(l.elem as usize),
+        // PLAN-1355: an array's element is a type-table child too.
+        MirType::Array(a) => out.push(a.elem as usize),
         MirType::Record(r) | MirType::RecordView(r) => {
             for f in &r.fields {
                 out.push(f.ty as usize);
@@ -1447,6 +1450,18 @@ fn merge_types_pass(merged: &mut MirModule, u: &MirModule, map: &mut [u32]) {
                             elem: map[l.elem as usize],
                         };
                         map[i] = merged.intern_type(MirType::List(nl));
+                        progress = true;
+                    }
+                }
+                // PLAN-1355: an array interns once its element is mapped;
+                // the length is part of the interned value (its identity).
+                MirType::Array(a) => {
+                    if map[a.elem as usize] != u32::MAX {
+                        let na = ArrayTypeRef {
+                            len: a.len,
+                            elem: map[a.elem as usize],
+                        };
+                        map[i] = merged.intern_type(MirType::Array(na));
                         progress = true;
                     }
                 }

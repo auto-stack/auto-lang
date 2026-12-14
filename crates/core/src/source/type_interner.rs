@@ -38,6 +38,10 @@ pub enum PortableType {
         name: String,
     },
     List(Box<PortableType>),
+    Array {
+        len: u32,
+        elem: Box<PortableType>,
+    },
     Tuple(Vec<PortableType>),
     Object(Box<PortableType>),
     Variant {
@@ -104,6 +108,11 @@ impl PortableType {
             }
             PortableType::List(elem) => {
                 out.push(0x11);
+                elem.write_canonical(out);
+            }
+            PortableType::Array { len, elem } => {
+                out.push(0x16);
+                out.extend_from_slice(&len.to_le_bytes());
                 elem.write_canonical(out);
             }
             PortableType::Tuple(elems) => {
@@ -194,6 +203,11 @@ impl PortableType {
             }
             PortableType::List(elem) => {
                 out.push(0x11);
+                elem.encode_binary(out, depth + 1)?;
+            }
+            PortableType::Array { len, elem } => {
+                out.push(0x16);
+                out.extend_from_slice(&len.to_le_bytes());
                 elem.encode_binary(out, depth + 1)?;
             }
             PortableType::Tuple(elems) => {
@@ -512,6 +526,16 @@ fn portable_of_vt_depth(
                 .get(idx)
                 .ok_or_else(|| format!("VT::List({idx}) out of range"))?;
             PortableType::List(Box::new(portable_of_vt_depth(elem, prog, depth + 1)?))
+        }
+        VT::Array(idx) => {
+            let &(len, elem) = prog
+                .arrays
+                .get(idx)
+                .ok_or_else(|| format!("VT::Array({idx}) out of range"))?;
+            PortableType::Array {
+                len,
+                elem: Box::new(portable_of_vt_depth(elem, prog, depth + 1)?),
+            }
         }
         VT::Tuple(idx) => {
             let elems = prog

@@ -595,6 +595,7 @@ fn collect_type_variables(ty: &TypeAnn, names: &mut BTreeSet<String>) {
         TypeRef::Optional(inner) | TypeRef::ResultBang(inner) | TypeRef::Stream(inner) => {
             collect_type_variables(inner, names);
         }
+        TypeRef::FixedArr { elem, .. } => collect_type_variables(elem, names),
         TypeRef::Builtin(_) | TypeRef::Record(_) | TypeRef::Inferred => {}
     }
 }

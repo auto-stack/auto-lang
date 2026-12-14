@@ -436,6 +436,7 @@ fn type_digest(t: &crate::source::ast::TypeRef) -> String {
         TypeRef::TyVar(id) => format!("tv:{}", id.name),
         TypeRef::Record(id) => format!("rec:{}", id.name),
         TypeRef::Optional(inner) => format!("opt:{}", type_digest(&inner.kind)),
+        TypeRef::FixedArr { len, elem } => format!("fixed:{len}:{}", type_digest(&elem.kind)),
         TypeRef::ResultBang(inner) => format!("errb:{}", type_digest(&inner.kind)),
         TypeRef::Stream(inner) => format!("stream:{}", type_digest(&inner.kind)),
         // PLAN-962：tuple 类型摘要。
@@ -477,7 +478,8 @@ fn references_name(f: &FnItem, name: &str) -> bool {
             match &cur.kind {
                 crate::source::ast::TypeRef::Optional(inner)
                 | crate::source::ast::TypeRef::ResultBang(inner)
-                | crate::source::ast::TypeRef::Stream(inner) => stack.push(inner),
+                | crate::source::ast::TypeRef::Stream(inner)
+                | crate::source::ast::TypeRef::FixedArr { elem: inner, .. } => stack.push(inner),
                 crate::source::ast::TypeRef::Generic { args, .. } => stack.extend(args.iter()),
                 _ => {}
             }

@@ -5,3 +5,5 @@ mod int1026_external_964;
 mod public_closures;
 #[path = "cases/public_dynamic.rs"]
 mod public_dynamic;
+#[path = "cases/plan1355_array_mir.rs"]
+mod plan1355_array_mir;

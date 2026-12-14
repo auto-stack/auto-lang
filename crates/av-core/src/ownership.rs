@@ -53,9 +53,11 @@ pub fn type_is_owned_type_of(m: &MirModule, t: &MirType) -> bool {
         MirType::Str => true,
         MirType::Record(r) => record_reaches_resource(m, r),
         // PLAN-822: containers own (buffers/elements/payloads need drop).
-        MirType::List(_) | MirType::Variant(_) | MirType::Closure(_) | MirType::ExternHandle(_) => {
-            true
-        }
+        MirType::List(_)
+        | MirType::Array(_)
+        | MirType::Variant(_)
+        | MirType::Closure(_)
+        | MirType::ExternHandle(_) => true,
         _ => false,
     }
 }
@@ -81,6 +83,7 @@ pub fn record_reaches_resource(m: &MirModule, r: &crate::mir::RecordTypeRef) -> 
             // (a List/Variant/Closure field is a resource edge; its inner
             // carriers are the runtime's responsibility, not this shape's).
             Some(MirType::List(_))
+            | Some(MirType::Array(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Closure(_))
             | Some(MirType::ExternHandle(_)) => return true,
@@ -1124,7 +1127,11 @@ fn verify_owned_function_impl(
                                     || (shared_param
                                         && matches!(
                                             m.types.get(pt as usize),
-                                            Some(MirType::List(_) | MirType::Variant(_))
+                                            Some(
+                                                MirType::List(_)
+                                                    | MirType::Array(_)
+                                                    | MirType::Variant(_)
+                                            )
                                         ))
                             })
                             .unwrap_or(false);
@@ -1740,6 +1747,33 @@ fn verify_owned_function_impl(
                 }
                 MirInstr::CharFromCodepoint { dst, code } => {
                     check_read!(code, "codepoint operand");
+                    st.define_slot(*dst as usize);
+                }
+                // PLAN-1355: ARRAY_NEW defines its array; every owned
+                // element operand TRANSFERS into it (same rule as a push).
+                MirInstr::ArrayNew { dst, elems, .. } => {
+                    for e in elems {
+                        check_read!(e, "array-new element");
+                    }
+                    for e in elems {
+                        if is_owned[*e as usize] {
+                            if root_has_live_token(&st, *e as usize) {
+                                fail = Some(err(
+                                    "mir.mut-conflict",
+                                    format!(
+                                        "array-new of `{}` conflicts an active borrow on the element",
+                                        slot_name(f, *e as usize)
+                                    ),
+                                    flat,
+                                ));
+                                break 'blk;
+                            }
+                            st.moved.set(*e as usize);
+                        }
+                    }
+                    if is_rootable[*dst as usize] {
+                        check_def_conflict!(dst, "array-new destination");
+                    }
                     st.define_slot(*dst as usize);
                 }
                 // -- PLAN-822 collections surface (lattice transfers) -----

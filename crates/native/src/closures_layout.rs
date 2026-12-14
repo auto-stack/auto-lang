@@ -67,6 +67,7 @@ fn children(ty: &MirType) -> Vec<TypeIdx> {
     match ty {
         MirType::Record(r) | MirType::RecordView(r) => r.fields.iter().map(|f| f.ty).collect(),
         MirType::List(l) => vec![l.elem],
+        MirType::Array(a) => vec![a.elem],
         MirType::Variant(v) => v.arms.iter().filter_map(|a| a.payload).collect(),
         MirType::Fn(s) | MirType::Closure(s) => {
             s.params.iter().copied().chain([s.result]).collect()
@@ -183,6 +184,13 @@ pub fn descriptors_reachable(
             MirType::List(l) => {
                 text(&mut h, "list/cell16");
                 h.update(&result[l.elem as usize].fingerprint);
+                (3, 1)
+            }
+            // PLAN-1355: the length is part of the array's fingerprint.
+            MirType::Array(a) => {
+                text(&mut h, "array/cell16");
+                h.update(&a.len.to_le_bytes());
+                h.update(&result[a.elem as usize].fingerprint);
                 (3, 1)
             }
             MirType::Variant(v) => {

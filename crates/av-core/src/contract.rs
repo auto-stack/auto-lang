@@ -161,6 +161,15 @@ pub const AV_DYNAMIC_PROFILE: &str = "av.dynamic/1";
 pub const DYNAMIC_PRODUCER_ID: &str = "plan824/av-dynamic";
 /// Wire version of the dynamic-profile ABC format (v4; profile id 5).
 pub const ABC_DYNAMIC_VERSION: u16 = 4;
+/// PLAN-1355: the ARRAYS generation of the `AVAD` magic family. A module
+/// of the collections / closures / dynamic profile whose type table holds
+/// an `Array` (or that uses `ARRAY_NEW`) is encoded at this version with
+/// its OWN profile id unchanged; every other module keeps its family's
+/// version and stays byte-identical. A reader that predates the arrays
+/// generation rejects this version as unknown (never reads an array as a
+/// list); this build reads both generations and admits the array type tag
+/// and opcode only on this one.
+pub const ABC_ARRAYS_VERSION: u16 = 6;
 /// Numeric profile id carried in the dynamic wire header.
 pub const ABC_PROFILE_DYNAMIC: u16 = 5;
 
@@ -760,6 +769,11 @@ pub struct ListBuf {
     pub id: u64,
     pub epoch: u64,
     pub cap: u32,
+    /// PLAN-1355: `true` when this buffer backs a fixed-length ARRAY.
+    /// `mir_verify` already rejects every size-changing instruction on an
+    /// array-typed slot; the interpreter's structural ops re-check this
+    /// flag as defense in depth.
+    pub fixed: bool,
     pub elems: Vec<Value>,
     /// Per-element replacement generations (PLAN-822 §4): position i's
     /// generation bumps on every in-place replacement of that element
@@ -788,6 +802,7 @@ impl ListHandle {
                 id: 0,
                 epoch: 0,
                 cap: elems.len() as u32,
+                fixed: false,
                 elems,
                 elem_gens: gens,
             })),
@@ -807,6 +822,7 @@ impl ListHandle {
                 id,
                 epoch: 0,
                 cap: elems.len() as u32,
+                fixed: false,
                 elems,
                 elem_gens: gens,
             })),

@@ -431,6 +431,7 @@ pub fn emit_function_with(
             // `Cell { bits, owned }` image (16 bytes), so `mn_coll_*` can take
             // its address; the root cell uses the same 16-byte image.
             Some(MirType::List(_))
+            | Some(MirType::Array(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Place(_))
             | Some(MirType::Dyn)
@@ -467,6 +468,15 @@ pub fn emit_function_with(
             }
             // A list/place slot in the scalar-only lane stays a named
             // rejection (PLAN-1167 admits it only where wide carriers exist).
+            // PLAN-1355: fixed-length arrays are rejected at native
+            // admission (PLAN-1357 lowers them); reject here too as defense
+            // in depth.
+            Some(MirType::Array(_)) => {
+                return Err(format!(
+                    "fixed-length array slot type {} is not lowered by the native backend yet",
+                    s.ty
+                ))
+            }
             Some(
                 MirType::List(_)
                 | MirType::Place(_)
@@ -1164,6 +1174,7 @@ fn sweep_order(
             // at the exit sweep; a borrowed image (`owned = 0`) releases
             // nothing, so sweeping every such slot is safe.
             Some(MirType::List(_))
+            | Some(MirType::Array(_))
             | Some(MirType::Variant(_))
             | Some(MirType::Dyn)
             | Some(MirType::Object { .. })
@@ -5337,7 +5348,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.drop_cell(addr)?;
                 }
             }
-            MirInstr::ListNew { .. }
+            MirInstr::ArrayNew { .. }
+            | MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
             | MirInstr::ListCap { .. }
             | MirInstr::ListGet { .. }

@@ -50,6 +50,9 @@ pub enum VT {
     /// PLAN-864: owned typed list by element type (structural identity —
     /// index into [`CollTables::lists`], deduplicated).
     List(usize),
+    /// PLAN-1356: fixed-length array `[N]T` by index into
+    /// [`CollTables::arrays`] (`(len, elem)`, deduplicated).
+    Array(usize),
     /// PLAN-864: nominal variant (`?T` / `Result<T,E>` / declared `enum`)
     /// by index into [`CollTables::variants`]. Arm declaration order is
     /// the runtime discriminant order.
@@ -105,6 +108,7 @@ impl VT {
             VT::Rec(_) => "record",
             VT::Unit => "unit",
             VT::List(_) => "list",
+            VT::Array(_) => "array",
             // PLAN-961 numeric names.
             VT::I8 => "i8",
             VT::U8 => "u8",
@@ -533,6 +537,11 @@ pub enum RExprKind {
     ListNew {
         list: usize,
     },
+    /// PLAN-1356: fixed-length array literal `[e0, e1, ...]`.
+    ArrayNew {
+        array: usize,
+        elems: Vec<ResolvedExpr>,
+    },
     /// `xs.len()` — element count (i32).
     ListLen {
         list: Box<ResolvedExpr>,
@@ -806,6 +815,11 @@ impl Drop for ResolvedExpr {
             RExprKind::ListNew { .. }
             | RExprKind::VariantGuardTest { .. }
             | RExprKind::VariantProject { .. } => {}
+            RExprKind::ArrayNew { elems, .. } => {
+                for el in std::mem::take(elems) {
+                    stack.push(el);
+                }
+            }
             RExprKind::ListLen { list, .. } | RExprKind::ListClear { list } => {
                 let e = std::mem::replace(list.as_mut(), dummy());
                 stack.push(e);
@@ -1124,6 +1138,8 @@ pub struct ResolvedProgram {
     /// PLAN-864: List element types (structural, deduplicated).
     /// `VT::List(i)` indexes here.
     pub lists: Vec<VT>,
+    /// PLAN-1356: interned fixed-length array types `(len, elem)`.
+    pub arrays: Vec<(u32, VT)>,
     /// PLAN-962 (L-15): structural tuple shapes (deduplicated);
     /// `VT::Tuple(i)` indexes here.
     pub tuples: Vec<Vec<VT>>,
@@ -1210,6 +1226,8 @@ pub struct CollTables {
     pub sched_tasks: Vec<SchedTaskType>,
     task_messages: Vec<VT>,
     pub lists: Vec<VT>,
+    /// PLAN-1356: interned fixed-length array types `(len, elem)`.
+    pub arrays: Vec<(u32, VT)>,
     pub variants: Vec<ResolvedVariant>,
     pub function_types: Vec<ClosureFnType>,
     variant_names: BTreeMap<String, usize>,
@@ -1314,6 +1332,15 @@ impl CollTables {
         }
         self.lists.push(elem);
         self.lists.len() - 1
+    }
+
+    /// PLAN-1356: intern a fixed-length array `(len, elem)` (deduplicated).
+    pub(crate) fn intern_array(&mut self, len: u32, elem: VT) -> usize {
+        if let Some(i) = self.arrays.iter().position(|&(l, e)| l == len && e == elem) {
+            return i;
+        }
+        self.arrays.push((len, elem));
+        self.arrays.len() - 1
     }
 
     /// PLAN-964: intern one object element type (deduplicated).
@@ -1777,6 +1804,7 @@ pub fn resolve_closures_cached(
             fns,
             records,
             lists: coll.lists,
+            arrays: coll.arrays,
             tuples: Vec::new(),
             variants: coll.variants,
             function_types: coll.function_types,
@@ -1829,6 +1857,7 @@ pub(crate) fn resolve_closures_env(
                 fns,
                 records,
                 lists: coll.lists,
+            arrays: coll.arrays,
                 tuples: Vec::new(),
                 variants: coll.variants,
                 function_types: coll.function_types,
@@ -1917,6 +1946,7 @@ fn resolve_source_program(
             fns,
             records,
             lists: coll.lists,
+            arrays: coll.arrays,
             tuples: coll.tuples,
             variants: coll.variants,
             function_types: coll.function_types,
@@ -1966,6 +1996,7 @@ pub(crate) fn resolve_with_view_mode(
         fns,
         records,
         lists: coll.lists,
+            arrays: coll.arrays,
         tuples: coll.tuples,
         variants: coll.variants,
         function_types: coll.function_types,
@@ -1993,6 +2024,7 @@ pub fn resolve_with_sched(
         fns,
         records,
         lists: coll.lists,
+            arrays: coll.arrays,
         tuples: coll.tuples,
         variants: coll.variants,
         function_types: coll.function_types,
@@ -2122,6 +2154,7 @@ pub(crate) fn resolve_with_foreign_source(
         fns,
         records,
         lists: coll.lists,
+            arrays: coll.arrays,
         tuples: coll.tuples,
         variants: coll.variants,
         function_types: coll.function_types,
@@ -2164,6 +2197,7 @@ pub(crate) fn resolve_with_sched_foreign_source(
         fns,
         records,
         lists: coll.lists,
+            arrays: coll.arrays,
         tuples: coll.tuples,
         variants: coll.variants,
         function_types: coll.function_types,
@@ -2203,6 +2237,7 @@ pub fn resolve_text_record_with_foreign(
         fns,
         records,
         lists: coll.lists,
+            arrays: coll.arrays,
         tuples: Vec::new(),
         variants: coll.variants,
         function_types: coll.function_types,
@@ -2247,6 +2282,7 @@ pub fn resolve_with_supply(
         fns,
         records,
         lists: coll.lists,
+            arrays: coll.arrays,
         tuples: Vec::new(),
         variants: coll.variants,
         function_types: coll.function_types,
@@ -4719,6 +4755,7 @@ pub fn resolve_env_with_sched(
             fns,
             records,
             lists: coll.lists,
+            arrays: coll.arrays,
             tuples: coll.tuples,
             variants: coll.variants,
             function_types: coll.function_types,
@@ -4780,6 +4817,7 @@ pub fn resolve_env_with_supply(
             fns,
             records,
             lists: coll.lists,
+            arrays: coll.arrays,
             tuples: Vec::new(),
             variants: coll.variants,
             function_types: coll.function_types,
@@ -4936,6 +4974,7 @@ pub(crate) struct BodyState {
 }
 struct BodyTypePools {
     lists: Vec<VT>,
+    arrays: Vec<(u32, VT)>,
     variants: Vec<ResolvedVariant>,
     function_types: Vec<ClosureFnType>,
 }
@@ -5165,6 +5204,7 @@ pub(crate) fn recheck_swap_with_supply(
     if env.profile == SourceProfile::Collections {
         previous.pools = Some(BodyTypePools {
             lists: coll.lists,
+            arrays: coll.arrays,
             variants: coll.variants,
             function_types: coll.function_types,
         });
@@ -5379,6 +5419,7 @@ pub(crate) fn resolve_lambda_in_context(
         entry,
         pools: Some(BodyTypePools {
             lists: coll.lists,
+            arrays: coll.arrays,
             variants: coll.variants,
             function_types: coll.function_types,
         }),
@@ -5542,6 +5583,7 @@ pub(crate) fn resolve_owner_in_env(
             entry: resolved,
             pools: Some(BodyTypePools {
                 lists: coll.lists,
+            arrays: coll.arrays,
                 variants: coll.variants,
                 function_types: coll.function_types,
             }),
@@ -6168,6 +6210,16 @@ fn vt_of_ann(
             ));
             VT::I32
         }
+        // PLAN-1356: fixed-length array types require the table-aware resolver.
+        ast::TypeRef::FixedArr { .. } => {
+            diags.push(Diagnostic::new(
+                Stage::Bind,
+                "source.unsupported",
+                "fixed-length array types require the collections source profile".to_string(),
+                ann.span,
+            ));
+            VT::I32
+        }
         // PLAN-962：tuple 类型只在聚合面的表感知路径解析；到达本（无表）
         // 路径 = 具名拒。
         ast::TypeRef::Tuple(_) => {
@@ -6316,6 +6368,76 @@ fn vt_of_ann_coll(
             "an omitted type annotation could not be inferred here".to_string(),
             ann.span,
         ),
+        // PLAN-1356: fixed-length array type `[N]T`.
+        ast::TypeRef::FixedArr { len, elem } => {
+            const MAX_ARRAY_LEN: u32 = 65_536;
+            if *len > MAX_ARRAY_LEN {
+                diags.push(Diagnostic::new(
+                    Stage::Bind,
+                    "source.array-length",
+                    format!(
+                        "fixed-length array length exceeds the {} element limit",
+                        MAX_ARRAY_LEN
+                    ),
+                    ann.span,
+                ));
+                return VT::I32;
+            }
+            let element_pos = if coll.ordinary_auto {
+                TypePos::ContainerPayload
+            } else {
+                TypePos::Local
+            };
+            let elem_vt = vt_of_ann_coll(
+                elem,
+                rec_index,
+                coll,
+                diags,
+                element_pos,
+            );
+            // First batch (Design 82): int and nested arrays; product overflow check.
+            let mut total: u64 = *len as u64;
+            let mut cur = elem_vt;
+            loop {
+                match cur {
+                    VT::I32 => break,
+                    VT::Array(idx) => {
+                        let (inner_len, inner_elem) = coll.arrays[idx];
+                        match total.checked_mul(inner_len as u64) {
+                            Some(p) if p <= MAX_ARRAY_LEN as u64 => {
+                                total = p;
+                                cur = inner_elem;
+                            }
+                            _ => {
+                                diags.push(Diagnostic::new(
+                                    Stage::Bind,
+                                    "source.array-length",
+                                    format!(
+                                        "nested fixed-length array total elements exceed the {} limit",
+                                        MAX_ARRAY_LEN
+                                    ),
+                                    ann.span,
+                                ));
+                                return VT::I32;
+                            }
+                        }
+                    }
+                    _ => {
+                        diags.push(Diagnostic::new(
+                            Stage::Bind,
+                            "source.array-element",
+                            format!(
+                                "fixed-length array element type `{}` is not yet supported in this batch (only `int` and nested fixed-length arrays)",
+                                cur.as_str()
+                            ),
+                            ann.span,
+                        ));
+                        return VT::I32;
+                    }
+                }
+            }
+            VT::Array(coll.intern_array(*len, elem_vt))
+        }
         // PLAN-962 (L-15): tuple type `(T1, T2, ...)`. Structural VT;
         // aggregates surface only (the grammar crops tuple-ty to it).
         ast::TypeRef::Tuple(args) if coll.aggregates_admission => {
@@ -6786,6 +6908,7 @@ pub(crate) fn iter_record_name(elem: VT) -> String {
         VT::Rec(r) => format!("r{r}"),
         VT::Unit => "unit".to_string(),
         VT::List(l) => format!("l{l}"),
+        VT::Array(a) => format!("a{a}"),
         VT::Variant(v) => format!("v{v}"),
         VT::Function(f) => format!("f{f}"),
         VT::Tuple(t) => format!("t{t}"),
@@ -15817,7 +15940,7 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     fn vt_is_coll_owned(&self, vt: VT) -> bool {
         match vt {
-            VT::StrOwned | VT::List(_) | VT::Variant(_) | VT::Function(_) | VT::ExternHandle(_) => {
+            VT::StrOwned | VT::List(_) | VT::Array(_) | VT::Variant(_) | VT::Function(_) | VT::ExternHandle(_) => {
                 true
             }
             // PLAN-1035 (F34): a record owns iff its field closure reaches a
@@ -16213,6 +16336,9 @@ impl<'a, 's> FnResolver<'a, 's> {
         // 受检面把 `0` 当 i32 后与 f32 槽位对不上。
         if let Some(expect) = expect {
             if self.profile.is_auto_language() {
+                if let (VT::Array(ai), ExprKind::ArrayLit(elems)) = (expect, &v.kind) {
+                    return self.resolve_fixed_array_literal(ai, elems, v.span);
+                }
                 if let (VT::List(li), ExprKind::ArrayLit(elems)) = (expect, &v.kind) {
                     if elems.is_empty() {
                         return self.resolve_array_literal(elems, v.span, false, Some(li));
@@ -16493,6 +16619,135 @@ impl<'a, 's> FnResolver<'a, 's> {
                 SourceProfile::AgeComponent | SourceProfile::AgePackage | SourceProfile::AgeH0
             )
     }
+    /// PLAN-1356: resolve a bracket literal `[e0, e1, ...]` against a
+    /// known fixed-length array type `VT::Array(ai)`.
+    fn resolve_fixed_array_literal(
+        &mut self,
+        ai: usize,
+        elems: &[ast::Expr],
+        span: Span,
+    ) -> ResolvedExpr {
+        let (want_len, elem_vt) = self.coll.arrays[ai];
+        if elems.len() != want_len as usize {
+            self.bind_err(
+                "source.array-length",
+                format!(
+                    "fixed-length array literal has {} element(s), expected {}",
+                    elems.len(),
+                    want_len
+                ),
+                span,
+            );
+            return ResolvedExpr {
+                span,
+                vt: VT::Array(ai),
+                kind: RExprKind::ArrayNew {
+                    array: ai,
+                    elems: Vec::new(),
+                },
+            };
+        }
+        let mut out = Vec::with_capacity(elems.len());
+        for el in elems {
+            let re = self.expr_with_expect(el, Some(elem_vt));
+            if re.vt != elem_vt {
+                let code = match (elem_vt, re.vt) {
+                    (VT::Array(_), VT::List(_)) | (VT::List(_), VT::Array(_)) => {
+                        "source.array-convert"
+                    }
+                    (VT::Array(_), VT::Array(_)) => "source.array-length",
+                    _ => "source.type-mismatch",
+                };
+                self.bind_err(
+                    code,
+                    format!(
+                        "fixed-length array element expected `{}`, found `{}`",
+                        elem_vt.as_str(),
+                        re.vt.as_str()
+                    ),
+                    el.span,
+                );
+            }
+            out.push(re);
+        }
+        ResolvedExpr {
+            span,
+            vt: VT::Array(ai),
+            kind: RExprKind::ArrayNew {
+                array: ai,
+                elems: out,
+            },
+        }
+    }
+
+    fn resolve_array_method(
+        &mut self,
+        ai: usize,
+        name: &ast::Ident,
+        recv: ResolvedExpr,
+        rargs: Vec<ResolvedArg>,
+        span: Span,
+    ) -> ResolvedExpr {
+        let _ = ai;
+        match name.name.as_str() {
+            "len" => {
+                if !rargs.is_empty() {
+                    self.bind_err(
+                        "source.arity",
+                        "`len` takes 0 arguments".to_string(),
+                        span,
+                    );
+                }
+                ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::ListLen {
+                        list: Box::new(recv),
+                    },
+                }
+            }
+            "push" | "pop" | "insert" | "remove" | "clear" => {
+                self.bind_err(
+                    "source.array-size",
+                    format!(
+                        "`{}` cannot change the length of a fixed-length array",
+                        name.name
+                    ),
+                    name.span,
+                );
+                ResolvedExpr {
+                    span,
+                    vt: VT::Unit,
+                    kind: RExprKind::Unit,
+                }
+            }
+            "slice" => {
+                self.bind_err(
+                    "source.array-slice",
+                    "slicing a fixed-length array is not supported yet (planned for Phase D)".to_string(),
+                    name.span,
+                );
+                ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::IntLit(0),
+                }
+            }
+            other => {
+                self.bind_err(
+                    "source.method",
+                    format!("fixed-length array has no method `{}`", other),
+                    name.span,
+                );
+                ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::IntLit(0),
+                }
+            }
+        }
+    }
+
     fn resolve_list_method(
         &mut self,
         li: usize,
@@ -18681,6 +18936,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         match &value.kind {
             RExprKind::Move { .. } => {}
+            RExprKind::ArrayNew { .. } => {}
             RExprKind::ListNew { .. }
                 if self.coll.generated_world_dialect || self.profile.is_auto_language() => {}
             RExprKind::OwnedClone { .. }
@@ -19646,18 +19902,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                             });
                         continue;
                     }
-                    let VT::List(li) = base_vt else {
-                        self.bind_err(
-                            "source.index-base",
-                            format!(
-                                "index assignment requires a List local, found `{}`",
-                                base_vt.as_str()
-                            ),
-                            ia.base.span,
-                        );
-                        continue;
+                    let elem = match base_vt {
+                        VT::List(li) => self.coll.lists[li],
+                        VT::Array(ai) => self.coll.arrays[ai].1,
+                        _ => {
+                            self.bind_err(
+                                "source.index-base",
+                                format!(
+                                    "index assignment requires a List or Array local, found `{}`",
+                                    base_vt.as_str()
+                                ),
+                                ia.base.span,
+                            );
+                            continue;
+                        }
                     };
-                    let elem = self.coll.lists[li];
                     let mut index = self.expr_iterative(&ia.index);
                     // PLAN-117（round-29 ②）：索引位 Dyn coerce（同下标读位）。
                     if index.vt == VT::Dyn {
@@ -19711,7 +19970,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         kind: RExprKind::ListSet {
                             list: Box::new(ResolvedExpr {
                                 span: ia.base.span,
-                                vt: VT::List(li),
+                                vt: base_vt,
                                 kind: RExprKind::ReadLocal(xl),
                             }),
                             index: Box::new(index),
@@ -20110,6 +20369,40 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 span: *span,
                             });
                         continue;
+                    }
+                    // PLAN-1356: fixed-length array binding `var a [N]T = [...]`
+                    // resolves directly to `RExprKind::ArrayNew` (never ListNew+push).
+                    if let (Some(ann_ref), ExprKind::ArrayLit(elems_ast)) = (ann, &value.kind) {
+                        if matches!(ann_ref.kind, ast::TypeRef::FixedArr { .. }) {
+                            let ann_vt = vt_of_ann_coll(
+                                ann_ref,
+                                self.rec_index,
+                                self.coll,
+                                self.diags,
+                                TypePos::Local,
+                            );
+                            let init = if let VT::Array(ai) = ann_vt {
+                                self.resolve_fixed_array_literal(ai, elems_ast, value.span)
+                            } else {
+                                ResolvedExpr {
+                                    span: value.span,
+                                    vt: ann_vt,
+                                    kind: RExprKind::IntLit(0),
+                                }
+                            };
+                            let l = self.fresh_local(&name.name, ann_vt, *mutable);
+                            self.scopes.last_mut().unwrap().names.insert(name.name.clone(), l);
+                            stack
+                                .last_mut()
+                                .expect("resolve frame")
+                                .stmts
+                                .push(RStmt::Let {
+                                    local: l,
+                                    value: init,
+                                    span: *span,
+                                });
+                            continue;
+                        }
                     }
                     let plain_array = match &value.kind {
                         ExprKind::ArrayLit(elements)
@@ -22506,7 +22799,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             e.span,
                         )
                     }
-                    VT::List(li) => {
+                    VT::List(_) | VT::Array(_) => {
                         if idx.vt != VT::I32 {
                             self.bind_err(
                                 "source.index-type",
@@ -22514,7 +22807,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 index.span,
                             );
                         }
-                        let elem = self.coll.lists[li];
+                        let elem = match recv.vt {
+                            VT::List(li) => self.coll.lists[li],
+                            VT::Array(ai) => self.coll.arrays[ai].1,
+                            _ => unreachable!(),
+                        };
                         if self.vt_is_coll_owned(elem) {
                             if !self.elem_view_admission() {
                                 self.bind_err(
@@ -27980,6 +28277,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                     return self.resolve_list_slice(li, recv, args, span);
                 }
             }
+        }
+        // PLAN-1356: fixed-length array receivers route to the array method table.
+        if let VT::Array(ai) = recv.vt {
+            return self.resolve_array_method(ai, name, recv, args, span);
         }
         // PLAN-864: List receivers route to the collections method table.
         if let VT::List(li) = recv.vt {

@@ -1299,6 +1299,50 @@ impl<'d> Binder<'d> {
                     };
                     hir::TypeKind::List { elem }
                 }
+                "array" => {
+                    let Some(lf) = tfields.get("len") else {
+                        self.error(
+                            "bind.type-shape",
+                            "an array type requires `len`",
+                            kind_span,
+                        );
+                        continue;
+                    };
+                    let len = match &lf.value {
+                        Value::Int(int) if !int.negative => match int.digits.parse::<u32>() {
+                            Ok(n) => n,
+                            Err(_) => {
+                                self.error(
+                                    "bind.type-shape",
+                                    "an array type `len` must be a non-negative integer",
+                                    lf.value_span,
+                                );
+                                continue;
+                            }
+                        },
+                        _ => {
+                            self.error(
+                                "bind.type-shape",
+                                "an array type `len` must be a non-negative integer",
+                                lf.value_span,
+                            );
+                            continue;
+                        }
+                    };
+                    let Some(f) = tfields.get("elem") else {
+                        self.error(
+                            "bind.type-shape",
+                            "an array type requires `elem`",
+                            kind_span,
+                        );
+                        continue;
+                    };
+                    let Some(elem) = self.resolve_typeuse(&f.value, f.value_span, &tables.types)
+                    else {
+                        continue;
+                    };
+                    hir::TypeKind::Array { len, elem }
+                }
                 "object" => {
                     // PLAN-964 (L-16): `object { elem: T }` — homogeneous
                     // entry value type; structural identity via the elem
@@ -2983,6 +3027,37 @@ impl<'d> Binder<'d> {
                 };
                 hir::ExprKind::ListNew { list }
             }
+            "array_new" => {
+                let Some((rt, rspan)) = self.text_ref(&fields, "record") else {
+                    return None;
+                };
+                let array = match self.resolve_in(&rt, rspan, "TypeRef", type_ids, def_sibs) {
+                    Some(t) => hir::TypeId(t),
+                    None => return None,
+                };
+                let mut elems = Vec::new();
+                if let Some(f) = fields.get("elems") {
+                    match &f.value {
+                        Value::List(items) => {
+                            for it in items {
+                                let Some(t) = self.text_of(it) else {
+                                    self.error("bind.expr-shape", "array_new elems must be ExprRef strings", f.value_span);
+                                    return None;
+                                };
+                                let Some(eid) = self.resolve_in(&t, f.value_span, "ExprRef", &body.exprs, expr_sibs) else {
+                                    return None;
+                                };
+                                elems.push(hir::ExprId(eid));
+                            }
+                        }
+                        _ => {
+                            self.error("bind.expr-shape", "array_new `elems` must be a list", f.value_span);
+                            return None;
+                        }
+                    }
+                }
+                hir::ExprKind::ArrayNew { array, elems }
+            }
             "list_len" | "list_clear" => {
                 let Some((lt, lspan)) = self.text_ref(&fields, "list") else {
                     return None;
@@ -3995,6 +4070,14 @@ pub fn write_canonical(bundle: &hir::Bundle, desc: &Descriptor) -> Result<String
                         type_use_text(elem, m)
                     ));
                 }
+                hir::TypeKind::Array { len, elem } => {
+                    w.line(&format!(
+                        "type(id: {}, kind: array) {{ len: {}; elem: {} }}",
+                        quote(&t.id_text),
+                        len,
+                        type_use_text(elem, m)
+                    ));
+                }
                 hir::TypeKind::Variant { arms } => {
                     let arm_texts: Vec<String> = arms
                         .iter()
@@ -4228,6 +4311,7 @@ fn write_expr(w: &mut Writer, e: &hir::Expr, b: &hir::Body, m: &hir::Module) {
         hir::ExprKind::Move { .. } => "move",
         // -- PLAN-864 collections surface --------------------------------
         hir::ExprKind::ListNew { .. } => "list_new",
+        hir::ExprKind::ArrayNew { .. } => "array_new",
         hir::ExprKind::ListLen { .. } => "list_len",
         hir::ExprKind::ListPush { .. } => "list_push",
         hir::ExprKind::ListInsert { .. } => "list_insert",
@@ -4499,6 +4583,17 @@ fn write_expr(w: &mut Writer, e: &hir::Expr, b: &hir::Body, m: &hir::Module) {
                 "record: {}",
                 quote(&m.types[list.0 as usize].id_text)
             ));
+        }
+        hir::ExprKind::ArrayNew { array, elems } => {
+            body_fields.push(format!(
+                "record: {}",
+                quote(&m.types[array.0 as usize].id_text)
+            ));
+            let es: Vec<String> = elems
+                .iter()
+                .map(|e| quote(&b.exprs[e.0 as usize].id_text))
+                .collect();
+            body_fields.push(format!("elems: [{}]", es.join(", ")));
         }
         hir::ExprKind::ListLen { list } | hir::ExprKind::ListClear { list } => {
             body_fields.push(format!(

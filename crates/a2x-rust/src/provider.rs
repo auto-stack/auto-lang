@@ -435,6 +435,7 @@ fn encode_ty(ty: &Ty) -> String {
         Ty::Unit => "unit".into(),
         Ty::Record(n) => format!("rec:{}", n),
         Ty::List(n) => format!("list:{}", n),
+        Ty::Array(n) => format!("array:{}", n),
         Ty::Variant(n) => format!("var:{}", n),
         // PLAN-972 (T-03): closure values in fragment manifests — the
         // interned signature index rides the wire.

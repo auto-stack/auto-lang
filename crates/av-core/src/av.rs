@@ -2714,7 +2714,9 @@ pub(crate) fn typed_zero(t: Option<&MirType>) -> Value {
         }),
         // PLAN-822 placeholders: never observed (definite initialization
         // gates every read); the detached list carries NO arena hook.
-        Some(MirType::List(_)) => Value::List(crate::contract::ListHandle::detached(Vec::new())),
+        Some(MirType::List(_)) | Some(MirType::Array(_)) => {
+            Value::List(crate::contract::ListHandle::detached(Vec::new()))
+        }
         Some(MirType::Variant(_)) => Value::Variant(crate::contract::VariantValue {
             ty: u32::MAX,
             disc: 0,
@@ -3922,7 +3924,7 @@ fn mir_kind_matches(value: &Value, ty: &crate::mir::MirType) -> bool {
         (Value::Object(_), T::Object { .. }) => true,
         (Value::Closure(_), T::Closure(_)) => true,
         (Value::Record(_), T::Record(_)) => true,
-        (Value::List(_), T::List(_)) => true,
+        (Value::List(_), T::List(_)) | (Value::List(_), T::Array(_)) => true,
         (Value::Variant(_), T::Variant(_)) => true,
         (Value::External(_), T::ExternHandle(_)) => true,
         _ => false,
@@ -4425,6 +4427,19 @@ fn validate_place_for_write(
 /// Kill a source slot after its value transferred into a container/variant:
 /// OWNED sources drop to their typed zero (deep-delta accounted); Copy
 /// sources keep their value (copy-in).
+/// PLAN-1355: defense in depth for the array length invariant. The
+/// verifier rejects every size-changing instruction on an array-typed
+/// slot; a buffer that nevertheless reached a structural op carrying the
+/// fixed flag is an admission violation.
+fn fixed_buffer_violation(value: &Value) -> Option<ExecOutcome> {
+    match value {
+        Value::List(h) if h.rc.borrow().fixed => Some(ExecOutcome::Infra(
+            "array: size change on a fixed-length array (admission violation)".to_string(),
+        )),
+        _ => None,
+    }
+}
+
 fn kill_value_slot(
     v: &dyn ModuleView,
     func_idx: u32,
@@ -8851,6 +8866,61 @@ fn dispatch_with_host<V: ModuleView>(
                     }
                 }
                 // -- PLAN-822 collections surface (execution) -------------
+                // PLAN-1355: ARRAY_NEW — one ledgered buffer whose capacity
+                // equals its length, holding exactly the operand elements in
+                // order. The buffer is marked fixed; an owned element
+                // transfers in (its slot is killed), a Copy element is read.
+                MirInstr::ArrayNew {
+                    dst,
+                    array_ty,
+                    elems,
+                } => {
+                    let len = match v.mir_type_of(func_idx, *array_ty) {
+                        Some(MirType::Array(a)) => a.len as usize,
+                        _ => {
+                            return Some(ExecOutcome::Infra(format!(
+                                "array-new: MIR type {} is not an array (admission violation)",
+                                array_ty
+                            )))
+                        }
+                    };
+                    if elems.len() != len {
+                        return Some(ExecOutcome::Infra(format!(
+                            "array-new: {} element(s) for a {}-element array (admission violation)",
+                            elems.len(),
+                            len
+                        )));
+                    }
+                    let deep =
+                        crate::contract::SLOT_CELL_BYTES.saturating_mul(len);
+                    if let Err(out) = owned_alloc_precheck(st, deep, *dst as usize, limits) {
+                        return Some(out);
+                    }
+                    let values: Vec<Value> = {
+                        let fr = st.frames.last().expect("frame present");
+                        elems.iter().map(|e| fr.slots[*e as usize].clone()).collect()
+                    };
+                    let handle = match st.arena.try_alloc_list(values, len) {
+                        Ok(h) => h,
+                        Err(n) => {
+                            return Some(ExecOutcome::Infra(format!(
+                                "fault-injected at owned allocation attempt #{n}"
+                            )))
+                        }
+                    };
+                    handle.rc.borrow_mut().fixed = true;
+                    st.steps += 1;
+                    if let Err(out) =
+                        commit_slot_write(st, *dst as usize, Value::List(handle), limits)
+                    {
+                        return Some(out);
+                    }
+                    for e in elems {
+                        if v.type_is_owned(func_idx, func.slots[*e as usize].ty) {
+                            kill_value_slot(v, func_idx, func, st, *e as usize);
+                        }
+                    }
+                }
                 MirInstr::ListNew { dst, list_ty, cap } => {
                     let _ = list_ty;
                     let deep = crate::contract::SLOT_CELL_BYTES
@@ -8928,6 +8998,11 @@ fn dispatch_with_host<V: ModuleView>(
                     }
                 }
                 MirInstr::ListPush { root, value } => {
+                    if let Some(out) = fixed_buffer_violation(
+                        &st.frames.last().expect("frame present").slots[*root as usize],
+                    ) {
+                        return Some(out);
+                    }
                     let val = {
                         let fr = st.frames.last().expect("frame present");
                         fr.slots[*value as usize].clone()
@@ -9039,6 +9114,11 @@ fn dispatch_with_host<V: ModuleView>(
                     kill_value_slot(v, func_idx, func, st, *value as usize);
                 }
                 MirInstr::ListInsert { root, index, value } => {
+                    if let Some(out) = fixed_buffer_violation(
+                        &st.frames.last().expect("frame present").slots[*root as usize],
+                    ) {
+                        return Some(out);
+                    }
                     let (iv, val) = {
                         let fr = st.frames.last().expect("frame present");
                         (
@@ -9251,6 +9331,11 @@ fn dispatch_with_host<V: ModuleView>(
                     kill_value_slot(v, func_idx, func, st, *value as usize);
                 }
                 MirInstr::ListRemove { dst, root, index } => {
+                    if let Some(out) = fixed_buffer_violation(
+                        &st.frames.last().expect("frame present").slots[*root as usize],
+                    ) {
+                        return Some(out);
+                    }
                     let iv = {
                         let fr = st.frames.last().expect("frame present");
                         fr.slots[*index as usize].clone()

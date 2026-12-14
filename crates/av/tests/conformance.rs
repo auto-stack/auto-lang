@@ -610,3 +610,5 @@ mod plan164_lighting_env;
 mod plan165_materials_postfx;
 #[path = "cases/plan170_w1_ac_a2r_parity.rs"]
 mod plan170_w1_ac_a2r_parity;
+#[path = "cases/plan1356_fixed_arrays.rs"]
+mod plan1356_fixed_arrays;

@@ -307,6 +307,20 @@ fn verify_abc_with(
                 decoded.profile
             )));
         };
+    // PLAN-1355: a collections / closures / dynamic module carrying a
+    // fixed-length array is written in the arrays generation (version 6)
+    // under its own profile id.
+    let want_version = if decoded.version == crate::contract::ABC_ARRAYS_VERSION
+        && matches!(
+            decoded.profile,
+            crate::contract::ABC_PROFILE_COLLECTIONS
+                | crate::contract::ABC_PROFILE_CLOSURES
+                | crate::contract::ABC_PROFILE_DYNAMIC
+        ) {
+        crate::contract::ABC_ARRAYS_VERSION
+    } else {
+        want_version
+    };
     if decoded.version != want_version {
         return Err(AbcAdmissionError::Identity(format!(
             "decoded version {} is not the admitted wire version {} for profile id {}",

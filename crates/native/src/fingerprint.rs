@@ -40,6 +40,10 @@ pub(crate) fn shape(m: &MirModule, idx: TypeIdx) -> String {
         // PLAN-964: Nil is a zero-width null-value type; Object renders
         // as a distinct nominal label (opaque shared-cell reference).
         Some(MirType::Nil) => "nil".into(),
+        // PLAN-1355: the array's length is part of its cache identity —
+        // never the defensive "unsupported" label (it would collide with
+        // every other container and with arrays of other lengths).
+        Some(MirType::Array(a)) => format!("array:{}:{}", a.len, shape(m, a.elem)),
         Some(MirType::Object { .. }) => "object".into(),
         Some(MirType::ExternHandle(eh)) => {
             format!("extern_handle:{}:{}", eh.owner_module, eh.name)
@@ -378,6 +382,18 @@ fn render_instr(m: &MirModule, i: &MirInstr) -> Result<String, MnError> {
         // PLAN-822 shared-core widening: the collections-profile
         // instructions render (pure formatting — a fingerprint must not
         // panic on them); the lower surface rejects them.
+        MirInstr::ArrayNew {
+            dst,
+            array_ty,
+            elems,
+        } => {
+            let es = elems
+                .iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("arraynew {dst} t{array_ty} [{es}]")
+        }
         MirInstr::ListNew { dst, list_ty, cap } => {
             format!("listnew {dst} t{list_ty} c{cap}")
         }

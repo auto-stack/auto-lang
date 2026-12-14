@@ -85,6 +85,7 @@ impl<'p> PrintCtx<'p> {
                 .get(&id)
                 .map(|e| format!("A2xList<{}>", self.ty_str(*e)))
                 .unwrap_or_else(|| "A2xList".to_string()),
+            Ty::Array(id) => format!("A2xArray_{id}"),
             Ty::Unit => "()".to_string(),
             // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
             Ty::Nil | Ty::Dyn | Ty::Object(_) => "A2xDyn".to_string(),
@@ -520,6 +521,7 @@ fn local_ty_text(ctx: &PrintCtx<'_>, ty: Ty) -> String {
         Ty::Record(id) => ctx.ty_str(Ty::Record(id)),
         Ty::Variant(id) => ctx.ty_str(Ty::Variant(id)),
         Ty::List(id) => ctx.ty_str(Ty::List(id)),
+        Ty::Array(id) => ctx.ty_str(Ty::Array(id)),
         Ty::Unit => "()".to_string(),
         // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
         // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
