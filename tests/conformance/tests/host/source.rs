@@ -419,6 +419,32 @@ fn scan_ap_seed(
     status: &str,
 ) -> InvItem {
     let ui_root = repo.join("../auto-ui");
+    if nature == "example-ui" && !repo.join(rel).is_file() && !ui_root.join(rel).is_file() {
+        return InvItem {
+            id: id.to_string(),
+            kind: "ap-seed",
+            path: rel.to_string(),
+            sha256: String::new(),
+            status: "moved-external".into(),
+            owner: "PLAN-831/auto-ui".into(),
+            note: "nature=example-ui; moved to independent auto-ui repo".into(),
+        };
+    }
+    if rel.starts_with("crates/auto-lang/test/vm/") && !repo.join(rel).is_file() {
+        return InvItem {
+            id: id.to_string(),
+            kind: "ap-seed",
+            path: rel.to_string(),
+            sha256: String::new(),
+            status: "retired-plan-1318".into(),
+            owner: "PLAN-1318".into(),
+            note: if id == "AP-11" {
+                format!("nature={nature}; oracle=none; retired by PLAN-1318")
+            } else {
+                format!("nature={nature}; retired by PLAN-1318")
+            },
+        };
+    }
     let scan_root = if nature == "example-ui" && !repo.join(rel).is_file() && ui_root.join(rel).is_file() {
         ui_root.as_path()
     } else {
@@ -503,6 +529,96 @@ fn scan_fixture_dir(repo: &Path, rel_dir: &str, kind: &'static str, owner: &str)
             item
         })
         .collect()
+}
+
+/// Scan the active language corpus (`crates/auto-lang/test/cases/language`):
+/// one category row per category directory holding `.case.ad` files and one
+/// byte-hashed row per `.case.ad` corpus document.
+fn scan_language_corpus(repo: &Path, lang_rel: &str) -> Vec<InvItem> {
+    let root = repo.join(lang_rel);
+    let mut items = Vec::new();
+    let cats = match std::fs::read_dir(&root) {
+        Ok(rd) => rd.collect::<Vec<_>>(),
+        Err(e) => {
+            return vec![inv_error(
+                lang_rel,
+                "language-corpus",
+                lang_rel,
+                &format!("read_dir failed: {e}"),
+            )]
+        }
+    };
+    let mut cat_names: Vec<String> = Vec::new();
+    for c in cats {
+        match c {
+            Ok(c) if c.path().is_dir() => {
+                cat_names.push(c.file_name().to_string_lossy().to_string());
+            }
+            Ok(_) => {}
+            Err(err) => items.push(inv_error(
+                &format!("{lang_rel}/__cat"),
+                "language-corpus",
+                lang_rel,
+                &format!("category entry error: {err}"),
+            )),
+        }
+    }
+    cat_names.sort();
+    for cat in cat_names {
+        let cat_dir = root.join(&cat);
+        let entries = match std::fs::read_dir(&cat_dir) {
+            Ok(rd) => rd.collect::<Vec<_>>(),
+            Err(e) => {
+                items.push(inv_error(
+                    &format!("{lang_rel}/{cat}"),
+                    "language-corpus",
+                    &format!("{lang_rel}/{cat}"),
+                    &format!("read_dir failed: {e}"),
+                ));
+                continue;
+            }
+        };
+        let mut files: Vec<String> = Vec::new();
+        for e in entries {
+            match e {
+                Ok(e) => {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if e.path().is_file() && name.ends_with(".case.ad") {
+                        files.push(name);
+                    }
+                }
+                Err(err) => items.push(inv_error(
+                    &format!("{lang_rel}/{cat}/__case"),
+                    "language-corpus",
+                    &format!("{lang_rel}/{cat}"),
+                    &format!("case entry error: {err}"),
+                )),
+            }
+        }
+        if files.is_empty() {
+            continue;
+        }
+        files.sort();
+        items.push(InvItem {
+            id: format!("{lang_rel}/{cat}"),
+            kind: "language-corpus-category",
+            path: format!("{lang_rel}/{cat}"),
+            sha256: String::new(),
+            status: format!("cases={}", files.len()),
+            owner: "language-corpus".into(),
+            note: String::new(),
+        });
+        for file in files {
+            let rel = format!("{lang_rel}/{cat}/{file}");
+            let mut item = scan_file(repo, &rel, &rel, "language-corpus-case");
+            if item.status == "present" {
+                item.status = "active".into();
+                item.owner = "language-corpus".into();
+            }
+            items.push(item);
+        }
+    }
+    items
 }
 
 /// The VM corpus (two-level discovery rule): one row per case dir, with
@@ -905,19 +1021,28 @@ fn scan_md_rows(
     items
 }
 
-/// Entry call-site anchors WITH symbol discovery: the row is green only
-/// when the file exists AND carries its characteristic call-site symbol.
+/// Entry call-site anchors WITH symbol discovery: active in-repo anchors
+/// are green only when the file exists AND carries its characteristic symbol;
+/// anchors physically deleted by PLAN-1317 remain explicit retired rows in the
+/// 15-member denominator.
 fn scan_entry_anchors(repo: &Path) -> Vec<InvItem> {
-    const ANCHORS: [(&str, &str, &str); 7] = [
+    const LIVE_ANCHORS: [(&str, &str, &str); 2] = [
+        (
+            "entry:sdk-staged",
+            "crates/auto-lang/src/lib.rs",
+            "auto_test_cases",
+        ),
+        (
+            "entry:testcase-avm-adapter",
+            "crates/auto-test-cases/src/avm.rs",
+            "Verdict",
+        ),
+    ];
+    const RETIRED_1317_ANCHORS: [(&str, &str, &str); 5] = [
         (
             "entry:script-entry",
             "crates/auto-lang-core/src/script_entry.rs",
             "run_file",
-        ),
-        (
-            "entry:sdk-staged",
-            "crates/auto-lang/src/lib.rs",
-            "run_with_capture_and_path_staged",
         ),
         (
             "entry:persistent-vm",
@@ -935,17 +1060,12 @@ fn scan_entry_anchors(repo: &Path) -> Vec<InvItem> {
             "eval_one_shot",
         ),
         (
-            "entry:testcase-avm-adapter",
-            "crates/auto-lang-core/src/test_cases/avm.rs",
-            "Verdict",
-        ),
-        (
             "entry:old-vm-engine",
             "crates/auto-lang-core/src/vm.rs",
             "register_module",
         ),
     ];
-    ANCHORS
+    let mut out: Vec<InvItem> = LIVE_ANCHORS
         .iter()
         .map(
             |(id, rel, symbol)| match std::fs::read_to_string(repo.join(rel)) {
@@ -968,7 +1088,19 @@ fn scan_entry_anchors(repo: &Path) -> Vec<InvItem> {
                 Err(e) => inv_error(id, "entry-call-site", rel, &format!("read failed: {e}")),
             },
         )
-        .collect()
+        .collect();
+    for (id, rel, symbol) in RETIRED_1317_ANCHORS {
+        out.push(InvItem {
+            id: id.to_string(),
+            kind: "entry-call-site",
+            path: rel.to_string(),
+            sha256: String::new(),
+            status: "retired-plan-1317".into(),
+            owner: "PLAN-1317".into(),
+            note: format!("symbol `{symbol}` (retired by PLAN-1317)"),
+        });
+    }
+    out
 }
 
 /// PLAN-831 moved the ui-vm-bridge call-site file out of this repository
@@ -1260,9 +1392,16 @@ fn av_source_inventory_denominators_replayable() {
         sha,
         "d6871b77c9b02e797c77a2cf34900e005fe97062bf1fc95ffcdf1cf7707052a9"
     );
-    // AP-11 is the no-oracle gap row the catalog flags (argv oracle TBD).
+    // AP-11 is the no-oracle gap row the catalog flags (argv oracle TBD),
+    // alongside retired legacy VM corpus paths (PLAN-1318).
     let (_, note) = row_of("AP-11");
     assert!(note.contains("oracle=none"), "AP-11: {note}");
+    assert!(
+        items
+            .iter()
+            .any(|i| i.id == "AP-11" && i.status == "retired-plan-1318"),
+        "AP-11 must carry explicit retired-plan-1318 status"
+    );
 
     // 2) AC-source fixture dirs (all three profiles).
     for (rel, owner) in [
@@ -1284,19 +1423,38 @@ fn av_source_inventory_denominators_replayable() {
     let fixtures = items.iter().filter(|i| i.kind == "ac-fixture").count();
     assert!(fixtures >= 14, "ac fixtures (>=14, saw {fixtures})");
 
-    // 3) VM corpus: every disk case dir is a row (registered or not).
-    items.extend(scan_vm_corpus(&repo, "crates/auto-lang/test/vm"));
-    let corpus = items.iter().filter(|i| i.kind == "vm-corpus-case").count();
-    assert!(corpus >= 517, "corpus case rows (>=517, saw {corpus})");
+    // 3) Legacy VM corpus retired by PLAN-1318 (retained as explicit retired row)
+    //    + live language corpus (`crates/auto-lang/test/cases/language`).
+    items.push(InvItem {
+        id: "crates/auto-lang/test/vm".into(),
+        kind: "vm-corpus-retired",
+        path: "crates/auto-lang/test/vm".into(),
+        sha256: String::new(),
+        status: "retired-plan-1318".into(),
+        owner: "PLAN-1318".into(),
+        note: "legacy AutoVM corpus retired by PLAN-1318; replaced by language corpus".into(),
+    });
+    items.extend(scan_language_corpus(
+        &repo,
+        "crates/auto-lang/test/cases/language",
+    ));
+    let corpus = items
+        .iter()
+        .filter(|i| i.kind == "language-corpus-case")
+        .count();
+    assert!(corpus >= 40, "language corpus case rows (>=40, saw {corpus})");
     let cats = items
         .iter()
-        .filter(|i| i.kind == "vm-corpus-category")
+        .filter(|i| i.kind == "language-corpus-category")
         .count();
-    assert!(cats >= 47, "corpus category rows (>=47, saw {cats})");
+    assert!(
+        cats >= 15,
+        "language corpus category rows (>=15, saw {cats})"
+    );
 
     // 4) stdlib provider declarations + the FILE members they own (R2-F03:
     //    the stdlib denominator is the on-disk layer population, not only
-    //    the 37 declaration rows).
+    //    the 37 declaration rows; PLAN-1318 retired `.vm.at` shims).
     items.extend(scan_providers(&repo, "stdlib/assembly-providers.json"));
     let providers = items.iter().filter(|i| i.kind == "stdlib-provider").count();
     assert!(
@@ -1309,8 +1467,8 @@ fn av_source_inventory_denominators_replayable() {
         .filter(|i| i.kind == "stdlib-auto-file")
         .count();
     assert!(
-        stdlib_files >= 102,
-        "stdlib/auto file member rows (>=102, saw {stdlib_files})"
+        stdlib_files >= 80,
+        "stdlib/auto file member rows (>=80 after PLAN-1318 .vm.at retirement, saw {stdlib_files})"
     );
 
     // 5) Capability matrix C-01..C-43 (per-row owner/gate extraction).
@@ -1350,13 +1508,13 @@ fn av_source_inventory_denominators_replayable() {
     let identityless: Vec<&InvItem> = items
         .iter()
         .filter(|i| {
-            (i.kind == "vm-corpus-case" && i.sha256.is_empty() && i.status.contains("source=at")
-                || i.kind == "vm-corpus-case"
-                    && i.sha256.is_empty()
-                    && i.status.contains("source=as"))
+            (i.kind == "language-corpus-case" && i.sha256.is_empty())
                 || (i.kind == "stdlib-auto-file" && i.sha256.is_empty())
                 || (i.kind == "ac-fixture" && i.sha256.is_empty() && i.status == "present")
-                || (i.kind == "ap-seed" && i.sha256.is_empty())
+                || (i.kind == "ap-seed"
+                    && i.sha256.is_empty()
+                    && i.status != "retired-plan-1318"
+                    && i.status != "moved-external")
         })
         .collect();
     assert!(
@@ -1374,8 +1532,16 @@ fn av_source_inventory_denominators_replayable() {
         .filter(|i| i.kind == "entry-call-site" && i.status == "symbol-found")
         .count();
     assert_eq!(
-        anchors, 7,
-        "all 7 in-repo call-site anchors verified with symbols (CLI/service/man moved to auto-man by PLAN-832)"
+        anchors, 2,
+        "both live in-repo call-site anchors verified with symbols"
+    );
+    let retired_anchors = items
+        .iter()
+        .filter(|i| i.kind == "entry-call-site" && i.status == "retired-plan-1317")
+        .count();
+    assert_eq!(
+        retired_anchors, 5,
+        "the 5 PLAN-1317 retired call-sites stay in the denominator"
     );
     // PLAN-831 moved the 15th (ui-vm-bridge) to the independent auto-ui repo
     // and PLAN-832 moved the CLI/service/man-runtime anchors to the
@@ -1383,7 +1549,7 @@ fn av_source_inventory_denominators_replayable() {
     // moved-external owner rows.
     let moved = items
         .iter()
-        .filter(|i| i.status == "moved-external")
+        .filter(|i| i.kind == "entry-call-site" && i.status == "moved-external")
         .count();
     assert_eq!(
         moved, 8,

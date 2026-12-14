@@ -637,22 +637,85 @@ pub fn run_case(case: &StdlibAdCase) {
     }
 }
 
-#[test]
-fn stdlib_autodown_1286_run_universal_corpus() {
+const AUTODOWN_1286_SHARDS: usize = 8;
+
+fn run_autodown_1286_shard(shard: usize) {
     let cases = load_stdlib_suite_cases();
     assert!(!cases.is_empty());
     let mut covered = BTreeSet::new();
-    for c in &cases {
+    let mut ran = 0usize;
+    for (idx, c) in cases.iter().enumerate() {
+        if idx % AUTODOWN_1286_SHARDS != shard {
+            continue;
+        }
         run_case(c);
+        ran += 1;
         for m in &c.covers {
             covered.insert(m.clone());
         }
     }
     eprintln!(
-        "[stdlib_autodown_1286] executed {} AutoDown cases, covering {} modules",
-        cases.len(),
+        "[stdlib_autodown_1286 shard {shard}/{AUTODOWN_1286_SHARDS}] executed {ran} AutoDown cases, covering {} modules",
         covered.len()
     );
+}
+
+#[test]
+fn stdlib_autodown_1286_shard_coverage_exact() {
+    let cases = load_stdlib_suite_cases();
+    assert!(!cases.is_empty());
+    let mut seen_ids = Vec::with_capacity(cases.len());
+    for shard in 0..AUTODOWN_1286_SHARDS {
+        for (idx, c) in cases.iter().enumerate() {
+            if idx % AUTODOWN_1286_SHARDS == shard {
+                seen_ids.push(c.id.clone());
+            }
+        }
+    }
+    assert_eq!(seen_ids.len(), cases.len(), "shard partition must preserve all cases");
+    let expected: BTreeSet<String> = cases.iter().map(|c| c.id.clone()).collect();
+    let actual: BTreeSet<String> = seen_ids.into_iter().collect();
+    assert_eq!(actual, expected, "shard partition must be an exact disjoint cover");
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_0() {
+    run_autodown_1286_shard(0);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_1() {
+    run_autodown_1286_shard(1);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_2() {
+    run_autodown_1286_shard(2);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_3() {
+    run_autodown_1286_shard(3);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_4() {
+    run_autodown_1286_shard(4);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_5() {
+    run_autodown_1286_shard(5);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_6() {
+    run_autodown_1286_shard(6);
+}
+
+#[test]
+fn stdlib_autodown_1286_run_universal_corpus_shard_7() {
+    run_autodown_1286_shard(7);
 }
 
 #[test]

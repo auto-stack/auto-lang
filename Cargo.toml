@@ -363,6 +363,33 @@ opt-level = 2
 [profile.test.package.image]
 opt-level = 2
 
+# Q0: optimize the hot AV bytecode interpreter and Cranelift native codegen
+# crates in test builds (same precedent as ace-syntax-runtime and image).
+# Semantics, inputs, assertions, and deadlines are unchanged.
+[profile.test.package.ace-av-core]
+opt-level = 2
+
+[profile.test.package.cranelift-codegen]
+opt-level = 2
+
+[profile.test.package.cranelift-frontend]
+opt-level = 2
+
+[profile.test.package.cranelift-module]
+opt-level = 2
+
+[profile.test.package.cranelift-object]
+opt-level = 2
+
+[profile.test.package.regalloc2]
+opt-level = 2
+
+[profile.test.package.sha2]
+opt-level = 2
+
+[profile.test.package.blake3]
+opt-level = 2
+
 [profile.release]
 debug = false
 

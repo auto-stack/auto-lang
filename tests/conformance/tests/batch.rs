@@ -584,6 +584,18 @@ mod batch {
     #[test]
     #[cfg(windows)]
     fn batch_blocked_request_writer_is_deadlined_and_reaped() {
+        let warm = pilot("blocked-writer-warm");
+        let warm_verdict = ac_av::run_check(
+            &warm[0].case,
+            &warm[0].check,
+            &warm[0].oracle,
+            &warm[0].root,
+            &warm[0].root,
+            &warm[0].root,
+        )
+        .unwrap();
+        assert_eq!(warm_verdict.status, Status::Pass);
+
         let mut values = pilot("blocked-writer");
         let mut spec = values[0].case.spec.clone();
         let code = String::from_utf8(values[0].case.files[0].bytes.clone()).unwrap()

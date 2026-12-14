@@ -939,6 +939,105 @@ pub fn compile_assembled_inputs(
     compile_bound_packages(bound, &caps)
 }
 
+fn extract_ident(s: &str) -> &str {
+    let end = s
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    &s[..end]
+}
+
+/// Extract referenced `std.<module>` identifiers from Auto source text, covering
+/// `std.<mod>`, `std::<mod>`, and braced forms like `std.{a, b}`.
+fn extract_std_module_refs(src: &str, out: &mut BTreeSet<String>) {
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() {
+        if &bytes[i..i + 3] == b"std" {
+            let prev_is_ident = i > 0
+                && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            if !prev_is_ident {
+                let sep_len = if bytes.get(i + 3) == Some(&b'.') {
+                    1
+                } else if bytes.get(i + 3..i + 5) == Some(b"::") {
+                    2
+                } else {
+                    0
+                };
+                if sep_len > 0 {
+                    let after = &src[i + 3 + sep_len..];
+                    if let Some(brace_inner) = after.strip_prefix('{') {
+                        if let Some(close) = brace_inner.find('}') {
+                            for part in brace_inner[..close].split(',') {
+                                let ident = extract_ident(part.trim());
+                                if !ident.is_empty() {
+                                    out.insert(ident.to_string());
+                                }
+                            }
+                            i += 3 + sep_len + 1 + close + 1;
+                            continue;
+                        }
+                    } else {
+                        let ident = extract_ident(after);
+                        if !ident.is_empty() {
+                            out.insert(ident.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Prune assembled `std` inputs to the transitive `std.<module>` dependency closure
+/// reachable from all non-`std` inputs plus `keep_std_seeds`, preserving original input order.
+fn prune_std_inputs_to_transitive_closure(
+    inputs: Vec<AsmInput>,
+    keep_std_seeds: &BTreeSet<String>,
+) -> Vec<AsmInput> {
+    let std_pkg = ace_core::source::packages::STDLIB_PACKAGE;
+    let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
+    let mut needed: BTreeSet<String> = keep_std_seeds.clone();
+
+    for (idx, m) in inputs.iter().enumerate() {
+        if m.package == std_pkg {
+            by_id.entry(m.id.clone()).or_insert(idx);
+        } else {
+            extract_std_module_refs(&m.source, &mut needed);
+            if let Some(layer) = &m.provider {
+                extract_std_module_refs(&layer.source, &mut needed);
+            }
+        }
+    }
+
+    let mut visited: BTreeSet<String> = BTreeSet::new();
+    let mut queue: std::collections::VecDeque<String> = needed.into_iter().collect();
+    while let Some(id) = queue.pop_front() {
+        if !visited.insert(id.clone()) {
+            continue;
+        }
+        if let Some(&idx) = by_id.get(&id) {
+            let m = &inputs[idx];
+            let mut deps = BTreeSet::new();
+            extract_std_module_refs(&m.source, &mut deps);
+            if let Some(layer) = &m.provider {
+                extract_std_module_refs(&layer.source, &mut deps);
+            }
+            for dep in deps {
+                if !visited.contains(&dep) {
+                    queue.push_back(dep);
+                }
+            }
+        }
+    }
+
+    inputs
+        .into_iter()
+        .filter(|m| m.package != std_pkg || visited.contains(&m.id))
+        .collect()
+}
+
 /// PLAN-973（T-02）：系统库消费者入口——app 文件 + 972 冻结装配集 +
 /// **系统库冻结装配集**（std 下的 sysplat/path/file/env/process/time/
 /// rand/storage/syscommon）。两集身份同纪律；只有系统入口的消费者并入
@@ -948,9 +1047,11 @@ pub fn assemble_stdlib_sys_inputs(
     entry: &str,
     ctx: &mut PackageAssemblyContext,
 ) -> Result<Vec<AsmInput>, String> {
-    let mut inputs = assemble_stdlib_aggregates_inputs(app_files, entry, ctx)?;
+    let mut inputs = assemble_stdlib_aggregates_inputs_raw(app_files, entry, ctx)?;
+    let mut sys_seeds: BTreeSet<String> = BTreeSet::new();
     let mut push = |name: &str, content: &str| {
         let base = name.trim_end_matches(".at").to_string();
+        sys_seeds.insert(base.clone());
         inputs.push(AsmInput {
             package: ace_core::source::packages::STDLIB_PACKAGE.to_string(),
             version: ace_core::source::packages::STDLIB_VERSION.to_string(),
@@ -1038,7 +1139,7 @@ pub fn assemble_stdlib_sys_inputs(
             push(&name, &content);
         }
     }
-    Ok(inputs)
+    Ok(prune_std_inputs_to_transitive_closure(inputs, &sys_seeds))
 }
 
 /// PLAN-972（T-02）：装配 aggregates 线的冻结装配 std 集输入（package
@@ -1111,6 +1212,16 @@ pub fn frozen_std_assembled_inputs(
     Ok(inputs)
 }
 
+fn assemble_stdlib_aggregates_inputs_raw(
+    app_files: &[(String, String)],
+    entry: &str,
+    ctx: &mut PackageAssemblyContext,
+) -> Result<Vec<AsmInput>, String> {
+    let mut inputs = assemble_package_inputs(app_files, entry, ctx)?;
+    inputs.extend(frozen_std_assembled_inputs(ctx)?);
+    Ok(inputs)
+}
+
 /// PLAN-972（T-02）：装配 aggregates 线的应用输入组装——调用方平铺 app
 /// 目录（package 取自 entry，同一 1043 单包装配规则）+ 冻结装配 std 集。
 /// app 候选照常进 `ctx.available` 读集；std 集候选（现无）按 base 名并入
@@ -1120,9 +1231,8 @@ pub fn assemble_stdlib_aggregates_inputs(
     entry: &str,
     ctx: &mut PackageAssemblyContext,
 ) -> Result<Vec<AsmInput>, String> {
-    let mut inputs = assemble_package_inputs(app_files, entry, ctx)?;
-    inputs.extend(frozen_std_assembled_inputs(ctx)?);
-    Ok(inputs)
+    let inputs = assemble_stdlib_aggregates_inputs_raw(app_files, entry, ctx)?;
+    Ok(prune_std_inputs_to_transitive_closure(inputs, &BTreeSet::new()))
 }
 
 /// PLAN-972（T-02）：显式装配 aggregates 编译入口（app 文件闭包 + 冻结
@@ -1243,4 +1353,121 @@ pub fn assemble_stdlib_for_cap_profile(
         !spec.forbidden_caps.contains(req) && spec.allowed_caps.contains(req)
     });
     Ok((inputs, outcome))
+}
+
+#[cfg(test)]
+mod assembly_closure_tests {
+    use super::*;
+    use ace_core::source::packages::{AssemblyBackend, ProviderChoice, TargetOs};
+
+    #[test]
+    fn aggregates_pruning_keeps_only_transitive_std_closure() {
+        let mut ctx =
+            PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+        let inputs = assemble_stdlib_aggregates_inputs(
+            &[(
+                "main.at".to_string(),
+                "use std.hash.codepoint_hash\nfn main() i64 { return codepoint_hash(\"a\") }".to_string(),
+            )],
+            "app::main",
+            &mut ctx,
+        )
+        .expect("assemble");
+        let std_ids: BTreeSet<&str> = inputs
+            .iter()
+            .filter(|m| m.package == ace_core::source::packages::STDLIB_PACKAGE)
+            .map(|m| m.id.as_str())
+            .collect();
+        assert!(std_ids.contains("hash"), "missing direct dep `hash`: {std_ids:?}");
+        assert!(
+            std_ids.contains("bytes"),
+            "missing transitive dep `bytes` used by `hash`: {std_ids:?}"
+        );
+        assert!(
+            !std_ids.contains("pgwire") && !std_ids.contains("x509"),
+            "unrelated std modules should be pruned: {std_ids:?}"
+        );
+    }
+
+    #[test]
+    fn sys_pruning_keeps_httpfile_transitive_deps_and_excludes_mac_on_windows() {
+        let mut ctx =
+            PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+        let inputs = assemble_stdlib_sys_inputs(
+            &[(
+                "main.at".to_string(),
+                "use std.httpfile.download\nfn main() int { return 0 }".to_string(),
+            )],
+            "app::main",
+            &mut ctx,
+        )
+        .expect("assemble sys");
+        let std_ids: BTreeSet<&str> = inputs
+            .iter()
+            .filter(|m| m.package == ace_core::source::packages::STDLIB_PACKAGE)
+            .map(|m| m.id.as_str())
+            .collect();
+        assert!(std_ids.contains("httpfile"), "{std_ids:?}");
+        assert!(std_ids.contains("httpwire"), "httpfile depends on httpwire: {std_ids:?}");
+        assert!(std_ids.contains("bytes"), "transitive bytes missing: {std_ids:?}");
+        assert!(std_ids.contains("text"), "transitive text missing: {std_ids:?}");
+        assert!(
+            !std_ids.contains("sysplat_mac") && !std_ids.contains("sysplat_mac_proc"),
+            "Windows sys assembly must not include macOS modules: {std_ids:?}"
+        );
+        assert!(
+            !std_ids.contains("pgwire") && !std_ids.contains("x509"),
+            "unrelated std modules should be pruned: {std_ids:?}"
+        );
+    }
+
+    #[test]
+    fn sys_pruning_preserves_sys_platform_modules_while_pruning_unrelated_aggregates() {
+        let mut ctx =
+            PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+        let inputs = assemble_stdlib_sys_inputs(
+            &[(
+                "main.at".to_string(),
+                "fn main() int { return 0 }".to_string(),
+            )],
+            "app::main",
+            &mut ctx,
+        )
+        .expect("assemble sys bare");
+        let std_ids: BTreeSet<&str> = inputs
+            .iter()
+            .filter(|m| m.package == ace_core::source::packages::STDLIB_PACKAGE)
+            .map(|m| m.id.as_str())
+            .collect();
+        assert!(std_ids.contains("sysplat_win"), "sysplat_win missing: {std_ids:?}");
+        assert!(std_ids.contains("file"), "file missing: {std_ids:?}");
+        assert!(
+            !std_ids.contains("pgwire") && !std_ids.contains("x509"),
+            "unrelated aggregates should be pruned: {std_ids:?}"
+        );
+    }
+
+    #[test]
+    fn unknown_std_module_still_fails_missing_at_compile() {
+        let mut ctx =
+            PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+        let inputs = assemble_stdlib_aggregates_inputs(
+            &[(
+                "main.at".to_string(),
+                "use std.nonexistent.foo\nfn main() int { return foo() }".to_string(),
+            )],
+            "app::main",
+            &mut ctx,
+        )
+        .expect("assemble");
+        let err = compile_assembled_aggregates_inputs(
+            &inputs,
+            "app::main",
+            FrontBudget::WORK_OWNED_64MIB,
+            &ctx,
+        )
+        .err()
+        .expect("unknown std module must reject");
+        assert_eq!(err[0].diagnostic.code, "source.module-missing", "{err:?}");
+    }
 }

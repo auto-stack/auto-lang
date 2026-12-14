@@ -148,7 +148,7 @@ F-07	F	auto-vscode	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools
 F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-10	F	book harness(11 .at含#[test])	984/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:0407513174bb3b04
-F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:054ac0e97aa293c2
+F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:6177fe7bc1122e08
 F-12	F	安装脚本	986	B	product-B	landed	docs/specs/ace-migration/m2-release.md:4ea64f3c6ee140c6
 F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
 F-14	F	20个auto-*应用仓+config	OS064/984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:69a33e2b881708a1
