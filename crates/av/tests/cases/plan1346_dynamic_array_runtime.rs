@@ -345,20 +345,56 @@ fn component(src: &str) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// `[]Todo` model state keeps growing through the handler; the
-/// length-prefixed field keeps its admission and its lost length.
+/// The component with the `[]Todo` list, a `[12]int` field initialized from
+/// `days`, and the handler that counts them.
+fn todo_src(days: &str) -> String {
+    let source = "type Todo {\n    id: int\n    text: str\n    done: bool\n}\nwidget App {\n    msg { M }\n    model { var todos []Todo = []\n var days [12]int = DAYS_HERE\n var n int = 0 }\n    view { text .n {} }\n    on {\n        .M -> {\n            .todos.push(Todo { id: 1, text: \"abc\", done: false })\n            .todos.push(Todo { id: 2, text: \"d\", done: true })\n            .n = .todos.len() * 100 + .days.len() + .todos[0].text.len()\n        }\n    }\n}\n";;
+    source.replace("DAYS_HERE", days)
+}
+
+/// The first diagnostic (`code: message`) of a component that is refused.
+fn component_err(src: &str) -> String {
+    let caps = vec!["ac.runtime.text.v1".to_string()];
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: vec![ScenarioOp::Send {
+            instance: 0,
+            msg: "M".to_string(),
+        }],
+    };
+    let initials = ComponentInitials {
+        per_instance: vec![Vec::new()],
+    };
+    match compile_component_scenario_with_initials(
+        src,
+        "p1346.at",
+        LegacyWidgetAlias::Accept,
+        &caps,
+        &scenario,
+        None,
+        &initials,
+    ) {
+        Ok(_) => panic!("expected the component to be refused: {src}"),
+        Err(ds) => format!("{}: {}", ds[0].code, ds[0].message),
+    }
+}
+
+/// `[]Todo` model state keeps growing through the handler. The
+/// length-prefixed field is a fixed-length array (Design 82): its initializer
+/// must carry the declared length, and a short one is refused by name.
 #[test]
-fn plan1346_v01_v06_age_list_state_and_fixed_field_keep_their_contract() {
-    let todo = "type Todo {\n    id: int\n    text: str\n    done: bool\n}\nwidget App {\n    msg { M }\n    model { var todos []Todo = []\n var days [12]int = [31, 28]\n var n int = 0 }\n    view { text .n {} }\n    on {\n        .M -> {\n            .todos.push(Todo { id: 1, text: \"abc\", done: false })\n            .todos.push(Todo { id: 2, text: \"d\", done: true })\n            .n = .todos.len() * 100 + .days.len() + .todos[0].text.len()\n        }\n    }\n}\n";
-    let fields = component(todo);
+fn plan1346_v01_v06_age_list_state_grows_and_fixed_field_keeps_its_length() {
+    let short = component_err(&todo_src("[31, 28]"));
+    assert!(short.contains("source.array-length"), "{short}");
+    let todo = todo_src("[31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]");
+    let fields = component(&todo);
     let n = fields
         .iter()
         .find(|(k, _)| k == "n")
         .map(|(_, v)| v.clone())
         .unwrap_or_default();
-    // 2 todos * 100 + 2 declared day values (the written length is not
-    // carried) + the 3 characters of "abc".
-    assert!(n.contains("205"), "todos grew and days read: {fields:?}");
+    // 2 todos * 100 + the 12 declared day values + the 3 characters of "abc".
+    assert!(n.contains("215"), "todos grew and days read: {fields:?}");
 }
 
 // ---- V-06: the `build_gcand` parameter shape, spellings crossed ----------

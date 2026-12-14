@@ -18,8 +18,8 @@
 descriptor(schema: "auto.hir.collections.draft", revision: 1u32, profile: "collections-draft") {
 
     enums {
-        enum ExprKind { cases: [read_local, constant, binary, unary, logical, call, str_lit, text_len, text_slice, text_char_at, text_concat, text_display, fstr, text_clone, text_to_borrowed, owned_clone, record_ctor, field_get, borrow_view, move, list_new, list_len, list_push, list_insert, list_get, list_set, list_remove, list_clear, list_same_ref, variant_ctor, variant_guard_test, variant_project, nil_lit, dyn_cast, dyn_is_nil, object_ctor, object_get, object_set] }
-        enum TypeKind { cases: [i32, bool, str, Str, char, f32, function, record, list, variant, nil, dyn, object] }
+        enum ExprKind { cases: [read_local, constant, binary, unary, logical, call, str_lit, text_len, text_slice, text_char_at, text_concat, text_display, fstr, text_clone, text_to_borrowed, owned_clone, record_ctor, field_get, borrow_view, move, list_new, array_new, list_len, list_push, list_insert, list_get, list_set, list_remove, list_clear, list_same_ref, variant_ctor, variant_guard_test, variant_project, nil_lit, dyn_cast, dyn_is_nil, object_ctor, object_get, object_set] }
+        enum TypeKind { cases: [i32, bool, str, Str, char, f32, function, record, list, array, variant, nil, dyn, object] }
         enum BinOp { cases: [add_i32, sub_i32, mul_i32, div_i32, rem_i32, lt_i32, le_i32, gt_i32, ge_i32, eq, ne, add_f32, sub_f32, mul_f32, div_f32, rem_f32, lt_f32, le_f32, gt_f32, ge_f32, eq_f32, ne_f32] }
         enum UnaryOp { cases: [neg_i32, not_bool, neg_f32] }
         enum LogicOp { cases: [and, or] }
@@ -50,7 +50,7 @@ descriptor(schema: "auto.hir.collections.draft", revision: 1u32, profile: "colle
 
         node type {
             slots: [Id, TypeKind]
-            fields { params: TypeUseList; result: TypeUse; fields: FieldDeclList; elem: TypeUse; arms: ArmDeclList }
+            fields { params: TypeUseList; result: TypeUse; fields: FieldDeclList; len: Int; elem: TypeUse; arms: ArmDeclList }
         }
 
         node function {
@@ -101,6 +101,7 @@ descriptor(schema: "auto.hir.collections.draft", revision: 1u32, profile: "colle
                 end: ExprRef
                 callee: DefRef
                 eval_args: ExprRefList
+                elems: ExprRefList
                 bindings: BindingList
                 parts: ExprRefList
                 record: TypeRef
@@ -143,6 +144,7 @@ descriptor(schema: "auto.hir.collections.draft", revision: 1u32, profile: "colle
         branch(key: "type.function") { require: [params, result]; forbid: [fields, elem, arms] }
         branch(key: "type.record") { require: [fields]; forbid: [params, result, elem, arms] }
         branch(key: "type.list") { require: [elem]; forbid: [params, result, fields, arms] }
+        branch(key: "type.array") { require: [len, elem]; forbid: [params, result, fields, arms] }
         branch(key: "type.variant") { require: [arms]; forbid: [params, result, fields, elem] }
         branch(key: "type.nil") { forbid: [params, result, fields, elem, arms] }
         branch(key: "type.dyn") { forbid: [params, result, fields, elem, arms] }
@@ -296,6 +298,10 @@ descriptor(schema: "auto.hir.collections.draft", revision: 1u32, profile: "colle
         }
         branch(key: "expr.list_new") {
             require: [type, record]
+            forbid: [local, value, text, op, overflow, lhs, rhs, operand, index, callee, eval_args, bindings, field_args, ctor_bindings, base, path, list, disc, payload]
+        }
+        branch(key: "expr.array_new") {
+            require: [type, record, elems]
             forbid: [local, value, text, op, overflow, lhs, rhs, operand, index, callee, eval_args, bindings, field_args, ctor_bindings, base, path, list, disc, payload]
         }
         branch(key: "expr.list_len") {
