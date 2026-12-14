@@ -107,6 +107,10 @@ Rust，`crates/av-core`（`mir.rs`、`abc.rs`、`mir_verify/`、`ownership.rs`�
   - `cargo test -p ace-av-core --lib`：133 passed, 0 failed。
 - 实现备注：ABC 线格式以 `AVAD` 魔数族 + `ABC_ARRAYS_VERSION = 6` + 原 profile id 标定数组世代（不新增独立 `WireFamily` 枚举值，避免破坏 profile id 透传）；A2R/A2Py 消费语义 `Ty`（尚未有 `Ty::Array`，由 PLAN-1356/1357 接入），本阶段不会接收数组。worktree `lang-1355` 与 `plan-artifacts/plan-1355` 已通过 `wt-guard.ps1` 清理。
 
+2026-12-14 · stage: review-notes | plan_id: PLAN-1355 | outcome: corrected | next: 独立复审时按本条核对。PLAN-1348 D 期执行中对本记录的更正（任务勾选当时写得过满）：
+- T-05 写“新增测试文件覆盖 V-01 至 V-06”，实际 AV 侧只有 `plan1355_array_mir` 4 例、原生侧 2 例；V-06 的“各未支持后端具名拒绝”只对 AC 原生入口做了，A2R/A2Py 在本阶段没有可执行的拒绝用例（当时 `Ty::Array` 尚不存在，数组到不了这两个后端）。
+- §6 的完整组（`ace-av`/`ace-native`）本阶段未跑，只跑了上面列出的定向用例与 `ace-av-core --lib`。
+
 ## 10. 待澄清事项
 
 - `Arrays` 家族的版本号 6 是否与并行计划冲突，T-04 开工时核 `contract.rs` 与 `abc.rs` 的常量现状。

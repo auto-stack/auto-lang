@@ -100,6 +100,12 @@ total_steps: 5
   - `cargo test -p ace-av --test conformance plan1356_fixed_arrays`：6 passed, 0 failed（V-01：`[3]int` 读写与 `.len()`、`[0]int = []` 长度 0 与下标 0 trap、嵌套 `[2][3]int` 读回与整行替换、arena live=0；V-02：字面量长度不符 `source.array-length`、`push/pop/insert/remove/clear` 拒绝 `source.array-size`、`.slice(0, 1)` 拒绝 `source.array-slice`、`[2]int`/`[3]int`/`[]int` 跨型传参拒绝）。
 - 清理：worktree `lang-1356` 与 `plan-artifacts/plan-1356` 已通过 `wt-guard.ps1` 清理。
 
+2026-12-14 · stage: review-notes | plan_id: PLAN-1356 | outcome: corrected | next: 独立复审时按本条核对。PLAN-1348 D 期执行中对本记录的更正：
+- T-01 的“逐 profile 比较编译产物（V-05）”未做；T-05 的“公共语料新增与修订（V-04）、按 §6 跑完整组、回填 §9 已处理站点清单”均未做，当时未跑任何固定组。
+- 本提交使 `ace-core` 的单元测试目标编不过（`type_interner.rs` 测试里的 `ResolvedProgram` 初始化缺 `arrays`），直到 D 期准备固定组时才发现并修复。非测试代码不受影响。
+- 当时数组 `.slice()` 被 `source.array-slice` 拒绝；D 期改为只读切片可用。
+- 任务勾选保留原样以存历史，以本条为准。
+
 ## 10. 待澄清事项
 
 - 首批元素域的“实际开放 int”与“类型系统通用”之间的界线：准入规则写成通用形式，开关按元素类型列出，D 期之后逐项放开。
