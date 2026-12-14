@@ -479,7 +479,7 @@ fn lower_single_fn(
 fn is_owned_ty(ty: Ty) -> bool {
     matches!(
         ty,
-        Ty::StrOwned | Ty::Record(_) | Ty::Variant(_) | Ty::List(_)
+        Ty::StrOwned | Ty::Record(_) | Ty::Variant(_) | Ty::List(_) | Ty::Array(_) | Ty::Array(_)
     )
 }
 
@@ -521,7 +521,7 @@ fn validate_family_param_ty(
             | Ty::StrOwned
             | Ty::Record(_)
             | Ty::Variant(_)
-            | Ty::List(_),
+            | Ty::List(_) | Ty::Array(_) | Ty::Array(_),
         ) => Ok(()),
         _ => Err(A2xReject::unsupported_type(format!(
             "parameter type `{ty:?}` is outside Python {family:?} domain (view records: {})",
@@ -568,7 +568,7 @@ fn validate_family_ret_ty(
             | Ty::StrOwned
             | Ty::Record(_)
             | Ty::Variant(_)
-            | Ty::List(_),
+            | Ty::List(_) | Ty::Array(_) | Ty::Array(_),
         ) => Ok(()),
         _ => Err(A2xReject::unsupported_type(format!(
             "return type `{ty:?}` is outside Python {family:?} domain"
@@ -796,7 +796,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
     fn owned_global_read(&self, cell: &str, global_ty: Option<Ty>) -> Result<String, A2xReject> {
         Ok(match global_ty {
             Some(Ty::StrOwned) => format!("a2x_str_clone({cell})"),
-            Some(Ty::List(list_id)) => {
+            Some(Ty::List(list_id) | Ty::Array(list_id)) => {
                 let tag = self.list_elem_tag(self.view.list_elem(list_id)?);
                 format!("a2x_py_list_clone_{tag}({cell})")
             }
@@ -858,7 +858,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     .unwrap_or_else(|| format!("v{v}"));
                 format!("a2x_py_var_free_{vname}({expr})")
             }
-            Ty::List(elem_id) => {
+            Ty::List(elem_id) | Ty::Array(elem_id) => {
                 let tag = self
                     .view
                     .list_elem(elem_id)
@@ -892,7 +892,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     .unwrap_or_else(|| format!("v{v}"));
                 format!("var_{vname}")
             }
-            Ty::List(sub) => {
+            Ty::List(sub) | Ty::Array(sub) => {
                 let tag = self
                     .view
                     .list_elem(sub)
@@ -2056,7 +2056,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                         .record(record)
                         .map(|rec| format!("a2x_py_rec_clone_{}", sanitize(&rec.name)))
                         .unwrap_or_else(|| "a2x_deep_clone".to_string()),
-                    other if is_owned_ty(other) && !matches!(other, Ty::List(_)) => {
+                    other if is_owned_ty(other) && !matches!(other, Ty::List(_) | Ty::Array(_) | Ty::Array(_)) => {
                         return Err(A2xReject::unsupported_type(format!(
                             "Python record clone does not serve {other:?}"
                         )));
@@ -2192,7 +2192,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 let ty = self.expr_ty(*operand)?;
                 let function = match ty {
                     Ty::StrOwned => "a2x_str_clone".to_string(),
-                    Ty::List(list) => {
+                    Ty::List(list) | Ty::Array(list) => {
                         let tag = self.list_elem_tag(self.view.list_elem(list)?);
                         format!("a2x_py_list_clone_{tag}")
                     }
@@ -2332,7 +2332,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                         let lname = self.local_name(local.0)?.to_string();
                         let t = self.fresh_temp();
                         let src_ty = self.owned_locals.get(&local.0).copied();
-                        let src_is_list = matches!(src_ty, Some(Ty::List(_)));
+                        let src_is_list = matches!(src_ty, Some(Ty::List(_) | Ty::Array(_) | Ty::Array(_)));
                         if self.lang_channel
                             && !src_is_list
                             && self.local_read_again(local.0, e.span.end as u32)

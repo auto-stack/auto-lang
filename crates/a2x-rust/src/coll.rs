@@ -1206,6 +1206,8 @@ struct A2xListBox<E> {
     buf: Vec<E>,
     refs: std::sync::atomic::AtomicUsize,
     free_fn: fn(&mut Vec<E>),
+    /// PLAN-1357: a fixed-length array buffer rejects length changes.
+    fixed: bool,
 }
 
 fn a2x_coll_list_free_vec<E: A2xCollElem>(buf: &mut Vec<E>) {
@@ -1215,54 +1217,24 @@ fn a2x_coll_list_free_vec<E: A2xCollElem>(buf: &mut Vec<E>) {
     }
 }
 
-/// PLAN-1357: fixed-length array `[N]E` in A2R. Backed by `[E; N]` with
-/// no length-mutating methods (`push`/`pop`/`insert`/`remove`/`clear` do not
-/// exist on this type).
-#[derive(Debug)]
-pub struct A2xArray<E, const N: usize> {
-    inner: std::rc::Rc<std::cell::RefCell<[E; N]>>,
-}
+// PLAN-1357: fixed-length array `[N]E` on the language channel. The first
+// batch reuses the shared list buffer (refcounted handle, no growth); the
+// length is fixed by construction and the buffer is marked `fixed`, so any
+// length-changing runtime op on it is a trap. The length stays in the type
+// (`A2xArray<E, N>`) and in every generated signature.
+pub type A2xArray<E, const N: usize> = A2xList<E>;
 
-impl<E, const N: usize> Clone for A2xArray<E, N> {
-    fn clone(&self) -> Self {
-        Self {
-            inner: std::rc::Rc::clone(&self.inner),
-        }
-    }
-}
-
-impl<E, const N: usize> A2xArray<E, N> {
-    pub fn new(elems: [E; N]) -> Self {
-        Self {
-            inner: std::rc::Rc::new(std::cell::RefCell::new(elems)),
-        }
-    }
-
-    pub fn len(&self) -> i32 {
-        N as i32
-    }
-
-    pub fn get(&self, idx: i32) -> Result<E, A2xTrap>
-    where
-        E: Clone,
-    {
-        if idx < 0 || (idx as usize) >= N {
-            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
-        }
-        Ok(self.inner.borrow()[idx as usize].clone())
-    }
-
-    pub fn set(&self, idx: i32, val: E) -> Result<(), A2xTrap> {
-        if idx < 0 || (idx as usize) >= N {
-            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
-        }
-        self.inner.borrow_mut()[idx as usize] = val;
-        Ok(())
-    }
-}
-
-pub fn a2x_coll_array_new<E, const N: usize>(elems: [E; N]) -> A2xArray<E, N> {
-    A2xArray::new(elems)
+pub fn a2x_coll_array_new<E: A2xCollElem, const N: usize>(
+    elems: Vec<E>,
+) -> A2xArray<E, N> {
+    assert_eq!(elems.len(), N, "fixed-length array construction length mismatch");
+    let ptr = Box::into_raw(Box::new(A2xListBox {
+        buf: elems,
+        refs: std::sync::atomic::AtomicUsize::new(1),
+        free_fn: a2x_coll_list_free_vec::<E>,
+        fixed: true,
+    }));
+    A2xList { ptr }
 }
 
 pub struct A2xList<E> {
@@ -1325,6 +1297,10 @@ impl<E> A2xList<E> {
             unsafe { &mut (*self.ptr).buf }
         }
     }
+    fn is_fixed(&self) -> bool {
+        !self.ptr.is_null() && unsafe { (*self.ptr).fixed }
+    }
+
     fn box_mut(&mut self) -> Option<&mut Vec<E>> {
         if self.ptr.is_null() {
             None
@@ -1340,6 +1316,7 @@ impl<E: A2xCollElem> A2xList<E> {
             self.ptr = Box::into_raw(Box::new(A2xListBox {
                 buf: Vec::new(),
                 refs: std::sync::atomic::AtomicUsize::new(1),
+        fixed: false,
                 free_fn: a2x_coll_list_free_vec::<E>,
             }));
         }
@@ -1372,6 +1349,10 @@ impl<E: A2xCollElem> A2xList<E> {
     }
 }
 
+pub fn a2x_coll_array_is_fixed<E>(l: &A2xList<E>) -> bool {
+    l.is_fixed()
+}
+
 pub fn a2x_coll_list_new<E: A2xCollElem>() -> A2xResult<A2xList<E>> {
     coll_state();
     let mut v: Vec<E> = Vec::new();
@@ -1384,6 +1365,7 @@ pub fn a2x_coll_list_new<E: A2xCollElem>() -> A2xResult<A2xList<E>> {
     let ptr = Box::into_raw(Box::new(A2xListBox {
         buf: v,
         refs: std::sync::atomic::AtomicUsize::new(1),
+        fixed: false,
         free_fn: a2x_coll_list_free_vec::<E>,
     }));
     Ok(A2xList { ptr })
@@ -1423,6 +1405,11 @@ pub fn a2x_coll_list_same_ref<E>(a: &A2xList<E>, b: &A2xList<E>) -> bool {
 }
 
 pub fn a2x_coll_list_push<E: A2xCollElem>(l: &mut A2xList<E>, v: E) -> A2xResult<()> {
+    if a2x_coll_array_is_fixed(l) {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
     let need = l.slice().len() + 1;
     if need > LIST_MAX_ELEMS {
         let mut v = v;
@@ -1455,6 +1442,11 @@ pub fn a2x_coll_list_insert<E: A2xCollElem>(
     index: i32,
     v: E,
 ) -> A2xResult<()> {
+    if a2x_coll_array_is_fixed(l) {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
     let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
     if idx > l.slice().len() {
         let mut v = v;
@@ -1506,6 +1498,9 @@ pub fn a2x_coll_list_set<E: A2xCollElem>(l: &mut A2xList<E>, index: i32, v: E) -
 }
 
 pub fn a2x_coll_list_remove<E: A2xCollElem>(l: &mut A2xList<E>, index: i32) -> A2xResult<E> {
+    if a2x_coll_array_is_fixed(l) {
+        return Err(AutoTrap::ListIndex);
+    }
     let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
     if idx >= l.slice().len() {
         return Err(AutoTrap::ListIndex);
@@ -1515,6 +1510,9 @@ pub fn a2x_coll_list_remove<E: A2xCollElem>(l: &mut A2xList<E>, index: i32) -> A
 }
 
 pub fn a2x_coll_list_clear<E: A2xCollElem>(l: &mut A2xList<E>) {
+    if a2x_coll_array_is_fixed(l) {
+        return;
+    }
     if let Some(buf) = l.box_mut() {
         while let Some(mut e) = buf.pop() {
             e.a2x_elem_free();
@@ -2114,58 +2112,23 @@ impl A2xCollElem for bool {
 
 // ---- typed list ----------------------------------------------------------
 
-/// PLAN-1357: fixed-length array `[N]E` in A2R. Backed by `[E; N]` with
-/// no length-mutating methods (`push`/`pop`/`insert`/`remove`/`clear` do not
-/// exist on this type).
-#[derive(Debug)]
-pub struct A2xArray<E, const N: usize> {
-    inner: std::rc::Rc<std::cell::RefCell<[E; N]>>,
-}
+// PLAN-1357: fixed-length array `[N]E` (see the language-channel note).
+pub type A2xArray<E, const N: usize> = A2xList<E>;
 
-impl<E, const N: usize> Clone for A2xArray<E, N> {
-    fn clone(&self) -> Self {
-        Self {
-            inner: std::rc::Rc::clone(&self.inner),
-        }
+pub fn a2x_coll_array_new<E: A2xCollElem, const N: usize>(
+    elems: Vec<E>,
+) -> A2xArray<E, N> {
+    assert_eq!(elems.len(), N, "fixed-length array construction length mismatch");
+    A2xList {
+        buf: std::mem::ManuallyDrop::new(elems),
+        fixed: true,
     }
-}
-
-impl<E, const N: usize> A2xArray<E, N> {
-    pub fn new(elems: [E; N]) -> Self {
-        Self {
-            inner: std::rc::Rc::new(std::cell::RefCell::new(elems)),
-        }
-    }
-
-    pub fn len(&self) -> i32 {
-        N as i32
-    }
-
-    pub fn get(&self, idx: i32) -> Result<E, A2xTrap>
-    where
-        E: Clone,
-    {
-        if idx < 0 || (idx as usize) >= N {
-            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
-        }
-        Ok(self.inner.borrow()[idx as usize].clone())
-    }
-
-    pub fn set(&self, idx: i32, val: E) -> Result<(), A2xTrap> {
-        if idx < 0 || (idx as usize) >= N {
-            return Err(A2xTrap::new("Index", format!("array index {idx} out of bounds for length {N}")));
-        }
-        self.inner.borrow_mut()[idx as usize] = val;
-        Ok(())
-    }
-}
-
-pub fn a2x_coll_array_new<E, const N: usize>(elems: [E; N]) -> A2xArray<E, N> {
-    A2xArray::new(elems)
 }
 
 pub struct A2xList<E> {
     buf: std::mem::ManuallyDrop<Vec<E>>,
+    /// PLAN-1357: a fixed-length array buffer rejects length changes.
+    fixed: bool,
 }
 
 const LIST_START_CAP: usize = 4;
@@ -2181,6 +2144,7 @@ impl<E> A2xList<E> {
     pub const fn empty() -> Self {
         A2xList {
             buf: std::mem::ManuallyDrop::new(Vec::new()),
+            fixed: false,
         }
     }
     pub fn as_slice(&self) -> &[E] {
@@ -2232,6 +2196,7 @@ pub fn a2x_coll_list_new<E: A2xCollElem>() -> A2xResult<A2xList<E>> {
     }
     Ok(A2xList {
         buf: std::mem::ManuallyDrop::new(v),
+        fixed: false,
     })
 }
 
@@ -2260,6 +2225,11 @@ pub fn a2x_coll_list_same_ref<E>(a: &A2xList<E>, b: &A2xList<E>) -> bool {
 }
 
 pub fn a2x_coll_list_push<E: A2xCollElem>(l: &mut A2xList<E>, v: E) -> A2xResult<()> {
+    if l.fixed {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
     // precheck: capacity first (no mutation), then commit
     let need = l.buf.len() + 1;
     if need > LIST_MAX_ELEMS {
@@ -2290,6 +2260,11 @@ pub fn a2x_coll_list_insert<E: A2xCollElem>(
     index: i32,
     v: E,
 ) -> A2xResult<()> {
+    if l.fixed {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
     let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
     if idx > l.buf.len() {
         let mut v = v;
@@ -2343,6 +2318,9 @@ pub fn a2x_coll_list_set<E: A2xCollElem>(l: &mut A2xList<E>, index: i32, v: E) -
 }
 
 pub fn a2x_coll_list_remove<E: A2xCollElem>(l: &mut A2xList<E>, index: i32) -> A2xResult<E> {
+    if l.fixed {
+        return Err(AutoTrap::ListIndex);
+    }
     let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
     if idx >= l.buf.len() {
         return Err(AutoTrap::ListIndex);
@@ -2354,6 +2332,9 @@ pub fn a2x_coll_list_remove<E: A2xCollElem>(l: &mut A2xList<E>, index: i32) -> A
 /// Tail-delete clear: elements release in REVERSE index order; capacity
 /// stays (no reallocation); zero-charge/zero-poll.
 pub fn a2x_coll_list_clear<E: A2xCollElem>(l: &mut A2xList<E>) {
+    if l.fixed {
+        return;
+    }
     while let Some(mut e) = l.buf.pop() {
         e.a2x_elem_free();
         coll_with(|s| s.live_nodes -= 1);

@@ -6400,7 +6400,7 @@ fn vt_of_ann_coll(
             let mut cur = elem_vt;
             loop {
                 match cur {
-                    VT::I32 => break,
+                    VT::I32 | VT::List(_) => break,
                     VT::Array(idx) => {
                         let (inner_len, inner_elem) = coll.arrays[idx];
                         match total.checked_mul(inner_len as u64) {
@@ -6658,7 +6658,7 @@ fn vt_of_ann_coll(
                     // PLAN-962: the aggregates surface admits nested List
                     // (the arena node graph is depth-free); the frozen 822
                     // one-layer domain keeps rejecting for older profiles.
-                    VT::List(_) | VT::Tuple(_) if coll.aggregates_admission => {
+                    VT::List(_) | VT::Array(_) | VT::Tuple(_) if coll.aggregates_admission => {
                         VT::List(coll.intern_list(elem))
                     }
                     VT::List(_) => reject(
@@ -8539,12 +8539,21 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// PLAN-1347: `s[i]` — the index evaluates once, `0 <= i < s.len()` else
     /// the list index failure, then the owner's element at `start + i`.
     fn resolve_slice_index(&mut self, a: &SliceAlias, idx: ResolvedExpr, span: Span) -> ResolvedExpr {
-        let VT::List(li) = self.locals[a.root.0].vt else {
-            return ResolvedExpr {
-                span,
-                vt: VT::I32,
-                kind: RExprKind::IntLit(0),
-            };
+        // PLAN-1348: the owner is a list or a fixed-length array; the
+        // reads ride the same guarded owner-read channel.
+        let li = match self.locals[a.root.0].vt {
+            VT::List(li) => li,
+            VT::Array(ai) => {
+                let elem = self.coll.arrays[ai].1;
+                self.coll.intern_list(elem)
+            }
+            _ => {
+                return ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::IntLit(0),
+                };
+            }
         };
         let elem = self.coll.lists[li];
         if idx.vt != VT::I32 {
@@ -13044,19 +13053,24 @@ impl<'a, 's> FnResolver<'a, 's> {
                 kind: RExprKind::ReadLocal(bl),
             }
         };
-        let VT::List(lix) = base_read.vt else {
-            self.bind_err(
-                "source.index-base",
-                format!(
-                    "index assignment requires a List place, found `{}`",
-                    base_read.vt.as_str()
-                ),
-                pa.base.span,
-            );
-            let _ = self.expr_iterative(&pa.value);
-            return;
+        // PLAN-1356: a fixed-length array place takes element writes the
+        // same way (its length cannot change through a place write).
+        let elem = match base_read.vt {
+            VT::List(lix) => self.coll.lists[lix],
+            VT::Array(ai) => self.coll.arrays[ai].1,
+            _ => {
+                self.bind_err(
+                    "source.index-base",
+                    format!(
+                        "index assignment requires a List or Array place, found `{}`",
+                        base_read.vt.as_str()
+                    ),
+                    pa.base.span,
+                );
+                let _ = self.expr_iterative(&pa.value);
+                return;
+            }
         };
-        let elem = self.coll.lists[lix];
 
         // index (hoisted once, in source order after the base chain)
         let ast::PlaceStep::Index(idx_ast) = &pa.steps[li] else {
@@ -13182,7 +13196,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     kind: RExprKind::ListGet {
                         list: Box::new(ResolvedExpr {
                             span,
-                            vt: VT::List(lix),
+                            vt: base_read.vt,
                             kind: RExprKind::ReadLocal(match base_read.kind {
                                 RExprKind::ReadLocal(l) => l,
                                 _ => unreachable!("hoisted base is a temp read"),
@@ -16014,7 +16028,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         match elem {
             // PLAN-962: the aggregates admission widens the receiver
             // element domain too (nested List constructors are legal).
-            VT::List(_) | VT::Tuple(_) if self.coll.aggregates_admission => {
+            VT::List(_) | VT::Array(_) | VT::Tuple(_) if self.coll.aggregates_admission => {
                 RecvClass::ListCtor(self.coll.intern_list(elem))
             }
             VT::List(_) => {
@@ -16649,7 +16663,29 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         let mut out = Vec::with_capacity(elems.len());
         for el in elems {
-            let re = self.expr_with_expect(el, Some(elem_vt));
+            let mut re = self.expr_with_expect(el, Some(elem_vt));
+            // An owned element (list, array, record, string) transfers INTO
+            // the array: a fresh construction or an explicit `.move` is
+            // already a transfer; a compiler-generated literal temp is moved
+            // implicitly; a named local without `.move` is rejected.
+            if self.vt_is_coll_owned(elem_vt) {
+                if let RExprKind::ReadLocal(l) = re.kind {
+                    let is_temp = self.locals[l.0].name.starts_with("__agg_");
+                    if is_temp {
+                        re = ResolvedExpr {
+                            span: re.span,
+                            vt: re.vt,
+                            kind: RExprKind::Move { inner: Box::new(re) },
+                        };
+                    } else {
+                        self.bind_err(
+                            "source.move-required",
+                            "storing an owned element in a fixed-length array requires `.move` (or a fresh literal)".to_string(),
+                            re.span,
+                        );
+                    }
+                }
+            }
             if re.vt != elem_vt {
                 let code = match (elem_vt, re.vt) {
                     (VT::Array(_), VT::List(_)) | (VT::List(_), VT::Array(_)) => {
@@ -16722,16 +16758,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
             }
             "slice" => {
-                self.bind_err(
-                    "source.array-slice",
-                    "slicing a fixed-length array is not supported yet (planned for Phase D)".to_string(),
-                    name.span,
-                );
-                ResolvedExpr {
-                    span,
-                    vt: VT::I32,
-                    kind: RExprKind::IntLit(0),
-                }
+                let elem_vt = self.coll.arrays[ai].1;
+                let li = self.coll.intern_list(elem_vt);
+                self.resolve_list_slice(li, recv, rargs, span)
             }
             other => {
                 self.bind_err(
@@ -16790,6 +16819,21 @@ impl<'a, 's> FnResolver<'a, 's> {
             "push" if rargs.len() == 1 => {
                 let arg = rargs.remove(0);
                 let mut value = self.move_marked_value(arg);
+                // PLAN-1348 (D-1348-01): a bracket literal argument has no
+                // typed context at this point and was resolved as a list by
+                // its elements. It is never converted silently: name it.
+                if let VT::Array(ai) = elem {
+                    if let VT::List(l) = value.vt {
+                        if self.coll.lists[l] == self.coll.arrays[ai].1 {
+                            self.bind_err(
+                                "source.array-convert",
+                                "an array literal passed to `push` is typed as a list by its elements; bind it to a `[N]T` local first (e.g. `var row [3]int = [1, 2, 3]`)".to_string(),
+                                value.span,
+                            );
+                            return mk(VT::Unit, RExprKind::Unit);
+                        }
+                    }
+                }
                 // A legacy text storage list copies the source string at
                 // this store. The explicit List<Str> path retains its move rule.
                 if elem == VT::StrOwned
@@ -20045,7 +20089,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 if m.name == "slice"
                                     && matches!(&recv.kind, ExprKind::Var(v)
                                         if self.lookup(&v.name)
-                                            .is_some_and(|l| matches!(self.locals[l.0].vt, VT::List(_))))
+                                            .is_some_and(|l| matches!(self.locals[l.0].vt, VT::List(_) | VT::Array(_))))
                         )
                     {
                         if let Some(ann) = ann {

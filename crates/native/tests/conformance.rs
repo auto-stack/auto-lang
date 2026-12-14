@@ -119,3 +119,5 @@ mod platform_io_1039;
 mod linux_elf_1040_windows;
 #[path = "cases/plan1355_array_reject.rs"]
 mod plan1355_array_reject;
+#[path = "cases/plan1348_arrays_native.rs"]
+mod plan1348_arrays_native;

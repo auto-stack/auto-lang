@@ -534,6 +534,9 @@ pub struct RustProgram {
     /// PLAN-973: list type-index -> element type (the printer renders
     ///  payloads; populated by the collections lowerer).
     pub list_elems: std::collections::BTreeMap<u32, Ty>,
+    /// PLAN-1357: array type-index -> fixed length (the printer renders
+    /// `A2xArray<E, N>`).
+    pub array_lens: std::collections::BTreeMap<u32, u32>,
 }
 
 /// Sanitize a source name into Rust-identifier-safe ASCII ([A-Za-z0-9_]).
@@ -713,6 +716,7 @@ where
         borrowed,
         variants: Vec::new(),
         list_elems: std::collections::BTreeMap::new(),
+        array_lens: std::collections::BTreeMap::new(),
         coll: false,
         lang_channel: false,
     })

@@ -239,7 +239,7 @@ fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject
                 .ok_or_else(|| A2xReject::new("a2x.internal", "seed: unknown variant index"))?;
             Ok(SeedCollTy::Variant(var.name.clone()))
         }
-        Ty::List(i) => {
+        Ty::List(i) | Ty::Array(i) => {
             let elem = view.list_elem(i)?;
             Ok(SeedCollTy::List(Box::new(seed_coll_ty(view, elem)?)))
         }
@@ -377,7 +377,18 @@ pub fn encode_coll_seed(view: &SemanticView<'_>) -> Result<String, A2xReject> {
         }
     }
     let mut seen_lists: Vec<SeedCollTy> = Vec::new();
-    for lt in view.list_types() {
+    // PLAN-1357: a fixed-length array is an `A2xList` carrying the fixed
+    // flag in Python, so its element instantiation needs the same helpers.
+    let mut list_types = view.list_types();
+    list_types.extend(
+        view.hir_module()
+            .types
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| matches!(t.kind, ace_core::hir::TypeKind::Array { .. }))
+            .map(|(idx, _)| idx as u32),
+    );
+    for lt in list_types {
         let elem_ty = view.list_elem(lt)?;
         let st = seed_coll_ty(view, elem_ty)?;
         if !seen_lists.contains(&st) {
@@ -723,29 +734,29 @@ pub fn render_coll_seed_helpers(coll: &SeedColl) -> String {
         match elem {
             SeedCollTy::StrOwned => {
                 out.push_str(
-                    "    for item in lst.elems:\n        a2x_str_free(item)\n    a2x_list_clear(lst)\n\n",
+                    "    for item in lst.elems:\n        a2x_str_free(item)\n    lst.fixed = False\n    a2x_list_clear(lst)\n\n",
                 );
             }
             SeedCollTy::Record(inner) => {
                 let ir = sanitize_ident(inner);
                 out.push_str(&format!(
-                    "    for item in lst.elems:\n        a2x_py_rec_free_{ir}(item)\n    a2x_list_clear(lst)\n\n"
+                    "    for item in lst.elems:\n        a2x_py_rec_free_{ir}(item)\n    lst.fixed = False\n    a2x_list_clear(lst)\n\n"
                 ));
             }
             SeedCollTy::Variant(inner) => {
                 let iv = sanitize_ident(inner);
                 out.push_str(&format!(
-                    "    for item in lst.elems:\n        a2x_py_var_free_{iv}(item)\n    a2x_list_clear(lst)\n\n"
+                    "    for item in lst.elems:\n        a2x_py_var_free_{iv}(item)\n    lst.fixed = False\n    a2x_list_clear(lst)\n\n"
                 ));
             }
             SeedCollTy::List(inner) => {
                 let itag = inner.elem_tag();
                 out.push_str(&format!(
-                    "    for item in lst.elems:\n        a2x_py_list_free_{itag}(item)\n    a2x_list_clear(lst)\n\n"
+                    "    for item in lst.elems:\n        a2x_py_list_free_{itag}(item)\n    lst.fixed = False\n    a2x_list_clear(lst)\n\n"
                 ));
             }
             _ => {
-                out.push_str("    a2x_list_clear(lst)\n\n");
+                out.push_str("    lst.fixed = False\n    a2x_list_clear(lst)\n\n");
             }
         }
         out.push_str(&format!("def a2x_py_list_clone_{tag}(src):\n"));

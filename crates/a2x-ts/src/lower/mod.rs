@@ -202,6 +202,8 @@ pub fn ts_ty(view: &SemanticView<'_>, ty: Ty) -> String {
         Ty::Str => "Uint8Array".to_string(),
         Ty::StrOwned => "A2xOwnedStr".to_string(),
         Ty::List(_) => "A2xList".to_string(),
+        // PLAN-1348: unreachable — admission refuses arrays by name.
+        Ty::Array(_) => "A2xList".to_string(),
         Ty::Variant(_) => "A2xVariant".to_string(),
         Ty::Unit => "void".to_string(),
         // PLAN-1115 (T-03): the dynamic family rides the TS lane's
