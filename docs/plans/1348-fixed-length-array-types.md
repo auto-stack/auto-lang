@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1348
-status: drafting
+status: executing
 feature_name: fixed-length-array-types
 author: [Codex]
 created_at: 2026-12-13
