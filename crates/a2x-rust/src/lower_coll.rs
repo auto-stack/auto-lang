@@ -235,6 +235,7 @@ fn lower_coll_functions_channel(
         coll: true,
         lang_channel,
         list_elems,
+        array_lens: collect_array_lens(view),
     })
 }
 
@@ -404,7 +405,7 @@ fn lower_coll_fn_with_cleanup(
         });
     }
     for (p, (idx, l)) in f.params.iter().zip(param_locals.iter()) {
-        if p.mode == hir::ParamMode::View && matches!(p.ty, Ty::List(_)) {
+        if p.mode == hir::ParamMode::View && matches!(p.ty, Ty::List(_) | Ty::Array(_)) {
             w.shared_list_params.insert(local_name(&l.name, *idx));
         }
         named_params.push(RustParam {
@@ -453,7 +454,7 @@ fn lower_coll_fn_with_cleanup(
     // (the PrintCtx has no element table); other results keep the
     // historical rendering.
     let result_text = match f.result {
-        Ty::List(_) | Ty::Closure(_) => Some(rust_ty_str(view, f.result)),
+        Ty::List(_) | Ty::Array(_) | Ty::Closure(_) => Some(rust_ty_str(view, f.result)),
         _ => None,
     };
     Ok((
@@ -524,7 +525,7 @@ fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> Result<RExpr, A2xRe
         },
         // a list packs through the element-typed helper (the dyn-element
         // helper is only for lists that already hold A2xDyn).
-        Ty::List(id) => {
+        Ty::List(id) | Ty::Array(id) => {
             let elem = view.list_elem(id).unwrap_or(Ty::Dyn);
             let func = match elem {
                 Ty::I32 => "a2x_dyn_pack_list_i32",
@@ -591,7 +592,7 @@ pub(crate) fn dyn_record_decoder(
                 ),
             )
         }
-        Ty::List(id) => {
+        Ty::List(id) | Ty::Array(id) => {
             let name = format!("a2x_dyn_decode_{id}");
             if helpers.contains_key(&id) {
                 return Ok(name);
@@ -864,7 +865,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         val: RExpr,
         out: &mut Vec<RStmt>,
     ) -> Result<RExpr, A2xReject> {
-        let Ty::List(list_id) = ty else {
+        let (Ty::List(list_id) | Ty::Array(list_id)) = ty else {
             return Ok(val);
         };
         if matches!(&val, RExpr::Local(n) if n.contains("_cp_") || n.contains("_lc_")) {
@@ -1057,14 +1058,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
         if matches!(ty, Ty::StrOwned) && self.text_operand_is_view(expr_id) {
             return pack_to_dyn(self.view, v, Ty::Str);
         }
-        if matches!(ty, Ty::List(_) | Ty::Record(_)) {
+        if matches!(ty, Ty::List(_) | Ty::Array(_) | Ty::Record(_)) {
             if let Some(local) = self.read_local_unwrapping_dyn_cast(expr_id) {
                 self.moved_locals.remove(&local.0);
             }
         }
         let needs_helper = match ty {
             Ty::Record(_) => true,
-            Ty::List(id) => matches!(self.view.list_elem(id)?, Ty::Record(_) | Ty::List(_)),
+            Ty::List(id) | Ty::Array(id) => matches!(self.view.list_elem(id)?, Ty::Record(_) | Ty::List(_) | Ty::Array(_)),
             _ => false,
         };
         if !needs_helper {
@@ -1096,7 +1097,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
     ) -> Result<String, A2xReject> {
         let name = match ty {
             Ty::Record(id) => format!("a2x_dyn_pack_{}", rust_ty_str(self.view, Ty::Record(id))),
-            Ty::List(id) => format!("a2x_dyn_pack_typed_list_{id}"),
+            Ty::List(id) | Ty::Array(id) => format!("a2x_dyn_pack_typed_list_{id}"),
             _ => {
                 return Err(A2xReject::new(
                     "a2x.internal",
@@ -1131,7 +1132,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 "    Ok(A2xDyn::Object(obj))
 ",
             );
-        } else if let Ty::List(id) = ty {
+        } else if let Ty::List(id) | Ty::Array(id) = ty {
             let packed = self.pack_borrowed_dyn(self.view.list_elem(id)?, "item", out, seen)?;
             body.push_str(&format!(
                 "    a2x_dyn_pack_list_read(value, |item| Ok({packed}))
@@ -1159,7 +1160,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         seen: &mut Vec<Ty>,
     ) -> Result<String, A2xReject> {
         let source = match ty {
-            Ty::Record(_) | Ty::List(_) => {
+            Ty::Record(_) | Ty::List(_) | Ty::Array(_) => {
                 let helper = self.emit_dyn_pack_helper(ty, out, seen)?;
                 format!("{helper}({place}, depth + 1)?")
             }
@@ -1389,7 +1390,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
     fn owned_kind_of_ty(&self, ty: Ty) -> Option<OwnedKind> {
         match ty {
             Ty::StrOwned => Some(OwnedKind::Str),
-            Ty::List(_) => Some(OwnedKind::List),
+            Ty::List(_) | Ty::Array(_) => Some(OwnedKind::List),
             Ty::Object(id) => Some(OwnedKind::Deep(hir::TypeId(id))),
             Ty::Record(id) => {
                 let rec = self.view.record(id)?;
@@ -1477,7 +1478,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
     fn dyn_list_recovery(&self, list: u32, out: &mut Vec<RStmt>) -> Result<String, A2xReject> {
         let element = self.view.list_elem(list)?;
         let recover = match element {
-            Ty::List(inner) => self.dyn_list_recovery(inner, out)?,
+            Ty::List(inner) | Ty::Array(inner) => self.dyn_list_recovery(inner, out)?,
             Ty::Object(_) => "a2x_dyn_take_object".into(),
             ty => {
                 let unpack = match ty {
@@ -1691,7 +1692,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 ResKind::TypedSlice { elem, role } => match elem {
                     SliceElem::Rec(def) => {
                         let arg_ty = self.view.resolve_use_ty(self.f.body.exprs[arg_id.0 as usize].ty)?;
-                        let Ty::List(lid) = arg_ty else {
+                        let (Ty::List(lid) | Ty::Array(lid)) = arg_ty else {
                             return Err(A2xReject::unsupported_expr(
                                 "typed slice lane requires list argument",
                             ));
@@ -2291,7 +2292,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     if let Some(top) = self.branch_locals.last_mut() {
                         top.insert(local.0);
                     }
-                    if matches!(ty, Ty::List(_)) && self.alias_list_local(*value).is_some() {
+                    if matches!(ty, Ty::List(_) | Ty::Array(_)) && self.alias_list_local(*value).is_some() {
                         v = self.ensure_owned_list(*value, ty, v, &mut out)?;
                     } else if !dyn_shared && !promoted_str_param {
                         if let hir::ExprKind::ReadLocal { local: src } =
@@ -2332,7 +2333,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // local table keeps the LIST type (the facts address
                     // it as a list operand), the Rust binding borrows.
                     if self.lang_channel
-                        && matches!(ty, Ty::List(_))
+                        && matches!(ty, Ty::List(_) | Ty::Array(_))
                         && matches!(
                             &v,
                             RExpr::RefMut { inner }
@@ -2574,7 +2575,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 args: vec![v],
                             },
                         )
-                    } else if let (Some(Ty::List(dst_i)), Ty::List(src_i)) = (target_ty, value_ty) {
+                    } else if let (Some(Ty::List(dst_i) | Ty::Array(dst_i)), Ty::List(src_i) | Ty::Array(src_i)) = (target_ty, value_ty) {
                         let dst_elem = self.view.list_elem(dst_i);
                         let src_elem = self.view.list_elem(src_i);
                         if matches!(dst_elem, Ok(Ty::StrOwned))
@@ -2636,7 +2637,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             }
                         }
                     }
-                    if let Some(tty @ Ty::List(_)) = target_ty {
+                    if let Some(tty @ (Ty::List(_) | Ty::Array(_))) = target_ty {
                         v = self.ensure_owned_list(*value, tty, v, &mut out)?;
                         if matches!(&v, RExpr::Local(n) if n.contains("_lc_")) {
                             src_read = None;
@@ -3212,7 +3213,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 if !mut_
                     && matches!(
                         self.view.resolve_use_ty(self.f.body.exprs[e.0 as usize].ty),
-                        Ok(Ty::List(_))
+                        Ok(Ty::List(_) | Ty::Array(_))
                     )
                 {
                     let temp = self.expr(e, out)?;
@@ -3275,7 +3276,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     args: vec![RExpr::Ref { inner: Box::new(v) }],
                 }
             }
-            Ty::List(list_id) => {
+            Ty::List(list_id) | Ty::Array(list_id) => {
                 if self.lang_channel {
                     let arg = if self.alias_list_local_id(local) {
                         v
@@ -3340,7 +3341,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         out.push(RStmt::CollLet {
             name: name.clone(),
             ty_str: rust_ty_str(self.view, ty),
-            mutable: matches!(ty, Ty::List(_)),
+            mutable: matches!(ty, Ty::List(_) | Ty::Array(_)),
             init: self.wrap(id, call),
         });
         Some(RExpr::Local(name))
@@ -3657,7 +3658,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             inner: Box::new(RExpr::Local(name.clone())),
                         },
                         (hir::ParamMode::MutBorrow, Ty::Record(_))
-                        | (hir::ParamMode::View, Ty::List(_)) => {
+                        | (hir::ParamMode::View, Ty::List(_) | Ty::Array(_)) => {
                             decl = format!("mut {}", decl);
                             RExpr::RefMut {
                                 inner: Box::new(RExpr::Local(name.clone())),
@@ -4854,7 +4855,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             global_ty,
                             Some(ace_a2x_core::Ty::Str | ace_a2x_core::Ty::StrOwned)
                         );
-                        let list_cell = matches!(global_ty, Some(ace_a2x_core::Ty::List(_)));
+                        let list_cell = matches!(global_ty, Some(ace_a2x_core::Ty::List(_) | Ty::Array(_)));
                         // the setter contract yields i32 (the write expr
                         // renders as an assignment producing 0) — the
                         // compute lane's shape.
@@ -4922,7 +4923,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         );
                     }
                     let owned_clone = matches!(ty, ace_a2x_core::Ty::StrOwned);
-                    let list_clone = matches!(ty, ace_a2x_core::Ty::List(_));
+                    let list_clone = matches!(ty, ace_a2x_core::Ty::List(_) | Ty::Array(_));
                     return self.coll_temp_plain(
                         id,
                         rust_ty_str(self.view, ty),
@@ -5244,13 +5245,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let shared_list_param: Vec<bool> = if let Some(t) = self.view.fn_by_def(target) {
                     t.params
                         .iter()
-                        .map(|p| p.mode == hir::ParamMode::View && matches!(p.ty, Ty::List(_)))
+                        .map(|p| p.mode == hir::ParamMode::View && matches!(p.ty, Ty::List(_) | Ty::Array(_)))
                         .collect()
                 } else if let Some(x) = self.view.external_by_def(target) {
                     x.params
                         .iter()
                         .zip(x.modes.iter())
-                        .map(|(ty, m)| *m == hir::ParamMode::View && matches!(ty, Ty::List(_)))
+                        .map(|(ty, m)| *m == hir::ParamMode::View && matches!(ty, Ty::List(_) | Ty::Array(_)))
                         .collect()
                 } else {
                     Vec::new()
@@ -5345,7 +5346,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 let list_ty = self
                                     .view
                                     .resolve_use_ty(self.f.body.exprs[a.0 as usize].ty)?;
-                                if let Ty::List(list_id) = list_ty {
+                                if let Ty::List(list_id) | Ty::Array(list_id) = list_ty {
                                     let elem = self.view.list_elem(list_id)?;
                                     let call = RExpr::CollCall {
                                         func: "a2x_coll_list_clone".into(),
@@ -5727,7 +5728,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         out,
                     );
                 }
-                let func = if let Ty::List(list) = to {
+                let func = if let Ty::List(list) | Ty::Array(list) = to {
                     self.dyn_list_recovery(list, out)?
                 } else {
                     dyn_scalar_recovery(to).map(str::to_owned).ok_or_else(|| {
@@ -5742,7 +5743,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     func,
                     args: vec![RExpr::Ref { inner: Box::new(o) }],
                 };
-                if matches!(to, Ty::List(_)) {
+                if matches!(to, Ty::List(_) | Ty::Array(_)) {
                     self.coll_temp_mut(id, rust_ty, call, out)
                 } else {
                     self.coll_temp(id, rust_ty, call, out)
@@ -5857,7 +5858,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         .find(|b| eval_args.get(b.arg as usize) == Some(a))
                         .and_then(|b| rec.fields.get(b.field as usize))
                         .map(|f| f.ty);
-                    if let Some(fty @ Ty::List(_)) = field_ty {
+                    if let Some(fty @ (Ty::List(_) | Ty::Array(_))) = field_ty {
                         val = self.ensure_owned_list(*a, fty, val, out)?;
                     }
                     let promoted =
@@ -5969,7 +5970,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // representation is an exclusive mutable borrow of the
                 // field path — never a copy (independence needs an
                 // explicit `.clone()`).
-                if matches!(fty, Ty::List(_)) {
+                if matches!(fty, Ty::List(_) | Ty::Array(_)) {
                     let fp = RExpr::FieldPath {
                         base: Box::new(b),
                         path: names,
@@ -5979,7 +5980,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // receiver's field is read-only by contract).
                     if self.field_of_view_record_param(id) || self.is_borrowed_record_expr(base) {
                         let list_ty = self.view.resolve_use_ty(e.ty)?;
-                        if let Ty::List(lid) = list_ty {
+                        if let Ty::List(lid) | Ty::Array(lid) = list_ty {
                             let elem = self.view.list_elem(lid)?;
                             let call = RExpr::CollCall {
                                 func: "a2x_coll_list_clone".into(),
@@ -6118,7 +6119,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 if let hir::ExprKind::ReadLocal { local } =
                     &self.f.body.exprs[inner.0 as usize].kind
                 {
-                    if !matches!(self.local_ty(*local), Ok(Ty::List(_)))
+                    if !matches!(self.local_ty(*local), Ok(Ty::List(_) | Ty::Array(_)))
                         && self.should_clone_owned_local(local.0)
                     {
                         if let Some(cloned) = self.copy_for_live_source(id, local.0, v.clone(), out) {
@@ -6139,7 +6140,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let o = self.expr(operand, out)?;
                 let oty = root_ty_of(self, operand)?;
                 match oty {
-                    Ty::List(list_ty) => {
+                    Ty::List(list_ty) | Ty::Array(list_ty) => {
                         let elem = self.view.list_elem(list_ty).ok();
                         self.coll_temp(
                             id,
@@ -6247,10 +6248,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let call = RExpr::CollCall {
                     func: "a2x_coll_array_new".into(),
                     turbo: Some(format!("{}, {}", rust_ty_str(self.view, elem), len)),
-                    args,
+                    args: vec![RExpr::CollCall {
+                        func: "std::vec!".into(),
+                        turbo: None,
+                        args,
+                    }],
                 };
                 let ty = self.view.resolve_use_ty(e.ty)?;
-                self.coll_temp(id, rust_ty_str(self.view, ty), call, out)
+                self.coll_temp_plain(id, rust_ty_str(self.view, ty), call, out)
             }
             hir::ExprKind::ListNew { list } => {
                 let elem = self.view.list_elem(list.0)?;
@@ -6477,7 +6482,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         // `&mut A2xList` param; an OWNED payload slot needs
                         // the value, so deep-clone the alias (AV's field read
                         // materializes a value there).
-                        if let (Some(Ty::List(list_idx)), Some(_alias)) =
+                        if let (Some(Ty::List(list_idx) | Ty::Array(list_idx)), Some(_alias)) =
                             (arm.payload, self.alias_list_local(p))
                         {
                             if !matches!(&val, RExpr::Local(n) if n.contains("_cp_") || n.contains("_lc_"))
@@ -6750,7 +6755,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             .view
             .resolve_use_ty(self.f.body.exprs[list_place.0 as usize].ty)?;
         match ty {
-            Ty::List(id) => self.view.list_elem(id),
+            Ty::List(id) | Ty::Array(id) => self.view.list_elem(id),
             other => Err(A2xReject::unsupported_type(format!(
                 "expected list operand, found `{}`",
                 other.as_str()
@@ -7055,6 +7060,21 @@ fn sched_future_adapter_text(name: &str, thunk: &str, env_tys: &[Ty], result: &T
 
 /// PLAN-973: collect list type-index -> element type over a payload tree
 /// (variant payloads today; signatures can join the same table).
+/// PLAN-1357: every array type in the module with its fixed length.
+pub fn collect_array_lens(
+    view: &SemanticView<'_>,
+) -> std::collections::BTreeMap<u32, u32> {
+    view.hir_module()
+        .types
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| match &t.kind {
+            hir::TypeKind::Array { len, .. } => Some((i as u32, *len)),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn collect_list_elems(
     view: &SemanticView<'_>,
     ty: Option<Ty>,
@@ -7072,7 +7092,7 @@ fn collect_list_elems_inner(
 ) {
     let Some(t) = ty else { return };
     match t {
-        Ty::List(id) => {
+        Ty::List(id) | Ty::Array(id) => {
             if !visited.insert(id) {
                 return;
             }

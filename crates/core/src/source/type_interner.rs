@@ -635,6 +635,7 @@ mod tests {
             fns: Vec::new(),
             records: Vec::new(),
             lists: Vec::new(),
+            arrays: Vec::new(),
             tuples: Vec::new(),
             variants: Vec::new(),
             function_types: Vec::new(),

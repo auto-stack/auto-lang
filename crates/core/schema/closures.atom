@@ -18,8 +18,8 @@
 descriptor(schema: "auto.hir.closures.draft", revision: 1u32, profile: "source-closures-draft") {
 
     enums {
-        enum ExprKind { cases: [read_local, constant, binary, unary, logical, call, call_closure, create_closure, closure_clone, str_lit, char_lit, text_len, char_to_codepoint, record_ctor, field_get, borrow_view, move, list_new, list_len, list_push, list_insert, list_get, list_set, list_remove, list_clear, variant_ctor, variant_guard_test, variant_project, nil_lit, object_ctor, object_get, object_set, text_display, fstr, unit] }
-        enum TypeKind { cases: [i32, bool, str, Str, char, function, closure, record, list, variant, nil, object] }
+        enum ExprKind { cases: [read_local, constant, binary, unary, logical, call, call_closure, create_closure, closure_clone, str_lit, char_lit, text_len, char_to_codepoint, record_ctor, field_get, borrow_view, move, list_new, array_new, list_len, list_push, list_insert, list_get, list_set, list_remove, list_clear, variant_ctor, variant_guard_test, variant_project, nil_lit, object_ctor, object_get, object_set, text_display, fstr, unit] }
+        enum TypeKind { cases: [i32, bool, str, Str, char, function, closure, record, list, array, variant, nil, object] }
         enum BinOp { cases: [add_i32, sub_i32, mul_i32, div_i32, rem_i32, lt_i32, le_i32, gt_i32, ge_i32, eq, ne] }
         enum UnaryOp { cases: [neg_i32, not_bool] }
         enum LogicOp { cases: [and, or] }
@@ -51,7 +51,7 @@ descriptor(schema: "auto.hir.closures.draft", revision: 1u32, profile: "source-c
 
         node type {
             slots: [Id, TypeKind]
-            fields { params: TypeUseList; result: TypeUse; fields: FieldDeclList; elem: TypeUse; arms: ArmDeclList }
+            fields { params: TypeUseList; result: TypeUse; fields: FieldDeclList; len: Int; elem: TypeUse; arms: ArmDeclList }
         }
 
         node function {
@@ -101,6 +101,7 @@ descriptor(schema: "auto.hir.closures.draft", revision: 1u32, profile: "source-c
                 index: ExprRef
                 callee: DefRef
                 eval_args: ExprRefList
+                elems: ExprRefList
                 eval: ExprRefList
                 bindings: BindingList
                 record: TypeRef
@@ -145,6 +146,7 @@ descriptor(schema: "auto.hir.closures.draft", revision: 1u32, profile: "source-c
         branch(key: "type.record") { require: [fields]; forbid: [params, result, elem, arms] }
         branch(key: "type.char") { forbid: [params, result] }
         branch(key: "type.list") { require: [elem]; forbid: [params, result, fields, arms] }
+        branch(key: "type.array") { require: [len, elem]; forbid: [params, result, fields, arms] }
         branch(key: "type.variant") { require: [arms]; forbid: [params, result, fields, elem] }
         // PLAN-964: nil has no fields; object requires the elem entry type.
         branch(key: "type.nil") { forbid: [params, result, fields, elem, arms] }
@@ -268,6 +270,10 @@ descriptor(schema: "auto.hir.closures.draft", revision: 1u32, profile: "source-c
         }
         branch(key: "expr.list_new") {
             require: [type, record]
+            forbid: [local, value, text, op, overflow, lhs, rhs, operand, index, callee, eval_args, bindings, field_args, ctor_bindings, base, path, list, disc, payload]
+        }
+        branch(key: "expr.array_new") {
+            require: [type, record, elems]
             forbid: [local, value, text, op, overflow, lhs, rhs, operand, index, callee, eval_args, bindings, field_args, ctor_bindings, base, path, list, disc, payload]
         }
         branch(key: "expr.list_len") {

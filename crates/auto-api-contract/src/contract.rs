@@ -158,6 +158,9 @@ pub enum ParamKind {
     Optional(Box<ParamKind>),
     /// `[]T`（内层 kind 递归）。
     Array(Box<ParamKind>),
+    /// PLAN-1348：`[N]T` 定长数组——长度是类型的一部分（`[2]int` 与 `[3]int`
+    /// 是不同种类，也不同于 `[]int`）；`elem` 递归。
+    FixedArray { len: u32, elem: Box<ParamKind> },
     /// 已解析命名 record（模块 types 命中；字段计划随 contract 携带）。
     Record(String),
     /// 宿主资源/未解析/不支持面（诊断，不降级 String/JSON）。
@@ -190,9 +193,16 @@ impl ParamKind {
             return ParamKind::Array(Box::new(Self::from_param_string(inner, module_types)));
         }
         if let Some(rest) = trimmed.strip_prefix('[') {
-            // `[N]T`：长度段到首个 `]`，余下为内层类型。
-            if let Some((_, inner)) = rest.split_once(']') {
-                return ParamKind::Array(Box::new(Self::from_param_string(inner, module_types)));
+            // `[N]T`：长度段到首个 `]`，余下为内层类型。长度必须是非负整数
+            // 字面量并保持在种类里；其它写法不予分类（具名 Unsupported）。
+            if let Some((head, inner)) = rest.split_once(']') {
+                return match head.parse::<u32>() {
+                    Ok(len) => ParamKind::FixedArray {
+                        len,
+                        elem: Box::new(Self::from_param_string(inner, module_types)),
+                    },
+                    Err(_) => ParamKind::Unsupported(trimmed.to_string()),
+                };
             }
         }
         // 命名 record：模块 types 精确命中（假同名由"未在模块声明"自然落 Unsupported）
@@ -469,7 +479,28 @@ mod tests {
             k("[]Note"),
             ParamKind::Array(Box::new(ParamKind::Record("Note".into())))
         );
-        assert_eq!(k("[3]int"), ParamKind::Array(Box::new(ParamKind::Int)));
+        // PLAN-1348：`[N]T` 携带长度，与 `[]T` 及其它长度互不相同。
+        assert_eq!(
+            k("[3]int"),
+            ParamKind::FixedArray {
+                len: 3,
+                elem: Box::new(ParamKind::Int)
+            }
+        );
+        assert_ne!(k("[2]int"), k("[3]int"));
+        assert_ne!(k("[3]int"), k("[]int"));
+        assert_eq!(
+            k("[2][3]int"),
+            ParamKind::FixedArray {
+                len: 2,
+                elem: Box::new(ParamKind::FixedArray {
+                    len: 3,
+                    elem: Box::new(ParamKind::Int)
+                })
+            }
+        );
+        assert_eq!(k("[N]int"), ParamKind::Unsupported("[N]int".into()));
+        assert_eq!(k("[-1]int"), ParamKind::Unsupported("[-1]int".into()));
         assert_eq!(k("Note"), ParamKind::Record("Note".into()));
         // 未声明/宿主资源 → Unsupported（不降 String）。
         assert_eq!(

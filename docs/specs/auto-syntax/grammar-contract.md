@@ -121,3 +121,10 @@ provider 和对象来源校验，普通 Auto 值触发 `source.py-slice-receiver
 `ext` 的接收者仍须是记录名，`ext float` 沿既有拒绝。
 
 来源见 [PLAN-1136](../../plans/archive/1136-ace-arithmetic-operator-overloads.md)。
+
+## 定长数组类型 `[N]T`（PLAN-1356/1348）
+
+普通 Auto 的类型位置接受 `[N]T`，`N` 为非负整数字面量（含 0），可递归组合并与动态维度混用
+（`[2][3]int`、`[][3]int`、`[3][]int`）。空维度 `[]` 与零长度 `[0]` 是两种不同类型。
+语义见 [fixed-length-arrays](../auto-semantics/fixed-length-arrays.md)。
+

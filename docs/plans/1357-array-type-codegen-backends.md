@@ -93,6 +93,11 @@ total_steps: 4
   - `cargo test -p ace-native --test conformance plan1355_array_reject`：2 passed, 0 failed（V-05 原生指纹区分 + V-06 原生入口准入 `MirType::Array` 与 `ArrayNew`）。
 - 清理：worktree `lang-1357` 与 `plan-artifacts/plan-1357` 已通过 `wt-guard.ps1` 清理。
 
+2026-12-14 · stage: review-notes | plan_id: PLAN-1357 | outcome: corrected | next: 独立复审时按本条核对。PLAN-1348 D 期执行中对本记录的更正：
+- T-01 的“孪生用例（真实 rustc）”与 T-04 的“语料四端探针改为真实期望、按 §6 跑完整组”在本提交时未做；证据只有 `cargo check` 与 1355 的 2 例原生用例。A2R 经 rustc 构建、A2Py 经解释器运行的用例在 D 期（`a6a2f614bb`）才补上并通过。
+- 本提交后 `ace-a2x-ts` 在 master 上编不过（`Ty::Array` 未处理的穷尽匹配），D 期修复（数组在该出口具名拒绝 `a2ts.array-unsupported`）。
+- 任务勾选保留原样以存历史，以本条为准。
+
 ## 10. 待澄清事项
 
 - `A2xArray<E, N>` 是否使用 const 泛型：取决于生成代码的目标 Rust 版本，T-01 开工时核现有生成代码的最低版本约束。

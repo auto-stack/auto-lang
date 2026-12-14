@@ -361,3 +361,7 @@ mod plan1216_wave5i;
 mod plan1216_wave5j;
 #[path = "cases/plan1216_wave5l.rs"]
 mod plan1216_wave5l;
+#[path = "cases/plan1348_cross_package.rs"]
+mod plan1348_cross_package;
+#[path = "cases/plan1348_age_fixed_model.rs"]
+mod plan1348_age_fixed_model;

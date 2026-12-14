@@ -1,3 +1,30 @@
+## D-1348-01 — 数组字面量不能直接作为 `push` 实参（OPEN，2026-12-14，PLAN-1348）
+
+`rows.push([1, 2, 3])` 报 `source.array-convert`（定长数组字面量无类型上下文，且作为拥有值传入需 `.move`）。
+绕行：先绑定到带类型的局部量再 `rows.push(r.move)`。关闭条件：解析器在实参位置按形参元素类型给字面量定型并接受 `.move`。
+
+## D-1348-02 — AGE 定长字段上的 `insert`/`remove` 报通用 handler 诊断（OPEN，2026-12-14，PLAN-1348）
+
+store model 的 `[N]T` 字段上 `.insert(..)`/`.remove(..)` 被拒是对的（不退化），但首诊是
+`source.age.widget-runtime-handler`（handler 转移检查先行），而 `push`/`clear` 报 `source.array-size`。
+关闭条件：handler 转移检查与 resolve 的数组拒绝面同序，或在转移检查处识别定长接收者。
+
+## D-1348-03 — A2C 出口的定长数组拒绝无专门测试；公共语料未补定长案例（OPEN，2026-12-14，PLAN-1348）
+
+A2C 未接线数组，但没有用例证明它是具名拒绝而非静默退化。`crates/auto-lang/test/cases/language/07_collections/`
+未新增定长案例，四端一致性目前只由各后端测试文件里的同一份源码覆盖。关闭条件：补 A2C 拒绝用例，并把该源码登记进公共语料。
+
+## D-1348-04 — `ace-a2x-worker` 两例在 lang-1348 专树失败（OPEN，2026-12-14，PLAN-1348）
+
+`resource_budget::performance::mixed_target_warm_within_48mib`（热工作集 51.7MB > 48MiB）在不含 D 期改动的提交 `a6a2f614bb`
+上单独重放同样失败，属既有问题；`python_mixed_1133::rejects_the_shared_negative_cases_before_python_emission` 整组并行时首败、
+单独重放通过，与数组无关（负例是 Python 域的对象局部量）。关闭条件：内存例在主检出复测定性；负例例查清并发依赖。
+
+## D-1348-05 — 定长数组模型恢复的 store 路径只有代码没有测试（OPEN，2026-12-14，PLAN-1348）
+
+`crates/av-core/src/program_snapshot/store.rs` 的数组物化与长度核对未单独测试，host 输入与保存格两条路径有单元测试。
+关闭条件：补一条“保存后恢复，长度不符拒绝、相符保持定长标记”的 store 级用例。
+
 ## D-1351-01 — age-examples 画廊校验与单测在更名后的根失败（OPEN，2026-12-13）
 
 age-examples `45a25c7` 起，`python tools/gallery.py validate --all` 报 `2d: example.json missing`（exit 1），`python -m unittest discover -s tests -p test_gallery.py` exit 1（`engine-locks/auto-ui-034.json missing`、g07 验收源漂移等）。主检出与干净工作树结果逐条相同；工具按 `__file__` 解析根、不含目录名依赖，判定为既有的内容状态问题，与 `ag-examples` → `age-examples` 更名无关。owner：age-examples 画廊与 g07/g10 内容维护方。关闭条件：补齐缺失的 `example.json` 与 engine-lock、重新验证 g07 验收源后，在新根上述两条命令 exit 0。来源：PLAN-1351 处理 age-examples PLAN-020 时的差量核对。

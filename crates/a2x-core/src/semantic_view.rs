@@ -690,6 +690,11 @@ impl<'a> SemanticView<'a> {
     }
 
     /// The element type of the list type-table entry (PLAN-904).
+    /// The checked module (type table access for table-driven consumers).
+    pub fn hir_module(&self) -> &hir::Module {
+        self.module
+    }
+
     /// PLAN-1357: fixed length of `Ty::Array(type_index)`.
     pub fn array_len(&self, type_index: u32) -> Result<u32, A2xReject> {
         match self.module.types.get(type_index as usize).map(|t| &t.kind) {
@@ -708,7 +713,9 @@ impl<'a> SemanticView<'a> {
 
     pub fn list_elem(&self, type_index: u32) -> Result<Ty, A2xReject> {
         match self.module.types.get(type_index as usize).map(|t| &t.kind) {
-            Some(hir::TypeKind::List { elem }) => resolve_ty(self.module, *elem),
+            Some(hir::TypeKind::List { elem }) | Some(hir::TypeKind::Array { elem, .. }) => {
+                resolve_ty(self.module, *elem)
+            }
             _ => Err(A2xReject::new(
                 "a2x.internal",
                 format!("type #{type_index} is not a list entry"),

@@ -759,6 +759,8 @@ class A2xList:
         self.elems.append(val)
 
     def insert(self, idx: int, val):
+        if self.fixed:
+            raise A2xTrap("Resource", "cannot change length of fixed-length array")
         if self.freed:
             raise A2xTrap("Resource", "insert on freed list")
         i = int(idx)
@@ -796,6 +798,8 @@ class A2xList:
         return self.elems[i]
 
     def remove(self, idx: int):
+        if self.fixed:
+            raise A2xTrap("Resource", "cannot change length of fixed-length array")
         if self.freed:
             raise A2xTrap("Resource", "remove on freed list")
         i = int(idx)
@@ -808,6 +812,8 @@ class A2xList:
         return self.elems.pop(i)
 
     def clear(self):
+        if self.fixed:
+            raise A2xTrap("Resource", "cannot change length of fixed-length array")
         if self.freed:
             raise A2xTrap("Resource", "clear on freed list")
         for e in reversed(self.elems):

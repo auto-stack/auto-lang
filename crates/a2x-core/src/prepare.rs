@@ -313,6 +313,11 @@ fn collect_expr(
             hir::ExprKind::ListNew { .. } => {
                 ops.insert("list_new");
             }
+            // PLAN-1348: the literal's element type and length are meaning
+            // The elements are constants and are not serialized (as ListNew).
+            hir::ExprKind::ArrayNew { array, .. } => {
+                ops.insert("array_new");
+            }
             hir::ExprKind::ListLen { list } => {
                 ops.insert("list_len");
                 stack.push((*list, d + 1));
@@ -954,6 +959,13 @@ fn ser_expr(
             out.push(')');
         }
         // ---- PLAN-904 collections surface ----
+        hir::ExprKind::ArrayNew { array, .. } => {
+            let (len, elem) = match (view.array_len(array.0), view.array_elem(array.0)) {
+                (Ok(len), Ok(elem)) => (len, view.ty_name(elem)),
+                _ => (u32::MAX, String::new()),
+            };
+            out.push_str(&format!("anew<{elem},{len}>"));
+        }
         hir::ExprKind::ListNew { list } => {
             let elem = view
                 .list_elem(list.0)

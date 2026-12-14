@@ -9047,6 +9047,14 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
         }
     }
     let ty = f.ty.trim();
+    // PLAN-1348: `[N]T` keeps its length. The field is a fixed-length array
+    // (`VT::Array`), never a list — the initializer, every event write and
+    // the restored model must all carry exactly `N` elements.
+    let fixed_len = ty.strip_prefix('[').and_then(|rest| {
+        let (head, tail) = rest.split_once(']')?;
+        (!head.is_empty() && head.chars().all(|c| c.is_ascii_digit()))
+            .then(|| (head.parse::<u32>().unwrap_or(u32::MAX), tail))
+    });
     let elem = ty.strip_prefix("[]").or_else(|| {
         // `[N]T` 定长数组：取 `]` 之后的元素类型。
         ty.strip_prefix('[')
@@ -9084,6 +9092,15 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
             },
             _ => return None,
         };
+        if let Some((len, _)) = fixed_len {
+            return Some(TypeAnn {
+                kind: TypeRef::FixedArr {
+                    len,
+                    elem: Box::new(inner),
+                },
+                span: f.ty_span,
+            });
+        }
         return Some(TypeAnn {
             kind: TypeRef::Generic {
                 name: Ident {

@@ -1068,6 +1068,11 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
                 if let MirInstr::ListNew { list_ty, .. } = i {
                     needed.push(*list_ty);
                 }
+                // PLAN-1348: ArrayNew's declared array type is a
+                // type-bearing operand too.
+                if let MirInstr::ArrayNew { array_ty, .. } = i {
+                    needed.push(*array_ty);
+                }
                 if let MirInstr::VariantPack { variant_ty, .. } = i {
                     needed.push(*variant_ty);
                 }
@@ -1190,6 +1195,23 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
                             progress = true;
                         }
                     }
+                    // PLAN-1348: a fixed-length array remaps its element like
+                    // a list (the fallback would copy the SOURCE-table index).
+                    MirType::Array(a) => {
+                        if ty_map[a.elem as usize] == u32::MAX {
+                            if !needed.contains(&a.elem) {
+                                needed.push(a.elem);
+                            }
+                        } else {
+                            ty_map[t as usize] = unit.intern_type(MirType::Array(
+                                ace_av_core::mir::ArrayTypeRef {
+                                    len: a.len,
+                                    elem: ty_map[a.elem as usize],
+                                },
+                            ));
+                            progress = true;
+                        }
+                    }
                     MirType::Variant(v) => {
                         let mut children_pending = false;
                         for arm in v.arms.iter() {
@@ -1266,6 +1288,7 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
                         }
                         MirType::Object { elem } => push_child(*elem),
                         MirType::List(l) | MirType::Place(l) => push_child(l.elem),
+                        MirType::Array(a) => push_child(a.elem),
                         MirType::Variant(v) => {
                             for arm in &v.arms {
                                 if let Some(pt) = arm.payload {
@@ -1309,6 +1332,10 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
                         }),
                         MirType::Place(l) => MirType::Place(ListTypeRef {
                             elem: ty_map[l.elem as usize],
+                        }),
+                        MirType::Array(a) => MirType::Array(ace_av_core::mir::ArrayTypeRef {
+                            len: a.len,
+                            elem: ty_map[a.elem as usize],
                         }),
                         MirType::Variant(v) => {
                             let mut nv = v.clone();
@@ -1364,6 +1391,9 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
                     }
                     MirInstr::ListNew { list_ty, .. } => {
                         *list_ty = ty_map[*list_ty as usize];
+                    }
+                    MirInstr::ArrayNew { array_ty, .. } => {
+                        *array_ty = ty_map[*array_ty as usize];
                     }
                     MirInstr::VariantPack { variant_ty, .. } => {
                         *variant_ty = ty_map[*variant_ty as usize];

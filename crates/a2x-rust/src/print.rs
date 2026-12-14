@@ -27,6 +27,7 @@ struct PrintCtx<'p> {
     variants: HashMap<u32, &'p crate::lower::RustVariant>,
     records: HashMap<u32, &'p RustRecord>,
     list_elems: &'p std::collections::BTreeMap<u32, Ty>,
+    array_lens: &'p std::collections::BTreeMap<u32, u32>,
 }
 
 impl<'p> PrintCtx<'p> {
@@ -43,6 +44,7 @@ impl<'p> PrintCtx<'p> {
             records,
             variants,
             list_elems: &program.list_elems,
+            array_lens: &program.array_lens,
         }
     }
 
@@ -85,7 +87,12 @@ impl<'p> PrintCtx<'p> {
                 .get(&id)
                 .map(|e| format!("A2xList<{}>", self.ty_str(*e)))
                 .unwrap_or_else(|| "A2xList".to_string()),
-            Ty::Array(id) => format!("A2xArray_{id}"),
+            Ty::Array(id) => self
+                .list_elems
+                .get(&id)
+                .zip(self.array_lens.get(&id))
+                .map(|(e, n)| format!("A2xArray<{}, {}>", self.ty_str(*e), n))
+                .unwrap_or_else(|| "A2xArray<i32, 0>".to_string()),
             Ty::Unit => "()".to_string(),
             // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
             Ty::Nil | Ty::Dyn | Ty::Object(_) => "A2xDyn".to_string(),
@@ -232,6 +239,7 @@ pub fn print_fn(f: &RustFn) -> String {
             records: HashMap::new(),
             variants: HashMap::new(),
             list_elems: &std::collections::BTreeMap::new(),
+            array_lens: &std::collections::BTreeMap::new(),
         },
         f,
         false,
@@ -250,6 +258,7 @@ pub fn print_fn_records(records: &[crate::lower::RustRecord], f: &RustFn) -> Str
             records: map,
             variants: HashMap::new(),
             list_elems: &std::collections::BTreeMap::new(),
+            array_lens: &std::collections::BTreeMap::new(),
         },
         f,
         false,
@@ -332,7 +341,7 @@ fn param_borrows(p: &RustParam) -> bool {
         ParamMode::MutBorrow => true,
         ParamMode::MoveOwn => false,
         // PLAN-946: a View-mode List param borrows (`&'a mut A2xList<E>`).
-        ParamMode::View => matches!(p.ty, Ty::Str | Ty::StrOwned | Ty::Record(_) | Ty::List(_)),
+        ParamMode::View => matches!(p.ty, Ty::Str | Ty::StrOwned | Ty::Record(_) | Ty::List(_) | Ty::Array(_)),
     }
 }
 
@@ -350,7 +359,7 @@ fn render_param(ctx: &PrintCtx<'_>, p: &RustParam) -> String {
         // borrow (`&'a mut A2xList<E>`) — callee mutations are visible in
         // the caller, mirroring the AV's shared-handle semantics; the
         // element-typed text was baked at lowering (ty_text).
-        (ParamMode::View, Ty::List(_)) => format!(
+        (ParamMode::View, Ty::List(_) | Ty::Array(_)) => format!(
             "&'a mut {}",
             p.ty_text.clone().unwrap_or_else(|| ctx.ty_str(p.ty))
         ),
@@ -867,6 +876,7 @@ fn render_block_value(side: &RBlock) -> String {
             records: HashMap::new(),
             variants: HashMap::new(),
             list_elems: &std::collections::BTreeMap::new(),
+            array_lens: &std::collections::BTreeMap::new(),
         };
         let mut inner = String::new();
         for s in &side.stmts {
@@ -957,6 +967,7 @@ fn rt_prelude_into(
         statics: Vec::new(),
         init_fns: Vec::new(),
         list_elems: std::collections::BTreeMap::new(),
+        array_lens: std::collections::BTreeMap::new(),
         functions: vec![],
         entry: String::new(),
         marks: vec![],
@@ -1406,6 +1417,7 @@ pub fn print_coll_fn(
             records: map,
             variants: vmap,
             list_elems: &std::collections::BTreeMap::new(),
+            array_lens: &std::collections::BTreeMap::new(),
         },
         f,
         false,
@@ -1424,6 +1436,7 @@ pub fn print_coll_prelude_from(
         statics: Vec::new(),
         init_fns: Vec::new(),
         list_elems: list_elems.clone(),
+        array_lens: std::collections::BTreeMap::new(),
         functions: vec![],
         entry: String::new(),
         marks: vec![],

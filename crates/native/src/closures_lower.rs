@@ -1920,6 +1920,8 @@ impl Lower<'_, '_> {
                         &[(bits, types::I64), (i, types::I32), (src, types::I64)],
                     )?;
                 }
+                // PLAN-1357: the buffer is complete — seal its length.
+                self.checked("mn_coll_array_seal", &[(bits, types::I64)])?;
             }
             ListNew { dst, cap, .. } => {
                 let dst = self.addr(*dst);
