@@ -16,7 +16,7 @@ total_steps: 5
 
 # [PLAN-1348] 定长数组 `[N]T` 与混合维度的长度校验 · D 期与整体验收
 
-> **r3（2026-12-14 用户裁定）**：本计划按 [Design 82](../../design/82-fixed-length-array-type.md) 修订为四期中的 **D 期与最终整体验收**。A、B、C 三期分别是 [PLAN-1355](../1355-array-type-mir-and-wire.md)（MIR、`ArrayNew` 与线格式）、[PLAN-1356](../1356-array-type-frontend-and-lowering.md)（前端、HIR、降层与 AV）、[PLAN-1357](../1357-array-type-codegen-backends.md)（AC、A2R、A2Py）。本计划保持未完成状态直到 D 期验收通过；路线图与 Q0（[PLAN-1352](1352-q0-test-cost-baseline.md)）以本计划完成为前置的条件不变。下方 AC-01 至 AC-04 的验收范围不缩减：其中已由 A/B/C 三期交付的部分在 D 期做跨期整体验收，其余（混合维度、数组切片、AGE 与生成器）在 D 期实施。
+> **r3（2026-12-14 用户裁定）**：本计划按 [Design 82](../../design/82-fixed-length-array-type.md) 修订为四期中的 **D 期与最终整体验收**。A、B、C 三期分别是 [PLAN-1355](1355-array-type-mir-and-wire.md)（MIR、`ArrayNew` 与线格式）、[PLAN-1356](1356-array-type-frontend-and-lowering.md)（前端、HIR、降层与 AV）、[PLAN-1357](1357-array-type-codegen-backends.md)（AC、A2R、A2Py）。本计划保持未完成状态直到 D 期验收通过；路线图与 Q0（[PLAN-1352](1352-q0-test-cost-baseline.md)）以本计划完成为前置的条件不变。下方 AC-01 至 AC-04 的验收范围不缩减：其中已由 A/B/C 三期交付的部分在 D 期做跨期整体验收，其余（混合维度、数组切片、AGE 与生成器）在 D 期实施。
 
 ## 0. 变更摘要
 
