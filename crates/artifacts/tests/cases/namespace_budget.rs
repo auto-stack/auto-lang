@@ -33,6 +33,34 @@ fn put(store: &ManagedStore, name: &str, byte: u8, size: usize) -> Result<String
 }
 
 #[test]
+fn concurrent_first_open_shares_one_marker_and_initialized_journal() {
+    let root = scratch(&format!("concurrent-first-open-{}", std::process::id()));
+    let start = Barrier::new(6);
+    let stores = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..6)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    ManagedStore::open(&root).unwrap()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let artifact = put(&stores[0], "shared", 7, 32).unwrap();
+    for store in &stores {
+        assert_eq!(store.store_id(), stores[0].store_id());
+        let loaded = store.get_artifact("A04", &key("shared")).unwrap().unwrap();
+        assert_eq!(loaded.artifact_id, artifact);
+    }
+    drop(stores);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn batch_install_deduplicates_and_preserves_shared_content_on_conflict() {
     let root = scratch("batch-install-conflict");
     let store = ManagedStore::open(&root).unwrap();

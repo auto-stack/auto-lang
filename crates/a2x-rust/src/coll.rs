@@ -2492,7 +2492,8 @@ mod tests {
             let rs_path = tmp.join(format!("p1068_d1190_06_{tag}_{pid}.rs"));
             let rmeta_path = tmp.join(format!("libp1068_d1190_06_{tag}_{pid}.rmeta"));
             std::fs::write(&rs_path, src).expect("write runtime probe source");
-            let out = std::process::Command::new("rustc")
+            let mut compiler = std::process::Command::new("rustc");
+            compiler
                 .args([
                     "--edition",
                     "2021",
@@ -2505,9 +2506,8 @@ mod tests {
                 .arg(format!("p1068_d1190_06_{tag}_{pid}"))
                 .arg("--out-dir")
                 .arg(&tmp)
-                .arg(&rs_path)
-                .output()
-                .expect("spawn rustc");
+                .arg(&rs_path);
+            let out = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
             let _ = std::fs::remove_file(&rs_path);
             let _ = std::fs::remove_file(&rmeta_path);
             assert!(
@@ -2550,13 +2550,13 @@ fn main() {
         )
         .unwrap();
         let exe = dir.join(if cfg!(windows) { "test_alias.exe" } else { "test_alias" });
-        let comp = std::process::Command::new("rustc")
+        let mut compiler = std::process::Command::new("rustc");
+        compiler
             .args(["--edition", "2021"])
             .arg(dir.join("main.rs"))
             .arg("-o")
-            .arg(&exe)
-            .output()
-            .expect("spawn rustc");
+            .arg(&exe);
+        let comp = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
         assert!(
             comp.status.success(),
             "rustc failed:\n{}",

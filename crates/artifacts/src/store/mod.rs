@@ -448,6 +448,16 @@ impl ManagedStore {
         for d in ["blocks", "staging", "locks", "trash", "logs"] {
             fs::create_dir_all(root.join(d))?;
         }
+        let locks = root.join("locks");
+        let open_lock = locks.join("open.lock");
+        if is_reparse(&locks) || is_reparse(&open_lock) {
+            return Err(StoreError::Boundary(format!(
+                "store initialization lock crosses a reparse point: {}",
+                open_lock.display()
+            )));
+        }
+        let _opening = FileGuard::lock_timeout(&open_lock, true, Duration::from_secs(8))?
+            .ok_or_else(|| StoreError::Busy("store initialization lock".into()))?;
         let marker_path = root.join(MARKER_NAME);
         let marker = if marker_path.is_file() {
             serde_json::from_str::<Marker>(&fs::read_to_string(&marker_path)?)
@@ -465,6 +475,7 @@ impl ManagedStore {
             return Err(StoreError::NotManaged(root.to_path_buf()));
         }
         let db = Connection::open(root.join("journal.db"))?;
+        db.pragma_update(None, "busy_timeout", 8000)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         // Incremental auto-vacuum (R2-05): the main DB file must be able
         // to actually SHRINK after reclamation — the total contract (§5.4)
@@ -472,7 +483,6 @@ impl ManagedStore {
         // an implementation answer. Must be set before the schema exists.
         db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
-        db.pragma_update(None, "busy_timeout", 8000)?;
         init_schema(&db)?;
         let canonical_root = fs::canonicalize(root)?;
         Ok(ManagedStore {
