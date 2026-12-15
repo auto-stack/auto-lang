@@ -215,7 +215,7 @@ fn probe_toolchain_axes(exe_sha: &str) -> Vec<(String, String)> {
 fn worker_exe_sha256() -> Result<String, String> {
     let exe = worker_binary()?;
     let bytes = std::fs::read(&exe).map_err(|e| format!("read worker exe: {e}"))?;
-    Ok(hex(&sha256(&bytes)))
+    Ok(crate::tool_digest(&bytes))
 }
 
 // ---- typed response mirror (admission; drift caught by suites) --------

@@ -1416,7 +1416,7 @@ pub fn current_toolchain_identity() -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     if let Ok(exe) = worker_binary() {
         if let Ok(bytes) = std::fs::read(&exe) {
-            m.insert("worker-exe-sha256".into(), hex(&sha256(&bytes)));
+            m.insert("worker-exe-sha256".into(), crate::tool_digest(&bytes));
         }
     }
     // R2 (F09): the EXTERNAL tools are recomputed here with the same
@@ -1426,12 +1426,12 @@ pub fn current_toolchain_identity() -> BTreeMap<String, String> {
     // path — a path proves nothing about library contents.
     if let Some(lld) = resolve_rust_lld() {
         if let Ok(bytes) = std::fs::read(&lld) {
-            m.insert("lld-sha256".into(), hex(&sha256(&bytes)));
+            m.insert("lld-sha256".into(), crate::tool_digest(&bytes));
         }
     }
     if let Some(sdk) = resolve_sdk_um_dir() {
         if let Ok(bytes) = std::fs::read(sdk.join("kernel32.lib")) {
-            m.insert("sdk-um-sha256".into(), hex(&sha256(&bytes)));
+            m.insert("sdk-um-sha256".into(), crate::tool_digest(&bytes));
         }
     }
     m.insert("ac-worker-protocol".into(), "acworker/1".into());

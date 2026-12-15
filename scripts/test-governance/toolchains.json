@@ -18,7 +18,7 @@
       "binaries": [
         "av-worker"
       ],
-      "profile": "debug",
+      "profile": "test",
       "target": "target",
       "env": "AC_AV_CASE_WORKER"
     },
@@ -48,7 +48,7 @@
       "binaries": [
         "ace-case-worker"
       ],
-      "profile": "debug",
+      "profile": "test",
       "target": "target",
       "env": "AC_CASE_WORKER"
     },
@@ -58,7 +58,7 @@
       "binaries": [
         "mn-worker"
       ],
-      "profile": "debug",
+      "profile": "test",
       "target": "target",
       "env": "AC_MN_CASE_WORKER"
     },
@@ -68,7 +68,7 @@
       "binaries": [
         "mn-collections-worker"
       ],
-      "profile": "debug",
+      "profile": "test",
       "target": "target",
       "env": "AC_MN_COLLECTIONS_CASE_WORKER"
     },

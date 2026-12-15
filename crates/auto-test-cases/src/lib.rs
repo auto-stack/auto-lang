@@ -39,6 +39,19 @@ use auto_test_case::suite::apply_defaults;
 
 pub use auto_diagnostics::error;
 
+fn tool_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(bytes))
+}
+
+#[test]
+fn tool_digest_preserves_protocol_sha256() {
+    for size in [0, 55, 64, 4097, 65537] {
+        let bytes = vec![0xa5; size];
+        assert_eq!(tool_digest(&bytes), hex(&sha256(&bytes)));
+    }
+}
+
 pub mod a2r_emit_917_cert;
 pub mod a2x_exchange;
 pub mod abi;

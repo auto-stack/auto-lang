@@ -110,7 +110,7 @@ def configured_tools(root, debug_tools=False):
         raise ValueError("unsupported test toolchain schema")
     tools = document["tools"]
     if debug_tools:
-        profiles = {"release": "debug", "runtime-release": "runtime-dev"}
+        profiles = {"release": "debug", "runtime-release": "runtime-dev", "test": "debug"}
         for tool in tools.values():
             tool["profile"] = profiles.get(tool["profile"], tool["profile"])
         tools["native-runtimes"]["warm_env"] = {"ACE_FIXED_TEST_RUNTIME_MODE": "prepare-debug"}
@@ -158,8 +158,9 @@ def prepare(root, names, output, prepared, source_state=None, *, tools=None):
             receipts.append({"tool":name,"command":command,"exit":0,"build_seconds":time.monotonic()-started,"log":str(log),
                              "meter": result.measurement})
             prepared.add(name)
-        paths=[target/tool["profile"]/(binary+(".exe" if os.name=="nt" else "")) for binary in tool["binaries"]]
-        paths += [target/tool["profile"]/artifact for artifact in tool.get("artifacts",[])]
+        profile_dir = target / ("debug" if tool["profile"] == "test" else tool["profile"])
+        paths=[profile_dir/(binary+(".exe" if os.name=="nt" else "")) for binary in tool["binaries"]]
+        paths += [profile_dir/artifact for artifact in tool.get("artifacts",[])]
         if reused is not None:
             receipts.append({"tool":name,"reused":True,"identity":identity,
                              "artifacts":reused["artifacts"]})
@@ -175,7 +176,7 @@ def prepare(root, names, output, prepared, source_state=None, *, tools=None):
         # compiles; the builder still validates any reused library.
         warm = tool.get("warm")
         if warm:
-            binary = target/tool["profile"]/(warm[0]+(".exe" if os.name=="nt" else ""))
+            binary = profile_dir/(warm[0]+(".exe" if os.name=="nt" else ""))
             if not binary.is_file():
                 raise ValueError(f"prepared warm binary missing: {binary}")
             started_warm = time.monotonic()
@@ -201,7 +202,7 @@ def prepare(root, names, output, prepared, source_state=None, *, tools=None):
         # dir (the profile dir the bin RUNS from and writes closures into),
         # NOT the pinned copy's parent.
         if tool.get("dir_env"):
-            env[tool["dir_env"]] = str(target / tool["profile"])
+            env[tool["dir_env"]] = str(profile_dir)
     return env,receipts
 
 

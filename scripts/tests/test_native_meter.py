@@ -134,6 +134,18 @@ class NativeMeter(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'nt', 'native Windows producer containment')
 class ProcessCapture(unittest.TestCase):
+    def test_worker_test_profile_preserves_explicit_debug_mode(self):
+        from prepare_tools import configured_tools, tool_identity
+        root = Path(__file__).resolve().parents[2]
+        normal = configured_tools(root)
+        debug = configured_tools(root, debug_tools=True)
+        for name in ('ac', 'av', 'mn', 'mn-collections'):
+            self.assertEqual(normal[name]['profile'], 'test')
+            self.assertEqual(debug[name]['profile'], 'debug')
+            self.assertNotEqual(tool_identity(normal[name], root, 'same'),
+                                tool_identity(debug[name], root, 'same'))
+        self.assertEqual(normal['case-parent']['profile'], 'debug')
+
     def test_real_cargo_compiler_cannot_escape_via_external_daemon_wrappers(self):
         import tempfile
         from process_capture import capture
