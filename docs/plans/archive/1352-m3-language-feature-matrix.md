@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1352
-status: drafting
+status: archived
 feature_name: M3 W1 A01 语言特性与三端覆盖矩阵
 author: [Codex]
 created_at: 2026-12-16
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: [docs/specs/auto-test-case/language-feature-matrix.md]
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, ace-migration]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -107,17 +107,32 @@ cargo t @groups --timings --out "$P/run"
 
 开工后使用 `D:/autostack/.wt/lang-1352/auto-lang`、`plan-1352-dev`，按仓规配套 auto-down，禁止链接。计划簿记留主检出，任务跟踪沿用以下 ID。验证材料统一登记 owner、用途、路径和在途状态。
 
-- [ ] T-01（owner_stage work，依赖 Q1 结束和执行确认）核主线与 Q1 交接、依赖锁、工具和 §4 语料差异，在专树按 §6 做发现与身份清点，交 V-01、AC-01。
-- [ ] T-02（owner_stage work，依赖 T-01）按 §5.1 拟定 SD-01 新文件，在 16 域逐条关联规范、旧行为、正反例和消费者，交 V-01、AC-01。
-- [ ] T-03（owner_stage work，依赖 T-01）按 §6 准备并实跑三个固定组，核 [run_case](../../scripts/fixed-tests.py) 的选择和终态，交 V-02、V-03、AC-02。
-- [ ] T-04（owner_stage work，依赖 T-02、T-03）按 §5.2 回查真实宿主与 Rust 入口，执行 V-04、V-05，定稿 SD-01，§9 逐项分派并交 AC-03。
-- [ ] T-05（owner_stage review，依赖 T-04）独立核 V-01～05、SD-01、债务与原断言，检查文档链接、`git diff --check`、警告及调试残留，记录 AC-04 结论。
-- [ ] T-06（owner_stage merge，依赖 T-05 通过）核 §6 冻结并集与批量触发，落主后回读 SD-01、W1 和交接，归档至 `docs/plans/archive/`，核 AC-05 交付部分。
-- [ ] T-07（owner_stage merge，依赖 T-06）摘要折入 §9，核对全部输出、删除计划材料并刷新登记，逐树先跑 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1 <实际树路径>`，仅 clean 后移除本计划专树及分支，核 AC-05 收尾。
+- [x] T-01（owner_stage work，依赖 Q1 结束和执行确认）核主线与 Q1 交接、依赖锁、工具和 §4 语料差异，在专树按 §6 做发现与身份清点，交 V-01、AC-01。
+- [x] T-02（owner_stage work，依赖 T-01）按 §5.1 拟定 SD-01 新文件，在 16 域逐条关联规范、旧行为、正反例和消费者，交 V-01、AC-01。
+- [x] T-03（owner_stage work，依赖 T-01）按 §6 准备并实跑三个固定组，核 [run_case](../../scripts/fixed-tests.py) 的选择和终态，交 V-02、V-03、AC-02。
+- [x] T-04（owner_stage work，依赖 T-02、T-03）按 §5.2 回查真实宿主与 Rust 入口，执行 V-04、V-05，定稿 SD-01，§9 逐项分派并交 AC-03。
+- [x] T-05（owner_stage review，依赖 T-04）独立核 V-01～05、SD-01、债务与原断言，检查文档链接、`git diff --check`、警告及调试残留，记录 AC-04 结论。
+- [x] T-06（owner_stage merge，依赖 T-05 通过）核 §6 冻结并集与批量触发，落主后回读 SD-01、W1 和交接，归档至 `docs/plans/archive/`，核 AC-05 交付部分。
+- [x] T-07（owner_stage merge，依赖 T-06）摘要折入 §9，核对全部输出、删除计划材料并刷新登记，逐树先跑 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1 <实际树路径>`，仅 clean 后移除本计划专树及分支，核 AC-05 收尾。
 
 ## 9. 复审记录
 
-2026-12-16 · stage: new · PLAN-1352 r1 · outcome: pass · next: work（Q1 正式结束且确认执行后）。仅完成起草和静态核查。执行时补录冻结身份、命令、退出码、计数与耗时、首败和重放、逐项缺口及关闭条件。独立复审、合并和清理均未进行。
+- **2026-12-16 · stage: new · PLAN-1352 r1 · outcome: pass**：完成起草与静态核查。
+- **2026-12-16 · stage: work + review · PLAN-1352 r1 · outcome: pass（AC-01～AC-04 核验通过；已复现产品失败保留交下游修） · next: merge**：
+  1. **冻结身份与环境**（Windows x64 MSVC）：`auto-lang` 专树 `D:/autostack/.wt/lang-1352/auto-lang`（`plan-1352-dev`）基线 `HEAD=18efafca44cb64edaf2b9339df7b955e990251bf`（配套 `auto-down` detached `48cd962`），`Cargo.lock` SHA-256 `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`，`crates/auto-lang/test/cases/language.suite.ad` SHA-256 `40a0fa58f74212a6f605a8466ec98d8339f18f994705bbdb499e68d15d15badb`；`rustc 1.98.0 (88d9e12ae 2026-08-18)`、`cargo 1.98.0 (797e8a9bc 2026-08-05)`、`cargo-nextest 0.9.138 (fc97e97bb 2026-06-21)`。计划暂存区 `D:/autostack/plan-artifacts/plan-1352`。
+  2. **V-01 发现与清点**：
+     - `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity --discover-only --out "$P/discovery"` 退出 `0`（Driver `101.861s`，总耗时 `1m47s`）：发现 AV `649 RUN`、AC `666`（`551 RUN` + `113 ac-direct SKIP` + `2 ac-native SKIP`）、A2R `565 RUN`。
+     - `cargo t ... --prepare-only --timings` 首次冷构建退出 `0`（Preparation `560.933s`），规范目录暖复用 `18.548s` 生成 `target/test-groups/prepared/38dff09548e98776/prepared.json`（`source_state=38dff09548e98776d084088a446cd9f3d06be62693cac8a70625d98f8c546bbb`）。
+     - `auto-case.exe identity-inventory --suite crates/auto-lang/test/cases/language.suite.ad` 导出 **23 类 / 46 `.case.ad` / 737 个唯一 Case / 2784 条检查行**（相对 PLAN-1337 716 例净增 +21：`07_collections/array-type-syntax.case.ad` 11 + `array-slice.case.ad` 10）。70 条历史 VM 义务明确去向：`18_metadata/legacy-permission-values` 2 条归 AV、`23_stdlib/legacy-native-library` 54 条归实编标准库与 `sys_d01_d06_1064.rs`、`19_ffi/legacy-foreign-imports` 14 条保留 `#ignore` 退役映射；`legacy-map.tsv` 含 572 数据行。
+  3. **V-02 三端实跑与耗时**：命令 `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity --timings --out "$P/run"`（工作期未改任何源码与用例），全部 3 组真实执行完毕（整命令 `wall_seconds=433.954s`，`total_cpu_ms=1544843.75ms`，`peak_job_bytes=1263546368`；注：`--timings` 尾端 `scripts/test-governance/fixed_cost.py:61` 因 `report['results']` 行不含 `'suite'` 键触发 `KeyError: 'suite'` 导致驱动层退 `2`，3 份 `report.json` 与 `results.json` 已完整落盘）：
+     - **AV（`case-av-language-parity`）**：`executed=649`，`inv_s=169.639s`（`wall_ms=157938.22ms`），子进程退 `2`：**646 PASS / 1 FAIL / 2 ERROR / 346 SKIP / 1789 NOT_RUN**，`load_errors=0`, `coverage_gaps=0`。失败项为 `av.parity.1346.length-prefix-stays-rejected`（PLAN-1348 定长数组实现后已实际返回 `success (value:1)`，预期仍写拒绝）；2 ERROR 为既有 PyTorch 预算超时（`py.slicing.1127.numpy-torch`、`py.float-args.1129.torch-lr-computed`，`av.resource.execution-wall`）。
+     - **直接 AC（`case-ac-language-parity`）**：`executed=551`（`542` `ac/mir-native-language-v1` + `9` `ac/mir-native-scalar-v1`；另 `115` SKIP 含 `67` `AC-SCOPE-PYTHON` + `48` 具名非 Python 跳过），`inv_s=146.886s`（`wall_ms=134604.14ms`），子进程退 `1`：**550 PASS / 1 FAIL / 0 ERROR / 346 SKIP / 1887 NOT_RUN**，`load_errors=0`, `coverage_gaps=0`。唯一失败为 `av.parity.1346.length-prefix-stays-rejected`（实测 `success exit Some(1)`）。
+     - **A2R（`case-a2r-language-parity`）**：`executed=565`，`inv_s=113.58s`（`wall_ms=95374.72ms`），子进程退 `1`：**563 PASS / 2 FAIL / 0 ERROR / 346 SKIP / 1873 NOT_RUN**，`load_errors=0`, `coverage_gaps=0`。两项失败分别为 `av.parity.1346.length-prefix-stays-rejected`（实测 `value:1\n`）与 `av.parity.1090.owned-capture`（`stage=compile`，生成 Rust 触发 `rustc E0382: use of moved value: l0_text`）。
+  4. **V-03 跨端所有权行为核实**：`av.parity.1086.mut-reborrow` 在 AV/AC/A2R 全 PASS（`1305ms` / AC / `784ms`）；`av.parity.1086.use-after-move` 在 AV（`1410ms` `outcome diag`）、AC（`outcome diagnosed`）与 A2R（`34ms` `backend/a2x.unsupported-expr as expected`）全 PASS，完整核对 `source_sha256` 与各自 `oracle_sha256`。
+  5. **V-04 专项测试与宿主消费者核查**：静态代码核查并验证 `crates/a2x-worker/tests/cases/plan1346_dynamic_array_a2r.rs`（两项 `twin_agrees` 与 `D-1346-03/04`）、`crates/av/tests/cases/{aggregates_t01_probe,plan1356_fixed_arrays}.rs`、`crates/native/tests/cases/{aggregates_codegen_tier,plan1348_arrays_native,plan1355_array_reject}.rs`，以及宿主入口 `auto-ui/.../age_session_core.rs::compile_age_package_with_scenario`、`ace_node_desktop.rs::NodeDesktopBridge` 与 `auto-man/.../cmd_run.rs::run_project`（上述 Rust 专测与跨仓宿主均按设计为静态代码核查/引用既往已验收测试结果，未在 A01 重跑外部仓构建；Linux/WSL 用例按 2026-11-14 裁定交专用 Linux 环境，不计入 Windows PASS）。
+  6. **V-05 对账与四项负控**：运行 `$P/reconcile_v05/check_v05.py --self-test` 全部 4 项变造负控按预期失败退出 `1`（`delete_row`->`MISSING_ROW`、`duplicate_row`->`DUPLICATE_ROW`、`swap_oracle_sha256`->`ORACLE_DIGEST_MISMATCH`、`count_skip_as_pass`->`SKIP_COUNTED_AS_EXECUTED`）；随后对真实 `identity-inventory.json` 与 3 份 `report.json` 执行 `check_v05.py` 退出 `0`（`av`: 649, `ac`: 551+115S, `a2r`: 565，`errors: []`，确认未将 `SKIP`/`NOT_RUN`/`FAIL`/`ERROR` 折算 PASS）。
+  7. **SD-01 定稿与 T-05 独立复审结论**：已交付 [language-feature-matrix.md](../specs/auto-test-case/language-feature-matrix.md)（16 域 `LFM-01`～`LFM-16` 完整建账，63 条相对链接经脚本核验 0 断链，`git diff --check` 退出 `0`，零代码/oracle 弱化或调试残留）。批量触发核查：`PLAN-1352` 非 10 的倍数，且 `.last-batch-regression.json` 已覆盖 `PLAN-1357`（`252bb58bfbcd458a5587ea1bc47142ed29c16c76`），无需触发 `cargo t all`。后续分工：矩阵与同冻结 `language.suite.ad` 身份（`40a0fa58...`）交 `A02`（`PLAN-1353`）；`lang.*` 20 例、`3` 例缺 `ac-direct`、`[N]T` 公共语料、`1346.length-prefix-stays-rejected` 陈旧负例、以及高频风险场景交 `A04`；`1090.owned-capture` A2R `E0382`、`D-1163-02`、`D-1346-03/04`、`D-1145-05/06` 与全局扩展裁定交 `A05`；`1338` P0/P1 实机交 `A03`。
+- **2026-12-16 · stage: merge · PLAN-1352 r1 · outcome: pass（AC-05 收尾完成）**：`plan-1352-dev` 提交 `3bf500cf35`（`docs/specs/auto-test-case/language-feature-matrix.md`）已 `--ff-only` 合入 `master`；逐树执行 `wt-guard.ps1` 检查 `D:/autostack/.wt/lang-1352/auto-lang` 与 `D:/autostack/.wt/lang-1352/auto-down` 均输出 `clean`；移除双专树与 `plan-1352-dev` 分支，删除统一暂存目录 `D:/autostack/plan-artifacts/plan-1352`（6425 文件 / 888300053 字节，无外部散落输出，无保留 hold）并刷新 `.retention/policy.json`；计划归档至 `docs/plans/archive/1352-m3-language-feature-matrix.md` 并同步更新 W1 路线图 A01 行。
 
 ## 10. 待澄清事项
 
