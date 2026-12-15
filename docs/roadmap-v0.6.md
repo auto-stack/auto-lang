@@ -1,6 +1,6 @@
 # Auto v0.6 Roadmap · M1～M13
 
-**2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。当前仍在 [M2 收尾](#v06-m2-tag-gate)，[M3](#v06-m3) 是语言稳定化和 Linux 交付阶段。接续 [M4～M13](#joint-m4-m13)，其中 M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
+**2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 结束后按 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)推进语言稳定化与 Aunix 交付。接续 [M4～M13](#joint-m4-m13)，其中 M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
 
 **M3-A 内存安全专项。** 按[内存长期路线](design/strategy/auto-memory-roadmap.md)验收 P0 所有权与 P1 确定性回收，结果回填语言矩阵。后续按[整体设计第六节](design/78-v06-aace-and-product-architecture.md#safety-amp)在 FFI、自举、主力切换及并发场景复验。P2 另行评审。
 
@@ -21,11 +21,11 @@
 | 路线 | 本版目标 | 继续阅读 |
 |---|---|---|
 | 1. 项目拆分与重构 | 完成 M1 的仓库与构建边界收口，验收真实产品的构建和交付。 | [收口战略](design/strategy/modularization-and-refactoring-strategy.md) · [路线进度与下一批](plans/reports/v06-extraction-execution-roadmap.md) · [试读：从 1001 的调试策略研究到 1003 的生产切换](plans/reports/v06-extraction-execution-roadmap.md#生成工程的调试策略) |
-| 2. ACE | M1 引擎基础已交付。Windows 默认切换、ACE/AGE 转正与旧链删码已合入。M2 联合签收还需退役尾项、Windows 逐 App 收据核对、三路线同源复验及最终批量回归。M3 系统审计语言语义和回归覆盖。 | [M1 实施路线](design/strategy/ace-implementation-handoff.md) · [M2 交付路线](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next) |
+| 2. ACE | M1 引擎基础已交付。Windows 默认切换、ACE/AGE 转正与旧链删码已合入。M2 已签收 Windows 应用、三路线同源复验和批量回归。M3 系统审计语言语义和回归覆盖。 | [M1 实施路线](design/strategy/ace-implementation-handoff.md) · [M2 交付路线](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next) |
 | 3. AGE 与 AutoUI | AGE M2 联合验收已于 2026-12-06 归档，覆盖 AGE 语法、ACE 接入、2D/3D 增强以及与实际应用和桌面 UI 的融合。联合 M3 继续完善 Linux 宿主与渲染。 | [AGE 两阶段路线](../../auto-ui/docs/design/autographics/age-three-milestones-and-ace-m2.md) · [AG-031 验收](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
 | 4. Linux 发行版与 App 强化 | 交付 Linux 发行版，完善 AutoOS 应用的实际使用能力。版本所含发行范围、应用清单与验收场景由本路线核定。 | [发行版仓库路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) · [App 基础能力盘点](../../auto-os/docs/research/apps/basic-capability-audit-20261029.md) · [应用强化与 Linux 移植分期](../../auto-os/docs/research/apps/linux-mvp-priorities.md) |
 
-**Auto ROS2 SDK** 已在 Humble x86_64 上验证接口生成、节点运行、同源 AV/A2R 和 ROS 工程工具。先按工程生成类型化端点并用仓外新包验六种角色，再用官方节点验双向互操作，再接真实任务、AutoUI 与 Aunix。核心 SDK 可独立于 AGE 增强推进。正式交付须满足[设计中的 12 项要求](design/57-auto-ros2-sdk.md#3-v06-必做矩阵)，进度与执行顺序见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。
+**Auto ROS2 SDK** 已在 Humble x86_64 上验证接口生成、节点运行、同源 AV/A2R 和 ROS 工程工具。1339～1345 已用仓外新包验六种角色。下一步用官方节点验双向互操作，再接真实任务、AutoUI 与 Aunix。核心 SDK 可独立于 AGE 增强推进。正式交付须满足[设计中的 12 项要求](design/57-auto-ros2-sdk.md#3-v06-必做矩阵)，进度与执行顺序见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。
 
 <a id="joint-milestones"></a>
 
@@ -60,29 +60,33 @@
 
 <a id="v06-q0"></a>
 
-### M3 前独立专项 Q0 · 测试优化
+### M3 前独立专项 Q0 与 Q1 · 测试优化
 
-按 [Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)直接实施。按 12 月 13 日后续裁定，定向测试可与 1351、1346～1348 并行，完整回归在合并前避开其他批量窗口。先查各模块准备与执行成本，再优化并建立长期预算。目标为 `cargo t` 与 `cargo t daily` 覆盖关键回归且热启动整命令各自不超过 60 秒。专项独立验收后进入 M3 正式开发。2026-12-14 的[复核记录](design/strategy/q0-test-optimization-roadmap.md#最近一次复核)显示 Windows 日常和 all 达到预算，ACE 的单次完整执行与历史失败仍待处理。
+[Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)定义日常回归范围与预算，`cargo t` 与 `cargo t daily` 的热启动整命令目标各为 60 秒。后续 Q1 在 `codex/q1-tests` 继续优化普通 ACE 四组的完整热测，目标 300 秒。M3 以 Q1 结项时的实测和主线采用版本为准。
 
 <a id="v06-m3"></a>
 
 ### v0.6-M3 · Linux、Aunix 与 ACE 语言稳定化
 
+**2026-12-16 排期建议。** 依 [Design 78 §7](design/78-v06-aace-and-product-architecture.md#m3-aunix)，M3 在 Aunix 上采用 AV 开发、A2R 预编译发布，直接 AC 做同源对照。系统与应用无须等待 M7 自举。M8 用自举后的工具链重建，逐应用评估切换。计划数、主责仓、前置和验收条件统一维护在 [M3 六个 Wave](design/strategy/v06-m3-delivery-roadmap.md)。
+
+第一波由 [1352 语言矩阵](plans/1352-m3-language-feature-matrix.md)、[1353 AAC 对账](plans/1353-m3-aac-corpus-reconciliation.md)、[1338 内存安全](plans/1338-ace-memory-safety-acceptance.md)接手语言线。平台和应用先核真实启动路径、首发范围及安装基线。第三波完成 [Counter 与 Notes 四格](design/strategy/v06-m3-delivery-roadmap.md#wave-3)后再扩面，最后按[同版候选](design/strategy/v06-m3-delivery-roadmap.md#wave-6)联合验收。
+
 <a id="array-types"></a>
 
-**M3-A 数组类型（三项均已交付并归档，2026-12-15）。** [Design 80](design/80-array-types-and-slices.md) 已按联合 `v0.6-M2`（`cae97b7a8f1d`）复核。1346 的打标前置已满足，可在专树与语言矩阵盘点并行。与 1350 核对文法及包绑定的共同修改。1351 的主线回归单独冻结，避开其批量窗口和候选变更。1347、1348 按下表串行衔接。
+**M3-A 数组类型（三项均已交付并归档，2026-12-15）。** [Design 80](design/80-array-types-and-slices.md) 的分期如下。沿用已交用例，把剩余语义差异、公共语料和恢复路径纳入 A01、A04、A05 核查。
 
 | 顺序 | 开工依据 | 交付条件 |
 |---|---|---|
 | 1 · [1346 动态数组](plans/archive/1346-dynamic-array-type-syntax.md) | 标签已核实，首步回放 M2 旧调用、借用及 AGE 行为 | `[]T` 与 `List<T>` 同型，`[][]T` 支持不等长行。旧调用、三后端和 AAC 种子兼容性有实证 |
-| 2 · [1347 只读切片](plans/archive/1347-readonly-array-slices.md) | 接收 1346 的接口分类和 1338 P0 的适用所有权判据 | `Slice<T>` 借用范围、零复制、越界、冲突和释放有正反例。禁止静默改变既有 API |
+| 2 · [1347 只读切片](plans/archive/1347-readonly-array-slices.md) | 沿用 1346 的接口分类，P0 相关用例交 1338 复核 | `Slice<T>` 借用范围、零复制、越界、冲突和释放有正反例。禁止静默改变既有 API |
 | 3 · [1348 定长数组](plans/archive/1348-fixed-length-array-types.md) | 接收动态类型身份、切片边界及 AGE 长度用法清单 | `[N]T` 保长，混合维度、跨模块签名与组件写入经过验证 |
 
 按实际交付逐项回填 M3-A 语言矩阵。若发现旧视图与动态写法冲突，按设计第 3 节先处理兼容。AAC 主体换写须等种子可回放。
 
 **自举输入。** M3-A 保留 AV、AC、A2R 的原验收范围。并行按 [1143 认证记录](specs/auto-ac/aac-certification.md)复核 116 个历史缺口与未配对项，加入后续新增语料，标明参考实现和 AAC 的差异。将 [1338](plans/1338-ace-memory-safety-acceptance.md) 的适用用例及 Rust 服务依赖交 M4～M7，不用自举替代 M2/M3 的正式产品结果。
 
-**平台交接。** [OS-062 r3](../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 已按 Windows 范围归档，发行仓 001 r3 仅交付 ISO 预览，见 [1336 的交接记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md)。M3 以实际候选另立计划。已有 Linux 记录用于复现和选例，未验项保持未验。M2 收尾期间可盘点需求、准备环境和评审设计。
+**平台交接。** [OS-062 r3](../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 已按 Windows 范围归档，发行仓 001 r3 仅交付 ISO 预览，见 [1336 的交接记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md)。M3 以实际候选另立计划。已有 Linux 记录用于复现和选例，未验项保持未验。
 
 | 并行方向 | 责任仓 | 首批计划建议 | 验收依据 |
 |---|---|---|---|
@@ -95,7 +99,7 @@
 
 <a id="m3-a-coverage"></a>
 
-**M3-A 第一批，建立特性矩阵并补公共语料。** 以规范条款为行，列原行为、正例、非法近邻、边界和组合场景，关联 Case ID、Rust 单测、集成或产品入口、适用后端、实际发现与执行结果。把公共语料缺例、全工程缺测、实现缺陷、规范待裁定和已批准的范围差异分别记录。已在 [AV 验证的递归](../crates/auto-lang/test/cases/av-abc/825/av-loaded-b09.document.case.ad)和已有 [AV](../crates/av/tests/cases/aggregates_t01_probe.rs)、[AC](../crates/native/tests/cases/aggregates_codegen_tier.rs) 验证的 grid 优先复用原判据。716 个 Case 中 504 个有四路启用探针，只说明这批用例的交集。
+**M3-A 第一批，建立特性矩阵并补公共语料。** 以规范条款为行，列原行为、正例、非法近邻、边界和组合场景，关联 Case ID、Rust 单测、集成或产品入口、适用后端、实际发现与执行结果。把公共语料缺例、全工程缺测、实现缺陷、规范待裁定和已批准的范围差异分别记录。已在 [AV 验证的递归](../crates/auto-lang/test/cases/av-abc/825/av-loaded-b09.document.case.ad)和已有 [AV](../crates/av/tests/cases/aggregates_t01_probe.rs)、[AC](../crates/native/tests/cases/aggregates_codegen_tier.rs) 验证的 grid 优先复用原判据。1337 记录的 716 个 Case 中 504 个有四路启用探针，只说明当时的交集。A01 重新发现当前语料。
 
 审计覆盖词法、表达式、作用域、基础类型、字符串、容器、复合类型、函数、泛型、闭包、控制流、错误处理、所有权、异步、编译期执行、模块与互操作共 16 个领域。优先用等价写法、非法近邻和组合用例检查后补规则，覆盖回复类型推导、借用逃逸和源码改写误伤字面量等已知风险。大范围改名、公共接口调整和运行时替换按后续里程碑安排。
 
@@ -103,7 +107,7 @@
 
 **M3-A 第二批，解决适用后端的语义差异。** 优先核所有权、模块全局与异步。接收 1337 对首次和重复移动的判定，按第一批清单分责任仓修复。1338 只验共享层、AV、直接 AC 和相连宿主。公共所有权语义由 M3-A 另在适用的 A2R 产物上复验。每项比较值、副作用、诊断和清理行为。保留 [1262 已说明的 9 个 A2R 全局边界](plans/archive/1262-ace-linux-language-modules-globals.md)，扩展前先裁定支持范围。涉及 M2 共同承诺的缺陷直接交回 M2 责任计划。
 
-**测试基础设施**由 [Q0](#v06-q0) 在 M3 前独立治理，不阻塞 M2。[1336 实测记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)保留为并发与工具成本排查线索。
+**测试基础设施**由 [Q0 和 Q1](#v06-q0) 在 M3 前独立治理。[1336 实测记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)保留为并发与工具成本排查线索。
 
 <a id="joint-m4-m10"></a>
 <a id="joint-m4-m13"></a>
@@ -144,7 +148,7 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 | ACE / AGE 收据与批量回归 | 987 **9/9**、1068 **17/17**、AG-031 **10/10**、1336 **6/6**、1337 **10/10** 已归档。AV 628、AC 530、A2R 545 项通过。 | [Windows 联合复审](reviews/1336-windows-joint.md) · [批量回归台账](plans/.last-batch-regression.json) |
 | Windows 应用与发行 | 1324 **6/6**。v12 桌面启动与关闭 **29/29**，业务及恢复另验。 | 1336 已接收 Windows 分项，公开 RS 业务 28/28。1328 的首帧与 180 的双轨独立计数。[Windows 补验](plans/archive/1324-m2-windows-app-acceptance.md) · [OS-095 基线](../../auto-os/docs/plans/archive/095-ace-candidate-a2r-audit.md) |
 | Linux 发行版与 App | [1325](plans/archive/1325-json-as-bool-assembly-abi.md)、[1329](plans/archive/1329-notes-merged-backend-assembly.md) 与 [AutoUI 181–185](../../auto-ui/docs/plans/archive/181-notes-native-frontend-codegen.md) 提供 ABI 和 Notes 基线。早期安装、回退、交互记录只覆盖各自输入。 | M3 在专用 Linux 环境重验 Counter／Notes × 独立窗／RQ 四格，含键盘激活、中文输入、保存重开与退出回收。同版 ISO 核空盘安装、硬盘启动、更新、回滚和失败恢复。 |
-| ROS2 SDK | 1007–1010 已归档，已交付初步 SDK。 | 1339–1345 验工程端点与自定义接口，随后 1018 → 1019 → 1011 → 1012 验官方示例、工作流、Aunix、设备和质量预算。M8 核新引擎，M13 核 IPC，最终按候选身份复验。[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md) |
+| ROS2 SDK | 1007–1010、1339–1345 已归档，已交付初步 SDK、工程端点与自定义接口验证。 | 1018 → 1019 → 1011 → 1012 验官方示例、工作流、Aunix、设备和质量预算。M8 核新引擎，M13 核 IPC，最终按候选身份复验。[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md) |
 | 正式版本联合验收 | M13 后汇合 M1～M13 全部适用结果与 ROS2 专项。 | 冻结各仓提交、依赖与产物校验值，逐项核支持范围和批准延期，补验跨仓组合并完成独立复审。按发布流程签收和打标。 |
 
 <a id="7-v06路线阶段与拆分边界矩阵2026-10-16"></a>
