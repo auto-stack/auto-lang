@@ -117,18 +117,22 @@ def invocations(groups, test_name=None):
             expression = '(' + expression + f') and not test(/{LINUX_NAMESPACE}/)'
         if os.environ.get('T3_MILESTONE') != '1':
             expression = '(' + expression + ') and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)'
-        if test_name:
-            g.pop('required_tests', None)
-            # Windows daily spans two Cargo invocations. A name may live in
-            # either one. The aggregate still requires a real PASS.
-            if (len(groups) == 2 and {item['name'] for item in groups} == {'daily', 'daily-core'}):
-                g['daily_navigation'] = True
-            # Deliberate navigation inside the fixed selected groups, not a global scan.
-            if not all(c.isalnum() or c in '_:-./' for c in test_name):
-                raise ValueError('unsupported test-name characters')
-            expression = '(' + expression + ') and test(' + test_name + ')'
         g['expression'] = expression
-    return list(merged.values())
+    return narrow_tests(list(merged.values()), test_name)
+
+
+def narrow_tests(plan, test_name):
+    if test_name is None:
+        return plan
+    if not test_name or not all(char.isalnum() or char in '_:-./' for char in test_name):
+        raise ValueError('unsupported test-name characters')
+    daily_pair = {name for group in plan for name in group['groups']} == {'daily', 'daily-core'}
+    for group in plan:
+        group.pop('required_tests', None)
+        if daily_pair:
+            group['daily_navigation'] = True
+        group['expression'] = '(' + group['expression'] + ') and test(' + test_name + ')'
+    return plan
 
 
 def owned_target_override():
@@ -961,6 +965,12 @@ def main(argv=None):
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
             verify_prepared(manifest)
             plan = plan_from_manifest(manifest)
+            if args.test_name:
+                if any(group['runner'] != 'nextest' for group in plan):
+                    ap.error('prepared --test-name requires nextest groups')
+                if args.groups and {name for group in plan for name in group['groups']} != set(summary['selected_groups']):
+                    ap.error('prepared --test-name requires matching groups')
+                narrow_tests(plan, args.test_name)
             prepared_by_index = {entry['index']: entry for entry in manifest['invocations']}
             summary['invocations'] = plan
         else:

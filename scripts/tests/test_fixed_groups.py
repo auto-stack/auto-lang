@@ -2248,6 +2248,27 @@ class PreparedRunGate(unittest.TestCase):
             self.assertFalse((Path(temp) / 'target/test-groups/active').exists(),
                              'a consumed preparation must release its lease')
 
+    def test_named_prepared_replay_intersects_manifest_filter(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(fixed, 'execution_lease', functools.partial(REAL_LEASE, Path(temp))), \
+                mock.patch.object(fixed, 'execute_plan', return_value=0) as execute:
+            path = Path(temp) / 'prepared.json'
+            manifest = self._manifest(temp)
+            expression = 'all() and not test(/performance::/)'
+            manifest['invocations'][0].update(expression=expression, required_tests=['other'])
+            path.write_text(json.dumps(manifest), encoding='utf-8')
+            args = ['ace-lowering', '--run-prepared', str(path), '--out', str(Path(temp) / 'run')]
+            self.assertEqual(fixed.main(args + ['--test-name', 'just_one', '--ignored']), 0)
+            plan, _, summary, options, entries = execute.call_args.args
+            self.assertTrue(options.ignored)
+            self.assertEqual(plan[0]['expression'], '(' + expression + ') and test(just_one)')
+            self.assertEqual(summary['invocations'], plan)
+            self.assertNotIn('required_tests', plan[0])
+            self.assertEqual(entries[0]['expression'], expression)
+            self.assertEqual(fixed.main(args), 0)
+            self.assertEqual(execute.call_args.args[0][0]['expression'], expression)
+            self.assertEqual(execute.call_args.args[0][0]['required_tests'], ['other'])
+
     def test_prepared_source_change_after_selection_fails_before_execution(self):
         with mock.patch.object(fixed, 'checkout_state', return_value='changed'):
             with self.assertRaisesRegex(ValueError, 'checkout changed after verification'):
