@@ -2191,8 +2191,9 @@ class PreparedRunGate(unittest.TestCase):
             good = home / 'good'; good.mkdir()
             (good / 'prepared.json').write_text(json.dumps(self._manifest(temp)), encoding='utf-8')
             with mock.patch.object(fixed, 'PREPARED_ROOT', home):
-                self.assertEqual(fixed.find_matching_manifest(['ace-lowering']),
-                                 good / 'prepared.json')
+                path, manifest = fixed.find_matching_manifest(['ace-lowering'])
+                self.assertEqual(path, good / 'prepared.json')
+                self.assertEqual(manifest, json.loads(path.read_text(encoding='utf-8')))
                 self.assertIsNone(fixed.find_matching_manifest(['ace-lowering', 'ace-source']))
 
     def test_ordinary_ace_entry_requires_preparation_before_any_run(self):
@@ -2235,8 +2236,10 @@ class PreparedRunGate(unittest.TestCase):
             home.mkdir()
             path = home / 'prepared.json'
             path.write_text(json.dumps(self._manifest(temp)), encoding='utf-8')
-            with mock.patch.object(fixed, 'find_matching_manifest', return_value=path):
+            with mock.patch.object(fixed, 'PREPARED_ROOT', Path(temp)), \
+                    mock.patch.object(fixed, 'verify_prepared', wraps=fixed.verify_prepared) as verify:
                 self.assertEqual(fixed.main(['ace-lowering']), 0)
+                verify.assert_called_once()
             execute.assert_called_once()
             summary = execute.call_args.args[2]
             self.assertEqual(summary['prepared_from'], str(path))
@@ -2244,6 +2247,12 @@ class PreparedRunGate(unittest.TestCase):
             self.assertTrue(execute.call_args.args[4][0]['archive'])
             self.assertFalse((Path(temp) / 'target/test-groups/active').exists(),
                              'a consumed preparation must release its lease')
+
+    def test_prepared_source_change_after_selection_fails_before_execution(self):
+        with mock.patch.object(fixed, 'checkout_state', return_value='changed'):
+            with self.assertRaisesRegex(ValueError, 'checkout changed after verification'):
+                fixed.execute_plan([], None, {'prepared_source_state': 'original'}, None, {})
+
 
 class PerformanceSelection(unittest.TestCase):
     """PLAN-1098 T-03: formal timing cases are selected by ace-perf only."""

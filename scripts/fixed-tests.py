@@ -638,7 +638,7 @@ def find_matching_manifest(names):
             verify_prepared(manifest)
         except (ValueError, OSError):
             continue
-        return path
+        return path, manifest
     return None
 
 
@@ -656,6 +656,11 @@ def archive_args(group):
     return out
 
 
+def file_sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
 def build_archive(group, output, env, index):
     cwd = ROOT / group['workspace']
     target = (output / ('archive-%d.tar.zst' % index)).resolve()
@@ -664,7 +669,7 @@ def build_archive(group, output, env, index):
                             cwd, env, output, 'archive-%d' % index, preparation=True)
     if result.returncode:
         raise ValueError('selected Cargo target archive preparation failed')
-    return {'path': str(target), 'sha256': hashlib.sha256(target.read_bytes()).hexdigest(),
+    return {'path': str(target), 'sha256': file_sha256(target),
             'bytes': target.stat().st_size, 'argv': record['argv']}
 
 
@@ -771,7 +776,7 @@ def verify_prepared(manifest):
     verified = {}
     def check_hash(path, digest):
         if path not in verified and path.is_file():
-            verified[path] = hashlib.sha256(path.read_bytes()).hexdigest()
+            verified[path] = file_sha256(path)
         return path in verified and verified[path] == digest
 
     for index, entry in enumerate(manifest.get('invocations', [])):
@@ -964,14 +969,13 @@ def main(argv=None):
                          if group['domain'] == 'ace' and name not in QUICK]
             # Explicit ignored-only manual replay keeps its own entry discipline.
             if ace_names and not args.discover_only and not args.ignored:
-                manifest_path = find_matching_manifest(ace_names)
-                if manifest_path is None:
+                match = find_matching_manifest(ace_names)
+                if match is None:
                     raise ValueError(
                         'PREPARATION_REQUIRED: no verified prepared manifest covers ' +
                         ', '.join(ace_names) + '; run: python scripts/fixed-tests.py ' +
                         ' '.join(ace_names) + ' --prepare-only')
-                manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-                verify_prepared(manifest)
+                manifest_path, manifest = match
                 by_groups = {tuple(entry['groups']): entry for entry in manifest['invocations']}
                 prepared_by_index = {}
                 missing = []
@@ -996,6 +1000,8 @@ def main(argv=None):
 def execute_plan(plan, output, summary, args, prepared_by_index=None):
     prepared = {tool for entry in (prepared_by_index or {}).values() for tool in entry['tools']}
     before = checkout_state()
+    if prepared_by_index is not None and summary.get('prepared_source_state') != before:
+        raise ValueError('PREPARATION_REQUIRED: checkout changed after verification')
     summary['source_state'] = before
     from prepare_tools import toolchain_marker
     summary['timing_environment'] = {

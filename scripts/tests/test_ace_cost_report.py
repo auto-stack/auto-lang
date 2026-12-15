@@ -45,12 +45,28 @@ class QuickBudget(unittest.TestCase):
         self.assertIn('separate preparation): reused', fixed_cost.render(record))
 
     def test_warm_boundary_and_first_build(self):
-        for limit in (10, 60):
+        for limit in (10, 60, 300):
             for seconds, status in [(0, 'OK'), (0.8 * limit, 'WARN'), (limit, 'WARN'),
                                     (limit + 0.001, 'OVER')]:
                 self.assertEqual(self.budget['classify'](seconds, 'warm', limit), status)
             for state in ('cold', 'incremental'):
                 self.assertEqual(self.budget['classify'](1000, state, limit), 'OBSERVED')
+
+    def test_ace_requires_all_normal_prepared_groups(self):
+        groups = ['ace-workspace', 'ace-adapters', 'ace-batch', 'ace-facade']
+        self.assertIsNone(fixed_cost.quick_warning(groups[:1], 1000))
+        self.assertIsNone(fixed_cost.quick_warning(groups, 239.999))
+        self.assertIn('300s', fixed_cost.quick_warning(groups, 240))
+        rows = [dict(group=name, executed=1, outcome='PASS') for name in groups]
+        cost = dict(complete=True, selection=groups, groups=rows, environment={'prepared': True})
+        validate = self.budget['validate_coverage']
+        validate('ace', cost)
+        for change in [dict(complete=False), dict(selection=groups[:-1]), dict(groups=rows[:-1]),
+                       dict(groups=[*rows[:-1], rows[0]]), dict(environment={}),
+                       dict(environment={'prepared': True, 'debug_tools': True}),
+                       dict(groups=[*rows[:-1], dict(rows[-1], executed=0)])]:
+            with self.assertRaises(ValueError):
+                validate('ace', {**cost, **change})
 
     def test_failed_cargo_cannot_write_a_passing_budget(self):
         with tempfile.TemporaryDirectory() as tmp:

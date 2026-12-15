@@ -8,13 +8,14 @@ def valid_seconds(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-QUICK_LIMITS = {'smoke': 10, 'daily': 60, 'default': 60}
+QUICK_LIMITS = {'smoke': 10, 'daily': 60, 'default': 60, 'ace': 300}
+ACE_GROUPS = ['ace-workspace', 'ace-adapters', 'ace-batch', 'ace-facade']
 
 
 def quick_warning(selection, seconds):
-    if selection not in (['smoke'], ['daily'], ['daily', 'daily-core']):
+    if selection not in (['smoke'], ['daily'], ['daily', 'daily-core'], ACE_GROUPS):
         return None
-    limit = QUICK_LIMITS[selection[0]]
+    limit = QUICK_LIMITS['ace' if selection == ACE_GROUPS else selection[0]]
     if seconds >= 0.8 * limit:
         return (f"Time warning: driver alone took {seconds:.3f}s. "
                 f"Check the {limit}s warm command budget using scripts/test-budget.py.")

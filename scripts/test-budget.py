@@ -20,9 +20,25 @@ def classify(elapsed, state, limit):
     return 'OVER' if elapsed > limit else 'WARN' if elapsed >= 0.8 * limit else 'OK'
 
 
+def validate_coverage(entry, cost):
+    if entry == 'ace':
+        expected = fixed_cost.ACE_GROUPS
+        environment = cost.get('environment') or {}
+        if (not environment.get('prepared') or environment.get('debug_tools')
+                or [group['group'] for group in cost['groups']] != expected):
+            raise ValueError('requires all four prepared ACE groups with normal tools')
+    else:
+        expected = ['smoke'] if entry == 'smoke' else ['daily']
+        if entry != 'smoke' and os.name == 'nt':
+            expected.append('daily-core')
+    if not cost['complete'] or cost['selection'] != expected or any(
+            group['outcome'] != 'PASS' or not group['executed'] for group in cost['groups']):
+        raise ValueError(f'missing required {entry} coverage')
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('entry', choices=['default', 'daily', 'smoke'])
+    cli.add_argument('entry', choices=fixed_cost.QUICK_LIMITS)
     cli.add_argument('--out', type=Path, required=True, help='fresh output directory')
     cli.add_argument('--state', choices=['cold', 'incremental', 'warm'], required=True,
                      help='caller-declared state; only warm enforces the limit')
@@ -38,22 +54,23 @@ def main():
     if code:
         return code
     cost = fixed_cost.summarize(json.loads((output / 'results.json').read_text(encoding='utf-8')))
-    expected = ['smoke'] if args.entry == 'smoke' else ['daily']
-    if args.entry != 'smoke' and os.name == 'nt':
-        expected.append('daily-core')
-    if not cost['complete'] or cost['selection'] != expected or any(
-            g['outcome'] != 'PASS' or not g['executed'] for g in cost['groups']):
-        raise ValueError('missing required daily coverage')
+    validate_coverage(args.entry, cost)
     record = {**cost, 'command_seconds': elapsed, 'state': args.state,
               'limit_seconds': fixed_cost.QUICK_LIMITS[args.entry]}
     status = classify(elapsed, args.state, record['limit_seconds'])
     record['budget'] = status
+    if args.entry == 'ace':
+        record['over_seconds'] = max(0, elapsed - record['limit_seconds'])
+        print(fixed_cost.render(record))
+        print(f"ACE command over target: {record['over_seconds']:.3f}s")
     if args.baseline:
         old = json.loads(args.baseline.read_text(encoding='utf-8'))
         if (args.state != 'warm' or old.get('state') != 'warm'
                 or not fixed_cost.valid_seconds(old.get('command_seconds'))
                 or old.get('limit_seconds') != record['limit_seconds']):
             raise ValueError('compare like warm runs only')
+        if args.entry == 'ace':
+            validate_coverage('ace', old)
         delta = fixed_cost.compare(record, old)
         delta['command_delta_seconds'] = elapsed - old['command_seconds']
         delta['regression'] = elapsed > 1.2 * old['command_seconds'] and delta['command_delta_seconds'] > 3

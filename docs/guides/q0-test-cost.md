@@ -29,6 +29,25 @@ python scripts/test-budget.py default --state warm --baseline "$P/day1/budget.js
 
 计时从启动 Cargo 到进程返回，包含命令内实际发生的构建、发现、执行和清理。default 调用无组名入口。功能失败保留原退出码。普通入口的驱动计时达到预算 80% 时也会提醒，这个计时不含 Cargo 启动。外部计时的热启动达到预算 80% 提醒，超过 10 秒（smoke）或 60 秒（daily/default）时完整跑完并返回非零。冷启动、增量只记时。比较报告有升幅提示时先检查机器负载和重建原因，即使绝对值仍达标也要解释。
 
+## ACE 聚合预算与慢例归因（Q1）
+
+使用同一专树、冻结提交和独占窗口。`cargo t ace --prepare-only` 默认把普通工具清单和归档放在该树的 `target/test-groups/prepared`，由普通入口自动查找并核验。准备时间另报，不计入热执行。`$P` 是已登记的材料目录，`ace-warm` 必须是新目录。
+
+```powershell
+cargo t ace --prepare-only --timings
+python -B scripts/test-budget.py ace --state warm --out "$P/ace-warm"
+```
+
+只有 workspace、adapters、batch、facade 四组完整执行、各有实际通过项且未使用调试工具时，才对普通 `cargo t ace` 整命令签发预算记录。240 秒提醒，300 秒整仍达标；超出时写 `budget.json` 的 `over_seconds` 并返回 1，不中断测试。功能失败保留原退出码，不产生达标记录。可用 `--baseline` 比较同环境的完整热测；功能门和性能目标分别判读，不按累计用例时间估计墙钟收益。
+
+定向分析 1256 和 1286 可在独占窗口临时设置 `$env:ACE_CASE_TIMINGS='1'`，用下列命令观察 `ACE_STAGE`（用例、阶段、微秒）；分析后恢复原环境。不要用定向结果充当全套收据。
+
+```powershell
+cargo nextest run --locked -p ace-av --test conformance --features ace-av/test-case-batch --config-file .config/nextest-full.toml --ignore-default-filter -E 'test(/stdlib_1256_batch2|universal_corpus_shard_0/)' --no-capture --no-fail-fast
+```
+
+`front.*` 含模块装配和检查；`emit.*` 含后端生成、存储及其后到达标记前的文件操作；`cl` 包含工具链探测、环境准备、编译和链接；`rustc` 含编译、链接及受控进程开销。1286 的后端名表示本轮余下操作（如执行、断言、清理），`ac` 包括构建。优先核对各阶段和并发负载，再决定优化对象。
+
 ## 定位增量
 
 1. 看 `results.json` 的实际选组、首败、缺终态和资源上限。检查准备日志的 profile、工具重建、提供方预热与归档成本。准备失败时没有有效执行成绩。
