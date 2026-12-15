@@ -28,6 +28,37 @@ import build_storage
 REAL_LEASE = fixed.execution_lease
 
 
+class PureBatchTests(unittest.TestCase):
+    def test_individual_terminals_are_authoritative(self):
+        expected = {'bin$one': {'test': 'one'}, 'bin$two': {'test': 'two'}}
+        summary = b'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 50 filtered out;'
+        lines = b'test one ... ok\ntest two ... ok\n'
+        report = fixed.pure_terminals(lines + summary, expected)
+        self.assertEqual(set(report['results']), set(expected))
+        self.assertFalse(report['errors'])
+        self.assertTrue(fixed.pure_terminals(summary, expected)['errors'])
+        self.assertTrue(fixed.pure_terminals(lines, expected)['errors'])
+        failed = fixed.pure_terminals(lines.replace(b'one ... ok', b'one ... FAILED'), expected)
+        self.assertTrue(failed['errors'])
+        self.assertEqual(failed['results']['bin$two']['event'], 'ok')
+        for bad in (lines + lines, lines.replace(b'one', b'extra'), lines.replace(b'ok', b'ignored')):
+            with self.assertRaises(ValueError):
+                fixed.pure_terminals(bad + summary, expected)
+
+    def test_pure_batch_is_explicit_and_cannot_escape_the_archive(self):
+        binary = 'ace-av::conformance'
+        for module, (count, _) in fixed.PURE_MODULES.items():
+            selected = {index: dict(binary=binary, ignored=False, test=f'{module}::item{index}')
+                        for index in range(count)}
+            document = {'rust-suites': {binary: {'binary-path': str(ROOT / 'Cargo.toml')}}}
+            with tempfile.TemporaryDirectory() as extraction:
+                with self.assertRaisesRegex(ValueError, 'outside'):
+                    fixed.pure_command(module, extraction, document, selected)
+                selected[0]['ignored'] = True
+                with self.assertRaisesRegex(ValueError, 'selection drift'):
+                    fixed.pure_command(module, extraction, document, selected)
+
+
 class RustPathsTests(unittest.TestCase):
     def test_no_new_overrides_for_explicit_tools_or_custom_compiler(self):
         with mock.patch.object(fixed, 'capture') as capture:

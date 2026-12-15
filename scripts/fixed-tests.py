@@ -367,7 +367,53 @@ def seed_msvc_paths(env, output):
         return
 
 
-def run_rust(group, output, env, ignored=False, discover_only=False, archive=None, *, tool_receipts=()):
+PURE_MODULES = {
+    'av_owned_semantics': (25, 'b8f4512beab39dde7de0f3b70364ffc412213eb5d51afbb84ae7e2aec68c134f'),
+    'av_closures_semantics': (33, 'a289e20e4ae85c876b79befcc3f3b43ed434317c9f1fa3d8d4494d5753e3f88e'),
+}
+
+
+def pure_command(module, extraction, document, expected):
+    count, digest = PURE_MODULES[module]
+    source = ROOT / 'crates/av/tests/cases' / (module + '.rs')
+    if hashlib.sha256(source.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != digest:
+        raise ValueError('pure module changed; review isolation before batching')
+    binary = 'ace-av::conformance'
+    if len(expected) != count or any(row['binary'] != binary or row['ignored']
+                                     or not row['test'].startswith(module + '::') for row in expected.values()):
+        raise ValueError('pure batch selection drift')
+    suite = document['rust-suites'][binary]
+    executable = Path(suite['binary-path']).resolve(strict=True)
+    if not executable.is_relative_to(Path(extraction).resolve() / 'target'):
+        raise ValueError('pure batch binary outside the prepared extraction')
+    return [str(executable), '--test-threads=1', '--format', 'pretty', '--color', 'never',
+            '--exact', *sorted(row['test'] for row in expected.values())], Path(suite['cwd'])
+
+
+def pure_terminals(raw, expected):
+    names = {row['test']: key for key, row in expected.items()}
+    events = []
+    lines = raw.decode('utf-8', errors='replace').splitlines()
+    for line in lines:
+        if not line.startswith('test '):
+            continue
+        name, separator, status = line[5:].partition(' ... ')
+        if not separator:
+            continue
+        if name not in names or status not in ('ok', 'FAILED'):
+            raise ValueError('unexpected pure batch terminal: ' + line[:200])
+        events.append(json.dumps(dict(type='test', name=names[name], event='ok' if status == 'ok' else 'failed')))
+    result = terminal_results('\n'.join(events).encode(), expected)
+    summary = f'test result: ok. {len(expected)} passed; 0 failed; 0 ignored; 0 measured; '
+    if not any(line.startswith(summary) for line in lines):
+        result['errors'].append('missing successful libtest batch summary')
+    result['max_parallel_tests_observed'] = int(bool(events))
+    result['pure_batch'] = True
+    return result
+
+
+def run_rust(group, output, env, ignored=False, discover_only=False, archive=None, *, tool_receipts=(),
+             pure_batch=None):
     env = dict(env)
     env.pop('CARGO_TARGET_DIR', None)
     cwd = ROOT / group['workspace']
@@ -399,6 +445,9 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         listing_args = args[:-2] if ignored else args
         listing_argv = ['cargo', 'nextest', 'list', *listing_args, '--run-ignored', 'all', '--message-format', 'json']
         inventory_runner = None
+    if pure_batch:
+        module, extraction = pure_batch
+        listing_argv += ['--extract-to', str(extraction)]
     listing, prep = invoke(listing_argv, cwd, env, output, 'discovery', preparation=True)
     if listing.returncode:
         raise ValueError('selected Cargo target discovery/build failed')
@@ -443,14 +492,17 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
     # Native resources/nextest isolation remain in the original configuration.
     env.pop('ACE_TEST_MSVC_PATHS', None)
-    if (os.name == 'nt' and archive is not None and not ignored and len(expected) > 1
+    if pure_batch:
+        argv, cwd = pure_command(module, extraction, document, expected)
+    elif (os.name == 'nt' and archive is not None and not ignored and len(expected) > 1
             and group['groups'] in (['ace-workspace'], ['ace-a2x'], ['ace-av'])):
         seed_rust_paths(env, output)
         seed_msvc_paths(env, output)
     result, execution = invoke(argv, cwd, env, output, 'run', timeout=group.get('timeout_seconds') or (14400 if os.environ.get('T3_MILESTONE') == '1' else 1800))
     known = {suite['package-name'] + '::' + suite['binary-name'] + '$' + name
              for suite in document['rust-suites'].values() for name in suite.get('testcases', {})}
-    terminals = terminal_results(result.stdout, expected, known - expected.keys())
+    terminals = (pure_terminals(result.stdout, expected) if pure_batch
+                 else terminal_results(result.stdout, expected, known - expected.keys()))
     from execution_trace import collect, validate_bindings
     children = collect(trace, trace_id)
     child_validation = validate_bindings(bound, children)
@@ -943,6 +995,7 @@ def main(argv=None):
     ap.add_argument('--out', type=Path)
     ap.add_argument('--ignored', action='store_true', help='explicit ignored-only manual replay')
     ap.add_argument('--test-name', help='optional native test navigation inside the selected groups')
+    ap.add_argument('--pure-batch', action='store_true', help='opt-in single-process replay of a reviewed AV module')
     ap.add_argument('--prepare-only', action='store_true',
                     help='build the selected configurations/tools into a prepared manifest; execute no bodies')
     ap.add_argument('--debug-tools', action='store_true',
@@ -953,6 +1006,11 @@ def main(argv=None):
     ap.add_argument('--linux-revision', help='expected Git revision of the Linux bundle')
     ap.add_argument('--linux-manifest-sha256', help='expected SHA-256 from Windows preparation')
     args = ap.parse_args(argv)
+    if args.pure_batch and (os.name != 'nt' or args.groups != ['ace-workspace']
+                            or args.test_name not in {module + '::' for module in PURE_MODULES}
+                            or args.ignored or args.prepare_only or args.run_prepared or args.discover_only
+                            or args.timings or os.environ.get('AUTO_TEST_PROCESS_PROFILE') == '1'):
+        ap.error('--pure-batch requires Windows ace-workspace --test-name <reviewed AV module>:: without profiling')
     if args.debug_tools and not args.prepare_only:
         ap.error('--debug-tools requires --prepare-only')
     if args.prepare_only and args.run_prepared:
@@ -1135,7 +1193,13 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
             env.update(extra)
             print('Running ' + ', '.join(group['groups']), flush=True)
             archive = (entry or {}).get('archive')
-            if group['runner'] == 'nextest':
+            if getattr(args, 'pure_batch', False):
+                if not archive:
+                    raise ValueError('pure batch requires a verified archive')
+                with tempfile.TemporaryDirectory(prefix='ace-batch-') as extraction:
+                    result = run_rust(group, destination, env, archive=archive, tool_receipts=receipts,
+                                      pure_batch=(args.test_name[:-2], extraction))
+            elif group['runner'] == 'nextest':
                 result = run_rust(group, destination, env, args.ignored, args.discover_only,
                                   archive=archive, tool_receipts=receipts)
             elif group['runner'] == 'python':
