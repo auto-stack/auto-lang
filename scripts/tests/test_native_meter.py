@@ -2,6 +2,7 @@ import os
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-governance"))
 from native_meter import api, measure
@@ -9,6 +10,40 @@ from native_meter import api, measure
 
 @unittest.skipUnless(os.name == "nt", "native Windows process-tree meter")
 class NativeMeter(unittest.TestCase):
+    def test_profile_tracks_nested_job_and_keeps_arguments_private(self):
+        library = str(Path(__file__).resolve().parents[1] / 'test-governance')
+        code = ("import sys; sys.path.insert(0," + repr(library) + "); "
+                "from native_meter import measure; "
+                "result=measure([sys.executable,'-c','sum(range(1000000))','private-value']); "
+                "sys.exit(result['exit'])")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'profile.json'
+            measured = measure([sys.executable, '-c', code], process_profile=path)
+            text = path.read_text(encoding='utf-8')
+        self.assertIsNone(measured['error'])
+        self.assertEqual(measured['exit'], 0, measured['stderr'])
+        self.assertNotIn('private-value', text)
+        report = json.loads(text)
+        self.assertEqual(report['summary'], measured['process_profile'])
+        self.assertIsNone(report['summary']['profile_error'])
+        self.assertEqual(report['summary']['timed'], measured['job_processes'])
+        processes = report['processes']
+        self.assertEqual(len(processes), measured['job_processes'])
+        self.assertTrue(all(row['elapsed_ms'] >= 0 for row in processes))
+        self.assertAlmostEqual(sum(row['cpu_ms'] for row in processes) + report['summary']['cpu_gap_ms'],
+                               measured['workload_cpu_ms'])
+        python = [row for row in processes if row['image'] == Path(sys.executable).name.lower()]
+        self.assertEqual(len(python), 2)
+        self.assertEqual(python[1]['parent'], python[0]['pid'])
+
+    def test_profile_keeps_deadline_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'profile.json'
+            result = measure([sys.executable, '-c', 'import time; time.sleep(30)'],
+                             timeout=0.25, process_profile=path)
+            self.assertEqual(result['error'], 'deadline')
+            self.assertEqual(json.loads(path.read_bytes())['summary']['error'], 'deadline')
+
     def test_exited_parent_with_live_child_is_diagnosed_and_reaped(self):
         code = ("import subprocess,sys; p=subprocess.Popen([sys.executable,'-c',"
                 "'import time; time.sleep(30)'],stdin=subprocess.DEVNULL,"
@@ -39,6 +74,7 @@ class NativeMeter(unittest.TestCase):
                 "from native_meter import measure; r=measure([sys.executable,'-c'," + repr(spin) + "]); "
                 "print(json.dumps({k:v for k,v in r.items() if k not in ('stdout','stderr')}))")
         outer = measure([sys.executable, "-c", code])
+        self.assertNotIn('process_profile', outer)
         self.assertIsNone(outer["error"])
         self.assertEqual(outer["exit"], 0, outer["stderr"])
         inner = json.loads(outer["stdout"])

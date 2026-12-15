@@ -32,7 +32,7 @@ def compiler_auxiliaries_reaped(measured):
 
 
 def capture(argv, *, cwd=None, env=None, timeout=1800, output_cap=64 << 20, error_cap=16 << 20,
-            compiler_auxiliary_cleanup=False):
+            compiler_auxiliary_cleanup=False, process_profile=None):
     argv = [os.fspath(value) for value in argv]
     if (Path(argv[0]).name.lower() in ('cargo', 'cargo.exe') and len(argv) > 1
             and argv[1] in ('build', 'test', 'nextest', 'check', 'run')
@@ -45,7 +45,7 @@ def capture(argv, *, cwd=None, env=None, timeout=1800, output_cap=64 << 20, erro
         return result
     from native_meter import measure
     measured = measure(argv, cwd=cwd, env=env, timeout=timeout,
-                       output_cap=output_cap, error_cap=error_cap)
+                       output_cap=output_cap, error_cap=error_cap, process_profile=process_profile)
     stdout, stderr = measured.pop('stdout'), measured.pop('stderr')
     # An exited parent is not successful preparation while descendants remain.
     code = 124 if measured['error'] else measured['exit']

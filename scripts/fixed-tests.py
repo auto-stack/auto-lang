@@ -252,8 +252,13 @@ def terminal_results(raw, expected, allowed_skips=()):
 
 
 def invoke(argv, cwd, env, output, label, timeout=1800, preparation=False):
+    profile = {}
+    if label == 'run' and env.get('AUTO_TEST_PROCESS_PROFILE') == '1':
+        if os.name != 'nt':
+            raise ValueError('process profiling requires Windows Job accounting')
+        profile['process_profile'] = output / 'run.processes.json'
     result = capture(argv, cwd=cwd, env=env, timeout=timeout,
-                     compiler_auxiliary_cleanup=preparation)
+                     compiler_auxiliary_cleanup=preparation, **profile)
     (output / (label + '.stdout')).write_bytes(result.stdout)
     (output / (label + '.stderr')).write_bytes(result.stderr)
     record = {'argv': [str(a) for a in argv], 'cwd': str(cwd), 'exit': result.returncode,

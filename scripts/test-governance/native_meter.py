@@ -172,7 +172,8 @@ def workload_environment(env=None, root=None):
     return effective
 
 
-def measure(argv, *, cwd=None, env=None, timeout=600, output_cap=16 << 20, error_cap=1 << 20):
+def measure(argv, *, cwd=None, env=None, timeout=600, output_cap=16 << 20, error_cap=1 << 20,
+            process_profile=None):
     effective_env = workload_environment(env)
     kernel = api()
     start = time.perf_counter()
@@ -186,11 +187,15 @@ def measure(argv, *, cwd=None, env=None, timeout=600, output_cap=16 << 20, error
     failure = None
     live_after_exit = None
     accounting, memory = Accounting(), Extended()
+    profiler = None
     try:
         limits = Extended()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         required(kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)),
                  "SetInformationJobObject")
+        if process_profile is not None:
+            from process_profile import JobProfile
+            profiler = JobProfile(kernel, job)
         child = subprocess.Popen(argv, cwd=cwd, env=effective_env, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  creationflags=0x4 | 0x08000000)
@@ -259,7 +264,11 @@ def measure(argv, *, cwd=None, env=None, timeout=600, output_cap=16 << 20, error
             kernel.TerminateJobObject(job, 124)
             child.kill()
             child.wait(timeout=5)
-        kernel.CloseHandle(job)
+        try:
+            if profiler is not None:
+                profiler.stop()
+        finally:
+            kernel.CloseHandle(job)
         grace = time.monotonic() + 2
         for thread in threads:
             thread.join(max(0, grace-time.monotonic()))
@@ -280,4 +289,6 @@ def measure(argv, *, cwd=None, env=None, timeout=600, output_cap=16 << 20, error
             "stdout": bytes(output), "stderr": bytes(errors)}
     if live_after_exit is not None:
         result['live_after_exit'] = live_after_exit
+    if profiler is not None:
+        result['process_profile'] = profiler.save(process_profile, result)
     return result
