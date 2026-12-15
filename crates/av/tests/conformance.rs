@@ -1,3 +1,26 @@
+struct CaseTiming<'tag> {
+    tag: &'tag str,
+    start: Option<std::time::Instant>,
+}
+
+impl<'tag> CaseTiming<'tag> {
+    fn new(tag: &'tag str) -> Self {
+        Self {
+            tag,
+            start: std::env::var_os("ACE_CASE_TIMINGS")
+                .is_some_and(|value| value == "1")
+                .then(std::time::Instant::now),
+        }
+    }
+
+    fn mark(&mut self, stage: &str) {
+        if let Some(start) = &mut self.start {
+            eprintln!("ACE_STAGE\t{}\t{stage}\t{}", self.tag, start.elapsed().as_micros());
+            *start = std::time::Instant::now();
+        }
+    }
+}
+
 #[path = "cases/c_provider_1125.rs"]
 mod c_provider_1125;
 #[path = "cases/plan105_list_handlers.rs"]

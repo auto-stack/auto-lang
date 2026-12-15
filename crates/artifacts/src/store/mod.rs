@@ -795,7 +795,7 @@ impl ManagedStore {
         fault("after-staging");
         // Drop the temp-space reservation as soon as placements finish; held
         // through the last CAS move exactly like the single put (R4-02).
-        for (chunk_id, _) in staged.iter().map(|c| (c, ())) {
+        for chunk_id in &staged {
             let _chunk_lock = FileGuard::lock_timeout(
                 &self.lock_path(&format!("chunk-{chunk_id}")),
                 true,
@@ -805,13 +805,11 @@ impl ManagedStore {
                 StoreError::Busy(format!("chunk lock for {chunk_id} (holder active)"))
             })?;
             let existed = self.blobs.get(chunk_id).is_some();
+            let staged_file = staging_dir.join(format!("payload-{chunk_id}"));
             let mut placed = false;
             let mut last_err: Option<StoreError> = None;
             for attempt in 0..8 {
-                match self
-                    .blobs
-                    .put(chunk_id, &staging_dir.join(format!("payload-{chunk_id}")))
-                {
+                match self.blobs.install_staged(chunk_id, &staged_file) {
                     Ok(_) => {
                         placed = true;
                         break;
@@ -831,7 +829,6 @@ impl ManagedStore {
                 }
             }
             if !placed {
-                self.discard_own_cas_tmp(chunk_id);
                 return Err(
                     last_err.unwrap_or_else(|| StoreError::Internal("CAS placement failed".into()))
                 );

@@ -385,6 +385,7 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
 }
 
 pub fn run_case(case: &StdlibAdCase) {
+    let mut timing = crate::CaseTiming::new(&case.id);
     let tag = case.id.replace('.', "_");
     let mut av_prod_cache: Option<PackageProduct> = None;
     let needs_av_prod = case
@@ -393,6 +394,7 @@ pub fn run_case(case: &StdlibAdCase) {
         .any(|b| matches!(b.as_str(), "av" | "a2r" | "a2py" | "a2c" | "a2ts"));
     if needs_av_prod {
         av_prod_cache = Some(assemble_case(AssemblyBackend::Av, case));
+        timing.mark("front.av");
     }
 
     for b in &case.backends {
@@ -438,6 +440,7 @@ pub fn run_case(case: &StdlibAdCase) {
             }
             "ac" => {
                 let prod = assemble_case(AssemblyBackend::Ac, case);
+                timing.mark("front.ac");
                 let store = scratch(&format!("{tag}_ac"));
                 let mut driver = MnDriver::ephemeral();
                 let (exe_path, pe_bytes) = if case.profile == "sys" || !case.grants.is_empty() {
@@ -512,7 +515,9 @@ pub fn run_case(case: &StdlibAdCase) {
                     .args(["--edition", "2021", "main.rs", "-o"])
                     .arg(&exe)
                     .current_dir(&dir);
+                timing.mark("emit.rust");
                 let comp = ace_core::link::run_contained_output(&mut rustc_cmd).unwrap();
+                timing.mark("rustc");
                 assert!(comp.status.success(), "rustc {}: {}", case.id, String::from_utf8_lossy(&comp.stderr));
                 let out = Command::new(&exe).output().unwrap();
                 assert!(out.status.success(), "{} A2R exit={:?}", case.id, out.status.code());
@@ -545,6 +550,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     }
                     std::fs::write(fp, bytes).unwrap();
                 }
+                timing.mark("emit.py");
                 let rt = ace_a2x_python::python_runtime_source(&[]);
                 let rt_hash = ace_core::runtime_contract::sha256_hex(rt.as_bytes());
                 let tool = ace_a2x_worker::pyrun::resolve_python(&rt_hash).expect("python");
@@ -577,7 +583,9 @@ pub fn run_case(case: &StdlibAdCase) {
                 }
                 std::fs::write(dir.join("manifest.json"), &tgt.current.manifest).unwrap();
                 let exe = dir.join("app_c.exe");
+                timing.mark("emit.c");
                 ace_a2x_worker::crun::compile_c_fileset(&dir, &exe).expect("a2c cl");
+                timing.mark("cl");
                 let out = Command::new(&exe).current_dir(&dir).output().unwrap();
                 assert!(out.status.success(), "{} A2C exit={:?}", case.id, out.status.code());
                 let stdout = String::from_utf8_lossy(&out.stdout);
@@ -602,6 +610,7 @@ pub fn run_case(case: &StdlibAdCase) {
                 )
                 .expect("a2ts");
                 let _ = std::fs::remove_dir_all(&ts_store);
+                timing.mark("emit.ts");
 
                 let js_store = scratch(&format!("{tag}_js_store"));
                 let js_tgt = PackageA2xTarget::cold_aggregates(
@@ -617,6 +626,7 @@ pub fn run_case(case: &StdlibAdCase) {
                 for (p, bytes) in &js_tgt.current.files {
                     std::fs::write(js_dir.join(p), bytes).unwrap();
                 }
+                timing.mark("emit.js");
                 let out = Command::new(find_node())
                     .arg("a2x_main.mjs")
                     .current_dir(&js_dir)
@@ -634,6 +644,7 @@ pub fn run_case(case: &StdlibAdCase) {
             }
             other => panic!("unsupported backend `{other}` in {}", case.id),
         }
+        timing.mark(b);
     }
 }
 

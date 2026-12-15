@@ -26,7 +26,10 @@ pub fn port_catalog_dep() -> String {
 /// Fingerprint of the full ordered port catalogue bound to this runtime body
 /// (a fragment key input; changing any port contract invalidates fragments).
 pub fn port_catalog_fingerprint() -> String {
-    crate::ports::default_stdlib_port_catalog(RUNTIME_BODY).canonical_fingerprint()
+    static FINGERPRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FINGERPRINT
+        .get_or_init(|| crate::ports::default_stdlib_port_catalog(RUNTIME_BODY).canonical_fingerprint())
+        .clone()
 }
 
 /// Deterministic SHA-256 of the runtime body (binds port contracts and keys).

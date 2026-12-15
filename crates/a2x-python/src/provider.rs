@@ -40,6 +40,11 @@ pub const PY_RT_RECIPE: &str = "a2py-hir-record-text-python-3.11";
 /// Recipe identifier for Python Collections certification.
 pub const PY_COLL_RECIPE: &str = "a2py-hir-collections-python-3.11";
 
+fn catalog_fingerprint() -> &'static str {
+    static FINGERPRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FINGERPRINT.get_or_init(|| default_stdlib_port_catalog(PY_RUNTIME_VERSION).canonical_fingerprint())
+}
+
 /// PLAN-1169: whether any admitted body calls a scheduler-surface intrinsic
 /// (the program then carries the task-scheduler runtime).
 fn view_has_sched_calls(view: &SemanticView<'_>) -> bool {
@@ -112,7 +117,6 @@ impl TargetProvider for PythonTargetProvider {
     }
 
     fn fragment_key_inputs(&self, runtime_sha256: &str) -> Vec<(String, String)> {
-        let catalog = default_stdlib_port_catalog(PY_RUNTIME_VERSION);
         vec![
             (
                 "runtime_version".to_string(),
@@ -122,7 +126,7 @@ impl TargetProvider for PythonTargetProvider {
             ("print_version".to_string(), PY_PRINT_VERSION.to_string()),
             (
                 "stdlib_port_catalog".to_string(),
-                catalog.canonical_fingerprint(),
+                catalog_fingerprint().to_owned(),
             ),
         ]
     }
@@ -260,7 +264,6 @@ impl TargetProvider for PythonTargetProvider {
             ("source_map.json".to_string(), printed.source_map_json),
         ];
 
-        let catalog = default_stdlib_port_catalog(PY_RUNTIME_VERSION);
         let mut manifest = String::new();
         manifest.push_str("{\n");
         manifest.push_str(&format!("  \"schema\": \"{schema}\",\n"));
@@ -275,7 +278,7 @@ impl TargetProvider for PythonTargetProvider {
         manifest.push_str(&format!("  \"print_version\": \"{PY_PRINT_VERSION}\",\n"));
         manifest.push_str(&format!(
             "  \"stdlib_port_catalog\": \"{}\",\n",
-            catalog.canonical_fingerprint()
+            catalog_fingerprint()
         ));
         manifest.push_str(&format!("  \"input_hash\": \"{}\",\n", req.input_hash));
         manifest.push_str(&format!(

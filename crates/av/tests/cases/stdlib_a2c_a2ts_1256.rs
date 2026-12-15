@@ -65,7 +65,9 @@ fn compile_pure(backend: AssemblyBackend, src: &str, _keep_ids: &[&str]) -> Pack
 
 fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<i32>) {
     // 1. AV oracle (computed once and reused across A2C / A2TS)
+    let mut timing = crate::CaseTiming::new(tag);
     let av_prod = compile_pure(AssemblyBackend::Av, src, keep_ids);
+    timing.mark("front.av");
     let av_store = scratch(&format!("{tag}_av"));
     let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
     let mut pio = Win32PlatformIo::default();
@@ -89,6 +91,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     };
 
     // 2. A2C (CTargetProvider + MSVC cl; pure-Auto stdlib_assembled_files has no provider files)
+    timing.mark("av");
     let a2c_store = scratch(&format!("{tag}_a2c_store"));
     let c_target = PackageA2xTarget::cold_aggregates(
         &a2c_store,
@@ -105,8 +108,10 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     }
     std::fs::write(c_build.join("manifest.json"), &c_target.current.manifest).unwrap();
     let c_exe = c_build.join(format!("{tag}.exe"));
+    timing.mark("emit.c");
     ace_a2x_worker::crun::compile_c_fileset(&c_build, &c_exe)
         .unwrap_or_else(|e| panic!("{tag} A2C cl failed: {e}"));
+    timing.mark("cl");
     let c_run = Command::new(&c_exe).current_dir(&c_build).output().unwrap();
     assert!(
         c_run.status.success(),
@@ -122,6 +127,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     let _ = std::fs::remove_dir_all(&c_build);
 
     // 3. A2TS (JavaScriptTargetProvider + node, plus TypeScriptTargetProvider emit)
+    timing.mark("run.c");
     let ts_store = scratch(&format!("{tag}_ts_store"));
     let ts_target = PackageA2xTarget::cold_aggregates(
         &ts_store,
@@ -138,6 +144,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     );
     let _ = std::fs::remove_dir_all(&ts_store);
 
+    timing.mark("emit.ts");
     let js_store = scratch(&format!("{tag}_js_store"));
     let js_target = PackageA2xTarget::cold_aggregates(
         &js_store,
@@ -152,6 +159,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     for (p, bytes) in &js_target.current.files {
         std::fs::write(js_build.join(p), bytes).unwrap();
     }
+    timing.mark("emit.js");
     let js_run = Command::new(find_node())
         .arg("a2x_main.mjs")
         .current_dir(&js_build)
@@ -169,6 +177,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     );
     let _ = std::fs::remove_dir_all(&js_store);
     let _ = std::fs::remove_dir_all(&js_build);
+    timing.mark("run.js");
 }
 
 #[test]

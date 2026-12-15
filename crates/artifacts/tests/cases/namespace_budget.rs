@@ -32,6 +32,36 @@ fn put(store: &ManagedStore, name: &str, byte: u8, size: usize) -> Result<String
     })
 }
 
+#[test]
+fn batch_install_deduplicates_and_preserves_shared_content_on_conflict() {
+    let root = scratch("batch-install-conflict");
+    let store = ManagedStore::open(&root).unwrap();
+    let request = |name: &str, byte| PutRequest {
+        layer: "A04",
+        key: key(name),
+        kind: ChunkKind::DeclSummary,
+        payload: vec![byte; 128],
+        edges: vec![],
+        project: None,
+    };
+    let ids = store
+        .put_artifact_batch(vec![request("first", 1), request("second", 1)])
+        .unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(store.space().blocks_count, 1);
+    let conflict = store.put_artifact_batch(vec![request("third", 1), request("first", 2)]);
+    assert!(matches!(conflict, Err(StoreError::Conflict { .. })));
+    assert!(store.get_artifact("A04", &key("third")).unwrap().is_none());
+    for id in ids {
+        let artifact = store.get_artifact_by_id(&id).unwrap().unwrap();
+        assert_eq!(artifact.payload, vec![1; 128]);
+    }
+    assert_eq!(store.space().blocks_count, 1);
+    assert_eq!(store.space().staging, 0);
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn is_namespace_refusal(e: &StoreError) -> bool {
     matches!(e, StoreError::ResourceExhausted(m) if m.contains("namespace"))
 }

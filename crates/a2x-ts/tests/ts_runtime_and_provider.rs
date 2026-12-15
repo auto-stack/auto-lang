@@ -1101,6 +1101,10 @@ fn tsrt_02_provider_identity_layers_and_legacy_ban() {
 
     for provider in [&ts as &dyn TargetProvider, &js as &dyn TargetProvider] {
         let keys = provider.fragment_key_inputs("deadbeef");
+        let expected = default_stdlib_port_catalog(ace_a2x_ts::runtime::RUNTIME_BODY)
+            .canonical_fingerprint();
+        assert!(keys.contains(&("stdlib_port_catalog".into(), expected)));
+        assert!(keys.contains(&("runtime_sha256".into(), "deadbeef".into())));
         for required in [
             "target_lang",
             "runtime_version",

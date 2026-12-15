@@ -8,11 +8,10 @@ use ace_a2x_core::{
 use ace_core::runtime_contract::sha256_hex;
 
 use crate::lower::{lower_collections_fn, lower_functions, lower_rt_fn, print_fragment};
-use crate::ports::default_stdlib_port_catalog;
 use crate::print::{print_program, TS_PRINT_VERSION};
 use crate::runtime::{
     runtime_body_sha256, script_runtime_body, script_runtime_declaration, A2TS_RUNTIME_VERSION,
-    RUNTIME_BODY,
+    port_catalog_fingerprint,
 };
 use crate::seed::{
     decode_coll_seed, decode_rt_seed, encode_coll_seed, encode_rt_seed, render_coll_seed_helpers,
@@ -115,10 +114,6 @@ impl<const TYPED: bool> ScriptProvider<TYPED> {
             Family::Collections => TS_COLL_FILESET_SCHEMA,
         }
     }
-
-    fn catalog_fingerprint() -> String {
-        default_stdlib_port_catalog(RUNTIME_BODY).canonical_fingerprint()
-    }
 }
 
 impl<const TYPED: bool> TargetProvider for ScriptProvider<TYPED> {
@@ -162,7 +157,7 @@ impl<const TYPED: bool> TargetProvider for ScriptProvider<TYPED> {
             ("print_version".to_string(), TS_PRINT_VERSION.to_string()),
             (
                 "stdlib_port_catalog".to_string(),
-                Self::catalog_fingerprint(),
+                port_catalog_fingerprint(),
             ),
         ]
     }
@@ -307,7 +302,7 @@ impl<const TYPED: bool> TargetProvider for ScriptProvider<TYPED> {
         manifest.push_str(&format!("  \"print_version\": \"{TS_PRINT_VERSION}\",\n"));
         manifest.push_str(&format!(
             "  \"stdlib_port_catalog\": \"{}\",\n",
-            Self::catalog_fingerprint()
+            port_catalog_fingerprint()
         ));
         manifest.push_str(&format!("  \"input_hash\": \"{}\",\n", req.input_hash));
         manifest.push_str(&format!(

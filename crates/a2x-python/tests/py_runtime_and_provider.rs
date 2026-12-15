@@ -225,7 +225,9 @@ fn port_catalog_and_manifest_reject_wrong_producer_or_tamper() {
     let p = PythonTargetProvider;
     assert_eq!(p.descriptor().backend, "auto-a2x-python");
     let key_inputs = p.fragment_key_inputs(&rt_hash);
-    assert!(key_inputs.iter().any(|(k, _)| k == "stdlib_port_catalog"));
+    let expected = default_stdlib_port_catalog(PY_RUNTIME_VERSION).canonical_fingerprint();
+    assert!(key_inputs.contains(&("stdlib_port_catalog".into(), expected)));
+    assert!(key_inputs.contains(&("runtime_sha256".into(), rt_hash.clone())));
 
     let files = vec![(
         "generated.py".to_string(),

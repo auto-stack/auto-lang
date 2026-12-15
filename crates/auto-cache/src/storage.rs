@@ -100,6 +100,15 @@ impl BlobStore {
         Ok(dest)
     }
 
+    pub fn install_staged(&self, hash: &str, staged: &Path) -> Result<PathBuf> {
+        let dest = self.hash_to_path(hash);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(staged, &dest)?;
+        Ok(dest)
+    }
+
     /// Get blob path if exists
     ///
     /// # Arguments
@@ -265,6 +274,21 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::Write;
+
+    #[test]
+    fn staged_install_consumes_source_and_replaces_previous_blob() {
+        let root = tempfile::tempdir().unwrap();
+        let store = BlobStore::new(root.path().to_path_buf());
+        let staged = root.path().join("staged");
+        for bytes in [b"old", b"new"] {
+            fs::write(&staged, bytes).unwrap();
+            let dest = store.install_staged("aa11", &staged).unwrap();
+            assert!(!staged.exists());
+            assert_eq!(fs::read(dest).unwrap(), bytes);
+        }
+        assert!(store.install_staged("aa11", &staged).is_err());
+        assert_eq!(fs::read(store.get("aa11").unwrap()).unwrap(), b"new");
+    }
 
     #[test]
     fn inventory_counts_regular_and_tmp_files_but_not_nested_directories() {
