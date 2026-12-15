@@ -9,8 +9,11 @@ fn edge_bytes(edge: &(String, RefKind)) -> impl Iterator<Item = u8> + '_ {
 }
 
 pub(super) fn artifact_id(req: &PutRequest, chunk: &str) -> String {
+    artifact_id_for_key(req, chunk, &req.key.hash())
+}
+
+pub(super) fn artifact_id_for_key(req: &PutRequest, chunk: &str, key_hash: &str) -> String {
     let mut h = DomainHasher::new(&["art/v1"]);
-    let key_hash = req.key.hash();
     let kind = format!("{:?}", req.kind);
     for part in [
         req.layer.as_bytes(),

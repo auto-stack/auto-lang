@@ -767,13 +767,14 @@ impl ManagedStore {
 
         // Frames and identities (after admission — same no-allocation-before-
         // refusal discipline as the single put).
-        let frames: Vec<(Vec<u8>, String, String)> = reqs
+        let frames: Vec<_> = reqs
             .iter()
             .map(|req| {
                 let framed = frame_chunk(req.kind, &req.payload);
                 let chunk_id = ChunkId::from_parts(&[framed.as_slice()]).0;
-                let art_id = Self::artifact_id(req, &chunk_id);
-                (framed, chunk_id, art_id)
+                let key_hash = req.key.hash();
+                let art_id = artifact_identity::artifact_id_for_key(req, &chunk_id, &key_hash);
+                (framed, chunk_id, art_id, key_hash)
             })
             .collect();
 
@@ -785,7 +786,7 @@ impl ManagedStore {
         let mut placed_new: Vec<String> = Vec::new();
         let mut staged: HashSet<String> = HashSet::new();
         fs::create_dir_all(staging_dir)?;
-        for (framed, chunk_id, _) in &frames {
+        for (framed, chunk_id, ..) in &frames {
             if !staged.insert(chunk_id.clone()) {
                 continue; // identical content appears once per batch
             }
@@ -850,18 +851,16 @@ impl ManagedStore {
             let db = self.db.lock().unwrap();
             let tx = db.unchecked_transaction()?;
             for (i, req) in reqs.iter().enumerate() {
-                let (_, chunk_id, art_id) = &frames[i];
-                tx.execute(
+                let (_, chunk_id, art_id, key_hash) = &frames[i];
+                tx.prepare_cached(
                     "INSERT INTO chunks(chunk_id, kind, size, state, created_epoch) VALUES (?1, ?2, ?3, 'live', ?4)
                      ON CONFLICT(chunk_id) DO UPDATE SET state='live' WHERE state != 'live'",
-                    params![chunk_id, req.kind as u8, framed_lens[i], now_secs()],
-                )?;
+                )?.execute(params![chunk_id, req.kind as u8, framed_lens[i], now_secs()])?;
                 let existing: Option<(String, String)> = tx
-                    .query_row(
+                    .prepare_cached(
                         "SELECT artifact_id, payload_chunk FROM artifacts WHERE layer=?1 AND key_hash=?2",
-                        params![req.layer, req.key.hash()],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
+                    )?
+                    .query_row(params![req.layer, key_hash], |row| Ok((row.get(0)?, row.get(1)?)))
                     .optional()?;
                 let existing_is_dead = existing.as_ref().is_some_and(|(_, cid)| {
                     let state: Option<String> = tx
@@ -877,11 +876,11 @@ impl ManagedStore {
                 let existing = if existing_is_dead {
                     tx.execute(
                         "DELETE FROM edges WHERE src IN (SELECT artifact_id FROM artifacts WHERE layer=?1 AND key_hash=?2)",
-                        params![req.layer, req.key.hash()],
+                        params![req.layer, key_hash],
                     )?;
                     tx.execute(
                         "DELETE FROM artifacts WHERE layer=?1 AND key_hash=?2",
-                        params![req.layer, req.key.hash()],
+                        params![req.layer, key_hash],
                     )?;
                     None
                 } else {
@@ -896,21 +895,18 @@ impl ManagedStore {
                                 )));
                             }
                         }
-                        tx.execute(
+                        tx.prepare_cached(
                             "INSERT INTO artifacts(artifact_id, layer, key_hash, key_canonical, payload_chunk, created_epoch) VALUES (?1,?2,?3,?4,?5,?6)",
-                            params![art_id, req.layer, req.key.hash(), req.key.canonical(), chunk_id, now_secs()],
-                        )?;
+                        )?.execute(params![art_id, req.layer, key_hash, req.key.canonical(), chunk_id, now_secs()])?;
                         for (dst, kind) in &req.edges {
-                            tx.execute(
+                            tx.prepare_cached(
                                 "INSERT OR IGNORE INTO edges(src, dst, kind) VALUES (?1, ?2, ?3)",
-                                params![art_id, dst, kind.as_str()],
-                            )?;
+                            )?.execute(params![art_id, dst, kind.as_str()])?;
                         }
                         if let Some(p) = &req.project {
-                            tx.execute(
+                            tx.prepare_cached(
                                 "INSERT OR IGNORE INTO roots(project, artifact, kind) VALUES (?1, ?2, 'soft')",
-                                params![p, art_id],
-                            )?;
+                            )?.execute(params![p, art_id])?;
                         }
                     }
                     Some((id, cid)) if id == art_id && cid == chunk_id => {
@@ -946,7 +942,7 @@ impl ManagedStore {
         // remove the staging directory exactly like the single-put path so
         // the temp-space budget does not accumulate staged residue.
         let _ = fs::remove_dir_all(staging_dir);
-        Ok(frames.into_iter().map(|(_, _, a)| a).collect())
+        Ok(frames.into_iter().map(|(_, _, artifact, _)| artifact).collect())
     }
 
     fn put_inner(&self, req: &PutRequest, staging_dir: &Path) -> Result<String, StoreError> {
@@ -1260,8 +1256,10 @@ impl ManagedStore {
             .db
             .lock()
             .unwrap()
-            .query_row(
+            .prepare_cached(
                 "SELECT a.artifact_id, a.payload_chunk, c.kind FROM artifacts a JOIN chunks c ON c.chunk_id = a.payload_chunk WHERE a.layer=?1 AND a.key_hash=?2",
+            )?
+            .query_row(
                 params![layer, key.hash()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -1304,11 +1302,8 @@ impl ManagedStore {
             .db
             .lock()
             .unwrap()
-            .query_row(
-                "SELECT state FROM chunks WHERE chunk_id=?1",
-                params![chunk_id],
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT state FROM chunks WHERE chunk_id=?1")?
+            .query_row(params![chunk_id], |row| row.get(0))
             .optional()?;
         match state.as_deref() {
             None => return Ok(None), // unknown chunk = miss
