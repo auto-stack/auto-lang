@@ -28,6 +28,23 @@ import build_storage
 REAL_LEASE = fixed.execution_lease
 
 
+class MsvcPathsTests(unittest.TestCase):
+    def test_only_compiler_paths_are_shared(self):
+        raw = ('INCLUDE=inc\r\nLIB=lib\r\nLIBPATH=libs\r\nPath=vc;old;sdk\r\n'
+               'PATHEXT=other\r\nLIB_OTHER=unrelated\r\n').encode('utf-16le')
+        self.assertEqual(fixed.msvc_paths(raw, 'old'), {
+            'INCLUDE': 'inc', 'LIB': 'lib', 'LIBPATH': 'libs', 'prefix': 'vc;', 'suffix': ';sdk'})
+        self.assertIsNone(fixed.msvc_paths(raw, 'missing'))
+        self.assertIsNone(fixed.msvc_paths(raw, ';'))
+        self.assertIsNone(fixed.msvc_paths(b'', 'old'))
+
+    def test_msvc_overrides_keep_original_setup(self):
+        with mock.patch.object(fixed, 'capture') as capture:
+            for name in ('AUTOABI_MSVC_CL', 'A2C_VCVARS64', 'VSCMD_VER', 'INCLUDE', 'LIB', 'LIBPATH'):
+                fixed.seed_msvc_paths({name: 'explicit'}, None)
+            capture.assert_not_called()
+
+
 def workspace_members(workspace):
     """Package names of a workspace's own graph: manifest reading only
     (`--no-deps` neither resolves the lockfile nor compiles anything)."""

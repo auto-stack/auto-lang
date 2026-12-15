@@ -296,6 +296,48 @@ def source_bindings(document, expected, output, inventory_runner=None, *, tool_r
     return bound
 
 
+def msvc_paths(raw, original_path):
+    values = {}
+    for line in raw.decode('utf-16le').splitlines():
+        name, _, value = line.partition('=')
+        if name.upper() in ('INCLUDE', 'LIB', 'LIBPATH', 'PATH') and value:
+            values[name.upper()] = value
+    if len(values) != 4 or not original_path or values['PATH'].count(original_path) != 1:
+        return None
+    values['prefix'], values['suffix'] = values.pop('PATH').split(original_path)
+    return values
+
+
+def seed_msvc_paths(env, output):
+    if any(env.get(key) for key in ('AUTOABI_MSVC_CL', 'A2C_VCVARS64', 'VSCMD_VER', 'INCLUDE', 'LIB', 'LIBPATH')):
+        return
+    locator = Path(r'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe')
+    if not locator.is_file():
+        return
+
+    def probe(name, argv):
+        result = capture(argv, cwd=ROOT, env=env, timeout=30, output_cap=128 << 10, error_cap=1 << 20)
+        if result.measurement:
+            write(output / (name + '.meter.json'), result.measurement)
+        return result.stdout if result.returncode == 0 else b''
+
+    try:
+        location = probe('msvc-locator', [locator, '-latest', '-products', '*', '-requires',
+                                         'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+                                         '-property', 'installationPath', '-utf8']).decode('utf-8-sig').strip()
+        if not Path(location).is_absolute() or any(char in location for char in '"&|<>^%!\r\n'):
+            return
+        script = Path(location) / 'VC/Auxiliary/Build/vcvars64.bat'
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()
+        raw = probe('msvc-setup', ['cmd.exe', '/d', '/u', '/c', 'call', script, '>nul',
+                                   '&&', 'set', 'INCLUDE', '&&', 'set', 'LIB', '&&', 'set', 'PATH'])
+        paths = msvc_paths(raw, env.get('PATH'))
+        if paths and hashlib.sha256(script.read_bytes()).hexdigest() == digest:
+            env['ACE_TEST_MSVC_PATHS'] = json.dumps(dict(paths, script=str(script), sha256=digest))
+    except (OSError, UnicodeError):
+        return
+
+
 def run_rust(group, output, env, ignored=False, discover_only=False, archive=None, *, tool_receipts=()):
     env = dict(env)
     env.pop('CARGO_TARGET_DIR', None)
@@ -371,6 +413,10 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         argv = ['cargo', 'nextest', 'run', *args, '--no-fail-fast', '--no-tests', 'fail',
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
     # Native resources/nextest isolation remain in the original configuration.
+    env.pop('ACE_TEST_MSVC_PATHS', None)
+    if (os.name == 'nt' and archive is not None and not ignored and len(expected) > 1
+            and group['groups'] in (['ace-workspace'], ['ace-a2x'], ['ace-av'])):
+        seed_msvc_paths(env, output)
     result, execution = invoke(argv, cwd, env, output, 'run', timeout=group.get('timeout_seconds') or (14400 if os.environ.get('T3_MILESTONE') == '1' else 1800))
     known = {suite['package-name'] + '::' + suite['binary-name'] + '$' + name
              for suite in document['rust-suites'].values() for name in suite.get('testcases', {})}

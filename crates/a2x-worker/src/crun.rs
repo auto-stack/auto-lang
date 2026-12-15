@@ -155,9 +155,76 @@ fn capture_vcvars_env(
     Ok(map)
 }
 
+fn test_msvc_paths(
+    vcvars: &Path,
+    raw: &str,
+    path: &str,
+) -> Option<std::collections::HashMap<String, String>> {
+    let data: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let field = |name: &str| data.get(name)?.as_str().filter(|text| !text.contains('\0'));
+    if Path::new(field("script")?) != vcvars
+        || field("sha256")? != ace_a2x_core::sha256::sha256_hex(&std::fs::read(vcvars).ok()?)
+    {
+        return None;
+    }
+    let mut paths = std::collections::HashMap::new();
+    for name in ["INCLUDE", "LIB", "LIBPATH"] {
+        let value = field(name)?;
+        if value.is_empty() {
+            return None;
+        }
+        paths.insert(name.to_owned(), value.to_owned());
+    }
+    let joined = format!("{}{}{}", field("prefix")?, path, field("suffix")?);
+    paths.insert("PATH".into(), joined);
+    Some(paths)
+}
+
+#[test]
+fn shared_setup_is_script_bound_and_preserves_the_test_path() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let mut data = serde_json::json!({
+        "script": script,
+        "sha256": ace_a2x_core::sha256::sha256_hex(&std::fs::read(&script).unwrap()),
+        "INCLUDE": "inc", "LIB": "lib", "LIBPATH": "libs",
+        "prefix": "vc;", "suffix": ";sdk", "CL": "unrelated"
+    });
+    let paths = test_msvc_paths(&script, &data.to_string(), "test;original").unwrap();
+    assert_eq!(paths["PATH"], "vc;test;original;sdk");
+    assert_eq!(paths.len(), 4);
+    assert!(!paths.contains_key("CL"));
+    assert!(test_msvc_paths(Path::new("other"), &data.to_string(), "path").is_none());
+    data["sha256"] = "changed".into();
+    assert!(test_msvc_paths(&script, &data.to_string(), "path").is_none());
+}
+
+fn prepared_test_env(vcvars: &Path) -> Option<std::collections::HashMap<String, String>> {
+    let raw = std::env::var("ACE_TEST_MSVC_PATHS").ok()?;
+    if std::env::var_os("NEXTEST").is_none()
+        || std::env::var("AUTO_TEST_DOMAIN").as_deref() != Ok("ace")
+        || ["AUTOABI_MSVC_CL", "A2C_VCVARS64", "VSCMD_VER", "INCLUDE", "LIB", "LIBPATH"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        return None;
+    }
+    let paths = test_msvc_paths(vcvars, &raw, &std::env::var("PATH").ok()?)?;
+    let mut env = std::collections::HashMap::new();
+    for (name, value) in std::env::vars_os() {
+        let name = name.into_string().ok()?;
+        if !paths.contains_key(&name.to_ascii_uppercase()) && name != "ACE_TEST_MSVC_PATHS" {
+            env.insert(name, value.into_string().ok()?);
+        }
+    }
+    env.extend(paths);
+    Some(env)
+}
+
 fn cached_vcvars_env(vcvars: &Path) -> Option<&'static std::collections::HashMap<String, String>> {
     let entry = VCVARS_ENV.get_or_init(|| {
-        let map = capture_vcvars_env(vcvars).unwrap_or_default();
+        let map = prepared_test_env(vcvars)
+            .or_else(|| capture_vcvars_env(vcvars).ok())
+            .unwrap_or_default();
         (vcvars.to_path_buf(), map)
     });
     if entry.0 == vcvars && !entry.1.is_empty() {
