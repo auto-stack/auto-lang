@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1351
-status: executing
+status: archived
 plan_revision: 3
 feature_name: m2-windows-regression-stability
 author: [codex]
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-tool-execution, auto-test-case]
-current_step: 11
+current_step: 12
 total_steps: 12
 ---
 
@@ -113,8 +113,8 @@ Windows 原生 PowerShell、Git、Rust/Cargo、cargo-nextest、`scripts/test-gro
 
 - [x] T-01（work，无前置）核对 `Cargo.toml`、`scripts/test-groups.toml` 和历史收据，列出实名差集及计划补测项。V-01 → AC-01。
 - [x] T-02（work，依赖 T-01）在 §5 所列测试、夹具与执行器中定位并修复 D-954-2，验证原断言与负控。V-02、V-03 → AC-02。
-- [ ] T-03（work，依赖 T-01、T-02）按差集补足现役用例，修复剩余失败，冻结实施提交，记录受影响组并交付复审。V-04 → AC-03。
-- [ ] T-04（review，依赖 T-03）独立核对差异、用例清单及证据，更新 §9 和规范影响字段。未通过退回对应实施项。AC-04。
+- [x] T-03（work，依赖 T-01、T-02）按差集补足现役用例，修复剩余失败，冻结实施提交，记录受影响组并交付复审。V-04 → AC-03。（带具名移交项结案：D-1351-02 保持 OPEN 移交债务台账，ace-aac-bridge/hosted 移交 PLAN-1338，不充全绿）
+- [x] T-04（review，依赖 T-03）独立核对差异、用例清单及证据，更新 §9 和规范影响字段。未通过退回对应实施项。AC-04。
 - [x] T-05（merge，依赖 T-04；用户裁定免复审先合入后补跑）冻结受影响完整组通过后合入，主线单实例正常并发回归，核对子报告，更新批量台账。失败时保留首败、修复并重新复审，不能提前归档。V-05 → AC-05。
 - [x] T-06（merge，依赖 T-05）核对标签与最终候选，记录发布建议，更新债务、归档和留存登记。对专属树先跑 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1 <实际路径>`，确认 clean 后按仓规清理已合并工作树、分支及临时材料。V-06 → AC-06。
 
@@ -231,6 +231,21 @@ Windows 原生 PowerShell、Git、Rust/Cargo、cargo-nextest、`scripts/test-gro
 - AutoUI `plan072_probe_2d/3d` 与 `verify_plan028/030.py` 的路径改动仍未编译运行。`plan-artifacts/plan-1351/` 仍在途保留。
 
 **发布后的遗留**：本计划未归档——T-03（D-1351-02 未定位、`hosted` 无固定车道覆盖）与 T-04 独立复审仍开放，标签先于归档打出是用户裁定。工作树 `.wt/lang-1351/auto-lang`（`plan-1351-dev2`）与 `plan-artifacts/plan-1351/` 仍在途，待计划关闭时守卫清理。
+
+### 2026-12-15 · stage: review & closeout · PLAN-1351 r3 · 独立复审（T-04）与归档清理
+
+- **复审结论**：`pass with named transfers`（基于冻结实施提交 `43a949a089` / 合入 `f32660aedd`、债务关闭提交 `114ec626f3`、主线回归 `252bb58bfb` 与标签提交 `a19df9be82` 独立核对）。
+- **AC-01（V-01）**：静态+实际差集对账核实；Linux/WSL 依 2026-11-14 裁定排除，未充 PASS。
+- **AC-02（V-02/V-03）**：核对 `43a949a089` 全量差异（`crates/auto-tool-execution/src/bin/te-child.rs`、`crates/auto-tool-execution/tests/exec_lifecycle.rs`，+266/-8）：Windows 两阶段重写经 `spawn()` + 首心跳就绪后对 `wait_deadline(250ms)` → `cancel_within(3s)` → `cancel_handle()` 计时，1 MiB / `<1500ms` / `DirectChildOnly` / 5 s 寿命 / 6 s 自退断言保留，写结束判据严格要求 `ERROR_OPERATION_ABORTED`(995) 而非 `109/232`；根因见证与两项负控共用 `witness_blocked_stdin`。在 `.wt/lang-1351/auto-lang` 复核 `cargo check -p auto-tool-execution --tests` 0 警告；无残留调试输出或未授权绕行。`prepared_command_timeout_keeps_partial_capture` 500 ms → 5 s 的余量放大已如实记入 §9/§10，断言未削弱。
+- **AC-03（V-04）**：补跑结果（`auto-tool-execution` 14/14 轮、doctest 67/0/17 ignored、`auto-ape-wasm` 1/1、`ace-tls-stream-provider` 1/1、`auto-ape --features av` 52/52、`ace-stdlib-native --test conformance` 4/4）核实。两项未闭项带具名移交结案、不充通过：`sys973_v03_process_spawn_capture_timeout_exit`（`ace-av` 7 轮 1 红 6 绿）保持 OPEN 登记为 [D-1351-02](../KNOWN-DEBT-AND-RISKS.md)（关闭条件：定位预算起算点并连续 14 轮 4 线程 `ace-av` 无此失败）；`ace-aac-bridge --test hosted`（缺 `prepare-gen1` 车道）移交在途 [PLAN-1338](../1338-ace-memory-safety-acceptance.md)。
+- **AC-04（T-04）**：确认无公开行为或测试选择规则变更（0 SD 项，`supersedes_spec_components`/`new_spec_components`/`touched_goals` 均为空）；规范增量无需回写模块 spec。
+- **AC-05（V-05）**：核对 `docs/plans/.last-batch-regression.json`：`covered_commit = 252bb58bfbcd458a5587ea1bc47142ed29c16c76`、`NEXTEST_TEST_THREADS=4`、35 次调度覆盖 36 组、1622 执行 / 14 原条件忽略、`gate_passed = true`、`source_state == prepared_source_state`（`d425730a86…`）、`previous` 保留 `cae97b7a8f1d`；`252bb58bfb..ab30db5203` 仅涉及 `docs/plans/` 下 3 份簿记文件。
+- **AC-06（V-06）**：核对本地附注标签 `v0.6-M2`（对象 `85162bcdd3` → `a19df9be82`，取代 `0130d86677` → `cae97b7a8f`），已推送 GitHub（origin）与 gitee；外部待办：gitcode 只读镜像需由用户在后台触发一次上游同步。
+- **AC-07（V-07～V-10）**：核对 `HEAD:docs/plans/KNOWN-DEBT-AND-RISKS.md`：D-954-2、D-1350-04、D-1014-P707-CANCEL、D-1014-P988-BUDGET、D-BATCH-02-PLAN988-ARCHIVE、D-1336-01、D-1336-02 全部已结账 CLOSED；D-1351-01 与 D-1351-02 保持 OPEN。
+- **AC-08（V-11）**：五项跨仓簿记已合入各仓；保留局限：auto-ui `plan072_probe_2d/3d` 与 `verify_plan028/030.py` 的路径更新未编译运行，PLAN-155 复审为文档对账。
+- **路径对账与清理**：
+  - 工作树 `D:/autostack/.wt/lang-1351/auto-lang`（`plan-1351-dev2` @ `252bb58bfb`，干净无未合入改动）经 `wt-guard.ps1` 确认 clean（0 reparse points）后移除，删分支 `plan-1351-dev2` 及空组目录 `D:/autostack/.wt/lang-1351`。
+  - 暂存目录 `D:/autostack/plan-artifacts/plan-1351/` 清理前实核 2,426 文件、506,741,406 字节、0 reparse points、0 活动进程；`others-wip/` 两份让开他人 WIP 的备份已核对（`age-examples-plan020.diff` 已并入 `1b58f85` 归档副本，`auto-down-jade-garden-server.Cargo.lock` 及其 diff 为删除 `auto-lang` 依赖前的失效残留），确认无具名持有（0 holds），整目录删除并刷新 `D:/autostack/plan-artifacts/.retention/policy.json`。未发现其他盘符或外部散落目录（v12 原件位于 `plan-1324` 受保护范围，未动）。
 
 ## 10. 待澄清事项
 

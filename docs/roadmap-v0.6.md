@@ -44,7 +44,7 @@
 
 ### v0.6-M2 Windows 联合签收（2026-12-13）
 
-本地阶段标签 `v0.6-ACE-M2` 解引用到 `58a1046b52`，冻结 985–987 的 Windows 阶段收据。1274／1275、1277、1314–1320 已落主，ACE/AGE 转正，旧执行引擎、Rust 转译后端与旧前端核心已物理删除。1321、1322、1323 和 1326 已归档，分别交付桌面 HTTP、动态列表、AutoEdit 宿主和 A2R 动态显示。联合标签 `v0.6-M2` 对应主线实测提交 cae97b7a8f1d。Windows v12 原件与验收增量分列，见[联合复审](reviews/1336-windows-joint.md)。[ACE M2 交付记录](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)
+本地阶段标签 `v0.6-ACE-M2` 解引用到 `58a1046b52`，冻结 985–987 的 Windows 阶段收据。1274／1275、1277、1314–1320 已落主，ACE/AGE 转正，旧执行引擎、Rust 转译后端与旧前端核心已物理删除。1321、1322、1323 和 1326 已归档，分别交付桌面 HTTP、动态列表、AutoEdit 宿主和 A2R 动态显示。联合标签 `v0.6-M2` 对应主线实测提交 cae97b7a8f1d。2026-12-15 经 [1351](plans/archive/1351-m2-windows-regression-stability.md) 清零 D-954-2、核销 M2 债务并在 `252bb58bfb` 上完成 4 线程 `cargo t all`（36/36 组、1622 项）后，`v0.6-M2` 重打至 `a19df9be82`（取代原对象 `0130d86677`，已知间歇项 D-1351-02 记入标签与债务台账）。Windows v12 原件与验收增量分列，见[联合复审](reviews/1336-windows-joint.md)。[ACE M2 交付记录](design/strategy/ace-m2-delivery-roadmap.md#ace-m2-delivered-and-next)
 
 **签收范围。** 以 [1336 r5](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md) 和 [1337 r3](plans/archive/1337-m2-test-discovery-and-regression-closure.md) 为准。M2 只签 Windows ACE/AGE，保留四仓入口、三后端、应用业务与安装恢复、旧链退役和主线回归。Linux 桌面、发行与安装态由 [M3](#v06-m3) 另立计划。跨平台共享改动影响 Windows 时，仍须在 M2 解决。
 
