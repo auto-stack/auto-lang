@@ -584,7 +584,7 @@ pub fn run_case(case: &StdlibAdCase) {
                 std::fs::write(dir.join("manifest.json"), &tgt.current.manifest).unwrap();
                 let exe = dir.join("app_c.exe");
                 timing.mark("emit.c");
-                ace_a2x_worker::crun::compile_c_fileset(&dir, &exe).expect("a2c cl");
+                ace_a2x_worker::crun::stdlib_probe::compile(&dir, &exe).expect("a2c cl");
                 timing.mark("cl");
                 let out = Command::new(&exe).current_dir(&dir).output().unwrap();
                 assert!(out.status.success(), "{} A2C exit={:?}", case.id, out.status.code());

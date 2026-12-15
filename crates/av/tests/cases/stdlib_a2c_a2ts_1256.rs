@@ -109,7 +109,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     std::fs::write(c_build.join("manifest.json"), &c_target.current.manifest).unwrap();
     let c_exe = c_build.join(format!("{tag}.exe"));
     timing.mark("emit.c");
-    ace_a2x_worker::crun::compile_c_fileset(&c_build, &c_exe)
+    ace_a2x_worker::crun::stdlib_probe::compile(&c_build, &c_exe)
         .unwrap_or_else(|e| panic!("{tag} A2C cl failed: {e}"));
     timing.mark("cl");
     let c_run = Command::new(&c_exe).current_dir(&c_build).output().unwrap();

@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+pub mod stdlib_probe;
+
 /// Compile deadline (the 852 budget: 120s compile).
 pub const C_COMPILE_DEADLINE: Duration = Duration::from_secs(120);
 /// Run deadline (the 852 budget: 30s run).

@@ -198,7 +198,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     }
     std::fs::write(c_dir.join("manifest.json"), &c_tgt.current.manifest).unwrap();
     let c_exe = c_dir.join("app_c.exe");
-    ace_a2x_worker::crun::compile_c_fileset(&c_dir, &c_exe).expect("a2c cl");
+    ace_a2x_worker::crun::stdlib_probe::compile(&c_dir, &c_exe).expect("a2c cl");
     let c_out = Command::new(&c_exe).current_dir(&c_dir).output().unwrap();
     assert!(
         c_out.status.success(),
