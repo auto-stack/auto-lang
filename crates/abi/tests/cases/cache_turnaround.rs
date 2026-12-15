@@ -34,14 +34,34 @@ fn manifest() -> PathBuf {
 }
 
 fn t05_root() -> PathBuf {
-    // Per-RUN root (pid namespaced): parallel tests inside the run use
-    // distinct store names; the next `cargo test` process starts clean
-    // without wiping a sibling run's stores mid-flight.
-    let p = manifest()
-        .join("target/autoabi-t05")
-        .join(format!("run-{}", std::process::id()));
-    std::fs::create_dir_all(&p).unwrap();
-    p
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| new_run_dir(&manifest().join("target/autoabi-t05")))
+        .clone()
+}
+
+fn new_run_dir(parent: &Path) -> PathBuf {
+    std::fs::create_dir_all(parent).unwrap();
+    for index in 0..=u32::MAX {
+        let path = parent.join(format!("run-{}-{index}", std::process::id()));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return path,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create {}: {error}", path.display()),
+        }
+    }
+    panic!("no unused ABI run directory")
+}
+
+#[test]
+fn reused_pid_never_reopens_an_earlier_store() {
+    let root = t05_root();
+    let first = new_run_dir(&root);
+    std::fs::write(first.join("existing"), b"old").unwrap();
+    let second = new_run_dir(&root);
+    assert_ne!(first, second);
+    assert!(!second.join("existing").exists());
+    assert_eq!(std::fs::read(first.join("existing")).unwrap(), b"old");
+    assert_eq!(root, t05_root());
 }
 
 fn mix_alt_def(seed: u64) -> FnDecl {

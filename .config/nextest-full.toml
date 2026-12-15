@@ -154,6 +154,10 @@ binary_id(=ace-av::conformance) & (
 """
 threads-required = "num-test-threads"
 
+[[profile.default.overrides]]
+filter = "test(=stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit)"
+threads-required = "num-test-threads"
+
 # These eight functional counter-controls assert the original short wall/IPC
 # deadlines. Reserve this invocation's pool; keep every assertion and budget.
 [[profile.default.overrides]]
