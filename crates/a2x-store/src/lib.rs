@@ -613,6 +613,13 @@ pub struct Assembly {
     pub manifest: String,
 }
 
+struct StagedView {
+    runtime: String,
+    runtime_sha: String,
+    fragments: Vec<(usize, ResidentFragment)>,
+    ids: BTreeMap<(String, String), String>,
+}
+
 /// PLAN-1033 (AXTX-01): the staged outcome of one warm edit — every
 /// fallible operation (fragment production/persistence, file-set
 /// assembly) has run, but NO session acceptance state has switched yet.
@@ -1374,16 +1381,12 @@ impl A2xSession {
 
     /// PLAN-944: same producer/resident/store loop, with an explicit per-owner
     /// physical input extension. Empty inputs preserve every original key.
-    fn assemble_view_with_contexts(
+    fn stage_view(
         &mut self,
         view: &SemanticView<'_>,
-        input_hash: &str,
-        entry: &str,
-        _src: &str,
         read_only: bool,
-        publish_source_anchor: bool,
         contexts: &BTreeMap<String, String>,
-    ) -> Result<Assembly, A2xRejectOrResource> {
+    ) -> Result<StagedView, A2xRejectOrResource> {
         let family = self.family();
         let backend = self.current_backend().to_string();
         let runtime = self
@@ -1435,7 +1438,7 @@ impl A2xSession {
             //    (A→B→A revisits land here with real historical bytes)
             let frag_key = self.fragment_key_with_context(f, &sem_fp, &runtime_sha, context);
             if let Ok(Some(hit)) = self.store.get_artifact(self.layer_fragment().id, &frag_key) {
-                let text = String::from_utf8(hit.payload.clone()).map_err(|_| {
+                let text = String::from_utf8(hit.payload).map_err(|_| {
                     A2xRejectOrResource::Reject(A2xReject::new(
                         "a2x.internal",
                         "fragment payload not utf8",
@@ -1444,7 +1447,7 @@ impl A2xSession {
                 self.stats.store_hit_fragment += 1;
                 staged_ids.insert(
                     (backend.clone(), f.source_name.to_string()),
-                    hit.artifact_id.clone(),
+                    hit.artifact_id,
                 );
                 fragments.push((
                     f.def_index,
@@ -1540,6 +1543,33 @@ impl A2xSession {
                 fragments[slot].1.text = text;
             }
         }
+
+        Ok(StagedView {
+            runtime,
+            runtime_sha,
+            fragments,
+            ids: staged_ids,
+        })
+    }
+
+    fn assemble_view_with_contexts(
+        &mut self,
+        view: &SemanticView<'_>,
+        input_hash: &str,
+        entry: &str,
+        _src: &str,
+        read_only: bool,
+        publish_source_anchor: bool,
+        contexts: &BTreeMap<String, String>,
+    ) -> Result<Assembly, A2xRejectOrResource> {
+        let family = self.family();
+        let backend = self.current_backend().to_string();
+        let StagedView {
+            runtime,
+            runtime_sha,
+            fragments,
+            ids: staged_ids,
+        } = self.stage_view(view, read_only, contexts)?;
 
         // PLAN-1033 (AXTX-01): stage the NEXT resident set (the current
         // backend's namespace rebuilt from this assembly; other targets'

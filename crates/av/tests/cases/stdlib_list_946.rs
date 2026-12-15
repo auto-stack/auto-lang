@@ -786,6 +786,21 @@ fn main() int {
     .unwrap();
     assert_eq!(restored.stats().lower, 0, "restore re-lowers nothing");
     assert_eq!(restored.stats().print, 0, "restore re-prints nothing");
+    assert_eq!(restored.current.files, rust.current.files);
+    assert_eq!(restored.current.manifest, rust.current.manifest);
+    let reopened = PackageA2xTarget::cold_aggregates(
+        &store,
+        "pkg946t4",
+        "app",
+        16 << 20,
+        RustTargetProvider::v1(),
+        &p2,
+    )
+    .unwrap();
+    assert_eq!(reopened.stats().lower, 0);
+    assert_eq!(reopened.current.files, rust.current.files);
+    assert_eq!(reopened.current.manifest, rust.current.manifest);
+    drop(reopened);
     // stale receipt (pre-edit product) is rejected BEFORE use
     let mut stale = PackageA2xTarget::cold_aggregates(
         &store,

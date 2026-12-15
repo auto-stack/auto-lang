@@ -139,41 +139,34 @@ impl PackageA2xTarget {
             .map_err(|e| format!("{e:?}"))?;
         let view =
             SemanticView::from_checked(&product.compiled.checked).map_err(|e| format!("{e:?}"))?;
-        let runtime = inner
-            .provider
-            .runtime_source(&view, family)
+        let staged = inner
+            .stage_view(&view, false, &BTreeMap::new())
             .map_err(|e| format!("{e:?}"))?;
-        inner
-            .assemble_view_with_contexts(
-                &view,
-                &product.bound.input_hash,
-                "main",
-                "",
-                false,
-                false,
-                &BTreeMap::new(),
-            )
-            .map_err(|e| format!("{e:?}"))?;
+        let runtime_sha = staged.runtime_sha;
         let mut root = PkgRoot {
             schema: PKG_A2X_SCHEMA.into(),
             source: product.bound.input_hash.clone(),
             owner: owner.into(),
             backend: inner.current_backend().into(),
             caps: product.bound.capabilities.clone(),
-            target_inputs: inner
-                .provider
-                .fragment_key_inputs(&sha256_hex(runtime.as_bytes())),
-            runtime,
+            target_inputs: inner.provider.fragment_key_inputs(&runtime_sha),
+            runtime: staged.runtime,
             fragments: Vec::new(),
             files: Vec::new(),
             manifest: String::new(),
             collections: family == Family::Collections,
         };
-        let runtime_sha = sha256_hex(root.runtime.as_bytes());
+        let residents: BTreeMap<_, _> = staged
+            .fragments
+            .into_iter()
+            .map(|(_, fragment)| ((root.backend.clone(), fragment.source_name.clone()), fragment))
+            .collect();
         let mut indexed_texts: Vec<(usize, String)> =
             Vec::with_capacity(view.functions().len());
         for f in view.functions() {
-            let r = &inner.resident[&(root.backend.clone(), f.source_name.into())];
+            let r = residents
+                .get(&(root.backend.clone(), f.source_name.into()))
+                .ok_or("new A2X packages resident absent")?;
             let key = inner.fragment_key_with_context(f, &r.sem_fp, &runtime_sha, None);
             let a = inner
                 .store
@@ -196,6 +189,8 @@ impl PackageA2xTarget {
         indexed_texts.sort_by_key(|(idx, _)| *idx);
         let texts: Vec<String> = indexed_texts.into_iter().map(|(_, t)| t).collect();
         let current = Self::assemble_with_texts(&inner, &mut root, &product.bound, &view, Some(texts))?;
+        inner.resident = residents;
+        inner.resident_ids = staged.ids;
         Ok(Self {
             inner,
             root,
