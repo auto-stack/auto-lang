@@ -585,8 +585,11 @@ impl ManagedStore {
 
     pub fn space(&self) -> SpaceReport {
         let _timing = timing::measure("space_scan");
-        let blocks = self.blobs.total_size().unwrap_or(0);
-        let blocks_count = self.blobs.count().unwrap_or(0) as u64;
+        let (blocks, count) = self
+            .blobs
+            .inventory()
+            .unwrap_or_else(|_| (0, self.blobs.count().unwrap_or(0)));
+        let blocks_count = count as u64;
         let db_main = self
             .root
             .join("journal.db")
@@ -1338,10 +1341,9 @@ impl ManagedStore {
             Some("live") => {}
             Some(other) => return Err(StoreError::Internal(format!("bad chunk state {}", other))),
         }
-        let Some(path) = self.blobs.get(chunk_id) else {
+        let Some(bytes) = self.blobs.read(chunk_id)? else {
             return Ok(None);
         };
-        let bytes = fs::read(&path)?;
         drop(gate);
         // Admission: recompute the framed-byte content identity.
         let actual = ChunkId::from_parts(&[bytes.as_slice()]).0;

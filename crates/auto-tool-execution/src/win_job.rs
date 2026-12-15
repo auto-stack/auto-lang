@@ -88,6 +88,15 @@ extern "system" {
     fn Thread32Next(hSnapshot: Handle, lpte: *mut THREADENTRY32) -> i32;
     fn OpenThread(dwDesiredAccess: u32, bInheritHandle: i32, dwThreadId: u32) -> Handle;
     fn ResumeThread(hThread: Handle) -> u32;
+    fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+}
+
+pub(crate) fn wait_slice(child: &Child, slice: std::time::Duration) -> io::Result<()> {
+    let millis = slice.as_millis().min(25) as u32;
+    if unsafe { WaitForSingleObject(child.as_raw_handle(), millis) } == u32::MAX {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub(crate) struct JobHandle(Handle);

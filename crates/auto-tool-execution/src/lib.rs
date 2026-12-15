@@ -2409,10 +2409,11 @@ impl OwnedProcess {
             if now >= deadline {
                 return Ok(None);
             }
-            let poll = (deadline - now)
-                .min(Duration::from_millis(25))
-                .max(Duration::from_millis(1));
-            std::thread::sleep(poll);
+            let poll = (deadline - now).min(Duration::from_millis(25));
+            #[cfg(windows)]
+            win_job::wait_slice(&self.child, poll)?;
+            #[cfg(not(windows))]
+            std::thread::sleep(poll.max(Duration::from_millis(1)));
         }
     }
 }

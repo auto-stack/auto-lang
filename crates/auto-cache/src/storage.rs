@@ -102,11 +102,22 @@ impl BlobStore {
 
     pub fn install_staged(&self, hash: &str, staged: &Path) -> Result<PathBuf> {
         let dest = self.hash_to_path(hash);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
+        if let Err(error) = fs::rename(staged, &dest) {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(error.into());
+            }
+            fs::create_dir_all(dest.parent().ok_or(error)?)?;
+            fs::rename(staged, &dest)?;
         }
-        fs::rename(staged, &dest)?;
         Ok(dest)
+    }
+
+    pub fn read(&self, hash: &str) -> io::Result<Option<Vec<u8>>> {
+        match fs::read(self.hash_to_path(hash)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Get blob path if exists
@@ -180,13 +191,18 @@ impl BlobStore {
     ///
     /// Scans all blob directories recursively.
     pub fn total_size(&self) -> Result<u64> {
+        self.inventory().map(|(bytes, _)| bytes)
+    }
+
+    pub fn inventory(&self) -> Result<(u64, usize)> {
         let blobs_dir = self.root.join("blobs");
 
         if !blobs_dir.exists() {
-            return Ok(0);
+            return Ok((0, 0));
         }
 
         let mut total = 0u64;
+        let mut count = 0usize;
 
         for entry in fs::read_dir(blobs_dir)? {
             let entry = entry?;
@@ -200,7 +216,6 @@ impl BlobStore {
             // Scan each prefix directory
             for blob_entry in fs::read_dir(path)? {
                 let blob_entry = blob_entry?;
-                let blob_path = blob_entry.path();
 
                 // DirEntry caches enumeration metadata on Windows. Avoid
                 // reopening every regular blob just to ask its type. Keep
@@ -209,17 +224,14 @@ impl BlobStore {
                     Ok(kind) => kind,
                     Err(_) => continue,
                 };
-                if kind.is_symlink() {
-                    if blob_path.is_file() {
-                        total += blob_entry.metadata()?.len();
-                    }
-                } else if kind.is_file() {
+                if kind.is_file() || (kind.is_symlink() && blob_entry.path().is_file()) {
                     total += blob_entry.metadata()?.len();
+                    count += 1;
                 }
             }
         }
 
-        Ok(total)
+        Ok((total, count))
     }
 
     /// Count total number of blobs
@@ -279,12 +291,16 @@ mod tests {
     fn staged_install_consumes_source_and_replaces_previous_blob() {
         let root = tempfile::tempdir().unwrap();
         let store = BlobStore::new(root.path().to_path_buf());
+        assert_eq!(store.inventory().unwrap(), (0, 0));
+        assert_eq!(store.read("aa11").unwrap(), None);
         let staged = root.path().join("staged");
         for bytes in [b"old", b"new"] {
             fs::write(&staged, bytes).unwrap();
             let dest = store.install_staged("aa11", &staged).unwrap();
             assert!(!staged.exists());
             assert_eq!(fs::read(dest).unwrap(), bytes);
+            assert_eq!(store.read("aa11").unwrap().unwrap(), bytes);
+            assert_eq!(store.inventory().unwrap(), (3, 1));
         }
         assert!(store.install_staged("aa11", &staged).is_err());
         assert_eq!(fs::read(store.get("aa11").unwrap()).unwrap(), b"new");
@@ -301,6 +317,7 @@ mod tests {
         let store = BlobStore::new(root.path().to_path_buf());
         assert_eq!(store.total_size().unwrap(), 8);
         assert_eq!(store.count().unwrap(), 2);
+        assert_eq!(store.inventory().unwrap(), (8, 2));
     }
 
     #[test]

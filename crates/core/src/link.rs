@@ -867,6 +867,26 @@ fn run_captured_inner_buffers(
                     reap(subtree, out_reader, err_reader, stdin_writer);
                     return Err(SubprocError::Deadline);
                 }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::io::AsRawHandle;
+                    use windows_sys::Win32::Foundation::WAIT_FAILED;
+                    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+                    let slice = deadline
+                        .saturating_sub(started.elapsed())
+                        .min(Duration::from_millis(10));
+                    let wait = unsafe {
+                        WaitForSingleObject(child.as_raw_handle(), slice.as_millis() as u32)
+                    };
+                    if wait == WAIT_FAILED {
+                        let error = std::io::Error::last_os_error();
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        reap(subtree, out_reader, err_reader, stdin_writer);
+                        return Err(SubprocError::Wait(error));
+                    }
+                }
+                #[cfg(not(windows))]
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(e) => {
