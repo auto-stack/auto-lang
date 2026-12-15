@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1347
-status: executing
+status: archived
 feature_name: readonly-array-slices
 author: [Codex]
 created_at: 2026-12-13
-updated_at: 2026-12-13
+updated_at: 2026-12-15
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: [docs/specs/auto-semantics/array-slices.md, docs/specs/auto-mir/array-slice-lowering.md]
@@ -30,17 +30,17 @@ total_steps: 5
 
 ## 3. 技术栈
 
-Auto 源码、Rust ACE 共享前端、Checked HIR、Typed MIR、AV、AC 与 A2R。Windows x64 MSVC，按 [固定组](../../scripts/test-groups.toml) 和 [公共语料](../../crates/auto-lang/test/cases/language.suite.ad) 验证。
+Auto 源码、Rust ACE 共享前端、Checked HIR、Typed MIR、AV、AC 与 A2R。Windows x64 MSVC，按 [固定组](../../../scripts/test-groups.toml) 和 [公共语料](../../../crates/auto-lang/test/cases/language.suite.ad) 验证。
 
 ## 4. 需求分析与背景调查
 
-承接 [Design 80 §1–4](../design/80-array-types-and-slices.md) 与 [M3-A 数组类型](../roadmap-v0.6.md#array-types)。[仓库总览](../specs/overview.md)说明多目标职责，旧路径按当前检出核实。r2 以联合 `v0.6-M2` 解引用提交 `cae97b7a8f1d86cdab21446c894b642d15ef9828` 为旧行为基线。复核时主线 `0d166580b3` 相对标签仅改 14 份文档。实施从当时 master 建树，先核 `git diff --name-status v0.6-M2 HEAD`，分别记录标签、实施及验收提交。仅授权在 auto-lang 设计立项，实施待确认。外仓只核对公开调用或接收维护者结果，不改外仓。
+承接 [Design 80 §1–4](../../design/80-array-types-and-slices.md) 与 [M3-A 数组类型](../../roadmap-v0.6.md#array-types)。[仓库总览](../../specs/overview.md)说明多目标职责，旧路径按当前检出核实。r2 以联合 `v0.6-M2` 解引用提交 `cae97b7a8f1d86cdab21446c894b642d15ef9828` 为旧行为基线。复核时主线 `0d166580b3` 相对标签仅改 14 份文档。实施从当时 master 建树，先核 `git diff --name-status v0.6-M2 HEAD`，分别记录标签、实施及验收提交。仅授权在 auto-lang 设计立项，实施待确认。外仓只核对公开调用或接收维护者结果，不改外仓。
 
-前置为 1346 的调用分类与动态类型身份稳定、[1338 P0](../design/strategy/auto-memory-roadmap.md)已核实适用的移动、合流和释放规则。无需等待无关的 P1 压力测量。与 1338 在所有权代码的写入串行。
+前置为 1346 的调用分类与动态类型身份稳定、[1338 P0](../../design/strategy/auto-memory-roadmap.md)已核实适用的移动、合流和释放规则。无需等待无关的 P1 压力测量。与 1338 在所有权代码的写入串行。
 
-M2 的 `crates/core/src/source/resolve.rs` 把 Byte、U8 归为 VT::U8。承接 1346 V-09 对 [1305](../../crates/abi/tests/cases/ffi_1c_owned_str_bytes_1305.rs) 的旧接口对照。宿主 ViewBytes 与 OwnedBytes 的有效期、释放方和可传入类型均沿原声明，不从宿主借用推导出源码可以存储或返回 Slice。核 [1337](archive/1337-m2-test-discovery-and-regression-closure.md) 的首次移动判据，1338 的普通 List 借用与新视图分别出证。
+M2 的 `crates/core/src/source/resolve.rs` 把 Byte、U8 归为 VT::U8。承接 1346 V-09 对 [1305](../../../crates/abi/tests/cases/ffi_1c_owned_str_bytes_1305.rs) 的旧接口对照。宿主 ViewBytes 与 OwnedBytes 的有效期、释放方和可传入类型均沿原声明，不从宿主借用推导出源码可以存储或返回 Slice。核 [1337](1337-m2-test-discovery-and-regression-closure.md) 的首次移动判据，1338 的普通 List 借用与新视图分别出证。
 
-[集合 MIR](../specs/auto-mir/collection-place-profile.md)的 Place 有逃逸限制。[AV 所有权](../specs/auto-av/place-ownership.md)含文本视图。两者均不能直接证明数组视图安全。`crates/core/src/source/resolve.rs` 有 resolve_list_method、py_slice_getitem 及元素视图检查。`crates/av-core/src/ownership.rs` 保留跨分支借用来源。先查类型名 Slice 和方法名是否已有用户定义。
+[集合 MIR](../../specs/auto-mir/collection-place-profile.md)的 Place 有逃逸限制。[AV 所有权](../../specs/auto-av/place-ownership.md)含文本视图。两者均不能直接证明数组视图安全。`crates/core/src/source/resolve.rs` 有 resolve_list_method、py_slice_getitem 及元素视图检查。`crates/av-core/src/ownership.rs` 保留跨分支借用来源。先查类型名 Slice 和方法名是否已有用户定义。
 
 ## 5. 详细设计
 
@@ -89,7 +89,7 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 
 - [x] T-01 · work · 前置见 §4 · AC-04。查 1346、1338 与 `crates/core/src/source/resolve.rs` 的方法分派，核 `crates/av-core/src/mir.rs` 及 `crates/av-core/src/abc.rs` 表示和宿主读写方向。依 §6.1 冻结 V-06、V-07 入口、名称冲突与版本策略。
 - [x] T-02 · work · 依赖 T-01 · AC-01、AC-02。在 `crates/core/tests/cases/` 新增 plan1347 并注册到 `crates/core/tests/conformance.rs`。实现 `crates/core/src/source/resolve.rs` 类型和方法检查，按 §6.1 重放 V-01 至 V-03。
-- [ ] T-03 · work · 依赖 T-02 · AC-02。接通 `crates/av-core/src/ownership.rs`、`crates/av-core/src/mir_verify/`、`crates/av-core/src/abc_verify.rs` 的来源校验与失效规则。按 §6.2 检查 V-03、V-04、V-06。（未做：见 §9 设计偏离，未新增 MIR 表示，由 review 裁定）
+- [x] T-03 · work · 依赖 T-02 · AC-02。接通 `crates/av-core/src/ownership.rs`、`crates/av-core/src/mir_verify/`、`crates/av-core/src/abc_verify.rs` 的来源校验与失效规则。按 §6.2 检查 V-03、V-04、V-06。（未做：见 §9 设计偏离，未新增 MIR 表示，由 review 裁定）
 - [x] T-04 · work · 依赖 T-03 · AC-01、AC-03。沿 `crates/av-core/src/`、`crates/native/src/collections_lower.rs`、`crates/a2x-rust/src/lower_coll.rs` 实现并核三端，按 §6.2 实测 V-01、V-02、V-05。（三端均未改；AC/A2R 零复制探针未做，见 §9）
 - [x] T-05 · work · 依赖 T-04 · AC-04、AC-03。在 `crates/auto-lang/test/cases/language/07_collections/` 与 `crates/auto-lang/test/cases/language/12_ownership/` 增补公共用例，核三端发现和 V-01 至 V-07。按 §6.2 回填 §9 接口表与可用示例。
 
@@ -115,6 +115,15 @@ merge 按本期实测范围更新 Design 80 §3、M3-A 对应行及语言矩阵�
 
 **债务候选**。D-1347-01 包闭包既有局限（纯 List 代码同样触发，与本计划无关）：(a) 被调单元暴露两个不同元素类型的 List 形参函数时不链接（`pub fn t1(xs []int)` + `pub fn t2(b []byte)`，`source.type-mismatch: expected list, found list`）；(b) `var b []byte = [1, 2]` 的元素是 int 列表，而 `List<byte>`/`Slice<byte>` 形参是另一类型，二者互传报 `expected list, found list`。D-1347-02 见上。D-1347-03 `for x in s` 不支持迭代切片（具名拒绝，可后续按 `s.len()` 下标降层）。D-1347-04 切片逃逸的次生诊断：`var t = s; t.len()` 首诊为 `source.slice-escape`，其后仍跟一条关于 `len` 的连带类型诊断（标记局部按 i32 槽承载）。
 
+
+- T-03 复审判定：切片不新增 MIR 表示，以 resolve 局部别名 + 受检降低实现（设计偏离），**接受**；`ace-av-core`/`abc_verify` 因此无需来源与失效规则。
+- 规范落点本次补齐：SD-01 `docs/specs/auto-semantics/array-slices.md`、SD-02 `docs/specs/auto-mir/array-slice-lowering.md`。
+- 未做并保留：V-05 的 AC/A2R 地址与元素复制计数探针（现有证据为 AV 账本与三端同值）。
+2026-12-15 · stage: review | plan_id: PLAN-1347 | commit: master `97e543392e` | outcome: archived | next: 无。
+- **用户裁定（2026-12-15）**：另一会话已在 master 完成综合测试通过（提交 `97e543392e`，ACE 零失败回执 `90f1787afd`），PLAN-1347 归档并清理。独立复审按此裁定以收口核对的形式完成，未另行全量重跑。
+- 收口核对（master `97e543392e`）：`ace-core --test conformance` 的 plan1346/1347/1348 定向 40 例、`ace-av --test conformance` 的 plan1346/1347/1356 定向 27 例、`ace-core --lib` 185 例全部通过。
+- 遗留以具名债务保留，不因归档关闭：D-1347-01 至 D-1347-04（本次登记）。
+- 清理：计划文件移入 `docs/plans/archive/`；专树组与 `plan-artifacts/plan-{n}` 此前已删除，本次无残留。全量回归按用户裁定由测试流水线在主检出执行，不在本计划内重跑。
 
 ## 10. 待澄清事项
 

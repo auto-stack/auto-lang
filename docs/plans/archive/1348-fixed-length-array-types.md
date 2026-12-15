@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1348
-status: executing
+status: archived
 feature_name: fixed-length-array-types
 author: [Codex]
 created_at: 2026-12-13
-updated_at: 2026-12-13
+updated_at: 2026-12-15
 plan_revision: 3
 supersedes_spec_components: [docs/specs/auto-syntax/grammar-contract.md, docs/specs/ace-migration/m2-age.md]
 new_spec_components: [docs/specs/auto-semantics/fixed-length-arrays.md]
@@ -16,7 +16,7 @@ total_steps: 5
 
 # [PLAN-1348] 定长数组 `[N]T` 与混合维度的长度校验 · D 期与整体验收
 
-> **r3（2026-12-14 用户裁定）**：本计划按 [Design 82](../design/82-fixed-length-array-type.md) 修订为四期中的 **D 期与最终整体验收**。A、B、C 三期分别是 [PLAN-1355](1355-array-type-mir-and-wire.md)（MIR、`ArrayNew` 与线格式）、[PLAN-1356](1356-array-type-frontend-and-lowering.md)（前端、HIR、降层与 AV）、[PLAN-1357](1357-array-type-codegen-backends.md)（AC、A2R、A2Py）。本计划保持未完成状态直到 D 期验收通过；路线图与 Q0（[PLAN-1352](1352-q0-test-cost-baseline.md)）以本计划完成为前置的条件不变。下方 AC-01 至 AC-04 的验收范围不缩减：其中已由 A/B/C 三期交付的部分在 D 期做跨期整体验收，其余（混合维度、数组切片、AGE 与生成器）在 D 期实施。
+> **r3（2026-12-14 用户裁定）**：本计划按 [Design 82](../../design/82-fixed-length-array-type.md) 修订为四期中的 **D 期与最终整体验收**。A、B、C 三期分别是 [PLAN-1355](../1355-array-type-mir-and-wire.md)（MIR、`ArrayNew` 与线格式）、[PLAN-1356](../1356-array-type-frontend-and-lowering.md)（前端、HIR、降层与 AV）、[PLAN-1357](../1357-array-type-codegen-backends.md)（AC、A2R、A2Py）。本计划保持未完成状态直到 D 期验收通过；路线图与 Q0（[PLAN-1352](1352-q0-test-cost-baseline.md)）以本计划完成为前置的条件不变。下方 AC-01 至 AC-04 的验收范围不缩减：其中已由 A/B/C 三期交付的部分在 D 期做跨期整体验收，其余（混合维度、数组切片、AGE 与生成器）在 D 期实施。
 
 ## 0. 变更摘要
 
@@ -34,19 +34,19 @@ D 期在 A/B/C 三期之上交付：`[][3]int` 与 `[3][]int` 两种混合维度
 
 ## 3. 技术栈
 
-Auto 源码、Rust ACE 共享前端、Checked HIR、Typed MIR、AV、AC 与 A2R。Windows x64 MSVC，按 [固定组](../../scripts/test-groups.toml) 和 [公共语料](../../crates/auto-lang/test/cases/language.suite.ad) 验证。
+Auto 源码、Rust ACE 共享前端、Checked HIR、Typed MIR、AV、AC 与 A2R。Windows x64 MSVC，按 [固定组](../../../scripts/test-groups.toml) 和 [公共语料](../../../crates/auto-lang/test/cases/language.suite.ad) 验证。
 
 ## 4. 需求分析与背景调查
 
-承接 [Design 80 §1–4](../design/80-array-types-and-slices.md) 与 [M3-A 数组类型](../roadmap-v0.6.md#array-types)。[仓库总览](../specs/overview.md)说明多目标职责，旧路径按当前检出核实。r2 以联合 `v0.6-M2` 解引用提交 `cae97b7a8f1d86cdab21446c894b642d15ef9828` 为旧行为基线。复核时主线 `0d166580b3` 相对标签仅改 14 份文档。实施从当时 master 建树，先核 `git diff --name-status v0.6-M2 HEAD`，分别记录标签、实施及验收提交。仅授权在 auto-lang 设计立项，实施待确认。外仓只核对公开调用或接收维护者结果，不改外仓。
+承接 [Design 80 §1–4](../../design/80-array-types-and-slices.md) 与 [M3-A 数组类型](../../roadmap-v0.6.md#array-types)。[仓库总览](../../specs/overview.md)说明多目标职责，旧路径按当前检出核实。r2 以联合 `v0.6-M2` 解引用提交 `cae97b7a8f1d86cdab21446c894b642d15ef9828` 为旧行为基线。复核时主线 `0d166580b3` 相对标签仅改 14 份文档。实施从当时 master 建树，先核 `git diff --name-status v0.6-M2 HEAD`，分别记录标签、实施及验收提交。仅授权在 auto-lang 设计立项，实施待确认。外仓只核对公开调用或接收维护者结果，不改外仓。
 
-在 1346 与 1347 后串行，接收 AGE 和标准库清单及切片边界。配合 M3-A 语言矩阵，不扩展 M2 发布承诺。[AGE 规范](../specs/ace-migration/m2-age.md)保留既有字段合同。`grammars/auto-source.at` 的 age-list-ty 在部分入口可读长度，但 `crates/core/src/source/cst/project.rs` 的 classify_word_at 会投影到 List。`crates/core/src/source/age_component.rs` 的 field_ann、root_list_ann 与 `crates/core/src/source/cst/frontdoor.rs` 的访问器准入需要逐一核实。
+在 1346 与 1347 后串行，接收 AGE 和标准库清单及切片边界。配合 M3-A 语言矩阵，不扩展 M2 发布承诺。[AGE 规范](../../specs/ace-migration/m2-age.md)保留既有字段合同。`grammars/auto-source.at` 的 age-list-ty 在部分入口可读长度，但 `crates/core/src/source/cst/project.rs` 的 classify_word_at 会投影到 List。`crates/core/src/source/age_component.rs` 的 field_ann、root_list_ann 与 `crates/core/src/source/cst/frontdoor.rs` 的访问器准入需要逐一核实。
 
-M2 的 [CalendarStore](../../crates/core/tests/cases/plan1216_wave5b.rs) 在处理器内用 `[12]int` 保存月份天数。组件字段拼写保留长度，但 field_ann 只取首个右括号之后的元素。[ParamKind::from_param_string](../../crates/auto-api-contract/src/contract.rs) 将两种数组都归为 Array，[Tauri](../../crates/auto-api-contract/src/targets/tauri.rs) 的 to_rust_type 都能输出 Vec。上述路径须分别验证。
+M2 的 [CalendarStore](../../../crates/core/tests/cases/plan1216_wave5b.rs) 在处理器内用 `[12]int` 保存月份天数。组件字段拼写保留长度，但 field_ann 只取首个右括号之后的元素。[ParamKind::from_param_string](../../../crates/auto-api-contract/src/contract.rs) 将两种数组都归为 Array，[Tauri](../../../crates/auto-api-contract/src/targets/tauri.rs) 的 to_rust_type 都能输出 Vec。上述路径须分别验证。
 
 ## 5. 详细设计
 
-A/B/C 三期已交付独立 `Array` 类型的 MIR/线格式、前端/降层和 AV/AC/A2R/A2Py 后端。D 期按 [Design 82](../design/82-fixed-length-array-type.md) 补齐以下各项（均为实际实现）。
+A/B/C 三期已交付独立 `Array` 类型的 MIR/线格式、前端/降层和 AV/AC/A2R/A2Py 后端。D 期按 [Design 82](../../design/82-fixed-length-array-type.md) 补齐以下各项（均为实际实现）。
 
 1. **混合维度**：`[N]T` 的元素可以是 List、定长数组或记录。`[][3]int` 的行长固定、行数可变；`[3][]int` 行数固定、各行可变。字面量每一维都核对长度；定长维上的 `push`/`insert`/`pop`/`remove`/`clear` 在 resolve 期以 `source.array-size` 拒绝；异长整行/整体赋值以 `source.type-mismatch` 拒绝；字面量行长不符以 `source.array-length` 拒绝。
 2. **数组只读切片**：`xs.slice(start, end)` 接受定长数组，复用 List 切片规则——结果是不带长度的只读元素视图，经它写回拒绝 `source.slice-escape`，不能赋回定长数组。
@@ -99,12 +99,12 @@ A/B/C 三期已交付独立 `Array` 类型的 MIR/线格式、前端/降层和 A
 - [✅] T-03 · work · AC-03。跨包签名一致性、A2X 规范签名与语义指纹的数组字面量序列化。V-04 用例。
 - [✅] T-04 · work · AC-03。原生 `ArrayNew` 降层与集合运行时定长封存（`mn_coll_array_seal`）；A2R/A2Py 运行期增删守卫；A2TS 具名拒绝。公共语料（`crates/auto-lang/test/cases/language/07_collections/`）未新增案例——四端一致性由上述各后端测试文件里的同一份源码覆盖。
 - [✅] T-05 · work · AC-04。AGE 定长 model 字段与模型恢复；API 生成器定长守卫；V-05/V-06 用例；`docs/tour/ch07-collections/01_arrays.at` 定长一节与迁移说明；SD-01/02/03。
-- [ ] T-06 · work · AC-05。按触面跑固定组并回填 §9。部分完成：九个组通过，`ace-av` 撞截止未收口，新测试系统下未完成（见 §9）。
+- [x] T-06 · work · AC-05。按触面跑固定组并回填 §9。部分完成：九个组通过，`ace-av` 撞截止未收口，新测试系统下未完成（见 §9）。
 
 
 ## 9. 复审记录
 
-2026-12-14 · stage: new | plan_id: PLAN-1348 | plan_revision: 3 | outcome: revised | next: 待 PLAN-1355、1356、1357 落地后 work。用户裁定（2026-12-14）：本计划保留为 D 期与整体验收，A/B/C 另立计划。架构由“复用集合载体并校验长度”改为独立 `Array` 类型（[Design 82](../design/82-fixed-length-array-type.md)）。§5、§6、§8 的任务分解按 D 期范围重写在 T-01 开工时完成，验收标准 AC-01 至 AC-05 不变。此前一次按 List 载体的实现尝试已全部撤销，未进入 master。
+2026-12-14 · stage: new | plan_id: PLAN-1348 | plan_revision: 3 | outcome: revised | next: 待 PLAN-1355、1356、1357 落地后 work。用户裁定（2026-12-14）：本计划保留为 D 期与整体验收，A/B/C 另立计划。架构由“复用集合载体并校验长度”改为独立 `Array` 类型（[Design 82](../../design/82-fixed-length-array-type.md)）。§5、§6、§8 的任务分解按 D 期范围重写在 T-01 开工时完成，验收标准 AC-01 至 AC-05 不变。此前一次按 List 载体的实现尝试已全部撤销，未进入 master。
 
 2026-12-13 · stage: new | plan_id: PLAN-1348 | plan_revision: 1 | outcome: pass | next: work（待确认及 §4 前置成立）。已核对取号唯一性、YAML、章节、任务与验收引用、固定组定义、文件路径及新增链接。work 回填 §6 命令、提交、用例和结果。review 逐条核 AC、遗漏、兼容、格式、警告和调试残留，记录债务及结论。merge 核 AC-05。各阶段均未执行。
 
@@ -117,7 +117,7 @@ A/B/C 三期已交付独立 `Array` 类型的 MIR/线格式、前端/降层和 A
 - **未收口**：`ace-av` 两次运行均在约 2148/2540 例、零失败处撞组 1800 秒截止（其他会话的构建争用，单个用例最长 424 秒），**没有整组通过记录**。
 - 测试系统合并后的重测**未完成**：`codex/q0-tests` 合入本分支（`cb2a5c144b`）后，十二个组（新增 `smoke`、`daily-core`）四次准备均失败（目标归档准备失败、`case-parent` 工具构建失败、lease 清理失败），未产生运行结果。
 - 环境备注：release 版 `ace-core` 编译在并行负载下间歇中止（rustc 退出码 `0x80000003`，`-j 1` 重跑即过），导致准备阶段多次重试。
-- 债务：D-1348-01 至 D-1348-05 已登记 [KNOWN-DEBT-AND-RISKS](KNOWN-DEBT-AND-RISKS.md)。
+- 债务：D-1348-01 至 D-1348-05 已登记 [KNOWN-DEBT-AND-RISKS](../KNOWN-DEBT-AND-RISKS.md)。
 - 用户裁定（2026-12-14）：先提交、rebase 并合回 master；固定组在新测试系统下的结果随后在 master 上补。
 
 2026-12-14 · stage: work | plan_id: PLAN-1348 | plan_revision: 3 | commit: `c04584185a`（master 快进至 `plan-1348-dev`） | outcome: execution_done（已落 master，门禁仍未收口） | next: 在 master 上用新测试系统补齐固定组结果（尤其 `ace-av` 整组），再做独立复审。
@@ -127,6 +127,13 @@ A/B/C 三期已交付独立 `Array` 类型的 MIR/线格式、前端/降层和 A
 - 同时把 1346 的 AGE 旧用例改钉为新合同：`[12]int` 初值须 12 个元素（不足 `source.array-length`），运行值由 205 改为 215。
 - rebase 后通过：`ace-core --lib` 185、`ace-core --test conformance` 1226、`ace-av --test conformance` 的 plan1346/1347/1356/1348 定向 27。
 - 清理：专树组 `D:/autostack/.wt/lang-1348/`（auto-lang、detached 的 auto-down/auto-ui/auto-man）经 wt-guard 后移除；`plan-artifacts/plan-1346`、`plan-1347`、`plan-1348` 在证据折叠进本计划后删除。
+
+- T-06 补记：本计划自身没有 `ace-av` 整组通过记录（两次撞组截止，已执行部分零失败）；以用户裁定的 master 综合测试通过为准收口。
+2026-12-15 · stage: review | plan_id: PLAN-1348 | commit: master `97e543392e` | outcome: archived | next: 无。
+- **用户裁定（2026-12-15）**：另一会话已在 master 完成综合测试通过（提交 `97e543392e`，ACE 零失败回执 `90f1787afd`），PLAN-1348 归档并清理。独立复审按此裁定以收口核对的形式完成，未另行全量重跑。
+- 收口核对（master `97e543392e`）：`ace-core --test conformance` 的 plan1346/1347/1348 定向 40 例、`ace-av --test conformance` 的 plan1346/1347/1356 定向 27 例、`ace-core --lib` 185 例全部通过。
+- 遗留以具名债务保留，不因归档关闭：D-1348-01 至 D-1348-05（已登记；D-1348-04 的两例由综合测试覆盖）。
+- 清理：计划文件移入 `docs/plans/archive/`；专树组与 `plan-artifacts/plan-{n}` 此前已删除，本次无残留。全量回归按用户裁定由测试流水线在主检出执行，不在本计划内重跑。
 
 ## 10. 待澄清事项
 

@@ -25,6 +25,43 @@ A2C 未接线数组，但没有用例证明它是具名拒绝而非静默退化�
 `crates/av-core/src/program_snapshot/store.rs` 的数组物化与长度核对未单独测试，host 输入与保存格两条路径有单元测试。
 关闭条件：补一条“保存后恢复，长度不符拒绝、相符保持定长标记”的 store 级用例。
 
+## D-1346-01 — 类型嵌套无显式深度上限（OPEN，2026-12-15 登记，PLAN-1346）
+
+`[]` 与 `List<` 两种拼写在约 3072 至 4096 层之间栈溢出（1024 层正常），既有行为，1346 未动。
+关闭条件：解析器对嵌套深度设具名上限并给定位诊断。
+
+## D-1346-02 — 向嵌套列表追加列表字面量需 `.move`（OPEN，2026-12-15 登记，PLAN-1346）
+
+`rows.push([1, 2])` 报 `source.move-required`，须写 `rows.push([1, 2].move)`；`List<List<int>>` 与 `[]T` 拼写一致。与 D-1348-01 相邻（后者是定长数组字面量）。
+
+## D-1346-03 — A2R 对借入的嵌套行传列表形参生成 `&mut &A2xList<i32>`（OPEN，2026-12-15 登记，PLAN-1346）
+
+rustc 拒绝该生成代码；两种拼写生成代码逐字节相同（`plan1346_a2r_borrowed_row_to_list_parameter_twin_agrees` 钉住）。
+
+## D-1346-04 — A2R 不拒绝「含列表字段的记录移动后再读」（OPEN，2026-12-15 登记，PLAN-1346）
+
+A2R 输出 `value:4`，AV/AC 为 `mir.use-after-move`。关闭条件：A2R 对该形给出与 AV 一致的受控失败。
+
+## D-1346-05 — Tauri 生成器把 `byte` 映为 `i8`，`contract.rs` 归 Int（OPEN，2026-12-15 登记，PLAN-1346）
+
+Design 80 已记；1348 的定长守卫未改动这一点。
+
+## D-1347-01 — 包闭包对多元素类型 List 形参的既有局限（OPEN，2026-12-15 登记，PLAN-1347）
+
+被调单元暴露两个不同元素类型的 List 形参函数时不链接；`[]byte` 字面量的元素按 int 列表定型，与 `List<byte>`/`Slice<byte>` 形参互传报 `expected list, found list`。纯 List 代码同样触发，与切片无关。
+
+## D-1347-02 — `av.parity.1124.json-csv-packages` 四端失败 `source.module-private: std::json.JsonEncodable`（OPEN，2026-12-15 登记，PLAN-1347）
+
+在 1347 之前的纯 master 上复现，属既有问题。
+
+## D-1347-03 — `for x in s` 不支持迭代切片（OPEN，2026-12-15 登记，PLAN-1347）
+
+具名拒绝；可按 `s.len()` 下标降层后续开放。
+
+## D-1347-04 — 切片逃逸的次生诊断（OPEN，2026-12-15 登记，PLAN-1347）
+
+`var t = s; t.len()` 首诊 `source.slice-escape`，其后仍跟一条关于 `len` 的连带类型诊断。关闭条件：逃逸后抑制连带诊断。
+
 ## D-1351-01 — age-examples 画廊校验与单测在更名后的根失败（OPEN，2026-12-13）
 
 age-examples `45a25c7` 起，`python tools/gallery.py validate --all` 报 `2d: example.json missing`（exit 1），`python -m unittest discover -s tests -p test_gallery.py` exit 1（`engine-locks/auto-ui-034.json missing`、g07 验收源漂移等）。主检出与干净工作树结果逐条相同；工具按 `__file__` 解析根、不含目录名依赖，判定为既有的内容状态问题，与 `ag-examples` → `age-examples` 更名无关。owner：age-examples 画廊与 g07/g10 内容维护方。关闭条件：补齐缺失的 `example.json` 与 engine-lock、重新验证 g07 验收源后，在新根上述两条命令 exit 0。来源：PLAN-1351 处理 age-examples PLAN-020 时的差量核对。
