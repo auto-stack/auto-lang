@@ -1,3 +1,9 @@
+## D-1351-02 — `sys973_v03_process_spawn_capture_timeout_exit` 在进程创建延迟尖峰下间歇报墙钟超预算（OPEN，2026-12-15）
+
+`crates/av/tests/cases/stdlib_sys_973.rs` 的 v03 派生/捕获/超时用例在最新 master `252bb58bfb` 上以驱动方式整组运行 `ace-av`（4 线程）共 7 轮：首跑失败（`stdlib_sys_973.rs:95:18: unexpected outcome Resource { kind: ExecutionWall, message: "platform call exceeded wall budget" }`，用例耗时 4.07 s），其后 6 轮通过（单例 3.46～4.04 s，整组 2554/2554）。首跑时机器上另有 5 个他会话构建/测试进程。失败形态与 D-954-2 同类：真实派生进程撞上本机进程创建延迟尖峰（Defender 实时保护开启时根进程入口 p90 约 116 ms、最大 229 ms），不是断言或产物缺失。与 D-954-2 的区别：这里被测的是 AV 运行时自身的派生墙钟预算，用例直接断言预算，不能靠改夹具计时规避。未改动用例与预算。
+
+owner：ACE AV 平台 IO（`Win32PlatformIo` 进程派生）与 sys973 用例维护方。关闭条件：定位该预算的取值与起算点，给出在进程创建延迟尖峰下仍能区分“预算生效”与“派生过慢”的判据（夹具就绪后计时，或按实测校准预算），并在真实组 4 线程下连续 14 轮 `ace-av` 整组无此失败。来源：PLAN-1351 §9 r3 重测。
+
 ## D-1348-01 — 数组字面量不能直接作为 `push` 实参（OPEN，2026-12-14，PLAN-1348）
 
 `rows.push([1, 2, 3])` 报 `source.array-convert`（定长数组字面量无类型上下文，且作为拥有值传入需 `.move`）。

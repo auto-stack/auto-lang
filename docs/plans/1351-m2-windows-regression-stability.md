@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1351
 status: executing
-plan_revision: 2
+plan_revision: 3
 feature_name: m2-windows-regression-stability
 author: [codex]
 created_at: 2026-12-13
-updated_at: 2026-12-13
+updated_at: 2026-12-15
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-tool-execution, auto-test-case]
-current_step: 10
+current_step: 11
 total_steps: 12
 ---
 
@@ -21,6 +21,8 @@ total_steps: 12
 2026-12-13 用户同意为 Windows M2 新建独立收尾计划。沿用 PLAN-1336 的已交付结果，追查反复出现的 D-954-2，清查 AutoLang 现役 Windows 正确性测试，在正常并发下核验最终主线。保留已有本地标签及 v12 原件。本计划未执行测试。
 
 **r2（2026-12-13，用户指令）**：完成原六步后、打标之前，逐项核销 M2 历史债务并清理跨仓计划簿，均作为本计划的新 phase（§8 T-07～T-12）：D-1350-04、D-1014-P707-CANCEL、D-1014-P988-BUDGET、D-1336-01、D-1336-02，以及 auto-ui 039/068/155、age-examples 020、auto-os 081。标签处置改为：本地 `v0.6-M2` 未推送，删除后重打到最终提交再推送。
+
+**r3（2026-12-15，用户指令）**：主线有了新的测试用例更新，把工作树移到最新 master 后重测一次（§9 r3）。打标与推送仍待用户在整体回归之后确认。
 
 ## 1. 目标
 
@@ -113,7 +115,7 @@ Windows 原生 PowerShell、Git、Rust/Cargo、cargo-nextest、`scripts/test-gro
 - [x] T-02（work，依赖 T-01）在 §5 所列测试、夹具与执行器中定位并修复 D-954-2，验证原断言与负控。V-02、V-03 → AC-02。
 - [ ] T-03（work，依赖 T-01、T-02）按差集补足现役用例，修复剩余失败，冻结实施提交，记录受影响组并交付复审。V-04 → AC-03。
 - [ ] T-04（review，依赖 T-03）独立核对差异、用例清单及证据，更新 §9 和规范影响字段。未通过退回对应实施项。AC-04。
-- [ ] T-05（merge，依赖 T-04）冻结受影响完整组通过后合入，主线单实例正常并发回归，核对子报告，更新批量台账。失败时保留首败、修复并重新复审，不能提前归档。V-05 → AC-05。
+- [x] T-05（merge，依赖 T-04；用户裁定免复审先合入后补跑）冻结受影响完整组通过后合入，主线单实例正常并发回归，核对子报告，更新批量台账。失败时保留首败、修复并重新复审，不能提前归档。V-05 → AC-05。
 - [x] T-06（merge，依赖 T-05）核对标签与最终候选，记录发布建议，更新债务、归档和留存登记。对专属树先跑 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1 <实际路径>`，确认 clean 后按仓规清理已合并工作树、分支及临时材料。V-06 → AC-06。
 
 **Phase 2（r2，用户指令：打标前完成）**
@@ -183,7 +185,44 @@ Windows 原生 PowerShell、Git、Rust/Cargo、cargo-nextest、`scripts/test-gro
 - auto-lang master `f32660aedd`（`--no-ff` 合入 `43a949a089`）；auto-ui master `97df251d`（合入 `f4e4fdcc`、`fe2796a5`；`fc25e3f7` 此前已在 master）；auto-down master `48cd962`（合入 `5ecd466`）；age-examples master `1b58f85`（合入 `f23c473`）；auto-os main `84604e5`。各仓均无冲突。
 - 合入时让开的他人未提交内容：auto-down 主检出 `jade-garden/back/server/Cargo.lock` 的未提交改动（对更新后 auto-lang 构建失败的残留，+87 行）与 age-examples 主检出 PLAN-020 的未提交 11-11 状态校正段。两份原样保存在 `plan-artifacts/plan-1351/others-wip/`；后者文字已并入归档副本。
 - 四个工作树 wt-guard 均 clean 后移除，`plan-1351-dev` 四个分支已删，组目录 `D:/autostack/.wt/lang-1351` 已删。
-- **未做**：T-03 的差集补跑（doctest、`auto-ape-wasm`、`ace-stdlib-native` 的 `conformance`、`ace-tls-stream-provider`、`ace-aac-bridge` 的 `hosted`、`auto-ape --features av`）、T-04 独立复审、T-05 主线 `cargo t all`、T-06 标签与推送；AutoUI `plan072_probe_2d/3d` 与 `verify_plan028/030.py` 的路径改动未编译运行。`plan-artifacts/plan-1351/` 仍在途保留。本地 `v0.6-M2`（`cae97b7a8f`，未推送）未动。
+- **未做**（12-13 当时）：T-03 的差集补跑（doctest、`auto-ape-wasm`、`ace-stdlib-native` 的 `conformance`、`ace-tls-stream-provider`、`ace-aac-bridge` 的 `hosted`、`auto-ape --features av`）、T-04 独立复审、T-05 主线 `cargo t all`、T-06 标签与推送。前三项的补跑见下方 r3 记录；AutoUI `plan072_probe_2d/3d` 与 `verify_plan028/030.py` 的路径改动未编译运行。`plan-artifacts/plan-1351/` 仍在途保留。本地 `v0.6-M2`（`cae97b7a8f`，未推送）未动。
+
+### 2026-12-15 · stage: work · PLAN-1351 r3 · 最新主干上的重测（工作树 `.wt/lang-1351/auto-lang`，`plan-1351-dev2`，基线 master `252bb58bfb`）
+
+用户指令：主线有新的测试用例更新，工作树移到最新主干后重测。材料在 `D:/autostack/plan-artifacts/plan-1351/rerun1/`。启动时机器上另有 5 个他会话构建/测试进程。
+
+**T-03 补跑（差集）**
+
+| 目标 | 结果 |
+|---|---|
+| `cargo t auto-tool-execution`（4 线程，14 轮） | 14/14 轮，每轮 53 例通过；`deadline_covers_blocked_stdin_with_unowned_holder` 约 5 s |
+| doctest（`cargo test --doc --workspace`） | 67 通过、0 失败、17 原条件忽略，193 s |
+| `auto-ape-wasm` lib、`ace-tls-stream-provider` lib | 2/2 |
+| `auto-ape --features av` | 52/52 |
+| `ace-stdlib-native --test conformance`（先构建 TLS 与 SQLite provider） | 首次因缺 TLS provider 产物失败；补齐后 4/4 |
+| `ace-aac-bridge --test hosted` | **未取得通过**，见下 |
+
+- `hosted` 不是“没执行”，而是执行了并失败：18 例里 17 例在 0.01～0.03 s 内 panic 于 `prepare ACE_AAC_COLLECTIONS_LIB` / `ACE_AAC_SCHED_LIB` / `ACE_AAC_FOREIGN_FIXTURE`。固定组 `ace-aac-bridge` 只选 `--lib` 与 `--test conformance`，`tools = []`，其 `prepare-only` 产出的 `tool_env` 为空；这些环境变量由手工的 `prepare-gen1` 车道提供，没有任何固定组负责。在途的 PLAN-1338 第 3 项“桥接补验”已把同一缺口列为待办，**本计划不重复承接**，按未覆盖如实记录，不计通过。
+- 过程失误如实记录：`--test-name` 实际不起过滤作用，本想单测一例却连跑了 6 次 `ace-av` 整组。
+
+**`ace-av` 整组（驱动方式，4 线程，补齐 provider 产物后）**
+
+- 准备 877 s（rc 0）。首跑 488 s：选中 2554，**2553 通过、1 失败**——`sys973_v03_process_spawn_capture_timeout_exit`（`stdlib_sys_973.rs:95:18`，`ExecutionWall: platform call exceeded wall budget`，用例耗时 4.07 s）。
+- 同一归档重放 6 轮：**2554/2554 全过**，墙钟 519 / 510 / 462 / 446 / 421 / 435 s；该用例单例 3.46～4.04 s。
+- 判定：间歇性的进程创建延迟尖峰，与 D-954-2 同类，但这里被测的是 AV 运行时自身的派生墙钟预算，用例直接断言预算，不能靠改夹具计时规避。未改动用例与预算，登记为 [D-1351-02](KNOWN-DEBT-AND-RISKS.md)。**不把 `ace-av` 记成全绿**：7 轮里 1 轮红。
+- 对比 r2：r2 时该组在 1800 s 截止内到不了终态，本轮 7 次 7 次都在预算内跑完（421～519 s），r2 具名的墙钟类红项（`decompress_archive_1232`、`digest_1186`、ed25519 校验）本轮 7 轮均未再现。
+
+**T-05 / V-05（主线单实例 `cargo t all`，主检出，master `252bb58bfb`，`NEXTEST_TEST_THREADS=4`）**
+
+- 准备 582 s（rc 0），运行 **rc 0，221.6 s**：`gate_passed: true`，35 次调度全部 PASS，**36 个 `all` 组全覆盖**，执行 1622 项，14 项原条件忽略（`auto-media-core` 2、`auto-text-core` 3、`auto-macros` 9），无未运行项；准备前后 `source_state` 一致（`d425730a86…`），各子项 `child_validation.valid` 均为真。
+- 与 1336 批次（单线程 35/35、1606 项、203 s）相比：+16 项，其中 `auto-tool-execution` 50→53 即本计划新增的 3 个用例；本次是 4 线程，目标用例在正常并发下通过。峰值 Job 内存 0.53 GB。
+- `docs/plans/.last-batch-regression.json` 已刷新为本批（上次收据 `cae97b7a8f` 的身份保留在 `previous`）。本次是用户要求的重测，不是 10 倍数触发的周期批次。
+
+**仍未完成**
+
+- T-03 未勾选：`sys973` 间歇失败（D-1351-02）未定位，`hosted` 无固定车道覆盖（归 PLAN-1338）。T-04 独立复审未做。
+- T-06：本地 `v0.6-M2`（`cae97b7a8f`，未推送）未动；重打到最终提交并推送须用户确认。
+- AutoUI `plan072_probe_2d/3d` 与 `verify_plan028/030.py` 的路径改动仍未编译运行。`plan-artifacts/plan-1351/` 仍在途保留。
 
 ## 10. 待澄清事项
 

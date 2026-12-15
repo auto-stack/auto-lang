@@ -1,25 +1,25 @@
 {
-  "last_covered_plan_id": 1349,
-  "timestamp": "2026-12-13T03:20:45Z",
-  "covered_commit": "cae97b7a8f1d86cdab21446c894b642d15ef9828",
-  "command": "cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1336/win-all3-prep && $env:NEXTEST_TEST_THREADS='1' && cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1336/win-all3-prep/prepared.json --out D:/autostack/plan-artifacts/plan-1336/win-all3-replay",
+  "last_covered_plan_id": 1357,
+  "timestamp": "2026-12-15T02:54:57Z",
+  "covered_commit": "252bb58bfbcd458a5587ea1bc47142ed29c16c76",
+  "command": "NEXTEST_TEST_THREADS=4 cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1351/rerun1/all/prep && NEXTEST_TEST_THREADS=4 cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1351/rerun1/all/prep/prepared.json --out D:/autostack/plan-artifacts/plan-1351/rerun1/all/runout",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
     "PASS": 35,
-    "executed_atomic_items": 1606,
+    "FAIL": 0,
+    "executed_atomic_items": 1622,
     "invocations": 35,
     "excluded": 14
   },
   "preparation": {
-    "command": "cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1336/win-all3-prep",
+    "command": "cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1351/rerun1/all/prep",
     "exit": 0,
-    "wall_seconds": 61.916,
-    "driver_seconds": 61.29,
-    "config_sha256": "01a804bd1479c1eb0917ef4e3623f32d06ddb83532c7ec8f6df33b0ad24a8e7f",
+    "wall_seconds": 582,
+    "config_sha256": "4b98a603667be78cc6b8824ef55af3cbc426576780682aec05d040b6b19be052",
     "toolchain": "1fb10dcd2dd67ff767f95bad0b2d205e34c03d0a346f60593f2cbc35abf4bf52",
-    "prepared_sha256": "32b5b8081450f12b523469eb86279a7fbb1f86042b2f95d0b1aec0bbd885f657",
+    "prepared_sha256": "6fc629678063c5ceaba9dc51d7ce0bd1d4581e13b6452c935a1b8af93b75106d",
     "selected_groups": [
       "a2r-std",
       "shim-metadata",
@@ -59,412 +59,327 @@
       "generated-delivery-controls"
     ],
     "invocations": 35,
-    "occupancy": "Windows main checkout, single instance after idle checks. No Linux or WSL."
+    "occupancy": "Windows main checkout, single instance, 5 other-session build/test processes present at launch. No Linux or WSL."
   },
   "execution": {
     "exit": 0,
-    "wall_seconds": 218.562,
-    "driver_seconds": 217.587,
-    "results": "D:/autostack/plan-artifacts/plan-1336/win-all3-replay/results.json",
-    "results_sha256": "814ef2a4c2a474435cc16ff0690df05fa67fee24674d5aef85c2b05c7efb4745",
-    "source_state": "e1a12bc1e78a52bb245dc894f12e08aa8ff13742c7df59ac646caf2ac514c1be",
-    "prepared_source_state": "e1a12bc1e78a52bb245dc894f12e08aa8ff13742c7df59ac646caf2ac514c1be",
+    "wall_seconds": 221.608,
+    "driver_seconds": 223,
+    "results": "D:/autostack/plan-artifacts/plan-1351/rerun1/all/runout/results.json",
+    "results_sha256": "44d02a8626c763a0c4a71e8192fc9923e4a01884bfd365b44e9ebdf15e031f8c",
+    "source_state": "d425730a865dccd5d256f10cd23cca543e8acca126b46fc1c4db9266779eee5e",
+    "prepared_source_state": "d425730a865dccd5d256f10cd23cca543e8acca126b46fc1c4db9266779eee5e",
     "gate_passed": true,
-    "discovery_ms": 12055.116,
-    "run_ms": 203057.496,
+    "discovery_ms": 50102,
+    "run_ms": 170826,
     "groups": [
       {
         "group": "a2r-std",
         "outcome": "PASS",
         "executed": 116,
         "excluded": 0,
-        "discovery_ms": 808.614,
-        "run_ms": 59362.156
+        "discovery_ms": 3244,
+        "run_ms": 21340
       },
       {
         "group": "shim-metadata",
         "outcome": "PASS",
         "executed": 16,
         "excluded": 0,
-        "discovery_ms": 455.544,
-        "run_ms": 1027.323
+        "discovery_ms": 1742,
+        "run_ms": 1177
       },
       {
         "group": "auto-ape",
         "outcome": "PASS",
         "executed": 38,
         "excluded": 0,
-        "discovery_ms": 505.534,
-        "run_ms": 3309.15
+        "discovery_ms": 1605,
+        "run_ms": 4017
       },
       {
         "group": "auto-atom",
         "outcome": "PASS",
         "executed": 53,
         "excluded": 0,
-        "discovery_ms": 306.404,
-        "run_ms": 1780.398
+        "discovery_ms": 373,
+        "run_ms": 2686
       },
       {
         "group": "auto-test-case",
         "outcome": "PASS",
         "executed": 169,
         "excluded": 0,
-        "discovery_ms": 1422.445,
-        "run_ms": 2995.205
+        "discovery_ms": 6179,
+        "run_ms": 8265
       },
       {
         "group": "auto-gen",
         "outcome": "PASS",
         "executed": 33,
         "excluded": 0,
-        "discovery_ms": 1035.85,
-        "run_ms": 2573.533
+        "discovery_ms": 4011,
+        "run_ms": 4959
       },
       {
         "group": "auto-gen-core",
         "outcome": "PASS",
         "executed": 12,
         "excluded": 0,
-        "discovery_ms": 196.802,
-        "run_ms": 435.298
+        "discovery_ms": 852,
+        "run_ms": 1723
       },
       {
         "group": "auto-media-core",
         "outcome": "PASS",
         "executed": 62,
         "excluded": 2,
-        "discovery_ms": 262.738,
-        "run_ms": 37641.286
+        "discovery_ms": 1836,
+        "run_ms": 6209
       },
       {
         "group": "auto-lang",
         "outcome": "PASS",
         "executed": 78,
         "excluded": 0,
-        "discovery_ms": 672.129,
-        "run_ms": 1459.489
+        "discovery_ms": 2315,
+        "run_ms": 2751
       },
       {
         "group": "auto-host-runtime",
         "outcome": "PASS",
         "executed": 143,
         "excluded": 0,
-        "discovery_ms": 314.968,
-        "run_ms": 3432.353
+        "discovery_ms": 1642,
+        "run_ms": 7417
       },
       {
         "group": "auto-ace-config",
         "outcome": "PASS",
         "executed": 1,
         "excluded": 0,
-        "discovery_ms": 297.506,
-        "run_ms": 267.899
+        "discovery_ms": 918,
+        "run_ms": 1590
       },
       {
         "group": "auto-stdlib-assembly",
         "outcome": "PASS",
         "executed": 40,
         "excluded": 0,
-        "discovery_ms": 306.726,
-        "run_ms": 2315.898
+        "discovery_ms": 1739,
+        "run_ms": 5479
       },
       {
         "group": "auto-api-contract",
         "outcome": "PASS",
-        "executed": 24,
+        "executed": 25,
         "excluded": 0,
-        "discovery_ms": 192.188,
-        "run_ms": 461.785
+        "discovery_ms": 729,
+        "run_ms": 1499
       },
       {
         "group": "auto-s2s",
         "outcome": "PASS",
         "executed": 12,
         "excluded": 0,
-        "discovery_ms": 211.691,
-        "run_ms": 391.1
+        "discovery_ms": 529,
+        "run_ms": 590
       },
       {
         "group": "auto-test-cases+case-pilot",
         "outcome": "PASS",
         "executed": 40,
         "excluded": 0,
-        "discovery_ms": 380.717,
-        "run_ms": 5149.121
+        "discovery_ms": 1900,
+        "run_ms": 7344
       },
       {
         "group": "auto-text-core",
         "outcome": "PASS",
         "executed": 69,
         "excluded": 3,
-        "discovery_ms": 218.676,
-        "run_ms": 1354.245
+        "discovery_ms": 1313,
+        "run_ms": 2974
       },
       {
         "group": "auto-diagnostics",
         "outcome": "PASS",
         "executed": 1,
         "excluded": 0,
-        "discovery_ms": 302.353,
-        "run_ms": 265.455
+        "discovery_ms": 1546,
+        "run_ms": 861
       },
       {
         "group": "auto-project-model",
         "outcome": "PASS",
         "executed": 42,
         "excluded": 0,
-        "discovery_ms": 302.394,
-        "run_ms": 581.836
+        "discovery_ms": 1267,
+        "run_ms": 1368
       },
       {
         "group": "auto-macros",
         "outcome": "PASS",
         "executed": 13,
         "excluded": 9,
-        "discovery_ms": 629.56,
-        "run_ms": 732.323
+        "discovery_ms": 2322,
+        "run_ms": 2458
       },
       {
         "group": "auto-tool-execution",
         "outcome": "PASS",
-        "executed": 50,
+        "executed": 53,
         "excluded": 0,
-        "discovery_ms": 434.269,
-        "run_ms": 22820.154
+        "discovery_ms": 1732,
+        "run_ms": 11119
       },
       {
         "group": "auto-terminal-core",
         "outcome": "PASS",
         "executed": 7,
         "excluded": 0,
-        "discovery_ms": 328.853,
-        "run_ms": 354.228
+        "discovery_ms": 523,
+        "run_ms": 878
       },
       {
         "group": "auto-val",
         "outcome": "PASS",
         "executed": 150,
         "excluded": 0,
-        "discovery_ms": 303.161,
-        "run_ms": 1685.457
+        "discovery_ms": 1036,
+        "run_ms": 2536
       },
       {
         "group": "auto-cache",
         "outcome": "PASS",
         "executed": 63,
         "excluded": 0,
-        "discovery_ms": 327.099,
-        "run_ms": 1864.352
+        "discovery_ms": 1824,
+        "run_ms": 5338
       },
       {
         "group": "auto-playground",
         "outcome": "PASS",
         "executed": 16,
         "excluded": 0,
-        "discovery_ms": 571.238,
-        "run_ms": 1659.674
+        "discovery_ms": 1931,
+        "run_ms": 4607
       },
       {
         "group": "auto-bindgen",
         "outcome": "PASS",
         "executed": 47,
         "excluded": 0,
-        "discovery_ms": 281.672,
-        "run_ms": 795.217
+        "discovery_ms": 745,
+        "run_ms": 1336
       },
       {
         "group": "auto-tool-protocol",
         "outcome": "PASS",
         "executed": 20,
         "excluded": 0,
-        "discovery_ms": 221.978,
-        "run_ms": 432.395
+        "discovery_ms": 458,
+        "run_ms": 1034
       },
       {
         "group": "auto-api-gen",
         "outcome": "PASS",
         "executed": 5,
         "excluded": 0,
-        "discovery_ms": 316.778,
-        "run_ms": 480.157
+        "discovery_ms": 1923,
+        "run_ms": 1363
       },
       {
         "group": "infra-meter",
         "outcome": "PASS",
         "executed": 11,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 14370.23
+        "discovery_ms": 324,
+        "run_ms": 14777
       },
       {
         "group": "infra-pilot-cli",
         "outcome": "PASS",
         "executed": 2,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 290.476
+        "discovery_ms": 135,
+        "run_ms": 191
       },
       {
         "group": "infra-ace-policy",
         "outcome": "PASS",
         "executed": 12,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 548.552
+        "discovery_ms": 287,
+        "run_ms": 373
       },
       {
         "group": "infra-ace-cost-report",
         "outcome": "PASS",
-        "executed": 54,
+        "executed": 62,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 15680.623
+        "discovery_ms": 277,
+        "run_ms": 18658
       },
       {
         "group": "infra-fixed",
         "outcome": "PASS",
-        "executed": 115,
+        "executed": 119,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 11261.631
+        "discovery_ms": 445,
+        "run_ms": 16222
       },
       {
         "group": "auto-generation-core",
         "outcome": "PASS",
         "executed": 58,
         "excluded": 0,
-        "discovery_ms": 447.227,
-        "run_ms": 3131.839
+        "discovery_ms": 1927,
+        "run_ms": 5187
       },
       {
         "group": "web-delivery-controls",
         "outcome": "PASS",
         "executed": 19,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 1563.707
+        "discovery_ms": 304,
+        "run_ms": 1742
       },
       {
         "group": "generated-delivery-controls",
         "outcome": "PASS",
         "executed": 15,
         "excluded": 0,
-        "discovery_ms": 0,
-        "run_ms": 582.953
+        "discovery_ms": 170,
+        "run_ms": 758
       }
     ],
-    "selected_groups": 36,
-    "replay_environment": {
-      "NEXTEST_TEST_THREADS": "1",
-      "CARGO_NET_OFFLINE": "true",
-      "GIT_CONFIG_COUNT": "0",
-      "AUTO_GENERATED_TARGET_ROOT": "D:\\autostack\\plan-artifacts\\plan-1336\\batch-generated"
-    },
-    "pilot_retirement": {
-      "negative_controls": 2,
-      "original_error_rows": 24,
-      "original_error_rows_counted_as_positive": 0,
-      "live_gates": {
-        "av": 13,
-        "a2r": 9,
-        "c_abi": 2
-      }
-    }
+    "selected_groups": 36
   },
-  "trigger": "PLAN-1336 Windows ACE/AGE M2 and PLAN-1010",
+  "replay_environment": {
+    "NEXTEST_TEST_THREADS": "4"
+  },
+  "pilot_retirement": null,
+  "trigger": "PLAN-1351 T-05 main-line regression on latest master (re-test requested by user; not a multiple-of-10 batch)",
   "batch_trigger_ids": [
-    1010,
-    1260,
-    1270,
-    1280,
-    1290,
-    1300,
-    1310,
-    1320,
-    1330,
-    1340
+    1351
   ],
   "new_reds": [],
   "known_reds_seen": [],
   "previous": {
-    "covered_commit": "3f9a9926f30c9dfabb7336ef70ba24b4363f217d",
-    "last_covered_plan_id": 1255,
+    "covered_commit": "cae97b7a8f1d86cdab21446c894b642d15ef9828",
+    "last_covered_plan_id": 1349,
     "counts": {
-      "PASS": 32,
-      "FAIL": 2,
-      "NOT_APPLICABLE": 2,
-      "executed_atomic_items": 4861,
-      "invocations": 36
+      "PASS": 35,
+      "executed_atomic_items": 1606,
+      "invocations": 35,
+      "excluded": 14
     },
-    "results_sha256": "2a0a736c01927626ba63374f37d022e9fd5a254a222de464acac60c120a53f58"
-  },
-  "consumed_batch": {
-    "status": "COVERED",
-    "trigger": "PLAN-1010",
-    "delivery_commit": "bc1f92ab6f20712d48f88c6671ca26b5d6e90f47",
-    "handoff": "PLAN-1336 T-04 / V-04",
-    "decision": "原准备记录留存。PLAN-1336 T-04 在本次 Windows 主线批次合并执行，未将早期单独准备计入实跑。",
-    "preparation": {
-      "command": "cargo t all --prepare-only --out D:/autostack/plan-artifacts/ros2-batch-1010/prep",
-      "exit": 0,
-      "wall_seconds": 627.743,
-      "driver_seconds": 626.186,
-      "head_after": "36151fbeb04f9f59d3cd9fc43ef0b8f606be6422",
-      "reason": "HEAD changed during preparation (docs only). No prepared run started.",
-      "source_state": "0656db96751c6b833d6baa7376621674d99e63a282cca5f7646c607e86ebbd40",
-      "config_sha256": "13ca423842d8d3e660dc93a21c093c6f556ea0a0476c74009fe3c429c8b87564",
-      "toolchain": "1fb10dcd2dd67ff767f95bad0b2d205e34c03d0a346f60593f2cbc35abf4bf52",
-      "prepared_sha256": "3721bbfeb35a1d6ae708bee4e2ac303b1ec07a300423538e28fa9f4e5f0560bd",
-      "selected_groups": [
-        "a2r-std",
-        "shim-metadata",
-        "auto-ape",
-        "auto-atom",
-        "auto-test-case",
-        "auto-gen",
-        "auto-gen-core",
-        "auto-media-core",
-        "auto-lang",
-        "auto-host-runtime",
-        "auto-ace-config",
-        "auto-stdlib-assembly",
-        "auto-api-contract",
-        "auto-s2s",
-        "auto-test-cases",
-        "auto-text-core",
-        "auto-diagnostics",
-        "auto-project-model",
-        "auto-macros",
-        "auto-tool-execution",
-        "auto-terminal-core",
-        "auto-val",
-        "auto-cache",
-        "auto-playground",
-        "auto-bindgen",
-        "auto-tool-protocol",
-        "auto-api-gen",
-        "infra-meter",
-        "infra-pilot-cli",
-        "case-pilot",
-        "infra-ace-policy",
-        "infra-ace-cost-report",
-        "infra-fixed",
-        "auto-generation-core",
-        "web-delivery-controls",
-        "generated-delivery-controls"
-      ]
-    },
-    "executed_groups": 0,
-    "notes": "Windows excludes Linux and WSL. UI/Man remain separate. Temporary preparation scope removed after recording hashes.",
-    "covered_commit": "cae97b7a8f1d86cdab21446c894b642d15ef9828"
+    "results_sha256": "814ef2a4c2a474435cc16ff0690df05fa67fee24674d5aef85c2b05c7efb4745"
   },
   "notes": [
-    "win-all3-run 首次执行退出 1，247.399 秒，34/35 次通过。auto-tool-execution 49/50，deadline_covers_blocked_stdin_with_unowned_holder 未在 2 秒内收到心跳。保留首败 SHA-256 35910901a9463b6ba83ca35a2ddc42a5aa90191d75cb59e2682c7e99cfe94ac5。复用同一份 prepared.json，NEXTEST_TEST_THREADS=1，原断言和截止不变。",
-    "首轮主线实跑 win-all2 退出 1，33/36，case-pilot、infra-fixed 与 auto-generation-core 失败，保留结果哈希 65306458949f6afd6f74a25ec834b466c24a60dcda171452bd55803e76395016。用户批准的 PLAN-1336 r5 分开验证退役负控和现役行为。",
-    "Windows 仅含固定 all 组，1337 三路线、ACE 专项、UI 与 Man 等另按各自交付签收。正式压力套件保持独立。",
-    "准备后按原清单运行。发现时间汇总有独立 discovery 计量的组，整次墙钟另含枚举、校验、子项及清理。临时清单和输出位置仅记录来源。",
-    "首轮准备期间 PLAN-1341 文档归档改变 HEAD，未启动旧清单。首轮清单 176a46fc179bf15a350e809a0ad44c041ad3691e2a0c755e16e589c2e243d49d，墙钟 417.098 秒。",
-    "1255 批次的失败由 PLAN-1337 复核，原台账可从本次 covered_commit 回读。"
+    "Windows 仅含固定 all 组；ace-* 组不在其内，ACE 专项见 PLAN-1351 §9 r3 记录。UI 与 Man 另按各自交付签收。正式压力套件保持独立。",
+    "本次为用户要求的重测，不是 10 倍数触发的周期批次；上次收据（PLAN-1336）的 consumed_batch 记录随 previous 链回读。",
+    "运行段 221.6 s，较 1336 批次的 203 s（单线程）基本持平；auto-tool-execution 50→53 项即 PLAN-1351 新增用例。"
   ]
 }
