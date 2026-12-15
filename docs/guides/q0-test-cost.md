@@ -65,6 +65,8 @@ python scripts/test-governance/ace_cost_report.py --mode timings --run "$P/day2"
 
 定向复验用 `cargo t ace-artifacts --run-prepared <prepared.json> --test-name <名称片段> --out <新目录>`。名称与清单已有筛选取交集，不替换平台和压力排除；名称片段可能匹配多项，核对实际执行数，不作为整组预算证据。
 
+Q1 定向对照：`ACE_CASE_TIMINGS=1`，`ace-av` conformance（`ace-av/test-case-batch`），nextest `--no-capture -E 'test(/stdlib_1256_batch2|universal_corpus_shard_0/)'`，仅变更 `ace-a2x-core` 测试档优化级别。原档、O2、O2、原档顺序，四次各通过 2 项，nextest 运行分别 44.376 / 40.686 / 41.028 / 43.267s，累计 emit 分别 24.073 / 22.184 / 22.197 / 23.562s。外部 cl 同时波动，不将整段差值归因于 O2，也不外推到整组。
+
 2026-12-15 Q1 `c208e8296d`：Windows，6 线程，`python scripts/test-budget.py ace --state warm` 四组共 6682 项通过、32 项排除，整命令 1660.822s（超 1360.822s），另计准备 1950.374s。`ace-workspace` 占 1519.445s，其中发现 76.571s、运行 1442.732s。期间观察到另一工作树启动归档，不能据此推断独占机器上的改善幅度。优先复核 AV 1286、conformance、ABI source_foreign 和 A2X a2c_coll，累计时间不可当作墙钟相加。
 
 - 增加语言能力时，给涉及的完整职责组增加正例和反例。若它能独立捕获重要的系统性回归，在已有目标中挑选稳定代表加入 quick，注明原完整组。禁止为达标删掉慢例或降低压力样本。

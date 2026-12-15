@@ -366,6 +366,9 @@ opt-level = 2
 [profile.test.package.ace-core]
 opt-level = 2
 
+[profile.test.package.ace-a2x-core]
+opt-level = 2
+
 # Q0: optimize the hot AV bytecode interpreter and Cranelift native codegen
 # crates in test builds (same precedent as ace-syntax-runtime and image).
 # Semantics, inputs, assertions, and deadlines are unchanged.
