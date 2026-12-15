@@ -45,13 +45,36 @@ def parents(rows):
         yield matches[0] if len(matches) == 1 else None
 
 
+def occupancy(rows):
+    changes = Counter()
+    for row in rows:
+        if row['kind'] == 'libtest_case' and 'end_100ns' in row:
+            changes[row['start_100ns']] += 1
+            changes[row['end_100ns']] -= 1
+    elapsed = Counter()
+    previous = None
+    active = 0
+    for now, delta in sorted(changes.items()):
+        if previous is not None:
+            elapsed[active] += now - previous
+        active += delta
+        previous = now
+    return {count: ticks / 10_000_000 for count, ticks in sorted(elapsed.items())}
+
+
 def stats(rows):
     intervals = sorted((row['start_100ns'], row['end_100ns']) for row in rows if 'end_100ns' in row)
     covered = last = 0
     for start, end in intervals:
         covered += max(0, end - max(start, last))
         last = max(last, end)
-    return dict(count=len(rows), timed=len(intervals),
+    counters = Counter()
+    observed = 0
+    for row in rows:
+        if 'io' in row:
+            counters.update(row['io'])
+            observed += 1
+    return dict(count=len(rows), timed=len(intervals), io_observed=observed, io=dict(counters) if observed else None,
                 cpu_s=round(sum(row.get('cpu_ms', 0) for row in rows) / 1000, 6),
                 lifetime_s=round(sum(row.get('elapsed_ms', 0) for row in rows) / 1000, 6),
                 covered_s=round(covered / 10_000_000, 6))
@@ -99,6 +122,7 @@ def summarize(profile, suites, selected):
         groups['binary'][binary].append(row)
         groups['case'][(binary, selector)].append(row)
     report = dict(summary=summary, expected=sum(expected.values()), observed_cases=sum(seen.values()),
+                  active_test_seconds=occupancy(rows),
                   missing_cases=list((expected - seen).elements()), extra_cases=list((seen - expected).elements()))
     report['edges'] = [dict(parent=source, image=image, count=count)
                        for (source, image), count in edges.most_common()]
@@ -137,6 +161,7 @@ def main():
     with args.out.open('x', encoding='utf-8') as output:
         json.dump(report, output, ensure_ascii=False, indent=2)
     print(json.dumps(report['summary']))
+    print('seconds by active test count:', report['active_test_seconds'])
     for row in report['category']:
         print(f"{row['category']:20s} {row['count']:6d}  CPU {row['cpu_s']:10.3f}s  "
               f"lifetime {row['lifetime_s']:10.3f}s  covered {row['covered_s']:10.3f}s")

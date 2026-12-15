@@ -18,6 +18,22 @@ def profile(rows):
 
 
 class ProcessReport(unittest.TestCase):
+    def test_occupancy_uses_only_top_level_tests_and_io_is_not_imputed(self):
+        suites = {'suite': {'binary-path': 'case.exe'}}
+        rows = [event(1, 0, 1, 99, 'cargo-nextest.exe'),
+                event(2, 1, 10, 30, 'case.exe', 'first'),
+                event(3, 2, 15, 20, 'worker.exe'),
+                event(4, 1, 20, 40, 'case.exe', 'second'),
+                event(5, 1, 50, 60, 'case.exe', 'third')]
+        rows[1]['io'] = dict(read_ops=2, write_bytes=64)
+        rows[2]['io'] = dict(read_ops=1, write_bytes=8)
+        report = summarize(profile(rows), suites, [])
+        self.assertEqual(report['active_test_seconds'], {0: 0.01, 1: 0.03, 2: 0.01})
+        cases = {row['test']: row for row in report['case']}
+        self.assertEqual(cases['first']['io'], dict(read_ops=3, write_bytes=72))
+        self.assertEqual(cases['first']['io_observed'], 2)
+        self.assertIsNone(cases['second']['io'])
+
     def test_only_keeps_test_name(self):
         self.assertEqual(selector('x.exe --exact "a case" --nocapture private'), 'a case')
         self.assertEqual(selector('x.exe --exact test::a --nocapture'), 'test::a')

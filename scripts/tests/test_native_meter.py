@@ -35,6 +35,8 @@ class NativeMeter(unittest.TestCase):
         python = [row for row in processes if row['image'] == Path(sys.executable).name.lower()]
         self.assertEqual(len(python), 2)
         self.assertEqual(python[1]['parent'], python[0]['pid'])
+        self.assertGreater(measured['job_io']['read_ops'], 0)
+        self.assertTrue(all(row['io']['read_bytes'] > 0 for row in python))
 
     def test_profile_keeps_deadline_failure(self):
         with tempfile.TemporaryDirectory() as directory:

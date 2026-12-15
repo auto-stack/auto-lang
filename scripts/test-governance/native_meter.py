@@ -18,6 +18,9 @@ class IO(ctypes.Structure):
     _fields_ = [(name, ctypes.c_ulonglong) for name in (
         "read_ops", "write_ops", "other_ops", "read_bytes", "write_bytes", "other_bytes")]
 
+    def counters(self):
+        return {name: getattr(self, name) for name, _ in self._fields_}
+
 
 class Limits(ctypes.Structure):
     _fields_ = [("user", ctypes.c_longlong), ("job_user", ctypes.c_longlong),
@@ -286,6 +289,7 @@ def measure(argv, *, cwd=None, env=None, timeout=600, output_cap=16 << 20, error
             "total_cpu_ms": (guest+own)/10000,
             "peak_process_bytes": memory.peak_process, "peak_job_bytes": memory.peak_job,
             "job_processes": accounting.basic.processes,
+            "job_io": accounting.io.counters(),
             "stdout": bytes(output), "stderr": bytes(errors)}
     if live_after_exit is not None:
         result['live_after_exit'] = live_after_exit

@@ -42,6 +42,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 mod artifact_identity;
 pub mod gc;
+mod timing;
 
 pub use gc::{gc_config_default, run_gc, GcConfig, GcReceipt, GC_HIGH, GC_LOW};
 
@@ -219,6 +220,7 @@ mod flock {
 
     impl FileGuard {
         pub fn try_lock(path: &Path, exclusive: bool) -> io::Result<Option<FileGuard>> {
+            let _timing = super::timing::measure("lock_open");
             let mut options = OpenOptions::new();
             options.read(true).write(true).create(true);
             let file = match options.open(path) {
@@ -245,6 +247,7 @@ mod flock {
             if let Some(g) = Self::try_lock(path, exclusive)? {
                 return Ok(Some(g));
             }
+            let _timing = super::timing::measure("lock_wait");
             let end = Instant::now() + deadline;
             loop {
                 std::thread::sleep(Duration::from_millis(10));
@@ -439,6 +442,7 @@ impl ManagedStore {
     }
     /// Open (creating when absent) an isolated managed store.
     pub fn open(root: &Path) -> Result<Self, StoreError> {
+        let _timing = timing::measure("open");
         if is_reparse(root) {
             return Err(StoreError::Boundary(format!(
                 "store root is a reparse point: {}",
@@ -580,6 +584,7 @@ impl ManagedStore {
     }
 
     pub fn space(&self) -> SpaceReport {
+        let _timing = timing::measure("space_scan");
         let blocks = self.blobs.total_size().unwrap_or(0);
         let blocks_count = self.blobs.count().unwrap_or(0) as u64;
         let db_main = self
@@ -687,6 +692,7 @@ impl ManagedStore {
     /// loser's chunk row does not apply: batch callers publish under
     /// caller-owned unique keys.
     pub fn put_artifact_batch(&self, reqs: Vec<PutRequest>) -> Result<Vec<String>, StoreError> {
+        let _timing = timing::measure("batch_other");
         if reqs.is_empty() {
             return Ok(Vec::new());
         }
@@ -807,6 +813,7 @@ impl ManagedStore {
         fault("after-staging");
         // Drop the temp-space reservation as soon as placements finish; held
         // through the last CAS move exactly like the single put (R4-02).
+        let placement = timing::measure("batch_cas");
         for chunk_id in &staged {
             let _chunk_lock = FileGuard::lock_timeout(
                 &self.lock_path(&format!("chunk-{chunk_id}")),
@@ -849,6 +856,7 @@ impl ManagedStore {
                 placed_new.push(chunk_id.clone());
             }
         }
+        drop(placement);
         drop(_budget);
         fault("after-chunk-move");
 
@@ -859,6 +867,7 @@ impl ManagedStore {
         // guard ends before the guard itself drops; any error drops the
         // transaction un-committed (= rollback) before the caller reclaims.
         let commit = (|| -> Result<(), StoreError> {
+            let _timing = timing::measure("batch_sql");
             let db = self.db.lock().unwrap();
             let tx = db.unchecked_transaction()?;
             for (i, req) in reqs.iter().enumerate() {
@@ -957,6 +966,7 @@ impl ManagedStore {
     }
 
     fn put_inner(&self, req: &PutRequest, staging_dir: &Path) -> Result<String, StoreError> {
+        let _timing = timing::measure("single_other");
         let framed_len = req
             .payload
             .len()
@@ -1088,6 +1098,7 @@ impl ManagedStore {
         // CAS placement with bounded retry on transient sharing violations
         // (os 32 — the reused BlobStore's copy+rename under AV/churn);
         // placement is idempotent (identical content, per-chunk locked).
+        let placement = timing::measure("single_cas");
         let mut placed = false;
         let mut last_err: Option<StoreError> = None;
         for attempt in 0..8 {
@@ -1119,6 +1130,7 @@ impl ManagedStore {
                 last_err.unwrap_or_else(|| StoreError::Internal("CAS placement failed".into()))
             );
         }
+        drop(placement);
         fault("after-chunk-move");
         // The transient copies are gone (staging still exists until the
         // final cleanup; the CAS tmp was consumed by the rename) — release
@@ -1131,6 +1143,7 @@ impl ManagedStore {
         //    the top of this critical section is still held (R2-01): GC
         //    and recovery cannot decide+delete between placement and
         //    commit, nor observe this payload as an uncommitted orphan.
+        let _sql = timing::measure("single_sql");
         let db = self.db.lock().unwrap();
         let tx = db.unchecked_transaction()?;
         // Chunk state upsert (R1 F-03): republication of previously
@@ -1263,6 +1276,7 @@ impl ManagedStore {
         layer: &str,
         key: &QueryKey,
     ) -> Result<Option<LoadedArtifact>, StoreError> {
+        let _timing = timing::measure("lookup");
         let row: Option<(String, String, u8)> = self
             .db
             .lock()
@@ -1307,6 +1321,7 @@ impl ManagedStore {
     /// address being read; a substituted but self-consistent chunk is a
     /// controlled rejection, never wrong bytes.
     pub fn read_chunk_gated(&self, chunk_id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        let _timing = timing::measure("read_chunk");
         let gate = FileGuard::try_lock(&self.lock_path(&format!("gate-{}", chunk_id)), false)?
             .ok_or_else(|| StoreError::Internal("gate lock unavailable".into()))?;
         let state: Option<String> = self
@@ -1874,6 +1889,7 @@ fn remove_with_retry(p: &Path) -> bool {
 
 /// Staged-write with bounded retry on transient sharing violations.
 fn write_with_retry(p: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    let _timing = timing::measure("stage_write");
     let mut last = None;
     for attempt in 0..8 {
         match fs::write(p, bytes) {
@@ -2273,6 +2289,7 @@ impl ManagedStore {
     /// (R5-01): a controlled failure earlier must consume quota, not
     /// silently push the next write past the cap.
     fn cas_tmp_bytes(&self) -> u64 {
+        let _timing = timing::measure("tmp_scan");
         let blocks = self.root.join("blocks").join("blobs");
         let mut total = 0u64;
         let Ok(shards) = fs::read_dir(&blocks) else {

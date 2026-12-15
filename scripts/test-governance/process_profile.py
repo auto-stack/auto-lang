@@ -9,7 +9,7 @@ import ntpath
 import re
 import threading
 
-from native_meter import required
+from native_meter import IO, required
 
 
 class Association(ctypes.Structure):
@@ -50,6 +50,7 @@ def bind(kernel):
                                        W.DWORD], W.BOOL),
         'PostQueuedCompletionStatus': ([W.HANDLE, W.DWORD, ctypes.c_size_t, ctypes.c_void_p], W.BOOL),
         'IsProcessInJob': ([W.HANDLE, W.HANDLE, ctypes.POINTER(W.BOOL)], W.BOOL),
+        'GetProcessIoCounters': ([W.HANDLE, ctypes.POINTER(IO)], W.BOOL),
     }
     for name, (arguments, result) in signatures.items():
         function = getattr(kernel, name)
@@ -140,6 +141,11 @@ class JobProfile:
                 return
             row.update(start_100ns=start, end_100ns=end, cpu_ms=(kernel + user) / 10000,
                        elapsed_ms=(end - start) / 10000)
+            counters = IO()
+            if self.kernel.GetProcessIoCounters(handle, ctypes.byref(counters)):
+                row['io'] = counters.counters()
+            else:
+                self.notes['io_unavailable'] += 1
         finally:
             self.kernel.CloseHandle(handle)
 
@@ -174,7 +180,7 @@ class JobProfile:
             self.kernel.CloseHandle(self.port)
 
     def save(self, path, result):
-        summary = {key: result[key] for key in ('job_processes', 'workload_cpu_ms', 'wall_ms',
+        summary = {key: result[key] for key in ('job_processes', 'job_io', 'workload_cpu_ms', 'wall_ms',
                                                  'meter_cpu_ms', 'exit', 'error')}
         timed = [row for row in self.rows if 'cpu_ms' in row]
         summary.update(observed=len(self.rows), timed=len(timed),
