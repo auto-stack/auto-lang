@@ -86,7 +86,7 @@ fn run_rust(src: &str) -> i32 {
         .arg(&exe)
         .arg("main.rs")
         .current_dir(&dir);
-    let out = compiler.output().expect("spawn rustc");
+    let out = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     if !out.status.success() {
         let s = String::from_utf8_lossy(&out.stderr).to_string();
         let _ = std::fs::remove_dir_all(&dir);
@@ -297,14 +297,14 @@ fn run_a2x_session_rust(name: &str, src: &str) -> String {
     }
     std::fs::write(dir.join("manifest.json"), &asm.manifest).unwrap();
     let exe = dir.join("out.exe");
-    let out =
-        std::process::Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string()))
-            .args(["--edition", "2021", "-O", "-o"])
-            .arg(&exe)
-            .arg("main.rs")
-            .current_dir(&dir)
-            .output()
-            .expect("spawn rustc");
+    let mut compiler =
+        std::process::Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string()));
+    compiler
+        .args(["--edition", "2021", "-O", "-o"])
+        .arg(&exe)
+        .arg("main.rs")
+        .current_dir(&dir);
+    let out = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     assert!(
         out.status.success(),
         "rustc failed for {name}:\n{}",

@@ -137,12 +137,12 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
         std::fs::write(fp, b).unwrap();
     }
     let r_exe = r_dir.join("app.exe");
-    let r_comp = Command::new("rustc")
+    let mut compiler = Command::new("rustc");
+    compiler
         .args(["--edition", "2021", "main.rs", "-o"])
         .arg(&r_exe)
-        .current_dir(&r_dir)
-        .output()
-        .unwrap();
+        .current_dir(&r_dir);
+    let r_comp = ace_core::link::run_contained_output(&mut compiler).unwrap();
     assert!(r_comp.status.success(), "rustc: {}", String::from_utf8_lossy(&r_comp.stderr));
     let r_run = Command::new(&r_exe).output().unwrap();
     assert!(r_run.status.success(), "{tag} A2R exit={:?}", r_run.status.code());

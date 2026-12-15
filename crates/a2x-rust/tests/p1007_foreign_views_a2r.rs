@@ -172,13 +172,13 @@ fn write_compile_and_run(
     }
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
     let exe = dir.join("p1007_view_a2r_test.exe");
-    let compiled = Command::new(&rustc)
+    let mut compiler = Command::new(&rustc);
+    compiler
         .args(["--edition", "2021", "-o"])
         .arg(&exe)
         .arg("main.rs")
-        .current_dir(dir)
-        .output()
-        .expect("spawn rustc");
+        .current_dir(dir);
+    let compiled = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     assert!(
         compiled.status.success(),
         "rustc failed: {}",

@@ -155,7 +155,7 @@ fn run_rust(case: &Case) -> Result<i32, String> {
         .arg(&exe)
         .arg("main.rs")
         .current_dir(&dir);
-    let out = compiler.output().expect("spawn rustc");
+    let out = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     if !out.status.success() {
         let s = String::from_utf8_lossy(&out.stderr).to_string();
         let _ = std::fs::remove_dir_all(&dir);

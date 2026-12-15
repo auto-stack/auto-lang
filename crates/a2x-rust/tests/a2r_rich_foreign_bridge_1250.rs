@@ -231,13 +231,13 @@ fn main() {{
 
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
     let exe = dir.join("bridge_e2e.exe");
-    let compile = Command::new(&rustc)
+    let mut compiler = Command::new(&rustc);
+    compiler
         .args(["--edition", "2021", "-o"])
         .arg(&exe)
         .arg("main.rs")
-        .current_dir(&dir)
-        .output()
-        .expect("spawn rustc");
+        .current_dir(&dir);
+    let compile = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     assert!(
         compile.status.success(),
         "rustc failed: {}",

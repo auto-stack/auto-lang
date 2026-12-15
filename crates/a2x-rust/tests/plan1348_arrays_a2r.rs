@@ -96,12 +96,12 @@ fn compile_and_run(modules: &[(&str, &str)], tag: &str) -> (String, String) {
     }
     let exe = sub.join("prog.exe");
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let build = Command::new(&rustc)
+    let mut compiler = Command::new(&rustc);
+    compiler
         .args(["--edition", "2021", "-A", "warnings", "-o"])
         .arg(&exe)
-        .arg(sub.join("main.rs"))
-        .output()
-        .expect("invoke rustc");
+        .arg(sub.join("main.rs"));
+    let build = ace_core::link::run_contained_output(&mut compiler).expect("invoke rustc");
     assert!(
         build.status.success(),
         "{tag}: rustc failed:\nstderr:\n{}",

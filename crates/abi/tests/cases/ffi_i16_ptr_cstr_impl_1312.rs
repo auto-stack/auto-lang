@@ -548,12 +548,12 @@ fn main() int {
     for (_, obj) in &c_obj_refs {
         a2r_cmd.args(["-C", &format!("link-arg={}", obj.display())]);
     }
-    let a2r_compile = a2r_cmd
+    a2r_cmd
         .arg("-o")
         .arg(&a2r_exe)
         .arg(a2r_dir.join("main.rs"))
-        .current_dir(&a2r_dir)
-        .output()
+        .current_dir(&a2r_dir);
+    let a2r_compile = ace_core::link::run_contained_output(&mut a2r_cmd)
         .expect("spawn rustc for A2R");
     assert!(
         a2r_compile.status.success(),
@@ -637,10 +637,11 @@ int main(void) {
     for (_, obj) in &c_obj_refs {
         cl_args.push(obj.to_string_lossy().into_owned());
     }
-    let cl_out = find_cl_command()
+    let mut linker = find_cl_command();
+    linker
         .args(&cl_args)
-        .current_dir(&a2c_dir)
-        .output()
+        .current_dir(&a2c_dir);
+    let cl_out = ace_core::link::run_contained_output(&mut linker)
         .expect("compile/link A2C exe via cl.exe");
     assert!(
         cl_out.status.success(),

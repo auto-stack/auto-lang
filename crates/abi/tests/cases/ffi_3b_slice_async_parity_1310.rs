@@ -1130,12 +1130,13 @@ fn main() int {
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
     let a2r_exe = a2r_dir.join("par_a2r.exe");
     let link_arg = format!("link-arg={}", obj_path.display());
-    let a2r_compile = Command::new(&rustc)
+    let mut compiler = Command::new(&rustc);
+    compiler
         .args(["--edition", "2021", "-C", &link_arg, "-o"])
         .arg(&a2r_exe)
         .arg(a2r_dir.join("main.rs"))
-        .current_dir(&a2r_dir)
-        .output()
+        .current_dir(&a2r_dir);
+    let a2r_compile = ace_core::link::run_contained_output(&mut compiler)
         .expect("spawn rustc for A2R");
     assert!(
         a2r_compile.status.success(),
@@ -1207,7 +1208,8 @@ int main(void) {
     std::fs::write(a2c_dir.join("main.c"), main_c).unwrap();
 
     let a2c_exe = a2c_dir.join("par_a2c.exe");
-    let cl_out = find_cl_command()
+    let mut linker = find_cl_command();
+    linker
         .args([
             "/nologo",
             &format!("/I{}", a2c_dir.display()),
@@ -1218,8 +1220,8 @@ int main(void) {
             &a2c_dir.join("foreign_runtime.c").to_string_lossy(),
             &obj_path.to_string_lossy(),
         ])
-        .current_dir(&a2c_dir)
-        .output()
+        .current_dir(&a2c_dir);
+    let cl_out = ace_core::link::run_contained_output(&mut linker)
         .expect("compile/link A2C exe via cl.exe");
     assert!(
         cl_out.status.success(),

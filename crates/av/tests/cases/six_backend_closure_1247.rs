@@ -128,14 +128,14 @@ fn verify_a2r(tag: &str, src: &str, keep_ids: &[&str], expected: i32) {
         std::fs::write(&path, c).unwrap();
     }
     let exe = bdir.join(format!("{tag}.exe"));
-    let comp = std::process::Command::new("rustc")
+    let mut compiler = std::process::Command::new("rustc");
+    compiler
         .arg("--edition")
         .arg("2021")
         .arg(bdir.join("main.rs"))
         .arg("-o")
-        .arg(&exe)
-        .output()
-        .expect("rustc");
+        .arg(&exe);
+    let comp = ace_core::link::run_contained_output(&mut compiler).expect("rustc");
     assert!(
         comp.status.success(),
         "{tag} rustc failed: {}",

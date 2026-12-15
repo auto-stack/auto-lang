@@ -146,13 +146,13 @@ fn main() {{
     std::fs::write(dir.join("main.rs"), &main_src).unwrap();
 
     let exe = dir.join("rt_e2e.exe");
-    let compile = Command::new(rustc_bin())
+    let mut compiler = Command::new(rustc_bin());
+    compiler
         .args(["--edition", "2021", "-o"])
         .arg(&exe)
         .arg("main.rs")
-        .current_dir(&dir)
-        .output()
-        .expect("spawn rustc");
+        .current_dir(&dir);
+    let compile = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     assert!(
         compile.status.success(),
         "rustc failed: {}",

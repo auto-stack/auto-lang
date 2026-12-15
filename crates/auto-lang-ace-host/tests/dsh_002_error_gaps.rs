@@ -66,13 +66,13 @@ fn try_compile_multi_module(modules: &[(&str, &str)]) -> Result<String, String> 
     }
     let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let build = Command::new(&rustc)
+    let mut compiler = Command::new(&rustc);
+    compiler
         .args(["--edition", "2021", "-A", "warnings", "-o"])
         .arg(&exe)
         .arg(dir.join("main.rs"))
-        .current_dir(&dir)
-        .output()
-        .expect("spawn rustc");
+        .current_dir(&dir);
+    let build = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     assert!(
         build.status.success(),
         "rustc failed:\n{}",

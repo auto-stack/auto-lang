@@ -83,12 +83,12 @@ fn compile_pkg_inspect_and_run(
     }
     let exe = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let build = Command::new(&rustc)
+    let mut compiler = Command::new(&rustc);
+    compiler
         .args(["--edition", "2021", "-A", "warnings", "-o"])
         .arg(&exe)
-        .arg(dir.join("main.rs"))
-        .output()
-        .expect("invoke rustc");
+        .arg(dir.join("main.rs"));
+    let build = ace_core::link::run_contained_output(&mut compiler).expect("invoke rustc");
     assert!(
         build.status.success(),
         "{tag}: rustc failed:\nstdout:\n{}\nstderr:\n{}",

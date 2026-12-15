@@ -91,7 +91,8 @@ fn compile_and_run_rust_harness(lib_rs: &str, main_rs: &str, tag: &str) {
     std::fs::write(&lib_path, lib_rs).expect("write mod_lib.rs");
     std::fs::write(&main_path, main_rs).expect("write driver.rs");
 
-    let out_lib = Command::new("rustc")
+    let mut compiler = Command::new("rustc");
+    compiler
         .arg("--edition")
         .arg("2021")
         .arg("--crate-type")
@@ -100,8 +101,8 @@ fn compile_and_run_rust_harness(lib_rs: &str, main_rs: &str, tag: &str) {
         .arg("mod_lib")
         .arg(&lib_path)
         .arg("-o")
-        .arg(&rlib_path)
-        .output()
+        .arg(&rlib_path);
+    let out_lib = ace_core::link::run_contained_output(&mut compiler)
         .expect("spawn rustc for rlib");
     assert!(
         out_lib.status.success(),
@@ -109,15 +110,16 @@ fn compile_and_run_rust_harness(lib_rs: &str, main_rs: &str, tag: &str) {
         String::from_utf8_lossy(&out_lib.stderr)
     );
 
-    let out_bin = Command::new("rustc")
+    let mut compiler = Command::new("rustc");
+    compiler
         .arg("--edition")
         .arg("2021")
         .arg(&main_path)
         .arg("--extern")
         .arg(format!("mod_lib={}", rlib_path.display()))
         .arg("-o")
-        .arg(&exe_path)
-        .output()
+        .arg(&exe_path);
+    let out_bin = ace_core::link::run_contained_output(&mut compiler)
         .expect("spawn rustc for driver");
     assert!(
         out_bin.status.success(),

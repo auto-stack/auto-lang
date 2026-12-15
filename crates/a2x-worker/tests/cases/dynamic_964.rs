@@ -69,16 +69,16 @@ fn run_rust(src: &str, want: i32, tag: &str) {
         std::fs::write(dir.join(path), content).unwrap();
     }
     let exe = dir.join("p964_rust.exe");
-    let out = Command::new(rustc())
+    let mut compiler = Command::new(rustc());
+    compiler
         .arg("--edition")
         .arg("2021")
         .arg("-O")
         .arg("-o")
         .arg(&exe)
         .arg("main.rs")
-        .current_dir(&dir)
-        .output()
-        .expect("spawn rustc");
+        .current_dir(&dir);
+    let out = ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc");
     assert!(
         out.status.success(),
         "rustc failed:\n{}",
