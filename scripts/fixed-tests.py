@@ -412,8 +412,28 @@ def pure_terminals(raw, expected):
     return result
 
 
+def extracted_build(extraction, document):
+    target = (Path(extraction) / 'target').resolve(strict=True)
+    if target.parent != Path(extraction).resolve(strict=True):
+        raise ValueError('archive target escapes temporary extraction')
+    listed = Path(document['rust-build-meta']['target-directory']).resolve(strict=True)
+    if listed != target:
+        raise ValueError('discovery target differs from prepared extraction')
+    for suite in document['rust-suites'].values():
+        binary = Path(suite['binary-path']).resolve(strict=True)
+        if not binary.is_relative_to(target) or not binary.is_file():
+            raise ValueError('discovery binary outside prepared extraction')
+    inputs = ['--target-dir-remap', str(target)]
+    for kind in ('cargo', 'binaries'):
+        path = (target / 'nextest' / f'{kind}-metadata.json').resolve(strict=True)
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ValueError('missing or external prepared metadata')
+        inputs.extend([f'--{kind}-metadata', str(path)])
+    return inputs
+
+
 def run_rust(group, output, env, ignored=False, discover_only=False, archive=None, *, tool_receipts=(),
-             pure_batch=None):
+             pure_batch=None, extraction=None):
     env = dict(env)
     env.pop('CARGO_TARGET_DIR', None)
     cwd = ROOT / group['workspace']
@@ -447,6 +467,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         inventory_runner = None
     if pure_batch:
         module, extraction = pure_batch
+    if extraction is not None:
         listing_argv += ['--extract-to', str(extraction)]
     listing, prep = invoke(listing_argv, cwd, env, output, 'discovery', preparation=True)
     if listing.returncode:
@@ -478,10 +499,9 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
     env = {**env, 'AUTO_TEST_TRACE_DIR': str(trace.resolve()), 'AUTO_TEST_TRACE_MODULE': trace_id}
     env = {**env, 'NEXTEST_EXPERIMENTAL_LIBTEST_JSON': '1'}
     if archive is not None:
-        # Prepared run: no build inputs are supplied to nextest, only the
-        # source-bound archive plus the run-time expression.
-        argv = [*nextest, 'run', '--archive-file', archive['path'],
-                '--workspace-remap', str(cwd), '--archive-format', 'tar-zst', *config,
+        inputs = (extracted_build(extraction, document) if extraction is not None and not pure_batch
+                  else ['--archive-file', archive['path'], '--archive-format', 'tar-zst'])
+        argv = [*nextest, 'run', *inputs, '--workspace-remap', str(cwd), *config,
                 *filters, '-E', group['expression'],
                 '--no-fail-fast', '--no-tests', 'fail',
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
@@ -1199,6 +1219,12 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
                 with tempfile.TemporaryDirectory(prefix='ace-batch-') as extraction:
                     result = run_rust(group, destination, env, archive=archive, tool_receipts=receipts,
                                       pure_batch=(args.test_name[:-2], extraction))
+            elif (os.name == 'nt' and archive and not args.ignored and not args.discover_only
+                  and group['groups'] in (['ace-workspace'], ['ace-facade'])
+                  and not summary.get('debug_tools') and not env.get('ACE_TEST_REEXTRACT')):
+                with tempfile.TemporaryDirectory(prefix='ace-run-') as extraction:
+                    result = run_rust(group, destination, env, archive=archive,
+                                      tool_receipts=receipts, extraction=extraction)
             elif group['runner'] == 'nextest':
                 result = run_rust(group, destination, env, args.ignored, args.discover_only,
                                   archive=archive, tool_receipts=receipts)

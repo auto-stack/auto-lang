@@ -28,6 +28,36 @@ import build_storage
 REAL_LEASE = fixed.execution_lease
 
 
+class ExtractedBuildTests(unittest.TestCase):
+    def test_reuse_only_same_invocation_binaries_and_metadata(self):
+        with tempfile.TemporaryDirectory() as extraction:
+            target = Path(extraction) / 'target'
+            metadata = target / 'nextest'
+            metadata.mkdir(parents=True)
+            for kind in ('cargo', 'binaries'):
+                (metadata / f'{kind}-metadata.json').write_text('{}')
+            executable = target / 'fixture.exe'
+            executable.touch()
+            suite = {'binary-path': str(executable)}
+            build = {'target-directory': str(target)}
+            document = {'rust-build-meta': build, 'rust-suites': {'fixture': suite}}
+            inputs = fixed.extracted_build(extraction, document)
+            self.assertEqual(inputs, ['--target-dir-remap', str(target.resolve()),
+                                      '--cargo-metadata', str(metadata.resolve() / 'cargo-metadata.json'),
+                                      '--binaries-metadata', str(metadata.resolve() / 'binaries-metadata.json')])
+            build['target-directory'] = extraction
+            with self.assertRaisesRegex(ValueError, 'discovery target'):
+                fixed.extracted_build(extraction, document)
+            build['target-directory'] = str(target)
+            suite['binary-path'] = str(ROOT / 'Cargo.toml')
+            with self.assertRaisesRegex(ValueError, 'discovery binary'):
+                fixed.extracted_build(extraction, document)
+            suite['binary-path'] = str(executable)
+            (metadata / 'cargo-metadata.json').unlink()
+            with self.assertRaises(FileNotFoundError):
+                fixed.extracted_build(extraction, document)
+
+
 class PureBatchTests(unittest.TestCase):
     def test_individual_terminals_are_authoritative(self):
         expected = {'bin$one': {'test': 'one'}, 'bin$two': {'test': 'two'}}

@@ -136,6 +136,7 @@ test-group = "fixed-http"
 [[profile.default.overrides]]
 filter = "test(http_listen_1195) or test(runtime_services_1195) or test(tls_sse_1195)"
 threads-required = "num-test-threads"
+priority = 80
 
 # PLAN-1327 Phase 4: the original wall limits cover real AV execution or
 # AV+AC compilation. Reserve the pool so sibling tests cannot add load
@@ -153,16 +154,19 @@ binary_id(=ace-av::conformance) & (
 )
 """
 threads-required = "num-test-threads"
+priority = 80
 
 [[profile.default.overrides]]
 filter = "test(=stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit)"
 threads-required = "num-test-threads"
+priority = 80
 
 # These eight functional counter-controls assert the original short wall/IPC
 # deadlines. Reserve this invocation's pool; keep every assertion and budget.
 [[profile.default.overrides]]
 filter = "test(=native_lifecycle::r3_parent_io_lifecycle_overcap_and_deadline) or test(=tests::language_conformance::ace_m1_native_collections_actual_missing_free_turns_parent_red) or test(=tests::language_conformance::ace_m1_native_collections_real_whole_work_and_code_copy_turn_sdk_red) or test(=tests::mir_native_protocol::mir_native_rounds_failure_liveness_and_caps) or test(=batch::batch::combined_d3_counts_real_producers_maps_source_and_preserves_parent_failures) or test(=batch::batch::batch_blocked_request_writer_is_deadlined_and_reaped) or test(=tests::language_conformance::ace_m1_closures_source_suite_green) or test(=ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error)"
 threads-required = "num-test-threads"
+priority = 80
 
 # PLAN-938: source foreign publication/restart controls exercise real cl/link
 # and retain the original short discovery/IPC deadlines. Reserve this invocation
@@ -187,6 +191,7 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = "test(abi_resource939_over_budget_cancellation_preserves_root_and_cleans_without_quota)"
 threads-required = "num-test-threads"
+priority = 80
 
 # PLAN-939 T-14: the resource 6x30 formal sampling carries five hard
 # P90<=2000ms gates over full certification requests (cl/link storms);
