@@ -265,44 +265,75 @@ pub fn transpile_package_rust_with_context(
     entry: &str,
     context: &ace_core::source::packages::PackageAssemblyContext,
 ) -> Result<AceRustFileSet, (&'static str, String)> {
+    let multi: Vec<(String, String, String)> = modules
+        .iter()
+        .map(|(id, src)| ("app".to_string(), id.clone(), src.clone()))
+        .collect();
+    transpile_multi_package_rust_with_context(&multi, "app", entry, context)
+}
+
+/// Multi-package A2R compilation: compiles modules keyed by `(package, module_id, source)`
+/// with separate package namespaces (so distinct packages may share module names like
+/// `index` without colliding).
+pub fn transpile_multi_package_rust(
+    modules: &[(String, String, String)],
+    entry_package: &str,
+    entry_module: &str,
+) -> Result<AceRustFileSet, (&'static str, String)> {
+    let ctx = ace_core::source::packages::PackageAssemblyContext::local_av();
+    transpile_multi_package_rust_with_context(modules, entry_package, entry_module, &ctx)
+}
+
+/// Multi-package A2R compilation with explicit assembly context (`#in sys is current`).
+pub fn transpile_multi_package_rust_with_context(
+    modules: &[(String, String, String)],
+    entry_package: &str,
+    entry_module: &str,
+    context: &ace_core::source::packages::PackageAssemblyContext,
+) -> Result<AceRustFileSet, (&'static str, String)> {
     use ace_core::source::cst::FrontBudget;
     use ace_core::source::packages::{PackageModuleInput, IN_CAPABILITY, PACKAGES_CAPABILITY};
     use ace_source_query::modules::packages::{
         assemble_auto_package_stdlib_inputs, compile_package_product_auto_prepared_with_context,
     };
 
-    // 按模块 id 规范排序，确保产物对遍历/输入顺序无关；重名 id 具名拒绝。
-    let mut ordered: Vec<&(String, String)> = modules.iter().collect();
-    ordered.sort_by(|a, b| a.0.cmp(&b.0));
+    // Sort canonically by (package, id) so output is order-independent; reject duplicate (package, id).
+    let mut ordered: Vec<&(String, String, String)> = modules.iter().collect();
+    ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     for pair in ordered.windows(2) {
-        if pair[0].0 == pair[1].0 {
-            return Err((
-                "ace.rust/compile",
-                format!("duplicate module id `{}`", pair[0].0),
-            ));
+        if pair[0].0 == pair[1].0 && pair[0].1 == pair[1].1 {
+            let msg = if pair[0].0 == entry_package {
+                format!("duplicate module id `{}`", pair[0].1)
+            } else {
+                format!("duplicate module id `{}::{}`", pair[0].0, pair[0].1)
+            };
+            return Err(("ace.rust/compile", msg));
         }
     }
 
-    let ordered_owned: Vec<(String, String)> = ordered.iter().map(|p| (*p).clone()).collect();
-    let (mut inputs, needs_in_cap) = assemble_auto_package_stdlib_inputs(&ordered_owned);
+    let id_sources: Vec<(String, String)> = ordered
+        .iter()
+        .map(|(pkg, id, src)| (format!("{pkg}::{id}"), src.clone()))
+        .collect();
+    let (mut inputs, needs_in_cap) = assemble_auto_package_stdlib_inputs(&id_sources);
     let mut any_ct = false;
     let mut entry_src = String::new();
-    for (id, source) in ordered {
+    for (package, id, source) in ordered {
         if source.contains('#') {
             any_ct = true;
         }
-        if id == entry {
+        if package == entry_package && id == entry_module {
             entry_src = source.clone();
         }
         inputs.push(PackageModuleInput {
-            package: "app".into(),
+            package: package.clone(),
             version: "1.0.0".into(),
             id: id.clone(),
             source: source.clone(),
             provider: None,
         });
     }
-    let entry_id = format!("app::{entry}");
+    let entry_id = format!("{entry_package}::{entry_module}");
     let mut caps = vec![
         PACKAGES_CAPABILITY.to_string(),
         ace_core::source::AUTO_SOURCE_ADMISSION_CAP.to_string(),
@@ -397,7 +428,7 @@ pub fn transpile_package_rust_with_context(
     Ok(AceRustFileSet {
         files,
         manifest: set.manifest,
-        entry: entry.to_string(),
+        entry: entry_module.to_string(),
     })
 }
 
@@ -447,4 +478,45 @@ pub fn merge_fileset(fileset: &AceRustFileSet) -> Result<String, AceRustError> {
         merged.push('\n');
     }
     Ok(merged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::transpile_multi_package_rust;
+
+    #[test]
+    fn multi_package_same_module_name_and_pub_use_reexport_transpile() {
+        let modules = vec![
+            (
+                "cosmokit".to_string(),
+                "misc".to_string(),
+                "pub fn tag_ok() int { return 41 }\n".to_string(),
+            ),
+            (
+                "cosmokit".to_string(),
+                "index".to_string(),
+                "pub use misc.tag_ok\npub fn version_num() int { return 1 }\n".to_string(),
+            ),
+            (
+                "schemastery".to_string(),
+                "index".to_string(),
+                "use cosmokit.index.tag_ok\npub fn resolve_num() int { return tag_ok() + 1 }\n".to_string(),
+            ),
+            (
+                "app".to_string(),
+                "main".to_string(),
+                "use cosmokit.index.version_num\nuse schemastery.index.resolve_num\nfn main() int {\n    print(resolve_num() + version_num())\n    return 0\n}\n".to_string(),
+            ),
+        ];
+        let fileset = transpile_multi_package_rust(&modules, "app", "main")
+            .expect("multi-package with colliding module names must transpile");
+        let generated = fileset
+            .files
+            .iter()
+            .find(|f| f.name == "generated.rs")
+            .map(|f| f.text.as_str())
+            .expect("generated.rs must exist");
+        assert!(generated.contains("p8_cosmokitm5_index_"), "expected cosmokit::index symbol: {generated}");
+        assert!(generated.contains("p11_schemasterym5_index_"), "expected schemastery::index symbol: {generated}");
+    }
 }
