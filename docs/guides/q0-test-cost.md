@@ -87,6 +87,53 @@ Q1 定向对照：`ACE_CASE_TIMINGS=1`，`ace-av` conformance（`ace-av/test-cas
 - 首败：`07cf8eec0f` 的 workspace 和 facade 用例通过但 vctip 残留；`9bd367714a` 的 facade 恢复，workspace 仍有库内编译残留及 `ac_native_run_exit_oracle_and_red_sibling` 打开共享库报锁冲突。这两轮均无有效预算。新增测试调用真实编译器时复用 `ace_core::link::run_contained_output` 或既有带截止的进程树封装，不把准备阶段辅助进程豁免推广到运行阶段。
 - 后续优先级：若其余阶段不变，workspace 运行只剩 110.063s 预算。该组 23888 个 Job 进程，累计用例 4710.468s，最慢 20 项仅占 17.5%。先按 AV、ABI 和 conformance 统计每项的编译器启动、重复不变输入与持久化成本，再评估跨用例复用；冷构建和进程隔离本就是断言的用例保持独立。同步量化归档发现与 facade 成本。最终只用同配置四组完整墙钟验收。
 
+### Q1 P0：Windows 进程画像（2026-12-15）
+
+只在诊断时开启，使用已登记的 `$P`、同一专树和空闲批量窗口。先按原规则准备；若已存在同配置且验证通过的清单，可跳过准备。以下环境设置只在本次专用 PowerShell 会话中使用。
+
+```powershell
+$env:NEXTEST_TEST_THREADS = '6'
+$env:OMP_NUM_THREADS = $env:MKL_NUM_THREADS = $env:OPENBLAS_NUM_THREADS = '1'
+cargo t ace-workspace --prepare-only
+if ($LASTEXITCODE) { throw 'prepare failed' }
+$env:AUTO_TEST_PROCESS_PROFILE = '1'
+try { cargo t ace-workspace --out "$P/p0-workspace" }
+finally { Remove-Item Env:AUTO_TEST_PROCESS_PROFILE }
+if ($LASTEXITCODE) { throw 'workspace failed' }
+python -B scripts/test-governance/process_report.py "$P/p0-workspace/0" --out "$P/p0-report.json"
+```
+
+只计 `run` 的 Job 树；准备、外层发现和 MSVC 初始化分别计量。可选采集器在分配根进程前关联完成端口，按通知打开本 Job 进程，用退出时的进程时间计 CPU。只持久化映像文件名、PID/父 PID、时间和 libtest 选择器，不保存完整命令行或环境。仅 nextest 直接子进程的用例选择器算顶层用例，嵌套重放归父用例；按创建和退出时间匹配父 PID，无法唯一定位不猜测。用 `discovery.stdout` 还原同名测试目标，按 `result.json` 的清单对账。
+
+报告含分类、映像、父子映像计数、测试二进制与逐例明细。各进程 CPU 不含子进程；二进制和用例行聚合整棵子树。累计存活包含等待，`covered_s` 为同类存活区间并集，跨类别仍可重叠。两者都不是启动成本或可直接节省的墙钟。通知可能丢失，Job 总账始终权威；缺进程、缺时间、选择器不符或测试失败时只作诊断，不据此认定完整。进程条目上限 100000，超额显式记录。画像不替代普通预算验收。
+
+采集提交 `e17872a826`，与上一轮 141 个二进制的发现清单、6295 个选中 ID 完全相同。等其他批量测试退出后启动，抽查仅本树持有执行租约，另有独立单线程普通构建。准备 130.784s，发现 56.324s（另 286 个进程），MSVC 初始化和定位 1.789s，运行 967.392s，组墙钟 1025.828s，驱动 1025.936s。6295 PASS、原条件排除 21、未执行 0、子项有效，nextest 自身另报 135 skipped，不累加。仅测 workspace，未重测四组预算。
+
+旧轮 23888 无逐进程记录。本轮 **23099**（少 789，不能据此宣称优化），全部有时间且身份唯一。6295 个顶层用例中，4837 个无子进程，1458 个派生 **16518** 个进程；另外 286 个不归用例（282 次运行内枚举、3 个驱动、1 个控制台）。Job CPU 3877.563s，逐进程合计 3850.766s，未分摊差额 26.797s（0.69%）；计量器另耗 CPU 14.906s。
+
+| 运行阶段分类 | 进程数 | CPU 秒 | 累计存活秒 | 同类覆盖秒 |
+|---|---:|---:|---:|---:|
+| 顶层用例自身 | 6295 | 2063.23 | 4309.49 | 937.91 |
+| cl.exe | 1395 | 651.05 | 386.81 | 206.92 |
+| Worker 与 auto-case | 1212 | 444.53 | 1022.72 | 230.00 |
+| rustc.exe | 5513 | 323.41 | 898.57 | 328.51 |
+| rust-lld / link | 2954 | 151.34 | 220.76 | 151.67 |
+| Cargo / nextest | 21 | 78.45 | 2947.68 | 967.38 |
+| Python | 652 | 59.84 | 152.58 | 58.95 |
+| 其余映像（含生成程序） | 2721 | 34.77 | 374.56 | 233.72 |
+| reg / vswhere | 1824 | 14.58 | 106.04 | 80.40 |
+| 控制台 | 20 | 9.67 | 970.91 | 967.34 |
+| Node | 103 | 6.89 | 6.39 | 5.51 |
+| 嵌套测试助手 | 14 | 6.09 | 10.10 | 6.91 |
+| Shell | 93 | 5.88 | 28.00 | 21.68 |
+| 运行内枚举 | 282 | 1.03 | 22.35 | 14.94 |
+
+**按实测排优先级**（下列数字含后代，不能与上表相加）：
+
+1. `ace-av::conformance` 共 1619.95 CPU 秒。先看 `stdlib_autodown_runner_1286`、`wave9c_protocols_1279`、`stdlib_a2c_a2ts_1256`：24 项共 700.34 CPU 秒、累计用例进程存活 490.59s；仅 43 个 cl 就用了 401.81 CPU 秒（全组 cl 的 61.7%）。三处都调用 `compile_c_fileset`。先对照生成文件大小、重复输入和编译时间，再定是否可复用；保留冷构建断言。
+2. `ace-conformance::conformance` 共 666.92 CPU 秒，其中 973 个 Worker / auto-case 消耗 372.31 CPU 秒。先量协议初始化和实际执行，保留进程退出、故障注入、清理的独立验证。
+3. ABI、A2X Worker、Native 的 conformance 分别为 479.47、329.98、262.98 CPU 秒。Rust 进程中 2716 个的直接父进程也是 rustc；不能把 5513 当作独立编译次数。例如 `scalar_semantics::full_corpus_true_chain` 的 277 个进程含用例自身、138 个 rustc、69 个链接器和 69 个其他映像。不要根据进程数直接取消隔离或批量关闭慢测。
+
 ### 防回退
 
 - 增加语言能力时，给涉及的完整职责组增加正例和反例。若它能独立捕获重要的系统性回归，在已有目标中挑选稳定代表加入 quick，注明原完整组。禁止为达标删掉慢例或降低压力样本。
