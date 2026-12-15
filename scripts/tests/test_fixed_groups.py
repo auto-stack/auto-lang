@@ -28,6 +28,35 @@ import build_storage
 REAL_LEASE = fixed.execution_lease
 
 
+class RustPathsTests(unittest.TestCase):
+    def test_no_new_overrides_for_explicit_tools_or_custom_compiler(self):
+        with mock.patch.object(fixed, 'capture') as capture:
+            for name in ('RUSTC', 'AC741_RUSTC', 'AC741_RUST_LLD'):
+                env = {name: 'explicit'}
+                fixed.seed_rust_paths(env, None)
+                self.assertEqual(env, {name: 'explicit'})
+            with mock.patch.object(os.path, 'samefile', return_value=False):
+                fixed.seed_rust_paths({}, None)
+            capture.assert_not_called()
+
+    def test_requires_complete_sysroot_and_does_not_override_sdk(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(fixed.shutil, 'which', return_value='proxy'), \
+                mock.patch.object(os.path, 'samefile', return_value=True), mock.patch.object(fixed, 'capture') as capture:
+            root = Path(temp)
+            rustc = root / 'bin/rustc.exe'
+            linker = root / 'lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe'
+            capture.return_value = mock.Mock(returncode=0, stdout=temp.encode(), measurement=None)
+            env = {}
+            rustc.parent.mkdir()
+            rustc.touch()
+            fixed.seed_rust_paths(env, root)
+            self.assertEqual(env, {})
+            linker.parent.mkdir(parents=True)
+            linker.touch()
+            fixed.seed_rust_paths(env, root)
+            self.assertEqual(env, {'RUSTC': str(rustc), 'AC741_RUST_LLD': str(linker)})
+
+
 class MsvcPathsTests(unittest.TestCase):
     def test_only_compiler_paths_are_shared(self):
         raw = ('INCLUDE=inc\r\nLIB=lib\r\nLIBPATH=libs\r\nPath=vc;old;sdk\r\n'

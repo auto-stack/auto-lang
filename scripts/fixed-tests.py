@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import uuid
 import sys
@@ -313,6 +314,29 @@ def msvc_paths(raw, original_path):
     return values
 
 
+def seed_rust_paths(env, output):
+    if any(name in env for name in ('RUSTC', 'AC741_RUSTC', 'AC741_RUST_LLD')):
+        return
+    compiler = shutil.which('rustc', path=env.get('PATH'))
+    rustup = shutil.which('rustup', path=env.get('PATH'))
+    try:
+        if not compiler or not rustup or not os.path.samefile(compiler, rustup):
+            return
+        result = capture([compiler, '--print', 'sysroot'], cwd=ROOT, env=env,
+                         timeout=30, output_cap=128 << 10, error_cap=1 << 20)
+        if result.measurement:
+            write(output / 'rust-sysroot.meter.json', result.measurement)
+        if result.returncode:
+            return
+        root = Path(result.stdout.decode('utf-8').strip())
+        rustc = root / 'bin/rustc.exe'
+        linker = root / 'lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe'
+        if root.is_absolute() and rustc.is_file() and linker.is_file():
+            env.update(RUSTC=str(rustc), AC741_RUST_LLD=str(linker))
+    except (OSError, UnicodeError):
+        return
+
+
 def seed_msvc_paths(env, output):
     if any(env.get(key) for key in ('AUTOABI_MSVC_CL', 'A2C_VCVARS64', 'VSCMD_VER', 'INCLUDE', 'LIB', 'LIBPATH')):
         return
@@ -421,6 +445,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
     env.pop('ACE_TEST_MSVC_PATHS', None)
     if (os.name == 'nt' and archive is not None and not ignored and len(expected) > 1
             and group['groups'] in (['ace-workspace'], ['ace-a2x'], ['ace-av'])):
+        seed_rust_paths(env, output)
         seed_msvc_paths(env, output)
     result, execution = invoke(argv, cwd, env, output, 'run', timeout=group.get('timeout_seconds') or (14400 if os.environ.get('T3_MILESTONE') == '1' else 1800))
     known = {suite['package-name'] + '::' + suite['binary-name'] + '$' + name
