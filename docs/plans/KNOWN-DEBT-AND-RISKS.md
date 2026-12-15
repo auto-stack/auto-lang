@@ -62,6 +62,12 @@ Design 80 已记；1348 的定长守卫未改动这一点。
 
 `var t = s; t.len()` 首诊 `source.slice-escape`，其后仍跟一条关于 `len` 的连带类型诊断。关闭条件：逃逸后抑制连带诊断。
 
+## D-1348-06 — 四个已入库的数组用例把构建产物写到写死的 `D:/autostack/plan-artifacts/plan-1348/`（OPEN，2026-12-15，PLAN-1348）
+
+`crates/a2x-rust/tests/plan1348_arrays_a2r.rs`、`crates/a2x-python/tests/plan1348_arrays_a2py.rs`、`crates/native/tests/cases/plan1348_arrays_native.rs` 等以该目录为输出根，每跑一次就重建计划已删除的暂存区
+（`a2r_build/`、`a2py_build/`、`native_build/`，约 3.8MB）。计划已归档，这些不再是计划材料。
+关闭条件：改用测试专属临时目录并清理，不再引用 `plan-artifacts`。
+
 ## D-1351-01 — age-examples 画廊校验与单测在更名后的根失败（OPEN，2026-12-13）
 
 age-examples `45a25c7` 起，`python tools/gallery.py validate --all` 报 `2d: example.json missing`（exit 1），`python -m unittest discover -s tests -p test_gallery.py` exit 1（`engine-locks/auto-ui-034.json missing`、g07 验收源漂移等）。主检出与干净工作树结果逐条相同；工具按 `__file__` 解析根、不含目录名依赖，判定为既有的内容状态问题，与 `ag-examples` → `age-examples` 更名无关。owner：age-examples 画廊与 g07/g10 内容维护方。关闭条件：补齐缺失的 `example.json` 与 engine-lock、重新验证 g07 验收源后，在新根上述两条命令 exit 0。来源：PLAN-1351 处理 age-examples PLAN-020 时的差量核对。
