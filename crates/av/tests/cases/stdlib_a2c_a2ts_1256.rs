@@ -80,6 +80,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
     let (av_out, _) = av_tgt
         .run_platform_value_with(&limits, &CancelFlag::default(), None, &[], &mut pio)
         .expect("av run");
+    drop(av_tgt);
     let _ = std::fs::remove_dir_all(&av_store);
     let expected = match (expected, av_out) {
         (Some(want), ExecOutcome::Success { value: Value::I32(n), .. }) => {
@@ -123,6 +124,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
         c_stdout.trim_end().ends_with(&format!("value:{expected}")),
         "{tag} A2C value mismatch (expected value:{expected}): {c_stdout:?}"
     );
+    drop(c_target);
     let _ = std::fs::remove_dir_all(&a2c_store);
     let _ = std::fs::remove_dir_all(&c_build);
 
@@ -142,6 +144,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
         ts_target.current.files.iter().any(|(p, _)| p == "a2x_main.ts"),
         "{tag} A2TS TS fileset missing a2x_main.ts"
     );
+    drop(ts_target);
     let _ = std::fs::remove_dir_all(&ts_store);
 
     timing.mark("emit.ts");
@@ -175,6 +178,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
         js_stdout.trim_end().ends_with(&format!("value:{expected}")),
         "{tag} A2TS value mismatch (expected value:{expected}): {js_stdout:?}"
     );
+    drop(js_target);
     let _ = std::fs::remove_dir_all(&js_store);
     let _ = std::fs::remove_dir_all(&js_build);
     timing.mark("run.js");

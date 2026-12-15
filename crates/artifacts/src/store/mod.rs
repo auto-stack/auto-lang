@@ -219,14 +219,15 @@ mod flock {
 
     impl FileGuard {
         pub fn try_lock(path: &Path, exclusive: bool) -> io::Result<Option<FileGuard>> {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let file = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .open(path)?;
+            let mut options = OpenOptions::new();
+            options.read(true).write(true).create(true);
+            let file = match options.open(path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    std::fs::create_dir_all(path.parent().ok_or(error)?)?;
+                    options.open(path)?
+                }
+                result => result?,
+            };
             if try_lock_once(&file, exclusive)? {
                 Ok(Some(FileGuard { file }))
             } else {

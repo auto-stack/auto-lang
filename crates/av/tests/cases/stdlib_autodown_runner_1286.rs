@@ -416,6 +416,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     &case.grants,
                     &mut pio,
                 );
+                drop(tgt);
                 let _ = std::fs::remove_dir_all(&store);
                 if let Some(ref needle) = case.expect_error {
                     let err = res.expect_err(&format!(
@@ -527,6 +528,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     "{} A2R: {stdout:?}",
                     case.id
                 );
+                drop(tgt);
                 let _ = std::fs::remove_dir_all(&store);
                 let _ = std::fs::remove_dir_all(&dir);
             }
@@ -562,6 +564,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     "{} A2PY: {stdout:?}",
                     case.id
                 );
+                drop(tgt);
                 let _ = std::fs::remove_dir_all(&store);
                 let _ = std::fs::remove_dir_all(&dir);
             }
@@ -594,13 +597,14 @@ pub fn run_case(case: &StdlibAdCase) {
                     "{} A2C: {stdout:?}",
                     case.id
                 );
+                drop(tgt);
                 let _ = std::fs::remove_dir_all(&store);
                 let _ = std::fs::remove_dir_all(&dir);
             }
             "a2ts" => {
                 let prod = av_prod_cache.as_ref().unwrap();
                 let ts_store = scratch(&format!("{tag}_ts_store"));
-                let _ts_tgt = PackageA2xTarget::cold_aggregates(
+                let ts_tgt = PackageA2xTarget::cold_aggregates(
                     &ts_store,
                     &tag,
                     "app",
@@ -609,6 +613,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     prod,
                 )
                 .expect("a2ts");
+                drop(ts_tgt);
                 let _ = std::fs::remove_dir_all(&ts_store);
                 timing.mark("emit.ts");
 
@@ -639,6 +644,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     "{} A2TS: {stdout:?}",
                     case.id
                 );
+                drop(js_tgt);
                 let _ = std::fs::remove_dir_all(&js_store);
                 let _ = std::fs::remove_dir_all(&js_dir);
             }

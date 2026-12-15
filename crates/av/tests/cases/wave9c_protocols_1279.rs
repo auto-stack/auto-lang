@@ -83,6 +83,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     let (av_out, _) = av_tgt
         .run_platform_value_with(&limits, &CancelFlag::default(), None, &[], &mut pio)
         .expect("av run");
+    drop(av_tgt);
     let _ = std::fs::remove_dir_all(&av_store);
     assert!(
         matches!(av_out, ExecOutcome::Success { value: Value::I32(n), .. } if n == expected),
@@ -148,6 +149,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     assert!(r_out.status.success());
     let r_stdout = String::from_utf8_lossy(&r_out.stdout);
     assert!(r_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2R: {r_stdout:?}");
+    drop(r_tgt);
     let _ = std::fs::remove_dir_all(&r_store);
     let _ = std::fs::remove_dir_all(&r_dir);
 
@@ -178,6 +180,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     assert_eq!(py_run.exit_code, Some(0), "python: {}", String::from_utf8_lossy(&py_run.stderr));
     let py_stdout = String::from_utf8_lossy(&py_run.stdout);
     assert!(py_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2PY: {py_stdout:?}");
+    drop(py_tgt);
     let _ = std::fs::remove_dir_all(&py_store);
     let _ = std::fs::remove_dir_all(&py_dir);
 
@@ -209,6 +212,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     );
     let c_stdout = String::from_utf8_lossy(&c_out.stdout);
     assert!(c_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2C: {c_stdout:?}");
+    drop(c_tgt);
     let _ = std::fs::remove_dir_all(&c_store);
     let _ = std::fs::remove_dir_all(&c_dir);
 
@@ -224,6 +228,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     )
     .expect("a2ts ts");
     assert!(ts_tgt.current.files.iter().any(|(p, _)| p == "a2x_main.ts"));
+    drop(ts_tgt);
     let _ = std::fs::remove_dir_all(&ts_store);
 
     let js_store = scratch(&format!("{tag}_js_store"));
@@ -248,6 +253,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     assert!(js_out.status.success(), "node: {}", String::from_utf8_lossy(&js_out.stderr));
     let js_stdout = String::from_utf8_lossy(&js_out.stdout);
     assert!(js_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2TS: {js_stdout:?}");
+    drop(js_tgt);
     let _ = std::fs::remove_dir_all(&js_store);
     let _ = std::fs::remove_dir_all(&js_dir);
 }
