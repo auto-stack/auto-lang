@@ -454,11 +454,10 @@ fn tick() {
     print("tick")
 }
 "#;
-    // NOTE: this source deliberately prints scalars, not f-strings. An owned
-    // text temporary re-created on a SECOND loop iteration is not yet
-    // released per iteration by the shared owned-text lowering (recorded in
-    // the Plan as a named debt); using one here would make this test measure
-    // that unrelated gap instead of the lane's exit cleanup.
+    // NOTE: keep this scalar workload intact as the exit-drain regression test.
+    // Per-iteration owned-text release was landed in PLAN-1051 (`eb5eaa58a4`) and
+    // is verified separately for both scheduler (hosted.rs) and ordinary
+    // non-scheduler (PLAN-1338 V-05) paths.
     let (observed, elapsed) = run_timed("exit-drain", src);
     assert_eq!(
         observed.exit,

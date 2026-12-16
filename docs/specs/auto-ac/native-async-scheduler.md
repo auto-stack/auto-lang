@@ -100,3 +100,8 @@ callee 表/上下文形状）、`mn.unsupported.pe.audit.forbidden-dll|forbidden
 | 源级 OS timer | `sleep` 真实等待，AAC 的受检平台组合见 §4 | 1068/T-03（库/FFI 接面） |
 
 PLAN-1051 在共享降层中每次替换 owning 文本槽时释放旧值，借用切片保留借用语义。Gen0 循环中的 `print(f"a=${n}")` 两次迭代后零残留。AAC scope 审计继续在 drain 后检查活跃拥有值和平台句柄。活动调度 PE 可由宿主 Job 外部取消，回收后丢弃迟到回复，下一请求正常执行。受检调度指令的失败可返回 function/字节范围，原普通调度诊断输出格式继续兼容。
+
+## PLAN-1338 增量（调度 vs 非调度普通原生回收对照，2026-12-16，SD-03）
+
+- **调度入口与退出审计保持不变**：`sched_m2_1067`（30/30 通过）与 `aac-bridge` [hosted.rs](../../../crates/aac-bridge/tests/hosted.rs) 全部 7 项托管测试（基于 `runtime-release` `ac_sched_runtime.lib` + `ace_collections_runtime.lib`）在 Windows x86-64 逐项复核通过，覆盖迭代插值文本回收、await 单次回复与类型失败恢复、活体调度取消先于迟到回复、共享文件 I/O 句柄闭环与传递环拒绝/等宽动态盒释放；[sched_m2_1067.rs](../../../crates/native/tests/sched_m2_1067.rs#L457-L461) 已按 1051/PLAN-1338 对齐注释，不再引用失效的两轮 72 退出假定。
+- **非调度普通原生路径证据分流（V-05/V-08）**：`sched.leak`（退出 72）仅属调度车道有序 drain；非调度普通程序中的插值循环 `print(f"a=${n}")` 经集合观察车道在 0/1/2/32 轮均保持恒定活跃槽上界、退出 `live=0/bytes=0/invalid=0/arena_live=0`（观察关闭时仅输出汇总行、零 `MN-EVT` 行），经通用 `text-runtime` 车道则由 `DISPLAY`/`CONCAT`/`FREE` 逐 ID 闭环回收，纯整数普通循环保持 `stderr` 为空。持续运行由 `ace-perf` 下 [plan1338_memory_safety.rs](../../../crates/native/tests/cases/plan1338_memory_safety.rs) 独立承接（Linux 调度与普通腿在 Windows 环境排除）。

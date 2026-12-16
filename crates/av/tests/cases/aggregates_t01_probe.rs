@@ -593,8 +593,8 @@ fn audit1035_res_01_move_then_read_rejects() {
         .err()
         .expect("reading a moved List must reject");
     assert!(
-        err.contains("mir.use-after-move") || err.contains("source."),
-        "expected a move-discipline verdict, got: {err}"
+        err.contains("mir.use-after-move"),
+        "expected mir.use-after-move diagnostic, got: {err}"
     );
 }
 

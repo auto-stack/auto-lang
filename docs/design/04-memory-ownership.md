@@ -177,6 +177,10 @@ For embedded targets with constrained memory, the compiler analyzes the call gra
 
 固定容量只限定容量，存储位置和操作失败条件需另行说明。无 libc、无通用堆和严格无运行期分配分别定义。接口、实例构造、ABI 与验证范围以对应标准库规范为准。
 
+## P0/P1 验收对账（PLAN-1338，2026-12-16）
+
+[PLAN-1338](../plans/archive/1338-ace-memory-safety-acceptance.md) 在不改动既有语义、ABI 与 GC 策略的前提下，在 Windows x86-64 上完成了普通源码所有权（P0）与确定性回收（P1）的 AV 与直接 AC 双端实测对账；现行行为与边界分别沉淀于 [AV 语言能力矩阵](../specs/auto-av/language-parity.md)、[资源生命周期观察合同](../specs/auto-test-case/resource-lifecycle-observations.md) 与 [原生调度车道规范](../specs/auto-ac/native-async-scheduler.md)，路线进度见[内存长期路线](strategy/auto-memory-roadmap.md)。P2 的新语法推导与普通引用方案仍处于候选待设计阶段，维持下文既有开放问题。
+
 <a id="open-questions"></a>
 
 ## Historical open questions

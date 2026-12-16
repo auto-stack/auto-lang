@@ -572,3 +572,9 @@ case-av-language-parity 固定组）真实执行并核逐行身份。本包新�
 覆盖大于 2^53 的精确差值、最大值往返与旧 001–011 的迁移。
 [逐行映射](../../../crates/auto-lang/test/cases/language/migration/legacy-map.tsv) 保留旧输入及预期。
 [PLAN-1122](../../plans/archive/1122-av-stdlib-wide-unsigned-conversion.md)。
+
+## PLAN-1338 增量（2026-12-16，P0/P1 内存安全同源与边界核定，SD-02）
+
+- **D-962-C4 与窄集合入口边界（V-01）**：在普通语言与 `aggregates` 入口，`var k = [1, 2]; var xs = List<List<int>>.new(); xs.push(k.move)` 后读 `xs.get(0).get(0)` 合法返回 `1`，而移走后读取原绑定 `k.get(0)` 或 `k.get(1)` 均在 MIR 所有权检查阶段以 `mir.use-after-move` 拒绝且不进入执行/PE 链接；窄集合入口（`compile_collections_source`）对 `List<List<int>>.new()` 在前端即以 `source.list-value-context` 拒绝，属能力界定而非所有权回退。[aggregates_t01_probe.rs](../../../crates/av/tests/cases/aggregates_t01_probe.rs) 对嵌套 `List` 已收紧为严格匹配 `mir.use-after-move`。
+- **跨模块显式 List 移动与借用对比（V-02）**：`compile_package_product_auto`（AV）与 `MnDriver::request_language_project`（AC）经显式符号导入（如 `use app.prod.take_sum` / `use mn.prod.take_sum`）传入 `pair.move` 均返回 `42` 且零泄漏；传 `pair`（只读借用）后源列表仍可读取 `pair.get(0)`；移动后读 `p.get(0)`、写 `p.push(9)` 或二次 `.move` 均命中 `use-after-move` 拒绝。
+- **控制流合流、重新初始化、错误出口与 `mut` 重借冲突（V-03/V-04）**：AV 与直接 AC 同源通过两臂 `.move` 后重赋值、循环零/多次、已捕获 `try/catch/finally` 清理与单臂 `.move` 后读取拒绝（`use-after-move`）；使用后缀 `.mut` 的记录参数重借（`bump(p.mut)`）双端返回 `42`，同源双写参数 `pair(p.mut, p.mut)` 双端均具名拒绝 `mut-conflict`。证据：[AV 验收](../../../crates/av/tests/cases/plan1338_memory_safety.rs)、[Native 验收](../../../crates/native/tests/cases/plan1338_memory_safety.rs)、[PLAN-1338](../../plans/archive/1338-ace-memory-safety-acceptance.md)。

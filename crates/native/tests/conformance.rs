@@ -121,3 +121,5 @@ mod linux_elf_1040_windows;
 mod plan1355_array_reject;
 #[path = "cases/plan1348_arrays_native.rs"]
 mod plan1348_arrays_native;
+#[path = "cases/plan1338_memory_safety.rs"]
+mod plan1338_memory_safety;

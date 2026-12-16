@@ -612,3 +612,5 @@ mod plan165_materials_postfx;
 mod plan170_w1_ac_a2r_parity;
 #[path = "cases/plan1356_fixed_arrays.rs"]
 mod plan1356_fixed_arrays;
+#[path = "cases/plan1338_memory_safety.rs"]
+mod plan1338_memory_safety;
