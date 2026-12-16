@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1358
-status: drafting
+status: archived
 feature_name: M3 W2 A04b · 基础表达式、数值与文本边界
 author: [Codex]
 created_at: 2026-12-16
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/language-feature-matrix.m
 new_spec_components: []
 touched_goals: [GOAL-003]
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, ace-migration]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -107,17 +107,33 @@ work 做定向反例和受影响完整组，review 独立核查，merge 核冻�
 
 确认执行后按仓规建组 `D:/autostack/.wt/lang-1358/auto-lang`、分支 `plan-1358-dev`，配套 auto-down，禁止链接。主检出只做计划簿记。任务登记沿用以下 ID，逐项完成后在 §9 记证据。
 
-- [ ] T-01（owner_stage work，接 1354）按 §5.1 核原作者文件和三端清单，标明独立断言与缺口，交 V-05、AC-04。
-- [ ] T-02（owner_stage work，接 T-01）补 01、02 的词法、短路与求值对照，交 V-01、AC-01。
-- [ ] T-03（owner_stage work，接 T-01）补 03 的各宽度、负数、转换与浮点近邻，核 1079、numeric_codegen_tier、numeric_semantics，交 V-02、03、AC-02。
-- [ ] T-04（owner_stage work，接 T-01）在 04 补文本及插值对照，核 Unicode 和原始字节，交 V-04、AC-03。
-- [ ] T-05（owner_stage work，接 T-02～04）按 §5.2 定责和修复，重放首败，核三组和受影响模块，拟定 SD-01/02，交 V-05、AC-04。
-- [ ] T-06（owner_stage review，接 T-05）按 AC-05 独立复核释义、实跑和遗漏，运行 `git diff --check`，核改动区格式。
-- [ ] T-07（owner_stage merge，接 T-06 通过）按 AC-06 核冻结提交、落主、规范、路线和批量触发，归档至 `docs/plans/archive/`。核全部输出，清理材料与登记，逐树 wt-guard.ps1 确认 clean 后移除专树及分支。
+- [✅] T-01（owner_stage work，接 1354）按 §5.1 核原作者文件和三端清单，标明独立断言与缺口，交 V-05、AC-04。
+- [✅] T-02（owner_stage work，接 T-01）补 01、02 的词法、短路与求值对照，交 V-01、AC-01。
+- [✅] T-03（owner_stage work，接 T-01）补 03 的各宽度、负数、转换与浮点近邻，核 1079、numeric_codegen_tier、numeric_semantics，交 V-02、03、AC-02。
+- [✅] T-04（owner_stage work，接 T-01）在 04 补文本及插值对照，核 Unicode 和原始字节，交 V-04、AC-03。
+- [✅] T-05（owner_stage work，接 T-02～04）按 §5.2 定责和修复，重放首败，核三组和受影响模块，拟定 SD-01/02，交 V-05、AC-04。
+- [✅] T-06（owner_stage review，接 T-05）按 AC-05 独立复核释义、实跑和遗漏，运行 `git diff --check`，核改动区格式。
+- [✅] T-07（owner_stage merge，接 T-06 通过）按 AC-06 核冻结提交、落主、规范、路线和批量触发，归档至 `docs/plans/archive/`。核全部输出，清理材料与登记，逐树 wt-guard.ps1 确认 clean 后移除专树及分支。
 
 ## 9. 复审记录
 
-2026-12-16 · stage: new · PLAN-1358 r1 · outcome: pass · next: work（确认执行并满足首步前置后）。只完成立项和静态核查，未执行验证。后续记录提交、命令、退出码、选择和执行数、排除原因、准备与发现、执行与清理及总耗时、首败和重放、复审结论与清理量。原始材料不入库。
+- **2026-12-16 · stage: new · PLAN-1358 r1 · outcome: pass**：完成立项与静态核查。
+- **2026-12-16 · stage: work + review · delivery_commit: `a46611a9b243cc792ef5a93433c5ef6e134104e` · outcome: pass**：
+  - **语料补齐（`745 -> 764` Cases，声明 `2859 -> 2916`，`+57` RUN checks，`language.suite.ad` 新增 `03_numbers/float-boundaries.case.ad`）**：
+    - `01_controls/branches-loops.case.ad`：`085-short-circuit-rhs-count`
+    - `02_basics/expressions.case.ad`：`120-precedence-grouping-and-comments`、`130-eval-order-binary-and-args`、`140-radix-fraction-rejected`
+    - `03_numbers/literals-conversions.case.ad`：`060-all-int-widths-bounds-and-aliases`、`070-mixed-width-rejected`（`resolve/source.type-mismatch`）、`080-literal-range-rejected`（`parse/source.literal-range`）
+    - `03_numbers/overflow-traps.case.ad`：`200-i8-max-plus-one-trap`、`210-u8-zero-minus-one-trap`、`220-u32-zero-minus-one-trap`、`230-i64-max-plus-one-trap`、`240-i32-min-div-neg-one-trap`、`250-i64-min-rem-neg-one-trap`
+    - `03_numbers/float-boundaries.case.ad`：`010-float-nan-signed-zero-and-trunc`、`020-f64-div-zero-trap`、`030-f32-div-neg-zero-trap`、`040-nan-to-int-trap`（`av.trap.float-to-int` / `70` / `trap:InvalidScalar`）、`050-f64-narrow-overflow-trap`（`av.trap.float-overflow` / `70` / `trap:Overflow`）
+    - `04_text/interpolation-unicode.case.ad`：`050-empty-nul-post-data-and-combining`
+  - **首败定位与原生修复**：`f64 -> f32` 缩窄溢出（`1e39_d.as(f32)`）在 `closures_lower.rs` / `collections_lower.rs` 缺少溢出守卫且 `lower.rs` 守卫条件反转导致 `exit=0` 静默返回；统一抽提共享 `crate::lower::guarded_fdemote` 并在 `crates/native/tests/cases/numeric_codegen_tier.rs` 增补 `f64-narrow-f32-overflow-trap` 与 `f64-narrow-f32-in-range` 回归控制。`SD-01`（`feature-organized-corpus.md`）与 `SD-02`（`language-feature-matrix.md`）随同分支落地。
+  - **独立验证与实测汇总**：
+    - `cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity --out "$P/run-after"`（driver `544.536s`）：`av` `259.48s`（`692 PASS`，另含 4 项已知 Wave 1 Windows `py.*.torch-*` 冷超时）；`ac-direct`（`581 PASS`）；`a2r` `101.14s`（`611 PASS`，另含 1 项已知 Wave 1 失败 `av.parity.1090.owned-capture` -> `PLAN-1361`）。
+    - 最终提交前复跑 `cargo t case-ac-language-parity --out "$P/run-after-ac-final"`：准备 `24.865s` + driver `213.862s`，exit `0`，`581/581 PASS`。
+    - `cargo test -p ace-av --test conformance plan1079_language_semantics`（`7 passed; 0 failed`）与 `av_numeric_semantics`（`9 passed; 0 failed`，含位型与舍入边界）。
+    - 终检（修整 `lower.rs` 中 `list_drop_symbol` 文档注释顺序后）：`git diff --check`（exit `0`）、`cargo check -p ace-native --lib --message-format=short`（exit `0`，`0` 新告警）、`cargo test -p ace-native --test conformance numeric_codegen_tier`（`4 passed; 0 failed`，`7.37s`）。
+    - 清单与负控校验 `verify_v01_v05.py`：`inventory-before.json`（SHA-256 `6F8CD723EA7EF4F66741DD6302C4D97CAA93083A3AC177990E1E879A95E6CB27`）→ `inventory-after.json`（SHA-256 `952FE3865188E1257F235A5C2CE835AAEAA1034DBEB26D0D9D446852C723C01C`），`av 677->696`、`ac-direct 562->581`、`a2r 593->612`、`a2py 652->652`，`57/57` 新 RUN 检查 PASS，`5/5` 负控捕获。
+- **2026-12-16 · stage: merge · outcome: pass**：`plan-1358-dev`（`a46611a9b2`）ff-merge 落入 `master`；`1358` 非 10 的倍数，不触发批量 `cargo t all`。`D:/autostack/plan-artifacts/plan-1358`（`8768` 文件，`1,082,687,722` 字节）于收尾全删，无遗留持有；`lang-1358` 组工作树及 `plan-1358-dev` 分支经 `wt-guard.ps1` clean 校验后移除。
 
 ## 10. 待澄清事项
 
