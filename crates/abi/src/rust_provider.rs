@@ -233,7 +233,11 @@ pub fn inspect_rust_cdylib(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), S
 }
 
 fn run_rustc(args: &[&str], cwd: &Path) -> Result<(i32, String, String), String> {
-    let phase = if args == ["--version"] { "version" } else { "build" };
+    let phase = if args == ["--version"] {
+        "version"
+    } else {
+        "build"
+    };
     let _stage = ace_artifacts::stages::Stages::with_tail("abi.rustc", phase);
     // PLAN-967 T-11 (V-ABI-CROSS): an explicit second-toolchain override;
     // the default stays the ambient rustc; identity is recorded per build.
@@ -313,7 +317,7 @@ fn source_provider(
         build.rustc_identity = rustc_identity(&crate_dir)?;
     }
     // PLAN-980 HELLO：新鲜度缓存——同 (provider digest, shim digest, rustc
-    // identity) 且 cdylib/staticlib 在位时跳过两次 rustc 编译（显式预构建
+    // identity) 且 cdylib/staticlib 在位时跳过 rustc 编译（显式预构建
     // 阶段的测试纪律：测试及其子进程不编译前置）。缓存只认输入身份，不认
     // 时间戳；编辑源（identity/rebind 腿）digest 变化即自然重建。
     let shim_digest = auto_bindgen::rust_import::shim_digest(&build.shim_source);
@@ -335,38 +339,17 @@ fn source_provider(
                 out.display()
             ));
         }
-        let mut cdylib_args = vec![
-            "--edition",
-            "2021",
-            "--crate-type",
-            "cdylib",
-            "--crate-name",
-            "f0_text_provider",
-            "--cap-lints",
-            "allow",
-            "src/lib.rs",
-            "--out-dir",
-            out.to_str().ok_or("non-utf8 out dir")?,
-        ];
-        if cfg!(target_os = "linux") {
-            // Match Windows MSVC (which separates DWARF/PDB out of the DLL) so
-            // Linux cdylibs stay within M2Build's 8 MiB hex-receipt staging budget.
-            cdylib_args.extend(["-C", "strip=debuginfo"]);
-        }
-        let (code, _out, err) = run_rustc(&cdylib_args, &crate_dir)?;
-        if code != 0 {
-            return Err(format!("rustc cdylib build failed: {err}"));
-        }
-        // PLAN-967 T-11 (B-02): the STATICLIB artifact — the native-relink
-        // distribution form (one more product of the SAME build closure; its
-        // LTO/link-tool conditions are the consumer's contract, recorded by
-        // the artifact existing beside the cdylib).
-        let (code, _out, err) = run_rustc(
-            &[
+        let combined = cfg!(all(windows, target_env = "msvc"))
+            && std::env::var_os("NEXTEST").is_some()
+            && std::env::var("AUTO_TEST_DOMAIN").as_deref() == Ok("ace")
+            && std::env::var_os("AC741_RUSTC").is_none()
+            && std::env::var("ACE_TEST_DUAL_LIBS").as_deref() != Ok("0");
+        let compile = |kind: &str| -> Result<(), String> {
+            let mut args = vec![
                 "--edition",
                 "2021",
                 "--crate-type",
-                "staticlib",
+                kind,
                 "--crate-name",
                 "f0_text_provider",
                 "--cap-lints",
@@ -374,13 +357,25 @@ fn source_provider(
                 "src/lib.rs",
                 "--out-dir",
                 out.to_str().ok_or("non-utf8 out dir")?,
-            ],
-            &crate_dir,
-        )?;
-        if code != 0 {
-            return Err(format!("rustc staticlib build failed: {err}"));
+            ];
+            if combined {
+                args.extend(["--crate-type", "staticlib"]);
+            }
+            if cfg!(target_os = "linux") && kind == "cdylib" {
+                // Only the Linux cdylib has the M2Build receipt size constraint.
+                args.extend(["-C", "strip=debuginfo"]);
+            }
+            let (code, _out, err) = run_rustc(&args, &crate_dir)?;
+            if code != 0 {
+                let outputs = if combined { "cdylib+staticlib" } else { kind };
+                return Err(format!("rustc {outputs} build failed: {err}"));
+            }
+            Ok(())
+        };
+        compile("cdylib")?;
+        if !combined {
+            compile("staticlib")?;
         }
-        std::fs::write(&stamp_path, &stamp).map_err(|e| e.to_string())?;
     }
     if !build.cdylib.is_file() {
         return Err(format!("cdylib not produced at {}", build.cdylib.display()));
@@ -390,6 +385,9 @@ fn source_provider(
             "staticlib not produced at {}",
             build.staticlib.display()
         ));
+    }
+    if !cached {
+        std::fs::write(&stamp_path, &stamp).map_err(|e| e.to_string())?;
     }
     Ok(build)
 }

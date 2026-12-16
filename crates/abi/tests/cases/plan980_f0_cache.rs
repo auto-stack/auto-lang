@@ -25,7 +25,7 @@ fn p980_f0_cache_second_build_skips_rustc_and_tamper_rebuilds() {
     let root = scope("cache");
     let root_path = root.0.clone();
 
-    // 首建：走真实 rustc（两次编译），产出 stamp 与双产物。
+    // 首建：走真实 rustc，产出 stamp 与双产物。
     let t0 = Instant::now();
     let first = build_f0(&root_path).expect("first build compiles");
     let first_wall = t0.elapsed();
@@ -61,6 +61,11 @@ fn p980_f0_cache_second_build_skips_rustc_and_tamper_rebuilds() {
     std::fs::remove_file(&first.cdylib).unwrap();
     build_f0(&root_path).expect("missing artifact forces rebuild");
     assert!(first.cdylib.is_file(), "cdylib restored");
+
+    std::fs::remove_file(&first.staticlib).unwrap();
+    build_f0(&root_path).expect("missing staticlib forces rebuild");
+    assert!(first.staticlib.is_file(), "staticlib restored");
+    assert!(first.cdylib.is_file(), "cdylib retained");
 }
 
 #[test]
