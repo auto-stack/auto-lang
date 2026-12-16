@@ -395,3 +395,69 @@ fn closure_owned_capture_released_live_zero() {
     let arena = trace.arena.clone().expect("ledger attached");
     assert_eq!(arena.live(), 0, "every closure env released at exit");
 }
+
+// ---- PLAN-1362: recursive calls, function values and declaration order ----
+
+#[test]
+fn plan1362_factorial_direct_and_value_bodies_are_real_recursion() {
+    let direct = "fn fact(n int) int {\n    if n <= 1 { return 1 }\n    return n * fact(n - 1)\n}\nfn main() int { return fact(5) }\n";
+    assert_eq!(ok_i32(direct), 120, "explicit direct recursion computes 5!");
+    let via_value = "fn fact(n int) int {\n    if n <= 1 { return 1 }\n    return n * fact(n - 1)\n}\nfn main() int {\n    let g = fact\n    return g(5)\n}\n";
+    assert_eq!(ok_i32(via_value), 120, "the function value calls the same recursive body");
+
+    let base_one = "fn fact(n int) int {\n    if n <= 1 { return 1 }\n    return n * fact(n - 1)\n}\nfn main() int { return fact(4) }\n";
+    let base_two = "fn fact(n int) int {\n    if n <= 1 { return 2 }\n    return n * fact(n - 1)\n}\nfn main() int { return fact(4) }\n";
+    assert_eq!(ok_i32(base_one), 24);
+    assert_eq!(
+        ok_i32(base_two),
+        48,
+        "changing only the base result from 1 to 2 doubles fact(4)"
+    );
+}
+
+#[test]
+fn plan1362_mutual_recursion_direct_value_and_swapped_order_agree() {
+    let even_first = "fn is_even(n int) bool {\n    if n == 0 { return true }\n    return is_odd(n - 1)\n}\nfn is_odd(n int) bool {\n    if n == 0 { return false }\n    return is_even(n - 1)\n}\nfn main() int {\n    if is_even(6) && !is_even(5) && is_odd(5) && !is_odd(6) { return 42 }\n    return 0\n}\n";
+    assert_eq!(ok_i32(even_first), 42, "direct mutual recursion: even(6), odd(5)");
+
+    let odd_first = "fn is_odd(n int) bool {\n    if n == 0 { return false }\n    return is_even(n - 1)\n}\nfn is_even(n int) bool {\n    if n == 0 { return true }\n    return is_odd(n - 1)\n}\nfn main() int {\n    let even = is_even\n    let odd = is_odd\n    if even(6) && !even(5) && odd(5) && !odd(6) { return 42 }\n    return 0\n}\n";
+    assert_eq!(
+        ok_i32(odd_first),
+        42,
+        "swapping the declarations and calling through values keeps both polarities"
+    );
+
+    let mixed = "fn is_even(n int) bool {\n    if n == 0 { return true }\n    return is_odd(n - 1)\n}\nfn is_odd(n int) bool {\n    if n == 0 { return false }\n    return is_even(n - 1)\n}\nfn main() int {\n    let odd = is_odd\n    if is_even(6) && odd(5) { return 42 }\n    return 0\n}\n";
+    assert_eq!(
+        ok_i32(mixed),
+        42,
+        "a direct call may enter the cycle while the other link is a function value"
+    );
+}
+
+#[test]
+fn plan1362_inferred_recursive_functions_execute_their_fixed_points() {
+    let fact = "fn fact(n) {\n    if n <= 1 { return 1 }\n    return n * fact(n - 1)\n}\nfn main() int { return fact(5) }\n";
+    assert_eq!(
+        ok_i32(fact),
+        120,
+        "the concrete base and the call through main determine fact's inferred signature"
+    );
+    let mutual = "fn is_even(n) {\n    if n == 0 { return true }\n    return is_odd(n - 1)\n}\nfn is_odd(n) {\n    if n == 0 { return false }\n    return is_even(n - 1)\n}\nfn main() int {\n    if is_even(6) && !is_even(5) { return 42 }\n    return 0\n}\n";
+    assert_eq!(
+        ok_i32(mutual),
+        42,
+        "two untyped mutually recursive definitions share a determined fixed point"
+    );
+}
+
+#[test]
+fn plan1362_unanchored_mutual_recursion_has_no_runnable_output() {
+    let src = "fn ping() { return pong() }\nfn pong() { return ping() }\nfn main() int { return ping() }\n";
+    let (stage, code) = diag(src);
+    assert_eq!(
+        (stage.as_str(), code.as_str()),
+        ("bind", "source.inference"),
+        "both return types stay unconstrained and the cycle is rejected before execution"
+    );
+}

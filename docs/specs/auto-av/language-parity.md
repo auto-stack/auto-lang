@@ -218,6 +218,16 @@ after`（d01 静默失效债闭） | PASS |
 
 冻结边界：嵌套 fn 项 call-only（无值通道）；lambda 体内嵌套 fn 具名拒；非 AV 检查 `#ignore`/NOT_RUN 不充 PASS。复跑入口：`cargo t case-av-language-parity`（42 AV 选中）与 `cargo test -p ace-av --test conformance plan1081_function_values`（21 例）。
 
+### 6.6 PLAN-1362（A06a）— 作用域、返回推导与递归的普通入口合同（2026-12-17）
+
+普通 Auto 的局部绑定按词法块生效。内外同名 `let/var` 是不同 LocalId，各保留自己的源范围；内层遮蔽不改变外层，离开块后外层引用复原，调换外层声明出现的次序也不会把内层绑定泄漏到块外。删除唯一外层定义后，后块引用以 `resolve/source.undefined`（源前端 bind 阶段）在**原引用**处首诊，而不是指向无关的内层声明。对应 `av.parity.1362.scope-*` 三例与 `crates/core/tests/cases/plan1362_scope_return_recursion.rs` 的 HIR 身份/跨度断言。
+
+无注解形参由调用实参位置（位置或命名）单态约束；无注解返回由函数体尾值与所有 `return` 路径共同约束。嵌套/前向调用在有限定点内传播确定性约束：有具体基例或具体尾值的自递归、互递归可被推导并真实执行（`av.parity.1362.inferred-recursion-chain`）。冲突调用实参在首个冲突调用处、无约束形参在对应参数名处、相反返回路径或无法定形的签名在待定签名处报告 `resolve/source.inference`；未走到的返回分支同样参与编译期检测，冲突或无锚点返回循环不得默认为 `int`，而是在有界前端预算内具名拒绝且不进入后端调度。对应 `inference-nested-calls`、`inference-return-conflict`、`inference-unanchored-cycle`。
+
+显式签名自递归与互递归在直接调用和零捕获命名函数值调用下执行同一函数体并得到同值：`fact(5)=120`，基例结果仅由 1 改为 2 时 `fact(4)` 从 24 变为 48；`is_even(6)`/`is_odd(5)` 为真而 `is_even(5)`/`is_odd(6)` 为假，交换声明顺序与混合直接/间接入口不改变结果（`recursion-direct-and-value`、`recursion-base-one/two`、`mutual-recursion-swapped-value`）。直接 AC 的原生闭包 ABI 对同时作为命名函数值使用的零捕获函数，在直接调用点为该次调用生成并释放空环境（间接调用仍使用既有闭包环境，捕获型闭包体的直接调用保持具名拒绝）；AV 与 A2R 走同一受检语义。
+
+入口分层：`.as`/`.at` 顶层语句序列是脚本入口，其尾表达式是脚本值；仅声明 `fn main` 时进入 `main`；同一普通 Auto 模块中同时存在顶层语句和声明 `main` 时，顶层脚本是唯一入口，声明的 `main` 保留原名、签名与源跨度并作为普通可调用函数，其 `main()` 无值返回保持 Unit。入口选择按角色而非名称在 AV（`auto_language_entry_def_id`）、直接 AC（`MnDriver` 的 `d___script__` 选择）与 A2R（`SemanticView::entry_language("main")` 选 `__script__`）一致生效；`av.parity.1362.entry-as-tail-value`、`entry-script-coexists-main`、`entry-unit-main` 锁三端实际值/副作用。窄 `SourceProfile::EntryUnit` 的同形输入仍按原矩阵拒绝 `source.entry-ambiguous`，不受普通 Auto 例外影响。旧 `D-1144-02` 的逐行回判与历史首败存于 [PLAN-1362](../../plans/archive/1362-m3-scope-return-and-recursion.md) §9。
+
 ## PLAN-1082 增量（2026-11-20，AVP-04 集合/place 面）
 
 **支持域（普通 AV 链真实执行，`ac-av/language-source-run-v1`）**：

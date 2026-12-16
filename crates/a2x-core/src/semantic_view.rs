@@ -1271,8 +1271,27 @@ impl<'a> SemanticView<'a> {
     /// PLAN-1168 T-02: the LANGUAGE channel's entry — an ordinary-language
     /// `fn main` may return `void` (the script corpus' unit mains, observed
     /// through their prints) as well as `int`.
+    ///
+    /// PLAN-1362: ordinary Auto may carry a top-level statement sequence and
+    /// a declared `fn main` together. The front door renames the script item
+    /// to the reserved source name `__script__` and keeps the declared
+    /// function as an ordinary callable. Callers still spell the entry role
+    /// as `main`, so the language entry selects the script item whenever that
+    /// reserved function is present; declaration-only modules keep selecting
+    /// `main`. This is the same role rule as
+    /// `adapter::auto_language_entry_def_id`.
     pub fn entry_language(&self, name: &str) -> Result<&FnFacts<'a>, A2xReject> {
-        let entry = self.entry_with(name, true)?;
+        let role = if name == "main"
+            && self
+                .functions
+                .iter()
+                .any(|f| f.source_name == ace_core::source::adapter::SCRIPT_ENTRY_NAME)
+        {
+            ace_core::source::adapter::SCRIPT_ENTRY_NAME
+        } else {
+            name
+        };
+        let entry = self.entry_with(role, true)?;
         // The language targets bypass MIR. Reject the same invalid transfer
         // before either target can silently copy the source (PLAN-1035).
         for f in &self.functions {

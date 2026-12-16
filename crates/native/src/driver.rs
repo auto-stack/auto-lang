@@ -473,6 +473,24 @@ pub(crate) fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
     })
 }
 
+/// PLAN-1362: ordinary Auto callers spell the logical language entry
+/// `d_main`. When a top-level script coexists with a declared `fn main`, the
+/// front door gives the script the separate `d___script__` id and keeps the
+/// declaration callable as `d_main`. Select by role before any language
+/// lowering; declaration-only modules and explicit non-`d_main` entries keep
+/// their original spelling.
+fn effective_language_entry<'a>(
+    arm: Arm,
+    checked: &'a ace_core::verify::CheckedModule,
+    entry: &'a str,
+) -> &'a str {
+    if arm == Arm::Language && entry == "d_main" {
+        ace_core::source::adapter::auto_language_entry_def_id(checked)
+    } else {
+        entry
+    }
+}
+
 /// How a request may use the A09'/A10' store (PLAN-871 T-05, mirroring the
 /// ac-case contract's cache modes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1236,6 +1254,7 @@ impl MnDriver {
         snapshot: u64,
         obs: &mut Obs,
     ) -> Result<(Option<i32>, Vec<u8>, Vec<u8>, String, Option<String>), MnError> {
+        let entry = effective_language_entry(arm, checked, entry);
         // PLAN-964: closures-family Numeric modules run through the closures
         // lane (build + execute in one transaction — the run/observe half
         // differs from the generic lane's bare ExitProcess wrapper).
@@ -2225,6 +2244,7 @@ impl MnDriver {
                 ),
             )
         })?;
+        let entry = effective_language_entry(arm, checked, entry);
         self.build_arm(
             arm,
             checked,

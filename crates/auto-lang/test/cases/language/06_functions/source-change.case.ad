@@ -79,3 +79,710 @@ Final acceptance case: the same fn-value mechanism as the 1095 module-closure
 case but a DIFFERENT function body must actually produce 63 — the oracle is
 source-bound (a meta-control still expecting 42 is red, never part of the
 green suite).
+
+## Case: 1362-scope-shadow-restored
+id: "av.parity.1362.scope-shadow-restored"
+tags: ["av-language-parity", "plan-1362", "functions", "scope"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let x = 40
+    var sum = 0
+    {
+        let x = 2
+        sum = x
+    }
+    sum = sum + x
+    return sum
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-01 positive: the inner binding contributes 2, the outer binding is restored
+after the block and contributes 40. The source-side test additionally pins
+their distinct HIR local identities and declaration ranges.
+
+## Case: 1362-scope-reordered-no-leak
+id: "av.parity.1362.scope-reordered-no-leak"
+tags: ["av-language-parity", "plan-1362", "functions", "scope"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    var sum = 0
+    {
+        let x = 2
+        sum = x
+    }
+    let x = 40
+    sum = sum + x
+    return sum
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-01 order control: swapping where the outer binding is introduced does not
+let the block-local `x` leak to the later outer reference.
+
+## Case: 1362-scope-undefined-after-block
+id: "av.parity.1362.scope-undefined-after-block"
+tags: ["av-language-parity", "plan-1362", "functions", "scope"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    var sum = 0
+    {
+        let x = 2
+        sum = x
+    }
+    sum = sum + x
+    return sum
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.undefined"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.undefined"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.undefined"
+
+### Notes
+
+V-01 negative: deleting the outer declaration leaves the post-block reference
+undefined. The source-side test pins that reference, not the unrelated inner
+declaration, as the diagnostic range.
+
+## Case: 1362-inference-nested-calls
+id: "av.parity.1362.inference-nested-calls"
+tags: ["av-language-parity", "plan-1362", "functions", "inference"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn add(a, b) { a + b }
+fn main() int { return add(add(10, 12), 20) }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-02 positive: the inner and outer calls constrain the same untyped signature;
+the explicit-signature control yields the same value.
+
+## Case: 1362-inference-return-conflict
+id: "av.parity.1362.inference-return-conflict"
+tags: ["av-language-parity", "plan-1362", "functions", "inference"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn pick(flag bool) {
+    if flag {
+        return 42
+    } else {
+        return true
+    }
+}
+fn main() int { return pick(true) }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.inference"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.inference"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.inference"
+
+### Notes
+
+V-02 negative: opposite return types in two return paths are a compile-time
+`source.inference` rejection even though the traced run would take only the
+int arm. The source-side test pins its first diagnostic and type names.
+
+## Case: 1362-inference-unanchored-cycle
+id: "av.parity.1362.inference-unanchored-cycle"
+tags: ["av-language-parity", "plan-1362", "functions", "inference", "recursion"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn ping() { return pong() }
+fn pong() { return ping() }
+fn main() int { return ping() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.inference"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.inference"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.inference"
+
+### Notes
+
+V-04 negative: neither return-only function has a concrete anchor; the cycle
+must be rejected by source inference within the bounded pass, before any
+backend can default it to int or schedule it for execution.
+
+## Case: 1362-recursion-direct-and-value
+id: "av.parity.1362.recursion-direct-and-value"
+tags: ["av-language-parity", "plan-1362", "functions", "recursion"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn fact(n int) int {
+    if n <= 1 { return 1 }
+    return n * fact(n - 1)
+}
+fn main() int {
+    let f = fact
+    if f(5) == 120 && fact(5) == 120 {
+        return 42
+    }
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-03 positive: direct recursion and a zero-capture function value both compute
+fact(5)=120 across the three lanes; the guard only succeeds when both agree.
+
+## Case: 1362-recursion-base-one
+id: "av.parity.1362.recursion-base-one"
+tags: ["av-language-parity", "plan-1362", "functions", "recursion"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn fact(n int) int {
+    if n <= 1 { return 1 }
+    return n * fact(n - 1)
+}
+fn main() int { return fact(4) }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 24
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 24
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:24
+```
+
+### Notes
+
+V-03 baseline: ordinary recursive multiplication with the base result 1 gives
+fact(4)=24. The adjacent base-two case changes only that literal.
+
+## Case: 1362-recursion-base-two
+id: "av.parity.1362.recursion-base-two"
+tags: ["av-language-parity", "plan-1362", "functions", "recursion"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn fact(n int) int {
+    if n <= 1 { return 2 }
+    return n * fact(n - 1)
+}
+fn main() int { return fact(4) }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 48
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 48
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:48
+```
+
+### Notes
+
+V-03 mutation control: changing only the recursive base result 1 -> 2 changes
+fact(4) from 24 (adjacent case) to 48. A constant-output or self-calling
+lookalike cannot satisfy both expected results.
+
+## Case: 1362-mutual-recursion-swapped-value
+id: "av.parity.1362.mutual-recursion-swapped-value"
+tags: ["av-language-parity", "plan-1362", "functions", "recursion"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn is_odd(n int) bool {
+    if n == 0 { return false }
+    return is_even(n - 1)
+}
+fn is_even(n int) bool {
+    if n == 0 { return true }
+    return is_odd(n - 1)
+}
+fn main() int {
+    let even = is_even
+    let odd = is_odd
+    if even(6) && !even(5) && odd(5) && !odd(6) {
+        return 42
+    }
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-03 mutual recursion: the odd body is declared first, both edges are later
+called through named function values, and both parities (0 and 1 basis) must
+hold for the guard to return 42.
+
+## Case: 1362-inferred-recursion-chain
+id: "av.parity.1362.inferred-recursion-chain"
+tags: ["av-language-parity", "plan-1362", "functions", "recursion", "inference"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn fact(n) {
+    if n <= 1 { return 1 }
+    return n * fact(n - 1)
+}
+fn is_even(n) {
+    if n == 0 { return true }
+    return is_odd(n - 1)
+}
+fn is_odd(n) {
+    if n == 0 { return false }
+    return is_even(n - 1)
+}
+fn main() int {
+    if fact(5) == 120 && is_even(6) && !is_even(5) {
+        return 42
+    }
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-04 positive: concrete base returns and the calls from main anchor the
+untyped self-recursive and mutually recursive signatures without a default
+int fallback.
+
+## Case: 1362-entry-as-tail-value
+id: "av.parity.1362.entry-as-tail-value"
+tags: ["av-language-parity", "plan-1362", "functions", "entry"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+fn twice(x int) int { return x * 2 }
+let seed = 21
+twice(seed)
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-05 script row: a `.as` top-level statement sequence with no declared main
+keeps its trailing expression as the script value on all three lanes.
+
+## Case: 1362-entry-script-coexists-main
+id: "av.parity.1362.entry-script-coexists-main"
+tags: ["av-language-parity", "plan-1362", "functions", "entry"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    print("declared")
+    return 7
+}
+print("script")
+let n = main()
+print(n)
+n * 6
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+script
+declared
+7
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+script
+declared
+7
+value:42
+```
+
+### Notes
+
+V-05 ordinary Auto coexist row: the script entry runs `print("script")`, calls
+the declared function exactly where written, prints its result 7, and returns
+the tail value 42. Entering the declared `main` directly instead would print
+only `declared` and yield 7; executing both entry candidates would duplicate
+side effects.
+
+## Case: 1362-entry-unit-main
+id: "av.parity.1362.entry-unit-main"
+tags: ["av-language-parity", "plan-1362", "functions", "entry"]
+links: ["PLAN-1362"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() {
+    print("unit-main")
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+unit-main
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+unit-main
+```
+
+### Notes
+
+V-05 Unit-row control: a declaration-only `main()` with no value return stays
+a Unit entry; its only observable is stdout, not a synthesized int result.

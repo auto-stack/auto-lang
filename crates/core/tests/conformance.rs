@@ -367,3 +367,5 @@ mod plan1348_cross_package;
 mod plan1348_age_fixed_model;
 #[path = "cases/plan1359_fixed_array_push_literal.rs"]
 mod plan1359_fixed_array_push_literal;
+#[path = "cases/plan1362_scope_return_recursion.rs"]
+mod plan1362_scope_return_recursion;

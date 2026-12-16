@@ -6,3 +6,5 @@
 mod plan1348_array_identity;
 #[path = "cases/sem_fingerprint_902.rs"]
 mod sem_fingerprint_902;
+#[path = "cases/plan1362_entry_role.rs"]
+mod plan1362_entry_role;

@@ -400,7 +400,16 @@ fn admit_layouts_impl(
                 ..
             } = i
             {
-                if m.imports[*ii as usize].env.is_some() {
+                // PLAN-1362: a named function item is also a zero-capture
+                // closure, so its unit has a (empty) environment ABI. A
+                // direct call to it is valid when the caller materializes
+                // that empty environment; a capturing closure body still
+                // has no value to supply and stays rejected.
+                if m.imports[*ii as usize]
+                    .env
+                    .as_ref()
+                    .is_some_and(|env| !env.is_empty())
+                {
                     return Err(unsupported(
                         "call",
                         "a closure body is invoked through its closure value, never directly",
@@ -2133,7 +2142,104 @@ impl Lower<'_, '_> {
                 };
                 let mut pointers: Vec<_> = args.iter().map(|s| self.addr(*s)).collect();
                 pointers.push(self.addr(*dst));
+                // PLAN-1362: named functions used as values become
+                // zero-capture closure bodies with an empty environment ABI.
+                // A direct call (including a recursive self-call) therefore
+                // needs the same leading environment argument as an indirect
+                // call. Materialize one empty environment for this call and
+                // release our reference as soon as the call returns; the
+                // callee's prologue/epilogue pin keeps it alive through the
+                // body. Capturing closure bodies are refused at admission
+                // above and are never given this synthesized environment.
+                let import = &self.m.imports[*i as usize];
+                let empty_env = match &import.env {
+                    None => false,
+                    Some(env) if env.is_empty() => true,
+                    Some(_) => {
+                        return Err(unsupported(
+                            "call",
+                            "a closure body is invoked through its closure value, never directly",
+                        ))
+                    }
+                };
+                let mut owned_empty_env = None;
+                if empty_env {
+                    let unit_name = import
+                        .symbol
+                        .strip_prefix("fn:")
+                        .ok_or_else(|| unsupported("import", "closure body import must be fn:"))?
+                        .to_string();
+                    let sig = self
+                        .m
+                        .sig_of(import.sig)
+                        .cloned()
+                        .ok_or_else(|| unsupported("fn-sig", "missing import signature"))?;
+                    let sid = crate::closures_layout::sig_id(&sig, &self.descriptors);
+                    let oid = crate::closures_layout::owner_id(self.m, &unit_name);
+                    let import_ref = self.import_refs[*i as usize];
+                    let env_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let prep_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let env_ptr = self.fb.ins().stack_addr(types::I64, env_slot, 0);
+                    let prep_ptr = self.fb.ins().stack_addr(types::I64, prep_slot, 0);
+                    // The stack cell is an owning destination, not a MIR
+                    // frame slot: initialize it to EMPTY before commit so
+                    // `commit` cannot release stale stack bytes as a handle.
+                    let zero_cell = self.i64(0);
+                    self.fb
+                        .ins()
+                        .store(MemFlags::new(), zero_cell, env_ptr, 0);
+                    let code = self.fb.ins().func_addr(types::I64, import_ref);
+                    let zero = self.i64(0);
+                    let sid_v = self.i64(sid as i64);
+                    let oid_v = self.i64(oid as i64);
+                    let status = self
+                        .call(
+                            "mn_coll_env_prepare",
+                            &[
+                                (prep_ptr, types::I64),
+                                (zero, types::I64),
+                                (code, types::I64),
+                                (sid_v, types::I64),
+                                (oid_v, types::I64),
+                            ],
+                            Some(types::I32),
+                        )?
+                        .unwrap();
+                    let okay = self
+                        .fb
+                        .ins()
+                        .icmp_imm(IntCC::SignedGreaterThanOrEqual, status, 0);
+                    self.guard(okay, status);
+                    let prep = self
+                        .fb
+                        .ins()
+                        .load(types::I64, MemFlags::new(), prep_ptr, 0);
+                    let live = self.fb.ins().icmp_imm(IntCC::NotEqual, prep, 0);
+                    let invalid = self.i32(-23);
+                    self.guard(live, invalid);
+                    self.checked(
+                        "mn_coll_env_commit",
+                        &[(env_ptr, types::I64), (prep, types::I64)],
+                    )?;
+                    let env_bits = self
+                        .fb
+                        .ins()
+                        .load(types::I64, MemFlags::new(), env_ptr, 0);
+                    pointers.insert(0, env_bits);
+                    owned_empty_env = Some(env_ptr);
+                }
                 self.fb.ins().call(self.import_refs[*i as usize], &pointers);
+                if let Some(env_ptr) = owned_empty_env {
+                    self.call("mn_coll_drop", &[(env_ptr, types::I64)], None)?;
+                }
             }
             // ---- the PLAN-924 closure trio --------------------------------
             CreateClosure {

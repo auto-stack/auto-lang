@@ -234,3 +234,47 @@ fn separated_bar_gt_tokens_keep_their_meanings() {
         "`|` stays bitwise and `>` stays comparison; `|>` never swallows the pair"
     );
 }
+
+// ---- PLAN-1362: scopes, completed signatures and recursion ---------------
+
+#[test]
+fn plan1362_block_shadow_and_reordered_declarations_run_42() {
+    let shadow = "fn main() int {\n    let x = 40\n    var total = 0\n    {\n        let x = 2\n        total = x\n    }\n    total = total + x\n    return total\n}\n";
+    assert_eq!(
+        ok_i32(shadow),
+        42,
+        "inner x contributes 2, the restored outer x contributes 40"
+    );
+
+    let reordered = "fn main() int {\n    var total = 0\n    {\n        let x = 2\n        total = x\n    }\n    let x = 40\n    total = total + x\n    return total\n}\n";
+    assert_eq!(
+        ok_i32(reordered),
+        42,
+        "declaring the outer binding after the block must not inherit the inner one"
+    );
+}
+
+#[test]
+fn plan1362_nested_untyped_calls_match_explicit_signatures() {
+    let inferred = "fn add(a, b) { a + b }\nfn main() int { return add(add(10, 12), 20) }\n";
+    let explicit = "fn add(a int, b int) int { a + b }\nfn main() int { return add(add(10, 12), 20) }\n";
+    assert_eq!(ok_i32(inferred), 42);
+    assert_eq!(ok_i32(explicit), 42);
+}
+
+#[test]
+fn plan1362_anchored_return_chain_runs_while_unanchored_cycle_rejects() {
+    let anchored = "fn left() { return right() }\nfn right() { return 42 }\nfn main() int { return left() }\n";
+    assert_eq!(
+        ok_i32(anchored),
+        42,
+        "a concrete tail on the right anchors left's inferred return"
+    );
+    let cycle = "fn left() { return right() }\nfn right() { return left() }\nfn main() int { return left() }\n";
+    let (stage, code) = diag(cycle);
+    assert_eq!(
+        (stage.as_str(), code.as_str()),
+        ("bind", "source.inference"),
+        "the unanchored cycle is rejected before lowering to any backend scheduler"
+    );
+}
