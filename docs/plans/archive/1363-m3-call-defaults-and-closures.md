@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-av/closure-environments.md, docs/sp
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-av, auto-ac, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -116,7 +116,7 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 - [x] T-04 · work · 接 T-02/03。串联高阶函数与已支持的具名默认调用，重放 V-05 与原拒绝，核共享状态和退出，给 A08 留复现命令（AC-02、03）。[✅ 2026-12-17：HOF+具名默认三端42；Shared writer/reader/creator AV/A2R63，直接 AC 具名拒绝；定位并修复 A2R 多闭包共享 `&mut` E0499；既有 1168/1088 A2R 回归重放 PASS]
 - [x] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。[✅ 2026-12-17：独立复审首轮发现 Shared bool RHS 借用重叠，`c3dffdbd20` 修复并加公共/单元回归；重新准备 82.228s 并在新冻结提交重跑全部职责组，V-01～05 与 AC-01～03 证据见下；保留 ace-a2x 一次非复现红和 AV 两条既有 torch 红及各自重放绿]
 - [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。[✅ 2026-12-17：`review-1363 subagent` 对冻结实现 `c3dffdbd20` 做 final 复审，先发现 F-01 Shared bool 自引用 RHS 借用重叠，修复后复核 F-01 resolved；13 Rust/42 语料行 green，F-02 非阻塞首红已录；verdict final pass，docs-only review 提交 `44ef4ac473`；规范影响两项已填]
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。[✅ 2026-12-17：master fast-forward `e561e8c96e`→`44ef4ac473`，规范/复审落地核验；归档与交付报告记于 `ec812647c7`/`f4b28ae2c3`；两树 fresh wt-guard clean 后移除、删已合分支、删空组；整计划材料目录删除并刷新保留登记，无 hold]
 
 ## 9. 复审记录
 
@@ -248,6 +248,8 @@ SD-01 已更新 `docs/specs/auto-test-case/language-feature-matrix.md`：47 文�
 最终回归对照：`1168.closure-shared-capture-counts` AV PASS 873ms、ac-direct PASS 126ms（预期具名拒绝）、A2R PASS 632ms；`1088.filter-order-calls` AV PASS784ms、ac-direct SKIP、A2R PASS650ms。最终 counts：47 文件/800 Case/3033 checks，RUN2687/SKIP346，AV732、ac-direct617、A2R649、A2PY660+2SKIP；SD-01/SD-02 已随修复提交同步（RHS 必须临时物化、两阶段 borrow）。新 hunks rustfmt clean，残余为既有基线。工作结束状态：实现+回归+规范增量已冻结 `c3dffdbd20`，T-05 勾；T-06 待独立复审对修复提交出 pass，T-07 待 merge/归档/清理。
 
 2026-12-17 · stage: review · PLAN-1363 r1 · outcome: pass · reviewed_commit `c3dffdbd20dcef05f0909116aba9838dbedfccca`（修复实现，parent `25050d0440`；base `e561e8c96e`） · reviewer `review-1363 subagent`（独立上下文、final scope、product/test/spec 只读） · 正式 Review 作为 docs-only 提交 `44ef4ac47350a251af818779e5d615b629aba961` 落在 [docs/reviews/plan-1363.md](../../reviews/plan-1363.md)；该提交只加复审文档，不改 reviewed_commit 的代码/测试/规范。结论：AC-01～04 满足，无开放 blocking；F-01（`25050d0440` Shared bool RHS 内联借用 overlap/BorrowMutError）在 `c3dffdbd20` 修复并由生成 Rust、新 bool case AV833ms/AC123ms/A2R549ms 与 AV 单测0.1284s 复核 resolved；F-02（首轮 `ace-a2x` 一例 A2C print-counter transient）非阻塞且保留首红/隔离/整组重放；AV 既有两条 torch 首红保留。SD-01/SD-02 为 modify-only 两项，`supersedes_spec_components` 已填这两源、`new_spec_components: []`、`touched_goals: [GOAL-001, GOAL-003]`。`status: reviewed`、T-06 勾；下一步仅 merge-tagged AC-05：合入、落地/核验规范与 W3 A06b 状态、归档、清理与保留登记。
+
+2026-12-17 · stage: merge · PLAN-1363 r1 · outcome: archived + cleaned · master 的 reviewed tree `44ef4ac47350a251af818779e5d615b629aba961` 先以 `git merge --ff-only plan-1363-dev` 从 `e561e8c96eada3793c5b56074e6b433a24d50cf4` 快进；落地核验 `git diff 44ef4ac473 -- crates docs/specs docs/reviews` 空。归档/交付记录 `ec812647c7`（git mv）与 `f4b28ae2c3`（状态/链接/路线图/交付报告），本文件最终保持 `status: archived`、`current_step: 7`、T-01..T-07 全勾；[交付报告](../../reports/plan-1363.md)、[正式复审](../../reviews/plan-1363.md) 与两条规范增量均已落地，未写 legacy specs.json。清理：fresh `wt-guard.ps1` 对 auto-lang、auto-down 均输出 clean；主干从 auto-lang 仓移除 `D:/autostack/.wt/lang-1363/auto-lang`（删除前 clean @ `44ef4ac473`），auto-down 由其 owning `D:/autostack/auto-down` 仓移除 detached `48cd962fbd4` 树；`git branch -d plan-1363-dev`（was `44ef4ac473`）成功，空组目录 `D:/autostack/.wt/lang-1363` 已删除。`D:/autostack/plan-artifacts/plan-1363/` 在摘要/哈希/复现输入已折叠进本文件 §9 与报告/复审后整目录删除：**8092 文件、4573 目录（含根）、1,736,684,283 字节**，现存 0；保留登记 `plan-1363` 更新为 deleted、`verified_absent=true`、无具名 hold；实施树 target 随 worktree 移除，无另建证据目录或遗留依赖。旧修复前重跑材料已在同一 scope 内清理，不计入最终删除计数。批次 due check：`.last-batch-regression.json` 覆盖1360，本次1363非10倍数且为单项非W3命名里程碑，不触发批量；最终门禁为上列完整受影响并集及合成重放。AC-05 闭合；全部7任务、复审与规范落地、归档和清理完成。
 
 ## 10. 待澄清事项
 
