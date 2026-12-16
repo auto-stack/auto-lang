@@ -6232,8 +6232,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 {
                     // PLAN-1360 T-03 (D-1346-04): an explicit `.move` kills
                     // `List`/`Array`/`StrOwned` and resource records just like
-                    // AV's `mir.use-after-move`; only copyable non-resource
-                    // records/variants may still clone for live callers.
+                    // AV's `mir.use-after-move`. A borrowed record parameter
+                    // (e.g. Map.set's value) is &T in Rust. Its recipient needs
+                    // an owned copy even when the source binding dies.
                     let must_kill = matches!(
                         self.local_ty(*local),
                         Ok(Ty::List(_) | Ty::Array(_) | Ty::StrOwned)
@@ -6241,8 +6242,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         self.local_ty(*local),
                         Ok(Ty::Record(rid)) if self.view.record(rid).is_some_and(|r| r.resource)
                     );
-                    if !must_kill && self.should_clone_owned_local(local.0) {
+                    if self.is_borrowed_record_param(local.0)
+                        || (!must_kill && self.should_clone_owned_local(local.0))
+                    {
                         if let Some(cloned) = self.copy_for_live_source(id, local.0, v.clone(), out) {
+                            if must_kill {
+                                self.moved_locals.insert(local.0);
+                            }
                             return Ok(cloned);
                         }
                     }
