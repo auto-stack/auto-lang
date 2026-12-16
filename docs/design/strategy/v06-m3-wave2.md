@@ -28,7 +28,7 @@
 | A04b · [Lang-1358（已归档）](../../plans/archive/1358-m3-scalar-expression-and-text-boundaries.md) | 词法与表达式、求值顺序、控制流、数值和 Unicode | 先冻结语言规则，再核各位宽溢出、负数、浮点与多字节文本。对比值、效果和拒绝阶段，未裁定的行为不由某端输出决定（已交付：`a46611a9b2`，+19 Case / +57 项三端校验 + `guarded_fdemote` 修复） |
 | A04c · [Lang-1359（已归档）](../../plans/archive/1359-m3-array-slice-and-store-parity.md) | 先消除测试回写已归档 1348 路径，再交定长行实参、AGE 诊断、快照恢复、切片及 A2C 边界 | 长度相符恢复后仍定长，错长拒绝。现行[切片规范](../../specs/auto-semantics/array-slices.md)拒绝直接迭代，保留合法下标访问。新语法另议（✅ 已交付归档：`91909b8f06` + `93a04c7f51`，`+32` 检查 / `24/24` 三端全绿 / 关闭 `D-1348-01/02/03/05/06`） |
 | A05a · [Lang-1360（已归档）](../../plans/archive/1360-m3-a2r-borrows-and-moves.md) | 借入嵌套行传参、含列表记录的移动与投影、切片连带诊断 | 两种拼写真运行都得到 24。合法资源转移为 2，非法读取受控拒绝。070 的 A2R 缺项在此单列，不重计 43 格（✅ **已交付归档** `96a87a0788`，闭合 `D-1346-03`/`04` 与 `D-1347-04`，10 倍数 `cargo t all` 34/35 + `auto-media-core` 隔离重放 62/62 PASS） |
-| A05b · [Lang-1361](../../plans/1361-m3-a2r-owned-async-captures.md) | 修复 `av.parity.1090.owned-capture` 的生成代码，对照异步所有权和资源终态 | 从真实 E0382 复现到 rustc 编译及产物运行。区分合法持有与非法重用，不能以无条件克隆或删检查通过。通用任务和 FFI 组合归 A08 |
+| A05b · [Lang-1361（已归档）](../../plans/archive/1361-m3-a2r-owned-async-captures.md) | 修复 `av.parity.1090.owned-capture` 的生成代码，对照异步所有权和资源终态 | 从真实 E0382 复现到 rustc 编译及产物运行。区分合法持有与非法重用，不能以无条件克隆或删检查通过。通用任务和 FFI 组合归 A08（✅ **已交付归档** `fa0d92328b`：`case-a2r-language-parity` `621/621 PASS`、`ace-a2x` `710/710 PASS`、`plan1361_owned_async_capture` `5/5 PASS`；`verify_1361.py` `2949->2949` 5/5 负控；记录既有 `D-1361-01` `931` `rt.rs` 漂移与 `case-av` 2 条 PyTorch 超时） |
 
 **共享修改顺序**
 

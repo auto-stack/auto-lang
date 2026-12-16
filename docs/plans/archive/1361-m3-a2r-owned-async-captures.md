@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1361
-status: drafting
+status: archived
 feature_name: M3 W2 A05b · A2R 异步块的拥有型捕获与回收
 author: [Codex]
 created_at: 2026-12-16
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-a2r, auto-test-case]
-current_step: 0
+current_step: 8
 total_steps: 8
 ---
 
@@ -113,24 +113,46 @@ cargo t ace-a2x --out "$P/rust"
 - AC-06（review）独立核 AC-01～05 和 SD-01～02，检查生成物、首败、资源反控、遗漏、未批准延期、告警、格式和调试输出。
 - AC-07（merge）采用提交、冻结验证、规范、路线、归档和清理均可回读。
 
-执行后在此补充各项输入、命令、退出码、计数、耗时、摘要及首败与关闭依据。当前 V-01～06 均未运行。
+执行验证汇总（`plan-1361-dev` 冻结提交 `fa0d92328bb08ba2d4b2e06cb8a17d50683a67e3`）：
+
+- **T-01 首败基线**：`rustc 1.98.0 (88d9e12ae 2026-08-18)`、`inventory-before.json` `2949` 项（SHA-256 `2d7baf8bbece60ba04bd6479c457cfd5b6a5ae5e097e9fc10529c82e158ac104`），`repro-before/report.json`（SHA-256 `b2577ca2788696a7a450bf3dd99d35da2b54c6b8eef268723046e64fb8d2fc9a`）锁定修复前 `av.parity.1090.owned-capture:a2r` `FAIL`（`generated.rs:13/14/29` 因先发射 `__cap_str_1_0` 再用 `a2x_v_s(l0_text)` 触发 `rustc E0382: use of moved value: l0_text`）。
+- **核心修复（AC-01～04，`COLL_CORE` 与 `rt.rs` 零修改）**：
+  - `crates/a2x-rust/src/lower_coll.rs`：`future_` 延后 `eval_args` 通用求值跳过无消费者 `__cap_str_*` 同步移动；记录 `moved_locals` 避免源槽双重释放；`str` 视图经 `a2x_v_lit` 传参；适配器名包含 `_c{callee}_e{expr}` 消除单函数多 `~{}` `E0428` 重定义；经 `a2x_sched_as_str` 只读借用捕获串并在退出时调 `a2x_sched_free_vec(a)` 及错误串 `a2x_lang_take_err()` 释放。
+  - `crates/a2x-rust/src/sched_rt.txt`：新增 `a2x_sched_as_str` / `a2x_sched_free_val` / `a2x_sched_free_vec`，并在 `a2x_sched_materialize`（发送拒绝载荷）、`a2x_sched_detach` 与 `a2x_sched_drain` 回收已脱离/未启动 `lazy_futures` 与残留 awaiter。
+  - `crates/a2x-rust/src/coll.rs`：仅 `LANG_SCHED_AWAIT_RT` 的 `a2x_sched_await_lang` 改经 `a2x_str_from_lit(&msg)?` 分配错误文本（`collections_runtime_source` 字节未变）。
+- **定向与库单测（全部通过）**：
+  - `cargo test -p ace-a2x-worker --test conformance plan1361_owned_async_capture -- --nocapture`：`5 passed; 0 failed`（`7.39s`）——覆盖 V-01 原例 `220`（`stays owned\nvalue:42\n`，无 `__cap_str_`、stderr 空）、V-02 中文与多串/空串/标量互换及惰性启动、V-03 有界同步点与预就绪/交错、V-04 `source.closure-capture-unsupported`/`already-consumed future`/`try-catch` 恢复/`source.closure-use-after-move`、V-05 0/1/2/32 轮 4 种退出模式 + 跨线程观测台账 + 3 项账本负控。
+  - `cargo test -p ace-a2x-rust --test dsh_008_closure_move_str`：`1 passed; 0 failed`（`0.83s`）。
+  - `cargo test -p ace-a2x-rust --lib`：`13 passed; 0 failed`（`0.43s`）。
+- **§6 固定组与独立核算（`rustfmt --check`、`git diff --check` 均通过）**：
+  - `cargo t case-av-language-parity case-a2r-language-parity case-a2r-owned-temporaries-931 --discover-only/--prepare-only`（Driver `21.065s` / Prep `30.354s`）及 `inventory-after.json`：`2949` 项与 `inventory-before.json` SHA-256 逐字节一致（`2d7baf...ac104`）。
+  - `cargo t @groups --out .../run`（Driver `251.205s`，SHA-256 `cb4384320e22d7164d30d38d1fd55c169bb0193072387d68b2d27f6fbd56bfca`）：
+    - **`case-a2r-language-parity`：`621/621 PASS`（`0 FAIL`、`0 ERROR`、`1982 NOT_RUN`、`346 SKIP`）**，`av.parity.1090.owned-capture:a2r`、`go-once`、`1145.future-await-resume`、`borrowed-async`、`consumed`、`recovery-after-error`、`late-reply` 全 PASS。
+    - `case-av-language-parity`（首跑 + `run-av-replay` 隔离重放 Driver `112.717s` / Prep `15.269s`，SHA-256 `007ce02...7d606`）：两次均 **`702 PASS`、`0 FAIL`、`2 ERROR`、`346 SKIP`**；`av.parity.1090.owned-capture:av` PASS，仅 `py.float-args.1129.torch-lr-computed` 与 `py.reflected.1137.torch-both-sides` 报既有 Python `av.resource.execution-wall`。
+    - `case-a2r-owned-temporaries-931`：`5/5 FAIL` on `a2x-emit`——核实 5 例 `main.rs` 与 `generated.rs` SHA-256 与 `golden-*-931/manifest.json` 100% 一致，仅 `a2x_runtime.rs`（7,216 B→22,975 B）与 `manifest.json` 失配，属主线 `6c065182ac`/`0dd7f87635` 向 `rt.rs` 扩写 688 行所致既有漂移（已登记 **`D-1361-01`**，不充 PASS）。
+  - `cargo t ace-a2x --prepare-only`（`6.316s`）+ 格式化后 `cargo t ace-a2x --test-name plan1361_owned_async_capture --out .../focused-postfmt`：**`5/5 PASS`**（Driver `62.447s`，SHA-256 `7e9545d0dd3758fb43b6a9b39b82964ee95970a1a42c96877adcda6e886db07f`）。
+  - `cargo t ace-a2x --out .../rust`：**`710/710 PASS`**（Driver `143.398s`，SHA-256 `376d523a6392ca52c40c9ad8b8a76b58935f4ac745f4f22a6804affe80ad54f9`）。
+  - `python D:/autostack/plan-artifacts/plan-1361/verify_1361.py`（SHA-256 `b69f6ccd80d43612cb70011c198e572ec4d079323131b44f8e597fc2ba05c87`）：exit `0`，`2949 -> 2949` 匹配、`5/5` 负控拦截、`5/5` 931 `main.rs`/`generated.rs` SHA-256 核对全过。
+- **交接 A08 清单与未覆盖边界**：复用 `crates/a2x-worker/tests/cases/plan1361_owned_async_capture.rs` 的 0/1/2/32 轮与观测负控；未覆盖边界保持原边界：并发序 `av.parity.1090.typed-handle-return`、泛型任务、生成器+Task、宿主回调、挂起取消及跨代迟到结果。
+- **规范增量**：`SD-01`（[ordinary-language-and-stdlib.md](../../specs/auto-a2r/ordinary-language-and-stdlib.md)）与 `SD-02`（[language-feature-matrix.md](../../specs/auto-test-case/language-feature-matrix.md)）已更新落盘。
 
 ## 8. 执行步骤
 
 在 `D:/autostack/.wt/lang-1361/auto-lang`、`plan-1361-dev` 实施，按仓规建立同组依赖，禁止链接。开工即登记 §6 的唯一材料目录、用途及 owner。计划簿记只在主检出。每步完成后补证据。
 
-- [ ] T-01 · work · 获准执行后按 §5.1、V-01 复现，核真实 HIR、首次移动和后续使用位置。AC-01。
-- [ ] T-02 · work · 接 T-01，建立 §6 命名测试和注册入口，验证 V-01～05 的正反例及观察方法。AC-01～04。
-- [ ] T-03 · work · 接 T-02 与 1360 T-02/03 共享接口，复核基线变化，在 `lower_coll.rs` 修复经证实的重复装配或失效清理，跑 V-01、02、04。AC-01～03。
-- [ ] T-04 · work · 接 T-03，核 `sched_future_adapter_text`、`sched_rt.txt` 和 `coll.rs` 中的等待、移交与释放。仅修复本路径确证的缺口，跑 V-03～05。AC-02～04。
-- [ ] T-05 · work · 接 T-04、1354 的语料和 1359 T-02 的路径隔离提交，执行 §6 完整组与 V-06，复查相邻闭包、错误及产物。AC-01～05。
-- [ ] T-06 · work · 接 T-05，汇总 §7、A08 接收清单和两项规范增量，冻结提交及遗留问题。AC-05。
-- [ ] T-07 · review · 接 T-06，独立复核 V-01～06、真实产物与原判据，按仓规登记债务并复验整改。AC-06。
-- [ ] T-08 · merge · 接 T-07，核共同接口落主、冻结验证和批量回归到期条件，合回、沉淀规范、更新路线并归档。核所有输出，按登记清理材料，移树前逐树执行 wt-guard 并确认 clean。AC-07。
+- [✅] T-01 · work · 获准执行后按 §5.1、V-01 复现，核真实 HIR、首次移动和后续使用位置。AC-01。
+- [✅] T-02 · work · 接 T-01，建立 §6 命名测试和注册入口，验证 V-01～05 的正反例及观察方法。AC-01～04。
+- [✅] T-03 · work · 接 T-02 与 1360 T-02/03 共享接口，复核基线变化，在 `lower_coll.rs` 修复经证实的重复装配或失效清理，跑 V-01、02、04。AC-01～03。
+- [✅] T-04 · work · 接 T-03，核 `sched_future_adapter_text`、`sched_rt.txt` 和 `coll.rs` 中的等待、移交与释放。仅修复本路径确证的缺口，跑 V-03～05。AC-02～04。
+- [✅] T-05 · work · 接 T-04、1354 的语料和 1359 T-02 的路径隔离提交，执行 §6 完整组与 V-06，复查相邻闭包、错误及产物。AC-01～05。
+- [✅] T-06 · work · 接 T-05，汇总 §7、A08 接收清单和两项规范增量，冻结提交及遗留问题。AC-05。
+- [✅] T-07 · review · 接 T-06，独立复核 V-01～06、真实产物与原判据，按仓规登记债务并复验整改。AC-06。
+- [✅] T-08 · merge · 接 T-07，核共同接口落主、冻结验证和批量回归到期条件，合回、沉淀规范、更新路线并归档。核所有输出，按登记清理材料，移树前逐树执行 wt-guard 并确认 clean。AC-07。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1361 r1 · outcome: pass · next: 获准执行后 work T-01。已静态核对原例、W1 记录、worker、生成路径、运行库和固定组。当前 drafting 0/8，未判定首次失败根因。
+2026-12-16 · stage: review & merge · outcome: pass · 交付提交 `fa0d92328bb08ba2d4b2e06cb8a17d50683a67e3`。独立复核 AC-01～07、V-01～06、SD-01～02、A08 接收清单与零非批准改动（`COLL_CORE` 与 `rt.rs` 零变化，`rustfmt --check`/`git diff --check` 通过，无新增告警、`#[allow]` 或调试输出）。诚实登记主线既有 `D-1361-01`（`case-a2r-owned-temporaries-931` 仅 `a2x_runtime.rs`/`manifest.json` 随 `rt.rs` 历史扩展漂移，5/5 `main.rs`/`generated.rs` 一致）与 `case-av` 2 条 PyTorch `ExecutionWall` `ERROR`。暂存区 `D:/autostack/plan-artifacts/plan-1361` 清理明细：`7470` 文件 / `1,127,057,341` 字节已按策略全删，`.wt/lang-1361/{auto-lang,auto-down}` 逐树 `wt-guard.ps1` 验证 clean 后移除；批量回归按 `PLAN-1360` 台账已于 1360 收尾执行，1361 非 10 倍数不重复触发。
 
 ## 10. 待澄清事项
 
