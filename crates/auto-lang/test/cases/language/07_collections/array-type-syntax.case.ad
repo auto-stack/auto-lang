@@ -546,12 +546,15 @@ code: "source.syntax"
 
 ## Case: 100-length-prefix-stays-rejected
 id: "av.parity.1346.length-prefix-stays-rejected"
-tags: ["av-language-parity", "plan-1346", "collections"]
-links: ["PLAN-1346"]
+tags: ["av-language-parity", "plan-1346", "plan-1348", "collections"]
+links: ["PLAN-1346", "PLAN-1348", "PLAN-1354"]
 entry-mode: "program"
 
-The ordinary face still refuses the length-prefixed form on all three
-backends; fixed-length arrays are PLAN-1348.
+Legacy PLAN-1346 note superseded: fixed-length `[N]T` array types are now
+live across AV, native AC, A2Py, and A2R per Design 80 / Design 82 / PLAN-1348
+/ PLAN-1356 (`[3]int = [1, 2, 3]` indexes `xs[0]` and returns `1`). Preserves
+the original ID and source bytes (`av` / `ac-direct` exit 1; `a2py` / `a2r`
+exit 0 with `value:1`).
 
 ### Auto
 path: "main.at"
@@ -567,31 +570,40 @@ fn main() int {
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
-stage: "parse"
-code: "source.unsupported"
+exit: 1
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
-diagnostics: "source-v1"
-stage: "parse"
-code: "source.unsupported"
+exit: 1
 
 ### Probe a2py
 recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1"]
-stage: "parse"
-code: "source.unsupported"
+exit: 0
+
+#### stdout
+
+
+```text
+value:1
+```
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1"]
-stage: "parse"
-code: "source.unsupported"
+exit: 0
+
+#### stdout
+
+
+```text
+value:1
+```
 
 ## Case: 110-u8-and-byte-spellings-cross
 id: "av.parity.1346.u8-and-byte-spellings-cross"
@@ -662,4 +674,463 @@ exit: 0
 
 ```text
 value:38683
+```
+
+## Case: 120-fixed-array-write-and-zero-len
+id: "av.parity.1348.fixed-array-write-and-zero-len"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Fixed-length element write `a[1] = 9`, `.len()` (`3`), and `[0]int = []`
+(`0`), summing `1 + 9 + 3 + 3 + 0 = 16`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var a [3]int = [1, 2, 3]
+ a[1] = 9
+ var z [0]int = []
+ return a[0] + a[1] + a[2] + a.len() + z.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 16
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 16
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:16
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:16
+```
+
+## Case: 130-fixed-array-param-copy
+id: "av.parity.1348.fixed-array-param-copy"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Fixed-length array passed by value to `take3(x [3]int)` after element write:
+`1*100 + 9*10 + 3 = 193`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn take3(x [3]int) int { return x[0] * 100 + x[1] * 10 + x[2] }
+fn main() int {
+ var a [3]int = [1, 2, 3]
+ a[1] = 9
+ return take3(a)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 193
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 193
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:193
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:193
+```
+
+## Case: 140-fixed-array-nested-row-replace
+id: "av.parity.1348.fixed-array-nested-row-replace"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Nested `[2][3]int` matrix: read row element, replace whole row `[7, 8, 9]`,
+overwrite nested slot, and return `6*100 + 7*10 + 3 = 673`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var g [2][3]int = [[1, 2, 3], [4, 5, 6]]
+ let before = g[1][2]
+ g[1] = [7, 8, 9]
+ g[1][2] = 0
+ return before * 100 + g[1][0] * 10 + g[0][2]
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 673
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 673
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:673
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:673
+```
+
+## Case: 150-fixed-array-mixed-dimensions
+id: "av.parity.1348.fixed-array-mixed-dimensions"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Mixed dynamic-outer / fixed-inner `[][3]int` alongside fixed-outer /
+dynamic-inner `[3][]int`: `2*1000 + 6*100 + 10 + 30 + 40 = 2680`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var rows [][3]int = []
+ var r1 [3]int = [1, 2, 3]
+ var r2 [3]int = [4, 5, 6]
+ rows.push(r1.move())
+ rows.push(r2.move())
+ var buckets [3][]int = [[10], [20, 30], []]
+ buckets[2].push(40)
+ return rows.len() * 1000 + rows[1][2] * 100 + buckets[0][0] + buckets[1][1] + buckets[2][0]
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 2680
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 2680
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:2680
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:2680
+```
+
+## Case: 160-fixed-array-slice-view
+id: "av.parity.1348.fixed-array-slice-view"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Fixed-length array read-only slice view `a.slice(1, 3)` yields len `2` and
+elements `20, 30`: `2*100 + 20 + 30 = 250`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var a [4]int = [10, 20, 30, 40]
+ let s = a.slice(1, 3)
+ return s.len() * 100 + s[0] + s[1]
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 250
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 250
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:250
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:250
+```
+
+## Case: 170-fixed-array-short-literal-rejected
+id: "av.parity.1348.fixed-array-short-literal-rejected"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Fixed-length `[3]int` literal with too few elements is rejected at compile
+time with `source.array-length`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var a [3]int = [1, 2]
+ return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+## Case: 180-fixed-array-size-change-rejected
+id: "av.parity.1348.fixed-array-size-change-rejected"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Size-changing mutation `.push(4)` on fixed-length `[3]int` is rejected at
+compile time with `source.array-size`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var a [3]int = [1, 2, 3]
+ a.push(4)
+ return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-size"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-size"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-size"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-size"
+
+## Case: 190-fixed-array-oob-index-trap
+id: "av.parity.1348.fixed-array-oob-index-trap"
+tags: ["av-language-parity", "plan-1348", "plan-1356", "collections"]
+links: ["PLAN-1348", "PLAN-1356", "PLAN-1354"]
+entry-mode: "program"
+
+Runtime index equal to fixed array length (`a[3]` on `[3]int`) traps on all
+backends without silent UB or out-of-bounds read.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var a [3]int = [1, 2, 3]
+ return a[3]
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.list-index"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "mn.trap.list-index"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ListIndex
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ListIndex
 ```

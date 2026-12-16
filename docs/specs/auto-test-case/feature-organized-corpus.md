@@ -650,3 +650,13 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 - **全语言语料总收口总账（`language.suite.ad` SHA-256 `4c051302434046d5ae08527cf8d90d4fd0f48ae2ba3512206ec9e348f5447fe1`，44 份 canonical 作者文件，0 未归属）**：
   - **总计**：**715 Case** / **1,812 项三端检查**（**1,697 RUN** + **115 SKIP**，均保留原合同 owner） / **70 个仅旧 VM Case**（`18_metadata` 2、`23_stdlib` 54、`19_ffi` 14）。
   - **覆盖批次**：`PLAN-1181`（首批）+ `PLAN-1251`（A 批）+ `PLAN-1258..1272`（全部 15 批）双平台全部闭合，完成面向 Iced/wgpu 与 AGE 的语言及 Rust/C FFI 双平台签章。来源见 [PLAN-1272](../../plans/archive/1272-ace-linux-language-ffi-closeout.md)。
+
+## M3 Wave 2 A04a 增量（PLAN-1354，2026-12-16）
+
+- **单端检查补齐（23 Case / 43 项）**：
+  - `01_controls/loops-conditions.case.ad`（`090`..`130`，5 Case）、`02_basics/syntax-bindings.case.ad`（`120`..`210`，10 Case）、`03_numbers/overflow-traps.case.ad`（`160`..`190`，4 Case）、`05_calls/named-arguments.case.ad`（`230`，1 Case）在保留原 `id`、`### Auto` 与 `### Probe ac-direct` 不变的前提下补齐独立 `### Probe av` 与 `### Probe a2r`（+40 启用检查）；各端按真实诊断与陷阱命名（如 `200-entry-missing` 在 AV 为 `verify/lower`、在 A2R 为 `backend/a2x.entry`；`180`/`190` 除零陷阱在 AV 为 `av.trap.div-by-zero`、在 A2R 为 `trap:DivByZero`）。
+  - `07_collections/list-places.case.ad`（`av.parity.1168.nested-index-place-sequence`，`exit: 78`）、`17_async/tasks-actors.case.ad`（`av.parity.1090.wait-chain-interleave`，`exit: 42` + stdout `before`/`other`/`after`/`42`）与 `15_generics/list-methods.case.ad`（`av.parity.1168.closure-shared-capture-counts`）补入 `### Probe ac-direct`（+3 启用检查）；其中 `1168.closure-shared-capture-counts` 按 [native-closures-source.md](../auto-ac/native-closures-source.md) §5.1 有限原生闭包合同具名断言 `typecheck/mn.unsupported.capture`（非 `#ignore`）。
+- **定长数组 `[N]T` 落地与旧例修正（`07_collections/array-type-syntax.case.ad`）**：
+  - 保留 `av.parity.1346.length-prefix-stays-rejected` 原 ID 与源码字节，四端预期由陈旧 `parse/source.unsupported` 更新为 live 实跑通过（`av`/`ac-direct` `exit: 1`、`a2py`/`a2r` `exit: 0` + `value:1`）。
+  - 同文件追加 8 个同源 `av.parity.1348.*` 正反例（`120`..`190`，4 端各 +8 = +32 启用检查）：写/零长 `16`、传参拷贝 `193`、二维整行替换 `673`、混维 `2680`、只读切片 `250`，以及 `resolve/source.array-length`（短字面量）、`resolve/source.array-size`（`.push` 改长）与运行期等长越界 `a[3]` 陷阱（AV `av.trap.list-index`、AC `mn.trap.list-index`、A2R/A2Py `trap:ListIndex`）；A2C 拒绝与 `1346.move-then-read-rejected` A2R 仍归后继 `PLAN-1359`/`PLAN-1360`。
+- **更新后 `language.suite.ad` 规模**：**745 Case** / **2,859 条声明检查**（`av` 677 RUN、`ac-direct` 562 RUN + 115 SKIP、`a2r` 593 RUN、`a2py` 652 RUN + 2 SKIP；其余为历史仅 VM/Gen1 声明）。

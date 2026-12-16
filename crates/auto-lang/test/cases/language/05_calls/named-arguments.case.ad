@@ -23,3 +23,22 @@ fn pair(a int, b int) int { return a * 10 + b } fn main() int { return pair(b: 3
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 73
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 73
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:73
+```

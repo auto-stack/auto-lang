@@ -929,9 +929,17 @@ exit: 0
 value:63
 ```
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+stage: "typecheck"
+code: "mn.unsupported.capture"
+
 ### Notes
 
 PLAN-1168 T-02 (D-1145-03 closure): the filter predicate writes two
 outer `var`s through the shared cell; the result asserts the exact
 read/write counts (three calls, `total` 6) — a private snapshot per call
-would report 0/1 here.
+would report 0/1 here. Native AC admission explicitly rejects `CaptureKind::Shared`
+as outside the finite native closure domain (`typecheck/mn.unsupported.capture`,
+per `docs/specs/auto-ac/native-closures-source.md` §5.1).

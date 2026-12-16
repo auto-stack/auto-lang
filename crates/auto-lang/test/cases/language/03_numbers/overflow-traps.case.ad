@@ -24,6 +24,27 @@ recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 70
 
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.int-overflow"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```
+
 ## Case: 170-mul-overflow-trap
 id: "lang.03_numbers_170_mul_overflow_trap"
 links: ["PLAN-1164", "PLAN-788"]
@@ -42,6 +63,27 @@ recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 70
 
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.int-overflow"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```
+
 ## Case: 180-div-zero-trap
 id: "lang.03_numbers_180_div_zero_trap"
 links: ["PLAN-1164", "PLAN-788"]
@@ -59,6 +101,27 @@ fn main() int { return 1 / 0 }
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 70
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.div-by-zero"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:DivByZero
+```
 
 ## Case: 190-short-circuit-div-zero-trap
 id: "lang.03_numbers_190_short_circuit_div_zero_trap"
@@ -83,3 +146,24 @@ fn main() int {
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 70
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.div-by-zero"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:DivByZero
+```

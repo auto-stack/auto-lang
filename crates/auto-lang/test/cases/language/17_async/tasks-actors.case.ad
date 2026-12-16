@@ -2957,6 +2957,21 @@ after
 ```text
 ```
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+before
+other
+after
+42
+```
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"

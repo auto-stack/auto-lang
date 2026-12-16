@@ -1969,6 +1969,11 @@ exit: 0
 value:78
 ```
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 78
+
 ### Notes
 
 PLAN-1168 T-02 (D-1145-01 closure): the nested place base mutates the
