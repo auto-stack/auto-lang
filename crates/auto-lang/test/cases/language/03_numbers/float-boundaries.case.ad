@@ -1,0 +1,240 @@
+# PLAN-1358 — 浮点边界：NaN、有符号零、除零、舍入与浮转整（语言共享语料）
+tags: ["plan-1358", "numbers"]
+links: ["PLAN-1358"]
+
+IEEE-754 float/double boundaries per `docs/specs/ace-migration/m2-numbers.md`:
+- `x % ±0.0` produces an unordered NaN (`n != n`, no trap).
+- `x / ±0.0` traps with `DivByZero` (frozen legacy DIV_F/DIV_D asymmetry).
+- `-0.0 == 0.0` (exact `-0.0` sign bit preservation is separately pinned in Rust
+  `plan1079_language_semantics::negative_zero_bits_survive_arithmetic_and_narrowing`).
+- `f64 -> f32` narrows round-to-nearest-even and overflow finite values to `FloatOverflow`.
+- Float-to-int truncates toward zero (`-0.9 -> 0`) and traps `FloatToInt` on NaN/±Inf/OOB.
+
+## Case: 010-float-nan-signed-zero-and-trunc
+id: "av.parity.1358.float-nan-signed-zero-and-trunc"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let z = 0.0d
+    let n = 5.0d % z
+    if n == n { return 1 }
+    if n < 0.0d || n > 0.0d || n == 0.0d { return 2 }
+
+    let nf = 5.0f32 % 0.0f32
+    if nf == nf { return 3 }
+
+    if -0.0d != 0.0d { return 4 }
+    if -0.0f32 != 0.0f32 { return 5 }
+
+    if (-0.9d).as(int) != 0 { return 6 }
+    if (1.9f32).as(int) != 1 { return 7 }
+    if (-1.9f32).as(int) != -1 { return 8 }
+
+    let half = 0.000000059604644775390625d
+    let step = 0.00000011920928955078125d
+    if (1.0d + half).as(f32) != 1.0f32 { return 9 }
+    if (1.0d + step).as(f32) <= 1.0f32 { return 10 }
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 020-f64-div-zero-trap
+id: "av.parity.1358.f64-div-zero-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let z = 0.0d
+    let _ = 1.5d / z
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.div-by-zero"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:DivByZero
+```
+
+## Case: 030-f32-div-neg-zero-trap
+id: "av.parity.1358.f32-div-neg-zero-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let nz = -0.0f32
+    let _ = 1.5f32 / nz
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.div-by-zero"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:DivByZero
+```
+
+## Case: 040-nan-to-int-trap
+id: "av.parity.1358.nan-to-int-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let nan = 5.0d % 0.0d
+    return nan.as(int)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.float-to-int"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:InvalidScalar
+```
+
+## Case: 050-f64-narrow-overflow-trap
+id: "av.parity.1358.f64-narrow-overflow-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let huge = 1000000000000000000000000000000000000000.0d
+    let _ = huge.as(f32)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.float-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```

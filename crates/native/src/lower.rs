@@ -2962,7 +2962,6 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// truncation toward zero), f32→f64 exact, f64→f32 round-to-nearest
     /// with finite-overflow trap.
     fn emit_num_conv(&mut self, dst: u32, src: u32) -> Result<(), String> {
-        use cranelift_codegen::ir::condcodes::FloatCC::*;
         let st = self.slot_num_ty(src)?;
         let dt = self.slot_num_ty(dst)?;
         let v = self.v_num(src)?;
@@ -3049,51 +3048,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let out = if dt == NumTy::F64 {
             self.fb.ins().fpromote(types::F64, f)
         } else {
-            let d = self.fb.ins().fdemote(types::F32, f);
-            // Overflow: result infinite while the input was finite.
-            let inf = if dt == NumTy::F32 {
-                self.fb.ins().f32const(f32::INFINITY)
-            } else {
-                self.fb.ins().f64const(f64::INFINITY)
-            };
-            let neg_inf = if dt == NumTy::F32 {
-                self.fb.ins().f32const(f32::NEG_INFINITY)
-            } else {
-                self.fb.ins().f64const(f64::NEG_INFINITY)
-            };
-            let is_inf = self.fb.ins().fcmp(Equal, d, inf);
-            let is_ninf = self.fb.ins().fcmp(Equal, d, neg_inf);
-            let was_inf = {
-                let pinf = if st == NumTy::F32 {
-                    self.fb.ins().f32const(f32::INFINITY)
-                } else {
-                    self.fb.ins().f64const(f64::INFINITY)
-                };
-                let ninf = if st == NumTy::F32 {
-                    self.fb.ins().f32const(f32::NEG_INFINITY)
-                } else {
-                    self.fb.ins().f64const(f64::NEG_INFINITY)
-                };
-                let p = self.fb.ins().fcmp(Equal, f, pinf);
-                let n = self.fb.ins().fcmp(Equal, f, ninf);
-                self.fb.ins().bor(p, n)
-            };
-            let res_inf = self.fb.ins().bor(is_inf, is_ninf);
-            let overflow = self.fb.ins().band(res_inf, was_inf);
-            let not_overflow = {
-                let f2 = self.fb.ins().bitcast(
-                    if st == NumTy::F32 {
-                        types::F32
-                    } else {
-                        types::F64
-                    },
-                    MemFlags::new(),
-                    v,
-                );
-                let f_ne = self.fb.ins().fcmp(NotEqual, f2, f);
-                self.fb.ins().band(f_ne, f_ne)
-            };
-            let finite_overflow = self.fb.ins().band(overflow, not_overflow);
+            let (d, good) = guarded_fdemote(&mut self.fb, f);
+            let finite_overflow = self.fb.ins().icmp_imm(IntCC::Equal, good, 0);
             let finite_overflow_w = self.fb.ins().uextend(types::I32, finite_overflow);
             self.num_trap_on(finite_overflow_w);
             d
@@ -11849,6 +11805,25 @@ pub(crate) fn list_drop_symbol(host_table: bool) -> &'static str {
     } else {
         "mn_coll_drop"
     }
+}
+
+/// Demote an `f64` value to `f32` and return `(demoted_f32, good_i8)` where
+/// `good_i8` is `0` iff a finite input overflowed to `±inf` (PLAN-1358 / m2-numbers).
+pub(crate) fn guarded_fdemote(fb: &mut FunctionBuilder<'_>, v: Value) -> (Value, Value) {
+    use cranelift_codegen::ir::condcodes::FloatCC;
+    let d = fb.ins().fdemote(types::F32, v);
+    let inf32 = fb.ins().f32const(f32::INFINITY);
+    let ninf32 = fb.ins().f32const(f32::NEG_INFINITY);
+    let not_pinf = fb.ins().fcmp(FloatCC::NotEqual, d, inf32);
+    let not_ninf = fb.ins().fcmp(FloatCC::NotEqual, d, ninf32);
+    let res_not_inf = fb.ins().band(not_pinf, not_ninf);
+    let inf64 = fb.ins().f64const(f64::INFINITY);
+    let ninf64 = fb.ins().f64const(f64::NEG_INFINITY);
+    let p64 = fb.ins().fcmp(FloatCC::Equal, v, inf64);
+    let n64 = fb.ins().fcmp(FloatCC::Equal, v, ninf64);
+    let was_inf = fb.ins().bor(p64, n64);
+    let good = fb.ins().bor(res_not_inf, was_inf);
+    (d, good)
 }
 
 #[cfg(test)]

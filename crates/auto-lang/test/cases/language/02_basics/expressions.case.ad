@@ -675,3 +675,169 @@ code: "source.syntax"
 The nearest-neighbor syntax rejection: the unbalanced `(` is a parse-stage
 diagnostic (`source.syntax`), never a silent any-Err. The diagnostic stage/code
 is frozen by PLAN-1078 T-01.
+
+## Case: 120-precedence-grouping-and-comments
+id: "av.parity.1358.precedence-grouping-and-comments"
+tags: ["av-language-parity", "plan-1358", "basics"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Operator precedence (`1 + 2 * 3 == 7`), explicit grouping (`(1 + 2) * 3 == 9`),
+unary minus precedence, and line comments / string literals containing `1 + 2 * 3`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let a = 1 + 2 * 3 // (1 + 2) * 3 must stay commented out
+    let b = (1 + 2) * 3
+    if -2 * 3 != -6 { return 1 }
+    if -(1 + 2) != -3 { return 2 }
+    let txt = "1 + 2 * 3"
+    if txt.len() != 9 { return 3 }
+    return a * 10 + b
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 79
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 79
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:79
+```
+
+## Case: 130-eval-order-binary-and-args
+id: "av.parity.1358.eval-order-binary-and-args"
+tags: ["av-language-parity", "plan-1358", "basics"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Call-argument and binary operand evaluation occurs strictly left-to-right and
+once per argument/operand expression.
+
+### Auto
+path: "main.at"
+
+```auto
+fn mark(tag str, v int) int {
+    print(tag)
+    return v
+}
+fn combine(x int, y int) int {
+    return x + y
+}
+fn main() int {
+    return combine(mark("L", 10), mark("R", 3)) + (mark("A", 1) + mark("B", 2) * mark("C", 4))
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 22
+
+#### stdout
+
+```text
+L
+R
+A
+B
+C
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["console.stdout", "console.stderr"]
+exit: 22
+
+#### stdout
+
+```text
+L
+R
+A
+B
+C
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+L
+R
+A
+B
+C
+value:22
+```
+
+## Case: 140-radix-fraction-rejected
+id: "av.parity.1358.radix-fraction-rejected"
+tags: ["av-language-parity", "plan-1358", "basics"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+A radix literal carrying a fractional dot (`0x1F.5`) is rejected at lex/parse
+time with `source.literal-range`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let a = 0x1F.5
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.literal-range"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.literal-range"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.literal-range"

@@ -2435,7 +2435,10 @@ impl Lower<'_, '_> {
                     let r = if fto == types::F64 && ffrom == types::F32 {
                         self.fb.ins().fpromote(types::F64, v)
                     } else if fto == types::F32 && ffrom == types::F64 {
-                        self.fb.ins().fdemote(types::F32, v)
+                        let (d, good) = crate::lower::guarded_fdemote(&mut self.fb, v);
+                        let e = self.i32(-30);
+                        self.guard(good, e);
+                        d
                     } else {
                         v
                     };

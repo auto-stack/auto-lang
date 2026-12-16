@@ -11,6 +11,7 @@ suite { schema: "autolang.suite/2", id: "language", include: [
   "language/03_numbers/literals-conversions.case.ad",
   "language/03_numbers/wide-unsigned-conversion.case.ad",
   "language/03_numbers/overflow-traps.case.ad",
+  "language/03_numbers/float-boundaries.case.ad",
   "language/04_text/interpolation-unicode.case.ad",
   "language/05_calls/binding-pipeline.case.ad",
   "language/05_calls/named-arguments.case.ad",

@@ -297,4 +297,24 @@ fn mn_numeric_float_and_conv_edges() {
         70,
         "i64-f64-i64-narrow-trap",
     );
+    // finite f64 narrowing past f32::MAX traps (FloatOverflow), adjacent finite succeeds.
+    expect_exit(
+        "fn main() int {
+    let huge = 1000000000000000000000000000000000000000.0d
+    let _ = huge.as(f32)
+    return 0
+}",
+        70,
+        "f64-narrow-f32-overflow-trap",
+    );
+    expect_exit(
+        "fn main() int {
+    let ok = 340000000000000000000000000000000000000.0d
+    let f = ok.as(f32)
+    if f > 300000000000000000000000000000000000000.0f32 { return 1 }
+    return 0
+}",
+        1,
+        "f64-narrow-f32-in-range",
+    );
 }

@@ -167,3 +167,286 @@ exit: 0
 ```text
 trap:DivByZero
 ```
+
+## Case: 200-i8-max-plus-one-trap
+id: "av.parity.1358.i8-max-plus-one-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Runtime `i8` overflow (`bump(127i8)` -> `x + 1i8`) traps across all three
+backends rather than wrapping silently.
+
+### Auto
+path: "main.at"
+
+```auto
+fn bump(x int) int {
+    let v = x.as(i8)
+    let r = v + 1i8
+    return r.as(int)
+}
+fn main() int {
+    return bump(127)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.int-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```
+
+## Case: 210-u8-zero-minus-one-trap
+id: "av.parity.1358.u8-zero-minus-one-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Runtime unsigned `u8` underflow (`dec(0u8)` -> `x - 1u8`) traps across all
+three backends.
+
+### Auto
+path: "main.at"
+
+```auto
+fn dec(x int) int {
+    let v = x.as(u8)
+    let r = v - 1u8
+    return r.as(int)
+}
+fn main() int {
+    return dec(0)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.int-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```
+
+## Case: 220-u32-zero-minus-one-trap
+id: "av.parity.1358.u32-zero-minus-one-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Runtime unsigned `u32` underflow (`dec(0u32)` -> `x - 1u32`) traps across all
+three backends.
+
+### Auto
+path: "main.at"
+
+```auto
+fn dec(x int) int {
+    let v = x.as(u32)
+    let r = v - 1u32
+    return r.as(int)
+}
+fn main() int {
+    return dec(0)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.int-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```
+
+## Case: 230-i64-max-plus-one-trap
+id: "av.parity.1358.i64-max-plus-one-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Runtime signed `i64` overflow (`bump(i64::MAX)` -> `x + 1i64`) traps across all
+three backends.
+
+### Auto
+path: "main.at"
+
+```auto
+fn bump(x i64) i64 { return x + 1i64 }
+fn main() int {
+    let _ = bump(9223372036854775807i64)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.int-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:Overflow
+```
+
+## Case: 240-i32-min-div-neg-one-trap
+id: "av.parity.1358.i32-min-div-neg-one-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Signed `i32::MIN / -1` triggers division-overflow trap rather than UB or wrap.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let mn = -2147483647 - 1
+    let m1 = -1
+    return mn / m1
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.div-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:DivOverflow
+```
+
+## Case: 250-i64-min-rem-neg-one-trap
+id: "av.parity.1358.i64-min-rem-neg-one-trap"
+tags: ["av-language-parity", "plan-1358", "numbers"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Signed `i64::MIN % -1` triggers remainder-overflow trap.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let mn = -9223372036854775807i64 - 1i64
+    let m1 = -1i64
+    return (mn % m1).as(int)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.rem-overflow"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:RemOverflow
+```

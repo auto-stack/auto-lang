@@ -660,3 +660,13 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   - 保留 `av.parity.1346.length-prefix-stays-rejected` 原 ID 与源码字节，四端预期由陈旧 `parse/source.unsupported` 更新为 live 实跑通过（`av`/`ac-direct` `exit: 1`、`a2py`/`a2r` `exit: 0` + `value:1`）。
   - 同文件追加 8 个同源 `av.parity.1348.*` 正反例（`120`..`190`，4 端各 +8 = +32 启用检查）：写/零长 `16`、传参拷贝 `193`、二维整行替换 `673`、混维 `2680`、只读切片 `250`，以及 `resolve/source.array-length`（短字面量）、`resolve/source.array-size`（`.push` 改长）与运行期等长越界 `a[3]` 陷阱（AV `av.trap.list-index`、AC `mn.trap.list-index`、A2R/A2Py `trap:ListIndex`）；A2C 拒绝与 `1346.move-then-read-rejected` A2R 仍归后继 `PLAN-1359`/`PLAN-1360`。
 - **更新后 `language.suite.ad` 规模**：**745 Case** / **2,859 条声明检查**（`av` 677 RUN、`ac-direct` 562 RUN + 115 SKIP、`a2r` 593 RUN、`a2py` 652 RUN + 2 SKIP；其余为历史仅 VM/Gen1 声明）。
+
+## M3 Wave 2 A04b 增量（PLAN-1358，2026-12-16）
+
+- **基础表达式、数值宽度、浮点与 Unicode 边界（+19 Case / +57 条 RUN 检查）**：
+  - `02_basics/expressions.case.ad`（`120`..`140`，3 Case）与 `01_controls/branches-loops.case.ad`（`085`，1 Case）：优先级/一元负号与注释/字符串字面量（`79`）、实参/二元运算严格从左到右求值序（`L/R/A/B/C`）、短路右臂 0/1 次计数及循环计数、进制带小数点 `0x1F.5` parse/`source.literal-range`。
+  - `03_numbers/literals-conversions.case.ad`（`060`..`080`，3 Case）与 `03_numbers/overflow-traps.case.ad`（`200`..`250`，6 Case）：覆盖全部六种整数宽度（`i8`/`u8`=`byte`/`i32`=`int`/`u32`=`uint`/`i64`/`u64`）上下界、超 2⁵³ 精确 `i64` 差、负除法/余数截断方向与跨宽转换；暴露并保留混宽 `resolve/source.type-mismatch` 与超宽 `parse/source.literal-range`，运行期窄位加减溢出与 `MIN/-1` 除法/余数陷阱（为避免跨调用返回 `I8`/`U8`/`U32` 触及 `mn` data/owned helper 返回 ABI 边界，三则窄位运行期陷阱在 helper 内经 `.as(T)` 计算后以 `int` 返回）。
+  - 新增 `03_numbers/float-boundaries.case.ad`（`010`..`050`，5 Case；纳入 `language.suite.ad`）：`x % ±0.0` 无序 NaN、`-0.0 == 0.0`、`(-0.9).as(int)==0` 与 `f64→f32` ties-to-even（精确半程 1+2⁻²⁴→1、1+2⁻²³>1），`x / ±0.0` 除零陷阱（`av.trap.div-by-zero` / `trap:DivByZero`），NaN 转整陷阱（AV `av.trap.float-to-int` / AC `70` / A2R `trap:InvalidScalar`），以及有限 `f64→f32` 缩窄溢出陷阱（AV `av.trap.float-overflow` / AC `70` / A2R `trap:Overflow`）。公共语料值与比较边界与 AV Rust 位型直测（[plan1079_language_semantics.rs](../../../crates/av/tests/cases/plan1079_language_semantics.rs) 对 `-0.0` 符号位 `to_bits` 与 ties-to-even）严格分列，不交叉冒充观测。
+  - `04_text/interpolation-unicode.case.ad`（`050`，1 Case）：空串零长度、嵌入 NUL 后尾字节 `"A中😀\0Z"`（5 标量 / 10 UTF-8 字节）、预组合 `\u{e9}` 与组合序列 `e\u{301}`、非 BMP `\u{1d11e}`（1 标量 / 4 字节）及 3 参数 FStr 源序求值。
+- **原生实现修复（`crates/native`）**：补正 `f64→f32` 缩窄有限溢出检查（共享 `lower::guarded_fdemote` 接入 `lower.rs`、`closures_lower.rs`、`collections_lower.rs`），消除有限 `f64` 转 `f32` 得 `±inf` 时原生 `ac-direct` 静默返回 `0` 的违约，并补入 `numeric_codegen_tier::mn_numeric_float_and_conv_edges`。
+- **更新后 `language.suite.ad` 规模**：**47 份 canonical 文件 / 764 Case / 2,916 条声明检查**（`av` 696 RUN、`ac-direct` 581 RUN + 115 SKIP、`a2r` 612 RUN、`a2py` 652 RUN + 2 SKIP）。

@@ -333,3 +333,94 @@ exit: 0
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+## Case: 050-empty-nul-post-data-and-combining
+id: "av.parity.1358.empty-nul-post-data-and-combining"
+tags: ["av-language-parity", "plan-1358", "text"]
+links: ["PLAN-1358"]
+entry-mode: "program"
+
+Empty string zero lengths, trailing ASCII after an embedded NUL (`"A中😀\0Z"`),
+precomposed `"\u{e9}"` vs decomposed `"e\u{301}"` scalar vs byte counts, non-BMP
+scalar `"\u{1d11e}"` (4 UTF-8 bytes / 1 scalar), and 3-arg FStr source evaluation
+order.
+
+### Auto
+path: "main.at"
+
+```auto
+fn emit(tag str, v int) int {
+    print(tag)
+    return v
+}
+fn main() int {
+    let empty = "".clone()
+    if empty.len() != 0 || empty.len_bytes() != 0 { return 1 }
+
+    let nul_tail = "A中😀\u{0}Z".clone()
+    if nul_tail.len() != 5 || nul_tail.len_bytes() != 10 { return 2 }
+    if nul_tail.char_at(3).to_codepoint() != 0 { return 3 }
+    if nul_tail.char_at(4).to_codepoint() != 90 { return 4 }
+
+    let pre = "\u{e9}".clone()
+    if pre.len() != 1 || pre.len_bytes() != 2 { return 5 }
+    if pre.char_at(0).to_codepoint() != 233 { return 6 }
+
+    let dec = "e\u{301}".clone()
+    if dec.len() != 2 || dec.len_bytes() != 3 { return 7 }
+    if dec.char_at(0).to_codepoint() != 101 { return 8 }
+    if dec.char_at(1).to_codepoint() != 769 { return 9 }
+
+    let clef = "\u{1d11e}".clone()
+    if clef.len() != 1 || clef.len_bytes() != 4 { return 10 }
+    if clef.char_at(0).to_codepoint() != 119070 { return 11 }
+
+    let f = f"${emit("1", 10)}:${emit("2", 20)}:${emit("3", 30)}"
+    if f != "10:20:30" { return 12 }
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+1
+2
+3
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+1
+2
+3
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+1
+2
+3
+value:42
+```
