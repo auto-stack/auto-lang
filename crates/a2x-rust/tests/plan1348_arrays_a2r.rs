@@ -9,6 +9,30 @@ use std::process::Command;
 
 const LANG_CAP: &str = "ac.source.language.av/v1";
 
+struct ScratchDir(std::path::PathBuf);
+
+impl ScratchDir {
+    fn new(tag: &str) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("p1348-a2r-{tag}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn compile_and_run(modules: &[(&str, &str)], tag: &str) -> (String, String) {
     let inputs: Vec<PackageModuleInput> = modules
         .iter()
@@ -65,10 +89,8 @@ fn compile_and_run(modules: &[(&str, &str)], tag: &str) -> (String, String) {
         .map(|(_, c)| c.clone())
         .expect("generated.rs");
 
-    let dir = std::path::Path::new("D:/autostack/plan-artifacts/plan-1348/a2r_build");
-    let sub = dir.join(tag);
-    let _ = std::fs::remove_dir_all(&sub);
-    std::fs::create_dir_all(&sub).unwrap();
+    let scratch = ScratchDir::new(tag);
+    let sub = scratch.path();
     for (name, content) in &fs.files {
         std::fs::write(sub.join(name), content).unwrap();
     }
@@ -151,4 +173,29 @@ fn main() int {
 fn a2r_mixed_dimensions_and_array_slice() {
     let (out, _generated_rs) = compile_and_run(&[("main", MIXED_AND_SLICE)], "mixed_slice");
     assert_eq!(out, "2\n6\n80\n2\n50\nvalue:0\n");
+}
+
+#[test]
+fn a2r_scratch_dir_is_unique_and_cleans_up() {
+    let d1 = ScratchDir::new("same");
+    let d2 = ScratchDir::new("same");
+    assert_ne!(d1.path(), d2.path());
+    let p1 = d1.path().to_path_buf();
+    let p2 = d2.path().to_path_buf();
+    assert!(p1.exists() && p2.exists());
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _held = d1;
+        panic!("simulated failure");
+    }));
+    assert!(res.is_err());
+    assert!(
+        !p1.exists(),
+        "panicking owner must clean up only its own dir"
+    );
+    assert!(
+        p2.exists(),
+        "peer concurrent dir with same tag must stay intact"
+    );
+    drop(d2);
+    assert!(!p2.exists());
 }

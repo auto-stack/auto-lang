@@ -12,11 +12,28 @@ fn compile(source: &str) -> ace_core::verify::CheckedModule {
         .checked
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new("D:/autostack/plan-artifacts/plan-1348/a2py_build").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn new(name: &str) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("p1348-a2py-{name}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn emit(dir: &Path, source: &str) -> Result<(), ace_a2x_core::A2xReject> {
@@ -59,12 +76,12 @@ fn emit(dir: &Path, source: &str) -> Result<(), ace_a2x_core::A2xReject> {
 }
 
 fn run_source(name: &str, source: &str) -> String {
-    let dir = scratch(name);
-    emit(&dir, source).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let dir = ScratchDir::new(name);
+    emit(dir.path(), source).unwrap_or_else(|e| panic!("{name}: {e:?}"));
     let python = std::env::var_os("A2PY_PYTHON").unwrap_or_else(|| "python".into());
     let output = Command::new(python)
         .args(["-I", "-B", "a2x_main.py"])
-        .current_dir(&dir)
+        .current_dir(dir.path())
         .output()
         .expect("run the generated program");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -130,4 +147,29 @@ fn a2py_fixed_arrays_run() {
 #[test]
 fn a2py_mixed_dimensions_and_array_slice_run() {
     assert_eq!(run_source("mixed", MIXED_AND_SLICE), "2\n6\n80\n2\n50\nvalue:0\n");
+}
+
+#[test]
+fn a2py_scratch_dir_is_unique_and_cleans_up() {
+    let d1 = ScratchDir::new("same");
+    let d2 = ScratchDir::new("same");
+    assert_ne!(d1.path(), d2.path());
+    let p1 = d1.path().to_path_buf();
+    let p2 = d2.path().to_path_buf();
+    assert!(p1.exists() && p2.exists());
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _held = d1;
+        panic!("simulated failure");
+    }));
+    assert!(res.is_err());
+    assert!(
+        !p1.exists(),
+        "panicking owner must clean up only its own dir"
+    );
+    assert!(
+        p2.exists(),
+        "peer concurrent dir with same tag must stay intact"
+    );
+    drop(d2);
+    assert!(!p2.exists());
 }

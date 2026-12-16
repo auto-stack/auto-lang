@@ -2,17 +2,37 @@
 //! compiles and runs the same programs the AV, A2R and A2Py tests run.
 
 use ace_native::driver::MnDriver;
-use std::path::Path;
-use std::path::PathBuf;
+
+struct ScratchDir(std::path::PathBuf);
+
+impl ScratchDir {
+    fn new(tag: &str) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("p1348-native-{tag}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 fn run(tag: &str, source: &str) -> i32 {
-    let dir = Path::new("D:/autostack/plan-artifacts/plan-1348/native_build").join(tag);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = ScratchDir::new(tag);
     // The language lane runs ephemeral (the mn-worker does the same); the
     // persisting store path stores an empty source identity on this lane.
     let mut driver = MnDriver::ephemeral();
-    let run = driver.request_language(source, "main", &[], &dir.join("output"), None);
+    let run = driver.request_language(source, "main", &[], &dir.path().join("output"), None);
     assert!(run.ok, "{tag}: {:?}", run.error);
     run.exit_code.unwrap_or_else(|| panic!("{tag}: no exit code: {:?}", run.error))
 }
@@ -54,4 +74,29 @@ fn ac_fixed_arrays_run() {
         ),
         250
     );
+}
+
+#[test]
+fn ac_scratch_dir_is_unique_and_cleans_up() {
+    let d1 = ScratchDir::new("same");
+    let d2 = ScratchDir::new("same");
+    assert_ne!(d1.path(), d2.path());
+    let p1 = d1.path().to_path_buf();
+    let p2 = d2.path().to_path_buf();
+    assert!(p1.exists() && p2.exists());
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _held = d1;
+        panic!("simulated failure");
+    }));
+    assert!(res.is_err());
+    assert!(
+        !p1.exists(),
+        "panicking owner must clean up only its own dir"
+    );
+    assert!(
+        p2.exists(),
+        "peer concurrent dir with same tag must stay intact"
+    );
+    drop(d2);
+    assert!(!p2.exists());
 }
