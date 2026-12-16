@@ -31,6 +31,8 @@ python scripts/test-budget.py default --state warm --baseline "$P/day1/budget.js
 
 ## ACE 聚合预算与慢例归因（Q1）
 
+**2026-12-16 收尾记录。** `641b5fecce` 版本热测 756.815 秒，6721 项通过，32 项按原条件排除，超预算 456.815 秒。功能门通过。性能差额和复核条件见[交付报告](../reports/q1-tests.md)与[专项路线](../design/strategy/q0-test-optimization-roadmap.md#q1-closeout)。
+
 使用同一专树、冻结提交和独占窗口。`cargo t ace --prepare-only` 默认把普通工具清单和归档放在该树的 `target/test-groups/prepared`，由普通入口自动查找并核验。准备时间另报，不计入热执行。`$P` 是已登记的材料目录，`ace-warm` 必须是新目录。
 
 ```powershell
@@ -47,6 +49,8 @@ cargo nextest run --locked -p ace-av --test conformance --features ace-av/test-c
 ```
 
 `front.*` 含模块装配和检查；`emit.*` 含后端生成、存储及其后到达标记前的文件操作；`cl` 包含工具链探测、环境准备、编译和链接；`rustc` 含编译、链接及受控进程开销。1286 的后端名表示本轮余下操作（如执行、断言、清理），`ac` 包括构建。优先核对各阶段和并发负载，再决定优化对象。
+
+合入版允许复用覆盖更多组的已验证准备清单。普通入口的计时与覆盖只看本次实际选组。显式 `--run-prepared` 按清单重放。Windows 归档执行期间只向符合条件的运行环境提供默认链接器路径，保持 `RUSTC` 与准备阶段一致。下文 P4 的直连编译器数据属于历史试验。
 
 ## 定位增量
 
@@ -68,6 +72,8 @@ python scripts/test-governance/ace_cost_report.py --mode timings --run "$P/day2"
 Q1 定向对照：`ACE_CASE_TIMINGS=1`，`ace-av` conformance（`ace-av/test-case-batch`），nextest `--no-capture -E 'test(/stdlib_1256_batch2|universal_corpus_shard_0/)'`，仅变更 `ace-a2x-core` 测试档优化级别。原档、O2、O2、原档顺序，四次各通过 2 项，nextest 运行分别 44.376 / 40.686 / 41.028 / 43.267s，累计 emit 分别 24.073 / 22.184 / 22.197 / 23.562s。外部 cl 同时波动，不将整段差值归因于 O2，也不外推到整组。
 
 2026-12-15 Q1 `c208e8296d`：Windows，6 线程，`python scripts/test-budget.py ace --state warm` 四组共 6682 项通过、32 项排除，整命令 1660.822s（超 1360.822s），另计准备 1950.374s。`ace-workspace` 占 1519.445s，其中发现 76.571s、运行 1442.732s。期间观察到另一工作树启动归档，不能据此推断独占机器上的改善幅度。优先复核 AV 1286、conformance、ABI source_foreign 和 A2X a2c_coll，累计时间不可当作墙钟相加。
+
+以下为开发阶段的实测，保留当时的提交号。[复审记录](../reviews/q1-tests.md)提供同步主线后的对应关系。[交付报告](../reports/q1-tests.md)列出最终验证和剩余差额。
 
 ### Q1 第二轮复测（2026-12-15）
 
@@ -249,6 +255,8 @@ Windows 正常受验归档下的 ace-workspace、ace-adapters 和 ace-batch，�
 
 附加验证包括固定组入口 129 项、路径报告 2 项、auto-tool-execution 54 项和摘要边界及替换 3 项。离线检查通过，仍有仓内存量编译警告。
 
+<a id="q1-stage-results"></a>
+
 ### Q1 AV、A2X 和 ABI 阶段计量（2026-12-16）
 
 计量提交 `5c47f6b0c6`。在 Q1 同一专树按 AV → A2X → ABI 取样。打开 `ACE_TEST_STAGE_PROFILE=1`，按需叠加 `AUTO_TEST_PROCESS_PROFILE=1`，使用准备好的 Windows ACE 固定组执行。可对 `cargo t ace --out <新目录>` 的 workspace 结果运行 `python -B scripts/test-governance/stage_report.py <新目录>/0 --out <新目录>/0/phases.json`。仅覆盖下列调用点。默认关闭，不读取源文件内容或命令行来识别阶段。空报告、截断行、失败运行不得作为通过证据。
@@ -300,7 +308,7 @@ AV 另选 1286 分片 3、1256 批 4 和 1279 EdDSA 验证，3/3 通过。20 次
 - 等待其他专树批测退出，连续 9 次空闲后于 14:25:48 复测，14:27、14:33、14:39 抽查仅本专树持有租约。三个目标所在的 workspace 6298/6298 通过。唯一失败为 [D-1141-01](../plans/KNOWN-DEBT-AND-RISKS.md) 所记录的 `ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error`，预期一条 PID，实际 0 条。带画像单例也失败，观测到一个 a2x-worker，存活 39.741ms，写入 0 B。原 200ms 截止不变。随后不带画像重放完整 ace-adapters，129/129 通过。复测仍按失败记，不作为有效预算通过样本，未关闭该债务。
 - 两轮原有用例移除 0，新增 1 个 AV 共享语义反例，原排除清单不变，未执行 0，四组子项核验有效。Windows 上未纳入 Linux/WSL 或独立压力套件。
 
-**300 秒可行性**。首轮四组发现合计 100.836s，workspace 运行以外的整命令开销为 169.977s。workspace 用例累计 5096.31s，其中 AV、A2X worker、ABI 三个 conformance 二进制分别为 1806.47、508.74、778.47s。假设其余用例耗时、6 槽和固定开销不变，即便把这三个二进制的时间全部扣掉，余下用例在满并行时仍需约 333.77s，整命令约 503.75s。这是按本轮成本计算的条件估计。下一步需同时量化归档解包与发现、其他二进制及独占区间的固定成本。保留真实冷构建、压力分层和隔离要求，对可安全合并的纯用例逐项验证，不能按耗时跳过。
+**300 秒可行性**。首轮四组发现合计 100.836s，workspace 运行以外的整命令开销为 169.977s。workspace 用例累计 5096.31s，其中 AV、A2X worker、ABI 三个 conformance 二进制分别为 1806.47、508.74、778.47s。假设其余用例耗时、6 槽和固定开销不变，即便把这三个二进制的时间全部扣掉，余下用例在满并行时仍需约 333.77s，整命令约 503.75s。这是按本轮成本计算的条件估计。后续若重启专项，应同时量化归档解包与发现、其他二进制及独占区间的固定成本。保留真实冷构建、压力分层和隔离要求，对可安全合并的纯用例逐项验证，不能按耗时跳过。
 
 ### 防回退
 

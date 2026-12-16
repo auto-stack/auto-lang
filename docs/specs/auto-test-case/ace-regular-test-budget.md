@@ -67,6 +67,12 @@
   [module-selection.md](module-selection.md)的"组专属资源配置的作用域与 prepared 等价"一节。
 
 
+## Q1 普通 ACE 聚合计时
+
+`python scripts/test-budget.py ace --state warm --out <新目录>` 对未过滤的 `cargo t ace` 计时。先在同一检出用 `cargo t ace --prepare-only` 完成准备，冷编译与准备耗时单列。整命令计时从启动 Cargo 到返回，含发现、执行与清理。依次核验 workspace、adapters、batch、facade 四组的有效准备、普通工具、非空执行与全部通过。功能失败保留原退出码，覆盖不全或调试准备不能作为预算成绩。
+
+热测达到 240 秒提醒，超过 300 秒记 `OVER`、写出 `over_seconds` 并返回 1。普通固定组仍按功能判定退出。聚合差额不调整日常、单组、压力或单项预算。详见[成本指南](../../guides/q0-test-cost.md)与[复核条件](../../design/strategy/q0-test-optimization-roadmap.md#q1-closeout)。
+
 ## Q0 快速入口
 
 smoke、daily-core 都是既有完整职责组的具名子集，按日常代表集的[外部命令预算](../../guides/q0-test-cost.md)验收，不加入完整 ACE 单组数量。原始用例在其完整组保留原身份、判据和资源约束。

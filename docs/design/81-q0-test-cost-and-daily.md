@@ -1,6 +1,6 @@
 # Design 81 · Q0 测试成本与一分钟日常回归
 
-2026-12-13 · r1 · 已确认在 M3 前设独立专项，本文给出目标设计。实施进度及开工条件统一见 [Q0 路线](strategy/q0-test-optimization-roadmap.md)。已实现入口与限制见[日常回归指南](../guides/q0-test-cost.md)。
+2026-12-16 · r2 · Q0 与 Q1 已收尾，ACE 聚合预算差额由标准库与后端维护者跟踪，见[复核条件](strategy/q0-test-optimization-roadmap.md#q1-closeout)。已实现入口与限制见[日常回归指南](../guides/q0-test-cost.md)。
 
 ## 1. 目标与边界
 
@@ -11,7 +11,7 @@
 | `cargo t`、`cargo t daily` | Windows 选 `auto-lang --lib` 和 daily-core，两入口共用固定代表用例，热启动整命令 ≤60 秒 | 两个入口各自有外部计时、相同的身份集合与独立预期 |
 | `cargo t smoke` | Windows 已接入，热启动目标 ≤10 秒 | daily 的确定性子集。能检出前门、执行、诊断失效，仍须跑该改动的完整职责组 |
 | `cargo t <组>` | 按职责完整运行，尽量 ≤60 秒 | 保留 [ACE 常规预算](../specs/auto-test-case/ace-regular-test-budget.md) 原适用域、60 秒目标、120 秒上限和新增 item ≤10 秒判据 |
-| `cargo t ace`、`cargo t all` | 各自热启动 5、10 分钟为待实测的优化目标 | 分开报告原集合、交集、遗漏与端到端时间。现有 all 并未自动包含 ace，本次不合并分母 |
+| `cargo t ace`、`cargo t all` | 热启动目标分别为 5、10 分钟，ACE 仍超预算 | 分开报告原集合、交集、遗漏与端到端时间。现有 all 并未自动包含 ace，本次不合并分母 |
 | `cargo t ace-perf`、产品验收 | 保留正式串行压力、独占资源和各自截止 | 不进入 daily 或本专项日常测量。不得迁移普通慢例来规避预算 |
 
 保留 [固定分组](testing/crate-and-rust-module-tests.md)、[ACE 成本归因](testing/ace-test-framework-and-cost-attribution.md)和[模块选测规范](../specs/auto-test-case/module-selection.md)。不开第二套调度器，不恢复动态叶目录或全仓依赖推导。只在已批准的计划落主后变更入口、配置和规范。

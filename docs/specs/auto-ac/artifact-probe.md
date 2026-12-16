@@ -15,7 +15,7 @@ ac-core 零产品依赖由 dep_audit 永久断言;探针不改变语言面、不
 |---|---|
 | 布局页 | 64 KiB;每布局 ≥128 MiB 实写;热缓存 ≤8 MiB;I/O 暂存 ≤2 页;小查询 ≤512 KiB |
 | GC 水位 | 高 64 MiB / 低 48 MiB（总量=blocks+DB+WAL+staging+trash+locks+logs;收敛以沉降物理总量判定） |
-| 临时空间 | **≤8 MiB = staging + CAS `.tmp` 双副本 + 全部失败/崩溃残留 tmp 之和**——跨进程独占预算锁横跨 staging 写入至 CAS 放置的原子预留（R3-01/R4-02/R5-01）;预留计入全部既有残留（`cas_tmp_bytes`）,失败出口在锁内清理自身 tmp,并发发布在配额窗口内串行;PEAK_TRANSIENT 只记成功预留 |
+| 临时空间 | **≤8 MiB = staging + CAS `.tmp` 双副本 + 全部失败/崩溃残留 tmp 之和**——并发发布在跨进程独占预算锁内串行预留（R3-01/R4-02/R5-01）。单项成功写入先复制到 CAS，持锁至提交及暂存清理。批量写入直接将暂存文件移入 CAS，完成最后一次移入后释放预算锁。预留计入全部既有残留（`cas_tmp_bytes`），失败出口在锁内清理自身 tmp。PEAK_TRANSIENT 只记成功预留 |
 
 ## 协议要点（R1–R6 反例迭代冻结）
 

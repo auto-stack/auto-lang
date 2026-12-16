@@ -1,6 +1,6 @@
 # Auto v0.6 Roadmap · M1～M13
 
-**2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 结束后按 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)推进语言稳定化与 Aunix 交付。接续 [M4～M13](#joint-m4-m13)，其中 M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
+**2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 已收尾，按 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)推进语言稳定化与 Aunix 交付。接续 [M4～M13](#joint-m4-m13)，其中 M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
 
 **M3-A 内存安全专项。** 按[内存长期路线](design/strategy/auto-memory-roadmap.md)验收 P0 所有权与 P1 确定性回收，结果回填语言矩阵。后续按[整体设计第六节](design/78-v06-aace-and-product-architecture.md#safety-amp)在 FFI、自举、主力切换及并发场景复验。P2 另行评审。
 
@@ -62,7 +62,7 @@
 
 ### M3 前独立专项 Q0 与 Q1 · 测试优化
 
-[Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)定义日常回归范围与预算，`cargo t` 与 `cargo t daily` 的热启动整命令目标各为 60 秒。后续 Q1 在 `codex/q1-tests` 继续优化普通 ACE 四组的完整热测，目标 300 秒。M3 以 Q1 结项时的实测和主线采用版本为准。
+[Design 81](design/81-q0-test-cost-and-daily.md) 和 [Q0 路线](design/strategy/q0-test-optimization-roadmap.md)规定日常入口和预算。`cargo t` 与 `cargo t daily` 的热启动整命令目标各为 60 秒。Q1 测试优化已收尾，普通 ACE 四组通过样本为 756.815 秒，距 300 秒目标仍差 456.815 秒。该差额由 ACE 标准库与后端维护者跟踪，不阻塞 M3。复核条件与实测范围见 [Q1 交付报告](reports/q1-tests.md)。
 
 <a id="v06-m3"></a>
 
