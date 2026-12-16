@@ -9,7 +9,6 @@
 use crate::{config, MnError};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::Read,
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
@@ -37,17 +36,20 @@ fn io(error: impl std::fmt::Display) -> MnError {
 }
 
 pub fn file_hash(path: &Path) -> Result<String, MnError> {
+    let mut meter = auto_tool_execution::file_profile::Measurement::start();
     let mut file = std::fs::File::open(path).map_err(io)?;
     let mut buffer = [0u8; 65536];
     let mut h = blake3::Hasher::new();
     loop {
-        let n = file.read(&mut buffer).map_err(io)?;
+        let n = meter.read(&mut file, &mut buffer).map_err(io)?;
         if n == 0 {
             break;
         }
         h.update(&buffer[..n]);
     }
-    Ok(h.finalize().to_hex().to_string())
+    let digest = h.finalize().to_hex().to_string();
+    meter.finish(path, module_path!(), "blake3", &digest);
+    Ok(digest)
 }
 
 fn workspace() -> Result<PathBuf, MnError> {

@@ -14,6 +14,7 @@ publish = false
 # the protocol contract lives in auto-test-case and the worker consumes
 # serde-shaped mirror types (see docs/plans/788-*.md §2).
 [dependencies]
+auto-tool-execution = { path = "../auto-tool-execution" }
 ace-core = { path = "../core" }
 ace-artifacts = { path = "../artifacts" }
 # PLAN-871 T-04: the shared-MIR backend (driver-layer switch point only —
@@ -29,6 +30,3 @@ sha2 = "0.10"
 [[test]]
 name = "conformance"
 path = "tests/conformance.rs"
-
-[dev-dependencies]
-auto-tool-execution = { path = "../auto-tool-execution" }

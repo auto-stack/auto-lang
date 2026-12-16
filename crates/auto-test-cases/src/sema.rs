@@ -214,8 +214,7 @@ fn probe_toolchain_axes(exe_sha: &str) -> Vec<(String, String)> {
 /// to it, so swapping the exe flips the row to STALE.
 fn worker_exe_sha256() -> Result<String, String> {
     let exe = worker_binary()?;
-    let bytes = std::fs::read(&exe).map_err(|e| format!("read worker exe: {e}"))?;
-    Ok(crate::tool_digest(&bytes))
+    crate::tool_file_digest(&exe, module_path!()).map_err(|e| format!("read worker exe: {e}"))
 }
 
 // ---- typed response mirror (admission; drift caught by suites) --------

@@ -623,8 +623,8 @@ fn exec_mn(
     // ---- toolchain identity: the REAL linker/SDK the mn link consumed ---
     let lld = link::find_rust_lld().map_err(|d| infra("tool.missing", d.message))?;
     let sdk = link::find_sdk_um_dir().map_err(|d| infra("tool.missing", d.message))?;
-    let lld_bytes =
-        std::fs::read(&lld).map_err(|e| infra("tool.missing", format!("read lld: {}", e)))?;
+    let lld_hash =
+        tool_hash(&lld).map_err(|e| infra("tool.missing", format!("read lld: {}", e)))?;
 
     let cache = req.store_root.as_ref().map(|_| {
         let is_hir = matches!(req.input, InputSpec::Hir { .. });
@@ -637,7 +637,7 @@ fn exec_mn(
         artifacts: vec![hir_artifact, exe_artifact],
         run,
         trace,
-        toolchain: driver_toolchain(&lld, &lld_bytes, &sdk, backend_tag),
+        toolchain: driver_toolchain(&lld, lld_hash, &sdk, backend_tag),
         cache,
         metric_gaps: metric_gaps(),
     })
@@ -697,13 +697,13 @@ fn mn_cache_out(
 
 fn driver_toolchain(
     lld: &std::path::Path,
-    lld_bytes: &[u8],
+    lld_hash: String,
     sdk: &std::path::Path,
     backend: &str,
 ) -> ToolchainOut {
     ToolchainOut {
         lld_path: lld.display().to_string(),
-        lld_sha256: sha256_hex(lld_bytes),
+        lld_sha256: lld_hash,
         sdk_um: sdk.display().to_string(),
         sdk_um_sha256: sdk_um_sha256_of(sdk),
         ac_core_version: ace_core::VERSION.to_string(),
@@ -717,9 +717,11 @@ fn driver_toolchain(
 /// the link consumes (the display path stays out of identity). Missing
 /// file → empty (a linking row then fails the parent's axis admission).
 fn sdk_um_sha256_of(sdk: &std::path::Path) -> String {
-    std::fs::read(sdk.join("kernel32.lib"))
-        .map(|b| sha256_hex(&b))
-        .unwrap_or_default()
+    tool_hash(&sdk.join("kernel32.lib")).unwrap_or_default()
+}
+
+fn tool_hash(path: &std::path::Path) -> std::io::Result<String> {
+    auto_tool_execution::file_profile::sha256(path, module_path!(), sha256_hex)
 }
 
 fn verify_of(
@@ -803,8 +805,7 @@ fn worker_exe_sha256() -> String {
     CACHE
         .get_or_init(|| {
             std::env::current_exe()
-                .and_then(|p| std::fs::read(p))
-                .map(|b| sha256_hex(&b))
+                .and_then(|p| tool_hash(&p))
                 .unwrap_or_default()
         })
         .clone()

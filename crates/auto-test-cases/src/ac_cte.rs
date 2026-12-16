@@ -57,8 +57,7 @@ fn cte_worker_exe_name() -> &'static str {
 }
 
 fn worker_file_sha256(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("read worker exe: {e}"))?;
-    Ok(crate::tool_digest(&bytes))
+    crate::tool_file_digest(path, module_path!()).map_err(|e| format!("read worker exe: {e}"))
 }
 
 /// Locate (and on first use build, bounded) the cte worker binary. Env

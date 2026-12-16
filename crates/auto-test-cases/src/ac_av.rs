@@ -391,14 +391,11 @@ fn worker_exe_sha256() -> Result<String, String> {
 }
 
 fn worker_file_sha256(exe: &Path) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
-
     // Re-read the executable on every admission: same-path replacement
     // must change the tool identity. Use the existing accelerated digest
     // implementation rather than the contract crate's debug-mode scalar
     // reference; the SHA-256 bytes and admission policy stay identical.
-    let bytes = std::fs::read(exe).map_err(|e| format!("read worker exe: {e}"))?;
-    Ok(hex(&Sha256::digest(&bytes)))
+    crate::tool_file_digest(exe, module_path!()).map_err(|e| format!("read worker exe: {e}"))
 }
 
 #[cfg(test)]

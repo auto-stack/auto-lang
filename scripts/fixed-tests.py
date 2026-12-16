@@ -512,6 +512,11 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
     # Native resources/nextest isolation remain in the original configuration.
     env.pop('ACE_TEST_MSVC_PATHS', None)
+    env.pop('AUTO_TEST_FILE_DIR', None)
+    if env.get('AUTO_TEST_FILE_PROFILE') == '1' and env.get('AUTO_TEST_DOMAIN') == 'ace':
+        file_dir = output / 'file-reads'
+        file_dir.mkdir()
+        env['AUTO_TEST_FILE_DIR'] = str(file_dir.resolve())
     if pure_batch:
         argv, cwd = pure_command(module, extraction, document, expected)
     elif (os.name == 'nt' and archive is not None and not ignored and len(expected) > 1
@@ -1029,7 +1034,8 @@ def main(argv=None):
     if args.pure_batch and (os.name != 'nt' or args.groups != ['ace-workspace']
                             or args.test_name not in {module + '::' for module in PURE_MODULES}
                             or args.ignored or args.prepare_only or args.run_prepared or args.discover_only
-                            or args.timings or os.environ.get('AUTO_TEST_PROCESS_PROFILE') == '1'):
+                            or args.timings or os.environ.get('AUTO_TEST_PROCESS_PROFILE') == '1'
+                            or os.environ.get('AUTO_TEST_FILE_PROFILE') == '1'):
         ap.error('--pure-batch requires Windows ace-workspace --test-name <reviewed AV module>:: without profiling')
     if args.debug_tools and not args.prepare_only:
         ap.error('--debug-tools requires --prepare-only')

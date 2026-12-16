@@ -34,6 +34,7 @@ use std::sync::Mutex;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+pub mod file_profile;
 #[cfg(unix)]
 mod unix_pg;
 #[cfg(windows)]

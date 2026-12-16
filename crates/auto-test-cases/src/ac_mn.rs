@@ -956,7 +956,6 @@ pub fn current_collections_toolchain_identity() -> std::collections::BTreeMap<St
 }
 
 fn worker_file_sha256(exe: &Path) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
     // Memoized per (path, len): the turnaround path hashes the worker exe
     // per receipt; a same-process repeat is the same evidence.
     use std::sync::{Mutex, OnceLock};
@@ -968,8 +967,8 @@ fn worker_file_sha256(exe: &Path) -> Result<String, String> {
     if let Some(h) = memo.lock().unwrap().get(&key) {
         return Ok(h.clone());
     }
-    let bytes = std::fs::read(exe).map_err(|e| format!("read worker exe: {e}"))?;
-    let h = hex(&Sha256::digest(&bytes));
+    let h = crate::tool_file_digest(exe, module_path!())
+        .map_err(|e| format!("read worker exe: {e}"))?;
     memo.lock().unwrap().insert(key, h.clone());
     Ok(h)
 }

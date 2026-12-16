@@ -7,6 +7,7 @@ publish = false
 description = "PLAN-818: shared CheckedMir -> per-function COFF -> multi-obj PE, unit cache and the native parity loop"
 
 [dependencies]
+auto-tool-execution = { path = "../auto-tool-execution" }
 ace-core = { path = "../core" }
 ace-foreign-contract = { path = "../foreign-contract" }
 ace-source-cte = { path = "../source-cte" }
@@ -142,10 +143,3 @@ path = "tests/plan1164_language_corpus.rs"
 [[test]]
 name = "linux"
 path = "tests/linux.rs"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-auto-tool-execution = { path = "../auto-tool-execution" }
-
-[dev-dependencies]
-auto-tool-execution = { path = "../auto-tool-execution" }
-

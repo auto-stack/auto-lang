@@ -153,8 +153,8 @@ pub fn run_check(
     // F-2 (review): content credential — the observed binary hash travels
     // with the verdict; a pinned expectation (if declared) must match or
     // the check is infra, never a language verdict.
-    let worker_bytes = std::fs::read(&worker).map_err(|e| format!("read worker: {e}"))?;
-    let worker_sha = crate::tool_digest(&worker_bytes);
+    let worker_sha = crate::tool_file_digest(&worker, module_path!())
+        .map_err(|e| format!("read worker: {e}"))?;
     if let Ok(pinned) = std::env::var(A2X_WORKER_SHA_ENV) {
         if !pinned.is_empty() && pinned != worker_sha {
             return Ok(Verdict {

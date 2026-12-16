@@ -295,8 +295,8 @@ pub fn run_language_check(
             "sha256": module.sha256,
         });
     }
-    let worker_bytes = std::fs::read(&worker).map_err(|e| format!("read worker: {e}"))?;
-    let worker_sha = crate::tool_digest(&worker_bytes);
+    let worker_sha = crate::tool_file_digest(&worker, module_path!())
+        .map_err(|e| format!("read worker: {e}"))?;
     if let Ok(pinned) = std::env::var(A2X_WORKER_SHA_ENV) {
         if !pinned.is_empty() && pinned != worker_sha {
             return Ok(fail(format!(

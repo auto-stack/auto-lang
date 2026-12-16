@@ -152,9 +152,11 @@ fn call_worker_observed(
     );
     let exchange = match observation {
         Some((directory, recipe)) if super::execution_trace::WorkerExchange::enabled()? => {
-            let worker_sha256 = hex(&sha256(
-                &std::fs::read(&exe).map_err(|e| format!("worker hash: {e}"))?,
-            ));
+            let worker_sha256 =
+                auto_tool_execution::file_profile::sha256(&exe, module_path!(), |bytes| {
+                    hex(&sha256(bytes))
+                })
+                .map_err(|e| format!("worker hash: {e}"))?;
             super::execution_trace::WorkerExchange::start(
                 directory,
                 "acworker/1",
@@ -1415,8 +1417,8 @@ pub fn probe_backend_tag(profile: &str, backend_env: Option<&str>) -> Result<Str
 pub fn current_toolchain_identity() -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     if let Ok(exe) = worker_binary() {
-        if let Ok(bytes) = std::fs::read(&exe) {
-            m.insert("worker-exe-sha256".into(), crate::tool_digest(&bytes));
+        if let Ok(hash) = crate::tool_file_digest(&exe, module_path!()) {
+            m.insert("worker-exe-sha256".into(), hash);
         }
     }
     // R2 (F09): the EXTERNAL tools are recomputed here with the same
@@ -1425,13 +1427,13 @@ pub fn current_toolchain_identity() -> BTreeMap<String, String> {
     // R3 (F05): the SDK axis is CONTENT-based (kernel32.lib hash), not a
     // path — a path proves nothing about library contents.
     if let Some(lld) = resolve_rust_lld() {
-        if let Ok(bytes) = std::fs::read(&lld) {
-            m.insert("lld-sha256".into(), crate::tool_digest(&bytes));
+        if let Ok(hash) = crate::tool_file_digest(&lld, module_path!()) {
+            m.insert("lld-sha256".into(), hash);
         }
     }
     if let Some(sdk) = resolve_sdk_um_dir() {
-        if let Ok(bytes) = std::fs::read(sdk.join("kernel32.lib")) {
-            m.insert("sdk-um-sha256".into(), crate::tool_digest(&bytes));
+        if let Ok(hash) = crate::tool_file_digest(&sdk.join("kernel32.lib"), module_path!()) {
+            m.insert("sdk-um-sha256".into(), hash);
         }
     }
     m.insert("ac-worker-protocol".into(), "acworker/1".into());

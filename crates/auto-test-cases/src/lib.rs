@@ -39,6 +39,10 @@ use auto_test_case::suite::apply_defaults;
 
 pub use auto_diagnostics::error;
 
+fn tool_file_digest(path: &Path, site: &str) -> std::io::Result<String> {
+    auto_tool_execution::file_profile::sha256(path, site, tool_digest)
+}
+
 fn tool_digest(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex(&Sha256::digest(bytes))

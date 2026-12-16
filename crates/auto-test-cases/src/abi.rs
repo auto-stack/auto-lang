@@ -200,8 +200,7 @@ fn abi_toolchain_axes(exe_sha: &str) -> Vec<(String, String)> {
 /// Content identity of the worker tool actually spawned.
 fn worker_exe_sha256() -> Result<String, String> {
     let exe = worker_binary()?;
-    let bytes = std::fs::read(&exe).map_err(|e| format!("read worker exe: {e}"))?;
-    Ok(crate::tool_digest(&bytes))
+    crate::tool_file_digest(&exe, module_path!()).map_err(|e| format!("read worker exe: {e}"))
 }
 
 // ---- typed response mirror ---------------------------------------------
