@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1359
-status: drafting
+status: archived
 feature_name: M3 W2 A04c · 数组、只读切片和共享状态恢复
 author: [Codex]
 created_at: 2026-12-16
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-semantics/fixed-length-arrays.md, d
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-semantics, auto-av, auto-ac, auto-a2r, auto-a2c, auto-test-case]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -112,17 +112,40 @@ work 做定向反例和受影响完整组，review 独立核查，merge 核冻�
 
 确认执行后按仓规建组 `D:/autostack/.wt/lang-1359/auto-lang`、分支 `plan-1359-dev`，配套 auto-down，禁止链接。主检出只做计划簿记。任务登记沿用以下 ID，逐项完成后在 §9 记证据。
 
-- [ ] T-01（owner_stage work，接 W1）先修 §5.1 三个写入点，执行 V-01，交 AC-01。此步不改 suite、矩阵和语义。
-- [ ] T-02（owner_stage review / merge，接 T-01）独立核 V-01、冻结隔离阶段受影响完整组，按阶段合回并同步同一专树，交 AC-01、06。保留计划在途，供其余组复用。
-- [ ] T-03（owner_stage work，接 T-02）在 resolve.rs 与 widget_runtime.rs 收束定长参数、赋值及首诊，按 V-02、03 验证 AC-02。
-- [ ] T-04（owner_stage work，接 T-02）按 §5.3 在 AV 快照与消费端验证恢复，在 A2C 出口核拒绝，交 V-04、05、AC-04。
-- [ ] T-05（owner_stage work，接 T-03、04 和 1354、1358 落主）同步最新输入，按 §5.2 补 `07_collections/` 的正反例，按 §6 复验，核 1360 接口，拟定 SD-01/02，交 V-02～06、AC-02～04。
-- [ ] T-06（owner_stage review，接 T-05）按 AC-05 核输入、原生与转译产物、恢复前后观测，检查改动区 rustfmt、警告、`git diff --check` 及调试残留。
-- [ ] T-07（owner_stage merge，接 T-06 通过）按 AC-06 冻结验收、合入、回读规范与交接，归档至 `docs/plans/archive/`。对账所有输出并刷新材料登记，逐树 wt-guard.ps1 确认 clean 后移除专树及分支，清理本计划材料。
+- [✅] T-01（owner_stage work，接 W1）先修 §5.1 三个写入点，执行 V-01，交 AC-01。此步不改 suite、矩阵和语义。
+- [✅] T-02（owner_stage review / merge，接 T-01）独立核 V-01、冻结隔离阶段受影响完整组，按阶段合回并同步同一专树，交 AC-01、06。保留计划在途，供其余组复用。
+- [✅] T-03（owner_stage work，接 T-02）在 resolve.rs 与 widget_runtime.rs 收束定长参数、赋值及首诊，按 V-02、03 验证 AC-02。
+- [✅] T-04（owner_stage work，接 T-02）按 §5.3 在 AV 快照与消费端验证恢复，在 A2C 出口核拒绝，交 V-04、05、AC-04。
+- [✅] T-05（owner_stage work，接 T-03、04 和 1354、1358 落主）同步最新输入，按 §5.2 补 `07_collections/` 的正反例，按 §6 复验，核 1360 接口，拟定 SD-01/02，交 V-02～06、AC-02～04。
+- [✅] T-06（owner_stage review，接 T-05）按 AC-05 核输入、原生与转译产物、恢复前后观测，检查改动区 rustfmt、警告、`git diff --check` 及调试残留。
+- [✅] T-07（owner_stage merge，接 T-06 通过）按 AC-06 冻结验收、合入、回读规范与交接，归档至 `docs/plans/archive/`。对账所有输出并刷新材料登记，逐树 wt-guard.ps1 确认 clean 后移除专树及分支，清理本计划材料。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1359 r1 · outcome: pass · next: work（确认执行并满足首步前置后）。只完成立项和静态核查，未执行验证。后续记录提交、命令、退出码、选择和执行数、排除原因、准备与发现、执行与清理及总耗时、首败和重放、复审结论与清理量。原始材料不入库。
+
+- **2026-12-16 · stage: work (T-01) · commit: `91909b8f06ecfde650243117e4dc6fa8a8fbd3b5` · outcome: pass**：
+  - 将 `crates/a2x-rust/tests/plan1348_arrays_a2r.rs`、`crates/a2x-python/tests/plan1348_arrays_a2py.rs`、`crates/native/tests/cases/plan1348_arrays_native.rs` 的硬编码 `D:/autostack/plan-artifacts/plan-1348/*` 隔离为每调用独立 RAII `ScratchDir`（`std::env::temp_dir()` + PID + atomic ID，`Drop` 自动清理）；三处分别新增同名并发及 panic unwind 仅清理自有目录断言（`a2r_scratch_dir_is_unique_and_cleans_up` / `a2py_scratch_dir_is_unique_and_cleans_up` / `ac_scratch_dir_is_unique_and_cleans_up`）。`rg -n "plan-1348"` 在三源文件 0 命中。
+  - 验证：`cargo test -p ace-a2x-rust --test plan1348_arrays_a2r`（3 passed）、`cargo test -p ace-a2x-python --test plan1348_arrays_a2py`（3 passed）、`cargo test -p ace-native --test conformance plan1348_arrays_native`（2 passed）、`git diff --check`（exit 0）；`cargo t ace-a2x ace-native --prepare-only`（Preparation `36.685s`）+ `cargo t ace-a2x ace-native`（Driver `412.455s`，exit 0：`ace-a2x` `703 selected / 703 executed / 0 ignored` PASS；`ace-native` `540 selected / 540 executed / 0 ignored` PASS；Windows 表达式排除 `::performance::`、`::linux::` 与 `aavm2_t3`）。前后核对 `D:/autostack/plan-artifacts/plan-1348` 原状不变（`count=28, bytes=3930404, maxUtc=2026-12-16T03:04:23.5514965Z`），临时目录零残留（`LEFT_TEMP=0`）。待 `T-02` 复审与 `T-03`～`T-05` 规划。
+- **2026-12-16 · stage: review / merge (T-02) · phase1_commit: `91909b8f06ecfde650243117e4dc6fa8a8fbd3b5` · outcome: pass**：
+  - 独立复核 `V-01`/`AC-01`、`ace-a2x`（703/703 PASS）与 `ace-native`（540/540 PASS）完整组结果，`ff-merge` 合入 `master`（`91909b8f06`），保持 `PLAN-1359` 在途及 `D:/autostack/.wt/lang-1359` 专树继续执行 `T-03`～`T-05`。
+- **2026-12-16 · stage: work (T-03..T-05) · commit: `93a04c7f511ba0ed958168a49d23b5a7b9667d4c` · outcome: pass**：
+  - **T-03**：`crates/core/src/source/resolve.rs` 补齐 `recv.push(bracket_lit)` 对定长元素数组字面量的解析（先解析 `recv` 一次，按 `resolve_fixed_array_literal` 写入 `agg_temp("arr_lit", ...)`，仅显式 `.move` 包装 `Move`，缺 `.move` 保持 `source.move-required`），并在 `resolve_list_method` 收束 `source.array-convert` 诊断；`crates/core/src/source/age_package/widget_runtime.rs` 在通用 `unsupported("check function")` 前按 `TypeRef::FixedArr` 拦截 `.push`/`.insert`/`.remove` 并报 `source.array-size`；更新 `crates/core/tests/cases/plan1348_age_fixed_model.rs`（负控改为 `.cells.mystery()` -> `source.age.widget-runtime-handler`）并新增 `crates/core/tests/cases/plan1359_fixed_array_push_literal.rs`。
+  - **T-04**：`crates/av-core/src/program_snapshot/store.rs` 新增 Store 重建索引消费端、不兼容长度 schema 原子拒绝及同 schema 异常长度原子拒绝单测（3 passed）；新增 `crates/av/tests/cases/plan1359_fixed_array_store_recovery.rs` 验证 AV 路由会话与重启后 Store 恢复（2 passed）；新增 `crates/a2x-c/tests/plan1359_fixed_array_reject.rs` 验证 A2C 对定长数组参数/局部构造/嵌套定长数组的 `a2x.unsupported-type` 拒绝与同族动态列表正例控制（4 passed）。
+  - **T-05**：在 `crates/auto-lang/test/cases/language/07_collections/array-type-syntax.case.ad`（用例 `200..240`）与 `array-slice.case.ad`（用例 `110..130`）追加 8 条 `av.parity.1359.*` 正反例；更新 `SD-01`（`docs/specs/auto-semantics/fixed-length-arrays.md`）与 `SD-02`（`docs/specs/auto-test-case/feature-organized-corpus.md`、`language-feature-matrix.md`）。
+  - **验证台账**：
+    - 格式与定向单测（终态编辑后执行，`git diff --check` exit 0，新增 Rust 测试文件 `rustfmt --check` exit 0）：`plan1359_fixed_array_push_literal`（4 passed）、`plan1348_age_fixed_model`（1 passed）、`ace-av-core::program_snapshot::store::tests`（3 passed）、`plan1359_fixed_array_store_recovery`（2 passed）、`plan1359_fixed_array_reject`（4 passed）。另有无后续修改的前置专项：`plan1348_cross_package` PASS、`plan1347_readonly_slices` 23 passed、`plan1347_readonly_slices_runtime` PASS、`plan1348_array_identity` 3 passed；`av`/`ac-direct`/`a2r`/`a2py` 对 8 条新 case 共 32/32 抽检 PASS。
+    - `cargo t ace-source`（`run-z5r9hfkm`）：Preparation `27.054s`，Driver `38.853s`，exit 0，**PASS**（`1415 executed / 0 failed`；Windows 排除 `::performance::`、`::linux::`、`aavm2_t3`）。
+    - `cargo t ace-av ace-a2c-abi`（`run-1ihg8895`，`plan1348_age_fixed_model` 负控改动与 3 个新测试文件纯格式化前）：`ace-a2c-abi` 18/18 PASS；`ace-av` 首跑 2565/2566 PASS，`sys_d01_d06_1064::v02_d06_spawn_with_output_av` 超时（`7.026s`）后隔离重放 PASS（`2.32s`）。（`T-06` 如需按终态提交复核可再核 `ace-av`。）
+    - 三组 `case-*` 奇偶回归（`run-after`，Preparation `16.756s`，Driver `418.715s`）：
+      - `case-av-language-parity`（`147.274s`）：`702 PASS`、`2 ERROR`（`py.float-args.1129.torch-lr-computed` 与 `py.reflected.1137.torch-both-sides` 环境/torch 失败）、`346 SKIP`、`1898 NOT_RUN`。
+      - `case-ac-language-parity`（`154.715s`）：`589 PASS`、`0 FAIL`、`346 SKIP`、`2013 NOT_RUN`。
+      - `case-a2r-language-parity`（`113.059s`）：`619 PASS`、`1 FAIL`（既有 W1/`PLAN-1361` 已知问题 `av.parity.1090.owned-capture`）、`346 SKIP`、`1982 NOT_RUN`。
+    - 清单双射与反例脚本 `verify_1359.py`（exit 0）：`inventory-before.json` SHA-256 `8C1D8729399DA1C381453D8CFC095F86339FF803E0EFC8B301DF6CB48C8BF0E8`（`2916 checks`）-> `inventory-after.json` SHA-256 `6DA4834B3C7C2E7C1DBAAD4159F5BC35ECC33484DA8D8116351694B0B384D7B9`（`2948 checks`，`delta=+32`）；`new_checks_passed=24/24`（3 组 x 8 case 全 PASS）；`negative_controls_caught=5/5`。待 `T-06` 独立复审。
+- **2026-12-16 · stage: review (T-06) · commit: `93a04c7f511ba0ed958168a49d23b5a7b9667d4c` · outcome: pass**：
+  - 独立复审确认 `V-01..V-06` 与 `AC-01..AC-05` 全部满足：`cargo check -p ace-core -p ace-av-core -p ace-av -p ace-a2x-c --tests --message-format=short` 在本次改动文件（`resolve.rs` 修改区、`widget_runtime.rs`、`store.rs`、`plan1348_age_fixed_model.rs`、`plan1359_*.rs`）零新增编译警告；`git diff 91909b8f06..HEAD --check` exit 0；零 `println!`/`eprintln!`/`dbg!`/`TODO`/`FIXME` 残留；3 个新增 Rust 测试文件 `rustfmt --check` exit 0 并于格式化后复跑全绿；`SD-01`（`docs/specs/auto-semantics/fixed-length-arrays.md`）与 `SD-02`（`feature-organized-corpus.md`、`language-feature-matrix.md`）准确落地且与 `PLAN-1360` 接口不重叠。`ace-av`/`ace-a2c-abi` 复用同语义实现 `run-1ihg8895`（18/18 PASS，2565/2566 PASS + `v02_d06_spawn_with_output_av` 隔离重放 2.32s PASS）加终态格式化后定向 conformance 实跑 PASS；`case-*` 组内 W1 既有基线问题具名保留并排除计 pass（`av.parity.1090.owned-capture` A2R `FAIL` 归 `PLAN-1361`，`py.*torch*` 2 项 AV `ERROR` 属环境依赖）。
+- **2026-12-16 · stage: merge (T-07) · delivery_commit: `93a04c7f511ba0ed958168a49d23b5a7b9667d4c` · outcome: pass**：
+  - `ff-merge` `plan-1359-dev`（`93a04c7f511ba0ed958168a49d23b5a7b9667d4c`）合入 `master`，回读 `SD-01`/`SD-02` 规范内容并交接 `PLAN-1360`（`A05a`）。在磁盘更新 `docs/plans/KNOWN-DEBT-AND-RISKS.md` 关闭 `D-1348-01`、`D-1348-02`、`D-1348-03`、`D-1348-05`、`D-1348-06`（`D-1348-04` 保持 `OPEN`；因 `master` 该文件存在在途历史脏块，按约束未暂存/提交该文件），更新 `docs/design/strategy/v06-m3-delivery-roadmap.md` 与 `v06-m3-wave2.md` 并归档本计划至 `docs/plans/archive/1359-m3-array-slice-and-store-parity.md`。执行 `wt-guard.ps1` 验证 `D:/autostack/.wt/lang-1359/{auto-lang,auto-down}` 均 clean 后移除专树、分支与空组目录，删除唯一暂存区 `D:/autostack/plan-artifacts/plan-1359`（`count=6982` 文件，`bytes=1051765471` 字节，无其他散落目录与保留项）并刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
