@@ -20136,22 +20136,57 @@ impl<'a, 's> FnResolver<'a, 's> {
                             }
                         }
                     }
-                    // PLAN-1347: a named slice is not copied into a new binding.
+                    // PLAN-1347 / PLAN-1360 T-04 (D-1347-04): a named slice is
+                    // not copied into a new binding; preserve the primary
+                    // `source.slice-escape` diagnostic while binding a recovery
+                    // slice marker so downstream `.len()`/`t[i]` on `t` do not
+                    // cascade secondary errors.
                     if self.profile.is_auto_language() && ann.is_none() {
                         if let ExprKind::Var(v) = &value.kind {
-                            let copied = self
+                            if let Some(a) = self
                                 .lookup(&v.name)
-                                .filter(|l| self.slice_of(*l).is_some_and(|a| a.named))
-                                .is_some();
-                            if copied && v.name != name.name {
-                                self.take_slice_read(value.span);
-                                self.bind_err(
-                                    "source.slice-escape",
-                                    "a slice binding is not copied; take a new slice of the owner with `xs.slice(lo, hi)`".to_string(),
-                                    value.span,
-                                );
-                                self.declared_names.insert(name.name.clone());
-                                continue;
+                                .and_then(|l| self.slice_of(l))
+                                .filter(|a| a.named)
+                            {
+                                if v.name != name.name {
+                                    self.take_slice_read(value.span);
+                                    self.bind_err(
+                                        "source.slice-escape",
+                                        "a slice binding is not copied; take a new slice of the owner with `xs.slice(lo, hi)`".to_string(),
+                                        value.span,
+                                    );
+                                    self.declared_names.insert(name.name.clone());
+                                    if !self
+                                        .scopes
+                                        .last()
+                                        .expect("binding scope")
+                                        .names
+                                        .contains_key(&name.name)
+                                    {
+                                        let bound = self.new_slice_marker(
+                                            &SliceAlias {
+                                                name: name.name.clone(),
+                                                ..a
+                                            },
+                                            true,
+                                        );
+                                        self.scopes
+                                            .last_mut()
+                                            .expect("binding scope")
+                                            .names
+                                            .insert(name.name.clone(), bound);
+                                        self.emit_stmt(RStmt::Let {
+                                            local: bound,
+                                            value: ResolvedExpr {
+                                                span: value.span,
+                                                vt: VT::I32,
+                                                kind: RExprKind::IntLit(0),
+                                            },
+                                            span: *span,
+                                        });
+                                    }
+                                    continue;
+                                }
                             }
                         }
                     }

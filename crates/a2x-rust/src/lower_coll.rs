@@ -2517,11 +2517,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
                 hir::Stmt::Assign { place, value } => {
                     let p_pre = &self.f.body.places[place.0 as usize];
-                    // PLAN-1115 (T-03): assigning a whole local revives a
-                    // previously moved root (a fresh value binds here).
-                    if matches!(p_pre.kind, hir::PlaceKind::Local) {
-                        self.moved_locals.remove(&p_pre.local.0);
-                    }
                     // PLAN-1116 (T-02): assigning one OWNED local from
                     // another (`x = y` on a record/list/owned text) is a
                     // MOVE in Rust — the source dies (the frontend's
@@ -2662,16 +2657,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     match &p.kind {
                         hir::PlaceKind::Local => {
                             if let Some(old) = self.facts.replace_frees.get(&(block.0, si)) {
-                                let ty = self.local_ty(p.local).ok();
-                                let call = ty
-                                    .and_then(|t| self.owned_kind_of_ty(t))
-                                    .map(|k| self.free_call(k));
-                                // PLAN-1115 (T-03): no owned kind -> no free.
-                                if let Some(call) = call {
-                                    out.push(RStmt::FreeSlot {
-                                        name: self.local_name_of(p.local),
-                                        call,
-                                    });
+                                // PLAN-1360 T-03: a local that was previously
+                                // moved out has no live previous value to free.
+                                if !self.moved_locals.contains(&p.local.0) {
+                                    let ty = self.local_ty(p.local).ok();
+                                    let call = ty
+                                        .and_then(|t| self.owned_kind_of_ty(t))
+                                        .map(|k| self.free_call(k));
+                                    // PLAN-1115 (T-03): no owned kind -> no free.
+                                    if let Some(call) = call {
+                                        out.push(RStmt::FreeSlot {
+                                            name: self.local_name_of(p.local),
+                                            call,
+                                        });
+                                    }
                                 }
                                 let _ = old;
                             }
@@ -2685,8 +2684,18 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 },
                                 value: v,
                             });
+                            // PLAN-1115 (T-03) / PLAN-1360 T-03: assigning a
+                            // whole local revives a previously moved root AFTER
+                            // RHS evaluation & old-value free check.
+                            self.moved_locals.remove(&p.local.0);
                         }
                         hir::PlaceKind::FieldPath(path) => {
+                            if self.moved_locals.contains(&p.local.0) {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "use-after-move: the root `{}` moved at its `.move` site and cannot be field-assigned here",
+                                    self.local_name_of(p.local),
+                                )));
+                            }
                             let base_ty = self.local_ty(p.local)?;
                             let (names, _) = self.resolve_field_names(base_ty, path)?;
                             out.push(RStmt::AssignField {
@@ -2706,36 +2715,38 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
                 hir::Stmt::If { cond, then, els } => {
                     let c = self.expr(*cond, &mut out)?;
-                    // PLAN-1053: the move-kill set is a may-kill analysis.
-                    // A kill inside one branch must not mark the root dead
-                    // on the SIBLING path (the `else` may be the taken one)
-                    // nor after the merge unless EVERY path kills it — merge
-                    // the branch-end sets by INTERSECTION (the pre-if kills
-                    // are in both, so they survive). Without this, the
-                    // control-flow-insensitive set false-positives the AAC
-                    // idiom `if p.len() == 0 { p = part.move } else { p =
-                    // p + "." + part }` (source_catalog.import_paths) and
-                    // any kill placed inside a conditional.
+                    // PLAN-1360 T-03: match AV ownership join semantics: any
+                    // reaching non-exiting branch's move/unrecovered kill keeps
+                    // the root dead at the join (UNION across reaching paths,
+                    // ignoring paths that always exit early).
                     let saved = self.moved_locals.clone();
                     self.branch_locals.push(Default::default());
                     let t = self.block(*then);
                     self.branch_locals.pop();
                     let t = t?;
                     let then_kills = self.moved_locals.clone();
+                    let then_exits =
+                        ace_a2x_core::semantic_view::block_always_terminates(self.f.body, *then);
                     self.moved_locals = saved;
+                    let mut else_exits = false;
                     let e = match els {
                         Some(eb) => {
                             self.branch_locals.push(Default::default());
                             let eb_res = self.block(*eb);
                             self.branch_locals.pop();
+                            else_exits = ace_a2x_core::semantic_view::block_always_terminates(
+                                self.f.body,
+                                *eb,
+                            );
                             Some(eb_res?)
                         }
                         None => None,
                     };
-                    let merged: std::collections::HashSet<u32> = then_kills
-                        .intersection(&self.moved_locals)
-                        .copied()
-                        .collect();
+                    let merged: std::collections::HashSet<u32> = match (then_exits, else_exits) {
+                        (true, false) => self.moved_locals.clone(),
+                        (false, true) => then_kills,
+                        _ => then_kills.union(&self.moved_locals).copied().collect(),
+                    };
                     self.moved_locals = merged;
                     out.push(RStmt::If {
                         cond: c,
@@ -5330,7 +5341,60 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             // produced `&mut (&mut ...)` behind `&self`.
                             || matches!(&v, RExpr::RefMut { .. });
                         if !bare_param {
-                            if self.field_of_view_record_param(*a) {
+                            let shared_borrow_value = matches!(&v, RExpr::Ref { .. })
+                                || matches!(
+                                    &self.f.body.exprs[a.0 as usize].kind,
+                                    hir::ExprKind::ListGet { list, .. }
+                                        if !matches!(
+                                            root_ty_of(self, *list).ok(),
+                                            Some(Ty::Dyn | Ty::Object(_))
+                                        )
+                                );
+                            if shared_borrow_value {
+                                // PLAN-1360 T-02 (D-1346-03): a borrowed element
+                                // view (`a[0]` from `ListGet`) is `&A2xList<E>`;
+                                // binding a shared alias handle once preserves
+                                // single evaluation, owner liveness/cleanup,
+                                // and `&mut A2xList<E>` view passing.
+                                let list_ty = self
+                                    .view
+                                    .resolve_use_ty(self.f.body.exprs[a.0 as usize].ty)?;
+                                if self.lang_channel {
+                                    let seq = self.copy_seq;
+                                    self.copy_seq += 1;
+                                    let name = format!("e{}_lc_{}", a.0, seq);
+                                    out.push(RStmt::CollLet {
+                                        name: name.clone(),
+                                        ty_str: rust_ty_str(self.view, list_ty),
+                                        mutable: true,
+                                        init: RExpr::PlainCall {
+                                            func: "a2x_coll_list_alias".into(),
+                                            args: vec![v],
+                                        },
+                                    });
+                                    args.push(RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(name)),
+                                    });
+                                } else if let Ty::List(list_id) | Ty::Array(list_id) = list_ty {
+                                    let elem = self.view.list_elem(list_id)?;
+                                    let call = RExpr::CollCall {
+                                        func: "a2x_coll_list_clone".into(),
+                                        turbo: Some(rust_ty_str(self.view, elem)),
+                                        args: vec![v],
+                                    };
+                                    let temp = self.coll_temp_mut(
+                                        *a,
+                                        rust_ty_str(self.view, list_ty),
+                                        call,
+                                        out,
+                                    )?;
+                                    args.push(RExpr::RefMut {
+                                        inner: Box::new(temp),
+                                    });
+                                } else {
+                                    args.push(RExpr::RefMut { inner: Box::new(v) });
+                                }
+                            } else if self.field_of_view_record_param(*a) {
                                 // PLAN-1168 T-03: a `&self` receiver cannot
                                 // lend `&mut` to its fields. The callee's
                                 // contract is READ-ONLY over the immutable
@@ -5469,13 +5533,29 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                     self.moved_locals.insert(local.0);
                                 }
                             }
+                            hir::ExprKind::Move { inner } => {
+                                if let hir::ExprKind::ReadLocal { local } =
+                                    &self.f.body.exprs[inner.0 as usize].kind
+                                {
+                                    if self
+                                        .local_ty(*local)
+                                        .ok()
+                                        .and_then(|t| self.owned_kind_of_ty(t))
+                                        .is_some()
+                                    {
+                                        consumed_names.push(self.local_name_of(*local));
+                                        self.moved_locals.insert(local.0);
+                                    }
+                                } else if let Some(RExpr::Local(n)) = args.get(i) {
+                                    consumed_names.push(n.clone());
+                                }
+                            }
                             _ => {
                                 // a materialized temp (e{id}) whose value
-                                // moved — drop its error free too
-                                if let Ok(v) = self.expr(*a, out) {
-                                    if let RExpr::Local(n) = v {
-                                        consumed_names.push(n);
-                                    }
+                                // moved — drop its error free too (never
+                                // re-evaluate `*a`)
+                                if let Some(RExpr::Local(n)) = args.get(i) {
+                                    consumed_names.push(n.clone());
                                 }
                             }
                         }
@@ -6119,16 +6199,24 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 if let hir::ExprKind::ReadLocal { local } =
                     &self.f.body.exprs[inner.0 as usize].kind
                 {
-                    if !matches!(self.local_ty(*local), Ok(Ty::List(_) | Ty::Array(_)))
-                        && self.should_clone_owned_local(local.0)
-                    {
+                    // PLAN-1360 T-03 (D-1346-04): an explicit `.move` kills
+                    // `List`/`Array`/`StrOwned` and resource records just like
+                    // AV's `mir.use-after-move`; only copyable non-resource
+                    // records/variants may still clone for live callers.
+                    let must_kill = matches!(
+                        self.local_ty(*local),
+                        Ok(Ty::List(_) | Ty::Array(_) | Ty::StrOwned)
+                    ) || matches!(
+                        self.local_ty(*local),
+                        Ok(Ty::Record(rid)) if self.view.record(rid).is_some_and(|r| r.resource)
+                    );
+                    if !must_kill && self.should_clone_owned_local(local.0) {
                         if let Some(cloned) = self.copy_for_live_source(id, local.0, v.clone(), out) {
                             return Ok(cloned);
                         }
                     }
-                    // no copy helper for this kind (List): the transfer is
-                    // a real Rust move — keep the named use-after-move
-                    // rejection rather than emitting a moved-from read.
+                    // no copy helper or explicit resource move: record the kill
+                    // so later reads reject with `use-after-move`.
                     self.moved_locals.insert(local.0);
                 }
                 Ok(v)

@@ -404,10 +404,10 @@ entry-mode: "program"
 A resource record carrying a `[]int` field moves into `sink`; reading the
 moved record afterwards is `mir.use-after-move` on AV and AC (the plan's
 V-08 — the record has a list field, unlike the pure-integer 620/630
-cases). A2R does not reject this read for either spelling; the gap is
-D-1346-04 and the twin is pinned by
-`plan1346_a2r_moved_record_with_list_field_twin_agrees`, so this case
-carries no a2py/a2r probe.
+cases). PLAN-1360 closed D-1346-04 so A2R rejects this read with
+`a2x.unsupported-expr` (`use-after-move`); the `List<int>` twin is pinned
+by `plan1346_a2r_moved_record_with_list_field_twin_agrees` (no `a2py`
+probe).
 
 ### Auto
 path: "main.at"
@@ -435,6 +435,15 @@ entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
 code: "mir.use-after-move"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "backend"
+code: "a2x.unsupported-expr"
+message-contains: "use-after-move"
 
 ## Case: 080-move-resource-record-ok
 id: "av.parity.1346.move-resource-record-ok"

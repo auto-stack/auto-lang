@@ -192,60 +192,161 @@ fn plan1346_a2r_legal_move_of_a_record_with_a_list_field() {
     );
 }
 
-/// D-1346-04 (pre-existing, shared with `List`): reading a moved record that
-/// carries a list is not rejected by A2R — AV and AC answer
-/// `mir.use-after-move`. The two spellings behave the same, so the gap is
-/// the record-with-list move lowering's, not the spelling's.
-#[test]
-fn plan1346_a2r_moved_record_with_list_field_twin_agrees() {
-    if !tools_available() {
-        eprintln!("infra-blocked: rustc unavailable — skipped");
-        return;
+/// Lowering helper that expects controlled rejection (never panicking on `emit`).
+fn lower_err(name: &str, src: &str) -> ace_a2x_core::A2xReject {
+    let caps = [LANG_CAP.to_string()];
+    let compiled = compile_language_source(src, "main.at", &caps).unwrap_or_else(|ds| {
+        panic!(
+            "frontend diagnostics for {name}: {}",
+            ds.iter()
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect::<Vec<_>>()
+                .join("; ")
+        )
+    });
+    let view = SemanticView::from_checked(&compiled.checked)
+        .unwrap_or_else(|r| panic!("view admission for {name}: {r}"));
+    match lower_language_program(&view, "main") {
+        Ok(_) => panic!("{name}: expected lowering rejection, got Ok"),
+        Err(reject) => reject,
     }
-    let head = "type Res { tags FIELD }\nfn sink(move r Res) int { return r.tags.len() }\nfn main() int {\n var r Res = Res { tags: [1, 2] }\n let n = sink(r.move)\n return n + r.tags.len()\n}\n";
-    let a = emit("moved-bracket", &head.replace("FIELD", "[]int"));
-    let b = emit("moved-list", &head.replace("FIELD", "List<int>"));
-    assert_eq!(normalized(&a), normalized(&b));
-    let ra = build_and_run("moved-bracket", &a);
-    let rb = build_and_run("moved-list", &b);
-    assert_eq!(ra, rb, "the twin answers the same");
-    let out = ra.expect("A2R currently accepts the read (D-1346-04)");
-    assert_eq!(out.0, "value:4\n");
 }
 
-/// D-1346-03 (pre-existing, shared with `List`): passing a borrowed row of
-/// a nested list to a `List<int>` parameter lowers to `&mut &A2xList<i32>`,
-/// which rustc refuses. Both spellings lower to the same code and are
-/// refused the same way.
+/// PLAN-1360 T-03 (closes D-1346-04): reading a moved resource record carrying
+/// a list previously lowered to a clone and printed `value:4` instead of matching
+/// AV/AC's `mir.use-after-move`. Both `[]int` and `List<int>` twins now fail
+/// lowering with `a2x.unsupported-expr` mentioning `use-after-move`.
+#[test]
+fn plan1346_a2r_moved_record_with_list_field_twin_agrees() {
+    let head = "type Res { tags FIELD }\nfn sink(move r Res) int { return r.tags.len() }\nfn main() int {\n var r Res = Res { tags: [1, 2] }\n let n = sink(r.move)\n return n + r.tags.len()\n}\n";
+    let ra = lower_err("moved-bracket", &head.replace("FIELD", "[]int"));
+    let rb = lower_err("moved-list", &head.replace("FIELD", "List<int>"));
+    assert_eq!(ra.code, "a2x.unsupported-expr", "bracket reject: {ra:?}");
+    assert_eq!(rb.code, "a2x.unsupported-expr", "list reject: {rb:?}");
+    assert!(
+        ra.detail.contains("use-after-move"),
+        "expected use-after-move in bracket reject: {ra:?}"
+    );
+    assert!(
+        rb.detail.contains("use-after-move"),
+        "expected use-after-move in list reject: {rb:?}"
+    );
+}
+
+#[test]
+fn plan1360_v03_move_recovery_branches_and_scalar_records() {
+    assert!(
+        tools_available(),
+        "rustc must be available to run A2R tests"
+    );
+    // Re-initialization after explicit move revives the resource root cleanly.
+    twins(
+        "reinit-after-move",
+        "value:23\n",
+        "type Res { tags []int }\nfn sink(move r Res) int { return r.tags.len() }\nfn main() int {\n var r Res = Res { tags: [1, 2] }\n let a = sink(r.move)\n r = Res { tags: [3, 4, 5] }\n return a * 10 + r.tags.len()\n}\n",
+        "type Res { tags List<int> }\nfn sink(move r Res) int { return r.tags.len() }\nfn main() int {\n var r Res = Res { tags: [1, 2] }\n let a = sink(r.move)\n r = Res { tags: [3, 4, 5] }\n return a * 10 + r.tags.len()\n}\n",
+    );
+
+    // Both-branch recovery after move compiles, runs, and reads only the fresh value.
+    twins(
+        "both-branch-recovery",
+        "value:31\n",
+        "type Res { tags []int }\nfn sink(move r Res) int { return r.tags.len() }\nfn pick(flag bool) int {\n var r Res = Res { tags: [1, 2] }\n let _ = sink(r.move)\n if flag { r = Res { tags: [9, 8, 7] } } else { r = Res { tags: [4] } }\n return r.tags.len()\n}\nfn main() int { return pick(true) * 10 + pick(false) }\n",
+        "type Res { tags List<int> }\nfn sink(move r Res) int { return r.tags.len() }\nfn pick(flag bool) int {\n var r Res = Res { tags: [1, 2] }\n let _ = sink(r.move)\n if flag { r = Res { tags: [9, 8, 7] } } else { r = Res { tags: [4] } }\n return r.tags.len()\n}\nfn main() int { return pick(true) * 10 + pick(false) }\n",
+    );
+
+    // Early-return on moving branch preserves outer liveness when the fallthrough keeps `r`.
+    twins(
+        "early-return-branch",
+        "value:2\n",
+        "type Res { tags []int }\nfn sink(move r Res) int { return r.tags.len() }\nfn check(stop bool) int {\n var r Res = Res { tags: [1, 2] }\n if stop { let _ = sink(r.move); return 0 }\n return r.tags.len()\n}\nfn main() int { return check(true) + check(false) }\n",
+        "type Res { tags List<int> }\nfn sink(move r Res) int { return r.tags.len() }\nfn check(stop bool) int {\n var r Res = Res { tags: [1, 2] }\n if stop { let _ = sink(r.move); return 0 }\n return r.tags.len()\n}\nfn main() int { return check(true) + check(false) }\n",
+    );
+
+    // Single-branch recovery after move still leaves `r` unrecovered along else.
+    let partial_reinit = lower_err(
+        "partial-reinit",
+        "type Res { tags []int }\nfn sink(move r Res) int { return r.tags.len() }\nfn bad(flag bool) int {\n var r Res = Res { tags: [1, 2] }\n let _ = sink(r.move)\n if flag { r = Res { tags: [3] } }\n return r.tags.len()\n}\nfn main() int { return bad(true) }\n",
+    );
+    assert_eq!(partial_reinit.code, "a2x.unsupported-expr");
+    assert!(
+        partial_reinit.detail.contains("use-after-move"),
+        "expected use-after-move on partial reinit: {partial_reinit:?}"
+    );
+
+    // Single-branch move without early return makes `r` unrecovered at the join.
+    let single_branch_move = lower_err(
+        "single-branch-move",
+        "type Res { tags []int }\nfn sink(move r Res) int { return r.tags.len() }\nfn bad(flag bool) int {\n var r Res = Res { tags: [1, 2] }\n if flag { let _ = sink(r.move) }\n return r.tags.len()\n}\nfn main() int { return bad(false) }\n",
+    );
+    assert_eq!(single_branch_move.code, "a2x.unsupported-expr");
+    assert!(
+        single_branch_move.detail.contains("use-after-move"),
+        "expected use-after-move on single branch move: {single_branch_move:?}"
+    );
+
+    // Pure scalar record remains copyable across multiple view calls, while explicit `.move`
+    // is rejected at `lower_language_program` (`entry_language`) with `a2x.ownership-required`.
+    let scalar_ok = emit(
+        "scalar-view-ok",
+        "type Pt { x int; y int }\nfn a(p Pt) int { return p.x }\nfn b(p Pt) int { return p.y }\nfn main() int { let p = Pt { x: 4, y: 2 }; return a(p) * 10 + b(p) }\n",
+    );
+    let rscalar = build_and_run("scalar-view-ok", &scalar_ok)
+        .unwrap_or_else(|e| panic!("scalar-view-ok must compile: {e}"));
+    assert_eq!(rscalar.0, "value:42\n");
+
+    let err = lower_err(
+        "scalar-move-rejected",
+        "type Pt { x int; y int }\nfn sink(move p Pt) int { return p.x }\nfn main() int { let p = Pt { x: 4, y: 2 }; return sink(p.move) }\n",
+    );
+    assert_eq!(err.code, "a2x.ownership-required", "{err:?}");
+}
+
+/// PLAN-1360 T-02 (closes D-1346-03): passing a borrowed row of a nested list
+/// to a `List<int>` / `[]int` parameter previously lowered to `&mut &A2xList<i32>`
+/// and failed rustc with E0308. Both spellings now lower to the same Rust
+/// alias handle, compile with rustc, and output `value:24`.
 #[test]
 fn plan1346_a2r_borrowed_row_to_list_parameter_twin_agrees() {
-    if !tools_available() {
-        eprintln!("infra-blocked: rustc unavailable — skipped");
-        return;
-    }
+    assert!(
+        tools_available(),
+        "rustc must be available to run A2R tests"
+    );
     let head = "fn total(xs ELEM) int { return xs.len() * 10 + xs[0] }\nfn main() int {\n var a [][]int = []\n a.push([4, 5].move)\n return total(a[0])\n}\n";
     let a = emit("borrow-bracket", &head.replace("ELEM", "[]int"));
     let b = emit("borrow-list", &head.replace("ELEM", "List<int>"));
     assert_eq!(normalized(&a), normalized(&b));
-    let ra = build_and_run("borrow-bracket", &a);
-    let rb = build_and_run("borrow-list", &b);
-    let (ea, eb) = match (ra, rb) {
-        (Ok(x), Ok(y)) => {
-            assert_eq!(x, y);
-            return;
-        }
-        (Err(x), Err(y)) => (x, y),
-        _ => panic!("the twins must agree on compilation"),
-    };
-    let first = |e: &str| {
-        e.lines()
-            .find(|l| l.starts_with("error"))
-            .unwrap_or("")
-            .to_string()
-    };
-    assert_eq!(first(&ea), first(&eb));
+    let ra = build_and_run("borrow-bracket", &a)
+        .unwrap_or_else(|e| panic!("borrow-bracket must compile: {e}"));
+    let rb = build_and_run("borrow-list", &b)
+        .unwrap_or_else(|e| panic!("borrow-list must compile: {e}"));
+    assert_eq!(ra, rb, "the twins must produce identical output");
+    assert_eq!(ra.0, "value:24\n");
+}
+
+#[test]
+fn plan1360_v01_borrowed_row_single_eval_post_live_two_rows_and_oob() {
     assert!(
-        ea.contains("error[E"),
-        "rustc refuses the borrowed row: {ea}"
+        tools_available(),
+        "rustc must be available to run A2R tests"
+    );
+    // Single-evaluation index + owner still readable after call + two rows in one call.
+    twins(
+        "borrow-v01",
+        "value:1247\n",
+        "fn total(xs []int) int { return xs.len() * 10 + xs[0] }\nfn pair_sum(xs []int, ys []int) int { return xs[1] + ys[0] }\nfn next_idx(log []int) int { log.push(1); return 0 }\nfn main() int {\n var a [][]int = []\n a.push([4, 5].move)\n a.push([7, 8].move)\n var log []int = []\n let t = total(a[next_idx(log)])\n let p = pair_sum(a[0], a[1])\n return log.len() * 1000 + t * 10 + a[0][1] + a.len() + (p - 12)\n}\n",
+        "fn total(xs List<int>) int { return xs.len() * 10 + xs[0] }\nfn pair_sum(xs List<int>, ys List<int>) int { return xs[1] + ys[0] }\nfn next_idx(log List<int>) int { log.push(1); return 0 }\nfn main() int {\n var a List<List<int>> = []\n a.push([4, 5].move)\n a.push([7, 8].move)\n var log List<int> = []\n let t = total(a[next_idx(log)])\n let p = pair_sum(a[0], a[1])\n return log.len() * 1000 + t * 10 + a[0][1] + a.len() + (p - 12)\n}\n",
+    );
+
+    // Out-of-bounds row index still traps at runtime (`trap:ListIndex`).
+    let oob = emit(
+        "borrow-oob",
+        "fn total(xs []int) int { return xs.len() }\nfn main() int {\n var a [][]int = []\n a.push([4, 5].move)\n return total(a[9])\n}\n",
+    );
+    let roob = build_and_run("borrow-oob", &oob)
+        .unwrap_or_else(|e| panic!("borrow-oob must compile: {e}"));
+    assert_eq!(
+        roob.0, "trap:ListIndex\n",
+        "out-of-bounds row index must trap at runtime"
     );
 }

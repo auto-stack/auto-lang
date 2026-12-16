@@ -9,12 +9,12 @@
 
 ### 1.1 公共语料与固定组
 
-- **唯一活跃公共作者根**：[language.suite.ad](../../../crates/auto-lang/test/cases/language.suite.ad)（覆盖 `crates/auto-lang/test/cases/language/` 下 **23 个目录 / 47 个 `.case.ad` 文件 / 772 个唯一 Case ID / 2948 条声明检查行**；PLAN-1354 补 43 格与 8 定长数组例、PLAN-1358 追加 19 个基础语义例共 +57 RUN 后，PLAN-1359 在 `07_collections` 追加 8 个数组字面量与切片正反边界例共 +32 条声明 / 4 端各 +8 RUN）。
+- **唯一活跃公共作者根**：[language.suite.ad](../../../crates/auto-lang/test/cases/language.suite.ad)（覆盖 `crates/auto-lang/test/cases/language/` 下 **23 个目录 / 47 个 `.case.ad` 文件 / 772 个唯一 Case ID / 2949 条声明检查行**；PLAN-1354 补 43 格与 8 定长数组例、PLAN-1358 追加 19 个基础语义例共 +57 RUN、PLAN-1359 在 `07_collections` 追加 8 个数组字面量与切片正反边界例 +32 条声明后，PLAN-1360 为 `av.parity.1346.move-then-read-rejected` 补齐 `a2r` 检查行 +1）。
 - 同一 `.case.ad` 内保存单一权威 Auto 源与正/反/边界 oracle；AV、直接 AC、A2R、A2PY、Gen1 各自通过独立 `target` 视图与独立检查小节执行，不复制源码、不交叉代签通过。
 - 三条互不相换的固定组视图（定义于 [test-groups.toml](../../../scripts/test-groups.toml)）：
   - **AV（`case-av-language-parity`，`--target av`）**：普通 Auto 源管线 `ac-av/language-source-run-v1`（及 1 条 `ac-av/collections-source-run-v1`）。当前声明可选 **704 条 RUN**（PLAN-1358 `696` + PLAN-1359 `8`）；其余 68 个 Case 为历史 FFI/原生库遗留例。参见 [AV 语言能力映射](../auto-av/language-parity.md)。
   - **直接 AC（`case-ac-language-parity`，`--target ac`）**：CST 语言前端 → 共享 Typed MIR → `ace-native`（共 **589 条 RUN** = 580 `ac/mir-native-language-v1` + 9 `ac/mir-native-scalar-v1`；另加 **115 条带因 SKIP**，含 113 `ac-direct` 与 2 `ac-native`）。`av.parity.1078.baseline-value` 另带 `ac-aac-gen1/native-run-v1` 检查行，归 `case-aac-gen1-language-parity`（`A02` / PLAN-1353），不计入 `case-ac-language-parity`。参见 [语言源原生车道](../auto-ac/language-native-lane.md)。
-  - **A2R（`case-a2r-language-parity`，`--target a2r`）**：共享 Checked HIR → `SemanticView` → `a2x-rust` Rust 代码生成 → 真实 `rustc`（`ac-a2r/hir-language-run-v1`，当前声明 **620 条 RUN** = PLAN-1358 `612` + PLAN-1359 `8`；`A2PY` `case-a2py-language-parity` 为 **660 条 RUN + 2 SKIP**）。参见 [A2R Ordinary Language & Stdlib](../auto-a2r/ordinary-language-and-stdlib.md)。
+  - **A2R（`case-a2r-language-parity`，`--target a2r`）**：共享 Checked HIR → `SemanticView` → `a2x-rust` Rust 代码生成 → 真实 `rustc`（`ac-a2r/hir-language-run-v1`，当前声明 **621 条 RUN** = PLAN-1358 `612` + PLAN-1359 `8` + PLAN-1360 `1`；`A2PY` `case-a2py-language-parity` 为 **660 条 RUN + 2 SKIP**）。参见 [A2R Ordinary Language & Stdlib](../auto-a2r/ordinary-language-and-stdlib.md)。
 
 ### 1.2 机器可核对协议与红线
 
@@ -88,8 +88,10 @@
    - `07_collections/array-type-syntax.case.ad`（+5 Case）：`[][N]T.push([e0,...].move)` 求值序与等价、无 `.move` `source.move-required`、长短字面量 `source.array-length` 与动态 `[]T` `source.array-convert`；
    - `07_collections/array-slice.case.ad`（+3 Case）：空/末端切片、合法 `for i < s.len()` 下标遍历、逆序 bounds `ListIndex` 与 `for x in s` 具名拒绝 `source.slice-escape`；
    - 同步交付 `plan-1348/` 路径隔离、AGE `insert`/`remove` 首诊 `source.array-size`、Store 恢复（重索引 + 坏长回滚 + 路由会话）与 A2C `a2x.unsupported-type` 专测（关闭 `D-1348-01`/`02`/`03`/`05`/`06` 与 `D-1347-03`）。
-4. **后继队列（`A06`～`A08`）**：
-   - 递归/互递归、默认参数、高阶闭包与借用交叉、多重泛型约束、编译期预算与跨包/FFI 组合边界。
+4. **已由 PLAN-1360（A05a）闭合的 A2R 嵌套行借用、资源记录移动与切片连带诊断（+1 条 070 `a2r` 检查）**：
+   - `lower_coll.rs`：借入嵌套行实参改经 `a2x_coll_list_alias` 共享句柄传 `&mut A2xList<E>`（`plan1346_a2r_borrowed_row_to_list_parameter_twin_agrees` + `plan1360_v01_*` 单次求值/越界 `trap:ListIndex`）；显式 `.move` 杀资源记录（`av.parity.1346.move-then-read-rejected` 补 `### Probe a2r` 锁 `a2x.unsupported-expr` / `use-after-move`）并补齐全恢复、双分支恢复、早退及标量对照；`resolve.rs`：`var t = s` 逃逸后绑恢复标记抑制次生 `t.len()` 诊断并保留独立错误（`plan1347_readonly_slices` 24/24，关闭 `D-1346-03`/`D-1346-04`/`D-1347-04`）。
+5. **后继队列（`A05b`、`A06`～`A08`）**：
+   - 异步捕获（`av.parity.1090.owned-capture` -> `PLAN-1361`）、递归/互递归、默认参数、高阶闭包与借用交叉、多重泛型约束、编译期预算与跨包/FFI 组合边界。
 
 ### 4.2 按范围未执行 / 排除（`UNEXECUTED`，不计 PASS 也不判红）
 
@@ -124,8 +126,8 @@
 | `D-1163-02`（5 例原生 trap 70） | `av.parity.1084.boxed-nil-arithmetic-script-catch`、`1088.dispatch-owned-multiple-methods`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension` 在 AC 原生返回 70 而 AV 为 42 | `A05`（三端语义对齐）+ `A08`（若触及运行库/分配器） |
 | `D-1144-01` 残余（非 Python 48 SKIP 中的未闭前端/布局项） | `11_modules/imports-globals` 13 SKIP（`nested-fn-no-capture`/`source.undefined`/`Text/source.unsupported`）、`10_dynamic` 4 SKIP（`mn.admit.runtime-value`）、`14_generators/1089.close-finally-once`、`15_generics` 2 SKIP 等 | `A05` / `A08` |
 | `D-1145-05` / `D-1145-06` | `D-1145-05` 跨帧错下 AV 丢 `mut` 参数写回；`D-1145-06` AV `legacy.cookbook.asynchronous.002_timeout`（已从 A2R 分母排除） | `A05` / `M2` 回修核查 |
-| `D-1346-01..05` | 嵌套深度无上限（01）、嵌套列表字面量 `push` 需 `.move`（02）、A2R 借入行传列表 `&mut &A2xList`（03）、A2R 移动含列表字段记录后再读不拒（04，`av.parity.1346.move-then-read-rejected` 无 A2R 行）、Tauri `byte` 映射（05） | `02`/`05` 交 `A04b`/`A04c`、`03`/`04` 交 `A05a`、`01` 交 `A08` |
-| `D-1347-01..04` | 包闭包多元素 List（01）、`av.parity.1124.json-csv-packages` `JsonEncodable` 私有（02）、`for x in s` 切片迭代具名拒绝（03，已在 `PLAN-1359` 由 `slice-for-in-rejected` 闭合，合法遍历用 `for i < s.len()`）、切片逃逸次生诊断（04） | `03` `RESOLVED(PLAN-1359)`；`02`/`04` 交 `A03`/`A05` |
+| `D-1346-01..05` | 嵌套深度无上限（01）、嵌套列表字面量 `push` 需 `.move`（02）、A2R 借入行传列表（03，已在 `PLAN-1360` 闭合）、A2R 移动含列表字段记录后再读（04，已在 `PLAN-1360` 闭合，070 已补 `a2r`）、Tauri `byte` 映射（05） | `02`/`05` 交 `A04b`/`A04c`、`03`/`04` `RESOLVED(PLAN-1360)`、`01` 交 `A08` |
+| `D-1347-01..04` | 包闭包多元素 List（01）、`av.parity.1124.json-csv-packages` `JsonEncodable` 私有（02）、`for x in s` 切片迭代具名拒绝（03，已在 `PLAN-1359` 由 `slice-for-in-rejected` 闭合，合法遍历用 `for i < s.len()`）、切片逃逸次生诊断（04，已在 `PLAN-1360` 闭合） | `03` `RESOLVED(PLAN-1359)`、`04` `RESOLVED(PLAN-1360)`、`02` 交 `A03`/`A05` |
 | `av.parity.1346.length-prefix-stays-rejected`（已随 PLAN-1354 更新） | 原 PLAN-1346 预置的 `[3]int` 拒绝负例已在 PLAN-1354 更新为 live `1` / `value:1`，并补入 8 个同源 `av.parity.1348.*` 定长数组正反例 | `RESOLVED(PLAN-1354)`；历史认证不回写，A2C 定长拒绝已于 `PLAN-1359` 闭合 |
 | `av.parity.1090.owned-capture`（A2R 编译失败） | `17_async/tasks-actors.case.ad` 在 A2R 生成 `generated.rs` 触发 `rustc E0382: use of moved value: l0_text`（`A2xStr` 捕获降落缺陷） | `PLAN-1361`（A2R 异步闭包拥有捕获修复） |
 | `scripts/test-governance/fixed_cost.py:61` `--timings` 汇总缺陷 | 对 `case` runner 使用 `item['suite']`，而 `report['results']` 行不含 `'suite'` 键（`'suite'` 位于 `report.json` 顶层），仅影响 `--timings` 尾端汇总并导致外层退出码 2（不影响 `results.json` 与各 `report.json` 落盘） | `A05` / 测试脚本治理 |

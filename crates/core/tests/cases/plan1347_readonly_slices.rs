@@ -165,6 +165,39 @@ fn plan1347_v03_slice_binding_is_not_copied() {
 }
 
 #[test]
+fn plan1360_v04_slice_escape_suppresses_secondary_and_keeps_unrelated_errors() {
+    let only_escape = format!("{OWNER} var t = s\n return t.len()\n}}\n");
+    let ds =
+        compile_language_source(&only_escape, "p1347.at", &[]).expect_err("slice copy must reject");
+    assert_eq!(ds.len(), 1, "expected only 1 primary diagnostic: {ds:?}");
+    assert_eq!(ds[0].code, "source.slice-escape");
+    assert!(ds[0].message.contains("not copied"), "{ds:?}");
+    assert_eq!(
+        &only_escape[ds[0].span.start..ds[0].span.end],
+        "s",
+        "primary span must still anchor on escaped slice `s`"
+    );
+
+    let with_unrelated =
+        format!("{OWNER} var t = s\n let bad = missing_name\n return t.len() + bad\n}}\n");
+    let ds2 = compile_language_source(&with_unrelated, "p1347.at", &[])
+        .expect_err("expected both slice-escape and unrelated source.undefined");
+    let codes: Vec<&str> = ds2.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        vec!["source.slice-escape", "source.undefined"],
+        "must suppress cascading t.len() error while keeping unrelated error: {ds2:?}"
+    );
+    assert!(
+        ds2[1].message.contains("missing_name"),
+        "unrelated diagnostic must name missing_name: {ds2:?}"
+    );
+
+    // Valid neighbor still compiles cleanly.
+    accepts(&format!("{OWNER} return s.len()\n}}\n"));
+}
+
+#[test]
 fn plan1347_v03_slice_is_not_captured_by_a_closure() {
     let f = rejects(
         &format!("{OWNER} var f = fn () int {{ return s[0] }}\n return f()\n}}\n"),

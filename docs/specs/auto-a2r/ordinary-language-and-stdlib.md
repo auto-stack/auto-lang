@@ -33,8 +33,10 @@
 - 绑定器全局图（init_order/module_init_fns）→ `static mut` 零值+init 链包装器前置；module.global 访问器→`GlobalRead/GlobalWrite`。标量域。
 
 ### 借用/move（A2R 具名拒）
-- 普通面整体移动=纯局部绑定（HIR 无 Move 节点）→ owned 源局部杀；A2R 具名拒 `use-after-move`（mir.use-after-move 的 A2R 形式）；Assign 复活。
-- MoveOwn 参数按值传递+消费过滤（wrap 释放+temp 名）；View+Variant 调用点克隆（源保活）。
+- 普通面整体移动=纯局部绑定（HIR 无 Move 节点）与显式 `.move`（HIR `Move` 节点）→ `List`/`Array`/`StrOwned` 与含拥有资源的记录（`record.resource == true`）在显式 `.move` 时均杀源局部，移后再读或字段写入具名拒 `a2x.unsupported-expr`（含 `use-after-move`，与 AV `mir.use-after-move` 等价）；纯标量记录维持按值复制并在 `entry_language` 拒显式 `.move`（`a2x.ownership-required`）。
+- 整局部赋值（`Assign Local`）在右值求值与旧值 `replace_frees` 判定（已移动局部不释放旧槽）之后复活根局部；分支合并按含早退感知的并集计算（不从已返回分支继承 kill，非返回任一支的未恢复 kill 仍使汇合后读取失效）。
+- 借入嵌套行传列表视图参数（`total(a[0])`，`PLAN-1360` 闭合 `D-1346-03`）：`language` 通道在调用点通过单次求值的 `a2x_coll_list_alias` 共享句柄绑定传 `&mut A2xList<E>`，保持原所有者存活/释放，非法下标仍跑期陷阱 `trap:ListIndex`。
+- MoveOwn 参数按值传递+消费过滤（wrap 释放+temp 名，`Move` 参数直接识别不二次求值）；View+Variant 调用点克隆（源保活）。
 
 ### 错误/捕获（跨帧）
 - `fail(msg)` 经帧错误槽（thread-local）跨帧携带消息。
