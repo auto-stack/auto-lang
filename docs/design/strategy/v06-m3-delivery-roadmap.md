@@ -86,7 +86,7 @@ Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Window
 
 | 代号 | 主责与计划 | 依赖及工作 | 交付与验收 |
 |---|---|---|---|
-| A04a | auto-lang · [1354 公共语料](../../plans/1354-m3-public-case-and-array-oracles.md) | A01。核 23 个 Case、43 个待核格和定长旧预期 | 分端验证实际行为与近邻反例 |
+| A04a | auto-lang · [1354 公共语料](../../plans/archive/1354-m3-public-case-and-array-oracles.md) | A01。✅ **已交付归档**（`503ece8859`；`745 Case / 2859 检查`，补齐 23 Case/43 格及 8 个定长 `[N]T` 正反例） | 四端按独立预期实跑 `79/79` 通过；`1168.closure-shared-capture-counts` AC 锁具名拒绝 `mn.unsupported.capture` |
 | A04b | auto-lang · [1358 基础语义](../../plans/1358-m3-scalar-expression-and-text-boundaries.md) | A04a。补表达式、控制流、位宽、浮点与文本 | 同源求值顺序、结果及失败边界有实证 |
 | A04c | auto-lang · [1359 数组与切片](../../plans/1359-m3-array-slice-and-store-parity.md) | 先独立修旧材料路径，后接 A04a、A04b 的语料 | 长度、诊断、只读边界与恢复不退化 |
 | A05a | auto-lang · [1360 借用与移动](../../plans/1360-m3-a2r-borrows-and-moves.md) | A01、A03。接收 A04c 的共享文件 | 嵌套行实跑通过，非法移后再读受控拒绝，切片逃逸诊断准确 |

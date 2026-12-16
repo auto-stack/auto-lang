@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1354
-status: drafting
+status: archived
 feature_name: M3 W2 A04a · 补齐公共语言检查与定长数组预期
 author: [Codex]
 created_at: 2026-12-16
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/language-feature-matrix.m
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -108,17 +108,36 @@ work 做定向反例和受影响完整组，review 独立核查，merge 核冻�
 
 确认执行后按仓规建组 `D:/autostack/.wt/lang-1354/auto-lang`、分支 `plan-1354-dev`，配套 auto-down，禁止链接。主检出只做计划簿记。任务登记沿用以下 ID，逐项完成后在 §9 记证据。
 
-- [ ] T-01（owner_stage work，接 A01）按 §6 在原 suite 固定清单与基线，逐个核 §5.1 适用性，交 V-01、AC-01。
-- [ ] T-02（owner_stage work，接 T-01）为 01、02、03、05 四文件补 40 个目标判据，保留原 AC 断言，交 V-02、AC-02。
-- [ ] T-03（owner_stage work，接 T-01）核 07、15、17 三个原源的直接 AC 合同与实际产物，交 V-01、02、AC-01、02。
-- [ ] T-04（owner_stage work，接 T-01）修订 07 的旧定长预期与说明，接入同源正反例，交 V-03、AC-03。
-- [ ] T-05（owner_stage work，接 T-02～04）按 §6 复验四视图、核差分、拟定 SD-01/02 和交接清单，交 V-04、AC-01～03。
-- [ ] T-06（owner_stage review，接 T-05）独立复审 AC-04，核 `git diff --check`、格式、警告和残留调试，记录未决问题。
-- [ ] T-07（owner_stage merge，接 T-06 通过）按 AC-05 核冻结门禁，合入、回读规范与分工，移入 `docs/plans/archive/`，对账清理本计划材料并刷新登记，逐树跑 wt-guard.ps1 确认 clean 后移除专树和分支。
+- [✅] T-01（owner_stage work，接 A01）按 §6 在原 suite 固定清单与基线，逐个核 §5.1 适用性，交 V-01、AC-01。
+- [✅] T-02（owner_stage work，接 T-01）为 01、02、03、05 四文件补 40 个目标判据，保留原 AC 断言，交 V-02、AC-02。
+- [✅] T-03（owner_stage work，接 T-01）核 07、15、17 三个原源的直接 AC 合同与实际产物，交 V-01、02、AC-01、02。
+- [✅] T-04（owner_stage work，接 T-01）修订 07 的旧定长预期与说明，接入同源正反例，交 V-03、AC-03。
+- [✅] T-05（owner_stage work，接 T-02～04）按 §6 复验四视图、核差分、拟定 SD-01/02 和交接清单，交 V-04、AC-01～03。
+- [✅] T-06（owner_stage review，接 T-05）独立复审 AC-04，核 `git diff --check`、格式、警告和残留调试，记录未决问题。
+- [✅] T-07（owner_stage merge，接 T-06 通过）按 AC-05 核冻结门禁，合入、回读规范与分工，移入 `docs/plans/archive/`，对账清理本计划材料并刷新登记，逐树跑 wt-guard.ps1 确认 clean 后移除专树和分支。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1354 r1 · outcome: pass · next: work（确认执行并满足首步前置后）。只完成立项和静态核查，未执行验证。后续记录提交、命令、退出码、选择和执行数、排除原因、准备与发现、执行与清理及总耗时、首败和重放、复审结论与清理量。原始材料不入库。
+
+2026-12-16 · stage: review+merge · delivery_commit: `503ece88599e07adbae2009664136a4227178b55` · outcome: pass（`git diff --check master..503ece8859` 0 错误，10 文件 +920/-42 行）：
+- **修改前/后身份清单对账（`V-01`、`V-04`）**：
+  - `inventory-before.json`（SHA-256 `3C9AD95CDEEB21462956046EAB2DF135F75A96E80DEBFA301EF2803D2069FF14`）：**737 Case / 2,784 声明行**（`av` 649 RUN、`ac-direct` 551 RUN + 115 SKIP、`a2r` 565 RUN、`a2py` 644 RUN + 2 SKIP）。
+  - `inventory-after.json`（SHA-256 `25C64CCA40C173ECAFBC3AFF637471DD51CEF679DC9C782081B9E9977AF3FDCB`）：**745 Case / 2,859 声明行**（`av` 677 RUN、`ac-direct` 562 RUN + 115 SKIP、`a2r` 593 RUN、`a2py` 652 RUN + 2 SKIP）。净增 +8 Case（`av.parity.1348.*`）、+75 RUN 检查（T-02 +40，T-03 +3，T-04 +32）；原 23 Case 的 `### Auto` 源码摘要、既有 `### Probe ac-direct` 与 115/2 跳过零变动，仅 `av.parity.1346.length-prefix-stays-rejected` 四端 oracle 由陈旧 `parse/source.unsupported` 更新为 live `1` / `value:1`（改前实跑 4/4 FAIL，改后 4/4 PASS）。
+- **分步关键事实（`V-02`、`V-03`）**：
+  - `T-02`：20 个 `lang.*` Case（`01_controls` 5、`02_basics` 10、`03_numbers` 4、`05_calls` 1）补齐 `av`、`a2r` 共 40 项检查（初 run 捕获 `02_basics/200-entry-missing` AV 为 `verify/lower`、A2R 为 `backend/a2x.entry`；`160/170/190` AV/A2R 为 `verify/source.type-mismatch`；`03_numbers/180,190` 除零陷阱 AV 为 `av.trap.div-by-zero`、A2R 为 `trap:DivByZero`，修正并纠正误及 `140/150/210` 的编辑后 60/60 PASS）。
+  - `T-03`：`1168.nested-index-place-sequence`（`exit=78`）与 `1090.wait-chain-interleave`（`exit=42` + stdout `before`/`other`/`after`/`42`）直接 AC PASS；`1168.closure-shared-capture-counts` 直接 AC 实跑按 [native-closures-source.md](../specs/auto-ac/native-closures-source.md) §5.1 有限闭包域具名拒绝 `typecheck/mn.unsupported.capture`（已锁为具名反例，不转 `#ignore`，1/1 PASS）。
+  - `T-04`：`av.parity.1346.length-prefix-stays-rejected` 更新为 live 实跑通过；同文件追加 8 个 `av.parity.1348.*` 定长正反例（`16`、`193`、`673`、`2680`、`250`，短字面量 `resolve/source.array-length`，`.push` `resolve/source.array-size`，运行期 `a[3]` 陷阱 AV `av.trap.list-index` / AC `mn.trap.list-index` / A2R+A2Py `trap:ListIndex`），32/32 PASS。
+- **冻结四组全量实跑（`cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity case-a2py-language-parity --out .../run-after`；Windows 排除 Linux/WSL，2026-11-14 裁定）**：
+  - 准备（`--prepare-only --timings`）：`19.885s`（冷基线 `--discover-only` 66.320s + `--prepare-only` 383.447s）；四组驱动总耗时 `597.166s`：
+    - `case-av-language-parity`（`115.21s`）：**675 PASS** / 346 SKIP / 1836 NOT_RUN / **2 ERROR**（均为 W1 既有 Windows `torch` 超时：`py.slicing.1127.numpy-torch`、`py.float-args.1129.torch-lr-computed`，零新增回归）。
+    - `case-ac-language-parity`（`141.58s`）：**PASS**（**562 PASS** / 346 SKIP / 1951 NOT_RUN / 0 FAIL / 0 ERROR）。
+    - `case-a2r-language-parity`（`115.65s`）：**592 PASS** / 346 SKIP / 1920 NOT_RUN / **1 FAIL**（为 W1 既有 `PLAN-1361` 主责缺陷 `av.parity.1090.owned-capture` `rustc E0382`，零新增回归）。
+    - `case-a2py-language-parity`（`221.10s`）：**PASS**（**652 PASS** / 2 SKIP / 2205 NOT_RUN / 0 FAIL / 0 ERROR）。
+  - `verify_v01_v04.py` 核对：79/79 项 `PLAN-1354` 相关检查全部 `PASS`；5/5 负控全部拦截（删行、重行、改既有 oracle、改 `### Auto` source_sha256、SKIP 伪 PASS `av.parity.1122.legacy-global`）。
+- **规范、归档与清理对账**：
+  - `SD-01`（`docs/specs/auto-test-case/feature-organized-corpus.md`）与 `SD-02`（`docs/specs/auto-test-case/language-feature-matrix.md`）已落 `503ece8859`；`v06-m3-delivery-roadmap.md` 与 `v06-m3-wave2.md` 已回填 `A04a` 交付链接与计数。
+  - `D:/autostack/plan-artifacts/plan-1354` 临时产物（**10,484 files / 1,187,437,066 bytes**）随 merge 全删，`policy.json` 刷新为 `deleted-at-merge (no holds)`；`wt-guard.ps1` 检验 `.wt/lang-1354/{auto-lang,auto-down}` 均输出 `clean` 后移除专树与 `plan-1354-dev` 分支。未决后继保持原分工：`A02`/`A09` 更新 CL 差异、A2C 定长拒绝归 `PLAN-1359`、`1346.move-then-read-rejected` A2R 归 `PLAN-1360`、`1090.owned-capture` 归 `PLAN-1361`。
 
 ## 10. 待澄清事项
 
