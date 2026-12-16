@@ -1194,3 +1194,56 @@ independent offset instances above keep `6,15,6` instead of cross-writing.
 Direct AC retains its approved `Shared` capture rejection, and the existing
 `av.parity.1168.closure-shared-capture-counts` filter row is replayed
 unchanged in the complete corpus run.
+
+## Case: 1363-closure-shared-bool-toggle
+id: "av.parity.1363.closure-shared-bool-toggle"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "shared"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    var flag = false
+    let toggle = () => { flag = !flag; return flag }
+    let same = () => { flag = flag; return flag }
+    let read = () => flag
+    if toggle() && same() && read() { return 42 }
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+stage: "typecheck"
+code: "mn.unsupported.capture"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+PLAN-1363 review repair: `flag = !flag` and the bare self-assign `flag = flag`
+are a shared bool cell's self-referential RHS. A2R must materialize the RHS in
+a temporary so its RefCell borrow ends before the LHS `borrow_mut()`; emitting
+both inline would make the generated Rust panic with BorrowMutError. AV and
+A2R execute 42; direct AC retains its approved Shared capture rejection.

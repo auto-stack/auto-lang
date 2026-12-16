@@ -2715,15 +2715,42 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 }
                                 let _ = old;
                             }
+                            let shared_lhs = self.shared_captures.contains(&p.local.0);
+                            let name = self.local_name_of(p.local);
+                            let value = if shared_lhs {
+                                // PLAN-1363 review repair: even an inline RHS
+                                // such as `!flag` or a bare `flag` holds a
+                                // RefCell shared borrow through the assignment
+                                // statement. Materialize every shared-cell RHS
+                                // first so its borrow ends at the semicolon
+                                // before `borrow_mut()` on the next line.
+                                let seq = self.copy_seq;
+                                self.copy_seq += 1;
+                                let temp = format!("__a2x_shared_rhs_{seq}");
+                                let ty_str = self
+                                    .local_ty(p.local)
+                                    .ok()
+                                    .map(|ty| rust_ty_str(self.view, ty))
+                                    .unwrap_or_default();
+                                out.push(RStmt::CollLet {
+                                    name: temp.clone(),
+                                    ty_str,
+                                    mutable: false,
+                                    init: v,
+                                });
+                                RExpr::Local(temp)
+                            } else {
+                                v
+                            };
                             out.push(RStmt::Assign {
                                 // PLAN-1168 T-02 / PLAN-1363 V-05: a SHARED
                                 // capture writes through the shared cell.
-                                name: if self.shared_captures.contains(&p.local.0) {
-                                    format!("*{}.borrow_mut()", self.local_name_of(p.local))
+                                name: if shared_lhs {
+                                    format!("*{name}.borrow_mut()")
                                 } else {
-                                    self.local_name_of(p.local)
+                                    name
                                 },
-                                value: v,
+                                value,
                             });
                             // PLAN-1115 (T-03) / PLAN-1360 T-03: assigning a
                             // whole local revives a previously moved root AFTER

@@ -600,3 +600,18 @@ fn plan1363_two_closures_share_one_mutable_capture_cell() {
         "two closures and their creator share one mutable cell, not private snapshots"
     );
 }
+
+/// PLAN-1363 review repair: a self-referential shared-cell RHS with an inline
+/// unary/bare expression (`flag = !flag`, `flag = flag`) must not keep a
+/// RefCell immutable borrow alive across the mutable borrow on the LHS. The
+/// A2R-generated Rust is covered by the matching corpus case; this AV probe
+/// pins the shared semantics and successful value 42.
+#[test]
+fn plan1363_shared_bool_rhs_borrows_end_before_write() {
+    let src = "fn main() int {\n    var flag = false\n    let toggle = () => { flag = !flag; return flag }\n    let same = () => { flag = flag; return flag }\n    let read = () => flag\n    if toggle() && same() && read() { return 42 }\n    return 0\n}\n";
+    assert_eq!(
+        ok_i32(src),
+        42,
+        "shared bool toggle and self-assign must not cross an active RefCell borrow"
+    );
+}

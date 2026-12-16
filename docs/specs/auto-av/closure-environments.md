@@ -28,7 +28,7 @@ K01、K02、K03、K05 已经由源码编译进入现有闭包 session 执行。K
 
 **PLAN-1363 高阶转交、同步借用与捕获回收（A06b）**：闭包值/命名函数值是拥有句柄。调用同一绑定可重复；把它作为普通函数参数传值会转移该 owner，未先 `.clone()` 的第二次传参仍由共享 MIR 验证以 `mir.use-after-move` 拒绝，不能靠静默复制绕过所有权。显式 `.clone()` 派生独立环境 owner，原值仍可用于后续调用。高阶函数接收两个不同 offset 的捕获闭包时，每次调用保持各自的捕获值（交替读取 5+1、5+10、5+1），不能互相串写；经工厂返回的捕获闭包在调用者帧内跨调用保有环境，作用域退出时最后 owner 释放。同步借用捕获只在静态可证不逃逸的调用面读取原值并保持源槽钉住；把借用闭包交给未知高阶消费者仍以 `source.closure-borrow-escape` 在源码阶段拒绝，嵌套具名函数仍以 `source.nested-fn-no-capture` 拒绝。AV 的合法借用调用和 escape 负控成立；A2R 的 owned-`Borrow` 捕获仍按具名 `a2x.unsupported-op` closure-env debt 拒绝，直接 AC 的 `Borrow`/`Shared` 仍按 `typecheck/mn.unsupported.capture` 有限域拒绝，不因本案放宽。move 捕获的 owned text 在多次调用后由最后 owner 释放，语言错误分支 unwind 也释放环境字段与全部 owned-text 分配（无存活 owner，释放计数与分配计数相符）。
 
-**PLAN-1363 共享可变捕获的多 owner 补充**：`Shared` 标量捕获不只是单个闭包反复调用；creator 与同一作用域内两个及以上闭包（writer/reader 或两个 writer）持有同一 cell，任一方写入之后其他 owner 读到同一状态。独立环境（不同捕获变量或不同绑定）不得因表示复用而串写。AV 与 A2R 的合法共享 writer/reader 均执行该语义；A2R 生成 Rust 时将共享局部及其捕获参数表示为 `Rc<RefCell<T>>` 共享 owner，构造闭包时在 move 之外先 `Rc::clone`，每次读/写只取短借用并逐次把新 `Rc` 传给闭包体，避免多个 `&mut` 同时借用同一局部以及闭包被误做成 `FnOnce`。该表示仅用于既有标量 Copy 有限域，不扩展 owned/aggregate Shared 捕获。
+**PLAN-1363 共享可变捕获的多 owner 补充**：`Shared` 标量捕获不只是单个闭包反复调用；creator 与同一作用域内两个及以上闭包（writer/reader 或两个 writer）持有同一 cell，任一方写入之后其他 owner 读到同一状态。独立环境（不同捕获变量或不同绑定）不得因表示复用而串写。AV 与 A2R 的合法共享 writer/reader 均执行该语义；A2R 生成 Rust 时将共享局部及其捕获参数表示为 `Rc<RefCell<T>>` 共享 owner，构造闭包时在 move 之外先 `Rc::clone`，读只取短借用；构造时先在 move 之外克隆出每个闭包的 `Rc` owner，每次调用再用一个新的 `Rc` 句柄传给闭包体，避免多个 `&mut` 同时借用同一局部以及闭包被误做成 `FnOnce`。对共享 cell 的每个赋值必须先在上一语句把 RHS 物化成临时量，再在下一语句 `borrow_mut()` 写回；这样 `flag = !flag` 或 `flag = flag` 等内联 RHS 的 `Ref` 不会活过 LHS 的可变借用。该表示仅用于既有标量 Copy 有限域，不扩展 owned/aggregate Shared 捕获。
 
 ## 缓存与恢复
 
