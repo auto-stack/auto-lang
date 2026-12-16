@@ -332,7 +332,9 @@ def seed_rust_paths(env, output):
         rustc = root / 'bin/rustc.exe'
         linker = root / 'lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe'
         if root.is_absolute() and rustc.is_file() and linker.is_file():
-            env.update(RUSTC=str(rustc), AC741_RUST_LLD=str(linker))
+            # Changing RUSTC here would invalidate the native runtime build keys
+            # recorded during preparation, including build-free debug runs.
+            env['AC741_RUST_LLD'] = str(linker)
             return str(linker)
     except (OSError, UnicodeError):
         return
@@ -1188,7 +1190,10 @@ def main(argv=None):
             summary['prepared_from'] = str(manifest_path)
             summary['prepared_source_state'] = manifest['source_state']
             summary['debug_tools'] = manifest.get('debug_tools', False)
-            summary['selected_groups'] = [name for entry in manifest['invocations'] for name in entry['groups']]
+            # Ordinary requests can use a superset preparation. Only an explicit
+            # manifest replay replaces the requested plan with the archived one.
+            if args.run_prepared:
+                summary['selected_groups'] = [name for group in plan for name in group['groups']]
         return execute_plan(plan, output, summary, args, prepared_by_index)
 
 

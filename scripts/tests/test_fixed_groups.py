@@ -127,7 +127,12 @@ class RustPathsTests(unittest.TestCase):
             linker.parent.mkdir(parents=True)
             linker.touch()
             fixed.seed_rust_paths(env, root)
-            self.assertEqual(env, {'RUSTC': str(rustc), 'AC741_RUST_LLD': str(linker)})
+            # RUSTC is part of the prepared native library build keys.
+            self.assertEqual(env, {'AC741_RUST_LLD': str(linker)})
+            debug = {'ACE_FIXED_TEST_RUNTIME_MODE': 'run-debug'}
+            self.assertEqual(fixed.seed_rust_paths(debug, root), str(linker))
+            self.assertEqual(debug, {'ACE_FIXED_TEST_RUNTIME_MODE': 'run-debug',
+                                     'AC741_RUST_LLD': str(linker)})
 
 
 class MsvcPathsTests(unittest.TestCase):
@@ -2315,6 +2320,23 @@ class PreparedRunGate(unittest.TestCase):
                 self.assertEqual(manifest, json.loads(path.read_text(encoding='utf-8')))
                 self.assertIsNone(fixed.find_matching_manifest(['ace-lowering', 'ace-source']))
 
+    def test_ordinary_ace_selection_excludes_extra_prepared_groups(self):
+        import fixed_cost
+        expected = fixed_cost.ACE_GROUPS
+        prepared = [*expected, 'ace-artifacts']
+        manifest = {'source_state': 'frozen',
+                    'invocations': [{'groups': [name]} for name in prepared]}
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(fixed, 'execution_lease', functools.partial(REAL_LEASE, Path(temp))), \
+                mock.patch.object(fixed, 'find_matching_manifest',
+                                  return_value=(Path(temp) / 'prepared.json', manifest)), \
+                mock.patch.object(fixed, 'execute_plan', return_value=0) as execute:
+            self.assertEqual(fixed.main(['ace', '--out', str(Path(temp) / 'run')]), 0)
+            plan, _, summary, _, entries = execute.call_args.args
+            self.assertEqual(summary['selected_groups'], expected)
+            self.assertEqual([g['groups'][0] for g in plan], expected)
+            self.assertEqual([e['groups'][0] for e in entries.values()], expected)
+
     def test_ordinary_ace_entry_requires_preparation_before_any_run(self):
         # PLAN-1108 G-03: the missing-preparation branch must be reached through
         # the real lease mechanism on an isolated tree. The production lease of
@@ -2380,6 +2402,7 @@ class PreparedRunGate(unittest.TestCase):
             self.assertEqual(fixed.main(args + ['--test-name', 'just_one', '--ignored']), 0)
             plan, _, summary, options, entries = execute.call_args.args
             self.assertTrue(options.ignored)
+            self.assertEqual(summary['selected_groups'], ['ace-lowering'])
             self.assertEqual(plan[0]['expression'], '(' + expression + ') and test(just_one)')
             self.assertEqual(summary['invocations'], plan)
             self.assertNotIn('required_tests', plan[0])
