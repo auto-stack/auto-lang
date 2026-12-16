@@ -1,6 +1,6 @@
 # v0.6 M3 · Wave 3 语言线实施路线
 
-2026-12-16 · r1 · [联合排期](v06-m3-delivery-roadmap.md#wave-3) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
+2026-12-16 · r1 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
 
 **立项状态**　A06、A07 共八份草案，尚未实施。前置 A01、A04、A05 均已归档，语言线可以独立启动。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
 

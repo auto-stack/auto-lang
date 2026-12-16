@@ -4,7 +4,7 @@
 
 [M3 Wave 2 交接设计](78-v06-aace-and-product-architecture.md#m3-wave2)定义语言修复、AV/RQ、A2R 整包发布和两类安装的边界。各仓计划及可并行条件见 [Wave 2 实施路线](strategy/v06-m3-wave2.md)。
 
-[M3 Wave 3 语言设计](78-v06-aace-and-product-architecture.md#m3-wave3-language)规定函数组合、编译期错误、模块全局和标准库的验收边界。[语言线实施路线](strategy/v06-m3-wave3-language.md)列出 1362～1369 的并行顺序、共享文件及交接条件。
+[M3 Wave 3 语言设计](78-v06-aace-and-product-architecture.md#m3-wave3-language)规定函数组合、编译期错误、模块全局和标准库的验收边界。[语言线实施路线](strategy/v06-m3-wave3-language.md)列出 1362～1369 的并行顺序、共享文件及交接条件。[W3 联合排期](strategy/v06-m3-wave3.md)说明语言、平台、镜像和首批应用如何接续。
 
 [Design 81 · Q0 测试成本与一分钟日常回归](81-q0-test-cost-and-daily.md) 定义 M3 前独立专项的计时、覆盖与长期预算。进度见 [Q0 路线](strategy/q0-test-optimization-roadmap.md)。
 
