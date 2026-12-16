@@ -122,3 +122,83 @@ fn main() int {
         "expected an arity rejection, got {err:?}"
     );
 }
+
+fn plan1363_first_diag(src: &str) -> Diagnostic {
+    compile(src)
+        .expect_err("the PLAN-1363 negative source must be rejected")
+        .into_iter()
+        .next()
+        .expect("a rejection carries a diagnostic")
+}
+
+fn plan1363_span_text<'a>(src: &'a str, d: &Diagnostic) -> &'a str {
+    &src[d.span.start..d.span.end]
+}
+
+/// PLAN-1363 V-02: omitting a required named parameter, repeating a name and
+/// naming a non-parameter all keep `source.argument`, but the primary span is
+/// the unbound call or the offending argument name, not a blanket callee span.
+#[test]
+fn plan1363_argument_errors_point_at_the_call_or_offending_name() {
+    let missing = "\
+fn need(a int, b int = 2) int { return a + b }
+fn main() int {
+    return need(b: 3)
+}
+";
+    let d = plan1363_first_diag(missing);
+    assert_eq!(format!("{:?}", d.stage).to_lowercase(), "bind");
+    assert_eq!(d.code, "source.argument");
+    assert_eq!(plan1363_span_text(missing, &d), "need(b: 3)");
+    assert!(
+        d.message.contains("parameter `a` of `need` is not bound"),
+        "the missing parameter must be named: {}",
+        d.message
+    );
+
+    let duplicate = "\
+fn pair(a int = 1, b int = 2) int { return a * 10 + b }
+fn main() int {
+    return pair(a: 3, a: 4)
+}
+";
+    let d = plan1363_first_diag(duplicate);
+    assert_eq!(d.code, "source.argument");
+    assert_eq!(plan1363_span_text(duplicate, &d), "a: 4");
+    assert!(
+        d.message.contains("argument `a` is passed more than once"),
+        "the repeated name must be named: {}",
+        d.message
+    );
+
+    let unknown = "\
+fn pair(a int = 1, b int = 2) int { return a * 10 + b }
+fn main() int {
+    return pair(a: 1, c: 2)
+}
+";
+    let d = plan1363_first_diag(unknown);
+    assert_eq!(d.code, "source.argument");
+    assert_eq!(plan1363_span_text(unknown, &d), "c");
+    assert!(
+        d.message.contains("`pair` has no parameter named `c`"),
+        "the unknown name must be named: {}",
+        d.message
+    );
+}
+
+/// PLAN-1363 V-02: a default expression is resolved in the empty caller
+/// context, so naming a declared parameter fails at the exact identifier.
+#[test]
+fn plan1363_default_expression_does_not_see_parameters() {
+    let parameter = "\
+fn scale(x int, k int = x) int { return x * k }
+fn main() int {
+    return scale(2)
+}
+";
+    let d = plan1363_first_diag(parameter);
+    assert_eq!(d.code, "source.undefined");
+    assert_eq!(plan1363_span_text(parameter, &d), "x");
+    assert!(d.message.contains('x'), "the rejected name: {}", d.message);
+}

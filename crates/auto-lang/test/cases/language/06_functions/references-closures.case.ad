@@ -881,3 +881,316 @@ legacy.99_idiom2.d01b_nested_fn_capture (4f0a9f0abc20f45f; legacy
 vm-error/error-presence oracle): the named rejection a nested fn item
 cannot capture outer locals — the exact AV face of the legacy
 error-presence lane, never a silent 0.
+
+## Case: 1363-closure-hof-two-offsets
+id: "av.parity.1363.closure-hof-two-offsets"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "higher-order"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn alternating(a fn(int)int, b fn(int)int) int {
+    print(a(5))
+    print(b(5))
+    print(a(5))
+    return 42
+}
+fn main() int {
+    let plus1 = (x int) => x + 1
+    let plus10 = (x int) => x + 10
+    return alternating(plus1, plus10)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+6
+15
+6
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+6
+15
+6
+value:42
+```
+
+### Notes
+
+V-03: `a` is the same offset-1 closure environment called twice through one
+function parameter, alternating with the independent offset-10 instance.
+Output `6,15,6` rejects both a shared overwritten environment and private
+snapshots that fail to preserve the captured offsets.
+
+## Case: 1363-hof-named-default-argument
+id: "av.parity.1363.hof-named-default-argument"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "defaults"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn apply(f fn(int)int, x int, extra int = 0) int { return f(x) + extra }
+fn main() int {
+    let k = 1
+    let inc = (x int) => x + k
+    return apply(x: 41, f: inc)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+T-04 integration: the named arguments bind closure value `f: inc` and `x: 41`;
+the omitted `extra` fills from its default 0 in the caller. The closure keeps
+its captured `k=1`, so `inc(41)+0=42` through the ordinary three-lane chain.
+
+## Case: 1363-closure-borrow-sync
+id: "av.parity.1363.closure-borrow-sync"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "borrow"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let s Str = "abcdef"
+    let size = () => { return s.len() }
+    return size()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 6
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+stage: "typecheck"
+code: "mn.unsupported.capture"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "backend"
+code: "a2x.unsupported-op"
+
+### Notes
+
+V-04 legal lane on AV: the borrow-capturing closure is called synchronously
+inside the owning scope and reads the original text length 6. A2R keeps its
+existing named `lowering/a2x.unsupported-op` closure-env-unit debt for an
+owned-Borrow capture, and direct AC keeps its approved finite-domain
+`typecheck/mn.unsupported.capture` rejection. Neither rejection is widened or
+hidden by this plan.
+
+## Case: 1363-closure-borrow-escape-rejects
+id: "av.parity.1363.closure-borrow-escape-rejects"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "negative"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn apply(f fn()int) int { return f() }
+fn main() int {
+    let s Str = "abcdef"
+    let size = () => { return s.len() }
+    return apply(size)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.closure-borrow-escape"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.closure-borrow-escape"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.closure-borrow-escape"
+
+### Notes
+
+V-04 escape variant: handing the borrow-capturing closure to another function
+is rejected before lowering on all three lanes; no dangling view or success
+value can be delivered. The existing `120-nested-fn-capture` row keeps the
+distinct named `source.nested-fn-no-capture` boundary unchanged.
+
+## Case: 1363-closure-owned-text-capture
+id: "av.parity.1363.closure-owned-text-capture"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "resource"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let s Str = "hello"
+    let f = move (n int) => { return s.len() + n }
+    return f(36) + f(37)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 83
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 83
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:83
+```
+
+### Notes
+
+V-03 resource control: owned text `hello` is transferred into the move
+closure and survives two calls through the same environment: f(36)=41 and
+f(37)=42. The AV unit test also holds the execution ledger and asserts every
+owned-text allocation is freed and no owner survives frame exit.
+
+## Case: 1363-closure-shared-writer-reader
+id: "av.parity.1363.closure-shared-writer-reader"
+tags: ["av-language-parity", "plan-1363", "functions", "closures", "shared"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    var state = 0
+    let bump = () => { state = state + 1; return state }
+    let peek = () => state
+    let a = bump()
+    let b = peek()
+    state = state + 1
+    let c = bump()
+    let d = peek()
+    if a == 1 && b == 1 && c == 3 && d == 3 { return 63 }
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 63
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+stage: "typecheck"
+code: "mn.unsupported.capture"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:63
+```
+
+### Notes
+
+V-05 shared-state neighbor: writer `bump`, reader `peek`, and their creator
+share one mutable cell. The first bump/peek observe 1, then the creator writes
+2 directly, and the next bump/peek observe 3, so the result is 63. The
+independent offset instances above keep `6,15,6` instead of cross-writing.
+Direct AC retains its approved `Shared` capture rejection, and the existing
+`av.parity.1168.closure-shared-capture-counts` filter row is replayed
+unchanged in the complete corpus run.

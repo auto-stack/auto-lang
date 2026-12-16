@@ -12,7 +12,8 @@
 //! pipe desugar and its neighbor rejections.
 
 use ace_av_core::abc::AbcBytes;
-use ace_av_core::av::{execute, CancelFlag, ExecLimits};
+use ace_av::console_host::ConsoleCapture;
+use ace_av_core::av::{execute, execute_sched, CancelFlag, ExecLimits};
 use ace_av_core::contract::{ExecOutcome, Value};
 use ace_av_core::{abc_verify, mir_verify};
 
@@ -276,5 +277,45 @@ fn plan1362_anchored_return_chain_runs_while_unanchored_cycle_rejects() {
         (stage.as_str(), code.as_str()),
         ("bind", "source.inference"),
         "the unanchored cycle is rejected before lowering to any backend scheduler"
+    );
+}
+
+// ---- PLAN-1363: named evaluation order and default-argument diagnostics ----
+
+fn plan1363_run_capture(src: &str) -> (ExecOutcome, Vec<u8>) {
+    let compiled = ace_core::source::compile_language_source(src, "p1363.at", &[])
+        .unwrap_or_else(|d| panic!("Auto-profile compile failed: {d:?}"));
+    let mir = ace_lowering::lower_checked_auto_language(&compiled.checked, "d_main", 0x1363)
+        .expect("auto-language lowering");
+    mir_verify::verify_mir(&mir).expect("MIR verifies");
+    let wire: AbcBytes = encode(&mir);
+    let loaded = abc_verify::verify_abc_bytes(&wire.to_flat(), &mir.owner).expect("AVAD admits");
+    let mut capture = ConsoleCapture::default();
+    let (out, _trace) = execute_sched(
+        &loaded,
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+        &mut capture,
+    );
+    (out, capture.stdout)
+}
+
+/// PLAN-1363 V-02: explicit named arguments are evaluated left-to-right in
+/// source order (b's 2 before a's 1) and then bound by name to make 12.
+#[test]
+fn plan1363_named_arguments_evaluate_in_source_order_with_side_effects() {
+    let src = "fn mark(v int) int { print(v); return v }\nfn pack(a int, b int) int { return a * 10 + b }\nfn main() int {\n    return pack(b: mark(2), a: mark(1))\n}\n";
+    let (out, stdout) = plan1363_run_capture(src);
+    match out {
+        ExecOutcome::Success {
+            value: Value::I32(v),
+            ..
+        } => assert_eq!(v, 12, "a=1,b=2 by name"),
+        other => panic!("expected i32 success, got {other:?}"),
+    }
+    assert_eq!(
+        String::from_utf8(stdout).expect("UTF-8 stdout"),
+        "2\n1\n",
+        "side effects happen in source order, not parameter order"
     );
 }

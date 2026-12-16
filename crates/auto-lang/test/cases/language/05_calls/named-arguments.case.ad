@@ -42,3 +42,350 @@ exit: 0
 ```text
 value:73
 ```
+
+## Case: 1363-default-marker-missing-only
+id: "av.parity.1363.default-marker-missing-only"
+tags: ["av-language-parity", "plan-1363", "calls", "defaults"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn mark(v int) int { print(v); return v }
+fn twice(x int, n int = mark(7)) int { return x * n }
+fn main() int {
+    var total = 0
+    for i in 0..2 {
+        total = total + twice(6)
+    }
+    total = total + twice(6, 10)
+    return total
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 144
+
+#### stdout
+
+```text
+7
+7
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 144
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+7
+7
+value:144
+```
+
+### Notes
+
+V-01: two dynamic calls through one omitted-default site each evaluate `mark(7)`
+in the caller, printing `7` twice. The explicit `twice(6, 10)` evaluates no
+marker and contributes 60; the three calls total 42+42+60=144. A duplicate or
+callee-side evaluation would change both stdout and the result.
+
+## Case: 1363-default-named-hole-marker
+id: "av.parity.1363.default-named-hole-marker"
+tags: ["av-language-parity", "plan-1363", "calls", "defaults"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn mark(v int) int { print(v); return v }
+fn box(a int = mark(40), b int = mark(2)) int { return a + b }
+fn main() int {
+    return box(b: 2) + box(a: 5)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 49
+
+#### stdout
+
+```text
+40
+2
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 49
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+40
+2
+value:49
+```
+
+### Notes
+
+V-01: `box(b: 2)` fills only the omitted declaration slot `a` with mark(40);
+`box(a: 5)` fills only omitted `b` with mark(2). The two holes are distinct:
+42 + 7 = 49, with one marker each and no marker for the explicitly named slot.
+
+## Case: 1363-named-source-order-markers
+id: "av.parity.1363.named-source-order-markers"
+tags: ["av-language-parity", "plan-1363", "calls", "named-arguments"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn mark(v int) int { print(v); return v }
+fn pack(a int, b int) int { return a * 10 + b }
+fn main() int {
+    return pack(b: mark(2), a: mark(1))
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 12
+
+#### stdout
+
+```text
+2
+1
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 12
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+2
+1
+value:12
+```
+
+### Notes
+
+V-02: named arguments evaluate in source order (`mark(2)` then `mark(1)`), but
+bind by name so `a=1,b=2` returns 12. Parameter order evaluation would print
+`1` then `2`; positional binding would return 21.
+
+## Case: 1363-default-missing-required-rejects
+id: "av.parity.1363.default-missing-required-rejects"
+tags: ["av-language-parity", "plan-1363", "calls", "defaults", "negative"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn need(a int, b int = 2) int { return a + b }
+fn main() int {
+    return need(b: 3)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.argument"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.argument"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.argument"
+
+### Notes
+
+V-02: a default fills only a defaulted slot. The named call omits required `a`,
+so all three lanes reject with `source.argument` before any backend runs.
+
+## Case: 1363-default-duplicate-name-rejects
+id: "av.parity.1363.default-duplicate-name-rejects"
+tags: ["av-language-parity", "plan-1363", "calls", "defaults", "negative"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn pair(a int = 1, b int = 2) int { return a * 10 + b }
+fn main() int {
+    return pair(a: 3, a: 4)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.argument"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.argument"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.argument"
+
+### Notes
+
+V-02: explicit duplicate `a` is not repaired by the declared defaults for
+`a` or `b`; the frozen `source.argument` family remains.
+
+## Case: 1363-default-unknown-name-rejects
+id: "av.parity.1363.default-unknown-name-rejects"
+tags: ["av-language-parity", "plan-1363", "calls", "defaults", "negative"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn pair(a int = 1, b int = 2) int { return a * 10 + b }
+fn main() int {
+    return pair(a: 1, c: 2)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.argument"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.argument"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.argument"
+
+### Notes
+
+V-02: `c` names no declared parameter. A default for `b` does not absorb the
+unknown name; the call is rejected as `source.argument` on every lane.
+
+## Case: 1363-default-parameter-reference-rejects
+id: "av.parity.1363.default-parameter-reference-rejects"
+tags: ["av-language-parity", "plan-1363", "calls", "defaults", "negative"]
+links: ["PLAN-1363"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn scale(x int, k int = x) int { return x * k }
+fn main() int {
+    return scale(2)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.undefined"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.undefined"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.undefined"
+
+### Notes
+
+V-02: the default expression is resolved in the empty caller context; naming
+declared parameter `x` is a precise `source.undefined` rejection, not a
+parameter capture or a silent zero.

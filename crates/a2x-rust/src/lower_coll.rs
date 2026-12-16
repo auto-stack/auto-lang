@@ -324,6 +324,21 @@ fn lower_coll_fn_with_cleanup(
         copy_seq: 0,
         branch_locals: Vec::new(),
     };
+    // PLAN-1363 V-05: a shared cell can have several live closure owners at
+    // once (a writer and a reader, two writers, or a closure factory's
+    // returned handles). Every Shared capture in this body therefore names a
+    // local represented by `Rc<RefCell<T>>`, including the outer binding that
+    // encloses this closure body. The old `&mut T` representation borrowed
+    // the caller's slot exclusively and rustc rejected the second closure.
+    for e in &f.body.exprs {
+        if let hir::ExprKind::CreateClosure { captures, .. } = &e.kind {
+            for c in captures {
+                if c.mode == hir::CaptureMode::Shared {
+                    w.shared_captures.insert(c.local.0);
+                }
+            }
+        }
+    }
     // param names follow the HIR local table (l<LocalId>_<name>) so body
     // references and the signature agree on one naming
     let mut named_params = Vec::new();
@@ -386,8 +401,11 @@ fn lower_coll_fn_with_cleanup(
             named_params.push(RustParam {
                 name: local_name(&l.name, *idx),
                 ty,
-                mode: hir::ParamMode::MutBorrow,
-                ty_text: Some(format!("&mut {}", rust_ty_str(view, ty))),
+                mode: hir::ParamMode::View,
+                ty_text: Some(format!(
+                    "std::rc::Rc<std::cell::RefCell<{}>>",
+                    rust_ty_str(view, ty)
+                )),
             });
             continue;
         }
@@ -768,11 +786,13 @@ struct CollLower<'a, 'v> {
     /// `a2x_coll_fail` shape.
     lang_channel: bool,
     drop_on_error_return: bool,
-    /// PLAN-1168 T-02 (D-1145-03): Capture-role locals whose capture mode
-    /// is SHARED (the var-cell write-through). Their Rust binding is an
-    /// exclusive borrow of the enclosing binding (`&mut T`), so body
-    /// reads dereference and body writes store through it — a write inside
-    /// the closure is visible to the caller (AV alias semantics).
+    /// PLAN-1168 T-02 / PLAN-1363 V-05: locals represented by a shared
+    /// `Rc<RefCell<T>>` cell because a closure captures them in Shared
+    /// (var-cell write-through) mode. This includes both the outer binding
+    /// in the current function and its capture-role bindings in a closure
+    /// body. Reads borrow the cell, writes borrow it mutably, and each
+    /// closure receives an `Rc::clone` so several live closures observe the
+    /// same state (AV alias semantics) without exclusive `&mut` borrows.
     shared_captures: std::collections::HashSet<u32>,
     copy_seq: u32,
     branch_locals: Vec<std::collections::HashSet<u32>>,
@@ -2365,35 +2385,56 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             init: v,
                         });
                     } else {
-                        // closure-typed locals infer at their binding
-                        // (annotation-free — `impl Trait` is not a binding
-                        // type; the compute lane's rule).
-                        let ty_str = match ty {
-                            Ty::Closure(_) => String::new(),
-                            _ => rust_ty_str(self.view, ty),
-                        };
-                        out.push(RStmt::CollLet {
-                            name: self.local_name_of(*local),
-                            ty_str,
-                            // PLAN-1168 T-02 (D-1145-03): a closure with a
-                            // SHARED capture mutates through its `&mut`
-                            // environment, so calling it needs a mutable
-                            // binding (FnMut).
-                            mutable: self.local_needs_mut(local.0)
-                                // PLAN-1168 T-02: a closure-typed local is
-                                // called through a mutable binding (`impl
-                                // FnMut`), and a shared-capture literal
-                                // mutates its environment as well.
-                                || matches!(ty, Ty::Closure(_))
-                                || matches!(
-                                    &self.f.body.exprs[value.0 as usize].kind,
-                                    hir::ExprKind::CreateClosure { captures, .. }
-                                        if captures
-                                            .iter()
-                                            .any(|c| c.mode == hir::CaptureMode::Shared)
-                                ),
-                            init: v,
-                        });
+                        if self.shared_captures.contains(&local.0) {
+                            // PLAN-1363 V-05: the declared var is itself the
+                            // shared cell, so outer reads/writes and every
+                            // closure owner use the same interior-mutable
+                            // handle without an exclusive borrow.
+                            let inner_ty = rust_ty_str(self.view, ty);
+                            out.push(RStmt::CollLet {
+                                name: self.local_name_of(*local),
+                                ty_str: format!("std::rc::Rc<std::cell::RefCell<{inner_ty}>>"),
+                                mutable: false,
+                                init: RExpr::PlainCall {
+                                    func: "std::rc::Rc::new".into(),
+                                    args: vec![RExpr::PlainCall {
+                                        func: "std::cell::RefCell::new".into(),
+                                        args: vec![v],
+                                    }],
+                                },
+                            });
+                        } else {
+                            // closure-typed locals infer at their binding
+                            // (annotation-free — `impl Trait` is not a binding
+                            // type; the compute lane's rule).
+                            let ty_str = match ty {
+                                Ty::Closure(_) => String::new(),
+                                _ => rust_ty_str(self.view, ty),
+                            };
+                            out.push(RStmt::CollLet {
+                                name: self.local_name_of(*local),
+                                ty_str,
+                                // PLAN-1168 T-02: closure locals are called
+                                // through a mutable binding for the existing
+                                // FnMut closure forms. PLAN-1363's shared
+                                // cells are interior-mutable; the annotation
+                                // stays conservative for related literals.
+                                mutable: self.local_needs_mut(local.0)
+                                    // PLAN-1168 T-02: a closure-typed local is
+                                    // called through a mutable binding (`impl
+                                    // FnMut`), as are closure literals in the
+                                    // captured-shared family.
+                                    || matches!(ty, Ty::Closure(_))
+                                    || matches!(
+                                        &self.f.body.exprs[value.0 as usize].kind,
+                                        hir::ExprKind::CreateClosure { captures, .. }
+                                            if captures
+                                                .iter()
+                                                .any(|c| c.mode == hir::CaptureMode::Shared)
+                                    ),
+                                init: v,
+                            });
+                        }
                     }
                 }
                 hir::Stmt::Return { value } => {
@@ -2675,10 +2716,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 let _ = old;
                             }
                             out.push(RStmt::Assign {
-                                // PLAN-1168 T-02 (D-1145-03): a SHARED
-                                // capture writes THROUGH the caller's cell.
+                                // PLAN-1168 T-02 / PLAN-1363 V-05: a SHARED
+                                // capture writes through the shared cell.
                                 name: if self.shared_captures.contains(&p.local.0) {
-                                    format!("*{}", self.local_name_of(p.local))
+                                    format!("*{}.borrow_mut()", self.local_name_of(p.local))
                                 } else {
                                     self.local_name_of(p.local)
                                 },
@@ -3430,11 +3471,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         e.span.end
                     )));
                 }
-                // PLAN-1168 T-02 (D-1145-03): a SHARED (var-cell) capture
-                // binds as `&mut T`; every read observes the caller's cell.
+                // PLAN-1168 T-02 / PLAN-1363 V-05: a SHARED (var-cell)
+                // binding is an `Rc<RefCell<T>>`; every read observes the
+                // same cell through a short immutable borrow.
                 let name = self.local_name_of(local);
                 if self.shared_captures.contains(&local.0) {
-                    return Ok(RExpr::Local(format!("*{name}")));
+                    return Ok(RExpr::Local(format!("*{name}.borrow()")));
                 }
                 Ok(RExpr::Local(name))
             }
@@ -3596,11 +3638,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             }
                         }
                         hir::CaptureMode::Shared => {
-                            // PLAN-1168 T-02 (D-1145-03): the var-cell
+                            // PLAN-1168 T-02 / PLAN-1363 V-05: the var-cell
                             // write-through. The body's Capture param is an
-                            // exclusive borrow (`&mut T`), so the literal
-                            // lends the enclosing binding; a nested closure
-                            // re-lends the outer cell it already holds.
+                            // `Rc<RefCell<T>>`; every closure owner receives
+                            // its own `Rc::clone`, so a writer and a reader
+                            // (or two writers) can be live at the same time
+                            // and observe one state.
                             let ty = self.local_ty(c.local)?;
                             if !matches!(
                                 ty,
@@ -3621,24 +3664,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 )));
                             }
                             let name = self.local_name_of(c.local);
-                            let arg = if self.shared_captures.contains(&c.local.0) {
-                                // nested closure: re-lend the outer cell
-                                RExpr::Local(name)
-                            } else {
-                                // hoist the exclusive borrow OUTSIDE the
-                                // literal: a `move` closure must capture the
-                                // reference, not re-borrow its own copy.
-                                let temp = format!("__cap_ref_{}_{}", id.0, env_args.len());
-                                out.push(RStmt::CollLet {
-                                    name: temp.clone(),
-                                    ty_str: format!("&mut {}", rust_ty_str(self.view, ty)),
-                                    mutable: false,
-                                    init: RExpr::RefMut {
-                                        inner: Box::new(RExpr::Local(name)),
-                                    },
-                                });
-                                RExpr::Local(temp)
-                            };
+                            // Clone the Rc handle OUTSIDE the move closure.
+                            // Mentioning `name.clone()` inside the literal
+                            // would make the `move ||` capture the original
+                            // binding by value and consume it before the next
+                            // sibling closure is created.
+                            let temp = format!("__cap_rc_{}_{}", id.0, env_args.len());
+                            out.push(RStmt::CollLet {
+                                name: temp.clone(),
+                                ty_str: format!(
+                                    "std::rc::Rc<std::cell::RefCell<{}>>",
+                                    rust_ty_str(self.view, ty)
+                                ),
+                                mutable: false,
+                                init: RExpr::Local(format!("{name}.clone()")),
+                            });
+                            // The move closure owns `temp`; each invocation
+                            // lends a fresh Rc handle to the body. Passing
+                            // `temp` bare would move it out on the first call
+                            // and make the closure FnOnce instead of Fn.
+                            let arg = RExpr::Local(format!("{temp}.clone()"));
                             env_args.push(arg);
                         }
                     }
