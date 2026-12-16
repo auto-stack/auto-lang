@@ -1,8 +1,9 @@
-//! PLAN-1348 (Phase D): fixed-length `[N]T` as an AGE store model field.
-//! Component init, event writes and whole-assignment are length-checked;
-//! growth and shrink are rejected by name (never silently degrade to a
-//! dynamic List). `insert`/`remove` on a fixed field are rejected earlier by the
-//! handler transition check (`widget-runtime-handler`), D-1348-02.
+//! PLAN-1348 (Phase D) + PLAN-1359 (T-03b): fixed-length `[N]T` as an AGE
+//! store model field. Component init, event writes and whole-assignment are
+//! length-checked; growth and shrink (`push`/`insert`/`remove`/`clear`) are
+//! rejected uniformly as `source.array-size` (never silently degrade to a
+//! dynamic List). Unrelated invalid handlers still fail with
+//! `source.age.widget-runtime-handler`.
 
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::compile_age_package_widget_runtime;
@@ -169,7 +170,7 @@ fn age_fixed_model_field_init_and_event_writes() {
             .cells.insert(0, 4)
         }",
         "Grid.Reset()",
-        "source.age.widget-runtime-handler",
+        "source.array-size",
     );
     check_age_fixed_model_field(
         "event-shrink-remove",
@@ -178,6 +179,17 @@ fn age_fixed_model_field_init_and_event_writes() {
         "Reset",
         "        .Reset -> {
             .cells.remove(0)
+        }",
+        "Grid.Reset()",
+        "source.array-size",
+    );
+    check_age_fixed_model_field(
+        "unrelated-foreign-handler-still-widget-runtime-handler",
+        "[3]int",
+        "[1, 2, 3]",
+        "Reset",
+        "        .Reset -> {
+            .cells.mystery()
         }",
         "Grid.Reset()",
         "source.age.widget-runtime-handler",

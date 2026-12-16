@@ -365,3 +365,5 @@ mod plan1216_wave5l;
 mod plan1348_cross_package;
 #[path = "cases/plan1348_age_fixed_model.rs"]
 mod plan1348_age_fixed_model;
+#[path = "cases/plan1359_fixed_array_push_literal.rs"]
+mod plan1359_fixed_array_push_literal;

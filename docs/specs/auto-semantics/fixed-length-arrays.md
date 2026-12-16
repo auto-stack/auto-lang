@@ -19,8 +19,9 @@
 - 负长度与超过元素上限的长度在分配前拒绝：`source.array-length`。
 - 可按下标替换元素；整体赋值的右值必须是同长度同元素类型的数组。
 - `push`/`insert`/`pop`/`remove`/`clear` 不能作用于定长维：静态可见时 `source.array-size`。
-- 定长数组作为拥有值传入 `push` 时按 List 规则需要 `.move`；数组字面量不能直接作为 `push` 的实参
-  （先绑定到带类型的局部量，见 §6）。
+- 定长数组作为拥有值传入 `push` 时按 List 规则需要 `.move`；向 `[][N]T` 传入字面量实参时按目标元素 `[N]T`
+  定型并检查长度（`[1, 2, 3].move` 与先绑局部 `[3]int` 再 `.move` 等价，不带 `.move` 仍拒 `source.move-required`；
+  动态 `[]T` 局部不能隐式转为 `[N]T`，报 `source.array-convert`）。
 - 下标越界在运行期受控失败（同 List）。
 
 ## 3. 切片
@@ -44,7 +45,8 @@
 | A2R | 支持（`A2xArray<E, N>` 是带 `fixed` 标志的列表别名，运行期守卫增删） |
 | A2Py | 支持（`A2xList.fixed` 运行期守卫） |
 | A2TS | 具名拒绝 `a2ts.array-unsupported` |
-| A2C | 未接线；定长数组在该出口无专门测试（见债务记录） |
+| A2C | 具名拒绝 `a2x.unsupported-type`（在 `Family::Collections` 下拒绝 `[N]T` 并保留合法动态列表对比，见 [plan1359_fixed_array_reject.rs](../../../crates/a2x-c/tests/plan1359_fixed_array_reject.rs)） |
+| Store 恢复 | `capture_store`/`install_store` 与 `routed_transaction` 对重索引消费方恢复 `fixed` 标记、拒不兼容 `N`、拒同 schema 坏载荷且不污染原状态（见 `store::tests` 与 [plan1359_fixed_array_store_recovery.rs](../../../crates/av/tests/cases/plan1359_fixed_array_store_recovery.rs)） |
 
 ## 6. 未支持与已知边界
 
@@ -53,5 +55,4 @@
 - 常量下标的越界不在编译期报告（运行期受控失败）。
 - API 生成：传输布局保持 `Vec<T>`/JSON 数组；Tauri 命令在调用适配层之前逐维校验长度，
   不符即 `Err(String)`，命令返回类型因此为 `Result<T, String>`。其他生成入口未接线（记录原拒绝）。
-- AGE：store model 的 `[N]T` 字段按定长处理；`insert`/`remove` 由 handler 转移检查先行拒绝
-  （`source.age.widget-runtime-handler`）而非 `source.array-size`。
+- AGE：store model 的 `[N]T` 字段按定长处理；`push`/`insert`/`remove`/`clear` 统一拒绝为 `source.array-size`（无关非法 handler 调用仍拒 `source.age.widget-runtime-handler`）。

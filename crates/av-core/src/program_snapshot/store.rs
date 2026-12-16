@@ -446,3 +446,310 @@ impl StoreValue {
         ))))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abc_verify::admit_unit_mir;
+    use crate::av::GlobalValue;
+    use crate::contract::AV_PROFILE;
+    use crate::function_code::FunctionCode;
+    use crate::mir::{
+        ArrayTypeRef, FnSig, MirBlock, MirFieldDef, MirFunction, MirGlobal, MirInstr, MirSlot,
+        MirType, OwnerScope, RecordTypeRef, SlotKind, Terminator,
+    };
+
+    fn make_entry_unit(owner: &OwnerScope) -> Arc<FunctionCode> {
+        let mut u = MirModule::new(owner.clone());
+        u.profile = AV_PROFILE.to_string();
+        u.is_unit = true;
+        let t_i32 = u.intern_type(MirType::I32);
+        let sig_ty = u.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: t_i32,
+        }));
+        let c0 = u.intern_const(MirConst::I32(0));
+        u.funcs.push(MirFunction {
+            owner: owner.clone(),
+            name: "main".into(),
+            sig: sig_ty,
+            slots: vec![MirSlot {
+                name: Some("res".into()),
+                kind: SlotKind::Local,
+                ty: t_i32,
+            }],
+            blocks: vec![MirBlock {
+                instrs: vec![MirInstr::Const { dst: 0, value: c0 }],
+                term: Terminator::Return { value: 0 },
+            }],
+            entry: 0,
+            source_snapshot: 1,
+            spans: vec![],
+            env: None,
+        });
+        let loaded = admit_unit_mir(u, owner).unwrap();
+        Arc::new(FunctionCode::admit_unit(loaded, 1).unwrap())
+    }
+
+    fn make_store_module(cell_len: u32, shift_type_ids: bool) -> (MirModule, TypeIdx) {
+        let mut mir = MirModule::new(OwnerScope {
+            schema: crate::contract::MIR_SCHEMA.to_string(),
+            module: if shift_type_ids {
+                "consumer".into()
+            } else {
+                "producer".into()
+            },
+        });
+        if shift_type_ids {
+            // Shift every consumer TypeIdx relative to producer so Store recovery
+            // must canonicalize rather than reuse local TypeIdx integers.
+            mir.intern_type(MirType::Bool);
+            mir.intern_type(MirType::I64);
+            mir.intern_type(MirType::Str);
+        }
+        let t_i32 = mir.intern_type(MirType::I32);
+        let t_cells = mir.intern_type(MirType::Array(ArrayTypeRef {
+            len: cell_len,
+            elem: t_i32,
+        }));
+        let t_row2 = mir.intern_type(MirType::Array(ArrayTypeRef {
+            len: 2,
+            elem: t_i32,
+        }));
+        let t_mat = mir.intern_type(MirType::Array(ArrayTypeRef {
+            len: 2,
+            elem: t_row2,
+        }));
+        let t_rec = mir.intern_type(MirType::Record(RecordTypeRef {
+            owner_module: "store.grid".into(),
+            name: "GridModel".into(),
+            fields: vec![
+                MirFieldDef {
+                    name: "tag".into(),
+                    ty: t_i32,
+                },
+                MirFieldDef {
+                    name: "cells".into(),
+                    ty: t_cells,
+                },
+                MirFieldDef {
+                    name: "matrix".into(),
+                    ty: t_mat,
+                },
+            ],
+        }));
+        mir.globals.push(MirGlobal {
+            name: "Grid".into(),
+            ty: t_rec,
+            mutable: true,
+        });
+        (mir, t_rec)
+    }
+
+    fn alloc_fixed(elems: Vec<Value>) -> Value {
+        let arena = StrArena::new();
+        let len = elems.len();
+        let h = arena.try_alloc_list(elems, len).unwrap();
+        h.rc.borrow_mut().fixed = true;
+        Value::List(h)
+    }
+
+    fn make_snapshot(mir: &MirModule, rec_ty: TypeIdx, tag: i32, cells: Vec<i32>, mat: [[i32; 2]; 2]) -> ProgramSnapshot {
+        let main_fn = make_entry_unit(&mir.owner);
+        let snap = ProgramSnapshot::link_with_globals(
+            vec![main_fn],
+            "main",
+            1,
+            vec![],
+            mir.globals.clone(),
+            &[],
+        )
+        .unwrap();
+        let cells_v = alloc_fixed(cells.into_iter().map(Value::I32).collect());
+        let row0 = alloc_fixed(vec![Value::I32(mat[0][0]), Value::I32(mat[0][1])]);
+        let row1 = alloc_fixed(vec![Value::I32(mat[1][0]), Value::I32(mat[1][1])]);
+        let mat_v = alloc_fixed(vec![row0, row1]);
+        let model = Value::Record(Rc::new(RecordValue {
+            ty: rec_ty,
+            fields: vec![Value::I32(tag), cells_v, mat_v],
+        }));
+        *snap.cells.borrow_mut() = vec![Some(GlobalValue::plain(model))];
+        snap.initialization.set(crate::program_snapshot::InitState::Ready);
+        snap
+    }
+
+    fn read_model(snap: &ProgramSnapshot) -> (i32, Vec<i32>, bool, Vec<(Vec<i32>, bool)>, bool) {
+        let cells = snap.cells.borrow();
+        let Value::Record(rec) = &cells[0].as_ref().unwrap().value else {
+            panic!("expected record");
+        };
+        let Value::I32(tag) = rec.fields[0] else {
+            panic!("expected i32 tag");
+        };
+        let Value::List(ref arr) = rec.fields[1] else {
+            panic!("expected cells list");
+        };
+        let arr_fixed = arr.rc.borrow().fixed;
+        let arr_vals: Vec<i32> = arr
+            .rc
+            .borrow()
+            .elems
+            .iter()
+            .map(|v| match v {
+                Value::I32(n) => *n,
+                _ => panic!("expected i32 element"),
+            })
+            .collect();
+        let Value::List(ref mat) = rec.fields[2] else {
+            panic!("expected matrix list");
+        };
+        let mat_fixed = mat.rc.borrow().fixed;
+        let rows = mat
+            .rc
+            .borrow()
+            .elems
+            .iter()
+            .map(|r| {
+                let Value::List(ref inner) = r else {
+                    panic!("expected inner fixed row");
+                };
+                let fixed = inner.rc.borrow().fixed;
+                let vals = inner
+                    .rc
+                    .borrow()
+                    .elems
+                    .iter()
+                    .map(|v| match v {
+                        Value::I32(n) => *n,
+                        _ => panic!("expected i32 cell"),
+                    })
+                    .collect();
+                (vals, fixed)
+            })
+            .collect();
+        (tag, arr_vals, arr_fixed, rows, mat_fixed)
+    }
+
+    #[test]
+    fn reindexed_consumer_restores_fixed_arrays_and_preserves_fixed_flags() {
+        let (prod_mir, prod_rec) = make_store_module(3, false);
+        let (cons_mir, cons_rec) = make_store_module(3, true);
+        assert_ne!(prod_rec, cons_rec, "local TypeIdx must differ");
+
+        let fields = ["tag".to_string(), "cells".to_string(), "matrix".to_string()];
+        let prod_layout = StoreLayout::new(&prod_mir, 0, &fields).unwrap();
+        let cons_layout = StoreLayout::new(&cons_mir, 0, &fields).unwrap();
+
+        let prod_snap = make_snapshot(&prod_mir, prod_rec, 7, vec![10, 20, 30], [[1, 2], [3, 4]]);
+        let cons_snap = make_snapshot(&cons_mir, cons_rec, 0, vec![0, 0, 0], [[0, 0], [0, 0]]);
+
+        let state = prod_snap.capture_store(&prod_layout, 4096).unwrap();
+        cons_snap
+            .install_store(&cons_mir, &cons_layout, &state)
+            .unwrap();
+
+        let (tag, arr_vals, arr_fixed, rows, mat_fixed) = read_model(&cons_snap);
+        assert_eq!(tag, 7);
+        assert_eq!(arr_vals, vec![10, 20, 30]);
+        assert!(arr_fixed, "outer [3]int must retain fixed flag");
+        assert!(mat_fixed, "outer [2][2]int must retain fixed flag");
+        assert_eq!(rows, vec![(vec![1, 2], true), (vec![3, 4], true)]);
+    }
+
+    #[test]
+    fn incompatible_length_schema_rejects_without_mutating_consumer() {
+        let (prod_mir, prod_rec) = make_store_module(3, false);
+        let (cons_mir, cons_rec) = make_store_module(4, true);
+
+        let fields = ["tag".to_string(), "cells".to_string(), "matrix".to_string()];
+        let prod_layout = StoreLayout::new(&prod_mir, 0, &fields).unwrap();
+        let cons_layout = StoreLayout::new(&cons_mir, 0, &fields).unwrap();
+
+        let prod_snap = make_snapshot(&prod_mir, prod_rec, 7, vec![10, 20, 30], [[1, 2], [3, 4]]);
+        let cons_snap = make_snapshot(&cons_mir, cons_rec, 99, vec![5, 6, 7, 8], [[9, 9], [9, 9]]);
+
+        let state = prod_snap.capture_store(&prod_layout, 4096).unwrap();
+        let err = cons_snap
+            .install_store(&cons_mir, &cons_layout, &state)
+            .unwrap_err();
+        assert_eq!(err, "global.shared-store: incompatible consumer layouts");
+
+        let (tag, arr_vals, _, _, _) = read_model(&cons_snap);
+        assert_eq!(tag, 99);
+        assert_eq!(arr_vals, vec![5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn same_schema_corrupted_array_lengths_reject_atomically() {
+        let (prod_mir, prod_rec) = make_store_module(3, false);
+        let (cons_mir, cons_rec) = make_store_module(3, true);
+
+        let fields = ["tag".to_string(), "cells".to_string(), "matrix".to_string()];
+        let prod_layout = StoreLayout::new(&prod_mir, 0, &fields).unwrap();
+        let cons_layout = StoreLayout::new(&cons_mir, 0, &fields).unwrap();
+
+        let prod_snap = make_snapshot(&prod_mir, prod_rec, 7, vec![10, 20, 30], [[1, 2], [3, 4]]);
+        let cons_snap = make_snapshot(&cons_mir, cons_rec, 99, vec![5, 6, 7], [[9, 9], [8, 8]]);
+
+        let base = prod_snap.capture_store(&prod_layout, 4096).unwrap();
+
+        // Corrupt outer `[3]i32` length alongside a preceding scalar change.
+        let mut bad_outer = StoreState {
+            schema: base.schema.clone(),
+            fields: vec![
+                StoreValue::Scalar(MirConst::I32(42)),
+                StoreValue::List(vec![
+                    StoreValue::Scalar(MirConst::I32(1)),
+                    StoreValue::Scalar(MirConst::I32(2)),
+                ]),
+                StoreValue::List(vec![
+                    StoreValue::List(vec![
+                        StoreValue::Scalar(MirConst::I32(1)),
+                        StoreValue::Scalar(MirConst::I32(2)),
+                    ]),
+                    StoreValue::List(vec![
+                        StoreValue::Scalar(MirConst::I32(3)),
+                        StoreValue::Scalar(MirConst::I32(4)),
+                    ]),
+                ]),
+            ],
+        };
+        let err_outer = cons_snap
+            .install_store(&cons_mir, &cons_layout, &bad_outer)
+            .unwrap_err();
+        assert_eq!(
+            err_outer,
+            "global.shared-store: fixed-length array needs exactly 3 element(s), got 2"
+        );
+        let (tag, arr_vals, arr_fixed, rows, _) = read_model(&cons_snap);
+        assert_eq!(tag, 99);
+        assert_eq!(arr_vals, vec![5, 6, 7]);
+        assert!(arr_fixed);
+        assert_eq!(rows, vec![(vec![9, 9], true), (vec![8, 8], true)]);
+
+        // Corrupt an inner `[2]i32` row length inside `[2][2]i32`.
+        bad_outer.fields[1] = StoreValue::List(vec![
+            StoreValue::Scalar(MirConst::I32(1)),
+            StoreValue::Scalar(MirConst::I32(2)),
+            StoreValue::Scalar(MirConst::I32(3)),
+        ]);
+        bad_outer.fields[2] = StoreValue::List(vec![
+            StoreValue::List(vec![
+                StoreValue::Scalar(MirConst::I32(1)),
+                StoreValue::Scalar(MirConst::I32(2)),
+            ]),
+            StoreValue::List(vec![StoreValue::Scalar(MirConst::I32(3))]),
+        ]);
+        let err_inner = cons_snap
+            .install_store(&cons_mir, &cons_layout, &bad_outer)
+            .unwrap_err();
+        assert_eq!(
+            err_inner,
+            "global.shared-store: fixed-length array needs exactly 2 element(s), got 1"
+        );
+        let (tag, arr_vals, _, rows, _) = read_model(&cons_snap);
+        assert_eq!(tag, 99);
+        assert_eq!(arr_vals, vec![5, 6, 7]);
+        assert_eq!(rows, vec![(vec![9, 9], true), (vec![8, 8], true)]);
+    }
+}

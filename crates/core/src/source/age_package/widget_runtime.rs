@@ -701,6 +701,9 @@ fn add_model(
         let Some(Item::Fn(function)) =
             handler_check_fn(node, index, ordinal, &handler_prefix, true).transpose()?
         else {
+            if let Some(diag) = fixed_array_resize_diag(node, handler) {
+                return Err(vec![diag]);
+            }
             return Err(unsupported("check function"));
         };
         let str_owned_fields: Vec<bool> = function
@@ -1112,6 +1115,110 @@ pub(super) fn return_model(node: &ComponentNode, model: &Ident, instance: usize,
             },
         },
     }
+}
+
+fn fixed_array_resize_diag_walk(
+    stmts: &[ComponentStmt],
+    fields: &BTreeSet<&str>,
+    mut shadowed: BTreeSet<String>,
+) -> Option<Diagnostic> {
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Let { name, .. } => {
+                shadowed.insert(name.name.clone());
+            }
+            ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                if let ExprKind::MethodCall { recv, name, .. }
+                | ExprKind::Method { recv, name, .. } = &call.kind
+                {
+                    if matches!(
+                        name.name.as_str(),
+                        "push" | "insert" | "pop" | "remove" | "clear"
+                    ) {
+                        let target = match &recv.kind {
+                            ExprKind::Field { base, name: field }
+                                if matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+                                    && fields.contains(field.name.as_str()) =>
+                            {
+                                Some(field.name.as_str())
+                            }
+                            ExprKind::Var(id)
+                                if !shadowed.contains(&id.name)
+                                    && fields.contains(id.name.as_str()) =>
+                            {
+                                Some(id.name.as_str())
+                            }
+                            _ => None,
+                        };
+                        if let Some(field) = target {
+                            return Some(text_diag(
+                                "source.array-size",
+                                format!(
+                                    "fixed-length array field `{field}` cannot be resized with `{}`",
+                                    name.name
+                                ),
+                                name.span,
+                            ));
+                        }
+                    }
+                }
+            }
+            ComponentStmt::If { then, els, .. } => {
+                if let Some(d) = fixed_array_resize_diag_walk(then, fields, shadowed.clone()) {
+                    return Some(d);
+                }
+                if let Some(els) = els {
+                    if let Some(d) = fixed_array_resize_diag_walk(els, fields, shadowed.clone()) {
+                        return Some(d);
+                    }
+                }
+            }
+            ComponentStmt::For { name, body, .. } => {
+                let mut inner = shadowed.clone();
+                inner.insert(name.name.clone());
+                if let Some(d) = fixed_array_resize_diag_walk(body, fields, inner) {
+                    return Some(d);
+                }
+            }
+            ComponentStmt::While { body, .. } => {
+                if let Some(d) = fixed_array_resize_diag_walk(body, fields, shadowed.clone()) {
+                    return Some(d);
+                }
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                if let Some(d) = fixed_array_resize_diag_walk(body, fields, shadowed.clone()) {
+                    return Some(d);
+                }
+                if let Some(d) = fixed_array_resize_diag_walk(catch, fields, shadowed.clone()) {
+                    return Some(d);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn fixed_array_resize_diag(node: &ComponentNode, handler: &ComponentHandler) -> Option<Diagnostic> {
+    let fields: BTreeSet<&str> = node
+        .fields
+        .iter()
+        .filter(|field| {
+            matches!(
+                model_type(field, true),
+                Ok(TypeAnn {
+                    kind: TypeRef::FixedArr { .. },
+                    ..
+                })
+            )
+        })
+        .map(|field| field.name.as_str())
+        .collect();
+    if fields.is_empty() {
+        return None;
+    }
+    let shadowed: BTreeSet<String> = handler.params.iter().map(|(name, _)| name.clone()).collect();
+    fixed_array_resize_diag_walk(&handler.stmts, &fields, shadowed)
 }
 
 fn collect_store_call_targets(stmts: &[ComponentStmt], out: &mut BTreeSet<String>) {

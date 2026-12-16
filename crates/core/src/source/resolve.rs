@@ -16893,15 +16893,15 @@ impl<'a, 's> FnResolver<'a, 's> {
             "push" if rargs.len() == 1 => {
                 let arg = rargs.remove(0);
                 let mut value = self.move_marked_value(arg);
-                // PLAN-1348 (D-1348-01): a bracket literal argument has no
-                // typed context at this point and was resolved as a list by
-                // its elements. It is never converted silently: name it.
+                // PLAN-1348 (D-1348-01) / PLAN-1359: dynamic lists stay distinct from
+                // fixed-length `[N]T` even when pushed into `[][N]T`.
                 if let VT::Array(ai) = elem {
                     if let VT::List(l) = value.vt {
                         if self.coll.lists[l] == self.coll.arrays[ai].1 {
                             self.bind_err(
                                 "source.array-convert",
-                                "an array literal passed to `push` is typed as a list by its elements; bind it to a `[N]T` local first (e.g. `var row [3]int = [1, 2, 3]`)".to_string(),
+                                "a dynamic list cannot be implicitly converted to `[N]T` in `push`"
+                                    .to_string(),
                                 value.span,
                             );
                             return mk(VT::Unit, RExprKind::Unit);
@@ -24859,6 +24859,29 @@ impl<'a, 's> FnResolver<'a, 's> {
                 kind: RExprKind::IntLit(0),
             }
         }
+        fn push_bracket_lit_arg(arg: &Arg) -> Option<(&[Expr], Span, bool)> {
+            match arg {
+                Arg::Pos(e) => match &e.kind {
+                    ExprKind::ArrayLit(elems) => Some((elems.as_slice(), e.span, false)),
+                    ExprKind::Method { recv, name, args }
+                    | ExprKind::MethodCall {
+                        recv,
+                        name,
+                        args,
+                        instance: None,
+                    } if name.name == "move" && args.is_empty() => match &recv.kind {
+                        ExprKind::ArrayLit(elems) => Some((elems.as_slice(), e.span, true)),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                Arg::MovePos(e) => match &e.kind {
+                    ExprKind::ArrayLit(elems) => Some((elems.as_slice(), e.span, true)),
+                    _ => None,
+                },
+                Arg::Named { .. } => None,
+            }
+        }
         enum Task<'a> {
             /// Resolve this node into `slot`.
             Visit { node: &'a Expr, slot: usize },
@@ -24918,6 +24941,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                 spans: Vec<Span>,
                 /// PLAN-105 T-02：每个实参是否带 `.move` 标记。
                 moved_flags: Vec<bool>,
+                node_span: Span,
+            },
+            PushLiteralOut {
+                name: ast::Ident,
+                dest: usize,
+                recv_slot: usize,
+                arg: &'a ast::Arg,
+                expected: Option<VT>,
                 node_span: Span,
             },
             /// Both operand slots are filled; combine into `dest`.
@@ -25709,6 +25740,29 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     }
                                 }
                             }
+                        }
+                        if self.profile.is_auto_language()
+                            && instance.is_none()
+                            && matches!(recv_class, RecvClass::Value)
+                            && name.name == "push"
+                            && args.len() == 1
+                            && push_bracket_lit_arg(&args[0]).is_some()
+                        {
+                            let recv_slot = out.len();
+                            out.push(dummy_resolved());
+                            stack.push(Task::PushLiteralOut {
+                                name: name.clone(),
+                                dest: slot,
+                                recv_slot,
+                                arg: &args[0],
+                                expected,
+                                node_span: node.span,
+                            });
+                            stack.push(Task::Visit {
+                                node: recv,
+                                slot: recv_slot,
+                            });
+                            continue;
                         }
                         let recv_slot = match recv_class {
                             RecvClass::Value => Some(out.len()),
@@ -26792,6 +26846,101 @@ impl<'a, 's> FnResolver<'a, 's> {
                         });
                     }
                     out[dest] = self.resolve_method(&name, recv, rargs, to_word, node_span);
+                }
+                Task::PushLiteralOut {
+                    name,
+                    dest,
+                    recv_slot,
+                    arg,
+                    expected,
+                    node_span,
+                } => {
+                    let rrecv_vt = out[recv_slot].vt;
+                    let fixed_elem = match rrecv_vt {
+                        VT::List(li) => match self.coll.lists[li] {
+                            VT::Array(ai) => Some((li, ai)),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let (Some((li, ai)), Some((elems, lit_span, moved))) =
+                        (fixed_elem, push_bracket_lit_arg(arg))
+                    {
+                        if !elems
+                            .iter()
+                            .any(|el| matches!(el.kind, ExprKind::ArrayConditionalElem { .. }))
+                        {
+                            let rrecv = std::mem::replace(&mut out[recv_slot], dummy_resolved());
+                            let arr = self.resolve_fixed_array_literal(ai, elems, lit_span);
+                            let tmp = self.agg_temp("arr_lit", VT::Array(ai), false, lit_span);
+                            self.emit_stmt(RStmt::Let {
+                                local: tmp,
+                                value: arr,
+                                span: lit_span,
+                            });
+                            let read = ResolvedExpr {
+                                span: lit_span,
+                                vt: VT::Array(ai),
+                                kind: RExprKind::ReadLocal(tmp),
+                            };
+                            let val = if moved {
+                                ResolvedExpr {
+                                    span: lit_span,
+                                    vt: VT::Array(ai),
+                                    kind: RExprKind::Move {
+                                        inner: Box::new(read),
+                                    },
+                                }
+                            } else {
+                                read
+                            };
+                            let rargs = vec![ResolvedArg {
+                                span: lit_span,
+                                name: None,
+                                moved,
+                                value: val,
+                            }];
+                            out[dest] = self.resolve_list_method(li, &name, rrecv, rargs, node_span);
+                            continue;
+                        }
+                    }
+                    let (arg_expr, arg_span, is_move) = match arg {
+                        Arg::Pos(e) => (e, e.span, false),
+                        Arg::MovePos(e) => (e, e.span, true),
+                        Arg::Named { value, span, .. } => (value, *span, false),
+                    };
+                    let arg_slot = out.len();
+                    out.push(dummy_resolved());
+                    stack.push(Task::RecordMethodOut {
+                        name,
+                        explicit: None,
+                        dest,
+                        recv_slot: Some(recv_slot),
+                        recv_kind: RecvClass::Value,
+                        expected,
+                        arg_slots: vec![arg_slot],
+                        names: vec![None],
+                        spans: vec![arg_span],
+                        moved_flags: vec![is_move],
+                        node_span,
+                    });
+                    if let (VT::List(li), ExprKind::ArrayLit(elems)) = (rrecv_vt, &arg_expr.kind) {
+                        if elems.is_empty() {
+                            if let VT::List(sub_li) = self.coll.lists[li] {
+                                out[arg_slot] = self.resolve_array_literal(
+                                    &[],
+                                    arg_expr.span,
+                                    false,
+                                    Some(sub_li),
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                    stack.push(Task::Visit {
+                        node: arg_expr,
+                        slot: arg_slot,
+                    });
                 }
                 Task::Combine {
                     op,

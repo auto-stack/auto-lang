@@ -561,3 +561,188 @@ exit: 0
 ```text
 value:12
 ```
+
+
+## Case: 110-slice-empty-end-and-index-loop
+id: "av.parity.1359.slice-empty-end-and-index-loop"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Empty slices `xs.slice(2, 2)` and end slices `xs.slice(4, 4)` report length 0,
+and indexed `for i < s.len()` traversal reads both list and fixed-array slices.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [10, 20, 30, 40]
+ var s1 = xs.slice(2, 2)
+ var s2 = xs.slice(4, 4)
+ var sd = xs.slice(1, 3)
+ var sum = s1.len() * 1000 + s2.len() * 100
+ var i = 0
+ for i < sd.len() {
+  sum = sum + sd[i]
+  i = i + 1
+ }
+ var fx [4]int = [1, 2, 3, 4]
+ var sf = fx.slice(1, 4)
+ var j = 0
+ for j < sf.len() {
+  sum = sum + sf[j]
+  j = j + 1
+ }
+ return sum
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 59
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 59
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:59
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:59
+```
+
+## Case: 120-slice-reversed-bounds-trap
+id: "av.parity.1359.slice-reversed-bounds-trap"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Reversed slice bounds `xs.slice(3, 1)` trap at runtime as `ListIndex`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [10, 20, 30]
+ var s = xs.slice(3, 1)
+ return s.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "av.trap.list-index"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ListIndex
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ListIndex
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "mn.trap.list-index"
+
+## Case: 130-slice-for-in-rejected
+id: "av.parity.1359.slice-for-in-rejected"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Direct `for x in s` iteration over a read-only slice is rejected with `source.slice-escape`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var xs []int = [1, 2, 3]
+ var s = xs.slice(0, 2)
+ var acc = 0
+ for x in s {
+  acc = acc + x
+ }
+ return acc
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-escape"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.slice-escape"

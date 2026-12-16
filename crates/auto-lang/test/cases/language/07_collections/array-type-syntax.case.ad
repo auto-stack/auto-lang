@@ -1134,3 +1134,300 @@ exit: 0
 ```text
 trap:ListIndex
 ```
+
+
+## Case: 200-fixed-array-push-literal-move
+id: "av.parity.1359.fixed-array-push-literal-move"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+`rows.push([e0, e1, e2].move)` on `[][3]int` evaluates elements left-to-right once,
+enforces fixed length, and agrees with binding `[3]int` to a local before `.move`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn mark(tag int, val int) int {
+ print(tag)
+ return val
+}
+fn main() int {
+ var rows [][3]int = []
+ rows.push([mark(1, 1), mark(2, 2), mark(3, 3)].move)
+ var r [3]int = [4, 5, 6]
+ rows.push(r.move)
+ return rows.len() * 100 + rows[0][0] * 10 + rows[0][1] + rows[0][2] + rows[1][2]
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 221
+
+#### stdout
+
+```text
+1
+2
+3
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["console.stdout", "console.stderr"]
+exit: 221
+
+#### stdout
+
+```text
+1
+2
+3
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+1
+2
+3
+value:221
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+1
+2
+3
+value:221
+```
+
+## Case: 210-fixed-array-push-literal-without-move-rejected
+id: "av.parity.1359.fixed-array-push-literal-without-move-rejected"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Passing `[1, 2, 3]` to `[][3]int.push(...)` without explicit `.move` is rejected
+at resolve with `source.move-required` (no implicit auto-move).
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var rows [][3]int = []
+ rows.push([1, 2, 3])
+ return rows.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.move-required"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.move-required"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.move-required"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.move-required"
+
+## Case: 220-fixed-array-push-short-literal-rejected
+id: "av.parity.1359.fixed-array-push-short-literal-rejected"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Short bracket literal in `[][3]int.push([1, 2].move)` rejects with `source.array-length`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var rows [][3]int = []
+ rows.push([1, 2].move)
+ return rows.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+## Case: 230-fixed-array-push-long-literal-rejected
+id: "av.parity.1359.fixed-array-push-long-literal-rejected"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Over-long bracket literal in `[][3]int.push([1, 2, 3, 4].move)` rejects with `source.array-length`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var rows [][3]int = []
+ rows.push([1, 2, 3, 4].move)
+ return rows.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-length"
+
+## Case: 240-fixed-array-push-dynamic-list-rejected
+id: "av.parity.1359.fixed-array-push-dynamic-list-rejected"
+tags: ["av-language-parity", "plan-1359", "collections"]
+links: ["PLAN-1359"]
+entry-mode: "program"
+
+Dynamic list local cannot be implicitly converted to `[3]int` in `[][3]int.push(d.move)`.
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ var rows [][3]int = []
+ var d []int = [1, 2, 3]
+ rows.push(d.move)
+ return rows.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-convert"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-convert"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-convert"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.array-convert"
