@@ -573,16 +573,39 @@ fn run_case(case: &Case, flavor: &str, extra_flags: &[&str]) {
     );
 }
 
+fn run_variants(case: &Case) {
+    run_case(case, "debug", &[]);
+    if case.release_too {
+        run_case(case, "release", &["-O", "-C", "debug-assertions=off"]);
+    }
+}
+
 #[test]
 fn full_corpus_true_chain() {
     let cases = cases();
     assert!(cases.len() >= 55, "corpus table shrank: {}", cases.len());
-    for case in &cases {
-        run_case(case, "debug", &[]);
-        if case.release_too {
-            run_case(case, "release", &["-O", "-C", "debug-assertions=off"]);
-        }
+    let parallel = cfg!(windows)
+        && std::env::var_os("NEXTEST").is_some()
+        && std::env::var("AUTO_TEST_DOMAIN").as_deref() == Ok("ace")
+        && std::env::var("ACE_TEST_PARALLEL_RUST").as_deref() != Ok("0")
+        && std::thread::available_parallelism().is_ok_and(|cpus| cpus.get() >= 8);
+    if !parallel {
+        cases.iter().for_each(run_variants);
+        return;
     }
+    let mut names = std::collections::HashSet::new();
+    for case in &cases {
+        assert!(
+            names.insert(case.name.to_ascii_lowercase()),
+            "duplicate output: {}",
+            case.name
+        );
+    }
+    // One helper, disjoint output directories, same debug/release order per case.
+    std::thread::scope(|scope| {
+        scope.spawn(|| cases.iter().skip(1).step_by(2).for_each(run_variants));
+        cases.iter().step_by(2).for_each(run_variants);
+    });
 }
 
 /// Admission boundary (PLAN-904 update): the collections domain JOINED
