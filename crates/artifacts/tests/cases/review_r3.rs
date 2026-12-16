@@ -23,10 +23,46 @@ fn key(s: &str) -> ace_artifacts::identity::QueryKey {
 }
 
 // ---------------------------------------------------------------------------
-// R3-01: the staging budget is an ATOMIC cross-process quota. Four threads
-// × 3 MiB each under a barrier: the fourth must be REFUSED (12 > 8 MiB),
-// and the true concurrent peak is recorded, not a per-call prediction.
+// R3-01 + R4-02: four concurrent 3 MiB publishes must serialize within
+// the 8 MiB transient quota, including both staging and CAS copies.
 // ---------------------------------------------------------------------------
+
+#[test]
+fn placed_payload_cannot_charge_the_next_staging_reservation() {
+    use ace_artifacts::store::FileGuard;
+    use std::time::{Duration, Instant};
+
+    let root = scratch("r3-commit-window");
+    let store = Arc::new(ManagedStore::open(&root.join("store")).unwrap());
+    // Hold publication between CAS placement and the metadata commit.
+    let db = store.db();
+    let writer = Arc::clone(&store);
+    let handle = std::thread::spawn(move || {
+        writer.put_artifact(PutRequest {
+            layer: "A04",
+            key: key("commit-window"),
+            kind: ChunkKind::DeclSummary,
+            payload: vec![1; 3 * 1024 * 1024],
+            edges: vec![],
+            project: None,
+        })
+    });
+    let start = Instant::now();
+    while store.space().blocks_count == 0 && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let placed = store.space().blocks_count > 0;
+    let lock = store.root.join("locks/staging-budget.lock");
+    let reservation = FileGuard::lock_timeout(&lock, true, Duration::from_millis(100)).unwrap();
+    let exposed = reservation.is_some() && store.space().staging > 0;
+    drop(reservation);
+    drop(db);
+    handle.join().unwrap().unwrap();
+    assert!(placed, "expected a CAS placement before metadata commit");
+    assert!(!exposed, "staged bytes exposed to the next reservation");
+    assert_eq!(store.space().staging, 0);
+    assert!(FileGuard::try_lock(&lock, true).unwrap().is_some());
+}
 
 #[test]
 fn r3_f01_concurrent_staging_budget_is_atomic() {

@@ -1143,12 +1143,9 @@ impl ManagedStore {
         }
         drop(placement);
         fault("after-chunk-move");
-        // The transient copies are gone (staging still exists until the
-        // final cleanup; the CAS tmp was consumed by the rename) — release
-        // the temp-space budget for the next publisher (R4-02: the lock
-        // spans staging write THROUGH CAS placement so both copies are
-        // inside the quota window).
-        drop(_budget);
+        // Single puts copy into CAS, so the staged payload is still present.
+        // Keep the reservation through cleanup. Otherwise the next publisher
+        // can count this payload against its own two-copy reservation.
 
         // 3. Atomic metadata publish — the SHARED liveness guard taken at
         //    the top of this critical section is still held (R2-01): GC
@@ -1252,9 +1249,10 @@ impl ManagedStore {
         )?;
         tx.commit()?;
         drop(db);
-        drop(_live);
         drop(_chunk_lock);
-        let _ = fs::remove_dir_all(&staging_dir);
+        let _ = fs::remove_dir_all(staging_dir);
+        drop(_budget);
+        drop(_live);
         Ok(art_id)
     }
 

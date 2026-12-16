@@ -161,6 +161,11 @@ filter = "test(=stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit)"
 threads-required = "num-test-threads"
 priority = 80
 
+# The fixture must start, write and flush 1 KiB before the 500 ms deadline.
+[[profile.default.overrides]]
+filter = "test(=subproc::adapter_controls::timeout_retains_the_original_partial_stdout_contract)"
+threads-required = "num-test-threads"
+
 # Keep the 200 ms IPC control at its original priority. Promoting it ahead
 # of every other adapter made it the first process to start the worker.
 # Its exclusive reservation and the worker deadline are unchanged.
