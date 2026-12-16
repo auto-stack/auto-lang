@@ -1386,6 +1386,7 @@ impl A2xSession {
         view: &SemanticView<'_>,
         read_only: bool,
         contexts: &BTreeMap<String, String>,
+        share_semantics: bool,
     ) -> Result<StagedView, A2xRejectOrResource> {
         let mut stages = ace_artifacts::stages::Stages::new("a2x.stage");
         let family = self.family();
@@ -1520,7 +1521,11 @@ impl A2xSession {
                             project: Some(self.project.clone()),
                         });
                     }
-                    let inputs = self.publish_layer(semantic)?;
+                    let inputs = if share_semantics {
+                        self.share_or_publish_semantics(semantic)?
+                    } else {
+                        self.publish_layer(semantic)?
+                    };
                     let mut objects = Vec::with_capacity(chunk.len());
                     for (((f, sem_fp), text), sem_id) in chunk.iter().zip(output).zip(inputs) {
                         let key = self.fragment_key_with_context(
@@ -1574,7 +1579,7 @@ impl A2xSession {
             runtime_sha,
             fragments,
             ids: staged_ids,
-        } = self.stage_view(view, read_only, contexts)?;
+        } = self.stage_view(view, read_only, contexts, false)?;
 
         // PLAN-1033 (AXTX-01): stage the NEXT resident set (the current
         // backend's namespace rebuilt from this assembly; other targets'
@@ -1788,6 +1793,39 @@ impl A2xSession {
                 ("entry".into(), entry.to_string()),
             ],
         )
+    }
+
+    // Parity builds use a private per-case store. Only the target-independent
+    // layer may be shared. Require the complete, admitted payload of every
+    // request; a partial hit takes the ordinary transactional publish path.
+    fn share_or_publish_semantics(
+        &mut self,
+        requests: Vec<PutRequest>,
+    ) -> Result<Vec<String>, A2xRejectOrResource> {
+        let mut hits = Vec::with_capacity(requests.len());
+        for request in &requests {
+            let hit = self
+                .store
+                .get_artifact(request.layer, &request.key)
+                .map_err(|error| {
+                    A2xRejectOrResource::Resource(ResourceReject {
+                        code: "a2x.resource",
+                        detail: format!("semantic read rejected: {error:?}"),
+                    })
+                })?;
+            match hit {
+                Some(value) if value.kind == request.kind && value.payload == request.payload => {
+                    hits.push(value.artifact_id);
+                }
+                _ => break,
+            }
+        }
+        if hits.len() == requests.len() {
+            self.stats.store_hit_semantic += hits.len() as u64;
+            Ok(hits)
+        } else {
+            self.publish_layer(requests)
+        }
     }
 
     // The store measures the whole namespace under lock on each commit.

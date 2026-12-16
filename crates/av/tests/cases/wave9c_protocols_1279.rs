@@ -69,8 +69,41 @@ fn compile_pure(backend: AssemblyBackend, src: &str, keep_ids: &[&str]) -> Packa
         })
 }
 
+#[test]
+fn parity_reuses_only_admitted_semantics_and_preserves_target_bytes() {
+    let product = compile_pure(AssemblyBackend::Av, "fn main() int { return 42 }", &[]);
+    let shared = scratch("shared_semantics");
+    let fresh = scratch("fresh_semantics");
+    let rust = PackageA2xTarget::cold_parity(
+        &shared, "checks", "app", 32 << 20, RustTargetProvider::v1(), &product,
+    )
+    .unwrap();
+    assert_eq!(rust.stats().store_hit_semantic, 0);
+    drop(rust);
+    let build = |path: &std::path::Path| {
+        PackageA2xTarget::cold_parity(
+            path, "checks", "app", 32 << 20, CTargetProvider::v1(), &product,
+        )
+    };
+    let actual = build(&shared).unwrap();
+    let expected = PackageA2xTarget::cold_aggregates(
+        &fresh, "checks", "app", 32 << 20, CTargetProvider::v1(), &product,
+    )
+    .unwrap();
+    assert!(actual.stats().store_hit_semantic > 0);
+    assert_eq!(actual.stats().store_hit_fragment, 0);
+    assert_eq!(actual.stats().fragments_produced, expected.stats().fragments_produced);
+    assert_eq!(actual.current.files, expected.current.files);
+    assert_eq!(actual.current.manifest, expected.current.manifest);
+    drop((actual, expected));
+    assert!(matches!(build(&shared), Err(message) if message.contains("reused target fragments")));
+    std::fs::remove_dir_all(shared).unwrap();
+    std::fs::remove_dir_all(fresh).unwrap();
+}
+
 fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i32) {
     let mut timing = crate::CaseTiming::new(tag, "av.1279");
+    let stores = crate::ParityStores::new(tag, scratch);
     // 1. AV
     let av_prod = compile_pure(AssemblyBackend::Av, src, keep_ids);
     timing.mark("front.av");
@@ -126,8 +159,8 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     timing.mark("ac.audit-run");
 
     // 3. A2R
-    let r_store = scratch(&format!("{tag}_a2r_store"));
-    let r_tgt = PackageA2xTarget::cold_aggregates(
+    let r_store = stores.path(&format!("{tag}_a2r_store"));
+    let r_tgt = PackageA2xTarget::cold_parity(
         &r_store,
         tag,
         "app",
@@ -159,13 +192,13 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     let r_stdout = String::from_utf8_lossy(&r_out.stdout);
     assert!(r_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2R: {r_stdout:?}");
     drop(r_tgt);
-    let _ = std::fs::remove_dir_all(&r_store);
+    stores.release(&r_store);
     let _ = std::fs::remove_dir_all(&r_dir);
     timing.mark("run.rust");
 
     // 4. A2PY
-    let py_store = scratch(&format!("{tag}_a2py_store"));
-    let py_tgt = PackageA2xTarget::cold_aggregates(
+    let py_store = stores.path(&format!("{tag}_a2py_store"));
+    let py_tgt = PackageA2xTarget::cold_parity(
         &py_store,
         tag,
         "app",
@@ -192,13 +225,13 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     let py_stdout = String::from_utf8_lossy(&py_run.stdout);
     assert!(py_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2PY: {py_stdout:?}");
     drop(py_tgt);
-    let _ = std::fs::remove_dir_all(&py_store);
+    stores.release(&py_store);
     let _ = std::fs::remove_dir_all(&py_dir);
     timing.mark("run.py");
 
     // 5. A2C
-    let c_store = scratch(&format!("{tag}_a2c_store"));
-    let c_tgt = PackageA2xTarget::cold_aggregates(
+    let c_store = stores.path(&format!("{tag}_a2c_store"));
+    let c_tgt = PackageA2xTarget::cold_parity(
         &c_store,
         tag,
         "app",
@@ -227,13 +260,13 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     let c_stdout = String::from_utf8_lossy(&c_out.stdout);
     assert!(c_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2C: {c_stdout:?}");
     drop(c_tgt);
-    let _ = std::fs::remove_dir_all(&c_store);
+    stores.release(&c_store);
     let _ = std::fs::remove_dir_all(&c_dir);
     timing.mark("run.c");
 
     // 6. A2TS
-    let ts_store = scratch(&format!("{tag}_ts_store"));
-    let ts_tgt = PackageA2xTarget::cold_aggregates(
+    let ts_store = stores.path(&format!("{tag}_ts_store"));
+    let ts_tgt = PackageA2xTarget::cold_parity(
         &ts_store,
         tag,
         "app",
@@ -244,11 +277,11 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     .expect("a2ts ts");
     assert!(ts_tgt.current.files.iter().any(|(p, _)| p == "a2x_main.ts"));
     drop(ts_tgt);
-    let _ = std::fs::remove_dir_all(&ts_store);
+    stores.release(&ts_store);
     timing.mark("emit.ts");
 
-    let js_store = scratch(&format!("{tag}_js_store"));
-    let js_tgt = PackageA2xTarget::cold_aggregates(
+    let js_store = stores.path(&format!("{tag}_js_store"));
+    let js_tgt = PackageA2xTarget::cold_parity(
         &js_store,
         tag,
         "app",
@@ -271,7 +304,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     let js_stdout = String::from_utf8_lossy(&js_out.stdout);
     assert!(js_stdout.trim_end().ends_with(&format!("value:{expected}")), "A2TS: {js_stdout:?}");
     drop(js_tgt);
-    let _ = std::fs::remove_dir_all(&js_store);
+    stores.release(&js_store);
     let _ = std::fs::remove_dir_all(&js_dir);
     timing.mark("run.js");
 }

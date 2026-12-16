@@ -387,6 +387,7 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
 pub fn run_case(case: &StdlibAdCase) {
     let mut timing = crate::CaseTiming::new(&case.id, "av.1286");
     let tag = case.id.replace('.', "_");
+    let stores = crate::ParityStores::new(&tag, scratch);
     let mut av_prod_cache: Option<PackageProduct> = None;
     let needs_av_prod = case
         .backends
@@ -496,8 +497,8 @@ pub fn run_case(case: &StdlibAdCase) {
             }
             "a2r" => {
                 let prod = av_prod_cache.as_ref().unwrap();
-                let store = scratch(&format!("{tag}_a2r_store"));
-                let tgt = PackageA2xTarget::cold_aggregates(
+                let store = stores.path(&format!("{tag}_a2r_store"));
+                let tgt = PackageA2xTarget::cold_parity(
                     &store,
                     &tag,
                     "app",
@@ -533,13 +534,13 @@ pub fn run_case(case: &StdlibAdCase) {
                     case.id
                 );
                 drop(tgt);
-                let _ = std::fs::remove_dir_all(&store);
+                stores.release(&store);
                 let _ = std::fs::remove_dir_all(&dir);
             }
             "a2py" => {
                 let prod = av_prod_cache.as_ref().unwrap();
-                let store = scratch(&format!("{tag}_a2py_store"));
-                let tgt = PackageA2xTarget::cold_aggregates(
+                let store = stores.path(&format!("{tag}_a2py_store"));
+                let tgt = PackageA2xTarget::cold_parity(
                     &store,
                     &tag,
                     "app",
@@ -569,13 +570,13 @@ pub fn run_case(case: &StdlibAdCase) {
                     case.id
                 );
                 drop(tgt);
-                let _ = std::fs::remove_dir_all(&store);
+                stores.release(&store);
                 let _ = std::fs::remove_dir_all(&dir);
             }
             "a2c" => {
                 let prod = av_prod_cache.as_ref().unwrap();
-                let store = scratch(&format!("{tag}_a2c_store"));
-                let tgt = PackageA2xTarget::cold_aggregates(
+                let store = stores.path(&format!("{tag}_a2c_store"));
+                let tgt = PackageA2xTarget::cold_parity(
                     &store,
                     &tag,
                     "app",
@@ -602,13 +603,13 @@ pub fn run_case(case: &StdlibAdCase) {
                     case.id
                 );
                 drop(tgt);
-                let _ = std::fs::remove_dir_all(&store);
+                stores.release(&store);
                 let _ = std::fs::remove_dir_all(&dir);
             }
             "a2ts" => {
                 let prod = av_prod_cache.as_ref().unwrap();
-                let ts_store = scratch(&format!("{tag}_ts_store"));
-                let ts_tgt = PackageA2xTarget::cold_aggregates(
+                let ts_store = stores.path(&format!("{tag}_ts_store"));
+                let ts_tgt = PackageA2xTarget::cold_parity(
                     &ts_store,
                     &tag,
                     "app",
@@ -618,11 +619,11 @@ pub fn run_case(case: &StdlibAdCase) {
                 )
                 .expect("a2ts");
                 drop(ts_tgt);
-                let _ = std::fs::remove_dir_all(&ts_store);
+                stores.release(&ts_store);
                 timing.mark("emit.ts");
 
-                let js_store = scratch(&format!("{tag}_js_store"));
-                let js_tgt = PackageA2xTarget::cold_aggregates(
+                let js_store = stores.path(&format!("{tag}_js_store"));
+                let js_tgt = PackageA2xTarget::cold_parity(
                     &js_store,
                     &tag,
                     "app",
@@ -649,7 +650,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     case.id
                 );
                 drop(js_tgt);
-                let _ = std::fs::remove_dir_all(&js_store);
+                stores.release(&js_store);
                 let _ = std::fs::remove_dir_all(&js_dir);
             }
             other => panic!("unsupported backend `{other}` in {}", case.id),

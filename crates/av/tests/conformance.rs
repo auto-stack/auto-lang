@@ -1,3 +1,34 @@
+struct ParityStores {
+    shared: Option<std::path::PathBuf>,
+    scratch: fn(&str) -> std::path::PathBuf,
+}
+
+impl ParityStores {
+    fn new(tag: &str, scratch: fn(&str) -> std::path::PathBuf) -> Self {
+        let shared = (std::env::var("ACE_TEST_SHARED_SEMANTICS").as_deref() != Ok("0"))
+            .then(|| scratch(&format!("{tag}_a2x_store")));
+        Self { shared, scratch }
+    }
+
+    fn path(&self, tag: &str) -> std::path::PathBuf {
+        self.shared.clone().unwrap_or_else(|| (self.scratch)(tag))
+    }
+
+    fn release(&self, path: &std::path::Path) {
+        if self.shared.is_none() {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
+impl Drop for ParityStores {
+    fn drop(&mut self) {
+        if let Some(path) = &self.shared {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
 struct CaseTiming<'tag> {
     stages: ace_artifacts::stages::Stages,
     tag: &'tag str,

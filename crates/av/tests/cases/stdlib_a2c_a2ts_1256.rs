@@ -66,6 +66,7 @@ fn compile_pure(backend: AssemblyBackend, src: &str, _keep_ids: &[&str]) -> Pack
 fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<i32>) {
     // 1. AV oracle (computed once and reused across A2C / A2TS)
     let mut timing = crate::CaseTiming::new(tag, "av.1256");
+    let stores = crate::ParityStores::new(tag, scratch);
     let av_prod = compile_pure(AssemblyBackend::Av, src, keep_ids);
     timing.mark("front.av");
     let av_store = scratch(&format!("{tag}_av"));
@@ -94,8 +95,8 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
 
     // 2. A2C (CTargetProvider + MSVC cl; pure-Auto stdlib_assembled_files has no provider files)
     timing.mark("av");
-    let a2c_store = scratch(&format!("{tag}_a2c_store"));
-    let c_target = PackageA2xTarget::cold_aggregates(
+    let a2c_store = stores.path(&format!("{tag}_a2c_store"));
+    let c_target = PackageA2xTarget::cold_parity(
         &a2c_store,
         tag,
         "app",
@@ -126,13 +127,13 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
         "{tag} A2C value mismatch (expected value:{expected}): {c_stdout:?}"
     );
     drop(c_target);
-    let _ = std::fs::remove_dir_all(&a2c_store);
+    stores.release(&a2c_store);
     let _ = std::fs::remove_dir_all(&c_build);
 
     // 3. A2TS (JavaScriptTargetProvider + node, plus TypeScriptTargetProvider emit)
     timing.mark("run.c");
-    let ts_store = scratch(&format!("{tag}_ts_store"));
-    let ts_target = PackageA2xTarget::cold_aggregates(
+    let ts_store = stores.path(&format!("{tag}_ts_store"));
+    let ts_target = PackageA2xTarget::cold_parity(
         &ts_store,
         tag,
         "app",
@@ -146,11 +147,11 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
         "{tag} A2TS TS fileset missing a2x_main.ts"
     );
     drop(ts_target);
-    let _ = std::fs::remove_dir_all(&ts_store);
+    stores.release(&ts_store);
 
     timing.mark("emit.ts");
-    let js_store = scratch(&format!("{tag}_js_store"));
-    let js_target = PackageA2xTarget::cold_aggregates(
+    let js_store = stores.path(&format!("{tag}_js_store"));
+    let js_target = PackageA2xTarget::cold_parity(
         &js_store,
         tag,
         "app",
@@ -180,7 +181,7 @@ fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<
         "{tag} A2TS value mismatch (expected value:{expected}): {js_stdout:?}"
     );
     drop(js_target);
-    let _ = std::fs::remove_dir_all(&js_store);
+    stores.release(&js_store);
     let _ = std::fs::remove_dir_all(&js_build);
     timing.mark("run.js");
 }

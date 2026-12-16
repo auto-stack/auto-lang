@@ -91,6 +91,7 @@ impl PackageA2xTarget {
             provider,
             product,
             Family::RecordText,
+            false,
         )
     }
 
@@ -114,7 +115,34 @@ impl PackageA2xTarget {
             provider,
             product,
             Family::Collections,
+            false,
         )
+    }
+
+    /// Cold backend parity on a private, single-case store. AXS3 may be
+    /// shared across targets. Each backend must produce its own fragments.
+    pub fn cold_parity<P: TargetProvider + 'static>(
+        path: &Path,
+        project: &str,
+        owner: &str,
+        quota: u64,
+        provider: P,
+        product: &PackageProduct,
+    ) -> Result<Self, String> {
+        let target = Self::cold_family(
+            path,
+            project,
+            owner,
+            quota,
+            provider,
+            product,
+            Family::Collections,
+            true,
+        )?;
+        if target.stats().store_hit_fragment != 0 {
+            return Err("cold parity unexpectedly reused target fragments".into());
+        }
+        Ok(target)
     }
 
     fn cold_family<P: TargetProvider + 'static>(
@@ -125,6 +153,7 @@ impl PackageA2xTarget {
         provider: P,
         product: &PackageProduct,
         family: Family,
+        share_semantics: bool,
     ) -> Result<Self, String> {
         let mut stages = ace_artifacts::stages::Stages::new("package.cold");
         let mut inner = A2xSession::open(path, project, owner, quota, provider)?;
@@ -143,7 +172,7 @@ impl PackageA2xTarget {
             SemanticView::from_checked(&product.compiled.checked).map_err(|e| format!("{e:?}"))?;
         stages.mark("view");
         let staged = inner
-            .stage_view(&view, false, &BTreeMap::new())
+            .stage_view(&view, false, &BTreeMap::new(), share_semantics)
             .map_err(|e| format!("{e:?}"))?;
         stages.mark("stage");
         let runtime_sha = staged.runtime_sha;
