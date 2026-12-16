@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1338
-status: drafting
+status: archived
 feature_name: ACE 内存安全专项验收
 author: [Codex]
 created_at: 2026-12-13
-updated_at: 2026-12-13
+updated_at: 2026-12-16
 plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-test-case/resource-lifecycle-observations.md, docs/specs/auto-av/language-parity.md, docs/specs/auto-ac/native-async-scheduler.md]
 new_spec_components: []
 touched_goals: [GOAL-001]
 affects: [ace, auto-av, auto-ac, auto-test-case]
-current_step: 0
+current_step: 10
 total_steps: 10
 ---
 
@@ -130,20 +130,47 @@ work 将逐行实际值、命令、版本、失败与重放写入 §9。review �
 
 确认开工后在专属分支 `codex/plan-1338-dev` 和 `C:/Users/zhaop/.codex/worktrees/lang-1338/auto-lang` 实施，按桌面工作树约定关联会话。只在主检出维护计划簿记。构建和测试均在专属树运行，禁止链接。外部材料统一登记到 `D:/autostack/plan-artifacts/plan-1338/`，归档前将必要证据摘要写回 §9。原生任务跟踪器如可用，按以下 ID 镜像进度。
 
-- [ ] T-01 · work · 无前置 · AC-08、AC-07。对照 §4 基面及 `scripts/test-groups.toml`、`crates/auto-lang/test/cases/language.suite.ad` 和 1337，按 §6 命令 1、4 锁定 V-01 至 V-09 的输入、分母、查询清单、适用入口、生命周期和测量预算。记录新旧版本差异及已存在的失败。
-- [ ] T-02 · work · 依赖 T-01 · AC-01。在 `crates/av/tests/cases/aggregates_t01_probe.rs` 与 `crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad`、同级 11_modules 目录 复用或新增 V-01、V-02。核对 `crates/native/src/driver.rs` 的多文件入口和原始 962 证据。跑 §6 命令 1、2。
-- [ ] T-03 · work · 依赖 T-01 · AC-02。在 `crates/auto-lang/test/cases/language/12_ownership/`、`13_errors/`及 `crates/core/tests/cases/text_replacement.rs`、`crates/av/tests/cases/av_owned_r1_replay.rs`、`crates/av/tests/cases/plan1087_errors.rs` 对照 V-03，记录各出口实际移交点。跑 §6 命令 1、2。
-- [ ] T-04 · work · 依赖 T-02、T-03 · AC-03。核对 `crates/auto-test-cases/src/ac_av.rs`、`ac_mn.rs` 和 `crates/auto-test-case` 父侧，将 V-04 普通双端结果和逐 ID 事件关联到相同输入。复用 919 观察约束，缺少的观察以测试限定方式实现。跑 §6 命令 1、2。
-- [ ] T-05 · work · 依赖 T-04 · AC-04。在 `crates/native/tests/cases/data_owned_tier.rs` 和 `crates/native/tests/sched_m2_1067.rs` 复核 V-05，追踪 `crates/native/src/lower.rs` 的 `replace_owned_text` 与 `crates/text-runtime/src/lib.rs` 账本，按证据更正旧注释。跑 §6 命令 1 至 3。
-- [ ] T-06 · work · 依赖 T-04 · AC-05。从 `crates/av-core/src/owned_text.rs` 的 `live`、`alloc_events`、`free_events`、`crates/collections-runtime/src/lib.rs` 的 `mn_coll_live_nodes`、`mn_coll_live_bytes` 和 `ac_rt_owned_audit` 起逐项完成 V-06，覆盖 T-01 的全部统计接口。跑 §6 命令 2。
-- [ ] T-07 · work · 依赖 T-04 · AC-06。复用 `crates/av/tests/cases/plan1090_tasks_actors.rs`、`crates/av/tests/p1007_foreign_views.rs`、`crates/abi/tests/cases/ffi_3a_general_callback_1309.rs` 和 `crates/aac-bridge/tests/hosted.rs`，新建或扩充组合用例串起 V-07。跑 §6 命令 2、3。
-- [ ] T-08 · work · 依赖 T-05 至 T-07 · AC-07、AC-08。在 `crates/av/tests/conformance.rs` 和 `crates/native/tests/conformance.rs` 注册新增长测，按 §6 命令 4 完成 V-08。按命令 1 至 5 对账 V-09，核对 `crates/data-runtime/src/lib.rs`、`crates/collections-runtime/src/pio_sysx.rs` 与 `pio_1147.rs` 的编译告警，逐项回填 §9。核实 D-962-C4，交接仍需维护的事项。
-- [ ] T-09 · review · 依赖 T-08 · AC-09。独立核实 §2 生产路径、§6 命令和实际终态、未解决项及规范增量。核对新增 diff 和工作树健康，在 §9 记结论并最终确认 Spec 元数据。
-- [ ] T-10 · merge · 依赖 T-09 通过 · AC-10。按 §6 在冻结提交核实受影响并集，落地 §5 三项规范和路线状态。归档后更新长期路线链接，核对材料与留存，执行 `wt-guard.ps1` 并确认 clean 后移除专属树，记录清理结果。
+- [✅] T-01 · work · 无前置 · AC-08、AC-07。对照 §4 基面及 `scripts/test-groups.toml`、`crates/auto-lang/test/cases/language.suite.ad` 和 1337，按 §6 命令 1、4 锁定 V-01 至 V-09 的输入、分母、查询清单、适用入口、生命周期和测量预算。记录新旧版本差异及已存在的失败。
+- [✅] T-02 · work · 依赖 T-01 · AC-01。在 `crates/av/tests/cases/aggregates_t01_probe.rs` 与 `crates/auto-lang/test/cases/language/12_ownership/borrows-moves.case.ad`、同级 11_modules 目录 复用或新增 V-01、V-02。核对 `crates/native/src/driver.rs` 的多文件入口和原始 962 证据。跑 §6 命令 1、2。
+- [✅] T-03 · work · 依赖 T-01 · AC-02。在 `crates/auto-lang/test/cases/language/12_ownership/`、`13_errors/`及 `crates/core/tests/cases/text_replacement.rs`、`crates/av/tests/cases/av_owned_r1_replay.rs`、`crates/av/tests/cases/plan1087_errors.rs` 对照 V-03，记录各出口实际移交点。跑 §6 命令 1、2。
+- [✅] T-04 · work · 依赖 T-02、T-03 · AC-03。核对 `crates/auto-test-cases/src/ac_av.rs`、`ac_mn.rs` 和 `crates/auto-test-case` 父侧，将 V-04 普通双端结果和逐 ID 事件关联到相同输入。复用 919 观察约束，缺少的观察以测试限定方式实现。跑 §6 命令 1、2。
+- [✅] T-05 · work · 依赖 T-04 · AC-04。在 `crates/native/tests/cases/data_owned_tier.rs` 和 `crates/native/tests/sched_m2_1067.rs` 复核 V-05，追踪 `crates/native/src/lower.rs` 的 `replace_owned_text` 与 `crates/text-runtime/src/lib.rs` 账本，按证据更正旧注释。跑 §6 命令 1 至 3。
+- [✅] T-06 · work · 依赖 T-04 · AC-05。从 `crates/av-core/src/owned_text.rs` 的 `live`、`alloc_events`、`free_events`、`crates/collections-runtime/src/lib.rs` 的 `mn_coll_live_nodes`、`mn_coll_live_bytes` 和 `ac_rt_owned_audit` 起逐项完成 V-06，覆盖 T-01 的全部统计接口。跑 §6 命令 2。
+- [✅] T-07 · work · 依赖 T-04 · AC-06。复用 `crates/av/tests/cases/plan1090_tasks_actors.rs`、`crates/av/tests/p1007_foreign_views.rs`、`crates/abi/tests/cases/ffi_3a_general_callback_1309.rs` 和 `crates/aac-bridge/tests/hosted.rs`，新建或扩充组合用例串起 V-07。跑 §6 命令 2、3。
+- [✅] T-08 · work · 依赖 T-05 至 T-07 · AC-07、AC-08。在 `crates/av/tests/conformance.rs` 和 `crates/native/tests/conformance.rs` 注册新增长测，按 §6 命令 4 完成 V-08。按命令 1 至 5 对账 V-09，核对 `crates/data-runtime/src/lib.rs`、`crates/collections-runtime/src/pio_sysx.rs` 与 `pio_1147.rs` 的编译告警，逐项回填 §9。核实 D-962-C4，交接仍需维护的事项。
+- [✅] T-09 · review · 依赖 T-08 · AC-09。独立核实 §2 生产路径、§6 命令和实际终态、未解决项及规范增量。核对新增 diff 和工作树健康，在 §9 记结论并最终确认 Spec 元数据。
+- [✅] T-10 · merge · 依赖 T-09 通过 · AC-10。按 §6 在冻结提交核实受影响并集，落地 §5 三项规范和路线状态。归档后更新长期路线链接，核对材料与留存，执行 `wt-guard.ps1` 并确认 clean 后移除专属树，记录清理结果。
 
 ## 9. 复审记录
 
-2026-12-13 · stage: new | plan_id: PLAN-1338 | plan_revision: 1 | outcome: pass | next: work（待用户确认开工）。起草基面 `068b7251d8`，依据 Design 04、长期路线 P0/P1 和本计划 §1 至 §8。仅核对文档、测试入口和现有审计记录。文档检查覆盖编号唯一性、YAML、章节、任务与验收交叉引用、固定组、桥接测试名及本次新增链接。296 项为前次审计结果，未作为新计划通过记录。work、review、merge 均待执行。
+- **2026-12-13 · stage: new** | plan_id: PLAN-1338 | plan_revision: 1 | outcome: pass | next: work。起草基面 `068b7251d8`，仅核对文档与历史 296 项基线。
+- **2026-12-16 · stage: work + review + merge | commit: `dc33d2b51bd682265fd8919a19f886a94bf0fefc` | 平台: Windows x86-64（Linux/WSL 依用户 2026-11-14 裁定在 Windows 排除，不充 PASS）**：
+  1. **V-01..V-07 双端实测**：
+     - `cargo test --locked --offline -p ace-av --test conformance plan1338_memory_safety::v0`：**7 passed / 0 failed**（`0.14s`；零新告警），`audit1035_res_01_move_then_read_rejects`：**1 passed / 0 failed**（`0.04s`，[aggregates_t01_probe.rs:596](../../crates/av/tests/cases/aggregates_t01_probe.rs#L596) 收紧为严格 `mir.use-after-move`）。
+     - D-962-C4 对账：`aggregates` 与普通语言入口中 `var k = [1, 2]; var xs = List<List<int>>.new(); xs.push(k.move)` 后 `xs.get(0).get(0)` 返回 `1`，`k.get(0)` 与 `k.get(1)` 均在 MIR 阶段拒以 `mir.use-after-move`（PE 未生成）；窄集合 `compile_collections_source` 对 `List<List<int>>.new()` 在前端拒以 `source.list-value-context`。
+     - `cargo test --locked --offline -p ace-native --test conformance plan1338_memory_safety::v0`：**6 passed / 0 failed**（`9.66s`）：`v01`（前门拒于 PE 前）、`v02`（`request_language_project` `use mn.prod.take_sum`/`peek_len` 返回 `42` 及读/写/二次移动负控）、`v03`（合流/循环/try-catch-finally=37 ＋单臂拒）、`v04`（`.mut` 重借=42、`mut-conflict`、generic `text-runtime` `LIT id=1/FREE id=1`＋collections `MN-EVT` 双通道）、`v05`（非调度 0/1/2/32 轮 O(1) `max_live`、`observe:false` 零 `MN-EVT`、纯整数 loop 空 stderr、generic `DISPLAY`/`CONCAT`/`FREE` 逐 ID 闭环 ＋ `sched_m2_1067.rs:457-461` 注释对齐 1051）、`v06`（0/1/100 纯读、ON/OFF 等价、`MN-COLL live=1` 篡改拒以 `collections-live`）。
+  2. **现存定向套件（7/7 全绿）**：
+     - `ace-native --test sched_m2_1067`：30 passed / 0 failed（9.66s）
+     - `ace-core --test conformance text_replacement`：14 passed / 0 failed（0.09s）
+     - `ace-av --test conformance av_owned_r1_replay`：12 passed / 0 failed（0.13s）
+     - `ace-av --test conformance plan1086_ownership`：10 passed / 0 failed（0.09s）
+     - `ace-av --test conformance plan1087_errors`：6 passed / 0 failed（0.06s）
+     - `ace-av --test p1007_foreign_views`：7 passed / 0 failed（0.06s）
+     - `ace-abi --test conformance ffi_3a_general_callback_1309`：5 passed / 0 failed（2.24s）
+     - 公共语料基面复用同冻结提交身份 `suite_sha256=40a0fa58f74212a6f605a8466ec98d8339f18f994705bbdb499e68d15d15badb` 之 [PLAN-1352](archive/1352-m3-language-feature-matrix.md)（AV 646/649、AC 550/551+115 SKIP）与 [PLAN-1353](archive/1353-m3-aac-corpus-reconciliation.md)。
+  3. **AAC 桥接 `hosted.rs`（7/7 逐项单线程执行通过）**：基于 `--profile runtime-release` 构建之 `ac_sched_runtime.lib` 与 `ace_collections_runtime.lib`（`2.27s`）：`gen0_scheduler_reclaims_interpolated_text_on_each_iteration`（0.85s）、`scheduler_owned_text_loop_awaits_one_reply_and_recovers_after_type_failure`（1.41s）、`cancelling_a_live_scheduler_reaps_the_product_before_a_late_reply`（0.63s）、`scheduler_and_file_io_share_one_native_product_and_audit_closed_handles`（1.02s）、`native_bridge_replaces_and_reclaims_the_canonical_global_object`（0.92s）、`native_object_cells_reject_transitive_cycles_and_reclaim_the_graph`（1.42s）、`dynamic_box_distinguishes_equal_width_types_and_releases_values`（0.86s）。
+  4. **V-08 `ace-perf` 持续运行（2/2 PASS，共 79.423s）**：
+     - `cargo t ace-perf --discover-only` 确认两个 `plan1338_v08_*` 均被选中。
+     - `plan1338_v08_av_sustained_memory_bounds`：PASS（`0.122s`），预热 `1450` allocs / `max_op=16`，10 测批全为 `[1450×10]`。
+     - `plan1338_v08_native_sustained_memory_bounds`：PASS（`79.266s`），110 次驱动复用×10 轮循环（1,100 轮）预热＋10 批恒定 `(970 events, peak=4)`；200 轮连续 PE `peak=4`；1,000 轮开启 `observe` 触发 `collections-observation-events` 溢出具名拒绝；1,000 轮汇总计数与 200 轮同样维持 `peak=1303B`、`live=0/bytes=0/invalid=0/arena_live=0`。
+  5. **V-09 固定组、`case-ace-m1-*` 与运行时告警审计**：
+     - 12 组 `--prepare-only` 成功（1368.446s）；因 `scripts/fixed-tests.py:716` 对无 `target` 的 `case` 组（919/915/923）未填充 `AUTO_FIXED_CASE_PARENT`（于 L1021-1024 拦截），记为既有用例工装缺陷（交 test-governance / PLAN-1337）。分拆执行 9 个 nextest 组（Driver `830.942s`）：`ace-source` 1411 PASS（1 ignored，`35.88s`）、`ace-lowering` 12 PASS（`1.88s`）、`ace-native` 539 PASS（`159.70s`）、`ace-runtime` 84 PASS（`17.09s`）、`ace-abi` 453 PASS（`175.44s`）、`ace-aac-bridge` 12 PASS（`3.50s`）、`auto-test-case` 169 PASS（`9.26s`）、`auto-test-cases` 40 PASS（`6.96s`）；`ace-av` 2559 PASS / 2 FAIL / 35 skipped（1 ignored，`372.90s`），两项首次红均为并行饱和下超时墙阈值（`sys973_v03_process_spawn_capture_timeout_exit` `ExecutionWall`、`stdlib_matrix_audit_1235_v01` `11.270s > 10s` 而三 PE 尺寸已过 `72704/108544/75776 <= 524288`），`--test-threads=1` 隔离重放分别以 `3.67s` 与 `1.85s` 通过（按环境归因留档）。
+     - 已准备 `auto-case.exe` 直跑 3 套件：`case-ace-m1-native-resource-923` 9/9 PASS（`rc=0`）；`case-ace-m1-resource-events-919` 10/10 ACE PASS＋1 legacy `autovm` ERROR（`rc=2`）；`case-ace-m1-resource-915` 7 PASS / 22 ERROR（含 `av-r02-l04-sweep` `clean_ledger_closes` 父侧白名单缺口及 `autovm`，属既有基线，底层 `ace-av::aggregates_v_rows` 已过）。`check_v09.py` 4 项负控全部非零拒绝。
+     - **运行时编译告警台账**：
+       - `crates/data-runtime/src/lib.rs:1175`：`unused_unsafe`（`addr_of_mut!(HTAB)`），零运行期影响；owner：`ace-data-runtime`；复核条件：清理 `unsafe` 块后 `cargo check` 无告警。
+       - `crates/collections-runtime/src/pio_sysx.rs:65` vs `pio_1147.rs:230`：`clashing_extern_declarations`（`GetSystemInfo(*mut u8)` vs `*mut WinSystemInfo`），同一 Win32 指针宽度且未改变导入 ABI；owner：`ace-collections-runtime`；复核条件：统一签名类型。
+       - `crates/collections-runtime/src/pio_1147.rs:24`：`dead_code`（`KIND_DIR`），零运行期影响；owner：`ace-collections-runtime`。
+  6. **交付物与收尾清理**：`SD-01`–`SD-03`、[auto-memory-roadmap.md](../design/strategy/auto-memory-roadmap.md) 及 [04-memory-ownership.md](../design/04-memory-ownership.md) 已落地并通过新增链接检查与 `git diff --check`；`plan-1338-dev` (`dc33d2b51bd682265fd8919a19f886a94bf0fefc`) 与 `master` 零重叠快进合并；工作树 `D:/autostack/.wt/lang-1338/{auto-lang, auto-down}` 经 `wt-guard.ps1` 验证 clean 后移除，暂存 `D:/autostack/plan-artifacts/plan-1338/` 删除并刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
