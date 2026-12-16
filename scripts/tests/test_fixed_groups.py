@@ -90,6 +90,18 @@ class PureBatchTests(unittest.TestCase):
 
 
 class RustPathsTests(unittest.TestCase):
+    def test_digest_leases_are_limited_to_prepared_bindings_and_seeded_linker(self):
+        worker = str(ROOT / 'worker.exe')
+        other = str(ROOT / 'unbound.exe')
+        custom = str(ROOT / 'custom.exe')
+        linker = str(ROOT / 'rust-lld.exe')
+        env = dict(AC_AV_CASE_WORKER=worker, AC741_RUST_LLD=custom, AC_CASE_WORKER=custom)
+        rows = [dict(path=worker, sha256='a' * 64), dict(path=other, sha256='b' * 64),
+                dict(path=custom), dict(tool='warm')]
+        self.assertEqual(fixed.immutable_tools(env, rows, None), worker)
+        self.assertEqual(set(fixed.immutable_tools(env, rows, linker).split(os.pathsep)), {worker, linker})
+        self.assertEqual(fixed.immutable_tools({}, rows, None), '')
+
     def test_no_new_overrides_for_explicit_tools_or_custom_compiler(self):
         with mock.patch.object(fixed, 'capture') as capture:
             for name in ('RUSTC', 'AC741_RUSTC', 'AC741_RUST_LLD'):

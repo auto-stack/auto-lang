@@ -26,21 +26,21 @@ fn shard() -> Option<Mutex<File>> {
 }
 
 #[derive(Default)]
-pub struct Measurement {
+struct Measurement {
     start: Option<Instant>,
     read_ns: u128,
     bytes: u64,
 }
 
 impl Measurement {
-    pub fn start() -> Self {
+    fn start() -> Self {
         Self {
             start: SINK.get_or_init(shard).as_ref().map(|_| Instant::now()),
             ..Self::default()
         }
     }
 
-    pub fn read(&mut self, file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    fn read(&mut self, file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
         let Some(_) = self.start else {
             return file.read(buf);
         };
@@ -51,7 +51,7 @@ impl Measurement {
         Ok(size)
     }
 
-    pub fn finish(self, path: &Path, site: &str, algorithm: &str, digest: &str) {
+    fn finish(self, path: &Path, site: &str, algorithm: &str, digest: &str) {
         let Some(start) = self.start else { return };
         let elapsed = start.elapsed().as_nanos();
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
@@ -71,14 +71,58 @@ impl Measurement {
     }
 }
 
-pub fn sha256(path: &Path, site: &str, digest: impl FnOnce(&[u8]) -> String) -> io::Result<String> {
-    let mut measurement = Measurement::start();
-    let bytes = std::fs::read(path)?;
-    if let Some(start) = measurement.start {
-        measurement.read_ns = start.elapsed().as_nanos();
-        measurement.bytes = bytes.len() as u64;
-    }
-    let hash = digest(&bytes);
-    measurement.finish(path, site, "sha256", &hash);
-    Ok(hash)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Algorithm {
+    Blake3,
+    Sha256,
 }
+
+/// Bind the digest to the bytes read from one handle. Only fixed ACE tests
+/// may retain a Windows read lease on a small list of prepared executables.
+pub fn digest<State>(
+    path: &Path,
+    site: &str,
+    algorithm: Algorithm,
+    mut state: State,
+    mut update: impl FnMut(&mut State, &[u8]),
+    finalize: impl FnOnce(State) -> String,
+) -> io::Result<String> {
+    let compute = |file: &mut File| {
+        let mut measurement = Measurement::start();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            match measurement.read(file, &mut buffer) {
+                Ok(0) => break,
+                Ok(size) => update(&mut state, &buffer[..size]),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        let hash = finalize(state);
+        let name = match algorithm {
+            Algorithm::Blake3 => "blake3",
+            Algorithm::Sha256 => "sha256",
+        };
+        measurement.finish(path, site, name, &hash);
+        Ok(hash)
+    };
+    #[cfg(windows)]
+    return lease::digest(path, algorithm, compute);
+    #[cfg(not(windows))]
+    compute(&mut File::open(path)?)
+}
+
+/// Route eligible tools past legacy metadata memos. A candidate still has
+/// to acquire a lease and match the open file identity on every lookup.
+pub fn lease_candidate(path: &Path) -> bool {
+    #[cfg(windows)]
+    return lease::candidate(path);
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[cfg(windows)]
+mod lease;

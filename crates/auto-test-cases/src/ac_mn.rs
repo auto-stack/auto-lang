@@ -956,6 +956,10 @@ pub fn current_collections_toolchain_identity() -> std::collections::BTreeMap<St
 }
 
 fn worker_file_sha256(exe: &Path) -> Result<String, String> {
+    if auto_tool_execution::file_profile::lease_candidate(exe) {
+        return crate::tool_file_digest(exe, module_path!())
+            .map_err(|e| format!("read worker exe: {e}"));
+    }
     // Memoized per (path, len): the turnaround path hashes the worker exe
     // per receipt; a same-process repeat is the same evidence.
     use std::sync::{Mutex, OnceLock};

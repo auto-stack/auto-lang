@@ -40,19 +40,26 @@ use auto_test_case::suite::apply_defaults;
 pub use auto_diagnostics::error;
 
 fn tool_file_digest(path: &Path, site: &str) -> std::io::Result<String> {
-    auto_tool_execution::file_profile::sha256(path, site, tool_digest)
-}
-
-fn tool_digest(bytes: &[u8]) -> String {
+    use auto_tool_execution::file_profile::{digest, Algorithm};
     use sha2::{Digest, Sha256};
-    hex(&Sha256::digest(bytes))
+    digest(
+        path,
+        site,
+        Algorithm::Sha256,
+        Sha256::new(),
+        |state, bytes| state.update(bytes),
+        |state| hex(&state.finalize()),
+    )
 }
 
 #[test]
 fn tool_digest_preserves_protocol_sha256() {
-    for size in [0, 55, 64, 4097, 65537] {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("worker");
+    for size in [0, 55, 64, 4097, 65535, 65536, 65537] {
         let bytes = vec![0xa5; size];
-        assert_eq!(tool_digest(&bytes), hex(&sha256(&bytes)));
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(tool_file_digest(&path, "test").unwrap(), hex(&sha256(&bytes)));
     }
 }
 

@@ -333,8 +333,20 @@ def seed_rust_paths(env, output):
         linker = root / 'lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe'
         if root.is_absolute() and rustc.is_file() and linker.is_file():
             env.update(RUSTC=str(rustc), AC741_RUST_LLD=str(linker))
+            return str(linker)
     except (OSError, UnicodeError):
         return
+
+
+def immutable_tools(env, receipts, linker):
+    """Offer only verified worker paths and the default sysroot linker, never digests."""
+    workers = {value for name, value in env.items() if name.endswith('_WORKER')}
+    paths = {row['path'] for row in receipts
+             if row.get('path') in workers and row.get('sha256') and row['path'].endswith('.exe')}
+    if linker:
+        paths.add(linker)
+    return os.pathsep.join(sorted(path for path in paths
+                                  if Path(path).is_absolute() and os.pathsep not in path and '"' not in path))
 
 
 def seed_msvc_paths(env, output):
@@ -512,6 +524,8 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
     # Native resources/nextest isolation remain in the original configuration.
     env.pop('ACE_TEST_MSVC_PATHS', None)
+    env.pop('ACE_TEST_IMMUTABLE_TOOLS', None)
+    linker = None
     env.pop('AUTO_TEST_FILE_DIR', None)
     if env.get('AUTO_TEST_FILE_PROFILE') == '1' and env.get('AUTO_TEST_DOMAIN') == 'ace':
         file_dir = output / 'file-reads'
@@ -521,8 +535,14 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         argv, cwd = pure_command(module, extraction, document, expected)
     elif (os.name == 'nt' and archive is not None and not ignored and len(expected) > 1
             and group['groups'] in (['ace-workspace'], ['ace-a2x'], ['ace-av'])):
-        seed_rust_paths(env, output)
+        linker = seed_rust_paths(env, output)
         seed_msvc_paths(env, output)
+    if (os.name == 'nt' and archive is not None and not ignored and not pure_batch
+            and group['groups'] in (['ace-workspace'], ['ace-adapters'], ['ace-batch'])
+            and env.get('ACE_TEST_REHASH') != '1'):
+        paths = immutable_tools(env, tool_receipts, linker)
+        if paths:
+            env['ACE_TEST_IMMUTABLE_TOOLS'] = paths
     result, execution = invoke(argv, cwd, env, output, 'run', timeout=group.get('timeout_seconds') or (14400 if os.environ.get('T3_MILESTONE') == '1' else 1800))
     known = {suite['package-name'] + '::' + suite['binary-name'] + '$' + name
              for suite in document['rust-suites'].values() for name in suite.get('testcases', {})}

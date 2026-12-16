@@ -239,14 +239,32 @@ fn reclaim(path: &Path) -> Option<String> {
     }
 }
 
+pub(crate) fn blake3_file(path: &Path, site: &str) -> std::io::Result<String> {
+    use auto_tool_execution::file_profile::{digest, Algorithm};
+    digest(
+        path,
+        site,
+        Algorithm::Blake3,
+        blake3::Hasher::new(),
+        |state, bytes| {
+            state.update(bytes);
+        },
+        |state| state.finalize().to_hex().to_string(),
+    )
+}
+
 /// Tool identities for the A10' key axis: the linker binary and the SDK's
 /// kernel32 import library are content-bound (blake3, hex), the SDK um
-/// dir by its version path tag. Hashes are memoized per (path, len,
-/// mtime) — a request pays for them once even in a warm process.
+/// dir by its version path tag. Keep the legacy (path, len) memo outside
+/// the prepared tool lease path.
 pub fn file_identity(p: &Path) -> Result<String, MnError> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64), String>>> = OnceLock::new();
+    if auto_tool_execution::file_profile::lease_candidate(p) {
+        return blake3_file(p, module_path!())
+            .map_err(|e| MnError::Infra(format!("tool read {}: {e}", p.display())));
+    }
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let meta = std::fs::metadata(p)
         .map_err(|e| MnError::Infra(format!("tool identity {}: {e}", p.display())))?;
@@ -254,26 +272,8 @@ pub fn file_identity(p: &Path) -> Result<String, MnError> {
     if let Some(h) = cache.lock().unwrap().get(&key) {
         return Ok(h.clone());
     }
-    // Tool binaries can be large. Hash the same complete byte stream without
-    // allocating a file-sized temporary on every fresh worker process.
-    let mut meter = auto_tool_execution::file_profile::Measurement::start();
-    let mut file = std::fs::File::open(p)
+    let h = blake3_file(p, module_path!())
         .map_err(|e| MnError::Infra(format!("tool read {}: {e}", p.display())))?;
-    let mut hasher = blake3::Hasher::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let n = match meter.read(&mut file, &mut buffer) {
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(MnError::Infra(format!("tool read {}: {e}", p.display()))),
-        };
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buffer[..n]);
-    }
-    let h = hasher.finalize().to_hex().to_string();
-    meter.finish(p, module_path!(), "blake3", &h);
     cache.lock().unwrap().insert(key, h.clone());
     Ok(h)
 }
@@ -297,8 +297,8 @@ pub fn link_identities() -> Result<(String, String, String), MnError> {
     Ok((lld_sha, sdk_tag, k32_sha))
 }
 
-/// New-profile restoration re-hashes actual tools even when their path/length
-/// are unchanged. Keep the five-profile memo and identity behavior intact.
+/// New profiles bind current bytes even after same-length replacements.
+/// Only an immutable, handle-verified test tool may reuse a previous digest.
 pub fn collections_link_identities() -> Result<(String, String, String), MnError> {
     let (lld, sdk) = located_tools()?;
     let lld_hash = crate::collections_runtime::file_hash(&lld)?;

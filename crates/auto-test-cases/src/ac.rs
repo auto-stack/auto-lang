@@ -152,10 +152,7 @@ fn call_worker_observed(
     );
     let exchange = match observation {
         Some((directory, recipe)) if super::execution_trace::WorkerExchange::enabled()? => {
-            let worker_sha256 =
-                auto_tool_execution::file_profile::sha256(&exe, module_path!(), |bytes| {
-                    hex(&sha256(bytes))
-                })
+            let worker_sha256 = crate::tool_file_digest(&exe, module_path!())
                 .map_err(|e| format!("worker hash: {e}"))?;
             super::execution_trace::WorkerExchange::start(
                 directory,

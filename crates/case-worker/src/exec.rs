@@ -721,7 +721,15 @@ fn sdk_um_sha256_of(sdk: &std::path::Path) -> String {
 }
 
 fn tool_hash(path: &std::path::Path) -> std::io::Result<String> {
-    auto_tool_execution::file_profile::sha256(path, module_path!(), sha256_hex)
+    use auto_tool_execution::file_profile::{digest, Algorithm};
+    digest(
+        path,
+        module_path!(),
+        Algorithm::Sha256,
+        Sha256::new(),
+        |state, bytes| state.update(bytes),
+        |state| format!("{:x}", state.finalize()),
+    )
 }
 
 fn verify_of(
