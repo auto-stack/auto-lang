@@ -204,9 +204,16 @@ fn prepared_test_env(vcvars: &Path) -> Option<std::collections::HashMap<String, 
     let raw = std::env::var("ACE_TEST_MSVC_PATHS").ok()?;
     if std::env::var_os("NEXTEST").is_none()
         || std::env::var("AUTO_TEST_DOMAIN").as_deref() != Ok("ace")
-        || ["AUTOABI_MSVC_CL", "A2C_VCVARS64", "VSCMD_VER", "INCLUDE", "LIB", "LIBPATH"]
-            .iter()
-            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+        || [
+            "AUTOABI_MSVC_CL",
+            "A2C_VCVARS64",
+            "VSCMD_VER",
+            "INCLUDE",
+            "LIB",
+            "LIBPATH",
+        ]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
     {
         return None;
     }

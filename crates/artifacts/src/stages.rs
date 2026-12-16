@@ -34,8 +34,12 @@ pub(crate) fn enabled() -> bool {
 pub(crate) fn store_total(stage: &str, calls: u64, elapsed: std::time::Duration) {
     if let Some(output) = sink() {
         let mut file = output.lock().unwrap();
-        writeln!(file, "store.exclusive\t{stage}\t{}\t{calls}", elapsed.as_nanos())
-            .expect("write ACE store total");
+        writeln!(
+            file,
+            "store.exclusive\t{stage}\t{}\t{calls}",
+            elapsed.as_nanos()
+        )
+        .expect("write ACE store total");
     }
 }
 

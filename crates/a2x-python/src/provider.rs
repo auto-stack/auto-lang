@@ -42,7 +42,8 @@ pub const PY_COLL_RECIPE: &str = "a2py-hir-collections-python-3.11";
 
 fn catalog_fingerprint() -> &'static str {
     static FINGERPRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    FINGERPRINT.get_or_init(|| default_stdlib_port_catalog(PY_RUNTIME_VERSION).canonical_fingerprint())
+    FINGERPRINT
+        .get_or_init(|| default_stdlib_port_catalog(PY_RUNTIME_VERSION).canonical_fingerprint())
 }
 
 /// PLAN-1169: whether any admitted body calls a scheduler-surface intrinsic

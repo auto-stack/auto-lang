@@ -75,24 +75,42 @@ fn parity_reuses_only_admitted_semantics_and_preserves_target_bytes() {
     let shared = scratch("shared_semantics");
     let fresh = scratch("fresh_semantics");
     let rust = PackageA2xTarget::cold_parity(
-        &shared, "checks", "app", 32 << 20, RustTargetProvider::v1(), &product,
+        &shared,
+        "checks",
+        "app",
+        32 << 20,
+        RustTargetProvider::v1(),
+        &product,
     )
     .unwrap();
     assert_eq!(rust.stats().store_hit_semantic, 0);
     drop(rust);
     let build = |path: &std::path::Path| {
         PackageA2xTarget::cold_parity(
-            path, "checks", "app", 32 << 20, CTargetProvider::v1(), &product,
+            path,
+            "checks",
+            "app",
+            32 << 20,
+            CTargetProvider::v1(),
+            &product,
         )
     };
     let actual = build(&shared).unwrap();
     let expected = PackageA2xTarget::cold_aggregates(
-        &fresh, "checks", "app", 32 << 20, CTargetProvider::v1(), &product,
+        &fresh,
+        "checks",
+        "app",
+        32 << 20,
+        CTargetProvider::v1(),
+        &product,
     )
     .unwrap();
     assert!(actual.stats().store_hit_semantic > 0);
     assert_eq!(actual.stats().store_hit_fragment, 0);
-    assert_eq!(actual.stats().fragments_produced, expected.stats().fragments_produced);
+    assert_eq!(
+        actual.stats().fragments_produced,
+        expected.stats().fragments_produced
+    );
     assert_eq!(actual.current.files, expected.current.files);
     assert_eq!(actual.current.manifest, expected.current.manifest);
     drop((actual, expected));

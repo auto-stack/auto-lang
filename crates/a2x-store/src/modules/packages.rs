@@ -192,7 +192,12 @@ impl PackageA2xTarget {
         let residents: BTreeMap<_, _> = staged
             .fragments
             .into_iter()
-            .map(|(_, fragment)| ((root.backend.clone(), fragment.source_name.clone()), fragment))
+            .map(|(_, fragment)| {
+                (
+                    (root.backend.clone(), fragment.source_name.clone()),
+                    fragment,
+                )
+            })
             .collect();
         let mut indexed_texts: Vec<(usize, String)> =
             Vec::with_capacity(view.functions().len());

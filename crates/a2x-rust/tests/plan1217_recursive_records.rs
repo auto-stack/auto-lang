@@ -102,8 +102,8 @@ fn compile_and_run_rust_harness(lib_rs: &str, main_rs: &str, tag: &str) {
         .arg(&lib_path)
         .arg("-o")
         .arg(&rlib_path);
-    let out_lib = ace_core::link::run_contained_output(&mut compiler)
-        .expect("spawn rustc for rlib");
+    let out_lib =
+        ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc for rlib");
     assert!(
         out_lib.status.success(),
         "rustc rlib failed:\n{}",
@@ -119,8 +119,8 @@ fn compile_and_run_rust_harness(lib_rs: &str, main_rs: &str, tag: &str) {
         .arg(format!("mod_lib={}", rlib_path.display()))
         .arg("-o")
         .arg(&exe_path);
-    let out_bin = ace_core::link::run_contained_output(&mut compiler)
-        .expect("spawn rustc for driver");
+    let out_bin =
+        ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc for driver");
     assert!(
         out_bin.status.success(),
         "rustc driver failed:\n{}",

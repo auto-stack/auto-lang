@@ -1136,8 +1136,8 @@ fn main() int {
         .arg(&a2r_exe)
         .arg(a2r_dir.join("main.rs"))
         .current_dir(&a2r_dir);
-    let a2r_compile = ace_core::link::run_contained_output(&mut compiler)
-        .expect("spawn rustc for A2R");
+    let a2r_compile =
+        ace_core::link::run_contained_output(&mut compiler).expect("spawn rustc for A2R");
     assert!(
         a2r_compile.status.success(),
         "A2R rustc failed: {}",
@@ -1221,8 +1221,8 @@ int main(void) {
             &obj_path.to_string_lossy(),
         ])
         .current_dir(&a2c_dir);
-    let cl_out = ace_core::link::run_contained_output(&mut linker)
-        .expect("compile/link A2C exe via cl.exe");
+    let cl_out =
+        ace_core::link::run_contained_output(&mut linker).expect("compile/link A2C exe via cl.exe");
     assert!(
         cl_out.status.success(),
         "A2C cl compile/link failed: {}\n{}",

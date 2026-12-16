@@ -28,7 +28,9 @@ pub fn port_catalog_dep() -> String {
 pub fn port_catalog_fingerprint() -> String {
     static FINGERPRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     FINGERPRINT
-        .get_or_init(|| crate::ports::default_stdlib_port_catalog(RUNTIME_BODY).canonical_fingerprint())
+        .get_or_init(|| {
+            crate::ports::default_stdlib_port_catalog(RUNTIME_BODY).canonical_fingerprint()
+        })
         .clone()
 }
 

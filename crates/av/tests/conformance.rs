@@ -49,7 +49,11 @@ impl<'tag> CaseTiming<'tag> {
     fn mark(&mut self, stage: &str) {
         self.stages.mark(stage);
         if let Some(start) = &mut self.start {
-            eprintln!("ACE_STAGE\t{}\t{stage}\t{}", self.tag, start.elapsed().as_micros());
+            eprintln!(
+                "ACE_STAGE\t{}\t{stage}\t{}",
+                self.tag,
+                start.elapsed().as_micros()
+            );
             *start = std::time::Instant::now();
         }
     }

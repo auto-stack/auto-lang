@@ -59,7 +59,10 @@ fn tool_digest_preserves_protocol_sha256() {
     for size in [0, 55, 64, 4097, 65535, 65536, 65537] {
         let bytes = vec![0xa5; size];
         std::fs::write(&path, &bytes).unwrap();
-        assert_eq!(tool_file_digest(&path, "test").unwrap(), hex(&sha256(&bytes)));
+        assert_eq!(
+            tool_file_digest(&path, "test").unwrap(),
+            hex(&sha256(&bytes))
+        );
     }
 }
 

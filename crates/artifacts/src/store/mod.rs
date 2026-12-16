@@ -924,7 +924,12 @@ impl ManagedStore {
                         for (dst, kind) in &req.edges {
                             tx.prepare_cached(
                                 "INSERT OR IGNORE INTO edges(src, dst, kind) VALUES (?1, ?2, ?3)",
-                            )?.execute(params![art_id, dst, kind.as_str()])?;
+                            )?
+                            .execute(params![
+                                art_id,
+                                dst,
+                                kind.as_str()
+                            ])?;
                         }
                         if let Some(p) = &req.project {
                             tx.prepare_cached(
@@ -965,7 +970,10 @@ impl ManagedStore {
         // remove the staging directory exactly like the single-put path so
         // the temp-space budget does not accumulate staged residue.
         let _ = fs::remove_dir_all(staging_dir);
-        Ok(frames.into_iter().map(|(_, _, artifact, _)| artifact).collect())
+        Ok(frames
+            .into_iter()
+            .map(|(_, _, artifact, _)| artifact)
+            .collect())
     }
 
     fn put_inner(&self, req: &PutRequest, staging_dir: &Path) -> Result<String, StoreError> {

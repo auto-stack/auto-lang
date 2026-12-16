@@ -10,8 +10,8 @@ use ace_core::runtime_contract::sha256_hex;
 use crate::lower::{lower_collections_fn, lower_functions, lower_rt_fn, print_fragment};
 use crate::print::{print_program, TS_PRINT_VERSION};
 use crate::runtime::{
-    runtime_body_sha256, script_runtime_body, script_runtime_declaration, A2TS_RUNTIME_VERSION,
-    port_catalog_fingerprint,
+    port_catalog_fingerprint, runtime_body_sha256, script_runtime_body, script_runtime_declaration,
+    A2TS_RUNTIME_VERSION,
 };
 use crate::seed::{
     decode_coll_seed, decode_rt_seed, encode_coll_seed, encode_rt_seed, render_coll_seed_helpers,
